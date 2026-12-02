@@ -7,10 +7,12 @@ extends RefCounted
 ##   slots     装备的部位, 每个 {id, name}
 ##   tabs      物品栏的分页, 每页 {id, name}; id 和物品的类型一一对应(equipment / consumable / material)
 ##   items     道具, 每个一份字典:
-##       {"id": "iron_sword", "name": "Iron Sword", "type": "equipment", "slot": "weapon", "rarity": "uncommon",
+##       {"id": "iron_sword", "name": "Iron Sword", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon",
 ##        "icon": "res://assets/icons/iron_sword.png", "stats": {"atk": 22, "attack_speed": 5},
 ##        "desc": "...", "price": 120}
-##     type: "equipment"(装备, 要有 slot 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
+##     type: "equipment"(装备, 要有 slot / level 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
+##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
+##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
 ##     max_stack 可选: 不填时装备 1、其它 999
 ##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}]}
 ##
@@ -26,6 +28,10 @@ const STAT_INFO := {
 	"move_speed": {"name": "Move Speed", "kind": "pct"},
 	"attack_speed": {"name": "Attack Speed", "kind": "pct"},
 }
+## 稀有度的档位(排在前面的低), 机制上用到的两个门槛(和 DNF 一样):
+## 稀有及以上捡起来 / 丢弃时要提示, 史诗及以上的掉落物在地上有光柱
+const RANK_RARE := 2
+const RANK_EPIC := 4
 ## 物品类型(ItemDef.Type 的顺序): 配置里的写法 / 界面上的叫法 / 物品栏对应的页
 const TYPE_IDS := ["equipment", "consumable", "material"]
 const TYPE_NAMES := ["Equipment", "Consumable", "Material"]
@@ -86,6 +92,13 @@ static func _id_name(v, key: String) -> Variant:
 		_fail("%s 里的一项要有 id 和 name: %s" % [key, str(v)])
 		return null
 	return {"id": str(v["id"]), "name": str(v["name"])}
+
+## v 是不是 >= min_value 的整数(JSON 里的数字读进来都是 float, 所以 int / float 都算; 布尔不算)。
+## 配置校验用, DropDB 也用它
+static func whole_number(v, min_value: int) -> bool:
+	if v is bool or not (v is int or v is float) or not is_finite(float(v)):
+		return false
+	return float(v) == floorf(float(v)) and int(v) >= min_value
 
 static func _parse(data: Dictionary) -> void:
 	var slot_ids := {}
@@ -192,6 +205,15 @@ static func _parse_item(raw: Dictionary) -> void:
 			def.slot = str(raw.get("slot", ""))
 			if _find_slot(def.slot).is_empty():
 				_fail("%s: 装备的 slot 要是 slots 里的一个: '%s'" % [where, def.slot])
+			if whole_number(raw.get("level"), 1):
+				def.level = int(raw["level"])
+			else:
+				_fail("%s: 装备要有 level(等级, 至少是 1): '%s'" % [where, str(raw.get("level"))])
+				def.level = 1
+			if raw.get("monster_drop", true) is bool:
+				def.monster_drop = raw.get("monster_drop", true)
+			else:
+				_fail("%s: monster_drop 只能是 true / false: '%s'" % [where, str(raw.get("monster_drop"))])
 			var stats = raw.get("stats", {})
 			if not (stats is Dictionary):
 				_fail("%s: stats 不是一个对象" % where)

@@ -1,5 +1,6 @@
 extends Node
-## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢) + 道具 / 物品栏 / 纸娃娃的自动化测试(无头运行, 不需要窗口):
+## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢) + 道具 / 物品栏 / 纸娃娃
+## + 怪物掉落 / 地上的物品 / 拾取的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -105,6 +106,14 @@ func _monster_at(world: Node, pos: Vector2) -> Monster:
 			return node
 	return null
 
+## world(房间 / 场地的 World)里地上的物品
+func _ground(world: Node) -> Array[GroundItem]:
+	var result: Array[GroundItem] = []
+	for node in world.get_children():
+		if node is GroundItem and not node.is_queued_for_deletion():
+			result.append(node)
+	return result
+
 ## 关掉当前房间里所有怪物的 AI
 func _pacify(main: Node2D) -> void:
 	for m in _room(main).monsters:
@@ -112,14 +121,18 @@ func _pacify(main: Node2D) -> void:
 
 var _lethal: AttackDef = null
 
-## 杀死当前房间里的全部怪物
-func _kill_all(main: Node2D) -> void:
+## 一击必杀的攻击数据(测试用)
+func _lethal_def() -> AttackDef:
 	if _lethal == null:
 		_lethal = AttackDef.make({"damage": 9999, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	return _lethal
+
+## 杀死当前房间里的全部怪物
+func _kill_all(main: Node2D) -> void:
 	var player := _player(main)
 	for m in _room(main).monsters:
 		if is_instance_valid(m) and not m.is_dead():
-			m.take_hit(player, Hitbox.new(player, _lethal))
+			m.take_hit(player, Hitbox.new(player, _lethal_def()))
 
 const DIR_ACTION := {
 	DungeonLayout.Dir.LEFT: "move_left",
@@ -290,6 +303,13 @@ func _run() -> void:
 	await _test_inventory()
 	await _test_items_player()
 	await _test_item_ui()
+	print("=== drops: config, rolling, loot on the ground, picking up, throwing items away, loot left in a room ===")
+	await _test_drops_config()
+	await _test_drops_roll()
+	await _test_drops_ground()
+	await _test_drops_pickup()
+	await _test_drops_ui()
+	await _test_drops_rooms()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -1289,11 +1309,12 @@ func _test_items_config() -> void:
 		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
 		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
 		"items": [
-			{"id": "ok_sword", "name": "OK Sword", "type": "equipment", "slot": "weapon", "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}},
+			{"id": "ok_sword", "name": "OK Sword", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}},
 			{"id": "ok_sword", "name": "Duplicate", "type": "material", "rarity": "common", "icon": "res://icon.svg"},
 			{"id": "no_icon", "name": "No Icon", "type": "material", "rarity": "common", "icon": "res://assets/icons/missing.png"},
-			{"id": "bad_slot", "name": "Bad Slot", "type": "equipment", "slot": "hat", "rarity": "common", "icon": "res://icon.svg"},
-			{"id": "bad_stat", "name": "Bad Stat", "type": "equipment", "slot": "weapon", "rarity": "common", "icon": "res://icon.svg", "stats": {"luck": 1}},
+			{"id": "bad_slot", "name": "Bad Slot", "type": "equipment", "slot": "hat", "level": 1, "rarity": "common", "icon": "res://icon.svg"},
+			{"id": "bad_stat", "name": "Bad Stat", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"luck": 1}},
+			{"id": "no_level", "name": "No Level", "type": "equipment", "slot": "weapon", "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}},
 			{"id": "no_effect", "name": "No Effect", "type": "consumable", "rarity": "epic", "icon": "res://icon.svg"},
 			{"id": "bad_type", "name": "Bad Type", "type": "potion", "rarity": "common", "icon": "res://icon.svg"},
 		],
@@ -1301,8 +1322,9 @@ func _test_items_config() -> void:
 	})
 	ItemDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := ItemDB.errors
-	_check(ItemDB.ids().size() == 5 and ItemDB.has("ok_sword") and not ItemDB.has("bad_type"), "VALIDATION: a broken config is reported instead of crashing")
-	_check(bad.size() == 10 and str(bad).contains("重复"), "VALIDATION: all %d problems in the broken config are reported (expected 10)  %s" % [bad.size(), str(bad)])
+	_check(ItemDB.ids().size() == 6 and ItemDB.has("ok_sword") and not ItemDB.has("bad_type"), "VALIDATION: a broken config is reported instead of crashing")
+	_check(bad.size() == 11 and str(bad).contains("重复") and str(bad).contains("level"), "VALIDATION: all %d problems in the broken config are reported (expected 11)  %s" % [bad.size(), str(bad)])
+	_check(ItemDB.item("no_level").level == 1, "VALIDATION: gear without a level still gets a usable level (1)")
 	# 重新读真正的配置
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
@@ -1597,13 +1619,14 @@ func _test_item_ui() -> void:
 
 	# 悬停 -> 提示框
 	await _mouse_move(at.call(gear))
-	_check(tooltip.visible and ui._tt_name.text == "Iron Sword" and ui._tt_kind.text == "Uncommon · Weapon" and ui._tt_hint.text == "Right-click to equip",
-		"UI: hovering a slot shows its name, rarity, type and how to use it")
+	_check(tooltip.visible and ui._tt_name.text == "Iron Sword" and ui._tt_kind.text == "Uncommon · Lv.1 · Weapon"
+		and ui._tt_hint.text == "Right-click to equip  ·  drag out of the window to drop",
+		"UI: hovering a slot shows its name, rarity, level, type and how to use it")
 	_check(ui._tt_stats.get_child_count() == 4 and ui._tt_stats.get_child(1).text == "+22" and ui._tt_stats.get_child(3).text == "+5%", "UI: the tooltip lists the item's stats")
 	await _mouse_move(at.call(ring))
 	_check(tooltip.visible and ui._tt_name.text == "Ring" and ui._tt_kind.text == "Nothing equipped", "UI: hovering an empty equipment slot names the slot")
 	await _mouse_move(at.call(quick0))
-	_check(tooltip.visible and ui._tt_name.text == "Small HP Potion" and ui._tt_effect.text == "Use: Restores 30% of HP MAX" and ui._tt_hint.text == "Press 1 to use",
+	_check(tooltip.visible and ui._tt_name.text == "Small HP Potion" and ui._tt_effect.text == "Use: Restores 30% of HP MAX" and ui._tt_hint.text.begins_with("Press 1 to use"),
 		"UI: hovering a quick slot explains the consumable and its key")
 	await _mouse_move(OUTSIDE)
 	_check(not tooltip.visible, "UI: the tooltip goes away when the mouse leaves")
@@ -1635,8 +1658,15 @@ func _test_item_ui() -> void:
 	await _mouse_click(at.call(free))
 	await _mouse_click(at.call(ring))
 	_check(ui.hand() != null and not inv.equipped.has("ring") and id_at.call(free) == "iron_sword", "UI: a slot that cannot take the item refuses it; it stays in hand")
+	# 左键点窗口外面 = 扔到地上(高级装备不用确认); 落在脚前, 走过去按 X 捡回来
 	await _mouse_click(OUTSIDE)
-	_check(ui.hand() == null and id_at.call(free) == "iron_sword", "UI: clicking outside the window returns the held item to its slot")
+	var world: Node2D = player.get_parent()
+	var dropped := _ground(world)
+	_check(ui.hand() == null and id_at.call(free) == "" and dropped.size() == 1 and dropped[0].stack.def.id == "iron_sword", "UI: left-clicking outside the window drops the held item on the ground")
+	await _step(45)
+	player.global_position = dropped[0].global_position + Vector2(-30.0, 0.0)
+	await _press("pick_up")
+	_check(_ground(world).is_empty() and id_at.call(free) == "iron_sword", "UI: the dropped item lies in front of the player and X picks it back up")
 	await _mouse_click(at.call(free))
 	await _press("toggle_inventory")
 	_check(ui.hand() == null and not ui.is_open() and id_at.call(free) == "iron_sword", "UI: closing the window returns the held item")
@@ -1704,3 +1734,492 @@ func _find_button(node: Node, text: String) -> Button:
 		if found != null:
 			return found
 	return null
+
+# ---------------------------------------------------------------- 怪物掉落: 配置
+## data/drops.json 能读出来, 怪物场景里的掉落表 id 都在, 装备按等级分成一池一池的; 写错的地方 DropDB 会报出来
+func _test_drops_config() -> void:
+	DropDB.ensure_loaded()
+	_check(DropDB.errors.is_empty(), "DROP CONFIG: drops.json loads without errors  %s" % str(DropDB.errors))
+	var ids := DropDB.ids()
+	var scenes_ok := true
+	for path in ["res://scenes/slime.tscn", "res://scenes/ogre.tscn"]:
+		var m: Monster = load(path).instantiate()
+		scenes_ok = scenes_ok and DropDB.has_table(m.drop_table)
+		m.free()
+	_check(ids.size() >= 3 and scenes_ok, "DROP CONFIG: the monster scenes name existing drop tables (%d tables)" % ids.size())
+	var tables_ok := true
+	for id in ids:
+		var t := DropDB.table(id)
+		tables_ok = tables_ok and t.gear_chance > 0.0 and t.gear_rolls >= 1
+		for e in t.drops:
+			tables_ok = tables_ok and ItemDB.has(str(e["id"])) and float(e["chance"]) > 0.0 and int(e["min"]) >= 1 and int(e["max"]) >= int(e["min"])
+	_check(tables_ok, "DROP CONFIG: every table rolls for gear and lists real items with chances and counts")
+	var boss := DropDB.table("ogre_boss")
+	_check(boss != null and boss.gear_chance == 1.0 and boss.gear_rolls >= 2, "DROP CONFIG: the boss always drops several pieces of gear")
+	var gear_ok := true
+	var max_level := 0
+	for id in ItemDB.ids():
+		var def := ItemDB.item(id)
+		if def.type == ItemDef.Type.EQUIPMENT:
+			gear_ok = gear_ok and def.level >= 1
+			max_level = maxi(max_level, def.level)
+	_check(gear_ok and not ItemDB.item("novice_medal").monster_drop, "DROP CONFIG: every piece of gear has a level; the title is not dropped by monsters")
+	# 等级窗口: 每个地牢等级都有一池等级相近的装备, 而且每一档稀有度都有货
+	var window := DropDB.level_window()
+	var bands_ok := true
+	var rarities_ok := true
+	var sample := ""
+	for level in [1, 3, 6, 10, 13, 16, 20, 23, 26]:
+		var pool := DropDB.gear_pool(level)
+		var used := {}
+		bands_ok = bands_ok and not pool.is_empty()
+		for def in pool:
+			bands_ok = bands_ok and absi(def.level - level) <= window and def.monster_drop
+			used[def.rarity] = true
+		for r in ItemDB.rarities():
+			rarities_ok = rarities_ok and used.has(r["id"])
+		sample += "Lv.%d: %d  " % [level, pool.size()]
+	_check(bands_ok, "DROP CONFIG: every dungeon level has a pool of gear near its own level  [%s]" % sample)
+	_check(rarities_ok, "DROP CONFIG: every rarity can drop at every dungeon level")
+	var far := DropDB.gear_pool(100)
+	_check(not far.is_empty() and far.all(func(d: ItemDef) -> bool: return d.level == max_level), "DROP CONFIG: a level with no gear nearby falls back to the closest level")
+	_check(DropDB.gear_pool(1).all(func(d: ItemDef) -> bool: return d.id != "novice_medal"), "DROP CONFIG: gear marked monster_drop: false stays out of the pool")
+	var chances := DropDB.rarity_chances()
+	var total := 0.0
+	var falling := true
+	var prev := INF
+	for c in chances:
+		total += float(c["chance"])
+		falling = falling and float(c["chance"]) <= prev
+		prev = float(c["chance"])
+	_check(is_equal_approx(total, 1.0) and falling and str(chances[0]["id"]) == "common", "DROP CONFIG: the rarity weights add up to 1, higher rarities rarer")
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 1.5, "level_window": 2, "rarities": [
+			{"rarity": "common", "weight": 100},
+			{"rarity": "no_such_rarity", "weight": 5},
+			{"rarity": "uncommon", "weight": -3},
+			{"rarity": "rare"},
+			"bogus",
+		]},
+		"monsters": [
+			{"id": "t_slime", "drops": [
+				{"item": "slime_jelly", "chance": 0.5, "count": [1, 2]},
+				{"item": "no_such_item", "chance": 0.5},
+				{"item": "slime_jelly", "chance": 60},
+				{"item": "slime_jelly", "chance": 0.5, "count": [3, 1]},
+				{"item": "slime_jelly", "chance": 0.5, "count": [0, 2]},
+				{"item": "slime_jelly", "chance": 0.5, "count": "two"},
+				{"item": "iron_sword", "chance": 0.5, "count": 2},
+				"not a dict",
+			]},
+			{"id": "t_slime", "drops": []},
+			{"drops": []},
+			{"id": "t_bad", "gear_chance": 1.5, "gear_rolls": 0},
+			{"id": "t_nodrops", "drops": "nope"},
+			"not a dict",
+		],
+	})
+	DropDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := DropDB.errors
+	_check(DropDB.ids() == ["t_slime", "t_bad", "t_nodrops"], "DROP VALIDATION: a broken config is reported instead of crashing (%d tables kept)" % DropDB.ids().size())
+	_check(bad.size() == 18 and str(bad).contains("no_such_item") and str(bad).contains("堆叠上限") and str(bad).contains("重复"),
+		"DROP VALIDATION: all %d problems in the broken config are reported (expected 18)  %s" % [bad.size(), str(bad)])
+	# 坏掉的条目不会掷出不可能的东西
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var safe := true
+	for i in 100:
+		for s in DropDB.roll("t_slime", 1, rng):
+			safe = safe and (s.def.id == "slime_jelly" or s.def.id == "iron_sword") and s.count >= 1 and s.count <= s.def.max_stack
+		safe = safe and DropDB.roll("t_bad", 1, rng).is_empty()
+	_check(safe and DropDB.table("t_bad").gear_chance == 0.0 and DropDB.table("t_bad").gear_rolls == 1, "DROP VALIDATION: broken entries never roll something impossible")
+	# 重新读真正的配置
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	_check(DropDB.errors.is_empty() and DropDB.ids() == ids, "DROP VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 怪物掉落: 掷点(纯数据)
+## 掉落表的每一条按自己的概率独立掷; 随机装备按等级配池、按权重掷稀有度
+func _test_drops_roll() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 0.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"monsters": [
+			{"id": "r_fixed", "drops": [
+				{"item": "slime_jelly", "chance": 1.0, "count": [2, 3]},
+				{"item": "ogre_tusk", "chance": 0.0},
+				{"item": "iron_scrap", "chance": 0.5},
+			]},
+			{"id": "r_gear", "gear_chance": 1.0, "gear_rolls": 2, "drops": [{"item": "potion_hp_small", "chance": 1.0}]},
+			{"id": "r_never", "gear_chance": 0.0},
+		],
+	})
+	DropDB._loaded = true
+	var always := true
+	var never := true
+	var some := false
+	var not_always := false
+	for i in 200:
+		var got := {}
+		for s in DropDB.roll("r_fixed", 1, rng):
+			got[s.def.id] = int(got.get(s.def.id, 0)) + s.count
+		var jelly: int = int(got.get("slime_jelly", 0))
+		always = always and jelly >= 2 and jelly <= 3 and got.size() <= 2
+		never = never and not got.has("ogre_tusk")
+		some = some or got.has("iron_scrap")
+		not_always = not_always or not got.has("iron_scrap")
+	_check(always and never, "ROLL: a 100% entry always drops inside its count range, a 0% entry never")
+	_check(some and not_always, "ROLL: a 50% entry drops some of the time (200 rolls)")
+	var gear_ok := true
+	for i in 60:
+		var gear := 0
+		var potions := 0
+		for s in DropDB.roll("r_gear", 1, rng):
+			if s.def.type == ItemDef.Type.EQUIPMENT:
+				gear += 1
+				gear_ok = gear_ok and absi(s.def.level - 1) <= 2 and s.count == 1 and s.def.rarity == "common"
+			elif s.def.id == "potion_hp_small":
+				potions += 1
+			else:
+				gear_ok = false
+		gear_ok = gear_ok and gear == 2 and potions == 1
+	_check(gear_ok, "ROLL: gear_chance 1 with 2 rolls gives exactly two pieces of gear near the monster's level, rolled by rarity weight")
+	_check(DropDB.roll("r_never", 1, rng).is_empty() and DropDB.roll("no_such_table", 1, rng).is_empty(), "ROLL: no roll or no table -> nothing")
+	# 真配置: 怪物几级就掉几级的装备
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	var high := DropDB.roll_gear(26, rng)
+	var low := DropDB.roll_gear(1, rng)
+	_check(high != null and high.def.level == 26 and low != null and low.def.level == 1, "ROLL: a Lv.26 monster drops Lv.26 gear, a Lv.1 monster Lv.1 gear")
+	# 池里没有掷中的那一档 -> 往下找最近的有货的一档(把 1 级的传说和史诗暂时改成普通, 1 级就没有这两档了)
+	var sabre := ItemDB.item("moonlit_sabre")
+	var ember := ItemDB.item("ember_blade")
+	var sabre_rarity := sabre.rarity
+	var ember_rarity := ember.rarity
+	sabre.rarity = "common"
+	ember.rarity = "common"
+	DropDB._reset()
+	DropDB._parse({"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "legendary", "weight": 1}]}, "monsters": [{"id": "x", "gear_chance": 1.0}]})
+	DropDB._loaded = true
+	var stepped := true
+	for i in 20:
+		var s := DropDB.roll_gear(1, rng)
+		stepped = stepped and s != null and s.def.id == "silver_earring"
+	sabre.rarity = sabre_rarity
+	ember.rarity = ember_rarity
+	_check(stepped, "ROLL: a rarity with no gear at that level steps down to the next one that has (legendary -> unique)")
+	# 真配置的权重: 稀有度越高越少见
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	var counts := {}
+	for i in 4000:
+		var s := DropDB.roll_gear(13, rng)
+		counts[s.def.rarity] = int(counts.get(s.def.rarity, 0)) + 1
+	var ranks := ItemDB.rarities()
+	var falling := true
+	for i in range(1, ranks.size() - 1):
+		falling = falling and int(counts.get(ranks[i - 1]["id"], 0)) > int(counts.get(ranks[i]["id"], 0))
+	falling = falling and int(counts.get("legendary", 0)) <= int(counts.get("epic", 0))
+	_check(falling, "ROLL: with the real weights higher rarities are rarer (4000 rolls at Lv.13)  %s" % str(counts))
+
+# ---------------------------------------------------------------- 怪物掉落: 掉在地上
+## 怪物死的那一刻按掉落表掉东西: 从脚底弹出来、散开、落在地面里; 再死一次不掉两次; 没有掉落表的不掉
+func _test_drops_ground() -> void:
+	# 测试用的掉落表: 必掉 2 个果冻 + 1 块碎铁; 或者必掉 1 件随机装备
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"monsters": [
+			{"id": "t_fixed", "gear_chance": 0.0, "drops": [
+				{"item": "slime_jelly", "chance": 1.0},
+				{"item": "slime_jelly", "chance": 1.0},
+				{"item": "iron_scrap", "chance": 1.0},
+			]},
+			{"id": "t_gear", "gear_chance": 1.0},
+		],
+	})
+	DropDB._loaded = true
+	seed(20241203)   # 怪物掷掉落用的是全局随机数: 固定种子, 这一段可以复现
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var world: Node2D = _room(main).world
+	var arena: Arena = _room(main).arena
+	player.global_position = _at(main, Vector2(400, 464))
+	player.facing = 1
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(640, 464))
+	slime.drop_table = "t_fixed"
+	var from := slime.global_position
+	var deaths := [0]
+	slime.died.connect(func(_entity: Entity) -> void: deaths[0] += 1)
+	slime.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(1)
+	var items := _ground(world)
+	var ids := []
+	for it in items:
+		ids.append(it.stack.def.id)
+	ids.sort()
+	_check(deaths[0] == 1 and ids == ["iron_scrap", "slime_jelly", "slime_jelly"], "LOOT: a monster drops what its table says, exactly once  %s" % [ids])
+	_check(items.size() == 3 and items.all(func(it: GroundItem) -> bool: return not it.settled and it.global_position.distance_to(from) < 12.0 and it.get_parent() == world),
+		"LOOT: the loot pops out of the monster's feet into the same room, still in the air")
+	await _step(50)
+	var landed := true
+	var spread := true
+	var ground := arena.ground_rect().grow(-1.0)
+	for i in items.size():
+		var it := items[i]
+		landed = landed and it.settled and it.height == 0.0 and ground.has_point(it.global_position)
+		landed = landed and battle.first_obstacle(Rect2(it.global_position - Vector2(10.0, 6.0), Vector2(20.0, 12.0))) == null
+		landed = landed and it.global_position.distance_to(from) <= GroundItem.SCATTER_MAX + 1.0
+		for j in i:
+			spread = spread and items[j].global_position.distance_to(it.global_position) > GroundItem.MIN_GAP - 1.0
+	_check(landed and spread, "LOOT: it lands scattered around the monster, inside the ground, clear of obstacles and of each other")
+	_check(_room(main).ground_items().size() == 3, "LOOT: the room lists what lies on its ground")
+	# 再死一次不掉两次; 没有掉落表的怪物什么都不掉
+	slime.die()
+	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1000, 560))
+	ogre.drop_table = ""
+	ogre.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(_ground(world).size() == 3, "LOOT: a monster without a drop table drops nothing; dying twice does not drop twice")
+	# 怪物几级就掉几级的装备
+	var veteran := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(900, 400))
+	veteran.drop_table = "t_gear"
+	veteran.level = 26
+	veteran.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	var gear := _ground(world)
+	_check(gear.size() == 4 and gear[3].stack.def.type == ItemDef.Type.EQUIPMENT and gear[3].stack.def.level == 26 and gear[3].stack.count == 1,
+		"LOOT: a Lv.26 monster drops one piece of Lv.26 gear (%s)" % (gear[3].stack.def.display_name if gear.size() == 4 else "-"))
+	# 死在墙角: 东西朝屋里散开, 不会被全挤到角落里; 前后几批掉落互相也不叠
+	var corner := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(100, 350))
+	corner.drop_table = "t_fixed"
+	corner.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(50)
+	var all := _ground(world)
+	var inner := Rect2(arena.ground_rect().position + GroundItem.EDGE_MARGIN, arena.ground_rect().size - GroundItem.EDGE_MARGIN * 2.0)
+	var spread_ok := all.size() == 7
+	for i in all.size():
+		var one := all[i]
+		spread_ok = spread_ok and one.settled and inner.has_point(one.global_position)
+		spread_ok = spread_ok and battle.first_obstacle(Rect2(one.global_position - Vector2(10.0, 6.0), Vector2(20.0, 12.0))) == null
+		for j in i:
+			spread_ok = spread_ok and all[j].global_position.distance_to(one.global_position) > GroundItem.MIN_GAP - 1.0
+	_check(spread_ok, "LOOT: a monster dying in a corner still spills its loot into the room, and no two items anywhere land on top of each other (%d items)" % all.size())
+	await _drop(main)
+
+# ---------------------------------------------------------------- 拾取
+## 走到物品旁边: 拾取范围内最近的一件高亮, 按 X 捡起来; 范围外 / 锁输入 / 死了不行; 物品栏满了能拿多少拿多少
+func _test_drops_pickup() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var inv := player.inventory
+	var fx: Node2D = main.get_node("FX")
+	var world: Node2D = _room(main).world
+	var arena: Arena = _room(main).arena
+	var jelly := ItemDB.item("slime_jelly")
+	# 头上飘着的字里有没有 text
+	var floats := func(text: String) -> bool:
+		for f in fx.get_children():
+			if f is FloatingText and f.text == text:
+				return true
+		return false
+	var a := GroundItem.place(world, arena, _at(main, Vector2(600, 464)), ItemStack.new(jelly, 2))
+	var b := GroundItem.place(world, arena, _at(main, Vector2(660, 464)), ItemStack.new(ItemDB.item("iron_scrap")))
+	player.global_position = _at(main, Vector2(300, 464))
+	await _step(2)
+	_check(player.nearest_item() == null and not a.highlighted and not b.highlighted, "PICKUP: from far away nothing is in reach")
+	player.global_position = _at(main, Vector2(610, 464))
+	await _step(2)
+	_check(player.nearest_item() == a and a.highlighted and not b.highlighted, "PICKUP: the nearest item in reach is highlighted")
+	player.global_position = _at(main, Vector2(600, 464 + Player.PICKUP_RANGE.y + 12.0))
+	await _step(2)
+	_check(player.nearest_item() == null and not a.highlighted, "PICKUP: outside the range in depth nothing is highlighted")
+	player.global_position = _at(main, Vector2(600 - Player.PICKUP_RANGE.x - 12.0, 464))
+	await _step(2)
+	_check(player.nearest_item() == null and not a.highlighted, "PICKUP: outside the range sideways nothing is highlighted")
+	# 锁着输入(切换房间)/ 死了的时候不捡
+	player.global_position = _at(main, Vector2(610, 464))
+	await _step(2)
+	player.input_locked = true
+	await _press("pick_up")
+	var locked_out := is_instance_valid(a) and a.stack.count == 2
+	player.input_locked = false
+	player.die()
+	var dead_out := not player.try_pick_up() and a.stack.count == 2
+	player.reset(_at(main, Vector2(610, 464)))
+	_check(locked_out and dead_out, "PICKUP: locked input (changing rooms) or being dead blocks it")
+	# X: 捡最近的一件; 再按一次捡下一件; 没有了就什么都不发生
+	var events: Array = []
+	player.item_picked.connect(func(def: ItemDef, taken: int, left: int) -> void: events.append([def.id, taken, left]))
+	var jelly0: int = inv.count_of("slime_jelly")
+	var scrap0: int = inv.count_of("iron_scrap")
+	await _step(2)
+	await _press("pick_up")
+	_check(events == [["slime_jelly", 2, 0]] and inv.count_of("slime_jelly") == jelly0 + 2 and not is_instance_valid(a) and b.highlighted,
+		"PICKUP: X takes the highlighted stack into the bag and it leaves the ground; the highlight moves on")
+	await _press("pick_up")
+	_check(events.size() == 2 and events[1] == ["iron_scrap", 1, 0] and inv.count_of("iron_scrap") == scrap0 + 1 and player.nearest_item() == null,
+		"PICKUP: the next press takes the next item until nothing is left")
+	await _press("pick_up")
+	_check(events.size() == 2 and _ground(world).is_empty(), "PICKUP: nothing in reach -> nothing happens")
+	# 稀有及以上捡起来时在头上报名字(和 DNF 一样), 普通的不报
+	GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(ItemDB.item("knight_blade")))
+	await _press("pick_up")
+	_check(inv.count_of("knight_blade") == 1 and floats.call("Knight's Blade"), "PICKUP: picking up a rare item names it above the player")
+	GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(jelly))
+	await _press("pick_up")
+	_check(not floats.call("Slime Jelly"), "PICKUP: common loot goes into the bag silently")
+	# 物品栏满了: 能放多少拿多少, 剩下的留在地上, 提示物品栏满
+	jelly.max_stack = 2
+	while inv.add(jelly, 2) == 0:
+		pass   # 把材料页塞满
+	var full: int = inv.count_of("slime_jelly")
+	var pile := GroundItem.place(world, arena, _at(main, Vector2(640, 464)), ItemStack.new(jelly, 5))
+	await _press("pick_up")
+	_check(is_instance_valid(pile) and pile.stack.count == 5 and events.back() == ["slime_jelly", 0, 5] and floats.call("Inventory full"),
+		"PICKUP: with a full bag nothing is taken, the pile stays and the player is told the bag is full")
+	inv.take(Inventory.Ref.bag("material", 1))   # 腾出一格(能放 2 个)
+	await _press("pick_up")
+	_check(pile.stack.count == 3 and events.back() == ["slime_jelly", 2, 3] and inv.count_of("slime_jelly") == full + 2,
+		"PICKUP: with room for some, that much is taken and the rest stays on the ground")
+	inv.take(Inventory.Ref.bag("material", 2))   # 再腾出两格(能放 4 个)
+	inv.take(Inventory.Ref.bag("material", 3))
+	var before: int = inv.count_of("slime_jelly")
+	await _press("pick_up")
+	_check(not is_instance_valid(pile) and events.back() == ["slime_jelly", 3, 0] and inv.count_of("slime_jelly") == before + 3 and _ground(world).is_empty(),
+		"PICKUP: once everything fits the pile is gone for good")
+	jelly.max_stack = ItemDB.DEFAULT_STACK
+	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
+	await _drop(main)
+
+# ---------------------------------------------------------------- 从物品栏扔到地上
+## 手里的物品点窗口外面 / 拖出窗口松开 = 扔到地上; 稀有及以上先弹确认框(Esc / Cancel 留下, Drop 才扔)
+func _test_drops_ui() -> void:
+	var main := await _spawn()
+	var player := _game(main).player
+	var inv := player.inventory
+	var ui := main.get_node("ItemUI")
+	var world: Node2D = player.get_parent()
+	# at: 某个格子中心的界面坐标     id_at: 某个格子里物品的 id(空格是 "")
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return ui.slot_view(ref).get_global_rect().get_center()
+	var id_at := func(ref: Inventory.Ref) -> String:
+		var s := inv.stack_at(ref)
+		return s.def.id if s != null else ""
+	var boots := Inventory.Ref.bag("equipment", 1)   # 开局礼包: 疾行之靴(稀有)
+	var sword := Inventory.Ref.bag("equipment", 0)   # 铁剑(高级)
+	## 等地上的东西落稳, 再按 X 把它捡回来
+	var pick_back := func() -> bool:
+		await _step(45)
+		var lying := _ground(world)
+		if lying.size() != 1:
+			return false
+		player.global_position = lying[0].global_position + Vector2(-30.0, 0.0)
+		await _press("pick_up")
+		return _ground(world).is_empty()
+	await _press("toggle_inventory")
+	_check(_ground(world).is_empty() and not ui.confirm_open(), "DROP: setup - nothing on the ground, no dialog")
+	# 稀有: 先确认, 东西还在原来的格子里
+	await _mouse_click(at.call(boots))
+	await _mouse_click(OUTSIDE)
+	_check(ui.confirm_open() and ui._confirm_name.text == "Swift Boots" and ui.hand() == null and id_at.call(boots) == "swift_boots" and _ground(world).is_empty(),
+		"DROP: dropping a rare item asks first; nothing has moved yet")
+	# 确认框开着: 后面的物品栏点不动, Esc / I 只关确认框
+	await _mouse_click(at.call(sword))
+	await _press("toggle_inventory")
+	_check(ui.hand() == null and id_at.call(sword) == "iron_sword" and not ui.confirm_open() and ui.is_open(), "DROP: while the dialog is open the inventory behind it does not react; I only closes the dialog")
+	await _mouse_click(at.call(boots))
+	await _mouse_click(OUTSIDE)
+	await _press("ui_cancel")
+	_check(not ui.confirm_open() and ui.is_open() and id_at.call(boots) == "swift_boots", "DROP: Esc keeps the item and leaves the inventory open")
+	await _mouse_click(at.call(boots))
+	await _mouse_click(OUTSIDE)
+	await _mouse_click(_find_button(ui, "Cancel").get_global_rect().get_center())
+	_check(not ui.confirm_open() and id_at.call(boots) == "swift_boots" and _ground(world).is_empty(), "DROP: Cancel keeps the item")
+	# Drop: 扔到脚前, 落地后走过去按 X 捡回来
+	var boots0: int = inv.count_of("swift_boots")
+	await _mouse_click(at.call(boots))
+	await _mouse_click(OUTSIDE)
+	await _mouse_click(_find_button(ui, "Drop").get_global_rect().get_center())
+	var dropped := _ground(world)
+	_check(not ui.confirm_open() and id_at.call(boots) == "" and dropped.size() == 1 and dropped[0].stack.def.id == "swift_boots", "DROP: Drop puts the item on the ground and empties the slot")
+	var thrown_out := dropped.size() == 1 and not dropped[0].settled and dropped[0].global_position.distance_to(player.global_position) < 12.0
+	await _step(45)
+	var ahead := dropped.size() == 1 and dropped[0].settled and dropped[0].global_position.x - player.global_position.x > 20.0 and dropped[0].global_position.x - player.global_position.x <= Player.PICKUP_RANGE.x
+	var dx: float = dropped[0].global_position.x - player.global_position.x if dropped.size() == 1 else -999.0
+	var came_back: bool = await pick_back.call()
+	_check(thrown_out and ahead and came_back and inv.count_of("swift_boots") == boots0,
+		"DROP: it is tossed from where the player stands, lands in front of them and can be picked back up with X  [tossed %s ahead %s back %s dx %.0f boots %d -> %d]"
+			% [thrown_out, ahead, came_back, dx, boots0, inv.count_of("swift_boots")])
+	# 高级 / 普通: 不问, 直接扔
+	await _mouse_click(at.call(sword))
+	await _mouse_click(OUTSIDE)
+	var straight: bool = not ui.confirm_open() and id_at.call(sword) == "" and _ground(world).size() == 1 and _ground(world)[0].stack.def.id == "iron_sword"
+	came_back = await pick_back.call()
+	_check(straight and came_back and id_at.call(sword) == "iron_sword", "DROP: an uncommon item is dropped right away, and comes back into the first free slot")
+	# 拖出窗口松开 = 扔; 在窗口里面的空当上松开 = 还拿在手里; 右键点窗口外面 = 收回
+	await _mouse_drag(at.call(sword), OUTSIDE)
+	var dragged: bool = ui.hand() == null and id_at.call(sword) == "" and _ground(world).size() == 1
+	came_back = await pick_back.call()
+	_check(dragged and came_back and id_at.call(sword) == "iron_sword", "DROP: dragging an item out of the window and releasing drops it")
+	var inside: Vector2 = ui._window.get_global_rect().position + Vector2(10.0, 10.0)
+	await _mouse_down(at.call(sword))
+	await _mouse_up(inside)
+	_check(ui.hand() != null and id_at.call(sword) == "iron_sword" and _ground(world).is_empty(), "DROP: releasing inside the window (not on a slot) keeps the item in hand")
+	await _mouse_click(OUTSIDE, MOUSE_BUTTON_RIGHT)
+	_check(ui.hand() == null and id_at.call(sword) == "iron_sword" and _ground(world).is_empty(), "DROP: right-clicking outside puts it back instead")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 换房间时地上的东西
+## 没捡的掉落物留在原来的房间, 回去还在原来的位置(走回去 / jump_to 都一样); 重新开始地牢就清掉
+func _test_drops_rooms() -> void:
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	var main := await _spawn_main()
+	var d := _dungeon(main)
+	var player := _player(main)
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	var jelly := ItemDB.item("slime_jelly")
+	var spot := _at(main, Vector2(500, 464))
+	GroundItem.place(d.room.world, d.room.arena, spot, ItemStack.new(jelly, 4))
+	# 走进左边的房间: 东西留在身后的房间里
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(130, 484))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == Vector2i(-1, 0) and _ground(d.room.world).is_empty() and player.nearest_item() == null, "LOOT: items stay behind in the room you left")
+	# 清空这个房间, 走回起点房: 东西还在原来的位置
+	_kill_all(main)
+	await _step(5)
+	went = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1216.0 - 120.0, 464))
+	_pacify(main)
+	await _step(30)
+	var back := _ground(d.room.world)
+	_check(went and d.cell == START and back.size() == 1 and back[0].stack.count == 4 and back[0].settled and back[0].global_position.distance_to(spot) <= 0.01,
+		"LOOT: coming back on foot, it is still lying where it was")
+	var jelly0: int = player.inventory.count_of("slime_jelly")
+	player.global_position = spot + Vector2(-20.0, 0.0)
+	await _press("pick_up")
+	_check(player.inventory.count_of("slime_jelly") == jelly0 + 4 and _ground(d.room.world).is_empty(), "LOOT: it can be picked up as usual")
+	# 调试用的 jump_to 也一样
+	GroundItem.place(d.room.world, d.room.arena, spot, ItemStack.new(jelly))
+	d.jump_to(BOSS)
+	_pacify(main)
+	await _step(2)
+	_check(d.cell == BOSS and _ground(d.room.world).is_empty(), "LOOT: jump_to leaves the item in the room you jumped out of")
+	d.jump_to(START)
+	await _step(2)
+	back = _ground(d.room.world)
+	_check(d.cell == START and back.size() == 1 and back[0].global_position.distance_to(spot) <= 0.01, "LOOT: and jumping back brings it back")
+	# 重新开始: 地上的东西清掉
+	GroundItem.place(d.room.world, d.room.arena, spot, ItemStack.new(jelly))
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	_check(_ground(d.room.world).is_empty() and d._leftovers.is_empty(), "LOOT: starting the dungeon over clears what was lying around")
+	await _drop(main)

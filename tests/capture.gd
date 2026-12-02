@@ -7,7 +7,9 @@ extends Node
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是区域(Grand Woods), 10 是切换地点时的黑屏过渡,
 ## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门),
-## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系)。
+## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
+## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
+## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -17,6 +19,8 @@ const DIR_ACTION := {
 	DungeonLayout.Dir.UP: "move_up",
 	DungeonLayout.Dir.DOWN: "move_down",
 }
+## 物品栏窗口(右下角)外面的一个点
+const OUTSIDE := Vector2(400.0, 250.0)
 
 var _out := "/tmp/sam_shots"
 var _lethal: AttackDef = null
@@ -142,6 +146,55 @@ func _kill_all(main: Node2D) -> void:
 	for m in _dungeon(main).room.monsters:
 		if is_instance_valid(m) and not m.is_dead():
 			m.take_hit(player, Hitbox.new(player, _lethal))
+
+## 关掉当前房间里所有怪物的 AI
+func _pacify(main: Node2D) -> void:
+	for m in _dungeon(main).room.monsters:
+		m.ai_enabled = false
+
+## 当前房间的 World 里地上的物品
+func _ground(main: Node2D) -> Array[GroundItem]:
+	var result: Array[GroundItem] = []
+	for node in _dungeon(main).room.world.get_children():
+		if node is GroundItem:
+			result.append(node)
+	return result
+
+## 按文字找一个按钮
+func _find_button(node: Node, text: String) -> Button:
+	if node is Button and node.text == text:
+		return node
+	for child in node.get_children():
+		var found := _find_button(child, text)
+		if found != null:
+			return found
+	return null
+
+## 拍掉落用的掉落表: 每种怪物必掉几样东西(其中夹着稀有 / 史诗 / 传说), 这样每张图里地上的东西都一样
+func _capture_drop_tables() -> void:
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"monsters": [
+			{"id": "slime", "gear_chance": 0.0, "drops": [
+				{"item": "slime_jelly", "chance": 1.0, "count": 2},
+				{"item": "hunting_sword", "chance": 1.0},
+			]},
+			{"id": "ogre", "gear_chance": 0.0, "drops": [
+				{"item": "ogre_tusk", "chance": 1.0},
+				{"item": "sky_cloak", "chance": 1.0},
+				{"item": "knight_blade", "chance": 1.0},
+			]},
+			{"id": "ogre_boss", "gear_chance": 0.0, "drops": [
+				{"item": "ogre_tusk", "chance": 1.0, "count": 2},
+				{"item": "potion_hp_large", "chance": 1.0},
+				{"item": "ember_blade", "chance": 1.0},
+				{"item": "moonlit_sabre", "chance": 1.0},
+				{"item": "wolf_fang_dagger", "chance": 1.0},
+			]},
+		],
+	})
+	DropDB._loaded = true
 
 ## 城镇里通往 target_id(区域 / 地牢的 id)的那扇门所在的街区
 func _district_of_gate(m: PlaceMap, target_id: String) -> Place:
@@ -434,6 +487,70 @@ func _run() -> void:
 	# 上面的 ui_at 还指着上一场(已经释放)的界面, 这里直接量
 	await _mouse_move(items.slot_view(Inventory.Ref.equip("top")).get_global_rect().get_center())
 	await _shot("29_dungeon_inventory")
+	await _drop(main)
+
+	# 30. 掉落: 清空一个有怪物的房间, 掉落物从怪物脚底弹出来、散开, 名字是稀有度的颜色(刚落地不久)
+	# 31. 走到一件掉落物旁边: 脚下高亮 + 头顶的 X 键帽
+	_capture_drop_tables()
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
+	await _step(70)
+	_pacify(main)
+	battle.debug_draw = false
+	_kill_all(main)
+	await _step(12)
+	await _shot("30_loot_scatter")
+	await _step(45)
+	var lying := _ground(main)
+	player.global_position = lying[0].global_position + Vector2(-30.0, 0.0)
+	player.facing = 1
+	await _step(4)
+	await _shot("31_loot_highlight")
+	await _drop(main)
+
+	# 32. Boss 房清场: 史诗 / 传说掉落物脚下的光柱(DNF 的"闪光")
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d.jump_to(d.layout.boss_cell)
+	await _step(40)
+	_pacify(main)
+	battle.debug_draw = false
+	_kill_all(main)
+	await _step(70)
+	main.get_node("HUD").hide_banner()
+	await _shot("32_loot_beam")
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	await _drop(main)
+
+	# 33. 丢弃确认框: 物品栏开着, 把疾行之靴(稀有)拖出窗口 -> 先问一句
+	# 34. 点 Drop: 靴子落在脚前的地上(名字是稀有的紫色), 走过去高亮 + X 键帽
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	items = main.get_node("ItemUI")
+	battle.debug_draw = false
+	await _step(130)   # 等地名横幅淡掉
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_click(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
+	await _mouse_click(OUTSIDE)
+	await _step(2)
+	await _shot("33_drop_confirm")
+	await _mouse_click(_find_button(items, "Drop").get_global_rect().get_center())
+	await _press("toggle_inventory")   # 关上窗口, 不然会挡住站在下面的玩家
+	await _step(45)
+	for node in player.get_parent().get_children():
+		if node is GroundItem:
+			player.global_position = node.global_position + Vector2(-30.0, 0.0)
+	await _step(4)
+	await _shot("34_town_dropped")
 	await _drop(main)
 
 	get_tree().quit(0)

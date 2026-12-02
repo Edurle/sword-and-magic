@@ -4,9 +4,15 @@ extends Entity
 ##
 ## 能力 = 场景里的基础值 + 身上装备的属性加成: HP MAX / 移速 / 攻击力 / 防御 / 攻速(见 _refresh_stats)。
 ## 物品栏任何改动都会刷新一遍; 消耗品用 use_consumable()。
+## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
 signal item_used(def: ItemDef, restored: int)
+## 捡起了一堆东西: taken = 实际拿走几个, left = 物品栏放不下、留在地上的个数
+signal item_picked(def: ItemDef, taken: int, left: int)
+
+## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
+const PICKUP_RANGE := Vector2(70.0, 40.0)
 
 const GROUND_SLASH := {
 	"anim": "attack",
@@ -42,6 +48,8 @@ var air_slash: AttackDef = AttackDef.make(AIR_SLASH)
 var inventory: Inventory = null
 ## 身上装备的属性合计(键见 ItemDB.STAT_INFO), 界面上显示用
 var stat_bonuses: Dictionary = {}
+## 现在高亮着的那个地上的物品(拾取范围内最近的一件)
+var _pick_target: GroundItem = null
 
 ## 场景里设置的 HP MAX / 移速, 装备的加成叠在这上面
 var _base_max_hp := 100
@@ -61,6 +69,10 @@ func _ready() -> void:
 	inventory.apply_starter(ItemDB.starter())
 	super()
 
+func _physics_process(delta: float) -> void:
+	super(delta)
+	_update_pick_target()
+
 func _tick_behavior(_delta: float) -> void:
 	if input_locked:
 		# 切换房间的过程中: 忽略输入, 原地站着
@@ -73,6 +85,8 @@ func _tick_behavior(_delta: float) -> void:
 		facing = 1 if dir.x > 0.0 else -1
 	if Input.is_action_just_pressed("jump"):
 		jump()
+	if Input.is_action_just_pressed("pick_up"):
+		try_pick_up()
 	if Input.is_action_just_pressed("attack"):
 		start_attack(air_slash if is_airborne() else ground_slash)
 		return
@@ -137,3 +151,61 @@ func _apply_effect(effect: Dictionary) -> int:
 	if restored > 0:
 		hp += restored
 	return restored
+
+# ---------------------------------------------------------------- 地上的物品
+## 脚边(拾取范围内)最近的、已经落地的一件物品; 没有返回 null。
+## 只找和自己在同一个 World 里的(同一个房间 / 场地), 相邻房间里屏幕外的不会隔着墙捡到
+func nearest_item() -> GroundItem:
+	var world := get_parent()
+	if world == null:
+		return null
+	var best: GroundItem = null
+	var best_d := INF
+	for node in world.get_children():
+		var item := node as GroundItem
+		if item == null or not item.settled or item.is_queued_for_deletion():
+			continue
+		var d := item.global_position - global_position
+		if absf(d.x) > PICKUP_RANGE.x or absf(d.y) > PICKUP_RANGE.y:
+			continue
+		var dist := d.length()
+		if dist < best_d:
+			best_d = dist
+			best = item
+	return best
+
+## 按了 X: 捡起脚边最近的一件。物品栏放不下的部分留在地上。返回有没有捡到东西。
+## 只要脚边有东西就会发一次 item_picked(哪怕一个都放不下, 界面要提示"物品栏满")
+func try_pick_up() -> bool:
+	if is_dead():
+		return false
+	var item := nearest_item()
+	if item == null:
+		return false
+	var def := item.stack.def
+	var count: int = item.stack.count
+	var left := inventory.add(def, count)
+	var taken := count - left
+	item_picked.emit(def, taken, left)
+	if taken > 0:
+		item.take(taken)
+	return taken > 0
+
+## 最近的可拾取的物品变了: 脚下的高亮跟着换
+func _update_pick_target() -> void:
+	var target := null if is_dead() else nearest_item()
+	if target == _pick_target:
+		return
+	if is_instance_valid(_pick_target):
+		_pick_target.highlighted = false
+	_pick_target = target
+	if _pick_target != null:
+		_pick_target.highlighted = true
+
+## 把 ref 这一格里的东西整个扔到地上, 落在脚前。返回有没有扔(空格返回 false)
+func drop_from_inventory(ref: Inventory.Ref) -> bool:
+	var stack := inventory.take(ref)
+	if stack == null:
+		return false
+	GroundItem.toss(get_parent(), arena, global_position, facing, stack)
+	return true

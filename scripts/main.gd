@@ -21,6 +21,7 @@ func _ready() -> void:
 	items.player = game.player
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
+	game.player.item_picked.connect(_on_item_picked)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):
@@ -47,3 +48,15 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 func _on_item_used(_def: ItemDef, restored: int) -> void:
 	var player := game.player
 	FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), "+%d HP" % restored, Color("7cf29a"), 20)
+
+## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
+## 物品栏放不下、有剩下的留在地上时也提示一下
+func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
+	var head := game.player.global_position + Vector2(0, -110)
+	if left > 0:
+		FloatingText.spawn(fx_layer, head, "Inventory full", UiKit.BAD, 18)
+	if ItemDB.rarity_rank(def.rarity) >= ItemDB.RANK_RARE:
+		var big := ItemDB.rarity_rank(def.rarity) >= ItemDB.RANK_EPIC
+		if left > 0:
+			head.y -= 28.0
+		FloatingText.spawn(fx_layer, head, def.display_name, ItemDB.rarity_color(def.rarity), 22 if big else 18)

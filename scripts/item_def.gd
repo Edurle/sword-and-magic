@@ -12,6 +12,10 @@ var type := Type.MATERIAL
 var slot := ""
 ## 稀有度(ItemDB.rarities() 里的 id)
 var rarity := ""
+## 装备等级: 怪物掉的随机装备按它和怪物的等级配(见 DropDB); 不是装备时为 0
+var level := 0
+## 怪物会不会掉: false 的(比如称号)不进随机装备的池(见 DropDB.gear_pool)
+var monster_drop := true
 ## 图标的资源路径
 var icon := ""
 ## 装备的属性加成: 键见 ItemDB.STAT_INFO

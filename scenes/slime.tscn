@@ -22,6 +22,7 @@ lunge = 90.0
 [node name="Slime" type="Node2D"]
 script = ExtResource("1_monster")
 display_name = "Slime"
+drop_table = "slime"
 max_hp = 30
 move_speed = 110.0
 footprint = Vector2(28, 12)

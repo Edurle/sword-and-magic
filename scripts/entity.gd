@@ -257,7 +257,10 @@ func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
 		die()
 	return damage
 
+## 死亡: 进入 DEAD 状态并发 died(怪物的掉落在 Monster.die 里掷)。已经死了就什么都不做, died 只发一次
 func die() -> void:
+	if state == State.DEAD:
+		return
 	cancel_attack()
 	velocity = Vector2.ZERO
 	knockback = Vector2.ZERO

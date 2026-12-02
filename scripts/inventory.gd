@@ -226,6 +226,14 @@ func consume(ref: Ref) -> void:
 	_take(ref, s, 1)
 	changed.emit()
 
+## 把这一格里的东西整个拿出来(扔到地上用)。空格返回 null
+func take(ref: Ref) -> ItemStack:
+	var s := stack_at(ref)
+	if s != null:
+		_put(ref, null)
+		changed.emit()
+	return s
+
 ## 物品栏 + 快捷栏 + 身上一共有几个这种物品
 func count_of(id: String) -> int:
 	var n := 0

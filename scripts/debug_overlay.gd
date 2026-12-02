@@ -6,6 +6,7 @@ extends Node2D
 ##   灰色 "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中
 ##   玩家所在房间 / 场地的门洞(城镇里开放的边缘也是一整条带): 绿色 = 开着, 红色 = 上锁; 门洞里的小横线 / 竖线 = 走到这里切换房间
 ##   城镇 / 区域里的传送门: 青色矩形 = 走进来就切换地点的触发区, 青色圆点 = 从别处过来时的落点
+##   玩家脚边的黄色细框 = 拾取范围(站在框里的地上的物品按 X 捡起来)
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
 const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
@@ -61,7 +62,11 @@ func _draw() -> void:
 	# 玩家所在房间的门洞
 	var player: Node2D = get_tree().get_first_node_in_group("player")
 	if player != null and is_instance_valid(player):
-		var arena: Arena = player.get("arena")
+		var p := player as Player
+		var reach := Rect2(p.global_position - Player.PICKUP_RANGE, Player.PICKUP_RANGE * 2.0)
+		draw_rect(reach, Color(1.0, 0.9, 0.4, 0.08), true)
+		draw_rect(reach, Color(1.0, 0.9, 0.4, 0.7), false, 1.0)
+		var arena: Arena = p.arena
 		if arena != null:
 			for dir: int in DungeonLayout.DIRS:
 				if not arena.has_door(dir):

@@ -51,6 +51,8 @@ var cleared: Dictionary = {}
 var player_entry := Vector2.ZERO
 ## 正在切换房间
 var transitioning := false
+## 离开的房间里没捡的掉落物, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点(世界坐标)}]
+var _leftovers: Dictionary = {}
 
 ## build() 会 +1, 用来让中途被打断的切换协程作废
 var _run_id := 0
@@ -70,7 +72,7 @@ func _physics_process(_delta: float) -> void:
 	if dir >= 0:
 		_travel(dir)
 
-## 按布局重新开始: 释放旧房间, 把玩家放进起点房。
+## 按布局重新开始: 释放旧房间, 把玩家放进起点房。地上没捡的东西一并清掉(和 DNF 一样, 重来一次就没了)。
 ## 可以传 DungeonLayout.generate(...) 的结果, 也可以传 from_cells(...) 手工摆的布局。
 func build(p_layout: DungeonLayout) -> void:
 	_run_id += 1
@@ -81,6 +83,7 @@ func build(p_layout: DungeonLayout) -> void:
 	layout = p_layout
 	visited.clear()
 	cleared.clear()
+	_leftovers.clear()
 	transitioning = false
 	player.input_locked = false
 	cell = layout.start_cell
@@ -106,6 +109,7 @@ func jump_to(c: Vector2i) -> void:
 			break
 	_place_player(room, arrival)
 	camera.global_position = room.position + ROOM_SIZE * 0.5
+	_stash(old)
 	old.queue_free()
 	room_entered.emit(cell, room)
 
@@ -138,6 +142,7 @@ func _travel(dir: int) -> void:
 	await _slide_to(room.position)
 	if run != _run_id:
 		return   # 滑动途中重新生成了布局
+	_stash(old)
 	old.queue_free()
 	transitioning = false
 	player.input_locked = false
@@ -179,7 +184,22 @@ func _build_room(c: Vector2i) -> Room:
 	r.level = def.level if def != null else 1
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
+	_put_back(r)
 	return r
+
+## 离开房间之前: 把地上没捡的东西记下来(连落点一起), 房间释放以后还找得回来
+func _stash(room: Room) -> void:
+	var left: Array[Dictionary] = []
+	for item in room.ground_items():
+		left.append({"stack": item.stack, "at": item.global_position})
+	_leftovers[room.cell] = left
+
+## 进了一个房间之后: 上次离开时留在地上的东西原样放回去
+func _put_back(room: Room) -> void:
+	var left: Array = _leftovers.get(room.cell, [])
+	_leftovers.erase(room.cell)
+	for entry: Dictionary in left:
+		GroundItem.place(room.world, room.arena, entry["at"], entry["stack"])
 
 ## 每个房间的内容由 布局种子 + 格子坐标 决定: 同一个种子下重复生成结果一致
 func _content_seed(c: Vector2i) -> int:

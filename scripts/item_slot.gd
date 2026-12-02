@@ -44,8 +44,6 @@ var _over := false
 var _bg := StyleBoxFlat.new()
 var _frame := StyleBoxFlat.new()
 var _shade := StyleBoxFlat.new()
-## 图标路径 -> 纹理
-static var _textures: Dictionary = {}
 
 func _init() -> void:
 	custom_minimum_size = Vector2(SIZE, SIZE)
@@ -87,7 +85,7 @@ func _draw() -> void:
 		draw_style_box(_frame, rect)
 	var font := ThemeDB.fallback_font
 	if has:
-		var tex := _texture(stack.def.icon)
+		var tex := UiKit.icon(stack.def.icon)
 		if tex != null:
 			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
 			var icon_size := tex.get_size() * k
@@ -120,8 +118,3 @@ func _draw_caption(font: Font) -> void:
 	var cut := caption.rfind(" ")
 	draw_string(font, Vector2(0.0, size.y * 0.5 - 3.0), caption.substr(0, cut), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
 	draw_string(font, Vector2(0.0, size.y * 0.5 + 10.0), caption.substr(cut + 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
-
-static func _texture(path: String) -> Texture2D:
-	if not _textures.has(path):
-		_textures[path] = load(path) if path != "" else null
-	return _textures[path]

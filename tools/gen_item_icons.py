@@ -330,6 +330,47 @@ def tusk(c):
     c.circle(p0, 3.0, (214, 196, 160, 255))  # 根部
 
 
+def hammer(head, glow):
+    def draw(c):
+        # 朝右上举的锤子: 斜的木柄, 顶端一块沿着法线方向的长方头
+        u = (math.sqrt(0.5), -math.sqrt(0.5))  # 柄的方向: 朝右上
+        n = (math.sqrt(0.5), math.sqrt(0.5))   # 法线
+
+        def at(base, a, b):
+            return (base[0] + u[0] * a + n[0] * b, base[1] + u[1] * a + n[1] * b)
+
+        b0 = (10.0, 30.0)
+        c.line(at(b0, 0.0, 0.0), at(b0, 20.0, 0.0), 3.0, WOOD)
+        c.poly([at(b0, 17.5, -10.0), at(b0, 24.5, -10.0), at(b0, 24.5, 10.0), at(b0, 17.5, 10.0)], head)
+        # 两头的面上各一道光
+        c.line(at(b0, 18.6, -7.5), at(b0, 23.4, -7.5), 1.6, glow, outline=False)
+        c.line(at(b0, 18.6, 7.5), at(b0, 23.4, 7.5), 1.6, glow, outline=False)
+    return draw
+
+
+def staff(wood, gem):
+    def draw(c):
+        # 斜的法杖: 从左下到右上的木杆, 顶端一颗宝石
+        c.line((9.0, 35.0), (27.0, 15.0), 3.0, wood)
+        c.path([(24.5, 18.5), (21.0, 12.0), (24.0, 13.0)], 1.5, wood)   # 顶端的爪子
+        c.path([(29.5, 21.0), (33.5, 15.0), (29.5, 13.0)], 1.5, wood)
+        c.circle((26.5, 10.0), 5.0, gem)
+        c.circle((24.8, 8.2), 1.4, WHITE, outline=False)
+    return draw
+
+
+def lantern(metal, glow):
+    def draw(c):
+        # 提灯: 顶上的提环 + 铁的笼子 + 里面一团光
+        c.ring((20, 6.5), 3.2, 1.5, metal)
+        c.poly(rrect(13, 9.5, 27, 13.5, 1.5), metal)       # 顶盖
+        c.circle((20, 21.5), 7.5, glow)                    # 里面的光
+        c.poly(rrect(13.5, 29.0, 26.5, 34.0, 1.5), metal)  # 底
+        for x in (14.0, 20.0, 26.0):                       # 笼子的竖条
+            c.line((x, 13.0), (x, 29.5), 1.5, metal, outline=True, ow=0.6)
+    return draw
+
+
 def scrap(c):
     # 一块带铆钉的碎铁板
     c.poly([(7, 15), (18, 6), (33, 12), (31, 28), (16, 34), (6, 25)], (120, 128, 145, 255))
@@ -346,6 +387,20 @@ ICONS = {
     "training_sword": sword((190, 196, 206, 255), (120, 90, 56, 255), length=20.0),
     "iron_sword": sword(IRON, GOLD, length=24.0),
     "knight_blade": sword(STEEL, GOLD, length=27.0, half=3.0, gem=PURPLE),
+    "wolf_fang_dagger": sword(IVORY, IRON, length=19.0, half=1.8),
+    "ember_blade": sword((246, 120, 62, 255), DARK_IRON, length=25.0, gem=RED),
+    "moonlit_sabre": sword((196, 214, 255, 255), SILVER, length=27.0, half=2.6, gem=(150, 176, 255, 255)),
+    "hunting_sword": sword((176, 196, 168, 255), WOOD, length=22.0),
+    "tower_guard_sword": sword(IRON, STEEL, length=24.0),
+    "zephyr_blade": sword((190, 236, 232, 255), SILVER, length=28.0, half=2.4, gem=TEAL),
+    "summit_blade": sword(STEEL, SILVER, length=25.0),
+    "thunder_hammer": hammer(STEEL, (255, 236, 120, 255)),
+    "skybreaker": sword((228, 236, 255, 255), GOLD, length=28.0, half=3.2, gem=YELLOW),
+    "crypt_blade": sword((150, 170, 150, 255), DARK_IRON, length=24.0),
+    "witchking_staff": staff(WOOD, PURPLE),
+    "ancient_blade": sword((214, 190, 128, 255), GOLD, length=26.0),
+    "obsidian_claymore": sword((74, 68, 88, 255), DARK_RED, length=29.0, half=3.6, gem=RED),
+    "worldbreaker": hammer(GOLD, ORANGE),
     # 防具
     "leather_coat": tunic(LEATHER, DARK_LEATHER),
     "chain_mail": tunic((150, 160, 185, 255), (98, 106, 126, 255), rings=True),
@@ -354,6 +409,23 @@ ICONS = {
     "swift_boots": boot((58, 132, 122, 255), wing=True),
     "leather_pauldron": pauldron(LEATHER, IRON),
     "cloth_belt": belt((110, 128, 184, 255), COPPER),
+    "hunter_vest": tunic((74, 112, 70, 255), DARK_LEATHER),
+    "scout_jacket": tunic((62, 92, 74, 255), (50, 66, 54, 255)),
+    "barkskin_belt": belt((104, 76, 44, 255), GOLD),
+    "stone_pauldron": pauldron((146, 150, 166, 255), STEEL),
+    "sky_cloak": tunic((168, 196, 236, 255), WHITE),
+    "cloudstep_boots": boot((206, 220, 246, 255), wing=True),
+    "summit_greaves": boot(DARK_IRON),
+    "tempered_chain": tunic((172, 184, 210, 255), (84, 92, 116, 255), rings=True),
+    "raptor_pauldron": pauldron((118, 142, 196, 255), GOLD),
+    "horizon_boots": boot((76, 116, 206, 255), wing=True),
+    "bone_belt": belt(IVORY, SILVER),
+    "grave_trousers": trousers((70, 76, 96, 255), (40, 44, 60, 255)),
+    "mire_boots": boot((70, 96, 70, 255)),
+    "wraith_coat": tunic((60, 64, 92, 255), (150, 120, 220, 255)),
+    "ruin_raiment": tunic((154, 124, 74, 255), GOLD),
+    "champion_greaves": boot((204, 164, 74, 255), wing=True),
+    "void_pauldron": pauldron((62, 58, 84, 255), PURPLE),
     # 首饰 / 特殊装备
     "amber_pendant": pendant(SILVER, AMBER, WHITE),
     "iron_bracer": bracer(IRON, DARK_LEATHER),
@@ -363,6 +435,17 @@ ICONS = {
     "flame_stone": gemstone(DARK_RED, (226, 86, 86, 255), ORANGE),
     "silver_earring": earring(SILVER, (96, 160, 236, 255), WHITE),
     "novice_medal": medal(RED, (62, 96, 190, 255), GOLD, (120, 52, 52, 255)),
+    "thorn_ring": ring((52, 110, 60, 255), (150, 230, 130, 255)),
+    "steel_bracer": bracer(STEEL, NAVY),
+    "windfire_earring": earring(GOLD, ORANGE, WHITE),
+    "gale_pendant": pendant(SILVER, TEAL, WHITE),
+    "stormcaller_ring": ring(SILVER, (124, 156, 255, 255)),
+    "witch_pendant": pendant(SILVER, PURPLE, WHITE),
+    "spectre_ring": ring(SILVER, TEAL),
+    "soul_lantern": lantern(DARK_IRON, (120, 255, 170, 255)),
+    "relic_band": bracer(GOLD, DARK_RED),
+    "star_sapphire": gemstone(NAVY, (130, 162, 246, 255), WHITE),
+    "eternal_earring": earring(GOLD, (124, 232, 192, 255), WHITE),
     # 消耗品
     "potion_hp_small": potion((232, 62, 62, 255)),
     "potion_hp_large": potion((198, 36, 48, 255), big=True),

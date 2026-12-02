@@ -91,12 +91,12 @@ func _on_place_changed(place: Node) -> void:
 		var title := "DUNGEON" if dungeon.def == null else dungeon.def.display_name.to_upper()
 		var sub := "" if dungeon.def == null else dungeon.def.describe()
 		_set_help(title, sub, [
-			["Move        WASD / Arrows        X = left/right,  Y = depth", TEXT],
+			["Move        WASD / Arrows        left / right,  and depth (up / down)", TEXT],
 			["Jump         Space        Attack     J        (air attack: J while jumping)", TEXT],
 			["Doors       walk into an open door to change room", HINT],
 			["                 locked until the room is cleared", HINT],
-			["R  play again (new layout)        B  back to town", KEY],
-			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],
+			["I  inventory      X  pick up      1 - 6  quick items", KEY],
+			["R  play again (new layout)        B  back to town        F1  debug draw", KEY],
 		])
 		hide_banner()
 		return
@@ -114,12 +114,14 @@ func _on_place_changed(place: Node) -> void:
 			["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
 			["Travel     walk off the edge of the street  ->  next district", HINT],
 			["                 gates along the back wall lead out of town", HINT],
-			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],
+			["I  inventory      X  pick up      1 - 6  quick items", KEY],
+			["F1  debug draw", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
 	else:
+		# 这一块说明不能超过 4 行、不能比 480 宽: 再高 / 再宽会压到后墙脚下左边那扇门的门牌
 		_set_help(def.display_name.to_upper(), def.subtitle, [
-			["Move        WASD / Arrows        Jump  Space        Attack  J", TEXT],
+			["Move  WASD / Arrows      Jump  Space      Attack  J      X  pick up", TEXT],
 			["Enter a dungeon     walk into one of the doorways along the back wall", HINT],
 			["Back to town         walk down the steps at the front door", HINT],
 			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],

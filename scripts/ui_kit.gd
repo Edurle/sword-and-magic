@@ -8,6 +8,15 @@ const TEXT := Color("e1e6f0")
 const GOOD := Color("8ee6a0")
 const BAD := Color("ff7a7a")
 
+## 图标路径 -> 纹理
+static var _icons: Dictionary = {}
+
+## 道具图标的纹理, 按路径缓存(物品栏的格子和地上的物品共用)
+static func icon(path: String) -> Texture2D:
+	if not _icons.has(path):
+		_icons[path] = load(path) if path != "" else null
+	return _icons[path]
+
 ## 深色的圆角面板。border 的 alpha > 0 时加一圈这种颜色的细边
 static func panel_style(border := Color.TRANSPARENT) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()

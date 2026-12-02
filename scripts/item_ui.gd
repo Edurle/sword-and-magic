@@ -1,12 +1,14 @@
 extends CanvasLayer
-## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品。
+## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品、
+## 丢弃确认框。
 ## 数据在玩家的 Inventory 里; 这里只显示它、调用它的方法移动物品。人物能力由 Player 自己按装备刷新。
 ##
 ## 操作(和 DNF 一样):
 ##   I / Esc          开关物品栏窗口          1 ~ 6   使用快捷栏里的消耗品
 ##   左键             拿起 / 放下: 手里的物品跟着鼠标走; 再点一格, 空格就放下, 同种物品合并, 不同的话互换;
-##                    点窗口外面收回。按下后直接拖到别的格子上松开也一样
-##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来
+##                    手里拿着东西时点窗口外面, 或者按下后拖出窗口松开 = 扔到地上(脚前)。
+##                    稀有及以上扔之前先弹确认框
+##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来; 手里拿着东西时点窗口外面 = 收回
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
 ##   整理 Sort        把这一页排好
 ## 窗口开着游戏不停: 键盘照常操作人物。
@@ -34,6 +36,7 @@ var inventory: Inventory = null
 
 var _backdrop: Control
 var _window: PanelContainer
+var _quick_bar: PanelContainer
 var _bag_grid: GridContainer
 var _tab_buttons: Array[Button] = []
 ## 物品栏现在显示第几页(ItemDB.tabs() 的序号)
@@ -50,9 +53,13 @@ var _held_view: ItemSlot
 var _tooltip: PanelContainer
 var _hovered: ItemSlot = null
 var _mouse := Vector2.ZERO
+## 丢弃确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板; 开着的时候 _confirm_ref 是要扔的那一格
+var _confirm: Control
+var _confirm_name: Label
+var _confirm_ref: Inventory.Ref = null
 
 func _ready() -> void:
-	# 铺满屏幕的一层: 接住点到窗口外面的鼠标(收回手里的物品)
+	# 铺满屏幕的一层: 接住点到窗口外面的鼠标(扔手里的物品)
 	_backdrop = Control.new()
 	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -67,6 +74,8 @@ func _ready() -> void:
 	_held_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_held_view.visible = false
 	add_child(_held_view)
+	# 确认框盖在最上面(挡住窗口和快捷栏的鼠标)
+	_build_confirm()
 	if player != null:
 		_bind()
 
@@ -96,6 +105,11 @@ func _process(_delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if inventory == null:
 		return
+	if confirm_open():
+		# 丢弃确认框开着: Esc / I 关掉它, 别的键先不管
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory"):
+			cancel_confirm()
+		return
 	if event.is_action_pressed("toggle_inventory") or (event.is_action_pressed("ui_cancel") and _window.visible):
 		toggle_window()
 	for i in Inventory.QUICK_SIZE:
@@ -107,11 +121,16 @@ func toggle_window() -> void:
 	if _window.visible:
 		_hand = null
 		_tooltip.visible = false
+		cancel_confirm()
 	_window.visible = not _window.visible
 	_refresh()
 
 func is_open() -> bool:
 	return _window.visible
+
+## 丢弃确认框是否开着
+func confirm_open() -> bool:
+	return _confirm.visible
 
 ## 现在手里的物品的来源格, 没有返回 null
 func hand() -> Inventory.Ref:
@@ -121,11 +140,19 @@ func hand() -> Inventory.Ref:
 func slot_view(ref: Inventory.Ref) -> ItemSlot:
 	return _slots.get(ref.key())
 
+## 鼠标(pos, 界面坐标)是不是在物品栏窗口或快捷栏上
+func _inside_ui(pos: Vector2) -> bool:
+	return _window.get_global_rect().has_point(pos) or _quick_bar.get_global_rect().has_point(pos)
+
 func _on_backdrop_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
-	if mb != null and mb.pressed and _hand != null:
-		_hand = null   # 点到窗口外面: 收回
-		_refresh()
+	if mb == null or not mb.pressed or _hand == null:
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		_drop_held()   # 左键点到窗口外面: 扔到地上
+	else:
+		_hand = null   # 右键: 收回
+	_refresh()
 
 # ---------------------------------------------------------------- 格子上的操作
 func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
@@ -160,19 +187,49 @@ func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) ->
 	_refresh()
 
 ## 按下之后直接拖到别的格子上松开 = 放到那个格子上。松开永远是按下的那个格子报的(鼠标被它抓住),
-## 所以要看鼠标下面现在是哪个格子; 还在原来的格子上松开不算, 那是"拿在手里等下一步再点"
+## 所以要看鼠标下面现在是哪个格子; 还在原来的格子上松开不算, 那是"拿在手里等下一步再点"。
+## 拖出了窗口和快捷栏(不在任何格子上)松开 = 扔到地上
 func _on_slot_released(view: ItemSlot, mouse_button: MouseButton) -> void:
 	if mouse_button != MOUSE_BUTTON_LEFT or _hand == null:
 		return
 	var target := _slot_at(_mouse)
 	if target != null and target != view:
 		_place(target.get_meta("ref"))
+	elif target == null and not _inside_ui(_mouse):
+		_drop_held()
 	_refresh()
 
 ## 把手里的物品放到 dst: 能放就放(空格 / 合并 / 互换), 放不下就还拿在手里
 func _place(dst: Inventory.Ref) -> void:
 	if inventory.transfer(_hand, dst):
 		_hand = null
+
+## 把手里的物品扔到地上(和 DNF 一样): 稀有及以上先弹确认框, 其余直接扔到脚前
+func _drop_held() -> void:
+	var ref := _hand
+	_hand = null
+	var stack := inventory.stack_at(ref)
+	if stack == null:
+		return
+	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
+		_confirm_ref = ref
+		_confirm_name.text = stack.def.display_name
+		_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
+		_confirm.visible = true
+	else:
+		player.drop_from_inventory(ref)
+
+## 确认框: 不扔了, 东西留在原来的格子里
+func cancel_confirm() -> void:
+	_confirm.visible = false
+	_confirm_ref = null
+
+func _confirm_drop() -> void:
+	var ref := _confirm_ref
+	cancel_confirm()
+	if ref != null:
+		player.drop_from_inventory(ref)
+	_refresh()
 
 ## 右键: 物品栏 / 快捷栏里的装备穿上, 消耗品用一个; 装备槽里的脱下来
 func _activate(ref: Inventory.Ref) -> void:
@@ -312,27 +369,31 @@ func _show_tooltip(view: ItemSlot) -> void:
 	_tooltip.reset_size()
 	_place_tooltip()
 
-## 提示框里名字下面的一行里, 道具是哪一类: 装备写部位, 其它写类型
+## 提示框里名字下面的一行里, 道具是哪一类: 装备写等级和部位(和 DNF 一样带"装备等级"), 其它写类型
 func _kind_of(def: ItemDef) -> String:
 	if def.type == ItemDef.Type.EQUIPMENT:
-		return ItemDB.slot_name(def.slot)
+		return "Lv.%d · %s" % [def.level, ItemDB.slot_name(def.slot)]
 	return ItemDB.TYPE_NAMES[def.type]
 
-## 这一格怎么操作: 装备槽里的脱下来, 物品栏里的装备穿上, 消耗品使用(快捷栏的按数字键)
+## 这一格怎么操作: 装备槽里的脱下来, 物品栏里的装备穿上, 消耗品使用(快捷栏的按数字键);
+## 任何东西拖出窗口 = 扔到地上
 func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 	if def == null:
 		return ""
+	var use := ""
 	if ref.container == Inventory.Ref.EQUIP:
-		return "Right-click to take off"
-	match def.type:
-		ItemDef.Type.EQUIPMENT:
-			return "Right-click to equip"
-		ItemDef.Type.CONSUMABLE:
-			var view: ItemSlot = _slots[ref.key()]
-			if view.key_label != "":
-				return "Press %s to use" % view.key_label
-			return "Right-click to use"
-	return ""
+		use = "Right-click to take off"
+	else:
+		match def.type:
+			ItemDef.Type.EQUIPMENT:
+				use = "Right-click to equip"
+			ItemDef.Type.CONSUMABLE:
+				var view: ItemSlot = _slots[ref.key()]
+				if view.key_label != "":
+					use = "Press %s to use" % view.key_label
+				else:
+					use = "Right-click to use"
+	return use + "  ·  drag out of the window to drop"
 
 func _fill_stats(def: ItemDef) -> void:
 	for child in _tt_stats.get_children():
@@ -369,6 +430,7 @@ func _build_quick_bar() -> void:
 	bar.offset_bottom = -14.0
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(bar)
+	_quick_bar = bar
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", int(GAP))
 	bar.add_child(row)
@@ -519,3 +581,40 @@ func _build_tooltip() -> void:
 	_tt_desc.custom_minimum_size = Vector2(250, 0)
 	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
 	_tt_price = UiKit.label("", UiKit.HINT, 12, box)
+
+## 丢弃确认框: 铺满屏幕的一层挡住后面的鼠标并压暗, 中间一块面板写着物品名和 Drop / Cancel
+func _build_confirm() -> void:
+	_confirm = Control.new()
+	_confirm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm.visible = false
+	add_child(_confirm)
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.45)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style())
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_confirm.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	UiKit.label("Drop this item?", UiKit.TEXT, 18, box)
+	_confirm_name = UiKit.label("", UiKit.TEXT, 15, box)
+	var hint := UiKit.label("It lands on the ground here. Walk up to it and press X to pick it up again.", UiKit.HINT, 12, box)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(280, 0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	var yes := UiKit.button("Drop")
+	yes.pressed.connect(_confirm_drop)
+	row.add_child(yes)
+	var no := UiKit.button("Cancel")
+	no.pressed.connect(cancel_confirm)
+	row.add_child(no)

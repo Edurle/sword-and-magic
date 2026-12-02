@@ -61,6 +61,14 @@ func live_monster_count() -> int:
 			n += 1
 	return n
 
+## 地上的物品(怪物掉的 / 扔出来的), 不分落没落地
+func ground_items() -> Array[GroundItem]:
+	var result: Array[GroundItem] = []
+	for node in world.get_children():
+		if node is GroundItem:
+			result.append(node)
+	return result
+
 # ---------------------------------------------------------------- 随机摆放
 func _populate(rng: RandomNumberGenerator) -> void:
 	# 起点房是干净的大厅: 不放障碍也不刷怪, 玩家一进来四扇门都是开着的
@@ -112,6 +120,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		var m: Monster = scene.instantiate()
 		if kind == "boss":
 			_make_boss(m)
+		# 怪物的等级 = 这个地牢的推荐等级: 掉落按它配装备的等级
+		m.level = level
 		_scale_monster(m)
 		m.position = _pick_point(rng, r, m.footprint, blocks, entries, placed)
 		m.arena = arena
@@ -122,9 +132,10 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		monsters.append(m)
 		placed.append(m.position)
 
-## Boss: 更大更硬的食人魔。攻击数据先复制一份再改, 不影响普通食人魔。
+## Boss: 更大更硬的食人魔, 掉自己的那张表。攻击数据先复制一份再改, 不影响普通食人魔。
 func _make_boss(m: Monster) -> void:
 	m.display_name = "Ogre Boss"
+	m.drop_table = "ogre_boss"
 	m.max_hp = 320
 	m.move_speed = 85.0
 	m.footprint *= 1.25

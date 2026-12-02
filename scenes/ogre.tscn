@@ -22,6 +22,7 @@ stun = 0.35
 [node name="Ogre" type="Node2D"]
 script = ExtResource("1_monster")
 display_name = "Ogre"
+drop_table = "ogre"
 max_hp = 100
 move_speed = 75.0
 footprint = Vector2(44, 20)

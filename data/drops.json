@@ -1,0 +1,42 @@
+{
+	"gear": {
+		"chance": 0.1,
+		"level_window": 2,
+		"rarities": [
+			{ "rarity": "common", "weight": 100 },
+			{ "rarity": "uncommon", "weight": 30 },
+			{ "rarity": "rare", "weight": 8 },
+			{ "rarity": "unique", "weight": 2 },
+			{ "rarity": "epic", "weight": 0.5 },
+			{ "rarity": "legendary", "weight": 0.1 }
+		]
+	},
+	"monsters": [
+		{
+			"id": "slime",
+			"drops": [
+				{ "item": "slime_jelly", "chance": 0.55, "count": [1, 2] },
+				{ "item": "potion_hp_small", "chance": 0.04 }
+			]
+		},
+		{
+			"id": "ogre",
+			"gear_chance": 0.18,
+			"drops": [
+				{ "item": "ogre_tusk", "chance": 0.45 },
+				{ "item": "iron_scrap", "chance": 0.3 },
+				{ "item": "potion_hp_small", "chance": 0.06 }
+			]
+		},
+		{
+			"id": "ogre_boss",
+			"gear_chance": 1.0,
+			"gear_rolls": 3,
+			"drops": [
+				{ "item": "ogre_tusk", "chance": 1.0, "count": [2, 3] },
+				{ "item": "potion_hp_large", "chance": 0.5 },
+				{ "item": "potion_hp_small", "chance": 0.6, "count": [1, 3] }
+			]
+		}
+	]
+}
