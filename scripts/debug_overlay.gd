@@ -1,0 +1,64 @@
+extends Node2D
+## 调试绘制(F1 开关):
+##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定)   红色矩形 = 生效中的攻击判定框
+##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
+##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
+##   灰色 "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中
+
+const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
+const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
+const HITBOX_COLOR := Color(1.0, 0.3, 0.25)
+const MISS_COLOR := Color(0.85, 0.85, 0.9)
+const OBSTACLE_COLOR := Color(1.0, 0.62, 0.2)
+
+var battle: BattleSpace = null
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+func _draw() -> void:
+	if battle == null or not battle.debug_draw:
+		return
+	var font := ThemeDB.fallback_font
+	# 地形障碍的占地区域
+	for obstacle in battle.obstacles:
+		var r := obstacle.footprint()
+		draw_rect(r, Color(OBSTACLE_COLOR, 0.08), true)
+		draw_rect(r, OBSTACLE_COLOR, false, 1.5)
+	for e in battle.entities:
+		if not is_instance_valid(e) or e.is_dead():
+			continue
+		var color := PLAYER_COLOR if e.team == Entity.Team.PLAYER else MONSTER_COLOR
+		# 包围盒
+		draw_rect(e.bounds, Color(color, 0.10), true)
+		draw_rect(e.bounds, color, false, 1.5)
+		# 脚底占地区域 + 脚底落点
+		draw_rect(e.footprint_at(e.global_position), Color(1, 1, 1, 0.85), false, 1.0)
+		var foot := e.global_position
+		draw_line(foot + Vector2(-5, 0), foot + Vector2(5, 0), Color.WHITE, 1.5)
+		draw_line(foot + Vector2(0, -5), foot + Vector2(0, 5), Color.WHITE, 1.5)
+		if e.height > 0.5:
+			draw_line(foot, foot + Vector2(0, -e.height), Color(color, 0.8), 1.0)
+			draw_string(font, foot + Vector2(10, -e.height * 0.5), "h=%d" % roundi(e.height), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+		# 所在格
+		var lane := battle.arena.lane_of(foot.y)
+		draw_string(font, foot + Vector2(8, 14), "L%d" % lane, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+		# 血条
+		var bw := maxf(e.bounds.size.x, 30.0)
+		var bar := Rect2(e.bounds.get_center().x - bw * 0.5, e.bounds.position.y - 10.0, bw, 4.0)
+		draw_rect(bar, Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(bar.position, Vector2(bw * clampf(float(e.hp) / e.max_hp, 0.0, 1.0), bar.size.y)), Color(0.3, 0.95, 0.4) if e.team == Entity.Team.PLAYER else Color(1.0, 0.5, 0.3))
+		# 攻击判定框
+		for hb in e.hitboxes:
+			var hit_rect := hb.world_rect()
+			draw_rect(hit_rect, Color(HITBOX_COLOR, 0.28), true)
+			draw_rect(hit_rect, HITBOX_COLOR, false, 2.0)
+	# 异格未命中的标记
+	for m in battle.lane_misses:
+		var k: float = clampf(m["ttl"] / 0.7, 0.0, 1.0)
+		var pos: Vector2 = m["pos"] + Vector2(0, -(1.0 - k) * 24.0)
+		var c := Color(MISS_COLOR, k)
+		draw_line(pos + Vector2(-8, -8), pos + Vector2(8, 8), c, 3.0)
+		draw_line(pos + Vector2(-8, 8), pos + Vector2(8, -8), c, 3.0)
+		draw_string_outline(font, pos + Vector2(-60, 30), m["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, 17, 5, Color(0, 0, 0, k))
+		draw_string(font, pos + Vector2(-60, 30), m["text"], HORIZONTAL_ALIGNMENT_CENTER, 120, 17, c)

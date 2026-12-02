@@ -1,0 +1,82 @@
+[gd_resource type="SpriteFrames" load_steps=14 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/idle_0.png" id="1_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/idle_1.png" id="2_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/idle_2.png" id="3_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/idle_3.png" id="4_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/move_0.png" id="5_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/move_1.png" id="6_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/move_2.png" id="7_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/move_3.png" id="8_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/attack_0.png" id="9_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/attack_1.png" id="10_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/attack_2.png" id="11_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/hurt_0.png" id="12_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/dead_0.png" id="13_slime"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("3_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("4_slime")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("5_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("7_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_slime")
+}],
+"loop": true,
+"name": &"move",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("9_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("10_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("11_slime")
+}],
+"loop": false,
+"name": &"attack",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("12_slime")
+}],
+"loop": false,
+"name": &"hurt",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("13_slime")
+}],
+"loop": false,
+"name": &"dead",
+"speed": 6.0
+}]

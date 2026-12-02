@@ -1,0 +1,31 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
+[ext_resource type="SpriteFrames" path="res://assets/sprites/player/player_frames.tres" id="2_frames"]
+[ext_resource type="Script" path="res://scripts/sprite_bounds_provider.gd" id="3_bounds"]
+[ext_resource type="Script" path="res://scripts/shadow.gd" id="4_shadow"]
+
+[node name="Player" type="Node2D"]
+script = ExtResource("1_player")
+team = 0
+display_name = "Player"
+max_hp = 100
+move_speed = 330.0
+jump_vz = 620.0
+auto_free_on_death = false
+move_animation = "move"
+footprint = Vector2(24, 12)
+
+[node name="Shadow" type="Node2D" parent="."]
+script = ExtResource("4_shadow")
+
+[node name="Visual" type="Node2D" parent="."]
+
+[node name="Anim" type="AnimatedSprite2D" parent="Visual"]
+position = Vector2(0, -56)
+sprite_frames = ExtResource("2_frames")
+animation = &"idle"
+
+[node name="Bounds" type="Node2D" parent="Visual"]
+script = ExtResource("3_bounds")
+target = NodePath("../Anim")

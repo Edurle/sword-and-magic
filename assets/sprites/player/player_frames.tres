@@ -1,0 +1,133 @@
+[gd_resource type="SpriteFrames" load_steps=23 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/sprites/player/idle_0.png" id="1_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/idle_1.png" id="2_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/idle_2.png" id="3_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/idle_3.png" id="4_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/move_0.png" id="5_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/move_1.png" id="6_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/move_2.png" id="7_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/move_3.png" id="8_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/move_4.png" id="9_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/move_5.png" id="10_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/jump_0.png" id="11_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/fall_0.png" id="12_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_0.png" id="13_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_1.png" id="14_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_2.png" id="15_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_3.png" id="16_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_4.png" id="17_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_air_0.png" id="18_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_air_1.png" id="19_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_air_2.png" id="20_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/hurt_0.png" id="21_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dead_0.png" id="22_player"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("3_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("4_player")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("5_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("7_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("9_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("10_player")
+}],
+"loop": true,
+"name": &"move",
+"speed": 12.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("11_player")
+}],
+"loop": true,
+"name": &"jump",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("12_player")
+}],
+"loop": true,
+"name": &"fall",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("13_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("14_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("15_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("16_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("17_player")
+}],
+"loop": false,
+"name": &"attack",
+"speed": 12.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("18_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("19_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("20_player")
+}],
+"loop": false,
+"name": &"attack_air",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("21_player")
+}],
+"loop": false,
+"name": &"hurt",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("22_player")
+}],
+"loop": false,
+"name": &"dead",
+"speed": 6.0
+}]

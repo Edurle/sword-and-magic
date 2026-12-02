@@ -1,0 +1,28 @@
+class_name Hitbox
+extends RefCounted
+## 一次攻击的判定框运行时实例, 由 Entity 在攻击的生效窗口内创建、窗口结束后移除。
+
+var attacker: Entity
+var def: AttackDef
+## 已经命中过的实体 -> true(同一个判定框对同一目标只命中一次)
+var victims: Dictionary = {}
+## 调试用: 已经标记过"异格穿透"的实体
+var lane_miss_noted: Dictionary = {}
+
+func _init(owner_entity: Entity, attack: AttackDef) -> void:
+	attacker = owner_entity
+	def = attack
+
+## 世界坐标判定框。def.box 的坐标: 原点 = 脚底, x 向前, y 向上(离地高度)。
+func world_rect() -> Rect2:
+	var b := def.box
+	var base_y := attacker.global_position.y
+	if def.follow_height:
+		base_y -= attacker.height
+	var left: float
+	if attacker.facing > 0:
+		left = attacker.global_position.x + b.position.x
+	else:
+		left = attacker.global_position.x - b.position.x - b.size.x
+	var top := base_y - b.position.y - b.size.y
+	return Rect2(left, top, b.size.x, b.size.y)

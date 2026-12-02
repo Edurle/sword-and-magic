@@ -1,0 +1,98 @@
+[gd_resource type="SpriteFrames" load_steps=18 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/idle_0.png" id="1_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/idle_1.png" id="2_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/idle_2.png" id="3_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/idle_3.png" id="4_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/move_0.png" id="5_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/move_1.png" id="6_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/move_2.png" id="7_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/move_3.png" id="8_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/move_4.png" id="9_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/move_5.png" id="10_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/attack_0.png" id="11_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/attack_1.png" id="12_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/attack_2.png" id="13_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/attack_3.png" id="14_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/attack_4.png" id="15_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/hurt_0.png" id="16_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/dead_0.png" id="17_ogre"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("3_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("4_ogre")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 5.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("5_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("7_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("9_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("10_ogre")
+}],
+"loop": true,
+"name": &"move",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("11_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("12_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("13_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("14_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("15_ogre")
+}],
+"loop": false,
+"name": &"attack",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("16_ogre")
+}],
+"loop": false,
+"name": &"hurt",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("17_ogre")
+}],
+"loop": false,
+"name": &"dead",
+"speed": 6.0
+}]
