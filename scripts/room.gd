@@ -132,10 +132,11 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		monsters.append(m)
 		placed.append(m.position)
 
-## Boss: 更大更硬的食人魔, 掉自己的那张表。攻击数据先复制一份再改, 不影响普通食人魔。
+## Boss: 更大更硬的食人魔, 掉自己的那张表、给自己的那份经验。攻击数据先复制一份再改, 不影响普通食人魔。
 func _make_boss(m: Monster) -> void:
 	m.display_name = "Ogre Boss"
 	m.drop_table = "ogre_boss"
+	m.exp_table = "ogre_boss"
 	m.max_hp = 320
 	m.move_speed = 85.0
 	m.footprint *= 1.25

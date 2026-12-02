@@ -1,6 +1,6 @@
 extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢) + 道具 / 物品栏 / 纸娃娃
-## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放的自动化测试(无头运行, 不需要窗口):
+## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -251,6 +251,13 @@ func _press(action: String) -> void:
 	Input.parse_input_event(up)
 	await _step(1)
 
+## FX 层里有没有飘着这句字
+func _floating(main: Node2D, text: String) -> bool:
+	for f in main.get_node("FX").get_children():
+		if f is FloatingText and f.text == text:
+			return true
+	return false
+
 ## 房间内容是否摆放合法: 怪物不压障碍, 而且离每个门的进出落点都有距离
 func _content_is_valid(r: Room) -> bool:
 	var blocks: Array[Rect2] = []
@@ -315,6 +322,11 @@ func _run() -> void:
 	await _test_skill_book()
 	await _test_skills_player()
 	await _test_skills_ui()
+	print("=== character: config, exp & levels, attributes, the character UI ===")
+	await _test_character_config()
+	await _test_character_levels()
+	await _test_character_stats()
+	await _test_character_ui()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -2317,7 +2329,10 @@ func _test_skills_config() -> void:
 			links_ok = links_ok and absi(step.x) <= 1 and absi(step.y) <= 1 and other.req_level <= def.req_level
 	_check(links_ok, "SKILL CONFIG: every prerequisite sits in a neighbouring cell and needs no higher level than the skill itself")
 	_check(SkillDB.start_sp() >= SkillDB.skill("rising_slash").sp_cost(1) + SkillDB.skill("war_cry").sp_cost(1), "SKILL CONFIG: the starting SP buys one attack skill and one buff at rank 1")
-	_check(SkillDB.mp_base() > 0 and SkillDB.mp_regen() > 0.0, "SKILL CONFIG: MP has a base maximum and regenerates")
+	# 魔法技能: 百分比按魔法攻击力算
+	var wave := SkillDB.skill("wave_slash")
+	_check(wave.magic and not SkillDB.skill("rising_slash").magic and SkillDB.attack(wave, 2).magic and not SkillDB.attack(SkillDB.skill("rising_slash"), 2).magic,
+		"SKILL CONFIG: a skill with \"magic\": true is flagged as magic damage on every hit; the others stay physical")
 
 	# 按等级拼出来的数据
 	var triple := SkillDB.skill("triple_slash")
@@ -2346,7 +2361,6 @@ func _test_skills_config() -> void:
 	SkillDB._reset()
 	SkillDB._parse({
 		"sp": {"start": -5, "bonus": 1},
-		"mp": {"base": 12.5, "regen": -1},
 		"skills": [
 			{"id": "ok_slash", "name": "OK Slash", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0], "max_rank": 5, "req_sp": 10, "mp": 5, "cooldown": 2,
 				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": [30, 5]}]},
@@ -2362,7 +2376,7 @@ func _test_skills_config() -> void:
 			{"id": "bad_pos", "name": "Bad Pos", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "pos": [9, 1]},
 			{"id": "no_hits", "name": "No Hits", "type": "attack", "icon": "res://icon.svg", "pos": [1, 2]},
 			{"id": "bad_hits", "name": "Bad Hits", "type": "attack", "icon": "res://icon.svg", "pos": [2, 2], "mp": -3, "cooldown": -1,
-				"cast": {"anim": "moonwalk", "duration": 0}, "fx": {"color": "blue", "size": 0},
+				"magic": "yes", "cast": {"anim": "moonwalk", "duration": 0}, "fx": {"color": "blue", "size": 0},
 				"hits": [
 					{"from": 0.3, "to": 0.2, "box": [0, 0, 50], "damage": [-5]},
 					{"from": 0.2, "to": 0.6, "box": "nope", "damage": 10},
@@ -2386,8 +2400,9 @@ func _test_skills_config() -> void:
 	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := SkillDB.errors
 	_check(SkillDB.ids().size() == 19 and SkillDB.has("ok_slash") and SkillDB.has("ok_heal") and not SkillDB.has("bad_type"), "SKILL VALIDATION: a broken config is reported instead of crashing (%d skills kept)" % SkillDB.ids().size())
-	_check(bad.size() == 41 and str(bad).contains("重复") and str(bad).contains("colddown") and str(bad).contains("绕成了一个圈") and str(bad).contains("moonwalk")
-		and str(bad).contains("\\'crowded\\': pos (0, 0) 和技能 \\'upside\\'") and str(bad).contains("增益技能要有 stats"), "SKILL VALIDATION: all %d problems in the broken config are reported (expected 41)  %s" % [bad.size(), str(bad)])
+	_check(bad.size() == 40 and str(bad).contains("重复") and str(bad).contains("colddown") and str(bad).contains("绕成了一个圈") and str(bad).contains("moonwalk")
+		and str(bad).contains("\\'crowded\\': pos (0, 0) 和技能 \\'upside\\'") and str(bad).contains("增益技能要有 stats") and str(bad).contains("magic 只能是 true / false"),
+		"SKILL VALIDATION: all %d problems in the broken config are reported (expected 40)  %s" % [bad.size(), str(bad)])
 	_check(SkillDB.skill("bad_rank").max_rank == 1 and SkillDB.skill("bad_rank").req_level == 1 and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(5), -6.0),
 		"SKILL VALIDATION: a rank count below 1 falls back to 1; a cost that goes negative is reported, not quietly changed")
 	var junk_ok := true
@@ -2397,7 +2412,7 @@ func _test_skills_config() -> void:
 			junk_ok = junk_ok and SkillDB.attack(def, 1) != null
 		elif def.type == SkillDef.Type.BUFF:
 			junk_ok = junk_ok and SkillDB.buff(def, 1) != null
-	_check(junk_ok and SkillDB.start_sp() == 0 and SkillDB.mp_base() == 0 and SkillDB.mp_regen() == 0.0, "SKILL VALIDATION: broken skills still produce usable data; a broken sp / mp block falls back to 0")
+	_check(junk_ok and SkillDB.start_sp() == 0 and not SkillDB.skill("bad_hits").magic, "SKILL VALIDATION: broken skills still produce usable data; a broken sp block falls back to 0, a bad magic flag to false")
 	# 重新读真正的配置
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
@@ -2479,14 +2494,20 @@ func _test_skills_player() -> void:
 	var game := _game(main)
 	var player := game.player
 	var book := player.skills
-	_check(book.sp_left() == SkillDB.start_sp() and player.level == 1 and player.max_mp == SkillDB.mp_base() and is_equal_approx(player.mp, float(player.max_mp)),
+	_check(book.sp_left() == SkillDB.start_sp() and player.level == 1 and player.max_mp == CharacterDB.base_stat("mp", 1) and is_equal_approx(player.mp, float(player.max_mp)),
 		"SKILLS: a new player starts at Lv.1 with the starting SP (%d) and a full MP bar (%d)" % [book.sp_left(), player.max_mp])
+	player.level = 30
+	book.add_sp(1000)
+	# 下面的期望值按 Lv.30 的四维(力量 145 / 体力 87 / 精神 87, 见 character.json)手算: 能力 = (基础值 + 加成) x (1 + 属性 / 250)
+	var str30 := 1.0 + 145.0 / 250.0
+	var vit30 := 1.0 + 87.0 / 250.0
+	var spi30 := 1.0 + 87.0 / 250.0
 	var power0: int = player.attack_power
 	var def0: int = player.defense
 	var hp_max0: int = player.max_hp
 	var mp_max0: int = player.max_mp
-	player.level = 30
-	book.add_sp(1000)
+	_check(power0 == roundi(112.0 * str30) and def0 == roundi(28.0 * vit30) and hp_max0 == roundi(585.0 * vit30) and mp_max0 == roundi(254.0 * spi30),
+		"LEVELS: at Lv.30 the starter kit is scaled by the attributes (attack 112 -> %d, defense 28 -> %d, HP MAX 585 -> %d, MP MAX 254 -> %d)" % [power0, def0, hp_max0, mp_max0])
 	_check(book.sp_left() == SkillDB.start_sp() + 1000, "SKILLS: add_sp raises the SP to spend")
 
 	# 被动: 属性跟着变, 和装备的加成加在一起
@@ -2494,13 +2515,14 @@ func _test_skills_player() -> void:
 	book.learn("basic_mastery", 30)
 	_check(player.ground_slash.damage == 13 and player.air_slash.damage == 11, "PASSIVE: Basic Mastery raises the basic attacks' damage (12 -> 13, 10 -> 11 at +5%)")
 	book.learn("iron_body", 30)
-	_check(player.max_hp == hp_max0 + 8 and player.defense == def0 + 2, "PASSIVE: Iron Body adds HP MAX and Defense on top of the gear")
+	_check(player.max_hp == roundi(593.0 * vit30) and player.max_hp > hp_max0 and player.defense == roundi(30.0 * vit30) and player.defense > def0,
+		"PASSIVE: Iron Body's HP MAX and Defense are added to the gear's, then scaled by Vitality (%d -> %d, %d -> %d)" % [hp_max0, player.max_hp, def0, player.defense])
 	book.learn("swift_step", 30)
 	book.learn("swift_step", 30)
 	var gear_speed := float(player.inventory.stat_totals().get("move_speed", 0.0))
 	_check(book.rank("swift_step") == 2 and is_equal_approx(player.move_speed, 330.0 * (1.0 + (gear_speed + 1.0) / 100.0)), "PASSIVE: Swift Step adds its move speed bonus on top of the gear's")
 	book.learn("clear_mind", 30)
-	_check(player.max_mp == mp_max0 + 10 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: Clear Mind raises MP MAX, and MP fills the new part")
+	_check(player.max_mp == roundi(264.0 * spi30) and player.max_mp > mp_max0 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: Clear Mind raises MP MAX (scaled by Spirit), and MP fills the new part")
 	_check(player.stat_bonuses.get("basic") == 5.0 and player.stat_bonuses.get("mp") == 10.0 and player.stat_bonuses.get("hp", 0.0) >= 58.0, "PASSIVE: passives are summed into the stat bonuses together with the gear")
 	book.forget("clear_mind")
 	_check(player.max_mp == mp_max0 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: forgetting one takes its bonus away")
@@ -2508,7 +2530,8 @@ func _test_skills_player() -> void:
 	# 增益: 攻击力涨, 扣 MP, 播一个没有判定的动作; 冷却中不能再放
 	book.learn("war_cry", 30)
 	book.set_slot(0, "war_cry")
-	_check(player.try_cast(0) and player.attack_power == power0 + 15 and player.buffs().has("war_cry") and is_equal_approx(player.mp, float(player.max_mp) - 15.0), "BUFF: War Cry adds its Attack bonus at once and costs 15 MP")
+	_check(player.try_cast(0) and player.attack_power == roundi(127.0 * str30) and player.attack_power > power0 and player.buffs().has("war_cry") and is_equal_approx(player.mp, float(player.max_mp) - 15.0),
+		"BUFF: War Cry adds its Attack bonus at once (15, scaled by Strength: %d -> %d) and costs 15 MP" % [power0, player.attack_power])
 	var cast_def: AttackDef = player._segments[0]
 	_check(player.state == Entity.State.ATTACK and cast_def.active_to <= cast_def.active_from, "BUFF: casting plays the cast motion, which has no hit segment")
 	_check(not player.try_cast(0) and player.buffs().size() == 1 and is_equal_approx(player.mp, float(player.max_mp) - 15.0), "CAST: the same skill is blocked while it cools down")
@@ -2523,8 +2546,8 @@ func _test_skills_player() -> void:
 	_check(book.rank("war_cry") == 5 and book.learn("frenzy", 30), "BUFF: Frenzy can be learned once War Cry is Lv.5")
 	book.set_slot(1, "frenzy")
 	var def1: int = player.defense
-	_check(player.try_cast(1) and player.attack_power == power0 + 15 + 40 and is_equal_approx(player.attack_speed, 1.06) and player.defense == def1 - 5 and player.buffs().size() == 2,
-		"BUFF: Frenzy adds Attack and Attack Speed but lowers Defense, and stacks with War Cry")
+	_check(player.try_cast(1) and player.attack_power == roundi(167.0 * str30) and is_equal_approx(player.attack_speed, 1.06) and player.defense == roundi(25.0 * vit30) and player.defense < def1 and player.buffs().size() == 2,
+		"BUFF: Frenzy adds Attack and Attack Speed but lowers Defense (scaled by Vitality: %d -> %d), and stacks with War Cry" % [def1, player.defense])
 	# 等两个增益到时间(战吼 5 级 14 秒, 狂暴 8 秒): 属性回去
 	await _step(60 * 14)
 	_check(player.buffs().is_empty() and player.attack_power == power0 and player.defense == def1 and is_equal_approx(player.attack_speed, 1.0), "BUFF: when the time is up every bonus is gone")
@@ -2662,7 +2685,7 @@ func _test_skills_ui() -> void:
 	await _step(4)
 	_check(ui.is_open() and ui._sp_label.text == "SP %d" % book.sp_left(), "SKILL UI: K opens the window and shows the SP left")
 	var win: Rect2 = ui._window.get_global_rect()
-	_check(is_equal_approx(win.position.x, 16.0) and is_equal_approx(win.end.y, 720.0 - 98.0) and win.end.x <= 400.0, "SKILL UI: the window sits at the left edge, above the rule panel, no wider than the help panel")
+	_check(is_equal_approx(win.position.x, 16.0) and is_equal_approx(win.end.y, 720.0 - (76.0 + UiKit.BOTTOM + 6.0)) and win.end.x <= 400.0, "SKILL UI: the window sits at the left edge, above the rule panel, no wider than the help panel")
 	_check(not win.intersects(quick) and not win.intersects(bar), "SKILL UI: the window stays clear of both bars")
 	# 物品栏和技能窗口可以同时开着, 互不遮挡
 	await _press("toggle_inventory")
@@ -2770,4 +2793,402 @@ func _test_skills_ui() -> void:
 	await _mouse_click(_find_button(ui, "Reset all").get_global_rect().get_center())
 	await _step(2)
 	_check(not ui.confirm_open() and book.rank("rising_slash") == 0 and book.sp_left() == book.sp_total and ui._sp_label.text == "SP %d" % book.sp_total, "SKILL UI: Reset all puts every skill back to Lv.0 and refunds all SP")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 人物成长的配置
+## data/character.json 能读出来, 而且每一项都写得对(经验表盖满整个等级范围并且一级比一级多、基础属性按等级在涨);
+## 公式 / 经验的算法 / 等级差是对的; 场景里的怪物都有经验表; 写错的地方 CharacterDB 会报出来
+func _test_character_config() -> void:
+	CharacterDB.ensure_loaded()
+	_check(CharacterDB.errors.is_empty(), "CHARACTER CONFIG: character.json loads without errors  %s" % str(CharacterDB.errors))
+	var top := CharacterDB.max_level()
+	# 1 级 = 所有数值配的时候用的基准(攻击 100 / HP 100 / MP 80), 四维从 0 起
+	var base_ok := CharacterDB.base_stat("hp", 1) == 100 and CharacterDB.base_stat("mp", 1) == 80
+	base_ok = base_ok and CharacterDB.base_stat("attack", 1) == 100 and CharacterDB.base_stat("magic_attack", 1) == 100
+	for key in ["str", "int", "vit", "spi"]:
+		base_ok = base_ok and CharacterDB.base_stat(key, 1) == 0
+	_check(top > GameData.dungeon("ancient_ruins").level and base_ok, "CHARACTER CONFIG: the cap (Lv.%d) is above the hardest dungeon; a Lv.1 character is exactly the base every number was tuned around (HP 100, MP 80, attack 100, no attributes)" % top)
+	# 经验表
+	var table_ok := CharacterDB.exp_to_next(1) == 60 and CharacterDB.exp_to_next(2) == 70 and CharacterDB.exp_to_next(top - 1) == 9890
+	for level in range(1, top):
+		table_ok = table_ok and CharacterDB.exp_to_next(level) >= 1 and (level == 1 or CharacterDB.exp_to_next(level) > CharacterDB.exp_to_next(level - 1))
+	table_ok = table_ok and CharacterDB.exp_to_next(top) == 0 and CharacterDB.exp_to_next(top + 3) == 0 and CharacterDB.exp_to_next(0) == 0 and CharacterDB.exp_to_next(-2) == 0
+	_check(table_ok, "CHARACTER CONFIG: the exp table rises at every level (60, 70 ... 9890) and ends at the cap")
+	# 基础属性按等级长
+	var growth_ok := CharacterDB.base_stat("hp", 10) == 235 and CharacterDB.base_stat("mp", 10) == 134 and CharacterDB.base_stat("str", 30) == 145
+	growth_ok = growth_ok and CharacterDB.base_stat("int", 30) == 58 and CharacterDB.base_stat("vit", 30) == 87 and CharacterDB.base_stat("spi", 30) == 87
+	for key in ["hp", "mp", "str", "int", "vit", "spi"]:
+		growth_ok = growth_ok and CharacterDB.base_stat(key, 2) > CharacterDB.base_stat(key, 1)
+	_check(growth_ok and CharacterDB.base_stat("attack", top) == 100 and CharacterDB.base_stat("magic_attack", top) == 100,
+		"CHARACTER CONFIG: base stats grow with the level (HP 100 -> 235 at Lv.10, Strength 145 at Lv.30); attack does not, it grows through Strength")
+	_check(CharacterDB.sp_per_level() == 100 and CharacterDB.restores_on_level_up() and CharacterDB.mp_regen() == 2.0, "CHARACTER CONFIG: a level-up hands out 100 SP and restores HP / MP; MP regenerates")
+	# 公式: 哪一项跟着哪个属性涨, 除数, 换算
+	_check(CharacterDB.DERIVED == {"attack": "str", "magic_attack": "int", "hp": "vit", "mp": "spi", "defense": "vit", "magic_defense": "spi"},
+		"CHARACTER CONFIG: Strength drives physical attack, Intelligence magic attack, Vitality HP MAX and physical defense, Spirit MP MAX and magic defense")
+	var divisors_ok := true
+	for key in CharacterDB.DERIVED:
+		divisors_ok = divisors_ok and CharacterDB.divisor(key) == 250.0
+	_check(divisors_ok and CharacterDB.scaled(100.0, 0.0, "attack") == 100 and CharacterDB.scaled(100.0, 250.0, "attack") == 200 and CharacterDB.scaled(115.0, 50.0, "attack") == 138
+		and CharacterDB.scaled(0.0, 300.0, "defense") == 0, "CHARACTER CONFIG: value x (1 + attribute / 250) - 250 points double it, 50 add a fifth (115 -> 138), nothing stays nothing")
+	# 怪物的经验: 表里的值, 按怪物等级涨, 按等级差打折
+	_check(CharacterDB.has_monster("slime") and CharacterDB.has_monster("ogre") and CharacterDB.has_monster("ogre_boss") and not CharacterDB.has_monster("")
+		and CharacterDB.monster_exp("", 1, 1) == 0 and CharacterDB.monster_exp("no_such", 1, 1) == 0, "EXP: the three monsters in the game have exp tables; a monster without one gives nothing")
+	_check(CharacterDB.monster_exp("slime", 1, 1) == 5 and CharacterDB.monster_exp("slime", 3, 3) == 10 and CharacterDB.monster_exp("ogre", 1, 1) == 12
+		and CharacterDB.monster_exp("ogre_boss", 3, 5) == 150 and CharacterDB.monster_exp("ogre_boss", 26, 26) == 1013,
+		"EXP: a monster gives its table's value, +50% per monster level (slime 5 -> 10 at Lv.3, the boss 75 -> 150 -> 1013)")
+	_check(CharacterDB.monster_exp("slime", 1, 1) == 5 and CharacterDB.monster_exp("slime", 1, 6) == 5 and CharacterDB.monster_exp("ogre", 10, 15) == 66
+		and CharacterDB.monster_exp("ogre", 10, 3) == 66 and CharacterDB.exp_factor(5) == 1.0 and CharacterDB.exp_factor(-7) == 1.0,
+		"EXP: up to 5 levels above the monster the exp is still full, and monsters above the character are never discounted")
+	_check(CharacterDB.monster_exp("ogre", 1, 7) == 11 and CharacterDB.monster_exp("ogre", 1, 8) == 10 and CharacterDB.monster_exp("ogre", 1, 11) == 6
+		and CharacterDB.monster_exp("ogre", 1, 14) == 2 and CharacterDB.monster_exp("ogre", 1, 15) == 1 and CharacterDB.monster_exp("ogre", 1, 60) == 1
+		and is_equal_approx(CharacterDB.exp_factor(14), 0.1) and is_equal_approx(CharacterDB.exp_factor(15), 0.1),
+		"EXP: every level further below costs 10% (12 -> 11 -> 10 -> 6 -> 2), and it never drops under 10% (1)")
+	# 场景里的怪物都填了经验表; 技能 / 装备的等级要求都在上限之内
+	var scenes_ok := true
+	for path in ["res://scenes/slime.tscn", "res://scenes/ogre.tscn"]:
+		var m: Monster = load(path).instantiate()
+		scenes_ok = scenes_ok and CharacterDB.has_monster(m.exp_table)
+		m.free()
+	var reach_ok := true
+	for id in SkillDB.ids():
+		reach_ok = reach_ok and SkillDB.skill(id).req_level <= top
+	for id in ItemDB.ids():
+		var def := ItemDB.item(id)
+		reach_ok = reach_ok and (def.type != ItemDef.Type.EQUIPMENT or def.level <= top)
+	_check(scenes_ok and reach_ok, "CHARACTER CONFIG: the monster scenes name their exp tables; every skill's and every piece of gear's level is within the cap (so everything can be reached)")
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	CharacterDB._reset()
+	CharacterDB._parse({
+		"max_level": 0,
+		"bonus": 1,
+		"exp": {"to_next": [50, 0, 30.5, "x", 20, 10], "gap": {"free": -1, "per_level": 1.5, "floor": -0.5, "extra": 1}},
+		"level_up": {"sp": -5, "restore": "yes"},
+		"stats": {"hp": {"base": -1, "per_level": "two"}, "attack": {"base": 0, "per_level": 0}, "str": "strong", "luck": {"base": 1}},
+		"mp_regen": -1,
+		"divisors": {"attack": 0, "hp": -5, "mana": 250},
+		"monsters": [{"id": "slime", "exp": -3}, {"id": "slime", "exp": 5}, {"exp": 5}, "nope"],
+		"monster_exp_per_level": "half",
+	})
+	CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := CharacterDB.errors
+	_check(bad.size() == 27 and str(bad).contains("max_level") and str(bad).contains("exp.to_next 要有 max_level - 1") and str(bad).contains("exp.gap.per_level")
+		and str(bad).contains("level_up.restore") and str(bad).contains("不能都是 0") and str(bad).contains("divisors.attack") and str(bad).contains("id 重复了"),
+		"CHARACTER VALIDATION: all %d problems in the broken config are reported (expected 27)  %s" % [bad.size(), str(bad)])
+	_check(CharacterDB.max_level() == 1 and CharacterDB.exp_to_next(1) == 0 and CharacterDB.sp_per_level() == 0 and CharacterDB.restores_on_level_up() and CharacterDB.mp_regen() == 0.0,
+		"CHARACTER VALIDATION: a broken cap falls back to Lv.1, broken rewards to nothing")
+	_check(CharacterDB.base_stat("hp", 1) == 0 and CharacterDB.base_stat("hp", 5) == 0 and CharacterDB.base_stat("str", 3) == 0 and CharacterDB.base_stat("no_such", 3) == 0,
+		"CHARACTER VALIDATION: broken growth falls back to 0 at every level (unknown keys too)")
+	_check(is_equal_approx(CharacterDB.divisor("attack"), 250.0) and is_equal_approx(CharacterDB.divisor("hp"), 250.0) and is_equal_approx(CharacterDB.divisor("mp"), 250.0),
+		"CHARACTER VALIDATION: a broken or missing divisor falls back to 250")
+	_check(CharacterDB.monster_exp("slime", 1, 1) == 0 and CharacterDB.monster_exp("slime", 1, 50) == 0 and CharacterDB.exp_factor(10) == 1.0 and CharacterDB.exp_factor(0) == 1.0
+		and CharacterDB.scaled(100.0, 250.0, "attack") == 200, "CHARACTER VALIDATION: broken data still answers queries without crashing (a negative exp table entry becomes 0, no level gap discount)")
+	# 重新读真正的配置
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(CharacterDB.errors.is_empty() and CharacterDB.max_level() == top and CharacterDB.exp_to_next(1) == 60, "CHARACTER VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 经验和等级
+## 杀怪得经验、攒够升级、升级回满 HP / MP 并给 SP、剩下的经验留给下一级、等级差、满级、死亡不扣经验、直接改等级也刷新能力
+func _test_character_levels() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var book := player.skills
+	var events: Array = []
+	player.exp_gained.connect(func(n: int) -> void: events.append(["exp", n]))
+	player.leveled_up.connect(func(to: int, gained: int, sp: int) -> void: events.append(["up", to, gained, sp]))
+	var sp0: int = book.sp_left()
+	_check(player.level == 1 and player.exp == 0 and is_equal_approx(player.exp_ratio(), 0.0) and player.inventory.level == 1, "EXP: a new player starts at Lv.1 with no exp")
+	## 在房间里放一只 level 级的史莱姆(ogre = true 时是食人魔), 让玩家一击打死
+	var kill := func(level: int, ogre := false) -> void:
+		var m := _spawn_monster(main, "res://scenes/ogre.tscn" if ogre else "res://scenes/slime.tscn", Vector2(760, 464))
+		m.level = level
+		m.take_hit(player, Hitbox.new(player, _lethal_def()))
+	kill.call(1)
+	_check(player.exp == 5 and player.level == 1 and events == [["exp", 5]], "EXP: killing a Lv.1 slime gives its 5 exp (a twelfth of the way to Lv.2)")
+	player.gain_exp(0)
+	player.gain_exp(-50)
+	_check(player.exp == 5 and events.size() == 1, "EXP: nothing, or a negative amount, changes nothing")
+	# 差 5 点到经验表的第一个数(60): 再杀一只就升级。升级: HP / MP 回满, 给 SP, 四维按配置长
+	player.gain_exp(50)
+	_check(player.level == 1 and player.exp == 55 and events.size() == 2, "EXP: exp that does not reach the next step is simply kept (55 of 60)")
+	player.hp = 40
+	player.mp = 5.0
+	var hp_max0: int = player.max_hp
+	var mp_max0: int = player.max_mp
+	kill.call(1)
+	_check(player.level == 2 and player.exp == 0 and events.slice(2) == [["exp", 5], ["up", 2, 1, 100]], "LEVELS: when the exp reaches the table's first step (60) the character levels up")
+	_check(player.max_hp > hp_max0 and player.hp == player.max_hp and player.max_mp > mp_max0 and is_equal_approx(player.mp, float(player.max_mp)), "LEVELS: leveling up fills HP and MP to the new, higher maximum")
+	_check(player.strength == 5 and player.intelligence == 2 and player.vitality == 3 and player.spirit == 3 and player.attack_power == 114 and player.max_hp == 167
+		and player.max_mp == 87 and player.magic_power == 101 and player.inventory.level == 2,
+		"LEVELS: Lv.2 stats come from the config (Strength 5, Intelligence 2, Vitality 3, Spirit 3): attack 112 -> 114, HP MAX 150 -> 167, MP MAX 80 -> 87, Magic Attack 100 -> 101")
+	_check(book.sp_left() == sp0 + 100, "LEVELS: a level-up hands out the configured SP (100)")
+	# 多的经验留给下一级; 一次够升两级就连着升: 2 -> 3 要 70, 3 -> 4 要 85
+	player.gain_exp(200)
+	_check(player.level == 4 and player.exp == 45 and events.slice(4) == [["exp", 200], ["up", 4, 2, 200]] and book.sp_left() == sp0 + 300,
+		"LEVELS: exp left over carries into the next level; enough for two levels goes up twice at once (2 -> 4, 45 left, 200 SP)")
+	# 怪物的等级: 3 级的史莱姆给 10
+	kill.call(3)
+	_check(player.exp == 55, "EXP: a Lv.3 slime gives 10 (a monster's level raises its exp)")
+	# 等级差: 人物比怪高 5 级以内全额, 再每级少一成, 最低一成
+	player.level = 11
+	kill.call(3)
+	_check(player.exp == 62, "EXP: eight levels above a monster it gives 70% (10 -> 7)")
+	player.level = 12
+	kill.call(3)
+	_check(player.exp == 68, "EXP: one level further down it is 60% (10 -> 6)")
+	player.level = 20
+	kill.call(3)
+	kill.call(3)
+	_check(player.exp == 70, "EXP: the discount bottoms out at 10% (10 -> 1)")
+	player.level = 10
+	kill.call(10, true)
+	_check(player.exp == 136, "EXP: a monster of the character's own level gives full exp (Lv.10 ogre: 66)")
+	# 没有经验表的怪不给经验
+	var n := events.size()
+	var stray := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(760, 464))
+	stray.exp_table = ""
+	stray.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(player.exp == 136 and events.size() == n, "EXP: a monster without an exp table gives nothing")
+	# 死了不扣经验; 死着的时候升级不回血(复活的时候才回满)。10 -> 11 要 310, 11 -> 12 要 370, 12 -> 13 要 445: 1136 点经验升到 13 级剩 11
+	player.hp = 77
+	player.die()
+	player.gain_exp(1000)
+	_check(player.is_dead() and player.level == 13 and player.exp == 11 and player.hp == 77, "EXP: dying costs no exp, and a level-up while dead does not heal")
+	player.reset(_at(main, Vector2(640, 464)))
+	_check(not player.is_dead() and player.hp == player.max_hp and player.exp == 11, "EXP: the respawn comes back with full HP")
+	# 直接改等级(测试 / 截图里用)和升级走同一条路: 能力按新等级重算, 穿戴等级跟着放开
+	player.level = 30
+	_check(player.strength == 145 and player.attack_power == 177 and player.max_hp == 789 and player.defense == 38 and player.max_mp == 342 and player.magic_power == 123
+		and player.inventory.level == 30,
+		"LEVELS: setting the level directly recomputes everything (Lv.30 in the starter kit: Strength 145 -> attack 177, HP MAX 789, defense 38, MP MAX 342, Magic Attack 123)")
+	player.level = 999
+	player.level = -4
+	_check(player.level == 1 and player.inventory.level == 1 and player.attack_power == 112, "LEVELS: the level stays within 1 ~ max_level")
+	# 满级: 经验不再进来, 进度是满的
+	n = events.size()
+	player.level = CharacterDB.max_level()
+	player.gain_exp(999999)
+	kill.call(1)
+	_check(player.exp == 0 and player.level == CharacterDB.max_level() and is_equal_approx(player.exp_ratio(), 1.0) and events.size() == n, "LEVELS: at the cap no more exp comes in; the progress reads full")
+	# Boss 用自己的经验表(和掉落表一样, 在 Room 里设)
+	var d := _dungeon(main)
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	d.jump_to(BOSS)
+	var tables_ok := not _room(main).monsters.is_empty()
+	for m in _room(main).monsters:
+		tables_ok = tables_ok and m.exp_table == ("ogre_boss" if m.display_name == "Ogre Boss" else "slime")
+	_check(tables_ok, "EXP: the boss in a dungeon has the boss's exp table, its slimes the slime's")
+	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
+	await _drop(main)
+
+# ---------------------------------------------------------------- 人物属性
+## 四维 -> 攻防 / HP MAX / MP MAX 的换算(装备的四维、增益的四维); 魔法伤害按魔法攻击力 / 魔法防御力; 穿戴等级
+func _test_character_stats() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var inv := player.inventory
+	var hundred := AttackDef.make({"damage": 100, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var spell := AttackDef.make({"damage": 100, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+
+	# 穿戴等级: 开局礼包里 6 级的疾行之靴, 1 级穿不上(什么都没动), 报出原因; 到了 6 级就能穿; 脱下来不受限
+	var boots := _ref_of(inv, "swift_boots")
+	var blocked: Array = []
+	player.item_blocked.connect(func(def: ItemDef, why: String) -> void: blocked.append([def.id, why]))
+	_check(not inv.equip_from(boots) and inv.equipped["shoes"].def.id == "leather_boots" and inv.stack_at(boots).def.id == "swift_boots" and blocked == [["swift_boots", "Requires Lv.6"]]
+		and not inv.transfer(boots, Inventory.Ref.equip("shoes")) and blocked.size() == 2, "EQUIP LEVEL: gear above the character's level cannot be equipped, nothing moves, and the reason is reported")
+	player.level = 6
+	_check(inv.equip_from(boots) and inv.equipped["shoes"].def.id == "swift_boots" and inv.stack_at(boots).def.id == "leather_boots", "EQUIP LEVEL: once the character reaches the gear's level it goes on (the old boots go back to the bag)")
+	player.level = 1
+	_check(inv.unequip("shoes") and not inv.equipped.has("shoes"), "EQUIP LEVEL: taking gear off is never blocked, even below its level")
+
+	# 1 级裸装 = 配置里的原值
+	for slot in inv.equipped.keys().duplicate():
+		inv.unequip(slot)
+	_check(player.strength == 0 and player.intelligence == 0 and player.vitality == 0 and player.spirit == 0 and player.attack_power == 100 and player.magic_power == 100
+		and player.max_hp == 100 and player.max_mp == 80 and player.defense == 0 and player.magic_defense == 0,
+		"STATS: a naked Lv.1 character is exactly the configured base (attack 100, HP 100, MP 80, no defense, no attributes)")
+	# 装备的四维: 余烬之刃(攻击 30, 力量 8)+ 猎手背心(防御 12, HP 25, 体力 3)+ 银耳环(攻击 6, HP 20, 精神 3)
+	var wear := func(id: String) -> void:
+		inv.add(ItemDB.item(id))
+		inv.equip_from(_ref_of(inv, id))
+	wear.call("ember_blade")
+	wear.call("hunter_vest")
+	wear.call("silver_earring")
+	_check(player.strength == 8 and player.intelligence == 0 and player.vitality == 3 and player.spirit == 3 and player.stat_bonuses.get("str") == 8.0,
+		"STATS: gear's attributes are summed into the four attributes (Strength 8, Vitality 3, Spirit 3)")
+	_check(player.attack_power == roundi(136.0 * 1.032) and player.attack_power > 136 and player.magic_power == 100 and player.max_hp == roundi(165.0 * 1.012)
+		and player.max_mp == roundi(80.0 * 1.012) and player.defense == roundi(12.0 * 1.012) and player.magic_defense == 0,
+		"STATS: attributes scale the stats they drive: attack (100 + 36) x 1.032 = 140, HP MAX (100 + 65) x 1.012 = 167, MP MAX 80 x 1.012 = 81, defense 12 x 1.012 = 12; nothing drives Magic Attack yet")
+	# 换一把力量更高的武器(月影军刀: 攻击 40, 力量 12): 整个攻击力都按新的力量放大
+	inv.unequip("weapon")
+	wear.call("moonlit_sabre")
+	_check(player.strength == 12 and player.attack_power == roundi(146.0 * 1.048) and player.attack_power > 146, "STATS: more Strength scales the whole attack, not only the weapon's own numbers ((100 + 46) x 1.048 = 153)")
+	# 增益给的四维和装备的加在一起; 到时间消失
+	var rage := SkillDef.new()
+	rage.id = "test_rage"
+	rage.display_name = "Test Rage"
+	rage.type = SkillDef.Type.BUFF
+	rage.buff_time.base = 10.0
+	var plus := SkillDef.Scaled.new()
+	plus.base = 38.0
+	rage.stats = {"str": plus}
+	player._apply_buff(rage, 1)
+	_check(player.strength == 50 and player.attack_power == roundi(146.0 * 1.2) and player.buffs().has("test_rage"), "STATS: a buff's attribute adds to the gear's (Strength 12 + 38 = 50: attack 146 x 1.2 = 175)")
+	player._tick_buffs(11.0)
+	_check(player.strength == 12 and player.attack_power == roundi(146.0 * 1.048) and player.buffs().is_empty(), "STATS: when the buff runs out its attribute goes with it")
+	# 魔法: 智力 -> 魔法攻击, 精神 -> MP MAX 和魔法防御。26 级, 再穿上星蓝宝石(攻击 40, HP 60, 智力 16, 精神 12)和精炼锁甲(防御 62, HP 130, 体力 16, 魔法防御 12)
+	player.level = 26   # 这两件是 16 / 26 级的装备(穿戴等级的要求是真的)
+	inv.unequip("top")
+	wear.call("tempered_chain")
+	wear.call("star_sapphire")
+	var str26 := 1.0 + 137.0 / 250.0
+	var int26 := 1.0 + 66.0 / 250.0
+	var vit26 := 1.0 + 91.0 / 250.0
+	var spi26 := 1.0 + 90.0 / 250.0
+	_check(player.strength == 137 and player.intelligence == 66 and player.vitality == 91 and player.spirit == 90
+		and player.attack_power == roundi(186.0 * str26) and player.magic_power == roundi(100.0 * int26) and player.max_hp == roundi(715.0 * vit26)
+		and player.max_mp == roundi(230.0 * spi26) and player.defense == roundi(62.0 * vit26) and player.magic_defense == roundi(12.0 * spi26),
+		"STATS: at Lv.26 in attribute gear: Strength 137 -> attack 288, Intelligence 66 -> Magic Attack 126, Vitality 91 -> HP MAX 974 and defense 85, Spirit 90 -> MP MAX 313 and Magic Defense 16")
+	_check(Hitbox.new(player, spell).damage() == player.magic_power and Hitbox.new(player, hundred).damage() == player.attack_power, "DAMAGE: a magic hit is scaled by Magic Attack, a physical one by Attack")
+	_check(player.damage_taken(Hitbox.new(player, spell)) == roundi(float(player.magic_power) * 200.0 / (200.0 + float(player.magic_defense)))
+		and player.damage_taken(Hitbox.new(player, hundred)) == roundi(float(player.attack_power) * 200.0 / (200.0 + float(player.defense))),
+		"DAMAGE: magic damage taken is reduced by Magic Defense, physical damage by Defense")
+	# 魔法攻击打到怪身上: 怪物没有魔法防御, 伤害 = 百分比 x 魔法攻击力
+	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(720, 464))
+	ogre.max_hp = 5000
+	ogre.hp = 5000
+	player.global_position = _at(main, Vector2(620, 464))
+	player.facing = 1
+	await _step(3)
+	var hp0 := ogre.hp
+	_check(ogre.magic_defense == 0 and ogre.magic_power == 100 and ogre.damage_taken(Hitbox.new(player, spell)) == player.magic_power, "DAMAGE: monsters have no Magic Defense")
+	player.start_attack(AttackDef.make({"duration": 0.4, "active_from": 0.1, "active_to": 0.2, "box": Rect2(6, 14, 80, 92), "damage": 50, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0}))
+	await _step(14)
+	_check(ogre.hp == hp0 - roundi(50.0 * float(player.magic_power) / 100.0), "DAMAGE: a magic attack hits a monster for its %% of the caster's Magic Attack (%d)" % (hp0 - ogre.hp))
+	await _step(30)
+	ogre.free()
+	await _drop(main)
+
+# ---------------------------------------------------------------- 人物的界面
+## 底部的经验条; P 开关人物属性窗口; 三个窗口并排不遮挡; 窗口里的等级 / 经验 / 四维 / 能力跟着变;
+## 装备等级不够时的提示; 手里拿着物品点人物窗口不扔; Esc 一次关一个; 满级
+func _test_character_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var inv := player.inventory
+	var ui: CanvasLayer = main.get_node("CharacterUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var tooltip: PanelContainer = items._tooltip
+	# 经验条: 屏幕最底下通着的一条, 在两排格子的下面, 不接鼠标
+	var bar: Rect2 = ui.exp_bar().get_global_rect()
+	var quick: Rect2 = items.quick_bar().get_global_rect()
+	var skill_bar: Rect2 = skills_ui._hotbar.get_global_rect()
+	_check(bar.position.y >= 700.0 and bar.end.y <= 720.0 and bar.size.x >= 1200.0 and bar.position.y >= quick.end.y and not bar.intersects(quick) and not bar.intersects(skill_bar),
+		"EXP BAR: a thin bar along the very bottom of the screen, below both quick bars  [%s]" % str(bar))
+	_check(ui.exp_bar().mouse_filter == Control.MOUSE_FILTER_IGNORE, "EXP BAR: it never takes the mouse")
+	_check(ui.exp_bar().level == 1 and ui.exp_bar().exp == 0 and ui.exp_bar().needed == CharacterDB.exp_to_next(1), "EXP BAR: it shows the level and the exp toward the next one")
+	# 底部那一排在经验条上面, 离屏幕底 22
+	_check(is_equal_approx(quick.end.y, 720.0 - UiKit.BOTTOM) and is_equal_approx(skill_bar.end.y, quick.end.y) and quick.end.y < bar.position.y,
+		"EXP BAR: the quick bars sit right above it, 22 px above the screen's bottom edge")
+	# 升级: 经验条跟着跳到下一级; 头上报升级和 SP
+	player.gain_exp(CharacterDB.exp_to_next(1) + 5)
+	await _step(2)
+	_check(player.level == 2 and ui.exp_bar().level == 2 and ui.exp_bar().exp == 5 and ui.exp_bar().needed == CharacterDB.exp_to_next(2), "EXP BAR: on a level-up it moves on to the next level's exp")
+	_check(_floating(main, "LEVEL UP!  Lv.2") and _floating(main, "SP +100"), "LEVEL UP: the level-up and the SP that came with it are announced above the player")
+	# 窗口: 开局关着, P 打开
+	_check(not ui.is_open(), "CHARACTER UI: the window starts closed")
+	await _press("toggle_character")
+	await _step(4)
+	_check(ui.is_open() and ui._level_label.text == "Lv.2" and ui._exp_label.text == "5 / 70  ·  7.14%", "CHARACTER UI: P opens the window; it shows the level and the exp numbers")
+	var win: Rect2 = ui._window.get_global_rect()
+	_check(is_equal_approx(win.position.x, 372.0) and win.end.x <= 628.0 and win.size.x <= 260.0 and is_equal_approx(win.end.y, 720.0 - (76.0 + UiKit.BOTTOM + 6.0)),
+		"CHARACTER UI: the window sits in the column between the skill window and the inventory window, bottom aligned with the skill window  [%s]" % str(win))
+	_check(ui._rows["str"]["value"] == "5" and ui._rows["int"]["value"] == "2" and ui._rows["vit"]["value"] == "3" and ui._rows["spi"]["value"] == "3" and ui._rows["str"]["bonus"] == "",
+		"CHARACTER UI: the four attributes show the character's values, with no bonus in brackets when nothing adds to them")
+	_check(ui._rows["attack"]["value"] == str(player.attack_power) and ui._rows["magic_attack"]["value"] == str(player.magic_power) and ui._rows["defense"]["value"] == str(player.defense)
+		and ui._rows["hp"]["value"] == str(player.max_hp) and ui._rows["mp"]["value"] == str(player.max_mp), "CHARACTER UI: the derived stats show what the player actually has")
+	_check(ui._rows["move_speed"]["bonus"] == "+3%" and ui._rows["attack_speed"]["bonus"] == "+0%" and ui._rows["basic"]["bonus"] == "+0%", "CHARACTER UI: percentage bonuses are listed as +3% / +0% / +0%")
+	# 三个窗口同时开着: 一列一个, 互不遮挡
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _step(4)
+	var inv_win: Rect2 = items._window.get_global_rect()
+	var skill_win: Rect2 = skills_ui._window.get_global_rect()
+	_check(items.is_open() and skills_ui.is_open() and ui.is_open() and skill_win.end.x <= win.position.x and win.end.x <= inv_win.position.x
+		and not win.intersects(skill_win) and not win.intersects(inv_win) and not skill_win.intersects(inv_win), "CHARACTER UI: the skill, character and inventory windows can be open together, one column each, without covering each other")
+	# 装备的四维和增益的四维: 括号里是加成, 正的绿、负的红; 脱下来 / 到时间就没了
+	var wear := func(id: String) -> void:
+		inv.add(ItemDB.item(id))
+		inv.equip_from(_ref_of(inv, id))
+	wear.call("ember_blade")
+	await _step(2)
+	_check(ui._rows["str"]["value"] == "13" and ui._rows["str"]["bonus"] == "(+8)" and ui._rows["str"]["color"] == UiKit.GOOD,
+		"CHARACTER UI: attribute gear shows up as a green bonus in brackets (5 (+8))")
+	var rage := SkillDef.new()
+	rage.id = "test_rage"
+	rage.display_name = "Test Rage"
+	rage.type = SkillDef.Type.BUFF
+	rage.buff_time.base = 10.0
+	var less := SkillDef.Scaled.new()
+	less.base = -2.0
+	rage.stats = {"vit": less}
+	player._apply_buff(rage, 1)
+	await _step(2)
+	_check(ui._rows["vit"]["value"] == "1" and ui._rows["vit"]["bonus"] == "(-2)" and ui._rows["vit"]["color"] == UiKit.BAD,
+		"CHARACTER UI: a negative bonus shows in red (3 (-2))")
+	player._tick_buffs(11.0)
+	inv.unequip("weapon")
+	await _step(2)
+	_check(ui._rows["str"]["value"] == "5" and ui._rows["str"]["bonus"] == "" and ui._rows["vit"]["value"] == "3" and ui._rows["vit"]["bonus"] == "",
+		"CHARACTER UI: the rows follow the player live (gear off, buff expired)")
+	# 装备等级不够: 提示框里红字写明要几级; 右键穿不上, 头上飘原因; 到了等级就能穿
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+	var boots := _ref_of(inv, "swift_boots")
+	await _mouse_move(at.call(boots))
+	_check(tooltip.visible and items._tt_req.visible and items._tt_req.text == "Requires character Lv.6  (you are Lv.2)"
+		and items._tt_hint.text == "Too high a level to equip yet  ·  drag out of the window to drop", "EQUIP LEVEL: the tooltip of gear above the character's level says so in red")
+	await _mouse_click(at.call(boots), MOUSE_BUTTON_RIGHT)
+	_check(inv.equipped["shoes"].def.id == "leather_boots" and _floating(main, "Requires Lv.6") and items.hand() == null, "EQUIP LEVEL: right-clicking it does not equip it; the reason floats above the player")
+	player.level = 6
+	await _mouse_move(Vector2(640.0, 150.0))
+	await _mouse_move(at.call(boots))
+	_check(not items._tt_req.visible and items._tt_hint.text == "Right-click to equip  ·  drag out of the window to drop", "EQUIP LEVEL: once the character is high enough the warning is gone")
+	await _mouse_click(at.call(boots), MOUSE_BUTTON_RIGHT)
+	_check(inv.equipped["shoes"].def.id == "swift_boots", "EQUIP LEVEL: ...and the gear goes on")
+	# 手里拿着物品点人物属性窗口: 不算点到窗口外面, 不扔
+	var free := Inventory.Ref.bag("equipment", 1)
+	await _mouse_click(at.call(free))
+	await _mouse_click(Vector2(win.position.x + 20.0, win.end.y - 20.0))
+	var ground: Array[GroundItem] = _ground(player.get_parent())
+	_check(items.hand() != null and ground.is_empty(), "CHARACTER UI: holding an item and clicking the character window does not throw the item away")
+	await _mouse_click(Vector2(640.0, 150.0), MOUSE_BUTTON_RIGHT)
+	_check(items.hand() == null and inv.equipped["shoes"].def.id == "swift_boots", "CHARACTER UI: setup - the item is back in its slot")
+	# Esc 一次只关一个窗口: 物品栏、技能窗口、人物窗口
+	await _press("ui_cancel")
+	await _step(2)
+	_check(not items.is_open() and skills_ui.is_open() and ui.is_open(), "CHARACTER UI: Esc closes the inventory first")
+	await _press("ui_cancel")
+	await _step(2)
+	_check(not items.is_open() and not skills_ui.is_open() and ui.is_open(), "CHARACTER UI: ...then the skill window")
+	await _press("ui_cancel")
+	await _step(2)
+	_check(not ui.is_open(), "CHARACTER UI: ...then the character window")
+	await _press("toggle_character")
+	await _press("toggle_character")
+	_check(not ui.is_open(), "CHARACTER UI: P toggles it closed as well")
+	# 说明面板里写了 P
+	var listed := false
+	for child in hud._help.get_children():
+		listed = listed or (child is Label and child.text.contains("P  character"))
+	_check(listed, "CHARACTER UI: the help panel lists the P key")
+	# 满级: 经验写 MAX, 条是满的
+	player.level = CharacterDB.max_level()
+	await _press("toggle_character")
+	await _step(4)
+	_check(ui.is_open() and ui._exp_label.text == "MAX level" and ui.exp_bar().needed == 0 and ui._level_label.text == "Lv.%d" % CharacterDB.max_level(), "CHARACTER UI: at the cap the exp reads MAX")
 	await _drop(main)

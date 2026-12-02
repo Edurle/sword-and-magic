@@ -170,6 +170,14 @@ def charge_strike(c):
     arrow_head(c, (37.0, 6.0), (1.0, -1.0), 9.0, CORAL)
 
 
+def wave_slash(c):
+    # 一道竖着的月牙形波动(魔力顺着剑刃飞出去), 右边是飞出去的方向
+    arc(c, (2.0, 20.0), 22.0, -64, 64, 5.0, (106, 208, 255, 255))
+    arc(c, (-1.0, 20.0), 15.0, -60, 60, 2.6, WHITE, ow=0.6)
+    c.line((7.0, 20.0), (14.0, 20.0), 2.2, DEEP_BLUE, outline=False)
+    c.circle((31.0, 20.0), 2.0, BLUE, outline=False)
+
+
 def execution(c):
     # 一个骷髅
     c.circle((20, 17.0), 13.0, IVORY)
@@ -201,6 +209,7 @@ ICONS = {
     "blade_storm": blade_storm,
     "shockwave": shockwave,
     "charge_strike": charge_strike,
+    "wave_slash": wave_slash,
     "execution": execution,
 }
 

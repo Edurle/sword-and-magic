@@ -1,6 +1,5 @@
 {
 	"sp": { "start": 35 },
-	"mp": { "base": 80, "regen": 2.0 },
 	"skills": [
 		{
 			"id": "basic_mastery",
@@ -221,6 +220,25 @@
 				{ "from": 0.10, "to": 0.32, "box": [6, 0, 92, 110], "damage": [30, 5], "knockback": 520, "stun": 0.5 }
 			],
 			"fx": { "color": "#ff8a5c", "size": 1.2 }
+		},
+		{
+			"id": "wave_slash",
+			"name": "Wave Slash",
+			"type": "attack",
+			"magic": true,
+			"desc": "Mana runs down the blade and flies out in front. Its damage follows Magic Attack, so Intelligence drives it.",
+			"max_rank": 10,
+			"req_level": 20,
+			"req_sp": 30,
+			"requires": [{ "id": "charge_strike", "rank": 3 }],
+			"pos": [4, 2],
+			"mp": [22, 2],
+			"cooldown": 8.0,
+			"cast": { "anim": "attack", "duration": 0.5 },
+			"hits": [
+				{ "from": 0.14, "to": 0.26, "box": [10, 0, 150, 70], "damage": [70, 12], "knockback": 260, "stun": 0.35 }
+			],
+			"fx": { "color": "#6ad0ff", "size": 1.5 }
 		},
 		{
 			"id": "execution",

@@ -1,9 +1,10 @@
 class_name Player
 extends Entity
-## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏和技能都归它管(ItemUI / SkillUI 是界面)。
+## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏、技能、等级和经验都归它管(ItemUI / SkillUI / CharacterUI 是界面)。
 ##
-## 能力 = 场景里的基础值 + 身上装备的属性加成 + 被动技能 + 生效中的增益(见 _refresh_stats)。
-## 物品栏 / 技能书任何改动都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格)。
+## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
+## 物品栏 / 技能书任何改动、升级都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格);
+## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
@@ -16,6 +17,12 @@ signal skill_cast(def: SkillDef, rank: int, healed: int)
 signal skill_failed(def: SkillDef, reason: String)
 ## 得到了 SP(升级的时候; 开局那一份不算)
 signal sp_gained(amount: int)
+## 得到了经验: amount = 实际加了多少(等级差已经算过)
+signal exp_gained(amount: int)
+## 升级了: to = 现在几级, gained = 这一下连升了几级, sp = 一共得了多少 SP
+signal leveled_up(to: int, gained: int, sp: int)
+## 穿不上一件装备(飘字用): 现在只有"等级不够"一种原因
+signal item_blocked(def: ItemDef, reason: String)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(70.0, 40.0)
@@ -51,23 +58,40 @@ const AIR_SLASH := {
 var ground_slash: AttackDef = AttackDef.make(GROUND_SLASH)
 var air_slash: AttackDef = AttackDef.make(AIR_SLASH)
 
-## 人物等级: 技能的等级要求按它算。现在是固定的 1, 等任务5(经验 / 等级)让它涨
-var level := 1
+## 人物等级(1 ~ 等级上限, 配置 character.json 的 max_level)。技能的等级要求、装备的穿戴等级要求、
+## 经验的等级差、基础属性的成长都按它算。直接改它(测试 / 截图)和升级走的是同一条路: 改了就刷新能力
+var level := 1:
+	set(value):
+		var new_level := clampi(value, 1, CharacterDB.max_level())
+		if new_level == level:
+			return
+		level = new_level
+		if level >= CharacterDB.max_level():
+			exp = 0   # 满级: 经验不再有用
+		if inventory != null:
+			inventory.level = level
+		if _stats_ready:
+			_refresh_stats()
+## 这一级已经攒了多少经验(升到下一级要多少见 CharacterDB.exp_to_next)
+var exp := 0
 var inventory: Inventory = null
 ## 技能: SP、每个技能的等级、技能栏、冷却
 var skills: SkillBook = null
+## 四维: 力量 / 智力 / 体力 / 精神 = 按等级的基础值 + 装备 / 被动 / 增益的加成(算法见 _refresh_stats)
+var strength := 0
+var intelligence := 0
+var vitality := 0
+var spirit := 0
 ## 身上装备 + 被动技能 + 增益的属性合计(键见 ItemDB.STAT_INFO), 界面上显示用
 var stat_bonuses: Dictionary = {}
 ## 现在高亮着的那个地上的物品(拾取范围内最近的一件)
 var _pick_target: GroundItem = null
 
-## 场景里设置的 HP MAX / 移速, 装备的加成叠在这上面
-var _base_max_hp := 100
+## 场景里设置的移速, 装备的加成叠在这上面
 var _base_move_speed := 200.0
-## MP MAX 的基础值 / 每秒回多少 MP(配置 skills.json 的 mp)
-var _base_max_mp := 0
 var max_mp := 0
 var mp := 0.0
+## 每秒回多少 MP(配置 character.json 的 mp_regen)
 var mp_regen := 0.0
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字}
 var _buffs: Dictionary = {}
@@ -75,25 +99,27 @@ var _slash_ground_base: AttackDef
 var _slash_air_base: AttackDef
 ## 普通攻击伤害的倍率(基础精通之类的加成)
 var _basic_scale := 1.0
+## _ready 里东西都建好了之后才是 true: 在那之前改等级不用(也没法)刷新能力
+var _stats_ready := false
 
 func _ready() -> void:
 	add_to_group("player")
 	SkillDB.ensure_loaded()
-	_base_max_hp = max_hp
+	CharacterDB.ensure_loaded()
 	_base_move_speed = move_speed
-	_base_max_mp = SkillDB.mp_base()
-	max_mp = _base_max_mp
-	mp = float(max_mp)
-	mp_regen = SkillDB.mp_regen()
 	_slash_ground_base = ground_slash
 	_slash_air_base = air_slash
 	inventory = Inventory.new()
+	inventory.level = level
 	inventory.changed.connect(_refresh_stats)
+	inventory.equip_refused.connect(_on_equip_refused)
 	# 技能书: 开局的那一份 SP 直接设上, 不算"得到了 SP"(不飘字)
 	skills = SkillBook.new()
 	skills.sp_total = SkillDB.start_sp()
 	skills.changed.connect(_refresh_stats)
 	skills.sp_gained.connect(sp_gained.emit)
+	mp_regen = CharacterDB.mp_regen()
+	_stats_ready = true
 	# 先发开局礼包再交给 Entity._ready: 那里按(已经加了装备的)最大 HP 满血
 	inventory.apply_starter(ItemDB.starter())
 	super()
@@ -132,7 +158,10 @@ func _tick_behavior(_delta: float) -> void:
 		_set_state_if_changed(State.MOVE if dir != Vector2.ZERO else State.IDLE)
 
 # ---------------------------------------------------------------- 能力
-## 身上的装备 / 学的技能 / 增益变了: 重新合计属性, 改写自己的能力。
+## 升级了 / 身上的装备 / 学的技能 / 增益变了: 重新算能力。
+## 四维 = 按等级的基础值 + 装备 / 被动 / 增益的加成;
+## 攻防和 HP MAX / MP MAX = (按等级的基础值 + 加成) x (1 + 对应的四维 / 除数)——力量 -> 物理攻击, 智力 -> 魔法攻击,
+## 体力 -> HP MAX 和物理防御, 精神 -> MP MAX 和魔法防御(基础值和除数都在配置里, 见 CharacterDB)。
 ## HP MAX 变多少, 当前 HP 就跟着变多少(穿上有 HP 加成的装备等于回一点血; 脱下来不会低于 1); MP 同理。
 func _refresh_stats() -> void:
 	var s := inventory.stat_totals()
@@ -140,16 +169,23 @@ func _refresh_stats() -> void:
 	for b in _buffs.values():
 		_add_stats(s, b["stats"])
 	stat_bonuses = s
-	var new_max := maxi(1, _base_max_hp + int(s.get("hp", 0)))
+	strength = CharacterDB.base_stat("str", level) + int(s.get("str", 0))
+	intelligence = CharacterDB.base_stat("int", level) + int(s.get("int", 0))
+	vitality = CharacterDB.base_stat("vit", level) + int(s.get("vit", 0))
+	spirit = CharacterDB.base_stat("spi", level) + int(s.get("spi", 0))
+	var new_max := maxi(1, CharacterDB.scaled(CharacterDB.base_stat("hp", level) + int(s.get("hp", 0)), vitality, "hp"))
 	if state != State.DEAD:
 		hp = clampi(hp + (new_max - max_hp), 1, new_max)
 	max_hp = new_max
-	var new_max_mp := maxi(1, _base_max_mp + int(s.get("mp", 0)))
+	var new_max_mp := maxi(1, CharacterDB.scaled(CharacterDB.base_stat("mp", level) + int(s.get("mp", 0)), spirit, "mp"))
+	# 开局是 0 / 0 起步: MP MAX 变多少 MP 跟着变多少, 所以一开局就是满的
 	mp = clampf(mp + float(new_max_mp - max_mp), 0.0, float(new_max_mp))
 	max_mp = new_max_mp
 	move_speed = _base_move_speed * (1.0 + float(s.get("move_speed", 0.0)) / 100.0)
-	attack_power = 100 + int(s.get("atk", 0))
-	defense = maxi(0, int(s.get("def", 0)))
+	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + int(s.get("atk", 0)), strength, "attack")
+	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
+	defense = maxi(0, CharacterDB.scaled(int(s.get("def", 0)), vitality, "defense"))
+	magic_defense = maxi(0, CharacterDB.scaled(int(s.get("mdef", 0)), spirit, "magic_defense"))
 	# 攻速加成: 动作的时间轴整体变快变慢, 动画播放速度跟着(Entity._enter_state);
 	# 普攻加成: 普通攻击的伤害放大
 	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
@@ -174,6 +210,41 @@ func _timed(base: AttackDef) -> AttackDef:
 ## 技能伤害的倍率(剑术大师之类的加成)
 func skill_damage_scale() -> float:
 	return 1.0 + float(stat_bonuses.get("skill", 0.0)) / 100.0
+
+# ---------------------------------------------------------------- 经验 / 等级
+## 得到了 amount 点经验(怪物死的时候调)。攒够 CharacterDB.exp_to_next(等级) 就升一级, 多的留给下一级,
+## 一次够升好几级就连着升。每升一级: 基础属性长一截(level 的 setter 刷新能力)、HP / MP 回满、得到 SP。
+## 满级之后经验不再涨
+func gain_exp(amount: int) -> void:
+	if amount <= 0 or level >= CharacterDB.max_level():
+		return
+	exp += amount
+	exp_gained.emit(amount)
+	var gained := 0
+	while level < CharacterDB.max_level():
+		var need := CharacterDB.exp_to_next(level)
+		if need <= 0 or exp < need:
+			break
+		exp -= need
+		gained += 1
+		level += 1   # 到了满级, setter 会把剩下的经验清掉
+	if gained <= 0:
+		return
+	if CharacterDB.restores_on_level_up() and not is_dead():
+		hp = max_hp
+		mp = float(max_mp)
+	var sp := CharacterDB.sp_per_level() * gained
+	skills.add_sp(sp)
+	leveled_up.emit(level, gained, sp)
+
+## 这一级升到下一级的进度: 0.0 ~ 1.0; 满级是 1.0
+func exp_ratio() -> float:
+	var need := CharacterDB.exp_to_next(level)
+	return 1.0 if need <= 0 else clampf(float(exp) / float(need), 0.0, 1.0)
+
+## 穿不上一件装备(等级不够): 报上去(飘字用)
+func _on_equip_refused(def: ItemDef) -> void:
+	item_blocked.emit(def, "Requires Lv.%d" % def.level)
 
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。

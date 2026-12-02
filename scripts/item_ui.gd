@@ -165,11 +165,15 @@ func _inside_ui(pos: Vector2) -> bool:
 			return true
 	return false
 
+## 这一层铺满屏幕、压在别的界面(技能窗口 / 技能栏 / 人物属性窗口)上面, 所以点在那些面板上也是这里收到:
+## 它们算"窗口里面"(和拖动松开那条路一样, 见 _on_slot_released), 不扔
 func _on_backdrop_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed or _hand == null:
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
+		if _inside_ui(mb.position):
+			return   # 点在别的界面的面板上: 什么都不做
 		_drop_held()   # 左键点到窗口外面: 扔到地上
 	else:
 		_hand = null   # 右键: 收回
@@ -384,6 +388,10 @@ func _show_tooltip(view: ItemSlot) -> void:
 	if _tt_cooldown.visible:
 		var left := inventory.cooldown_left(def.id)
 		_tt_cooldown.text = ("Cooldown  %d s left" % ceili(left)) if left > 0.0 else "Cooldown  %d s" % roundi(def.cooldown)
+	# 穿戴等级: 装备等级比人物高的时候穿不上, 写成红字
+	_tt_req.visible = _too_high(def)
+	if _tt_req.visible:
+		_tt_req.text = "Requires character Lv.%d  (you are Lv.%d)" % [def.level, player.level]
 	_tt_desc.text = def.desc if def != null else ""
 	_tt_desc.visible = def != null and def.desc != ""
 	_tt_hint.text = _hint_for(ref, def)
@@ -398,7 +406,11 @@ func _kind_of(def: ItemDef) -> String:
 		return "Lv.%d · %s" % [def.level, ItemDB.slot_name(def.slot)]
 	return ItemDB.TYPE_NAMES[def.type]
 
-## 这一格怎么操作: 装备槽里的脱下来, 物品栏里的装备穿上, 消耗品使用(快捷栏的按数字键);
+## 这件装备人物现在穿不穿得上: 装备等级比人物等级高的穿不上(见 Inventory.transfer); 不是装备 / 穿得上是 false
+func _too_high(def: ItemDef) -> bool:
+	return def != null and def.type == ItemDef.Type.EQUIPMENT and player.level < def.level
+
+## 这一格怎么操作: 装备槽里的脱下来, 物品栏里的装备穿上(等级不够的写明要几级), 消耗品使用(快捷栏的按数字键);
 ## 任何东西拖出窗口 = 扔到地上
 func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 	if def == null:
@@ -409,7 +421,7 @@ func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 	else:
 		match def.type:
 			ItemDef.Type.EQUIPMENT:
-				use = "Right-click to equip"
+				use = "Too high a level to equip yet" if _too_high(def) else "Right-click to equip"
 			ItemDef.Type.CONSUMABLE:
 				var view: ItemSlot = _slots[ref.key()]
 				if view.key_label != "":
@@ -450,7 +462,7 @@ func _build_quick_bar() -> void:
 	bar.anchor_bottom = 1.0
 	bar.offset_left = -(Inventory.QUICK_SIZE * (SLOT + GAP) - GAP) * 0.5
 	bar.offset_right = -bar.offset_left
-	bar.offset_bottom = -14.0
+	bar.offset_bottom = -UiKit.BOTTOM
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(bar)
 	_quick_bar = bar
@@ -471,8 +483,8 @@ func _build_window() -> void:
 	_window.anchor_top = 1.0
 	_window.anchor_bottom = 1.0
 	_window.offset_right = -16.0
-	# 窗口底 = 快捷栏的顶(SLOT + 面板上下留白 22 + 离屏幕底 14)再高 12; 顶边在状态面板的下面
-	_window.offset_bottom = -(SLOT + 22.0 + 14.0) - 12.0
+	# 窗口底 = 快捷栏的顶(SLOT + 面板上下留白 22 + 离屏幕底 UiKit.BOTTOM)再高 12; 顶边在状态面板的下面
+	_window.offset_bottom = -(SLOT + 22.0 + UiKit.BOTTOM) - 12.0
 	_window.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_window.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_window.visible = false
@@ -573,6 +585,8 @@ var _tt_kind: Label
 var _tt_stats: GridContainer
 var _tt_effect: Label
 var _tt_cooldown: Label
+## 装备等级比人物等级高时的那一行红字
+var _tt_req: Label
 var _tt_desc: Label
 var _tt_hint: Label
 var _tt_price: Label
@@ -599,6 +613,7 @@ func _build_tooltip() -> void:
 	box.add_child(_tt_stats)
 	_tt_effect = UiKit.label("", UiKit.TEXT, 14, box)
 	_tt_cooldown = UiKit.label("", UiKit.HINT, 12, box)
+	_tt_req = UiKit.label("", UiKit.BAD, 12, box)
 	_tt_desc = UiKit.label("", UiKit.HINT, 13, box)
 	_tt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tt_desc.custom_minimum_size = Vector2(250, 0)

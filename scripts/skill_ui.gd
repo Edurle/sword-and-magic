@@ -14,9 +14,9 @@ extends CanvasLayer
 
 ## 增益图标多大
 const BUFF_ICON := 26.0
-## 技能树窗口: 左边离屏幕边多远; 底边离屏幕底多远(左下角的命中规则说明高 76, 上面再留 8)
+## 技能树窗口: 左边离屏幕边多远; 底边离屏幕底多远(左下角的命中规则说明高 76, 它离屏幕底 UiKit.BOTTOM, 中间再留 6)
 const WINDOW_LEFT := 16.0
-const WINDOW_BOTTOM := 98.0
+const WINDOW_BOTTOM := 76.0 + UiKit.BOTTOM + 6.0
 ## 一条"为什么学不了"的提示显示多久
 const STATUS_TIME := 2.5
 ## 提示框里名字的颜色按类型来, 见 SkillDB.TYPE_COLORS
@@ -328,6 +328,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 		child.queue_free()
 	for line in SkillDB.value_lines(def, rank):
 		_row(line["label"], line["text"], UiKit.GOOD)
+	if def.type == SkillDef.Type.ATTACK:
+		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
+		_row("Based on", "Magic attack" if def.magic else "Attack power", UiKit.TEXT)
 	if def.type != SkillDef.Type.PASSIVE:
 		if def.mp.at(now) > 0.0:
 			_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
@@ -387,7 +390,7 @@ func _place_tooltip() -> void:
 func _build_hotbar() -> void:
 	_hotbar = PanelContainer.new()
 	_hotbar.add_theme_stylebox_override("panel", UiKit.panel_style())
-	_hotbar.position = Vector2(640.0, 720.0 - 14.0 - ItemSlot.SIZE - 22.0)
+	_hotbar.position = Vector2(640.0, 720.0 - UiKit.BOTTOM - ItemSlot.SIZE - 22.0)
 	add_child(_hotbar)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)

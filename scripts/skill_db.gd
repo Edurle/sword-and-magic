@@ -4,8 +4,8 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   sp        SP 的规则: {"start": 开局有多少 SP}
-##   mp        MP 的规则: {"base": MP MAX 的基础值, "regen": 每秒回多少}
 ##   skills    技能, 每个一份字典(字段见下)。想加一个技能: 往 skills 里加一份, 图标放进 assets/icons/skills/
+##             (MP MAX 的基础值和回复在 character.json 里: MP MAX 随等级长)
 ##
 ## 按技能等级变化的数值(下面写作 value)一律是: 一个数(每级都一样), 或者 [1 级的值, 每升一级加多少]
 ##
@@ -24,6 +24,7 @@ extends RefCounted
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
 ## attack:
+##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
 ##   hits       判定段, 至少一段, 时间上不能重叠。每段:
 ##              {from, to: 判定生效的起止时间(秒, 从动作开始算), box, damage(value, 攻击力的百分比),
@@ -65,8 +66,6 @@ const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "hitsto
 
 static var _skills: Dictionary = {}   ## id -> SkillDef(顺序 = 配置里的顺序)
 static var _start_sp := 0
-static var _mp_base := 0
-static var _mp_regen := 0.0
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -97,8 +96,6 @@ static func _fail(msg: String) -> void:
 static func _reset() -> void:
 	_skills.clear()
 	_start_sp = 0
-	_mp_base = 0
-	_mp_regen = 0.0
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -158,20 +155,13 @@ static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["sp", "mp", "skills"], "配置文件")
+	_check_keys(data, ["sp", "skills"], "配置文件")
 	var sp = data.get("sp", {})
 	if not (sp is Dictionary):
 		_fail("缺少 sp(SP 的规则, 应该是一个对象)")
 		sp = {}
 	_check_keys(sp, ["start"], "sp")
 	_start_sp = _whole(sp.get("start", 0), "sp.start", 0)
-	var mp = data.get("mp", {})
-	if not (mp is Dictionary):
-		_fail("缺少 mp(MP 的规则, 应该是一个对象)")
-		mp = {}
-	_check_keys(mp, ["base", "regen"], "mp")
-	_mp_base = _whole(mp.get("base", 0), "mp.base", 0)
-	_mp_regen = _number(mp.get("regen", 0.0), "mp.regen", 0.0)
 
 	var frames: SpriteFrames = load(PLAYER_FRAMES)
 	var list = data.get("skills", [])
@@ -222,7 +212,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["lunge", "hits"]
+			keys += ["magic", "lunge", "hits"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal"]
 		SkillDef.Type.PASSIVE:
@@ -301,6 +291,11 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 	_positive(def.fx_size, "%s 的 fx.size" % where)
 
 static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void:
+	var magic = raw.get("magic", false)
+	if magic is bool:
+		def.magic = magic
+	else:
+		_fail("%s 的 magic 只能是 true / false: '%s'" % [where, str(magic)])
 	def.lunge = _number(raw.get("lunge", 0.0), "%s 的 lunge" % where, 0.0)
 	var hits = raw.get("hits", [])
 	if not (hits is Array):
@@ -435,15 +430,6 @@ static func start_sp() -> int:
 	ensure_loaded()
 	return _start_sp
 
-## MP MAX 的基础值 / 每秒回多少 MP
-static func mp_base() -> int:
-	ensure_loaded()
-	return _mp_base
-
-static func mp_regen() -> float:
-	ensure_loaded()
-	return _mp_regen
-
 ## 技能树实际用到几列 x 几行(至少 1 x 1)
 static func tree_size() -> Vector2i:
 	var size := Vector2i.ONE
@@ -462,7 +448,7 @@ static func sp_spent(def: SkillDef, rank: int) -> int:
 	return def.req_sp.total(rank)
 
 ## rank 级的攻击数据: 第一段(带着动画 / 时长 / 前冲)和后面几段(AttackDef.segments), 由 Entity.start_attack 依次生效。
-## damage_scale 乘在每一段的伤害上(技能伤害加成)
+## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic)
 static func attack(def: SkillDef, rank: int, damage_scale := 1.0) -> AttackDef:
 	var segments: Array[AttackDef] = []
 	for hit in def.hits:
@@ -479,6 +465,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0) -> AttackDef:
 		a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
 		a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
 		a.skill = def.id
+		a.magic = def.magic
 		a.fx_color = def.fx_color
 		a.fx_size = def.fx_size
 		segments.append(a)

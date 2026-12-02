@@ -14,8 +14,10 @@ extends Entity
 @export var wander_speed_scale := 0.6
 ## 掉落表的 id(data/drops.json 里 monsters 的 id); 空 = 这种怪物不掉东西
 @export var drop_table := ""
+## 经验表的 id(data/character.json 里 monsters 的 id); 空 = 这种怪物不给经验
+@export var exp_table := ""
 
-## 等级: 决定掉什么等级的装备(见 DropDB)。由 Dungeon / Room 按地牢的等级设置
+## 等级: 决定掉什么等级的装备(见 DropDB)、给多少经验(见 CharacterDB.monster_exp)。由 Dungeon / Room 按地牢的等级设置
 var level := 1
 
 var _cooldown := 0.0
@@ -88,14 +90,19 @@ func _apply_velocity() -> void:
 		facing = 1 if velocity.x > 0.0 else -1
 	_set_state_if_changed(State.MOVE if velocity != Vector2.ZERO else State.IDLE)
 
-## 死的时候把掉落掷好, 从脚底撒到地上(和自己在同一个 World 里)。没有掉落表 / 什么都不掉就什么都不出
+## 死的时候: 掷掉落、给经验, 进入死亡状态。没有掉落表 / 什么都不掉就什么都不出。
+## 经验 = 自己的经验表按怪物等级算, 再按和人物的等级差打折(见 CharacterDB.monster_exp), 给玩家(玩家升级在那边)
 func die() -> void:
 	if is_dead():
 		return
 	var loot := DropDB.roll(drop_table, level)
+	var player := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
+	var exp := CharacterDB.monster_exp(exp_table, level, player.level if player != null else level)
 	super()
 	if not loot.is_empty():
 		GroundItem.scatter(get_parent(), arena, global_position, loot)
+	if exp > 0 and player != null:
+		player.gain_exp(exp)
 
 func _wander(delta: float) -> void:
 	_wander_timer -= delta

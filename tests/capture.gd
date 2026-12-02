@@ -11,7 +11,9 @@ extends Node
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
-## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框)。
+## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
+## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
+## 44 是装备等级不够时物品提示框里的红字。屏幕最底下那条经验条在每一张图里都有。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -177,6 +179,20 @@ func _learn(player: Player, id: String, n: int) -> void:
 	for i in n:
 		player.skills.learn(id, player.level)
 
+## 物品栏里放着 id 这个物品的第一个格子
+func _ref_of(inv: Inventory, id: String) -> Inventory.Ref:
+	for tab in inv.bag:
+		for i in inv.bag[tab].size():
+			var s: ItemStack = inv.bag[tab][i]
+			if s != null and s.def.id == id:
+				return Inventory.Ref.bag(tab, i)
+	return null
+
+## 往物品栏里放一件装备并穿上
+func _wear(player: Player, id: String) -> void:
+	player.inventory.add(ItemDB.item(id))
+	player.inventory.equip_from(_ref_of(player.inventory, id))
+
 ## 在当前房间里放一只怪物(AI 关闭), 返回它
 func _spawn_monster_at(main: Node2D, scene_path: String, local: Vector2, max_hp := 0) -> Monster:
 	var m := _spawn_monster(main, scene_path, local)
@@ -259,6 +275,7 @@ func _run() -> void:
 	var battle: BattleSpace
 	var town: PlaceMap
 	var skills_ui: CanvasLayer
+	var character_ui: CanvasLayer
 
 	# 1. 开局: 城镇的广场。左右是开放的街道(边上三个箭头), 北门是拱门, 南边下台阶; 右上角只留着血条
 	main = await _spawn()
@@ -695,6 +712,93 @@ func _run() -> void:
 	await _step(56)
 	await _shot("40_blade_storm_debug")
 	await _step(90)
+	await _drop(main)
+
+	# 41. 人物属性窗口(城镇): 3 级、经验过半; 穿着带四维的装备(余烬之刃 +8 力量、猎手背心 +3 体力、银耳环 +3 精神),
+	#     括号里是装备给的加成; 屏幕最底下是经验条(Lv.3, 约 60%)
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	character_ui = main.get_node("CharacterUI")
+	battle.debug_draw = false
+	player.level = 3
+	player.exp = 52
+	for id in ["ember_blade", "hunter_vest", "silver_earring"]:
+		_wear(player, id)
+	await _step(170)   # 等地名横幅淡掉(它淡到一半时会透在人物属性窗口后面)
+	await _press("toggle_character")
+	await _step(6)
+	await _shot("41_character_window_town")
+	await _drop(main)
+
+	# 42. 地牢里三个窗口同时开着: 技能窗口(左, 同 36)、人物属性窗口(中: 30 级, 四维按等级长了, 穿着带四维的装备, 狂暴开着 -> 防御一行的负数是红的)、
+	#      物品栏(右); 互不遮挡。鼠标停在剑术大师上(提示框盖在最上面)
+	main = await _spawn()
+	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	skills_ui = main.get_node("SkillUI")
+	character_ui = main.get_node("CharacterUI")
+	player.level = 30
+	player.exp = 1234
+	player.skills.add_sp(1300)   # 36 那几个技能要 720 SP, 狂暴另要战吼 5 级(已在) + 30
+	for id in ["rising_slash", "triple_slash", "shockwave", "war_cry"]:
+		_learn(player, id, 5)
+	_learn(player, "basic_mastery", 3)
+	_learn(player, "blade_storm", 5)
+	_learn(player, "frenzy", 1)
+	for id in ["zephyr_blade", "sky_cloak", "windfire_earring"]:
+		_wear(player, id)
+	on_bar = ["rising_slash", "triple_slash", "shockwave", "war_cry", "blade_storm"]
+	for i in on_bar.size():
+		player.skills.set_slot(i, on_bar[i])
+	player.skills.set_slot(5, "frenzy")
+	_pacify(main)
+	battle.debug_draw = false
+	player.mp = float(player.max_mp)
+	Input.action_press("skill_6")   # 放狂暴: 8 秒, 防御 -5
+	await _step(1)
+	Input.action_release("skill_6")
+	await _step(70)   # 等施放动作和 "SP +N" 飘字过去
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _press("toggle_character")
+	await _step(6)
+	await _mouse_move(skills_ui.tree_slot("blade_master").get_global_rect().get_center())
+	await _shot("42_three_windows_dungeon")
+	await _drop(main)
+
+	# 43. 升级的瞬间: 1 级差 5 点经验, 一剑砍死一只史莱姆(+10) -> 2 级: 脚下金色的光环、头顶 LEVEL UP 和 SP +100,
+	#     经验条从 Lv.1 跳到 Lv.2 (下一级要 70)
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	main.get_node("Battle").debug_draw = false
+	player.exp = 25
+	_spawn_monster_at(main, "res://scenes/slime.tscn", Vector2(720, 464), 13)
+	player.global_position = Vector2(620, 464)
+	player.facing = 1
+	await _step(6)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	# 普通攻击 0.1 秒(第 6 帧)起判定生效: 这一剑砍中, 史莱姆死了, 经验到手。再过几帧光环扩开、飘字升起来的时候截图
+	await _step(11)
+	await _shot("43_level_up")
+	await _step(60)
+	await _drop(main)
+
+	# 44. 装备等级不够: 1 级的人物把鼠标停在 6 级的疾行之靴上, 提示框里红字写明要 6 级、怎么操作
+	main = await _spawn()
+	main.get_node("Battle").debug_draw = false
+	items = main.get_node("ItemUI")
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
+	await _shot("44_equip_level_tooltip")
 	await _drop(main)
 
 	get_tree().quit(0)

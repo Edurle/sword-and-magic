@@ -5,17 +5,23 @@ extends RefCounted
 ##
 ## 规则(和 DNF 一样):
 ##   - 物品栏按类型分页, 每一页只放对应类型的物品; 装备槽只放部位相符的装备; 快捷栏只放消耗品
+##   - 装备等级(level)比人物等级高的装备穿不上(见 level)
 ##   - 可堆叠的物品放进同一格, 到了堆叠上限另开一格
 ##   - 两个格子之间(transfer): 目标空着就挪过去, 同一种可堆叠物品就合并, 否则互换(各自都得能放进对方的格子)
 ##   - 放不下就什么都不改, 返回 false
 ##   - 任何改动都发 changed, 界面和玩家能力跟着刷新
 
 signal changed
+## 想把一件装备穿到部位上, 但人物的等级不够(什么都没变; 界面拿它提示)
+signal equip_refused(def: ItemDef)
 
 ## 物品栏每一页几列 x 几行
 const TAB_GRID := Vector2i(6, 4)
 ## 快捷栏有几格
 const QUICK_SIZE := 6
+
+## 人物等级: 装备等级比它高的装备穿不上。由 Player 设置(升级的时候跟着改)
+var level := 1
 
 ## 指代一个格子: 物品栏(哪一页 / 第几格)、装备槽(哪个部位)、快捷栏(第几格)。
 ## 用 key() 比较; 物品栏的序号从左到右、从上到下数。
@@ -143,6 +149,10 @@ func _take(ref: Ref, stack: ItemStack, n: int) -> void:
 func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 	var s := stack_at(src)
 	if s == null or dst == null or not is_valid(dst) or src.is_same(dst):
+		return false
+	# 穿戴等级: 装备等级比人物高的穿不上(脱下来不受限), 报一声让界面提示
+	if dst.container == Ref.EQUIP and s.def.type == ItemDef.Type.EQUIPMENT and s.def.slot == dst.slot and s.def.level > level:
+		equip_refused.emit(s.def)
 		return false
 	if amount <= 0 or amount > s.count:
 		amount = s.count

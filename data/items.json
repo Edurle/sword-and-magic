@@ -81,7 +81,7 @@
 			"level": 6,
 			"rarity": "rare",
 			"icon": "res://assets/icons/knight_blade.png",
-			"stats": { "atk": 38, "attack_speed": 10, "hp": 20 },
+			"stats": { "atk": 38, "attack_speed": 10, "hp": 20, "str": 6 },
 			"desc": "The sword of a knight who never came back from the marsh.",
 			"price": 640
 		},
@@ -105,7 +105,7 @@
 			"level": 6,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/chain_mail.png",
-			"stats": { "def": 24, "hp": 40 },
+			"stats": { "def": 24, "hp": 40, "vit": 4 },
 			"desc": "Thousands of small rings, riveted one by one.",
 			"price": 180
 		},
@@ -177,7 +177,7 @@
 			"level": 6,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/amber_pendant.png",
-			"stats": { "atk": 5, "hp": 30 },
+			"stats": { "atk": 5, "hp": 30, "int": 3 },
 			"desc": "Warm to the touch, even in winter.",
 			"price": 260
 		},
@@ -213,7 +213,7 @@
 			"level": 6,
 			"rarity": "legendary",
 			"icon": "res://assets/icons/ruby_ring.png",
-			"stats": { "atk": 15, "attack_speed": 6, "hp": 15 },
+			"stats": { "atk": 15, "attack_speed": 6, "hp": 15, "str": 5 },
 			"desc": "The stone beats like a second heart when drawn near to battle.",
 			"price": 1500
 		},
@@ -249,7 +249,7 @@
 			"level": 1,
 			"rarity": "unique",
 			"icon": "res://assets/icons/silver_earring.png",
-			"stats": { "atk": 6, "hp": 20 },
+			"stats": { "atk": 6, "hp": 20, "spi": 3 },
 			"desc": "A single drop of moonlight on a silver hoop.",
 			"price": 240
 		},
@@ -274,7 +274,7 @@
 			"level": 1,
 			"rarity": "rare",
 			"icon": "res://assets/icons/wolf_fang_dagger.png",
-			"stats": { "atk": 20, "attack_speed": 12 },
+			"stats": { "atk": 20, "attack_speed": 12, "str": 4 },
 			"desc": "Carved from the fang of a grey wolf that used to hunt these woods.",
 			"price": 420
 		},
@@ -286,7 +286,7 @@
 			"level": 1,
 			"rarity": "rare",
 			"icon": "res://assets/icons/hunter_vest.png",
-			"stats": { "def": 12, "hp": 25, "move_speed": 3 },
+			"stats": { "def": 12, "hp": 25, "move_speed": 3, "vit": 3 },
 			"desc": "Light leather dyed green, cut for moving quietly.",
 			"price": 380
 		},
@@ -298,7 +298,7 @@
 			"level": 1,
 			"rarity": "epic",
 			"icon": "res://assets/icons/ember_blade.png",
-			"stats": { "atk": 30, "attack_speed": 8, "hp": 20 },
+			"stats": { "atk": 30, "attack_speed": 8, "hp": 20, "str": 8 },
 			"desc": "The edge still holds the heat of the fire it was quenched in.",
 			"price": 2400
 		},
@@ -310,7 +310,7 @@
 			"level": 1,
 			"rarity": "legendary",
 			"icon": "res://assets/icons/moonlit_sabre.png",
-			"stats": { "atk": 40, "attack_speed": 15, "hp": 30, "move_speed": 5 },
+			"stats": { "atk": 40, "attack_speed": 15, "hp": 30, "move_speed": 5, "str": 12 },
 			"desc": "On clear nights it glows with the same pale light as the road home.",
 			"price": 6000
 		},
@@ -346,7 +346,7 @@
 			"level": 6,
 			"rarity": "unique",
 			"icon": "res://assets/icons/barkskin_belt.png",
-			"stats": { "def": 14, "hp": 60 },
+			"stats": { "def": 14, "hp": 60, "vit": 8 },
 			"desc": "Strips of living bark that tighten on their own.",
 			"price": 900
 		},
@@ -358,7 +358,7 @@
 			"level": 6,
 			"rarity": "epic",
 			"icon": "res://assets/icons/thorn_ring.png",
-			"stats": { "atk": 26, "attack_speed": 6 },
+			"stats": { "atk": 26, "attack_speed": 6, "str": 6 },
 			"desc": "A ring of briars that always grows back.",
 			"price": 2200
 		},
@@ -370,7 +370,7 @@
 			"level": 11,
 			"rarity": "common",
 			"icon": "res://assets/icons/tower_guard_sword.png",
-			"stats": { "atk": 32 },
+			"stats": { "atk": 32, "str": 6 },
 			"desc": "Standard issue for the guards of the tower's lower halls.",
 			"price": 110
 		},
@@ -382,7 +382,7 @@
 			"level": 11,
 			"rarity": "common",
 			"icon": "res://assets/icons/stone_pauldron.png",
-			"stats": { "def": 18, "hp": 45 },
+			"stats": { "def": 18, "hp": 45, "vit": 5 },
 			"desc": "A slab of tower masonry shaped to sit on a shoulder.",
 			"price": 110
 		},
@@ -394,7 +394,7 @@
 			"level": 11,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/steel_bracer.png",
-			"stats": { "def": 16, "hp": 20 },
+			"stats": { "def": 16, "hp": 20, "mdef": 6 },
 			"desc": "Polished steel over a padded sleeve.",
 			"price": 320
 		},
@@ -406,7 +406,7 @@
 			"level": 11,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/sky_cloak.png",
-			"stats": { "def": 40, "hp": 85, "move_speed": 2 },
+			"stats": { "def": 40, "hp": 85, "move_speed": 2, "vit": 10 },
 			"desc": "Woven for wind, worn above the clouds.",
 			"price": 480
 		},
@@ -418,7 +418,7 @@
 			"level": 11,
 			"rarity": "rare",
 			"icon": "res://assets/icons/windfire_earring.png",
-			"stats": { "atk": 22, "hp": 40, "attack_speed": 4 },
+			"stats": { "atk": 22, "hp": 40, "attack_speed": 4, "int": 5 },
 			"desc": "One earring, two voices: a shout and a crackle.",
 			"price": 900
 		},
@@ -442,7 +442,7 @@
 			"level": 11,
 			"rarity": "legendary",
 			"icon": "res://assets/icons/zephyr_blade.png",
-			"stats": { "atk": 100, "attack_speed": 12, "hp": 50 },
+			"stats": { "atk": 100, "attack_speed": 12, "hp": 50, "str": 15, "int": 5 },
 			"desc": "The blade moves first; the wind follows.",
 			"price": 9500
 		},
@@ -454,7 +454,7 @@
 			"level": 16,
 			"rarity": "common",
 			"icon": "res://assets/icons/summit_blade.png",
-			"stats": { "atk": 42 },
+			"stats": { "atk": 42, "str": 10 },
 			"desc": "Forged in the thin air at the top of the tower.",
 			"price": 150
 		},
@@ -478,7 +478,7 @@
 			"level": 16,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/gale_pendant.png",
-			"stats": { "atk": 20, "hp": 70 },
+			"stats": { "atk": 20, "hp": 70, "int": 8, "spi": 6 },
 			"desc": "The stone whistles faintly in a storm.",
 			"price": 520
 		},
@@ -490,7 +490,7 @@
 			"level": 16,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/tempered_chain.png",
-			"stats": { "def": 62, "hp": 130 },
+			"stats": { "def": 62, "hp": 130, "vit": 16, "mdef": 12 },
 			"desc": "Chain mail quenched in cloud-light.",
 			"price": 560
 		},
@@ -502,7 +502,7 @@
 			"level": 16,
 			"rarity": "rare",
 			"icon": "res://assets/icons/stormcaller_ring.png",
-			"stats": { "atk": 45, "attack_speed": 6 },
+			"stats": { "atk": 45, "attack_speed": 6, "str": 12 },
 			"desc": "Wear it and count the seconds between the flash and the thunder.",
 			"price": 1400
 		},
@@ -514,7 +514,7 @@
 			"level": 16,
 			"rarity": "rare",
 			"icon": "res://assets/icons/raptor_pauldron.png",
-			"stats": { "def": 40, "hp": 100, "move_speed": 4 },
+			"stats": { "def": 40, "hp": 100, "move_speed": 4, "vit": 14 },
 			"desc": "Feathers along the edge, steel underneath.",
 			"price": 1300
 		},
@@ -538,7 +538,7 @@
 			"level": 16,
 			"rarity": "epic",
 			"icon": "res://assets/icons/thunder_hammer.png",
-			"stats": { "atk": 190, "attack_speed": -6, "hp": 80 },
+			"stats": { "atk": 190, "attack_speed": -6, "hp": 80, "str": 30, "vit": 10 },
 			"desc": "Slow to swing. The tower remembers every blow.",
 			"price": 5200
 		},
@@ -550,7 +550,7 @@
 			"level": 16,
 			"rarity": "legendary",
 			"icon": "res://assets/icons/skybreaker.png",
-			"stats": { "atk": 240, "attack_speed": 10, "hp": 80 },
+			"stats": { "atk": 240, "attack_speed": 10, "hp": 80, "str": 40, "vit": 15 },
 			"desc": "The tower's oldest record calls it 'the reason the stairs are broken'.",
 			"price": 15000
 		},
@@ -562,7 +562,7 @@
 			"level": 21,
 			"rarity": "common",
 			"icon": "res://assets/icons/crypt_blade.png",
-			"stats": { "atk": 54 },
+			"stats": { "atk": 54, "str": 16 },
 			"desc": "Rusty in places, sharp where it matters.",
 			"price": 190
 		},
@@ -574,7 +574,7 @@
 			"level": 21,
 			"rarity": "common",
 			"icon": "res://assets/icons/bone_belt.png",
-			"stats": { "def": 30, "hp": 90 },
+			"stats": { "def": 30, "hp": 90, "vit": 12 },
 			"desc": "Knucklebones on a leather strap.",
 			"price": 190
 		},
@@ -586,7 +586,7 @@
 			"level": 21,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/grave_trousers.png",
-			"stats": { "def": 60, "hp": 150 },
+			"stats": { "def": 60, "hp": 150, "vit": 20, "mdef": 14 },
 			"desc": "Mud-coloured, for walking where the ground gives way.",
 			"price": 700
 		},
@@ -598,7 +598,7 @@
 			"level": 21,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/witch_pendant.png",
-			"stats": { "atk": 28, "hp": 110 },
+			"stats": { "atk": 28, "hp": 110, "int": 12, "spi": 8 },
 			"desc": "Smells of marsh water and burnt herbs.",
 			"price": 760
 		},
@@ -610,7 +610,7 @@
 			"level": 21,
 			"rarity": "rare",
 			"icon": "res://assets/icons/spectre_ring.png",
-			"stats": { "atk": 60, "attack_speed": 8 },
+			"stats": { "atk": 60, "attack_speed": 8, "str": 16 },
 			"desc": "Cold to the touch, colder when it is angry.",
 			"price": 1900
 		},
@@ -634,7 +634,7 @@
 			"level": 21,
 			"rarity": "unique",
 			"icon": "res://assets/icons/wraith_coat.png",
-			"stats": { "def": 110, "hp": 260, "move_speed": 3 },
+			"stats": { "def": 110, "hp": 260, "move_speed": 3, "vit": 24, "mdef": 18 },
 			"desc": "Sometimes you can see the lantern through it.",
 			"price": 3600
 		},
@@ -646,7 +646,7 @@
 			"level": 21,
 			"rarity": "epic",
 			"icon": "res://assets/icons/soul_lantern.png",
-			"stats": { "atk": 70, "def": 50 },
+			"stats": { "atk": 70, "def": 50, "str": 20, "int": 20 },
 			"desc": "A cage of black iron with something awake inside.",
 			"price": 7200
 		},
@@ -658,7 +658,7 @@
 			"level": 21,
 			"rarity": "legendary",
 			"icon": "res://assets/icons/witchking_staff.png",
-			"stats": { "atk": 320, "attack_speed": 5, "hp": 120 },
+			"stats": { "atk": 320, "attack_speed": 5, "hp": 120, "int": 40, "spi": 20 },
 			"desc": "The marsh has had one king, and the staff outlived him.",
 			"price": 21000
 		},
@@ -670,7 +670,7 @@
 			"level": 26,
 			"rarity": "common",
 			"icon": "res://assets/icons/ancient_blade.png",
-			"stats": { "atk": 66 },
+			"stats": { "atk": 66, "str": 22 },
 			"desc": "Older than the ruins it was found in.",
 			"price": 230
 		},
@@ -682,7 +682,7 @@
 			"level": 26,
 			"rarity": "common",
 			"icon": "res://assets/icons/ruin_raiment.png",
-			"stats": { "def": 80, "hp": 200 },
+			"stats": { "def": 80, "hp": 200, "vit": 22, "mdef": 20 },
 			"desc": "Faded gold cloth that refuses to rot.",
 			"price": 240
 		},
@@ -694,7 +694,7 @@
 			"level": 26,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/relic_band.png",
-			"stats": { "def": 70, "hp": 90 },
+			"stats": { "def": 70, "hp": 90, "vit": 14, "mdef": 16 },
 			"desc": "A circle of metal no smith recognises.",
 			"price": 850
 		},
@@ -706,7 +706,7 @@
 			"level": 26,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/star_sapphire.png",
-			"stats": { "atk": 40, "hp": 60 },
+			"stats": { "atk": 40, "hp": 60, "int": 16, "spi": 12 },
 			"desc": "A point of light moves across it as the night turns.",
 			"price": 900
 		},
@@ -730,7 +730,7 @@
 			"level": 26,
 			"rarity": "rare",
 			"icon": "res://assets/icons/void_pauldron.png",
-			"stats": { "def": 70, "hp": 180 },
+			"stats": { "def": 70, "hp": 180, "vit": 24 },
 			"desc": "The dark between stars, hammered into a curve.",
 			"price": 2100
 		},
@@ -742,7 +742,7 @@
 			"level": 26,
 			"rarity": "unique",
 			"icon": "res://assets/icons/eternal_earring.png",
-			"stats": { "atk": 50, "hp": 150, "attack_speed": 5 },
+			"stats": { "atk": 50, "hp": 150, "attack_speed": 5, "spi": 12, "int": 10 },
 			"desc": "It has no clasp. It does not need one.",
 			"price": 4200
 		},
@@ -754,7 +754,7 @@
 			"level": 26,
 			"rarity": "epic",
 			"icon": "res://assets/icons/obsidian_claymore.png",
-			"stats": { "atk": 260, "attack_speed": 5, "hp": 100 },
+			"stats": { "atk": 260, "attack_speed": 5, "hp": 100, "str": 50, "vit": 20 },
 			"desc": "Glass-black and heavier than it looks.",
 			"price": 8000
 		},
@@ -766,7 +766,7 @@
 			"level": 26,
 			"rarity": "legendary",
 			"icon": "res://assets/icons/worldbreaker.png",
-			"stats": { "atk": 330, "attack_speed": 12, "hp": 200, "move_speed": 6 },
+			"stats": { "atk": 330, "attack_speed": 12, "hp": 200, "move_speed": 6, "str": 60, "vit": 25 },
 			"desc": "A name, not a promise. Probably.",
 			"price": 26000
 		},

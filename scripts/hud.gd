@@ -98,7 +98,8 @@ func _on_place_changed(place: Node) -> void:
 			["Jump         Space        Attack     J        (air attack: J while jumping)", TEXT],
 			["Doors       walk into an open door to change room", HINT],
 			["                 locked until the room is cleared", HINT],
-			["I  inventory      K  skills      X  pick up      1 - 6  quick items", KEY],
+			["I  inventory      K  skills      P  character      X  pick up", KEY],
+			["1 - 6  quick items      Q E F G H C  cast skills", KEY],
 			["R  play again (new layout)        B  back to town        F1  debug draw", KEY],
 		])
 		hide_banner()
@@ -117,8 +118,8 @@ func _on_place_changed(place: Node) -> void:
 			["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
 			["Travel     walk off the edge of the street  ->  next district", HINT],
 			["                 gates along the back wall lead out of town", HINT],
-			["I  inventory      K  skills      X  pick up      1 - 6  quick items", KEY],
-			["F1  debug draw", KEY],
+			["I  inventory      K  skills      P  character      X  pick up", KEY],
+			["1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
 	else:
@@ -127,7 +128,7 @@ func _on_place_changed(place: Node) -> void:
 			["Move  WASD / Arrows      Jump  Space      Attack  J      X  pick up", TEXT],
 			["Enter a dungeon     walk into one of the doorways along the back wall", HINT],
 			["Back to town         walk down the steps at the front door", HINT],
-			["I  inventory      K  skills      1 - 6  quick items     F1  debug draw", KEY],
+			["I  inventory    K  skills    P  character    1 - 6  items    F1  debug", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("9fe36a"), 2.2)
 
@@ -244,7 +245,7 @@ func _build_status() -> void:
 	_label(right, "explored", "Explored  1 / 9")
 	_label(right, "monsters", "Monsters  0      doors  OPEN")
 
-## 左下角的三行说明。屏幕底部正中是快捷栏(ItemUI), 所以排在左边
+## 左下角的三行说明(高 76)。屏幕底部正中是快捷栏(ItemUI), 所以排在左边
 func _build_rule() -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style())
@@ -252,8 +253,8 @@ func _build_rule() -> void:
 	panel.anchor_bottom = 1.0
 	panel.offset_left = 16
 	panel.offset_right = 440
-	panel.offset_top = -90
-	panel.offset_bottom = -14
+	panel.offset_top = -(76.0 + UiKit.BOTTOM)
+	panel.offset_bottom = -UiKit.BOTTOM
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(panel)
 	_rule = panel

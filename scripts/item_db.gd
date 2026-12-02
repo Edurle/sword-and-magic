@@ -20,12 +20,19 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
-## 算法: atk 见 Entity.attack_power, def 见 Entity.damage_taken, 其余见 Player._refresh_stats
+## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
+## 再按配置里的公式换算成攻防和 HP MAX / MP MAX。算法见 Player._refresh_stats
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
+	"matk": {"name": "Magic Attack", "kind": "int"},
 	"def": {"name": "Physical Defense", "kind": "int"},
+	"mdef": {"name": "Magic Defense", "kind": "int"},
 	"hp": {"name": "HP MAX", "kind": "int"},
 	"mp": {"name": "MP MAX", "kind": "int"},
+	"str": {"name": "Strength", "kind": "int"},
+	"int": {"name": "Intelligence", "kind": "int"},
+	"vit": {"name": "Vitality", "kind": "int"},
+	"spi": {"name": "Spirit", "kind": "int"},
 	"move_speed": {"name": "Move Speed", "kind": "pct"},
 	"attack_speed": {"name": "Attack Speed", "kind": "pct"},
 	"basic": {"name": "Basic Attack Damage", "kind": "pct"},
@@ -160,6 +167,9 @@ static func _parse(data: Dictionary) -> void:
 			var def := _find_item(str(equipped[slot]))
 			if not slot_ids.has(slot) or def == null or def.type != ItemDef.Type.EQUIPMENT or def.slot != slot:
 				_fail("开局礼包: '%s' 这个部位不能穿 '%s'" % [str(slot), str(equipped[slot])])
+			elif def.level > 1:
+				# 开局是 1 级, 穿戴等级要求见 Inventory.transfer
+				_fail("开局礼包: 穿在身上的 '%s' 是 %d 级的装备, 1 级的人物穿不上(只能是 1 级的)" % [def.id, def.level])
 	else:
 		_fail("starter.equipped 不是一个对象")
 	_check_starter_list(st.get("bag", []), "bag", false)

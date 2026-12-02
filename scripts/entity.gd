@@ -38,10 +38,14 @@ const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 ## 能否走进开着的门洞(穿过场地边缘)。只有玩家打开; 怪物始终被边缘挡住。
 @export var can_use_doors := false
 
-## 攻击力: 这个人的伤害按它放大, 100 = AttackDef.damage 写的原值(见 Hitbox.damage)。怪物固定 100, 玩家按装备算
+## 攻击力: 这个人的伤害按它放大, 100 = AttackDef.damage 写的原值(见 Hitbox.damage)。怪物固定 100, 玩家按装备和力量算
 var attack_power := 100
-## 防御力: 受到的伤害按它减免(见 damage_taken)。怪物没有防御, 玩家按装备算
+## 魔法攻击力: 魔法伤害(AttackDef.magic)按它放大, 100 = 原值。怪物固定 100, 玩家按装备和智力算
+var magic_power := 100
+## 防御力: 受到的伤害按它减免(见 damage_taken)。怪物没有防御, 玩家按装备和体力算
 var defense := 0
+## 魔法防御力: 受到的魔法伤害按它减免。怪物没有防御, 玩家按装备和精神算
+var magic_defense := 0
 ## 攻击动作播放的速度倍率(1.0 = 原速), 进入攻击状态时设到动画上
 var attack_speed := 1.0
 
@@ -238,13 +242,15 @@ func apply_hitstop(duration: float) -> void:
 	anim.pause()
 
 # ---------------------------------------------------------------- 受击
-## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage), 再按自己的防御力减免。
+## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
+## 再按自己的防御力减免(魔法伤害按魔法防御力)。
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点)
 func damage_taken(hitbox: Hitbox) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
 		return 0
-	return maxi(1, roundi(raw * 200.0 / (200.0 + float(defense))))
+	var guard := magic_defense if hitbox.def.magic else defense
+	return maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
 
 ## 被打中一下。返回实际掉了多少 HP
 func take_hit(attacker: Entity, hitbox: Hitbox) -> int:

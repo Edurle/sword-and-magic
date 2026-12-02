@@ -1,8 +1,8 @@
 extends Node2D
 ## 演示场景入口: 连接各系统, 处理调试开关和特效。
 ## 游戏流程(城镇 -> 区域 -> 地牢)在 Game 节点里: 玩家、镜头和当前所在的地点都归它管。
-## 物品栏 / 纸娃娃 / 快捷栏的界面在 ItemUI 节点里, 技能栏 / 技能树的界面在 SkillUI 节点里;
-## 数据在玩家的 Inventory / SkillBook 里。
+## 物品栏 / 纸娃娃 / 快捷栏的界面在 ItemUI 节点里, 技能栏 / 技能树的界面在 SkillUI 节点里,
+## 经验条 / 人物属性窗口在 CharacterUI 节点里; 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 
 @onready var battle: BattleSpace = $Battle
 @onready var fx_layer: Node2D = $FX
@@ -10,6 +10,7 @@ extends Node2D
 @onready var hud: CanvasLayer = $HUD
 @onready var items: CanvasLayer = $ItemUI
 @onready var skills_ui: CanvasLayer = $SkillUI
+@onready var character_ui: CanvasLayer = $CharacterUI
 @onready var game: Game = $Game
 
 func _ready() -> void:
@@ -22,15 +23,18 @@ func _ready() -> void:
 	hud.bind_game(game)
 	items.player = game.player
 	skills_ui.player = game.player
-	# 技能栏摆在物品快捷栏的右边; 手里拿着物品点到技能窗口 / 技能栏上不算扔
+	character_ui.player = game.player
+	# 技能栏摆在物品快捷栏的右边; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口上不算扔
 	skills_ui.place_beside(items.quick_bar())
-	items.extra_areas = skills_ui.panels()
+	items.extra_areas = skills_ui.panels() + character_ui.panels()
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
 	game.player.item_picked.connect(_on_item_picked)
 	game.player.skill_cast.connect(_on_skill_cast)
 	game.player.skill_failed.connect(_on_skill_failed)
 	game.player.sp_gained.connect(_on_sp_gained)
+	game.player.leveled_up.connect(_on_leveled_up)
+	game.player.item_blocked.connect(_on_item_blocked)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):
@@ -87,3 +91,15 @@ func _on_skill_failed(_def: SkillDef, reason: String) -> void:
 ## 得到了 SP(升级): 头上报一下
 func _on_sp_gained(amount: int) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), "SP +%d" % amount, UiKit.KEY, 20)
+
+## 升级了(HP / MP 回满、SP 进技能书都在 Player 里): 脚下一圈金色光环, 头顶报一下(比 "SP +N" 高一截, 不叠在一起)。
+## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻
+func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
+	var player := game.player
+	RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
+	var text := "LEVEL UP!  Lv.%d" % to if gained == 1 else "LEVEL UP!  x%d  ·  Lv.%d" % [gained, to]
+	FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -142), text, UiKit.KEY, 24)
+
+## 穿不上一件装备(等级不够): 头上报原因
+func _on_item_blocked(_def: ItemDef, reason: String) -> void:
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), reason, UiKit.BAD, 18)

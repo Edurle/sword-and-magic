@@ -8,6 +8,9 @@ const TEXT := Color("e1e6f0")
 const GOOD := Color("8ee6a0")
 const BAD := Color("ff7a7a")
 
+## 底部那一排(物品快捷栏 / 技能栏 / 左下角的规则说明)离屏幕底多远。它的下面贴着屏幕底是一条经验条(CharacterUI)
+const BOTTOM := 22.0
+
 ## 图标路径 -> 纹理
 static var _icons: Dictionary = {}
 

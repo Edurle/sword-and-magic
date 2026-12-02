@@ -17,6 +17,8 @@ extends Resource
 @export var follow_height := true
 ## 这一段的伤害: 100 攻击力时的数值(见 Hitbox.damage)
 @export var damage := 10
+## 这一段是不是魔法伤害: 伤害按攻击者的魔法攻击力放大, 目标按魔法防御力减免(见 Hitbox.damage / Entity.damage_taken)
+@export var magic := false
 @export var knockback := 240.0
 ## > 0 时把目标击飞到空中
 @export var launch := 0.0
