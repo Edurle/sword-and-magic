@@ -6,14 +6,19 @@ extends Node
 ##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits)
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
+##
+## entities / obstacles 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销。
+## 不用每个物理帧重新扫分组: queue_free() 的节点要到下一帧物理步末尾才真正释放, 扫出来的快照会在这段时间里
+## 留着已经释放的节点, 调试绘制和地形查询直接遍历列表就会出错(脱离编辑器运行时直接崩溃)。
+## 登记表里永远只有活着的节点, 任何时刻都可以直接遍历。
 
 signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox)
 
 @export var debug_draw := true
 
+## 场景树里的全部实体 / 地形障碍
 var entities: Array[Entity] = []
 var obstacles: Array[Obstacle] = []
-var arena: Arena = null
 var fx_layer: Node2D = null
 ## 调试: "判定框穿过了异格实体的精灵但没有命中"的标记 {pos, ttl, text}
 var lane_misses: Array[Dictionary] = []
@@ -21,16 +26,12 @@ var lane_miss_count := 0
 var hits_dealt := 0
 var hits_taken := 0
 
-## 在 _enter_tree 而不是 _ready 里注册: 所有实体的 _ready 都晚于整棵树的 enter_tree,
-## 这样 Entity._ready() 里一定能找到这个节点
+## 在 _enter_tree 而不是 _ready 里加入分组: 所有实体的 _ready 都晚于整棵树的 enter_tree,
+## 这样 Entity._ready() 里一定能通过 "battle_space" 分组找到这个节点
 func _enter_tree() -> void:
 	add_to_group("battle_space")
 
-func _ready() -> void:
-	arena = get_tree().get_first_node_in_group("arena") as Arena
-
 func _physics_process(_delta: float) -> void:
-	gather()
 	_resolve_hits()
 
 func _process(delta: float) -> void:
@@ -39,15 +40,19 @@ func _process(delta: float) -> void:
 		if lane_misses[i]["ttl"] <= 0.0:
 			lane_misses.remove_at(i)
 
-func gather() -> void:
-	entities.clear()
-	obstacles.clear()
-	for node in get_tree().get_nodes_in_group("entities"):
-		if node is Entity:
-			entities.append(node)
-	for node in get_tree().get_nodes_in_group("obstacles"):
-		if node is Obstacle:
-			obstacles.append(node)
+func register_entity(e: Entity) -> void:
+	if not entities.has(e):
+		entities.append(e)
+
+func unregister_entity(e: Entity) -> void:
+	entities.erase(e)
+
+func register_obstacle(o: Obstacle) -> void:
+	if not obstacles.has(o):
+		obstacles.append(o)
+
+func unregister_obstacle(o: Obstacle) -> void:
+	obstacles.erase(o)
 
 ## 地形查询: 返回第一个占地区域与 rect 相交的障碍(没有则返回 null)
 func first_obstacle(rect: Rect2) -> Obstacle:
@@ -56,17 +61,22 @@ func first_obstacle(rect: Rect2) -> Obstacle:
 			return obstacle
 	return null
 
+## 攻击命中规则。地城里有多个房间, 分格用的是攻击者所在房间的 Arena。
 func _resolve_hits() -> void:
-	if arena == null:
-		return
 	for attacker in entities:
 		if attacker.hitboxes.is_empty():
+			continue
+		# 攻击者和目标必须处在同一个房间的场地里(不同房间的实体永远在 1280 像素以外, 不会相交)
+		var arena := attacker.arena
+		if arena == null:
 			continue
 		for hitbox: Hitbox in attacker.hitboxes:
 			var rect := hitbox.world_rect()
 			for target in entities:
 				if target == attacker or target.team == attacker.team or target.is_dead():
 					continue
+				if target.arena != arena:
+					continue   # 不在同一个房间
 				if not rect.intersects(target.bounds):
 					continue
 				if hitbox.victims.has(target):

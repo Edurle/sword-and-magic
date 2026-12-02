@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/room.gd" id="1_room"]
+[ext_resource type="Script" path="res://scripts/arena.gd" id="2_arena"]
+
+[node name="Room" type="Node2D"]
+script = ExtResource("1_room")
+
+[node name="Arena" type="Node2D" parent="."]
+position = Vector2(64, 336)
+script = ExtResource("2_arena")
+size = Vector2(1152, 256)
+lane_mode = 0
+lane_count = 8
+lane_height = 32.0
+
+[node name="World" type="Node2D" parent="."]
+y_sort_enabled = true

@@ -15,6 +15,7 @@ jump_vz = 620.0
 auto_free_on_death = false
 move_animation = "move"
 footprint = Vector2(24, 12)
+can_use_doors = true
 
 [node name="Shadow" type="Node2D" parent="."]
 script = ExtResource("4_shadow")

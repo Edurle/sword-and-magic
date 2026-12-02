@@ -37,6 +37,11 @@ func _ready() -> void:
 	super()
 
 func _tick_behavior(_delta: float) -> void:
+	if input_locked:
+		# 切换房间的过程中: 忽略输入, 原地站着
+		velocity = Vector2.ZERO
+		_set_state_if_changed(State.JUMP if is_airborne() else State.IDLE)
+		return
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	velocity = dir * move_speed
 	if dir.x != 0.0:

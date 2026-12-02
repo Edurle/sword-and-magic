@@ -7,6 +7,7 @@ extends Node2D
 ##    所以跳起来后低处的攻击会打空, 而所处分格保持不变
 ##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于攻击判定, 碰撞逻辑不关心具体来源
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
+##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
 ##
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击。
 
@@ -34,6 +35,8 @@ const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 @export var move_animation := "move"
 ## 脚底占地区域(宽 × 纵深), 只用于地形卡位
 @export var footprint := Vector2(24, 12)
+## 能否走进开着的门洞(穿过场地边缘)。只有玩家打开; 怪物始终被边缘挡住。
+@export var can_use_doors := false
 
 @onready var visual: Node2D = $Visual
 @onready var anim: AnimatedSprite2D = $Visual/Anim
@@ -47,11 +50,16 @@ var vz := 0.0                        ## 垂直速度, 向上为正
 var height := 0.0                    ## 离地高度
 var state: State = State.IDLE
 var bounds := Rect2()                ## 世界坐标包围盒 = 碰撞体
+## 计算 bounds 时脚底所在的位置。包围盒相对脚底的偏移 = bounds - _bounds_feet,
+## 瞬移(换房间 / 复活 / 重生)之后这个偏移依然正确, 不会拿旧位置的包围盒去卡位
+var _bounds_feet := Vector2.ZERO
 var hitboxes: Array[Hitbox] = []     ## 当前生效的攻击判定框
 var hitstop := 0.0                   ## 顿帧剩余时间
 var hurt_timer := 0.0
 var attack_def: AttackDef = null
 var attack_time := 0.0
+## true 时忽略行为输入(切换房间的过程中由 Dungeon 设置)
+var input_locked := false
 
 var _active_hitbox: Hitbox = null
 var _flash := 0.0
@@ -59,12 +67,20 @@ var _flash_mat: ShaderMaterial
 var arena: Arena = null
 var battle: BattleSpace = null
 
+func _enter_tree() -> void:
+	# 换房间时 Dungeon 会把玩家 reparent 到新房间的 World(先离开再进入场景树), 这里重新登记
+	if battle != null:
+		battle.register_entity(self)
+
 func _ready() -> void:
-	add_to_group("entities")
-	arena = get_tree().get_first_node_in_group("arena") as Arena
+	# arena 一般由 Dungeon / Room 在 add_child 之前指定; 没指定就自己找(单独摆一块场地的用法)
+	if arena == null:
+		arena = get_tree().get_first_node_in_group("arena") as Arena
 	battle = get_tree().get_first_node_in_group("battle_space") as BattleSpace
-	if arena == null or battle == null:
-		push_warning("%s: 场景里缺少 Arena 或 BattleSpace 节点" % name)
+	if battle == null:
+		push_warning("%s: 场景里缺少 BattleSpace 节点" % name)
+	else:
+		battle.register_entity(self)
 	hp = max_hp
 	_flash_mat = ShaderMaterial.new()
 	_flash_mat.shader = FLASH_SHADER
@@ -72,6 +88,10 @@ func _ready() -> void:
 	_enter_state(State.IDLE)
 	_sync_visual()
 	_update_bounds()
+
+func _exit_tree() -> void:
+	if battle != null and is_instance_valid(battle):
+		battle.unregister_entity(self)
 
 func _physics_process(delta: float) -> void:
 	if hitstop > 0.0:
@@ -258,10 +278,10 @@ func _move(delta: float) -> void:
 		return
 	var start := global_position
 	var pos := start
-	pos.x = _clamp_x(start.x + step.x)
+	pos.x = _clamp_x(start.x + step.x, start.y)
 	if step.x != 0.0 and _blocked(pos) and not _blocked(start):
 		pos.x = _contact_x(start, pos.x)
-	pos.y = arena.clamp_depth(start.y + step.y)
+	pos.y = _clamp_y(pos.x, start.y + step.y)
 	if step.y != 0.0 and _blocked(pos) and not _blocked(Vector2(pos.x, start.y)):
 		pos.y = _contact_y(Vector2(pos.x, start.y), pos.y)
 	global_position = pos
@@ -295,15 +315,60 @@ func _contact_y(from: Vector2, to_y: float) -> float:
 		y = from.y
 	return y
 
-## 让精灵包围盒留在场地内
-func _clamp_x(x: float) -> float:
+## 横向: 精灵包围盒留在地面内。脚底落在开着的左 / 右门洞范围里时, 允许走进门洞。
+## y = 移动前的脚底纵深
+func _clamp_x(x: float, y: float) -> float:
 	var r := arena.ground_rect()
-	return clampf(x, r.position.x - (bounds.position.x - global_position.x), r.end.x - (bounds.end.x - global_position.x))
+	if can_use_doors:
+		# 站在上 / 下门洞里: 横向不能滑出门洞
+		if y < r.position.y and arena.door_open(DungeonLayout.Dir.UP):
+			return arena.clamp_to_range(DungeonLayout.Dir.UP, x, footprint.x * 0.5)
+		if y > r.end.y and arena.door_open(DungeonLayout.Dir.DOWN):
+			return arena.clamp_to_range(DungeonLayout.Dir.DOWN, x, footprint.x * 0.5)
+	var min_x := r.position.x + _bbox_left_gap()
+	var max_x := r.end.x - _bbox_right_gap()
+	if can_use_doors:
+		var half := footprint.y * 0.5
+		if arena.door_passes(DungeonLayout.Dir.LEFT, y, half):
+			min_x = r.position.x - arena.door_recess
+		if arena.door_passes(DungeonLayout.Dir.RIGHT, y, half):
+			max_x = r.end.x + arena.door_recess
+	return clampf(x, min_x, max_x)
+
+## 纵深: 脚底留在地面内。脚底落在开着的上 / 下门洞范围里时, 允许走进门洞。
+## x = 这一帧已经移动过的横向位置; global_position 还是移动前的位置
+func _clamp_y(x: float, y: float) -> float:
+	var r := arena.ground_rect()
+	if can_use_doors:
+		var half_x := footprint.x * 0.5
+		var half_y := footprint.y * 0.5
+		# 贴着左 / 右边缘上的门洞(脚底在门洞里, 或刚退出来、包围盒还压在墙上), 纵深不能滑出门洞范围,
+		# 否则下一帧横向卡位会把人拽一下。留 8 像素余量: 动画帧之间包围盒宽度有抖动, 只是贴墙站着不算。
+		if x < r.position.x + _bbox_left_gap() - 8.0 and arena.door_passes(DungeonLayout.Dir.LEFT, global_position.y, half_y):
+			return arena.clamp_to_range(DungeonLayout.Dir.LEFT, y, half_y)
+		if x > r.end.x - _bbox_right_gap() + 8.0 and arena.door_passes(DungeonLayout.Dir.RIGHT, global_position.y, half_y):
+			return arena.clamp_to_range(DungeonLayout.Dir.RIGHT, y, half_y)
+		var min_y := r.position.y
+		var max_y := r.end.y - 0.01
+		if arena.door_passes(DungeonLayout.Dir.UP, x, half_x):
+			min_y = r.position.y - arena.door_recess
+		if arena.door_passes(DungeonLayout.Dir.DOWN, x, half_x):
+			max_y = r.end.y + arena.door_recess
+		return clampf(y, min_y, max_y)
+	return clampf(y, r.position.y, r.end.y - 0.01)
 
 # ---------------------------------------------------------------- 包围盒 / 显示同步
 func _update_bounds() -> void:
 	if bounds_provider != null:
 		bounds = bounds_provider.get_world_rect()
+	_bounds_feet = global_position
+
+## 包围盒左边缘到脚底的水平距离(身体向前伸出去的部分算在 facing 那一侧)
+func _bbox_left_gap() -> float:
+	return _bounds_feet.x - bounds.position.x
+
+func _bbox_right_gap() -> float:
+	return bounds.end.x - _bounds_feet.x
 
 func _sync_visual() -> void:
 	visual.position = Vector2(0.0, -height)

@@ -1,12 +1,17 @@
 extends Node
-## 碰撞规则的自动化测试(无头运行, 不需要窗口):
+## 碰撞规则 + 地城房间系统的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
+## 单房间布局: 没有门, 碰撞规则的测试只关心规则本身
+const SINGLE := [Vector2i.ZERO]
+## 十字形布局: 中间的起点房四个方向都有门, 上面是 Boss 房
+const CROSS := [Vector2i(-1, 0), Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+const START := Vector2i.ZERO
+const BOSS := Vector2i(0, -1)
+
 var _checks := 0
 var _failures := 0
-## 重生出来的怪物(见 _on_world_child_entered)
-var _respawned: Array[Monster] = []
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -29,13 +34,14 @@ func _release_all() -> void:
 	for action in ["move_left", "move_right", "move_up", "move_down", "jump", "attack"]:
 		Input.action_release(action)
 
+# ---------------------------------------------------------------- 场景辅助
+## 生成主场景, 并换成单房间布局(起点房在原点, 所以世界坐标 = 屏幕坐标)
 func _spawn_main() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	await get_tree().process_frame
-	for node in main.get_node("World").get_children():
-		if node is Monster:
-			node.ai_enabled = false
+	_dungeon(main).build(DungeonLayout.from_cells(SINGLE, START, START))
+	await _step(2)
 	return main
 
 func _drop(main: Node2D) -> void:
@@ -43,28 +49,105 @@ func _drop(main: Node2D) -> void:
 	main.queue_free()
 	await get_tree().process_frame
 
-## 重生出来的怪物关闭 AI, 否则它会离开出生点去找玩家; 顺便记录下来
-func _on_world_child_entered(node: Node) -> void:
-	var monster := node as Monster
-	if monster != null:
-		monster.ai_enabled = false
-		_respawned.append(monster)
+func _dungeon(main: Node2D) -> Dungeon:
+	return main.get_node("Dungeon")
 
-func _count_monsters(world: Node2D) -> int:
+func _room(main: Node2D) -> Room:
+	return _dungeon(main).room
+
+func _player(main: Node2D) -> Player:
+	return _dungeon(main).player
+
+## 房间内坐标 -> 世界坐标(房间按格子摆在世界里, 不能直接用屏幕坐标)
+func _at(main: Node2D, local: Vector2) -> Vector2:
+	return _room(main).to_global(local)
+
+## 在当前房间里放一只怪物(AI 关闭)
+func _spawn_monster(main: Node2D, scene_path: String, local: Vector2) -> Monster:
+	var m: Monster = load(scene_path).instantiate()
+	m.position = _at(main, local)
+	m.ai_enabled = false
+	_room(main).world.add_child(m)
+	return m
+
+func _count_monsters(world: Node) -> int:
 	var n := 0
 	for node in world.get_children():
 		if node is Monster:
 			n += 1
 	return n
 
-func _monster_at(world: Node2D, pos: Vector2) -> Monster:
+func _monster_at(world: Node, pos: Vector2) -> Monster:
 	for node in world.get_children():
 		if node is Monster and node.global_position.distance_to(pos) < 0.5:
 			return node
 	return null
 
+## 关掉当前房间里所有怪物的 AI
+func _pacify(main: Node2D) -> void:
+	for m in _room(main).monsters:
+		m.ai_enabled = false
+
+var _lethal: AttackDef = null
+
+## 杀死当前房间里的全部怪物
+func _kill_all(main: Node2D) -> void:
+	if _lethal == null:
+		_lethal = AttackDef.make({"damage": 9999, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var player := _player(main)
+	for m in _room(main).monsters:
+		if is_instance_valid(m) and not m.is_dead():
+			m.take_hit(player, Hitbox.new(player, _lethal))
+
+const DIR_ACTION := {
+	DungeonLayout.Dir.LEFT: "move_left",
+	DungeonLayout.Dir.RIGHT: "move_right",
+	DungeonLayout.Dir.UP: "move_up",
+	DungeonLayout.Dir.DOWN: "move_down",
+}
+
+## 把玩家摆到当前房间的 local 处, 朝 dir 方向一直走, 直到开始切换房间(或走满 max_frames 帧)。
+## 返回是否触发了切换。
+func _walk_into_door(main: Node2D, dir: int, local: Vector2, max_frames := 60) -> bool:
+	var d := _dungeon(main)
+	var player := _player(main)
+	player.global_position = _at(main, local)
+	player.velocity = Vector2.ZERO
+	var action: String = DIR_ACTION[dir]
+	Input.action_press(action)
+	var started := false
+	for i in max_frames:
+		await _step(1)
+		if d.transitioning:
+			started = true
+			break
+	Input.action_release(action)
+	return started
+
+## 房间内容是否摆放合法: 怪物不压障碍, 而且离每个门的进出落点都有距离
+func _content_is_valid(r: Room) -> bool:
+	var blocks: Array[Rect2] = []
+	for node in r.world.get_children():
+		if node is Obstacle:
+			blocks.append(node.footprint())
+	var entries: Array[Vector2] = []
+	for dir: int in DungeonLayout.DIRS:
+		if r.arena.has_door(dir):
+			entries.append(r.arena.door_arrival(dir))
+	for m in r.monsters:
+		var area := Rect2(m.global_position - m.footprint * 0.5, m.footprint).grow(8.0)
+		for b in blocks:
+			if area.intersects(b):
+				return false
+		for e in entries:
+			if m.global_position.distance_to(e) < 150.0:
+				return false
+	return true
+
 func _run() -> void:
-	print("=== lane config ===")
+	print("=== dungeon layout generation ===")
+	await _test_layout()
+	print("=== lanes config ===")
 	await _test_lanes()
 	print("=== sprite bbox ===")
 	await _test_bounds()
@@ -76,14 +159,80 @@ func _run() -> void:
 	await _test_jump()
 	print("=== death & respawn ===")
 	await _test_death_respawn()
+	print("=== dungeon: doors, room change, locked doors, clear ===")
+	await _test_dungeon()
+	print("=== battle registry: a freed room leaves no stale entries ===")
+	await _test_registry()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
+# ---------------------------------------------------------------- 布局生成(纯数据)
+func _test_layout() -> void:
+	var connected := true
+	var count_ok := true
+	var cells_ok := true
+	var boss_ok := true
+	var start_ok := true
+	var ends_ok := true
+	var dir_seen := {}
+	var total := 0
+	for seed_value in range(1, 301):
+		for spec in [[9, Vector2i(5, 5)], [14, Vector2i(6, 4)], [25, Vector2i(7, 7)]]:
+			var L := DungeonLayout.generate(spec[0], spec[1], seed_value)
+			total += 1
+			if not L.is_fully_connected():
+				connected = false
+			if L.cells.size() != spec[0]:
+				count_ok = false
+			var seen := {}
+			for c in L.cells:
+				if seen.has(c) or not L.in_grid(c):
+					cells_ok = false
+				seen[c] = true
+			if not L.farthest_from(L.start_cell).has(L.boss_cell):
+				boss_ok = false
+			if L.start_cell == L.boss_cell:
+				start_ok = false
+			# 只要布局里有尽头(只有一扇门的房间), 起点房就应该是尽头
+			var has_end := false
+			for c in L.cells:
+				if L.neighbor_count(c) <= 1:
+					has_end = true
+			if has_end and L.neighbor_count(L.start_cell) != 1:
+				ends_ok = false
+			for n in L.neighbors(L.start_cell):
+				dir_seen[n - L.start_cell] = true
+	_check(connected, "LAYOUT: %d random layouts (9 / 14 / 25 rooms) are all connected - every room reachable from the start" % total)
+	_check(count_ok, "LAYOUT: the requested room count is produced when the grid has room for it")
+	_check(cells_ok, "LAYOUT: no duplicate cells, every cell inside the grid")
+	_check(boss_ok and start_ok, "LAYOUT: the boss room is always the farthest room from the start (and never the start itself)")
+	_check(ends_ok, "LAYOUT: the start room is a dead end whenever the layout has one")
+	_check(dir_seen.size() == 4, "LAYOUT: random layouts leave the start room in all four directions (%d seen)" % dir_seen.size())
+	# 确定性
+	var a := DungeonLayout.generate(9, Vector2i(5, 5), 42)
+	var b := DungeonLayout.generate(9, Vector2i(5, 5), 42)
+	_check(a.to_ascii() == b.to_ascii() and a.start_cell == b.start_cell and a.boss_cell == b.boss_cell, "LAYOUT: the same seed reproduces the same layout")
+	_check(DungeonLayout.generate(9, Vector2i(5, 5), 42).to_ascii() != DungeonLayout.generate(9, Vector2i(5, 5), 43).to_ascii(), "LAYOUT: different seeds give different layouts")
+	# 网格放不满
+	var small := DungeonLayout.generate(9, Vector2i(2, 2), 5)
+	_check(small.cells.size() == 4 and small.is_fully_connected(), "LAYOUT: a grid too small for the room count stops when full (%d rooms) and stays connected" % small.cells.size())
+	# 单房间
+	var one := DungeonLayout.generate(1, Vector2i(5, 5), 3)
+	_check(one.cells.size() == 1 and one.start_cell == one.boss_cell and one.neighbors(one.start_cell).is_empty(), "LAYOUT: a single-room dungeon has no doors")
+	# 手工布局
+	var hand := DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], Vector2i(0, 0), Vector2i(1, 1))
+	_check(hand.is_fully_connected() and hand.neighbors(Vector2i(1, 0)).size() == 2 and hand.has_door(Vector2i(0, 0), DungeonLayout.Dir.RIGHT) and not hand.has_door(Vector2i(0, 0), DungeonLayout.Dir.LEFT), "LAYOUT: from_cells builds a hand-made layout with doors by adjacency")
+	_check(not DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(2, 0)], Vector2i(0, 0), Vector2i(2, 0)).is_fully_connected(), "LAYOUT: a disconnected hand-made layout is reported as not connected")
+	var dist: Dictionary = hand.distances_from(Vector2i(0, 0))
+	_check(dist[Vector2i(1, 0)] == 1 and dist[Vector2i(1, 1)] == 2 and dist.size() == 3, "LAYOUT: distances follow the doors")
+	print("seed 42:\n", DungeonLayout.generate(9, Vector2i(5, 5), 42).to_ascii())
+
+# ---------------------------------------------------------------- 分格配置
 func _test_lanes() -> void:
 	var main := await _spawn_main()
-	var arena: Arena = main.get_node("Arena")
-	var player: Player = main.get_node("World/Player")
-	var slime: Monster = main.get_node("World/Slime1")
+	var arena: Arena = _room(main).arena
+	var player := _player(main)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(520, 416))
 	# 按固定格数
 	arena.lane_mode = Arena.LaneMode.FIXED_COUNT
 	arena.lane_count = 8
@@ -91,10 +240,10 @@ func _test_lanes() -> void:
 	arena.lane_count = 4
 	_check(arena.get_lane_count() == 4 and is_equal_approx(arena.get_lane_height(), 64.0), "FIXED_COUNT 4: 4 lanes x 64px  [%s]" % arena.describe_lanes())
 	_check(arena.lane_of(336.0) == 0 and arena.lane_of(399.9) == 0 and arena.lane_of(400.0) == 1 and arena.lane_of(591.9) == 3, "FIXED_COUNT 4: lane boundaries follow")
-	player.global_position.y = 396.0
-	slime.global_position.y = 404.0
+	player.global_position = _at(main, Vector2(240, 396.0))
+	slime.global_position = _at(main, Vector2(520, 404.0))
 	_check(not arena.same_lane(player, slime), "same_lane uses the configured lanes (different)")
-	slime.global_position.y = 398.0
+	slime.global_position = _at(main, Vector2(520, 398.0))
 	_check(arena.same_lane(player, slime), "same_lane uses the configured lanes (same)")
 	# 按固定格高
 	arena.lane_mode = Arena.LaneMode.FIXED_HEIGHT
@@ -111,10 +260,11 @@ func _test_lanes() -> void:
 	arena.lane_count = 8
 	await _drop(main)
 
+# ---------------------------------------------------------------- 精灵包围盒
 func _test_bounds() -> void:
 	var main := await _spawn_main()
-	var player: Player = main.get_node("World/Player")
-	player.global_position = Vector2(400, 416)
+	var player := _player(main)
+	player.global_position = _at(main, Vector2(400, 416))
 	player.anim.pause()
 	player.anim.frame = 0
 	await _step(2)
@@ -139,16 +289,17 @@ func _test_bounds() -> void:
 	_check(b3.end.x - foot.x > right_gap + 15.0, "attack frame extends the bbox forward (%.1f -> %.1f)" % [right_gap, b3.end.x - foot.x])
 	await _drop(main)
 
+# ---------------------------------------------------------------- 地形卡位
 func _test_terrain() -> void:
 	var main := await _spawn_main()
-	var player: Player = main.get_node("World/Player")
-	var slime: Monster = main.get_node("World/Slime1")
-	var arena: Arena = main.get_node("Arena")
+	var player := _player(main)
+	var world: Node2D = _room(main).world
+	var arena: Arena = _room(main).arena
 	var battle: BattleSpace = main.get_node("Battle")
 	# 人物与怪物之间不卡位: 同格直接穿过
-	player.global_position = Vector2(400, 416)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(560, 416))
+	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
-	slime.global_position = Vector2(560, 416)
 	await _step(2)
 	Input.action_press("move_right")
 	await _step(90)
@@ -158,11 +309,11 @@ func _test_terrain() -> void:
 	# 地形卡位
 	var obstacle := Obstacle.new()
 	obstacle.size = Vector2(80, 64)
-	obstacle.position = Vector2(600, 384)
-	main.get_node("World").add_child(obstacle)
+	obstacle.position = _at(main, Vector2(600, 384))
+	world.add_child(obstacle)
 	await _step(1)
 	_check(battle.obstacles.has(obstacle), "obstacle is registered")
-	player.global_position = Vector2(400, 416)
+	player.global_position = _at(main, Vector2(400, 416))
 	await _step(2)
 	Input.action_press("move_right")
 	await _step(60)
@@ -170,7 +321,7 @@ func _test_terrain() -> void:
 	_check(absf((player.global_position.x + player.footprint.x * 0.5) - 600.0) <= 1.0, "TERRAIN: stops at the obstacle's left edge (footprint right=%.1f, obstacle left=600)" % (player.global_position.x + player.footprint.x * 0.5))
 	_check(not player.footprint_at(player.global_position).intersects(obstacle.footprint()), "TERRAIN: footprint stays outside the obstacle")
 	# 斜着撞上去: 被挡住的那一轴停下, 另一轴继续 -> 沿边缘滑动并绕过拐角
-	player.global_position = Vector2(640, 360)
+	player.global_position = _at(main, Vector2(640, 360))
 	await _step(2)
 	var clean := true
 	Input.action_press("move_right")
@@ -190,14 +341,14 @@ func _test_terrain() -> void:
 	Input.action_release("move_down")
 	_check(clean, "TERRAIN: footprint never enters the obstacle while sliding")
 	_check(player.global_position.x > 692.0 and player.global_position.y > 384.0, "TERRAIN: rounds the corner and keeps going (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
-	# 场地边界也是地形: 包围盒不会跑出地面区域
+	# 场地边界也是地形: 包围盒不会跑出地面区域(单房间布局没有门, 四边都是墙)
 	Input.action_press("move_left")
 	await _step(150)
 	Input.action_release("move_left")
 	var r := arena.ground_rect()
 	_check(player.bounds.position.x >= r.position.x - 0.01, "TERRAIN: arena border stops the player (bbox left=%.1f, arena left=%.1f)" % [player.bounds.position.x, r.position.x])
 	# 一开始就站在障碍里(出生点 / 被击退进来): 允许移动出去, 不会卡死
-	player.global_position = Vector2(640, 416)
+	player.global_position = _at(main, Vector2(640, 416))
 	await _step(2)
 	Input.action_press("move_up")
 	await _step(40)
@@ -205,16 +356,15 @@ func _test_terrain() -> void:
 	_check(player.global_position.y <= 336.01, "TERRAIN: can walk out when starting inside an obstacle (y=%.1f)" % player.global_position.y)
 	await _drop(main)
 
+# ---------------------------------------------------------------- 命中规则
 func _test_hit_rule() -> void:
 	var main := await _spawn_main()
-	var player: Player = main.get_node("World/Player")
-	var slime: Monster = main.get_node("World/Slime1")
-	var ogre: Monster = main.get_node("World/Ogre1")
+	var player := _player(main)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(470, 416))
+	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1200, 416))
 	var battle: BattleSpace = main.get_node("Battle")
-	player.global_position = Vector2(400, 416)
+	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
-	slime.global_position = Vector2(470, 416)
-	ogre.global_position = Vector2(1200, 416)
 	await _step(2)
 	var hp0: int = slime.hp
 	Input.action_press("attack")
@@ -228,8 +378,8 @@ func _test_hit_rule() -> void:
 	# 食人魔放到相邻格: 身体很高, 屏幕上仍然会被剑扫到
 	var ogre_hp: int = ogre.hp
 	var misses0: int = battle.lane_miss_count
-	slime.global_position = Vector2(1200, 416)   # 史莱姆挪开
-	ogre.global_position = Vector2(470, 448)
+	slime.global_position = _at(main, Vector2(1200, 416))   # 史莱姆挪开
+	ogre.global_position = _at(main, Vector2(470, 448))
 	ogre.facing = -1
 	await _step(2)
 	Input.action_press("attack")
@@ -240,16 +390,17 @@ func _test_hit_rule() -> void:
 	_check(battle.lane_miss_count == misses0 + 1, "lane-miss was recorded for debugging (%d -> %d)" % [misses0, battle.lane_miss_count])
 	await _drop(main)
 
+# ---------------------------------------------------------------- 跳跃
 func _test_jump() -> void:
 	var main := await _spawn_main()
-	var player: Player = main.get_node("World/Player")
-	var slime: Monster = main.get_node("World/Slime1")
-	var ogre: Monster = main.get_node("World/Ogre1")
-	var arena: Arena = main.get_node("Arena")
-	player.global_position = Vector2(400, 416)
-	slime.global_position = Vector2(455, 416)
+	var player := _player(main)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(455, 416))
+	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1200, 416))
+	var arena: Arena = _room(main).arena
+	player.global_position = _at(main, Vector2(400, 416))
+	slime.global_position = _at(main, Vector2(455, 416))
 	slime.facing = -1
-	ogre.global_position = Vector2(1200, 416)   # 先挪开
+	ogre.global_position = _at(main, Vector2(1200, 416))   # 先挪开
 	await _step(2)
 	var hp0: int = player.hp
 	Input.action_press("jump")
@@ -265,7 +416,7 @@ func _test_jump() -> void:
 	_check(player.hp == hp0, "LOW ATTACK misses an airborne player (hp=%d)" % player.hp)
 	await _step(60)
 	_check(not player.is_airborne(), "player landed")
-	slime.global_position = Vector2(455, player.global_position.y)
+	slime.global_position = _at(main, Vector2(455, player.global_position.y))
 	slime.facing = -1
 	slime.start_attack(slime.attack)
 	await _step(30)
@@ -273,10 +424,10 @@ func _test_jump() -> void:
 	# 食人魔的高位攻击: 跳起来也躲不掉
 	player.hp = hp0
 	player.knockback = Vector2.ZERO
-	player.global_position = Vector2(400, 416)
+	player.global_position = _at(main, Vector2(400, 416))
 	player.velocity = Vector2.ZERO
-	slime.global_position = Vector2(1200, 416)   # 史莱姆挪开
-	ogre.global_position = Vector2(500, 416)
+	slime.global_position = _at(main, Vector2(1200, 416))   # 史莱姆挪开
+	ogre.global_position = _at(main, Vector2(500, 416))
 	ogre.facing = -1
 	await _step(2)
 	Input.action_press("jump")
@@ -290,11 +441,10 @@ func _test_jump() -> void:
 	# 空中攻击: 低空时向下砍能打到地面的矮怪
 	await _drop(main)
 	main = await _spawn_main()
-	player = main.get_node("World/Player")
-	slime = main.get_node("World/Slime1")
-	player.global_position = Vector2(400, 416)
+	player = _player(main)
+	slime = _spawn_monster(main, "res://scenes/slime.tscn", Vector2(450, 416))
+	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
-	slime.global_position = Vector2(450, 416)
 	await _step(2)
 	hp0 = slime.hp
 	Input.action_press("jump")
@@ -309,18 +459,16 @@ func _test_jump() -> void:
 	_check(slime.is_airborne(), "air slash launches the slime")
 	await _drop(main)
 
-## 死亡 -> died 信号 -> main.gd 里的重生逻辑。
-## 这条路径必须有东西真的死掉才会执行, 其它测试里 HP 都会复原, 所以单独覆盖。
+# ---------------------------------------------------------------- 死亡与复活
+## 地城里打空的房间保持清空: 怪物死了不再重生; 玩家死后在进入房间时的位置复活。
 func _test_death_respawn() -> void:
 	var main := await _spawn_main()
-	var world: Node2D = main.get_node("World")
-	var player: Player = main.get_node("World/Player")
-	var slime: Monster = main.get_node("World/Slime1")
-	world.child_entered_tree.connect(_on_world_child_entered)
-	_respawned.clear()
-	player.global_position = Vector2(400, 416)
+	var d := _dungeon(main)
+	var player := _player(main)
+	var world: Node2D = d.room.world
+	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
-	slime.global_position = Vector2(470, 416)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(470, 416))
 	await _step(2)
 	# 打死史莱姆
 	var deaths := [0]
@@ -331,43 +479,194 @@ func _test_death_respawn() -> void:
 	Input.action_release("attack")
 	await _step(20)
 	_check(slime.is_dead() and deaths[0] == 1, "DEATH: the slime dies and 'died' fires once (hp=%d)" % slime.hp)
-	# 2 秒后在出生点(520, 416, 不是倒下的地方)重新出现, 旧节点被释放
-	await _step(130)
-	var fresh := _monster_at(world, Vector2(520, 416))
-	_check(not is_instance_valid(slime), "RESPAWN: the dead slime node is freed")
-	_check(_respawned.size() == 1 and fresh != null and fresh.hp == fresh.max_hp and not fresh.is_dead(),
-		"RESPAWN: the slime reappears at its spawn point with full HP (spawned=%d)" % _respawned.size())
-	_check(_count_monsters(world) == 5, "RESPAWN: no duplicate spawn (%d monsters)" % _count_monsters(world))
-	if fresh == null:
-		await _drop(main)
-		return
-	# 再打死一次重生出来的那只
-	deaths[0] = 0
-	fresh.died.connect(func(_entity: Entity) -> void: deaths[0] += 1)
-	fresh.global_position = Vector2(470, 416)
-	fresh.hp = 1
-	await _step(2)
-	Input.action_press("attack")
-	await _step(1)
-	Input.action_release("attack")
-	await _step(20)
-	_check(fresh.is_dead() and deaths[0] == 1, "DEATH: the respawned slime can be killed again")
-	await _step(130)
-	var again := _monster_at(world, Vector2(520, 416))
-	_check(_respawned.size() == 2 and again != null and again.hp == again.max_hp,
-		"RESPAWN: it reappears a second time (spawned=%d)" % _respawned.size())
-	# 玩家死亡 -> 1.6 秒后在出生点(240, 416)满血复活
+	await _step(150)
+	_check(not is_instance_valid(slime), "DEATH: the dead slime node is freed")
+	_check(_count_monsters(world) == 0, "DUNGEON: a cleared room stays cleared - the monster does not respawn")
+	# 玩家死亡 -> 1.6 秒后在进入这个房间时的位置(起点房中央)满血复活
 	var player_deaths := [0]
 	player.died.connect(func(_entity: Entity) -> void: player_deaths[0] += 1)
-	again.global_position = Vector2(455, 416)
-	again.facing = -1
+	var biter := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(455, 416))
+	biter.facing = -1
 	player.hp = 1
 	await _step(2)
-	again.start_attack(again.attack)
+	biter.start_attack(biter.attack)
 	await _step(30)
 	_check(player.is_dead() and player_deaths[0] == 1, "DEATH: the player dies and 'died' fires once (hp=%d)" % player.hp)
 	await _step(110)
 	_check(not player.is_dead() and player.hp == player.max_hp, "RESPAWN: the player revives with full HP 1.6s later (hp=%d)" % player.hp)
-	_check(player.global_position.distance_to(Vector2(240, 416)) < 0.01,
-		"RESPAWN: the player revives at its spawn point (%.0f, %.0f)" % [player.global_position.x, player.global_position.y])
+	_check(player.global_position.distance_to(_at(main, Vector2(640, 464))) < 0.01,
+		"RESPAWN: the player revives where it entered the room, i.e. the room centre (%.1f, %.1f)" % [player.global_position.x, player.global_position.y])
 	await _drop(main)
+
+# ---------------------------------------------------------------- 地城: 门 / 切换 / 上锁 / 通关
+func _test_dungeon() -> void:
+	var main := await _spawn_main()
+	var d := _dungeon(main)
+	var player := _player(main)
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	var arena: Arena = d.room.arena
+	_check(d.cell == START and d.layout.room_count() == 5 and d.layout.is_fully_connected(), "START: the dungeon is built from the layout (5 rooms, all connected)")
+	_check(arena.doors.size() == 4, "START: the start room has a door in every direction where the layout has a room")
+	_check(not arena.doors_locked and d.cleared.has(START), "START: the start room is empty, so its doors are open")
+	_check(d.room.live_monster_count() == 0 and not d.room.had_monsters, "START: the start room spawns no monsters")
+	_check(player.get_parent() == d.room.world and player.arena == arena and player.can_use_doors, "START: the player lives in the start room's world and may use doors")
+	_check(d.camera.is_current() and d.camera.global_position.distance_to(d.room.position + Dungeon.ROOM_SIZE * 0.5) < 0.01, "START: the camera is centred on the start room")
+	_check(d.room.monsters.all(func(m: Monster) -> bool: return not m.can_use_doors), "START: monsters may not use doors")
+
+	# 擦着边缘走, 但不在门洞范围里: 不会切换房间(边缘卡位按包围盒算, 脚底可以探出边缘一点)
+	player.global_position = _at(main, Vector2(120, 380))
+	Input.action_press("move_left")
+	await _step(30)
+	Input.action_release("move_left")
+	_check(d.cell == START and not d.transitioning and player.bounds.position.x >= arena.ground_rect().position.x - 0.01, "DOOR: walking along the left edge outside the door's range does not change room (x=%.1f)" % player.global_position.x)
+	player.global_position = _at(main, Vector2(200, 400))
+	Input.action_press("move_up")
+	await _step(30)
+	Input.action_release("move_up")
+	_check(d.cell == START and player.global_position.y >= arena.ground_rect().position.y, "DOOR: walking along the back edge outside the door's range does not change room (y=%.1f)" % player.global_position.y)
+	# 只贴着墙边纵向走过门洞范围(不往门里推): 不会被门洞粘住, 也不会切换房间
+	player.global_position = _at(main, Vector2(120, 410))
+	Input.action_press("move_left")
+	await _step(16)
+	Input.action_release("move_left")
+	var x_edge := player.global_position.x
+	Input.action_press("move_down")
+	await _step(30)
+	Input.action_release("move_down")
+	_check(d.cell == START and not d.transitioning and player.global_position.y > 500.0 and absf(player.global_position.x - x_edge) < 12.0,
+		"DOOR: sliding along the edge through the door's range without pushing into it does not change room (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
+
+	# 走进左门 -> 左边的房间
+	var old_room := d.room
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(130, 484))
+	_check(went, "TRAVEL: walking into an open door starts a room change")
+	_check(d.cell == Vector2i(-1, 0) and d.transitioning and player.input_locked, "TRAVEL: the target is the room behind that door, input is locked while sliding")
+	_pacify(main)
+	await _step(30)
+	var local := d.room.to_local(player.global_position)
+	_check(not d.transitioning and not player.input_locked, "TRAVEL: the room change ends after the camera slide")
+	_check(local.distance_to(Vector2(1216.0 - 72.0, 484.0)) <= 1.0, "TRAVEL: the player arrives at the opposite door, keeping its offset inside the doorway (%.1f, %.1f)" % [local.x, local.y])
+	_check(player.facing == -1, "TRAVEL: the player faces the direction of travel")
+	_check(d.visited.has(Vector2i(-1, 0)) and d.visited.size() == 2, "TRAVEL: the new room is marked visited")
+	_check(not is_instance_valid(old_room), "TRAVEL: the old room is freed")
+	_check(d.camera.global_position.distance_to(d.room.position + Dungeon.ROOM_SIZE * 0.5) < 0.01, "TRAVEL: the camera ends centred on the new room")
+	_check(d.room.arena.doors_locked and d.room.live_monster_count() > 0 and not d.cleared.has(d.cell), "LOCK: a room with monsters (%d) starts with locked doors" % d.room.live_monster_count())
+	_check(_content_is_valid(d.room), "ROOM: monsters keep clear of obstacles and of the door landing spots")
+
+	# 上锁时走进门: 不切换, 也出不去
+	var locked: bool = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1216.0 - 120.0, 464), 40)
+	await _step(5)
+	_check(not locked and d.cell == Vector2i(-1, 0) and player.bounds.end.x <= d.room.arena.ground_rect().end.x + 0.01, "LOCK: walking into a locked door does nothing (x=%.1f)" % player.global_position.x)
+	_check(d.room.arena.doors_locked, "LOCK: the doors stay locked while monsters are alive")
+
+	# 打空 -> 开门
+	var cleared_count := [0]
+	d.room_cleared.connect(func(_c: Vector2i, _r: Room) -> void: cleared_count[0] += 1)
+	_kill_all(main)
+	await _step(5)
+	_check(cleared_count[0] == 1 and d.cleared.has(d.cell) and not d.room.arena.doors_locked, "CLEAR: clearing the room opens its doors")
+
+	# 走回起点房: 已经清空的房间保持清空
+	old_room = d.room
+	went = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1216.0 - 120.0, 464))
+	_check(went and d.cell == START, "RETURN: the now-open door leads back to the start room")
+	await _step(30)
+	_check(not d.transitioning and d.room.live_monster_count() == 0 and not d.room.arena.doors_locked, "RETURN: a cleared room stays empty with its doors open")
+	_check(not is_instance_valid(old_room) and d.visited.size() == 2, "RETURN: the left room is freed, the visited count is unchanged")
+
+	# 后墙上的门 -> 上面的 Boss 房
+	went = await _walk_into_door(main, DungeonLayout.Dir.UP, Vector2(640, 360))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == BOSS, "BOSS: the back door leads to the boss room")
+	var boss: Monster = null
+	for m in d.room.monsters:
+		if m.display_name == "Ogre Boss":
+			boss = m
+	_check(boss != null and boss.max_hp == 320 and boss.attack.damage > 18, "BOSS: the boss room contains a stronger ogre boss")
+	local = d.room.to_local(player.global_position)
+	_check(local.distance_to(Vector2(640.0, 592.0 - 72.0)) <= 1.0, "BOSS: the player arrives at the front door of the room above (%.1f, %.1f)" % [local.x, local.y])
+	_check(d.room.arena.doors_locked and _content_is_valid(d.room), "BOSS: the boss room is locked until the boss dies, content placed legally")
+
+	# 通关
+	var won := [0]
+	d.dungeon_cleared.connect(func() -> void: won[0] += 1)
+	_kill_all(main)
+	await _step(5)
+	_check(won[0] == 1 and d.cleared.has(BOSS) and not d.room.arena.doors_locked, "CLEAR: clearing the boss room clears the dungeon")
+
+	# 前立面上的门 -> 下面的房间
+	d.jump_to(START)
+	await _step(2)
+	_check(d.cell == START and d.room.live_monster_count() == 0, "JUMP: jump_to re-enters a cleared room without monsters")
+	went = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 520))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == Vector2i(0, 1), "TRAVEL: the front door leads to the room below")
+	local = d.room.to_local(player.global_position)
+	_check(local.distance_to(Vector2(640.0, 336.0 + 72.0)) <= 1.0, "TRAVEL: the player arrives at the back door of the room below (%.1f, %.1f)" % [local.x, local.y])
+	_check(_content_is_valid(d.room), "ROOM: monsters keep clear of obstacles and of the door landing spots")
+
+	# 怪物不能穿门: 把怪往开着的门里撞
+	d.jump_to(START)
+	await _step(2)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(90, 464))
+	slime.knockback = Vector2(-900, 0)
+	await _step(30)
+	_check(not d.transitioning and d.cell == START and slime.bounds.position.x >= d.room.arena.ground_rect().position.x - 0.01, "DOOR: monsters cannot pass through an open door (x=%.1f)" % slime.global_position.x)
+	await _drop(main)
+# ---------------------------------------------------------------- 碰撞管理器的登记表
+## 换房间时旧房间整个被释放。BattleSpace 的实体 / 障碍列表里不能留下已经释放的节点:
+## 调试绘制和地形查询都直接遍历这两个列表, 碰到已释放的节点在编辑器里报错, 脱离编辑器运行时直接崩溃。
+## 时机: queue_free() 的节点要到"下一帧物理步末尾"才真正释放, 所以在那一帧的 process_frame 之后检查。
+func _test_registry() -> void:
+	var main := await _spawn_main()
+	var d := _dungeon(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	# 起点房里放一块石头和一只怪物, 然后从下面的前门离开(下面的房间里有 1 块石头和怪物): 它们会随旧房间一起释放
+	var old_room := d.room
+	var block := Obstacle.new()
+	block.size = Vector2(80, 40)
+	block.position = _at(main, Vector2(420, 380))
+	old_room.world.add_child(block)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(700, 470))
+	_check(battle.obstacles.has(block) and battle.entities.has(slime) and battle.entities.has(player), "REGISTRY: the player, the monster and the obstacle in the room are listed")
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 520))
+	_pacify(main)
+	_check(went and d.cell == Vector2i(0, 1), "REGISTRY: walking into the open front door starts a room change")
+	# 切换在某一帧的处理阶段结束, 旧房间要到下一帧物理步末尾才真正释放。
+	# 那一帧的 process_frame 之后, 调试绘制和下一帧开头的地形查询就会遍历列表
+	while d.transitioning:
+		await get_tree().physics_frame
+	await get_tree().process_frame
+	_check(not is_instance_valid(old_room), "REGISTRY: the old room is freed")
+	_check(_all_alive(battle.obstacles) and _all_alive(battle.entities), "REGISTRY: nothing from the freed room is left in the obstacle / entity lists")
+	_check(battle.first_obstacle(player.footprint_at(player.global_position)) == null, "REGISTRY: a terrain query right after the room change finds no stale obstacle")
+	await _step(2)
+	_check(battle.entities.has(player), "REGISTRY: the player stays registered after being moved into the new room")
+	var monsters_listed := true
+	for m in d.room.monsters:
+		monsters_listed = monsters_listed and battle.entities.has(m)
+	_check(monsters_listed and battle.entities.size() == d.room.monsters.size() + 1, "REGISTRY: the entity list is exactly the player + the new room's monsters (%d)" % battle.entities.size())
+	_check(battle.obstacles.size() == _obstacles_in(d.room).size() and battle.obstacles.size() > 0 and battle.obstacles.all(func(o: Obstacle) -> bool: return o.get_parent() == d.room.world),
+		"REGISTRY: the obstacle list is exactly the new room's obstacles (%d)" % battle.obstacles.size())
+	await _drop(main)
+
+## 列表里是否全是活着的节点(遍历用非类型化的 Array: 已释放的节点不能进类型化的参数)
+func _all_alive(list: Array) -> bool:
+	for node in list:
+		if not is_instance_valid(node):
+			return false
+	return true
+
+## 房间 World 里的全部障碍
+func _obstacles_in(r: Room) -> Array:
+	var result: Array = []
+	for node in r.world.get_children():
+		if node is Obstacle:
+			result.append(node)
+	return result

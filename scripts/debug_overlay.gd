@@ -4,6 +4,7 @@ extends Node2D
 ##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
 ##   灰色 "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中
+##   玩家所在房间的门洞: 绿色 = 开着, 红色 = 上锁; 门洞里的小横线 / 竖线 = 走到这里切换房间
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
 const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
@@ -26,7 +27,7 @@ func _draw() -> void:
 		draw_rect(r, Color(OBSTACLE_COLOR, 0.08), true)
 		draw_rect(r, OBSTACLE_COLOR, false, 1.5)
 	for e in battle.entities:
-		if not is_instance_valid(e) or e.is_dead():
+		if e.is_dead():
 			continue
 		var color := PLAYER_COLOR if e.team == Entity.Team.PLAYER else MONSTER_COLOR
 		# 包围盒
@@ -40,9 +41,10 @@ func _draw() -> void:
 		if e.height > 0.5:
 			draw_line(foot, foot + Vector2(0, -e.height), Color(color, 0.8), 1.0)
 			draw_string(font, foot + Vector2(10, -e.height * 0.5), "h=%d" % roundi(e.height), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
-		# 所在格
-		var lane := battle.arena.lane_of(foot.y)
-		draw_string(font, foot + Vector2(8, 14), "L%d" % lane, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+		# 所在的格(按这个实体所在房间的分格算)
+		if e.arena != null:
+			var lane: int = e.arena.lane_of(foot.y)
+			draw_string(font, foot + Vector2(8, 14), "L%d" % lane, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
 		# 血条
 		var bw := maxf(e.bounds.size.x, 30.0)
 		var bar := Rect2(e.bounds.get_center().x - bw * 0.5, e.bounds.position.y - 10.0, bw, 4.0)
@@ -53,6 +55,21 @@ func _draw() -> void:
 			var hit_rect := hb.world_rect()
 			draw_rect(hit_rect, Color(HITBOX_COLOR, 0.28), true)
 			draw_rect(hit_rect, HITBOX_COLOR, false, 2.0)
+	# 玩家所在房间的门洞
+	var player: Node2D = get_tree().get_first_node_in_group("player")
+	if player != null and is_instance_valid(player):
+		var arena: Arena = player.get("arena")
+		if arena != null:
+			for dir: int in DungeonLayout.DIRS:
+				if not arena.has_door(dir):
+					continue
+				var zone := arena.door_zone(dir)
+				var c := Color(0.4, 1.0, 0.5, 0.9) if arena.door_open(dir) else Color(1.0, 0.3, 0.25, 0.9)
+				draw_rect(zone, Color(c, 0.12), true)
+				draw_rect(zone, c, false, 1.5)
+				# 触发线: 脚底越过它就切换房间
+				var trigger := zone.grow(-arena.door_trigger)
+				draw_rect(trigger, c, false, 1.0)
 	# 异格未命中的标记
 	for m in battle.lane_misses:
 		var k: float = clampf(m["ttl"] / 0.7, 0.0, 1.0)

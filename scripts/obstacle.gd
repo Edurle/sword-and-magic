@@ -23,11 +23,25 @@ extends Node2D
 @export var front_color := Color("414656")
 @export var edge_color := Color("1c1f29")
 
+var _battle: BattleSpace = null
+
+## 登记到碰撞管理器, 离开场景树时注销(列表里不会留下已释放的节点, 见 BattleSpace)
 func _enter_tree() -> void:
-	add_to_group("obstacles")
+	# 运行时生成的障碍: 这时 BattleSpace 已经在场景树里
+	_battle = get_tree().get_first_node_in_group("battle_space") as BattleSpace
+	if _battle != null:
+		_battle.register_obstacle(self)
+
+## 场景文件里排在 BattleSpace 前面的障碍: 进场景树时还找不到它, 整棵树就绪后再找一次
+func _ready() -> void:
+	if _battle == null:
+		_battle = get_tree().get_first_node_in_group("battle_space") as BattleSpace
+		if _battle != null:
+			_battle.register_obstacle(self)
 
 func _exit_tree() -> void:
-	remove_from_group("obstacles")
+	if _battle != null and is_instance_valid(_battle):
+		_battle.unregister_obstacle(self)
 
 ## 世界坐标下的占地区域
 func footprint() -> Rect2:
