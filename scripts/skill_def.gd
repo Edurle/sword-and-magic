@@ -1,0 +1,71 @@
+class_name SkillDef
+extends RefCounted
+## 一个技能的定义(只读), 来自配置 data/skills.json(格式见 SkillDB)。
+## 只放数据: 学 / 退 / 技能栏的规则在 SkillBook 里; 按技能等级算出来的攻击数据 / 增益 / 被动属性由 SkillDB 拼。
+
+enum Type { ATTACK, BUFF, PASSIVE }
+
+## 按技能等级线性变化的数值: rank 级的值 = base + step x (rank - 1)。
+## 配置里写一个数(每级都一样)或者 [base, step]
+class Scaled:
+	var base := 0.0
+	var step := 0.0
+
+	func at(rank: int) -> float:
+		return base + step * float(maxi(rank, 1) - 1)
+
+	## 一共到 rank 级的总和(算 SP 花了多少)
+	func total(rank: int) -> int:
+		var n := maxi(rank, 0)
+		return roundi(base * n + step * n * (n - 1) * 0.5)
+
+var id := ""
+var display_name := ""
+var type := Type.PASSIVE
+var icon := ""
+var desc := ""
+## 最高几级
+var max_rank := 1
+## 学这个技能要的人物等级
+var req_level := 1
+## 每学一级要的 SP
+var req_sp := Scaled.new()
+## 前置技能: [{"id": 技能 id, "rank": 至少学到几级}], 全都要满足
+var requires: Array[Dictionary] = []
+## 技能树窗口里的格子(列, 行)
+var pos := Vector2i.ZERO
+
+# ---------------------------------------------------------------- 主动技能
+## 耗多少 MP
+var mp := Scaled.new()
+## 用过之后多久才能再用(秒)
+var cooldown := 0.0
+## 施放动作: 用哪个动画, 整个动作多长(秒)
+var anim := "attack"
+var duration := 0.4
+
+# ---------------------------------------------------------------- 攻击技能
+## 判定生效期间的前冲速度
+var lunge := 0.0
+## 判定段, 按时间排好。每段: {"from", "to"(秒), "box": Rect2, "damage", "knockback", "launch", "hitstop", "stun"(后几个是 Scaled)}
+var hits: Array[Dictionary] = []
+## 挥砍特效的颜色和大小
+var fx_color := Color(1.0, 0.97, 0.85)
+var fx_size := 1.0
+
+# ---------------------------------------------------------------- 增益 / 被动
+## 增益持续多久
+var buff_time := Scaled.new()
+## 增益是不是还回血(heal = 回 HP MAX 的百分之几)
+var heals := false
+var heal := Scaled.new()
+## 属性加成(被动一直生效, 增益有时限): 键(ItemDB.STAT_INFO) -> Scaled
+var stats: Dictionary = {}
+
+## 等级的文字: 没学 "0/10", 学了 "3/10", 满级 "MAX"
+func rank_text(rank: int) -> String:
+	return "MAX" if rank >= max_rank else "%d/%d" % [rank, max_rank]
+
+## 学到第 rank 级(这一级本身)要的 SP
+func sp_cost(rank: int) -> int:
+	return roundi(req_sp.at(rank))

@@ -34,7 +34,12 @@ var player: Player = null:
 
 var inventory: Inventory = null
 
+## 别的界面上也算"窗口里面"的面板(技能窗口 / 技能栏): 手里拿着物品点到它们上面, 不算点到窗口外面, 不会扔
+var extra_areas: Array[Control] = []
+
 var _backdrop: Control
+## 提示框所在的图层(在技能界面之上)
+var _tt_layer: CanvasLayer
 var _window: PanelContainer
 var _quick_bar: PanelContainer
 var _bag_grid: GridContainer
@@ -59,17 +64,20 @@ var _confirm_name: Label
 var _confirm_ref: Inventory.Ref = null
 
 func _ready() -> void:
-	# 铺满屏幕的一层: 接住点到窗口外面的鼠标(扔手里的物品)
+	# 铺满屏幕的一层: 手里拿着物品时接住点到窗口外面的鼠标(扔手里的物品)。
+	# 手里没东西时它不接鼠标, 否则会挡住图层在它下面的技能界面(见 _refresh)
 	_backdrop = Control.new()
 	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.gui_input.connect(_on_backdrop_input)
 	add_child(_backdrop)
+	# 提示框单独放一层: 要盖在技能界面(技能栏在快捷栏右边)的面板上面
+	_tt_layer = CanvasLayer.new()
+	_tt_layer.layer = 10
+	add_child(_tt_layer)
 	_build_tooltip()
 	_build_quick_bar()
 	_build_window()
-	# 提示框要盖在窗口上面: 窗口建好之后把它挪到最后
-	move_child(_tooltip, get_child_count() - 1)
 	_held_view = ItemSlot.new()
 	_held_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_held_view.visible = false
@@ -111,7 +119,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			cancel_confirm()
 		return
 	if event.is_action_pressed("toggle_inventory") or (event.is_action_pressed("ui_cancel") and _window.visible):
+		# Esc 一次只关一个窗口: 关掉了物品栏就不再传给别的界面(技能窗口再按一次 Esc 才关)
+		var was_open := _window.visible
 		toggle_window()
+		if event.is_action_pressed("ui_cancel") and was_open:
+			get_viewport().set_input_as_handled()
 	for i in Inventory.QUICK_SIZE:
 		if event.is_action_pressed("quick_%d" % (i + 1)):
 			player.use_consumable(Inventory.Ref.quick(i))
@@ -128,6 +140,10 @@ func toggle_window() -> void:
 func is_open() -> bool:
 	return _window.visible
 
+## 底部的快捷栏。技能栏要摆在它右边(main.gd 把它交给 SkillUI.place_beside)
+func quick_bar() -> Control:
+	return _quick_bar
+
 ## 丢弃确认框是否开着
 func confirm_open() -> bool:
 	return _confirm.visible
@@ -140,9 +156,14 @@ func hand() -> Inventory.Ref:
 func slot_view(ref: Inventory.Ref) -> ItemSlot:
 	return _slots.get(ref.key())
 
-## 鼠标(pos, 界面坐标)是不是在物品栏窗口或快捷栏上
+## 鼠标(pos, 界面坐标)是不是在物品栏窗口、快捷栏、或者别的界面的面板上(extra_areas)
 func _inside_ui(pos: Vector2) -> bool:
-	return _window.get_global_rect().has_point(pos) or _quick_bar.get_global_rect().has_point(pos)
+	if _window.get_global_rect().has_point(pos) or _quick_bar.get_global_rect().has_point(pos):
+		return true
+	for c in extra_areas:
+		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
+			return true
+	return false
 
 func _on_backdrop_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
@@ -285,6 +306,8 @@ func _refresh() -> void:
 		return
 	if _hand != null and inventory.stack_at(_hand) == null:
 		_hand = null   # 来源格空了(比如那个物品被用掉了)
+	# 手里拿着物品时铺满屏幕的那一层才接鼠标(扔手里的物品); 没拿着就不挡下面的界面
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP if _hand != null else Control.MOUSE_FILTER_IGNORE
 	for key in _slots:
 		var view: ItemSlot = _slots[key]
 		view.stack = inventory.stack_at(view.get_meta("ref"))
@@ -560,7 +583,7 @@ func _build_tooltip() -> void:
 	_tooltip = PanelContainer.new()
 	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip.visible = false
-	add_child(_tooltip)
+	_tt_layer.add_child(_tooltip)
 	# 提示框跟着鼠标走, 里面的容器都不能接鼠标(父节点设了忽略, 子节点不受影响, 要各设各的)
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE

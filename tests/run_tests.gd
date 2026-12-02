@@ -1,6 +1,6 @@
 extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢) + 道具 / 物品栏 / 纸娃娃
-## + 怪物掉落 / 地上的物品 / 拾取的自动化测试(无头运行, 不需要窗口):
+## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -310,6 +310,11 @@ func _run() -> void:
 	await _test_drops_pickup()
 	await _test_drops_ui()
 	await _test_drops_rooms()
+	print("=== skills: config, the skill book, casting / passives / buffs, the skill UI ===")
+	await _test_skills_config()
+	await _test_skill_book()
+	await _test_skills_player()
+	await _test_skills_ui()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -1944,8 +1949,9 @@ func _test_drops_ground() -> void:
 		],
 	})
 	DropDB._loaded = true
-	seed(20241203)   # 怪物掷掉落用的是全局随机数: 固定种子, 这一段可以复现
 	var main := await _spawn_main()
+	# 怪物掷掉落用的是全局随机数: 固定种子, 这一段可以复现。种子要设在生成主场景之后: main._ready 会 randomize()
+	seed(20241203)
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
 	var world: Node2D = _room(main).world
@@ -2011,6 +2017,43 @@ func _test_drops_ground() -> void:
 		for j in i:
 			spread_ok = spread_ok and all[j].global_position.distance_to(one.global_position) > GroundItem.MIN_GAP - 1.0
 	_check(spread_ok, "LOOT: a monster dying in a corner still spills its loot into the room, and no two items anywhere land on top of each other (%d items)" % all.size())
+	# 死在墙角、随机数各种各样(150 个种子): 每次掉 3 件, 落点都要在地面里、彼此不叠在一起。
+	# 以前在墙角里只有两圈粗候选位, 第三件有五分之一的概率退回怪物脚下, 和兄弟物品叠在一起
+	var rng := RandomNumberGenerator.new()
+	var corner_ok := true
+	var crowd_ok := true
+	var jelly := ItemDB.item("slime_jelly")
+	var batch: Array[ItemStack] = []
+	var many: Array[ItemStack] = []
+	for i in 3:
+		batch.append(ItemStack.new(jelly))
+	for i in 8:
+		many.append(ItemStack.new(jelly))
+	for i in 150:
+		rng.seed = i
+		for spot: Vector2 in [Vector2(100, 350), Vector2(1180, 350), Vector2(100, 580), Vector2(1180, 580)]:
+			for it in _ground(world):
+				it.free()
+			GroundItem.scatter(world, arena, spot, batch, rng)
+			var lying := _ground(world)
+			corner_ok = corner_ok and lying.size() == 3
+			for a in lying.size():
+				corner_ok = corner_ok and inner.has_point(lying[a].landing_point())   # 刚撒出来还在飞: 看将要落到的地方
+				for b in a:
+					corner_ok = corner_ok and lying[b].landing_point().distance_to(lying[a].landing_point()) > GroundItem.MIN_GAP - 1.0
+		# 屋子中间一次掉 8 件(Boss 那样): 也要散得开
+		for it in _ground(world):
+			it.free()
+		GroundItem.scatter(world, arena, Vector2(640, 464), many, rng)
+		var pile := _ground(world)
+		crowd_ok = crowd_ok and pile.size() == 8
+		for a in pile.size():
+			for b in a:
+				crowd_ok = crowd_ok and pile[b].landing_point().distance_to(pile[a].landing_point()) > GroundItem.MIN_GAP - 1.0
+	for it in _ground(world):
+		it.free()
+	_check(corner_ok, "LOOT: dying in any of the four corners never stacks the loot (150 seeds x 4 corners)")
+	_check(crowd_ok, "LOOT: eight drops in the middle of a room never stack either (150 seeds)")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 拾取
@@ -2222,4 +2265,509 @@ func _test_drops_rooms() -> void:
 	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
 	await _step(2)
 	_check(_ground(d.room.world).is_empty() and d._leftovers.is_empty(), "LOOT: starting the dungeon over clears what was lying around")
+	await _drop(main)
+
+
+# ---------------------------------------------------------------- 技能配置
+## data/skills.json 能读出来, 而且每一项都写得对(技能树连通、前置在旁边的格子里、数值按等级在涨);
+## 按等级拼出来的攻击数据 / 增益 / 提示框里的数值行是对的; 写错的地方 SkillDB 会报出来
+func _test_skills_config() -> void:
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty(), "SKILL CONFIG: skills.json loads without errors  %s" % str(SkillDB.errors))
+	var ids := SkillDB.ids()
+	_check(ids.size() >= 12, "SKILL CONFIG: the database holds the configured skills (%d)" % ids.size())
+	var same := true
+	var fields_ok := true
+	var growth_ok := true
+	var types_used := {}
+	var cells := {}
+	for id in ids:
+		var def := SkillDB.skill(id)
+		same = same and SkillDB.skill(def.id) == def
+		fields_ok = fields_ok and def.display_name != "" and def.desc != "" and load(def.icon) is Texture2D
+		fields_ok = fields_ok and def.max_rank >= 1 and def.req_level >= 1 and def.sp_cost(1) > 0
+		for key in def.stats:
+			fields_ok = fields_ok and ItemDB.STAT_INFO.has(key)
+		match def.type:
+			SkillDef.Type.ATTACK:
+				fields_ok = fields_ok and not def.hits.is_empty() and def.mp.at(1) > 0.0 and def.cooldown > 0.0
+				# 最后一段不比第一段轻; 伤害按等级在涨
+				var first: SkillDef.Scaled = def.hits[0]["damage"]
+				var last: SkillDef.Scaled = def.hits[def.hits.size() - 1]["damage"]
+				growth_ok = growth_ok and last.at(1) >= first.at(1) and last.at(def.max_rank) > last.at(1)
+			SkillDef.Type.BUFF:
+				fields_ok = fields_ok and (not def.stats.is_empty() or def.heals)
+			SkillDef.Type.PASSIVE:
+				fields_ok = fields_ok and not def.stats.is_empty() and not def.heals
+		types_used[def.type] = true
+		cells[def.pos] = true
+	_check(same, "SKILL CONFIG: skill ids are unique (an id always returns the same skill)")
+	_check(fields_ok, "SKILL CONFIG: every skill has a name, a description, a loadable icon and the fields its type needs")
+	_check(growth_ok, "SKILL CONFIG: attack skills hit harder with every rank")
+	_check(types_used.size() == 3, "SKILL CONFIG: there are attack, buff and passive skills")
+	_check(cells.size() == ids.size(), "SKILL CONFIG: every skill has a cell of its own in the tree")
+	var size := SkillDB.tree_size()
+	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
+	# 前置: 都在相邻的格子里(连线才看得清), 等级要求不比后面的技能高
+	var links_ok := true
+	for def in SkillDB.skills():
+		for r in def.requires:
+			var other := SkillDB.skill(str(r["id"]))
+			var step := other.pos - def.pos
+			links_ok = links_ok and absi(step.x) <= 1 and absi(step.y) <= 1 and other.req_level <= def.req_level
+	_check(links_ok, "SKILL CONFIG: every prerequisite sits in a neighbouring cell and needs no higher level than the skill itself")
+	_check(SkillDB.start_sp() >= SkillDB.skill("rising_slash").sp_cost(1) + SkillDB.skill("war_cry").sp_cost(1), "SKILL CONFIG: the starting SP buys one attack skill and one buff at rank 1")
+	_check(SkillDB.mp_base() > 0 and SkillDB.mp_regen() > 0.0, "SKILL CONFIG: MP has a base maximum and regenerates")
+
+	# 按等级拼出来的数据
+	var triple := SkillDB.skill("triple_slash")
+	var a := SkillDB.attack(triple, 4, 1.5)
+	_check(a.damage == 24 and a.segments.size() == 2 and a.segments[0].damage == 24 and a.segments[1].damage == 38, "SKILL CONFIG: attack() scales every hit with the rank and the damage bonus (rank 4 x 1.5: 24, 24, 38)")
+	_check(is_equal_approx(a.active_to, 0.16) and is_equal_approx(a.segments[0].active_from, 0.2) and is_equal_approx(a.segments[1].active_to, 0.48) and is_equal_approx(a.duration, 0.5)
+		and is_equal_approx(a.lunge, 140.0) and a.skill == "triple_slash" and a.segments[1].skill == "triple_slash", "SKILL CONFIG: the attack carries the hit windows, the cast's timing, the lunge and the skill id")
+	_check(SkillDB.sp_spent(triple, 3) == 75 and SkillDB.sp_spent(SkillDB.skill("frenzy"), 3) == 105, "SKILL CONFIG: SP spent adds up rank by rank (30 + 35 + 40 = 105)")
+	var cry := SkillDB.buff(SkillDB.skill("war_cry"), 2)
+	_check(cry["time"] == 11.0 and cry["stats"] == {"atk": 20.0} and cry["heal"] == 0.0, "SKILL CONFIG: buff() gives the duration and the stat bonuses of a rank")
+	var wind := SkillDB.buff(SkillDB.skill("second_wind"), 3)
+	_check(wind["time"] == 0.0 and wind["heal"] == 36.0 and (wind["stats"] as Dictionary).is_empty(), "SKILL CONFIG: a heal-only buff has no duration and no stat bonuses")
+	_check(SkillDB.passive_stats(SkillDB.skill("iron_body"), 4) == {"hp": 17.0, "def": 5.0}, "SKILL CONFIG: passive_stats() gives a passive's bonuses at a rank")
+	_check(SkillDB.value_lines(SkillDB.skill("rising_slash"), 3) == [{"label": "Damage", "text": "38%  (43%)"}], "SKILL CONFIG: value lines show the current rank and the next one")
+	_check(SkillDB.value_lines(SkillDB.skill("rising_slash"), 0)[0]["text"] == "28%  (33%)" and SkillDB.value_lines(SkillDB.skill("rising_slash"), 10)[0]["text"] == "73%",
+		"SKILL CONFIG: an unlearned skill shows ranks 1 and 2, a maxed one only its value")
+	_check(SkillDB.value_lines(SkillDB.skill("frenzy"), 1).size() == 4, "SKILL CONFIG: a buff lists its duration and every stat it changes")
+	var keys_ok := true
+	for i in SkillBook.SLOT_COUNT:
+		keys_ok = keys_ok and InputMap.has_action("skill_%d" % (i + 1)) and SkillDB.slot_key(i) != ""
+	for i in SkillBook.SLOT_COUNT - 1:
+		keys_ok = keys_ok and SkillDB.slot_key(i) != SkillDB.slot_key(i + 1)
+	_check(keys_ok, "SKILL CONFIG: every bar slot has a key of its own, read from the input map (%s)" % SkillDB.slot_key(0))
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	SkillDB._reset()
+	SkillDB._parse({
+		"sp": {"start": -5, "bonus": 1},
+		"mp": {"base": 12.5, "regen": -1},
+		"skills": [
+			{"id": "ok_slash", "name": "OK Slash", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0], "max_rank": 5, "req_sp": 10, "mp": 5, "cooldown": 2,
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": [30, 5]}]},
+			{"id": "ok_slash", "name": "Duplicate", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}},
+			{"id": "", "name": "No Id", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}},
+			{"id": "bad_type", "name": "Bad Type", "type": "spell", "icon": "res://icon.svg"},
+			{"id": "no_icon", "name": "No Icon", "type": "passive", "pos": [0, 1], "stats": {"atk": 1}},
+			{"id": "typo_field", "name": "Typo", "type": "passive", "icon": "res://icon.svg", "pos": [1, 1], "stats": {"atk": 1}, "colddown": 3},
+			{"id": "bad_stats", "name": "Bad Stats", "type": "passive", "icon": "res://icon.svg", "pos": [2, 1], "stats": {"luck": 1}},
+			{"id": "empty_stats", "name": "Empty Stats", "type": "passive", "icon": "res://icon.svg", "pos": [3, 1]},
+			{"id": "bad_sp", "name": "Bad SP", "type": "passive", "icon": "res://icon.svg", "pos": [4, 1], "stats": {"atk": 1}, "max_rank": 5, "req_sp": [10, -4]},
+			{"id": "bad_rank", "name": "Bad Rank", "type": "passive", "icon": "res://icon.svg", "pos": [0, 2], "stats": {"atk": 1}, "max_rank": 0, "req_level": 0},
+			{"id": "bad_pos", "name": "Bad Pos", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "pos": [9, 1]},
+			{"id": "no_hits", "name": "No Hits", "type": "attack", "icon": "res://icon.svg", "pos": [1, 2]},
+			{"id": "bad_hits", "name": "Bad Hits", "type": "attack", "icon": "res://icon.svg", "pos": [2, 2], "mp": -3, "cooldown": -1,
+				"cast": {"anim": "moonwalk", "duration": 0}, "fx": {"color": "blue", "size": 0},
+				"hits": [
+					{"from": 0.3, "to": 0.2, "box": [0, 0, 50], "damage": [-5]},
+					{"from": 0.2, "to": 0.6, "box": "nope", "damage": 10},
+					{"from": 0.1, "to": 0.2, "damage": 10, "pow": 3},
+					"not a dict",
+				]},
+			{"id": "bad_buff", "name": "Bad Buff", "type": "buff", "icon": "res://icon.svg", "pos": [3, 2], "time": 0},
+			{"id": "ok_heal", "name": "OK Heal", "type": "buff", "icon": "res://icon.svg", "pos": [4, 2], "heal": 20},
+			{"id": "ok_cry", "name": "OK Cry", "type": "buff", "icon": "res://icon.svg", "pos": [0, 3], "time": 5, "stats": {"atk": 3}},
+			{"id": "bad_req", "name": "Bad Req", "type": "passive", "icon": "res://icon.svg", "pos": [1, 3], "stats": {"atk": 1},
+				"requires": [{"id": "no_such", "rank": 1}, {"id": "ok_cry", "rank": 9}, "nope"]},
+			{"id": "self_req", "name": "Self Req", "type": "passive", "icon": "res://icon.svg", "pos": [2, 3], "stats": {"atk": 1}, "requires": [{"id": "self_req", "rank": 1}]},
+			{"id": "loop_a", "name": "Loop A", "type": "passive", "icon": "res://icon.svg", "pos": [3, 3], "stats": {"atk": 1}, "requires": [{"id": "loop_b", "rank": 1}]},
+			{"id": "loop_b", "name": "Loop B", "type": "passive", "icon": "res://icon.svg", "pos": [4, 3], "stats": {"atk": 1}, "requires": [{"id": "loop_a", "rank": 1}]},
+			{"id": "upside", "name": "Upside", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "req_level": 3,
+				"requires": [{"id": "ok_cry", "rank": 1, "level": 2}], "pos": [0, 0]},
+			{"id": "crowded", "name": "Crowded", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "pos": [0, 0]},
+			"not a dict",
+		],
+	})
+	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := SkillDB.errors
+	_check(SkillDB.ids().size() == 19 and SkillDB.has("ok_slash") and SkillDB.has("ok_heal") and not SkillDB.has("bad_type"), "SKILL VALIDATION: a broken config is reported instead of crashing (%d skills kept)" % SkillDB.ids().size())
+	_check(bad.size() == 41 and str(bad).contains("重复") and str(bad).contains("colddown") and str(bad).contains("绕成了一个圈") and str(bad).contains("moonwalk")
+		and str(bad).contains("\\'crowded\\': pos (0, 0) 和技能 \\'upside\\'") and str(bad).contains("增益技能要有 stats"), "SKILL VALIDATION: all %d problems in the broken config are reported (expected 41)  %s" % [bad.size(), str(bad)])
+	_check(SkillDB.skill("bad_rank").max_rank == 1 and SkillDB.skill("bad_rank").req_level == 1 and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(5), -6.0),
+		"SKILL VALIDATION: a rank count below 1 falls back to 1; a cost that goes negative is reported, not quietly changed")
+	var junk_ok := true
+	for id in SkillDB.ids():
+		var def := SkillDB.skill(id)
+		if def.type == SkillDef.Type.ATTACK and not def.hits.is_empty():
+			junk_ok = junk_ok and SkillDB.attack(def, 1) != null
+		elif def.type == SkillDef.Type.BUFF:
+			junk_ok = junk_ok and SkillDB.buff(def, 1) != null
+	_check(junk_ok and SkillDB.start_sp() == 0 and SkillDB.mp_base() == 0 and SkillDB.mp_regen() == 0.0, "SKILL VALIDATION: broken skills still produce usable data; a broken sp / mp block falls back to 0")
+	# 重新读真正的配置
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.ids() == ids, "SKILL VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 技能书的规则(纯数据)
+## SkillBook 是纯数据: SP、学 / 退的条件、重置、技能栏、冷却, 不依赖场景
+func _test_skill_book() -> void:
+	var book := SkillBook.new()
+	book.sp_total = 35
+	_check(book.sp_left() == 35 and book.rank("rising_slash") == 0 and not book.is_learned("rising_slash") and book.hotbar.size() == SkillBook.SLOT_COUNT, "BOOK: a new book starts with its SP, nothing learned, an empty bar")
+	_check(book.learn("rising_slash", 1) and book.rank("rising_slash") == 1 and book.sp_left() == 20, "BOOK: learning a rank spends its SP (35 -> 20)")
+	_check(not book.learn("triple_slash", 1) and book.why_not_learn("triple_slash", 1) == "Requires Lv.5", "BOOK: a skill needs the character's level")
+	_check(not book.learn("triple_slash", 5) and book.why_not_learn("triple_slash", 5) == "Requires Rising Slash Lv.3", "BOOK: ...and its prerequisites")
+	_check(not book.learn("focus", 30) and book.why_not_learn("focus", 30) == "Requires Basic Mastery Lv.3", "BOOK: a passive is learned under the same rules")
+	_check(book.learn("war_cry", 1) and book.sp_left() == 0, "BOOK: a buff is learned like an attack (35 -> 0)")
+	_check(not book.learn("basic_mastery", 1) and book.why_not_learn("basic_mastery", 1) == "Not enough SP", "BOOK: no SP left -> no learning")
+	_check(book.forget("war_cry") and book.sp_left() == 20 and not book.is_learned("war_cry"), "BOOK: forgetting the last rank refunds it")
+	book.add_sp(200)
+	_check(book.sp_left() == 220 and book.learn("rising_slash", 1) and book.learn("rising_slash", 1) and book.rank("rising_slash") == 3, "BOOK: add_sp raises the budget; Rising Slash goes to Lv.3")
+	_check(book.learn("triple_slash", 5) and book.sp_left() == 165, "BOOK: with Rising Slash Lv.3, Triple Slash can be learned")
+	# 退: 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
+	_check(book.why_not_forget("rising_slash") == "Needed by Triple Slash" and not book.forget("rising_slash") and book.rank("rising_slash") == 3, "BOOK: a skill others depend on cannot be forgotten below their requirement")
+	_check(book.forget("triple_slash") and not book.is_learned("triple_slash"), "BOOK: the dependent skill can be forgotten first")
+	_check(book.forget("rising_slash") and book.rank("rising_slash") == 2, "BOOK: ...and then the prerequisite can come down")
+	_check(book.why_not_forget("rising_slash") == "" and book.forget("rising_slash") and book.forget("rising_slash") and book.why_not_forget("rising_slash") == "Not learned" and not book.forget("rising_slash"),
+		"BOOK: ranks come off one at a time down to 0; nothing to forget after that")
+	# 满级
+	for i in 12:
+		book.learn("war_cry", 30)
+	_check(book.rank("war_cry") == 10 and book.why_not_learn("war_cry", 30) == "Already at max rank" and not book.learn("war_cry", 30), "BOOK: a skill stops at its max rank")
+	_check(book.sp_left() == book.sp_total - SkillDB.sp_spent(SkillDB.skill("war_cry"), 10), "BOOK: SP left = SP gained - what every learned rank cost")
+	# 技能栏
+	_check(book.set_slot(0, "rising_slash") and book.set_slot(2, "war_cry") and book.slot_skill(0) == "rising_slash" and book.slot_of("war_cry") == 2, "BAR: an active skill goes onto the bar")
+	_check(not book.set_slot(1, "basic_mastery") and book.slot_skill(1) == "", "BAR: passives cannot go on the bar")
+	_check(not book.set_slot(1, "no_such_skill") and not book.set_slot(99, "war_cry") and not book.set_slot(-1, "war_cry"), "BAR: unknown skills and slots are refused")
+	_check(book.set_slot(3, "war_cry") and book.slot_of("war_cry") == 3 and book.slot_skill(2) == "", "BAR: a skill lives in one slot: putting it elsewhere moves it")
+	book.set_slot(1, "rising_slash")
+	_check(book.slot_skill(1) == "rising_slash" and book.slot_skill(0) == "", "BAR: putting a skill that is already on the bar moves it instead of duplicating it")
+	book.swap_slots(0, 3)
+	_check(book.slot_skill(0) == "war_cry" and book.slot_skill(3) == "", "BAR: swapping a filled slot with an empty one moves the skill")
+	book.swap_slots(0, 0)
+	_check(book.slot_skill(0) == "war_cry" and not book.set_slot(0, "war_cry") and book.set_slot(1, "") and book.slot_skill(1) == "" and book.slot_of("rising_slash") == -1, "BAR: clearing a slot, and putting the same skill back where it is changes nothing")
+	# 重置: 全部退到 0 级, SP 回来, 技能栏不动
+	book.set_slot(1, "rising_slash")
+	var total: int = book.sp_total
+	book.reset_all()
+	_check(book.rank("war_cry") == 0 and book.rank("rising_slash") == 0 and book.sp_left() == total and book.slot_skill(0) == "war_cry" and book.slot_skill(1) == "rising_slash",
+		"RESET: everything back to Lv.0, all SP refunded, the bar keeps its skills")
+	# changed: 真的改了才发, 被拒绝的不发
+	var changes := [0]
+	book.changed.connect(func() -> void: changes[0] += 1)
+	book.set_slot(0, "")
+	book.learn("rising_slash", 1)
+	book.forget("rising_slash")
+	book.learn("triple_slash", 1)
+	book.forget("war_cry")
+	book.set_slot(1, "basic_mastery")
+	book.add_sp(0)
+	book.swap_slots(0, 0)
+	_check(changes[0] == 3, "CHANGED: emitted once per real change, never for a refused one (%d)" % changes[0])
+	# 被动的属性合计
+	book.learn("basic_mastery", 1)
+	book.learn("basic_mastery", 1)
+	book.learn("iron_body", 1)
+	_check(book.passive_stats() == {"basic": 5.0, "hp": 8.0, "def": 2.0}, "PASSIVE: the totals come from the learned passives at their rank")
+	book.reset_all()
+	_check(book.passive_stats().is_empty(), "PASSIVE: nothing learned -> no passive bonuses")
+	# 冷却按技能记, 到时间就好了
+	book.start_cooldown(SkillDB.skill("rising_slash"))
+	_check(book.cooldown_left("rising_slash") > 3.8 and book.cooldown_left("war_cry") == 0.0, "COOLDOWN: tracked per skill")
+	await _step(60 * 4 + 3)
+	_check(book.cooldown_left("rising_slash") == 0.0, "COOLDOWN: it runs out")
+
+# ---------------------------------------------------------------- 技能对人物的影响 / 施放
+## 被动技能和增益叠进人物的能力; 放技能: 耗 MP、冷却、伤害按攻击力的百分比、击飞、多段; MP 回复; 什么时候不能放
+func _test_skills_player() -> void:
+	var main := await _spawn_main()
+	var game := _game(main)
+	var player := game.player
+	var book := player.skills
+	_check(book.sp_left() == SkillDB.start_sp() and player.level == 1 and player.max_mp == SkillDB.mp_base() and is_equal_approx(player.mp, float(player.max_mp)),
+		"SKILLS: a new player starts at Lv.1 with the starting SP (%d) and a full MP bar (%d)" % [book.sp_left(), player.max_mp])
+	var power0: int = player.attack_power
+	var def0: int = player.defense
+	var hp_max0: int = player.max_hp
+	var mp_max0: int = player.max_mp
+	player.level = 30
+	book.add_sp(1000)
+	_check(book.sp_left() == SkillDB.start_sp() + 1000, "SKILLS: add_sp raises the SP to spend")
+
+	# 被动: 属性跟着变, 和装备的加成加在一起
+	book.learn("basic_mastery", 30)
+	book.learn("basic_mastery", 30)
+	_check(player.ground_slash.damage == 13 and player.air_slash.damage == 11, "PASSIVE: Basic Mastery raises the basic attacks' damage (12 -> 13, 10 -> 11 at +5%)")
+	book.learn("iron_body", 30)
+	_check(player.max_hp == hp_max0 + 8 and player.defense == def0 + 2, "PASSIVE: Iron Body adds HP MAX and Defense on top of the gear")
+	book.learn("swift_step", 30)
+	book.learn("swift_step", 30)
+	var gear_speed := float(player.inventory.stat_totals().get("move_speed", 0.0))
+	_check(book.rank("swift_step") == 2 and is_equal_approx(player.move_speed, 330.0 * (1.0 + (gear_speed + 1.0) / 100.0)), "PASSIVE: Swift Step adds its move speed bonus on top of the gear's")
+	book.learn("clear_mind", 30)
+	_check(player.max_mp == mp_max0 + 10 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: Clear Mind raises MP MAX, and MP fills the new part")
+	_check(player.stat_bonuses.get("basic") == 5.0 and player.stat_bonuses.get("mp") == 10.0 and player.stat_bonuses.get("hp", 0.0) >= 58.0, "PASSIVE: passives are summed into the stat bonuses together with the gear")
+	book.forget("clear_mind")
+	_check(player.max_mp == mp_max0 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: forgetting one takes its bonus away")
+
+	# 增益: 攻击力涨, 扣 MP, 播一个没有判定的动作; 冷却中不能再放
+	book.learn("war_cry", 30)
+	book.set_slot(0, "war_cry")
+	_check(player.try_cast(0) and player.attack_power == power0 + 15 and player.buffs().has("war_cry") and is_equal_approx(player.mp, float(player.max_mp) - 15.0), "BUFF: War Cry adds its Attack bonus at once and costs 15 MP")
+	var cast_def: AttackDef = player._segments[0]
+	_check(player.state == Entity.State.ATTACK and cast_def.active_to <= cast_def.active_from, "BUFF: casting plays the cast motion, which has no hit segment")
+	_check(not player.try_cast(0) and player.buffs().size() == 1 and is_equal_approx(player.mp, float(player.max_mp) - 15.0), "CAST: the same skill is blocked while it cools down")
+	var opened := false   # 整个施放动作里有没有出过判定框
+	for i in 40:
+		await _step(1)
+		opened = opened or not player.hitboxes.is_empty()
+	_check(not opened and player.state != Entity.State.ATTACK, "CAST: the cast motion ends by itself and never opens a hitbox")
+	# 狂暴: 要战吼 5 级; 加攻加攻速, 防御往下掉
+	for i in 4:
+		book.learn("war_cry", 30)
+	_check(book.rank("war_cry") == 5 and book.learn("frenzy", 30), "BUFF: Frenzy can be learned once War Cry is Lv.5")
+	book.set_slot(1, "frenzy")
+	var def1: int = player.defense
+	_check(player.try_cast(1) and player.attack_power == power0 + 15 + 40 and is_equal_approx(player.attack_speed, 1.06) and player.defense == def1 - 5 and player.buffs().size() == 2,
+		"BUFF: Frenzy adds Attack and Attack Speed but lowers Defense, and stacks with War Cry")
+	# 等两个增益到时间(战吼 5 级 14 秒, 狂暴 8 秒): 属性回去
+	await _step(60 * 14)
+	_check(player.buffs().is_empty() and player.attack_power == power0 and player.defense == def1 and is_equal_approx(player.attack_speed, 1.0), "BUFF: when the time is up every bonus is gone")
+	# 回血的增益
+	for i in 2:
+		book.learn("iron_body", 30)
+	player.hp = 30
+	var hp_max: int = player.max_hp
+	book.set_slot(2, "second_wind")
+	_check(book.learn("second_wind", 30) and player.try_cast(2) and player.hp == 30 + roundi(0.2 * hp_max) and player.buffs().is_empty(), "BUFF: Second Wind restores 20% of HP MAX at once and leaves nothing running")
+	await _step(40)
+
+	# 攻击技能: MP 不够 -> 不放, 不进冷却, 报原因; MP 自己回
+	for i in 3:
+		book.learn("rising_slash", 30)   # 3 级: 38%, 耗 10
+	book.set_slot(1, "rising_slash")
+	var reason: Array = []
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: reason.append([def.id, why]))
+	player.mp = 0.0
+	_check(not player.try_cast(1) and reason == [["rising_slash", "Not enough MP"]] and book.cooldown_left("rising_slash") == 0.0 and player.state != Entity.State.ATTACK,
+		"CAST: not enough MP -> no cast, no cooldown, skill_failed says why")
+	var before: float = player.mp
+	await _step(60)
+	_check(player.mp - before > 1.9 and player.mp - before < 2.1, "MP: regenerates over time (%.2f in a second)" % (player.mp - before))
+	# 放出去: 伤害 = 配置的百分比 x 攻击力, 击飞, 冷却, 耗蓝
+	player.mp = float(player.max_mp)
+	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(700, 464))
+	slime.max_hp = 500
+	slime.hp = 500
+	player.global_position = _at(main, Vector2(620, 464))
+	player.facing = 1
+	await _step(3)
+	var hp0 := slime.hp
+	var mp0: float = player.mp
+	_check(player.try_cast(1) and player.state == Entity.State.ATTACK and player._segments.size() == 1 and player.hitboxes.is_empty(), "CAST: Rising Slash starts the attack state with one hit segment (no hitbox yet)")
+	await _step(14)   # 判定窗口(0.12 ~ 0.24 秒)里, 已经命中
+	var expected := roundi(38.0 * float(player.attack_power) / 100.0)
+	_check(slime.hp == hp0 - expected and slime.height > 0.0 and slime.vz > 0.0, "CAST: Rising Slash deals its %% of the attack power (%d) and launches the target" % expected)
+	_check(book.cooldown_left("rising_slash") > 3.0 and player.mp < mp0 - 9.0 and player.mp > mp0 - 11.0, "CAST: the cooldown runs and MP went down by the skill's cost (10, plus a little regen)")
+	await _step(60)
+	_check(slime.hp == hp0 - expected and player.hitboxes.is_empty(), "CAST: a one-segment skill hits a target once")
+	slime.free()
+	# 多段: 三连斩 3 段各命中一次; 判定生效期间前冲
+	book.learn("triple_slash", 30)
+	book.set_slot(2, "triple_slash")
+	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(705, 464))
+	ogre.max_hp = 2000
+	ogre.hp = 2000
+	player.global_position = _at(main, Vector2(600, 464))
+	await _step(3)
+	hp0 = ogre.hp
+	var x0 := player.global_position.x
+	var hits := [0]
+	ogre.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: hits[0] += 1)
+	_check(player.try_cast(2) and player._segments.size() == 3, "CAST: Triple Slash queues three hit segments")
+	await _step(90)
+	var ap := float(player.attack_power)
+	var each := roundi(10.0 * ap / 100.0)
+	var last := roundi(16.0 * ap / 100.0)
+	_check(hits[0] == 3 and ogre.hp == hp0 - (each * 2 + last), "CAST: a multi-hit skill hits once per segment (%d + %d + %d)" % [each, each, last])
+	_check(player.global_position.x > x0 + 30.0 and player.state != Entity.State.ATTACK and player.hitboxes.is_empty(), "CAST: the skill's lunge carries the player forward while the hits are active; then the attack ends")
+	# 技能伤害加成: 剑术大师要剑刃风暴 5 级 + 专注 5 级(它们又各有前置); 之后的升龙斩多打 2%
+	for i in 4:
+		book.learn("triple_slash", 30)
+	for i in 5:
+		book.learn("shockwave", 30)
+	for i in 5:
+		book.learn("blade_storm", 30)
+	for i in 3:
+		book.learn("basic_mastery", 30)
+	for i in 5:
+		book.learn("focus", 30)
+	_check(book.rank("blade_storm") == 5 and book.rank("focus") == 5 and book.learn("blade_master", 30) and is_equal_approx(player.skill_damage_scale(), 1.02),
+		"PASSIVE: Blade Master (after its prerequisites) raises skill damage by 2%")
+	await _step(60 * 4)
+	var dummy := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(700, 464))
+	dummy.max_hp = 2000
+	dummy.hp = 2000
+	hp0 = dummy.hp
+	player.mp = float(player.max_mp)
+	_check(player.try_cast(1), "CAST: setup - Rising Slash is off its cooldown")
+	await _step(14)
+	var boosted := roundi(38.0 * 1.02)
+	_check(player._segments[0].damage == boosted and dummy.hp == hp0 - roundi(float(boosted) * float(player.attack_power) / 100.0) and roundi(float(boosted) * float(player.attack_power) / 100.0) != expected,
+		"PASSIVE: the skill damage bonus is applied to the skill (38%% -> 39%%, so %d instead of %d)" % [roundi(float(boosted) * float(player.attack_power) / 100.0), expected])
+	# 什么时候不能放: 空格子、被动、没学的; 锁输入; 空中; 攻击动作里; 死了
+	await _step(60)
+	var count: Array = []
+	player.skill_cast.connect(func(_d: SkillDef, _r: int, _h: int) -> void: count.append(1))
+	_check(not book.set_slot(3, "basic_mastery") and not player.try_cast(3) and not player.try_cast(5), "CAST: an empty slot does nothing, and a passive cannot be put on the bar")
+	book.set_slot(3, "execution")
+	_check(not player.try_cast(3) and count.is_empty(), "CAST: a skill on the bar that is not learned does nothing")
+	player.input_locked = true
+	_check(not player.try_cast(1) and count.is_empty(), "CAST: locked input blocks it")
+	player.input_locked = false
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(3)
+	_check(player.is_airborne() and not player.try_cast(1) and count.is_empty(), "CAST: skills cannot be used in the air")
+	await _step(50)
+	player.start_attack(player.ground_slash)
+	_check(not player.try_cast(1) and count.is_empty(), "CAST: ...or in the middle of an attack")
+	await _step(40)
+	player.die()
+	_check(not player.try_cast(1) and count.is_empty(), "CAST: ...or when dead")
+	await _step(105)   # 等 Game 的复活计时器到点, 免得它等一会儿去碰已经释放的玩家
+	await _drop(main)
+
+# ---------------------------------------------------------------- 技能的界面
+## 用鼠标和键盘走一遍: 技能栏的位置, K 开关窗口, 点 + / −, 提示框, 拖到技能栏 / 互换 / 拿下, Esc, 放技能时的冷却盖和变暗, 重置确认框
+func _test_skills_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var book := player.skills
+	var ui: CanvasLayer = main.get_node("SkillUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var center := func(view: Control) -> Vector2:
+		return view.get_global_rect().get_center()
+	# 布局: 技能栏在物品快捷栏右边、同一排; 技能窗口关着
+	var quick: Rect2 = items.quick_bar().get_global_rect()
+	var bar: Rect2 = ui._hotbar.get_global_rect()
+	_check(bar.position.x >= quick.end.x and is_equal_approx(bar.position.y, quick.position.y) and is_equal_approx(bar.size.y, quick.size.y) and bar.size.x == quick.size.x,
+		"SKILL UI: the skill bar sits right of the item quick bar, same row, same size")
+	_check(not ui.is_open() and ui.bar_slot(0).skill == null and ui.bar_slot(0).key_label == SkillDB.slot_key(0), "SKILL UI: the bar starts empty; the key caps come from the input map")
+	_check(ui.tree_slot("rising_slash").look == SkillSlot.Look.READY and ui.tree_slot("triple_slash").look == SkillSlot.Look.LEVEL and ui.tree_slot("focus").look == SkillSlot.Look.LEVEL,
+		"SKILL UI: at Lv.1 the root skills are ready to learn, the rest shows the level they need")
+	var rs: SkillSlot = ui.tree_slot("rising_slash")
+	var wc: SkillSlot = ui.tree_slot("war_cry")
+	var bm: SkillSlot = ui.tree_slot("basic_mastery")
+	_check(rs.can_plus and not rs.can_minus and rs.show_buttons, "SKILL UI: a ready skill offers + (and no −)")
+	# K: 开窗口, 写着剩余 SP
+	await _press("toggle_skills")
+	await _step(4)
+	_check(ui.is_open() and ui._sp_label.text == "SP %d" % book.sp_left(), "SKILL UI: K opens the window and shows the SP left")
+	var win: Rect2 = ui._window.get_global_rect()
+	_check(is_equal_approx(win.position.x, 16.0) and is_equal_approx(win.end.y, 720.0 - 98.0) and win.end.x <= 400.0, "SKILL UI: the window sits at the left edge, above the rule panel, no wider than the help panel")
+	_check(not win.intersects(quick) and not win.intersects(bar), "SKILL UI: the window stays clear of both bars")
+	# 物品栏和技能窗口可以同时开着, 互不遮挡
+	await _press("toggle_inventory")
+	await _step(4)
+	var inv: Rect2 = items._window.get_global_rect()
+	_check(items.is_open() and ui.is_open() and not inv.intersects(win) and not inv.intersects(bar), "SKILL UI: the inventory window and the skill window can be open together without covering each other")
+	await _press("toggle_inventory")
+	await _step(4)
+	_check(not items.is_open(), "SKILL UI: setup - the inventory is closed again")
+	# 点 + 学升龙斩
+	var plus := func(view: SkillSlot) -> Vector2:
+		return view.get_global_rect().position + SkillSlot.PLUS.get_center()
+	var minus := func(view: SkillSlot) -> Vector2:
+		return view.get_global_rect().position + SkillSlot.MINUS.get_center()
+	await _mouse_click(plus.call(rs))
+	_check(book.rank("rising_slash") == 1 and book.sp_left() == 20 and rs.look == SkillSlot.Look.LEARNED and ui._sp_label.text == "SP 20" and rs.can_minus and rs.can_plus,
+		"SKILL UI: clicking + learns a rank; the slot, the + / − and the SP label follow")
+	await _mouse_click(plus.call(wc))
+	_check(book.rank("war_cry") == 1 and book.sp_left() == 0, "SKILL UI: ...and the buff too (SP 0)")
+	# SP 不够时点 +: 不学, 窗口下面写出原因, 过一会儿消失
+	await _mouse_click(plus.call(bm))
+	_check(book.rank("basic_mastery") == 0 and ui._hints[0].text == "Not enough SP", "SKILL UI: a refused + leaves the skill alone and says why")
+	await _step(60 * 3)
+	_check(ui._hints[0].text == ui._hint_texts[0], "SKILL UI: the reason goes away after a moment")
+	# 提示框: 停在升龙斩上
+	await _mouse_move(center.call(rs))
+	_check(ui._tooltip.visible and ui._tt_name.text == "Rising Slash" and ui._tt_kind.text == "Active Attack · Lv.1/10", "SKILL UI: hovering a skill shows its tooltip")
+	await _mouse_move(Vector2(900.0, 400.0))
+	_check(not ui._tooltip.visible, "SKILL UI: ...and it goes away when the mouse leaves")
+	# 拖到技能栏: 学了的主动技能能放上去; 没学的 / 被动不能
+	await _mouse_drag(center.call(rs), center.call(ui.bar_slot(0)))
+	_check(book.slot_skill(0) == "rising_slash" and ui.bar_slot(0).skill == rs.skill, "SKILL UI: dragging a learned skill onto the bar puts it there")
+	await _mouse_drag(center.call(bm), center.call(ui.bar_slot(1)))
+	_check(book.slot_skill(1) == "", "SKILL UI: a skill that is not learned cannot be dragged onto the bar")
+	await _mouse_drag(center.call(wc), center.call(ui.bar_slot(1)))
+	_check(book.slot_skill(1) == "war_cry", "SKILL UI: dragging the buff onto the second slot")
+	# 技能栏里: 拖到另一格 = 互换; 右键 = 拿下; 拖出去 = 拿下
+	await _mouse_drag(center.call(ui.bar_slot(0)), center.call(ui.bar_slot(1)))
+	_check(book.slot_skill(0) == "war_cry" and book.slot_skill(1) == "rising_slash", "SKILL UI: dragging between two bar slots swaps them")
+	await _mouse_click(center.call(ui.bar_slot(0)), MOUSE_BUTTON_RIGHT)
+	_check(book.slot_skill(0) == "", "SKILL UI: right-click takes a skill off the bar")
+	await _mouse_drag(center.call(ui.bar_slot(1)), center.call(rs))
+	_check(book.slot_skill(1) == "", "SKILL UI: dragging out of the bar takes it off")
+	book.set_slot(0, "rising_slash")
+	# 点 − 退: 返还 SP
+	await _mouse_click(minus.call(wc))
+	_check(book.rank("war_cry") == 0 and book.sp_left() == 20 and not wc.can_minus, "SKILL UI: clicking − gives the rank back")
+	# 前置保护: 升龙斩 3 级 + 三连斩 1 级之后, 升龙斩的 − 点了不退, 写出被谁用着
+	player.level = 30
+	book.add_sp(500)
+	book.learn("rising_slash", 30)
+	book.learn("rising_slash", 30)
+	book.learn("triple_slash", 30)
+	await _step(2)
+	_check(rs.rank == 3 and not rs.can_minus and ui.tree_slot("triple_slash").look == SkillSlot.Look.LEARNED, "SKILL UI: setup - Triple Slash learned on top of Rising Slash Lv.3")
+	await _mouse_click(minus.call(rs))
+	_check(book.rank("rising_slash") == 3 and ui._hints[0].text == "Needed by Triple Slash", "SKILL UI: a − that would break a prerequisite is refused, and says who needs it")
+	var links: Array = ui._tree._links
+	_check(links.has({"from": "rising_slash", "to": "triple_slash", "met": true}) and links.has({"from": "war_cry", "to": "frenzy", "met": false}) and links.has({"from": "triple_slash", "to": "shockwave", "met": false}),
+		"SKILL UI: the links are drawn gold where the prerequisite is met, grey where it is not")
+	_check(ui.tree_slot("frenzy").look == SkillSlot.Look.LOCKED and ui.tree_slot("focus").look == SkillSlot.Look.LOCKED and ui.tree_slot("shockwave").look == SkillSlot.Look.LOCKED
+		and ui.tree_slot("war_cry").look == SkillSlot.Look.READY,
+		"SKILL UI: an unmet prerequisite shows ?, a skill whose prerequisites are met lights up")
+	# Esc 一次只关一个窗口
+	await _press("toggle_inventory")
+	await _step(2)
+	_check(items.is_open() and ui.is_open(), "SKILL UI: setup - both windows open")
+	await _press("ui_cancel")
+	await _step(2)
+	_check(items.is_open() != ui.is_open(), "SKILL UI: Esc closes one window at a time")
+	await _press("ui_cancel")
+	await _step(2)
+	_check(not items.is_open() and not ui.is_open(), "SKILL UI: ...and the second Esc closes the other")
+	# 放技能: 按键 -> 进入攻击状态, 格子上盖着冷却; MP 不够时格子变暗
+	book.set_slot(0, "rising_slash")
+	player.mp = float(player.max_mp)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(2)
+	_check(player.state == Entity.State.ATTACK and ui.bar_slot(0).cooldown > 3.0 and ui.bar_slot(0).rank == 3 and not ui.bar_slot(0).dimmed, "SKILL UI: the skill key casts the skill, the slot shows the cooldown")
+	await _step(40)
+	player.mp = 0.0
+	await _step(2)
+	_check(ui.bar_slot(0).dimmed, "SKILL UI: the slot dims when there is not enough MP for it")
+	book.set_slot(1, "triple_slash")
+	book.forget("triple_slash")
+	await _step(2)   # 变暗是每帧按 MP / 等级算的
+	_check(ui.bar_slot(1).rank == 0 and ui.bar_slot(1).dimmed and ui.bar_slot(1).skill == SkillDB.skill("triple_slash"), "SKILL UI: a skill taken off the book stays on its slot, greyed out")
+	# 重置: Reset -> 确认框; 确认框开着时后面的格子点不动; Cancel 留着; Reset all 全退
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_click(_find_button(ui, "Reset").get_global_rect().get_center())
+	await _step(2)
+	_check(ui.confirm_open(), "SKILL UI: Reset asks first")
+	var sp_before: int = book.sp_left()
+	await _mouse_click(plus.call(bm))
+	_check(book.rank("basic_mastery") == 0 and book.sp_left() == sp_before and ui.confirm_open(), "SKILL UI: while the confirm box is open nothing behind it responds")
+	await _mouse_click(_find_button(ui, "Cancel").get_global_rect().get_center())
+	_check(not ui.confirm_open() and book.rank("rising_slash") == 3, "SKILL UI: Cancel keeps every skill")
+	await _mouse_click(_find_button(ui, "Reset").get_global_rect().get_center())
+	await _press("ui_cancel")
+	_check(not ui.confirm_open() and ui.is_open(), "SKILL UI: Esc dismisses the confirm box and leaves the window")
+	await _mouse_click(_find_button(ui, "Reset").get_global_rect().get_center())
+	await _mouse_click(_find_button(ui, "Reset all").get_global_rect().get_center())
+	await _step(2)
+	_check(not ui.confirm_open() and book.rank("rising_slash") == 0 and book.sp_left() == book.sp_total and ui._sp_label.text == "SP %d" % book.sp_total, "SKILL UI: Reset all puts every skill back to Lv.0 and refunds all SP")
 	await _drop(main)

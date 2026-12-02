@@ -61,6 +61,9 @@ var bounds := Rect2()                ## 世界坐标包围盒 = 碰撞体
 ## 瞬移(换房间 / 复活 / 重生)之后这个偏移依然正确, 不会拿旧位置的包围盒去卡位
 var _bounds_feet := Vector2.ZERO
 var hitboxes: Array[Hitbox] = []     ## 当前生效的攻击判定框
+## 这次攻击的全部判定段, 按时间排好(多段技能有好几段; 普通攻击 / 怪物只有一段); _next_segment = 轮到第几段
+var _segments: Array[AttackDef] = []
+var _next_segment := 0
 var hitstop := 0.0                   ## 顿帧剩余时间
 var hurt_timer := 0.0
 var attack_def: AttackDef = null
@@ -186,12 +189,18 @@ func _tick_vertical(delta: float) -> void:
 			_enter_state(State.IDLE)
 
 # ---------------------------------------------------------------- 攻击
+## 开始一次攻击。def 是第一段判定(带着动画 / 时长), 多段技能的后面几段在 def.segments 里
 func start_attack(def: AttackDef) -> bool:
 	if state == State.ATTACK or state == State.HURT or state == State.DEAD:
 		return false
 	attack_def = def
 	attack_time = 0.0
 	_active_hitbox = null
+	_segments.clear()
+	_segments.append(def)
+	for seg in def.segments:
+		_segments.append(seg)
+	_next_segment = 0
 	_enter_state(State.ATTACK)
 	attack_started.emit(self, def)
 	return true
@@ -200,16 +209,23 @@ func cancel_attack() -> void:
 	hitboxes.clear()
 	_active_hitbox = null
 	attack_def = null
+	_segments.clear()
+	_next_segment = 0
 
 func _tick_attack(delta: float) -> void:
 	attack_time += delta
-	if _active_hitbox == null and attack_time >= attack_def.active_from:
-		_active_hitbox = Hitbox.new(self, attack_def)
-		hitboxes.append(_active_hitbox)
-		attack_active.emit(self, _active_hitbox)
 	if _active_hitbox != null and attack_time >= attack_def.active_to:
 		hitboxes.erase(_active_hitbox)
 		_active_hitbox = null
+	# 下一段的判定窗口到了(单段攻击只有一段)。每一段是一个新的判定框: 多段技能对同一个目标每一段各命中一次;
+	# 判定窗口是空的(to <= from, 增益技能的施放动作)就只播动作, 不出判定框
+	if _active_hitbox == null and _next_segment < _segments.size() and attack_time >= _segments[_next_segment].active_from:
+		attack_def = _segments[_next_segment]
+		_next_segment += 1
+		if attack_def.active_to > attack_def.active_from:
+			_active_hitbox = Hitbox.new(self, attack_def)
+			hitboxes.append(_active_hitbox)
+			attack_active.emit(self, _active_hitbox)
 	if not is_airborne():
 		velocity = Vector2(attack_def.lunge * facing, 0.0) if _active_hitbox != null else Vector2.ZERO
 	if attack_time >= attack_def.duration:

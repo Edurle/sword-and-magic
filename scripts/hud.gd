@@ -26,6 +26,7 @@ var dungeon: Dungeon = null:
 var _root: Control
 var _labels: Dictionary = {}
 var _hp_fill: ColorRect
+var _mp_fill: ColorRect
 var _minimap: Minimap
 var _banner: Label
 var _banner_tween: Tween
@@ -51,6 +52,8 @@ func _process(_delta: float) -> void:
 		return
 	_set_label("hp", "%d / %d" % [maxi(player.hp, 0), player.max_hp])
 	_hp_fill.size.x = 200.0 * clampf(float(player.hp) / player.max_hp, 0.0, 1.0)
+	_set_label("mp", "%d / %d" % [floori(player.mp), player.max_mp])
+	_mp_fill.size.x = 200.0 * clampf(player.mp / player.max_mp, 0.0, 1.0)
 	# 分格 / 命中 / 房间的信息只有在地城里才有意义
 	if dungeon == null or player.arena == null:
 		return
@@ -95,7 +98,7 @@ func _on_place_changed(place: Node) -> void:
 			["Jump         Space        Attack     J        (air attack: J while jumping)", TEXT],
 			["Doors       walk into an open door to change room", HINT],
 			["                 locked until the room is cleared", HINT],
-			["I  inventory      X  pick up      1 - 6  quick items", KEY],
+			["I  inventory      K  skills      X  pick up      1 - 6  quick items", KEY],
 			["R  play again (new layout)        B  back to town        F1  debug draw", KEY],
 		])
 		hide_banner()
@@ -114,7 +117,7 @@ func _on_place_changed(place: Node) -> void:
 			["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
 			["Travel     walk off the edge of the street  ->  next district", HINT],
 			["                 gates along the back wall lead out of town", HINT],
-			["I  inventory      X  pick up      1 - 6  quick items", KEY],
+			["I  inventory      K  skills      X  pick up      1 - 6  quick items", KEY],
 			["F1  debug draw", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
@@ -124,7 +127,7 @@ func _on_place_changed(place: Node) -> void:
 			["Move  WASD / Arrows      Jump  Space      Attack  J      X  pick up", TEXT],
 			["Enter a dungeon     walk into one of the doorways along the back wall", HINT],
 			["Back to town         walk down the steps at the front door", HINT],
-			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],
+			["I  inventory      K  skills      1 - 6  quick items     F1  debug draw", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("9fe36a"), 2.2)
 
@@ -207,21 +210,15 @@ func _build_status() -> void:
 	row.add_child(left)
 	row.add_child(right)
 
-	# 左列: 玩家
+	# 左列: 玩家。HP 条和 MP 条上下叠着, 数值写在条里
 	_title(left, "PLAYER")
-	var hp_row := HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 10)
-	left.add_child(hp_row)
-	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.6)
-	bg.custom_minimum_size = Vector2(202, 12)
-	_hp_fill = ColorRect.new()
-	_hp_fill.color = Color(0.3, 0.95, 0.4)
-	_hp_fill.position = Vector2(1, 1)
-	_hp_fill.size = Vector2(200, 10)
-	bg.add_child(_hp_fill)
-	hp_row.add_child(bg)
-	_label(hp_row, "hp", "100 / 100")
+	var bars := VBoxContainer.new()
+	bars.add_theme_constant_override("separation", 3)
+	left.add_child(bars)
+	_hp_fill = _bar(bars, Color(0.3, 0.95, 0.4))
+	_mp_fill = _bar(bars, Color(0.3, 0.55, 1.0))
+	_bar_label(_hp_fill, "hp", "100 / 100")
+	_bar_label(_mp_fill, "mp", "0 / 0")
 	# 分格 / 命中统计: 只有在地城里才显示
 	_stats = VBoxContainer.new()
 	_stats.add_theme_constant_override("separation", 3)
@@ -285,6 +282,27 @@ func _build_banner() -> void:
 	_banner.modulate.a = 0.0
 	_root.add_child(_banner)
 
+## 一条状态条(202 x 14: 黑底, 里面一条彩色的)。返回彩色的那条, 改它的 size.x 就是改它填到哪
+func _bar(parent: Container, color: Color) -> ColorRect:
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.6)
+	bg.custom_minimum_size = Vector2(202, 14)
+	var fill := ColorRect.new()
+	fill.color = color
+	fill.position = Vector2(1, 1)
+	fill.size = Vector2(200, 12)
+	bg.add_child(fill)
+	parent.add_child(bg)
+	return fill
+
+## 状态条里居中的数值(白字黑边): 记在 _labels[key] 里
+func _bar_label(fill: ColorRect, key: String, text: String) -> void:
+	var label := _label(fill.get_parent(), key, text, Color.WHITE, 10)
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	label.add_theme_constant_override("outline_size", 3)
+
 func _panel(anchor_right: bool, width: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style())
@@ -311,7 +329,7 @@ func _panel_style() -> StyleBoxFlat:
 func _title(parent: VBoxContainer, text: String) -> void:
 	_label(parent, "", text, Color("ffd96a"), 18)
 
-func _label(parent: Container, key: String, text: String, color := TEXT, size := 14) -> Label:
+func _label(parent: Control, key: String, text: String, color := TEXT, size := 14) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", size)

@@ -26,6 +26,8 @@ const EDGE_MARGIN := Vector2(24.0, 10.0)
 const CLEAR_SPOT := Vector2(20.0, 12.0)
 ## 几件东西的落点之间至少离多远: 名字写在物品下面, 离得太近名字会叠在一起
 const MIN_GAP := 46.0
+## 兜底细找落点时, 每一档距离绕一圈分几步
+const SEARCH_STEPS := 24
 
 ## 这一堆是什么、有几个
 var stack: ItemStack = null
@@ -104,16 +106,21 @@ static func _make(world: Node2D, arena: Arena, from: Vector2, target: Vector2, s
 		item._flight = 0.0
 	return item
 
+## 这一堆的落点(世界坐标)。还在飞的时候是将要落到的地方
+func landing_point() -> Vector2:
+	return _target if not settled else global_position
+
 ## 这个 World 里地上的东西已经占了哪些落点(还在飞的算它将要落到的地方)
 static func _taken_spots(world: Node2D) -> Array[Vector2]:
 	var taken: Array[Vector2] = []
 	for node in world.get_children():
 		if node is GroundItem:
-			taken.append(node._target if not node.settled else node.global_position)
+			taken.append(node.landing_point())
 	return taken
 
 ## 落点: 先按想要的方向(want); 落到地面外 / 压着障碍 / 离已有的落点太近, 就每次转 45 度换个方向试一整圈
-## (怪物死在墙角时东西会朝屋里散, 而不是全被夹到角落里), 再近一圈重试;
+## (怪物死在墙角时东西会朝屋里散, 而不是全被夹到角落里), 再近一圈重试; 都不行再每隔 15 度、由近到远细找
+## (墙角里前两遍的候选位大半在地面外, 剩下几处又被同批的东西占着时, 这里还能找到空位);
 ## 都不行就落在 from 旁边一点, 再不行就落在 from 上。taken = 要避开的落点
 static func landing_spot(world: Node2D, arena: Arena, from: Vector2, want: Vector2, taken: Array[Vector2] = []) -> Vector2:
 	var battle: BattleSpace = world.get_tree().get_first_node_in_group("battle_space") as BattleSpace if world.is_inside_tree() else null
@@ -127,6 +134,11 @@ static func landing_spot(world: Node2D, arena: Arena, from: Vector2, want: Vecto
 		var p := _clamp_to_ground(arena, from + Vector2(CLEAR_SPOT.x + 6.0, 0.0).rotated(PI * 0.25 * float(i)))
 		if _fits(arena, battle, p, taken):
 			return p
+	for dist: float in [46.0, 62.0, 78.0, 95.0, 115.0, 140.0]:
+		for i in SEARCH_STEPS:
+			var p := _clamp_to_ground(arena, from + Vector2(dist, 0.0).rotated(TAU * float(i) / float(SEARCH_STEPS)))
+			if _fits(arena, battle, p, taken):
+				return p
 	return _clamp_to_ground(arena, from)
 
 ## 落点在地面里(离边缘留 EDGE_MARGIN)、不压障碍、离已有的落点够远

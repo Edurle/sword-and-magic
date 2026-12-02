@@ -9,7 +9,9 @@ extends Node
 ## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
-## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西。
+## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
+## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框)。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -170,6 +172,19 @@ func _find_button(node: Node, text: String) -> Button:
 			return found
 	return null
 
+## 学 n 级技能(截图里把等级和 SP 调高之后用)
+func _learn(player: Player, id: String, n: int) -> void:
+	for i in n:
+		player.skills.learn(id, player.level)
+
+## 在当前房间里放一只怪物(AI 关闭), 返回它
+func _spawn_monster_at(main: Node2D, scene_path: String, local: Vector2, max_hp := 0) -> Monster:
+	var m := _spawn_monster(main, scene_path, local)
+	if max_hp > 0:
+		m.max_hp = max_hp
+		m.hp = max_hp
+	return m
+
 ## 拍掉落用的掉落表: 每种怪物必掉几样东西(其中夹着稀有 / 史诗 / 传说), 这样每张图里地上的东西都一样
 func _capture_drop_tables() -> void:
 	DropDB._reset()
@@ -243,6 +258,7 @@ func _run() -> void:
 	var ogre: Monster
 	var battle: BattleSpace
 	var town: PlaceMap
+	var skills_ui: CanvasLayer
 
 	# 1. 开局: 城镇的广场。左右是开放的街道(边上三个箭头), 北门是拱门, 南边下台阶; 右上角只留着血条
 	main = await _spawn()
@@ -551,6 +567,134 @@ func _run() -> void:
 			player.global_position = node.global_position + Vector2(-30.0, 0.0)
 	await _step(4)
 	await _shot("34_town_dropped")
+	await _drop(main)
+
+	# 35. 技能窗口(城镇): 开局的 35 SP 学了升龙斩和战吼, 放进技能栏前两格; 鼠标停在升龙斩上:
+	#     提示框里是 1 级的数值和括号里 2 级的; 树里能学的(基础精通)闪金边, 等级不够的写着 Lv.5 / Lv.15
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	skills_ui = main.get_node("SkillUI")
+	battle.debug_draw = false
+	await _step(130)   # 等地名横幅淡掉
+	player.skills.learn("rising_slash", 1)
+	player.skills.learn("war_cry", 1)
+	player.skills.set_slot(0, "rising_slash")
+	player.skills.set_slot(1, "war_cry")
+	await _press("toggle_skills")
+	await _step(6)
+	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
+	await _shot("35_skill_window_town")
+	await _drop(main)
+
+	# 36. 地牢里等级 30、SP 很多: 技能树里学了的亮着(右下角写等级和 + / −)、能学的闪、前置没到的是 "?";
+	#     鼠标停在剑术大师上(前置剑刃风暴 5 级到了是灰的, 专注没学标红)。物品栏窗口也开着: 两个窗口互不遮挡
+	main = await _spawn()
+	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	skills_ui = main.get_node("SkillUI")
+	player.level = 30
+	player.skills.add_sp(1000)   # 下面这些一共要 720 SP: 给少了后面的学不了, 画面就不对了
+	for id in ["rising_slash", "triple_slash", "shockwave", "war_cry"]:
+		_learn(player, id, 5)
+	_learn(player, "basic_mastery", 3)
+	_learn(player, "blade_storm", 5)
+	var on_bar := ["rising_slash", "triple_slash", "shockwave", "war_cry", "blade_storm"]
+	for i in on_bar.size():
+		player.skills.set_slot(i, on_bar[i])
+	_pacify(main)
+	battle.debug_draw = false
+	await _step(70)   # 等 "SP +400" 飘走
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _step(6)
+	await _mouse_move(skills_ui.tree_slot("blade_master").get_global_rect().get_center())
+	await _shot("36_skill_tree_dungeon")
+	await _drop(main)
+
+	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、状态面板里 MP 少了一截
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	skills_ui = main.get_node("SkillUI")
+	main.get_node("Battle").debug_draw = false
+	player.skills.learn("rising_slash", 1)
+	player.skills.set_slot(0, "rising_slash")
+	_spawn_monster_at(main, "res://scenes/slime.tscn", Vector2(720, 464), 500)
+	_spawn_monster_at(main, "res://scenes/ogre.tscn", Vector2(760, 520), 500)
+	player.global_position = Vector2(620, 464)
+	player.facing = 1
+	await _step(6)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(12)   # 判定生效中: 弧光刚出来, 史莱姆已经被挑起来
+	await _shot("37_cast_rising_slash")
+	await _step(80)
+
+	# 38. 增益: 战吼刚放完(脚下还有一圈光环), 物品快捷栏上方多出一个增益图标和剩余秒数;
+	#     再放狂暴(战吼学到 5 级才学得了): 两个增益图标; 技能窗口开着, 鼠标停在技能栏的狂暴上(两个增益叠着的数值)
+	player.level = 30
+	player.skills.add_sp(300)
+	_learn(player, "war_cry", 5)
+	_learn(player, "frenzy", 1)
+	player.skills.set_slot(1, "war_cry")
+	player.skills.set_slot(2, "frenzy")
+	player.mp = float(player.max_mp)
+	Input.action_press("skill_2")
+	await _step(1)
+	Input.action_release("skill_2")
+	await _step(13)   # 施放动作(0.4 秒)进行到一半: 光环还在往外扩
+	await _shot("38_buff_cast")
+	await _step(14)
+	Input.action_press("skill_3")
+	await _step(1)
+	Input.action_release("skill_3")
+	await _step(34)
+	await _press("toggle_skills")
+	await _step(6)
+	await _mouse_move(skills_ui.bar_slot(2).get_global_rect().get_center())
+	await _shot("38b_buff_tooltip")
+	await _press("toggle_skills")
+	await _drop(main)
+
+	# 39. 重置确认框: 技能窗口里点了 Reset
+	main = await _spawn()
+	skills_ui = main.get_node("SkillUI")
+	main.get_node("Battle").debug_draw = false
+	await _step(130)
+	await _press("toggle_skills")
+	await _step(6)
+	await _mouse_click(_find_button(skills_ui, "Reset").get_global_rect().get_center())
+	await _step(2)
+	await _shot("39_reset_confirm")
+	await _drop(main)
+
+	# 40. 多段技能(剑刃风暴)开着调试绘制: 身前身后一大块判定框(红色), 最后一段生效中, 怪物已经挨了 4 下; Q 格子在冷却
+	main = await _spawn_single()
+	player = _game(main).player
+	player.level = 30
+	player.skills.add_sp(800)   # 这几个技能的前置加剑刃风暴一共要 385 SP
+	for id in ["rising_slash", "triple_slash", "shockwave"]:
+		_learn(player, id, 5)
+	_learn(player, "blade_storm", 1)
+	player.skills.set_slot(0, "blade_storm")
+	_spawn_monster_at(main, "res://scenes/ogre.tscn", Vector2(700, 464), 2000)
+	player.global_position = Vector2(600, 464)
+	player.facing = 1
+	await _step(6)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	# 剑刃风暴 5 段: 0.10 / 0.22 / 0.34 / 0.46 / 0.58 秒起各生效一下, 每命中一下攻击者顿帧 0.05 秒(攻击计时不走)。
+	# 按下之后第 57 帧(= 下面的 1 + 56)是第 5 段生效中、顿帧已经过去: 红色判定框画着, 怪物已经挨了 5 下。
+	# (段与段之间有 2 ~ 3 帧空档, 取在空档上就看不到判定框)
+	await _step(56)
+	await _shot("40_blade_storm_debug")
+	await _step(90)
 	await _drop(main)
 
 	get_tree().quit(0)

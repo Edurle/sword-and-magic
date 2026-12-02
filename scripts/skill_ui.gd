@@ -1,0 +1,533 @@
+extends CanvasLayer
+## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
+## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
+##
+## 操作(和 DNF 一样):
+##   K / Esc          开关技能窗口(Esc 一次只关一个: 物品栏开着先关物品栏)
+##   Q E F G H C      放技能栏对应格子里的技能(键帽从输入映射里读)
+##   点 + / −         学一级 / 退一级
+##   拖动             技能树里的技能 -> 技能栏的格子: 放上去(那一格原来有的被换下来)
+##                    技能栏的格子 -> 另一格: 互换; 拖出技能栏松开: 拿下来
+##   右键技能栏的格子  拿下来
+##   Reset            全部重置(先确认)
+## 窗口开着游戏不停: 键盘照常操作人物。
+
+## 增益图标多大
+const BUFF_ICON := 26.0
+## 技能树窗口: 左边离屏幕边多远; 底边离屏幕底多远(左下角的命中规则说明高 76, 上面再留 8)
+const WINDOW_LEFT := 16.0
+const WINDOW_BOTTOM := 98.0
+## 一条"为什么学不了"的提示显示多久
+const STATUS_TIME := 2.5
+## 提示框里名字的颜色按类型来, 见 SkillDB.TYPE_COLORS
+## 图层: 这个节点的图层在 HUD 上面、ItemUI 下面(物品栏的确认框要能挡住技能栏);
+## 提示框和重置确认框各自放在更上面的一层(见 _ready), 要盖在物品栏的窗口上面
+
+## 玩家的技能在它的 SkillBook 里; 设好之后界面跟着它走
+var player: Player = null:
+	set(value):
+		player = value
+		if is_node_ready():
+			_bind()
+var book: SkillBook = null
+
+## 提示框 / 重置确认框各在自己的一层, 都在物品栏界面(图层次序在本节点上面)的上面
+var _tt_layer: CanvasLayer
+var _confirm_layer: CanvasLayer
+var _tooltip: PanelContainer
+var _tt_name: Label
+var _tt_kind: Label
+var _tt_rows: GridContainer
+var _tt_desc: Label
+var _tt_reqs: VBoxContainer
+var _tt_hint: Label
+var _hovered: SkillSlot = null
+var _mouse := Vector2.ZERO
+
+var _hotbar: PanelContainer
+var _bar_views: Array[SkillSlot] = []
+## 物品快捷栏: 技能栏摆在它右边, 增益图标摆在它左端的上面
+var _item_bar: Control = null
+var _buff_strip: BuffStrip
+var _window: PanelContainer
+var _tree: SkillTree
+var _sp_label: Label
+## 窗口下面的两行操作提示(第一行临时换成"为什么学不了"的提示)
+var _hints: Array[Label] = []
+var _hint_texts: Array[String] = []
+var _status_time := 0.0
+## 正在拖的格子(按下还没松开); null = 没在拖
+var _drag: SkillSlot = null
+## 跟着鼠标走的半透明格子
+var _ghost: SkillSlot
+## 重置确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板
+var _confirm: Control
+var _time := 0.0
+
+func _ready() -> void:
+	_tt_layer = CanvasLayer.new()
+	_tt_layer.layer = 11
+	add_child(_tt_layer)
+	_confirm_layer = CanvasLayer.new()
+	_confirm_layer.layer = 12
+	add_child(_confirm_layer)
+	_build_tooltip()
+	_buff_strip = BuffStrip.new()
+	_buff_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_buff_strip)
+	_build_hotbar()
+	_build_window()
+	_ghost = SkillSlot.new()
+	_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ghost.alpha = 0.75
+	_ghost.visible = false
+	add_child(_ghost)
+	_build_confirm()
+	if player != null:
+		_bind()
+
+func _bind() -> void:
+	book = player.skills
+	if not book.changed.is_connected(_refresh):
+		book.changed.connect(_refresh)
+	_refresh()
+
+## 把技能栏摆在物品快捷栏的右边(同一排、底边对齐), 增益图标摆在物品快捷栏左端的上面。
+## ItemUI 建好之后由 main.gd 调; 快捷栏的大小定了之后再摆一次
+func place_beside(item_bar: Control) -> void:
+	_item_bar = item_bar
+	if not item_bar.resized.is_connected(_place_bars):
+		item_bar.resized.connect(_place_bars)
+	_place_bars()
+
+func _place_bars() -> void:
+	if _item_bar == null:
+		return
+	var r := _item_bar.get_global_rect()
+	_hotbar.position = Vector2(r.end.x + 8.0, r.position.y)
+	_buff_strip.position = Vector2(r.position.x, r.position.y - BUFF_ICON - 6.0)
+	_buff_strip.size = Vector2(r.size.x, BUFF_ICON)
+
+## 物品栏界面判断"鼠标是不是在窗口里面"要用: 技能窗口和技能栏也算里面(手里拿着物品点到它们上面不扔)
+func panels() -> Array[Control]:
+	return [_window, _hotbar]
+
+func is_open() -> bool:
+	return _window.visible
+
+func confirm_open() -> bool:
+	return _confirm.visible
+
+## 某个技能在技能树里的格子 / 技能栏第 index 格的格子(测试 / 截图用)
+func tree_slot(id: String) -> SkillSlot:
+	return _tree.slot(id)
+
+func bar_slot(index: int) -> SkillSlot:
+	return _bar_views[index]
+
+# ---------------------------------------------------------------- 输入
+func _input(event: InputEvent) -> void:
+	# 提示框和影子格子跟着鼠标走: 记下最近一次鼠标事件的位置
+	if event is InputEventMouse:
+		_mouse = event.position
+
+func _process(delta: float) -> void:
+	if book == null:
+		return
+	_time += delta
+	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
+	# 技能栏: 冷却; 没学 / MP 不够的变暗
+	for view in _bar_views:
+		if view.skill == null:
+			continue
+		view.cooldown = book.cooldown_left(view.skill.id)
+		view.dimmed = view.rank <= 0 or player.mp < float(int(view.skill.mp.at(maxi(view.rank, 1))))
+	# 技能树里现在能学的格子一闪一闪
+	for view in _tree.all_slots():
+		if view.look == SkillSlot.Look.READY and view.can_plus:
+			view.pulse = _time
+	_buff_strip.buffs = player.buffs()
+	_buff_strip.queue_redraw()
+	if _status_time > 0.0:
+		_status_time -= delta
+		if _status_time <= 0.0:
+			_hints[0].text = _hint_texts[0]
+			_hints[0].add_theme_color_override("font_color", UiKit.HINT)
+	if _tooltip.visible:
+		_place_tooltip()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if book == null:
+		return
+	if _confirm.visible:
+		# 重置确认框开着: Esc / K 关掉它, 别的键先不管
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_skills"):
+			cancel_confirm()
+		return
+	if event.is_action_pressed("toggle_skills") or (event.is_action_pressed("ui_cancel") and _window.visible):
+		toggle_window()
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+
+## 开 / 关技能窗口。关的时候提示框收掉、拖动作废
+func toggle_window() -> void:
+	_window.visible = not _window.visible
+	_drag = null
+	_tooltip.visible = false
+	_refresh()
+
+# ---------------------------------------------------------------- 格子上的操作
+func _make_slot() -> SkillSlot:
+	var view := SkillSlot.new()
+	view.clicked.connect(_on_slot_clicked)
+	view.released.connect(_on_slot_released)
+	view.hover_changed.connect(_on_slot_hover)
+	return view
+
+## 按下: 左键开始拖动; 右键在技能栏上 = 把这一格的技能拿下来
+func _on_slot_clicked(view: SkillSlot, mouse_button: MouseButton, _shift: bool) -> void:
+	if mouse_button == MOUSE_BUTTON_LEFT:
+		_drag = view
+	else:
+		var index := _bar_views.find(view)
+		if index >= 0 and view.skill != null:
+			book.set_slot(index, "")
+	_refresh()
+
+## 松开: 按下之后拖到别的格子上 = 放到那个格子上(松开永远是按下的那个格子报的, 鼠标被它抓住)
+func _on_slot_released(view: SkillSlot, mouse_button: MouseButton) -> void:
+	if mouse_button != MOUSE_BUTTON_LEFT or _drag == null:
+		return
+	_drag = null
+	var target := _slot_at(_mouse)
+	if target == view:
+		_refresh()
+		return   # 原地松开: 只是点了一下
+	var from := _bar_views.find(view)
+	if from >= 0:
+		# 从技能栏上拖走: 拖到另一格 = 互换, 拖出技能栏 = 拿下来
+		var to := _bar_views.find(target)
+		if to >= 0:
+			book.swap_slots(from, to)
+		else:
+			book.set_slot(from, "")
+	elif _draggable(view) and target != null:
+		var to := _bar_views.find(target)
+		if to >= 0:
+			book.set_slot(to, view.skill.id)
+	_refresh()
+
+## 技能树里的这个技能能不能拖到技能栏上: 学了的主动技能
+func _draggable(view: SkillSlot) -> bool:
+	return view.skill != null and view.skill.type != SkillDef.Type.PASSIVE and book.is_learned(view.skill.id)
+
+## 鼠标下面(pos, 界面坐标)的那个技能格子, 没有返回 null
+func _slot_at(pos: Vector2) -> SkillSlot:
+	for view in _tree.all_slots() + _bar_views:
+		if view.is_visible_in_tree() and view.get_global_rect().has_point(pos):
+			return view
+	return null
+
+func _on_slot_hover(view: SkillSlot, over: bool) -> void:
+	if over:
+		_show_tooltip(view)
+	elif _hovered == view:
+		_tooltip.visible = false
+		_hovered = null
+
+## 点了 +: 学一级; 学不了就在窗口下面写出原因
+func _on_plus(view: SkillSlot) -> void:
+	var id: String = view.skill.id
+	if not book.learn(id, player.level):
+		_flash_status(book.why_not_learn(id, player.level))
+
+## 点了 −: 退一级
+func _on_minus(view: SkillSlot) -> void:
+	var id: String = view.skill.id
+	if not book.forget(id):
+		_flash_status(book.why_not_forget(id))
+
+func _flash_status(text: String) -> void:
+	_hints[0].text = text
+	_hints[0].add_theme_color_override("font_color", UiKit.BAD)
+	_status_time = STATUS_TIME
+
+# ---------------------------------------------------------------- 重置
+func _confirm_reset() -> void:
+	_confirm.visible = true
+
+func cancel_confirm() -> void:
+	_confirm.visible = false
+
+func _do_reset() -> void:
+	cancel_confirm()
+	book.reset_all()
+	_flash_status("All skills reset. Your SP is back.")
+	_refresh()
+
+# ---------------------------------------------------------------- 刷新
+## 技能书变了 / 手里的东西变了: 技能栏和技能树的每个格子重画, 连线换色, 剩余 SP 重写
+func _refresh() -> void:
+	if book == null:
+		return
+	for i in SkillBook.SLOT_COUNT:
+		var view := _bar_views[i]
+		var id := book.slot_skill(i)
+		view.skill = SkillDB.skill(id) if id != "" else null
+		view.rank = book.rank(id)
+	var links: Array = []
+	for def in SkillDB.skills():
+		var view := _tree.slot(def.id)
+		var rank := book.rank(def.id)
+		view.rank = rank
+		view.show_buttons = true
+		if rank > 0:
+			view.look = SkillSlot.Look.LEARNED
+		elif player.level < def.req_level:
+			view.look = SkillSlot.Look.LEVEL
+		elif book.requirements_met(def.id):
+			view.look = SkillSlot.Look.READY
+		else:
+			view.look = SkillSlot.Look.LOCKED
+		view.can_plus = book.why_not_learn(def.id, player.level) == ""
+		view.can_minus = book.why_not_forget(def.id) == ""
+		for r in def.requires:
+			links.append({"from": str(r["id"]), "to": def.id, "met": book.rank(str(r["id"])) >= int(r["rank"])})
+	_tree.set_links(links)
+	_sp_label.text = "SP %d" % book.sp_left()
+	# 拖动: 来源格子变淡, 影子格子跟着鼠标(只能拖技能树里学了的活动技能和技能栏里的格子)
+	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
+	for view in _tree.all_slots() + _bar_views:
+		view.held = dragging and view == _drag
+	_ghost.visible = dragging
+	if dragging:
+		_ghost.skill = _drag.skill
+		_ghost.rank = _drag.rank
+		_ghost.look = SkillSlot.Look.LEARNED
+		_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
+	if _tooltip.visible and _hovered != null:
+		_show_tooltip(_hovered)
+
+# ---------------------------------------------------------------- 提示框
+## 鼠标停在 view 上: 这个技能的说明。空的技能栏格子不显示
+func _show_tooltip(view: SkillSlot) -> void:
+	_hovered = view
+	var def := view.skill
+	if def == null:
+		_tooltip.visible = false
+		return
+	var rank := book.rank(def.id)
+	var now := maxi(rank, 1)
+	var tint := SkillDB.type_color(def)
+	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
+	_tt_name.text = def.display_name
+	_tt_name.add_theme_color_override("font_color", tint)
+	_tt_kind.text = "%s · Lv.%s" % [SkillDB.type_name(def), def.rank_text(rank)]
+	for child in _tt_rows.get_children():
+		_tt_rows.remove_child(child)
+		child.queue_free()
+	for line in SkillDB.value_lines(def, rank):
+		_row(line["label"], line["text"], UiKit.GOOD)
+	if def.type != SkillDef.Type.PASSIVE:
+		if def.mp.at(now) > 0.0:
+			_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
+		if def.cooldown > 0.0:
+			_row("Cooldown", "%.0f s" % def.cooldown, UiKit.TEXT)
+	_tt_rows.visible = _tt_rows.get_child_count() > 0
+	if rank >= def.max_rank:
+		_row("SP", "MAX", UiKit.KEY)
+	else:
+		_row("SP", "%d for the next rank" % def.sp_cost(rank + 1), UiKit.TEXT)
+	_tt_desc.text = def.desc
+	_tt_desc.visible = def.desc != ""
+	for child in _tt_reqs.get_children():
+		_tt_reqs.remove_child(child)
+		child.queue_free()
+	for r in def.requires:
+		var other := SkillDB.skill(str(r["id"]))
+		var met := book.rank(other.id) >= int(r["rank"])
+		UiKit.label("Requires %s Lv.%d" % [other.display_name, int(r["rank"])], UiKit.HINT if met else UiKit.BAD, 13, _tt_reqs)
+	if player.level < def.req_level:
+		UiKit.label("Requires character Lv.%d" % def.req_level, UiKit.BAD, 13, _tt_reqs)
+	_tt_reqs.visible = _tt_reqs.get_child_count() > 0
+	_tt_hint.text = _hint_for(view)
+	_tooltip.visible = true
+	_tooltip.reset_size()
+	_place_tooltip()
+
+## 这一格怎么操作
+func _hint_for(view: SkillSlot) -> String:
+	if _bar_views.has(view):
+		var index := _bar_views.find(view)
+		if view.rank <= 0:
+			return "Not learned  ·  drag out of the bar to take it off"
+		return "Press %s to cast  ·  right-click or drag out: take it off" % SkillDB.slot_key(index)
+	if view.skill.type == SkillDef.Type.PASSIVE:
+		return "Passive: works as soon as you learn it"
+	if view.look == SkillSlot.Look.LEARNED:
+		return "Drag onto the skill bar to use it"
+	return ""
+
+func _row(label: String, text: String, color: Color) -> void:
+	UiKit.label(label, UiKit.HINT, 13, _tt_rows)
+	UiKit.label(text, color, 13, _tt_rows)
+
+## 提示框跟着鼠标, 贴边时翻到另一侧
+func _place_tooltip() -> void:
+	var view_size := Vector2(get_viewport().get_visible_rect().size)
+	var pos := _mouse + Vector2(18.0, 18.0)
+	if pos.x + _tooltip.size.x > view_size.x:
+		pos.x = _mouse.x - _tooltip.size.x - 18.0
+	if pos.y + _tooltip.size.y > view_size.y:
+		pos.y = _mouse.y - _tooltip.size.y - 18.0
+	_tooltip.position = pos
+
+# ---------------------------------------------------------------- 构建
+## 技能栏: 先摆在屏幕底部正中占个位, place_beside 把它挪到物品快捷栏的右边
+func _build_hotbar() -> void:
+	_hotbar = PanelContainer.new()
+	_hotbar.add_theme_stylebox_override("panel", UiKit.panel_style())
+	_hotbar.position = Vector2(640.0, 720.0 - 14.0 - ItemSlot.SIZE - 22.0)
+	add_child(_hotbar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	_hotbar.add_child(row)
+	for i in SkillBook.SLOT_COUNT:
+		var view := _make_slot()
+		view.key_label = SkillDB.slot_key(i)
+		row.add_child(view)
+		_bar_views.append(view)
+
+## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、左下角规则说明的上面(右对齐到底边, 往上长)
+func _build_window() -> void:
+	_window = PanelContainer.new()
+	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	_window.anchor_left = 0.0
+	_window.anchor_right = 0.0
+	_window.anchor_top = 1.0
+	_window.anchor_bottom = 1.0
+	_window.offset_left = WINDOW_LEFT
+	_window.offset_bottom = -WINDOW_BOTTOM
+	_window.grow_horizontal = Control.GROW_DIRECTION_END
+	_window.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_window.visible = false
+	add_child(_window)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	_window.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	UiKit.label("SKILLS", UiKit.KEY, 18, head)
+	var spring := Control.new()
+	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spring)
+	_sp_label = UiKit.label("SP 0", UiKit.TEXT, 16, head)
+	var reset := UiKit.button("Reset")
+	reset.pressed.connect(_confirm_reset)
+	head.add_child(reset)
+	_tree = SkillTree.new()
+	_tree.build()
+	box.add_child(_tree)
+	for view in _tree.all_slots():
+		view.clicked.connect(_on_slot_clicked)
+		view.released.connect(_on_slot_released)
+		view.hover_changed.connect(_on_slot_hover)
+		view.plus_clicked.connect(_on_plus)
+		view.minus_clicked.connect(_on_minus)
+	var keys: PackedStringArray = []
+	for i in SkillBook.SLOT_COUNT:
+		keys.append(SkillDB.slot_key(i))
+	# 两行提示都不能比技能树宽(336), 不然窗口会被撑宽
+	_hint_texts = [
+		"Click + / − to learn / unlearn      drag a skill onto the bar",
+		"%s  cast    ·    right-click a bar slot to take it off" % " ".join(keys),
+	]
+	for text in _hint_texts:
+		_hints.append(UiKit.label(text, UiKit.HINT, 12, box))
+
+func _build_tooltip() -> void:
+	_tooltip = PanelContainer.new()
+	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip.visible = false
+	_tt_layer.add_child(_tooltip)
+	# 提示框跟着鼠标走, 里面的容器都不能接鼠标(父节点设了忽略, 子节点不受影响, 要各设各的)
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 3)
+	_tooltip.add_child(box)
+	_tt_name = UiKit.label("", UiKit.TEXT, 16, box)
+	_tt_kind = UiKit.label("", UiKit.HINT, 13, box)
+	_tt_rows = GridContainer.new()
+	_tt_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tt_rows.columns = 2
+	_tt_rows.add_theme_constant_override("h_separation", 12)
+	_tt_rows.add_theme_constant_override("v_separation", 1)
+	box.add_child(_tt_rows)
+	_tt_desc = UiKit.label("", UiKit.HINT, 13, box)
+	_tt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tt_desc.custom_minimum_size = Vector2(250, 0)
+	_tt_reqs = VBoxContainer.new()
+	_tt_reqs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tt_reqs.add_theme_constant_override("separation", 1)
+	box.add_child(_tt_reqs)
+	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
+
+## 重置确认框: 铺满屏幕的一层挡住后面的鼠标并压暗, 中间一块面板写着说明和 Reset / Cancel
+func _build_confirm() -> void:
+	_confirm = Control.new()
+	_confirm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm.mouse_filter = Control.MOUSE_FILTER_STOP
+	_confirm.visible = false
+	_confirm_layer.add_child(_confirm)
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.45)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_confirm.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style())
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_confirm.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	UiKit.label("Reset all skills?", UiKit.TEXT, 18, box)
+	var hint := UiKit.label("Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.", UiKit.HINT, 12, box)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(300, 0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	# 确认框里的按钮不叫 "Reset": 和窗口标题旁的那个重名, 测试 / 截图按文字找按钮会找错
+	var yes := UiKit.button("Reset all")
+	yes.pressed.connect(_do_reset)
+	row.add_child(yes)
+	var no := UiKit.button("Cancel")
+	no.pressed.connect(cancel_confirm)
+	row.add_child(no)
+
+
+## 增益图标的一排: 每个增益一个小图标, 下面一条剩余时间的条, 右下角写着还剩几秒
+class BuffStrip extends Control:
+	var buffs: Dictionary = {}
+
+	func _draw() -> void:
+		var font := ThemeDB.fallback_font
+		var x := 0.0
+		var w := 26.0
+		for b in buffs.values():
+			draw_rect(Rect2(x, 0.0, w, w), Color(0.10, 0.11, 0.16, 0.95))
+			draw_rect(Rect2(x, 0.0, w, w), Color(0.3, 0.55, 1.0, 0.85), false, 1.0)
+			var tex := UiKit.icon(str(b["icon"]))
+			if tex != null:
+				draw_texture_rect(tex, Rect2(x + 1.0, 1.0, w - 2.0, w - 2.0), false)
+			var k := clampf(float(b["left"]) / maxf(float(b["total"]), 0.01), 0.0, 1.0)
+			draw_rect(Rect2(x + 2.0, w - 4.0, (w - 4.0) * k, 2.0), Color(0.3, 0.55, 1.0))
+			var text := "%d" % ceili(float(b["left"]))
+			draw_string_outline(font, Vector2(x, w - 4.0), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, Vector2(x, w - 4.0), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, UiKit.TEXT)
+			x += w + 4.0

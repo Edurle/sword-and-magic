@@ -19,14 +19,17 @@ extends RefCounted
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## 装备能带的属性(配置里 stats 的键)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
+## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
 ## 算法: atk 见 Entity.attack_power, def 见 Entity.damage_taken, 其余见 Player._refresh_stats
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"def": {"name": "Physical Defense", "kind": "int"},
 	"hp": {"name": "HP MAX", "kind": "int"},
+	"mp": {"name": "MP MAX", "kind": "int"},
 	"move_speed": {"name": "Move Speed", "kind": "pct"},
 	"attack_speed": {"name": "Attack Speed", "kind": "pct"},
+	"basic": {"name": "Basic Attack Damage", "kind": "pct"},
+	"skill": {"name": "Skill Damage", "kind": "pct"},
 }
 ## 稀有度的档位(排在前面的低), 机制上用到的两个门槛(和 DNF 一样):
 ## 稀有及以上捡起来 / 丢弃时要提示, 史诗及以上的掉落物在地上有光柱
