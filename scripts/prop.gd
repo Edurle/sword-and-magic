@@ -1,0 +1,229 @@
+class_name Prop
+extends Obstacle
+## 城镇 / 区域里的摆设: 房子, 摊位, 树, 枯树, 岩石, 石柱, 木桶, 路灯, NPC。
+## 节点原点 = 摆设在地面上的落脚点, 画面从这里往上长; 放在 World 里按 Y 排序, 和人物互相遮挡。
+##
+## 会挡路的摆设(房子, 摊位, 树干, 岩石 ...)同时也是一块地形: 脚底的占地区域不能穿过它, 登记方式和 Obstacle 一样;
+## 路灯和 NPC 不挡路(人物之间本来就不卡位)。
+## GameData 里用字典描述摆设, make() 负责翻译成节点:
+##   {"kind": "tree", "at": Vector2(150, 440)}                 at = 树干根部
+##   {"kind": "house", "at": Vector2(164, 392), "w": 152, "d": 56, "h": 150,
+##    "wall": Color(...), "roof": Color(...)}                   房子 / 摊位: at = 前沿底边的中点, 往后(y 减小)延伸 d
+##   {"kind": "npc", "at": Vector2(150, 440), "label": "Blacksmith", "tint": Color(...)}
+##   {"kind": "lamp", "at": Vector2(440, 470), "glow": Color(...)}
+##   {"kind": "pillar", "at": Vector2(170, 450), "h": 108}
+
+enum Kind { HOUSE, STALL, TREE, DEAD_TREE, ROCK, PILLAR, BARREL, LAMP, NPC }
+
+## 会挡路的摆设
+const BLOCKING := [Kind.HOUSE, Kind.STALL, Kind.TREE, Kind.DEAD_TREE, Kind.ROCK, Kind.PILLAR, Kind.BARREL]
+## 以落脚点为中心挡路的那种摆设, 挡路的范围(宽 x 纵深)
+const FOOTPRINT := {
+	Kind.TREE: Vector2(20, 10),
+	Kind.DEAD_TREE: Vector2(20, 10),
+	Kind.ROCK: Vector2(44, 24),
+	Kind.PILLAR: Vector2(34, 18),
+	Kind.BARREL: Vector2(22, 14),
+}
+
+var kind := Kind.TREE
+## false = 只参与画面; true = 同时是一块地形
+var blocking := false
+## 挡路的范围的中心相对落脚点的偏移(房子 / 摊位往后延伸); 范围的大小用 size
+var footprint_offset := Vector2.ZERO
+## 房子 / 摊位的宽, 房子 / 石柱的高, 房子 / 摊位往后延伸的纵深
+var width := 0.0
+var height := 0.0
+var depth := 0.0
+var wall_color := Color("b5a48a")
+var roof_color := Color("8a3b32")
+## NPC 的袍子 / 路灯的光的颜色
+var tint := Color(0.6, 0.65, 0.8)
+var glow := Color("ffe6a3")
+var label := ""
+
+## 按字典里的描述生成一个摆设(格式见文件开头)
+static func make(p: Dictionary) -> Prop:
+	var prop := Prop.new()
+	prop.kind = kind_of(p.get("kind", "tree"))
+	prop.position = p["at"]
+	prop.blocking = BLOCKING.has(prop.kind)
+	match prop.kind:
+		Kind.HOUSE, Kind.STALL:
+			# 落脚点 = 前沿的中点, 挡路的范围从落脚点往后延伸 depth
+			prop.width = p.get("w", 120.0)
+			prop.depth = p.get("d", 56.0)
+			prop.height = p.get("h", 130.0)
+			prop.size = Vector2(prop.width, prop.depth)
+			prop.footprint_offset = Vector2(0.0, -prop.depth * 0.5)
+			prop.wall_color = p.get("wall", prop.wall_color)
+			prop.roof_color = p.get("roof", prop.roof_color)
+		Kind.PILLAR:
+			prop.height = p.get("h", 96.0)
+			prop.size = FOOTPRINT[Kind.PILLAR]
+		Kind.TREE, Kind.DEAD_TREE, Kind.ROCK, Kind.BARREL:
+			prop.size = FOOTPRINT[prop.kind]
+		Kind.LAMP:
+			prop.glow = p.get("glow", prop.glow)
+		Kind.NPC:
+			prop.tint = p.get("tint", prop.tint)
+	prop.label = p.get("label", "")
+	return prop
+
+static func kind_of(p_name: String) -> Kind:
+	match p_name:
+		"house": return Kind.HOUSE
+		"stall": return Kind.STALL
+		"dead_tree": return Kind.DEAD_TREE
+		"rock": return Kind.ROCK
+		"pillar": return Kind.PILLAR
+		"barrel": return Kind.BARREL
+		"lamp": return Kind.LAMP
+		"npc": return Kind.NPC
+	return Kind.TREE
+
+# ---------------------------------------------------------------- 登记为地形
+## 只有挡路的摆设才登记到碰撞管理器(和 Obstacle 一样)
+func _enter_tree() -> void:
+	if blocking:
+		super._enter_tree()
+
+func _ready() -> void:
+	if blocking:
+		super._ready()
+
+## 占地区域(世界坐标): 以"落脚点 + 偏移"为中心的 size 大小的矩形。Obstacle 的原点在矩形的左上角, 这里的原点在落脚点。
+func footprint() -> Rect2:
+	return Rect2(global_position + footprint_offset - size * 0.5, size)
+
+# ---------------------------------------------------------------- 绘制
+func _draw() -> void:
+	match kind:
+		Kind.HOUSE: _draw_house()
+		Kind.STALL: _draw_stall()
+		Kind.TREE: _draw_tree()
+		Kind.DEAD_TREE: _draw_dead_tree()
+		Kind.ROCK: _draw_rock()
+		Kind.PILLAR: _draw_pillar()
+		Kind.BARREL: _draw_barrel()
+		Kind.LAMP: _draw_lamp()
+		Kind.NPC: _draw_npc()
+
+## 房子: 前墙(木框架 + 门窗) + 人字形的屋顶。原点 = 前墙底边的中点
+func _draw_house() -> void:
+	var left := -width * 0.5
+	# 墙 + 木框架
+	draw_rect(Rect2(left, -height, width, height), wall_color)
+	var beam := wall_color.darkened(0.45)
+	var bays := maxi(2, int(width / 52.0))
+	for i in bays + 1:
+		var x := left + width * float(i) / float(bays)
+		draw_line(Vector2(x, -height), Vector2(x, 0.0), beam, 3.0)
+	draw_line(Vector2(left, -height * 0.5), Vector2(-left, -height * 0.5), beam, 3.0)
+	# 门窗
+	var door := Rect2(-16.0, -58.0, 32.0, 58.0)
+	draw_rect(door, Color("2a1c12"))
+	draw_rect(Rect2(door.position - Vector2(3.0, 3.0), door.size + Vector2(6.0, 3.0)), beam, false, 2.0)
+	for side: float in [-1.0, 1.0]:
+		var wx := side * width * 0.3 - 15.0
+		draw_rect(Rect2(wx, -height + 18.0, 30.0, 24.0), Color("ffd98a"))
+		draw_rect(Rect2(wx, -height + 18.0, 30.0, 24.0), beam, false, 2.0)
+		draw_line(Vector2(wx + 15.0, -height + 18.0), Vector2(wx + 15.0, -height + 42.0), beam, 1.5)
+	# 屋顶: 比墙宽一点的人字形, 屋檐下有一条影子
+	var ridge_y := -height - minf(54.0, width * 0.38)
+	draw_polygon(PackedVector2Array([Vector2(left - 12.0, -height), Vector2(-left + 12.0, -height), Vector2(0.0, ridge_y)]), PackedColorArray([roof_color]))
+	draw_line(Vector2(left - 12.0, -height), Vector2(-left + 12.0, -height), roof_color.darkened(0.35), 6.0)
+	draw_rect(Rect2(left, -height, width, 8.0), Color(0, 0, 0, 0.22))
+
+## 市集摊位: 柜台 + 两根柱子撑着的条纹雨棚。原点 = 柜台前沿底边的中点
+func _draw_stall() -> void:
+	var left := -width * 0.5
+	var top := -80.0
+	for x: float in [left + 4.0, -left - 4.0]:
+		draw_line(Vector2(x, top), Vector2(x, 0.0), Color("4a3826"), 4.0)
+	var stripes := maxi(3, int(width / 20.0))
+	for i in stripes:
+		var x0 := left - 8.0 + (width + 16.0) * float(i) / float(stripes)
+		var x1 := left - 8.0 + (width + 16.0) * float(i + 1) / float(stripes)
+		var colors := PackedColorArray([roof_color if i % 2 == 0 else Color("f2ecdc")])
+		draw_polygon(PackedVector2Array([Vector2(x0, top), Vector2(x1, top), Vector2(x1, top + 18.0), Vector2(x0, top + 22.0)]), colors)
+	# 柜台和货物
+	draw_rect(Rect2(left, -34.0, width, 34.0), wall_color)
+	draw_rect(Rect2(left, -34.0, width, 5.0), wall_color.lightened(0.25))
+	var goods := [Color("e05a4a"), Color("f0c04a"), Color("6ab04a")]
+	for i in 3:
+		draw_circle(Vector2(left + width * (0.25 + 0.25 * float(i)), -38.0), 7.0, goods[i])
+
+func _draw_tree() -> void:
+	_shadow(34.0)
+	draw_rect(Rect2(-6.0, -46.0, 12.0, 46.0), Color("5a3f2a"))
+	var dark := Color("2f6b3a")
+	draw_circle(Vector2(-16.0, -64.0), 24.0, dark)
+	draw_circle(Vector2(16.0, -66.0), 22.0, dark)
+	draw_circle(Vector2(0.0, -86.0), 28.0, dark)
+	draw_circle(Vector2(-7.0, -92.0), 15.0, Color("449553"))
+
+func _draw_dead_tree() -> void:
+	_shadow(22.0)
+	var wood := Color("4a4048")
+	draw_polygon(PackedVector2Array([Vector2(-7.0, 0.0), Vector2(-4.0, -62.0), Vector2(5.0, -72.0), Vector2(7.0, 0.0)]), PackedColorArray([wood]))
+	draw_line(Vector2(-3.0, -42.0), Vector2(-26.0, -72.0), wood, 4.0)
+	draw_line(Vector2(2.0, -54.0), Vector2(24.0, -88.0), wood, 4.0)
+	draw_line(Vector2(-24.0, -68.0), Vector2(-34.0, -82.0), wood, 2.5)
+	draw_line(Vector2(22.0, -84.0), Vector2(30.0, -98.0), wood, 2.5)
+
+func _draw_rock() -> void:
+	_shadow(54.0)
+	var stone := Color("6f7686")
+	draw_polygon(PackedVector2Array([
+		Vector2(-24.0, 0.0), Vector2(-20.0, -18.0), Vector2(-6.0, -30.0), Vector2(12.0, -26.0), Vector2(24.0, -10.0), Vector2(20.0, 0.0),
+	]), PackedColorArray([stone]))
+	draw_polygon(PackedVector2Array([Vector2(-20.0, -18.0), Vector2(-6.0, -30.0), Vector2(12.0, -26.0), Vector2(2.0, -16.0)]), PackedColorArray([stone.lightened(0.18)]))
+
+func _draw_pillar() -> void:
+	_shadow(46.0)
+	var stone := Color("9aa0b0")
+	draw_rect(Rect2(-14.0, -height, 28.0, height - 8.0), stone)
+	for i in 3:
+		var x := -7.0 + 7.0 * float(i)
+		draw_line(Vector2(x, -height + 10.0), Vector2(x, -10.0), stone.darkened(0.18), 2.0)
+	draw_rect(Rect2(-20.0, -height - 10.0, 40.0, 10.0), stone.lightened(0.12))
+	draw_rect(Rect2(-20.0, -8.0, 40.0, 8.0), stone.darkened(0.2))
+
+func _draw_barrel() -> void:
+	_shadow(28.0)
+	draw_rect(Rect2(-11.0, -30.0, 22.0, 30.0), Color("7a5a36"))
+	for y: float in [-24.0, -8.0]:
+		draw_line(Vector2(-11.0, y), Vector2(11.0, y), Color("3a3f4c"), 3.0)
+	_ellipse(Vector2(0.0, -30.0), Vector2(11.0, 4.0), Color("a07a4c"))
+
+func _draw_lamp() -> void:
+	_shadow(16.0)
+	var iron := Color("2c2f3a")
+	draw_line(Vector2(0.0, 0.0), Vector2(0.0, -78.0), iron, 5.0)
+	draw_line(Vector2(-8.0, 0.0), Vector2(8.0, 0.0), iron, 4.0)
+	draw_circle(Vector2(0.0, -84.0), 24.0, Color(glow, 0.16))
+	draw_circle(Vector2(0.0, -84.0), 8.0, glow)
+	draw_arc(Vector2(0.0, -84.0), 11.0, 0.0, TAU, 16, iron, 2.0)
+
+func _draw_npc() -> void:
+	_shadow(30.0)
+	draw_rect(Rect2(-12.0, -42.0, 24.0, 42.0), tint)
+	draw_rect(Rect2(-12.0, -42.0, 24.0, 6.0), tint.darkened(0.3))
+	draw_circle(Vector2(0.0, -52.0), 9.0, Color("f0cfae"))
+	draw_rect(Rect2(-9.0, -61.0, 18.0, 6.0), tint.darkened(0.45))
+	if label != "":
+		var font := ThemeDB.fallback_font
+		draw_string_outline(font, Vector2(-70.0, -72.0), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, Vector2(-70.0, -72.0), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))
+
+## 脚下的椭圆阴影, 让摆设看起来站在地上
+func _shadow(w: float) -> void:
+	_ellipse(Vector2.ZERO, Vector2(w * 0.5, w * 0.2), Color(0, 0, 0, 0.25))
+
+func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := TAU * float(i) / 20.0
+		pts.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
+	draw_colored_polygon(pts, color)

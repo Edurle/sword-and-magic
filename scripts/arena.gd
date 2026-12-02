@@ -12,9 +12,18 @@ extends Node2D
 ## 本节点的 position = 地面区域左上角, size = (宽度, 纵深)。不要对它做旋转 / 缩放。
 ##
 ## 门: 四个方向各有一个门洞, 开在墙的正中, 宽 door_span。有门且没上锁时, 玩家可以走进门洞
-## (脚底最多越过地面边缘 door_recess), 越过 door_trigger 之后由 Dungeon 切换到相邻的房间。
+## (脚底最多越过地面边缘 door_recess), 越过 door_trigger 之后由 exit_dir() 报告出来:
+## 地城里由 Dungeon 切换到相邻的房间, 区域的前门由 Game 用来回到城镇。
+## 城镇的街区之间(街道通到屏幕边)用的是开放的边缘(open_edges): 整条边都能走过去, 不画门洞, 只画一串指向外面的箭头。
+##
+## 放在 Room 里是地牢的石墙; 放在 Place 里(城镇 / 区域)是户外(outdoor): 后面画天空和远山, 不画分格线。
+## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙。
 
 enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
+
+## 户外的远山向两侧最多多画这么宽: 山影多边形的两头要落回地平线, 不多画一截的话相邻两块(同样深的)场地
+## 交界处会各落下一次, 出现一个缺口。只往同样深的场地那边延伸(PlaceMap 设置), 更浅的那边延伸过去会盖住人家的地面。
+const HILLS_BLEED := 64.0
 
 ## 地面尺寸: x = 宽度, y = 纵深
 @export var size := Vector2(1152, 256):
@@ -68,6 +77,13 @@ enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
 		doors_locked = value
 		queue_redraw()
 
+## 开放的边缘(DungeonLayout.Dir): 整条边都能走过去, 不画门洞, 只在边上画一个指向外面的箭头。
+## 城镇的街区之间就是这样相连的(街道一直通到屏幕边)。doors 里也要有这个方向。
+@export var open_edges: Array[int] = []:
+	set(value):
+		open_edges = value
+		queue_redraw()
+
 ## 门洞宽度(沿墙方向)
 @export_range(16.0, 256.0, 1.0, "suffix:px") var door_span := 64.0:
 	set(value):
@@ -104,6 +120,28 @@ enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
 @export var tile_color_b := Color("525868")
 @export var lane_line_color := Color(1, 1, 1, 0.16)
 @export var label_color := Color(1, 1, 1, 0.7)
+## 地台前立面(地面下沿往下的那一块)的上 / 下颜色
+@export var front_top := Color("12141b")
+@export var front_bottom := Color("0b0c11")
+
+@export_group("Outdoor")
+## 户外(城镇 / 区域): 后面画天空和远山, 不画纵深分格线和玩家所在格的高亮。false = 地牢的石墙。
+@export var outdoor := false:
+	set(value):
+		outdoor = value
+		queue_redraw()
+@export var sky_top := Color("4f8fd0")
+@export var sky_horizon := Color("f1dcb8")
+@export var hills_far := Color("a9b8a8")
+@export var hills_near := Color("7c9478")
+## 写在前门门洞里的字(区域的前门写 "TO TOWN"), 空字符串不写
+@export var front_door_label := ""
+## 没有出口的左右边缘上那道矮墙的宽 / 高出地面多少(只在地面上沿看得出来那一段)
+@export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_width := 16.0
+@export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_rise := 10.0
+## 远山向左 / 右多画多宽, 由 PlaceMap 按左右相邻的场地设置(见 HILLS_BLEED)
+var hills_bleed_left := 0.0
+var hills_bleed_right := 0.0
 
 var _last_lane := -1
 
@@ -147,7 +185,7 @@ func _ready() -> void:
 
 ## 玩家所在的格会高亮。地城里有多个房间, 只高亮玩家所在那个房间的场地。
 func _process(_delta: float) -> void:
-	if Engine.is_editor_hint():
+	if Engine.is_editor_hint() or outdoor:
 		return
 	var player: Node2D = get_tree().get_first_node_in_group("player")
 	if player == null or not is_instance_valid(player) or player.get("arena") != self:
@@ -198,6 +236,10 @@ func describe_lanes() -> String:
 func has_door(dir: int) -> bool:
 	return doors.has(dir)
 
+## 这个方向的边缘是不是开放的(整条边都能走, 没有门洞)
+func is_open_edge(dir: int) -> bool:
+	return open_edges.has(dir) and doors.has(dir)
+
 func door_open(dir: int) -> bool:
 	return has_door(dir) and not doors_locked
 
@@ -208,8 +250,14 @@ func door_center(dir: int) -> float:
 		return r.position.y + r.size.y * 0.5
 	return r.position.x + r.size.x * 0.5
 
-## 门洞范围(沿墙方向的世界坐标): x = 一端, y = 另一端
+## 门洞范围(沿墙方向的世界坐标): x = 一端, y = 另一端。
+## 开放的边缘 = 整条边(地面从上沿到下沿 / 从左边到右边)
 func door_range(dir: int) -> Vector2:
+	if is_open_edge(dir):
+		var r := ground_rect()
+		if DungeonLayout.is_horizontal(dir):
+			return Vector2(r.position.y, r.end.y)
+		return Vector2(r.position.x, r.end.x)
 	return Vector2(door_center(dir) - door_span * 0.5, door_center(dir) + door_span * 0.5)
 
 ## 把 coord(左右门用脚底的 y, 上下门用脚底的 x) 限制在门洞范围内, 两端各留 margin
@@ -234,6 +282,20 @@ func door_arrival(dir: int) -> Vector2:
 		DungeonLayout.Dir.UP: return Vector2(c, r.position.y + door_arrive_inset)
 		DungeonLayout.Dir.DOWN: return Vector2(c, r.end.y - door_arrive_inset)
 	return r.get_center()
+
+## 脚底位置是否走出了某个开着的门(越过了地面边缘 door_trigger)。返回方向(DungeonLayout.Dir), 没有返回 -1。
+func exit_dir(feet: Vector2) -> int:
+	var r := ground_rect()
+	var t := door_trigger
+	if feet.x < r.position.x - t and door_open(DungeonLayout.Dir.LEFT):
+		return DungeonLayout.Dir.LEFT
+	if feet.x > r.end.x + t and door_open(DungeonLayout.Dir.RIGHT):
+		return DungeonLayout.Dir.RIGHT
+	if feet.y < r.position.y - t and door_open(DungeonLayout.Dir.UP):
+		return DungeonLayout.Dir.UP
+	if feet.y > r.end.y + t and door_open(DungeonLayout.Dir.DOWN):
+		return DungeonLayout.Dir.DOWN
+	return -1
 
 ## 门洞区域(世界坐标): 从地面边缘向房间外凹进 door_recess, 宽 door_span。调试绘制用。
 func door_zone(dir: int) -> Rect2:
@@ -261,13 +323,20 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var in_editor := Engine.is_editor_hint()
 
-	# 后墙(渐变) + 墙裙: 铺满这个房间在屏幕上的整个区域
+	# 地面以上到屏幕顶上这一块: 地牢是后墙(渐变)+ 墙裙, 户外是天空 + 远山。都铺满这个房间在屏幕上的整个区域
 	if not in_editor:
 		var view := _view_rect_local()
-		_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), Color("2b3040"), Color("171922"))
-		_wall_diamonds(view.position.y, view.position.x, view.end.x)
-		draw_rect(Rect2(view.position.x, -26, view.size.x, 26), Color("1f222d"))
-		draw_line(Vector2(view.position.x, -26), Vector2(view.end.x, -26), Color(1, 1, 1, 0.08), 1.0)
+		if outdoor:
+			# 天空: 顶上深, 靠近地平线(y = 0, 后墙脚)亮; 远处两层山影, 越近颜色越深。
+			# 山影按世界坐标算起伏, 并且往左右同样深的场地里多画一截: 两头落回地平线的地方被接上, 交界处不留缺口
+			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), sky_top, sky_horizon)
+			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 88.0, 430.0, 0.4, hills_far, global_position.x)
+			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 46.0, 290.0, 2.1, hills_near, global_position.x)
+		else:
+			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), Color("2b3040"), Color("171922"))
+			_wall_diamonds(view.position.y, view.position.x, view.end.x)
+			draw_rect(Rect2(view.position.x, -26, view.size.x, 26), Color("1f222d"))
+			draw_line(Vector2(view.position.x, -26), Vector2(view.end.x, -26), Color(1, 1, 1, 0.08), 1.0)
 
 	# 地面: 菱形砖(2:1, 斜 45° 观感)。先铺底色, 只画完整落在区域内的砖,
 	# 所以 size 不是砖尺寸整数倍时, 边缘会留一圈底色而不会越界。
@@ -289,23 +358,24 @@ func _draw() -> void:
 			edge = PackedVector2Array([Vector2(r.end.x - tile_width * 0.5, cy), Vector2(r.end.x, cy - half_h), Vector2(r.end.x, cy + half_h)])
 			draw_polygon(edge, PackedColorArray([_tile_color(row, cols)]))
 
-	# 纵深分格: 隔格加深 + 分隔线 + 格号
-	var count := get_lane_count()
-	for lane in count:
-		var lr := lane_rect(lane)
-		lr.position -= global_position
-		if lane % 2 == 1:
-			draw_rect(lr, Color(0, 0, 0, 0.12))
-		draw_line(lr.position, Vector2(lr.end.x, lr.position.y), lane_line_color, 1.0)
-		var label := "Y%d" % lane
-		draw_string(font, Vector2(-34, lr.position.y + lr.size.y * 0.5 + 6), label, HORIZONTAL_ALIGNMENT_CENTER, 28, 15, label_color)
-		draw_string(font, Vector2(r.end.x + 6, lr.position.y + lr.size.y * 0.5 + 6), label, HORIZONTAL_ALIGNMENT_CENTER, 28, 15, label_color)
+	# 纵深分格: 隔格加深 + 分隔线 + 格号(户外没有怪物, 不画)
+	if not outdoor:
+		var count := get_lane_count()
+		for lane in count:
+			var lr := lane_rect(lane)
+			lr.position -= global_position
+			if lane % 2 == 1:
+				draw_rect(lr, Color(0, 0, 0, 0.12))
+			draw_line(lr.position, Vector2(lr.end.x, lr.position.y), lane_line_color, 1.0)
+			var label := "Y%d" % lane
+			draw_string(font, Vector2(-34, lr.position.y + lr.size.y * 0.5 + 6), label, HORIZONTAL_ALIGNMENT_CENTER, 28, 15, label_color)
+			draw_string(font, Vector2(r.end.x + 6, lr.position.y + lr.size.y * 0.5 + 6), label, HORIZONTAL_ALIGNMENT_CENTER, 28, 15, label_color)
 	draw_line(Vector2(r.position.x, r.end.y), r.end, lane_line_color, 1.0)
 	if in_editor:
 		draw_rect(r, Color(1.0, 0.85, 0.3, 0.8), false, 2.0)
 
 	# 玩家所在格高亮
-	if not in_editor and _last_lane >= 0:
+	if not in_editor and not outdoor and _last_lane >= 0:
 		var hl := lane_rect(_last_lane)
 		hl.position -= global_position
 		draw_rect(hl, highlight_color)
@@ -313,7 +383,7 @@ func _draw() -> void:
 	if not in_editor:
 		# 墙脚线 + 地台前立面
 		draw_line(r.position, Vector2(r.end.x, r.position.y), Color(1, 1, 1, 0.28), 2.0)
-		_gradient_rect(Rect2(r.position.x, r.end.y, r.size.x, 64), Color("12141b"), Color("0b0c11"))
+		_gradient_rect(Rect2(r.position.x, r.end.y, r.size.x, 64), front_top, front_bottom)
 		draw_line(Vector2(r.position.x, r.end.y), r.end, Color(1, 0.85, 0.3, 0.35), 2.0)
 
 	_draw_doors()
@@ -350,11 +420,68 @@ func _wall_diamonds(top: float, left: float, right: float) -> void:
 func _gradient_rect(r: Rect2, top: Color, bottom: Color) -> void:
 	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), PackedColorArray([top, top, bottom, bottom]))
 
+## 户外的远山: 一条起伏的曲线围到后墙脚(y = 0)。
+## amplitude = 最高的地方离后墙脚多高, wavelength = 起伏一轮多宽, phase = 从哪里开始起伏(两层错开)。
+## origin_x = 这块场地在世界里的横向位置: 起伏按世界坐标算, 相邻的两块场地远山接得上
+func _hills(left: float, right: float, amplitude: float, wavelength: float, phase: float, color: Color, origin_x := 0.0) -> void:
+	var pts := PackedVector2Array([Vector2(left, 0.0)])
+	var x := left
+	while x < right:
+		var wx := x + origin_x
+		var ridge := 0.55 + 0.30 * sin(wx / wavelength * TAU + phase) + 0.15 * sin(wx / (wavelength * 0.37) * TAU + phase * 2.0)
+		pts.append(Vector2(x, -amplitude * ridge))
+		x += 16.0
+	pts.append(Vector2(right, 0.0))
+	draw_polygon(pts, PackedColorArray([color]))
+
 # ---------------------------------------------------------------- 绘制: 门
 func _draw_doors() -> void:
 	for dir: int in DungeonLayout.DIRS:
 		if has_door(dir):
-			_draw_door(dir)
+			if is_open_edge(dir):
+				_draw_open_edge(dir)
+			else:
+				_draw_door(dir)
+		elif outdoor and DungeonLayout.is_horizontal(dir):
+			_draw_edge_wall(dir)
+
+## 开放的边缘: 不画门洞, 地面一直铺到屏幕边。边上淡淡的一道亮边, 三个一串指向外面的箭头(靠近边缘的那个淡一些)。
+func _draw_open_edge(dir: int) -> void:
+	var c := size * 0.5
+	var band := 20.0
+	var gap := 11.0
+	var tips: Array[Vector2] = []
+	for i in 3:
+		var d := band + 8.0 + gap * float(i)
+		match dir:
+			DungeonLayout.Dir.LEFT: tips.append(Vector2(d, c.y))
+			DungeonLayout.Dir.RIGHT: tips.append(Vector2(size.x - d, c.y))
+			DungeonLayout.Dir.UP: tips.append(Vector2(c.x, d))
+			_: tips.append(Vector2(c.x, size.y - d))
+		_draw_chevron(tips[i], dir, Color(door_arrow_color, 0.45 + 0.275 * float(i)))
+	match dir:
+		DungeonLayout.Dir.LEFT:
+			draw_rect(Rect2(0.0, 0.0, band, size.y), Color(1, 1, 1, 0.05))
+		DungeonLayout.Dir.RIGHT:
+			draw_rect(Rect2(size.x - band, 0.0, band, size.y), Color(1, 1, 1, 0.05))
+		DungeonLayout.Dir.UP:
+			draw_rect(Rect2(0.0, 0.0, size.x, band), Color(1, 1, 1, 0.05))
+		DungeonLayout.Dir.DOWN:
+			draw_rect(Rect2(0.0, size.y - band, size.x, band), Color(1, 1, 1, 0.05))
+
+## 封闭的左右边缘(没有出口): 贴着屏幕边画一道矮墙。
+## 玩家本来就不能走出地面, 有了它看起来就不是撞上隐形墙。
+func _draw_edge_wall(dir: int) -> void:
+	var w := edge_wall_width
+	if w <= 0.0:
+		return
+	var x := 0.0 if dir == DungeonLayout.Dir.LEFT else size.x - w
+	var body := front_top.lightened(0.55)
+	var h := size.y + edge_wall_rise
+	draw_rect(Rect2(x, -edge_wall_rise, w, h), body)
+	# 墙头(顶面)比墙身亮一点
+	draw_rect(Rect2(x, -edge_wall_rise, w, 5.0), body.lightened(0.25))
+	draw_rect(Rect2(x, -edge_wall_rise, w, h), body.darkened(0.45), false, 1.5)
 
 ## 门洞中心(沿墙方向)换算到局部坐标: 左右门是 y, 上下门是 x
 func _door_center_local(dir: int) -> float:
@@ -390,7 +517,7 @@ func _draw_door(dir: int) -> void:
 		_draw_lock(foot + Vector2(0.0, -height * 0.45))
 	else:
 		_arch(inner, width - 20.0, height - 14.0, door_open_color)
-		_draw_chevron(foot + Vector2(0.0, -height * 0.5), dir)
+		_draw_chevron(foot + Vector2(0.0, -height * 0.5), dir, door_arrow_color)
 	# 门槛: 在地面上标出门洞范围
 	var threshold := Color(1, 1, 1, 0.10)
 	match dir:
@@ -416,8 +543,10 @@ func _draw_front_door(c: float, half: float) -> void:
 		_draw_lock(opening.get_center() + Vector2(0.0, -4.0))
 	else:
 		draw_rect(opening, door_open_color)
-		_draw_chevron(opening.get_center(), DungeonLayout.Dir.DOWN)
+		_draw_chevron(opening.get_center(), DungeonLayout.Dir.DOWN, door_arrow_color)
 	draw_rect(Rect2(c - half, size.y - 22.0, door_span, 22.0), Color(1, 1, 1, 0.10))
+	if front_door_label != "":
+		draw_string(ThemeDB.fallback_font, Vector2(opening.position.x, opening.end.y - 5.0), front_door_label, HORIZONTAL_ALIGNMENT_CENTER, opening.size.x, 12, Color(1, 1, 1, 0.85))
 
 ## 圆顶拱门: foot = 底边中心(局部坐标), width = 宽, height = 从底边往上多高
 func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:
@@ -432,7 +561,7 @@ func _draw_lock(p: Vector2) -> void:
 	draw_arc(Vector2(p.x, p.y - 2.0), 6.0, PI, TAU, 14, gold, 2.5)
 
 ## 开着的门: 一个指向房间外的箭头
-func _draw_chevron(p: Vector2, dir: int) -> void:
+func _draw_chevron(p: Vector2, dir: int, color: Color) -> void:
 	var a: Vector2
 	var b: Vector2
 	var c: Vector2
@@ -453,4 +582,4 @@ func _draw_chevron(p: Vector2, dir: int) -> void:
 			a = p + Vector2(-9, -7)
 			b = p + Vector2(0, 7)
 			c = p + Vector2(9, -7)
-	draw_polyline(PackedVector2Array([a, b, c]), door_arrow_color, 3.0)
+	draw_polyline(PackedVector2Array([a, b, c]), color, 3.0)

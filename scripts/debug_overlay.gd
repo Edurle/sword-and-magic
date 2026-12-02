@@ -4,15 +4,18 @@ extends Node2D
 ##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
 ##   灰色 "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中
-##   玩家所在房间的门洞: 绿色 = 开着, 红色 = 上锁; 门洞里的小横线 / 竖线 = 走到这里切换房间
+##   玩家所在房间 / 场地的门洞(城镇里开放的边缘也是一整条带): 绿色 = 开着, 红色 = 上锁; 门洞里的小横线 / 竖线 = 走到这里切换房间
+##   城镇 / 区域里的传送门: 青色矩形 = 走进来就切换地点的触发区, 青色圆点 = 从别处过来时的落点
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
 const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
 const HITBOX_COLOR := Color(1.0, 0.3, 0.25)
 const MISS_COLOR := Color(0.85, 0.85, 0.9)
 const OBSTACLE_COLOR := Color(1.0, 0.62, 0.2)
+const PORTAL_COLOR := Color(0.3, 0.95, 0.85)
 
 var battle: BattleSpace = null
+var game: Game = null
 
 func _process(_delta: float) -> void:
 	queue_redraw()
@@ -41,8 +44,8 @@ func _draw() -> void:
 		if e.height > 0.5:
 			draw_line(foot, foot + Vector2(0, -e.height), Color(color, 0.8), 1.0)
 			draw_string(font, foot + Vector2(10, -e.height * 0.5), "h=%d" % roundi(e.height), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
-		# 所在的格(按这个实体所在房间的分格算)
-		if e.arena != null:
+		# 所在的格(按这个实体所在房间的分格算; 户外场地没有分格)
+		if e.arena != null and not e.arena.outdoor:
 			var lane: int = e.arena.lane_of(foot.y)
 			draw_string(font, foot + Vector2(8, 14), "L%d" % lane, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
 		# 血条
@@ -70,6 +73,13 @@ func _draw() -> void:
 				# 触发线: 脚底越过它就切换房间
 				var trigger := zone.grow(-arena.door_trigger)
 				draw_rect(trigger, c, false, 1.0)
+	# 城镇 / 区域里当前这块场地上的传送门
+	if game != null and game.place is PlaceMap:
+		for portal in (game.place as PlaceMap).current.portals:
+			var zone := portal.trigger_rect()
+			draw_rect(zone, Color(PORTAL_COLOR, 0.18), true)
+			draw_rect(zone, PORTAL_COLOR, false, 1.5)
+			draw_circle(portal.arrival(), 4.0, PORTAL_COLOR)
 	# 异格未命中的标记
 	for m in battle.lane_misses:
 		var k: float = clampf(m["ttl"] / 0.7, 0.0, 1.0)

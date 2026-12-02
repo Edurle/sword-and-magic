@@ -1,5 +1,5 @@
 extends Node
-## 碰撞规则 + 地城房间系统的自动化测试(无头运行, 不需要窗口):
+## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢)的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -12,6 +12,7 @@ const BOSS := Vector2i(0, -1)
 
 var _checks := 0
 var _failures := 0
+var _test_def: GameData.DungeonDef = null
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -35,12 +36,24 @@ func _release_all() -> void:
 		Input.action_release(action)
 
 # ---------------------------------------------------------------- 场景辅助
-## 生成主场景, 并换成单房间布局(起点房在原点, 所以世界坐标 = 屏幕坐标)
-func _spawn_main() -> Node2D:
+## 测试用的地牢定义: 1 级(怪物不加强), 房间数 / 网格由传进去的布局决定
+func _test_dungeon_def() -> GameData.DungeonDef:
+	if _test_def == null:
+		_test_def = GameData.DungeonDef.new("test", "Test Dungeon", 1, 1)
+	return _test_def
+
+## 生成主场景。黑屏过渡设为 0: 要在加进场景树之前设, Game._ready 开局就会从黑屏渐显
+func _spawn() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
+	(main.get_node("Game") as Game).fade_time = 0.0
 	get_tree().root.add_child(main)
 	await get_tree().process_frame
-	_dungeon(main).build(DungeonLayout.from_cells(SINGLE, START, START))
+	return main
+
+## 生成主场景, 并直接进入一个单房间布局的地牢(起点房在原点, 所以世界坐标 = 屏幕坐标)
+func _spawn_main() -> Node2D:
+	var main := await _spawn()
+	await _game(main).enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
 	await _step(2)
 	return main
 
@@ -49,18 +62,25 @@ func _drop(main: Node2D) -> void:
 	main.queue_free()
 	await get_tree().process_frame
 
+func _game(main: Node2D) -> Game:
+	return main.get_node("Game")
+
+## 当前所在的地牢(不在地城里时为 null)
 func _dungeon(main: Node2D) -> Dungeon:
-	return main.get_node("Dungeon")
+	return _game(main).place as Dungeon
 
 func _room(main: Node2D) -> Room:
 	return _dungeon(main).room
 
 func _player(main: Node2D) -> Player:
-	return _dungeon(main).player
+	return _game(main).player
 
-## 房间内坐标 -> 世界坐标(房间按格子摆在世界里, 不能直接用屏幕坐标)
+## 当前房间 / 场地内坐标 -> 世界坐标(房间按格子摆在世界里, 不能直接用屏幕坐标)
 func _at(main: Node2D, local: Vector2) -> Vector2:
-	return _room(main).to_global(local)
+	var place := _game(main).place
+	if place is PlaceMap:
+		return (place as PlaceMap).current.to_global(local)
+	return (place as Node2D).to_global(local)
 
 ## 在当前房间里放一只怪物(AI 关闭)
 func _spawn_monster(main: Node2D, scene_path: String, local: Vector2) -> Monster:
@@ -106,11 +126,11 @@ const DIR_ACTION := {
 	DungeonLayout.Dir.DOWN: "move_down",
 }
 
-## 把玩家摆到当前房间的 local 处, 朝 dir 方向一直走, 直到开始切换房间(或走满 max_frames 帧)。
-## 返回是否触发了切换。
+## 把玩家摆到当前房间的 local 处, 朝 dir 方向一直走, 直到开始切换(地城里切换房间, 城镇里换街区, 区域里从前门走出去回城;
+## 或走满 max_frames 帧)。返回是否触发了切换。
 func _walk_into_door(main: Node2D, dir: int, local: Vector2, max_frames := 60) -> bool:
-	var d := _dungeon(main)
-	var player := _player(main)
+	var game := _game(main)
+	var player := game.player
 	player.global_position = _at(main, local)
 	player.velocity = Vector2.ZERO
 	var action: String = DIR_ACTION[dir]
@@ -118,11 +138,51 @@ func _walk_into_door(main: Node2D, dir: int, local: Vector2, max_frames := 60) -
 	var started := false
 	for i in max_frames:
 		await _step(1)
-		if d.transitioning:
+		var m := game.place as PlaceMap
+		var d := game.place as Dungeon
+		if game.transitioning or (d != null and d.transitioning) or (m != null and m.transitioning):
 			started = true
 			break
 	Input.action_release(action)
 	return started
+
+## 把玩家摆到 portal 前面, 朝门里一直走, 直到开始切换地点(或走满 max_frames 帧)。返回是否触发了切换。
+func _walk_into_portal(main: Node2D, portal: Portal, max_frames := 60) -> bool:
+	var game := _game(main)
+	var player := game.player
+	player.global_position = Vector2(portal.global_position.x, portal.base_y() + 72.0)
+	player.velocity = Vector2.ZERO
+	Input.action_press("move_up")
+	var started := false
+	for i in max_frames:
+		await _step(1)
+		if game.transitioning:
+			started = true
+			break
+	Input.action_release("move_up")
+	return started
+
+## 等黑屏过渡结束(最多等 max_frames 帧), 再多走 2 帧
+func _settle(main: Node2D, max_frames := 300) -> void:
+	var game := _game(main)
+	for i in max_frames:
+		if not game.transitioning:
+			break
+		await _step(1)
+	await _step(2)
+
+## 按一下某个按键动作(通过输入事件, 走 _unhandled_input), 再走 2 帧
+func _press(action: String) -> void:
+	var down := InputEventAction.new()
+	down.action = action
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _step(1)
+	var up := InputEventAction.new()
+	up.action = action
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _step(1)
 
 ## 房间内容是否摆放合法: 怪物不压障碍, 而且离每个门的进出落点都有距离
 func _content_is_valid(r: Room) -> bool:
@@ -163,6 +223,14 @@ func _run() -> void:
 	await _test_dungeon()
 	print("=== battle registry: a freed room leaves no stale entries ===")
 	await _test_registry()
+	print("=== game flow: town -> area -> dungeon -> back to town ===")
+	await _test_flow()
+	print("=== town with several districts ===")
+	await _test_town()
+	print("=== dungeon level: monsters get stronger with the dungeon's level ===")
+	await _test_monster_level()
+	print("=== leaving a dungeon while dead ===")
+	await _test_dead_return()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -616,6 +684,427 @@ func _test_dungeon() -> void:
 	await _step(30)
 	_check(not d.transitioning and d.cell == START and slime.bounds.position.x >= d.room.arena.ground_rect().position.x - 0.01, "DOOR: monsters cannot pass through an open door (x=%.1f)" % slime.global_position.x)
 	await _drop(main)
+
+# ---------------------------------------------------------------- 场地的内容
+## 城镇 / 区域里一块场地的内容是否摆放合法: 挡路的东西都在地面里, 而且不挡门 / 出口的触发区和落点、开局站的位置。
+## 开放的边缘整条边都能走, 落点沿着整条边都有可能, 所以靠边的一条都要空着。foot = 玩家脚底占地区域的大小
+func _place_is_valid(p: Place, foot: Vector2) -> bool:
+	var ground := p.arena.ground_rect()
+	var obstacles := _obstacles_under(p.world)
+	for ob in obstacles:
+		if not ground.encloses(ob.footprint()):
+			return false
+	# 要保持畅通的位置: 开局站的地方, 每个出口和每扇门的触发区(地面里的那一段)与落点
+	var spots: Array[Rect2] = [Rect2(p.def.spawn - foot * 0.5, foot)]
+	for e in p.def.exits:
+		spots.append(p.arena.door_zone(e.dir).intersection(ground))
+		if p.arena.is_open_edge(e.dir):
+			# 开放的边缘: 从这条边的一端到另一端的落点连成的一条
+			var rg := p.arena.door_range(e.dir)
+			var a := p.arrival_from(e.dir, rg.x + Place.EDGE_MARGIN)
+			var b := p.arrival_from(e.dir, rg.y - Place.EDGE_MARGIN)
+			spots.append(Rect2(a, b - a).abs().grow(foot.x * 0.5))
+		else:
+			spots.append(Rect2(p.arrival_from(e.dir, p.arena.door_center(e.dir)) - foot * 0.5, foot))
+	for portal in p.portals:
+		var zone := portal.trigger_rect()
+		if not ground.encloses(zone):
+			return false
+		spots.append(zone)
+		spots.append(Rect2(portal.arrival() - foot * 0.5, foot))
+	for spot in spots:
+		for ob in obstacles:
+			if spot.intersects(ob.footprint()):
+				return false
+	return true
+
+## 一张地图里所有场地上的挡路的东西
+func _map_obstacles(m: PlaceMap) -> Array:
+	var result: Array = []
+	for p in m.places:
+		result.append_array(_obstacles_under(p.world))
+	return result
+
+## 城镇 / 区域里通往 target_id(区域 / 地牢的 id)的那扇门所在的场地, 没有返回 null
+func _district_of_gate(m: PlaceMap, target_id: String) -> Place:
+	var d := m.def.place_of_portal(target_id)
+	return m.place_at(d.cell) if d != null else null
+
+## world 下面所有挡路的东西(Prop 里只有 blocking 的才算)
+func _obstacles_under(world: Node) -> Array:
+	var result: Array = []
+	for node in world.get_children():
+		var prop := node as Prop
+		if node is Obstacle and (prop == null or prop.blocking):
+			result.append(node)
+	return result
+
+# ---------------------------------------------------------------- 游戏流程: 城镇 -> 区域 -> 地牢
+## 开局在城镇; 城镇后墙脚下的门通向区域; 区域后墙脚下的门通向地牢, 从前门走出去回城;
+## 地牢里 B 回城, 通关后 R 再来一次。
+## 这一段用真实的黑屏过渡(不把 fade_time 设成 0), 顺便检查过渡期间输入是锁着的。
+func _test_flow() -> void:
+	var main: Node2D = load("res://scenes/main.tscn").instantiate()
+	var game := main.get_node("Game") as Game
+	get_tree().root.add_child(main)
+	await get_tree().process_frame
+	var battle: BattleSpace = main.get_node("Battle")
+	var player := game.player
+	var areas := GameData.areas()
+
+	# --- 开局: 城镇的开局街区(街区之间怎么走见 _test_town)
+	var town := game.place as PlaceMap
+	var square := town.current
+	_check(town != null and town.def.is_town and game.area == null, "TOWN: the game starts in town")
+	_check(game.transitioning and player.input_locked, "TOWN: the first screen fades in from black, input locked meanwhile")
+	await _settle(main)
+	_check(not game.transitioning and not player.input_locked and game.place == town, "TOWN: input is unlocked once the fade is over")
+	_check(player.get_parent() == square.world and player.arena == square.arena and player.global_position.distance_to(square.def.spawn) <= 0.01,
+		"TOWN: the player walks around in the start district, at its spawn point")
+	_check(battle.entities.size() == 1 and battle.entities.has(player), "TOWN: no monsters in town, the player is the only entity")
+	_check(battle.obstacles.size() == _map_obstacles(town).size() and battle.obstacles.size() > 0,
+		"TOWN: the houses / trees / fountain of every district are registered as terrain (%d)" % battle.obstacles.size())
+	var districts_ok := true
+	for p in town.places:
+		districts_ok = districts_ok and _place_is_valid(p, player.footprint)
+	_check(districts_ok, "TOWN: in every district nothing blocks a gate, an exit, its landing spot or the spawn point")
+	_check(game.camera.is_current() and game.camera.global_position.distance_to(square.center) < 0.01, "TOWN: the camera is centred on the start district")
+	# 门: 每个区域一扇, 在某个街区的后墙脚下, 触发区贴着后墙
+	var gates_ok := true
+	for a in areas:
+		var district := _district_of_gate(town, a.id)
+		gates_ok = gates_ok and district != null and district.portals.size() == 1
+		if district != null and district.portals.size() == 1:
+			var portal := district.portals[0]
+			var zone := portal.trigger_rect()
+			var top := district.arena.ground_rect().position.y
+			gates_ok = gates_ok and portal.target == Portal.Target.AREA and portal.target_id == a.id and portal.title == a.display_name
+			gates_ok = gates_ok and zone.position.y >= top and zone.end.y <= top + 40.0
+	_check(gates_ok, "TOWN: one gate per area along the back wall of a district, each leading to that area")
+	# 跳到第一个区域的那扇门所在的街区: 站在门前不动不会触发; 城镇里 R / B 没有用
+	var first := areas[0]
+	var gate_district := _district_of_gate(town, first.id)
+	town.jump_to(gate_district.cell)
+	await _step(2)
+	_check(town.cell == gate_district.cell and game.camera.global_position.distance_to(gate_district.center) < 0.01,
+		"TOWN: jump_to moves the player to another district and the camera follows")
+	player.global_position = gate_district.portals[0].arrival()
+	await _step(10)
+	_check(game.place == town and not game.transitioning and town.cell == gate_district.cell, "TOWN: standing in front of a gate does not trigger it")
+	await _press("reset")
+	await _press("back_to_town")
+	await _step(3)
+	_check(game.place == town and not game.transitioning, "TOWN: R / B do nothing outside a dungeon")
+
+	# --- 走进这扇门 -> 第一个区域
+	var went: bool = await _walk_into_portal(main, gate_district.portals[0])
+	_check(went and game.transitioning and player.input_locked and game.place == town, "TRAVEL: walking into a gate starts the transition, input locked while the screen fades out")
+	await _settle(main)
+	var woods := game.place as PlaceMap
+	var field := woods.current
+	_check(woods != null and woods.def.id == first.id and not woods.def.is_town, "AREA: the gate leads to its area")
+	_check(game.area != null and game.area.id == first.id, "AREA: the game remembers which area was entered")
+	_check(not is_instance_valid(town), "AREA: the town is freed")
+	_check(player.get_parent() == field.world and player.arena == field.arena and player.global_position.distance_to(field.front_arrival()) <= 0.01 and not player.input_locked,
+		"AREA: the player arrives at the area's front door, input unlocked")
+	_check(game.camera.global_position.distance_to(field.center) < 0.01, "AREA: the camera is centred on the area")
+	_check(field.arena.ground_rect() == Rect2(0.0, Place.FRONT_Y - 256.0, Place.SIZE.x, 256.0), "AREA: the field is one screen wide, its ground fills the whole width")
+	_check(battle.entities.size() == 1 and _all_alive(battle.obstacles) and battle.obstacles.size() == _map_obstacles(woods).size(),
+		"AREA: nothing from the town is left in the registry (%d obstacles)" % battle.obstacles.size())
+	_check(field.arena.outdoor and field.arena.doors == [DungeonLayout.Dir.DOWN] and field.arena.door_open(DungeonLayout.Dir.DOWN) and not field.arena.is_open_edge(DungeonLayout.Dir.DOWN),
+		"AREA: an outdoor field with an open front door leading back to town")
+	var doorways_ok := field.portals.size() == first.dungeons.size()
+	for i in field.portals.size():
+		var portal := field.portals[i]
+		doorways_ok = doorways_ok and portal.target == Portal.Target.DUNGEON and portal.target_id == first.dungeons[i].id and portal.title == first.dungeons[i].display_name and not portal.cleared
+	_check(doorways_ok, "AREA: one doorway per dungeon of the area, each leading to that dungeon")
+	_check(_place_is_valid(field, player.footprint), "AREA: nothing blocks a doorway, its landing spot or the front door")
+
+	# --- 走进第二个地牢入口 -> 那个地牢
+	var target := first.dungeons[1]
+	went = await _walk_into_portal(main, field.portals[1])
+	_check(went, "DUNGEON: walking into a doorway starts the transition")
+	await _settle(main)
+	var d := _dungeon(main)
+	_check(d != null and d.def == target, "DUNGEON: the doorway leads to its dungeon")
+	_check(d.layout.room_count() == target.room_count and d.layout.is_fully_connected() and d.grid_size == target.grid_size,
+		"DUNGEON: the layout is generated from the dungeon's definition (%d rooms)" % d.layout.room_count())
+	_check(d.player == player and d.camera == game.camera and game.camera.is_current(), "DUNGEON: the dungeon uses the shared player and camera")
+	_check(player.get_parent() == d.room.world and player.arena == d.room.arena and d.cell == d.layout.start_cell, "DUNGEON: the player starts in the dungeon's start room")
+	_check(not is_instance_valid(woods) and battle.entities.size() == d.room.monsters.size() + 1, "DUNGEON: the area is freed, the registry holds the player + the start room's monsters (%d)" % battle.entities.size())
+	_check(game.area != null and game.area.id == first.id and game.current_dungeon == target, "DUNGEON: the game remembers the area and the dungeon")
+	_check(game.camera.global_position.distance_to(d.room.position + Dungeon.ROOM_SIZE * 0.5) < 0.01, "DUNGEON: the camera is centred on the start room")
+
+	# --- 通关: 清掉 Boss 房
+	var won := [0]
+	d.dungeon_cleared.connect(func() -> void: won[0] += 1)
+	d.jump_to(d.layout.boss_cell)
+	await _step(2)
+	_pacify(main)
+	_kill_all(main)
+	await _step(5)
+	_check(won[0] == 1 and game.cleared.has(target.id), "CLEAR: clearing the dungeon records it as cleared")
+
+	# --- R: 再来一次(新的地牢, 同一个定义)
+	var old := d
+	await _press("reset")
+	_check(game.transitioning, "RETRY: R in a dungeon starts a new run")
+	await _settle(main)
+	d = _dungeon(main)
+	_check(d != null and d != old and d.def == target and d.layout.room_count() == target.room_count, "RETRY: R rebuilds the same dungeon from a new layout")
+	_check(not is_instance_valid(old) and battle.entities.size() == d.room.monsters.size() + 1 and _all_alive(battle.entities), "RETRY: the old dungeon is freed and leaves nothing in the registry")
+
+	# --- B: 回城, 站在城镇里通往这个区域的那扇门前(那扇门所在的街区)
+	old = d
+	await _press("back_to_town")
+	_check(game.transitioning, "RETURN: B in a dungeon starts the trip back to town")
+	await _settle(main)
+	town = game.place as PlaceMap
+	var back := town.current
+	_check(town != null and town.def.is_town and town.cell == _district_of_gate(town, first.id).cell,
+		"RETURN: B brings the player back to town, into the district the area's gate is in")
+	_check(not is_instance_valid(old) and _all_alive(battle.entities) and _all_alive(battle.obstacles), "RETURN: the dungeon is freed and leaves nothing in the registry")
+	_check(player.get_parent() == back.world and player.arena == back.arena and player.global_position.distance_to(back.arrival_at_portal(first.id)) <= 0.01,
+		"RETURN: the player stands in front of the gate leading to that area")
+	_check(battle.entities.size() == 1 and battle.obstacles.size() == _map_obstacles(town).size(), "RETURN: only the player and the town's terrain are left")
+	_check(game.camera.global_position.distance_to(back.center) < 0.01 and game.cleared.has(target.id), "RETURN: the camera is centred on that district, the clear record survives")
+	await _step(20)
+	_check(game.place == town and not game.transitioning, "RETURN: standing in front of the gate does not bounce the player back")
+
+	# --- 再进这个区域: 通关过的地牢入口上有标记; 从前门走出去回城
+	await game.enter_area(first.id)
+	await _settle(main)
+	woods = game.place as PlaceMap
+	field = woods.current
+	var marked_ok := field.portals[1].cleared and not field.portals[0].cleared and not field.portals[2].cleared
+	for portal in field.portals:
+		marked_ok = marked_ok and portal.cleared == game.cleared.has(portal.target_id)
+	_check(marked_ok, "AREA: the cleared dungeon's doorway is marked, the others are not")
+	_check(player.global_position.distance_to(field.front_arrival()) <= 0.01, "AREA: entering an area through the API lands the player at its front door too")
+	went = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 520))
+	_check(went and game.transitioning, "FRONT DOOR: walking down the front steps starts the trip back to town")
+	await _settle(main)
+	town = game.place as PlaceMap
+	back = town.current
+	_check(town != null and town.def.is_town and not is_instance_valid(woods) and town.cell == _district_of_gate(town, first.id).cell,
+		"FRONT DOOR: the front door leads back to the gate's district in town")
+	_check(player.global_position.distance_to(back.arrival_at_portal(first.id)) <= 0.01, "FRONT DOOR: the player stands in front of the gate leading to that area")
+	_check(battle.entities.size() == 1 and _all_alive(battle.obstacles), "FRONT DOOR: nothing from the area is left in the registry")
+
+	# --- 其它区域: 门通向自己的地牢, 内容摆放合法
+	var others_ok := true
+	for i in range(1, areas.size()):
+		await game.enter_area(areas[i].id)
+		await _settle(main)
+		var p := game.place as PlaceMap
+		others_ok = others_ok and p != null
+		if p != null:
+			var f := p.current
+			others_ok = others_ok and p.def.id == areas[i].id and game.area.id == areas[i].id and f.portals.size() == areas[i].dungeons.size()
+			for j in f.portals.size():
+				others_ok = others_ok and f.portals[j].target == Portal.Target.DUNGEON and f.portals[j].target_id == areas[i].dungeons[j].id
+			others_ok = others_ok and _place_is_valid(f, player.footprint) and battle.entities.size() == 1
+	_check(others_ok, "AREAS: every area has a doorway for each of its dungeons, laid out legally")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 多街区的城镇
+## 城镇由几个街区组成, 街区之间像地牢的房间一样相通, 但不一定要有门:
+##   - 每块场地正好一屏宽, 纵深各不相同(前沿都在同一高度)
+##   - 走出开放的边缘 -> 换到相邻的街区, 镜头滑过去; 横向保留纵深, 纵向保留横向位置, 新场地更浅时落点夹在它的地面里
+##   - 没有出口的边缘走不出去; 街区一直都在, 换街区不会在登记表里留下东西
+## 黑屏过渡和门通向哪里见 _test_flow, 这一段只管街区之间。
+func _test_town() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var battle: BattleSpace = main.get_node("Battle")
+	var hud := main.get_node("HUD")
+	var town := game.place as PlaceMap
+	var def := GameData.town()
+	var changes: Array = []
+	town.place_changed.connect(func(c: Vector2i, _p: Place) -> void: changes.append(c))
+	var went := false
+
+	# --- 布局: 连通; 每块一屏宽、前沿同高、纵深按定义各不相同; 出口成对
+	_check(town.def == def and def.is_town and def.layout.is_fully_connected(), "DISTRICTS: the town is a connected map of districts (%d)" % def.places.size())
+	_check(town.places.size() == def.places.size() and town.places.size() >= 3, "DISTRICTS: every district of the definition is built")
+	var geometry_ok := true
+	var depths := {}
+	for p in town.places:
+		var r := p.arena.ground_rect()
+		# 前沿按场地局部坐标比(不在第 0 行的场地整体上下错开一屏的整数倍)
+		geometry_ok = geometry_ok and r.size.x == Place.SIZE.x and r.end.y == p.position.y + Place.FRONT_Y and r.size.y == p.def.depth
+		geometry_ok = geometry_ok and p.position == Vector2(p.cell) * Place.SIZE and p.cell == p.def.cell
+		depths[p.def.depth] = true
+	_check(geometry_ok, "DISTRICTS: every district is one screen wide with its front edge at the same height, and as deep as defined")
+	_check(depths.size() >= 2, "DISTRICTS: the districts differ in depth  %s" % [depths.keys()])
+	var exits_ok := true
+	var open_edges := 0
+	for p in town.places:
+		for e in p.def.exits:
+			var n := town.place_at(DungeonLayout.step(p.cell, e.dir))
+			exits_ok = exits_ok and not e.to_town and n != null and n.def.has_exit(DungeonLayout.opposite(e.dir))
+			exits_ok = exits_ok and p.arena.has_door(e.dir) and p.arena.door_open(e.dir) and p.arena.is_open_edge(e.dir) == e.is_open()
+			if n != null:
+				exits_ok = exits_ok and n.arena.is_open_edge(DungeonLayout.opposite(e.dir)) == e.is_open()
+		for dir: int in DungeonLayout.DIRS:
+			if p.arena.is_open_edge(dir):
+				open_edges += 1
+	_check(exits_ok, "DISTRICTS: every exit leads to a neighbour with the matching exit back")
+	_check(open_edges > 0, "DISTRICTS: %d edges are open streets without a doorway" % open_edges)
+	# 远山衔接: 一样深的相邻场地之间互相延伸(镜头滑过去时交界处接得上); 深度不同的不延伸(会盖住对方的地面)
+	var east := town.place_at(DungeonLayout.step(town.cell, DungeonLayout.Dir.RIGHT))
+	var west := town.place_at(DungeonLayout.step(town.cell, DungeonLayout.Dir.LEFT))
+	_check(east.arena.position.y == town.current.arena.position.y and west.arena.position.y > town.current.arena.position.y
+		and town.current.arena.hills_bleed_right == Arena.HILLS_BLEED and east.arena.hills_bleed_left == Arena.HILLS_BLEED
+		and town.current.arena.hills_bleed_left == 0.0 and west.arena.hills_bleed_right == 0.0,
+		"DISTRICTS: the hills run on into the equally deep neighbour, not into the shallower one")
+
+	# --- 开局: 在开局的街区; 登记表里是所有街区的东西
+	var start := town.current
+	_check(town.cell == def.layout.start_cell and start.def.cell == town.cell and town.visited == {town.cell: true}, "START: the player begins in the town's start district")
+	_check(player.get_parent() == start.world and player.arena == start.arena and game.camera.global_position.distance_to(start.center) < 0.01, "START: the player and the camera are in the start district")
+	_check(battle.entities.size() == 1 and battle.obstacles.size() == _map_obstacles(town).size(), "START: all the town's terrain is registered, the player is the only entity")
+	_check(hud.current_subtitle() == "TOWN  ·  " + start.def.display_name, "START: the HUD names the start district")
+
+	# --- 走出右边的开放边缘 -> 右边那个街区: 落点在左边里侧, 纵深保留; 滑动期间锁输入; 旧的街区还在
+	went = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1200, 450))
+	_check(went and east != null and town.transitioning and player.input_locked and town.cell == east.cell and town.current == east,
+		"SLIDE: walking off the open right edge starts the change to the district on the right, input locked meanwhile")
+	_check(east != null and player.get_parent() == east.world and player.arena == east.arena and player.global_position.distance_to(east.to_global(Vector2(72.0, 450.0))) <= 0.01,
+		"SLIDE: the player lands just inside the new district's left edge, at the same depth")
+	var mid_x := game.camera.global_position.x
+	_check(mid_x >= start.center.x - 0.01 and mid_x <= east.center.x, "SLIDE: the camera is on its way to the new district")
+	while town.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+	_check(not town.transitioning and not player.input_locked and game.camera.global_position.distance_to(east.center) < 0.01, "SLIDE: the camera settles on the new district and input is unlocked")
+	_check(changes == [east.cell] and town.visited == {start.cell: true, east.cell: true}, "SLIDE: place_changed fired once, both districts count as visited")
+	_check(is_instance_valid(start) and _all_alive(battle.obstacles) and battle.obstacles.size() == _map_obstacles(town).size(), "SLIDE: the old district stays alive, nothing in the registry went stale")
+	_check(hud.current_subtitle() == "TOWN  ·  " + east.def.display_name, "SLIDE: the HUD names the new district")
+
+	# --- 走回左边 -> 回到开局的街区: 落点在它右边里侧
+	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, 500))
+	_check(went and town.cell == start.cell and player.global_position.distance_to(start.to_global(Vector2(Place.SIZE.x - 72.0, 500.0))) <= 0.01,
+		"BACK: walking off the left edge returns to the start district, just inside its right edge")
+	while town.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+
+	# --- 深度不同: 左边那个街区比广场浅。贴着广场上沿走出去, 落点夹在它的地面里(离上沿 EDGE_MARGIN)
+	var west_top := west.arena.ground_rect().position.y
+	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, start.arena.ground_rect().position.y + 10.0))
+	_check(went and town.cell == west.cell and player.global_position.distance_to(west.to_global(Vector2(Place.SIZE.x - 72.0, west_top + Place.EDGE_MARGIN))) <= 0.01,
+		"DEPTH: arriving in a shallower district, the landing spot is clamped into its ground")
+	while town.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+	_check(west.arena.ground_rect().has_point(player.global_position) and not town.transitioning and not player.input_locked, "DEPTH: the player stands on the shallower district's ground, in control")
+
+	# --- 纵向: 从广场南边的台阶下去 -> 南边的街区, 再从它的北门(拱门)走回来
+	var south := town.place_at(DungeonLayout.step(start.cell, DungeonLayout.Dir.DOWN))
+	town.jump_to(start.cell)
+	await _step(2)
+	went = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 540))
+	_check(went and town.cell == south.cell and south.arena.has_door(DungeonLayout.Dir.UP) and not south.arena.is_open_edge(DungeonLayout.Dir.UP),
+		"STEPS: walking down the front steps leads to the district below, whose way back is a doorway")
+	_check(player.global_position.distance_to(south.arena.ground_rect().position + Vector2(640.0, 72.0)) <= 0.01,
+		"STEPS: the player lands just inside that district's back doorway, at the same lateral position")
+	while town.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+	went = await _walk_into_door(main, DungeonLayout.Dir.UP, Vector2(640, 440))
+	_check(went and town.cell == start.cell and player.global_position.distance_to(start.to_global(Vector2(640.0, Place.FRONT_Y - 72.0))) <= 0.01,
+		"STEPS: walking up through the back doorway returns to the steps of the district above")
+	while town.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+
+	# --- 没有出口的边缘: 在左边的街区朝左走, 走不出地面
+	town.jump_to(west.cell)
+	await _step(2)
+	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, 500))
+	_check(not went and town.cell == west.cell and not town.transitioning and west.arena.ground_rect().has_point(player.global_position),
+		"CLOSED EDGE: an edge without an exit cannot be walked through")
+	await _step(2)
+
+	# --- jump_to: 玩家 / 镜头 / HUD 一起过去
+	var north := town.place_at(start.cell + Vector2i(0, -1))
+	town.jump_to(north.cell)
+	await _step(2)
+	_check(town.cell == north.cell and player.get_parent() == north.world and player.global_position.distance_to(north.spawn_point()) <= 0.01
+		and game.camera.global_position.distance_to(north.center) < 0.01, "JUMP: jump_to moves the player and the camera to a district")
+	_check(town.visited.has(north.cell) and hud.current_subtitle() == "TOWN  ·  " + north.def.display_name, "JUMP: the district counts as visited, the HUD follows")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 地牢的等级
+## 地牢定义里的推荐等级会加强房间里的怪物; 1 级的地牢和原来一样。
+func _test_monster_level() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	await game.enter_dungeon(GameData.DungeonDef.new("t1", "Lv1", 1, 9, Vector2i(4, 4)), DungeonLayout.from_cells(CROSS, START, BOSS))
+	var weak := await _monsters_of_a_room(main)
+	var weak_ok := not weak.is_empty()
+	for m in weak:
+		weak_ok = weak_ok and (m.max_hp == 30 or m.max_hp == 100 or m.max_hp == 320) and (m.attack.damage == 6 or m.attack.damage == 18 or m.attack.damage == 24)
+	_check(weak_ok, "LEVEL: a Lv.1 dungeon keeps the monsters' base stats")
+	await game.enter_dungeon(GameData.DungeonDef.new("t5", "Lv5", 5, 9, Vector2i(4, 4)), DungeonLayout.from_cells(CROSS, START, BOSS))
+	var strong := await _monsters_of_a_room(main)
+	var strong_ok := not strong.is_empty()
+	var sample := ""
+	for m in strong:
+		strong_ok = strong_ok and m.max_hp >= 60 and m.attack.damage >= 10
+		sample += "%s hp %d dmg %d; " % [m.display_name, m.max_hp, m.attack.damage]
+	_check(strong_ok, "LEVEL: a Lv.5 dungeon doubles the monsters' HP and raises their damage  [%s]" % sample)
+	# 场景里的原数据没有被改
+	var fresh: Monster = load("res://scenes/slime.tscn").instantiate()
+	var base_ok: bool = fresh.max_hp == 30 and fresh.attack.damage == 6
+	fresh.free()
+	_check(base_ok, "LEVEL: the monster scenes' own data is untouched")
+	await _drop(main)
+
+## 找当前地牢里第一个有怪物的房间(跳过去), 返回房间里的怪物
+func _monsters_of_a_room(main: Node2D) -> Array[Monster]:
+	var d := _dungeon(main)
+	for c in d.layout.cells:
+		if c == d.layout.start_cell:
+			continue
+		d.jump_to(c)
+		await _step(2)
+		if d.room.live_monster_count() > 0:
+			return d.room.monsters
+	var none: Array[Monster] = []
+	return none
+
+# ---------------------------------------------------------------- 死着换地点
+## 死在地牢里的时候换地点(再来一次 / 回城): 过来时立刻满血复活;
+## 1.6 秒之后原本的"在进入房间的位置复活"不会再触发一次(不会把玩家拽回去)。
+func _test_dead_return() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	# 死了 -> 再来一次: 在新地牢的起点房里复活
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	player.die()
+	await _step(5)
+	_check(player.is_dead(), "DEAD RETURN: the player dies in the dungeon")
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	_check(not player.is_dead() and player.hp == player.max_hp and player.global_position.distance_to(_at(main, Vector2(640, 464))) <= 0.01,
+		"DEAD RETURN: starting a new run revives the player in its start room")
+	player.global_position = _at(main, Vector2(400, 416))
+	await _step(110)
+	_check(not player.is_dead() and player.global_position.distance_to(_at(main, Vector2(400, 416))) <= 0.01,
+		"DEAD RETURN: the delayed respawn does not fire a second time (the player is not pulled back)")
+	# 死了 -> 回城
+	player.die()
+	await _step(5)
+	await game.enter_town()
+	var town := game.place as PlaceMap
+	_check(town != null and not player.is_dead() and player.hp == player.max_hp and player.get_parent() == town.current.world, "DEAD RETURN: arriving in town revives the player")
+	await _step(110)
+	_check(not player.is_dead() and game.place == town, "DEAD RETURN: nothing else happens afterwards")
+	await _drop(main)
+
 # ---------------------------------------------------------------- 碰撞管理器的登记表
 ## 换房间时旧房间整个被释放。BattleSpace 的实体 / 障碍列表里不能留下已经释放的节点:
 ## 调试绘制和地形查询都直接遍历这两个列表, 碰到已释放的节点在编辑器里报错, 脱离编辑器运行时直接崩溃。

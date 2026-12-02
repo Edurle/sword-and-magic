@@ -1,0 +1,16 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/place_map.tscn" id="3_map"]
+[ext_resource type="PackedScene" path="res://scenes/dungeon.tscn" id="4_dungeon"]
+
+[node name="Game" type="Node2D"]
+script = ExtResource("1_game")
+map_scene = ExtResource("3_map")
+dungeon_scene = ExtResource("4_dungeon")
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(640, 360)
+
+[node name="Player" parent="." instance=ExtResource("2_player")]

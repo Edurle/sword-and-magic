@@ -1,11 +1,7 @@
-[gd_scene load_steps=10 format=3 uid="uid://dre3aj30wcqg0"]
+[gd_scene load_steps=6 format=3 uid="uid://dre3aj30wcqg0"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
-[ext_resource type="Script" path="res://scripts/dungeon.gd" id="2_dungeon"]
-[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="3_player"]
-[ext_resource type="PackedScene" path="res://scenes/room.tscn" id="4_room"]
-[ext_resource type="PackedScene" path="res://scenes/slime.tscn" id="5_slime"]
-[ext_resource type="PackedScene" path="res://scenes/ogre.tscn" id="6_ogre"]
+[ext_resource type="PackedScene" path="res://scenes/game.tscn" id="2_game"]
 [ext_resource type="Script" path="res://scripts/debug_overlay.gd" id="7_overlay"]
 [ext_resource type="Script" path="res://scripts/battle_space.gd" id="8_battle"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="9_hud"]
@@ -13,16 +9,7 @@
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
 
-[node name="Dungeon" type="Node2D" parent="."]
-script = ExtResource("2_dungeon")
-room_scene = ExtResource("4_room")
-slime_scene = ExtResource("5_slime")
-ogre_scene = ExtResource("6_ogre")
-
-[node name="Camera" type="Camera2D" parent="Dungeon"]
-position = Vector2(640, 360)
-
-[node name="Player" parent="Dungeon" instance=ExtResource("3_player")]
+[node name="Game" parent="." instance=ExtResource("2_game")]
 
 [node name="FX" type="Node2D" parent="."]
 

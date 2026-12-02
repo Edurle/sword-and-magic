@@ -1,11 +1,18 @@
 extends CanvasLayer
-## HUD: 左上操作说明, 右上实时状态 + 地城小地图, 底部规则说明, 房间清空 / 通关时屏幕中央的横幅。
+## HUD: 左上角是当前地点的说明(城镇 / 区域 / 地牢各不相同), 右上角实时状态(在地城里还有小地图),
+## 底部的命中规则说明只在在地城里显示; 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
+## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
+
+const HINT := Color("9aa6bf")
+const KEY := Color("ffd96a")
+const TEXT := Color("e1e6f0")
 
 var battle: BattleSpace = null
+var game: Game = null
 var player: Player = null
 var dungeon: Dungeon = null:
 	set(value):
-		if dungeon != null and dungeon.room_cleared.is_connected(_on_room_cleared):
+		if dungeon != null and is_instance_valid(dungeon) and dungeon.room_cleared.is_connected(_on_room_cleared):
 			dungeon.room_cleared.disconnect(_on_room_cleared)
 			dungeon.dungeon_cleared.disconnect(_on_dungeon_cleared)
 		dungeon = value
@@ -21,6 +28,12 @@ var _hp_fill: ColorRect
 var _minimap: Minimap
 var _banner: Label
 var _banner_tween: Tween
+var _help: VBoxContainer
+var _stats: VBoxContainer
+var _dungeon_column: VBoxContainer
+var _rule: PanelContainer
+## 当前所在的城镇 / 区域(PlaceMap), 用来跟着换街区改说明; 在地城里为 null
+var _map: PlaceMap = null
 
 func _ready() -> void:
 	_root = Control.new()
@@ -35,18 +48,19 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if battle == null or player == null or not is_instance_valid(player):
 		return
-	var arena := player.arena
-	if arena == null:
+	_set_label("hp", "%d / %d" % [maxi(player.hp, 0), player.max_hp])
+	_hp_fill.size.x = 200.0 * clampf(float(player.hp) / player.max_hp, 0.0, 1.0)
+	# 分格 / 命中 / 房间的信息只有在地城里才有意义
+	if dungeon == null or player.arena == null:
 		return
+	var arena := player.arena
 	_set_label("lane", "Lane   Y%d / %d" % [arena.lane_of(player.global_position.y), arena.get_lane_count()])
 	_set_label("lanes", arena.describe_lanes())
 	_set_label("height", "Height above ground   %d px %s" % [roundi(player.height), "(airborne)" if player.is_airborne() else "(grounded)"])
 	_set_label("hits", "Hits dealt  %d      taken  %d" % [battle.hits_dealt, battle.hits_taken])
 	_set_label("miss", "Attacks passed through other lanes  %d" % [battle.lane_miss_count])
 	_set_label("toggles", "Debug draw %s" % ("ON" if battle.debug_draw else "OFF"))
-	_set_label("hp", "%d / %d" % [maxi(player.hp, 0), player.max_hp])
-	_hp_fill.size.x = 200.0 * clampf(float(player.hp) / player.max_hp, 0.0, 1.0)
-	if dungeon != null and dungeon.layout != null and dungeon.room != null:
+	if dungeon.layout != null and dungeon.room != null:
 		_set_label("room", "Room  (%d, %d)      seed  %d" % [dungeon.cell.x, dungeon.cell.y, dungeon.layout.rng_seed])
 		_set_label("explored", "Explored  %d / %d" % [dungeon.visited.size(), dungeon.layout.room_count()])
 		_set_label("monsters", "Monsters  %d      doors  %s" % [dungeon.room.live_monster_count(), "OPEN" if dungeon.cleared.has(dungeon.cell) else "LOCKED"])
@@ -55,7 +69,79 @@ func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
 		_labels[key].text = text
 
-## 房间清空 / 通关的横幅。duration > 0 时显示这么久后淡出, 否则一直显示到下一次调用。
+## 接上游戏流程: 之后 HUD 跟着 Game 切换地点(城镇 / 区域 / 地牢)换内容
+func bind_game(p_game: Game) -> void:
+	game = p_game
+	player = game.player
+	game.place_changed.connect(_on_place_changed)
+	# 开始切换地点时收掉横幅, 免得和黑屏上的地名叠在一起
+	game.transition_started.connect(hide_banner)
+	_on_place_changed(game.place)
+
+## 换了地点: 左上角的说明重写, 只有地城里才用得到的东西(分格统计, 小地图, 命中规则)按需显示。
+## 进城 / 进区域时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
+func _on_place_changed(place: Node) -> void:
+	dungeon = place as Dungeon
+	var in_dungeon := dungeon != null
+	_stats.visible = in_dungeon
+	_dungeon_column.visible = in_dungeon
+	_rule.visible = in_dungeon
+	if in_dungeon:
+		var title := "DUNGEON" if dungeon.def == null else dungeon.def.display_name.to_upper()
+		var sub := "" if dungeon.def == null else dungeon.def.describe()
+		_set_help(title, sub, [
+			["Move        WASD / Arrows        X = left/right,  Y = depth", TEXT],
+			["Jump         Space        Attack     J        (air attack: J while jumping)", TEXT],
+			["Doors       walk into an open door to change room", HINT],
+			["                 locked until the room is cleared", HINT],
+			["R  play again (new layout)        B  back to town", KEY],
+			["F1  debug draw", KEY],
+		])
+		hide_banner()
+		return
+	var m := place as PlaceMap
+	if m == null or m.def == null:
+		return
+	if _map != null and is_instance_valid(_map) and _map.place_changed.is_connected(_on_district_changed):
+		_map.place_changed.disconnect(_on_district_changed)
+	_map = m
+	m.place_changed.connect(_on_district_changed)
+	var def := m.def
+	# 城镇 / 区域: 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 196)
+	if def.is_town:
+		_set_help(def.display_name.to_upper(), _district_text(m.current), [
+			["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
+			["Travel     walk off the edge of the street  ->  next district", HINT],
+			["                 gates along the back wall lead out of town", HINT],
+			["F1  debug draw", KEY],
+		])
+		show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
+	else:
+		_set_help(def.display_name.to_upper(), def.subtitle, [
+			["Move        WASD / Arrows        Jump  Space        Attack  J", TEXT],
+			["Enter a dungeon     walk into one of the doorways along the back wall", HINT],
+			["Back to town         walk down the steps at the front door", HINT],
+			["F1  debug draw", KEY],
+		])
+		show_banner(def.display_name.to_upper(), Color("9fe36a"), 2.2)
+
+## 说明里名字下面的一行: 城镇里写当前街区的名字, 区域里写地图的说明
+func _district_text(place: Place) -> String:
+	if place == null or place.def == null:
+		return ""
+	return "TOWN  ·  " + place.def.display_name
+
+## 说明里名字下面那一行现在显示的是什么(测试用)
+func current_subtitle() -> String:
+	return _labels["sub"].text if _labels.has("sub") else ""
+
+## 在城镇里换了一个街区: 说明里那行街区名跟着改, 屏幕中央报一下新街区的名字
+func _on_district_changed(_cell: Vector2i, place: Place) -> void:
+	_set_label("sub", _district_text(place))
+	if place != null and place.def != null:
+		show_banner(place.def.display_name.to_upper(), Color("c8d0e0"), 1.6)
+
+## 房间清空 / 通关 / 地点名称的横幅。duration > 0 时显示这么久后淡出, 否则一直显示到下一次调用。
 func show_banner(text: String, color := Color("ffd96a"), duration := 0.0) -> void:
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
@@ -77,23 +163,23 @@ func _on_room_cleared(_cell: Vector2i, r: Room) -> void:
 		show_banner("ROOM CLEARED   ·   doors open", Color("9fe36a"), 1.8)
 
 func _on_dungeon_cleared() -> void:
-	show_banner("DUNGEON CLEAR   ·   press R for a new layout", Color("ffd96a"))
+	show_banner("DUNGEON CLEAR   ·   R  play again        B  back to town", Color("ffd96a"))
 
 # ---------------------------------------------------------------- 构建
 func _build_help() -> void:
-	var box := _panel(false, 480)
-	_title(box, "LANE × SPRITE-BBOX   COLLISION DEMO")
-	_label(box, "", "Y axis (depth) split into lanes  ·  collider = sprite bounding box  ·  configure on the Arena node", Color("9aa6bf"))
-	_spacer(box, 10)
-	_label(box, "", "Move        WASD / Arrows        X = left/right,  Y = depth")
-	_label(box, "", "Jump         Space")
-	_label(box, "", "Attack     J        (air attack: J while jumping)")
-	_spacer(box, 10)
-	_label(box, "", "Doors       walk into an open door to change room  ·  locked until the room is cleared", Color("9aa6bf"))
-	_spacer(box, 6)
-	_label(box, "", "F1  debug draw        R  new dungeon", Color("ffd96a"))
+	_help = _panel(false, 480)
 
-## 右上角一整块面板: 左列是玩家状态, 右列是小地图。
+## 重写左上角的说明: 标题, 灰色的一行说明(之后可以用 _set_label("sub", ...) 改), 然后是若干行 [文字, 颜色]
+func _set_help(title: String, sub: String, lines: Array) -> void:
+	for child in _help.get_children():
+		child.queue_free()
+	_title(_help, title)
+	_label(_help, "sub", sub, HINT)
+	_spacer(_help, 8)
+	for line: Array in lines:
+		_label(_help, "", line[0], line[1])
+
+## 右上角一整块面板: 左列是玩家状态, 右列是小地图(只在地城里显示)。
 ## 整体高度控制在地面(y = 336)以上, 不挡场地。
 const STATUS_WIDTH := 544.0
 
@@ -133,21 +219,25 @@ func _build_status() -> void:
 	bg.add_child(_hp_fill)
 	hp_row.add_child(bg)
 	_label(hp_row, "hp", "100 / 100")
-	_spacer(left, 8)
-	_label(left, "lane", "Lane   Y0 / 8", Color("ffd96a"), 22)
-	_label(left, "lanes", "", Color("9aa6bf"), 12)
-	_label(left, "height", "Height above ground   0 px")
-	_spacer(left, 8)
-	_label(left, "hits", "Hits dealt  0      taken  0")
-	_label(left, "miss", "Attacks passed through other lanes  0", Color("a0a8bb"))
-	_label(left, "toggles", "Debug draw ON", Color("a0a8bb"))
+	# 分格 / 命中统计: 只有在地城里才显示
+	_stats = VBoxContainer.new()
+	_stats.add_theme_constant_override("separation", 3)
+	left.add_child(_stats)
+	_spacer(_stats, 8)
+	_label(_stats, "lane", "Lane   Y0 / 8", Color("ffd96a"), 22)
+	_label(_stats, "lanes", "", HINT, 12)
+	_label(_stats, "height", "Height above ground   0 px")
+	_spacer(_stats, 8)
+	_label(_stats, "hits", "Hits dealt  0      taken  0")
+	_label(_stats, "miss", "Attacks passed through other lanes  0", Color("a0a8bb"))
+	_label(_stats, "toggles", "Debug draw ON", Color("a0a8bb"))
 
-	# 右列: 地城小地图
+	# 右列: 地城小地图, 只在地城里显示
+	_dungeon_column = right
 	_title(right, "DUNGEON")
 	var map_box := CenterContainer.new()
 	_minimap = Minimap.new()
 	_minimap.custom_minimum_size = Vector2(220, 150)
-	_minimap.dungeon = dungeon
 	map_box.add_child(_minimap)
 	right.add_child(map_box)
 	_label(right, "room", "Room  (0, 0)", Color("ffd96a"))
@@ -168,6 +258,7 @@ func _build_rule() -> void:
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(panel)
+	_rule = panel
 	var label := Label.new()
 	label.text = "Hit rule:   SAME Y-LANE   AND   sprite bbox overlap          ·          jumping raises the bbox, so low attacks miss          ·          characters never block each other, only terrain does"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -178,7 +269,6 @@ func _build_rule() -> void:
 func _build_banner() -> void:
 	_banner = Label.new()
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner.add_theme_font_size_override("font_size", 36)
 	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	_banner.add_theme_constant_override("outline_size", 8)
 	_banner.anchor_left = 0.5
@@ -227,7 +317,7 @@ func _panel_style() -> StyleBoxFlat:
 func _title(parent: VBoxContainer, text: String) -> void:
 	_label(parent, "", text, Color("ffd96a"), 18)
 
-func _label(parent: Container, key: String, text: String, color := Color("e1e6f0"), size := 14) -> Label:
+func _label(parent: Container, key: String, text: String, color := TEXT, size := 14) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", size)

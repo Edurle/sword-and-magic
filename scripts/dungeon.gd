@@ -8,7 +8,8 @@ extends Node2D
 ##   - 走进门洞(脚底越过地面边缘 Arena.door_trigger)后切换到相邻的房间, 玩家出现在对面的门里
 ##   - 清空过的房间再进去保持清空; 清空 Boss 房 = 通关
 ##
-## 玩家节点放在本节点下面, 进房间时会被挪进房间的 World 里(参与 Y 排序)。
+## 玩家节点由 Game 指定(这个地牢进入场景树之前), 进房间时会被挪进房间的 World 里(参与 Y 排序)。
+## 城镇 / 区域 / 地牢共用同一个玩家和同一个镜头, 都归 Game 管; 离开地牢时 Game 把整个地牢释放掉。
 
 signal room_entered(cell: Vector2i, room: Room)
 signal room_cleared(cell: Vector2i, room: Room)
@@ -28,8 +29,14 @@ const ROOM_SIZE := Vector2(1280, 720)
 @export var slime_scene: PackedScene
 @export var ogre_scene: PackedScene
 
-@onready var camera: Camera2D = $Camera
-@onready var player: Player = $Player
+## 以下几项在进入场景树之前由 Game 设置
+## 玩家和镜头(Game 的)
+var player: Player = null
+var camera: Camera2D = null
+## 这个地牢的定义(名字, 等级 ...); 单独测试布局时可以没有
+var def: GameData.DungeonDef = null
+## 进入场景树时先按它布置; null = 按 room_count / grid_size / rng_seed 随机生成
+var initial_layout: DungeonLayout = null
 
 var layout: DungeonLayout
 ## 当前房间(切换过程中已经指向新房间)
@@ -50,7 +57,7 @@ var _run_id := 0
 
 func _ready() -> void:
 	camera.make_current()
-	build(DungeonLayout.generate(room_count, grid_size, rng_seed if rng_seed != 0 else randi()))
+	build(initial_layout if initial_layout != null else DungeonLayout.generate(room_count, grid_size, rng_seed if rng_seed != 0 else randi()))
 
 func _physics_process(_delta: float) -> void:
 	if room == null or transitioning:
@@ -103,22 +110,9 @@ func jump_to(c: Vector2i) -> void:
 	room_entered.emit(cell, room)
 
 # ---------------------------------------------------------------- 切换房间
-## 玩家的脚底是否走进了某个门洞(越过了地面边缘 door_trigger)。返回方向, 没有返回 -1。
+## 玩家是否走进了某个开着的门(脚底越过了地面边缘的触发线)。返回方向, 没有返回 -1。
 func _exit_dir() -> int:
-	# 只认有门且没上锁的方向
-	var p := player.global_position
-	var arena := room.arena
-	var r := arena.ground_rect()
-	var t := arena.door_trigger
-	if p.x < r.position.x - t and arena.door_open(DungeonLayout.Dir.LEFT):
-		return DungeonLayout.Dir.LEFT
-	if p.x > r.end.x + t and arena.door_open(DungeonLayout.Dir.RIGHT):
-		return DungeonLayout.Dir.RIGHT
-	if p.y < r.position.y - t and arena.door_open(DungeonLayout.Dir.UP):
-		return DungeonLayout.Dir.UP
-	if p.y > r.end.y + t and arena.door_open(DungeonLayout.Dir.DOWN):
-		return DungeonLayout.Dir.DOWN
-	return -1
+	return room.arena.exit_dir(player.global_position)
 
 func _travel(dir: int) -> void:
 	if transitioning or not room.arena.door_open(dir):
@@ -181,6 +175,8 @@ func _build_room(c: Vector2i) -> Room:
 	r.position = Vector2(c) * ROOM_SIZE
 	r.slime_scene = slime_scene
 	r.ogre_scene = ogre_scene
+	# 怪物按这个地牢的推荐等级变强
+	r.level = def.level if def != null else 1
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
 	return r

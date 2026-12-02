@@ -8,6 +8,7 @@ extends Node2D
 ##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
 ##   - 障碍每块纵深 <= 56, 每个房间最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
 ##   - 离起点房越远怪物越强(史莱姆 -> 史莱姆 + 食人魔), Boss 房固定一个 Boss
+##   - 整个房间按地牢的推荐等级加强: 每高一级, 怪物的生命 +25%, 攻击 +15%
 
 ## 每个房间最多几块障碍
 const MAX_OBSTACLES := 2
@@ -15,12 +16,17 @@ const MAX_OBSTACLES := 2
 const MAX_BLOCK_DEPTH := 56.0
 ## 怪物出生点离每个门的进出落点至少多远
 const SPAWN_CLEARANCE := 170.0
+## 怪物每高一级, 生命 / 攻击各加多少(等级来自地牢的定义 DungeonDef.level)
+const HP_PER_LEVEL := 0.25
+const DAMAGE_PER_LEVEL := 0.15
 
 @onready var arena: Arena = $Arena
 @onready var world: Node2D = $World
 
 var layout: DungeonLayout
 var cell := Vector2i.ZERO
+## 怪物等级, 由 Dungeon 在 build() 之前设置
+var level := 1
 var monsters: Array[Monster] = []
 ## 怪物场景, 由 Dungeon 在 add_child 之前设置
 var slime_scene: PackedScene
@@ -106,6 +112,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		var m: Monster = scene.instantiate()
 		if kind == "boss":
 			_make_boss(m)
+		_scale_monster(m)
 		m.position = _pick_point(rng, r, m.footprint, blocks, entries, placed)
 		m.arena = arena
 		world.add_child(m)
@@ -126,6 +133,12 @@ func _make_boss(m: Monster) -> void:
 	m.attack.knockback = 380.0
 	m.attack.launch = 460.0
 	m.attack.box = Rect2(m.attack.box.position * 1.25, m.attack.box.size * 1.25)
+
+## 按这个地牢的等级加强怪物。攻击数据先复制一份再改, 不影响场景里的原数据。
+func _scale_monster(m: Monster) -> void:
+	m.max_hp = roundi(m.max_hp * (1.0 + HP_PER_LEVEL * float(level - 1)))
+	m.attack = m.attack.duplicate()
+	m.attack.damage = roundi(m.attack.damage * (1.0 + DAMAGE_PER_LEVEL * float(level - 1)))
 
 ## 门内侧不准放东西的区域(房间局部坐标): 进出的落点周围要留空
 func _door_keep_out(dir: int, r: Rect2) -> Rect2:
