@@ -1,5 +1,5 @@
 extends Node
-## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢)的自动化测试(无头运行, 不需要窗口):
+## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢) + 道具 / 物品栏 / 纸娃娃的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -13,6 +13,8 @@ const BOSS := Vector2i(0, -1)
 var _checks := 0
 var _failures := 0
 var _test_def: GameData.DungeonDef = null
+## 物品栏窗口(右下角)外面的一个点: 左上角说明面板的下面
+const OUTSIDE := Vector2(400.0, 250.0)
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -171,6 +173,58 @@ func _settle(main: Node2D, max_frames := 300) -> void:
 		await _step(1)
 	await _step(2)
 
+## attacker 用 def 打 target 一下, target 实际掉多少 HP(攻击力放大、防御减免都算进去)
+func _damage(attacker: Entity, target: Entity, def: AttackDef) -> int:
+	return target.damage_taken(Hitbox.new(attacker, def))
+
+## 界面坐标 -> 窗口坐标。输入事件按窗口坐标发, 进到视口时会被拉伸变换(无头运行时窗口很小, 倍率很大)
+func _to_window(pos: Vector2) -> Vector2:
+	return get_viewport().get_final_transform() * pos
+
+## 把鼠标挪到界面坐标 pos 处。鼠标移动事件是攒到下一帧开头才发出去的, 而 process_frame 信号在那一步的 _process 之前发出,
+## 所以要等两帧: 第二帧的信号时, 跟着鼠标走的东西(手里的物品 / 提示框)已经按新位置更新过了
+func _mouse_move(pos: Vector2) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+## 按下鼠标(button, 可带 Shift), 不松开
+func _mouse_down(pos: Vector2, button := MOUSE_BUTTON_LEFT, shift := false) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_index = button
+	ev.pressed = true
+	ev.shift_pressed = shift
+	ev.button_mask = MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+
+func _mouse_up(pos: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_index = button
+	ev.pressed = false
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+
+## 在界面坐标 pos 处点一下鼠标(可带 Shift)
+func _mouse_click(pos: Vector2, button := MOUSE_BUTTON_LEFT, shift := false) -> void:
+	await _mouse_move(pos)
+	await _mouse_down(pos, button, shift)
+	await _mouse_up(pos, button)
+
+## 从 from 按下、拖到 to 松开
+func _mouse_drag(from: Vector2, to: Vector2) -> void:
+	await _mouse_move(from)
+	await _mouse_down(from)
+	await _mouse_move(to)
+	await _mouse_up(to)
+
 ## 按一下某个按键动作(通过输入事件, 走 _unhandled_input), 再走 2 帧
 func _press(action: String) -> void:
 	var down := InputEventAction.new()
@@ -231,6 +285,11 @@ func _run() -> void:
 	await _test_monster_level()
 	print("=== leaving a dungeon while dead ===")
 	await _test_dead_return()
+	print("=== items: config, inventory rules, gear and consumables, the inventory UI ===")
+	await _test_items_config()
+	await _test_inventory()
+	await _test_items_player()
+	await _test_item_ui()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -439,7 +498,7 @@ func _test_hit_rule() -> void:
 	await _step(1)
 	Input.action_release("attack")
 	await _step(30)
-	_check(slime.hp == hp0 - player.ground_slash.damage, "SAME LANE: slash hits the slime (hp %d -> %d)" % [hp0, slime.hp])
+	_check(slime.hp == hp0 - _damage(player, slime, player.ground_slash), "SAME LANE: slash hits the slime (hp %d -> %d)" % [hp0, slime.hp])
 	_check(battle.hits_dealt == 1, "hit counted once")
 	await _step(30)
 	slime.hp = hp0
@@ -488,7 +547,7 @@ func _test_jump() -> void:
 	slime.facing = -1
 	slime.start_attack(slime.attack)
 	await _step(30)
-	_check(player.hp == hp0 - slime.attack.damage, "LOW ATTACK hits a grounded player (hp=%d)" % player.hp)
+	_check(player.hp == hp0 - _damage(slime, player, slime.attack), "LOW ATTACK hits a grounded player (hp=%d)" % player.hp)
 	# 食人魔的高位攻击: 跳起来也躲不掉
 	player.hp = hp0
 	player.knockback = Vector2.ZERO
@@ -505,7 +564,7 @@ func _test_jump() -> void:
 	ogre.start_attack(ogre.attack)
 	await _step(22)
 	_check(player.is_airborne(), "player is still in the air when the smash lands (height=%.0f)" % player.height)
-	_check(player.hp == hp0 - ogre.attack.damage, "TALL ATTACK still hits an airborne player (hp=%d)" % player.hp)
+	_check(player.hp == hp0 - _damage(ogre, player, ogre.attack), "TALL ATTACK still hits an airborne player (hp=%d)" % player.hp)
 	# 空中攻击: 低空时向下砍能打到地面的矮怪
 	await _drop(main)
 	main = await _spawn_main()
@@ -523,7 +582,7 @@ func _test_jump() -> void:
 	await _step(1)
 	Input.action_release("attack")
 	await _step(20)
-	_check(slime.hp == hp0 - player.air_slash.damage, "AIR ATTACK hits a short slime while low in the air (hp %d -> %d)" % [hp0, slime.hp])
+	_check(slime.hp == hp0 - _damage(player, slime, player.air_slash), "AIR ATTACK hits a short slime while low in the air (hp %d -> %d)" % [hp0, slime.hp])
 	_check(slime.is_airborne(), "air slash launches the slime")
 	await _drop(main)
 
@@ -1159,3 +1218,489 @@ func _obstacles_in(r: Room) -> Array:
 		if node is Obstacle:
 			result.append(node)
 	return result
+
+# ---------------------------------------------------------------- 道具配置
+## data/items.json 能读出来, 而且每一项都写得对; 写错的地方 ItemDB 会报出来
+func _test_items_config() -> void:
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty(), "CONFIG: items.json loads without errors  %s" % str(ItemDB.errors))
+	var ids := ItemDB.ids()
+	_check(ids.size() >= 20, "CONFIG: the database holds the configured items (%d)" % ids.size())
+	var same := true
+	var fields_ok := true
+	var slots_used := {}
+	var rarities_used := {}
+	for id in ids:
+		var def := ItemDB.item(id)
+		same = same and ItemDB.item(def.id) == def
+		fields_ok = fields_ok and def.display_name != "" and ItemDB.has_rarity(def.rarity) and load(def.icon) is Texture2D
+		rarities_used[def.rarity] = true
+		for k in def.stats:
+			fields_ok = fields_ok and ItemDB.STAT_INFO.has(k)
+		match def.type:
+			ItemDef.Type.EQUIPMENT:
+				fields_ok = fields_ok and ItemDB.has_slot(def.slot) and def.max_stack == 1 and not def.stats.is_empty()
+				slots_used[def.slot] = true
+			ItemDef.Type.CONSUMABLE:
+				fields_ok = fields_ok and not def.effect.is_empty() and def.max_stack > 1
+			ItemDef.Type.MATERIAL:
+				fields_ok = fields_ok and def.effect.is_empty() and def.stats.is_empty() and def.max_stack > 1
+	_check(same, "CONFIG: item ids are unique (an id always returns the same item)")
+	_check(fields_ok, "CONFIG: every item has a name, a rarity, a loadable icon and the fields its type needs")
+	_check(slots_used.size() == ItemDB.slots().size(), "CONFIG: there is gear for every slot (%d of %d)" % [slots_used.size(), ItemDB.slots().size()])
+	_check(rarities_used.size() == ItemDB.rarities().size(), "CONFIG: every rarity is used at least once (%d of %d)" % [rarities_used.size(), ItemDB.rarities().size()])
+	_check(ItemDB.tabs().size() == ItemDB.TYPE_NAMES.size(), "CONFIG: the inventory has one tab per item type")
+	_check(ItemDB.format_stat("atk", 12.0) == "+12" and ItemDB.format_stat("move_speed", -2.0) == "-2%", "CONFIG: stats print as +12 / -2%")
+	_check(ItemDB.describe_effect({"hp_pct": 30.0}) == "Restores 30% of HP MAX"
+		and ItemDB.describe_effect({"hp": 50.0, "hp_pct": 10.0}) == "Restores 50 HP · Restores 10% of HP MAX", "CONFIG: effects have display text")
+	# 纸娃娃的布局: 配置里的每个部位在纸上正好有一个格子
+	var ui_script: GDScript = load("res://scripts/item_ui.gd")
+	var layout: Array = []
+	for group: Array in [ui_script.DOLL_LEFT, ui_script.DOLL_TOP, ui_script.DOLL_RIGHT, ui_script.DOLL_BOTTOM]:
+		layout.append_array(group)
+	var placed := {}
+	for slot in ItemDB.slots():
+		placed[slot["id"]] = 0
+	var once := layout.size() == ItemDB.slots().size()
+	for id in layout:
+		if placed.has(id):
+			placed[id] += 1
+		else:
+			once = false
+	for n in placed.values():
+		once = once and n == 1
+	_check(once, "PAPER DOLL: every slot of the config has exactly one slot on the paper doll")
+	# 开局礼包
+	var kit := ItemDB.starter()
+	var kit_ok: bool = not kit.get("equipped", {}).is_empty() and not kit.get("bag", []).is_empty() and not kit.get("quick", []).is_empty()
+	for slot in kit.get("equipped", {}):
+		var def := ItemDB.item(str(kit.equipped[slot]))
+		kit_ok = kit_ok and def != null and def.slot == slot
+	for entry in kit.get("bag", []):
+		kit_ok = kit_ok and ItemDB.has(str(entry.get("id", ""))) and int(entry.get("count", 1)) > 0
+	for entry in kit.get("quick", []):
+		kit_ok = kit_ok and ItemDB.item(str(entry.get("id", ""))).type == ItemDef.Type.CONSUMABLE
+	_check(kit_ok, "CONFIG: the starter kit refers to real items (gear on its own slot, only consumables on the quick bar)")
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			{"id": "ok_sword", "name": "OK Sword", "type": "equipment", "slot": "weapon", "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}},
+			{"id": "ok_sword", "name": "Duplicate", "type": "material", "rarity": "common", "icon": "res://icon.svg"},
+			{"id": "no_icon", "name": "No Icon", "type": "material", "rarity": "common", "icon": "res://assets/icons/missing.png"},
+			{"id": "bad_slot", "name": "Bad Slot", "type": "equipment", "slot": "hat", "rarity": "common", "icon": "res://icon.svg"},
+			{"id": "bad_stat", "name": "Bad Stat", "type": "equipment", "slot": "weapon", "rarity": "common", "icon": "res://icon.svg", "stats": {"luck": 1}},
+			{"id": "no_effect", "name": "No Effect", "type": "consumable", "rarity": "epic", "icon": "res://icon.svg"},
+			{"id": "bad_type", "name": "Bad Type", "type": "potion", "rarity": "common", "icon": "res://icon.svg"},
+		],
+		"starter": {"equipped": {"weapon": "no_icon"}, "bag": [{"id": "missing", "count": 2}], "quick": [{"id": "ok_sword"}]},
+	})
+	ItemDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := ItemDB.errors
+	_check(ItemDB.ids().size() == 5 and ItemDB.has("ok_sword") and not ItemDB.has("bad_type"), "VALIDATION: a broken config is reported instead of crashing")
+	_check(bad.size() == 10 and str(bad).contains("重复"), "VALIDATION: all %d problems in the broken config are reported (expected 10)  %s" % [bad.size(), str(bad)])
+	# 重新读真正的配置
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == ids.size(), "VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 物品栏的规则
+## Inventory 是纯数据: 分页 / 堆叠 / 两个格子之间挪动 / 穿脱 / 消耗 / 冷却 / 整理, 不依赖场景
+func _test_inventory() -> void:
+	var potion := ItemDB.item("potion_hp_small")
+	var large := ItemDB.item("potion_hp_large")
+	var sword := ItemDB.item("iron_sword")
+	var training := ItemDB.item("training_sword")
+	var ring := ItemDB.item("copper_ring")
+	var jelly := ItemDB.item("slime_jelly")
+
+	# 堆叠: 同种物品并成一格, 到了上限另开一格; 放不下的返回剩下的个数
+	potion.max_stack = 3
+	var inv := Inventory.new()
+	_check(inv.add(potion, 7) == 0 and _counts(inv, "consumable") == [3, 3, 1], "ADD: stackable items share a slot and split at max_stack  %s" % [_counts(inv, "consumable")])
+	potion.max_stack = ItemDB.DEFAULT_STACK
+	_check(inv.add(potion, 5) == 0 and _counts(inv, "consumable") == [8, 3, 1], "ADD: more of the same go into the stacks that have room")
+	inv = Inventory.new()
+	_check(inv.add(jelly, 24 * 999 + 5) == 5 and inv.count_of("slime_jelly") == 24 * 999, "ADD: what does not fit stays out (the leftover is returned)")
+	_check(inv.add(jelly, 1) == 1 and inv.add(sword) == 0 and inv.count_of("iron_sword") == 1, "ADD: a full tab refuses more, each type has its own tab")
+
+	# 能放什么
+	_check(not inv.accepts(Inventory.Ref.bag("material", 0), potion) and inv.accepts(Inventory.Ref.bag("consumable", 0), potion), "ACCEPT: each tab takes only its own type")
+	_check(inv.accepts(Inventory.Ref.equip("ring"), ring) and not inv.accepts(Inventory.Ref.equip("weapon"), ring) and not inv.accepts(Inventory.Ref.equip("ring"), potion), "ACCEPT: an equipment slot takes only gear for that slot")
+	_check(inv.accepts(Inventory.Ref.quick(0), potion) and not inv.accepts(Inventory.Ref.quick(0), sword), "ACCEPT: the quick bar takes only consumables")
+	_check(not inv.accepts(Inventory.Ref.bag("equipment", 99), sword) and not inv.accepts(Inventory.Ref.equip("nose"), sword) and inv.stack_at(Inventory.Ref.bag("equipment", 99)) == null, "ACCEPT: slots that do not exist take nothing")
+
+	# 两个格子之间: 挪到空格 / 合并 / 挪一部分 / 互换 / 拒绝
+	inv = Inventory.new()
+	inv.add(sword)
+	inv.add(training)
+	_check(inv.transfer(Inventory.Ref.bag("equipment", 0), Inventory.Ref.bag("equipment", 7)) and inv.stack_at(Inventory.Ref.bag("equipment", 7)).def == sword
+		and inv.stack_at(Inventory.Ref.bag("equipment", 0)) == null, "MOVE: to an empty slot")
+	potion.max_stack = 5
+	inv = Inventory.new()
+	inv.add(potion, 8)
+	_check(inv.transfer(Inventory.Ref.bag("consumable", 1), Inventory.Ref.quick(0)) and inv.quick[0].count == 3, "MOVE: onto the quick bar")
+	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(0)) and inv.quick[0].count == 5 and inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 3,
+		"MOVE: merging onto a stack stops at max_stack and leaves the rest where it was")
+	potion.max_stack = ItemDB.DEFAULT_STACK
+	_check(inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(1), 2) and inv.quick[1].count == 2 and inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 1,
+		"MOVE: a given amount moves part of a stack")
+	inv = Inventory.new()
+	inv.add(sword)
+	inv.add(training)
+	inv.add(ring)
+	_check(inv.transfer(Inventory.Ref.bag("equipment", 0), Inventory.Ref.equip("weapon")) and inv.equipped["weapon"].def == sword, "MOVE: gear moves onto its slot")
+	_check(inv.transfer(Inventory.Ref.bag("equipment", 1), Inventory.Ref.equip("weapon")) and inv.equipped["weapon"].def == training
+		and inv.stack_at(Inventory.Ref.bag("equipment", 1)).def == sword, "SWAP: new gear on an occupied slot swaps the old one back into the bag")
+	_check(not inv.transfer(Inventory.Ref.equip("weapon"), Inventory.Ref.bag("consumable", 0)) and inv.equipped["weapon"].def == training
+		and inv.stack_at(Inventory.Ref.bag("consumable", 0)) == null, "SWAP: nothing changes when the other slot cannot take what is here")
+	_check(not inv.transfer(Inventory.Ref.bag("equipment", 2), Inventory.Ref.equip("weapon")) and inv.stack_at(Inventory.Ref.bag("equipment", 2)).def == ring
+		and inv.equipped["weapon"].def == training, "SWAP: a ring cannot be put on the weapon slot")
+	inv = Inventory.new()
+	inv.add(potion, 4)
+	inv.add(large, 2)
+	inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(0))
+	_check(inv.transfer(Inventory.Ref.quick(0), Inventory.Ref.bag("consumable", 1)) and inv.quick[0].def == large and inv.quick[0].count == 2
+		and inv.stack_at(Inventory.Ref.bag("consumable", 1)).def == potion and inv.stack_at(Inventory.Ref.bag("consumable", 1)).count == 4, "SWAP: two different consumables trade places")
+	_check(not inv.transfer(Inventory.Ref.quick(0), Inventory.Ref.quick(0)) and not inv.transfer(Inventory.Ref.quick(0), Inventory.Ref.quick(9)) and inv.quick[0].count == 2,
+		"MOVE: a slot cannot move to itself or to a slot that does not exist")
+
+	# 右键穿 / 脱
+	inv = Inventory.new()
+	inv.add(ring)
+	inv.add(sword)
+	_check(inv.equip_from(Inventory.Ref.bag("equipment", 0)) and inv.equipped["ring"].def == ring and inv.stack_at(Inventory.Ref.bag("equipment", 0)) == null, "EQUIP: equip_from puts gear on and empties the bag slot")
+	_check(not inv.equip_from(Inventory.Ref.equip("ring")) and not inv.equip_from(Inventory.Ref.bag("consumable", 0)), "EQUIP: nothing to equip -> false")
+	_check(inv.unequip("ring") and not inv.equipped.has("ring") and inv.stack_at(Inventory.Ref.bag("equipment", 0)).def == ring, "UNEQUIP: comes off into the first free bag slot")
+	_check(not inv.unequip("ring"), "UNEQUIP: nothing on that slot -> false")
+	while inv.add(sword) == 0:
+		pass   # 把装备页填满
+	_check(inv.count_of("iron_sword") == 23, "SETUP: the equipment tab is full (23 swords)")
+	_check(inv.equip_from(Inventory.Ref.bag("equipment", 0)), "UNEQUIP: setup - the ring goes back on, freeing one bag slot")
+	inv.add(sword)
+	_check(not inv.unequip("ring") and inv.equipped.has("ring") and inv.count_of("iron_sword") == 24 and inv.count_of("copper_ring") == 1,
+		"UNEQUIP: with a full bag the gear stays on (nothing is lost)")
+
+	# 消耗一个
+	inv = Inventory.new()
+	inv.add(potion, 3)
+	inv.consume(Inventory.Ref.bag("consumable", 0))
+	inv.consume(Inventory.Ref.bag("consumable", 0))
+	_check(inv.stack_at(Inventory.Ref.bag("consumable", 0)).count == 1, "CONSUME: one at a time")
+	inv.consume(Inventory.Ref.bag("consumable", 0))
+	_check(inv.stack_at(Inventory.Ref.bag("consumable", 0)) == null and inv.count_of("potion_hp_small") == 0, "CONSUME: the slot is empty once they are gone")
+
+	# 冷却按物品记, 到时间就好了
+	inv.start_cooldown(large)
+	_check(inv.cooldown_left("potion_hp_large") > 7.5 and inv.cooldown_left("potion_hp_small") == 0.0, "COOLDOWN: tracked per item")
+	await _step(60 * 8 + 3)
+	_check(inv.cooldown_left("potion_hp_large") == 0.0, "COOLDOWN: it runs out")
+
+	# 整理: 按稀有度从高到低, 再按名字, 往左上角靠; 别的页不动
+	inv = Inventory.new()
+	inv.add(jelly, 3)
+	inv.add(ItemDB.item("ogre_tusk"))
+	inv.add(ItemDB.item("iron_scrap"), 2)
+	inv.add(sword)
+	inv.add(training)
+	inv.transfer(Inventory.Ref.bag("material", 0), Inventory.Ref.bag("material", 11))
+	_check(_ids(inv, "material") == ["ogre_tusk", "iron_scrap", "slime_jelly"], "SETUP: the materials page is out of order  %s" % [_ids(inv, "material")])
+	var changes := [0]
+	inv.changed.connect(func() -> void: changes[0] += 1)
+	inv.sort_tab("material")
+	_check(_ids(inv, "material") == ["ogre_tusk", "iron_scrap", "slime_jelly"] and inv.stack_at(Inventory.Ref.bag("material", 0)).def.id == "ogre_tusk"
+		and _ids(inv, "equipment") == ["iron_sword", "training_sword"], "SORT: by rarity first, then name, packed to the top")
+	# changed: 真的改了才发, 被拒绝的移动不发
+	inv.transfer(Inventory.Ref.bag("material", 0), Inventory.Ref.bag("material", 5))
+	inv.transfer(Inventory.Ref.bag("material", 0), Inventory.Ref.bag("equipment", 0))
+	inv.sort_tab("material")
+	_check(changes[0] == 3, "CHANGED: emitted once per real change, never for a refused move (%d)" % changes[0])
+
+## 这一页里每格的数量(空格是 0), 从左上角排下来
+func _counts(inv: Inventory, tab: String) -> Array:
+	var result: Array = []
+	for s in inv.bag[tab]:
+		result.append(s.count if s != null else 0)
+	while not result.is_empty() and result.back() == 0:
+		result.pop_back()   # 末尾的空格不列
+	return result
+
+## 这一页里有东西的格子的物品 id, 从左上角排下来
+func _ids(inv: Inventory, tab: String) -> Array:
+	var result: Array = []
+	for s in inv.bag[tab]:
+		if s != null:
+			result.append(s.def.id)
+	return result
+
+## 物品栏里放着 id 这个物品的第一个格子, 没有返回 null
+func _ref_of(inv: Inventory, id: String) -> Inventory.Ref:
+	for tab in inv.bag:
+		for i in inv.bag[tab].size():
+			var s: ItemStack = inv.bag[tab][i]
+			if s != null and s.def.id == id:
+				return Inventory.Ref.bag(tab, i)
+	return null
+
+# ---------------------------------------------------------------- 装备与消耗品对人物的影响
+## 穿戴改变人物的能力; 伤害按攻击力放大、按防御减免; 消耗品回血, 有冷却, 快捷键可用
+func _test_items_player() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var inv := player.inventory
+	var kit := ItemDB.starter()
+	var kit_ok := true
+	for slot in kit.get("equipped", {}):
+		kit_ok = kit_ok and inv.equipped.has(slot) and inv.equipped[slot].def.id == kit.equipped[slot]
+	for entry in kit.get("bag", []):
+		kit_ok = kit_ok and inv.count_of(str(entry["id"])) >= int(entry.get("count", 1))
+	_check(kit_ok and battle_has_player_only(main), "KIT: a new player starts with the starter kit on and in the bag")
+
+	# 能力 = 基础值 + 身上装备的合计
+	var t := inv.stat_totals()
+	_check(player.max_hp == 100 + int(t.get("hp", 0)) and player.hp == player.max_hp, "GEAR: HP MAX = base + gear (%d)" % player.max_hp)
+	_check(player.attack_power == 100 + int(t.get("atk", 0)) and player.defense == int(t.get("def", 0)), "GEAR: attack power / defense come from the gear (%d / %d)" % [player.attack_power, player.defense])
+	_check(is_equal_approx(player.move_speed, 330.0 * (1.0 + float(t.get("move_speed", 0.0)) / 100.0)), "GEAR: move speed = base x (1 + bonus %%) (%.1f)" % player.move_speed)
+	_check(is_equal_approx(player.attack_speed, 1.0 + float(t.get("attack_speed", 0.0)) / 100.0) and is_equal_approx(player.ground_slash.duration, 0.42 / player.attack_speed),
+		"GEAR: attack speed scales the attack's timeline")
+
+	# 伤害: 按攻击者的攻击力放大, 再按自己的防御减免
+	var hundred := AttackDef.make({"damage": 100, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	_check(Hitbox.new(player, hundred).damage() == player.attack_power, "DAMAGE: a hit deals AttackDef.damage x attack power / 100")
+	var expected := roundi(float(player.attack_power) * 200.0 / (200.0 + float(player.defense)))
+	_check(player.damage_taken(Hitbox.new(player, hundred)) == expected, "DAMAGE: what the player takes is reduced by defense (%d from %d)" % [expected, player.attack_power])
+
+	# 换装备 -> 能力跟着变
+	var power0: int = player.attack_power
+	_check(inv.equip_from(Inventory.Ref.bag("equipment", 0)), "GEAR: equipping from the bag")
+	_check(player.attack_power == power0 + 10 and is_equal_approx(player.attack_speed, 1.05), "GEAR: the iron sword adds attack power and +5% attack speed")
+	_check(is_equal_approx(player.ground_slash.active_from, 0.1 / 1.05) and is_equal_approx(player.air_slash.duration, 0.36 / 1.05), "GEAR: both attacks follow the new speed")
+	for slot in inv.equipped.keys().duplicate():
+		inv.unequip(slot)
+	_check(player.max_hp == 100 and player.attack_power == 100 and player.defense == 0 and is_equal_approx(player.move_speed, 330.0) and is_equal_approx(player.attack_speed, 1.0),
+		"GEAR: with nothing equipped the player is back to base stats")
+	_check(player.hp == 100, "GEAR: current HP is clamped to the new maximum")
+
+	# HP MAX 变多少, 当前 HP 跟着变多少; 脱下来不会低于 1
+	player.hp = 40
+	var coat := _ref_of(inv, "leather_coat")
+	_check(inv.equip_from(coat) and player.max_hp == 120 and player.hp == 60, "GEAR: putting on +HP gear raises current HP by the same amount")
+	_check(inv.unequip("top") and player.max_hp == 100 and player.hp == 40, "GEAR: taking it off lowers it again")
+	inv.equip_from(coat)
+	player.hp = 10
+	inv.unequip("top")
+	_check(player.hp == 1 and player.max_hp == 100, "GEAR: current HP never drops below 1 by taking gear off")
+
+	# 防御再高也至少掉 1 点; 没有防御就是原伤害
+	player.defense = 100000
+	_check(player.damage_taken(Hitbox.new(player, hundred)) == 1, "DAMAGE: defense never makes the player immune (at least 1)")
+	player.defense = 0
+	_check(player.damage_taken(Hitbox.new(player, hundred)) == 100 and player.damage_taken(Hitbox.new(player, AttackDef.make({"damage": 0}))) == 0,
+		"DAMAGE: no defense = full damage; a zero-damage hit deals nothing")
+	# 怪物没有加成也没有防御
+	var slime: Monster = load("res://scenes/slime.tscn").instantiate()
+	var slime_takes: int = slime.damage_taken(Hitbox.new(player, hundred))
+	var base_ok := slime.attack_power == 100 and slime.defense == 0 and slime_takes == 100 and Hitbox.new(slime, hundred).damage() == 100
+	slime.free()
+	_check(base_ok, "DAMAGE: monsters have no attack bonus and no defense")
+
+	# 消耗品: 回血, 用掉一个, 冷却, 数字键, 没效果就不消耗
+	player.hp = 30
+	var used: Array = []
+	player.item_used.connect(func(def: ItemDef, restored: int) -> void: used.append([def.id, restored]))
+	_check(player.use_consumable(Inventory.Ref.quick(0)) and player.hp == 60 and inv.quick[0].count == 2, "USE: a potion from the quick bar restores 30%% of HP MAX, one is consumed (hp %d)" % player.hp)
+	_check(used == [["potion_hp_small", 30]], "USE: item_used reports what was restored")
+	_check(not player.use_consumable(Inventory.Ref.quick(0)) and inv.quick[0].count == 2 and inv.cooldown_left("potion_hp_small") > 4.0, "USE: the same potion is blocked while it cools down")
+	_check(not player.use_consumable(Inventory.Ref.bag("equipment", 0)), "USE: gear cannot be used")
+	await _step(60 * 5 + 3)
+	_check(inv.cooldown_left("potion_hp_small") == 0.0, "USE: the cooldown runs out")
+	await _press("quick_1")
+	_check(player.hp == 90 and inv.quick[0].count == 1, "USE: number key 1 uses the first quick slot")
+	player.hp = player.max_hp
+	await _press("quick_1")
+	_check(player.hp == player.max_hp and inv.quick[0].count == 1, "USE: not consumed when it would have no effect (HP already full)")
+	# 用光了格子就空了
+	var large := ItemDB.item("potion_hp_large")
+	large.cooldown = 0.0
+	inv.add(large, 2)
+	var large_ref := _ref_of(inv, "potion_hp_large")
+	_check(inv.transfer(large_ref, Inventory.Ref.quick(2)), "USE: setup - two large potions onto quick slot 3")
+	player.hp = 10
+	await _press("quick_3")
+	await _press("quick_3")
+	_check(player.hp == player.max_hp and inv.quick[2] == null and inv.count_of("potion_hp_large") == 0, "USE: potions are used until the slot is empty")
+	large.cooldown = 8.0
+	await _press("quick_3")
+	_check(player.hp == player.max_hp, "USE: an empty quick slot does nothing")
+	# 死了不能用; 锁着输入(切换房间)的时候也不能用
+	inv.transfer(Inventory.Ref.bag("consumable", 0), Inventory.Ref.quick(3))
+	player.input_locked = true
+	_check(not player.use_consumable(Inventory.Ref.quick(3)) and player.hp == player.max_hp, "USE: locked input blocks it")
+	player.input_locked = false
+	player.hp = 20
+	player.die()
+	_check(not player.use_consumable(Inventory.Ref.quick(3)) and player.hp == 20, "USE: the dead cannot drink potions")
+	await _step(105)   # 等 Game 的复活计时器到点, 免得它等一会儿去碰已经释放的玩家
+	await _drop(main)
+
+func battle_has_player_only(main: Node2D) -> bool:
+	var battle: BattleSpace = main.get_node("Battle")
+	return battle.entities.size() == 1 and battle.entities.has(_game(main).player)
+
+# ---------------------------------------------------------------- 物品栏的界面
+## 用鼠标和键盘走一遍界面: 开关窗口, 悬停提示, 右键穿 / 用 / 脱, 左键拿起放下, 拖动, Shift 快速移动, 分页, 整理, 快捷栏的数字键和冷却
+func _test_item_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var inv := player.inventory
+	var ui := main.get_node("ItemUI")
+	var tooltip: PanelContainer = ui._tooltip
+	# at: 某个格子中心的界面坐标     id_at: 某个格子里物品的 id(空格是 "")
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return ui.slot_view(ref).get_global_rect().get_center()
+	var id_at := func(ref: Inventory.Ref) -> String:
+		var s := inv.stack_at(ref)
+		return s.def.id if s != null else ""
+	var gear := Inventory.Ref.bag("equipment", 0)   # 开局礼包: 铁剑
+	var free := Inventory.Ref.bag("equipment", 4)   # 空格
+	var weapon := Inventory.Ref.equip("weapon")
+	var ring := Inventory.Ref.equip("ring")
+	var quick0 := Inventory.Ref.quick(0)
+
+	# 窗口开局是关着的; 快捷栏一直在
+	_check(not ui.is_open() and ui.slot_view(gear) != null and ui.slot_view(quick0).is_visible_in_tree() and not ui.slot_view(gear).is_visible_in_tree(), "UI: the window starts closed, the quick bar is always on screen")
+	_check(ui.slot_view(quick0).key_label == "1" and ui.slot_view(ring).caption == "Ring", "UI: quick slots are numbered, empty equipment slots name their slot")
+	await _press("toggle_inventory")
+	_check(ui.is_open() and ui.slot_view(gear).is_visible_in_tree(), "UI: I opens the window")
+	await _press("ui_cancel")
+	_check(not ui.is_open(), "UI: Esc closes it")
+	await _press("toggle_inventory")
+	await _press("toggle_inventory")
+	_check(not ui.is_open(), "UI: I toggles it closed")
+	await _press("toggle_inventory")
+	_check(ui.is_open(), "UI: and open again")
+
+	# 纸娃娃和物品栏显示物品栏里的东西
+	var views_ok := true
+	for view: ItemSlot in ui._slots.values():
+		views_ok = views_ok and view.stack == inv.stack_at(view.get_meta("ref"))
+	_check(views_ok, "UI: every slot shows what the inventory holds in it")
+	_check(ui._stat_labels["atk"].text == str(player.attack_power) and ui._stat_labels["hp"].text == str(player.max_hp) and ui._stat_labels["move_speed"].text == "+3%",
+		"UI: the paper doll lists the player's attack power, HP MAX and bonuses")
+	_check(ui._doll_preview.texture != null, "UI: the paper doll shows the character")
+
+	# 悬停 -> 提示框
+	await _mouse_move(at.call(gear))
+	_check(tooltip.visible and ui._tt_name.text == "Iron Sword" and ui._tt_kind.text == "Uncommon · Weapon" and ui._tt_hint.text == "Right-click to equip",
+		"UI: hovering a slot shows its name, rarity, type and how to use it")
+	_check(ui._tt_stats.get_child_count() == 4 and ui._tt_stats.get_child(1).text == "+22" and ui._tt_stats.get_child(3).text == "+5%", "UI: the tooltip lists the item's stats")
+	await _mouse_move(at.call(ring))
+	_check(tooltip.visible and ui._tt_name.text == "Ring" and ui._tt_kind.text == "Nothing equipped", "UI: hovering an empty equipment slot names the slot")
+	await _mouse_move(at.call(quick0))
+	_check(tooltip.visible and ui._tt_name.text == "Small HP Potion" and ui._tt_effect.text == "Use: Restores 30% of HP MAX" and ui._tt_hint.text == "Press 1 to use",
+		"UI: hovering a quick slot explains the consumable and its key")
+	await _mouse_move(OUTSIDE)
+	_check(not tooltip.visible, "UI: the tooltip goes away when the mouse leaves")
+
+	# 右键: 物品栏里的装备穿上(部位上原来的换回这一格)
+	var power0: int = player.attack_power
+	await _mouse_click(at.call(gear), MOUSE_BUTTON_RIGHT)
+	_check(inv.equipped["weapon"].def.id == "iron_sword" and id_at.call(gear) == "training_sword" and ui.hand() == null, "UI: right-click equips gear from the bag, swapping the old one back")
+	_check(player.attack_power == power0 + 10 and tooltip.visible and ui._tt_name.text == "Training Sword", "UI: the player got stronger and the tooltip now shows the swapped-in item")
+	await _mouse_click(at.call(weapon), MOUSE_BUTTON_RIGHT)
+	_check(not inv.equipped.has("weapon") and id_at.call(free) == "iron_sword" and player.attack_power == power0 - 12, "UI: right-click on an equipment slot takes the gear off into the first free bag slot")
+
+	# 左键拿起 / 放下
+	await _mouse_click(at.call(free))
+	_check(ui.hand() != null and ui.hand().is_same(free) and ui._held_view.visible and ui.slot_view(free).held, "UI: left-click picks an item up, it follows the mouse; its slot shows it dimmed")
+	var hand_at: Vector2 = at.call(weapon)
+	await _mouse_move(hand_at)
+	_check(ui._held_view.position.distance_to(hand_at - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5) < 0.01, "UI: the held item follows the mouse")
+	await _mouse_click(hand_at)
+	_check(ui.hand() == null and inv.equipped["weapon"].def.id == "iron_sword" and not ui._held_view.visible, "UI: clicking a slot puts the held item down")
+	await _mouse_click(at.call(weapon))
+	_check(ui.hand() != null and inv.equipped["weapon"].def.id == "iron_sword", "UI: picking up keeps the item in its slot until it is placed")
+	await _mouse_click(at.call(weapon))
+	_check(ui.hand() == null and inv.equipped["weapon"].def.id == "iron_sword", "UI: clicking the source slot puts it back")
+	# 拖动: 在武器格按下, 拖到空格上松开
+	await _mouse_drag(at.call(weapon), at.call(free))
+	_check(ui.hand() == null and not inv.equipped.has("weapon") and id_at.call(free) == "iron_sword", "UI: press, drag onto another slot and release moves the item")
+	# 放不下的格子: 东西还拿在手里, 什么都不变
+	await _mouse_click(at.call(free))
+	await _mouse_click(at.call(ring))
+	_check(ui.hand() != null and not inv.equipped.has("ring") and id_at.call(free) == "iron_sword", "UI: a slot that cannot take the item refuses it; it stays in hand")
+	await _mouse_click(OUTSIDE)
+	_check(ui.hand() == null and id_at.call(free) == "iron_sword", "UI: clicking outside the window returns the held item to its slot")
+	await _mouse_click(at.call(free))
+	await _press("toggle_inventory")
+	_check(ui.hand() == null and not ui.is_open() and id_at.call(free) == "iron_sword", "UI: closing the window returns the held item")
+	await _press("toggle_inventory")
+
+	# Shift + 左键: 物品栏里的装备 -> 部位; 部位 -> 物品栏
+	await _mouse_click(at.call(free), MOUSE_BUTTON_LEFT, true)
+	_check(inv.equipped["weapon"].def.id == "iron_sword" and id_at.call(free) == "" and ui.hand() == null, "UI: Shift + click equips gear straight from the bag")
+	await _mouse_click(at.call(weapon), MOUSE_BUTTON_LEFT, true)
+	_check(not inv.equipped.has("weapon") and id_at.call(free) == "iron_sword", "UI: Shift + click on an equipment slot takes it off")
+
+	# 分页
+	var potion := Inventory.Ref.bag("consumable", 0)
+	_check(ui.slot_view(potion) == null, "UI: only the selected tab has slots")
+	await _mouse_click(ui._tab_buttons[1].get_global_rect().get_center())
+	_check(ui.slot_view(potion) != null and ui.slot_view(potion).is_visible_in_tree() and ui.slot_view(gear) == null and id_at.call(potion) == "potion_hp_small",
+		"UI: clicking a tab shows that page (its slots are rebuilt, the old ones are gone)")
+	# Shift + 左键: 消耗品 <-> 快捷栏(同种物品并堆)
+	await _mouse_click(at.call(potion), MOUSE_BUTTON_LEFT, true)
+	_check(inv.quick[0].count == 8 and id_at.call(potion) == "", "UI: Shift + click moves a consumable to the quick bar, merging with the stack there")
+	await _mouse_click(at.call(quick0), MOUSE_BUTTON_LEFT, true)
+	_check(inv.quick[0] == null and id_at.call(potion) == "potion_hp_small" and inv.stack_at(potion).count == 8, "UI: Shift + click on a quick slot moves it back to the bag")
+
+	# 右键消耗品用一个; 数字键用快捷栏的; 冷却显示在格子上
+	var quick2 := Inventory.Ref.quick(2)
+	inv.transfer(potion, quick2)
+	player.hp = 40
+	var healed := 40 + roundi(0.3 * player.max_hp)
+	await _mouse_click(at.call(quick2), MOUSE_BUTTON_RIGHT)
+	_check(player.hp == healed and inv.quick[2].count == 7, "UI: right-click on a consumable uses one (hp %d)" % player.hp)
+	_check(ui._quick_views[2].cooldown > 4.0 and ui._quick_views[2].cooldown_total == 5.0, "UI: a cooling quick slot shows its cooldown")
+	await _press("quick_3")
+	_check(player.hp == healed and inv.quick[2].count == 7, "UI: pressing the key during the cooldown does nothing")
+	await _mouse_move(at.call(quick2))
+	_check(tooltip.visible and ui._tt_cooldown.text.begins_with("Cooldown"), "UI: the tooltip shows the cooldown")
+
+	# 整理
+	inv.add(ItemDB.item("slime_jelly"), 2)
+	inv.add(ItemDB.item("ogre_tusk"))
+	inv.add(ItemDB.item("iron_scrap"))
+	inv.transfer(Inventory.Ref.bag("material", 0), Inventory.Ref.bag("material", 11))
+	await _mouse_click(ui._tab_buttons[2].get_global_rect().get_center())
+	var sort := _find_button(ui, "Sort")
+	await _mouse_click(sort.get_global_rect().get_center())
+	var ids: Array = []
+	for i in 4:
+		ids.append(id_at.call(Inventory.Ref.bag("material", i)))
+	_check(ids == ["ogre_tusk", "iron_scrap", "slime_jelly", ""], "UI: Sort orders the page by rarity, then name  %s" % [ids])
+	_check(ui.slot_view(Inventory.Ref.bag("material", 0)).stack.def.id == "ogre_tusk", "UI: the slots follow the sort")
+
+	# 窗口开着游戏不停: 键盘照常操作人物
+	var x0: float = player.global_position.x
+	Input.action_press("move_right")
+	await _step(10)
+	Input.action_release("move_right")
+	_check(player.global_position.x > x0 + 20.0, "UI: with the window open the keyboard still moves the player")
+	await _drop(main)
+
+## 按文字找一个按钮
+func _find_button(node: Node, text: String) -> Button:
+	if node is Button and node.text == text:
+		return node
+	for child in node.get_children():
+		var found := _find_button(child, text)
+		if found != null:
+			return found
+	return null

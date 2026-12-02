@@ -1,0 +1,329 @@
+class_name ItemDB
+extends RefCounted
+## 道具配置(data/items.json)的读取、校验和查询。只放数据, 不依赖场景节点。
+##
+## 配置文件的结构:
+##   rarities  稀有度, 每档 {id, name, color}。颜色用在物品名 / 格子边框 / 提示框上; 排在前面的档位低
+##   slots     装备的部位, 每个 {id, name}
+##   tabs      物品栏的分页, 每页 {id, name}; id 和物品的类型一一对应(equipment / consumable / material)
+##   items     道具, 每个一份字典:
+##       {"id": "iron_sword", "name": "Iron Sword", "type": "equipment", "slot": "weapon", "rarity": "uncommon",
+##        "icon": "res://assets/icons/iron_sword.png", "stats": {"atk": 22, "attack_speed": 5},
+##        "desc": "...", "price": 120}
+##     type: "equipment"(装备, 要有 slot 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
+##     max_stack 可选: 不填时装备 1、其它 999
+##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}]}
+##
+## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
+## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
+
+## 装备能带的属性(配置里 stats 的键)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
+## 算法: atk 见 Entity.attack_power, def 见 Entity.damage_taken, 其余见 Player._refresh_stats
+const STAT_INFO := {
+	"atk": {"name": "Physical Attack", "kind": "int"},
+	"def": {"name": "Physical Defense", "kind": "int"},
+	"hp": {"name": "HP MAX", "kind": "int"},
+	"move_speed": {"name": "Move Speed", "kind": "pct"},
+	"attack_speed": {"name": "Attack Speed", "kind": "pct"},
+}
+## 物品类型(ItemDef.Type 的顺序): 配置里的写法 / 界面上的叫法 / 物品栏对应的页
+const TYPE_IDS := ["equipment", "consumable", "material"]
+const TYPE_NAMES := ["Equipment", "Consumable", "Material"]
+const PATH := "res://data/items.json"
+## 消耗品 / 材料不写 max_stack 时的堆叠上限
+const DEFAULT_STACK := 999
+
+static var _items: Dictionary = {}     ## id -> ItemDef
+static var _rarities: Array = []       ## [{id, name, color: Color}], 档位从低到高
+static var _slots: Array = []         ## [{id, name}]
+static var _tabs: Array = []          ## [{id, name}]
+static var _starter: Dictionary = {}
+## 读取时发现的配置错误
+static var errors: PackedStringArray = []
+static var _loaded := false
+
+## 第一次用到的时候读配置; 读过了就什么都不做
+static func ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	var f := FileAccess.open(PATH, FileAccess.READ)
+	if f == null:
+		_fail("读不到配置文件 %s" % PATH)
+		return
+	var data = JSON.parse_string(f.get_as_text())
+	if not (data is Dictionary):
+		_fail("%s 不是一个 JSON 对象" % PATH)
+		return
+	_parse(data)
+	for e in errors:
+		push_warning("ItemDB: " + e)
+
+static func _fail(msg: String) -> void:
+	errors.append(msg)
+
+## 清空。测试里往 _parse 喂了一份坏数据之后, 用它清掉再重新读真正的配置
+static func _reset() -> void:
+	_items.clear()
+	_rarities.clear()
+	_slots.clear()
+	_tabs.clear()
+	_starter = {}
+	errors = PackedStringArray()
+	_loaded = false
+
+## data[key] 必须是一个数组, 否则记一条错误并返回空数组
+static func _list(data: Dictionary, key: String) -> Array:
+	var v = data.get(key)
+	if not (v is Array):
+		_fail("缺少 %s(应该是一个数组)" % key)
+		return []
+	return v
+
+## 数组里的每一项是不是 {id, name}: 合格的转成 {"id", "name"} 两个键的字典, 不合格返回 null
+static func _id_name(v, key: String) -> Variant:
+	if not (v is Dictionary) or str(v.get("id", "")) == "" or str(v.get("name", "")) == "":
+		_fail("%s 里的一项要有 id 和 name: %s" % [key, str(v)])
+		return null
+	return {"id": str(v["id"]), "name": str(v["name"])}
+
+static func _parse(data: Dictionary) -> void:
+	var slot_ids := {}
+	for v in _list(data, "slots"):
+		var s = _id_name(v, "slots")
+		if s == null:
+			continue
+		if slot_ids.has(s["id"]):
+			_fail("slots 里的 id '%s' 重复了" % s["id"])
+		slot_ids[s["id"]] = s["name"]
+		_slots.append(s)
+
+	var rarity_ids := {}
+	for v in _list(data, "rarities"):
+		var r = _id_name(v, "rarities")
+		if r == null:
+			continue
+		var hex := str(v.get("color", ""))
+		if not Color.html_is_valid(hex):
+			_fail("稀有度 %s 的 color 不是 #rrggbb: '%s'" % [r["id"], hex])
+			hex = "#ffffff"
+		r["color"] = Color(hex)
+		if rarity_ids.has(r["id"]):
+			_fail("rarities 里的 id '%s' 重复了" % r["id"])
+		rarity_ids[r["id"]] = true
+		_rarities.append(r)
+
+	for v in _list(data, "tabs"):
+		var t = _id_name(v, "tabs")
+		if t == null:
+			continue
+		if not TYPE_IDS.has(t["id"]):
+			_fail("tabs 里的 id 只能是 %s: '%s'" % [str(TYPE_IDS), t["id"]])
+		_tabs.append(t)
+	for type_id in TYPE_IDS:
+		var found := false
+		for t in _tabs:
+			found = found or t["id"] == type_id
+		if not found:
+			_fail("tabs 里缺了 '%s' 这一页" % type_id)
+
+	for v in _list(data, "items"):
+		if v is Dictionary:
+			_parse_item(v)
+		else:
+			_fail("items 里的一项不是一个对象: %s" % str(v))
+
+	var st = data.get("starter", {})
+	if not (st is Dictionary):
+		_fail("starter 不是一个对象")
+		return
+	_starter = st
+	var equipped = st.get("equipped", {})
+	if equipped is Dictionary:
+		for slot in equipped:
+			var def := _find_item(str(equipped[slot]))
+			if not slot_ids.has(slot) or def == null or def.type != ItemDef.Type.EQUIPMENT or def.slot != slot:
+				_fail("开局礼包: '%s' 这个部位不能穿 '%s'" % [str(slot), str(equipped[slot])])
+	else:
+		_fail("starter.equipped 不是一个对象")
+	_check_starter_list(st.get("bag", []), "bag", false)
+	_check_starter_list(st.get("quick", []), "quick", true)
+
+## 开局礼包的 bag / quick 是不是 [{id, count}]; quick_only = true 时里面只能放消耗品(快捷栏只收消耗品)
+static func _check_starter_list(v, key: String, quick_only: bool) -> void:
+	if not (v is Array):
+		_fail("starter.%s 不是一个数组" % key)
+		return
+	for e in v:
+		if not (e is Dictionary) or _find_item(str(e.get("id", ""))) == null or int(e.get("count", 1)) <= 0:
+			_fail("开局礼包: %s 里的一项要是 {id, count}, 并且是存在的道具: %s" % [key, str(e)])
+			continue
+		var def := _find_item(str(e["id"]))
+		if quick_only and def.type != ItemDef.Type.CONSUMABLE:
+			_fail("开局礼包: 快捷栏只能放消耗品: '%s'" % def.id)
+
+static func _parse_item(raw: Dictionary) -> void:
+	var def := ItemDef.new()
+	def.id = str(raw.get("id", ""))
+	def.display_name = str(raw.get("name", ""))
+	def.rarity = str(raw.get("rarity", ""))
+	def.icon = str(raw.get("icon", ""))
+	def.desc = str(raw.get("desc", ""))
+	def.price = int(raw.get("price", 0))
+	def.cooldown = float(raw.get("cooldown", 0.0))
+	var where := "道具 '%s'" % (def.id if def.id != "" else str(raw))
+	if def.id == "" or def.display_name == "":
+		_fail("%s: 要有 id 和 name" % where)
+		return
+	if _items.has(def.id):
+		_fail("%s: id 重复了" % where)
+		return
+	if _find_rarity(def.rarity) < 0:
+		_fail("%s: 没有稀有度 '%s'" % [where, def.rarity])
+	if def.icon == "" or not ResourceLoader.exists(def.icon):
+		_fail("%s: 图标不存在: '%s'" % [where, def.icon])
+	var type_index := TYPE_IDS.find(str(raw.get("type", "")))
+	if type_index < 0:
+		_fail("%s: type 只能是 %s" % [where, str(TYPE_IDS)])
+		return
+	def.type = type_index as ItemDef.Type
+	match def.type:
+		ItemDef.Type.EQUIPMENT:
+			def.slot = str(raw.get("slot", ""))
+			if _find_slot(def.slot).is_empty():
+				_fail("%s: 装备的 slot 要是 slots 里的一个: '%s'" % [where, def.slot])
+			var stats = raw.get("stats", {})
+			if not (stats is Dictionary):
+				_fail("%s: stats 不是一个对象" % where)
+			else:
+				for k in stats:
+					if STAT_INFO.has(k):
+						def.stats[k] = float(stats[k])
+					else:
+						_fail("%s: 不认识的属性 '%s'(可以用的是 %s)" % [where, str(k), str(STAT_INFO.keys())])
+		ItemDef.Type.CONSUMABLE:
+			var effect = raw.get("effect", {})
+			if not (effect is Dictionary) or effect.is_empty():
+				_fail("%s: 消耗品要有效果 effect" % where)
+			else:
+				for k in effect:
+					if (k == "hp" or k == "hp_pct") and float(effect[k]) > 0.0:
+						def.effect[k] = float(effect[k])
+					else:
+						_fail("%s: 效果只能是 hp / hp_pct, 并且要大于 0: '%s'" % [where, str(k)])
+			if def.cooldown < 0.0:
+				_fail("%s: cooldown 不能是负数" % where)
+				def.cooldown = 0.0
+	var max_stack: int = int(raw.get("max_stack", 1 if def.type == ItemDef.Type.EQUIPMENT else DEFAULT_STACK))
+	def.max_stack = max_stack
+	if def.max_stack < 1:
+		_fail("%s: max_stack 至少是 1" % where)
+		def.max_stack = 1
+	_items[def.id] = def
+
+# ---------------------------------------------------------------- 查询
+## 下划线开头的几个只查已经读进来的数据, 不去读文件: 解析配置的过程中(ensure_loaded 里)也能用
+
+static func _find_item(id: String) -> ItemDef:
+	return _items.get(id)
+
+static func _find_rarity(id: String) -> int:
+	for i in _rarities.size():
+		if _rarities[i]["id"] == id:
+			return i
+	return -1
+
+## 部位 {id, name}; 没有返回空字典
+static func _find_slot(id: String) -> Dictionary:
+	for s in _slots:
+		if s["id"] == id:
+			return s
+	return {}
+
+static func item(id: String) -> ItemDef:
+	ensure_loaded()
+	return _items.get(id)
+
+static func has(id: String) -> bool:
+	ensure_loaded()
+	return _items.has(id)
+
+## 全部道具的 id
+static func ids() -> Array:
+	ensure_loaded()
+	return _items.keys()
+
+## 全部稀有度, 档位从低到高: [{id, name, color: Color}]
+static func rarities() -> Array:
+	ensure_loaded()
+	return _rarities
+
+## 稀有度的档位(0 最低); 没有这个稀有度时返回 0
+static func rarity_rank(id: String) -> int:
+	ensure_loaded()
+	for i in _rarities.size():
+		if _rarities[i]["id"] == id:
+			return i
+	return 0
+
+static func has_rarity(id: String) -> bool:
+	ensure_loaded()
+	return _find_rarity(id) >= 0
+
+static func rarity_color(id: String) -> Color:
+	ensure_loaded()
+	for r in _rarities:
+		if r["id"] == id:
+			return r["color"]
+	return Color.WHITE
+
+static func rarity_name(id: String) -> String:
+	ensure_loaded()
+	for r in _rarities:
+		if r["id"] == id:
+			return r["name"]
+	return id
+
+## 全部部位, 顺序和配置一致: [{id, name}]
+static func slots() -> Array:
+	ensure_loaded()
+	return _slots
+
+static func has_slot(id: String) -> bool:
+	ensure_loaded()
+	return not _find_slot(id).is_empty()
+
+## 部位的显示名; 没有这个部位时返回空串
+static func slot_name(id: String) -> String:
+	ensure_loaded()
+	return _find_slot(id).get("name", "")
+
+## 全部物品栏分页: [{id, name}]
+static func tabs() -> Array:
+	ensure_loaded()
+	return _tabs
+
+## 这个道具在物品栏的哪一页
+static func tab_of(def: ItemDef) -> String:
+	return TYPE_IDS[def.type]
+
+## 开局礼包: {"equipped": {...}, "bag": [...], "quick": [...]}
+static func starter() -> Dictionary:
+	ensure_loaded()
+	return _starter
+
+## 一条属性加成的显示文字: +12 / +5%
+static func format_stat(key: String, value: float) -> String:
+	var info: Dictionary = STAT_INFO[key]
+	if info["kind"] == "int":
+		return "%+d" % roundi(value)
+	return "%+d%%" % roundi(value)
+
+## 消耗品效果的显示文字: "Restores 30% of HP MAX"
+static func describe_effect(effect: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	if effect.has("hp"):
+		parts.append("Restores %d HP" % roundi(effect["hp"]))
+	if effect.has("hp_pct"):
+		parts.append("Restores %d%% of HP MAX" % roundi(effect["hp_pct"]))
+	return " · ".join(parts)

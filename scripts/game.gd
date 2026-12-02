@@ -240,11 +240,13 @@ func _build_fade() -> void:
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.modulate.a = 1.0
 	layer.add_child(_fade)
+	# 这一层渐显之后一直留在场景树里(只是变透明): 里面的东西都必须忽略鼠标, 否则屏幕正中的一块会一直吃掉点击
 	var card := CenterContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.add_child(card)
 	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
 	_fade_title = Label.new()

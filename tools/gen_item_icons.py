@@ -1,0 +1,399 @@
+#!/usr/bin/env python3
+"""生成道具的占位图标(PNG)。data/items.json 里每个物品的 icon 指向这里生成的文件。
+
+和 gen_placeholder_sprites.py 一样只是临时美术, 以后可以整体换成自己的图标(只改配置里的路径)。
+用法: python3 tools/gen_item_icons.py
+"""
+import math
+import os
+
+from PIL import Image, ImageDraw
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, ".."))
+OUT_DIR = os.path.join(ROOT, "assets", "icons")
+SIZE = 40  # 图标边长(像素)
+SS = 4  # 超采样倍数, 最后缩小得到抗锯齿边缘
+OUT = (34, 30, 44, 255)  # 描边色(和精灵图一致)
+
+# 调色板
+STEEL = (214, 224, 238, 255)
+IRON = (168, 182, 204, 255)
+DARK_IRON = (96, 106, 126, 255)
+LEATHER = (150, 104, 62, 255)
+DARK_LEATHER = (98, 66, 40, 255)
+GOLD = (232, 184, 68, 255)
+COPPER = (206, 122, 62, 255)
+SILVER = (204, 212, 226, 255)
+CLOTH_BLUE = (86, 104, 160, 255)
+WHITE = (250, 250, 250, 255)
+RED = (214, 58, 58, 255)
+DARK_RED = (150, 30, 36, 255)
+GLASS = (176, 204, 228, 255)
+GREEN = (94, 196, 106, 255)
+DARK_GREEN = (40, 110, 52, 255)
+IVORY = (245, 240, 220, 255)
+PURPLE = (192, 124, 240, 255)
+AMBER = (240, 170, 50, 255)
+TEAL = (72, 196, 176, 255)
+NAVY = (62, 84, 148, 255)
+ORANGE = (250, 140, 48, 255)
+YELLOW = (255, 222, 96, 255)
+WOOD = (130, 90, 52, 255)
+
+
+class Canvas:
+    """图标坐标系: 40 x 40, 原点在左上角, x 向右, y 向下。"""
+
+    def __init__(self):
+        self.img = Image.new("RGBA", (SIZE * SS, SIZE * SS), (0, 0, 0, 0))
+        self.d = ImageDraw.Draw(self.img)
+
+    def P(self, p):
+        return (p[0] * SS, p[1] * SS)
+
+    def _stroke(self, p0, p1, width, color):
+        a, b = self.P(p0), self.P(p1)
+        w = width * SS
+        if p0 != p1:
+            self.d.line([a, b], fill=color, width=int(w))
+        r = w / 2
+        for p in (a, b):
+            self.d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=color)
+
+    def line(self, p0, p1, width, color, outline=True, ow=1.0):
+        if outline:
+            self._stroke(p0, p1, width + ow * 2, OUT)
+        self._stroke(p0, p1, width, color)
+
+    def path(self, pts, width, color, outline=True, ow=1.0):
+        if outline:
+            for a, b in zip(pts, pts[1:]):
+                self._stroke(a, b, width + ow * 2, OUT)
+        for a, b in zip(pts, pts[1:]):
+            self._stroke(a, b, width, color)
+
+    def ellipse(self, c, rx, ry, fill, outline=True, ow=1.0):
+        x, y = self.P(c)
+        rx, ry = rx * SS, ry * SS
+        if outline:
+            o = ow * SS
+            self.d.ellipse([x - rx - o, y - ry - o, x + rx + o, y + ry + o], fill=OUT)
+        self.d.ellipse([x - rx, y - ry, x + rx, y + ry], fill=fill)
+
+    def circle(self, c, r, fill, outline=True, ow=1.0):
+        self.ellipse(c, r, r, fill, outline, ow)
+
+    def poly(self, pts, fill, outline=True, ow=1.0):
+        pp = [self.P(p) for p in pts]
+        if outline:
+            self.d.line(pp + [pp[0]], fill=OUT, width=int(ow * 2 * SS), joint="curve")
+        self.d.polygon(pp, fill=fill)
+
+    def ring(self, c, r, width, color, ow=1.0):
+        x, y = self.P(c)
+        r, w = r * SS, width * SS
+        o = ow * SS
+        self.d.ellipse([x - r - w / 2 - o, y - r - w / 2 - o, x + r + w / 2 + o, y + r + w / 2 + o], outline=OUT, width=int(w + o * 2))
+        self.d.ellipse([x - r - w / 2, y - r - w / 2, x + r + w / 2, y + r + w / 2], outline=color, width=int(w))
+
+    def pieslice(self, c, r, start, end, fill):
+        x, y = self.P(c)
+        r *= SS
+        self.d.pieslice([x - r, y - r, x + r, y + r], start, end, fill=fill)
+
+    def finish(self):
+        # 预乘 alpha 后再缩放, 避免透明黑边缘产生的暗色描边
+        return self.img.convert("RGBa").resize((SIZE, SIZE), Image.LANCZOS).convert("RGBA")
+
+
+def rrect(x0, y0, x1, y1, r):
+    """圆角矩形的轮廓点"""
+    pts = []
+    for cx, cy, a0 in ((x1 - r, y0 + r, 270), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
+        for i in range(7):
+            a = math.radians(a0 + 90.0 * i / 6)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def star(c, r_out, r_in, center, n=5, phase=-90.0):
+    pts = []
+    for i in range(n * 2):
+        a = math.radians(phase + 180.0 * i / n)
+        r = r_out if i % 2 == 0 else r_in
+        pts.append((center[0] + r * math.cos(a), center[1] + r * math.sin(a)))
+    return pts
+
+
+# ---------------------------------------------------------------- 武器
+def sword(blade, guard, length=24.0, half=2.2, gem=None):
+    def draw(c):
+        u = (math.sqrt(0.5), -math.sqrt(0.5))  # 刀刃方向: 朝右上
+        n = (math.sqrt(0.5), math.sqrt(0.5))   # 法线
+
+        def at(base, a, b):
+            return (base[0] + u[0] * a + n[0] * b, base[1] + u[1] * a + n[1] * b)
+
+        b0 = (11.0, 29.0)  # 刀刃根部
+        c.poly([at(b0, 0, -half), at(b0, length - 3.5, -half), at(b0, length, 0), at(b0, length - 3.5, half), at(b0, 0, half)], blade)
+        # 刃口高光
+        c.line(at(b0, 2.0, -half * 0.3), at(b0, length - 4.5, -half * 0.3), 0.9, (255, 255, 255, 220), outline=False)
+        # 护手
+        c.line(at(b0, 0.8, -5.5), at(b0, 0.8, 5.5), 2.6, guard)
+        # 柄 + 尾
+        c.line(at(b0, -0.6, 0), at(b0, -7.0, 0), 3.0, DARK_LEATHER)
+        c.circle(at(b0, -8.2, 0), 2.0, guard)
+        if gem is not None:
+            c.circle(at(b0, 0.8, 0), 1.8, gem, ow=0.6)
+    return draw
+
+
+# ---------------------------------------------------------------- 防具
+def tunic(cloth, trim, rings=False):
+    def draw(c):
+        # 带袖子的上衣
+        c.poly([(13, 8), (17, 6), (20, 10), (23, 6), (27, 8), (35, 16), (31, 20), (29, 17), (29, 34), (11, 34), (11, 17), (9, 20), (5, 16)], cloth)
+        c.poly([(16, 7), (20, 12), (24, 7)], trim, ow=0.7)   # 领口
+        c.line((20, 13), (20, 33), 1.0, trim, outline=False)  # 门襟
+        c.line((11, 30), (29, 30), 1.0, trim, outline=False)  # 下摆
+        if rings:
+            for y in range(12, 30, 4):
+                for x in range(14, 29, 4):
+                    c.circle((x, y), 0.9, trim, outline=False)
+    return draw
+
+
+def trousers(cloth, trim):
+    def draw(c):
+        c.poly([(12, 7), (28, 7), (30, 20), (28, 34), (22, 34), (20, 20), (18, 34), (12, 34), (10, 20)], cloth)
+        c.line((12.5, 10.5), (27.5, 10.5), 1.3, trim, outline=False)  # 腰带
+        c.line((14, 14), (14.5, 31), 0.9, trim, outline=False)         # 褶
+    return draw
+
+
+def boot(leather, wing=False):
+    def draw(c):
+        c.poly([(14, 7), (24, 7), (24, 24), (33, 28), (34, 33), (13, 33), (13, 16)], leather)
+        c.line((13.5, 30.5), (33.0, 30.5), 2.4, DARK_LEATHER, outline=False)  # 鞋底
+        c.line((14.5, 11), (22.5, 11), 1.0, DARK_LEATHER, outline=False)       # 鞋口
+        if wing:
+            # 鞋帮后面的翅膀
+            for i, (dx, dy) in enumerate([(-6.0, -3.0), (-7.0, 0.0), (-6.5, 3.0)]):
+                c.line((13.5, 15.0 + i * 3.0), (13.5 + dx, 15.0 + i * 3.0 + dy), 2.2 - i * 0.3, WHITE, ow=0.7)
+    return draw
+
+
+def pauldron(leather, metal):
+    def draw(c):
+        # 半圆的肩甲, 平的一边朝下
+        pts = [(6.0, 25.0)] + [(20 + 14 * math.cos(math.radians(a)), 25 - 14 * math.sin(math.radians(a))) for a in range(0, 181, 15)] + [(34.0, 25.0)]
+        c.poly(pts, leather)
+        c.line((7, 19.5), (33, 19.5), 2.0, metal, outline=False)   # 边上的一道金属条
+        c.line((20, 25), (20, 34), 2.6, DARK_LEATHER)              # 皮带
+        for x in (11.5, 28.5):
+            c.circle((x, 16.0), 1.3, metal, outline=False)
+    return draw
+
+
+def belt(leather, metal):
+    def draw(c):
+        c.line((6, 20), (34, 20), 7.0, leather)   # 带子(两端圆头)
+        c.poly([(16, 13), (24, 13), (24, 27), (16, 27)], metal)   # 带扣
+        c.poly([(18, 16), (22, 16), (22, 24), (18, 24)], (60, 40, 28, 255), outline=False)
+    return draw
+
+
+# ---------------------------------------------------------------- 首饰 / 特殊装备
+def pendant(chain, gem, shine):
+    def draw(c):
+        pts = [(6 + 28 * i / 16, 5 + 17 * math.sin(math.pi * i / 16)) for i in range(17)]
+        c.path(pts, 1.4, chain)          # 挂链
+        c.circle((20, 27), 5.5, gem)
+        c.circle((18, 25), 1.6, shine, outline=False)
+    return draw
+
+
+def bracer(steel, strap):
+    def draw(c):
+        c.poly(rrect(10, 7, 30, 33, 6.0), steel)
+        for y in (14, 26):
+            c.line((10.5, y), (29.5, y), 2.4, strap, outline=False)
+        c.circle((20, 20), 1.6, WHITE, outline=False)
+    return draw
+
+
+def ring(band, gem=None):
+    def draw(c):
+        if gem is None:
+            c.ring((20, 20), 10.5, 4.2, band)
+        else:
+            c.ring((20, 24), 8.5, 3.6, band)
+            c.poly([(16.0, 15.0), (24.0, 15.0), (21.5, 18.0), (18.5, 18.0)], band)  # 底座
+            c.circle((20, 10.5), 4.8, gem)
+            c.poly([(18.0, 8.5), (22.0, 8.5), (20, 11.5)], WHITE, outline=False)
+    return draw
+
+
+def shield(face, rim, emblem):
+    def draw(c):
+        pts = [(20, 5), (33, 9), (32, 21), (27, 30), (20, 36), (13, 30), (8, 21), (7, 9)]
+        c.poly(pts, face)
+        c.path([(20 + (x - 20) * 0.78, 20 + (y - 20) * 0.78) for x, y in pts] + [(20, 5 + (20 - 5) * 0.78)], 1.0, rim, outline=False)
+        c.poly(star(c, 7.0, 3.0, (20, 20)), emblem)
+    return draw
+
+
+def gemstone(stone, facet, flame):
+    def draw(c):
+        c.poly([(20, 5), (32, 12), (32, 27), (20, 35), (8, 27), (8, 12)], stone)
+        c.poly([(20, 5), (32, 12), (20, 20), (8, 12)], facet)   # 上面的切面
+        c.poly([(20, 14), (24.5, 21), (23, 26), (20, 28.5), (17, 25), (17.5, 20)], flame)  # 里面的火
+        c.poly([(20, 18), (22, 22), (20, 25.5), (18.5, 22)], YELLOW, outline=False)
+    return draw
+
+
+def earring(metal, gem, shine):
+    def draw(c):
+        c.ring((16, 14), 7.0, 2.4, metal)                       # 耳环
+        c.line((16, 6.5), (19, 3.5), 1.6, metal)                 # 挂钩
+        c.line((21.5, 19.5), (24.5, 24.0), 1.4, metal)           # 坠子
+        c.circle((25, 28.5), 5.0, gem)
+        c.circle((23.3, 26.8), 1.5, shine, outline=False)
+    return draw
+
+
+def medal(ribbon_a, ribbon_b, metal, face):
+    def draw(c):
+        c.poly([(12, 4), (18, 4), (20, 18), (16, 20)], ribbon_a)   # 绶带
+        c.poly([(28, 4), (22, 4), (20, 18), (24, 20)], ribbon_b)
+        c.circle((20, 26), 9.0, metal)
+        c.circle((20, 26), 6.2, face, outline=False)
+        c.poly(star(c, 5.0, 2.2, (20, 26)), metal, outline=False)
+    return draw
+
+
+# ---------------------------------------------------------------- 消耗品 / 材料
+def potion(liquid, big=False):
+    def draw(c):
+        r = 11.0 if big else 9.5
+        cy = 25.0
+        nw = 4.5 if big else 3.8
+        top = 4.0
+        # 瓶身 + 瓶颈的轮廓(先画放大的描边形, 再画填充)
+        c.circle((20, cy), r + 1.0, OUT, outline=False)
+        c.poly([(20 - nw - 1, top - 1), (20 + nw + 1, top - 1), (20 + nw + 1, cy), (20 - nw - 1, cy)], OUT, outline=False)
+        c.poly([(20 - nw, top), (20 + nw, top), (20 + nw, cy), (20 - nw, cy)], GLASS, outline=False)
+        c.circle((20, cy), r, GLASS, outline=False)
+        # 液体: 液面在 cy - 2
+        level = cy - 2.0
+        lr = r - 1.8
+        c.pieslice((20, cy), lr, 0, 180, liquid)
+        chord = math.sqrt(lr * lr - 4.0)
+        c.poly([(20 - chord, level), (20 + chord, level), (20 + chord, cy + 1), (20 - chord, cy + 1)], liquid, outline=False)
+        c.circle((17, cy + 3), 1.2, (255, 255, 255, 170), outline=False)  # 气泡
+        c.circle((23, cy + 5), 0.9, (255, 255, 255, 170), outline=False)
+        # 瓶身的高光
+        c.path([(13.5, cy - 5.0), (12.8, cy - 1.0), (13.5, cy + 3.0)], 1.2, (255, 255, 255, 190), outline=False)
+        # 软木塞
+        c.poly([(20 - nw - 0.6, top - 2.2), (20 + nw + 0.6, top - 2.2), (20 + nw + 0.6, top + 1.8), (20 - nw - 0.6, top + 1.8)], WOOD)
+        if big:
+            c.line((20 - nw + 0.3, cy - 7.5), (20 + nw - 0.3, cy - 7.5), 1.4, GOLD, outline=False)  # 颈上的一道金环
+    return draw
+
+
+def jelly(c):
+    # 一摊: 底下宽, 上面一个鼓包
+    c.poly([(7, 29), (6, 22), (10, 15), (17, 11), (25, 12), (31, 17), (34, 24), (33, 30), (28, 33), (14, 33)], GREEN)
+    c.ellipse((15, 20), 3.5, 2.2, (200, 245, 200, 255), outline=False)  # 高光
+    c.circle((26, 22), 1.4, DARK_GREEN, outline=False)                 # 气泡
+    c.circle((29, 27), 1.0, DARK_GREEN, outline=False)
+
+
+def tusk(c):
+    # 弧形的獠牙: 根粗尖细, 从左下弯到右上
+    p0, p1, p2 = (9.0, 33.0), (12.0, 8.0), (32.0, 9.0)
+    left, right = [], []
+    n = 14
+    for i in range(n + 1):
+        t = i / n
+        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
+        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
+        dx = 2 * (1 - t) * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0])
+        dy = 2 * (1 - t) * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1])
+        length = math.hypot(dx, dy)
+        nx, ny = -dy / length, dx / length
+        w = 4.2 * (1 - t) ** 0.8 + 0.3
+        left.append((x + nx * w, y + ny * w))
+        right.append((x - nx * w, y - ny * w))
+    c.poly(left + right[::-1], IVORY)
+    c.circle(p0, 3.0, (214, 196, 160, 255))  # 根部
+
+
+def scrap(c):
+    # 一块带铆钉的碎铁板
+    c.poly([(7, 15), (18, 6), (33, 12), (31, 28), (16, 34), (6, 25)], (120, 128, 145, 255))
+    c.poly([(18, 6), (33, 12), (20, 17), (12, 14)], (164, 172, 190, 255))
+    c.line((20, 17), (22, 30), 1.0, DARK_IRON, outline=False)  # 裂纹
+    for p in [(11, 22), (27, 21), (17, 28)]:
+        c.circle(p, 1.3, DARK_IRON, outline=False)  # 铆钉
+
+
+# ---------------------------------------------------------------- 输出
+# 图标名 -> 画法(和 data/items.json 里的物品 id 一致)
+ICONS = {
+    # 武器
+    "training_sword": sword((190, 196, 206, 255), (120, 90, 56, 255), length=20.0),
+    "iron_sword": sword(IRON, GOLD, length=24.0),
+    "knight_blade": sword(STEEL, GOLD, length=27.0, half=3.0, gem=PURPLE),
+    # 防具
+    "leather_coat": tunic(LEATHER, DARK_LEATHER),
+    "chain_mail": tunic((150, 160, 185, 255), (98, 106, 126, 255), rings=True),
+    "cloth_trousers": trousers(CLOTH_BLUE, (56, 70, 116, 255)),
+    "leather_boots": boot(LEATHER),
+    "swift_boots": boot((58, 132, 122, 255), wing=True),
+    "leather_pauldron": pauldron(LEATHER, IRON),
+    "cloth_belt": belt((110, 128, 184, 255), COPPER),
+    # 首饰 / 特殊装备
+    "amber_pendant": pendant(SILVER, AMBER, WHITE),
+    "iron_bracer": bracer(IRON, DARK_LEATHER),
+    "copper_ring": ring(COPPER),
+    "ruby_ring": ring(GOLD, RED),
+    "scout_badge": shield(NAVY, (150, 168, 224, 255), GOLD),
+    "flame_stone": gemstone(DARK_RED, (226, 86, 86, 255), ORANGE),
+    "silver_earring": earring(SILVER, (96, 160, 236, 255), WHITE),
+    "novice_medal": medal(RED, (62, 96, 190, 255), GOLD, (120, 52, 52, 255)),
+    # 消耗品
+    "potion_hp_small": potion((232, 62, 62, 255)),
+    "potion_hp_large": potion((198, 36, 48, 255), big=True),
+    # 材料
+    "slime_jelly": jelly,
+    "ogre_tusk": tusk,
+    "iron_scrap": scrap,
+}
+
+
+def main():
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for name, draw in ICONS.items():
+        c = Canvas()
+        draw(c)
+        c.finish().save(os.path.join(OUT_DIR, name + ".png"))
+    print("%d icons -> %s" % (len(ICONS), OUT_DIR))
+
+    # 一览表(3 倍放大), 用来人工检查
+    names = list(ICONS)
+    cols = 6
+    rows = (len(names) + cols - 1) // cols
+    sheet = Image.new("RGBA", (cols * 128, rows * 128), (26, 28, 40, 255))
+    for i, name in enumerate(names):
+        icon = Image.open(os.path.join(OUT_DIR, name + ".png")).resize((120, 120), Image.NEAREST)
+        sheet.alpha_composite(icon, ((i % cols) * 128 + 4, (i // cols) * 128 + 4))
+    path = os.path.join("/tmp", "sam_icon_sheet.png")
+    sheet.save(path)
+    print("contact sheet:", path)
+    print("order:", ", ".join(names))
+
+
+if __name__ == "__main__":
+    main()

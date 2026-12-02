@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3 uid="uid://dre3aj30wcqg0"]
+[gd_scene load_steps=7 format=3 uid="uid://dre3aj30wcqg0"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/game.tscn" id="2_game"]
 [ext_resource type="Script" path="res://scripts/debug_overlay.gd" id="7_overlay"]
 [ext_resource type="Script" path="res://scripts/battle_space.gd" id="8_battle"]
 [ext_resource type="Script" path="res://scripts/hud.gd" id="9_hud"]
+[ext_resource type="Script" path="res://scripts/item_ui.gd" id="10_items"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -21,3 +22,7 @@ script = ExtResource("8_battle")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 script = ExtResource("9_hud")
+
+[node name="ItemUI" type="CanvasLayer" parent="."]
+layer = 2
+script = ExtResource("10_items")

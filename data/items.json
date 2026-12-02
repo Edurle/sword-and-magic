@@ -1,0 +1,300 @@
+{
+	"rarities": [
+		{ "id": "common", "name": "Common", "color": "#e1e6f0" },
+		{ "id": "uncommon", "name": "Uncommon", "color": "#5aa8ff" },
+		{ "id": "rare", "name": "Rare", "color": "#c07cf0" },
+		{ "id": "unique", "name": "Unique", "color": "#ff7ad1" },
+		{ "id": "epic", "name": "Epic", "color": "#ffa63d" },
+		{ "id": "legendary", "name": "Legendary", "color": "#ff5a4a" }
+	],
+	"slots": [
+		{ "id": "weapon", "name": "Weapon" },
+		{ "id": "title", "name": "Title" },
+		{ "id": "top", "name": "Coat" },
+		{ "id": "bottom", "name": "Trousers" },
+		{ "id": "shoulder", "name": "Shoulder" },
+		{ "id": "belt", "name": "Belt" },
+		{ "id": "shoes", "name": "Shoes" },
+		{ "id": "necklace", "name": "Necklace" },
+		{ "id": "bracelet", "name": "Bracelet" },
+		{ "id": "ring", "name": "Ring" },
+		{ "id": "support", "name": "Support Gear" },
+		{ "id": "magic_stone", "name": "Magic Stone" },
+		{ "id": "earring", "name": "Earring" }
+	],
+	"tabs": [
+		{ "id": "equipment", "name": "Gear" },
+		{ "id": "consumable", "name": "Consumables" },
+		{ "id": "material", "name": "Materials" }
+	],
+	"starter": {
+		"equipped": {
+			"weapon": "training_sword",
+			"top": "leather_coat",
+			"bottom": "cloth_trousers",
+			"shoulder": "leather_pauldron",
+			"belt": "cloth_belt",
+			"shoes": "leather_boots"
+		},
+		"bag": [
+			{ "id": "potion_hp_small", "count": 5 },
+			{ "id": "iron_sword" },
+			{ "id": "swift_boots" },
+			{ "id": "copper_ring" },
+			{ "id": "novice_medal" },
+			{ "id": "slime_jelly", "count": 3 }
+		],
+		"quick": [
+			{ "id": "potion_hp_small", "count": 3 }
+		]
+	},
+	"items": [
+		{
+			"id": "training_sword",
+			"name": "Training Sword",
+			"type": "equipment",
+			"slot": "weapon",
+			"rarity": "common",
+			"icon": "res://assets/icons/training_sword.png",
+			"stats": { "atk": 12 },
+			"desc": "A blunt practice blade issued to every new adventurer. It has seen better days.",
+			"price": 30
+		},
+		{
+			"id": "iron_sword",
+			"name": "Iron Sword",
+			"type": "equipment",
+			"slot": "weapon",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/iron_sword.png",
+			"stats": { "atk": 22, "attack_speed": 5 },
+			"desc": "A well-balanced blade from the town forge. Quick in the hand.",
+			"price": 120
+		},
+		{
+			"id": "knight_blade",
+			"name": "Knight's Blade",
+			"type": "equipment",
+			"slot": "weapon",
+			"rarity": "rare",
+			"icon": "res://assets/icons/knight_blade.png",
+			"stats": { "atk": 38, "attack_speed": 10, "hp": 20 },
+			"desc": "The sword of a knight who never came back from the marsh.",
+			"price": 640
+		},
+		{
+			"id": "leather_coat",
+			"name": "Leather Coat",
+			"type": "equipment",
+			"slot": "top",
+			"rarity": "common",
+			"icon": "res://assets/icons/leather_coat.png",
+			"stats": { "def": 10, "hp": 20 },
+			"desc": "Thick boiled leather. Better than nothing.",
+			"price": 40
+		},
+		{
+			"id": "chain_mail",
+			"name": "Chain Mail",
+			"type": "equipment",
+			"slot": "top",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/chain_mail.png",
+			"stats": { "def": 24, "hp": 40 },
+			"desc": "Thousands of small rings, riveted one by one.",
+			"price": 180
+		},
+		{
+			"id": "cloth_trousers",
+			"name": "Cloth Trousers",
+			"type": "equipment",
+			"slot": "bottom",
+			"rarity": "common",
+			"icon": "res://assets/icons/cloth_trousers.png",
+			"stats": { "def": 6, "hp": 10 },
+			"desc": "Simple trousers with a drawstring.",
+			"price": 25
+		},
+		{
+			"id": "leather_boots",
+			"name": "Leather Boots",
+			"type": "equipment",
+			"slot": "shoes",
+			"rarity": "common",
+			"icon": "res://assets/icons/leather_boots.png",
+			"stats": { "def": 4, "move_speed": 3 },
+			"desc": "Sturdy boots for long roads.",
+			"price": 25
+		},
+		{
+			"id": "swift_boots",
+			"name": "Swift Boots",
+			"type": "equipment",
+			"slot": "shoes",
+			"rarity": "rare",
+			"icon": "res://assets/icons/swift_boots.png",
+			"stats": { "def": 8, "move_speed": 8 },
+			"desc": "The wind seems to follow whoever wears them.",
+			"price": 520
+		},
+		{
+			"id": "leather_pauldron",
+			"name": "Leather Pauldron",
+			"type": "equipment",
+			"slot": "shoulder",
+			"rarity": "common",
+			"icon": "res://assets/icons/leather_pauldron.png",
+			"stats": { "def": 5, "hp": 10 },
+			"desc": "A padded shoulder guard strapped over the coat.",
+			"price": 25
+		},
+		{
+			"id": "cloth_belt",
+			"name": "Cloth Belt",
+			"type": "equipment",
+			"slot": "belt",
+			"rarity": "common",
+			"icon": "res://assets/icons/cloth_belt.png",
+			"stats": { "def": 3, "hp": 10 },
+			"desc": "Keeps the trousers up and not much else.",
+			"price": 20
+		},
+		{
+			"id": "amber_pendant",
+			"name": "Amber Pendant",
+			"type": "equipment",
+			"slot": "necklace",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/amber_pendant.png",
+			"stats": { "atk": 5, "hp": 30 },
+			"desc": "Warm to the touch, even in winter.",
+			"price": 260
+		},
+		{
+			"id": "iron_bracer",
+			"name": "Iron Bracer",
+			"type": "equipment",
+			"slot": "bracelet",
+			"rarity": "common",
+			"icon": "res://assets/icons/iron_bracer.png",
+			"stats": { "def": 4 },
+			"desc": "A plain iron guard for the wrist.",
+			"price": 25
+		},
+		{
+			"id": "copper_ring",
+			"name": "Copper Ring",
+			"type": "equipment",
+			"slot": "ring",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/copper_ring.png",
+			"stats": { "atk": 8 },
+			"desc": "Engraved with a pattern nobody remembers the meaning of.",
+			"price": 180
+		},
+		{
+			"id": "ruby_ring",
+			"name": "Ruby Ring",
+			"type": "equipment",
+			"slot": "ring",
+			"rarity": "legendary",
+			"icon": "res://assets/icons/ruby_ring.png",
+			"stats": { "atk": 15, "attack_speed": 6, "hp": 15 },
+			"desc": "The stone beats like a second heart when drawn near to battle.",
+			"price": 1500
+		},
+		{
+			"id": "scout_badge",
+			"name": "Scout's Badge",
+			"type": "equipment",
+			"slot": "support",
+			"rarity": "rare",
+			"icon": "res://assets/icons/scout_badge.png",
+			"stats": { "atk": 10, "def": 10 },
+			"desc": "Awarded to those who map the places others fear to enter.",
+			"price": 700
+		},
+		{
+			"id": "flame_stone",
+			"name": "Flame Stone",
+			"type": "equipment",
+			"slot": "magic_stone",
+			"rarity": "epic",
+			"icon": "res://assets/icons/flame_stone.png",
+			"stats": { "atk": 18 },
+			"desc": "A crystal with a fire sealed inside. It never goes out.",
+			"price": 720
+		},
+		{
+			"id": "silver_earring",
+			"name": "Silver Earring",
+			"type": "equipment",
+			"slot": "earring",
+			"rarity": "unique",
+			"icon": "res://assets/icons/silver_earring.png",
+			"stats": { "atk": 6, "hp": 20 },
+			"desc": "A single drop of moonlight on a silver hoop.",
+			"price": 240
+		},
+		{
+			"id": "novice_medal",
+			"name": "Medal of the Novice",
+			"type": "equipment",
+			"slot": "title",
+			"rarity": "common",
+			"icon": "res://assets/icons/novice_medal.png",
+			"stats": { "atk": 3, "hp": 10, "move_speed": 1 },
+			"desc": "Title. Handed out at the gate to everyone who signs the ledger.",
+			"price": 10
+		},
+		{
+			"id": "potion_hp_small",
+			"name": "Small HP Potion",
+			"type": "consumable",
+			"rarity": "common",
+			"icon": "res://assets/icons/potion_hp_small.png",
+			"effect": { "hp_pct": 30 },
+			"cooldown": 5,
+			"desc": "A bitter red draught brewed by the herbalist.",
+			"price": 20
+		},
+		{
+			"id": "potion_hp_large",
+			"name": "Large HP Potion",
+			"type": "consumable",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/potion_hp_large.png",
+			"effect": { "hp_pct": 60 },
+			"cooldown": 8,
+			"desc": "Twice the size, and it stings going down.",
+			"price": 90
+		},
+		{
+			"id": "slime_jelly",
+			"name": "Slime Jelly",
+			"type": "material",
+			"rarity": "common",
+			"icon": "res://assets/icons/slime_jelly.png",
+			"desc": "Material. It wobbles for hours after the slime is gone.",
+			"price": 5
+		},
+		{
+			"id": "ogre_tusk",
+			"name": "Ogre Tusk",
+			"type": "material",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/ogre_tusk.png",
+			"desc": "Material. Carvers in town pay well for an unbroken one.",
+			"price": 24
+		},
+		{
+			"id": "iron_scrap",
+			"name": "Iron Scrap",
+			"type": "material",
+			"rarity": "common",
+			"icon": "res://assets/icons/iron_scrap.png",
+			"desc": "Material. A bent plate from something that used to be armour.",
+			"price": 8
+		}
+	]
+}

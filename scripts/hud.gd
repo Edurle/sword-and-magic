@@ -1,11 +1,12 @@
 extends CanvasLayer
 ## HUD: 左上角是当前地点的说明(城镇 / 区域 / 地牢各不相同), 右上角实时状态(在地城里还有小地图),
-## 底部的命中规则说明只在在地城里显示; 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
+## 左下角的命中规则说明只在在地城里显示(底部正中是 ItemUI 的快捷栏);
+## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 
-const HINT := Color("9aa6bf")
-const KEY := Color("ffd96a")
-const TEXT := Color("e1e6f0")
+const HINT := UiKit.HINT
+const KEY := UiKit.KEY
+const TEXT := UiKit.TEXT
 
 var battle: BattleSpace = null
 var game: Game = null
@@ -95,7 +96,7 @@ func _on_place_changed(place: Node) -> void:
 			["Doors       walk into an open door to change room", HINT],
 			["                 locked until the room is cleared", HINT],
 			["R  play again (new layout)        B  back to town", KEY],
-			["F1  debug draw", KEY],
+			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],
 		])
 		hide_banner()
 		return
@@ -113,7 +114,7 @@ func _on_place_changed(place: Node) -> void:
 			["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
 			["Travel     walk off the edge of the street  ->  next district", HINT],
 			["                 gates along the back wall lead out of town", HINT],
-			["F1  debug draw", KEY],
+			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
 	else:
@@ -121,7 +122,7 @@ func _on_place_changed(place: Node) -> void:
 			["Move        WASD / Arrows        Jump  Space        Attack  J", TEXT],
 			["Enter a dungeon     walk into one of the doorways along the back wall", HINT],
 			["Back to town         walk down the steps at the front door", HINT],
-			["F1  debug draw", KEY],
+			["I  inventory      1 - 6  quick items      F1  debug draw", KEY],
 		])
 		show_banner(def.display_name.to_upper(), Color("9fe36a"), 2.2)
 
@@ -244,23 +245,21 @@ func _build_status() -> void:
 	_label(right, "explored", "Explored  1 / 9")
 	_label(right, "monsters", "Monsters  0      doors  OPEN")
 
+## 左下角的三行说明。屏幕底部正中是快捷栏(ItemUI), 所以排在左边
 func _build_rule() -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style())
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
 	panel.anchor_top = 1.0
 	panel.anchor_bottom = 1.0
-	panel.offset_left = -470
-	panel.offset_right = 470
-	panel.offset_top = -54
+	panel.offset_left = 16
+	panel.offset_right = 440
+	panel.offset_top = -90
 	panel.offset_bottom = -14
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(panel)
 	_rule = panel
 	var label := Label.new()
-	label.text = "Hit rule:   SAME Y-LANE   AND   sprite bbox overlap          ·          jumping raises the bbox, so low attacks miss          ·          characters never block each other, only terrain does"
+	label.text = "Hit rule:   SAME Y-LANE   AND   sprite bbox overlap\njumping raises the bbox, so low attacks miss\ncharacters never block each other, only terrain does"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", 13)
 	label.add_theme_color_override("font_color", Color("d5dbea"))
@@ -305,14 +304,7 @@ func _panel(anchor_right: bool, width: float) -> VBoxContainer:
 	return box
 
 func _panel_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.1, 0.86)
-	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 10
-	sb.content_margin_bottom = 12
-	return sb
+	return UiKit.panel_style()
 
 func _title(parent: VBoxContainer, text: String) -> void:
 	_label(parent, "", text, Color("ffd96a"), 18)

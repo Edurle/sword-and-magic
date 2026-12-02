@@ -1,0 +1,127 @@
+class_name ItemSlot
+extends Control
+## 物品栏 / 纸娃娃 / 快捷栏上的一格: 画图标、数量、稀有度边框, 鼠标悬停时高亮, 冷却中盖一层暗色。
+## 只负责显示和把鼠标事件报上去; 格子里有什么、能不能放由 ItemUI 问 Inventory, 这里不决定。
+
+## 按下。mouse_button = 左键 / 右键, shift = 按着 Shift
+signal clicked(slot: ItemSlot, mouse_button: MouseButton, shift: bool)
+## 松开。按下时鼠标被这个格子抓住, 所以即使鼠标已经移到别的格子上, 松开还是这里报
+signal released(slot: ItemSlot, mouse_button: MouseButton)
+## 鼠标移进来 / 移出去
+signal hover_changed(slot: ItemSlot, over: bool)
+
+## 格子的边长(界面按它排)
+const SIZE := 48.0
+## 图标在格子里占多大
+const ICON := 40.0
+## 空格里的灰字(部位名)的字号 / 颜色
+const CAPTION_SIZE := 10
+const CAPTION_COLOR := Color(0.62, 0.66, 0.76, 0.8)
+
+var stack: ItemStack = null:
+	set(value):
+		stack = value
+		queue_redraw()
+## 空格时写在格子中间的灰字(部位名)
+var caption := ""
+## 左上角的小字(快捷栏的数字键)
+var key_label := ""
+## 正被拿在手里(来源格): 图标画成半透明
+var held := false:
+	set(value):
+		held = value
+		queue_redraw()
+## 还要冷却多久(秒), > 0 时盖一层暗色并显示秒数
+var cooldown := 0.0:
+	set(value):
+		if not is_equal_approx(value, cooldown):
+			cooldown = value
+			queue_redraw()
+## 冷却一共多久(秒), 决定暗色盖住多大一块
+var cooldown_total := 1.0
+
+var _over := false
+var _bg := StyleBoxFlat.new()
+var _frame := StyleBoxFlat.new()
+var _shade := StyleBoxFlat.new()
+## 图标路径 -> 纹理
+static var _textures: Dictionary = {}
+
+func _init() -> void:
+	custom_minimum_size = Vector2(SIZE, SIZE)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_bg.set_corner_radius_all(5)
+	_bg.bg_color = Color(0.10, 0.11, 0.16, 0.95)
+	_frame.set_corner_radius_all(5)
+	_frame.set_border_width_all(1)
+	_shade.set_corner_radius_all(5)
+	_shade.bg_color = Color(0.0, 0.0, 0.0, 0.62)
+
+func _ready() -> void:
+	mouse_entered.connect(_set_over.bind(true))
+	mouse_exited.connect(_set_over.bind(false))
+
+func _set_over(over: bool) -> void:
+	_over = over
+	queue_redraw()
+	hover_changed.emit(self, over)
+
+func _gui_input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb == null or not (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
+		return
+	accept_event()
+	if mb.pressed:
+		clicked.emit(self, mb.button_index, mb.shift_pressed)
+	else:
+		released.emit(self, mb.button_index)
+
+func _draw() -> void:
+	var rect := Rect2(Vector2.ZERO, size)
+	draw_style_box(_bg, rect)
+	var has := stack != null and stack.def != null
+	if has:
+		var tint := ItemDB.rarity_color(stack.def.rarity)
+		_frame.bg_color = Color(tint, 0.10)
+		_frame.border_color = Color(tint, 0.85)
+		draw_style_box(_frame, rect)
+	var font := ThemeDB.fallback_font
+	if has:
+		var tex := _texture(stack.def.icon)
+		if tex != null:
+			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
+			var icon_size := tex.get_size() * k
+			draw_texture_rect(tex, Rect2((Vector2(size) - icon_size) * 0.5, icon_size), false, Color(1.0, 1.0, 1.0, 0.3 if held else 1.0))
+		if stack.count > 1:
+			var text := str(stack.count)
+			draw_string_outline(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, UiKit.TEXT)
+	elif caption != "":
+		_draw_caption(font)
+	if key_label != "":
+		draw_string_outline(font, Vector2(5.0, 15.0), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(5.0, 15.0), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiKit.KEY)
+	if cooldown > 0.0:
+		# 暗色从下往上退去: 剩得越多盖得越多
+		var k := clampf(cooldown / maxf(cooldown_total, 0.01), 0.0, 1.0)
+		draw_style_box(_shade, Rect2(Vector2(0.0, size.y * (1.0 - k)), Vector2(size.x, size.y * k)))
+		var text := "%d" % ceili(cooldown)
+		draw_string_outline(font, Vector2(0.0, size.y * 0.5 + 7.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(0.0, size.y * 0.5 + 7.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color.WHITE)
+	if _over:
+		draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.55), false, 1.5)
+
+## 空格里的灰字。一格放不下的(比如 "Magic Stone")在最后一个空格处拆成两行
+func _draw_caption(font: Font) -> void:
+	var too_long := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, CAPTION_SIZE).x > size.x - 8.0
+	if not too_long or not caption.contains(" "):
+		draw_string(font, Vector2(0.0, size.y * 0.5 + 4.0), caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
+		return
+	var cut := caption.rfind(" ")
+	draw_string(font, Vector2(0.0, size.y * 0.5 - 3.0), caption.substr(0, cut), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
+	draw_string(font, Vector2(0.0, size.y * 0.5 + 10.0), caption.substr(cut + 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
+
+static func _texture(path: String) -> Texture2D:
+	if not _textures.has(path):
+		_textures[path] = load(path) if path != "" else null
+	return _textures[path]

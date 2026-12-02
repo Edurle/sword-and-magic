@@ -6,7 +6,8 @@ extends Node
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是区域(Grand Woods), 10 是切换地点时的黑屏过渡,
-## 11~16 是地城(固定种子, 布局可复现), 17 以后是碰撞规则的场景(单房间布局, 没有门)。
+## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门),
+## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系)。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -91,6 +92,48 @@ func _spawn_monster(main: Node2D, scene_path: String, local: Vector2) -> Monster
 	m.ai_enabled = false
 	_dungeon(main).room.world.add_child(m)
 	return m
+
+## 按一下某个按键动作, 再走 2 帧
+func _press(action: String) -> void:
+	var down := InputEventAction.new()
+	down.action = action
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _step(1)
+	var up := InputEventAction.new()
+	up.action = action
+	Input.parse_input_event(up)
+	await _step(1)
+
+## 界面坐标 -> 窗口坐标(输入事件按窗口坐标发; 窗口大小和视口不一样时会被拉伸变换)
+func _to_window(pos: Vector2) -> Vector2:
+	return get_viewport().get_final_transform() * pos
+
+## 把鼠标挪到界面坐标 pos 处
+func _mouse_move(pos: Vector2) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	Input.parse_input_event(ev)
+	await _step(1)
+
+## 在界面坐标 pos 处点一下鼠标
+func _mouse_click(pos: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+	await _mouse_move(pos)
+	var down := InputEventMouseButton.new()
+	down.position = _to_window(pos)
+	down.global_position = down.position
+	down.button_index = button
+	down.pressed = true
+	down.button_mask = MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT
+	Input.parse_input_event(down)
+	await _step(1)
+	var up := InputEventMouseButton.new()
+	up.position = down.position
+	up.global_position = down.position
+	up.button_index = button
+	Input.parse_input_event(up)
+	await _step(1)
 
 func _kill_all(main: Node2D) -> void:
 	if _lethal == null:
@@ -346,6 +389,51 @@ func _run() -> void:
 	arena.lane_height = 64.0
 	await _step(4)
 	await _shot("23_lanes_by_size")
+	await _drop(main)
+
+	# 24. 城镇, 物品栏关着: 底部正中是快捷栏(第 1 格放着小 HP 药水), 说明里写着 I 和数字键
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	player = game.player
+	var items = main.get_node("ItemUI")
+	var ui_at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+	battle.debug_draw = false
+	await _step(130)   # 等地名横幅淡掉
+	await _shot("24_quick_bar")
+	# 25. 物品栏开着, 鼠标停在铁剑上: 纸娃娃(部位格围着人物)、物品栏的分页和格子、提示框
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(ui_at.call(Inventory.Ref.bag("equipment", 0)))
+	await _shot("25_inventory_tooltip")
+	# 26. 左键拿起铁剑, 鼠标移到武器格上还没点: 手里的物品跟着鼠标走, 来源格变暗
+	await _mouse_click(ui_at.call(Inventory.Ref.bag("equipment", 0)))
+	await _mouse_move(ui_at.call(Inventory.Ref.equip("weapon")))
+	await _shot("26_inventory_held")
+	await _mouse_click(ui_at.call(Inventory.Ref.bag("equipment", 0)))   # 点回来源格: 收回
+	# 27. 消耗品页 + 快捷栏的冷却: 掉了一半血, 按 1 喝药
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	player.hp = 50
+	await _press("quick_1")
+	await _mouse_move(ui_at.call(Inventory.Ref.quick(0)))
+	await _shot("27_inventory_consumables")
+	await _drop(main)
+
+	# 28. 地城里关着物品栏: 左下是命中规则说明, 正中是快捷栏
+	# 29. 地城里开着物品栏: 和左上角的说明面板、底部的说明和快捷栏互不遮挡(游戏不停, 怪照常过来)
+	main = await _spawn()
+	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
+	await _step(70)
+	main.get_node("Battle").debug_draw = false
+	await _shot("28_dungeon_quick_bar")
+	items = main.get_node("ItemUI")
+	await _press("toggle_inventory")
+	await _step(4)
+	# 上面的 ui_at 还指着上一场(已经释放)的界面, 这里直接量
+	await _mouse_move(items.slot_view(Inventory.Ref.equip("top")).get_global_rect().get_center())
+	await _shot("29_dungeon_inventory")
 	await _drop(main)
 
 	get_tree().quit(0)

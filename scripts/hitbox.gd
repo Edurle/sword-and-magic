@@ -13,6 +13,11 @@ func _init(owner_entity: Entity, attack: AttackDef) -> void:
 	attacker = owner_entity
 	def = attack
 
+## 这一下攻击的伤害: AttackDef.damage 是 100 攻击力时的数值, 按攻击者的攻击力放大。
+## 目标的防御不在这里算(见 Entity.damage_taken)
+func damage() -> int:
+	return roundi(def.damage * attacker.attack_power / 100.0)
+
 ## 世界坐标判定框。def.box 的坐标: 原点 = 脚底, x 向前, y 向上(离地高度)。
 func world_rect() -> Rect2:
 	var b := def.box

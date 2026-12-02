@@ -1,0 +1,31 @@
+class_name ItemDef
+extends RefCounted
+## 一个道具的定义(只读), 来自配置 data/items.json(格式见 ItemDB)。
+## 只放数据; 放进物品栏、穿戴的规则在 Inventory 里。
+
+enum Type { EQUIPMENT, CONSUMABLE, MATERIAL }
+
+var id := ""
+var display_name := ""
+var type := Type.MATERIAL
+## 装备的部位(ItemDB.slots() 里的 id); 不是装备时为空
+var slot := ""
+## 稀有度(ItemDB.rarities() 里的 id)
+var rarity := ""
+## 图标的资源路径
+var icon := ""
+## 装备的属性加成: 键见 ItemDB.STAT_INFO
+var stats: Dictionary = {}
+## 消耗品的效果: {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比}
+var effect: Dictionary = {}
+## 用过之后多久才能再用(秒)
+var cooldown := 0.0
+## 一格最多放几个
+var max_stack := 1
+var desc := ""
+## 出售价格
+var price := 0
+
+## 能不能和另一个格子里的物品堆在一格
+func stacks_with(other: ItemDef) -> bool:
+	return other != null and other.id == id and max_stack > 1

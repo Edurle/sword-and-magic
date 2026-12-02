@@ -38,6 +38,13 @@ const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 ## 能否走进开着的门洞(穿过场地边缘)。只有玩家打开; 怪物始终被边缘挡住。
 @export var can_use_doors := false
 
+## 攻击力: 这个人的伤害按它放大, 100 = AttackDef.damage 写的原值(见 Hitbox.damage)。怪物固定 100, 玩家按装备算
+var attack_power := 100
+## 防御力: 受到的伤害按它减免(见 damage_taken)。怪物没有防御, 玩家按装备算
+var defense := 0
+## 攻击动作播放的速度倍率(1.0 = 原速), 进入攻击状态时设到动画上
+var attack_speed := 1.0
+
 @onready var visual: Node2D = $Visual
 @onready var anim: AnimatedSprite2D = $Visual/Anim
 @onready var bounds_provider: BoundsProvider = $Visual/Bounds
@@ -143,6 +150,8 @@ func _set_state_if_changed(new_state: State) -> void:
 
 func _enter_state(new_state: State) -> void:
 	state = new_state
+	# 攻击动作按攻速播放, 其它动作都是原速
+	anim.speed_scale = attack_speed if state == State.ATTACK else 1.0
 	match state:
 		State.IDLE:
 			anim.play(idle_animation)
@@ -213,11 +222,21 @@ func apply_hitstop(duration: float) -> void:
 	anim.pause()
 
 # ---------------------------------------------------------------- 受击
-func take_hit(attacker: Entity, hitbox: Hitbox) -> void:
+## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage), 再按自己的防御力减免。
+## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点)
+func damage_taken(hitbox: Hitbox) -> int:
+	var raw := hitbox.damage()
+	if raw <= 0:
+		return 0
+	return maxi(1, roundi(raw * 200.0 / (200.0 + float(defense))))
+
+## 被打中一下。返回实际掉了多少 HP
+func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
 	if state == State.DEAD:
-		return
+		return 0
 	var def := hitbox.def
-	hp -= def.damage
+	var damage := damage_taken(hitbox)
+	hp -= damage
 	apply_hitstop(def.hitstop)
 	var dir := signf(global_position.x - attacker.global_position.x)
 	if dir == 0.0:
@@ -236,6 +255,7 @@ func take_hit(attacker: Entity, hitbox: Hitbox) -> void:
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:
 		die()
+	return damage
 
 func die() -> void:
 	cancel_attack()

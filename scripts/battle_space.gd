@@ -4,6 +4,7 @@ extends Node
 ## 没有使用 Godot 物理引擎, 规则全部在这里显式实现, 方便调试和以后扩展。
 ##
 ##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits)
+##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免(Hitbox.damage / Entity.damage_taken)
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
 ##
@@ -12,7 +13,8 @@ extends Node
 ## 留着已经释放的节点, 调试绘制和地形查询直接遍历列表就会出错(脱离编辑器运行时直接崩溃)。
 ## 登记表里永远只有活着的节点, 任何时刻都可以直接遍历。
 
-signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox)
+## 打中了: damage = 目标实际掉的 HP(防御已经算进去)
+signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
 
 @export var debug_draw := true
 
@@ -99,5 +101,5 @@ func _resolve_hits() -> void:
 				else:
 					hits_taken += 1
 				attacker.apply_hitstop(hitbox.def.hitstop)
-				target.take_hit(attacker, hitbox)
-				hit_landed.emit(attacker, target, hitbox)
+				var damage := target.take_hit(attacker, hitbox)
+				hit_landed.emit(attacker, target, hitbox, damage)

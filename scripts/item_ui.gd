@@ -1,0 +1,521 @@
+extends CanvasLayer
+## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品。
+## 数据在玩家的 Inventory 里; 这里只显示它、调用它的方法移动物品。人物能力由 Player 自己按装备刷新。
+##
+## 操作(和 DNF 一样):
+##   I / Esc          开关物品栏窗口          1 ~ 6   使用快捷栏里的消耗品
+##   左键             拿起 / 放下: 手里的物品跟着鼠标走; 再点一格, 空格就放下, 同种物品合并, 不同的话互换;
+##                    点窗口外面收回。按下后直接拖到别的格子上松开也一样
+##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来
+##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
+##   整理 Sort        把这一页排好
+## 窗口开着游戏不停: 键盘照常操作人物。
+
+## 格子的大小和间距
+const SLOT := ItemSlot.SIZE
+const GAP := 4.0
+## 纸娃娃的部位: 预览左面一列 / 上面一排 / 右面一列 / 下面一排(各自从上到下 / 从左到右)。
+## 配置里的每个部位要正好出现一次(测试会检查)
+const DOLL_LEFT := ["support", "top", "bracelet", "weapon"]
+const DOLL_TOP := ["shoulder", "title", "necklace"]
+const DOLL_RIGHT := ["earring", "magic_stone", "ring"]
+const DOLL_BOTTOM := ["belt", "bottom", "shoes"]
+## 纸娃娃下面显示的能力
+const STAT_ROWS := ["atk", "def", "hp", "move_speed", "attack_speed"]
+
+## 玩家的物品在它的 Inventory 里; 设好之后界面跟着它走
+var player: Player = null:
+	set(value):
+		player = value
+		if is_node_ready():
+			_bind()
+
+var inventory: Inventory = null
+
+var _backdrop: Control
+var _window: PanelContainer
+var _bag_grid: GridContainer
+var _tab_buttons: Array[Button] = []
+## 物品栏现在显示第几页(ItemDB.tabs() 的序号)
+var _tab := -1
+var _doll_preview: TextureRect
+var _stat_labels: Dictionary = {}
+## 格子: Inventory.Ref.key() -> ItemSlot
+var _slots: Dictionary = {}
+## 快捷栏的格子(序号 = 第几格)
+var _quick_views: Array[ItemSlot] = []
+## 拿在手里的物品的来源格; null = 手里没东西
+var _hand: Inventory.Ref = null
+var _held_view: ItemSlot
+var _tooltip: PanelContainer
+var _hovered: ItemSlot = null
+var _mouse := Vector2.ZERO
+
+func _ready() -> void:
+	# 铺满屏幕的一层: 接住点到窗口外面的鼠标(收回手里的物品)
+	_backdrop = Control.new()
+	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backdrop.gui_input.connect(_on_backdrop_input)
+	add_child(_backdrop)
+	_build_tooltip()
+	_build_quick_bar()
+	_build_window()
+	# 提示框要盖在窗口上面: 窗口建好之后把它挪到最后
+	move_child(_tooltip, get_child_count() - 1)
+	_held_view = ItemSlot.new()
+	_held_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_held_view.visible = false
+	add_child(_held_view)
+	if player != null:
+		_bind()
+
+func _bind() -> void:
+	inventory = player.inventory
+	if not inventory.changed.is_connected(_refresh):
+		inventory.changed.connect(_refresh)
+	_refresh()
+
+# ---------------------------------------------------------------- 输入
+func _input(event: InputEvent) -> void:
+	# 提示框和手里的物品跟着鼠标走: 记下最近一次鼠标事件的位置
+	if event is InputEventMouse:
+		_mouse = event.position
+
+func _process(_delta: float) -> void:
+	if inventory == null:
+		return
+	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
+	# 快捷栏上的冷却
+	for i in Inventory.QUICK_SIZE:
+		var s := inventory.quick[i]
+		_quick_views[i].cooldown = inventory.cooldown_left(s.def.id) if s != null else 0.0
+	if _tooltip.visible:
+		_place_tooltip()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if inventory == null:
+		return
+	if event.is_action_pressed("toggle_inventory") or (event.is_action_pressed("ui_cancel") and _window.visible):
+		toggle_window()
+	for i in Inventory.QUICK_SIZE:
+		if event.is_action_pressed("quick_%d" % (i + 1)):
+			player.use_consumable(Inventory.Ref.quick(i))
+
+## 开 / 关物品栏窗口。关的时候手里的物品收回原来的格子
+func toggle_window() -> void:
+	if _window.visible:
+		_hand = null
+		_tooltip.visible = false
+	_window.visible = not _window.visible
+	_refresh()
+
+func is_open() -> bool:
+	return _window.visible
+
+## 现在手里的物品的来源格, 没有返回 null
+func hand() -> Inventory.Ref:
+	return _hand
+
+## 某个格子的控件(测试 / 截图用)
+func slot_view(ref: Inventory.Ref) -> ItemSlot:
+	return _slots.get(ref.key())
+
+func _on_backdrop_input(event: InputEvent) -> void:
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed and _hand != null:
+		_hand = null   # 点到窗口外面: 收回
+		_refresh()
+
+# ---------------------------------------------------------------- 格子上的操作
+func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
+	var view := ItemSlot.new()
+	view.set_meta("ref", ref)
+	view.caption = caption
+	view.key_label = key_label
+	view.clicked.connect(_on_slot_clicked)
+	view.released.connect(_on_slot_released)
+	view.hover_changed.connect(_on_slot_hover)
+	_slots[ref.key()] = view
+	return view
+
+func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) -> void:
+	var ref: Inventory.Ref = view.get_meta("ref")
+	if mouse_button == MOUSE_BUTTON_LEFT:
+		if _hand != null:
+			# 手里有东西: 点到哪就往哪放, 点回来源格是收回
+			if ref.is_same(_hand):
+				_hand = null
+			else:
+				_place(ref)
+		elif shift:
+			_quick_move(ref)
+		elif view.stack != null:
+			_hand = ref
+	else:
+		if _hand != null:
+			_hand = null
+		else:
+			_activate(ref)
+	_refresh()
+
+## 按下之后直接拖到别的格子上松开 = 放到那个格子上。松开永远是按下的那个格子报的(鼠标被它抓住),
+## 所以要看鼠标下面现在是哪个格子; 还在原来的格子上松开不算, 那是"拿在手里等下一步再点"
+func _on_slot_released(view: ItemSlot, mouse_button: MouseButton) -> void:
+	if mouse_button != MOUSE_BUTTON_LEFT or _hand == null:
+		return
+	var target := _slot_at(_mouse)
+	if target != null and target != view:
+		_place(target.get_meta("ref"))
+	_refresh()
+
+## 把手里的物品放到 dst: 能放就放(空格 / 合并 / 互换), 放不下就还拿在手里
+func _place(dst: Inventory.Ref) -> void:
+	if inventory.transfer(_hand, dst):
+		_hand = null
+
+## 右键: 物品栏 / 快捷栏里的装备穿上, 消耗品用一个; 装备槽里的脱下来
+func _activate(ref: Inventory.Ref) -> void:
+	var stack := inventory.stack_at(ref)
+	if stack == null:
+		return
+	match ref.container:
+		Inventory.Ref.EQUIP:
+			inventory.unequip(ref.slot)
+		_:
+			match stack.def.type:
+				ItemDef.Type.EQUIPMENT:
+					inventory.equip_from(ref)
+				ItemDef.Type.CONSUMABLE:
+					player.use_consumable(ref)
+
+## Shift + 左键: 装备 <-> 部位, 消耗品 <-> 快捷栏
+func _quick_move(ref: Inventory.Ref) -> void:
+	var stack := inventory.stack_at(ref)
+	if stack == null:
+		return
+	match ref.container:
+		Inventory.Ref.EQUIP:
+			inventory.unequip(ref.slot)
+		Inventory.Ref.QUICK:
+			inventory.transfer(ref, inventory.room_in(ItemDB.tab_of(stack.def), stack.def))
+		_:
+			match stack.def.type:
+				ItemDef.Type.EQUIPMENT:
+					inventory.equip_from(ref)
+				ItemDef.Type.CONSUMABLE:
+					inventory.transfer(ref, _quick_slot_for(stack.def))
+
+## 快捷栏里能再放进一个 def 的格子: 先找没堆满的同种物品, 再找空格。没有返回 null
+func _quick_slot_for(def: ItemDef) -> Inventory.Ref:
+	for i in Inventory.QUICK_SIZE:
+		var s := inventory.quick[i]
+		if s == null or (def.stacks_with(s.def) and s.count < def.max_stack):
+			return Inventory.Ref.quick(i)
+	return null
+
+## 鼠标下面(pos, 界面坐标)的那个格子, 没有返回 null
+func _slot_at(pos: Vector2) -> ItemSlot:
+	for view: ItemSlot in _slots.values():
+		if view.is_visible_in_tree() and view.get_global_rect().has_point(pos):
+			return view
+	return null
+
+# ---------------------------------------------------------------- 刷新
+## 物品栏变了 / 手里的东西变了: 每个格子重画, 纸娃娃下面的能力重写
+func _refresh() -> void:
+	if inventory == null:
+		return
+	if _hand != null and inventory.stack_at(_hand) == null:
+		_hand = null   # 来源格空了(比如那个物品被用掉了)
+	for key in _slots:
+		var view: ItemSlot = _slots[key]
+		view.stack = inventory.stack_at(view.get_meta("ref"))
+		view.held = _hand != null and _hand.key() == key
+		if view.stack != null:
+			view.cooldown_total = view.stack.def.cooldown
+	var held := inventory.stack_at(_hand) if _hand != null else null
+	_held_view.stack = held
+	_held_view.visible = held != null
+	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
+	_stat_labels["atk"].text = str(player.attack_power)
+	_stat_labels["def"].text = str(player.defense)
+	_stat_labels["hp"].text = str(player.max_hp)
+	_stat_labels["move_speed"].text = ItemDB.format_stat("move_speed", float(player.stat_bonuses.get("move_speed", 0.0)))
+	_stat_labels["attack_speed"].text = ItemDB.format_stat("attack_speed", float(player.stat_bonuses.get("attack_speed", 0.0)))
+	if player.anim.sprite_frames != null:
+		_doll_preview.texture = player.anim.sprite_frames.get_frame_texture("idle", 0)
+	if _tooltip.visible and _hovered != null:
+		_show_tooltip(_hovered)
+
+func _select_tab(i: int) -> void:
+	if i == _tab:
+		return
+	_tab = i
+	_tooltip.visible = false
+	# 上一页的格子不要了
+	for view in _bag_grid.get_children():
+		_slots.erase((view as ItemSlot).get_meta("ref").key())
+		_bag_grid.remove_child(view)
+		view.queue_free()
+	var tab: String = ItemDB.tabs()[i]["id"]
+	for index in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
+		_bag_grid.add_child(_make_slot(Inventory.Ref.bag(tab, index)))
+	_tab_buttons[i].set_pressed_no_signal(true)
+	_refresh()
+
+func _on_sort() -> void:
+	inventory.sort_tab(ItemDB.tabs()[_tab]["id"])
+
+# ---------------------------------------------------------------- 提示框
+func _on_slot_hover(view: ItemSlot, over: bool) -> void:
+	if over:
+		_show_tooltip(view)
+	elif _hovered == view:
+		_tooltip.visible = false
+		_hovered = null
+
+## 鼠标停在 view 上: 显示这一格的说明。空的装备格显示部位名, 其它空格不显示
+func _show_tooltip(view: ItemSlot) -> void:
+	_hovered = view
+	var ref: Inventory.Ref = view.get_meta("ref")
+	var stack := view.stack
+	if stack == null and ref.container != Inventory.Ref.EQUIP:
+		_tooltip.visible = false
+		return
+	var def := stack.def if stack != null else null
+	var tint := ItemDB.rarity_color(def.rarity) if def != null else Color(0.62, 0.66, 0.76)
+	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
+	if def == null:
+		_tt_name.text = ItemDB.slot_name(ref.slot)
+		_tt_kind.text = "Nothing equipped"
+	else:
+		_tt_name.text = def.display_name
+		_tt_kind.text = "%s · %s" % [ItemDB.rarity_name(def.rarity), _kind_of(def)]
+	_tt_name.add_theme_color_override("font_color", tint)
+	_tt_stats.visible = def != null and not def.stats.is_empty()
+	if _tt_stats.visible and _tt_def != def:
+		_tt_def = def
+		_fill_stats(def)
+	_tt_effect.visible = def != null and not def.effect.is_empty()
+	if _tt_effect.visible:
+		_tt_effect.text = "Use: " + ItemDB.describe_effect(def.effect)
+	_tt_cooldown.visible = def != null and def.cooldown > 0.0
+	if _tt_cooldown.visible:
+		var left := inventory.cooldown_left(def.id)
+		_tt_cooldown.text = ("Cooldown  %d s left" % ceili(left)) if left > 0.0 else "Cooldown  %d s" % roundi(def.cooldown)
+	_tt_desc.text = def.desc if def != null else ""
+	_tt_desc.visible = def != null and def.desc != ""
+	_tt_hint.text = _hint_for(ref, def)
+	_tt_price.text = "Sell price  %d G" % def.price if def != null else ""
+	_tooltip.visible = true
+	_tooltip.reset_size()
+	_place_tooltip()
+
+## 提示框里名字下面的一行里, 道具是哪一类: 装备写部位, 其它写类型
+func _kind_of(def: ItemDef) -> String:
+	if def.type == ItemDef.Type.EQUIPMENT:
+		return ItemDB.slot_name(def.slot)
+	return ItemDB.TYPE_NAMES[def.type]
+
+## 这一格怎么操作: 装备槽里的脱下来, 物品栏里的装备穿上, 消耗品使用(快捷栏的按数字键)
+func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
+	if def == null:
+		return ""
+	if ref.container == Inventory.Ref.EQUIP:
+		return "Right-click to take off"
+	match def.type:
+		ItemDef.Type.EQUIPMENT:
+			return "Right-click to equip"
+		ItemDef.Type.CONSUMABLE:
+			var view: ItemSlot = _slots[ref.key()]
+			if view.key_label != "":
+				return "Press %s to use" % view.key_label
+			return "Right-click to use"
+	return ""
+
+func _fill_stats(def: ItemDef) -> void:
+	for child in _tt_stats.get_children():
+		_tt_stats.remove_child(child)
+		child.queue_free()
+	for key in ItemDB.STAT_INFO:
+		if not def.stats.has(key):
+			continue
+		var value: float = def.stats[key]
+		UiKit.label(ItemDB.STAT_INFO[key]["name"], UiKit.TEXT, 14, _tt_stats)
+		UiKit.label(ItemDB.format_stat(key, value), UiKit.GOOD if value >= 0.0 else UiKit.BAD, 14, _tt_stats)
+
+## 提示框跟着鼠标, 贴边时翻到另一侧
+func _place_tooltip() -> void:
+	var view_size := Vector2(get_viewport().get_visible_rect().size)
+	var pos := _mouse + Vector2(18.0, 18.0)
+	if pos.x + _tooltip.size.x > view_size.x:
+		pos.x = _mouse.x - _tooltip.size.x - 18.0
+	if pos.y + _tooltip.size.y > view_size.y:
+		pos.y = _mouse.y - _tooltip.size.y - 18.0
+	_tooltip.position = pos
+
+# ---------------------------------------------------------------- 构建
+## 快捷栏: 屏幕底部正中, 6 格
+func _build_quick_bar() -> void:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UiKit.panel_style())
+	bar.anchor_left = 0.5
+	bar.anchor_right = 0.5
+	bar.anchor_top = 1.0
+	bar.anchor_bottom = 1.0
+	bar.offset_left = -(Inventory.QUICK_SIZE * (SLOT + GAP) - GAP) * 0.5
+	bar.offset_right = -bar.offset_left
+	bar.offset_bottom = -14.0
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", int(GAP))
+	bar.add_child(row)
+	for i in Inventory.QUICK_SIZE:
+		var view := _make_slot(Inventory.Ref.quick(i), "", str(i + 1))
+		row.add_child(view)
+		_quick_views.append(view)
+
+## 物品栏窗口: 右下角(和 DNF 一样), 顶边在右上角状态面板的下面, 底边在快捷栏的上面
+func _build_window() -> void:
+	_window = PanelContainer.new()
+	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	_window.anchor_left = 1.0
+	_window.anchor_right = 1.0
+	_window.anchor_top = 1.0
+	_window.anchor_bottom = 1.0
+	_window.offset_right = -16.0
+	# 窗口底 = 快捷栏的顶(SLOT + 面板上下留白 22 + 离屏幕底 14)再高 12; 顶边在状态面板的下面
+	_window.offset_bottom = -(SLOT + 22.0 + 14.0) - 12.0
+	_window.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_window.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_window.visible = false
+	add_child(_window)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	_window.add_child(row)
+	row.add_child(_build_doll())
+	row.add_child(_build_bag())
+
+func _build_doll() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	UiKit.label("EQUIPMENT", UiKit.KEY, 18, box)
+	var grid := HBoxContainer.new()
+	grid.add_theme_constant_override("separation", int(GAP))
+	box.add_child(grid)
+	grid.add_child(_slot_column(DOLL_LEFT))
+	var middle := VBoxContainer.new()
+	middle.add_theme_constant_override("separation", int(GAP))
+	grid.add_child(middle)
+	middle.add_child(_slot_row(DOLL_TOP))
+	# 人物预览: 占中间 3 格宽、2 格高, 放当前待机帧
+	_doll_preview = TextureRect.new()
+	_doll_preview.custom_minimum_size = Vector2(SLOT * 3.0 + GAP * 2.0, SLOT * 2.0 + GAP)
+	_doll_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_doll_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_doll_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	middle.add_child(_doll_preview)
+	middle.add_child(_slot_row(DOLL_BOTTOM))
+	grid.add_child(_slot_column(DOLL_RIGHT))
+	# 身上的能力
+	var stats := GridContainer.new()
+	stats.columns = 4
+	stats.add_theme_constant_override("h_separation", 10)
+	stats.add_theme_constant_override("v_separation", 2)
+	box.add_child(stats)
+	for key in STAT_ROWS:
+		UiKit.label(ItemDB.STAT_INFO[key]["name"], UiKit.HINT, 13, stats)
+		_stat_labels[key] = UiKit.label("", UiKit.TEXT, 13, stats)
+	return box
+
+## 一列部位格。右列比左列少一格, 下面补一块一样高的空白
+func _slot_column(ids: Array) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", int(GAP))
+	for id in ids:
+		column.add_child(_make_slot(Inventory.Ref.equip(id), ItemDB.slot_name(id)))
+	if ids.size() < DOLL_LEFT.size():
+		var blank := Control.new()
+		blank.custom_minimum_size = Vector2(SLOT, SLOT)
+		column.add_child(blank)
+	return column
+
+func _slot_row(ids: Array) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", int(GAP))
+	for id in ids:
+		row.add_child(_make_slot(Inventory.Ref.equip(id), ItemDB.slot_name(id)))
+	return row
+
+## 物品栏那一列: 分页按钮 / 6 x 4 的格子 / 整理按钮和两行操作提示
+func _build_bag() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 4)
+	var group := ButtonGroup.new()
+	for i in ItemDB.tabs().size():
+		var b := UiKit.button(ItemDB.tabs()[i]["name"])
+		b.toggle_mode = true
+		b.button_group = group
+		b.pressed.connect(_select_tab.bind(i))
+		head.add_child(b)
+		_tab_buttons.append(b)
+	box.add_child(head)
+	_bag_grid = GridContainer.new()
+	_bag_grid.columns = Inventory.TAB_GRID.x
+	_bag_grid.add_theme_constant_override("h_separation", int(GAP))
+	_bag_grid.add_theme_constant_override("v_separation", int(GAP))
+	box.add_child(_bag_grid)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	var sort := UiKit.button("Sort")
+	sort.pressed.connect(_on_sort)
+	foot.add_child(sort)
+	var hints := VBoxContainer.new()
+	hints.add_theme_constant_override("separation", 0)
+	UiKit.label("Right-click: equip / use", UiKit.HINT, 12, hints)
+	UiKit.label("Shift + click: quick move", UiKit.HINT, 12, hints)
+	foot.add_child(hints)
+	box.add_child(foot)
+	_select_tab(0)
+	return box
+
+var _tt_name: Label
+var _tt_kind: Label
+var _tt_stats: GridContainer
+var _tt_effect: Label
+var _tt_cooldown: Label
+var _tt_desc: Label
+var _tt_hint: Label
+var _tt_price: Label
+## 提示框的属性表是按哪个道具填的(换了一个才重填)
+var _tt_def: ItemDef = null
+
+func _build_tooltip() -> void:
+	_tooltip = PanelContainer.new()
+	_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip.visible = false
+	add_child(_tooltip)
+	# 提示框跟着鼠标走, 里面的容器都不能接鼠标(父节点设了忽略, 子节点不受影响, 要各设各的)
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 3)
+	_tooltip.add_child(box)
+	_tt_name = UiKit.label("", UiKit.TEXT, 16, box)
+	_tt_kind = UiKit.label("", UiKit.HINT, 13, box)
+	_tt_stats = GridContainer.new()
+	_tt_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tt_stats.columns = 2
+	_tt_stats.add_theme_constant_override("h_separation", 12)
+	_tt_stats.add_theme_constant_override("v_separation", 1)
+	box.add_child(_tt_stats)
+	_tt_effect = UiKit.label("", UiKit.TEXT, 14, box)
+	_tt_cooldown = UiKit.label("", UiKit.HINT, 12, box)
+	_tt_desc = UiKit.label("", UiKit.HINT, 13, box)
+	_tt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tt_desc.custom_minimum_size = Vector2(250, 0)
+	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
+	_tt_price = UiKit.label("", UiKit.HINT, 12, box)
