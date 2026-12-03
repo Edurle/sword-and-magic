@@ -115,3 +115,5 @@ START,起点
 ELITE,精英
 EVENT,奇遇
 BOSS,BOSS
+BOSS   ·   %s,BOSS   ·   %s
+ELITE   ·   %s,精英   ·   %s

@@ -1,7 +1,7 @@
 extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
-## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置
+## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置 + 怪物头顶的等级 / 名字 / 分层血条、精英 / Boss 的大血条和出场提示
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -936,6 +936,8 @@ func _run() -> void:
 	print("=== vitals HUD: the bottom row with HP / MP / special ability bars, the special ability gauge and its config ===")
 	await _test_special_config()
 	await _test_vitals_hud()
+	print("=== monster tags: name / level / layered HP bar above a monster, the elite / boss big bar, the entry banner ===")
+	await _test_monster_tags()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
@@ -5569,3 +5571,239 @@ func _test_vitals_hud() -> void:
 	await _drop(main)
 	CharacterDB._reset()
 	CharacterDB.ensure_loaded()
+
+# ---------------------------------------------------------------- 怪物头顶的信息 / 大血条
+## 怪物表里的 hp_bars(生命条分几层)读得对、写坏了报得出来; 生命分层的算法; 名字按等级差上色的规则; 房间刷怪时定下身份(普通 / 精英 / Boss);
+## 头顶的等级 / 名字 / 生命条: 什么时候显示、画什么字、跟着包围盒走; HUD 上精英 / Boss 的大血条和进房间的出场提示; 换了语言跟着换
+func _test_monster_tags() -> void:
+	# 配置: 真正的表
+	MonsterDB.ensure_loaded()
+	var slime_def := MonsterDB.monster("slime")
+	var boss_def := MonsterDB.monster("ogre_boss")
+	_check(MonsterDB.errors.is_empty() and slime_def.hp_bars == 1 and MonsterDB.monster("ogre").hp_bars == 1 and boss_def.hp_bars == 3,
+		"TAG CONFIG: hp_bars is read from the monster table - the test boss has three layers, a monster without the field has one")
+	var lone := MonsterDB.spawn("ogre_boss")
+	var small := MonsterDB.spawn("slime")
+	var spawned: bool = lone != null and small != null and lone.hp_bars() == 3 and small.hp_bars() == 1
+	if lone != null:
+		lone.free()
+	if small != null:
+		small.free()
+	_check(spawned, "TAG CONFIG: a spawned monster knows how many layers its HP bar has")
+
+	# 写坏的 hp_bars: 每处都报出来, 换成 1; 旁边的未知字段照样报
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "slime", "name": "Slime", "hp": 30, "cost": 20, "hp_bars": 0},
+		{"id": "ogre", "name": "Ogre", "hp": 100, "cost": 50, "hp_bars": 2.5},
+		{"id": "ogre_boss", "name": "Ogre Boss", "scene": "res://scenes/ogre.tscn", "hp": 320, "cost": 500, "hp_bars": "three"},
+		{"id": "ghost", "name": "Ghost", "scene": "res://scenes/slime.tscn", "hp": 10, "cost": 10, "hp_bars": 4, "hp_layers": 2},
+	]})
+	MonsterDB._loaded = true
+	var bad := MonsterDB.errors
+	var bar_errors := 0
+	var unknown := false
+	for e in bad:
+		bar_errors += 1 if e.contains("的 hp_bars 要是") else 0
+		unknown = unknown or e.contains("不认识的字段 'hp_layers'")
+	_check(bad.size() == 4 and bar_errors == 3 and unknown
+		and MonsterDB.monster("slime").hp_bars == 1 and MonsterDB.monster("ogre").hp_bars == 1 and MonsterDB.monster("ogre_boss").hp_bars == 1 and MonsterDB.monster("ghost").hp_bars == 4,
+		"TAG VALIDATION: a zero / fractional / non-numeric hp_bars is reported and falls back to one layer, an unknown field beside it is still reported  [%d errors]" % bad.size())
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.ids().has("ogre_boss"), "TAG VALIDATION: the real table loads again after the broken one")
+
+	# 生命分几层: 每层 上限 / 层数, 上面几层先掉
+	var probe := MonsterDB.spawn("ogre_boss")
+	var layers_ok := probe != null
+	if probe != null:
+		var fills := func() -> Array:
+			return [probe.hp_row_fill(0), probe.hp_row_fill(1), probe.hp_row_fill(2)]
+		probe.max_hp = 300
+		probe.hp = 300
+		layers_ok = fills.call() == [1.0, 1.0, 1.0]
+		probe.hp = 200
+		layers_ok = layers_ok and fills.call() == [1.0, 1.0, 0.0]
+		probe.hp = 150
+		layers_ok = layers_ok and fills.call() == [1.0, 0.5, 0.0]
+		probe.hp = 100
+		layers_ok = layers_ok and fills.call() == [1.0, 0.0, 0.0]
+		probe.hp = 1
+		layers_ok = layers_ok and is_equal_approx(probe.hp_row_fill(0), 0.01) and fills.call().slice(1) == [0.0, 0.0]
+		probe.hp = -20
+		layers_ok = layers_ok and fills.call() == [0.0, 0.0, 0.0]
+		# 上限不是层数的整数倍(300 / 3 = 100 一层; 这里 320 / 3)和上限比分层还小: 都按比例算
+		probe.max_hp = 320
+		probe.hp = 320
+		layers_ok = layers_ok and fills.call() == [1.0, 1.0, 1.0]
+		probe.hp = 100
+		layers_ok = layers_ok and is_equal_approx(probe.hp_row_fill(0), 100.0 / 320.0 * 3.0) and fills.call().slice(1) == [0.0, 0.0]
+		probe.max_hp = 2
+		probe.hp = 1
+		layers_ok = layers_ok and is_equal_approx(probe.hp_row_fill(0), 1.0) and is_equal_approx(probe.hp_row_fill(1), 0.5) and probe.hp_row_fill(2) == 0.0
+		probe.free()
+	_check(layers_ok, "TAG LAYERS: each layer holds max HP / layers and the top layers drain first (300 HP in 3 layers: 200 left = full / full / empty, 150 = full / half / empty, 1 = a sliver of the bottom one; 320 splits by ratio)")
+
+	# 名字按和人物的等级差上色(真正的经验配置: 比人物低 5 级以内经验不打折)
+	_check(MonsterTag.name_color(10, 10) == MonsterTag.WHITE and MonsterTag.name_color(13, 10) == MonsterTag.WHITE and MonsterTag.name_color(14, 10) == MonsterTag.YELLOW
+		and MonsterTag.name_color(19, 10) == MonsterTag.YELLOW and MonsterTag.name_color(20, 10) == MonsterTag.RED and MonsterTag.name_color(40, 10) == MonsterTag.RED
+		and MonsterTag.name_color(5, 10) == MonsterTag.WHITE and MonsterTag.name_color(4, 10) == MonsterTag.GRAY and MonsterTag.name_color(1, 10) == MonsterTag.GRAY
+		and MonsterTag.rank_color(Monster.Rank.ELITE) == MonsterTag.ELITE and MonsterTag.rank_color(Monster.Rank.BOSS) == MonsterTag.BOSS,
+		"TAG COLOUR: a monster's name is white within 3 levels either way, yellow from 4 levels above, red from 10 above, grey once it is low enough for reduced exp; elites and bosses have their own colours")
+	_check(MonsterTag.BAR_WIDTH[Monster.Rank.ELITE] > MonsterTag.BAR_WIDTH[Monster.Rank.NORMAL] and MonsterTag.BAR_WIDTH[Monster.Rank.BOSS] > MonsterTag.BAR_WIDTH[Monster.Rank.ELITE]
+		and MonsterTag.bar_height(Monster.Rank.NORMAL, 1) < MonsterTag.bar_height(Monster.Rank.ELITE, 1) and MonsterTag.bar_height(Monster.Rank.BOSS, 3) > MonsterTag.bar_height(Monster.Rank.BOSS, 1),
+		"TAG SIZE: elites and bosses get a wider bar than normal monsters, and every extra HP layer makes it taller")
+
+	# 进一个手工摆的地牢: 起点 -> 普通房(5 只史莱姆) -> 精英房(2 只食人魔) -> 3 x 2 的 Boss 房(Boss 500 + 5 只史莱姆跟班)
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var def := _make_dungeon("tags", "Tags", 1)
+	def.elites = [_allow("ogre")]
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(START), RoomDef.new(Vector2i(1, 0)), RoomDef.new(Vector2i(2, 0), Vector2i.ONE, RoomDef.Kind.ELITE),
+		RoomDef.new(Vector2i(3, 0), Vector2i(3, 2), RoomDef.Kind.BOSS)], START, Vector2i(3, 0))
+	await game.enter_dungeon(def, layout)
+	await _settle(main)
+	var d := _dungeon(main)
+	var bar: Control = hud.big_bar()
+	await _step(2)
+	_check(not bar.visible and not hud._banner.text.begins_with("BOSS") and not hud._banner.text.begins_with("ELITE") and bar.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"BIG BAR: the start room shows neither a big bar nor an entry banner, and the bar never takes the mouse")
+	_check((main.get_node("Battle") as BattleSpace).hit_landed.is_connected(hud._on_hit_landed) and main.get_node("FX").z_index > Monster.TAG_Z_INDEX,
+		"TAG: the HUD listens to landed hits for the big bar, and the effects layer draws above the tags")
+
+	# 普通房: 都是普通怪; 鼠标停在屏幕上方(不在任何怪身上)
+	d.jump_to(Vector2i(1, 0))
+	await _step(2)
+	_pacify(main)
+	await _mouse_move(Vector2(640.0, 40.0))
+	var room := d.room
+	_check(room.monsters.size() == 5 and room.monsters.all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL and m.tag != null and m.tag.get_parent() == m),
+		"TAG RANK: every monster of a normal room is a normal monster, each carrying its own tag  [%d monsters]" % room.monsters.size())
+	_check(room.monsters.all(func(m: Monster) -> bool: return not m.tag.visible) and not bar.visible
+		and not hud._banner.text.begins_with("ELITE") and not hud._banner.text.begins_with("BOSS"),
+		"TAG: a normal monster's name and HP bar stay hidden until it is hit or hovered, and a normal room shows no big bar or banner")
+	var slime := _spawn_monster(main, "slime", Vector2(560, 464))
+	player.global_position = _at(main, Vector2(400, 464))
+	player.facing = 1
+	await _step(3)
+	_check(slime.tag != null and not slime.tag.visible and slime.tag.text() == "Lv.1  Slime" and slime.tag.color_of(slime) == MonsterTag.WHITE,
+		"TAG: a normal monster's tag reads out its level and translated name, white at the player's own level  [%s]" % (slime.tag.text() if slime.tag != null else "no tag"))
+	slime.level = player.level + 4
+	var yellow: bool = slime.tag.text() == "Lv.5  Slime" and slime.tag.color_of(slime) == MonsterTag.YELLOW
+	slime.level = player.level + 10
+	var red: bool = slime.tag.color_of(slime) == MonsterTag.RED
+	slime.level = player.level
+	_check(yellow and red and slime.tag.color_of(slime) == MonsterTag.WHITE, "TAG: four levels above the player the same monster's name turns yellow, ten above red, back to white in between")
+	_check(slime.tag.global_position.y <= slime.bounds.position.y and absf(slime.tag.global_position.x - slime.bounds.get_center().x) <= 1.0
+		and MonsterTag.hovered(slime, slime.bounds.get_center()) and not MonsterTag.hovered(slime, slime.bounds.get_center() + Vector2(400.0, 300.0)),
+		"TAG: the tag floats above the sprite's bounding box, centred on it; the hover test is the bounding box grown a little")
+	# 鼠标停在它身上: 显示; 挪开: 收起
+	await _mouse_move(get_viewport().get_canvas_transform() * slime.bounds.get_center())
+	var hovered: bool = slime.tag.visible
+	await _mouse_move(Vector2(640.0, 40.0))
+	_check(hovered and not slime.tag.visible, "TAG: hovering a monster shows its name and HP bar; moving the mouse away hides it again")
+	# 被打中: 显示 LINGER 秒
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	slime.take_hit(player, Hitbox.new(player, weak))
+	await _step(1)
+	var shown: bool = slime.tag.visible and slime.tag.linger() > MonsterTag.LINGER - 0.1
+	await _step(60)
+	_check(shown and slime.tag.visible and absf(slime.tag.linger() - (MonsterTag.LINGER - 1.0)) < 0.1, "TAG: being hit shows the tag for LINGER seconds (about 4 left after one second)  [%.2f]" % slime.tag.linger())
+	await _step(300)
+	_check(not slime.tag.visible, "TAG: ...and once that time has passed without another hit it hides again")
+	slime.take_hit(player, Hitbox.new(player, weak))
+	slime.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(1)
+	_check(slime.is_dead() and is_instance_valid(slime.tag) and not slime.tag.visible, "TAG: a dead monster's tag goes away at once")
+
+	# 精英房(地牢配了 elites): 刷出来的都是精英, 头顶的信息一直显示; 大血条要打中一只才出来, 进房间时报一下名字
+	d.jump_to(Vector2i(2, 0))
+	await _step(2)
+	_pacify(main)
+	await _mouse_move(Vector2(640.0, 40.0))
+	room = d.room
+	var ogre: Monster = room.monsters[0] if not room.monsters.is_empty() else null
+	_check(room.monsters.size() == 2 and room.monsters.all(func(m: Monster) -> bool: return m.rank == Monster.Rank.ELITE and m.def.id == "ogre" and m.tag.visible and m.tag.color_of(m) == MonsterTag.ELITE),
+		"TAG RANK: the monsters an elite room spawns are elites - green names, always shown  [%d monsters]" % room.monsters.size())
+	_check(hud._banner.text == "ELITE   ·   Ogre" and not bar.visible, "BIG BAR: entering the elite room announces its elites, but the big bar waits until one is hit  [%s]" % hud._banner.text)
+	# 打中一只精英: 大血条跟着它
+	player.global_position = _at(main, Vector2(460, 464))
+	player.facing = 1
+	ogre.global_position = _at(main, Vector2(560, 464))
+	ogre.hp = ogre.max_hp - 40
+	await _step(3)
+	await _tap("attack")
+	var landed := await _until(func() -> bool: return hud._elite == ogre, 40)
+	await _step(1)
+	_check(landed and bar.visible and bar.monster == ogre and bar.label() == "ELITE" and bar.title() == "  Lv.1  Ogre" and bar.count_text() == "%d / %d" % [ogre.hp, ogre.max_hp],
+		"BIG BAR: hitting an elite puts it in the big bar - rank, level, name and HP numbers  [%s%s  %s]" % [bar.label(), bar.title(), bar.count_text()])
+	_check(bar.get_global_rect().size.y == hud.BigBar.height(1), "BIG BAR: an elite with a single HP layer gets the one-layer bar")
+	ogre.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(ogre.is_dead() and not bar.visible, "BIG BAR: when that elite dies the bar goes away until another one is hit")
+
+	# Boss 房(3 x 2): 排最前面的是 Boss, 跟班是普通怪; 大血条一进房间就跟着 Boss, 横幅报 Boss
+	d.jump_to(Vector2i(3, 0))
+	await _step(2)
+	_pacify(main)
+	room = d.room
+	var boss: Monster = room.monsters[0] if not room.monsters.is_empty() else null
+	_check(boss != null and boss.rank == Monster.Rank.BOSS and boss.def.id == "ogre_boss" and boss.tag.visible and boss.tag.color_of(boss) == MonsterTag.BOSS and room.monsters.size() == 6
+		and room.monsters.slice(1).all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL and not m.tag.visible),
+		"TAG RANK: in the boss room the first monster is the boss (orange name, always shown), the minions behind it are normal monsters  [%d monsters]" % room.monsters.size())
+	var rect: Rect2 = bar.get_global_rect()
+	var bottom_row: Rect2 = hud.vitals_panel().get_global_rect()
+	_check(bar.visible and bar.monster == boss and bar.label() == "BOSS" and bar.title() == "  Lv.1  Ogre Boss" and bar.count_text() == "320 / 320" and hud._banner.text == "BOSS   ·   Ogre Boss",
+		"BIG BAR: entering the boss room shows the boss in the big bar right away and announces it  [%s%s  %s]" % [bar.label(), bar.title(), bar.count_text()])
+	_check(is_equal_approx(rect.get_center().x, 640.0) and is_equal_approx(rect.size.x, bar.WIDTH) and is_equal_approx(rect.end.y, bottom_row.position.y - bar.GAP_ABOVE_ROW)
+		and is_equal_approx(rect.size.y, bar.height(3)) and not rect.intersects(bottom_row),
+		"BIG BAR: the bar is centred above the bottom row, as tall as three HP layers, clear of the row  [%s]" % str(rect))
+	boss.hp = 100
+	await _step(2)
+	_check(bar.count_text() == "100 / 320" and is_equal_approx(boss.hp_row_fill(0), 100.0 / 320.0 * 3.0) and boss.hp_row_fill(1) == 0.0 and boss.hp_row_fill(2) == 0.0,
+		"BIG BAR: the bar follows the boss's HP - 100 of 320 is most of the bottom layer, the two above it empty  [%s]" % bar.count_text())
+	boss.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(boss.is_dead() and not bar.visible and not boss.tag.visible, "BIG BAR: when the boss dies its bar and its tag go away")
+	d.jump_to(Vector2i(1, 0))
+	await _step(2)
+	_check(not bar.visible, "BIG BAR: leaving a room puts the bar away")
+
+	# 没配 elites 的地牢: 精英房按普通房间刷, 刷出来的也是普通怪, 也不报精英
+	d.def = _make_dungeon("plain", "Plain", 1)
+	d.build(layout)
+	d.jump_to(Vector2i(2, 0))
+	await _step(2)
+	_pacify(main)
+	room = d.room
+	_check(not room.monsters.is_empty() and room.monsters.all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL and not m.tag.visible)
+		and not hud._banner.text.begins_with("ELITE") and not bar.visible,
+		"TAG RANK: in a dungeon without elite spawns the elite room is filled like a normal room - normal monsters, no elite banner  [%d monsters]" % room.monsters.size())
+
+	# 换语言: 头顶的字和大血条里的字画的时候才翻译, 当场跟着换
+	d.def = def
+	d.build(layout)
+	d.jump_to(Vector2i(3, 0))
+	await _step(2)
+	_pacify(main)
+	boss = d.room.monsters[0]
+	I18n.set_locale("zh_CN")
+	var zh_boss: bool = boss.tag.text() == "Lv.1  食人魔首领" and bar.title() == "  Lv.1  食人魔首领" and bar.label() == "BOSS"
+	d.jump_to(Vector2i(2, 0))
+	await _step(2)
+	_pacify(main)
+	var zh_elite: bool = hud._banner.text == "精英   ·   食人魔" and d.room.monsters[0].tag.text() == "Lv.1  食人魔"
+	I18n.set_locale("en")
+	# 头顶的字每帧重画, 当场换回来; 已经报出来的横幅留着原来的字, 下一次进房间才用新语言
+	var back: bool = d.room.monsters[0].tag.text() == "Lv.1  Ogre"
+	d.jump_to(Vector2i(1, 0))
+	await _step(2)
+	d.jump_to(Vector2i(2, 0))
+	await _step(2)
+	_pacify(main)
+	_check(zh_boss and zh_elite and back and hud._banner.text == "ELITE   ·   Ogre",
+		"TAG I18N: switching the language renames the monsters on the spot (tags, the big bar, the next entry banner)")
+	await _drop(main)

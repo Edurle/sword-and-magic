@@ -6,6 +6,7 @@ extends Node2D
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
 ## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
+## FX 层的 z_index(main.tscn)比怪物头顶的信息(MonsterTag)高: 伤害数字和特效画在名字 / 血条的上面。
 
 @onready var battle: BattleSpace = $Battle
 @onready var fx_layer: Node2D = $FX

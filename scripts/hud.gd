@@ -2,16 +2,25 @@ extends CanvasLayer
 ## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同); 右上角是地牢里的实时状态(分格 / 命中统计 / 命中规则, 小地图), 城镇里不显示;
 ## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
 ## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
+## 地牢里底部那一排的上面是精英 / Boss 的大血条(BigBar): 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
+## 进了有 Boss / 精英的房间在屏幕中央报一下它们的名字(出场提示);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label, 换语言的时候 retranslate() 重写一遍;
-## 每帧重写的那几行(_process)每次都翻译, 自己跟着换; 状态条里的字是画出来的, 画的时候翻译(I18n 换了语言会让它重画)。
+## 每帧重写的那几行(_process)每次都翻译, 自己跟着换; 状态条和大血条里的字是画出来的, 画的时候翻译(I18n 换了语言会让它重画)。
 
 const HINT := UiKit.HINT
 const KEY := UiKit.KEY
 const TEXT := UiKit.TEXT
 
-var battle: BattleSpace = null
+## 战斗空间: 打中了一只精英 / Boss 时大血条换成跟着它(hit_landed)
+var battle: BattleSpace = null:
+	set(value):
+		if battle != null and is_instance_valid(battle) and battle.hit_landed.is_connected(_on_hit_landed):
+			battle.hit_landed.disconnect(_on_hit_landed)
+		battle = value
+		if battle != null:
+			battle.hit_landed.connect(_on_hit_landed)
 var game: Game = null
 var player: Player = null
 var dungeon: Dungeon = null:
@@ -36,6 +45,12 @@ var _special_bar: VitalsBar
 ## 右上角那块面板(只在城里显示)
 var _status: PanelContainer
 var _minimap: Minimap
+## 精英 / Boss 的大血条, 和它现在跟着的: 房间里活着的 Boss(_focus), 或者最近打中的一只精英(_elite)
+var _big_bar: BigBar
+var _focus: Monster = null
+var _elite: Monster = null
+## 大血条是跟着哪个房间的怪(换房间就重新挑)
+var _focus_room: Room = null
 var _banner: Label
 var _banner_tween: Tween
 var _help: VBoxContainer
@@ -56,6 +71,7 @@ func _ready() -> void:
 	_build_help()
 	_build_status()
 	_build_vitals()
+	_build_big_bar()
 	_build_banner()
 
 func _process(_delta: float) -> void:
@@ -65,6 +81,7 @@ func _process(_delta: float) -> void:
 	_mp_bar.set_stats(floori(player.mp), player.max_mp)
 	if _special_bar != null:
 		_special_bar.set_stats(floori(player.special), int(player.max_special))
+	_update_big_bar()
 	# 分格 / 命中的信息只有在地城里才有意义
 	if dungeon == null or player.arena == null:
 		return
@@ -316,6 +333,11 @@ func _vital_bar(parent: Control, caption: String, color: Color) -> VitalsBar:
 	parent.add_child(bar)
 	return bar
 
+## 精英 / Boss 的大血条: 底部那一排的上面、屏幕正中, 位置在 BigBar 里摆
+func _build_big_bar() -> void:
+	_big_bar = BigBar.new()
+	_root.add_child(_big_bar)
+
 ## 底部正中那一块(面板), 测试 / 截图用
 func vitals_panel() -> Control:
 	return _vitals
@@ -329,6 +351,62 @@ func mp_bar() -> Control:
 
 func special_bar() -> Control:
 	return _special_bar
+
+## 精英 / Boss 的大血条, 测试 / 截图用
+func big_bar() -> Control:
+	return _big_bar
+
+# ---------------------------------------------------------------- 大血条 / 出场提示
+## 大血条跟着谁: 房间里有活着的 Boss 就一直跟着 Boss; 没有就跟着最近打中的一只还活着的精英(_on_hit_landed)。
+## 换了房间、跟着的怪死了、不在地牢里了, 就收起来重新挑。进了新房间顺便报一下里面的 Boss / 精英(_announce)
+func _update_big_bar() -> void:
+	var room: Room = dungeon.room if dungeon != null else null
+	if room != _focus_room:
+		_focus_room = room
+		_focus = null
+		_elite = null
+		_announce(room)
+	if is_instance_valid(_focus) and (_focus.is_dead() or not room.monsters.has(_focus)):
+		_focus = null
+	if is_instance_valid(_elite) and (_elite.is_dead() or not room.monsters.has(_elite)):
+		_elite = null
+	if room != null and _focus == null:
+		for m in room.monsters:
+			if is_instance_valid(m) and not m.is_dead() and m.rank == Monster.Rank.BOSS:
+				_focus = m
+				break
+	_big_bar.set_monster(_focus if _focus != null else _elite)
+
+## 打中了一只精英 / Boss: 大血条换成跟着它(Boss 本来就一直跟着)
+func _on_hit_landed(_attacker: Entity, target: Entity, _hitbox: Hitbox, _damage: int) -> void:
+	var m := target as Monster
+	if m == null or m.rank == Monster.Rank.NORMAL:
+		return
+	if m.rank == Monster.Rank.BOSS:
+		_focus = m
+	else:
+		_elite = m
+
+## 进了一个刷了怪的房间: 里面有 Boss / 精英就在屏幕中央报一下名字(和 DNF 一样, 强敌登场有提示)。
+## Boss 优先; 没有 Boss 有精英就报精英(几种怪就把名字都写上)
+func _announce(room: Room) -> void:
+	if room == null or not room.had_monsters:
+		return
+	var boss: Monster = null
+	var names: Array[String] = []
+	for m in room.monsters:
+		if not is_instance_valid(m) or m.is_dead():
+			continue
+		if m.rank == Monster.Rank.BOSS:
+			boss = m
+		elif m.rank == Monster.Rank.ELITE:
+			var what := I18n.t(m.display_name)
+			if not names.has(what):
+				names.append(what)
+	if boss != null:
+		show_banner(I18n.f("BOSS   ·   %s", [I18n.t(boss.display_name)]), MonsterTag.rank_color(Monster.Rank.BOSS), 2.2)
+	elif not names.is_empty():
+		show_banner(I18n.f("ELITE   ·   %s", [" / ".join(names)]), MonsterTag.rank_color(Monster.Rank.ELITE), 2.2)
 
 ## 右上角的状态面板(只在城里显示), 测试 / 截图用
 func status_panel() -> Control:
@@ -465,3 +543,97 @@ class VitalsBar extends Control:
 	func _text(font: Font, at: Vector2, text: String, align: int, width: float, color: Color) -> void:
 		draw_string_outline(font, at, text, align, width, TEXT_SIZE, 3, Color(0, 0, 0, 0.9))
 		draw_string(font, at, text, align, width, TEXT_SIZE, color)
+
+
+## 精英 / Boss 的大血条: 底部那一排的上面、屏幕正中(和 DNF 一样)。一次只跟着一只怪: 上面一行左边是身份 + 等级 + 名字,
+## 右边是"现在 / 上限"; 下面是它的生命条, 分几层、一层一种颜色都和头顶的条是同一个画法(MonsterTag.draw_hp_bar)。
+## 文字和条都是画的, 画的时候才翻译: 换了语言 I18n 让它重画。不接鼠标
+class BigBar extends Control:
+	const WIDTH := 460.0
+	## 底边离底部那一排的顶多远
+	const GAP_ABOVE_ROW := 8.0
+	## 生命条每一层多高 / 层与层之间隔多少; 上面文字那一行多高, 它和条之间隔多少
+	const ROW := 10.0
+	const ROW_GAP := 2.0
+	const TEXT_ROW := 20.0
+	const TEXT_SIZE := 14
+	## 字和条离面板的边多远
+	const PAD := 12.0
+
+	static var _style: StyleBoxFlat = null
+
+	## 跟着哪只怪; null / 已经释放了 = 收起来
+	var monster: Monster = null
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		anchor_left = 0.5
+		anchor_right = 0.5
+		anchor_top = 1.0
+		anchor_bottom = 1.0
+		offset_left = -WIDTH * 0.5
+		offset_right = WIDTH * 0.5
+		grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_layout()
+		visible = false
+
+	## 换成跟着 value(null = 收起来)。还是同一只时只重画(生命每帧都可能变), 换了才重新摆
+	func set_monster(value: Monster) -> void:
+		var same := is_instance_valid(value) and is_instance_valid(monster) and monster == value
+		monster = value
+		visible = is_instance_valid(monster)
+		if not same:
+			_layout()
+		queue_redraw()
+
+	## 画出来的三段字(已翻译, 画的时候现拼): 身份(BOSS / ELITE)、"  Lv.等级  名字"、"现在 / 上限"。没有跟着的怪时都是空串
+	func label() -> String:
+		if not is_instance_valid(monster):
+			return ""
+		return I18n.t("BOSS") if monster.rank == Monster.Rank.BOSS else I18n.t("ELITE")
+
+	func title() -> String:
+		if not is_instance_valid(monster):
+			return ""
+		return "  Lv.%d  %s" % [monster.level, I18n.t(monster.display_name)]
+
+	func count_text() -> String:
+		if not is_instance_valid(monster):
+			return ""
+		return "%d / %d" % [maxi(monster.hp, 0), monster.max_hp]
+
+	## 面板多高: 上面留白 + 文字那一行 + 条(几层)+ 下面留白
+	static func height(bars: int) -> float:
+		var rows := float(maxi(bars, 1))
+		return UiKit.PANEL_TOP + TEXT_ROW + 4.0 + rows * ROW + (rows - 1.0) * ROW_GAP + UiKit.PANEL_BOTTOM
+
+	## 底边贴在底部那一排的上面, 往上长到跟着的怪的生命有几层那么高
+	func _layout() -> void:
+		offset_bottom = -(UiKit.BOTTOM + UiKit.ROW_HEIGHT + GAP_ABOVE_ROW)
+		offset_top = offset_bottom - height(monster.hp_bars() if is_instance_valid(monster) else 1)
+
+	func _draw() -> void:
+		if _style == null:
+			_style = UiKit.panel_style()
+		draw_style_box(_style, Rect2(Vector2.ZERO, size))
+		if not is_instance_valid(monster):
+			return
+		var font := ThemeDB.fallback_font
+		# 基线: 14 号字的大写高约 10 像素, 让它在 20 像素高的那一行里上下居中
+		var baseline := Vector2(PAD, UiKit.PANEL_TOP + 15.0)
+		var rank := label()
+		_text(font, baseline, rank, MonsterTag.rank_color(monster.rank))
+		var w := font.get_string_size(rank, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
+		var name := title()
+		_text(font, baseline + Vector2(w, 0.0), name, MonsterTag.WHITE)
+		var count := count_text()
+		var cw := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
+		_text(font, Vector2(size.x - PAD - cw, baseline.y), count, UiKit.TEXT)
+		var rows := maxi(monster.hp_bars(), 1)
+		var bar := Rect2(PAD, UiKit.PANEL_TOP + TEXT_ROW + 4.0, size.x - PAD * 2.0, float(rows) * ROW + float(rows - 1) * ROW_GAP)
+		MonsterTag.draw_hp_bar(self, bar, monster, ROW_GAP)
+
+	## 带黑边的一行字
+	func _text(font: Font, at: Vector2, text: String, color: Color) -> void:
+		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, 3, Color(0, 0, 0, 0.9))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, color)

@@ -16,7 +16,8 @@ extends Node2D
 ##     从这个房间允许的怪里循环随机取、每次一只, 直到放不下(所以房间越大怪越多, 怪越强只数越少);
 ##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房取 elites(没配的地牢按普通房间刷);
 ##     Boss 房 = Boss + 用剩下的怪物值取的 boss_minions; 奇遇房不刷怪(里面放什么事件以后再做)。
-##     哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物
+##     哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物。
+##     怪物的身份(Monster.rank)在这里定: Boss 房排最前面的是 Boss, 精英房里刷出来的都是精英, 决定头顶的名字 / 血条和 HUD 的大血条
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
 
@@ -153,11 +154,18 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		else:
 			lineup = def.roll_room(layout.depth_of(cell), units(), rng)
 
+	# 身份(Monster.rank): Boss 房里排最前面的那只是 Boss; 精英房里刷出来的都是精英(地牢没配 elites 时精英房按普通房间刷,
+	# 那些就是普通怪); 其它是普通怪
+	var elite_room := def != null and plan != null and plan.kind == RoomDef.Kind.ELITE and not def.elites.is_empty()
 	var placed: Array[Vector2] = []
-	for id in lineup:
-		var m := MonsterDB.spawn(id)
+	for i in lineup.size():
+		var m := MonsterDB.spawn(lineup[i])
 		if m == null:
 			continue   # 配置校验过, 走不到这里; 真走到了就少刷一只, 不卡住游戏
+		if cell == layout.boss_cell and i == 0 and lineup[0] == def.boss:
+			m.rank = Monster.Rank.BOSS
+		elif elite_room:
+			m.rank = Monster.Rank.ELITE
 		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
 		_scale_monster(m)

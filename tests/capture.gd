@@ -7,6 +7,8 @@ extends Node
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
 ## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
+## 12b 是怪物头顶的信息(等级 + 名字 + 生命条: 被打过 / 鼠标停在上面才显示, 名字按等级差上色, 精英绿名),
+## 15c 是 Boss 的大血条(三层, 上面几层先掉), 15d 是精英房(绿名、出场横幅、打中之后的大血条),
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
 ## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
@@ -20,11 +22,11 @@ extends Node
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
-## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、物品栏的提示框、技能 / 人物窗口):
+## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、物品栏的提示框、技能 / 人物窗口):
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 15b / 17b / 17c / 24b / 24c / 24d / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 24b / 24c / 24d / 37b / 38b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -404,6 +406,37 @@ func _run() -> void:
 	await _shot("13_locked_room_debug")
 	await _drop(main)
 
+	# 12b. 怪物头顶的信息(和 DNF 一样): 被打过 / 鼠标停在上面的怪显示"等级 + 名字"和生命条, 没碰过的不显示。
+	#      10 级的人物看怪: 同级白名、高 4 级黄名、高 10 级红名、低到经验开始打折灰名; 精英绿名、条更大、一直显示。
+	#      最下面那只史莱姆没被打过, 鼠标停在它身上才显示
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	main.get_node("Battle").debug_draw = false
+	player.level = 10
+	# (食人魔个子高: 脚底要在 y = 520 以下, 头顶的信息才落在左上 / 右上那两块面板的下面)
+	player.global_position = Vector2(640.0, 430.0)
+	var same_lv := _spawn_monster_at(main, "slime", Vector2(380.0, 400.0), 60)   # 白名, 掉了一截血
+	var tough := _spawn_monster_at(main, "ogre", Vector2(470.0, 520.0))          # 黄名(14 级)
+	var deadly := _spawn_monster_at(main, "ogre", Vector2(900.0, 575.0))         # 红名(20 级)
+	var weak := _spawn_monster_at(main, "slime", Vector2(1060.0, 430.0))         # 灰名(4 级)
+	var vip := _spawn_monster_at(main, "ogre", Vector2(250.0, 575.0))            # 精英
+	var fresh := _spawn_monster_at(main, "slime", Vector2(760.0, 560.0))         # 没碰过
+	same_lv.level = 10
+	tough.level = 14
+	deadly.level = 20
+	weak.level = 4
+	vip.rank = Monster.Rank.ELITE
+	same_lv.hp = 38
+	for m in [same_lv, tough, deadly, weak]:
+		m.tag.poke()
+	await _step(6)
+	Input.warp_mouse(_to_window(Vector2(760.0, 540.0)))   # 鼠标停在没碰过的那只史莱姆身上
+	await _step(4)
+	await _shot("12b_monster_tags")
+	await _step(10)
+	await _drop(main)
+
 	# 11b~11d. 大小不一的房间: 最大的那个房间里镜头跟着人走(清版 / 调试绘制, 调试图里看得出格数按房间深度变多),
 	# 走过几个房间之后的小地图(一格一个房间, 精英房 E / 奇遇房 !), HUD 上写着房间的大小和类型
 	main = await _spawn()
@@ -494,10 +527,51 @@ func _run() -> void:
 	await _step(4)
 	await _shot("15b_boss_room_whole")
 	d.camera.zoom = Vector2.ONE
+	# 15c. Boss 的大血条: 出场横幅淡掉之后, 底部一排的上面是 Boss 的生命条(怪物表的 hp_bars = 3 层, 一层一种颜色, 上面几层先掉;
+	#      剩 240 / 480: 最下面一层满、中间一层一半、最上面一层空)。Boss 头顶也有它的名字和条
+	_pacify(main)
+	var boss_mon: Monster = d.room.monsters[0]
+	boss_mon.hp = 240
+	# 人物站在房间正中, Boss 在人物斜前方的一格: Boss 个子高, 和人物同格的话它的头顶的信息会被右上的面板挡住
+	var mid: Vector2 = d.room.center
+	boss_mon.global_position = mid + Vector2(-80.0, 165.0)
+	_game(main).player.global_position = mid + Vector2(-290.0, 0.0)
+	_game(main).player.facing = 1
+	main.get_node("Battle").debug_draw = false
+	await _step(170)   # 等出场横幅淡掉
+	await _shot("15c_boss_bar")
+	main.get_node("Battle").debug_draw = true
 	# 16. 通关: 清空 Boss 房
 	_kill_all(main)
 	await _step(50)
 	await _shot("16_dungeon_clear")
+	await _drop(main)
+
+	# 15d. 精英房: 精英房里的怪都是精英(绿名、更大的条, 一直显示), 进房间时屏幕中央报一下它们的名字;
+	#      人物砍中其中一只, 底部的大血条跟着它(ELITE / 等级 / 名字 / 现在 / 上限)
+	main = await _spawn()
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	var elite_cell := d.layout.start_cell
+	for c in d.layout.cells:
+		if d.layout.room(c).kind == RoomDef.Kind.ELITE:
+			elite_cell = c
+	d.jump_to(elite_cell)
+	await _step(2)
+	_pacify(main)
+	var elite_mon: Monster = d.room.monsters[0]
+	# 两个并排站在靠近后墙的一格上(同 15c): 头顶的名字落在横幅的下面
+	var e_top: float = d.room.frame().position.y
+	_game(main).player.global_position = Vector2(d.room.center.x - 110.0, e_top + 560.0)
+	_game(main).player.facing = 1
+	elite_mon.global_position = Vector2(d.room.center.x + 10.0, e_top + 560.0)
+	main.get_node("Battle").debug_draw = false
+	await _step(3)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(14)   # 判定生效, 食人魔挨了一下: 伤害飘字 + 大血条
+	await _shot("15d_elite_room")
+	await _step(60)
 	await _drop(main)
 
 	# 17. 同格攻击命中: 判定框 + 包围盒 + 伤害飘字
@@ -1097,6 +1171,25 @@ func _capture_zh() -> void:
 	battle.debug_draw = false
 	await _step(4)
 	await _shot("51_zh_dungeon")
+	await _drop(main)
+	# 51b. 中文的 Boss 房: 出场横幅、大血条、Boss 头顶的名字和条
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	var d := await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	d.jump_to(d.layout.boss_cell)
+	await _step(2)
+	_pacify(main)
+	battle.debug_draw = false
+	d.room.monsters[0].hp = 240
+	# Boss 站在人物斜前方的一格(同 15c)
+	d.room.monsters[0].global_position = d.room.center + Vector2(-80.0, 165.0)
+	game = _game(main)
+	game.player.global_position = d.room.center + Vector2(-290.0, 0.0)
+	game.player.facing = 1
+	for m in d.room.monsters.slice(1):
+		m.tag.poke()
+	await _step(20)
+	await _shot("51b_zh_boss_room")
 	await _drop(main)
 	# 52. 物品栏, 鼠标停在铁剑上: 纸娃娃里的部位名、分页、提示框(名字 / 稀有度 / 属性 / 说明 / 操作提示)
 	main = await _spawn()

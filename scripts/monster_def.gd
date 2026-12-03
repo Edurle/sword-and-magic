@@ -13,6 +13,8 @@ var scene := ""
 var hp := 1
 ## 怪物值: 这种怪占房间多少怪物值(>= 1)。房间里刷几只按它算(见 GameData.DungeonDef.roll_room), 越强的怪占得越多
 var cost := 1
+## 生命条分几层(>= 1): 生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉(见 Monster.hp_row_fill)
+var hp_bars := 1
 var move_speed := 0.0
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
 var footprint := Vector2(24, 12)

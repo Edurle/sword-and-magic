@@ -6,9 +6,22 @@ extends Entity
 ## 一种怪物是什么样(名字、数值、攻击、掉落 / 经验表)在怪物表里(data/monsters.json, 见 MonsterDB)。
 ## 生成怪物用 MonsterDB.spawn(id): 实例化画面用的场景, 再用 apply_def 把表里的数据套上来;
 ## 场景里只有画面, 不要直接实例化它。死的时候按自己的掉落表掉东西(见 die 和 DropDB)。
+##
+## 头顶的信息(等级 / 名字 / 生命条)在 MonsterTag 里, 进场景树时挂上去; 身份(rank)决定它怎么画。
+
+## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
+## 精英房里刷出来的都是精英, Boss 房里排最前面的那只是 Boss, 别的都是普通怪。
+## 精英 / Boss 头顶的条更大、一直显示, 在 HUD 上还有一条大血条(hud.gd)
+enum Rank { NORMAL, ELITE, BOSS }
+
+## 头顶的信息画在别的实体 / 摆设的上面, 但在特效(FX 层, 见 main.tscn)的下面
+const TAG_Z_INDEX := 5
 
 ## 怪物表里的那一种怪(apply_def 套上来)
 var def: MonsterDef = null
+var rank := Rank.NORMAL
+## 头顶的等级 / 名字 / 生命条
+var tag: MonsterTag = null
 ## 攻击; null = 这种怪不会攻击
 var attack: AttackDef = null
 ## 与玩家同格且横向距离小于此值时发动攻击
@@ -53,6 +66,29 @@ func apply_def(p_def: MonsterDef) -> void:
 	tint = def.tint
 	drop_table = def.drop_table
 	exp_table = def.exp_table
+
+func _ready() -> void:
+	super()
+	# 头顶的等级 / 名字 / 生命条是自己画的, 所以不在场景里(场景里只有画面); 被打中之后显示一会儿
+	tag = MonsterTag.new()
+	tag.z_index = TAG_Z_INDEX
+	add_child(tag)
+	hit_taken.connect(_on_hit_taken)
+
+func _on_hit_taken(_target: Entity, _attacker: Entity, _hitbox: Hitbox) -> void:
+	tag.poke()
+
+## 生命条分几层(怪物表的 hp_bars; 没有表里的数据时是 1)
+func hp_bars() -> int:
+	return def.hp_bars if def != null else 1
+
+## 第 k 层生命条(从下往上数, 0 是最下面 = 最后才掉的那一层)填了几成: 0.0 ~ 1.0。
+## 每一层是 上限 / 层数 的生命, 上面几层先掉: 满血时每层都是满的, 掉到某一层时它上面的层都空了、下面的都还满着
+func hp_row_fill(k: int) -> float:
+	if hp >= max_hp:
+		return 1.0
+	var per := float(max_hp) / float(hp_bars())
+	return clampf((float(hp) - per * float(k)) / per, 0.0, 1.0)
 
 func _tick_behavior(delta: float) -> void:
 	_cooldown -= delta

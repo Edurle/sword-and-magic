@@ -1,0 +1,129 @@
+class_name MonsterTag
+extends Node2D
+## 怪物头顶的信息(和 DNF 一样): 一行"等级 + 名字", 下面一条生命条。挂在怪物身上(Monster._ready), 每帧跟着包围盒的顶边走。
+##
+## 什么时候显示:
+##   - 精英 / Boss: 活着就一直显示
+##   - 普通怪: 被打中之后显示 LINGER 秒(再被打到重新计时); 鼠标停在怪物身上时也显示(先看一眼等级和名字再打)
+##   - 死了立刻消失
+## 名字: 过 I18n.t(怪物表的 name 是原文)。普通怪按和人物的等级差上色(name_color), 精英绿名, Boss 橙名
+## 生命条: 怪物表的 hp_bars 分几层就画几层, 一层一种颜色(LAYER_COLORS), 上面几层先掉(见 Monster.hp_row_fill)。
+## 精英 / Boss 的条更大; 它们在 HUD 上另外还有一条大血条(hud.gd)
+## 每帧重画, 所以换了语言之后画的就是新名字
+
+## 普通怪被打中之后显示多久(秒)
+const LINGER := 5.0
+## 鼠标离包围盒多近算停在怪物身上
+const HOVER_PAD := 8.0
+## 条离包围盒的顶边多远 / 字的基线离条多远
+const MARGIN := 6.0
+const TEXT_GAP := 5.0
+## 三种身份的生命条多宽; 高度 = BAR_HEIGHT + 每多一层加 ROW_STEP
+const BAR_WIDTH := {Monster.Rank.NORMAL: 64.0, Monster.Rank.ELITE: 104.0, Monster.Rank.BOSS: 140.0}
+const BAR_HEIGHT := {Monster.Rank.NORMAL: 4.0, Monster.Rank.ELITE: 6.0, Monster.Rank.BOSS: 8.0}
+const ROW_STEP := 3.0
+const TEXT_SIZE := {Monster.Rank.NORMAL: 12, Monster.Rank.ELITE: 13, Monster.Rank.BOSS: 14}
+
+## 名字按和人物的等级差上色(和 DNF 一样): 怪物比人物高 RED_ABOVE 级及以上是红名, 高 YELLOW_ABOVE 级及以上是黄名,
+## 等级相近是白名; 比人物低到经验开始打折了(CharacterDB.exp_factor < 1)是灰名
+const RED_ABOVE := 10
+const YELLOW_ABOVE := 4
+const WHITE := Color("f2f4f8")
+const GRAY := Color("9aa0ad")
+const YELLOW := Color("ffd24a")
+const RED := Color("ff5a5a")
+const ELITE := Color("7cf26a")
+const BOSS := Color("ff9a3d")
+## 生命条每一层的颜色, 从最下面(最后才掉的)那一层往上数; 层数比颜色多时转着圈用
+const LAYER_COLORS := [Color("e5484d"), Color("ff9a3d"), Color("ffd24a"), Color("7cf26a"), Color("4aa8ff"), Color("b98cff")]
+
+var _linger := 0.0
+
+## 还要显示多久(被打中之后算的; 精英 / Boss 不看它), 测试用
+func linger() -> float:
+	return _linger
+
+## 被打中了: 接下来 LINGER 秒里显示
+func poke() -> void:
+	_linger = LINGER
+
+func _process(delta: float) -> void:
+	if _linger > 0.0:
+		_linger -= delta
+	var m := get_parent() as Monster
+	if m == null:
+		return
+	var shown := not m.is_dead() and (m.rank != Monster.Rank.NORMAL or _linger > 0.0 or hovered(m, m.get_global_mouse_position()))
+	visible = shown
+	# 跟着包围盒的顶边走(被打飞时跟着精灵一起升高); 位置取整, 条的边不糊
+	global_position = (Vector2(m.bounds.get_center().x, m.bounds.position.y) - Vector2(0.0, MARGIN)).round()
+	queue_redraw()
+
+## 鼠标(point, 世界坐标)是不是停在 m 身上: 包围盒放宽 HOVER_PAD
+static func hovered(m: Monster, point: Vector2) -> bool:
+	return m.bounds.grow(HOVER_PAD).has_point(point)
+
+## 头顶那一行字(已翻译): "Lv.等级  名字"。画的时候现拼
+func text() -> String:
+	var m := get_parent() as Monster
+	if m == null or m.def == null:
+		return ""
+	return "Lv.%d  %s" % [m.level, I18n.t(m.display_name)]
+
+func _draw() -> void:
+	var m := get_parent() as Monster
+	if m == null or m.def == null:
+		return
+	var font := ThemeDB.fallback_font
+	var size: int = TEXT_SIZE[m.rank]
+	var text := text()
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var baseline := Vector2(-w * 0.5, -TEXT_GAP)
+	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, 0.9))
+	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color_of(m))
+	var bw: float = BAR_WIDTH[m.rank]
+	draw_hp_bar(self, Rect2(-bw * 0.5, 0.0, bw, bar_height(m.rank, m.hp_bars())), m, 1.0)
+
+## 头顶的条多高: 身份定底数, 生命每多一层加 ROW_STEP
+static func bar_height(rank: int, bars: int) -> float:
+	return float(BAR_HEIGHT[rank]) + float(maxi(bars, 1) - 1) * ROW_STEP
+
+## 这只怪头顶名字的颜色: 精英 / Boss 是固定的, 普通怪按和人物的等级差(人物不在时按白名)
+func color_of(m: Monster) -> Color:
+	if m.rank != Monster.Rank.NORMAL:
+		return rank_color(m.rank)
+	var player := m.get_tree().get_first_node_in_group("player") as Player
+	return name_color(m.level, player.level if player != null else m.level)
+
+## 身份的颜色: 精英绿名, Boss 橙名(头顶的名字和 HUD 大血条上的身份标签都用它)
+static func rank_color(rank: int) -> Color:
+	return BOSS if rank == Monster.Rank.BOSS else ELITE
+
+## 普通怪的名字按和人物的等级差上色的规则(见上面的常量)
+static func name_color(monster_level: int, player_level: int) -> Color:
+	var diff := monster_level - player_level
+	if diff >= RED_ABOVE:
+		return RED
+	if diff >= YELLOW_ABOVE:
+		return YELLOW
+	# 比人物低到经验开始打折: 灰名(打它涨得慢了)
+	if CharacterDB.exp_factor(player_level - monster_level) < 1.0:
+		return GRAY
+	return WHITE
+
+## 在 r 里画 monster 的生命条: 深色的槽, 里面是它的 hp_bars 层(一层一种颜色, 层间隔 gap), 上面几层先掉。
+## 头顶的条和 HUD 的大血条共用这一个画法
+static func draw_hp_bar(canvas: CanvasItem, r: Rect2, monster: Monster, gap := 1.0) -> void:
+	canvas.draw_rect(r, Color(0.10, 0.11, 0.16, 0.92))
+	var rows := maxi(monster.hp_bars(), 1)
+	var row_h := maxf((r.size.y - 2.0 - gap * float(rows - 1)) / float(rows), 1.0)
+	for i in rows:
+		var k := rows - 1 - i   # 从上往下画: 最上面的是最后一层
+		var fill := monster.hp_row_fill(k)
+		if fill <= 0.0:
+			continue
+		var color: Color = LAYER_COLORS[k % LAYER_COLORS.size()]
+		var row := Rect2(r.position.x + 1.0, r.position.y + 1.0 + float(i) * (row_h + gap), maxf((r.size.x - 2.0) * fill, 2.0), row_h)
+		canvas.draw_rect(row, color)
+		if row_h >= 6.0:
+			canvas.draw_rect(Rect2(row.position, Vector2(row.size.x, 1.0)), color.lightened(0.35))
