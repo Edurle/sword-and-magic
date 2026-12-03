@@ -90,6 +90,7 @@ func _process(_delta: float) -> void:
 	_set_label("lanes", arena.describe_lanes())
 	_set_label("height", I18n.f("Height above ground   %d px %s", [roundi(player.height), _stance()]))
 	_set_label("hits", I18n.f("Hits dealt  %d      taken  %d", [battle.hits_dealt, battle.hits_taken]))
+	_set_label("dodge", I18n.f("Missed  %d      dodged  %d", [battle.misses_dealt, battle.misses_dodged]))
 	_set_label("miss", I18n.f("Attacks passed through other lanes  %d", [battle.lane_miss_count]))
 	_set_label("toggles", I18n.f("Debug draw %s", [I18n.t("ON") if battle.debug_draw else I18n.t("OFF")]))
 	if dungeon.layout != null and dungeon.room != null:
@@ -274,7 +275,7 @@ func _build_status() -> void:
 	row.add_child(left)
 	row.add_child(right)
 
-	# 左列: 分格 / 命中的统计(只有在地城里才有意义), 最下面是它们的规则。
+	# 左列: 分格 / 命中的统计(只有在地城里才有意义: 命中 / 没打中 / 异格穿透), 最下面是它们的规则。
 	# 这几行的字每帧由 _process 重写(按当前语言), 建的时候先空着
 	_player_title = _title(left, I18n.t("PLAYER"))
 	_stats = VBoxContainer.new()
@@ -285,6 +286,8 @@ func _build_status() -> void:
 	_label(_stats, "height", "")
 	_spacer(_stats, 8)
 	_label(_stats, "hits", "")
+	# 没打中的(命中率 vs 回避率): 人物打空的 / 人物躲开的
+	_label(_stats, "dodge", "", Color("a0a8bb"))
 	_label(_stats, "miss", "", Color("a0a8bb"))
 	_label(_stats, "toggles", "", Color("a0a8bb"))
 	_spacer(left, 8)

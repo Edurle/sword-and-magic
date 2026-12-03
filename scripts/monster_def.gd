@@ -23,6 +23,11 @@ var super_armor := false
 var footprint := Vector2(24, 12)
 ## 攻击; null = 这种怪不会攻击
 var attack: AttackDef = null
+## 暴击率 / 命中率 / 回避率(%), 怪物表里的 crit / hit / evasion, 不写是 0。怪物的暴击率物理 / 魔法共用, 暴击伤害是配置里的基数;
+## 命中率怎么算见 Entity.hit_chance
+var crit := 0.0
+var accuracy := 0.0
+var evasion := 0.0
 ## 与玩家同格且横向距离小于它时出手
 var attack_range := 60.0
 ## 玩家横向距离小于它时追击

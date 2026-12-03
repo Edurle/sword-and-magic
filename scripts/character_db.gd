@@ -19,12 +19,20 @@ extends RefCounted
 ##   divisors               换算公式里的除数: 换算出来的那一项 x (1 + 属性 / 除数), 键见 DERIVED
 ##   monsters               每种怪的经验 [{id, exp}]: 怪物表(data/monsters.json)里怪物的 exp_table 填的就是它(1 级时的经验)
 ##   monster_exp_per_level  怪物每高一级, 经验多几成
+##   combat                 可选, 暴击和命中的规则, 不写的项取默认值:
+##                          crit: {"physical": 物理暴击率的基础值(%), "magic": 魔法暴击率的基础值(%), "damage": 暴击伤害的基数(%, > 0; 150 = 1.5 倍)}
+##                                人物的暴击率 = 基础值 + 加成(crit / mcrit, 见 ItemDB.STAT_INFO), 物理和魔法分开;
+##                                暴击伤害 = 减完防御的伤害 x (基数 + 加成 crit_dmg) / 100(怪物的暴击也用这个基数)
+##                          accuracy.gap: 等级压制(和 DNF 一样, 越级打怪容易 Miss): {"free": 怪物高出这么多级以内不扣命中,
+##                                "per_level": 再每高一级扣几点命中(%), "max": 最多扣几点}
+##                                只算在人物打怪上; 命中率的整个算法见 Entity.hit_chance
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
 ##   物理攻击 = (基础攻击 + atk) x (1 + 力量 / 除数)       魔法攻击 = (基础魔法攻击 + matk) x (1 + 智力 / 除数)
 ##   HP MAX   = (基础 HP + hp) x (1 + 体力 / 除数)         MP MAX   = (基础 MP + mp) x (1 + 精神 / 除数)
 ##   物理防御 = def x (1 + 体力 / 除数)                    魔法防御 = mdef x (1 + 精神 / 除数)
+##   攻击速度 / 施放速度 = 1 + 加成 / 100: 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度(见 Player._cast_skill)
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -57,6 +65,8 @@ const DERIVED := {
 }
 ## 除数的兜底值: 配置里缺了 / 写坏了用它
 const DEFAULT_DIVISOR := 250.0
+## 暴击伤害的基数的兜底值(%): 配置里缺了 / 写坏了用它。150 = 暴击是普通伤害的 1.5 倍
+const DEFAULT_CRIT_DAMAGE := 150.0
 const PATH := "res://data/character.json"
 ## 特殊能力条靠什么涨(配置里 special.gain 的键)
 const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second"]
@@ -79,6 +89,14 @@ static var _divisors: Dictionary = {}
 ## 怪物经验表的 id -> 1 级时的经验
 static var _monsters: Dictionary = {}
 static var _monster_exp_per_level := 0.0
+## 人物的基础暴击率(%), 物理 / 魔法分开; 暴击伤害的基数(%)
+static var _crit_physical := 0.0
+static var _crit_magic := 0.0
+static var _crit_damage := DEFAULT_CRIT_DAMAGE
+## 等级压制: 高出 _supp_free 级以内不扣命中, 再每级扣 _supp_per_level, 最多扣 _supp_max(经验表的等级差是另一组, 见 exp.gap)
+static var _supp_free := 0
+static var _supp_per_level := 0.0
+static var _supp_max := 0.0
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -118,6 +136,12 @@ static func _reset() -> void:
 	_divisors.clear()
 	_monsters.clear()
 	_monster_exp_per_level = 0.0
+	_crit_physical = 0.0
+	_crit_magic = 0.0
+	_crit_damage = DEFAULT_CRIT_DAMAGE
+	_supp_free = 0
+	_supp_per_level = 0.0
+	_supp_max = 0.0
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -162,7 +186,7 @@ static func _block(data: Dictionary, key: String) -> Dictionary:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["max_level", "exp", "level_up", "stats", "mp_regen", "special", "divisors", "monsters", "monster_exp_per_level"], "配置文件")
+	_check_keys(data, ["max_level", "exp", "level_up", "stats", "mp_regen", "special", "divisors", "monsters", "monster_exp_per_level", "combat"], "配置文件")
 	_max_level = _whole(data.get("max_level", 1), "max_level", 1, 1)
 
 	var exp := _block(data, "exp")
@@ -252,6 +276,38 @@ static func _parse(data: Dictionary) -> void:
 			continue
 		_monsters[id] = _number(v.get("exp", 0.0), "%s 的 exp" % where, 0.0, 0.0)
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
+	_parse_combat(data.get("combat", null))
+
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制。整个不写 = 基础暴击 0、暴击伤害 150%、不压制;
+## 里面的值写坏了换成能用的(不压制 / 基数 150%)
+static func _parse_combat(v) -> void:
+	_crit_physical = 0.0
+	_crit_magic = 0.0
+	_crit_damage = DEFAULT_CRIT_DAMAGE
+	_supp_free = 0
+	_supp_per_level = 0.0
+	_supp_max = 0.0
+	if v == null:
+		return
+	if not (v is Dictionary):
+		_fail("combat 不是一个对象: '%s'" % str(v))
+		return
+	_check_keys(v, ["crit", "accuracy"], "combat")
+	var crit := _block(v, "crit")
+	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
+	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
+	_crit_magic = _number(crit.get("magic", 0.0), "combat.crit.magic", 0.0, 0.0)
+	_crit_damage = _number(crit.get("damage", DEFAULT_CRIT_DAMAGE), "combat.crit.damage", -INF, DEFAULT_CRIT_DAMAGE)
+	if _crit_damage <= 0.0:
+		_fail("combat.crit.damage 要 > 0(暴击伤害的基数, 150 = 1.5 倍): '%s'" % str(crit.get("damage")))
+		_crit_damage = DEFAULT_CRIT_DAMAGE
+	var accuracy := _block(v, "accuracy")
+	_check_keys(accuracy, ["gap"], "combat.accuracy")
+	var gap := _block(accuracy, "gap")
+	_check_keys(gap, ["free", "per_level", "max"], "combat.accuracy.gap")
+	_supp_free = _whole(gap.get("free", 0), "combat.accuracy.gap.free", 0, 0)
+	_supp_per_level = _number(gap.get("per_level", 0.0), "combat.accuracy.gap.per_level", 0.0, 0.0)
+	_supp_max = _number(gap.get("max", 0.0), "combat.accuracy.gap.max", 0.0, 0.0)
 
 ## special 那一块(可选)。不是一个对象时当作没有特殊能力; 里面的值写坏了换成能用的(上限换成 100, 颜色换成白色)
 static func _parse_special(v) -> Special:
@@ -366,3 +422,22 @@ static func monster_exp(table_id: String, monster_level: int, player_level: int)
 static func has_monster(table_id: String) -> bool:
 	ensure_loaded()
 	return _monsters.has(table_id)
+
+# ---------------------------------------------------------------- 暴击 / 命中
+## 人物的基础暴击率(%): magic = true 是魔法的, 不然是物理的。装备 / 被动 / 增益的加成另算(见 Player._refresh_stats)
+static func base_crit(magic := false) -> float:
+	ensure_loaded()
+	return _crit_magic if magic else _crit_physical
+
+## 暴击伤害的基数(%): 150 = 暴击是普通伤害的 1.5 倍。加成(crit_dmg)加在它上面; 怪物打出的暴击也用这个基数(见 Entity.crit_multiplier)
+static func crit_damage() -> float:
+	ensure_loaded()
+	return _crit_damage
+
+## 等级压制: 人物打的怪比人物高 gap 级时, 命中率要扣几点(%)。高出 free 级以内不扣, 再每高一级扣 per_level, 最多扣 max。
+## 怪不比人物高时是 0
+static func hit_suppression(gap: int) -> float:
+	ensure_loaded()
+	if gap <= _supp_free:
+		return 0.0
+	return minf(float(gap - _supp_free) * _supp_per_level, _supp_max)

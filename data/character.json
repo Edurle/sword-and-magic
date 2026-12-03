@@ -34,7 +34,12 @@
 	"monsters": [
 		{ "id": "slime", "exp": 5 },
 		{ "id": "ogre", "exp": 12 },
-		{ "id": "ogre_boss", "exp": 75 }
+		{ "id": "ogre_boss", "exp": 75 },
+		{ "id": "mirage_slime", "exp": 6 }
 	],
-	"monster_exp_per_level": 0.5
+	"monster_exp_per_level": 0.5,
+	"combat": {
+		"crit": { "physical": 0, "magic": 0, "damage": 150 },
+		"accuracy": { "gap": { "free": 5, "per_level": 1, "max": 30 } }
+	}
 }

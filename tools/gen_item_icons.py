@@ -442,6 +442,7 @@ ICONS = {
     "stormcaller_ring": ring(SILVER, (124, 156, 255, 255)),
     "witch_pendant": pendant(SILVER, PURPLE, WHITE),
     "spectre_ring": ring(SILVER, TEAL),
+    "falcon_ring": ring(SILVER, YELLOW),
     "soul_lantern": lantern(DARK_IRON, (120, 255, 170, 255)),
     "relic_band": bracer(GOLD, DARK_RED),
     "star_sapphire": gemstone(NAVY, (130, 162, 246, 255), WHITE),

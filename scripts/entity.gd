@@ -10,6 +10,8 @@ extends Node2D
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
+##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
+##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起(见 hit_chance / crit_chance; 掷骰在 BattleSpace)
 ##
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击(只在站立 / 跑动 / 跳跃的时候跑)。
 
@@ -58,8 +60,15 @@ var magic_power := 100
 var defense := 0
 ## 魔法防御力: 受到的魔法伤害按它减免。怪物没有防御, 玩家按装备和精神算
 var magic_defense := 0
-## 攻击动作播放的速度倍率(1.0 = 原速), 进入攻击状态时设到动画上
-var attack_speed := 1.0
+## 命中率(%): 加在自己"能不能打中"上(见 hit_chance)。怪物是怪物表的 hit, 人物按装备和被动 / 增益算
+var accuracy := 0.0
+## 回避率(%): 别人打自己时从命中率里扣掉(见 hit_chance)
+var evasion := 0.0
+## 暴击率(%): 打出的物理 / 魔法伤害有多大概率是暴击(见 crit_chance)。怪物的两个是同一个值(怪物表的 crit), 人物 = 配置的基础值 + 加成
+var crit_rate := 0.0
+var magic_crit_rate := 0.0
+## 暴击伤害的加成(%): 加在配置的基数上(见 crit_multiplier)。怪物是 0
+var crit_damage := 0.0
 ## 画面(Visual)放大几倍 / 染成什么颜色: 进场景树和重生的时候套上去。怪物的配置里可以改(见 Monster.apply_def)
 var visual_scale := 1.0
 var tint := Color.WHITE
@@ -224,8 +233,8 @@ func _set_state_if_changed(new_state: State) -> void:
 
 func _enter_state(new_state: State) -> void:
 	state = new_state
-	# 攻击动作按攻速播放, 其它动作都是原速
-	anim.speed_scale = attack_speed if state == State.ATTACK else 1.0
+	# 攻击动作按它自己的速度播(AttackDef.speed: 人物的动作是按攻速 / 施放速度压缩过的时间轴), 其它动作都是原速
+	anim.speed_scale = attack_def.speed if state == State.ATTACK and attack_def != null else 1.0
 	match state:
 		State.IDLE:
 			anim.play(idle_animation)
@@ -325,27 +334,53 @@ func apply_hitstop(duration: float) -> void:
 	hitstop = maxf(hitstop, duration)
 	anim.pause()
 
+# ---------------------------------------------------------------- 命中 / 暴击
+## 等级(等级压制用, 见 hit_chance): 人物 / 怪物各自有; 没有等级的实体按 1 级算
+func combat_level() -> int:
+	return 1
+
+## 这一下打不打得中 target(命中率, %): 100 + 自己的命中率 - 目标的回避率 - 等级压制(见 _suppression_against), 夹在 0 ~ 100。
+## 掷骰在 BattleSpace.roll_hit
+func hit_chance(target: Entity) -> float:
+	return clampf(100.0 + accuracy - target.evasion - _suppression_against(target), 0.0, 100.0)
+
+## 等级压制: 打等级比自己高的目标要扣几点命中。基类不吃(怪打人物不压制, 和 DNF 一样: 躲开怪的攻击靠的是回避率); 人物的见 Player
+func _suppression_against(_target: Entity) -> float:
+	return 0.0
+
+## hitbox 这一下的暴击率(%): 魔法伤害看魔法暴击率, 别的看物理暴击率。掷骰在 BattleSpace._resolve_hits
+func crit_chance(hitbox: Hitbox) -> float:
+	return magic_crit_rate if hitbox.def.magic else crit_rate
+
+## 自己打出去的暴击伤害是普通伤害的百分之多少: 配置里的基数(CharacterDB.crit_damage, 150 = 1.5 倍)加上自己的暴击伤害加成
+## (打中别人时按这个放大, 见 damage_taken)
+func crit_multiplier() -> float:
+	return (CharacterDB.crit_damage() + crit_damage) / 100.0
+
 # ---------------------------------------------------------------- 受击
 ## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
-## 再按自己的防御力减免(魔法伤害按魔法防御力)。
-## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点)
-func damage_taken(hitbox: Hitbox) -> int:
+## 再按自己的防御力减免(魔法伤害按魔法防御力); 是暴击(crit)的话再乘攻击者的暴击伤害(见 crit_multiplier)。
+## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点)
+func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
 		return 0
 	var guard := magic_defense if hitbox.def.magic else defense
-	return maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
+	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
+	# 暴击伤害按打的人的算(它的暴击伤害加成), 不是自己的
+	return maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier())) if crit else damage
 
-## 被打中一下。返回实际掉了多少 HP。
+## 被打中一下。返回实际掉了多少 HP。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,
+## 其余的和普通的一下一样。命中率的掷骰不在这里: 直接调它是必中的
 ## 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常; 闪的是黄色。
 ## 无敌的时候(起身期间)什么都不发生。
 ## 击倒(和 DNF 一样): 这一下让目标倒地 def.down_time() 秒——被挑飞的落地之后倒, 在地上的当场倒;
 ## 已经倒地的再挨一下不挑飞的, 照样掉血、在地上滑一段, 还躺着(见 _enter_down)
-func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
+func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 	if is_dead() or is_invincible():
 		return 0
 	var def := hitbox.def
-	var damage := damage_taken(hitbox)
+	var damage := damage_taken(hitbox, crit)
 	hp -= damage
 	if has_super_armor():
 		_flash_hit(ARMOR_COLOR)

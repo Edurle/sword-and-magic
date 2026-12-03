@@ -37,6 +37,8 @@ extends RefCounted
 ##              人物没有特殊能力、或者某一等级的消耗超过条的上限时报错: 那样这个技能永远放不出来
 ##   cooldown   冷却(秒), 不写是 0
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
+##   speed      可选, 施放动作跟哪个速度: "attack"(攻击速度, 不写时的默认) / "cast"(施放速度, 读条 / 法术类的技能)。
+##              整个动作的时间轴按那个速度压缩(判定跟着提前), 动画也跟着快(见 attack / Player._cast_skill); 普攻一直是攻击速度
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
 ##   armor      可选, true = 霸体: 攻击技能是施放的期间, 增益技能是增益生效的期间(所以要有 stats 和 time)。
 ##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
@@ -85,7 +87,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "fx", "armor", "command"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor", "command"]
 const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from"]
@@ -356,6 +358,11 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		_fail("%s 的 fx.color 不是 #rrggbb: '%s'" % [where, hex])
 	def.fx_size = _number(fx.get("size", 1.0), "%s 的 fx.size" % where, -INF)
 	_positive(def.fx_size, "%s 的 fx.size" % where)
+	var speed := str(raw.get("speed", SkillDef.SPEED_ATTACK))
+	if speed != SkillDef.SPEED_ATTACK and speed != SkillDef.SPEED_CAST:
+		_fail("%s 的 speed 只能是 attack(跟攻击速度) / cast(跟施放速度): '%s'" % [where, str(raw.get("speed"))])
+		speed = SkillDef.SPEED_ATTACK
+	def.speed = speed
 	_parse_command(raw.get("command", null), def, where)
 
 ## 强制技能: 强制哪个技能。它自己放不出来, 所以不能配指令。
@@ -807,16 +814,21 @@ static func slot_key(index: int) -> String:
 	return action_key("skill_%d" % (index + 1))
 
 ## rank 级的攻击数据: 第一段(带着动画 / 时长 / 前冲)和后面几段(AttackDef.segments), 由 Entity.start_attack 依次生效。
-## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic)
-static func attack(def: SkillDef, rank: int, damage_scale := 1.0) -> AttackDef:
+## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic)。
+## speed 是这个技能跟的那个速度的倍率(攻速 / 施放速度, 见 Player._cast_skill): 整个动作的时间轴除以它(判定跟着提前),
+## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速
+static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) -> AttackDef:
+	# 时间轴要除以它, 不能是 0(人物的速度夹在 0.2 以上, 这里只是兜底)
+	speed = maxf(speed, 0.01)
 	var segments: Array[AttackDef] = []
 	for hit in def.hits:
 		var a := AttackDef.new()
 		a.anim = def.anim
-		a.duration = def.duration
-		a.lunge = def.lunge
-		a.active_from = float(hit["from"])
-		a.active_to = float(hit["to"])
+		a.duration = def.duration / speed
+		a.lunge = def.lunge * speed
+		a.speed = speed
+		a.active_from = float(hit["from"]) / speed
+		a.active_to = float(hit["to"]) / speed
 		a.box = hit["box"]
 		a.damage = roundi((hit["damage"] as SkillDef.Scaled).at(rank) * damage_scale)
 		a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)

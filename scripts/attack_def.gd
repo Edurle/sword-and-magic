@@ -43,6 +43,9 @@ extends Resource
 ## 挥砍特效的颜色和大小(见 SlashFx)
 @export var fx_color := Color(1.0, 0.97, 0.85)
 @export var fx_size := 1.0
+## 这份动作数据的时间轴按它压缩过(> 1 = 更快), 动画也按它播(Entity._enter_state): 人物的动作按攻速 / 施放速度算,
+## 时长、判定的起止都除以了它, 前冲速度乘了它(冲的距离不变)。怪物表里的攻击和没按速度算过的是 1
+@export var speed := 1.0
 
 ## 被挑飞(launch > 0)、又没写 down 的一下: 目标落地之后倒地这么久(秒)。被挑飞的总要落地躺一会儿(和 DNF 一样)
 const DEFAULT_DOWN := 0.8

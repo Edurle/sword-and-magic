@@ -3,6 +3,8 @@ extends Entity
 ## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏、技能、等级和经验都归它管(ItemUI / SkillUI / CharacterUI 是界面)。
 ##
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
+## 攻速 / 施放速度(和 DNF 一样): 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度——动作的时间轴按它压缩、动画跟着快;
+## 暴击率(物理 / 魔法分开)、暴击伤害、命中率、回避率也是装备 / 被动 / 增益给的(规则在 Entity, 人物打等级比自己高的怪会被等级压制)。
 ## 物品栏 / 技能书任何改动、升级都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格);
 ## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
 ## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在 character.json 的 special(CharacterDB);
@@ -41,6 +43,11 @@ const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
 ## 配置里的原版是 _basic_base / _air_base, 攻速 / 普攻加成变了会按原版重新算
 var basic_combo: Array[AttackDef] = []
 var air_slash: AttackDef = null
+
+## 攻击速度的倍率(1.0 = 原速): 1 + 攻速加成 / 100。普攻和没写 "speed": "cast" 的技能的动作按它压缩(见 _timed / _cast_skill)
+var attack_speed := 1.0
+## 施放速度的倍率: 写了 "speed": "cast" 的技能的动作按它压缩(和 DNF 的读条技能一样)
+var cast_speed := 1.0
 
 ## 人物等级(1 ~ 等级上限, 配置 character.json 的 max_level)。技能的等级要求、装备的穿戴等级要求、
 ## 经验的等级差、基础属性的成长都按它算。直接改它(测试 / 截图)和升级走的是同一条路: 改了就刷新能力
@@ -212,10 +219,17 @@ func _refresh_stats() -> void:
 	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
 	defense = maxi(0, CharacterDB.scaled(int(s.get("def", 0)), vitality, "defense"))
 	magic_defense = maxi(0, CharacterDB.scaled(int(s.get("mdef", 0)), spirit, "magic_defense"))
-	# 攻速加成: 动作的时间轴整体变快变慢, 动画播放速度跟着(Entity._enter_state);
+	# 攻速 / 施放速度加成: 动作的时间轴整体变快变慢, 动画播放速度跟着(见 _timed / _cast_skill);
 	# 普攻加成: 普通攻击的伤害放大
 	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
+	cast_speed = maxf(0.2, 1.0 + float(s.get("cast_speed", 0.0)) / 100.0)
 	_basic_scale = 1.0 + float(s.get("basic", 0.0)) / 100.0
+	# 暴击率 = 配置的基础值 + 加成(物理 / 魔法分开); 暴击伤害的加成加在配置的基数上; 命中率 / 回避率只有加成
+	crit_rate = CharacterDB.base_crit() + float(s.get("crit", 0.0))
+	magic_crit_rate = CharacterDB.base_crit(true) + float(s.get("mcrit", 0.0))
+	crit_damage = float(s.get("crit_dmg", 0.0))
+	accuracy = float(s.get("hit", 0.0))
+	evasion = float(s.get("evasion", 0.0))
 	basic_combo.clear()
 	for base in _basic_base:
 		basic_combo.append(_timed(base))
@@ -226,15 +240,26 @@ static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 	for key in add:
 		totals[key] = float(totals.get(key, 0.0)) + float(add[key])
 
-## 按现在的攻速 / 普攻加成重算一段基本攻击: 时长、判定的起止时间和可以接下一段的时刻都除以攻速, 伤害乘上普攻加成, 其余不变
+## 按现在的攻速 / 普攻加成重算一段基本攻击: 时长、判定的起止时间和可以接下一段的时刻都除以攻速, 前冲速度乘攻速(冲的距离不变),
+## 动画按攻速播(AttackDef.speed), 伤害乘上普攻加成, 其余不变
 func _timed(base: AttackDef) -> AttackDef:
 	var def := base.duplicate()
 	def.duration = base.duration / attack_speed
 	def.active_from = base.active_from / attack_speed
 	def.active_to = base.active_to / attack_speed
 	def.cancel_from = base.cancel_from / attack_speed
+	def.lunge = base.lunge * attack_speed
+	def.speed = attack_speed
 	def.damage = roundi(base.damage * _basic_scale)
 	return def
+
+## 等级压制按人物的等级算(见 Entity.hit_chance)
+func combat_level() -> int:
+	return level
+
+## 等级压制(和 DNF 一样, 越级打怪容易 Miss): 打的怪比人物高出的等级要扣命中率, 扣多少在配置里(CharacterDB.hit_suppression)
+func _suppression_against(target: Entity) -> float:
+	return CharacterDB.hit_suppression(target.combat_level() - combat_level())
 
 ## 技能伤害的倍率(剑术大师之类的加成)
 func skill_damage_scale() -> float:
@@ -291,7 +316,8 @@ func try_cast(index: int) -> bool:
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
 ## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
 ## force = 强制取消: 普攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 普攻剩下的动作作废、同一帧换成技能(见 _use_queued)
-## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益
+## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益。
+## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快
 func _cast_skill(def: SkillDef, force := false) -> bool:
 	var canceling := force and _in_basic_step() and skills.is_forced(def.id)
 	if is_disabled() or is_dead() or is_airborne() or (state == State.ATTACK and not canceling):
@@ -313,12 +339,14 @@ func _cast_skill(def: SkillDef, force := false) -> bool:
 	skills.start_cooldown(def)
 	_combo_step = -1
 	_attack_queued = false
+	# 动作跟哪个速度(和 DNF 一样): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速
+	var speed := cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
-		motion = SkillDB.attack(def, rank, skill_damage_scale())
+		motion = SkillDB.attack(def, rank, skill_damage_scale(), speed)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)
-		motion = AttackDef.make({"anim": def.anim, "duration": def.duration, "active_from": 0.0, "active_to": 0.0})
+		motion = AttackDef.make({"anim": def.anim, "duration": def.duration / speed, "active_from": 0.0, "active_to": 0.0, "speed": speed})
 	if canceling:
 		# 强制: 普攻剩下的动作不要了(按着的左右方向决定技能朝哪边), 这一帧就换成技能的动作
 		_face_input()

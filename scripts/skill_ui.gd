@@ -368,6 +368,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
 		if def.has_command():
 			_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
+	# 动作跟攻速还是施放速度(配置里的 speed): 主动技能都有施放动作
+	if def.type == SkillDef.Type.ATTACK or def.type == SkillDef.Type.BUFF:
+		_row(I18n.t("Speed"), I18n.t("Casting Speed") if def.speed == SkillDef.SPEED_CAST else I18n.t("Attack Speed"), UiKit.TEXT)
 	# 击倒: 这个技能的判定把目标挑飞(落地之后倒地)还是直接放倒(见 AttackDef.down_time)
 	var knock := SkillDB.knockdown_text(def)
 	if knock != "":

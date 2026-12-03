@@ -15,7 +15,9 @@ const EXP_SIDE := 16.0
 ## 人物属性窗口: 摆在技能窗口和物品栏窗口之间的那一列, 三个窗口能同时开着互不遮挡。
 ## 左边离屏幕 372(技能窗口最多 364 宽, 再留 8), 宽 248, 右边离物品栏窗口(从 628 起)8;
 ## 底边和技能窗口对齐(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM), 往上长。
-## 高度约 330: 地牢里说明面板的底边是 260, 窗口顶在 285 左右, 不压着(属性那一段自己画、行距 17, 用 Label 的话行高是 22, 就顶到说明面板里了)
+## 高度约 385: 20 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)。顶在 y ≈ 230: 城镇里正好接在左上角说明面板的下面,
+## 地牢里说明多三行(底边约 305), 窗口的上沿叠进去一截, 盖住最后一行右边的 "F1 debug draw  F2 language"(这一层在 HUD 上面)。
+## 英文的属性名太长, 两列排不下, 字号和行距再压就不好认了。屏幕就这么大, 等窗口能拖动、默认位置重新排的时候再收拾(任务 32)
 const WINDOW_LEFT := 372.0
 const WINDOW_WIDTH := 248.0
 const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
@@ -102,13 +104,24 @@ func _refresh_window() -> void:
 	_set_row("magic_defense", str(player.magic_defense))
 	_set_row("hp", str(player.max_hp))
 	_set_row("mp", str(player.max_mp))
+	# 暴击率 / 命中率 / 回避率: 总数, 括号里是装备 / 技能给的加成(同四维); 暴击伤害 = 配置的基数 + 加成
+	_set_row("crit", _pct(player.crit_rate), int(roundf(float(b.get("crit", 0.0)))))
+	_set_row("mcrit", _pct(player.magic_crit_rate), int(roundf(float(b.get("mcrit", 0.0)))))
+	_set_row("crit_dmg", _pct(CharacterDB.crit_damage() + player.crit_damage), int(roundf(float(b.get("crit_dmg", 0.0)))))
+	_set_row("hit", _pct(player.accuracy), int(roundf(float(b.get("hit", 0.0)))))
+	_set_row("evasion", _pct(player.evasion), int(roundf(float(b.get("evasion", 0.0)))))
 	# 百分比类的只有加成, 没有基础值: 加成那一格写 +12%
-	for key in ["attack_speed", "move_speed", "basic", "skill"]:
+	for key in ["attack_speed", "cast_speed", "move_speed", "basic", "skill"]:
 		_set_row(key, "", int(roundf(float(b.get(key, 0.0)))))
 	_table.queue_redraw()
 
+## 一个百分数写成的数值: 12.5 -> "13%"
+static func _pct(value: float) -> String:
+	return "%d%%" % roundi(value)
+
 ## 写一行的字: value 是数值。加成: 四维的行 bonus 不为 0 时写在括号里(正的绿、负的红), 为 0 什么都不写;
-## 百分比类的行没有基础值, 加成那一格总是写出来(0 也写 +0%), 不然整行只剩一个名字
+## 百分比类的行没有基础值, 加成那一格总是写出来(0 也写 +0%), 不然整行只剩一个名字;
+## 有基础值的百分比行(暴击率 / 命中率 ...)括号里也是百分数
 func _set_row(key: String, value: String, bonus := 0) -> void:
 	var row: Dictionary = _rows[key]
 	if row["value_slot"]:
@@ -117,7 +130,7 @@ func _set_row(key: String, value: String, bonus := 0) -> void:
 	if not row["value_slot"]:
 		text = ItemDB.format_stat(key, float(bonus))
 	elif bonus != 0:
-		text = "(%+d)" % bonus
+		text = "(%+d%s)" % [bonus, "%" if ItemDB.STAT_INFO[key]["kind"] == "pct" else ""]
 	row["bonus"] = text
 	row["color"] = UiKit.BAD if bonus < 0 else UiKit.GOOD
 
@@ -177,7 +190,8 @@ func _build_window() -> void:
 	_exp_mini.custom_minimum_size = Vector2(0, 8)
 	box.add_child(_exp_mini)
 
-	# 属性表: 先四维(带括号里的加成), 再换算出来的能力
+	# 属性表: 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
+	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率是总数 + 括号里的加成
 	_table = StatTable.new([
 		["str", "Strength", true, true],
 		["int", "Intelligence", true, true],
@@ -190,9 +204,15 @@ func _build_window() -> void:
 		["hp", "HP MAX", true, false],
 		["mp", "MP MAX", true, false],
 		["attack_speed", "Attack Speed", false, true],
+		["cast_speed", "Casting Speed", false, true],
 		["move_speed", "Move Speed", false, true],
 		["basic", "Basic Attack Damage", false, true],
 		["skill", "Skill Damage", false, true],
+		["crit", "Physical Critical Rate", true, true],
+		["mcrit", "Magic Critical Rate", true, true],
+		["crit_dmg", "Critical Damage", true, true],
+		["hit", "Hit Rate", true, true],
+		["evasion", "Evasion Rate", true, true],
 	])
 	box.add_child(_table)
 	_rows = _table.rows
@@ -203,20 +223,20 @@ func _spring(parent: Container) -> void:
 	parent.add_child(c)
 
 
-## 属性表: 一列"名字 ...... 数值 (加成)"。自己画而不是摆 Label: Label 的高度是字号的 1.7 倍(13 号字一行 22 像素),
-## 自己画行距可以收到 17, 14 行省出 70 像素——窗口才塞得进技能窗口和物品栏之间那一列、不压到说明面板。
+## 属性表: 一列"名字 ...... 数值 (加成)"。自己画而不是摆 Label: Label 的高度是字号的 1.7 倍(12 号字一行 20 像素),
+## 自己画行距可以收到 15, 20 行省出 100 像素。
 ## 每一行: {"label": 属性名的英文原文(翻译键, 画的时候翻译), "value": 数值的字, "bonus": 加成的字, "color": 加成的颜色,
 ##        "value_slot": 有没有数值这一格, "bonus_slot": 有没有加成这一格}
-## (四维两样都有; 换算出来的能力只有数值; 百分比类的只有加成)
+## (四维两样都有; 换算出来的能力只有数值; 攻速那些只有加成; 暴击率 / 命中率 / 回避率两样都有)
 class StatTable extends Control:
-	const SIZE := 13
+	const SIZE := 12
 	## 行距
-	const PITCH := 17.0
+	const PITCH := 15.0
 	## 最右边写括号里加成的那一列多宽
 	const BONUS_WIDTH := 50.0
 	const GAP := 6.0
 	## 基线离这一行顶多远
-	const ASCENT := 13.0
+	const ASCENT := 12.0
 
 	var rows: Dictionary = {}
 

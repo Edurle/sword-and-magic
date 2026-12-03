@@ -129,3 +129,5 @@ Knockdown,击倒
 Launches,击飞
 Knocks down,放倒
 Force: works as soon as you learn it,强制: 学了就生效
+Missed  %d      dodged  %d,打空  %d      回避  %d
+Speed,速度

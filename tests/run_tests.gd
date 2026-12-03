@@ -2,7 +2,8 @@ extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
 ## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置 + 怪物头顶的等级 / 名字 / 分层血条、精英 / Boss 的大血条和出场提示
-## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌) + 多语言的自动化测试(无头运行, 不需要窗口):
+## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
+## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -350,6 +351,13 @@ func _floating(main: Node2D, text: String) -> bool:
 			return true
 	return false
 
+## FX 层里飘着这句字的那个飘字(颜色 / 字号), 没有返回 null
+func _floating_node(main: Node2D, text: String) -> FloatingText:
+	for f in main.get_node("FX").get_children():
+		if f is FloatingText and f.text == text:
+			return f
+	return null
+
 ## 房间内容是否摆放合法: 怪物不压障碍, 而且离每个门的进出落点都有距离
 func _content_is_valid(r: Room) -> bool:
 	var blocks: Array[Rect2] = []
@@ -387,9 +395,10 @@ const TEXT_ARGS := {
 	"UiKit.label": [0], "UiKit.button": [0], "show_banner": [0], "_flash_status": [0], "_row": [0, 1],
 	"_label": [2], "_title": [1], "draw_string": [2], "draw_string_outline": [2], "FloatingText.spawn": [2],
 }
-## 不用翻译的词: 缩写, 属性的键(ItemDB.STAT_INFO 的键), 几个会出现在 .text = 右边的调用里的字典键
-const NEUTRAL_WORDS := ["HP", "MP", "SP", "EXP", "MAX", "Lv",
-	"atk", "matk", "def", "mdef", "hp", "mp", "str", "int", "vit", "spi", "move_speed", "attack_speed", "basic", "skill",
+## 不用翻译的词: 缩写, 属性的键(ItemDB.STAT_INFO 的键), 几个会出现在 .text = 右边的调用里的字典键, 战斗里的 "CRITICAL" / "Miss"(和 DNF 一样是英文)
+const NEUTRAL_WORDS := ["HP", "MP", "SP", "EXP", "MAX", "Lv", "CRITICAL", "Miss",
+	"atk", "matk", "def", "mdef", "hp", "mp", "str", "int", "vit", "spi", "move_speed", "attack_speed", "cast_speed", "basic", "skill",
+	"crit", "mcrit", "crit_dmg", "hit", "evasion",
 	"label", "text", "value", "bonus", "color"]
 ## 只画调试信息的脚本不在扫描范围里
 const SKIP_SCRIPTS := ["debug_overlay.gd", "battle_space.gd"]
@@ -932,6 +941,8 @@ func _run() -> void:
 	await _test_cancel_armor()
 	print("=== knockdown: getting launched ends in lying on the ground, getting up is invincible, hitting a downed target ===")
 	await _test_knockdown()
+	print("=== crit / accuracy / evasion / casting speed: Miss, critical hits, level suppression, motions following attack speed or casting speed ===")
+	await _test_crit_accuracy()
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
@@ -6698,4 +6709,428 @@ func _test_monster_tags() -> void:
 	_pacify(main)
 	_check(zh_boss and zh_elite and back and hud._banner.text == "ELITE   ·   Ogre",
 		"TAG I18N: switching the language renames the monsters on the spot (tags, the big bar, the next entry banner)")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 暴击 / 命中 / 回避 / 施放速度
+## character.json 的 combat、怪物表的 crit / hit / evasion、装备的暴击 / 命中 / 回避 / 施放速度、技能的 speed: 读出来的值; 写坏了会报出来;
+## 命中率的算法(命中率 - 回避率 - 等级压制)、Miss、暴击(物理 / 魔法分开、伤害 x 1.5 起)、动作跟攻速还是施放速度; 界面上跟着变的几处
+func _test_crit_accuracy() -> void:
+	# ---- 配置(真正的表)
+	CharacterDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	var clean := CharacterDB.errors.is_empty() and MonsterDB.errors.is_empty() and SkillDB.errors.is_empty() and ItemDB.errors.is_empty()
+	_check(clean and CharacterDB.base_crit() == 0.0 and CharacterDB.base_crit(true) == 0.0 and CharacterDB.crit_damage() == 150.0,
+		"COMBAT CONFIG: the character's base critical rates are 0 (physical and magic alike), a critical hit deals 150%% of the damage  %s" % str(CharacterDB.errors))
+	_check(CharacterDB.hit_suppression(-3) == 0.0 and CharacterDB.hit_suppression(0) == 0.0 and CharacterDB.hit_suppression(5) == 0.0 and CharacterDB.hit_suppression(6) == 1.0
+		and CharacterDB.hit_suppression(15) == 10.0 and CharacterDB.hit_suppression(35) == 30.0 and CharacterDB.hit_suppression(60) == 30.0,
+		"COMBAT CONFIG: a monster up to 5 levels above the character costs no accuracy, beyond that 1 per level (6 levels: 1, 15 levels: 10), never more than 30")
+	var mirage := MonsterDB.monster("mirage_slime")
+	var slime_def := MonsterDB.monster("slime")
+	_check(mirage != null and mirage.crit == 20.0 and mirage.evasion == 30.0 and mirage.accuracy == 0.0 and slime_def.evasion == 0.0 and slime_def.crit == 0.0
+		and MonsterDB.monster("ogre_boss").accuracy == 0.0, "MONSTER CONFIG: crit / evasion / hit are read from a monster's entry (the mirage slime: 20% crit, 30% evasion); the other monsters have none")
+	var spawned := MonsterDB.spawn("mirage_slime")
+	var applied: bool = spawned != null and spawned.crit_rate == 20.0 and spawned.magic_crit_rate == 20.0 and spawned.evasion == 30.0 and spawned.accuracy == 0.0
+	if spawned != null:
+		spawned.free()
+	_check(applied, "MONSTER CONFIG: a spawned monster carries its entry's crit (physical and magic alike), evasion and hit rate")
+	_check(SkillDB.skill("wave_slash").speed == SkillDef.SPEED_CAST and SkillDB.skill("war_cry").speed == SkillDef.SPEED_CAST
+		and SkillDB.skill("rising_slash").speed == SkillDef.SPEED_ATTACK and SkillDB.skill("second_wind").speed == SkillDef.SPEED_ATTACK,
+		"SKILL CONFIG: a skill's \"speed\": \"cast\" makes it follow Casting Speed (Wave Slash, War Cry); without it a skill follows Attack Speed")
+	var ring := ItemDB.item("falcon_ring")
+	_check(ring != null and ring.stats == {"crit": 5.0, "mcrit": 3.0, "crit_dmg": 10.0, "hit": 4.0, "evasion": 2.0, "cast_speed": 5.0} and not ring.monster_drop,
+		"ITEM CONFIG: gear can carry crit / mcrit / crit_dmg / hit / evasion / cast_speed (the test ring has a little of each and never drops)")
+	_check(ItemDB.format_stat("crit", 5.0) == "+5%" and ItemDB.format_stat("evasion", -2.0) == "-2%" and ItemDB.format_stat("cast_speed", 25.0) == "+25%",
+		"ITEM CONFIG: the new stats print like the other percentage stats (+5% / -2%)")
+
+	# 写坏的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	data["combat"] = {
+		"crit": {"physical": -1, "magic": "lots", "damage": 0, "luck": 1},
+		"accuracy": {"gap": {"free": -2, "per_level": -1, "max": "lots"}, "extra": 1},
+		"bonus": 1,
+	}
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := CharacterDB.errors
+	_check(bad.size() == 9 and _reports(bad, "combat.crit.physical") and _reports(bad, "combat.crit.magic") and _reports(bad, "combat.crit.damage 要 > 0")
+		and _reports(bad, "combat.crit 里有不认识的字段 'luck'") and _reports(bad, "combat.accuracy.gap.free") and _reports(bad, "combat.accuracy.gap.per_level")
+		and _reports(bad, "combat.accuracy.gap.max") and _reports(bad, "combat.accuracy 里有不认识的字段 'extra'") and _reports(bad, "里有不认识的字段 'bonus'"),
+		"COMBAT VALIDATION: every problem in a broken combat block is reported (negative / non-numeric rates, a zero damage base, unknown fields; expected 9)  %s" % str(bad))
+	_check(CharacterDB.base_crit() == 0.0 and CharacterDB.base_crit(true) == 0.0 and CharacterDB.crit_damage() == 150.0 and CharacterDB.hit_suppression(40) == 0.0,
+		"COMBAT VALIDATION: broken values fall back to usable ones (no base crit, 150% critical damage, no level suppression)")
+	data["combat"] = "nope"
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat 不是一个对象") and CharacterDB.crit_damage() == 150.0, "COMBAT VALIDATION: a combat block that is not an object counts as no rules at all")
+	data.erase("combat")
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	_check(CharacterDB.errors.is_empty() and CharacterDB.base_crit() == 0.0 and CharacterDB.crit_damage() == 150.0 and CharacterDB.hit_suppression(30) == 0.0, "COMBAT VALIDATION: leaving the block out is fine - the same defaults")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "v_slime", "name": "V Slime", "scene": "res://scenes/slime.tscn", "hp": 10, "cost": 10, "crit": -5, "hit": "x", "evasion": true}]})
+	MonsterDB._loaded = true
+	bad = MonsterDB.errors
+	_check(bad.size() == 3 and _reports(bad, "的 crit(暴击率)") and _reports(bad, "的 hit(命中率)") and _reports(bad, "的 evasion(回避率)")
+		and MonsterDB.monster("v_slime").crit == 0.0 and MonsterDB.monster("v_slime").accuracy == 0.0 and MonsterDB.monster("v_slime").evasion == 0.0,
+		"MONSTER VALIDATION: a negative crit, a non-numeric hit rate and a boolean evasion are each reported and become 0  %s" % str(bad))
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{}], "air": {}},
+		"skills": [
+			{"id": "v_fast", "name": "Fast", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "speed": "fast", "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]},
+			{"id": "v_slow", "name": "Slow", "type": "buff", "icon": "res://icon.svg", "pos": [1, 0], "speed": "cast", "time": 5, "stats": {"atk": 3}},
+		],
+	})
+	SkillDB._loaded = true
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "技能 'v_fast' 的 speed 只能是 attack") and SkillDB.skill("v_fast").speed == SkillDef.SPEED_ATTACK
+		and SkillDB.skill("v_slow").speed == SkillDef.SPEED_CAST, "SKILL VALIDATION: a speed other than attack / cast is reported and falls back to attack speed  %s" % str(SkillDB.errors))
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and CharacterDB.errors.is_empty(), "VALIDATION: the real tables load again after the broken ones")
+
+	# ---- 命中率: 100 + 自己的命中率 - 目标的回避率, 夹在 0 ~ 100
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var slime := _spawn_monster(main, "slime", Vector2(700, 464))
+	player.global_position = _at(main, Vector2(620, 464))
+	player.facing = 1
+	var chance := player.hit_chance(slime) == 100.0 and slime.hit_chance(player) == 100.0
+	slime.evasion = 30.0
+	chance = chance and player.hit_chance(slime) == 70.0
+	player.accuracy = 25.0
+	chance = chance and player.hit_chance(slime) == 95.0
+	player.accuracy = 500.0
+	chance = chance and player.hit_chance(slime) == 100.0
+	player.accuracy = 0.0
+	slime.evasion = 150.0
+	chance = chance and player.hit_chance(slime) == 0.0
+	_check(chance, "ACCURACY: chance to hit = 100 + hit rate - evasion (nothing added: 100; 30 evasion: 70; 25 hit rate: 95), kept within 0 ~ 100")
+	# 等级压制: 怪比人物高 5 级以内不扣, 再每级扣 1, 最多 30; 堆命中率抵得回来
+	slime.evasion = 0.0
+	player.level = 10
+	slime.level = 15
+	var suppressed := player.hit_chance(slime) == 100.0
+	slime.level = 18
+	suppressed = suppressed and player.hit_chance(slime) == 97.0
+	slime.level = 60
+	suppressed = suppressed and player.hit_chance(slime) == 70.0
+	player.accuracy = 30.0
+	suppressed = suppressed and player.hit_chance(slime) == 100.0
+	player.accuracy = 12.0
+	suppressed = suppressed and player.hit_chance(slime) == 82.0
+	player.accuracy = 0.0
+	slime.level = 4
+	suppressed = suppressed and player.hit_chance(slime) == 100.0
+	# 怪打人物不吃等级压制: 只看人物的回避率
+	player.level = 1
+	slime.level = 60
+	suppressed = suppressed and slime.hit_chance(player) == 100.0
+	player.evasion = 12.0
+	suppressed = suppressed and slime.hit_chance(player) == 88.0
+	player.evasion = 0.0
+	slime.level = 1
+	_check(suppressed, "ACCURACY: fighting a monster above your level costs accuracy (5 levels: none, 8: 3, 50: the cap of 30) and hit rate buys it back; a monster attacking the character is never suppressed - only the character's evasion counts")
+	# 装备给的: 猎鹰之戒(暴击 5 / 魔法暴击 3 / 暴击伤害 10 / 命中 4 / 回避 2 / 施放速度 5)
+	slime.evasion = 30.0
+	player.inventory.add(ring)
+	player.inventory.equip_from(_ref_of(player.inventory, "falcon_ring"))
+	var geared := player.crit_rate == 5.0 and player.magic_crit_rate == 3.0 and player.crit_damage == 10.0 and player.accuracy == 4.0 and player.evasion == 2.0
+	geared = geared and is_equal_approx(player.cast_speed, 1.05) and is_equal_approx(player.attack_speed, 1.0) and player.hit_chance(slime) == 74.0
+	geared = geared and player.inventory.stat_totals().get("crit") == 5.0 and player.stat_bonuses.get("cast_speed") == 5.0
+	_check(geared, "GEAR: the ring's crit / mcrit / crit_dmg / hit / evasion land on the character, its Casting Speed goes up 5% while Attack Speed stays (so the hit chance against 30% evasion is 74)")
+	# 增益给的(可以带小数、可以是负的); 到时间就没了
+	var focus := SkillDef.new()
+	focus.id = "test_focus"
+	focus.display_name = "Test Focus"
+	focus.type = SkillDef.Type.BUFF
+	focus.buff_time.base = 10.0
+	var plus := SkillDef.Scaled.new()
+	plus.base = 7.5
+	var minus := SkillDef.Scaled.new()
+	minus.base = -2.0
+	var haste := SkillDef.Scaled.new()
+	haste.base = 20.0
+	focus.stats = {"crit": plus, "evasion": minus, "cast_speed": haste}
+	player._apply_buff(focus, 1)
+	_check(player.crit_rate == 12.5 and player.evasion == 0.0 and is_equal_approx(player.cast_speed, 1.25) and is_equal_approx(player.attack_speed, 1.0),
+		"BUFF: a buff's crit (+7.5), evasion (-2) and casting speed (+20) are added the same way (Casting Speed 1.25, Attack Speed still untouched)")
+	player._tick_buffs(11.0)
+	_check(player.crit_rate == 5.0 and player.evasion == 2.0 and is_equal_approx(player.cast_speed, 1.05), "BUFF: when it runs out every one of those goes with it")
+	# 配置里的基础暴击率 / 基数是刷新能力的时候读的
+	data["combat"] = {"crit": {"physical": 3, "magic": 7, "damage": 200}}
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	player._refresh_stats()
+	var bases := player.crit_rate == 8.0 and player.magic_crit_rate == 10.0 and is_equal_approx(player.crit_multiplier(), 2.1)
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	player._refresh_stats()
+	bases = bases and player.crit_rate == 5.0 and player.magic_crit_rate == 3.0 and is_equal_approx(player.crit_multiplier(), 1.6) and CharacterDB.errors.is_empty()
+	_check(bases, "CRIT: base critical rates and the damage base come from the config and are read whenever the stats are refreshed (3 / 7 / 200% -> back to 0 / 0 / 150%)")
+
+	# ---- Miss: 判定框碰到了, 命中率没掷过
+	slime.evasion = 1000.0
+	slime.max_hp = 2000
+	slime.hp = 2000
+	player.global_position = _at(main, Vector2(620, 464))
+	player.facing = 1
+	var misses: Array = []
+	var lands: Array = []
+	var slime_hurts: Array = []
+	var player_hurts: Array = []
+	battle.hit_missed.connect(func(a: Entity, t: Entity, hb: Hitbox) -> void: misses.append([a, t, hb]))
+	battle.hit_landed.connect(func(a: Entity, t: Entity, hb: Hitbox, d: int) -> void: lands.append([a, t, hb, d]))
+	slime.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: slime_hurts.append(1))
+	player.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: player_hurts.append(1))
+	var hp0 := slime.hp
+	var sp0 := player.special
+	await _step(2)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)   # 判定第 6 帧起生效
+	var gray := _floating_node(main, "Miss")
+	_check(slime.hp == hp0 and slime.state != Entity.State.HURT and player.hitstop == 0.0 and slime_hurts.is_empty() and lands.is_empty(), "MISS: a hit box touching a target it cannot hit does nothing - no damage, no hurt state, no hitstop, no hit_landed / hit_taken")
+	_check(misses.size() == 1 and misses[0][0] == player and misses[0][1] == slime and battle.misses_dealt == 1 and battle.hits_dealt == 0 and gray != null and gray.color == Color("c8d0e0")
+		and player.special == sp0, "MISS: it is reported once (hit_missed), a grey Miss floats over the target, the battle space counts it, and the attacker's special gauge does not rise")
+	await _step(1)   # 面板每帧写: 等一帧再读
+	var counted := _hud_label(main, "dodge") == "Missed  1      dodged  0"
+	await _step(24)  # 判定窗口剩下的几帧 + 动作播完
+	_check(counted and battle.misses_dealt == 1 and battle.hits_dealt == 0 and player.state != Entity.State.ATTACK, "MISS: the status panel counts it (Missed 1), and the same hit box does not roll again on its next frames against the same target")
+	# 多段: 每一段是新判定框, 各掷各的; 直接调 take_hit 不掷骰, 必中
+	var two := AttackDef.make({"duration": 0.5, "active_from": 0.05, "active_to": 0.1, "box": Rect2(4, 0, 104, 124), "damage": 5, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	two.segments.append(AttackDef.make({"active_from": 0.2, "active_to": 0.25, "box": Rect2(4, 0, 104, 124), "damage": 5, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0}))
+	player.start_attack(two)
+	await _step(20)
+	var per_segment := battle.misses_dealt == 3 and battle.hits_dealt == 0 and misses.size() == 3
+	var direct := slime.damage_taken(Hitbox.new(player, two))
+	slime.take_hit(player, Hitbox.new(player, two))
+	_check(per_segment and slime.hp == hp0 - direct and battle.misses_dealt == 3, "MISS: every segment of a multi-hit attack rolls on its own (two more misses); take_hit called directly never misses and is never counted")
+	await _step(15)
+	# 掷骰跟着命中率走
+	seed(2024)
+	slime.evasion = 54.0
+	var won := 0
+	for i in 400:
+		won += 1 if battle.roll_hit(player, slime) else 0
+	slime.evasion = 0.0
+	var every := true
+	for i in 50:
+		every = every and battle.roll_hit(player, slime)
+	slime.evasion = 1000.0
+	var never := true
+	for i in 50:
+		never = never and not battle.roll_hit(player, slime)
+	randomize()
+	slime.evasion = 0.0
+	_check(won > 150 and won < 250 and every and never, "ACCURACY: the roll follows the chance (50%% against 54%% evasion: %d of 400 rolls), a sure hit always hits, a hopeless one never does" % won)
+
+	# ---- 暴击: 打中了再掷; 物理 / 魔法分开; 伤害 = 减完防御的 x 1.5(+暴击伤害的加成)
+	slime.hp = hp0
+	var phys := Hitbox.new(player, player.basic_combo[0])
+	var spell := Hitbox.new(player, AttackDef.make({"damage": 40, "magic": true}))
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	player.crit_damage = 0.0
+	var plain := slime.damage_taken(phys)
+	var crit_ok := player.crit_chance(phys) == 0.0 and player.crit_chance(spell) == 0.0 and slime.crit_chance(Hitbox.new(slime, slime.attack)) == 0.0
+	player.crit_rate = 15.0
+	player.magic_crit_rate = 7.0
+	crit_ok = crit_ok and player.crit_chance(phys) == 15.0 and player.crit_chance(spell) == 7.0
+	player.crit_damage = 10.0
+	crit_ok = crit_ok and slime.damage_taken(phys, true) == roundi(float(plain) * 1.6) and slime.damage_taken(phys) == plain
+	_check(crit_ok, "CRIT: physical and magic damage each roll on their own critical rate; a critical hit deals (150 + the critical damage bonus)% of what is left after defense (x1.6 with +10)")
+	player.crit_rate = 100.0
+	player.crit_damage = 0.0
+	lands.clear()
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	var dealt := roundi(float(plain) * 1.5)
+	var hitbox: Hitbox = lands[0][2] if lands.size() == 1 else null
+	var big := _floating_node(main, "-%d" % dealt)
+	var tag := _floating_node(main, "CRITICAL")
+	_check(lands.size() == 1 and slime.hp == hp0 - dealt and hitbox != null and hitbox.is_crit(slime) and tag != null and tag.font_size == 13
+		and big != null and big.color == Color("ff9f2e") and big.font_size == 28, "CRIT: in battle a critical hit deals x1.5, the hit box remembers that target was crit, and the damage number is bigger and orange with CRITICAL above it  [hp %d, want %d]" % [slime.hp, hp0 - dealt])
+	await _step(40)
+	# 霸体的目标挨暴击一样算
+	slime.global_position = _at(main, Vector2(980, 464))
+	var boss := _spawn_monster(main, "ogre_boss", Vector2(700, 464))
+	boss.max_hp = 2000
+	boss.hp = 2000
+	var boss_plain := boss.damage_taken(Hitbox.new(player, player.basic_combo[0]))
+	lands.clear()
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	_check(lands.size() == 1 and boss.hp == 2000 - roundi(float(boss_plain) * 1.5) and boss.state != Entity.State.HURT and lands[0][2].is_crit(boss), "CRIT: a super-armored target takes the critical damage all the same and keeps acting")
+	await _step(40)
+	boss.free()
+	# 怪物打人物: 怪物表的暴击率; 挨了暴击是更大的红字 + CRITICAL; 人物的回避率让它落空(绿色的 Miss, 计在 dodged 里)
+	var wisp := _spawn_monster(main, "mirage_slime", Vector2(672, 464))
+	var from_table := wisp.crit_rate == 20.0 and wisp.magic_crit_rate == 20.0 and wisp.evasion == 30.0
+	wisp.crit_rate = 100.0
+	wisp.facing = -1
+	player.hp = player.max_hp
+	player.evasion = 0.0   # 猎鹰之戒给了 2% 回避: 这一刀必须挨实了
+	var taken := player.damage_taken(Hitbox.new(wisp, wisp.attack), true)
+	lands.clear()
+	wisp.start_attack(wisp.attack)
+	await _step(8)
+	var red := _floating_node(main, "-%d" % taken)
+	_check(from_table and lands.size() == 1 and player.hp == player.max_hp - taken and lands[0][2].is_crit(player) and _floating(main, "CRITICAL")
+		and red != null and red.color == Color("ff5a4a") and red.font_size == 28, "CRIT: a monster's crit comes from its entry (the mirage slime's 20%) and hits physical and magic alike; a critical hit on the character is a bigger, brighter red number")
+	var keep := player.defense
+	player.defense = 1000000
+	var never_zero := player.damage_taken(Hitbox.new(wisp, wisp.attack)) == 1 and player.damage_taken(Hitbox.new(wisp, wisp.attack), true) == 2
+	player.defense = keep
+	_check(never_zero, "CRIT: damage never drops to zero - a hit that defense reduces to 1 still crits for 2")
+	await _step(25)
+	player.evasion = 1000.0
+	var php := player.hp
+	var taken_before := battle.hits_taken
+	lands.clear()
+	misses.clear()
+	player_hurts.clear()
+	wisp.start_attack(wisp.attack)
+	await _step(8)
+	var green := _floating_node(main, "Miss")
+	var dodged := player.hp == php and player_hurts.is_empty() and lands.is_empty() and misses.size() == 1 and battle.misses_dodged == 1 and battle.hits_taken == taken_before
+	dodged = dodged and green != null and green.color == Color("9fe36a")
+	await _step(1)
+	_check(dodged and _hud_label(main, "dodge") == "Missed  %d      dodged  1" % battle.misses_dealt, "DODGE: with evasion the monster's attack passes the character by - no damage, no hit_taken, a green Miss, and the panel counts a dodge")
+	player.evasion = 0.0
+	wisp.free()
+
+	# ---- 动作跟攻速还是施放速度
+	player.level = 30
+	player.skills.add_sp(1000)
+	for step: Array in [["rising_slash", 3], ["triple_slash", 3], ["charge_strike", 3], ["wave_slash", 1], ["war_cry", 1]]:
+		for i in int(step[1]):
+			player.skills.learn(step[0], player.level)
+	for i in 4:
+		player.skills.set_slot(i, ["rising_slash", "wave_slash", "war_cry", "triple_slash"][i])
+	player.mp = float(player.max_mp)
+	var ogre := _spawn_monster(main, "ogre", Vector2(700, 464))
+	ogre.max_hp = 5000
+	ogre.hp = 5000
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	player.global_position = _at(main, Vector2(620, 464))
+	player.facing = 1
+	await _step(3)
+	_check(player.try_cast(0) and is_equal_approx(player.cast_speed, 1.05) and is_equal_approx(player._segments[0].duration, 0.46) and is_equal_approx(player.anim.speed_scale, 1.0),
+		"SPEED: a skill without \"speed\": \"cast\" ignores Casting Speed (Rising Slash keeps its 0.46 s motion at +5% casting speed)")
+	await _step(40)
+	player.inventory.equip_from(_ref_of(player.inventory, "iron_sword"))
+	var asp: float = player.attack_speed
+	var motion := SkillDB.attack(SkillDB.skill("rising_slash"), 3, 1.0, asp)
+	var dash := SkillDB.attack(SkillDB.skill("charge_strike"), 3, 1.0, 1.25)
+	_check(is_equal_approx(asp, 1.05) and is_equal_approx(motion.duration, 0.46 / 1.05) and is_equal_approx(motion.active_from, 0.12 / 1.05) and is_equal_approx(motion.active_to, 0.24 / 1.05)
+		and is_equal_approx(motion.speed, 1.05), "SPEED: SkillDB.attack squeezes the whole timeline into the speed it is given and remembers the speed for the animation")
+	_check(is_equal_approx(dash.lunge, 460.0 * 1.25) and is_equal_approx(SkillDB.skill("charge_strike").lunge, 460.0) and is_equal_approx(SkillDB.attack(SkillDB.skill("charge_strike"), 1).lunge, 460.0),
+		"SPEED: the lunge speeds up with the motion, so a dash covers the same distance; the skill's own data is never touched")
+	player.skills._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	var basic := player.basic_combo
+	var tuned := is_equal_approx(basic[0].duration, 0.42 / 1.05) and is_equal_approx(basic[0].speed, 1.05) and is_equal_approx(basic[0].lunge, 60.0 * 1.05) and is_equal_approx(basic[2].cancel_from, 0.28 / 1.05)
+	_check(player.try_cast(0) and tuned and is_equal_approx(player._segments[0].duration, 0.46 / 1.05) and is_equal_approx(player.anim.speed_scale, 1.05) and player.state == Entity.State.ATTACK,
+		"SPEED: with +5% Attack Speed (the iron sword) Rising Slash's motion is 5% shorter and its animation plays 5% faster; the basic attacks follow as before, their lunge now 5% faster too")
+	var ohp := ogre.hp
+	await _step(7)   # 0.12 / 1.05 = 0.114 秒: 第 7 帧就生效(原速是第 8 帧)
+	var early := ogre.hp < ohp
+	await _step(40)
+	_check(early and is_equal_approx(player.anim.speed_scale, 1.0), "SPEED: the hit lands earlier (frame 7 instead of 8); the animation speed goes back to normal once the attack is over")
+	# 跟施放速度的: 攻速再高也不动它。加上 +20% 施放速度的增益 -> 1.25
+	player._apply_buff(focus, 1)
+	player.magic_crit_rate = 0.0
+	player.skills._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	ohp = ogre.hp
+	_check(is_equal_approx(player.cast_speed, 1.25) and player.try_cast(1) and is_equal_approx(player._segments[0].duration, 0.5 / 1.25) and is_equal_approx(player._segments[0].active_from, 0.14 / 1.25)
+		and is_equal_approx(player.anim.speed_scale, 1.25), "SPEED: a \"speed\": \"cast\" skill follows Casting Speed whatever the Attack Speed - Wave Slash's motion is 20% shorter at 1.25 and its animation plays 25% faster")
+	await _step(7)   # 0.14 / 1.25 = 0.112 秒: 第 7 帧生效(原速是第 9 帧)
+	var cast_hit := ogre.hp == ohp - roundi(70.0 * float(player.magic_power) / 100.0)
+	await _step(40)
+	player.skills._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	player.try_cast(2)
+	var cry: AttackDef = player._segments[0]
+	var buff_motion := is_equal_approx(cry.duration, 0.4 / 1.25) and cry.active_to <= cry.active_from and is_equal_approx(player.anim.speed_scale, 1.25)
+	await _step(30)
+	_check(cast_hit and buff_motion and is_equal_approx(player.basic_combo[0].speed, 1.05) and player.buffs().has("war_cry"), "SPEED: Wave Slash hits on frame 7 for its usual damage; a buff's cast motion follows its speed too (War Cry: 0.4 s -> 0.32 s); basic attacks still follow Attack Speed")
+	# 强制取消接出来的技能是同一份数据; 怪物的动作永远是原速
+	player._tick_buffs(11.0)
+	player.skills._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	player.start_attack(player.basic_combo[0])
+	player.chain_attack(SkillDB.attack(SkillDB.skill("wave_slash"), 1, 1.0, player.cast_speed))
+	var chained := is_equal_approx(player.attack_def.speed, player.cast_speed) and is_equal_approx(player.anim.speed_scale, player.cast_speed)
+	await _step(40)
+	var monster_speed: bool = is_equal_approx(ogre.attack.speed, 1.0) and is_equal_approx(ogre.attack.duration, 0.7)
+	await _until(func() -> bool: return ogre.state == Entity.State.IDLE, 300)   # 被挑飞过: 等它落地、躺够、起来
+	monster_speed = monster_speed and ogre.start_attack(ogre.attack)
+	monster_speed = monster_speed and is_equal_approx(ogre.anim.speed_scale, 1.0) and is_equal_approx(ogre._segments[0].duration, 0.7)
+	await _step(50)
+	_check(chained and monster_speed and is_equal_approx(ogre.anim.speed_scale, 1.0), "SPEED: a skill chained in through a force cancel carries its speed like any other; a monster's motion always plays at its own pace")
+
+	# ---- 界面
+	var hud: CanvasLayer = main.get_node("HUD")
+	var ui: CanvasLayer = main.get_node("CharacterUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _mouse_move(Vector2(640.0, 40.0))
+	await _press("toggle_character")
+	await _step(2)
+	var rows: Dictionary = ui._rows
+	_check(rows["crit"]["value"] == "5%" and rows["crit"]["bonus"] == "(+5%)" and rows["mcrit"]["value"] == "3%" and rows["mcrit"]["bonus"] == "(+3%)" and rows["crit_dmg"]["value"] == "160%"
+		and rows["crit_dmg"]["bonus"] == "(+10%)" and rows["hit"]["value"] == "4%" and rows["hit"]["bonus"] == "(+4%)" and rows["evasion"]["value"] == "2%" and rows["evasion"]["bonus"] == "(+2%)"
+		and rows["evasion"]["color"] == UiKit.GOOD and rows["cast_speed"]["value"] == "" and rows["cast_speed"]["bonus"] == "+5%" and rows["attack_speed"]["bonus"] == "+5%",
+		"CHARACTER UI: critical rates, critical damage, hit rate and evasion are listed as totals with the gear's bonus in brackets; casting speed is listed as a bonus like attack speed")
+	player.inventory.unequip("ring")
+	await _step(2)
+	var naked: bool = rows["crit"]["value"] == "0%" and rows["crit"]["bonus"] == "" and rows["crit_dmg"]["value"] == "150%" and rows["crit_dmg"]["bonus"] == "" and rows["evasion"]["value"] == "0%" and rows["cast_speed"]["bonus"] == "+0%"
+	player._apply_buff(focus, 1)
+	await _step(2)
+	_check(naked and rows["crit"]["value"] == "8%" and rows["crit"]["bonus"] == "(+8%)" and rows["evasion"]["value"] == "-2%" and rows["evasion"]["bonus"] == "(-2%)" and rows["evasion"]["color"] == UiKit.BAD,
+		"CHARACTER UI: with nothing on they show the base values and no bonus; a buff's +7.5% crit shows green, its -2% evasion red")
+	player._tick_buffs(11.0)
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _step(2)
+	var ring_slot := _ref_of(player.inventory, "falcon_ring")
+	var listed := items.slot_view(ring_slot) != null
+	if listed:
+		await _mouse_move(items.slot_view(ring_slot).get_global_rect().get_center())
+	var stat_texts: PackedStringArray = []
+	for label in items._tt_stats.get_children():
+		stat_texts.append(label.text)
+	_check(listed and items._tooltip.visible and items._tt_name.text == "Falcon Ring" and stat_texts == PackedStringArray(["Casting Speed", "+5%", "Physical Critical Rate", "+5%", "Magic Critical Rate", "+3%",
+		"Critical Damage", "+10%", "Hit Rate", "+4%", "Evasion Rate", "+2%"]), "ITEM UI: the ring's tooltip lists every new bonus  %s" % str(stat_texts))
+	await _mouse_move(skills_ui.tree_slot("wave_slash").get_global_rect().get_center())
+	var cast_rows := _tooltip_rows(skills_ui)
+	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
+	var attack_rows := _tooltip_rows(skills_ui)
+	await _mouse_move(skills_ui.tree_slot("basic_mastery").get_global_rect().get_center())
+	var passive_rows := _tooltip_rows(skills_ui)
+	_check(cast_rows.get("Speed") == "Casting Speed" and cast_rows.get("Based on") == "Magic attack" and attack_rows.get("Speed") == "Attack Speed" and not passive_rows.has("Speed"),
+		"SKILL UI: an active skill's tooltip says which speed its motion follows; a passive has no such row")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	var counted_ok := battle.misses_dealt == 3 and battle.misses_dodged == 1 and _hud_label(main, "dodge") == "Missed  3      dodged  1"
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var zh := _hud_label(main, "dodge") == "打空  3      回避  1" and ItemDB.stat_name("crit") == "物理暴击率" and ItemDB.stat_name("cast_speed") == "施放速度"
+	zh = zh and I18n.t("Speed") == "速度" and I18n.t("Casting Speed") == "施放速度" and I18n.t("Hit Rate") == "命中率"
+	I18n.set_locale("en")
+	await _step(2)
+	_check(counted_ok and zh and _hud_label(main, "dodge") == "Missed  3      dodged  1", "HUD: the status panel counts the player's misses and dodges in the dungeon, in both languages")
 	await _drop(main)

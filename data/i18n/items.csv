@@ -38,6 +38,12 @@ Move Speed,移动速度
 Attack Speed,攻击速度
 Basic Attack Damage,普通攻击伤害
 Skill Damage,技能伤害
+Casting Speed,施放速度
+Physical Critical Rate,物理暴击率
+Magic Critical Rate,魔法暴击率
+Critical Damage,暴击伤害
+Hit Rate,命中率
+Evasion Rate,回避率
 Restores %d HP,回复 %d HP
 Restores %d%% of HP MAX,回复最大HP的 %d%%
 Training Sword,训练剑
@@ -68,6 +74,8 @@ Copper Ring,铜戒指
 Engraved with a pattern nobody remembers the meaning of.,"上面刻着一种花纹, 已经没人记得它的意思。"
 Ruby Ring,红宝石戒指
 The stone beats like a second heart when drawn near to battle.,"快打仗的时候, 石头会像第二颗心脏一样跳动。"
+Falcon Ring,猎鹰之戒
+A falcon's eye set in silver. It seems to know where the next blow lands.,银座上嵌着一枚猎鹰的眼睛。它好像知道下一击会落在哪里。
 Scout's Badge,斥候徽章
 Awarded to those who map the places others fear to enter.,发给那些把别人不敢去的地方画进地图的人。
 Flame Stone,火焰石

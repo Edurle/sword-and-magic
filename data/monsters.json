@@ -16,6 +16,24 @@
 			"exp_table": "slime"
 		},
 		{
+			"id": "mirage_slime",
+			"name": "Mirage Slime",
+			"scene": "res://scenes/slime.tscn",
+			"hp": 24,
+			"cost": 25,
+			"move_speed": 130,
+			"crit": 20,
+			"evasion": 30,
+			"footprint": [28, 12],
+			"attack": {"duration": 0.36, "active_from": 0.1, "active_to": 0.24, "box": [2, 0, 46, 26], "damage": 5, "knockback": 160, "hitstop": 0.05, "stun": 0.25, "lunge": 90},
+			"attack_range": 66,
+			"aggro_range": 420,
+			"attack_cooldown": 1.1,
+			"tint": "#b0e4ff",
+			"drop_table": "slime",
+			"exp_table": "mirage_slime"
+		},
+		{
 			"id": "ogre",
 			"name": "Ogre",
 			"scene": "res://scenes/ogre.tscn",

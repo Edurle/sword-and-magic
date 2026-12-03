@@ -67,6 +67,7 @@
 			"mp": 15,
 			"cooldown": 20.0,
 			"cast": { "anim": "attack", "duration": 0.4 },
+			"speed": "cast",
 			"armor": true,
 			"time": [10, 1],
 			"stats": { "atk": [15, 5] },
@@ -251,6 +252,7 @@
 			"mp": [22, 2],
 			"cooldown": 8.0,
 			"cast": { "anim": "attack", "duration": 0.5 },
+			"speed": "cast",
 			"hits": [
 				{ "from": 0.14, "to": 0.26, "box": [10, 0, 150, 70], "damage": [70, 12], "knockback": 260, "stun": 0.35 }
 			],

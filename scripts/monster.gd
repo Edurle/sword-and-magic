@@ -63,6 +63,11 @@ func apply_def(p_def: MonsterDef) -> void:
 	attack_range = def.attack_range
 	aggro_range = def.aggro_range
 	attack_cooldown = def.attack_cooldown
+	# 怪物的暴击率物理 / 魔法共用
+	crit_rate = def.crit
+	magic_crit_rate = def.crit
+	accuracy = def.accuracy
+	evasion = def.evasion
 	visual_scale = def.scale
 	tint = def.tint
 	drop_table = def.drop_table
@@ -78,6 +83,10 @@ func _ready() -> void:
 
 func _on_hit_taken(_target: Entity, _attacker: Entity, _hitbox: Hitbox) -> void:
 	tag.poke()
+
+## 等级压制按自己的等级算(见 Entity.hit_chance)
+func combat_level() -> int:
+	return level
 
 ## 生命条分几层(怪物表的 hp_bars; 没有表里的数据时是 1)
 func hp_bars() -> int:

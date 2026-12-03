@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -8,7 +8,7 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 现在只做**机制和系统**——碰撞、房间、物品栏、技能、等级、大地图这类规则。**不做具体内容**：某一个具体的物品、某一个具体的技能、某一种怪物这类数据内容，都先不设计。
 
 - `data/*.json` 里现有的条目和占位美术都是为了验证功能放的**测试数据**，不是正式内容：不要花时间去起名、写描述、调平衡或扩充数量。
-- 为了验证功能对不对，可以加测试用的物品 / 技能 / 怪物，够用就行。现有的条目被测试和截图脚本按 id 引用（如 `swift_boots`、`basic_mastery`、`ogre_boss`），不要随手改名或删除。
+- 为了验证功能对不对，可以加测试用的物品 / 技能 / 怪物，够用就行。现有的条目被测试和截图脚本按 id 引用（如 `swift_boots`、`basic_mastery`、`ogre_boss`、`falcon_ring`、`mirage_slime`），不要随手改名或删除。
 - 加一种测试怪物只要在怪物表 `data/monsters.json` 里加一行；画面可以复用 `slime.tscn` / `ogre.tscn`（不写 `scene` 时用 `res://scenes/<id>.tscn`），数值都写在表里，场景只有画面。它在哪个地牢出现，改 `world.json` 里那个地牢的 `monsters` / `elites` / `boss`。掉落 / 经验在 `drops.json` / `character.json` 里加表，再用 `drop_table` / `exp_table` 指过去（不配就不掉东西、不给经验）。生成怪物走 `MonsterDB.spawn(id)`，不要直接实例化场景。**刷几只不用配**：怪物表里的 `cost`（怪物值）决定一种怪占房间多少怪物值，房间按自己的怪物值（100 × 单元数）循环随机取怪，直到放不下。
 - 画面都是临时的：角色和怪物以后要接入 **Spine 骨骼动画**，场景物品、背景、UI 等以后要换成**图片**。所以现在不要打磨程序画出来的占位画面（`arena.gd` / `prop.gd` 的 `_draw`、`UiKit` 的面板）。碰撞和规则不要依赖画面是怎么画的——包围盒走 `BoundsProvider` 就是为了换成 Spine 时不用动规则——但也不用提前做接入。
 
@@ -23,8 +23,8 @@ godot --path .
 # 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 78 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
-# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 24b / 24c / 24d / 36b / 36c / 37b / 37c / 38b / 51b 是后加的，跟在编号相近的那张后面）
+# 截图（需要显示环境）：按编号输出 83 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
+# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -39,7 +39,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04）：991 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-04）：1035 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -61,7 +61,7 @@ godot --headless --path . --import
 - 门：两个房间**共着一条单元边**就在那段公共边的正中间开一扇门，**落在两边的地面上**（左右门在地面纵深的中段，一排单元里是 y = 464），所以大房间的一条边上可以有好几扇门，通向不同的房间。`Arena` 按 `door_centers`（方向 → 各扇门的世界坐标）记，查询都带"第几扇 / 离哪个坐标最近"（`door_center / door_range / door_passes / clamp_to_range / door_arrival`），只带方向的旧用法 = 第一扇（城镇不受影响）。
 - 玩家和镜头全局唯一，进地点时被 reparent 进那个地点的 `World`。
 
-**战斗**：不用 Godot 物理引擎，规则全在 `BattleSpace`。命中 = 同一分格 且 判定框与目标包围盒相交；只有地形（`Obstacle`）卡脚底 `footprint`，实体之间不卡位。`Entity` 是 Player / Monster 的基类：节点原点 = 脚底，`Visual` 按离地高度 `height` 上移，包围盒由 `BoundsProvider` 提供。
+**战斗**：不用 Godot 物理引擎，规则全在 `BattleSpace`。命中 = 同一分格 且 判定框与目标包围盒相交，**之后还要掷命中率**（见下面「命中 / 回避」）；只有地形（`Obstacle`）卡脚底 `footprint`，实体之间不卡位。`Entity` 是 Player / Monster 的基类：节点原点 = 脚底，`Visual` 按离地高度 `height` 上移，包围盒由 `BoundsProvider` 提供。
 坐标：x 横向，y 纵深（越小越远），height 离地高度；`Arena` 不要旋转 / 缩放。
 攻击是一次 `start_attack(AttackDef)`（多段的后面几段在 `segments` 里）；连击里接下一段、普攻里强制接技能都用 `chain_attack`（作废现在的攻击、同一帧开始下一下：攻击状态里 `start_attack` 不放行）。
 **命中在 `BattleSpace` 里结算，排在实体自己的 `_physics_process` 之后**：被打中的人物是在自己那一帧走完之后才进入受击状态的。
@@ -73,6 +73,9 @@ godot --headless --path . --import
 - **强制取消**（DNF 的"强制"）：强制是技能树里单独的一种技能（`type: "force"`，`skill` 指向被强制的主动技能、`requires` 里写着它），学了之后那个技能就能取消普攻。地面连击的任何一段里按了技能栏的键 / 对上了指令：技能学了强制又放得出来就**缓冲**（`_queued_skill`），这一段到了 `cancel_from` 作废剩下的动作、同一帧换成技能（`_use_queued` → `_cast_skill(def, force)` → `chain_attack`）。放不出来的不缓冲，按键退回原本的功能；最近的按下优先；被打中 / 锁输入 / 重生清掉。`try_cast` 还是"现在放"，攻击状态里照样拒绝。
 - **霸体**：`Entity.has_super_armor()`——怪物表的 `armor`（一直霸体）、攻击 / 技能的 `armor`（出这一招的时候霸体）、人物身上带 `armor` 的增益。霸体时挨打照样掉血、闪一下（黄色）、照发 `hit_taken`，但不顿帧、不硬直、不击退、不击飞，手里的攻击不作废。霸体的实体泛一层呼吸的黄光（`hit_flash.gdshader` 的 `glow`）。
 - **倒地 / 起身**：攻击段的 `down` 是倒地时间（`AttackDef.down_time()`：写了用它；没写但击飞 [`launch > 0`] 的落地之后按默认 0.8 秒倒地；`launch` 为 0 只写 `down` = 当场放倒）。`Entity.State` 有 `DOWN`（躺着）和 `GET_UP`（起身）：被挑飞的落地 → `DOWN`，躺够 → `GET_UP`（时间 = 起身动画的长度）→ 站立。**起身期间无敌**（`is_invincible()`）：`BattleSpace` 和跳过死了的目标一样跳过无敌的，不掉血、不发 `hit_taken` / `hit_landed`，这一下对它也不算"打过了"。**倒地的目标照样能打**：不挑飞的一下只掉血、在地上滑一段，还躺着，倒计时照走（只有这一下自己的 `down` 更长才续到它的时间）；挑飞的一下把它重新挑起。倒地期间包围盒的高度不缩（`_update_bounds` 并上倒下之前的身高：躺着的史莱姆太矮，不然普攻打不到）。受击硬直 / 倒地 / 起身都算动不了手（`Entity.is_disabled()`）：不能移动、跳跃、攻击、放技能，人物的连击归零、按键不缓冲。霸体不会被击倒。
+- **命中 / 回避**（DNF 的 Miss）：判定框碰到目标之后在 `BattleSpace._resolve_hits` 里掷命中率 = 100 + 攻方命中率 − 目标回避率 − 等级压制（`Entity.hit_chance`），夹在 0 ~ 100。没掷过 = Miss：不掉血、不顿帧、不发 `hit_taken` / `hit_landed`（特殊能力条不涨），发 `hit_missed`、目标身上飘 `Miss`。**一个判定框对一个目标只掷一次**（先记进 `victims` 再掷），多段技能每段是新判定框、各掷各的；直接调 `take_hit` 不掷骰，必中。等级压制只算人物打等级比自己高的怪（`Player._suppression_against` → `CharacterDB.hit_suppression`），怪打人物不吃。
+- **暴击**：打中了再掷攻方的暴击率（`Entity.crit_chance`：物理伤害看 `crit_rate`、魔法伤害看 `magic_crit_rate`），暴击伤害 = 减完防御的伤害 ×（配置的基数 150% + 攻方的暴击伤害加成）/ 100（`Entity.crit_multiplier`，在目标的 `damage_taken` 里乘）。这一下是不是暴击记在判定框上（`Hitbox.is_crit(target)`），听 `hit_landed` / `hit_taken` 的人自己查。飘字：暴击的数字更大更橙（怪打人物是更亮的红）、上面一行 `CRITICAL`。
+- **攻击速度 / 施放速度**：普攻和没写 `speed` 的技能跟**攻击速度**，写了 `"speed": "cast"` 的技能（读条 / 法术类）跟**施放速度**。规则是同一套：动作的时长、判定的起止都除以速度，前冲速度乘速度（冲的距离不变），`AttackDef.speed` 记着它、动画按它播（`Entity._enter_state`）。普攻在 `Player._timed` 里算，技能在 `Player._cast_skill` 里按技能跟的那个速度拼（`SkillDB.attack` 的 `speed`）。冷却、硬直、击退不受速度影响。
 
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
@@ -85,7 +88,7 @@ godot --headless --path . --import
 
 **状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
 
-**底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格 / 命中统计 / 命中规则 + 小地图）只在城里显示。
+**底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格、命中 / 打空 / 回避的统计、异格穿透、命中规则 + 小地图）只在地牢里显示。
 
 **特殊能力条**（DNF 的职业专属能量）：角色有没有特殊能力、怎么涨怎么衰减在 `character.json` 的 `special`（`CharacterDB.special()`，null = 没有 → HUD 不显示那一条）。规则在 `Player`：打中 / 打死 / 被打中 / 放技能 / 每秒按配置涨（`_tick_special`、`_on_hit_landed` 听 `BattleSpace.hit_landed`），一段时间没涨就衰减；技能的 `special` 消耗在 `_cast_skill` 里扣，不够时放不出来、发 `skill_failed`，MP 和冷却都不动；重生清零。
 
@@ -104,6 +107,10 @@ godot --headless --path . --import
 | 技能带霸体 | `skills.json` 里那个主动技能的 `armor`：攻击技能是施放期间霸体，增益是生效期间霸体（要有 `stats` 和 `time`） |
 | 攻击把目标击倒 | `skills.json` 里那个判定段的 `down`（秒，按等级线性）：只写 `down` = 不挑飞、当场放倒；击飞（`launch`）的不写 = 落地后按默认 0.8 秒倒地。普攻的段、怪物表 `attack` 里的 `down` 同理（一个数）。技能提示框的 `Knockdown` 一行由它和 `launch` 来 |
 | 强制（普攻里接技能） | `skills.json` 里加一个 `type: "force"` 的技能：`skill` 指向被强制的主动技能，`requires` 里写着它（至少 1 级），只有 1 级、不能配指令、放不上技能栏 |
+| 技能跟攻速还是施放速度 | `skills.json` 里那个主动技能的 `speed`：`"attack"`（不写，跟攻击速度）/ `"cast"`（跟施放速度）。动作的时间轴按那个速度压缩，提示框的 `Speed` 一行由它来 |
+| 暴击 / 命中的规则 | `character.json` 的 `combat`（不写的项取默认）：`crit` 的 `physical` / `magic` 是基础暴击率（%）、`damage` 是暴击伤害的基数（%，150 = 1.5 倍）；`accuracy.gap` 是等级压制：`free` 级以内不扣命中、再每级 `per_level`、最多 `max` |
+| 装备 / 被动 / 增益给暴击率、命中率、回避率、施放速度 | `stats` 里的 `crit` / `mcrit`（物理 / 魔法暴击率）、`crit_dmg`（暴击伤害）、`hit`（命中率）、`evasion`（回避率）、`cast_speed`（施放速度），都是 %，同 `attack_speed` |
+| 怪物的暴击率 / 命中率 / 回避率 | `monsters.json` 里那个怪物的 `crit` / `hit` / `evasion`（%，不写 0）；怪物的暴击率物理 / 魔法共用，暴击伤害是配置里的基数 |
 | 普通攻击连击 | `skills.json` 的 `basic`：`ground` 是地面的几段（每段的动画 / 时长 / 判定 / 伤害 / `cancel_from`），`air` 是空中攻击，`combo_hold` 是播完后多久之内还能接着连 |
 | 人物的属性 / 经验 / MP 回复 | `data/character.json`：`stats`（基础属性按等级长）、`exp`、`level_up`、`mp_regen`、`divisors` |
 | 特殊能力条 | `character.json` 的 `special`（**不写 = 没有特殊能力**，HUD 不显示那一条）：`name`（英文，翻译键）/ `max` / `color` / `gain`（`hit` / `kill` / `hurt` / `cast` / `per_second` 各一次涨多少，至少一项 > 0）/ `decay`（`after` 秒没涨之后每秒掉 `per_second`，可不写） |
@@ -181,8 +188,12 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **击退 / 击飞把目标推离攻击者**：写站位时先想好人物被打飞之后落在哪一边（我按"往右退"摆的站位，人物其实在食人魔左边、被推到了左边，下一招就够不着了）。
 - **现拼一个 PackedScene 存盘做测试**（`PackedScene.new().pack(root)`，存到 `user://` 下）：子节点的 `owner` 要在 `add_child` **之后**设，之前设会报 `Invalid owner`；用完把文件删掉。
 - **倒地的目标包围盒比躺着的身体高**（并上了倒下之前的身高）：别拿 `bounds.size.y` 判断"是不是躺下了"，看 `state`。
+- **测试里要"必中 / 必不中 / 必暴击"就把概率拉到头**（`evasion = 1000.0`、`crit_rate = 100.0`）：身上穿着带回避 / 暴击的测试装备（`falcon_ring`）时别留 1 ~ 2% 的尾巴——我留了戒指的 2% 回避，连跑到第 4 遍怪的那一刀落空了、后面两项跟着错。人物每刷新一次能力（升级 / 换装备 / 增益）都会把直接赋给它的命中率 / 回避率盖回装备算出来的值。
+- **掷骰只在 `BattleSpace._resolve_hits` 里**：测试里直接调 `take_hit`（一击必杀那种）永远是必中的，想验证 Miss / 暴击要让判定框真的生效。
+- **技能的动作现在跟速度走了**：人物身上有攻速 / 施放速度加成（专注、狂暴、带攻速的装备、`falcon_ring` 的施放速度）时，按帧数等技能的判定 / 结束要按压缩后的时间算；`player._segments[0].duration` 就是压过的。
+- **`CharacterDB` 里有两组成对的"等级差"变量**：经验的 `_gap_free / _gap_per_level / _gap_floor` 和命中的 `_supp_free / _supp_per_level / _supp_max`。新加的 static 变量跟旧的重名，解析直接失败（`Variable "_gap_free" has the same name as a previously declared variable`），而 `--import` 的日志里最先看到的是一串 `Could not resolve class "CharacterDB"`——根因要么翻到日志后面，要么单独 `--check-only` 那个脚本。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~15 有完整记录，16~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~16 有完整记录，17~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

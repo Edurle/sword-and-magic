@@ -25,6 +25,8 @@ extends RefCounted
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
 ## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
 ## 再按配置里的公式换算成攻防和 HP MAX / MP MAX。算法见 Player._refresh_stats
+## crit / mcrit 是暴击率的加成(物理 / 魔法分开), crit_dmg 加在暴击伤害的基数上(配置的 150%);
+## hit 加在自己的命中率上, evasion 是回避率; cast_speed 是施放速度(跟 "speed": "cast" 的技能, 见 SkillDB)
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"matk": {"name": "Magic Attack", "kind": "int"},
@@ -38,8 +40,14 @@ const STAT_INFO := {
 	"spi": {"name": "Spirit", "kind": "int"},
 	"move_speed": {"name": "Move Speed", "kind": "pct"},
 	"attack_speed": {"name": "Attack Speed", "kind": "pct"},
+	"cast_speed": {"name": "Casting Speed", "kind": "pct"},
 	"basic": {"name": "Basic Attack Damage", "kind": "pct"},
 	"skill": {"name": "Skill Damage", "kind": "pct"},
+	"crit": {"name": "Physical Critical Rate", "kind": "pct"},
+	"mcrit": {"name": "Magic Critical Rate", "kind": "pct"},
+	"crit_dmg": {"name": "Critical Damage", "kind": "pct"},
+	"hit": {"name": "Hit Rate", "kind": "pct"},
+	"evasion": {"name": "Evasion Rate", "kind": "pct"},
 }
 ## 稀有度的档位(排在前面的低), 机制上用到的两个门槛(和 DNF 一样):
 ## 稀有及以上捡起来 / 丢弃时要提示, 史诗及以上的掉落物在地上有光柱

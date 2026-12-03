@@ -28,6 +28,8 @@ extends RefCounted
 ##   attack_range     可选: 与玩家同格且横向距离小于它时出手, 不写是 60
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 420
 ##   attack_cooldown  可选: 两次攻击之间的间隔(秒, >= 0), 不写是 1.2
+##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用, 暴击伤害是配置里的基数
+##                    (character.json 的 combat.crit.damage)。命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
 ##   scale            可选: 画面放大几倍(> 0)
 ##   tint             可选: 画面染成什么颜色(#rrggbb)。同一种怪的大号变色版(比如 Boss)不用另做场景
 ##   drop_table       可选: 掉落表的 id(data/drops.json 里 monsters 的 id); 不写 = 不掉东西
@@ -38,7 +40,7 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "scale", "tint", "drop_table", "exp_table"]
+const KEYS := ["id", "name", "scene", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp_table"]
 ## attack 里可以写的字段(怪物的攻击只有一段判定, 技能用的多段 / 特效那些不开放)
 const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "armor"]
 ## 场景里要有的动画: 站 / 走, 受击 / 死亡 / 倒地 / 起身(Entity 进对应的状态时播); 攻击用的动画看 attack.anim
@@ -190,6 +192,9 @@ static func _parse_monster(raw: Dictionary) -> void:
 	def.attack_range = _number(raw.get("attack_range", def.attack_range), "%s 的 attack_range" % where, 0.0, def.attack_range)
 	def.aggro_range = _number(raw.get("aggro_range", def.aggro_range), "%s 的 aggro_range" % where, 0.0, def.aggro_range)
 	def.attack_cooldown = _number(raw.get("attack_cooldown", def.attack_cooldown), "%s 的 attack_cooldown" % where, 0.0, def.attack_cooldown)
+	def.crit = _number(raw.get("crit", 0.0), "%s 的 crit(暴击率)" % where, 0.0, 0.0)
+	def.accuracy = _number(raw.get("hit", 0.0), "%s 的 hit(命中率)" % where, 0.0, 0.0)
+	def.evasion = _number(raw.get("evasion", 0.0), "%s 的 evasion(回避率)" % where, 0.0, 0.0)
 	def.scale = _number(raw.get("scale", 1.0), "%s 的 scale" % where, -INF, 1.0)
 	_positive(def.scale, "%s 的 scale" % where)
 	if def.scale <= 0.0:

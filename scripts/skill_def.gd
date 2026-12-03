@@ -6,6 +6,10 @@ extends RefCounted
 ## 主动攻击 / 主动增益 / 被动 / 强制(学了它, skill 指向的那个技能就能取消普攻, 见 SkillBook.is_forced)
 enum Type { ATTACK, BUFF, PASSIVE, FORCE }
 
+## 主动技能的施放动作跟哪个速度(配置里的 speed): 攻击速度(SPEED_ATTACK, 普攻和大部分技能) / 施放速度(SPEED_CAST, 读条 / 法术类的)
+const SPEED_ATTACK := "attack"
+const SPEED_CAST := "cast"
+
 ## 按技能等级线性变化的数值: rank 级的值 = base + step x (rank - 1)。
 ## 配置里写一个数(每级都一样)或者 [base, step]
 class Scaled:
@@ -46,6 +50,8 @@ var cooldown := 0.0
 ## 施放动作: 用哪个动画, 整个动作多长(秒)
 var anim := "attack"
 var duration := 0.4
+## 施放动作跟哪个速度: SPEED_ATTACK(攻击速度, 不写时的默认) / SPEED_CAST(施放速度)。见 Player._cast_skill
+var speed := SPEED_ATTACK
 ## 带不带霸体(配置里的 armor): 攻击技能是施放期间霸体, 增益是增益生效期间霸体
 var super_armor := false
 ## 指令(搓招): 配置里写的原文, 比如 "↓→+attack"; "" = 这个技能没有指令

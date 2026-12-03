@@ -218,6 +218,19 @@
 			"price": 1500
 		},
 		{
+			"id": "falcon_ring",
+			"name": "Falcon Ring",
+			"type": "equipment",
+			"slot": "ring",
+			"level": 1,
+			"rarity": "rare",
+			"icon": "res://assets/icons/falcon_ring.png",
+			"monster_drop": false,
+			"stats": { "crit": 5, "mcrit": 3, "crit_dmg": 10, "hit": 4, "evasion": 2, "cast_speed": 5 },
+			"desc": "A falcon's eye set in silver. It seems to know where the next blow lands.",
+			"price": 600
+		},
+		{
 			"id": "scout_badge",
 			"name": "Scout's Badge",
 			"type": "equipment",

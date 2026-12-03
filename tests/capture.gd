@@ -15,21 +15,23 @@ extends Node
 ## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
 ## 17f 是倒地: 连击第三段把食人魔挑飞, 落地之后它躺在地上; 17g 是人物被食人魔打倒(状态面板写着 downed),
 ## 17h 是起身无敌: 人物躺着起来的时候半透明地闪、棒子从身上穿过去(调试绘制: 包围盒外套着白框),
+## 17i 是暴击(数字更大更橙、上面一行 CRITICAL), 17j 是 Miss(剑扫过回避率拉满的幻影史莱姆却落空, 调试绘制里有灰色的叉; 状态面板记着 Missed 1),
+## 17k 是人物的回避(史莱姆咬了个空, 绿色的 Miss, dodged 1),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
-## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
-## 44 是装备等级不够时物品提示框里的红字, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
+## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
 ## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、物品栏的提示框、技能 / 人物窗口):
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 24b / 24c / 24d / 36b / 36c / 37b / 37c / 38b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -712,6 +714,57 @@ func _run() -> void:
 	await _step(60)
 	await _drop(main)
 
+	# 17i~17k. 暴击 / Miss / 回避(和 DNF 一样):
+	#     17i 暴击: 人物的物理暴击率拉满, 一剑砍在食人魔身上——数字更大更橙, 上面一行 CRITICAL
+	#     17j Miss: 幻影史莱姆的回避率拉满, 剑扫过它身上却落空(灰色的 Miss, 状态面板记着 Missed 1; 调试绘制: 灰色的叉 + MISS)
+	#     17k 回避: 人物的回避率拉满, 史莱姆咬了个空(绿色的 Miss, dodged 1)
+	main = await _spawn_single()
+	player = _game(main).player
+	main.get_node("Battle").debug_draw = false
+	ogre = _spawn_monster_at(main, "ogre", Vector2(470, 480), 2000)   # 站在靠前的一格: 飘字落在说明面板的下面
+	player.global_position = Vector2(400, 480)
+	player.facing = 1
+	player.crit_rate = 100.0
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	# 第 7 帧命中(必是暴击), 顿帧 4 帧; 再过几帧飘字升起来的时候截图
+	await _step(11)
+	await _shot("17i_critical")
+	await _step(40)
+	await _drop(main)
+
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	slime = _spawn_monster(main, "mirage_slime", Vector2(470, 416))
+	slime.evasion = 1000.0
+	player.global_position = Vector2(400, 416)
+	player.facing = 1
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(11)   # 判定已经碰到它, 落空了
+	await _shot("17j_miss")
+	await _step(40)
+	await _drop(main)
+
+	main = await _spawn_single()
+	player = _game(main).player
+	main.get_node("Battle").debug_draw = false
+	slime = _spawn_monster(main, "slime", Vector2(455, 416))
+	slime.facing = -1
+	player.global_position = Vector2(400, 416)
+	player.evasion = 1000.0
+	await _step(4)
+	slime.start_attack(slime.attack)
+	await _step(9)    # 第 6 帧判定生效: 人物躲开了
+	await _shot("17k_dodge")
+	await _step(30)
+	await _drop(main)
+
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空
 	main = await _spawn_single()
 	player = _game(main).player
@@ -992,6 +1045,9 @@ func _run() -> void:
 	# 36c. 提示框里的"击倒"一行: 处刑不挑飞, 直接把目标放倒(挑飞的技能写的是 Launches)
 	await _mouse_move(skills_ui.tree_slot("execution").get_global_rect().get_center())
 	await _shot("36c_knockdown_tooltip")
+	# 36d. 提示框里的"速度"一行: 波动斩写的是 "speed": "cast", 跟施放速度; 别的技能(36c 的处刑)写的是攻击速度
+	await _mouse_move(skills_ui.tree_slot("wave_slash").get_global_rect().get_center())
+	await _shot("36d_cast_speed_tooltip")
 	await _drop(main)
 
 	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、底部的法力值条少了一截, 斗气(打中 +4、放技能 +6)涨到 10
@@ -1125,8 +1181,8 @@ func _run() -> void:
 	await _step(90)
 	await _drop(main)
 
-	# 41. 人物属性窗口(城镇): 3 级、经验过半; 穿着带四维的装备(余烬之刃 +8 力量、猎手背心 +3 体力、银耳环 +3 精神),
-	#     括号里是装备给的加成; 屏幕最底下是经验条(Lv.3, 约 60%)
+	# 41. 人物属性窗口(城镇): 3 级、经验过半; 穿着带四维的装备(余烬之刃 +8 力量、猎手背心 +3 体力、银耳环 +3 精神)和猎鹰之戒
+	#     (暴击 5 / 魔法暴击 3 / 暴击伤害 10 / 命中 4 / 回避 2 / 施放速度 5), 括号里是装备给的加成; 屏幕最底下是经验条(Lv.3, 约 60%)
 	main = await _spawn()
 	game = _game(main)
 	player = game.player
@@ -1135,7 +1191,7 @@ func _run() -> void:
 	battle.debug_draw = false
 	player.level = 3
 	player.exp = 52
-	for id in ["ember_blade", "hunter_vest", "silver_earring"]:
+	for id in ["ember_blade", "hunter_vest", "silver_earring", "falcon_ring"]:
 		_wear(player, id)
 	await _step(170)   # 等地名横幅淡掉(它淡到一半时会透在人物属性窗口后面)
 	await _press("toggle_character")
@@ -1210,6 +1266,18 @@ func _run() -> void:
 	await _step(4)
 	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
 	await _shot("44_equip_level_tooltip")
+	await _drop(main)
+
+	# 44b. 猎鹰之戒(测试装备, 怪物不掉)的提示框: 施放速度 / 物理暴击率 / 魔法暴击率 / 暴击伤害 / 命中率 / 回避率
+	main = await _spawn()
+	main.get_node("Battle").debug_draw = false
+	items = main.get_node("ItemUI")
+	_game(main).player.inventory.add(ItemDB.item("falcon_ring"))
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(items.slot_view(_ref_of(_game(main).player.inventory, "falcon_ring")).get_global_rect().get_center())
+	await _shot("44b_crit_ring_tooltip")
 	await _drop(main)
 
 	# 45. 从西巷的城门走进去: 门还开在身后(压暗了), 大地图已经选中它通向的 Grand Woods;

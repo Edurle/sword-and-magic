@@ -6,12 +6,18 @@ var attacker: Entity
 var def: AttackDef
 ## 已经命中过的实体 -> true(同一个判定框对同一目标只命中一次)
 var victims: Dictionary = {}
+## 这些目标挨的是暴击(实体 -> true): 命中之后掷的, 听 hit_landed / hit_taken 的人用 is_crit 查
+var crits: Dictionary = {}
 ## 调试用: 已经标记过"异格穿透"的实体
 var lane_miss_noted: Dictionary = {}
 
 func _init(owner_entity: Entity, attack: AttackDef) -> void:
 	attacker = owner_entity
 	def = attack
+
+## 这个判定框打在 target 身上的是不是暴击(还没打中过 = 不是)
+func is_crit(target: Entity) -> bool:
+	return crits.has(target)
 
 ## 这一下攻击的伤害: AttackDef.damage 是 100 攻击力时的数值, 按攻击者的攻击力放大(魔法伤害按魔法攻击力)。
 ## 目标的防御不在这里算(见 Entity.damage_taken)

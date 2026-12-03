@@ -18,6 +18,13 @@ extends Node2D
 @onready var world_map: WorldMapUI = $WorldMapUI
 @onready var game: Game = $Game
 
+## 暴击的数字和它上面那行 CRITICAL 的颜色(比普通的数字更橙); 打在人物身上的暴击是更亮的红
+const CRIT_COLOR := Color("ff9f2e")
+const CRIT_TAKEN := Color("ff5a4a")
+## 没打中(和 DNF 的 Miss 一样): 人物打空的是灰白色, 人物躲开的是绿色
+const MISS_COLOR := Color("c8d0e0")
+const DODGE_COLOR := Color("9fe36a")
+
 ## 子界面的 _ready 都在这之后才跑, 所以在它们建界面之前把语言定下来
 func _enter_tree() -> void:
 	# 界面里的文字都显式过 I18n.t / I18n.f: 关掉引擎对 Label.text 的自动翻译, 这样只有写了要翻译的文字才会翻译,
@@ -29,6 +36,7 @@ func _ready() -> void:
 	randomize()
 	battle.fx_layer = fx_layer
 	battle.hit_landed.connect(_on_hit_landed)
+	battle.hit_missed.connect(_on_hit_missed)
 	overlay.battle = battle
 	overlay.game = game
 	hud.battle = battle
@@ -69,15 +77,24 @@ func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 		fx.scale_up = hitbox.def.fx_size
 		fx_layer.add_child(fx)
 
+## 打中了: 伤害数字(人物打出去的黄、挨到的红)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	var overlap := hitbox.world_rect().intersection(target.bounds)
 	var pos := overlap.get_center() + Vector2(0, -18)
+	var crit := hitbox.is_crit(target)
+	if crit:
+		FloatingText.spawn(fx_layer, pos + Vector2(0, -22), "CRITICAL", UiKit.KEY, 13)
 	if attacker is Player:
-		FloatingText.spawn(fx_layer, pos, "-%d" % damage, Color("ffd96a"), 20)
+		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), 28 if crit else 20)
 	else:
-		FloatingText.spawn(fx_layer, pos, "-%d" % damage, Color("ff6b6b"), 20)
+		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), 28 if crit else 20)
 	if target.arena != null:
 		FloatingText.spawn(fx_layer, pos + Vector2(0, 20), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
+
+## 没打中(和 DNF 的 Miss 一样): 目标身上飘一个 Miss——人物打空的灰白色, 人物躲开的绿色
+func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:
+	var pos := hitbox.world_rect().intersection(target.bounds).get_center() + Vector2(0, -18)
+	FloatingText.spawn(fx_layer, pos, "Miss", DODGE_COLOR if target is Player else MISS_COLOR, 20)
 
 ## 用了一个消耗品: 头上报一下回了多少
 func _on_item_used(_def: ItemDef, restored: int) -> void:
@@ -86,7 +103,7 @@ func _on_item_used(_def: ItemDef, restored: int) -> void:
 
 ## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
 ## 物品栏放不下、有剩下的留在地上时也提示一下。
-## 飘字里有话的(下面这些)过 I18n; 伤害数字和 "+N HP" / "SP +N" / "L2" 这种只有数字和缩写的不用翻译
+## 飘字里有话的(下面这些)过 I18n; 伤害数字和 "+N HP" / "SP +N" / "L2" / "CRITICAL" / "Miss" 这种只有数字和缩写的不用翻译
 func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
 	var head := game.player.global_position + Vector2(0, -110)
 	if left > 0:
