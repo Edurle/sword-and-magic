@@ -352,9 +352,11 @@ func _content_is_valid(r: Room) -> bool:
 			blocks.append(node.footprint())
 	var entries: Array[Vector2] = []
 	for dir: int in DungeonLayout.DIRS:
-		if r.arena.has_door(dir):
-			entries.append(r.arena.door_arrival(dir))
+		for i in r.arena.door_count(dir):   # 一条边上可能有好几扇门
+			entries.append(r.arena.door_arrival(dir, r.arena.door_center(dir, i)))
 	for m in r.monsters:
+		if not is_instance_valid(m):   # 已经打死、释放掉的
+			continue
 		var area := Rect2(m.global_position - m.footprint * 0.5, m.footprint).grow(8.0)
 		for b in blocks:
 			if area.intersects(b):
@@ -866,6 +868,8 @@ func _run() -> void:
 	await _test_death_respawn()
 	print("=== dungeon: doors, room change, locked doors, clear ===")
 	await _test_dungeon()
+	print("=== rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms ===")
+	await _test_room_sizes()
 	print("=== battle registry: a freed room leaves no stale entries ===")
 	await _test_registry()
 	print("=== game flow: town -> area -> dungeon -> back to town ===")
@@ -920,61 +924,146 @@ func _test_layout() -> void:
 	var connected := true
 	var count_ok := true
 	var cells_ok := true
-	var boss_ok := true
-	var start_ok := true
+	var shapes_ok := true
 	var ends_ok := true
+	var boss_ok := true
+	var kinds_ok := true
+	var doors_ok := true
+	var no_fallback := true
+	var edges_ok := true
 	var dir_seen := {}
 	var total := 0
+	var elites := 2
+	var events := 2
 	for seed_value in range(1, 301):
-		for spec in [[9, Vector2i(5, 5)], [14, Vector2i(6, 4)], [25, Vector2i(7, 7)]]:
-			var L := DungeonLayout.generate(spec[0], spec[1], seed_value)
+		for spec in [[9, Vector2i(8, 6)], [16, Vector2i(10, 8)], [25, Vector2i(14, 10)]]:
+			var L := DungeonLayout.generate(spec[0], spec[1], seed_value, elites, events)
 			total += 1
 			if not L.is_fully_connected():
 				connected = false
-			if L.cells.size() != spec[0]:
+			if L.room_count() != spec[0]:
 				count_ok = false
+			if L.fell_back:
+				no_fallback = false
 			var seen := {}
+			var units := 0
+			var n_elite := 0
+			var n_event := 0
 			for c in L.cells:
 				if seen.has(c) or not L.in_grid(c):
 					cells_ok = false
 				seen[c] = true
-			if not L.farthest_from(L.start_cell).has(L.boss_cell):
-				boss_ok = false
-			if L.start_cell == L.boss_cell:
-				start_ok = false
-			# 只要布局里有尽头(只有一扇门的房间), 起点房就应该是尽头
-			var has_end := false
-			for c in L.cells:
-				if L.neighbor_count(c) <= 1:
-					has_end = true
-			if has_end and L.neighbor_count(L.start_cell) != 1:
+				var r := L.room(c)
+				units += r.units()
+				# 都是矩形(这里只能是矩形), 1 ~ 9 个单元, 每边最多 3 个, 整个落在网格里
+				if r.cell != c or r.units() < 1 or r.units() > 9 or r.size.x > 3 or r.size.y > 3 or r.size.x < 1 or r.size.y < 1:
+					shapes_ok = false
+				if not L.in_grid(r.rect().position) or not L.in_grid(r.rect().end - Vector2i.ONE):
+					shapes_ok = false
+				if r.kind == RoomDef.Kind.ELITE:
+					n_elite += 1
+				if r.kind == RoomDef.Kind.EVENT:
+					n_event += 1
+					if r.size != Vector2i.ONE:
+						shapes_ok = false
+				if L.room_at(c) != r or L.has_room(c) != true:
+					cells_ok = false
+				# 每一扇门对面都有回程的门, 开在同一段公共边的正中间、两边的地面都够得着
+				for door in L.doors_from(c):
+					var back: DungeonLayout.Door = null
+					for other in L.doors_from(door.to):
+						if other.dir == DungeonLayout.opposite(door.dir) and other.to == c and is_equal_approx(other.at, door.at):
+							back = other
+					if back == null or not _door_on_ground(L, door):
+						doors_ok = false
+			# 单元不重叠: 各个房间的单元数加起来 = 占掉的单元数
+			if units != L.unit_count():
+				cells_ok = false
+			# 起点房和 Boss 房都是尽头: 各只有一扇门; Boss 房固定 3 x 2
+			if L.start_cell == L.boss_cell or L.neighbor_count(L.start_cell) != 1 or L.neighbor_count(L.boss_cell) != 1:
 				ends_ok = false
-			for n in L.neighbors(L.start_cell):
-				dir_seen[n - L.start_cell] = true
-	_check(connected, "LAYOUT: %d random layouts (9 / 14 / 25 rooms) are all connected - every room reachable from the start" % total)
-	_check(count_ok, "LAYOUT: the requested room count is produced when the grid has room for it")
-	_check(cells_ok, "LAYOUT: no duplicate cells, every cell inside the grid")
-	_check(boss_ok and start_ok, "LAYOUT: the boss room is always the farthest room from the start (and never the start itself)")
-	_check(ends_ok, "LAYOUT: the start room is a dead end whenever the layout has one")
+			var boss := L.room(L.boss_cell)
+			if boss.size != DungeonLayout.BOSS_SIZE or boss.kind != RoomDef.Kind.BOSS or L.room(L.start_cell).kind != RoomDef.Kind.START:
+				boss_ok = false
+			# 精英房 / 奇遇房的个数: 要多少有多少(房间够多), 奇遇房都是一格
+			if n_elite != elites or n_event != events:
+				kinds_ok = false
+			# 起点房贴着网格的一条边, Boss 房贴着对面那条边
+			var s := L.start_cell
+			var b := boss.rect()
+			var on_top := s.y == 0
+			var on_bottom := s.y == L.grid_size.y - 1
+			var on_left := s.x == 0
+			var on_right := s.x == L.grid_size.x - 1
+			var across := (on_top and b.end.y == L.grid_size.y) or (on_bottom and b.position.y == 0) \
+				or (on_left and b.end.x == L.grid_size.x) or (on_right and b.position.x == 0)
+			if not across:
+				edges_ok = false
+			dir_seen[L.doors_from(L.start_cell)[0].dir] = true
+	_check(connected, "LAYOUT: %d random layouts (9 / 16 / 25 rooms) are all connected - every room reachable from the start" % total)
+	_check(count_ok and no_fallback, "LAYOUT: the requested room count is produced when the grid has room for it (no fallback to free growth)")
+	_check(cells_ok, "LAYOUT: no duplicate ids, every room inside the grid, no two rooms share a unit")
+	_check(shapes_ok, "LAYOUT: every room is a rectangle of 1 ~ 9 units with sides of at most 3; event rooms are 1 x 1")
+	_check(ends_ok and boss_ok, "LAYOUT: the start room and the boss room are both dead ends (one door each); the boss room is 3 x 2")
+	_check(kinds_ok, "LAYOUT: as many elite / event rooms as requested are marked")
+	_check(doors_ok, "LAYOUT: every door has its counterpart on the other side, at the same spot, over both rooms' ground")
+	_check(edges_ok, "LAYOUT: the start room sits on one edge of the grid and the boss room on the opposite edge")
 	_check(dir_seen.size() == 4, "LAYOUT: random layouts leave the start room in all four directions (%d seen)" % dir_seen.size())
+	# 超出的个数有多少放多少: 5 个房间的地城(起点 / Boss 之外只有 3 个普通房)放不下 3 + 3
+	var few := DungeonLayout.generate(5, Vector2i(7, 6), 9, 3, 3)
+	var few_kinds := 0
+	for c in few.cells:
+		if few.room(c).kind == RoomDef.Kind.ELITE or few.room(c).kind == RoomDef.Kind.EVENT:
+			few_kinds += 1
+	_check(few.room_count() == 5 and few_kinds == 3, "LAYOUT: a 5-room dungeon has room for only three elite / event rooms when six are asked for (%d)" % few_kinds)
 	# 确定性
-	var a := DungeonLayout.generate(9, Vector2i(5, 5), 42)
-	var b := DungeonLayout.generate(9, Vector2i(5, 5), 42)
+	var a := DungeonLayout.generate(9, Vector2i(8, 6), 42, 1, 1)
+	var b := DungeonLayout.generate(9, Vector2i(8, 6), 42, 1, 1)
 	_check(a.to_ascii() == b.to_ascii() and a.start_cell == b.start_cell and a.boss_cell == b.boss_cell, "LAYOUT: the same seed reproduces the same layout")
-	_check(DungeonLayout.generate(9, Vector2i(5, 5), 42).to_ascii() != DungeonLayout.generate(9, Vector2i(5, 5), 43).to_ascii(), "LAYOUT: different seeds give different layouts")
-	# 网格放不满
+	_check(DungeonLayout.generate(9, Vector2i(8, 6), 42).to_ascii() != DungeonLayout.generate(9, Vector2i(8, 6), 43).to_ascii(), "LAYOUT: different seeds give different layouts")
+	# 网格太小: 放不下就提前停下, 仍然连通(不走留位置的长法, fell_back)
 	var small := DungeonLayout.generate(9, Vector2i(2, 2), 5)
-	_check(small.cells.size() == 4 and small.is_fully_connected(), "LAYOUT: a grid too small for the room count stops when full (%d rooms) and stays connected" % small.cells.size())
-	# 单房间
+	_check(small.room_count() < 9 and small.is_fully_connected() and small.fell_back, "LAYOUT: a grid too small for the room count stops when full (%d rooms) and stays connected" % small.room_count())
+	var two := DungeonLayout.generate(2, Vector2i(6, 4), 5)
+	_check(two.room_count() == 2 and not two.fell_back and two.neighbors(two.start_cell).has(two.boss_cell) and two.room(two.boss_cell).size == DungeonLayout.BOSS_SIZE, "LAYOUT: a 2-room dungeon is the start room next to a 3 x 2 boss room")
+	# 单房间: 既是起点也是 Boss 房(3 x 2), 没有门
 	var one := DungeonLayout.generate(1, Vector2i(5, 5), 3)
-	_check(one.cells.size() == 1 and one.start_cell == one.boss_cell and one.neighbors(one.start_cell).is_empty(), "LAYOUT: a single-room dungeon has no doors")
-	# 手工布局
+	_check(one.room_count() == 1 and one.start_cell == one.boss_cell and one.room(one.boss_cell).kind == RoomDef.Kind.BOSS and one.room(one.boss_cell).size == DungeonLayout.BOSS_SIZE and one.neighbors(one.start_cell).is_empty(), "LAYOUT: a single-room dungeon is a 3 x 2 boss room with no doors")
+	# 手工布局(一格一个房间)
 	var hand := DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], Vector2i(0, 0), Vector2i(1, 1))
 	_check(hand.is_fully_connected() and hand.neighbors(Vector2i(1, 0)).size() == 2 and hand.has_door(Vector2i(0, 0), DungeonLayout.Dir.RIGHT) and not hand.has_door(Vector2i(0, 0), DungeonLayout.Dir.LEFT), "LAYOUT: from_cells builds a hand-made layout with doors by adjacency")
 	_check(not DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(2, 0)], Vector2i(0, 0), Vector2i(2, 0)).is_fully_connected(), "LAYOUT: a disconnected hand-made layout is reported as not connected")
 	var dist: Dictionary = hand.distances_from(Vector2i(0, 0))
 	_check(dist[Vector2i(1, 0)] == 1 and dist[Vector2i(1, 1)] == 2 and dist.size() == 3, "LAYOUT: distances follow the doors")
-	print("seed 42:\n", DungeonLayout.generate(9, Vector2i(5, 5), 42).to_ascii())
+	# 手工摆不同大小的房间(_patch_layout):
+	#   SSS 1
+	#   .2BB
+	var big := _patch_layout()
+	var pa := big.room(Vector2i(0, 0))
+	_check(pa.size == Vector2i(3, 1) and pa.units() == 3 and pa.marker() == "S" and pa.kind_name() == "START" and big.room_at(Vector2i(2, 0)) == pa and big.room_at(Vector2i(1, 2)) == null, "LAYOUT: from_rooms keeps each room's size; room_at finds the room from any of its units")
+	_check(big.unit_count() == 7 and big.room_count() == 4 and big.bounds() == Rect2i(0, 0, 4, 2) and big.to_ascii() == "SSS1\n.2BB", "LAYOUT: unit_count / room_count / bounds / to_ascii for rooms of different sizes  [%s]" % big.to_ascii().replace("\n", " / "))
+	# 一条边上好几扇门: A 的下边一扇通 B(x = 1.5)、一扇通 D(x = 3); 门开在地面上: 左右门在 y = 464
+	_check(big.door_count(Vector2i(0, 0), DungeonLayout.Dir.DOWN) == 2 and big.door_count(Vector2i(2, 1), DungeonLayout.Dir.UP) == 2 and big.neighbor_count(Vector2i(0, 0)) == 3, "LAYOUT: one side of a room can carry several doors, one per shared edge segment")
+	_check(big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 1.6) != null and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 1.6).to == Vector2i(1, 1) and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 3.2).to == Vector2i(2, 1) and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.UP, 0.5) == null, "LAYOUT: door_through picks the door on that side nearest to a position")
+	var right: DungeonLayout.Door = big.door_through(Vector2i(0, 0), DungeonLayout.Dir.RIGHT, 0.5)
+	var side: DungeonLayout.Door = big.door_through(Vector2i(1, 1), DungeonLayout.Dir.RIGHT, 1.5)
+	_check(is_equal_approx(right.at, 464.0 / 720.0) and is_equal_approx(side.at, 1.0 + 464.0 / 720.0), "LAYOUT: doors on the left / right sides sit at the ground's middle (y = 464 within a unit row)  [%.4f / %.4f]" % [right.at, side.at])
+	_check(big.is_fully_connected() and big.depth_of(Vector2i(3, 0)) > big.depth_of(Vector2i(0, 0)), "LAYOUT: distances and depth work through doors between rooms of different sizes")
+	print("seed 42:\n", DungeonLayout.generate(9, Vector2i(8, 6), 42, 1, 1).to_ascii())
+
+## 这扇门是不是开在两边的地面上: 在 from 的那条边之内, 离两头的距离够一个单元的留白
+func _door_on_ground(L: DungeonLayout, door: DungeonLayout.Door) -> bool:
+	var a: Rect2i = L.room(door.from).rect()
+	var b: Rect2i = L.room(door.to).rect()
+	var horizontal := DungeonLayout.is_horizontal(door.dir)
+	var lo := maxi(a.position.y, b.position.y) if horizontal else maxi(a.position.x, b.position.x)
+	var hi := mini(a.end.y, b.end.y) if horizontal else mini(a.end.x, b.end.x)
+	var span := DungeonLayout.UNIT.y if horizontal else DungeonLayout.UNIT.x
+	var px := door.at * span
+	# 左右门: 上下留 WALL_DEPTH / FRONT_DEPTH; 上下门: 左右留 MARGIN_X
+	var top := DungeonLayout.WALL_DEPTH if horizontal else DungeonLayout.MARGIN_X
+	var bottom := DungeonLayout.FRONT_DEPTH if horizontal else DungeonLayout.MARGIN_X
+	return px >= lo * span + top - 0.01 and px <= hi * span - bottom + 0.01
 
 # ---------------------------------------------------------------- 分格配置
 func _test_lanes() -> void:
@@ -1364,6 +1453,167 @@ func _test_dungeon() -> void:
 	slime.knockback = Vector2(-900, 0)
 	await _step(30)
 	_check(not d.transitioning and d.cell == START and slime.bounds.position.x >= d.room.arena.ground_rect().position.x - 0.01, "DOOR: monsters cannot pass through an open door (x=%.1f)" % slime.global_position.x)
+	await _drop(main)
+
+# ---------------------------------------------------------------- 大小不一的房间
+## 手工摆的不同大小的房间(纯数据的测试用):
+##   SSS 1     起点 3 x 1, 右边一格, 下面一格 + 2 x 1 的 Boss 房
+##   .2BB
+func _patch_layout() -> DungeonLayout:
+	return DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i(0, 0), Vector2i(3, 1)),
+		RoomDef.new(Vector2i(3, 0), Vector2i.ONE),
+		RoomDef.new(Vector2i(1, 1), Vector2i.ONE),
+		RoomDef.new(Vector2i(2, 1), Vector2i(2, 1)),
+	], Vector2i(0, 0), Vector2i(2, 1))
+
+## 手工摆的三个大房间(场景里的测试 / 截图用):
+##   SSS.      起点 3 x 2; 右边一格宽、两格深的 Boss 房(左边上两扇门); 起点房下面一个 2 x 1 的房间
+##   SSSB      起点房的右门在 y = 1184, 下门在 x = 2560; Boss 房通向下面那个房间的门在 y = 1904
+##   .CCB
+func _wide_layout() -> DungeonLayout:
+	return DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2)),
+		RoomDef.new(Vector2i(3, 1), Vector2i(1, 2)),
+		RoomDef.new(Vector2i(1, 2), Vector2i(2, 1)),
+	], Vector2i(0, 0), Vector2i(3, 1))
+
+## 大小不一的房间: 地面按单元数拼起来、格高不变、镜头跟着人走但画面不出房间、一条边上的好几扇门各自通向不同的房间;
+## 精英房 / 奇遇房在场景里的样子(HUD 上的类型、刷不刷怪、门锁不锁)
+func _test_room_sizes() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	await game.enter_dungeon(_make_dungeon("wide", "Wide", 1, 3), _wide_layout())
+	await _step(2)
+	var d := _dungeon(main)
+	var a := d.room
+	var arena: Arena = a.arena
+	var unit := DungeonLayout.UNIT
+	var inset: float = arena.door_arrive_inset
+	_check(d.cell == Vector2i(0, 0) and a.plan != null and a.plan.size == Vector2i(3, 2) and a.units() == 6 and a.plan.kind == RoomDef.Kind.START,
+		"ROOM SIZE: the start room is the 3 x 2 room of the layout (6 units)")
+	# 地面 = 3 个单元宽 x 2 个单元深, 四周的留白和一屏的房间一样; 格高不变(每格 32 px)
+	_check(arena.position == Vector2(Room.MARGIN_X, Room.WALL_DEPTH) and arena.size == Vector2(unit.x * 3.0, unit.y * 2.0) - Vector2(Room.MARGIN_X * 2.0, Room.WALL_DEPTH + Room.FRONT_DEPTH) and is_equal_approx(arena.size.y, 976.0),
+		"ROOM SIZE: the ground of a 3 x 2 room spans the merged units minus the usual margins (%s x %s)" % [arena.size.x, arena.size.y])
+	_check(arena.lane_mode == Arena.LaneMode.FIXED_HEIGHT and is_equal_approx(arena.get_lane_height(), 32.0) and arena.get_lane_count() == 31 and arena.lane_of(336.0) == 0 and arena.lane_of(1311.9) == 30,
+		"ROOM SIZE: the lane height stays 32 px, so a room two units deep has %d lanes" % arena.get_lane_count())
+	_check(a.frame() == Rect2(Vector2.ZERO, unit * Vector2(3, 2)) and arena.frame == a.frame() and a.center == arena.position + arena.size * 0.5,
+		"ROOM SIZE: the room's frame is the whole 3 x 2 block of screen units, and the arena's back wall covers it")
+	# 门: 右边一扇(y = 1184)、下面一扇(x = 2560), 都开在地面上
+	_check(arena.doors.size() == 2 and arena.door_count(DungeonLayout.Dir.RIGHT) == 1 and arena.door_count(DungeonLayout.Dir.DOWN) == 1
+		and arena.door_count(DungeonLayout.Dir.LEFT) == 0 and arena.door_count(DungeonLayout.Dir.UP) == 0,
+		"ROOM SIZE: a 3 x 2 room has the two doors of the layout, one on its right side and one on its front")
+	_check(is_equal_approx(arena.door_center(DungeonLayout.Dir.RIGHT), 1184.0) and is_equal_approx(arena.door_center(DungeonLayout.Dir.DOWN), 2560.0)
+		and is_equal_approx(arena.door_arrival(DungeonLayout.Dir.RIGHT).distance_to(Vector2(unit.x * 3.0 - Room.MARGIN_X - inset, 1184.0)), 0.0),
+		"ROOM SIZE: the doors sit where the shared edge segments are (y = 1184, x = 2560), not at the unit's middle")
+	_check(not arena.doors_locked, "ROOM SIZE: the start room's doors are open")
+	# 镜头: 一屏大的房间固定在正中; 大房间里跟着人走, 画面不出房间
+	var camera: Camera2D = d.camera
+	_check(camera.global_position.distance_to(a.center) < 0.01, "CAMERA: the camera starts on the player in the middle of the big room")
+	var inside := true
+	var follows := true
+	for p in [Vector2(100.0, 400.0), Vector2(900.0, 700.0), Vector2(3700.0, 1250.0), Vector2(2000.0, 1290.0)]:
+		player.global_position = p
+		await _step(1)
+		var view := Rect2(camera.global_position - Dungeon.ROOM_SIZE * 0.5, Dungeon.ROOM_SIZE)
+		inside = inside and view.position.x >= a.frame().position.x - 0.01 and view.position.y >= a.frame().position.y - 0.01 \
+			and view.end.x <= a.frame().end.x + 0.01 and view.end.y <= a.frame().end.y + 0.01
+		follows = follows and camera.global_position.distance_to(Dungeon.camera_target(a.frame(), player.global_position)) < 0.01
+	_check(follows and camera.global_position == Vector2(2000.0, 1080.0), "CAMERA: in a big room the camera follows the player, but stops at the room's front (%.1f, %.1f)" % [camera.global_position.x, camera.global_position.y])
+	_check(inside, "CAMERA: the view never leaves the room (the camera is clamped to the room's frame)")
+	_check(Dungeon.camera_target(Rect2(Vector2.ZERO, unit), Vector2(900.0, 100.0)) == unit * 0.5, "CAMERA: a one-screen room keeps the camera fixed at its centre")
+	_check(is_equal_approx(Dungeon.camera_target(a.frame(), Vector2(10.0, 10.0)).x, unit.x * 0.5), "CAMERA: clamped to the room's edge, the camera sits half a screen inside it")
+	# 人物只是被挪到了房间外面(不在任何门洞里): 不算走出房门, 不换房间
+	player.global_position = Vector2(2000.0, 1400.0)
+	await _step(1)
+	_check(d.cell == Vector2i(0, 0) and not d.transitioning and player.input_locked == false, "DOOR: standing outside the room but not in a doorway does not change rooms")
+	player.global_position = a.center
+	await _step(1)
+
+	# 走进右门 -> Boss 房(1 x 2): 从它左边两扇门里靠上的那扇进来
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(unit.x * 3.0 - Room.MARGIN_X - 120.0, 1197.0))
+	_check(went and d.cell == Vector2i(3, 1), "ROOM SIZE: walking into the 3 x 2 room's right door leads to the room behind that door")
+	_pacify(main)
+	await _step(30)
+	var b := d.room
+	var local := b.to_local(player.global_position)
+	_check(not d.transitioning and local.distance_to(Vector2(Room.MARGIN_X + inset, 1197.0 - unit.y)) <= 1.0,
+		"ROOM SIZE: the player arrives through the matching door of the 1 x 2 room, keeping the offset (%.1f, %.1f)" % [local.x, local.y])
+	_check(b.plan != null and b.plan.size == Vector2i(1, 2) and b.frame() == Rect2(Vector2(3, 1) * unit, Vector2(1, 2) * unit)
+		and b.arena.size == Vector2(unit.x - Room.MARGIN_X * 2.0, unit.y * 2.0 - Room.WALL_DEPTH - Room.FRONT_DEPTH),
+		"ROOM SIZE: the boss room is 1 x 2: one screen wide, two units deep")
+	_check(b.arena.door_count(DungeonLayout.Dir.LEFT) == 2 and is_equal_approx(b.arena.door_center(DungeonLayout.Dir.LEFT, 0), 1184.0) and is_equal_approx(b.arena.door_center(DungeonLayout.Dir.LEFT, 1), 1904.0),
+		"ROOM SIZE: the 1 x 2 room has two doors on its left side, one per room next to it")
+	_check(b.arena.door_index(DungeonLayout.Dir.LEFT, 1200.0) == 0 and b.arena.door_index(DungeonLayout.Dir.LEFT, 1894.0) == 1 and b.arena.door_index(DungeonLayout.Dir.UP, 0.0) == -1
+		and not b.arena.door_passes(DungeonLayout.Dir.LEFT, 1894.0, 20.0) and not b.arena.door_passes(DungeonLayout.Dir.LEFT, 1544.0, 20.0),
+		"ROOM SIZE: door_index picks the door on that side nearest to a position; the boss room's locked doors let nobody through")
+	d.room.arena.doors_locked = false
+	_check(b.arena.door_passes(DungeonLayout.Dir.LEFT, 1894.0, 20.0) and not b.arena.door_passes(DungeonLayout.Dir.LEFT, 1544.0, 20.0)
+		and is_equal_approx(b.arena.clamp_to_range(DungeonLayout.Dir.LEFT, 1950.0, 24.0), 1912.0) and is_equal_approx(b.arena.clamp_to_range(DungeonLayout.Dir.LEFT, 1190.0, 24.0), 1190.0),
+		"ROOM SIZE: once open, each doorway passes and clamps on its own (the player is held in the doorway they are standing in)")
+	d.room.arena.doors_locked = true
+	_check(b.arena.doors_locked and b.live_monster_count() > 0 and _ids_of(b).count("ogre_boss") == 1, "ROOM SIZE: the boss room holds the dungeon's boss behind locked doors")
+
+	_check(camera.global_position.distance_to(Vector2(unit.x * 3.5, 1197.0)) < 0.01, "CAMERA: in a room one screen wide the camera only moves up and down (%.1f, %.1f)" % [camera.global_position.x, camera.global_position.y])
+	_check(_hud_label(main, "kind") == "1 x 2      BOSS", "ROOM SIZE: the HUD shows the room's size and kind  [%s]" % _hud_label(main, "kind"))
+
+	# jump_to 认房间里的任何一个格子; 镜头不滑动
+	d.jump_to(Vector2i(2, 1))
+	await _step(2)
+	_check(d.cell == Vector2i(0, 0) and _room(main).units() == 6 and camera.global_position == Vector2(unit.x * 3.0 - unit.x * 0.5, unit.y * 2.0 - unit.y * 0.5),
+		"ROOM SIZE: jump_to accepts any unit of a big room and puts the camera on its first door's landing spot")
+	# 起点房的下门 -> 下面的 2 x 1 房间; 从它右边的门进 Boss 房左边的第二扇门
+	went = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(2572.0, 1250.0))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == Vector2i(1, 2) and d.room.plan != null and d.room.plan.size == Vector2i(2, 1) and d.room.units() == 2, "ROOM SIZE: the 3 x 2 room's front door leads down into the 2 x 1 room")
+	local = d.room.to_local(player.global_position)
+	_check(local.distance_to(Vector2(2560.0 + 12.0 - unit.x, Room.WALL_DEPTH + inset)) <= 1.0,
+		"ROOM SIZE: the player arrives at the 2 x 1 room's back door, keeping the offset (%.1f, %.1f)" % [local.x, local.y])
+	# 这个房间里有怪, 门锁着: 清空以后才走得出去
+	_kill_all(main)
+	await _step(5)
+	_check(not d.room.arena.doors_locked, "ROOM SIZE: clearing the 2 x 1 room opens its doors")
+	# (_walk_into_door 的坐标是世界坐标: 这个房间在 (1280, 1440), 右门在 x = 3840 - 64、y = 1904)
+	went = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(unit.x * 3.0 - Room.MARGIN_X - 120.0, 1904.0))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == Vector2i(3, 1), "ROOM SIZE: the 2 x 1 room's right door leads into the boss room's second left door")
+	local = d.room.to_local(player.global_position)
+	_check(local.distance_to(Vector2(Room.MARGIN_X + inset, 1904.0 - unit.y)) <= 1.0, "ROOM SIZE: the player comes out of that second door (%.1f, %.1f)" % [local.x, local.y])
+	_check(_content_is_valid(d.room), "ROOM SIZE: in the big rooms the monsters keep clear of the obstacles and of every door's landing spot")
+
+	# 精英房 / 奇遇房: 按配置生成一个地牢, 逐个房间看
+	var def := _make_dungeon("kinds", "Kinds", 1, 6)
+	def.elites = [_spawn_rule("ogre", 2, 2)]
+	def.elite_rooms = 1
+	def.event_rooms = 1
+	d.def = def
+	d.build(DungeonLayout.generate(6, Vector2i(7, 6), 2024, 1, 1))
+	await _step(2)
+	var kinds := {}
+	var elite_ok := true
+	var event_ok := true
+	var obstacle_ok := true
+	for c in d.layout.cells:
+		var room_def := d.layout.room(c)
+		kinds[room_def.kind] = true
+		d.jump_to(c)
+		await _step(2)
+		_pacify(main)
+		var r := d.room
+		obstacle_ok = obstacle_ok and _obstacles_in(r).size() <= Room.MAX_OBSTACLES * r.units()
+		match room_def.kind:
+			RoomDef.Kind.ELITE:
+				elite_ok = _hud_label(main, "kind").ends_with("      ELITE") and _ids_of(r) == ["ogre", "ogre"] and r.arena.doors_locked and _content_is_valid(r)
+			RoomDef.Kind.EVENT:
+				event_ok = _hud_label(main, "kind").ends_with("      EVENT") and r.plan.size == Vector2i.ONE and r.monsters.is_empty() and _obstacles_in(r).is_empty() \
+					and not r.arena.doors_locked and not r.had_monsters and d.cleared.has(c)
+	_check(kinds.size() == 5, "ROOM KINDS: a generated dungeon has all five kinds of room (start, boss, elite, event, normal)")
+	_check(elite_ok, "ROOM KINDS: an elite room spawns the dungeon's elite spawns behind locked doors, and the HUD names it ELITE")
+	_check(event_ok, "ROOM KINDS: an event room is 1 x 1, holds no monsters or obstacles, its doors are open from the start, and the HUD names it EVENT")
+	_check(obstacle_ok, "ROOM SIZE: no room holds more obstacles than MAX_OBSTACLES per unit")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 场地的内容
@@ -1824,6 +2074,9 @@ func _test_world_config() -> void:
 	_check(count_ok, "WORLD CONFIG: at least two difficulties, numbered from 0 up, with unique ids (%d)" % diffs.size())
 	_check(fields_ok, "WORLD CONFIG: every difficulty has a name, and each is at least as hard as the one before it")
 	_check(WorldDB.difficulty(-1) == null and WorldDB.difficulty(diffs.size()) == null, "WORLD CONFIG: there is no difficulty outside the list")
+	_check(WorldDB.dungeon("forest_trail").elite_rooms == 1 and WorldDB.dungeon("forest_trail").event_rooms == 1 and WorldDB.dungeon("forest_trail").elites.size() == 1
+		and WorldDB.dungeon("ancient_ruins").grid_size == Vector2i(14, 10),
+		"WORLD CONFIG: elite / event room counts and elite spawns are read from the config, and so is a dungeon's grid")
 	var lowest: GameData.DifficultyDef = diffs[0]
 	_check(lowest.level_bonus == 0 and lowest.hp == 1.0 and lowest.damage == 1.0 and lowest.exp == 1.0 and lowest.drops == 1.0,
 		"WORLD CONFIG: the lowest difficulty leaves the monsters, the exp and the drops as they are")
@@ -1846,6 +2099,9 @@ func _test_world_config() -> void:
 			dungeon_count += 1
 			same = same and WorldDB.dungeon(d.id) == d and WorldDB.area_of(d.id) == a and not ids.has(d.id)
 			same = same and d.display_name != "" and d.level >= 1 and d.room_count >= 1 and d.grid_size.x >= 1 and d.grid_size.y >= 1
+			same = same and d.elite_rooms >= 0 and d.event_rooms >= 0 and d.elite_rooms + d.event_rooms <= d.room_count - 2
+			for sp in d.elites:
+				same = same and MonsterDB.has(sp.id)
 			ids[d.id] = true
 			lo = d.level if lo < 0 else mini(lo, d.level)
 			hi = d.level if hi < 0 else maxi(hi, d.level)
@@ -1877,7 +2133,8 @@ func _test_world_config() -> void:
 				{"id": "woods", "name": "Woods", "at": [0.2, 1.4], "color": "#00ff00", "terrain": "desert", "dungeons": [
 					{"id": "trail", "name": "Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4], "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
 					{"id": "trail", "name": "Twice", "level": 2, "rooms": 9},
-					{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "at": "left", "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
+					{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "at": "left", "monsters": [{"id": "slime"}], "boss": "ogre_boss",
+						"elite_rooms": 2.5, "event_rooms": 8, "elites": "nope"},
 				{"name": "No Id"},
 				"junk",
 			]},
@@ -1895,12 +2152,13 @@ func _test_world_config() -> void:
 	_check(WorldDB.areas().size() == 2 and woods.at == Vector2(0.2, 1.0) and woods.terrain == "woods" and woods.dungeons.size() == 2
 		and WorldDB.area("empty").dungeons.is_empty(),
 		"VALIDATION: an area off the map is pulled back onto it, an unknown terrain falls back, an area without dungeons stays empty")
-	_check(fixed != null and fixed.level == 1 and fixed.room_count == 9 and fixed.grid_size == WorldDB.DEFAULT_GRID and fixed.at == Vector2.ZERO,
-		"VALIDATION: a dungeon with broken fields is kept, with usable values put in")
+	_check(fixed != null and fixed.level == 1 and fixed.room_count == 9 and fixed.grid_size == WorldDB.DEFAULT_GRID and fixed.at == Vector2.ZERO
+		and fixed.elite_rooms == 0 and fixed.event_rooms == 7 and fixed.elites.is_empty(),
+		"VALIDATION: a dungeon with broken fields is kept, with usable values put in (a broken elite room count is 0, too many event rooms are cut to rooms - 2)")
 	_check(WorldDB.dungeon("trail") != null and WorldDB.dungeon("crypt") == null and WorldDB.area_of("trail") == woods and WorldDB.area_of("bad_level") == woods,
 		"VALIDATION: a dungeon without an id or with a duplicate one is left out; the others are found by id, together with the area they belong to")
-	_check(bad.size() == 22 and str(bad).contains("id 重复") and str(bad).contains("terrain"),
-		"VALIDATION: all %d problems in the broken config are reported (expected 22)  %s" % [bad.size(), str(bad)])
+	_check(bad.size() == 25 and str(bad).contains("id 重复") and str(bad).contains("terrain") and str(bad).contains("elite_rooms") and str(bad).contains("不能超过") and str(bad).contains("elites 不是一个数组"),
+		"VALIDATION: all %d problems in the broken config are reported (expected 25)  %s" % [bad.size(), str(bad)])
 	# 一档难度都没有: 补一档什么都不加的, 游戏还能跑(记一条错误)
 	WorldDB._reset()
 	WorldDB._parse({"difficulties": [], "regions": []})
@@ -2286,9 +2544,9 @@ func _test_monster_spawns() -> void:
 	for a in WorldDB.areas():
 		for d in a.dungeons:
 			spawn_ok = spawn_ok and not d.monsters.is_empty() and d.boss != "" and MonsterDB.has(d.boss)
-			for s in d.monsters + d.boss_minions:
+			for s in d.monsters + d.boss_minions + d.elites:
 				spawn_ok = spawn_ok and MonsterDB.has(s.id) and s.count_min >= 0 and s.count_max >= s.count_min and s.from >= 0.0 and s.from <= 1.0
-	_check(spawn_ok, "SPAWN CONFIG: every dungeon spawns at least one monster and has a boss, all of them in the monster table, with counts / depths in range")
+	_check(spawn_ok, "SPAWN CONFIG: every dungeon spawns at least one monster and has a boss, all of them (elite spawns included) in the monster table, with counts / depths in range")
 
 	# 掷组成的规则(纯数据)。深度: 到起点房的距离 ÷ 到 Boss 房的距离
 	var line := DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)], Vector2i(0, 0), Vector2i(3, 0))
@@ -2336,15 +2594,25 @@ func _test_monster_spawns() -> void:
 	var twice := fixed.roll_room(1.0, rng)
 	_check(twice.size() == 2 and twice[0] == "slime" and twice[1] == "slime" and fixed.roll_boss_room(rng).is_empty(),
 		"SPAWN RULE: a single count is exact, a zero count never appears, and a dungeon without a boss / minions rolls an empty boss room")
+	# 精英房: 配了 elites 按它掷(和普通房间一样看深度); 没配的地牢按普通房间刷。奇遇房: 不刷怪
+	def.elites = [_spawn_rule("ogre", 2, 2, 0.5), _spawn_rule("slime", 1, 1)]
+	var elite_near := def.roll_elite_room(0.49, rng)
+	var elite_deep := def.roll_elite_room(0.5, rng)
+	_check(elite_near == ["slime"] and elite_deep.size() == 3 and elite_deep[0] == "ogre" and elite_deep[1] == "ogre" and elite_deep[2] == "slime" and def.roll_event_room(rng).is_empty(),
+		"SPAWN RULE: an elite room rolls its own spawns by depth; an event room rolls nothing  %s / %s" % [str(elite_near), str(elite_deep)])
+	fixed.elites = []
+	_check(fixed.roll_elite_room(1.0, rng) == ["slime", "slime"] and fixed.elite_rooms == 0 and fixed.event_rooms == 0,
+		"SPAWN RULE: a dungeon without elite spawns rolls its elite rooms like normal rooms; the room counts default to 0")
 
 	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
 	WorldDB._reset()
 	WorldDB._parse({
 		"difficulties": [{"id": "normal", "name": "Normal"}],
 		"regions": [{"id": "r", "name": "R", "dungeons": [
-			{"id": "d_ok", "name": "OK", "monsters": [{"id": "slime", "count": 2}, {"id": "ogre", "count": [1, 2], "from": 0.5}], "boss": "ogre_boss", "boss_minions": [{"id": "slime", "count": [0, 2]}]},
+			{"id": "d_ok", "name": "OK", "monsters": [{"id": "slime", "count": 2}, {"id": "ogre", "count": [1, 2], "from": 0.5}], "boss": "ogre_boss", "boss_minions": [{"id": "slime", "count": [0, 2]}],
+				"elites": [{"id": "ogre", "count": [1, 1]}], "elite_rooms": 1, "event_rooms": 1},
 			{"id": "d_none", "name": "None"},
-			{"id": "d_bad", "name": "Bad", "monsters": [
+			{"id": "d_bad", "name": "Bad", "elites": [{"id": "no_such_monster"}, {"id": "ogre", "count": 1}], "monsters": [
 				{"id": "no_such_monster"},
 				{"id": "slime", "count": [3, 1]},
 				{"id": "slime", "count": -1},
@@ -2355,21 +2623,23 @@ func _test_monster_spawns() -> void:
 				"junk",
 			], "boss": "no_such_boss", "boss_minions": "nope"},
 			{"id": "d_allbad", "name": "AllBad", "monsters": [{"id": "no_such"}], "boss": "ogre_boss"},
-			{"id": "d_str", "name": "Str", "monsters": "slime", "boss": "ogre_boss"},
+			{"id": "d_str", "name": "Str", "monsters": "slime", "elites": "nope", "boss": "ogre_boss"},
 		]}],
 	})
 	WorldDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := WorldDB.errors
-	_check(bad.size() == 16 and str(bad).contains("怪物表里没有这种怪物") and str(bad).contains("至少") and str(bad).contains("要有 boss") and str(bad).contains("最少不能大于最多"),
-		"SPAWN VALIDATION: all %d problems in the broken config are reported (expected 16)  %s" % [bad.size(), str(bad)])
+	_check(bad.size() == 18 and str(bad).contains("怪物表里没有这种怪物") and str(bad).contains("至少") and str(bad).contains("要有 boss") and str(bad).contains("最少不能大于最多") and str(bad).contains("elites"),
+		"SPAWN VALIDATION: all %d problems in the broken config are reported (expected 18)  %s" % [bad.size(), str(bad)])
 	var ok := WorldDB.dungeon("d_ok")
 	_check(ok != null and ok.monsters.size() == 2 and ok.monsters[0].id == "slime" and ok.monsters[0].count_min == 2 and ok.monsters[0].count_max == 2 and ok.monsters[0].from == 0.0
 		and ok.monsters[1].id == "ogre" and ok.monsters[1].count_min == 1 and ok.monsters[1].count_max == 2 and ok.monsters[1].from == 0.5
-		and ok.boss == "ogre_boss" and ok.boss_minions.size() == 1 and ok.boss_minions[0].count_min == 0 and ok.boss_minions[0].count_max == 2,
-		"SPAWN VALIDATION: a well-formed dungeon keeps its spawns, its boss and its minions")
+		and ok.boss == "ogre_boss" and ok.boss_minions.size() == 1 and ok.boss_minions[0].count_min == 0 and ok.boss_minions[0].count_max == 2
+		and ok.elites.size() == 1 and ok.elites[0].id == "ogre" and ok.elite_rooms == 1 and ok.event_rooms == 1,
+		"SPAWN VALIDATION: a well-formed dungeon keeps its spawns, its boss and its minions, its elite spawns and room counts")
 	var broken := WorldDB.dungeon("d_bad")
-	_check(broken != null and broken.monsters.size() == 5 and broken.boss == "" and broken.boss_minions.is_empty() and broken.roll_boss_room(rng).is_empty(),
-		"SPAWN VALIDATION: a dungeon with broken spawns keeps only the usable entries; a boss that does not exist is dropped")
+	_check(broken != null and broken.monsters.size() == 5 and broken.boss == "" and broken.boss_minions.is_empty() and broken.roll_boss_room(rng).is_empty()
+		and broken.elites.size() == 1 and broken.elites[0].id == "ogre" and WorldDB.dungeon("d_str").elites.is_empty(),
+		"SPAWN VALIDATION: a dungeon with broken spawns keeps only the usable entries (elite spawns too); a boss that does not exist is dropped")
 	_check(broken != null and broken.monsters[0].count_min == 3 and broken.monsters[0].count_max == 3 and broken.monsters[1].count_min == 1 and broken.monsters[1].count_max == 1
 		and broken.monsters[3].from == 1.0 and broken.monsters[4].count_min == 0 and broken.monsters[4].count_max == 2,
 		"SPAWN VALIDATION: an inverted count is pinned to its minimum, a broken count / depth falls back to 1 / as deep as possible")
@@ -2441,18 +2711,22 @@ func _test_monster_rooms() -> void:
 
 	# 真正的配置: 按它生成一个地牢, 每个房间刷出来的都在它的 monsters / boss 之内, 数量在范围内, from 不够深的不出
 	var real := WorldDB.dungeon("thunder_ruins")
-	await game.enter_dungeon(real, DungeonLayout.generate(9, Vector2i(5, 5), 2024))
+	await game.enter_dungeon(real, DungeonLayout.generate(real.room_count, real.grid_size, 2024, real.elite_rooms, real.event_rooms))
 	await _settle(main)
 	d = _dungeon(main)
 	var spawn_ids := []
 	for s in real.monsters:
 		spawn_ids.append(s.id)
+	var elite_ids := []
+	for s in real.elites:
+		elite_ids.append(s.id)
 	var audit := func(r: Room) -> bool:
 		var lineup := _ids_of(r)
 		var is_boss: bool = r.cell == d.layout.boss_cell
 		var ok: bool = not is_boss or lineup.count(real.boss) == 1
 		var depth := d.layout.depth_of(r.cell)
-		var spawns: Array[GameData.SpawnDef] = real.boss_minions if is_boss else real.monsters
+		var is_elite: bool = r.plan != null and r.plan.kind == RoomDef.Kind.ELITE and not real.elites.is_empty()
+		var spawns: Array[GameData.SpawnDef] = real.boss_minions if is_boss else (real.elites if is_elite else real.monsters)
 		for s in spawns:
 			var n := lineup.count(s.id)
 			ok = ok and (n >= s.count_min and n <= s.count_max if s.appears_at(depth) else n == 0)
@@ -2463,24 +2737,34 @@ func _test_monster_rooms() -> void:
 			ok = ok and lineup.size() == 1 + minions
 		else:
 			for id in lineup:
-				ok = ok and spawn_ids.has(id)
+				ok = ok and (elite_ids if is_elite else spawn_ids).has(id)
 		return ok
-	var all_ok := d.layout.cells.size() == 9
+	var all_ok := d.layout.room_count() == real.room_count
 	var locked_ok := true
 	var boss_rooms := 0
+	var elites := 0
+	var events := 0
 	for c in d.layout.cells:
 		d.jump_to(c)
 		await _step(2)
+		var here := _room(main)
 		if c == d.layout.start_cell:
-			all_ok = all_ok and _room(main).monsters.is_empty()
+			all_ok = all_ok and here.monsters.is_empty()
+		elif here.plan != null and here.plan.kind == RoomDef.Kind.EVENT:
+			# 奇遇房: 不刷怪, 门从一进来就是开的
+			events += 1
+			all_ok = all_ok and here.monsters.is_empty() and not here.arena.doors_locked and not here.had_monsters
 		else:
-			all_ok = all_ok and audit.call(_room(main))
-			locked_ok = locked_ok and _room(main).live_monster_count() > 0 and _room(main).arena.doors_locked
+			all_ok = all_ok and audit.call(here) and _content_is_valid(here)
+			locked_ok = locked_ok and here.live_monster_count() > 0 and here.arena.doors_locked
+			if here.plan != null and here.plan.kind == RoomDef.Kind.ELITE:
+				elites += 1
 		if c == d.layout.boss_cell:
-			boss_rooms = _ids_of(_room(main)).count(real.boss)
+			boss_rooms = _ids_of(here).count(real.boss)
 		_pacify(main)
-	_check(all_ok and boss_rooms == 1, "SPAWN ROOMS: in a dungeon from the real config every room holds exactly its configured monsters, in their configured numbers")
-	_check(locked_ok, "SPAWN ROOMS: every room past the start has at least one monster, so its doors start locked")
+	_check(all_ok and boss_rooms == 1 and elites == real.elite_rooms and events == real.event_rooms,
+		"SPAWN ROOMS: in a dungeon from the real config every room holds exactly its configured monsters, in their configured numbers (elite rooms their elite spawns, %d of them; %d empty event rooms)" % [elites, events])
+	_check(locked_ok, "SPAWN ROOMS: every room past the start (event rooms excepted) has at least one monster, so its doors start locked")
 
 	# 没有地牢定义的地牢(单独测试布局的时候): 房间里不刷怪
 	d.def = null

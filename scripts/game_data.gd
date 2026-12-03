@@ -56,25 +56,31 @@ class SpawnDef:
 		return rng.randi_range(count_min, count_max)
 
 ## 一个地牢: 推荐等级, 房间数和网格大小, 刷什么怪。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
+## 网格是按单元算的(一个单元 = 一屏, 见 DungeonLayout.UNIT): 房间占 1 ~ 9 个单元, 网格要比房间数大不少
 class DungeonDef:
 	var id := ""
 	var display_name := ""
 	## 推荐等级 = 第一档难度里怪物的等级; 更高的难度再加几级(见 monster_level)
 	var level := 1
 	var room_count := 9
-	var grid_size := Vector2i(5, 5)
+	var grid_size := Vector2i(8, 6)
 	## 世界地图的面板里的一句说明(可以不写)
 	var desc := ""
 	## 世界地图上的标记相对所属区域中心的偏移(像素)
 	var at := Vector2.ZERO
 	## 普通房间刷的怪(见 SpawnDef); 至少一种
 	var monsters: Array[SpawnDef] = []
+	## 精英房刷的怪; 不配的地牢精英房按普通房间刷
+	var elites: Array[SpawnDef] = []
+	## 几个精英房 / 奇遇房(不含起点房和 Boss 房; 超出能放的个数时有多少放多少)
+	var elite_rooms := 0
+	var event_rooms := 0
 	## Boss 房的 Boss(怪物表里的 id)
 	var boss := ""
 	## Boss 房里跟着 Boss 的怪
 	var boss_minions: Array[SpawnDef] = []
 
-	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(5, 5)) -> void:
+	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(8, 6)) -> void:
 		id = p_id
 		display_name = p_name
 		level = p_level
@@ -84,8 +90,20 @@ class DungeonDef:
 	## 普通房间在 depth 这么深时刷哪些怪: from 够深的每种怪各掷一次自己的数量。
 	## 返回怪物 id 的列表(同一种怪出几只就有几个), 顺序 = 配置里的顺序
 	func roll_room(depth: float, rng: RandomNumberGenerator) -> Array[String]:
+		return _roll(monsters, depth, rng)
+
+	## 精英房刷哪些怪(规则同普通房间): 配了 elites 按它掷, 没配的地牢按普通房间刷
+	func roll_elite_room(depth: float, rng: RandomNumberGenerator) -> Array[String]:
+		return _roll(elites, depth, rng) if not elites.is_empty() else roll_room(depth, rng)
+
+	## 奇遇房刷哪些怪: 现在什么都不刷(里面放什么事件以后再做), 留个口子
+	func roll_event_room(_rng: RandomNumberGenerator) -> Array[String]:
+		return []
+
+	## spawns 里 from 够深的每种怪各掷一次自己的数量, 拼成怪物 id 的列表
+	static func _roll(spawns: Array[SpawnDef], depth: float, rng: RandomNumberGenerator) -> Array[String]:
 		var result: Array[String] = []
-		for s in monsters:
+		for s in spawns:
 			if s.appears_at(depth):
 				for i in s.roll(rng):
 					result.append(s.id)

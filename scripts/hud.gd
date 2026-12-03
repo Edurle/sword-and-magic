@@ -72,8 +72,10 @@ func _process(_delta: float) -> void:
 	_set_label("toggles", I18n.f("Debug draw %s", [I18n.t("ON") if battle.debug_draw else I18n.t("OFF")]))
 	if dungeon.layout != null and dungeon.room != null:
 		_set_label("room", I18n.f("Room  (%d, %d)      seed  %d", [dungeon.cell.x, dungeon.cell.y, dungeon.layout.rng_seed]))
+		var plan := dungeon.room.plan
+		_set_label("kind", I18n.f("%d x %d      %s", [plan.size.x, plan.size.y, plan.kind_name()]) if plan != null else "")
 		_set_label("explored", I18n.f("Explored  %d / %d", [dungeon.visited.size(), dungeon.layout.room_count()]))
-		_set_label("monsters", I18n.f("Monsters  %d      doors  %s", [dungeon.room.live_monster_count(), I18n.t("OPEN") if dungeon.cleared.has(dungeon.cell) else I18n.t("LOCKED")]))
+		_set_label("monsters", I18n.f("Monsters  %d      doors  %s", [dungeon.room.live_monster_count(), I18n.t("OPEN") if not dungeon.room.arena.doors_locked else I18n.t("LOCKED")]))
 
 func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
@@ -271,6 +273,8 @@ func _build_status() -> void:
 	map_box.add_child(_minimap)
 	right.add_child(map_box)
 	_label(right, "room", "", Color("ffd96a"))
+	# 当前房间的大小(几个单元)和类型
+	_label(right, "kind", "")
 	_label(right, "explored", "")
 	_label(right, "monsters", "")
 

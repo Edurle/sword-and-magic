@@ -10,7 +10,7 @@ script = ExtResource("1_room")
 position = Vector2(64, 336)
 script = ExtResource("2_arena")
 size = Vector2(1152, 256)
-lane_mode = 0
+lane_mode = 1
 lane_count = 8
 lane_height = 32.0
 

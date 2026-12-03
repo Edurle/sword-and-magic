@@ -107,3 +107,9 @@ Combo      J x%d: the last hit knocks down,连击      连按 J 共 %d 段: 最�
 "Command    tap a direction, then %s: casts the skill with that command","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能"
 Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo),移动      WASD / 方向键        跳跃  空格        攻击  J  (连按 %d 下 = 连击)
 Travel     street's edge  ->  next district        back-wall gates  ->  that region's map,移动     街道的边缘  ->  去下一个街区        后墙脚下的门  ->  通向的区域(大地图)
+%d x %d      %s,%d x %d      %s
+NORMAL,普通
+START,起点
+ELITE,精英
+EVENT,奇遇
+BOSS,BOSS

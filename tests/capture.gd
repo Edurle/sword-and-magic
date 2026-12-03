@@ -7,7 +7,8 @@ extends Node
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
 ## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
-## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
+## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
+## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
@@ -21,7 +22,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 17b / 17c / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 15b / 17b / 17c / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -82,6 +83,25 @@ func _enter_dungeon(main: Node2D, def: GameData.DungeonDef, layout: DungeonLayou
 	await _game(main).enter_dungeon(def, layout)
 	await _settle(main)
 	return _dungeon(main)
+
+## 按地牢的定义生成布局(固定种子): 房间数 / 网格 / 精英房和奇遇房的个数都读配置
+func _layout(def: GameData.DungeonDef) -> DungeonLayout:
+	return DungeonLayout.generate(def.room_count, def.grid_size, SEED, def.elite_rooms, def.event_rooms)
+
+## 从起点房沿着门走, 碰到的第一个普通房间(有怪物的)。起点房旁边可能就是奇遇房(里面没有怪), 不能直接拿隔壁
+func _monster_room(d: Dungeon) -> Vector2i:
+	var first := d.layout.start_cell
+	var queue: Array[Vector2i] = [first]
+	var seen := {first: true}
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_front()
+		if d.layout.room(c).kind == RoomDef.Kind.NORMAL:
+			return c
+		for n in d.layout.neighbors(c):
+			if not seen.has(n):
+				seen[n] = true
+				queue.append(n)
+	return first
 
 ## 单房间布局(没有门), 用来拍碰撞规则的场景。
 ## 单房间里起点就是 Boss 房, 一进来就会弹出通关横幅, 这里把它收掉。
@@ -357,15 +377,15 @@ func _run() -> void:
 
 	# 11. 地城起点房: 四周有门(都开着), 右上角是小地图
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	await _step(6)
 	await _shot("11_dungeon_overview")
 	await _drop(main)
 
 	# 12~13. 有怪物的房间: 门上锁(红色栅栏 + 锁), 怪物朝玩家过来
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
-	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	d.jump_to(_monster_room(d))
 	await _step(70)
 	main.get_node("Battle").debug_draw = false
 	await _shot("12_locked_room_clean")
@@ -374,9 +394,42 @@ func _run() -> void:
 	await _shot("13_locked_room_debug")
 	await _drop(main)
 
+	# 11b~11d. 大小不一的房间: 最大的那个房间里镜头跟着人走(清版 / 调试绘制, 调试图里看得出格数按房间深度变多),
+	# 走过几个房间之后的小地图(一格一个房间, 精英房 E / 奇遇房 !), HUD 上写着房间的大小和类型
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	var biggest := d.layout.start_cell
+	for c in d.layout.cells:
+		if d.layout.room(c).units() > d.layout.room(biggest).units():
+			biggest = c
+	d.jump_to(biggest)
+	await _step(70)
+	_pacify(main)
+	# 人物站到房间靠前、靠右的地方: 镜头跟过来, 停在房间的边上
+	var ground: Rect2 = d.room.arena.ground_rect()
+	player.global_position = ground.position + Vector2(ground.size.x - 200.0, ground.size.y - 60.0)
+	battle.debug_draw = false
+	await _step(4)
+	await _shot("11b_big_room")
+	battle.debug_draw = true
+	await _step(1)
+	await _shot("11c_big_room_debug")
+	# 小地图: 每个房间都去过一遍, 再回到起点房
+	for c in d.layout.cells:
+		d.jump_to(c)
+		await _step(2)
+	d.jump_to(d.layout.start_cell)
+	battle.debug_draw = false
+	await _step(4)
+	await _shot("11d_minimap_explored")
+	await _drop(main)
+
 	# 14. 切换房间途中: 镜头朝行进方向滑动, 两个房间各占半屏
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	game = _game(main)
 	player = game.player
 	var start := d.layout.start_cell
@@ -399,10 +452,16 @@ func _run() -> void:
 
 	# 15. Boss 房
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	d.jump_to(d.layout.boss_cell)
 	await _step(40)
 	await _shot("15_boss_room")
+	# Boss 房 3 x 2(3840 x 1440), 一屏看不全: 镜头缩到一半, 人物站在房间正中
+	d.camera.zoom = Vector2(0.5, 0.5)
+	_game(main).player.global_position = d.room.center
+	await _step(4)
+	await _shot("15b_boss_room_whole")
+	d.camera.zoom = Vector2.ONE
 	# 16. 通关: 清空 Boss 房
 	_kill_all(main)
 	await _step(50)
@@ -562,8 +621,8 @@ func _run() -> void:
 	# 28. 地城里关着物品栏: 左下是命中规则说明, 正中是快捷栏
 	# 29. 地城里开着物品栏: 和左上角的说明面板、底部的说明和快捷栏互不遮挡(游戏不停, 怪照常过来)
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
-	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	d.jump_to(_monster_room(d))
 	await _step(70)
 	main.get_node("Battle").debug_draw = false
 	await _shot("28_dungeon_quick_bar")
@@ -582,8 +641,8 @@ func _run() -> void:
 	game = _game(main)
 	player = game.player
 	battle = main.get_node("Battle")
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
-	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	d.jump_to(_monster_room(d))
 	await _step(70)
 	_pacify(main)
 	battle.debug_draw = false
@@ -601,7 +660,7 @@ func _run() -> void:
 	# 32. Boss 房清场: 史诗 / 传说掉落物脚下的光柱(DNF 的"闪光")
 	main = await _spawn()
 	battle = main.get_node("Battle")
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	d.jump_to(d.layout.boss_cell)
 	await _step(40)
 	_pacify(main)
@@ -661,7 +720,7 @@ func _run() -> void:
 	# 36. 地牢里等级 30、SP 很多: 技能树里学了的亮着(右下角写等级和 + / −)、能学的闪、前置没到的是 "?";
 	#     鼠标停在剑术大师上(前置剑刃风暴 5 级到了是灰的, 专注没学标红)。物品栏窗口也开着: 两个窗口互不遮挡
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	game = _game(main)
 	player = game.player
 	battle = main.get_node("Battle")
@@ -810,7 +869,7 @@ func _run() -> void:
 	# 42. 地牢里三个窗口同时开着: 技能窗口(左, 同 36)、人物属性窗口(中: 30 级, 四维按等级长了, 穿着带四维的装备, 狂暴开着 -> 防御一行的负数是红的)、
 	#      物品栏(右); 互不遮挡。鼠标停在剑术大师上(提示框盖在最上面)
 	main = await _spawn()
-	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	game = _game(main)
 	player = game.player
 	battle = main.get_node("Battle")
@@ -914,7 +973,7 @@ func _run() -> void:
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
-	await game.enter_dungeon(WorldDB.dungeon("tower_summit"), DungeonLayout.generate(16, Vector2i(7, 6), SEED), WorldDB.difficulty(3))
+	await game.enter_dungeon(WorldDB.dungeon("tower_summit"), _layout(WorldDB.dungeon("tower_summit")), WorldDB.difficulty(3))
 	await _settle(main)
 	d = _dungeon(main)
 	d.jump_to(d.layout.boss_cell)
@@ -961,7 +1020,7 @@ func _capture_zh() -> void:
 	# 51. 地牢: 左上的说明、右上的状态面板(分格 / 命中统计 / 小地图)、左下的命中规则
 	main = await _spawn()
 	battle = main.get_node("Battle")
-	await _enter_dungeon(main, WorldDB.dungeon("forest_trail"), DungeonLayout.generate(6, Vector2i(4, 3), SEED))
+	await _enter_dungeon(main, WorldDB.dungeon("forest_trail"), _layout(WorldDB.dungeon("forest_trail")))
 	battle.debug_draw = false
 	await _step(4)
 	await _shot("51_zh_dungeon")

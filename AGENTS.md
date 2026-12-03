@@ -9,7 +9,7 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 
 - `data/*.json` 里现有的条目和占位美术都是为了验证功能放的**测试数据**，不是正式内容：不要花时间去起名、写描述、调平衡或扩充数量。
 - 为了验证功能对不对，可以加测试用的物品 / 技能 / 怪物，够用就行。现有的条目被测试和截图脚本按 id 引用（如 `swift_boots`、`basic_mastery`、`ogre_boss`），不要随手改名或删除。
-- 加一种测试怪物只要在怪物表 `data/monsters.json` 里加一行；画面可以复用 `slime.tscn` / `ogre.tscn`（不写 `scene` 时用 `res://scenes/<id>.tscn`），数值都写在表里，场景只有画面。它在哪个地牢出现，改 `world.json` 里那个地牢的 `monsters` / `boss`。掉落 / 经验在 `drops.json` / `character.json` 里加表，再用 `drop_table` / `exp_table` 指过去（不配就不掉东西、不给经验）。生成怪物走 `MonsterDB.spawn(id)`，不要直接实例化场景。
+- 加一种测试怪物只要在怪物表 `data/monsters.json` 里加一行；画面可以复用 `slime.tscn` / `ogre.tscn`（不写 `scene` 时用 `res://scenes/<id>.tscn`），数值都写在表里，场景只有画面。它在哪个地牢出现，改 `world.json` 里那个地牢的 `monsters` / `elites` / `boss`。掉落 / 经验在 `drops.json` / `character.json` 里加表，再用 `drop_table` / `exp_table` 指过去（不配就不掉东西、不给经验）。生成怪物走 `MonsterDB.spawn(id)`，不要直接实例化场景。
 - 画面都是临时的：角色和怪物以后要接入 **Spine 骨骼动画**，场景物品、背景、UI 等以后要换成**图片**。所以现在不要打磨程序画出来的占位画面（`arena.gd` / `prop.gd` 的 `_draw`、`UiKit` 的面板）。碰撞和规则不要依赖画面是怎么画的——包围盒走 `BoundsProvider` 就是为了换成 Spine 时不用动规则——但也不用提前做接入。
 
 ## 命令
@@ -20,10 +20,11 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 # 跑游戏
 godot --path .
 
-# 全部测试（自研测试，没有 GUT / gdUnit；约 5 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
+# 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 57 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；17b / 17c / 37b / 38b 是后加的，跟在编号相近的那张后面）
+# 截图（需要显示环境）：按编号输出 61 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
+# 11b / 11c / 11d / 15b / 17b / 17c / 37b / 38b 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -38,7 +39,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-03）：758 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-04）：805 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -56,7 +57,8 @@ godot --headless --path . --import
 
 - `Main`（`main.gd`）只做连线：把 Game / Player 的信号接到飘字（`FloatingText`）和特效（`SlashFx` / `RingFx`），都生成到 `FX` 层。
 - `Game` 拥有玩家、镜头和当前地点 `place`，是流程中心（城镇 ⇄ 大地图 ⇄ 地牢、通关记录 `cleared`、难度解锁 `is_unlocked`）。切换地点 = 渐隐 → `_swap()` → 渐显，期间 `transitioning = true` 并锁输入。
-- `Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 是同构的两套：一个房间 / 街区正好一屏（1280×720），按格子摆在 `cell * SIZE`，镜头滑动切换。里面都有 `Arena`（地面、分格、门，`@tool`）和 `World`（障碍、怪物、玩家，按 Y 排序）。
+- `Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 是同构的两套：按格子摆在 `cell * SIZE`。城镇的一个街区正好一屏（1280×720）；**地牢的一个房间占整数个单元（一个单元 = 一屏，`DungeonLayout.UNIT`），1 ~ 9 个、每边最多 3 个、都是矩形**：几个单元合并成一块地面，拆掉中间的墙（四周的留白不变、格高 32 px 不变），所以房间有大有小。镜头在大房间里跟着人物走、夹在房间的范围里（`Dungeon.camera_target`），一屏大的房间就是固定在正中；换房间时镜头滑过去。里面都有 `Arena`（地面、分格、门，`@tool`）和 `World`（障碍、怪物、玩家，按 Y 排序）。
+- 门：两个房间**共着一条单元边**就在那段公共边的正中间开一扇门，**落在两边的地面上**（左右门在地面纵深的中段，一排单元里是 y = 464），所以大房间的一条边上可以有好几扇门，通向不同的房间。`Arena` 按 `door_centers`（方向 → 各扇门的世界坐标）记，查询都带"第几扇 / 离哪个坐标最近"（`door_center / door_range / door_passes / clamp_to_range / door_arrival`），只带方向的旧用法 = 第一扇（城镇不受影响）。
 - 玩家和镜头全局唯一，进地点时被 reparent 进那个地点的 `World`。
 
 **战斗**：不用 Godot 物理引擎，规则全在 `BattleSpace`。命中 = 同一分格 且 判定框与目标包围盒相交；只有地形（`Obstacle`）卡脚底 `footprint`，实体之间不卡位。`Entity` 是 Player / Monster 的基类：节点原点 = 脚底，`Visual` 按离地高度 `height` 上移，包围盒由 `BoundsProvider` 提供。
@@ -74,7 +76,9 @@ godot --headless --path . --import
 - `ItemDB` / `SkillDB` / `DropDB` / `CharacterDB` / `MonsterDB` / `WorldDB`：读 `data/*.json`。公开的查询函数都先 `ensure_loaded()`（懒加载）；下划线开头的 `_find_*` 只查已读入的数据。校验时的依赖方向是 `WorldDB → MonsterDB → DropDB / CharacterDB → ItemDB`，没有环。
 - `I18n`：多语言，也是 static。**英文原文就是翻译键**：`I18n.t("...")` 翻译一句，`I18n.f("... %d", [...])` 翻译带占位符的句子再填数；配置里的 `name` / `desc` 显示时过一遍 `I18n.t`。查找靠引擎的 `TranslationServer`（翻译资源登记在 `project.godot` 的 `[internationalization]`）。开局语言 = 上次选的 → 系统语言里最接近的 → 英文；F2 轮换，记进 `user://settings.cfg`。
 - `GameData`：Def 数据类（`MapDef` / `PlaceDef` / `DungeonDef` / `SpawnDef` / `DifficultyDef` / `AreaDef`）和城镇布局 `_build_town()`——这是唯一还写在 GDScript 里的"配置"。
-- `DungeonLayout`：房间布局的生成，纯数据。`Room` 按地牢定义掷出怪物组成（`DungeonDef.roll_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。
+- `DungeonLayout`：房间布局，纯数据。单元网格上的一组矩形房间（`RoomDef`：左上角的格子是它的 **id**，`cells` 里存的就是 id；`size` 几个单元；`kind` 普通房 / 起点房 / 精英房 / 奇遇房 / Boss 房）和它们之间的门（`Door`：`from` / `to` / `dir` / `at`，`at` 是沿墙方向的**单元坐标、按网格算**）。门由 `_link()` 按房间占的单元自动算出来。
+  生成（`generate(房间数, 网格, 种子, 精英房数, 奇遇房数)`）：起点房（1 格）贴着网格随机一条边，Boss 房（3 x 2）的位置留在对面那条边上；别的房间从起点房往 Boss 那边长（必须挨着已有的房间，所以一定连通；形状 9 种里随机挑，放不下换小的；奇遇房 1 格），起点房只许一个房间挨着它，留给 Boss 房的位置只许最后一个名额的房间挨着——两头都是尽头，从起点走过去 Boss 房是最后才到的。实在长不到就换种子重来，再不行退回 `_grow_free`（`fell_back == true`，只有网格太小 / 太挤才会）。城镇的街区也用它（`from_cells`，每个格子一个 1 x 1 的房间）。
+- `Room` 按地牢定义和房间类型掷出怪物组成（`DungeonDef.roll_room` / `roll_elite_room` / `roll_event_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。精英房刷 `elites`（没配的地牢按普通房间刷），奇遇房不刷怪、门不上锁（里面放什么事件以后再做）；没刷怪的房间门从一开始就是开的。
 
 **状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
 
@@ -89,7 +93,9 @@ godot --headless --path . --import
 | 技能的指令（搓招） | `skills.json` 里那个技能的 `command`（`"↓→+attack"`：方向键 1 ~ 4 个 + `attack` / `jump` / `skill_N`）；相邻两步的时限在 `commands.window` |
 | 普通攻击连击 | `skills.json` 的 `basic`：`ground` 是地面的几段（每段的动画 / 时长 / 判定 / 伤害 / `cancel_from`），`air` 是空中攻击，`combo_hold` 是播完后多久之内还能接着连 |
 | 怪物 | `data/monsters.json` 的 `monsters`，画面场景默认 `res://scenes/<id>.tscn` |
-| 某个地牢刷什么怪 | `data/world.json` 里那个地牢的 `monsters`（每种几只、从多深起）、`boss`、`boss_minions` |
+| 某个地牢刷什么怪 | `data/world.json` 里那个地牢的 `monsters`（每种几只、从多深起）、`elites`（精英房，可不配）、`boss`、`boss_minions` |
+| 精英房 / 奇遇房的个数 | 那个地牢的 `elite_rooms` / `event_rooms`（不写 0；两个加起来不能超过 `rooms - 2`） |
+| 地牢的网格 | 那个地牢的 `grid`，**按单元算**（一个单元 = 一屏，不写 8 x 6）；房间占 1 ~ 9 个单元，网格要比房间数大不少 |
 | 掉落 / 经验 | `data/drops.json` / `data/character.json`，由怪物表里的 `drop_table` / `exp_table` 指过去 |
 | 地牢 | `data/world.json` 里所属区域的 `dungeons` |
 | 区域 | `world.json` 的 `regions`，再到 `GameData._build_town()` 给它一扇门 |
@@ -131,8 +137,14 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **中文靠系统字体回退**：默认字体没有汉字，引擎会自动找系统里的中文字体；没装 CJK 字体的机器上中文会是方块（正式 UI 时再打包一款字体）。
 - **测试和截图脚本开头把语言定成英文**，存档换成它们自己的文件：断言都是英文，不能跟着系统语言或上次玩时选的语言变，也不能动玩家真正的 `user://settings.cfg`。
 - `TranslationServer.compare_locales` 是**分数越高越像**（10 = 一样，0 = 完全不像），别写反。
+- **门的位置按网格坐标记**（`DungeonLayout.Door.at`，单元坐标，可以是负的 / 小数）：两个房间的左上角不在同一行 / 同一列时，按各自的原点算会对不齐。`Room.door_along(door)` 换算成世界坐标；左右门要落在地面上（一排单元里后墙 336、前立面 128，所以是 y = 464），不是单元的正中。
+- **`Arena` 的分格在 `room.tscn` 里是"按固定格高"（32 px）**，别改回固定格数：房间的纵深不一样了，一屏的房间两种方式结果相同。
+- 生成布局的网格要够大（9 个房间大约要 8 x 6）。网格太小时生成器会退回 `_grow_free`，那时的起点房 / Boss 房不一定只有一扇门（`fell_back == true`），测试里别拿它当正常样本；房间很少（3 个）的地城在正常大小的网格里也常常退回去。
+- 测试里 `_at(main, p)` 和 `_walk_into_door(main, 方向, p)` 在地牢里给的是**世界坐标**（地牢节点在原点），只有当前房间在原点时才等于房间内坐标；别的房间里的位置要自己加上 `room.position`。
+- 把人物直接挪到房间外面（不在任何门洞里）**不会换房间**（`Dungeon._travel` 要求人在那扇门的门洞范围内）：写镜头测试时把人物挪在地面范围之内，不然会误触换房间、后面的步骤全乱。
+- 打死、`queue_free()` 掉的怪物还在 `Room.monsters` 里：遍历时先 `is_instance_valid`。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~9 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~10 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

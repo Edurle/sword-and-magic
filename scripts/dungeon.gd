@@ -1,11 +1,12 @@
 class_name Dungeon
 extends Node2D
 ## 地城: 随机生成连通的房间布局, 管理当前房间、门、房间切换和镜头。
-## 一个房间正好一屏, 按格子坐标排在世界里(左上角 = cell * ROOM_SIZE), 镜头在房间之间滑动切换。
+## 房间占整数个单元(一个单元 = 一屏), 按单元格子排在世界里(左上角 = cell * ROOM_SIZE); 房间有大有小,
+## 镜头在大房间里跟着人物走, 换房间时滑过去。布局见 DungeonLayout。
 ##
 ## 规则(和 DNF 一样):
-##   - 房间里刷了怪时四扇门上锁, 清空后开门
-##   - 走进门洞(脚底越过地面边缘 Arena.door_trigger)后切换到相邻的房间, 玩家出现在对面的门里
+##   - 房间里刷了怪时门上锁, 清空后开门
+##   - 走进门洞(脚底越过地面边缘 Arena.door_trigger)后切换到门那边的房间, 玩家出现在对面那扇门的门里
 ##   - 清空过的房间再进去保持清空; 清空 Boss 房 = 通关
 ##
 ## 玩家节点由 Game 指定(这个地牢进入场景树之前), 进房间时会被挪进房间的 World 里(参与 Y 排序)。
@@ -15,12 +16,15 @@ signal room_entered(cell: Vector2i, room: Room)
 signal room_cleared(cell: Vector2i, room: Room)
 signal dungeon_cleared
 
-## 一个房间在世界里占的大小(= 视口大小)
-const ROOM_SIZE := Vector2(1280, 720)
+## 一个单元(一屏)在世界上占的大小(= 视口大小)
+const ROOM_SIZE := DungeonLayout.UNIT
 
 @export_range(1, 64, 1) var room_count := 9
-## 房间可能出现的网格范围(格子数 x, y)
-@export var grid_size := Vector2i(5, 5)
+## 网格范围(单元数 x, y)。房间占 1 ~ 9 个单元, 所以要比房间数大不少
+@export var grid_size := Vector2i(8, 6)
+## 几个精英房 / 几个奇遇房(不含起点房和 Boss 房)
+@export_range(0, 64, 1) var elite_rooms := 0
+@export_range(0, 64, 1) var event_rooms := 0
 ## 布局种子: 0 = 每次随机; 固定值可以复现同一个地城
 @export var rng_seed := 0
 ## 镜头在两个房间之间滑动的时间(秒)
@@ -41,7 +45,7 @@ var initial_layout: DungeonLayout = null
 var layout: DungeonLayout
 ## 当前房间(切换过程中已经指向新房间)
 var room: Room = null
-## 当前所在的格子
+## 当前所在的房间的 id(左上角的单元格子)
 var cell := Vector2i.ZERO
 ## 走过的房间 Vector2i -> true
 var visited: Dictionary = {}
@@ -59,11 +63,14 @@ var _run_id := 0
 
 func _ready() -> void:
 	camera.make_current()
-	build(initial_layout if initial_layout != null else DungeonLayout.generate(room_count, grid_size, rng_seed if rng_seed != 0 else randi()))
+	var seed_value := rng_seed if rng_seed != 0 else randi()
+	build(initial_layout if initial_layout != null else DungeonLayout.generate(room_count, grid_size, seed_value, elite_rooms, event_rooms))
 
 func _physics_process(_delta: float) -> void:
 	if room == null or transitioning:
 		return
+	# 镜头跟着人物, 画面不出房间(一屏大的房间 = 固定在房间正中)
+	camera.global_position = camera_target(room.frame(), player.global_position)
 	# 房间清空 -> 开门
 	if not cleared.has(cell) and room.live_monster_count() == 0:
 		_clear_room()
@@ -71,6 +78,16 @@ func _physics_process(_delta: float) -> void:
 	var dir := _exit_dir()
 	if dir >= 0:
 		_travel(dir)
+
+## 镜头该对准的位置: 跟着 focus(人物的脚底), 但一屏的画面(ROOM_SIZE)不出 frame(房间占的那一块)。
+## frame 某一边不到一屏时, 那一边就取正中
+static func camera_target(frame: Rect2, focus: Vector2) -> Vector2:
+	var half := ROOM_SIZE * 0.5
+	var low := frame.position + half
+	var high := frame.end - half
+	return Vector2(
+		clampf(focus.x, low.x, high.x) if high.x > low.x else frame.get_center().x,
+		clampf(focus.y, low.y, high.y) if high.y > low.y else frame.get_center().y)
 
 ## 按布局重新开始: 释放旧房间, 把玩家放进起点房。地上没捡的东西一并清掉(和 DNF 一样, 重来一次就没了)。
 ## 可以传 DungeonLayout.generate(...) 的结果, 也可以传 from_cells(...) 手工摆的布局。
@@ -90,25 +107,27 @@ func build(p_layout: DungeonLayout) -> void:
 	visited[cell] = true
 	room = _build_room(cell)
 	_place_player(room, room.center)
-	camera.global_position = room.position + ROOM_SIZE * 0.5
+	camera.global_position = camera_target(room.frame(), room.center)
 	print("dungeon layout (seed %d):\n%s" % [layout.rng_seed, layout.to_ascii()])
 	room_entered.emit(cell, room)
 
-## 直接跳到某个房间(调试 / 截图 / 测试用): 镜头不滑动, 玩家站在这个房间第一扇门的落点上
-func jump_to(c: Vector2i) -> void:
-	if room == null or transitioning or c == cell or not layout.has_cell(c):
+## 直接跳到某个房间(调试 / 截图 / 测试用): 镜头不滑动, 玩家站在这个房间第一扇门的落点上。
+## unit = 这个房间里的任何一个单元格子
+func jump_to(unit: Vector2i) -> void:
+	var target := layout.room_at(unit) if layout != null else null
+	if room == null or transitioning or target == null or target.cell == cell:
 		return
+	var c := target.cell
 	var old := room
 	cell = c
 	visited[c] = true
 	room = _build_room(c)
 	var arrival := room.center
-	for dir: int in DungeonLayout.DIRS:
-		if layout.has_door(c, dir):
-			arrival = room.arena.door_arrival(dir)
-			break
+	var doors := layout.doors_from(c)
+	if not doors.is_empty():
+		arrival = room.arena.door_arrival(doors[0].dir, room.door_along(doors[0]))
 	_place_player(room, arrival)
-	camera.global_position = room.position + ROOM_SIZE * 0.5
+	camera.global_position = camera_target(room.frame(), arrival)
 	_stash(old)
 	old.queue_free()
 	room_entered.emit(cell, room)
@@ -121,25 +140,35 @@ func _exit_dir() -> int:
 func _travel(dir: int) -> void:
 	if transitioning or not room.arena.door_open(dir):
 		return
+	# 玩家在门洞里偏离门中心的距离带过去, 这边从哪扇门进去, 那边就从对面那扇门出来。
+	# 布局里的门按网格坐标记, 所以先把人物的位置换算成网格坐标, 再找离它最近的那扇
+	var horizontal := DungeonLayout.is_horizontal(dir)
+	var across := player.global_position.y if horizontal else player.global_position.x
+	var origin := room.global_position - Vector2(cell) * ROOM_SIZE   # 网格原点在世界里的位置
+	var at := (across - (origin.y if horizontal else origin.x)) / (ROOM_SIZE.y if horizontal else ROOM_SIZE.x)
+	var door := layout.door_through(cell, dir, at)
+	if door == null:
+		return   # 这个方向上没有门(人物走不走出去, 到不了这里)
+	var along := room.door_along(door)
+	if absf(across - along) > room.arena.door_span * 0.5:
+		return   # 人不在那扇门的门洞里(只是位置被挪到了房间外面): 不算从门里走出来
 	transitioning = true
 	player.input_locked = true
 	var run := _run_id
-	var arena := room.arena
-	# 玩家在门洞里偏离门中心的距离带过去, 这边从哪条缝进去, 那边就从哪条缝出来
-	var across := player.global_position.y if DungeonLayout.is_horizontal(dir) else player.global_position.x
-	var offset := across - arena.door_center(dir)
+	var offset := across - along
 	var old := room
-	cell = layout.step(cell, dir)
+	cell = door.to
 	visited[cell] = true
 	room = _build_room(cell)
-	var arrival := room.arena.door_arrival(DungeonLayout.opposite(dir))
-	if DungeonLayout.is_horizontal(dir):
+	# 两边的门开在同一段公共边的正中间, 沿墙的位置一样: 对面离 along 最近的那扇就是
+	var arrival := room.arena.door_arrival(DungeonLayout.opposite(dir), along)
+	if horizontal:
 		arrival.y += offset
 		player.facing = -1 if dir == DungeonLayout.Dir.LEFT else 1
 	else:
 		arrival.x += offset
 	_place_player(room, arrival)
-	await _slide_to(room.position)
+	await _slide_to(camera_target(room.frame(), arrival))
 	if run != _run_id:
 		return   # 滑动途中重新生成了布局
 	_stash(old)
@@ -148,9 +177,8 @@ func _travel(dir: int) -> void:
 	player.input_locked = false
 	room_entered.emit(cell, room)
 
-## 镜头从当前位置滑到 origin 处的房间
-func _slide_to(origin: Vector2) -> void:
-	var target := origin + ROOM_SIZE * 0.5
+## 镜头从当前位置滑到 target
+func _slide_to(target: Vector2) -> void:
 	if slide_time <= 0.0:
 		camera.global_position = target
 		return

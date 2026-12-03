@@ -11,13 +11,15 @@ extends Node2D
 ##
 ## 本节点的 position = 地面区域左上角, size = (宽度, 纵深)。不要对它做旋转 / 缩放。
 ##
-## 门: 四个方向各有一个门洞, 开在墙的正中, 宽 door_span。有门且没上锁时, 玩家可以走进门洞
-## (脚底最多越过地面边缘 door_recess), 越过 door_trigger 之后由 exit_dir() 报告出来:
+## 门: 每个方向可以有一到几扇门洞, 宽 door_span。默认一个方向一扇, 开在墙的正中; 地牢的大房间一条边上
+## 可以有好几扇, 各开在一段公共边的正中(door_centers, 由 Room 按布局设置)。
+## 有门且没上锁时, 玩家可以走进门洞(脚底最多越过地面边缘 door_recess), 越过 door_trigger 之后由 exit_dir() 报告出来:
 ## 地城里由 Dungeon 切换到相邻的房间, 城镇里由 PlaceMap 换到相邻的街区。
 ## 城镇的街区之间(街道通到屏幕边)用的是开放的边缘(open_edges): 整条边都能走过去, 不画门洞, 只画一串指向外面的箭头。
 ##
 ## 放在 Room 里是地牢的石墙; 放在 Place 里(城镇的街区)是户外(outdoor): 后面画天空和远山, 不画分格线。
 ## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙。
+## 后墙 / 天空铺满 frame(这个房间在屏幕上占的整块区域): 占好几个单元的大房间也只在最里面那面画后墙。
 
 enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
 
@@ -82,6 +84,20 @@ const HILLS_BLEED := 64.0
 @export var open_edges: Array[int] = []:
 	set(value):
 		open_edges = value
+		queue_redraw()
+
+## 一条边上各扇门洞的中心(沿墙方向的世界坐标): 方向 -> Array[float](按位置排好)。
+## 某个方向不在这里 = 那个方向只有一扇门, 开在墙的正中(手工摆的场地 / 城镇的街区)。用 add_door() 设置
+var door_centers: Dictionary = {}:
+	set(value):
+		door_centers = value
+		queue_redraw()
+
+## 这块场地所在的房间在屏幕上占的整块区域(世界坐标): 后墙 / 天空 / 墙裙铺满它。
+## 空 = 一屏(父节点的原点 + 视口大小)。占好几个单元的大房间由 Room 设置
+var frame := Rect2():
+	set(value):
+		frame = value
 		queue_redraw()
 
 ## 门洞宽度(沿墙方向)
@@ -241,39 +257,88 @@ func is_open_edge(dir: int) -> bool:
 func door_open(dir: int) -> bool:
 	return has_door(dir) and not doors_locked
 
-## 门洞中心沿墙方向的世界坐标(左右门返回 y, 上下门返回 x)
-func door_center(dir: int) -> float:
+## 在 dir 这条边上放一扇门: doors 里加上这个方向。at = 门洞中心沿墙方向的世界坐标(左右门是 y, 上下门是 x),
+## 不传 = 开在墙的正中。同一条边上可以放好几扇(at 从小到大排好)
+func add_door(dir: int, at := INF) -> void:
+	if not doors.has(dir):
+		doors.append(dir)
+	if at == INF:
+		return
+	var list: Array = door_centers.get(dir, [])
+	list.append(at)
+	list.sort()
+	door_centers[dir] = list
+	queue_redraw()
+
+## 撤掉所有的门
+func clear_doors() -> void:
+	doors = []
+	door_centers = {}
+	queue_redraw()
+
+## 这条边上有几扇门
+func door_count(dir: int) -> int:
+	var list: Array = door_centers.get(dir, [])
+	if not list.is_empty():
+		return list.size()
+	return 1 if doors.has(dir) else 0
+
+## 门洞中心沿墙方向的世界坐标(左右门返回 y, 上下门返回 x)。index = 这条边上第几扇(按位置排), 不传 = 第一扇
+func door_center(dir: int, index := 0) -> float:
+	var list: Array = door_centers.get(dir, [])
+	if not list.is_empty():
+		return float(list[clampi(index, 0, list.size() - 1)])
 	var r := ground_rect()
 	if DungeonLayout.is_horizontal(dir):
 		return r.position.y + r.size.y * 0.5
 	return r.position.x + r.size.x * 0.5
 
-## 门洞范围(沿墙方向的世界坐标): x = 一端, y = 另一端。
+## dir 这条边上离 along(沿墙方向的世界坐标)最近的是第几扇门; 这条边上没有门返回 -1
+func door_index(dir: int, along: float) -> int:
+	var n := door_count(dir)
+	if n <= 0:
+		return -1
+	var best := 0
+	var best_d := INF
+	for i in n:
+		var d := absf(door_center(dir, i) - along)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+## 第 index 扇门洞的范围(沿墙方向的世界坐标): x = 一端, y = 另一端。
 ## 开放的边缘 = 整条边(地面从上沿到下沿 / 从左边到右边)
-func door_range(dir: int) -> Vector2:
+func door_range(dir: int, index := 0) -> Vector2:
 	if is_open_edge(dir):
 		var r := ground_rect()
 		if DungeonLayout.is_horizontal(dir):
 			return Vector2(r.position.y, r.end.y)
 		return Vector2(r.position.x, r.end.x)
-	return Vector2(door_center(dir) - door_span * 0.5, door_center(dir) + door_span * 0.5)
+	var c := door_center(dir, index)
+	return Vector2(c - door_span * 0.5, c + door_span * 0.5)
 
-## 把 coord(左右门用脚底的 y, 上下门用脚底的 x) 限制在门洞范围内, 两端各留 margin
+## 把 coord(左右门用脚底的 y, 上下门用脚底的 x) 限制在离它最近的那扇门洞的范围内, 两端各留 margin。
+## 一条边上有好几扇门时, 人贴在哪扇门旁边就被限制在那扇门里
 func clamp_to_range(dir: int, coord: float, margin: float) -> float:
-	var rg := door_range(dir)
+	var rg := door_range(dir, door_index(dir, coord))
 	return clampf(coord, rg.x + margin, rg.y - margin)
 
-## 脚底位置是否落在开着的门洞范围内(coord 同上), 两端各留出 margin(脚底占地区域的半宽)
+## 脚底位置是否落在某个开着的门洞范围内(coord 同上), 两端各留出 margin(脚底占地区域的半宽)
 func door_passes(dir: int, coord: float, margin: float) -> bool:
 	if not door_open(dir):
 		return false
-	var rg := door_range(dir)
-	return coord >= rg.x + margin and coord <= rg.y - margin
+	for i in door_count(dir):
+		var rg := door_range(dir, i)
+		if coord >= rg.x + margin and coord <= rg.y - margin:
+			return true
+	return false
 
-## 从 dir 方向的门走进房间后, 玩家站的位置(门内侧, 世界坐标)
-func door_arrival(dir: int) -> Vector2:
+## 从 dir 方向的门走进房间后, 玩家站的位置(门内侧, 世界坐标)。
+## across = 进门时沿墙方向的位置(左右门是 y, 上下门是 x): 从离它最近的那扇门进来; 不传 = 第一扇
+func door_arrival(dir: int, across := INF) -> Vector2:
 	var r := ground_rect()
-	var c := door_center(dir)
+	var c := door_center(dir, door_index(dir, across) if across != INF else 0)
 	match dir:
 		DungeonLayout.Dir.LEFT: return Vector2(r.position.x + door_arrive_inset, c)
 		DungeonLayout.Dir.RIGHT: return Vector2(r.end.x - door_arrive_inset, c)
@@ -295,10 +360,10 @@ func exit_dir(feet: Vector2) -> int:
 		return DungeonLayout.Dir.DOWN
 	return -1
 
-## 门洞区域(世界坐标): 从地面边缘向房间外凹进 door_recess, 宽 door_span。调试绘制用。
-func door_zone(dir: int) -> Rect2:
+## 第 index 扇门洞的区域(世界坐标): 从地面边缘向房间外凹进 door_recess, 宽 door_span。调试绘制用。
+func door_zone(dir: int, index := 0) -> Rect2:
 	var r := ground_rect()
-	var rg := door_range(dir)
+	var rg := door_range(dir, index)
 	match dir:
 		DungeonLayout.Dir.LEFT: return Rect2(r.position.x - door_recess, rg.x, door_recess, rg.y - rg.x)
 		DungeonLayout.Dir.RIGHT: return Rect2(r.end.x, rg.x, door_recess, rg.y - rg.x)
@@ -309,7 +374,10 @@ func door_zone(dir: int) -> Rect2:
 # ---------------------------------------------------------------- 绘制
 ## 这个房间在屏幕上覆盖的区域, 换算成本节点的局部坐标。
 ## 约定: 父节点(Room)的原点就是房间的左上角, 一个房间正好一屏; 没有父节点时按世界原点算。
+## frame 不空时按它来(占好几个单元的大房间)
 func _view_rect_local() -> Rect2:
+	if frame != Rect2():
+		return Rect2(frame.position - global_position, frame.size)
 	var origin := Vector2.ZERO
 	var parent := get_parent() as Node2D
 	if parent != null:
@@ -439,7 +507,8 @@ func _draw_doors() -> void:
 			if is_open_edge(dir):
 				_draw_open_edge(dir)
 			else:
-				_draw_door(dir)
+				for i in door_count(dir):
+					_draw_door(dir, i)
 		elif outdoor and DungeonLayout.is_horizontal(dir):
 			_draw_edge_wall(dir)
 
@@ -481,15 +550,15 @@ func _draw_edge_wall(dir: int) -> void:
 	draw_rect(Rect2(x, -edge_wall_rise, w, 5.0), body.lightened(0.25))
 	draw_rect(Rect2(x, -edge_wall_rise, w, h), body.darkened(0.45), false, 1.5)
 
-## 门洞中心(沿墙方向)换算到局部坐标: 左右门是 y, 上下门是 x
-func _door_center_local(dir: int) -> float:
+## 第 index 扇门洞的中心(沿墙方向)换算到局部坐标: 左右门是 y, 上下门是 x
+func _door_center_local(dir: int, index: int) -> float:
 	if DungeonLayout.is_horizontal(dir):
-		return door_center(dir) - global_position.y
-	return door_center(dir) - global_position.x
+		return door_center(dir, index) - global_position.y
+	return door_center(dir, index) - global_position.x
 
-func _draw_door(dir: int) -> void:
+func _draw_door(dir: int, index: int) -> void:
 	var half := door_span * 0.5
-	var c := _door_center_local(dir)
+	var c := _door_center_local(dir, index)
 	if dir == DungeonLayout.Dir.DOWN:
 		_draw_front_door(c, half)
 		return

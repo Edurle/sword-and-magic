@@ -2,18 +2,29 @@ class_name Room
 extends Node2D
 ## 一个房间: 地面(带门的 Arena) + 世界(地形障碍、怪物、玩家)。
 ## 由 Dungeon 按布局生成: 第一次进入时按种子随机摆放障碍和怪物, 清空后再进来就是空的。
-## 本节点的 position = 房间在屏幕上的左上角, 一个房间正好一屏; World 的原点就是房间原点。
+## 本节点的 position = 房间在屏幕上的左上角; World 的原点就是房间原点。
+##
+## 大小: 一个房间占 plan(RoomDef)那么多个单元, 一个单元 = 一屏(DungeonLayout.UNIT)。
+##   多个单元合并成一块地面, 中间的墙拆掉: 四周的留白和一屏的房间一样(左右 MARGIN_X、后墙 WALL_DEPTH、
+##   前立面 FRONT_DEPTH), 格高不变, 所以每深一个单元就多出一屏的格。
+## 门: 两个房间共一条单元边就在那段边的正中间开一扇门, 一条边上可以有好几扇(DungeonLayout._link)。
 ##
 ## 摆放规则:
 ##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
-##   - 障碍每块纵深 <= 56, 每个房间最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
+##   - 障碍每块纵深 <= 56, 每个单元最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
 ##   - 怪物按地牢的配置来(GameData.DungeonDef): 普通房间刷 monsters 里 from 够深的每种怪各 count 只,
-##     越靠近 Boss 房出场的怪越多; Boss 房刷 boss 和 boss_minions。
-##     哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物
+##     越靠近 Boss 房出场的怪越多; 精英房刷 elites(没配的地牢按普通房间刷); Boss 房刷 boss 和 boss_minions;
+##     奇遇房不刷怪(里面放什么事件以后再做)。哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
 
-## 每个房间最多几块障碍
+## 一个单元(一屏)的像素
+const UNIT := DungeonLayout.UNIT
+## 地面四周的留白(和 DungeonLayout 里的是同一组数: 门的位置按它算)
+const MARGIN_X := DungeonLayout.MARGIN_X
+const WALL_DEPTH := DungeonLayout.WALL_DEPTH
+const FRONT_DEPTH := DungeonLayout.FRONT_DEPTH
+## 每个单元最多几块障碍
 const MAX_OBSTACLES := 2
 ## 障碍 footprint 的纵深上限
 const MAX_BLOCK_DEPTH := 56.0
@@ -28,6 +39,8 @@ const DAMAGE_PER_LEVEL := 0.15
 
 var layout: DungeonLayout
 var cell := Vector2i.ZERO
+## 这个房间在布局里的定义(几个单元、什么类型), build() 的时候从布局里取
+var plan: RoomDef = null
 ## 怪物等级 = 地牢的推荐等级 + 难度加的几级, 由 Dungeon 在 build() 之前设置
 var level := 1
 ## 地牢的难度, 由 Dungeon 在 build() 之前设置; null = 只按等级加强, 不乘倍率
@@ -45,17 +58,39 @@ var center := Vector2.ZERO
 func build(p_layout: DungeonLayout, p_cell: Vector2i, content_seed: int, populate: bool) -> void:
 	layout = p_layout
 	cell = p_cell
+	plan = layout.room(cell)
+	var units := plan.size if plan != null else Vector2i.ONE
+	# 地面: 合并 units 个单元, 拆掉中间的墙
+	arena.position = Vector2(MARGIN_X, WALL_DEPTH)
+	arena.size = Vector2(units) * UNIT - Vector2(MARGIN_X * 2.0, WALL_DEPTH + FRONT_DEPTH)
+	arena.frame = Rect2(global_position, Vector2(units) * UNIT)
 	center = to_global(arena.position + arena.size * 0.5)
-	var dirs: Array[int] = []
-	for dir: int in DungeonLayout.DIRS:
-		if layout.has_door(cell, dir):
-			dirs.append(dir)
-	arena.doors = dirs
+	# 门: 布局里这个房间的每一扇
+	arena.clear_doors()
+	for door in layout.doors_from(cell):
+		arena.add_door(door.dir, door_along(door))
 	arena.doors_locked = populate
 	if populate:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = content_seed
 		_populate(rng)
+		# 没刷怪的房间(起点房 / 奇遇房)门从一开始就是开的
+		arena.doors_locked = had_monsters
+
+## 这个房间占了几个单元
+func units() -> int:
+	return plan.units() if plan != null else 1
+
+## 这个房间在世界上占的整块区域(几个单元拼成的矩形)
+func frame() -> Rect2:
+	return Rect2(global_position, Vector2(plan.size if plan != null else Vector2i.ONE) * UNIT)
+
+## 一扇门的门洞中心沿墙方向的世界坐标(左右门是 y, 上下门是 x)。
+## 门的 at 是按网格算的, 这个房间的原点在网格的 cell * UNIT 处
+func door_along(door: DungeonLayout.Door) -> float:
+	if DungeonLayout.is_horizontal(door.dir):
+		return global_position.y + (door.at - float(cell.y)) * UNIT.y
+	return global_position.x + (door.at - float(cell.x)) * UNIT.x
 
 ## 还活着的怪物数(已经死掉的、已经释放的不算)
 func live_monster_count() -> int:
@@ -75,20 +110,23 @@ func ground_items() -> Array[GroundItem]:
 
 # ---------------------------------------------------------------- 随机摆放
 func _populate(rng: RandomNumberGenerator) -> void:
-	# 起点房是干净的大厅: 不放障碍也不刷怪, 玩家一进来四扇门都是开着的
+	# 起点房是干净的大厅: 不放障碍也不刷怪, 门从一开始就是开的(只有一个房间的地城它同时是 Boss 房, 也是空的);
+	# 奇遇房现在也不刷怪(里面放什么事件以后再做)
 	if cell == layout.start_cell:
+		return
+	if plan != null and plan.kind == RoomDef.Kind.EVENT:
 		return
 	# 地面区域(房间局部坐标, World 的原点就是房间原点)
 	var r := Rect2(arena.position, arena.size)
 	var keep_out: Array[Rect2] = []
 	var entries: Array[Vector2] = []
-	for dir: int in DungeonLayout.DIRS:
-		if layout.has_door(cell, dir):
-			keep_out.append(_door_keep_out(dir, r))
-			entries.append(to_local(arena.door_arrival(dir)))
+	for door in layout.doors_from(cell):
+		var at := to_local(arena.door_arrival(door.dir, door_along(door)))
+		keep_out.append(_door_keep_out(door.dir, r, at))
+		entries.append(at)
 
 	var blocks: Array[Rect2] = []
-	for i in rng.randi_range(0, MAX_OBSTACLES):
+	for i in rng.randi_range(0, MAX_OBSTACLES * units()):
 		var depth := rng.randf_range(32.0, MAX_BLOCK_DEPTH)
 		var fp := _pick_rect(rng, r, Vector2(rng.randf_range(64.0, 144.0), depth), keep_out, blocks)
 		if fp == Rect2():
@@ -100,11 +138,13 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		world.add_child(ob)
 		blocks.append(fp)
 
-	# 怪物: 按地牢的配置掷出这个房间的组成(普通房间看离起点房多深, Boss 房是 Boss + 跟班)。没有地牢定义就不刷
+	# 怪物: 按地牢的配置掷出这个房间的组成。普通房 / 精英房看离起点房多深, Boss 房是 Boss + 跟班。没有地牢定义就不刷
 	var lineup: Array[String] = []
 	if def != null:
 		if cell == layout.boss_cell:
 			lineup = def.roll_boss_room(rng)
+		elif plan != null and plan.kind == RoomDef.Kind.ELITE:
+			lineup = def.roll_elite_room(layout.depth_of(cell), rng)
 		else:
 			lineup = def.roll_room(layout.depth_of(cell), rng)
 
@@ -139,17 +179,18 @@ func _scale_monster(m: Monster) -> void:
 		m.attack.damage = roundi(m.attack.damage * damage_scale)
 	m.difficulty = d
 
-## 门内侧不准放东西的区域(房间局部坐标): 进出的落点周围要留空
-func _door_keep_out(dir: int, r: Rect2) -> Rect2:
+## 门内侧不准放东西的区域(房间局部坐标): 落点 at(房间局部坐标)周围要留空。
+## 地面区域 r 的左右 / 上下边缘不一样长(大房间), 所以落点跟着每扇门走
+func _door_keep_out(dir: int, r: Rect2, at: Vector2) -> Rect2:
 	match dir:
 		DungeonLayout.Dir.LEFT:
-			return Rect2(r.position.x, r.get_center().y - 100.0, 240.0, 200.0)
+			return Rect2(r.position.x, at.y - 100.0, 240.0, 200.0)
 		DungeonLayout.Dir.RIGHT:
-			return Rect2(r.end.x - 240.0, r.get_center().y - 100.0, 240.0, 200.0)
+			return Rect2(r.end.x - 240.0, at.y - 100.0, 240.0, 200.0)
 		DungeonLayout.Dir.UP:
-			return Rect2(r.get_center().x - 120.0, r.position.y, 240.0, 128.0)
-		_:
-			return Rect2(r.get_center().x - 120.0, r.end.y - 128.0, 240.0, 128.0)
+			return Rect2(at.x - 120.0, r.position.y, 240.0, 128.0)
+		DungeonLayout.Dir.DOWN:
+			return Rect2(at.x - 120.0, r.end.y - 128.0, 240.0, 128.0)
 	return r
 
 ## 在地面里随机找一块矩形(房间局部坐标): 离地面边缘留边, 不压门, 不压已有的障碍。找不到返回空矩形。

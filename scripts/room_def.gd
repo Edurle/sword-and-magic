@@ -1,0 +1,51 @@
+class_name RoomDef
+extends RefCounted
+## 布局里的一个房间(DungeonLayout 里的一份纯数据): 占单元网格上的一个矩形, 有一个类型。
+## 不依赖场景节点; 地牢里由 Room 按它建出真正的房间(地面的大小、门、刷什么怪)。
+##
+##   cell   房间的 id: 左上角那个单元的格子(地牢的 visited / cleared 也按它记)
+##   size   几个单元宽 x 几个单元深。1 ~ 9 个单元, 每边最多 3 个, 都是矩形(不是 L 形, 中间也不掏空)
+##   kind   类型: 普通房 / 起点房 / 精英房 / 奇遇房 / Boss 房
+## 一个单元 = 一屏(DungeonLayout.UNIT)。Boss 房固定 3 x 2, 奇遇房固定 1 x 1(见 DungeonLayout)。
+## 起点 / Boss 房同时也是起点房或 Boss 房这件事看 DungeonLayout.start_cell / boss_cell: 只有一个房间的地城里两个是同一个。
+
+enum Kind { NORMAL, START, ELITE, EVENT, BOSS }
+
+var cell := Vector2i.ZERO
+var size := Vector2i.ONE
+var kind := Kind.NORMAL
+
+func _init(p_cell := Vector2i.ZERO, p_size := Vector2i.ONE, p_kind := Kind.NORMAL) -> void:
+	cell = p_cell
+	size = p_size.max(Vector2i.ONE)
+	kind = p_kind
+
+## 房间占的那几个单元(含端点)
+func rect() -> Rect2i:
+	return Rect2i(cell, size)
+
+## 几个单元
+func units() -> int:
+	return size.x * size.y
+
+## 单元格子 c 是不是在这个房间里
+func contains(c: Vector2i) -> bool:
+	return rect().has_point(c)
+
+## 小地图 / 字符图上的记号
+func marker() -> String:
+	match kind:
+		Kind.START: return "S"
+		Kind.BOSS: return "B"
+		Kind.ELITE: return "E"
+		Kind.EVENT: return "!"
+	return "#"
+
+## 类型在界面上的名字(已翻译)
+func kind_name() -> String:
+	match kind:
+		Kind.START: return I18n.t("START")
+		Kind.ELITE: return I18n.t("ELITE")
+		Kind.EVENT: return I18n.t("EVENT")
+		Kind.BOSS: return I18n.t("BOSS")
+	return I18n.t("NORMAL")

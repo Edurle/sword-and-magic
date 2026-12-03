@@ -227,6 +227,8 @@ func _make_dungeon(def: GameData.DungeonDef, layout: DungeonLayout, difficulty: 
 	d.initial_layout = layout
 	d.room_count = def.room_count
 	d.grid_size = def.grid_size
+	d.elite_rooms = def.elite_rooms
+	d.event_rooms = def.event_rooms
 	return d
 
 ## 通关: 按这一次进的难度记下来(没带难度的算第一档)。正好接在之前的记录后面、由此解锁了下一档的时候报一下

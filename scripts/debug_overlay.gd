@@ -71,13 +71,15 @@ func _draw() -> void:
 			for dir: int in DungeonLayout.DIRS:
 				if not arena.has_door(dir):
 					continue
-				var zone := arena.door_zone(dir)
 				var c := Color(0.4, 1.0, 0.5, 0.9) if arena.door_open(dir) else Color(1.0, 0.3, 0.25, 0.9)
-				draw_rect(zone, Color(c, 0.12), true)
-				draw_rect(zone, c, false, 1.5)
-				# 触发线: 脚底越过它就切换房间
-				var trigger := zone.grow(-arena.door_trigger)
-				draw_rect(trigger, c, false, 1.0)
+				# 一条边上可能有好几扇门, 每扇各画自己的门洞
+				for i in arena.door_count(dir):
+					var zone := arena.door_zone(dir, i)
+					draw_rect(zone, Color(c, 0.12), true)
+					draw_rect(zone, c, false, 1.5)
+					# 触发线: 脚底越过它就切换房间
+					var trigger := zone.grow(-arena.door_trigger)
+					draw_rect(trigger, c, false, 1.0)
 	# 城镇里当前这块场地上的门
 	if game != null and game.place is PlaceMap:
 		for portal in (game.place as PlaceMap).current.portals:

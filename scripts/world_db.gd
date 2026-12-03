@@ -14,17 +14,22 @@ extends RefCounted
 ##   regions  区域, 每个:
 ##       {"id": "grand_woods", "name": "Grand Woods", "blurb": "...", "at": [0.24, 0.6], "color": "#5f8f47", "terrain": "woods",
 ##        "dungeons": [
-##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4], "desc": "..."}]}
+##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4], "desc": "..."}]}
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
 ##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽)
-##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](不写 5 x 5),
+##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](按单元算, 一个单元 = 一屏;
+##           不写 8 x 6; 房间占 1 ~ 9 个单元, 所以网格要比房间数大不少),
 ##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明,
-##           monsters 普通房间刷的怪(至少一种), boss Boss 房的 Boss, boss_minions 可选, Boss 房里跟着 Boss 的怪:
+##           monsters 普通房间刷的怪(至少一种), elites 可选, 精英房刷的怪(不写 = 精英房按普通房间刷),
+##           elite_rooms / event_rooms 可选, 几个精英房 / 几个奇遇房(不写 0; 两个加起来不能超过 rooms - 2),
+##           boss Boss 房的 Boss, boss_minions 可选, Boss 房里跟着 Boss 的怪:
 ##             {"monsters": [{"id": "slime", "count": [1, 3]}, {"id": "ogre", "count": [1, 2], "from": 0.35}],
+##              "elites": [{"id": "ogre", "count": [1, 1]}], "elite_rooms": 1, "event_rooms": 1,
 ##              "boss": "ogre_boss", "boss_minions": [{"id": "slime", "count": [0, 2]}]}
 ##           id 填怪物表(data/monsters.json, 见 MonsterDB)里的怪物; count 数量: 一个数, 或者 [最少, 最多](不写 1);
 ##           from 可选: 离起点房多深(0 ~ 1)才开始出, 不写哪里都出。
-##           普通房间: from 够深的每种怪各掷一次自己的数量; Boss 房: boss 一个 + boss_minions 掷出来的(见 GameData.DungeonDef)
+##           普通房间 / 精英房: from 够深的每种怪各掷一次自己的数量; Boss 房: boss 一个 + boss_minions 掷出来的;
+##           奇遇房现在不刷怪(见 GameData.DungeonDef)
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在 GameData._build_town() 里给它一扇门。
@@ -35,8 +40,8 @@ extends RefCounted
 ## terrain 可以填的值
 const TERRAINS := ["woods", "tower", "marsh"]
 const PATH := "res://data/world.json"
-## 地牢不写 grid 时的网格
-const DEFAULT_GRID := Vector2i(5, 5)
+## 地牢不写 grid 时的网格(按单元算: 一个单元 = 一屏。9 个房间平均要占 30 个单元左右)
+const DEFAULT_GRID := Vector2i(8, 6)
 ## 一档合格的难度都没有时补上的那一档(什么都不加, 游戏还能跑; 错误已经记下了)
 const FALLBACK_DIFFICULTY := "normal"
 
@@ -244,7 +249,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 
 ## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
 static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
-	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monsters", "boss", "boss_minions"], "地牢 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monsters", "elites", "elite_rooms", "event_rooms", "boss", "boss_minions"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -255,7 +260,7 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	var where := "地牢 '%s'" % id
 	var level := _whole(raw.get("level", 1), "%s 的 level" % where, 1, 1)
 	var rooms := _whole(raw.get("rooms", 9), "%s 的 rooms" % where, 1, 9)
-	var grid := _whole_pair(raw.get("grid", [5, 5]), "%s 的 grid" % where, 1, DEFAULT_GRID)
+	var grid := _whole_pair(raw.get("grid", [DEFAULT_GRID.x, DEFAULT_GRID.y]), "%s 的 grid" % where, 1, DEFAULT_GRID)
 	var d := GameData.DungeonDef.new(id, id, level, rooms, grid)
 	d.display_name = _text(raw, "name", where, id)
 	d.desc = _text(raw, "desc", where, "")
@@ -263,6 +268,15 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	d.monsters = _parse_spawns(raw.get("monsters", []), "%s 的 monsters" % where)
 	if d.monsters.is_empty():
 		_fail("%s 的 monsters 至少要留得下一种怪(不然普通房间里什么都没有)" % where)
+	d.elites = _parse_spawns(raw.get("elites", []), "%s 的 elites" % where)
+	d.elite_rooms = _whole(raw.get("elite_rooms", 0), "%s 的 elite_rooms" % where, 0, 0)
+	d.event_rooms = _whole(raw.get("event_rooms", 0), "%s 的 event_rooms" % where, 0, 0)
+	# 精英房 / 奇遇房只能从普通房间里挑: 两个加起来不能超过 rooms - 2, 超出的夹回来
+	var spare := maxi(0, rooms - 2)
+	if d.elite_rooms + d.event_rooms > spare:
+		_fail("%s: elite_rooms + event_rooms(%d + %d)不能超过 rooms - 2(%d), 超出的先不放" % [where, d.elite_rooms, d.event_rooms, spare])
+		d.elite_rooms = mini(d.elite_rooms, spare)
+		d.event_rooms = mini(d.event_rooms, spare - d.elite_rooms)
 	d.boss = str(raw.get("boss", ""))
 	if d.boss == "":
 		_fail("%s: 地牢要有 boss(Boss 房的 Boss, 怪物表里的 id)" % where)
