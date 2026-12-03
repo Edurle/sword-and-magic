@@ -5,7 +5,8 @@ extends Node
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
-## (去一样深的东门 / 去更浅的西巷), 8~9 是区域(Grand Woods), 10 是切换地点时的黑屏过渡,
+## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
+## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
 ## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
@@ -13,7 +14,9 @@ extends Node
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
-## 44 是装备等级不够时物品提示框里的红字。屏幕最底下那条经验条在每一张图里都有。
+## 44 是装备等级不够时物品提示框里的红字, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
+## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度)。
+## 屏幕最底下那条经验条在每一张图里都有。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -276,6 +279,7 @@ func _run() -> void:
 	var town: PlaceMap
 	var skills_ui: CanvasLayer
 	var character_ui: CanvasLayer
+	var world_map: WorldMapUI
 
 	# 1. 开局: 城镇的广场。左右是开放的街道(边上三个箭头), 北门是拱门, 南边下台阶; 右上角只留着血条
 	main = await _spawn()
@@ -309,37 +313,48 @@ func _run() -> void:
 	await _slide_shot(main, town, "move_left", "7_district_slide_depth")
 	await _drop(main)
 
-	# 8. 区域: Grand Woods。后墙脚下是三个地牢的入口, 前门的台阶通回城镇
+	# 8. 大地图(广场里按 N): 刚开局, 什么都没通关过。左边: 城镇在正中, 三个区域各一块陆地, 地牢标记都是灰圈;
+	#    右边: 第一个区域和它的第一个地牢, 难度只有 Normal 能选, 其余三档锁着
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
-	await game.enter_area("grand_woods")
-	await _settle(main)
-	await _step(20)
 	battle.debug_draw = false
-	await _step(2)
-	await _shot("8_area")
-	battle.debug_draw = true
-	await _step(1)
-	await _shot("9_area_debug")
+	world_map = main.get_node("WorldMapUI")
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_world_map")
+	await _step(6)
+	await _shot("8_world_map")
 
-	# 10. 切换地点: 黑屏, 中间写着要去的地牢。过渡进行到全黑停留的那一段时截图
-	game.enter_dungeon(GameData.dungeon("thunder_ruins"))   # 不等待
-	await _step(22)
+	# 9. 大地图: 通关过几档之后。Forest Trail 通关了 Normal, Thunder Ruins 通关到 Master(默认选的是新解锁的 Master, King 还锁着),
+	#    选中的地牢比人物等级高(等级是红的, 下面提一句); 鼠标停在地图上 Poison Marsh 的标记上(白环)
+	game.cleared["forest_trail"] = 1
+	game.cleared["thunder_ruins"] = 2
+	game.cleared["sunken_crypt"] = 4
+	await _press("toggle_world_map")
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(world_map.row(1).get_global_rect().get_center())
+	await _mouse_move(world_map.marker_center(WorldDB.dungeon("poison_marsh")))
+	await _step(2)
+	await _shot("9_world_map_cleared")
+
+	# 10. 从大地图进地牢: 黑屏, 中间写着要去的地牢和这一档难度。过渡进行到全黑停留的那一段时截图
+	await _mouse_click(world_map.enter_button().get_global_rect().get_center())
+	await _step(20)
 	await _shot("10_travel")
 	await _settle(main)
 	await _drop(main)
 
 	# 11. 地城起点房: 四周有门(都开着), 右上角是小地图
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	await _step(6)
 	await _shot("11_dungeon_overview")
 	await _drop(main)
 
 	# 12~13. 有怪物的房间: 门上锁(红色栅栏 + 锁), 怪物朝玩家过来
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
 	await _step(70)
 	main.get_node("Battle").debug_draw = false
@@ -351,7 +366,7 @@ func _run() -> void:
 
 	# 14. 切换房间途中: 镜头朝行进方向滑动, 两个房间各占半屏
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	game = _game(main)
 	player = game.player
 	var start := d.layout.start_cell
@@ -374,7 +389,7 @@ func _run() -> void:
 
 	# 15. Boss 房
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	d.jump_to(d.layout.boss_cell)
 	await _step(40)
 	await _shot("15_boss_room")
@@ -509,7 +524,7 @@ func _run() -> void:
 	# 28. 地城里关着物品栏: 左下是命中规则说明, 正中是快捷栏
 	# 29. 地城里开着物品栏: 和左上角的说明面板、底部的说明和快捷栏互不遮挡(游戏不停, 怪照常过来)
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
 	await _step(70)
 	main.get_node("Battle").debug_draw = false
@@ -529,7 +544,7 @@ func _run() -> void:
 	game = _game(main)
 	player = game.player
 	battle = main.get_node("Battle")
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	d.jump_to(d.layout.neighbors(d.layout.start_cell)[0])
 	await _step(70)
 	_pacify(main)
@@ -548,7 +563,7 @@ func _run() -> void:
 	# 32. Boss 房清场: 史诗 / 传说掉落物脚下的光柱(DNF 的"闪光")
 	main = await _spawn()
 	battle = main.get_node("Battle")
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	d.jump_to(d.layout.boss_cell)
 	await _step(40)
 	_pacify(main)
@@ -608,7 +623,7 @@ func _run() -> void:
 	# 36. 地牢里等级 30、SP 很多: 技能树里学了的亮着(右下角写等级和 + / −)、能学的闪、前置没到的是 "?";
 	#     鼠标停在剑术大师上(前置剑刃风暴 5 级到了是灰的, 专注没学标红)。物品栏窗口也开着: 两个窗口互不遮挡
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	game = _game(main)
 	player = game.player
 	battle = main.get_node("Battle")
@@ -735,7 +750,7 @@ func _run() -> void:
 	# 42. 地牢里三个窗口同时开着: 技能窗口(左, 同 36)、人物属性窗口(中: 30 级, 四维按等级长了, 穿着带四维的装备, 狂暴开着 -> 防御一行的负数是红的)、
 	#      物品栏(右); 互不遮挡。鼠标停在剑术大师上(提示框盖在最上面)
 	main = await _spawn()
-	d = await _enter_dungeon(main, GameData.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.generate(9, Vector2i(5, 5), SEED))
 	game = _game(main)
 	player = game.player
 	battle = main.get_node("Battle")
@@ -799,6 +814,55 @@ func _run() -> void:
 	await _step(4)
 	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
 	await _shot("44_equip_level_tooltip")
+	await _drop(main)
+
+	# 45. 从西巷的城门走进去: 门还开在身后(压暗了), 大地图已经选中它通向的 Grand Woods;
+	#     点了还没解锁的 Expert: 选不过去, 面板下面红字写要先通关 Normal
+	main = await _spawn()
+	game = _game(main)
+	main.get_node("Battle").debug_draw = false
+	world_map = main.get_node("WorldMapUI")
+	town = game.place as PlaceMap
+	west = _district_of_gate(town, "grand_woods")
+	town.jump_to(west.cell)
+	await _step(130)
+	game.player.global_position = west.arrival_at_portal("grand_woods")
+	game.player.facing = -1
+	await _step(4)
+	game.open_world_map("grand_woods")
+	await _step(4)
+	await _mouse_click(world_map.chip(1).get_global_rect().get_center())
+	await _shot("45_world_map_from_gate")
+	await _drop(main)
+
+	# 46. 大地图: Tower Summit 通关到王者(标记和难度块都是金色), 选中的是它(金环); 鼠标停在 Sealed Hall 的标记上(白环)
+	main = await _spawn()
+	game = _game(main)
+	main.get_node("Battle").debug_draw = false
+	world_map = main.get_node("WorldMapUI")
+	await _step(170)   # 等地名横幅淡掉
+	game.cleared["tower_summit"] = 3
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(world_map.marker_center(WorldDB.dungeon("tower_summit")))
+	await _mouse_move(world_map.marker_center(WorldDB.dungeon("sealed_hall")))
+	await _step(2)
+	await _shot("46_world_map_hover")
+	await _drop(main)
+
+	# 47. 王者难度的 Tower Summit(16 个房间): 说明面板里名字下面写着难度; Boss 房(怪物 22 级)
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	await game.enter_dungeon(WorldDB.dungeon("tower_summit"), DungeonLayout.generate(16, Vector2i(7, 6), SEED), WorldDB.difficulty(3))
+	await _settle(main)
+	d = _dungeon(main)
+	d.jump_to(d.layout.boss_cell)
+	await _step(2)
+	_pacify(main)
+	battle.debug_draw = false
+	await _step(2)
+	await _shot("47_dungeon_king")
 	await _drop(main)
 
 	get_tree().quit(0)

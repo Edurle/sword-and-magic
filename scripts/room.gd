@@ -8,7 +8,8 @@ extends Node2D
 ##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
 ##   - 障碍每块纵深 <= 56, 每个房间最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
 ##   - 离起点房越远怪物越强(史莱姆 -> 史莱姆 + 食人魔), Boss 房固定一个 Boss
-##   - 整个房间按地牢的推荐等级加强: 每高一级, 怪物的生命 +25%, 攻击 +15%
+##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
+##     之后生命 / 攻击再乘难度给的倍率
 
 ## 每个房间最多几块障碍
 const MAX_OBSTACLES := 2
@@ -16,7 +17,7 @@ const MAX_OBSTACLES := 2
 const MAX_BLOCK_DEPTH := 56.0
 ## 怪物出生点离每个门的进出落点至少多远
 const SPAWN_CLEARANCE := 170.0
-## 怪物每高一级, 生命 / 攻击各加多少(等级来自地牢的定义 DungeonDef.level)
+## 怪物每高一级, 生命 / 攻击各加多少(等级 = DungeonDef.level + 难度加的几级)
 const HP_PER_LEVEL := 0.25
 const DAMAGE_PER_LEVEL := 0.15
 
@@ -25,8 +26,10 @@ const DAMAGE_PER_LEVEL := 0.15
 
 var layout: DungeonLayout
 var cell := Vector2i.ZERO
-## 怪物等级, 由 Dungeon 在 build() 之前设置
+## 怪物等级 = 地牢的推荐等级 + 难度加的几级, 由 Dungeon 在 build() 之前设置
 var level := 1
+## 地牢的难度, 由 Dungeon 在 build() 之前设置; null = 只按等级加强, 不乘倍率
+var difficulty: GameData.DifficultyDef = null
 var monsters: Array[Monster] = []
 ## 怪物场景, 由 Dungeon 在 add_child 之前设置
 var slime_scene: PackedScene
@@ -120,7 +123,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		var m: Monster = scene.instantiate()
 		if kind == "boss":
 			_make_boss(m)
-		# 怪物的等级 = 这个地牢的推荐等级: 掉落按它配装备的等级
+		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
 		_scale_monster(m)
 		m.position = _pick_point(rng, r, m.footprint, blocks, entries, placed)
@@ -146,11 +149,20 @@ func _make_boss(m: Monster) -> void:
 	m.attack.launch = 460.0
 	m.attack.box = Rect2(m.attack.box.position * 1.25, m.attack.box.size * 1.25)
 
-## 按这个地牢的等级加强怪物。攻击数据先复制一份再改, 不影响场景里的原数据。
+## 按这个地牢的难度加强怪物: 先按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL), 再乘难度给的倍率。
+## 两个倍率乘在一起之后才取整。攻击数据先复制一份再改, 不影响场景里的原数据。
+## 难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)
 func _scale_monster(m: Monster) -> void:
-	m.max_hp = roundi(m.max_hp * (1.0 + HP_PER_LEVEL * float(level - 1)))
+	var d := difficulty
+	var hp_scale := 1.0 + HP_PER_LEVEL * float(level - 1)
+	var damage_scale := 1.0 + DAMAGE_PER_LEVEL * float(level - 1)
+	if d != null:
+		hp_scale *= d.hp
+		damage_scale *= d.damage
+	m.max_hp = roundi(m.max_hp * hp_scale)
 	m.attack = m.attack.duplicate()
-	m.attack.damage = roundi(m.attack.damage * (1.0 + DAMAGE_PER_LEVEL * float(level - 1)))
+	m.attack.damage = roundi(m.attack.damage * damage_scale)
+	m.difficulty = d
 
 ## 门内侧不准放东西的区域(房间局部坐标): 进出的落点周围要留空
 func _door_keep_out(dir: int, r: Rect2) -> Rect2:

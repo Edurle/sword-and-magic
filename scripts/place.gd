@@ -1,11 +1,11 @@
 class_name Place
 extends Node2D
-## 一块场地: 一屏大小的安全区(地面 Arena + 世界 World), 没有怪物。城镇的一个街区, 或者区域里的一块场地。
+## 一块场地: 一屏大小的安全区(地面 Arena + 世界 World), 没有怪物。城镇的一个街区。
 ## 由 PlaceMap 按 GameData.PlaceDef 生成, 摆在地图的格子上。本节点的 position = 场地在屏幕上的左上角
 ## (= cell * SIZE), World 的原点就是场地原点:
 ##   - 房子, 摊位, 树 ... 摆在 World 里, 挡路的那些同时也是地形
-##   - 后墙脚下立着门(Portal), 通向别的地点(区域 / 地牢)
-##   - 边缘上有出口(ExitDef): 走出去换到相邻的场地; 区域的前门走出去回到城镇
+##   - 后墙脚下立着门(Portal), 走进去打开世界地图, 选中它通向的区域
+##   - 边缘上有出口(ExitDef): 走出去换到相邻的场地
 ## 每块场地正好一屏宽(1280), 地面横向铺满整屏; 纵深可以各不相同(PlaceDef.depth), 前沿都在 FRONT_Y。
 ##
 ## 玩家的落点: 从某个出口过来时站在对面那条边的里面(arrival_from), 从门过来时站在那扇门的前方(arrival_at_portal)。
@@ -58,8 +58,6 @@ func build(p_def: GameData.PlaceDef) -> void:
 	arena.doors = dirs
 	arena.open_edges = open
 	arena.doors_locked = false
-	var front := def.exit_in(DungeonLayout.Dir.DOWN)
-	arena.front_door_label = front.label if front != null else ""
 	for b in def.blocks:
 		var ob := Obstacle.new()
 		ob.position = b["rect"].position
@@ -119,11 +117,7 @@ func arrival_from(dir: int, across: float) -> Vector2:
 func spawn_point() -> Vector2:
 	return to_global(def.spawn)
 
-## 从前门(下面的门)走进来时站的位置
-func front_arrival() -> Vector2:
-	return arrival_from(DungeonLayout.Dir.DOWN, arena.ground_rect().get_center().x)
-
-## 从 target_id(区域 / 地牢的 id)那扇门过来时站的位置: 那扇门的正前方。找不到这扇门时站在场地中央附近。
+## 从 target_id(区域的 id)那扇门过来时站的位置: 那扇门的正前方。找不到这扇门时站在场地中央附近。
 func arrival_at_portal(target_id: String) -> Vector2:
 	for portal in portals:
 		if portal.target_id == target_id:

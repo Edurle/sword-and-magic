@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD: 左上角是当前地点的说明(城镇 / 区域 / 地牢各不相同), 右上角实时状态(在地城里还有小地图),
+## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同), 右上角实时状态(在地城里还有小地图),
 ## 左下角的命中规则说明只在在地城里显示(底部正中是 ItemUI 的快捷栏);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
@@ -34,7 +34,7 @@ var _help: VBoxContainer
 var _stats: VBoxContainer
 var _dungeon_column: VBoxContainer
 var _rule: PanelContainer
-## 当前所在的城镇 / 区域(PlaceMap), 用来跟着换街区改说明; 在地城里为 null
+## 当前所在的城镇(PlaceMap), 用来跟着换街区改说明; 在地牢里为 null
 var _map: PlaceMap = null
 
 func _ready() -> void:
@@ -73,7 +73,7 @@ func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
 		_labels[key].text = text
 
-## 接上游戏流程: 之后 HUD 跟着 Game 切换地点(城镇 / 区域 / 地牢)换内容
+## 接上游戏流程: 之后 HUD 跟着 Game 切换地点(城镇 / 地牢)换内容
 func bind_game(p_game: Game) -> void:
 	game = p_game
 	player = game.player
@@ -83,7 +83,7 @@ func bind_game(p_game: Game) -> void:
 	_on_place_changed(game.place)
 
 ## 换了地点: 左上角的说明重写, 只有地城里才用得到的东西(分格统计, 小地图, 命中规则)按需显示。
-## 进城 / 进区域时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
+## 进城时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
 func _on_place_changed(place: Node) -> void:
 	dungeon = place as Dungeon
 	var in_dungeon := dungeon != null
@@ -92,7 +92,8 @@ func _on_place_changed(place: Node) -> void:
 	_rule.visible = in_dungeon
 	if in_dungeon:
 		var title := "DUNGEON" if dungeon.def == null else dungeon.def.display_name.to_upper()
-		var sub := "" if dungeon.def == null else dungeon.def.describe()
+		# 名字下面的一行带着这一趟的难度
+		var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
 		_set_help(title, sub, [
 			["Move        WASD / Arrows        left / right,  and depth (up / down)", TEXT],
 			["Jump         Space        Attack     J        (air attack: J while jumping)", TEXT],
@@ -112,27 +113,18 @@ func _on_place_changed(place: Node) -> void:
 	_map = m
 	m.place_changed.connect(_on_district_changed)
 	var def := m.def
-	# 城镇 / 区域: 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 196)
-	if def.is_town:
-		_set_help(def.display_name.to_upper(), _district_text(m.current), [
-			["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
-			["Travel     walk off the edge of the street  ->  next district", HINT],
-			["                 gates along the back wall lead out of town", HINT],
-			["I  inventory      K  skills      P  character      X  pick up", KEY],
-			["1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw", KEY],
-		])
-		show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
-	else:
-		# 这一块说明不能超过 4 行、不能比 480 宽: 再高 / 再宽会压到后墙脚下左边那扇门的门牌
-		_set_help(def.display_name.to_upper(), def.subtitle, [
-			["Move  WASD / Arrows      Jump  Space      Attack  J      X  pick up", TEXT],
-			["Enter a dungeon     walk into one of the doorways along the back wall", HINT],
-			["Back to town         walk down the steps at the front door", HINT],
-			["I  inventory    K  skills    P  character    1 - 6  items    F1  debug", KEY],
-		])
-		show_banner(def.display_name.to_upper(), Color("9fe36a"), 2.2)
+	# 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256)
+	_set_help(def.display_name.to_upper(), _district_text(m.current), [
+		["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
+		["World map     N  ->  pick a region, a dungeon and a difficulty", KEY],
+		["Travel     walk off the edge of the street  ->  next district", HINT],
+		["                 gates along the back wall open it on that region", HINT],
+		["I  inventory      K  skills      P  character      X  pick up", KEY],
+		["1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw", KEY],
+	])
+	show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
 
-## 说明里名字下面的一行: 城镇里写当前街区的名字, 区域里写地图的说明
+## 说明里名字下面的一行: 城镇里写当前街区的名字
 func _district_text(place: Place) -> String:
 	if place == null or place.def == null:
 		return ""

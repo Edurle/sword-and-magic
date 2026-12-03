@@ -1,25 +1,50 @@
 class_name GameData
 extends RefCounted
-## 游戏数据: 城镇、区域、地牢的定义, 以及城镇和区域里摆了什么。只放数据, 不依赖场景节点。
+## 游戏数据: 城镇的街区 / 摆设 / 门, 以及区域、地牢、难度的数据类。只放数据, 不依赖场景节点。
 ##
-##   城镇(PlaceMap) --(后墙上的门)--> 区域(PlaceMap) --(后墙上的地牢入口)--> 地牢(Dungeon)
+##   城镇(PlaceMap) --(后墙脚下的门)--> 世界地图(WorldMapUI) --(选地牢和难度)--> 地牢(Dungeon)
 ##
-## 城镇和区域都是一张地图(MapDef): 若干块连通的场地(PlaceDef), 按格子坐标排在世界里, 每块正好一屏。
-## 走到一块场地的边缘就换到相邻的一块; 后墙脚下立着门(PortalDef), 通向别的地点。
-## 想加一个区域或地牢, 改 areas() 就行; 想给城镇加一个街区, 改 _build_town()。
+## 城镇是一张地图(MapDef): 若干块连通的场地(PlaceDef), 按格子坐标排在世界里, 每块正好一屏。
+## 走到一块场地的边缘就换到相邻的一块; 后墙脚下立着门(PortalDef), 走进去打开世界地图, 选中它通向的区域。
+## 区域(AreaDef) / 地牢(DungeonDef) / 难度(DifficultyDef)的数据在 data/world.json 里, 由 WorldDB 读进来:
+## 想加一个地牢, 改配置文件; 想加一个区域, 配置文件里加一份, 再在 _build_town() 里给它一扇门;
+## 想给城镇加一个街区, 改 _build_town()。
 ##
 ## 摆设的坐标是"场地局部坐标": 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592,
 ## 上沿 = 592 - depth(每块场地的纵深可以不同, 宽度都是一屏), 越靠上(y 越小)越远。
 ## 摆设的 at 是它在地面上的落脚点(格式见 Prop.make)。
 
-## 一个地牢: 房间数, 网格大小和等级。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
+## 一档难度(和 DNF 一样: 普通 / 冒险 / 勇士 / 王者)。
+## 第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(记录在 Game.cleared, 查询用 Game.is_unlocked)。
+## 怪物怎么按难度加强见 Room._scale_monster, 经验 / 掉落的加成见 Monster.die
+class DifficultyDef:
+	## 第几档(0 最低)
+	var index := 0
+	var id := ""
+	var display_name := ""
+	## 世界地图上这一档的名字 / 选中时填的颜色
+	var color := Color.WHITE
+	## 怪物等级比地牢的推荐等级高几级
+	var level_bonus := 0
+	## 怪物生命 / 攻击的倍率(叠在按等级加强的后面)
+	var hp := 1.0
+	var damage := 1.0
+	## 怪物给的经验 / 掉落率的倍率
+	var exp := 1.0
+	var drops := 1.0
+
+## 一个地牢: 推荐等级, 房间数和网格大小。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
 class DungeonDef:
 	var id := ""
 	var display_name := ""
-	## 推荐等级: 这个地牢里的怪物按它变强(见 Room.level)
+	## 推荐等级 = 第一档难度里怪物的等级; 更高的难度再加几级(见 monster_level)
 	var level := 1
 	var room_count := 9
 	var grid_size := Vector2i(5, 5)
+	## 世界地图的面板里的一句说明(可以不写)
+	var desc := ""
+	## 世界地图上的标记相对所属区域中心的偏移(像素)
+	var at := Vector2.ZERO
 
 	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(5, 5)) -> void:
 		id = p_id
@@ -28,11 +53,18 @@ class DungeonDef:
 		room_count = p_rooms
 		grid_size = p_grid
 
-	## 门牌 / 过渡画面上的简短说明
-	func describe() -> String:
-		return "Lv.%d  ·  %d rooms" % [level, room_count]
+	## difficulty 这一档里怪物的等级(不传 = 不加)
+	func monster_level(difficulty: DifficultyDef) -> int:
+		return level + (difficulty.level_bonus if difficulty != null else 0)
 
-## 场地边缘上的一个出口: 走出去就到相邻的场地(城镇的街区之间), 或者离开这张地图(区域的前门 -> 回城)。
+	## 门牌 / 过渡画面 / HUD 上的简短说明。difficulty 不为空时带上它的名字
+	func describe(difficulty: DifficultyDef = null) -> String:
+		var text := "Lv.%d  ·  %d rooms" % [level, room_count]
+		if difficulty != null:
+			text += "  ·  " + difficulty.display_name.to_upper()
+		return text
+
+## 场地边缘上的一个出口: 走出去就到相邻的场地(城镇的街区之间)。
 class ExitDef:
 	enum Style {
 		OPEN,   ## 开放的边缘: 不画门, 整条边都能走出去(街道一直通到屏幕边)
@@ -45,16 +77,10 @@ class ExitDef:
 	var dir := DungeonLayout.Dir.DOWN
 	## Style.OPEN / Style.DOOR / DEFAULT
 	var style := DEFAULT
-	## true = 通向城镇(区域的前门), 而不是相邻的场地
-	var to_town := false
-	## 写在门洞里的字(比如 "TO TOWN"), 开放的边缘不写
-	var label := ""
 
-	func _init(p_dir: int, p_style := DEFAULT, p_to_town := false, p_label := "") -> void:
+	func _init(p_dir: int, p_style := DEFAULT) -> void:
 		dir = p_dir
 		style = p_style
-		to_town = p_to_town
-		label = p_label
 
 	## 左右两头默认是开放的边缘, 上下默认是门洞
 	func is_open() -> bool:
@@ -62,7 +88,7 @@ class ExitDef:
 			return style == Style.OPEN
 		return DungeonLayout.is_horizontal(dir)
 
-## 一块场地: 一屏。城镇的一个街区, 或者区域里的一块场地。由 Place 按它生成。
+## 一块场地: 一屏。城镇的一个街区。由 Place 按它生成。
 class PlaceDef:
 	var id := ""
 	var display_name := ""
@@ -75,9 +101,9 @@ class PlaceDef:
 	var blocks: Array[Dictionary] = []
 	## 摆设, 格式见 Prop.make
 	var props: Array[Dictionary] = []
-	## 后墙脚下的门, 通向别的地点(区域 / 地牢)
+	## 后墙脚下的门, 通向区域(走进去打开世界地图)
 	var portals: Array[PortalDef] = []
-	## 边缘上的出口, 通向相邻的场地 / 回城
+	## 边缘上的出口, 通向相邻的场地
 	var exits: Array[ExitDef] = []
 	## 开局 / 没有指定落点时, 玩家站在哪里
 	var spawn := Vector2(640.0, 548.0)
@@ -98,14 +124,14 @@ class PlaceDef:
 	func has_exit(dir: int) -> bool:
 		return exit_in(dir) != null
 
-	## 通向 target_id(区域 / 地牢的 id)的那扇门, 没有返回 null
+	## 通向 target_id(区域的 id)的那扇门, 没有返回 null
 	func portal_to(target_id: String) -> PortalDef:
 		for p in portals:
 			if p.target_id == target_id:
 				return p
 		return null
 
-## 一张地图(城镇 / 区域): 若干块连通的场地。由 PlaceMap 按它生成。
+## 一张地图: 若干块连通的场地。由 PlaceMap 按它生成(现在只有城镇用它)。
 ## 哪两块场地相邻由格子坐标决定; 能不能走过去还要看场地自己有没有朝那个方向的出口(PlaceDef.exits)。
 class MapDef:
 	var id := ""
@@ -114,7 +140,6 @@ class MapDef:
 	var subtitle := ""
 	## 过渡画面上名字下面的一行说明
 	var tag := ""
-	var is_town := false
 	## 这张地图的配色, 键见 Place._apply_palette
 	var palette: Dictionary = {}
 	var places: Array[PlaceDef] = []
@@ -143,164 +168,58 @@ class MapDef:
 				return p
 		return null
 
-	## 有通向 target_id(区域 / 地牢的 id)的那扇门的场地, 没有返回 null
+	## 有通向 target_id(区域的 id)的那扇门的场地, 没有返回 null
 	func place_of_portal(target_id: String) -> PlaceDef:
 		for p in places:
 			if p.portal_to(target_id) != null:
 				return p
 		return null
 
-## 一个区域: 一片地界, 里面有若干地牢。从城镇的门进入, 区域本身是一张地图(默认只有一块场地)。
+## 一个区域: 世界地图上的一块地, 里面有几个地牢。从 data/world.json 读进来(见 WorldDB)。
 class AreaDef:
 	var id := ""
 	var display_name := ""
+	## 世界地图的面板里的说明
 	var blurb := ""
-	## 推荐等级范围: x = 最低, y = 最高
-	var levels := Vector2i(1, 1)
-	## 这片区域的配色, 键见 Place._apply_palette
-	var palette: Dictionary = {}
-	## 区域里的场地(每块带着自己的格子), 每块场地的后墙脚下有这个区域的一部分地牢入口, 前门走出去回到城镇
-	var places: Array[PlaceDef] = []
+	## 在世界地图上的位置(0 ~ 1, 地图的宽 / 高各算一份; 城镇在正中)
+	var at := Vector2(0.5, 0.5)
+	## 地图上这块地的颜色
+	var color := Color("6f7b9c")
+	## 地图上画的景物(见 WorldDB.TERRAINS)
+	var terrain := "woods"
 	var dungeons: Array[DungeonDef] = []
+	## 推荐等级范围: x = 最低, y = 最高(按地牢的等级算出来, 读配置的时候设上)
+	var levels := Vector2i(1, 1)
 
-	func _init(p_id: String, p_name: String, p_blurb: String, p_levels: Vector2i, p_palette: Dictionary) -> void:
+	func _init(p_id: String, p_name: String) -> void:
 		id = p_id
 		display_name = p_name
-		blurb = p_blurb
-		levels = p_levels
-		palette = p_palette
 
+	## 门牌 / 世界地图上的简短说明
 	func describe() -> String:
 		return "Lv.%d ~ %d  ·  %d dungeons" % [levels.x, levels.y, dungeons.size()]
 
-	func dungeon(p_id: String) -> DungeonDef:
-		for d in dungeons:
-			if d.id == p_id:
-				return d
-		return null
-
-	## 这个区域的摆设放在一块场地上(格子原点): 后墙脚下每个地牢一扇门, 前门走出去回到城镇
-	func single_screen(props: Array[Dictionary]) -> void:
-		var screen := PlaceDef.new(id, display_name)
-		screen.props = props
-		screen.exits = [ExitDef.new(DungeonLayout.Dir.DOWN, ExitDef.DEFAULT, true, "TO TOWN")]
-		var i := 0
-		for d in dungeons:
-			screen.portals.append(PortalDef.new(i, d.id, true, d.display_name, d.describe()))
-			i += 1
-		places = [screen]
-
-## 一扇门: 立在场地后墙脚下, 走进去就切换地点。
+## 一扇门: 立在场地后墙脚下, 走进去打开世界地图, 选中它通向的区域。
 class PortalDef:
 	## 从左数第几扇(从 0 起)。场地里有几扇门, 就在后墙脚下从左到右均匀排开
 	var slot := 0
-	## 通向哪里: 区域 id 或地牢 id
+	## 通向哪个区域(区域的 id)
 	var target_id := ""
-	## true = 通向地牢, false = 通向区域
-	var to_dungeon := false
 	## 门牌上的两行字
 	var title := ""
 	var subtitle := ""
 
-	func _init(p_slot: int, p_target_id: String, p_to_dungeon: bool, p_title: String, p_subtitle: String) -> void:
+	func _init(p_slot: int, p_target_id: String, p_title: String, p_subtitle: String) -> void:
 		slot = p_slot
 		target_id = p_target_id
-		to_dungeon = p_to_dungeon
 		title = p_title
 		subtitle = p_subtitle
-
-# ---------------------------------------------------------------- 查询
-static var _areas: Array[AreaDef] = []
-
-## 全部的区域。只建一次, 之后每次返回同一份数据(所以可以按引用比较, 也可以按 id 查)。
-static func areas() -> Array[AreaDef]:
-	if _areas.is_empty():
-		_areas = _build_areas()
-	return _areas
-
-static func _build_areas() -> Array[AreaDef]:
-	# 格兰之森风格的树林: 1 级起步
-	var woods := AreaDef.new("grand_woods", "Grand Woods", "Sunlit woods west of town. Slimes and young ogres.", Vector2i(1, 6), {
-		"ground_a": Color("5f8f47"), "ground_b": Color("567f40"),
-		"sky_top": Color("4a86c8"), "sky_horizon": Color("d8ead2"),
-		"hills_far": Color("8fae95"), "hills_near": Color("5c8262"),
-	})
-	woods.dungeons.append(DungeonDef.new("forest_trail", "Dark Forest Trail", 1, 6, Vector2i(4, 3)))
-	woods.dungeons.append(DungeonDef.new("thunder_ruins", "Thunder Ruins", 3, 9))
-	woods.dungeons.append(DungeonDef.new("poison_marsh", "Poison Marsh", 6, 12, Vector2i(6, 5)))
-	var woods_props: Array[Dictionary] = [
-		{"kind": "tree", "at": Vector2(150, 440)},
-		{"kind": "tree", "at": Vector2(260, 540)},
-		{"kind": "tree", "at": Vector2(480, 470)},
-		{"kind": "tree", "at": Vector2(800, 470)},
-		{"kind": "tree", "at": Vector2(1020, 440)},
-		{"kind": "tree", "at": Vector2(1130, 540)},
-		{"kind": "rock", "at": Vector2(200, 575)},
-		{"kind": "rock", "at": Vector2(1060, 575)},
-	]
-	woods.single_screen(woods_props)
-
-	# 天空之城风格的高塔: 石头地, 云上的光
-	var tower := AreaDef.new("sky_tower", "Sky Tower", "An ancient tower above the clouds. Ogres guard every hall.", Vector2i(10, 16), {
-		"ground_a": Color("8d93a6"), "ground_b": Color("828899"),
-		"sky_top": Color("6aa2e0"), "sky_horizon": Color("f2f6ff"),
-		"hills_far": Color("c4d4ea"), "hills_near": Color("9db3d2"),
-	})
-	tower.dungeons.append(DungeonDef.new("tower_base", "Tower Base", 10, 9))
-	tower.dungeons.append(DungeonDef.new("sealed_hall", "Sealed Hall", 13, 12, Vector2i(6, 5)))
-	tower.dungeons.append(DungeonDef.new("tower_summit", "Tower Summit", 16, 16, Vector2i(7, 6)))
-	var tower_props: Array[Dictionary] = [
-		{"kind": "pillar", "at": Vector2(170, 450), "h": 108.0},
-		{"kind": "pillar", "at": Vector2(1110, 450), "h": 108.0},
-		{"kind": "pillar", "at": Vector2(170, 560)},
-		{"kind": "pillar", "at": Vector2(1110, 560)},
-		{"kind": "lamp", "at": Vector2(440, 470), "glow": Color("9fd8ff")},
-		{"kind": "lamp", "at": Vector2(840, 470), "glow": Color("9fd8ff")},
-	]
-	tower.single_screen(tower_props)
-
-	# 暗黑城风格的沼泽: 高等级
-	var marsh := AreaDef.new("black_marsh", "Black Marsh", "A sunken swamp lit by witch-fires. Only veterans come back.", Vector2i(20, 26), {
-		"ground_a": Color("3f4a4c"), "ground_b": Color("37413f"),
-		"sky_top": Color("1c1730"), "sky_horizon": Color("6d4a6a"),
-		"hills_far": Color("4a3b5c"), "hills_near": Color("2c2440"),
-	})
-	marsh.dungeons.append(DungeonDef.new("sunken_crypt", "Sunken Crypt", 20, 12, Vector2i(6, 5)))
-	marsh.dungeons.append(DungeonDef.new("witch_lab", "Witch's Laboratory", 23, 16, Vector2i(7, 6)))
-	marsh.dungeons.append(DungeonDef.new("ancient_ruins", "Ancient Ruins", 26, 25, Vector2i(8, 7)))
-	var marsh_props: Array[Dictionary] = [
-		{"kind": "dead_tree", "at": Vector2(150, 450)},
-		{"kind": "dead_tree", "at": Vector2(300, 560)},
-		{"kind": "dead_tree", "at": Vector2(980, 560)},
-		{"kind": "dead_tree", "at": Vector2(1130, 450)},
-		{"kind": "rock", "at": Vector2(480, 480)},
-		{"kind": "rock", "at": Vector2(800, 480)},
-		{"kind": "lamp", "at": Vector2(640, 575), "glow": Color("b48cff")},
-	]
-	marsh.single_screen(marsh_props)
-
-	var result: Array[AreaDef] = [woods, tower, marsh]
-	return result
-
-static func area(id: String) -> AreaDef:
-	for a in areas():
-		if a.id == id:
-			return a
-	return null
-
-## 按 id 找地牢(在所有区域里找)
-static func dungeon(id: String) -> DungeonDef:
-	for a in areas():
-		var d := a.dungeon(id)
-		if d != null:
-			return d
-	return null
 
 # ---------------------------------------------------------------- 城镇
 static var _town: MapDef = null
 
 ## 城镇: 安全区, 由几个街区组成, 街区之间走到屏幕边上就换过去。
-## 三个区域的拱门分别在西巷 / 东门 / 北区, 从区域回城时玩家就站在那个街区。
+## 三个区域的拱门分别在西巷 / 东门 / 北区, 走进去打开世界地图并选中那个区域; 从地牢回城时玩家就站在那个街区。
 static func town() -> MapDef:
 	if _town == null:
 		_town = _build_town()
@@ -308,13 +227,12 @@ static func town() -> MapDef:
 
 static func _build_town() -> MapDef:
 	var def := MapDef.new("town", "Elmsford", "TOWN  ·  A quiet market town. No monsters here.", "TOWN")
-	def.is_town = true
 	def.palette = {
 		"ground_a": Color("7a776f"), "ground_b": Color("716e66"),
 		"sky_top": Color("4f8fd0"), "sky_horizon": Color("f1dcb8"),
 		"hills_far": Color("a9b8a8"), "hills_near": Color("7c9478"),
 	}
-	var all := areas()
+	var all := WorldDB.areas()
 
 	# 广场(开局): 四个方向都能走。左右是开放的街道, 北门是拱门, 南边下台阶。两头不摆挡路的东西, 留给换街区时的落点
 	var square := PlaceDef.new("market_square", "Market Square")
@@ -339,7 +257,7 @@ static func _build_town() -> MapDef:
 
 	# 西巷: 比较窄(纵深 192), 铁匠铺在这里, 通往 Grand Woods 的拱门在后墙正中
 	var west := PlaceDef.new("west_lane", "West Lane", Vector2i(-1, 0), 192.0)
-	west.portals = [PortalDef.new(0, all[0].id, false, all[0].display_name, all[0].describe())]
+	west.portals = [PortalDef.new(0, all[0].id, all[0].display_name, all[0].describe())]
 	west.exits = [ExitDef.new(DungeonLayout.Dir.RIGHT)]
 	west.blocks = [
 		# 铁匠的铁砧
@@ -356,7 +274,7 @@ static func _build_town() -> MapDef:
 
 	# 东门: 通往 Sky Tower 的拱门在后墙正中
 	var east := PlaceDef.new("east_gate", "East Gate", Vector2i(1, 0))
-	east.portals = [PortalDef.new(0, all[1].id, false, all[1].display_name, all[1].describe())]
+	east.portals = [PortalDef.new(0, all[1].id, all[1].display_name, all[1].describe())]
 	east.exits = [ExitDef.new(DungeonLayout.Dir.LEFT)]
 	east.props = [
 		{"kind": "house", "at": Vector2(1170, 520), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("a89a88"), "roof": Color("3f5a86")},
@@ -370,7 +288,7 @@ static func _build_town() -> MapDef:
 
 	# 北区: 最大的一块(纵深 320), 通往 Black Marsh 的拱门在后墙正中, 南边下台阶回广场。两头是房子
 	var north := PlaceDef.new("north_quarter", "North Quarter", Vector2i(0, -1), 320.0)
-	north.portals = [PortalDef.new(0, all[2].id, false, all[2].display_name, all[2].describe())]
+	north.portals = [PortalDef.new(0, all[2].id, all[2].display_name, all[2].describe())]
 	north.exits = [ExitDef.new(DungeonLayout.Dir.DOWN)]
 	north.props = [
 		{"kind": "house", "at": Vector2(100, 420), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("b5a48a"), "roof": Color("3f5a86")},
@@ -398,12 +316,4 @@ static func _build_town() -> MapDef:
 
 	var places: Array[PlaceDef] = [square, west, east, north, south]
 	def.set_places(places, square.cell)
-	return def
-
-# ---------------------------------------------------------------- 区域
-## 一个区域作为一张地图: 场地来自 AreaDef.places(默认一块), 后墙脚下的门通向这个区域的地牢, 前门走出去回到城镇。
-static func place_of(a: AreaDef) -> MapDef:
-	var def := MapDef.new(a.id, a.display_name, "AREA  ·  " + a.describe(), "AREA  ·  Lv.%d ~ %d" % [a.levels.x, a.levels.y])
-	def.palette = a.palette
-	def.set_places(a.places, a.places[0].cell)
 	return def

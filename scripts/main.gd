@@ -1,8 +1,10 @@
 extends Node2D
 ## 演示场景入口: 连接各系统, 处理调试开关和特效。
-## 游戏流程(城镇 -> 区域 -> 地牢)在 Game 节点里: 玩家、镜头和当前所在的地点都归它管。
+## 游戏流程(城镇 -> 大地图 -> 地牢)在 Game 节点里: 玩家、镜头和当前所在的地点都归它管。
 ## 物品栏 / 纸娃娃 / 快捷栏的界面在 ItemUI 节点里, 技能栏 / 技能树的界面在 SkillUI 节点里,
-## 经验条 / 人物属性窗口在 CharacterUI 节点里; 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
+## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里;
+## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
+## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
 
 @onready var battle: BattleSpace = $Battle
 @onready var fx_layer: Node2D = $FX
@@ -11,6 +13,7 @@ extends Node2D
 @onready var items: CanvasLayer = $ItemUI
 @onready var skills_ui: CanvasLayer = $SkillUI
 @onready var character_ui: CanvasLayer = $CharacterUI
+@onready var world_map: WorldMapUI = $WorldMapUI
 @onready var game: Game = $Game
 
 func _ready() -> void:
@@ -24,6 +27,10 @@ func _ready() -> void:
 	items.player = game.player
 	skills_ui.player = game.player
 	character_ui.player = game.player
+	# 世界地图: Game 说开(走进了某扇门), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下
+	world_map.game = game
+	game.world_map_requested.connect(world_map.open)
+	game.difficulty_unlocked.connect(_on_difficulty_unlocked)
 	# 技能栏摆在物品快捷栏的右边; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口上不算扔
 	skills_ui.place_beside(items.quick_bar())
 	items.extra_areas = skills_ui.panels() + character_ui.panels()
@@ -91,6 +98,11 @@ func _on_skill_failed(_def: SkillDef, reason: String) -> void:
 ## 得到了 SP(升级): 头上报一下
 func _on_sp_gained(amount: int) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), "SP +%d" % amount, UiKit.KEY, 20)
+
+## 通关了一个地牢、下一档难度解锁了(和 DNF 一样): 头顶用那一档的颜色报一下。
+## 和升级的飘字一样高: 两者都是清空 Boss 房那一刻的事, 不叠在一起
+func _on_difficulty_unlocked(_dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef) -> void:
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -142), "%s difficulty unlocked" % difficulty.display_name, difficulty.color, 20)
 
 ## 升级了(HP / MP 回满、SP 进技能书都在 Player 里): 脚下一圈金色光环, 头顶报一下(比 "SP +N" 高一截, 不叠在一起)。
 ## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻

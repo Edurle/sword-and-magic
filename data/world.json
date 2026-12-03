@@ -1,0 +1,76 @@
+{
+	"difficulties": [
+		{ "id": "normal", "name": "Normal", "color": "#c8d0e0", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0 },
+		{ "id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2 },
+		{ "id": "master", "name": "Master", "color": "#b98cff", "level": 4, "hp": 3.0, "damage": 1.6, "exp": 1.2, "drops": 1.5 },
+		{ "id": "king", "name": "King", "color": "#ffb24a", "level": 6, "hp": 4.0, "damage": 2.0, "exp": 1.3, "drops": 2.0 }
+	],
+	"regions": [
+		{
+			"id": "grand_woods",
+			"name": "Grand Woods",
+			"blurb": "Sunlit woods west of town. Slimes and young ogres.",
+			"at": [0.24, 0.6],
+			"color": "#5f8f47",
+			"terrain": "woods",
+			"dungeons": [
+				{
+					"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4],
+					"desc": "A narrow path under the dark canopy. Young slimes and the odd ogre."
+				},
+				{
+					"id": "thunder_ruins", "name": "Thunder Ruins", "level": 3, "rooms": 9, "at": [80, 4],
+					"desc": "Broken walls in a clearing where the storm never ends."
+				},
+				{
+					"id": "poison_marsh", "name": "Poison Marsh", "level": 6, "rooms": 12, "grid": [6, 5], "at": [4, 50],
+					"desc": "Stagnant pools and venomous fumes at the heart of the woods."
+				}
+			]
+		},
+		{
+			"id": "sky_tower",
+			"name": "Sky Tower",
+			"blurb": "An ancient tower above the clouds. Ogres guard every hall.",
+			"at": [0.76, 0.27],
+			"color": "#8d93a6",
+			"terrain": "tower",
+			"dungeons": [
+				{
+					"id": "tower_base", "name": "Tower Base", "level": 10, "rooms": 9, "at": [-100, 26],
+					"desc": "The first halls of the old tower, just above the cloud line."
+				},
+				{
+					"id": "sealed_hall", "name": "Sealed Hall", "level": 13, "rooms": 12, "grid": [6, 5], "at": [0, 56],
+					"desc": "Doors walled up centuries ago. Something still walks behind them."
+				},
+				{
+					"id": "tower_summit", "name": "Tower Summit", "level": 16, "rooms": 16, "grid": [7, 6], "at": [100, 26],
+					"desc": "The top of the tower, where the oldest guardian waits."
+				}
+			]
+		},
+		{
+			"id": "black_marsh",
+			"name": "Black Marsh",
+			"blurb": "A sunken swamp lit by witch-fires. Only veterans come back.",
+			"at": [0.76, 0.74],
+			"color": "#567068",
+			"terrain": "marsh",
+			"dungeons": [
+				{
+					"id": "sunken_crypt", "name": "Sunken Crypt", "level": 20, "rooms": 12, "grid": [6, 5], "at": [-104, 26],
+					"desc": "Half-drowned vaults beneath the marsh."
+				},
+				{
+					"id": "witch_lab", "name": "Witch's Laboratory", "level": 23, "rooms": 16, "grid": [7, 6], "at": [0, 56],
+					"desc": "A ruined laboratory, its fires still burning violet."
+				},
+				{
+					"id": "ancient_ruins", "name": "Ancient Ruins", "level": 26, "rooms": 25, "grid": [8, 7], "at": [104, 26],
+					"desc": "The oldest stones of the marsh. Nothing here is friendly."
+				}
+			]
+		}
+	]
+}

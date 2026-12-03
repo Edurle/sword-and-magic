@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3 uid="uid://dre3aj30wcqg0"]
+[gd_scene load_steps=10 format=3 uid="uid://dre3aj30wcqg0"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/game.tscn" id="2_game"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://scripts/item_ui.gd" id="10_items"]
 [ext_resource type="Script" path="res://scripts/skill_ui.gd" id="11_skills"]
 [ext_resource type="Script" path="res://scripts/character_ui.gd" id="12_character"]
+[ext_resource type="Script" path="res://scripts/world_map_ui.gd" id="13_world_map"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -34,3 +35,7 @@ script = ExtResource("11_skills")
 [node name="ItemUI" type="CanvasLayer" parent="."]
 layer = 2
 script = ExtResource("10_items")
+
+[node name="WorldMapUI" type="CanvasLayer" parent="."]
+layer = 20
+script = ExtResource("13_world_map")

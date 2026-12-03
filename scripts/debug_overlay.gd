@@ -5,7 +5,7 @@ extends Node2D
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
 ##   灰色 "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中
 ##   玩家所在房间 / 场地的门洞(城镇里开放的边缘也是一整条带): 绿色 = 开着, 红色 = 上锁; 门洞里的小横线 / 竖线 = 走到这里切换房间
-##   城镇 / 区域里的传送门: 青色矩形 = 走进来就切换地点的触发区, 青色圆点 = 从别处过来时的落点
+##   城镇里的门: 青色矩形 = 走进来就打开世界地图的触发区, 青色圆点 = 从别处过来时的落点
 ##   玩家脚边的黄色细框 = 拾取范围(站在框里的地上的物品按 X 捡起来)
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
@@ -78,7 +78,7 @@ func _draw() -> void:
 				# 触发线: 脚底越过它就切换房间
 				var trigger := zone.grow(-arena.door_trigger)
 				draw_rect(trigger, c, false, 1.0)
-	# 城镇 / 区域里当前这块场地上的传送门
+	# 城镇里当前这块场地上的门
 	if game != null and game.place is PlaceMap:
 		for portal in (game.place as PlaceMap).current.portals:
 			var zone := portal.trigger_rect()

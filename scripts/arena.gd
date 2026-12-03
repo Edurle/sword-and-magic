@@ -13,10 +13,10 @@ extends Node2D
 ##
 ## 门: 四个方向各有一个门洞, 开在墙的正中, 宽 door_span。有门且没上锁时, 玩家可以走进门洞
 ## (脚底最多越过地面边缘 door_recess), 越过 door_trigger 之后由 exit_dir() 报告出来:
-## 地城里由 Dungeon 切换到相邻的房间, 区域的前门由 Game 用来回到城镇。
+## 地城里由 Dungeon 切换到相邻的房间, 城镇里由 PlaceMap 换到相邻的街区。
 ## 城镇的街区之间(街道通到屏幕边)用的是开放的边缘(open_edges): 整条边都能走过去, 不画门洞, 只画一串指向外面的箭头。
 ##
-## 放在 Room 里是地牢的石墙; 放在 Place 里(城镇 / 区域)是户外(outdoor): 后面画天空和远山, 不画分格线。
+## 放在 Room 里是地牢的石墙; 放在 Place 里(城镇的街区)是户外(outdoor): 后面画天空和远山, 不画分格线。
 ## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙。
 
 enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
@@ -125,7 +125,7 @@ const HILLS_BLEED := 64.0
 @export var front_bottom := Color("0b0c11")
 
 @export_group("Outdoor")
-## 户外(城镇 / 区域): 后面画天空和远山, 不画纵深分格线和玩家所在格的高亮。false = 地牢的石墙。
+## 户外(城镇的街区): 后面画天空和远山, 不画纵深分格线和玩家所在格的高亮。false = 地牢的石墙。
 @export var outdoor := false:
 	set(value):
 		outdoor = value
@@ -134,8 +134,6 @@ const HILLS_BLEED := 64.0
 @export var sky_horizon := Color("f1dcb8")
 @export var hills_far := Color("a9b8a8")
 @export var hills_near := Color("7c9478")
-## 写在前门门洞里的字(区域的前门写 "TO TOWN"), 空字符串不写
-@export var front_door_label := ""
 ## 没有出口的左右边缘上那道矮墙的宽 / 高出地面多少(只在地面上沿看得出来那一段)
 @export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_width := 16.0
 @export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_rise := 10.0
@@ -545,8 +543,6 @@ func _draw_front_door(c: float, half: float) -> void:
 		draw_rect(opening, door_open_color)
 		_draw_chevron(opening.get_center(), DungeonLayout.Dir.DOWN, door_arrow_color)
 	draw_rect(Rect2(c - half, size.y - 22.0, door_span, 22.0), Color(1, 1, 1, 0.10))
-	if front_door_label != "":
-		draw_string(ThemeDB.fallback_font, Vector2(opening.position.x, opening.end.y - 5.0), front_door_label, HORIZONTAL_ALIGNMENT_CENTER, opening.size.x, 12, Color(1, 1, 1, 0.85))
 
 ## 圆顶拱门: foot = 底边中心(局部坐标), width = 宽, height = 从底边往上多高
 func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:

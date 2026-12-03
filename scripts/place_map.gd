@@ -1,19 +1,17 @@
 class_name PlaceMap
 extends Node2D
-## 一张地图(城镇 / 区域): 若干块连通的场地(Place), 按格子坐标排在世界里(左上角 = cell * Place.SIZE), 每块正好一屏。
-## 管理当前所在的场地、场地之间的切换和镜头; 之于 Place, 相当于 Dungeon 之于 Room。
+## 一张地图: 若干块连通的场地(Place), 按格子坐标排在世界里(左上角 = cell * Place.SIZE), 每块正好一屏。
+## 管理当前所在的场地、场地之间的切换和镜头; 之于 Place, 相当于 Dungeon 之于 Room。现在只有城镇用它。
 ##
 ## 规则:
 ##   - 所有场地在 build() 时一次建好, 一直留着(屏幕外的 Godot 会自动剔除绘制)
 ##   - 玩家脚底越过场地边缘的触发线(Arena.door_trigger)-> 换到相邻的场地, 镜头滑过去,
 ##     玩家出现在对面那条边的里面; 横向换场地保留脚底的纵深, 纵向换场地保留脚底的横向位置
-##   - 标了 to_town 的出口(区域的前门)不通向相邻的场地: 发 left_to_town, 由 Game 回城
-##   - 后墙脚下的门(Portal)通向别的地点, 由 Game 处理
+##   - 后墙脚下的门(Portal)打开世界地图, 由 Game 处理
 ##
 ## 玩家节点和镜头由 Game 指定(这张地图进入场景树之前), 进场地时玩家会被挪进场地的 World 里(参与 Y 排序)。
 
 signal place_changed(cell: Vector2i, place: Place)
-signal left_to_town
 
 @export var place_scene: PackedScene
 ## 镜头在两块场地之间滑动的时间(秒)
@@ -50,17 +48,11 @@ func _physics_process(_delta: float) -> void:
 	# input_locked: 切换地点的黑屏期间(Game 锁的)也不检查
 	if current == null or transitioning or player == null or player.input_locked:
 		return
-	# 玩家走出了某个出口 -> 换到相邻的场地 / 回城
+	# 玩家走出了某个出口 -> 换到相邻的场地
 	var dir := current.exit_dir(player.global_position)
-	if dir < 0:
+	if dir < 0 or current.exit_in(dir) == null:
 		return
-	var exit := current.exit_in(dir)
-	if exit == null:
-		return
-	if exit.to_town:
-		left_to_town.emit()
-	else:
-		_travel(dir)
+	_travel(dir)
 
 ## 按定义生成整张地图, 玩家站在 start 那块场地的开局位置。可以传自己摆的 MapDef(测试 / 固定关卡用)。
 func build(p_def: GameData.MapDef, start: Vector2i) -> void:
@@ -101,11 +93,11 @@ func _enter(c: Vector2i) -> void:
 	visited[c] = true
 	current = place_at(c)
 
-## 数据检查: 不通向城镇的出口, 那个方向上得有相邻的场地
+## 数据检查: 每个出口的那个方向上得有相邻的场地
 func _check_exits() -> void:
 	for p in places:
 		for e in p.def.exits:
-			if not e.to_town and not layout.has_cell(DungeonLayout.step(p.cell, e.dir)):
+			if not layout.has_cell(DungeonLayout.step(p.cell, e.dir)):
 				push_warning("GameData: %s 的 %s 这条边上有出口, 但那里没有相邻的场地" % [p.def.id, e.dir])
 
 ## 远山衔接: 左右相邻的场地一样深时, 山影往那边多画一截, 镜头滑过去时交界处接得上(Arena.HILLS_BLEED)。

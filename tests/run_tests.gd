@@ -1,6 +1,7 @@
 extends Node
-## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 区域 -> 地牢) + 道具 / 物品栏 / 纸娃娃
-## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级的自动化测试(无头运行, 不需要窗口):
+## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
+## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
+## + 世界地图的配置 / 难度 / 在大地图上选地牢的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -161,7 +162,7 @@ func _walk_into_door(main: Node2D, dir: int, local: Vector2, max_frames := 60) -
 	Input.action_release(action)
 	return started
 
-## 把玩家摆到 portal 前面, 朝门里一直走, 直到开始切换地点(或走满 max_frames 帧)。返回是否触发了切换。
+## 把玩家摆到 portal 前面, 朝门里一直走, 直到走进门洞(城镇里的门: 大地图打开; 或走满 max_frames 帧)。返回是否触发了。
 func _walk_into_portal(main: Node2D, portal: Portal, max_frames := 60) -> bool:
 	var game := _game(main)
 	var player := game.player
@@ -171,11 +172,46 @@ func _walk_into_portal(main: Node2D, portal: Portal, max_frames := 60) -> bool:
 	var started := false
 	for i in max_frames:
 		await _step(1)
-		if game.transitioning:
+		if game.transitioning or game.world_map_open:
 			started = true
 			break
 	Input.action_release("move_up")
 	return started
+
+## 世界地图的界面
+func _world_map(main: Node2D) -> WorldMapUI:
+	return main.get_node("WorldMapUI")
+
+## 黑屏过渡全黑时中间的两行字
+func _fade_text(main: Node2D) -> Array:
+	var game := _game(main)
+	return [game._fade_title.text, game._fade_sub.text]
+
+## 城镇的定义里通向 area_id 这个区域的门一共几扇
+func _gates_to(town: GameData.MapDef, area_id: String) -> int:
+	var n := 0
+	for p in town.places:
+		for portal in p.portals:
+			if portal.target_id == area_id:
+				n += 1
+	return n
+
+## 怪物场景里的原始数值 [生命, 攻击](Boss 是食人魔改的, 另有一套)
+func _base_stats(m: Monster) -> Vector2i:
+	match m.display_name:
+		"Ogre Boss":
+			return Vector2i(320, 24)
+		"Ogre":
+			return Vector2i(100, 18)
+	return Vector2i(30, 6)
+
+## 跳到 Boss 房, 把里面的怪都杀掉(= 通关)
+func _clear_boss_room(main: Node2D) -> void:
+	_dungeon(main).jump_to(_dungeon(main).layout.boss_cell)
+	await _step(2)
+	_pacify(main)
+	_kill_all(main)
+	await _step(5)
 
 ## 等黑屏过渡结束(最多等 max_frames 帧), 再多走 2 帧
 func _settle(main: Node2D, max_frames := 300) -> void:
@@ -305,6 +341,10 @@ func _run() -> void:
 	await _test_monster_level()
 	print("=== leaving a dungeon while dead ===")
 	await _test_dead_return()
+	print("=== world map: its config, what a difficulty does to monsters / exp / drops, choosing a dungeon on it ===")
+	await _test_world_config()
+	await _test_difficulty()
+	await _test_world_map()
 	print("=== items: config, inventory rules, gear and consumables, the inventory UI ===")
 	await _test_items_config()
 	await _test_inventory()
@@ -835,10 +875,10 @@ func _obstacles_under(world: Node) -> Array:
 			result.append(node)
 	return result
 
-# ---------------------------------------------------------------- 游戏流程: 城镇 -> 区域 -> 地牢
-## 开局在城镇; 城镇后墙脚下的门通向区域; 区域后墙脚下的门通向地牢, 从前门走出去回城;
-## 地牢里 B 回城, 通关后 R 再来一次。
-## 这一段用真实的黑屏过渡(不把 fade_time 设成 0), 顺便检查过渡期间输入是锁着的。
+# ---------------------------------------------------------------- 游戏流程: 城镇 -> 大地图 -> 地牢
+## 开局在城镇; 按 N, 或者走进城镇后墙脚下通往某个区域的门, 打开世界地图; 在上面选地牢和难度, Enter 进地牢;
+## 地牢里 R 再来一次(同一个难度), B 回城。这一段用真实的黑屏过渡(不把 fade_time 设成 0), 顺便检查过渡期间输入是锁着的。
+## 街区之间怎么走见 _test_town, 怎么选 / 难度怎么解锁见 _test_world_map
 func _test_flow() -> void:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	var game := main.get_node("Game") as Game
@@ -846,13 +886,19 @@ func _test_flow() -> void:
 	await get_tree().process_frame
 	var battle: BattleSpace = main.get_node("Battle")
 	var player := game.player
-	var areas := GameData.areas()
+	var map := _world_map(main)
+	var hud := main.get_node("HUD")
+	var areas := WorldDB.areas()
+	var first: GameData.AreaDef = areas[0]
+	var normal := WorldDB.difficulty(0)
+	var expert := WorldDB.difficulty(1)
 
-	# --- 开局: 城镇的开局街区(街区之间怎么走见 _test_town)
+	# --- 开局: 城镇的开局街区。大地图没开, 黑屏过渡的中途也打不开
 	var town := game.place as PlaceMap
 	var square := town.current
-	_check(town != null and town.def.is_town and game.area == null, "TOWN: the game starts in town")
+	_check(town != null and town.def == GameData.town() and game.area == null, "TOWN: the game starts in town")
 	_check(game.transitioning and player.input_locked, "TOWN: the first screen fades in from black, input locked meanwhile")
+	_check(not game.world_map_open and not map.is_open() and not game.open_world_map(), "MAP: the world map starts closed and cannot be opened during a transition")
 	await _settle(main)
 	_check(not game.transitioning and not player.input_locked and game.place == town, "TOWN: input is unlocked once the fade is over")
 	_check(player.get_parent() == square.world and player.arena == square.arena and player.global_position.distance_to(square.def.spawn) <= 0.01,
@@ -865,7 +911,7 @@ func _test_flow() -> void:
 		districts_ok = districts_ok and _place_is_valid(p, player.footprint)
 	_check(districts_ok, "TOWN: in every district nothing blocks a gate, an exit, its landing spot or the spawn point")
 	_check(game.camera.is_current() and game.camera.global_position.distance_to(square.center) < 0.01, "TOWN: the camera is centred on the start district")
-	# 门: 每个区域一扇, 在某个街区的后墙脚下, 触发区贴着后墙
+	# 门: 每个区域一扇, 在某个街区的后墙脚下, 门牌写着区域的名字, 触发区贴着后墙
 	var gates_ok := true
 	for a in areas:
 		var district := _district_of_gate(town, a.id)
@@ -874,11 +920,11 @@ func _test_flow() -> void:
 			var portal := district.portals[0]
 			var zone := portal.trigger_rect()
 			var top := district.arena.ground_rect().position.y
-			gates_ok = gates_ok and portal.target == Portal.Target.AREA and portal.target_id == a.id and portal.title == a.display_name
+			gates_ok = gates_ok and portal.target_id == a.id and portal.title == a.display_name and portal.subtitle == a.describe()
 			gates_ok = gates_ok and zone.position.y >= top and zone.end.y <= top + 40.0
-	_check(gates_ok, "TOWN: one gate per area along the back wall of a district, each leading to that area")
+	_check(gates_ok, "TOWN: one gate per area along the back wall of a district, signed with that area")
+
 	# 跳到第一个区域的那扇门所在的街区: 站在门前不动不会触发; 城镇里 R / B 没有用
-	var first := areas[0]
 	var gate_district := _district_of_gate(town, first.id)
 	town.jump_to(gate_district.cell)
 	await _step(2)
@@ -886,69 +932,88 @@ func _test_flow() -> void:
 		"TOWN: jump_to moves the player to another district and the camera follows")
 	player.global_position = gate_district.portals[0].arrival()
 	await _step(10)
-	_check(game.place == town and not game.transitioning and town.cell == gate_district.cell, "TOWN: standing in front of a gate does not trigger it")
+	_check(game.place == town and not game.transitioning and not game.world_map_open and town.cell == gate_district.cell, "TOWN: standing in front of a gate does not trigger it")
 	await _press("reset")
 	await _press("back_to_town")
 	await _step(3)
 	_check(game.place == town and not game.transitioning, "TOWN: R / B do nothing outside a dungeon")
 
-	# --- 走进这扇门 -> 第一个区域
+	# --- 走进这扇门 -> 打开大地图(不切换地点), 选中它通向的区域; 人物停下, 还站在这个街区里
 	var went: bool = await _walk_into_portal(main, gate_district.portals[0])
-	_check(went and game.transitioning and player.input_locked and game.place == town, "TRAVEL: walking into a gate starts the transition, input locked while the screen fades out")
-	await _settle(main)
-	var woods := game.place as PlaceMap
-	var field := woods.current
-	_check(woods != null and woods.def.id == first.id and not woods.def.is_town, "AREA: the gate leads to its area")
-	_check(game.area != null and game.area.id == first.id, "AREA: the game remembers which area was entered")
-	_check(not is_instance_valid(town), "AREA: the town is freed")
-	_check(player.get_parent() == field.world and player.arena == field.arena and player.global_position.distance_to(field.front_arrival()) <= 0.01 and not player.input_locked,
-		"AREA: the player arrives at the area's front door, input unlocked")
-	_check(game.camera.global_position.distance_to(field.center) < 0.01, "AREA: the camera is centred on the area")
-	_check(field.arena.ground_rect() == Rect2(0.0, Place.FRONT_Y - 256.0, Place.SIZE.x, 256.0), "AREA: the field is one screen wide, its ground fills the whole width")
-	_check(battle.entities.size() == 1 and _all_alive(battle.obstacles) and battle.obstacles.size() == _map_obstacles(woods).size(),
-		"AREA: nothing from the town is left in the registry (%d obstacles)" % battle.obstacles.size())
-	_check(field.arena.outdoor and field.arena.doors == [DungeonLayout.Dir.DOWN] and field.arena.door_open(DungeonLayout.Dir.DOWN) and not field.arena.is_open_edge(DungeonLayout.Dir.DOWN),
-		"AREA: an outdoor field with an open front door leading back to town")
-	var doorways_ok := field.portals.size() == first.dungeons.size()
-	for i in field.portals.size():
-		var portal := field.portals[i]
-		doorways_ok = doorways_ok and portal.target == Portal.Target.DUNGEON and portal.target_id == first.dungeons[i].id and portal.title == first.dungeons[i].display_name and not portal.cleared
-	_check(doorways_ok, "AREA: one doorway per dungeon of the area, each leading to that dungeon")
-	_check(_place_is_valid(field, player.footprint), "AREA: nothing blocks a doorway, its landing spot or the front door")
+	_check(went and game.world_map_open and player.input_locked and map.is_open(), "GATE: walking into a gate opens the world map, input locked meanwhile")
+	_check(game.place == town and not game.transitioning and town.cell == gate_district.cell, "GATE: opening the map is not a change of place: the player is still in that district")
+	_check(map.selected_area() == first and map.selected_dungeon() == first.dungeons[0], "GATE: the map opens on the area the gate leads to, its first dungeon selected")
+	# N 关掉: 人物恢复控制。还站在门洞里, 不会再触发一次
+	await _press("toggle_world_map")
+	_check(not map.is_open() and not game.world_map_open and not player.input_locked and game.place == town, "MAP: N closes it and gives the player control back")
+	await _step(10)
+	_check(game.place == town and not game.world_map_open and not game.transitioning, "GATE: standing in the doorway after closing the map does not open it again")
 
-	# --- 走进第二个地牢入口 -> 那个地牢
-	var target := first.dungeons[1]
-	went = await _walk_into_portal(main, field.portals[1])
-	_check(went, "DUNGEON: walking into a doorway starts the transition")
+	# --- 在城镇里随便哪儿按 N 都打得开; 开着的时候人物不能动, 别的窗口也收不到按键
+	town.jump_to(square.cell)
+	await _step(2)
+	await _press("toggle_world_map")
+	_check(map.is_open() and game.world_map_open and player.input_locked and game.place == town, "MAP: N opens it anywhere in town")
+	var stood := _at(main, Vector2(600, 500))
+	player.global_position = stood
+	Input.action_press("move_right")
+	await _step(10)
+	Input.action_release("move_right")
+	_check(player.global_position.distance_to(stood) < 0.01, "MAP: the player cannot move while the map is open")
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _press("toggle_character")
+	_check(not main.get_node("ItemUI").is_open() and not main.get_node("SkillUI").is_open() and not main.get_node("CharacterUI").is_open(),
+		"MAP: I / K / P do not reach the other windows while the map is open")
+	await _press("ui_cancel")
+	_check(not map.is_open() and not game.world_map_open and not player.input_locked, "MAP: Esc closes it too")
+
+	# --- 在大地图上选一个地牢进去: 点地牢行, 点 Enter -> 黑屏过渡 -> 那个地牢的第一档难度
+	await _press("toggle_world_map")
+	await _step(2)
+	var target: GameData.DungeonDef = first.dungeons[1]
+	await _mouse_click(map.row(1).get_global_rect().get_center())
+	_check(map.selected_dungeon() == target and map.selected_area() == first and map.selected_difficulty() == normal,
+		"MAP: clicking a dungeon row selects it; a dungeon never cleared starts on the lowest difficulty")
+	var old_town := town
+	await _mouse_click(map.enter_button().get_global_rect().get_center())
+	_check(not map.is_open() and game.transitioning and player.input_locked and game.place == old_town,
+		"ENTER: Enter dungeon closes the map and starts the transition, input locked while the screen fades out")
+	_check(_fade_text(main) == [target.display_name, "DUNGEON  ·  " + target.describe(normal)], "ENTER: the black screen names the dungeon and its difficulty")
 	await _settle(main)
 	var d := _dungeon(main)
-	_check(d != null and d.def == target, "DUNGEON: the doorway leads to its dungeon")
+	_check(d != null and d.def == target and d.difficulty == normal, "DUNGEON: Enter leads to that dungeon on the chosen difficulty")
 	_check(d.layout.room_count() == target.room_count and d.layout.is_fully_connected() and d.grid_size == target.grid_size,
 		"DUNGEON: the layout is generated from the dungeon's definition (%d rooms)" % d.layout.room_count())
 	_check(d.player == player and d.camera == game.camera and game.camera.is_current(), "DUNGEON: the dungeon uses the shared player and camera")
 	_check(player.get_parent() == d.room.world and player.arena == d.room.arena and d.cell == d.layout.start_cell, "DUNGEON: the player starts in the dungeon's start room")
-	_check(not is_instance_valid(woods) and battle.entities.size() == d.room.monsters.size() + 1, "DUNGEON: the area is freed, the registry holds the player + the start room's monsters (%d)" % battle.entities.size())
-	_check(game.area != null and game.area.id == first.id and game.current_dungeon == target, "DUNGEON: the game remembers the area and the dungeon")
+	_check(not is_instance_valid(old_town) and battle.entities.size() == d.room.monsters.size() + 1, "DUNGEON: the town is freed, the registry holds the player + the start room's monsters (%d)" % battle.entities.size())
+	_check(game.area == first and game.current_dungeon == target and not game.world_map_open and not player.input_locked,
+		"DUNGEON: the game remembers the area and the dungeon; the map is closed and the player is in control")
 	_check(game.camera.global_position.distance_to(d.room.position + Dungeon.ROOM_SIZE * 0.5) < 0.01, "DUNGEON: the camera is centred on the start room")
+	_check(hud.current_subtitle() == target.describe(normal), "DUNGEON: the HUD's help panel names the difficulty under the dungeon's name")
+	await _press("toggle_world_map")
+	_check(not map.is_open() and not game.world_map_open and game.place == d, "DUNGEON: N does not open the map inside a dungeon")
 
-	# --- 通关: 清掉 Boss 房
+	# --- 通关: 清掉 Boss 房 -> 记下"第一档通关了", 第二档解锁, 在人物头顶报一下
 	var won := [0]
+	var unlocked: Array[GameData.DifficultyDef] = []
+	game.difficulty_unlocked.connect(func(_def: GameData.DungeonDef, diff: GameData.DifficultyDef) -> void: unlocked.append(diff))
 	d.dungeon_cleared.connect(func() -> void: won[0] += 1)
-	d.jump_to(d.layout.boss_cell)
-	await _step(2)
-	_pacify(main)
-	_kill_all(main)
-	await _step(5)
-	_check(won[0] == 1 and game.cleared.has(target.id), "CLEAR: clearing the dungeon records it as cleared")
+	await _clear_boss_room(main)
+	_check(won[0] == 1 and game.cleared_rank(target.id) == 1 and unlocked == [expert], "CLEAR: clearing the dungeon on its lowest difficulty records it and unlocks the next one")
+	_check(_floating(main, "%s difficulty unlocked" % expert.display_name), "CLEAR: the new difficulty is announced above the player's head")
 
-	# --- R: 再来一次(新的地牢, 同一个定义)
+	# --- R: 再来一次(新的地牢, 同一个定义, 同一个难度)
 	var old := d
 	await _press("reset")
 	_check(game.transitioning, "RETRY: R in a dungeon starts a new run")
 	await _settle(main)
 	d = _dungeon(main)
-	_check(d != null and d != old and d.def == target and d.layout.room_count() == target.room_count, "RETRY: R rebuilds the same dungeon from a new layout")
-	_check(not is_instance_valid(old) and battle.entities.size() == d.room.monsters.size() + 1 and _all_alive(battle.entities), "RETRY: the old dungeon is freed and leaves nothing in the registry")
+	_check(d != null and d != old and d.def == target and d.difficulty == normal and d.layout.room_count() == target.room_count,
+		"RETRY: R rebuilds the same dungeon from a new layout, on the same difficulty")
+	_check(not is_instance_valid(old) and battle.entities.size() == d.room.monsters.size() + 1 and _all_alive(battle.entities),
+		"RETRY: the old dungeon is freed and leaves nothing in the registry")
 
 	# --- B: 回城, 站在城镇里通往这个区域的那扇门前(那扇门所在的街区)
 	old = d
@@ -957,50 +1022,42 @@ func _test_flow() -> void:
 	await _settle(main)
 	town = game.place as PlaceMap
 	var back := town.current
-	_check(town != null and town.def.is_town and town.cell == _district_of_gate(town, first.id).cell,
+	_check(town != null and town.def == GameData.town() and town.cell == _district_of_gate(town, first.id).cell,
 		"RETURN: B brings the player back to town, into the district the area's gate is in")
 	_check(not is_instance_valid(old) and _all_alive(battle.entities) and _all_alive(battle.obstacles), "RETURN: the dungeon is freed and leaves nothing in the registry")
 	_check(player.get_parent() == back.world and player.arena == back.arena and player.global_position.distance_to(back.arrival_at_portal(first.id)) <= 0.01,
 		"RETURN: the player stands in front of the gate leading to that area")
 	_check(battle.entities.size() == 1 and battle.obstacles.size() == _map_obstacles(town).size(), "RETURN: only the player and the town's terrain are left")
-	_check(game.camera.global_position.distance_to(back.center) < 0.01 and game.cleared.has(target.id), "RETURN: the camera is centred on that district, the clear record survives")
+	_check(game.camera.global_position.distance_to(back.center) < 0.01 and game.cleared_rank(target.id) == 1, "RETURN: the camera is centred on that district, the clear record survives")
 	await _step(20)
-	_check(game.place == town and not game.transitioning, "RETURN: standing in front of the gate does not bounce the player back")
+	_check(game.place == town and not game.transitioning and not game.world_map_open, "RETURN: standing in front of the gate does not bounce the player back")
 
-	# --- 再进这个区域: 通关过的地牢入口上有标记; 从前门走出去回城
-	await game.enter_area(first.id)
+	# --- 再按 N: 还记着上次的地牢, 难度默认停在刚解锁的第二档; Enter 进去就是它
+	await _press("toggle_world_map")
+	_check(map.is_open() and map.selected_dungeon() == target and map.selected_difficulty() == expert,
+		"MAP: reopened, the map remembers the dungeon and defaults to the difficulty just unlocked")
+	await _mouse_click(map.enter_button().get_global_rect().get_center())
 	await _settle(main)
-	woods = game.place as PlaceMap
-	field = woods.current
-	var marked_ok := field.portals[1].cleared and not field.portals[0].cleared and not field.portals[2].cleared
-	for portal in field.portals:
-		marked_ok = marked_ok and portal.cleared == game.cleared.has(portal.target_id)
-	_check(marked_ok, "AREA: the cleared dungeon's doorway is marked, the others are not")
-	_check(player.global_position.distance_to(field.front_arrival()) <= 0.01, "AREA: entering an area through the API lands the player at its front door too")
-	went = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 520))
-	_check(went and game.transitioning, "FRONT DOOR: walking down the front steps starts the trip back to town")
+	d = _dungeon(main)
+	_check(d != null and d.def == target and d.difficulty == expert and game.area == first, "DUNGEON: Enter goes in on the unlocked difficulty")
+	await game.enter_town()
 	await _settle(main)
-	town = game.place as PlaceMap
-	back = town.current
-	_check(town != null and town.def.is_town and not is_instance_valid(woods) and town.cell == _district_of_gate(town, first.id).cell,
-		"FRONT DOOR: the front door leads back to the gate's district in town")
-	_check(player.global_position.distance_to(back.arrival_at_portal(first.id)) <= 0.01, "FRONT DOOR: the player stands in front of the gate leading to that area")
-	_check(battle.entities.size() == 1 and _all_alive(battle.obstacles), "FRONT DOOR: nothing from the area is left in the registry")
+	_check(not is_instance_valid(d) and game.place is PlaceMap and not player.input_locked, "RETURN: enter_town works from a dungeon entered on any difficulty")
 
-	# --- 其它区域: 门通向自己的地牢, 内容摆放合法
+	# --- 其它区域的门: 各自打开大地图并选中自己(不算进了那个区域); Esc 关掉之后站在门洞里不会再触发
 	var others_ok := true
 	for i in range(1, areas.size()):
-		await game.enter_area(areas[i].id)
-		await _settle(main)
-		var p := game.place as PlaceMap
-		others_ok = others_ok and p != null
-		if p != null:
-			var f := p.current
-			others_ok = others_ok and p.def.id == areas[i].id and game.area.id == areas[i].id and f.portals.size() == areas[i].dungeons.size()
-			for j in f.portals.size():
-				others_ok = others_ok and f.portals[j].target == Portal.Target.DUNGEON and f.portals[j].target_id == areas[i].dungeons[j].id
-			others_ok = others_ok and _place_is_valid(f, player.footprint) and battle.entities.size() == 1
-	_check(others_ok, "AREAS: every area has a doorway for each of its dungeons, laid out legally")
+		var district := _district_of_gate(game.place as PlaceMap, areas[i].id)
+		(game.place as PlaceMap).jump_to(district.cell)
+		await _step(2)
+		var entered: bool = await _walk_into_portal(main, district.portals[0])
+		others_ok = others_ok and entered and map.is_open() and map.selected_area() == areas[i] and map.selected_dungeon() == areas[i].dungeons[0]
+		others_ok = others_ok and game.area == first and game.place is PlaceMap
+		await _press("ui_cancel")
+		others_ok = others_ok and not map.is_open() and not game.world_map_open and not player.input_locked
+		await _step(10)
+		others_ok = others_ok and not map.is_open() and not game.transitioning
+	_check(others_ok, "GATES: every other area's gate opens the map on that area; Esc closes it without re-triggering")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 多街区的城镇
@@ -1022,7 +1079,7 @@ func _test_town() -> void:
 	var went := false
 
 	# --- 布局: 连通; 每块一屏宽、前沿同高、纵深按定义各不相同; 出口成对
-	_check(town.def == def and def.is_town and def.layout.is_fully_connected(), "DISTRICTS: the town is a connected map of districts (%d)" % def.places.size())
+	_check(town.def == def and def.layout.is_fully_connected(), "DISTRICTS: the town is a connected map of districts (%d)" % def.places.size())
 	_check(town.places.size() == def.places.size() and town.places.size() >= 3, "DISTRICTS: every district of the definition is built")
 	var geometry_ok := true
 	var depths := {}
@@ -1039,7 +1096,7 @@ func _test_town() -> void:
 	for p in town.places:
 		for e in p.def.exits:
 			var n := town.place_at(DungeonLayout.step(p.cell, e.dir))
-			exits_ok = exits_ok and not e.to_town and n != null and n.def.has_exit(DungeonLayout.opposite(e.dir))
+			exits_ok = exits_ok and n != null and n.def.has_exit(DungeonLayout.opposite(e.dir))
 			exits_ok = exits_ok and p.arena.has_door(e.dir) and p.arena.door_open(e.dir) and p.arena.is_open_edge(e.dir) == e.is_open()
 			if n != null:
 				exits_ok = exits_ok and n.arena.is_open_edge(DungeonLayout.opposite(e.dir)) == e.is_open()
@@ -1199,6 +1256,336 @@ func _test_dead_return() -> void:
 	_check(town != null and not player.is_dead() and player.hp == player.max_hp and player.get_parent() == town.current.world, "DEAD RETURN: arriving in town revives the player")
 	await _step(110)
 	_check(not player.is_dead() and game.place == town, "DEAD RETURN: nothing else happens afterwards")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 世界地图配置
+## data/world.json 能读出来, 而且每一项都写得对; 城镇里每个区域正好一扇门; 写错的地方 WorldDB 会报出来
+func _test_world_config() -> void:
+	WorldDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty(), "WORLD CONFIG: world.json loads without errors  %s" % str(WorldDB.errors))
+	# 难度: 至少两档, 从 0 往上编号, id 不重复; 越往后越难(等级 / 生命 / 攻击都不比前一档低); 第一档什么都不加
+	var diffs := WorldDB.difficulties()
+	var count_ok := diffs.size() >= 2 and WorldDB.difficulty_count() == diffs.size()
+	var fields_ok := true
+	var ids := {}
+	for i in diffs.size():
+		var d: GameData.DifficultyDef = diffs[i]
+		count_ok = count_ok and d == WorldDB.difficulty(i) and d.index == i and not ids.has(d.id)
+		ids[d.id] = true
+		fields_ok = fields_ok and d.id != "" and d.display_name != "" and d.level_bonus >= 0 and d.hp > 0.0 and d.damage > 0.0 and d.exp > 0.0 and d.drops > 0.0
+		if i > 0:
+			var prev: GameData.DifficultyDef = diffs[i - 1]
+			fields_ok = fields_ok and d.level_bonus >= prev.level_bonus and d.hp >= prev.hp and d.damage >= prev.damage
+	_check(count_ok, "WORLD CONFIG: at least two difficulties, numbered from 0 up, with unique ids (%d)" % diffs.size())
+	_check(fields_ok, "WORLD CONFIG: every difficulty has a name, and each is at least as hard as the one before it")
+	_check(WorldDB.difficulty(-1) == null and WorldDB.difficulty(diffs.size()) == null, "WORLD CONFIG: there is no difficulty outside the list")
+	var lowest: GameData.DifficultyDef = diffs[0]
+	_check(lowest.level_bonus == 0 and lowest.hp == 1.0 and lowest.damage == 1.0 and lowest.exp == 1.0 and lowest.drops == 1.0,
+		"WORLD CONFIG: the lowest difficulty leaves the monsters, the exp and the drops as they are")
+
+	# 区域: 画在地图里, 景物是认识的, 至少有一个地牢; 等级范围 = 它的地牢里最低 ~ 最高的等级; 城镇里正好一扇门通向它。
+	# 地牢的 id 在所有区域里不能重, 按 id 找得到它和它所属的区域
+	var areas := WorldDB.areas()
+	var town := GameData.town()
+	var same := true
+	var regions_ok := areas.size() >= 2
+	var dungeon_count := 0
+	ids = {}
+	for a in areas:
+		same = same and WorldDB.area(a.id) == a and a.display_name != ""
+		regions_ok = regions_ok and a.at.x >= 0.0 and a.at.x <= 1.0 and a.at.y >= 0.0 and a.at.y <= 1.0 and WorldDB.TERRAINS.has(a.terrain)
+		regions_ok = regions_ok and not a.dungeons.is_empty() and _gates_to(town, a.id) == 1
+		var lo := -1
+		var hi := -1
+		for d in a.dungeons:
+			dungeon_count += 1
+			same = same and WorldDB.dungeon(d.id) == d and WorldDB.area_of(d.id) == a and not ids.has(d.id)
+			same = same and d.display_name != "" and d.level >= 1 and d.room_count >= 1 and d.grid_size.x >= 1 and d.grid_size.y >= 1
+			ids[d.id] = true
+			lo = d.level if lo < 0 else mini(lo, d.level)
+			hi = d.level if hi < 0 else maxi(hi, d.level)
+		regions_ok = regions_ok and a.levels == Vector2i(lo, hi)
+	_check(same and dungeon_count >= 6, "WORLD CONFIG: every area and dungeon is found by its id, dungeon ids are unique across areas, each with a name / level / room count (%d dungeons)" % dungeon_count)
+	_check(regions_ok, "WORLD CONFIG: every area sits on the map with a known terrain and at least one dungeon; its level range covers its dungeons; the town has exactly one gate to it")
+	var gates_ok := true
+	for p in town.places:
+		for portal in p.portals:
+			gates_ok = gates_ok and WorldDB.area(portal.target_id) != null and portal.title == WorldDB.area(portal.target_id).display_name
+	_check(gates_ok, "WORLD CONFIG: every gate in town leads to an area of the config")
+	var d0: GameData.DungeonDef = areas[0].dungeons[0]
+	_check(d0.monster_level(null) == d0.level and d0.monster_level(diffs[1]) == d0.level + diffs[1].level_bonus,
+		"WORLD CONFIG: a dungeon's monster level is its level plus the difficulty's bonus")
+	_check(d0.describe() == "Lv.%d  ·  %d rooms" % [d0.level, d0.room_count] and d0.describe(diffs[1]) == "Lv.%d  ·  %d rooms  ·  %s" % [d0.level, d0.room_count, diffs[1].display_name.to_upper()],
+		"WORLD CONFIG: a dungeon describes itself, with the difficulty's name when there is one")
+	_check(areas[0].describe() == "Lv.%d ~ %d  ·  %d dungeons" % [areas[0].levels.x, areas[0].levels.y, areas[0].dungeons.size()], "WORLD CONFIG: an area describes its level range and dungeon count")
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [
+			{"id": "normal", "name": "Normal", "color": "#ffffff", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0},
+			{"id": "normal", "name": "Twice", "color": "blue", "level": -1, "hp": 0.0, "damage": -2.0, "exp": "x", "drops": true, "extra": 1},
+			{"name": "No Id", "color": "#ffffff"},
+			"junk",
+		],
+		"regions": [
+			{"id": "woods", "name": "Woods", "at": [0.2, 1.4], "color": "#00ff00", "terrain": "desert", "dungeons": [
+				{"id": "trail", "name": "Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4]},
+				{"id": "trail", "name": "Twice", "level": 2, "rooms": 9},
+				{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "at": "left"},
+				{"name": "No Id"},
+				"junk",
+			]},
+			{"id": "woods", "name": "Twice", "dungeons": [{"id": "crypt", "name": "Crypt", "level": 3}]},
+			{"id": "empty", "name": "Empty"},
+			42,
+		],
+	})
+	WorldDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := WorldDB.errors
+	_check(WorldDB.difficulty_count() == 3 and WorldDB.difficulty(2).id == "difficulty_2" and WorldDB.difficulty(1).level_bonus == 0 and WorldDB.difficulty(1).hp == 1.0,
+		"VALIDATION: a broken difficulty still counts, with usable values put in")
+	var woods := WorldDB.area("woods")
+	var fixed := WorldDB.dungeon("bad_level")
+	_check(WorldDB.areas().size() == 2 and woods.at == Vector2(0.2, 1.0) and woods.terrain == "woods" and woods.dungeons.size() == 2
+		and WorldDB.area("empty").dungeons.is_empty(),
+		"VALIDATION: an area off the map is pulled back onto it, an unknown terrain falls back, an area without dungeons stays empty")
+	_check(fixed != null and fixed.level == 1 and fixed.room_count == 9 and fixed.grid_size == WorldDB.DEFAULT_GRID and fixed.at == Vector2.ZERO,
+		"VALIDATION: a dungeon with broken fields is kept, with usable values put in")
+	_check(WorldDB.dungeon("trail") != null and WorldDB.dungeon("crypt") == null and WorldDB.area_of("trail") == woods and WorldDB.area_of("bad_level") == woods,
+		"VALIDATION: a dungeon without an id or with a duplicate one is left out; the others are found by id, together with the area they belong to")
+	_check(bad.size() == 22 and str(bad).contains("id 重复") and str(bad).contains("terrain"),
+		"VALIDATION: all %d problems in the broken config are reported (expected 22)  %s" % [bad.size(), str(bad)])
+	# 一档难度都没有: 补一档什么都不加的, 游戏还能跑(记一条错误)
+	WorldDB._reset()
+	WorldDB._parse({"difficulties": [], "regions": []})
+	WorldDB._loaded = true
+	_check(WorldDB.difficulty_count() == 1 and WorldDB.difficulty(0).id == WorldDB.FALLBACK_DIFFICULTY and WorldDB.errors.size() == 1,
+		"VALIDATION: with no difficulty at all a plain one is put in")
+	# 重新读真正的配置
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty() and WorldDB.areas().size() == areas.size() and WorldDB.difficulty_count() == diffs.size(), "VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 难度
+## 地牢的难度: 怪物的等级 = 推荐等级 + 难度加的几级, 生命 / 攻击先按等级加强、再乘难度的倍率;
+## 经验和掉落率乘难度的倍率。不传难度的地牢和原来一样
+func _test_difficulty() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var expert := WorldDB.difficulty(1)
+	var king := WorldDB.difficulty(WorldDB.difficulty_count() - 1)
+	var def := _test_dungeon_def()
+	var gained: Array[int] = []
+	player.exp_gained.connect(func(amount: int) -> void: gained.append(amount))
+
+	# 不传难度: 不加强; 打死一只史莱姆给的就是经验表里的数
+	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS))
+	var d := _dungeon(main)
+	_check(d.difficulty == null and d.room.level == 1 and d.room.difficulty == null, "DIFFICULTY: a dungeon entered without a difficulty hands none down to its rooms")
+	var plain := await _monsters_of_a_room(main)
+	var plain_ok := not plain.is_empty()
+	for m in plain:
+		var s := _base_stats(m)
+		plain_ok = plain_ok and m.level == 1 and m.difficulty == null and m.max_hp == s.x and m.attack.damage == s.y
+	_check(plain_ok, "DIFFICULTY: without a difficulty the monsters keep their base stats")
+	var plain_slime: Monster = null
+	for m in plain:
+		if m.display_name == "Slime":
+			plain_slime = m
+	var plain_exp := CharacterDB.monster_exp("slime", 1, player.level)
+	plain_slime.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(gained == [plain_exp], "DIFFICULTY: without a difficulty a slime gives what the exp table says (%d)" % plain_exp)
+
+	# 第二档: 等级 +配置的级数, 生命 / 攻击 = 原值 x 按等级的加强 x 难度的倍率
+	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS), expert)
+	d = _dungeon(main)
+	_check(d.difficulty == expert and d.room.level == def.monster_level(expert) and d.room.difficulty == expert,
+		"DIFFICULTY: the dungeon hands its difficulty down to the rooms (monster level %d)" % def.monster_level(expert))
+	var strong := await _monsters_of_a_room(main)
+	var strong_ok := not strong.is_empty()
+	var sample := ""
+	for m in strong:
+		var s := _base_stats(m)
+		strong_ok = strong_ok and m.level == def.monster_level(expert) and m.difficulty == expert
+		strong_ok = strong_ok and m.max_hp == roundi(float(s.x) * (1.0 + Room.HP_PER_LEVEL * float(m.level - 1)) * expert.hp)
+		strong_ok = strong_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(m.level - 1)) * expert.damage)
+		sample += "%s Lv.%d hp %d dmg %d; " % [m.display_name, m.level, m.max_hp, m.attack.damage]
+	_check(strong_ok, "DIFFICULTY: on the 2nd difficulty monsters are higher level, then multiplied by its HP / damage factors  [%s]" % sample)
+	var slime: Monster = null
+	for m in strong:
+		if m.display_name == "Slime":
+			slime = m
+	var slime_level := 1 + expert.level_bonus
+	var slime_hp := roundi(30.0 * (1.0 + Room.HP_PER_LEVEL * float(expert.level_bonus)) * expert.hp)
+	var slime_damage := roundi(6.0 * (1.0 + Room.DAMAGE_PER_LEVEL * float(expert.level_bonus)) * expert.damage)
+	_check(slime != null and slime.level == slime_level and slime.max_hp == slime_hp and slime.attack.damage == slime_damage,
+		"DIFFICULTY: a slime in a Lv.1 dungeon on the 2nd difficulty: Lv.%d, %d HP, %d damage" % [slime_level, slime_hp, slime_damage])
+	# 经验: 经验表按怪物等级算, 再乘难度的倍率
+	var expert_exp := roundi(CharacterDB.monster_exp("slime", slime_level, player.level) * expert.exp)
+	slime.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(gained == [plain_exp, expert_exp] and expert_exp == roundi(roundi(CharacterDB.monster_exp("slime", slime_level, player.level)) * expert.exp),
+		"DIFFICULTY: the slime now gives the exp for its level times the difficulty's factor (%d)" % expert_exp)
+
+	# 掉落率: DropDB.roll 的 bonus 把随机装备和固定掉落的概率都乘上去, 最大 1。同一个种子下倍率越大掉得越多, x4 把两个 25% 都顶成必掉
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"monsters": [{"id": "t_quarter", "gear_chance": 0.25, "drops": [{"item": "slime_jelly", "chance": 0.25}]}],
+	})
+	DropDB._loaded = true
+	var rng := RandomNumberGenerator.new()
+	var totals := []
+	for bonus in [0.5, 1.0, 4.0]:
+		rng.seed = 20241203
+		var n := 0
+		for i in 200:
+			n += DropDB.roll("t_quarter", 1, rng, bonus).size()
+		totals.append(n)
+	_check(totals[2] == 400 and totals[0] < totals[1] and totals[1] < 400,
+		"DIFFICULTY: the drop bonus scales every chance, capped at 1 (stacks out of 200 rolls at x0.5 / x1 / x4: %s)" % str(totals))
+	# 怪物死的时候带的是自己所在难度的倍率: drops x4 的地牢里每只史莱姆必掉 装备 + 果冻 两件
+	var generous := GameData.DifficultyDef.new()
+	generous.drops = 4.0
+	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS), generous)
+	d = _dungeon(main)
+	var room_monsters := await _monsters_of_a_room(main)
+	var slimes: Array[Monster] = []
+	for m in room_monsters:
+		if m.display_name == "Slime":
+			slimes.append(m)
+	var before := _ground(d.room.world).size()
+	for m in slimes:
+		m.drop_table = "t_quarter"
+		m.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(3)
+	_check(not slimes.is_empty() and _ground(d.room.world).size() == before + slimes.size() * 2,
+		"DIFFICULTY: a monster's drops go through its dungeon's difficulty (%d slimes -> %d stacks on the ground)" % [slimes.size(), _ground(d.room.world).size()])
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	_check(DropDB.errors.is_empty(), "DIFFICULTY: the real drop config is back in place")
+
+	# 最高一档: 等级和倍率同样来自配置
+	var kdef := GameData.DungeonDef.new("t3", "Lv3 Top", 3, 9, Vector2i(4, 4))
+	await game.enter_dungeon(kdef, DungeonLayout.from_cells(CROSS, START, BOSS), king)
+	var top := await _monsters_of_a_room(main)
+	var top_ok := not top.is_empty()
+	sample = ""
+	for m in top:
+		var s := _base_stats(m)
+		top_ok = top_ok and m.level == kdef.monster_level(king) and m.max_hp == roundi(float(s.x) * (1.0 + Room.HP_PER_LEVEL * float(m.level - 1)) * king.hp)
+		top_ok = top_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(m.level - 1)) * king.damage)
+		sample += "%s Lv.%d hp %d dmg %d; " % [m.display_name, m.level, m.max_hp, m.attack.damage]
+	_check(top_ok, "DIFFICULTY: the same on the highest difficulty  [%s]" % sample)
+	# 场景里的原数据没有被改
+	var fresh: Monster = load("res://scenes/slime.tscn").instantiate()
+	var base_ok: bool = fresh.max_hp == 30 and fresh.attack.damage == 6 and fresh.difficulty == null
+	fresh.free()
+	_check(base_ok, "DIFFICULTY: the monster scenes' own data is untouched")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 大地图
+## 哪一档难度能进(通关前一档才解锁, 按地牢分别记), 在大地图上怎么选(点地牢标记 / 区域 / 难度块 / 地牢行), 面板上显示什么
+func _test_world_map() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var map := _world_map(main)
+	var player := _player(main)
+	var hud := main.get_node("HUD")
+	var areas := WorldDB.areas()
+	var first: GameData.AreaDef = areas[0]
+	var other: GameData.AreaDef = areas[1]
+	var target: GameData.DungeonDef = first.dungeons[1]
+	var count := WorldDB.difficulty_count()
+
+	# --- 解锁: 一开始只有第一档; 记录是"连续通关到第几档", 各个地牢各记各的
+	_check(game.cleared.is_empty() and game.cleared_rank(target.id) == 0 and game.highest_cleared(target) == null, "UNLOCK: a dungeon starts uncleared")
+	var open_ok := true
+	for i in count:
+		open_ok = open_ok and game.is_unlocked(target, WorldDB.difficulty(i)) == (i == 0)
+	_check(open_ok and game.highest_unlocked(target) == WorldDB.difficulty(0), "UNLOCK: at first only the lowest difficulty can be entered")
+	game.cleared[target.id] = 2
+	open_ok = game.is_unlocked(target, WorldDB.difficulty(0)) and game.is_unlocked(target, WorldDB.difficulty(1)) and game.is_unlocked(target, WorldDB.difficulty(2))
+	if count > 3:
+		open_ok = open_ok and not game.is_unlocked(target, WorldDB.difficulty(3))
+	_check(open_ok and game.highest_cleared(target) == WorldDB.difficulty(1) and game.highest_unlocked(target) == WorldDB.difficulty(2)
+		and not game.is_unlocked(first.dungeons[0], WorldDB.difficulty(1)),
+		"UNLOCK: cleared up to the 2nd difficulty -> the 3rd is open and the 4th is not, and only for that dungeon")
+	game.cleared.clear()
+
+	# --- 按 N 打开: 默认选第一个区域、它的第一个地牢、已经解锁的最高一档; 难度块除了第一档都锁着
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(map.is_open() and map.selected_area() == first and map.selected_dungeon() == first.dungeons[0] and map.selected_difficulty() == WorldDB.difficulty(0),
+		"MAP: N opens it on the first area, its first dungeon, the lowest difficulty")
+	var listed := false
+	for child in hud._help.get_children():
+		listed = listed or (child is Label and child.text.contains("N  ->"))
+	_check(listed, "MAP: the town's help panel lists the N key")
+	var chips_ok := map.chip(0) != null and map.chip(count - 1) != null and map.chip(count) == null
+	for i in count:
+		chips_ok = chips_ok and map.chip(i).locked == (i > 0) and map.chip(i).level == first.dungeons[0].monster_level(WorldDB.difficulty(i))
+	_check(chips_ok, "MAP: one chip per difficulty, each showing its monster level; all but the lowest start locked")
+	# 点锁着的难度: 选不过去, 红字写要先通关哪一档
+	await _mouse_click(map.chip(1).get_global_rect().get_center())
+	_check(map.selected_difficulty() == WorldDB.difficulty(0) and map.status_text() == "Locked  ·  clear %s first" % WorldDB.difficulty(0).display_name,
+		"MAP: clicking a locked difficulty keeps the selection and says what to clear first")
+	# 地图上点地牢标记 = 选中它(和它所在的区域); 点区域 = 选中它和它的第一个地牢
+	var far: GameData.DungeonDef = other.dungeons[other.dungeons.size() - 1]
+	await _mouse_click(map.marker_center(far))
+	_check(map.selected_area() == other and map.selected_dungeon() == far and map.selected_difficulty() == WorldDB.difficulty(0),
+		"MAP: clicking a dungeon's marker on the map selects it and its area")
+	_check(map.chip(0).too_high and map.status_text() == "Above your level  ·  you are Lv.%d" % player.level,
+		"MAP: a dungeon above the character's level says so (its levels are red)")
+	await _mouse_click(map.area_center(first))
+	_check(map.selected_area() == first and map.selected_dungeon() == first.dungeons[0] and not map.chip(0).too_high and map.status_text() == "",
+		"MAP: clicking a region selects it and its first dungeon")
+	# 地牢行: 每个地牢一行, 通关过的写着最高的一档; N 关了再开, 选中的还在
+	var rows_ok := map.row(first.dungeons.size() - 1) != null and map.row(first.dungeons.size()) == null and map.row(1).cleared == null
+	game.cleared[target.id] = 1
+	await _press("toggle_world_map")
+	await _press("toggle_world_map")
+	await _step(2)
+	rows_ok = rows_ok and map.is_open() and map.selected_dungeon() == first.dungeons[0] and map.row(1).cleared == WorldDB.difficulty(0) and map.row(0).cleared == null
+	_check(rows_ok, "MAP: one row per dungeon showing the highest difficulty cleared; N closed and reopened it with the selection kept")
+
+	# --- 选好难度进去: 通关到第二档的地牢默认选第三档; 点能进的难度块换成第二档, Enter 进去
+	game.cleared[target.id] = 2
+	await _mouse_click(map.row(1).get_global_rect().get_center())
+	_check(map.selected_dungeon() == target and map.selected_difficulty() == WorldDB.difficulty(2) and not map.chip(2).locked
+		and (count <= 3 or map.chip(3).locked),
+		"MAP: selecting a dungeon defaults to its highest unlocked difficulty; the one after stays locked")
+	game.cleared[target.id] = 1   # 其实只通关过第一档: 这次去打第二档
+	await _mouse_click(map.chip(1).get_global_rect().get_center())
+	_check(map.selected_difficulty() == WorldDB.difficulty(1) and map.chip(1).selected and not map.chip(2).selected and map.chip(2).locked,
+		"MAP: clicking an unlocked difficulty selects it")
+	await _mouse_click(map.enter_button().get_global_rect().get_center())
+	await _settle(main)
+	var d := _dungeon(main)
+	_check(not map.is_open() and d != null and d.def == target and d.difficulty == WorldDB.difficulty(1) and game.area == first,
+		"MAP: Enter goes into the selected dungeon on the selected difficulty")
+
+	# --- 通关记录按"这一趟进的难度"记: 第二档通关 -> 第三档解锁, 报一次; 同一档再通关, 记录不涨也不报
+	var unlocked: Array[GameData.DifficultyDef] = []
+	game.difficulty_unlocked.connect(func(_def: GameData.DungeonDef, diff: GameData.DifficultyDef) -> void: unlocked.append(diff))
+	await _clear_boss_room(main)
+	_check(game.cleared_rank(target.id) == 2 and unlocked == [WorldDB.difficulty(2)], "CLEAR: clearing the 2nd difficulty records it (cleared through the 2nd), unlocks the 3rd and announces it once")
+	await _press("reset")
+	await _settle(main)
+	d = _dungeon(main)
+	_check(d != null and d.difficulty == WorldDB.difficulty(1), "RETRY: R keeps the difficulty the run was on")
+	await _clear_boss_room(main)
+	_check(game.cleared_rank(target.id) == 2 and unlocked.size() == 1, "CLEAR: clearing the same difficulty again neither raises the record nor announces anything")
+	# 最高一档通关: 记录停在最后一档, 后面没有可解锁的, 什么都不报
+	game.cleared[target.id] = count - 1
+	await game.enter_dungeon(target, null, WorldDB.difficulty(count - 1))
+	await _settle(main)
+	await _clear_boss_room(main)
+	_check(game.cleared_rank(target.id) == count and game.highest_cleared(target) == WorldDB.difficulty(count - 1) and unlocked.size() == 1,
+		"CLEAR: clearing the top difficulty fills the record and announces nothing")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 碰撞管理器的登记表
@@ -2807,7 +3194,7 @@ func _test_character_config() -> void:
 	base_ok = base_ok and CharacterDB.base_stat("attack", 1) == 100 and CharacterDB.base_stat("magic_attack", 1) == 100
 	for key in ["str", "int", "vit", "spi"]:
 		base_ok = base_ok and CharacterDB.base_stat(key, 1) == 0
-	_check(top > GameData.dungeon("ancient_ruins").level and base_ok, "CHARACTER CONFIG: the cap (Lv.%d) is above the hardest dungeon; a Lv.1 character is exactly the base every number was tuned around (HP 100, MP 80, attack 100, no attributes)" % top)
+	_check(top > WorldDB.dungeon("ancient_ruins").level and base_ok, "CHARACTER CONFIG: the cap (Lv.%d) is above the hardest dungeon; a Lv.1 character is exactly the base every number was tuned around (HP 100, MP 80, attack 100, no attributes)" % top)
 	# 经验表
 	var table_ok := CharacterDB.exp_to_next(1) == 60 and CharacterDB.exp_to_next(2) == 70 and CharacterDB.exp_to_next(top - 1) == 9890
 	for level in range(1, top):

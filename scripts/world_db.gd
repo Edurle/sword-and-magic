@@ -1,0 +1,297 @@
+class_name WorldDB
+extends RefCounted
+## 世界地图配置(data/world.json)的读取、校验和查询: 难度、区域, 和每个区域里的地牢。
+## 只放数据, 不依赖场景节点。城镇的街区不在这里(见 GameData)。
+##
+## 配置文件的结构:
+##   difficulties  难度, 从低到高, 每档:
+##       {"id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2}
+##     id / name / color   世界地图上这一档的名字和颜色(#rrggbb)
+##     level      怪物等级比地牢的推荐等级高几级
+##     hp / damage   怪物生命 / 攻击的倍率(叠在按等级加强的后面, 见 Room._scale_monster)
+##     exp / drops   经验 / 掉落率的倍率(见 Monster.die)
+##     第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(和 DNF 一样; 记录在 Game.cleared)
+##   regions  区域, 每个:
+##       {"id": "grand_woods", "name": "Grand Woods", "blurb": "...", "at": [0.24, 0.6], "color": "#5f8f47", "terrain": "woods",
+##        "dungeons": [
+##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4], "desc": "..."}]}
+##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
+##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽)
+##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](不写 5 x 5),
+##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明
+##
+## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
+## 想加一个区域: 往 regions 里加一份, 再在 GameData._build_town() 里给它一扇门。
+## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
+
+## terrain 可以填的值
+const TERRAINS := ["woods", "tower", "marsh"]
+const PATH := "res://data/world.json"
+## 地牢不写 grid 时的网格
+const DEFAULT_GRID := Vector2i(5, 5)
+## 一档合格的难度都没有时补上的那一档(什么都不加, 游戏还能跑; 错误已经记下了)
+const FALLBACK_DIFFICULTY := "normal"
+
+static var _difficulties: Array[GameData.DifficultyDef] = []   ## 从低到高
+static var _areas: Array[GameData.AreaDef] = []                ## 按配置里的顺序
+## 地牢的 id -> DungeonDef(所有区域里的)
+static var _dungeons: Dictionary = {}
+## 地牢的 id -> 它所属的区域
+static var _owners: Dictionary = {}
+## 读取时发现的配置错误
+static var errors: PackedStringArray = []
+static var _loaded := false
+
+## 第一次用到的时候读配置; 读过了就什么都不做
+static func ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	var f := FileAccess.open(PATH, FileAccess.READ)
+	if f == null:
+		_fail("读不到配置文件 %s" % PATH)
+		return
+	var data = JSON.parse_string(f.get_as_text())
+	if not (data is Dictionary):
+		_fail("%s 不是一个 JSON 对象" % PATH)
+		return
+	_parse(data)
+	for e in errors:
+		push_warning("WorldDB: " + e)
+
+static func _fail(msg: String) -> void:
+	errors.append(msg)
+
+## 清空。测试里往 _parse 喂了一份坏数据之后, 用它清掉再重新读真正的配置
+static func _reset() -> void:
+	_difficulties.clear()
+	_areas.clear()
+	_dungeons.clear()
+	_owners.clear()
+	errors = PackedStringArray()
+	_loaded = false
+
+# ---------------------------------------------------------------- 校验用的小工具
+static func _pretty(x: float) -> String:
+	return str(int(x)) if x == floorf(x) and absf(x) != INF else str(x)
+
+static func _is_number(v) -> bool:
+	return not (v is bool) and (v is int or v is float) and is_finite(float(v))
+
+## data[key] 必须是一个数组, 否则记一条错误并返回空数组
+static func _list(data: Dictionary, key: String) -> Array:
+	var v = data.get(key)
+	if not (v is Array):
+		_fail("缺少 %s(应该是一个数组)" % key)
+		return []
+	return v
+
+## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
+static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
+	for k in raw:
+		if not allowed.has(k):
+			_fail("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(allowed)])
+
+## raw[key] 的文字; 不写用 fallback, 写的不是文字就记一条错误并返回 fallback
+static func _text(raw: Dictionary, key: String, where: String, fallback: String) -> String:
+	var v = raw.get(key, fallback)
+	if v is String:
+		return v
+	_fail("%s 的 %s 要是一段文字: '%s'" % [where, key, str(v)])
+	return fallback
+
+## v 是不是 >= min_value 的整数; 不是就记一条错误并返回 fallback
+static func _whole(v, where: String, min_value: int, fallback: int) -> int:
+	if ItemDB.whole_number(v, min_value):
+		return int(v)
+	_fail("%s 要是一个 >= %d 的整数: '%s'" % [where, min_value, str(v)])
+	return fallback
+
+## v 是不是大于 0 的倍率; 不是就记一条错误并返回 1.0
+static func _factor(v, where: String) -> float:
+	if _is_number(v) and float(v) > 0.0:
+		return float(v)
+	_fail("%s 要是一个大于 0 的倍率: '%s'" % [where, str(v)])
+	return 1.0
+
+## [x, y] -> Vector2: 两项都要是数, 并且都在 low ~ high 之间(超出的夹回来并记一条错误); 不是就记一条错误并返回 fallback
+static func _pair(v, where: String, fallback: Vector2, low := -INF, high := INF) -> Vector2:
+	if v is Array and v.size() == 2 and _is_number(v[0]) and _is_number(v[1]):
+		var p := Vector2(float(v[0]), float(v[1]))
+		var clamped := p.clamp(Vector2(low, low), Vector2(high, high))
+		if clamped != p:
+			_fail("%s 要在 %s ~ %s 之间: %s" % [where, _pretty(low), _pretty(high), str(v)])
+		return clamped
+	_fail("%s 要是 [x, y] 两个数: '%s'" % [where, str(v)])
+	return fallback
+
+## [x, y] -> Vector2i: 两项都要是 >= min_value 的整数; 不是就记一条错误并返回 fallback
+static func _whole_pair(v, where: String, min_value: int, fallback: Vector2i) -> Vector2i:
+	if v is Array and v.size() == 2 and ItemDB.whole_number(v[0], min_value) and ItemDB.whole_number(v[1], min_value):
+		return Vector2i(int(v[0]), int(v[1]))
+	_fail("%s 要是 [x, y], 两个都是 >= %d 的整数: '%s'" % [where, min_value, str(v)])
+	return fallback
+
+## "#rrggbb" -> Color; 写的不像颜色就记一条错误并返回 fallback
+static func _color(v, where: String, fallback: Color) -> Color:
+	if v is String and Color.html_is_valid(v):
+		return Color(v)
+	_fail("%s 要是一个颜色(#rrggbb): '%s'" % [where, str(v)])
+	return fallback
+
+# ---------------------------------------------------------------- 读取
+static func _parse(data: Dictionary) -> void:
+	_check_keys(data, ["difficulties", "regions"], "配置文件")
+	_difficulties.clear()
+	_areas.clear()
+	_dungeons.clear()
+	_owners.clear()
+
+	var ids := {}
+	for v in _list(data, "difficulties"):
+		if v is Dictionary:
+			_difficulties.append(_parse_difficulty(v, _difficulties.size(), ids))
+		else:
+			_fail("difficulties 里的一项不是一个对象: %s" % str(v))
+	if _difficulties.is_empty():
+		_fail("difficulties 里一档合格的难度都没有: 先按一档什么都不加的 Normal 处理")
+		var d := GameData.DifficultyDef.new()
+		d.id = FALLBACK_DIFFICULTY
+		d.display_name = "Normal"
+		_difficulties.append(d)
+
+	for v in _list(data, "regions"):
+		if v is Dictionary:
+			var a := _parse_region(v)
+			if a != null:
+				_areas.append(a)
+		else:
+			_fail("regions 里的一项不是一个对象: %s" % str(v))
+
+## 一档难度。id 重复 / 缺了记一条错误, 但这一档还算数(档数和顺序不变)
+static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> GameData.DifficultyDef:
+	_check_keys(raw, ["id", "name", "color", "level", "hp", "damage", "exp", "drops"], "difficulties[%d]" % index)
+	var d := GameData.DifficultyDef.new()
+	d.index = index
+	d.id = str(raw.get("id", ""))
+	if d.id == "":
+		_fail("difficulties[%d]: 要有 id" % index)
+		d.id = "difficulty_%d" % index
+	elif ids.has(d.id):
+		_fail("难度 '%s': id 重复了" % d.id)
+	ids[d.id] = true
+	var where := "难度 '%s'" % d.id
+	d.display_name = _text(raw, "name", where, d.id)
+	d.color = _color(raw.get("color", "#ffffff"), "%s 的 color" % where, Color.WHITE)
+	d.level_bonus = _whole(raw.get("level", 0), "%s 的 level" % where, 0, 0)
+	d.hp = _factor(raw.get("hp", 1.0), "%s 的 hp" % where)
+	d.damage = _factor(raw.get("damage", 1.0), "%s 的 damage" % where)
+	d.exp = _factor(raw.get("exp", 1.0), "%s 的 exp" % where)
+	d.drops = _factor(raw.get("drops", 1.0), "%s 的 drops" % where)
+	return d
+
+## 一个区域和它的地牢。id 缺了 / 重复了返回 null(这个区域不要了); 地牢各自校验, 坏掉的那一个不要
+static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
+	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "dungeons"], "区域 %s" % str(raw))
+	var id := str(raw.get("id", ""))
+	if id == "":
+		_fail("区域 %s: 要有 id" % str(raw))
+		return null
+	if _find_area(id) != null:
+		_fail("区域 '%s': id 重复了" % id)
+		return null
+	var a := GameData.AreaDef.new(id, id)
+	var where := "区域 '%s'" % id
+	a.display_name = _text(raw, "name", where, id)
+	a.blurb = _text(raw, "blurb", where, "")
+	a.at = _pair(raw.get("at", [0.5, 0.5]), "%s 的 at" % where, Vector2(0.5, 0.5), 0.0, 1.0)
+	a.color = _color(raw.get("color", "#6f7b9c"), "%s 的 color" % where, Color("6f7b9c"))
+	var terrain := str(raw.get("terrain", "woods"))
+	if not TERRAINS.has(terrain):
+		_fail("%s 的 terrain 只能是 %s 里的一个: '%s'" % [where, str(TERRAINS), terrain])
+		terrain = TERRAINS[0]
+	a.terrain = terrain
+	var list = raw.get("dungeons", [])
+	if not (list is Array):
+		_fail("%s 的 dungeons 不是一个数组" % where)
+		list = []
+	var lowest := 0
+	var highest := 0
+	for v in list:
+		if not (v is Dictionary):
+			_fail("%s 的 dungeons 里的一项不是一个对象: %s" % [where, str(v)])
+			continue
+		var d := _parse_dungeon(v, where)
+		if d == null:
+			continue
+		a.dungeons.append(d)
+		_owners[d.id] = a
+		# 区域的推荐等级范围 = 它的地牢里最低 ~ 最高的等级
+		lowest = d.level if a.dungeons.size() == 1 else mini(lowest, d.level)
+		highest = d.level if a.dungeons.size() == 1 else maxi(highest, d.level)
+	a.levels = Vector2i(lowest, highest)
+	if a.dungeons.is_empty():
+		_fail("%s 里一个地牢都没有" % where)
+	return a
+
+## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null
+static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc"], "地牢 %s" % str(raw))
+	var id := str(raw.get("id", ""))
+	if id == "":
+		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
+		return null
+	if _dungeons.has(id):
+		_fail("地牢 '%s': id 重复了" % id)
+		return null
+	var where := "地牢 '%s'" % id
+	var level := _whole(raw.get("level", 1), "%s 的 level" % where, 1, 1)
+	var rooms := _whole(raw.get("rooms", 9), "%s 的 rooms" % where, 1, 9)
+	var grid := _whole_pair(raw.get("grid", [5, 5]), "%s 的 grid" % where, 1, DEFAULT_GRID)
+	var d := GameData.DungeonDef.new(id, id, level, rooms, grid)
+	d.display_name = _text(raw, "name", where, id)
+	d.desc = _text(raw, "desc", where, "")
+	d.at = _pair(raw.get("at", [0, 0]), "%s 的 at" % where, Vector2.ZERO)
+	_dungeons[id] = d
+	return d
+
+# ---------------------------------------------------------------- 查询
+## 只查已经读进来的数据, 不去读文件: 解析配置的过程中(ensure_loaded 里)也能用
+static func _find_area(id: String) -> GameData.AreaDef:
+	for a in _areas:
+		if a.id == id:
+			return a
+	return null
+
+## 全部难度, 从低到高
+static func difficulties() -> Array[GameData.DifficultyDef]:
+	ensure_loaded()
+	return _difficulties
+
+static func difficulty_count() -> int:
+	ensure_loaded()
+	return _difficulties.size()
+
+## 第 index 档(0 最低); 越界返回 null
+static func difficulty(index: int) -> GameData.DifficultyDef:
+	ensure_loaded()
+	return _difficulties[index] if index >= 0 and index < _difficulties.size() else null
+
+## 全部区域, 按配置里的顺序
+static func areas() -> Array[GameData.AreaDef]:
+	ensure_loaded()
+	return _areas
+
+static func area(id: String) -> GameData.AreaDef:
+	ensure_loaded()
+	return _find_area(id)
+
+## 按 id 找地牢(在所有区域里找); 没有返回 null
+static func dungeon(id: String) -> GameData.DungeonDef:
+	ensure_loaded()
+	return _dungeons.get(id)
+
+## id 这个地牢在哪个区域; 没有这个地牢返回 null
+static func area_of(id: String) -> GameData.AreaDef:
+	ensure_loaded()
+	return _owners.get(id)

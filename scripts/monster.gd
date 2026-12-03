@@ -17,8 +17,10 @@ extends Entity
 ## 经验表的 id(data/character.json 里 monsters 的 id); 空 = 这种怪物不给经验
 @export var exp_table := ""
 
-## 等级: 决定掉什么等级的装备(见 DropDB)、给多少经验(见 CharacterDB.monster_exp)。由 Dungeon / Room 按地牢的等级设置
+## 等级: 决定掉什么等级的装备(见 DropDB)、给多少经验(见 CharacterDB.monster_exp)。由 Room 按地牢这一档难度下的等级设置
 var level := 1
+## 所在地牢的难度: 死的时候经验和掉落率乘它给的倍率。由 Room 设置; null = 不加
+var difficulty: GameData.DifficultyDef = null
 
 var _cooldown := 0.0
 var _wander_dir := Vector2.ZERO
@@ -91,13 +93,17 @@ func _apply_velocity() -> void:
 	_set_state_if_changed(State.MOVE if velocity != Vector2.ZERO else State.IDLE)
 
 ## 死的时候: 掷掉落、给经验, 进入死亡状态。没有掉落表 / 什么都不掉就什么都不出。
-## 经验 = 自己的经验表按怪物等级算, 再按和人物的等级差打折(见 CharacterDB.monster_exp), 给玩家(玩家升级在那边)
+## 经验 = 自己的经验表按怪物等级算, 再按和人物的等级差打折(见 CharacterDB.monster_exp), 给玩家(玩家升级在那边)。
+## 经验和掉落率再乘上地牢难度的倍率(见 GameData.DifficultyDef)
 func die() -> void:
 	if is_dead():
 		return
-	var loot := DropDB.roll(drop_table, level)
+	var bonus := 1.0 if difficulty == null else difficulty.drops
+	var loot := DropDB.roll(drop_table, level, null, bonus)
 	var player := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
 	var exp := CharacterDB.monster_exp(exp_table, level, player.level if player != null else level)
+	if difficulty != null:
+		exp = roundi(exp * difficulty.exp)
 	super()
 	if not loot.is_empty():
 		GroundItem.scatter(get_parent(), arena, global_position, loot)

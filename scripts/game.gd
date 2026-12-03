@@ -1,12 +1,15 @@
 class_name Game
 extends Node2D
-## 游戏流程: 城镇 -> 区域 -> 地牢, 以及回到城镇。
+## 游戏流程: 城镇 <-> 地牢, 以及在大地图上选地牢 / 难度。
 ## 玩家、镜头和当前所在的地点都挂在本节点下面; 切换地点时黑屏, 把旧的地点整个换掉。
 ##
 ##   城镇(PlaceMap): 安全区, 由几个街区组成。走到场地的边缘换到相邻的街区(PlaceMap 自己管);
-##                   后墙脚下的门通向各个区域
-##   区域(PlaceMap): 安全区。后墙脚下的门通向这个区域的地牢; 从前门走下去回到城镇
-##   地牢(Dungeon):  规则见 dungeon.gd。通关后按 R 再来一次(新的布局), 任何时候按 B 回城
+##                   按 N, 或者走进后墙脚下通向某个区域的门, 打开世界地图(WorldMapUI)
+##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)
+##   地牢(Dungeon):  规则见 dungeon.gd。通关后按 R 以同一个难度再来一次(新的布局), 任何时候按 B 回城
+##
+## 难度(和 DNF 一样): 第一档总能进, 第 i 档要这个地牢在第 i-1 档通关过才解锁(见 is_unlocked)。
+## 通关记录 cleared[地牢 id] = 已经连续通关到第几档, 按这一次进的难度记(见 _on_dungeon_cleared)。
 ##
 ## 切换地点(渐隐 -> 换地点 -> 渐显)期间 transitioning = true: 玩家输入锁定, 门不再触发。
 ## 开局在城镇, 画面从全黑渐显。
@@ -14,6 +17,10 @@ extends Node2D
 signal place_changed(place: Node)
 signal transition_started
 signal transition_finished
+## 要打开世界地图了(走进了某扇门 / 按了 N): area_id 不为空时打开后选中那个区域。界面(WorldMapUI)接上它
+signal world_map_requested(area_id: String)
+## 通关了一个地牢, 并且由此解锁了下一档难度(飘字用)
+signal difficulty_unlocked(dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef)
 
 ## 黑屏渐隐 / 渐显的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var fade_time := 0.25
@@ -26,15 +33,20 @@ signal transition_finished
 @onready var camera: Camera2D = $Camera
 @onready var player: Player = $Player
 
-## 当前所在的地点: PlaceMap(城镇 / 区域)或 Dungeon
+## 当前所在的地点: PlaceMap(城镇)或 Dungeon
 var place: Node = null
-## 最近一次进入的区域。从区域 / 地牢回城时, 玩家站在城镇里通往这个区域的那扇门前
+## 最近一次进的地牢所属的区域。回城时, 玩家站在城镇里通往这个区域的那扇门前
 var area: GameData.AreaDef = null
 ## 正在(或最近一次)挑战的地牢
 var current_dungeon: GameData.DungeonDef = null
-## 通关过的地牢 id -> true
+## 通关记录: 地牢 id -> 已经连续通关到第几档(0 = 没通关过, 1 = 通关了第一档 ...)
 var cleared: Dictionary = {}
 var transitioning := false
+## 世界地图窗口开着: 人物不能动。只能在城镇里、没在切换地点 / 换街区的时候开(见 can_open_world_map)
+var world_map_open := false:
+	set(value):
+		world_map_open = value
+		player.input_locked = value or transitioning
 
 var _fade: ColorRect
 var _fade_title: Label
@@ -50,17 +62,18 @@ func _ready() -> void:
 	_fade_to(0.0, def.display_name, "TOWN")
 
 func _physics_process(_delta: float) -> void:
-	if transitioning or not (place is PlaceMap):
+	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
+	if transitioning or world_map_open or not (place is PlaceMap):
 		return
-	# 走进一扇门 -> 它通向的地点(场地边缘上的出口由 PlaceMap 自己处理)
+	# 走进一扇门 -> 打开世界地图, 选中它通向的区域(场地边缘上的出口由 PlaceMap 自己处理)
 	for portal in (place as PlaceMap).current.portals:
 		if portal.player_entering(player):
 			_use_portal(portal)
 			return
 
 func _unhandled_input(event: InputEvent) -> void:
-	if transitioning or not (place is Dungeon):
-		return   # R / B 只在地牢里有用
+	if transitioning or world_map_open or not (place is Dungeon):
+		return   # R / B 只在地牢里有用; 大地图开着的时候按键都被 WorldMapUI 截住了
 	if (place as Dungeon).transitioning:
 		return   # 正在切换房间
 	if event.is_action_pressed("reset") and current_dungeon != null:
@@ -69,40 +82,69 @@ func _unhandled_input(event: InputEvent) -> void:
 		enter_town()
 
 # ---------------------------------------------------------------- 去哪里
-## 回到城镇。从区域 / 地牢回来时站在城镇里通往当前区域的那扇门前(那扇门所在的街区);
+## 回到城镇。从地牢回来时站在城镇里通往最近一次进的区域的那扇门前(那扇门所在的街区);
 ## 没有当前区域(刚开局)时站在城镇开局的街区。
 func enter_town() -> void:
 	var def := GameData.town()
 	_go(_make_map.bind(def, _town_arrival_cell(def)), _town_spawn, def.display_name, "TOWN")
 
-func enter_area(id: String) -> void:
-	var a := GameData.area(id)
-	if a == null:
-		push_warning("GameData 里没有区域 %s" % id)
-		return
-	area = a
-	var def := GameData.place_of(a)
-	# 从前门走进来
-	_go(_make_map.bind(def, def.layout.start_cell), _front_door_spawn, def.display_name, def.tag)
+## 开始一个地牢。layout = null 时按地牢的定义随机生成布局; difficulty = null 时不按难度加强怪物
+## (从大地图进来的一定带着难度; 不传的只有测试 / 截图)。之后回城时站在城镇里通往它所属区域的那扇门前。
+func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null, difficulty: GameData.DifficultyDef = null) -> void:
+	if transitioning:
+		return   # 上一次切换还没结束
+	var owner := WorldDB.area_of(def.id)
+	if owner != null:
+		area = owner
+	_go(_make_dungeon.bind(def, layout, difficulty), Callable(), def.display_name, "DUNGEON  ·  " + def.describe(difficulty))
 
-## 开始一个地牢。layout = null 时按地牢的定义随机生成布局。
-func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null) -> void:
-	_go(_make_dungeon.bind(def, layout), Callable(), def.display_name, "DUNGEON  ·  " + def.describe())
-
-## 再挑战一次当前的地牢(新的布局)
+## 再挑战一次当前的地牢: 新的布局, 同一个难度
 func retry_dungeon() -> void:
-	if current_dungeon != null:
-		enter_dungeon(current_dungeon)
+	var d := place as Dungeon
+	if d != null and d.def != null:
+		enter_dungeon(d.def, null, d.difficulty)
 
+## 走进了一扇门: 打开世界地图, 选中它通向的区域
 func _use_portal(portal: Portal) -> void:
-	if portal.target == Portal.Target.AREA:
-		enter_area(portal.target_id)
+	if WorldDB.area(portal.target_id) == null:
+		push_warning("WorldDB 里没有区域 %s" % portal.target_id)
 		return
-	var def := GameData.dungeon(portal.target_id)
-	if def == null:
-		push_warning("GameData 里没有地牢 %s" % portal.target_id)
-		return
-	enter_dungeon(def)
+	open_world_map(portal.target_id)
+
+# ---------------------------------------------------------------- 世界地图
+## 大地图能不能开: 只在城镇里(地牢里不选地牢, 和 DNF 一样), 没在切换地点 / 换街区, 人物正由玩家控制着的时候
+func can_open_world_map() -> bool:
+	return not transitioning and not world_map_open and not player.input_locked and place is PlaceMap
+
+## 打开世界地图(area_id 不为空 = 打开后选中那个区域), 人物停下。返回开没开成。
+## 窗口本身在 WorldMapUI 里, 它接 world_map_requested
+func open_world_map(area_id := "") -> bool:
+	if not can_open_world_map():
+		return false
+	world_map_open = true
+	world_map_requested.emit(area_id)
+	return true
+
+## 关掉大地图, 人物恢复控制
+func close_world_map() -> void:
+	world_map_open = false
+
+# ---------------------------------------------------------------- 难度
+## 这个地牢已经连续通关到第几档(0 = 没通关过)
+func cleared_rank(dungeon_id: String) -> int:
+	return int(cleared.get(dungeon_id, 0))
+
+## 已经通关的最高一档难度; 一次都没通关过返回 null
+func highest_cleared(dungeon: GameData.DungeonDef) -> GameData.DifficultyDef:
+	return WorldDB.difficulty(cleared_rank(dungeon.id) - 1)
+
+## 难度 difficulty 现在能不能进: 第一档总能进; 第 i 档要这个地牢通关过第 i-1 档(和 DNF 一样)
+func is_unlocked(dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef) -> bool:
+	return difficulty.index <= cleared_rank(dungeon.id)
+
+## 已经解锁的最高一档(大地图打开时默认选它)
+func highest_unlocked(dungeon: GameData.DungeonDef) -> GameData.DifficultyDef:
+	return WorldDB.difficulty(mini(cleared_rank(dungeon.id), WorldDB.difficulty_count() - 1))
 
 ## 回城时开局的街区: 通往当前区域的那扇门所在的街区; 没有当前区域(刚开局)时是城镇开局的街区
 func _town_arrival_cell(def: GameData.MapDef) -> Vector2i:
@@ -119,10 +161,6 @@ func _town_spawn(m: PlaceMap) -> Vector2:
 		if p != null:
 			return m.place_at(p.cell).arrival_at_portal(area.id)
 	return m.current.spawn_point()
-
-## 进区域时的落点: 前门里
-func _front_door_spawn(m: PlaceMap) -> Vector2:
-	return m.current.front_arrival()
 
 # ---------------------------------------------------------------- 切换地点
 ## 切换地点的主流程: 渐隐 -> 换地点 -> 渐显。
@@ -155,11 +193,6 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 			player.reset(d.player_entry)   # 死着换地点(再来一次): 过来时满血复活
 	else:
 		var m := place as PlaceMap
-		m.left_to_town.connect(enter_town)
-		for p in m.places:
-			for portal in p.portals:
-				if portal.target == Portal.Target.DUNGEON:
-					portal.cleared = cleared.has(portal.target_id)
 		if spawn_at.is_valid():
 			_place_player(m.current, spawn_at.call(m))
 	place_changed.emit(place)
@@ -185,19 +218,29 @@ func _make_map(def: GameData.MapDef, start: Vector2i) -> PlaceMap:
 	m.camera = camera
 	return m
 
-func _make_dungeon(def: GameData.DungeonDef, layout: DungeonLayout) -> Dungeon:
+func _make_dungeon(def: GameData.DungeonDef, layout: DungeonLayout, difficulty: GameData.DifficultyDef) -> Dungeon:
 	var d: Dungeon = dungeon_scene.instantiate()
 	d.player = player
 	d.camera = camera
 	d.def = def
+	d.difficulty = difficulty
 	d.initial_layout = layout
 	d.room_count = def.room_count
 	d.grid_size = def.grid_size
 	return d
 
+## 通关: 按这一次进的难度记下来(没带难度的算第一档)。正好接在之前的记录后面、由此解锁了下一档的时候报一下
 func _on_dungeon_cleared() -> void:
-	if current_dungeon != null:
-		cleared[current_dungeon.id] = true
+	var d := place as Dungeon
+	if d == null or d.def == null:
+		return
+	var index := 0 if d.difficulty == null else d.difficulty.index
+	var was := cleared_rank(d.def.id)
+	cleared[d.def.id] = maxi(was, index + 1)
+	if d.difficulty != null and was == index:
+		var next := WorldDB.difficulty(index + 1)
+		if next != null:
+			difficulty_unlocked.emit(d.def, next)
 
 ## 玩家死亡: 1.6 秒后在进入这个房间时的位置复活。期间换了地点(比如回城)就不再在这里复活。
 func _on_player_died(_entity: Entity) -> void:
@@ -226,7 +269,7 @@ func _fade_to(target: float, title := "", sub := "") -> void:
 		_fade.modulate.a = target
 	if target <= 0.0:
 		transitioning = false
-		player.input_locked = false
+		player.input_locked = world_map_open
 		transition_finished.emit()
 
 ## 黑屏过渡用的一层: 盖在所有画面(包括 HUD)上面, 全黑时中间显示要去的地方

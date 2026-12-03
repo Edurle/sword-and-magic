@@ -9,7 +9,7 @@ extends Node2D
 ##   - 清空过的房间再进去保持清空; 清空 Boss 房 = 通关
 ##
 ## 玩家节点由 Game 指定(这个地牢进入场景树之前), 进房间时会被挪进房间的 World 里(参与 Y 排序)。
-## 城镇 / 区域 / 地牢共用同一个玩家和同一个镜头, 都归 Game 管; 离开地牢时 Game 把整个地牢释放掉。
+## 城镇 / 地牢共用同一个玩家和同一个镜头, 都归 Game 管; 离开地牢时 Game 把整个地牢释放掉。
 
 signal room_entered(cell: Vector2i, room: Room)
 signal room_cleared(cell: Vector2i, room: Room)
@@ -35,6 +35,8 @@ var player: Player = null
 var camera: Camera2D = null
 ## 这个地牢的定义(名字, 等级 ...); 单独测试布局时可以没有
 var def: GameData.DungeonDef = null
+## 这个地牢的难度(怪物的等级 / 倍率, 经验和掉落的加成); null = 不按难度加强(测试 / 截图直接进地牢时)
+var difficulty: GameData.DifficultyDef = null
 ## 进入场景树时先按它布置; null = 按 room_count / grid_size / rng_seed 随机生成
 var initial_layout: DungeonLayout = null
 
@@ -180,8 +182,9 @@ func _build_room(c: Vector2i) -> Room:
 	r.position = Vector2(c) * ROOM_SIZE
 	r.slime_scene = slime_scene
 	r.ogre_scene = ogre_scene
-	# 怪物按这个地牢的推荐等级变强
-	r.level = def.level if def != null else 1
+	# 怪物按这个地牢的难度来: 等级 = 推荐等级 + 难度加的几级, 生命 / 攻击再乘难度给的倍率(Room._scale_monster)
+	r.level = def.monster_level(difficulty) if def != null else 1
+	r.difficulty = difficulty
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
 	_put_back(r)
