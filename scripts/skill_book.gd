@@ -64,20 +64,20 @@ func requirements_met(id: String) -> bool:
 	return true
 
 # ---------------------------------------------------------------- 学 / 退
-## 现在能不能学这个技能的一级: 空串 = 能, 否则是原因(界面和飘字用)。level = 人物等级
+## 现在能不能学这个技能的一级: 空串 = 能, 否则是原因(界面和飘字用, 已按当前语言翻译)。level = 人物等级
 func why_not_learn(id: String, level: int) -> String:
 	var def := SkillDB.skill(id)
 	if def == null:
-		return "No such skill"
+		return I18n.t("No such skill")
 	if rank(id) >= def.max_rank:
-		return "Already at max rank"
+		return I18n.t("Already at max rank")
 	if level < def.req_level:
-		return "Requires Lv.%d" % def.req_level
+		return I18n.f("Requires Lv.%d", [def.req_level])
 	for r in def.requires:
 		if rank(str(r["id"])) < int(r["rank"]):
-			return "Requires %s Lv.%d" % [SkillDB.skill(str(r["id"])).display_name, int(r["rank"])]
+			return I18n.f("Requires %s Lv.%d", [I18n.t(SkillDB.skill(str(r["id"])).display_name), int(r["rank"])])
 	if sp_left() < def.sp_cost(rank(id) + 1):
-		return "Not enough SP"
+		return I18n.t("Not enough SP")
 	return ""
 
 ## 学一级。返回有没有学成
@@ -88,17 +88,17 @@ func learn(id: String, level: int) -> bool:
 	changed.emit()
 	return true
 
-## 现在能不能退这个技能的一级: 空串 = 能, 否则是原因。
+## 现在能不能退这个技能的一级: 空串 = 能, 否则是原因(已翻译)。
 ## 没学的不能退; 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
 func why_not_forget(id: String) -> String:
 	if rank(id) <= 0:
-		return "Not learned"
+		return I18n.t("Not learned")
 	for other in ranks:
 		if other == id:
 			continue
 		for r in SkillDB.skill(other).requires:
 			if str(r["id"]) == id and rank(id) <= int(r["rank"]):
-				return "Needed by %s" % SkillDB.skill(other).display_name
+				return I18n.f("Needed by %s", [I18n.t(SkillDB.skill(other).display_name)])
 	return ""
 
 ## 退最后一级, 返还这一级的 SP。返回有没有退成

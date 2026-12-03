@@ -15,8 +15,11 @@ extends Node
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
-## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度)。
+## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
+## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、物品栏的提示框、技能 / 人物窗口):
+## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
+## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -33,6 +36,10 @@ var _out := "/tmp/sam_shots"
 var _lethal: AttackDef = null
 
 func _ready() -> void:
+	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后
+	I18n.save_path = "user://capture_settings.cfg"
+	I18n._reset()
+	I18n.set_locale("en")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
@@ -866,4 +873,67 @@ func _run() -> void:
 	await _shot("47_dungeon_king")
 	await _drop(main)
 
+	# 48~53. 中文
+	await _capture_zh()
+
 	get_tree().quit(0)
+
+## 48~53. 按 F2 换成简体中文之后的几个场景: 检查中文能显示、没有漏翻的地方。拍完换回英文
+func _capture_zh() -> void:
+	# 48. 城镇的广场: 按 F2 的那一刻, 屏幕中央的横幅报出新语言; 说明面板 / 状态面板已经是中文
+	var main := await _spawn()
+	var game := _game(main)
+	var town := game.place as PlaceMap
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	await _step(130)   # 等地名横幅淡掉
+	await _press("switch_language")
+	await _step(8)
+	await _shot("48_zh_town_square")
+	# 49. 西巷: 城门上的门牌(区域名 + 等级范围), NPC 头顶的名字
+	var west := _district_of_gate(town, "grand_woods")
+	town.jump_to(west.cell)
+	await _step(130)
+	game.player.global_position = west.arrival_at_portal("grand_woods")
+	game.player.facing = -1
+	await _step(4)
+	await _shot("49_zh_town_west_lane")
+	# 50. 大地图: 幽暗林径通关过普通, 点了还没解锁的勇士 -> 红字提示
+	var world_map: WorldMapUI = main.get_node("WorldMapUI")
+	game.cleared["forest_trail"] = 1
+	await _press("toggle_world_map")
+	await _step(4)
+	await _mouse_click(world_map.chip(2).get_global_rect().get_center())
+	await _shot("50_zh_world_map")
+	await _drop(main)
+	# 51. 地牢: 左上的说明、右上的状态面板(分格 / 命中统计 / 小地图)、左下的命中规则
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	await _enter_dungeon(main, WorldDB.dungeon("forest_trail"), DungeonLayout.generate(6, Vector2i(4, 3), SEED))
+	battle.debug_draw = false
+	await _step(4)
+	await _shot("51_zh_dungeon")
+	await _drop(main)
+	# 52. 物品栏, 鼠标停在铁剑上: 纸娃娃里的部位名、分页、提示框(名字 / 稀有度 / 属性 / 说明 / 操作提示)
+	main = await _spawn()
+	game = _game(main)
+	var player := game.player
+	var items = main.get_node("ItemUI")
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	await _step(130)   # 等地名横幅淡掉
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 0)).get_global_rect().get_center())
+	await _shot("52_zh_inventory_tooltip")
+	# 53. 技能窗口 + 人物属性窗口(物品栏还开着): 学了升龙斩和战吼, 鼠标停在升龙斩上(提示框)
+	_learn(player, "rising_slash", 1)
+	_learn(player, "war_cry", 1)
+	await _press("toggle_skills")
+	await _press("toggle_character")
+	await _step(6)
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
+	await _shot("53_zh_skill_character")
+	await _drop(main)
+	I18n.set_locale("en")

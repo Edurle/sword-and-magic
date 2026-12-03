@@ -6,7 +6,7 @@ extends RefCounted
 ##   monsters  每种怪物一份字典(字段见下)。想加一种怪物: 往 monsters 里加一份;
 ##             画面另做一个场景(根节点带 Monster 脚本, 里面是影子 / 动画 / 包围盒), scene 不写时用 res://scenes/<id>.tscn
 ##
-##   id, name
+##   id, name         name 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/monsters.csv(见 I18n), 显示的时候才翻译
 ##   scene            可选: 画面用的场景; 不写是 res://scenes/<id>.tscn
 ##   hp               1 级时的生命(>= 1)。进了地牢再按地牢的等级和难度加强(见 Room._scale_monster)
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)

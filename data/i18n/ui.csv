@@ -1,0 +1,107 @@
+en,zh_CN
+Language: %s,语言：%s
+TOWN,城镇
+DUNGEON  ·  %s,地下城  ·  %s
+PLAYER,玩家
+DUNGEON,地下城
+TOWN  ·  %s,城镇  ·  %s
+"Move        WASD / Arrows        left / right,  and depth (up / down)","移动        WASD / 方向键        左右, 以及纵深(上下)"
+Jump         Space        Attack     J        (air attack: J while jumping),跳跃         空格        攻击     J        (跳跃中按 J: 空中攻击)
+Doors       walk into an open door to change room,"门       走进开着的门, 换一个房间"
+                 locked until the room is cleared,                 清空这个房间之前是锁着的
+I  inventory      K  skills      P  character      X  pick up,I  物品栏      K  技能      P  人物      X  拾取
+1 - 6  quick items      Q E F G H C  cast skills,1 - 6  快捷栏道具      Q E F G H C  放技能
+R  play again (new layout)        B  back to town        F1  debug draw      F2  language,R  再打一次(新的布局)        B  回城        F1  调试绘制      F2  切换语言
+Move      WASD / Arrows        Jump  Space        Attack  J,移动      WASD / 方向键        跳跃  空格        攻击  J
+"World map     N  ->  pick a region, a dungeon and a difficulty",世界地图     N  ->  选区域、地牢和难度
+Travel     walk off the edge of the street  ->  next district,移动     走到街道边缘  ->  去下一个街区
+                 gates along the back wall open it on that region,"                 走进后墙脚下的门, 打开的就是它通向的区域"
+1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language,1 - 6  快捷栏道具      Q E F G H C  放技能      F1  调试绘制      F2  切换语言
+Lane   Y%d / %d,纵深格   Y%d / %d
+%d lanes x %.0fpx (%s),"共 %d 格, 每格 %.0fpx(%s)"
+by count,按格数
+by size,按大小
+Height above ground   %d px %s,离地高度   %d px %s
+(airborne),(空中)
+(grounded),(着地)
+Hits dealt  %d      taken  %d,命中  %d      被击中  %d
+Attacks passed through other lanes  %d,异格穿透  %d
+Debug draw %s,调试绘制：%s
+ON,开
+OFF,关
+"Room  (%d, %d)      seed  %d","房间  (%d, %d)      种子  %d"
+Explored  %d / %d,已探索  %d / %d
+Monsters  %d      doors  %s,怪物  %d      门  %s
+OPEN,开
+LOCKED,锁
+Hit rule:   SAME Y-LANE   AND   sprite bbox overlap,命中规则:   同一个纵深格   且   精灵包围盒相交
+"jumping raises the bbox, so low attacks miss","跳跃会抬高包围盒, 低位攻击因此落空"
+"characters never block each other, only terrain does","角色之间不卡位, 只有地形卡位"
+ROOM CLEARED   ·   doors open,房间清空   ·   门开了
+DUNGEON CLEAR   ·   R  play again        B  back to town,地下城通关   ·   R  再打一次        B  回城
+Inventory full,物品栏满了
+%s difficulty unlocked,解锁了 %s 难度
+LEVEL UP!  Lv.%d,升级！  Lv.%d
+LEVEL UP!  x%d  ·  Lv.%d,升级！  x%d  ·  Lv.%d
+Requires Lv.%d,需要 Lv.%d
+Not enough MP,MP 不够
+No such skill,没有这个技能
+Already at max rank,已经满级
+Requires %s Lv.%d,需要%s Lv.%d
+Not enough SP,SP 不够
+Not learned,还没学
+Needed by %s,%s 还要用到它
+EQUIPMENT,装备
+Nothing equipped,这个部位没有装备
+Use: %s,使用: %s
+Cooldown  %d s left,冷却  还剩 %d 秒
+Cooldown  %d s,冷却  %d 秒
+Requires character Lv.%d  (you are Lv.%d),需要人物 Lv.%d  (你现在是 Lv.%d)
+Sell price  %d G,出售价  %d G
+Right-click to take off,右键脱下
+Too high a level to equip yet,"等级不够, 还穿不上"
+Right-click to equip,右键穿上
+Press %s to use,按 %s 使用
+Right-click to use,右键使用
+%s  ·  drag out of the window to drop,%s  ·  拖出窗口 = 扔掉
+Sort,整理
+Right-click: equip / use,右键: 穿上 / 使用
+Shift + click: quick move,Shift + 左键: 快速移动
+Drop this item?,要扔掉这件物品吗？
+It lands on the ground here. Walk up to it and press X to pick it up again.,它会掉在脚边的地上。走过去按 X 可以再捡起来。
+Drop,扔掉
+Cancel,取消
+All skills reset. Your SP is back.,"全部技能已重置, SP 全部退回。"
+Based on,按什么算
+Magic attack,魔法攻击力
+Attack power,攻击力
+Requires character Lv.%d,需要人物 Lv.%d
+Not learned  ·  drag out of the bar to take it off,还没学  ·  从技能栏拖出去 = 拿下来
+Press %s to cast  ·  right-click or drag out: take it off,按 %s 施放  ·  右键或拖出去: 拿下来
+Passive: works as soon as you learn it,被动技能: 学了就生效
+Drag onto the skill bar to use it,拖到技能栏上就能用
+Cooldown,冷却
+%d for the next rank,下一级要 %d
+SKILLS,技能
+Reset,重置
+Click + / − to learn / unlearn      drag a skill onto the bar,点 + / − 学 / 退      把技能拖到技能栏上
+%s  cast    ·    right-click a bar slot to take it off,%s  施放    ·    右键技能栏的格子: 拿下来
+Reset all skills?,要重置全部技能吗？
+"Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.","所有技能退回 Lv.0, 花掉的 SP 全部退回。技能栏上的技能不会掉, 变灰, 重新学会后恢复。"
+Reset all,全部重置
+CHARACTER,人物
+MAX level,满级
+WORLD MAP,世界地图
+"N / Esc  close      click a region, then a dungeon, then a difficulty","N / Esc  关闭      先点区域, 再点地牢, 最后选难度"
+You  ·  Lv.%d,你  ·  Lv.%d
+Locked  ·  clear %s first,没解锁  ·  先通关「%s」
+the dungeon,这个地牢
+Cleared,已通关
+Cleared  ·  the highest difficulty,已通关  ·  这已是最高难度
+Above your level  ·  you are Lv.%d,超出你的等级  ·  你现在是 Lv.%d
+Monsters   Lv.%d      HP x%s      Attack x%s,怪物   Lv.%d      生命 x%s      攻击 x%s
+Rewards      EXP x%s      drops x%s,奖励      经验 x%s      掉落 x%s
+DUNGEONS,地下城
+DIFFICULTY,难度
+Enter dungeon,进入地下城
+Close,关闭

@@ -11,6 +11,7 @@ extends CanvasLayer
 ##   右键技能栏的格子  拿下来
 ##   Reset            全部重置(先确认)
 ## 窗口开着游戏不停: 键盘照常操作人物。
+## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个控件, 换语言的时候 retranslate() 重写一遍; 提示框里的字重写的时候翻译。
 
 ## 增益图标多大
 const BUFF_ICON := 26.0
@@ -63,6 +64,13 @@ var _ghost: SkillSlot
 ## 重置确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板
 var _confirm: Control
 var _time := 0.0
+## 写死了文字的控件(换语言的时候重写, 见 retranslate): 窗口标题、重置按钮、确认框里的字
+var _title: Label
+var _reset: Button
+var _confirm_title: Label
+var _confirm_hint: Label
+var _confirm_yes: Button
+var _confirm_no: Button
 
 func _ready() -> void:
 	_tt_layer = CanvasLayer.new()
@@ -262,7 +270,7 @@ func cancel_confirm() -> void:
 func _do_reset() -> void:
 	cancel_confirm()
 	book.reset_all()
-	_flash_status("All skills reset. Your SP is back.")
+	_flash_status(I18n.t("All skills reset. Your SP is back."))
 	_refresh()
 
 # ---------------------------------------------------------------- 刷新
@@ -309,6 +317,23 @@ func _refresh() -> void:
 		_show_tooltip(_hovered)
 
 # ---------------------------------------------------------------- 提示框
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、重置按钮、两行提示、确认框里的字,
+## 再刷新一遍(提示框里的字重写的时候翻译)。正闪着"为什么学不了"的那一行等它自己换回来
+func retranslate() -> void:
+	if _title == null:
+		return
+	_title.text = I18n.t("SKILLS")
+	_reset.text = I18n.t("Reset")
+	_confirm_title.text = I18n.t("Reset all skills?")
+	_confirm_hint.text = I18n.t("Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.")
+	_confirm_yes.text = I18n.t("Reset all")
+	_confirm_no.text = I18n.t("Cancel")
+	_hint_texts = _default_hints()
+	if _status_time <= 0.0:
+		_hints[0].text = _hint_texts[0]
+	_hints[1].text = _hint_texts[1]
+	_refresh()
+
 ## 鼠标停在 view 上: 这个技能的说明。空的技能栏格子不显示
 func _show_tooltip(view: SkillSlot) -> void:
 	_hovered = view
@@ -320,7 +345,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 	var now := maxi(rank, 1)
 	var tint := SkillDB.type_color(def)
 	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
-	_tt_name.text = def.display_name
+	_tt_name.text = I18n.t(def.display_name)
 	_tt_name.add_theme_color_override("font_color", tint)
 	_tt_kind.text = "%s · Lv.%s" % [SkillDB.type_name(def), def.rank_text(rank)]
 	for child in _tt_rows.get_children():
@@ -330,18 +355,18 @@ func _show_tooltip(view: SkillSlot) -> void:
 		_row(line["label"], line["text"], UiKit.GOOD)
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
-		_row("Based on", "Magic attack" if def.magic else "Attack power", UiKit.TEXT)
+		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
 	if def.type != SkillDef.Type.PASSIVE:
 		if def.mp.at(now) > 0.0:
 			_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
 		if def.cooldown > 0.0:
-			_row("Cooldown", "%.0f s" % def.cooldown, UiKit.TEXT)
+			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0
 	if rank >= def.max_rank:
 		_row("SP", "MAX", UiKit.KEY)
 	else:
-		_row("SP", "%d for the next rank" % def.sp_cost(rank + 1), UiKit.TEXT)
-	_tt_desc.text = def.desc
+		_row("SP", I18n.f("%d for the next rank", [def.sp_cost(rank + 1)]), UiKit.TEXT)
+	_tt_desc.text = I18n.t(def.desc)
 	_tt_desc.visible = def.desc != ""
 	for child in _tt_reqs.get_children():
 		_tt_reqs.remove_child(child)
@@ -349,26 +374,26 @@ func _show_tooltip(view: SkillSlot) -> void:
 	for r in def.requires:
 		var other := SkillDB.skill(str(r["id"]))
 		var met := book.rank(other.id) >= int(r["rank"])
-		UiKit.label("Requires %s Lv.%d" % [other.display_name, int(r["rank"])], UiKit.HINT if met else UiKit.BAD, 13, _tt_reqs)
+		UiKit.label(I18n.f("Requires %s Lv.%d", [I18n.t(other.display_name), int(r["rank"])]), UiKit.HINT if met else UiKit.BAD, 13, _tt_reqs)
 	if player.level < def.req_level:
-		UiKit.label("Requires character Lv.%d" % def.req_level, UiKit.BAD, 13, _tt_reqs)
+		UiKit.label(I18n.f("Requires character Lv.%d", [def.req_level]), UiKit.BAD, 13, _tt_reqs)
 	_tt_reqs.visible = _tt_reqs.get_child_count() > 0
 	_tt_hint.text = _hint_for(view)
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
 
-## 这一格怎么操作
+## 这一格怎么操作(已翻译)
 func _hint_for(view: SkillSlot) -> String:
 	if _bar_views.has(view):
 		var index := _bar_views.find(view)
 		if view.rank <= 0:
-			return "Not learned  ·  drag out of the bar to take it off"
-		return "Press %s to cast  ·  right-click or drag out: take it off" % SkillDB.slot_key(index)
+			return I18n.t("Not learned  ·  drag out of the bar to take it off")
+		return I18n.f("Press %s to cast  ·  right-click or drag out: take it off", [SkillDB.slot_key(index)])
 	if view.skill.type == SkillDef.Type.PASSIVE:
-		return "Passive: works as soon as you learn it"
+		return I18n.t("Passive: works as soon as you learn it")
 	if view.look == SkillSlot.Look.LEARNED:
-		return "Drag onto the skill bar to use it"
+		return I18n.t("Drag onto the skill bar to use it")
 	return ""
 
 func _row(label: String, text: String, color: Color) -> void:
@@ -421,14 +446,14 @@ func _build_window() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
-	UiKit.label("SKILLS", UiKit.KEY, 18, head)
+	_title = UiKit.label(I18n.t("SKILLS"), UiKit.KEY, 18, head)
 	var spring := Control.new()
 	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spring)
 	_sp_label = UiKit.label("SP 0", UiKit.TEXT, 16, head)
-	var reset := UiKit.button("Reset")
-	reset.pressed.connect(_confirm_reset)
-	head.add_child(reset)
+	_reset = UiKit.button(I18n.t("Reset"))
+	_reset.pressed.connect(_confirm_reset)
+	head.add_child(_reset)
 	_tree = SkillTree.new()
 	_tree.build()
 	box.add_child(_tree)
@@ -438,16 +463,20 @@ func _build_window() -> void:
 		view.hover_changed.connect(_on_slot_hover)
 		view.plus_clicked.connect(_on_plus)
 		view.minus_clicked.connect(_on_minus)
+	_hint_texts = _default_hints()
+	for text in _hint_texts:
+		_hints.append(UiKit.label(text, UiKit.HINT, 12, box))
+
+## 窗口下面两行提示的文字(已翻译)。第一行临时会被"为什么学不了"的提示顶掉, 过一会儿换回它
+func _default_hints() -> Array[String]:
 	var keys: PackedStringArray = []
 	for i in SkillBook.SLOT_COUNT:
 		keys.append(SkillDB.slot_key(i))
 	# 两行提示都不能比技能树宽(336), 不然窗口会被撑宽
-	_hint_texts = [
-		"Click + / − to learn / unlearn      drag a skill onto the bar",
-		"%s  cast    ·    right-click a bar slot to take it off" % " ".join(keys),
+	return [
+		I18n.t("Click + / − to learn / unlearn      drag a skill onto the bar"),
+		I18n.f("%s  cast    ·    right-click a bar slot to take it off", [" ".join(keys)]),
 	]
-	for text in _hint_texts:
-		_hints.append(UiKit.label(text, UiKit.HINT, 12, box))
 
 func _build_tooltip() -> void:
 	_tooltip = PanelContainer.new()
@@ -497,21 +526,21 @@ func _build_confirm() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	UiKit.label("Reset all skills?", UiKit.TEXT, 18, box)
-	var hint := UiKit.label("Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.", UiKit.HINT, 12, box)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size = Vector2(300, 0)
+	_confirm_title = UiKit.label(I18n.t("Reset all skills?"), UiKit.TEXT, 18, box)
+	_confirm_hint = UiKit.label(I18n.t("Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again."), UiKit.HINT, 12, box)
+	_confirm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_confirm_hint.custom_minimum_size = Vector2(300, 0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
 	# 确认框里的按钮不叫 "Reset": 和窗口标题旁的那个重名, 测试 / 截图按文字找按钮会找错
-	var yes := UiKit.button("Reset all")
-	yes.pressed.connect(_do_reset)
-	row.add_child(yes)
-	var no := UiKit.button("Cancel")
-	no.pressed.connect(cancel_confirm)
-	row.add_child(no)
+	_confirm_yes = UiKit.button(I18n.t("Reset all"))
+	_confirm_yes.pressed.connect(_do_reset)
+	row.add_child(_confirm_yes)
+	_confirm_no = UiKit.button(I18n.t("Cancel"))
+	_confirm_no.pressed.connect(cancel_confirm)
+	row.add_child(_confirm_no)
 
 
 ## 增益图标的一排: 每个增益一个小图标, 下面一条剩余时间的条, 右下角写着还剩几秒

@@ -17,6 +17,9 @@ extends RefCounted
 ##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}]}
 ##
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
+## 配置里的 name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/items.csv(见 I18n), 显示的时候才翻译。
+##   这里返回的文字分两种: display_name / rarity_name / slot_name 这些是配置里的原文(键), 界面显示时过 I18n.t;
+##   describe_effect / stat_name / type_name 是拼好的显示文字, 已经按当前语言翻译过。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
@@ -348,17 +351,27 @@ static func starter() -> Dictionary:
 	return _starter
 
 ## 一条属性加成的显示文字: +12 / +5%
+## 属性的显示名(已翻译): 道具的提示框、技能的提示框、人物属性窗口都用它
+static func stat_name(key: String) -> String:
+	ensure_loaded()
+	return I18n.t(STAT_INFO[key]["name"])
+
+## 道具类型的显示名(已翻译): 装备 / 消耗品 / 材料
+static func type_name(def: ItemDef) -> String:
+	ensure_loaded()
+	return I18n.t(TYPE_NAMES[def.type])
+
 static func format_stat(key: String, value: float) -> String:
 	var info: Dictionary = STAT_INFO[key]
 	if info["kind"] == "int":
 		return "%+d" % roundi(value)
 	return "%+d%%" % roundi(value)
 
-## 消耗品效果的显示文字: "Restores 30% of HP MAX"
+## 消耗品效果的显示文字(已翻译): "Restores 30% of HP MAX"
 static func describe_effect(effect: Dictionary) -> String:
 	var parts: PackedStringArray = []
 	if effect.has("hp"):
-		parts.append("Restores %d HP" % roundi(effect["hp"]))
+		parts.append(I18n.f("Restores %d HP", [roundi(effect["hp"])]))
 	if effect.has("hp_pct"):
-		parts.append("Restores %d%% of HP MAX" % roundi(effect["hp_pct"]))
+		parts.append(I18n.f("Restores %d%% of HP MAX", [roundi(effect["hp_pct"])]))
 	return " · ".join(parts)

@@ -5,6 +5,8 @@ extends CanvasLayer
 ##   P / Esc   开关人物属性窗口(Esc 一次只关一个窗口: 物品栏、技能窗口各按一次才轮到这里)
 ## 窗口开着游戏不停: 键盘照常操作人物。
 ## 图层: 在 HUD 上面、ItemUI(物品栏界面)下面, 和技能界面同一层, 排在它前面——物品栏的丢弃确认框要能挡住这一层
+## 文字都过 I18n.t / I18n.f(见 i18n.gd): 窗口开着的时候每帧刷新; 属性表和经验条自己画字, 画的时候翻译;
+## 写死的两个标题由 retranslate() 在换语言的时候重写
 
 ## 经验条: 离屏幕底多远 / 多高 / 两头离屏幕边多远 / 左端写等级的那一块多宽
 const EXP_BOTTOM := 3.0
@@ -31,6 +33,9 @@ var _level_label: Label
 var _exp_label: Label
 var _exp_mini: ExpBar
 var _table: StatTable
+## 写死了文字的两个标题(换语言的时候重写, 见 retranslate)
+var _title: Label
+var _exp_title: Label
 ## 属性表的每一行现在写的字(测试也读它): 键 -> {"value": 数值的字, "bonus": 括号里加成的字, "color": 加成的颜色}
 var _rows: Dictionary = {}
 
@@ -81,7 +86,7 @@ func _refresh_window() -> void:
 	_level_label.text = "Lv.%d" % player.level
 	var need := CharacterDB.exp_to_next(player.level)
 	if need <= 0:
-		_exp_label.text = "MAX level"
+		_exp_label.text = I18n.t("MAX level")
 	else:
 		_exp_label.text = "%d / %d  ·  %.2f%%" % [player.exp, need, player.exp_ratio() * 100.0]
 	_exp_mini.set_stats(player.level, player.exp, need)
@@ -115,6 +120,14 @@ func _set_row(key: String, value: String, bonus := 0) -> void:
 		text = "(%+d)" % bonus
 	row["bonus"] = text
 	row["color"] = UiKit.BAD if bonus < 0 else UiKit.GOOD
+
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写两个标题, 窗口里的行再刷新一遍。
+## 属性表和经验条自己画字, I18n 会让它们重画
+func retranslate() -> void:
+	if _title == null:
+		return
+	_title.text = I18n.t("CHARACTER")
+	_refresh_window()
 
 # ---------------------------------------------------------------- 构建
 ## 屏幕最底下的经验条: 不接鼠标(那一条在场地外面, 点不到东西)
@@ -151,12 +164,12 @@ func _build_window() -> void:
 
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	UiKit.label("CHARACTER", UiKit.KEY, 18, head)
+	_title = UiKit.label(I18n.t("CHARACTER"), UiKit.KEY, 18, head)
 	_spring(head)
 	_level_label = UiKit.label("Lv.1", UiKit.TEXT, 16, head)
 	var exp_row := HBoxContainer.new()
 	box.add_child(exp_row)
-	UiKit.label("EXP", UiKit.HINT, 13, exp_row)
+	_exp_title = UiKit.label("EXP", UiKit.HINT, 13, exp_row)
 	_spring(exp_row)
 	_exp_label = UiKit.label("", UiKit.TEXT, 13, exp_row)
 	_exp_mini = ExpBar.new()
@@ -192,7 +205,8 @@ func _spring(parent: Container) -> void:
 
 ## 属性表: 一列"名字 ...... 数值 (加成)"。自己画而不是摆 Label: Label 的高度是字号的 1.7 倍(13 号字一行 22 像素),
 ## 自己画行距可以收到 17, 14 行省出 70 像素——窗口才塞得进技能窗口和物品栏之间那一列、不压到说明面板。
-## 每一行: {"label", "value": 数值的字, "bonus": 加成的字, "color": 加成的颜色, "value_slot": 有没有数值这一格, "bonus_slot": 有没有加成这一格}
+## 每一行: {"label": 属性名的英文原文(翻译键, 画的时候翻译), "value": 数值的字, "bonus": 加成的字, "color": 加成的颜色,
+##        "value_slot": 有没有数值这一格, "bonus_slot": 有没有加成这一格}
 ## (四维两样都有; 换算出来的能力只有数值; 百分比类的只有加成)
 class StatTable extends Control:
 	const SIZE := 13
@@ -218,7 +232,7 @@ class StatTable extends Control:
 		var y := 0.0
 		for key in rows:
 			var r: Dictionary = rows[key]
-			draw_string(font, Vector2(0.0, y + ASCENT), r["label"], HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)
+			draw_string(font, Vector2(0.0, y + ASCENT), I18n.t(r["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)
 			var right := size.x
 			if r["bonus_slot"]:
 				if r["bonus"] != "":

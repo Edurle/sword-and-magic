@@ -25,17 +25,19 @@ const SIGN_SIZE := Vector2(224.0, 40.0)
 
 ## 通向哪个区域(区域的 id)
 var target_id := ""
-## 门牌上的两行字
-var title := ""
-var subtitle := ""
 
 ## 上一帧玩家的脚底是否已经在触发区里: 要先离开再进来才会再次触发
 var _player_inside := false
 
 func setup(p: GameData.PortalDef) -> void:
 	target_id = p.target_id
-	title = p.title
-	subtitle = p.subtitle
+
+## 门牌上的两行字(按当前语言): 区域的名字, 和它的等级范围 / 地牢数。画的时候现拼, 换了语言门牌就跟着换
+func sign_text() -> PackedStringArray:
+	var area := WorldDB.area(target_id)
+	if area == null:
+		return PackedStringArray(["", ""])
+	return PackedStringArray([I18n.t(area.display_name), area.describe()])
 
 ## 把门摆在横向 x 处, 门洞的脚线落在纵深 base_y 上(场地局部坐标)
 func stand_at(x: float, base_y: float) -> void:
@@ -93,5 +95,6 @@ func _sign(top_y: float) -> void:
 	var font := ThemeDB.fallback_font
 	draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
 	draw_rect(r, Color(COLOR, 0.9), false, 2.0)
-	draw_string(font, r.position + Vector2(0.0, 18.0), title, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 17, Color("f2ead6"))
-	draw_string(font, r.position + Vector2(0.0, 33.0), subtitle, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("b9c2d4"))
+	var text := sign_text()
+	draw_string(font, r.position + Vector2(0.0, 18.0), text[0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 17, Color("f2ead6"))
+	draw_string(font, r.position + Vector2(0.0, 33.0), text[1], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("b9c2d4"))

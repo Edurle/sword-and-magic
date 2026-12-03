@@ -336,6 +336,9 @@ static func _sort_order(a: ItemDef, b: ItemDef) -> bool:
 	var rb := ItemDB.rarity_rank(b.rarity)
 	if ra != rb:
 		return ra > rb
-	if a.display_name != b.display_name:
-		return a.display_name < b.display_name
+	# 同一档里按名字排: 用当前语言的名字, 中文下就是中文的顺序
+	var name_a := I18n.t(a.display_name)
+	var name_b := I18n.t(b.display_name)
+	if name_a != name_b:
+		return name_a < name_b
 	return a.id < b.id

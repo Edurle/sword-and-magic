@@ -59,7 +59,7 @@ func _ready() -> void:
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
 	var def := GameData.town()
 	_swap(_make_map(def, def.layout.start_cell), _town_spawn)
-	_fade_to(0.0, def.display_name, "TOWN")
+	_fade_to(0.0, I18n.t(def.display_name), I18n.t("TOWN"))
 
 func _physics_process(_delta: float) -> void:
 	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
@@ -86,7 +86,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 没有当前区域(刚开局)时站在城镇开局的街区。
 func enter_town() -> void:
 	var def := GameData.town()
-	_go(_make_map.bind(def, _town_arrival_cell(def)), _town_spawn, def.display_name, "TOWN")
+	_go(_make_map.bind(def, _town_arrival_cell(def)), _town_spawn, I18n.t(def.display_name), I18n.t("TOWN"))
 
 ## 开始一个地牢。layout = null 时按地牢的定义随机生成布局; difficulty = null 时不按难度加强怪物
 ## (从大地图进来的一定带着难度; 不传的只有测试 / 截图)。之后回城时站在城镇里通往它所属区域的那扇门前。
@@ -96,7 +96,7 @@ func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null, diffi
 	var owner := WorldDB.area_of(def.id)
 	if owner != null:
 		area = owner
-	_go(_make_dungeon.bind(def, layout, difficulty), Callable(), def.display_name, "DUNGEON  ·  " + def.describe(difficulty))
+	_go(_make_dungeon.bind(def, layout, difficulty), Callable(), I18n.t(def.display_name), I18n.f("DUNGEON  ·  %s", [def.describe(difficulty)]))
 
 ## 再挑战一次当前的地牢: 新的布局, 同一个难度
 func retry_dungeon() -> void:

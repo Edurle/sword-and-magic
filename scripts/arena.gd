@@ -225,10 +225,10 @@ func lane_rect(lane: int) -> Rect2:
 func same_lane(a: Node2D, b: Node2D) -> bool:
 	return lane_of(a.global_position.y) == lane_of(b.global_position.y)
 
-## 给 HUD 用的描述
+## 给 HUD 用的描述(已翻译)
 func describe_lanes() -> String:
-	var mode := "by count" if lane_mode == LaneMode.FIXED_COUNT else "by size"
-	return "%d lanes x %.0fpx (%s)" % [get_lane_count(), get_lane_height(), mode]
+	var mode := I18n.t("by count") if lane_mode == LaneMode.FIXED_COUNT else I18n.t("by size")
+	return I18n.f("%d lanes x %.0fpx (%s)", [get_lane_count(), get_lane_height(), mode])
 
 # ---------------------------------------------------------------- 门
 func has_door(dir: int) -> bool:

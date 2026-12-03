@@ -214,8 +214,9 @@ func _draw_npc() -> void:
 	draw_rect(Rect2(-9.0, -61.0, 18.0, 6.0), tint.darkened(0.45))
 	if label != "":
 		var font := ThemeDB.fallback_font
-		draw_string_outline(font, Vector2(-70.0, -72.0), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
-		draw_string(font, Vector2(-70.0, -72.0), label, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))
+		var text := I18n.t(label)
+		draw_string_outline(font, Vector2(-70.0, -72.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, Vector2(-70.0, -72.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))
 
 ## 脚下的椭圆阴影, 让摆设看起来站在地上
 func _shadow(w: float) -> void:

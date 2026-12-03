@@ -10,7 +10,7 @@ extends RefCounted
 ## 按技能等级变化的数值(下面写作 value)一律是: 一个数(每级都一样), 或者 [1 级的值, 每升一级加多少]
 ##
 ## 公共字段:
-##   id, name, desc
+##   id, name, desc   (name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/skills.csv, 见 I18n)
 ##   type       "attack"(主动攻击) / "buff"(主动增益) / "passive"(被动)
 ##   icon       可选, 不写是 res://assets/icons/skills/<id>.png
 ##   max_rank   最高几级(>= 1)
@@ -39,7 +39,7 @@ extends RefCounted
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## 技能类型(SkillDef.Type 的顺序): 配置里的写法 / 界面上的叫法 / 提示框里名字的颜色
+## 技能类型(SkillDef.Type 的顺序): 配置里的写法 / 界面上的叫法(英文原文, 翻译键; 见 type_name) / 提示框里名字的颜色
 const TYPE_IDS := ["attack", "buff", "passive"]
 const TYPE_NAMES := ["Active Attack", "Active Buff", "Passive"]
 const TYPE_COLORS := [Color("ffb347"), Color("8ee6a0"), Color("8ecbff")]
@@ -437,8 +437,9 @@ static func tree_size() -> Vector2i:
 		size = size.max(def.pos + Vector2i.ONE)
 	return size
 
+## 技能类型的显示名(已翻译)
 static func type_name(def: SkillDef) -> String:
-	return TYPE_NAMES[def.type]
+	return I18n.t(TYPE_NAMES[def.type])
 
 static func type_color(def: SkillDef) -> Color:
 	return TYPE_COLORS[def.type]
@@ -489,7 +490,7 @@ static func passive_stats(def: SkillDef, rank: int) -> Dictionary:
 		result[key] = (def.stats[key] as SkillDef.Scaled).at(rank)
 	return result
 
-## 提示框里的数值, 每项 {label, text}: 现在是 rank 级的值, 括号里是下一级。
+## 提示框里的数值, 每项 {label, text}(都已翻译): 现在是 rank 级的值, 括号里是下一级。
 ## 没学的(rank 0)显示 1 级和 2 级; 满级只有当前的值
 static func value_lines(def: SkillDef, rank: int) -> Array:
 	var lines: Array = []
@@ -497,22 +498,23 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 	if def.type == SkillDef.Type.ATTACK:
 		for i in def.hits.size():
 			var dmg: SkillDef.Scaled = def.hits[i]["damage"]
-			lines.append({"label": "Damage" if def.hits.size() == 1 else "Hit %d damage" % (i + 1), "text": _pair(dmg, now, def.max_rank, "%d%%")})
+			var label := I18n.t("Damage") if def.hits.size() == 1 else I18n.f("Hit %d damage", [i + 1])
+			lines.append({"label": label, "text": _pair(dmg, now, def.max_rank, "%d%%")})
 	elif def.type == SkillDef.Type.BUFF:
 		if not def.stats.is_empty():
-			lines.append({"label": "Duration", "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
+			lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
 		if def.heals:
-			lines.append({"label": "Restore", "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
+			lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
-			lines.append({"label": ItemDB.STAT_INFO[key]["name"], "text": _pair_stat(def.stats[key], now, def.max_rank, key)})
+			lines.append({"label": ItemDB.stat_name(key), "text": _pair_stat(def.stats[key], now, def.max_rank, key)})
 	return lines
 
-## 一个数值的 "现在 (下一级)"
+## 一个数值的 "现在 (下一级)"。fmt 是带一个占位符的显示文字(翻译键; 纯数字的不用翻译)
 static func _pair(s: SkillDef.Scaled, now: int, max_rank: int, fmt: String) -> String:
-	var text := fmt % s.at(now)
+	var text := I18n.f(fmt, [s.at(now)])
 	if now < max_rank:
-		text += "  (%s)" % (fmt % s.at(now + 1))
+		text += "  (%s)" % I18n.f(fmt, [s.at(now + 1)])
 	return text
 
 static func _pair_stat(s: SkillDef.Scaled, now: int, max_rank: int, key: String) -> String:

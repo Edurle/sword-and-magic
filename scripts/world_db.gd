@@ -29,6 +29,7 @@ extends RefCounted
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在 GameData._build_town() 里给它一扇门。
 ## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。
+## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## terrain 可以填的值

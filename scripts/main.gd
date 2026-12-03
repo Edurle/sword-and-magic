@@ -5,6 +5,7 @@ extends Node2D
 ## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里;
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
+## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
 
 @onready var battle: BattleSpace = $Battle
 @onready var fx_layer: Node2D = $FX
@@ -15,6 +16,13 @@ extends Node2D
 @onready var character_ui: CanvasLayer = $CharacterUI
 @onready var world_map: WorldMapUI = $WorldMapUI
 @onready var game: Game = $Game
+
+## 子界面的 _ready 都在这之后才跑, 所以在它们建界面之前把语言定下来
+func _enter_tree() -> void:
+	# 界面里的文字都显式过 I18n.t / I18n.f: 关掉引擎对 Label.text 的自动翻译, 这样只有写了要翻译的文字才会翻译,
+	# Label.text 就是屏幕上的字(测试和截图都靠它)
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	I18n.ensure_loaded()
 
 func _ready() -> void:
 	randomize()
@@ -46,6 +54,9 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):
 		battle.debug_draw = not battle.debug_draw
+	elif event.is_action_pressed("switch_language"):
+		# 换成下一种语言: 各界面的文字自己跟着换(I18n 换了语言之后会在场景树里调它们的 retranslate), 屏幕中央报一下现在是什么语言
+		hud.show_banner(I18n.f("Language: %s", [I18n.locale_name(I18n.next_locale())]), UiKit.KEY, 1.5)
 
 func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 	if entity is Player:
@@ -72,16 +83,17 @@ func _on_item_used(_def: ItemDef, restored: int) -> void:
 	FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), "+%d HP" % restored, Color("7cf29a"), 20)
 
 ## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
-## 物品栏放不下、有剩下的留在地上时也提示一下
+## 物品栏放不下、有剩下的留在地上时也提示一下。
+## 飘字里有话的(下面这些)过 I18n; 伤害数字和 "+N HP" / "SP +N" / "L2" 这种只有数字和缩写的不用翻译
 func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
 	var head := game.player.global_position + Vector2(0, -110)
 	if left > 0:
-		FloatingText.spawn(fx_layer, head, "Inventory full", UiKit.BAD, 18)
+		FloatingText.spawn(fx_layer, head, I18n.t("Inventory full"), UiKit.BAD, 18)
 	if ItemDB.rarity_rank(def.rarity) >= ItemDB.RANK_RARE:
 		var big := ItemDB.rarity_rank(def.rarity) >= ItemDB.RANK_EPIC
 		if left > 0:
 			head.y -= 28.0
-		FloatingText.spawn(fx_layer, head, def.display_name, ItemDB.rarity_color(def.rarity), 22 if big else 18)
+		FloatingText.spawn(fx_layer, head, I18n.t(def.display_name), ItemDB.rarity_color(def.rarity), 22 if big else 18)
 
 ## 放了一个技能: 脚下一圈光环(颜色和大小按技能的配置); 攻击技能的挥砍特效跟着判定走, 见 _on_attack_active。
 ## 增益技能回了血的话在头上报一下
@@ -102,14 +114,14 @@ func _on_sp_gained(amount: int) -> void:
 ## 通关了一个地牢、下一档难度解锁了(和 DNF 一样): 头顶用那一档的颜色报一下。
 ## 和升级的飘字一样高: 两者都是清空 Boss 房那一刻的事, 不叠在一起
 func _on_difficulty_unlocked(_dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef) -> void:
-	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -142), "%s difficulty unlocked" % difficulty.display_name, difficulty.color, 20)
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -142), I18n.f("%s difficulty unlocked", [I18n.t(difficulty.display_name)]), difficulty.color, 20)
 
 ## 升级了(HP / MP 回满、SP 进技能书都在 Player 里): 脚下一圈金色光环, 头顶报一下(比 "SP +N" 高一截, 不叠在一起)。
 ## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻
 func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 	var player := game.player
 	RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
-	var text := "LEVEL UP!  Lv.%d" % to if gained == 1 else "LEVEL UP!  x%d  ·  Lv.%d" % [gained, to]
+	var text := I18n.f("LEVEL UP!  Lv.%d", [to]) if gained == 1 else I18n.f("LEVEL UP!  x%d  ·  Lv.%d", [gained, to])
 	FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -142), text, UiKit.KEY, 24)
 
 ## 穿不上一件装备(等级不够): 头上报原因

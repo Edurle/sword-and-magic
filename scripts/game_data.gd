@@ -9,6 +9,8 @@ extends RefCounted
 ## 区域(AreaDef) / 地牢(DungeonDef) / 难度(DifficultyDef)的数据在 data/world.json 里, 由 WorldDB 读进来:
 ## 想加一个地牢, 改配置文件; 想加一个区域, 配置文件里加一份, 再在 _build_town() 里给它一扇门;
 ## 想给城镇加一个街区, 改 _build_town()。
+## 这里的名字 / 说明都写英文(英文原文就是翻译键, 别的语言写在 data/i18n/world.csv, 见 I18n): display_name / blurb / desc /
+## subtitle / tag / 门牌的 title / NPC 的 label 是原文, 显示的时候界面才翻译; describe() 系列是拼好的显示文字, 已经翻译过。
 ## 地牢刷什么怪也写在地牢的配置里(monsters / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id;
 ## 房间里具体怎么刷见 DungeonDef.roll_room / roll_boss_room。
 ##
@@ -103,11 +105,11 @@ class DungeonDef:
 	func monster_level(difficulty: DifficultyDef) -> int:
 		return level + (difficulty.level_bonus if difficulty != null else 0)
 
-	## 门牌 / 过渡画面 / HUD 上的简短说明。difficulty 不为空时带上它的名字
+	## 门牌 / 过渡画面 / HUD 上的简短说明(已翻译)。difficulty 不为空时带上它的名字
 	func describe(difficulty: DifficultyDef = null) -> String:
-		var text := "Lv.%d  ·  %d rooms" % [level, room_count]
+		var text := I18n.f("Lv.%d  ·  %d rooms", [level, room_count])
 		if difficulty != null:
-			text += "  ·  " + difficulty.display_name.to_upper()
+			text += "  ·  " + I18n.t(difficulty.display_name).to_upper()
 		return text
 
 ## 场地边缘上的一个出口: 走出去就到相邻的场地(城镇的街区之间)。
@@ -241,25 +243,22 @@ class AreaDef:
 		id = p_id
 		display_name = p_name
 
-	## 门牌 / 世界地图上的简短说明
+	## 门牌 / 世界地图上的简短说明(已翻译)
 	func describe() -> String:
-		return "Lv.%d ~ %d  ·  %d dungeons" % [levels.x, levels.y, dungeons.size()]
+		return I18n.f("Lv.%d ~ %d  ·  %d dungeons", [levels.x, levels.y, dungeons.size()])
 
 ## 一扇门: 立在场地后墙脚下, 走进去打开世界地图, 选中它通向的区域。
+## 门牌上的两行字(区域的名字和简短说明)不存: Portal 画的时候按 target_id 问 WorldDB 现拼,
+## 这样换了语言门牌也跟着换(城镇只建一次, 存下来的话就是建它那时候的语言)
 class PortalDef:
 	## 从左数第几扇(从 0 起)。场地里有几扇门, 就在后墙脚下从左到右均匀排开
 	var slot := 0
 	## 通向哪个区域(区域的 id)
 	var target_id := ""
-	## 门牌上的两行字
-	var title := ""
-	var subtitle := ""
 
-	func _init(p_slot: int, p_target_id: String, p_title: String, p_subtitle: String) -> void:
+	func _init(p_slot: int, p_target_id: String) -> void:
 		slot = p_slot
 		target_id = p_target_id
-		title = p_title
-		subtitle = p_subtitle
 
 # ---------------------------------------------------------------- 城镇
 static var _town: MapDef = null
@@ -303,7 +302,7 @@ static func _build_town() -> MapDef:
 
 	# 西巷: 比较窄(纵深 192), 铁匠铺在这里, 通往 Grand Woods 的拱门在后墙正中
 	var west := PlaceDef.new("west_lane", "West Lane", Vector2i(-1, 0), 192.0)
-	west.portals = [PortalDef.new(0, all[0].id, all[0].display_name, all[0].describe())]
+	west.portals = [PortalDef.new(0, all[0].id)]
 	west.exits = [ExitDef.new(DungeonLayout.Dir.RIGHT)]
 	west.blocks = [
 		# 铁匠的铁砧
@@ -320,7 +319,7 @@ static func _build_town() -> MapDef:
 
 	# 东门: 通往 Sky Tower 的拱门在后墙正中
 	var east := PlaceDef.new("east_gate", "East Gate", Vector2i(1, 0))
-	east.portals = [PortalDef.new(0, all[1].id, all[1].display_name, all[1].describe())]
+	east.portals = [PortalDef.new(0, all[1].id)]
 	east.exits = [ExitDef.new(DungeonLayout.Dir.LEFT)]
 	east.props = [
 		{"kind": "house", "at": Vector2(1170, 520), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("a89a88"), "roof": Color("3f5a86")},
@@ -334,7 +333,7 @@ static func _build_town() -> MapDef:
 
 	# 北区: 最大的一块(纵深 320), 通往 Black Marsh 的拱门在后墙正中, 南边下台阶回广场。两头是房子
 	var north := PlaceDef.new("north_quarter", "North Quarter", Vector2i(0, -1), 320.0)
-	north.portals = [PortalDef.new(0, all[2].id, all[2].display_name, all[2].describe())]
+	north.portals = [PortalDef.new(0, all[2].id)]
 	north.exits = [ExitDef.new(DungeonLayout.Dir.DOWN)]
 	north.props = [
 		{"kind": "house", "at": Vector2(100, 420), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("b5a48a"), "roof": Color("3f5a86")},

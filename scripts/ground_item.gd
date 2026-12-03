@@ -226,8 +226,9 @@ func _draw() -> void:
 	# 名字(稀有度的颜色): 落地之后才写 —— 刚弹出来的时候几件东西还挨在一起, 写了会叠
 	if settled:
 		var label_y := top - 5.0 if label_above else 16.0
-		draw_string_outline(font, Vector2(-90.0, label_y), def.display_name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, 4, Color(0, 0, 0, 0.85))
-		draw_string(font, Vector2(-90.0, label_y), def.display_name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, tint)
+		var name := I18n.t(def.display_name)
+		draw_string_outline(font, Vector2(-90.0, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, 4, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(-90.0, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, tint)
 		if highlighted:
 			_draw_key_badge(font, label_y - 22.0 if label_above else top - 6.0)
 

@@ -3,6 +3,8 @@ extends CanvasLayer
 ## 左下角的命中规则说明只在在地城里显示(底部正中是 ItemUI 的快捷栏);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
+## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label, 换语言的时候 retranslate() 重写一遍;
+## 每帧重写的那几行(_process)每次都翻译, 自己跟着换。
 
 const HINT := UiKit.HINT
 const KEY := UiKit.KEY
@@ -34,6 +36,10 @@ var _help: VBoxContainer
 var _stats: VBoxContainer
 var _dungeon_column: VBoxContainer
 var _rule: PanelContainer
+## 写死了文字的几个 Label(换语言的时候重写, 见 retranslate): 状态面板的两个标题、命中规则那一段
+var _player_title: Label
+var _dungeon_title: Label
+var _rule_label: Label
 ## 当前所在的城镇(PlaceMap), 用来跟着换街区改说明; 在地牢里为 null
 var _map: PlaceMap = null
 
@@ -58,16 +64,16 @@ func _process(_delta: float) -> void:
 	if dungeon == null or player.arena == null:
 		return
 	var arena := player.arena
-	_set_label("lane", "Lane   Y%d / %d" % [arena.lane_of(player.global_position.y), arena.get_lane_count()])
+	_set_label("lane", I18n.f("Lane   Y%d / %d", [arena.lane_of(player.global_position.y), arena.get_lane_count()]))
 	_set_label("lanes", arena.describe_lanes())
-	_set_label("height", "Height above ground   %d px %s" % [roundi(player.height), "(airborne)" if player.is_airborne() else "(grounded)"])
-	_set_label("hits", "Hits dealt  %d      taken  %d" % [battle.hits_dealt, battle.hits_taken])
-	_set_label("miss", "Attacks passed through other lanes  %d" % [battle.lane_miss_count])
-	_set_label("toggles", "Debug draw %s" % ("ON" if battle.debug_draw else "OFF"))
+	_set_label("height", I18n.f("Height above ground   %d px %s", [roundi(player.height), I18n.t("(airborne)") if player.is_airborne() else I18n.t("(grounded)")]))
+	_set_label("hits", I18n.f("Hits dealt  %d      taken  %d", [battle.hits_dealt, battle.hits_taken]))
+	_set_label("miss", I18n.f("Attacks passed through other lanes  %d", [battle.lane_miss_count]))
+	_set_label("toggles", I18n.f("Debug draw %s", [I18n.t("ON") if battle.debug_draw else I18n.t("OFF")]))
 	if dungeon.layout != null and dungeon.room != null:
-		_set_label("room", "Room  (%d, %d)      seed  %d" % [dungeon.cell.x, dungeon.cell.y, dungeon.layout.rng_seed])
-		_set_label("explored", "Explored  %d / %d" % [dungeon.visited.size(), dungeon.layout.room_count()])
-		_set_label("monsters", "Monsters  %d      doors  %s" % [dungeon.room.live_monster_count(), "OPEN" if dungeon.cleared.has(dungeon.cell) else "LOCKED"])
+		_set_label("room", I18n.f("Room  (%d, %d)      seed  %d", [dungeon.cell.x, dungeon.cell.y, dungeon.layout.rng_seed]))
+		_set_label("explored", I18n.f("Explored  %d / %d", [dungeon.visited.size(), dungeon.layout.room_count()]))
+		_set_label("monsters", I18n.f("Monsters  %d      doors  %s", [dungeon.room.live_monster_count(), I18n.t("OPEN") if dungeon.cleared.has(dungeon.cell) else I18n.t("LOCKED")]))
 
 func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
@@ -91,18 +97,7 @@ func _on_place_changed(place: Node) -> void:
 	_dungeon_column.visible = in_dungeon
 	_rule.visible = in_dungeon
 	if in_dungeon:
-		var title := "DUNGEON" if dungeon.def == null else dungeon.def.display_name.to_upper()
-		# 名字下面的一行带着这一趟的难度
-		var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
-		_set_help(title, sub, [
-			["Move        WASD / Arrows        left / right,  and depth (up / down)", TEXT],
-			["Jump         Space        Attack     J        (air attack: J while jumping)", TEXT],
-			["Doors       walk into an open door to change room", HINT],
-			["                 locked until the room is cleared", HINT],
-			["I  inventory      K  skills      P  character      X  pick up", KEY],
-			["1 - 6  quick items      Q E F G H C  cast skills", KEY],
-			["R  play again (new layout)        B  back to town        F1  debug draw", KEY],
-		])
+		_set_dungeon_help()
 		hide_banner()
 		return
 	var m := place as PlaceMap
@@ -112,23 +107,40 @@ func _on_place_changed(place: Node) -> void:
 		_map.place_changed.disconnect(_on_district_changed)
 	_map = m
 	m.place_changed.connect(_on_district_changed)
-	var def := m.def
-	# 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256)
-	_set_help(def.display_name.to_upper(), _district_text(m.current), [
-		["Move      WASD / Arrows        Jump  Space        Attack  J", TEXT],
-		["World map     N  ->  pick a region, a dungeon and a difficulty", KEY],
-		["Travel     walk off the edge of the street  ->  next district", HINT],
-		["                 gates along the back wall open it on that region", HINT],
-		["I  inventory      K  skills      P  character      X  pick up", KEY],
-		["1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw", KEY],
+	_set_town_help(m.current)
+	show_banner(I18n.t(m.def.display_name).to_upper(), Color("ffd96a"), 2.2)
+
+## 地牢里的说明面板: 标题是地牢的名字(没有定义时是 DUNGEON), 名字下面的一行带着这一趟的难度
+func _set_dungeon_help() -> void:
+	var title := I18n.t("DUNGEON") if dungeon.def == null else I18n.t(dungeon.def.display_name).to_upper()
+	var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
+	_set_help(title, sub, [
+		[I18n.t("Move        WASD / Arrows        left / right,  and depth (up / down)"), TEXT],
+		[I18n.t("Jump         Space        Attack     J        (air attack: J while jumping)"), TEXT],
+		[I18n.t("Doors       walk into an open door to change room"), HINT],
+		[I18n.t("                 locked until the room is cleared"), HINT],
+		[I18n.t("I  inventory      K  skills      P  character      X  pick up"), KEY],
+		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills"), KEY],
+		[I18n.t("R  play again (new layout)        B  back to town        F1  debug draw      F2  language"), KEY],
 	])
-	show_banner(def.display_name.to_upper(), Color("ffd96a"), 2.2)
+
+## 城镇里的说明面板: 标题是城镇的名字, 名字下面的一行写当前街区。
+## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256)
+func _set_town_help(place: Place) -> void:
+	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
+		[I18n.t("Move      WASD / Arrows        Jump  Space        Attack  J"), TEXT],
+		[I18n.t("World map     N  ->  pick a region, a dungeon and a difficulty"), KEY],
+		[I18n.t("Travel     walk off the edge of the street  ->  next district"), HINT],
+		[I18n.t("                 gates along the back wall open it on that region"), HINT],
+		[I18n.t("I  inventory      K  skills      P  character      X  pick up"), KEY],
+		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"), KEY],
+	])
 
 ## 说明里名字下面的一行: 城镇里写当前街区的名字
 func _district_text(place: Place) -> String:
 	if place == null or place.def == null:
 		return ""
-	return "TOWN  ·  " + place.def.display_name
+	return I18n.f("TOWN  ·  %s", [I18n.t(place.def.display_name)])
 
 ## 说明里名字下面那一行现在显示的是什么(测试用)
 func current_subtitle() -> String:
@@ -138,7 +150,7 @@ func current_subtitle() -> String:
 func _on_district_changed(_cell: Vector2i, place: Place) -> void:
 	_set_label("sub", _district_text(place))
 	if place != null and place.def != null:
-		show_banner(place.def.display_name.to_upper(), Color("c8d0e0"), 1.6)
+		show_banner(I18n.t(place.def.display_name).to_upper(), Color("c8d0e0"), 1.6)
 
 ## 房间清空 / 通关 / 地点名称的横幅。duration > 0 时显示这么久后淡出, 否则一直显示到下一次调用。
 func show_banner(text: String, color := Color("ffd96a"), duration := 0.0) -> void:
@@ -157,12 +169,25 @@ func hide_banner() -> void:
 		_banner_tween.kill()
 	_banner.modulate.a = 0.0
 
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 把写死的文字重写一遍, 说明面板按现在所在的地方重建。
+## 每帧重写的那几行(_process)和横幅 / 飘字不用管: 下一次写的时候就是新语言了
+func retranslate() -> void:
+	if _player_title == null:
+		return
+	_player_title.text = I18n.t("PLAYER")
+	_dungeon_title.text = I18n.t("DUNGEON")
+	_rule_label.text = _rule_text()
+	if dungeon != null:
+		_set_dungeon_help()
+	elif _map != null and is_instance_valid(_map) and _map.def != null and _map.current != null:
+		_set_town_help(_map.current)
+
 func _on_room_cleared(_cell: Vector2i, r: Room) -> void:
 	if r.had_monsters:
-		show_banner("ROOM CLEARED   ·   doors open", Color("9fe36a"), 1.8)
+		show_banner(I18n.t("ROOM CLEARED   ·   doors open"), Color("9fe36a"), 1.8)
 
 func _on_dungeon_cleared() -> void:
-	show_banner("DUNGEON CLEAR   ·   R  play again        B  back to town", Color("ffd96a"))
+	show_banner(I18n.t("DUNGEON CLEAR   ·   R  play again        B  back to town"), Color("ffd96a"))
 
 # ---------------------------------------------------------------- 构建
 func _build_help() -> void:
@@ -204,7 +229,7 @@ func _build_status() -> void:
 	row.add_child(right)
 
 	# 左列: 玩家。HP 条和 MP 条上下叠着, 数值写在条里
-	_title(left, "PLAYER")
+	_player_title = _title(left, I18n.t("PLAYER"))
 	var bars := VBoxContainer.new()
 	bars.add_theme_constant_override("separation", 3)
 	left.add_child(bars)
@@ -217,25 +242,26 @@ func _build_status() -> void:
 	_stats.add_theme_constant_override("separation", 3)
 	left.add_child(_stats)
 	_spacer(_stats, 8)
-	_label(_stats, "lane", "Lane   Y0 / 8", Color("ffd96a"), 22)
+	# 这几行的字每帧由 _process 重写(按当前语言), 建的时候先空着
+	_label(_stats, "lane", "", Color("ffd96a"), 22)
 	_label(_stats, "lanes", "", HINT, 12)
-	_label(_stats, "height", "Height above ground   0 px")
+	_label(_stats, "height", "")
 	_spacer(_stats, 8)
-	_label(_stats, "hits", "Hits dealt  0      taken  0")
-	_label(_stats, "miss", "Attacks passed through other lanes  0", Color("a0a8bb"))
-	_label(_stats, "toggles", "Debug draw ON", Color("a0a8bb"))
+	_label(_stats, "hits", "")
+	_label(_stats, "miss", "", Color("a0a8bb"))
+	_label(_stats, "toggles", "", Color("a0a8bb"))
 
 	# 右列: 地城小地图, 只在地城里显示
 	_dungeon_column = right
-	_title(right, "DUNGEON")
+	_dungeon_title = _title(right, I18n.t("DUNGEON"))
 	var map_box := CenterContainer.new()
 	_minimap = Minimap.new()
 	_minimap.custom_minimum_size = Vector2(220, 150)
 	map_box.add_child(_minimap)
 	right.add_child(map_box)
-	_label(right, "room", "Room  (0, 0)", Color("ffd96a"))
-	_label(right, "explored", "Explored  1 / 9")
-	_label(right, "monsters", "Monsters  0      doors  OPEN")
+	_label(right, "room", "", Color("ffd96a"))
+	_label(right, "explored", "")
+	_label(right, "monsters", "")
 
 ## 左下角的三行说明(高 76)。屏幕底部正中是快捷栏(ItemUI), 所以排在左边
 func _build_rule() -> void:
@@ -250,12 +276,20 @@ func _build_rule() -> void:
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_root.add_child(panel)
 	_rule = panel
-	var label := Label.new()
-	label.text = "Hit rule:   SAME Y-LANE   AND   sprite bbox overlap\njumping raises the bbox, so low attacks miss\ncharacters never block each other, only terrain does"
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 13)
-	label.add_theme_color_override("font_color", Color("d5dbea"))
-	panel.add_child(label)
+	_rule_label = Label.new()
+	_rule_label.text = _rule_text()
+	_rule_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rule_label.add_theme_font_size_override("font_size", 13)
+	_rule_label.add_theme_color_override("font_color", Color("d5dbea"))
+	panel.add_child(_rule_label)
+
+## 命中规则的三行说明
+func _rule_text() -> String:
+	return "\n".join([
+		I18n.t("Hit rule:   SAME Y-LANE   AND   sprite bbox overlap"),
+		I18n.t("jumping raises the bbox, so low attacks miss"),
+		I18n.t("characters never block each other, only terrain does"),
+	])
 
 func _build_banner() -> void:
 	_banner = Label.new()
@@ -319,8 +353,8 @@ func _panel(anchor_right: bool, width: float) -> VBoxContainer:
 func _panel_style() -> StyleBoxFlat:
 	return UiKit.panel_style()
 
-func _title(parent: VBoxContainer, text: String) -> void:
-	_label(parent, "", text, Color("ffd96a"), 18)
+func _title(parent: VBoxContainer, text: String) -> Label:
+	return _label(parent, "", text, Color("ffd96a"), 18)
 
 func _label(parent: Control, key: String, text: String, color := TEXT, size := 14) -> Label:
 	var label := Label.new()

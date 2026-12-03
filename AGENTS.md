@@ -20,10 +20,10 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 # 跑游戏
 godot --path .
 
-# 全部测试（自研测试，没有 GUT / gdUnit；约 3 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
+# 全部测试（自研测试，没有 GUT / gdUnit；约 4 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 48 张 PNG，供人工检查画面
+# 截图（需要显示环境）：按编号输出 54 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -31,18 +31,20 @@ python3 tools/gen_placeholder_sprites.py   # assets/sprites/ 和 *_frames.tres
 python3 tools/gen_item_icons.py            # assets/icons/
 python3 tools/gen_skill_icons.py           # assets/icons/skills/
 
-# 新增了带 class_name 的脚本之后跑一次：让编辑器重新扫描（注册新类、生成 .gd.uid），无头运行不会自己扫描
+# 让编辑器重新扫描。新增了带 class_name 的脚本之后跑一次（注册新类、生成 .gd.uid），改了 data/i18n/*.csv 之后也跑一次
+# （重新生成翻译资源）；无头运行不会自己扫描。新加一份翻译 CSV：先导入，再去 project.godot 的 [internationalization]
+# 登记生成的 .translation（无头导入不会自己登记）
 godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-03）：660 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-03）：700 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
 - `scenes/`：`main.tscn` 是入口（Game + FX + DebugOverlay + Battle + 各界面的 CanvasLayer）；`game.tscn`（Camera + Player）；地牢 `dungeon` / `room`、城镇 `place_map` / `place`；`player` / `slime` / `ogre`（怪物场景里只有画面，数值在怪物表）。
 - `scripts/`：全部 GDScript，平铺一个目录，都有 `class_name`。
-- `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `world`。
+- `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `world`；`data/i18n/` 是多语言：语言列表 `languages.json`、翻译表 `ui` / `items` / `skills` / `world` / `monsters` 五份 CSV（第一列 `en` 是英文原文，也是键；后面每种语言一列），旁边是导入生成的 `*.zh_CN.translation`。
 - `assets/`：`sprites/`（player / slime / ogre 和 `*_frames.tres`）、`icons/`（技能图标在 `icons/skills/`）、`shaders/`。
 - `tests/`：`run_tests.gd`（测试）、`capture.gd`（截图）。
 - `tools/`：占位美术的 Python 生成器，目录里有 `.gdignore`（Godot 不导入它）。
@@ -63,10 +65,11 @@ godot --headless --path . --import
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
 - `ItemDB` / `SkillDB` / `DropDB` / `CharacterDB` / `MonsterDB` / `WorldDB`：读 `data/*.json`。公开的查询函数都先 `ensure_loaded()`（懒加载）；下划线开头的 `_find_*` 只查已读入的数据。校验时的依赖方向是 `WorldDB → MonsterDB → DropDB / CharacterDB → ItemDB`，没有环。
+- `I18n`：多语言，也是 static。**英文原文就是翻译键**：`I18n.t("...")` 翻译一句，`I18n.f("... %d", [...])` 翻译带占位符的句子再填数；配置里的 `name` / `desc` 显示时过一遍 `I18n.t`。查找靠引擎的 `TranslationServer`（翻译资源登记在 `project.godot` 的 `[internationalization]`）。开局语言 = 上次选的 → 系统语言里最接近的 → 英文；F2 轮换，记进 `user://settings.cfg`。
 - `GameData`：Def 数据类（`MapDef` / `PlaceDef` / `DungeonDef` / `SpawnDef` / `DifficultyDef` / `AreaDef`）和城镇布局 `_build_town()`——这是唯一还写在 GDScript 里的"配置"。
 - `DungeonLayout`：房间布局的生成，纯数据。`Room` 按地牢定义掷出怪物组成（`DungeonDef.roll_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。
 
-**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。
+**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
 
 ## 配置驱动
 
@@ -82,14 +85,18 @@ godot --headless --path . --import
 | 地牢 | `data/world.json` 里所属区域的 `dungeons` |
 | 区域 | `world.json` 的 `regions`，再到 `GameData._build_town()` 给它一扇门 |
 | 城镇街区 | `GameData._build_town()` |
+| 界面文字的翻译 | `data/i18n/ui.csv`：代码里写 `I18n.t("英文原文")`，表里给这句一行翻译 |
+| 道具 / 技能 / 怪物 / 区域 / 地牢的名字和说明的翻译 | 同上，在 `items` / `skills` / `monsters` / `world` 那几份里；键就是配置里的英文 `name` / `desc` |
+| 加一种语言 | 每份 CSV 加一列、`data/i18n/languages.json` 加一行、`--import`、把生成的 `.translation` 登记进 `project.godot` |
 
 DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断言 `errors` 为空。**不认识的键会被报错**，所以新增字段时要同时改 DB 里的允许键列表。
+翻译表由测试检查：每种语言都翻了、占位符和原文一致、代码里 `I18n.t / f` 的键都在表里、没有哪句界面文字忘了过 `I18n`（扫描 Label / 按钮 / `draw_string` / 横幅 / 飘字的文字参数）、配置里的文字都在表里、导入的资源和 CSV 一致。
 
 ## 代码约定
 
 - GDScript，Tab 缩进，函数签名和变量都带类型。
-- 注释和 `##` 文档注释用中文，文件头写职责和规则；玩家可见的文字（界面、物品名、技能描述、飘字）用英文；测试里的检查描述用英文。
-- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、I 物品栏、K 技能、P 人物、N 大地图、X 拾取、B 回城、R 重打、F1 调试绘制）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板。
+- 注释和 `##` 文档注释用中文，文件头写职责和规则；玩家可见的文字用英文写——英文原文就是翻译键，中文等翻译放 `data/i18n/`：代码里的句子包在 `I18n.t("...")` 里，带数字的用 `I18n.f("... %d", [...])`（先翻译再填数，别先 `%` 再翻译），配置里的 `name` / `desc` 不用改。HP / MP / SP / EXP / `Lv.` / MAX、键帽、伤害数字不翻译。测试里的检查描述用英文。
+- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、I 物品栏、K 技能、P 人物、N 大地图、X 拾取、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板。
 - 提交信息是中文一行：「功能名（DNF 式）：要点、要点」（见 `git log`）。
 
 ## 已知的坑
@@ -103,8 +110,16 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - DB 是 static，测试里往 `_parse()` 喂过坏数据后要 `_reset()` 再 `ensure_loaded()`，否则污染后面的测试。
 - 测试用 `Input.action_press` 和合成的鼠标 / 按键事件驱动，`_step(n)` 推进物理帧。鼠标坐标要先过 `_to_window()`；鼠标移动事件攒到下一帧才发，要等两帧。新测试写进对应的 `_test_*`，并在 `_run()` 里登记。
 - 无头测试要 `--fixed-fps 60`；截图要 `--disable-vsync`（窗口被遮挡时垂直同步会卡住主循环）。
+- **Label 的自动翻译是关着的**（`main.gd` 的 `_enter_tree`）：`Label.text` 就是屏幕上的字。别去掉那一行——引擎默认会把 `text` 当键自动翻译，读回来的 `.text` 就和屏幕上不一样了，按文字比对的一堆测试和截图脚本都会错。
+- **改了翻译表要 `--import`**：否则运行时用的还是旧的 `.translation`（测试里"导入的翻译资源和 CSV 一致"那项会报）。不要手动删 `*.csv.import`：编辑器自己的缓存会记着旧的 UID，再导入就报 UID duplicate（我踩过；要清 `.godot/uid_cache.bin` 和 `.godot/editor/filesystem_cache*` 里的旧条目才恢复）。
+- **换语言后自绘控件要重画**：`TranslationServer.set_locale()` 不会让 `_draw` 里画字的控件重画。`I18n` 换语言后会遍历场景树调 `queue_redraw()`，所以新加的自绘控件只要在 `_draw` 里用 `I18n.t()` 就行；写死了文字的 Label / Button 要在所在界面的 `retranslate()` 里重写。
+- **翻译好的文字不要存进长命的数据里**，存原文、显示时翻译。门牌上的字原来存在 `PortalDef` 里（城镇只建一次），切了语言就不跟着换了，现在改成 `Portal` 画的时候按区域现拼。
+- **导入后的翻译资源是压缩的**（`OptimizedTranslation`）：运行时拿不到键列表，测试要查表就直接读 CSV。
+- **中文靠系统字体回退**：默认字体没有汉字，引擎会自动找系统里的中文字体；没装 CJK 字体的机器上中文会是方块（正式 UI 时再打包一款字体）。
+- **测试和截图脚本开头把语言定成英文**，存档换成它们自己的文件：断言都是英文，不能跟着系统语言或上次玩时选的语言变，也不能动玩家真正的 `user://settings.cfg`。
+- `TranslationServer.compare_locales` 是**分数越高越像**（10 = 一样，0 = 完全不像），别写反。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~7 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~8 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

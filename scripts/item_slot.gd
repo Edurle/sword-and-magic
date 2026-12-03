@@ -22,7 +22,7 @@ var stack: ItemStack = null:
 	set(value):
 		stack = value
 		queue_redraw()
-## 空格时写在格子中间的灰字(部位名)
+## 空格时写在格子中间的灰字: 部位名的英文原文(翻译键), 画的时候才翻译
 var caption := ""
 ## 左上角的小字(快捷栏的数字键)
 var key_label := ""
@@ -109,12 +109,13 @@ func _draw() -> void:
 	if _over:
 		draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.55), false, 1.5)
 
-## 空格里的灰字。一格放不下的(比如 "Magic Stone")在最后一个空格处拆成两行
+## 空格里的灰字(按当前语言翻译)。一格放不下的(比如 "Magic Stone")在最后一个空格处拆成两行
 func _draw_caption(font: Font) -> void:
-	var too_long := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, CAPTION_SIZE).x > size.x - 8.0
-	if not too_long or not caption.contains(" "):
-		draw_string(font, Vector2(0.0, size.y * 0.5 + 4.0), caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
+	var text := I18n.t(caption)
+	var too_long := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, CAPTION_SIZE).x > size.x - 8.0
+	if not too_long or not text.contains(" "):
+		draw_string(font, Vector2(0.0, size.y * 0.5 + 4.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
 		return
-	var cut := caption.rfind(" ")
-	draw_string(font, Vector2(0.0, size.y * 0.5 - 3.0), caption.substr(0, cut), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
-	draw_string(font, Vector2(0.0, size.y * 0.5 + 10.0), caption.substr(cut + 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
+	var cut := text.rfind(" ")
+	draw_string(font, Vector2(0.0, size.y * 0.5 - 3.0), text.substr(0, cut), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)
+	draw_string(font, Vector2(0.0, size.y * 0.5 + 10.0), text.substr(cut + 1), HORIZONTAL_ALIGNMENT_CENTER, size.x, CAPTION_SIZE, CAPTION_COLOR)

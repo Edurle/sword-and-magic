@@ -12,6 +12,8 @@ extends CanvasLayer
 ##   Enter dungeon        关掉窗口, 进这个地牢的这一档难度
 ## 换一个地牢 / 重新打开的时候, 难度默认停在已经解锁的最高一档: 刚通关完回来, 按两下就能接着往上打。
 ## 图层: 在物品栏界面(2)、各处的提示框(10)和确认框(12)上面, 开着的时候盖住它们; 在 Game 的黑屏过渡(100)下面。
+## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的几个标题 / 按钮由 retranslate() 在换语言的时候重写;
+## 地图、地牢行、难度块自己画字, 画的时候翻译。
 
 ## 地图多大。高度和右边的面板差不多(区域 + 3 行地牢 + 一个地牢的详情), 窗口两边齐平
 const MAP_SIZE := Vector2(728.0, 420.0)
@@ -51,6 +53,12 @@ var _rewards_line: Label
 var _status: Label
 var _status_time := 0.0
 var _enter: Button
+## 写死了文字的控件(换语言的时候重写, 见 retranslate)
+var _title: Label
+var _hint: Label
+var _dungeons_label: Label
+var _difficulty_label: Label
+var _close: Button
 
 ## 选中了的区域 / 地牢 / 难度。关掉窗口之后记着, 下次打开还是它们
 ## (从某扇门进来的时候例外: 那时选中那扇门通向的区域)
@@ -83,7 +91,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
-	UiKit.label("WORLD MAP", UiKit.KEY, 18, head)
+	_title = UiKit.label(I18n.t("WORLD MAP"), UiKit.KEY, 18, head)
 	_spring(head)
 	_level_label = UiKit.label("", UiKit.TEXT, 14, head)
 
@@ -101,7 +109,7 @@ func _ready() -> void:
 	body.add_child(_map)
 	body.add_child(_build_side())
 	_build_chips()
-	UiKit.label("N / Esc  close      click a region, then a dungeon, then a difficulty", UiKit.HINT, 12, box)
+	_hint = UiKit.label(I18n.t("N / Esc  close      click a region, then a dungeon, then a difficulty"), UiKit.HINT, 12, box)
 
 func _process(delta: float) -> void:
 	if not _shade.visible:
@@ -118,7 +126,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _shade.visible:
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_world_map"):
 			close()
-		if event is InputEventKey or event is InputEventAction:
+		# 切换语言(F2)不拦: 留给 main.gd, 它换了语言之后这里会 retranslate
+		if event is InputEventKey or (event is InputEventAction and not event.is_action_pressed("switch_language")):
 			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("toggle_world_map"):
 		# 开不开得成由 Game 决定(地牢里开不了)
@@ -133,7 +142,7 @@ func open(area_id := "") -> void:
 		return
 	_shade.visible = true
 	_map.game = game   # 地图上的通关记录 / 等级提示都问它
-	_level_label.text = "You  ·  Lv.%d" % game.player.level
+	_level_label.text = I18n.f("You  ·  Lv.%d", [game.player.level])
 	var all := WorldDB.areas()
 	var target: GameData.AreaDef = WorldDB.area(area_id) if area_id != "" else null
 	if target == null:
@@ -210,7 +219,7 @@ func _on_chip_clicked(chip_view: DifficultyChip) -> void:
 	var d := chip_view.difficulty
 	if _dungeon != null and not game.is_unlocked(_dungeon, d):
 		var before := WorldDB.difficulty(d.index - 1)
-		_flash_status("Locked  ·  clear %s first" % (before.display_name if before != null else "the dungeon"))
+		_flash_status(I18n.f("Locked  ·  clear %s first", [I18n.t(before.display_name) if before != null else I18n.t("the dungeon")]))
 		return
 	_difficulty = d
 	_status_time = 0.0
@@ -227,11 +236,11 @@ func _on_enter() -> void:
 ## 选中的区域 / 地牢 / 难度变了, 或者重新打开了: 右边的面板按它们重写一遍, 地图跟着换高亮
 func _refresh() -> void:
 	var has_area := _area != null
-	_area_name.text = _area.display_name.to_upper() if has_area else ""
+	_area_name.text = I18n.t(_area.display_name).to_upper() if has_area else ""
 	_area_name.add_theme_color_override("font_color", _area.color.lightened(0.4) if has_area else UiKit.TEXT)
 	var has_levels := has_area and not _area.dungeons.is_empty()
 	_area_levels.text = "Lv.%d ~ %d" % [_area.levels.x, _area.levels.y] if has_levels else ""
-	_area_blurb.text = _area.blurb if has_area else ""
+	_area_blurb.text = I18n.t(_area.blurb) if has_area else ""
 
 	# 地牢列表: 区域换了一起重建; 每一行按通关记录重画
 	if _rows_area != _area:
@@ -242,12 +251,12 @@ func _refresh() -> void:
 		r.too_high = r.def.level > game.player.level
 
 	var has := _dungeon != null
-	_dungeon_name.text = _dungeon.display_name if has else ""
-	_dungeon_meta.text = "Lv.%d  ·  %d rooms" % [_dungeon.level, _dungeon.room_count] if has else ""
-	_dungeon_desc.text = _dungeon.desc if has else ""
+	_dungeon_name.text = I18n.t(_dungeon.display_name) if has else ""
+	_dungeon_meta.text = _dungeon.describe() if has else ""
+	_dungeon_desc.text = I18n.t(_dungeon.desc) if has else ""
 	var ok := has and _difficulty != null
-	_monsters_line.text = "Monsters   Lv.%d      HP x%s      Attack x%s" % [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)] if ok else ""
-	_rewards_line.text = "Rewards      EXP x%s      drops x%s" % [_mult(_difficulty.exp), _mult(_difficulty.drops)] if ok else ""
+	_monsters_line.text = I18n.f("Monsters   Lv.%d      HP x%s      Attack x%s", [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)]) if ok else ""
+	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops)]) if ok else ""
 	_enter.disabled = not ok or not game.is_unlocked(_dungeon, _difficulty)
 	if _status_time <= 0.0:
 		_set_status(_default_status())
@@ -281,16 +290,16 @@ func _rebuild_rows() -> void:
 func _select_dungeon_by_row(r: DungeonRow) -> void:
 	_select_dungeon(r.def)
 
-## 没有别的提示时状态行写什么: [字, 颜色]。这一档通关过了 / 比人物等级高的时候提一句; 别的时候空着
+## 没有别的提示时状态行写什么: [字(已翻译), 颜色]。这一档通关过了 / 比人物等级高的时候提一句; 别的时候空着
 func _default_status() -> Array:
 	if _dungeon == null or _difficulty == null:
 		return ["", UiKit.KEY]
 	if game.cleared_rank(_dungeon.id) > _difficulty.index:
 		if WorldDB.difficulty(_difficulty.index + 1) != null:
-			return ["Cleared", UiKit.GOOD]
-		return ["Cleared  ·  the highest difficulty", UiKit.GOOD]
+			return [I18n.t("Cleared"), UiKit.GOOD]
+		return [I18n.t("Cleared  ·  the highest difficulty"), UiKit.GOOD]
 	if _dungeon.monster_level(_difficulty) > game.player.level:
-		return ["Above your level  ·  you are Lv.%d" % game.player.level, WARN]
+		return [I18n.f("Above your level  ·  you are Lv.%d", [game.player.level]), WARN]
 	return ["", UiKit.KEY]
 
 func _flash_status(text: String) -> void:
@@ -304,6 +313,21 @@ func _set_status(s: Array) -> void:
 ## 倍率怎么写: 整数写 x2, 其余写 x1.3
 static func _mult(v: float) -> String:
 	return str(int(v)) if v == floorf(v) else "%.1f" % v
+
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写标题、提示和按钮, 面板按现在选中的东西再写一遍。
+## 地图 / 地牢行 / 难度块自己画字, I18n 会让它们重画。正闪着的红字提示等它自己换回来
+func retranslate() -> void:
+	if _title == null:
+		return
+	_title.text = I18n.t("WORLD MAP")
+	_hint.text = I18n.t("N / Esc  close      click a region, then a dungeon, then a difficulty")
+	_dungeons_label.text = I18n.t("DUNGEONS")
+	_difficulty_label.text = I18n.t("DIFFICULTY")
+	_enter.text = I18n.t("Enter dungeon")
+	_close.text = I18n.t("Close")
+	if _shade.visible and game != null:
+		_level_label.text = I18n.f("You  ·  Lv.%d", [game.player.level])
+		_refresh()
 
 # ---------------------------------------------------------------- 构建
 ## 右边的面板: 区域(名字 / 等级范围 / 说明) -> 地牢列表 -> 选中的地牢 -> 难度 -> 进地牢
@@ -321,7 +345,7 @@ func _build_side() -> VBoxContainer:
 	_area_blurb = UiKit.label("", UiKit.HINT, 12, side)
 	_wrap(_area_blurb)
 
-	UiKit.label("DUNGEONS", UiKit.HINT, 11, side)
+	_dungeons_label = UiKit.label(I18n.t("DUNGEONS"), UiKit.HINT, 11, side)
 	_rows_scroll = ScrollContainer.new()
 	_rows_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	side.add_child(_rows_scroll)
@@ -341,7 +365,7 @@ func _build_side() -> VBoxContainer:
 	_dungeon_meta = UiKit.label("", UiKit.HINT, 13, dhead)
 	_dungeon_desc = UiKit.label("", UiKit.HINT, 12, detail)
 	_wrap(_dungeon_desc)
-	UiKit.label("DIFFICULTY", UiKit.HINT, 11, detail)
+	_difficulty_label = UiKit.label(I18n.t("DIFFICULTY"), UiKit.HINT, 11, detail)
 	_chips_box = HBoxContainer.new()
 	_chips_box.add_theme_constant_override("separation", CHIP_GAP)
 	detail.add_child(_chips_box)
@@ -352,12 +376,12 @@ func _build_side() -> VBoxContainer:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	detail.add_child(buttons)
-	_enter = UiKit.button("Enter dungeon")
+	_enter = UiKit.button(I18n.t("Enter dungeon"))
 	_enter.pressed.connect(_on_enter)
 	buttons.add_child(_enter)
-	var shut := UiKit.button("Close")
-	shut.pressed.connect(close)
-	buttons.add_child(shut)
+	_close = UiKit.button(I18n.t("Close"))
+	_close.pressed.connect(close)
+	buttons.add_child(_close)
 	return side
 
 ## 难度块: 按配置里的难度建一次(从低到高, 一排), 一排正好面板那么宽
@@ -418,6 +442,7 @@ class MapView extends Control:
 	## 通关记录 / 人物等级在这里
 	var game: Game = null
 	var areas: Array = []
+	## 城镇的名字: 英文原文(翻译键), 画的时候才翻译
 	var town_name := "TOWN"
 	var selected_area: GameData.AreaDef = null
 	var selected_dungeon: GameData.DungeonDef = null
@@ -559,12 +584,12 @@ class MapView extends Control:
 		_house(c + Vector2(-21.0, 6.0), 15.0, 11.0, 9.0, Color("c9bca0"), Color("9a4a3c"))
 		_house(c + Vector2(21.0, 6.0), 15.0, 11.0, 9.0, Color("c9bca0"), Color("4a6a9a"))
 		_house(c + Vector2(0.0, 8.0), 22.0, 17.0, 13.0, Color("ddd2b8"), Color("7c5a3c"))
-		_text(font, c + Vector2(0.0, 33.0), town_name.to_upper(), 13, UiKit.KEY)
+		_text(font, c + Vector2(0.0, 33.0), I18n.t(town_name).to_upper(), 13, UiKit.KEY)
 
 	## 区域名(选中的是金色)、等级范围, 名字两边各一个景物
 	func _draw_names(a: GameData.AreaDef, font: Font) -> void:
 		var c := center_of(a)
-		_text(font, c + Vector2(0.0, -38.0), a.display_name.to_upper(), 16, UiKit.KEY if a == selected_area else NAME)
+		_text(font, c + Vector2(0.0, -38.0), I18n.t(a.display_name).to_upper(), 16, UiKit.KEY if a == selected_area else NAME)
 		if not a.dungeons.is_empty():
 			_text(font, c + Vector2(0.0, -22.0), "Lv.%d ~ %d" % [a.levels.x, a.levels.y], 11, Color("f2ead6"))
 		var off := Vector2(FLANK.x * LAND.x, FLANK.y * LAND.y)
@@ -595,7 +620,7 @@ class MapView extends Control:
 			draw_arc(at, MARKER + 5.0, 0.0, TAU, 40, Color(UiKit.KEY, pulse), 2.0, true)
 		elif d == _hover_dungeon:
 			draw_arc(at, MARKER + 5.0, 0.0, TAU, 40, Color(1, 1, 1, 0.4), 1.5, true)
-		_text(font, at + Vector2(0.0, MARKER + 22.0), d.display_name, 11, Color("f2ead6"), 130.0)
+		_text(font, at + Vector2(0.0, MARKER + 22.0), I18n.t(d.display_name), 11, Color("f2ead6"), 130.0)
 
 	## 一棵树: 树干 + 深绿的树冠 + 受光的一面
 	func _tree(at: Vector2) -> void:
@@ -723,9 +748,9 @@ class DungeonRow extends Control:
 		var font := ThemeDB.fallback_font
 		# 左边的小圆: 和地图上的标记一个意思(通关过的最高难度的颜色)
 		draw_circle(Vector2(13.0, HEIGHT * 0.5), 5.0, cleared.color if cleared != null else MapView.UNCLEAR)
-		draw_string(font, Vector2(25.0, 20.0), def.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.TEXT)
+		draw_string(font, Vector2(25.0, 20.0), I18n.t(def.display_name), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.TEXT)
 		if cleared != null:
-			draw_string(font, Vector2(r.size.x - 96.0, 20.0), cleared.display_name.to_upper(), HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 11, cleared.color)
+			draw_string(font, Vector2(r.size.x - 96.0, 20.0), I18n.t(cleared.display_name).to_upper(), HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 11, cleared.color)
 		draw_string(font, Vector2(r.size.x - 50.0, 20.0), "Lv.%d" % def.level, HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 13, UiKit.BAD if too_high else UiKit.TEXT)
 
 
@@ -794,7 +819,7 @@ class DifficultyChip extends Control:
 			return
 		var font := ThemeDB.fallback_font
 		var cx := r.get_center().x
-		_text(font, Vector2(cx, 21.0), difficulty.display_name, 13, DIM if locked else tint)
+		_text(font, Vector2(cx, 21.0), I18n.t(difficulty.display_name), 13, DIM if locked else tint)
 		var lv := "Lv.%d" % level
 		var color := UiKit.BAD if too_high else UiKit.HINT
 		if locked:

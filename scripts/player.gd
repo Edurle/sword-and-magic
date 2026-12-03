@@ -244,7 +244,7 @@ func exp_ratio() -> float:
 
 ## 穿不上一件装备(等级不够): 报上去(飘字用)
 func _on_equip_refused(def: ItemDef) -> void:
-	item_blocked.emit(def, "Requires Lv.%d" % def.level)
+	item_blocked.emit(def, I18n.f("Requires Lv.%d", [def.level]))
 
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。
@@ -264,7 +264,7 @@ func try_cast(index: int) -> bool:
 	var rank := skills.rank(id)
 	var cost := int(def.mp.at(rank))
 	if mp < float(cost):
-		skill_failed.emit(def, "Not enough MP")
+		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
 	mp -= float(cost)
 	skills.start_cooldown(def)

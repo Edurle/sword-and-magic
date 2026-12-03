@@ -1,7 +1,7 @@
 extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
-## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪的自动化测试(无头运行, 不需要窗口):
+## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -327,7 +327,492 @@ func _content_is_valid(r: Room) -> bool:
 				return false
 	return true
 
+# ---------------------------------------------------------------- 多语言
+var _re_key := RegEx.create_from_string(r'I18n\.[tf]\("((?:[^"\\]|\\.)*)"')
+var _re_literal := RegEx.create_from_string(r'"((?:[^"\\]|\\.)*)"')
+var _re_word := RegEx.create_from_string(r"[A-Za-z][A-Za-z0-9_]+")
+var _re_placeholder := RegEx.create_from_string(r"%[-+ 0#]*[0-9]*(?:\.[0-9]+)?[dfgs%]")
+var _re_subscript := RegEx.create_from_string(r'\[\s*"(?:[^"\\]|\\.)*"\s*\]')
+var _re_i18n_call := RegEx.create_from_string(r"I18n\.[tf]\(")
+var _re_text_assign := RegEx.create_from_string(r"\.text\s*=\s*")
+var _re_reason_emit := RegEx.create_from_string(r"\.emit\(def,\s*")
+var _site_res: Array = []   # [调用的名字, 匹配它的 RegEx], 第一次扫描的时候建
+## 哪些调用的第几个参数是给人看的文字(漏翻扫描按位置找, 别的参数里的键名 / 颜色值不算)
+const TEXT_ARGS := {
+	"UiKit.label": [0], "UiKit.button": [0], "show_banner": [0], "_flash_status": [0], "_row": [0, 1],
+	"_label": [2], "_title": [1], "draw_string": [2], "draw_string_outline": [2], "FloatingText.spawn": [2],
+}
+## 不用翻译的词: 缩写, 属性的键(ItemDB.STAT_INFO 的键), 几个会出现在 .text = 右边的调用里的字典键
+const NEUTRAL_WORDS := ["HP", "MP", "SP", "EXP", "MAX", "Lv",
+	"atk", "matk", "def", "mdef", "hp", "mp", "str", "int", "vit", "spi", "move_speed", "attack_speed", "basic", "skill",
+	"label", "text", "value", "bonus", "color"]
+## 只画调试信息的脚本不在扫描范围里
+const SKIP_SCRIPTS := ["debug_overlay.gd", "battle_space.gd"]
+
+## 读一份翻译表(CSV): {"locales": 表头, "rows": [{语言: 这一格}, ...]}
+func _read_table(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	var locales: PackedStringArray = []
+	var rows: Array = []
+	while not f.eof_reached():
+		var cells := f.get_csv_line()
+		if cells.size() == 1 and cells[0] == "":
+			continue   # 末尾的空行
+		if locales.is_empty():
+			locales = cells
+			continue
+		var row := {}
+		for i in mini(cells.size(), locales.size()):
+			row[locales[i]] = cells[i]
+		rows.append(row)
+	return {"locales": locales, "rows": rows}
+
+## 一句话里的占位符(%d / %s / %.0f / %% ...), 排好序。翻译前后的要一样
+func _placeholders(text: String) -> PackedStringArray:
+	var found: PackedStringArray = []
+	for m in _re_placeholder.search_all(text):
+		found.append(m.get_string())
+	found.sort()
+	return found
+
+func _script_files() -> PackedStringArray:
+	var files: PackedStringArray = []
+	for file in DirAccess.get_files_at("res://scripts"):
+		if file.ends_with(".gd") and not SKIP_SCRIPTS.has(file):
+			files.append(file)
+	files.sort()
+	return files
+
+## data/*.json 里 name / desc / blurb 的值(配置里给人看的文字)
+func _json_text_values() -> PackedStringArray:
+	var values: PackedStringArray = []
+	var stack: Array = []
+	for file in DirAccess.get_files_at("res://data"):
+		if file.ends_with(".json"):
+			stack.append(JSON.parse_string(FileAccess.get_file_as_string("res://data/" + file)))
+	while not stack.is_empty():
+		var v = stack.pop_back()
+		if v is Dictionary:
+			for k in v:
+				if v[k] is String and (k == "name" or k == "desc" or k == "blurb"):
+					values.append(v[k])
+				else:
+					stack.append(v[k])
+		elif v is Array:
+			stack.append_array(v)
+	return values
+
+## line[at] 是一个 "(": 把这个调用的实参按最外层的逗号切开(括号 / 方括号 / 字符串里的逗号不算)。
+## 只在这一行里找。返回 {"args": [实参, ...], "end": 右括号之后的位置}
+func _split_args(line: String, at: int) -> Dictionary:
+	var args: Array = []
+	var depth := 1
+	var current := ""
+	var in_string := false
+	var i := at + 1
+	while i < line.length():
+		var c := line[i]
+		if in_string:
+			current += c
+			if c == "\\":
+				current += line[i + 1]
+				i += 2
+				continue
+			if c == '"':
+				in_string = false
+		elif c == '"':
+			in_string = true
+			current += c
+		elif c == "(" or c == "[" or c == "{":
+			depth += 1
+			current += c
+		elif c == ")" or c == "]" or c == "}":
+			depth -= 1
+			if depth == 0:
+				args.append(current)
+				return {"args": args, "end": i + 1}
+			current += c
+		elif c == "," and depth == 1:
+			args.append(current)
+			current = ""
+		else:
+			current += c
+		i += 1
+	args.append(current)
+	return {"args": args, "end": i}
+
+## 去掉一段代码里的 I18n.t(...) / I18n.f(...): 剩下的字面量才是要检查的
+func _strip_i18n(code: String) -> String:
+	var result := ""
+	var from := 0
+	var m := _re_i18n_call.search(code, from)
+	while m != null:
+		result += code.substr(from, m.get_start() - from)
+		from = _split_args(code, m.get_end() - 1)["end"]
+		m = _re_i18n_call.search(code, from)
+	return result + code.substr(from)
+
+## 一段代码(某个文字参数 / .text = 的右边)里没翻译的文字: 去掉 I18n.t(...) 和 ["键"] 之后,
+## 剩下的字面量里只能有数字、符号和 NEUTRAL_WORDS 里的词
+func _untranslated_in(code: String) -> PackedStringArray:
+	var rest := _re_subscript.sub(_strip_i18n(code), "", true)
+	var found: PackedStringArray = []
+	for m in _re_literal.search_all(rest):
+		var literal := m.get_string(1)
+		for w in _re_word.search_all(literal):
+			if not NEUTRAL_WORDS.has(w.get_string()):
+				found.append(literal)
+				break
+	return found
+
+## 一行代码里没翻译的界面文字: TEXT_ARGS 里那几个调用按位置找, 加上 .text = 的右边和 .emit(def, 原因) 的原因。
+## 注释和 push_warning / _fail / print(给开发者看的)不看
+func _scan_line(line: String) -> PackedStringArray:
+	if line.strip_edges().begins_with("#") or line.find("push_warning") != -1 or line.find("_fail(") != -1 or line.find("print(") != -1:
+		return PackedStringArray()
+	if _site_res.is_empty():
+		for site_name: String in TEXT_ARGS:
+			_site_res.append([site_name, RegEx.create_from_string("(?<![A-Za-z0-9_])" + site_name.replace(".", "\\.") + "\\(")])
+	var found: PackedStringArray = []
+	for site: Array in _site_res:
+		var re: RegEx = site[1]
+		var from := 0
+		var m := re.search(line, from)
+		while m != null:
+			var args: Array = _split_args(line, m.get_end() - 1)["args"]
+			for index: int in TEXT_ARGS[site[0]]:
+				if index < args.size():
+					found.append_array(_untranslated_in(args[index]))
+			from = m.get_end()
+			m = re.search(line, from)
+	for re: RegEx in [_re_text_assign, _re_reason_emit]:
+		var from := 0
+		var m := re.search(line, from)
+		while m != null:
+			found.append_array(_untranslated_in(line.substr(m.get_end())))
+			from = m.get_end()
+			m = re.search(line, from)
+	return found
+
+## 多语言(一): 语言列表、翻译表本身、代码里有没有漏翻、配置里的文字是不是都翻译了
+func _test_i18n_tables() -> void:
+	var locales := I18n.locales()
+	_check(locales == PackedStringArray(["en", "zh_CN"]) and I18n.locale_name("zh_CN") == "简体中文" and I18n.locale_name("en") == "English" and I18n.locale_name("xx") == "xx",
+		"I18N: the language list comes from languages.json; each language is named in its own words")
+	_check(I18n.errors.is_empty(), "I18N: the language list loads without errors  [%s]" % str(I18n.errors))
+	var loaded := TranslationServer.get_loaded_locales()
+	var fallback := str(ProjectSettings.get_setting("internationalization/locale/fallback", ""))
+	_check(fallback == locales[0] and loaded.has("zh_CN") and not loaded.has("en"),
+		"I18N: the first language is the source language (the project's fallback), every other one has imported translation resources  [%s]" % str(loaded))
+
+	# 写坏的语言列表: 每一处都报出来; 清掉重读, 真正的配置照常
+	I18n._reset()
+	I18n._parse([
+		{"id": "zh_CN", "name": "简体中文", "rtl": false},
+		{"id": "zh_CN", "name": "写重了"},
+		{"id": "fr"},
+		"not a language",
+		{"id": "en", "name": "English"},
+	])
+	var broken := I18n.errors.size()
+	I18n._reset()
+	I18n._parse([{"id": "en", "name": "English"}, {"id": "xx", "name": "No Such"}])
+	var no_resource := I18n.errors.size()
+	I18n._reset()
+	I18n._parse([])
+	var empty := I18n.errors.size()
+	I18n._reset()
+	I18n.ensure_loaded()
+	_check(broken == 6 and no_resource == 1 and empty == 1 and I18n.errors.is_empty() and I18n.locales() == PackedStringArray(["en", "zh_CN"]),
+		"I18N: a broken language list reports every problem (unknown field, duplicate, no name, not an object, wrong source language, a language without translations, an empty list)  [%d %d %d]" % [broken, no_resource, empty])
+
+	# 读全部翻译表: 表头 = 语言列表; 原文不重复; 每种语言都翻了; 占位符和原文一致
+	var catalog: Dictionary = {}   # 原文 -> {语言: 翻译}
+	var files: PackedStringArray = []
+	for file in DirAccess.get_files_at("res://data/i18n"):
+		if file.ends_with(".csv"):
+			files.append(file)
+	files.sort()
+	var header_ok := not files.is_empty()
+	var dup_ok := true
+	var empty_ok := true
+	var placeholders_ok := true
+	var sample := ""
+	for file in files:
+		var table := _read_table("res://data/i18n/" + file)
+		var header: PackedStringArray = table["locales"]
+		if header[0] != locales[0] or header.slice(1) != locales.slice(1):
+			header_ok = false
+		for row: Dictionary in table["rows"]:
+			var key: String = row[locales[0]]
+			if catalog.has(key):
+				dup_ok = false
+			catalog[key] = row
+			for i in range(1, locales.size()):
+				var text: String = row.get(locales[i], "")
+				if text == "":
+					empty_ok = false
+				if _placeholders(key) != _placeholders(text):
+					placeholders_ok = false
+					sample += "%s: '%s' -> '%s'; " % [file, key, text]
+	_check(header_ok, "I18N: every table in data/i18n/ has the languages as its header, the source language first  [%s]" % str(files))
+	_check(dup_ok and catalog.size() > 300, "I18N: no string appears twice across the tables  [%d rows]" % catalog.size())
+	_check(empty_ok, "I18N: every string is translated into every language")
+	_check(placeholders_ok, "I18N: a translation keeps the placeholders of its string  [%s]" % sample)
+
+	# 导入好的翻译资源和 CSV 一致: 改了 CSV 没有 --import, 或者生成的 .translation 没登记进 project.godot, 这里就不一样
+	var before := I18n.current()
+	var imported_ok := true
+	var bad := ""
+	TranslationServer.set_locale("zh_CN")
+	for key in catalog:
+		if I18n.t(key) != catalog[key]["zh_CN"]:
+			imported_ok = false
+			if bad == "":
+				bad = "'%s' -> '%s' (table says '%s')" % [key, I18n.t(key), catalog[key]["zh_CN"]]
+	TranslationServer.set_locale("en")
+	for key in catalog:
+		if I18n.t(key) != key:
+			imported_ok = false
+	TranslationServer.set_locale(before)
+	_check(imported_ok, "I18N: the imported translation resources match the CSV files, English shows the original  [%s]" % bad)
+
+	# 代码里每个 I18n.t("...") / I18n.f("...") 的原文都在表里; 也没有哪句界面文字忘了过 I18n
+	var source := ""
+	for file in _script_files():
+		source += FileAccess.get_file_as_string("res://scripts/" + file)
+	var data_texts := _json_text_values()
+	var missing: PackedStringArray = []
+	var leaked: PackedStringArray = []
+	var key_count := 0
+	for file in _script_files():
+		var lines := FileAccess.get_file_as_string("res://scripts/" + file).split("\n")
+		for n in lines.size():
+			if not lines[n].strip_edges().begins_with("#"):   # 注释里的 I18n.t("...") 是文档里的示例
+				for m in _re_key.search_all(lines[n]):
+					key_count += 1
+					if not catalog.has(m.get_string(1)):
+						missing.append("%s:%d '%s'" % [file, n + 1, m.get_string(1)])
+			for text in _scan_line(lines[n]):
+				leaked.append("%s:%d '%s'" % [file, n + 1, text])
+	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
+	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
+
+	# 扫描规则自己也要靠得住: 故意漏翻的几句都抓得到, 正常写法(包了 I18n、只有数字和缩写、键名)不会误报
+	var planted := [
+		'UiKit.label("Forgot this one", UiKit.TEXT)',
+		'label.text = "And this %d" % 3',
+		'show_banner("Later, " + "alligator")',
+		'_row("Based on", "Attack", UiKit.TEXT)',
+		'draw_string(font, Vector2(0, 1), I18n.t("x") + " right?", 12)',
+		'item_blocked.emit(def, "Requires Lv.%d" % def.level)',
+	]
+	var clean := [
+		'UiKit.label(I18n.t("EQUIPMENT"), UiKit.KEY, 18, box)',
+		'_tt_kind.text = "%s · %s" % [I18n.t(ItemDB.rarity_name(def.rarity)), _kind_of(def)]',
+		'_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)',
+		'_row("SP", I18n.f("%d for the next rank", [def.sp_cost(rank + 1)]), UiKit.TEXT)',
+		'_row(line["label"], line["text"], UiKit.GOOD)',
+		'draw_string(font, Vector2(0.0, y + ASCENT), I18n.t(r["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)',
+		'_stat_labels["move_speed"].text = ItemDB.format_stat("move_speed", float(player.stat_bonuses.get("move_speed", 0.0)))',
+		'FloatingText.spawn(fx_layer, pos, "+%d HP" % restored, Color("7cf29a"), 20)',
+		'hud.show_banner(I18n.f("Language: %s", [I18n.locale_name(I18n.next_locale())]), UiKit.KEY, 1.5)',
+		'# UiKit.label("only a comment", UiKit.TEXT)',
+		'push_warning("for the developer %s" % x)',
+		'_label(_stats, "lane", I18n.f("Lane   Y%d / %d", [lane, count]), Color("ffd96a"), 22)',
+	]
+	var scan_ok := true
+	for line: String in planted:
+		scan_ok = scan_ok and not _scan_line(line).is_empty()
+	for line: String in clean:
+		scan_ok = scan_ok and _scan_line(line).is_empty()
+	_check(scan_ok, "I18N: the leak scan itself catches untranslated strings and leaves the normal ways of writing alone")
+
+	# 表里没有死掉的行: 每一行的原文都有人用(代码里的 I18n.t / f, 脚本里别的字面量比如属性名表, 或者配置里的 name / desc / blurb)
+	var unused: PackedStringArray = []
+	for key in catalog:
+		if source.find('"%s"' % key) == -1 and not data_texts.has(key):
+			unused.append(key)
+	_check(unused.is_empty(), "I18N: every row of the tables is used somewhere, no dead rows  [%s]" % str(unused))
+
+	# 配置里和城镇里的每一段文字都在表里(它们本身就是键)
+	var texts: PackedStringArray = []
+	for r in ItemDB.rarities() + ItemDB.slots() + ItemDB.tabs():
+		texts.append(r["name"])
+	texts.append_array(PackedStringArray(ItemDB.TYPE_NAMES))
+	for key in ItemDB.STAT_INFO:
+		texts.append(ItemDB.STAT_INFO[key]["name"])
+	for id in ItemDB.ids():
+		var def := ItemDB.item(id)
+		texts.append(def.display_name)
+		if def.desc != "":
+			texts.append(def.desc)
+	texts.append_array(PackedStringArray(SkillDB.TYPE_NAMES))
+	for def in SkillDB.skills():
+		texts.append(def.display_name)
+		texts.append(def.desc)
+	for id in MonsterDB.ids():
+		texts.append(MonsterDB.monster(id).display_name)
+	for d in WorldDB.difficulties():
+		texts.append(d.display_name)
+	for a in WorldDB.areas():
+		texts.append(a.display_name)
+		texts.append(a.blurb)
+		for d in a.dungeons:
+			texts.append(d.display_name)
+			texts.append(d.desc)
+	var town := GameData.town()
+	for text in [town.display_name, town.subtitle, town.tag]:
+		texts.append(text)
+	for p in town.places:
+		texts.append(p.display_name)
+		for prop in p.props:
+			if prop.has("label"):
+				texts.append(prop["label"])
+	var untranslated: PackedStringArray = []
+	for text in texts:
+		if not catalog.has(text):
+			untranslated.append(text)
+	_check(not texts.is_empty() and untranslated.is_empty(), "I18N: every name / description in the config and in the town is in the tables  [%d texts, %s]" % [texts.size(), str(untranslated)])
+
+## 多语言(二): 切换语言, 各界面就地跟着换; F2; 记住选择; 开局挑哪种语言
+func _test_i18n_switch() -> void:
+	_check(I18n.current() == "en" and I18n.t("PLAYER") == "PLAYER", "I18N: the tests run in English")
+	_check(not I18n.set_locale("ja") and I18n.current() == "en", "I18N: a language that is not in the list is refused, nothing changes")
+	var pick_ok := I18n._pick_locale("zh_CN", "en_US") == "zh_CN" and I18n._pick_locale("", "zh_CN") == "zh_CN" and I18n._pick_locale("", "zh_TW") == "zh_CN" \
+		and I18n._pick_locale("", "en_GB") == "en" and I18n._pick_locale("", "ja_JP") == "en" and I18n._pick_locale("xx", "ja_JP") == "en"
+	_check(pick_ok, "I18N: at startup the saved language wins, then the one closest to the system's (zh_TW -> zh_CN, en_GB -> en, ja -> English)")
+
+	# 城镇里切到中文: HUD 就地重写
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var hud: CanvasLayer = main.get_node("HUD")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var character_ui: CanvasLayer = main.get_node("CharacterUI")
+	var world_map: CanvasLayer = main.get_node("WorldMapUI")
+	_check(hud._player_title.text == "PLAYER" and hud.current_subtitle() == "TOWN  ·  Market Square", "I18N: the HUD starts in English")
+	_check(I18n.set_locale("zh_CN") and I18n.current() == "zh_CN" and TranslationServer.get_locale() == "zh_CN", "I18N: switching sets the language everywhere")
+	await _step(2)
+	var help_has_items := false
+	var help_has_f2 := false
+	for label in hud._help.get_children():
+		if label is Label and not label.is_queued_for_deletion():
+			help_has_items = help_has_items or label.text.contains("物品栏")
+			help_has_f2 = help_has_f2 or label.text.contains("F2  切换语言")
+	_check(hud._player_title.text == "玩家" and hud._dungeon_title.text == "地下城" and hud.current_subtitle() == "城镇  ·  集市广场" and hud._rule_label.text.begins_with("命中规则"),
+		"I18N: the HUD rewrites its texts in place")
+	_check(help_has_items and help_has_f2, "I18N: the help panel is rebuilt in the new language and lists the language key")
+
+	# 开着的窗口跟着换: 标题 / 按钮 / 提示 / 提示框
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _press("toggle_character")
+	await _step(4)
+	var tabs_ok: bool = items._tab_buttons.size() == 3
+	for i in mini(3, items._tab_buttons.size()):
+		tabs_ok = tabs_ok and items._tab_buttons[i].text == ["装备", "消耗品", "材料"][i]
+	_check(tabs_ok and items._title.text == "装备" and items._sort.text == "整理" and items._hints[0].text == "右键: 穿上 / 使用" and items._hints[1].text == "Shift + 左键: 快速移动",
+		"I18N: the inventory window follows the language")
+	_check(skills_ui._title.text == "技能" and skills_ui._reset.text == "重置" and skills_ui._hints[0].text.begins_with("点 + / −") and skills_ui._hints[1].text.ends_with("拿下来"),
+		"I18N: the skill window follows the language")
+	_check(character_ui._title.text == "人物", "I18N: the character window follows the language")
+	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 0)).get_global_rect().get_center())
+	var stat_name: String = items._tt_stats.get_child(0).text if items._tt_stats.get_child_count() > 0 else ""
+	_check(items._tt_name.text == "铁剑" and items._tt_kind.text == "高级 · Lv.1 · 武器" and stat_name == "物理攻击力" and items._tt_desc.text == "镇上铁匠铺打的剑, 重心很稳, 手里轻快。" and items._tt_hint.text == "右键穿上  ·  拖出窗口 = 扔掉",
+		"I18N: an item's tooltip is translated, names and stats included")
+	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
+	_check(skills_ui._tt_name.text == "升龙斩" and skills_ui._tt_kind.text == "主动攻击 · Lv.0/10" and skills_ui._tt_desc.text == "自下而上的一击, 把目标挑离地面。",
+		"I18N: a skill's tooltip is translated")
+	_check(ItemDB.slot_name("ring") == "Ring" and items.slot_view(Inventory.Ref.equip("ring")).caption == "Ring" and MonsterDB.monster("slime").display_name == "Slime" and I18n.t("Slime") == "史莱姆",
+		"I18N: names in the config stay as written (they are the keys); they are translated when shown")
+	var gate: Portal = _district_of_gate(game.place as PlaceMap, "grand_woods").portals[0]
+	_check(gate.sign_text() == PackedStringArray(["大森林", "Lv.1 ~ 6  ·  3 个地下城"]), "I18N: a gate's sign is built when it is drawn, so it follows too")
+
+	# 大地图
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(world_map._title.text == "世界地图" and world_map._area_name.text == "大森林" and world_map._dungeon_name.text == "幽暗林径" and world_map._enter.text == "进入地下城" and world_map._level_label.text == "你  ·  Lv.1",
+		"I18N: the world map follows the language")
+	await _mouse_click(world_map.chip(1).get_global_rect().get_center())
+	_check(world_map.status_text() == "没解锁  ·  先通关「普通」", "I18N: the reason a difficulty is locked is translated")
+
+	# F2: 大地图开着的时候也能换(它不拦这个键); 开着的窗口、HUD 都跟着换回英文, 横幅报一下新语言
+	await _press("switch_language")
+	_check(I18n.current() == "en" and hud._banner.text == "Language: English" and world_map._title.text == "WORLD MAP" and hud._player_title.text == "PLAYER" and hud.current_subtitle() == "TOWN  ·  Market Square"
+		and items._tab_buttons[0].text == "Gear" and items._sort.text == "Sort" and skills_ui._title.text == "SKILLS" and character_ui._title.text == "CHARACTER",
+		"I18N: F2 switches back while the windows and the world map are open; a banner names the new language")
+	await _step(60 * 3)
+	_check(world_map.status_text() == "", "I18N: the locked-difficulty note expires and the status line is English again")
+	await _press("toggle_world_map")
+	await _drop(main)
+
+	# 轮换: en -> zh_CN -> en
+	main = await _spawn()
+	await _press("switch_language")
+	var first := I18n.current()
+	await _press("switch_language")
+	var second := I18n.current()
+	_check(first == "zh_CN" and second == "en", "I18N: the language key cycles through the list  [%s -> %s]" % [first, second])
+
+	# 记住选择: 存档文件里记下语言, 重新加载(= 下次开局)直接用它; 没有存档就按系统语言挑
+	I18n.set_locale("zh_CN")
+	var saved := FileAccess.file_exists(I18n.save_path)
+	I18n._reset()
+	I18n.ensure_loaded()
+	var restored := I18n.current()
+	DirAccess.remove_absolute(I18n.save_path)
+	I18n._reset()
+	I18n.ensure_loaded()
+	var by_system := I18n.current()
+	I18n.set_locale("en")
+	_check(saved and restored == "zh_CN" and by_system == I18n._pick_locale("", OS.get_locale()),
+		"I18N: the choice is written to the settings file and used on the next start; with no file the game follows the system language  [%s / %s]" % [restored, by_system])
+	await _drop(main)
+
+	# 地牢里: 黑屏过渡上的字、HUD 跟着换; 没有翻译的名字(测试地牢)原样显示; 飘字和学不了技能的原因
+	I18n.set_locale("zh_CN")
+	main = await _spawn()
+	hud = main.get_node("HUD")
+	game = _game(main)
+	game.fade_time = 0.2   # 用真的黑屏过渡: 过渡设成 0 的话, 黑屏上的字写下后同一帧就被渐显清掉了
+	game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))   # 不等它: 渐隐的时候黑屏上已经写着字了
+	var fade := _fade_text(main)
+	_check(fade == ["Test Dungeon", "地下城  ·  Lv.1  ·  1 个房间"],
+		"I18N: the black screen names the place in the current language; a name with no translation stays as written  [%s]" % str(fade))
+	await _settle(main)
+	player = _player(main)
+	_check(_hud_label(main, "sub") == "Lv.1  ·  1 个房间" and _hud_label(main, "lane").begins_with("纵深格") and hud._rule_label.text.begins_with("命中规则") and hud._dungeon_title.text == "地下城",
+		"I18N: in a dungeon the HUD follows")
+	var inv := player.inventory
+	inv.equip_from(_ref_of(inv, "swift_boots"))
+	_check(_floating(main, "需要 Lv.6"), "I18N: the reason an item cannot be equipped floats above the player in the current language")
+	var book := player.skills
+	var broke := SkillBook.new()   # 一点 SP 都没有的技能书
+	var reasons: Array = [book.why_not_learn("triple_slash", 1), book.why_not_learn("triple_slash", 5), book.why_not_forget("rising_slash"), book.why_not_learn("focus", 30), broke.why_not_learn("basic_mastery", 1)]
+	_check(reasons == ["需要 Lv.5", "需要升龙斩 Lv.3", "还没学", "需要基础精通 Lv.3", "SP 不够"],
+		"I18N: why a skill cannot be learned / forgotten is translated  [%s]" % str(reasons))
+	_check(WorldDB.dungeon("forest_trail").describe(WorldDB.difficulty(1)) == "Lv.1  ·  6 个房间  ·  冒险" and WorldDB.area("grand_woods").describe() == "Lv.1 ~ 6  ·  3 个地下城"
+		and ItemDB.describe_effect({"hp_pct": 30}) == "回复最大HP的 30%" and ItemDB.stat_name("atk") == "物理攻击力" and ItemDB.type_name(ItemDB.item("iron_sword")) == "装备"
+		and SkillDB.type_name(SkillDB.skill("rising_slash")) == "主动攻击" and SkillDB.value_lines(SkillDB.skill("rising_slash"), 1)[0]["label"] == "伤害",
+		"I18N: what the data layer builds (descriptions, effect text, stat names, tooltip rows) comes out in the current language")
+	I18n.set_locale("en")
+	_check(I18n.current() == "en" and I18n.t("PLAYER") == "PLAYER" and _hud_label(main, "sub") == "Lv.1  ·  1 rooms" and hud._rule_label.text.begins_with("Hit rule:"),
+		"I18N: back to English (the dungeon HUD follows), ready for anything that runs later")
+	await _drop(main)
+	DirAccess.remove_absolute(I18n.save_path)
+
+## HUD 上 key 那一行的字(sub = 名字下面的一行, lane = 当前格 ...)
+func _hud_label(main: Node2D, key: String) -> String:
+	var labels: Dictionary = main.get_node("HUD")._labels
+	return labels[key].text if labels.has(key) else "<no label %s>" % key
+
 func _run() -> void:
+	# 测试里的断言都是英文: 语言定成英文, 存档换成测试自己的文件(不动玩家真正的设置)。多语言的测试见 _test_i18n_*
+	I18n.save_path = "user://tests_settings.cfg"
+	I18n._reset()
+	I18n.set_locale("en")
 	print("=== dungeon layout generation ===")
 	await _test_layout()
 	print("=== lanes config ===")
@@ -384,6 +869,9 @@ func _run() -> void:
 	await _test_character_levels()
 	await _test_character_stats()
 	await _test_character_ui()
+	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
+	await _test_i18n_tables()
+	await _test_i18n_switch()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -937,7 +1425,7 @@ func _test_flow() -> void:
 			var portal := district.portals[0]
 			var zone := portal.trigger_rect()
 			var top := district.arena.ground_rect().position.y
-			gates_ok = gates_ok and portal.target_id == a.id and portal.title == a.display_name and portal.subtitle == a.describe()
+			gates_ok = gates_ok and portal.target_id == a.id and portal.sign_text() == PackedStringArray([a.display_name, a.describe()])
 			gates_ok = gates_ok and zone.position.y >= top and zone.end.y <= top + 40.0
 	_check(gates_ok, "TOWN: one gate per area along the back wall of a district, signed with that area")
 
@@ -1327,7 +1815,7 @@ func _test_world_config() -> void:
 	var gates_ok := true
 	for p in town.places:
 		for portal in p.portals:
-			gates_ok = gates_ok and WorldDB.area(portal.target_id) != null and portal.title == WorldDB.area(portal.target_id).display_name
+			gates_ok = gates_ok and WorldDB.area(portal.target_id) != null
 	_check(gates_ok, "WORLD CONFIG: every gate in town leads to an area of the config")
 	var d0: GameData.DungeonDef = areas[0].dungeons[0]
 	_check(d0.monster_level(null) == d0.level and d0.monster_level(diffs[1]) == d0.level + diffs[1].level_bonus,

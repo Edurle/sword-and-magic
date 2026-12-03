@@ -12,6 +12,8 @@ extends CanvasLayer
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
 ##   整理 Sort        把这一页排好
 ## 窗口开着游戏不停: 键盘照常操作人物。
+## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label / Button, 换语言的时候 retranslate() 重写一遍;
+## 提示框 / 丢弃确认框里的字在重写的时候翻译, 格子里的部位名在重画的时候翻译(ItemSlot)。
 
 ## 格子的大小和间距
 const SLOT := ItemSlot.SIZE
@@ -62,6 +64,14 @@ var _mouse := Vector2.ZERO
 var _confirm: Control
 var _confirm_name: Label
 var _confirm_ref: Inventory.Ref = null
+## 写死了文字的控件(换语言的时候重写, 见 retranslate): 窗口标题、分页按钮、整理按钮、两行操作提示、确认框里的字
+var _title: Label
+var _sort: Button
+var _hints: Array[Label] = []
+var _confirm_title: Label
+var _confirm_hint: Label
+var _confirm_yes: Button
+var _confirm_cancel: Button
 
 func _ready() -> void:
 	# 铺满屏幕的一层: 手里拿着物品时接住点到窗口外面的鼠标(扔手里的物品)。
@@ -238,7 +248,7 @@ func _drop_held() -> void:
 		return
 	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
 		_confirm_ref = ref
-		_confirm_name.text = stack.def.display_name
+		_confirm_name.text = I18n.t(stack.def.display_name)
 		_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
 		_confirm.visible = true
 	else:
@@ -332,6 +342,27 @@ func _refresh() -> void:
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、分页和按钮、操作提示、确认框里的字,
+## 再刷新一遍(格子里的部位名和提示框是重画 / 重写的时候翻译的)
+func retranslate() -> void:
+	if _title == null:
+		return
+	_title.text = I18n.t("EQUIPMENT")
+	var tabs := ItemDB.tabs()
+	for i in mini(_tab_buttons.size(), tabs.size()):
+		_tab_buttons[i].text = I18n.t(tabs[i]["name"])
+	_sort.text = I18n.t("Sort")
+	_hints[0].text = I18n.t("Right-click: equip / use")
+	_hints[1].text = I18n.t("Shift + click: quick move")
+	_confirm_title.text = I18n.t("Drop this item?")
+	_confirm_hint.text = I18n.t("It lands on the ground here. Walk up to it and press X to pick it up again.")
+	_confirm_yes.text = I18n.t("Drop")
+	_confirm_cancel.text = I18n.t("Cancel")
+	if _confirm.visible and _confirm_ref != null and inventory != null:
+		var stack := inventory.stack_at(_confirm_ref)
+		_confirm_name.text = I18n.t(stack.def.display_name) if stack != null else ""
+	_refresh()
+
 func _select_tab(i: int) -> void:
 	if i == _tab:
 		return
@@ -371,11 +402,11 @@ func _show_tooltip(view: ItemSlot) -> void:
 	var tint := ItemDB.rarity_color(def.rarity) if def != null else Color(0.62, 0.66, 0.76)
 	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
 	if def == null:
-		_tt_name.text = ItemDB.slot_name(ref.slot)
-		_tt_kind.text = "Nothing equipped"
+		_tt_name.text = I18n.t(ItemDB.slot_name(ref.slot))
+		_tt_kind.text = I18n.t("Nothing equipped")
 	else:
-		_tt_name.text = def.display_name
-		_tt_kind.text = "%s · %s" % [ItemDB.rarity_name(def.rarity), _kind_of(def)]
+		_tt_name.text = I18n.t(def.display_name)
+		_tt_kind.text = "%s · %s" % [I18n.t(ItemDB.rarity_name(def.rarity)), _kind_of(def)]
 	_tt_name.add_theme_color_override("font_color", tint)
 	_tt_stats.visible = def != null and not def.stats.is_empty()
 	if _tt_stats.visible and _tt_def != def:
@@ -383,19 +414,19 @@ func _show_tooltip(view: ItemSlot) -> void:
 		_fill_stats(def)
 	_tt_effect.visible = def != null and not def.effect.is_empty()
 	if _tt_effect.visible:
-		_tt_effect.text = "Use: " + ItemDB.describe_effect(def.effect)
+		_tt_effect.text = I18n.f("Use: %s", [ItemDB.describe_effect(def.effect)])
 	_tt_cooldown.visible = def != null and def.cooldown > 0.0
 	if _tt_cooldown.visible:
 		var left := inventory.cooldown_left(def.id)
-		_tt_cooldown.text = ("Cooldown  %d s left" % ceili(left)) if left > 0.0 else "Cooldown  %d s" % roundi(def.cooldown)
+		_tt_cooldown.text = I18n.f("Cooldown  %d s left", [ceili(left)]) if left > 0.0 else I18n.f("Cooldown  %d s", [roundi(def.cooldown)])
 	# 穿戴等级: 装备等级比人物高的时候穿不上, 写成红字
 	_tt_req.visible = _too_high(def)
 	if _tt_req.visible:
-		_tt_req.text = "Requires character Lv.%d  (you are Lv.%d)" % [def.level, player.level]
-	_tt_desc.text = def.desc if def != null else ""
+		_tt_req.text = I18n.f("Requires character Lv.%d  (you are Lv.%d)", [def.level, player.level])
+	_tt_desc.text = I18n.t(def.desc) if def != null else ""
 	_tt_desc.visible = def != null and def.desc != ""
 	_tt_hint.text = _hint_for(ref, def)
-	_tt_price.text = "Sell price  %d G" % def.price if def != null else ""
+	_tt_price.text = I18n.f("Sell price  %d G", [def.price]) if def != null else ""
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
@@ -403,8 +434,8 @@ func _show_tooltip(view: ItemSlot) -> void:
 ## 提示框里名字下面的一行里, 道具是哪一类: 装备写等级和部位(和 DNF 一样带"装备等级"), 其它写类型
 func _kind_of(def: ItemDef) -> String:
 	if def.type == ItemDef.Type.EQUIPMENT:
-		return "Lv.%d · %s" % [def.level, ItemDB.slot_name(def.slot)]
-	return ItemDB.TYPE_NAMES[def.type]
+		return "Lv.%d · %s" % [def.level, I18n.t(ItemDB.slot_name(def.slot))]
+	return ItemDB.type_name(def)
 
 ## 这件装备人物现在穿不穿得上: 装备等级比人物等级高的穿不上(见 Inventory.transfer); 不是装备 / 穿得上是 false
 func _too_high(def: ItemDef) -> bool:
@@ -417,18 +448,18 @@ func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 		return ""
 	var use := ""
 	if ref.container == Inventory.Ref.EQUIP:
-		use = "Right-click to take off"
+		use = I18n.t("Right-click to take off")
 	else:
 		match def.type:
 			ItemDef.Type.EQUIPMENT:
-				use = "Too high a level to equip yet" if _too_high(def) else "Right-click to equip"
+				use = I18n.t("Too high a level to equip yet") if _too_high(def) else I18n.t("Right-click to equip")
 			ItemDef.Type.CONSUMABLE:
 				var view: ItemSlot = _slots[ref.key()]
 				if view.key_label != "":
-					use = "Press %s to use" % view.key_label
+					use = I18n.f("Press %s to use", [view.key_label])
 				else:
-					use = "Right-click to use"
-	return use + "  ·  drag out of the window to drop"
+					use = I18n.t("Right-click to use")
+	return I18n.f("%s  ·  drag out of the window to drop", [use])
 
 func _fill_stats(def: ItemDef) -> void:
 	for child in _tt_stats.get_children():
@@ -438,7 +469,7 @@ func _fill_stats(def: ItemDef) -> void:
 		if not def.stats.has(key):
 			continue
 		var value: float = def.stats[key]
-		UiKit.label(ItemDB.STAT_INFO[key]["name"], UiKit.TEXT, 14, _tt_stats)
+		UiKit.label(ItemDB.stat_name(key), UiKit.TEXT, 14, _tt_stats)
 		UiKit.label(ItemDB.format_stat(key, value), UiKit.GOOD if value >= 0.0 else UiKit.BAD, 14, _tt_stats)
 
 ## 提示框跟着鼠标, 贴边时翻到另一侧
@@ -498,7 +529,7 @@ func _build_window() -> void:
 func _build_doll() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
-	UiKit.label("EQUIPMENT", UiKit.KEY, 18, box)
+	_title = UiKit.label(I18n.t("EQUIPMENT"), UiKit.KEY, 18, box)
 	var grid := HBoxContainer.new()
 	grid.add_theme_constant_override("separation", int(GAP))
 	box.add_child(grid)
@@ -523,7 +554,7 @@ func _build_doll() -> VBoxContainer:
 	stats.add_theme_constant_override("v_separation", 2)
 	box.add_child(stats)
 	for key in STAT_ROWS:
-		UiKit.label(ItemDB.STAT_INFO[key]["name"], UiKit.HINT, 13, stats)
+		UiKit.label(ItemDB.stat_name(key), UiKit.HINT, 13, stats)
 		_stat_labels[key] = UiKit.label("", UiKit.TEXT, 13, stats)
 	return box
 
@@ -554,7 +585,7 @@ func _build_bag() -> VBoxContainer:
 	head.add_theme_constant_override("separation", 4)
 	var group := ButtonGroup.new()
 	for i in ItemDB.tabs().size():
-		var b := UiKit.button(ItemDB.tabs()[i]["name"])
+		var b := UiKit.button(I18n.t(ItemDB.tabs()[i]["name"]))
 		b.toggle_mode = true
 		b.button_group = group
 		b.pressed.connect(_select_tab.bind(i))
@@ -568,13 +599,13 @@ func _build_bag() -> VBoxContainer:
 	box.add_child(_bag_grid)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
-	var sort := UiKit.button("Sort")
-	sort.pressed.connect(_on_sort)
-	foot.add_child(sort)
+	_sort = UiKit.button(I18n.t("Sort"))
+	_sort.pressed.connect(_on_sort)
+	foot.add_child(_sort)
 	var hints := VBoxContainer.new()
 	hints.add_theme_constant_override("separation", 0)
-	UiKit.label("Right-click: equip / use", UiKit.HINT, 12, hints)
-	UiKit.label("Shift + click: quick move", UiKit.HINT, 12, hints)
+	_hints.append(UiKit.label(I18n.t("Right-click: equip / use"), UiKit.HINT, 12, hints))
+	_hints.append(UiKit.label(I18n.t("Shift + click: quick move"), UiKit.HINT, 12, hints))
 	foot.add_child(hints)
 	box.add_child(foot)
 	_select_tab(0)
@@ -641,18 +672,18 @@ func _build_confirm() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	UiKit.label("Drop this item?", UiKit.TEXT, 18, box)
+	_confirm_title = UiKit.label(I18n.t("Drop this item?"), UiKit.TEXT, 18, box)
 	_confirm_name = UiKit.label("", UiKit.TEXT, 15, box)
-	var hint := UiKit.label("It lands on the ground here. Walk up to it and press X to pick it up again.", UiKit.HINT, 12, box)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size = Vector2(280, 0)
+	_confirm_hint = UiKit.label(I18n.t("It lands on the ground here. Walk up to it and press X to pick it up again."), UiKit.HINT, 12, box)
+	_confirm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_confirm_hint.custom_minimum_size = Vector2(280, 0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
-	var yes := UiKit.button("Drop")
-	yes.pressed.connect(_confirm_drop)
-	row.add_child(yes)
-	var no := UiKit.button("Cancel")
-	no.pressed.connect(cancel_confirm)
-	row.add_child(no)
+	_confirm_yes = UiKit.button(I18n.t("Drop"))
+	_confirm_yes.pressed.connect(_confirm_drop)
+	row.add_child(_confirm_yes)
+	_confirm_cancel = UiKit.button(I18n.t("Cancel"))
+	_confirm_cancel.pressed.connect(cancel_confirm)
+	row.add_child(_confirm_cancel)
