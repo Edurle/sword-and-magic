@@ -225,9 +225,9 @@ func _on_slot_released(view: SkillSlot, mouse_button: MouseButton) -> void:
 			book.set_slot(to, view.skill.id)
 	_refresh()
 
-## 技能树里的这个技能能不能拖到技能栏上: 学了的主动技能
+## 技能树里的这个技能能不能拖到技能栏上: 学了的主动技能(被动和强制放不出来, 拖不动)
 func _draggable(view: SkillSlot) -> bool:
-	return view.skill != null and view.skill.type != SkillDef.Type.PASSIVE and book.is_learned(view.skill.id)
+	return view.skill != null and (view.skill.type == SkillDef.Type.ATTACK or view.skill.type == SkillDef.Type.BUFF) and book.is_learned(view.skill.id)
 
 ## 鼠标下面(pos, 界面坐标)的那个技能格子, 没有返回 null
 func _slot_at(pos: Vector2) -> SkillSlot:
@@ -368,6 +368,19 @@ func _show_tooltip(view: SkillSlot) -> void:
 		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
 		if def.has_command():
 			_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
+	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
+	if def.super_armor:
+		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)
+	# 强制(取消普攻): 强制技能写着它强制的是谁; 被强制的技能写着强制学了没有
+	if def.type == SkillDef.Type.FORCE:
+		var target := SkillDB.skill(def.force_skill)
+		if target != null:
+			_row(I18n.t("Cancels into"), I18n.t(target.display_name), UiKit.TEXT)
+	else:
+		var force := SkillDB.force_of(def.id)
+		if force != null:
+			var learned := book.is_learned(force.id)
+			_row(I18n.t("Force Cancel"), I18n.t("Learned") if learned else I18n.t("Not learned"), UiKit.GOOD if learned else UiKit.HINT)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0
 	if rank >= def.max_rank:
 		_row("SP", "MAX", UiKit.KEY)
@@ -399,6 +412,8 @@ func _hint_for(view: SkillSlot) -> String:
 		return I18n.f("Press %s to cast  ·  right-click or drag out: take it off", [SkillDB.slot_key(index)])
 	if view.skill.type == SkillDef.Type.PASSIVE:
 		return I18n.t("Passive: works as soon as you learn it")
+	if view.skill.type == SkillDef.Type.FORCE:
+		return I18n.t("Force: works as soon as you learn it")
 	if view.look == SkillSlot.Look.LEARNED:
 		return I18n.t("Drag onto the skill bar to use it")
 	return ""

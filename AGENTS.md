@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -23,8 +23,8 @@ godot --path .
 # 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 70 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
-# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 24b / 24c / 24d / 37b / 38b / 51b 是后加的，跟在编号相近的那张后面）
+# 截图（需要显示环境）：按编号输出 74 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
+# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 24b / 24c / 24d / 36b / 37b / 37c / 38b / 51b 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -39,7 +39,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04）：885 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-04）：947 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -63,13 +63,15 @@ godot --headless --path . --import
 
 **战斗**：不用 Godot 物理引擎，规则全在 `BattleSpace`。命中 = 同一分格 且 判定框与目标包围盒相交；只有地形（`Obstacle`）卡脚底 `footprint`，实体之间不卡位。`Entity` 是 Player / Monster 的基类：节点原点 = 脚底，`Visual` 按离地高度 `height` 上移，包围盒由 `BoundsProvider` 提供。
 坐标：x 横向，y 纵深（越小越远），height 离地高度；`Arena` 不要旋转 / 缩放。
-攻击是一次 `start_attack(AttackDef)`（多段的后面几段在 `segments` 里）；连击里接着打下一次攻击用 `chain_attack`（攻击状态里 `start_attack` 不放行）。
+攻击是一次 `start_attack(AttackDef)`（多段的后面几段在 `segments` 里）；连击里接下一段、普攻里强制接技能都用 `chain_attack`（作废现在的攻击、同一帧开始下一下：攻击状态里 `start_attack` 不放行）。
 **命中在 `BattleSpace` 里结算，排在实体自己的 `_physics_process` 之后**：被打中的人物是在自己那一帧走完之后才进入受击状态的。
 
 **普通攻击连击 / 指令（搓招）**：规则在 `Player`，数据在 `skills.json`（`SkillDB`）。
 
 - 地面普攻是一串段（`basic.ground`），空中攻击单独一份。攻击中再按攻击键是缓冲，当前段到了 `cancel_from` 就接下一段；一段播完后 `combo_hold` 秒之内再按还能接着连。被打中、放技能、空中攻击之后连击归零。
 - 主动技能可以配一条指令 `"command": "↓→+attack"`：依次**点按**方向键（屏幕上的绝对方向，按住不放不算），再按攻击 / 跳跃 / 技能栏的键，相邻两步不超过 `commands.window` 秒。只对学了 / 配了指令的技能生效，几条都对得上取最长的；指令没放出来（冷却 / 不能动手）时按键退回原本的功能。指令放技能和技能栏共用 `Player._cast_skill`。
+- **强制取消**（DNF 的"强制"）：强制是技能树里单独的一种技能（`type: "force"`，`skill` 指向被强制的主动技能、`requires` 里写着它），学了之后那个技能就能取消普攻。地面连击的任何一段里按了技能栏的键 / 对上了指令：技能学了强制又放得出来就**缓冲**（`_queued_skill`），这一段到了 `cancel_from` 作废剩下的动作、同一帧换成技能（`_use_queued` → `_cast_skill(def, force)` → `chain_attack`）。放不出来的不缓冲，按键退回原本的功能；最近的按下优先；被打中 / 锁输入 / 重生清掉。`try_cast` 还是"现在放"，攻击状态里照样拒绝。
+- **霸体**：`Entity.has_super_armor()`——怪物表的 `armor`（一直霸体）、攻击 / 技能的 `armor`（出这一招的时候霸体）、人物身上带 `armor` 的增益。霸体时挨打照样掉血、闪一下（黄色）、照发 `hit_taken`，但不顿帧、不硬直、不击退、不击飞，手里的攻击不作废。霸体的实体泛一层呼吸的黄光（`hit_flash.gdshader` 的 `glow`）。
 
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
@@ -98,10 +100,13 @@ godot --headless --path . --import
 | 技能 | `data/skills.json`，图标默认 `assets/icons/skills/<id>.png` |
 | 技能的指令（搓招） | `skills.json` 里那个技能的 `command`（`"↓→+attack"`：方向键 1 ~ 4 个 + `attack` / `jump` / `skill_N`）；相邻两步的时限在 `commands.window` |
 | 技能消耗特殊能力条 | `skills.json` 里那个主动技能的 `special`（按等级线性，同 `mp`，不写 0）；人物没有特殊能力、或者某一级的消耗超过条的上限时读配置会报错 |
+| 技能带霸体 | `skills.json` 里那个主动技能的 `armor`：攻击技能是施放期间霸体，增益是生效期间霸体（要有 `stats` 和 `time`） |
+| 强制（普攻里接技能） | `skills.json` 里加一个 `type: "force"` 的技能：`skill` 指向被强制的主动技能，`requires` 里写着它（至少 1 级），只有 1 级、不能配指令、放不上技能栏 |
 | 普通攻击连击 | `skills.json` 的 `basic`：`ground` 是地面的几段（每段的动画 / 时长 / 判定 / 伤害 / `cancel_from`），`air` 是空中攻击，`combo_hold` 是播完后多久之内还能接着连 |
 | 人物的属性 / 经验 / MP 回复 | `data/character.json`：`stats`（基础属性按等级长）、`exp`、`level_up`、`mp_regen`、`divisors` |
 | 特殊能力条 | `character.json` 的 `special`（**不写 = 没有特殊能力**，HUD 不显示那一条）：`name`（英文，翻译键）/ `max` / `color` / `gain`（`hit` / `kill` / `hurt` / `cast` / `per_second` 各一次涨多少，至少一项 > 0）/ `decay`（`after` 秒没涨之后每秒掉 `per_second`，可不写） |
 | 怪物 | `data/monsters.json` 的 `monsters`，画面场景默认 `res://scenes/<id>.tscn`；`cost` 是怪物值（>= 1 的整数，必填） |
+| 怪物霸体 | 那个怪物的 `armor`（一直霸体）/ 它的 `attack` 里的 `armor`（出这一招的时候霸体） |
 | 怪物的生命条分几层 | 那个怪物的 `hp_bars`（>= 1 的整数，不写 1）：生命很多的大怪一条画不下，分成几层、一层一种颜色，上面几层先掉 |
 | 某个地牢刷什么怪 | `data/world.json` 里那个地牢的 `monsters`（允许哪些怪、从多深起；刷几只不用配，按怪物值算）、`elites`（精英房，可不配）、`boss`、`boss_minions` |
 | 每个单元的怪物值 | 那个地牢的 `monster_budget`（不写 100）：房间的怪物值 = 它 × 房间的单元数 |
@@ -137,7 +142,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - 测试用 `Input.action_press` 和合成的鼠标 / 按键事件驱动，`_step(n)` 推进物理帧。鼠标坐标要先过 `_to_window()`；鼠标移动事件攒到下一帧才发，要等两帧。新测试写进对应的 `_test_*`，并在 `_run()` 里登记。
 - **人物每帧开头轮询按键**（攻击键和方向键的按下都记在 `Player._queue_inputs`，顿帧 / 攻击中也记）。测试里两种驱动都能到人物：`Input.action_press` + `_step(1)`（`_tap`）只改轮询的状态；`_press` 发的 `InputEventAction` 除了轮询，还会走界面窗口的 `_unhandled_input`（开着的窗口会截住它）。
 - **算帧要把顿帧算进去**：命中一下攻击者的动作停 `hitstop`（0.06 秒 = 4 帧），之后的时间点都往后挪。写连击的测试时每个子测试开头先等上一段播完、连击也过了期（`combo_hold`），不然"按一下"接的是下一段。
-- `AnimatedSprite2D.play()` 对正在播的同名动画不会从头播：连击里两段共用一个动画时要先 `stop()`（`Player._start_step` 里做了）。
+- `AnimatedSprite2D.play()` 对正在播的同名动画不会从头播：连击里两段共用一个动画、普攻强制接的技能和普攻共用 `attack` 时都要先 `stop()`（`Entity.chain_attack` 里做了）。
 - 各 DB 的小工具签名不一样：`SkillDB._number` / `_whole` 只有 3 个参数（出错返回 0 / 最小值），`MonsterDB` 的多一个 fallback 参数。照着别的 DB 抄调用之前先看一眼。
 - 无头测试要 `--fixed-fps 60`；截图要 `--disable-vsync`（窗口被遮挡时垂直同步会卡住主循环）。
 - **Label 的自动翻译是关着的**（`main.gd` 的 `_enter_tree`）：`Label.text` 就是屏幕上的字。别去掉那一行——引擎默认会把 `text` 当键自动翻译，读回来的 `.text` 就和屏幕上不一样了，按文字比对的一堆测试和截图脚本都会错。
@@ -166,9 +171,12 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **怪物头顶的信息和大血条里的字是画的，不是 Label**：测试读 `tag.text()` / `bar.label()` / `title()` / `count_text()`（画的时候用同样的函数现拼），每帧重画所以换了语言当场跟着换；横幅是 Label，它的字要等下一次报的时候才是新语言。头顶的信息里，普通怪没被打过时要先确认鼠标没停在它身上（见下一条）。
 - **无头运行里鼠标位置可以用合成的移动事件摆出来**（`_mouse_move`），不摆的话它在屏幕左上角的外面（世界坐标 y 是负的，压不到地面上的怪）；别的测试点过界面之后鼠标会停在那个位置，可能正好悬停在某只怪上面。窗口模式下要让鼠标停在某处用 `Input.warp_mouse(_to_window(屏幕坐标))`（截图里用）。
 - **按原文替换多行代码时别照着 `Read` 的输出抄缩进**：行号后面那一个 Tab 是分隔符，不是缩进。我把 `hud.gd` 末尾一个内部类的四行多缩进了一层，解析报的是一句不相干的 `Standalone lambdas cannot be accessed`。改完脚本先 `--check-only`。
+- **测试里重读配置（`_reset()` + `ensure_loaded()`）之后，之前取出的 Def 对象就是旧的了**：`SkillDB.skill(id)` 每次重读都是新的对象，拿旧的和 `player._queued_skill` 这类字段比相等永远是 false。重读之后再取一遍。
+- **着色器上的霸体黄光 / 受击闪的颜色是在 `Entity._process` 里写的**：`start_attack` / `take_hit` 之后要 `_step(1)` 再去读 `get_shader_parameter("glow")`；`take_hit` 当场写的 `flash_color` 可以直接读。
+- **用新函数替换掉一段"注释 + 函数"的时候，新内容里要把原来的函数带上**：我把 `Player._attack_over` 的注释和函数体当成插入点整段换成了别的函数，调用还在、定义没了。改完 grep 一遍新写 / 改过的函数名，调用和定义要对得上。
 - `Monster.hp_row_fill` 只有满血时正好是 1.0，其余按比例算：测试里比这类数用 `is_equal_approx`（320 的生命分 3 层，一层不是整数点）。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~41 的文件：1~13 有完整记录，14~41 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~41 的文件：1~14 有完整记录，15~41 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

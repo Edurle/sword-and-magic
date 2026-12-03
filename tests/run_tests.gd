@@ -928,6 +928,8 @@ func _run() -> void:
 	print("=== combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions ===")
 	await _test_combo()
 	await _test_commands()
+	print("=== force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt ===")
+	await _test_cancel_armor()
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
@@ -3963,7 +3965,7 @@ func _test_skills_config() -> void:
 	_check(same, "SKILL CONFIG: skill ids are unique (an id always returns the same skill)")
 	_check(fields_ok, "SKILL CONFIG: every skill has a name, a description, a loadable icon and the fields its type needs")
 	_check(growth_ok, "SKILL CONFIG: attack skills hit harder with every rank")
-	_check(types_used.size() == 3, "SKILL CONFIG: there are attack, buff and passive skills")
+	_check(types_used.size() == 4, "SKILL CONFIG: there are attack, buff, passive and force skills")
 	_check(cells.size() == ids.size(), "SKILL CONFIG: every skill has a cell of its own in the tree")
 	var size := SkillDB.tree_size()
 	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
@@ -4913,6 +4915,513 @@ func _test_commands() -> void:
 	var panel: Control = hud._help.get_parent()
 	_check(is_equal_approx(panel.global_position.x, 16.0) and panel.get_global_rect().end.y <= 256.0,
 		"COMMAND: with the two extra lines the town's help panel still clears the gate signs (bottom y = %.0f)" % panel.get_global_rect().end.y)
+	await _drop(main)
+
+# ---------------------------------------------------------------- 强制取消 / 霸体
+## 强制是技能树里的一种技能(type 是 force): 学了它, 被强制的技能就能在普攻的一段后面直接接出来(取消普攻);
+## 霸体在技能表和怪物表里(armor): 挨打照样掉血, 但动作不停——不顿帧、不硬直、不击退、不击飞
+func _test_cancel_armor() -> void:
+	# ---- 配置(真正的表)
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	var force := SkillDB.skill("force_shockwave")
+	var wave := SkillDB.skill("shockwave")
+	_check(SkillDB.errors.is_empty() and force != null and force.type == SkillDef.Type.FORCE and force.force_skill == "shockwave" and force.max_rank == 1
+		and force.requires == [{"id": "shockwave", "rank": 3}] and SkillDB.force_of("shockwave") == force and SkillDB.force_of("rising_slash") == null
+		and SkillDB.type_name(force) == "Force Cancel",
+		"FORCE CONFIG: a force skill is a skill of its own in the tree: it names the skill it forces and requires that skill at a rank")
+	_check(wave.super_armor and SkillDB.skill("war_cry").super_armor and not SkillDB.skill("rising_slash").super_armor and not SkillDB.skill("frenzy").super_armor
+		and SkillDB.attack(wave, 1).super_armor and not SkillDB.attack(SkillDB.skill("rising_slash"), 1).super_armor,
+		"ARMOR CONFIG: a skill's \"armor\": true reaches the skill and the attack built from it; the others carry none")
+	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("ogre_boss").super_armor and MonsterDB.monster("ogre").attack.super_armor
+		and not MonsterDB.monster("ogre").super_armor and not MonsterDB.monster("ogre_boss").attack.super_armor and not MonsterDB.monster("slime").super_armor,
+		"ARMOR CONFIG: a monster is armored for good with \"armor\" on its entry, or only while it swings with \"armor\" on its attack")
+
+	# ---- 写坏的强制 / 霸体会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	var atk := func(id: String, pos: Array, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": "attack", "icon": "res://icon.svg", "pos": pos,
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	var frc := func(id: String, pos: Array, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": "force", "icon": "res://icon.svg", "pos": pos}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{}], "air": {}},
+		"skills": [
+			atk.call("v_slash", [0, 0]),
+			atk.call("v_badflag", [1, 0], {"armor": "yes"}),
+			{"id": "v_cry", "name": "Cry", "type": "buff", "icon": "res://icon.svg", "pos": [2, 0], "time": 5, "stats": {"atk": 3}, "armor": true},
+			{"id": "v_heal", "name": "Heal", "type": "buff", "icon": "res://icon.svg", "pos": [3, 0], "heal": 20, "armor": true},
+			{"id": "v_iron", "name": "Iron", "type": "passive", "icon": "res://icon.svg", "pos": [4, 0], "stats": {"atk": 1}, "armor": true},
+			frc.call("v_ok", [0, 1], {"skill": "v_slash", "requires": [{"id": "v_slash", "rank": 1}]}),
+			frc.call("v_ok_buff", [1, 1], {"skill": "v_cry", "requires": [{"id": "v_cry", "rank": 1}]}),
+			frc.call("v_nosuch", [2, 1], {"skill": "no_such"}),
+			frc.call("v_nokey", [3, 1], {"requires": [{"id": "v_slash", "rank": 1}]}),
+			frc.call("v_passive", [4, 1], {"skill": "v_iron", "requires": [{"id": "v_iron", "rank": 1}]}),
+			frc.call("v_force", [0, 2], {"skill": "v_ok"}),
+			frc.call("v_noreq", [1, 2], {"skill": "v_slash"}),
+			frc.call("v_twice", [2, 2], {"skill": "v_slash", "max_rank": 2, "requires": [{"id": "v_slash", "rank": 1}], "command": "↓+attack"}),
+		],
+	})
+	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := SkillDB.errors
+	# str(报错列表) 里的引号是转义过的, 带引号的字样要一条一条数
+	var tally := func(fragment: String) -> int:
+		var n := 0
+		for e in bad:
+			n += 1 if e.contains(fragment) else 0
+		return n
+	_check(bad.size() == 11 and _reports(bad, "v_badflag' 的 armor 只能是 true / false") and _reports(bad, "带 armor(霸体)的增益要有 stats 和 time") and not _reports(bad, "v_iron' 里有不认识的字段")
+		and _reports(bad, "要强制的技能 'no_such' 不存在") and str(bad).count("强制技能要有 skill") == 1 and not _reports(bad, "要强制的技能 '' 不存在")
+		and str(bad).count("只能强制主动技能") == 2 and _reports(bad, "强制技能要把 'v_slash' 写进 requires") and _reports(bad, "强制技能只有 1 级")
+		and _reports(bad, "强制技能自己放不出来, 不能配指令") and tally.call("强制的是同一个技能 'v_slash'") == 2,
+		"FORCE / ARMOR VALIDATION: every broken force skill is reported once (no skill named, unknown / non-active skill, not in its own prerequisites, more than one rank, a command, two sharing a skill), so is a bad armor flag (%d)" % bad.size())
+	_check(not SkillDB.skill("v_badflag").super_armor and not SkillDB.skill("v_heal").super_armor and SkillDB.skill("v_cry").super_armor
+		and SkillDB.skill("v_twice").max_rank == 1 and not SkillDB.skill("v_twice").has_command() and SkillDB.force_of("v_slash") != null
+		and SkillDB.force_of("v_cry") != null and SkillDB.force_of("v_cry").id == "v_ok_buff",
+		"FORCE / ARMOR VALIDATION: broken values fall back to usable ones (no armor, one rank, no command); well-formed force skills are kept")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.ids().has("force_shockwave"), "FORCE VALIDATION: the real config loads again after the broken one")
+	force = SkillDB.skill("force_shockwave")   # 重读之后是新的对象
+	wave = SkillDB.skill("shockwave")
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "m_ok", "name": "Ok", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "armor": true, "attack": {"box": [10, 0, 92, 150], "armor": true}},
+		{"id": "m_bad", "name": "Bad", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "armor": "yes", "attack": {"box": [10, 0, 92, 150], "armor": 1}},
+	]})
+	MonsterDB._loaded = true
+	var mbad := MonsterDB.errors
+	_check(mbad.size() == 2 and _reports(mbad, "怪物 'm_bad' 的 armor 只能是 true / false") and _reports(mbad, "m_bad' 的 attack 的 armor 只能是 true / false")
+		and not MonsterDB.monster("m_bad").super_armor and not MonsterDB.monster("m_bad").attack.super_armor
+		and MonsterDB.monster("m_ok").super_armor and MonsterDB.monster("m_ok").attack.super_armor,
+		"ARMOR VALIDATION: a monster's armor flags must be true / false (%d reported); good ones are kept" % mbad.size())
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.ids().has("ogre_boss"), "ARMOR VALIDATION: the real table loads again after the broken one")
+
+	# ---- 技能书: 强制技能和被动一样, 学了就生效、放不上技能栏
+	var book := SkillBook.new()
+	book.sp_total = 300
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "shockwave", "shockwave", "shockwave"]:
+		book.learn(id, 30)
+	_check(book.rank("shockwave") == 3 and not book.is_forced("shockwave") and not book.set_slot(0, "force_shockwave"),
+		"FORCE BOOK: a force skill cannot go on the skill bar, and its skill is not forced until the force skill is learned")
+	_check(not book.learn("force_shockwave", 9) and book.learn("force_shockwave", 10) and book.is_forced("shockwave") and not book.is_forced("rising_slash")
+		and not book.learn("force_shockwave", 30) and book.why_not_learn("force_shockwave", 30) == "Already at max rank",
+		"FORCE BOOK: learning it (it needs the character's level) makes its skill forced; it has a single rank")
+	_check(book.why_not_forget("shockwave") == "Needed by Force - Shockwave" and not book.forget("shockwave"),
+		"FORCE BOOK: while the force skill is learned, the forced skill cannot drop below its requirement")
+	_check(book.forget("force_shockwave") and not book.is_forced("shockwave") and book.forget("shockwave") and book.rank("shockwave") == 2,
+		"FORCE BOOK: forgetting the force skill gives that freedom back")
+
+	# ---- 人物: 普攻的一段里按键 -> 到了 cancel_from 强制取消普攻、同一帧接出技能
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	player.level = 30
+	book = player.skills
+	book.add_sp(600)
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "shockwave", "shockwave", "shockwave"]:
+		book.learn(id, player.level)
+	book.set_slot(0, "shockwave")
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	await _step(2)
+	var casts: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+
+	# 没学强制: 普攻里按技能键什么都不发生(老样子)
+	await _tap("attack")                                  # 第 0 帧: 第一段开始
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(40)
+	_check(casts.is_empty() and player.state != Entity.State.ATTACK and player._queued_skill == null,
+		"FORCE: until the force skill is learned, a skill key pressed during a basic hit still does nothing")
+	await _step(40)   # 等连击过期
+	# 学了强制: 按下的键先缓冲, 这一段到了 cancel_from(0.22 秒 = 第 14 帧)同一帧换成技能
+	book.learn("force_shockwave", player.level)
+	player.mp = float(player.max_mp)
+	var mp0: float = player.mp
+	await _tap("attack")                                  # 第 0 帧: 第一段开始
+	Input.action_press("skill_1")                         # 第 2 帧: 还在挥, 先缓冲
+	await _step(1)
+	Input.action_release("skill_1")
+	_check(player._queued_skill == wave and not player._attack_queued and player._segments[0].skill == "" and casts.is_empty(),
+		"FORCE: the skill key pressed mid-swing is buffered - nothing comes out yet")
+	var stayed := true
+	var frames := 0
+	while frames < 60 and player._segments[0].skill == "":
+		await _step(1)
+		frames += 1
+		stayed = stayed and player.state == Entity.State.ATTACK
+	_check(casts == ["shockwave"] and stayed and frames == 12 and is_equal_approx(player.attack_time, 0.0) and player._queued_skill == null
+		and player._combo_step == -1 and player.anim.frame == 0 and player.mp < mp0 and book.cooldown_left("shockwave") > 8.0,
+		"FORCE: at cancel_from (0.22 s = the 14th frame) the basic hit is cut short and the skill starts in that same frame - never a frame of standing around, the motion restarts, MP and cooldown as usual (came out after %d more frames)" % frames)
+	await _step(70)   # 震地波 0.55 秒
+	# 面前有靶子: 普攻这一下先打中, 然后是技能; 连击的第二段不会出来
+	var ogre := _spawn_monster(main, "ogre", Vector2(450, 416))
+	ogre.max_hp = 3000
+	ogre.hp = 3000
+	var order: Array = []
+	ogre.hit_taken.connect(func(_t: Entity, _a: Entity, h: Hitbox) -> void: order.append(h.def.skill))
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	await _step(3)
+	var hp0 := ogre.hp
+	var dmg0 := _damage(player, ogre, player.basic_combo[0])
+	var dmg_wave := _damage(player, ogre, SkillDB.attack(wave, 3, player.skill_damage_scale()))
+	await _tap("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(120)
+	_check(order == ["", "shockwave"] and casts == ["shockwave", "shockwave"] and ogre.hp == hp0 - dmg0 - dmg_wave,
+		"FORCE: with a target in reach the basic hit lands first, then the skill follows - hit 2 of the combo never comes out (hp %d -> %d)" % [hp0, ogre.hp])
+	# 技能在冷却: 不缓冲, 缓冲的攻击键照常接下一段
+	book._cooldowns.clear()
+	book.start_cooldown(wave)
+	var n0 := casts.size()
+	await _tap("attack")
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	_check(player._queued_skill == null and player._attack_queued, "FORCE: a skill that cannot come out right now (cooling down) is not buffered - the attack key keeps its normal job")
+	var chained := await _until(func() -> bool: return player._combo_step == 1, 60)
+	_check(chained and casts.size() == n0 and player.anim.animation == "attack_2", "FORCE: ...so the buffered attack key still chains into hit 2")
+	await _step(90)
+	# 最近的按下优先: 先按了技能又按攻击键 -> 接下一段
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	await _tap("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	_check(player._queued_skill == null and player._attack_queued, "FORCE: the newest press wins - an attack key after the skill key replaces the buffered skill")
+	chained = await _until(func() -> bool: return player._combo_step == 1, 60)
+	_check(chained and casts.size() == n0, "FORCE: ...and the combo carries on with hit 2")
+	await _step(90)
+	# 指令 + 强制: 普攻里点 ↓ 再按跳跃键 = 震地波(平时普攻里按跳跃什么都不发生)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	await _tap("attack")
+	await _tap("move_down")
+	await _tap("jump")
+	var casted := await _until(func() -> bool: return casts.size() > n0, 60)
+	_check(casted and casts.back() == "shockwave" and not player.is_airborne() and player._combo_step == -1,
+		"FORCE: a command works the same way - tap down, then the jump key in the middle of a basic hit brings out Shockwave")
+	await _step(70)
+	# 连击的最后一段里也能接
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	var pressed := 0
+	while player._combo_step < 2 and pressed < 20:
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		await _step(2)
+		pressed += 1
+	_check(player._combo_step == 2 and player.state == Entity.State.ATTACK and player.anim.animation == "attack_3", "FORCE: setup - the third hit of the combo is swinging")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	casted = await _until(func() -> bool: return casts.size() > n0, 60)
+	_check(casted and player._segments[0].skill == "shockwave" and player._combo_step == -1, "FORCE: the last hit of the combo can be cut short the same way, at its own cancel_from")
+	await _step(70)
+	# 还没到 cancel_from 就被打中: 缓冲扔掉
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})
+	await _tap("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	_check(player._queued_skill == wave, "FORCE: setup - the skill is buffered")
+	player.take_hit(ogre, Hitbox.new(ogre, weak))
+	await _step(1)
+	_check(player.state == Entity.State.HURT and player._queued_skill == null, "FORCE: getting hit before the cancel moment throws the buffered skill away")
+	await _step(40)
+	_check(casts.size() == n0 and player.state != Entity.State.ATTACK, "FORCE: ...nothing comes out after the stun")
+	# 锁输入 / 重生: 缓冲清掉
+	await _tap("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	player.input_locked = true
+	await _step(1)
+	var locked_clear: bool = player._queued_skill == null
+	player.input_locked = false
+	await _step(70)
+	await _tap("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	var buffered: bool = player._queued_skill == wave
+	player.reset(player.global_position)
+	_check(locked_clear and buffered and player._queued_skill == null and casts.size() == n0,
+		"FORCE: locked input (changing room) and respawning both throw the buffered skill away (%d casts so far)" % casts.size())
+	# 接技能的时候按着方向: 转过身再放
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	player.facing = 1
+	await _tap("attack")
+	Input.action_press("move_left")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	casted = await _until(func() -> bool: return casts.size() > n0, 60)
+	Input.action_release("move_left")
+	_check(casted and player.facing == -1, "FORCE: holding a direction when the skill comes out turns the player around first, like chaining does")
+	await _step(70)
+	# try_cast 还是"现在放": 攻击动作里照样拒绝; 技能自己的动作里按的键不缓冲
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	player.start_attack(player.basic_combo[0])
+	_check(not player.try_cast(0) and player.state == Entity.State.ATTACK and player._segments[0].skill == "",
+		"FORCE: try_cast() still means \"cast now\" - it refuses in the middle of an attack; only the buffered key press force-cancels")
+	await _step(70)
+	player.try_cast(0)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	_check(player._segments[0].skill == "shockwave" and not player._attack_queued and player._queued_skill == null,
+		"FORCE: nothing is buffered during a skill's own motion - one skill does not cancel into another")
+	await _step(80)
+	_check(player.state != Entity.State.ATTACK and player.anim.animation == "idle" and casts.size() == n0 + 1, "FORCE: ...so nothing else comes out when the skill ends")
+	await _drop(main)
+
+	# ---- 指令的最后一键是攻击键(换一份配置): 没学强制 / 放不出来时退回"接下一段"
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{}, {}, {}], "air": {}},
+		"skills": [
+			{"id": "c_slash", "name": "Slash", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "mp": 1, "cooldown": 2, "command": "↑+attack",
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}]},
+			{"id": "c_force", "name": "Force", "type": "force", "icon": "res://icon.svg", "pos": [1, 0], "req_sp": 1, "skill": "c_slash", "requires": [{"id": "c_slash", "rank": 1}]},
+		],
+	})
+	SkillDB._loaded = true
+	_check(SkillDB.errors.is_empty() and SkillDB.basic_steps().size() == 3, "FORCE: setup - a config with a skill whose command ends in the attack key, and a force skill for it  [%s]" % str(SkillDB.errors))
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	book = player.skills
+	book.sp_total = 10
+	book.learn("c_slash", 1)
+	casts = []
+	var fails: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	# 没学强制: 普攻里 ↑ + 攻击键 = 接下一段
+	await _tap("attack")
+	await _tap("move_up")
+	await _tap("attack")
+	chained = await _until(func() -> bool: return player._combo_step == 1, 60)
+	_check(chained and casts.is_empty(), "FORCE: without the force skill learned, up + attack during a basic hit just chains into hit 2 (the key keeps its normal job)")
+	await _step(80)
+	# 学了强制: 同样的输入 = 取消普攻接技能
+	book.learn("c_force", 1)
+	await _tap("attack")
+	await _tap("move_up")
+	await _tap("attack")
+	casted = await _until(func() -> bool: return not casts.is_empty(), 60)
+	_check(casted and casts == ["c_slash"] and player._segments[0].skill == "c_slash" and player._combo_step == -1,
+		"FORCE: with it learned the same input cuts the basic hit short and brings out the skill")
+	await _step(60)
+	# 冷却中: 退回接下一段, 不报
+	await _tap("attack")
+	await _tap("move_up")
+	await _tap("attack")
+	chained = await _until(func() -> bool: return player._combo_step == 1, 60)
+	_check(chained and casts == ["c_slash"] and fails.is_empty(), "FORCE: while the skill cools down the command key falls back to the combo chain, without a message")
+	await _step(80)
+	# MP 不够: 也一样
+	player.mp = 0.0
+	book._cooldowns.clear()
+	await _tap("attack")
+	await _tap("move_up")
+	await _tap("attack")
+	chained = await _until(func() -> bool: return player._combo_step == 1, 60)
+	_check(chained and casts == ["c_slash"] and fails.is_empty(), "FORCE: without the MP for it the key falls back too - the basic hit is not cut short for nothing")
+	await _step(60)
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	wave = SkillDB.skill("shockwave")
+
+	# ---- 霸体: 怪物
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	await _step(2)
+	var boss := _spawn_monster(main, "ogre_boss", Vector2(450, 416))
+	boss.max_hp = 3000
+	boss.hp = 3000
+	boss.drop_table = ""
+	boss.exp_table = ""
+	await _step(3)
+	var taken := [0]
+	boss.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	hp0 = boss.hp
+	var x0 := boss.global_position.x
+	var dmg := _damage(player, boss, player.basic_combo[2])   # 第三段, 平时把目标挑飞
+	boss.take_hit(player, Hitbox.new(player, player.basic_combo[2]))
+	_check(boss.has_super_armor() and boss.hp == hp0 - dmg and taken[0] == 1 and boss.state != Entity.State.HURT and boss.anim.animation != "hurt"
+		and not boss.is_airborne() and boss.knockback == Vector2.ZERO and boss.hitstop == 0.0,
+		"ARMOR: a super-armored monster (the boss) takes the launching hit's damage and reports it, but is not stunned, knocked back or launched")
+	_check(boss._flash == 1.0 and boss._flash_mat.get_shader_parameter("flash_color") == Entity.ARMOR_COLOR and float(boss._flash_mat.get_shader_parameter("glow")) > 0.1,
+		"ARMOR: it flashes yellow instead of white, and wears a yellow glow while armored")
+	await _step(30)
+	_check(is_equal_approx(boss.global_position.x, x0) and boss.state != Entity.State.HURT and taken[0] == 1, "ARMOR: ...and it does not budge afterwards")
+	# 出招时才霸体的怪: 挥到一半挨打, 这一招照常打出来; 出完招就恢复成能被打断
+	var swing := _spawn_monster(main, "ogre", Vector2(1000, 560))
+	swing.max_hp = 3000
+	swing.hp = 3000
+	await _step(2)
+	_check(not swing.has_super_armor() and swing.start_attack(swing.attack) and swing.has_super_armor(),
+		"ARMOR: a monster whose attack carries armor is armored only while that attack is running")
+	var hp1 := swing.hp
+	var dmg1 := _damage(player, swing, player.basic_combo[0])
+	swing.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
+	_check(swing.hp == hp1 - dmg1 and swing.state == Entity.State.ATTACK and swing.attack_def != null and swing.hitstop == 0.0 and swing.knockback == Vector2.ZERO,
+		"ARMOR: a hit in the middle of its armored swing costs HP and nothing else")
+	var opened := await _until(func() -> bool: return not swing.hitboxes.is_empty(), 40)
+	_check(opened and swing.state == Entity.State.ATTACK and float(swing._flash_mat.get_shader_parameter("glow")) > 0.1,
+		"ARMOR: ...the swing goes on, its hitbox opens on time, and the glow shows while it lasts")
+	await _step(50)   # 0.7 秒的动作播完
+	_check(not swing.has_super_armor() and swing.state != Entity.State.ATTACK and float(swing._flash_mat.get_shader_parameter("glow")) == 0.0, "ARMOR: when the swing is over the armor and the glow go with it")
+	swing.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
+	_check(swing.state == Entity.State.HURT and swing.knockback != Vector2.ZERO and swing.hitstop > 0.0 and swing._flash_mat.get_shader_parameter("flash_color") == Color.WHITE,
+		"ARMOR: outside its attack the same hit stuns it again, with a white flash")
+	await _step(30)
+	# 霸体挡不住致命的一下
+	boss.hp = 1
+	boss.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(boss.is_dead(), "ARMOR: super armor does not save it from a killing blow")
+	await _step(80)   # 等尸体淡掉
+
+	# ---- 霸体: 人物(带霸体的技能 / 增益)
+	book = player.skills
+	player.level = 30
+	book.add_sp(600)
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "shockwave", "shockwave", "shockwave", "war_cry"]:
+		book.learn(id, player.level)
+	book.set_slot(0, "shockwave")
+	book.set_slot(1, "war_cry")
+	var slime := _spawn_monster(main, "slime", Vector2(440, 416))
+	slime.max_hp = 500
+	slime.hp = 500
+	slime.facing = -1
+	var sturdy := AttackDef.make({"damage": 1, "hitstop": 0.05, "stun": 0.3, "knockback": 200, "launch": 300})
+	var sdmg := _damage(slime, player, sturdy)
+	player.mp = float(player.max_mp)
+	var php := player.hp
+	_check(not player.has_super_armor() and player.try_cast(0) and player.has_super_armor(), "ARMOR: casting a skill with armor arms the player for the cast")
+	player.take_hit(slime, Hitbox.new(slime, sturdy))
+	_check(player.state == Entity.State.ATTACK and player._segments[0].skill == "shockwave" and player.hp == php - sdmg and player.knockback == Vector2.ZERO
+		and not player.is_airborne() and player.hitstop == 0.0 and player._flash_mat.get_shader_parameter("flash_color") == Entity.ARMOR_COLOR,
+		"ARMOR: ...a hit during the cast costs HP and nothing else - no stun, no knockback, no launch, the skill is not cancelled")
+	var shp := slime.hp
+	await _step(40)
+	_check(slime.hp == shp - _damage(player, slime, SkillDB.attack(wave, 3, player.skill_damage_scale())) and player.state != Entity.State.ATTACK and not player.has_super_armor(),
+		"ARMOR: ...the skill still lands, and the armor is over with the cast")
+	player.take_hit(slime, Hitbox.new(slime, sturdy))
+	_check(player.state == Entity.State.HURT and player.knockback != Vector2.ZERO and player.is_airborne(), "ARMOR: outside the cast the same hit stuns and launches the player as before")
+	await _step(60)
+	player.global_position = _at(main, Vector2(400, 416))
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	php = player.hp
+	_check(player.try_cast(1) and player.buffs()["war_cry"]["armor"] == true and player.has_super_armor(), "ARMOR: a buff with armor arms the player as soon as it is cast")
+	await _step(30)   # 施放动作播完
+	_check(player.state != Entity.State.ATTACK and player.has_super_armor() and float(player._flash_mat.get_shader_parameter("glow")) > 0.1,
+		"ARMOR: ...and keeps him armored, glowing, for as long as the buff runs")
+	player.take_hit(slime, Hitbox.new(slime, sturdy))
+	_check(player.state != Entity.State.HURT and player.hp == php - sdmg and player.knockback == Vector2.ZERO, "ARMOR: under the buff a hit costs HP and nothing else")
+	# 霸体里挨打, 普攻连击不归零
+	await _step(5)
+	await _tap("attack")                                  # 第一段
+	player.take_hit(slime, Hitbox.new(slime, sturdy))
+	await _step(1)
+	_check(player.state == Entity.State.ATTACK and player._combo_step == 0 and player.anim.animation == "attack",
+		"ARMOR: a hit taken through super armor does not interrupt the basic combo or reset it")
+	await _step(40)
+	# 增益到时间: 霸体跟着没了
+	player._buffs["war_cry"]["left"] = 0.05
+	await _step(6)
+	_check(player.buffs().is_empty() and not player.has_super_armor(), "ARMOR: when the buff runs out the armor goes with it")
+	player.take_hit(slime, Hitbox.new(slime, sturdy))
+	_check(player.state == Entity.State.HURT and player.knockback != Vector2.ZERO, "ARMOR: ...and the same hit stuns again")
+	await _step(60)
+	await _drop(main)
+
+	# ---- 界面: 技能树里的强制技能、提示框里的强制和霸体
+	main = await _spawn()
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	player = _player(main)
+	player.level = 30
+	book = player.skills
+	book.add_sp(600)
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "shockwave", "shockwave", "shockwave", "war_cry"]:
+		book.learn(id, player.level)
+	await _press("toggle_skills")
+	await _step(4)
+	var fs: SkillSlot = skills_ui.tree_slot("force_shockwave")
+	var center := func(view: Control) -> Vector2:
+		return view.get_global_rect().get_center()
+	_check(fs.look == SkillSlot.Look.READY and fs.can_plus, "FORCE UI: with its skill at the required rank the force skill lights up, ready to learn")
+	await _mouse_move(center.call(skills_ui.tree_slot("shockwave")))
+	var rows := _tooltip_rows(skills_ui)
+	_check(rows.get("Force Cancel") == "Not learned" and rows.get("Super Armor") == "while casting" and skills_ui._tt_kind.text == "Active Attack · Lv.3/10",
+		"FORCE UI: the forced skill's tooltip says whether its force skill is learned, and that it is armored while casting")
+	await _mouse_click(fs.get_global_rect().position + SkillSlot.PLUS.get_center())
+	await _mouse_move(center.call(skills_ui.tree_slot("shockwave")))
+	rows = _tooltip_rows(skills_ui)
+	_check(book.rank("force_shockwave") == 1 and book.is_forced("shockwave") and fs.look == SkillSlot.Look.LEARNED and not fs.can_plus
+		and rows.get("Force Cancel") == "Learned" and skills_ui._tree._links.has({"from": "shockwave", "to": "force_shockwave", "met": true}),
+		"FORCE UI: clicking + learns it (one rank, then MAX); the slot, the tooltip and the link to its skill follow")
+	await _mouse_move(center.call(fs))
+	rows = _tooltip_rows(skills_ui)
+	_check(skills_ui._tt_name.text == "Force - Shockwave" and skills_ui._tt_kind.text == "Force Cancel · Lv.MAX" and rows.get("Cancels into") == "Shockwave"
+		and skills_ui._tt_hint.text == "Force: works as soon as you learn it", "FORCE UI: the force skill's own tooltip names the skill it cancels into")
+	await _mouse_drag(center.call(fs), center.call(skills_ui.bar_slot(5)))
+	_check(book.slot_skill(5) == "", "FORCE UI: a force skill cannot be dragged onto the skill bar")
+	await _mouse_move(center.call(skills_ui.tree_slot("war_cry")))
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Super Armor") == "while it lasts", "ARMOR UI: an armored buff's tooltip says the armor lasts as long as the buff")
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	await _mouse_move(center.call(fs))
+	rows = _tooltip_rows(skills_ui)
+	var kind_zh: String = skills_ui._tt_kind.text
+	await _mouse_move(center.call(skills_ui.tree_slot("shockwave")))
+	var rows_zh := _tooltip_rows(skills_ui)
+	_check(kind_zh == "强制 · Lv.MAX" and rows.get("强制接出") == "震地波" and rows_zh.get("强制") == "已学" and rows_zh.get("霸体") == "施放期间",
+		"FORCE / ARMOR UI: the tooltips follow the language")
+	I18n.set_locale("en")
+	await _step(2)
 	await _drop(main)
 
 # ---------------------------------------------------------------- 人物成长的配置

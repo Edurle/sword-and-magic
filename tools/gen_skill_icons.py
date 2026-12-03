@@ -199,6 +199,15 @@ def aura_burst(c):
     c.line((20.0, 28.0), (20.0, 35.0), 2.2, IRON, outline=False)
 
 
+# ---------------------------------------------------------------- 强制技能
+def force_shockwave(c):
+    # 震地波的图标, 左上角压着一枚金色的三角小徽章, 里面一个白色的 "F"(强制): 学了它, 震地波就能取消普攻
+    shockwave(c)
+    c.poly([(1.0, 1.0), (18.0, 1.0), (1.0, 18.0)], GOLD)
+    for x0, y0, x1, y1 in ((5.5, 5.5, 5.5, 13.5), (5.5, 5.5, 13.0, 5.5), (5.5, 9.5, 11.5, 9.5)):
+        c.line((x0, y0), (x1, y1), 2.2, WHITE, outline=False)
+
+
 # 图标名 -> 画法(和 data/skills.json 里的技能 id 一致)
 ICONS = {
 	# 第一行: 1 级的根技能
@@ -221,6 +230,8 @@ ICONS = {
     "wave_slash": wave_slash,
     "execution": execution,
     "aura_burst": aura_burst,
+	# 强制技能
+    "force_shockwave": force_shockwave,
 }
 
 

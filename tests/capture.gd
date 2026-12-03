@@ -11,13 +11,14 @@ extends Node
 ## 15c 是 Boss 的大血条(三层, 上面几层先掉), 15d 是精英房(绿名、出场横幅、打中之后的大血条),
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
-## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
+## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
+## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
-## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
-## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里),
+## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
@@ -26,7 +27,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 24b / 24c / 24d / 37b / 38b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 24b / 24c / 24d / 36b / 37b / 37c / 38b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -617,6 +618,51 @@ func _run() -> void:
 	await _step(60)
 	await _drop(main)
 
+	# 17d. 强制取消(DNF 的"强制"): 震地波学了强制(技能树里的 force_shockwave), 普攻第一段还在挥的时候按了技能键,
+	#     先缓冲着; 这一段的判定一结束(cancel_from)就作废剩下的动作、同一帧换成震地波。技能栏 Q 格盖着冷却
+	main = await _spawn_single()
+	player = _game(main).player
+	skills_ui = main.get_node("SkillUI")
+	main.get_node("Battle").debug_draw = false
+	player.level = 30
+	player.skills.add_sp(600)   # 升龙斩 3 级 + 三连斩 5 级 + 震地波 3 级 + 强制: 一共 290 SP
+	for id in ["rising_slash", "triple_slash", "shockwave"]:
+		_learn(player, id, 5 if id == "triple_slash" else 3)
+	player.skills.learn("force_shockwave", player.level)
+	player.skills.set_slot(0, "shockwave")
+	player.mp = float(player.max_mp)
+	_spawn_monster_at(main, "ogre", Vector2(480, 416), 2000)
+	player.global_position = Vector2(400, 416)
+	player.facing = 1
+	await _step(76)   # 等 "SP +600" 飘走
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(4)
+	Input.action_press("skill_1")   # 第一段还在挥: 缓冲
+	await _step(1)
+	Input.action_release("skill_1")
+	# 第一段第 6 帧命中, 顿帧 4 帧, 第 18 帧接震地波; 震地波的判定在 0.20 ~ 0.32 秒, 第 30 帧打到食人魔, 顿帧 5 帧。第 36 帧拍
+	await _step(29)
+	await _shot("17d_force_cancel")
+	await _step(80)
+	await _drop(main)
+
+	# 17e. 霸体: 食人魔首领一直霸体(怪物表的 armor)。连击第三段的挑飞打在它身上: 照样掉血, 但它不飞、不退、不进受击状态,
+	#     闪的是黄色(平时闪白), 身上泛着一层黄光。开着调试绘制: 包围盒外面套着一圈黄框
+	main = await _spawn_single()
+	player = _game(main).player
+	# Boss 个子高(头顶的信息在脚底上方约 260 像素): 两个都站在最前面的一格, 信息才落在左上说明面板的下面
+	boss_mon = _spawn_monster_at(main, "ogre_boss", Vector2(480, 575), 2000)
+	player.global_position = Vector2(400, 575)
+	player.facing = 1
+	await _step(4)
+	player.start_attack(player.basic_combo[2])   # 直接打第三段(挑飞): 0.1 秒后判定生效
+	await _step(9)                               # 命中后第 3 帧: 人物顿帧着(挑击的姿势), Boss 正闪着黄
+	await _shot("17e_super_armor_boss")
+	await _step(80)
+	await _drop(main)
+
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空
 	main = await _spawn_single()
 	player = _game(main).player
@@ -889,6 +935,11 @@ func _run() -> void:
 	await _step(6)
 	await _mouse_move(skills_ui.tree_slot("blade_master").get_global_rect().get_center())
 	await _shot("36_skill_tree_dungeon")
+	# 36b. 技能树里的强制技能(震地波学到 3 级就能学): 鼠标停在它上面, 提示框里是它的类型、强制接出的是哪个技能
+	player.skills.learn("force_shockwave", player.level)
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("force_shockwave").get_global_rect().get_center())
+	await _shot("36b_force_skill")
 	await _drop(main)
 
 	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、底部的法力值条少了一截, 斗气(打中 +4、放技能 +6)涨到 10
@@ -956,6 +1007,33 @@ func _run() -> void:
 	Input.action_release("attack")
 	await _step(12)   # 同 37: 判定生效中, 史莱姆被挑起来
 	await _shot("37b_command_cast")
+	await _step(80)
+	await _drop(main)
+
+	# 37c. 带霸体的技能(震地波, 技能表的 armor): 施放期间人物也是霸体。身后的史莱姆咬中他一下: 照样掉血, 但闪的是黄色、
+	#     不硬直, 技能照常放完(震地波往两侧炸开, 史莱姆被击退)
+	main = await _spawn_single()
+	player = _game(main).player
+	skills_ui = main.get_node("SkillUI")
+	main.get_node("Battle").debug_draw = false
+	player.level = 30
+	player.skills.add_sp(600)
+	for id in ["rising_slash", "triple_slash", "shockwave"]:
+		_learn(player, id, 5 if id == "triple_slash" else 3)
+	player.skills.set_slot(0, "shockwave")
+	player.mp = float(player.max_mp)
+	slime = _spawn_monster_at(main, "slime", Vector2(352, 416), 500)   # 人物左边, 朝右咬
+	player.global_position = Vector2(400, 416)
+	player.facing = 1
+	await _step(76)   # 等 "SP +600" 飘走
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(3)
+	slime.facing = 1
+	slime.start_attack(slime.attack)   # 史莱姆的判定 0.1 ~ 0.24 秒: 第 13 帧咬中人物(闪黄, 照常施放); 震地波第 12 帧打到它
+	await _step(10)
+	await _shot("37c_super_armor_cast")
 	await _step(80)
 	await _drop(main)
 

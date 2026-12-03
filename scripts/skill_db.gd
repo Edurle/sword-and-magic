@@ -23,7 +23,7 @@ extends RefCounted
 ##
 ## 公共字段:
 ##   id, name, desc   (name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/skills.csv, 见 I18n)
-##   type       "attack"(主动攻击) / "buff"(主动增益) / "passive"(被动)
+##   type       "attack"(主动攻击) / "buff"(主动增益) / "passive"(被动) / "force"(强制, 见下面)
 ##   icon       可选, 不写是 res://assets/icons/skills/<id>.png
 ##   max_rank   最高几级(>= 1)
 ##   req_level  学它要的人物等级(>= 1)
@@ -37,9 +37,11 @@ extends RefCounted
 ##   cooldown   冷却(秒), 不写是 0
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
+##   armor      可选, true = 霸体: 攻击技能是施放的期间, 增益技能是增益生效的期间(所以要有 stats 和 time)。
+##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
 ##   command    可选, 指令: "↓→+attack" = 依次点按箭头(← ↑ → ↓, 1 ~ 4 个, 屏幕上的绝对方向), 最后按加号后面的键
 ##              (attack / jump / skill_1 ~ skill_6)。学了之后照着按就放这个技能, 不用放上技能栏(见 Player._try_command);
-##              同一条指令不能配给两个技能; 被动技能不能写
+##              同一条指令不能配给两个技能; 被动 / 强制技能不能写
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
@@ -53,13 +55,17 @@ extends RefCounted
 ##   heal       可选, 立刻回 HP MAX 的百分之几(value)。stats 和 heal 至少要有一样
 ## passive:
 ##   stats      属性加成 {键: value}
+## force(强制, 和 DNF 的"强制-XX"一样是技能树里单独的一个技能):
+##   skill      被强制的主动技能(attack / buff)的 id: 学了这个技能, 那个技能就能在普攻的一段后面直接接出来, 取消普攻的动作
+##              (见 SkillBook.is_forced / Player)。被强制的技能要写进 requires(至少 1 级), 一个技能只能有一个强制
+##   max_rank   只能是 1。它自己放不出来: 不能放上技能栏, 不能配指令
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 技能类型(SkillDef.Type 的顺序): 配置里的写法 / 界面上的叫法(英文原文, 翻译键; 见 type_name) / 提示框里名字的颜色
-const TYPE_IDS := ["attack", "buff", "passive"]
-const TYPE_NAMES := ["Active Attack", "Active Buff", "Passive"]
-const TYPE_COLORS := [Color("ffb347"), Color("8ee6a0"), Color("8ecbff")]
+const TYPE_IDS := ["attack", "buff", "passive", "force"]
+const TYPE_NAMES := ["Active Attack", "Active Buff", "Passive", "Force Cancel"]
+const TYPE_COLORS := [Color("ffb347"), Color("8ee6a0"), Color("8ecbff"), Color("f6d96b")]
 const PATH := "res://data/skills.json"
 const ICON_DIR := "res://assets/icons/skills"
 ## 技能树窗口最多几列 x 几行(界面按它留位置; 配置里的 pos 不能超出)
@@ -78,7 +84,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "fx", "command"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "fx", "armor", "command"]
 const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun"]
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge", "cancel_from"]
@@ -158,6 +164,13 @@ static func _whole(v, where: String, min_value: int) -> int:
 	_fail("%s 要是一个 >= %d 的整数: '%s'" % [where, min_value, str(v)])
 	return min_value
 
+## v 是不是 true / false; 别的就记一条错误并返回 false
+static func _flag(v, where: String) -> bool:
+	if v is bool:
+		return v
+	_fail("%s 只能是 true / false: '%s'" % [where, str(v)])
+	return false
+
 ## 一个 value(按等级变化的数值): 数, 或者 [base, step]。strictly = true 时每一级的值都要 > 0, 否则只要 >= min_value
 static func _scaled(v, where: String, max_rank: int, min_value: float, strictly := false) -> SkillDef.Scaled:
 	var s := SkillDef.Scaled.new()
@@ -222,6 +235,7 @@ static func _parse(data: Dictionary) -> void:
 	_check_links()
 	_check_commands()
 	_check_special_costs()
+	_check_force()
 	# 整棵树要有一个 1 级、没有前置的技能, 不然一开始什么都学不了
 	var root := false
 	for id in _skills:
@@ -260,6 +274,8 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			# 被动技能放不出来, 指令对它没有意义(别的主动技能字段写在被动上只是不用, 不报)
 			if raw.has("command"):
 				_fail("%s: 被动技能放不出来, 不能配指令 command" % where)
+		SkillDef.Type.FORCE:
+			keys += ["skill"]
 	_check_keys(raw, keys, where)
 
 	def.desc = str(raw.get("desc", ""))
@@ -267,6 +283,9 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	if not ResourceLoader.exists(def.icon):
 		_fail("%s: 图标不存在: '%s'" % [where, def.icon])
 	def.max_rank = _whole(raw.get("max_rank", 1), "%s 的 max_rank" % where, 1)
+	if def.type == SkillDef.Type.FORCE and def.max_rank != 1:
+		_fail("%s: 强制技能只有 1 级(max_rank 只能是 1): '%s'" % [where, str(raw.get("max_rank"))])
+		def.max_rank = 1
 	def.req_level = _whole(raw.get("req_level", 1), "%s 的 req_level" % where, 1)
 	def.req_sp = _scaled(raw.get("req_sp", 0), "%s 的 req_sp" % where, def.max_rank, 0.0)
 	_parse_requires(raw.get("requires", []), def, where)
@@ -280,6 +299,8 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			_parse_buff(raw, def, where)
 		SkillDef.Type.PASSIVE:
 			def.stats = _parse_stats(raw.get("stats", {}), def.max_rank, where)
+		SkillDef.Type.FORCE:
+			_parse_force(raw, def, where)
 	return def
 
 static func _parse_requires(v, def: SkillDef, where: String) -> void:
@@ -306,11 +327,12 @@ static func _parse_pos(v, def: SkillDef, where: String) -> void:
 	if def.pos.x >= TREE_COLS or def.pos.y >= TREE_ROWS:
 		_fail("%s 的 pos %s 超出了技能树窗口(%d 列 x %d 行)" % [where, str(def.pos), TREE_COLS, TREE_ROWS])
 
-## 主动技能共有的: 耗蓝、冷却、施放动作、特效、指令
+## 主动技能共有的: 耗蓝、冷却、施放动作、特效、霸体、指令
 static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames: SpriteFrames) -> void:
 	def.mp = _scaled(raw.get("mp", 0), "%s 的 mp" % where, def.max_rank, 0.0)
 	def.special = _scaled(raw.get("special", 0), "%s 的 special" % where, def.max_rank, 0.0)
 	def.cooldown = _number(raw.get("cooldown", 0.0), "%s 的 cooldown" % where, 0.0)
+	def.super_armor = _flag(raw.get("armor", false), "%s 的 armor" % where)
 	var cast = raw.get("cast", {})
 	if not (cast is Dictionary):
 		_fail("%s 的 cast 不是一个对象: '%s'" % [where, str(cast)])
@@ -334,6 +356,15 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 	def.fx_size = _number(fx.get("size", 1.0), "%s 的 fx.size" % where, -INF)
 	_positive(def.fx_size, "%s 的 fx.size" % where)
 	_parse_command(raw.get("command", null), def, where)
+
+## 强制技能: 强制哪个技能。它自己放不出来, 所以不能配指令。
+## 指向的技能存不存在、是不是主动技能、有没有写进前置, 等全部读完再看(_check_force)
+static func _parse_force(raw: Dictionary, def: SkillDef, where: String) -> void:
+	def.force_skill = str(raw.get("skill", ""))
+	if def.force_skill == "":
+		_fail("%s: 强制技能要有 skill(被强制的技能的 id)" % where)
+	if raw.has("command"):
+		_fail("%s: 强制技能自己放不出来, 不能配指令 command" % where)
 
 # ---------------------------------------------------------------- 指令 / 基本攻击
 ## 指令的规则(commands 段, 可以不写): window = 相邻两步最多隔几秒
@@ -501,11 +532,7 @@ static func _default_step(anim: String) -> AttackDef:
 	return a
 
 static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void:
-	var magic = raw.get("magic", false)
-	if magic is bool:
-		def.magic = magic
-	else:
-		_fail("%s 的 magic 只能是 true / false: '%s'" % [where, str(magic)])
+	def.magic = _flag(raw.get("magic", false), "%s 的 magic" % where)
 	def.lunge = _number(raw.get("lunge", 0.0), "%s 的 lunge" % where, 0.0)
 	var hits = raw.get("hits", [])
 	if not (hits is Array):
@@ -579,8 +606,43 @@ static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 		def.heal = _scaled(raw.get("heal"), "%s 的 heal" % where, def.max_rank, 0.0)
 	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()):
 		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)或者 heal(回血), 至少要一样" % where)
-	if not def.stats.is_empty():
+	if def.stats.is_empty():
+		if def.heals and def.super_armor:
+			# 霸体跟着增益的持续时间: 只回血的增益没有时间, 没得跟
+			_fail("%s: 带 armor(霸体)的增益要有 stats 和 time(霸体跟着增益的持续时间)" % where)
+			def.super_armor = false
+	else:
 		def.buff_time = _scaled(raw.get("time", 0), "%s 的 time" % where, def.max_rank, 0.0, true)
+
+## 读完之后检查强制技能: 指向的技能要存在、是主动技能, 而且写进了自己的前置(至少 1 级); 一个技能只能有一个强制
+static func _check_force() -> void:
+	var seen := {}
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		if def.type != SkillDef.Type.FORCE:
+			continue
+		if def.force_skill == "":
+			continue   # 没有 skill 上面已经报过
+		var target: SkillDef = _skills.get(def.force_skill)
+		if target == null:
+			_fail("技能 '%s': 要强制的技能 '%s' 不存在" % [id, def.force_skill])
+			continue
+		if target.type != SkillDef.Type.ATTACK and target.type != SkillDef.Type.BUFF:
+			_fail("技能 '%s': 只能强制主动技能, '%s' 不是" % [id, target.id])
+			continue
+		if not _requires_at_least(def, target.id, 1):
+			_fail("技能 '%s': 强制技能要把 '%s' 写进 requires(至少 1 级)" % [id, target.id])
+		if seen.has(target.id):
+			_fail("技能 '%s' 和技能 '%s' 强制的是同一个技能 '%s'" % [seen[target.id], id, target.id])
+		else:
+			seen[target.id] = id
+
+## def 的前置里有没有把 skill_id 学到至少 rank 级
+static func _requires_at_least(def: SkillDef, skill_id: String, rank: int) -> bool:
+	for r in def.requires:
+		if str(r["id"]) == skill_id and int(r["rank"]) >= rank:
+			return true
+	return false
 
 ## 前置关系都读完之后: 引用的技能要存在、不能是自己、等级要求不能倒挂、不能绕成一圈
 static func _check_links() -> void:
@@ -635,6 +697,15 @@ static func skill(id: String) -> SkillDef:
 static func has(id: String) -> bool:
 	ensure_loaded()
 	return _skills.has(id)
+
+## 强制 id 这个技能的那个技能(类型是 force、skill 指向它的); 没有返回 null
+static func force_of(id: String) -> SkillDef:
+	ensure_loaded()
+	for other in _skills:
+		var def: SkillDef = _skills[other]
+		if def.type == SkillDef.Type.FORCE and def.force_skill == id:
+			return def
+	return null
 
 ## 全部技能的 id(配置里的顺序)
 static func ids() -> Array:
@@ -740,6 +811,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0) -> AttackDef:
 		a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
 		a.skill = def.id
 		a.magic = def.magic
+		a.super_armor = def.super_armor
 		a.fx_color = def.fx_color
 		a.fx_size = def.fx_size
 		segments.append(a)

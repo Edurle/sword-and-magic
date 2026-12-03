@@ -8,6 +8,7 @@ extends Node2D
 ##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于攻击判定, 碰撞逻辑不关心具体来源
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
+##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
 ##
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击。
 
@@ -24,6 +25,10 @@ const KNOCKBACK_DECAY := 1400.0
 ## 贴到障碍边缘时留的缝隙, 避免浮点误差导致一直处于"重叠"状态
 const CONTACT_GAP := 0.5
 const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
+## 霸体的颜色: 身上泛的黄光、挨打时闪的黄
+const ARMOR_COLOR := Color(1.0, 0.84, 0.36)
+## 霸体的黄光常驻有多亮(在它上下呼吸, 见 _process)
+const ARMOR_GLOW := 0.2
 
 @export var team: Team = Team.MONSTER
 @export var display_name := "Entity"
@@ -51,6 +56,8 @@ var attack_speed := 1.0
 ## 画面(Visual)放大几倍 / 染成什么颜色: 进场景树和重生的时候套上去。怪物的配置里可以改(见 Monster.apply_def)
 var visual_scale := 1.0
 var tint := Color.WHITE
+## 一直霸体(怪物表的 armor, 见 Monster.apply_def)。出招时的霸体在 AttackDef.super_armor, 人物的增益也能给(见 Player.has_super_armor)
+var super_armor := false
 
 @onready var visual: Node2D = $Visual
 @onready var anim: AnimatedSprite2D = $Visual/Anim
@@ -81,6 +88,8 @@ var input_locked := false
 var _active_hitbox: Hitbox = null
 var _flash := 0.0
 var _flash_mat: ShaderMaterial
+## 霸体的黄光亮了多久了(秒); 0 = 现在没有亮着
+var _glow_time := 0.0
 var arena: Arena = null
 var battle: BattleSpace = null
 
@@ -129,12 +138,24 @@ func _process(delta: float) -> void:
 	if _flash > 0.0 and hitstop <= 0.0:
 		_flash = move_toward(_flash, 0.0, delta * 5.0)
 		_flash_mat.set_shader_parameter("flash", _flash)
+	# 霸体的黄光: 呼吸似的一明一暗。没有霸体了 / 死了就灭掉
+	if has_super_armor() and not is_dead():
+		_glow_time += delta
+		_flash_mat.set_shader_parameter("glow", ARMOR_GLOW + 0.07 * sin(_glow_time * 5.0))
+	elif _glow_time != 0.0:
+		_glow_time = 0.0
+		_flash_mat.set_shader_parameter("glow", 0.0)
 
 func is_airborne() -> bool:
 	return height > 0.0 or vz != 0.0
 
 func is_dead() -> bool:
 	return state == State.DEAD
+
+## 现在是不是霸体: 一直霸体的(怪物表的 armor), 或者正在出一招带霸体的攻击 / 技能(AttackDef.super_armor)。
+## 人物的增益也能给霸体, Player 在这上面加。霸体 = 挨打照样掉血, 但动作不停(见 take_hit)
+func has_super_armor() -> bool:
+	return super_armor or (state == State.ATTACK and attack_def != null and attack_def.super_armor)
 
 # ---------------------------------------------------------------- 状态
 func _tick_state(delta: float) -> void:
@@ -220,13 +241,16 @@ func cancel_attack() -> void:
 	_segments.clear()
 	_next_segment = 0
 
-## 连击: 现在的攻击立刻作废(判定框、还没生效的判定段都不要了), 同一帧接着打 def。
-## start_attack 在攻击状态里不放行, 所以接下一段要走这里
+## 强制取消: 现在的攻击立刻作废(判定框、还没生效的判定段都不要了), 同一帧接着打 def。
+## 连击里接下一段、普攻里强制接技能都走这里: start_attack 在攻击状态里不放行, 所以先把状态拨回站立
 func chain_attack(def: AttackDef) -> void:
 	cancel_attack()
 	# start_attack 只在站着 / 跑动 / 跳跃的时候放行; 它马上就把状态换成攻击, 中间不会画出站立的那一帧
 	state = State.IDLE
 	start_attack(def)
+	# 同一个动画接着播同一个动画时 play 不会从头播(普攻和技能多半都用 attack): 这里统一从头播
+	anim.stop()
+	anim.play(attack_def.anim)
 
 func _tick_attack(delta: float) -> void:
 	attack_time += delta
@@ -264,13 +288,20 @@ func damage_taken(hitbox: Hitbox) -> int:
 	var guard := magic_defense if hitbox.def.magic else defense
 	return maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
 
-## 被打中一下。返回实际掉了多少 HP
+## 被打中一下。返回实际掉了多少 HP。
+## 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常; 闪的是黄色
 func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
 	if state == State.DEAD:
 		return 0
 	var def := hitbox.def
 	var damage := damage_taken(hitbox)
 	hp -= damage
+	if has_super_armor():
+		_flash_hit(ARMOR_COLOR)
+		hit_taken.emit(self, attacker, hitbox)
+		if hp <= 0:
+			die()
+		return damage
 	apply_hitstop(def.hitstop)
 	var dir := signf(global_position.x - attacker.global_position.x)
 	if dir == 0.0:
@@ -284,12 +315,17 @@ func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
 		cancel_attack()
 	hurt_timer = def.stun
 	_enter_state(State.HURT)
-	_flash = 1.0
-	_flash_mat.set_shader_parameter("flash", 1.0)
+	_flash_hit(Color.WHITE)
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:
 		die()
 	return damage
+
+## 挨了一下: 闪成 color(平时白, 霸体黄), 之后慢慢退掉(见 _process)
+func _flash_hit(color: Color) -> void:
+	_flash = 1.0
+	_flash_mat.set_shader_parameter("flash", 1.0)
+	_flash_mat.set_shader_parameter("flash_color", color)
 
 ## 死亡: 进入 DEAD 状态并发 died(怪物的掉落在 Monster.die 里掷)。已经死了就什么都不做, died 只发一次
 func die() -> void:
@@ -318,6 +354,7 @@ func reset(pos: Vector2) -> void:
 	hurt_timer = 0.0
 	_flash = 0.0
 	_flash_mat.set_shader_parameter("flash", 0.0)
+	_flash_mat.set_shader_parameter("flash_color", Color.WHITE)
 	_apply_look()
 	cancel_attack()
 	anim.play()

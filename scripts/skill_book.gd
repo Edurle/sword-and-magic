@@ -7,6 +7,7 @@ extends RefCounted
 ##   - 学技能花 SP: 人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
 ##   - 只能退最后一级, 返还那一级的 SP; 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
 ##   - 技能栏只放主动技能, 一个技能只能放一格(挪到另一格 = 移过去)
+##   - 强制(type 是 force 的技能)和被动一样: 学了就生效, 不能放上技能栏
 ##   - 任何改动都发 changed
 
 signal changed
@@ -62,6 +63,15 @@ func requirements_met(id: String) -> bool:
 		if rank(str(r["id"])) < int(r["rank"]):
 			return false
 	return true
+
+## 这个技能学了强制没有: 学了强制它的那个技能(类型是 force 的) -> 普攻的一段后面可以直接接出它(见 Player)。
+## 没有强制技能的技能永远是 false
+func is_forced(id: String) -> bool:
+	for other in ranks:
+		var def := SkillDB.skill(other)
+		if def != null and def.type == SkillDef.Type.FORCE and def.force_skill == id:
+			return true
+	return false
 
 # ---------------------------------------------------------------- 学 / 退
 ## 现在能不能学这个技能的一级: 空串 = 能, 否则是原因(界面和飘字用, 已按当前语言翻译)。level = 人物等级
@@ -131,7 +141,8 @@ func set_slot(index: int, id: String) -> bool:
 		return false
 	if id != "":
 		var def := SkillDB.skill(id)
-		if def == null or def.type == SkillDef.Type.PASSIVE:
+		# 被动和强制放不出来, 不能放上技能栏
+		if def == null or (def.type != SkillDef.Type.ATTACK and def.type != SkillDef.Type.BUFF):
 			return false
 	var from := slot_of(id)
 	if hotbar[index] == id and (id == "" or from == index):

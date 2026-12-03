@@ -67,6 +67,7 @@
 			"mp": 15,
 			"cooldown": 20.0,
 			"cast": { "anim": "attack", "duration": 0.4 },
+			"armor": true,
 			"time": [10, 1],
 			"stats": { "atk": [15, 5] },
 			"fx": { "color": "#ffd96a", "size": 1.0 }
@@ -209,6 +210,7 @@
 			"mp": [16, 1],
 			"cooldown": 9.0,
 			"cast": { "anim": "attack", "duration": 0.55 },
+			"armor": true,
 			"command": "↓+jump",
 			"hits": [
 				{ "from": 0.20, "to": 0.32, "box": [-78, 0, 196, 84], "damage": [34, 6], "knockback": 420, "hitstop": 0.08, "stun": 0.4 }
@@ -291,6 +293,18 @@
 					{ "from": 0.16, "to": 0.3, "box": [4, 0, 120, 124], "damage": [110, 14], "knockback": 360, "stun": 0.5 }
 				],
 				"fx": { "color": "#7cf2d8", "size": 1.6 }
-			}
+			},
+		{
+			"id": "force_shockwave",
+			"name": "Force - Shockwave",
+			"type": "force",
+			"desc": "Lets Shockwave cut straight out of any basic attack hit.",
+			"max_rank": 1,
+			"req_level": 10,
+			"req_sp": 15,
+			"requires": [{ "id": "shockwave", "rank": 3 }],
+			"skill": "shockwave",
+			"pos": [1, 3]
+		}
 		]
 	}

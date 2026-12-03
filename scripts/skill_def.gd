@@ -3,7 +3,8 @@ extends RefCounted
 ## 一个技能的定义(只读), 来自配置 data/skills.json(格式见 SkillDB)。
 ## 只放数据: 学 / 退 / 技能栏的规则在 SkillBook 里; 按技能等级算出来的攻击数据 / 增益 / 被动属性由 SkillDB 拼。
 
-enum Type { ATTACK, BUFF, PASSIVE }
+## 主动攻击 / 主动增益 / 被动 / 强制(学了它, skill 指向的那个技能就能取消普攻, 见 SkillBook.is_forced)
+enum Type { ATTACK, BUFF, PASSIVE, FORCE }
 
 ## 按技能等级线性变化的数值: rank 级的值 = base + step x (rank - 1)。
 ## 配置里写一个数(每级都一样)或者 [base, step]
@@ -45,6 +46,8 @@ var cooldown := 0.0
 ## 施放动作: 用哪个动画, 整个动作多长(秒)
 var anim := "attack"
 var duration := 0.4
+## 带不带霸体(配置里的 armor): 攻击技能是施放期间霸体, 增益是增益生效期间霸体
+var super_armor := false
 ## 指令(搓招): 配置里写的原文, 比如 "↓→+attack"; "" = 这个技能没有指令
 var command := ""
 ## 指令拆开: 依次点按的方向(move_left / move_up / move_right / move_down)和最后按的键(attack / jump / skill_N)
@@ -54,6 +57,10 @@ var command_key := ""
 ## 这个技能有没有配指令
 func has_command() -> bool:
 	return command_key != ""
+
+# ---------------------------------------------------------------- 强制
+## 强制技能(type 是 force)强制的那个技能的 id; 别的类型是 ""
+var force_skill := ""
 
 # ---------------------------------------------------------------- 攻击技能
 ## 这个技能是不是魔法伤害: 伤害的百分比是魔法攻击力的(跟着智力), 目标按魔法防御力减免; 不然是物理的(攻击力 / 防御力)

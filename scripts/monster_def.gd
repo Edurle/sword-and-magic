@@ -16,6 +16,9 @@ var cost := 1
 ## 生命条分几层(>= 1): 生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉(见 Monster.hp_row_fill)
 var hp_bars := 1
 var move_speed := 0.0
+## 一直霸体(配置里的 armor): 被打中不掉动作、不硬直、不击退、不击飞, 照样掉血(见 Entity.has_super_armor)。
+## 只在出招的时候霸体写在 attack 里(AttackDef.super_armor)
+var super_armor := false
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
 var footprint := Vector2(24, 12)
 ## 攻击; null = 这种怪不会攻击

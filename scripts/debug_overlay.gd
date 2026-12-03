@@ -1,6 +1,6 @@
 extends Node2D
 ## 调试绘制(F1 开关):
-##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定)   红色矩形 = 生效中的攻击判定框
+##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定)   红色矩形 = 生效中的攻击判定框   黄色粗框(套在包围盒外面) = 霸体
 ##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
 ##   灰色 "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中
@@ -37,6 +37,9 @@ func _draw() -> void:
 		# 包围盒
 		draw_rect(e.bounds, Color(color, 0.10), true)
 		draw_rect(e.bounds, color, false, 1.5)
+		# 霸体: 包围盒外面再套一圈黄框
+		if e.has_super_armor():
+			draw_rect(e.bounds.grow(4.0), Entity.ARMOR_COLOR, false, 2.0)
 		# 脚底占地区域 + 脚底落点
 		draw_rect(e.footprint_at(e.global_position), Color(1, 1, 1, 0.85), false, 1.0)
 		var foot := e.global_position

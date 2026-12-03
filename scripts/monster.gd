@@ -59,6 +59,7 @@ func apply_def(p_def: MonsterDef) -> void:
 	move_speed = def.move_speed
 	footprint = def.footprint
 	attack = def.attack.duplicate() if def.attack != null else null
+	super_armor = def.super_armor
 	attack_range = def.attack_range
 	aggro_range = def.aggro_range
 	attack_cooldown = def.attack_cooldown

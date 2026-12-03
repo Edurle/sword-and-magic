@@ -12,6 +12,8 @@ extends Entity
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
 ## 指令(搓招): 依次点按方向键、再按攻击 / 跳跃 / 技能栏的键, 放出配了这条指令的技能(不用放上技能栏, 见 _try_command)。
+## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了学了强制的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
+## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced)。
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
 signal item_used(def: ItemDef, restored: int)
@@ -85,7 +87,7 @@ var _special_decay_after := 0.0
 var _special_decay_per_second := 0.0
 ## 上一次涨是什么时候(游戏时间, 秒): 衰减从这以后开始算
 var _special_gained_at := -INF
-## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字}
+## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字, "armor": 带不带霸体}
 var _buffs: Dictionary = {}
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击
 var _basic_base: Array[AttackDef] = []
@@ -101,6 +103,8 @@ var _combo_live := false
 var _combo_ended_at := -INF
 ## 攻击键按下了、还没用掉(连击的缓冲)
 var _attack_queued := false
+## 普攻的一段里按下了学了强制的技能(技能栏的键 / 指令), 还没用掉: 这一段到了 cancel_from 强制取消普攻、放它; null = 没有
+var _queued_skill: SkillDef = null
 ## 最近点按的方向键(指令用): [{"dir": 动作名, "time": 按下的时刻}]
 var _dir_presses: Array[Dictionary] = []
 
@@ -144,12 +148,7 @@ func _physics_process(delta: float) -> void:
 	_queue_inputs()
 	super(delta)
 	_attack_over()
-	if _attack_queued:
-		if state == State.ATTACK:
-			_tick_combo()
-		elif input_locked or _combo_step < 0:
-			# 用不掉了。连击的一段正好在这一帧播完的那种留到下一帧, 接着打下一段
-			_attack_queued = false
+	_use_queued()
 	_update_pick_target()
 	_tick_buffs(delta)
 	if not is_dead() and mp < float(max_mp):
@@ -278,7 +277,8 @@ func _on_equip_refused(def: ItemDef) -> void:
 
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。
-## 空格子 / 被动 / 没学时什么都不发生; 能不能放、放出去之后的事和指令共用 _cast_skill
+## 空格子 / 被动 / 没学时什么都不发生; 能不能放、放出去之后的事和指令共用 _cast_skill。
+## 它是"现在放": 攻击动作里照样拒绝。普攻里强制接技能只走按键的缓冲(_queue_inputs / _use_queued)
 func try_cast(index: int) -> bool:
 	if is_dead() or input_locked:
 		return false
@@ -290,9 +290,11 @@ func try_cast(index: int) -> bool:
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
 ## 现在动不了手(攻击或受击动作里、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
+## force = 强制取消: 普攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 普攻剩下的动作作废、同一帧换成技能(见 _use_queued)
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益
-func _cast_skill(def: SkillDef) -> bool:
-	if state == State.ATTACK or state == State.HURT or is_airborne():
+func _cast_skill(def: SkillDef, force := false) -> bool:
+	var canceling := force and _in_basic_step() and skills.is_forced(def.id)
+	if state == State.HURT or is_dead() or is_airborne() or (state == State.ATTACK and not canceling):
 		return false
 	if skills.cooldown_left(def.id) > 0.0:
 		return false
@@ -310,12 +312,21 @@ func _cast_skill(def: SkillDef) -> bool:
 	spend_special(float(special_cost))
 	skills.start_cooldown(def)
 	_combo_step = -1
-	var healed := 0
+	_attack_queued = false
+	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
-		start_attack(SkillDB.attack(def, rank, skill_damage_scale()))
+		motion = SkillDB.attack(def, rank, skill_damage_scale())
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)
-		start_attack(AttackDef.make({"anim": def.anim, "duration": def.duration, "active_from": 0.0, "active_to": 0.0}))
+		motion = AttackDef.make({"anim": def.anim, "duration": def.duration, "active_from": 0.0, "active_to": 0.0})
+	if canceling:
+		# 强制: 普攻剩下的动作不要了(按着的左右方向决定技能朝哪边), 这一帧就换成技能的动作
+		_face_input()
+		chain_attack(motion)
+	else:
+		start_attack(motion)
+	var healed := 0
+	if def.type != SkillDef.Type.ATTACK:
 		healed = _apply_buff(def, rank)
 	skill_cast.emit(def, rank, healed)
 	gain_special(float(_special_gain.get("cast", 0.0)))
@@ -325,6 +336,15 @@ func _cast_skill(def: SkillDef) -> bool:
 ## 这个角色有没有特殊能力
 func has_special() -> bool:
 	return max_special > 0.0
+
+## 这个角色现在是不是霸体: 出着带霸体的技能(Entity 那边算), 或者身上挂着带霸体的增益(配置里的 armor)
+func has_super_armor() -> bool:
+	if super():
+		return true
+	for b in _buffs.values():
+		if b["armor"]:
+			return true
+	return false
 
 ## 特殊能力条填了几成: 0.0 ~ 1.0; 没有特殊能力的角色是 0
 func special_ratio() -> float:
@@ -377,7 +397,7 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 	if float(b["time"]) > 0.0:
 		_buffs[def.id] = {
 			"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"],
-			"icon": def.icon, "name": def.display_name,
+			"icon": def.icon, "name": def.display_name, "armor": def.super_armor,
 		}
 	_refresh_stats()
 	return restored
@@ -401,10 +421,12 @@ func buffs() -> Dictionary:
 	return _buffs
 
 # ---------------------------------------------------------------- 普通攻击连击 / 指令
-## 每帧开头: 记下刚按下的方向键(指令用)和攻击键(连击的缓冲)。锁输入 / 死了的时候什么都不记, 缓冲着的也扔掉
+## 每帧开头: 记下刚按下的方向键(指令用)、攻击键(连击的缓冲)和普攻的一段里按下的技能键(强制取消的缓冲)。
+## 锁输入 / 死了的时候什么都不记, 缓冲着的也扔掉
 func _queue_inputs() -> void:
 	if input_locked or is_dead():
 		_attack_queued = false
+		_queued_skill = null
 		return
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
@@ -413,8 +435,67 @@ func _queue_inputs() -> void:
 	var limit := _now() - SkillDB.command_window()
 	while not _dir_presses.is_empty() and float(_dir_presses[0]["time"]) < limit:
 		_dir_presses.pop_front()
+	if _in_basic_step():
+		# 普攻的一段里: 技能栏的键 / 跳跃键对上了学了强制的技能(那一格 / 指令)就缓冲它, 到了 cancel_from 强制取消普攻
+		for i in SkillBook.SLOT_COUNT:
+			if Input.is_action_just_pressed("skill_%d" % (i + 1)):
+				_queue_skill("skill_%d" % (i + 1), i)
+		if Input.is_action_just_pressed("jump"):
+			_queue_skill("jump")
 	if Input.is_action_just_pressed("attack"):
-		_attack_queued = true
+		# 普攻的一段里, 攻击键对上了学了强制的技能的指令 -> 缓冲那个技能; 不然(一直是这样)缓冲成连击
+		if not (_in_basic_step() and _queue_skill("attack")):
+			_attack_queued = true
+			_queued_skill = null
+
+## 现在是不是地面连击的一段还在播(技能的动作、空中攻击不算): 这一段里缓冲的按键到了 cancel_from 才接
+func _in_basic_step() -> bool:
+	return state == State.ATTACK and _combo_step >= 0
+
+## 普攻的一段里按下了按键 button(技能栏第 slot 格 / jump / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
+## 是学了强制的技能、现在又放得出来(冷却好了、MP 和特殊能力够)就缓冲它, 替换掉之前缓冲的按键(最近的按下优先)。
+## 返回有没有缓冲; 没有的话这个键照它原本的功能来
+func _queue_skill(button: String, slot := -1) -> bool:
+	var def := _command_skill(button)
+	if def == null and slot >= 0:
+		var id := skills.slot_skill(slot)
+		def = SkillDB.skill(id) if id != "" and skills.is_learned(id) else null
+	if def == null or not skills.is_forced(def.id) or not _is_ready(def):
+		return false
+	_attack_queued = false
+	_queued_skill = def
+	return true
+
+## 这个技能现在放得出来吗, 只看冷却 / MP / 特殊能力(人物此刻的状态不算)
+func _is_ready(def: SkillDef) -> bool:
+	if skills.cooldown_left(def.id) > 0.0:
+		return false
+	var rank := skills.rank(def.id)
+	return mp >= float(int(def.mp.at(rank))) and special >= float(int(def.special.at(rank)))
+
+## 每帧走完之后用掉缓冲着的按键。普攻的一段里接下一段 / 强制接技能都要等这一段到了 cancel_from(顿帧里攻击计时不走, 缓冲留着)。
+## 离开攻击状态之后: 缓冲的技能马上放出来(这一段先播完了); 缓冲的攻击键看连击还在不在——
+## 受击 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直里按的攻击键也不留给恢复之后)。
+## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
+func _use_queued() -> void:
+	if _queued_skill != null:
+		var skill := _queued_skill
+		if state == State.ATTACK:
+			# 缓冲的技能只在普攻的一段里记, 到了 cancel_from(这一下已经打完了)才接
+			if hitstop <= 0.0 and attack_time >= attack_def.cancel_from:
+				_queued_skill = null
+				_cast_skill(skill, true)
+		else:
+			_queued_skill = null
+			if state != State.HURT and not is_dead() and not input_locked:
+				_cast_skill(skill)
+		return
+	if _attack_queued:
+		if state == State.ATTACK:
+			_tick_combo()
+		elif input_locked or _combo_step < 0:
+			# 用不掉了。连击的一段正好在这一帧播完的那种留到下一帧, 接着打下一段
+			_attack_queued = false
 
 ## 每帧走完之后看一眼连击。一段播完了: 记下时刻, 接下来 combo_hold 秒之内再按攻击键接着打下一段;
 ## 受击 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直里按的攻击键也不留给恢复之后)。
@@ -453,6 +534,7 @@ func _basic_attack() -> void:
 	_start_step(step)
 
 ## 打地面连击的第 step 段。接在上一段后面时上一段还没播完(Entity.start_attack 在攻击状态里不放行), 走 chain_attack
+## (动画从头播也在那边)
 func _start_step(step: int) -> void:
 	_face_input()
 	_combo_step = step
@@ -461,11 +543,8 @@ func _start_step(step: int) -> void:
 		chain_attack(basic_combo[step])
 	else:
 		start_attack(basic_combo[step])
-	# 同一个动画接着播同一个动画时 play 不会从头播, 这里统一从头播
-	anim.stop()
-	anim.play(attack_def.anim)
 
-## 按着的左右方向转身: 连击的下一段可以换个方向打(和 DNF 一样)
+## 按着的左右方向转身: 连击的下一段 / 强制接出的技能可以换个方向打(和 DNF 一样)
 func _face_input() -> void:
 	var x := Input.get_axis("move_left", "move_right")
 	if x != 0.0:
@@ -484,17 +563,22 @@ func _use_button(button: String, slot := -1) -> void:
 		_:
 			try_cast(slot)
 
-## button 是不是一条指令的最后一键: 在学了、配了指令的主动技能里找对得上的(最近的几下方向和它的箭头一致,
-## 而且每一步都在 window 秒内接上; 几个都对得上取最长的), 有就放那个技能。返回放没放出来
+## button 是不是一条指令的最后一键: 是就放那个技能。返回放没放出来
 func _try_command(button: String) -> bool:
+	var best := _command_skill(button)
+	return best != null and _cast_skill(best)
+
+## 对得上 button 的指令的那个技能: 在学了、配了指令的主动技能里找(最近的几下方向和它的箭头一致,
+## 而且每一步都在 window 秒内接上; 几个都对得上取最长的)。没有返回 null
+func _command_skill(button: String) -> SkillDef:
 	var best: SkillDef = null
 	for id in skills.ranks:
 		var def := SkillDB.skill(id)
-		if def == null or def.type == SkillDef.Type.PASSIVE or def.command_key != button:
+		if def == null or def.type == SkillDef.Type.PASSIVE or def.type == SkillDef.Type.FORCE or def.command_key != button:
 			continue
 		if _command_matches(def) and (best == null or def.command_dirs.size() > best.command_dirs.size()):
 			best = def
-	return best != null and _cast_skill(best)
+	return best
 
 ## 最近点按的方向正好是 def 的指令: 数量、顺序都要对上, 相邻两步(最后一步到按键也算)都不超过 window 秒。
 ## 按住不放不算: 只看按下那一刻
@@ -517,11 +601,12 @@ func _command_matches(def: SkillDef) -> bool:
 static func _now() -> float:
 	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
 
-## 重生: 连击、缓冲着的按键和指令的方向记录一并清掉, 特殊能力条也空了
+## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)和指令的方向记录一并清掉, 特殊能力条也空了
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
 	_attack_queued = false
+	_queued_skill = null
 	_dir_presses.clear()
 	special = 0.0
 	super(pos)

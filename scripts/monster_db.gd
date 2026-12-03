@@ -14,6 +14,7 @@ extends RefCounted
 ##   hp_bars          可选: 生命条分几层(>= 1 的整数), 不写是 1。生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉
 ##                    (画法见 MonsterTag / HUD 的大血条, 每一层填了多少见 Monster.hp_row_fill)
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
+##   armor            可选, true = 一直霸体: 被打中照样掉血, 但动作不停(不硬直、不击退、不击飞, 见 Entity.has_super_armor)。不写是 false
 ##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [24, 12]
 ##   attack           可选, 不写 = 这种怪不会攻击:
 ##       anim             可选: 用哪个动画, 不写是 attack(场景里要有它, 还有 idle / move)
@@ -22,6 +23,7 @@ extends RefCounted
 ##       box              判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 和技能的判定框一个意思(见 AttackDef.box)
 ##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
 ##       knockback / launch / hitstop / stun / lunge   可选(>= 0), 不写取 AttackDef 的默认值
+##       armor            可选, true = 出这一招的时候霸体(挥到一半挨打不丢动作); 不写是 false
 ##   attack_range     可选: 与玩家同格且横向距离小于它时出手, 不写是 60
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 420
 ##   attack_cooldown  可选: 两次攻击之间的间隔(秒, >= 0), 不写是 1.2
@@ -35,9 +37,9 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "hp", "cost", "hp_bars", "move_speed", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "scale", "tint", "drop_table", "exp_table"]
+const KEYS := ["id", "name", "scene", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "scale", "tint", "drop_table", "exp_table"]
 ## attack 里可以写的字段(怪物的攻击只有一段判定, 技能用的多段 / 特效那些不开放)
-const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge"]
+const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge", "armor"]
 ## 场景里要有的两个动画(站 / 走); 攻击用的动画看 attack.anim
 const IDLE_ANIM := "idle"
 const MOVE_ANIM := "move"
@@ -101,6 +103,13 @@ static func _whole(v, where: String, min_value: int, fallback: int) -> int:
 static func _positive(v: float, where: String) -> void:
 	if v <= 0.0:
 		_fail("%s 要 > 0: '%s'" % [where, _pretty(v)])
+
+## v 是不是 true / false; 别的就记一条错误并返回 false
+static func _flag(v, where: String) -> bool:
+	if v is bool:
+		return v
+	_fail("%s 只能是 true / false: '%s'" % [where, str(v)])
+	return false
 
 ## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
 static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
@@ -172,6 +181,7 @@ static func _parse_monster(raw: Dictionary) -> void:
 		def.cost = 1
 	def.hp_bars = _whole(raw.get("hp_bars", 1), "%s 的 hp_bars" % where, 1, 1)
 	def.move_speed = _number(raw.get("move_speed", 0.0), "%s 的 move_speed" % where, 0.0, 0.0)
+	def.super_armor = _flag(raw.get("armor", false), "%s 的 armor" % where)
 	def.footprint = _size(raw.get("footprint", [DEFAULT_FOOTPRINT.x, DEFAULT_FOOTPRINT.y]), "%s 的 footprint" % where, DEFAULT_FOOTPRINT)
 	if raw.has("attack"):
 		def.attack = _parse_attack(raw["attack"], where)
@@ -230,6 +240,7 @@ static func _parse_attack(v, where: String) -> AttackDef:
 	a.damage = _whole(v.get("damage", a.damage), "%s 的 damage" % label, 0, a.damage)
 	for key in ["knockback", "launch", "hitstop", "stun", "lunge"]:
 		a.set(key, _number(v.get(key, a.get(key)), "%s 的 %s" % [label, key], 0.0, float(a.get(key))))
+	a.super_armor = _flag(v.get("armor", false), "%s 的 armor" % label)
 	return a
 
 ## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move 和攻击用的动画。
