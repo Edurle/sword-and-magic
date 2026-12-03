@@ -8,6 +8,7 @@ extends Node
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
 ## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
+## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
 ## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
@@ -22,7 +23,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 15b / 17b / 17c / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 15b / 17b / 17c / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -102,6 +103,14 @@ func _monster_room(d: Dungeon) -> Vector2i:
 				seen[n] = true
 				queue.append(n)
 	return first
+
+## 单元数最多的普通房间(不是起点 / Boss / 精英 / 奇遇房): 用来拍"房间越大怪越多"。没有普通房间时返回起点房
+func _crowded_room(d: Dungeon) -> Vector2i:
+	var best := d.layout.start_cell
+	for c in d.layout.cells:
+		if d.layout.room(c).kind == RoomDef.Kind.NORMAL and (best == d.layout.start_cell or d.layout.room(c).units() > d.layout.room(best).units()):
+			best = c
+	return best
 
 ## 单房间布局(没有门), 用来拍碰撞规则的场景。
 ## 单房间里起点就是 Boss 房, 一进来就会弹出通关横幅, 这里把它收掉。
@@ -425,6 +434,28 @@ func _run() -> void:
 	battle.debug_draw = false
 	await _step(4)
 	await _shot("11d_minimap_explored")
+	await _drop(main)
+
+	# 11e~11f. 按房间大小刷怪: 最大的地牢里单元数最多的普通房间。房间的怪物值 = 100 x 单元数, 所以大房间里的怪比小房间多得多
+	# (清版 / 调试绘制: 看得出怪都不挤在门的落点上)
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	var largest := WorldDB.dungeon("ancient_ruins")
+	d = await _enter_dungeon(main, largest, _layout(largest))
+	d.jump_to(_crowded_room(d))
+	await _step(70)
+	_pacify(main)
+	# 房间比一屏大: 人物站到房间正中, 镜头缩到正好装下整个房间, 怪一起拍全
+	game.player.global_position = d.room.center
+	d.camera.zoom = Vector2.ONE / float(maxi(d.room.plan.size.x, d.room.plan.size.y))
+	battle.debug_draw = false
+	await _step(4)
+	await _shot("11e_big_room_crowd")
+	battle.debug_draw = true
+	await _step(1)
+	await _shot("11f_big_room_crowd_debug")
+	d.camera.zoom = Vector2.ONE
 	await _drop(main)
 
 	# 14. 切换房间途中: 镜头朝行进方向滑动, 两个房间各占半屏

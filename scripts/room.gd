@@ -12,9 +12,11 @@ extends Node2D
 ## 摆放规则:
 ##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
 ##   - 障碍每块纵深 <= 56, 每个单元最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
-##   - 怪物按地牢的配置来(GameData.DungeonDef): 普通房间刷 monsters 里 from 够深的每种怪各 count 只,
-##     越靠近 Boss 房出场的怪越多; 精英房刷 elites(没配的地牢按普通房间刷); Boss 房刷 boss 和 boss_minions;
-##     奇遇房不刷怪(里面放什么事件以后再做)。哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物
+##   - 怪物按地牢的配置来(GameData.DungeonDef), 刷几只按怪物值算: 房间的怪物值 = 每个单元的怪物值 x 房间的单元数,
+##     从这个房间允许的怪里循环随机取、每次一只, 直到放不下(所以房间越大怪越多, 怪越强只数越少);
+##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房取 elites(没配的地牢按普通房间刷);
+##     Boss 房 = Boss + 用剩下的怪物值取的 boss_minions; 奇遇房不刷怪(里面放什么事件以后再做)。
+##     哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
 
@@ -28,8 +30,10 @@ const FRONT_DEPTH := DungeonLayout.FRONT_DEPTH
 const MAX_OBSTACLES := 2
 ## 障碍 footprint 的纵深上限
 const MAX_BLOCK_DEPTH := 56.0
-## 怪物出生点离每个门的进出落点至少多远
-const SPAWN_CLEARANCE := 170.0
+## 怪物出生点离每个门的进出落点至少多远。房间里的怪多到找不到这样的点时按顺序放宽(最后一档 0 = 不管离门多近)
+const SPAWN_CLEARANCES := [170.0, 150.0, 120.0, 0.0]
+## 怪物出生点之间至少隔多远。落点距离的每一档里再按顺序放宽(最后一档 0 = 可以挨着)
+const SPAWN_GAPS := [64.0, 48.0, 0.0]
 ## 怪物每高一级, 生命 / 攻击各加多少(等级 = DungeonDef.level + 难度加的几级)
 const HP_PER_LEVEL := 0.25
 const DAMAGE_PER_LEVEL := 0.15
@@ -138,15 +142,16 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		world.add_child(ob)
 		blocks.append(fp)
 
-	# 怪物: 按地牢的配置掷出这个房间的组成。普通房 / 精英房看离起点房多深, Boss 房是 Boss + 跟班。没有地牢定义就不刷
+	# 怪物: 按地牢的配置取这个房间的组成, 刷几只看房间的怪物值。普通房 / 精英房看离起点房多深, Boss 房是 Boss + 跟班。
+	# 没有地牢定义就不刷
 	var lineup: Array[String] = []
 	if def != null:
 		if cell == layout.boss_cell:
-			lineup = def.roll_boss_room(rng)
+			lineup = def.roll_boss_room(units(), rng)
 		elif plan != null and plan.kind == RoomDef.Kind.ELITE:
-			lineup = def.roll_elite_room(layout.depth_of(cell), rng)
+			lineup = def.roll_elite_room(layout.depth_of(cell), units(), rng)
 		else:
-			lineup = def.roll_room(layout.depth_of(cell), rng)
+			lineup = def.roll_room(layout.depth_of(cell), units(), rng)
 
 	var placed: Array[Vector2] = []
 	for id in lineup:
@@ -217,16 +222,15 @@ func _pick_rect(rng: RandomNumberGenerator, r: Rect2, sz: Vector2, keep_out: Arr
 	return Rect2()
 
 ## 怪物出生点(脚底位置, 房间局部坐标): 不压障碍, 离每个门的进出落点和别的怪物都有距离。
-## 实在找不到就放宽对落点距离的要求, 再不行就站在房间中央。
+## 房间里的怪多到找不到这样的点时(房间的怪物值大)一步步放宽: 每一档落点距离里先放宽怪物之间的距离, 再放宽离落点的距离,
+## 始终不压障碍; 都不行就站在房间中央
 func _pick_point(rng: RandomNumberGenerator, r: Rect2, foot: Vector2, blocks: Array[Rect2], entries: Array[Vector2], placed: Array[Vector2]) -> Vector2:
-	for attempt in 80:
-		var p := Vector2(rng.randf_range(r.position.x + 60.0, r.end.x - 60.0), rng.randf_range(r.position.y + 24.0, r.end.y - 24.0))
-		if _free_of_blocks(p, foot, blocks) and _far_from(p, entries, SPAWN_CLEARANCE) and _far_from(p, placed, 64.0):
-			return p
-	for attempt in 80:
-		var p := Vector2(rng.randf_range(r.position.x + 60.0, r.end.x - 60.0), rng.randf_range(r.position.y + 24.0, r.end.y - 24.0))
-		if _free_of_blocks(p, foot, blocks):
-			return p
+	for clearance in SPAWN_CLEARANCES:
+		for gap in SPAWN_GAPS:
+			for attempt in 80:
+				var p := Vector2(rng.randf_range(r.position.x + 60.0, r.end.x - 60.0), rng.randf_range(r.position.y + 24.0, r.end.y - 24.0))
+				if _free_of_blocks(p, foot, blocks) and _far_from(p, entries, clearance) and _far_from(p, placed, gap):
+					return p
 	return r.get_center()
 
 func _free_of_blocks(p: Vector2, foot: Vector2, blocks: Array[Rect2]) -> bool:

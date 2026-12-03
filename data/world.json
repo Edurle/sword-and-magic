@@ -18,37 +18,37 @@
 					"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4],
 					"desc": "A narrow path under the dark canopy. Young slimes and the odd ogre.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				},
 				{
 					"id": "thunder_ruins", "name": "Thunder Ruins", "level": 3, "rooms": 9, "at": [80, 4],
 					"desc": "Broken walls in a clearing where the storm never ends.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				},
 				{
 					"id": "poison_marsh", "name": "Poison Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "at": [4, 50],
 					"desc": "Stagnant pools and venomous fumes at the heart of the woods.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				}
 			]
 		},
@@ -64,37 +64,37 @@
 					"id": "tower_base", "name": "Tower Base", "level": 10, "rooms": 9, "at": [-100, 26],
 					"desc": "The first halls of the old tower, just above the cloud line.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				},
 				{
 					"id": "sealed_hall", "name": "Sealed Hall", "level": 13, "rooms": 12, "grid": [9, 7], "at": [0, 56],
 					"desc": "Doors walled up centuries ago. Something still walks behind them.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				},
 				{
 					"id": "tower_summit", "name": "Tower Summit", "level": 16, "rooms": 16, "grid": [10, 8], "at": [100, 26],
 					"desc": "The top of the tower, where the oldest guardian waits.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				}
 			]
 		},
@@ -110,37 +110,37 @@
 					"id": "sunken_crypt", "name": "Sunken Crypt", "level": 20, "rooms": 12, "grid": [9, 7], "at": [-104, 26],
 					"desc": "Half-drowned vaults beneath the marsh.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				},
 				{
 					"id": "witch_lab", "name": "Witch's Laboratory", "level": 23, "rooms": 16, "grid": [10, 8], "at": [0, 56],
 					"desc": "A ruined laboratory, its fires still burning violet.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				},
 				{
 					"id": "ancient_ruins", "name": "Ancient Ruins", "level": 26, "rooms": 25, "grid": [14, 10], "at": [104, 26],
 					"desc": "The oldest stones of the marsh. Nothing here is friendly.",
 					"monsters": [
-						{ "id": "slime", "count": [1, 3] },
-						{ "id": "ogre", "count": [1, 2], "from": 0.35 }
+						{ "id": "slime" },
+						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime", "count": [0, 2] }],
+					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre", "count": [1, 1] }]
+					"elites": [{ "id": "ogre" }]
 				}
 			]
 		}

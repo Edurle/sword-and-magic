@@ -20,16 +20,18 @@ extends RefCounted
 ##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](按单元算, 一个单元 = 一屏;
 ##           不写 8 x 6; 房间占 1 ~ 9 个单元, 所以网格要比房间数大不少),
 ##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明,
-##           monsters 普通房间刷的怪(至少一种), elites 可选, 精英房刷的怪(不写 = 精英房按普通房间刷),
+##           monsters 普通房间允许的怪(至少一种), elites 可选, 精英房允许的怪(不写 = 精英房按普通房间刷),
 ##           elite_rooms / event_rooms 可选, 几个精英房 / 几个奇遇房(不写 0; 两个加起来不能超过 rooms - 2),
-##           boss Boss 房的 Boss, boss_minions 可选, Boss 房里跟着 Boss 的怪:
-##             {"monsters": [{"id": "slime", "count": [1, 3]}, {"id": "ogre", "count": [1, 2], "from": 0.35}],
-##              "elites": [{"id": "ogre", "count": [1, 1]}], "elite_rooms": 1, "event_rooms": 1,
-##              "boss": "ogre_boss", "boss_minions": [{"id": "slime", "count": [0, 2]}]}
-##           id 填怪物表(data/monsters.json, 见 MonsterDB)里的怪物; count 数量: 一个数, 或者 [最少, 最多](不写 1);
-##           from 可选: 离起点房多深(0 ~ 1)才开始出, 不写哪里都出。
-##           普通房间 / 精英房: from 够深的每种怪各掷一次自己的数量; Boss 房: boss 一个 + boss_minions 掷出来的;
-##           奇遇房现在不刷怪(见 GameData.DungeonDef)
+##           boss Boss 房的 Boss, boss_minions 可选, Boss 房里跟着 Boss 的怪,
+##           monster_budget 可选, 每个单元的怪物值(>= 1 的整数, 不写 100):
+##             {"monsters": [{"id": "slime"}, {"id": "ogre", "from": 0.35}],
+##              "elites": [{"id": "ogre"}], "elite_rooms": 1, "event_rooms": 1,
+##              "boss": "ogre_boss", "boss_minions": [{"id": "slime"}]}
+##           id 填怪物表(data/monsters.json, 见 MonsterDB)里的怪物; from 可选: 离起点房多深(0 ~ 1)才开始出, 不写哪里都出。
+##           这里只写"允许哪些怪", 不写数量: 一个房间刷几只按怪物值算(房间的怪物值 = monster_budget x 房间的单元数,
+##           从允许的怪里等概率随机取、每次一只、直到放不下; 怪物自己的怪物值是怪物表里的 cost, 见 GameData.DungeonDef);
+##           同一种怪写两遍, 被取中的机会就是两倍。
+##           Boss 房: boss 一个 + 扣掉 Boss 的怪物值以后取得下的 boss_minions; 奇遇房现在不刷怪
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在 GameData._build_town() 里给它一扇门。
@@ -249,7 +251,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 
 ## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
 static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
-	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monsters", "elites", "elite_rooms", "event_rooms", "boss", "boss_minions"], "地牢 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monster_budget", "monsters", "elites", "elite_rooms", "event_rooms", "boss", "boss_minions"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -261,10 +263,12 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	var level := _whole(raw.get("level", 1), "%s 的 level" % where, 1, 1)
 	var rooms := _whole(raw.get("rooms", 9), "%s 的 rooms" % where, 1, 9)
 	var grid := _whole_pair(raw.get("grid", [DEFAULT_GRID.x, DEFAULT_GRID.y]), "%s 的 grid" % where, 1, DEFAULT_GRID)
+	var default_budget := GameData.DungeonDef.BUDGET_PER_UNIT
 	var d := GameData.DungeonDef.new(id, id, level, rooms, grid)
 	d.display_name = _text(raw, "name", where, id)
 	d.desc = _text(raw, "desc", where, "")
 	d.at = _pair(raw.get("at", [0, 0]), "%s 的 at" % where, Vector2.ZERO)
+	d.monster_budget = _whole(raw.get("monster_budget", default_budget), "%s 的 monster_budget" % where, 1, default_budget)
 	d.monsters = _parse_spawns(raw.get("monsters", []), "%s 的 monsters" % where)
 	if d.monsters.is_empty():
 		_fail("%s 的 monsters 至少要留得下一种怪(不然普通房间里什么都没有)" % where)
@@ -287,8 +291,8 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	_dungeons[id] = d
 	return d
 
-## 地牢里的刷怪配置: [{id, count, from}] -> SpawnDef 的列表。
-## 写坏一条丢一条(没有 id / 怪物表里没有这种怪), 其余的照收; 数量 / 深度写坏的换成能用的
+## 地牢里允许哪些怪的配置: [{id, from}] -> SpawnDef 的列表(刷几只不在这里, 按怪物值算)。
+## 写坏一条丢一条(没有 id / 怪物表里没有这种怪), 其余的照收; 深度写坏的换成能用的
 static func _parse_spawns(v, where: String) -> Array[GameData.SpawnDef]:
 	var result: Array[GameData.SpawnDef] = []
 	if not (v is Array):
@@ -298,7 +302,7 @@ static func _parse_spawns(v, where: String) -> Array[GameData.SpawnDef]:
 		if not (e is Dictionary):
 			_fail("%s 里的一项不是一个对象: %s" % [where, str(e)])
 			continue
-		_check_keys(e, ["id", "count", "from"], "%s 里的一项" % where)
+		_check_keys(e, ["id", "from"], "%s 里的一项" % where)
 		var s := GameData.SpawnDef.new()
 		s.id = str(e.get("id", ""))
 		if s.id == "":
@@ -308,18 +312,6 @@ static func _parse_spawns(v, where: String) -> Array[GameData.SpawnDef]:
 		if not MonsterDB.has(s.id):
 			_fail("%s: 怪物表里没有这种怪物" % label)
 			continue
-		var c = e.get("count", 1)
-		if c is Array and c.size() == 2 and ItemDB.whole_number(c[0], 0) and ItemDB.whole_number(c[1], 0):
-			s.count_min = int(c[0])
-			s.count_max = int(c[1])
-			if s.count_min > s.count_max:
-				_fail("%s 的 count: 最少不能大于最多: %s" % [label, str(c)])
-				s.count_max = s.count_min
-		elif ItemDB.whole_number(c, 0):
-			s.count_min = int(c)
-			s.count_max = int(c)
-		else:
-			_fail("%s 的 count 要是一个 >= 0 的整数, 或者 [最少, 最多]: '%s'" % [label, str(c)])
 		var f = e.get("from", 0.0)
 		if not (f is bool) and (f is int or f is float) and is_finite(float(f)):
 			# 超出 0 ~ 1 的夹回来(写 1.5 的意思是"最深的地方才出", 不能当成哪里都出), 并记一条错误

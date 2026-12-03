@@ -11,6 +11,8 @@ var display_name := ""
 var scene := ""
 ## 1 级时的生命
 var hp := 1
+## 怪物值: 这种怪占房间多少怪物值(>= 1)。房间里刷几只按它算(见 GameData.DungeonDef.roll_room), 越强的怪占得越多
+var cost := 1
 var move_speed := 0.0
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
 var footprint := Vector2(24, 12)

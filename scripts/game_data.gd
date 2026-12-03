@@ -11,8 +11,8 @@ extends RefCounted
 ## 想给城镇加一个街区, 改 _build_town()。
 ## 这里的名字 / 说明都写英文(英文原文就是翻译键, 别的语言写在 data/i18n/world.csv, 见 I18n): display_name / blurb / desc /
 ## subtitle / tag / 门牌的 title / NPC 的 label 是原文, 显示的时候界面才翻译; describe() 系列是拼好的显示文字, 已经翻译过。
-## 地牢刷什么怪也写在地牢的配置里(monsters / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id;
-## 房间里具体怎么刷见 DungeonDef.roll_room / roll_boss_room。
+## 地牢刷什么怪也写在地牢的配置里(monsters / elites / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id;
+## 房间里具体怎么刷见 DungeonDef.roll_room / roll_boss_room: 一个房间刷几只按怪物值算, 不是每种怪各配一个数量
 ##
 ## 摆设的坐标是"场地局部坐标": 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592,
 ## 上沿 = 592 - depth(每块场地的纵深可以不同, 宽度都是一屏), 越靠上(y 越小)越远。
@@ -37,13 +37,11 @@ class DifficultyDef:
 	var exp := 1.0
 	var drops := 1.0
 
-## 地牢里"刷什么、几只、从多深起"的一条: DungeonDef.monsters / boss_minions 里的每一项。
-## id 是怪物表(data/monsters.json)里的怪物; 配置里的写法见 WorldDB
+## 地牢里"刷什么、从多深起"的一条: DungeonDef.monsters / elites / boss_minions 里的每一项。
+## id 是怪物表(data/monsters.json)里的怪物; 配置里的写法见 WorldDB。
+## 刷几只不在这里: 按房间的怪物值和这种怪的怪物值(MonsterDef.cost)算, 见 DungeonDef.roll_room
 class SpawnDef:
 	var id := ""
-	## 每个房间掷一次: 出 count_min ~ count_max 只
-	var count_min := 1
-	var count_max := 1
 	## 离起点房多深(0 ~ 1, 见 DungeonLayout.depth_of)才开始出
 	var from := 0.0
 
@@ -51,13 +49,18 @@ class SpawnDef:
 	func appears_at(depth: float) -> bool:
 		return depth >= from
 
-	## 掷这个房间里出几只
-	func roll(rng: RandomNumberGenerator) -> int:
-		return rng.randi_range(count_min, count_max)
-
 ## 一个地牢: 推荐等级, 房间数和网格大小, 刷什么怪。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
 ## 网格是按单元算的(一个单元 = 一屏, 见 DungeonLayout.UNIT): 房间占 1 ~ 9 个单元, 网格要比房间数大不少
+##
+## 一个房间刷几只按怪物值算: 房间的怪物值 = monster_budget x 房间的单元数; 从这个房间允许的怪里循环随机取,
+## 每次一只、扣掉它的怪物值(MonsterDef.cost), 直到剩下的怪物值连最便宜的一种都放不下(不会超出)。
+## 所以房间越大怪越多, 怪越强同一个房间里刷出来的只数越少
 class DungeonDef:
+	## 不配 monster_budget 时每个单元的怪物值
+	const BUDGET_PER_UNIT := 100
+	## 怪物表里没有的怪: 怪物值当成放不下的数(配置校验过, 走不到这里)
+	const UNAFFORDABLE := 1 << 30
+
 	var id := ""
 	var display_name := ""
 	## 推荐等级 = 第一档难度里怪物的等级; 更高的难度再加几级(见 monster_level)
@@ -68,9 +71,11 @@ class DungeonDef:
 	var desc := ""
 	## 世界地图上的标记相对所属区域中心的偏移(像素)
 	var at := Vector2.ZERO
-	## 普通房间刷的怪(见 SpawnDef); 至少一种
+	## 每个单元的怪物值(不写 BUDGET_PER_UNIT): 房间的怪物值 = 它 x 房间的单元数
+	var monster_budget := BUDGET_PER_UNIT
+	## 普通房间允许的怪(见 SpawnDef); 至少一种
 	var monsters: Array[SpawnDef] = []
-	## 精英房刷的怪; 不配的地牢精英房按普通房间刷
+	## 精英房允许的怪; 不配的地牢精英房按普通房间刷
 	var elites: Array[SpawnDef] = []
 	## 几个精英房 / 奇遇房(不含起点房和 Boss 房; 超出能放的个数时有多少放多少)
 	var elite_rooms := 0
@@ -87,37 +92,55 @@ class DungeonDef:
 		room_count = p_rooms
 		grid_size = p_grid
 
-	## 普通房间在 depth 这么深时刷哪些怪: from 够深的每种怪各掷一次自己的数量。
-	## 返回怪物 id 的列表(同一种怪出几只就有几个), 顺序 = 配置里的顺序
-	func roll_room(depth: float, rng: RandomNumberGenerator) -> Array[String]:
-		return _roll(monsters, depth, rng)
+	## 一个房间一共有多少怪物值: 每个单元 monster_budget
+	func budget(units: int) -> int:
+		return maxi(units, 0) * monster_budget
 
-	## 精英房刷哪些怪(规则同普通房间): 配了 elites 按它掷, 没配的地牢按普通房间刷
-	func roll_elite_room(depth: float, rng: RandomNumberGenerator) -> Array[String]:
-		return _roll(elites, depth, rng) if not elites.is_empty() else roll_room(depth, rng)
+	## 普通房间(units 个单元, 离起点房 depth 这么深)刷哪些怪: 在 monsters 里 from 够深的怪中循环随机取, 每次一只,
+	## 直到房间的怪物值放不下任何一种(见 _fill)。返回怪物 id 的列表, 顺序 = 取出来的顺序
+	func roll_room(depth: float, units: int, rng: RandomNumberGenerator) -> Array[String]:
+		return _fill(monsters, budget(units), depth, rng)
+
+	## 精英房刷哪些怪(规则同普通房间): 配了 elites 按它取, 没配的地牢按普通房间刷
+	func roll_elite_room(depth: float, units: int, rng: RandomNumberGenerator) -> Array[String]:
+		return _fill(elites, budget(units), depth, rng) if not elites.is_empty() else roll_room(depth, units, rng)
 
 	## 奇遇房刷哪些怪: 现在什么都不刷(里面放什么事件以后再做), 留个口子
 	func roll_event_room(_rng: RandomNumberGenerator) -> Array[String]:
 		return []
 
-	## spawns 里 from 够深的每种怪各掷一次自己的数量, 拼成怪物 id 的列表
-	static func _roll(spawns: Array[SpawnDef], depth: float, rng: RandomNumberGenerator) -> Array[String]:
+	## 从 spawns 里一只一只地取, 用 left 这么多怪物值: 每次在"depth 这么深会出、而且怪物值还放得下"的怪里等概率挑一只,
+	## 挑中一只就扣掉它的怪物值。剩下的连最便宜的一种都放不下时就停, 所以总和不会超出 left。
+	## 返回怪物 id 的列表, 顺序 = 取出来的顺序
+	static func _fill(spawns: Array[SpawnDef], left: int, depth: float, rng: RandomNumberGenerator) -> Array[String]:
 		var result: Array[String] = []
-		for s in spawns:
-			if s.appears_at(depth):
-				for i in s.roll(rng):
-					result.append(s.id)
+		while left > 0:
+			var affordable: Array[SpawnDef] = []
+			for s in spawns:
+				if s.appears_at(depth) and monster_cost(s.id) <= left:
+					affordable.append(s)
+			if affordable.is_empty():
+				break
+			var pick: SpawnDef = affordable[rng.randi_range(0, affordable.size() - 1)]
+			result.append(pick.id)
+			left -= monster_cost(pick.id)
 		return result
 
-	## Boss 房刷哪些怪: Boss 在最前面, 后面跟着 boss_minions 里掷出来的
-	func roll_boss_room(rng: RandomNumberGenerator) -> Array[String]:
+	## Boss 房(units 个单元)刷哪些怪: Boss 在最前面, 一定有, 不看怪物值; 扣掉它的怪物值以后, 剩下的怪物值用来取 boss_minions
+	## (Boss 的怪物值比房间的还大时就只有 Boss)
+	func roll_boss_room(units: int, rng: RandomNumberGenerator) -> Array[String]:
 		var result: Array[String] = []
+		var left := budget(units)
 		if boss != "":
 			result.append(boss)
-		for s in boss_minions:
-			for i in s.roll(rng):
-				result.append(s.id)
+			left -= monster_cost(boss)
+		result.append_array(_fill(boss_minions, left, 1.0, rng))
 		return result
+
+	## 怪物表里 id 这种怪的怪物值
+	static func monster_cost(id: String) -> int:
+		var def := MonsterDB.monster(id)
+		return def.cost if def != null else UNAFFORDABLE
 
 	## difficulty 这一档里怪物的等级(不传 = 不加)
 	func monster_level(difficulty: DifficultyDef) -> int:

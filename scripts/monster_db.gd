@@ -9,6 +9,8 @@ extends RefCounted
 ##   id, name         name 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/monsters.csv(见 I18n), 显示的时候才翻译
 ##   scene            可选: 画面用的场景; 不写是 res://scenes/<id>.tscn
 ##   hp               1 级时的生命(>= 1)。进了地牢再按地牢的等级和难度加强(见 Room._scale_monster)
+##   cost             怪物值(>= 1 的整数): 这种怪占房间多少怪物值。房间的怪物值 = 每个单元的怪物值(地牢的 monster_budget, 不写 100)
+##                    x 房间的单元数, 一个房间里刷几只按它算(见 GameData.DungeonDef.roll_room); 越强的怪占得越多
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
 ##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [24, 12]
 ##   attack           可选, 不写 = 这种怪不会攻击:
@@ -31,7 +33,7 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "hp", "move_speed", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "scale", "tint", "drop_table", "exp_table"]
+const KEYS := ["id", "name", "scene", "hp", "cost", "move_speed", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "scale", "tint", "drop_table", "exp_table"]
 ## attack 里可以写的字段(怪物的攻击只有一段判定, 技能用的多段 / 特效那些不开放)
 const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge"]
 ## 场景里要有的两个动画(站 / 走); 攻击用的动画看 attack.anim
@@ -161,6 +163,11 @@ static func _parse_monster(raw: Dictionary) -> void:
 	else:
 		_fail("%s: 怪物要有 hp(1 级时的生命, 至少是 1): '%s'" % [where, str(raw.get("hp"))])
 		def.hp = 1
+	if ItemDB.whole_number(raw.get("cost"), 1):
+		def.cost = int(raw["cost"])
+	else:
+		_fail("%s: 怪物要有 cost(怪物值, 至少是 1 的整数): '%s'" % [where, str(raw.get("cost"))])
+		def.cost = 1
 	def.move_speed = _number(raw.get("move_speed", 0.0), "%s 的 move_speed" % where, 0.0, 0.0)
 	def.footprint = _size(raw.get("footprint", [DEFAULT_FOOTPRINT.x, DEFAULT_FOOTPRINT.y]), "%s 的 footprint" % where, DEFAULT_FOOTPRINT)
 	if raw.has("attack"):
