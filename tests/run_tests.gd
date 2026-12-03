@@ -953,6 +953,8 @@ func _run() -> void:
 	await _test_vitals_hud()
 	print("=== monster tags: name / level / layered HP bar above a monster, the elite / boss big bar, the entry banner ===")
 	await _test_monster_tags()
+	print("=== clear results: the run log (exp / loot / time), the results window, its three ways out, the world map after a clear ===")
+	await _test_clear_screen()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
@@ -7133,4 +7135,273 @@ func _test_crit_accuracy() -> void:
 	I18n.set_locale("en")
 	await _step(2)
 	_check(counted_ok and zh and _hud_label(main, "dodge") == "Missed  3      dodged  1", "HUD: the status panel counts the player's misses and dodges in the dungeon, in both languages")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 通关结算画面
+## 这一趟的记录(RunLog)和通关结算画面: 进地牢开一份, 记经验和捡起来的怪物掉落; 通关时弹出来(不锁人物, 之后接着捡的也记进去);
+## 三个去向(再打一次 / 选择地下城 / 回城); 通关以后地牢里能开大地图; Esc 的次序; 没打过的地牢不弹; 换语言跟着换
+func _test_clear_screen() -> void:
+	# 测试用的地牢要有一个以上的房间: 再打一次(R)是按地牢的定义随机生成布局的, 只有一个房间的地牢一进来就通关, 不会弹结算
+	var def := _make_dungeon("t_results", "Results Dungeon", 1, 3, Vector2i(6, 5))
+	var expert := WorldDB.difficulty(1)
+	var log := RunLog.new(def, expert, 3)
+	var changes := [0]
+	log.changed.connect(func() -> void: changes[0] += 1)
+	_check(log.def == def and log.difficulty == expert and log.level_from == 3 and log.exp == 0 and log.loot_ids().is_empty() and not log.finished() and changes[0] == 0,
+		"RUN: a new run is empty (no exp, no loot, not finished) and remembers its dungeon, its difficulty and the level it began at")
+	await _step(120)
+	_check(is_equal_approx(log.seconds(), 2.0) and log.time_text() == "0:02", "RUN: the clock starts when the run begins  [%s]" % log.time_text())
+	log.add_exp(0)
+	log.add_loot("slime_jelly", 0)
+	_check(log.exp == 0 and log.loot_ids().is_empty() and changes[0] == 0, "RUN: gaining nothing changes nothing")
+	log.add_exp(12)
+	log.add_loot("slime_jelly", 2)
+	log.add_loot("iron_scrap", 1)
+	log.add_loot("slime_jelly", 3)
+	_check(log.exp == 12 and log.loot_ids() == ["slime_jelly", "iron_scrap"] and log.loot_count("slime_jelly") == 5 and log.loot_count("iron_scrap") == 1 and log.loot_count("no_such_item") == 0 and changes[0] == 4,
+		"RUN: exp adds up; loot of one kind merges into one line, the lines keep the order of first picking")
+	_check(log.finish() and log.finished() and not log.finish(), "RUN: the clear finishes a run once")
+	var frozen: float = log.seconds()
+	await _step(60)
+	log.add_exp(5)
+	log.add_loot("iron_scrap", 1)
+	_check(is_equal_approx(log.seconds(), frozen) and log.exp == 17 and log.loot_count("iron_scrap") == 2,
+		"RUN: after the clear the clock has stopped, but exp and loot gained later are still recorded")
+
+	# --- 进地牢开一份; 没通关什么都不弹, 大地图也开不了
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var map := _world_map(main)
+	var clear_ui: ClearUI = main.get_node("ClearUI")
+	_check(game.run == null and not clear_ui.is_open(), "RESULTS: in town there is no run and no results window")
+	var results := [0]
+	game.dungeon_results.connect(func(_run: RunLog) -> void: results[0] += 1)
+	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	var run := game.run
+	_check(run != null and run.def == def and run.difficulty == null and run.level_from == player.level and run.exp == 0 and run.loot_ids().is_empty() and not run.finished()
+		and not clear_ui.is_open() and results[0] == 0,
+		"RESULTS: entering a dungeon starts a run (the dungeon, the level the player came in at, nothing gained yet); nothing pops up")
+	await _press("toggle_world_map")
+	_check(not map.is_open() and not game.world_map_open and not clear_ui.is_open(), "RESULTS: before the clear the world map still cannot be opened inside a dungeon")
+
+	# --- 经验和战利品: 怪死了, 得到的经验(等级差 / 难度算完之后的数)记进去; 它掉的东西捡起来才算战利品
+	var gained := [0]
+	player.exp_gained.connect(func(amount: int) -> void: gained[0] += amount)
+	var loot_events: Array = []
+	player.loot_picked.connect(func(d: ItemDef, n: int) -> void: loot_events.append([d.id, n]))
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"monsters": [{"id": "t_results", "gear_chance": 1.0, "drops": [{"item": "slime_jelly", "chance": 1.0}]}],
+	})
+	DropDB._loaded = true
+	var monsters := await _monsters_with(main, "slime")
+	_check(not monsters.is_empty() and game.run == run, "RESULTS: setup - in a room with slimes, still the same run")
+	var slime: Monster = null
+	for m in monsters:
+		if m.def != null and m.def.id == "slime":
+			slime = m
+	slime.drop_table = "t_results"
+	slime.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(45)
+	var world: Node2D = _room(main).world
+	var lying := _ground(world)
+	_check(run.exp == gained[0] and gained[0] > 0 and run.loot_ids().is_empty() and loot_events.is_empty() and lying.size() == 2
+		and lying.all(func(g: GroundItem) -> bool: return g.dropped),
+		"RESULTS: the killed monster's exp goes into the run; its two drops lie on the ground as monster drops but are not loot until picked up")
+	## 等地上的东西落稳, 走到 item 旁边按 X 捡起来。返回捡没捡到
+	var pick := func(item: GroundItem) -> bool:
+		await _step(2)
+		if not is_instance_valid(item):
+			return false
+		player.global_position = item.landing_point() + Vector2(-30.0, 0.0)
+		player.velocity = Vector2.ZERO
+		await _step(2)
+		await _press("pick_up")
+		return not is_instance_valid(item)
+	var gear: GroundItem = null
+	var jelly: GroundItem = null
+	for g in lying:
+		if g.stack.def.id == "slime_jelly":
+			jelly = g
+		else:
+			gear = g
+	var gear_id: String = gear.stack.def.id if gear != null else ""
+	var picked_gear: bool = await pick.call(gear)
+	var picked_jelly: bool = await pick.call(jelly)
+	_check(picked_gear and picked_jelly and loot_events == [[gear_id, 1], ["slime_jelly", 1]] and run.loot_ids() == [gear_id, "slime_jelly"],
+		"RESULTS: picking up a monster's drops records them as loot, in the order picked")
+	# 自己从物品栏扔出去的: 不是怪物掉的, 捡回来不记
+	var jelly_before: int = run.loot_count("slime_jelly")
+	var events_before: int = loot_events.size()
+	player.drop_from_inventory(_ref_of(player.inventory, "slime_jelly"))
+	await _step(45)
+	var tossed := _ground(world)
+	var tossed_ok := tossed.size() == 1 and not tossed[0].dropped
+	var picked_tossed: bool = await pick.call(tossed[0])
+	_check(tossed_ok and picked_tossed and loot_events.size() == events_before and run.loot_count("slime_jelly") == jelly_before and _ground(world).is_empty(),
+		"RESULTS: an item thrown out of the inventory is not a monster drop; picking it back up is not loot")
+	# 留在房间里的掉落, 换房间时收走、回来再放回: 还是怪物掉的, 那时捡起来照样算
+	var cell: Vector2i = _dungeon(main).cell
+	GroundItem.scatter(world, _room(main).arena, player.global_position, [ItemStack.new(ItemDB.item("slime_jelly"))])
+	await _step(45)
+	_dungeon(main).jump_to(START)
+	await _step(2)
+	_dungeon(main).jump_to(cell)
+	_pacify(main)
+	await _step(2)
+	var back := _ground(_room(main).world)
+	var back_ok := back.size() == 1 and back[0].dropped
+	jelly_before = run.loot_count("slime_jelly")
+	events_before = loot_events.size()
+	var picked_back: bool = await pick.call(back[0])
+	_check(back_ok and picked_back and loot_events.size() == events_before + 1 and run.loot_count("slime_jelly") == jelly_before + 1,
+		"RESULTS: a drop left behind in a room is still a monster drop when the room is re-entered; picking it up then counts")
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	_check(DropDB.errors.is_empty(), "RESULTS: the real drop config is back in place")
+
+	# --- 通关: 这一份记录收尾, 结算画面弹出来, 写的是这一趟的数
+	await _clear_boss_room(main)
+	_check(results[0] == 1 and clear_ui.is_open() and clear_ui.run() == run and run.finished() and _dungeon(main).is_cleared(),
+		"RESULTS: clearing the boss room finishes the run and pops up the results window showing it")
+	_check(hud._banner.text == "DUNGEON CLEAR", "RESULTS: the banner at that moment only says DUNGEON CLEAR - the ways out are on the results window")
+	_check(clear_ui.title_text() == "DUNGEON CLEAR" and clear_ui.subtitle_text() == "Results Dungeon  ·  " + def.describe(),
+		"RESULTS: the title names the clear, the line under it the dungeon  [%s]" % clear_ui.subtitle_text())
+	var rows := clear_ui.rows()
+	var level_line := "Lv.%d" % player.level if player.level == run.level_from else "Lv.%d  ->  Lv.%d" % [run.level_from, player.level]
+	_check(rows["Time"] == run.time_text() and rows["EXP gained"] == "+%d" % gained[0] and run.exp == gained[0] and rows["Level"] == level_line,
+		"RESULTS: the three lines show this run's time, exp and level  [%s | %s | %s]" % [rows["Time"], rows["EXP gained"], rows["Level"]])
+	var first := clear_ui.loot_row(0)
+	var second := clear_ui.loot_row(1)
+	_check(clear_ui.loot_rows() == 2 and first["id"] == gear_id and first["name"] == ItemDB.item(gear_id).display_name and first["count"] == ""
+		and second["id"] == "slime_jelly" and second["name"] == "Slime Jelly" and second["count"] == "x2" and second["color"] == ItemDB.rarity_color("common") and clear_ui.empty_text() == "",
+		"RESULTS: the loot list shows what was picked up: the name in its rarity colour, the count when there is more than one")
+	_check(clear_ui.retry_button().text == "R  play again" and clear_ui.choose_button().text == "Choose dungeon" and clear_ui.town_button().text == "B  back to town",
+		"RESULTS: the buttons are the three ways out, with their keys read from the input map")
+	_check(SkillDB.action_key("ui_cancel") == "Escape" and SkillDB.action_key("reset") == "R" and SkillDB.action_key("toggle_world_map") == "N"
+		and clear_ui.hint_text() == "Escape  close      N  world map",
+		"RESULTS: the hint line names the Esc key too - a built-in action (ui_cancel) only stores a key code, a project action a physical one  [%s]" % clear_ui.hint_text())
+	_check(not player.input_locked and not game.transitioning, "RESULTS: the results window does not lock the player")
+	var stood: Vector2 = player.global_position
+	Input.action_press("move_right")
+	await _step(10)
+	Input.action_release("move_right")
+	_check(player.global_position.x > stood.x + 20.0 and clear_ui.is_open(), "RESULTS: the player keeps walking while it is open")
+	# 通关以后接着捡的也记进去, 画面跟着变(Boss 房里本来就有 Boss 掉的东西, 所以认准自己摆的那一件)
+	var extra: GroundItem = GroundItem.scatter(_room(main).world, _room(main).arena, player.global_position, [ItemStack.new(ItemDB.item("iron_scrap"))])[0]
+	await _step(45)
+	var picked_more: bool = await pick.call(extra)
+	_check(picked_more and clear_ui.is_open() and clear_ui.loot_rows() == 3 and clear_ui.loot_row(2)["name"] == "Iron Scrap" and run.loot_count("iron_scrap") == 1,
+		"RESULTS: loot picked up after the clear joins the list while the window is open  [picked %s, %d rows, loot %s]" % [picked_more, clear_ui.loot_rows(), str(run.loot_ids())])
+	await _step(60 * 3)
+	_check(hud._banner.modulate.a < 0.01 and clear_ui.is_open(), "RESULTS: the banner fades after a moment; the results window stays")
+
+	# --- Esc 一次只关一个窗口: 结算画面排在最后, 别的窗口开着时先关那些
+	await _press("toggle_inventory")
+	await _press("ui_cancel")
+	_check(not items.is_open() and clear_ui.is_open(), "RESULTS: with the inventory open, Esc closes that first")
+	await _press("ui_cancel")
+	_check(not clear_ui.is_open() and clear_ui.run() == null and game.run == run and run.finished(), "RESULTS: the next Esc closes the results window; the finished run itself is still there")
+
+	# --- 通关以后地牢里能开大地图(N); 关掉恢复控制
+	await _press("toggle_world_map")
+	_check(map.is_open() and game.world_map_open and player.input_locked and game.place is Dungeon and not game.transitioning, "RESULTS: after the clear N opens the world map inside the dungeon")
+	await _press("ui_cancel")
+	_check(not map.is_open() and not player.input_locked and game.run == run and not clear_ui.is_open(), "RESULTS: closing the map gives control back; no results window comes back")
+
+	# --- R / 再打一次: 新的一趟, 记录从零开始; 结算画面开着的时候 R 照样管用(画面当场收起来)。
+	# 这一段的黑屏过渡是 0(_spawn), 切换地点当场就做完了, 所以看的是结果
+	var old: RunLog = run
+	await _press("reset")
+	await _settle(main)
+	run = game.run
+	_check(run != null and run != old and run.def == def and run.exp == 0 and run.loot_ids().is_empty() and not run.finished() and not clear_ui.is_open(),
+		"RESULTS: the new run starts from zero, for the same dungeon")
+	await _clear_boss_room(main)
+	_check(clear_ui.is_open(), "RESULTS: setup - cleared again after R, the window is up (a random multi-room layout)")
+	old = run
+	await _press("reset")
+	_check(not clear_ui.is_open() and game.run != old and game.run.exp == 0, "RESULTS: R works with the results window open: the window goes away and a new run starts from zero")
+	await _settle(main)
+	_check(not clear_ui.is_open() and not game.transitioning and not player.input_locked, "RESULTS: setup - the new run has settled, no window up")
+
+	# --- 选择地下城: 结算画面上的按钮在地牢里打开大地图; Esc 关掉大地图, 结算画面还在; 再开一次, Enter 进另一个地牢
+	await _clear_boss_room(main)
+	run = game.run
+	var here := _dungeon(main)
+	await _mouse_click(clear_ui.choose_button().get_global_rect().get_center())
+	_check(map.is_open() and game.world_map_open and player.input_locked and game.place == here and not game.transitioning and clear_ui.is_open(),
+		"RESULTS: Choose dungeon opens the world map right inside the dungeon, input locked meanwhile")
+	var target: GameData.DungeonDef = map.selected_dungeon()
+	await _press("ui_cancel")
+	_check(not map.is_open() and not player.input_locked and clear_ui.is_open() and game.run == run, "RESULTS: Esc closes the map; the results window is still up underneath")
+	await _mouse_click(clear_ui.choose_button().get_global_rect().get_center())
+	_check(map.is_open() and map.selected_dungeon() == target, "RESULTS: it opens again, still on the dungeon it had selected")
+	await _mouse_click(map.enter_button().get_global_rect().get_center())
+	await _settle(main)
+	var next := _dungeon(main)
+	_check(not map.is_open() and not clear_ui.is_open(), "RESULTS: Enter dungeon: the map and the results window are gone")
+	_check(next != here and next.def == target and game.run != null and game.run.def == target and game.run.exp == 0 and game.area == WorldDB.area_of(target.id),
+		"RESULTS: it goes straight into the chosen dungeon, with a new run for it")
+
+	# --- 回城: 结算画面上的按钮 = B; 回到城镇, 这一带的记录不要了
+	await _clear_boss_room(main)
+	_check(clear_ui.is_open() and game.run != null and game.run.def == target, "RESULTS: setup - the chosen dungeon is cleared, its own results are up")
+	await _mouse_click(clear_ui.town_button().get_global_rect().get_center())
+	await _settle(main)
+	_check(game.place is PlaceMap and not player.input_locked and not clear_ui.is_open() and game.run == null, "RESULTS: Back to town brings the player to town; the window and the run are gone")
+	await game.enter_dungeon(target, null, WorldDB.difficulty(0))
+	await _settle(main)
+	await _press("back_to_town")
+	await _settle(main)
+	_check(game.place is PlaceMap and game.run == null, "RESULTS: B after a clear still works too")
+
+	# --- 没打过的地牢不弹结算: 只有一个房间的布局一进来就通关(Boss 房里没刷过怪), 横幅照旧
+	await _drop(main)
+	main = await _spawn_main()
+	game = _game(main)
+	player = _player(main)
+	hud = main.get_node("HUD")
+	items = main.get_node("ItemUI")
+	clear_ui = main.get_node("ClearUI")
+	_check(_dungeon(main).is_cleared() and hud._banner.text == "DUNGEON CLEAR" and not clear_ui.is_open() and game.run != null and not game.run.finished(),
+		"RESULTS: a dungeon that is cleared the moment it is entered (no monsters ever in the boss room) gets the banner but no results window")
+	# 地牢原地重新 build = 新的一趟: 记录从零开始
+	run = game.run
+	run.add_exp(7)
+	_dungeon(main).build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	_check(game.run != run and game.run.exp == 0 and not clear_ui.is_open(), "RESULTS: rebuilding the dungeon in place starts a fresh run")
+
+	# --- 手里拿着物品点结算画面: 不算点到窗口外面, 不扔
+	await _clear_boss_room(main)
+	_check(clear_ui.is_open(), "RESULTS: setup - the results window is up")
+	await _press("toggle_inventory")
+	var free := Inventory.Ref.bag("equipment", 1)
+	await _mouse_click(items.slot_view(free).get_global_rect().get_center())
+	var panel: Control = clear_ui.panels()[0]
+	var r := panel.get_global_rect()
+	var lying_before: int = _ground(player.get_parent()).size()
+	await _mouse_click(Vector2(r.position.x + 40.0, r.position.y + 30.0))
+	var lying_after: Array[GroundItem] = _ground(player.get_parent())
+	_check(items.hand() != null and lying_after.size() == lying_before and not items.confirm_open(),
+		"RESULTS: holding an item and clicking the results window does not throw the item away  [%d -> %d on the ground]" % [lying_before, lying_after.size()])
+	await _mouse_click(items.slot_view(free).get_global_rect().get_center())
+	_check(items.hand() == null and items.is_open(), "RESULTS: setup - the item is back in its slot")
+
+	# --- 换语言: 开着的结算画面跟着换
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var zh_rows := clear_ui.rows()
+	var zh: bool = clear_ui.title_text() == "地下城通关" and zh_rows.has("获得经验") and zh_rows["获得经验"] == "+%d" % game.run.exp and clear_ui.empty_text() == "没有捡到东西"
+	zh = zh and clear_ui.retry_button().text == "%s  再打一次" % SkillDB.action_key("reset") and clear_ui.choose_button().text == "选择地下城" and clear_ui.town_button().text == "%s  回城" % SkillDB.action_key("back_to_town")
+	I18n.set_locale("en")
+	await _step(2)
+	_check(zh and clear_ui.title_text() == "DUNGEON CLEAR" and clear_ui.empty_text() == "Nothing picked up" and clear_ui.choose_button().text == "Choose dungeon",
+		"RESULTS: the open results window follows a language switch, and back")
 	await _drop(main)

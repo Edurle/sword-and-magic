@@ -11,7 +11,8 @@ extends Node
 ## 15c 是 Boss 的大血条(三层, 上面几层先掉), 15d 是精英房(绿名、出场横幅、打中之后的大血条),
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
-## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
+## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌; 16 是通关: 通关横幅(只报 2 秒多)和结算画面(这一趟的用时 / 经验 / 升级 / 捡起来的战利品,
+## 再打一次 / 选择地下城 / 回城), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
 ## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
 ## 17f 是倒地: 连击第三段把食人魔挑飞, 落地之后它躺在地上; 17g 是人物被食人魔打倒(状态面板写着 downed),
 ## 17h 是起身无敌: 人物躺着起来的时候半透明地闪、棒子从身上穿过去(调试绘制: 包围盒外套着白框),
@@ -27,11 +28,11 @@ extends Node
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
-## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、物品栏的提示框、技能 / 人物窗口):
+## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口):
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -221,6 +222,18 @@ func _ground(main: Node2D) -> Array[GroundItem]:
 		if node is GroundItem:
 			result.append(node)
 	return result
+
+## 把当前房间地上已经落地的东西挨个捡起来(结算画面的战利品列表里要有东西): 走到每一件旁边按 X
+func _pick_up_loot(main: Node2D) -> void:
+	var player: Player = _game(main).player
+	for item in _ground(main):
+		if not is_instance_valid(item) or not item.settled:
+			continue
+		player.global_position = item.landing_point() + Vector2(-30.0, 0.0)
+		player.velocity = Vector2.ZERO
+		await _step(2)
+		await _press("pick_up")
+	await _step(2)
 
 ## 按文字找一个按钮
 func _find_button(node: Node, text: String) -> Button:
@@ -554,10 +567,16 @@ func _run() -> void:
 	await _step(170)   # 等出场横幅淡掉
 	await _shot("15c_boss_bar")
 	main.get_node("Battle").debug_draw = true
-	# 16. 通关: 清空 Boss 房
+	# 16. 通关: 清空 Boss 房 -> 通关横幅(只报 2 秒多)和结算画面(这一趟的用时 / 经验 / 升了几级 / 捡起来的战利品, 再打一次 / 选择地下城 / 回城)。
+	#      用拍掉落用的掉落表(Boss 必掉几样, 见 _capture_drop_tables), 再把地上的东西捡起来, 战利品列表里才有东西
+	_capture_drop_tables()
 	_kill_all(main)
-	await _step(50)
+	await _step(40)   # 等掉落物落地
+	_pick_up_loot(main)
+	await _step(46)   # 等捡东西时报的名字飘走(横幅还在)
 	await _shot("16_dungeon_clear")
+	DropDB._reset()
+	DropDB.ensure_loaded()
 	await _drop(main)
 
 	# 15d. 精英房: 精英房里的怪都是精英(绿名、更大的条, 一直显示), 进房间时屏幕中央报一下它们的名字;
@@ -960,9 +979,12 @@ func _run() -> void:
 	await _step(40)
 	_pacify(main)
 	battle.debug_draw = false
+	# Boss 挪到人物斜下方再杀: 掉落物散在它脚下, 光柱(往上 210 像素)不会被底部那一排挡住
+	d.room.monsters[0].global_position = _game(main).player.global_position + Vector2(-40.0, 190.0)
 	_kill_all(main)
 	await _step(70)
 	main.get_node("HUD").hide_banner()
+	main.get_node("ClearUI").hide_results()   # 这一张只看地上的光柱
 	await _shot("32_loot_beam")
 	DropDB._reset()
 	DropDB.ensure_loaded()
@@ -1388,6 +1410,23 @@ func _capture_zh() -> void:
 		m.tag.poke()
 	await _step(20)
 	await _shot("51b_zh_boss_room")
+	await _drop(main)
+	# 51c. 中文的通关结算画面: 标题 / 用时 / 经验 / 等级 / 战利品(空着的那一句)/ 三个按钮
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	d.jump_to(d.layout.boss_cell)
+	await _step(2)
+	_pacify(main)
+	battle.debug_draw = false
+	_capture_drop_tables()
+	_kill_all(main)
+	await _step(40)
+	_pick_up_loot(main)
+	await _step(60)
+	await _shot("51c_zh_clear_results")
+	DropDB._reset()
+	DropDB.ensure_loaded()
 	await _drop(main)
 	# 52. 物品栏, 鼠标停在铁剑上: 纸娃娃里的部位名、分页、提示框(名字 / 稀有度 / 属性 / 说明 / 操作提示)
 	main = await _spawn()

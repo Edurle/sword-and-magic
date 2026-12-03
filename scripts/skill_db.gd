@@ -800,13 +800,15 @@ static func _arrow_of(action: String) -> String:
 			return arrow
 	return "?"
 
-## 一个按键动作在键盘上是哪个键(改了按键说明也跟着变); 没有这个动作 / 没绑键盘键时是空串
+## 一个按键动作在键盘上是哪个键(改了按键说明也跟着变); 没有这个动作 / 没绑键盘键时是空串。
+## project.godot 里自己的动作记的是物理键码; 引擎内置的动作(ui_cancel 的 Esc)只记了键码, 所以两个都看
 static func action_key(action: String) -> String:
 	if not InputMap.has_action(action):
 		return ""
 	for e in InputMap.action_get_events(action):
 		if e is InputEventKey:
-			return OS.get_keycode_string((e as InputEventKey).physical_keycode)
+			var key := e as InputEventKey
+			return OS.get_keycode_string(key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode)
 	return ""
 
 ## 技能栏第 index 格的键帽(输入映射里的 skill_N); 没有这个动作时是空串

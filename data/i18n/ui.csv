@@ -38,7 +38,7 @@ Hit rule:   SAME Y-LANE   AND   sprite bbox overlap,命中规则:   同一个纵
 "jumping raises the bbox, so low attacks miss","跳跃会抬高包围盒, 低位攻击因此落空"
 "characters never block each other, only terrain does","角色之间不卡位, 只有地形卡位"
 ROOM CLEARED   ·   doors open,房间清空   ·   门开了
-DUNGEON CLEAR   ·   R  play again        B  back to town,地下城通关   ·   R  再打一次        B  回城
+DUNGEON CLEAR,地下城通关
 Inventory full,物品栏满了
 %s difficulty unlocked,解锁了 %s 难度
 LEVEL UP!  Lv.%d,升级！  Lv.%d
@@ -131,3 +131,12 @@ Knocks down,放倒
 Force: works as soon as you learn it,强制: 学了就生效
 Missed  %d      dodged  %d,打空  %d      回避  %d
 Speed,速度
+Time,通关用时
+EXP gained,获得经验
+Level,等级
+Loot,战利品
+Nothing picked up,没有捡到东西
+%s  play again,%s  再打一次
+Choose dungeon,选择地下城
+%s  back to town,%s  回城
+%s  close      %s  world map,%s  关掉这个窗口      %s  世界地图

@@ -229,8 +229,10 @@ func _on_room_cleared(_cell: Vector2i, r: Room) -> void:
 	if r.had_monsters:
 		show_banner(I18n.t("ROOM CLEARED   ·   doors open"), Color("9fe36a"), 1.8)
 
+## 通关: 横幅报 2.2 秒(和 Boss 出场提示一样长)。去哪儿(再打一次 / 选择地下城 / 回城)写在通关结算画面(ClearUI)的按钮上;
+## Boss 房里没刷过怪的地牢没有结算画面, 横幅照旧
 func _on_dungeon_cleared() -> void:
-	show_banner(I18n.t("DUNGEON CLEAR   ·   R  play again        B  back to town"), Color("ffd96a"))
+	show_banner(I18n.t("DUNGEON CLEAR"), Color("ffd96a"), 2.2)
 
 # ---------------------------------------------------------------- 构建
 func _build_help() -> void:

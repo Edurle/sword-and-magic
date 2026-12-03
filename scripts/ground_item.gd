@@ -52,6 +52,9 @@ var label_above := false:
 		if label_above != value:
 			label_above = value
 			queue_redraw()
+## 是不是怪物掉的: 是的话捡起来记进这一趟的战利品(见 Player.loot_picked / RunLog)。
+## 人物从物品栏扔出来的不是; 换房间时收走再放回, 来路不变(Dungeon._stash / _put_back 带着它)
+var dropped := false
 
 ## 弹出动画: 起点 / 落点(都是世界坐标)/ 起点的高度 / 已经飞了多久; _flight < 0 = 没在飞
 var _from := Vector2.ZERO
@@ -78,6 +81,7 @@ static func scatter(world: Node2D, arena: Arena, from: Vector2, stacks: Array[It
 		var target := landing_spot(world, arena, from, want, taken)
 		taken.append(target)
 		var item := _make(world, arena, from, target, stacks[i], true, 0.0)
+		item.dropped = true
 		# 同一批里隔一件把名字写到图标上面: 东西挨得近的时候名字不至于叠在一起
 		item.label_above = i % 2 == 1
 		result.append(item)
@@ -88,9 +92,11 @@ static func toss(world: Node2D, arena: Arena, from: Vector2, facing: int, stack:
 	var want := from + Vector2(float(facing) * TOSS_DISTANCE, 8.0)
 	return _make(world, arena, from, landing_spot(world, arena, from, want, _taken_spots(world)), stack, true, 44.0)
 
-## 直接摆在地上, 不播弹出动画(Dungeon 把离开的房间里没捡的东西放回来时用)
-static func place(world: Node2D, arena: Arena, at: Vector2, stack: ItemStack) -> GroundItem:
-	return _make(world, arena, at, at, stack, false, 0.0)
+## 直接摆在地上, 不播弹出动画(Dungeon 把离开的房间里没捡的东西放回来时用)。dropped = 它原来是不是怪物掉的
+static func place(world: Node2D, arena: Arena, at: Vector2, stack: ItemStack, dropped := false) -> GroundItem:
+	var item := _make(world, arena, at, at, stack, false, 0.0)
+	item.dropped = dropped
+	return item
 
 static func _make(world: Node2D, arena: Arena, from: Vector2, target: Vector2, stack: ItemStack, fly: bool, start_height: float) -> GroundItem:
 	var item := GroundItem.new()

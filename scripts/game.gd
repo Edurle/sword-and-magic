@@ -5,8 +5,10 @@ extends Node2D
 ##
 ##   城镇(PlaceMap): 安全区, 由几个街区组成。走到场地的边缘换到相邻的街区(PlaceMap 自己管);
 ##                   按 N, 或者走进后墙脚下通向某个区域的门, 打开世界地图(WorldMapUI)
-##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)
-##   地牢(Dungeon):  规则见 dungeon.gd。通关后按 R 以同一个难度再来一次(新的布局), 任何时候按 B 回城
+##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)。
+##                   城镇里随时能开(N / 走进某扇门); 地牢里要通关之后(结算画面上的"选择地下城", 或者按 N)
+##   地牢(Dungeon):  规则见 dungeon.gd。通关时弹出结算画面(这一趟的经验 / 战利品 / 用时, 见 RunLog 和 ClearUI),
+##                   三个去向: R 再打一次(新的布局, 同一个难度) / 选择地下城 / B 回城; 任何时候按 B 回城
 ##
 ## 难度(和 DNF 一样): 第一档总能进, 第 i 档要这个地牢在第 i-1 档通关过才解锁(见 is_unlocked)。
 ## 通关记录 cleared[地牢 id] = 已经连续通关到第几档, 按这一次进的难度记(见 _on_dungeon_cleared)。
@@ -17,10 +19,16 @@ extends Node2D
 signal place_changed(place: Node)
 signal transition_started
 signal transition_finished
-## 要打开世界地图了(走进了某扇门 / 按了 N): area_id 不为空时打开后选中那个区域。界面(WorldMapUI)接上它
+## 要打开世界地图了(走进了某扇门 / 按了 N / 结算画面上的"选择地下城"): area_id 不为空时打开后选中那个区域。界面(WorldMapUI)接上它
 signal world_map_requested(area_id: String)
 ## 通关了一个地牢, 并且由此解锁了下一档难度(飘字用)
 signal difficulty_unlocked(dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef)
+## 进了一个地牢(或者它原地重新 build 了 = 新的一趟): 这一趟的记录换成了新的一份; 离开地牢时是 null。
+## 结算画面(ClearUI)听着它收起来
+signal run_changed(run: RunLog)
+## 通关了一个真的打过的地牢(Boss 房里刷过怪): run 是这一趟的记录, 结算画面拿出来显示。
+## 和 Dungeon.dungeon_cleared 的区别: 那个每次清空 Boss 房都发, 一进来就通关的地牢(只有一个房间的测试布局)也算
+signal dungeon_results(run: RunLog)
 
 ## 黑屏渐隐 / 渐显的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var fade_time := 0.25
@@ -41,8 +49,11 @@ var area: GameData.AreaDef = null
 var current_dungeon: GameData.DungeonDef = null
 ## 通关记录: 地牢 id -> 已经连续通关到第几档(0 = 没通关过, 1 = 通关了第一档 ...)
 var cleared: Dictionary = {}
+## 这一趟地牢的记录(经验 / 战利品 / 用时), 通关结算画面用; 不在地牢里是 null。
+## 进地牢 / 地牢原地重新 build 的时候换新的一份(见 _start_run)
+var run: RunLog = null
 var transitioning := false
-## 世界地图窗口开着: 人物不能动。只能在城镇里、没在切换地点 / 换街区的时候开(见 can_open_world_map)
+## 世界地图窗口开着: 人物不能动。城镇里随时能开, 地牢里要通关之后; 都要没在切换地点 / 换街区 / 换房间(见 can_open_world_map)
 var world_map_open := false:
 	set(value):
 		world_map_open = value
@@ -55,6 +66,8 @@ var _fade_sub: Label
 func _ready() -> void:
 	camera.make_current()
 	player.died.connect(_on_player_died)
+	player.exp_gained.connect(_on_exp_gained)
+	player.loot_picked.connect(_on_loot_picked)
 	_build_fade()
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
 	var def := GameData.town()
@@ -112,11 +125,16 @@ func _use_portal(portal: Portal) -> void:
 	open_world_map(portal.target_id)
 
 # ---------------------------------------------------------------- 世界地图
-## 大地图能不能开: 只在城镇里(地牢里不选地牢, 和 DNF 一样), 没在切换地点 / 换街区, 人物正由玩家控制着的时候
+## 大地图能不能开: 城镇里随时能开; 地牢里要通关之后(和 DNF 通关后能直接选下一个地牢一样: 结算画面上的"选择地下城",
+## 或者按 N), 没通关不选地牢。都要没在切换地点 / 换街区 / 换房间, 人物正由玩家控制着的时候
 func can_open_world_map() -> bool:
-	return not transitioning and not world_map_open and not player.input_locked and place is PlaceMap
+	if transitioning or world_map_open or player.input_locked:
+		return false
+	if place is PlaceMap:
+		return true
+	return place is Dungeon and (place as Dungeon).is_cleared()
 
-## 打开世界地图(area_id 不为空 = 打开后选中那个区域), 人物停下。返回开没开成。
+## 打开大地图(area_id 不为空 = 打开后选中那个区域), 人物停下。返回开没开成。
 ## 窗口本身在 WorldMapUI 里, 它接 world_map_requested
 func open_world_map(area_id := "") -> bool:
 	if not can_open_world_map():
@@ -188,10 +206,14 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 	if place is Dungeon:
 		var d := place as Dungeon
 		d.dungeon_cleared.connect(_on_dungeon_cleared)
+		# 它进场景树时已经 build 过一次(那时还没接上 rebuilt): 这一趟的记录现在补上; 之后原地重新 build 由 rebuilt 换新的
+		d.rebuilt.connect(_start_run.bind(d))
+		_start_run(d)
 		current_dungeon = d.def
 		if player.is_dead():
 			player.reset(d.player_entry)   # 死着换地点(再来一次): 过来时满血复活
 	else:
+		_end_run()
 		var m := place as PlaceMap
 		if spawn_at.is_valid():
 			_place_player(m.current, spawn_at.call(m))
@@ -231,7 +253,9 @@ func _make_dungeon(def: GameData.DungeonDef, layout: DungeonLayout, difficulty: 
 	d.event_rooms = def.event_rooms
 	return d
 
-## 通关: 按这一次进的难度记下来(没带难度的算第一档)。正好接在之前的记录后面、由此解锁了下一档的时候报一下
+## 通关: 按这一次进的难度记下来(没带难度的算第一档)。正好接在之前的记录后面、由此解锁了下一档的时候报一下。
+## 结算画面只给真的打过的: Boss 房里刷过怪才收这一趟的记录(没刷过怪的是一进来就通关的地牢, 见 dungeon_results);
+## 记录收尾(用时停表)只做一次
 func _on_dungeon_cleared() -> void:
 	var d := place as Dungeon
 	if d == null or d.def == null:
@@ -243,6 +267,34 @@ func _on_dungeon_cleared() -> void:
 		var next := WorldDB.difficulty(index + 1)
 		if next != null:
 			difficulty_unlocked.emit(d.def, next)
+	if run != null and d.room != null and d.room.had_monsters and run.finish():
+		dungeon_results.emit(run)
+
+# ---------------------------------------------------------------- 这一趟的记录
+## 进了一个地牢, 或者它原地重新 build 了(= 新的一趟): 换一份新的记录, 人物现在几级就是从几级开始。
+## 只认现在所在的这个地牢(已经换掉的地牢不会再记)
+func _start_run(d: Dungeon) -> void:
+	if d != place:
+		return
+	run = RunLog.new(d.def, d.difficulty, player.level)
+	run_changed.emit(run)
+
+## 离开了地牢: 这一带的记录不要了
+func _end_run() -> void:
+	if run == null:
+		return
+	run = null
+	run_changed.emit(null)
+
+## 人物得了经验: 记进这一趟(等级差打折 / 难度倍率都算完之后的数)
+func _on_exp_gained(amount: int) -> void:
+	if run != null:
+		run.add_exp(amount)
+
+## 捡起来了一堆怪物掉的东西: 记进这一趟的战利品
+func _on_loot_picked(def: ItemDef, count: int) -> void:
+	if run != null:
+		run.add_loot(def.id, count)
 
 ## 玩家死亡: 1.6 秒后在进入这个房间时的位置复活。期间换了地点(比如回城)就不再在这里复活。
 func _on_player_died(_entity: Entity) -> void:

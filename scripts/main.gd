@@ -2,15 +2,18 @@ extends Node2D
 ## 演示场景入口: 连接各系统, 处理调试开关和特效。
 ## 游戏流程(城镇 -> 大地图 -> 地牢)在 Game 节点里: 玩家、镜头和当前所在的地点都归它管。
 ## 物品栏 / 纸娃娃 / 快捷栏的界面在 ItemUI 节点里, 技能栏 / 技能树的界面在 SkillUI 节点里,
-## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里;
+## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里,
+## 通关的结算画面在 ClearUI 节点里(这一趟的记录 RunLog 归 Game);
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
+## ClearUI 排在 HUD 的前面: Esc 最后才轮到它(别的窗口开着时先关那些)。
 ## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
 ## FX 层的 z_index(main.tscn)比怪物头顶的信息(MonsterTag)高: 伤害数字和特效画在名字 / 血条的上面。
 
 @onready var battle: BattleSpace = $Battle
 @onready var fx_layer: Node2D = $FX
 @onready var overlay: Node2D = $DebugOverlay
+@onready var clear_ui: ClearUI = $ClearUI
 @onready var hud: CanvasLayer = $HUD
 @onready var items: CanvasLayer = $ItemUI
 @onready var skills_ui: CanvasLayer = $SkillUI
@@ -44,14 +47,16 @@ func _ready() -> void:
 	items.player = game.player
 	skills_ui.player = game.player
 	character_ui.player = game.player
-	# 世界地图: Game 说开(走进了某扇门), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下
+	# 世界地图: Game 说开(走进了某扇门 / 通关之后), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下
 	world_map.game = game
 	game.world_map_requested.connect(world_map.open)
 	game.difficulty_unlocked.connect(_on_difficulty_unlocked)
+	# 通关结算画面: Game 通关了拿这一趟的记录给它显示
+	clear_ui.bind_game(game)
 	# 底部那一排(整体居中): 物品快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏, 三块各自按 UiKit.bottom_row 摆;
-	# 增益图标摆在快捷栏的上面; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口上不算扔
+	# 增益图标摆在快捷栏的上面; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口 / 结算画面上不算扔
 	skills_ui.place_buffs_above(items.quick_bar())
-	items.extra_areas = skills_ui.panels() + character_ui.panels()
+	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels()
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
 	game.player.item_picked.connect(_on_item_picked)

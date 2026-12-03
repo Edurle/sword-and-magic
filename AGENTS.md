@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条、通关结算画面（经验 / 战利品 / 用时，通关后在地牢里直接选下一个地牢）。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -23,8 +23,8 @@ godot --path .
 # 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 83 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
-# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b 是后加的，跟在编号相近的那张后面）
+# 截图（需要显示环境）：按编号输出 84 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
+# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -39,7 +39,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04）：1035 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-04）：1083 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -56,7 +56,8 @@ godot --headless --path . --import
 **节点层**
 
 - `Main`（`main.gd`）只做连线：把 Game / Player 的信号接到飘字（`FloatingText`）和特效（`SlashFx` / `RingFx`），都生成到 `FX` 层。
-- `Game` 拥有玩家、镜头和当前地点 `place`，是流程中心（城镇 ⇄ 大地图 ⇄ 地牢、通关记录 `cleared`、难度解锁 `is_unlocked`）。切换地点 = 渐隐 → `_swap()` → 渐显，期间 `transitioning = true` 并锁输入。
+- `Game` 拥有玩家、镜头和当前地点 `place`，是流程中心（城镇 ⇄ 大地图 ⇄ 地牢、通关记录 `cleared`、难度解锁 `is_unlocked`、这一趟的记录 `run`）。切换地点 = 渐隐 → `_swap()` → 渐显，期间 `transitioning = true` 并锁输入。**大地图**城镇里随时能开（N / 走进某扇门），地牢里要通关之后（`can_open_world_map`：结算画面上的「选择地下城」或 N）。
+- **通关结算（和 DNF 一样）**：清空 Boss 房 = 通关。进地牢时 `Game` 开一份 `RunLog`（这一趟的经验之和、捡起来的怪物掉落、从进来到通关的用时），通关时 `run.finish()` 停表、发 `dungeon_results`，`ClearUI` 弹出结算画面：用时 / 经验 / 升了几级、战利品列表（图标 + 名字 + 个数，多了滚动）、三个去向——再打一次（= R）/ 选择地下城 / 回城（= B）。它**不锁人物**：通关以后还能接着捡东西，记录接着记、画面跟着变；Esc 收起（排在所有窗口的最后，别的窗口开着时先关那些）。**只给真的打过的地牢弹**：Boss 房里没刷过怪的（一进来就通关的单房间布局）只有横幅。战利品只算**捡起来的怪物掉落**（`GroundItem.dropped`：`scatter` 的是、人物 `toss` 出来的不是，换房间收走再放回也不变），`Player` 捡到时发 `loot_picked`。
 - `Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 是同构的两套：按格子摆在 `cell * SIZE`。城镇的一个街区正好一屏（1280×720）；**地牢的一个房间占整数个单元（一个单元 = 一屏，`DungeonLayout.UNIT`），1 ~ 9 个、每边最多 3 个、都是矩形**：几个单元合并成一块地面，拆掉中间的墙（四周的留白不变、格高 32 px 不变），所以房间有大有小。镜头在大房间里跟着人物走、夹在房间的范围里（`Dungeon.camera_target`），一屏大的房间就是固定在正中；换房间时镜头滑过去。里面都有 `Arena`（地面、分格、门，`@tool`）和 `World`（障碍、怪物、玩家，按 Y 排序）。
 - 门：两个房间**共着一条单元边**就在那段公共边的正中间开一扇门，**落在两边的地面上**（左右门在地面纵深的中段，一排单元里是 y = 464），所以大房间的一条边上可以有好几扇门，通向不同的房间。`Arena` 按 `door_centers`（方向 → 各扇门的世界坐标）记，查询都带"第几扇 / 离哪个坐标最近"（`door_center / door_range / door_passes / clamp_to_range / door_arrival`），只带方向的旧用法 = 第一扇（城镇不受影响）。
 - 玩家和镜头全局唯一，进地点时被 reparent 进那个地点的 `World`。
@@ -86,7 +87,7 @@ godot --headless --path . --import
   生成（`generate(房间数, 网格, 种子, 精英房数, 奇遇房数)`）：起点房（1 格）贴着网格随机一条边，Boss 房（3 x 2）的位置留在对面那条边上；别的房间从起点房往 Boss 那边长（必须挨着已有的房间，所以一定连通；形状 9 种里随机挑，放不下换小的；奇遇房 1 格），起点房只许一个房间挨着它，留给 Boss 房的位置只许最后一个名额的房间挨着——两头都是尽头，从起点走过去 Boss 房是最后才到的。实在长不到就换种子重来，再不行退回 `_grow_free`（`fell_back == true`，只有网格太小 / 太挤才会）。城镇的街区也用它（`from_cells`，每个格子一个 1 x 1 的房间）。
 - `Room` 按地牢定义和房间类型取怪物组成（`DungeonDef.roll_room` / `roll_elite_room` / `roll_event_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。**刷几只按怪物值算**：房间的怪物值 = 每个单元 100（地牢的 `monster_budget`）× 房间的单元数，从这个房间允许的怪里循环随机取、每次一只、扣掉它的怪物值（怪物表的 `cost`），直到剩下的连最便宜的一种都放不下——所以房间越大怪越多，怪越强只数越少。精英房取 `elites`（没配的地牢按普通房间刷），Boss 房 = Boss（一定有，排最前面）+ 扣掉 Boss 的怪物值以后取得下的 `boss_minions`，奇遇房不刷怪、门不上锁（里面放什么事件以后再做）；没刷怪的房间门从一开始就是开的。刷出来的怪在这里定下身份 `Monster.rank`：精英房里刷的都是精英，Boss 房里排最前面的是 Boss，其余是普通怪。出生点按"离门落点 170 → 150 → 120 → 0、怪物之间 64 → 48 → 0"一步步放宽，始终不压障碍。
 
-**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
+**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）、`RunLog`（这一趟地牢的记录，通关结算用）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` / `ClearUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。`ClearUI`（通关结算画面）排在 HUD 的前面，Esc 最后才轮到它；它的面板和技能 / 人物窗口一样登记在 `ItemUI.extra_areas` 里（手里拿着物品点上去不算扔）。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
 
 **底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格、命中 / 打空 / 回避的统计、异格穿透、命中规则 + 小地图）只在地牢里显示。
 
@@ -136,7 +137,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 
 - GDScript，Tab 缩进，函数签名和变量都带类型。
 - 注释和 `##` 文档注释用中文，文件头写职责和规则；玩家可见的文字用英文写——英文原文就是翻译键，中文等翻译放 `data/i18n/`：代码里的句子包在 `I18n.t("...")` 里，带数字的用 `I18n.f("... %d", [...])`（先翻译再填数，别先 `%` 再翻译），配置里的 `name` / `desc` 不用改。HP / MP / SP / EXP / `Lv.` / MAX、键帽、伤害数字不翻译。测试里的检查描述用英文。
-- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、空格跳跃、Q E F G H C 技能栏、I 物品栏、K 技能、P 人物、N 大地图、X 拾取、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板（城镇里最多 6 行：再长就压到门牌）。界面里写键帽用 `SkillDB.action_key(动作)`，别手敲。
+- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、空格跳跃、Q E F G H C 技能栏、I 物品栏、K 技能、P 人物、N 大地图、X 拾取、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板（城镇里最多 6 行：再长就压到门牌）。界面里写键帽用 `SkillDB.action_key(动作)`，别手敲（引擎内置的动作也行：`ui_cancel` 只记了键码，取出来是 `Escape`）。
 - 提交信息是中文一行：「功能名（DNF 式）：要点、要点」（见 `git log`）。
 
 ## 已知的坑
@@ -192,8 +193,14 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **掷骰只在 `BattleSpace._resolve_hits` 里**：测试里直接调 `take_hit`（一击必杀那种）永远是必中的，想验证 Miss / 暴击要让判定框真的生效。
 - **技能的动作现在跟速度走了**：人物身上有攻速 / 施放速度加成（专注、狂暴、带攻速的装备、`falcon_ring` 的施放速度）时，按帧数等技能的判定 / 结束要按压缩后的时间算；`player._segments[0].duration` 就是压过的。
 - **`CharacterDB` 里有两组成对的"等级差"变量**：经验的 `_gap_free / _gap_per_level / _gap_floor` 和命中的 `_supp_free / _supp_per_level / _supp_max`。新加的 static 变量跟旧的重名，解析直接失败（`Variable "_gap_free" has the same name as a previously declared variable`），而 `--import` 的日志里最先看到的是一串 `Could not resolve class "CharacterDB"`——根因要么翻到日志后面，要么单独 `--check-only` 那个脚本。
+- **结算画面只给 Boss 房里刷过怪的地牢弹**：单房间布局（`_spawn_main()` / `_spawn_single()`）一进来就通关，没有结算画面，只有一条 `DUNGEON CLEAR` 的横幅。要在截图里拍结算画面，得真打一遍 Boss 房；只看地上光柱的那类截图要自己 `ClearUI.hide_results()`。
+- **只有一个房间的测试地牢按 R 重打，随机生成的布局也只有 Boss 房**：进去就通关，`_clear_boss_room` 不会弹出结算。要测重打之后再通关，地牢定义得多于一个房间（`_make_dungeon(id, name, level, 3, ...)`）。
+- **`_spawn()` 把黑屏过渡设成 0 之后，切换地点当场就做完**：R / Enter / 回城之后不能断言 `game.transitioning`（`_test_flow` 用的是真的过渡才这么查），要看结果（新地牢 / `game.run` 换了 / 结算画面收起来）。
+- **重新 `_spawn()` 之前先把前一个场景 `_drop` 掉**：两个 Main 同时活着时，F2 这种全局按键会被处理两遍（语言切过去又切回来），表现是八竿子打不着的 i18n 测试失败。日志里根节点下多了一个 `@Node2D@…` 就是它（重名的节点被引擎自动改了名）。
+- **通关以后地上的东西比想象的多**：清 Boss 房时 Boss 和跟班按真实的掉落表掉了东西，"地上为空"不能拿来判断"没有扔东西"，要比点之前之后的数量；要捡某一件就认准 `GroundItem.scatter` 返回的那个节点，别拿 `_ground()[0]`。
+- **截图里的掉落落在哪是随机的**（`GroundItem.scatter` 不传 rng 用的是全局随机数，`main.gd` 开局 `randomize()`）：想要"掉落在镜头里、光柱不被底部那一排挡住"，先把要杀的怪挪到人物附近再杀（见 `capture.gd` 的 32）。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~16 有完整记录，17~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~17 有完整记录，18~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

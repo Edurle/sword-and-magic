@@ -10,6 +10,7 @@ extends Entity
 ## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在 character.json 的 special(CharacterDB);
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
+## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
@@ -21,6 +22,9 @@ extends Entity
 signal item_used(def: ItemDef, restored: int)
 ## 捡起了一堆东西: taken = 实际拿走几个, left = 物品栏放不下、留在地上的个数
 signal item_picked(def: ItemDef, taken: int, left: int)
+## 捡起来了一堆怪物掉的东西(这一趟的结算要记进战利品, 见 RunLog): count = 实际拿走几个。
+## 自己从物品栏扔出去再捡回来的不发
+signal loot_picked(def: ItemDef, count: int)
 ## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
@@ -691,7 +695,8 @@ func nearest_item() -> GroundItem:
 	return best
 
 ## 按了 X: 捡起脚边最近的一件。物品栏放不下的部分留在地上。返回有没有捡到东西。
-## 只要脚边有东西就会发一次 item_picked(哪怕一个都放不下, 界面要提示"物品栏满")
+## 只要脚边有东西就会发一次 item_picked(哪怕一个都放不下, 界面要提示"物品栏满");
+## 捡起来的是怪物掉的东西时再发一次 loot_picked(实际拿走的个数, 结算画面记战利用)
 func try_pick_up() -> bool:
 	if is_dead():
 		return false
@@ -705,6 +710,8 @@ func try_pick_up() -> bool:
 	item_picked.emit(def, taken, left)
 	if taken > 0:
 		item.take(taken)
+		if item.dropped:
+			loot_picked.emit(def, taken)
 	return taken > 0
 
 ## 最近的可拾取的物品变了: 脚下的高亮跟着换
