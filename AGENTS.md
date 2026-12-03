@@ -14,11 +14,13 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 
 ## 命令
 
+**引擎锁定 Godot 4.7**（现在是 4.7.2）：命令行 `godot` 和编辑器是同一个二进制 `~/app/Godot_v4.7.2-stable_linux.x86_64`（`~/.local/bin/godot` 是指向它的软链）。不用兼容 4.3 及更早的版本，4.4 以后的 API 可以直接用。
+
 ```bash
 # 跑游戏
 godot --path .
 
-# 全部测试（自研测试，没有 GUT / gdUnit；约 3.5 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
+# 全部测试（自研测试，没有 GUT / gdUnit；约 3 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
 # 截图（需要显示环境）：按编号输出 48 张 PNG，供人工检查画面
@@ -29,12 +31,12 @@ python3 tools/gen_placeholder_sprites.py   # assets/sprites/ 和 *_frames.tres
 python3 tools/gen_item_icons.py            # assets/icons/
 python3 tools/gen_skill_icons.py           # assets/icons/skills/
 
-# 新增了带 class_name 的脚本之后跑一次：让编辑器重新扫描（注册新类、生成 .gd.uid），命令行的 4.3 才认得新类
-~/app/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --import
+# 新增了带 class_name 的脚本之后跑一次：让编辑器重新扫描（注册新类、生成 .gd.uid），无头运行不会自己扫描
+godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-03）：660 checks, 0 failures（4.3 和 4.7.2 都是）。
+基线（2026-12-03）：660 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -92,8 +94,8 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 
 ## 已知的坑
 
-- **引擎版本不一致**：命令行 `godot` 是 4.3.stable（`~/.local/bin/godot`），编辑器是 4.7.2（`~/app/Godot_v4.7.2-stable_linux.x86_64`）。测试命令跑在 4.3 上，所以别用 4.4 以后才有的 API。
-- 新加 `class_name` 的脚本后，4.3 要等编辑器重新扫描才认得这个类（报 `Could not find type` / `Identifier not declared`）：跑一次上面那条 `--import`。
+- **引擎锁定 4.7**：命令行和编辑器都是 4.7.2，不要为 4.3 做兼容。旧的 4.3 二进制留在 `~/.local/bin/godot4.3`，本项目不用它（别的工程可能还要）。以后接 Spine 的官方 GDExtension 包也只有 4.6 / 4.7 的构建。
+- 新加 `class_name` 的脚本后，无头运行不会自己扫描，要等编辑器重新扫描才认得这个类（报 `Could not find type` / `Identifier not declared`）：跑一次上面那条 `--import`。
 - 测试脚本有解析错误时进程不会自己退出：跑测试时加 `timeout 150`，别干等。
 - 遍历实体 / 障碍用 `BattleSpace.entities` / `obstacles` 登记表（`_enter_tree` / `_exit_tree` 登记），不要每帧用分组扫全部节点：`queue_free()` 的节点到帧末才释放，扫出来的快照里会有已释放的节点。
 - 换地点时旧地点 `queue_free()` 后立刻 `remove_child`，让它里面的节点先注销再挂新地点（两者屏幕坐标重叠）。切换期间不要去拿旧房间 / 街区里的节点。
@@ -106,4 +108,5 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 
 - 根目录的 `task.md` 是任务队列（本地文件，不入库）：一次只做一个任务，状态分待开始 / 进行中 / 已完成，做完要改状态。
 - 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~7 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
+- 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。
 - 按 `task.md` 的约定：过程中自主决策、不停下来问、不进计划模式；一个任务完成后跑测试、提交、推送到 `origin main`，然后停下。
