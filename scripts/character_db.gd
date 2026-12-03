@@ -11,7 +11,7 @@ extends RefCounted
 ##   stats                  人物的基础属性: {键: {"base": 1 级的值, "per_level": 每升一级加多少}}, 键见 STATS
 ##   mp_regen               每秒回多少 MP
 ##   divisors               换算公式里的除数: 换算出来的那一项 x (1 + 属性 / 除数), 键见 DERIVED
-##   monsters               每种怪的经验 [{id, exp}]: 怪物场景里 Monster.exp_table 填的就是它(1 级时的经验)
+##   monsters               每种怪的经验 [{id, exp}]: 怪物表(data/monsters.json)里怪物的 exp_table 填的就是它(1 级时的经验)
 ##   monster_exp_per_level  怪物每高一级, 经验多几成
 ##
 ## 能力的算法(见 Player._refresh_stats):

@@ -1,7 +1,7 @@
 extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
-## + 世界地图的配置 / 难度 / 在大地图上选地牢的自动化测试(无头运行, 不需要窗口):
+## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -40,10 +40,28 @@ func _release_all() -> void:
 		Input.action_release(action)
 
 # ---------------------------------------------------------------- 场景辅助
-## 测试用的地牢定义: 1 级(怪物不加强), 房间数 / 网格由传进去的布局决定
+## 一条刷怪配置: id 这种怪每个房间 least ~ most 只, 从 from 这么深(0 ~ 1)开始出
+func _spawn_rule(id: String, least: int, most: int, from := 0.0) -> GameData.SpawnDef:
+	var s := GameData.SpawnDef.new()
+	s.id = id
+	s.count_min = least
+	s.count_max = most
+	s.from = from
+	return s
+
+## 测试用的地牢: 刷怪规则照搬原来写死的那一条(普通房间史莱姆 1~3 只, 过了 0.35 的深度加食人魔 1~2 只;
+## Boss 房 = 食人魔 Boss + 0~2 只史莱姆)。房间数 / 网格由传进去的布局决定
+func _make_dungeon(id: String, name: String, level: int, rooms := 1, grid := Vector2i(5, 5)) -> GameData.DungeonDef:
+	var def := GameData.DungeonDef.new(id, name, level, rooms, grid)
+	def.monsters = [_spawn_rule("slime", 1, 3), _spawn_rule("ogre", 1, 2, 0.35)]
+	def.boss = "ogre_boss"
+	def.boss_minions = [_spawn_rule("slime", 0, 2)]
+	return def
+
+## 测试用的地牢定义: 1 级(怪物不加强)
 func _test_dungeon_def() -> GameData.DungeonDef:
 	if _test_def == null:
-		_test_def = GameData.DungeonDef.new("test", "Test Dungeon", 1, 1)
+		_test_def = _make_dungeon("test", "Test Dungeon", 1)
 	return _test_def
 
 ## 生成主场景。黑屏过渡设为 0: 要在加进场景树之前设, Game._ready 开局就会从黑屏渐显
@@ -86,9 +104,9 @@ func _at(main: Node2D, local: Vector2) -> Vector2:
 		return (place as PlaceMap).current.to_global(local)
 	return (place as Node2D).to_global(local)
 
-## 在当前房间里放一只怪物(AI 关闭)
-func _spawn_monster(main: Node2D, scene_path: String, local: Vector2) -> Monster:
-	var m: Monster = load(scene_path).instantiate()
+## 在当前房间里放一只怪物(AI 关闭, 没有按等级加强)。id 是怪物表里的 id
+func _spawn_monster(main: Node2D, id: String, local: Vector2) -> Monster:
+	var m: Monster = MonsterDB.spawn(id)
 	m.position = _at(main, local)
 	m.ai_enabled = false
 	_room(main).world.add_child(m)
@@ -196,14 +214,9 @@ func _gates_to(town: GameData.MapDef, area_id: String) -> int:
 				n += 1
 	return n
 
-## 怪物场景里的原始数值 [生命, 攻击](Boss 是食人魔改的, 另有一套)
+## 怪物在怪物表里的原始数值 [生命, 攻击](还没有按地牢的等级 / 难度加强)
 func _base_stats(m: Monster) -> Vector2i:
-	match m.display_name:
-		"Ogre Boss":
-			return Vector2i(320, 24)
-		"Ogre":
-			return Vector2i(100, 18)
-	return Vector2i(30, 6)
+	return Vector2i(m.def.hp, m.def.attack.damage)
 
 ## 跳到 Boss 房, 把里面的怪都杀掉(= 通关)
 func _clear_boss_room(main: Node2D) -> void:
@@ -345,6 +358,10 @@ func _run() -> void:
 	await _test_world_config()
 	await _test_difficulty()
 	await _test_world_map()
+	print("=== monsters: the monster table, which monsters a dungeon spawns, what the rooms really contain ===")
+	await _test_monsters_config()
+	await _test_monster_spawns()
+	await _test_monster_rooms()
 	print("=== items: config, inventory rules, gear and consumables, the inventory UI ===")
 	await _test_items_config()
 	await _test_inventory()
@@ -436,7 +453,7 @@ func _test_lanes() -> void:
 	var main := await _spawn_main()
 	var arena: Arena = _room(main).arena
 	var player := _player(main)
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(520, 416))
+	var slime := _spawn_monster(main, "slime", Vector2(520, 416))
 	# 按固定格数
 	arena.lane_mode = Arena.LaneMode.FIXED_COUNT
 	arena.lane_count = 8
@@ -501,7 +518,7 @@ func _test_terrain() -> void:
 	var arena: Arena = _room(main).arena
 	var battle: BattleSpace = main.get_node("Battle")
 	# 人物与怪物之间不卡位: 同格直接穿过
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(560, 416))
+	var slime := _spawn_monster(main, "slime", Vector2(560, 416))
 	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
 	await _step(2)
@@ -564,8 +581,8 @@ func _test_terrain() -> void:
 func _test_hit_rule() -> void:
 	var main := await _spawn_main()
 	var player := _player(main)
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(470, 416))
-	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1200, 416))
+	var slime := _spawn_monster(main, "slime", Vector2(470, 416))
+	var ogre := _spawn_monster(main, "ogre", Vector2(1200, 416))
 	var battle: BattleSpace = main.get_node("Battle")
 	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
@@ -598,8 +615,8 @@ func _test_hit_rule() -> void:
 func _test_jump() -> void:
 	var main := await _spawn_main()
 	var player := _player(main)
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(455, 416))
-	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1200, 416))
+	var slime := _spawn_monster(main, "slime", Vector2(455, 416))
+	var ogre := _spawn_monster(main, "ogre", Vector2(1200, 416))
 	var arena: Arena = _room(main).arena
 	player.global_position = _at(main, Vector2(400, 416))
 	slime.global_position = _at(main, Vector2(455, 416))
@@ -646,7 +663,7 @@ func _test_jump() -> void:
 	await _drop(main)
 	main = await _spawn_main()
 	player = _player(main)
-	slime = _spawn_monster(main, "res://scenes/slime.tscn", Vector2(450, 416))
+	slime = _spawn_monster(main, "slime", Vector2(450, 416))
 	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
 	await _step(2)
@@ -672,7 +689,7 @@ func _test_death_respawn() -> void:
 	var world: Node2D = d.room.world
 	player.global_position = _at(main, Vector2(400, 416))
 	player.facing = 1
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(470, 416))
+	var slime := _spawn_monster(main, "slime", Vector2(470, 416))
 	await _step(2)
 	# 打死史莱姆
 	var deaths := [0]
@@ -689,7 +706,7 @@ func _test_death_respawn() -> void:
 	# 玩家死亡 -> 1.6 秒后在进入这个房间时的位置(起点房中央)满血复活
 	var player_deaths := [0]
 	player.died.connect(func(_entity: Entity) -> void: player_deaths[0] += 1)
-	var biter := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(455, 416))
+	var biter := _spawn_monster(main, "slime", Vector2(455, 416))
 	biter.facing = -1
 	player.hp = 1
 	await _step(2)
@@ -786,9 +803,9 @@ func _test_dungeon() -> void:
 	_check(went and d.cell == BOSS, "BOSS: the back door leads to the boss room")
 	var boss: Monster = null
 	for m in d.room.monsters:
-		if m.display_name == "Ogre Boss":
+		if m.def.id == "ogre_boss":
 			boss = m
-	_check(boss != null and boss.max_hp == 320 and boss.attack.damage > 18, "BOSS: the boss room contains a stronger ogre boss")
+	_check(boss != null and boss.max_hp == 320 and boss.attack.damage > 18, "BOSS: the boss room contains the dungeon's boss (a stronger ogre boss)")
 	local = d.room.to_local(player.global_position)
 	_check(local.distance_to(Vector2(640.0, 592.0 - 72.0)) <= 1.0, "BOSS: the player arrives at the front door of the room above (%.1f, %.1f)" % [local.x, local.y])
 	_check(d.room.arena.doors_locked and _content_is_valid(d.room), "BOSS: the boss room is locked until the boss dies, content placed legally")
@@ -815,7 +832,7 @@ func _test_dungeon() -> void:
 	# 怪物不能穿门: 把怪往开着的门里撞
 	d.jump_to(START)
 	await _step(2)
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(90, 464))
+	var slime := _spawn_monster(main, "slime", Vector2(90, 464))
 	slime.knockback = Vector2(-900, 0)
 	await _step(30)
 	_check(not d.transitioning and d.cell == START and slime.bounds.position.x >= d.room.arena.ground_rect().position.x - 0.01, "DOOR: monsters cannot pass through an open door (x=%.1f)" % slime.global_position.x)
@@ -1195,13 +1212,13 @@ func _test_town() -> void:
 func _test_monster_level() -> void:
 	var main := await _spawn()
 	var game := _game(main)
-	await game.enter_dungeon(GameData.DungeonDef.new("t1", "Lv1", 1, 9, Vector2i(4, 4)), DungeonLayout.from_cells(CROSS, START, BOSS))
+	await game.enter_dungeon(_make_dungeon("t1", "Lv1", 1, 9, Vector2i(4, 4)), DungeonLayout.from_cells(CROSS, START, BOSS))
 	var weak := await _monsters_of_a_room(main)
 	var weak_ok := not weak.is_empty()
 	for m in weak:
 		weak_ok = weak_ok and (m.max_hp == 30 or m.max_hp == 100 or m.max_hp == 320) and (m.attack.damage == 6 or m.attack.damage == 18 or m.attack.damage == 24)
 	_check(weak_ok, "LEVEL: a Lv.1 dungeon keeps the monsters' base stats")
-	await game.enter_dungeon(GameData.DungeonDef.new("t5", "Lv5", 5, 9, Vector2i(4, 4)), DungeonLayout.from_cells(CROSS, START, BOSS))
+	await game.enter_dungeon(_make_dungeon("t5", "Lv5", 5, 9, Vector2i(4, 4)), DungeonLayout.from_cells(CROSS, START, BOSS))
 	var strong := await _monsters_of_a_room(main)
 	var strong_ok := not strong.is_empty()
 	var sample := ""
@@ -1209,11 +1226,11 @@ func _test_monster_level() -> void:
 		strong_ok = strong_ok and m.max_hp >= 60 and m.attack.damage >= 10
 		sample += "%s hp %d dmg %d; " % [m.display_name, m.max_hp, m.attack.damage]
 	_check(strong_ok, "LEVEL: a Lv.5 dungeon doubles the monsters' HP and raises their damage  [%s]" % sample)
-	# 场景里的原数据没有被改
-	var fresh: Monster = load("res://scenes/slime.tscn").instantiate()
-	var base_ok: bool = fresh.max_hp == 30 and fresh.attack.damage == 6
+	# 怪物表里的原数据没有被改: 现在重新生成一只, 还是表里的数值
+	var fresh := MonsterDB.spawn("slime")
+	var base_ok: bool = fresh.max_hp == 30 and fresh.attack.damage == 6 and MonsterDB.monster("slime").hp == 30
 	fresh.free()
-	_check(base_ok, "LEVEL: the monster scenes' own data is untouched")
+	_check(base_ok, "LEVEL: the monster table's own data is untouched")
 	await _drop(main)
 
 ## 找当前地牢里第一个有怪物的房间(跳过去), 返回房间里的怪物
@@ -1328,11 +1345,11 @@ func _test_world_config() -> void:
 			{"name": "No Id", "color": "#ffffff"},
 			"junk",
 		],
-		"regions": [
-			{"id": "woods", "name": "Woods", "at": [0.2, 1.4], "color": "#00ff00", "terrain": "desert", "dungeons": [
-				{"id": "trail", "name": "Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4]},
-				{"id": "trail", "name": "Twice", "level": 2, "rooms": 9},
-				{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "at": "left"},
+			"regions": [
+				{"id": "woods", "name": "Woods", "at": [0.2, 1.4], "color": "#00ff00", "terrain": "desert", "dungeons": [
+					{"id": "trail", "name": "Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4], "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
+					{"id": "trail", "name": "Twice", "level": 2, "rooms": 9},
+					{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "at": "left", "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
 				{"name": "No Id"},
 				"junk",
 			]},
@@ -1392,7 +1409,7 @@ func _test_difficulty() -> void:
 	_check(plain_ok, "DIFFICULTY: without a difficulty the monsters keep their base stats")
 	var plain_slime: Monster = null
 	for m in plain:
-		if m.display_name == "Slime":
+		if m.def.id == "slime":
 			plain_slime = m
 	var plain_exp := CharacterDB.monster_exp("slime", 1, player.level)
 	plain_slime.take_hit(player, Hitbox.new(player, _lethal_def()))
@@ -1416,7 +1433,7 @@ func _test_difficulty() -> void:
 	_check(strong_ok, "DIFFICULTY: on the 2nd difficulty monsters are higher level, then multiplied by its HP / damage factors  [%s]" % sample)
 	var slime: Monster = null
 	for m in strong:
-		if m.display_name == "Slime":
+		if m.def.id == "slime":
 			slime = m
 	var slime_level := 1 + expert.level_bonus
 	var slime_hp := roundi(30.0 * (1.0 + Room.HP_PER_LEVEL * float(expert.level_bonus)) * expert.hp)
@@ -1455,7 +1472,7 @@ func _test_difficulty() -> void:
 	var room_monsters := await _monsters_of_a_room(main)
 	var slimes: Array[Monster] = []
 	for m in room_monsters:
-		if m.display_name == "Slime":
+		if m.def.id == "slime":
 			slimes.append(m)
 	var before := _ground(d.room.world).size()
 	for m in slimes:
@@ -1469,7 +1486,7 @@ func _test_difficulty() -> void:
 	_check(DropDB.errors.is_empty(), "DIFFICULTY: the real drop config is back in place")
 
 	# 最高一档: 等级和倍率同样来自配置
-	var kdef := GameData.DungeonDef.new("t3", "Lv3 Top", 3, 9, Vector2i(4, 4))
+	var kdef := _make_dungeon("t3", "Lv3 Top", 3, 9, Vector2i(4, 4))
 	await game.enter_dungeon(kdef, DungeonLayout.from_cells(CROSS, START, BOSS), king)
 	var top := await _monsters_of_a_room(main)
 	var top_ok := not top.is_empty()
@@ -1480,11 +1497,11 @@ func _test_difficulty() -> void:
 		top_ok = top_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(m.level - 1)) * king.damage)
 		sample += "%s Lv.%d hp %d dmg %d; " % [m.display_name, m.level, m.max_hp, m.attack.damage]
 	_check(top_ok, "DIFFICULTY: the same on the highest difficulty  [%s]" % sample)
-	# 场景里的原数据没有被改
-	var fresh: Monster = load("res://scenes/slime.tscn").instantiate()
-	var base_ok: bool = fresh.max_hp == 30 and fresh.attack.damage == 6 and fresh.difficulty == null
+	# 怪物表里的原数据没有被改: 现在重新生成一只, 还是表里的数值
+	var fresh := MonsterDB.spawn("slime")
+	var base_ok := fresh.max_hp == 30 and fresh.attack.damage == 6 and fresh.difficulty == null
 	fresh.free()
-	_check(base_ok, "DIFFICULTY: the monster scenes' own data is untouched")
+	_check(base_ok, "DIFFICULTY: the monster table's own data is untouched")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 大地图
@@ -1605,7 +1622,7 @@ func _test_registry() -> void:
 	block.size = Vector2(80, 40)
 	block.position = _at(main, Vector2(420, 380))
 	old_room.world.add_child(block)
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(700, 470))
+	var slime := _spawn_monster(main, "slime", Vector2(700, 470))
 	_check(battle.obstacles.has(block) and battle.entities.has(slime) and battle.entities.has(player), "REGISTRY: the player, the monster and the obstacle in the room are listed")
 	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 520))
 	_pacify(main)
@@ -1642,6 +1659,309 @@ func _obstacles_in(r: Room) -> Array:
 		if node is Obstacle:
 			result.append(node)
 	return result
+
+# ---------------------------------------------------------------- 怪物表
+## data/monsters.json 能读出来, 而且每一项都写得对(数值合理、引用的掉落表 / 经验表都在);
+## spawn 出来的怪物带着表里的数据、攻击数据是各自的一份; 写错的地方 MonsterDB 会报出来
+func _test_monsters_config() -> void:
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "MONSTER CONFIG: monsters.json loads without errors  %s" % str(MonsterDB.errors))
+	var ids := MonsterDB.ids()
+	var fields_ok := ids.size() >= 3
+	var refs_ok := true
+	var sample := ""
+	for id in ids:
+		var def := MonsterDB.monster(id)
+		fields_ok = fields_ok and MonsterDB.has(id) and def.id == id and def.display_name != "" and def.scene.begins_with("res://scenes/")
+		fields_ok = fields_ok and def.hp >= 1 and def.move_speed > 0.0 and def.footprint.x > 0.0 and def.footprint.y > 0.0
+		fields_ok = fields_ok and def.attack_range >= 0.0 and def.aggro_range >= 0.0 and def.attack_cooldown >= 0.0 and def.scale > 0.0
+		var a: AttackDef = def.attack
+		fields_ok = fields_ok and a != null and a.duration > 0.0 and a.active_to > a.active_from and a.active_to <= a.duration
+		fields_ok = fields_ok and a.box.size.x > 0.0 and a.box.size.y > 0.0 and a.damage >= 0
+		refs_ok = refs_ok and (def.drop_table == "" or DropDB.has_table(def.drop_table)) and (def.exp_table == "" or CharacterDB.has_monster(def.exp_table))
+		sample += "%s hp %d dmg %d; " % [id, def.hp, a.damage if a != null else -1]
+	_check(fields_ok, "MONSTER CONFIG: every monster has a name and a scene, positive HP / speed / footprint and a usable attack  [%s]" % sample)
+	_check(refs_ok, "MONSTER CONFIG: every monster names drop / exp tables that exist")
+	var slime_def := MonsterDB.monster("slime")
+	var ogre_def := MonsterDB.monster("ogre")
+	var boss_def := MonsterDB.monster("ogre_boss")
+	_check(slime_def != null and slime_def.hp == 30 and slime_def.attack.damage == 6 and ogre_def != null and ogre_def.hp == 100 and ogre_def.attack.damage == 18
+		and boss_def != null and boss_def.hp == 320 and boss_def.attack.damage == 24,
+		"MONSTER CONFIG: the test monsters keep the numbers the scenes used to carry (slime 30 / 6, ogre 100 / 18, boss 320 / 24)")
+	_check(boss_def != null and boss_def.scene == ogre_def.scene and boss_def.scale > 1.0 and boss_def.tint != Color.WHITE
+		and DropDB.table(boss_def.drop_table) != null and CharacterDB.has_monster(boss_def.exp_table),
+		"MONSTER CONFIG: the boss is the ogre's scene with other numbers: scaled up, tinted, its own drop / exp tables")
+	_check(not MonsterDB.has("no_such") and MonsterDB.monster("no_such") == null, "MONSTER CONFIG: there is no monster outside the table")
+
+	# spawn: 表里的数据套到了生成的怪物上; 攻击数据是复制的一份, 改一只怪不碰表
+	var slime := MonsterDB.spawn("slime")
+	var applied: bool = slime != null and slime.def == slime_def and slime.display_name == slime_def.display_name
+	if slime != null:
+		applied = applied and slime.max_hp == slime_def.hp and slime.move_speed == slime_def.move_speed and slime.footprint == slime_def.footprint
+		applied = applied and slime.attack != null and slime.attack != slime_def.attack
+		if slime.attack != null:
+			var a := slime.attack
+			var b := slime_def.attack
+			applied = applied and a.anim == b.anim and a.duration == b.duration and a.active_from == b.active_from and a.active_to == b.active_to and a.box == b.box
+			applied = applied and a.damage == b.damage and a.knockback == b.knockback and a.launch == b.launch and a.hitstop == b.hitstop and a.stun == b.stun and a.lunge == b.lunge
+			a.damage = 999
+		applied = applied and slime.attack_range == slime_def.attack_range and slime.aggro_range == slime_def.aggro_range and slime.attack_cooldown == slime_def.attack_cooldown
+		applied = applied and slime.visual_scale == slime_def.scale and slime.tint == slime_def.tint and slime.drop_table == slime_def.drop_table and slime.exp_table == slime_def.exp_table
+		slime.free()
+	_check(applied, "MONSTER CONFIG: spawn builds a monster that carries its table entry's data, the attack as its own copy")
+	_check(slime_def.attack.damage == 6 and slime_def.hp == 30, "MONSTER CONFIG: changing a spawned monster never touches the table")
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "slime", "name": "Slime", "hp": 30, "attack": {"duration": 0.36, "active_to": 0.24, "box": [2, 0, 46, 26]}, "drop_table": "slime", "exp_table": "slime"},
+		{"id": "slime", "name": "Twice", "hp": 5},
+		{"name": "No Id", "hp": 5},
+		{"id": "bad", "name": "Bad", "scene": "res://scenes/nope.tscn", "hp": 0, "move_speed": -1, "footprint": [0, 12], "attack": "nope",
+			"attack_range": -5, "aggro_range": "far", "attack_cooldown": -1, "scale": 0, "tint": "red", "drop_table": "no_such_table", "exp_table": "no_such_exp", "extra": 1},
+		{"id": "bad_hit", "name": "Bad Hit", "hp": 10, "attack": {"active_from": 0.5, "active_to": 0.3, "box": [1, 2, 0], "damage": -1, "magic": true}},
+		{"id": "bad_anim", "name": "Bad Anim", "scene": "res://scenes/ogre.tscn", "hp": 10, "attack": {"anim": "smash", "box": [10, 0, 92, 150]}},
+		{"id": "late_hit", "name": "Late Hit", "scene": "res://scenes/ogre.tscn", "hp": 10, "attack": {"duration": 0.3, "active_from": 0.2, "active_to": 0.5, "box": [10, 0, 92, 150]}},
+		"junk",
+		42,
+	]})
+	MonsterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := MonsterDB.errors
+	_check(MonsterDB.ids() == ["slime", "bad", "bad_hit", "bad_anim", "late_hit"], "MONSTER VALIDATION: broken monsters are reported instead of crashing (%d kept)" % MonsterDB.ids().size())
+	_check(bad.size() == 24 and str(bad).contains("id 重复") and str(bad).contains("场景不存在") and str(bad).contains("没有掉落表") and str(bad).contains("没有经验表")
+		and str(bad).contains("active_to") and str(bad).contains("smash") and str(bad).contains("不认识的字段"),
+		"MONSTER VALIDATION: all %d problems in the broken config are reported (expected 24)  %s" % [bad.size(), str(bad)])
+	var fixed := MonsterDB.monster("bad")
+	_check(fixed.hp == 1 and fixed.move_speed == 0.0 and fixed.footprint == MonsterDB.DEFAULT_FOOTPRINT and fixed.attack == null and fixed.attack_range == 60.0
+		and fixed.scale == 1.0 and fixed.tint == Color.WHITE, "MONSTER VALIDATION: broken numbers fall back to usable ones (no attack, default ranges, normal look)")
+	var hit := MonsterDB.monster("bad_hit").attack
+	_check(hit != null and hit.active_to == hit.active_from and hit.box == AttackDef.new().box and hit.damage == 10
+		and MonsterDB.monster("late_hit").attack.active_to == 0.3,
+		"MONSTER VALIDATION: a broken attack never strikes outside its own animation (window closed, box / damage put back, end pulled to the duration)")
+	# 不写 scene 的怪用 res://scenes/<id>.tscn
+	var plain := MonsterDB.spawn("slime")
+	var default_scene: bool = plain != null and plain.get_node_or_null("Visual/Anim") != null and MonsterDB.monster("slime").scene == "res://scenes/slime.tscn"
+	if plain != null:
+		plain.free()
+	_check(default_scene, "MONSTER VALIDATION: a monster without a scene is built from res://scenes/<id>.tscn")
+	# 重新读真正的配置
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.ids() == ids, "MONSTER VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 地牢刷什么怪
+## data/world.json 里每个地牢的刷怪配置都写得对(怪物都在怪物表里、数量和深度在范围内、至少一种怪、有 Boss);
+## 按配置掷房间组成的规则是对的; 写错的地方 WorldDB 会报出来
+func _test_monster_spawns() -> void:
+	WorldDB.ensure_loaded()
+	var spawn_ok := true
+	for a in WorldDB.areas():
+		for d in a.dungeons:
+			spawn_ok = spawn_ok and not d.monsters.is_empty() and d.boss != "" and MonsterDB.has(d.boss)
+			for s in d.monsters + d.boss_minions:
+				spawn_ok = spawn_ok and MonsterDB.has(s.id) and s.count_min >= 0 and s.count_max >= s.count_min and s.from >= 0.0 and s.from <= 1.0
+	_check(spawn_ok, "SPAWN CONFIG: every dungeon spawns at least one monster and has a boss, all of them in the monster table, with counts / depths in range")
+
+	# 掷组成的规则(纯数据)。深度: 到起点房的距离 ÷ 到 Boss 房的距离
+	var line := DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)], Vector2i(0, 0), Vector2i(3, 0))
+	_check(line.depth_of(Vector2i(0, 0)) == 0.0 and is_equal_approx(line.depth_of(Vector2i(1, 0)), 1.0 / 3.0) and is_equal_approx(line.depth_of(Vector2i(2, 0)), 2.0 / 3.0)
+		and line.depth_of(Vector2i(3, 0)) == 1.0 and line.depth_of(Vector2i(9, 9)) == 0.0,
+		"SPAWN RULE: a room's depth is its distance from the start room relative to the boss room (0 ... 1; a cell outside the layout is 0)")
+	_check(not _spawn_rule("ogre", 1, 1, 0.35).appears_at(0.349) and _spawn_rule("ogre", 1, 1, 0.35).appears_at(0.35) and _spawn_rule("slime", 1, 1).appears_at(0.0),
+		"SPAWN RULE: a monster appears from its depth on (one without a depth anywhere)")
+	# 每种 from 够深的怪各掷一次自己的数量: 离起点近的房间只有史莱姆(1~3 + 固定 2 只), 过了一半加上食人魔(1~2)
+	var def := GameData.DungeonDef.new("t", "T", 1, 1)
+	def.monsters = [_spawn_rule("slime", 1, 3), _spawn_rule("ogre", 1, 2, 0.5), _spawn_rule("slime", 2, 2)]
+	def.boss = "ogre_boss"
+	def.boss_minions = [_spawn_rule("slime", 0, 2)]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var near_ok := true
+	var deep_ok := true
+	var boss_ok := true
+	var slime_least := 9
+	var slime_most := 0
+	var ogre_least := 9
+	var ogre_most := 0
+	var boss_least := 9
+	var boss_most := 0
+	for i in 300:
+		var near := def.roll_room(0.49, rng)
+		var deep := def.roll_room(0.5, rng)
+		var lineup := def.roll_boss_room(rng)
+		near_ok = near_ok and near.count("ogre") == 0 and near.count("slime") >= 3 and near.count("slime") <= 5
+		near_ok = near_ok and near[near.size() - 1] == "slime" and near[near.size() - 2] == "slime"
+		deep_ok = deep_ok and deep.count("slime") >= 3 and deep.count("slime") <= 5 and deep.count("ogre") >= 1 and deep.count("ogre") <= 2
+		deep_ok = deep_ok and deep[0] == "slime" and deep[deep.size() - 1] == "slime" and deep[deep.size() - 2] == "slime"
+		boss_ok = boss_ok and lineup[0] == "ogre_boss" and lineup.count("ogre_boss") == 1 and lineup.size() >= 1 and lineup.size() <= 3
+		slime_least = mini(slime_least, near.count("slime"))
+		slime_most = maxi(slime_most, near.count("slime"))
+		ogre_least = mini(ogre_least, deep.count("ogre"))
+		ogre_most = maxi(ogre_most, deep.count("ogre"))
+		boss_least = mini(boss_least, lineup.size())
+		boss_most = maxi(boss_most, lineup.size())
+	_check(near_ok and deep_ok and boss_ok, "SPAWN RULE: every monster from its depth on rolls its own count, in the order of the config; the boss leads its room")
+	_check(slime_least == 3 and slime_most == 5 and ogre_least == 1 and ogre_most == 2 and boss_least == 1 and boss_most == 3,
+		"SPAWN RULE: over 300 rooms both ends of every count come up (slimes %d~%d, ogres %d~%d, boss room %d~%d monsters)" % [slime_least, slime_most, ogre_least, ogre_most, boss_least, boss_most])
+	var fixed := GameData.DungeonDef.new("f", "F", 1, 1)
+	fixed.monsters = [_spawn_rule("slime", 2, 2), _spawn_rule("ogre", 0, 0)]
+	var twice := fixed.roll_room(1.0, rng)
+	_check(twice.size() == 2 and twice[0] == "slime" and twice[1] == "slime" and fixed.roll_boss_room(rng).is_empty(),
+		"SPAWN RULE: a single count is exact, a zero count never appears, and a dungeon without a boss / minions rolls an empty boss room")
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [{"id": "normal", "name": "Normal"}],
+		"regions": [{"id": "r", "name": "R", "dungeons": [
+			{"id": "d_ok", "name": "OK", "monsters": [{"id": "slime", "count": 2}, {"id": "ogre", "count": [1, 2], "from": 0.5}], "boss": "ogre_boss", "boss_minions": [{"id": "slime", "count": [0, 2]}]},
+			{"id": "d_none", "name": "None"},
+			{"id": "d_bad", "name": "Bad", "monsters": [
+				{"id": "no_such_monster"},
+				{"id": "slime", "count": [3, 1]},
+				{"id": "slime", "count": -1},
+				{"id": "slime", "count": 1.5},
+				{"id": "slime", "from": 1.5},
+				{"id": "slime", "count": [0, 2], "extra": 1},
+				{"count": 1},
+				"junk",
+			], "boss": "no_such_boss", "boss_minions": "nope"},
+			{"id": "d_allbad", "name": "AllBad", "monsters": [{"id": "no_such"}], "boss": "ogre_boss"},
+			{"id": "d_str", "name": "Str", "monsters": "slime", "boss": "ogre_boss"},
+		]}],
+	})
+	WorldDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := WorldDB.errors
+	_check(bad.size() == 16 and str(bad).contains("怪物表里没有这种怪物") and str(bad).contains("至少") and str(bad).contains("要有 boss") and str(bad).contains("最少不能大于最多"),
+		"SPAWN VALIDATION: all %d problems in the broken config are reported (expected 16)  %s" % [bad.size(), str(bad)])
+	var ok := WorldDB.dungeon("d_ok")
+	_check(ok != null and ok.monsters.size() == 2 and ok.monsters[0].id == "slime" and ok.monsters[0].count_min == 2 and ok.monsters[0].count_max == 2 and ok.monsters[0].from == 0.0
+		and ok.monsters[1].id == "ogre" and ok.monsters[1].count_min == 1 and ok.monsters[1].count_max == 2 and ok.monsters[1].from == 0.5
+		and ok.boss == "ogre_boss" and ok.boss_minions.size() == 1 and ok.boss_minions[0].count_min == 0 and ok.boss_minions[0].count_max == 2,
+		"SPAWN VALIDATION: a well-formed dungeon keeps its spawns, its boss and its minions")
+	var broken := WorldDB.dungeon("d_bad")
+	_check(broken != null and broken.monsters.size() == 5 and broken.boss == "" and broken.boss_minions.is_empty() and broken.roll_boss_room(rng).is_empty(),
+		"SPAWN VALIDATION: a dungeon with broken spawns keeps only the usable entries; a boss that does not exist is dropped")
+	_check(broken != null and broken.monsters[0].count_min == 3 and broken.monsters[0].count_max == 3 and broken.monsters[1].count_min == 1 and broken.monsters[1].count_max == 1
+		and broken.monsters[3].from == 1.0 and broken.monsters[4].count_min == 0 and broken.monsters[4].count_max == 2,
+		"SPAWN VALIDATION: an inverted count is pinned to its minimum, a broken count / depth falls back to 1 / as deep as possible")
+	_check(WorldDB.dungeon("d_none") != null and WorldDB.dungeon("d_none").monsters.is_empty() and WorldDB.dungeon("d_none").boss == "", "SPAWN VALIDATION: a dungeon that spawns nothing is kept (the errors are on record)")
+	# 重新读真正的配置
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty() and WorldDB.dungeon("forest_trail") != null and not WorldDB.dungeon("forest_trail").monsters.is_empty(), "SPAWN VALIDATION: the real config loads again after the broken one")
+
+## 房间里的怪物各是怪物表里的哪一种(按顺序)
+func _ids_of(r: Room) -> Array:
+	var result := []
+	for m in r.monsters:
+		result.append(m.def.id if m.def != null else "")
+	return result
+
+# ---------------------------------------------------------------- 房间里的怪物
+## 房间按地牢的配置刷怪: 起点房不刷; 普通房间里只有配置里的怪、数量在范围内、from 够深才出; Boss 房是 Boss(+ 跟班);
+## Boss 的放大 / 染色来自怪物表; 没有地牢定义的地牢不刷怪; 没有攻击数据的怪不出手
+func _test_monster_rooms() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	# 一条直线: 起点 -> 两个普通房间 -> Boss 房, 深度 1/3、2/3、1
+	var line := DungeonLayout.from_cells([Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)], Vector2i(0, 0), Vector2i(3, 0))
+	var def := GameData.DungeonDef.new("t_line", "Line", 1, 1)
+	def.monsters = [_spawn_rule("slime", 2, 2), _spawn_rule("ogre", 1, 1, 0.5)]
+	def.boss = "ogre_boss"
+	await game.enter_dungeon(def, line)
+	await _settle(main)
+	var d := _dungeon(main)
+	_check(_room(main).monsters.is_empty() and not _room(main).had_monsters, "SPAWN ROOMS: the start room spawns nothing")
+
+	# 没有攻击数据的怪: 和玩家同格、就在攻击距离里也不出手
+	var pacifist := _spawn_monster(main, "slime", Vector2(640, 464))
+	pacifist.attack = null
+	pacifist.ai_enabled = true
+	player.global_position = _at(main, Vector2(680, 464))
+	var hp0 := player.hp
+	await _step(120)
+	var calm: bool = is_instance_valid(pacifist) and pacifist.state != Entity.State.ATTACK and player.hp == hp0
+	if is_instance_valid(pacifist):
+		pacifist.queue_free()
+	_check(calm, "SPAWN ROOMS: a monster without attack data never strikes, even right next to the player")
+
+	d.jump_to(Vector2i(1, 0))
+	await _step(2)
+	_pacify(main)
+	_check(_ids_of(_room(main)) == ["slime", "slime"], "SPAWN ROOMS: before a monster's depth only the others appear  %s" % str(_ids_of(_room(main))))
+	d.jump_to(Vector2i(2, 0))
+	await _step(2)
+	_pacify(main)
+	_check(_ids_of(_room(main)) == ["slime", "slime", "ogre"], "SPAWN ROOMS: from its depth on the monster joins, in the order of the config  %s" % str(_ids_of(_room(main))))
+	var ogre := _room(main).monsters[2]
+	_check(ogre.def != null and ogre.def.id == "ogre" and ogre.attack != MonsterDB.monster("ogre").attack and ogre.level == 1 and ogre.difficulty == null,
+		"SPAWN ROOMS: a room's monster is built from its table entry (its own copy of the attack), unscaled in a Lv.1 dungeon")
+	d.jump_to(Vector2i(3, 0))
+	await _step(2)
+	_pacify(main)
+	var room := _room(main)
+	var boss: Monster = room.monsters[0] if not room.monsters.is_empty() else null
+	_check(boss != null and room.monsters.size() == 1 and boss.def.id == "ogre_boss" and room.had_monsters, "SPAWN ROOMS: the boss room holds the dungeon's boss (no minions configured)")
+	_check(boss != null and boss.display_name == "Ogre Boss" and boss.max_hp == 320 and boss.attack.damage == 24 and boss.footprint == Vector2(55, 25)
+		and boss.exp_table == "ogre_boss" and boss.drop_table == "ogre_boss", "SPAWN ROOMS: the boss carries its table entry (name, HP, damage, footprint, exp / drop table)")
+	_check(boss != null and boss.visual.scale == Vector2(1.25, 1.25) and boss.visual.modulate == Color("#ffa8a8"), "SPAWN ROOMS: the boss is drawn enlarged and tinted")
+	if boss != null:
+		boss.reset(boss.global_position)
+	_check(boss != null and boss.visual.scale == Vector2(1.25, 1.25) and boss.visual.modulate == Color("#ffa8a8"), "SPAWN ROOMS: a respawn keeps the scale and the tint")
+
+	# 真正的配置: 按它生成一个地牢, 每个房间刷出来的都在它的 monsters / boss 之内, 数量在范围内, from 不够深的不出
+	var real := WorldDB.dungeon("thunder_ruins")
+	await game.enter_dungeon(real, DungeonLayout.generate(9, Vector2i(5, 5), 2024))
+	await _settle(main)
+	d = _dungeon(main)
+	var spawn_ids := []
+	for s in real.monsters:
+		spawn_ids.append(s.id)
+	var audit := func(r: Room) -> bool:
+		var lineup := _ids_of(r)
+		var is_boss: bool = r.cell == d.layout.boss_cell
+		var ok: bool = not is_boss or lineup.count(real.boss) == 1
+		var depth := d.layout.depth_of(r.cell)
+		var spawns: Array[GameData.SpawnDef] = real.boss_minions if is_boss else real.monsters
+		for s in spawns:
+			var n := lineup.count(s.id)
+			ok = ok and (n >= s.count_min and n <= s.count_max if s.appears_at(depth) else n == 0)
+		if is_boss:
+			var minions := 0
+			for s in real.boss_minions:
+				minions += lineup.count(s.id)
+			ok = ok and lineup.size() == 1 + minions
+		else:
+			for id in lineup:
+				ok = ok and spawn_ids.has(id)
+		return ok
+	var all_ok := d.layout.cells.size() == 9
+	var locked_ok := true
+	var boss_rooms := 0
+	for c in d.layout.cells:
+		d.jump_to(c)
+		await _step(2)
+		if c == d.layout.start_cell:
+			all_ok = all_ok and _room(main).monsters.is_empty()
+		else:
+			all_ok = all_ok and audit.call(_room(main))
+			locked_ok = locked_ok and _room(main).live_monster_count() > 0 and _room(main).arena.doors_locked
+		if c == d.layout.boss_cell:
+			boss_rooms = _ids_of(_room(main)).count(real.boss)
+		_pacify(main)
+	_check(all_ok and boss_rooms == 1, "SPAWN ROOMS: in a dungeon from the real config every room holds exactly its configured monsters, in their configured numbers")
+	_check(locked_ok, "SPAWN ROOMS: every room past the start has at least one monster, so its doors start locked")
+
+	# 没有地牢定义的地牢(单独测试布局的时候): 房间里不刷怪
+	d.def = null
+	d.build(line)
+	await _step(2)
+	d.jump_to(Vector2i(3, 0))
+	await _step(2)
+	_check(_room(main).monsters.is_empty() and not _room(main).had_monsters, "SPAWN ROOMS: a dungeon without a definition spawns nothing")
+	await _drop(main)
 
 # ---------------------------------------------------------------- 道具配置
 ## data/items.json 能读出来, 而且每一项都写得对; 写错的地方 ItemDB 会报出来
@@ -1929,7 +2249,7 @@ func _test_items_player() -> void:
 	_check(player.damage_taken(Hitbox.new(player, hundred)) == 100 and player.damage_taken(Hitbox.new(player, AttackDef.make({"damage": 0}))) == 0,
 		"DAMAGE: no defense = full damage; a zero-damage hit deals nothing")
 	# 怪物没有加成也没有防御
-	var slime: Monster = load("res://scenes/slime.tscn").instantiate()
+	var slime := MonsterDB.spawn("slime")
 	var slime_takes: int = slime.damage_taken(Hitbox.new(player, hundred))
 	var base_ok := slime.attack_power == 100 and slime.defense == 0 and slime_takes == 100 and Hitbox.new(slime, hundred).damage() == 100
 	slime.free()
@@ -2140,17 +2460,16 @@ func _find_button(node: Node, text: String) -> Button:
 	return null
 
 # ---------------------------------------------------------------- 怪物掉落: 配置
-## data/drops.json 能读出来, 怪物场景里的掉落表 id 都在, 装备按等级分成一池一池的; 写错的地方 DropDB 会报出来
+## data/drops.json 能读出来, 怪物表里每种怪引用的掉落表都在, 装备按等级分成一池一池的; 写错的地方 DropDB 会报出来
 func _test_drops_config() -> void:
 	DropDB.ensure_loaded()
 	_check(DropDB.errors.is_empty(), "DROP CONFIG: drops.json loads without errors  %s" % str(DropDB.errors))
 	var ids := DropDB.ids()
-	var scenes_ok := true
-	for path in ["res://scenes/slime.tscn", "res://scenes/ogre.tscn"]:
-		var m: Monster = load(path).instantiate()
-		scenes_ok = scenes_ok and DropDB.has_table(m.drop_table)
-		m.free()
-	_check(ids.size() >= 3 and scenes_ok, "DROP CONFIG: the monster scenes name existing drop tables (%d tables)" % ids.size())
+	var monsters_ok := true
+	for id in MonsterDB.ids():
+		var table_id: String = MonsterDB.monster(id).drop_table
+		monsters_ok = monsters_ok and (table_id == "" or DropDB.has_table(table_id))
+	_check(ids.size() >= 3 and monsters_ok, "DROP CONFIG: every monster in the monster table names an existing drop table (%d tables)" % ids.size())
 	var tables_ok := true
 	for id in ids:
 		var t := DropDB.table(id)
@@ -2357,7 +2676,7 @@ func _test_drops_ground() -> void:
 	var arena: Arena = _room(main).arena
 	player.global_position = _at(main, Vector2(400, 464))
 	player.facing = 1
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(640, 464))
+	var slime := _spawn_monster(main, "slime", Vector2(640, 464))
 	slime.drop_table = "t_fixed"
 	var from := slime.global_position
 	var deaths := [0]
@@ -2387,13 +2706,13 @@ func _test_drops_ground() -> void:
 	_check(_room(main).ground_items().size() == 3, "LOOT: the room lists what lies on its ground")
 	# 再死一次不掉两次; 没有掉落表的怪物什么都不掉
 	slime.die()
-	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1000, 560))
+	var ogre := _spawn_monster(main, "ogre", Vector2(1000, 560))
 	ogre.drop_table = ""
 	ogre.take_hit(player, Hitbox.new(player, _lethal_def()))
 	await _step(2)
 	_check(_ground(world).size() == 3, "LOOT: a monster without a drop table drops nothing; dying twice does not drop twice")
 	# 怪物几级就掉几级的装备
-	var veteran := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(900, 400))
+	var veteran := _spawn_monster(main, "ogre", Vector2(900, 400))
 	veteran.drop_table = "t_gear"
 	veteran.level = 26
 	veteran.take_hit(player, Hitbox.new(player, _lethal_def()))
@@ -2402,7 +2721,7 @@ func _test_drops_ground() -> void:
 	_check(gear.size() == 4 and gear[3].stack.def.type == ItemDef.Type.EQUIPMENT and gear[3].stack.def.level == 26 and gear[3].stack.count == 1,
 		"LOOT: a Lv.26 monster drops one piece of Lv.26 gear (%s)" % (gear[3].stack.def.display_name if gear.size() == 4 else "-"))
 	# 死在墙角: 东西朝屋里散开, 不会被全挤到角落里; 前后几批掉落互相也不叠
-	var corner := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(100, 350))
+	var corner := _spawn_monster(main, "slime", Vector2(100, 350))
 	corner.drop_table = "t_fixed"
 	corner.take_hit(player, Hitbox.new(player, _lethal_def()))
 	await _step(50)
@@ -2961,7 +3280,7 @@ func _test_skills_player() -> void:
 	_check(player.mp - before > 1.9 and player.mp - before < 2.1, "MP: regenerates over time (%.2f in a second)" % (player.mp - before))
 	# 放出去: 伤害 = 配置的百分比 x 攻击力, 击飞, 冷却, 耗蓝
 	player.mp = float(player.max_mp)
-	var slime := _spawn_monster(main, "res://scenes/slime.tscn", Vector2(700, 464))
+	var slime := _spawn_monster(main, "slime", Vector2(700, 464))
 	slime.max_hp = 500
 	slime.hp = 500
 	player.global_position = _at(main, Vector2(620, 464))
@@ -2980,7 +3299,7 @@ func _test_skills_player() -> void:
 	# 多段: 三连斩 3 段各命中一次; 判定生效期间前冲
 	book.learn("triple_slash", 30)
 	book.set_slot(2, "triple_slash")
-	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(705, 464))
+	var ogre := _spawn_monster(main, "ogre", Vector2(705, 464))
 	ogre.max_hp = 2000
 	ogre.hp = 2000
 	player.global_position = _at(main, Vector2(600, 464))
@@ -3010,7 +3329,7 @@ func _test_skills_player() -> void:
 	_check(book.rank("blade_storm") == 5 and book.rank("focus") == 5 and book.learn("blade_master", 30) and is_equal_approx(player.skill_damage_scale(), 1.02),
 		"PASSIVE: Blade Master (after its prerequisites) raises skill damage by 2%")
 	await _step(60 * 4)
-	var dummy := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(700, 464))
+	var dummy := _spawn_monster(main, "ogre", Vector2(700, 464))
 	dummy.max_hp = 2000
 	dummy.hp = 2000
 	hp0 = dummy.hp
@@ -3230,19 +3549,17 @@ func _test_character_config() -> void:
 		and CharacterDB.monster_exp("ogre", 1, 14) == 2 and CharacterDB.monster_exp("ogre", 1, 15) == 1 and CharacterDB.monster_exp("ogre", 1, 60) == 1
 		and is_equal_approx(CharacterDB.exp_factor(14), 0.1) and is_equal_approx(CharacterDB.exp_factor(15), 0.1),
 		"EXP: every level further below costs 10% (12 -> 11 -> 10 -> 6 -> 2), and it never drops under 10% (1)")
-	# 场景里的怪物都填了经验表; 技能 / 装备的等级要求都在上限之内
-	var scenes_ok := true
-	for path in ["res://scenes/slime.tscn", "res://scenes/ogre.tscn"]:
-		var m: Monster = load(path).instantiate()
-		scenes_ok = scenes_ok and CharacterDB.has_monster(m.exp_table)
-		m.free()
+	# 怪物表里的怪物都填了经验表; 技能 / 装备的等级要求都在上限之内
+	var monsters_ok := true
+	for id in MonsterDB.ids():
+		monsters_ok = monsters_ok and CharacterDB.has_monster(MonsterDB.monster(id).exp_table)
 	var reach_ok := true
 	for id in SkillDB.ids():
 		reach_ok = reach_ok and SkillDB.skill(id).req_level <= top
 	for id in ItemDB.ids():
 		var def := ItemDB.item(id)
 		reach_ok = reach_ok and (def.type != ItemDef.Type.EQUIPMENT or def.level <= top)
-	_check(scenes_ok and reach_ok, "CHARACTER CONFIG: the monster scenes name their exp tables; every skill's and every piece of gear's level is within the cap (so everything can be reached)")
+	_check(monsters_ok and reach_ok, "CHARACTER CONFIG: every monster in the monster table names an existing exp table; every skill's and every piece of gear's level is within the cap (so everything can be reached)")
 
 	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
 	CharacterDB._reset()
@@ -3288,7 +3605,7 @@ func _test_character_levels() -> void:
 	_check(player.level == 1 and player.exp == 0 and is_equal_approx(player.exp_ratio(), 0.0) and player.inventory.level == 1, "EXP: a new player starts at Lv.1 with no exp")
 	## 在房间里放一只 level 级的史莱姆(ogre = true 时是食人魔), 让玩家一击打死
 	var kill := func(level: int, ogre := false) -> void:
-		var m := _spawn_monster(main, "res://scenes/ogre.tscn" if ogre else "res://scenes/slime.tscn", Vector2(760, 464))
+		var m := _spawn_monster(main, "ogre" if ogre else "slime", Vector2(760, 464))
 		m.level = level
 		m.take_hit(player, Hitbox.new(player, _lethal_def()))
 	kill.call(1)
@@ -3333,7 +3650,7 @@ func _test_character_levels() -> void:
 	_check(player.exp == 136, "EXP: a monster of the character's own level gives full exp (Lv.10 ogre: 66)")
 	# 没有经验表的怪不给经验
 	var n := events.size()
-	var stray := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(760, 464))
+	var stray := _spawn_monster(main, "ogre", Vector2(760, 464))
 	stray.exp_table = ""
 	stray.take_hit(player, Hitbox.new(player, _lethal_def()))
 	_check(player.exp == 136 and events.size() == n, "EXP: a monster without an exp table gives nothing")
@@ -3358,13 +3675,13 @@ func _test_character_levels() -> void:
 	player.gain_exp(999999)
 	kill.call(1)
 	_check(player.exp == 0 and player.level == CharacterDB.max_level() and is_equal_approx(player.exp_ratio(), 1.0) and events.size() == n, "LEVELS: at the cap no more exp comes in; the progress reads full")
-	# Boss 用自己的经验表(和掉落表一样, 在 Room 里设)
+	# Boss 用自己的经验表(和掉落表一样, 写在怪物表里)
 	var d := _dungeon(main)
 	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
 	d.jump_to(BOSS)
 	var tables_ok := not _room(main).monsters.is_empty()
 	for m in _room(main).monsters:
-		tables_ok = tables_ok and m.exp_table == ("ogre_boss" if m.display_name == "Ogre Boss" else "slime")
+		tables_ok = tables_ok and m.exp_table == ("ogre_boss" if m.def.id == "ogre_boss" else "slime")
 	_check(tables_ok, "EXP: the boss in a dungeon has the boss's exp table, its slimes the slime's")
 	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
 	await _drop(main)
@@ -3442,7 +3759,7 @@ func _test_character_stats() -> void:
 		and player.damage_taken(Hitbox.new(player, hundred)) == roundi(float(player.attack_power) * 200.0 / (200.0 + float(player.defense))),
 		"DAMAGE: magic damage taken is reduced by Magic Defense, physical damage by Defense")
 	# 魔法攻击打到怪身上: 怪物没有魔法防御, 伤害 = 百分比 x 魔法攻击力
-	var ogre := _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(720, 464))
+	var ogre := _spawn_monster(main, "ogre", Vector2(720, 464))
 	ogre.max_hp = 5000
 	ogre.hp = 5000
 	player.global_position = _at(main, Vector2(620, 464))

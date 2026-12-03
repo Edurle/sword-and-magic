@@ -26,14 +26,12 @@ const ROOM_SIZE := Vector2(1280, 720)
 ## 镜头在两个房间之间滑动的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var slide_time := 0.3
 @export var room_scene: PackedScene
-@export var slime_scene: PackedScene
-@export var ogre_scene: PackedScene
 
 ## 以下几项在进入场景树之前由 Game 设置
 ## 玩家和镜头(Game 的)
 var player: Player = null
 var camera: Camera2D = null
-## 这个地牢的定义(名字, 等级 ...); 单独测试布局时可以没有
+## 这个地牢的定义(名字, 等级, 刷什么怪 ...); 单独测试布局时可以没有(那样的地牢里没有怪)
 var def: GameData.DungeonDef = null
 ## 这个地牢的难度(怪物的等级 / 倍率, 经验和掉落的加成); null = 不按难度加强(测试 / 截图直接进地牢时)
 var difficulty: GameData.DifficultyDef = null
@@ -180,8 +178,7 @@ func _clear_room() -> void:
 func _build_room(c: Vector2i) -> Room:
 	var r: Room = room_scene.instantiate()
 	r.position = Vector2(c) * ROOM_SIZE
-	r.slime_scene = slime_scene
-	r.ogre_scene = ogre_scene
+	r.def = def   # 房间按它掷自己的怪物组成(MonsterDB 生成)
 	# 怪物按这个地牢的难度来: 等级 = 推荐等级 + 难度加的几级, 生命 / 攻击再乘难度给的倍率(Room._scale_monster)
 	r.level = def.monster_level(difficulty) if def != null else 1
 	r.difficulty = difficulty

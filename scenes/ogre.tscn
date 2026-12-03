@@ -1,36 +1,12 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/monster.gd" id="1_monster"]
 [ext_resource type="SpriteFrames" path="res://assets/sprites/ogre/ogre_frames.tres" id="2_frames"]
 [ext_resource type="Script" path="res://scripts/sprite_bounds_provider.gd" id="3_bounds"]
 [ext_resource type="Script" path="res://scripts/shadow.gd" id="4_shadow"]
-[ext_resource type="Script" path="res://scripts/attack_def.gd" id="5_attack"]
-
-[sub_resource type="Resource" id="Resource_smash"]
-script = ExtResource("5_attack")
-anim = "attack"
-duration = 0.7
-active_from = 0.26
-active_to = 0.42
-box = Rect2(10, 0, 92, 150)
-damage = 18
-knockback = 340.0
-launch = 380.0
-hitstop = 0.08
-stun = 0.35
 
 [node name="Ogre" type="Node2D"]
 script = ExtResource("1_monster")
-display_name = "Ogre"
-drop_table = "ogre"
-exp_table = "ogre"
-max_hp = 100
-move_speed = 75.0
-footprint = Vector2(44, 20)
-attack = SubResource("Resource_smash")
-attack_range = 120.0
-aggro_range = 380.0
-attack_cooldown = 2.2
 
 [node name="Shadow" type="Node2D" parent="."]
 script = ExtResource("4_shadow")

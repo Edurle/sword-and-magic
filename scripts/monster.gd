@@ -1,21 +1,27 @@
 class_name Monster
 extends Entity
 ## 怪物 AI: 追踪玩家 -> 先在纵深上对齐到玩家所在的格 -> 横向靠近 -> 同格且进入攻击距离后攻击。
-## 玩家不在附近时随机游走。slime / ogre 只是场景里的参数不同。
-## 死的时候按自己的掉落表掉东西(见 die 和 DropDB)。
+## 玩家不在附近时随机游走。
+##
+## 一种怪物是什么样(名字、数值、攻击、掉落 / 经验表)在怪物表里(data/monsters.json, 见 MonsterDB)。
+## 生成怪物用 MonsterDB.spawn(id): 实例化画面用的场景, 再用 apply_def 把表里的数据套上来;
+## 场景里只有画面, 不要直接实例化它。死的时候按自己的掉落表掉东西(见 die 和 DropDB)。
 
-@export var attack: AttackDef
+## 怪物表里的那一种怪(apply_def 套上来)
+var def: MonsterDef = null
+## 攻击; null = 这种怪不会攻击
+var attack: AttackDef = null
 ## 与玩家同格且横向距离小于此值时发动攻击
-@export var attack_range := 60.0
+var attack_range := 60.0
 ## 玩家横向距离小于此值时追击
-@export var aggro_range := 420.0
-@export var attack_cooldown := 1.2
+var aggro_range := 420.0
+var attack_cooldown := 1.2
 @export var ai_enabled := true
 @export var wander_speed_scale := 0.6
 ## 掉落表的 id(data/drops.json 里 monsters 的 id); 空 = 这种怪物不掉东西
-@export var drop_table := ""
+var drop_table := ""
 ## 经验表的 id(data/character.json 里 monsters 的 id); 空 = 这种怪物不给经验
-@export var exp_table := ""
+var exp_table := ""
 
 ## 等级: 决定掉什么等级的装备(见 DropDB)、给多少经验(见 CharacterDB.monster_exp)。由 Room 按地牢这一档难度下的等级设置
 var level := 1
@@ -29,6 +35,24 @@ var _sidestep := Vector2.ZERO
 var _sidestep_timer := 0.0
 var _last_pos := Vector2.ZERO
 var _stuck := 0.0
+
+## 套上怪物表里的一种怪(MonsterDB.spawn 用): 名字、数值、掉落 / 经验表都来自 def。
+## 攻击数据复制一份, 每只怪各改各的(地牢里按难度加强)互不影响。要在进场景树之前调用: hp 进场景树时才按 max_hp 设,
+## 画面的放大 / 染色(visual_scale / tint)进场景树时才套到 Visual 上
+func apply_def(p_def: MonsterDef) -> void:
+	def = p_def
+	display_name = def.display_name
+	max_hp = def.hp
+	move_speed = def.move_speed
+	footprint = def.footprint
+	attack = def.attack.duplicate() if def.attack != null else null
+	attack_range = def.attack_range
+	aggro_range = def.aggro_range
+	attack_cooldown = def.attack_cooldown
+	visual_scale = def.scale
+	tint = def.tint
+	drop_table = def.drop_table
+	exp_table = def.exp_table
 
 func _tick_behavior(delta: float) -> void:
 	_cooldown -= delta
@@ -72,7 +96,7 @@ func _tick_behavior(delta: float) -> void:
 
 	var want := Vector2.ZERO
 	if arena.same_lane(self, player):
-		if dist_x <= attack_range and _cooldown <= 0.0:
+		if attack != null and dist_x <= attack_range and _cooldown <= 0.0:
 			facing = 1 if to_player.x >= 0.0 else -1
 			if start_attack(attack):
 				_cooldown = attack_cooldown + attack.duration

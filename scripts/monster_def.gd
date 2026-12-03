@@ -1,0 +1,29 @@
+class_name MonsterDef
+extends RefCounted
+## 怪物表(data/monsters.json)里的一种怪物, 由 MonsterDB 读进来。只放数据, 不依赖场景节点。
+##
+## 这里的数值是 1 级时的; 生成到地牢里再按地牢的等级和难度加强(见 Room._scale_monster)。
+## 画面在 scene 里(影子 / 动画 / 包围盒), 数据都在这里: 同一个场景配上不同的数值就是另一种怪(比如 Boss)。
+
+var id := ""
+var display_name := ""
+## 画面用的场景(根节点带 Monster 脚本)
+var scene := ""
+## 1 级时的生命
+var hp := 1
+var move_speed := 0.0
+## 脚底占地(宽 × 纵深), 只用于地形卡位
+var footprint := Vector2(24, 12)
+## 攻击; null = 这种怪不会攻击
+var attack: AttackDef = null
+## 与玩家同格且横向距离小于它时出手
+var attack_range := 60.0
+## 玩家横向距离小于它时追击
+var aggro_range := 420.0
+var attack_cooldown := 1.2
+## 画面放大几倍 / 染成什么颜色
+var scale := 1.0
+var tint := Color.WHITE
+## 掉落表 / 经验表的 id; 空 = 不掉东西 / 不给经验
+var drop_table := ""
+var exp_table := ""

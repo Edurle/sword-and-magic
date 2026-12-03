@@ -142,6 +142,12 @@ func distances_from(from: Vector2i) -> Dictionary:
 				queue.append(n)
 	return dist
 
+## cell 离起点房有多深: 到起点房的距离 ÷ 到 Boss 房的距离。Boss 房是 1, 越靠近起点房越接近 0, 起点房自己是 0。
+## 地牢怪物配置里的 from 按它算(GameData.SpawnDef)。cell 不在布局里时是 0
+func depth_of(cell: Vector2i) -> float:
+	var dist := distances_from(start_cell)
+	return float(dist.get(cell, 0)) / maxf(1.0, float(dist.get(boss_cell, 1)))
+
 ## 离 from 最远的房间(可能并列)
 func farthest_from(from: Vector2i) -> Array[Vector2i]:
 	var dist := distances_from(from)

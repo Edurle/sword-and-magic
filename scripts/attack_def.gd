@@ -1,6 +1,7 @@
 class_name AttackDef
 extends Resource
-## 一段攻击判定的数据。现在在代码 / 场景里配置, 以后可以改成由动画帧数据或 Spine 事件驱动。
+## 一段攻击判定的数据。现在由配置生成(技能的判定段见 SkillDB, 怪物的攻击见 MonsterDB), 人物的普攻写在 Player 里;
+## 以后可以改成由动画帧数据或 Spine 事件驱动。
 ##
 ## 一次攻击可以有好几段判定(多段技能): 第一段带着动画 / 时长, 后面几段放在 segments 里,
 ## 由 Entity.start_attack 按时间依次生效; 普通攻击和怪物的攻击只有一段(segments 是空的)。

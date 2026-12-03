@@ -18,10 +18,17 @@ extends RefCounted
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
 ##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽)
 ##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](不写 5 x 5),
-##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明
+##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明,
+##           monsters 普通房间刷的怪(至少一种), boss Boss 房的 Boss, boss_minions 可选, Boss 房里跟着 Boss 的怪:
+##             {"monsters": [{"id": "slime", "count": [1, 3]}, {"id": "ogre", "count": [1, 2], "from": 0.35}],
+##              "boss": "ogre_boss", "boss_minions": [{"id": "slime", "count": [0, 2]}]}
+##           id 填怪物表(data/monsters.json, 见 MonsterDB)里的怪物; count 数量: 一个数, 或者 [最少, 最多](不写 1);
+##           from 可选: 离起点房多深(0 ~ 1)才开始出, 不写哪里都出。
+##           普通房间: from 够深的每种怪各掷一次自己的数量; Boss 房: boss 一个 + boss_minions 掷出来的(见 GameData.DungeonDef)
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在 GameData._build_town() 里给它一扇门。
+## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## terrain 可以填的值
@@ -234,9 +241,9 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 		_fail("%s 里一个地牢都没有" % where)
 	return a
 
-## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null
+## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
 static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
-	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc"], "地牢 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monsters", "boss", "boss_minions"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -252,8 +259,62 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	d.display_name = _text(raw, "name", where, id)
 	d.desc = _text(raw, "desc", where, "")
 	d.at = _pair(raw.get("at", [0, 0]), "%s 的 at" % where, Vector2.ZERO)
+	d.monsters = _parse_spawns(raw.get("monsters", []), "%s 的 monsters" % where)
+	if d.monsters.is_empty():
+		_fail("%s 的 monsters 至少要留得下一种怪(不然普通房间里什么都没有)" % where)
+	d.boss = str(raw.get("boss", ""))
+	if d.boss == "":
+		_fail("%s: 地牢要有 boss(Boss 房的 Boss, 怪物表里的 id)" % where)
+	elif not MonsterDB.has(d.boss):
+		_fail("%s: 没有怪物 '%s'(boss 要是怪物表里的 id)" % [where, d.boss])
+		d.boss = ""
+	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
 	_dungeons[id] = d
 	return d
+
+## 地牢里的刷怪配置: [{id, count, from}] -> SpawnDef 的列表。
+## 写坏一条丢一条(没有 id / 怪物表里没有这种怪), 其余的照收; 数量 / 深度写坏的换成能用的
+static func _parse_spawns(v, where: String) -> Array[GameData.SpawnDef]:
+	var result: Array[GameData.SpawnDef] = []
+	if not (v is Array):
+		_fail("%s 不是一个数组: '%s'" % [where, str(v)])
+		return result
+	for e in v:
+		if not (e is Dictionary):
+			_fail("%s 里的一项不是一个对象: %s" % [where, str(e)])
+			continue
+		_check_keys(e, ["id", "count", "from"], "%s 里的一项" % where)
+		var s := GameData.SpawnDef.new()
+		s.id = str(e.get("id", ""))
+		if s.id == "":
+			_fail("%s 里的一项要有 id: %s" % [where, str(e)])
+			continue
+		var label := "%s 里的 '%s'" % [where, s.id]
+		if not MonsterDB.has(s.id):
+			_fail("%s: 怪物表里没有这种怪物" % label)
+			continue
+		var c = e.get("count", 1)
+		if c is Array and c.size() == 2 and ItemDB.whole_number(c[0], 0) and ItemDB.whole_number(c[1], 0):
+			s.count_min = int(c[0])
+			s.count_max = int(c[1])
+			if s.count_min > s.count_max:
+				_fail("%s 的 count: 最少不能大于最多: %s" % [label, str(c)])
+				s.count_max = s.count_min
+		elif ItemDB.whole_number(c, 0):
+			s.count_min = int(c)
+			s.count_max = int(c)
+		else:
+			_fail("%s 的 count 要是一个 >= 0 的整数, 或者 [最少, 最多]: '%s'" % [label, str(c)])
+		var f = e.get("from", 0.0)
+		if not (f is bool) and (f is int or f is float) and is_finite(float(f)):
+			# 超出 0 ~ 1 的夹回来(写 1.5 的意思是"最深的地方才出", 不能当成哪里都出), 并记一条错误
+			s.from = clampf(float(f), 0.0, 1.0)
+			if s.from != float(f):
+				_fail("%s 的 from 要在 0 ~ 1 之间(离起点房多深才开始出): '%s'" % [label, str(f)])
+		else:
+			_fail("%s 的 from 要是 0 ~ 1 的数(离起点房多深才开始出): '%s'" % [label, str(f)])
+		result.append(s)
+	return result
 
 # ---------------------------------------------------------------- 查询
 ## 只查已经读进来的数据, 不去读文件: 解析配置的过程中(ensure_loaded 里)也能用

@@ -9,7 +9,7 @@ extends RefCounted
 ##       rarities       各稀有度的权重 [{rarity, weight}], 相对值
 ##   monsters  每种怪物一张掉落表:
 ##       {"id": "slime", "gear_chance": 0.1, "gear_rolls": 1, "drops": [{"item": "slime_jelly", "chance": 0.55, "count": [1, 2]}]}
-##     id            怪物场景里 Monster.drop_table 填的就是它
+##     id            怪物表(data/monsters.json)里怪物的 drop_table 填的就是它
 ##     gear_chance   可选, 掉一件随机装备的概率; 不写用 gear.chance
 ##     gear_rolls    可选, 掷几次随机装备(默认 1); Boss 可以多掷几次
 ##     drops         固定掉落, 每条各自独立掷一次:
@@ -18,7 +18,7 @@ extends RefCounted
 ##       count        可选, 数量: 一个数, 或者 [最少, 最多]; 不写是 1
 ##
 ## 概率一律写 0 ~ 1 的小数。想给一种怪物加掉落: 往 monsters 里加一张表(或者往它的 drops 里加一条),
-## 再在怪物场景的 drop_table 里填这张表的 id。
+## 再在怪物表里这种怪的 drop_table 填这张表的 id。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 一种怪物的掉落表

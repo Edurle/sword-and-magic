@@ -1,36 +1,12 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/monster.gd" id="1_monster"]
 [ext_resource type="SpriteFrames" path="res://assets/sprites/slime/slime_frames.tres" id="2_frames"]
 [ext_resource type="Script" path="res://scripts/sprite_bounds_provider.gd" id="3_bounds"]
 [ext_resource type="Script" path="res://scripts/shadow.gd" id="4_shadow"]
-[ext_resource type="Script" path="res://scripts/attack_def.gd" id="5_attack"]
-
-[sub_resource type="Resource" id="Resource_bite"]
-script = ExtResource("5_attack")
-anim = "attack"
-duration = 0.36
-active_from = 0.1
-active_to = 0.24
-box = Rect2(2, 0, 46, 26)
-damage = 6
-knockback = 160.0
-hitstop = 0.05
-stun = 0.25
-lunge = 90.0
 
 [node name="Slime" type="Node2D"]
 script = ExtResource("1_monster")
-display_name = "Slime"
-drop_table = "slime"
-exp_table = "slime"
-max_hp = 30
-move_speed = 110.0
-footprint = Vector2(28, 12)
-attack = SubResource("Resource_bite")
-attack_range = 66.0
-aggro_range = 420.0
-attack_cooldown = 1.1
 
 [node name="Shadow" type="Node2D" parent="."]
 script = ExtResource("4_shadow")

@@ -48,6 +48,9 @@ var defense := 0
 var magic_defense := 0
 ## 攻击动作播放的速度倍率(1.0 = 原速), 进入攻击状态时设到动画上
 var attack_speed := 1.0
+## 画面(Visual)放大几倍 / 染成什么颜色: 进场景树和重生的时候套上去。怪物的配置里可以改(见 Monster.apply_def)
+var visual_scale := 1.0
+var tint := Color.WHITE
 
 @onready var visual: Node2D = $Visual
 @onready var anim: AnimatedSprite2D = $Visual/Anim
@@ -100,6 +103,7 @@ func _ready() -> void:
 	_flash_mat.shader = FLASH_SHADER
 	anim.material = _flash_mat
 	_enter_state(State.IDLE)
+	_apply_look()
 	_sync_visual()
 	_update_bounds()
 
@@ -306,12 +310,17 @@ func reset(pos: Vector2) -> void:
 	hurt_timer = 0.0
 	_flash = 0.0
 	_flash_mat.set_shader_parameter("flash", 0.0)
-	visual.modulate = Color.WHITE
+	_apply_look()
 	cancel_attack()
 	anim.play()
 	_enter_state(State.IDLE)
 	_sync_visual()
 	_update_bounds()
+
+## 把画面放大 visual_scale 倍、染成 tint(死亡淡出改的是透明度, 重生时连它一起恢复)
+func _apply_look() -> void:
+	visual.scale = Vector2(visual_scale, visual_scale)
+	visual.modulate = tint
 
 # ---------------------------------------------------------------- 移动: 只有地形卡位
 ## 分轴移动, 被地形挡住时贴到障碍边缘(斜着撞上去会沿着边缘滑动)。

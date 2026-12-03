@@ -97,8 +97,9 @@ func _game(main: Node2D) -> Game:
 func _dungeon(main: Node2D) -> Dungeon:
 	return _game(main).place as Dungeon
 
-func _spawn_monster(main: Node2D, scene_path: String, local: Vector2) -> Monster:
-	var m: Monster = load(scene_path).instantiate()
+## 在当前房间里放一只怪物(AI 关闭), id 是怪物表里的 id
+func _spawn_monster(main: Node2D, id: String, local: Vector2) -> Monster:
+	var m: Monster = MonsterDB.spawn(id)
 	m.position = (_game(main).place as Node2D).to_global(local)
 	m.ai_enabled = false
 	_dungeon(main).room.world.add_child(m)
@@ -197,8 +198,8 @@ func _wear(player: Player, id: String) -> void:
 	player.inventory.equip_from(_ref_of(player.inventory, id))
 
 ## 在当前房间里放一只怪物(AI 关闭), 返回它
-func _spawn_monster_at(main: Node2D, scene_path: String, local: Vector2, max_hp := 0) -> Monster:
-	var m := _spawn_monster(main, scene_path, local)
+func _spawn_monster_at(main: Node2D, id: String, local: Vector2, max_hp := 0) -> Monster:
+	var m := _spawn_monster(main, id, local)
 	if max_hp > 0:
 		m.max_hp = max_hp
 		m.hp = max_hp
@@ -402,7 +403,7 @@ func _run() -> void:
 	# 17. 同格攻击命中: 判定框 + 包围盒 + 伤害飘字
 	main = await _spawn_single()
 	player = _game(main).player
-	slime = _spawn_monster(main, "res://scenes/slime.tscn", Vector2(470, 416))
+	slime = _spawn_monster(main, "slime", Vector2(470, 416))
 	player.global_position = Vector2(400, 416)
 	player.facing = 1
 	slime.facing = -1
@@ -417,7 +418,7 @@ func _run() -> void:
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空
 	main = await _spawn_single()
 	player = _game(main).player
-	slime = _spawn_monster(main, "res://scenes/slime.tscn", Vector2(455, 416))
+	slime = _spawn_monster(main, "slime", Vector2(455, 416))
 	player.global_position = Vector2(400, 416)
 	slime.facing = -1
 	await _step(4)
@@ -433,7 +434,7 @@ func _run() -> void:
 	# 19. 异格穿透: 剑扫过食人魔的精灵, 但不在同一格 -> 不命中(灰色标记)
 	main = await _spawn_single()
 	player = _game(main).player
-	ogre = _spawn_monster(main, "res://scenes/ogre.tscn", Vector2(470, 448))
+	ogre = _spawn_monster(main, "ogre", Vector2(470, 448))
 	player.global_position = Vector2(400, 416)
 	player.facing = 1
 	ogre.facing = -1
@@ -448,9 +449,9 @@ func _run() -> void:
 	# 20. 关闭调试绘制的正常画面, 玩家朝左(检查翻转后包围盒仍然贴着精灵)
 	main = await _spawn_single()
 	player = _game(main).player
-	slime = _spawn_monster(main, "res://scenes/slime.tscn", Vector2(760, 480))
-	_spawn_monster(main, "res://scenes/ogre.tscn", Vector2(900, 560))
-	_spawn_monster(main, "res://scenes/ogre.tscn", Vector2(1100, 576))
+	slime = _spawn_monster(main, "slime", Vector2(760, 480))
+	_spawn_monster(main, "ogre", Vector2(900, 560))
+	_spawn_monster(main, "ogre", Vector2(1100, 576))
 	player.global_position = Vector2(640, 480)
 	slime.facing = -1
 	main.get_node("Battle").debug_draw = false
@@ -655,8 +656,8 @@ func _run() -> void:
 	main.get_node("Battle").debug_draw = false
 	player.skills.learn("rising_slash", 1)
 	player.skills.set_slot(0, "rising_slash")
-	_spawn_monster_at(main, "res://scenes/slime.tscn", Vector2(720, 464), 500)
-	_spawn_monster_at(main, "res://scenes/ogre.tscn", Vector2(760, 520), 500)
+	_spawn_monster_at(main, "slime", Vector2(720, 464), 500)
+	_spawn_monster_at(main, "ogre", Vector2(760, 520), 500)
 	player.global_position = Vector2(620, 464)
 	player.facing = 1
 	await _step(6)
@@ -714,7 +715,7 @@ func _run() -> void:
 		_learn(player, id, 5)
 	_learn(player, "blade_storm", 1)
 	player.skills.set_slot(0, "blade_storm")
-	_spawn_monster_at(main, "res://scenes/ogre.tscn", Vector2(700, 464), 2000)
+	_spawn_monster_at(main, "ogre", Vector2(700, 464), 2000)
 	player.global_position = Vector2(600, 464)
 	player.facing = 1
 	await _step(6)
@@ -792,7 +793,7 @@ func _run() -> void:
 	player = game.player
 	main.get_node("Battle").debug_draw = false
 	player.exp = 25
-	_spawn_monster_at(main, "res://scenes/slime.tscn", Vector2(720, 464), 13)
+	_spawn_monster_at(main, "slime", Vector2(720, 464), 13)
 	player.global_position = Vector2(620, 464)
 	player.facing = 1
 	await _step(6)

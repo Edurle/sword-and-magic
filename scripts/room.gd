@@ -7,7 +7,9 @@ extends Node2D
 ## 摆放规则:
 ##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
 ##   - 障碍每块纵深 <= 56, 每个房间最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
-##   - 离起点房越远怪物越强(史莱姆 -> 史莱姆 + 食人魔), Boss 房固定一个 Boss
+##   - 怪物按地牢的配置来(GameData.DungeonDef): 普通房间刷 monsters 里 from 够深的每种怪各 count 只,
+##     越靠近 Boss 房出场的怪越多; Boss 房刷 boss 和 boss_minions。
+##     哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
 
@@ -31,9 +33,8 @@ var level := 1
 ## 地牢的难度, 由 Dungeon 在 build() 之前设置; null = 只按等级加强, 不乘倍率
 var difficulty: GameData.DifficultyDef = null
 var monsters: Array[Monster] = []
-## 怪物场景, 由 Dungeon 在 add_child 之前设置
-var slime_scene: PackedScene
-var ogre_scene: PackedScene
+## 这个地牢的定义(刷什么怪), 由 Dungeon 在 build() 之前设置; null = 不刷怪(单独测试布局的时候)
+var def: GameData.DungeonDef = null
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
 var had_monsters := false
 ## 房间中央(世界坐标)
@@ -99,58 +100,31 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		world.add_child(ob)
 		blocks.append(fp)
 
-	# 怪物
-	var kinds: Array[String] = []
-	if cell == layout.boss_cell:
-		kinds.append("boss")
-		for i in rng.randi_range(0, 2):
-			kinds.append("slime")
-	else:
-		var dist: Dictionary = layout.distances_from(layout.start_cell)
-		var t := float(dist.get(cell, 0)) / maxf(1.0, float(dist.get(layout.boss_cell, 1)))
-		for i in rng.randi_range(1, 3):
-			kinds.append("slime")
-		if t >= 0.75:
-			for i in rng.randi_range(1, 2):
-				kinds.append("ogre")
-		elif t >= 0.35:
-			kinds.append("ogre")
-	had_monsters = not kinds.is_empty()
+	# 怪物: 按地牢的配置掷出这个房间的组成(普通房间看离起点房多深, Boss 房是 Boss + 跟班)。没有地牢定义就不刷
+	var lineup: Array[String] = []
+	if def != null:
+		if cell == layout.boss_cell:
+			lineup = def.roll_boss_room(rng)
+		else:
+			lineup = def.roll_room(layout.depth_of(cell), rng)
 
 	var placed: Array[Vector2] = []
-	for kind in kinds:
-		var scene := ogre_scene if kind != "slime" else slime_scene
-		var m: Monster = scene.instantiate()
-		if kind == "boss":
-			_make_boss(m)
+	for id in lineup:
+		var m := MonsterDB.spawn(id)
+		if m == null:
+			continue   # 配置校验过, 走不到这里; 真走到了就少刷一只, 不卡住游戏
 		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
 		_scale_monster(m)
 		m.position = _pick_point(rng, r, m.footprint, blocks, entries, placed)
 		m.arena = arena
 		world.add_child(m)
-		if kind == "boss":
-			m.visual.scale = Vector2(1.25, 1.25)
-			m.visual.modulate = Color(1.0, 0.66, 0.66)
 		monsters.append(m)
 		placed.append(m.position)
-
-## Boss: 更大更硬的食人魔, 掉自己的那张表、给自己的那份经验。攻击数据先复制一份再改, 不影响普通食人魔。
-func _make_boss(m: Monster) -> void:
-	m.display_name = "Ogre Boss"
-	m.drop_table = "ogre_boss"
-	m.exp_table = "ogre_boss"
-	m.max_hp = 320
-	m.move_speed = 85.0
-	m.footprint *= 1.25
-	m.attack = m.attack.duplicate()
-	m.attack.damage = 24
-	m.attack.knockback = 380.0
-	m.attack.launch = 460.0
-	m.attack.box = Rect2(m.attack.box.position * 1.25, m.attack.box.size * 1.25)
+	had_monsters = not monsters.is_empty()
 
 ## 按这个地牢的难度加强怪物: 先按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL), 再乘难度给的倍率。
-## 两个倍率乘在一起之后才取整。攻击数据先复制一份再改, 不影响场景里的原数据。
+## 两个倍率乘在一起之后才取整。攻击数据先复制一份再改, 不影响怪物表里的原数据。
 ## 难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)
 func _scale_monster(m: Monster) -> void:
 	var d := difficulty
@@ -160,8 +134,9 @@ func _scale_monster(m: Monster) -> void:
 		hp_scale *= d.hp
 		damage_scale *= d.damage
 	m.max_hp = roundi(m.max_hp * hp_scale)
-	m.attack = m.attack.duplicate()
-	m.attack.damage = roundi(m.attack.damage * damage_scale)
+	if m.attack != null:
+		m.attack = m.attack.duplicate()
+		m.attack.damage = roundi(m.attack.damage * damage_scale)
 	m.difficulty = d
 
 ## 门内侧不准放东西的区域(房间局部坐标): 进出的落点周围要留空

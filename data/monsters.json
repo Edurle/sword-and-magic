@@ -1,0 +1,48 @@
+{
+	"monsters": [
+		{
+			"id": "slime",
+			"name": "Slime",
+			"scene": "res://scenes/slime.tscn",
+			"hp": 30,
+			"move_speed": 110,
+			"footprint": [28, 12],
+			"attack": {"duration": 0.36, "active_from": 0.1, "active_to": 0.24, "box": [2, 0, 46, 26], "damage": 6, "knockback": 160, "hitstop": 0.05, "stun": 0.25, "lunge": 90},
+			"attack_range": 66,
+			"aggro_range": 420,
+			"attack_cooldown": 1.1,
+			"drop_table": "slime",
+			"exp_table": "slime"
+		},
+		{
+			"id": "ogre",
+			"name": "Ogre",
+			"scene": "res://scenes/ogre.tscn",
+			"hp": 100,
+			"move_speed": 75,
+			"footprint": [44, 20],
+			"attack": {"duration": 0.7, "active_from": 0.26, "active_to": 0.42, "box": [10, 0, 92, 150], "damage": 18, "knockback": 340, "launch": 380, "hitstop": 0.08, "stun": 0.35},
+			"attack_range": 120,
+			"aggro_range": 380,
+			"attack_cooldown": 2.2,
+			"drop_table": "ogre",
+			"exp_table": "ogre"
+		},
+		{
+			"id": "ogre_boss",
+			"name": "Ogre Boss",
+			"scene": "res://scenes/ogre.tscn",
+			"hp": 320,
+			"move_speed": 85,
+			"footprint": [55, 25],
+			"attack": {"duration": 0.7, "active_from": 0.26, "active_to": 0.42, "box": [12, 0, 115, 188], "damage": 24, "knockback": 380, "launch": 460, "hitstop": 0.08, "stun": 0.35},
+			"attack_range": 120,
+			"aggro_range": 380,
+			"attack_cooldown": 2.2,
+			"scale": 1.25,
+			"tint": "#ffa8a8",
+			"drop_table": "ogre_boss",
+			"exp_table": "ogre_boss"
+		}
+	]
+}

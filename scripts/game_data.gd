@@ -9,6 +9,8 @@ extends RefCounted
 ## 区域(AreaDef) / 地牢(DungeonDef) / 难度(DifficultyDef)的数据在 data/world.json 里, 由 WorldDB 读进来:
 ## 想加一个地牢, 改配置文件; 想加一个区域, 配置文件里加一份, 再在 _build_town() 里给它一扇门;
 ## 想给城镇加一个街区, 改 _build_town()。
+## 地牢刷什么怪也写在地牢的配置里(monsters / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id;
+## 房间里具体怎么刷见 DungeonDef.roll_room / roll_boss_room。
 ##
 ## 摆设的坐标是"场地局部坐标": 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592,
 ## 上沿 = 592 - depth(每块场地的纵深可以不同, 宽度都是一屏), 越靠上(y 越小)越远。
@@ -33,7 +35,25 @@ class DifficultyDef:
 	var exp := 1.0
 	var drops := 1.0
 
-## 一个地牢: 推荐等级, 房间数和网格大小。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
+## 地牢里"刷什么、几只、从多深起"的一条: DungeonDef.monsters / boss_minions 里的每一项。
+## id 是怪物表(data/monsters.json)里的怪物; 配置里的写法见 WorldDB
+class SpawnDef:
+	var id := ""
+	## 每个房间掷一次: 出 count_min ~ count_max 只
+	var count_min := 1
+	var count_max := 1
+	## 离起点房多深(0 ~ 1, 见 DungeonLayout.depth_of)才开始出
+	var from := 0.0
+
+	## depth 这么深的房间里会不会出这种怪
+	func appears_at(depth: float) -> bool:
+		return depth >= from
+
+	## 掷这个房间里出几只
+	func roll(rng: RandomNumberGenerator) -> int:
+		return rng.randi_range(count_min, count_max)
+
+## 一个地牢: 推荐等级, 房间数和网格大小, 刷什么怪。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
 class DungeonDef:
 	var id := ""
 	var display_name := ""
@@ -45,6 +65,12 @@ class DungeonDef:
 	var desc := ""
 	## 世界地图上的标记相对所属区域中心的偏移(像素)
 	var at := Vector2.ZERO
+	## 普通房间刷的怪(见 SpawnDef); 至少一种
+	var monsters: Array[SpawnDef] = []
+	## Boss 房的 Boss(怪物表里的 id)
+	var boss := ""
+	## Boss 房里跟着 Boss 的怪
+	var boss_minions: Array[SpawnDef] = []
 
 	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(5, 5)) -> void:
 		id = p_id
@@ -52,6 +78,26 @@ class DungeonDef:
 		level = p_level
 		room_count = p_rooms
 		grid_size = p_grid
+
+	## 普通房间在 depth 这么深时刷哪些怪: from 够深的每种怪各掷一次自己的数量。
+	## 返回怪物 id 的列表(同一种怪出几只就有几个), 顺序 = 配置里的顺序
+	func roll_room(depth: float, rng: RandomNumberGenerator) -> Array[String]:
+		var result: Array[String] = []
+		for s in monsters:
+			if s.appears_at(depth):
+				for i in s.roll(rng):
+					result.append(s.id)
+		return result
+
+	## Boss 房刷哪些怪: Boss 在最前面, 后面跟着 boss_minions 里掷出来的
+	func roll_boss_room(rng: RandomNumberGenerator) -> Array[String]:
+		var result: Array[String] = []
+		if boss != "":
+			result.append(boss)
+		for s in boss_minions:
+			for i in s.roll(rng):
+				result.append(s.id)
+		return result
 
 	## difficulty 这一档里怪物的等级(不传 = 不加)
 	func monster_level(difficulty: DifficultyDef) -> int:
