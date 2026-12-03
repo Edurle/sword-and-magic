@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -20,10 +20,10 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 # 跑游戏
 godot --path .
 
-# 全部测试（自研测试，没有 GUT / gdUnit；约 4 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
+# 全部测试（自研测试，没有 GUT / gdUnit；约 5 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 54 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的）
+# 截图（需要显示环境）：按编号输出 57 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；17b / 17c / 37b / 38b 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -38,7 +38,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-03）：700 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-03）：758 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -61,6 +61,13 @@ godot --headless --path . --import
 
 **战斗**：不用 Godot 物理引擎，规则全在 `BattleSpace`。命中 = 同一分格 且 判定框与目标包围盒相交；只有地形（`Obstacle`）卡脚底 `footprint`，实体之间不卡位。`Entity` 是 Player / Monster 的基类：节点原点 = 脚底，`Visual` 按离地高度 `height` 上移，包围盒由 `BoundsProvider` 提供。
 坐标：x 横向，y 纵深（越小越远），height 离地高度；`Arena` 不要旋转 / 缩放。
+攻击是一次 `start_attack(AttackDef)`（多段的后面几段在 `segments` 里）；连击里接着打下一次攻击用 `chain_attack`（攻击状态里 `start_attack` 不放行）。
+**命中在 `BattleSpace` 里结算，排在实体自己的 `_physics_process` 之后**：被打中的人物是在自己那一帧走完之后才进入受击状态的。
+
+**普通攻击连击 / 指令（搓招）**：规则在 `Player`，数据在 `skills.json`（`SkillDB`）。
+
+- 地面普攻是一串段（`basic.ground`），空中攻击单独一份。攻击中再按攻击键是缓冲，当前段到了 `cancel_from` 就接下一段；一段播完后 `combo_hold` 秒之内再按还能接着连。被打中、放技能、空中攻击之后连击归零。
+- 主动技能可以配一条指令 `"command": "↓→+attack"`：依次**点按**方向键（屏幕上的绝对方向，按住不放不算），再按攻击 / 跳跃 / 技能栏的键，相邻两步不超过 `commands.window` 秒。只对学了 / 配了指令的技能生效，几条都对得上取最长的；指令没放出来（冷却 / 不能动手）时按键退回原本的功能。指令放技能和技能栏共用 `Player._cast_skill`。
 
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
@@ -79,6 +86,8 @@ godot --headless --path . --import
 | --- | --- |
 | 道具 / 装备 | `data/items.json` 的 `items`，图标放 `assets/icons/` |
 | 技能 | `data/skills.json`，图标默认 `assets/icons/skills/<id>.png` |
+| 技能的指令（搓招） | `skills.json` 里那个技能的 `command`（`"↓→+attack"`：方向键 1 ~ 4 个 + `attack` / `jump` / `skill_N`）；相邻两步的时限在 `commands.window` |
+| 普通攻击连击 | `skills.json` 的 `basic`：`ground` 是地面的几段（每段的动画 / 时长 / 判定 / 伤害 / `cancel_from`），`air` 是空中攻击，`combo_hold` 是播完后多久之内还能接着连 |
 | 怪物 | `data/monsters.json` 的 `monsters`，画面场景默认 `res://scenes/<id>.tscn` |
 | 某个地牢刷什么怪 | `data/world.json` 里那个地牢的 `monsters`（每种几只、从多深起）、`boss`、`boss_minions` |
 | 掉落 / 经验 | `data/drops.json` / `data/character.json`，由怪物表里的 `drop_table` / `exp_table` 指过去 |
@@ -96,7 +105,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 
 - GDScript，Tab 缩进，函数签名和变量都带类型。
 - 注释和 `##` 文档注释用中文，文件头写职责和规则；玩家可见的文字用英文写——英文原文就是翻译键，中文等翻译放 `data/i18n/`：代码里的句子包在 `I18n.t("...")` 里，带数字的用 `I18n.f("... %d", [...])`（先翻译再填数，别先 `%` 再翻译），配置里的 `name` / `desc` 不用改。HP / MP / SP / EXP / `Lv.` / MAX、键帽、伤害数字不翻译。测试里的检查描述用英文。
-- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、I 物品栏、K 技能、P 人物、N 大地图、X 拾取、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板。
+- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、空格跳跃、Q E F G H C 技能栏、I 物品栏、K 技能、P 人物、N 大地图、X 拾取、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板（城镇里最多 6 行：再长就压到门牌）。界面里写键帽用 `SkillDB.action_key(动作)`，别手敲。
 - 提交信息是中文一行：「功能名（DNF 式）：要点、要点」（见 `git log`）。
 
 ## 已知的坑
@@ -109,6 +118,10 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - JSON 的数字读进来都是 float：校验用 `ItemDB.whole_number()` 或各 DB 的 `_number()` / `_whole()`，bool 不算数。
 - DB 是 static，测试里往 `_parse()` 喂过坏数据后要 `_reset()` 再 `ensure_loaded()`，否则污染后面的测试。
 - 测试用 `Input.action_press` 和合成的鼠标 / 按键事件驱动，`_step(n)` 推进物理帧。鼠标坐标要先过 `_to_window()`；鼠标移动事件攒到下一帧才发，要等两帧。新测试写进对应的 `_test_*`，并在 `_run()` 里登记。
+- **人物每帧开头轮询按键**（攻击键和方向键的按下都记在 `Player._queue_inputs`，顿帧 / 攻击中也记）。测试里两种驱动都能到人物：`Input.action_press` + `_step(1)`（`_tap`）只改轮询的状态；`_press` 发的 `InputEventAction` 除了轮询，还会走界面窗口的 `_unhandled_input`（开着的窗口会截住它）。
+- **算帧要把顿帧算进去**：命中一下攻击者的动作停 `hitstop`（0.06 秒 = 4 帧），之后的时间点都往后挪。写连击的测试时每个子测试开头先等上一段播完、连击也过了期（`combo_hold`），不然"按一下"接的是下一段。
+- `AnimatedSprite2D.play()` 对正在播的同名动画不会从头播：连击里两段共用一个动画时要先 `stop()`（`Player._start_step` 里做了）。
+- 各 DB 的小工具签名不一样：`SkillDB._number` / `_whole` 只有 3 个参数（出错返回 0 / 最小值），`MonsterDB` 的多一个 fallback 参数。照着别的 DB 抄调用之前先看一眼。
 - 无头测试要 `--fixed-fps 60`；截图要 `--disable-vsync`（窗口被遮挡时垂直同步会卡住主循环）。
 - **Label 的自动翻译是关着的**（`main.gd` 的 `_enter_tree`）：`Label.text` 就是屏幕上的字。别去掉那一行——引擎默认会把 `text` 当键自动翻译，读回来的 `.text` 就和屏幕上不一样了，按文字比对的一堆测试和截图脚本都会错。
 - **改了翻译表要 `--import`**：否则运行时用的还是旧的 `.translation`（测试里"导入的翻译资源和 CSV 一致"那项会报）。不要手动删 `*.csv.import`：编辑器自己的缓存会记着旧的 UID，再导入就报 UID duplicate（我踩过；要清 `.godot/uid_cache.bin` 和 `.godot/editor/filesystem_cache*` 里的旧条目才恢复）。
@@ -121,5 +134,5 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~8 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~9 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

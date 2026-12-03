@@ -119,22 +119,33 @@ func _set_dungeon_help() -> void:
 		[I18n.t("Jump         Space        Attack     J        (air attack: J while jumping)"), TEXT],
 		[I18n.t("Doors       walk into an open door to change room"), HINT],
 		[I18n.t("                 locked until the room is cleared"), HINT],
+		[_combo_line(), TEXT],
+		[_command_line(), TEXT],
 		[I18n.t("I  inventory      K  skills      P  character      X  pick up"), KEY],
 		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills"), KEY],
 		[I18n.t("R  play again (new layout)        B  back to town        F1  debug draw      F2  language"), KEY],
 	])
 
 ## 城镇里的说明面板: 标题是城镇的名字, 名字下面的一行写当前街区。
-## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256)
+## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256): 最多 6 行, 所以连击并在第一行里、换街区的两句并成一行
 func _set_town_help(place: Place) -> void:
 	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
-		[I18n.t("Move      WASD / Arrows        Jump  Space        Attack  J"), TEXT],
+		[I18n.f("Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo)", [SkillDB.basic_steps().size()]), TEXT],
+		[_command_line(), TEXT],
 		[I18n.t("World map     N  ->  pick a region, a dungeon and a difficulty"), KEY],
-		[I18n.t("Travel     walk off the edge of the street  ->  next district"), HINT],
-		[I18n.t("                 gates along the back wall open it on that region"), HINT],
+		[I18n.t("Travel     street's edge  ->  next district        back-wall gates  ->  that region's map"), HINT],
 		[I18n.t("I  inventory      K  skills      P  character      X  pick up"), KEY],
 		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"), KEY],
 	])
+
+## 说明面板里讲普通攻击连击的那一行(已翻译): 连按几下、最后一下击倒。段数跟着配置走
+func _combo_line() -> String:
+	return I18n.f("Combo      J x%d: the last hit knocks down", [SkillDB.basic_steps().size()])
+
+## 说明面板里讲指令的那一行(已翻译): 攻击 / 跳跃 / 技能栏前两格的键帽从输入映射里读
+func _command_line() -> String:
+	var keys := "%s / %s / %s / %s" % [SkillDB.action_key("attack"), SkillDB.action_key("jump"), SkillDB.slot_key(0), SkillDB.slot_key(1)]
+	return I18n.f("Command    tap a direction, then %s: casts the skill with that command", [keys])
 
 ## 说明里名字下面的一行: 城镇里写当前街区的名字
 func _district_text(place: Place) -> String:

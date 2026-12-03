@@ -300,6 +300,43 @@ func _press(action: String) -> void:
 	Input.parse_input_event(up)
 	await _step(1)
 
+## 点一下某个按键动作(按下走 1 帧, 松开再走 1 帧), 直接走 Input 的动作状态: 人物每帧开头轮询的就是它
+func _tap(action: String) -> void:
+	Input.action_press(action)
+	await _step(1)
+	Input.action_release(action)
+	await _step(1)
+
+## 搓一条指令: 依次点按 dirs 里的方向键, 再按 button
+func _command(dirs: Array, button: String) -> void:
+	for action: String in dirs:
+		await _tap(action)
+	await _tap(button)
+
+## 一帧一帧地走, 直到 cond 为真(最多 max_frames 帧)。返回有没有等到
+func _until(cond: Callable, max_frames: int) -> bool:
+	for i in max_frames:
+		if cond.call():
+			return true
+		await _step(1)
+	return cond.call()
+
+## 技能提示框里的数值行: 标签 -> 内容
+func _tooltip_rows(skills_ui: CanvasLayer) -> Dictionary:
+	var rows := {}
+	var labels: Array = skills_ui._tt_rows.get_children()
+	for i in range(0, labels.size() - 1, 2):
+		rows[labels[i].text] = labels[i + 1].text
+	return rows
+
+## 说明面板里现在显示着的几行字(刚重建的时候, 旧的 Label 要到帧末才释放, 不算)
+func _help_texts(hud: CanvasLayer) -> PackedStringArray:
+	var texts: PackedStringArray = []
+	for label in hud._help.get_children():
+		if label is Label and not label.is_queued_for_deletion():
+			texts.append(label.text)
+	return texts
+
 ## FX 层里有没有飘着这句字
 func _floating(main: Node2D, text: String) -> bool:
 	for f in main.get_node("FX").get_children():
@@ -864,6 +901,9 @@ func _run() -> void:
 	await _test_skill_book()
 	await _test_skills_player()
 	await _test_skills_ui()
+	print("=== combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions ===")
+	await _test_combo()
+	await _test_commands()
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
@@ -992,7 +1032,7 @@ func _test_bounds() -> void:
 	_check(absf(b2.size.x - b.size.x) <= 1.0, "mirrored bbox keeps the same size")
 	# 攻击帧: 剑伸出去, 包围盒应该变宽
 	player.facing = 1
-	player.start_attack(player.ground_slash)
+	player.start_attack(player.basic_combo[0])
 	await _step(11)   # 进入剑伸出去的那一帧
 	var b3 := player.bounds
 	_check(b3.end.x - foot.x > right_gap + 15.0, "attack frame extends the bbox forward (%.1f -> %.1f)" % [right_gap, b3.end.x - foot.x])
@@ -1080,7 +1120,7 @@ func _test_hit_rule() -> void:
 	await _step(1)
 	Input.action_release("attack")
 	await _step(30)
-	_check(slime.hp == hp0 - _damage(player, slime, player.ground_slash), "SAME LANE: slash hits the slime (hp %d -> %d)" % [hp0, slime.hp])
+	_check(slime.hp == hp0 - _damage(player, slime, player.basic_combo[0]), "SAME LANE: slash hits the slime (hp %d -> %d)" % [hp0, slime.hp])
 	_check(battle.hits_dealt == 1, "hit counted once")
 	await _step(30)
 	slime.hp = hp0
@@ -2700,7 +2740,7 @@ func _test_items_player() -> void:
 	_check(player.max_hp == 100 + int(t.get("hp", 0)) and player.hp == player.max_hp, "GEAR: HP MAX = base + gear (%d)" % player.max_hp)
 	_check(player.attack_power == 100 + int(t.get("atk", 0)) and player.defense == int(t.get("def", 0)), "GEAR: attack power / defense come from the gear (%d / %d)" % [player.attack_power, player.defense])
 	_check(is_equal_approx(player.move_speed, 330.0 * (1.0 + float(t.get("move_speed", 0.0)) / 100.0)), "GEAR: move speed = base x (1 + bonus %%) (%.1f)" % player.move_speed)
-	_check(is_equal_approx(player.attack_speed, 1.0 + float(t.get("attack_speed", 0.0)) / 100.0) and is_equal_approx(player.ground_slash.duration, 0.42 / player.attack_speed),
+	_check(is_equal_approx(player.attack_speed, 1.0 + float(t.get("attack_speed", 0.0)) / 100.0) and is_equal_approx(player.basic_combo[0].duration, 0.42 / player.attack_speed),
 		"GEAR: attack speed scales the attack's timeline")
 
 	# 伤害: 按攻击者的攻击力放大, 再按自己的防御减免
@@ -2713,7 +2753,8 @@ func _test_items_player() -> void:
 	var power0: int = player.attack_power
 	_check(inv.equip_from(Inventory.Ref.bag("equipment", 0)), "GEAR: equipping from the bag")
 	_check(player.attack_power == power0 + 10 and is_equal_approx(player.attack_speed, 1.05), "GEAR: the iron sword adds attack power and +5% attack speed")
-	_check(is_equal_approx(player.ground_slash.active_from, 0.1 / 1.05) and is_equal_approx(player.air_slash.duration, 0.36 / 1.05), "GEAR: both attacks follow the new speed")
+	_check(is_equal_approx(player.basic_combo[0].active_from, 0.1 / 1.05) and is_equal_approx(player.air_slash.duration, 0.36 / 1.05) and is_equal_approx(player.basic_combo[2].cancel_from, 0.28 / 1.05),
+		"GEAR: every hit of the combo and the air attack follow the new speed (cancel_from included)")
 	for slot in inv.equipped.keys().duplicate():
 		inv.unequip(slot)
 	_check(player.max_hp == 100 and player.attack_power == 100 and player.defense == 0 and is_equal_approx(player.move_speed, 330.0) and is_equal_approx(player.attack_speed, 1.0),
@@ -3555,8 +3596,21 @@ func _test_skills_config() -> void:
 	SkillDB._reset()
 	SkillDB._parse({
 		"sp": {"start": -5, "bonus": 1},
+		"commands": {"window": 0, "extra": true},
+		"basic": {
+			"hold": 0.5,
+			"combo_hold": -1,
+			"ground": [
+				{"anim": "moonwalk", "from": 0.3, "to": 0.2, "box": [1, 2, 0, 10], "damage": -5, "knockback": "far", "cancel_from": 0.1},
+				"not a dict",
+				{"from": 0.5, "to": 0.6},
+				{"duration": 0, "cancel_from": -3},
+				{},
+			],
+			"air": "nope",
+		},
 		"skills": [
-			{"id": "ok_slash", "name": "OK Slash", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0], "max_rank": 5, "req_sp": 10, "mp": 5, "cooldown": 2,
+			{"id": "ok_slash", "name": "OK Slash", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0], "max_rank": 5, "req_sp": 10, "mp": 5, "cooldown": 2, "command": "↓→+attack",
 				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": [30, 5]}]},
 			{"id": "ok_slash", "name": "Duplicate", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}},
 			{"id": "", "name": "No Id", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}},
@@ -3567,9 +3621,9 @@ func _test_skills_config() -> void:
 			{"id": "empty_stats", "name": "Empty Stats", "type": "passive", "icon": "res://icon.svg", "pos": [3, 1]},
 			{"id": "bad_sp", "name": "Bad SP", "type": "passive", "icon": "res://icon.svg", "pos": [4, 1], "stats": {"atk": 1}, "max_rank": 5, "req_sp": [10, -4]},
 			{"id": "bad_rank", "name": "Bad Rank", "type": "passive", "icon": "res://icon.svg", "pos": [0, 2], "stats": {"atk": 1}, "max_rank": 0, "req_level": 0},
-			{"id": "bad_pos", "name": "Bad Pos", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "pos": [9, 1]},
+			{"id": "bad_pos", "name": "Bad Pos", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "pos": [9, 1], "command": "↓+skill_1"},
 			{"id": "no_hits", "name": "No Hits", "type": "attack", "icon": "res://icon.svg", "pos": [1, 2]},
-			{"id": "bad_hits", "name": "Bad Hits", "type": "attack", "icon": "res://icon.svg", "pos": [2, 2], "mp": -3, "cooldown": -1,
+			{"id": "bad_hits", "name": "Bad Hits", "type": "attack", "icon": "res://icon.svg", "pos": [2, 2], "mp": -3, "cooldown": -1, "command": "→→+attack",
 				"magic": "yes", "cast": {"anim": "moonwalk", "duration": 0}, "fx": {"color": "blue", "size": 0},
 				"hits": [
 					{"from": 0.3, "to": 0.2, "box": [0, 0, 50], "damage": [-5]},
@@ -3577,7 +3631,7 @@ func _test_skills_config() -> void:
 					{"from": 0.1, "to": 0.2, "damage": 10, "pow": 3},
 					"not a dict",
 				]},
-			{"id": "bad_buff", "name": "Bad Buff", "type": "buff", "icon": "res://icon.svg", "pos": [3, 2], "time": 0},
+			{"id": "bad_buff", "name": "Bad Buff", "type": "buff", "icon": "res://icon.svg", "pos": [3, 2], "time": 0, "command": "↑+jump"},
 			{"id": "ok_heal", "name": "OK Heal", "type": "buff", "icon": "res://icon.svg", "pos": [4, 2], "heal": 20},
 			{"id": "ok_cry", "name": "OK Cry", "type": "buff", "icon": "res://icon.svg", "pos": [0, 3], "time": 5, "stats": {"atk": 3}},
 			{"id": "bad_req", "name": "Bad Req", "type": "passive", "icon": "res://icon.svg", "pos": [1, 3], "stats": {"atk": 1},
@@ -3594,11 +3648,23 @@ func _test_skills_config() -> void:
 	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := SkillDB.errors
 	_check(SkillDB.ids().size() == 19 and SkillDB.has("ok_slash") and SkillDB.has("ok_heal") and not SkillDB.has("bad_type"), "SKILL VALIDATION: a broken config is reported instead of crashing (%d skills kept)" % SkillDB.ids().size())
-	_check(bad.size() == 40 and str(bad).contains("重复") and str(bad).contains("colddown") and str(bad).contains("绕成了一个圈") and str(bad).contains("moonwalk")
-		and str(bad).contains("\\'crowded\\': pos (0, 0) 和技能 \\'upside\\'") and str(bad).contains("增益技能要有 stats") and str(bad).contains("magic 只能是 true / false"),
-		"SKILL VALIDATION: all %d problems in the broken config are reported (expected 40)  %s" % [bad.size(), str(bad)])
+	_check(bad.size() == 56 and str(bad).contains("重复") and str(bad).contains("colddown") and str(bad).contains("绕成了一个圈") and str(bad).contains("moonwalk")
+		and str(bad).contains("\\'crowded\\': pos (0, 0) 和技能 \\'upside\\'") and str(bad).contains("增益技能要有 stats") and str(bad).contains("magic 只能是 true / false")
+		and str(bad).contains("cancel_from(0.10) 不能早于 to(0.30)") and str(bad).contains("basic.air 不是一个对象") and str(bad).contains("commands 里有不认识的字段 \\'extra\\")
+		and str(bad).contains("被动技能放不出来, 不能配指令"),
+		"SKILL VALIDATION: all %d problems in the broken config are reported (expected 56)  %s" % [bad.size(), str(bad)])
 	_check(SkillDB.skill("bad_rank").max_rank == 1 and SkillDB.skill("bad_rank").req_level == 1 and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(5), -6.0),
 		"SKILL VALIDATION: a rank count below 1 falls back to 1; a cost that goes negative is reported, not quietly changed")
+	# 普通攻击和指令写坏了: 段照样留着(坏值换成能用的), 没有指令的技能就是没有指令
+	var junk_steps := SkillDB.basic_steps()
+	_check(junk_steps.size() == 4 and is_equal_approx(junk_steps[0].active_to, 0.3) and junk_steps[0].damage == 10 and is_equal_approx(junk_steps[0].cancel_from, 0.3)
+		and is_equal_approx(junk_steps[1].active_to, 0.4) and is_equal_approx(junk_steps[2].duration, 0.4) and SkillDB.basic_air() != null and SkillDB.basic_air().anim == "attack_air"
+		and is_equal_approx(SkillDB.combo_hold(), 0.0) and is_equal_approx(SkillDB.command_window(), 0.3),
+		"SKILL VALIDATION: broken basic attacks still produce usable steps (a closed hit window, the default damage, duration 0 -> 0.4), a bad window falls back to the default")
+	_check(SkillDB.skill("ok_slash").command_dirs == PackedStringArray(["move_down", "move_right"]) and SkillDB.skill("ok_slash").command_key == "attack"
+		and SkillDB.skill("bad_hits").command_dirs == PackedStringArray(["move_right", "move_right"]) and SkillDB.skill("bad_buff").command_key == "jump"
+		and not SkillDB.skill("bad_pos").has_command(),
+		"SKILL VALIDATION: a well-formed command is kept even on a broken skill; a passive keeps none")
 	var junk_ok := true
 	for id in SkillDB.ids():
 		var def := SkillDB.skill(id)
@@ -3610,7 +3676,52 @@ func _test_skills_config() -> void:
 	# 重新读真正的配置
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
-	_check(SkillDB.errors.is_empty() and SkillDB.ids() == ids, "SKILL VALIDATION: the real config loads again after the broken one")
+	_check(SkillDB.errors.is_empty() and SkillDB.ids() == ids and SkillDB.basic_steps().size() == 3, "SKILL VALIDATION: the real config loads again after the broken one")
+
+	# 指令写错了: 每一种写法各报一条, 写错的技能就没有指令; 重复的指令、被动技能上的指令也报
+	var cmd_skill := func(id: String, pos: Array, command, kind := "attack") -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": kind, "icon": "res://icon.svg", "pos": pos}
+		if command != null:
+			raw["command"] = command
+		if kind == "attack":
+			raw["hits"] = [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]
+		else:
+			raw["stats"] = {"atk": 1}
+		return raw
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{}], "air": {}},
+		"skills": [
+			cmd_skill.call("c_no_plus", [0, 0], "↓attack"),
+			cmd_skill.call("c_arrow", [1, 0], "x+attack"),
+			cmd_skill.call("c_none", [2, 0], "+attack"),
+			cmd_skill.call("c_long", [3, 0], "←↑→↓←+attack"),
+			cmd_skill.call("c_key", [4, 0], "↓+kick"),
+			cmd_skill.call("c_type", [0, 1], 5),
+			cmd_skill.call("c_passive", [1, 1], "↓+attack", "passive"),
+			cmd_skill.call("c_dup_a", [2, 1], "↓+skill_1"),
+			cmd_skill.call("c_dup_b", [3, 1], "↓+skill_1"),
+			cmd_skill.call("c_ok", [4, 1], "↓→+skill_2"),
+			cmd_skill.call("c_same", [0, 2], "→→+attack"),
+		],
+	})
+	SkillDB._loaded = true
+	var cmd_errors := SkillDB.errors
+	var broken_ok := true
+	for id in ["c_no_plus", "c_arrow", "c_none", "c_long", "c_key", "c_type", "c_passive"]:
+		broken_ok = broken_ok and SkillDB.has(id) and not SkillDB.skill(id).has_command()
+	_check(bad.size() == 56 and SkillDB.basic_steps().size() == 1 and SkillDB.basic_air() != null and SkillDB.basic_steps()[0].box == AttackDef.new().box,
+		"SKILL VALIDATION: a basic step may leave every field out (then AttackDef's defaults apply)")
+	_check(cmd_errors.size() == 8 and str(cmd_errors).contains("方向+按键") and str(cmd_errors).contains("只能是 ← ↑ → ↓") and str(cmd_errors).contains("至少要有一个方向")
+		and str(cmd_errors).contains("最多 4 个") and str(cmd_errors).contains("kick") and str(cmd_errors).contains("不是一个字符串") and str(cmd_errors).contains("被动技能放不出来")
+		and str(cmd_errors).contains("指令 \\'↓+skill_1\\' 和技能 \\'c_dup_a\\' 的重复了"),
+		"SKILL VALIDATION: every malformed command is reported (no +, unknown arrow, no direction, too long, unknown key, not a string), so is a duplicate or one on a passive (%d)" % cmd_errors.size())
+	_check(broken_ok and SkillDB.skill("c_dup_a").has_command() and SkillDB.skill("c_dup_b").command_key == "skill_1" and SkillDB.skill("c_ok").command_dirs == PackedStringArray(["move_down", "move_right"])
+		and SkillDB.skill("c_same").command_dirs == PackedStringArray(["move_right", "move_right"]) and SkillDB.command_text(SkillDB.skill("c_ok")) == "↓→ + E",
+		"SKILL VALIDATION: a malformed command leaves its skill without one; well-formed ones (duplicates included, the same arrow twice) are kept")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.ids() == ids, "SKILL VALIDATION: the real config loads again after the broken commands")
 
 # ---------------------------------------------------------------- 技能书的规则(纯数据)
 ## SkillBook 是纯数据: SP、学 / 退的条件、重置、技能栏、冷却, 不依赖场景
@@ -3707,7 +3818,8 @@ func _test_skills_player() -> void:
 	# 被动: 属性跟着变, 和装备的加成加在一起
 	book.learn("basic_mastery", 30)
 	book.learn("basic_mastery", 30)
-	_check(player.ground_slash.damage == 13 and player.air_slash.damage == 11, "PASSIVE: Basic Mastery raises the basic attacks' damage (12 -> 13, 10 -> 11 at +5%)")
+	_check(player.basic_combo[0].damage == 13 and player.basic_combo[1].damage == 15 and player.basic_combo[2].damage == 19 and player.air_slash.damage == 11,
+		"PASSIVE: Basic Mastery raises every hit of the basic combo (12 -> 13, 14 -> 15, 18 -> 19) and the air attack (10 -> 11) at +5%")
 	book.learn("iron_body", 30)
 	_check(player.max_hp == roundi(593.0 * vit30) and player.max_hp > hp_max0 and player.defense == roundi(30.0 * vit30) and player.defense > def0,
 		"PASSIVE: Iron Body's HP MAX and Defense are added to the gear's, then scaled by Vitality (%d -> %d, %d -> %d)" % [hp_max0, player.max_hp, def0, player.defense])
@@ -3843,7 +3955,7 @@ func _test_skills_player() -> void:
 	await _step(3)
 	_check(player.is_airborne() and not player.try_cast(1) and count.is_empty(), "CAST: skills cannot be used in the air")
 	await _step(50)
-	player.start_attack(player.ground_slash)
+	player.start_attack(player.basic_combo[0])
 	_check(not player.try_cast(1) and count.is_empty(), "CAST: ...or in the middle of an attack")
 	await _step(40)
 	player.die()
@@ -3987,6 +4099,406 @@ func _test_skills_ui() -> void:
 	await _mouse_click(_find_button(ui, "Reset all").get_global_rect().get_center())
 	await _step(2)
 	_check(not ui.confirm_open() and book.rank("rising_slash") == 0 and book.sp_left() == book.sp_total and ui._sp_label.text == "SP %d" % book.sp_total, "SKILL UI: Reset all puts every skill back to Lv.0 and refunds all SP")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 普通攻击连击
+## 连按攻击键: 地面连击一段接一段(攻击中按下的键缓冲着, 到了 cancel_from 才接), 最后一段把目标挑飞;
+## 一段播完之后 combo_hold 秒之内再按接着连, 超时从头来; 被打断 / 放技能 / 空中攻击之后连击归零; 技能动作里的按键不缓冲
+func _test_combo() -> void:
+	var steps := SkillDB.basic_steps()
+	_check(steps.size() == 3 and steps[0].anim == "attack" and steps[1].anim == "attack_2" and steps[2].anim == "attack_3" and steps[2].launch > 0.0 and SkillDB.basic_air().anim == "attack_air",
+		"COMBO: the basic attacks come from skills.json (%d ground steps, the last one launches, + the air attack)" % steps.size())
+	_check(is_equal_approx(steps[0].cancel_from, steps[0].active_to) and is_equal_approx(steps[1].cancel_from, steps[1].active_to) and is_equal_approx(steps[2].cancel_from, 0.28)
+		and is_equal_approx(SkillDB.combo_hold(), 0.4), "COMBO: a step may chain into the next one once its hit window has closed (cancel_from, default = to); combo_hold is configured")
+
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	var ogre := _spawn_monster(main, "ogre", Vector2(450, 416))
+	ogre.max_hp = 5000
+	ogre.hp = 5000
+	## 把靶子摆回玩家面前(每一段都会把它推开一点)
+	var reset_dummy := func() -> void:
+		ogre.global_position = _at(main, Vector2(450.0, 416.0))
+		ogre.knockback = Vector2.ZERO
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	await _step(2)
+	var combo: Array[AttackDef] = player.basic_combo
+	var dmg := [_damage(player, ogre, combo[0]), _damage(player, ogre, combo[1]), _damage(player, ogre, combo[2])]
+
+	# 一下: 第一段
+	var hp0 := ogre.hp
+	await _tap("attack")
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack" and player._combo_step == 0, "COMBO: the first press plays the first hit")
+	await _step(30)
+	_check(ogre.hp == hp0 - dmg[0] and player.state != Entity.State.ATTACK and player._combo_step == 0, "COMBO: it lands, then the attack ends (hp %d -> %d)" % [hp0, ogre.hp])
+	# 播完之后马上再按: 接着打下一段
+	reset_dummy.call()
+	hp0 = ogre.hp
+	await _tap("attack")
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack_2" and player._combo_step == 1, "COMBO: pressing again within combo_hold after a hit ended carries on with the next hit (attack_2)")
+	await _step(40)
+	_check(ogre.hp == hp0 - dmg[1] and player.state != Entity.State.ATTACK, "COMBO: the second hit deals its own damage (hp %d -> %d)" % [hp0, ogre.hp])
+	# 隔久了再按: 从第一段重来
+	await _step(30)
+	reset_dummy.call()
+	await _tap("attack")
+	_check(player.anim.animation == "attack" and player._combo_step == 0, "COMBO: waiting longer than combo_hold starts over from the first hit")
+
+	# 攻击中按下的键缓冲着: 到了 cancel_from 就接下一段, 中间不回到站立(先等上一段播完、连击也过了期)
+	await _step(60)
+	ogre.global_position = _at(main, Vector2(440.0, 416.0))
+	ogre.knockback = Vector2.ZERO
+	hp0 = ogre.hp
+	await _tap("attack")                # 第一段开始
+	Input.action_press("attack")        # 判定还没结束就又按了一下: 先缓冲着
+	await _step(1)
+	Input.action_release("attack")
+	var stayed := true
+	for i in 60:
+		await _step(1)
+		stayed = stayed and player.state == Entity.State.ATTACK
+		if player._combo_step == 1:
+			break
+	_check(player._combo_step == 1 and stayed and player.anim.animation == "attack_2" and player.attack_time < 0.05,
+		"COMBO: a press during a hit is buffered and chains into the next hit at cancel_from, without ever leaving the attack state (attack_time %.3f)" % player.attack_time)
+	await _step(40)
+	_check(ogre.hp == hp0 - dmg[0] - dmg[1] and player.state != Entity.State.ATTACK, "COMBO: the chained hit lands too (hp %d -> %d)" % [hp0, ogre.hp])
+	await _step(30)   # 等这一段播完、连击过期
+
+	# 一直连按: 整套按顺序各出一下, 最后一下把靶子挑飞; 最后一段里按的不算新的一轮
+	reset_dummy.call()
+	hp0 = ogre.hp
+	var order: Array = []
+	var on_hit := func(_t: Entity, _a: Entity, h: Hitbox) -> void: order.append(h.def.anim)
+	ogre.hit_taken.connect(on_hit)
+	var launched := false
+	for i in 14:   # 每 3 帧按一下(按到最后一段的中段), 不等动作播完
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		await _step(2)
+		launched = launched or ogre.is_airborne()
+	await _step(60)
+	ogre.hit_taken.disconnect(on_hit)
+	_check(order == ["attack", "attack_2", "attack_3"] and ogre.hp == hp0 - dmg[0] - dmg[1] - dmg[2],
+		"COMBO: mashing the attack key plays the whole chain once, hit by hit (%s; hp %d -> %d)" % [str(order), hp0, ogre.hp])
+	_check(launched and player.state != Entity.State.ATTACK and player._combo_step == 2, "COMBO: the last hit knocks the target down (launches it) and ends the chain - presses during it do not start a new one")
+
+	# 接下一段的时候可以转身
+	await _tap("attack")                # 第一段, 朝右
+	Input.action_press("move_left")
+	Input.action_press("attack")        # 按着左键再按攻击
+	await _step(1)
+	Input.action_release("attack")
+	var chained := await _until(func() -> bool: return player._combo_step == 1, 60)
+	var opened := await _until(func() -> bool: return not player.hitboxes.is_empty(), 20)
+	Input.action_release("move_left")
+	_check(chained and opened and player.facing == -1 and player.hitboxes[0].world_rect().end.x <= player.global_position.x,
+		"COMBO: holding a direction while chaining turns the player around - the next hit opens on that side (facing %d)" % player.facing)
+	await _step(60)
+
+	# 被打断: 连击归零
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})
+	await _tap("attack")
+	player.take_hit(ogre, Hitbox.new(ogre, weak))
+	await _step(1)   # 连击归零是在这一帧走完的时候记的(_attack_over)
+	_check(player.state == Entity.State.HURT and player._combo_step == -1, "COMBO: getting hit interrupts the chain and resets it")
+	await _step(20)
+	await _tap("attack")
+	_check(player.anim.animation == "attack" and player._combo_step == 0, "COMBO: ...so the next press starts over from the first hit")
+	await _step(60)
+	# 两段之间(上一段播完了、还在 combo_hold 里)被打中: 连击照样归零, 硬直里按的攻击键不留到恢复之后
+	await _tap("attack")
+	await _step(40)   # 播完了(还在 combo_hold 里)
+	_check(player._combo_step == 0, "COMBO: setup - a hit ended and the chain is still alive (within combo_hold)")
+	player.take_hit(ogre, Hitbox.new(ogre, weak))
+	Input.action_press("attack")   # 硬直中按的
+	await _step(1)
+	Input.action_release("attack")
+	await _step(30)   # 硬直(0.2 秒)早就过去了
+	_check(player.state != Entity.State.ATTACK and player.anim.animation == "idle" and player._combo_step == -1, "COMBO: getting hit between two hits still kills the chain, and a press during the stun is not saved for after it")
+	await _tap("attack")
+	_check(player.anim.animation == "attack" and player._combo_step == 0, "COMBO: the next press after a stun starts from the first hit")
+	await _step(40)
+
+	# 空中攻击不算连击
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(3)
+	await _tap("attack")
+	_check(player.anim.animation == "attack_air" and player._combo_step == -1, "COMBO: the air attack is not part of the chain")
+	await _step(70)
+	await _tap("attack")
+	_check(player.anim.animation == "attack" and player._combo_step == 0, "COMBO: after the air attack the next ground attack is the first hit again")
+	await _step(40)
+
+	# 放技能: 连击归零; 技能动作里按的攻击键不缓冲
+	var book := player.skills
+	book.learn("rising_slash", 1)
+	book.set_slot(0, "rising_slash")
+	await _tap("attack")                # 第一段
+	await _step(40)                     # 播完了(还在 combo_hold 里)
+	_check(player.try_cast(0) and player._segments[0].skill == "rising_slash" and player._combo_step == -1, "COMBO: casting a skill resets the chain")
+	Input.action_press("attack")        # 技能动作里按攻击键
+	await _step(1)
+	Input.action_release("attack")
+	await _step(80)
+	_check(player.state != Entity.State.ATTACK and player.anim.animation == "idle" and player._combo_step == -1, "COMBO: a press during a skill is not buffered - nothing comes out by itself when the skill ends")
+	await _tap("attack")
+	_check(player.anim.animation == "attack" and player._combo_step == 0, "COMBO: after a skill the next ground attack is the first hit again")
+
+	# 锁输入(切换房间)时什么都不缓冲; 重生把连击和缓冲清掉
+	await _step(40)   # 等这一段播完
+	player.input_locked = true
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	_check(not player._attack_queued and player.state != Entity.State.ATTACK, "COMBO: locked input (changing room) buffers nothing")
+	player.input_locked = false
+	await _tap("attack")
+	player.reset(player.global_position)
+	_check(player._combo_step == -1 and not player._attack_queued and player._dir_presses.is_empty(), "COMBO: respawning clears the chain and the buffered inputs")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 指令(搓招)
+## 点按方向键、再按攻击 / 跳跃 / 技能栏的键 = 放出配了这条指令的技能(不用放上技能栏)。方向只认点按、有时限、是屏幕上的绝对方向;
+## 没学 / 冷却中 / 没蓝 / 空中 / 攻击中的时候按键退回原本的功能; 几条都对得上取最长的
+func _test_commands() -> void:
+	var up := SkillDB.skill("rising_slash")
+	_check(is_equal_approx(SkillDB.command_window(), 0.3) and up.command == "↑+attack" and up.command_dirs == PackedStringArray(["move_up"]) and up.command_key == "attack"
+		and SkillDB.skill("charge_strike").command_dirs == PackedStringArray(["move_right"]) and SkillDB.skill("charge_strike").command_key == "jump"
+		and SkillDB.skill("shockwave").command_dirs == PackedStringArray(["move_down"]) and SkillDB.skill("shockwave").command_key == "jump"
+		and SkillDB.skill("blade_storm").command_dirs == PackedStringArray(["move_down"]) and SkillDB.skill("blade_storm").command_key == "skill_1"
+		and SkillDB.skill("execution").command_dirs == PackedStringArray(["move_down", "move_right"]) and SkillDB.skill("execution").command_key == "skill_2"
+		and not SkillDB.skill("triple_slash").has_command(),
+		"COMMAND CONFIG: a skill's command is split into its direction taps and its final key (attack / jump / skill keys)")
+	_check(SkillDB.command_text(up) == "↑ + J" and SkillDB.command_text(SkillDB.skill("execution")) == "↓→ + E" and SkillDB.command_text(SkillDB.skill("triple_slash")) == ""
+		and SkillDB.action_key("attack") == "J" and SkillDB.action_key("jump") == "Space" and SkillDB.action_key("no_such_action") == "" and SkillDB.slot_key(1) == "E",
+		"COMMAND CONFIG: a command is shown with its arrows and the key caps from the input map")
+
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	var book := player.skills
+	var casts: Array = []
+	var fails: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _r: int, _h: int) -> void: casts.append(def.id))
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	player.global_position = _at(main, Vector2(640, 464))
+	player.facing = 1
+	await _step(2)
+
+	# 没学的技能: 指令对得上也不放, 按键照原本的功能来
+	await _command(["move_up"], "attack")
+	_check(casts.is_empty() and player.state == Entity.State.ATTACK and player._combo_step == 0 and player._segments[0].skill == "", "COMMAND: a command only casts a learned skill - otherwise the key does its normal job (the basic attack)")
+	await _step(40)
+	var help := _help_texts(main.get_node("HUD"))
+	_check(help.has("Combo      J x3: the last hit knocks down") and help.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
+		"COMMAND: the dungeon's help panel explains the combo and the commands (key caps read from the input map)")
+	player.level = 30
+	book.add_sp(1000)
+
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash",
+			"shockwave", "shockwave", "shockwave", "charge_strike", "charge_strike", "charge_strike", "blade_storm", "blade_storm", "blade_storm", "execution"]:
+		book.learn(id, player.level)
+	book.set_slot(0, "rising_slash")
+	_check(book.is_learned("rising_slash") and book.is_learned("charge_strike") and book.is_learned("shockwave") and book.is_learned("blade_storm") and book.is_learned("execution"),
+		"COMMAND: setup - the five skills with a command are learned (Rising Slash is in bar slot 1, the others are not on the bar)")
+
+	# 方向 + 攻击键: 小技能
+	var mp0: float = player.mp
+	await _command(["move_up"], "attack")
+	_check(casts == ["rising_slash"] and player.state == Entity.State.ATTACK and player._segments[0].skill == "rising_slash" and player._combo_step == -1 and player.mp < mp0,
+		"COMMAND: tap up, then the attack key casts Rising Slash (direction + attack = a small skill), costs MP and starts the attack state")
+	await _step(40)
+	# 同一帧按下也算
+	book._cooldowns.clear()
+	casts.clear()
+	Input.action_press("move_up")
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	Input.action_release("move_up")
+	_check(casts == ["rising_slash"], "COMMAND: pressing the direction and the key in the same frame counts as well")
+	await _step(40)
+	# 时限: 隔 0.2 秒还行, 隔 0.33 秒就晚了
+	book._cooldowns.clear()
+	casts.clear()
+	await _tap("move_up")
+	await _step(10)
+	await _tap("attack")
+	_check(casts == ["rising_slash"], "COMMAND: the key may follow the direction tap by up to 0.3 s")
+	await _step(40)
+	book._cooldowns.clear()
+	casts.clear()
+	await _tap("move_up")
+	await _step(20)
+	await _tap("attack")
+	_check(casts.is_empty() and player._segments[0].skill == "", "COMMAND: ...but not by 0.33 s - past the window the attack key does the basic attack")
+	await _step(40)
+	# 一直按着方向不算: 点按才算
+	book._cooldowns.clear()
+	casts.clear()
+	Input.action_press("move_up")
+	await _step(30)   # 按住 0.5 秒, 早过了时限
+	await _tap("attack")
+	Input.action_release("move_up")
+	_check(casts.is_empty() and player._segments[0].skill == "", "COMMAND: holding a direction is not a command - after half a second the attack key still does the basic attack")
+	await _step(40)
+
+	# 方向 + 跳跃键: 小技能, 不是跳
+	player.mp = float(player.max_mp)
+	book._cooldowns.clear()
+	casts.clear()
+	await _command(["move_right"], "jump")
+	_check(casts == ["charge_strike"] and player.state == Entity.State.ATTACK and not player.is_airborne(), "COMMAND: tap right, then the jump key casts Charge Strike instead of jumping (direction + jump = a small skill)")
+	await _step(50)
+	player.mp = float(player.max_mp)
+	casts.clear()
+	await _command(["move_down"], "jump")
+	_check(casts == ["shockwave"] and not player.is_airborne(), "COMMAND: tap down, then the jump key casts Shockwave - another skill on the same key, another direction")
+	await _step(50)
+	# 方向是屏幕上的绝对方向: 左 + 跳跃不是"右 + 跳跃", 照常跳
+	book._cooldowns.clear()
+	casts.clear()
+	await _command(["move_left"], "jump")
+	_check(casts.is_empty() and player.is_airborne(), "COMMAND: directions are absolute - left + jump is not the right + jump command, so the player just jumps")
+	await _step(60)
+	# 冷却中: 不放、不报, 按键退回原本的功能
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	await _command(["move_right"], "jump")
+	await _step(50)
+	casts.clear()
+	fails.clear()
+	await _command(["move_right"], "jump")
+	_check(casts.is_empty() and fails.is_empty() and player.is_airborne(), "COMMAND: while the skill cools down the key falls back to its normal job (a jump), without a message")
+	await _step(60)
+	# MP 不够: 报原因, 按键退回原本的功能
+	book._cooldowns.clear()
+	casts.clear()
+	fails.clear()
+	player.mp = 0.0
+	await _command(["move_up"], "attack")
+	_check(casts.is_empty() and fails == [["rising_slash", "Not enough MP"]] and player.state == Entity.State.ATTACK and player._segments[0].skill == "",
+		"COMMAND: not enough MP -> skill_failed says why, and the attack key still does the basic attack")
+	await _step(40)
+
+	# 方向 + 技能键 1: 强力技能(不是技能栏第 1 格里的那个); 不带方向按还是技能栏那一格
+	player.mp = float(player.max_mp)
+	book._cooldowns.clear()
+	casts.clear()
+	await _command(["move_down"], "skill_1")
+	_check(casts == ["blade_storm"] and player._segments.size() == 5, "COMMAND: tap down, then skill key 1 casts Blade Storm (direction + skill key = a powerful skill), not the skill in bar slot 1")
+	await _step(70)
+	await _tap("skill_1")
+	_check(casts == ["blade_storm", "rising_slash"], "COMMAND: without a direction tap the same key still casts the skill in bar slot 1")
+	await _step(40)
+	# 方向 + 技能键 2: 两步的指令; 顺序反了不算
+	player.mp = float(player.max_mp)
+	book._cooldowns.clear()
+	casts.clear()
+	await _command(["move_down", "move_right"], "skill_2")
+	_check(casts == ["execution"] and player.facing == 1, "COMMAND: tap down, then right, then skill key 2 casts Execution (a two-step command, facing the way it was entered)")
+	await _step(60)
+	casts.clear()
+	await _command(["move_right", "move_down"], "skill_2")
+	_check(casts.is_empty() and player.state != Entity.State.ATTACK, "COMMAND: the taps must come in the command's order (right, down is not down, right)")
+
+	# 空中: 技能放不出来, 攻击键还是空中攻击(先等上一下点按的方向过了时限, 免得这一下跳被当成指令)
+	await _step(20)
+	book._cooldowns.clear()
+	casts.clear()
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(5)
+	await _command(["move_up"], "attack")
+	_check(casts.is_empty() and player.anim.animation == "attack_air", "COMMAND: in the air the skill cannot come out - the attack key does the air attack")
+	await _step(70)
+	# 攻击动作里: 技能也放不出来, 缓冲的攻击键接着连击
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	casts.clear()
+	await _tap("attack")
+	await _command(["move_up"], "attack")
+	var chained := await _until(func() -> bool: return player._combo_step == 1, 60)
+	_check(chained and casts.is_empty(), "COMMAND: in the middle of an attack the skill cannot come out either - the buffered attack key carries the combo on instead")
+	await _step(40)
+	# 锁输入(切换房间): 什么都不记
+	player.input_locked = true
+	await _command(["move_up"], "attack")
+	_check(casts.is_empty() and player.state != Entity.State.ATTACK and not player._attack_queued and player._dir_presses.is_empty(), "COMMAND: locked input (changing room) takes no commands and buffers nothing")
+	player.input_locked = false
+	await _drop(main)
+
+	# 几条指令都对得上时取最长的; 最长的那条放不出来时也不退而求其次, 按键退回原本的功能
+	SkillDB._reset()
+	SkillDB._parse({
+		"commands": {"window": 0.3},
+		"basic": {"ground": [{}], "air": {}},
+		"skills": [
+			{"id": "cmd_short", "name": "Short", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "req_sp": 10, "mp": 1, "cooldown": 1, "command": "→+attack",
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}]},
+			{"id": "cmd_long", "name": "Long", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "req_sp": 10, "mp": 1, "cooldown": 1, "command": "↓→+attack",
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 60}]},
+		],
+	})
+	SkillDB._loaded = true
+	_check(SkillDB.errors.is_empty() and SkillDB.basic_steps().size() == 1 and SkillDB.basic_air() != null, "COMMAND: a config with two overlapping commands and nameless default basic attacks loads  [%s]" % str(SkillDB.errors))
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	book = player.skills
+	book.sp_total = 100
+	book.learn("cmd_short", 1)
+	book.learn("cmd_long", 1)
+	casts = []
+	player.skill_cast.connect(func(def: SkillDef, _r: int, _h: int) -> void: casts.append(def.id))
+	player.mp = float(player.max_mp)
+	await _command(["move_right"], "attack")
+	await _step(40)
+	await _command(["move_down", "move_right"], "attack")
+	await _step(40)
+	book._cooldowns.clear()
+	book.start_cooldown(SkillDB.skill("cmd_long"))
+	await _command(["move_down", "move_right"], "attack")
+	_check(casts == ["cmd_short", "cmd_long"] and player.state == Entity.State.ATTACK and player._segments[0].skill == "",
+		"COMMAND: when two commands match the longer one wins (right -> Short, down-right -> Long); with Long cooling down nothing shorter is cast, the attack key does the basic attack")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# 提示框里写着指令(跟着语言换); 说明面板讲连击和指令; 城镇里多出来的两行不压到门牌
+	main = await _spawn()
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var texts := _help_texts(hud)
+	_check(texts.has("Move      WASD / Arrows        Jump  Space        Attack  J  (x3 = combo)") and texts.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
+		"COMMAND: the town's help panel mentions the combo and explains the commands too")
+	await _press("toggle_skills")
+	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
+	var rows := _tooltip_rows(skills_ui)
+	await _mouse_move(skills_ui.tree_slot("execution").get_global_rect().get_center())
+	var rows2 := _tooltip_rows(skills_ui)
+	await _mouse_move(skills_ui.tree_slot("triple_slash").get_global_rect().get_center())
+	_check(rows.get("Command") == "↑ + J" and rows.get("Cooldown") == "4 s" and rows2.get("Command") == "↓→ + E" and not _tooltip_rows(skills_ui).has("Command"),
+		"COMMAND: a skill's tooltip lists its command next to MP and cooldown; a skill without one lists none")
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	texts = _help_texts(hud)
+	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
+	rows = _tooltip_rows(skills_ui)
+	_check(texts.has("移动      WASD / 方向键        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.has("指令    点一下方向键, 再按 J / Space / Q / E: 放出配了这条指令的技能") and rows.get("指令") == "↑ + J",
+		"COMMAND: the help lines and the tooltip's command row follow the language")
+	I18n.set_locale("en")
+	await _step(2)
+	var panel: Control = hud._help.get_parent()
+	_check(is_equal_approx(panel.global_position.x, 16.0) and panel.get_global_rect().end.y <= 256.0,
+		"COMMAND: with the two extra lines the town's help panel still clears the gate signs (bottom y = %.0f)" % panel.get_global_rect().end.y)
 	await _drop(main)
 
 # ---------------------------------------------------------------- 人物成长的配置

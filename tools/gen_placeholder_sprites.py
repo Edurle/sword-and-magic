@@ -137,7 +137,7 @@ def draw_player(pose, rotate=0.0):
 def player_frames():
     idle_feet = [(-8, 0), (8, 0)]
     idle_hands = [(-9, 40), (11, 42)]
-    frames = {"idle": [], "move": [], "jump": [], "fall": [], "attack": [], "attack_air": [], "hurt": [], "dead": []}
+    frames = {"idle": [], "move": [], "jump": [], "fall": [], "attack": [], "attack_2": [], "attack_3": [], "attack_air": [], "hurt": [], "dead": []}
     for i, (dy, sway) in enumerate([(0, 0), (1, 1), (0, 2), (-1, 1)]):
         frames["idle"].append(draw_player({"dy": dy, "sway": sway, "feet": idle_feet, "hands": idle_hands, "sword": (62, 44)}))
     for i in range(6):
@@ -160,6 +160,22 @@ def player_frames():
     ]
     for pose, rot in attack:
         frames["attack"].append(draw_player(pose, rot))
+    # 连击第二段(attack_2): 反手斩, 剑从前往上、再收回到肩后, 和第一段的路线相反
+    for pose in [
+        {"feet": [(-10, 0), (8, 0)], "hands": [(-8, 44), (20, 40)], "sword": (-20, 50), "sway": 3},
+        {"feet": [(-11, 0), (9, 0)], "hands": [(-6, 46), (24, 48)], "sword": (40, 50), "sway": 4},
+        {"feet": [(-12, 0), (10, 0)], "hands": [(-4, 50), (20, 58)], "sword": (80, 48), "sway": 2},
+        {"feet": [(-10, 0), (8, 0)], "hands": [(-8, 46), (10, 62)], "sword": (125, 46), "sway": -1},
+    ]:
+        frames["attack_2"].append(draw_player(pose))
+    # 连击第三段(attack_3): 挑击, 压低身子从下往上把剑挑起来(击倒)
+    for pose in [
+        {"feet": [(-12, 0), (12, 0)], "hands": [(-10, 38), (16, 30)], "sword": (-35, 50), "dy": -5, "sway": 2},
+        {"feet": [(-14, 0), (12, 0)], "hands": [(-8, 44), (20, 44)], "sword": (30, 52), "dy": -2, "sway": 4},
+        {"feet": [(-12, 0), (10, 2)], "hands": [(-6, 52), (18, 56)], "sword": (80, 50), "dy": 3, "sway": 3},
+        {"feet": [(-10, 0), (8, 0)], "hands": [(-8, 50), (12, 64)], "sword": (120, 48), "dy": 2, "sway": 0},
+    ]:
+        frames["attack_3"].append(draw_player(pose))
     for pose in [
         {"feet": [(-6, 8), (8, 10)], "hands": [(-10, 50), (14, 64)], "sword": (60, 48), "sway": 3},
         {"feet": [(-6, 8), (8, 10)], "hands": [(-8, 44), (22, 52)], "sword": (0, 52), "sway": 4},
@@ -355,7 +371,8 @@ def main():
     ogre = ogre_frames()
     write_frames("player", player, [
         ("idle", None, 6, True), ("move", None, 12, True), ("jump", None, 6, True), ("fall", None, 6, True),
-        ("attack", None, 12, False), ("attack_air", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False)])
+        ("attack", None, 12, False), ("attack_2", None, 12, False), ("attack_3", None, 10, False),
+        ("attack_air", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False)])
     write_frames("slime", slime, [
         ("idle", None, 6, True), ("move", None, 10, True), ("attack", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False)])
     write_frames("ogre", ogre, [

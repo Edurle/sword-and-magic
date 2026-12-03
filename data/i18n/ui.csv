@@ -12,10 +12,7 @@ Doors       walk into an open door to change room,"门       走进开着的门,
 I  inventory      K  skills      P  character      X  pick up,I  物品栏      K  技能      P  人物      X  拾取
 1 - 6  quick items      Q E F G H C  cast skills,1 - 6  快捷栏道具      Q E F G H C  放技能
 R  play again (new layout)        B  back to town        F1  debug draw      F2  language,R  再打一次(新的布局)        B  回城        F1  调试绘制      F2  切换语言
-Move      WASD / Arrows        Jump  Space        Attack  J,移动      WASD / 方向键        跳跃  空格        攻击  J
 "World map     N  ->  pick a region, a dungeon and a difficulty",世界地图     N  ->  选区域、地牢和难度
-Travel     walk off the edge of the street  ->  next district,移动     走到街道边缘  ->  去下一个街区
-                 gates along the back wall open it on that region,"                 走进后墙脚下的门, 打开的就是它通向的区域"
 1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language,1 - 6  快捷栏道具      Q E F G H C  放技能      F1  调试绘制      F2  切换语言
 Lane   Y%d / %d,纵深格   Y%d / %d
 %d lanes x %.0fpx (%s),"共 %d 格, 每格 %.0fpx(%s)"
@@ -105,3 +102,8 @@ DUNGEONS,地下城
 DIFFICULTY,难度
 Enter dungeon,进入地下城
 Close,关闭
+Command,指令
+Combo      J x%d: the last hit knocks down,连击      连按 J 共 %d 段: 最后一段击倒
+"Command    tap a direction, then %s: casts the skill with that command","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能"
+Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo),移动      WASD / 方向键        跳跃  空格        攻击  J  (连按 %d 下 = 连击)
+Travel     street's edge  ->  next district        back-wall gates  ->  that region's map,移动     街道的边缘  ->  去下一个街区        后墙脚下的门  ->  通向的区域(大地图)

@@ -7,11 +7,12 @@ extends Node
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
 ## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
-## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门),
+## 11~16 是地城(固定种子, 布局可复现), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
@@ -20,6 +21,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
+## 17b / 17c / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -422,6 +424,34 @@ func _run() -> void:
 	await _shot("17_same_lane_hit")
 	await _drop(main)
 
+	# 17b~17c. 普通攻击连击: 连按 J, 攻击中按下的键缓冲着, 判定一结束就接下一段。
+	#     17b 是第二段(反手斩), 17c 是第三段(挑击, 食人魔被挑飞); 左上角的说明里多了连击和指令两行
+	main = await _spawn_single()
+	player = _game(main).player
+	main.get_node("Battle").debug_draw = false
+	ogre = _spawn_monster_at(main, "ogre", Vector2(470, 416), 2000)
+	player.global_position = Vector2(400, 416)
+	player.facing = 1
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(4)
+	Input.action_press("attack")   # 第一段还没播完: 缓冲着, 到了 cancel_from(0.22 秒)接第二段
+	await _step(1)
+	Input.action_release("attack")
+	# 第一段第 6 帧命中, 顿帧 4 帧, 第 18 帧接第二段; 再过 7 帧是第二段的判定生效中
+	await _step(18)
+	await _shot("17b_combo_hit2")
+	Input.action_press("attack")   # 同样接着第三段
+	await _step(1)
+	Input.action_release("attack")
+	# 第二段第 34 帧开始, 第 40 帧命中并把食人魔挑飞, 顿帧 5 帧; 到第 56 帧它已经离地四五十像素
+	await _step(30)
+	await _shot("17c_combo_hit3")
+	await _step(60)
+	await _drop(main)
+
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空
 	main = await _spawn_single()
 	player = _game(main).player
@@ -699,6 +729,28 @@ func _run() -> void:
 	await _mouse_move(skills_ui.bar_slot(2).get_global_rect().get_center())
 	await _shot("38b_buff_tooltip")
 	await _press("toggle_skills")
+	await _drop(main)
+
+	# 37b. 指令(搓招): 点一下 ↑ 再按 J = 升龙斩(它的指令是 ↑+attack, 技能栏上没放也能放); 左上角的说明里写着怎么搓
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	main.get_node("Battle").debug_draw = false
+	player.skills.learn("rising_slash", 1)
+	_spawn_monster_at(main, "slime", Vector2(720, 464), 500)
+	player.global_position = Vector2(620, 464)
+	player.facing = 1
+	await _step(6)
+	Input.action_press("move_up")
+	await _step(1)
+	Input.action_release("move_up")
+	await _step(1)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(12)   # 同 37: 判定生效中, 史莱姆被挑起来
+	await _shot("37b_command_cast")
+	await _step(80)
 	await _drop(main)
 
 	# 39. 重置确认框: 技能窗口里点了 Reset

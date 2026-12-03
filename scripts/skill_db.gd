@@ -4,6 +4,18 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   sp        SP 的规则: {"start": 开局有多少 SP}
+##   commands  可选, 指令(搓招)的规则: {"window": 相邻两步最多隔几秒(> 0)}; 不写是 0.3
+##   basic     人物的基本攻击(普攻), 必填: {"combo_hold", "ground", "air"}
+##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
+##             ground      地面连击的段, 按顺序, 至少一段。每一段的字段都可以不写(用 AttackDef 的默认值):
+##                         anim          用哪个动画, 不写是 attack
+##                         duration      整个动作多长(秒, > 0)
+##                         from / to     判定生效的起止时间(秒, 0 <= from < to <= duration)
+##                         box           可选: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 和技能判定段的 box 一个意思
+##                         damage        可选: 攻击力的百分比(>= 0 的数, 取整)
+##                         knockback / launch / hitstop / stun / lunge   可选(>= 0)
+##                         cancel_from   可选: 最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to
+##             air         空中攻击的一段, 字段同上(不用 cancel_from; anim 不写是 attack_air)
 ##   skills    技能, 每个一份字典(字段见下)。想加一个技能: 往 skills 里加一份, 图标放进 assets/icons/skills/
 ##             (MP MAX 的基础值和回复在 character.json 里: MP MAX 随等级长)
 ##
@@ -23,6 +35,9 @@ extends RefCounted
 ##   cooldown   冷却(秒), 不写是 0
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
+##   command    可选, 指令: "↓→+attack" = 依次点按箭头(← ↑ → ↓, 1 ~ 4 个, 屏幕上的绝对方向), 最后按加号后面的键
+##              (attack / jump / skill_1 ~ skill_6)。学了之后照着按就放这个技能, 不用放上技能栏(见 Player._try_command);
+##              同一条指令不能配给两个技能; 被动技能不能写
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
@@ -57,15 +72,30 @@ const DEFAULT_KNOCKBACK := 240.0
 const DEFAULT_LAUNCH := 0.0
 const DEFAULT_HITSTOP := 0.05
 const DEFAULT_STUN := 0.25
-## 玩家的动画: cast.anim 要是其中之一
+## 玩家的动画: cast.anim 和基本攻击的 anim 要是其中之一
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
-const ACTIVE_KEYS := ["mp", "cooldown", "cast", "fx"]
+const ACTIVE_KEYS := ["mp", "cooldown", "cast", "fx", "command"]
 const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun"]
+## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
+const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge", "cancel_from"]
+## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的
+const DEFAULT_AIR_ANIM := "attack_air"
+## 指令里的方向箭头 -> 移动的按键动作(屏幕上的绝对方向)
+const DIR_ARROWS := {"←": "move_left", "↑": "move_up", "→": "move_right", "↓": "move_down"}
+## 一条指令最多几个方向
+const MAX_COMMAND_STEPS := 4
+## 指令里相邻两步(最后一个方向到按键也算)最多隔几秒
+const DEFAULT_COMMAND_WINDOW := 0.3
 
 static var _skills: Dictionary = {}   ## id -> SkillDef(顺序 = 配置里的顺序)
 static var _start_sp := 0
+## 人物的基本攻击: 地面连击的每一段(配置里的顺序)和空中攻击; 连击的一段播完之后多久之内还能接着连
+static var _basic_ground: Array[AttackDef] = []
+static var _basic_air: AttackDef = null
+static var _combo_hold := 0.0
+static var _command_window := DEFAULT_COMMAND_WINDOW
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -96,6 +126,10 @@ static func _fail(msg: String) -> void:
 static func _reset() -> void:
 	_skills.clear()
 	_start_sp = 0
+	_basic_ground.clear()
+	_basic_air = null
+	_combo_hold = 0.0
+	_command_window = DEFAULT_COMMAND_WINDOW
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -155,7 +189,7 @@ static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["sp", "skills"], "配置文件")
+	_check_keys(data, ["sp", "skills", "basic", "commands"], "配置文件")
 	var sp = data.get("sp", {})
 	if not (sp is Dictionary):
 		_fail("缺少 sp(SP 的规则, 应该是一个对象)")
@@ -164,6 +198,8 @@ static func _parse(data: Dictionary) -> void:
 	_start_sp = _whole(sp.get("start", 0), "sp.start", 0)
 
 	var frames: SpriteFrames = load(PLAYER_FRAMES)
+	_parse_commands(data.get("commands", null))
+	_parse_basic(data.get("basic", null), frames)
 	var list = data.get("skills", [])
 	if not (list is Array):
 		_fail("缺少 skills(技能, 应该是一个数组)")
@@ -182,6 +218,7 @@ static func _parse(data: Dictionary) -> void:
 			used_pos[def.pos] = def.id
 		_skills[def.id] = def
 	_check_links()
+	_check_commands()
 	# 整棵树要有一个 1 级、没有前置的技能, 不然一开始什么都学不了
 	var root := false
 	for id in _skills:
@@ -217,6 +254,9 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			keys += ["time", "stats", "heal"]
 		SkillDef.Type.PASSIVE:
 			keys += ["stats"]
+			# 被动技能放不出来, 指令对它没有意义(别的主动技能字段写在被动上只是不用, 不报)
+			if raw.has("command"):
+				_fail("%s: 被动技能放不出来, 不能配指令 command" % where)
 	_check_keys(raw, keys, where)
 
 	def.desc = str(raw.get("desc", ""))
@@ -263,7 +303,7 @@ static func _parse_pos(v, def: SkillDef, where: String) -> void:
 	if def.pos.x >= TREE_COLS or def.pos.y >= TREE_ROWS:
 		_fail("%s 的 pos %s 超出了技能树窗口(%d 列 x %d 行)" % [where, str(def.pos), TREE_COLS, TREE_ROWS])
 
-## 主动技能共有的: 耗蓝、冷却、施放动作、特效
+## 主动技能共有的: 耗蓝、冷却、施放动作、特效、指令
 static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames: SpriteFrames) -> void:
 	def.mp = _scaled(raw.get("mp", 0), "%s 的 mp" % where, def.max_rank, 0.0)
 	def.cooldown = _number(raw.get("cooldown", 0.0), "%s 的 cooldown" % where, 0.0)
@@ -289,6 +329,172 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		_fail("%s 的 fx.color 不是 #rrggbb: '%s'" % [where, hex])
 	def.fx_size = _number(fx.get("size", 1.0), "%s 的 fx.size" % where, -INF)
 	_positive(def.fx_size, "%s 的 fx.size" % where)
+	_parse_command(raw.get("command", null), def, where)
+
+# ---------------------------------------------------------------- 指令 / 基本攻击
+## 指令的规则(commands 段, 可以不写): window = 相邻两步最多隔几秒
+static func _parse_commands(v) -> void:
+	_command_window = DEFAULT_COMMAND_WINDOW
+	if v == null:
+		return
+	if not (v is Dictionary):
+		_fail("commands 不是一个对象: '%s'" % str(v))
+		return
+	_check_keys(v, ["window"], "commands")
+	_command_window = _number(v.get("window", DEFAULT_COMMAND_WINDOW), "commands.window", 0.0)
+	_positive(_command_window, "commands.window")
+	if _command_window <= 0.0:
+		_command_window = DEFAULT_COMMAND_WINDOW
+
+## 这个键能不能当指令的最后一键: 攻击 / 跳跃 / 技能栏的键, 而且输入映射里要有这个动作
+static func _is_command_key(key: String) -> bool:
+	if key == "attack" or key == "jump":
+		return InputMap.has_action(key)
+	if key.begins_with("skill_") and key.substr(6).is_valid_int() and int(key.substr(6)) >= 1 and int(key.substr(6)) <= SkillBook.SLOT_COUNT:
+		return InputMap.has_action(key)
+	return false
+
+## 技能的指令 "↓→+attack": 拆成方向和键记在 def 上。写错了(没有加号、不认识的箭头 / 按键)就不给这个技能指令, 错误已经记下了
+static func _parse_command(v, def: SkillDef, where: String) -> void:
+	if v == null:
+		return
+	var label := "%s 的 command" % where
+	if not (v is String):
+		_fail("%s 不是一个字符串: '%s'" % [label, str(v)])
+		return
+	def.command = v
+	var parts := (v as String).split("+")
+	if parts.size() != 2:
+		_fail("%s 要写成 方向+按键, 比如 \"↓→+attack\": '%s'" % [label, v])
+		def.command = ""
+		return
+	var dirs := PackedStringArray()
+	for arrow in parts[0]:
+		if not DIR_ARROWS.has(arrow):
+			_fail("%s 的方向只能是 ← ↑ → ↓: '%s'" % [label, v])
+			def.command = ""
+			return
+		dirs.append(DIR_ARROWS[arrow])
+	if dirs.is_empty():
+		_fail("%s 至少要有一个方向: '%s'" % [label, v])
+		def.command = ""
+		return
+	if dirs.size() > MAX_COMMAND_STEPS:
+		_fail("%s 的方向最多 %d 个: '%s'" % [label, MAX_COMMAND_STEPS, v])
+		def.command = ""
+		return
+	var key := parts[1]
+	if not _is_command_key(key):
+		_fail("%s 的按键只能是 attack / jump / skill_1 ~ skill_%d(输入映射里要有这个动作): '%s'" % [label, SkillBook.SLOT_COUNT, key])
+		def.command = ""
+		return
+	def.command_dirs = dirs
+	def.command_key = key
+
+## 读完之后: 同一条指令不能配给两个技能(按下按键的时候不知道该放哪个)
+static func _check_commands() -> void:
+	var seen := {}
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		if not def.has_command():
+			continue
+		if seen.has(def.command):
+			_fail("技能 '%s' 的指令 '%s' 和技能 '%s' 的重复了" % [id, def.command, seen[def.command]])
+		else:
+			seen[def.command] = id
+
+## 人物的基本攻击: 地面连击(至少一段)和空中攻击(一段)。缺了 / 写坏了的换成能用的(AttackDef 的默认值), 游戏还能跑
+static func _parse_basic(v, frames: SpriteFrames) -> void:
+	_basic_ground.clear()
+	if not (v is Dictionary):
+		_fail("缺少 basic(人物的基本攻击, 应该是一个对象)")
+		_basic_ground.append(_default_step(DEFAULT_ANIM))
+		_basic_air = _default_step(DEFAULT_AIR_ANIM)
+		return
+	_check_keys(v, ["combo_hold", "ground", "air"], "basic")
+	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
+	if _combo_hold < 0.0:
+		_combo_hold = 0.0
+	var ground = v.get("ground", [])
+	if not (ground is Array):
+		_fail("basic.ground 不是一个数组: '%s'" % str(ground))
+		ground = []
+	if (ground as Array).is_empty():
+		_fail("basic.ground 里一段都没有(地面连击至少要有一段)")
+	for i in (ground as Array).size():
+		var where := "basic.ground[%d]" % i
+		if ground[i] is Dictionary:
+			_basic_ground.append(_parse_step(ground[i], where, DEFAULT_ANIM, frames, true))
+		else:
+			_fail("%s 不是一个对象: %s" % [where, str(ground[i])])
+	if _basic_ground.is_empty():
+		_basic_ground.append(_default_step(DEFAULT_ANIM))
+	var air = v.get("air", null)
+	if air is Dictionary:
+		_basic_air = _parse_step(air, "basic.air", DEFAULT_AIR_ANIM, frames, false)
+	else:
+		if air == null:
+			_fail("缺少 basic.air(空中攻击, 应该是一个对象)")
+		else:
+			_fail("basic.air 不是一个对象: '%s'" % str(air))
+		_basic_air = _default_step(DEFAULT_AIR_ANIM)
+
+## 一段基本攻击。默认值都取 AttackDef 自己的, 不在这里另抄一份。
+## chained = true 是地面连击的一段(可以写 cancel_from); 写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
+static func _parse_step(raw: Dictionary, where: String, default_anim: String, frames: SpriteFrames, chained: bool) -> AttackDef:
+	_check_keys(raw, BASIC_KEYS, where)
+	var a := AttackDef.new()
+	a.anim = str(raw.get("anim", default_anim))
+	if frames != null and not frames.has_animation(a.anim):
+		_fail("%s 的 anim: 人物没有 '%s' 这个动画" % [where, a.anim])
+	a.duration = _number(raw.get("duration", a.duration), "%s 的 duration" % where, -INF)
+	_positive(a.duration, "%s 的 duration" % where)
+	if a.duration <= 0.0:
+		a.duration = DEFAULT_DURATION
+	a.active_from = _number(raw.get("from", a.active_from), "%s 的 from" % where, 0.0)
+	a.active_to = _number(raw.get("to", a.active_to), "%s 的 to" % where, 0.0)
+	if a.active_to <= a.active_from:
+		_fail("%s: to 要大于 from(判定的起止时间)" % where)
+		a.active_to = a.active_from
+	elif a.active_to > a.duration:
+		# 动作播完攻击就结束了, 判定不能比动作还长
+		_fail("%s: to(%.2f) 超过了动作的时长 duration(%.2f)" % [where, a.active_to, a.duration])
+		a.active_to = a.duration
+	var b = raw.get("box", null)
+	# box 不写就用 AttackDef 默认的那个(配置整段缺了的时候也靠它兜底)
+	var box_ok: bool = b == null or (b is Array and b.size() == 4)
+	if box_ok and b != null:
+		for k in 4:
+			box_ok = box_ok and not (b[k] is bool) and (b[k] is int or b[k] is float) and is_finite(float(b[k]))
+	if not box_ok:
+		_fail("%s 的 box 要是 [向前距离, 离地高度, 向前长度, 高度] 四个数: '%s'" % [where, str(b)])
+	elif b != null and (float(b[2]) <= 0.0 or float(b[3]) <= 0.0):
+		_fail("%s 的 box: 向前长度和高度要 > 0: %s" % [where, str(b)])
+	elif b != null:
+		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
+	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
+	for key in ["knockback", "launch", "hitstop", "stun", "lunge"]:
+		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
+	if chained:
+		a.cancel_from = _non_negative(raw.get("cancel_from", a.active_to), "%s 的 cancel_from" % where, a.active_to)
+		# 接下一段会掐掉这一段的判定: 不能比判定窗口关得早
+		if a.cancel_from < a.active_to:
+			_fail("%s 的 cancel_from(%.2f) 不能早于 to(%.2f): 接下一段会掐掉这一下的判定" % [where, a.cancel_from, a.active_to])
+			a.cancel_from = a.active_to
+	return a
+
+## v 是不是一个 >= 0 的数(bool 不算); 不是就记一条错误并返回 fallback
+static func _non_negative(v, where: String, fallback: float) -> float:
+	if not (v is bool) and (v is int or v is float) and is_finite(float(v)) and float(v) >= 0.0:
+		return float(v)
+	_fail("%s 要是一个 >= 0 的数: '%s'" % [where, str(v)])
+	return fallback
+
+## 什么都没写的一段基本攻击(配置缺了的时候兜底): AttackDef 的默认值 + 指定的动画
+static func _default_step(anim: String) -> AttackDef:
+	var a := AttackDef.new()
+	a.anim = anim
+	return a
 
 static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void:
 	var magic = raw.get("magic", false)
@@ -448,6 +654,55 @@ static func type_color(def: SkillDef) -> Color:
 static func sp_spent(def: SkillDef, rank: int) -> int:
 	return def.req_sp.total(rank)
 
+# ---------------------------------------------------------------- 基本攻击 / 指令
+## 地面连击的每一段(配置里的顺序, 至少一段; 没有按攻速 / 普攻加成算过, 那是 Player 的事)
+static func basic_steps() -> Array[AttackDef]:
+	ensure_loaded()
+	return _basic_ground
+
+## 空中攻击的一段(同上)
+static func basic_air() -> AttackDef:
+	ensure_loaded()
+	return _basic_air
+
+## 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒)
+static func combo_hold() -> float:
+	ensure_loaded()
+	return _combo_hold
+
+## 一条指令里相邻两步最多隔几秒
+static func command_window() -> float:
+	ensure_loaded()
+	return _command_window
+
+## 指令写在提示框里的样子: "↓→ + J"(箭头照配置里的写法, 按键换成输入映射里的键帽)。没有指令的是 ""
+static func command_text(def: SkillDef) -> String:
+	if not def.has_command():
+		return ""
+	var text := ""
+	for dir in def.command_dirs:
+		text += _arrow_of(dir)
+	return "%s + %s" % [text, action_key(def.command_key)]
+
+static func _arrow_of(action: String) -> String:
+	for arrow in DIR_ARROWS:
+		if DIR_ARROWS[arrow] == action:
+			return arrow
+	return "?"
+
+## 一个按键动作在键盘上是哪个键(改了按键说明也跟着变); 没有这个动作 / 没绑键盘键时是空串
+static func action_key(action: String) -> String:
+	if not InputMap.has_action(action):
+		return ""
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey:
+			return OS.get_keycode_string((e as InputEventKey).physical_keycode)
+	return ""
+
+## 技能栏第 index 格的键帽(输入映射里的 skill_N); 没有这个动作时是空串
+static func slot_key(index: int) -> String:
+	return action_key("skill_%d" % (index + 1))
+
 ## rank 级的攻击数据: 第一段(带着动画 / 时长 / 前冲)和后面几段(AttackDef.segments), 由 Entity.start_attack 依次生效。
 ## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic)
 static func attack(def: SkillDef, rank: int, damage_scale := 1.0) -> AttackDef:
@@ -523,12 +778,3 @@ static func _pair_stat(s: SkillDef.Scaled, now: int, max_rank: int, key: String)
 		text += "  (%s)" % ItemDB.format_stat(key, s.at(now + 1))
 	return text
 
-## 技能栏第 index 格的键帽(从输入映射 skill_N 里读, 改了按键说明也跟着变); 没有这个动作时是空串
-static func slot_key(index: int) -> String:
-	var action := "skill_%d" % (index + 1)
-	if not InputMap.has_action(action):
-		return ""
-	for e in InputMap.action_get_events(action):
-		if e is InputEventKey:
-			return OS.get_keycode_string((e as InputEventKey).physical_keycode)
-	return ""

@@ -43,6 +43,15 @@ var cooldown := 0.0
 ## 施放动作: 用哪个动画, 整个动作多长(秒)
 var anim := "attack"
 var duration := 0.4
+## 指令(搓招): 配置里写的原文, 比如 "↓→+attack"; "" = 这个技能没有指令
+var command := ""
+## 指令拆开: 依次点按的方向(move_left / move_up / move_right / move_down)和最后按的键(attack / jump / skill_N)
+var command_dirs: PackedStringArray = PackedStringArray()
+var command_key := ""
+
+## 这个技能有没有配指令
+func has_command() -> bool:
+	return command_key != ""
 
 # ---------------------------------------------------------------- 攻击技能
 ## 这个技能是不是魔法伤害: 伤害的百分比是魔法攻击力的(跟着智力), 目标按魔法防御力减免; 不然是物理的(攻击力 / 防御力)

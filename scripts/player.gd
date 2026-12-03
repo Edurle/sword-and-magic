@@ -6,6 +6,10 @@ extends Entity
 ## 物品栏 / 技能书任何改动、升级都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格);
 ## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
+##
+## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
+## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
+## 指令(搓招): 依次点按方向键、再按攻击 / 跳跃 / 技能栏的键, 放出配了这条指令的技能(不用放上技能栏, 见 _try_command)。
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
 signal item_used(def: ItemDef, restored: int)
@@ -26,37 +30,13 @@ signal item_blocked(def: ItemDef, reason: String)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(70.0, 40.0)
+## 方向键的动作(指令里记的就是它们)
+const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
 
-const GROUND_SLASH := {
-	"anim": "attack",
-	"duration": 0.42,
-	"active_from": 0.1,
-	"active_to": 0.22,
-	# 向前 6~86 像素, 离地 14~106 像素: 覆盖身体高度, 但不含脚底
-	"box": Rect2(6, 14, 80, 92),
-	"damage": 12,
-	"knockback": 260.0,
-	"hitstop": 0.06,
-	"stun": 0.3,
-	"lunge": 60.0,
-}
-const AIR_SLASH := {
-	"anim": "attack_air",
-	"duration": 0.36,
-	"active_from": 0.05,
-	"active_to": 0.22,
-	# 跟随身体高度, 并向下延伸 44 像素, 所以低空时也能砍到地面的矮怪
-	"box": Rect2(4, -44, 74, 116),
-	"damage": 10,
-	"knockback": 200.0,
-	"launch": 420.0,
-	"hitstop": 0.06,
-	"stun": 0.3,
-}
-
-## 现在用的两把攻击数据: 攻速 / 普攻加成变了会按原版重新算(_slash_*_base)
-var ground_slash: AttackDef = AttackDef.make(GROUND_SLASH)
-var air_slash: AttackDef = AttackDef.make(AIR_SLASH)
+## 地面连击的每一段(basic_combo[0] 是第一下), 已经按攻速 / 普攻加成算过(_timed); 空中攻击 air_slash 同理。
+## 配置里的原版是 _basic_base / _air_base, 攻速 / 普攻加成变了会按原版重新算
+var basic_combo: Array[AttackDef] = []
+var air_slash: AttackDef = null
 
 ## 人物等级(1 ~ 等级上限, 配置 character.json 的 max_level)。技能的等级要求、装备的穿戴等级要求、
 ## 经验的等级差、基础属性的成长都按它算。直接改它(测试 / 截图)和升级走的是同一条路: 改了就刷新能力
@@ -95,20 +75,34 @@ var mp := 0.0
 var mp_regen := 0.0
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字}
 var _buffs: Dictionary = {}
-var _slash_ground_base: AttackDef
-var _slash_air_base: AttackDef
+## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击
+var _basic_base: Array[AttackDef] = []
+var _air_base: AttackDef = null
 ## 普通攻击伤害的倍率(基础精通之类的加成)
 var _basic_scale := 1.0
 ## _ready 里东西都建好了之后才是 true: 在那之前改等级不用(也没法)刷新能力
 var _stats_ready := false
+## 地面连击: 现在在 / 上一次打到第几段(-1 = 不在连击里: 被打断、放了技能、空中攻击之后), 这一段的动作是不是还在播
+var _combo_step := -1
+var _combo_live := false
+## 连击的一段动作是什么时候播完的(游戏时间, 秒): 接下来 combo_hold 秒之内再按攻击键接着打下一段
+var _combo_ended_at := -INF
+## 攻击键按下了、还没用掉(连击的缓冲)
+var _attack_queued := false
+## 最近点按的方向键(指令用): [{"dir": 动作名, "time": 按下的时刻}]
+var _dir_presses: Array[Dictionary] = []
 
 func _ready() -> void:
 	add_to_group("player")
 	SkillDB.ensure_loaded()
 	CharacterDB.ensure_loaded()
 	_base_move_speed = move_speed
-	_slash_ground_base = ground_slash
-	_slash_air_base = air_slash
+	_basic_base = SkillDB.basic_steps()
+	_air_base = SkillDB.basic_air()
+	# 能力刷新之前先用配置里的原版
+	for base in _basic_base:
+		basic_combo.append(base)
+	air_slash = _air_base
 	inventory = Inventory.new()
 	inventory.level = level
 	inventory.changed.connect(_refresh_stats)
@@ -125,7 +119,16 @@ func _ready() -> void:
 	super()
 
 func _physics_process(delta: float) -> void:
+	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
+	_queue_inputs()
 	super(delta)
+	_attack_over()
+	if _attack_queued:
+		if state == State.ATTACK:
+			_tick_combo()
+		elif input_locked or _combo_step < 0:
+			# 用不掉了。连击的一段正好在这一帧播完的那种留到下一帧, 接着打下一段
+			_attack_queued = false
 	_update_pick_target()
 	_tick_buffs(delta)
 	if not is_dead() and mp < float(max_mp):
@@ -142,16 +145,18 @@ func _tick_behavior(_delta: float) -> void:
 	if dir.x != 0.0:
 		facing = 1 if dir.x > 0.0 else -1
 	if Input.is_action_just_pressed("jump"):
-		jump()
+		_use_button("jump")
 	if Input.is_action_just_pressed("pick_up"):
 		try_pick_up()
-	if Input.is_action_just_pressed("attack"):
-		start_attack(air_slash if is_airborne() else ground_slash)
-		return
+	if _attack_queued:
+		_attack_queued = false
+		_use_button("attack")
 	for i in SkillBook.SLOT_COUNT:
-		# 放出技能了就进入攻击状态, 下面别再把状态设回站立 / 跑动
-		if Input.is_action_just_pressed("skill_%d" % (i + 1)) and try_cast(i):
-			return
+		if Input.is_action_just_pressed("skill_%d" % (i + 1)):
+			_use_button("skill_%d" % (i + 1), i)
+	if state == State.ATTACK:
+		# 普攻 / 放出去的技能进入攻击状态, 下面别再把状态设回站立 / 跑动
+		return
 	if is_airborne():
 		_set_state_if_changed(State.JUMP)
 	else:
@@ -190,20 +195,23 @@ func _refresh_stats() -> void:
 	# 普攻加成: 普通攻击的伤害放大
 	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
 	_basic_scale = 1.0 + float(s.get("basic", 0.0)) / 100.0
-	ground_slash = _timed(_slash_ground_base)
-	air_slash = _timed(_slash_air_base)
+	basic_combo.clear()
+	for base in _basic_base:
+		basic_combo.append(_timed(base))
+	air_slash = _timed(_air_base)
 
 ## 把 add 里的每一项加到 totals 上
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 	for key in add:
 		totals[key] = float(totals.get(key, 0.0)) + float(add[key])
 
-## 按现在的攻速 / 普攻加成重算一份攻击数据: 时长和判定的起止时间都除以攻速, 伤害乘上普攻加成, 其余不变
+## 按现在的攻速 / 普攻加成重算一段基本攻击: 时长、判定的起止时间和可以接下一段的时刻都除以攻速, 伤害乘上普攻加成, 其余不变
 func _timed(base: AttackDef) -> AttackDef:
 	var def := base.duplicate()
 	def.duration = base.duration / attack_speed
 	def.active_from = base.active_from / attack_speed
 	def.active_to = base.active_to / attack_speed
+	def.cancel_from = base.cancel_from / attack_speed
 	def.damage = roundi(base.damage * _basic_scale)
 	return def
 
@@ -248,8 +256,7 @@ func _on_equip_refused(def: ItemDef) -> void:
 
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。
-## 空格子 / 被动 / 没学 / 冷却中 / 现在动不了手(锁输入、攻击或受击动作里、在空中)时什么都不发生;
-## MP 不够时不放, 发 skill_failed。放出去了: 扣 MP、开始冷却; 攻击技能进入攻击状态, 增益技能给自己上增益
+## 空格子 / 被动 / 没学时什么都不发生; 能不能放、放出去之后的事和指令共用 _cast_skill
 func try_cast(index: int) -> bool:
 	if is_dead() or input_locked:
 		return false
@@ -257,17 +264,24 @@ func try_cast(index: int) -> bool:
 	var def := SkillDB.skill(id) if id != "" else null
 	if def == null or def.type == SkillDef.Type.PASSIVE or not skills.is_learned(id):
 		return false
+	return _cast_skill(def)
+
+## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
+## 现在动不了手(攻击或受击动作里、在空中)、冷却中时不放, 什么都不报; MP 不够时不放, 发 skill_failed。
+## 放出去了: 扣 MP、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益
+func _cast_skill(def: SkillDef) -> bool:
 	if state == State.ATTACK or state == State.HURT or is_airborne():
 		return false
-	if skills.cooldown_left(id) > 0.0:
+	if skills.cooldown_left(def.id) > 0.0:
 		return false
-	var rank := skills.rank(id)
+	var rank := skills.rank(def.id)
 	var cost := int(def.mp.at(rank))
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
 	mp -= float(cost)
 	skills.start_cooldown(def)
+	_combo_step = -1
 	var healed := 0
 	if def.type == SkillDef.Type.ATTACK:
 		start_attack(SkillDB.attack(def, rank, skill_damage_scale()))
@@ -311,6 +325,131 @@ func _tick_buffs(delta: float) -> void:
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats", "icon", "name"}
 func buffs() -> Dictionary:
 	return _buffs
+
+# ---------------------------------------------------------------- 普通攻击连击 / 指令
+## 每帧开头: 记下刚按下的方向键(指令用)和攻击键(连击的缓冲)。锁输入 / 死了的时候什么都不记, 缓冲着的也扔掉
+func _queue_inputs() -> void:
+	if input_locked or is_dead():
+		_attack_queued = false
+		return
+	for action in DIR_ACTIONS:
+		if Input.is_action_just_pressed(action):
+			_dir_presses.append({"dir": action, "time": _now()})
+	# 指令只看最近 window 秒里按的方向, 太旧的扔掉(列表不会一直变长)
+	var limit := _now() - SkillDB.command_window()
+	while not _dir_presses.is_empty() and float(_dir_presses[0]["time"]) < limit:
+		_dir_presses.pop_front()
+	if Input.is_action_just_pressed("attack"):
+		_attack_queued = true
+
+## 每帧走完之后看一眼连击。一段播完了: 记下时刻, 接下来 combo_hold 秒之内再按攻击键接着打下一段;
+## 受击 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直里按的攻击键也不留给恢复之后)。
+## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
+func _attack_over() -> void:
+	if state == State.HURT or state == State.DEAD:
+		_combo_step = -1
+		_combo_live = false
+	elif _combo_live and state != State.ATTACK:
+		_combo_live = false
+		_combo_ended_at = _now()
+
+## 攻击动作里缓冲了一下攻击键。是地面连击的一段、后面还有段: 到了 cancel_from 就接着打下一段;
+## 别的攻击(技能、空中攻击、连击的最后一段)不放行, 缓冲扔掉(技能放完人物不该自己接着砍一下)
+func _tick_combo() -> void:
+	if hitstop > 0.0:
+		return   # 顿帧里攻击计时不走, 缓冲留着
+	if _combo_step < 0 or _combo_step + 1 >= basic_combo.size():
+		_attack_queued = false
+		return
+	if attack_time < attack_def.cancel_from:
+		return
+	_attack_queued = false
+	_start_step(_combo_step + 1)
+
+## 按了攻击键(不是指令): 地面上打连击, 空中砍一下(空中攻击不算连击)。
+## 上一次是连击的一段、它播完不到 combo_hold 秒、后面还有段: 接着打下一段; 不然从第一段打起
+func _basic_attack() -> void:
+	if is_airborne():
+		_combo_step = -1
+		start_attack(air_slash)
+		return
+	var step := 0
+	if _combo_step >= 0 and _combo_step + 1 < basic_combo.size() and _now() - _combo_ended_at <= SkillDB.combo_hold():
+		step = _combo_step + 1
+	_start_step(step)
+
+## 打地面连击的第 step 段。接在上一段后面时上一段还没播完(Entity.start_attack 在攻击状态里不放行), 走 chain_attack
+func _start_step(step: int) -> void:
+	_face_input()
+	_combo_step = step
+	_combo_live = true
+	if state == State.ATTACK:
+		chain_attack(basic_combo[step])
+	else:
+		start_attack(basic_combo[step])
+	# 同一个动画接着播同一个动画时 play 不会从头播, 这里统一从头播
+	anim.stop()
+	anim.play(attack_def.anim)
+
+## 按着的左右方向转身: 连击的下一段可以换个方向打(和 DNF 一样)
+func _face_input() -> void:
+	var x := Input.get_axis("move_left", "move_right")
+	if x != 0.0:
+		facing = 1 if x > 0.0 else -1
+
+## 按下了按键 button(attack / jump / skill_N): 先看是不是某个学了的技能的指令, 是就放那个技能;
+## 不是指令、或者指令没放出来(冷却中 / 现在动不了手), 这个键照它原本的功能来: 普攻 / 跳 / 技能栏第 slot 格
+func _use_button(button: String, slot := -1) -> void:
+	if _try_command(button):
+		return
+	match button:
+		"attack":
+			_basic_attack()
+		"jump":
+			jump()
+		_:
+			try_cast(slot)
+
+## button 是不是一条指令的最后一键: 在学了、配了指令的主动技能里找对得上的(最近的几下方向和它的箭头一致,
+## 而且每一步都在 window 秒内接上; 几个都对得上取最长的), 有就放那个技能。返回放没放出来
+func _try_command(button: String) -> bool:
+	var best: SkillDef = null
+	for id in skills.ranks:
+		var def := SkillDB.skill(id)
+		if def == null or def.type == SkillDef.Type.PASSIVE or def.command_key != button:
+			continue
+		if _command_matches(def) and (best == null or def.command_dirs.size() > best.command_dirs.size()):
+			best = def
+	return best != null and _cast_skill(best)
+
+## 最近点按的方向正好是 def 的指令: 数量、顺序都要对上, 相邻两步(最后一步到按键也算)都不超过 window 秒。
+## 按住不放不算: 只看按下那一刻
+func _command_matches(def: SkillDef) -> bool:
+	var n := def.command_dirs.size()
+	if _dir_presses.size() < n:
+		return false
+	var window := SkillDB.command_window()
+	var last := _now()
+	for i in n:
+		var press: Dictionary = _dir_presses[_dir_presses.size() - 1 - i]
+		if str(press["dir"]) != def.command_dirs[n - 1 - i]:
+			return false
+		if last - float(press["time"]) > window:
+			return false
+		last = float(press["time"])
+	return true
+
+## 游戏时间(秒): 按物理帧数算, 和技能冷却一个钟
+static func _now() -> float:
+	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+
+## 重生: 连击、缓冲着的按键和指令的方向记录一并清掉
+func reset(pos: Vector2) -> void:
+	_combo_step = -1
+	_combo_live = false
+	_attack_queued = false
+	_dir_presses.clear()
+	super(pos)
 
 # ---------------------------------------------------------------- 消耗品
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。

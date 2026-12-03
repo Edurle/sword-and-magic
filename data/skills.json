@@ -1,5 +1,15 @@
 {
 	"sp": { "start": 35 },
+	"commands": { "window": 0.3 },
+	"basic": {
+		"combo_hold": 0.4,
+		"ground": [
+			{ "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [6, 14, 80, 92], "damage": 12, "knockback": 260, "hitstop": 0.06, "stun": 0.3, "lunge": 60 },
+			{ "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [6, 14, 84, 92], "damage": 14, "knockback": 120, "hitstop": 0.06, "stun": 0.3, "lunge": 50 },
+			{ "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [4, 0, 104, 124], "damage": 18, "knockback": 240, "launch": 420, "hitstop": 0.08, "stun": 0.6, "lunge": 40, "cancel_from": 0.28 }
+		],
+		"air": { "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [4, -44, 74, 116], "damage": 10, "knockback": 200, "launch": 420, "hitstop": 0.06, "stun": 0.3 }
+	},
 	"skills": [
 		{
 			"id": "basic_mastery",
@@ -38,6 +48,7 @@
 			"mp": [8, 1],
 			"cooldown": 4.0,
 			"cast": { "anim": "attack", "duration": 0.46 },
+			"command": "↑+attack",
 			"hits": [
 				{ "from": 0.12, "to": 0.24, "box": [4, 0, 104, 124], "damage": [28, 5], "knockback": 120, "launch": 460, "stun": 0.4 }
 			],
@@ -175,6 +186,7 @@
 			"mp": [28, 2],
 			"cooldown": 14.0,
 			"cast": { "anim": "attack", "duration": 0.8 },
+			"command": "↓+skill_1",
 			"hits": [
 				{ "from": 0.10, "to": 0.18, "box": [-64, 0, 176, 112], "damage": [9, 2], "knockback": 60 },
 				{ "from": 0.22, "to": 0.30, "box": [-64, 0, 176, 112], "damage": [9, 2], "knockback": 60 },
@@ -197,6 +209,7 @@
 			"mp": [16, 1],
 			"cooldown": 9.0,
 			"cast": { "anim": "attack", "duration": 0.55 },
+			"command": "↓+jump",
 			"hits": [
 				{ "from": 0.20, "to": 0.32, "box": [-78, 0, 196, 84], "damage": [34, 6], "knockback": 420, "hitstop": 0.08, "stun": 0.4 }
 			],
@@ -215,6 +228,7 @@
 			"mp": [18, 1],
 			"cooldown": 10.0,
 			"cast": { "anim": "attack", "duration": 0.55 },
+			"command": "→+jump",
 			"lunge": 460.0,
 			"hits": [
 				{ "from": 0.10, "to": 0.32, "box": [6, 0, 92, 110], "damage": [30, 5], "knockback": 520, "stun": 0.5 }
@@ -253,6 +267,7 @@
 			"mp": [60, 3],
 			"cooldown": 30.0,
 			"cast": { "anim": "attack", "duration": 0.7 },
+			"command": "↓→+skill_2",
 			"hits": [
 				{ "from": 0.28, "to": 0.42, "box": [4, 0, 130, 130], "damage": [90, 15], "knockback": 600, "hitstop": 0.1, "stun": 0.6 }
 			],

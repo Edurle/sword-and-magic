@@ -220,6 +220,14 @@ func cancel_attack() -> void:
 	_segments.clear()
 	_next_segment = 0
 
+## 连击: 现在的攻击立刻作废(判定框、还没生效的判定段都不要了), 同一帧接着打 def。
+## start_attack 在攻击状态里不放行, 所以接下一段要走这里
+func chain_attack(def: AttackDef) -> void:
+	cancel_attack()
+	# start_attack 只在站着 / 跑动 / 跳跃的时候放行; 它马上就把状态换成攻击, 中间不会画出站立的那一帧
+	state = State.IDLE
+	start_attack(def)
+
 func _tick_attack(delta: float) -> void:
 	attack_time += delta
 	if _active_hitbox != null and attack_time >= attack_def.active_to:

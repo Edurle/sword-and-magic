@@ -1,6 +1,6 @@
 class_name AttackDef
 extends Resource
-## 一段攻击判定的数据。现在由配置生成(技能的判定段见 SkillDB, 怪物的攻击见 MonsterDB), 人物的普攻写在 Player 里;
+## 一段攻击判定的数据。现在由配置生成(技能的判定段和人物的基本攻击见 SkillDB, 怪物的攻击见 MonsterDB);
 ## 以后可以改成由动画帧数据或 Spine 事件驱动。
 ##
 ## 一次攻击可以有好几段判定(多段技能): 第一段带着动画 / 时长, 后面几段放在 segments 里,
@@ -28,6 +28,8 @@ extends Resource
 @export var stun := 0.25
 ## 判定生效期间的前冲速度
 @export var lunge := 0.0
+## 基本攻击连击: 这一段开始后最早什么时候可以接下一段(秒, >= active_to)。只对地面连击的段有意义, 技能和怪物的攻击不用它
+@export var cancel_from := 0.0
 ## 后面几段判定(多段技能)。每一段只看它自己的 active_from / active_to / box / damage ..., 动画和时长沿用第一段的。
 ## 故意不写成 Array[AttackDef]: 脚本里拿"自己这个类型的数组"当默认值, 脚本和这个数组就互相引用了, 4.7 退出时会报泄漏(4.3 不报)
 @export var segments: Array = []

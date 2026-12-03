@@ -361,6 +361,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 			_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
 		if def.cooldown > 0.0:
 			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
+		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
+		if def.has_command():
+			_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0
 	if rank >= def.max_rank:
 		_row("SP", "MAX", UiKit.KEY)
