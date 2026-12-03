@@ -3,6 +3,7 @@ Language: %s,语言：%s
 TOWN,城镇
 DUNGEON  ·  %s,地下城  ·  %s
 PLAYER,玩家
+Battle Aura,斗气
 DUNGEON,地下城
 TOWN  ·  %s,城镇  ·  %s
 "Move        WASD / Arrows        left / right,  and depth (up / down)","移动        WASD / 方向键        左右, 以及纵深(上下)"
@@ -42,6 +43,7 @@ LEVEL UP!  Lv.%d,升级！  Lv.%d
 LEVEL UP!  x%d  ·  Lv.%d,升级！  x%d  ·  Lv.%d
 Requires Lv.%d,需要 Lv.%d
 Not enough MP,MP 不够
+Not enough %s,%s 不够
 No such skill,没有这个技能
 Already at max rank,已经满级
 Requires %s Lv.%d,需要%s Lv.%d

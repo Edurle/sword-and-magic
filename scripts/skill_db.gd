@@ -32,6 +32,8 @@ extends RefCounted
 ##   pos        技能树窗口里的格子 [列, 行], 窗口是 TREE_COLS x TREE_ROWS
 ## 主动技能(attack / buff):
 ##   mp         耗多少 MP(value), 不写是 0
+##   special    可选, 耗多少特殊能力条的值(value), 不写是 0(特殊能力条见 character.json 的 special, CharacterDB)。
+##              人物没有特殊能力、或者某一等级的消耗超过条的上限时报错: 那样这个技能永远放不出来
 ##   cooldown   冷却(秒), 不写是 0
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
@@ -76,7 +78,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
-const ACTIVE_KEYS := ["mp", "cooldown", "cast", "fx", "command"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "fx", "command"]
 const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun"]
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge", "cancel_from"]
@@ -219,6 +221,7 @@ static func _parse(data: Dictionary) -> void:
 		_skills[def.id] = def
 	_check_links()
 	_check_commands()
+	_check_special_costs()
 	# 整棵树要有一个 1 级、没有前置的技能, 不然一开始什么都学不了
 	var root := false
 	for id in _skills:
@@ -306,6 +309,7 @@ static func _parse_pos(v, def: SkillDef, where: String) -> void:
 ## 主动技能共有的: 耗蓝、冷却、施放动作、特效、指令
 static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames: SpriteFrames) -> void:
 	def.mp = _scaled(raw.get("mp", 0), "%s 的 mp" % where, def.max_rank, 0.0)
+	def.special = _scaled(raw.get("special", 0), "%s 的 special" % where, def.max_rank, 0.0)
 	def.cooldown = _number(raw.get("cooldown", 0.0), "%s 的 cooldown" % where, 0.0)
 	var cast = raw.get("cast", {})
 	if not (cast is Dictionary):
@@ -608,6 +612,20 @@ static func _has_cycle(def: SkillDef, path: Dictionary) -> bool:
 			return true
 	path.erase(def.id)
 	return false
+
+## 要消耗特殊能力的技能: 人物得有特殊能力, 而且任何一级的消耗都不能超过条的上限(不然那几级永远放不出来)
+static func _check_special_costs() -> void:
+	var gauge := CharacterDB.special()
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		# 按等级线性变化, 所以 1 级和最高级里大的那个就是最贵的
+		var most := maxf(def.special.at(1), def.special.at(def.max_rank))
+		if most <= 0.0:
+			continue
+		if gauge == null:
+			_fail("技能 '%s' 要消耗特殊能力, 可人物没有配置特殊能力(character.json 的 special), 这个技能永远放不出来" % id)
+		elif most > gauge.max:
+			_fail("技能 '%s' 的 special(最多 %d) 超过了特殊能力条的上限 %d, 那几级永远放不出来" % [id, roundi(most), roundi(gauge.max)])
 
 # ---------------------------------------------------------------- 查询
 static func skill(id: String) -> SkillDef:

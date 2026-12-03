@@ -15,9 +15,9 @@ extends CanvasLayer
 
 ## 增益图标多大
 const BUFF_ICON := 26.0
-## 技能树窗口: 左边离屏幕边多远; 底边离屏幕底多远(左下角的命中规则说明高 76, 它离屏幕底 UiKit.BOTTOM, 中间再留 6)
+## 技能树窗口: 左边离屏幕边多远; 底边离屏幕底多远(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM)
 const WINDOW_LEFT := 16.0
-const WINDOW_BOTTOM := 76.0 + UiKit.BOTTOM + 6.0
+const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
 ## 一条"为什么学不了"的提示显示多久
 const STATUS_TIME := 2.5
 ## 提示框里名字的颜色按类型来, 见 SkillDB.TYPE_COLORS
@@ -47,7 +47,7 @@ var _mouse := Vector2.ZERO
 
 var _hotbar: PanelContainer
 var _bar_views: Array[SkillSlot] = []
-## 物品快捷栏: 技能栏摆在它右边, 增益图标摆在它左端的上面
+## 物品快捷栏: 增益图标摆在它左端的上面(技能栏自己在底部那一排的右边那一块, 见 UiKit.bottom_row)
 var _item_bar: Control = null
 var _buff_strip: BuffStrip
 var _window: PanelContainer
@@ -100,19 +100,18 @@ func _bind() -> void:
 		book.changed.connect(_refresh)
 	_refresh()
 
-## 把技能栏摆在物品快捷栏的右边(同一排、底边对齐), 增益图标摆在物品快捷栏左端的上面。
+## 把增益图标摆在物品快捷栏左端的上面(和它一样宽)。
 ## ItemUI 建好之后由 main.gd 调; 快捷栏的大小定了之后再摆一次
-func place_beside(item_bar: Control) -> void:
+func place_buffs_above(item_bar: Control) -> void:
 	_item_bar = item_bar
-	if not item_bar.resized.is_connected(_place_bars):
-		item_bar.resized.connect(_place_bars)
-	_place_bars()
+	if not item_bar.resized.is_connected(_place_buffs):
+		item_bar.resized.connect(_place_buffs)
+	_place_buffs()
 
-func _place_bars() -> void:
+func _place_buffs() -> void:
 	if _item_bar == null:
 		return
 	var r := _item_bar.get_global_rect()
-	_hotbar.position = Vector2(r.end.x + 8.0, r.position.y)
 	_buff_strip.position = Vector2(r.position.x, r.position.y - BUFF_ICON - 6.0)
 	_buff_strip.size = Vector2(r.size.x, BUFF_ICON)
 
@@ -144,12 +143,13 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
-	# 技能栏: 冷却; 没学 / MP 不够的变暗
+	# 技能栏: 冷却; 没学 / MP 不够 / 特殊能力不够的变暗
 	for view in _bar_views:
 		if view.skill == null:
 			continue
 		view.cooldown = book.cooldown_left(view.skill.id)
-		view.dimmed = view.rank <= 0 or player.mp < float(int(view.skill.mp.at(maxi(view.rank, 1))))
+		var now := maxi(view.rank, 1)
+		view.dimmed = view.rank <= 0 or player.mp < float(int(view.skill.mp.at(now))) or player.special < float(int(view.skill.special.at(now)))
 	# 技能树里现在能学的格子一闪一闪
 	for view in _tree.all_slots():
 		if view.look == SkillSlot.Look.READY and view.can_plus:
@@ -356,9 +356,13 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
-	if def.type != SkillDef.Type.PASSIVE:
-		if def.mp.at(now) > 0.0:
-			_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
+		if def.type != SkillDef.Type.PASSIVE:
+			if def.mp.at(now) > 0.0:
+				_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
+			# 特殊能力的消耗: 标签写这种特殊能力的名字(跟着语言换)
+			if def.special.at(now) > 0.0:
+				var gauge := CharacterDB.special()
+				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % int(def.special.at(now)), UiKit.TEXT)
 		if def.cooldown > 0.0:
 			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
 		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
@@ -414,14 +418,14 @@ func _place_tooltip() -> void:
 	_tooltip.position = pos
 
 # ---------------------------------------------------------------- 构建
-## 技能栏: 先摆在屏幕底部正中占个位, place_beside 把它挪到物品快捷栏的右边
+## 技能栏: 底部那一排的右边那一块(位置见 UiKit.bottom_row)
 func _build_hotbar() -> void:
 	_hotbar = PanelContainer.new()
 	_hotbar.add_theme_stylebox_override("panel", UiKit.panel_style())
-	_hotbar.position = Vector2(640.0, 720.0 - UiKit.BOTTOM - ItemSlot.SIZE - 22.0)
+	UiKit.place_in_row(_hotbar, UiKit.bottom_row()["skills"])
 	add_child(_hotbar)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP))
 	_hotbar.add_child(row)
 	for i in SkillBook.SLOT_COUNT:
 		var view := _make_slot()
@@ -429,7 +433,7 @@ func _build_hotbar() -> void:
 		row.add_child(view)
 		_bar_views.append(view)
 
-## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、左下角规则说明的上面(右对齐到底边, 往上长)
+## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、底部那一排的上面(右对齐到底边, 往上长)
 func _build_window() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())

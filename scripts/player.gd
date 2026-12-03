@@ -5,6 +5,8 @@ extends Entity
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
 ## 物品栏 / 技能书任何改动、升级都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格);
 ## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
+## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在 character.json 的 special(CharacterDB);
+## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
@@ -73,6 +75,16 @@ var max_mp := 0
 var mp := 0.0
 ## 每秒回多少 MP(配置 character.json 的 mp_regen)
 var mp_regen := 0.0
+## 特殊能力条的上限; 0 = 这个角色没有特殊能力(配置里没有 special), 界面不显示那一条
+var max_special := 0.0
+## 特殊能力条现在有多少(0 ~ max_special)
+var special := 0.0
+## 特殊能力条每种来源一次涨多少(键见 CharacterDB.GAIN_SOURCES) / 多少秒没涨之后每秒掉多少(0 = 不衰减)
+var _special_gain: Dictionary = {}
+var _special_decay_after := 0.0
+var _special_decay_per_second := 0.0
+## 上一次涨是什么时候(游戏时间, 秒): 衰减从这以后开始算
+var _special_gained_at := -INF
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字}
 var _buffs: Dictionary = {}
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击
@@ -113,10 +125,19 @@ func _ready() -> void:
 	skills.changed.connect(_refresh_stats)
 	skills.sp_gained.connect(sp_gained.emit)
 	mp_regen = CharacterDB.mp_regen()
+	var gauge := CharacterDB.special()
+	if gauge != null:
+		max_special = gauge.max
+		_special_gain = gauge.gain
+		_special_decay_after = gauge.decay_after
+		_special_decay_per_second = gauge.decay_per_second
 	_stats_ready = true
 	# 先发开局礼包再交给 Entity._ready: 那里按(已经加了装备的)最大 HP 满血
 	inventory.apply_starter(ItemDB.starter())
 	super()
+	# 命中在 BattleSpace 里结算: 特殊能力条跟着"打中 / 被打中"涨
+	if battle != null:
+		battle.hit_landed.connect(_on_hit_landed)
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
@@ -133,6 +154,7 @@ func _physics_process(delta: float) -> void:
 	_tick_buffs(delta)
 	if not is_dead() and mp < float(max_mp):
 		mp = minf(mp + mp_regen * delta, float(max_mp))
+	_tick_special(delta)
 
 func _tick_behavior(_delta: float) -> void:
 	if input_locked:
@@ -267,8 +289,8 @@ func try_cast(index: int) -> bool:
 	return _cast_skill(def)
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
-## 现在动不了手(攻击或受击动作里、在空中)、冷却中时不放, 什么都不报; MP 不够时不放, 发 skill_failed。
-## 放出去了: 扣 MP、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益
+## 现在动不了手(攻击或受击动作里、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
+## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益
 func _cast_skill(def: SkillDef) -> bool:
 	if state == State.ATTACK or state == State.HURT or is_airborne():
 		return false
@@ -279,7 +301,13 @@ func _cast_skill(def: SkillDef) -> bool:
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
+	var special_cost := int(def.special.at(rank))
+	if special < float(special_cost):
+		var gauge := CharacterDB.special()
+		skill_failed.emit(def, I18n.f("Not enough %s", [I18n.t(gauge.name if gauge != null else "")]))
+		return false
 	mp -= float(cost)
+	spend_special(float(special_cost))
 	skills.start_cooldown(def)
 	_combo_step = -1
 	var healed := 0
@@ -290,7 +318,53 @@ func _cast_skill(def: SkillDef) -> bool:
 		start_attack(AttackDef.make({"anim": def.anim, "duration": def.duration, "active_from": 0.0, "active_to": 0.0}))
 		healed = _apply_buff(def, rank)
 	skill_cast.emit(def, rank, healed)
+	gain_special(float(_special_gain.get("cast", 0.0)))
 	return true
+
+# ---------------------------------------------------------------- 特殊能力条
+## 这个角色有没有特殊能力
+func has_special() -> bool:
+	return max_special > 0.0
+
+## 特殊能力条填了几成: 0.0 ~ 1.0; 没有特殊能力的角色是 0
+func special_ratio() -> float:
+	return clampf(special / max_special, 0.0, 1.0) if has_special() else 0.0
+
+## 特殊能力条涨 amount(夹到上限里), 从此重新开始算衰减的时间。没有特殊能力 / amount <= 0 时什么都不做
+func gain_special(amount: float) -> void:
+	if not has_special() or amount <= 0.0:
+		return
+	special = clampf(special + amount, 0.0, max_special)
+	_special_gained_at = _now()
+
+## 用掉 amount 点特殊能力。不够就什么都不改、返回 false(所以放技能以前要先查够不够, 不然得报原因)
+func spend_special(amount: float) -> bool:
+	if amount <= 0.0:
+		return true
+	if not has_special() or special < amount:
+		return false
+	special -= amount
+	return true
+
+## 特殊能力条随时间走: 配了 per_second 的每秒涨; 太久没涨过就往下掉(配了 decay 才掉)。死了不动
+func _tick_special(delta: float) -> void:
+	if not has_special() or is_dead():
+		return
+	if float(_special_gain.get("per_second", 0.0)) > 0.0:
+		gain_special(float(_special_gain["per_second"]) * delta)
+	if _special_decay_per_second > 0.0 and _now() - _special_gained_at >= _special_decay_after:
+		special = maxf(special - _special_decay_per_second * delta, 0.0)
+
+## 命中结算完(BattleSpace 发的): 打中一下涨 hit, 这一下把怪打死再涨 kill; 被打中一下涨 hurt
+func _on_hit_landed(attacker: Entity, target: Entity, _hitbox: Hitbox, _damage: int) -> void:
+	if not has_special():
+		return
+	if attacker == self:
+		gain_special(float(_special_gain.get("hit", 0.0)))
+		if target != self and target.is_dead():
+			gain_special(float(_special_gain.get("kill", 0.0)))
+	elif target == self:
+		gain_special(float(_special_gain.get("hurt", 0.0)))
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP
 func _apply_buff(def: SkillDef, rank: int) -> int:
@@ -443,12 +517,13 @@ func _command_matches(def: SkillDef) -> bool:
 static func _now() -> float:
 	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
 
-## 重生: 连击、缓冲着的按键和指令的方向记录一并清掉
+## 重生: 连击、缓冲着的按键和指令的方向记录一并清掉, 特殊能力条也空了
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
 	_attack_queued = false
 	_dir_presses.clear()
+	special = 0.0
 	super(pos)
 
 # ---------------------------------------------------------------- 消耗品

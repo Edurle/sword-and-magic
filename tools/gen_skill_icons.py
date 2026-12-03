@@ -190,6 +190,15 @@ def execution(c):
     c.line((7.0, 6.0), (33.0, 9.0), 1.6, RED, outline=False)
 
 
+def aura_burst(c):
+    # 一把竖着的剑, 剑身周围炸开几圈光环(斗气爆发)
+    for r, w in ((17.0, 1.6), (13.0, 2.0), (8.5, 2.4)):
+        c.ring((20.0, 19.0), r, w, TEAL)
+    c.poly([(18.2, 8.0), (21.8, 8.0), (21.8, 28.0), (20.0, 31.0), (18.2, 28.0)], STEEL)
+    c.line((14.0, 28.0), (26.0, 28.0), 2.2, GOLD, outline=False)
+    c.line((20.0, 28.0), (20.0, 35.0), 2.2, IRON, outline=False)
+
+
 # 图标名 -> 画法(和 data/skills.json 里的技能 id 一致)
 ICONS = {
 	# 第一行: 1 级的根技能
@@ -198,19 +207,20 @@ ICONS = {
     "rising_slash": rising_slash,
     "war_cry": war_cry,
     "iron_body": iron_body,
-    # 第二行
+	# 第二行
     "focus": focus,
     "clear_mind": clear_mind,
     "triple_slash": triple_slash,
     "frenzy": frenzy,
     "second_wind": second_wind,
-    # 第三行 / 第四行
+	# 第三行 / 第四行
     "blade_master": blade_master,
     "blade_storm": blade_storm,
     "shockwave": shockwave,
     "charge_strike": charge_strike,
     "wave_slash": wave_slash,
     "execution": execution,
+    "aura_burst": aura_burst,
 }
 
 

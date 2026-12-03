@@ -1,6 +1,7 @@
 extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
+## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -713,6 +714,8 @@ func _test_i18n_tables() -> void:
 		for prop in p.props:
 			if prop.has("label"):
 				texts.append(prop["label"])
+	if CharacterDB.has_special():
+		texts.append(CharacterDB.special().name)
 	var untranslated: PackedStringArray = []
 	for text in texts:
 		if not catalog.has(text):
@@ -852,6 +855,18 @@ func _hud_label(main: Node2D, key: String) -> String:
 	var labels: Dictionary = main.get_node("HUD")._labels
 	return labels[key].text if labels.has(key) else "<no label %s>" % key
 
+## 把 character.json 读出来, 把其中的 special 换成传进来的那一块(erase = true 时去掉这一块), 直接喂给 CharacterDB。
+## 用完要 CharacterDB._reset() 再 ensure_loaded(), 不然污染后面的测试
+func _use_special(special: Variant, erase := false) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	if erase:
+		data.erase("special")
+	else:
+		data["special"] = special
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+
 func _run() -> void:
 	# 测试里的断言都是英文: 语言定成英文, 存档换成测试自己的文件(不动玩家真正的设置)。多语言的测试见 _test_i18n_*
 	I18n.save_path = "user://tests_settings.cfg"
@@ -918,6 +933,9 @@ func _run() -> void:
 	await _test_character_levels()
 	await _test_character_stats()
 	await _test_character_ui()
+	print("=== vitals HUD: the bottom row with HP / MP / special ability bars, the special ability gauge and its config ===")
+	await _test_special_config()
+	await _test_vitals_hud()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
@@ -4366,11 +4384,13 @@ func _test_skills_ui() -> void:
 	var items: CanvasLayer = main.get_node("ItemUI")
 	var center := func(view: Control) -> Vector2:
 		return view.get_global_rect().get_center()
-	# 布局: 技能栏在物品快捷栏右边、同一排; 技能窗口关着
+	# 布局: 底部一排是 物品快捷栏 | 状态条 | 技能栏(整体居中, 见 _test_vitals_hud): 技能栏是最右边那一块, 和快捷栏同一排、一样大; 技能窗口关着
+	var hud: CanvasLayer = main.get_node("HUD")
 	var quick: Rect2 = items.quick_bar().get_global_rect()
 	var bar: Rect2 = ui._hotbar.get_global_rect()
-	_check(bar.position.x >= quick.end.x and is_equal_approx(bar.position.y, quick.position.y) and is_equal_approx(bar.size.y, quick.size.y) and bar.size.x == quick.size.x,
-		"SKILL UI: the skill bar sits right of the item quick bar, same row, same size")
+	var vitals: Rect2 = hud.vitals_panel().get_global_rect()
+	_check(quick.end.x <= vitals.position.x and vitals.end.x <= bar.position.x and is_equal_approx(bar.position.y, quick.position.y) and is_equal_approx(bar.size.y, quick.size.y) and bar.size.x == quick.size.x,
+		"SKILL UI: the skill bar is the right-hand block of the bottom row, right of the vitals block, same row and size as the item bar")
 	_check(not ui.is_open() and ui.bar_slot(0).skill == null and ui.bar_slot(0).key_label == SkillDB.slot_key(0), "SKILL UI: the bar starts empty; the key caps come from the input map")
 	_check(ui.tree_slot("rising_slash").look == SkillSlot.Look.READY and ui.tree_slot("triple_slash").look == SkillSlot.Look.LEVEL and ui.tree_slot("focus").look == SkillSlot.Look.LEVEL,
 		"SKILL UI: at Lv.1 the root skills are ready to learn, the rest shows the level they need")
@@ -4383,8 +4403,8 @@ func _test_skills_ui() -> void:
 	await _step(4)
 	_check(ui.is_open() and ui._sp_label.text == "SP %d" % book.sp_left(), "SKILL UI: K opens the window and shows the SP left")
 	var win: Rect2 = ui._window.get_global_rect()
-	_check(is_equal_approx(win.position.x, 16.0) and is_equal_approx(win.end.y, 720.0 - (76.0 + UiKit.BOTTOM + 6.0)) and win.end.x <= 400.0, "SKILL UI: the window sits at the left edge, above the rule panel, no wider than the help panel")
-	_check(not win.intersects(quick) and not win.intersects(bar), "SKILL UI: the window stays clear of both bars")
+	_check(is_equal_approx(win.position.x, 16.0) and is_equal_approx(win.end.y, 720.0 - UiKit.WINDOW_BOTTOM) and win.end.x <= 400.0, "SKILL UI: the window sits at the left edge, above the bottom row, no wider than the help panel")
+	_check(not win.intersects(quick) and not win.intersects(bar) and not win.intersects(vitals), "SKILL UI: the window stays clear of the whole bottom row")
 	# 物品栏和技能窗口可以同时开着, 互不遮挡
 	await _press("toggle_inventory")
 	await _step(4)
@@ -5182,17 +5202,18 @@ func _test_character_ui() -> void:
 	var skills_ui: CanvasLayer = main.get_node("SkillUI")
 	var hud: CanvasLayer = main.get_node("HUD")
 	var tooltip: PanelContainer = items._tooltip
-	# 经验条: 屏幕最底下通着的一条, 在两排格子的下面, 不接鼠标
+	# 经验条: 屏幕最底下通着的一条, 在底部那一排(快捷栏 / 状态条 / 技能栏)的下面, 不接鼠标
 	var bar: Rect2 = ui.exp_bar().get_global_rect()
 	var quick: Rect2 = items.quick_bar().get_global_rect()
 	var skill_bar: Rect2 = skills_ui._hotbar.get_global_rect()
-	_check(bar.position.y >= 700.0 and bar.end.y <= 720.0 and bar.size.x >= 1200.0 and bar.position.y >= quick.end.y and not bar.intersects(quick) and not bar.intersects(skill_bar),
-		"EXP BAR: a thin bar along the very bottom of the screen, below both quick bars  [%s]" % str(bar))
+	var vitals: Rect2 = hud.vitals_panel().get_global_rect()
+	_check(bar.position.y >= 700.0 and bar.end.y <= 720.0 and bar.size.x >= 1200.0 and bar.position.y >= quick.end.y and not bar.intersects(quick) and not bar.intersects(skill_bar) and not bar.intersects(vitals),
+		"EXP BAR: a thin bar along the very bottom of the screen, below the whole bottom row  [%s]" % str(bar))
 	_check(ui.exp_bar().mouse_filter == Control.MOUSE_FILTER_IGNORE, "EXP BAR: it never takes the mouse")
 	_check(ui.exp_bar().level == 1 and ui.exp_bar().exp == 0 and ui.exp_bar().needed == CharacterDB.exp_to_next(1), "EXP BAR: it shows the level and the exp toward the next one")
 	# 底部那一排在经验条上面, 离屏幕底 22
-	_check(is_equal_approx(quick.end.y, 720.0 - UiKit.BOTTOM) and is_equal_approx(skill_bar.end.y, quick.end.y) and quick.end.y < bar.position.y,
-		"EXP BAR: the quick bars sit right above it, 22 px above the screen's bottom edge")
+	_check(is_equal_approx(quick.end.y, 720.0 - UiKit.BOTTOM) and is_equal_approx(skill_bar.end.y, quick.end.y) and is_equal_approx(vitals.end.y, quick.end.y) and quick.end.y < bar.position.y,
+		"EXP BAR: the bottom row sits right above it, 22 px above the screen's bottom edge")
 	# 升级: 经验条跟着跳到下一级; 头上报升级和 SP
 	player.gain_exp(CharacterDB.exp_to_next(1) + 5)
 	await _step(2)
@@ -5204,7 +5225,7 @@ func _test_character_ui() -> void:
 	await _step(4)
 	_check(ui.is_open() and ui._level_label.text == "Lv.2" and ui._exp_label.text == "5 / 70  ·  7.14%", "CHARACTER UI: P opens the window; it shows the level and the exp numbers")
 	var win: Rect2 = ui._window.get_global_rect()
-	_check(is_equal_approx(win.position.x, 372.0) and win.end.x <= 628.0 and win.size.x <= 260.0 and is_equal_approx(win.end.y, 720.0 - (76.0 + UiKit.BOTTOM + 6.0)),
+	_check(is_equal_approx(win.position.x, 372.0) and win.end.x <= 628.0 and win.size.x <= 260.0 and is_equal_approx(win.end.y, 720.0 - UiKit.WINDOW_BOTTOM),
 		"CHARACTER UI: the window sits in the column between the skill window and the inventory window, bottom aligned with the skill window  [%s]" % str(win))
 	_check(ui._rows["str"]["value"] == "5" and ui._rows["int"]["value"] == "2" and ui._rows["vit"]["value"] == "3" and ui._rows["spi"]["value"] == "3" and ui._rows["str"]["bonus"] == "",
 		"CHARACTER UI: the four attributes show the character's values, with no bonus in brackets when nothing adds to them")
@@ -5291,3 +5312,260 @@ func _test_character_ui() -> void:
 	await _step(4)
 	_check(ui.is_open() and ui._exp_label.text == "MAX level" and ui.exp_bar().needed == 0 and ui._level_label.text == "Lv.%d" % CharacterDB.max_level(), "CHARACTER UI: at the cap the exp reads MAX")
 	await _drop(main)
+
+# ---------------------------------------------------------------- 特殊能力的配置
+## character.json 的 special 和 skills.json 里技能的 special: 读出来的值; special 写坏了每一处都报出来、换成能用的值;
+## 技能的消耗和人物的配置要对得上(人物得有特殊能力, 消耗不能超过上限), 被动技能不能写
+func _test_special_config() -> void:
+	var gauge := CharacterDB.special()
+	_check(CharacterDB.has_special() and gauge.name == "Battle Aura" and gauge.max == 100.0 and gauge.color == Color("7cf2d8")
+		and gauge.gain == {"hit": 4.0, "kill": 12.0, "hurt": 0.0, "cast": 6.0, "per_second": 0.0} and gauge.decay_after == 8.0 and gauge.decay_per_second == 5.0,
+		"SPECIAL CONFIG: the character's special ability loads (Battle Aura, cap 100, +4 a hit, +12 a kill, +6 a cast, drains 5 a second after 8 s without a gain)")
+	var burst := SkillDB.skill("aura_burst")
+	_check(burst.special.at(1) == 50.0 and burst.special.at(5) == 50.0 and SkillDB.skill("rising_slash").special.at(1) == 0.0 and SkillDB.errors.is_empty(),
+		"SPECIAL CONFIG: a skill's special cost is read like its MP cost, rank by rank; a skill without one costs nothing")
+
+	# special 写坏了: 每一处都报出来(9 处), 换成能用的值
+	_use_special({"name": "", "max": 0, "color": "blue", "gain": "lots", "decay": {"after": -1, "per_second": "x", "soon": 1}, "extra": 1})
+	var bad := CharacterDB.errors
+	_check(bad.size() == 9 and _reports(bad, "special 要有 name") and _reports(bad, "special.max 要 > 0") and _reports(bad, "special.color 不是 #rrggbb")
+		and _reports(bad, "special.gain 不是一个对象") and _reports(bad, "special.gain 里至少要有一项 > 0") and _reports(bad, "special.decay.after")
+		and _reports(bad, "special.decay.per_second") and _reports(bad, "不认识的字段") and CharacterDB.has_special(),
+		"SPECIAL VALIDATION: all %d problems in a broken special are reported (expected 9)  %s" % [bad.size(), str(bad)])
+	var fixed := CharacterDB.special()
+	var no_gain := true
+	for amount in fixed.gain.values():
+		no_gain = no_gain and float(amount) == 0.0
+	_check(fixed.max == 100.0 and fixed.color == Color.WHITE and fixed.decay_after == 0.0 and fixed.decay_per_second == 0.0 and fixed.gain.size() == CharacterDB.GAIN_SOURCES.size() and no_gain,
+		"SPECIAL VALIDATION: broken values fall back to usable ones (cap 100, white, nothing gained from any source, no decay)")
+	_use_special({"name": "No Gain", "max": 10})
+	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "至少要有一项 > 0"), "SPECIAL VALIDATION: a gauge that could never fill is reported")
+	_use_special("nope")
+	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "special 不是一个对象") and CharacterDB.special() == null and not CharacterDB.has_special(),
+		"SPECIAL VALIDATION: a special that is not an object counts as no special ability")
+
+	# 技能的 special: 超过上限 / 写成负数 / 写在被动技能上, 各报一处; 写对了的原样留着
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
+	data["skills"] = [
+		{"id": "pays", "name": "Pays", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "special": 50, "hits": [hit]},
+		{"id": "ranks", "name": "Ranks", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "max_rank": 5, "special": [50, 20], "hits": [hit]},
+		{"id": "negative", "name": "Negative", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0], "special": -5, "hits": [hit]},
+		{"id": "on_passive", "name": "On Passive", "type": "passive", "icon": "res://icon.svg", "pos": [3, 0], "special": 10, "stats": {"atk": 1}},
+		{"id": "cheers", "name": "Cheers", "type": "buff", "icon": "res://icon.svg", "pos": [4, 0], "special": 30, "heal": 10},
+	]
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB._parse(data)
+	SkillDB._loaded = true
+	var bad_skills := SkillDB.errors
+	_check(bad_skills.size() == 2 and _reports(bad_skills, "技能 'ranks' 的 special(最多 130) 超过了特殊能力条的上限 100")
+		and _reports(bad_skills, "技能 'negative' 的 special 在 1 级的值 要是一个 >= 0 的数"),
+		"SKILL VALIDATION: a cost above the gauge's cap (Ranks needs 130 at its top rank) and a negative cost are each reported  %s" % str(bad_skills))
+	_check(SkillDB.skill("pays").special.at(1) == 50.0 and SkillDB.skill("ranks").special.at(5) == 130.0 and SkillDB.skill("cheers").special.at(1) == 30.0
+		and SkillDB.skill("negative").special.at(1) == -5.0 and SkillDB.skill("on_passive").special.at(1) == 0.0,
+		"SKILL VALIDATION: well-formed costs are kept as written (a negative one is reported, not quietly changed); like mp / cooldown, special on a passive is ignored and leaves no cost")
+	# 人物没有特殊能力, 却有技能要消耗它: 那些技能永远放不出来, 报出来
+	_use_special({}, true)
+	SkillDB._reset()
+	SkillDB._parse(data)
+	SkillDB._loaded = true
+	var no_gauge := 0
+	for e in SkillDB.errors:
+		no_gauge += 1 if e.contains("没有配置特殊能力") else 0
+	_check(SkillDB.errors.size() == 4 and no_gauge == 3 and SkillDB.skill("pays").special.at(1) == 50.0,
+		"SKILL VALIDATION: every skill that costs special ability (Pays, Ranks, Cheers) is reported when the character has none  %s" % str(SkillDB.errors))
+	# 先把人物配置换回来, 再重读技能表(反过来读的话, 真正的技能表会对着"没有特殊能力的人物"报一遍)
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+## 报错列表里有没有哪一条包含 fragment(一条一条找: str() 里整份列表的引号是转义过的, 不能对整体做)
+func _reports(errors: PackedStringArray, fragment: String) -> bool:
+	for e in errors:
+		if e.contains(fragment):
+			return true
+	return false
+
+# ---------------------------------------------------------------- 生命值 / 法力值 / 特殊能力条
+## 底部一排的布局(物品快捷栏 | 状态条 | 技能栏, 整体居中), 三条状态条显示的值, 右上角的状态面板只在城里显示;
+## 特殊能力条怎么涨(打中 / 打死 / 被打中 / 放技能 / 每秒)、怎么衰减、怎么花(技能的消耗), 没有特殊能力的角色没有那一条
+func _test_vitals_hud() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var hud: CanvasLayer = main.get_node("HUD")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var ch: CanvasLayer = main.get_node("CharacterUI")
+	await _step(2)
+	# 底部一排: 三块一样高、底边离屏幕底 22, 整排居中, 状态条在快捷栏和技能栏的正中间; 经验条在整排的下面
+	var quick: Rect2 = items.quick_bar().get_global_rect()
+	var vitals: Rect2 = hud.vitals_panel().get_global_rect()
+	var bar: Rect2 = skills_ui._hotbar.get_global_rect()
+	var exp: Rect2 = ch.exp_bar().get_global_rect()
+	_check(quick.end.x < vitals.position.x and vitals.end.x < bar.position.x and is_equal_approx(vitals.position.x - quick.end.x, UiKit.ROW_GAP) and is_equal_approx(bar.position.x - vitals.end.x, UiKit.ROW_GAP),
+		"VITALS: the vitals block sits between the item quick bar and the skill bar with equal gaps on both sides  [%s | %s | %s]" % [str(quick), str(vitals), str(bar)])
+	_check(is_equal_approx(quick.position.y, vitals.position.y) and is_equal_approx(bar.position.y, quick.position.y) and is_equal_approx(quick.size.y, vitals.size.y)
+		and is_equal_approx(bar.size.y, quick.size.y) and is_equal_approx(quick.size.y, UiKit.ROW_HEIGHT) and is_equal_approx(quick.end.y, 720.0 - UiKit.BOTTOM),
+		"VITALS: the three blocks form one row of equal height, its bottom edge 22 px above the screen's bottom")
+	_check(is_equal_approx((quick.position.x + bar.end.x) * 0.5, 640.0) and is_equal_approx(vitals.get_center().x, 640.0) and quick.position.x >= 16.0 and bar.end.x <= 1264.0,
+		"VITALS: the row is centred on the screen with the vitals block dead in the middle, clear of both screen edges")
+	_check(exp.position.y >= quick.end.y and not exp.intersects(quick) and not exp.intersects(vitals) and not exp.intersects(bar) and exp.end.y <= 720.0,
+		"VITALS: the exp bar runs along under the whole row without touching it")
+	# 三条: 生命值在上、法力值在中、特殊能力条在最下面, 一样宽、上下排着、在那一块里居中, 不接鼠标
+	var hp = hud.hp_bar()
+	var mp = hud.mp_bar()
+	var sp = hud.special_bar()
+	var r_hp: Rect2 = hp.get_global_rect()
+	var r_mp: Rect2 = mp.get_global_rect()
+	var r_sp: Rect2 = sp.get_global_rect()
+	var inside := vitals.grow(-1.0)
+	_check(sp != null and r_hp.end.y <= r_mp.position.y and r_mp.end.y <= r_sp.position.y and is_equal_approx(r_mp.position.y - r_hp.end.y, r_sp.position.y - r_mp.end.y)
+		and r_hp.size.x == UiKit.VITALS_WIDTH and r_mp.size == r_hp.size and r_sp.size == r_hp.size and r_hp.position.x == r_mp.position.x and r_hp.position.x == r_sp.position.x
+		and inside.encloses(r_hp) and inside.encloses(r_mp) and inside.encloses(r_sp) and is_equal_approx(r_hp.position.y - vitals.position.y, UiKit.PANEL_TOP) and is_equal_approx(vitals.end.y - r_sp.end.y, UiKit.PANEL_BOTTOM),
+		"VITALS: HP on top, MP under it, the special ability bar at the bottom - equal width, stacked vertically, filling the block  [%s %s %s]" % [str(r_hp), str(r_mp), str(r_sp)])
+	_check(hp.mouse_filter == Control.MOUSE_FILTER_IGNORE and mp.mouse_filter == Control.MOUSE_FILTER_IGNORE and sp.mouse_filter == Control.MOUSE_FILTER_IGNORE, "VITALS: the bars never take the mouse")
+	_check(hp.caption == "HP" and not hp.translated and mp.caption == "MP" and not mp.translated and sp.caption == "Battle Aura" and sp.translated and sp.color == Color("7cf2d8"),
+		"VITALS: HP / MP are plain abbreviations, the third bar carries the special ability's name (a translation key) and its colour")
+	_check(hp.value == player.hp and hp.max_value == player.max_hp and hp.ratio() == 1.0 and mp.value == int(player.mp) and mp.max_value == player.max_mp
+		and sp.value == 0 and sp.max_value == 100 and sp.ratio() == 0.0, "VITALS: the bars show what the player has - full HP / MP, the special ability empty at the start")
+	_check(not hud.status_panel().visible, "VITALS: in town the top-right status panel (lane / hit stats, hit rule, minimap) is hidden")
+	# 跟着人物走
+	player.hp = 62
+	player.mp = 10.5
+	player.gain_special(60.0)
+	await _step(2)
+	_check(hp.value == 62 and is_equal_approx(hp.ratio(), 62.0 / float(player.max_hp)) and mp.value == 10 and sp.value == 60 and is_equal_approx(sp.ratio(), 0.6),
+		"VITALS: the bars follow the player live (HP 62, MP shown as a whole number, the special ability at 60 / 100)")
+	player.hp = -5
+	await _step(2)
+	_check(hp.value == 0 and hp.ratio() == 0.0, "VITALS: HP never shows below zero")
+	player.hp = player.max_hp
+
+	# 放一个技能 +6(测试数据)。斗气爆发要消耗 50: 不够时放不出来, 报原因, MP / 冷却都不动; 技能栏的格子变暗, 提示框写着消耗
+	player.skills.add_sp(1000)
+	player.level = 20
+	for step: Array in [["rising_slash", 3], ["triple_slash", 3], ["charge_strike", 1], ["aura_burst", 1]]:
+		for i in int(step[1]):
+			player.skills.learn(step[0], player.level)
+	player.skills.set_slot(0, "rising_slash")
+	player.skills.set_slot(1, "aura_burst")
+	var s0 := player.special
+	var cast_ok := player.try_cast(0)
+	_check(player.skills.is_learned("aura_burst") and cast_ok and is_equal_approx(player.special, s0 + 6.0), "SPECIAL: casting a skill raises the gauge by 6")
+	await _step(40)
+	var fails: Array = []
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	player.special = 0.0
+	var mp0 := player.mp
+	_check(not player.try_cast(1) and fails == [["aura_burst", "Not enough Battle Aura"]] and player.mp == mp0 and player.skills.cooldown_left("aura_burst") == 0.0
+		and player.state != Entity.State.ATTACK, "SPECIAL COST: with an empty gauge the skill is not cast; MP and cooldown stay put, skill_failed names the gauge")
+	player.special = 49.0
+	_check(not player.try_cast(1) and fails.size() == 2 and player.special == 49.0, "SPECIAL COST: one point short is still not enough, and nothing is spent")
+	await _step(1)
+	_check(skills_ui.bar_slot(1).dimmed and not skills_ui.bar_slot(0).dimmed and _floating(main, "Not enough Battle Aura"), "SPECIAL COST: the bar slot dims while the gauge is too low, and the reason floats above the player")
+	player.special = 50.0
+	await _step(1)
+	_check(not skills_ui.bar_slot(1).dimmed, "SPECIAL COST: ...and lights up again once the gauge can pay for it")
+	mp0 = player.mp
+	var before := player.special
+	_check(player.try_cast(1) and player.state == Entity.State.ATTACK and player.skills.cooldown_left("aura_burst") > 11.0, "SPECIAL COST: with 50 in the gauge the skill goes off and starts its cooldown")
+	_check(player.special == before - 50.0 + 6.0 and player.mp == mp0 - 5.0, "SPECIAL COST: the cast pays 50 from the gauge (the +6 for casting comes back at once: 50 -> 6) and 5 MP")
+	await _drop(main)
+
+	# 打中 +4、打死再 +12(测试数据): 一剑砍死一只史莱姆
+	main = await _spawn_main()
+	player = _player(main)
+	hud = main.get_node("HUD")
+	skills_ui = main.get_node("SkillUI")
+	sp = hud.special_bar()
+	var status: Rect2 = hud.status_panel().get_global_rect()
+	var rule: Rect2 = hud._rule_label.get_global_rect()
+	var minimap_column: Rect2 = hud._dungeon_column.get_global_rect()
+	_check(hud.status_panel().visible and hud._rule_label.is_visible_in_tree() and status.encloses(rule) and not rule.intersects(minimap_column) and status.end.y <= 336.0,
+		"VITALS: in a dungeon the status panel shows with the hit rule inside its left column, clear of the minimap column, ending above the ground (y <= 336)  [%s]" % str(status))
+	var slime := _spawn_monster(main, "slime", Vector2(455, 416))
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	slime.hp = 1
+	await _step(2)
+	await _tap("attack")
+	var landed := await _until(func() -> bool: return slime.is_dead(), 30)
+	await _step(1)   # 条每帧由 HUD 写: 等一帧再读
+	_check(landed and is_equal_approx(player.special, 16.0) and sp.value == 16, "SPECIAL: landing a hit raises the gauge by 4, killing with it by another 12 (16)  [landed %s, special %.2f, bar %d, slime hp %d]" % [str(landed), player.special, sp.value, slime.hp])
+	await _drop(main)
+
+	# 每秒涨、到上限就停(换一份配置: 每秒 +10, 上限 50)
+	_use_special({"name": "Test Gauge", "max": 50, "color": "#ffffff", "gain": {"per_second": 10}})
+	_check(CharacterDB.errors.is_empty(), "SPECIAL: setup - the test gauges below are valid configs")
+	main = await _spawn()
+	player = _player(main)
+	sp = main.get_node("HUD").special_bar()
+	await _step(90)
+	_check(sp != null and sp.caption == "Test Gauge" and player.max_special == 50.0 and absf(player.special - 15.0) < 0.2 and absi(sp.value - floori(player.special)) <= 1 and sp.max_value == 50,
+		"SPECIAL: per_second adds to the gauge every second (15 after one and a half, give or take a frame), and the bar follows  [%.3f, bar %d]" % [player.special, sp.value])
+	player.gain_special(1000.0)
+	await _step(1)
+	_check(is_equal_approx(player.special, 50.0) and player.special_ratio() == 1.0 and sp.value == 50 and sp.ratio() == 1.0, "SPECIAL: the gauge never goes past its cap")
+	_check(not player.spend_special(60.0) and is_equal_approx(player.special, 50.0) and player.spend_special(50.0) and player.special == 0.0 and not player.spend_special(1.0) and player.spend_special(0.0),
+		"SPECIAL: spending more than there is changes nothing and returns false; spending everything empties it; spending nothing is fine")
+	await _drop(main)
+
+	# 衰减(换一份配置: 1 秒不涨每秒掉 20)
+	_use_special({"name": "Test Gauge", "max": 100, "color": "#ffffff", "gain": {"hit": 5}, "decay": {"after": 1.0, "per_second": 20}})
+	main = await _spawn()
+	player = _player(main)
+	player.gain_special(30.0)
+	await _step(30)
+	_check(absf(player.special - 30.0) < 0.01, "SPECIAL: the gauge holds for the configured second after a gain")
+	await _step(60)
+	_check(absf(player.special - 20.0) < 0.5, "SPECIAL: after that it drains 20 a second (30 -> about 20 half a second later)")
+	var drained: float = player.special
+	player.gain_special(5.0)
+	await _step(30)
+	_check(absf(player.special - drained - 5.0) < 0.001, "SPECIAL: any gain restarts the decay timer (no drain for a second after it)")
+	await _step(120)
+	_check(player.special == 0.0 and player.special_ratio() == 0.0, "SPECIAL: it never drops below zero")
+	# 重生清空
+	player.gain_special(40.0)
+	player.reset(player.global_position)
+	_check(player.special == 0.0, "SPECIAL: respawning empties the gauge")
+	await _drop(main)
+
+	# 被打中 +3(换一份配置): 史莱姆砍中人物
+	_use_special({"name": "Test Gauge", "max": 40, "color": "#ffffff", "gain": {"hurt": 3}})
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", Vector2(455, 416))
+	player.global_position = _at(main, Vector2(400, 416))
+	slime.global_position = _at(main, Vector2(455, 416))
+	slime.facing = -1
+	await _step(2)
+	var hp0: int = player.hp
+	slime.start_attack(slime.attack)
+	await _step(30)
+	_check(player.hp < hp0 and is_equal_approx(player.special, 3.0), "SPECIAL: being hit raises the gauge by 3")
+	await _drop(main)
+
+	# 没有特殊能力的角色: 没有那一条, 生命值 / 法力值两条上下居中; 涨 / 花都不动
+	_use_special({}, true)
+	main = await _spawn()
+	player = _player(main)
+	hud = main.get_node("HUD")
+	await _step(2)
+	var block: Rect2 = hud.vitals_panel().get_global_rect()
+	var only_hp: Rect2 = hud.hp_bar().get_global_rect()
+	var only_mp: Rect2 = hud.mp_bar().get_global_rect()
+	_check(not CharacterDB.has_special() and not player.has_special() and player.max_special == 0.0 and hud.special_bar() == null,
+		"VITALS: a character without a special ability gets no third bar")
+	_check(only_hp.end.y < only_mp.position.y and absf((only_hp.position.y - block.position.y - UiKit.PANEL_TOP) - (block.end.y - only_mp.end.y - UiKit.PANEL_BOTTOM)) <= 1.0
+		and only_hp.position.y > block.position.y + UiKit.PANEL_TOP and hud.hp_bar().value == player.hp and hud.mp_bar().value == int(player.mp),
+		"VITALS: ...and its HP and MP bars stack vertically, centred in the block  [%s %s]" % [str(only_hp), str(only_mp)])
+	player.gain_special(30.0)
+	_check(player.special == 0.0 and player.special_ratio() == 0.0 and not player.spend_special(1.0), "SPECIAL: a character without a special ability can neither gain nor spend any")
+	await _drop(main)
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()

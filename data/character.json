@@ -16,6 +16,13 @@
 		"spi": { "base": 0, "per_level": 3 }
 	},
 	"mp_regen": 2.0,
+	"special": {
+		"name": "Battle Aura",
+		"max": 100,
+		"color": "#7cf2d8",
+		"gain": { "hit": 4, "kill": 12, "cast": 6 },
+		"decay": { "after": 8, "per_second": 5 }
+	},
 	"divisors": {
 		"attack": 250,
 		"magic_attack": 250,

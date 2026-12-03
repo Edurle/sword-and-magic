@@ -14,11 +14,11 @@ const EXP_HEIGHT := 14.0
 const EXP_SIDE := 16.0
 ## 人物属性窗口: 摆在技能窗口和物品栏窗口之间的那一列, 三个窗口能同时开着互不遮挡。
 ## 左边离屏幕 372(技能窗口最多 364 宽, 再留 8), 宽 248, 右边离物品栏窗口(从 628 起)8;
-## 底边和技能窗口对齐(左下角的规则说明高 76, 它离屏幕底 UiKit.BOTTOM, 中间留 6), 往上长。
+## 底边和技能窗口对齐(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM), 往上长。
 ## 高度约 330: 地牢里说明面板的底边是 260, 窗口顶在 285 左右, 不压着(属性那一段自己画、行距 17, 用 Label 的话行高是 22, 就顶到说明面板里了)
 const WINDOW_LEFT := 372.0
 const WINDOW_WIDTH := 248.0
-const WINDOW_BOTTOM := 76.0 + UiKit.BOTTOM + 6.0
+const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
 
 ## 玩家的等级 / 经验 / 属性; 设好之后界面跟着它走
 var player: Player = null:

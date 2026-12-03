@@ -38,6 +38,8 @@ var pos := Vector2i.ZERO
 # ---------------------------------------------------------------- 主动技能
 ## 耗多少 MP
 var mp := Scaled.new()
+## 耗多少特殊能力条的值(人物的特殊能力见 CharacterDB.special); 0 = 不消耗
+var special := Scaled.new()
 ## 用过之后多久才能再用(秒)
 var cooldown := 0.0
 ## 施放动作: 用哪个动画, 整个动作多长(秒)

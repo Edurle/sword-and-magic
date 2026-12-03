@@ -1,10 +1,11 @@
 extends CanvasLayer
-## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同), 右上角实时状态(在地城里还有小地图),
-## 左下角的命中规则说明只在在地城里显示(底部正中是 ItemUI 的快捷栏);
+## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同); 右上角是地牢里的实时状态(分格 / 命中统计 / 命中规则, 小地图), 城镇里不显示;
+## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
+## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label, 换语言的时候 retranslate() 重写一遍;
-## 每帧重写的那几行(_process)每次都翻译, 自己跟着换。
+## 每帧重写的那几行(_process)每次都翻译, 自己跟着换; 状态条里的字是画出来的, 画的时候翻译(I18n 换了语言会让它重画)。
 
 const HINT := UiKit.HINT
 const KEY := UiKit.KEY
@@ -27,15 +28,19 @@ var dungeon: Dungeon = null:
 
 var _root: Control
 var _labels: Dictionary = {}
-var _hp_fill: ColorRect
-var _mp_fill: ColorRect
+## 底部正中那一块(面板)和里面的三条: 生命值 / 法力值 / 特殊能力(没有特殊能力的角色没有最后这一条)
+var _vitals: PanelContainer
+var _hp_bar: VitalsBar
+var _mp_bar: VitalsBar
+var _special_bar: VitalsBar
+## 右上角那块面板(只在城里显示)
+var _status: PanelContainer
 var _minimap: Minimap
 var _banner: Label
 var _banner_tween: Tween
 var _help: VBoxContainer
 var _stats: VBoxContainer
 var _dungeon_column: VBoxContainer
-var _rule: PanelContainer
 ## 写死了文字的几个 Label(换语言的时候重写, 见 retranslate): 状态面板的两个标题、命中规则那一段
 var _player_title: Label
 var _dungeon_title: Label
@@ -50,17 +55,17 @@ func _ready() -> void:
 	add_child(_root)
 	_build_help()
 	_build_status()
-	_build_rule()
+	_build_vitals()
 	_build_banner()
 
 func _process(_delta: float) -> void:
 	if battle == null or player == null or not is_instance_valid(player):
 		return
-	_set_label("hp", "%d / %d" % [maxi(player.hp, 0), player.max_hp])
-	_hp_fill.size.x = 200.0 * clampf(float(player.hp) / player.max_hp, 0.0, 1.0)
-	_set_label("mp", "%d / %d" % [floori(player.mp), player.max_mp])
-	_mp_fill.size.x = 200.0 * clampf(player.mp / player.max_mp, 0.0, 1.0)
-	# 分格 / 命中 / 房间的信息只有在地城里才有意义
+	_hp_bar.set_stats(maxi(player.hp, 0), player.max_hp)
+	_mp_bar.set_stats(floori(player.mp), player.max_mp)
+	if _special_bar != null:
+		_special_bar.set_stats(floori(player.special), int(player.max_special))
+	# 分格 / 命中的信息只有在地城里才有意义
 	if dungeon == null or player.arena == null:
 		return
 	var arena := player.arena
@@ -90,15 +95,12 @@ func bind_game(p_game: Game) -> void:
 	game.transition_started.connect(hide_banner)
 	_on_place_changed(game.place)
 
-## 换了地点: 左上角的说明重写, 只有地城里才用得到的东西(分格统计, 小地图, 命中规则)按需显示。
+## 换了地点: 左上角的说明重写, 右上角的状态面板(分格 / 命中统计 / 命中规则 / 小地图)只有在地城里才显示。
 ## 进城时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
 func _on_place_changed(place: Node) -> void:
 	dungeon = place as Dungeon
-	var in_dungeon := dungeon != null
-	_stats.visible = in_dungeon
-	_dungeon_column.visible = in_dungeon
-	_rule.visible = in_dungeon
-	if in_dungeon:
+	_status.visible = dungeon != null
+	if dungeon != null:
 		_set_dungeon_help()
 		hide_banner()
 		return
@@ -128,7 +130,7 @@ func _set_dungeon_help() -> void:
 		[I18n.t("R  play again (new layout)        B  back to town        F1  debug draw      F2  language"), KEY],
 	])
 
-## 城镇里的说明面板: 标题是城镇的名字, 名字下面的一行写当前街区。
+## 城镇里的说明面板: 标题是城镇的名字, 名字下面一行写当前街区。
 ## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256): 最多 6 行, 所以连击并在第一行里、换街区的两句并成一行
 func _set_town_help(place: Place) -> void:
 	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
@@ -183,7 +185,7 @@ func hide_banner() -> void:
 	_banner.modulate.a = 0.0
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 把写死的文字重写一遍, 说明面板按现在所在的地方重建。
-## 每帧重写的那几行(_process)和横幅 / 飘字不用管: 下一次写的时候就是新语言了
+## 每帧重写的那几行(_process)、状态条(自己画)和横幅 / 飘字不用管: 下一次写 / 画的时候就是新语言了
 func retranslate() -> void:
 	if _player_title == null:
 		return
@@ -216,9 +218,12 @@ func _set_help(title: String, sub: String, lines: Array) -> void:
 	for line: Array in lines:
 		_label(_help, "", line[0], line[1])
 
-## 右上角一整块面板: 左列是玩家状态, 右列是小地图(只在地城里显示)。
-## 整体高度控制在地面(y = 336)以上, 不挡场地。
-const STATUS_WIDTH := 544.0
+## 右上角一整块面板(只在城里显示): 左列是分格 / 命中的统计和它们的规则, 右列是小地图。
+## 面板 600 宽, 小地图 220 宽, 剩下的左列 336 宽: 命中规则那三行字 13 号字最宽 328。整体高度控制在地面(y = 336)以上, 不挡场地。
+const STATUS_WIDTH := 600.0
+const MINIMAP_WIDTH := 220.0
+const COLUMN_GAP := 16.0
+const STATUS_LEFT_WIDTH := STATUS_WIDTH - UiKit.PANEL_SIDE * 2.0 - COLUMN_GAP - MINIMAP_WIDTH
 
 func _build_status() -> void:
 	var panel := PanelContainer.new()
@@ -230,32 +235,24 @@ func _build_status() -> void:
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.offset_top = 16
 	_root.add_child(panel)
+	_status = panel
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", int(COLUMN_GAP))
 	panel.add_child(row)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 280
+	left.custom_minimum_size.x = STATUS_LEFT_WIDTH
 	left.add_theme_constant_override("separation", 3)
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 3)
 	row.add_child(left)
 	row.add_child(right)
 
-	# 左列: 玩家。HP 条和 MP 条上下叠着, 数值写在条里
+	# 左列: 分格 / 命中的统计(只有在地城里才有意义), 最下面是它们的规则。
+	# 这几行的字每帧由 _process 重写(按当前语言), 建的时候先空着
 	_player_title = _title(left, I18n.t("PLAYER"))
-	var bars := VBoxContainer.new()
-	bars.add_theme_constant_override("separation", 3)
-	left.add_child(bars)
-	_hp_fill = _bar(bars, Color(0.3, 0.95, 0.4))
-	_mp_fill = _bar(bars, Color(0.3, 0.55, 1.0))
-	_bar_label(_hp_fill, "hp", "100 / 100")
-	_bar_label(_mp_fill, "mp", "0 / 0")
-	# 分格 / 命中统计: 只有在地城里才显示
 	_stats = VBoxContainer.new()
 	_stats.add_theme_constant_override("separation", 3)
 	left.add_child(_stats)
-	_spacer(_stats, 8)
-	# 这几行的字每帧由 _process 重写(按当前语言), 建的时候先空着
 	_label(_stats, "lane", "", Color("ffd96a"), 22)
 	_label(_stats, "lanes", "", HINT, 12)
 	_label(_stats, "height", "")
@@ -263,13 +260,19 @@ func _build_status() -> void:
 	_label(_stats, "hits", "")
 	_label(_stats, "miss", "", Color("a0a8bb"))
 	_label(_stats, "toggles", "", Color("a0a8bb"))
+	_spacer(left, 8)
+	_rule_label = Label.new()
+	_rule_label.text = _rule_text()
+	_rule_label.add_theme_font_size_override("font_size", 13)
+	_rule_label.add_theme_color_override("font_color", Color("d5dbea"))
+	left.add_child(_rule_label)
 
-	# 右列: 地城小地图, 只在地城里显示
+	# 右列: 地城小地图
 	_dungeon_column = right
 	_dungeon_title = _title(right, I18n.t("DUNGEON"))
 	var map_box := CenterContainer.new()
 	_minimap = Minimap.new()
-	_minimap.custom_minimum_size = Vector2(220, 150)
+	_minimap.custom_minimum_size = Vector2(MINIMAP_WIDTH, 150)
 	map_box.add_child(_minimap)
 	right.add_child(map_box)
 	_label(right, "room", "", Color("ffd96a"))
@@ -278,26 +281,6 @@ func _build_status() -> void:
 	_label(right, "explored", "")
 	_label(right, "monsters", "")
 
-## 左下角的三行说明(高 76)。屏幕底部正中是快捷栏(ItemUI), 所以排在左边
-func _build_rule() -> void:
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _panel_style())
-	panel.anchor_top = 1.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = 16
-	panel.offset_right = 440
-	panel.offset_top = -(76.0 + UiKit.BOTTOM)
-	panel.offset_bottom = -UiKit.BOTTOM
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_root.add_child(panel)
-	_rule = panel
-	_rule_label = Label.new()
-	_rule_label.text = _rule_text()
-	_rule_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_rule_label.add_theme_font_size_override("font_size", 13)
-	_rule_label.add_theme_color_override("font_color", Color("d5dbea"))
-	panel.add_child(_rule_label)
-
 ## 命中规则的三行说明
 func _rule_text() -> String:
 	return "\n".join([
@@ -305,6 +288,51 @@ func _rule_text() -> String:
 		I18n.t("jumping raises the bbox, so low attacks miss"),
 		I18n.t("characters never block each other, only terrain does"),
 	])
+
+## 底部正中那一块(和 DNF 一样): 生命值条在上、法力值条在下, 有特殊能力的角色在法力值下面再多一条特殊能力条。
+## 三条在面板里上下居中: 三条正好填满一格的高度, 只有两条时上下各留一点
+func _build_vitals() -> void:
+	_vitals = PanelContainer.new()
+	_vitals.add_theme_stylebox_override("panel", _panel_style())
+	_vitals.custom_minimum_size = Vector2(0.0, UiKit.ROW_HEIGHT)
+	UiKit.place_in_row(_vitals, UiKit.bottom_row()["vitals"])
+	_root.add_child(_vitals)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", VitalsBar.GAP)
+	_vitals.add_child(box)
+	_hp_bar = _vital_bar(box, "HP", VitalsBar.HP_COLOR)
+	_mp_bar = _vital_bar(box, "MP", VitalsBar.MP_COLOR)
+	var gauge := CharacterDB.special()
+	if gauge != null:
+		_special_bar = _vital_bar(box, gauge.name, gauge.color)
+		_special_bar.translated = true
+		_special_bar.glow_when_full = true
+
+func _vital_bar(parent: Control, caption: String, color: Color) -> VitalsBar:
+	var bar := VitalsBar.new()
+	bar.caption = caption
+	bar.color = color
+	parent.add_child(bar)
+	return bar
+
+## 底部正中那一块(面板), 测试 / 截图用
+func vitals_panel() -> Control:
+	return _vitals
+
+## 生命值条 / 法力值条 / 特殊能力条(没有特殊能力的角色 special_bar() 是 null), 测试 / 截图用
+func hp_bar() -> Control:
+	return _hp_bar
+
+func mp_bar() -> Control:
+	return _mp_bar
+
+func special_bar() -> Control:
+	return _special_bar
+
+## 右上角的状态面板(只在城里显示), 测试 / 截图用
+func status_panel() -> Control:
+	return _status
 
 func _build_banner() -> void:
 	_banner = Label.new()
@@ -323,27 +351,6 @@ func _build_banner() -> void:
 	_banner.add_theme_font_size_override("font_size", 32)
 	_banner.modulate.a = 0.0
 	_root.add_child(_banner)
-
-## 一条状态条(202 x 14: 黑底, 里面一条彩色的)。返回彩色的那条, 改它的 size.x 就是改它填到哪
-func _bar(parent: Container, color: Color) -> ColorRect:
-	var bg := ColorRect.new()
-	bg.color = Color(0, 0, 0, 0.6)
-	bg.custom_minimum_size = Vector2(202, 14)
-	var fill := ColorRect.new()
-	fill.color = color
-	fill.position = Vector2(1, 1)
-	fill.size = Vector2(200, 12)
-	bg.add_child(fill)
-	parent.add_child(bg)
-	return fill
-
-## 状态条里居中的数值(白字黑边): 记在 _labels[key] 里
-func _bar_label(fill: ColorRect, key: String, text: String) -> void:
-	var label := _label(fill.get_parent(), key, text, Color.WHITE, 10)
-	label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	label.add_theme_constant_override("outline_size", 3)
 
 func _panel(anchor_right: bool, width: float) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -385,3 +392,76 @@ func _spacer(parent: VBoxContainer, height: float) -> void:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(0, height)
 	parent.add_child(c)
+
+
+## 底部中间那一块里的一条状态条: 深色的槽, 左边写它是什么(HP / MP / 特殊能力的名字), 彩色的填充, 右边写 "现在 / 上限"。
+## 文字自己画(条才 14 像素高, 摆 Label 放不下)。caption 是翻译键时画的时候才翻译, 所以换语言后 I18n 让它重画就够了
+class VitalsBar extends Control:
+	const HEIGHT := 14.0
+	## 和下一条之间隔多少
+	const GAP := 3
+	const TEXT_SIZE := 11
+	## 左右两头的字离边多远
+	const PAD := 7.0
+	## 生命值红、法力值蓝(和 DNF 一样); 特殊能力条的颜色来自配置
+	const HP_COLOR := Color("e5484d")
+	const MP_COLOR := Color("3e8ef7")
+
+	## 左边的字: HP / MP, 或者特殊能力名字的英文原文
+	var caption := ""
+	## caption 是不是翻译键
+	var translated := false
+	## 填充的颜色
+	var color := Color.WHITE:
+		set(value):
+			if value != color:
+				color = value
+				queue_redraw()
+	## 攒满的时候描一圈亮边(特殊能力条: 攒够了才放得出要消耗它的技能)
+	var glow_when_full := false
+	var value := 0:
+		set(v):
+			if v != value:
+				value = v
+				queue_redraw()
+	## 上限; <= 0 时条是空的(比如法力值上限还没算出来)
+	var max_value := 0:
+		set(v):
+			if v != max_value:
+				max_value = v
+				queue_redraw()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(UiKit.VITALS_WIDTH, HEIGHT)
+
+	func set_stats(p_value: int, p_max: int) -> void:
+		value = p_value
+		max_value = p_max
+
+	## 填了几成: 0.0 ~ 1.0
+	func ratio() -> float:
+		return 0.0 if max_value <= 0 else clampf(float(value) / float(max_value), 0.0, 1.0)
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		draw_rect(r, Color(0.10, 0.11, 0.16, 0.95))
+		var k := ratio()
+		if k > 0.0:
+			var fill := Rect2(1.0, 1.0, maxf((r.size.x - 2.0) * k, 2.0), r.size.y - 2.0)
+			draw_rect(fill, color)
+			draw_rect(Rect2(fill.position, Vector2(fill.size.x, 1.0)), color.lightened(0.4))
+		if glow_when_full and max_value > 0 and value >= max_value:
+			draw_rect(r.grow(-0.5), color.lightened(0.3), false, 1.0)
+		var font := ThemeDB.fallback_font
+		# 基线: 11 号字的大写高约 8 像素, 让它在 14 像素高的条里上下居中
+		var baseline := Vector2(PAD, (r.size.y + 8.0) * 0.5)
+		_text(font, baseline, I18n.t(caption) if translated else caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiKit.TEXT)
+		var count := "%d / %d" % [value, max_value]
+		var w := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
+		_text(font, Vector2(r.end.x - PAD - w, baseline.y), count, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiKit.TEXT)
+
+	## 带黑边的一行小字
+	func _text(font: Font, at: Vector2, text: String, align: int, width: float, color: Color) -> void:
+		draw_string_outline(font, at, text, align, width, TEXT_SIZE, 3, Color(0, 0, 0, 0.9))
+		draw_string(font, at, text, align, width, TEXT_SIZE, color)

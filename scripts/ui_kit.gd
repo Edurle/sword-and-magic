@@ -1,6 +1,6 @@
 class_name UiKit
 extends RefCounted
-## 用代码搭界面时 HUD 和 ItemUI 共用的几样: 颜色、面板样式、文字、按钮。
+## 用代码搭界面时各个界面共用的几样: 颜色、面板样式、文字、按钮, 以及底部那一排的几何(bottom_row)。
 
 const HINT := Color("9aa6bf")
 const KEY := Color("ffd96a")
@@ -8,8 +8,24 @@ const TEXT := Color("e1e6f0")
 const GOOD := Color("8ee6a0")
 const BAD := Color("ff7a7a")
 
-## 底部那一排(物品快捷栏 / 技能栏 / 左下角的规则说明)离屏幕底多远。它的下面贴着屏幕底是一条经验条(CharacterUI)
+## 面板四周的留白(见 panel_style)
+const PANEL_SIDE := 14.0
+const PANEL_TOP := 10.0
+const PANEL_BOTTOM := 12.0
+
+## 底部那一排(和 DNF 一样, 整体居中): 左边物品快捷栏(ItemUI), 中间生命值 / 法力值 / 特殊能力条(HUD), 右边技能栏(SkillUI)。
+## 三块是同一种面板、一样高(ROW_HEIGHT), 底边离屏幕底 BOTTOM; 它的下面贴着屏幕底是经验条(CharacterUI)。
+## 每一块的横向位置由 bottom_row() 算, 各自 place_in_row() 摆上去
 const BOTTOM := 22.0
+## 三块之间的缝 / 中间那一块(三条状态条)里面多宽
+const ROW_GAP := 8.0
+const VITALS_WIDTH := 300.0
+## 快捷栏 / 技能栏一排格子之间的缝
+const SLOT_GAP := 4.0
+## 底部那一排的面板多高: 一格(ItemSlot.SIZE)+ 面板上下的留白
+const ROW_HEIGHT := ItemSlot.SIZE + PANEL_TOP + PANEL_BOTTOM
+## 技能 / 人物 / 物品栏三个窗口的底边离屏幕底多远: 底部那一排的上面再留 12
+const WINDOW_BOTTOM := BOTTOM + ROW_HEIGHT + 12.0
 
 ## 图标路径 -> 纹理
 static var _icons: Dictionary = {}
@@ -25,14 +41,42 @@ static func panel_style(border := Color.TRANSPARENT) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.06, 0.1, 0.86)
 	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 10
-	sb.content_margin_bottom = 12
+	sb.content_margin_left = PANEL_SIDE
+	sb.content_margin_right = PANEL_SIDE
+	sb.content_margin_top = PANEL_TOP
+	sb.content_margin_bottom = PANEL_BOTTOM
 	if border.a > 0.0:
 		sb.border_color = border
 		sb.set_border_width_all(1)
 	return sb
+
+## 一排 count 个格子(之间隔 SLOT_GAP)连面板左右留白一起多宽: 底部那一排两头的两块
+static func bar_width(count: int) -> float:
+	return PANEL_SIDE * 2.0 + count * (ItemSlot.SIZE + SLOT_GAP) - SLOT_GAP
+
+## 底部那一排每一块的横向位置: 相对屏幕正中的 x(负数在正中左边), 高度没有算(是 0)。
+## 三块按 物品快捷栏 | 状态条 | 技能栏 从左到右挨着排, 整排居中: {"items": Rect2, "vitals": Rect2, "skills": Rect2}
+static func bottom_row() -> Dictionary:
+	var item_w := bar_width(Inventory.QUICK_SIZE)
+	var vitals_w := PANEL_SIDE * 2.0 + VITALS_WIDTH
+	var skill_w := bar_width(SkillBook.SLOT_COUNT)
+	var left := -(item_w + vitals_w + skill_w + ROW_GAP * 2.0) * 0.5
+	return {
+		"items": Rect2(left, 0.0, item_w, 0.0),
+		"vitals": Rect2(left + item_w + ROW_GAP, 0.0, vitals_w, 0.0),
+		"skills": Rect2(left + item_w + ROW_GAP + vitals_w + ROW_GAP, 0.0, skill_w, 0.0),
+	}
+
+## 把 control 摆到底部那一排里 rect 那一块的位置(bottom_row() 里的一项): 横向跟着屏幕正中, 底边离屏幕底 BOTTOM, 往上长
+static func place_in_row(control: Control, rect: Rect2) -> void:
+	control.anchor_left = 0.5
+	control.anchor_right = 0.5
+	control.anchor_top = 1.0
+	control.anchor_bottom = 1.0
+	control.offset_left = rect.position.x
+	control.offset_right = rect.end.x
+	control.offset_bottom = -BOTTOM
+	control.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 ## 一行文字。parent 不为空就加进去
 static func label(text: String, color := TEXT, size := 14, parent: Container = null) -> Label:

@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、生命值 / 法力值 / 特殊能力条的 HUD。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -23,8 +23,8 @@ godot --path .
 # 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 63 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
-# 11b / 11c / 11d / 11e / 11f / 15b / 17b / 17c / 37b / 38b 是后加的，跟在编号相近的那张后面）
+# 截图（需要显示环境）：按编号输出 66 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
+# 11b / 11c / 11d / 11e / 11f / 15b / 17b / 17c / 24b / 24c / 24d / 37b / 38b 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -39,7 +39,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04）：812 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-04）：854 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -80,18 +80,25 @@ godot --headless --path . --import
   生成（`generate(房间数, 网格, 种子, 精英房数, 奇遇房数)`）：起点房（1 格）贴着网格随机一条边，Boss 房（3 x 2）的位置留在对面那条边上；别的房间从起点房往 Boss 那边长（必须挨着已有的房间，所以一定连通；形状 9 种里随机挑，放不下换小的；奇遇房 1 格），起点房只许一个房间挨着它，留给 Boss 房的位置只许最后一个名额的房间挨着——两头都是尽头，从起点走过去 Boss 房是最后才到的。实在长不到就换种子重来，再不行退回 `_grow_free`（`fell_back == true`，只有网格太小 / 太挤才会）。城镇的街区也用它（`from_cells`，每个格子一个 1 x 1 的房间）。
 - `Room` 按地牢定义和房间类型取怪物组成（`DungeonDef.roll_room` / `roll_elite_room` / `roll_event_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。**刷几只按怪物值算**：房间的怪物值 = 每个单元 100（地牢的 `monster_budget`）× 房间的单元数，从这个房间允许的怪里循环随机取、每次一只、扣掉它的怪物值（怪物表的 `cost`），直到剩下的连最便宜的一种都放不下——所以房间越大怪越多，怪越强只数越少。精英房取 `elites`（没配的地牢按普通房间刷），Boss 房 = Boss（一定有，排最前面）+ 扣掉 Boss 的怪物值以后取得下的 `boss_minions`，奇遇房不刷怪、门不上锁（里面放什么事件以后再做）；没刷怪的房间门从一开始就是开的。出生点按"离门落点 170 → 150 → 120 → 0、怪物之间 64 → 48 → 0"一步步放宽，始终不压障碍。
 
-**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
+**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2，Game 的黑屏过渡层是 100。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
+
+**底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格 / 命中统计 / 命中规则 + 小地图）只在城里显示。
+
+**特殊能力条**（DNF 的职业专属能量）：角色有没有特殊能力、怎么涨怎么衰减在 `character.json` 的 `special`（`CharacterDB.special()`，null = 没有 → HUD 不显示那一条）。规则在 `Player`：打中 / 打死 / 被打中 / 放技能 / 每秒按配置涨（`_tick_special`、`_on_hit_landed` 听 `BattleSpace.hit_landed`），一段时间没涨就衰减；技能的 `special` 消耗在 `_cast_skill` 里扣，不够时放不出来、发 `skill_failed`，MP 和冷却都不动；重生清零。
 
 ## 配置驱动
 
-道具 / 装备、掉落表、技能、人物成长、怪物、区域 / 地牢 / 难度都走 `data/*.json`，**不硬编码**。每个文件的格式以对应 `*DB` 的文件头注释为准，改格式时同步更新。
+道具 / 装备、掉落表、技能、人物成长、特殊能力条、怪物、区域 / 地牢 / 难度都走 `data/*.json`，**不硬编码**。每个文件的格式以对应 `*DB` 的文件头注释为准，改格式时同步更新。
 
 | 要加什么 | 改哪里 |
 | --- | --- |
 | 道具 / 装备 | `data/items.json` 的 `items`，图标放 `assets/icons/` |
 | 技能 | `data/skills.json`，图标默认 `assets/icons/skills/<id>.png` |
 | 技能的指令（搓招） | `skills.json` 里那个技能的 `command`（`"↓→+attack"`：方向键 1 ~ 4 个 + `attack` / `jump` / `skill_N`）；相邻两步的时限在 `commands.window` |
+| 技能消耗特殊能力条 | `skills.json` 里那个主动技能的 `special`（按等级线性，同 `mp`，不写 0）；人物没有特殊能力、或者某一级的消耗超过条的上限时读配置会报错 |
 | 普通攻击连击 | `skills.json` 的 `basic`：`ground` 是地面的几段（每段的动画 / 时长 / 判定 / 伤害 / `cancel_from`），`air` 是空中攻击，`combo_hold` 是播完后多久之内还能接着连 |
+| 人物的属性 / 经验 / MP 回复 | `data/character.json`：`stats`（基础属性按等级长）、`exp`、`level_up`、`mp_regen`、`divisors` |
+| 特殊能力条 | `character.json` 的 `special`（**不写 = 没有特殊能力**，HUD 不显示那一条）：`name`（英文，翻译键）/ `max` / `color` / `gain`（`hit` / `kill` / `hurt` / `cast` / `per_second` 各一次涨多少，至少一项 > 0）/ `decay`（`after` 秒没涨之后每秒掉 `per_second`，可不写） |
 | 怪物 | `data/monsters.json` 的 `monsters`，画面场景默认 `res://scenes/<id>.tscn`；`cost` 是怪物值（>= 1 的整数，必填） |
 | 某个地牢刷什么怪 | `data/world.json` 里那个地牢的 `monsters`（允许哪些怪、从多深起；刷几只不用配，按怪物值算）、`elites`（精英房，可不配）、`boss`、`boss_minions` |
 | 每个单元的怪物值 | 那个地牢的 `monster_budget`（不写 100）：房间的怪物值 = 它 × 房间的单元数 |
@@ -147,8 +154,14 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **测试里别写死一个房间刷几只**：它是按怪物值取出来的，有随机（同一个房间可能是 5 只史莱姆，也可能是 2 只食人魔）。要拿到某种怪，用 `_monsters_with(main, id)` 找一个有它的房间；要换一个房间的内容，改 `layout.rng_seed` 再 `build()`（`from_cells` 摆的布局种子是 0，房间内容是固定的）。`from_cells` 的 Boss 房只有一个单元（100），放不下 Boss（500）以外的怪：要测 Boss 的跟班，用 `from_rooms` 摆一个 3 x 2 的 Boss 房。
 - 测试脚本里已经有一个 `_spawn()`（生成主场景）：新加的辅助函数别叫这个名字（撞上了会解析失败，进程不退出）。
 - `str(PackedStringArray)` 里的引号是转义过的（`'count'` 会印成 `\'count\'`）：要在报错列表里找带引号的字样，一条一条 `contains()`，别对整体的 `str()` 做。
+- `SkillDB` 校验技能的 `special` 消耗时要看人物有没有特殊能力（查 `CharacterDB`）：测试里把 `CharacterDB` 换成别的配置之后，要先恢复它再重读技能表，不然真正的技能表会对着"没有特殊能力的人物"报一遍。
+- 主动技能的字段（`mp` / `cooldown` / `special` …）写在被动技能上**不报错**、只是不用（只有 `command` 会报）：别指望靠校验拦住。
+- `draw_string` 的 `width` 传 -1 时对齐方式不生效（文字从起点往右画）；`width` 比字窄时两头会被裁掉。右对齐要自己量字的宽度；飘字（`FloatingText`）按字的实际宽度画。
+- **界面每帧写的值要等界面的 `_process` 跑过再读**（HUD 的状态条、技能栏的变暗）：`_step` 和 `_until` 都是在那一帧的 `_process` 之前恢复的，`_until` 一满足就返回时界面还停在上一帧，要再 `_step(1)`。
+- 截图脚本的 `_run()` 是一个很长的函数，前面声明过的变量名（`player`、`on_bar` …）后面不能再 `var` 一遍：改完先 `--check-only`，不然解析错误时进程不退出，看起来像是截图卡死。
+- 面板上下留白不一样（`UiKit.PANEL_TOP` 10、`PANEL_BOTTOM` 12）：量"在面板里居中"要扣掉留白再比，上下会差 1 像素（容器把奇数像素分给下面）。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~11 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~12 的记录，动手前先看最近的一份）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

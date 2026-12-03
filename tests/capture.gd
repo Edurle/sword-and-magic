@@ -10,7 +10,8 @@ extends Node
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
 ## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段),
-## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
+## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
+## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
@@ -23,7 +24,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 15b / 17b / 17c / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 15b / 17b / 17c / 24b / 24c / 24d / 37b / 38b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -620,7 +621,7 @@ func _run() -> void:
 	await _shot("23_lanes_by_size")
 	await _drop(main)
 
-	# 24. 城镇, 物品栏关着: 底部正中是快捷栏(第 1 格放着小 HP 药水), 说明里写着 I 和数字键
+	# 24. 城镇, 物品栏关着: 底部一排是 快捷栏(左) | 生命值 / 法力值 / 特殊能力条(中) | 技能栏(右), 第 1 格放着小 HP 药水, 说明里写着 I 和数字键
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -649,8 +650,49 @@ func _run() -> void:
 	await _shot("27_inventory_consumables")
 	await _drop(main)
 
-	# 28. 地城里关着物品栏: 左下是命中规则说明, 正中是快捷栏
-	# 29. 地城里开着物品栏: 和左上角的说明面板、底部的说明和快捷栏互不遮挡(游戏不停, 怪照常过来)
+	# 24b. 底部一排(和 DNF 一样): 快捷栏 | 生命值 / 法力值 / 斗气 | 技能栏。掉了一截血、用掉一截蓝, 斗气攒到 60:
+	#      技能栏上放着斗气爆发(要 50 斗气), 攒够了是亮的
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	skills_ui = main.get_node("SkillUI")
+	battle.debug_draw = false
+	player.level = 20
+	player.skills.add_sp(1000)
+	for step: Array in [["rising_slash", 3], ["triple_slash", 3], ["charge_strike", 1], ["war_cry", 1], ["aura_burst", 1]]:
+		_learn(player, step[0], int(step[1]))
+	var in_row := ["rising_slash", "triple_slash", "charge_strike", "war_cry", "aura_burst"]
+	for i in in_row.size():
+		player.skills.set_slot(i, in_row[i])
+	player.hp = int(player.max_hp * 0.55)
+	player.mp = float(player.max_mp) * 0.4
+	player.gain_special(60.0)
+	player.global_position = Vector2(430.0, 500.0)   # 站偏左一点: 24c 里头上的飘字不被提示框盖住
+	await _step(130)   # 等地名横幅淡掉
+	await _shot("24b_bottom_row")
+	# 24c. 斗气只剩 20: 斗气爆发的格子变暗, 按 G 放不出来(头上飘着原因); 鼠标停在它上面, 提示框里写着斗气的消耗
+	player.special = 20.0
+	await _press("skill_5")
+	await _mouse_move(skills_ui.bar_slot(4).get_global_rect().get_center())
+	await _shot("24c_special_cost")
+	await _drop(main)
+	# 24d. 没有特殊能力的角色(人物配置里去掉 special): 底部正中只有生命值 / 法力值两条
+	var no_special: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	no_special.erase("special")
+	CharacterDB._reset()
+	CharacterDB._parse(no_special)
+	CharacterDB._loaded = true
+	main = await _spawn()
+	main.get_node("Battle").debug_draw = false
+	await _step(130)
+	await _shot("24d_no_special")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	await _drop(main)
+
+	# 28. 地城里关着物品栏: 右上角是状态面板(分格 / 命中统计 / 命中规则 + 小地图), 底部是那一排
+	# 29. 地城里开着物品栏: 和左上角的说明面板、底部的一排互不遮挡(游戏不停, 怪照常过来)
 	main = await _spawn()
 	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	d.jump_to(_monster_room(d))
@@ -775,7 +817,7 @@ func _run() -> void:
 	await _shot("36_skill_tree_dungeon")
 	await _drop(main)
 
-	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、状态面板里 MP 少了一截
+	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、底部的法力值条少了一截, 斗气(打中 +4、放技能 +6)涨到 10
 	main = await _spawn_single()
 	game = _game(main)
 	player = game.player
@@ -935,13 +977,13 @@ func _run() -> void:
 	await _shot("42_three_windows_dungeon")
 	await _drop(main)
 
-	# 43. 升级的瞬间: 1 级差 5 点经验, 一剑砍死一只史莱姆(+10) -> 2 级: 脚下金色的光环、头顶 LEVEL UP 和 SP +100,
+	# 43. 升级的瞬间: 1 级差 5 点经验, 一剑砍死一只史莱姆(1 级的史莱姆给 5 点经验) -> 2 级: 脚下金色的光环、头顶 LEVEL UP 和 SP +100,
 	#     经验条从 Lv.1 跳到 Lv.2 (下一级要 70)
 	main = await _spawn_single()
 	game = _game(main)
 	player = game.player
 	main.get_node("Battle").debug_draw = false
-	player.exp = 25
+	player.exp = CharacterDB.exp_to_next(1) - CharacterDB.monster_exp("slime", 1, 1)
 	_spawn_monster_at(main, "slime", Vector2(720, 464), 13)
 	player.global_position = Vector2(620, 464)
 	player.facing = 1

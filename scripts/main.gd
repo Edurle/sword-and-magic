@@ -39,8 +39,9 @@ func _ready() -> void:
 	world_map.game = game
 	game.world_map_requested.connect(world_map.open)
 	game.difficulty_unlocked.connect(_on_difficulty_unlocked)
-	# 技能栏摆在物品快捷栏的右边; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口上不算扔
-	skills_ui.place_beside(items.quick_bar())
+	# 底部那一排(整体居中): 物品快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏, 三块各自按 UiKit.bottom_row 摆;
+	# 增益图标摆在快捷栏的上面; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口上不算扔
+	skills_ui.place_buffs_above(items.quick_bar())
 	items.extra_areas = skills_ui.panels() + character_ui.panels()
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)

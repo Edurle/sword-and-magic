@@ -81,7 +81,7 @@ func _ready() -> void:
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.gui_input.connect(_on_backdrop_input)
 	add_child(_backdrop)
-	# 提示框单独放一层: 要盖在技能界面(技能栏在快捷栏右边)的面板上面
+	# 提示框单独放一层: 要盖在技能界面(技能栏在底部那一排的右边那一块)的面板上面
 	_tt_layer = CanvasLayer.new()
 	_tt_layer.layer = 10
 	add_child(_tt_layer)
@@ -150,7 +150,7 @@ func toggle_window() -> void:
 func is_open() -> bool:
 	return _window.visible
 
-## 底部的快捷栏。技能栏要摆在它右边(main.gd 把它交给 SkillUI.place_beside)
+## 底部的快捷栏。增益图标要摆在它左端的上面(main.gd 把它交给 SkillUI.place_buffs_above)
 func quick_bar() -> Control:
 	return _quick_bar
 
@@ -483,29 +483,22 @@ func _place_tooltip() -> void:
 	_tooltip.position = pos
 
 # ---------------------------------------------------------------- 构建
-## 快捷栏: 屏幕底部正中, 6 格
+## 快捷栏: 底部那一排的左边那一块(位置见 UiKit.bottom_row), 6 格
 func _build_quick_bar() -> void:
 	var bar := PanelContainer.new()
 	bar.add_theme_stylebox_override("panel", UiKit.panel_style())
-	bar.anchor_left = 0.5
-	bar.anchor_right = 0.5
-	bar.anchor_top = 1.0
-	bar.anchor_bottom = 1.0
-	bar.offset_left = -(Inventory.QUICK_SIZE * (SLOT + GAP) - GAP) * 0.5
-	bar.offset_right = -bar.offset_left
-	bar.offset_bottom = -UiKit.BOTTOM
-	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	UiKit.place_in_row(bar, UiKit.bottom_row()["items"])
 	add_child(bar)
 	_quick_bar = bar
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", int(GAP))
+	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP))
 	bar.add_child(row)
 	for i in Inventory.QUICK_SIZE:
 		var view := _make_slot(Inventory.Ref.quick(i), "", str(i + 1))
 		row.add_child(view)
 		_quick_views.append(view)
 
-## 物品栏窗口: 右下角(和 DNF 一样), 顶边在右上角状态面板的下面, 底边在快捷栏的上面
+## 物品栏窗口: 右下角(和 DNF 一样), 顶边在右上角状态面板的下面, 底边在底部那一排的上面
 func _build_window() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
@@ -514,8 +507,8 @@ func _build_window() -> void:
 	_window.anchor_top = 1.0
 	_window.anchor_bottom = 1.0
 	_window.offset_right = -16.0
-	# 窗口底 = 快捷栏的顶(SLOT + 面板上下留白 22 + 离屏幕底 UiKit.BOTTOM)再高 12; 顶边在状态面板的下面
-	_window.offset_bottom = -(SLOT + 22.0 + UiKit.BOTTOM) - 12.0
+	# 窗口底 = 底部那一排的顶再高 12(UiKit.WINDOW_BOTTOM); 顶边在状态面板的下面
+	_window.offset_bottom = -UiKit.WINDOW_BOTTOM
 	_window.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_window.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_window.visible = false
