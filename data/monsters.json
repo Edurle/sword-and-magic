@@ -40,7 +40,7 @@
 			"armor": true,
 			"move_speed": 85,
 			"footprint": [55, 25],
-			"attack": {"duration": 0.7, "active_from": 0.26, "active_to": 0.42, "box": [12, 0, 115, 188], "damage": 24, "knockback": 380, "launch": 460, "hitstop": 0.08, "stun": 0.35},
+			"attack": {"duration": 0.7, "active_from": 0.26, "active_to": 0.42, "box": [12, 0, 115, 188], "damage": 24, "knockback": 380, "launch": 460, "down": 1.0, "hitstop": 0.08, "stun": 0.35},
 			"attack_range": 120,
 			"aggro_range": 380,
 			"attack_cooldown": 2.2,

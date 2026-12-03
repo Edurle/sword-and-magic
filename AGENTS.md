@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -23,8 +23,8 @@ godot --path .
 # 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 74 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
-# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 24b / 24c / 24d / 36b / 37b / 37c / 38b / 51b 是后加的，跟在编号相近的那张后面）
+# 截图（需要显示环境）：按编号输出 78 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；
+# 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 24b / 24c / 24d / 36b / 36c / 37b / 37c / 38b / 51b 是后加的，跟在编号相近的那张后面）
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -39,7 +39,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04）：947 checks, 0 failures（Godot 4.7.2）。
+基线（2026-12-04）：991 checks, 0 failures（Godot 4.7.2）。
 
 ## 目录
 
@@ -72,6 +72,7 @@ godot --headless --path . --import
 - 主动技能可以配一条指令 `"command": "↓→+attack"`：依次**点按**方向键（屏幕上的绝对方向，按住不放不算），再按攻击 / 跳跃 / 技能栏的键，相邻两步不超过 `commands.window` 秒。只对学了 / 配了指令的技能生效，几条都对得上取最长的；指令没放出来（冷却 / 不能动手）时按键退回原本的功能。指令放技能和技能栏共用 `Player._cast_skill`。
 - **强制取消**（DNF 的"强制"）：强制是技能树里单独的一种技能（`type: "force"`，`skill` 指向被强制的主动技能、`requires` 里写着它），学了之后那个技能就能取消普攻。地面连击的任何一段里按了技能栏的键 / 对上了指令：技能学了强制又放得出来就**缓冲**（`_queued_skill`），这一段到了 `cancel_from` 作废剩下的动作、同一帧换成技能（`_use_queued` → `_cast_skill(def, force)` → `chain_attack`）。放不出来的不缓冲，按键退回原本的功能；最近的按下优先；被打中 / 锁输入 / 重生清掉。`try_cast` 还是"现在放"，攻击状态里照样拒绝。
 - **霸体**：`Entity.has_super_armor()`——怪物表的 `armor`（一直霸体）、攻击 / 技能的 `armor`（出这一招的时候霸体）、人物身上带 `armor` 的增益。霸体时挨打照样掉血、闪一下（黄色）、照发 `hit_taken`，但不顿帧、不硬直、不击退、不击飞，手里的攻击不作废。霸体的实体泛一层呼吸的黄光（`hit_flash.gdshader` 的 `glow`）。
+- **倒地 / 起身**：攻击段的 `down` 是倒地时间（`AttackDef.down_time()`：写了用它；没写但击飞 [`launch > 0`] 的落地之后按默认 0.8 秒倒地；`launch` 为 0 只写 `down` = 当场放倒）。`Entity.State` 有 `DOWN`（躺着）和 `GET_UP`（起身）：被挑飞的落地 → `DOWN`，躺够 → `GET_UP`（时间 = 起身动画的长度）→ 站立。**起身期间无敌**（`is_invincible()`）：`BattleSpace` 和跳过死了的目标一样跳过无敌的，不掉血、不发 `hit_taken` / `hit_landed`，这一下对它也不算"打过了"。**倒地的目标照样能打**：不挑飞的一下只掉血、在地上滑一段，还躺着，倒计时照走（只有这一下自己的 `down` 更长才续到它的时间）；挑飞的一下把它重新挑起。倒地期间包围盒的高度不缩（`_update_bounds` 并上倒下之前的身高：躺着的史莱姆太矮，不然普攻打不到）。受击硬直 / 倒地 / 起身都算动不了手（`Entity.is_disabled()`）：不能移动、跳跃、攻击、放技能，人物的连击归零、按键不缓冲。霸体不会被击倒。
 
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
@@ -101,6 +102,7 @@ godot --headless --path . --import
 | 技能的指令（搓招） | `skills.json` 里那个技能的 `command`（`"↓→+attack"`：方向键 1 ~ 4 个 + `attack` / `jump` / `skill_N`）；相邻两步的时限在 `commands.window` |
 | 技能消耗特殊能力条 | `skills.json` 里那个主动技能的 `special`（按等级线性，同 `mp`，不写 0）；人物没有特殊能力、或者某一级的消耗超过条的上限时读配置会报错 |
 | 技能带霸体 | `skills.json` 里那个主动技能的 `armor`：攻击技能是施放期间霸体，增益是生效期间霸体（要有 `stats` 和 `time`） |
+| 攻击把目标击倒 | `skills.json` 里那个判定段的 `down`（秒，按等级线性）：只写 `down` = 不挑飞、当场放倒；击飞（`launch`）的不写 = 落地后按默认 0.8 秒倒地。普攻的段、怪物表 `attack` 里的 `down` 同理（一个数）。技能提示框的 `Knockdown` 一行由它和 `launch` 来 |
 | 强制（普攻里接技能） | `skills.json` 里加一个 `type: "force"` 的技能：`skill` 指向被强制的主动技能，`requires` 里写着它（至少 1 级），只有 1 级、不能配指令、放不上技能栏 |
 | 普通攻击连击 | `skills.json` 的 `basic`：`ground` 是地面的几段（每段的动画 / 时长 / 判定 / 伤害 / `cancel_from`），`air` 是空中攻击，`combo_hold` 是播完后多久之内还能接着连 |
 | 人物的属性 / 经验 / MP 回复 | `data/character.json`：`stats`（基础属性按等级长）、`exp`、`level_up`、`mp_regen`、`divisors` |
@@ -175,8 +177,12 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **着色器上的霸体黄光 / 受击闪的颜色是在 `Entity._process` 里写的**：`start_attack` / `take_hit` 之后要 `_step(1)` 再去读 `get_shader_parameter("glow")`；`take_hit` 当场写的 `flash_color` 可以直接读。
 - **用新函数替换掉一段"注释 + 函数"的时候，新内容里要把原来的函数带上**：我把 `Player._attack_over` 的注释和函数体当成插入点整段换成了别的函数，调用还在、定义没了。改完 grep 一遍新写 / 改过的函数名，调用和定义要对得上。
 - `Monster.hp_row_fill` 只有满血时正好是 1.0，其余按比例算：测试里比这类数用 `is_equal_approx`（320 的生命分 3 层，一层不是整数点）。
+- **被挑飞的落地之后要倒地、起身才恢复**（默认 0.8 秒 + 起身 0.4 秒）：测试里把人 / 怪挑飞了，要等它起来再摆下一段（`_until(func() -> bool: return x.state == Entity.State.IDLE, 150)`），`_step(60)` 不够；它起身的那 0.4 秒里打不着，别在这时候断言命中。
+- **击退 / 击飞把目标推离攻击者**：写站位时先想好人物被打飞之后落在哪一边（我按"往右退"摆的站位，人物其实在食人魔左边、被推到了左边，下一招就够不着了）。
+- **现拼一个 PackedScene 存盘做测试**（`PackedScene.new().pack(root)`，存到 `user://` 下）：子节点的 `owner` 要在 `add_child` **之后**设，之前设会报 `Invalid owner`；用完把文件删掉。
+- **倒地的目标包围盒比躺着的身体高**（并上了倒下之前的身高）：别拿 `bounds.size.y` 判断"是不是躺下了"，看 `state`。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~41 的文件：1~14 有完整记录，15~41 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~15 有完整记录，16~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

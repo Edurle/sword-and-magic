@@ -22,6 +22,8 @@ by size,按大小
 Height above ground   %d px %s,离地高度   %d px %s
 (airborne),(空中)
 (grounded),(着地)
+(downed),(倒地)
+(getting up · invincible),(起身中 · 无敌)
 Hits dealt  %d      taken  %d,命中  %d      被击中  %d
 Attacks passed through other lanes  %d,异格穿透  %d
 Debug draw %s,调试绘制：%s
@@ -123,4 +125,7 @@ Learned,已学
 Super Armor,霸体
 while casting,施放期间
 while it lasts,增益期间
+Knockdown,击倒
+Launches,击飞
+Knocks down,放倒
 Force: works as soon as you learn it,强制: 学了就生效

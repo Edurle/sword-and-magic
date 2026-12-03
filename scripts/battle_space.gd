@@ -3,7 +3,7 @@ extends Node
 ## 碰撞管理器: 汇总所有实体与地形, 执行碰撞规则。
 ## 没有使用 Godot 物理引擎, 规则全部在这里显式实现, 方便调试和以后扩展。
 ##
-##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits)
+##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits); 死了 / 无敌的(起身期间)目标打不到
 ##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免(Hitbox.damage / Entity.damage_taken)
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
@@ -75,7 +75,8 @@ func _resolve_hits() -> void:
 		for hitbox: Hitbox in attacker.hitboxes:
 			var rect := hitbox.world_rect()
 			for target in entities:
-				if target == attacker or target.team == attacker.team or target.is_dead():
+				# 无敌(起身期间, 和 DNF 的起身无敌一样)和死了的一样: 攻击直接穿过, 这一下对它也不算"打过了"
+				if target == attacker or target.team == attacker.team or target.is_dead() or target.is_invincible():
 					continue
 				if target.arena != arena:
 					continue   # 不在同一个房间

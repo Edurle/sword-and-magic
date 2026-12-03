@@ -289,12 +289,12 @@ func try_cast(index: int) -> bool:
 	return _cast_skill(def)
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
-## 现在动不了手(攻击或受击动作里、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
+## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
 ## force = 强制取消: 普攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 普攻剩下的动作作废、同一帧换成技能(见 _use_queued)
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益
 func _cast_skill(def: SkillDef, force := false) -> bool:
 	var canceling := force and _in_basic_step() and skills.is_forced(def.id)
-	if state == State.HURT or is_dead() or is_airborne() or (state == State.ATTACK and not canceling):
+	if is_disabled() or is_dead() or is_airborne() or (state == State.ATTACK and not canceling):
 		return false
 	if skills.cooldown_left(def.id) > 0.0:
 		return false
@@ -475,7 +475,7 @@ func _is_ready(def: SkillDef) -> bool:
 
 ## 每帧走完之后用掉缓冲着的按键。普攻的一段里接下一段 / 强制接技能都要等这一段到了 cancel_from(顿帧里攻击计时不走, 缓冲留着)。
 ## 离开攻击状态之后: 缓冲的技能马上放出来(这一段先播完了); 缓冲的攻击键看连击还在不在——
-## 受击 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直里按的攻击键也不留给恢复之后)。
+## 受击 / 倒地 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直 / 倒地里按的攻击键也不留给恢复之后)。
 ## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
 func _use_queued() -> void:
 	if _queued_skill != null:
@@ -487,7 +487,7 @@ func _use_queued() -> void:
 				_cast_skill(skill, true)
 		else:
 			_queued_skill = null
-			if state != State.HURT and not is_dead() and not input_locked:
+			if not is_disabled() and not is_dead() and not input_locked:
 				_cast_skill(skill)
 		return
 	if _attack_queued:
@@ -498,10 +498,10 @@ func _use_queued() -> void:
 			_attack_queued = false
 
 ## 每帧走完之后看一眼连击。一段播完了: 记下时刻, 接下来 combo_hold 秒之内再按攻击键接着打下一段;
-## 受击 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直里按的攻击键也不留给恢复之后)。
+## 受击 / 倒地 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直 / 倒地里按的攻击键也不留给恢复之后)。
 ## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
 func _attack_over() -> void:
-	if state == State.HURT or state == State.DEAD:
+	if is_disabled() or is_dead():
 		_combo_step = -1
 		_combo_live = false
 	elif _combo_live and state != State.ATTACK:

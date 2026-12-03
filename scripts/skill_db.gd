@@ -13,7 +13,8 @@ extends RefCounted
 ##                         from / to     判定生效的起止时间(秒, 0 <= from < to <= duration)
 ##                         box           可选: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 和技能判定段的 box 一个意思
 ##                         damage        可选: 攻击力的百分比(>= 0 的数, 取整)
-##                         knockback / launch / hitstop / stun / lunge   可选(>= 0)
+##                         knockback / launch / down / hitstop / stun / lunge   可选(>= 0)
+##                         down          可选: 这一段把目标放倒多久(秒); 不击飞只写 down = 当场放倒, 击飞的不写 = 落地后按默认时间倒地(见 AttackDef.down_time)
 ##                         cancel_from   可选: 最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to
 ##             air         空中攻击的一段, 字段同上(不用 cancel_from; anim 不写是 attack_air)
 ##   skills    技能, 每个一份字典(字段见下)。想加一个技能: 往 skills 里加一份, 图标放进 assets/icons/skills/
@@ -47,7 +48,7 @@ extends RefCounted
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
 ##   hits       判定段, 至少一段, 时间上不能重叠。每段:
 ##              {from, to: 判定生效的起止时间(秒, 从动作开始算), box, damage(value, 攻击力的百分比),
-##               knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值)}
+##               knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值), down(value, 不写是 0: 同上, 击飞的落地后按默认时间倒地)}
 ##              box = [向前距离, 离地高度, 向前长度, 高度], 和 AttackDef.box 一个意思
 ## buff:
 ##   stats      属性加成 {键: value}, 键见 ItemDB.STAT_INFO; 可以是负的(有代价的增益)
@@ -85,9 +86,9 @@ const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
 const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "fx", "armor", "command"]
-const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun"]
+const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
-const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge", "cancel_from"]
+const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的
 const DEFAULT_AIR_ANIM := "attack_air"
 ## 指令里的方向箭头 -> 移动的按键动作(屏幕上的绝对方向)
@@ -508,7 +509,7 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 	elif b != null:
 		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
 	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
-	for key in ["knockback", "launch", "hitstop", "stun", "lunge"]:
+	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge"]:
 		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
 	if chained:
 		a.cancel_from = _non_negative(raw.get("cancel_from", a.active_to), "%s 的 cancel_from" % where, a.active_to)
@@ -574,6 +575,7 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			"damage": _scaled(e.get("damage", 0), "%s 的 damage" % label, def.max_rank, 0.0),
 			"knockback": _scaled(e.get("knockback", DEFAULT_KNOCKBACK), "%s 的 knockback" % label, def.max_rank, 0.0),
 			"launch": _scaled(e.get("launch", DEFAULT_LAUNCH), "%s 的 launch" % label, def.max_rank, 0.0),
+			"down": _scaled(e.get("down", 0.0), "%s 的 down" % label, def.max_rank, 0.0),
 			"hitstop": _scaled(e.get("hitstop", DEFAULT_HITSTOP), "%s 的 hitstop" % label, def.max_rank, 0.0),
 			"stun": _scaled(e.get("stun", DEFAULT_STUN), "%s 的 stun" % label, def.max_rank, 0.0),
 		}
@@ -764,6 +766,18 @@ static func command_window() -> float:
 	ensure_loaded()
 	return _command_window
 
+## 提示框里"击倒"那一行的文字(已翻译): 这个技能的判定把目标挑飞(落地之后倒地)是 Launches, 只放倒是 Knocks down;
+## 都不会让目标倒地的是 ""。按等级线性变化的值, 1 级和最高级里只要有一级会就行
+static func knockdown_text(def: SkillDef) -> String:
+	var fells := false
+	for hit in def.hits:
+		var launch := hit["launch"] as SkillDef.Scaled
+		if maxf(launch.at(1), launch.at(def.max_rank)) > 0.0:
+			return I18n.t("Launches")
+		var down := hit["down"] as SkillDef.Scaled
+		fells = fells or maxf(down.at(1), down.at(def.max_rank)) > 0.0
+	return I18n.t("Knocks down") if fells else ""
+
 ## 指令写在提示框里的样子: "↓→ + J"(箭头照配置里的写法, 按键换成输入映射里的键帽)。没有指令的是 ""
 static func command_text(def: SkillDef) -> String:
 	if not def.has_command():
@@ -807,6 +821,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0) -> AttackDef:
 		a.damage = roundi((hit["damage"] as SkillDef.Scaled).at(rank) * damage_scale)
 		a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)
 		a.launch = (hit["launch"] as SkillDef.Scaled).at(rank)
+		a.down = (hit["down"] as SkillDef.Scaled).at(rank)
 		a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
 		a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
 		a.skill = def.id

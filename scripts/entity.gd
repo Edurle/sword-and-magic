@@ -9,8 +9,9 @@ extends Node2D
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
+##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##
-## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击。
+## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击(只在站立 / 跑动 / 跳跃的时候跑)。
 
 signal died(entity: Entity)
 signal hit_taken(target: Entity, attacker: Entity, hitbox: Hitbox)
@@ -18,7 +19,8 @@ signal attack_started(entity: Entity, def: AttackDef)
 signal attack_active(entity: Entity, hitbox: Hitbox)
 
 enum Team { PLAYER, MONSTER }
-enum State { IDLE, MOVE, JUMP, ATTACK, HURT, DEAD }
+## 状态: 受击(HURT)= 硬直(被挑飞的在空中); 倒地(DOWN)= 躺在地上; 起身(GET_UP)= 正在起来, 期间无敌
+enum State { IDLE, MOVE, JUMP, ATTACK, HURT, DOWN, GET_UP, DEAD }
 
 const GRAVITY := 1700.0
 const KNOCKBACK_DECAY := 1400.0
@@ -29,6 +31,11 @@ const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 const ARMOR_COLOR := Color(1.0, 0.84, 0.36)
 ## 霸体的黄光常驻有多亮(在它上下呼吸, 见 _process)
 const ARMOR_GLOW := 0.2
+## 倒地 / 起身的动画(精灵里要有)
+const DOWN_ANIM := "down"
+const GET_UP_ANIM := "get_up"
+## 起身无敌时闪烁的透明度在它上下(见 _process)
+const INVINCIBLE_ALPHA := 0.55
 
 @export var team: Team = Team.MONSTER
 @export var display_name := "Entity"
@@ -79,7 +86,14 @@ var hitboxes: Array[Hitbox] = []     ## 当前生效的攻击判定框
 var _segments: Array[AttackDef] = []
 var _next_segment := 0
 var hitstop := 0.0                   ## 顿帧剩余时间
+## 状态还剩多久(秒): HURT = 硬直, DOWN = 躺着, GET_UP = 起身的动作
 var hurt_timer := 0.0
+## 挨了一下击倒的、还没倒: 在空中的落地之后倒地这么久(秒); 0 = 没有待倒地的
+var _pending_down := 0.0
+## 倒地期间包围盒至少这么高 = 倒下之前的身高(躺着的身体太矮, 见 _update_bounds)
+var _down_height := 0.0
+## 起身的无敌闪了多久(秒); 0 = 现在没有在闪
+var _blink_time := 0.0
 var attack_def: AttackDef = null
 var attack_time := 0.0
 ## true 时忽略行为输入(切换房间的过程中由 Dungeon 设置)
@@ -145,12 +159,28 @@ func _process(delta: float) -> void:
 	elif _glow_time != 0.0:
 		_glow_time = 0.0
 		_flash_mat.set_shader_parameter("glow", 0.0)
+	# 起身无敌: 半透明地一闪一闪; 不无敌了就恢复不透明
+	if is_invincible():
+		_blink_time += delta
+		_flash_mat.set_shader_parameter("alpha", INVINCIBLE_ALPHA + 0.25 * sin(_blink_time * 24.0))
+	elif _blink_time != 0.0:
+		_blink_time = 0.0
+		_flash_mat.set_shader_parameter("alpha", 1.0)
 
 func is_airborne() -> bool:
 	return height > 0.0 or vz != 0.0
 
 func is_dead() -> bool:
 	return state == State.DEAD
+
+## 现在是不是无敌(起身期间, 和 DNF 的起身无敌一样): 攻击直接穿过, 不掉血、不发 hit_taken
+## (见 BattleSpace._resolve_hits / take_hit)
+func is_invincible() -> bool:
+	return state == State.GET_UP
+
+## 现在是不是动不了手: 受击硬直 / 倒地 / 起身。这几种状态下不能移动、跳跃、攻击、放技能
+func is_disabled() -> bool:
+	return state == State.HURT or state == State.DOWN or state == State.GET_UP
 
 ## 现在是不是霸体: 一直霸体的(怪物表的 armor), 或者正在出一招带霸体的攻击 / 技能(AttackDef.super_armor)。
 ## 人物的增益也能给霸体, Player 在这上面加。霸体 = 挨打照样掉血, 但动作不停(见 take_hit)
@@ -165,14 +195,26 @@ func _tick_state(delta: float) -> void:
 		State.HURT:
 			hurt_timer -= delta
 			velocity = Vector2.ZERO
+			# 被挑飞的等落地(落地的时候 _tick_vertical 让它倒地)
 			if hurt_timer <= 0.0 and not is_airborne():
+				_enter_state(State.IDLE)
+		State.DOWN:
+			# 躺够了起来; 顿帧里不走(见 _physics_process), 所以倒地时挨打只多躺顿帧那一会儿
+			hurt_timer -= delta
+			velocity = Vector2.ZERO
+			if hurt_timer <= 0.0:
+				_enter_get_up()
+		State.GET_UP:
+			hurt_timer -= delta
+			velocity = Vector2.ZERO
+			if hurt_timer <= 0.0:
 				_enter_state(State.IDLE)
 		State.DEAD:
 			velocity = Vector2.ZERO
 		_:
 			_tick_behavior(delta)
 
-## 子类实现: 此时处于 IDLE / MOVE / JUMP 状态, 设置 velocity、调用 jump() / start_attack()
+## 子类实现: 此时处于 IDLE / MOVE / JUMP 状态(站着能动手的时候), 设置 velocity、调用 jump() / start_attack()
 func _tick_behavior(_delta: float) -> void:
 	pass
 
@@ -195,12 +237,16 @@ func _enter_state(new_state: State) -> void:
 			anim.play(attack_def.anim)
 		State.HURT:
 			anim.play("hurt")
+		State.DOWN:
+			anim.play(DOWN_ANIM)
+		State.GET_UP:
+			anim.play(GET_UP_ANIM)
 		State.DEAD:
 			anim.play("dead")
 
 # ---------------------------------------------------------------- 跳跃
 func jump() -> void:
-	if is_airborne() or state == State.DEAD or state == State.HURT:
+	if is_airborne() or is_dead() or is_disabled():
 		return
 	vz = jump_vz
 	height = 0.01
@@ -216,11 +262,13 @@ func _tick_vertical(delta: float) -> void:
 		vz = 0.0
 		if state == State.JUMP:
 			_enter_state(State.IDLE)
+		elif state == State.HURT and _pending_down > 0.0:
+			_enter_down(true)   # 被挑飞的落地了: 倒地
 
 # ---------------------------------------------------------------- 攻击
 ## 开始一次攻击。def 是第一段判定(带着动画 / 时长), 多段技能的后面几段在 def.segments 里
 func start_attack(def: AttackDef) -> bool:
-	if state == State.ATTACK or state == State.HURT or state == State.DEAD:
+	if state == State.ATTACK or is_dead() or is_disabled():
 		return false
 	attack_def = def
 	attack_time = 0.0
@@ -289,9 +337,12 @@ func damage_taken(hitbox: Hitbox) -> int:
 	return maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
 
 ## 被打中一下。返回实际掉了多少 HP。
-## 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常; 闪的是黄色
+## 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常; 闪的是黄色。
+## 无敌的时候(起身期间)什么都不发生。
+## 击倒(和 DNF 一样): 这一下让目标倒地 def.down_time() 秒——被挑飞的落地之后倒, 在地上的当场倒;
+## 已经倒地的再挨一下不挑飞的, 照样掉血、在地上滑一段, 还躺着(见 _enter_down)
 func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
-	if state == State.DEAD:
+	if is_dead() or is_invincible():
 		return 0
 	var def := hitbox.def
 	var damage := damage_taken(hitbox)
@@ -307,19 +358,58 @@ func take_hit(attacker: Entity, hitbox: Hitbox) -> int:
 	if dir == 0.0:
 		dir = attacker.facing
 	knockback = Vector2(dir * def.knockback, 0.0)
+	if state == State.DOWN and def.launch <= 0.0:
+		# 倒地的目标挨了一下不挑飞的(和 DNF 一样, 倒地了照样能打): 倒计时照走, 不因为挨打重新计;
+		# 只有这一下自己击倒(down)、躺的时间比剩下的还长时才续到它的时间
+		hurt_timer = maxf(hurt_timer, def.down)
+		_flash_hit(Color.WHITE)
+		hit_taken.emit(self, attacker, hitbox)
+		if hp <= 0:
+			die()
+		return damage
 	if def.launch > 0.0:
 		# 击飞: 空中再被击飞会重新弹起(浮空连)
 		vz = def.launch
 		height = maxf(height, 0.01)
+	var down := def.down_time()
+	if down > 0.0:
+		# 半空中又挨了一下不击倒的: 之前那一下把它挑飞时记下的倒地时间还在
+		_pending_down = maxf(_pending_down if is_airborne() else 0.0, down)
 	if state == State.ATTACK:
 		cancel_attack()
 	hurt_timer = def.stun
 	_enter_state(State.HURT)
+	if _pending_down > 0.0 and not is_airborne():
+		_enter_down(false)   # 在地上挨的击倒: 当场倒下
 	_flash_hit(Color.WHITE)
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:
 		die()
 	return damage
+
+## 倒地(见 take_hit)。landed = true 是被挑飞之后落地的: 身体已经摔下来过了, 直接从躺着的那一帧开始; 不然播倒下的动作。
+## 倒地期间包围盒的高度不低于倒下之前的(见 _update_bounds)
+func _enter_down(landed: bool) -> void:
+	hurt_timer = _pending_down
+	_pending_down = 0.0
+	_down_height = bounds.size.y
+	_enter_state(State.DOWN)
+	if landed:
+		anim.frame = anim.sprite_frames.get_frame_count(DOWN_ANIM) - 1
+
+## 起身: 播起身的动作, 这期间无敌(见 is_invincible); 播完回站立
+func _enter_get_up() -> void:
+	_blink_time = 0.0
+	_enter_state(State.GET_UP)
+	hurt_timer = _anim_length(GET_UP_ANIM)
+
+## 一个动作按原速播完要多久(秒); 精灵里没有它时是 0
+func _anim_length(animation: String) -> float:
+	var frames := anim.sprite_frames
+	if frames == null or not frames.has_animation(animation):
+		return 0.0
+	var speed := frames.get_animation_speed(animation)
+	return float(frames.get_frame_count(animation)) / speed if speed > 0.0 else 0.0
 
 ## 挨了一下: 闪成 color(平时白, 霸体黄), 之后慢慢退掉(见 _process)
 func _flash_hit(color: Color) -> void:
@@ -334,6 +424,7 @@ func die() -> void:
 	cancel_attack()
 	velocity = Vector2.ZERO
 	knockback = Vector2.ZERO
+	_pending_down = 0.0
 	_enter_state(State.DEAD)
 	died.emit(self)
 	if auto_free_on_death:
@@ -352,9 +443,13 @@ func reset(pos: Vector2) -> void:
 	knockback = Vector2.ZERO
 	hitstop = 0.0
 	hurt_timer = 0.0
+	_pending_down = 0.0
+	_down_height = 0.0
+	_blink_time = 0.0
 	_flash = 0.0
 	_flash_mat.set_shader_parameter("flash", 0.0)
 	_flash_mat.set_shader_parameter("flash_color", Color.WHITE)
+	_flash_mat.set_shader_parameter("alpha", 1.0)
 	_apply_look()
 	cancel_attack()
 	anim.play()
@@ -460,6 +555,10 @@ func _clamp_y(x: float, y: float) -> float:
 func _update_bounds() -> void:
 	if bounds_provider != null:
 		bounds = bounds_provider.get_world_rect()
+		# 倒地: 躺着的身体又矮又宽。包围盒的高度不比倒下之前矮(宽度还是按躺着的身体): 站着能打到的, 躺着也打得到。
+		# 起身是无敌的, 不用管
+		if state == State.DOWN and _down_height > 0.0:
+			bounds = bounds.merge(Rect2(bounds.position.x, global_position.y - _down_height, bounds.size.x, _down_height))
 	_bounds_feet = global_position
 
 ## 包围盒左边缘到脚底的水平距离(身体向前伸出去的部分算在 facing 那一侧)

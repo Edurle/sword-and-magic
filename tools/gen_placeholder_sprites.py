@@ -64,6 +64,24 @@ class Canvas:
         return self.img.convert("RGBa").resize((self.w, self.h), Image.LANCZOS).convert("RGBA")
 
 
+def fall_rotate(img_ss, c, angle):
+    """把画好的姿势(还没缩小)绕脚底转 angle 度 = 往后倒 / 从地上起来。左右各垫一整张图的宽度再转, 转完裁回原来的大小:
+    脚底落点还在原来的横向位置上; 身体伸出去太多(躺平了有 100 多像素, 画布两边各放不下)时整张图往右挪, 挪到身体刚好贴着左边。
+    原来写死的转法(dead 帧)不管这些, 头顶会被画布裁掉一点"""
+    w, h = img_ss.size
+    pad = w
+    big = Image.new("RGBA", (w + 2 * pad, h), (0, 0, 0, 0))
+    big.paste(img_ss, (pad, 0))
+    px, py = c.P(0, 0)[0] + pad, c.P(0, 0)[1]
+    big = big.rotate(angle, center=(px, py), resample=Image.BICUBIC)
+    solid = big.getchannel("A").point(lambda v: 255 if v > 8 else 0)
+    box = solid.getbbox()
+    left = max(0, min(min(px - c.gx * SS, box[0]), big.size[0] - w))
+    assert box[2] <= left + w and box[3] <= h, "躺倒的身体超出了画布: angle %s, bbox %s, window %s" % (angle, box, left)
+    out = big.crop((left, 0, left + w, h))
+    return out.convert("RGBa").resize((c.w, c.h), Image.LANCZOS).convert("RGBA")
+
+
 def extend(p0, angle_deg, length):
     a = math.radians(angle_deg)
     return (p0[0] + math.cos(a) * length, p0[1] + math.sin(a) * length)
@@ -84,7 +102,7 @@ P_EYE = (40, 36, 50, 255)
 PLAYER_W, PLAYER_H = 168, 112
 
 
-def draw_player(pose, rotate=0.0):
+def draw_player(pose, rotate=0.0, fit=False):
     c = Canvas(PLAYER_W, PLAYER_H, 84)
     dy = pose.get("dy", 0)
     feet = pose["feet"]
@@ -129,6 +147,8 @@ def draw_player(pose, rotate=0.0):
     c.circle(hands[1], 4.5, P_SKIN)
 
     img = c.img
+    if rotate and fit:
+        return fall_rotate(img, c, rotate)
     if rotate:
         img = img.rotate(rotate, center=c.P(0, 0), resample=Image.BICUBIC)
     return img.convert("RGBa").resize((c.w, c.h), Image.LANCZOS).convert("RGBA")
@@ -137,7 +157,8 @@ def draw_player(pose, rotate=0.0):
 def player_frames():
     idle_feet = [(-8, 0), (8, 0)]
     idle_hands = [(-9, 40), (11, 42)]
-    frames = {"idle": [], "move": [], "jump": [], "fall": [], "attack": [], "attack_2": [], "attack_3": [], "attack_air": [], "hurt": [], "dead": []}
+    frames = {"idle": [], "move": [], "jump": [], "fall": [], "attack": [], "attack_2": [], "attack_3": [], "attack_air": [], "hurt": [], "dead": [],
+              "down": [], "get_up": []}
     for i, (dy, sway) in enumerate([(0, 0), (1, 1), (0, 2), (-1, 1)]):
         frames["idle"].append(draw_player({"dy": dy, "sway": sway, "feet": idle_feet, "hands": idle_hands, "sword": (62, 44)}))
     for i in range(6):
@@ -184,6 +205,12 @@ def player_frames():
         frames["attack_air"].append(draw_player(pose))
     frames["hurt"].append(draw_player({"feet": [(-10, 0), (8, 0)], "hands": [(-16, 56), (18, 60)], "sword": (100, 44), "dy": -4, "sway": -5}))
     frames["dead"].append(draw_player({"feet": idle_feet, "hands": idle_hands, "sword": (62, 44)}, rotate=74))
+    # 倒地(down): 被打退、往后倒 -> 躺着。最后一帧是躺着的: 被挑飞落地的直接从它开始(Entity._enter_down)
+    frames["down"].append(draw_player({"feet": [(-12, 0), (12, 2)], "hands": [(-18, 60), (20, 56)], "sword": (95, 44), "dy": -3, "sway": -3}, 45, fit=True))
+    frames["down"].append(draw_player({"feet": [(-12, 0), (12, 4)], "hands": [(-20, 58), (18, 52)], "sword": (112, 44), "dy": -2, "sway": -4}, 82, fit=True))
+    # 起身(get_up): 从躺着转回来, 最后一帧是站直前稍微弓着身子。这期间无敌(Entity._enter_get_up)
+    for rot, dy in [(66, 0), (40, -2), (14, -5), (0, -8)]:
+        frames["get_up"].append(draw_player({"feet": idle_feet, "hands": idle_hands, "sword": (62, 44), "dy": dy}, rot, fit=True))
     return frames
 
 
@@ -221,7 +248,7 @@ def draw_slime(rx, ry, dx=0.0, mouth="closed", hurt=False, alpha=1.0):
 
 
 def slime_frames():
-    frames = {"idle": [], "move": [], "attack": [], "hurt": [], "dead": []}
+    frames = {"idle": [], "move": [], "attack": [], "hurt": [], "dead": [], "down": [], "get_up": []}
     for rx, ry in [(19, 13), (21, 11), (19, 13), (17, 15)]:
         frames["idle"].append(draw_slime(rx, ry))
     for i, (rx, ry, dx) in enumerate([(21, 11, 0), (17, 15, 3), (21, 11, 6), (17, 15, 3)]):
@@ -231,6 +258,11 @@ def slime_frames():
     frames["attack"].append(draw_slime(20, 12, 2, "closed"))
     frames["hurt"].append(draw_slime(20, 12, -2, "closed", hurt=True))
     frames["dead"].append(draw_slime(26, 5, 0, "closed", hurt=True))
+    # 倒地(down): 被拍扁了瘫在地上(晕的眼睛); 起身(get_up): 慢慢鼓回来
+    frames["down"].append(draw_slime(23, 8, 0, "open", hurt=True))
+    frames["down"].append(draw_slime(26, 6, 0, "closed", hurt=True))
+    for rx, ry in [(25, 7), (22, 10), (20, 12), (19, 13)]:
+        frames["get_up"].append(draw_slime(rx, ry, 0, "closed", hurt=True))
     return frames
 
 
@@ -247,7 +279,7 @@ O_HAIR = (110, 80, 48, 255)
 OGRE_W, OGRE_H = 192, 176
 
 
-def draw_ogre(pose, rotate=0.0):
+def draw_ogre(pose, rotate=0.0, fit=False):
     c = Canvas(OGRE_W, OGRE_H, 96)
     dy = pose.get("dy", 0)
     feet = pose["feet"]
@@ -287,6 +319,8 @@ def draw_ogre(pose, rotate=0.0):
     c.circle(hands[1], 8.5, O_SKIN)
 
     img = c.img
+    if rotate and fit:
+        return fall_rotate(img, c, rotate)
     if rotate:
         img = img.rotate(rotate, center=c.P(0, 0), resample=Image.BICUBIC)
     return img.convert("RGBa").resize((c.w, c.h), Image.LANCZOS).convert("RGBA")
@@ -294,7 +328,7 @@ def draw_ogre(pose, rotate=0.0):
 
 def ogre_frames():
     feet = [(-12, 0), (12, 0)]
-    frames = {"idle": [], "move": [], "attack": [], "hurt": [], "dead": []}
+    frames = {"idle": [], "move": [], "attack": [], "hurt": [], "dead": [], "down": [], "get_up": []}
     for dy in (0, 1, 1, 0):
         frames["idle"].append(draw_ogre({"dy": dy, "feet": feet, "hands": [(-16, 66), (20, 62)], "club": (-40, 58)}))
     for i in range(6):
@@ -314,6 +348,11 @@ def ogre_frames():
         frames["attack"].append(draw_ogre(pose))
     frames["hurt"].append(draw_ogre({"feet": [(-16, 0), (10, 0)], "hands": [(-22, 78), (26, 74)], "club": (-60, 58), "dy": -5}))
     frames["dead"].append(draw_ogre({"feet": feet, "hands": [(-16, 66), (20, 62)], "club": (-40, 58)}, rotate=80))
+    # 倒地(down): 被打退、往后倒 -> 躺着(狼牙棒举在胸前); 起身(get_up): 从躺着转回来
+    frames["down"].append(draw_ogre({"feet": [(-16, 0), (14, 2)], "hands": [(-24, 84), (30, 78)], "club": (20, 58), "dy": -4}, 45, fit=True))
+    frames["down"].append(draw_ogre({"feet": [(-16, 0), (14, 4)], "hands": [(-26, 80), (28, 72)], "club": (50, 58), "dy": -3}, 82, fit=True))
+    for rot, dy in [(66, 0), (40, -3), (14, -6), (0, -10)]:
+        frames["get_up"].append(draw_ogre({"feet": feet, "hands": [(-16, 66), (20, 62)], "club": (-40, 58), "dy": dy}, rot, fit=True))
     return frames
 
 
@@ -372,11 +411,13 @@ def main():
     write_frames("player", player, [
         ("idle", None, 6, True), ("move", None, 12, True), ("jump", None, 6, True), ("fall", None, 6, True),
         ("attack", None, 12, False), ("attack_2", None, 12, False), ("attack_3", None, 10, False),
-        ("attack_air", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False)])
+        ("attack_air", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False), ("down", None, 10, False), ("get_up", None, 10, False)])
     write_frames("slime", slime, [
-        ("idle", None, 6, True), ("move", None, 10, True), ("attack", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False)])
+        ("idle", None, 6, True), ("move", None, 10, True), ("attack", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False),
+        ("down", None, 10, False), ("get_up", None, 10, False)])
     write_frames("ogre", ogre, [
-        ("idle", None, 5, True), ("move", None, 9, True), ("attack", None, 8, False), ("hurt", None, 6, False), ("dead", None, 6, False)])
+        ("idle", None, 5, True), ("move", None, 9, True), ("attack", None, 8, False), ("hurt", None, 6, False), ("dead", None, 6, False),
+        ("down", None, 10, False), ("get_up", None, 10, False)])
     sheet = os.path.join("/tmp", "sam_contact_sheet.png")
     contact_sheet([player, slime, ogre], sheet)
     print("contact sheet:", sheet)

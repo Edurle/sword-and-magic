@@ -6,7 +6,7 @@
 		"ground": [
 			{ "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [6, 14, 80, 92], "damage": 12, "knockback": 260, "hitstop": 0.06, "stun": 0.3, "lunge": 60 },
 			{ "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [6, 14, 84, 92], "damage": 14, "knockback": 120, "hitstop": 0.06, "stun": 0.3, "lunge": 50 },
-			{ "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [4, 0, 104, 124], "damage": 18, "knockback": 240, "launch": 420, "hitstop": 0.08, "stun": 0.6, "lunge": 40, "cancel_from": 0.28 }
+			{ "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [4, 0, 104, 124], "damage": 18, "knockback": 240, "launch": 420, "down": 0.8, "hitstop": 0.08, "stun": 0.6, "lunge": 40, "cancel_from": 0.28 }
 		],
 		"air": { "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [4, -44, 74, 116], "damage": 10, "knockback": 200, "launch": 420, "hitstop": 0.06, "stun": 0.3 }
 	},
@@ -271,7 +271,7 @@
 			"cast": { "anim": "attack", "duration": 0.7 },
 			"command": "↓→+skill_2",
 				"hits": [
-					{ "from": 0.28, "to": 0.42, "box": [4, 0, 130, 130], "damage": [90, 15], "knockback": 600, "hitstop": 0.1, "stun": 0.6 }
+					{ "from": 0.28, "to": 0.42, "box": [4, 0, 130, 130], "damage": [90, 15], "knockback": 600, "down": 1.2, "hitstop": 0.1, "stun": 0.6 }
 				],
 				"fx": { "color": "#ff5a4a", "size": 2.2 }
 			},

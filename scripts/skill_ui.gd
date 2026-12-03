@@ -368,6 +368,10 @@ func _show_tooltip(view: SkillSlot) -> void:
 		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
 		if def.has_command():
 			_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
+	# 击倒: 这个技能的判定把目标挑飞(落地之后倒地)还是直接放倒(见 AttackDef.down_time)
+	var knock := SkillDB.knockdown_text(def)
+	if knock != "":
+		_row(I18n.t("Knockdown"), knock, UiKit.TEXT)
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
 	if def.super_armor:
 		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)

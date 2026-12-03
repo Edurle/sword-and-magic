@@ -13,11 +13,13 @@ extends Node
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
 ## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
 ## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
+## 17f 是倒地: 连击第三段把食人魔挑飞, 落地之后它躺在地上; 17g 是人物被食人魔打倒(状态面板写着 downed),
+## 17h 是起身无敌: 人物躺着起来的时候半透明地闪、棒子从身上穿过去(调试绘制: 包围盒外套着白框),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
-## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
@@ -27,7 +29,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 24b / 24c / 24d / 36b / 37b / 37c / 38b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 24b / 24c / 24d / 36b / 36c / 37b / 37c / 38b / 51b 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -58,6 +60,14 @@ func _step(frames: int) -> void:
 	for i in frames:
 		await get_tree().physics_frame
 	await get_tree().process_frame
+
+## 一帧一帧地走, 直到 cond 为真(最多 max_frames 帧)。返回有没有等到
+func _until(cond: Callable, max_frames: int) -> bool:
+	for i in max_frames:
+		if cond.call():
+			return true
+		await _step(1)
+	return cond.call()
 
 func _shot(shot_name: String) -> void:
 	await RenderingServer.frame_post_draw
@@ -663,6 +673,45 @@ func _run() -> void:
 	await _step(80)
 	await _drop(main)
 
+	# 17f. 倒地(和 DNF 一样): 连击第三段把食人魔挑飞, 落地之后它躺在地上(倒地动画), 躺够 0.8 秒才起身
+	main = await _spawn_single()
+	player = _game(main).player
+	main.get_node("Battle").debug_draw = false
+	ogre = _spawn_monster_at(main, "ogre", Vector2(630, 416), 2000)
+	player.global_position = Vector2(560, 416)
+	player.facing = 1
+	await _step(4)
+	player.start_attack(player.basic_combo[2])   # 直接打第三段(挑飞): 飞约 0.5 秒后落地
+	await _until(func() -> bool: return ogre.state == Entity.State.DOWN, 120)
+	await _step(12)                              # 躺了一小会儿, 顿帧也过去了
+	await _shot("17f_knockdown")
+	await _step(60)
+	await _drop(main)
+
+	# 17g~17h. 人物被打倒 / 起身无敌: 食人魔的棒子把人物挑飞, 落地之后躺在地上, 右上角的状态面板写着 (downed);
+	#     躺够了起身, 这期间无敌: 人物半透明地闪、包围盒外面套着白框(调试绘制), 食人魔的棒子正好压在身上也不算命中
+	main = await _spawn_single()
+	player = _game(main).player
+	ogre = _spawn_monster(main, "ogre", Vector2(720, 416))      # 这个房间的障碍在左半边(调试绘制里那两块), 摆在右边
+	ogre.facing = -1
+	player.global_position = Vector2(640, 416)
+	player.facing = 1
+	await _step(4)
+	ogre.start_attack(ogre.attack)
+	await _until(func() -> bool: return player.state == Entity.State.DOWN, 120)
+	await _step(10)
+	await _shot("17g_player_down")
+	# 还有 13 帧起身: 棒子的判定在第 16 ~ 25 帧生效, 人物已经开始起来了(起身一共 24 帧)。人物被推开了, 先把食人魔挪回它面前
+	await _until(func() -> bool: return player.hurt_timer <= 0.22, 60)
+	ogre.global_position = Vector2(player.global_position.x + 80.0, 416)
+	ogre.facing = -1
+	ogre.start_attack(ogre.attack)
+	await _until(func() -> bool: return player.state == Entity.State.GET_UP, 40)
+	await _step(4)
+	await _shot("17h_get_up_invincible")
+	await _step(60)
+	await _drop(main)
+
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空
 	main = await _spawn_single()
 	player = _game(main).player
@@ -940,6 +989,9 @@ func _run() -> void:
 	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("force_shockwave").get_global_rect().get_center())
 	await _shot("36b_force_skill")
+	# 36c. 提示框里的"击倒"一行: 处刑不挑飞, 直接把目标放倒(挑飞的技能写的是 Launches)
+	await _mouse_move(skills_ui.tree_slot("execution").get_global_rect().get_center())
+	await _shot("36c_knockdown_tooltip")
 	await _drop(main)
 
 	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、底部的法力值条少了一截, 斗气(打中 +4、放技能 +6)涨到 10

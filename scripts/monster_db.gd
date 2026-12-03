@@ -17,12 +17,13 @@ extends RefCounted
 ##   armor            可选, true = 一直霸体: 被打中照样掉血, 但动作不停(不硬直、不击退、不击飞, 见 Entity.has_super_armor)。不写是 false
 ##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [24, 12]
 ##   attack           可选, 不写 = 这种怪不会攻击:
-##       anim             可选: 用哪个动画, 不写是 attack(场景里要有它, 还有 idle / move)
+##       anim             可选: 用哪个动画, 不写是 attack(场景里要有它, 还有 idle / move / hurt / dead / down / get_up)
 ##       duration         可选: 整个动作多长(秒, > 0), 不写是 0.4
 ##       active_from / active_to  可选: 判定生效的起止时间(秒, 从动作开始算), 0 <= from < to <= duration; 不写是 0.1 / 0.2
 ##       box              判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 和技能的判定框一个意思(见 AttackDef.box)
 ##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
-##       knockback / launch / hitstop / stun / lunge   可选(>= 0), 不写取 AttackDef 的默认值
+##       knockback / launch / down / hitstop / stun / lunge   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,
+##                                    不击飞只写 down = 当场放倒, 见 AttackDef.down_time)
 ##       armor            可选, true = 出这一招的时候霸体(挥到一半挨打不丢动作); 不写是 false
 ##   attack_range     可选: 与玩家同格且横向距离小于它时出手, 不写是 60
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 420
@@ -39,10 +40,11 @@ extends RefCounted
 ## 怪物条目里可以写的字段
 const KEYS := ["id", "name", "scene", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "scale", "tint", "drop_table", "exp_table"]
 ## attack 里可以写的字段(怪物的攻击只有一段判定, 技能用的多段 / 特效那些不开放)
-const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "hitstop", "stun", "lunge", "armor"]
-## 场景里要有的两个动画(站 / 走); 攻击用的动画看 attack.anim
+const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "armor"]
+## 场景里要有的动画: 站 / 走, 受击 / 死亡 / 倒地 / 起身(Entity 进对应的状态时播); 攻击用的动画看 attack.anim
 const IDLE_ANIM := "idle"
 const MOVE_ANIM := "move"
+const HURT_ANIMS := ["hurt", "dead", "down", "get_up"]
 const DEFAULT_ATTACK_ANIM := "attack"
 ## 不写 footprint 时的占地(Entity 的默认值)
 const DEFAULT_FOOTPRINT := Vector2(24, 12)
@@ -238,12 +240,12 @@ static func _parse_attack(v, where: String) -> AttackDef:
 	else:
 		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
 	a.damage = _whole(v.get("damage", a.damage), "%s 的 damage" % label, 0, a.damage)
-	for key in ["knockback", "launch", "hitstop", "stun", "lunge"]:
+	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge"]:
 		a.set(key, _number(v.get(key, a.get(key)), "%s 的 %s" % [label, key], 0.0, float(a.get(key))))
 	a.super_armor = _flag(v.get("armor", false), "%s 的 armor" % label)
 	return a
 
-## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move 和攻击用的动画。
+## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move、受击 / 死亡 / 倒地 / 起身 和攻击用的动画。
 ## 读一次场景而已: 实例化一个看一眼就释放, 不加进场景树
 static func _check_scene(def: MonsterDef) -> void:
 	if not ResourceLoader.exists(def.scene):
@@ -259,7 +261,7 @@ static func _check_scene(def: MonsterDef) -> void:
 	else:
 		var anim := node.get_node_or_null("Visual/Anim") as AnimatedSprite2D
 		if anim != null and anim.sprite_frames != null:
-			for animation in [IDLE_ANIM, MOVE_ANIM, def.attack.anim if def.attack != null else DEFAULT_ATTACK_ANIM]:
+			for animation in [IDLE_ANIM, MOVE_ANIM] + HURT_ANIMS + [def.attack.anim if def.attack != null else DEFAULT_ATTACK_ANIM]:
 				if not anim.sprite_frames.has_animation(animation):
 					_fail("怪物 '%s': 场景 %s 里没有 '%s' 这个动画" % [def.id, def.scene, animation])
 	node.free()

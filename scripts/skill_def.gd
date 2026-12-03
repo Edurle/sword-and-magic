@@ -67,7 +67,7 @@ var force_skill := ""
 var magic := false
 ## 判定生效期间的前冲速度
 var lunge := 0.0
-## 判定段, 按时间排好。每段: {"from", "to"(秒), "box": Rect2, "damage", "knockback", "launch", "hitstop", "stun"(后几个是 Scaled)}
+## 判定段, 按时间排好。每段: {"from", "to"(秒), "box": Rect2, "damage", "knockback", "launch", "down", "hitstop", "stun"(后几个是 Scaled)}
 var hits: Array[Dictionary] = []
 ## 挥砍特效的颜色和大小
 var fx_color := Color(1.0, 0.97, 0.85)

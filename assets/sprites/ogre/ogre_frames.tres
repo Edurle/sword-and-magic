@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=18 format=3]
+[gd_resource type="SpriteFrames" load_steps=24 format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/ogre/idle_0.png" id="1_ogre"]
 [ext_resource type="Texture2D" path="res://assets/sprites/ogre/idle_1.png" id="2_ogre"]
@@ -17,6 +17,12 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/ogre/attack_4.png" id="15_ogre"]
 [ext_resource type="Texture2D" path="res://assets/sprites/ogre/hurt_0.png" id="16_ogre"]
 [ext_resource type="Texture2D" path="res://assets/sprites/ogre/dead_0.png" id="17_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/down_0.png" id="18_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/down_1.png" id="19_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/get_up_0.png" id="20_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/get_up_1.png" id="21_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/get_up_2.png" id="22_ogre"]
+[ext_resource type="Texture2D" path="res://assets/sprites/ogre/get_up_3.png" id="23_ogre"]
 
 [resource]
 animations = [{
@@ -95,4 +101,32 @@ animations = [{
 "loop": false,
 "name": &"dead",
 "speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("18_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("19_ogre")
+}],
+"loop": false,
+"name": &"down",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("20_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("21_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("22_ogre")
+}, {
+"duration": 1.0,
+"texture": ExtResource("23_ogre")
+}],
+"loop": false,
+"name": &"get_up",
+"speed": 10.0
 }]

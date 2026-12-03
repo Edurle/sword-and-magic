@@ -23,6 +23,8 @@ extends Resource
 @export var knockback := 240.0
 ## > 0 时把目标击飞到空中
 @export var launch := 0.0
+## 这一下把目标放倒多久(秒, 见 down_time): 0 = 没写。写了 launch(击飞)又没写 down 的, 落地之后按 DEFAULT_DOWN 倒地
+@export var down := 0.0
 @export var hitstop := 0.05
 ## 目标受击硬直时间
 @export var stun := 0.25
@@ -41,6 +43,15 @@ extends Resource
 ## 挥砍特效的颜色和大小(见 SlashFx)
 @export var fx_color := Color(1.0, 0.97, 0.85)
 @export var fx_size := 1.0
+
+## 被挑飞(launch > 0)、又没写 down 的一下: 目标落地之后倒地这么久(秒)。被挑飞的总要落地躺一会儿(和 DNF 一样)
+const DEFAULT_DOWN := 0.8
+
+## 这一下让目标倒地多久(秒): 0 = 不倒地。写了 down 用它; 没写、但是击飞的按 DEFAULT_DOWN(落地之后才倒, 见 Entity.take_hit)
+func down_time() -> float:
+	if down > 0.0:
+		return down
+	return DEFAULT_DOWN if launch > 0.0 else 0.0
 
 static func make(props: Dictionary) -> AttackDef:
 	var def := AttackDef.new()

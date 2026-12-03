@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=14 format=3]
+[gd_resource type="SpriteFrames" load_steps=20 format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/slime/idle_0.png" id="1_slime"]
 [ext_resource type="Texture2D" path="res://assets/sprites/slime/idle_1.png" id="2_slime"]
@@ -13,6 +13,12 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/slime/attack_2.png" id="11_slime"]
 [ext_resource type="Texture2D" path="res://assets/sprites/slime/hurt_0.png" id="12_slime"]
 [ext_resource type="Texture2D" path="res://assets/sprites/slime/dead_0.png" id="13_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/down_0.png" id="14_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/down_1.png" id="15_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/get_up_0.png" id="16_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/get_up_1.png" id="17_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/get_up_2.png" id="18_slime"]
+[ext_resource type="Texture2D" path="res://assets/sprites/slime/get_up_3.png" id="19_slime"]
 
 [resource]
 animations = [{
@@ -79,4 +85,32 @@ animations = [{
 "loop": false,
 "name": &"dead",
 "speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("14_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("15_slime")
+}],
+"loop": false,
+"name": &"down",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("16_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("17_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("18_slime")
+}, {
+"duration": 1.0,
+"texture": ExtResource("19_slime")
+}],
+"loop": false,
+"name": &"get_up",
+"speed": 10.0
 }]

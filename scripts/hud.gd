@@ -88,7 +88,7 @@ func _process(_delta: float) -> void:
 	var arena := player.arena
 	_set_label("lane", I18n.f("Lane   Y%d / %d", [arena.lane_of(player.global_position.y), arena.get_lane_count()]))
 	_set_label("lanes", arena.describe_lanes())
-	_set_label("height", I18n.f("Height above ground   %d px %s", [roundi(player.height), I18n.t("(airborne)") if player.is_airborne() else I18n.t("(grounded)")]))
+	_set_label("height", I18n.f("Height above ground   %d px %s", [roundi(player.height), _stance()]))
 	_set_label("hits", I18n.f("Hits dealt  %d      taken  %d", [battle.hits_dealt, battle.hits_taken]))
 	_set_label("miss", I18n.f("Attacks passed through other lanes  %d", [battle.lane_miss_count]))
 	_set_label("toggles", I18n.f("Debug draw %s", [I18n.t("ON") if battle.debug_draw else I18n.t("OFF")]))
@@ -98,6 +98,16 @@ func _process(_delta: float) -> void:
 		_set_label("kind", I18n.f("%d x %d      %s", [plan.size.x, plan.size.y, plan.kind_name()]) if plan != null else "")
 		_set_label("explored", I18n.f("Explored  %d / %d", [dungeon.visited.size(), dungeon.layout.room_count()]))
 		_set_label("monsters", I18n.f("Monsters  %d      doors  %s", [dungeon.room.live_monster_count(), I18n.t("OPEN") if not dungeon.room.arena.doors_locked else I18n.t("LOCKED")]))
+
+## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) 的时候写出来, 不然按在不在空中写
+func _stance() -> String:
+	match player.state:
+		Entity.State.DOWN:
+			return I18n.t("(downed)")
+		Entity.State.GET_UP:
+			return I18n.t("(getting up · invincible)")
+		_:
+			return I18n.t("(airborne)") if player.is_airborne() else I18n.t("(grounded)")
 
 func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):

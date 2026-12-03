@@ -2,7 +2,7 @@ extends Node
 ## 碰撞规则 + 地城房间系统 + 多街区的城镇 + 游戏流程(城镇 -> 大地图 -> 地牢) + 道具 / 物品栏 / 纸娃娃
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
 ## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置 + 怪物头顶的等级 / 名字 / 分层血条、精英 / Boss 的大血条和出场提示
-## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 多语言的自动化测试(无头运行, 不需要窗口):
+## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌) + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -930,6 +930,8 @@ func _run() -> void:
 	await _test_commands()
 	print("=== force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt ===")
 	await _test_cancel_armor()
+	print("=== knockdown: getting launched ends in lying on the ground, getting up is invincible, hitting a downed target ===")
+	await _test_knockdown()
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
@@ -5349,7 +5351,8 @@ func _test_cancel_armor() -> void:
 		"ARMOR: ...the skill still lands, and the armor is over with the cast")
 	player.take_hit(slime, Hitbox.new(slime, sturdy))
 	_check(player.state == Entity.State.HURT and player.knockback != Vector2.ZERO and player.is_airborne(), "ARMOR: outside the cast the same hit stuns and launches the player as before")
-	await _step(60)
+	# 被挑飞的落地之后要倒地、起身才恢复(见 _test_knockdown): 等他站起来
+	await _until(func() -> bool: return player.state == Entity.State.IDLE, 150)
 	player.global_position = _at(main, Vector2(400, 416))
 	book._cooldowns.clear()
 	player.mp = float(player.max_mp)
@@ -5420,6 +5423,386 @@ func _test_cancel_armor() -> void:
 	var rows_zh := _tooltip_rows(skills_ui)
 	_check(kind_zh == "强制 · Lv.MAX" and rows.get("强制接出") == "震地波" and rows_zh.get("强制") == "已学" and rows_zh.get("霸体") == "施放期间",
 		"FORCE / ARMOR UI: the tooltips follow the language")
+	I18n.set_locale("en")
+	await _step(2)
+	await _drop(main)
+
+# ---------------------------------------------------------------- 倒地 / 起身
+## 被挑飞的落地之后倒地、被击倒的当场倒下(攻击段的 down; 击飞又没写 down 的按默认时间); 倒地时照样能被打, 挑飞的重新挑起;
+## 躺够了起来, 起身期间无敌; 倒地 / 起身里动不了手; 配置的 down 会校验; HUD 和技能提示框写出来
+func _test_knockdown() -> void:
+	# ---- 配置(真正的表)
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	var steps := SkillDB.basic_steps()
+	var rising := SkillDB.skill("rising_slash")
+	var exec := SkillDB.skill("execution")
+	_check(is_equal_approx(AttackDef.DEFAULT_DOWN, 0.8) and steps[0].down == 0.0 and steps[0].down_time() == 0.0 and steps[1].down_time() == 0.0
+		and is_equal_approx(steps[2].down, 0.8) and is_equal_approx(steps[2].down_time(), 0.8)
+		and SkillDB.basic_air().down == 0.0 and is_equal_approx(SkillDB.basic_air().down_time(), AttackDef.DEFAULT_DOWN),
+		"DOWN CONFIG: a hit's down time is configured per hit; a launching hit without one knocks down for the default time, a plain hit never knocks down")
+	_check(SkillDB.attack(rising, 1).down == 0.0 and is_equal_approx(SkillDB.attack(rising, 1).down_time(), AttackDef.DEFAULT_DOWN)
+		and SkillDB.attack(exec, 1).launch == 0.0 and is_equal_approx(SkillDB.attack(exec, 1).down, 1.2) and is_equal_approx(SkillDB.attack(exec, 1).down_time(), 1.2),
+		"DOWN CONFIG: a skill's hit reaches the attack it builds: Rising Slash launches (default down time), Execution fells without launching")
+	_check(is_equal_approx(MonsterDB.monster("ogre_boss").attack.down, 1.0) and MonsterDB.monster("ogre").attack.down == 0.0
+		and is_equal_approx(MonsterDB.monster("ogre").attack.down_time(), AttackDef.DEFAULT_DOWN) and MonsterDB.monster("slime").attack.down_time() == 0.0,
+		"DOWN CONFIG: a monster's attack carries a down time the same way")
+	_check(SkillDB.knockdown_text(rising) == "Launches" and SkillDB.knockdown_text(exec) == "Knocks down"
+		and SkillDB.knockdown_text(SkillDB.skill("triple_slash")) == "" and SkillDB.knockdown_text(SkillDB.skill("shockwave")) == "",
+		"DOWN CONFIG: the tooltip's knockdown line says whether a skill launches or fells; one that does neither gets no line")
+
+	# ---- 写坏的 down 会被报出来, 写对的留着(直接喂一份坏数据, 不动真正的配置文件)
+	var hit := func(extra: Dictionary) -> Dictionary:
+		var h := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}
+		for k in extra:
+			h[k] = extra[k]
+		return h
+	var atk := func(id: String, pos: Array, hits: Array, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": "attack", "icon": "res://icon.svg", "pos": pos, "hits": hits}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{"down": "long"}, {"down": 0.5, "launch": 100}], "air": {"down": -1}},
+		"skills": [
+			atk.call("d_bad", [0, 0], [hit.call({"down": "x"})]),
+			atk.call("d_neg", [1, 0], [hit.call({"down": [0.5, -1]})], {"max_rank": 3}),
+			atk.call("d_ok", [2, 0], [hit.call({"down": [0.5, 0.25]})]),
+		],
+	})
+	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := SkillDB.errors
+	var ground := SkillDB.basic_steps()
+	_check(bad.size() == 4 and _reports(bad, "basic.ground[0] 的 down 要是一个 >= 0 的数") and _reports(bad, "basic.air 的 down 要是一个 >= 0 的数")
+		and _reports(bad, "技能 'd_bad' 的 hits[0] 的 down 要是一个数") and _reports(bad, "技能 'd_neg' 的 hits[0] 的 down 在 3 级的值 要是一个 >= 0 的数"),
+		"DOWN VALIDATION: a down time that is not a non-negative number is reported wherever it is written (basic steps, the air attack, skill hits, a value going negative at a higher rank)  [%d] %s" % [bad.size(), str(bad)])
+	_check(ground.size() == 2 and ground[0].down == 0.0 and is_equal_approx(ground[1].down, 0.5) and is_equal_approx(ground[1].down_time(), 0.5)
+		and SkillDB.basic_air().down == 0.0 and SkillDB.skill("d_bad").hits[0]["down"].at(1) == 0.0 and is_equal_approx(SkillDB.attack(SkillDB.skill("d_ok"), 3).down, 1.0),
+		"DOWN VALIDATION: a broken down time falls back to 0, well-formed ones are kept (rank by rank too)")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty(), "DOWN VALIDATION: the real config loads again after the broken one")
+	exec = SkillDB.skill("execution")   # 重读之后是新的对象
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "m_down", "name": "Down", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "attack": {"box": [10, 0, 92, 150], "down": 0.75}},
+		{"id": "m_bad", "name": "Bad", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "attack": {"box": [10, 0, 92, 150], "down": -0.5}},
+	]})
+	MonsterDB._loaded = true
+	var mbad := MonsterDB.errors
+	_check(mbad.size() == 1 and _reports(mbad, "怪物 'm_bad' 的 attack 的 down 要是一个 >= 0 的数") and is_equal_approx(MonsterDB.monster("m_down").attack.down, 0.75)
+		and MonsterDB.monster("m_bad").attack.down == 0.0, "DOWN VALIDATION: so for a monster's attack  [%d] %s" % [mbad.size(), str(mbad)])
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "DOWN VALIDATION: the real monster table loads again after the broken one")
+	# 怪物的场景要带着受击 / 死亡 / 倒地 / 起身的动画: 少了会报出来。现拼一个少了 get_up 的场景, 存到 user:// 下
+	var frames := SpriteFrames.new()
+	for animation in ["idle", "move", "attack", "hurt", "dead", "down"]:
+		frames.add_animation(animation)
+		frames.add_frame(animation, PlaceholderTexture2D.new())
+	var root := Node2D.new()
+	root.set_script(load("res://scripts/monster.gd"))
+	var visual := Node2D.new()
+	visual.name = "Visual"
+	root.add_child(visual)
+	visual.owner = root
+	var sprite := AnimatedSprite2D.new()
+	sprite.name = "Anim"
+	sprite.sprite_frames = frames
+	visual.add_child(sprite)
+	sprite.owner = root
+	var packed := PackedScene.new()
+	packed.pack(root)
+	root.free()
+	var path := "user://tests_no_get_up.tscn"
+	ResourceSaver.save(packed, path)
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "m_scene", "name": "Scene", "scene": path, "hp": 10, "cost": 10}]})
+	MonsterDB._loaded = true
+	var mscene := MonsterDB.errors
+	DirAccess.remove_absolute(path)
+	_check(mscene.size() == 1 and _reports(mscene, "怪物 'm_scene': 场景 %s 里没有 'get_up' 这个动画" % path),
+		"DOWN VALIDATION: a monster scene without the get-up animation is reported (hurt / dead / down are checked the same way)  [%d] %s" % [mscene.size(), str(mscene)])
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.ids().has("ogre_boss"), "DOWN VALIDATION: the real monster table loads again after the broken scene")
+
+	# ---- 击飞 -> 落地倒地 -> 起身(无敌) -> 站立
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var slime := _spawn_monster(main, "slime", Vector2(450, 416))
+	slime.max_hp = 500
+	slime.hp = 500
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	await _step(2)
+	var taken := [0]
+	slime.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	var hp0 := slime.hp
+	var dmg := _damage(player, slime, player.basic_combo[2])
+	player.start_attack(player.basic_combo[2])            # 第三段(挑飞, 倒地 0.8 秒): 0.1 秒后判定生效
+	var flew := await _until(func() -> bool: return slime.is_airborne(), 30)
+	_check(flew and taken[0] == 1 and slime.hp == hp0 - dmg and slime.state == Entity.State.HURT and slime.anim.animation == "hurt"
+		and is_equal_approx(slime._pending_down, 0.8) and not slime.is_invincible(),
+		"DOWN: a launching hit sends the target flying (hurt in the air), remembering how long it will stay down")
+	var lay := await _until(func() -> bool: return slime.state == Entity.State.DOWN, 90)
+	_check(lay and not slime.is_airborne() and slime.anim.animation == "down" and slime.anim.frame == slime.anim.sprite_frames.get_frame_count("down") - 1
+		and slime.is_disabled() and not slime.is_invincible() and slime.hurt_timer <= 0.8 and slime.hurt_timer > 0.6 and slime.knockback == Vector2.ZERO,
+		"DOWN: when it lands it lies down (straight on the lying frame) for its down time, instead of getting right back up")
+	_check(slime.bounds.size.y > 25.0 and is_equal_approx(slime.bounds.position.y, slime.global_position.y - slime._down_height),
+		"DOWN: the box of a downed target stays as tall as it was before it fell (a lying body is too low to be hit otherwise)  [box %.0f px, lying sprite 17 px]" % slime.bounds.size.y)
+	var rise := await _until(func() -> bool: return slime.state == Entity.State.GET_UP, 90)
+	var rise_time := slime.hurt_timer
+	await _step(5)
+	_check(rise and is_equal_approx(rise_time, 0.4) and slime.is_invincible() and slime.is_disabled() and slime.anim.animation == "get_up"
+		and float(slime._flash_mat.get_shader_parameter("alpha")) < 1.0,
+		"DOWN: after its down time it gets up - invincible for exactly the get-up animation (4 frames at 10 fps = 0.4 s), blinking")
+	var stood := await _until(func() -> bool: return slime.state == Entity.State.IDLE, 60)
+	await _step(1)
+	_check(stood and not slime.is_invincible() and not slime.is_disabled() and slime.anim.animation == "idle"
+		and float(slime._flash_mat.get_shader_parameter("alpha")) == 1.0 and slime._pending_down == 0.0 and taken[0] == 1,
+		"DOWN: once it is up the target stands normally again - no invincibility, no blink")
+	# 不挑飞也不击倒的一下: 老样子, 硬直完就恢复, 中途不会倒地
+	slime.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
+	var lay_again := [false]
+	var up2 := await _until(func() -> bool:
+		lay_again[0] = lay_again[0] or slime.state == Entity.State.DOWN
+		return slime.state == Entity.State.IDLE, 40)
+	_check(slime.state != Entity.State.DOWN and up2 and not lay_again[0], "DOWN: a hit that neither launches nor fells never puts the target down - it just recovers from the stun")
+
+	# ---- 不挑飞、直接击倒(处刑): 当场躺下
+	var fell := SkillDB.attack(exec, 1)
+	slime.global_position = _at(main, Vector2(450, 416))
+	slime.knockback = Vector2.ZERO
+	await _step(2)
+	hp0 = slime.hp
+	slime.take_hit(player, Hitbox.new(player, fell))
+	_check(slime.hp == hp0 - _damage(player, slime, fell) and slime.state == Entity.State.DOWN and not slime.is_airborne()
+		and slime.anim.animation == "down" and slime.anim.frame == 0 and is_equal_approx(slime.hurt_timer, 1.2)
+		and slime.knockback.length() > 0.0 and slime.hitstop > 0.0,
+		"DOWN: a hit that fells without launching knocks the target down on the spot - the fall animation, its own down time, sliding with the knockback")
+	# 倒地的目标照样能被打: 不挑飞的一下只掉血、在地上滑, 还躺着; 倒计时照走
+	var n0: int = taken[0]
+	await _step(8)   # 顿帧过去
+	slime.global_position = _at(main, Vector2(450, 416))
+	var left := slime.hurt_timer
+	hp0 = slime.hp
+	slime.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
+	_check(slime.state == Entity.State.DOWN and slime.hp == hp0 - _damage(player, slime, player.basic_combo[0]) and taken[0] == n0 + 1
+		and slime.anim.animation == "down" and slime.knockback.length() > 0.0 and slime._flash_mat.get_shader_parameter("flash_color") == Color.WHITE,
+		"DOWN: a plain hit on a downed target still deals damage, flashes white, reports the hit and slides it along the ground - but it stays down")
+	await _step(8)   # 顿帧(4 帧)过去, 再走 4 帧
+	_check(slime.state == Entity.State.DOWN and slime.hurt_timer <= left and slime.hurt_timer > left - 0.15,
+		"DOWN: ...and the down timer keeps counting where it was (being hit does not restart it)  [%.2f -> %.2f]" % [left, slime.hurt_timer])
+	var long_down := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0, "down": 2.5})
+	var short_down := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0, "down": 0.3})
+	slime.take_hit(player, Hitbox.new(player, long_down))
+	var extended := is_equal_approx(slime.hurt_timer, 2.5) and slime.state == Entity.State.DOWN
+	slime.take_hit(player, Hitbox.new(player, short_down))
+	_check(extended and is_equal_approx(slime.hurt_timer, 2.5), "DOWN: a hit that fells for longer than the time left keeps the target down that long; one that fells for less does not shorten it")
+	# 挑飞的一下: 倒地的目标重新被挑起, 落地再倒地
+	slime.global_position = _at(main, Vector2(450, 416))
+	slime.knockback = Vector2.ZERO
+	await _step(2)
+	slime.take_hit(player, Hitbox.new(player, player.basic_combo[2]))
+	var picked_up := slime.state == Entity.State.HURT and slime.is_airborne() and slime.vz > 0.0 and is_equal_approx(slime._pending_down, 0.8)
+	lay = await _until(func() -> bool: return slime.state == Entity.State.DOWN, 90)
+	_check(picked_up and lay and slime.hurt_timer <= 0.8 and slime.hurt_timer > 0.6, "DOWN: a launching hit picks a downed target up again - it flies, lands and lies down for the full down time")
+	# 倒地的史莱姆只有十几像素高, 普攻第一段的判定框从离地 14 像素开始: 包围盒不缩, 真打出去照样打得中
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	await _step(2)
+	hp0 = slime.hp
+	var dealt0 := battle.hits_dealt
+	player.start_attack(player.basic_combo[0])
+	var lying_hit := await _until(func() -> bool: return slime.hp < hp0, 30)
+	_check(lying_hit and battle.hits_dealt == dealt0 + 1 and slime.state == Entity.State.DOWN, "DOWN: the player's real attack lands on a downed slime - its box is still tall enough to reach")
+	# 起身期间无敌: 判定框正好压在它身上也打不着(血不掉、不算命中、不发 hit_taken), 致命的一下也穿过去
+	n0 = taken[0]
+	hp0 = slime.hp
+	dealt0 = battle.hits_dealt
+	var soon := await _until(func() -> bool: return slime.state == Entity.State.DOWN and slime.hurt_timer <= 0.1, 90)   # 还有 6 帧起身
+	player.global_position = _at(main, Vector2(400, 416))
+	await _step(1)
+	player.start_attack(player.basic_combo[0])
+	var opening := await _until(func() -> bool: return slime.state == Entity.State.GET_UP, 20)
+	var open := await _until(func() -> bool: return not player.hitboxes.is_empty(), 20)
+	var ghost := slime.take_hit(player, Hitbox.new(player, _lethal_def()))
+	var safe := ghost == 0 and slime.hp == hp0 and not slime.is_dead() and slime.is_invincible()
+	var over := await _until(func() -> bool: return slime.state == Entity.State.IDLE, 60)
+	_check(soon and opening and open and safe and over and slime.hp == hp0 and battle.hits_dealt == dealt0 and taken[0] == n0,
+		"DOWN: while it gets up nothing hits it - an attack passing right through it deals no damage, is not counted and reports no hit, not even a killing blow")
+	hp0 = slime.hp
+	player.global_position = _at(main, Vector2(slime.global_position.x - 50.0, 416))
+	await _step(40)   # 等上一段普攻播完
+	player.start_attack(player.basic_combo[0])
+	var hit_again := await _until(func() -> bool: return slime.hp < hp0, 30)
+	_check(hit_again, "DOWN: once it is back on its feet it can be hit again")
+	up2 = await _until(func() -> bool: return slime.state == Entity.State.IDLE, 60)
+	# 浮空: 半空中又挨了一下不挑飞的, 落地照样倒地
+	_check(up2, "DOWN: setup - the slime is back on its feet")
+	slime.global_position = _at(main, Vector2(450, 416))
+	slime.knockback = Vector2.ZERO
+	await _step(2)
+	slime.take_hit(player, Hitbox.new(player, player.basic_combo[2]))
+	await _step(8)
+	var midair := slime.is_airborne() and slime.state == Entity.State.HURT
+	slime.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
+	var kept := midair and slime.is_airborne() and slime.state == Entity.State.HURT and is_equal_approx(slime._pending_down, 0.8)
+	lay = await _until(func() -> bool: return slime.state == Entity.State.DOWN, 90)
+	_check(kept and lay, "DOWN: a plain hit on a target that is already flying does not cancel the knockdown - it still lands and lies down")
+	# 霸体不会被击倒, 击倒的一下也不行
+	var boss := _spawn_monster(main, "ogre_boss", Vector2(1000, 560))
+	boss.take_hit(player, Hitbox.new(player, player.basic_combo[2]))
+	boss.take_hit(player, Hitbox.new(player, fell))
+	var boss_hp := boss.hp
+	boss.take_hit(player, Hitbox.new(player, player.basic_combo[2]))
+	boss.take_hit(player, Hitbox.new(player, fell))
+	_check(boss.hp < boss_hp and boss.state != Entity.State.DOWN and not boss.is_airborne() and boss._pending_down == 0.0 and boss.hitstop == 0.0,
+		"DOWN: super armor cannot be knocked down, not by a felling hit either")
+	await _step(80)   # 等 Boss 的顿帧过去
+
+	# ---- 人物: 跳在半空挨了一下击倒的, 落地之后才倒
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	await _step(2)
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(3)
+	var sweep := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.3, "knockback": 100, "down": 0.5})
+	player.take_hit(slime, Hitbox.new(slime, sweep))
+	var swept := player.state == Entity.State.HURT and player.is_airborne() and is_equal_approx(player._pending_down, 0.5)
+	var p_lay := await _until(func() -> bool: return player.state == Entity.State.DOWN, 120)
+	_check(swept and p_lay and is_equal_approx(player.hurt_timer, 0.5) and player.anim.animation == "down", "PLAYER DOWN: felled while still in the air (from a jump), the player goes down after landing")
+	var p_up := await _until(func() -> bool: return player.state == Entity.State.IDLE, 90)
+	# ---- 人物被食人魔打倒: 倒地 / 起身里动不了手, 按键不留到起来之后; 起身无敌; HUD 写着
+	_check(p_up, "PLAYER DOWN: setup - the player is up again")
+	var book := player.skills
+	book.learn("rising_slash", 30)
+	book.set_slot(0, "rising_slash")
+	var ogre := _spawn_monster(main, "ogre", Vector2(1000, 560))
+	ogre.max_hp = 3000
+	ogre.hp = 3000
+	await _step(2)
+	player.global_position = _at(main, Vector2(400, 416))
+	player.facing = 1
+	ogre.global_position = _at(main, Vector2(480, 416))
+	ogre.facing = -1
+	await _step(2)
+	var php := player.hp
+	var pdmg := _damage(ogre, player, ogre.attack)
+	ogre.start_attack(ogre.attack)                     # 食人魔的棒子: 挑飞, 没写 down -> 默认 0.8 秒
+	var hit_player := await _until(func() -> bool: return player.is_airborne(), 40)
+	p_lay = await _until(func() -> bool: return player.state == Entity.State.DOWN, 90)
+	_check(hit_player and player.hp == php - pdmg and p_lay and player.anim.animation == "down" and player.is_disabled()
+		and player.hurt_timer <= 0.8 and player.hurt_timer > 0.6, "PLAYER DOWN: the ogre's launching smash sends the player flying and then lying for the default down time")
+	var px := player.global_position
+	await _tap("attack")
+	await _tap("jump")
+	await _press("skill_1")
+	Input.action_press("move_right")
+	await _step(5)
+	Input.action_release("move_right")
+	_check(player.state == Entity.State.DOWN and player._combo_step == -1 and not player._attack_queued and player._queued_skill == null
+		and not player.is_airborne() and player.global_position.distance_to(px) < 0.01,
+		"PLAYER DOWN: while down the player cannot attack, jump, cast or move - and the presses are not saved for later")
+	_check(not player.try_cast(0) and not player.start_attack(player.basic_combo[0]) and player.state == Entity.State.DOWN,
+		"PLAYER DOWN: try_cast() / start_attack() refuse while down as well")
+	_check(_hud_label(main, "height") == "Height above ground   0 px (downed)", "PLAYER DOWN: the status panel says the player is down  [%s]" % _hud_label(main, "height"))
+	var p_rise := await _until(func() -> bool: return player.state == Entity.State.GET_UP, 90)
+	await _step(3)
+	ghost = player.take_hit(ogre, Hitbox.new(ogre, _lethal_def()))
+	_check(p_rise and player.is_invincible() and ghost == 0 and not player.is_dead() and float(player._flash_mat.get_shader_parameter("alpha")) < 1.0
+		and _hud_label(main, "height") == "Height above ground   0 px (getting up · invincible)",
+		"PLAYER DOWN: getting up is invincible - the player blinks, the panel says so, a killing blow does nothing")
+	p_up = await _until(func() -> bool: return player.state == Entity.State.IDLE, 60)
+	await _step(1)
+	_check(p_up and player.anim.animation == "idle" and not player._attack_queued and float(player._flash_mat.get_shader_parameter("alpha")) == 1.0
+		and _hud_label(main, "height").ends_with("(grounded)"), "PLAYER DOWN: back on the feet the player stands normally, and nothing pressed while down comes out by itself")
+	await _tap("attack")
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack", "PLAYER DOWN: ...and the next press attacks as usual")
+	await _step(30)
+	# 普攻打到一半被打倒: 连击归零; 起来之后再按从第一段打起(人物被棒子打退到了左边, 先摆回食人魔面前)
+	player.global_position = _at(main, Vector2(420, 416))
+	player.facing = 1
+	ogre.global_position = _at(main, Vector2(480, 416))
+	ogre.facing = -1
+	await _step(2)
+	await _tap("attack")
+	ogre.start_attack(ogre.attack)
+	var combo_broken := await _until(func() -> bool: return player.state == Entity.State.HURT, 40)
+	await _step(1)
+	_check(combo_broken and player._combo_step == -1 and player._segments.is_empty(), "PLAYER DOWN: being knocked down mid-combo resets the chain")
+	p_up = await _until(func() -> bool: return player.state == Entity.State.IDLE, 150)
+	await _step(1)
+	await _tap("attack")
+	_check(p_up and player._combo_step == 0 and player.anim.animation == "attack", "PLAYER DOWN: after getting up the next press starts the combo over from hit 1")
+	await _step(30)
+	# 倒地里被打死照样死; 重生把倒地的记录清掉
+	var low := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.3, "knockback": 0.0, "down": 5.0})
+	player.take_hit(ogre, Hitbox.new(ogre, low))
+	var down_long := player.state == Entity.State.DOWN and player._down_height > 0.0
+	player.hp = 1
+	player.take_hit(ogre, Hitbox.new(ogre, low))
+	var died_down := player.is_dead() and player.anim.animation == "dead" and player._pending_down == 0.0
+	player.reset(player.global_position)
+	await _step(1)
+	_check(down_long and died_down and not player.is_dead() and player.state == Entity.State.IDLE and player._down_height == 0.0 and not player.is_invincible()
+		and float(player._flash_mat.get_shader_parameter("alpha")) == 1.0 and player.bounds.size.y > 80.0,
+		"PLAYER DOWN: a hit that runs the HP out while down still kills; resetting while downed clears the knockdown - standing, opaque, the normal box")
+	# 换了语言, 面板跟着换
+	I18n.set_locale("zh_CN")
+	player.take_hit(ogre, Hitbox.new(ogre, sweep))
+	await _step(2)
+	var zh_down := _hud_label(main, "height")
+	var zh_rise := await _until(func() -> bool: return player.state == Entity.State.GET_UP, 90)
+	await _step(2)
+	var zh_up := _hud_label(main, "height")
+	I18n.set_locale("en")
+	_check(zh_down == "离地高度   0 px (倒地)" and zh_rise and zh_up == "离地高度   0 px (起身中 · 无敌)", "PLAYER DOWN: the panel follows the language  [%s / %s]" % [zh_down, zh_up])
+	# 怪被打倒: 躺着的时候不动, 起来之后接着追
+	var chasing := _spawn_monster(main, "ogre", Vector2(470, 416))
+	chasing.max_hp = 3000
+	chasing.hp = 3000
+	chasing.take_hit(player, Hitbox.new(player, player.basic_combo[2]))
+	var m_lay := await _until(func() -> bool: return chasing.state == Entity.State.DOWN, 90)
+	chasing.ai_enabled = true
+	var cx := chasing.global_position
+	await _step(6)
+	var still := chasing.state == Entity.State.DOWN and chasing.velocity == Vector2.ZERO and chasing.global_position.distance_to(cx) < 0.01
+	var resumes := await _until(func() -> bool: return chasing.state == Entity.State.MOVE or chasing.state == Entity.State.ATTACK, 150)
+	_check(m_lay and still and resumes, "MONSTER DOWN: a downed monster does not act; once it is up it goes back to chasing")
+	await _drop(main)
+
+	# ---- 界面: 技能提示框里的"击倒"
+	main = await _spawn()
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	var center := func(view: Control) -> Vector2:
+		return view.get_global_rect().get_center()
+	await _mouse_move(center.call(skills_ui.tree_slot("rising_slash")))
+	var rows := _tooltip_rows(skills_ui)
+	var launch_row: String = rows.get("Knockdown", "<no row>")
+	await _mouse_move(center.call(skills_ui.tree_slot("execution")))
+	rows = _tooltip_rows(skills_ui)
+	var fell_row: String = rows.get("Knockdown", "<no row>")
+	await _mouse_move(center.call(skills_ui.tree_slot("triple_slash")))
+	rows = _tooltip_rows(skills_ui)
+	_check(launch_row == "Launches" and fell_row == "Knocks down" and not rows.has("Knockdown"),
+		"DOWN UI: a launching skill's tooltip says so, a felling skill's too; one that does neither gets no knockdown row  [%s / %s]" % [launch_row, fell_row])
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	await _mouse_move(center.call(skills_ui.tree_slot("rising_slash")))
+	rows = _tooltip_rows(skills_ui)
+	var zh_launch: String = rows.get("击倒", "<no row>")
+	await _mouse_move(center.call(skills_ui.tree_slot("execution")))
+	rows = _tooltip_rows(skills_ui)
+	_check(zh_launch == "击飞" and rows.get("击倒", "<no row>") == "放倒", "DOWN UI: the row follows the language")
 	I18n.set_locale("en")
 	await _step(2)
 	await _drop(main)
