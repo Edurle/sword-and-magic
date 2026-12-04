@@ -32,6 +32,7 @@ OFF,关
 "Room  (%d, %d)      seed  %d","房间  (%d, %d)      种子  %d"
 Explored  %d / %d,已探索  %d / %d
 Monsters  %d      doors  %s,怪物  %d      门  %s
+Points  %d / %d,怪物值  %d / %d
 OPEN,开
 LOCKED,锁
 Hit rule:   SAME Y-LANE   AND   sprite bbox overlap,命中规则:   同一个纵深格   且   精灵包围盒相交

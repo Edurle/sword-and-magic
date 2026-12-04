@@ -13,11 +13,15 @@ extends Node2D
 ##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
 ##   - 障碍每块纵深 <= 56, 每个单元最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
 ##   - 怪物按地牢的配置来(GameData.DungeonDef), 刷几只按怪物值算: 房间的怪物值 = 每个单元的怪物值 x 房间的单元数,
-##     从这个房间允许的怪里循环随机取、每次一只, 直到放不下(所以房间越大怪越多, 怪越强只数越少);
-##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房取 elites(没配的地牢按普通房间刷);
-##     Boss 房 = Boss + 用剩下的怪物值取的 boss_minions; 奇遇房不刷怪(里面放什么事件以后再做)。
-##     哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物。
-##     怪物的身份(Monster.rank)在这里定: Boss 房排最前面的是 Boss, 精英房里刷出来的都是精英, 决定头顶的名字 / 血条和 HUD 的大血条
+##     从这个房间允许的怪里按权重取、每次一只, 直到放不下或者都到了上限(所以房间越大怪越多, 怪越强只数越少);
+##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房 = 固定几只精英(elites 里抽, 不看怪物值)
+##     + 照普通房间取的小怪(没配 elites 的地牢按普通房间刷); Boss 房 = Boss + 用剩下的怪物值取的 boss_minions;
+##     奇遇房不刷怪(里面放什么事件以后再做)。哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物。
+##     怪物的身份(Monster.rank)在这里定: Boss 房排最前面的是 Boss, 精英房里排在前面的那几只是精英,
+##     决定头顶的名字 / 血条和 HUD 的大血条。这个房间用了多少怪物值记在 points_used(HUD 上显示)
+##   - 大房间(两个单元以上的)里怪按单元分堆站(和 DNF 的大房间一样, 怪成堆、堆和堆之间是空的): 一个单元一堆,
+##     怪按取出来的顺序轮流分给各堆, 站在自己那一堆里; 一个单元的房间不分堆, 整个房间均匀散开。
+##     远程怪(怪物表的 keep_distance)站在堆的后半边(靠后墙), 而且不刷在门边上
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
 
@@ -35,6 +39,12 @@ const MAX_BLOCK_DEPTH := 56.0
 const SPAWN_CLEARANCES := [170.0, 150.0, 120.0, 0.0]
 ## 怪物出生点之间至少隔多远。落点距离的每一档里再按顺序放宽(最后一档 0 = 可以挨着)
 const SPAWN_GAPS := [64.0, 48.0, 0.0]
+## 出生点离地面的左右 / 前后边缘至少留多少
+const SPAWN_MARGIN := Vector2(60.0, 24.0)
+## 一堆怪站的范围: 堆心周围这么大(半宽 x 半高)。两个单元以上的房间一个单元一堆, 见 _make_packs
+const PACK_SPREAD := Vector2(170.0, 70.0)
+## 堆心在它那个单元里试几个位置, 挑离门落点最远、不压障碍的
+const PACK_TRIES := 16
 ## 怪物每高一级, 生命 / 攻击各加多少(等级 = DungeonDef.level + 难度加的几级)
 const HP_PER_LEVEL := 0.25
 const DAMAGE_PER_LEVEL := 0.15
@@ -55,6 +65,12 @@ var monsters: Array[Monster] = []
 var def: GameData.DungeonDef = null
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
 var had_monsters := false
+## 刷怪的时候用了多少怪物值(房间里每只怪的 MonsterDef.cost 之和, 精英和 Boss 也算)。HUD 上显示; 没刷过是 0
+var points_used := 0
+## 怪物的堆(房间局部坐标, 能站人的范围里的一块块): 两个单元以上的房间一个单元一堆, 一个单元的房间是空的。见 _make_packs
+var packs: Array[Rect2] = []
+## monsters 里的每只怪分给了第几堆(packs 的下标; -1 = 没有堆), 和 monsters 一一对应
+var pack_of: Array[int] = []
 ## 房间中央(世界坐标)
 var center := Vector2.ZERO
 
@@ -151,38 +167,61 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		world.add_child(ob)
 		blocks.append(fp)
 
-	# 怪物: 按地牢的配置取这个房间的组成, 刷几只看房间的怪物值。普通房 / 精英房看离起点房多深, Boss 房是 Boss + 跟班。
-	# 没有地牢定义就不刷
+	# 怪物: 按地牢的配置取这个房间的组成, 刷几只看房间的怪物值。普通房 / 精英房的小怪看离起点房多深;
+	# 精英房 = 固定几只精英(排在最前面, 不看怪物值)+ 小怪; Boss 房是 Boss + 跟班。没有地牢定义就不刷
 	var lineup: Array[String] = []
+	var lead := 0   # lineup 里排在前面的几只是精英
 	if def != null:
 		if cell == layout.boss_cell:
 			lineup = def.roll_boss_room(units(), rng)
 		elif plan != null and plan.kind == RoomDef.Kind.ELITE:
-			lineup = def.roll_elite_room(layout.depth_of(cell), units(), rng)
+			lineup = def.roll_elites(rng)
+			lead = lineup.size()
+			lineup.append_array(def.roll_room(layout.depth_of(cell), units(), rng))
 		else:
 			lineup = def.roll_room(layout.depth_of(cell), units(), rng)
 
-	# 身份(Monster.rank): Boss 房里排最前面的那只是 Boss; 精英房里刷出来的都是精英(地牢没配 elites 时精英房按普通房间刷,
-	# 那些就是普通怪); 其它是普通怪
-	var elite_room := def != null and plan != null and plan.kind == RoomDef.Kind.ELITE and not def.elites.is_empty()
-	var placed: Array[Vector2] = []
+	# 身份(Monster.rank): Boss 房里排最前面的那只是 Boss; 精英房里排在前面的 lead 只是精英(地牢没配 elites 时一只都抽不出来,
+	# 精英房按普通房间刷, 那些都是普通怪); 其它是普通怪
+	var spawned: Array[Monster] = []
 	for i in lineup.size():
 		var m := MonsterDB.spawn(lineup[i])
 		if m == null:
 			continue   # 配置校验过, 走不到这里; 真走到了就少刷一只, 不卡住游戏
 		if cell == layout.boss_cell and i == 0 and lineup[0] == def.boss:
 			m.rank = Monster.Rank.BOSS
-		elif elite_room:
+		elif i < lead:
 			m.rank = Monster.Rank.ELITE
 		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
 		_scale_monster(m)
-		m.position = _pick_point(rng, r, m.footprint, blocks, entries, placed)
+		points_used += m.def.cost
+		spawned.append(m)
+
+	# 摆位置。两个单元以上的房间按单元分堆: 怪按取出来的顺序轮流分给各堆(从随机的一堆开始, 每堆的只数相差不超过 1)。
+	# 远程怪站在自己那一堆的后半边、不刷在门边上(见 _pick_point)
+	var inner := r.grow_individual(-SPAWN_MARGIN.x, -SPAWN_MARGIN.y, -SPAWN_MARGIN.x, -SPAWN_MARGIN.y)
+	packs = _make_packs(rng, inner, blocks, entries)
+	var first := rng.randi_range(0, packs.size() - 1) if not packs.is_empty() else 0
+	monsters.append_array(spawned)
+	pack_of.resize(spawned.size())
+	pack_of.fill(-1)
+	var placed: Array[Vector2] = []
+	for i in spawned.size():
+		var m := spawned[i]
+		var home := Rect2()
+		if not packs.is_empty():
+			pack_of[i] = (first + i) % packs.size()
+			home = packs[pack_of[i]]
+		m.position = _pick_point(rng, inner, m.footprint, blocks, entries, placed, home, m.keep_distance > 0.0)
 		m.arena = arena
 		world.add_child(m)
-		monsters.append(m)
 		placed.append(m.position)
 	had_monsters = not monsters.is_empty()
+
+## 这个房间的怪物值(每个单元的地牢 monster_budget x 单元数; 没有地牢定义是 0)
+func points_budget() -> int:
+	return def.budget(units()) if def != null else 0
 
 ## 按这个地牢的难度加强怪物: 先按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL), 再乘难度给的倍率。
 ## 两个倍率乘在一起之后才取整。普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表)。
@@ -235,26 +274,90 @@ func _pick_rect(rng: RandomNumberGenerator, r: Rect2, sz: Vector2, keep_out: Arr
 			return fp
 	return Rect2()
 
-## 怪物出生点(脚底位置, 房间局部坐标): 不压障碍, 离每个门的进出落点和别的怪物都有距离。
+## 怪物出生点(脚底位置, 房间局部坐标): 不压障碍, 离每个门的进出落点和别的怪物都有距离。inner = 地面上能站人的范围,
+## home = 它那一堆的范围(空矩形 = 没有堆, 用整个范围)。
 ## 房间里的怪多到找不到这样的点时(房间的怪物值大)一步步放宽: 每一档落点距离里先放宽怪物之间的距离, 再放宽离落点的距离,
-## 始终不压障碍; 都不行就站在房间中央
-func _pick_point(rng: RandomNumberGenerator, r: Rect2, foot: Vector2, blocks: Array[Rect2], entries: Array[Vector2], placed: Array[Vector2]) -> Vector2:
-	for clearance in SPAWN_CLEARANCES:
-		for gap in SPAWN_GAPS:
-			for attempt in 80:
-				var p := Vector2(rng.randf_range(r.position.x + 60.0, r.end.x - 60.0), rng.randf_range(r.position.y + 24.0, r.end.y - 24.0))
-				if _free_of_blocks(p, foot, blocks) and _far_from(p, entries, clearance) and _far_from(p, placed, gap):
-					return p
-	return r.get_center()
+## 始终不压障碍。先在自己那一堆里找(远程怪先在堆的后半边找, 靠后墙), 一堆里怎么放宽都不行再在整个范围里找; 都不行就站在房间中央。
+## 远程怪(ranged)不刷在门边上: 不给它们放宽到"不管离门多近"的那一档, 三档都不行(离门 120 px 以外站不了人)就挑一个离门落点最远的点
+func _pick_point(rng: RandomNumberGenerator, inner: Rect2, foot: Vector2, blocks: Array[Rect2], entries: Array[Vector2], placed: Array[Vector2], home := Rect2(), ranged := false) -> Vector2:
+	var near := home if home != Rect2() else inner
+	var areas: Array[Rect2] = []
+	if ranged:
+		areas.append(_back_half(near))
+	areas.append(near)
+	if near != inner:
+		areas.append(inner)
+	var clearances: Array = SPAWN_CLEARANCES.slice(0, SPAWN_CLEARANCES.size() - 1) if ranged else SPAWN_CLEARANCES
+	for area in areas:
+		for clearance in clearances:
+			for gap in SPAWN_GAPS:
+				for attempt in 80:
+					var p := Vector2(rng.randf_range(area.position.x, area.end.x), rng.randf_range(area.position.y, area.end.y))
+					if _free_of_blocks(p, foot, blocks) and _far_from(p, entries, clearance) and _far_from(p, placed, gap):
+						return p
+	if ranged:
+		return _farthest(rng, inner, foot, blocks, entries)
+	return inner.get_center()
 
-func _free_of_blocks(p: Vector2, foot: Vector2, blocks: Array[Rect2]) -> bool:
+## 能站人的范围里离门的进出落点最远的一个点(不压障碍; 一个都找不到 = 范围里全是障碍, 站正中)
+static func _farthest(rng: RandomNumberGenerator, inner: Rect2, foot: Vector2, blocks: Array[Rect2], entries: Array[Vector2]) -> Vector2:
+	var best := inner.get_center()
+	var best_d := -1.0
+	for attempt in 80:
+		var p := Vector2(rng.randf_range(inner.position.x, inner.end.x), rng.randf_range(inner.position.y, inner.end.y))
+		if _free_of_blocks(p, foot, blocks):
+			var d := _nearest(p, entries)
+			if d > best_d:
+				best_d = d
+				best = p
+	return best
+
+## 一块地面的后半边(靠后墙的一半, y 小)
+static func _back_half(area: Rect2) -> Rect2:
+	return Rect2(area.position, Vector2(area.size.x, area.size.y * 0.5))
+
+## 怪物的堆(房间局部坐标): 一个单元一堆, 一堆是堆心周围 PACK_SPREAD 的一块(半宽 x 半高), 整堆都在自己那个单元里、
+## 在能站人的范围 inner 里。堆心试 PACK_TRIES 个位置: 挑离门的进出落点最远的(堆离门远了, 堆里的怪也就不在门边上),
+## 压着障碍的排在后面。一个单元的房间不分堆(返回空的)
+func _make_packs(rng: RandomNumberGenerator, inner: Rect2, blocks: Array[Rect2], entries: Array[Vector2]) -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	if units() <= 1:
+		return result
+	for uy in plan.size.y:
+		for ux in plan.size.x:
+			# 这个单元里能放堆心的范围: 单元和 inner 的公共部分, 再往里收半个堆
+			var core := Rect2(Vector2(ux, uy) * UNIT, UNIT).intersection(inner) \
+				.grow_individual(-PACK_SPREAD.x, -PACK_SPREAD.y, -PACK_SPREAD.x, -PACK_SPREAD.y)
+			var best := Rect2()
+			var best_score := -INF
+			for attempt in PACK_TRIES:
+				var c := Vector2(rng.randf_range(core.position.x, core.end.x), rng.randf_range(core.position.y, core.end.y))
+				var area := Rect2(c - PACK_SPREAD, PACK_SPREAD * 2.0)
+				var score := _nearest(c, entries)
+				for b in blocks:
+					if area.grow(12.0).intersects(b):
+						score -= 100000.0
+				if score > best_score:
+					best_score = score
+					best = area
+			result.append(best)
+	return result
+
+## p 离 others 里最近的一个多远(没有别的点时算很远)
+static func _nearest(p: Vector2, others: Array[Vector2]) -> float:
+	var best := 10000.0
+	for o in others:
+		best = minf(best, p.distance_to(o))
+	return best
+
+static func _free_of_blocks(p: Vector2, foot: Vector2, blocks: Array[Rect2]) -> bool:
 	var area := Rect2(p - foot * 0.5, foot).grow(12.0)
 	for b in blocks:
 		if area.intersects(b):
 			return false
 	return true
 
-func _far_from(p: Vector2, others: Array[Vector2], distance: float) -> bool:
+static func _far_from(p: Vector2, others: Array[Vector2], distance: float) -> bool:
 	for o in others:
 		if p.distance_to(o) < distance:
 			return false

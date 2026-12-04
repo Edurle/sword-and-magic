@@ -6,6 +6,7 @@ extends Node
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
 ## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
 ## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
+## + 刷怪的进阶(权重 / 一个房间里的上限、精英房 = 固定几只精英 + 小怪、写坏的配置和放不下的刷怪表、大房间按单元分堆、远程怪的站位、HUD 上的怪物值)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -45,11 +46,14 @@ func _release_all() -> void:
 		Input.action_release(action)
 
 # ---------------------------------------------------------------- 场景辅助
-## 地牢允许的一种怪: id 这种怪从 from 这么深(0 ~ 1)开始出。刷几只不在这里: 按房间的怪物值和怪物表里的 cost 算
-func _allow(id: String, from := 0.0) -> GameData.SpawnDef:
+## 地牢允许的一种怪: id 这种怪从 from 这么深(0 ~ 1)开始出, 抽签的权重是 weight, 一个房间里最多 room_max 只(0 = 不限)。
+## 刷几只不在这里: 按房间的怪物值和怪物表里的 cost 算
+func _allow(id: String, from := 0.0, weight := 1.0, room_max := 0) -> GameData.SpawnDef:
 	var s := GameData.SpawnDef.new()
 	s.id = id
 	s.from = from
+	s.weight = weight
+	s.room_max = room_max
 	return s
 
 ## 一份怪物组成(怪物 id 的列表)一共占了多少怪物值(怪物表里的 cost 之和)
@@ -970,7 +974,10 @@ func _run() -> void:
 	print("=== monsters: the monster table, which monsters a dungeon spawns, what the rooms really contain ===")
 	await _test_monsters_config()
 	await _test_monster_spawns()
+	await _test_spawn_rules()
+	await _test_spawn_config()
 	await _test_monster_rooms()
+	await _test_spawn_layout()
 	print("=== items: config, inventory rules, gear and consumables, the inventory UI ===")
 	await _test_items_config()
 	await _test_inventory()
@@ -1723,15 +1730,17 @@ func _test_room_sizes() -> void:
 		obstacle_ok = obstacle_ok and _obstacles_in(r).size() <= Room.MAX_OBSTACLES * r.units()
 		match room_def.kind:
 			RoomDef.Kind.ELITE:
-				# 精英房只允许食人魔(怪物值 50): 每个单元 100, 正好是 2 x 单元数 只
-				var elite_ids := _ids_of(r)
-				elite_ok = _hud_label(main, "kind").ends_with("      ELITE") and elite_ids.size() == 2 * r.units() \
-					and elite_ids.all(func(id: String) -> bool: return id == "ogre") and r.arena.doors_locked and _content_is_valid(r)
+				# 精英房 = 固定 1 只精英(elite_count 不写 1; 这里的精英是食人魔, 排在最前面、是精英身份)+ 照普通房间取的小怪(普通身份)。
+				# HUD 上"用了的怪物值"比房间的怪物值多出精英的那 50
+				var lead_ok := r.monsters.size() >= 2 and r.monsters[0].rank == Monster.Rank.ELITE and r.monsters[0].def.id == "ogre" \
+					and r.monsters.slice(1).all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL) and r.arena.doors_locked and _content_is_valid(r) \
+					and r.points_used == 50 + _cost_of(_ids_of(r).slice(1)) and _hud_label(main, "points") == "Points  %d / %d" % [r.points_used, r.points_budget()]
+				elite_ok = lead_ok and _hud_label(main, "kind").ends_with("      ELITE")
 			RoomDef.Kind.EVENT:
 				event_ok = _hud_label(main, "kind").ends_with("      EVENT") and r.plan.size == Vector2i.ONE and r.monsters.is_empty() and _obstacles_in(r).is_empty() \
 					and not r.arena.doors_locked and not r.had_monsters and d.cleared.has(c)
 	_check(kinds.size() == 5, "ROOM KINDS: a generated dungeon has all five kinds of room (start, boss, elite, event, normal)")
-	_check(elite_ok, "ROOM KINDS: an elite room draws its elite spawns by monster points (two ogres per unit) behind locked doors, and the HUD names it ELITE")
+	_check(elite_ok, "ROOM KINDS: an elite room leads with its fixed elite (one ogre) and fills up with normal monsters, behind locked doors; the HUD names it ELITE and shows the points spent (the elite's on top of the room's)")
 	_check(event_ok, "ROOM KINDS: an event room is 1 x 1, holds no monsters or obstacles, its doors are open from the start, and the HUD names it EVENT")
 	_check(obstacle_ok, "ROOM SIZE: no room holds more obstacles than MAX_OBSTACLES per unit")
 	await _drop(main)
@@ -2778,16 +2787,19 @@ func _test_monster_spawns() -> void:
 	small.boss = ""
 	_check(only_boss == ["ogre_boss"] and small.roll_boss_room(2, rng).size() == 10 and _cost_of(small.roll_boss_room(2, rng)) == 200,
 		"SPAWN RULE: a boss dearer than its room comes alone; without a boss the minions use the whole room")
-	# 精英房: 配了 elites 按它取(和普通房间一样看深度和怪物值); 没配的地牢按普通房间刷。奇遇房: 不刷怪
+	# 精英房 = 固定几只精英 + 照普通房间取的小怪(def 现在配了 elites = 食人魔 from 0.5 / 史莱姆, 不写 elite_count = 1 只):
+	# 那 1 只从 elites 里抽, 不看深度和怪物值; 后面是普通房间的那一份(近处 5 只史莱姆, 深处取到放不下)。奇遇房: 不刷怪
 	def.elites = [_allow("ogre", 0.5), _allow("slime")]
-	var elite_near := def.roll_elite_room(0.49, 1, rng)
-	var elite_deep := def.roll_elite_room(0.5, 1, rng)
-	_check(elite_near.size() == 5 and elite_near.all(is_slime) and elite_deep.all(is_allowed) and _cost_of(elite_deep) <= 100 and 100 - _cost_of(elite_deep) < 20 and def.roll_event_room(rng).is_empty(),
-		"SPAWN RULE: an elite room draws from its own spawns by depth and points; an event room draws nothing  %s / %s" % [str(elite_near), str(elite_deep)])
+	var is_elite := func(id: String) -> bool: return id == "ogre" or id == "slime"
+	var elite_near := _elite_room(def, 0.49, 1, rng)
+	var elite_deep := _elite_room(def, 0.5, 1, rng)
+	_check(elite_near.size() == 6 and is_elite.call(elite_near[0]) and elite_near.slice(1) == ["slime", "slime", "slime", "slime", "slime"]
+		and is_elite.call(elite_deep[0]) and elite_deep.slice(1).all(is_allowed) and _cost_of(elite_deep.slice(1)) <= 100 and 100 - _cost_of(elite_deep.slice(1)) < 20 and def.roll_event_room(rng).is_empty(),
+		"SPAWN RULE: an elite room is its fixed elite plus a normal room's draw (the minions follow depth and points); an event room draws nothing  %s / %s" % [str(elite_near), str(elite_deep)])
 	var fixed := GameData.DungeonDef.new("f", "F", 1, 1)
 	fixed.monsters = [_allow("slime")]
 	fixed.elites = []
-	_check(fixed.roll_elite_room(1.0, 2, rng).size() == 10 and fixed.elite_rooms == 0 and fixed.event_rooms == 0 and fixed.roll_boss_room(6, rng).is_empty(),
+	_check(_elite_room(fixed, 1.0, 2, rng).size() == 10 and fixed.elite_rooms == 0 and fixed.event_rooms == 0 and fixed.roll_boss_room(6, rng).is_empty(),
 		"SPAWN RULE: a dungeon without elite spawns draws its elite rooms like normal rooms; the room counts default to 0; no boss / minions = an empty boss room")
 	# 怪物表里没有的怪不会被取到(配置校验会报出来; 万一漏到这里也不卡住)
 	var stray := GameData.DungeonDef.new("s", "S", 1, 1)
@@ -2843,6 +2855,226 @@ func _test_monster_spawns() -> void:
 	WorldDB.ensure_loaded()
 	_check(WorldDB.errors.is_empty() and WorldDB.dungeon("forest_trail") != null and not WorldDB.dungeon("forest_trail").monsters.is_empty()
 		and WorldDB.dungeon("forest_trail").monster_budget == 100, "SPAWN VALIDATION: the real config loads again after the broken one (100 points per unit unless a dungeon says otherwise)")
+
+# ---------------------------------------------------------------- 抽怪的规则(纯数据)
+## 地牢允许的怪各带权重(weight)和一个房间里的上限(max); 精英房 = 固定几只精英(elite_count, 一个数或范围; 精英按权重抽、不看怪物值和深度)
+## + 照普通房间取的小怪。规则都在 GameData.DungeonDef 里, 这里按怪物表里的怪物值算(史莱姆 20、食人魔 50 ...)
+func _test_spawn_rules() -> void:
+	WorldDB.ensure_loaded()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	# 权重: 一个房间第一次抽中谁只看权重(深度 1.0 时史莱姆 20 / 食人魔 50 都放得下 100)。
+	# 不写权重 = 等概率; 3 : 1 = 四分之三; 同一种怪写两遍 = 两个候选 = 三分之二。各 400 次, 留了 4 个标准差以上
+	var first_slime := func(def: GameData.DungeonDef) -> int:
+		var n := 0
+		for i in 400:
+			if def.roll_room(1.0, 1, rng)[0] == "slime":
+				n += 1
+		return n
+	var even := GameData.DungeonDef.new("even", "Even", 1, 1)
+	even.monsters = [_allow("slime"), _allow("ogre", 0.5)]
+	var heavy := GameData.DungeonDef.new("heavy", "Heavy", 1, 1)
+	heavy.monsters = [_allow("slime", 0.0, 3.0), _allow("ogre", 0.5)]
+	var twice := GameData.DungeonDef.new("twice", "Twice", 1, 1)
+	twice.monsters = [_allow("slime"), _allow("slime"), _allow("ogre", 0.5)]
+	var n_even: int = first_slime.call(even)
+	var n_heavy: int = first_slime.call(heavy)
+	var n_twice: int = first_slime.call(twice)
+	_check(absi(n_even - 200) <= 45 and absi(n_heavy - 300) <= 40 and absi(n_twice - 267) <= 45,
+		"SPAWN WEIGHT: the first draw of a room follows the weights - equal by default (%d of 400), 3 : 1 draws the heavy kind three times as often (%d), a kind listed twice twice as often (%d)" % [n_even, n_heavy, n_twice])
+
+	# 上限: 食人魔一个房间最多 1 只(上限不是保底: 抽不到就一只都没有, 5 只史莱姆), 抽到了其余的怪物值用史莱姆填到放不下
+	# (50 + 20 + 20 = 90, 剩 10 放不下); 200 个房间里只有这两种样子, 两种都出现过
+	var capped := GameData.DungeonDef.new("capped", "Capped", 1, 1)
+	capped.monsters = [_allow("slime"), _allow("ogre", 0.0, 1.0, 1)]
+	var capped_ok := true
+	var with_ogre := 0
+	for i in 200:
+		var lineup := capped.roll_room(1.0, 1, rng)
+		var ogres := lineup.count("ogre")
+		with_ogre += 1 if ogres == 1 else 0
+		capped_ok = capped_ok and ((ogres == 0 and lineup.count("slime") == 5) or (ogres == 1 and lineup.count("slime") == 2))
+	# 只有史莱姆、一个房间最多 2 只: 怪物值还放得下也不出(取完了 = 每种都放不下或者都到了上限), 大房间也一样
+	var few := GameData.DungeonDef.new("few", "Few", 1, 1)
+	few.monsters = [_allow("slime", 0.0, 1.0, 2)]
+	# 上限按怪物 id 数: 同一种怪写了两条、都写 2, 一个房间一共还是 2 只; 只有一条写了上限, 另一条照出(到不了上限)
+	var both := GameData.DungeonDef.new("both", "Both", 1, 1)
+	both.monsters = [_allow("slime", 0.0, 1.0, 2), _allow("slime", 0.0, 1.0, 2)]
+	var one := GameData.DungeonDef.new("one", "One", 1, 1)
+	one.monsters = [_allow("slime", 0.0, 1.0, 2), _allow("slime")]
+	# 上限比怪物值放得下的还大: 还是怪物值说了算(100 放得下 2 只食人魔)
+	var plenty := GameData.DungeonDef.new("plenty", "Plenty", 1, 1)
+	plenty.monsters = [_allow("ogre", 0.0, 1.0, 9)]
+	_check(capped_ok and with_ogre > 50 and few.roll_room(1.0, 1, rng).size() == 2 and few.roll_room(1.0, 4, rng).size() == 2
+		and both.roll_room(1.0, 1, rng).size() == 2 and one.roll_room(1.0, 1, rng).size() == 5 and plenty.roll_room(1.0, 1, rng).size() == 2,
+		"SPAWN CAP: max limits a kind per room - at most one ogre (%d rooms of 200 had him; a cap is no guarantee), the points left go to the others; a kind alone stops at its cap with points to spare (two in a one-unit room, and in a four-unit one); the cap counts the kind (two capped entries still give two); an uncapped twin entry keeps spawning; a cap above what the points allow changes nothing" % with_ogre)
+	# 跟班也看上限(Boss 房 3 x 2 = 600, 扣掉 Boss 的 500 本来放得下 5 只史莱姆, 最多 1 只就只有 1 只); 上限是一个房间一份
+	capped.boss = "ogre_boss"
+	capped.boss_minions = [_allow("slime", 0.0, 1.0, 1)]
+	var beside := capped.roll_boss_room(6, rng)
+	_check(beside == ["ogre_boss", "slime"] and few.roll_room(1.0, 1, rng).size() == 2 and few.roll_room(1.0, 1, rng).size() == 2,
+		"SPAWN CAP: the cap holds for the boss's minions too (one slime beside the boss), and it is counted per room  %s" % str(beside))
+
+	# 精英: 不写 elite_count = 1 只, 从 elites 里抽, 不看怪物值(一个单元只有 10 怪物值也照抽)和深度(from 0.9 的也抽得到)
+	var led := GameData.DungeonDef.new("led", "Led", 1, 1)
+	led.monsters = [_allow("slime")]
+	led.elites = [_allow("ogre", 0.9)]
+	led.monster_budget = 10
+	var one_always := true
+	for i in 100:
+		one_always = one_always and led.roll_elites(rng) == ["ogre"]
+	# 写一个数 = 就是这么多只; 写范围 = 每个房间在最少 ~ 最多里抽定(300 次里两头都抽得到);
+	# 小怪放不下(10 怪物值放不下史莱姆)时精英房里只有精英
+	led.elite_count = Vector2i(2, 2)
+	var two_always := true
+	for i in 100:
+		two_always = two_always and led.roll_elites(rng) == ["ogre", "ogre"]
+	led.elite_count = Vector2i(1, 3)
+	var least := 99
+	var most := 0
+	var only_elites := true
+	for i in 300:
+		var picks := led.roll_elites(rng)
+		least = mini(least, picks.size())
+		most = maxi(most, picks.size())
+		var n := _elite_room(led, 0.0, 1, rng).size()
+		only_elites = only_elites and n >= 1 and n <= 3
+	_check(one_always and two_always and least == 1 and most == 3 and only_elites,
+		"SPAWN ELITE: an elite room holds a fixed number of elites drawn from the elite spawns whatever the points or the depth (one by default, two when set to 2, 1 ~ 3 when set to a range: both ends drawn); with no room for minions it holds the elites alone")
+	# 精英按权重抽(食人魔 1 : 咒术史莱姆 3: 300 次里咒术史莱姆 225 次上下); 也看上限: 要 2 只精英、食人魔一个房间最多 1 只, 就不会出两只食人魔;
+	# 候选都到上限了有几只算几只
+	led.elite_count = Vector2i.ONE
+	led.elites = [_allow("ogre"), _allow("hex_slime", 0.0, 3.0)]
+	var n_hex := 0
+	for i in 300:
+		if led.roll_elites(rng)[0] == "hex_slime":
+			n_hex += 1
+	led.elite_count = Vector2i(2, 2)
+	led.elites[0].room_max = 1
+	var pair_ok := true
+	for i in 300:
+		var picks := led.roll_elites(rng)
+		pair_ok = pair_ok and picks.size() == 2 and picks.count("ogre") <= 1 and picks.count("hex_slime") >= 1
+	led.elites = [_allow("ogre", 0.0, 1.0, 1)]
+	var short_ok := true
+	for i in 50:
+		short_ok = short_ok and led.roll_elites(rng) == ["ogre"]
+	_check(absi(n_hex - 225) <= 35 and pair_ok and short_ok,
+		"SPAWN ELITE: elites are drawn by weight (%d of 300 took the weight-3 kind), a capped kind is not drawn past its cap, and when every candidate is capped there are only as many elites as the caps allow" % n_hex)
+	# 没配 elites: 一只精英都没有, 精英房就是普通房间
+	led.monster_budget = 100
+	led.elites = []
+	_check(led.roll_elites(rng).is_empty() and _elite_room(led, 1.0, 2, rng).size() == 10, "SPAWN ELITE: a dungeon without elite spawns draws no elites - its elite room is just a normal room")
+	# 精英房 = 精英 + 照普通房间取的小怪: 小怪看深度(食人魔 from 0.5), 用房间的全部怪物值(精英是另加的: 食人魔精英 50 + 5 只史莱姆 100)
+	var mixed := GameData.DungeonDef.new("mixed", "Mixed", 1, 1)
+	mixed.monsters = [_allow("slime"), _allow("ogre", 0.5)]
+	mixed.elites = [_allow("ogre", 0.5)]
+	var near := _elite_room(mixed, 0.49, 1, rng)
+	var deep_ok := true
+	for i in 200:
+		var deep := _elite_room(mixed, 0.5, 1, rng)
+		deep_ok = deep_ok and deep[0] == "ogre" and deep.size() >= 2 and deep.slice(1).all(func(id: String) -> bool: return id == "slime" or id == "ogre") \
+			and _cost_of(deep.slice(1)) <= 100 and 100 - _cost_of(deep.slice(1)) < 20
+	_check(near == ["ogre", "slime", "slime", "slime", "slime", "slime"] and deep_ok,
+		"SPAWN ELITE: the elite room is the elite plus a normal room's draw - the minions follow depth (five slimes near the start, ogres possible deeper) and get the room's whole points, the elite's own cost on top  %s" % str(near))
+
+	# 真正的配置: 新键都读得出来, 不写的还是默认(权重 1、不限、1 只精英)
+	var trail := WorldDB.dungeon("forest_trail")
+	var ruins := WorldDB.dungeon("thunder_ruins")
+	var lab := WorldDB.dungeon("witch_lab")
+	_check(trail != null and trail.monsters[0].weight == 1.0 and trail.monsters[0].room_max == 0 and trail.elites[0].weight == 1.0 and trail.elite_count == Vector2i.ONE
+		and ruins.monsters[0].weight == 2.0 and ruins.monsters[0].room_max == 0 and ruins.monsters[1].room_max == 2 and ruins.monsters[1].weight == 1.0
+		and lab.monsters[0].weight == 3.0 and WorldDB.dungeon("tower_base").elite_count == Vector2i(1, 2) and WorldDB.dungeon("sealed_hall").elite_count == Vector2i(2, 2),
+		"SPAWN CONFIG: the real config carries the new keys - a weight of 2 and a cap of 2 per room (Thunder Ruins), a weight of 3 (Witch's Laboratory), 1 ~ 2 elites (Tower Base), 2 elites (Sealed Hall) - and dungeons that leave them out keep the defaults")
+
+## 精英房刷哪些怪: 和 Room._populate 一样分两次问地牢定义 —— 前面是固定几只精英, 后面是照普通房间取的小怪
+func _elite_room(def: GameData.DungeonDef, depth: float, units: int, rng: RandomNumberGenerator) -> Array[String]:
+	var result := def.roll_elites(rng)
+	result.append_array(def.roll_room(depth, units, rng))
+	return result
+
+# ---------------------------------------------------------------- 刷怪配置的校验
+## 刷怪表里写坏的权重 / 上限 / 精英只数会被报出来并换成能用的; 离起点房最近的那一段(from 最小的那些怪)全都比一个单元的怪物值贵
+## (那种深度上一格的普通房间会是空的)时报错
+func _test_spawn_config() -> void:
+	WorldDB.ensure_loaded()
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [{"id": "normal", "name": "Normal"}],
+		"regions": [{"id": "r", "name": "R", "dungeons": [
+			{"id": "d_weight", "monsters": [{"id": "slime", "weight": 0}, {"id": "ogre", "weight": -2}, {"id": "hex_slime", "weight": "lots"}, {"id": "blade_slime", "weight": true}], "boss": "ogre_boss"},
+			{"id": "d_cap", "monsters": [{"id": "slime", "max": 0}, {"id": "ogre", "max": 1.5}, {"id": "hex_slime", "max": "two"}, {"id": "blade_slime", "max": 3}],
+				"boss": "ogre_boss", "boss_minions": [{"id": "slime", "max": -1}], "elites": [{"id": "ogre", "max": 0}], "elite_rooms": 1},
+			{"id": "d_zero", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "elite_count": 0},
+			{"id": "d_upside", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "elite_count": [2, 1]},
+			{"id": "d_from0", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "elite_count": [0, 2]},
+			{"id": "d_single", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "elite_count": [1]},
+			{"id": "d_text", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "elite_count": "two"},
+			{"id": "d_okay", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "elite_count": [2, 3], "elite_rooms": 1, "elites": [{"id": "ogre", "weight": 2.5, "max": 1}]},
+			{"id": "d_dear", "monsters": [{"id": "ogre_boss"}], "boss": "ogre_boss"},
+			{"id": "d_band", "monsters": [{"id": "ogre"}, {"id": "slime", "from": 0.5}], "boss": "ogre_boss", "monster_budget": 30},
+			{"id": "d_late", "monsters": [{"id": "ogre", "from": 0.5}], "boss": "ogre_boss", "monster_budget": 30},
+			{"id": "d_fit", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "monster_budget": 20},
+			{"id": "d_guards", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "boss_minions": [{"id": "ogre_warlord"}], "elites": [{"id": "ogre_warlord"}], "elite_rooms": 1},
+			{"id": "d_latest", "monsters": [{"id": "ogre_boss", "from": 1.0}], "boss": "ogre_boss"},
+		]}],
+	})
+	WorldDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := WorldDB.errors
+	var n_weight := 0
+	var n_max := 0
+	var n_count := 0
+	var n_empty := 0
+	for e in bad:
+		n_weight += 1 if e.contains("的 weight") else 0
+		n_max += 1 if e.contains("的 max") else 0
+		n_count += 1 if e.contains("的 elite_count") else 0
+		n_empty += 1 if e.contains("普通房间会是空的") else 0
+	_check(bad.size() == 17 and n_weight == 4 and n_max == 5 and n_count == 5 and n_empty == 3,
+		"SPAWN VALIDATION: every broken weight (%d), cap (%d), elite count (%d) and unaffordable pool (%d) is reported (expected 4 / 5 / 5 / 3 of %d)  %s" % [n_weight, n_max, n_count, n_empty, bad.size(), str(bad)])
+	var w := WorldDB.dungeon("d_weight")
+	var c := WorldDB.dungeon("d_cap")
+	var okay := WorldDB.dungeon("d_okay")
+	_check(w != null and w.monsters.size() == 4 and w.monsters[0].weight == 1.0 and w.monsters[1].weight == 1.0 and w.monsters[2].weight == 1.0 and w.monsters[3].weight == 1.0 and w.monsters[3].id == "blade_slime",
+		"SPAWN VALIDATION: a zero / negative / non-numeric weight is reported and falls back to 1, the entry stays")
+	_check(c != null and c.monsters.size() == 4 and c.monsters[0].room_max == 0 and c.monsters[1].room_max == 0 and c.monsters[2].room_max == 0 and c.monsters[3].room_max == 3 \
+		and c.boss_minions[0].room_max == 0 and c.elites[0].room_max == 0,
+		"SPAWN VALIDATION: a cap below 1 / fractional / non-numeric is reported and falls back to no cap, a good one is kept (minions and elites too)")
+	_check(WorldDB.dungeon("d_zero").elite_count == Vector2i.ONE and WorldDB.dungeon("d_upside").elite_count == Vector2i.ONE and WorldDB.dungeon("d_from0").elite_count == Vector2i.ONE \
+		and WorldDB.dungeon("d_single").elite_count == Vector2i.ONE and WorldDB.dungeon("d_text").elite_count == Vector2i.ONE,
+		"SPAWN VALIDATION: an elite count of zero, an upside-down / zero-based / one-element range or text is reported and falls back to one")
+	_check(okay != null and okay.elite_count == Vector2i(2, 3) and okay.elites[0].weight == 2.5 and okay.elites[0].room_max == 1 and okay.elite_rooms == 1,
+		"SPAWN VALIDATION: a well-formed elite count (a range), a fractional weight and a cap on an elite are kept")
+	# 放不下: 报错里写着哪个地牢、从多深起、最便宜的多少。只查离起点房最近的那一段: 食人魔 + 从一半起才出的史莱姆配 30 怪物值, 报的是前一半;
+	# 没有 from 为 0 的怪时最靠前的一段是 from 最小的那几种(食人魔 from 0.5 配 30 怪物值: 从 0.5 起放不下, 照样报)。
+	# 正好放得下(20 的史莱姆 / 20 的怪物值)、贵的跟班和精英、只在 Boss 房的深度(from 1)才出的条目都不算
+	var named := 0
+	var fine := 0
+	var band_text := ""
+	var late_text := ""
+	for e in bad:
+		if e.contains("普通房间会是空的"):
+			named += 1 if (e.contains("d_dear") or e.contains("d_band") or e.contains("d_late")) else 0
+		fine += 1 if (e.contains("d_fit") or e.contains("d_guards") or e.contains("d_latest")) else 0
+		if e.contains("d_band"):
+			band_text = e
+		if e.contains("d_late"):
+			late_text = e
+	_check(named == 3 and fine == 0 and band_text.contains("从深度 0 ") and not band_text.contains("从深度 0.5 ") and band_text.contains("50") and band_text.contains("30")
+		and late_text.contains("从深度 0.5 "),
+		"SPAWN VALIDATION: a pool whose cheapest monster is dearer than one unit's points is reported by dungeon and depth - the stretch nearest the start is the one checked (ogres plus a slime from halfway on, with 30 points: the first half is flagged; ogres that only show up from halfway on are flagged for that depth too); a pool that fits exactly, dear minions / elites and an entry that only shows up at the boss room's depth are not  %s / %s" % [band_text, late_text])
+	# 重新读真正的配置
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty() and WorldDB.dungeon("forest_trail") != null, "SPAWN VALIDATION: the real config loads again after the broken one")
+
+## 这个房间每扇门的进出落点(房间内坐标)
+func _landings_of(r: Room) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for dir: int in DungeonLayout.DIRS:
+		for i in r.arena.door_count(dir):
+			result.append(r.to_local(r.arena.door_arrival(dir, r.arena.door_center(dir, i))))
+	return result
 
 ## 房间里的怪物各是怪物表里的哪一种(按顺序)
 func _ids_of(r: Room) -> Array:
@@ -2939,7 +3171,8 @@ func _test_monster_rooms() -> void:
 	_check(_ids_of(_room(main)) == ["ogre_boss"], "SPAWN ROOMS: a boss room too small for anything beside its boss (2 units = 200 < the boss's 500) holds the boss alone")
 
 	# 真正的配置: 按它生成一个地牢, 每个房间刷出来的都是它那个类型允许的怪(from 不够深的不出), 怪物值之和不超过房间的怪物值,
-	# 而且已经取完了(剩下的连一种都放不下); Boss 房 = Boss 一个(排最前面) + 跟班
+	# 而且已经取完了(剩下的连一种都放不下, 或者到了它在一个房间里的上限); Boss 房 = Boss 一个(排最前面) + 跟班;
+	# 精英房 = 排在前面的几只精英(thunder_ruins 不写 elite_count = 1 只, 按身份数) + 照普通房间取的小怪
 	var real := WorldDB.dungeon("thunder_ruins")
 	await game.enter_dungeon(real, DungeonLayout.generate(real.room_count, real.grid_size, 2024, real.elite_rooms, real.event_rooms))
 	await _settle(main)
@@ -2948,23 +3181,44 @@ func _test_monster_rooms() -> void:
 		var lineup := _ids_of(r)
 		var is_boss: bool = r.cell == d.layout.boss_cell
 		var depth := d.layout.depth_of(r.cell)
-		var is_elite: bool = r.plan != null and r.plan.kind == RoomDef.Kind.ELITE and not real.elites.is_empty()
-		var spawns: Array[GameData.SpawnDef] = real.boss_minions if is_boss else (real.elites if is_elite else real.monsters)
-		var ok: bool = not is_boss or (lineup.size() >= 1 and lineup[0] == real.boss and lineup.count(real.boss) == 1)
-		# Boss 以外的每只怪都是这个房间允许的(from 够深)
-		for id in lineup:
+		# 排在最前面的几只是精英(按身份数), Boss 房里再往后一只是 Boss, 其余是小怪 / 跟班
+		var lead := 0
+		for m in r.monsters:
+			if is_instance_valid(m) and m.rank == Monster.Rank.ELITE:
+				lead += 1
+		var rest := 1 if is_boss else lead
+		var ranks_ok := r.monsters.slice(0, lead).all(func(m: Monster) -> bool: return is_instance_valid(m) and m.rank == Monster.Rank.ELITE) \
+			and (not is_boss or (r.monsters[0].rank == Monster.Rank.BOSS and lead == 0)) \
+			and r.monsters.slice(rest).all(func(m: Monster) -> bool: return is_instance_valid(m) and m.rank == Monster.Rank.NORMAL)
+		var guards := lineup.slice(0, lead)
+		var pack := lineup.slice(lead)
+		var spawns: Array[GameData.SpawnDef] = real.boss_minions if is_boss else real.monsters
+		# 精英房里精英的只数在 elite_count 的范围里(别的房间没有精英)
+		var is_elite_room: bool = r.plan != null and r.plan.kind == RoomDef.Kind.ELITE
+		var ok := ranks_ok and (lead == 0 if not is_elite_room else (lead >= real.elite_count.x and lead <= real.elite_count.y))
+		ok = ok and (not is_boss or (lineup.size() >= 1 and lineup[0] == real.boss and lineup.count(real.boss) == 1))
+		# 精英都在 elites 里, 每种没超过它在一个房间里的上限(数的时候不算正在核对的这一只: 抽它的时候房间里还没有它)
+		for id in guards:
+			var allowed := false
+			for s in real.elites:
+				allowed = allowed or (s.id == id and s.room_for(guards.count(id) - 1))
+			ok = ok and allowed
+		# 小怪 / 跟班的每只都是这个房间允许的(from 够深)、没超过上限; Boss 以外
+		for id in pack:
 			if is_boss and id == real.boss:
 				continue
 			var allowed := false
 			for s in spawns:
-				allowed = allowed or (s.id == id and s.appears_at(depth))
+				allowed = allowed or (s.id == id and s.appears_at(depth) and s.room_for(pack.count(id) - 1))
 			ok = ok and allowed
-		# 怪物值之和不超过房间的怪物值; 取完了(每种 from 够深的怪现在都放不下)
-		var left := real.monster_budget * r.units() - _cost_of(lineup)
+		# 怪物值之和不超过房间的怪物值; 取完了(每种 from 够深的怪现在都放不下, 或者已经到了上限)
+		var left := real.monster_budget * r.units() - _cost_of(pack)
 		ok = ok and left >= 0
 		for s in spawns:
 			if s.appears_at(depth):
-				ok = ok and GameData.DungeonDef.monster_cost(s.id) > left
+				ok = ok and (GameData.DungeonDef.monster_cost(s.id) > left or not s.room_for(pack.count(s.id)))
+		# HUD 上"用了的怪物值" = 房间里每一只的怪物值(精英 / Boss 算在内)
+		ok = ok and r.points_used == _cost_of(lineup) and r.points_budget() == real.monster_budget * r.units()
 		return ok
 	var all_ok := d.layout.room_count() == real.room_count
 	var locked_ok := true
@@ -2993,7 +3247,7 @@ func _test_monster_rooms() -> void:
 			boss_rooms = _ids_of(here).count(real.boss)
 		_pacify(main)
 	_check(all_ok and boss_rooms == 1 and elites == real.elite_rooms and events == real.event_rooms,
-		"SPAWN ROOMS: in a dungeon from the real config every room is drawn only from the monsters it allows at its depth, up to its points and until nothing fits (elite rooms their elite spawns, %d of them; %d empty event rooms)  units:monsters/points  %s" % [elites, events, spread])
+		"SPAWN ROOMS: in a dungeon from the real config every room is drawn only from the monsters it allows at its depth, up to its points and until nothing fits or hits its cap; an elite room is its fixed elite(s) on top of a normal draw (%d of them; %d empty event rooms)  units:monsters/points  %s" % [elites, events, spread])
 	_check(locked_ok, "SPAWN ROOMS: every room past the start (event rooms excepted) has at least one monster, so its doors start locked")
 
 	# 没有地牢定义的地牢(单独测试布局的时候): 房间里不刷怪
@@ -3003,6 +3257,215 @@ func _test_monster_rooms() -> void:
 	d.jump_to(Vector2i(3, 0))
 	await _step(2)
 	_check(_room(main).monsters.is_empty() and not _room(main).had_monsters, "SPAWN ROOMS: a dungeon without a definition spawns nothing")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 房间里怪怎么站
+## 两个单元以上的房间里怪按单元分堆(一个单元一堆、每堆的只数相差不超过 1、都站在自己那一堆里, 堆离门落点远、不压障碍), 一个单元的房间不分堆;
+## 远程怪站在堆的后半边、不刷在门边上; 精英房 = 精英 + 小怪(1 ~ 2 只精英都抽得到); HUD 上写着房间的怪物值, 清空以后再进来还在
+func _test_spawn_layout() -> void:
+	# 规则本身(不在场景里): 一个只设了 plan 的 Room 直接问。3 x 2 的房间: 地面 (64, 336, 3712 x 976), 四周收掉出生点的留白 = 能站人的范围
+	var bare := Room.new()
+	bare.plan = RoomDef.new(Vector2i.ZERO, Vector2i(3, 2))
+	var inner := Rect2(64.0 + Room.SPAWN_MARGIN.x, 336.0 + Room.SPAWN_MARGIN.y, 3712.0 - Room.SPAWN_MARGIN.x * 2.0, 976.0 - Room.SPAWN_MARGIN.y * 2.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var no_blocks: Array[Rect2] = []
+	var no_doors: Array[Vector2] = []
+	var unit_of := func(i: int) -> Rect2:   # 第 i 堆所在的单元(第 i % 3 列、第 i / 3 行)里能站人的部分
+		return Rect2(Vector2(i % 3, int(i / 3.0)) * DungeonLayout.UNIT, DungeonLayout.UNIT).intersection(inner)
+	var packs := bare._make_packs(rng, inner, no_blocks, no_doors)
+	var inside := packs.size() == 6
+	var apart := true
+	for i in packs.size():
+		var unit: Rect2 = unit_of.call(i)
+		inside = inside and unit.encloses(packs[i]) and packs[i].size == Room.PACK_SPREAD * 2.0
+		for j in i:
+			apart = apart and not packs[i].intersects(packs[j])
+	_check(inside and apart and bare._make_packs(rng, inner, no_blocks, no_doors).size() == 6, "PACK RULE: a room of six units gets six packs, one inside each unit's walkable ground, each PACK_SPREAD x PACK_SPREAD and none overlapping another")
+	# 门落点排在前立面的边上: 每一堆都躲到离门远的地方去(16 个候选里挑离门最远的: 堆心落在自己那个单元的上一半)
+	var doors: Array[Vector2] = []
+	for x in range(300, 3500, 250):
+		doors.append(Vector2(x, inner.end.y))
+	packs = bare._make_packs(rng, inner, no_blocks, doors)
+	var away := packs.size() == 6
+	for i in packs.size():
+		away = away and packs[i].get_center().y < unit_of.call(i).get_center().y
+	# 障碍压着下面一行三个单元的下半截: 压着障碍的候选排在后面, 堆不让开就不选它
+	var blocks: Array[Rect2] = []
+	for i in range(3, 6):
+		var unit: Rect2 = unit_of.call(i)
+		blocks.append(Rect2(unit.position.x, unit.position.y + unit.size.y * 0.6, unit.size.x, unit.size.y * 0.4))
+	packs = bare._make_packs(rng, inner, blocks, no_doors)
+	var clear := packs.size() == 6
+	for i in packs.size():
+		for b in blocks:
+			clear = clear and not packs[i].grow(12.0).intersects(b)
+	_check(away and clear, "PACK RULE: pack centres are picked away from the door landings (all six upwind of the doors along the front) and off the obstacles")
+	# 出生点: 有堆的站在自己那一堆里; 远程怪站在堆的后半边(靠后墙), 没有堆就站房间的后半边; 堆被障碍占了才站到堆外面
+	var foot := Vector2(28.0, 12.0)
+	var none: Array[Vector2] = []
+	var home := Rect2(600.0, 600.0, 340.0, 140.0)
+	var in_pack := bare._pick_point(rng, inner, foot, no_blocks, no_doors, none, home, false)
+	var in_back := bare._pick_point(rng, inner, foot, no_blocks, no_doors, none, home, true)
+	var room_back := bare._pick_point(rng, inner, foot, no_blocks, no_doors, none, Rect2(), true)
+	var over: Array[Rect2] = [home.grow(20.0)]
+	var pushed_out := bare._pick_point(rng, inner, foot, over, no_doors, none, home, false)
+	_check(home.has_point(in_pack) and home.has_point(in_back) and in_back.y < home.get_center().y and inner.has_point(room_back) and room_back.y < inner.get_center().y
+		and inner.has_point(pushed_out) and not home.grow(20.0).has_point(pushed_out),
+		"SPOT: a monster with a pack is placed inside it; a ranged one in the pack's back half (the room's when there is no pack); a pack buried under an obstacle sends its monsters outside it")
+	# 远程怪不刷在门边上: 门落点在正中时它离落点至少 120(远程怪不放宽到"不管离门多近"那一档); 落点密到 120 以外站不了人时不站房间正中,
+	# 挑一个离落点最远的点
+	var mid: Array[Vector2] = [inner.get_center()]
+	var kept_away := bare._pick_point(rng, inner, foot, no_blocks, mid, none, Rect2(), true)
+	var everywhere: Array[Vector2] = []
+	for x in range(int(inner.position.x) + 50, int(inner.end.x), 100):
+		for y in range(int(inner.position.y) + 50, int(inner.end.y), 100):
+			everywhere.append(Vector2(x, y))
+	var farthest := bare._pick_point(rng, inner, foot, no_blocks, everywhere, none, Rect2(), true)
+	_check(inner.has_point(kept_away) and kept_away.distance_to(inner.get_center()) >= 120.0 and farthest != inner.get_center() and bare._nearest(farthest, everywhere) >= 50.0,
+		"SPOT: a ranged monster keeps 120 px from a door landing in the middle of the room, and when landings cover the room it takes the farthest spot there is rather than the centre  [%.0f of a possible 71]" % bare._nearest(farthest, everywhere))
+	bare.free()
+
+	# 场景里(两行, 每行一个字符是一个单元): 起点(0, 0) 右边是 3 x 2 的大房间、上面是 2 x 2 的精英房、下面是一格的普通房, 大房间再往右是 3 x 2 的 Boss 房
+	#   EE S 111222333 BBB
+	#   EE X 111222333 BBB
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(START), RoomDef.new(Vector2i(1, 0), Vector2i(3, 2)), RoomDef.new(Vector2i(4, 0), Vector2i(3, 2), RoomDef.Kind.BOSS),
+		RoomDef.new(Vector2i(0, -2), Vector2i(2, 2), RoomDef.Kind.ELITE), RoomDef.new(Vector2i(0, 1)),
+	], START, Vector2i(4, 0))
+	var def := _make_dungeon("packs", "Packs", 1)
+	def.monsters = [_allow("slime"), _allow("spore_slime"), _allow("ogre", 0.35)]
+	def.elites = [_allow("ogre")]
+	def.elite_count = Vector2i(1, 2)
+	layout.rng_seed = 7
+	var main := await _spawn()
+	var game := _game(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	await game.enter_dungeon(def, layout)
+	await _settle(main)
+	var d := _dungeon(main)
+
+	# 大房间(3 x 2 = 600 怪物值): 6 堆、每堆的只数相差不超过 1、都站在自己那一堆里; 远程怪(孢子史莱姆)站在自己那一堆的后半边、
+	# 离每个门的落点至少 120。换 8 个种子都是这样
+	var shape_ok := true
+	var split_ok := true
+	var inside_ok := true
+	var back_ok := true
+	var away_ok := true
+	var valid_ok := true
+	var points_ok := true
+	var hud_ok := true
+	var seen_ranged := 0
+	var ranged_bad: Array[String] = []
+	for seed_value in range(1, 9):
+		layout.rng_seed = seed_value
+		d.build(layout)
+		d.jump_to(Vector2i(2, 0))
+		_pacify(main)   # 先按住怪再推帧: 出生点要比的是刷出来那一刻的位置(怪一进场景树就按全局随机数瞎逛, 推两帧能挪出好几像素)
+		await _step(2)
+		var r := d.room
+		shape_ok = shape_ok and r.packs.size() == 6 and r.pack_of.size() == r.monsters.size()
+		var per_pack: Array[int] = []
+		per_pack.resize(r.packs.size())
+		per_pack.fill(0)
+		var landings := _landings_of(r)
+		for i in r.monsters.size():
+			var m := r.monsters[i]
+			var local := r.to_local(m.global_position)
+			var k: int = r.pack_of[i]
+			per_pack[k] += 1
+			inside_ok = inside_ok and r.packs[k].grow(1.0).has_point(local)
+			if m.def.id == "spore_slime":
+				seen_ranged += 1
+				var back: bool = local.y < r.packs[k].get_center().y
+				var door_d: float = Room._nearest(local, landings)
+				back_ok = back_ok and back
+				away_ok = away_ok and door_d >= 120.0
+				if not (back and door_d >= 120.0):
+					ranged_bad.append("seed %d: No.%d at (%.0f, %.0f), pack centre y %.0f, %.0f from a landing" % [seed_value, i, local.x, local.y, r.packs[k].get_center().y, door_d])
+		split_ok = split_ok and per_pack.max() - per_pack.min() <= 1
+		valid_ok = valid_ok and _content_is_valid(r)
+		points_ok = points_ok and r.points_used == _cost_of(_ids_of(r)) and r.points_budget() == 600
+		hud_ok = hud_ok and _hud_label(main, "points") == "Points  %d / %d" % [r.points_used, 600]
+	_check(shape_ok and split_ok and inside_ok and valid_ok and points_ok and hud_ok,
+		"PACKS: in a room of six units the monsters are split into six packs (counts differing by at most one), each standing inside its pack, clear of the obstacles and the door landings; the room's points spent show on the HUD (used / 600)  %s" % _hud_label(main, "points"))
+	_check(seen_ranged >= 8 and back_ok and away_ok, "PACKS: every ranged monster stands in the back half of its pack and at least 120 px from every door landing (%d ranged over eight seeds)  %s" % [seen_ranged, "; ".join(ranged_bad)])
+
+	# 一格的普通房(下面): 不分堆, 怪在整个房间里散开
+	d.jump_to(Vector2i(0, 1))
+	await _step(2)
+	_pacify(main)
+	var small := d.room
+	_check(small.units() == 1 and small.packs.is_empty() and not small.monsters.is_empty() and small.pack_of.all(func(k: int) -> bool: return k == -1) \
+		and _content_is_valid(small) and small.points_budget() == 100, "PACKS: a one-unit room has no packs - its monsters scatter over the whole room as before")
+	# HUD 上的怪物值: 清空以后再进来还写着当初刷了多少; 重打(新布局)从头算
+	var used: int = small.points_used
+	_kill_all(main)
+	await _step(5)
+	d.jump_to(START)
+	d.jump_to(Vector2i(0, 1))
+	await _step(2)
+	var kept: bool = d.room.monsters.is_empty() and d.room.points_used == used and _hud_label(main, "points") == "Points  %d / 100" % used
+	d.jump_to(START)
+	await _step(2)
+	var fresh: bool = _hud_label(main, "points") == "Points  0 / 100" and d.room.points_used == 0
+	_check(used > 0 and kept and fresh, "POINTS: the HUD shows what a room was drawn for (used / the room's points); a cleared room keeps its number when re-entered, the start room shows none  [%s]" % _hud_label(main, "points"))
+	# 重新开始(新的布局): 从头算 —— 换成一个什么都不刷的地牢定义, 刚才有怪的那个格子不再留着上一趟的怪物值
+	d.def = GameData.DungeonDef.new("empty", "Empty", 1, 1)
+	d.build(layout)
+	d.jump_to(Vector2i(0, 1))
+	await _step(2)
+	var wiped: bool = d.room.monsters.is_empty() and d.room.points_used == 0 and _hud_label(main, "points") == "Points  0 / 100"
+	d.def = def
+	d.build(layout)
+	_check(wiped, "POINTS: starting over clears the count - a room that spawns nothing shows none, even where a monster room used to be  [%s]" % _hud_label(main, "points"))
+
+	# 精英房(2 x 2 = 400 怪物值): 排在最前面的是精英(1 ~ 2 只, 换种子两头都抽得到), 后面是照普通房间取的小怪(普通身份);
+	# 用了的怪物值 = 精英的 + 小怪的(小怪取到放不下: 比 400 只少一点)
+	await _mouse_move(Vector2(-200.0, -200.0))   # 鼠标挪到屏幕外面: 别悬在哪只白名怪身上
+	var lead_least := 99
+	var lead_most := 0
+	var elite_ok := true
+	var elite_hud := true
+	for seed_value in range(1, 11):
+		layout.rng_seed = seed_value
+		d.build(layout)
+		d.jump_to(Vector2i(0, -2))
+		await _step(2)
+		_pacify(main)
+		var r := d.room
+		var lead := 0
+		for m in r.monsters:
+			if m.rank == Monster.Rank.ELITE:
+				lead += 1
+		lead_least = mini(lead_least, lead)
+		lead_most = maxi(lead_most, lead)
+		elite_ok = elite_ok and r.packs.size() == 4 and r.monsters.size() > lead \
+			and r.monsters.slice(0, lead).all(func(m: Monster) -> bool: return m.def.id == "ogre" and m.tag.visible) \
+			and r.monsters.slice(lead).all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL and not m.tag.visible) and _content_is_valid(r)
+		var minions: int = r.points_used - 50 * lead
+		elite_hud = elite_hud and minions <= 400 and minions > 380 and _hud_label(main, "points") == "Points  %d / 400" % r.points_used and hud._banner.text.begins_with("ELITE")
+	_check(lead_least == 1 and lead_most == 2 and elite_ok and elite_hud,
+		"ELITE ROOM: the room leads with its elites (1 ~ 2 over ten seeds: %d ~ %d), green names always shown, and fills up with normal monsters drawn for the room's points; the HUD counts the elites' cost on top  %s" % [lead_least, lead_most, _hud_label(main, "points")])
+	# Boss 房(3 x 2): Boss 的 500 也算在用了的怪物值里(500 + 5 只史莱姆跟班 = 600)
+	d.jump_to(Vector2i(4, 0))
+	await _step(2)
+	_pacify(main)
+	var boss_room := d.room
+	_check(boss_room.monsters[0].rank == Monster.Rank.BOSS and boss_room.points_used == 600 and boss_room.points_budget() == 600 and boss_room.packs.size() == 6 \
+		and _hud_label(main, "points") == "Points  600 / 600", "POINTS: the boss's own cost counts too (500 + five slime minions = the room's 600)  [%s]" % _hud_label(main, "points"))
+	# 没配 elites 的地牢: 精英房里没有精英, 按普通房间刷
+	d.def = _make_dungeon("plain", "Plain", 1)
+	d.build(layout)
+	d.jump_to(Vector2i(0, -2))
+	await _step(2)
+	_pacify(main)
+	_check(not d.room.monsters.is_empty() and d.room.monsters.all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL) and d.room.points_used <= 400,
+		"ELITE ROOM: without elite spawns the elite room is a normal room - no elite, no elite cost  [%s]" % _hud_label(main, "points"))
+	# 状态面板多了一行: 底边还在地面(y = 336)上面, 不挡场地
+	await _step(2)
+	var panel: Rect2 = (hud._status as Control).get_global_rect()
+	_check(hud._status.visible and panel.end.y <= 336.0 and panel.position.x >= 640.0, "HUD: with the points row added the status panel still ends above the ground (y <= 336)  [bottom %.0f]" % panel.end.y)
 	await _drop(main)
 
 # ---------------------------------------------------------------- 道具配置
@@ -8362,15 +8825,17 @@ func _test_monster_tags() -> void:
 	await _step(1)
 	_check(slime.is_dead() and is_instance_valid(slime.tag) and not slime.tag.visible, "TAG: a dead monster's tag goes away at once")
 
-	# 精英房(地牢配了 elites): 刷出来的都是精英, 头顶的信息一直显示; 大血条要打中一只才出来, 进房间时报一下名字
+	# 精英房(地牢配了 elites): 固定 1 只精英排最前面(elite_count 不写 1), 绿名、头顶的信息一直显示; 后面是照普通房间取的小怪(白名)。
+	# 大血条要打中一只精英才出来, 进房间时报一下精英的名字
 	d.jump_to(Vector2i(2, 0))
 	await _step(2)
 	_pacify(main)
 	await _mouse_move(Vector2(640.0, 40.0))
 	room = d.room
 	var ogre: Monster = room.monsters[0] if not room.monsters.is_empty() else null
-	_check(room.monsters.size() == 2 and room.monsters.all(func(m: Monster) -> bool: return m.rank == Monster.Rank.ELITE and m.def.id == "ogre" and m.tag.visible and m.tag.color_of(m) == MonsterTag.ELITE),
-		"TAG RANK: the monsters an elite room spawns are elites - green names, always shown  [%d monsters]" % room.monsters.size())
+	_check(room.monsters.size() >= 3 and room.monsters[0].rank == Monster.Rank.ELITE and room.monsters[0].def.id == "ogre" and room.monsters[0].tag.visible \
+		and room.monsters[0].tag.color_of(room.monsters[0]) == MonsterTag.ELITE and room.monsters.slice(1).all(func(m: Monster) -> bool: return m.rank == Monster.Rank.NORMAL and not m.tag.visible),
+		"TAG RANK: an elite room leads with its fixed elite - a green name, always shown - and fills the rest with normal monsters  [%d monsters]" % room.monsters.size())
 	_check(hud._banner.text == "ELITE   ·   Ogre" and not bar.visible, "BIG BAR: entering the elite room announces its elites, but the big bar waits until one is hit  [%s]" % hud._banner.text)
 	# 打中一只精英: 大血条跟着它
 	player.global_position = _at(main, Vector2(460, 464))

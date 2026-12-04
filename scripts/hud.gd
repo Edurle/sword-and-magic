@@ -99,6 +99,8 @@ func _process(_delta: float) -> void:
 		_set_label("kind", I18n.f("%d x %d      %s", [plan.size.x, plan.size.y, plan.kind_name()]) if plan != null else "")
 		_set_label("explored", I18n.f("Explored  %d / %d", [dungeon.visited.size(), dungeon.layout.room_count()]))
 		_set_label("monsters", I18n.f("Monsters  %d      doors  %s", [dungeon.room.live_monster_count(), I18n.t("OPEN") if not dungeon.room.arena.doors_locked else I18n.t("LOCKED")]))
+		# 怪物值: 刷这个房间用了多少 / 这个房间有多少(调数值的时候看; 精英和 Boss 的怪物值算在用了的里面, 所以精英房会比房间的还多)
+		_set_label("points", I18n.f("Points  %d / %d", [dungeon.room.points_used, dungeon.room.points_budget()]))
 
 ## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) / 冲刺中的时候写出来, 不然按在不在空中写
 func _stance() -> String:
@@ -325,6 +327,8 @@ func _build_status() -> void:
 	_label(right, "kind", "")
 	_label(right, "explored", "")
 	_label(right, "monsters", "")
+	# 这个房间刷怪用的怪物值 / 房间的怪物值
+	_label(right, "points", "")
 
 ## 命中规则的三行说明
 func _rule_text() -> String:

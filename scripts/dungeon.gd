@@ -60,6 +60,8 @@ var transitioning := false
 ## 离开的房间里没捡的东西, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点, "dropped": 是不是怪物掉的}]
 ## 金币堆记成 {"gold": 多少, "at": 落点}
 var _leftovers: Dictionary = {}
+## 每个房间刷怪的时候用了多少怪物值(格子 -> 点数): 房间清空以后再进来是重新建的, HUD 上还看得到它当初刷了多少
+var _points: Dictionary = {}
 
 ## build() 会 +1, 用来让中途被打断的切换协程作废
 var _run_id := 0
@@ -104,6 +106,7 @@ func build(p_layout: DungeonLayout) -> void:
 	visited.clear()
 	cleared.clear()
 	_leftovers.clear()
+	_points.clear()
 	transitioning = false
 	player.input_locked = false
 	cell = layout.start_cell
@@ -220,6 +223,10 @@ func _build_room(c: Vector2i) -> Room:
 	r.difficulty = difficulty
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
+	# 清空过的房间重新建的时候不刷怪: 把它当初用的怪物值还给它(HUD 显示用)
+	if r.had_monsters:
+		_points[c] = r.points_used
+	r.points_used = int(_points.get(c, 0))
 	_put_back(r)
 	return r
 

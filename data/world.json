@@ -30,8 +30,8 @@
 					"id": "thunder_ruins", "name": "Thunder Ruins", "level": 3, "rooms": 9, "at": [80, 4],
 					"desc": "Broken walls in a clearing where the storm never ends.",
 					"monsters": [
-						{ "id": "slime" },
-						{ "id": "ogre", "from": 0.35 }
+						{ "id": "slime", "weight": 2 },
+						{ "id": "ogre", "from": 0.35, "max": 2 }
 					],
 					"boss": "ogre_boss",
 					"boss_minions": [{ "id": "slime" }],
@@ -70,7 +70,8 @@
 					"boss": "ogre_boss",
 					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "ogre" }],
+					"elite_count": [1, 2]
 				},
 				{
 					"id": "sealed_hall", "name": "Sealed Hall", "level": 13, "rooms": 12, "grid": [9, 7], "at": [0, 56],
@@ -82,7 +83,8 @@
 					"boss": "ogre_boss",
 					"boss_minions": [{ "id": "slime" }],
 					"elite_rooms": 1, "event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "ogre" }],
+					"elite_count": 2
 				},
 				{
 					"id": "tower_summit", "name": "Tower Summit", "level": 16, "rooms": 16, "grid": [10, 8], "at": [100, 26],
@@ -122,7 +124,7 @@
 					"id": "witch_lab", "name": "Witch's Laboratory", "level": 23, "rooms": 16, "grid": [10, 8], "at": [0, 56],
 					"desc": "A ruined laboratory, its fires still burning violet.",
 					"monsters": [
-						{ "id": "slime" },
+						{ "id": "slime", "weight": 3 },
 						{ "id": "ogre", "from": 0.35 }
 					],
 					"boss": "ogre_boss",

@@ -32,6 +32,8 @@ extends Node
 ## 40b ~ 40f 是技能放出去的东西(单房间): 飞行物飞到半路、持续区域和它留在怪头顶的减益、两只召唤物自己上去打怪、空中技能(人悬在空中出招)、开着调试绘制的飞行物和区域,
 ## 40g ~ 40l 是怪物的招(单房间): 两段的普攻、首领出旋风斩(头顶飘技能名)、远程怪吐孢子弹、脚下的孢子爆发和留在人物身上的减益、魔法型的怪留下的减速、
 ## 开着调试绘制的旋风斩判定框 / 飞行中的石头 / 震地的区域,
+## 11g ~ 11i 是刷怪的进阶(测试用的地牢里的 3 x 2 大房间): 怪按单元分堆(缩小镜头看全貌)、开着调试绘制看每一堆的范围(淡蓝色的框)、
+## 近看一堆(远程的孢子史莱姆站在后半边), 15e 是精英房 = 固定 2 只精英 + 一群小怪(地牢的 elite_count); 右上角状态面板的右列多了一行怪物值(用了的 / 房间的),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
@@ -43,7 +45,7 @@ extends Node
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g
-## / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
+## / 11g / 11h / 11i / 15e / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -699,8 +701,9 @@ func _run() -> void:
 	DropDB.ensure_loaded()
 	await _drop(main)
 
-	# 15d. 精英房: 精英房里的怪都是精英(绿名、更大的条, 一直显示), 进房间时屏幕中央报一下它们的名字;
-	#      人物砍中其中一只, 底部的大血条跟着它(ELITE / 等级 / 名字 / 现在 / 上限)
+	# 15d. 精英房: 固定 1 只精英排最前面(绿名、更大的条, 一直显示; thunder_ruins 没写 elite_count), 后面是照普通房间取的小怪(白名),
+	#      进房间时屏幕中央报一下精英的名字; 人物砍中它, 底部的大血条跟着它(ELITE / 等级 / 名字 / 现在 / 上限)。
+	#      两个精英的精英房见 15e(_capture_spawn_layout)
 	main = await _spawn()
 	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	var elite_cell := d.layout.start_cell
@@ -1630,6 +1633,9 @@ func _run() -> void:
 	await _shot("47_dungeon_king")
 	await _drop(main)
 
+	# 11g ~ 11i / 15e. 刷怪的进阶: 大房间按单元分堆、远程怪站后半边、精英房 = 2 只精英 + 小怪
+	await _capture_spawn_layout()
+
 	# 48~53. 中文
 	await _capture_zh()
 
@@ -1857,6 +1863,100 @@ func _capture_monster_moves() -> void:
 	await _step(9)
 	await _shot("40l_monster_debug")
 	await _step(60)
+	await _drop(main)
+
+## 11g ~ 11i / 15e. 刷怪的进阶: 一个测试用的地牢(起点(0, 0), 右边是 3 x 2 的大房间、上面是一格的精英房、再往右是 3 x 2 的 Boss 房),
+## 每个单元 200 怪物值。大房间里怪按单元分堆(一个单元一堆; 11g / 11h 缩小了拍整个房间, 两个面板先藏起来);
+## 远程怪站在自己那一堆的后半边(11i 近看下面一排的一堆, 开着调试绘制); 精英房固定 2 只精英 + 照普通房间取的小怪(15e)
+func _capture_spawn_layout() -> void:
+	var allow := func(id: String, from := 0.0) -> GameData.SpawnDef:
+		var s := GameData.SpawnDef.new()
+		s.id = id
+		s.from = from
+		return s
+	var def := GameData.DungeonDef.new("capture_packs", "Capture Packs", 1, 3)
+	def.monsters = [allow.call("slime"), allow.call("spore_slime"), allow.call("ogre", 0.35)]
+	def.elites = [allow.call("ogre")]
+	def.elite_count = Vector2i(2, 2)
+	def.monster_budget = 200
+	def.boss = "ogre_boss"
+	def.boss_minions = [allow.call("slime")]
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0), Vector2i(3, 2)), RoomDef.new(Vector2i(4, 0), Vector2i(3, 2), RoomDef.Kind.BOSS),
+		RoomDef.new(Vector2i(0, -1), Vector2i.ONE, RoomDef.Kind.ELITE),
+	], Vector2i.ZERO, Vector2i(4, 0))
+	layout.rng_seed = 3
+	var main := await _spawn()
+	var game := _game(main)
+	var battle := main.get_node("Battle")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var d := await _enter_dungeon(main, def, layout)
+	# 11g. 3 x 2 的大房间: 怪一进来就定住(AI 关掉), 还站在出生的地方 —— 一个单元一堆。镜头缩到正好装下整个房间;
+	#      左上 / 右上两个面板先藏起来(不然盖住上面一排单元), 拍完 11h 再放回来
+	d.jump_to(Vector2i(2, 0))
+	_pacify(main)   # 先定住再推帧: 怪要站在刷出来的那一刻的位置上(推过帧它们已经按随机方向逛开几像素了)
+	await _step(2)
+	game.player.global_position = d.room.center
+	d.camera.zoom = Vector2.ONE / 3.0
+	battle.debug_draw = false
+	var help_panel: Control = hud._help.get_parent()   # 说明面板的面板本体(_help 是它里面那一栏, 只藏它剩一条空壳)
+	help_panel.visible = false
+	hud._status.visible = false
+	await _step(4)
+	await _shot("11g_room_packs")
+	# 11h. 开着调试绘制: 淡蓝色的框是每一堆的范围
+	battle.debug_draw = true
+	await _step(1)
+	await _shot("11h_room_packs_debug")
+	d.camera.zoom = Vector2.ONE
+	help_panel.visible = true
+	hud._status.visible = true
+	# 11i. 近看下面一排里的一堆(上面一排的那几堆在镜头里被两个面板盖着): 有远程的孢子史莱姆的堆里站得最靠下的那一堆。
+	# 淡蓝色的框(调试绘制)是这一堆的范围: 远程的孢子史莱姆站在框的上一半(靠后墙), 史莱姆 / 食人魔前后都有。
+	# 人物站在这一堆右边的空地上, 镜头跟过来
+	var best := -1
+	var best_key := Vector3i(-1, -1, -1)
+	for i in d.room.packs.size():
+		var mine: Rect2 = d.room.packs[i]
+		if mine.get_center().y < d.room.center.y:
+			continue   # 只看下面一排
+		var n := 0
+		var ranged := 0
+		for k in d.room.pack_of.size():
+			if d.room.pack_of[k] == i:
+				n += 1
+				ranged += 1 if d.room.monsters[k].def.id == "spore_slime" else 0
+		var key := Vector3i(ranged, int(mine.get_center().y), n)   # 先比远程怪几只, 再比站得低不低, 最后比怪多不多
+		if key > best_key:
+			best_key = key
+			best = i
+	var pack: Rect2 = d.room.packs[best]
+	var ground: Rect2 = d.room.arena.ground_rect()
+	var stand := Vector2(pack.end.x + 90.0, pack.get_center().y + 40.0)
+	stand.x = clampf(stand.x, ground.position.x + 80.0, ground.end.x - 80.0)
+	stand.y = clampf(stand.y, ground.position.y + 40.0, ground.end.y - 40.0)
+	game.player.global_position = d.room.to_global(stand)
+	game.player.facing = -1
+	await _step(4)
+	await _shot("11i_pack_ranged")
+	await _drop(main)
+
+	# 15e. 精英房 = 固定 2 只精英(地牢的 elite_count: 2)+ 照普通房间取的小怪(房间的怪物值全给小怪: 200 = 10 只史莱姆)。
+	#      两只精英绿名、一直显示, 进房间时报一下名字; 右上角的怪物值比房间的多出两只精英的 100
+	var plain := GameData.DungeonDef.new("capture_elite_pair", "Capture Elite Pair", 1, 3)
+	plain.monsters = [allow.call("slime")]
+	plain.elites = [allow.call("ogre")]
+	plain.elite_count = Vector2i(2, 2)
+	plain.monster_budget = 200
+	main = await _spawn()
+	layout.rng_seed = 14   # 这个种子下两只精英都站在房间的下半截, 头顶的绿名不被上面两个面板挡住
+	d = await _enter_dungeon(main, plain, layout)
+	d.jump_to(Vector2i(0, -1))
+	_pacify(main)
+	await _step(2)
+	main.get_node("Battle").debug_draw = false
+	await _step(4)
+	await _shot("15e_elite_room_pair")
 	await _drop(main)
 
 ## 48~53. 按 F2 换成简体中文之后的几个场景: 检查中文能显示、没有漏翻的地方。拍完换回英文
