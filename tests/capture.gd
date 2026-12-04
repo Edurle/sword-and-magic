@@ -26,7 +26,10 @@ extends Node
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
 ## 24e ~ 24j 是商店(南街的商人旁边按 X 开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
 ## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
-## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G),
+## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G;
+## 30d ~ 30i 是可破坏物(单房间: 木箱 / 罐子 / 木桶 / 石头站成一排、木箱挨过一下的裂纹、不挡路的骨堆, 人物一招扫过去碎片飞起来 + 掉落弹出来,
+## 落定之后地上的东西、开着调试绘制看剩下的石头的受击框(粉色, 写着还剩几下); 30h / 30i 是按地牢的配置摆的: forest_trail 的一个房间缩小了拍, 让开门口和怪物的堆,
+## 30i 开着调试绘制)),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度),
 ## 36e ~ 36g 是放出去的东西的提示框: 持续区域(每一下的伤害 / 持续时间 / 间隔 / 减益)、召唤物(谁 / 多久 / 同时几只)、空中技能(多一行 Usable in the air)、带属性和异常状态的技能(36h / 36i: 多一行属性、异常状态的几率 / 持续几秒 / 每秒百分之几)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
@@ -54,7 +57,7 @@ extends Node
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
-## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b
+## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b / 30d / 30e / 30f / 30g / 30h / 30i
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -306,6 +309,17 @@ func _kill_all(main: Node2D) -> void:
 		if is_instance_valid(m) and not m.is_dead():
 			m.take_hit(player, Hitbox.new(player, _lethal))
 
+## 在当前房间里放一个可破坏物(和房间摆的一样: 等级 / 难度 / 场地都套上), 落脚点给的是房间内坐标
+func _put_breakable(main: Node2D, id: String, local: Vector2) -> Breakable:
+	var room: Room = _dungeon(main).room
+	var b: Breakable = BreakableDB.spawn(id)
+	b.position = local - b.size * 0.5
+	b.arena = room.arena
+	b.level = room.level
+	b.difficulty = room.difficulty
+	room.world.add_child(b)
+	return b
+
 ## 关掉当前房间里所有怪物的 AI
 func _pacify(main: Node2D) -> void:
 	for m in _dungeon(main).room.monsters:
@@ -402,7 +416,8 @@ func _spawn_monster_at(main: Node2D, id: String, local: Vector2, max_hp := 0) ->
 		m.hp = max_hp
 	return m
 
-## 拍掉落用的掉落表: 每种怪物必掉几样东西(其中夹着稀有 / 史诗 / 传说), 这样每张图里地上的东西都一样
+## 拍掉落用的掉落表: 每种怪物必掉几样东西(其中夹着稀有 / 史诗 / 传说), 这样每张图里地上的东西都一样;
+## 可破坏物的那几张(30d ~ 30f)也用它: 木桶 / 罐子 / 木箱各有必掉的东西
 func _capture_drop_tables() -> void:
 	DropDB._reset()
 	DropDB._parse({
@@ -425,6 +440,9 @@ func _capture_drop_tables() -> void:
 				{"item": "moonlit_sabre", "chance": 1.0},
 				{"item": "wolf_fang_dagger", "chance": 1.0},
 			]},
+			{"id": "pot", "gear_chance": 0.0, "drops": [{"item": "slime_jelly", "chance": 1.0}], "gold": {"chance": 1.0, "amount": [3, 7], "per_level": 2}},
+			{"id": "barrel", "gear_chance": 0.0, "drops": [{"item": "iron_scrap", "chance": 1.0, "count": 2}]},
+			{"id": "crate", "gear_chance": 0.0, "drops": [{"item": "potion_hp_small", "chance": 1.0}]},
 		],
 	})
 	DropDB._loaded = true
@@ -1264,6 +1282,76 @@ func _run() -> void:
 	Input.action_release("move_right")
 	await _step(3)
 	await _shot("30c_gold_pickup")
+	await _drop(main)
+
+	# 30d. 可破坏物(单房间): 木箱 / 罐子 / 木桶 / 石头站成一排, 木箱挨过一下、还没碎(身上一道裂纹); 骨堆不挡路、摊在地上
+	# 30e. 人物一招扫过去(判定框比普攻长): 罐子 / 木桶 / 木箱碎了 - 碎片飞起来、掉落从它们脚底弹出来; 石头要 3 下, 挨了一下只剩裂纹
+	# 30f. 落定之后: 地上掉的东西(金币堆 / 果冻 / 铁块 / 药水)
+	# 30g. 开着调试绘制: 剩下的石头的受击框(粉色, 写着还剩几下)
+	# 30h / 30i. 按地牢的配置摆的(forest_trail 的一个普通房间, 缩小镜头看全貌): 和障碍一样让开门口和怪物的堆(30i 开着调试绘制:
+	#       粉色的框 = 可破坏物的受击框, 写着还剩几下)
+	_capture_drop_tables()
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.global_position = _dungeon(main).room.to_global(Vector2(420.0, 416.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(4)
+	var crate := _put_breakable(main, "crate", Vector2(480.0, 416.0))
+	_put_breakable(main, "pot", Vector2(540.0, 416.0))
+	_put_breakable(main, "barrel", Vector2(600.0, 416.0))
+	_put_breakable(main, "boulder", Vector2(700.0, 416.0))
+	_put_breakable(main, "bone_pile", Vector2(520.0, 520.0))
+	_put_breakable(main, "pot", Vector2(610.0, 500.0))
+	await _step(2)
+	crate.take_hit(player)   # 挨过一下: 只裂不碎
+	await _step(8)            # 闪的那一下过去
+	await _shot("30d_breakables")
+	seed(2024)                # 掉落在哪儿是全局随机数: 从这里起固定下来
+	player.start_attack(AttackDef.make({"damage": 1, "duration": 0.5, "active_from": 0.05, "active_to": 0.1, "box": Rect2(0.0, 0.0, 330.0, 60.0),
+		"hitstop": 0.06, "stun": 0.0, "knockback": 0.0, "lunge": 0.0}))
+	await _step(6)            # 第 3 帧判定: 碎片还在飞、掉落刚弹出来
+	await _shot("30e_breakables_smashed")
+	await _step(90)
+	await _shot("30f_breakables_loot")
+	battle.debug_draw = true
+	await _step(2)
+	await _shot("30g_breakables_debug")
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	await _drop(main)
+	# 地牢的配置说摆哪些(forest_trail): 取普通房间里摆得最多的那一间
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	var woods := WorldDB.dungeon("forest_trail")
+	d = await _enter_dungeon(main, woods, _layout(woods))
+	var best_cell := d.layout.start_cell
+	var best_n := -1
+	for c in d.layout.cells:
+		if d.layout.room(c).kind == RoomDef.Kind.NORMAL:
+			d.jump_to(c)
+			await _step(2)
+			if d.room.breakables.size() > best_n:
+				best_n = d.room.breakables.size()
+				best_cell = c
+	d.jump_to(best_cell)
+	await _step(130)   # 等进门时的横幅淡掉
+	_pacify(main)
+	# 房间可能比一屏大: 人物站到房间正中, 镜头缩到正好装下整个房间(和 11e 一样)
+	player = game.player
+	player.global_position = d.room.center
+	d.camera.zoom = Vector2.ONE / float(maxi(d.room.plan.size.x, d.room.plan.size.y))
+	battle.debug_draw = false
+	await _step(4)
+	await _shot("30h_breakables_room")
+	battle.debug_draw = true
+	await _step(1)
+	await _shot("30i_breakables_room_debug")
+	d.camera.zoom = Vector2.ONE
 	await _drop(main)
 
 	# 32. Boss 房清场: 史诗 / 传说掉落物脚下的光柱(DNF 的"闪光")

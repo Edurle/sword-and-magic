@@ -4,6 +4,7 @@ extends Hazard
 ##
 ##   - 判定框跟着它走, 每个目标只结算一次(没掷中也是); 伤害 / 命中率 / 暴击 / 等级压制按施放者算(Hitbox.attacker)
 ##   - pierce 不写 = 穿过去(每个目标吃一下, 飞到头才没), false = 第一次命中之后就没
+##   - 人物放的飞行物也打得碎可破坏物(BattleSpace._resolve_breakable): 不穿透的打中一个就没了, 和打中人一样
 ##   - 飞满 range(像素), 或者脚底出了场地, 就没了; 放出它的实体被释放 / 挪走了也跟着没(Hazard)
 ##   - 在空中放出来的飞在空中(离地高度 = 起飞时施放者的), 所以能越过矮的怪、够得着高的
 ## 画面是占位的: 一个按技能特效颜色画的光点拖着一条尾迹
@@ -22,6 +23,7 @@ func _ready() -> void:
 	hitboxes.append(_box)
 	if battle != null:
 		battle.hit_landed.connect(_on_hit_landed)
+		battle.breakable_hit.connect(_on_breakable_hit)
 
 func _physics_process(delta: float) -> void:
 	var step := def.shot_speed * delta
@@ -33,6 +35,14 @@ func _physics_process(delta: float) -> void:
 
 ## 打中了人: 不穿透的到此为止(把自己的判定撤掉, BattleSpace 结算完这一下就不再拿它打别人)
 func _on_hit_landed(_attacker: Entity, _target: Entity, hitbox: Hitbox, _damage: int) -> void:
+	_consume(hitbox)
+
+## 打中了可破坏物(见 BattleSpace._resolve_breakable): 不穿透的也到此为止
+func _on_breakable_hit(_attacker: Entity, hitbox: Hitbox, _breakable: Breakable) -> void:
+	_consume(hitbox)
+
+## 不穿透的: 把自己的判定撤掉、没了。别人的判定框不理
+func _consume(hitbox: Hitbox) -> void:
 	if hitbox == _box and not def.pierce:
 		hitboxes.erase(hitbox)
 		queue_free()

@@ -5,6 +5,7 @@ extends Node2D
 ## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里,
 ## 通关的结算画面在 ClearUI 节点里(这一趟的记录 RunLog 归 Game),
 ## 商店窗口在 ShopUI 节点里(商店的配置在 ShopDB, 钱和买卖在人物的 Inventory 里, 开 / 关商店由 Game 说了算);
+## 地牢里的可破坏物(Breakable)碎了, 这里在它站的地方放一滩碎片(DebrisFx)。
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
 ## ShopUI 排在 ItemUI 后面: Esc 先关商店, 再轮到物品栏窗口。
@@ -49,6 +50,7 @@ func _ready() -> void:
 	battle.ailment_applied.connect(_on_ailment_applied)
 	battle.ailment_ticked.connect(_on_ailment_ticked)
 	battle.monster_skill.connect(_on_monster_skill)
+	battle.breakable_broken.connect(_on_breakable_broken)
 	overlay.battle = battle
 	overlay.game = game
 	hud.battle = battle
@@ -146,6 +148,13 @@ func _on_monster_skill(monster: Monster, skill: MonsterDef.Skill) -> void:
 		return
 	var top := monster.global_position.y - monster.bounds.size.y - 36.0
 	FloatingText.spawn(fx_layer, Vector2(monster.global_position.x, top), I18n.t(skill.display_name), SKILL_COLOR, 15)
+
+## 可破坏物碎了(和 DNF 的木桶碎裂一样): 它站的地方炸开一圈碎片, 颜色取它自己的。
+## 掉了什么东西在地上看得到, 不另飘字
+func _on_breakable_broken(breakable: Breakable, _attacker: Entity) -> void:
+	if not is_instance_valid(breakable) or breakable.def == null:
+		return
+	DebrisFx.spawn(fx_layer, breakable.foot(), breakable.def.body, breakable.def.accent, breakable.def.height)
 
 ## 用了一个消耗品: 头上报一下回了多少
 func _on_item_used(_def: ItemDef, restored: int) -> void:

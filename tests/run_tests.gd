@@ -12,6 +12,7 @@ extends Node
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
+## + 可破坏物(breakables.json 和地牢配置里的 breakables: 木桶 / 罐子挨人物这边的打会碎、碎了掉东西; 配置、房间里的摆放、同格 / 一下算一下 / 飞行物 / 区域 / 召唤物、碎了之后)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -1004,6 +1005,9 @@ func _run() -> void:
 	await _test_drops_pickup()
 	await _test_drops_ui()
 	await _test_drops_rooms()
+	print("=== breakables: the config, what rooms place, who can break them, what they drop ===")
+	await _test_breakables_config()
+	await _test_breakables()
 	print("=== skills: config, the skill book, casting / passives / buffs, the skill UI ===")
 	await _test_skills_config()
 	await _test_skill_book()
@@ -5750,17 +5754,25 @@ func _test_drops_config() -> void:
 	_check(DropDB.errors.is_empty(), "DROP CONFIG: drops.json loads without errors  %s" % str(DropDB.errors))
 	var ids := DropDB.ids()
 	var monsters_ok := true
+	var monster_tables := {}
 	for id in MonsterDB.ids():
 		var table_id: String = MonsterDB.monster(id).drop_table
 		monsters_ok = monsters_ok and (table_id == "" or DropDB.has_table(table_id))
+		monster_tables[table_id] = true
 	_check(ids.size() >= 3 and monsters_ok, "DROP CONFIG: every monster in the monster table names an existing drop table (%d tables)" % ids.size())
+	var breakables_ok := true
+	for id in BreakableDB.ids():
+		var table_id: String = BreakableDB.breakable(id).drop_table
+		breakables_ok = breakables_ok and (table_id == "" or DropDB.has_table(table_id))
+	_check(breakables_ok, "DROP CONFIG: every breakable in the breakable table names an existing drop table too")
 	var tables_ok := true
 	for id in ids:
 		var t := DropDB.table(id)
-		tables_ok = tables_ok and t.gear_chance > 0.0 and t.gear_rolls >= 1
+		if monster_tables.has(id):
+			tables_ok = tables_ok and t.gear_chance > 0.0 and t.gear_rolls >= 1   # 怪物的表都掷装备; 可破坏物的不一定(罐子里不出装备)
 		for e in t.drops:
 			tables_ok = tables_ok and ItemDB.has(str(e["id"])) and float(e["chance"]) > 0.0 and int(e["min"]) >= 1 and int(e["max"]) >= int(e["min"])
-	_check(tables_ok, "DROP CONFIG: every table rolls for gear and lists real items with chances and counts")
+	_check(tables_ok, "DROP CONFIG: every monster's table rolls for gear, and every table lists real items with chances and counts")
 	var boss := DropDB.table("ogre_boss")
 	_check(boss != null and boss.gear_chance == 1.0 and boss.gear_rolls >= 2, "DROP CONFIG: the boss always drops several pieces of gear")
 	var gear_ok := true
@@ -6269,6 +6281,731 @@ func _test_drops_rooms() -> void:
 	_check(_ground(d.room.world).is_empty() and d._leftovers.is_empty(), "LOOT: starting the dungeon over clears what was lying around")
 	await _drop(main)
 
+
+# ---------------------------------------------------------------- 可破坏物
+## 配了可破坏物的测试地牢: kinds = [{"id": 种类, "weight": 权重(不写 1)}], count = 每个单元摆几个 [最少, 最多](不写正好 1 个)。
+## 怪物和 _test_dungeon_def 一样
+func _breakable_dungeon(id: String, kinds: Array, count := Vector2i(1, 1), level := 1) -> GameData.DungeonDef:
+	var def := _make_dungeon(id, id, level)
+	for k in kinds:
+		def.breakables.append(_allow(k["id"], 0.0, float(k.get("weight", 1.0))))
+	def.breakable_count = count
+	return def
+
+## 在当前房间里放一个可破坏物: foot(世界坐标)= 它的落脚点(占地区域的中心)。
+## 等级 / 难度不传就用这个房间的(和怪一样); 传了等级(level >= 0)就用传的, 难度是 diff
+func _spawn_breakable(main: Node2D, id: String, foot: Vector2, level := -1, diff: GameData.DifficultyDef = null) -> Breakable:
+	var b: Breakable = BreakableDB.spawn(id)
+	var room := _room(main)
+	b.position = room.world.to_local(foot) - b.size * 0.5
+	b.arena = room.arena
+	b.level = room.level if level < 0 else level
+	b.difficulty = room.difficulty if level < 0 else diff
+	room.world.add_child(b)
+	return b
+
+## 房间里还活着的可破坏物当场删掉(不走碎的那一套, 不掉东西), 等一帧让它们从登记表里注销
+func _clear_breakables(main: Node2D) -> void:
+	var battle: BattleSpace = main.get_node("Battle")
+	for b in battle.breakables:
+		b.queue_free()
+	await _step(1)
+
+## 人物手里没有动作、场上没有放出去的东西(判定框都没了)。再摆下一批可破坏物之前先等这个:
+## 上一招还没到期的判定框(横向 +-300)会打到新摆的, 下一个 start_attack 也放不出来(攻击状态里不放行)
+func _idle_field(main: Node2D, player: Entity, max_frames := 60) -> bool:
+	var battle: BattleSpace = main.get_node("Battle")
+	return await _until(func() -> bool: return player.state != Entity.State.ATTACK and battle.hazards.is_empty(), max_frames)
+
+## 可破坏物还活着、还剩 n 下才碎。等的过程中它可能已经碎了(节点到帧末就释放): lambda 里直接读 crate.left 会碰到已释放的节点,
+## 测试会就地中断、后面的成片失败
+func _left_is(b, n: int) -> bool:
+	return is_instance_valid(b) and not b.is_broken() and b.left == n
+
+## 可破坏物还剩几下碎; 已经碎了(节点释放了)返回 -1
+func _left_int(b) -> int:
+	return b.left if is_instance_valid(b) else -1
+
+## 可破坏物已经碎了(节点释放了, 或者 left 到了 0、还没到帧末)
+func _is_smashed(b) -> bool:
+	return not is_instance_valid(b) or b.is_broken()
+
+## 房间里的障碍(算上可破坏物)有没有两块占地区域互相压着的
+func _obstacles_overlap(r: Room) -> bool:
+	var found: Array = _obstacles_in(r)
+	for i in found.size():
+		for j in range(i + 1, found.size()):
+			if (found[i] as Obstacle).footprint().intersects((found[j] as Obstacle).footprint()):
+				return true
+	return false
+
+## 地上的东西(金币堆 + 物品)全收走: 不算捡(不进这一趟的记录), 只清场
+func _sweep_ground(world: Node) -> void:
+	for p in _piles(world):
+		p.take(p.amount)
+	for g in _ground(world):
+		g.take(g.stack.count)
+
+## 测试用的一招(近身判定): 判定框横向 +-reach(不写 300)、贴着地面往上 60, 第 from 秒生效到第 to 秒, 整个动作 0.6 秒。
+## hitstop 特意写大(0.3 秒): 打中怪人物要顿帧, 打中可破坏物不该顿。segments = 后面几段的 [[from, to], ...], 每一段各放一个判定框
+func _smash_def(from := 0.05, to := 0.1, segments: Array = [], reach := 300.0) -> AttackDef:
+	var def := AttackDef.make({"damage": 1, "duration": 0.6, "active_from": from, "active_to": to, "box": Rect2(-reach, 0.0, reach * 2.0, 60.0),
+		"hitstop": 0.3, "stun": 0.0, "knockback": 0.0, "lunge": 0.0})
+	for span: Array in segments:
+		def.segments.append(AttackDef.make({"damage": 1, "active_from": span[0], "active_to": span[1], "box": Rect2(-300.0, 0.0, 600.0, 60.0),
+			"hitstop": 0.3, "stun": 0.0, "knockback": 0.0}))
+	return def
+
+## 地上的东西(金币堆 + 物品)都落地停稳了
+func _all_settled(world: Node) -> bool:
+	var piles := _piles(world).all(func(p: GroundGold) -> bool: return p.settled)
+	var items := _ground(world).all(func(g: GroundItem) -> bool: return g.settled)
+	return piles and items
+
+## FX 层里飘着的碎片(可破坏物碎了放的那个)有几个
+func _debris_count(fx: Node) -> int:
+	var n := 0
+	for f in fx.get_children():
+		if f is DebrisFx:
+			n += 1
+	return n
+
+## 房间里障碍(不算可破坏物)的占地区域和活着的怪, 按先后: 比"摆不摆可破坏物, 怪和障碍的位置一样不一样"
+func _furniture_of(r: Room) -> Array:
+	var result: Array = []
+	for node in r.world.get_children():
+		if node is Breakable:
+			continue
+		if node is Obstacle:
+			result.append(["obstacle", r.to_local(node.global_position), node.size])
+		elif node is Monster and not node.is_dead():
+			result.append(["monster", r.to_local(node.global_position), node.def.id])
+	return result
+
+# ---------------------------------------------------------------- 可破坏物: 配置
+## data/breakables.json 能读出来、不写的就是默认值; 地牢配置里的 breakables / breakable_count、按权重和数量抽;
+## 写错的地方两边的 DB 都报出来并换成能用的
+func _test_breakables_config() -> void:
+	BreakableDB.ensure_loaded()
+	_check(BreakableDB.errors.is_empty(), "BREAKABLE CONFIG: breakables.json loads without errors  %s" % str(BreakableDB.errors))
+	var ids := BreakableDB.ids()
+	var barrel := BreakableDB.breakable("barrel")
+	var pot := BreakableDB.breakable("pot")
+	var crate := BreakableDB.breakable("crate")
+	var boulder := BreakableDB.breakable("boulder")
+	var pile := BreakableDB.breakable("bone_pile")
+	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
+		"BREAKABLE CONFIG: the kinds come in the file's order and are found by id")
+	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(28, 20) and barrel.height == 46.0
+		and barrel.body == Color("7a5a36") and barrel.accent == Color("3a3f4c") and barrel.blocking and barrel.drop_table == "barrel",
+		"BREAKABLE CONFIG: a Barrel reads its shape, the hits it takes, its footprint, height, colors and drop table")
+	_check(pot != null and pot.shape == "pot" and pot.hits == 1 and pot.size == Vector2(26, 18) and pot.height == 40.0 and pot.blocking
+		and pot.body == Color("a07a4c") and pot.accent == Color("3a3f4c") and pot.drop_table == "pot",
+		"BREAKABLE CONFIG: a kind that only names its drop table gets every default (a pot, 1 hit, 26 x 18, 40 high, blocking, default colors)")
+	_check(crate != null and crate.hits == 2 and crate.shape == "crate" and boulder != null and boulder.hits == 3
+		and pile != null and not pile.blocking and pile.drop_table == "" and pile.height == 14.0,
+		"BREAKABLE CONFIG: a Crate takes 2 and a Boulder 3; a Bone Pile does not block and drops nothing")
+	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
+	var spawned: Breakable = BreakableDB.spawn("crate")
+	var carries: bool = spawned != null and crate != null and spawned.def == crate and spawned.size == crate.size and spawned.left == 2
+	if spawned != null:
+		spawned.free()
+	_check(carries and BreakableDB.spawn("nope") == null, "BREAKABLE CONFIG: spawn() builds one that carries its kind (footprint, hits left); an unknown id gives null")
+
+	# 地牢的配置: 允许哪几种(带权重)、每个单元几个; 什么都不写的没有
+	var trail := WorldDB.dungeon("forest_trail")
+	var ruins := WorldDB.dungeon("thunder_ruins")
+	var crypt := WorldDB.dungeon("sunken_crypt")
+	_check(trail != null and trail.breakables.size() == 2 and trail.breakables[0].id == "barrel" and trail.breakables[0].weight == 1.0
+		and trail.breakables[1].id == "pot" and trail.breakables[1].weight == 2.0 and trail.breakable_count == Vector2i(0, 3)
+		and ruins != null and ruins.breakables.is_empty() and ruins.breakable_count == Vector2i(0, 2)
+		and crypt != null and crypt.breakables.size() == 2 and crypt.breakables[1].id == "bone_pile" and crypt.breakables[1].weight == 3.0,
+		"BREAKABLE CONFIG: a dungeon names the kinds it may place (with weights) and how many per screen; one that says nothing gets none, with the default 0 ~ 2")
+
+	# 抽: 每个单元掷一次数量, 每个按权重抽种类
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var heavy := _breakable_dungeon("heavy", [{"id": "barrel"}, {"id": "pot", "weight": 99.0}], Vector2i(20, 20))
+	var roll := heavy.roll_breakables(3, rng)
+	var pots := 0
+	var allowed := true
+	for id in roll:
+		pots += 1 if id == "pot" else 0
+		allowed = allowed and (id == "barrel" or id == "pot")
+	_check(roll.size() == 60 and allowed and pots >= 50, "BREAKABLE CONFIG: [20, 20] on 3 screens gives 60, nearly all of the 99-weighted kind (%d pots)" % pots)
+	var ranged := _breakable_dungeon("ranged", [{"id": "crate"}], Vector2i(1, 3))
+	var lowest := 99
+	var highest := -1
+	var within := true
+	for i in 200:
+		var n := ranged.roll_breakables(2, rng).size()
+		lowest = mini(lowest, n)
+		highest = maxi(highest, n)
+		within = within and n >= 2 and n <= 6
+	_check(within and lowest == 2 and highest == 6, "BREAKABLE CONFIG: [1, 3] per screen gives 2 ~ 6 in a 2-screen room, and both ends come up (%d ~ %d)" % [lowest, highest])
+	var loose := _breakable_dungeon("loose", [{"id": "barrel"}], GameData.DungeonDef.DEFAULT_BREAKABLE_COUNT)
+	var none := _make_dungeon("none", "None", 1)
+	var quiet := _breakable_dungeon("quiet", [{"id": "barrel"}], Vector2i(0, 0))
+	var loose_ok := true
+	for i in 100:
+		loose_ok = loose_ok and loose.roll_breakables(1, rng).size() <= 2
+	_check(loose_ok and none.roll_breakables(3, rng).is_empty() and quiet.roll_breakables(3, rng).is_empty(),
+		"BREAKABLE CONFIG: the default is 0 ~ 2 per screen; no kinds at all (or a count of 0) rolls nothing")
+
+	# 写坏的可破坏物表: 每一处各报一条, 没法的不要、别的换成能用的
+	BreakableDB._reset()
+	BreakableDB._parse({"breakables": [
+		{"id": "b_ok"},
+		{"shape": "crate"},
+		{"id": "b_ok"},
+		"junk",
+		{"id": "b_shape", "shape": "blob"},
+		{"id": "b_hits", "hits": 0},
+		{"id": "b_hits2", "hits": 1.5},
+		{"id": "b_size", "size": [20, 0]},
+		{"id": "b_size2", "size": [20]},
+		{"id": "b_h", "height": -3},
+		{"id": "b_blk", "blocking": "no"},
+		{"id": "b_body", "body": "red"},
+		{"id": "b_acc", "accent": 5},
+		{"id": "b_drop", "drop_table": "no_such"},
+		{"id": "b_keys", "colour": 1},
+	], "extra": 1})
+	BreakableDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := BreakableDB.errors
+	_check(BreakableDB.ids() == ["b_ok", "b_shape", "b_hits", "b_hits2", "b_size", "b_size2", "b_h", "b_blk", "b_body", "b_acc", "b_drop", "b_keys"],
+		"BREAKABLE VALIDATION: a broken table is reported instead of crashing (%d kinds kept)" % BreakableDB.ids().size())
+	var want := ["breakables 里的一项要有 id", "id 重复了", "不是一个对象: junk", "shape 只能是", "hits 要是", "size 要是", "height 要是",
+		"blocking 要是", "body 要是", "accent 要是", "没有掉落表 'no_such'", "里有不认识的字段 'colour'", "配置文件 里有不认识的字段 'extra'"]
+	_check(bad.size() == 15 and _missing(bad, want) == "", "BREAKABLE VALIDATION: all 15 problems in the broken table are reported (expected 15)  %s" % _missing(bad, want))
+	var fixed_up := true
+	for id in ["b_shape", "b_hits", "b_hits2", "b_size", "b_size2", "b_h", "b_blk", "b_body", "b_acc", "b_drop", "b_keys"]:
+		var d := BreakableDB.breakable(id)
+		fixed_up = fixed_up and d != null
+		if d != null:
+			fixed_up = fixed_up and d.shape == "pot" and d.hits == 1 and d.size == Vector2(26, 18) and d.height == 40.0
+			fixed_up = fixed_up and d.blocking and d.body == Color("a07a4c") and d.accent == Color("3a3f4c") and d.drop_table == ""
+	_check(fixed_up, "BREAKABLE VALIDATION: what could be kept was kept with something usable in place of the broken value - the default shape, 1 hit, the default size / height / colors, blocking, no drop table")
+	BreakableDB._reset()
+	BreakableDB._parse({"breakables": "nope"})
+	BreakableDB._loaded = true
+	_check(BreakableDB.ids().is_empty() and BreakableDB.errors.size() == 1 and _says(BreakableDB.errors, "不是一个数组"),
+		"BREAKABLE VALIDATION: a table that is not an array is one error and no kinds")
+	BreakableDB._reset()
+	BreakableDB._parse({"breakables": []})
+	BreakableDB._loaded = true
+	_check(BreakableDB.ids().is_empty() and BreakableDB.errors.is_empty(), "BREAKABLE VALIDATION: an empty table is not an error (no dungeon can place anything, that is all)")
+
+	# 写坏的地牢配置: 种类那一条坏一条丢一条(权重写坏了换成 1), 数量写坏了按 0。校验要认得真正的种类: 先把表恢复成真的
+	BreakableDB._reset()
+	BreakableDB.ensure_loaded()
+	WorldDB._reset()
+	WorldDB._parse({"difficulties": [{"id": "normal", "name": "Normal", "color": "#ffffff"}], "regions": [{"id": "r", "dungeons": [
+		{"id": "d_ok", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "breakables": [{"id": "barrel"}, {"id": "pot", "weight": 2}], "breakable_count": [1, 3]},
+		{"id": "d_bad", "monsters": [{"id": "slime"}], "boss": "ogre_boss",
+			"breakables": [{"id": "nope"}, {"weight": 2}, {"id": "barrel", "weight": 0}, {"id": "crate", "weight": -1}, "junk", {"id": "pot", "extra": 1}], "breakable_count": [3, 1]},
+		{"id": "d_bad2", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "breakables": "barrel", "breakable_count": -1},
+		{"id": "d_count", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "breakable_count": 2},
+	]}]})
+	WorldDB._loaded = true
+	var wbad := WorldDB.errors
+	var okay := WorldDB.dungeon("d_ok")
+	var broken := WorldDB.dungeon("d_bad")
+	var worse := WorldDB.dungeon("d_bad2")
+	var counted := WorldDB.dungeon("d_count")
+	var wanted := ["'nope': 可破坏物表里没有这一种", "breakables 里的一项要有 id", "weight 要是一个大于 0 的倍率", "不是一个对象: junk",
+		"里有不认识的字段 'extra'", "breakable_count 要是一个 >= 0 的整数或者 [最少, 最多]", "breakables 不是一个数组"]
+	_check(wbad.size() == 9 and _missing(wbad, wanted) == "", "BREAKABLE VALIDATION: all 9 problems in the dungeon configs are reported (expected 9)  %s" % _missing(wbad, wanted))
+	_check(okay != null and okay.breakables.size() == 2 and okay.breakables[0].id == "barrel" and okay.breakables[0].weight == 1.0
+		and okay.breakables[1].id == "pot" and okay.breakables[1].weight == 2.0 and okay.breakable_count == Vector2i(1, 3),
+		"BREAKABLE VALIDATION: a well-formed dungeon keeps its kinds and weights and its count")
+	_check(broken != null and broken.breakables.size() == 3 and broken.breakables[0].id == "barrel" and broken.breakables[0].weight == 1.0
+		and broken.breakables[1].id == "crate" and broken.breakables[1].weight == 1.0 and broken.breakables[2].id == "pot" and broken.breakables[2].weight == 1.0
+		and broken.breakable_count == Vector2i.ZERO,
+		"BREAKABLE VALIDATION: entries with no id / an unknown kind / junk are dropped, the rest stay with a weight of 1 (one with an unknown key is reported but stays); an upside-down count gives 0")
+	_check(worse != null and worse.breakables.is_empty() and worse.breakable_count == Vector2i.ZERO and counted != null and counted.breakables.is_empty()
+		and counted.breakable_count == Vector2i(2, 2) and counted.roll_breakables(2, rng).is_empty(),
+		"BREAKABLE VALIDATION: breakables that are not an array give none and a bad count gives 0; a count without kinds still rolls nothing")
+
+	# 重新读真正的配置
+	BreakableDB._reset()
+	BreakableDB.ensure_loaded()
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	_check(BreakableDB.errors.is_empty() and BreakableDB.ids() == ids and WorldDB.errors.is_empty() and WorldDB.dungeon("forest_trail") != null,
+		"BREAKABLE VALIDATION: the real tables load again after the broken ones")
+
+# ---------------------------------------------------------------- 可破坏物: 规则
+## 房间里怎么摆、谁能打得碎、一下怎么算、碎了之后(不挡路 / 掉东西 / 碎片 / 登记表)
+func _test_breakables() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var arena := _room(main).arena
+	var world := _room(main).world
+	var fx: Node2D = main.get_node("FX")
+	var lane := 416.0
+	await _clear_field(main)
+	var acc0 := player.accuracy
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	player.accuracy = -1000.0   # 对怪必 Miss: 可破坏物不掷命中, 照样打得中
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(2)
+	var landed := [0]            # hit_landed 发了几次
+	var hit_by: Array = []       # 谁的判定框打中了一下可破坏物(每一下记一个)
+	var smashed: Array = []      # 碎的时候的样子(那一刻抄下来: 节点到帧末就释放了)
+	battle.hit_landed.connect(func(_a: Entity, _t: Entity, _h: Hitbox, _n: int) -> void: landed[0] += 1)
+	battle.breakable_hit.connect(func(a: Entity, _h: Hitbox, _b: Breakable) -> void: hit_by.append(a))
+	battle.breakable_broken.connect(func(b: Breakable, a: Entity) -> void: smashed.append({
+		"left": b.left, "obstacle": battle.obstacles.has(b), "listed": battle.breakables.has(b), "queued": b.is_queued_for_deletion(), "by_player": a == player}))
+
+	# ---- 没碎的时候挡路(和障碍一样): 人物走到它跟前就停
+	var crate := _spawn_breakable(main, "crate", Vector2(540.0, lane))
+	await _step(1)
+	var foot := crate.foot()
+	_check(battle.breakables.size() == 1 and battle.breakables.has(crate) and battle.obstacles.has(crate) and crate.left == 2 and not crate.is_broken()
+		and crate.level == _room(main).level and crate.difficulty == _dungeon(main).difficulty
+		and crate.hurt_box() == Rect2(foot.x - 20.0, foot.y - 13.0 - 38.0, 40.0, 26.0 + 38.0),
+		"BREAKABLE: an intact crate is listed as a breakable and as terrain, carrying the room's level; its hurt box is its 40 x 26 footprint grown 38 px upwards")
+	Input.action_press("move_right")
+	await _step(60)
+	Input.action_release("move_right")
+	_check(player.global_position.x > 440.0 and player.global_position.x < foot.x - 20.0 - 12.0, "BREAKABLE: the player walking at it stops short, as at any obstacle (%.0f)" % player.global_position.x)
+
+	# ---- 一个判定框算一下: 挨了一下没碎; 不掷命中、不算打中、人物不顿帧
+	var misses0 := battle.misses_dealt
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	var beyond := _spawn_breakable(main, "crate", Vector2(900.0, lane))   # 同一格, 但在判定框外面(框只到 700)
+	await _step(2)
+	player.start_attack(_smash_def())
+	var cracked := await _until(func() -> bool: return _left_is(crate, 1), 12)
+	var at_hit := player.hitstop
+	await _step(40)   # 动作 0.6 秒(36 帧)早播完了: 要是顿了 0.3 秒的帧, 这会儿还在出招
+	_check(cracked and at_hit == 0.0 and player.state != Entity.State.ATTACK and _left_is(crate, 1) and _left_is(beyond, 2)
+		and battle.breakables.has(crate) and battle.obstacles.has(crate) and hit_by == [player] and smashed.is_empty(),
+		"BREAKABLE: one swing counts as one hit - a crate that takes 2 is only cracked and still blocks; a box that stays out for several frames does not hit it twice, and the player does not freeze for it; one on the same lane but beyond the box is not touched")
+	_check(landed[0] == 0 and battle.hits_dealt == 0 and battle.misses_dealt == misses0 and battle.lane_miss_count == 0,
+		"BREAKABLE: hitting it is not a hit on a fighter - no hit_landed, nothing in the hit / miss statistics, and 0% accuracy does not matter")
+
+	# ---- 再挨一下就碎了: 当场不挡路、从两份登记表里注销、发信号、放一滩碎片、到帧末释放; 人物能从它站的地方走过去
+	player.start_attack(_smash_def())
+	var broke := await _until(func() -> bool: return smashed.size() == 1, 12)
+	_check(broke and smashed == [{"left": 0, "obstacle": false, "listed": false, "queued": true, "by_player": true}] and hit_by == [player, player] and landed[0] == 0,
+		"BREAKABLE: the hit that uses up its last point breaks it - it is taken off both lists first, then announced with the player as the attacker")
+	_check(not is_instance_valid(crate) and battle.breakables == [beyond] and battle.obstacles == [beyond] and _debris_count(fx) == 1
+		and battle.first_obstacle(Rect2(foot - Vector2(20.0, 13.0), Vector2(40.0, 26.0))) == null,
+		"BREAKABLE: ...the node is gone by the end of the frame, nothing of it stays in the lists, its old footprint no longer blocks, and a debris burst sits on the FX layer")
+	var faded := await _until(func() -> bool: return _debris_count(fx) == 0, 60)
+	_check(faded, "BREAKABLE: the debris fades out on its own")
+	Input.action_press("move_right")
+	await _step(70)
+	Input.action_release("move_right")
+	_check(player.global_position.x > foot.x + 20.0 + 12.0, "BREAKABLE: ...and the player now walks straight through where it stood (%.0f)" % player.global_position.x)
+
+	# ---- 同格才打得中(分格照旧): 判定框碰到了受击框、但人物在另一格 -> 从它身上穿过去。
+	# 它的格按占地区域的中心算: 一个跨在格线上的木箱(上沿在第 2 格、中心在第 3 格)算第 3 格的
+	crate = _spawn_breakable(main, "crate", Vector2(540.0, lane))
+	var straddle := _spawn_breakable(main, "crate", Vector2(640.0, lane + 27.0))
+	var other := lane + 40.0
+	player.global_position = _at(main, Vector2(400.0, other))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	var hits0 := hit_by.size()
+	player.start_attack(_smash_def())
+	await _step(45)
+	_check(arena.lane_of(lane) != arena.lane_of(other) and arena.lane_of(straddle.global_position.y) == arena.lane_of(lane)
+		and arena.lane_of(straddle.foot().y) == arena.lane_of(other) and _left_is(crate, 2) and _left_is(straddle, 1) and hit_by.size() == hits0 + 1,
+		"BREAKABLE: a box that overlaps it but comes from the next lane passes through - lanes count for breakables as for fighters; one straddling the lane line (top edge in lane 2, centre in lane 3) belongs to the lane of its footprint's centre and takes the hit from there")
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	await _step(2)
+	player.start_attack(_smash_def())
+	var same := await _until(func() -> bool: return _left_is(crate, 1), 12)
+	await _step(40)
+	_check(same and _left_is(straddle, 1) and hit_by.size() == hits0 + 2,
+		"BREAKABLE: ...the same swing from the crate's own lane cracks that one and leaves the straddling one alone")
+	await _idle_field(main, player)   # 这一下的判定框还在场上(活 3 帧), 等它没
+	await _clear_breakables(main)
+
+	# ---- 怪物的招打不碎它: 近身判定 / 飞行物 / 持续区域都从它身上穿过去(只有人物这一边的打得碎)。
+	# 人物挪到下面一格的角落里: 不然怪的这些招会先打中他
+	player.global_position = _at(main, Vector2(300.0, lane + 144.0))
+	player.velocity = Vector2.ZERO
+	crate = _spawn_breakable(main, "crate", Vector2(540.0, lane))
+	hits0 = hit_by.size()
+	var slime := _spawn_monster(main, "slime", Vector2(640.0, lane))
+	slime.facing = -1
+	slime.start_attack(_smash_def())
+	await _step(45)
+	_check(_left_is(crate, 2) and hit_by.size() == hits0, "BREAKABLE: a monster's melee swing goes right through it")
+	await _clear_field(main)
+	var spore := _spawn_monster(main, "spore_slime", Vector2(700.0, lane))
+	spore.facing = -1
+	spore.start_attack(spore.skills[0])
+	var flown := await _until(func() -> bool: return battle.hazards.size() == 1 and battle.hazards[0] is Projectile, 30)
+	await _step(35)   # 飞了约 0.6 秒 / 226 像素: 早从它(524 ~ 556)身上穿过去了
+	var shot: Projectile = battle.hazards[0] if not battle.hazards.is_empty() and battle.hazards[0] is Projectile else null
+	_check(flown and shot != null and is_instance_valid(shot) and shot.global_position.x < foot.x - 20.0 and _left_is(crate, 2) and hit_by.size() == hits0,
+		"BREAKABLE: a monster's shot passes a crate standing right in its path without touching it - and is not stopped by it")
+	await _clear_field(main)
+	var burster := _spawn_monster(main, "spore_slime", Vector2(560.0, lane + 10.0))
+	burster.start_attack(burster.skills[1])
+	await _step(50)   # 开出来那一下 + 0.6 秒的那一下, 椭圆正罩着它
+	_check(not battle.hazards.is_empty() and _left_is(crate, 2) and hit_by.size() == hits0, "BREAKABLE: a monster's field ticking right on top of it leaves it alone")
+	await _clear_field(main)
+
+	# ---- 召唤物是人物这一边的: 它出手照样打得碎
+	var seg := SkillDB.attack(SkillDB.skill("phantom_double"), 1)
+	player._release(seg)
+	var called := player.summons_of("phantom_double")
+	var clone: Summon = called[0] if not called.is_empty() else null
+	hits0 = hit_by.size()
+	var clone_ok := clone != null and clone.team == Entity.Team.PLAYER
+	if clone != null:
+		clone.ai_enabled = false
+		clone.global_position = _at(main, Vector2(450.0, lane))
+		clone.facing = 1
+		clone.start_attack(clone.attack)
+	var by_clone := await _until(func() -> bool: return _left_is(crate, 1), 20)
+	_check(clone_ok and by_clone and hit_by.size() == hits0 + 1 and hit_by[hit_by.size() - 1] == clone,
+		"BREAKABLE: a summon is on the player's side - its own swing cracks the crate")
+	await _clear_field(main)
+	await _clear_breakables(main)
+
+	# ---- 多段的技能: 每一段各算一下; 一下扫到两个也各算各的
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	crate = _spawn_breakable(main, "crate", Vector2(540.0, lane))
+	var rock := _spawn_breakable(main, "boulder", Vector2(640.0, lane))
+	hits0 = hit_by.size()
+	var smashed0 := smashed.size()
+	player.start_attack(_smash_def(0.05, 0.1, [[0.2, 0.25], [0.4, 0.45]]))
+	await _step(14)   # 第一段(0.05 秒)和第二段(0.2 秒)都放过了
+	_check(_left_is(rock, 1) and smashed.size() == smashed0 + 1 and hit_by.size() == hits0 + 4,
+		"BREAKABLE: a 3-segment swing hits everything in reach once per segment: after two segments the crate (2) is gone and the boulder (3) has one point left")
+	await _step(12)   # 第三段(0.4 秒)
+	_check(not is_instance_valid(rock) and smashed.size() == smashed0 + 2 and hit_by.size() == hits0 + 5 and hit_by.slice(hits0).all(func(a: Entity) -> bool: return a == player),
+		"BREAKABLE: ...and the third segment finishes the boulder - five hits in all, one per box, nothing once they are gone")
+	await _idle_field(main, player)   # 第三段的判定框还能活一两帧: 等它没, 不然它会打到下一块新摆的
+
+	# ---- 人物放的飞行物: 不穿透的打中它就没(它后面的怪挨不着); 穿透的穿过去、一路每个各算一下
+	player.accuracy = acc0
+	crate = _spawn_breakable(main, "crate", Vector2(560.0, lane))
+	var target := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	target.max_hp = 5000
+	target.hp = 5000
+	var blade: AttackDef = SkillDB.attack(SkillDB.skill("flying_blade"), 1)
+	var dmg := _damage(player, target, blade)
+	var stuck: AttackDef = blade.duplicate()
+	stuck.pierce = false
+	hits0 = hit_by.size()
+	Projectile.launch(world, arena, player, stuck)
+	var stopped := await _until(func() -> bool: return battle.hazards.is_empty(), 90)
+	_check(stopped and _left_is(crate, 1) and target.hp == 5000 and hit_by.size() == hits0 + 1,
+		"BREAKABLE: the player's non-piercing shot is used up on the crate it reaches - it never gets to the monster behind it")
+	hits0 = hit_by.size()
+	Projectile.launch(world, arena, player, blade)
+	await _step(40)
+	_check(not is_instance_valid(crate) and target.hp == 5000 - dmg and hit_by.size() == hits0 + 1 and landed[0] == 1,
+		"BREAKABLE: a piercing blade goes through the crate (breaking it with its last point) and on into the monster behind - one hit each, and only the monster's counts as a hit")
+	await _clear_field(main)   # 被打飞到 716 的那只还在判定框(到 700)的边上看得到: 先清场
+
+	# ---- 一个判定框先碰可破坏物、再碰人(BattleSpace._resolve 里可破坏物排在实体前面)。要在同一帧里两样都够着才看得出来:
+	#      放一个不会飞的不穿透飞行物(速度 0, 停在放出来的地方), 受击框和怪的包围盒从第一帧起就都在它的判定框里——平局。
+	#      木箱先挨: 这一下被它用掉, 怪一下都不挨。近身的判定框没有"打中就没了"这一说: 同一下里两样都打
+	await _idle_field(main, player)
+	await _clear_breakables(main)
+	var still: AttackDef = blade.duplicate()
+	still.pierce = false
+	still.shot_speed = 0.0
+	Projectile.launch(world, arena, player, still)
+	var shot_box: Rect2 = battle.hazards[battle.hazards.size() - 1].hitboxes[0].world_rect()
+	# 木箱立在判定框的右沿上(受击框压着判定框最后 20 像素), 怪紧挨在它右边(包围盒的左沿比受击框的左沿靠右 4 像素)
+	crate = _spawn_breakable(main, "crate", Vector2(shot_box.end.x, lane))
+	var crowd := _spawn_monster(main, "slime", Vector2(crate.hurt_box().position.x + 4.0 + 14.0, lane))
+	crowd.max_hp = 5000
+	crowd.hp = 5000
+	crowd.global_position.x += (crate.hurt_box().position.x + 4.0) - crowd.bounds.position.x
+	crowd.velocity = Vector2.ZERO
+	hits0 = hit_by.size()
+	var landed0: int = landed[0]
+	var crate_box: Rect2 = crate.hurt_box()
+	var crowd_box: Rect2 = crowd.bounds
+	var tie := await _until(func() -> bool: return battle.hazards.is_empty(), 12)
+	await _step(2)
+	_check(tie and _left_is(crate, 1) and crowd.hp == 5000 and hit_by.size() == hits0 + 1 and landed[0] == landed0,
+		"BREAKABLE: a box meets breakables before it meets fighters - a non-piercing shot whose box holds a crate and a monster crowding it at once is spent on the crate, and the monster takes nothing"
+			+ "  [tie %s, crate %d, hp %s, hits +%d, landed %d -> %d, box %s, crate box %s, crowd box %s]" % [str(tie), _left_int(crate), str(crowd.hp), hit_by.size() - hits0,
+			landed0, landed[0], str(shot_box), str(crate_box), str(crowd_box)])
+	hits0 = hit_by.size()
+	var smashed0b := smashed.size()
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	player.start_attack(_smash_def())
+	var both := await _until(func() -> bool: return smashed.size() == smashed0b + 1 and landed[0] == landed0 + 1, 12)
+	_check(both and _is_smashed(crate) and crowd.hp < 5000 and hit_by.size() == hits0 + 1,
+		"BREAKABLE: ...a strike is never spent - the same swing breaks the crate and lands on the monster crowding it")
+	await _clear_field(main)
+
+	# ---- 持续区域: 每个节拍各算一下, 不看格; 脚在椭圆里的才算
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	crate = _spawn_breakable(main, "boulder", Vector2(520.0, lane - 20.0))   # 离人物 20 像素, 可能在另一格里: 区域不看格
+	var far := _spawn_breakable(main, "boulder", Vector2(520.0, lane + 130.0))   # 同一列, 但在椭圆外面
+	hits0 = hit_by.size()
+	Field.open(arena, player, SkillDB.attack(SkillDB.skill("searing_ground"), 1))   # 中心在人物前面 120: (520, lane), 横向 100 / 纵深 40
+	var ticked := await _until(func() -> bool: return hit_by.size() >= hits0 + 3, 80)
+	_check(ticked and hit_by.size() == hits0 + 3 and _is_smashed(crate) and _left_is(far, 3),
+		"BREAKABLE: a field ticks a boulder inside its ellipse once per beat until it breaks (3 beats), whatever lane it is in; one 130 px deeper is outside and never touched")
+	await _clear_field(main)
+	await _clear_breakables(main)
+
+	# ---- 碎了掉东西: 按自己的掉落表掷(和怪物共用那一套), 吃等级和难度的倍率; 算怪物掉的, 捡起来记进这一趟
+	var run := _game(main).run
+	_sweep_ground(world)   # 前面几块碎的木箱 / 石头按真正的掉落表掉了东西: 先清场, 下面只数这一块的
+	await _step(2)
+	DropDB._reset()
+	DropDB._parse({"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]}, "monsters": [
+		{"id": "t_box", "gear_chance": 0.0, "drops": [{"item": "slime_jelly", "chance": 0.5}], "gold": {"chance": 1.0, "amount": [10, 10], "per_level": 2}},
+		{"id": "t_gear", "gear_chance": 1.0, "drops": []}]})
+	DropDB._loaded = true
+	BreakableDB._reset()
+	BreakableDB._parse({"breakables": [{"id": "t_box", "shape": "crate", "hits": 1, "drop_table": "t_box"},
+		{"id": "t_gear", "shape": "crate", "hits": 1, "drop_table": "t_gear"}]})
+	BreakableDB._loaded = true
+	var hard := GameData.DifficultyDef.new()
+	hard.gold = 2.0
+	hard.drops = 4.0
+	# 箱子离人物 240 像素起: 掉下来的金币落在人物脚边(PICKUP_RANGE)会被走过去自动捡走, 下面要先数地上有几堆
+	for i in 6:
+		_spawn_breakable(main, "t_box", Vector2(640.0 + 44.0 * float(i), lane), 1)                      # 1 级、没有难度
+		_spawn_breakable(main, "t_box", Vector2(640.0 + 44.0 * float(i), lane + 80.0), 5, hard)   # 5 级、金币 x2 掉落率 x4
+	# 3 级、必掉装备的三个箱子摆在更深的一格(下面两招都在第 2 / 第 6 格, 够不着它): 最后直接打碎, 看掉出来的装备是哪一档
+	for i in 3:
+		_spawn_breakable(main, "t_gear", Vector2(700.0 + 50.0 * float(i), lane + 64.0), 3)
+	var items0 := _ground(world).size()
+	var piles0 := _piles(world).size()
+	var gold0 := run.gold
+	var loot0 := run.loot_count("slime_jelly")
+	seed(2901)   # 掷掉落用的是全局随机数: 固定下来(下面"每个都掉"靠的是倍率把 50% 顶到 100%, 不是运气)
+	player.start_attack(_smash_def(0.05, 0.1, [], 600.0))
+	var gone := await _until(func() -> bool: return battle.breakables.size() == 9, 12)   # 第一排的 6 个都没了: 剩第二排的 6 个 + 更深一格里的 3 个装备箱
+	var settled := await _until(func() -> bool: return _all_settled(world), 60)
+	var jelly := 0
+	var dropped_ok := true
+	for g in _ground(world):
+		dropped_ok = dropped_ok and g.dropped and g.stack.def.id == "slime_jelly" and g.stack.count == 1
+		jelly += 1
+	var tens := true
+	for p in _piles(world):
+		tens = tens and p.amount == 10
+	_check(gone and settled and _piles(world).size() == piles0 + 6 and tens and dropped_ok and jelly <= 6,
+		"BREAKABLE: six 1st-level boxes with no difficulty break into six piles of 10 gold and up to six jellies (a 50%% roll each) - all of it marked as dropped loot (%d jellies)"
+			% jelly + "  [gone %s settled %s piles %d -> %d tens %s items_ok %s]" % [str(gone), str(settled), piles0, _piles(world).size(), str(tens), str(dropped_ok)])
+	# 捡东西: 地上还有就捡第一个(捡掉的节点到帧末就释放了, 不能拿着一份旧列表挨个走)。金币走过去自动捡, 物品站在旁边按 X
+	var tries := 0
+	while not _piles(world).is_empty() and tries < 30:
+		player.global_position = _piles(world)[0].landing_point()
+		player.velocity = Vector2.ZERO
+		await _step(2)
+		tries += 1
+	tries = 0
+	while not _ground(world).is_empty() and tries < 30:
+		player.global_position = _ground(world)[0].landing_point() + Vector2(-30.0, 0.0)
+		player.velocity = Vector2.ZERO
+		await _step(2)
+		await _press("pick_up")
+		tries += 1
+	await _step(2)
+	_check(run.gold == gold0 + 60 and run.loot_count("slime_jelly") == loot0 + jelly and _piles(world).is_empty() and _ground(world).is_empty(),
+		"BREAKABLE: picking it up goes to the run's log like any loot - the gold by walking over it, the items with X")
+	await _idle_field(main, player)   # 捡东西用不了 36 帧: 上一下的动作可能还没播完(攻击状态里 start_attack 不放行)
+	player.global_position = _at(main, Vector2(400.0, lane + 80.0))
+	player.velocity = Vector2.ZERO
+	await _step(2)
+	player.start_attack(_smash_def(0.05, 0.1, [], 600.0))
+	var gone2 := await _until(func() -> bool: return battle.breakables.size() == 3, 12)   # 第二排也没了, 只剩 3 个装备箱
+	var settled2 := await _until(func() -> bool: return _all_settled(world), 60)
+	var six := true
+	for p in _piles(world):
+		six = six and p.amount == 36   # (10 + 2 x 4) x 难度的 2
+	_check(gone2 and settled2 and _piles(world).size() == 6 and six and _ground(world).size() == 6,
+		"BREAKABLE: the same boxes at the 5th level under a 2x gold / 4x drop-rate difficulty give 36 gold each, and every one of the six drops its jelly")
+	# 碎了掉的装备按房间的等级掷: 3 级的箱子里只会出 1 级那一档的装备(窗口是 +-2; 按别的等级掷就换了一档)
+	var tier1 := true
+	var gear_n := 0
+	for b in battle.breakables.duplicate():   # 碎一个就从登记表里去掉一个: 拿一份副本挨个走
+		b.take_hit(player)
+	await _step(40)
+	for g in _ground(world):
+		if g.stack.def.type == ItemDef.Type.EQUIPMENT:
+			gear_n += 1
+			tier1 = tier1 and g.stack.def.level == 1
+	_check(gear_n == 3 and tier1 and battle.breakables.is_empty(), "BREAKABLE: gear out of a box is rolled for the room's level - a 3rd-level box gives the 1st-level tier and nothing else (%d pieces)" % gear_n)
+	for pile in _piles(world):
+		pile.take(pile.amount)
+	for g in _ground(world):
+		g.take(g.stack.count)
+	await _step(2)
+	# 先把掉落表换回真正的, 再重读可破坏物表(它校验掉落表)
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	BreakableDB._reset()
+	BreakableDB.ensure_loaded()
+
+	# ---- 不挡路的那种: 不是地形, 人物从它身上走过去; 照样打得碎; 没写掉落表的什么都不掉
+	await _idle_field(main, player)   # 等上一招的判定框没了再摆
+	player.global_position = _at(main, Vector2(480.0, lane))
+	player.velocity = Vector2.ZERO
+	await _step(2)
+	var pile := _spawn_breakable(main, "bone_pile", Vector2(540.0, lane))
+	await _step(1)
+	_check(battle.breakables.has(pile) and not battle.obstacles.has(pile), "BREAKABLE: a kind marked blocking: false is a breakable but not terrain")
+	Input.action_press("move_right")
+	await _step(40)
+	Input.action_release("move_right")
+	_check(player.global_position.x > 540.0 + 30.0, "BREAKABLE: ...so the player walks right over where it lies (%.0f)" % player.global_position.x)
+	var left_behind := _ground(world).size() + _piles(world).size()
+	pile.take_hit(player)
+	await _step(2)
+	_check(not is_instance_valid(pile) and _ground(world).size() + _piles(world).size() == left_behind,
+		"BREAKABLE: ...it breaks like the rest, and a kind with no drop table leaves nothing behind")
+	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile"],
+		"BREAKABLE: the real drop tables and the real breakable table load again after the test ones")
+	await _drop(main)
+
+	# ---- 房间里怎么摆: 地牢的配置说种类和数量; 和障碍一样让开门口 / 堆 / 障碍, 怪不刷在它里面; 起点 / 奇遇房没有;
+	#      用另一条随机数流(摆不摆它, 怪和障碍的位置一样); 没清空的房间再进来是重建的, 清空过的再进来是空的
+	main = await _spawn()
+	player = _player(main)
+	battle = main.get_node("Battle")
+	var full := _breakable_dungeon("full", [{"id": "barrel"}, {"id": "pot", "weight": 3.0}, {"id": "bone_pile"}], Vector2i(1, 2), 3)
+	var tough := GameData.DifficultyDef.new()
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(START, Vector2i.ONE, RoomDef.Kind.START), RoomDef.new(Vector2i(-1, 0)), RoomDef.new(Vector2i(1, 0)),
+		RoomDef.new(Vector2i(0, 1), Vector2i.ONE, RoomDef.Kind.EVENT), RoomDef.new(BOSS, Vector2i.ONE, RoomDef.Kind.BOSS),
+	], START, BOSS)
+	await _game(main).enter_dungeon(full, layout, tough)
+	await _step(2)
+	var d := _dungeon(main)
+	var placed_ok := d.room.breakables.is_empty()
+	var listed_ok := true
+	var why := ""
+	for c: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), BOSS, Vector2i(0, 1)]:
+		d.jump_to(c)
+		_pacify(main)
+		var r := d.room
+		# 怪站在哪儿看刚刷出来的那一刻(还没走物理帧): 贴着侧墙刷的怪第一帧会被自己的画面包围盒推离墙(Entity._clamp_x, 旧规矩, 对障碍也一样),
+		# 推完可能正好站在一个不挡路的摆设上
+		var spawned_ok := _content_is_valid(r)
+		await _step(2)
+		var room_ok := spawned_ok and r.breakables.size() >= 1 and r.breakables.size() <= 2 * r.units() and _obstacles_are_polite(r) and not _obstacles_overlap(r)
+		why += "[%s: %d units, %d breakables, polite %s, spawned %s] " % [str(c), r.units(), r.breakables.size(), str(_obstacles_are_polite(r)), str(spawned_ok)]
+		for b in r.breakables:
+			room_ok = room_ok and (b.def.id == "barrel" or b.def.id == "pot" or b.def.id == "bone_pile") and b.get_parent() == r.world
+			room_ok = room_ok and b.arena == r.arena and b.level == 3 and b.difficulty == tough
+			listed_ok = listed_ok and battle.breakables.has(b) and battle.obstacles.has(b) == b.def.blocking
+		if c == Vector2i(0, 1):
+			room_ok = r.breakables.is_empty()   # 奇遇房什么都不摆
+		placed_ok = placed_ok and room_ok
+		var here := _all_alive(battle.breakables) and battle.breakables.all(func(b: Breakable) -> bool: return b.get_parent() == d.room.world)
+		here = here and battle.obstacles.all(func(o: Obstacle) -> bool: return o.get_parent() == d.room.world)
+		listed_ok = listed_ok and here
+	_check(placed_ok and listed_ok,
+		"BREAKABLE: rooms place 1 ~ 2 of the dungeon's kinds, carrying the room's level and difficulty; as polite as obstacles (clear of doors, packs, each other and the other obstacles, no monster inside); the start room and the event room place none; blocking kinds are terrain, the rest are not; the lists hold only the current room's  %s" % why)
+
+	# 同一个房间: 打碎全部、出去再回来 -> 重建得和原来一模一样(打碎的也回来了, 怪也是, 房间没清空);
+	# 换成没配可破坏物的地牢定义、同一个布局 -> 怪和障碍还在原来的位置(它们用的是另一条随机数流)
+	var side := Vector2i(-1, 0)
+	d.jump_to(side)
+	_pacify(main)
+	await _step(2)
+	var before: Array = _furniture_of(d.room)
+	var count0 := d.room.breakables.size()
+	for b in d.room.breakables:
+		b.take_hit(player)
+	d.jump_to(Vector2i(1, 0))
+	_pacify(main)
+	await _step(2)
+	d.jump_to(side)
+	_pacify(main)
+	await _step(2)
+	var again := count0 > 0 and d.room.breakables.size() == count0 and _furniture_of(d.room) == before
+	d.def = _make_dungeon("plain", "Plain", 1)
+	d.build(layout)
+	await _step(2)
+	d.jump_to(side)
+	_pacify(main)
+	await _step(2)
+	_check(again and d.room.breakables.is_empty() and _furniture_of(d.room) == before,
+		"BREAKABLE: leaving a room that is not cleared and coming back rebuilds it whole - breakables back, monsters and obstacles where they were; and without breakables in the dungeon's def they all sit exactly there too")
+
+	# 清空过的房间再进来是空的: 障碍和可破坏物都不重建
+	d.def = full
+	d.build(layout)
+	await _step(2)
+	d.jump_to(side)
+	_pacify(main)
+	await _step(2)
+	var had := d.room.breakables.size()
+	_kill_all(main)
+	await _step(5)
+	d.jump_to(Vector2i(1, 0))
+	_pacify(main)
+	await _step(2)
+	d.jump_to(side)
+	await _step(2)
+	_check(had > 0 and d.cleared.has(side) and d.room.breakables.is_empty() and _obstacles_in(d.room).is_empty(),
+		"BREAKABLE: a room that was cleared comes back empty - obstacles and breakables alike")
+
+	# 摆放考得刁一点: 怪多、可破坏物也多(每个单元 8 个)的房间换 8 个内容种子重建——一个单元的房间和 3 x 2 的大房间(怪按单元分堆)各一个——
+	# 每次刷出来的怪(刚刷出来、还没走物理帧)都不压着可破坏物, 障碍(算上可破坏物)都不压门口的留空和怪物的堆, 两两不互相压
+	var busy := _breakable_dungeon("busy", [{"id": "barrel"}, {"id": "crate"}, {"id": "bone_pile"}], Vector2i(8, 8))
+	busy.monsters = [_allow("slime")]
+	busy.monster_budget = 600
+	var roomy := _breakable_dungeon("roomy", [{"id": "barrel"}, {"id": "crate"}, {"id": "bone_pile"}], Vector2i(8, 8))
+	roomy.monsters = [_allow("slime")]
+	roomy.monster_budget = 50
+	var wide := DungeonLayout.from_rooms([
+		RoomDef.new(START, Vector2i.ONE, RoomDef.Kind.START), RoomDef.new(Vector2i(1, 0), Vector2i(3, 2), RoomDef.Kind.NORMAL),
+		RoomDef.new(side, Vector2i.ONE), RoomDef.new(BOSS, Vector2i.ONE, RoomDef.Kind.BOSS),
+	], START, BOSS)
+	var inside := ""
+	var rude := ""
+	var crowds := ""
+	for k in 8:
+		for which in 2:
+			var cell := side if which == 0 else Vector2i(1, 0)
+			if which == 0:
+				wide.rng_seed = k + 1
+				d.def = busy
+				d.build(wide)   # 从起点房重新开始: 下一次跳进去的房间按当时的定义重建
+			else:
+				d.def = roomy
+			d.jump_to(cell)
+			var r: Room = d.room
+			crowds += "%d/%d " % [r.breakables.size(), r.monsters.size()]
+			if not _obstacles_are_polite(r) or _obstacles_overlap(r):
+				rude += "[seed %d, %s] " % [k + 1, str(cell)]
+			for m in r.monsters:
+				if not is_instance_valid(m):
+					continue
+				var area := Rect2(m.global_position - m.footprint * 0.5, m.footprint).grow(8.0)
+				for b in r.breakables:
+					if area.intersects(b.footprint()):
+						inside += "[seed %d: %s stands in %s] " % [k + 1, m.def.id, b.def.id]
+	_check(inside == "", "BREAKABLE: monsters are never spawned inside a breakable (crowded rooms, 1-unit and 3 x 2, rebuilt from 8 seeds; breakables/monsters each time: %s)  %s" % [crowds, inside])
+	_check(rude == "", "BREAKABLE: ...and wherever they land, nothing sits in a door's keep-out or on a pack, and no two obstacles (breakables included) overlap - 8 seeds of two crowded rooms  %s" % rude)
+	await _drop(main)
 
 # ---------------------------------------------------------------- 技能配置
 ## data/skills.json 能读出来, 而且每一项都写得对(技能树连通、前置在旁边的格子里、数值按等级在涨);

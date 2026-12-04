@@ -14,6 +14,7 @@ extends RefCounted
 ## 地牢刷什么怪也写在地牢的配置里(monsters / elites / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id,
 ## 每一条还可以写从多深起出(from)、抽签的权重(weight)和一个房间里最多几只(max); 精英房固定几只精英(elite_count)。
 ## 房间里具体怎么刷见 DungeonDef.roll_room / roll_elites / roll_boss_room: 小怪刷几只按怪物值算, 不是每种怪各配一个数量
+## 地牢里摆哪些可破坏物也写在地牢的配置里(breakables / breakable_count, 见 WorldDB 和 DungeonDef.roll_breakables)
 ##
 ## 摆设的坐标是"场地局部坐标": 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592,
 ## 上沿 = 592 - depth(每块场地的纵深可以不同, 宽度都是一屏), 越靠上(y 越小)越远。
@@ -67,11 +68,15 @@ class SpawnDef:
 ## 每次一只、扣掉它的怪物值(MonsterDef.cost), 直到剩下的怪物值连一种放得下的都没有, 或者放得下的都到了一个房间里的上限(不会超出)。
 ## 所以房间越大怪越多, 怪越强同一个房间里刷出来的只数越少。
 ## 精英房例外(和 DNF 的绿名房一样): 固定几只精英(elite_count, 不看怪物值) + 照普通房间取的小怪
+## 可破坏物(和 DNF 地牢里的木桶 / 罐子一样): 每个单元掷 breakable_count 个, 从 breakables 里按权重抽(roll_breakables), 不看怪物值;
+## 它们不是怪, 不占怪物值(表在 data/breakables.json, 见 BreakableDB)
 class DungeonDef:
 	## 不配 monster_budget 时每个单元的怪物值
 	const BUDGET_PER_UNIT := 100
 	## 怪物表里没有的怪: 怪物值当成放不下的数(配置校验过, 走不到这里)
 	const UNAFFORDABLE := 1 << 30
+	## 地牢不写 breakable_count 时, 每个单元摆几个可破坏物 [最少, 最多]
+	const DEFAULT_BREAKABLE_COUNT := Vector2i(0, 2)
 
 	var id := ""
 	var display_name := ""
@@ -99,6 +104,10 @@ class DungeonDef:
 	var boss := ""
 	## Boss 房里跟着 Boss 的怪
 	var boss_minions: Array[SpawnDef] = []
+	## 普通房间允许的可破坏物(见 SpawnDef 的 id / weight; 表在 data/breakables.json, 见 BreakableDB); 空 = 这个地牢没有可破坏物
+	var breakables: Array[SpawnDef] = []
+	## 每个单元(一屏的地面)摆几个可破坏物: x = 最少, y = 最多(配置里的 breakable_count, 不写 DEFAULT_BREAKABLE_COUNT)
+	var breakable_count := DEFAULT_BREAKABLE_COUNT
 
 	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(8, 6)) -> void:
 		id = p_id
@@ -183,6 +192,19 @@ class DungeonDef:
 			result.append(boss)
 			left -= monster_cost(boss)
 		result.append_array(_fill(boss_minions, left, 1.0, rng))
+		return result
+
+	## 一个房间(units 个单元)摆哪些可破坏物: 每个单元掷一次 breakable_count(最少 ~ 最多)个, 每个从 breakables 里按权重抽(和刷怪一样,
+	## 见 _draw)。没配可破坏物的地牢是空的。返回种类 id 的列表, 顺序 = 抽出来的顺序; 摆在哪儿由 Room 决定
+	func roll_breakables(units: int, rng: RandomNumberGenerator) -> Array[String]:
+		var result: Array[String] = []
+		if breakables.is_empty():
+			return result
+		for i in maxi(units, 0):
+			for j in rng.randi_range(breakable_count.x, breakable_count.y):
+				var pick := _draw(breakables, rng)
+				if pick != null:
+					result.append(pick.id)
 		return result
 
 	## 怪物表里 id 这种怪的怪物值

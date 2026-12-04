@@ -9,10 +9,12 @@ extends Node2D
 ##   前立面 FRONT_DEPTH), 格高不变, 所以每深一个单元就多出一屏的格。
 ## 门: 两个房间共一条单元边就在那段边的正中间开一扇门, 一条边上可以有好几扇(DungeonLayout._link)。
 ##
-## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 怪物):
-##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边。大房间里这块留空按房间的大小放大(_door_keep_out)
+## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 可破坏物 -> 怪物):
+##   - 门内侧留空: 障碍 / 可破坏物不堵门, 怪物不刷在进出落点旁边。大房间里这块留空按房间的大小放大(_door_keep_out)
 ##   - 障碍每块纵深 <= 56(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)
 ##   - 两个单元以上的房间里先定怪物的堆、再摆障碍: 障碍让开每一堆, 一堆怪不会被障碍拆开
+##   - 可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 地牢的配置说摆哪几种、每个单元几个(GameData.DungeonDef.roll_breakables),
+##     位置和障碍同一条规矩; 用另一条随机数流, 不改怪和障碍的位置; 没碎的时候挡路, 人物这一边的攻击打得碎它, 碎了掉东西(_place_breakables)
 ##   - 怪物按地牢的配置来(GameData.DungeonDef), 刷几只按怪物值算: 房间的怪物值 = 每个单元的怪物值 x 房间的单元数,
 ##     从这个房间允许的怪里按权重取、每次一只, 直到放不下或者都到了上限(所以房间越大怪越多, 怪越强只数越少);
 ##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房 = 固定几只精英(elites 里抽, 不看怪物值)
@@ -71,6 +73,8 @@ var level := 1
 ## 地牢的难度, 由 Dungeon 在 build() 之前设置; null = 只按等级加强, 不乘倍率
 var difficulty: GameData.DifficultyDef = null
 var monsters: Array[Monster] = []
+## 这个房间里摆的可破坏物(见 _place_breakables)。打碎了的、已经释放的还留在里面: 遍历时先 is_instance_valid
+var breakables: Array[Breakable] = []
 ## 这个地牢的定义(刷什么怪), 由 Dungeon 在 build() 之前设置; null = 不刷怪(单独测试布局的时候)
 var def: GameData.DungeonDef = null
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
@@ -214,6 +218,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		world.add_child(ob)
 		blocks.append(fp)
 
+	_place_breakables(rng, r, keep_out, blocks)
+
 	# 摆位置。怪按取出来的顺序轮流分给各堆(从随机的一堆开始, 每堆的只数相差不超过 1)。
 	# 远程怪站在自己那一堆的后半边、不刷在门边上(见 _pick_point)
 	var first := rng.randi_range(0, packs.size() - 1) if not packs.is_empty() else 0
@@ -236,6 +242,31 @@ func _populate(rng: RandomNumberGenerator) -> void:
 ## 一块 ground 这么大的地面上最多摆几块障碍: 按面积算, 密度和一屏的房间一样(每一屏的地面 MAX_OBSTACLES 块)
 static func _obstacle_budget(ground: Vector2) -> int:
 	return floori(MAX_OBSTACLES * ground.x * ground.y / (UNIT_GROUND.x * UNIT_GROUND.y))
+
+## 摆可破坏物: 地牢的配置说摆哪几种、一共几个(GameData.DungeonDef.roll_breakables), 这里挑位置——和障碍同一条规矩(_pick_rect):
+## 不压门内侧的留空、怪物的堆、已有的障碍和别的可破坏物。占地区域并进 blocks: 怪物不刷在它里面。
+## 用另一条随机数流(这个房间的内容种子 + "breakables"): 摆不摆它们、摆几种, 都不改怪和障碍的位置。
+## 没有地牢定义 / 起点房 / 奇遇房 / 摆不下了就少摆或不摆(见 _populate 开头)
+func _place_breakables(rng: RandomNumberGenerator, ground: Rect2, keep_out: Array[Rect2], blocks: Array[Rect2]) -> void:
+	if def == null or def.breakables.is_empty():
+		return
+	var own := RandomNumberGenerator.new()
+	own.seed = hash([rng.seed, "breakables"])
+	for id in def.roll_breakables(units(), own):
+		var b := BreakableDB.spawn(id)
+		if b == null:
+			continue   # 配置校验过, 走不到这里; 真走到了就少摆一个, 不卡住游戏
+		var fp := _pick_rect(own, ground, b.size, keep_out, blocks)
+		if fp == Rect2():
+			continue   # 这个房间已经摆不下了
+		b.position = fp.position
+		b.arena = arena
+		# 碎了掉的东西按房间的等级和难度算(和怪物一样, 见 Breakable._drop_rewards)
+		b.level = level
+		b.difficulty = difficulty
+		world.add_child(b)
+		breakables.append(b)
+		blocks.append(fp)
 
 ## 这个房间的怪物值(每个单元的地牢 monster_budget x 单元数; 没有地牢定义是 0)
 func points_budget() -> int:

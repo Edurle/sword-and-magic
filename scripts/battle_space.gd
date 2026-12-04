@@ -10,14 +10,18 @@ extends Node
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
 ##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中)
+##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
+##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
+##             判定框要碰到它的受击框并且同格(持续区域 = 它的落脚点在椭圆里), 一个判定框对它只算一下 (_resolve_breakable);
+##             一个判定框先碰可破坏物、再碰实体: 不穿透的飞行物碰上它就到此为止
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
 ##   持续区域不看格: 脚底在它的椭圆里的目标都算(Hitbox.area)。
 ##   判定框都挂在放出去的东西身上(Hazard: 近身判定的 Strike / 飞行物 / 持续区域), 实体自己身上没有: 一段判定到了时刻由
 ##     Entity._release 放一个出来, 按放出来的先后结算(_resolve_hits)。近身判定放出去之后不动(静止的弹幕), 格是放出它那一刻施放者的那一格
 ##
-## entities / obstacles / hazards 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销;
-## 技能放出去的东西(Hazard)也一样。它们的判定挂在它们自己身上, 攻击者还是施放的那个人。
+## entities / obstacles / hazards / breakables 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销;
+## 技能放出去的东西(Hazard)也一样; 可破坏物碎了的那一刻就从登记表里注销(它立刻不挡路了, 见 Breakable._break)。它们的判定挂在它们自己身上, 攻击者还是施放的那个人。
 ## 不用每个物理帧重新扫分组: queue_free() 的节点要到下一帧物理步末尾才真正释放, 扫出来的快照会在这段时间里
 ## 留着已经释放的节点, 调试绘制和地形查询直接遍历列表就会出错(脱离编辑器运行时直接崩溃)。
 ## 登记表里永远只有活着的节点, 任何时刻都可以直接遍历。
@@ -34,13 +38,20 @@ signal ailment_applied(target: Entity, kind: String, source: Entity)
 signal ailment_ticked(target: Entity, kind: String, source: Entity, damage: int)
 ## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
 signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
+## 可破坏物被人物这一边的判定框打了一下(每一下都发, 在 Breakable.take_hit 之前; 不算"打中": 没有 hit_landed)。
+## 不穿透的飞行物听它: 和打中人一样, 到此为止(见 Projectile)
+signal breakable_hit(attacker: Entity, hitbox: Hitbox, breakable: Breakable)
+## 可破坏物碎了(挨够了打几下碎): 界面在它站的地方放碎片(见 main.gd)。掉落和不挡路在 Breakable._break 里
+signal breakable_broken(breakable: Breakable, attacker: Entity)
 
 @export var debug_draw := true
 
-## 场景树里的全部实体 / 地形障碍 / 技能放出来的东西
+## 场景树里的全部实体 / 地形障碍 / 技能放出来的东西 / 还没碎的可破坏物
 var entities: Array[Entity] = []
 var obstacles: Array[Obstacle] = []
 var hazards: Array[Hazard] = []
+## 还没碎的可破坏物(挡路的那些同时在 obstacles 里)
+var breakables: Array[Breakable] = []
 var fx_layer: Node2D = null
 ## 调试: "判定框碰到了却没有命中"的标记 {pos, ttl, text}: 异格穿透的画 "L2 != L4", 命中率没掷过的画 "MISS"
 var lane_misses: Array[Dictionary] = []
@@ -86,6 +97,13 @@ func register_hazard(h: Hazard) -> void:
 func unregister_hazard(h: Hazard) -> void:
 	hazards.erase(h)
 
+func register_breakable(b: Breakable) -> void:
+	if not breakables.has(b):
+		breakables.append(b)
+
+func unregister_breakable(b: Breakable) -> void:
+	breakables.erase(b)
+
 ## 地形查询: 返回第一个占地区域与 rect 相交的障碍(没有则返回 null)
 func first_obstacle(rect: Rect2) -> Obstacle:
 	for obstacle in obstacles:
@@ -106,12 +124,18 @@ func _resolve_hits() -> void:
 
 ## 结算一份判定框(boxes, 都在 arena 这块场地上)。每个判定框的攻击者是 Hitbox.attacker, 位置 / 朝向取 Hitbox.carrier。
 ## freeze = 打中了让攻击者顿帧: 近身判定的判定框是(Hazard.freezes_caster, 人就在跟前), 飞行物 / 持续区域的不是(施放的人不在跟前)。
-## 结算的中途 boxes 可能被改(打中就炸的飞行物把自己的判定撤了、目标把手里带着判定的攻击作废了), 所以倒着按序号走
+## 结算的中途 boxes 可能被改(打中就炸的飞行物把自己的判定撤了、目标把手里带着判定的攻击作废了), 所以倒着按序号走。
+## 一个判定框先碰可破坏物、再碰实体(_resolve_breakable): 不穿透的飞行物碰上可破坏物就到此为止, 不再拿它打人。
+## 下面那个"once 就撤"在实体循环的里面: 持续区域的一个节拍是打中了人才撤的, 别的写法会改了它的规矩
 func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 	for i in range(boxes.size() - 1, -1, -1):
 		var hitbox := boxes[i]
 		var attacker := hitbox.attacker
 		var rect := hitbox.world_rect()
+		if attacker.team == Entity.Team.PLAYER:
+			_resolve_breakable(hitbox, arena)
+			if not boxes.has(hitbox):
+				continue   # 被可破坏物用掉了(不穿透的飞行物)
 		for target in entities:
 			# 无敌(起身期间, 和 DNF 的起身无敌一样)和死了的一样: 攻击直接穿过, 这一下对它也不算"打过了"
 			if target == attacker or target.team == attacker.team or target.is_dead() or target.is_invincible():
@@ -171,5 +195,24 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人
-		if hitbox.once and boxes.has(hitbox):
-			boxes.erase(hitbox)   # 持续区域的一个节拍: 结算一次就撤
+			if hitbox.once and boxes.has(hitbox):
+				boxes.erase(hitbox)   # 持续区域的一个节拍: 结算一次就撤
+
+## 一个判定框对这块场地上还没碎的可破坏物(只有人物这一边的攻击打得碎, 怪物的招穿过去; 调用的一方看 attacker.team)。
+## 这个判定框没碰过它(victims: 一个判定框对它只算一下, 多段的每一段各算), 碰得到: 持续区域 = 它的落脚点在椭圆里,
+## 别的 = 判定框和受击框相交并且同格(它的格按落脚点算, 和实体一个规矩)。不掷命中、不暴击、不顿帧、不计进命中统计。
+## 倒着按序号走: 碎了的那一下当场从登记表里注销(它立刻不挡路了), 正着走会跳过挨着它的下一个
+func _resolve_breakable(hitbox: Hitbox, arena: Arena) -> void:
+	var rect := hitbox.world_rect()
+	for i in range(breakables.size() - 1, -1, -1):
+		var b := breakables[i]
+		if b.arena != arena or hitbox.victims.has(b):
+			continue
+		if hitbox.area:
+			if not hitbox.in_area(b.foot()):
+				continue
+		elif not rect.intersects(b.hurt_box()) or arena.lane_of(b.foot().y) != arena.lane_of(hitbox.carrier.global_position.y):
+			continue
+		hitbox.victims[b] = true
+		breakable_hit.emit(hitbox.attacker, hitbox, b)
+		b.take_hit(hitbox.attacker)

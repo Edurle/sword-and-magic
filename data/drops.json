@@ -45,6 +45,37 @@
 				{ "item": "potion_hp_small", "chance": 0.6, "count": [1, 3] }
 			],
 			"gold": { "amount": [30, 60] }
+		},
+		{
+			"id": "barrel",
+			"drops": [
+				{ "item": "iron_scrap", "chance": 0.35 },
+				{ "item": "potion_hp_small", "chance": 0.06 }
+			]
+		},
+		{
+			"id": "pot",
+			"gear_chance": 0.0,
+			"drops": [
+				{ "item": "slime_jelly", "chance": 0.25 }
+			],
+			"gold": { "chance": 0.7, "amount": [1, 3], "per_level": 1 }
+		},
+		{
+			"id": "crate",
+			"gear_chance": 0.08,
+			"drops": [
+				{ "item": "iron_scrap", "chance": 0.3, "count": [1, 2] },
+				{ "item": "potion_hp_small", "chance": 0.12 }
+			]
+		},
+		{
+			"id": "boulder",
+			"gear_chance": 0.0,
+			"drops": [
+				{ "item": "iron_scrap", "chance": 0.2 }
+			],
+			"gold": { "chance": 0.5, "amount": [2, 5], "per_level": 1 }
 		}
 	]
 }

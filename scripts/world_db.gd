@@ -38,12 +38,17 @@ extends RefCounted
 ##           elite_count 可选: 每个精英房固定几只精英, 一个 >= 1 的整数或 [最少, 最多], 不写 1。精英从 elites 里按权重抽、
 ##           不看怪物值(算在房间的怪物值之外); 小怪照普通房间的规则取
 ##           Boss 房: boss 一个 + 扣掉 Boss 的怪物值以后取得下的 boss_minions; 奇遇房现在不刷怪
+##           breakables 可选: 地牢里允许哪些可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 表在 data/breakables.json, 见 BreakableDB),
+##                       每一项 {"id": 可破坏物的 id, "weight": 抽签的权重(> 0 的数, 不写 1)}; 不写 = 这个地牢没有可破坏物
+##           breakable_count 可选: 每个单元(一屏的地面)摆几个, [最少, 最多](整数, 都 >= 0, 最少 <= 最多), 不写 [0, 2]。
+##                       每个单元掷一次, 每个从 breakables 里按权重抽(GameData.DungeonDef.roll_breakables); 起点房 / 奇遇房不摆,
+##                       摆在哪儿见 Room._populate。可破坏物不是怪, 不占怪物值
 ##           校验: from 最小的那几种怪里最便宜的一种也比一个单元的怪物值贵时报错(离起点房最近的那种深度上一格的普通房间会是空的;
 ##           更深的地方这些怪照样出, 所以只查最靠前的一段就够)
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在城镇的配置里给它一扇门(data/towns.json 的 portals, 见 TownDB)。
-## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。
+## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。想让它有可破坏物: 写上 breakables(种类)和 breakable_count(每个单元几个)。
 ## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -260,7 +265,8 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 
 ## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
 static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
-	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions"], "地牢 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
+		"breakables", "breakable_count"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -302,6 +308,9 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 		_fail("%s: '%s' 是召唤物(怪物表里的 ally), 不能当 Boss" % [where, d.boss])
 		d.boss = ""
 	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
+	d.breakables = _parse_breakables(raw.get("breakables", []), "%s 的 breakables" % where)
+	if raw.has("breakable_count"):   # 不写 = 每个单元 0 ~ 2 个(DungeonDef 里的默认值)
+		d.breakable_count = _count_range(raw["breakable_count"], "%s 的 breakable_count" % where, 0)
 	_check_affordable(d, where)
 	_dungeons[id] = d
 	return d
@@ -325,15 +334,40 @@ static func _check_affordable(d: GameData.DungeonDef, where: String) -> void:
 		_fail("%s: 从深度 %s 起允许的怪里最便宜的也要 %d 怪物值, 一个单元的房间只有 %d: 这种深度的普通房间会是空的、门开着。把 monster_budget 调大, 或者加一种便宜点的怪"
 			% [where, _pretty(first), cheapest, d.monster_budget])
 
-## "固定几只"的写法: 一个 >= 1 的整数(最少 = 最多 = 它), 或者 [最少, 最多](两个都是 >= 1 的整数, 最少 <= 最多)。
-## 写坏了记一条错误并返回 (1, 1)
-static func _count_range(v, where: String) -> Vector2i:
-	if ItemDB.whole_number(v, 1):
+## "固定几个"的写法: 一个 >= min_value 的整数(最少 = 最多 = 它), 或者 [最少, 最多](两个都是 >= min_value 的整数, 最少 <= 最多)。
+## 写坏了记一条错误并返回 (min_value, min_value)
+static func _count_range(v, where: String, min_value := 1) -> Vector2i:
+	if ItemDB.whole_number(v, min_value):
 		return Vector2i(int(v), int(v))
-	if v is Array and v.size() == 2 and ItemDB.whole_number(v[0], 1) and ItemDB.whole_number(v[1], 1) and int(v[0]) <= int(v[1]):
+	if v is Array and v.size() == 2 and ItemDB.whole_number(v[0], min_value) and ItemDB.whole_number(v[1], min_value) and int(v[0]) <= int(v[1]):
 		return Vector2i(int(v[0]), int(v[1]))
-	_fail("%s 要是一个 >= 1 的整数或者 [最少, 最多]: '%s'" % [where, str(v)])
-	return Vector2i.ONE
+	_fail("%s 要是一个 >= %d 的整数或者 [最少, 最多]: '%s'" % [where, min_value, str(v)])
+	return Vector2i(min_value, min_value)
+
+## 地牢里允许哪些可破坏物的配置: [{id, weight}] -> SpawnDef 的列表(只用 id / weight, 抽签和刷怪表一样, 见 GameData.DungeonDef._draw)。
+## 写坏一条丢一条(没有 id / 可破坏物表里没有这一种), 其余的照收; 权重写坏了换成 1
+static func _parse_breakables(v, where: String) -> Array[GameData.SpawnDef]:
+	var result: Array[GameData.SpawnDef] = []
+	if not (v is Array):
+		_fail("%s 不是一个数组: '%s'" % [where, str(v)])
+		return result
+	for e in v:
+		if not (e is Dictionary):
+			_fail("%s 里的一项不是一个对象: %s" % [where, str(e)])
+			continue
+		_check_keys(e, ["id", "weight"], "%s 里的一项" % where)
+		var s := GameData.SpawnDef.new()
+		s.id = str(e.get("id", ""))
+		if s.id == "":
+			_fail("%s 里的一项要有 id: %s" % [where, str(e)])
+			continue
+		var label := "%s 里的 '%s'" % [where, s.id]
+		if not BreakableDB.has(s.id):
+			_fail("%s: 可破坏物表里没有这一种" % label)
+			continue
+		s.weight = _factor(e.get("weight", 1.0), "%s 的 weight" % label)
+		result.append(s)
+	return result
 
 ## 地牢里允许哪些怪的配置: [{id, from, weight, max}] -> SpawnDef 的列表(刷几只不在这里, 按怪物值算)。
 ## 写坏一条丢一条(没有 id / 怪物表里没有这种怪), 其余的照收; 深度 / 权重 / 上限写坏的换成能用的

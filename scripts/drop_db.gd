@@ -1,13 +1,14 @@
 class_name DropDB
 extends RefCounted
 ## 怪物掉落的配置(data/drops.json)的读取、校验和掷点。只放数据, 不依赖场景节点。
+## 可破坏物(地牢里的木桶 / 罐子, 见 Breakable)碎了掉什么也用这里的表
 ##
 ## 配置文件的结构:
 ##   gear      随机装备的规则(所有怪物共用):
 ##       chance         掉落表里没写 gear_chance 的怪物, 掉一件随机装备的概率
 ##       level_window   随机装备的等级和怪物等级最多差几级
 ##       rarities       各稀有度的权重 [{rarity, weight}], 相对值
-##   monsters  每种怪物一张掉落表:
+##   monsters  每种怪物 / 可破坏物一张掉落表(怪物的在怪物表的 drop_table 里指过来, 可破坏物的在 data/breakables.json 里):
 ##       {"id": "slime", "gear_chance": 0.1, "gear_rolls": 1, "drops": [{"item": "slime_jelly", "chance": 0.55, "count": [1, 2]}]}
 ##     id            怪物表(data/monsters.json)里怪物的 drop_table 填的就是它
 ##     gear_chance   可选, 掉一件随机装备的概率; 不写用 gear.chance
@@ -26,7 +27,7 @@ extends RefCounted
 ##     金币撒在地上走过去自动捡(见 GroundGold 和 Player._collect_gold)
 ##
 ## 概率一律写 0 ~ 1 的小数。想给一种怪物加掉落: 往 monsters 里加一张表(或者往它的 drops 里加一条),
-## 再在怪物表里这种怪的 drop_table 填这张表的 id。
+## 再在怪物表里这种怪的 drop_table 填这张表的 id(可破坏物同理, 见 BreakableDB)。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 一种怪物的掉落表

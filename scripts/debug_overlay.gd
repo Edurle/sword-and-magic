@@ -4,6 +4,7 @@ extends Node2D
 ##   白色粗框(套在包围盒外面) = 无敌(起身期间, 打不到)
 ##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
+##   粉色矩形 = 还没碎的可破坏物的受击框(占地区域往上长这么高; 挡路的那些的占地区域在上面那一圈里), "B2" = 还能挨几下
 ##   灰色叉 + "L2 != L4" = 判定框穿过了异格实体的精灵, 但没有命中;  灰色叉 + "MISS" = 判定框碰到了, 但命中率没掷过(回避 / 等级压制)
 ##   玩家所在房间 / 场地的门洞(城镇里开放的边缘也是一整条带): 绿色 = 开着, 红色 = 上锁; 门洞里的小横线 / 竖线 = 走到这里切换房间
 ##   城镇里的门: 青色矩形 = 走进来就打开世界地图的触发区, 青色圆点 = 从别处过来时的落点
@@ -19,6 +20,7 @@ const OBSTACLE_COLOR := Color(1.0, 0.62, 0.2)
 const PORTAL_COLOR := Color(0.3, 0.95, 0.85)
 const PACK_COLOR := Color(0.55, 0.8, 1.0)
 const KEEP_OUT_COLOR := Color(0.9, 0.6, 0.95)
+const BREAK_COLOR := Color(1.0, 0.5, 0.78)
 
 var battle: BattleSpace = null
 var game: Game = null
@@ -35,6 +37,12 @@ func _draw() -> void:
 		var r := obstacle.footprint()
 		draw_rect(r, Color(OBSTACLE_COLOR, 0.08), true)
 		draw_rect(r, OBSTACLE_COLOR, false, 1.5)
+	# 还没碎的可破坏物: 受击框 + 还能挨几下
+	for b in battle.breakables:
+		var box := b.hurt_box()
+		draw_rect(box, Color(BREAK_COLOR, 0.10), true)
+		draw_rect(box, BREAK_COLOR, false, 1.5)
+		draw_string(font, box.position + Vector2(3.0, 13.0), "B%d" % b.left, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BREAK_COLOR)
 	for e in battle.entities:
 		if e.is_dead():
 			continue
