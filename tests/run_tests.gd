@@ -5,6 +5,7 @@ extends Node
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
 ## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
+## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -232,6 +233,15 @@ func _gates_to(town: GameData.MapDef, area_id: String) -> int:
 			if portal.target_id == area_id:
 				n += 1
 	return n
+
+## 一种怪的全部招(普攻 + 技能)的动作数据, 怪物表里的原版
+func _moves_of(def: MonsterDef) -> Array[AttackDef]:
+	var result: Array[AttackDef] = []
+	if def.attack != null:
+		result.append(def.attack)
+	for s in def.skills:
+		result.append(s.attack)
+	return result
 
 ## 怪物在怪物表里的原始数值 [生命, 攻击](还没有按地牢的等级 / 难度加强)
 func _base_stats(m: Monster) -> Vector2i:
@@ -996,6 +1006,9 @@ func _run() -> void:
 	await _test_summons()
 	await _test_air_skills()
 	await _test_objects_ui()
+	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
+	await _test_monster_moves_config()
+	await _test_monster_moves()
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
@@ -2306,7 +2319,7 @@ func _test_difficulty() -> void:
 	var gained: Array[int] = []
 	player.exp_gained.connect(func(amount: int) -> void: gained.append(amount))
 
-	# 不传难度: 不加强; 打死一只史莱姆给的就是经验表里的数
+	# 不传难度: 不加强; 打死一只史莱姆给的就是怪物表里的经验
 	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS))
 	var d := _dungeon(main)
 	_check(d.difficulty == null and d.room.level == 1 and d.room.difficulty == null, "DIFFICULTY: a dungeon entered without a difficulty hands none down to its rooms")
@@ -2320,10 +2333,10 @@ func _test_difficulty() -> void:
 	for m in plain:
 		if m.def.id == "slime":
 			plain_slime = m
-	var plain_exp := CharacterDB.monster_exp("slime", 1, player.level)
+	var plain_exp := CharacterDB.monster_exp(5, 1, player.level)
 	plain_slime.take_hit(player, Hitbox.new(player, _lethal_def()))
 	await _step(2)
-	_check(gained == [plain_exp], "DIFFICULTY: without a difficulty a slime gives what the exp table says (%d)" % plain_exp)
+	_check(gained == [plain_exp], "DIFFICULTY: without a difficulty a slime gives what the monster table says (%d)" % plain_exp)
 
 	# 第二档: 等级 +配置的级数, 生命 / 攻击 = 原值 x 按等级的加强 x 难度的倍率
 	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS), expert)
@@ -2349,11 +2362,11 @@ func _test_difficulty() -> void:
 	var slime_damage := roundi(6.0 * (1.0 + Room.DAMAGE_PER_LEVEL * float(expert.level_bonus)) * expert.damage)
 	_check(slime != null and slime.level == slime_level and slime.max_hp == slime_hp and slime.attack.damage == slime_damage,
 		"DIFFICULTY: a slime in a Lv.1 dungeon on the 2nd difficulty: Lv.%d, %d HP, %d damage" % [slime_level, slime_hp, slime_damage])
-	# 经验: 经验表按怪物等级算, 再乘难度的倍率
-	var expert_exp := roundi(CharacterDB.monster_exp("slime", slime_level, player.level) * expert.exp)
+	# 经验: 怪物表里的经验按怪物等级算, 再乘难度的倍率
+	var expert_exp := roundi(CharacterDB.monster_exp(5, slime_level, player.level) * expert.exp)
 	slime.take_hit(player, Hitbox.new(player, _lethal_def()))
 	await _step(2)
-	_check(gained == [plain_exp, expert_exp] and expert_exp == roundi(roundi(CharacterDB.monster_exp("slime", slime_level, player.level)) * expert.exp),
+	_check(gained == [plain_exp, expert_exp] and expert_exp == roundi(roundi(CharacterDB.monster_exp(5, slime_level, player.level)) * expert.exp),
 		"DIFFICULTY: the slime now gives the exp for its level times the difficulty's factor (%d)" % expert_exp)
 
 	# 掉落率: DropDB.roll 的 bonus 把随机装备和固定掉落的概率都乘上去, 最大 1。同一个种子下倍率越大掉得越多, x4 把两个 25% 都顶成必掉
@@ -2570,7 +2583,7 @@ func _obstacles_in(r: Room) -> Array:
 	return result
 
 # ---------------------------------------------------------------- 怪物表
-## data/monsters.json 能读出来, 而且每一项都写得对(数值合理、引用的掉落表 / 经验表都在);
+## data/monsters.json 能读出来, 而且每一项都写得对(数值合理、引用的掉落表都在、经验不小于 0);
 ## spawn 出来的怪物带着表里的数据、攻击数据是各自的一份; 写错的地方 MonsterDB 会报出来
 func _test_monsters_config() -> void:
 	MonsterDB.ensure_loaded()
@@ -2584,13 +2597,22 @@ func _test_monsters_config() -> void:
 		fields_ok = fields_ok and MonsterDB.has(id) and def.id == id and def.display_name != "" and def.scene.begins_with("res://scenes/")
 		fields_ok = fields_ok and def.hp >= 1 and def.cost >= 1 and def.move_speed > 0.0 and def.footprint.x > 0.0 and def.footprint.y > 0.0
 		fields_ok = fields_ok and def.attack_range >= 0.0 and def.aggro_range >= 0.0 and def.attack_cooldown >= 0.0 and def.scale > 0.0
-		var a: AttackDef = def.attack
-		fields_ok = fields_ok and a != null and a.duration > 0.0 and a.active_to > a.active_from and a.active_to <= a.duration
-		fields_ok = fields_ok and a.box.size.x > 0.0 and a.box.size.y > 0.0 and a.damage >= 0
-		refs_ok = refs_ok and (def.drop_table == "" or DropDB.has_table(def.drop_table)) and (def.exp_table == "" or CharacterDB.has_monster(def.exp_table))
-		sample += "%s hp %d dmg %d; " % [id, def.hp, a.damage if a != null else -1]
-	_check(fields_ok, "MONSTER CONFIG: every monster has a name and a scene, a cost in monster points, positive HP / speed / footprint and a usable attack  [%s]" % sample)
-	_check(refs_ok, "MONSTER CONFIG: every monster names drop / exp tables that exist")
+		# 普攻和每个技能的每一段判定都要能用: 动作有时长、判定不超出动作, 近身 / 飞行物的判定框有大小
+		for a in _moves_of(def):
+			for s in ([a] as Array) + a.segments:
+				var seg := s as AttackDef
+				fields_ok = fields_ok and seg.duration > 0.0 and seg.active_from <= seg.duration and seg.damage >= 0
+				if seg.kind != AttackDef.Kind.FIELD:
+					fields_ok = fields_ok and seg.box.size.x > 0.0 and seg.box.size.y > 0.0
+				if seg.kind == AttackDef.Kind.MELEE:
+					fields_ok = fields_ok and seg.active_to > seg.active_from and seg.active_to <= seg.duration
+				else:
+					fields_ok = fields_ok and seg.active_to == seg.active_from
+		fields_ok = fields_ok and (def.attack != null or not def.skills.is_empty())
+		refs_ok = refs_ok and (def.drop_table == "" or DropDB.has_table(def.drop_table)) and def.exp >= 0
+		sample += "%s hp %d dmg %d; " % [id, def.hp, def.attack.damage if def.attack != null else -1]
+	_check(fields_ok, "MONSTER CONFIG: every monster has a name and a scene, a cost in monster points, positive HP / speed / footprint and a usable attack or skill  [%s]" % sample)
+	_check(refs_ok, "MONSTER CONFIG: every monster names a drop table that exists and carries an exp of 0 or more")
 	var slime_def := MonsterDB.monster("slime")
 	var ogre_def := MonsterDB.monster("ogre")
 	var boss_def := MonsterDB.monster("ogre_boss")
@@ -2600,8 +2622,8 @@ func _test_monsters_config() -> void:
 		and boss_def != null and boss_def.hp == 320 and boss_def.attack.damage == 24,
 		"MONSTER CONFIG: the test monsters keep the numbers the scenes used to carry (slime 30 / 6, ogre 100 / 18, boss 320 / 24)")
 	_check(boss_def != null and boss_def.scene == ogre_def.scene and boss_def.scale > 1.0 and boss_def.tint != Color.WHITE
-		and DropDB.table(boss_def.drop_table) != null and CharacterDB.has_monster(boss_def.exp_table),
-		"MONSTER CONFIG: the boss is the ogre's scene with other numbers: scaled up, tinted, its own drop / exp tables")
+		and DropDB.table(boss_def.drop_table) != null and boss_def.exp == 75,
+		"MONSTER CONFIG: the boss is the ogre's scene with other numbers: scaled up, tinted, its own drop table and exp")
 	_check(not MonsterDB.has("no_such") and MonsterDB.monster("no_such") == null, "MONSTER CONFIG: there is no monster outside the table")
 
 	# spawn: 表里的数据套到了生成的怪物上; 攻击数据是复制的一份, 改一只怪不碰表
@@ -2617,7 +2639,7 @@ func _test_monsters_config() -> void:
 			applied = applied and a.damage == b.damage and a.knockback == b.knockback and a.launch == b.launch and a.hitstop == b.hitstop and a.stun == b.stun and a.lunge == b.lunge
 			a.damage = 999
 		applied = applied and slime.attack_range == slime_def.attack_range and slime.aggro_range == slime_def.aggro_range and slime.attack_cooldown == slime_def.attack_cooldown
-		applied = applied and slime.visual_scale == slime_def.scale and slime.tint == slime_def.tint and slime.drop_table == slime_def.drop_table and slime.exp_table == slime_def.exp_table
+		applied = applied and slime.visual_scale == slime_def.scale and slime.tint == slime_def.tint and slime.drop_table == slime_def.drop_table and slime.exp == slime_def.exp
 		slime.free()
 	_check(applied, "MONSTER CONFIG: spawn builds a monster that carries its table entry's data, the attack as its own copy")
 	_check(slime_def.attack.damage == 6 and slime_def.hp == 30, "MONSTER CONFIG: changing a spawned monster never touches the table")
@@ -2625,11 +2647,11 @@ func _test_monsters_config() -> void:
 	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
 	MonsterDB._reset()
 	MonsterDB._parse({"monsters": [
-		{"id": "slime", "name": "Slime", "hp": 30, "cost": 20, "attack": {"duration": 0.36, "active_to": 0.24, "box": [2, 0, 46, 26]}, "drop_table": "slime", "exp_table": "slime"},
+		{"id": "slime", "name": "Slime", "hp": 30, "cost": 20, "attack": {"duration": 0.36, "active_to": 0.24, "box": [2, 0, 46, 26]}, "drop_table": "slime", "exp": 5},
 		{"id": "slime", "name": "Twice", "hp": 5, "cost": 20},
 		{"name": "No Id", "hp": 5, "cost": 20},
 		{"id": "bad", "name": "Bad", "scene": "res://scenes/nope.tscn", "hp": 0, "move_speed": -1, "footprint": [0, 12], "attack": "nope",
-			"attack_range": -5, "aggro_range": "far", "attack_cooldown": -1, "scale": 0, "tint": "red", "drop_table": "no_such_table", "exp_table": "no_such_exp", "extra": 1},
+			"attack_range": -5, "aggro_range": "far", "attack_cooldown": -1, "scale": 0, "tint": "red", "drop_table": "no_such_table", "exp": -3, "extra": 1},
 		{"id": "bad_hit", "name": "Bad Hit", "hp": 10, "cost": 10, "attack": {"active_from": 0.5, "active_to": 0.3, "box": [1, 2, 0], "damage": -1, "magic": true}},
 		{"id": "bad_anim", "name": "Bad Anim", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "attack": {"anim": "smash", "box": [10, 0, 92, 150]}},
 		{"id": "late_hit", "name": "Late Hit", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "attack": {"duration": 0.3, "active_from": 0.2, "active_to": 0.5, "box": [10, 0, 92, 150]}},
@@ -2642,13 +2664,13 @@ func _test_monsters_config() -> void:
 	MonsterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := MonsterDB.errors
 	_check(MonsterDB.ids() == ["slime", "bad", "bad_hit", "bad_anim", "late_hit", "no_cost", "bad_cost", "frac_cost"], "MONSTER VALIDATION: broken monsters are reported instead of crashing (%d kept)" % MonsterDB.ids().size())
-	_check(bad.size() == 28 and str(bad).contains("id 重复") and str(bad).contains("场景不存在") and str(bad).contains("没有掉落表") and str(bad).contains("没有经验表")
+	_check(bad.size() == 27 and str(bad).contains("id 重复") and str(bad).contains("场景不存在") and str(bad).contains("没有掉落表") and str(bad).contains("exp(1 级时的经验)")
 		and str(bad).contains("active_to") and str(bad).contains("smash") and str(bad).contains("不认识的字段") and str(bad).count("要有 cost") == 4,
-		"MONSTER VALIDATION: all %d problems in the broken config are reported, a missing / zero / fractional cost among them (expected 28)  %s" % [bad.size(), str(bad)])
+		"MONSTER VALIDATION: all %d problems in the broken config are reported, a missing / zero / fractional cost among them (expected 27: magic on an attack is legal now)  %s" % [bad.size(), str(bad)])
 	var fixed := MonsterDB.monster("bad")
 	_check(fixed.hp == 1 and fixed.cost == 1 and fixed.move_speed == 0.0 and fixed.footprint == MonsterDB.DEFAULT_FOOTPRINT and fixed.attack == null and fixed.attack_range == 60.0
-		and fixed.scale == 1.0 and fixed.tint == Color.WHITE and MonsterDB.monster("bad_cost").cost == 1 and MonsterDB.monster("frac_cost").cost == 1,
-		"MONSTER VALIDATION: broken numbers fall back to usable ones (cost 1, no attack, default ranges, normal look)")
+		and fixed.scale == 1.0 and fixed.tint == Color.WHITE and fixed.exp == 0 and MonsterDB.monster("bad_cost").cost == 1 and MonsterDB.monster("frac_cost").cost == 1,
+		"MONSTER VALIDATION: broken numbers fall back to usable ones (cost 1, exp 0, no attack, default ranges, normal look)")
 	var hit := MonsterDB.monster("bad_hit").attack
 	_check(hit != null and hit.active_to == hit.active_from and hit.box == AttackDef.new().box and hit.damage == 10
 		and MonsterDB.monster("late_hit").attack.active_to == 0.3,
@@ -2894,7 +2916,7 @@ func _test_monster_rooms() -> void:
 	var boss: Monster = room.monsters[0] if not room.monsters.is_empty() else null
 	_check(boss != null and room.monsters.size() == 1 and boss.def.id == "ogre_boss" and room.had_monsters, "SPAWN ROOMS: the boss room holds the dungeon's boss (no minions configured)")
 	_check(boss != null and boss.display_name == "Ogre Boss" and boss.max_hp == 320 and boss.attack.damage == 24 and boss.footprint == Vector2(55, 25)
-		and boss.exp_table == "ogre_boss" and boss.drop_table == "ogre_boss", "SPAWN ROOMS: the boss carries its table entry (name, HP, damage, footprint, exp / drop table)")
+		and boss.exp == 75 and boss.drop_table == "ogre_boss", "SPAWN ROOMS: the boss carries its table entry (name, HP, damage, footprint, exp / drop table)")
 	_check(boss != null and boss.visual.scale == Vector2(1.25, 1.25) and boss.visual.modulate == Color("#ffa8a8"), "SPAWN ROOMS: the boss is drawn enlarged and tinted")
 	if boss != null:
 		boss.reset(boss.global_position)
@@ -5775,7 +5797,7 @@ func _test_cancel_armor() -> void:
 	boss.max_hp = 3000
 	boss.hp = 3000
 	boss.drop_table = ""
-	boss.exp_table = ""
+	boss.exp = 0
 	await _step(3)
 	var taken := [0]
 	boss.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
@@ -6327,7 +6349,7 @@ func _test_objects_config() -> void:
 		and is_equal_approx((hit["hp"] as SkillDef.Scaled).step, 0.1) and not hit.has("damage") and not double_.usable_in_air(),
 		"OBJECT CONFIG: a summon segment names the creature, its life span, how many may be out and the HP multiplier; it has no damage of its own")
 	var clone := MonsterDB.monster("shadow_clone")
-	_check(clone != null and clone.ally and clone.cost == 1 and clone.scene == "res://scenes/summon.tscn" and clone.drop_table == "" and clone.exp_table == ""
+	_check(clone != null and clone.ally and clone.cost == 1 and clone.scene == "res://scenes/summon.tscn" and clone.drop_table == "" and clone.exp == 0
 		and not MonsterDB.monster("slime").ally and clone.hp == 80 and clone.move_speed == 260.0,
 		"OBJECT CONFIG: the summoned creature is an ally in the monster table (no cost needed, no drops or exp of its own, a scene of its own); ordinary monsters are not allies")
 
@@ -6836,7 +6858,7 @@ func _test_summons() -> void:
 	# 打死了怪: 经验照常给人物
 	slime.hp = 1
 	var killed := await _until(func() -> bool: return slime.is_dead(), 150)
-	_check(killed and player.exp == exp0 + CharacterDB.monster_exp("slime", 1, 20), "SUMMON: a monster the clone kills gives the player its exp as usual")
+	_check(killed and player.exp == exp0 + CharacterDB.monster_exp(5, 1, 20), "SUMMON: a monster the clone kills gives the player its exp as usual")
 
 	# 它会被怪打中、会死; 死了不留东西
 	s.ai_enabled = false
@@ -7078,9 +7100,466 @@ func _test_objects_ui() -> void:
 	await _mouse_move(OUTSIDE)
 	await _drop(main)
 
+# ---------------------------------------------------------------- 怪物的招: 多段普攻 / 技能 / 魔法型 / 经验
+## 怪物表里的招: 普攻能写多段、技能带冷却 / 距离 / 权重, 判定段同 skills.json(近身 / 飞行物 / 持续区域 + 减益);
+## 魔法型(magic)、防御、经验写在怪物表里; spawn 出来的怪带着自己的一份; 写错的地方 MonsterDB 会报出来
+func _test_monster_moves_config() -> void:
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "MONSTER MOVES CONFIG: monsters.json loads without errors  %s" % str(MonsterDB.errors))
+	var slime := MonsterDB.monster("slime")
+	var blade := MonsterDB.monster("blade_slime")
+	var hex_ := MonsterDB.monster("hex_slime")
+	var spore := MonsterDB.monster("spore_slime")
+	var warlord := MonsterDB.monster("ogre_warlord")
+	_check(slime != null and slime.attack != null and slime.attack.segments.is_empty() and slime.skills.is_empty() and slime.exp == 5
+		and slime.defense == 0.0 and slime.magic_defense == 0.0 and not slime.attack.magic and slime.keep_distance == 0.0,
+		"MONSTER MOVES CONFIG: the old single-segment attack still reads as one move with no skills; the old monsters have no defenses, no distance to keep, physical attacks")
+	var a: AttackDef = blade.attack if blade != null else null
+	var second: AttackDef = a.segments[0] if a != null and not a.segments.is_empty() else null
+	_check(a != null and a.kind == AttackDef.Kind.MELEE and a.damage == 5 and is_equal_approx(a.active_from, 0.12) and is_equal_approx(a.active_to, 0.2)
+		and is_equal_approx(a.duration, 0.7) and a.lunge == 90.0 and a.segments.size() == 1 and second != null and second.damage == 7
+		and is_equal_approx(second.active_from, 0.34) and is_equal_approx(second.active_to, 0.44) and second.duration == a.duration
+		and second.anim == a.anim and second.lunge == a.lunge and second.knockback == 180.0 and a.knockback == 60.0 and not a.magic,
+		"MONSTER MOVES CONFIG: a basic attack written with hits is two segments in a row (5, then 7); each segment carries the motion's animation / length / lunge and its own numbers")
+	_check(hex_ != null and hex_.attack != null and hex_.attack.magic and hex_.defense == 20.0 and hex_.magic_defense == 60.0 and hex_.exp == 8
+		and hex_.skills.size() == 1 and hex_.skills[0].display_name == "Hex Bolt" and hex_.skills[0].cooldown == 5.0 and hex_.skills[0].range == Vector2(0.0, 200.0)
+		and hex_.skills[0].weight == 1.0 and hex_.skills[0].attack.kind == AttackDef.Kind.SHOT and hex_.skills[0].attack.magic
+		and hex_.skills[0].attack.shot_speed == 260.0 and hex_.skills[0].attack.range == 360.0 and not hex_.skills[0].attack.pierce
+		and hex_.skills[0].attack.debuff == {"name": "Hexed", "time": 4.0, "stats": {"move_speed": -30.0}}
+		and hex_.skills[0].attack.fx_color == Color("c07cf0") and is_equal_approx(hex_.skills[0].attack.fx_size, 0.8) and hex_.attack.fx_color == Color("c07cf0"),
+		"MONSTER MOVES CONFIG: a magic monster: a magic basic attack, defenses and exp of its own, and a skill that throws a non-piercing magic bolt that reaches 200 px and leaves a slow")
+	_check(spore != null and spore.attack == null and spore.keep_distance == 240.0 and spore.skills.size() == 2
+		and spore.skills[0].display_name == "Spore Shot" and spore.skills[0].cooldown == 2.5 and spore.skills[0].range == Vector2(120.0, 520.0)
+		and spore.skills[0].attack.kind == AttackDef.Kind.SHOT and not spore.skills[0].attack.pierce and not spore.skills[0].attack.super_armor
+		and spore.skills[1].display_name == "Spore Burst" and spore.skills[1].cooldown == 8.0 and spore.skills[1].range == Vector2(0.0, 130.0) and spore.skills[1].attack.super_armor
+		and spore.skills[1].attack.kind == AttackDef.Kind.FIELD and spore.skills[1].attack.field_time == 3.0 and is_equal_approx(spore.skills[1].attack.interval, 0.6)
+		and spore.skills[1].attack.radius == Vector2(110.0, 44.0) and spore.skills[1].attack.reach == 0.0 and not spore.skills[1].attack.follow
+		and str(spore.skills[1].attack.debuff["name"]) == "Spored" and spore.skills[1].attack.debuff["stats"] == {"atk": -20.0, "matk": -20.0},
+		"MONSTER MOVES CONFIG: a ranged monster: no basic attack, a distance to keep, a projectile skill with a minimum range and an armoured field skill that opens under its own feet")
+	var spin: AttackDef = warlord.skills[0].attack if warlord != null and not warlord.skills.is_empty() else null
+	_check(warlord != null and warlord.attack != null and warlord.attack.segments.size() == 1 and warlord.skills.size() == 3 and spin != null
+		and warlord.skills[0].display_name == "Whirlwind" and warlord.skills[0].weight == 2.0 and warlord.skills[0].cooldown == 7.0 and warlord.skills[0].range == Vector2(0.0, 150.0)
+		and spin.segments.size() == 2 and spin.super_armor and spin.launch == 0.0 and (spin.segments[1] as AttackDef).launch == 380.0
+		and warlord.skills[1].display_name == "Ground Slam" and warlord.skills[1].attack.kind == AttackDef.Kind.FIELD and warlord.skills[1].attack.reach == 90.0
+		and warlord.skills[1].attack.field_time == 2.5 and str(warlord.skills[1].attack.debuff["name"]) == "Slowed"
+		and warlord.skills[2].display_name == "Rock Throw" and warlord.skills[2].range == Vector2(200.0, 640.0) and warlord.skills[2].attack.kind == AttackDef.Kind.SHOT
+		and warlord.skills[2].attack.shot_speed == 520.0 and warlord.exp == 220 and warlord.keep_distance == 0.0,
+		"MONSTER MOVES CONFIG: a boss with a two-hit basic attack and three skills of every kind (a three-hit combo, a field in front, a long-range rock), each with its own cooldown / range / weight")
+
+	# spawn: 每一招(连同后面几段)都是这只怪自己的一份, 防御 / 经验 / 保持距离也套上来; 改一只怪不碰表
+	var w := MonsterDB.spawn("ogre_warlord")
+	var copies: bool = w != null and w.skills.size() == 3 and w.exp == 220 and w.keep_distance == 0.0 and w._skill_cooldowns.size() == 3 and float(w._skill_cooldowns[2]) == 0.0
+	if w != null:
+		copies = copies and w.attack != warlord.attack and w.attack.segments[0] != warlord.attack.segments[0]
+		for i in 3:
+			copies = copies and w.skills[i] != warlord.skills[i].attack
+			for seg in w.skills[i].segments:
+				copies = copies and not warlord.skills[i].attack.segments.has(seg)
+		w.attack.damage = 999
+		w.skills[2].damage = 999
+		w.free()
+	var h := MonsterDB.spawn("hex_slime")
+	var plain := MonsterDB.spawn("slime")
+	_check(copies and warlord.attack.damage == 14 and warlord.skills[2].attack.damage == 20
+		and h != null and h.defense == 20 and h.magic_defense == 60 and h.exp == 8 and h.attack != hex_.attack
+		and plain != null and plain.skills.is_empty() and plain.exp == 5,
+		"MONSTER MOVES CONFIG: spawn hands the monster its own copy of every move (the later segments too), its defenses, its exp; changing a copy never touches the table")
+	if h != null:
+		h.free()
+	if plain != null:
+		plain.free()
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "m_both", "name": "Both", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10,
+			"attack": {"hits": [{"from": 0.1, "to": 0.2, "box": [1, 0, 20, 20], "lunge": 5}], "damage": 5, "active_to": 0.3, "magic": "yes", "fx": {"color": "blue", "size": 0}}},
+		{"id": "m_summon", "name": "Summoner", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "exp": 1.5, "def": -1,
+			"skills": [
+				{"name": "Pet", "hits": [{"kind": "summon", "from": 0.1, "monster": "shadow_clone", "time": 3}]},
+				{"name": "No Hits"},
+				{"name": "Late", "hits": [{"kind": "shot", "from": 0.9, "box": [0, 0, 20, 20]}]},
+				"junk",
+			]},
+		{"id": "m_badskill", "name": "Bad Skill", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10,
+			"skills": [
+				{"name": "Overlap", "duration": 0.5, "range": [5, 2], "cooldown": -1, "weight": 0, "extra": 1,
+					"hits": [{"from": 0.1, "to": 0.3, "box": [1, 0, 20, 20]}, {"from": 0.2, "to": 0.4, "box": [1, 0, 20, 20]}, {"from": 0.3, "to": 0.6, "box": [1, 0, 20, 20]}]},
+				{"name": "Bad Shot", "hits": [{"kind": "shot", "from": 0.1, "box": [0, 0, 0, 20], "speed": 0, "range": -5, "pierce": "yes", "debuff": {"name": "", "time": 0, "stats": {"luck": -1}}}]},
+				{"name": "Bad Field", "hits": [{"kind": "field", "from": 0.1, "time": 0, "interval": -1, "radius": [0, 30], "reach": -3, "follow": 1}]},
+				{"name": "Weak Hex", "hits": [{"from": 0.1, "to": 0.2, "box": [1, 0, 20, 20], "debuff": {"name": "Test Weak", "time": -2, "stats": {"atk": "low", "def": -5}}}]},
+			]},
+		{"id": "m_old", "name": "Old", "scene": "res://scenes/ogre.tscn", "hp": 10, "cost": 10, "exp_table": "slime"},
+	]})
+	MonsterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := MonsterDB.errors
+	var keep := MonsterDB.ids()
+	_check(keep == ["m_both", "m_summon", "m_badskill", "m_old"], "MONSTER MOVE VALIDATION: broken moves are reported instead of crashing (every monster is kept, %d)  %s" % [keep.size(), str(keep)])
+	_check(bad.size() == 36
+		and _reports(bad, "hits[0] 里有不认识的字段 'lunge'") and _reports(bad, "写了 hits(多段判定)就不能再写单段的 damage") and _reports(bad, "就不能再写单段的 active_to")
+		and _reports(bad, "的 magic 只能是 true / false") and _reports(bad, "fx.color 要是一个颜色") and _reports(bad, "fx.size 要 > 0")
+		and _reports(bad, "exp(1 级时的经验) 要是一个 >= 0 的整数") and _reports(bad, "的 def(物理防御) 要是一个 >= 0 的数")
+		and _reports(bad, "怪物的招里不能放召唤物") and _reports(bad, "技能的判定段要写在 hits 里") and _reports(bad, "from(0.90) 超过了动作的时长 duration(0.40)") and _reports(bad, "skills[3] 不是一个对象")
+		and _reports(bad, "skills[2] 的 hits[0] 的 speed 要 > 0") and str(bad).count("的 range 要 > 0") == 2 and str(bad).count("extra") == 1
+		and _reports(bad, "range 要是 [最近, 最远]") and _reports(bad, "skills[0] 的 cooldown 要是一个 >= 0 的数") and _reports(bad, "skills[0] 的 weight 要 > 0") and _reports(bad, "skills[0] 里有不认识的字段 'extra'")
+		and str(bad).count("和上一段判定在时间上重叠了") == 2 and _reports(bad, "to(0.60) 超过了动作的时长 duration(0.50)")
+		and _reports(bad, "向前长度和高度要 > 0") and _reports(bad, "的 speed 要 > 0") and _reports(bad, "的 range 要 > 0") and _reports(bad, "pierce 只能是 true / false")
+		and _reports(bad, "减益要有 name") and _reports(bad, "里有不认识的属性 'luck'") and _reports(bad, "debuff 的 time 要 > 0") and _reports(bad, "stats.atk 要是一个数")
+		and _reports(bad, "的 time 要 > 0") and _reports(bad, "的 interval 要 > 0") and _reports(bad, "radius 要是 [x, y]") and _reports(bad, "的 reach 要是一个 >= 0 的数") and _reports(bad, "follow 只能是 true / false")
+		and _reports(bad, "里有不认识的字段 'exp_table'"),
+		"MONSTER MOVE VALIDATION: all %d problems in the broken moves are reported (expected 36, each once): single-segment keys next to hits, a summon, a late release, a bad range / cooldown / weight, overlapping hits and a window past the motion, bad boxes / speeds / debuffs / fields, the old exp_table  %s" % [bad.size(), str(bad)])
+	var both := MonsterDB.monster("m_both")
+	var summoner := MonsterDB.monster("m_summon")
+	var badskill := MonsterDB.monster("m_badskill")
+	_check(both != null and both.attack != null and both.attack.segments.is_empty() and both.attack.damage == 10 and not both.attack.magic and both.attack.fx_size == 1.0
+		and both.attack.fx_color == AttackDef.new().fx_color,
+		"MONSTER MOVE VALIDATION: an attack that mixes both writings keeps only its hits with the default numbers (damage 10, physical, plain fx)")
+	_check(summoner != null and summoner.skills.size() == 1 and summoner.skills[0].display_name == "Late" and is_equal_approx(summoner.skills[0].attack.active_from, 0.4)
+		and summoner.skills[0].attack.active_to == summoner.skills[0].attack.active_from and summoner.skills[0].attack.shot_speed == MonsterDB.DEFAULT_SHOT_SPEED
+		and summoner.exp == 0 and summoner.defense == 0.0,
+		"MONSTER MOVE VALIDATION: a skill with no usable hit is dropped (the summoner keeps one skill); a release later than the motion is pulled back to its end; a fractional exp and a negative defense become 0")
+	_check(badskill != null and badskill.skills.size() == 4 and badskill.skills[0].range == Vector2(0.0, 60.0) and badskill.skills[0].cooldown == 5.0 and badskill.skills[0].weight == 1.0
+		and badskill.skills[0].attack.segments.size() == 2,
+		"MONSTER MOVE VALIDATION: a broken skill range / cooldown / weight fall back to the attack range, 5 s and a weight of 1; overlapping hits are still all read")
+	var poor: AttackDef = badskill.skills[1].attack if badskill != null and badskill.skills.size() > 1 else null
+	var swamp: AttackDef = badskill.skills[2].attack if badskill != null and badskill.skills.size() > 2 else null
+	var weak: AttackDef = badskill.skills[3].attack if badskill != null and badskill.skills.size() > 3 else null
+	_check(poor != null and poor.kind == AttackDef.Kind.SHOT and poor.shot_speed == MonsterDB.DEFAULT_SHOT_SPEED and poor.range == MonsterDB.DEFAULT_SHOT_RANGE and poor.pierce
+		and poor.box == AttackDef.new().box and poor.debuff.is_empty(),
+		"MONSTER MOVE VALIDATION: a broken shot gets the default speed / range / box, pierces, and loses a debuff without a name")
+	_check(swamp != null and swamp.kind == AttackDef.Kind.FIELD and swamp.field_time == 1.0 and swamp.interval == MonsterDB.DEFAULT_FIELD_INTERVAL
+		and swamp.radius == MonsterDB.DEFAULT_FIELD_RADIUS and swamp.reach == 0.0 and not swamp.follow,
+		"MONSTER MOVE VALIDATION: a broken field lasts 1 s with the default interval / radius, opens under the monster and stays put")
+	_check(weak != null and weak.debuff == {"name": "Test Weak", "time": 1.0, "stats": {"def": -5.0}},
+		"MONSTER MOVE VALIDATION: a debuff with a bad time keeps its good stats and lasts 1 s; an unknown stat is dropped")
+	_check(MonsterDB.has("m_old") and MonsterDB.monster("m_old").exp == 0,
+		"MONSTER MOVE VALIDATION: the old exp_table is no longer a field of the monster table (reported; the monster's exp stays 0)")
+	# 重新读真正的配置
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("spore_slime").skills.size() == 2, "MONSTER MOVE VALIDATION: the real table loads again after the broken one")
+
+## 怪物出招(和 DNF 的怪物一样按冷却和距离): 两段的普攻挨两下; 技能按距离 / 冷却 / 权重抽; 远程怪放飞行物、脚下放区域、
+## 给人物上减益, 都和人物的同一套规则(攻击者是那只怪、打中了它不顿帧); 远程怪保持距离; 魔法型的攻击吃人物的魔法防御
+func _test_monster_moves() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_pacify(main)
+	var lane := 416.0
+	player.max_hp = 5000
+	player.hp = 5000
+	var hits := [0]
+	var total := [0]
+	var attackers: Array = []
+	var casts: Array = []
+	var on_hit := func(attacker: Entity, target: Entity, _hitbox: Hitbox, damage: int) -> void:
+		if target == player:
+			hits[0] += 1
+			total[0] += damage
+			attackers.append(attacker)
+	var on_cast := func(m: Monster, s: MonsterDef.Skill) -> void:
+		casts.append([m, s.display_name])
+	battle.hit_landed.connect(on_hit)
+	battle.monster_skill.connect(on_cast)
+
+	# 两段的普攻(利刃史莱姆): 一招里先后两下, 每一下是新的判定框、各掷各的命中; 播完没有第三下
+	var blade := _spawn_monster(main, "blade_slime", Vector2(700.0, lane))
+	player.global_position = _at(main, Vector2(660.0, lane))
+	await _step(2)
+	blade.facing = -1
+	var first: AttackDef = blade.attack
+	var second: AttackDef = blade.attack.segments[0]
+	var both_hits := _damage(blade, player, first) + _damage(blade, player, second)
+	var hp0 := player.hp
+	_check(blade.start_attack(blade.attack) and blade.hitboxes.is_empty() and blade.state == Entity.State.ATTACK,
+		"MULTI-HIT: the two-hit basic attack starts like any move; nothing is active before the first window")
+	var landed := await _until(func() -> bool: return hits[0] >= 2, 90)
+	_check(landed and hits[0] == 2 and player.hp == hp0 - both_hits and attackers == [blade, blade],
+		"MULTI-HIT: the player in front of it is struck twice by one move, 5 and then 7 (%d in all)" % both_hits)
+	await _step(30)
+	_check(hits[0] == 2 and blade.hitboxes.is_empty() and blade.state != Entity.State.ATTACK, "MULTI-HIT: ...and that is the whole move: nothing further comes out of it")
+
+	# 出哪一招: 同格时在"间隔过了、冷却好了、距离合适"的招里按权重抽(战争领主: 普攻 0 ~ 125, 旋风斩 0 ~ 150 权重 2, 震地 0 ~ 220, 投石 200 ~ 640)
+	await _clear_field(main)
+	var lord := _spawn_monster(main, "ogre_warlord", Vector2(900.0, lane))
+	var tally := func(dist: float) -> Dictionary:
+		var c := {}
+		for i in 400:
+			var pick: int = lord._pick_move(dist)
+			c[pick] = int(c.get(pick, 0)) + 1
+		return c
+	var close: Dictionary = tally.call(100.0)
+	_check(close.size() == 3 and close.has(Monster.BASIC) and close.has(0) and close.has(1) and absi(int(close[0]) - 200) < 45
+		and absi(int(close[1]) - 100) < 40 and absi(int(close[Monster.BASIC]) - 100) < 40,
+		"MONSTER SKILLS: up close the warlord rolls a die between its basic attack, Whirlwind and Ground Slam by weight (1 : 2 : 1)  %s" % str(close))
+	var mid: Dictionary = tally.call(130.0)
+	_check(tally.call(180.0) == {1: 400} and tally.call(300.0) == {2: 400} and tally.call(700.0) == {Monster.NO_MOVE: 400}
+		and mid.size() == 2 and mid.has(0) and mid.has(1),
+		"MONSTER SKILLS: the distance picks the skill: 180 px only Ground Slam reaches, 300 px only Rock Throw, past every range nothing; at 130 px the basic attack is out but Whirlwind and Ground Slam are in")
+	lord._cooldown = 0.5
+	_check(lord._pick_move(100.0) == Monster.NO_MOVE, "MONSTER SKILLS: right after a move the interval between moves (attack_cooldown) blocks every move, skills included")
+	lord._cooldown = 0.0
+	lord._skill_cooldowns = PackedFloat32Array([0.0, 3.0, 0.0])
+	var resting: Dictionary = tally.call(100.0)
+	_check(resting.size() == 2 and resting.has(Monster.BASIC) and resting.has(0) and lord._pick_move(180.0) == Monster.NO_MOVE,
+		"MONSTER SKILLS: a skill on cooldown leaves the die (Ground Slam cooling: up close only the basic attack and Whirlwind, at 180 px nothing)")
+	lord.global_position = _at(main, Vector2(1100.0, 300.0))
+	lord.aggro_range = 10.0
+	lord._cooldown = 2.0
+	lord._skill_cooldowns = PackedFloat32Array([1.0, 0.0, 5.0])
+	lord.ai_enabled = true
+	await _step(60)
+	_check(absf(lord._cooldown - 1.0) < 0.05 and lord._skill_cooldowns[0] < 0.01 and lord._skill_cooldowns[1] < 0.01 and absf(lord._skill_cooldowns[2] - 4.0) < 0.05,
+		"MONSTER SKILLS: the move interval and every skill's cooldown run down with time (1 s later: 2 -> 1, 1 -> 0, 5 -> 4)")
+	lord.ai_enabled = false
+
+	# 真的出招: 人物在跟前, 候选里只有旋风斩(其余的技能压着冷却、普攻的距离调成 0): 出招、报技能名、冷却开始走、三下都打在人物身上
+	lord.aggro_range = 520.0
+	lord.global_position = _at(main, Vector2(760.0, lane))
+	lord.attack_range = 0.0
+	lord._cooldown = 0.0
+	lord._skill_cooldowns = PackedFloat32Array([0.0, 99.0, 99.0])
+	player.reset(_at(main, Vector2(690.0, lane)))
+	player.max_hp = 5000
+	player.hp = 5000
+	await _step(2)
+	var whirl: AttackDef = lord.skills[0]
+	var spin_damage := _damage(lord, player, whirl) + _damage(lord, player, whirl.segments[0]) + _damage(lord, player, whirl.segments[1])
+	var n0: int = hits[0]
+	var sum0: int = total[0]
+	lord.ai_enabled = true
+	await _step(1)
+	_check(lord.state == Entity.State.ATTACK and lord.attack_def == whirl and lord.facing == -1 and casts == [[lord, "Whirlwind"]]
+		and is_equal_approx(lord._skill_cooldowns[0], 8.0) and is_equal_approx(lord._cooldown, 2.8) and _floating(main, "Whirlwind"),
+		"MONSTER SKILLS: the AI casts Whirlwind when it is the skill in range: its own cooldown (7 s) and the move interval (1.8 s) start with the motion's length added, and its name floats over the monster")
+	lord.ai_enabled = false
+	var spun := await _until(func() -> bool: return hits[0] >= n0 + 3, 90)
+	_check(spun and total[0] == sum0 + spin_damage and player.is_airborne() and attackers.slice(-3) == [lord, lord, lord],
+		"MONSTER SKILLS: Whirlwind is a three-hit combo (10 + 10 + 16 before defense, %d in all) and the last hit launches the player" % spin_damage)
+	await _until(func() -> bool: return lord.state != Entity.State.ATTACK, 40)
+	_check(hits[0] == n0 + 3 and lord._skill_cooldowns[0] > 4.0, "MONSTER SKILLS: ...and Whirlwind is then out of the running for a while (cooling)")
+
+	# 投石: 人物在 300 px 外(只有投石够得着): 到了时刻从怪物身上飞出去一块石头, 朝它面对的方向飞, 打中人物挑飞, 不穿透, 怪物不顿帧
+	await _clear_field(main)
+	player.reset(_at(main, Vector2(460.0, lane)))
+	player.max_hp = 5000
+	player.hp = 5000
+	lord = _spawn_monster(main, "ogre_warlord", Vector2(760.0, lane))
+	lord.attack_range = 0.0
+	lord._skill_cooldowns = PackedFloat32Array([99.0, 99.0, 0.0])
+	await _step(2)
+	var rock: AttackDef = lord.skills[2]
+	n0 = hits[0]
+	sum0 = total[0]
+	lord.ai_enabled = true
+	var flying := await _until(func() -> bool: return not battle.hazards.is_empty(), 25)
+	var stone: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	lord.ai_enabled = false
+	_check(flying and stone != null and stone is Projectile and stone.caster == lord and stone.get_parent() == lord.get_parent() and stone.facing == -1
+		and stone.hitboxes.size() == 1 and stone.hitboxes[0].attacker == lord and stone.def == rock and casts.slice(-1) == [[lord, "Rock Throw"]],
+		"MONSTER SKILLS: Rock Throw puts a stone into the room at its release moment, flying the way the monster faces; the attacker on the stone's hitbox is the monster")
+	var stoned := await _until(func() -> bool: return hits[0] > n0, 90)
+	_check(stoned and total[0] == sum0 + _damage(lord, player, rock) and player.is_airborne() and battle.hazards.is_empty() and lord.hitstop == 0.0
+		and attackers.slice(-1) == [lord],
+		"MONSTER SKILLS: the stone flies the 300 px, hits the player for the rock's damage, launches him and is spent (no piercing); the monster behind gets no hitstop")
+
+	# 远程怪(孢子史莱姆, 没有普攻): 人物在 400 px 外, 同格就吐孢子弹
+	await _clear_field(main)
+	player.reset(_at(main, Vector2(300.0, lane)))
+	player.max_hp = 5000
+	player.hp = 5000
+	var spore := _spawn_monster(main, "spore_slime", Vector2(700.0, lane))
+	await _step(2)
+	var puff_skill: AttackDef = spore.skills[0]
+	n0 = hits[0]
+	sum0 = total[0]
+	spore.ai_enabled = true
+	flying = await _until(func() -> bool: return not battle.hazards.is_empty(), 16)
+	var puff: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	spore.ai_enabled = false
+	_check(flying and puff != null and puff is Projectile and puff.caster == spore and puff.def == puff_skill and casts.slice(-1) == [[spore, "Spore Shot"]],
+		"MONSTER SKILLS: a ranged monster with no basic attack fights with its skills: 400 px away on the same lane it shoots a Spore Shot")
+	var puffed := await _until(func() -> bool: return hits[0] > n0, 90)
+	_check(puffed and total[0] == sum0 + _damage(spore, player, puff_skill) and battle.hazards.is_empty()
+		and spore._skill_cooldowns[0] > 1.0 and spore._skill_cooldowns[0] < 2.95 and spore._skill_cooldowns[1] <= 0.0,
+		"MONSTER SKILLS: the spore hits the player for the shot's damage and is spent; that skill is cooling while the other one is still ready")
+
+	# 孢子爆发: 人物贴着它(100 px, 孢子弹要至少 120 px): 脚下开一片区域, 开出来先结算一下, 人物被减弱; 这边的怪不挨打
+	spore._cooldown = 0.0
+	spore._skill_cooldowns = PackedFloat32Array([99.0, 0.0])
+	player.reset(_at(main, Vector2(600.0, lane)))
+	player.max_hp = 5000
+	player.hp = 5000
+	var bystander := _spawn_monster(main, "slime", Vector2(740.0, lane))
+	var burst: AttackDef = spore.skills[1]
+	var burst_damage := _damage(spore, player, burst)
+	var gear_atk := int(player.inventory.stat_totals().get("atk", 0))
+	var gear_matk := int(player.inventory.stat_totals().get("matk", 0))
+	var spore_hp0 := bystander.hp
+	n0 = hits[0]
+	sum0 = total[0]
+	spore.ai_enabled = true
+	await _step(1)
+	_check(spore.state == Entity.State.ATTACK and spore.attack_def == burst and casts.slice(-1) == [[spore, "Spore Burst"]],
+		"MONSTER SKILLS: the player standing right next to it brings out Spore Burst (the shot needs at least 120 px)")
+	spore.ai_enabled = false
+	var opened := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	var cloud: Hazard = battle.hazards[0] if not battle.hazards.is_empty() else null
+	var ticked := await _until(func() -> bool: return hits[0] > n0, 4)
+	_check(opened and ticked and cloud != null and cloud is Field and cloud.caster == spore and cloud.get_parent() == _room(main).arena
+		and cloud.global_position.distance_to(spore.global_position) < 0.5 and player.debuffs.has("Spored") and player.debuffs["Spored"]["source"] == spore and _floating(main, "Spored")
+		and player.attack_power == CharacterDB.scaled(CharacterDB.base_stat("attack", player.level) + gear_atk - 20, player.strength, "attack")
+		and player.magic_power == CharacterDB.scaled(CharacterDB.base_stat("magic_attack", player.level) + gear_matk - 20, player.intelligence, "magic_attack")
+		and spore.hitstop == 0.0,
+		"MONSTER SKILLS: Spore Burst opens a field under the monster's own feet (on the arena) and ticks at once: the player inside is hit and left Spored (-20 physical / magic attack); the monster gets no hitstop")
+	await _step(200)
+	_check(hits[0] == n0 + 5 and total[0] == sum0 + 5 * burst_damage and battle.hazards.is_empty() and bystander.hp == spore_hp0
+		and attackers.slice(-5) == [spore, spore, spore, spore, spore],
+		"MONSTER SKILLS: the field ticks every 0.6 s for 3 s (five hits in all, no sixth one at the end), never touches a monster on its own side, then disappears")
+
+	# 远程怪保持距离: 招都在冷却时, 逼到 240 的 6 成(144)以内它往后退(朝着人物), 144 ~ 240 之间站着, 再远了跟上来
+	spore._skill_cooldowns = PackedFloat32Array([99.0, 99.0])
+	spore._cooldown = 0.0
+	spore.ai_enabled = true
+	player.global_position = _at(main, Vector2(spore.global_position.x - 100.0, lane))
+	await _step(1)
+	var backs: bool = spore.state == Entity.State.MOVE and spore.velocity.x > 0.0 and spore.velocity.y == 0.0 and spore.facing == -1
+	player.global_position = _at(main, Vector2(spore.global_position.x - 200.0, lane))
+	await _step(1)
+	var stands: bool = spore.state == Entity.State.IDLE and spore.velocity == Vector2.ZERO
+	player.global_position = _at(main, Vector2(spore.global_position.x - 320.0, lane))
+	await _step(1)
+	var follows: bool = spore.state == Entity.State.MOVE and spore.velocity.x < 0.0 and spore.velocity.y == 0.0
+	_check(backs and stands and follows and casts.size() == 4, "MONSTER SKILLS: a ranged monster keeps its distance while its skills cool: too close it backs away facing the player, at home ground it stands, too far it follows")
+	spore.ai_enabled = false
+
+	# 魔法型的怪(咒术史莱姆): 咒术弹是魔法的飞行物, 打中了留一个减速 4 秒的减益
+	await _clear_field(main)
+	player.reset(_at(main, Vector2(610.0, lane)))
+	player.max_hp = 5000
+	player.hp = 5000
+	var hex_ := _spawn_monster(main, "hex_slime", Vector2(760.0, lane))
+	hex_.attack_range = 0.0
+	await _step(2)
+	var bolt: AttackDef = hex_.skills[0]
+	var speed0 := player.move_speed
+	var gear_speed := float(player.inventory.stat_totals().get("move_speed", 0.0))
+	n0 = hits[0]
+	sum0 = total[0]
+	hex_.ai_enabled = true
+	flying = await _until(func() -> bool: return not battle.hazards.is_empty(), 16)
+	var orb: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	hex_.ai_enabled = false
+	_check(flying and orb != null and orb.caster == hex_ and orb.def == bolt and orb.def.magic and casts.slice(-1) == [[hex_, "Hex Bolt"]],
+		"MAGIC MONSTER: a magic monster throws Hex Bolt, a magic projectile")
+	var hexed := await _until(func() -> bool: return hits[0] > n0, 90)
+	_check(hexed and total[0] == sum0 + _damage(hex_, player, bolt) and player.debuffs.has("Hexed") and player.debuffs["Hexed"]["source"] == hex_
+		and is_equal_approx(player.move_speed, player._base_move_speed * (1.0 + (gear_speed - 30.0) / 100.0)) and player.move_speed < speed0 and _floating(main, "Hexed"),
+		"MAGIC MONSTER: the bolt hits for magic damage and leaves Hexed on the player (30% slower for 4 s)")
+	await _step(250)
+	_check(not player.debuffs.has("Hexed") and is_equal_approx(player.move_speed, speed0), "MAGIC MONSTER: when Hexed wears off the player's speed is back")
+
+	# 魔法防御有用了: 魔法的攻击按人物的魔法防御减免(物理防御再高也没用), 物理的攻击反过来
+	var zap := _damage(hex_, player, hex_.attack)
+	var bite_def := MonsterDB.monster("slime").attack
+	var bite := _damage(hex_, player, bite_def)
+	player.apply_debuff({"name": "Test Ward", "time": 20.0, "stats": {"mdef": 200, "def": 1000}}, hex_)
+	var zap2 := _damage(hex_, player, hex_.attack)
+	var bite2 := _damage(hex_, player, bite_def)
+	_check(zap == 8 and bite > 1 and player.magic_defense >= 200 and player.defense > 1000 and zap2 == 4 and bite2 == 1 and hex_.attack.magic and not bite_def.magic,
+		"MAGIC MONSTER: with 200 magic defense the magic bite drops from 8 to 4 while 1000 physical defense does nothing for it - and the other way round for a physical attack (6 -> 1)  [%d -> %d, %d -> %d; mdef %d def %d]" % [zap, zap2, bite, bite2, player.magic_defense, player.defense])
+	player.reset(player.global_position)
+	# 怪物自己的防御: 20 / 60, 人物打它按防御减免; 减防的减益对它有意义了
+	var raw_phys := roundi(float(player.attack_power))      # 人物 100% 的一下: 物理按攻击力
+	var raw_magic := roundi(float(player.magic_power))      # 魔法按魔法攻击力
+	var phys := AttackDef.make({"damage": 100})
+	var spell := AttackDef.make({"damage": 100, "magic": true})
+	var soft := _spawn_monster(main, "slime", Vector2(300.0, lane))
+	_check(hex_.defense == 20 and hex_.magic_defense == 60 and raw_phys != raw_magic
+		and hex_.damage_taken(Hitbox.new(player, phys)) == roundi(raw_phys * 200.0 / 220.0) and hex_.damage_taken(Hitbox.new(player, phys)) < raw_phys
+		and hex_.damage_taken(Hitbox.new(player, spell)) == roundi(raw_magic * 200.0 / 260.0) and hex_.damage_taken(Hitbox.new(player, spell)) < raw_magic
+		and soft.damage_taken(Hitbox.new(player, spell)) == raw_magic and soft.damage_taken(Hitbox.new(player, phys)) == raw_phys,
+		"MAGIC MONSTER: the monster's own defenses are read too: 20 physical / 60 magic defense soften the player's blows each on its own side; a monster without them takes it all")
+	hex_.apply_debuff({"name": "Test Break", "time": 5.0, "stats": {"def": -20, "mdef": -60}}, player)
+	_check(hex_.defense == 0 and hex_.magic_defense == 0 and hex_.damage_taken(Hitbox.new(player, spell)) == raw_magic and hex_.damage_taken(Hitbox.new(player, phys)) == raw_phys,
+		"MAGIC MONSTER: a defense-breaking debuff now means something on a monster (both defenses stripped, the blows land in full)")
+
+	# 放出去的东西不比放出它的实体活得久: 怪死了, 尸体淡出那 1.3 秒里区域照常结算; 尸体一释放(攻击者不在了, 没法再按它结算)区域跟着没了
+	await _clear_field(main)
+	player.reset(_at(main, Vector2(800.0, lane)))
+	player.max_hp = 5000
+	player.hp = 5000
+	spore = _spawn_monster(main, "spore_slime", Vector2(860.0, lane))
+	spore._skill_cooldowns = PackedFloat32Array([99.0, 0.0])
+	spore.ai_enabled = true
+	await _step(1)
+	spore.ai_enabled = false
+	opened = await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	cloud = battle.hazards[0] if not battle.hazards.is_empty() else null
+	_check(opened and cloud != null and cloud.caster == spore and cloud.def.field_time == 3.0, "MONSTER SKILLS: setup - the spore's 3-second field is open under the player")
+	n0 = hits[0]
+	spore.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(spore.is_dead() and is_instance_valid(cloud) and not battle.hazards.is_empty(), "MONSTER SKILLS: the monster dies, its field stays for the moment")
+	var gone := await _until_freed(spore, 150)
+	var hits_when_gone: int = hits[0]
+	_check(gone and battle.hazards.is_empty() and hits_when_gone > n0,
+		"MONSTER SKILLS: while the corpse is still there the field keeps ticking; once the monster is freed its field is gone with it")
+	await _step(120)
+	_check(hits[0] == hits_when_gone, "MONSTER SKILLS: ...and nothing strikes from a field whose caster no longer exists")
+	# 飞行中的石头同理: 扔石头的怪被删掉, 石头跟着没(人物站得远, 石头本来还要再飞一会儿)
+	lord = _spawn_monster(main, "ogre_warlord", Vector2(900.0, 580.0))
+	lord.facing = -1
+	player.global_position = _at(main, Vector2(150.0, lane))
+	lord._release(lord.skills[2])
+	await _step(6)
+	var stone2: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	var aloft: bool = stone2 != null and stone2 is Projectile and stone2.caster == lord and stone2.hitboxes.size() == 1
+	stone2.vanish()
+	_check(aloft and stone2.hitboxes.is_empty(), "MONSTER SKILLS: a projectile that vanishes withdraws its hitbox on the spot (no last-gasp strike)")
+	await _step(2)
+	lord._release(lord.skills[2])   # 再扔一块
+	await _step(6)
+	stone2 = battle.hazards[0] if not battle.hazards.is_empty() else null
+	aloft = stone2 != null and stone2 is Projectile and stone2.caster == lord
+	lord.queue_free()
+	await _step(2)
+	_check(aloft and battle.hazards.is_empty() and not is_instance_valid(stone2), "MONSTER SKILLS: a stone still in the air is gone the moment the monster that threw it is removed")
+	await _drop(main)
+
+	# 地牢按等级 / 难度加强: 普攻和每个技能的每一段伤害都乘上倍率, 怪物表不动; 经验按怪物表里的值给
+	main = await _spawn()
+	var game := _game(main)
+	player = _player(main)
+	var expert := WorldDB.difficulty(1)
+	var d3 := GameData.DungeonDef.new("t_boss", "Boss Hall", 3, 1)
+	d3.boss = "ogre_warlord"
+	await game.enter_dungeon(d3, DungeonLayout.from_cells(CROSS, START, BOSS), expert)
+	await _settle(main)
+	_dungeon(main).jump_to(BOSS)
+	await _step(2)
+	_pacify(main)
+	var room := _room(main)
+	var boss: Monster = room.monsters[0] if not room.monsters.is_empty() else null
+	var k := (1.0 + Room.DAMAGE_PER_LEVEL * 4.0) * expert.damage
+	_check(boss != null and boss.def.id == "ogre_warlord" and boss.rank == Monster.Rank.BOSS and boss.level == 5 and boss.max_hp == roundi(400.0 * 2.0 * expert.hp)
+		and boss.attack.damage == roundi(14.0 * k) and boss.attack.segments[0].damage == roundi(18.0 * k) and boss.skills[0].damage == roundi(10.0 * k)
+		and boss.skills[0].segments[1].damage == roundi(16.0 * k) and boss.skills[1].damage == roundi(8.0 * k) and boss.skills[2].damage == roundi(20.0 * k)
+		and boss.skills[2].shot_speed == 520.0 and boss.skills[1].field_time == 2.5,
+		"DUNGEON SCALING: a Lv.3 dungeon on Expert (monster level 5, damage x1.3) scales every segment of the boss's basic attack and skills alike (x2.08: 14 -> 29, 20 -> 42); timing is untouched")
+	_check(MonsterDB.monster("ogre_warlord").attack.damage == 14 and MonsterDB.monster("ogre_warlord").skills[2].attack.damage == 20,
+		"DUNGEON SCALING: the monster table keeps its own numbers")
+	var gains: Array = []
+	player.exp_gained.connect(func(n: int) -> void: gains.append(n))
+	if boss != null:
+		boss.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(gains == [roundi(220.0 * 3.0 * expert.exp)] and player.level == 7 and player.exp == 131,
+		"EXP: the boss's exp comes from the monster table (220 at Lv.1, x3 at level 5, x1.1 on Expert = 726: the player shoots to Lv.7)")
+	await _drop(main)
+
 # ---------------------------------------------------------------- 人物成长的配置
 ## data/character.json 能读出来, 而且每一项都写得对(经验表盖满整个等级范围并且一级比一级多、基础属性按等级在涨);
-## 公式 / 经验的算法 / 等级差是对的; 场景里的怪物都有经验表; 写错的地方 CharacterDB 会报出来
+## 公式 / 经验的算法 / 等级差是对的(怪物 1 级时的经验在怪物表里); 写错的地方 CharacterDB 会报出来
 func _test_character_config() -> void:
 	CharacterDB.ensure_loaded()
 	_check(CharacterDB.errors.is_empty(), "CHARACTER CONFIG: character.json loads without errors  %s" % str(CharacterDB.errors))
@@ -7113,30 +7592,31 @@ func _test_character_config() -> void:
 		divisors_ok = divisors_ok and CharacterDB.divisor(key) == 250.0
 	_check(divisors_ok and CharacterDB.scaled(100.0, 0.0, "attack") == 100 and CharacterDB.scaled(100.0, 250.0, "attack") == 200 and CharacterDB.scaled(115.0, 50.0, "attack") == 138
 		and CharacterDB.scaled(0.0, 300.0, "defense") == 0, "CHARACTER CONFIG: value x (1 + attribute / 250) - 250 points double it, 50 add a fifth (115 -> 138), nothing stays nothing")
-	# 怪物的经验: 表里的值, 按怪物等级涨, 按等级差打折
-	_check(CharacterDB.has_monster("slime") and CharacterDB.has_monster("ogre") and CharacterDB.has_monster("ogre_boss") and not CharacterDB.has_monster("")
-		and CharacterDB.monster_exp("", 1, 1) == 0 and CharacterDB.monster_exp("no_such", 1, 1) == 0, "EXP: the three monsters in the game have exp tables; a monster without one gives nothing")
-	_check(CharacterDB.monster_exp("slime", 1, 1) == 5 and CharacterDB.monster_exp("slime", 3, 3) == 10 and CharacterDB.monster_exp("ogre", 1, 1) == 12
-		and CharacterDB.monster_exp("ogre_boss", 3, 5) == 150 and CharacterDB.monster_exp("ogre_boss", 26, 26) == 1013,
-		"EXP: a monster gives its table's value, +50% per monster level (slime 5 -> 10 at Lv.3, the boss 75 -> 150 -> 1013)")
-	_check(CharacterDB.monster_exp("slime", 1, 1) == 5 and CharacterDB.monster_exp("slime", 1, 6) == 5 and CharacterDB.monster_exp("ogre", 10, 15) == 66
-		and CharacterDB.monster_exp("ogre", 10, 3) == 66 and CharacterDB.exp_factor(5) == 1.0 and CharacterDB.exp_factor(-7) == 1.0,
+	# 怪物的经验: 数值写在怪物表里(exp), 这里只有规则: 按怪物等级涨, 按等级差打折
+	_check(MonsterDB.monster("slime").exp == 5 and MonsterDB.monster("ogre").exp == 12 and MonsterDB.monster("ogre_boss").exp == 75
+		and CharacterDB.monster_exp(0.0, 1, 1) == 0 and CharacterDB.monster_exp(-3.0, 1, 1) == 0,
+		"EXP: the monsters carry their exp in the monster table; a monster whose exp is not above 0 gives nothing")
+	_check(CharacterDB.monster_exp(5, 1, 1) == 5 and CharacterDB.monster_exp(5, 3, 3) == 10 and CharacterDB.monster_exp(12, 1, 1) == 12
+		and CharacterDB.monster_exp(75, 3, 5) == 150 and CharacterDB.monster_exp(75, 26, 26) == 1013,
+		"EXP: a monster gives its exp, +50% per monster level (slime 5 -> 10 at Lv.3, the boss 75 -> 150 -> 1013)")
+	_check(CharacterDB.monster_exp(5, 1, 1) == 5 and CharacterDB.monster_exp(5, 1, 6) == 5 and CharacterDB.monster_exp(12, 10, 15) == 66
+		and CharacterDB.monster_exp(12, 10, 3) == 66 and CharacterDB.exp_factor(5) == 1.0 and CharacterDB.exp_factor(-7) == 1.0,
 		"EXP: up to 5 levels above the monster the exp is still full, and monsters above the character are never discounted")
-	_check(CharacterDB.monster_exp("ogre", 1, 7) == 11 and CharacterDB.monster_exp("ogre", 1, 8) == 10 and CharacterDB.monster_exp("ogre", 1, 11) == 6
-		and CharacterDB.monster_exp("ogre", 1, 14) == 2 and CharacterDB.monster_exp("ogre", 1, 15) == 1 and CharacterDB.monster_exp("ogre", 1, 60) == 1
+	_check(CharacterDB.monster_exp(12, 1, 7) == 11 and CharacterDB.monster_exp(12, 1, 8) == 10 and CharacterDB.monster_exp(12, 1, 11) == 6
+		and CharacterDB.monster_exp(12, 1, 14) == 2 and CharacterDB.monster_exp(12, 1, 15) == 1 and CharacterDB.monster_exp(12, 1, 60) == 1
 		and is_equal_approx(CharacterDB.exp_factor(14), 0.1) and is_equal_approx(CharacterDB.exp_factor(15), 0.1),
 		"EXP: every level further below costs 10% (12 -> 11 -> 10 -> 6 -> 2), and it never drops under 10% (1)")
-	# 怪物表里的怪物都填了经验表; 技能 / 装备的等级要求都在上限之内
+	# 怪物表里的经验都不小于 0; 技能 / 装备的等级要求都在上限之内
 	var monsters_ok := true
 	for id in MonsterDB.ids():
-		monsters_ok = monsters_ok and (MonsterDB.monster(id).ally or CharacterDB.has_monster(MonsterDB.monster(id).exp_table))
+		monsters_ok = monsters_ok and MonsterDB.monster(id).exp >= 0
 	var reach_ok := true
 	for id in SkillDB.ids():
 		reach_ok = reach_ok and SkillDB.skill(id).req_level <= top
 	for id in ItemDB.ids():
 		var def := ItemDB.item(id)
 		reach_ok = reach_ok and (def.type != ItemDef.Type.EQUIPMENT or def.level <= top)
-	_check(monsters_ok and reach_ok, "CHARACTER CONFIG: every monster in the monster table names an existing exp table; every skill's and every piece of gear's level is within the cap (so everything can be reached)")
+	_check(monsters_ok and reach_ok, "CHARACTER CONFIG: every monster in the monster table has an exp of 0 or more; every skill's and every piece of gear's level is within the cap (so everything can be reached)")
 
 	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
 	CharacterDB._reset()
@@ -7148,22 +7628,22 @@ func _test_character_config() -> void:
 		"stats": {"hp": {"base": -1, "per_level": "two"}, "attack": {"base": 0, "per_level": 0}, "str": "strong", "luck": {"base": 1}},
 		"mp_regen": -1,
 		"divisors": {"attack": 0, "hp": -5, "mana": 250},
-		"monsters": [{"id": "slime", "exp": -3}, {"id": "slime", "exp": 5}, {"exp": 5}, "nope"],
 		"monster_exp_per_level": "half",
 	})
 	CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := CharacterDB.errors
-	_check(bad.size() == 27 and str(bad).contains("max_level") and str(bad).contains("exp.to_next 要有 max_level - 1") and str(bad).contains("exp.gap.per_level")
-		and str(bad).contains("level_up.restore") and str(bad).contains("不能都是 0") and str(bad).contains("divisors.attack") and str(bad).contains("id 重复了"),
-		"CHARACTER VALIDATION: all %d problems in the broken config are reported (expected 27)  %s" % [bad.size(), str(bad)])
+	_check(bad.size() == 23 and str(bad).contains("max_level") and str(bad).contains("exp.to_next 要有 max_level - 1") and str(bad).contains("exp.gap.per_level")
+		and str(bad).contains("level_up.restore") and str(bad).contains("不能都是 0") and str(bad).contains("divisors.attack"),
+		"CHARACTER VALIDATION: all %d problems in the broken config are reported (expected 23)  %s" % [bad.size(), str(bad)])
 	_check(CharacterDB.max_level() == 1 and CharacterDB.exp_to_next(1) == 0 and CharacterDB.sp_per_level() == 0 and CharacterDB.restores_on_level_up() and CharacterDB.mp_regen() == 0.0,
 		"CHARACTER VALIDATION: a broken cap falls back to Lv.1, broken rewards to nothing")
 	_check(CharacterDB.base_stat("hp", 1) == 0 and CharacterDB.base_stat("hp", 5) == 0 and CharacterDB.base_stat("str", 3) == 0 and CharacterDB.base_stat("no_such", 3) == 0,
 		"CHARACTER VALIDATION: broken growth falls back to 0 at every level (unknown keys too)")
 	_check(is_equal_approx(CharacterDB.divisor("attack"), 250.0) and is_equal_approx(CharacterDB.divisor("hp"), 250.0) and is_equal_approx(CharacterDB.divisor("mp"), 250.0),
 		"CHARACTER VALIDATION: a broken or missing divisor falls back to 250")
-	_check(CharacterDB.monster_exp("slime", 1, 1) == 0 and CharacterDB.monster_exp("slime", 1, 50) == 0 and CharacterDB.exp_factor(10) == 1.0 and CharacterDB.exp_factor(0) == 1.0
-		and CharacterDB.scaled(100.0, 250.0, "attack") == 200, "CHARACTER VALIDATION: broken data still answers queries without crashing (a negative exp table entry becomes 0, no level gap discount)")
+	_check(CharacterDB.monster_exp(5.0, 1, 1) == 5 and CharacterDB.monster_exp(5.0, 1, 50) == 5 and CharacterDB.monster_exp(0.0, 1, 1) == 0
+		and CharacterDB.exp_factor(10) == 1.0 and CharacterDB.exp_factor(0) == 1.0,
+		"CHARACTER VALIDATION: broken data still answers queries without crashing (no growth per level, no level gap discount, a monster with 0 exp gives nothing)")
 	# 重新读真正的配置
 	CharacterDB._reset()
 	CharacterDB.ensure_loaded()
@@ -7225,12 +7705,12 @@ func _test_character_levels() -> void:
 	player.level = 10
 	kill.call(10, true)
 	_check(player.exp == 136, "EXP: a monster of the character's own level gives full exp (Lv.10 ogre: 66)")
-	# 没有经验表的怪不给经验
+	# 经验是 0 的怪不给经验
 	var n := events.size()
 	var stray := _spawn_monster(main, "ogre", Vector2(760, 464))
-	stray.exp_table = ""
+	stray.exp = 0
 	stray.take_hit(player, Hitbox.new(player, _lethal_def()))
-	_check(player.exp == 136 and events.size() == n, "EXP: a monster without an exp table gives nothing")
+	_check(player.exp == 136 and events.size() == n, "EXP: a monster whose exp is 0 gives nothing")
 	# 死了不扣经验; 死着的时候升级不回血(复活的时候才回满)。10 -> 11 要 310, 11 -> 12 要 370, 12 -> 13 要 445: 1136 点经验升到 13 级剩 11
 	player.hp = 77
 	player.die()
@@ -7252,7 +7732,7 @@ func _test_character_levels() -> void:
 	player.gain_exp(999999)
 	kill.call(1)
 	_check(player.exp == 0 and player.level == CharacterDB.max_level() and is_equal_approx(player.exp_ratio(), 1.0) and events.size() == n, "LEVELS: at the cap no more exp comes in; the progress reads full")
-	# Boss 用自己的经验表(和掉落表一样, 写在怪物表里)。跟班刷不刷得出来看 Boss 房多大: Boss 的怪物值 500, 起点房上面摆一个
+	# Boss 用自己的经验(和掉落表一样, 写在怪物表里)。跟班刷不刷得出来看 Boss 房多大: Boss 的怪物值 500, 起点房上面摆一个
 	# 3 x 2 的 Boss 房(600), 剩下的 100 正好 5 只史莱姆
 	var d := _dungeon(main)
 	var boss_cell := Vector2i(0, -2)
@@ -7261,8 +7741,8 @@ func _test_character_levels() -> void:
 	var boss_room := _room(main)
 	var tables_ok: bool = boss_room.monsters.size() == 6 and _ids_of(boss_room)[0] == "ogre_boss"
 	for m in boss_room.monsters:
-		tables_ok = tables_ok and m.exp_table == ("ogre_boss" if m.def.id == "ogre_boss" else "slime")
-	_check(tables_ok, "EXP: the boss in a dungeon has the boss's exp table, the five slimes drawn in behind it the slime's")
+		tables_ok = tables_ok and m.exp == (75 if m.def.id == "ogre_boss" else 5)
+	_check(tables_ok, "EXP: the boss in a dungeon carries the boss's exp, the five slimes drawn in behind it the slime's")
 	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
 	await _drop(main)
 

@@ -31,12 +31,6 @@
 		"defense": 250,
 		"magic_defense": 250
 	},
-	"monsters": [
-		{ "id": "slime", "exp": 5 },
-		{ "id": "ogre", "exp": 12 },
-		{ "id": "ogre_boss", "exp": 75 },
-		{ "id": "mirage_slime", "exp": 6 }
-	],
 	"monster_exp_per_level": 0.5,
 	"combat": {
 		"crit": { "physical": 0, "magic": 0, "damage": 150 },

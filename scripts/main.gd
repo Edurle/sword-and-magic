@@ -32,6 +32,8 @@ const MISS_COLOR := Color("c8d0e0")
 const DODGE_COLOR := Color("9fe36a")
 ## 减益落在目标身上时飘的那个名字(和 DNF 的异常状态提示一样)
 const DEBUFF_COLOR := Color("c07cf0")
+## 怪物出技能时飘在它头顶的技能名
+const SKILL_COLOR := Color("ffb347")
 
 ## 子界面的 _ready 都在这之后才跑, 所以在它们建界面之前把语言定下来
 func _enter_tree() -> void:
@@ -46,6 +48,7 @@ func _ready() -> void:
 	battle.hit_landed.connect(_on_hit_landed)
 	battle.hit_missed.connect(_on_hit_missed)
 	battle.debuff_applied.connect(_on_debuff_applied)
+	battle.monster_skill.connect(_on_monster_skill)
 	overlay.battle = battle
 	overlay.game = game
 	hud.battle = battle
@@ -119,6 +122,13 @@ func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:
 func _on_debuff_applied(target: Entity, debuff: Dictionary, _source: Entity) -> void:
 	var top := target.global_position.y - target.bounds.size.y - 36.0
 	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), I18n.t(str(debuff["name"])), DEBUFF_COLOR, 15)
+
+## 一只怪出了一个技能: 头顶(名字的上面)飘技能名(配置里的英文原文过 I18n)。没起名字的技能不飘
+func _on_monster_skill(monster: Monster, skill: MonsterDef.Skill) -> void:
+	if skill.display_name == "":
+		return
+	var top := monster.global_position.y - monster.bounds.size.y - 36.0
+	FloatingText.spawn(fx_layer, Vector2(monster.global_position.x, top), I18n.t(skill.display_name), SKILL_COLOR, 15)
 
 ## 用了一个消耗品: 头上报一下回了多少
 func _on_item_used(_def: ItemDef, restored: int) -> void:

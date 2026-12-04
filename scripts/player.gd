@@ -26,9 +26,9 @@ extends Entity
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced)。
 ## 空中技能(和 DNF 一样逐个技能配, skills.json 的 air): 没配的只能在地面放; 配了 hover 的在空中放的时候停在空中, land 的很快落地,
 ## only 的只能在空中放(见 _cast_skill / Entity._tick_vertical)。
-## 技能放出去的东西(飞行物 / 持续区域 / 召唤物, 判定段的 kind)到了时刻在这里放出去(见 _release): 飞行物挂在所在的 World 里,
-## 持续区域挂在那块场地下面(换房间都跟着旧房间一起没了), 召唤物记在 _summons 里, 同时最多 max 只、换房间跟着走。
-## 身上的减益(技能打的, 现在只有怪挨得到; 以后怪有了技能也能给人上)和增益一个算法, 并进 _refresh_stats
+## 技能放出去的东西(飞行物 / 持续区域 / 召唤物, 判定段的 kind)到了时刻在这里放出去(见 _release): 飞行物和持续区域和怪物的一样
+## (Entity._release: 换房间都跟着旧房间一起没了), 召唤物记在 _summons 里, 同时最多 max 只、换房间跟着走。
+## 身上的减益(怪物的技能打的: 减速 / 降攻那种)和增益一个算法, 并进 _refresh_stats
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
 signal item_used(def: ItemDef, restored: int)
@@ -443,27 +443,22 @@ func _cast_skill(def: SkillDef, force := false) -> bool:
 
 # ---------------------------------------------------------------- 技能放出去的东西
 ## 技能的一段是放出去的东西(AttackDef.kind 不是 MELEE): 到了时刻 Entity 把它交给这里放出来(见 Entity._tick_attack)。
-## 飞行物挂在人物所在的 World 里(和实体一起按纵深排序), 持续区域挂在那块场地的 Arena 下面(画在地面上面、实体下面)——换房间都跟着旧房间一起没了;
-## 召唤物记在 _summons 里:
+## 飞行物 / 持续区域和怪物的一样, 在基类里放(Entity._release: 飞行物挂在所在的 World 里和实体一起按纵深排序,
+## 持续区域挂在那块场地的 Arena 下面画在地面上面、实体下面); 召唤物记在 _summons 里:
 ## 同一个技能同时最多 max 只, 超过时最早召的那只消失(见 Summon)
 func _release(seg: AttackDef) -> void:
+	if seg.kind != AttackDef.Kind.SUMMON:
+		super(seg)   # 飞行物 / 持续区域
+		return
 	var world := get_parent()
 	if world == null:
 		return
-	match seg.kind:
-		AttackDef.Kind.SHOT:
-			Projectile.launch(world, arena, self, seg)
-		AttackDef.Kind.FIELD:
-			Field.open(arena, self, seg)
-		AttackDef.Kind.SUMMON:
-			var living := summons_of(seg.skill)
-			while living.size() >= seg.summon_max:
-				(living.pop_front() as Summon).expire()
-			var s := Summon.call_(world, arena, self, seg)
-			if s != null:
-				_summons.append(s)
-		_:
-			pass
+	var living := summons_of(seg.skill)
+	while living.size() >= seg.summon_max:
+		(living.pop_front() as Summon).expire()
+	var s := Summon.call_(world, arena, self, seg)
+	if s != null:
+		_summons.append(s)
 
 ## 某个技能召出来的、还活着的召唤物, 按召出来的先后(到时间 / 死了 / 正在消失的不算)。顺手把 _summons 里已经没了的清掉
 func summons_of(skill_id: String) -> Array[Summon]:

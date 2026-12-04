@@ -4,7 +4,7 @@ extends Hazard
 ##
 ##   - 判定框跟着它走, 每个目标只结算一次(没掷中也是); 伤害 / 命中率 / 暴击 / 等级压制按施放者算(Hitbox.attacker)
 ##   - pierce 不写 = 穿过去(每个目标吃一下, 飞到头才没), false = 第一次命中之后就没
-##   - 飞满 range(像素), 或者脚底出了场地, 就没了
+##   - 飞满 range(像素), 或者脚底出了场地, 就没了; 放出它的实体被释放 / 挪走了也跟着没(Hazard)
 ##   - 在空中放出来的飞在空中(离地高度 = 起飞时施放者的), 所以能越过矮的怪、够得着高的
 ## 画面是占位的: 一个按技能特效颜色画的光点拖着一条尾迹
 
@@ -36,11 +36,6 @@ func _on_hit_landed(_attacker: Entity, _target: Entity, hitbox: Hitbox, _damage:
 	if hitbox == _box and not def.pierce:
 		hitboxes.erase(hitbox)
 		queue_free()
-
-## 没了: 判定立刻撤掉, 节点到帧末释放
-func vanish() -> void:
-	hitboxes.clear()
-	queue_free()
 
 ## 光点画在离节点原点多高(y 向上为负): 判定框的中心。节点原点是脚底, 在空中放出来的要再往上 height——
 ## 画面和判定框一样高, 不然空中放的刀看着是贴着地面飞的

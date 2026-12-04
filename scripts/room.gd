@@ -185,7 +185,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 	had_monsters = not monsters.is_empty()
 
 ## 按这个地牢的难度加强怪物: 先按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL), 再乘难度给的倍率。
-## 两个倍率乘在一起之后才取整。攻击数据先复制一份再改, 不影响怪物表里的原数据。
+## 两个倍率乘在一起之后才取整。普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表)。
 ## 难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)
 func _scale_monster(m: Monster) -> void:
 	var d := difficulty
@@ -195,9 +195,7 @@ func _scale_monster(m: Monster) -> void:
 		hp_scale *= d.hp
 		damage_scale *= d.damage
 	m.max_hp = roundi(m.max_hp * hp_scale)
-	if m.attack != null:
-		m.attack = m.attack.duplicate()
-		m.attack.damage = roundi(m.attack.damage * damage_scale)
+	m.scale_damage(damage_scale)
 	m.difficulty = d
 
 ## 门内侧不准放东西的区域(房间局部坐标): 落点 at(房间局部坐标)周围要留空。

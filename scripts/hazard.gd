@@ -6,6 +6,7 @@ extends Node2D
 ##   - 判定框挂在它自己身上(Hitbox.carrier), 但攻击者还是施放的那个人: 伤害、命中率、暴击、等级压制都按施放者算;
 ##     打中了也不让施放者顿帧(他不在跟前)
 ##   - 进场景树时登记进 BattleSpace.hazards, 离开时注销, 命中和实体的一份一起结算(BattleSpace._resolve_hits)
+##   - 放出它的实体离开场景树(被释放 / 被挪进别的房间)时它跟着没了(Entity._exit_tree): 判定要按攻击者算, 攻击者不在了就没法结算
 
 var caster: Entity = null
 var arena: Arena = null
@@ -37,3 +38,8 @@ func _enter(parent: Node, p_arena: Arena, p_caster: Entity, p_def: AttackDef) ->
 	height = p_caster.height
 	parent.add_child(self)
 	global_position = p_caster.global_position
+
+## 没了: 判定立刻撤掉, 节点到帧末释放。飞满了射程 / 出了地面 / 打中就炸的飞行物、到时间的持续区域、放出它的实体没了, 都走这里
+func vanish() -> void:
+	hitboxes.clear()
+	queue_free()

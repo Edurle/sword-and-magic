@@ -17,36 +17,86 @@ extends RefCounted
 ##   hp_bars          可选: 生命条分几层(>= 1 的整数), 不写是 1。生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉
 ##                    (画法见 MonsterTag / HUD 的大血条, 每一层填了多少见 Monster.hp_row_fill)
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
+##   def / mdef       可选: 物理防御 / 魔法防御(>= 0), 不写是 0。受到的物理 / 魔法伤害按它减免(见 Entity.damage_taken), 减防的减益加在这上面
 ##   armor            可选, true = 一直霸体: 被打中照样掉血, 但动作不停(不硬直、不击退、不击飞, 见 Entity.has_super_armor)。不写是 false
 ##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [24, 12]
-##   attack           可选, 不写 = 这种怪不会攻击:
+##   attack           可选: 普攻。不写 = 没有普攻, 只靠技能打架(两个都没有 = 这种怪不会攻击)。
+##   skills           可选: 技能, 每个一份字典, 按配置里的顺序。普攻和技能是同一种东西(一招 = 动作 + 若干判定段), 下面的字段两边都能写:
 ##       anim             可选: 用哪个动画, 不写是 attack(场景里要有它, 还有 idle / move / hurt / dead / down / get_up)
 ##       duration         可选: 整个动作多长(秒, > 0), 不写是 0.4
-##       active_from / active_to  可选: 判定生效的起止时间(秒, 从动作开始算), 0 <= from < to <= duration; 不写是 0.1 / 0.2
-##       box              判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 和技能的判定框一个意思(见 AttackDef.box)
-##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
-##       knockback / launch / down / hitstop / stun / lunge   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,
-##                                    不击飞只写 down = 当场放倒, 见 AttackDef.down_time)
+##       lunge            可选: 判定生效期间的前冲速度(像素 / 秒, >= 0), 不写是 0
 ##       armor            可选, true = 出这一招的时候霸体(挥到一半挨打不丢动作); 不写是 false
-##   attack_range     可选: 与玩家同格且横向距离小于它时出手, 不写是 60
+##       magic            可选, true = 这一招是魔法伤害(魔法型的怪): 伤害按魔法攻击力算, 目标按魔法防御力减免; 不写是物理伤害
+##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1
+##     普攻的判定段有两种写法(二选一):
+##       单段(和原来一样): active_from / active_to(判定的起止时间, 秒, 0 <= from < to <= duration; 不写是 0.1 / 0.2)和下面 hits 里的
+##                         box / damage / knockback / launch / down / hitstop / stun(意思一样, 就一段近身判定)
+##       多段: hits         判定段的数组, 写法同人物的技能(data/skills.json 的 hits), 数值是普通的数(怪物的招没有等级)。
+##                         写了 hits 就不能再写单段的那几个键(报错)
+##     技能的判定段只能写 hits, 至少一段。判定段在时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西":
+##       kind             可选: "melee"(不写)挂在怪物身上的近身判定 / "shot" 飞行物 / "field" 持续区域。怪物的招不能放召唤物(报错)
+##       from / to        from: 这一段什么时候生效(秒, 从动作开始算, <= duration); to: 近身判定关掉的时刻(> from, <= duration), 别的只写 from
+##       box              近身判定 / 飞行物的判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对怪物的脚底(飞行物的相对它自己)
+##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
+##       knockback / launch / down / hitstop / stun   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,
+##                                    不击飞只写 down = 当场放倒, 见 AttackDef.down_time)
+##       debuff           可选(近身 / 飞行物 / 持续区域都行): 打中了给目标上的减益 {"name": 英文名(翻译键), "time": 持续几秒(> 0),
+##                                    "stats": {属性: 数值}}, 属性键同增益(ItemDB.STAT_INFO), 一般是负数(-30 的移速 = 慢 30%);
+##                                    同名的减益不叠加, 规则见 Entity.apply_debuff。人物的 _refresh_stats 会把它并进能力
+##     shot(飞行物, 见 Projectile): speed 飞多快(像素 / 秒, > 0) / range 最多飞多远(像素, > 0) / pierce 可选(false = 打中第一个目标就没; 不写 = 穿过去)
+##     field(持续区域, 见 Field): time 持续几秒(> 0) / interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5 /
+##                  radius [横向半径, 纵深半径](像素, 都 > 0) / reach 可选: 椭圆的中心在怪物前面多远(>= 0), 不写是 0(就在它脚下) / follow 可选: true = 跟着怪物走
+##   技能另外有:
+##       name             可选: 英文名(翻译键), 出招的时候头顶飘一下; 不写不飘
+##       cooldown         可选: 冷却(秒, >= 0), 出了这一招之后至少过这么久才能再出; 不写是 5
+##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]
+##       weight           可选: 和别的能出的招(普攻的权重是 1)一起抽签时的权重(> 0), 不写是 1
+##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 和目标同格、冷却好了、距离合适的招里按权重抽一个
+##   attack_range     可选: 与玩家同格且横向距离小于它时出普攻, 不写是 60
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 420
-##   attack_cooldown  可选: 两次攻击之间的间隔(秒, >= 0), 不写是 1.2
+##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
+##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
+##                    不写是 0(贴身打)
 ##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用, 暴击伤害是配置里的基数
 ##                    (character.json 的 combat.crit.damage)。命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
 ##   scale            可选: 画面放大几倍(> 0)
 ##   tint             可选: 画面染成什么颜色(#rrggbb)。同一种怪的大号变色版(比如 Boss)不用另做场景
 ##   drop_table       可选: 掉落表的 id(data/drops.json 里 monsters 的 id); 不写 = 不掉东西
-##   exp_table        可选: 经验表的 id(data/character.json 里 monsters 的 id); 不写 = 不给经验
+##   exp              可选: 1 级时的经验(>= 0 的整数), 不写是 0 = 不给经验。每高一级涨几成(character.json 的 monster_exp_per_level)、
+##                    按和人物的等级差打折(exp.gap)是全游戏的规则, 见 CharacterDB.monster_exp
 ##
 ## 哪个地牢刷哪种怪不在这里: 在地牢自己的配置里(data/world.json 的 monsters / boss / boss_minions, 见 WorldDB)。
 ## 生成怪物用 spawn(id); 不要直接实例化场景, 场景里只有画面, 没有数值。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp_table"]
-## attack 里可以写的字段(怪物的攻击只有一段判定, 技能用的多段 / 特效那些不开放)
-const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "armor"]
-## 场景里要有的动画: 站 / 走, 受击 / 死亡 / 倒地 / 起身(Entity 进对应的状态时播); 攻击用的动画看 attack.anim
+const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "attack", "skills",
+	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp"]
+## 一招(普攻 / 技能)共有的字段
+const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "fx", "hits"]
+## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
+const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
+## 技能里可以写的字段
+const SKILL_KEYS := ["name", "cooldown", "range", "weight"] + MOVE_KEYS
+## 单段简写的键(写了 hits 就不能再写它们)
+const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
+## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段。怪物的招没有召唤物(见 MonsterDef.Skill)
+const HIT_KINDS := ["melee", "shot", "field"]
+## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
+const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff"]
+const SHOT_KEYS := ["speed", "range", "pierce"]
+const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
+## 减益(debuff)里可以写的字段 / fx 里可以写的字段
+const DEBUFF_KEYS := ["name", "time", "stats"]
+const FX_KEYS := ["color", "size"]
+## 技能不写 cooldown 时的值
+const DEFAULT_SKILL_COOLDOWN := 5.0
+## 飞行物 / 持续区域不写 speed / range / interval / radius 时的值
+const DEFAULT_SHOT_SPEED := 300.0
+const DEFAULT_SHOT_RANGE := 300.0
+const DEFAULT_FIELD_INTERVAL := 0.5
+const DEFAULT_FIELD_RADIUS := Vector2(80.0, 32.0)
+## 场景里要有的动画: 站 / 走, 受击 / 死亡 / 倒地 / 起身(Entity 进对应的状态时播); 攻击用的动画看每一招的 anim
 const IDLE_ANIM := "idle"
 const MOVE_ANIM := "move"
 const HURT_ANIMS := ["hurt", "dead", "down", "get_up"]
@@ -65,9 +115,9 @@ static func ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	# 掉落表 / 经验表的 id 要对着那两份配置校验
+	# 掉落表的 id 要对着掉落配置校验; 减益的属性键用道具的属性表
 	DropDB.ensure_loaded()
-	CharacterDB.ensure_loaded()
+	ItemDB.ensure_loaded()
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
@@ -142,6 +192,9 @@ static func _size(v, where: String, fallback: Vector2) -> Vector2:
 static func _is_positive(v) -> bool:
 	return not (v is bool) and (v is int or v is float) and is_finite(float(v)) and float(v) > 0.0
 
+static func _is_number(v) -> bool:
+	return not (v is bool) and (v is int or v is float) and is_finite(float(v))
+
 ## "#rrggbb" -> Color; 写的不像颜色就记一条错误并返回 fallback
 static func _color(v, where: String, fallback: Color) -> Color:
 	if v is String and Color.html_is_valid(v):
@@ -191,13 +244,21 @@ static func _parse_monster(raw: Dictionary) -> void:
 		def.cost = 1
 	def.hp_bars = _whole(raw.get("hp_bars", 1), "%s 的 hp_bars" % where, 1, 1)
 	def.move_speed = _number(raw.get("move_speed", 0.0), "%s 的 move_speed" % where, 0.0, 0.0)
+	def.defense = _number(raw.get("def", 0.0), "%s 的 def(物理防御)" % where, 0.0, 0.0)
+	def.magic_defense = _number(raw.get("mdef", 0.0), "%s 的 mdef(魔法防御)" % where, 0.0, 0.0)
 	def.super_armor = _flag(raw.get("armor", false), "%s 的 armor" % where)
 	def.footprint = _size(raw.get("footprint", [DEFAULT_FOOTPRINT.x, DEFAULT_FOOTPRINT.y]), "%s 的 footprint" % where, DEFAULT_FOOTPRINT)
-	if raw.has("attack"):
-		def.attack = _parse_attack(raw["attack"], where)
+	# 攻击距离先读: 技能不写 range 时的默认值要用它
 	def.attack_range = _number(raw.get("attack_range", def.attack_range), "%s 的 attack_range" % where, 0.0, def.attack_range)
+	if raw.has("attack"):
+		if raw["attack"] is Dictionary:
+			def.attack = _parse_move(raw["attack"], "%s 的 attack" % where, ATTACK_KEYS, def.attack_range)
+		else:
+			_fail("%s 的 attack 不是一个对象: '%s'" % [where, str(raw["attack"])])
+	def.skills = _parse_skills(raw.get("skills", null), where, def.attack_range)
 	def.aggro_range = _number(raw.get("aggro_range", def.aggro_range), "%s 的 aggro_range" % where, 0.0, def.aggro_range)
 	def.attack_cooldown = _number(raw.get("attack_cooldown", def.attack_cooldown), "%s 的 attack_cooldown" % where, 0.0, def.attack_cooldown)
+	def.keep_distance = _number(raw.get("keep_distance", 0.0), "%s 的 keep_distance" % where, 0.0, 0.0)
 	def.crit = _number(raw.get("crit", 0.0), "%s 的 crit(暴击率)" % where, 0.0, 0.0)
 	def.accuracy = _number(raw.get("hit", 0.0), "%s 的 hit(命中率)" % where, 0.0, 0.0)
 	def.evasion = _number(raw.get("evasion", 0.0), "%s 的 evasion(回避率)" % where, 0.0, 0.0)
@@ -209,54 +270,302 @@ static func _parse_monster(raw: Dictionary) -> void:
 	def.drop_table = str(raw.get("drop_table", ""))
 	if def.drop_table != "" and not DropDB.has_table(def.drop_table):
 		_fail("%s: 没有掉落表 '%s'" % [where, def.drop_table])
-	def.exp_table = str(raw.get("exp_table", ""))
-	if def.exp_table != "" and not CharacterDB.has_monster(def.exp_table):
-		_fail("%s: 没有经验表 '%s'" % [where, def.exp_table])
+	def.exp = _whole(raw.get("exp", 0), "%s 的 exp(1 级时的经验)" % where, 0, 0)
 	_check_scene(def)
 	_monsters[def.id] = def
 
-## 怪物的攻击(只有一段判定)。写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
-static func _parse_attack(v, where: String) -> AttackDef:
-	var label := "%s 的 attack" % where
+# ---------------------------------------------------------------- 一招: 动作 + 判定段
+## 怪物的一招(普攻 attack / 技能 skills[i]): anim / duration / lunge / armor / magic / fx 和判定段(hits)。
+## keys 是这一招里能写的字段(普攻的 ATTACK_KEYS 带单段的简写, 技能的 SKILL_KEYS 不带)。
+## 普攻不写 hits 时按单段的简写读(active_from / active_to / box / damage ...); 技能必须写 hits。
+## 返回第一段(带着动画 / 时长, 后面几段在 segments 里, 每一段都带着 anim / duration / lunge / armor / magic / fx);
+## 一段判定都没读出来返回 null(这一招不算, 错误已经记下了)。
+## checked = true 时这一招的字段已经查过了(技能在 _parse_skills 里查), 不再查一遍
+static func _parse_move(v, label: String, keys: Array, attack_range: float, checked := false) -> AttackDef:
 	if not (v is Dictionary):
 		_fail("%s 不是一个对象: '%s'" % [label, str(v)])
 		return null
-	_check_keys(v, ATTACK_KEYS, label)
+	var e: Dictionary = v
+	if not checked:
+		_check_keys(e, keys, label)
 	# 默认值都取 AttackDef 自己的, 不在这里另抄一份
-	var a := AttackDef.new()
-	a.anim = str(v.get("anim", DEFAULT_ATTACK_ANIM))
-	a.duration = _number(v.get("duration", a.duration), "%s 的 duration" % label, -INF, a.duration)
-	_positive(a.duration, "%s 的 duration" % label)
-	if a.duration <= 0.0:
-		a.duration = 0.4
-	a.active_from = _number(v.get("active_from", a.active_from), "%s 的 active_from" % label, 0.0, a.active_from)
-	a.active_to = _number(v.get("active_to", a.active_to), "%s 的 active_to" % label, 0.0, a.active_to)
-	if a.active_to <= a.active_from:
-		_fail("%s: active_to 要大于 active_from(判定的起止时间)" % label)
-		a.active_to = a.active_from
-	elif a.active_to > a.duration:
-		# 动作播完攻击就结束了, 判定不能比动作还长
-		_fail("%s: active_to(%.2f) 超过了动作的时长 duration(%.2f)" % [label, a.active_to, a.duration])
-		a.active_to = a.duration
-	var b = v.get("box", [])
-	var box_ok: bool = b is Array and b.size() == 4
-	if box_ok:
-		for k in 4:
-			box_ok = box_ok and not (b[k] is bool) and (b[k] is int or b[k] is float) and is_finite(float(b[k]))
-	if not box_ok:
-		# 判定框必须写: 默认的那个人物挥砍的大框套在怪物身上多半不对
-		_fail("%s 的 box 要是 [向前距离, 离地高度, 向前长度, 高度] 四个数: '%s'" % [label, str(b)])
-	elif float(b[2]) <= 0.0 or float(b[3]) <= 0.0:
-		_fail("%s 的 box: 向前长度和高度要 > 0: %s" % [label, str(b)])
+	var move := AttackDef.new()
+	move.anim = str(e.get("anim", DEFAULT_ATTACK_ANIM))
+	move.duration = _number(e.get("duration", move.duration), "%s 的 duration" % label, -INF, move.duration)
+	_positive(move.duration, "%s 的 duration" % label)
+	if move.duration <= 0.0:
+		move.duration = 0.4
+	move.lunge = _number(e.get("lunge", 0.0), "%s 的 lunge" % label, 0.0, 0.0)
+	move.super_armor = _flag(e.get("armor", false), "%s 的 armor" % label)
+	move.magic = _flag(e.get("magic", false), "%s 的 magic" % label)
+	var fx = e.get("fx", null)
+	if fx != null:
+		if not (fx is Dictionary):
+			_fail("%s 的 fx 不是一个对象: '%s'" % [label, str(fx)])
+		else:
+			_check_keys(fx, FX_KEYS, "%s 的 fx" % label)
+			move.fx_color = _color(fx.get("color", "#ffffff"), "%s 的 fx.color" % label, AttackDef.new().fx_color)
+			move.fx_size = _number(fx.get("size", 1.0), "%s 的 fx.size" % label, -INF, 1.0)
+			_positive(move.fx_size, "%s 的 fx.size" % label)
+			if move.fx_size <= 0.0:
+				move.fx_size = 1.0
+	var hits: Array = []
+	var raw_hits = e.get("hits", null)
+	if raw_hits == null:
+		if not keys.has("active_from"):
+			_fail("%s: 技能的判定段要写在 hits 里(写法同 skills.json 的 hits)" % label)
+		else:
+			hits.append(_single_hit(e, label, move.duration))
 	else:
-		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
-	a.damage = _whole(v.get("damage", a.damage), "%s 的 damage" % label, 0, a.damage)
-	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge"]:
-		a.set(key, _number(v.get(key, a.get(key)), "%s 的 %s" % [label, key], 0.0, float(a.get(key))))
-	a.super_armor = _flag(v.get("armor", false), "%s 的 armor" % label)
+		for key in SINGLE_HIT_KEYS:
+			if e.has(key) and keys.has(key):
+				_fail("%s: 写了 hits(多段判定)就不能再写单段的 %s, 判定段的数值写在 hits 的每一段里" % [label, key])
+		if not (raw_hits is Array):
+			_fail("%s 的 hits 不是一个数组: '%s'" % [label, str(raw_hits)])
+		elif (raw_hits as Array).is_empty():
+			_fail("%s 的 hits 里一段判定都没有" % label)
+		else:
+			var last_to := 0.0
+			for i in (raw_hits as Array).size():
+				var hit := _parse_hit(raw_hits[i], "%s 的 hits[%d]" % [label, i], move.duration, last_to)
+				if not hit.is_empty():
+					hits.append(hit)
+					last_to = float(hit["to"])
+	if hits.is_empty():
+		return null
+	var first: AttackDef = null
+	for hit in hits:
+		var seg := _segment(hit, move)
+		if first == null:
+			first = seg
+		else:
+			first.segments.append(seg)
+	return first
+
+## 普攻不写 hits 时的那一段: active_from / active_to / box / damage ... 换成一段近身判定的写法(键名同 hits 里的)。
+## 写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
+static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictionary:
+	# 默认值都取 AttackDef 自己的
+	var d := AttackDef.new()
+	var from := _number(e.get("active_from", d.active_from), "%s 的 active_from" % label, 0.0, d.active_from)
+	var to := _number(e.get("active_to", d.active_to), "%s 的 active_to" % label, 0.0, d.active_to)
+	var hit := {
+		"kind": AttackDef.Kind.MELEE, "from": from, "to": to,
+		# 判定框必须写: 默认的那个人物挥砍的大框套在怪物身上多半不对
+		"box": _parse_box(e.get("box", null), "%s 的 box" % label),
+		"damage": _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage),
+	}
+	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
+		hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
+	_check_window(hit, "%s 的 active_to" % label, "active_from", duration)
+	return hit
+
+## hits 里的判定段。写坏了的值换成能用的; 整段都不是一个对象 / 是召唤物的是空字典(跳过这一段)。
+## last_to = 上一段占到什么时候(近身判定占着 from ~ to, 别的只占 from 那一瞬间), 和它在时间上重叠了报错
+static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dictionary:
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象: %s" % [label, str(v)])
+		return {}
+	var e: Dictionary = v
+	var kind := HIT_KINDS.find(str(e.get("kind", "melee")))
+	if kind < 0:
+		if str(e.get("kind")) == "summon":
+			_fail("%s: 怪物的招里不能放召唤物(kind = summon): 召唤物是替人物打的(Summon), 怪物召小弟以后再做" % label)
+		else:
+			_fail("%s 的 kind 只能是 %s(不写是 melee): '%s'" % [label, str(HIT_KINDS), str(e.get("kind"))])
+		return {}
+	var extra: Array = [] if kind == AttackDef.Kind.MELEE else [SHOT_KEYS, FIELD_KEYS][kind - 1]   # melee 没有多出来的字段
+	_check_keys(e, HIT_COMMON_KEYS + extra, label)
+	var from := _number(e.get("from", 0.0), "%s 的 from" % label, 0.0, 0.0)
+	var to := from
+	if kind == AttackDef.Kind.MELEE:
+		to = _number(e.get("to", 0.0), "%s 的 to" % label, 0.0, 0.0)
+	var hit := {"kind": kind as AttackDef.Kind, "from": from, "to": to}
+	if kind == AttackDef.Kind.MELEE:
+		_check_window(hit, "%s 的 to" % label, "from", duration)
+	elif from > duration:
+		# 放出去的东西在 from 那一刻才放: 动作都播完了它还没轮到
+		_fail("%s: from(%.2f) 超过了动作的时长 duration(%.2f), 这一段永远放不出来" % [label, from, duration])
+		hit["from"] = duration
+		hit["to"] = duration
+	if from < last_to:
+		_fail("%s: 和上一段判定在时间上重叠了(上一段到 %.2f 才结束)" % [label, last_to])
+	match kind:
+		AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
+			hit["box"] = _parse_box(e.get("box", null), "%s 的 box" % label)
+		AttackDef.Kind.FIELD:
+			_parse_field(e, hit, label)
+	var d := AttackDef.new()
+	hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
+	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
+		hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
+	if kind == AttackDef.Kind.SHOT:
+		var speed := _number(e.get("speed", 0.0), "%s 的 speed" % label, 0.0, 0.0)
+		_positive(speed, "%s 的 speed" % label)
+		hit["speed"] = speed if speed > 0.0 else DEFAULT_SHOT_SPEED
+		var reach := _number(e.get("range", 0.0), "%s 的 range" % label, 0.0, 0.0)
+		_positive(reach, "%s 的 range" % label)
+		hit["range"] = reach if reach > 0.0 else DEFAULT_SHOT_RANGE
+		hit["pierce"] = e.get("pierce", true)
+		if not (hit["pierce"] is bool):
+			_fail("%s 的 pierce 只能是 true / false: '%s'" % [label, str(hit["pierce"])])
+			hit["pierce"] = true
+	var debuff := _parse_debuff(e.get("debuff", null), label)
+	if not debuff.is_empty():
+		hit["debuff"] = debuff
+	return hit
+
+## 近身判定的窗口(写法的坑): to 要大于 from; 动作播完这一招就结束了, to 不能比动作还长。
+## where_to / where_from 是报错时这两个键的名字(普攻的单段简写叫 active_to / active_from, hits 里叫 to / from)
+static func _check_window(hit: Dictionary, where_to: String, where_from: String, duration: float) -> void:
+	var to := float(hit["to"])
+	if to <= float(hit["from"]):
+		_fail("%s 要大于 %s(判定的起止时间)" % [where_to, where_from])
+		hit["to"] = hit["from"]
+	elif to > duration:
+		_fail("%s(%.2f) 超过了动作的时长 duration(%.2f)" % [where_to, to, duration])
+		hit["to"] = duration
+
+## 判定框 [向前距离, 离地高度, 向前长度, 高度]: 必须写, 后两个 > 0。写错了报出来, 换成 AttackDef 的默认值
+static func _parse_box(v, where: String) -> Rect2:
+	var b = v
+	var ok: bool = b is Array and (b as Array).size() == 4
+	if ok:
+		for k in 4:
+			ok = ok and _is_number(b[k])
+	if not ok:
+		_fail("%s 要是 [向前距离, 离地高度, 向前长度, 高度] 四个数: '%s'" % [where, str(b)])
+		return AttackDef.new().box
+	if float(b[2]) <= 0.0 or float(b[3]) <= 0.0:
+		_fail("%s: 向前长度和高度要 > 0: %s" % [where, str(b)])
+		return AttackDef.new().box
+	return Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
+
+## 持续区域那一段(field)自己的字段: time / interval / radius / reach / follow。写坏了的换成能用的
+static func _parse_field(e: Dictionary, hit: Dictionary, label: String) -> void:
+	var time := _number(e.get("time", 0.0), "%s 的 time" % label, -INF, 0.0)
+	_positive(time, "%s 的 time" % label)
+	hit["time"] = time if time > 0.0 else 1.0
+	var interval := _number(e.get("interval", DEFAULT_FIELD_INTERVAL), "%s 的 interval" % label, -INF, DEFAULT_FIELD_INTERVAL)
+	_positive(interval, "%s 的 interval" % label)
+	hit["interval"] = interval if interval > 0.0 else DEFAULT_FIELD_INTERVAL
+	hit["radius"] = _size(e.get("radius", [DEFAULT_FIELD_RADIUS.x, DEFAULT_FIELD_RADIUS.y]), "%s 的 radius" % label, DEFAULT_FIELD_RADIUS)
+	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0, 0.0)
+	hit["reach"] = reach if reach > 0.0 else 0.0
+	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
+
+## 打中了给目标上的减益(判定段的 debuff): {name, time: 秒, stats: {属性: 数值}}。
+## 没写、或者名字 / 属性没读出来的是空字典(时间写坏了换成能用的 1 秒)
+static func _parse_debuff(v, label: String) -> Dictionary:
+	if v == null:
+		return {}
+	var where := "%s 的 debuff" % label
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象: '%s'" % [where, str(v)])
+		return {}
+	_check_keys(v, DEBUFF_KEYS, where)
+	var name := str(v.get("name", ""))
+	if name == "":
+		_fail("%s: 减益要有 name(英文名, 显示在目标头顶)" % where)
+	var raw = v.get("stats", {})
+	if not (raw is Dictionary):
+		_fail("%s 的 stats 不是一个对象: '%s'" % [where, str(raw)])
+		raw = {}
+	var stats := {}
+	for k in raw:
+		var key := str(k)
+		if not ItemDB.STAT_INFO.has(key):
+			_fail("%s 的 stats 里有不认识的属性 '%s'(可以用的是 %s)" % [where, key, str(ItemDB.STAT_INFO.keys())])
+		elif _is_number(raw[k]):
+			stats[key] = float(raw[k])
+		else:
+			_fail("%s 的 stats.%s 要是一个数: '%s'" % [where, key, str(raw[k])])
+	if name == "" or stats.is_empty():
+		return {}
+	var time := _number(v.get("time", 0.0), "%s 的 time" % where, -INF, 0.0)
+	_positive(time, "%s 的 time" % where)
+	return {"name": name, "time": time if time > 0.0 else 1.0, "stats": stats}
+
+## 一段判定(上面读出来的字典)拼成 AttackDef: 动作的那些字段(anim / duration / lunge / armor / magic / fx)每一份都带着,
+## Entity 出招的时候当前是哪一段就用哪一段的
+static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
+	var a := AttackDef.new()
+	a.anim = move.anim
+	a.duration = move.duration
+	a.lunge = move.lunge
+	a.super_armor = move.super_armor
+	a.magic = move.magic
+	a.fx_color = move.fx_color
+	a.fx_size = move.fx_size
+	a.kind = hit["kind"] as AttackDef.Kind
+	a.active_from = float(hit["from"])
+	a.active_to = float(hit["to"])
+	match a.kind:
+		AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
+			a.box = hit["box"]
+		AttackDef.Kind.FIELD:
+			a.field_time = float(hit["time"])
+			a.interval = float(hit["interval"])
+			a.radius = hit["radius"]
+			a.reach = float(hit["reach"])
+			a.follow = bool(hit["follow"])
+	if a.kind == AttackDef.Kind.SHOT:
+		a.shot_speed = float(hit["speed"])
+		a.range = float(hit["range"])
+		a.pierce = bool(hit["pierce"])
+	a.damage = int(hit["damage"])
+	a.knockback = float(hit["knockback"])
+	a.launch = float(hit["launch"])
+	a.down = float(hit["down"])
+	a.hitstop = float(hit["hitstop"])
+	a.stun = float(hit["stun"])
+	if hit.has("debuff"):
+		a.debuff = hit["debuff"]
 	return a
 
-## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move、受击 / 死亡 / 倒地 / 起身 和攻击用的动画。
+# ---------------------------------------------------------------- 技能
+## 怪物的技能(skills): 每个一份字典, 见文件头。不是对象 / 没有判定段的技能不收(错误已经记下了)
+static func _parse_skills(v, where: String, attack_range: float) -> Array[MonsterDef.Skill]:
+	var result: Array[MonsterDef.Skill] = []
+	if v == null:
+		return result
+	if not (v is Array):
+		_fail("%s 的 skills 不是一个数组: '%s'" % [where, str(v)])
+		return result
+	for i in (v as Array).size():
+		var label := "%s 的 skills[%d]" % [where, i]
+		if not (v[i] is Dictionary):
+			_fail("%s 不是一个对象: %s" % [label, str(v[i])])
+			continue
+		var e: Dictionary = v[i]
+		_check_keys(e, SKILL_KEYS, label)
+		var s := MonsterDef.Skill.new()
+		s.display_name = str(e.get("name", ""))
+		s.cooldown = _number(e.get("cooldown", DEFAULT_SKILL_COOLDOWN), "%s 的 cooldown" % label, 0.0, DEFAULT_SKILL_COOLDOWN)
+		s.range = _parse_range(e.get("range", null), label, attack_range)
+		s.weight = _number(e.get("weight", 1.0), "%s 的 weight" % label, -INF, 1.0)
+		_positive(s.weight, "%s 的 weight" % label)
+		if s.weight <= 0.0:
+			s.weight = 1.0
+		s.attack = _parse_move(e, label, SKILL_KEYS, attack_range, true)
+		if s.attack != null:
+			result.append(s)
+	return result
+
+## 技能的使用距离 [最近, 最远]: 两个都是 >= 0 的数、最近 < 最远。不写、写坏了的是 [0, attack_range](贴身才会用)
+static func _parse_range(v, label: String, attack_range: float) -> Vector2:
+	if v == null:
+		return Vector2(0.0, attack_range)
+	var r = v
+	var ok: bool = r is Array and (r as Array).size() == 2
+	if ok:
+		ok = _is_number(r[0]) and _is_number(r[1]) and float(r[0]) >= 0.0 and float(r[0]) < float(r[1])
+	if not ok:
+		_fail("%s 的 range 要是 [最近, 最远] 两个数(0 <= 最近 < 最远): '%s'" % [label, str(v)])
+		return Vector2(0.0, attack_range)
+	return Vector2(float(r[0]), float(r[1]))
+
+## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move、受击 / 死亡 / 倒地 / 起身 和每一招用的动画。
 ## 读一次场景而已: 实例化一个看一眼就释放, 不加进场景树
 static func _check_scene(def: MonsterDef) -> void:
 	if not ResourceLoader.exists(def.scene):
@@ -274,7 +583,14 @@ static func _check_scene(def: MonsterDef) -> void:
 	else:
 		var anim := node.get_node_or_null("Visual/Anim") as AnimatedSprite2D
 		if anim != null and anim.sprite_frames != null:
-			for animation in [IDLE_ANIM, MOVE_ANIM] + HURT_ANIMS + [def.attack.anim if def.attack != null else DEFAULT_ATTACK_ANIM]:
+			var wanted: Array = [IDLE_ANIM, MOVE_ANIM] + HURT_ANIMS
+			if def.attack != null:
+				wanted.append(def.attack.anim)
+			else:
+				wanted.append(DEFAULT_ATTACK_ANIM)
+			for s in def.skills:
+				wanted.append(s.attack.anim)
+			for animation in wanted:
 				if not anim.sprite_frames.has_animation(animation):
 					_fail("怪物 '%s': 场景 %s 里没有 '%s' 这个动画" % [def.id, def.scene, animation])
 	node.free()

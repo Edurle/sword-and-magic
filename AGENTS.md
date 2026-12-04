@@ -9,7 +9,7 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 
 - `data/*.json` 里现有的条目和占位美术都是为了验证功能放的**测试数据**，不是正式内容：不要花时间去起名、写描述、调平衡或扩充数量。
 - 为了验证功能对不对，可以加测试用的物品 / 技能 / 怪物，够用就行。现有的条目被测试和截图脚本按 id 引用（如 `swift_boots`、`basic_mastery`、`ogre_boss`、`falcon_ring`、`mirage_slime`、`flying_blade`、`searing_ground`、`phantom_double`、`shadow_clone`），不要随手改名或删除。
-- 加一种测试怪物只要在怪物表 `data/monsters.json` 里加一行；画面可以复用 `slime.tscn` / `ogre.tscn`（不写 `scene` 时用 `res://scenes/<id>.tscn`），数值都写在表里，场景只有画面。它在哪个地牢出现，改 `world.json` 里那个地牢的 `monsters` / `elites` / `boss`。掉落 / 经验在 `drops.json` / `character.json` 里加表，再用 `drop_table` / `exp_table` 指过去（不配就不掉东西、不给经验）。生成怪物走 `MonsterDB.spawn(id)`，不要直接实例化场景。**刷几只不用配**：怪物表里的 `cost`（怪物值）决定一种怪占房间多少怪物值，房间按自己的怪物值（100 × 单元数）循环随机取怪，直到放不下。
+- 加一种测试怪物只要在怪物表 `data/monsters.json` 里加一行；画面可以复用 `slime.tscn` / `ogre.tscn`（不写 `scene` 时用 `res://scenes/<id>.tscn`），数值都写在表里，场景只有画面。它在哪个地牢出现，改 `world.json` 里那个地牢的 `monsters` / `elites` / `boss`。掉落在 `drops.json` 里加表，再用 `drop_table` 指过去（不配就不掉东西）；经验直接写 `exp`（不写 0 = 不给经验）。普攻可以写多段、技能（冷却 / 距离 / 权重）、魔法型、防御、远程怪都在这一行里，格式见 `MonsterDB` 的文件头。生成怪物走 `MonsterDB.spawn(id)`，不要直接实例化场景。**刷几只不用配**：怪物表里的 `cost`（怪物值）决定一种怪占房间多少怪物值，房间按自己的怪物值（100 × 单元数）循环随机取怪，直到放不下。
 - 画面都是临时的：角色和怪物以后要接入 **Spine 骨骼动画**，场景物品、背景、UI 等以后要换成**图片**。所以现在不要打磨程序画出来的占位画面（`arena.gd` / `prop.gd` 的 `_draw`、`UiKit` 的面板）。碰撞和规则不要依赖画面是怎么画的——包围盒走 `BoundsProvider` 就是为了换成 Spine 时不用动规则——但也不用提前做接入。
 
 ## 命令
@@ -23,10 +23,10 @@ godot --path .
 # 全部测试（自研测试，没有 GUT / gdUnit；约 15 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 111 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的，54 ~ 54e 是选人界面；
+# 截图（需要显示环境）：按编号输出 117 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的，54 ~ 54e 是选人界面；
 # 全跑一遍的耗时看显示环境：以前要十来分钟，2026-12-04 这台机器上只用了半分钟——窗口被遮挡时不受垂直同步的限制、帧跑得飞快；后台跑）；
 # 后加的跟在编号相近的那张后面：11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n /
-# 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
+# 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -41,7 +41,7 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04，任务 22 之后）：1418 checks, 0 failures（Godot 4.7.2）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
+基线（2026-12-04，任务 23 之后）：1469 checks, 0 failures（Godot 4.7.2）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
 
 ## 目录
 
@@ -81,14 +81,15 @@ godot --headless --path . --import
 - **暴击**：打中了再掷攻方的暴击率（`Entity.crit_chance`：物理伤害看 `crit_rate`、魔法伤害看 `magic_crit_rate`），暴击伤害 = 减完防御的伤害 ×（配置的基数 150% + 攻方的暴击伤害加成）/ 100（`Entity.crit_multiplier`，在目标的 `damage_taken` 里乘）。这一下是不是暴击记在判定框上（`Hitbox.is_crit(target)`），听 `hit_landed` / `hit_taken` 的人自己查。飘字：暴击的数字更大更橙（怪打人物是更亮的红）、上面一行 `CRITICAL`。
 - **攻击速度 / 施放速度**：普攻和没写 `speed` 的技能跟**攻击速度**，写了 `"speed": "cast"` 的技能（读条 / 法术类）跟**施放速度**。规则是同一套：动作的时长、判定的起止都除以速度，前冲速度乘速度（冲的距离不变），`AttackDef.speed` 记着它、动画按它播（`Entity._enter_state`）。普攻在 `Player._timed` 里算，技能在 `Player._cast_skill` 里按技能跟的那个速度拼（`SkillDB.attack` 的 `speed`）。冷却、硬直、击退不受速度影响。
 
-**技能放出去的东西（DNF 的飞行道具 / 阵 / 召唤兽）**：技能判定段的 `kind`——不写是挂在人物身上的近身判定（`melee`），`shot` 飞行物 / `field` 持续区域 / `summon` 召唤物到了时刻（`from`）由 `Entity._tick_attack` 交给 `Player._release` 放出去，人物身上不开判定框；施放、耗蓝、冷却、指令、强制取消、霸体都和别的技能一样（它们只是 `type: "attack"` 技能里的一种判定段）。
+**技能放出去的东西（DNF 的飞行道具 / 阵 / 召唤兽）**：技能判定段的 `kind`——不写是挂在人物身上的近身判定（`melee`），`shot` 飞行物 / `field` 持续区域 / `summon` 召唤物到了时刻（`from`）由 `Entity._tick_attack` 交给 `_release` 放出去（飞行物 / 区域在基类 `Entity._release`，人物和怪物共用；召唤物只有人物的 `Player._release` 放），人身上不开判定框；施放、耗蓝、冷却、指令、强制取消、霸体都和别的技能一样（它们只是 `type: "attack"` 技能里的一种判定段）。
 
 - 飞行物 `Projectile`：朝施放者的朝向直线飞（`speed` 像素 / 秒），格 = 起飞时施放者的那一格，每个目标只结算一次（Miss 了也算），`pierce`（不写 true）= 穿过去、false = 第一次命中之后就没；飞满 `range` 像素或脚底出了地面就没。在空中放出来的飞在空中（离地高度 = 起飞时施放者的，画面也画在那么高），能越过矮的怪、够得着高的。
 - 持续区域 `Field`：在人物前面 `reach` 像素开一个地面上的椭圆（`radius` 横向 / 纵深半径），**开出来先结算一次，之后每隔 `interval` 秒一下**（最后那一帧不再结算），持续 `time` 秒；每一下是一个只结算一次的新判定框，脚底在椭圆里的都算、**不看格**；`follow` = 中心跟着施放者走。伤害是每一下的，`knockback` / `hitstop` / `stun` 照常读（一般配成 0，让怪站着挨烧）。
-- 两种都是 `Hazard`（`BattleSpace.hazards` 登记表），挂在房间里面、换房间跟着旧房间一起没了；判定框挂在它们自己身上（`Hitbox.carrier`）但**攻击者还是施放者**（伤害 / 命中 / 暴击 / 等级压制 / 特殊能力条都按人物算），打中了**不让人物顿帧**（他不在跟前）。结算排在实体之后（`BattleSpace._resolve_hits`）。飞行物挂在房间的 `World` 里（和实体一起按纵深排序），持续区域挂在 `Arena` 下面（画在地面的上面、实体和障碍的下面）。调试绘制（F1）画出它们的判定框和椭圆。
+- 两种都是 `Hazard`（`BattleSpace.hazards` 登记表），挂在房间里面、换房间跟着旧房间一起没了；判定框挂在它们自己身上（`Hitbox.carrier`）但**攻击者还是施放者**（伤害 / 命中 / 暴击 / 等级压制 / 特殊能力条都按人物算），打中了**不让人物顿帧**（他不在跟前）。结算排在实体之后（`BattleSpace._resolve_hits`）。飞行物挂在房间的 `World` 里（和实体一起按纵深排序），持续区域挂在 `Arena` 下面（画在地面的上面、实体和障碍的下面）。**放出它的实体离开场景树时它们跟着没了**（`Entity._exit_tree` → `Hazard.vanish`：怪死了 1.3 秒后释放，它留下的区域 / 还在飞的飞行物到那时候为止——判定按攻击者算，攻击者释放了就没法结算）。调试绘制（F1）画出它们的判定框和椭圆。
 - 召唤物 `Summon`（继承 `Monster`）：怪物表里 `ally: true` 的那一种（不刷在地牢里，场景的根节点带 `Summon` 脚本），`Summon.call_` 召出来站在人物这边（`team` = 人物）；AI 和怪是同一份（`Monster._tick_behavior`），只是找最近的怪、没有目标就跟着人物走。**照抄召出来那一下的人物的攻击力 / 暴击率 / 暴击伤害 / 命中率 / 等级**（DNF 的召唤兽继承召唤师属性），之后人物变强不回头改它；打怪吃和人物一样的等级压制，打中 / 打死**不涨人物的特殊能力条**，打死怪的经验和掉落照常给人物。自己有生命（怪物表的 `hp` × 技能的 `hp` 倍率）、会被怪打中、会死，死了 / 到时间都不留东西，头顶不挂信息。存在 `time` 秒，同一个技能同时最多 `max` 只（超了最早的消失），人物死了跟着消失，换房间 / 换街区跟着人物过去（`Player._gather_summons`：人物被挪进新的 World 时约到那一帧的末尾带过去——旧房间到帧末就释放，等召唤物自己的下一帧就来不及了），换地点则跟着旧地点一起没了。记在 `Player._summons`，`summons_of(技能 id)` 查还活着的。
-- **减益**（DNF 的减速 / 减防类）：判定段上的 `debuff`（`name` / `time` / `stats`，属性键和增益是同一套 `ItemDB.STAT_INFO`，一般是负数），打中了才上（Miss 不上；霸体的照样上），目标死了 / 起身无敌的上不了。规则在 `Entity.apply_debuff`：同名的算一种、**不叠加**——再上一次剩下的时间取长的、属性换成新的；不同名的各走各的钟。怪和人物一个算法：并进 `_refresh_stats`（`debuff_stats()`），到时间回去，死了 / 重生清掉。目标头顶飘减益的名字（`BattleSpace.debuff_applied` → `main.gd`）。现在只有怪挨得到减益；持续伤害 / 眩晕 / 异常抗性以后再做（任务 25）。
+- **减益**（DNF 的减速 / 减防类）：判定段上的 `debuff`（`name` / `time` / `stats`，属性键和增益是同一套 `ItemDB.STAT_INFO`，一般是负数），打中了才上（Miss 不上；霸体的照样上），目标死了 / 起身无敌的上不了。规则在 `Entity.apply_debuff`：同名的算一种、**不叠加**——再上一次剩下的时间取长的、属性换成新的；不同名的各走各的钟。怪和人物一个算法：并进 `_refresh_stats`（`debuff_stats()`），到时间回去，死了 / 重生清掉。目标头顶飘减益的名字（`BattleSpace.debuff_applied` → `main.gd`）。人物的技能给怪上、怪物的技能给人物上（任务 23）；持续伤害 / 眩晕 / 异常抗性以后再做（任务 25）。
 - **空中技能**（和 DNF 一样逐个技能配，`skills.json` 的 `air`）：不写 = 只能在地面上放（和原来一样）；`hover`（滞空）= 空中能放、动作播完之前**停在空中**（`Entity._tick_vertical` 里 `vz` 归零），播完接着落，挨了一下（进受击状态）也照常掉；`land`（落地）= 空中能放、一放就以很快的速度落地（`AttackDef.LAND_SPEED`），落地之后动作接着播完；`cast`（施放）= 空中能放、照常跟着跳跃的弧线；`only` = 只能在空中放，地面上不放（不扣蓝、不进冷却）。增益技能的施放动作也吃 hover / land。规则在 `Player._cast_skill` / `Entity.start_attack`，提示框多一行（`SkillDB.air_line`）。
+- **怪物的招**（DNF 的怪物普攻和技能，任务 23）：普攻和技能是同一种数据——一招 = 动作（`anim` / `duration` / `lunge` / `armor` / `magic` / `fx`）+ 若干判定段（`AttackDef` + `segments`，写法同 `skills.json` 的 `hits`：近身 / `shot` / `field` + `debuff`，数值是普通的数），怪物表里普攻保留单段的简写、多段写 `hits`，技能（`skills`）多了 `cooldown` / `range` / `weight` / `name`。出招在 `Monster._pick_move`：和目标**同格**时，先看两次出手之间的间隔（`attack_cooldown`，普攻和技能都算），再在"冷却好了、横向距离合适"的招里**按权重抽**一个（普攻权重 1、距离 0 ~ `attack_range`；技能各记各的冷却 `_skill_cooldowns`，冷却和间隔都从出招算起、加上动作的时长）；没有普攻只有技能的怪靠技能打架，两个都没有的不出手。出了技能发 `BattleSpace.monster_skill`，头顶飘技能名。远程怪（`keep_distance`）追击时走到那么远就停、被逼到 6 成以内（`KEEP_AWAY`）往后退、退的时候也朝着目标。魔法型（`magic`）的一招按魔法攻击力算、目标按魔法防御力减免；怪物表的 `def` / `mdef` 并进 `_base`（减防的减益对它有用）。地牢按等级 / 难度加强时普攻和每个技能的**每一段**伤害都乘（`Monster.scale_damage`），动作数据是每只怪自己的一份（`AttackDef.copy_all`）。经验写在怪物表（`exp`），`CharacterDB.monster_exp(基础经验, 怪物等级, 人物等级)` 只管规则。
 - 提示框里的数值行（`SkillDB.value_lines`）：飞行物和近身判定一样列伤害；持续区域多出 `Duration` / `Interval` / `Debuff`（名字、属性、持续几秒，括号里是下一级）；召唤物列 `Summons` / `Duration` / `At most`（max > 1 才列），没有伤害和击倒。持续几秒每个值各自看：整秒写整数，带小数的写到小数点后一位（`_pair_secs`）。
 
 **数据层**（`RefCounted` + static，不依赖场景节点）
@@ -137,7 +138,7 @@ godot --headless --path . --import
 | 技能放出飞行物 | `skills.json` 里那个判定段写 `"kind": "shot"` + `speed`（像素 / 秒，要 > 0）/ `range`（最多飞多远，像素）/ `pierce`（不写 true = 穿透，false = 第一次命中之后就没）；判定框 `box` 和伤害照常写；`from` 是放出去的时刻（不能超过 `cast.duration`），这一段只占那一瞬间、不写 `to`。空中放出来的飞在空中（配合技能的 `air`） |
 | 技能放出持续区域 | 那个判定段写 `"kind": "field"` + `time`（持续几秒，按等级线性）/ `interval`（每隔几秒一下，不写 0.5）/ `radius`（`[横向半径, 纵深半径]`，不写 `[80, 32]`）/ `reach`（中心在人物前面多远，不写 0）/ `follow`（跟着人物走，不写 false）；没有 `box`，伤害是每一下的，不看格 |
 | 技能召唤 | 那个判定段写 `"kind": "summon"` + `monster`（怪物表里 `ally: true` 的那一种）/ `time`（存在几秒，按等级线性）/ `max`（同时最多几只，不写 1）/ `hp`（生命是怪物表的几倍，不写 1）；这一段没有伤害和别的判定数值（写了报错） |
-| 召唤物这种怪 | `monsters.json` 里加一行：`"ally": true`，场景的根节点要带 `Summon` 脚本（默认 `res://scenes/<id>.tscn`），不用写 `cost`，不写掉落 / 经验表（它自己死了不留东西）；不能写进地牢的 `monsters` / `elites` / `boss` / `boss_minions`（报错） |
+| 召唤物这种怪 | `monsters.json` 里加一行：`"ally": true`，场景的根节点要带 `Summon` 脚本（默认 `res://scenes/<id>.tscn`），不用写 `cost`，不写掉落表和 `exp`（它自己死了不留东西、不给经验）；不能写进地牢的 `monsters` / `elites` / `boss` / `boss_minions`（报错） |
 | 打中了上减益 | 判定段（近身 / 飞行物 / 持续区域都行）的 `debuff`：`{"name": 英文名(翻译键), "time": 秒(按等级线性), "stats": {属性: 数值(按等级线性)}}`，属性键同增益的 `stats`（`move_speed: -40` = 慢 40%，`atk: -10` = 物理攻击力 -10）。同名的减益不叠加，名字飘在目标头顶、提示框里有 `Debuff` 一行 |
 | 空中技能 | 那个主动技能的 `air`：`"hover"`（停在空中）/ `"land"`（很快落地）/ `"cast"`（照常跟着跳跃）/ `"only"`（只能在空中放）；写错了报错并按不能在空中放算。提示框多一行 |
 | 技能树的行列数 | `SkillDB.TREE_COLS / TREE_ROWS`（代码里，现在 5 × 5）；技能的 `pos` 超出时报错。行数加一行技能窗口就高一行，会压到左上角的说明面板 |
@@ -151,13 +152,20 @@ godot --headless --path . --import
 | 人物的属性 / 经验 / MP 回复 | `data/character.json`：`stats`（基础属性按等级长）、`exp`、`level_up`、`mp_regen`、`divisors` |
 | 特殊能力条 | `character.json` 的 `special`（**不写 = 没有特殊能力**，HUD 不显示那一条）：`name`（英文，翻译键）/ `max` / `color` / `gain`（`hit` / `kill` / `hurt` / `cast` / `per_second` 各一次涨多少，至少一项 > 0）/ `decay`（`after` 秒没涨之后每秒掉 `per_second`，可不写） |
 | 怪物 | `data/monsters.json` 的 `monsters`，画面场景默认 `res://scenes/<id>.tscn`；`cost` 是怪物值（>= 1 的整数，必填） |
-| 怪物霸体 | 那个怪物的 `armor`（一直霸体）/ 它的 `attack` 里的 `armor`（出这一招的时候霸体） |
+| 怪物霸体 | 那个怪物的 `armor`（一直霸体）/ 它的 `attack` 或某个技能里的 `armor`（出这一招的时候霸体） |
+| 怪物的多段普攻 | 那个怪物的 `attack` 里写 `hits`（判定段的数组，写法同技能的 `hits`）；和单段的简写（`active_from` / `active_to` / `box` / `damage` …）二选一 |
+| 怪物的技能 | 那个怪物的 `skills` 里加一份：`hits`（必填）/ `cooldown`（秒，不写 5）/ `range`（`[最近, 最远]`，不写 `[0, attack_range]`）/ `weight`（抽签的权重，不写 1）/ `name`（英文，出招时头顶飘一下，不写不飘）；动作字段同普攻。判定段可以是近身 / `shot` / `field`，可以带 `debuff`（打中了给人物上）；不能放召唤物（报错） |
+| 魔法型的怪 | 那一招（普攻或技能）写 `"magic": true`：伤害按魔法攻击力算、目标按魔法防御力减免（人物的魔法防御从此有用） |
+| 怪物的防御 | 那个怪物的 `def` / `mdef`（不写 0）：受到的物理 / 魔法伤害按它减免，减防的减益加在这上面 |
+| 远程怪 | 那个怪物的 `keep_distance`（走到离目标这么远就停下，6 成以内往后退；不写 0 = 贴身打） |
+| 怪物出招的特效颜色 | 那一招的 `fx: {color, size}`（飞行物 / 持续区域照它画） |
 | 怪物的生命条分几层 | 那个怪物的 `hp_bars`（>= 1 的整数，不写 1）：生命很多的大怪一条画不下，分成几层、一层一种颜色，上面几层先掉 |
 | 某个地牢刷什么怪 | `data/world.json` 里那个地牢的 `monsters`（允许哪些怪、从多深起；刷几只不用配，按怪物值算）、`elites`（精英房，可不配）、`boss`、`boss_minions` |
 | 每个单元的怪物值 | 那个地牢的 `monster_budget`（不写 100）：房间的怪物值 = 它 × 房间的单元数 |
 | 精英房 / 奇遇房的个数 | 那个地牢的 `elite_rooms` / `event_rooms`（不写 0；两个加起来不能超过 `rooms - 2`） |
 | 地牢的网格 | 那个地牢的 `grid`，**按单元算**（一个单元 = 一屏，不写 8 x 6）；房间占 1 ~ 9 个单元，网格要比房间数大不少 |
-| 掉落 / 经验 | `data/drops.json` / `data/character.json`，由怪物表里的 `drop_table` / `exp_table` 指过去 |
+| 掉落 | `data/drops.json`，由怪物表里的 `drop_table` 指过去（不配就不掉东西） |
+| 怪物的经验 | 怪物表里的 `exp`（1 级时的经验，不写 0 = 不给经验）；每高一级涨几成、按等级差打折是 `character.json` 的 `monster_exp_per_level` / `exp.gap`（怪物经验表不在这里了） |
 | 地牢 | `data/world.json` 里所属区域的 `dungeons` |
 | 商店（卖什么、卖多少钱） | `data/shops.json` 的 `shops`（一件货不写 `price` = 道具自己的定价），再到 `GameData._build_town()` 里给一个 NPC 写上它的 id |
 | 卖给商店得几成 / 一家商店记几条回购 / 金币的名字、颜色、上限 | `shops.json` 的 `sell_ratio` / `buyback_max` / `gold` |
@@ -272,9 +280,17 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **持续区域到时间的最后那一帧别再结算**：`_left` 每帧减 `delta`，3 秒 / 0.5 秒的节拍正好在第 180 帧又轮到一下。减完之后先判"剩下的不足半帧就收"，再判节拍，不然多打一下。
 - **怪物的 `_refresh_stats` 会重跑**（减益上了 / 掉了的时候），直接赋给它的 `evasion` / `accuracy` / `crit_rate` 会被盖回表里的值：测试里"必 Miss"的怪别同时挨带减益的打（Miss 的一下不上减益，单测 Miss 没事）。
 - **新规则写完做一遍变异检查**：逐个把关键规则改坏一处（默认值、分支条件、少调一个函数……），跑全套看有没有红，再按字节还原（改之前留副本、还原后比对内容）。任务 22 的 20 处变异里有一处没红——考分格的测试摆的是矮史莱姆——补强之后 20 / 20 都红。测试全绿不等于考到了。
+- **放出去的东西不能比放出它的实体活得久**：`Hitbox.attacker` 是实体本身，怪物被释放之后它的区域 / 飞行物再去结算就是"拿着已经释放的对象"（任务 23 补的 `Entity._exit_tree` → `Hazard.vanish`）。怪物死后尸体淡出 1.3 秒才释放，比它短的招看不出来。
+- **`Resource.duplicate()` 不保证把 `segments` 里的那几段也换成新的**：复制一招要用 `AttackDef.copy_all()`（后面几段一个个复制）。怪物生成时每一招都走它，改一只怪的伤害才不碰怪物表。
+- **怪物的普攻和技能共用 `_parse_move`，技能的字段在 `_parse_skills` 里已经查过一遍**：再调 `_parse_move` 要传 `checked = true`，不然同一个不认识的字段报两遍。
+- **人物的攻击力和魔法攻击力不是一回事**：算魔法那一下的原始伤害要用 `magic_power`（`Hitbox.damage()` 按伤害类型挑），测试里拿 `attack_power` 去推魔法伤害的期望会差一截；1 级人物的精神是 0，`mdef` 加成乘不出零头。
+- **测试里断言冷却"归零"别用 `<= 0.0`**：每帧减 `delta` 的浮点误差会剩下 1e-8 这样的正数，写 `< 0.01`。
+- **随机抽签的断言要留够标准差**：按权重抽 400 次的那个检查，每一档留了 4.5 个标准差以上（权重 2 的那档 200 ± 45，其余 100 ± 40）。
+- **截图里头顶的飘字会被左上 / 右上两个面板挡住**：飘字从头顶上方 36 px 往上飘（90 px/s，0.75 秒），站在上面几格的人物 / 高个子的怪，飘字进了面板后面。拍飘字的镜头摆在最下面两条格上（y = 580 左右）；像首领那样 235 px 高的，技能名只能落在两个面板之间 60 px 宽的那一条里。
+- **`_shot()` 自己还要等下一帧画完**：和击中 / 飞行中的判定框差一两帧的镜头，余量要留够（石头差一帧就打中人了）。
 - **写测试先想清楚状态在哪一帧变**：前冲跳跃落地的那一帧状态先是站立、下一帧才回到跑动，"冲刺只在跑动 / 跳跃里存在"会在那一帧把冲刺误结束。按"哪些状态里不能有它"（攻击 / 受击 / 倒地 / 起身 / 死亡 / 锁输入）写就没事。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~22 有完整记录，23~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~23 有完整记录，24~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

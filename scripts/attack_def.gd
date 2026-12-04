@@ -4,11 +4,13 @@ extends Resource
 ## 以后可以改成由动画帧数据或 Spine 事件驱动。
 ##
 ## 一次攻击可以有好几段判定(多段技能): 第一段带着动画 / 时长, 后面几段放在 segments 里,
-## 由 Entity.start_attack 按时间依次生效; 普通攻击和怪物的攻击只有一段(segments 是空的)。
+## 由 Entity.start_attack 按时间依次生效; 人物的普通攻击只有一段, 怪物的普攻和技能可以有好几段(MonsterDB)。
+## 怪物的一招(普攻 / 技能)也是它: 怪物表的 hits 写法同技能(MonsterDB), 没有等级, 数值就是表里的数
 ##
-## 每一段可以是挂在实体身上的近身判定(Kind.MELEE, 普攻 / 怪物的攻击 / 技能的普通判定段), 也可以是技能放出去的一个东西
+## 每一段可以是挂在实体身上的近身判定(Kind.MELEE, 普攻 / 技能的普通判定段), 也可以是放出去的一个东西
 ## (Kind.SHOT 飞行物 / FIELD 持续区域 / SUMMON 召唤物, 字段见下面"放出去的东西"): 后面几种到了时刻不开判定框,
-## 由 Entity._release 放出去(人物在 Player._release)。
+## 由 Entity._release 放出去(飞行物 / 持续区域人物和怪物都会放, 召唤物只有人物放, 见 Player._release);
+## 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
 
 @export var anim := "attack"
 ## 整个攻击动作的时长(秒)
@@ -52,8 +54,8 @@ extends Resource
 @export var speed := 1.0
 
 # ---------------------------------------------------------------- 放出去的东西(技能的判定段 kind, 见 SkillDB)
-## 这一段是什么: 挂在实体身上的近身判定(普攻 / 怪物的攻击 / 技能的普通判定段), 还是技能放出去的一个东西。
-## 后面三种只在技能的判定段里出现: 到了时刻 Entity 不开判定框, 交给 _release(人物放出去, 见 Player._release)
+## 这一段是什么: 挂在实体身上的近身判定(普攻 / 技能的普通判定段), 还是放出去的一个东西。
+## 后面几种到了时刻 Entity 不开判定框, 交给 _release 放出去(Entity._release; 召唤物只有人物的技能有)
 enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var kind := Kind.MELEE
 ## 飞行物(shot): 飞多快(像素 / 秒)、最多飞多远(像素)、打中了穿不穿透(不穿 = 第一次命中之后就没)
@@ -93,3 +95,18 @@ static func make(props: Dictionary) -> AttackDef:
 	for key in props:
 		def.set(key, props[key])
 	return def
+
+## 这一段和后面几段一起复制一份(每一段都是新的对象): 改这一份不碰原数据。
+## Resource.duplicate() 只复制自己, segments 里的那几段不保证是新的; 怪物生成时用它(Monster.apply_def), 进地牢才好按难度改每一段
+func copy_all() -> AttackDef:
+	var first := duplicate() as AttackDef
+	first.segments = []
+	for seg in segments:
+		first.segments.append((seg as AttackDef).duplicate())
+	return first
+
+## 这一段和后面几段的伤害都乘 k(四舍五入): 地牢按等级 / 难度加强怪物用(Room._scale_monster)
+func scale_damage(k: float) -> void:
+	damage = roundi(damage * k)
+	for seg in segments:
+		(seg as AttackDef).damage = roundi((seg as AttackDef).damage * k)

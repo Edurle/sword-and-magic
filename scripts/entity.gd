@@ -13,6 +13,7 @@ extends Node2D
 ##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起(见 hit_chance / crit_chance; 掷骰在 BattleSpace)
 ##   - 一次攻击的好几段里, 挂在身上的是近身判定(AttackDef.Kind.MELEE); 飞行物 / 持续区域 / 召唤物那种到了时刻由 _release 放出去
+##     (飞行物 / 持续区域人物和怪物都会放, 召唤物只有人物放)
 ##   - 空中技能(和 DNF 一样, 配置里的 air): hover 的动作期间停在空中, land 的动作一开始就快速下落(见 start_attack / _tick_vertical)
 ##   - 减益(和 DNF 的减速 / 减防类技能一样): 打中了挂一段时间, 时间在这里往下走; 属性减成怎么并进能力由人物 / 怪物自己决定
 ##     (Player / Monster 的 _on_debuffs_changed)
@@ -150,6 +151,11 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if battle != null and is_instance_valid(battle):
 		battle.unregister_entity(self)
+		# 它放出去的飞行物 / 持续区域跟着没了: 判定按攻击者算(Hitbox.attacker), 这个实体一释放就没法结算了。
+		# 换房间时它们本来就在旧房间里, 一起没了; 怪死了 1.3 秒后释放, 它留下的区域 / 还在飞的飞行物到那时候为止
+		for h in battle.hazards:
+			if h.caster == self:
+				h.vanish()
 
 func _physics_process(delta: float) -> void:
 	_tick_debuffs(delta)
@@ -351,9 +357,20 @@ func _tick_attack(delta: float) -> void:
 		_enter_state(State.JUMP if is_airborne() else State.IDLE)
 
 ## 攻击的一段是放出去的东西(飞行物 / 持续区域 / 召唤物, AttackDef.kind 不是 MELEE): 到了时刻在这里放。
-## 基类什么都不放; 人物的见 Player._release
-func _release(_seg: AttackDef) -> void:
-	pass
+## 人物和怪物共用: 飞行物挂在所在的 World 里, 持续区域挂在那块场地(Arena)下面——换房间都跟着旧房间一起没了;
+## 攻击者是放它的这个实体, 伤害 / 命中 / 暴击按它算, 打中了不让它顿帧(见 Hazard)。
+## 召唤物只有人物会放(替人物打的, 见 Player._release)。这个实体离开场景树时, 它放出去的飞行物 / 区域跟着没了(见 _exit_tree)
+func _release(seg: AttackDef) -> void:
+	var world := get_parent()
+	if world == null:
+		return
+	match seg.kind:
+		AttackDef.Kind.SHOT:
+			Projectile.launch(world, arena, self, seg)
+		AttackDef.Kind.FIELD:
+			Field.open(arena, self, seg)
+		_:
+			pass
 
 ## 顿帧: 暂停移动与动画
 func apply_hitstop(duration: float) -> void:

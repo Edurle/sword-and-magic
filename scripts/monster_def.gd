@@ -5,6 +5,20 @@ extends RefCounted
 ## 这里的数值是 1 级时的; 生成到地牢里再按地牢的等级和难度加强(见 Room._scale_monster)。
 ## 画面在 scene 里(影子 / 动画 / 包围盒), 数据都在这里: 同一个场景配上不同的数值就是另一种怪(比如 Boss)。
 
+## 怪物的一个技能(怪物表的 skills 里的一项)。普攻不在 skills 里(它是 MonsterDef.attack), 但两者是同一种东西:
+## 一招 = 动作(anim / duration)+ 若干判定段(AttackDef, segments), 技能只是多了冷却、使用距离和抽签的权重(见 Monster._pick_move)
+class Skill:
+	## 名字(英文原文, 翻译键; 显示的时候才翻译): 出招时头顶飘一下。可以是空的(不飘)
+	var display_name := ""
+	## 这一招的动作和判定段(第一段带着动画 / 时长, 后面几段在 segments 里)
+	var attack: AttackDef = null
+	## 冷却(秒): 出了这一招之后, 至少过这么久才能再出
+	var cooldown := 5.0
+	## 目标(人物)的横向距离在 x ~ y 之间才会用它(像素)
+	var range := Vector2.ZERO
+	## 和别的能出的招一起抽签时的权重(> 0): 越大越常出
+	var weight := 1.0
+
 var id := ""
 var display_name := ""
 ## 这种怪是召唤物(配置里的 ally): 站在人物这边替人物打, 技能的 summon 段召出来的(见 Summon); 不刷在地牢里
@@ -18,26 +32,36 @@ var cost := 1
 ## 生命条分几层(>= 1): 生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉(见 Monster.hp_row_fill)
 var hp_bars := 1
 var move_speed := 0.0
+## 物理防御 / 魔法防御(配置里的 def / mdef, 不写是 0): 受到的伤害按它减免(见 Entity.damage_taken), 减防的减益加在这上面
+var defense := 0.0
+var magic_defense := 0.0
 ## 一直霸体(配置里的 armor): 被打中不掉动作、不硬直、不击退、不击飞, 照样掉血(见 Entity.has_super_armor)。
 ## 只在出招的时候霸体写在 attack 里(AttackDef.super_armor)
 var super_armor := false
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
 var footprint := Vector2(24, 12)
-## 攻击; null = 这种怪不会攻击
+## 普攻; null = 这种怪没有普攻(只靠技能打架, 见 skills)
 var attack: AttackDef = null
+## 技能, 按配置里的顺序; 空 = 只有普攻(或者不会攻击)
+var skills: Array[Skill] = []
 ## 暴击率 / 命中率 / 回避率(%), 怪物表里的 crit / hit / evasion, 不写是 0。怪物的暴击率物理 / 魔法共用, 暴击伤害是配置里的基数;
 ## 命中率怎么算见 Entity.hit_chance
 var crit := 0.0
 var accuracy := 0.0
 var evasion := 0.0
-## 与玩家同格且横向距离小于它时出手
+## 与玩家同格且横向距离小于它时出普攻
 var attack_range := 60.0
 ## 玩家横向距离小于它时追击
 var aggro_range := 420.0
+## 两次出手之间的间隔(秒), 普攻和技能都算
 var attack_cooldown := 1.2
+## 远程怪(配置里的 keep_distance, 不写是 0 = 贴身): 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 KEEP_AWAY 倍以内就往后退。
+## 见 Monster._tick_behavior
+var keep_distance := 0.0
 ## 画面放大几倍 / 染成什么颜色
 var scale := 1.0
 var tint := Color.WHITE
-## 掉落表 / 经验表的 id; 空 = 不掉东西 / 不给经验
+## 掉落表的 id; 空 = 不掉东西
 var drop_table := ""
-var exp_table := ""
+## 1 级时的经验(配置里的 exp); 0 = 不给经验。每高一级涨几成、按和人物的等级差打折是全游戏的规则(见 CharacterDB.monster_exp)
+var exp := 0

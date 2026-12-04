@@ -17,8 +17,7 @@ extends RefCounted
 ##                           "decay": 可选, 怎么衰减: {"after": 多少秒没涨之后, "per_second": 每秒掉多少}}
 ##                          涨 / 衰减 / 花的规则在 Player(见 _tick_special / _cast_skill), 这里只有数据
 ##   divisors               换算公式里的除数: 换算出来的那一项 x (1 + 属性 / 除数), 键见 DERIVED
-##   monsters               每种怪的经验 [{id, exp}]: 怪物表(data/monsters.json)里怪物的 exp_table 填的就是它(1 级时的经验)
-##   monster_exp_per_level  怪物每高一级, 经验多几成
+##   monster_exp_per_level  怪物每高一级, 经验多几成。怪物 1 级时的经验写在怪物表里(data/monsters.json 的 exp): 这里的 exp.gap 和它是全游戏的规则
 ##   combat                 可选, 暴击和命中的规则, 不写的项取默认值:
 ##                          crit: {"physical": 物理暴击率的基础值(%), "magic": 魔法暴击率的基础值(%), "damage": 暴击伤害的基数(%, > 0; 150 = 1.5 倍)}
 ##                                人物的暴击率 = 基础值 + 加成(crit / mcrit, 见 ItemDB.STAT_INFO), 物理和魔法分开;
@@ -86,8 +85,7 @@ static var _mp_regen := 0.0
 static var _special: Special = null
 ## DERIVED 里的键 -> 除数
 static var _divisors: Dictionary = {}
-## 怪物经验表的 id -> 1 级时的经验
-static var _monsters: Dictionary = {}
+## 怪物每高一级, 经验多几成(怪物 1 级时的经验在怪物表里, 见 MonsterDef.exp)
 static var _monster_exp_per_level := 0.0
 ## 人物的基础暴击率(%), 物理 / 魔法分开; 暴击伤害的基数(%)
 static var _crit_physical := 0.0
@@ -134,7 +132,6 @@ static func _reset() -> void:
 	_mp_regen = 0.0
 	_special = null
 	_divisors.clear()
-	_monsters.clear()
 	_monster_exp_per_level = 0.0
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -186,7 +183,7 @@ static func _block(data: Dictionary, key: String) -> Dictionary:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["max_level", "exp", "level_up", "stats", "mp_regen", "special", "divisors", "monsters", "monster_exp_per_level", "combat"], "配置文件")
+	_check_keys(data, ["max_level", "exp", "level_up", "stats", "mp_regen", "special", "divisors", "monster_exp_per_level", "combat"], "配置文件")
 	_max_level = _whole(data.get("max_level", 1), "max_level", 1, 1)
 
 	var exp := _block(data, "exp")
@@ -256,25 +253,6 @@ static func _parse(data: Dictionary) -> void:
 			d = DEFAULT_DIVISOR
 		_divisors[key] = d
 
-	_monsters.clear()
-	var monsters = data.get("monsters", [])
-	if not (monsters is Array):
-		_fail("缺少 monsters(怪物的经验, 应该是一个数组)")
-		monsters = []
-	for v in monsters:
-		if not (v is Dictionary):
-			_fail("monsters 里的一项不是一个对象: %s" % str(v))
-			continue
-		_check_keys(v, ["id", "exp"], "monsters 里的一项")
-		var id := str(v.get("id", ""))
-		var where := "怪物经验表 '%s'" % (id if id != "" else str(v))
-		if id == "":
-			_fail("%s: 要有 id" % where)
-			continue
-		if _monsters.has(id):
-			_fail("%s: id 重复了" % where)
-			continue
-		_monsters[id] = _number(v.get("exp", 0.0), "%s 的 exp" % where, 0.0, 0.0)
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
@@ -410,18 +388,14 @@ static func exp_factor(gap: int) -> float:
 		return 1.0
 	return maxf(_gap_floor, 1.0 - _gap_per_level * float(gap - _gap_free))
 
-## 怪物经验表 table_id 的怪在 monster_level 级时, 打死它的人(player_level 级)得多少经验。
-## 没有这张表的怪不给经验
-static func monster_exp(table_id: String, monster_level: int, player_level: int) -> int:
+## 一只怪在 monster_level 级时, 打死它的人(player_level 级)得多少经验: base_exp 是它在怪物表里 1 级时的经验(MonsterDef.exp),
+## 每高一级多几成(monster_exp_per_level), 再按和人物的等级差打折(exp_factor)。base_exp <= 0 的怪不给经验
+static func monster_exp(base_exp: float, monster_level: int, player_level: int) -> int:
 	ensure_loaded()
-	if not _monsters.has(table_id):
+	if base_exp <= 0.0:
 		return 0
-	var value := float(_monsters[table_id]) * (1.0 + _monster_exp_per_level * float(maxi(monster_level, 1) - 1))
+	var value := base_exp * (1.0 + _monster_exp_per_level * float(maxi(monster_level, 1) - 1))
 	return roundi(value * exp_factor(player_level - monster_level))
-
-static func has_monster(table_id: String) -> bool:
-	ensure_loaded()
-	return _monsters.has(table_id)
 
 # ---------------------------------------------------------------- 暴击 / 命中
 ## 人物的基础暴击率(%): magic = true 是魔法的, 不然是物理的。装备 / 被动 / 增益的加成另算(见 Player._refresh_stats)

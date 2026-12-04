@@ -24,6 +24,8 @@ signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
 signal hit_missed(attacker: Entity, target: Entity, hitbox: Hitbox)
 ## 减益落在目标身上了(打中了之后): debuff = {"name", "time", "stats"}(见 SkillDB.debuff), source = 谁上的
 signal debuff_applied(target: Entity, debuff: Dictionary, source: Entity)
+## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
+signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
 
 @export var debug_draw := true
 

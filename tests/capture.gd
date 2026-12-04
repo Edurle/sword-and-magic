@@ -30,6 +30,8 @@ extends Node
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 40b ~ 40f 是技能放出去的东西(单房间): 飞行物飞到半路、持续区域和它留在怪头顶的减益、两只召唤物自己上去打怪、空中技能(人悬在空中出招)、开着调试绘制的飞行物和区域,
+## 40g ~ 40l 是怪物的招(单房间): 两段的普攻、首领出旋风斩(头顶飘技能名)、远程怪吐孢子弹、脚下的孢子爆发和留在人物身上的减益、魔法型的怪留下的减速、
+## 开着调试绘制的旋风斩判定框 / 飞行中的石头 / 震地的区域,
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
@@ -41,7 +43,7 @@ extends Node
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g
-## / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
+## / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -1478,6 +1480,7 @@ func _run() -> void:
 	await _step(90)
 	await _drop(main)
 	await _capture_objects()
+	await _capture_monster_moves()
 
 	# 41. 人物属性窗口(城镇): 3 级、经验过半; 穿着带四维的装备(余烬之刃 +8 力量、猎手背心 +3 体力、银耳环 +3 精神)和猎鹰之戒
 	#     (暴击 5 / 魔法暴击 3 / 暴击伤害 10 / 命中 4 / 回避 2 / 施放速度 5), 括号里是装备给的加成; 屏幕最底下是经验条(Lv.3, 约 60%)
@@ -1541,7 +1544,7 @@ func _run() -> void:
 	game = _game(main)
 	player = game.player
 	main.get_node("Battle").debug_draw = false
-	player.exp = CharacterDB.exp_to_next(1) - CharacterDB.monster_exp("slime", 1, 1)
+	player.exp = CharacterDB.exp_to_next(1) - CharacterDB.monster_exp(5, 1, 1)
 	_spawn_monster_at(main, "slime", Vector2(720, 464), 13)
 	player.global_position = Vector2(620, 464)
 	player.facing = 1
@@ -1743,6 +1746,117 @@ func _capture_objects() -> void:
 	await _step(5)
 	await _shot("40f_objects_debug")
 	await _step(40)
+	await _drop(main)
+
+## 40g ~ 40l. 怪物的招(单房间布局): 两段的普攻、首领按距离 / 冷却出的技能(头顶飘技能名)、远程怪吐飞行物、脚下的持续区域和留在人物身上的减益、
+## 魔法型的怪留下的减速, 最后一张开着调试绘制(旋风斩的判定框、飞行中的石头、震地的区域)
+func _capture_monster_moves() -> void:
+	# 人物头顶的飘字从头顶上方 36 px 往上飘: 站在上面几格会被左上 / 右上两个面板挡住, 这几张都摆在最下面两条格上
+	var lane := 580.0
+	# 40g. 两段的普攻(利刃史莱姆): 一招先后两下, 第二下刚落在人物身上
+	var main := await _spawn_single()
+	var player := _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(660.0, lane)
+	var blade := _spawn_monster_at(main, "blade_slime", Vector2(700.0, lane))
+	blade.facing = -1
+	var strikes := [0]
+	player.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: strikes[0] += 1)
+	blade.start_attack(blade.attack)
+	await _until(func() -> bool: return strikes[0] >= 2, 90)
+	await _step(3)
+	await _shot("40g_monster_multihit")
+	await _step(60)
+	await _drop(main)
+
+	# 40h. 首领(战争领主)出旋风斩: 人物在跟前, 别的招压着冷却; 第一下落在人物身上, 头顶飘着技能名。
+	# 它太高了(画面 235 px), 技能名飘在屏幕上面两个面板之间那一条里, 所以站在 x = 634、最下面一条格上
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(564.0, 588.0)
+	var lord := _spawn_monster_at(main, "ogre_warlord", Vector2(634.0, 588.0))
+	lord.rank = Monster.Rank.BOSS
+	lord.attack_range = 0.0
+	lord._skill_cooldowns = PackedFloat32Array([0.0, 99.0, 99.0])
+	strikes = [0]
+	player.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: strikes[0] += 1)
+	lord.ai_enabled = true
+	await _until(func() -> bool: return strikes[0] >= 1, 60)
+	await _shot("40h_monster_whirlwind")
+	await _step(120)
+	await _drop(main)
+
+	# 40i. 远程怪(孢子史莱姆): 人物在 400 px 外, 它吐出一颗孢子弹, 飞到半路
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(400.0, lane)
+	var spore := _spawn_monster_at(main, "spore_slime", Vector2(800.0, lane))
+	spore.ai_enabled = true
+	await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	await _step(14)
+	await _shot("40i_monster_shot")
+	await _step(90)
+	await _drop(main)
+
+	# 40j. 孢子爆发: 人物贴着它, 它在脚下开一片区域; 人物被孢子缠身(攻击力下降), 头顶飘着减益的名字。
+	# 开出来那一下就结算, 减益的名字刚开始往上飘: 早几帧拍, 不然飘到面板后面去了
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(760.0, lane)
+	spore = _spawn_monster_at(main, "spore_slime", Vector2(860.0, lane))
+	spore._skill_cooldowns = PackedFloat32Array([99.0, 0.0])
+	spore.ai_enabled = true
+	await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	await _step(12)
+	await _shot("40j_monster_field")
+	await _step(60)
+	await _drop(main)
+
+	# 40k. 魔法型的怪(咒术史莱姆): 咒术弹打中人物, 留下 4 秒的减速(头顶飘 Hexed)
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(700.0, lane)
+	var hex_ := _spawn_monster_at(main, "hex_slime", Vector2(850.0, lane))
+	hex_.attack_range = 0.0
+	hex_.ai_enabled = true
+	await _until(func() -> bool: return player.debuffs.has("Hexed"), 120)
+	await _step(4)
+	await _shot("40k_monster_hex")
+	await _step(60)
+	await _drop(main)
+
+	# 40l. 调试绘制: 旋风斩的判定框(怪物身上, 0.15 秒起生效)、飞行中的石头、震地开出来的区域(椭圆)。
+	# 人物站远一点: 石头飞到半路(第 11 帧), 还没打着他, 也不在震地区域的里头
+	main = await _spawn_single()
+	player = _game(main).player
+	player.global_position = Vector2(480.0, lane)
+	lord = _spawn_monster_at(main, "ogre_warlord", Vector2(760.0, lane))
+	lord.facing = -1
+	lord._release(lord.skills[2])
+	lord._release(lord.skills[1])
+	lord.start_attack(lord.skills[0])
+	await _step(9)
+	await _shot("40l_monster_debug")
+	await _step(60)
 	await _drop(main)
 
 ## 48~53. 按 F2 换成简体中文之后的几个场景: 检查中文能显示、没有漏翻的地方。拍完换回英文
