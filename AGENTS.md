@@ -20,7 +20,7 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 # 跑游戏
 godot --path .
 
-# 全部测试（自研测试，没有 GUT / gdUnit；约 8 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
+# 全部测试（自研测试，没有 GUT / gdUnit；约 12 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
 # 截图（需要显示环境）：按编号输出 93 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；全跑一遍要十来分钟，后台跑）；
@@ -212,7 +212,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **通关以后地上的东西比想象的多**：清 Boss 房时 Boss 和跟班按真实的掉落表掉了东西，"地上为空"不能拿来判断"没有扔东西"，要比点之前之后的数量；要捡某一件就认准 `GroundItem.scatter` 返回的那个节点，别拿 `_ground()[0]`。
 - **截图里的掉落落在哪是随机的**（`GroundItem.scatter` 不传 rng 用的是全局随机数，`main.gd` 开局 `randomize()`）：想要"掉落在镜头里、光柱不被底部那一排挡住"，先把要杀的怪挪到人物附近再杀（见 `capture.gd` 的 32）。
 
-- **合成的滚轮事件要按下 + 松开发一对**（测试里的 `_mouse_wheel`）：只发按下的话引擎认为那个键一直按着（`Input.is_mouse_button_pressed(WHEEL_DOWN)` 为真），之后鼠标下面的控件会抓住后面的按键——点在这一行上、收到点击的是滚轮时鼠标下面的那一行，表现是"卖掉的不是点的那一件"。点不到看不见的行也是同一个原因，不是坐标错了。
+- **合成的滚轮事件要按下 + 松开发一对**（测试里的 `_mouse_wheel`）：只发按下的话引擎认为那个键一直按着（`Input.is_mouse_button_pressed(WHEEL_DOWN)` 为真），之后鼠标下面的控件会抓住后面的按键——点在这一行上、收到点击的是滚轮时鼠标下面的那一行，表现是"卖掉的不是点的那一件"。
 - **没进场景树的节点用完要自己 `free()`**：测试里 `Prop.make()` 造出来只为了读几个字段，没释放，进程退出时报一串 `… were leaked`（`--verbose` 能看到是哪个脚本的实例）。
 - **界面跟着信号重画，数据要先改完再发信号**：`Inventory.buy_back` / `sell` 里对回购列表的改动要在 `add` / `spend_gold` / `take` 之前做完——它们会发信号让商店窗口重建货单，那时候列表还是旧的，货单就多 / 少一行。
 - **`game.open_shop(id)` 要人在店员的 `SHOP_RANGE` 里**：站在南街去开西巷铁匠的店，`open_shop` 返回 true、窗口也开了，但下一个物理帧 `Game` 发现人不在店员旁边就把它关了。测试里换一家商店要先把人物挪过去（`town.jump_to(cell)` 之后再摆位置）。
