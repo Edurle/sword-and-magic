@@ -27,7 +27,7 @@ var cooldown := 0.0
 ## 一格最多放几个
 var max_stack := 1
 var desc := ""
-## 出售价格
+## 定价: 商店按它卖(商店的货可以自己写价), 卖给商店得 定价 x sell_ratio(见 ShopDB); 0 = 商店不收
 var price := 0
 
 ## 能不能和另一个格子里的物品堆在一格

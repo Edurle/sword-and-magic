@@ -36,6 +36,8 @@ class DifficultyDef:
 	## 怪物给的经验 / 掉落率的倍率
 	var exp := 1.0
 	var drops := 1.0
+	## 怪物掉的金币的倍率
+	var gold := 1.0
 
 ## 地牢里"刷什么、从多深起"的一条: DungeonDef.monsters / elites / boss_minions 里的每一项。
 ## id 是怪物表(data/monsters.json)里的怪物; 配置里的写法见 WorldDB。
@@ -306,6 +308,7 @@ static var _town: MapDef = null
 
 ## 城镇: 安全区, 由几个街区组成, 街区之间走到屏幕边上就换过去。
 ## 三个区域的拱门分别在西巷 / 东门 / 北区, 走进去打开世界地图并选中那个区域; 从地牢回城时玩家就站在那个街区。
+## 开店的 NPC(摆设里写了 shop 的, 见 ShopDB): 西巷的铁匠开铁匠铺, 南街的商人开杂货铺; 走到店员旁边按 X 打开商店
 static func town() -> MapDef:
 	if _town == null:
 		_town = _build_town()
@@ -351,7 +354,7 @@ static func _build_town() -> MapDef:
 	]
 	west.props = [
 		{"kind": "house", "at": Vector2(110, 520), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("b5a48a"), "roof": Color("8a3b32")},
-		{"kind": "npc", "at": Vector2(250, 490), "label": "Blacksmith", "tint": Color("a4453c")},
+		{"kind": "npc", "at": Vector2(250, 490), "label": "Blacksmith", "tint": Color("a4453c"), "shop": "forge"},
 		{"kind": "barrel", "at": Vector2(430, 452)},
 		{"kind": "barrel", "at": Vector2(456, 438)},
 		{"kind": "lamp", "at": Vector2(880, 450)},
@@ -392,7 +395,7 @@ static func _build_town() -> MapDef:
 	south.props = [
 		{"kind": "stall", "at": Vector2(500, 410), "w": 80.0, "d": 40.0, "roof": Color("c9a24a")},
 		{"kind": "stall", "at": Vector2(780, 410), "w": 80.0, "d": 40.0, "roof": Color("4a8fc9")},
-		{"kind": "npc", "at": Vector2(880, 500), "label": "Merchant", "tint": Color("3c6aa4")},
+		{"kind": "npc", "at": Vector2(880, 500), "label": "Merchant", "tint": Color("3c6aa4"), "shop": "general_store"},
 		{"kind": "barrel", "at": Vector2(380, 470)},
 		{"kind": "barrel", "at": Vector2(406, 456)},
 		{"kind": "tree", "at": Vector2(200, 520)},

@@ -16,6 +16,14 @@ extends RefCounted
 ##       item         物品的 id(items.json)
 ##       chance       概率, 0 ~ 1
 ##       count        可选, 数量: 一个数, 或者 [最少, 最多]; 不写是 1
+##   gold      掉金币的规则(所有怪物共用的默认值):
+##       chance         掉一堆金币的概率
+##       amount         1 级的怪掉多少: [最少, 最多]
+##       per_level      怪物每高一级, 最少和最多各涨多少
+##       elite / boss   精英 / Boss 在算完以后再乘的倍率(按 Monster.rank)
+##     一张掉落表可以用自己的 gold 覆盖其中任意几项(写了的用它, 没写的用这里的); 顶上不写 gold = 谁都不掉金币,
+##     某一种怪不掉金币: 它的表里写 "gold": {"chance": 0.0}。难度给的倍率在 world.json 里(难度的 gold)。
+##     金币撒在地上走过去自动捡(见 GroundGold 和 Player._collect_gold)
 ##
 ## 概率一律写 0 ~ 1 的小数。想给一种怪物加掉落: 往 monsters 里加一张表(或者往它的 drops 里加一条),
 ## 再在怪物表里这种怪的 drop_table 填这张表的 id。
@@ -29,6 +37,27 @@ class Table:
 	var gear_rolls := 1
 	## 固定掉落: [{"id": 物品 id, "chance": 概率, "min": 最少几个, "max": 最多几个}]
 	var drops: Array[Dictionary] = []
+	## 掉金币的规则
+	var gold := GoldRule.new()
+
+## 掉金币的规则(配置文件顶上的 gold, 掉落表可以用自己的覆盖几项)
+class GoldRule:
+	## 掉一堆金币的概率; 0 = 不掉
+	var chance := 0.0
+	## 1 级的怪掉多少(最少 ~ 最多), 每高一级两头各涨多少
+	var min_amount := 0
+	var max_amount := 0
+	var per_level := 0
+
+	## 怪物等级 level 时这一堆有多少: amount 的范围按等级涨过以后取一个随机的数; 没写金额(最多是 0)是 0
+	func amount(level: int, rng: RandomNumberGenerator) -> int:
+		if max_amount <= 0:
+			return 0
+		var extra := per_level * maxi(level - 1, 0)
+		return DropDB._randi_range(rng, min_amount + extra, max_amount + extra)
+
+## gold 这一块可以写的键
+const GOLD_KEYS := ["chance", "amount", "per_level"]
 
 const PATH := "res://data/drops.json"
 
@@ -38,6 +67,9 @@ static var _level_window := 0
 ## 有权重的稀有度, 档位从低到高: [{"rank": 档位, "upto": 到这一档为止的权重累计}]
 static var _weighted: Array[Dictionary] = []
 static var _weight_total := 0.0
+## 精英 / Boss 的金币倍率(配置文件顶上 gold 的 elite / boss)
+static var _gold_elite := 1.0
+static var _gold_boss := 1.0
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -71,6 +103,8 @@ static func _reset() -> void:
 	_level_window = 0
 	_weighted.clear()
 	_weight_total = 0.0
+	_gold_elite = 1.0
+	_gold_boss = 1.0
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -128,17 +162,81 @@ static func _parse(data: Dictionary) -> void:
 	if _weight_total <= 0.0:
 		_fail("gear.rarities 里至少要有一档的 weight 大于 0")
 
-	var monsters = data.get("monsters", [])
-	if not (monsters is Array):
-		_fail("缺少 monsters(掉落表, 应该是一个数组)")
-		monsters = []
-	for v in monsters:
+	# 金币: 顶上的 gold 是所有掉落表的默认值(elite / boss 两个倍率只有这里能写); 不写 = 不掉金币
+	var gold_raw = data.get("gold", {})
+	var gold := _parse_gold(gold_raw, "gold", GoldRule.new(), true)
+	_parse_gold_scale(gold_raw, "elite")
+	_parse_gold_scale(gold_raw, "boss")
+
+	for v in _list(data, "monsters"):
 		if v is Dictionary:
-			_parse_table(v)
+			_parse_table(v, gold)
 		else:
 			_fail("monsters 里的一项不是一个对象: %s" % str(v))
 
-static func _parse_table(raw: Dictionary) -> void:
+## data[key] 必须是一个数组, 否则记一条错误并返回空数组
+static func _list(data: Dictionary, key: String) -> Array:
+	var v = data.get(key)
+	if not (v is Array):
+		_fail("缺少 %s(应该是一个数组)" % key)
+		return []
+	return v
+
+## 顶上 gold 的 elite / boss: 精英 / Boss 的金币倍率
+static func _parse_gold_scale(raw, key: String) -> void:
+	if not (raw is Dictionary) or not raw.has(key):
+		return
+	var v = raw[key]
+	if not (v is bool) and (v is int or v is float) and is_finite(float(v)) and float(v) > 0.0:
+		if key == "elite":
+			_gold_elite = float(v)
+		else:
+			_gold_boss = float(v)
+	else:
+		_fail("gold.%s 要是一个大于 0 的倍率: '%s'" % [key, str(v)])
+
+## 一块掉金币的规则: 写了的键用 raw 里的, 没写的沿用 base。raw 不是对象时记一条错误并原样返回 base。
+## top = 顶上的那一块(比掉落表自己的多能写 elite / boss)
+static func _parse_gold(raw, where: String, base: GoldRule, top := false) -> GoldRule:
+	if not (raw is Dictionary):
+		_fail("%s 不是一个对象" % where)
+		return base
+	var keys := GOLD_KEYS.duplicate()
+	if top:
+		keys.append_array(["elite", "boss"])
+	_check_keys(raw, keys, where)
+	var rule := GoldRule.new()
+	rule.chance = base.chance
+	rule.min_amount = base.min_amount
+	rule.max_amount = base.max_amount
+	rule.per_level = base.per_level
+	var v = raw.get("chance", base.chance)
+	if not (v is bool) and (v is int or v is float) and is_finite(float(v)) and float(v) >= 0.0 and float(v) <= 1.0:
+		rule.chance = float(v)
+	else:
+		_fail("%s 的 chance 要是 0 ~ 1 的概率: '%s'" % [where, str(v)])
+	if raw.has("amount"):
+		var a = raw["amount"]
+		if a is Array and a.size() == 2 and ItemDB.whole_number(a[0], 0) and ItemDB.whole_number(a[1], 0) and int(a[0]) <= int(a[1]):
+			rule.min_amount = int(a[0])
+			rule.max_amount = int(a[1])
+		else:
+			_fail("%s 的 amount 要是 [最少, 最多], 两个都是 >= 0 的整数、最少不大于最多: '%s'" % [where, str(a)])
+	if raw.has("per_level"):
+		if ItemDB.whole_number(raw["per_level"], 0):
+			rule.per_level = int(raw["per_level"])
+		else:
+			_fail("%s 的 per_level 要是一个 >= 0 的整数: '%s'" % [where, str(raw["per_level"])])
+	return rule
+
+## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
+static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
+	for k in raw:
+		if not allowed.has(k):
+			_fail("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(allowed)])
+
+## base 是所有掉落表共用的那份金币规则(没有就是全 0)
+static func _parse_table(raw: Dictionary, base: GoldRule) -> void:
 	var t := Table.new()
 	t.id = str(raw.get("id", ""))
 	var where := "掉落表 '%s'" % (t.id if t.id != "" else str(raw))
@@ -159,6 +257,7 @@ static func _parse_table(raw: Dictionary) -> void:
 		drops = []
 	for e in drops:
 		_parse_drop(t, e, where)
+	t.gold = _parse_gold(raw.get("gold", {}), "%s 的 gold" % where, base)
 	_tables[t.id] = t
 
 static func _parse_drop(t: Table, e, where: String) -> void:
@@ -302,6 +401,27 @@ static func roll_gear(level: int, rng: RandomNumberGenerator = null) -> ItemStac
 			return ItemStack.new(of_rank[_randi_range(rng, 0, of_rank.size() - 1)])
 		rank -= 1
 	return null
+
+## 掷金币: 掉落表 table_id 的怪物(等级 level)死的时候掉多少钱。不掉 / 没有这张表是 0。
+## scale = 身份和难度给的倍率乘在一起(见 gold_scale 和 GameData.DifficultyDef.gold); bonus = 掉落率的倍率(难度的 drops, 1.0 = 不加)
+static func roll_gold(table_id: String, level: int, scale := 1.0, rng: RandomNumberGenerator = null, bonus := 1.0) -> int:
+	ensure_loaded()
+	var t: Table = _tables.get(table_id)
+	if t == null or t.gold.chance <= 0.0 or t.gold.max_amount <= 0:
+		return 0
+	if _randf(rng) >= minf(1.0, t.gold.chance * bonus):
+		return 0
+	return maxi(0, roundi(float(t.gold.amount(level, rng)) * scale))
+
+## 身份的金币倍率(配置文件顶上 gold 的 elite / boss): 精英 / Boss 掉得多, 普通怪是 1
+static func gold_scale(rank: int) -> float:
+	ensure_loaded()
+	match rank:
+		Monster.Rank.ELITE:
+			return _gold_elite
+		Monster.Rank.BOSS:
+			return _gold_boss
+	return 1.0
 
 ## 按权重掷一个稀有度的档位; 一档权重都没有返回 -1
 static func _roll_rank(rng: RandomNumberGenerator) -> int:

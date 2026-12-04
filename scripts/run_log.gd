@@ -5,6 +5,7 @@ extends RefCounted
 ##   - 经验: 人物每得一次经验记一笔(Player.exp_gained), 等级差打折 / 难度倍率都算完之后的数
 ##   - 战利品: 捡起来的怪物掉落(Player.loot_picked), 同一种东西并成一行、按第一次捡到的先后排;
 ##     人物自己从物品栏扔出去再捡回来的不算
+##   - 金币: 在地里捡起来的金币(Player.gold_picked); 回城以后卖东西赚的不算
 ##   - 用时: 从进地牢到清空 Boss 房那一刻(物理帧的钟, 见 _now), 通关之后停表
 ## 通关以后人物还能在地牢里走动、捡东西: 记录接着记, 每次改动发 changed, 结算画面跟着变。
 ## 什么时候换一份新的(再打一次 / 换地点 / 地牢原地重新 build)是 Game 的事
@@ -18,6 +19,8 @@ var difficulty: GameData.DifficultyDef
 var level_from := 1
 ## 这一带一共得了多少经验
 var exp := 0
+## 这一趟捡了多少金币
+var gold := 0
 ## 捡起来的战利品: 物品 id -> 个数(字典按第一次捡到的先后排)
 var loot: Dictionary = {}
 var started_at := 0.0
@@ -71,6 +74,13 @@ func loot_ids() -> Array:
 ## 这种东西一共捡了几个; 没捡过是 0
 func loot_count(id: String) -> int:
 	return int(loot.get(id, 0))
+
+## 在地里捡起来 amount 金币
+func add_gold(amount: int) -> void:
+	if amount <= 0:
+		return
+	gold += amount
+	changed.emit()
 
 ## 游戏时间(秒): 按物理帧数算, 无头运行和固定帧率下结果也一样
 static func _now() -> float:

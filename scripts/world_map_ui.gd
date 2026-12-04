@@ -256,7 +256,7 @@ func _refresh() -> void:
 	_dungeon_desc.text = I18n.t(_dungeon.desc) if has else ""
 	var ok := has and _difficulty != null
 	_monsters_line.text = I18n.f("Monsters   Lv.%d      HP x%s      Attack x%s", [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)]) if ok else ""
-	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops)]) if ok else ""
+	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s      gold x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops), _mult(_difficulty.gold)]) if ok else ""
 	_enter.disabled = not ok or not game.is_unlocked(_dungeon, _difficulty)
 	if _status_time <= 0.0:
 		_set_status(_default_status())

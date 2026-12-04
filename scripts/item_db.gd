@@ -14,7 +14,8 @@ extends RefCounted
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
 ##     max_stack 可选: 不填时装备 1、其它 999
-##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}]}
+##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}], "gold": 150}
+##             gold 可选, 开局带多少金币(规则见 Inventory)
 ##
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
 ## 配置里的 name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/items.csv(见 I18n), 显示的时候才翻译。
@@ -185,6 +186,8 @@ static func _parse(data: Dictionary) -> void:
 		_fail("starter.equipped 不是一个对象")
 	_check_starter_list(st.get("bag", []), "bag", false)
 	_check_starter_list(st.get("quick", []), "quick", true)
+	if st.has("gold") and not whole_number(st["gold"], 0):
+		_fail("开局礼包: gold 要是一个 >= 0 的整数(开局带多少金币): '%s'" % str(st["gold"]))
 
 ## 开局礼包的 bag / quick 是不是 [{id, count}]; quick_only = true 时里面只能放消耗品(快捷栏只收消耗品)
 static func _check_starter_list(v, key: String, quick_only: bool) -> void:

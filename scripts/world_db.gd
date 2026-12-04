@@ -5,11 +5,12 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   difficulties  难度, 从低到高, 每档:
-##       {"id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2}
+##       {"id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2, "gold": 1.2}
 ##     id / name / color   世界地图上这一档的名字和颜色(#rrggbb)
 ##     level      怪物等级比地牢的推荐等级高几级
 ##     hp / damage   怪物生命 / 攻击的倍率(叠在按等级加强的后面, 见 Room._scale_monster)
 ##     exp / drops   经验 / 掉落率的倍率(见 Monster.die)
+##     gold          怪物掉的金币的倍率(见 DropDB.roll_gold)
 ##     第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(和 DNF 一样; 记录在 Game.cleared)
 ##   regions  区域, 每个:
 ##       {"id": "grand_woods", "name": "Grand Woods", "blurb": "...", "at": [0.24, 0.6], "color": "#5f8f47", "terrain": "woods",
@@ -185,7 +186,7 @@ static func _parse(data: Dictionary) -> void:
 
 ## 一档难度。id 重复 / 缺了记一条错误, 但这一档还算数(档数和顺序不变)
 static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> GameData.DifficultyDef:
-	_check_keys(raw, ["id", "name", "color", "level", "hp", "damage", "exp", "drops"], "difficulties[%d]" % index)
+	_check_keys(raw, ["id", "name", "color", "level", "hp", "damage", "exp", "drops", "gold"], "difficulties[%d]" % index)
 	var d := GameData.DifficultyDef.new()
 	d.index = index
 	d.id = str(raw.get("id", ""))
@@ -203,6 +204,7 @@ static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> G
 	d.damage = _factor(raw.get("damage", 1.0), "%s 的 damage" % where)
 	d.exp = _factor(raw.get("exp", 1.0), "%s 的 exp" % where)
 	d.drops = _factor(raw.get("drops", 1.0), "%s 的 drops" % where)
+	d.gold = _factor(raw.get("gold", 1.0), "%s 的 gold" % where)
 	return d
 
 ## 一个区域和它的地牢。id 缺了 / 重复了返回 null(这个区域不要了); 地牢各自校验, 坏掉的那一个不要

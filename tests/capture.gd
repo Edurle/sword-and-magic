@@ -11,7 +11,7 @@ extends Node
 ## 15c 是 Boss 的大血条(三层, 上面几层先掉), 15d 是精英房(绿名、出场横幅、打中之后的大血条),
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
-## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌; 16 是通关: 通关横幅(只报 2 秒多)和结算画面(这一趟的用时 / 经验 / 升级 / 捡起来的战利品,
+## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌; 16 是通关: 通关横幅(只报 2 秒多)和结算画面(这一趟的用时 / 经验 / 金币 / 升级 / 捡起来的战利品,
 ## 再打一次 / 选择地下城 / 回城), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
 ## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
 ## 17f 是倒地: 连击第三段把食人魔挑飞, 落地之后它躺在地上; 17g 是人物被食人魔打倒(状态面板写着 downed),
@@ -19,8 +19,10 @@ extends Node
 ## 17i 是暴击(数字更大更橙、上面一行 CRITICAL), 17j 是 Miss(剑扫过回避率拉满的幻影史莱姆却落空, 调试绘制里有灰色的叉; 状态面板记着 Missed 1),
 ## 17k 是人物的回避(史莱姆咬了个空, 绿色的 Miss, dodged 1),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
-## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
-## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱),
+## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
+## 24e ~ 24j 是商店(南街的商人旁边按 X 开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
+## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
+## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
@@ -28,11 +30,12 @@ extends Node
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
-## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口):
+## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口、商店(52b)):
 ## 检查中文能显示、没有漏翻的地方。
 ## 屏幕最底下那条经验条在每一张图里都有。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b
+## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -202,6 +205,64 @@ func _mouse_click(pos: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	Input.parse_input_event(up)
 	await _step(1)
 
+## 按下鼠标左键不松开(从物品栏里往外拖东西)
+func _mouse_down(pos: Vector2) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+	Input.parse_input_event(ev)
+	await _step(1)
+
+## 松开鼠标左键
+func _mouse_up(pos: Vector2) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_index = MOUSE_BUTTON_LEFT
+	Input.parse_input_event(ev)
+	await _step(1)
+
+## 在界面坐标 pos 处滚一下鼠标滚轮(down = 往下)。按下、松开发一对: 只发按下的话引擎认为那个键一直按着, 后面的点击会交给滚轮时鼠标下面的那个控件
+func _mouse_wheel(pos: Vector2, down := true) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_index = MOUSE_BUTTON_WHEEL_DOWN if down else MOUSE_BUTTON_WHEEL_UP
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _step(1)
+	var up: InputEventMouseButton = ev.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _step(1)
+
+## 某个街区里 label 这个 NPC(摆设)
+func _npc_of(place: Place, label: String) -> Prop:
+	for node in place.world.get_children():
+		var npc := node as Prop
+		if npc != null and npc.kind == Prop.Kind.NPC and npc.label == label:
+			return npc
+	return null
+
+## 用滚轮把商店货单的第 i 行滚进可见范围(已经在里面就不动)
+func _scroll_shop_row(shop_ui: ShopUI, i: int) -> void:
+	var list := shop_ui._scroll.get_global_rect()
+	for n in 12:
+		if list.encloses(shop_ui.row(i).get_global_rect()):
+			break
+		await _mouse_wheel(list.get_center(), shop_ui.row(i).get_global_rect().position.y >= list.position.y)
+
+## 当前房间的 World 里地上的金币堆
+func _piles(main: Node2D) -> Array[GroundGold]:
+	var result: Array[GroundGold] = []
+	for node in _dungeon(main).room.world.get_children():
+		if node is GroundGold:
+			result.append(node)
+	return result
+
 func _kill_all(main: Node2D) -> void:
 	if _lethal == null:
 		_lethal = AttackDef.make({"damage": 9999, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
@@ -223,9 +284,15 @@ func _ground(main: Node2D) -> Array[GroundItem]:
 			result.append(node)
 	return result
 
-## 把当前房间地上已经落地的东西挨个捡起来(结算画面的战利品列表里要有东西): 走到每一件旁边按 X
+## 把当前房间地上已经落地的东西挨个捡起来(结算画面的战利品 / 金币那一行里要有数): 走到每一件旁边按 X; 金币堆走过去就自动捡
 func _pick_up_loot(main: Node2D) -> void:
 	var player: Player = _game(main).player
+	for pile in _piles(main):
+		if not is_instance_valid(pile) or not pile.settled:
+			continue
+		player.global_position = pile.landing_point()
+		player.velocity = Vector2.ZERO
+		await _step(2)
 	for item in _ground(main):
 		if not is_instance_valid(item) or not item.settled:
 			continue
@@ -276,6 +343,7 @@ func _spawn_monster_at(main: Node2D, id: String, local: Vector2, max_hp := 0) ->
 func _capture_drop_tables() -> void:
 	DropDB._reset()
 	DropDB._parse({
+		"gold": {"chance": 1.0, "amount": [3, 7], "per_level": 2, "elite": 4.0, "boss": 12.0},   # 和真正的配置一样(不写 = 不掉金币)
 		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
 		"monsters": [
 			{"id": "slime", "gear_chance": 0.0, "drops": [
@@ -932,6 +1000,92 @@ func _run() -> void:
 	CharacterDB.ensure_loaded()
 	await _drop(main)
 
+	# 24e. 商店(和 DNF 的 NPC 物品店一样): 南街的商人旁边(头顶亮着 X 键帽)按 X 打开杂货铺 -> "买"的一页: 货物一行一件(图标 / 名字 / 单价),
+	#      标题右边是身上的金币; 人物没锁, 说明面板里写着 X 也能开商店
+	# 24f. "卖"的一页: 物品栏 / 快捷栏里的东西一行一格(整堆能卖多少, 穿在身上的不列); 货单比窗口长, 用滚轮滚下来一截;
+	#      鼠标停在史莱姆果冻上 -> 提示框里是它的说明、在这里的卖价和操作
+	# 24g. 卖稀有及以上的东西先问一句(确认框压在窗口上)
+	# 24h. "回购"的一页: 刚卖出去的东西按卖出去时的价钱买回来, 状态行还写着上一笔
+	# 24i. 西巷的铁匠开的是铁匠铺(货多, 一次只露 6 行)
+	# 24j. 从物品栏窗口里把一件东西拖到商店窗口上(还没松开): 松开 = 卖给这家商店
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	items = main.get_node("ItemUI")
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	battle.debug_draw = false
+	town = game.place as PlaceMap
+	var south: Place = town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(130)   # 等地名横幅淡掉
+	var merchant := _npc_of(south, "Merchant")
+	player.inventory.add_gold(2345)
+	player.inventory.add(ItemDB.item("slime_jelly"), 12)
+	player.inventory.add(ItemDB.item("ogre_tusk"), 3)
+	player.global_position = merchant.global_position + Vector2(-70.0, 40.0)
+	player.facing = 1
+	await _step(6)
+	await _press("pick_up")   # 在店员旁边按 X: 脚边没东西可捡 -> 开商店
+	await _step(4)
+	await _shot("24e_shop_buy")
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	var jelly := 0
+	for i in shop_ui.row_count():
+		if shop_ui.row(i).def.id == "slime_jelly":
+			jelly = i
+	await _scroll_shop_row(shop_ui, jelly)
+	await _step(2)
+	await _mouse_move(shop_ui.row(jelly).get_global_rect().get_center())
+	await _step(2)
+	await _shot("24f_shop_sell")
+	await _mouse_click(shop_ui.row(jelly).get_global_rect().get_center())   # 果冻是普通的: 直接卖掉
+	await _step(2)
+	var boots := 0
+	for i in shop_ui.row_count():
+		if shop_ui.row(i).def.id == "swift_boots":
+			boots = i
+	await _scroll_shop_row(shop_ui, boots)
+	await _mouse_click(shop_ui.row(boots).get_global_rect().get_center())   # 稀有的靴子: 先问一句
+	await _step(2)
+	await _shot("24g_shop_sell_confirm")
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _mouse_click(shop_ui.tab_button(2).get_global_rect().get_center())
+	await _step(2)
+	await _shot("24h_shop_buyback")
+	await _mouse_click(shop_ui.tab_button(0).get_global_rect().get_center())
+	await _press("toggle_inventory")
+	await _step(4)
+	# 从物品栏里拿起铁剑(按下不松开), 拖到商店窗口上
+	var over: Vector2 = shop_ui.window().get_global_rect().position + Vector2(240.0, 90.0)
+	var sword_at: Vector2 = items.slot_view(Inventory.Ref.bag("equipment", 0)).get_global_rect().get_center()
+	await _mouse_move(sword_at)
+	await _mouse_down(sword_at)
+	await _mouse_move(over)
+	await _shot("24j_shop_drag")
+	await _mouse_up(over)
+	await _drop(main)
+	# 24i. 西巷: 铁匠开的铁匠铺
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	town = game.place as PlaceMap
+	shop_ui = main.get_node("ShopUI")
+	battle.debug_draw = false
+	var lane: Place = town.place_at(Vector2i(-1, 0))
+	town.jump_to(lane.cell)
+	await _step(130)   # 等地名横幅淡掉
+	var smith := _npc_of(lane, "Blacksmith")
+	player.global_position = smith.global_position + Vector2(60.0, 45.0)
+	player.facing = -1
+	await _step(6)
+	await _press("pick_up")
+	await _step(4)
+	await _shot("24i_forge")
+	await _drop(main)
+
 	# 28. 地城里关着物品栏: 右上角是状态面板(分格 / 命中统计 / 命中规则 + 小地图), 底部是那一排
 	# 29. 地城里开着物品栏: 和左上角的说明面板、底部的一排互不遮挡(游戏不停, 怪照常过来)
 	main = await _spawn()
@@ -969,6 +1123,23 @@ func _run() -> void:
 	player.facing = 1
 	await _step(4)
 	await _shot("31_loot_highlight")
+	# 30b. 怪物掉的金币: 地上是一小堆金币, 写着多少; 走过去(不用按键)自动捡
+	# 30c. 捡起来的那一刻金币堆的位置飘 "+N G"
+	await _step(90)   # 上一张站在掉落物旁边时顺手捡过一堆, 等那声 "+N G" 飘走
+	var piles := _piles(main)
+	player.global_position = piles[0].landing_point() + Vector2(-80.0, 0.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(4)
+	await _shot("30b_gold_ground")
+	Input.action_press("move_right")
+	for i in 60:
+		await _step(1)
+		if not is_instance_valid(piles[0]) or piles[0].is_queued_for_deletion():
+			break
+	Input.action_release("move_right")
+	await _step(3)
+	await _shot("30c_gold_pickup")
 	await _drop(main)
 
 	# 32. Boss 房清场: 史诗 / 传说掉落物脚下的光柱(DNF 的"闪光")
@@ -1449,5 +1620,29 @@ func _capture_zh() -> void:
 	var skills_ui: CanvasLayer = main.get_node("SkillUI")
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
 	await _shot("53_zh_skill_character")
+	await _drop(main)
+	# 52b. 中文的商店: 南街的商人, "卖"的一页, 鼠标停在第一行上(提示框里的卖价和操作提示)
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	town = game.place as PlaceMap
+	var south: Place = town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(130)   # 等地名横幅淡掉
+	var merchant := _npc_of(south, "Merchant")
+	player.inventory.add_gold(2345)
+	player.global_position = merchant.global_position + Vector2(-70.0, 40.0)
+	player.facing = 1
+	await _step(6)
+	await _press("pick_up")
+	await _step(4)
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("52b_zh_shop")
 	await _drop(main)
 	I18n.set_locale("en")

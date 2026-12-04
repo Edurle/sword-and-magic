@@ -113,6 +113,14 @@ func ground_items() -> Array[GroundItem]:
 			result.append(node)
 	return result
 
+## 地上的金币(怪物掉的), 不分落没落地
+func ground_gold() -> Array[GroundGold]:
+	var result: Array[GroundGold] = []
+	for node in world.get_children():
+		if node is GroundGold:
+			result.append(node)
+	return result
+
 # ---------------------------------------------------------------- 随机摆放
 func _populate(rng: RandomNumberGenerator) -> void:
 	# 起点房是干净的大厅: 不放障碍也不刷怪, 门从一开始就是开的(只有一个房间的地城它同时是 Boss 房, 也是空的);

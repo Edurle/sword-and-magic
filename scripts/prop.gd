@@ -5,15 +5,22 @@ extends Obstacle
 ##
 ## 会挡路的摆设(房子, 摊位, 树干, 岩石 ...)同时也是一块地形: 脚底的占地区域不能穿过它, 登记方式和 Obstacle 一样;
 ## 路灯和 NPC 不挡路(人物之间本来就不卡位)。
+## 开店的 NPC(写了 shop 的): 人物走到它旁边按 X 打开商店(见 Player.try_pick_up 和 Game.open_shop), 在旁边时头顶显示 X 键帽。
 ## GameData 里用字典描述摆设, make() 负责翻译成节点:
 ##   {"kind": "tree", "at": Vector2(150, 440)}                 at = 树干根部
 ##   {"kind": "house", "at": Vector2(164, 392), "w": 152, "d": 56, "h": 150,
 ##    "wall": Color(...), "roof": Color(...)}                   房子 / 摊位: at = 前沿底边的中点, 往后(y 减小)延伸 d
 ##   {"kind": "npc", "at": Vector2(150, 440), "label": "Blacksmith", "tint": Color(...)}
+##   {"kind": "npc", "at": Vector2(150, 440), "label": "Merchant", "tint": Color(...), "shop": "general_store"}   店员
 ##   {"kind": "lamp", "at": Vector2(440, 470), "glow": Color(...)}
 ##   {"kind": "pillar", "at": Vector2(170, 450), "h": 108}
 
 enum Kind { HOUSE, STALL, TREE, DEAD_TREE, ROCK, PILLAR, BARREL, LAMP, NPC }
+
+## 人物离店员多近(横向 / 纵深, 像素)就能和它说话(按 X 开商店)
+const TALK_RANGE := Vector2(100.0, 80.0)
+## 名字上面那个 X 键帽的大小
+const BADGE := Rect2(-8.0, -114.0, 16.0, 16.0)
 
 ## 会挡路的摆设
 const BLOCKING := [Kind.HOUSE, Kind.STALL, Kind.TREE, Kind.DEAD_TREE, Kind.ROCK, Kind.PILLAR, Kind.BARREL]
@@ -41,6 +48,14 @@ var roof_color := Color("8a3b32")
 var tint := Color(0.6, 0.65, 0.8)
 var glow := Color("ffe6a3")
 var label := ""
+## 这个 NPC 开的商店(ShopDB 里的 id); 空 = 不是店员(和它说话没反应)。只有 NPC 有
+var shop := ""
+## 人物在旁边、能和它说话: 名字上面显示 X 键帽
+var highlighted := false:
+	set(value):
+		if highlighted != value:
+			highlighted = value
+			queue_redraw()
 
 ## 按字典里的描述生成一个摆设(格式见文件开头)
 static func make(p: Dictionary) -> Prop:
@@ -67,8 +82,18 @@ static func make(p: Dictionary) -> Prop:
 			prop.glow = p.get("glow", prop.glow)
 		Kind.NPC:
 			prop.tint = p.get("tint", prop.tint)
+			prop.shop = str(p.get("shop", ""))
 	prop.label = p.get("label", "")
 	return prop
+
+## 这个 NPC 是不是店员(开着一家配置里有的商店)
+func is_keeper() -> bool:
+	return kind == Kind.NPC and shop != "" and ShopDB.has(shop)
+
+## 人物的脚底(世界坐标)在不在和这个 NPC 说话的范围里(横向 / 纵深各不超过 TALK_RANGE)
+func in_talk_range(feet: Vector2) -> bool:
+	var d := feet - global_position
+	return absf(d.x) <= TALK_RANGE.x and absf(d.y) <= TALK_RANGE.y
 
 static func kind_of(p_name: String) -> Kind:
 	match p_name:
@@ -217,6 +242,9 @@ func _draw_npc() -> void:
 		var text := I18n.t(label)
 		draw_string_outline(font, Vector2(-70.0, -72.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(-70.0, -72.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))
+	# 人物在旁边: 名字上面一个 X 键帽(和它说话 = 打开它的商店)
+	if highlighted and is_keeper():
+		UiKit.draw_key_badge(self, BADGE, SkillDB.action_key("pick_up"))
 
 ## 脚下的椭圆阴影, 让摆设看起来站在地上
 func _shadow(w: float) -> void:

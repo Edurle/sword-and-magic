@@ -166,7 +166,7 @@ func _set_town_help(place: Place) -> void:
 		[_command_line(), TEXT],
 		[I18n.t("World map     N  ->  pick a region, a dungeon and a difficulty"), KEY],
 		[I18n.t("Travel     street's edge  ->  next district        back-wall gates  ->  that region's map"), HINT],
-		[I18n.t("I  inventory      K  skills      P  character      X  pick up"), KEY],
+		[I18n.t("I  inventory      K  skills      P  character      X  pick up / shop"), KEY],
 		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"), KEY],
 	])
 

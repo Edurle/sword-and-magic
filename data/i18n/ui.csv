@@ -58,7 +58,7 @@ Use: %s,使用: %s
 Cooldown  %d s left,冷却  还剩 %d 秒
 Cooldown  %d s,冷却  %d 秒
 Requires character Lv.%d  (you are Lv.%d),需要人物 Lv.%d  (你现在是 Lv.%d)
-Sell price  %d G,出售价  %d G
+Sell price  %s G,出售价  %s G
 Right-click to take off,右键脱下
 Too high a level to equip yet,"等级不够, 还穿不上"
 Right-click to equip,右键穿上
@@ -101,7 +101,7 @@ Cleared,已通关
 Cleared  ·  the highest difficulty,已通关  ·  这已是最高难度
 Above your level  ·  you are Lv.%d,超出你的等级  ·  你现在是 Lv.%d
 Monsters   Lv.%d      HP x%s      Attack x%s,怪物   Lv.%d      生命 x%s      攻击 x%s
-Rewards      EXP x%s      drops x%s,奖励      经验 x%s      掉落 x%s
+Rewards      EXP x%s      drops x%s      gold x%s,奖励      经验 x%s      掉落 x%s      金币 x%s
 DUNGEONS,地下城
 DIFFICULTY,难度
 Enter dungeon,进入地下城
@@ -140,3 +140,21 @@ Nothing picked up,没有捡到东西
 Choose dungeon,选择地下城
 %s  back to town,%s  回城
 %s  close      %s  world map,%s  关掉这个窗口      %s  世界地图
+Buy,购买
+Sell,出售
+Buy back,回购
+Nothing to sell,没有可出售的东西
+Nothing sold yet,还没有卖出过东西
+Not enough gold,金币不够
+Not bought by shops,商店不收
+Bought  -%s G,买了  -%s G
+Bought back  -%s G,回购了  -%s G
+Sold  +%s G,卖了  +%s G
+You get %s G for it. You can buy it back here while the game is running.,卖掉能得到 %s G。游戏关掉之前都能在这家商店回购。
+Click: sell the whole stack      rare or better asks first,左键: 整堆卖出      稀有及以上会先确认
+Click: buy it back,左键: 回购
+Click: buy 1      Shift + click: buy %d,左键: 买 1 个      Shift + 左键: 买 %d 个
+Sell price  %s G each  (%s G for all),出售价  每个 %s G（一共 %s G）
+Price  %s G,价格  %s G
+Sell this item?,要卖掉这件东西吗？
+I  inventory      K  skills      P  character      X  pick up / shop,I  物品栏      K  技能      P  人物      X  拾取 / 商店

@@ -1,9 +1,9 @@
 {
 	"difficulties": [
-		{ "id": "normal", "name": "Normal", "color": "#c8d0e0", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0 },
-		{ "id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2 },
-		{ "id": "master", "name": "Master", "color": "#b98cff", "level": 4, "hp": 3.0, "damage": 1.6, "exp": 1.2, "drops": 1.5 },
-		{ "id": "king", "name": "King", "color": "#ffb24a", "level": 6, "hp": 4.0, "damage": 2.0, "exp": 1.3, "drops": 2.0 }
+		{ "id": "normal", "name": "Normal", "color": "#c8d0e0", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0, "gold": 1.0 },
+		{ "id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2, "gold": 1.2 },
+		{ "id": "master", "name": "Master", "color": "#b98cff", "level": 4, "hp": 3.0, "damage": 1.6, "exp": 1.2, "drops": 1.5, "gold": 1.5 },
+		{ "id": "king", "name": "King", "color": "#ffb24a", "level": 6, "hp": 4.0, "damage": 2.0, "exp": 1.3, "drops": 2.0, "gold": 2.0 }
 	],
 	"regions": [
 		{

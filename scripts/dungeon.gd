@@ -57,7 +57,8 @@ var cleared: Dictionary = {}
 var player_entry := Vector2.ZERO
 ## 正在切换房间
 var transitioning := false
-## 离开的房间里没捡的掉落物, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点(世界坐标), "dropped": 是不是怪物掉的}]
+## 离开的房间里没捡的东西, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点, "dropped": 是不是怪物掉的}]
+## 金币堆记成 {"gold": 多少, "at": 落点}
 var _leftovers: Dictionary = {}
 
 ## build() 会 +1, 用来让中途被打断的切换协程作废
@@ -222,11 +223,13 @@ func _build_room(c: Vector2i) -> Room:
 	_put_back(r)
 	return r
 
-## 离开房间之前: 把地上没捡的东西记下来(连落点、是不是怪物掉的一起), 房间释放以后还找得回来
+## 离开房间之前: 把地上没捡的东西(物品 + 金币)记下来(连落点、是不是怪物掉的一起), 房间释放以后还找得回来
 func _stash(room: Room) -> void:
 	var left: Array[Dictionary] = []
 	for item in room.ground_items():
 		left.append({"stack": item.stack, "at": item.global_position, "dropped": item.dropped})
+	for pile in room.ground_gold():
+		left.append({"gold": pile.amount, "at": pile.global_position})
 	_leftovers[room.cell] = left
 
 ## 进了一个房间之后: 上次离开时留在地上的东西原样放回去(来路不变: 怪物掉的还是怪物掉的)
@@ -234,7 +237,10 @@ func _put_back(room: Room) -> void:
 	var left: Array = _leftovers.get(room.cell, [])
 	_leftovers.erase(room.cell)
 	for entry: Dictionary in left:
-		GroundItem.place(room.world, room.arena, entry["at"], entry["stack"], bool(entry.get("dropped", false)))
+		if entry.has("gold"):
+			GroundGold.place(room.world, room.arena, entry["at"], int(entry["gold"]))
+		else:
+			GroundItem.place(room.world, room.arena, entry["at"], entry["stack"], bool(entry.get("dropped", false)))
 
 ## 每个房间的内容由 布局种子 + 格子坐标 决定: 同一个种子下重复生成结果一致
 func _content_seed(c: Vector2i) -> int:

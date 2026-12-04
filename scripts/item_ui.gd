@@ -7,10 +7,12 @@ extends CanvasLayer
 ##   I / Esc          开关物品栏窗口          1 ~ 6   使用快捷栏里的消耗品
 ##   左键             拿起 / 放下: 手里的物品跟着鼠标走; 再点一格, 空格就放下, 同种物品合并, 不同的话互换;
 ##                    手里拿着东西时点窗口外面, 或者按下后拖出窗口松开 = 扔到地上(脚前)。
-##                    稀有及以上扔之前先弹确认框
+##                    稀有及以上扔之前先弹确认框。拖到开着的商店窗口上松开 = 卖给商店(ItemUI.sell_target, 规则在 ShopUI)
 ##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来; 手里拿着东西时点窗口外面 = 收回
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
 ##   整理 Sort        把这一页排好
+## 物品栏那一列最下面一行靠右是身上带着的金币(和 DNF 一样金币不是物品, 写在物品栏窗口里)。
+## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip)。
 ## 窗口开着游戏不停: 键盘照常操作人物。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label / Button, 换语言的时候 retranslate() 重写一遍;
 ## 提示框 / 丢弃确认框里的字在重写的时候翻译, 格子里的部位名在重画的时候翻译(ItemSlot)。
@@ -36,8 +38,10 @@ var player: Player = null:
 
 var inventory: Inventory = null
 
-## 别的界面上也算"窗口里面"的面板(技能窗口 / 技能栏): 手里拿着物品点到它们上面, 不算点到窗口外面, 不会扔
+## 别的界面上也算"窗口里面"的面板(技能窗口 / 技能栏 / 商店窗口): 手里拿着物品点到它们上面, 不算点到窗口外面, 不会扔
 var extra_areas: Array[Control] = []
+## 手里拿着物品拖到商店窗口上松开 = 卖给商店(main.gd 接上 ShopUI.sell_held): 传来源格和松开的位置, 返回这一下归不归商店管
+var sell_target: Callable = Callable()
 
 var _backdrop: Control
 ## 提示框所在的图层(在技能界面之上)
@@ -72,6 +76,12 @@ var _confirm_title: Label
 var _confirm_hint: Label
 var _confirm_yes: Button
 var _confirm_cancel: Button
+## 物品栏那一列最下面、靠右: 身上带着的金币
+var _gold_tag: GoldTag
+## 别的界面借提示框时(见 show_item_tooltip)显示着的东西、它的操作提示和价钱那一行; _external == null = 没借出去
+var _external: ItemDef = null
+var _external_hint := ""
+var _external_price := ""
 
 func _ready() -> void:
 	# 铺满屏幕的一层: 手里拿着物品时接住点到窗口外面的鼠标(扔手里的物品)。
@@ -88,10 +98,11 @@ func _ready() -> void:
 	_build_tooltip()
 	_build_quick_bar()
 	_build_window()
+	# 手里的物品放在提示框那一层里、排在提示框的后面(画在它上面): 拖到开着的商店窗口(图层 3)上面时也看得见手里拿着的是什么
 	_held_view = ItemSlot.new()
 	_held_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_held_view.visible = false
-	add_child(_held_view)
+	_tt_layer.add_child(_held_view)
 	# 确认框盖在最上面(挡住窗口和快捷栏的鼠标)
 	_build_confirm()
 	if player != null:
@@ -101,6 +112,11 @@ func _bind() -> void:
 	inventory = player.inventory
 	if not inventory.changed.is_connected(_refresh):
 		inventory.changed.connect(_refresh)
+		inventory.gold_changed.connect(_on_gold_changed)
+	_refresh()
+
+## 金币变了(捡到 / 买卖): 窗口里那一行跟着改
+func _on_gold_changed(_delta: int) -> void:
 	_refresh()
 
 # ---------------------------------------------------------------- 输入
@@ -223,7 +239,7 @@ func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) ->
 
 ## 按下之后直接拖到别的格子上松开 = 放到那个格子上。松开永远是按下的那个格子报的(鼠标被它抓住),
 ## 所以要看鼠标下面现在是哪个格子; 还在原来的格子上松开不算, 那是"拿在手里等下一步再点"。
-## 拖出了窗口和快捷栏(不在任何格子上)松开 = 扔到地上
+## 拖出了窗口和快捷栏(不在任何格子上)松开 = 扔到地上; 开着的商店窗口上松开 = 卖给商店(sell_target)
 func _on_slot_released(view: ItemSlot, mouse_button: MouseButton) -> void:
 	if mouse_button != MOUSE_BUTTON_LEFT or _hand == null:
 		return
@@ -232,6 +248,8 @@ func _on_slot_released(view: ItemSlot, mouse_button: MouseButton) -> void:
 		_place(target.get_meta("ref"))
 	elif target == null and not _inside_ui(_mouse):
 		_drop_held()
+	elif target == null and sell_target.is_valid() and sell_target.call(_hand, _mouse):
+		_hand = null   # 商店接手了(卖了, 或者 rare 的在等确认): 手里的东西放下
 	_refresh()
 
 ## 把手里的物品放到 dst: 能放就放(空格 / 合并 / 互换), 放不下就还拿在手里
@@ -337,10 +355,13 @@ func _refresh() -> void:
 	_stat_labels["hp"].text = str(player.max_hp)
 	_stat_labels["move_speed"].text = ItemDB.format_stat("move_speed", float(player.stat_bonuses.get("move_speed", 0.0)))
 	_stat_labels["attack_speed"].text = ItemDB.format_stat("attack_speed", float(player.stat_bonuses.get("attack_speed", 0.0)))
+	_gold_tag.amount = inventory.gold
 	if player.anim.sprite_frames != null:
 		_doll_preview.texture = player.anim.sprite_frames.get_frame_texture("idle", 0)
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
+	elif _tooltip.visible and _external != null:
+		show_item_tooltip(_external, _external_hint, _external_price)
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、分页和按钮、操作提示、确认框里的字,
 ## 再刷新一遍(格子里的部位名和提示框是重画 / 重写的时候翻译的)
@@ -393,16 +414,36 @@ func _on_slot_hover(view: ItemSlot, over: bool) -> void:
 ## 鼠标停在 view 上: 显示这一格的说明。空的装备格显示部位名, 其它空格不显示
 func _show_tooltip(view: ItemSlot) -> void:
 	_hovered = view
+	_external = null
 	var ref: Inventory.Ref = view.get_meta("ref")
 	var stack := view.stack
 	if stack == null and ref.container != Inventory.Ref.EQUIP:
 		_tooltip.visible = false
 		return
 	var def := stack.def if stack != null else null
+	_fill_tooltip(def, ref.slot if def == null else "", _hint_for(ref, def) if def != null else "", _sell_text(def))
+
+## 给别的界面用(商店的货单): 鼠标停在一件不在物品栏格子里的东西上, 显示它的说明。
+## hint = 最下面一行操作提示, price = 价钱那一行(都是拼好、翻译过的字)。鼠标离开了调 hide_item_tooltip
+func show_item_tooltip(def: ItemDef, hint: String, price: String) -> void:
+	_hovered = null
+	_external = def
+	_external_hint = hint
+	_external_price = price
+	_fill_tooltip(def, "", hint, price)
+
+## 鼠标离开了借提示框的那一行: 提示框收起来(格子上的提示框归格子自己管, 这里不碰)
+func hide_item_tooltip() -> void:
+	if _external != null:
+		_external = null
+		_tooltip.visible = false
+
+## 提示框的内容。def == null 时是一个空的装备格: slot 是部位, 显示部位名; hint / price 是最下面两行
+func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String) -> void:
 	var tint := ItemDB.rarity_color(def.rarity) if def != null else Color(0.62, 0.66, 0.76)
 	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
 	if def == null:
-		_tt_name.text = I18n.t(ItemDB.slot_name(ref.slot))
+		_tt_name.text = I18n.t(ItemDB.slot_name(slot))
 		_tt_kind.text = I18n.t("Nothing equipped")
 	else:
 		_tt_name.text = I18n.t(def.display_name)
@@ -425,11 +466,19 @@ func _show_tooltip(view: ItemSlot) -> void:
 		_tt_req.text = I18n.f("Requires character Lv.%d  (you are Lv.%d)", [def.level, player.level])
 	_tt_desc.text = I18n.t(def.desc) if def != null else ""
 	_tt_desc.visible = def != null and def.desc != ""
-	_tt_hint.text = _hint_for(ref, def)
-	_tt_price.text = I18n.f("Sell price  %d G", [def.price]) if def != null else ""
+	_tt_hint.text = hint
+	_tt_price.text = price
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
+
+## 提示框里价钱那一行(物品栏里的东西): 卖给商店能得多少(见 ShopDB.sell_price); 商店不收的写明
+func _sell_text(def: ItemDef) -> String:
+	if def == null:
+		return ""
+	if ShopDB.sell_price(def) <= 0:
+		return I18n.t("Not bought by shops")
+	return I18n.f("Sell price  %s G", [UiKit.grouped(ShopDB.sell_price(def))])
 
 ## 提示框里名字下面的一行里, 道具是哪一类: 装备写等级和部位(和 DNF 一样带"装备等级"), 其它写类型
 func _kind_of(def: ItemDef) -> String:
@@ -600,6 +649,12 @@ func _build_bag() -> VBoxContainer:
 	_hints.append(UiKit.label(I18n.t("Right-click: equip / use"), UiKit.HINT, 12, hints))
 	_hints.append(UiKit.label(I18n.t("Shift + click: quick move"), UiKit.HINT, 12, hints))
 	foot.add_child(hints)
+	# 身上带着的金币(和 DNF 一样写在物品栏窗口的最下面一行), 靠右; 定宽的一块, 数再长也不把窗口撑宽
+	var spring := Control.new()
+	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(spring)
+	_gold_tag = GoldTag.new()
+	foot.add_child(_gold_tag)
 	box.add_child(foot)
 	_select_tab(0)
 	return box
@@ -680,3 +735,32 @@ func _build_confirm() -> void:
 	_confirm_cancel = UiKit.button(I18n.t("Cancel"))
 	_confirm_cancel.pressed.connect(cancel_confirm)
 	row.add_child(_confirm_cancel)
+
+
+## 物品栏窗口最下面靠右的那一块: 身上带着多少金币(一枚金币 + 数, 金币的颜色来自配置)。自己画, 换语言不用管("G" 和 HP 一样不翻译)。
+## 定宽: 数再长也不把窗口撑宽(撑宽了会压到旁边的人物属性窗口), 放不下的部分裁掉。不接鼠标
+class GoldTag extends Control:
+	const WIDTH := 104.0
+	const TEXT_SIZE := 13
+
+	var amount := 0:
+		set(value):
+			if value != amount:
+				amount = value
+				queue_redraw()
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(WIDTH, 0.0)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	## 画出来的数(测试 / 截图用)
+	func text() -> String:
+		return "%s G" % UiKit.grouped(amount)
+
+	func _draw() -> void:
+		var cy := size.y * 0.5
+		var color := ShopDB.gold_color()
+		draw_circle(Vector2(8.0, cy), 6.0, color.darkened(0.45))
+		draw_circle(Vector2(8.0, cy), 4.6, color)
+		draw_circle(Vector2(6.6, cy - 1.6), 1.4, color.lightened(0.5))
+		draw_string(ThemeDB.fallback_font, Vector2(18.0, cy + 5.0), text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 18.0, TEXT_SIZE, UiKit.KEY)

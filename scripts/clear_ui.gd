@@ -4,7 +4,7 @@ extends CanvasLayer
 ## 下面是三个去向。数据在 RunLog 里(Game 进地牢时开的那一份), 这里只读它、显示它。
 ##
 ##   标题下面:  地牢的名字 + 这一带的难度
-##   左边:      用时 / 这一带得了多少经验 / 升了几级
+##   左边:      用时 / 这一带得了多少经验 / 捡了多少金币 / 升了几级
 ##   右边:      战利品 = 捡起来的怪物掉落(图标 + 名字 + 个数, 一次露 LOOT_ROWS 行, 多了滚动; 一个都没捡到时写一句)
 ##   按钮:      再打一次(= R, 新的布局、同一个难度) / 选择地下城(在地牢里打开大地图) / 回城(= B)
 ##
@@ -27,8 +27,8 @@ const LOOT_ROWS := 4
 const LOOT_ROW := 24.0
 ## 面板的底边离底部那一排的顶多远(和精英 / Boss 的大血条一样)
 const GAP_ABOVE_ROW := 8.0
-## 三行统计的名字(英文原文, 翻译键)
-const ROW_KEYS := ["Time", "EXP gained", "Level"]
+## 左边几行统计的名字(英文原文, 翻译键); "Gold" 是金币在配置里的名字(ShopDB), 这里不另写一句
+const ROW_KEYS := ["Time", "EXP gained", "Gold", "Level"]
 
 ## 游戏流程(再打一次 / 选地牢 / 回城, 人物的等级)在 Game 里
 var game: Game = null
@@ -36,7 +36,7 @@ var game: Game = null
 var _window: PanelContainer
 var _title: Label
 var _sub: Label
-## 三行统计: ROW_KEYS 里的键 -> 行名的 Label / 值的 Label
+## 几行统计: ROW_KEYS 里的键 -> 行名的 Label / 值的 Label
 var _captions: Dictionary = {}
 var _values: Dictionary = {}
 var _loot_box: VBoxContainer
@@ -161,7 +161,7 @@ func title_text() -> String:
 func subtitle_text() -> String:
 	return _sub.text
 
-## 三行统计: 行的名字 -> 值
+## 几行统计: 行的名字 -> 值
 func rows() -> Dictionary:
 	var result := {}
 	for key: String in ROW_KEYS:
@@ -217,6 +217,7 @@ func _refresh() -> void:
 	_sub.text = I18n.t(_run.def.display_name) + "  ·  " + _run.def.describe(_run.difficulty)
 	_values["Time"].text = _run.time_text()
 	_values["EXP gained"].text = "+%d" % _run.exp
+	_values["Gold"].text = "+%s G" % UiKit.grouped(_run.gold)
 	_values["Level"].text = _level_text()
 	_rebuild_loot()
 

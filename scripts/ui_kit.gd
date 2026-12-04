@@ -94,3 +94,23 @@ static func button(text: String) -> Button:
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	return b
+
+## 数字按千分位写: 1234567 -> "1,234,567"。金币的数用它(和 DNF 一样); 按语言换写法是以后的事
+static func grouped(n: int) -> String:
+	var digits := str(absi(n))
+	var out := ""
+	var count := 0
+	for i in digits.length():
+		if count == 3:
+			out = "," + out
+			count = 0
+		out = digits[digits.length() - 1 - i] + out
+		count += 1
+	return ("-" if n < 0 else "") + out
+
+## 一个键帽(深底 + 细边 + 键名), 画在 canvas 上: 地上的物品 / 开店的 NPC 头顶那个"按 X"的提示。
+## r = 键帽的矩形(canvas 的局部坐标), key = 键名(从输入映射里读, 见 SkillDB.action_key)
+static func draw_key_badge(canvas: CanvasItem, r: Rect2, key: String) -> void:
+	canvas.draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
+	canvas.draw_rect(r, KEY, false, 1.0)
+	canvas.draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)

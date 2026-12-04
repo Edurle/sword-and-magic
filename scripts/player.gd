@@ -11,6 +11,8 @@ extends Entity
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
+## 地上的金币走过去自动捡(不用按键, 见 _collect_gold), 发 gold_picked(这一趟的结算记金币)。
+## 脚边没有可捡的东西时按 X 是和旁边的店员说话(talk_requested, 开商店由 Game 决定)。
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
@@ -25,6 +27,11 @@ signal item_picked(def: ItemDef, taken: int, left: int)
 ## 捡起来了一堆怪物掉的东西(这一趟的结算要记进战利品, 见 RunLog): count = 实际拿走几个。
 ## 自己从物品栏扔出去再捡回来的不发
 signal loot_picked(def: ItemDef, count: int)
+## 捡起来了一堆金币(走过去自动捡的): amount = 实际拿走多少, at = 金币堆在哪(世界坐标, 飘字用)。
+## 钱包满了拿不动的那部分留在地上
+signal gold_picked(amount: int, at: Vector2)
+## 和旁边的店员说了话(按了 X, 脚边没有可捡的东西): npc 是开店的那个 NPC 摆设。开不开商店由 Game 决定
+signal talk_requested(npc: Prop)
 ## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
@@ -81,6 +88,8 @@ var spirit := 0
 var stat_bonuses: Dictionary = {}
 ## 现在高亮着的那个地上的物品(拾取范围内最近的一件)
 var _pick_target: GroundItem = null
+## 现在高亮着的那个店员(说话范围内、脚边没有可捡的东西时): 它头顶显示 X 键帽
+var _talk_target: Prop = null
 
 ## 场景里设置的移速, 装备的加成叠在这上面
 var _base_move_speed := 200.0
@@ -161,6 +170,8 @@ func _physics_process(delta: float) -> void:
 	_attack_over()
 	_use_queued()
 	_update_pick_target()
+	_update_talk_target()
+	_collect_gold()
 	_tick_buffs(delta)
 	if not is_dead() and mp < float(max_mp):
 		mp = minf(mp + mp_regen * delta, float(max_mp))
@@ -696,12 +707,16 @@ func nearest_item() -> GroundItem:
 
 ## 按了 X: 捡起脚边最近的一件。物品栏放不下的部分留在地上。返回有没有捡到东西。
 ## 只要脚边有东西就会发一次 item_picked(哪怕一个都放不下, 界面要提示"物品栏满");
-## 捡起来的是怪物掉的东西时再发一次 loot_picked(实际拿走的个数, 结算画面记战利用)
+## 捡起来的是怪物掉的东西时再发一次 loot_picked(实际拿走的个数, 结算画面记战利用)。
+## 脚边没有可捡的东西时是和旁边的店员说话(见 talk_requested), 这时返回 false
 func try_pick_up() -> bool:
 	if is_dead():
 		return false
 	var item := nearest_item()
 	if item == null:
+		var npc := nearest_npc()
+		if npc != null:
+			talk_requested.emit(npc)
 		return false
 	var def := item.stack.def
 	var count: int = item.stack.count
@@ -732,3 +747,69 @@ func drop_from_inventory(ref: Inventory.Ref) -> bool:
 		return false
 	GroundItem.toss(get_parent(), arena, global_position, facing, stack)
 	return true
+
+# ---------------------------------------------------------------- 地上的金币 / 店员
+## 脚边(拾取范围内)最近的、已经落地的一堆金币; 没有返回 null。只找和自己在同一个 World 里的
+func nearest_gold() -> GroundGold:
+	var world := get_parent()
+	if world == null:
+		return null
+	var best: GroundGold = null
+	var best_d := INF
+	for node in world.get_children():
+		var pile := node as GroundGold
+		if pile == null or not pile.settled or pile.is_queued_for_deletion():
+			continue
+		var d := pile.global_position - global_position
+		if absf(d.x) > PICKUP_RANGE.x or absf(d.y) > PICKUP_RANGE.y:
+			continue
+		var dist := d.length()
+		if dist < best_d:
+			best_d = dist
+			best = pile
+	return best
+
+## 和 DNF 一样金币走过去就捡(不用按 X): 脚边最近的一堆金币进钱包, 发 gold_picked。
+## 死了不捡; 钱包满了(见 Inventory.add_gold)捡不动的那部分留在地上
+func _collect_gold() -> void:
+	if is_dead():
+		return
+	var pile := nearest_gold()
+	if pile == null:
+		return
+	var got := inventory.add_gold(pile.amount)
+	if got <= 0:
+		return
+	pile.take(got)
+	gold_picked.emit(got, pile.landing_point())
+
+## 说话范围内(Prop.TALK_RANGE)离自己最近的店员; 没有返回 null
+func nearest_npc() -> Prop:
+	var world := get_parent()
+	if world == null:
+		return null
+	var best: Prop = null
+	var best_d := INF
+	for node in world.get_children():
+		var npc := node as Prop
+		if npc == null or not npc.is_keeper() or not npc.in_talk_range(global_position):
+			continue
+		var dist := npc.global_position.distance_to(global_position)
+		if dist < best_d:
+			best_d = dist
+			best = npc
+	return best
+
+## 能说话的店员变了(走近 / 走开 / 脚边有了可捡的东西): 头顶的 X 键帽跟着换。
+## 脚边有可捡的东西时 X 是捡东西, 这时不提示说话
+func _update_talk_target() -> void:
+	var npc: Prop = null
+	if not is_dead() and _pick_target == null:
+		npc = nearest_npc()
+	if is_instance_valid(_talk_target):
+		if _talk_target == npc:
+			return
+		_talk_target.highlighted = false
+	_talk_target = npc
+	if _talk_target != null:
+		_talk_target.highlighted = true

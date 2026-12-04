@@ -3,7 +3,8 @@ extends Node
 ## + 怪物掉落 / 地上的物品 / 拾取 + 技能树 / 技能栏 / 施放 + 人物属性 / 经验 / 等级
 ## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置 + 怪物头顶的等级 / 名字 / 分层血条、精英 / Boss 的大血条和出场提示
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
-## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 多语言的自动化测试(无头运行, 不需要窗口):
+## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
+## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
@@ -293,6 +294,21 @@ func _mouse_drag(from: Vector2, to: Vector2) -> void:
 	await _mouse_down(from)
 	await _mouse_move(to)
 	await _mouse_up(to)
+
+## 在界面坐标 pos 处滚一下鼠标滚轮(down = 往下), 再走 2 帧(滚动条跟着事件走, 排版在下一帧)。
+## 和真的滚轮一样按下、松开发一对: 只发按下的话引擎认为那个键一直按着, 后面的点击会交给滚轮时鼠标下面的那个控件, 不是点在哪个控件上就是哪个
+func _mouse_wheel(pos: Vector2, down := true) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.position = _to_window(pos)
+	ev.global_position = ev.position
+	ev.button_index = MOUSE_BUTTON_WHEEL_DOWN if down else MOUSE_BUTTON_WHEEL_UP
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _step(1)
+	var up: InputEventMouseButton = ev.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _step(1)
 
 ## 按一下某个按键动作(通过输入事件, 走 _unhandled_input), 再走 2 帧
 func _press(action: String) -> void:
@@ -955,6 +971,10 @@ func _run() -> void:
 	await _test_monster_tags()
 	print("=== clear results: the run log (exp / loot / time), the results window, its three ways out, the world map after a clear ===")
 	await _test_clear_screen()
+	print("=== gold & shops: the config, the wallet, buying / selling / buying back, gold on the ground, the shop window ===")
+	await _test_shop_data()
+	await _test_gold_ground()
+	await _test_shop_ui()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
@@ -7405,3 +7425,756 @@ func _test_clear_screen() -> void:
 	_check(zh and clear_ui.title_text() == "DUNGEON CLEAR" and clear_ui.empty_text() == "Nothing picked up" and clear_ui.choose_button().text == "Choose dungeon",
 		"RESULTS: the open results window follows a language switch, and back")
 	await _drop(main)
+
+
+# ---------------------------------------------------------------- 金币与商店: 配置和规则(纯数据)
+## shops.json / 掉落表的金币 / 难度的金币倍率能读出来而且每一项都写得对; 掷金币; Inventory 的钱包(上限)和买 / 卖 / 回购;
+## 写错的地方 ShopDB / DropDB / ItemDB 会报出来
+func _test_shop_data() -> void:
+	ShopDB.ensure_loaded()
+	var ids := ShopDB.ids()
+	_check(ShopDB.errors.is_empty(), "SHOP CONFIG: shops.json loads without errors  %s" % str(ShopDB.errors))
+	_check(ids == ["general_store", "forge"], "SHOP CONFIG: the shops come from the config, in its order  %s" % str(ids))
+	var store := ShopDB.shop("general_store")
+	var potion := ItemDB.item("potion_hp_small")
+	var large := ItemDB.item("potion_hp_large")
+	_check(store != null and store.display_name == "General Store" and store.goods.size() == 2 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
+		and store.item(1) == large and int(store.goods[1]["price"]) == large.price and store.item(9) == null and ShopDB.has("forge") and not ShopDB.has("no_such"),
+		"SHOP CONFIG: a shop lists its goods; goods without a price of their own sell at the item's price")
+	_check(ShopDB.sell_price(potion) == 5 and ShopDB.sell_price(ItemDB.item("slime_jelly")) == 1 and ShopDB.sell_price(ItemDB.item("moonlit_sabre")) == 1500,
+		"SHOP CONFIG: selling pays the price times sell_ratio, rounded down (20 -> 5, 5 -> 1, 6000 -> 1500)")
+	_check(ShopDB.gold_name() == "Gold" and ShopDB.gold_color() == Color("ffd96a") and ShopDB.gold_max() == 200000000 and ShopDB.buyback_max() == 24,
+		"SHOP CONFIG: gold has a name, a colour and a cap; a shop remembers a limited number of sold stacks")
+	# 城镇里的店员: 摆设里写了 shop 的 NPC 开的都是配置里有的商店, 别的摆设不是店员
+	var keepers := 0
+	var keepers_ok := true
+	for p in GameData.town().places:
+		for raw in p.props:
+			var prop := Prop.make(raw)
+			if raw.has("shop"):
+				keepers += 1
+				keepers_ok = keepers_ok and prop.kind == Prop.Kind.NPC and ShopDB.has(prop.shop)
+			else:
+				keepers_ok = keepers_ok and not prop.is_keeper()
+			prop.free()   # 没进场景树的节点用完自己释放, 不然进程退出时报泄漏
+	_check(keepers == 2 and keepers_ok, "SHOP CONFIG: the town's shopkeepers (%d) are NPCs that open shops the config knows; other props are not keepers" % keepers)
+	var gold_by_difficulty: Array = []
+	for d in WorldDB.difficulties():
+		gold_by_difficulty.append(d.gold)
+	_check(gold_by_difficulty == [1.0, 1.2, 1.5, 2.0], "GOLD CONFIG: every difficulty has a gold multiplier  %s" % str(gold_by_difficulty))
+
+	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	ShopDB._reset()
+	ShopDB._parse({
+		"gold": {"name": "", "color": "nope", "max": 0, "bogus": 1},
+		"sell_ratio": 1.5,
+		"buyback_max": 0,
+		"extra": 1,
+		"shops": [
+			{"name": "No Id"},
+			{"id": "a", "name": "A", "goods": [{"id": "potion_hp_small"}, {"id": "no_such"}, {"id": "potion_hp_small"}, {"id": "iron_sword", "price": -1}, "bogus"]},
+			{"id": "a"},
+			{"id": "b", "goods": "nope"},
+			"not a dict",
+			{"id": "c", "goods": [{"id": "slime_jelly", "prce": 3}]},
+		],
+	})
+	ShopDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := ShopDB.errors
+	var kept: Array[String] = ShopDB.ids()
+	_check(kept == ["a", "c"] and bad.size() == 17 and str(bad).contains("不认识的字段") and str(bad).contains("重复") and str(bad).contains("no_such") and str(bad).contains("一件货都没有"),
+		"SHOP VALIDATION: a broken config is reported instead of crashing; broken shops are dropped, broken goods skipped (%d problems, expected 17)  %s" % [bad.size(), str(bad)])
+	_check(ShopDB.shop("a").goods.size() == 1 and int(ShopDB.shop("a").goods[0]["price"]) == 20 and int(ShopDB.shop("c").goods[0]["price"]) == 5
+		and ShopDB.sell_price(potion) == 0 and ShopDB.gold_max() == ShopDB.DEFAULT_GOLD_MAX,
+		"SHOP VALIDATION: a bad price / an unknown field costs only that good; a bad sell_ratio means shops pay nothing, a bad cap falls back to the default")
+	ShopDB._reset()
+	ShopDB.ensure_loaded()
+	_check(ShopDB.errors.is_empty() and ShopDB.ids() == ids, "SHOP VALIDATION: the real config loads again after the broken one")
+
+	# 掷金币: 按掉落表的金币规则和等级; 精英 / Boss 的倍率; 掉落表可以覆盖一部分
+	DropDB.ensure_loaded()
+	var slime_rule := DropDB.table("slime").gold
+	var boss_rule := DropDB.table("ogre_boss").gold
+	_check(slime_rule.chance == 1.0 and slime_rule.min_amount == 3 and slime_rule.max_amount == 7 and slime_rule.per_level == 2
+		and boss_rule.min_amount == 30 and boss_rule.max_amount == 60 and boss_rule.chance == 1.0 and boss_rule.per_level == 2,
+		"GOLD CONFIG: every drop table rolls gold by the shared rule; a table can override part of it (the boss drops more)")
+	_check(DropDB.gold_scale(Monster.Rank.NORMAL) == 1.0 and DropDB.gold_scale(Monster.Rank.ELITE) == 4.0 and DropDB.gold_scale(Monster.Rank.BOSS) == 12.0, "GOLD CONFIG: elites and bosses drop more gold")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var in_range := true
+	for i in 100:
+		var g := DropDB.roll_gold("slime", 4, 1.0, rng)
+		in_range = in_range and g >= 9 and g <= 13   # [3, 7] + 2 x (4 - 1)
+	_check(in_range, "GOLD CONFIG: with the real rule a Lv.4 slime drops 9 ~ 13 gold")
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 0.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"gold": {"chance": 1.0, "amount": [10, 10], "per_level": 5, "elite": 4.0, "boss": 12.0},
+		"monsters": [{"id": "g_always"}, {"id": "g_never", "gold": {"chance": 0.0}}, {"id": "g_fixed", "gold": {"amount": [3, 3], "per_level": 0}}, {"id": "g_rare", "gold": {"chance": 0.5}}],
+	})
+	DropDB._loaded = true
+	var rolled := true
+	var seen_rare := false
+	for i in 60:
+		var r := DropDB.roll_gold("g_rare", 1, 1.0, rng)
+		seen_rare = seen_rare or r > 0
+		rolled = rolled and (r == 10 or r == 0) and DropDB.roll_gold("g_always", 1, 1.0, rng) == 10 and DropDB.roll_gold("g_always", 5, 1.0, rng) == 30 \
+			and DropDB.roll_gold("g_always", 1, 4.0, rng) == 40 and DropDB.roll_gold("g_never", 1, 1.0, rng) == 0 \
+			and DropDB.roll_gold("g_fixed", 9, 1.0, rng) == 3 and DropDB.roll_gold("no_such", 1, 1.0, rng) == 0
+	_check(rolled and seen_rare, "GOLD ROLL: gold follows the table's rule and the monster's level, times the scale passed in; chance 0 or no table -> none, chance 0.5 -> some of the time")
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 0.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"gold": "nope",
+		"monsters": [{"id": "g_bad", "gold": {"chance": 2, "amount": [3, 1], "per_level": -1, "elite": 3}}],
+	})
+	DropDB._loaded = true
+	var bad_gold := DropDB.errors
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 0.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"gold": {"elite": 0},
+		"monsters": [{"id": "g_bad2", "gold": "x"}],
+	})
+	DropDB._loaded = true
+	var bad_gold2: int = DropDB.errors.size()
+	var rolls_nothing := DropDB.roll_gold("g_bad", 1, 1.0, rng) == 0 and DropDB.roll_gold("g_bad2", 1, 1.0, rng) == 0
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	_check(bad_gold.size() == 5 and str(bad_gold).contains("不是一个对象") and str(bad_gold).contains("elite") and bad_gold2 == 2 and rolls_nothing and DropDB.errors.is_empty(),
+		"GOLD VALIDATION: a broken gold rule is reported (not an object, chance out of range, min above max, negative per level, elite only on the shared rule, elite must be above 0) and rolls nothing  %d / %d" % [bad_gold.size(), bad_gold2])
+	# 配置里没写 gold: 谁都不掉金币
+	DropDB._reset()
+	DropDB._parse({"gear": {"chance": 0.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]}, "monsters": [{"id": "g_none"}]})
+	DropDB._loaded = true
+	var none := DropDB.roll_gold("g_none", 5, 1.0, rng) == 0 and DropDB.errors.is_empty()
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	_check(none, "GOLD ROLL: a config without a gold rule drops no gold")
+
+	# 钱包: 上限; 得到 / 花掉
+	var inv := Inventory.new()
+	var deltas: Array = []
+	inv.gold_changed.connect(func(delta: int) -> void: deltas.append(delta))
+	_check(inv.gold == 0 and inv.add_gold(50) == 50 and inv.gold == 50 and deltas == [50], "GOLD: gold is a number on the character, not an item; adding reports the change")
+	_check(inv.add_gold(0) == 0 and inv.add_gold(-5) == 0 and deltas.size() == 1 and inv.spend_gold(0) and deltas.size() == 1, "GOLD: zero or negative amounts change nothing")
+	inv.gold = ShopDB.gold_max() - 30
+	_check(inv.add_gold(100) == 30 and inv.gold == ShopDB.gold_max() and deltas.back() == 30 and inv.add_gold(1) == 0, "GOLD: gold is capped at the config's max; what does not fit is not taken")
+	_check(not inv.spend_gold(ShopDB.gold_max() + 1) and inv.gold == ShopDB.gold_max() and not inv.spend_gold(-1) and inv.spend_gold(25)
+		and inv.gold == ShopDB.gold_max() - 25 and deltas.back() == -25, "GOLD: spending needs enough gold; a failed spend changes nothing")
+	_check(UiKit.grouped(0) == "0" and UiKit.grouped(999) == "999" and UiKit.grouped(1000) == "1,000" and UiKit.grouped(1234567) == "1,234,567" and UiKit.grouped(-1500) == "-1,500",
+		"GOLD: amounts are written with thousands separators")
+	_check(Inventory.new().gold == 0, "GOLD: a fresh inventory has no gold")
+	var fresh := Inventory.new()
+	fresh.apply_starter(ItemDB.starter())
+	_check(fresh.gold == 150, "GOLD: the starter kit's gold is handed out with its items")
+
+	inv.apply_starter(ItemDB.starter())   # 后面的买卖用带着开局礼包的物品栏
+	# 买: 钱够、放得下才成交
+	inv.gold = 0
+	var shop_id := "general_store"
+	var potions: int = inv.count_of("potion_hp_small")
+	var gold_events0: int = deltas.size()
+	_check(inv.buy(shop_id, 0) == Inventory.Trade.NO_GOLD and inv.count_of("potion_hp_small") == potions, "BUY: without gold nothing is sold")
+	inv.gold = 19
+	_check(inv.buy(shop_id, 0) == Inventory.Trade.NO_GOLD and inv.gold == 19, "BUY: one gold short is still not enough")
+	inv.gold = 100
+	_check(inv.buy(shop_id, 0) == Inventory.Trade.OK and inv.gold == 80 and inv.count_of("potion_hp_small") == potions + 1 and deltas.slice(gold_events0) == [-20],
+		"BUY: buying pays the price and puts the item into the bag")
+	_check(inv.buy(shop_id, 0, 3) == Inventory.Trade.OK and inv.gold == 20 and inv.count_of("potion_hp_small") == potions + 4, "BUY: buying several at once pays several times")
+	_check(inv.buy(shop_id, 0, 2) == Inventory.Trade.NO_GOLD and inv.buy(shop_id, 7) == Inventory.Trade.NO_SUCH_THING and inv.buy("no_such", 0) == Inventory.Trade.NO_SUCH_THING
+		and inv.buy(shop_id, 0, 0) == Inventory.Trade.NO_SUCH_THING and inv.buy(shop_id, -1) == Inventory.Trade.NO_SUCH_THING and inv.gold == 20 and inv.count_of("potion_hp_small") == potions + 4,
+		"BUY: not enough gold for the whole lot, or no such goods / shop / count -> nothing happens")
+	var tight := Inventory.new()
+	tight.gold = 100000
+	var stack_max := potion.max_stack
+	potion.max_stack = 2
+	while tight.add(potion, 2) == 0:
+		pass   # 把消耗品页塞满(每格 2 个)
+	var room: int = tight.room_for(potion)
+	var full_buys: bool = tight.buy(shop_id, 0) == Inventory.Trade.NO_ROOM and tight.buy(shop_id, 0, 5) == Inventory.Trade.NO_ROOM and tight.gold == 100000
+	potion.max_stack = stack_max
+	_check(room == 0 and full_buys and tight.room_for(potion) > 0, "BUY: with a full bag nothing is sold, not even part of it")
+	# 卖: 只收物品栏 / 快捷栏里的, 整堆一起卖, 得 定价 x sell_ratio x 个数, 记进这家商店的回购列表
+	inv.gold = 0
+	var jelly_ref := _ref_of(inv, "slime_jelly")
+	_check(inv.sell(shop_id, jelly_ref) == Inventory.Trade.OK and inv.gold == 3 and inv.count_of("slime_jelly") == 0
+		and inv.buyback_of(shop_id) == [{"id": "slime_jelly", "count": 3, "total": 3}] and inv.buyback_of("forge").is_empty(),
+		"SELL: a whole stack goes for sell price x count and is remembered by that shop for buying back")
+	_check(inv.sell(shop_id, jelly_ref) == Inventory.Trade.CANNOT_SELL and inv.sell(shop_id, Inventory.Ref.equip("weapon")) == Inventory.Trade.CANNOT_SELL
+		and inv.sell(shop_id, Inventory.Ref.bag("equipment", 23)) == Inventory.Trade.CANNOT_SELL and inv.sell("no_such", _ref_of(inv, "iron_sword")) == Inventory.Trade.NO_SUCH_THING
+		and inv.count_of("iron_sword") == 1, "SELL: an empty slot, something worn, or a shop that does not exist -> nothing is sold")
+	var medal := ItemDB.item("novice_medal")
+	var price := medal.price
+	medal.price = 0
+	var unsold: bool = ShopDB.sell_price(medal) == 0 and inv.sell(shop_id, _ref_of(inv, "novice_medal")) == Inventory.Trade.CANNOT_SELL and inv.count_of("novice_medal") == 1
+	medal.price = price
+	_check(unsold, "SELL: something with no price is not bought by shops")
+	# 回购: 按卖价整条买回; 钱不够 / 放不下时那条还在
+	inv.gold = 2
+	_check(inv.buy_back(shop_id, 0) == Inventory.Trade.NO_GOLD and inv.count_of("slime_jelly") == 0 and inv.buyback_of(shop_id).size() == 1,
+		"BUY BACK: without the gold it cost nothing comes back; the offer stays")
+	var jelly := ItemDB.item("slime_jelly")
+	var jelly_max := jelly.max_stack
+	jelly.max_stack = 1
+	while inv.add(jelly, 1) == 0:
+		pass   # 把材料页塞满(每格 1 个)
+	inv.gold = 100
+	_check(inv.buy_back(shop_id, 0) == Inventory.Trade.NO_ROOM and inv.buyback_of(shop_id).size() == 1, "BUY BACK: with a full bag it stays in the list")
+	jelly.max_stack = jelly_max
+	while true:
+		var left_ref := _ref_of(inv, "slime_jelly")
+		if left_ref == null:
+			break
+		inv.take(left_ref)
+	_check(inv.gold == 100 and inv.buy_back(shop_id, 0) == Inventory.Trade.OK and inv.gold == 97 and inv.count_of("slime_jelly") == 3 and inv.buyback_of(shop_id).is_empty(),
+		"BUY BACK: the sold stack comes back for what it sold for")
+	_check(inv.buy_back(shop_id, 0) == Inventory.Trade.NO_SUCH_THING and inv.buy_back("forge", 0) == Inventory.Trade.NO_SUCH_THING and inv.buy_back(shop_id, -1) == Inventory.Trade.NO_SUCH_THING,
+		"BUY BACK: nothing left to buy back")
+	# 超了 buyback_max 条: 最早卖的挤掉
+	_check(inv.sell(shop_id, _ref_of(inv, "slime_jelly")) == Inventory.Trade.OK and inv.gold == 100 and inv.buyback_of(shop_id).size() == 1, "SELL: setup - the jelly is sold again")
+	var limit := ShopDB._buyback_max
+	ShopDB._buyback_max = 2
+	for id in ["iron_sword", "copper_ring", "swift_boots"]:
+		inv.sell(shop_id, _ref_of(inv, id))
+	var remembered: Array = inv.buyback_of(shop_id)
+	ShopDB._buyback_max = limit
+	_check(remembered.size() == 2 and remembered[0]["id"] == "swift_boots" and remembered[1]["id"] == "copper_ring" and inv.buyback_of("forge").is_empty(),
+		"SELL: a shop remembers at most buyback_max sold stacks - the oldest are dropped; other shops keep their own lists")
+
+	# 开局带的钱写坏了会报出来
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [],
+		"starter": {"gold": -3},
+	})
+	var bad_starter: int = ItemDB.errors.size()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	ShopDB._reset()
+	ShopDB.ensure_loaded()
+	_check(bad_starter == 1 and ItemDB.errors.is_empty() and ShopDB.errors.is_empty() and ItemDB.item("potion_hp_small").price == 20,
+		"GOLD VALIDATION: a starter gold that is not a non-negative whole number is reported; the real items and shops load again")
+
+
+# ---------------------------------------------------------------- 地上的金币
+## 怪物死了掉金币(按掉落表和等级, 精英 / Boss / 难度乘倍率); 走过去自动捡(不用按 X); 没落地 / 死了 / 钱包满了不捡;
+## 和物品不压着; 换房间收走再放回; 结算画面的金币一行
+func _test_gold_ground() -> void:
+	var main := await _spawn_main()
+	var game := _game(main)
+	var player := _player(main)
+	var inv := player.inventory
+	var world: Node2D = _room(main).world
+	var arena: Arena = _room(main).arena
+	_check(inv.gold == 150 and game.run != null and game.run.gold == 0, "GOLD: the character starts with the starter kit's gold; a run's gold count starts at 0")
+	var picked: Array = []
+	player.gold_picked.connect(func(amount: int, at: Vector2) -> void: picked.append([amount, at]))
+	var g0: int = inv.gold
+	var spot := _at(main, Vector2(600, 464))
+	var pile := GroundGold.place(world, arena, spot, 25)
+	player.global_position = _at(main, Vector2(300, 464))
+	await _step(2)
+	var as_drop: GroundDrop = pile   # 按基类看它: 地上的金币不是物品(_ground 不收它)
+	_check(is_instance_valid(pile) and pile.settled and pile.amount == 25 and not (as_drop is GroundItem) and player.nearest_gold() == null and inv.gold == g0,
+		"GOLD: a pile of gold lies on the ground (it is not an item); from far away it is not picked up")
+	player.global_position = spot + Vector2(30.0, 0.0)
+	await _step(2)
+	_check(not is_instance_valid(pile) and inv.gold == g0 + 25 and picked == [[25, spot]] and _floating(main, "+25 G") and game.run.gold == 25,
+		"GOLD: walking up to it picks it up without pressing anything; '+25 G' floats where it lay; the run counts it")
+	# 没落稳不捡
+	player.global_position = _at(main, Vector2(300, 464))
+	await _step(2)
+	var bounced := GroundGold.scatter(world, arena, _at(main, Vector2(640, 464)), 9, RandomNumberGenerator.new())
+	player.global_position = bounced.landing_point()
+	await _step(2)
+	var still_bouncing: bool = is_instance_valid(bounced) and not bounced.settled and inv.gold == g0 + 25
+	await _step(45)
+	_check(still_bouncing and not is_instance_valid(bounced) and inv.gold == g0 + 34 and picked.back()[0] == 9, "GOLD: a pile still bouncing cannot be picked up; once it has settled it is")
+	# 死了不捡
+	var dead_pile := GroundGold.place(world, arena, player.global_position, 5)
+	player.die()
+	await _step(3)
+	var dead_keeps: bool = is_instance_valid(dead_pile) and inv.gold == g0 + 34
+	player.reset(player.global_position)
+	await _step(2)
+	_check(dead_keeps and not is_instance_valid(dead_pile) and inv.gold == g0 + 39, "GOLD: a dead character picks nothing up; back on their feet it is collected")
+	# 钱包满了捡不动; 差多少捡多少, 剩下的留在地上
+	inv.gold = ShopDB.gold_max()
+	var at_cap := GroundGold.place(world, arena, player.global_position, 7)
+	await _step(2)
+	var capped: bool = is_instance_valid(at_cap) and at_cap.amount == 7 and inv.gold == ShopDB.gold_max()
+	inv.gold = ShopDB.gold_max() - 3
+	await _step(2)
+	_check(capped and is_instance_valid(at_cap) and at_cap.amount == 4 and inv.gold == ShopDB.gold_max() and picked.back()[0] == 3,
+		"GOLD: at the cap nothing is taken; 3 short of it, 3 are taken and the rest stays on the ground")
+	at_cap.take(4)
+	inv.gold = g0 + 39
+	_check(game.run.gold == 42 and picked.size() == 4, "GOLD: the run counts exactly the gold picked up  [%d]" % game.run.gold)
+	# 和物品不压着(共用一套落点规则); 物品照旧要按 X, 金币不用
+	var goods := GroundItem.place(world, arena, _at(main, Vector2(900, 464)), ItemStack.new(ItemDB.item("slime_jelly")))
+	var beside := GroundGold.scatter(world, arena, _at(main, Vector2(880, 464)), 5, RandomNumberGenerator.new())
+	await _step(45)
+	_check(is_instance_valid(beside) and beside.landing_point().distance_to(goods.global_position) >= GroundDrop.MIN_GAP and is_instance_valid(goods)
+		and not _ground(world).is_empty() and _piles(world).size() == 1, "GOLD: gold and items share one rule for landing spots, so they do not land on each other")
+
+	# 怪物死了掉金币
+	for node in world.get_children():
+		if node is GroundGold or node is GroundItem:
+			node.queue_free()
+	player.global_position = _at(main, Vector2(200, 464))
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 0.0, "level_window": 2, "rarities": [{"rarity": "common", "weight": 1}]},
+		"gold": {"chance": 1.0, "amount": [8, 8], "per_level": 0, "elite": 4.0, "boss": 12.0},
+		"monsters": [{"id": "slime", "gold": {"chance": 0.0}}, {"id": "ogre"}, {"id": "ogre_boss"}],
+	})
+	DropDB._loaded = true
+	await _step(2)
+	var slime := _spawn_monster(main, "slime", Vector2(500, 300))
+	var ogre := _spawn_monster(main, "ogre", Vector2(620, 300))
+	var elite := _spawn_monster(main, "ogre", Vector2(740, 300))
+	elite.rank = Monster.Rank.ELITE
+	var boss := _spawn_monster(main, "ogre_boss", Vector2(860, 300))
+	boss.rank = Monster.Rank.BOSS
+	var hard := GameData.DifficultyDef.new()
+	hard.gold = 2.0
+	hard.drops = 1.0
+	hard.exp = 1.0
+	boss.difficulty = hard
+	slime.die()
+	ogre.die()
+	elite.die()
+	boss.die()
+	await _step(2)
+	var amounts: Array = []
+	for p in _piles(world):
+		amounts.append(p.amount)
+	amounts.sort()
+	_check(amounts == [8, 32, 192] and slime.is_dead() and game.run.gold == 42,
+		"GOLD: a dying monster drops gold by its table and level; an elite x4, a boss x12, times the difficulty's gold multiplier; a table with chance 0 drops none  %s" % str(amounts))
+	DropDB._reset()
+	DropDB.ensure_loaded()
+
+	# 结算画面的金币一行(这里直接把这一份记录交给结算画面; 通关时怎么交给它在 _test_clear_screen 里)
+	var run: RunLog = game.run
+	var clear_ui: ClearUI = main.get_node("ClearUI")
+	clear_ui.show_results(run)
+	await _step(1)
+	var gold_line: String = clear_ui.rows()["Gold"]
+	run.add_gold(0)
+	run.add_gold(8)
+	var gold_line2: String = clear_ui.rows()["Gold"]
+	clear_ui.hide_results()
+	_check(gold_line == "+42 G" and gold_line2 == "+50 G" and not clear_ui.is_open(),
+		"GOLD: the results window has a Gold line with what was picked up during the run, and it keeps counting after the clear  [%s -> %s]" % [gold_line, gold_line2])
+
+	# 换房间: 没捡的金币留在原来的房间, 回来还在原来的位置; 重新开始就清掉
+	var d := _dungeon(main)
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	var lying := GroundGold.place(d.room.world, d.room.arena, spot, 21)
+	player.global_position = spot + Vector2(-400.0, 0.0)
+	_check(game.run != run and game.run.gold == 0 and _piles(d.room.world).size() == 1, "GOLD: a new run starts its gold count at 0")
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(130, 484))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == Vector2i(-1, 0) and _piles(d.room.world).is_empty() and game.run.gold == 0, "GOLD: gold stays behind in the room you left")
+	_kill_all(main)
+	await _step(5)
+	went = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1216.0 - 120.0, 464))
+	_pacify(main)
+	await _step(30)
+	var back := _piles(d.room.world)
+	_check(went and d.cell == START and back.size() == 1 and back[0].amount == 21 and back[0].settled and back[0].global_position.distance_to(spot) <= 0.01,
+		"GOLD: coming back on foot, the pile is still lying where it was")
+	GroundGold.place(d.room.world, d.room.arena, spot, 3)
+	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	_check(d._leftovers.is_empty() and _piles(d.room.world).is_empty() and game.run.gold == 0, "GOLD: starting the dungeon over clears the gold that was lying around")
+	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
+	await _drop(main)
+
+
+# ---------------------------------------------------------------- 商店窗口
+## 在店员旁边按 X 开商店(脚边有东西先捡); 不锁人物; 走出范围 / Esc / 开大地图 / 换地点时关; 地牢里没有;
+## 买(左键 1 个, Shift + 左键 10 个; 钱不够 / 物品栏满); 卖(整堆, 稀有先确认, 定价 0 的不列); 回购;
+## 从物品栏拖进来卖; 停在一行上的提示框; 换语言
+func _test_shop_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var inv := player.inventory
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var requested: Array = []
+	var closes := [0]
+	game.shop_requested.connect(func(id: String) -> void: requested.append(id))
+	game.shop_closed.connect(func() -> void: closes[0] += 1)
+	var town := game.place as PlaceMap
+	_check(game.shop == null and not shop_ui.is_open() and game.can_open_shop() and player.nearest_npc() == null, "SHOP: in town no shop is open at first")
+	# 广场上的卫兵不是店员: 站到它旁边按 X 什么都不发生
+	var guard := _npc_of(town.current, "Guard")
+	player.global_position = guard.global_position + Vector2(40.0, 30.0)
+	await _step(2)
+	var near_guard: bool = player.nearest_npc() == null and not guard.highlighted
+	await _press("pick_up")
+	_check(near_guard and not shop_ui.is_open() and requested.is_empty(), "SHOP: a guard is not a shopkeeper - X next to them does nothing")
+
+	# 南街的商人开杂货铺
+	var south := town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(2)
+	var merchant := _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(-300.0, 0.0)
+	await _step(2)
+	var far_ok: bool = player.nearest_npc() == null and not merchant.highlighted
+	player.global_position = merchant.global_position + Vector2(Prop.TALK_RANGE.x + 1.0, 0.0)
+	await _step(2)
+	var edge_ok: bool = player.nearest_npc() == null
+	player.global_position = merchant.global_position + Vector2(Prop.TALK_RANGE.x, Prop.TALK_RANGE.y)
+	await _step(2)
+	_check(merchant.is_keeper() and merchant.shop == "general_store" and far_ok and edge_ok and player.nearest_npc() == merchant and merchant.highlighted,
+		"SHOP: the merchant of South Street is a shopkeeper; within arm's reach (exactly on the edge counts) they are marked with the X key badge, further away not")
+	# 脚边有东西时 X 先捡东西
+	var jelly0: int = inv.count_of("slime_jelly")
+	GroundItem.place(south.world, south.arena, player.global_position + Vector2(20.0, 0.0), ItemStack.new(ItemDB.item("slime_jelly")))
+	await _press("pick_up")
+	_check(inv.count_of("slime_jelly") == jelly0 + 1 and not shop_ui.is_open() and requested.is_empty(), "SHOP: with something to pick up at their feet, X picks it up first and leaves the shop closed")
+	await _press("pick_up")
+	await _step(2)
+	_check(requested == ["general_store"] and game.shop != null and game.shop.id == "general_store" and shop_ui.is_open() and shop_ui.title_text() == "General Store"
+		and shop_ui.gold_text() == "150 G" and shop_ui.tab() == ShopUI.Tab.BUY and not player.input_locked,
+		"SHOP: X next to the shopkeeper opens their shop: the window names the shop and shows the character's gold; the player is not locked")
+	var tabs_ok: bool = shop_ui.tab_button(0).text == "Buy" and shop_ui.tab_button(1).text == "Sell" and shop_ui.tab_button(2).text == "Buy back" and shop_ui.tab_button(0).button_pressed and not shop_ui.tab_button(1).button_pressed
+	_check(tabs_ok and shop_ui.row_count() == 2 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
+		and shop_ui.row(0).count_text() == "" and shop_ui.row(0).price_text() == "20 G" and shop_ui.row(1).def.id == "potion_hp_large" and shop_ui.row(1).price == 90
+		and shop_ui.hint_text() == "Click: buy 1      Shift + click: buy 10" and shop_ui.status_text() == "",
+		"SHOP: three pages - Buy, Sell, Buy back - starting on Buy, which lists the goods with their name and price and says how to buy")
+	# 不锁人物: 开着也能走; 走出店员的范围自动关
+	var x0: float = player.global_position.x
+	Input.action_press("move_left")
+	await _step(10)
+	Input.action_release("move_left")
+	await _step(2)
+	var walked: bool = player.global_position.x < x0 - 20.0 and shop_ui.is_open() and game.shop != null
+	player.global_position = merchant.global_position + Vector2(Game.SHOP_RANGE.x + 20.0, 0.0)
+	await _step(2)
+	_check(walked and game.shop == null and not shop_ui.is_open() and closes[0] == 1 and not merchant.highlighted,
+		"SHOP: the window stays open while the player walks about, and closes by itself once they leave the shopkeeper's range")
+	# 再开; 开着的时候再按 X 不动; Esc 关
+	player.global_position = merchant.global_position + Vector2(60.0, 40.0)
+	await _step(2)
+	await _press("pick_up")
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(1)
+	var on_sell: bool = shop_ui.is_open() and shop_ui.tab() == ShopUI.Tab.SELL
+	await _press("pick_up")
+	_check(on_sell and shop_ui.tab() == ShopUI.Tab.SELL and requested.size() == 2, "SHOP: pressing X while the shop is open changes nothing (the page stays)")
+	await _press("ui_cancel")
+	_check(game.shop == null and not shop_ui.is_open() and closes[0] == 2, "SHOP: Esc closes the shop")
+	# Esc 一次只关一个窗口: 商店排在物品栏前面
+	await _press("pick_up")
+	await _press("toggle_inventory")
+	var both: bool = shop_ui.is_open() and items.is_open()
+	await _press("ui_cancel")
+	var shop_first: bool = not shop_ui.is_open() and items.is_open()
+	await _press("ui_cancel")
+	_check(both and shop_first and not items.is_open(), "SHOP: the inventory can be open at the same time; Esc closes the shop first, the inventory only on the next press")
+	# 开大地图 / 锁着输入 / 换地点 / 地牢里
+	await _press("pick_up")
+	await _press("toggle_world_map")
+	await _step(2)
+	var map_open: bool = game.world_map_open and game.shop == null and not shop_ui.is_open()
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(map_open and not game.world_map_open and not shop_ui.is_open(), "SHOP: opening the world map closes the shop; closing the map does not bring it back")
+	var refused: bool = not game.open_shop("no_such") and game.shop == null
+	player.input_locked = true
+	refused = refused and not game.open_shop("general_store") and not game.can_open_shop()
+	player.input_locked = false
+	_check(refused, "SHOP: a shop the config does not know cannot be opened; nor can any while the player's input is locked")
+	await _press("pick_up")
+	await game.enter_town()
+	await _settle(main)
+	_check(game.shop == null and not shop_ui.is_open(), "SHOP: changing place closes the shop")
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _step(2)
+	var dungeon_help := _help_texts(hud)
+	_check(not game.can_open_shop() and not game.open_shop("general_store") and player.nearest_npc() == null, "SHOP: there are no shops in a dungeon")
+	await game.enter_town()
+	await _settle(main)
+
+	# --- 买
+	town = game.place as PlaceMap
+	south = town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(2)
+	merchant = _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(60.0, 40.0)
+	await _step(2)
+	_check(game.open_shop("general_store") and shop_ui.is_open() and shop_ui.tab() == ShopUI.Tab.BUY, "SHOP: opening it again starts on the Buy page")
+	var click_row := func(i: int, shift := false) -> void:
+		await _mouse_click(shop_ui.row(i).get_global_rect().get_center(), MOUSE_BUTTON_LEFT, shift)
+		await _step(1)
+	var potions: int = inv.count_of("potion_hp_small")
+	await click_row.call(0)
+	_check(inv.gold == 130 and inv.count_of("potion_hp_small") == potions + 1 and shop_ui.status_text() == "Bought  -20 G" and shop_ui.gold_text() == "130 G",
+		"BUY: clicking a good buys one - the gold goes down, the item goes into the bag, the window shows both")
+	await click_row.call(1, true)
+	_check(inv.gold == 130 and inv.count_of("potion_hp_large") == 0 and shop_ui.status_text() == "Not enough gold" and not shop_ui.row(1).too_dear and not shop_ui.row(0).too_dear,
+		"BUY: ten large potions cost more than the character carries - nothing is sold and the window says the gold is not enough")
+	inv.spend_gold(inv.gold - 15)
+	await _step(1)
+	var dear: bool = shop_ui.row(0).too_dear and shop_ui.row(1).too_dear
+	inv.add_gold(4985)
+	await _step(1)
+	await click_row.call(1, true)
+	_check(dear and not shop_ui.row(0).too_dear and inv.gold == 4100 and inv.count_of("potion_hp_large") == 10 and shop_ui.status_text() == "Bought  -900 G",
+		"BUY: goods the character cannot afford are marked; Shift + click buys ten at once")
+	# 物品栏放不下: 一个都不卖
+	var potion := ItemDB.item("potion_hp_small")
+	var stack_max := potion.max_stack
+	potion.max_stack = 1
+	while inv.add(potion, 1) == 0:
+		pass   # 把消耗品页的空格都占上(每格 1 个)
+	var full: int = inv.count_of("potion_hp_small")
+	var gold_before: int = inv.gold
+	await click_row.call(0)
+	potion.max_stack = stack_max
+	_check(inv.gold == gold_before and inv.count_of("potion_hp_small") == full and shop_ui.status_text() == "Inventory full",
+		"BUY: with a full bag nothing is sold, not even part of it - the window says the bag is full")
+	var loose := 0   # 收拾: 散成一格一个的药水并回一格
+	while true:
+		var one := _ref_of(inv, "potion_hp_small")
+		if one == null:
+			break
+		loose += inv.stack_at(one).count
+		inv.take(one)
+	inv.add(potion, loose)
+	await _step(1)
+
+	# --- 卖: 物品栏 + 快捷栏里的东西(穿在身上的不列), 整堆的卖价
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(1)
+	var sellable: Array = []
+	for tab in inv.bag:
+		for s: ItemStack in inv.bag[tab]:
+			if s != null and ShopDB.sell_price(s.def) > 0:
+				sellable.append(s.def.id)
+	for s in inv.quick:
+		if s != null and ShopDB.sell_price(s.def) > 0:
+			sellable.append(s.def.id)
+	var listed: Array = []
+	for i in shop_ui.row_count():
+		listed.append(shop_ui.row(i).def.id)
+	var ji := listed.find("slime_jelly")
+	_check(shop_ui.tab() == ShopUI.Tab.SELL and listed == sellable and not listed.has("training_sword") and not listed.has("leather_coat") and ji >= 0
+		and shop_ui.row(ji).count == 4 and shop_ui.row(ji).price == 4 and shop_ui.row(ji).count_text() == "x4" and shop_ui.row(ji).price_text() == "4 G"
+		and shop_ui.hint_text() == "Click: sell the whole stack      rare or better asks first",
+		"SELL: the Sell page lists the bag and the quick bar (worn gear is not), each line a whole stack with what it sells for")
+	# 货单比窗口长: 鼠标放在货单上滚滚轮, 露在外面看不见的那一行滚进来
+	var list := shop_ui._scroll.get_global_rect()
+	var off_view: bool = not list.intersects(shop_ui.row(ji).get_global_rect())
+	var notches := 0
+	while notches < 12 and not list.encloses(shop_ui.row(ji).get_global_rect()):
+		notches += 1
+		await _mouse_wheel(list.position + Vector2(list.size.x * 0.5, list.size.y * 0.5))
+	_check(off_view and notches > 0 and notches < 12 and list.encloses(shop_ui.row(ji).get_global_rect()) and shop_ui.row(0).get_global_rect().position.y < list.position.y,
+		"SHOP: a list longer than the window scrolls with the mouse wheel - the row out of view comes into view")
+	await _mouse_move(shop_ui.row(ji).get_global_rect().get_center())
+	var tip_ok: bool = items._tooltip.visible and items._tt_name.text == "Slime Jelly" and items._tt_price.text == "Sell price  1 G each  (4 G for all)" \
+		and items._tt_hint.text == "Click: sell the whole stack      rare or better asks first"
+	await _mouse_move(Vector2(640.0, 80.0))
+	_check(tip_ok and not items._tooltip.visible, "SHOP: hovering a line shows the item's tooltip with its price here and how to act; moving off hides it")
+	var gold0: int = inv.gold
+	await click_row.call(ji)
+	_check(inv.gold == gold0 + 4 and inv.count_of("slime_jelly") == 0 and shop_ui.status_text() == "Sold  +4 G" and inv.buyback_of("general_store") == [{"id": "slime_jelly", "count": 4, "total": 4}],
+		"SELL: clicking a stack sells all of it for sell price x count, and the shop remembers it")
+	# 稀有及以上: 先确认
+	listed.clear()
+	for i in shop_ui.row_count():
+		listed.append(shop_ui.row(i).def.id)
+	var bi := listed.find("swift_boots")
+	var boots: int = inv.count_of("swift_boots")
+	gold0 = inv.gold
+	while shop_ui.row(bi).get_global_rect().position.y < shop_ui._scroll.get_global_rect().position.y:
+		await _mouse_wheel(shop_ui._scroll.get_global_rect().get_center(), false)   # 滚回顶上
+	await click_row.call(bi)
+	var asked: bool = shop_ui.confirm_open() and shop_ui.confirm_name_text() == "Swift Boots" \
+		and shop_ui.confirm_hint_text() == "You get 130 G for it. You can buy it back here while the game is running." and inv.count_of("swift_boots") == boots and inv.gold == gold0
+	await click_row.call(0)
+	var blocked: bool = inv.gold == gold0 and shop_ui.confirm_open()
+	await _press("ui_cancel")
+	_check(asked and blocked and not shop_ui.confirm_open() and shop_ui.is_open() and inv.count_of("swift_boots") == boots,
+		"SELL: something rare or better asks first - nothing moves until confirmed; while it asks the list behind does not react; Esc keeps the item and the shop open")
+	await click_row.call(bi)
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	_check(not shop_ui.confirm_open() and inv.count_of("swift_boots") == boots and inv.gold == gold0, "SELL: Cancel keeps the item")
+	await click_row.call(bi)
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _step(1)
+	_check(not shop_ui.confirm_open() and inv.count_of("swift_boots") == 0 and inv.gold == gold0 + 130 and shop_ui.status_text() == "Sold  +130 G"
+		and inv.buyback_of("general_store")[0]["id"] == "swift_boots", "SELL: Sell does it - the item is gone, the gold is in, and it can be bought back")
+	# 定价 0 的东西商店不收: 卖的那一页不列它, 物品栏的提示框里写明
+	var medal := ItemDB.item("novice_medal")
+	var price := medal.price
+	medal.price = 0
+	shop_ui._refresh()
+	var gone := true
+	for i in shop_ui.row_count():
+		gone = gone and shop_ui.row(i).def.id != "novice_medal"
+	await _press("toggle_inventory")
+	await _mouse_move(items.slot_view(_ref_of(inv, "novice_medal")).get_global_rect().get_center())
+	var noted: bool = items._tt_price.text == "Not bought by shops"
+	medal.price = price
+	shop_ui._refresh()
+	_check(gone and noted, "SELL: something with no price is not listed, and its tooltip in the inventory says shops do not buy it")
+
+	# --- 回购: 最后卖的在前, 按卖价整条买回
+	await _press("toggle_inventory")
+	await _mouse_click(shop_ui.tab_button(2).get_global_rect().get_center())
+	await _step(1)
+	_check(shop_ui.tab() == ShopUI.Tab.BUYBACK and shop_ui.row_count() == 2 and shop_ui.row(0).def.id == "swift_boots" and shop_ui.row(0).price == 130 and shop_ui.row(0).price_text() == "130 G"
+		and shop_ui.row(1).def.id == "slime_jelly" and shop_ui.row(1).count == 4 and shop_ui.row(1).price_text() == "4 G" and shop_ui.hint_text() == "Click: buy it back",
+		"BUY BACK: the Buy back page lists what was sold here, newest first, at the price it sold for")
+	gold0 = inv.gold
+	await click_row.call(1)
+	_check(inv.gold == gold0 - 4 and inv.count_of("slime_jelly") == 4 and shop_ui.row_count() == 1 and shop_ui.row(0).def.id == "swift_boots" and shop_ui.status_text() == "Bought back  -4 G",
+		"BUY BACK: clicking a line brings the sold stack back for what it sold")
+	inv.spend_gold(inv.gold)
+	await _step(1)
+	await click_row.call(0)
+	_check(inv.gold == 0 and inv.count_of("swift_boots") == 0 and shop_ui.row_count() == 1 and shop_ui.status_text() == "Not enough gold",
+		"BUY BACK: without the gold it stays in the list")
+
+	# 换一家: 西巷的铁匠开铁匠铺, 卖的是铁匠的货。离南街的商人远了, 那家商店已经关了
+	game.close_shop()
+	var west := town.place_at(Vector2i(-1, 0))
+	town.jump_to(west.cell)
+	await _step(2)
+	var smith := _npc_of(west, "Blacksmith")
+	player.global_position = smith.global_position + Vector2(70.0, 50.0)
+	await _step(2)
+	_check(smith.is_keeper() and game.open_shop("forge") and shop_ui.title_text() == "Forge" and shop_ui.row_count() == 7 and shop_ui.row(0).def.id == "training_sword",
+		"SHOP: the blacksmith of West Lane keeps the forge, which sells the blacksmith's gear")
+	await _step(2)
+	_check(shop_ui.is_open() and game.shop != null and game.shop.id == "forge", "SHOP: it stays open next to its own shopkeeper")
+	await _mouse_click(shop_ui.tab_button(2).get_global_rect().get_center())
+	await _step(1)
+	var nothing_sold: bool = shop_ui.empty_text() == "Nothing sold yet" and shop_ui.row_count() == 0
+	var held: Array[ItemStack] = []
+	for tab in inv.bag:
+		for i in inv.bag[tab].size():
+			var taken := inv.take(Inventory.Ref.bag(tab, i))
+			if taken != null:
+				held.append(taken)
+	for i in Inventory.QUICK_SIZE:
+		var taken := inv.take(Inventory.Ref.quick(i))
+		if taken != null:
+			held.append(taken)
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(1)
+	var nothing_to_sell: bool = shop_ui.empty_text() == "Nothing to sell" and shop_ui.row_count() == 0
+	for s in held:
+		inv.add(s.def, s.count)
+	await _step(1)
+	_check(nothing_sold and nothing_to_sell and shop_ui.row_count() > 0, "SHOP: an empty list says so - nothing sold yet on Buy back, nothing to sell on Sell - and refills when the bag changes")
+
+	# --- 回南街的商人这里: 把物品从物品栏拖到商店窗口上松开 = 卖; 拿着物品点商店窗口不扔也不卖
+	game.close_shop()
+	town.jump_to(south.cell)
+	await _step(2)
+	player.global_position = merchant.global_position + Vector2(60.0, 40.0)
+	await _step(2)
+	game.open_shop("general_store")
+	await _step(2)
+	await _press("toggle_inventory")
+	inv.add_gold(1000)
+	gold0 = inv.gold
+	var over := shop_ui.window().get_global_rect().position + Vector2(240.0, 60.0)
+	var sword := _ref_of(inv, "iron_sword")
+	await _mouse_drag(items.slot_view(sword).get_global_rect().get_center(), over)
+	await _step(1)
+	_check(items.hand() == null and _ref_of(inv, "iron_sword") == null and inv.gold == gold0 + 30 and shop_ui.status_text() == "Sold  +30 G" and shop_ui.is_open() and items.is_open(),
+		"SELL: dragging an item from the inventory window onto the shop window sells it")
+	# 稀有的拖进来也要先确认(先把刚卖掉的疾行之靴回购回来)
+	await _mouse_click(shop_ui.tab_button(2).get_global_rect().get_center())
+	await _step(1)
+	var newest := 0
+	for i in shop_ui.row_count():
+		if shop_ui.row(i).def.id == "swift_boots":
+			newest = i
+	await click_row.call(newest)
+	var boots_ref := _ref_of(inv, "swift_boots")
+	var boots0: int = inv.count_of("swift_boots")
+	gold0 = inv.gold
+	await _mouse_drag(items.slot_view(boots_ref).get_global_rect().get_center(), over)
+	await _step(1)
+	_check(boots0 == 1 and items.hand() == null and shop_ui.confirm_open() and shop_ui.confirm_name_text() == "Swift Boots" and inv.count_of("swift_boots") == 1 and inv.gold == gold0,
+		"SELL: dragging something rare onto the shop asks first, like clicking it in the list")
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	await _mouse_click(items.slot_view(boots_ref).get_global_rect().get_center())
+	var lying: int = _ground(player.get_parent()).size()
+	await _mouse_click(over)
+	var kept: bool = items.hand() != null and _ground(player.get_parent()).size() == lying and inv.count_of("swift_boots") == 1
+	await _mouse_click(Vector2(640.0, 80.0), MOUSE_BUTTON_RIGHT)
+	_check(kept and items.hand() == null and inv.count_of("swift_boots") == 1 and _ground(player.get_parent()).size() == lying,
+		"SELL: holding an item and clicking the shop window neither drops it nor sells it; a right-click elsewhere puts it back")
+	await _press("toggle_inventory")
+	_check(not items.is_open() and shop_ui.is_open(), "SELL: setup - the inventory window is closed, the shop still open")
+
+	# 停在"买"的一行上: 物品的说明 + 这里的价钱和操作
+	await _mouse_click(shop_ui.tab_button(0).get_global_rect().get_center())
+	await _step(1)
+	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
+	var buy_tip: bool = items._tooltip.visible and items._tt_name.text == "Small HP Potion" and items._tt_price.text == "Price  20 G" and items._tt_hint.text == "Click: buy 1      Shift + click: buy 10" \
+		and items._tt_effect.text == "Use: Restores 30% of HP MAX"
+	await _mouse_move(Vector2(640.0, 80.0))
+	_check(buy_tip and not items._tooltip.visible, "SHOP: hovering a good shows its tooltip - stats and all - with the shop's price and how to buy")
+	var town_help := _help_texts(hud)
+
+	# --- 换语言: 开着的商店窗口跟着换
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var zh: bool = shop_ui.title_text() == "杂货铺" and shop_ui.tab_button(0).text == "购买" and shop_ui.tab_button(1).text == "出售" and shop_ui.tab_button(2).text == "回购" \
+		and shop_ui.close_button().text == "关闭" and shop_ui.row(0).name_text() == "小HP药水" and shop_ui.row(0).price_text() == "20 G" and shop_ui.hint_text() == "左键: 买 1 个      Shift + 左键: 买 10 个"
+	I18n.set_locale("en")
+	await _step(2)
+	_check(zh and shop_ui.title_text() == "General Store" and shop_ui.tab_button(2).text == "Buy back" and shop_ui.hint_text() == "Click: buy 1      Shift + click: buy 10",
+		"SHOP: the open shop window follows a language switch, and back")
+	# 说明面板: 城镇里写着 X 也能开商店; 地牢里还是只写拾取
+	await _press("ui_cancel")
+	_check(town_help.has("I  inventory      K  skills      P  character      X  pick up / shop") and dungeon_help.has("I  inventory      K  skills      P  character      X  pick up")
+		and not dungeon_help.has("I  inventory      K  skills      P  character      X  pick up / shop") and game.shop == null,
+		"SHOP: the town's help panel mentions that X opens shops too; in a dungeon the line is still just 'pick up'")
+	var world_map: WorldMapUI = main.get_node("WorldMapUI")
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(world_map.is_open() and world_map._rewards_line.text == "Rewards      EXP x1      drops x1      gold x1", "SHOP: the world map's rewards line includes the difficulty's gold multiplier")
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(I18n.current() == "en" and not world_map.is_open() and not shop_ui.is_open(), "SHOP: back to English with everything closed, ready for the i18n tests")
+	await _drop(main)
+
+
+## world(房间 / 场地的 World)里地上的金币堆
+func _piles(world: Node) -> Array[GroundGold]:
+	var result: Array[GroundGold] = []
+	for node in world.get_children():
+		if node is GroundGold and not node.is_queued_for_deletion():
+			result.append(node)
+	return result
+
+
+## place 这块场地里名字叫 label 的 NPC 摆设; 没有返回 null
+func _npc_of(place: Place, label: String) -> Prop:
+	for node in place.world.get_children():
+		var npc := node as Prop
+		if npc != null and npc.kind == Prop.Kind.NPC and npc.label == label:
+			return npc
+	return null

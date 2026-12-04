@@ -4,7 +4,8 @@ extends Node2D
 ## 玩家、镜头和当前所在的地点都挂在本节点下面; 切换地点时黑屏, 把旧的地点整个换掉。
 ##
 ##   城镇(PlaceMap): 安全区, 由几个街区组成。走到场地的边缘换到相邻的街区(PlaceMap 自己管);
-##                   按 N, 或者走进后墙脚下通向某个区域的门, 打开世界地图(WorldMapUI)
+##                   按 N, 或者走进后墙脚下通向某个区域的门, 打开世界地图(WorldMapUI)。
+##                   走到开店的 NPC 旁边按 X 打开商店(ShopUI): 商店不锁人物, 走出店员的范围自动关
 ##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)。
 ##                   城镇里随时能开(N / 走进某扇门); 地牢里要通关之后(结算画面上的"选择地下城", 或者按 N)
 ##   地牢(Dungeon):  规则见 dungeon.gd。通关时弹出结算画面(这一趟的经验 / 战利品 / 用时, 见 RunLog 和 ClearUI),
@@ -29,11 +30,18 @@ signal run_changed(run: RunLog)
 ## 通关了一个真的打过的地牢(Boss 房里刷过怪): run 是这一趟的记录, 结算画面拿出来显示。
 ## 和 Dungeon.dungeon_cleared 的区别: 那个每次清空 Boss 房都发, 一进来就通关的地牢(只有一个房间的测试布局)也算
 signal dungeon_results(run: RunLog)
+## 人物在店员旁边按了 X(或者测试 / 截图直接调 open_shop): 要打开 id 这家商店了。界面(ShopUI)接上它打开窗口
+signal shop_requested(id: String)
+## 商店关了: 界面自己关的(Esc / 点了关闭), 或者是这里关的(走出店员的范围 / 换地点 / 开大地图)
+signal shop_closed
 
 ## 黑屏渐隐 / 渐显的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var fade_time := 0.25
 ## 全黑的时候停留多久, 给人看清要去的地方
 @export_range(0.0, 3.0, 0.01, "suffix:s") var fade_hold := 0.45
+
+## 开着商店的时候人物离店员多远(横向 / 纵深, 像素)还算在店里: 走出去了商店自动关。开店的范围是 Prop.TALK_RANGE
+const SHOP_RANGE := Vector2(200.0, 160.0)
 
 @export var map_scene: PackedScene
 @export var dungeon_scene: PackedScene
@@ -52,6 +60,8 @@ var cleared: Dictionary = {}
 ## 这一趟地牢的记录(经验 / 战利品 / 用时), 通关结算画面用; 不在地牢里是 null。
 ## 进地牢 / 地牢原地重新 build 的时候换新的一份(见 _start_run)
 var run: RunLog = null
+## 开着的商店(ShopDB 里的那一家); null = 没开商店。窗口本身在 ShopUI 里, 它接 shop_requested / shop_closed
+var shop: ShopDB.Shop = null
 var transitioning := false
 ## 世界地图窗口开着: 人物不能动。城镇里随时能开, 地牢里要通关之后; 都要没在切换地点 / 换街区 / 换房间(见 can_open_world_map)
 var world_map_open := false:
@@ -62,12 +72,16 @@ var world_map_open := false:
 var _fade: ColorRect
 var _fade_title: Label
 var _fade_sub: Label
+## 开着的商店是哪个 NPC 开的: 人物走出它的范围商店就关(见 _near_keeper)
+var _shop_keeper: Prop = null
 
 func _ready() -> void:
 	camera.make_current()
 	player.died.connect(_on_player_died)
 	player.exp_gained.connect(_on_exp_gained)
 	player.loot_picked.connect(_on_loot_picked)
+	player.gold_picked.connect(_on_gold_picked)
+	player.talk_requested.connect(_on_talk_requested)
 	_build_fade()
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
 	var def := GameData.town()
@@ -78,6 +92,9 @@ func _physics_process(_delta: float) -> void:
 	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
 	if transitioning or world_map_open or not (place is PlaceMap):
 		return
+	# 开着商店: 走出店员的范围就关(店员没了也算)
+	if shop != null and not _near_keeper():
+		close_shop()
 	# 走进一扇门 -> 打开世界地图, 选中它通向的区域(场地边缘上的出口由 PlaceMap 自己处理)
 	for portal in (place as PlaceMap).current.portals:
 		if portal.player_entering(player):
@@ -139,6 +156,7 @@ func can_open_world_map() -> bool:
 func open_world_map(area_id := "") -> bool:
 	if not can_open_world_map():
 		return false
+	close_shop()
 	world_map_open = true
 	world_map_requested.emit(area_id)
 	return true
@@ -146,6 +164,47 @@ func open_world_map(area_id := "") -> bool:
 ## 关掉大地图, 人物恢复控制
 func close_world_map() -> void:
 	world_map_open = false
+
+# ---------------------------------------------------------------- 商店
+## 商店现在能不能开: 在城镇里, 人物正由玩家控制着(没在切换地点 / 换街区、大地图没开着), 活着
+func can_open_shop() -> bool:
+	return not transitioning and not world_map_open and place is PlaceMap and not player.input_locked and not player.is_dead()
+
+## 打开 id 这家商店(keeper = 开它的 NPC, 不传就在当前的街区里找): 发 shop_requested, 窗口由 ShopUI 开。
+## 开不了(不在城里 / 没有这家商店)、或者这家商店已经开着时什么都不做, 返回 false
+func open_shop(id: String, keeper: Prop = null) -> bool:
+	if not can_open_shop() or ShopDB.shop(id) == null:
+		return false
+	if shop != null and shop.id == id:
+		return false
+	if keeper == null:
+		for node in (place as PlaceMap).current.world.get_children():
+			var npc := node as Prop
+			if npc != null and npc.is_keeper() and npc.shop == id:
+				keeper = npc
+				break
+	shop = ShopDB.shop(id)
+	_shop_keeper = keeper
+	shop_requested.emit(id)
+	return true
+
+## 关掉商店(界面自己关的, 或者这里关的: 走出店员的范围 / 换地点 / 开大地图)。没开着就什么都不做
+func close_shop() -> void:
+	if shop == null:
+		return
+	shop = null
+	_shop_keeper = null
+	shop_closed.emit()
+
+## 人物还在不在店员的范围里(SHOP_RANGE)。店员没了(换了街区 / 地点)也算不在
+func _near_keeper() -> bool:
+	return is_instance_valid(_shop_keeper) and _shop_keeper.is_inside_tree() \
+		and absf(_shop_keeper.global_position.x - player.global_position.x) <= SHOP_RANGE.x \
+		and absf(_shop_keeper.global_position.y - player.global_position.y) <= SHOP_RANGE.y
+
+## 人物在店员旁边按了 X: 打开它的商店
+func _on_talk_requested(npc: Prop) -> void:
+	open_shop(npc.shop, npc)
 
 # ---------------------------------------------------------------- 难度
 ## 这个地牢已经连续通关到第几档(0 = 没通关过)
@@ -193,6 +252,7 @@ func _go(build: Callable, spawn_at: Callable, title: String, sub: String) -> voi
 
 ## 换地点: 玩家先回到 Game 下面, 旧的地点整个换掉, 再把新的加进来。
 func _swap(new_place: Node, spawn_at: Callable) -> void:
+	close_shop()   # 店员跟着旧地点一起没了
 	# 玩家可能还在旧地点的某个场地的 World 里
 	if player.get_parent() != self:
 		player.reparent(self)
@@ -295,6 +355,11 @@ func _on_exp_gained(amount: int) -> void:
 func _on_loot_picked(def: ItemDef, count: int) -> void:
 	if run != null:
 		run.add_loot(def.id, count)
+
+## 在地里捡起来 amount 金币: 记进这一趟(结算画面的金币一行)
+func _on_gold_picked(amount: int, _at: Vector2) -> void:
+	if run != null:
+		run.add_gold(amount)
 
 ## 玩家死亡: 1.6 秒后在进入这个房间时的位置复活。期间换了地点(比如回城)就不再在这里复活。
 func _on_player_died(_entity: Entity) -> void:

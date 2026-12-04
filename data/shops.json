@@ -1,0 +1,28 @@
+{
+	"gold": { "name": "Gold", "color": "#ffd96a", "max": 200000000 },
+	"sell_ratio": 0.25,
+	"buyback_max": 24,
+	"shops": [
+		{
+			"id": "general_store",
+			"name": "General Store",
+			"goods": [
+				{ "id": "potion_hp_small" },
+				{ "id": "potion_hp_large" }
+			]
+		},
+		{
+			"id": "forge",
+			"name": "Forge",
+			"goods": [
+				{ "id": "training_sword" },
+				{ "id": "leather_coat" },
+				{ "id": "cloth_trousers" },
+				{ "id": "leather_boots" },
+				{ "id": "leather_pauldron" },
+				{ "id": "cloth_belt" },
+				{ "id": "iron_bracer" }
+			]
+		}
+	]
+}

@@ -164,12 +164,16 @@ func _apply_velocity() -> void:
 
 ## 死的时候: 掷掉落、给经验, 进入死亡状态。没有掉落表 / 什么都不掉就什么都不出。
 ## 经验 = 自己的经验表按怪物等级算, 再按和人物的等级差打折(见 CharacterDB.monster_exp), 给玩家(玩家升级在那边)。
-## 经验和掉落率再乘上地牢难度的倍率(见 GameData.DifficultyDef)
+## 经验和掉落率再乘上地牢难度的倍率(见 GameData.DifficultyDef)。
+## 金币(和 DNF 一样): 按掉落表的金币规则和自己的等级掷一堆(见 DropDB.roll_gold), 精英 / Boss 乘身份的倍率、难度再乘它的 gold;
+## 撒在地上走过去自动捡(见 GroundGold)
 func die() -> void:
 	if is_dead():
 		return
 	var bonus := 1.0 if difficulty == null else difficulty.drops
 	var loot := DropDB.roll(drop_table, level, null, bonus)
+	var gold_scale := DropDB.gold_scale(rank) * (1.0 if difficulty == null else difficulty.gold)
+	var gold := DropDB.roll_gold(drop_table, level, gold_scale, null, bonus)
 	var player := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
 	var exp := CharacterDB.monster_exp(exp_table, level, player.level if player != null else level)
 	if difficulty != null:
@@ -177,6 +181,8 @@ func die() -> void:
 	super()
 	if not loot.is_empty():
 		GroundItem.scatter(get_parent(), arena, global_position, loot)
+	if gold > 0:
+		GroundGold.scatter(get_parent(), arena, global_position, gold)
 	if exp > 0 and player != null:
 		player.gain_exp(exp)
 

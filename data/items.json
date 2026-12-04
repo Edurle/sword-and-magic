@@ -46,7 +46,8 @@
 		],
 		"quick": [
 			{ "id": "potion_hp_small", "count": 3 }
-		]
+		],
+		"gold": 150
 	},
 	"items": [
 		{
