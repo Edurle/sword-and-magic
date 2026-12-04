@@ -8,8 +8,12 @@
 			{ "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [6, 14, 84, 92], "damage": 14, "knockback": 120, "hitstop": 0.06, "stun": 0.3, "lunge": 50 },
 			{ "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [4, 0, 104, 124], "damage": 18, "knockback": 240, "launch": 420, "down": 0.8, "hitstop": 0.08, "stun": 0.6, "lunge": 40, "cancel_from": 0.28 }
 		],
-		"air": { "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [4, -44, 74, 116], "damage": 10, "knockback": 200, "launch": 420, "hitstop": 0.06, "stun": 0.3 }
-	},
+			"air": { "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [4, -44, 74, 116], "damage": 10, "knockback": 200, "launch": 420, "hitstop": 0.06, "stun": 0.3 },
+			"dash": {
+				"speed": 1.6, "window": 0.3,
+				"attack": { "anim": "attack_dash", "duration": 0.45, "from": 0.08, "to": 0.2, "box": [10, 6, 100, 100], "damage": 16, "knockback": 300, "hitstop": 0.06, "stun": 0.35, "lunge": 420 }
+			}
+		},
 	"skills": [
 		{
 			"id": "basic_mastery",

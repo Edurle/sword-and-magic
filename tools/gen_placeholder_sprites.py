@@ -158,7 +158,7 @@ def player_frames():
     idle_feet = [(-8, 0), (8, 0)]
     idle_hands = [(-9, 40), (11, 42)]
     frames = {"idle": [], "move": [], "jump": [], "fall": [], "attack": [], "attack_2": [], "attack_3": [], "attack_air": [], "hurt": [], "dead": [],
-              "down": [], "get_up": []}
+              "down": [], "get_up": [], "dash": [], "attack_dash": []}
     for i, (dy, sway) in enumerate([(0, 0), (1, 1), (0, 2), (-1, 1)]):
         frames["idle"].append(draw_player({"dy": dy, "sway": sway, "feet": idle_feet, "hands": idle_hands, "sword": (62, 44)}))
     for i in range(6):
@@ -211,6 +211,24 @@ def player_frames():
     # 起身(get_up): 从躺着转回来, 最后一帧是站直前稍微弓着身子。这期间无敌(Entity._enter_get_up)
     for rot, dy in [(66, 0), (40, -2), (14, -5), (0, -8)]:
         frames["get_up"].append(draw_player({"feet": idle_feet, "hands": idle_hands, "sword": (62, 44), "dy": dy}, rot, fit=True))
+    # 冲刺(dash): 跑步的循环(双击方向键之后)——比 move 步子更大、身子压低、披风向后飘, 剑拖在身后
+    for i in range(6):
+        t = i / 6 * 2 * math.pi
+        fx, fy = 20 * math.cos(t), max(0.0, 11 * math.sin(t))
+        bx, by = -20 * math.cos(t), max(0.0, -11 * math.sin(t))
+        frames["dash"].append(draw_player({
+            "dy": -3 + abs(math.sin(t)) * 3, "sway": -8,
+            "feet": [(bx, by), (fx, fy)],
+            "hands": [(-14 - 6 * math.cos(t), 46), (10 + 8 * math.cos(t), 48)],
+            "sword": (150, 48)}))
+    # 跑攻(attack_dash): 冲刺中按攻击键——跑动中往前的一记横斩: 先拖着剑, 抡到身前, 最后收在下面
+    for pose in [
+        {"feet": [(-18, 0), (12, 6)], "hands": [(-12, 44), (2, 50)], "sword": (150, 48), "dy": -2, "sway": -8},
+        {"feet": [(-20, 2), (14, 0)], "hands": [(-8, 46), (26, 58)], "sword": (35, 52), "sway": 2},
+        {"feet": [(-16, 4), (16, 0)], "hands": [(-6, 42), (28, 46)], "sword": (-5, 52), "dy": 1, "sway": 5},
+        {"feet": [(-12, 2), (14, 0)], "hands": [(-8, 40), (20, 38)], "sword": (-40, 50), "sway": 3},
+    ]:
+        frames["attack_dash"].append(draw_player(pose))
     return frames
 
 
@@ -411,7 +429,8 @@ def main():
     write_frames("player", player, [
         ("idle", None, 6, True), ("move", None, 12, True), ("jump", None, 6, True), ("fall", None, 6, True),
         ("attack", None, 12, False), ("attack_2", None, 12, False), ("attack_3", None, 10, False),
-        ("attack_air", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False), ("down", None, 10, False), ("get_up", None, 10, False)])
+        ("attack_air", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False), ("down", None, 10, False), ("get_up", None, 10, False),
+        ("dash", None, 16, True), ("attack_dash", None, 9, False)])
     write_frames("slime", slime, [
         ("idle", None, 6, True), ("move", None, 10, True), ("attack", None, 10, False), ("hurt", None, 6, False), ("dead", None, 6, False),
         ("down", None, 10, False), ("get_up", None, 10, False)])

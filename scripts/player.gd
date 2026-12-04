@@ -18,6 +18,9 @@ extends Entity
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
+## 冲刺 / 跑攻(和 DNF 一样): 地面上双击并按住左 / 右方向键就冲刺(跑动状态 + 冲刺的速度, 纵深不能改), 松开 / 按反方向就停;
+## 冲刺中按攻击键是跑攻(不看指令), 按跳跃键是前冲跳跃(冲刺不断)。出手 / 受击 / 锁输入都结束冲刺(见 _tick_dash)。
+## 跑攻是连击之外的一段基本攻击: 连击归零, 能强制接技能, 它里面按的攻击键接着打连击的第一段(配置 basic.dash)
 ## 指令(搓招): 依次点按方向键、再按攻击 / 跳跃 / 技能栏的键, 放出配了这条指令的技能(不用放上技能栏, 见 _try_command)。
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了学了强制的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced)。
@@ -52,10 +55,12 @@ const PICKUP_RANGE := Vector2(70.0, 40.0)
 ## 方向键的动作(指令里记的就是它们)
 const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
 
-## 地面连击的每一段(basic_combo[0] 是第一下), 已经按攻速 / 普攻加成算过(_timed); 空中攻击 air_slash 同理。
-## 配置里的原版是 _basic_base / _air_base, 攻速 / 普攻加成变了会按原版重新算
+## 地面连击的每一段(basic_combo[0] 是第一下), 已经按攻速 / 普攻加成算过(_timed); 空中攻击 air_slash、跑攻 dash_attack 同理。
+## 配置里的原版是 _basic_base / _air_base / _dash_base, 攻速 / 普攻加成变了会按原版重新算
 var basic_combo: Array[AttackDef] = []
 var air_slash: AttackDef = null
+## 跑攻(冲刺中按攻击键, 见 _basic_attack); null = 人物不会冲刺(配置里没有 basic.dash)
+var dash_attack: AttackDef = null
 
 ## 攻击速度的倍率(1.0 = 原速): 1 + 攻速加成 / 100。普攻和没写 "speed": "cast" 的技能的动作按它压缩(见 _timed / _cast_skill)
 var attack_speed := 1.0
@@ -111,24 +116,31 @@ var _special_decay_per_second := 0.0
 var _special_gained_at := -INF
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字, "armor": 带不带霸体}
 var _buffs: Dictionary = {}
-## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击
+## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
 var _basic_base: Array[AttackDef] = []
 var _air_base: AttackDef = null
+var _dash_base: AttackDef = null
 ## 普通攻击伤害的倍率(基础精通之类的加成)
 var _basic_scale := 1.0
 ## _ready 里东西都建好了之后才是 true: 在那之前改等级不用(也没法)刷新能力
 var _stats_ready := false
-## 地面连击: 现在在 / 上一次打到第几段(-1 = 不在连击里: 被打断、放了技能、空中攻击之后), 这一段的动作是不是还在播
+## 地面连击: 现在在 / 上一次打到第几段(-1 = 不在连击里: 被打断、放了技能、空中攻击 / 跑攻之后), 这一段的动作是不是还在播
 var _combo_step := -1
 var _combo_live := false
 ## 连击的一段动作是什么时候播完的(游戏时间, 秒): 接下来 combo_hold 秒之内再按攻击键接着打下一段
 var _combo_ended_at := -INF
 ## 攻击键按下了、还没用掉(连击的缓冲)
 var _attack_queued := false
-## 普攻的一段里按下了学了强制的技能(技能栏的键 / 指令), 还没用掉: 这一段到了 cancel_from 强制取消普攻、放它; null = 没有
+## 普攻 / 跑攻的一段里按下了学了强制的技能(技能栏的键 / 指令), 还没用掉: 这一段到了 cancel_from 强制取消、放它; null = 没有
 var _queued_skill: SkillDef = null
 ## 最近点按的方向键(指令用): [{"dir": 动作名, "time": 按下的时刻}]
 var _dir_presses: Array[Dictionary] = []
+## 冲刺中按着的那个方向键(SkillDB.DASH_ACTIONS 里的一个); "" = 没在冲刺(见 _tick_dash)
+var _dash_key := ""
+## 正在打的是跑攻(它和连击的一段一样能强制接技能、接下一段, 见 _in_basic_step)
+var _dash_hit := false
+## 上一次点按的左 / 右方向键(起跑要双击): {"dir": 动作名, "time": 按下的时刻}
+var _dash_tap: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("player")
@@ -137,10 +149,12 @@ func _ready() -> void:
 	_base_move_speed = move_speed
 	_basic_base = SkillDB.basic_steps()
 	_air_base = SkillDB.basic_air()
+	_dash_base = SkillDB.basic_dash()
 	# 能力刷新之前先用配置里的原版
 	for base in _basic_base:
 		basic_combo.append(base)
 	air_slash = _air_base
+	dash_attack = _dash_base
 	inventory = Inventory.new()
 	inventory.level = level
 	inventory.changed.connect(_refresh_stats)
@@ -169,6 +183,10 @@ func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
 	_queue_inputs()
 	super(delta)
+	# 冲刺只存在于能动手的状态里(站立 / 跑动 / 跳跃, 见 _tick_dash): 出手、受击、倒地、死了、锁输入都会让它结束——
+	# 跑攻打完不会自己接着跑, 要跑得重新双击。落地的那一帧状态先变成站立, 所以站立不算(下一帧还按着就接着跑)
+	if _dash_key != "" and (input_locked or state == State.ATTACK or is_disabled() or is_dead()):
+		_dash_key = ""
 	_attack_over()
 	_use_queued()
 	_update_pick_target()
@@ -186,8 +204,13 @@ func _tick_behavior(_delta: float) -> void:
 		_set_state_if_changed(State.JUMP if is_airborne() else State.IDLE)
 		return
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	_tick_dash()
 	velocity = dir * move_speed
-	if dir.x != 0.0:
+	if is_dashing():
+		# 冲刺(和 DNF 一样): 沿着起跑的方向直线冲, 纵深不能改(按着反方向的话冲刺已经在 _tick_dash 里结束了)
+		velocity = Vector2(float(_dash_dir()) * move_speed * SkillDB.dash_speed(), 0.0)
+		facing = _dash_dir()
+	elif dir.x != 0.0:
 		facing = 1 if dir.x > 0.0 else -1
 	if Input.is_action_just_pressed("jump"):
 		_use_button("jump")
@@ -206,6 +229,7 @@ func _tick_behavior(_delta: float) -> void:
 		_set_state_if_changed(State.JUMP)
 	else:
 		_set_state_if_changed(State.MOVE if dir != Vector2.ZERO else State.IDLE)
+	_sync_dash_anim()
 
 # ---------------------------------------------------------------- 能力
 ## 升级了 / 身上的装备 / 学的技能 / 增益变了: 重新算能力。
@@ -251,6 +275,7 @@ func _refresh_stats() -> void:
 	for base in _basic_base:
 		basic_combo.append(_timed(base))
 	air_slash = _timed(_air_base)
+	dash_attack = _timed(_dash_base) if _dash_base != null else null
 
 ## 把 add 里的每一项加到 totals 上
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
@@ -351,7 +376,7 @@ func try_cast(index: int) -> bool:
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
 ## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
-## force = 强制取消: 普攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 普攻剩下的动作作废、同一帧换成技能(见 _use_queued)
+## force = 强制取消: 普攻 / 跑攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 这一下剩下的动作作废、同一帧换成技能(见 _use_queued)
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益。
 ## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快
 func _cast_skill(def: SkillDef, force := false) -> bool:
@@ -374,6 +399,7 @@ func _cast_skill(def: SkillDef, force := false) -> bool:
 	spend_special(float(special_cost))
 	skills.start_cooldown(def)
 	_combo_step = -1
+	_dash_hit = false
 	_attack_queued = false
 	# 动作跟哪个速度(和 DNF 一样): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速
 	var speed := cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
@@ -500,23 +526,23 @@ func _queue_inputs() -> void:
 	while not _dir_presses.is_empty() and float(_dir_presses[0]["time"]) < limit:
 		_dir_presses.pop_front()
 	if _in_basic_step():
-		# 普攻的一段里: 技能栏的键 / 跳跃键对上了学了强制的技能(那一格 / 指令)就缓冲它, 到了 cancel_from 强制取消普攻
+		# 普攻 / 跑攻的一段里: 技能栏的键 / 跳跃键对上了学了强制的技能(那一格 / 指令)就缓冲它, 到了 cancel_from 强制取消这一下
 		for i in SkillBook.SLOT_COUNT:
 			if Input.is_action_just_pressed("skill_%d" % (i + 1)):
 				_queue_skill("skill_%d" % (i + 1), i)
 		if Input.is_action_just_pressed("jump"):
 			_queue_skill("jump")
 	if Input.is_action_just_pressed("attack"):
-		# 普攻的一段里, 攻击键对上了学了强制的技能的指令 -> 缓冲那个技能; 不然(一直是这样)缓冲成连击
+		# 普攻 / 跑攻的一段里, 攻击键对上了学了强制的技能的指令 -> 缓冲那个技能; 不然(一直是这样)缓冲成接着打
 		if not (_in_basic_step() and _queue_skill("attack")):
 			_attack_queued = true
 			_queued_skill = null
 
-## 现在是不是地面连击的一段还在播(技能的动作、空中攻击不算): 这一段里缓冲的按键到了 cancel_from 才接
+## 现在是不是一段基本攻击还在播: 地面连击的一段, 或者跑攻(技能的动作、空中攻击不算): 这一段里缓冲的按键到了 cancel_from 才接
 func _in_basic_step() -> bool:
-	return state == State.ATTACK and _combo_step >= 0
+	return state == State.ATTACK and (_combo_step >= 0 or _dash_hit)
 
-## 普攻的一段里按下了按键 button(技能栏第 slot 格 / jump / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
+## 普攻 / 跑攻的一段里按下了按键 button(技能栏第 slot 格 / jump / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
 ## 是学了强制的技能、现在又放得出来(冷却好了、MP 和特殊能力够)就缓冲它, 替换掉之前缓冲的按键(最近的按下优先)。
 ## 返回有没有缓冲; 没有的话这个键照它原本的功能来
 func _queue_skill(button: String, slot := -1) -> bool:
@@ -545,7 +571,7 @@ func _use_queued() -> void:
 	if _queued_skill != null:
 		var skill := _queued_skill
 		if state == State.ATTACK:
-			# 缓冲的技能只在普攻的一段里记, 到了 cancel_from(这一下已经打完了)才接
+			# 缓冲的技能只在普攻 / 跑攻的一段里记, 到了 cancel_from(这一下已经打完了)才接
 			if hitstop <= 0.0 and attack_time >= attack_def.cancel_from:
 				_queued_skill = null
 				_cast_skill(skill, true)
@@ -571,12 +597,20 @@ func _attack_over() -> void:
 	elif _combo_live and state != State.ATTACK:
 		_combo_live = false
 		_combo_ended_at = _now()
+	if _dash_hit and state != State.ATTACK:
+		_dash_hit = false   # 跑攻打完了
 
 ## 攻击动作里缓冲了一下攻击键。是地面连击的一段、后面还有段: 到了 cancel_from 就接着打下一段;
+## 是跑攻: 到了 cancel_from 从连击的第一段打起(跑攻不接第二、三段);
 ## 别的攻击(技能、空中攻击、连击的最后一段)不放行, 缓冲扔掉(技能放完人物不该自己接着砍一下)
 func _tick_combo() -> void:
 	if hitstop > 0.0:
 		return   # 顿帧里攻击计时不走, 缓冲留着
+	if _dash_hit:
+		if attack_time >= attack_def.cancel_from:
+			_attack_queued = false
+			_start_step(0)
+		return
 	if _combo_step < 0 or _combo_step + 1 >= basic_combo.size():
 		_attack_queued = false
 		return
@@ -585,12 +619,21 @@ func _tick_combo() -> void:
 	_attack_queued = false
 	_start_step(_combo_step + 1)
 
-## 按了攻击键(不是指令): 地面上打连击, 空中砍一下(空中攻击不算连击)。
+## 按了攻击键(不是指令): 冲刺中打跑攻, 地面上打连击, 空中砍一下(空中攻击 / 跑攻都不算连击)。
 ## 上一次是连击的一段、它播完不到 combo_hold 秒、后面还有段: 接着打下一段; 不然从第一段打起
 func _basic_attack() -> void:
+	_dash_hit = false
 	if is_airborne():
 		_combo_step = -1
 		start_attack(air_slash)
+		return
+	if is_dashing() and dash_attack != null:
+		# 跑攻(和 DNF 一样): 冲刺中按攻击键。连击归零; 冲刺到这一下为止(攻击状态里没有冲刺, 见 _physics_process)
+		_face_input()
+		_combo_step = -1
+		_combo_live = false
+		_dash_hit = true
+		start_attack(dash_attack)
 		return
 	var step := 0
 	if _combo_step >= 0 and _combo_step + 1 < basic_combo.size() and _now() - _combo_ended_at <= SkillDB.combo_hold():
@@ -603,6 +646,7 @@ func _start_step(step: int) -> void:
 	_face_input()
 	_combo_step = step
 	_combo_live = true
+	_dash_hit = false
 	if state == State.ATTACK:
 		chain_attack(basic_combo[step])
 	else:
@@ -614,9 +658,13 @@ func _face_input() -> void:
 	if x != 0.0:
 		facing = 1 if x > 0.0 else -1
 
-## 按下了按键 button(attack / jump / skill_N): 先看是不是某个学了的技能的指令, 是就放那个技能;
+## 按下了按键 button(attack / jump / skill_N): 冲刺中的攻击键直接是跑攻(不看指令); 别的先看是不是某个学了的技能的指令, 是就放那个技能;
 ## 不是指令、或者指令没放出来(冷却中 / 现在动不了手), 这个键照它原本的功能来: 普攻 / 跳 / 技能栏第 slot 格
 func _use_button(button: String, slot := -1) -> void:
+	if button == "attack" and is_dashing() and not is_airborne():
+		# 冲刺中按攻击键一定是跑攻(和 DNF 一样, →→+X 留给了跑攻): 不看指令
+		_basic_attack()
+		return
 	if _try_command(button):
 		return
 	match button:
@@ -665,13 +713,55 @@ func _command_matches(def: SkillDef) -> bool:
 static func _now() -> float:
 	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
 
-## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)和指令的方向记录一并清掉, 特殊能力条也空了
+# ---------------------------------------------------------------- 冲刺 / 跑攻
+## 现在是不是在冲刺中(和 DNF 一样: 双击并按住左 / 右方向键, 见 _tick_dash)。状态还是跑动 / 跳跃, 只是速度、画面不一样
+func is_dashing() -> bool:
+	return _dash_key != ""
+
+## 冲刺的方向: 1 朝右, -1 朝左
+func _dash_dir() -> int:
+	return 1 if _dash_key == "move_right" else -1
+
+## 冲刺(和 DNF 一样): 站在地上、dash_window 秒之内同一个左 / 右方向键按下两次(第二次按着)就起跑; 按住才跑,
+## 松开那个键 / 按了反方向就结束(还按着方向就是走路)。只认左 / 右, 上下双击不算; 空中不能起跑; 冲刺中按上下不改纵深。
+## 每帧在这里看点按的键, 所以攻击动作里、硬直里双击的不算(那几样里 _tick_behavior 不跑)。
+## 冲刺什么时候被别的事打断见 _physics_process(出手 / 受击 / 锁输入)
+func _tick_dash() -> void:
+	var t := _now()
+	for action: String in SkillDB.DASH_ACTIONS:
+		if not Input.is_action_just_pressed(action):
+			continue
+		var again: bool = str(_dash_tap.get("dir", "")) == action and t - float(_dash_tap.get("time", -INF)) <= SkillDB.dash_window()
+		_dash_tap = {"dir": action, "time": t}
+		if again and dash_attack != null and not is_airborne():
+			_dash_key = action
+	if not is_dashing():
+		return
+	var held := Input.is_action_pressed(_dash_key)
+	var other := Input.is_action_pressed("move_left" if _dash_key == "move_right" else "move_right")
+	if not held or other:
+		_dash_key = ""
+
+## 冲刺的时候(在地上)播冲刺的循环: 状态还是跑动, Entity._enter_state 播的是跑动的动画, 这里换掉;
+## 冲刺一结束、人还在跑 / 站着的话换回原来的(状态没变, Entity 不会自己重播)
+func _sync_dash_anim() -> void:
+	var running: bool = is_dashing() and not is_airborne()
+	if running:
+		if anim.animation != SkillDB.dash_anim():
+			anim.play(SkillDB.dash_anim())
+	elif anim.animation == SkillDB.dash_anim():
+		anim.play(move_animation if state == State.MOVE else idle_animation)
+
+## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录和冲刺一并清掉, 特殊能力条也空了
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
 	_attack_queued = false
 	_queued_skill = null
 	_dir_presses.clear()
+	_dash_key = ""
+	_dash_tap = {}
+	_dash_hit = false
 	special = 0.0
 	super(pos)
 

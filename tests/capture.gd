@@ -18,6 +18,7 @@ extends Node
 ## 17h 是起身无敌: 人物躺着起来的时候半透明地闪、棒子从身上穿过去(调试绘制: 包围盒外套着白框),
 ## 17i 是暴击(数字更大更橙、上面一行 CRITICAL), 17j 是 Miss(剑扫过回避率拉满的幻影史莱姆却落空, 调试绘制里有灰色的叉; 状态面板记着 Missed 1),
 ## 17k 是人物的回避(史莱姆咬了个空, 绿色的 Miss, dodged 1),
+## 17l 是冲刺(双击并按住方向键: 冲刺的循环动画, 状态面板写着 dashing), 17m 是跑攻(冲刺中按 J: 往前一记斩), 17n 是前冲跳跃(冲刺中按空格, 人还在空中),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
 ## 24e ~ 24j 是商店(南街的商人旁边按 X 开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
@@ -36,7 +37,7 @@ extends Node
 ## 和中文的这两张(54d / 54e)。
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b
 ## / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
@@ -182,6 +183,15 @@ func _press(action: String) -> void:
 	var up := InputEventAction.new()
 	up.action = action
 	Input.parse_input_event(up)
+	await _step(1)
+
+## 冲刺的输入(和测试里的同名函数一样): 双击 action(两下之间松开一帧), 第二下按住不放
+func _double_tap(action: String) -> void:
+	Input.action_press(action)
+	await _step(1)
+	Input.action_release(action)
+	await _step(1)
+	Input.action_press(action)
 	await _step(1)
 
 ## 界面坐标 -> 窗口坐标(输入事件按窗口坐标发; 窗口大小和视口不一样时会被拉伸变换)
@@ -887,6 +897,51 @@ func _run() -> void:
 	await _step(9)    # 第 6 帧判定生效: 人物躲开了
 	await _shot("17k_dodge")
 	await _step(30)
+	await _drop(main)
+
+	# 17l~17n. 冲刺 / 跑攻(和 DNF 一样): 地面上双击并按住方向键 = 冲刺, 冲刺中按攻击键 = 跑攻, 按跳跃键 = 前冲跳跃。
+	#     17l 冲刺: 人物跑起来(冲刺的循环动画), 右上角的状态面板写着 (dashing), 左上角说明的连击那一行后面写着跑攻(开着调试绘制)
+	#     17m 跑攻: 冲刺中按 J, 往前一记斩打在食人魔身上(伤害飘字)
+	#     17n 前冲跳跃: 冲刺中按空格, 人在空中(调试绘制: 脚底到身体的连线写着高度), 落地还按着就接着跑
+	#       (站在靠前的格子上: 冲刺的姿势 / 飘字落在左上说明面板的下面, 前冲跳跃跳到空中也不被上面两块面板挡住)
+	main = await _spawn_single()
+	player = _game(main).player
+	player.global_position = Vector2(360, 448)
+	player.facing = 1
+	await _step(4)
+	await _double_tap("move_right")
+	await _step(7)    # 冲刺中: 大步子的一帧
+	await _shot("17l_dash")
+	Input.action_release("move_right")
+	await _step(4)
+	# 17n: 双击起跑之后按空格: 前冲跳跃, 人在空中(离地 95 像素)
+	player.global_position = Vector2(700, 576)
+	player.facing = 1
+	await _step(2)
+	await _double_tap("move_right")
+	Input.action_press("jump")
+	await _step(14)
+	Input.action_release("jump")
+	await _shot("17n_dash_jump")
+	await _step(70)
+	await _drop(main)
+
+	# 17m: 跑攻
+	main = await _spawn_single()
+	player = _game(main).player
+	main.get_node("Battle").debug_draw = false
+	ogre = _spawn_monster_at(main, "ogre", Vector2(520, 480), 2000)
+	player.global_position = Vector2(400, 480)
+	player.facing = 1
+	await _step(4)
+	await _double_tap("move_right")
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	# 跑攻第 6 帧命中, 顿帧 4 帧; 再过几帧剑抡到身前(动作第 2 帧), 飘字刚升起来的时候截图
+	await _step(10)
+	await _shot("17m_dash_attack")
+	await _step(70)
 	await _drop(main)
 
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空

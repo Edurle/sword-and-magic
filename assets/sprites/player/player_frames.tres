@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=37 format=3]
+[gd_resource type="SpriteFrames" load_steps=47 format=3]
 
 [ext_resource type="Texture2D" path="res://assets/sprites/player/idle_0.png" id="1_player"]
 [ext_resource type="Texture2D" path="res://assets/sprites/player/idle_1.png" id="2_player"]
@@ -36,6 +36,16 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/player/get_up_1.png" id="34_player"]
 [ext_resource type="Texture2D" path="res://assets/sprites/player/get_up_2.png" id="35_player"]
 [ext_resource type="Texture2D" path="res://assets/sprites/player/get_up_3.png" id="36_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dash_0.png" id="37_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dash_1.png" id="38_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dash_2.png" id="39_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dash_3.png" id="40_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dash_4.png" id="41_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/dash_5.png" id="42_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_dash_0.png" id="43_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_dash_1.png" id="44_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_dash_2.png" id="45_player"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player/attack_dash_3.png" id="46_player"]
 
 [resource]
 animations = [{
@@ -206,4 +216,44 @@ animations = [{
 "loop": false,
 "name": &"get_up",
 "speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("37_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("38_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("39_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("40_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("41_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("42_player")
+}],
+"loop": true,
+"name": &"dash",
+"speed": 16.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("43_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("44_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("45_player")
+}, {
+"duration": 1.0,
+"texture": ExtResource("46_player")
+}],
+"loop": false,
+"name": &"attack_dash",
+"speed": 9.0
 }]

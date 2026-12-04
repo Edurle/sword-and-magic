@@ -173,3 +173,6 @@ Delete this character?,删除这个角色？
 The save file is deleted for good. This cannot be undone.,存档会被彻底删除。删除之后无法恢复。
 Delete,删除
 %s  delete      %s  cancel,%s  删除      %s  取消
+Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x%d = combo),移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 %d 下 = 连击)
+Combo      J x%d: the last hit knocks down          Dash attack      J while dashing,连击      连按 J 共 %d 段: 最后一段击倒          跑攻    冲刺中按 J
+(dashing),(冲刺中)

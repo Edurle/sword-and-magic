@@ -347,6 +347,15 @@ func _command(dirs: Array, button: String) -> void:
 		await _tap(action)
 	await _tap(button)
 
+## 冲刺的输入: 双击 action(两下之间松开一帧), 第二下按住不放
+func _double_tap(action: String) -> void:
+	Input.action_press(action)
+	await _step(1)
+	Input.action_release(action)
+	await _step(1)
+	Input.action_press(action)
+	await _step(1)
+
 ## 一帧一帧地走, 直到 cond 为真(最多 max_frames 帧)。返回有没有等到
 func _until(cond: Callable, max_frames: int) -> bool:
 	for i in max_frames:
@@ -969,6 +978,8 @@ func _run() -> void:
 	print("=== combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions ===")
 	await _test_combo()
 	await _test_commands()
+	print("=== dash: double-tapping a direction to run, the dash attack (J while dashing), the running jump ===")
+	await _test_dash()
 	print("=== force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt ===")
 	await _test_cancel_armor()
 	print("=== knockdown: getting launched ends in lying on the ground, getting up is invincible, hitting a downed target ===")
@@ -4094,7 +4105,7 @@ func _test_skills_config() -> void:
 			{"id": "bad_rank", "name": "Bad Rank", "type": "passive", "icon": "res://icon.svg", "pos": [0, 2], "stats": {"atk": 1}, "max_rank": 0, "req_level": 0},
 			{"id": "bad_pos", "name": "Bad Pos", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}, "pos": [9, 1], "command": "↓+skill_1"},
 			{"id": "no_hits", "name": "No Hits", "type": "attack", "icon": "res://icon.svg", "pos": [1, 2]},
-			{"id": "bad_hits", "name": "Bad Hits", "type": "attack", "icon": "res://icon.svg", "pos": [2, 2], "mp": -3, "cooldown": -1, "command": "→→+attack",
+			{"id": "bad_hits", "name": "Bad Hits", "type": "attack", "icon": "res://icon.svg", "pos": [2, 2], "mp": -3, "cooldown": -1, "command": "→↓+attack",
 				"magic": "yes", "cast": {"anim": "moonwalk", "duration": 0}, "fx": {"color": "blue", "size": 0},
 				"hits": [
 					{"from": 0.3, "to": 0.2, "box": [0, 0, 50], "damage": [-5]},
@@ -4133,7 +4144,7 @@ func _test_skills_config() -> void:
 		and is_equal_approx(SkillDB.combo_hold(), 0.0) and is_equal_approx(SkillDB.command_window(), 0.3),
 		"SKILL VALIDATION: broken basic attacks still produce usable steps (a closed hit window, the default damage, duration 0 -> 0.4), a bad window falls back to the default")
 	_check(SkillDB.skill("ok_slash").command_dirs == PackedStringArray(["move_down", "move_right"]) and SkillDB.skill("ok_slash").command_key == "attack"
-		and SkillDB.skill("bad_hits").command_dirs == PackedStringArray(["move_right", "move_right"]) and SkillDB.skill("bad_buff").command_key == "jump"
+		and SkillDB.skill("bad_hits").command_dirs == PackedStringArray(["move_right", "move_down"]) and SkillDB.skill("bad_buff").command_key == "jump"
 		and not SkillDB.skill("bad_pos").has_command(),
 		"SKILL VALIDATION: a well-formed command is kept even on a broken skill; a passive keeps none")
 	var junk_ok := true
@@ -4173,7 +4184,10 @@ func _test_skills_config() -> void:
 			cmd_skill.call("c_dup_a", [2, 1], "↓+skill_1"),
 			cmd_skill.call("c_dup_b", [3, 1], "↓+skill_1"),
 			cmd_skill.call("c_ok", [4, 1], "↓→+skill_2"),
-			cmd_skill.call("c_same", [0, 2], "→→+attack"),
+			cmd_skill.call("c_same", [0, 2], "↑↑+attack"),
+			cmd_skill.call("c_dash", [1, 2], "→→+attack"),
+			cmd_skill.call("c_dash_left", [2, 2], "←←+attack"),
+			cmd_skill.call("c_dash_jump", [3, 2], "→→+jump"),
 		],
 	})
 	SkillDB._loaded = true
@@ -4183,13 +4197,16 @@ func _test_skills_config() -> void:
 		broken_ok = broken_ok and SkillDB.has(id) and not SkillDB.skill(id).has_command()
 	_check(bad.size() == 56 and SkillDB.basic_steps().size() == 1 and SkillDB.basic_air() != null and SkillDB.basic_steps()[0].box == AttackDef.new().box,
 		"SKILL VALIDATION: a basic step may leave every field out (then AttackDef's defaults apply)")
-	_check(cmd_errors.size() == 8 and str(cmd_errors).contains("方向+按键") and str(cmd_errors).contains("只能是 ← ↑ → ↓") and str(cmd_errors).contains("至少要有一个方向")
+	_check(cmd_errors.size() == 10 and str(cmd_errors).contains("方向+按键") and str(cmd_errors).contains("只能是 ← ↑ → ↓") and str(cmd_errors).contains("至少要有一个方向")
 		and str(cmd_errors).contains("最多 4 个") and str(cmd_errors).contains("kick") and str(cmd_errors).contains("不是一个字符串") and str(cmd_errors).contains("被动技能放不出来")
-		and str(cmd_errors).contains("指令 \\'↓+skill_1\\' 和技能 \\'c_dup_a\\' 的重复了"),
-		"SKILL VALIDATION: every malformed command is reported (no +, unknown arrow, no direction, too long, unknown key, not a string), so is a duplicate or one on a passive (%d)" % cmd_errors.size())
-	_check(broken_ok and SkillDB.skill("c_dup_a").has_command() and SkillDB.skill("c_dup_b").command_key == "skill_1" and SkillDB.skill("c_ok").command_dirs == PackedStringArray(["move_down", "move_right"])
-		and SkillDB.skill("c_same").command_dirs == PackedStringArray(["move_right", "move_right"]) and SkillDB.command_text(SkillDB.skill("c_ok")) == "↓→ + E",
-		"SKILL VALIDATION: a malformed command leaves its skill without one; well-formed ones (duplicates included, the same arrow twice) are kept")
+		and str(cmd_errors).contains("指令 \\'↓+skill_1\\' 和技能 \\'c_dup_a\\' 的重复了") and str(cmd_errors).count("攻击键是跑攻") == 2,
+		"SKILL VALIDATION: every malformed command is reported (no +, unknown arrow, no direction, too long, unknown key, not a string), so is a duplicate, one on a passive, or a double left / right + attack (that is the dash attack) (%d)" % cmd_errors.size())
+	_check(broken_ok and not SkillDB.skill("c_dash").has_command() and not SkillDB.skill("c_dash_left").has_command()
+		and SkillDB.skill("c_dup_a").has_command() and SkillDB.skill("c_dup_b").command_key == "skill_1" and SkillDB.skill("c_ok").command_dirs == PackedStringArray(["move_down", "move_right"])
+		and SkillDB.skill("c_same").command_dirs == PackedStringArray(["move_up", "move_up"])
+		and SkillDB.skill("c_dash_jump").command_dirs == PackedStringArray(["move_right", "move_right"]) and SkillDB.skill("c_dash_jump").command_key == "jump"
+		and SkillDB.command_text(SkillDB.skill("c_ok")) == "↓→ + E",
+		"SKILL VALIDATION: a malformed command leaves its skill without one; well-formed ones (duplicates included, the same arrow twice, double right + jump) are kept")
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and SkillDB.ids() == ids, "SKILL VALIDATION: the real config loads again after the broken commands")
@@ -4769,7 +4786,7 @@ func _test_commands() -> void:
 	_check(casts.is_empty() and player.state == Entity.State.ATTACK and player._combo_step == 0 and player._segments[0].skill == "", "COMMAND: a command only casts a learned skill - otherwise the key does its normal job (the basic attack)")
 	await _step(40)
 	var help := _help_texts(main.get_node("HUD"))
-	_check(help.has("Combo      J x3: the last hit knocks down") and help.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
+	_check(help.has("Combo      J x3: the last hit knocks down          Dash attack      J while dashing") and help.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
 		"COMMAND: the dungeon's help panel explains the combo and the commands (key caps read from the input map)")
 	player.level = 30
 	book.add_sp(1000)
@@ -4950,7 +4967,7 @@ func _test_commands() -> void:
 	var hud: CanvasLayer = main.get_node("HUD")
 	var skills_ui: CanvasLayer = main.get_node("SkillUI")
 	var texts := _help_texts(hud)
-	_check(texts.has("Move      WASD / Arrows        Jump  Space        Attack  J  (x3 = combo)") and texts.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
+	_check(texts.has("Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)") and texts.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
 		"COMMAND: the town's help panel mentions the combo and explains the commands too")
 	await _press("toggle_skills")
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
@@ -4965,13 +4982,420 @@ func _test_commands() -> void:
 	texts = _help_texts(hud)
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
 	rows = _tooltip_rows(skills_ui)
-	_check(texts.has("移动      WASD / 方向键        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.has("指令    点一下方向键, 再按 J / Space / Q / E: 放出配了这条指令的技能") and rows.get("指令") == "↑ + J",
+	_check(texts.has("移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.has("指令    点一下方向键, 再按 J / Space / Q / E: 放出配了这条指令的技能") and rows.get("指令") == "↑ + J",
 		"COMMAND: the help lines and the tooltip's command row follow the language")
 	I18n.set_locale("en")
 	await _step(2)
 	var panel: Control = hud._help.get_parent()
 	_check(is_equal_approx(panel.global_position.x, 16.0) and panel.get_global_rect().end.y <= 256.0,
 		"COMMAND: with the two extra lines the town's help panel still clears the gate signs (bottom y = %.0f)" % panel.get_global_rect().end.y)
+	await _drop(main)
+
+# ---------------------------------------------------------------- 冲刺 / 跑攻
+## 双击并按住左 / 右方向键 = 冲刺(比走路快、纵深不能改); 冲刺中按攻击键 = 跑攻(连击之外的一段基本攻击, 能强制接技能), 按跳跃键 = 前冲跳跃;
+## 出手 / 受击 / 锁输入结束冲刺。配置在 skills.json 的 basic.dash, 不写 = 人物不会冲刺
+func _test_dash() -> void:
+	# ---- 配置(真正的表)
+	SkillDB.ensure_loaded()
+	var dash := SkillDB.basic_dash()
+	_check(SkillDB.errors.is_empty() and SkillDB.has_dash() and dash != null and dash.anim == "attack_dash" and dash.damage == 16 and is_equal_approx(dash.lunge, 420.0)
+		and is_equal_approx(dash.duration, 0.45) and is_equal_approx(dash.active_from, 0.08) and is_equal_approx(dash.active_to, 0.2) and is_equal_approx(dash.cancel_from, 0.2) and dash.skill == "",
+		"DASH CONFIG: the dash attack is a basic attack of its own in skills.json (basic.dash.attack: its own animation, hit window, damage, lunge; cancel_from defaults to the end of the hit window)")
+	_check(is_equal_approx(SkillDB.dash_speed(), 1.6) and is_equal_approx(SkillDB.dash_window(), 0.3) and SkillDB.dash_anim() == "dash"
+		and SkillDB.DASH_ACTIONS == ["move_left", "move_right"],
+		"DASH CONFIG: how much faster than walking a dash is, how close together the two taps must be, which keys dash, and the animation looped while dashing")
+	var frames: SpriteFrames = load(SkillDB.PLAYER_FRAMES)
+	_check(frames.has_animation("dash") and frames.get_animation_loop("dash") and frames.has_animation("attack_dash") and not frames.get_animation_loop("attack_dash"),
+		"DASH CONFIG: the player has a looping dash animation and a non-looping dash attack animation")
+
+	# ---- 写坏的 basic.dash 会被报出来, 坏值换成能用的(直接喂数据, 不动真正的配置文件)
+	var ok_skill := {"id": "d_ok", "name": "Ok", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}}
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{}], "air": {}, "dash": {"speed": 0, "window": -1, "anim": "moonwalk", "bonus": 1, "attack": {"to": 0.9, "knockback": -5}}},
+		"skills": [ok_skill],
+	})
+	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := SkillDB.errors
+	_check(bad.size() == 6 and _reports(bad, "basic.dash 里有不认识的字段 'bonus'") and _reports(bad, "basic.dash 的 speed 要 > 0") and _reports(bad, "basic.dash 的 window 要 > 0")
+		and _reports(bad, "basic.dash 的 anim: 人物没有 'moonwalk' 这个动画") and _reports(bad, "basic.dash 的 attack: to(0.90) 超过了动作的时长")
+		and _reports(bad, "basic.dash 的 attack 的 knockback 要是一个 >= 0 的数"),
+		"DASH VALIDATION: every broken value in basic.dash is reported (an unknown key, a speed / window that is not > 0, a missing animation, a dash attack whose hit window outlasts its motion, a negative knockback) (%d)" % bad.size())
+	var junk := SkillDB.basic_dash()
+	_check(SkillDB.has_dash() and is_equal_approx(SkillDB.dash_speed(), SkillDB.DEFAULT_DASH_SPEED) and is_equal_approx(SkillDB.dash_window(), SkillDB.DEFAULT_DASH_WINDOW)
+		and junk != null and junk.anim == "attack_dash" and is_equal_approx(junk.active_to, 0.4) and is_equal_approx(junk.knockback, 240.0) and is_equal_approx(junk.cancel_from, 0.4),
+		"DASH VALIDATION: broken values fall back to usable ones (the default speed and tap window; the dash attack keeps its default knockback, its hit window is cut to the motion's length, cancel_from follows)")
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}, "dash": "run"}, "skills": [ok_skill]})
+	SkillDB._loaded = true
+	bad = SkillDB.errors
+	_check(bad.size() == 1 and _reports(bad, "basic.dash 不是一个对象") and not SkillDB.has_dash() and SkillDB.basic_dash() == null,
+		"DASH VALIDATION: basic.dash has to be an object - anything else means no dash")
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [ok_skill]})
+	SkillDB._loaded = true
+	_check(SkillDB.errors.is_empty() and not SkillDB.has_dash() and SkillDB.basic_dash() == null and SkillDB.dash_anim() == "dash",
+		"DASH VALIDATION: a config without basic.dash simply has no dash (nothing to report)")
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}, "dash": {}}, "skills": [ok_skill]})
+	SkillDB._loaded = true
+	junk = SkillDB.basic_dash()
+	_check(SkillDB.errors.is_empty() and SkillDB.has_dash() and is_equal_approx(SkillDB.dash_speed(), 1.5) and is_equal_approx(SkillDB.dash_window(), 0.3) and junk != null
+		and junk.anim == "attack_dash" and junk.box == AttackDef.new().box and junk.damage == AttackDef.new().damage and is_equal_approx(junk.cancel_from, junk.active_to),
+		"DASH VALIDATION: an empty basic.dash switches the dash on with everything at its default (the dash attack is AttackDef's defaults with the attack_dash animation)")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.has_dash(), "DASH VALIDATION: the real config loads again after the broken ones")
+
+	# ---- 游戏里: 冲刺
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.facing = 1
+	await _step(2)
+	_check(player.dash_attack != null and is_equal_approx(player.dash_attack.duration, 0.45) and player.dash_attack.anim == "attack_dash" and not player.is_dashing(),
+		"DASH: setup - the player is able to dash and starts out standing still")
+	var walk: float = player.move_speed
+	var run: float = walk * SkillDB.dash_speed()
+
+	# 只按住方向键: 走路
+	Input.action_press("move_right")
+	await _step(3)
+	_check(not player.is_dashing() and player.state == Entity.State.MOVE and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk),
+		"DASH: just holding a direction key is walking, not dashing")
+	Input.action_release("move_right")
+	await _step(2)
+	# 隔得太久的两下: 也是走路
+	await _tap("move_right")
+	await _step(20)   # 0.33 秒 > window(0.3)
+	Input.action_press("move_right")
+	await _step(2)
+	_check(not player.is_dashing() and player.anim.animation == "move", "DASH: two taps further apart than the window (0.33 s) are just walking")
+	Input.action_release("move_right")
+	await _step(2)
+	# 双击上下: 不算
+	for action in ["move_up", "move_down"]:
+		await _double_tap(action)
+		_check(not player.is_dashing() and player.anim.animation == "move", "DASH: double-tapping %s does not dash (only left / right dash)" % action)
+		Input.action_release(action)
+		await _step(2)
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	await _step(2)
+
+	# 双击并按住右: 往右冲
+	await _double_tap("move_right")
+	var x0 := player.global_position.x
+	var y0 := player.global_position.y
+	var stayed := true
+	for i in 10:
+		stayed = stayed and player.is_dashing() and player.state == Entity.State.MOVE and player.anim.animation == "dash"
+		await _step(1)
+	var ran := player.global_position.x - x0
+	_check(stayed and player.facing == 1 and is_equal_approx(player.velocity.x, run) and is_equal_approx(player.velocity.y, 0.0) and ran > walk * 10.0 / 60.0 * 1.4,
+		"DASH: double-tapping a direction and holding it makes the player dash that way - still the MOVE state, but with the dash animation and faster than walking (%.0f px in 10 frames vs %.0f walking)" % [ran, walk * 10.0 / 60.0])
+	var hud: CanvasLayer = main.get_node("HUD")
+	var height_label: Label = hud._labels["height"]
+	_check(height_label.text.ends_with(I18n.t("(dashing)")), "DASH: the status panel shows the stance as dashing (%s)" % height_label.text)
+	# 冲刺中按上下: 纵深不变
+	Input.action_press("move_up")
+	await _step(5)
+	var straight := is_equal_approx(player.global_position.y, y0)
+	Input.action_release("move_up")
+	_check(straight and player.is_dashing() and player.facing == 1, "DASH: holding up / down while dashing changes nothing - a dash runs in a straight line")
+	# 松开: 冲刺结束
+	Input.action_release("move_right")
+	await _step(2)
+	_check(not player.is_dashing() and player.state == Entity.State.IDLE and player.anim.animation == "idle", "DASH: releasing the key ends the dash")
+	# 反方向
+	await _double_tap("move_left")
+	x0 = player.global_position.x
+	await _step(6)
+	_check(player.is_dashing() and player.facing == -1 and is_equal_approx(player.velocity.x, -run) and player.global_position.x < x0 - 40.0, "DASH: double-tapping the other direction dashes that way")
+	Input.action_press("move_right")   # 冲刺中按了反方向
+	await _step(2)
+	_check(not player.is_dashing() and player.state == Entity.State.IDLE, "DASH: pressing the opposite direction ends the dash (both held: standing still)")
+	Input.action_release("move_left")
+	await _step(2)
+	_check(not player.is_dashing() and player.state == Entity.State.MOVE and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk),
+		"DASH: ...and still holding that one key afterwards is just walking - the dash does not come back by itself")
+	# 冲刺中直接双击反方向: 第一下结束现在的冲刺, 第二下起跑; 旧的那个键还按着的话不冲(先松开)
+	await _double_tap("move_right")
+	await _double_tap("move_left")
+	_check(not player.is_dashing(), "DASH: double-tapping the opposite way while the first key is still held does not dash - let go of the old key first")
+	Input.action_release("move_right")
+	await _double_tap("move_left")
+	_check(player.is_dashing() and player.facing == -1, "DASH: ...with only the new key held the double-tap dashes that way")
+	Input.action_release("move_left")
+	await _step(2)
+	player.global_position = _at(main, Vector2(300.0, 416.0))
+	await _step(2)
+
+	# 冲刺中按跳跃: 前冲跳跃, 冲刺不断
+	await _double_tap("move_right")
+	Input.action_press("jump")
+	await _step(4)
+	Input.action_release("jump")
+	_check(player.is_airborne() and player.is_dashing() and player.state == Entity.State.JUMP and is_equal_approx(player.velocity.x, run),
+		"DASH: the jump key while dashing is a running jump - airborne, still dashing at dash speed")
+	var landed := await _until(func() -> bool: return not player.is_airborne(), 90)
+	await _step(2)
+	_check(landed and player.is_dashing() and player.state == Entity.State.MOVE and player.anim.animation == "dash" and is_equal_approx(player.velocity.x, run),
+		"DASH: ...the dash survives the jump and carries on after landing while the key is held")
+	# 前冲跳跃的空中按攻击: 还是空中攻击, 冲刺到此为止
+	Input.action_press("jump")
+	await _step(3)
+	Input.action_release("jump")
+	await _tap("attack")
+	_check(player.anim.animation == "attack_air" and not player.is_dashing(), "DASH ATTACK: in the air, even while dashing, the attack key is the air attack - and it ends the dash")
+	await _until(func() -> bool: return not player.is_airborne(), 90)
+	Input.action_release("move_right")
+	await _step(2)
+	# 空中双击: 不起跑
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(3)
+	await _double_tap("move_right")
+	_check(player.is_airborne() and not player.is_dashing() and is_equal_approx(player.velocity.x, walk), "DASH: a double-tap in mid-air starts no dash")
+	await _until(func() -> bool: return not player.is_airborne(), 90)
+	Input.action_release("move_right")
+	await _step(2)
+
+	# ---- 跑攻
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.facing = 1
+	var ogre := _spawn_monster(main, "ogre", Vector2(520, 416))
+	ogre.max_hp = 5000
+	ogre.hp = 5000
+	await _step(2)
+	var dmg := _damage(player, ogre, player.dash_attack)
+	var hp0 := ogre.hp
+	await _double_tap("move_right")
+	var x_start := player.global_position.x
+	await _tap("attack")
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack_dash" and player._dash_hit and player._combo_step == -1 and not player.is_dashing() and player.hitboxes.is_empty(),
+		"DASH ATTACK: the attack key while dashing is the dash attack - its own animation, outside the combo, and the dash is over")
+	var hit := await _until(func() -> bool: return ogre.hp < hp0, 20)
+	_check(hit and ogre.hp == hp0 - dmg, "DASH ATTACK: it deals its own damage (hp %d -> %d)" % [hp0, ogre.hp])
+	var over := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
+	await _step(1)
+	var lunged := player.global_position.x - x_start
+	_check(over and player.state == Entity.State.MOVE and not player.is_dashing() and not player._dash_hit and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk)
+		and lunged > 30.0 and lunged < 80.0,
+		"DASH ATTACK: it lunges forward (%.0f px) and, once over, the player is merely walking although the key is still held - no new dash without a double-tap" % lunged)
+	await _tap("attack")
+	_check(player.anim.animation == "attack" and player._combo_step == 0 and not player._dash_hit, "DASH ATTACK: the next press after a dash attack starts the combo from hit 1 (the dash attack is not part of the chain)")
+	await _step(40)
+	Input.action_release("move_right")
+	await _step(2)
+	# 跑攻里按的攻击键: 缓冲着, 到了 cancel_from 从第一段打起(中间不回站立)
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	ogre.global_position = _at(main, Vector2(900.0, 416.0))   # 挪远: 这一下不挨打, 没有顿帧
+	ogre.knockback = Vector2.ZERO
+	await _step(2)
+	await _double_tap("move_right")
+	await _tap("attack")                 # 跑攻开始
+	await _step(2)
+	Input.action_press("attack")         # 跑攻还在播: 缓冲
+	await _step(1)
+	Input.action_release("attack")
+	_check(player._attack_queued and player._dash_hit and player.state == Entity.State.ATTACK, "DASH ATTACK: an attack key pressed during the dash attack is buffered")
+	var chained := await _until(func() -> bool: return player._combo_step == 0, 30)
+	_check(chained and player.state == Entity.State.ATTACK and player.anim.animation == "attack" and not player._dash_hit and not player._attack_queued,
+		"DASH ATTACK: ...and at cancel_from the combo starts from hit 1 without ever standing around")
+	await _step(60)
+	Input.action_release("move_right")
+	await _step(2)
+
+	# 跑攻里也能强制接技能
+	var book := player.skills
+	player.level = 30
+	book.add_sp(600)
+	var learned := true
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash",
+			"shockwave", "shockwave", "shockwave", "force_shockwave"]:
+		learned = learned and book.learn(id, player.level)
+	book.set_slot(0, "shockwave")
+	_check(learned and book.is_forced("shockwave"), "DASH ATTACK: setup - Shockwave is learned together with its Force skill (bar slot 1)")
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.facing = 1
+	player.mp = float(player.max_mp)
+	var casts: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+	await _step(80)   # 等 "SP +600" 飘走、上一段播完
+	await _double_tap("move_right")
+	await _tap("attack")                 # 跑攻开始
+	await _step(2)
+	Input.action_press("skill_1")        # 跑攻里按技能键: 缓冲
+	await _step(1)
+	Input.action_release("skill_1")
+	_check(player._queued_skill != null and player._queued_skill.id == "shockwave" and casts.is_empty(), "DASH ATTACK: a skill key with Force learned, pressed during the dash attack, is buffered just like in the combo")
+	var forced := true
+	var waited := 0
+	while waited < 40 and casts.is_empty():
+		await _step(1)
+		waited += 1
+		forced = forced and player.state == Entity.State.ATTACK
+	_check(casts == ["shockwave"] and forced and player._segments[0].skill == "shockwave" and not player._dash_hit and player._combo_step == -1 and player._queued_skill == null,
+		"DASH ATTACK: at cancel_from the dash attack is cut short and the forced skill starts in that same frame (came out after %d more frames)" % waited)
+	await _step(70)
+	Input.action_release("move_right")
+	await _step(2)
+
+	# 冲刺中按攻击键不看指令: 学了升龙斩(↑ + 攻击键), 冲刺中点 ↑ 再按 J 出来的还是跑攻
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.mp = float(player.max_mp)
+	casts.clear()
+	await _step(20)
+	await _double_tap("move_right")
+	await _tap("move_up")
+	await _tap("attack")
+	_check(player._dash_hit and player.anim.animation == "attack_dash" and casts.is_empty(),
+		"DASH ATTACK: the attack key while dashing is always the dash attack - a matching command (up + attack = Rising Slash) is not even checked")
+	await _step(50)
+	Input.action_release("move_right")
+	await _step(2)
+
+	# 冲刺中按跳跃键: 照旧先对指令。学了冲锋斩(→ + 跳跃键): 双击之后马上按空格是冲锋斩, 不是前冲跳跃
+	_check(book.learn("charge_strike", player.level), "DASH: setup - Charge Strike (right + the jump key) is learned")
+	await _step(80)
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.mp = float(player.max_mp)
+	book._cooldowns.clear()
+	casts.clear()
+	await _double_tap("move_right")
+	await _tap("jump")
+	_check(casts == ["charge_strike"] and not player.is_airborne(), "DASH: the jump key during a dash still checks commands first - tap right twice, then Space is Charge Strike, not a running jump")
+	await _step(60)
+	Input.action_release("move_right")
+	await _step(2)
+	book.start_cooldown(SkillDB.skill("charge_strike"))
+	player.mp = float(player.max_mp)
+	await _double_tap("move_right")
+	Input.action_press("jump")
+	await _step(4)
+	Input.action_release("jump")
+	_check(casts.size() == 1 and player.is_airborne() and player.is_dashing(), "DASH: ...with that skill cooling down the jump key falls back to its job during a dash: the running jump")
+	await _until(func() -> bool: return not player.is_airborne(), 90)
+	Input.action_release("move_right")
+	await _step(2)
+
+	# 冲刺中照常能放技能; 放完不再冲刺
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	casts.clear()
+	await _step(70)
+	await _double_tap("move_right")
+	_check(player.try_cast(0) and casts == ["shockwave"], "DASH: a skill can be cast while dashing as while walking")
+	await _step(1)
+	_check(player.state == Entity.State.ATTACK and not player.is_dashing(), "DASH: ...and the dash ends with the skill")
+	await _step(70)
+	Input.action_release("move_right")
+	await _step(2)
+
+	# 被打中: 冲刺结束; 硬直过了还按着方向也只是走路
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})
+	await _step(20)
+	await _double_tap("move_right")
+	player.take_hit(ogre, Hitbox.new(ogre, weak))
+	await _step(1)
+	_check(player.state == Entity.State.HURT and not player.is_dashing(), "DASH: getting hit ends the dash")
+	await _step(20)   # 硬直 0.2 秒过去了
+	_check(player.state == Entity.State.MOVE and not player.is_dashing() and is_equal_approx(player.velocity.x, walk), "DASH: ...and once the stun is over, the still-held key is just walking again")
+	# 锁输入(切换房间): 冲刺结束
+	await _double_tap("move_right")
+	player.input_locked = true
+	await _step(1)
+	_check(not player.is_dashing() and player.state == Entity.State.IDLE, "DASH: locked input (changing room) ends the dash")
+	player.input_locked = false
+	Input.action_release("move_right")
+	await _step(2)
+	# 攻击动作里双击的不算: 动作完了还按着也只是走路
+	await _tap("attack")                 # 第一段开始
+	await _step(2)
+	Input.action_press("move_right")     # 动作里的第一下
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(1)
+	Input.action_press("move_right")     # 第二下, 按住
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
+	await _step(2)
+	_check(player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move", "DASH: a double-tap made during an attack motion does not count - once the motion is over the held key is just walking")
+	Input.action_release("move_right")
+	await _step(2)
+	# 重生把冲刺清掉
+	await _double_tap("move_right")
+	player.reset(player.global_position)
+	_check(not player.is_dashing() and player._dash_tap.is_empty() and not player._dash_hit and player.state == Entity.State.IDLE, "DASH: respawning clears the dash and the tap record")
+	Input.action_release("move_right")
+	await _step(2)
+
+	# 跑攻跟攻速、吃普攻加成(和连击 / 空中攻击一样): 基础精通 3 级(+7%)、专注 2 级(+2% 攻速)
+	var plain: AttackDef = player.dash_attack
+	for i in 3:
+		book.learn("basic_mastery", player.level)
+	for i in 2:
+		book.learn("focus", player.level)
+	var boosted: AttackDef = player.dash_attack
+	_check(plain.damage == 16 and boosted != plain and boosted.damage == 17 and is_equal_approx(boosted.duration, 0.45 / 1.02) and is_equal_approx(boosted.active_from, 0.08 / 1.02)
+		and is_equal_approx(boosted.cancel_from, 0.2 / 1.02) and is_equal_approx(boosted.lunge, 420.0 * 1.02) and is_equal_approx(boosted.speed, 1.02),
+		"DASH ATTACK: like the other basic attacks the dash attack follows attack speed (a shorter motion, a faster lunge) and the basic attack bonus (damage %d -> %d)" % [plain.damage, boosted.damage])
+	await _drop(main)
+
+	# ---- 地牢里的说明面板: 跑攻并在连击那一行(不加行: 面板本来就已经挨到横幅了, 也不变宽)
+	main = await _spawn_main()
+	hud = main.get_node("HUD")
+	var help := _help_texts(hud)
+	var help_panel: Control = hud._help.get_parent()
+	await _step(1)
+	_check(help.has("Combo      J x3: the last hit knocks down          Dash attack      J while dashing") and help.size() == 11 and help_panel.get_global_rect().end.y <= 306.0
+		and help_panel.get_global_rect().end.x <= 606.0,
+		"DASH: the dungeon's help panel explains the dash attack on the combo line - title + subtitle + 9 lines as before, and no wider (bottom y %.0f, right x %.0f)" % [help_panel.get_global_rect().end.y, help_panel.get_global_rect().end.x])
+	await _drop(main)
+
+	# ---- 人物不会冲刺(配置里没有 basic.dash): 双击只是走路, 说明面板不提
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [ok_skill]})
+	SkillDB._loaded = true
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	await _step(2)
+	await _double_tap("move_right")
+	await _step(4)
+	_check(player.dash_attack == null and not player.is_dashing() and player.anim.animation == "move" and is_equal_approx(player.velocity.x, player.move_speed),
+		"DASH: with no basic.dash in the config a double-tap is just walking")
+	Input.action_release("move_right")
+	help = _help_texts(main.get_node("HUD"))
+	_check(help.has("Combo      J x1: the last hit knocks down"), "DASH: ...and the help panel then says nothing about a dash attack")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# ---- 城镇: 第一行写着连按两下 = 冲刺(中文也是), 面板还是 6 行、不压门牌、不变宽; 城镇里也能冲刺
+	main = await _spawn()
+	hud = main.get_node("HUD")
+	player = _player(main)
+	var texts := _help_texts(hud)
+	var panel: Control = hud._help.get_parent()
+	_check(texts.has("Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)") and texts.size() == 8, "DASH: the town's help panel mentions the dash on its first line and still has only 6 lines (title + subtitle + 6)")
+	_check(is_equal_approx(panel.global_position.x, 16.0) and panel.get_global_rect().end.y <= 256.0 and panel.get_global_rect().end.x <= 612.0,
+		"DASH: the town's help panel with the dash note still clears the gate signs and is no wider than before (bottom y %.0f, right x %.0f)" % [panel.get_global_rect().end.y, panel.get_global_rect().end.x])
+	await _double_tap("move_right")
+	await _step(3)
+	_check(player.is_dashing() and player.anim.animation == "dash", "DASH: the player can dash in town as well (attacks work there too)")
+	Input.action_release("move_right")
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	texts = _help_texts(hud)
+	await _step(1)
+	_check(texts.has("移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.size() == 8
+		and panel.get_global_rect().end.y <= 256.0 and panel.get_global_rect().end.x <= 598.0,
+		"DASH: the line follows the language (zh_CN: 连按 2 下 = 冲刺) and the panel still clears the gate signs (bottom y %.0f, right x %.0f)" % [panel.get_global_rect().end.y, panel.get_global_rect().end.x])
+	I18n.set_locale("en")
+	await _step(2)
 	await _drop(main)
 
 # ---------------------------------------------------------------- 强制取消 / 霸体

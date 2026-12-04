@@ -100,7 +100,7 @@ func _process(_delta: float) -> void:
 		_set_label("explored", I18n.f("Explored  %d / %d", [dungeon.visited.size(), dungeon.layout.room_count()]))
 		_set_label("monsters", I18n.f("Monsters  %d      doors  %s", [dungeon.room.live_monster_count(), I18n.t("OPEN") if not dungeon.room.arena.doors_locked else I18n.t("LOCKED")]))
 
-## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) 的时候写出来, 不然按在不在空中写
+## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) / 冲刺中的时候写出来, 不然按在不在空中写
 func _stance() -> String:
 	match player.state:
 		Entity.State.DOWN:
@@ -108,7 +108,9 @@ func _stance() -> String:
 		Entity.State.GET_UP:
 			return I18n.t("(getting up · invincible)")
 		_:
-			return I18n.t("(airborne)") if player.is_airborne() else I18n.t("(grounded)")
+			if player.is_airborne():
+				return I18n.t("(airborne)")
+			return I18n.t("(dashing)") if player.is_dashing() else I18n.t("(grounded)")
 
 func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
@@ -159,10 +161,10 @@ func _set_dungeon_help() -> void:
 	])
 
 ## 城镇里的说明面板: 标题是城镇的名字, 名字下面一行写当前街区。
-## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256): 最多 6 行, 所以连击并在第一行里、换街区的两句并成一行
+## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256): 最多 6 行, 所以连击 / 冲刺并在第一行里、换街区的两句并成一行
 func _set_town_help(place: Place) -> void:
 	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
-		[I18n.f("Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo)", [SkillDB.basic_steps().size()]), TEXT],
+		[_move_line(), TEXT],
 		[_command_line(), TEXT],
 		[I18n.t("World map     N  ->  pick a region, a dungeon and a difficulty"), KEY],
 		[I18n.t("Travel     street's edge  ->  next district        back-wall gates  ->  that region's map"), HINT],
@@ -170,9 +172,20 @@ func _set_town_help(place: Place) -> void:
 		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"), KEY],
 	])
 
-## 说明面板里讲普通攻击连击的那一行(已翻译): 连按几下、最后一下击倒。段数跟着配置走
+## 说明面板里讲移动 / 跳跃 / 攻击的那一行(城镇, 已翻译): 人物会冲刺(skills.json 的 basic.dash)的时候在方向键后面写上连按两下 = 冲刺
+func _move_line() -> String:
+	var steps := SkillDB.basic_steps().size()
+	if SkillDB.has_dash():
+		return I18n.f("Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x%d = combo)", [steps])
+	return I18n.f("Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo)", [steps])
+
+## 说明面板里讲普通攻击连击的那一行(已翻译): 连按几下、最后一下击倒。段数跟着配置走;
+## 人物会冲刺的时候后面再带上跑攻(城镇里没有这一行: 那里只有 6 行的位置, 冲刺并在第一行里)
 func _combo_line() -> String:
-	return I18n.f("Combo      J x%d: the last hit knocks down", [SkillDB.basic_steps().size()])
+	var steps := SkillDB.basic_steps().size()
+	if SkillDB.has_dash():
+		return I18n.f("Combo      J x%d: the last hit knocks down          Dash attack      J while dashing", [steps])
+	return I18n.f("Combo      J x%d: the last hit knocks down", [steps])
 
 ## 说明面板里讲指令的那一行(已翻译): 攻击 / 跳跃 / 技能栏前两格的键帽从输入映射里读
 func _command_line() -> String:

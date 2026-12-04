@@ -17,6 +17,13 @@ extends RefCounted
 ##                         down          可选: 这一段把目标放倒多久(秒); 不击飞只写 down = 当场放倒, 击飞的不写 = 落地后按默认时间倒地(见 AttackDef.down_time)
 ##                         cancel_from   可选: 最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to
 ##             air         空中攻击的一段, 字段同上(不用 cancel_from; anim 不写是 attack_air)
+##             dash        可选, 冲刺 / 跑攻(和 DNF 一样: 地面上双击并按住左 / 右方向键 = 冲刺, 冲刺中按攻击键 = 跑攻, 见 Player);
+##                         不写 = 人物不会冲刺。字段:
+##                         speed         冲刺的速度是移速的几倍(> 0), 不写是 1.5
+##                         window        双击的两下最多隔几秒(> 0), 不写是 0.3
+##                         anim          冲刺的时候循环播的动画, 不写是 dash
+##                         attack        跑攻的一段, 字段同 air(anim 不写是 attack_dash), cancel_from = 最早什么时候能接着打(接连击的第一段 / 强制接技能)。
+##                                       可以整个不写 = 用 AttackDef 的默认值
 ##   skills    技能, 每个一份字典(字段见下)。想加一个技能: 往 skills 里加一份, 图标放进 assets/icons/skills/
 ##             (MP MAX 的基础值和回复在 character.json 里: MP MAX 随等级长)
 ##
@@ -44,7 +51,8 @@ extends RefCounted
 ##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
 ##   command    可选, 指令: "↓→+attack" = 依次点按箭头(← ↑ → ↓, 1 ~ 4 个, 屏幕上的绝对方向), 最后按加号后面的键
 ##              (attack / jump / skill_1 ~ skill_6)。学了之后照着按就放这个技能, 不用放上技能栏(见 Player._try_command);
-##              同一条指令不能配给两个技能; 被动 / 强制技能不能写
+##              同一条指令不能配给两个技能; 被动 / 强制技能不能写。最后两下是同一个左 / 右方向、按键又是 attack 的(→→+attack)也不行:
+##              地面上那是跑攻(和 DNF 一样), 这条指令永远放不出来
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
@@ -91,8 +99,16 @@ const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor
 const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from"]
-## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的
+## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
+const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
+## basic.dash 里可以写的字段 / 不写时的默认值(见文件头)
+const DASH_KEYS := ["speed", "window", "anim", "attack"]
+const DEFAULT_DASH_SPEED := 1.5
+const DEFAULT_DASH_WINDOW := 0.3
+const DEFAULT_DASH_ANIM := "dash"
+## 冲刺是双击哪个方向键(动作名): 只有左 / 右
+const DASH_ACTIONS := ["move_left", "move_right"]
 ## 指令里的方向箭头 -> 移动的按键动作(屏幕上的绝对方向)
 const DIR_ARROWS := {"←": "move_left", "↑": "move_up", "→": "move_right", "↓": "move_down"}
 ## 一条指令最多几个方向
@@ -106,6 +122,12 @@ static var _start_sp := 0
 static var _basic_ground: Array[AttackDef] = []
 static var _basic_air: AttackDef = null
 static var _combo_hold := 0.0
+## 冲刺 / 跑攻(basic.dash): 有没有、速度是移速的几倍、双击的两下最多隔几秒、冲刺时循环的动画、跑攻的一段(没有按攻速 / 普攻加成算过)
+static var _has_dash := false
+static var _dash_speed := DEFAULT_DASH_SPEED
+static var _dash_window := DEFAULT_DASH_WINDOW
+static var _dash_anim := DEFAULT_DASH_ANIM
+static var _basic_dash: AttackDef = null
 static var _command_window := DEFAULT_COMMAND_WINDOW
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
@@ -140,6 +162,8 @@ static func _reset() -> void:
 	_basic_ground.clear()
 	_basic_air = null
 	_combo_hold = 0.0
+	_has_dash = false
+	_basic_dash = null
 	_command_window = DEFAULT_COMMAND_WINDOW
 	errors = PackedStringArray()
 	_loaded = false
@@ -433,6 +457,12 @@ static func _parse_command(v, def: SkillDef, where: String) -> void:
 		return
 	def.command_dirs = dirs
 	def.command_key = key
+	# →→+attack 在地面上是跑攻(和 DNF 一样, 冲刺中按攻击键不看指令): 这样配的指令永远轮不到, 读了就报
+	if key == "attack" and dirs.size() >= 2 and dirs[-1] == dirs[-2] and DASH_ACTIONS.has(dirs[-1]):
+		_fail("%s: 最后两下是同一个左 / 右方向的时候攻击键是跑攻(和 DNF 一样), 这条指令在地面上永远放不出来: '%s'" % [label, v])
+		def.command = ""
+		def.command_dirs = PackedStringArray()
+		def.command_key = ""
 
 ## 读完之后: 同一条指令不能配给两个技能(按下按键的时候不知道该放哪个)
 static func _check_commands() -> void:
@@ -453,8 +483,9 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_fail("缺少 basic(人物的基本攻击, 应该是一个对象)")
 		_basic_ground.append(_default_step(DEFAULT_ANIM))
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
+		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
@@ -481,9 +512,45 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		else:
 			_fail("basic.air 不是一个对象: '%s'" % str(air))
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
+	_parse_dash(v.get("dash", null), frames)
+
+## 冲刺 / 跑攻(basic.dash, 可以不写 = 人物不会冲刺): 不写、或者不是一个对象时没有冲刺;
+## 写了就是个开关, 里面写坏的值换成能用的(跑攻的动作缺了 / 写坏了用 AttackDef 的默认值), 游戏还能跑
+static func _parse_dash(v, frames: SpriteFrames) -> void:
+	_has_dash = false
+	_basic_dash = null
+	_dash_speed = DEFAULT_DASH_SPEED
+	_dash_window = DEFAULT_DASH_WINDOW
+	_dash_anim = DEFAULT_DASH_ANIM
+	if v == null:
+		return
+	if not (v is Dictionary):
+		_fail("basic.dash 不是一个对象: '%s'" % str(v))
+		return
+	_check_keys(v, DASH_KEYS, "basic.dash")
+	_has_dash = true
+	_dash_speed = _number(v.get("speed", DEFAULT_DASH_SPEED), "basic.dash 的 speed", -INF)
+	_positive(_dash_speed, "basic.dash 的 speed")
+	if _dash_speed <= 0.0:
+		_dash_speed = DEFAULT_DASH_SPEED
+	_dash_window = _number(v.get("window", DEFAULT_DASH_WINDOW), "basic.dash 的 window", -INF)
+	_positive(_dash_window, "basic.dash 的 window")
+	if _dash_window <= 0.0:
+		_dash_window = DEFAULT_DASH_WINDOW
+	_dash_anim = str(v.get("anim", DEFAULT_DASH_ANIM))
+	if frames != null and not frames.has_animation(_dash_anim):
+		_fail("basic.dash 的 anim: 人物没有 '%s' 这个动画" % _dash_anim)
+	var attack = v.get("attack", null)
+	if attack is Dictionary:
+		_basic_dash = _parse_step(attack, "basic.dash 的 attack", DEFAULT_DASH_ATTACK_ANIM, frames, true)
+	elif attack != null:
+		_fail("basic.dash 的 attack 不是一个对象: '%s'" % str(attack))
+	else:
+		# 没写: AttackDef 的默认值(和写了一个空对象一样, cancel_from 跟着判定窗口的结束)
+		_basic_dash = _parse_step({}, "basic.dash 的 attack", DEFAULT_DASH_ATTACK_ANIM, frames, true)
 
 ## 一段基本攻击。默认值都取 AttackDef 自己的, 不在这里另抄一份。
-## chained = true 是地面连击的一段(可以写 cancel_from); 写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
+## chained = true 是能接着打下一段 / 接技能的段(地面连击的一段、跑攻, 可以写 cancel_from); 写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
 static func _parse_step(raw: Dictionary, where: String, default_anim: String, frames: SpriteFrames, chained: bool) -> AttackDef:
 	_check_keys(raw, BASIC_KEYS, where)
 	var a := AttackDef.new()
@@ -762,6 +829,31 @@ static func basic_steps() -> Array[AttackDef]:
 static func basic_air() -> AttackDef:
 	ensure_loaded()
 	return _basic_air
+
+## 人物会不会冲刺 / 跑攻(配置里写了 basic.dash); 不会的话下面几个都是默认值
+static func has_dash() -> bool:
+	ensure_loaded()
+	return _has_dash
+
+## 跑攻的一段(同 basic_steps: 配置里的原版, 没有按攻速 / 普攻加成算过); 人物不会冲刺时是 null
+static func basic_dash() -> AttackDef:
+	ensure_loaded()
+	return _basic_dash
+
+## 冲刺的速度是移速的几倍
+static func dash_speed() -> float:
+	ensure_loaded()
+	return _dash_speed
+
+## 双击方向键起跑: 两下最多隔几秒
+static func dash_window() -> float:
+	ensure_loaded()
+	return _dash_window
+
+## 冲刺的时候循环播的动画
+static func dash_anim() -> String:
+	ensure_loaded()
+	return _dash_anim
 
 ## 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒)
 static func combo_hold() -> float:
