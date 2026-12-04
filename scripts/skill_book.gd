@@ -9,6 +9,7 @@ extends RefCounted
 ##   - 技能栏只放主动技能, 一个技能只能放一格(挪到另一格 = 移过去)
 ##   - 强制(type 是 force 的技能)和被动一样: 学了就生效, 不能放上技能栏
 ##   - 任何改动都发 changed
+## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
 ## SP 变多了(升级给 SP 的时候调 add_sp; 开局的那一份是直接设的, 不发)
@@ -152,6 +153,23 @@ func set_slot(index: int, id: String) -> bool:
 	hotbar[index] = id
 	changed.emit()
 	return true
+
+# ---------------------------------------------------------------- 存档
+## 存档里的那一段(SaveDB 的格式): 一共拿到过多少 SP、每个技能的等级、技能栏
+func to_save() -> Dictionary:
+	return {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar)}
+
+## 把存档里的那一段套上来(SaveDB 已经校验过)。不发 changed / sp_gained: 和开局那一份 SP 一样, 不飘字
+func apply_save(data: Dictionary) -> void:
+	sp_total = int(data.get("sp", 0))
+	ranks.clear()
+	for id in data.get("ranks", {}):
+		ranks[id] = int(data["ranks"][id])
+	hotbar.clear()
+	var bar = data.get("hotbar", [])
+	for i in SLOT_COUNT:
+		hotbar.append(str(bar[i]) if i < bar.size() else "")
+	_cooldowns.clear()
 
 ## 第 a 格和第 b 格的技能互换(其中一格空着就是挪过去)
 func swap_slots(a: int, b: int) -> void:

@@ -13,6 +13,7 @@ extends RefCounted
 ## 金币(和 DNF 一样不是物品, 是人物身上的一个数 gold): 捡金币 / 卖东西得钱, 买东西花钱, 有上限(见 ShopDB); 改动发 gold_changed
 ## 买卖(配置在 ShopDB, 都返回一个 Trade 说明成没成): 买要钱够、物品栏放得下这么多, 不然一个都不卖;
 ##   卖只能卖物品栏 / 快捷栏里的(穿在身上的先脱下来), 一整堆一起卖, 定价 0 的商店不收; 卖出去的记进这家商店的回购列表, 能按卖出去时的价钱买回来
+## 存档(SaveDB): to_save 把这里的全部(金币 / 物品栏 / 装备 / 快捷栏 / 回购列表)拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
 ## 想把一件装备穿到部位上, 但人物的等级不够(什么都没变; 界面拿它提示)
@@ -299,6 +300,46 @@ func apply_starter(kit: Dictionary) -> void:
 	if ItemDB.whole_number(kit.get("gold", 0), 0):
 		add_gold(int(kit.get("gold", 0)))
 	changed.emit()
+
+# ---------------------------------------------------------------- 存档
+## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表。
+## 物品只记道具的 id 和个数(装备没有随机的部分), 空格是 null
+func to_save() -> Dictionary:
+	var pages := {}
+	for tab in bag:
+		var stacks: Array = []
+		for s: ItemStack in bag[tab]:
+			stacks.append(null if s == null else {"id": s.def.id, "count": s.count})
+		pages[tab] = stacks
+	var worn := {}
+	for slot in equipped:
+		var s: ItemStack = equipped[slot]
+		worn[slot] = {"id": s.def.id, "count": s.count}
+	var bar: Array = []
+	for s in quick:
+		bar.append(null if s == null else {"id": s.def.id, "count": s.count})
+	return {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true)}
+
+## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对)。什么都不发:
+## 开局套完了由 Player 统一刷新能力
+func apply_save(data: Dictionary) -> void:
+	gold = int(data.get("gold", 0))
+	for tab in bag:
+		var row: Array[ItemStack] = bag[tab]
+		var saved: Array = data.get("bag", {}).get(tab, [])
+		for i in row.size():
+			row[i] = _restored(saved[i]) if i < saved.size() else null
+	equipped.clear()
+	for slot in data.get("equipped", {}):
+		equipped[slot] = _restored(data["equipped"][slot])
+	var bar: Array = data.get("quick", [])
+	for i in quick.size():
+		quick[i] = _restored(bar[i]) if i < bar.size() else null
+	buyback = (data.get("buyback", {}) as Dictionary).duplicate(true)
+	_cooldowns.clear()
+
+static func _restored(stack) -> ItemStack:
+	return null if stack == null else ItemStack.new(ItemDB.item(str(stack["id"])), int(stack.get("count", 1)))
 
 # ---------------------------------------------------------------- 金币 / 买卖
 ## 得到 amount 金币(捡到 / 卖东西), 夹到上限里。返回实际加了多少; 没加(0 个 / 已经满了)就什么都不发

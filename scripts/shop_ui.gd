@@ -332,7 +332,7 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 func _write_confirm(stack: ItemStack) -> void:
 	_confirm_name.text = I18n.t(stack.def.display_name)
 	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
-	_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back here while the game is running.", [UiKit.grouped(ShopDB.sell_price(stack.def) * stack.count)])
+	_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [UiKit.grouped(ShopDB.sell_price(stack.def) * stack.count)])
 
 ## 确认框: 不卖了, 东西留在原来的格子里
 func cancel_confirm() -> void:

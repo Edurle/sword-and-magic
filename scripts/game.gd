@@ -14,6 +14,11 @@ extends Node2D
 ## 难度(和 DNF 一样): 第一档总能进, 第 i 档要这个地牢在第 i-1 档通关过才解锁(见 is_unlocked)。
 ## 通关记录 cleared[地牢 id] = 已经连续通关到第几档, 按这一次进的难度记(见 _on_dungeon_cleared)。
 ##
+## 存档(和 DNF 一样进度一直在, 关了游戏再开还接着上次玩; DNF 是记在服务器上): 开局有存档就读, 没有就新建人物并存一份;
+## 之后人物的等级 / 经验 / 技能 / 物品栏 / 金币、通关记录任何一样改了, 这一帧的末尾写一次盘(见 _touch_save / save_game)。
+## 文件的格式在 SaveDB; 人物的那一段由 Player.to_save 拼。读了档的人站在城镇里, HP / MP 回满; 地牢里走到哪儿不存。
+## 选人界面(TitleScreen, 项目的入口场景)只是这个场景的前脸: 进游戏 = 换到这个场景。
+##
 ## 切换地点(渐隐 -> 换地点 -> 渐显)期间 transitioning = true: 玩家输入锁定, 门不再触发。
 ## 开局在城镇, 画面从全黑渐显。
 
@@ -74,6 +79,10 @@ var _fade_title: Label
 var _fade_sub: Label
 ## 开着的商店是哪个 NPC 开的: 人物走出它的范围商店就关(见 _near_keeper)
 var _shop_keeper: Prop = null
+## 这个人物是什么时候建的(Unix 秒, 存档里带着)
+var _created := 0
+## 进度改了、还没写盘: 这一帧的末尾写一次(_process)
+var _save_dirty := false
 
 func _ready() -> void:
 	camera.make_current()
@@ -83,10 +92,20 @@ func _ready() -> void:
 	player.gold_picked.connect(_on_gold_picked)
 	player.talk_requested.connect(_on_talk_requested)
 	_build_fade()
+	_load_progress()
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
 	var def := GameData.town()
 	_swap(_make_map(def, def.layout.start_cell), _town_spawn)
 	_fade_to(0.0, I18n.t(def.display_name), I18n.t("TOWN"))
+
+func _process(_delta: float) -> void:
+	if _save_dirty:
+		save_game()
+
+## 关窗口: 还有没写的先写
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _save_dirty:
+		save_game()
 
 func _physics_process(_delta: float) -> void:
 	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
@@ -323,6 +342,7 @@ func _on_dungeon_cleared() -> void:
 	var index := 0 if d.difficulty == null else d.difficulty.index
 	var was := cleared_rank(d.def.id)
 	cleared[d.def.id] = maxi(was, index + 1)
+	_save_dirty = true
 	if d.difficulty != null and was == index:
 		var next := WorldDB.difficulty(index + 1)
 		if next != null:
@@ -369,6 +389,43 @@ func _on_player_died(_entity: Entity) -> void:
 	var d := place as Dungeon
 	if d != null:
 		player.reset(d.player_entry)
+
+# ---------------------------------------------------------------- 存档
+## 开局: 有存档就读(人物和通关记录套上, 站在城镇里), 没有就新建人物、立刻存一份(下次选人界面上就看得到它)。
+## 存档整份坏了(SaveDB 读不了)也按新建算: 第一份新的写上去把坏的换掉。
+## 读在接"要存"的信号之前: 读档本身不算改动
+func _load_progress() -> void:
+	var data := SaveDB.read()
+	if data.is_empty():
+		_created = int(Time.get_unix_time_from_system())
+	else:
+		_created = int(data["created"])
+		player.apply_save(data["player"])
+		cleared = data["cleared"]
+	player.exp_gained.connect(_touch_save)
+	player.skills.changed.connect(_touch_save)
+	player.inventory.changed.connect(_touch_save)
+	player.inventory.gold_changed.connect(_touch_save)
+	if data.is_empty():
+		save_game()
+
+## 人物的等级 / 经验 / 技能 / 物品栏 / 金币改了: 这一帧的末尾写一次盘。
+## 一步里发好几个信号的(买东西: 进货 + 扣钱)只写一次; 写盘在 _process 里, 看到的总是改完之后的样子。
+## 接的信号有的带参数(得了多少经验 / 金币)、有的不带, 所以这里收一个可有可无的
+func _touch_save(_amount := 0) -> void:
+	_save_dirty = true
+
+## 现在就存一次(开局新建的人物、这一帧改过的、关窗口之前)。返回写没写成
+func save_game() -> bool:
+	_save_dirty = false
+	return SaveDB.write(progress())
+
+## 存档的内容(SaveDB 的格式): 人物的那一段(Player.to_save)+ 通关记录 + 时间。还没写盘
+func progress() -> Dictionary:
+	return {
+		"version": SaveDB.VERSION, "created": _created, "saved": int(Time.get_unix_time_from_system()),
+		"player": player.to_save(), "cleared": cleared,
+	}
 
 # ---------------------------------------------------------------- 黑屏过渡
 ## 黑屏过渡。target = 1: 淡到黑, 全黑时中间显示要去的地方并停留 fade_hold 秒; target = 0: 从黑屏淡回来。

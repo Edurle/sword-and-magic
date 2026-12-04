@@ -4,6 +4,7 @@ extends Node
 ## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置 + 怪物头顶的等级 / 名字 / 分层血条、精英 / Boss 的大血条和出场提示
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
+## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -72,13 +73,23 @@ func _test_dungeon_def() -> GameData.DungeonDef:
 		_test_def = _make_dungeon("test", "Test Dungeon", 1)
 	return _test_def
 
-## 生成主场景。黑屏过渡设为 0: 要在加进场景树之前设, Game._ready 开局就会从黑屏渐显
+## 生成主场景。黑屏过渡设为 0: 要在加进场景树之前设, Game._ready 开局就会从黑屏渐显。
+## 开局是新人物: 先清掉测试用的存档, 上一个测试存下来的进度不带进来(要带着存档开局的用 _spawn_saved)
 func _spawn() -> Node2D:
+	_wipe_save()
+	return await _spawn_saved()
+
+## 生成主场景, 不动硬盘上的存档: 开局有存档就读(测"关了游戏再开, 进度还在"), 没有就新建人物并存一份
+func _spawn_saved() -> Node2D:
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	(main.get_node("Game") as Game).fade_time = 0.0
 	get_tree().root.add_child(main)
 	await get_tree().process_frame
 	return main
+
+## 清掉测试用的存档(SaveDB.dir 在 _run 里指到了测试自己的目录)
+func _wipe_save() -> void:
+	SaveDB.erase()
 
 ## 生成主场景, 并直接进入一个单房间布局的地牢(起点房在原点, 所以世界坐标 = 屏幕坐标)
 func _spawn_main() -> Node2D:
@@ -897,6 +908,11 @@ func _run() -> void:
 	I18n.save_path = "user://tests_settings.cfg"
 	I18n._reset()
 	I18n.set_locale("en")
+	# 存档也在测试自己的目录里: 不动玩家真正的进度, 开头和结尾都清空。读坏存档是测试里故意干的, 不往日志里打警告
+	SaveDB.dir = "user://tests_save"
+	SaveDB.slot = "1"
+	SaveDB.quiet = true
+	SaveDB.erase()
 	print("=== dungeon layout generation ===")
 	await _test_layout()
 	print("=== lanes config ===")
@@ -975,9 +991,14 @@ func _run() -> void:
 	await _test_shop_data()
 	await _test_gold_ground()
 	await _test_shop_ui()
+	print("=== save: the save file and its checks, autosaving, starting from a save, the character select screen ===")
+	await _test_save_data()
+	await _test_save_game()
+	await _test_title_screen()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
+	SaveDB.erase()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -1740,6 +1761,7 @@ func _obstacles_under(world: Node) -> Array:
 ## 地牢里 R 再来一次(同一个难度), B 回城。这一段用真实的黑屏过渡(不把 fade_time 设成 0), 顺便检查过渡期间输入是锁着的。
 ## 街区之间怎么走见 _test_town, 怎么选 / 难度怎么解锁见 _test_world_map
 func _test_flow() -> void:
+	_wipe_save()   # 用真的黑屏过渡, 所以没走 _spawn: 存档要自己清(开局是新人物)
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	var game := main.get_node("Game") as Game
 	get_tree().root.add_child(main)
@@ -8006,7 +8028,7 @@ func _test_shop_ui() -> void:
 		await _mouse_wheel(shop_ui._scroll.get_global_rect().get_center(), false)   # 滚回顶上
 	await click_row.call(bi)
 	var asked: bool = shop_ui.confirm_open() and shop_ui.confirm_name_text() == "Swift Boots" \
-		and shop_ui.confirm_hint_text() == "You get 130 G for it. You can buy it back here while the game is running." and inv.count_of("swift_boots") == boots and inv.gold == gold0
+		and shop_ui.confirm_hint_text() == "You get 130 G for it. You can buy it back at this shop." and inv.count_of("swift_boots") == boots and inv.gold == gold0
 	await click_row.call(0)
 	var blocked: bool = inv.gold == gold0 and shop_ui.confirm_open()
 	await _press("ui_cancel")
@@ -8178,3 +8200,412 @@ func _npc_of(place: Place, label: String) -> Prop:
 		if npc != null and npc.kind == Prop.Kind.NPC and npc.label == label:
 			return npc
 	return null
+
+
+# ---------------------------------------------------------------- 存档
+## 一份"玩了一会儿"的存档(SaveDB 的格式): 5 级、学了两个技能、技能栏(只写了前两格)、
+## 物品栏 / 装备 / 快捷栏 / 金币 / 回购、通关记录。测试里拿它喂校验、写进文件、给选人界面看
+func _sample_save() -> Dictionary:
+	var spent := SkillDB.sp_spent(SkillDB.skill("basic_mastery"), 2) + SkillDB.sp_spent(SkillDB.skill("rising_slash"), 3)
+	return {
+		"version": 1, "created": 1700000000, "saved": 1700000100,
+		"player": {
+			"level": 5, "exp": 45,
+			"skills": {"sp": spent + 123, "ranks": {"basic_mastery": 2, "rising_slash": 3}, "hotbar": ["rising_slash", "war_cry"]},
+			"inventory": {
+				"gold": 1234,
+				"bag": {"equipment": [{"id": "iron_sword"}, {"id": "swift_boots"}], "consumable": [{"id": "potion_hp_small", "count": 5}], "material": [{"id": "slime_jelly", "count": 3}]},
+				"equipped": {"weapon": {"id": "training_sword", "count": 1}, "top": {"id": "leather_coat", "count": 1}},
+				"quick": [{"id": "potion_hp_small", "count": 3}],
+				"buyback": {"general_store": [{"id": "copper_ring", "count": 1, "total": 45}]},
+			},
+		},
+		"cleared": {"forest_trail": 2, "thunder_ruins": 1},
+	}
+
+## 一份存档过一遍 JSON(数字读回来都是 float, 和真读文件一样)再校验
+func _clean_save(raw: Dictionary) -> Dictionary:
+	return SaveDB.sanitize(JSON.parse_string(JSON.stringify(raw)))
+
+## 直接往存档文件里写一段文字(把文件弄坏用)
+func _write_raw_save(text: String) -> void:
+	var f := FileAccess.open(SaveDB.path(), FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+## arr 的第 from 格起是不是都是空格
+func _empty_from(arr: Array, from: int) -> bool:
+	for i in range(from, arr.size()):
+		if arr[i] != null:
+			return false
+	return true
+
+## 存档(数据层): 文件的读 / 写 / 删, 校验(好的原样、坏的修到能玩、整份坏了当作没有), 物品栏和技能书的 to_save / apply_save
+func _test_save_data() -> void:
+	var slots := Inventory.TAB_GRID.x * Inventory.TAB_GRID.y
+	# ---- 好的存档: 校验之后原样(短的那几段补齐), 数都是整数, 不报错
+	var clean := _clean_save(_sample_save())
+	_check(SaveDB.errors.is_empty(), "SAVE FILE: a well-formed save passes the checks without complaints  [%s]" % str(SaveDB.errors))
+	var p: Dictionary = clean["player"]
+	_check(clean.size() == 5 and int(clean["version"]) == SaveDB.VERSION and int(clean["created"]) == 1700000000 and int(clean["saved"]) == 1700000100,
+		"SAVE FILE: the top level is version / created / saved / player / cleared")
+	_check(p["level"] == 5 and typeof(p["level"]) == TYPE_INT and p["exp"] == 45 and typeof(p["exp"]) == TYPE_INT,
+		"SAVE FILE: level and exp come back as integers (JSON turns every number into a float)")
+	var spent: int = _sample_save()["player"]["skills"]["sp"]
+	_check(p["skills"]["sp"] == spent and typeof(p["skills"]["sp"]) == TYPE_INT and p["skills"]["ranks"] == {"basic_mastery": 2, "rising_slash": 3},
+		"SAVE FILE: SP and the learned ranks")
+	_check(p["skills"]["hotbar"] == PackedStringArray(["rising_slash", "war_cry", "", "", "", ""]), "SAVE FILE: a short hotbar is padded with empty slots  [%s]" % str(p["skills"]["hotbar"]))
+	var inv: Dictionary = p["inventory"]
+	_check(inv["gold"] == 1234 and typeof(inv["gold"]) == TYPE_INT and inv["equipped"] == {"weapon": {"id": "training_sword", "count": 1}, "top": {"id": "leather_coat", "count": 1}},
+		"SAVE FILE: gold and the equipped gear")
+	_check(inv["bag"]["equipment"].slice(0, 3) == [{"id": "iron_sword", "count": 1}, {"id": "swift_boots", "count": 1}, null] and (inv["bag"]["equipment"] as Array).size() == slots \
+		and _empty_from(inv["bag"]["equipment"], 2), "SAVE FILE: a bag page is filled up to the tab's size with empty slots (a count left out is 1)")
+	_check(inv["bag"].size() == 3 and inv["bag"]["consumable"][0] == {"id": "potion_hp_small", "count": 5} and (inv["bag"]["consumable"] as Array).size() == slots and _empty_from(inv["bag"]["consumable"], 1) \
+		and inv["bag"]["material"][0] == {"id": "slime_jelly", "count": 3} and _empty_from(inv["bag"]["material"], 1), "SAVE FILE: the other bag pages")
+	_check(inv["quick"].slice(0, 2) == [{"id": "potion_hp_small", "count": 3}, null] and (inv["quick"] as Array).size() == Inventory.QUICK_SIZE and _empty_from(inv["quick"], 1),
+		"SAVE FILE: the quick bar")
+	_check(inv["buyback"] == {"general_store": [{"id": "copper_ring", "count": 1, "total": 45}]} and clean["cleared"] == {"forest_trail": 2, "thunder_ruins": 1},
+		"SAVE FILE: the buy-back lists and the dungeon clears")
+
+	# ---- 坏了的存档: 每一处都修到能玩, 并且报出来
+	var bad := _sample_save()
+	var bp: Dictionary = bad["player"]
+	bp["level"] = 99                                   # 等级上限 30: 夹回来, 满级经验清零
+	bp["exp"] = -5                                     # 负数: 0
+	bp["skills"]["sp"] = 10                            # 比学掉的少: 补到够
+	bp["skills"]["ranks"]["no_such_skill"] = 1         # 不认识的: 丢掉
+	bp["skills"]["ranks"]["rising_slash"] = 99         # 超过最高级: 夹回来
+	bp["skills"]["ranks"]["war_cry"] = 2.5             # 不是整数: 丢掉
+	bp["skills"]["hotbar"] = ["rising_slash", "rising_slash", "basic_mastery", "force_shockwave", "no_such_skill", 7, "war_cry"]
+	var bi: Dictionary = bp["inventory"]
+	bi["gold"] = 999999999999
+	bi["bag"]["equipment"] = [{"id": "no_such_item"}, {"id": "potion_hp_small"}, {"id": "iron_sword", "count": 5}, {"id": "slime_jelly", "count": 2.5}]
+	bi["bag"]["consumable"] = "oops"
+	bi["bag"]["no_such_tab"] = [{"id": "iron_sword"}]
+	bi["equipped"] = {"weapon": {"id": "leather_coat"}, "ring": {"id": "iron_sword"}, "no_slot": {"id": "iron_sword"}, "top": "junk"}
+	bi["quick"] = [{"id": "iron_sword"}, {"id": "potion_hp_small", "count": 0}, {"id": "potion_hp_large", "count": 5000}]
+	bi["buyback"] = {"general_store": [{"id": "no_such_item"}, {"id": "copper_ring", "count": 0, "total": -3}], "no_such_shop": [], "forge": "junk"}
+	bad["cleared"] = {"forest_trail": 9, "no_such_dungeon": 1, "thunder_ruins": 1.5}
+	var fixed := SaveDB.sanitize(bad)
+	var fp: Dictionary = fixed["player"]
+	_check(not fixed.is_empty() and fp["level"] == CharacterDB.max_level() and fp["exp"] == 0,
+		"SAVE FILE: a level above the cap is clamped to it, a max-level character's exp is 0, a negative exp is 0")
+	_check(fp["skills"]["ranks"] == {"basic_mastery": 2, "rising_slash": 10} \
+		and fp["skills"]["sp"] == SkillDB.sp_spent(SkillDB.skill("basic_mastery"), 2) + SkillDB.sp_spent(SkillDB.skill("rising_slash"), 10),
+		"SAVE FILE: unknown skills and non-integer ranks are dropped, a rank above the max is clamped, SP below what was spent is raised")
+	_check(fp["skills"]["hotbar"] == PackedStringArray(["rising_slash", "", "", "", "", ""]),
+		"SAVE FILE: a hotbar keeps only the first copy of a skill and only active skills; junk slots and extra slots go  [%s]" % str(fp["skills"]["hotbar"]))
+	var fi: Dictionary = fp["inventory"]
+	_check(fi["gold"] == ShopDB.gold_max() and fi["equipped"] == {}, "SAVE FILE: gold is clamped to the wallet's cap; gear on a wrong slot / an unknown slot / not a stack is dropped")
+	_check(fi["bag"]["equipment"].slice(0, 4) == [null, null, {"id": "iron_sword", "count": 1}, null] and _empty_from(fi["bag"]["equipment"], 3),
+		"SAVE FILE: unknown items and items on the wrong page become empty slots, counts are clamped to the stack size / set to 1")
+	_check((fi["bag"]["consumable"] as Array).size() == slots and _empty_from(fi["bag"]["consumable"], 0) and fi["bag"].size() == 3 and fi["bag"]["material"][0] == {"id": "slime_jelly", "count": 3},
+		"SAVE FILE: a page that is not an array is emptied, an unknown page is dropped")
+	_check(fi["quick"].slice(0, 3) == [null, {"id": "potion_hp_small", "count": 1}, {"id": "potion_hp_large", "count": 999}] and _empty_from(fi["quick"], 3),
+		"SAVE FILE: the quick bar only takes consumables, with sane counts")
+	_check(fi["buyback"] == {"general_store": [{"id": "copper_ring", "count": 1, "total": 0}]}, "SAVE FILE: buy-back lists lose unknown shops / items and get sane counts")
+	_check(fixed["cleared"] == {"forest_trail": 4}, "SAVE FILE: a clear above the last difficulty is clamped, unknown dungeons and non-integers go")
+	_check(SaveDB.errors.size() == 35 and _reports(SaveDB.errors, "技能 'no_such_skill' 不认识了, 丢掉") and _reports(SaveDB.errors, "'potion_hp_small' 不属于这一页") \
+		and _reports(SaveDB.errors, "回购列表里的商店 'no_such_shop'") and _reports(SaveDB.errors, "地牢 'no_such_dungeon' 不认识了, 丢掉"),
+		"SAVE FILE: every repair is reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
+
+	# ---- 整份坏了: 版本不认识 / 没写版本 → 当作没有存档
+	var newer := _sample_save()
+	newer["version"] = 2
+	_check(SaveDB.sanitize(newer).is_empty() and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "只认识 1"), "SAVE FILE: a save written by a newer version is not trusted")
+	var no_version := _sample_save()
+	no_version.erase("version")
+	_check(SaveDB.sanitize(no_version).is_empty() and SaveDB.sanitize({}).is_empty(), "SAVE FILE: a file without a version counts as no save")
+	var bare := SaveDB.sanitize({"version": 1.0})
+	_check(not bare.is_empty() and bare["player"]["level"] == 1 and bare["player"]["skills"]["ranks"] == {} and bare["player"]["inventory"]["gold"] == 0 and bare["cleared"] == {} \
+		and SaveDB.errors.size() == 6, "SAVE FILE: a save with nothing but a version is a bare level 1 character, every missing number reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
+
+	# ---- 文件: 写(先写临时文件再改名)、读、摘要、删; 目录不存在就建
+	_wipe_save()
+	_check(not SaveDB.exists() and SaveDB.read().is_empty() and SaveDB.summary().is_empty() and SaveDB.errors.is_empty(), "SAVE FILE: with no file there is no save and nothing to report")
+	_check(SaveDB.write(_sample_save()) and SaveDB.exists() and not FileAccess.file_exists(SaveDB.path() + ".tmp"), "SAVE FILE: writing leaves the finished file and no temporary one behind")
+	var writes := SaveDB.writes
+	SaveDB.write(_sample_save())
+	_check(SaveDB.writes == writes + 1 and int(SaveDB.read()["player"]["level"]) == 5 and SaveDB.errors.is_empty(), "SAVE FILE: what was written reads back")
+	var sum: Dictionary = SaveDB.summary()
+	_check(sum == {"level": 5, "exp": 45, "next": CharacterDB.exp_to_next(5), "cleared": 2, "saved": 1700000100}, "SAVE FILE: the summary the character select shows  [%s]" % str(sum))
+	var top := _sample_save()
+	top["player"]["level"] = CharacterDB.max_level()
+	SaveDB.write(top)
+	_check(int(SaveDB.summary()["next"]) == 0, "SAVE FILE: a max-level character needs no exp")
+	_write_raw_save("{ this is not json")
+	_check(SaveDB.read().is_empty() and SaveDB.summary().is_empty() and SaveDB.errors.size() == 1, "SAVE FILE: a file that is not JSON counts as no save and is reported")
+	_write_raw_save("[1, 2, 3]")
+	_check(SaveDB.read().is_empty() and _reports(SaveDB.errors, "不是一个 JSON 对象"), "SAVE FILE: so does a file that is not an object")
+	SaveDB.erase()
+	_check(not SaveDB.exists(), "SAVE FILE: erase removes the file")
+	var keep := SaveDB.dir
+	SaveDB.dir = "user://tests_save/deeper/nested"
+	_check(SaveDB.write(_sample_save()) and SaveDB.exists() and int(SaveDB.read()["player"]["level"]) == 5, "SAVE FILE: the folder is created on the way")
+	SaveDB.erase()
+	DirAccess.remove_absolute("user://tests_save/deeper/nested")
+	DirAccess.remove_absolute("user://tests_save/deeper")
+	SaveDB.dir = keep
+
+	# ---- 物品栏 / 技能书: 自己存的自己读得回来(先塞满别的东西再套: 原来的不能留)
+	var source := Inventory.new()
+	source.add(ItemDB.item("iron_sword"))
+	source.add(ItemDB.item("potion_hp_small"), 5)
+	source.add(ItemDB.item("slime_jelly"), 3)
+	source.equip_from(_ref_of(source, "iron_sword"))
+	source.quick[0] = ItemStack.new(ItemDB.item("potion_hp_small"), 3)
+	source.gold = 777
+	source.buyback["general_store"] = [{"id": "copper_ring", "count": 1, "total": 45}]
+	var raw := _sample_save()
+	raw["player"]["inventory"] = source.to_save()
+	var back := Inventory.new()
+	back.apply_starter(ItemDB.starter())
+	back.apply_save(_clean_save(raw)["player"]["inventory"])
+	_check(SaveDB.errors.is_empty() and back.to_save() == source.to_save() and back.count_of("potion_hp_small") == 8 and back.count_of("training_sword") == 0 \
+		and str(back.equipped["weapon"].def.id) == "iron_sword" and back.gold == 777 and back.stack_at(Inventory.Ref.quick(0)).count == 3,
+		"INVENTORY SAVE: what to_save writes apply_save restores, replacing whatever was there before (bag pages, equipment, quick bar, gold, buy-back)")
+	var book := SkillBook.new()
+	book.sp_total = 400
+	book.ranks = {"basic_mastery": 2, "rising_slash": 3}
+	book.set_slot(0, "rising_slash")
+	book.set_slot(1, "war_cry")
+	var other := SkillBook.new()
+	other.learn("basic_mastery", 1)
+	var fired := [0]
+	other.changed.connect(func() -> void: fired[0] += 1)
+	raw = _sample_save()
+	raw["player"]["skills"] = book.to_save()
+	other.apply_save(_clean_save(raw)["player"]["skills"])
+	_check(SaveDB.errors.is_empty() and fired[0] == 0 and other.to_save() == book.to_save() and other.rank("rising_slash") == 3 and other.slot_skill(1) == "war_cry" \
+		and other.sp_left() == book.sp_left(), "SKILL BOOK SAVE: SP, ranks and the hotbar round-trip; applying a save emits no signal (nothing floats up at startup)")
+
+## 存档(游戏里): 没有存档就新建人物并存一份; 改了什么自动存、没改不存; 关窗口之前兜底; 关了再开进度都在; 坏档新建人物
+func _test_save_game() -> void:
+	# ---- 新开一局: 没有存档 → 新建人物, 立刻存一份(1 级、开局礼包)
+	_wipe_save()
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var starter := ItemDB.starter()
+	_check(SaveDB.exists() and not game._save_dirty, "SAVE: starting with no save file creates a new character and writes it at once")
+	var data := SaveDB.read()
+	_check(SaveDB.errors.is_empty() and int(data["player"]["level"]) == 1 and int(data["player"]["exp"]) == 0 and data["cleared"] == {} and int(data["created"]) > 0 \
+		and int(data["saved"]) >= int(data["created"]), "SAVE: the new character's file holds a level 1 character with no clears  [%s]" % str(data))
+	_check(int(data["player"]["skills"]["sp"]) == SkillDB.start_sp() and int(data["player"]["inventory"]["gold"]) == int(starter["gold"]) \
+		and str(data["player"]["inventory"]["equipped"]["weapon"]["id"]) == "training_sword" and int(data["player"]["inventory"]["quick"][0]["count"]) == 3,
+		"SAVE: the starter kit is in it (SP, gold, worn gear, quick bar)")
+
+	# ---- 没改东西不写盘
+	await _step(3)
+	var writes := SaveDB.writes
+	await _step(60)
+	_check(SaveDB.writes == writes and not game._save_dirty, "SAVE: while nothing changes nothing is written")
+
+	# ---- 得了经验: 这一帧的末尾写一次
+	player.gain_exp(10)
+	_check(game._save_dirty and int(SaveDB.read()["player"]["exp"]) == 0, "SAVE: gaining exp marks the save dirty; the file is still the old one until the end of the frame")
+	await _step(1)
+	_check(SaveDB.writes == writes + 1 and not game._save_dirty and int(SaveDB.read()["player"]["exp"]) == 10, "SAVE: the change is written at the end of the frame")
+
+	# ---- 升级 + 学技能 + 技能栏 + 换装备 + 捡钱: 连着改, 一帧只写一次
+	writes = SaveDB.writes
+	player.gain_exp(CharacterDB.exp_to_next(1) - 10)
+	player.skills.learn("basic_mastery", player.level)
+	player.skills.set_slot(0, "rising_slash")
+	player.inventory.equip_from(_ref_of(player.inventory, "iron_sword"))
+	player.inventory.add_gold(100)
+	await _step(1)
+	data = SaveDB.read()
+	_check(SaveDB.writes == writes + 1 and int(data["player"]["level"]) == 2 and int(data["player"]["skills"]["ranks"]["basic_mastery"]) == 1 \
+		and str(data["player"]["skills"]["hotbar"][0]) == "rising_slash" and str(data["player"]["inventory"]["equipped"]["weapon"]["id"]) == "iron_sword" \
+		and int(data["player"]["inventory"]["gold"]) == int(starter["gold"]) + 100,
+		"SAVE: several changes in one frame are written once, all of them  [%d writes]" % (SaveDB.writes - writes))
+	_check(JSON.stringify(data["player"]) == JSON.stringify(player.to_save()),
+		"SAVE: the file is exactly the character (level, exp, SP, ranks, hotbar, bag pages, equipment, quick bar, gold, buy-back)")
+
+	# ---- 卖给商店: 回购列表进存档
+	writes = SaveDB.writes
+	_check(player.inventory.sell("general_store", _ref_of(player.inventory, "slime_jelly")) == Inventory.Trade.OK, "SAVE: selling the jelly to the general store works")
+	await _step(1)
+	data = SaveDB.read()
+	_check(SaveDB.writes == writes + 1 and int(data["player"]["inventory"]["buyback"]["general_store"][0]["count"]) == 3, "SAVE: what was sold to a shop is in the file's buy-back list")
+
+	# ---- 通关: 通关记录进存档, 下一档难度解锁
+	var trail := WorldDB.dungeon("forest_trail")
+	await game.enter_dungeon(trail, DungeonLayout.from_cells(SINGLE, START, START), WorldDB.difficulty(0))
+	await _step(2)
+	_pacify(main)
+	_kill_all(main)
+	await _step(2)
+	data = SaveDB.read()
+	_check(int(data["cleared"].get("forest_trail", 0)) == 1 and game.is_unlocked(trail, WorldDB.difficulty(1)) and not game.is_unlocked(trail, WorldDB.difficulty(2)),
+		"SAVE: clearing the boss room on Normal records the clear, which unlocks the next difficulty")
+
+	# ---- 关窗口: 还有没写的先写
+	player.gain_exp(1)
+	game.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	data = SaveDB.read()
+	_check(not game._save_dirty and int(data["player"]["exp"]) == player.exp and int(data["player"]["level"]) == player.level,
+		"SAVE: a close request flushes what was not written yet")
+
+	# ---- 关了游戏再开: 人物和通关记录都是存档里的; 站在城镇里, HP / MP 回满(位置和 HP / MP 不存)
+	player.hp = 3
+	player.mp = 1.0
+	var file := SaveDB.read()
+	var lv := player.level
+	var gained := player.exp
+	await _drop(main)
+	writes = SaveDB.writes
+	var again := await _spawn_saved()
+	var loaded := _player(again)
+	_check(SaveDB.errors.is_empty() and SaveDB.writes == writes and loaded.level == lv and loaded.exp == gained and JSON.stringify(loaded.to_save()) == JSON.stringify(file["player"]),
+		"SAVE: on the next start the character is exactly what the file holds (level, exp, skills, hotbar, bag, equipment, quick bar, gold, buy-back), and loading is not a change")
+	_check(loaded.hp == loaded.max_hp and int(loaded.mp) == loaded.max_mp and _game(again).place is PlaceMap and not loaded.is_dead(),
+		"SAVE: the loaded character stands in town with full HP / MP (the place, HP and MP are not saved)")
+	_check(_game(again).cleared == file["cleared"] and _game(again).is_unlocked(trail, WorldDB.difficulty(1)), "SAVE: the dungeon clears come back, so do the unlocked difficulties")
+	var s := loaded.inventory.stat_totals()
+	var expect := CharacterDB.scaled(CharacterDB.base_stat("attack", loaded.level) + int(s.get("atk", 0)), CharacterDB.base_stat("str", loaded.level) + int(s.get("str", 0)), "attack")
+	_check(loaded.attack_power == expect and expect > CharacterDB.base_stat("attack", loaded.level) and loaded.inventory.level == loaded.level \
+		and loaded.skills.rank("basic_mastery") == 1 and loaded.skills.slot_skill(0) == "rising_slash" and loaded.skills.sp_left() >= 0,
+		"SAVE: the attributes were refreshed from the loaded gear and skills (the iron sword's attack is in there)")
+	# 读了档的人物再存: 还是那一份
+	loaded.gain_exp(1)
+	await _step(1)
+	_check(int(SaveDB.read()["player"]["exp"]) == loaded.exp and int(SaveDB.read()["player"]["level"]) == loaded.level, "SAVE: the loaded character keeps saving as it plays")
+
+	# ---- 存档整份坏了: 当作没有 → 新建人物, 第一份新的把坏的换掉
+	await _drop(again)
+	_write_raw_save("{ this is not json")
+	var fresh := await _spawn_saved()
+	_check(SaveDB.errors.size() == 1 and _player(fresh).level == 1 and _player(fresh).exp == 0 and _player(fresh).skills.rank("basic_mastery") == 0 \
+		and _game(fresh).cleared.is_empty() and _player(fresh).inventory.count_of("iron_sword") == 1, "SAVE: a file that is not JSON counts as no save: a new character starts")
+	data = SaveDB.read()
+	_check(SaveDB.errors.is_empty() and int(data["player"]["level"]) == 1 and str(data["player"]["inventory"]["equipped"]["weapon"]["id"]) == "training_sword",
+		"SAVE: the new character's file replaces the broken one")
+	await _drop(fresh)
+	var newer := _sample_save()
+	newer["version"] = 99
+	_write_raw_save(JSON.stringify(newer))
+	fresh = await _spawn_saved()
+	_check(SaveDB.errors.size() == 1 and _player(fresh).level == 1 and not _game(fresh).is_unlocked(trail, WorldDB.difficulty(1)), "SAVE: a save of an unknown version counts as no save too")
+
+	# ---- 存档坏了几处: 能读的读, 坏的丢掉; 再存回去就是干净的
+	await _drop(fresh)
+	var part := _sample_save()
+	part["player"]["inventory"]["bag"]["equipment"] = [{"id": "no_such_item"}, {"id": "swift_boots"}]
+	part["player"]["skills"]["ranks"]["no_such_skill"] = 1
+	_write_raw_save(JSON.stringify(part))
+	var part_main := await _spawn_saved()
+	var pp := _player(part_main)
+	_check(SaveDB.errors.size() == 2 and pp.level == 5 and pp.inventory.count_of("swift_boots") == 1 and pp.inventory.count_of("no_such_item") == 0 \
+		and pp.skills.rank("basic_mastery") == 2 and pp.skills.rank("no_such_skill") == 0 and _game(part_main).cleared_rank("forest_trail") == 2 \
+		and _game(part_main).is_unlocked(trail, WorldDB.difficulty(2)),
+		"SAVE: a file with a few broken spots loads the rest; the unknown item and skill are gone  [%s]" % str(SaveDB.errors))
+	pp.gain_exp(1)
+	await _step(1)
+	data = SaveDB.read()
+	_check(SaveDB.errors.is_empty() and int(data["player"]["exp"]) == 46, "SAVE: once the loaded character saves, the file is clean")
+	await _drop(part_main)
+	_wipe_save()
+
+## 生成选人界面(不真的进游戏: launches 关着, 只收 play_requested); 鼠标挪开, 别停在按钮上
+func _spawn_title() -> TitleScreen:
+	var title: TitleScreen = load("res://scenes/title.tscn").instantiate()
+	title.launches = false
+	get_tree().root.add_child(title)
+	await get_tree().process_frame
+	await _mouse_move(Vector2(30.0, 700.0))
+	return title
+
+## 选人界面: 没有角色 / 有角色两种样子, 键盘和鼠标, 删除角色的确认框, 换语言
+func _test_title_screen() -> void:
+	_check(str(ProjectSettings.get_setting("application/run/main_scene", "")) == "res://scenes/title.tscn" and TitleScreen.MAIN_SCENE == "res://scenes/main.tscn",
+		"TITLE: the game starts on the character select, which hands over to the main scene")
+	var plain: TitleScreen = load("res://scenes/title.tscn").instantiate()
+	_check(plain.launches, "TITLE: by default choosing Start / Create switches to the game (the tests switch it off)")
+	plain.free()
+	var hint_keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
+
+	# ---- 没有角色: 创建角色 / 退出游戏
+	_wipe_save()
+	var title := await _spawn_title()
+	_check(title.title_text() == "Sword and Magic" and title.heading_text() == "SELECT CHARACTER" and title.slot_name_text() == "EMPTY SLOT" \
+		and title.slot_level_text() == "" and title.slot_detail_text() == "Create a character to start playing.", "TITLE: with no save the slot is empty")
+	_check(title.start_text() == "CREATE CHARACTER" and not title.delete_button().visible and title.quit_text() == "QUIT" and title._shown().size() == 2 and title.selected() == 0,
+		"TITLE: with no save the buttons are Create Character and Quit, the first one selected")
+	_check(title.hint_text() == "%s / %s  select      %s  confirm      %s  quit      %s  language" % hint_keys, "TITLE: the hint line names the keys of the input map  [%s]" % title.hint_text())
+	var played := [0]
+	title.play_requested.connect(func() -> void: played[0] += 1)
+	await _press("move_down")
+	_check(title.selected() == 1, "TITLE: S / down moves the selection down")
+	await _press("move_down")
+	_check(title.selected() == 0, "TITLE: the selection wraps around")
+	await _press("ui_accept")
+	_check(played[0] == 1 and not SaveDB.exists(), "TITLE: Enter on Create Character asks for the game (the game itself creates and saves the character)")
+	await _press("attack")
+	_check(played[0] == 2, "TITLE: J confirms too")
+
+	# ---- 有角色: 游戏开始 / 删除角色 / 退出游戏; 鼠标停上去就选中, 点一下就按。
+	# refresh() 之后要等容器排完版(下一帧)再去量按钮的位置
+	SaveDB.write(_sample_save())
+	title.refresh()
+	await _step(2)
+	_check(title.start_text() == "GAME START" and title.delete_button().visible and title.delete_text() == "DELETE CHARACTER" and title._shown().size() == 3,
+		"TITLE: with a save the buttons are Game Start, Delete Character and Quit")
+	_check(title.slot_name_text() == "PLAYER" and title.slot_level_text() == "Lv.5" \
+		and title.slot_detail_text() == "EXP 45 / %d      ·      2 dungeons cleared" % CharacterDB.exp_to_next(5), "TITLE: the slot shows the character's level, exp and clears")
+	await _mouse_move(title.quit_button().get_global_rect().get_center())
+	_check(title.selected() == 2, "TITLE: the mouse hovering a button selects it")
+	await _mouse_click(title.start_button().get_global_rect().get_center())
+	_check(played[0] == 3 and title.selected() == 0, "TITLE: clicking Game Start asks for the game")
+
+	# ---- 删除角色(键盘): 先弹确认框; Esc 取消, 角色还在; Enter 真的删, 角色栏变空
+	await _mouse_move(Vector2(30.0, 700.0))
+	await _press("move_down")
+	_check(title.selected() == 1 and title.delete_button().visible, "TITLE: down from Game Start selects Delete Character")
+	await _press("ui_accept")
+	_check(title.confirm_open() and title.confirm_title_text() == "Delete this character?" and title.confirm_line_text() == "PLAYER  ·  Lv.5" \
+		and title.confirm_note_text() == "The save file is deleted for good. This cannot be undone." and SaveDB.exists(), "TITLE: Delete Character asks first, naming the character; nothing is deleted yet")
+	var asked: int = played[0]
+	await _press("ui_cancel")
+	_check(not title.confirm_open() and SaveDB.exists() and title.start_text() == "GAME START" and played[0] == asked, "TITLE: Esc on the confirmation keeps the character")
+	await _press("ui_accept")
+	await _press("ui_accept")
+	_check(played[0] == asked and not title.confirm_open() and not SaveDB.exists() and not title.delete_button().visible \
+		and title.start_text() == "CREATE CHARACTER" and title.slot_name_text() == "EMPTY SLOT" and title.selected() == 0,
+		"TITLE: confirming deletes the save for good: the slot is empty again and Create Character is selected")
+
+	# ---- 删除角色(鼠标): 点确认框的 Cancel / Delete
+	SaveDB.write(_sample_save())
+	title.refresh()
+	await _step(2)
+	await _mouse_click(title.delete_button().get_global_rect().get_center())
+	await _step(2)
+	_check(title.confirm_open(), "TITLE: clicking Delete Character opens the confirmation")
+	await _mouse_click(title.confirm_cancel().get_global_rect().get_center())
+	_check(not title.confirm_open() and SaveDB.exists(), "TITLE: the confirmation's Cancel button keeps the character")
+	await _mouse_click(title.delete_button().get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(title.confirm_delete().get_global_rect().get_center())
+	_check(not title.confirm_open() and not SaveDB.exists() and title.start_text() == "CREATE CHARACTER", "TITLE: the confirmation's Delete button deletes the save")
+
+	# ---- 换语言: 所有的字跟着换
+	SaveDB.write(_sample_save())
+	title.refresh()
+	await _step(2)
+	await _press("switch_language")
+	_check(I18n.current() == "zh_CN" and title.heading_text() == "选择角色" and title.start_text() == "游戏开始" and title.delete_text() == "删除角色" \
+		and title.quit_text() == "退出游戏" and title.slot_name_text() == "玩家" and title.slot_level_text() == "Lv.5" \
+		and title.slot_detail_text() == "EXP 45 / %d      ·      通关过 2 个地下城" % CharacterDB.exp_to_next(5), "TITLE: F2 switches the language and every text follows")
+	_check(title.hint_text() == "%s / %s  选择      %s  确认      %s  退出      %s  切换语言" % hint_keys, "TITLE: the hint line follows")
+	await _mouse_click(title.delete_button().get_global_rect().get_center())
+	_check(title.confirm_title_text() == "删除这个角色？" and title.confirm_line_text() == "玩家  ·  Lv.5" and title.confirm_note_text() == "存档会被彻底删除。删除之后无法恢复。" \
+		and title.confirm_delete().text == "删除" and title.confirm_cancel().text == "取消" \
+		and title.confirm_hint_text() == "%s  删除      %s  取消" % [SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel")], "TITLE: the confirmation is translated too")
+	await _press("ui_cancel")
+	await _press("switch_language")
+	_check(I18n.current() == "en" and title.start_text() == "GAME START" and title.confirm_title_text() == "Delete this character?" and SaveDB.exists(),
+		"TITLE: back to English with the character still there")
+	title.queue_free()
+	await get_tree().process_frame
+	_wipe_save()

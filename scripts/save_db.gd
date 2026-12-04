@@ -1,0 +1,315 @@
+class_name SaveDB
+extends RefCounted
+## 存档文件(和 DNF 一样, 人物的进度一直在: 关了游戏再开还接着上次玩。DNF 是记在服务器上, 这里是 user:// 下的一个文件)。
+## 一个角色一份 JSON: <dir>/character_<角色栏>.json。这里只管文件和格式(读、写、删、校验);
+## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
+##
+## 文件的结构(version 是格式版本):
+##   {"version": 1, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##    "player": {"level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
+##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
+##                          "ranks": {技能 id: 等级},
+##                          "hotbar": [技能栏每一格的技能 id, "" = 空着]},
+##               "inventory": {"gold": 150,
+##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个}, ...]},
+##                             "equipped": {部位 id: {"id", "count"}},
+##                             "quick": [null | {"id", "count"}],
+##                             "buyback": {商店 id: [{"id", "count", "total"}]}}},
+##    "cleared": {地牢 id: 连续通关到第几档}}
+##
+## 规则:
+##   - 写: 先写临时文件再改名, 写到一半断了(断电 / 被杀)上一份存档还在
+##   - 读: 读进来先校验(sanitize)。存档是玩家的数据, 不是开发者写的配置, 所以校验的尺度是"修到能玩":
+##     整份坏了(不是 JSON / 版本不认识)当作没有存档; 个别字段坏了只丢那一点、其余照常读
+##     (不认识的道具 / 技能 / 地牢 / 商店丢掉, 越界的数夹回来)。发现的问题记进 errors 并 push_warning
+##   - JSON 的数字读进来都是 float: 校验时都转回整数, 所以 apply_save 拿到的数都是 int
+##   - 语言这些设置不在这里(I18n 的 settings.cfg)
+##   - dir / slot 是存档在哪: 测试和截图脚本换成它们自己的, 不动玩家真正的存档
+
+## 文件的格式版本。改了结构就在这里加一, 再给 read 写"老版本怎么升"
+const VERSION := 1
+## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
+const CAP := 2000000000
+
+## 存档的目录 / 人物在第几个角色栏
+static var dir := "user://saves"
+static var slot := "1"
+## 最近一次 read() / sanitize() 里发现的问题
+static var errors: PackedStringArray = PackedStringArray()
+## 写过几次盘(测试用: 没有改动的时候不写)
+static var writes := 0
+## 读的时候不 push_warning(问题照样记进 errors): 测试里喂坏存档, 不让日志里出现预期之中的警告
+static var quiet := false
+
+static func path() -> String:
+	return "%s/character_%s.json" % [dir, slot]
+
+static func exists() -> bool:
+	return FileAccess.file_exists(path())
+
+## 读一份存档并校验(sanitize)。没有文件 / 读不了 / 整份坏了返回 {}, 后两种记进 errors
+static func read() -> Dictionary:
+	errors = PackedStringArray()
+	var p := path()
+	if not FileAccess.file_exists(p):
+		return {}
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		_fail("读不了存档 %s" % p)
+		return {}
+	# 用 JSON.parse() 而不是 JSON.parse_string(): 解析失败时它不打引擎的 ERROR, 只返回错误码
+	var parser := JSON.new()
+	if parser.parse(f.get_as_text()) != OK or not (parser.data is Dictionary):
+		_fail("存档 %s 不是一个 JSON 对象(坏了): %s" % [p, parser.get_error_message()])
+		return {}
+	var out := sanitize(parser.data)
+	if not quiet:
+		for e in errors:
+			push_warning("SaveDB: " + e)
+	return out
+
+## 选人界面用的摘要: {"level", "exp", "next"(升到下一级要多少, 满级 0), "cleared"(通关过的地牢个数), "saved"}。
+## 没有存档是 {}。读不了的那几点照样记进 errors(和 read 一样)
+static func summary() -> Dictionary:
+	var data := read()
+	if data.is_empty():
+		return {}
+	var player: Dictionary = data["player"]
+	var cleared := 0
+	for id in data["cleared"]:
+		if int(data["cleared"][id]) > 0:
+			cleared += 1
+	return {
+		"level": int(player["level"]), "exp": int(player["exp"]), "next": CharacterDB.exp_to_next(int(player["level"])),
+		"cleared": cleared, "saved": int(data["saved"]),
+	}
+
+## 把 data 写成存档(先写临时文件再改名)。返回写没写成
+static func write(data: Dictionary) -> bool:
+	DirAccess.make_dir_recursive_absolute(dir)
+	var tmp := path() + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		push_warning("SaveDB: 写不了存档 %s" % tmp)
+		return false
+	f.store_string(JSON.stringify(data, "  "))
+	f.close()
+	var err := DirAccess.rename_absolute(tmp, path())
+	if err != OK:
+		push_warning("SaveDB: 存档改名失败(%d): %s -> %s" % [err, tmp, path()])
+		return false
+	writes += 1
+	return true
+
+## 删掉存档(连写了一半的临时文件一起)。没有就什么都不做
+static func erase() -> void:
+	for p in [path(), path() + ".tmp"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+# ---------------------------------------------------------------- 校验
+## 把一份读进来的存档整理成信得过的那一份数据: 只有 version / created / saved / player / cleared 这几个键,
+## 其余的结构同文件(见文件头), 里面的数都是 int。版本不认识返回 {}; 别的坏处丢掉 / 夹回来, 记进 errors(先清空上一次的)
+static func sanitize(data: Dictionary) -> Dictionary:
+	errors = PackedStringArray()
+	if not ItemDB.whole_number(data.get("version"), 1) or int(data["version"]) != VERSION:
+		_fail("存档的版本是 '%s', 这里只认识 %d" % [str(data.get("version")), VERSION])
+		return {}
+	var out := {
+		"version": VERSION,
+		"created": _whole(data.get("created"), "建号的时间", 0, CAP, _unix()),
+		"saved": _whole(data.get("saved"), "存档的时间", 0, CAP, _unix()),
+	}
+	var player: Dictionary = _block(data, "player", "存档")
+	var level := _whole(player.get("level"), "人物的等级", 1, CharacterDB.max_level(), 1)
+	var exp := _whole(player.get("exp"), "经验", 0, CAP, 0)
+	if level >= CharacterDB.max_level():
+		exp = 0   # 满级: 经验不再有用(和 Player 的规则一样)
+	var skills: Dictionary = _block(player, "skills", "人物的技能")
+	var ranks_src: Dictionary = _block(skills, "ranks", "技能的等级")
+	var ranks := {}
+	var spent := 0
+	for id in ranks_src:
+		var def := SkillDB.skill(str(id))
+		if def == null:
+			_fail("存档里的技能 '%s' 不认识了, 丢掉" % str(id))
+			continue
+		var rank := _whole(ranks_src[id], "技能 %s 的等级" % def.id, 1, def.max_rank, 0)
+		if rank <= 0:
+			continue   # 不是整数: _whole 已经记过一条了
+		ranks[def.id] = rank
+		spent += SkillDB.sp_spent(def, rank)
+	out["player"] = {
+		"level": level, "exp": exp,
+		"skills": {"sp": _whole(skills.get("sp"), "SP", spent, CAP, spent), "ranks": ranks, "hotbar": _hotbar(skills.get("hotbar"))},
+		"inventory": _inventory(_block(player, "inventory", "人物的物品栏")),
+	}
+	var cleared_src: Dictionary = _block(data, "cleared", "通关记录")
+	var cleared := {}
+	for id in cleared_src:
+		var dungeon := WorldDB.dungeon(str(id))
+		if dungeon == null:
+			_fail("通关记录里的地牢 '%s' 不认识了, 丢掉" % str(id))
+			continue
+		var rank := _whole(cleared_src[id], "地牢 %s 通关到第几档" % dungeon.id, 0, WorldDB.difficulty_count(), 0)
+		if rank > 0:
+			cleared[dungeon.id] = rank   # 0(没通关过 / 写坏了)的不留: 和 Game.cleared 一样只记通关过的
+	out["cleared"] = cleared
+	return out
+
+## 技能栏: SLOT_COUNT 格, 每一格是一个主动技能的 id 或者 ""。太长的截掉, 太短的补空;
+## 不是字符串 / 不认识的 / 被动和强制的 / 放了两格的第二格, 都清成空格
+static func _hotbar(v) -> PackedStringArray:
+	var src: Array = v if v is Array else []
+	if v != null and not (v is Array):
+		_fail("技能栏不是一个数组, 当成全空")
+	var out := PackedStringArray()
+	var seen := {}
+	for i in SkillBook.SLOT_COUNT:
+		var id := ""
+		if i < src.size() and src[i] is String:
+			id = str(src[i])
+		if i < src.size() and src[i] != null and not (src[i] is String):
+			_fail("技能栏第 %d 格不是一个技能 id, 当成空格" % (i + 1))
+		var def := SkillDB.skill(id) if id != "" else null
+		if id != "" and (def == null or (def.type != SkillDef.Type.ATTACK and def.type != SkillDef.Type.BUFF)):
+			_fail("技能栏第 %d 格放不了 '%s'(不是主动技能 / 不认识了), 当成空格" % [i + 1, id])
+			id = ""
+		elif id != "" and seen.has(id):
+			_fail("技能栏第 %d 格的 '%s' 已经放在第 %d 格了, 当成空格" % [i + 1, id, int(seen[id]) + 1])
+			id = ""
+		elif id != "":
+			seen[id] = i
+		out.append(id)
+	if src.size() > SkillBook.SLOT_COUNT:
+		_fail("技能栏有 %d 格, 多出来的丢掉" % src.size())
+	return out
+
+## 物品栏的那一段: 金币、每一页、身上的装备、快捷栏、回购列表
+static func _inventory(src: Dictionary) -> Dictionary:
+	var out := {"gold": _whole(src.get("gold"), "金币", 0, ShopDB.gold_max(), 0)}
+	# 每一页: 多出来的格子丢掉, 少的补空格; 道具要属于这一页
+	var bag_src: Dictionary = _block(src, "bag", "物品栏")
+	var bag := {}
+	for tab in ItemDB.tabs():
+		var page: String = tab["id"]
+		var list := _list(bag_src.get(page, []), "物品栏的 %s 页" % page)
+		var row: Array = []
+		for i in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
+			var stack = _stack(list[i] if i < list.size() else null, "物品栏 %s 页第 %d 格" % [page, i + 1])
+			if stack != null and ItemDB.tab_of(ItemDB.item(str(stack["id"]))) != page:
+				_fail("物品栏 %s 页第 %d 格的 '%s' 不属于这一页, 当成空格" % [page, i + 1, str(stack["id"])])
+				stack = null
+			row.append(stack)
+		bag[page] = row
+		if list.size() > row.size():
+			_fail("物品栏的 %s 页有 %d 格, 多出来的丢掉" % [page, list.size()])
+	for id in bag_src:
+		if not bag.has(id):
+			_fail("物品栏里不认识的页 '%s', 丢掉" % str(id))
+	out["bag"] = bag
+	# 身上的装备: 部位要存在, 东西要是这个部位的装备
+	var worn_src: Dictionary = _block(src, "equipped", "身上的装备")
+	var worn := {}
+	for slot in worn_src:
+		var def := ItemDB.item(str(worn_src[slot].get("id", ""))) if worn_src[slot] is Dictionary else null
+		if def == null or def.type != ItemDef.Type.EQUIPMENT or def.slot != str(slot) or not ItemDB.has_slot(str(slot)):
+			_fail("'%s' 这个部位上穿的('%s')不对, 丢掉" % [str(slot), str(worn_src[slot])])
+			continue
+		worn[def.slot] = {"id": def.id, "count": 1}
+	out["equipped"] = worn
+	# 快捷栏: 只收消耗品
+	var bar := _list(src.get("quick", []), "快捷栏")
+	var quick: Array = []
+	for i in Inventory.QUICK_SIZE:
+		var stack = _stack(bar[i] if i < bar.size() else null, "快捷栏第 %d 格" % (i + 1))
+		if stack != null and ItemDB.item(str(stack["id"])).type != ItemDef.Type.CONSUMABLE:
+			_fail("快捷栏第 %d 格的 '%s' 不是消耗品, 当成空格" % [i + 1, str(stack["id"])])
+			stack = null
+		quick.append(stack)
+	out["quick"] = quick
+	if bar.size() > quick.size():
+		_fail("快捷栏有 %d 格, 多出来的丢掉" % bar.size())
+	# 回购列表: 一家最多 buyback_max 条, 超了最早卖的挤掉(和卖的时候一样)
+	var back_src: Dictionary = _block(src, "buyback", "回购列表")
+	var back := {}
+	for shop_id in back_src:
+		if not ShopDB.has(str(shop_id)):
+			_fail("回购列表里的商店 '%s' 不认识了, 丢掉" % str(shop_id))
+			continue
+		var raw = back_src[shop_id]
+		if not (raw is Array):
+			_fail("商店 '%s' 的回购列表不是一个列表, 丢掉" % str(shop_id))
+			continue
+		var list: Array = raw
+		var kept: Array = []
+		for e in list:
+			var def := ItemDB.item(str(e.get("id", ""))) if e is Dictionary else null
+			if def == null:
+				_fail("回购列表里的道具('%s')不认识了, 丢掉" % [str(e.get("id", "")) if e is Dictionary else str(e)])
+				continue
+			var count := 1
+			if e.has("count"):
+				count = _whole(e["count"], "回购列表里 %s 的个数" % def.id, 1, def.max_stack, 1)
+			var total := 0
+			if e.has("total"):
+				total = _whole(e["total"], "回购列表里 %s 卖得了多少" % def.id, 0, CAP, 0)
+			kept.append({"id": def.id, "count": count, "total": total})
+		if list.size() > ShopDB.buyback_max():
+			_fail("商店 '%s' 的回购列表有 %d 条, 只留最新的 %d 条" % [str(shop_id), list.size(), ShopDB.buyback_max()])
+			kept = kept.slice(0, ShopDB.buyback_max())
+		back[str(shop_id)] = kept
+	out["buyback"] = back
+	return out
+
+## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}。不认识的道具当成空格;
+## 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来
+static func _stack(v, where: String) -> Variant:
+	if v == null:
+		return null
+	var id := str(v.get("id", "")) if v is Dictionary else ""
+	var def := ItemDB.item(id) if id != "" else null
+	if def == null:
+		_fail("%s 的道具('%s')不认识了, 当成空格" % [where, str(v)])
+		return null
+	var count := 1
+	if v.has("count"):
+		count = _whole(v["count"], "%s: %s 的个数" % [where, def.id], 1, def.max_stack, 1)
+	return {"id": def.id, "count": count}
+
+## v 要是一个数组(没写 = 空的): 是就返回它; 写错了记一条、返回空的
+static func _list(v, where: String) -> Array:
+	if v is Array:
+		return v
+	if v != null:
+		_fail("%s 不是一个数组, 当成空的" % where)
+	return []
+
+## data[key] 要是一个对象: 是就返回它; 没写 / 写错了返回 {}, 写错了记一条
+static func _block(data: Dictionary, key: String, where: String) -> Dictionary:
+	var v = data.get(key)
+	if v is Dictionary:
+		return v
+	if data.has(key):
+		_fail("%s里的 %s 不是一个对象, 按空的算" % [where, key])
+	return {}
+
+## v 要是一个整数(JSON 的数字读进来都是 float, 布尔不算): 不是就用 fallback; 超出 [low, high] 的夹回来。两种都记一条
+static func _whole(v, where: String, low: int, high: int, fallback: int) -> int:
+	if v is bool or not (v is int or v is float) or not is_finite(float(v)) or float(v) != floorf(float(v)):
+		_fail("%s 不是一个整数('%s'), 按 %d 算" % [where, str(v), fallback])
+		return fallback
+	var n := int(v)
+	if n < low:
+		_fail("%s(%d)比 %d 小, 夹到 %d" % [where, n, low, low])
+		return low
+	if n > high:
+		_fail("%s(%d)比 %d 大, 夹到 %d" % [where, n, high, high])
+		return high
+	return n
+
+static func _fail(msg: String) -> void:
+	errors.append(msg)
+
+static func _unix() -> int:
+	return int(Time.get_unix_time_from_system())

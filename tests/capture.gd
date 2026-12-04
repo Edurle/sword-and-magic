@@ -32,9 +32,12 @@ extends Node
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
 ## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口、商店(52b)):
 ## 检查中文能显示、没有漏翻的地方。
-## 屏幕最底下那条经验条在每一张图里都有。
+## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(等级 / 经验 / 通关过几个地牢, 选中的是 GAME START)、删除角色的确认框、没有角色(空的角色栏),
+## 和中文的这两张(54d / 54e)。
+## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b
+## / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -52,10 +55,14 @@ var _out := "/tmp/sam_shots"
 var _lethal: AttackDef = null
 
 func _ready() -> void:
-	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后
+	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
+	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
 	I18n.save_path = "user://capture_settings.cfg"
 	I18n._reset()
 	I18n.set_locale("en")
+	SaveDB.dir = "user://capture_save"
+	SaveDB.slot = "1"
+	SaveDB.erase()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
@@ -82,8 +89,10 @@ func _shot(shot_name: String) -> void:
 	print("saved ", shot_name)
 
 # ---------------------------------------------------------------- 场景辅助
-## 生成主场景: 开局在城镇, 等黑屏过渡结束
+## 生成主场景: 开局在城镇, 等黑屏过渡结束。每次都是新人物: 先清掉上一个场景留下的存档
+## (它可能记着测试地牢的通关记录, 读的时候会被当成坏数据报出来)
 func _spawn() -> Node2D:
+	SaveDB.erase()
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	await get_tree().process_frame
@@ -316,6 +325,34 @@ func _find_button(node: Node, text: String) -> Button:
 func _learn(player: Player, id: String, n: int) -> void:
 	for i in n:
 		player.skills.learn(id, player.level)
+
+## 一份"玩了一会儿"的存档(SaveDB 的格式): 7 级、学了几个技能、带了一套装备, 通关过两个地牢。选人界面的截图用
+func _capture_save() -> Dictionary:
+	var ranks := {"basic_mastery": 3, "rising_slash": 4, "war_cry": 2, "triple_slash": 1}
+	var spent := 0
+	for id in ranks:
+		spent += SkillDB.sp_spent(SkillDB.skill(id), int(ranks[id]))
+	return {
+		"version": 1, "created": 1761300000, "saved": 1761900000,
+		"player": {
+			"level": 7, "exp": 96,
+			"skills": {"sp": spent + 150, "ranks": ranks, "hotbar": ["rising_slash", "war_cry", "triple_slash", "", "", ""]},
+			"inventory": {
+				"gold": 2470,
+				"bag": {
+					"equipment": [{"id": "iron_sword"}, {"id": "hunter_vest"}, {"id": "swift_boots"}, {"id": "falcon_ring"}, {"id": "scout_badge"}],
+					"consumable": [{"id": "potion_hp_small", "count": 5}, {"id": "potion_hp_large", "count": 2}],
+					"material": [{"id": "slime_jelly", "count": 12}, {"id": "ogre_tusk", "count": 3}],
+				},
+				"equipped": {"weapon": {"id": "knight_blade", "count": 1}, "top": {"id": "chain_mail", "count": 1}, "bottom": {"id": "cloth_trousers", "count": 1},
+					"shoulder": {"id": "stone_pauldron", "count": 1}, "belt": {"id": "cloth_belt", "count": 1}, "shoes": {"id": "leather_boots", "count": 1},
+					"necklace": {"id": "amber_pendant", "count": 1}, "bracelet": {"id": "iron_bracer", "count": 1}, "ring": {"id": "copper_ring", "count": 1}},
+				"quick": [{"id": "potion_hp_small", "count": 5}, {"id": "potion_hp_large", "count": 2}],
+				"buyback": {},
+			},
+		},
+		"cleared": {"forest_trail": 2, "thunder_ruins": 1},
+	}
 
 ## 物品栏里放着 id 这个物品的第一个格子
 func _ref_of(inv: Inventory, id: String) -> Inventory.Ref:
@@ -1645,4 +1682,40 @@ func _capture_zh() -> void:
 	await _step(2)
 	await _shot("52b_zh_shop")
 	await _drop(main)
+	I18n.set_locale("en")
+
+	# 54. 选人界面(游戏的主场景): 有一个角色——等级 / 经验 / 通关过几个地牢, 选中的是 GAME START(金字金边)
+	# 54b. 删除角色的确认框(压暗, 写着是谁、删了找不回来); 54c. 没有角色: 空的角色栏, 按钮是 CREATE CHARACTER
+	# 54d / 54e. 中文的选人界面和确认框
+	SaveDB.write(_capture_save())
+	var select: TitleScreen = load("res://scenes/title.tscn").instantiate()
+	select.launches = false   # 只拍画面, 不真的进游戏
+	get_tree().root.add_child(select)
+	Input.warp_mouse(_to_window(Vector2(30.0, 700.0)))   # 鼠标别停在按钮上
+	await _step(4)
+	await _shot("54_character_select")
+	await _press("move_down")
+	await _press("ui_accept")
+	await _step(2)
+	await _shot("54b_delete_character")
+	select.queue_free()
+	await get_tree().process_frame
+	SaveDB.erase()
+	select = load("res://scenes/title.tscn").instantiate()
+	select.launches = false
+	get_tree().root.add_child(select)
+	await _step(4)
+	await _shot("54c_character_select_empty")
+	I18n.set_locale("zh_CN")
+	SaveDB.write(_capture_save())
+	select.refresh()
+	await _step(2)
+	await _shot("54d_zh_character_select")
+	await _press("move_down")
+	await _press("ui_accept")
+	await _step(2)
+	await _shot("54e_zh_delete_character")
+	select.queue_free()
+	await get_tree().process_frame
+	SaveDB.erase()
 	I18n.set_locale("en")

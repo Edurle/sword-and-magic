@@ -150,7 +150,7 @@ Not bought by shops,商店不收
 Bought  -%s G,买了  -%s G
 Bought back  -%s G,回购了  -%s G
 Sold  +%s G,卖了  +%s G
-You get %s G for it. You can buy it back here while the game is running.,卖掉能得到 %s G。游戏关掉之前都能在这家商店回购。
+You get %s G for it. You can buy it back at this shop.,卖掉能得到 %s G。之后可以在这家商店回购。
 Click: sell the whole stack      rare or better asks first,左键: 整堆卖出      稀有及以上会先确认
 Click: buy it back,左键: 回购
 Click: buy 1      Shift + click: buy %d,左键: 买 1 个      Shift + 左键: 买 %d 个
@@ -158,3 +158,18 @@ Sell price  %s G each  (%s G for all),出售价  每个 %s G（一共 %s G）
 Price  %s G,价格  %s G
 Sell this item?,要卖掉这件东西吗？
 I  inventory      K  skills      P  character      X  pick up / shop,I  物品栏      K  技能      P  人物      X  拾取 / 商店
+SELECT CHARACTER,选择角色
+GAME START,游戏开始
+CREATE CHARACTER,创建角色
+DELETE CHARACTER,删除角色
+QUIT,退出游戏
+EMPTY SLOT,空的角色栏
+Create a character to start playing.,创建角色开始游戏。
+EXP MAX,EXP 已满
+EXP %d / %d,EXP %d / %d
+%d dungeons cleared,通关过 %d 个地下城
+%s / %s  select      %s  confirm      %s  quit      %s  language,%s / %s  选择      %s  确认      %s  退出      %s  切换语言
+Delete this character?,删除这个角色？
+The save file is deleted for good. This cannot be undone.,存档会被彻底删除。删除之后无法恢复。
+Delete,删除
+%s  delete      %s  cancel,%s  删除      %s  取消

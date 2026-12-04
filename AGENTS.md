@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条、通关结算画面（经验 / 金币 / 战利品 / 用时，通关后在地牢里直接选下一个地牢）、金币和 NPC 商店（买 / 卖 / 回购）。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条、通关结算画面（经验 / 金币 / 战利品 / 用时，通关后在地牢里直接选下一个地牢）、金币和 NPC 商店（买 / 卖 / 回购）、存档（改动自动存、开局读档，关了游戏进度还在）和选人界面（游戏开始 / 创建角色 / 删除角色）。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -17,15 +17,16 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 **引擎锁定 Godot 4.7**（现在是 4.7.2）：命令行 `godot` 和编辑器是同一个二进制 `~/app/Godot_v4.7.2-stable_linux.x86_64`（`~/.local/bin/godot` 是指向它的软链）。不用兼容 4.3 及更早的版本，4.4 以后的 API 可以直接用。
 
 ```bash
-# 跑游戏
+# 跑游戏（开局是选人界面 title.tscn：有存档是 GAME START / DELETE CHARACTER，没有存档是 CREATE CHARACTER；Enter 或 J 进游戏）
 godot --path .
 
 # 全部测试（自研测试，没有 GUT / gdUnit；约 12 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 93 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的；全跑一遍要十来分钟，后台跑）；
+# 截图（需要显示环境）：按编号输出 98 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的，54 ~ 54e 是选人界面；
+# 全跑一遍的耗时看显示环境：以前要十来分钟，2026-12-04 这台机器上只用了半分钟——窗口被遮挡时不受垂直同步的限制、帧跑得飞快；后台跑）；
 # 后加的跟在编号相近的那张后面：11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k /
-# 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b
+# 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b / 54b / 54c / 54d / 54e
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -40,11 +41,11 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04）：1178 checks, 0 failures（Godot 4.7.2）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
+基线（2026-12-04，任务 20 之后）：1258 checks, 0 failures（Godot 4.7.2）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
 
 ## 目录
 
-- `scenes/`：`main.tscn` 是入口（Game + FX + DebugOverlay + Battle + 各界面的 CanvasLayer；FX 层的 `z_index` 是 10，比怪物头顶的信息高，特效和伤害数字画在它们上面）；`game.tscn`（Camera + Player）；地牢 `dungeon` / `room`、城镇 `place_map` / `place`；`player` / `slime` / `ogre`（怪物场景里只有画面，数值在怪物表）。
+- `scenes/`：`title.tscn` 是入口（`project.godot` 的主场景：选人界面 `TitleScreen`），进游戏换到 `main.tscn`（Game + FX + DebugOverlay + Battle + 各界面的 CanvasLayer；FX 层的 `z_index` 是 10，比怪物头顶的信息高，特效和伤害数字画在它们上面）；`game.tscn`（Camera + Player）；地牢 `dungeon` / `room`、城镇 `place_map` / `place`；`player` / `slime` / `ogre`（怪物场景里只有画面，数值在怪物表）。
 - `scripts/`：全部 GDScript，平铺一个目录，都有 `class_name`。
 - `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `world` / `shops`；`data/i18n/` 是多语言：语言列表 `languages.json`、翻译表 `ui` / `items` / `skills` / `world` / `monsters` 五份 CSV（第一列 `en` 是英文原文，也是键；后面每种语言一列），旁边是导入生成的 `*.zh_CN.translation`。
 - `assets/`：`sprites/`（player / slime / ogre 和 `*_frames.tres`）、`icons/`（技能图标在 `icons/skills/`）、`shaders/`。
@@ -57,7 +58,7 @@ godot --headless --path . --import
 **节点层**
 
 - `Main`（`main.gd`）只做连线：把 Game / Player 的信号接到飘字（`FloatingText`）和特效（`SlashFx` / `RingFx`），都生成到 `FX` 层。
-- `Game` 拥有玩家、镜头和当前地点 `place`，是流程中心（城镇 ⇄ 大地图 ⇄ 地牢、通关记录 `cleared`、难度解锁 `is_unlocked`、这一趟的记录 `run`）。切换地点 = 渐隐 → `_swap()` → 渐显，期间 `transitioning = true` 并锁输入。**大地图**城镇里随时能开（N / 走进某扇门），地牢里要通关之后（`can_open_world_map`：结算画面上的「选择地下城」或 N）。
+- `Game` 拥有玩家、镜头和当前地点 `place`，是流程中心（城镇 ⇄ 大地图 ⇄ 地牢、通关记录 `cleared`、难度解锁 `is_unlocked`、这一趟的记录 `run`）。切换地点 = 渐隐 → `_swap()` → 渐显，期间 `transitioning = true` 并锁输入。**大地图**城镇里随时能开（N / 走进某扇门），地牢里要通关之后（`can_open_world_map`：结算画面上的「选择地下城」或 N）。开局读档、进度改了自动存也在它这里（见下面「存档 / 选人界面」）。
 - **通关结算（和 DNF 一样）**：清空 Boss 房 = 通关。进地牢时 `Game` 开一份 `RunLog`（这一趟的经验之和、捡起来的怪物掉落、从进来到通关的用时），通关时 `run.finish()` 停表、发 `dungeon_results`，`ClearUI` 弹出结算画面：用时 / 经验 / 升了几级、战利品列表（图标 + 名字 + 个数，多了滚动）、三个去向——再打一次（= R）/ 选择地下城 / 回城（= B）。它**不锁人物**：通关以后还能接着捡东西，记录接着记、画面跟着变；Esc 收起（排在所有窗口的最后，别的窗口开着时先关那些）。**只给真的打过的地牢弹**：Boss 房里没刷过怪的（一进来就通关的单房间布局）只有横幅。战利品只算**捡起来的怪物掉落**（`GroundItem.dropped`：`scatter` 的是、人物 `toss` 出来的不是，换房间收走再放回也不变），`Player` 捡到时发 `loot_picked`。
 - `Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 是同构的两套：按格子摆在 `cell * SIZE`。城镇的一个街区正好一屏（1280×720）；**地牢的一个房间占整数个单元（一个单元 = 一屏，`DungeonLayout.UNIT`），1 ~ 9 个、每边最多 3 个、都是矩形**：几个单元合并成一块地面，拆掉中间的墙（四周的留白不变、格高 32 px 不变），所以房间有大有小。镜头在大房间里跟着人物走、夹在房间的范围里（`Dungeon.camera_target`），一屏大的房间就是固定在正中；换房间时镜头滑过去。里面都有 `Arena`（地面、分格、门，`@tool`）和 `World`（障碍、怪物、玩家，按 Y 排序）。
 - 门：两个房间**共着一条单元边**就在那段公共边的正中间开一扇门，**落在两边的地面上**（左右门在地面纵深的中段，一排单元里是 y = 464），所以大房间的一条边上可以有好几扇门，通向不同的房间。`Arena` 按 `door_centers`（方向 → 各扇门的世界坐标）记，查询都带"第几扇 / 离哪个坐标最近"（`door_center / door_range / door_passes / clamp_to_range / door_arrival`），只带方向的旧用法 = 第一扇（城镇不受影响）。
@@ -82,13 +83,14 @@ godot --headless --path . --import
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
 - `ItemDB` / `SkillDB` / `DropDB` / `CharacterDB` / `MonsterDB` / `WorldDB` / `ShopDB`：读 `data/*.json`。公开的查询函数都先 `ensure_loaded()`（懒加载）；下划线开头的 `_find_*` 只查已读入的数据。校验时的依赖方向是 `WorldDB → MonsterDB → DropDB / CharacterDB → ItemDB`、`ShopDB → ItemDB`，没有环。
+- `SaveDB`：存档文件（一个角色一份 JSON，`user://saves/character_<角色栏>.json`）。只管文件和格式：`read()`（读 + 校验 `sanitize`）、`write()`（先写临时文件再改名）、`exists()` / `erase()` / `summary()`（给选人界面看的摘要）。存什么由 `Player` / `Inventory` / `SkillBook` / `Game` 的 `to_save()` 拼、`apply_save()` 套回去（见下面「存档 / 选人界面」）。
 - `I18n`：多语言，也是 static。**英文原文就是翻译键**：`I18n.t("...")` 翻译一句，`I18n.f("... %d", [...])` 翻译带占位符的句子再填数；配置里的 `name` / `desc` 显示时过一遍 `I18n.t`。查找靠引擎的 `TranslationServer`（翻译资源登记在 `project.godot` 的 `[internationalization]`）。开局语言 = 上次选的 → 系统语言里最接近的 → 英文；F2 轮换，记进 `user://settings.cfg`。
 - `GameData`：Def 数据类（`MapDef` / `PlaceDef` / `DungeonDef` / `SpawnDef` / `DifficultyDef` / `AreaDef`）和城镇布局 `_build_town()`——这是唯一还写在 GDScript 里的"配置"。
 - `DungeonLayout`：房间布局，纯数据。单元网格上的一组矩形房间（`RoomDef`：左上角的格子是它的 **id**，`cells` 里存的就是 id；`size` 几个单元；`kind` 普通房 / 起点房 / 精英房 / 奇遇房 / Boss 房）和它们之间的门（`Door`：`from` / `to` / `dir` / `at`，`at` 是沿墙方向的**单元坐标、按网格算**）。门由 `_link()` 按房间占的单元自动算出来。
   生成（`generate(房间数, 网格, 种子, 精英房数, 奇遇房数)`）：起点房（1 格）贴着网格随机一条边，Boss 房（3 x 2）的位置留在对面那条边上；别的房间从起点房往 Boss 那边长（必须挨着已有的房间，所以一定连通；形状 9 种里随机挑，放不下换小的；奇遇房 1 格），起点房只许一个房间挨着它，留给 Boss 房的位置只许最后一个名额的房间挨着——两头都是尽头，从起点走过去 Boss 房是最后才到的。实在长不到就换种子重来，再不行退回 `_grow_free`（`fell_back == true`，只有网格太小 / 太挤才会）。城镇的街区也用它（`from_cells`，每个格子一个 1 x 1 的房间）。
 - `Room` 按地牢定义和房间类型取怪物组成（`DungeonDef.roll_room` / `roll_elite_room` / `roll_event_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。**刷几只按怪物值算**：房间的怪物值 = 每个单元 100（地牢的 `monster_budget`）× 房间的单元数，从这个房间允许的怪里循环随机取、每次一只、扣掉它的怪物值（怪物表的 `cost`），直到剩下的连最便宜的一种都放不下——所以房间越大怪越多，怪越强只数越少。精英房取 `elites`（没配的地牢按普通房间刷），Boss 房 = Boss（一定有，排最前面）+ 扣掉 Boss 的怪物值以后取得下的 `boss_minions`，奇遇房不刷怪、门不上锁（里面放什么事件以后再做）；没刷怪的房间门从一开始就是开的。刷出来的怪在这里定下身份 `Monster.rank`：精英房里刷的都是精英，Boss 房里排最前面的是 Boss，其余是普通怪。出生点按"离门落点 170 → 150 → 120 → 0、怪物之间 64 → 48 → 0"一步步放宽，始终不压障碍。
 
-**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`（物品栏、金币、买卖和回购）、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）、`RunLog`（这一趟地牢的记录，通关结算用）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` / `ClearUI` / `ShopUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2、`ShopUI` 是 3（物品栏窗口的上面、它的提示框那一层 [10] 的下面），Game 的黑屏过渡层是 100。Esc 的次序跟着树里的先后：大地图 → 商店 → 物品栏 → 技能 → 人物 → 结算画面。`ClearUI`（通关结算画面）排在 HUD 的前面，Esc 最后才轮到它；它的面板和技能 / 人物窗口一样登记在 `ItemUI.extra_areas` 里（手里拿着物品点上去不算扔）。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。
+**状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`（物品栏、金币、买卖和回购）、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）、`RunLog`（这一趟地牢的记录，通关结算用）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` / `ClearUI` / `ShopUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2、`ShopUI` 是 3（物品栏窗口的上面、它的提示框那一层 [10] 的下面），Game 的黑屏过渡层是 100。Esc 的次序跟着树里的先后：大地图 → 商店 → 物品栏 → 技能 → 人物 → 结算画面。`ClearUI`（通关结算画面）排在 HUD 的前面，Esc 最后才轮到它；它的面板和技能 / 人物窗口一样登记在 `ItemUI.extra_areas` 里（手里拿着物品点上去不算扔）。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。选人界面 `TitleScreen`（`title.tscn`）是单独的场景、项目的入口，见下面「存档 / 选人界面」。
 
 **底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格、命中 / 打空 / 回避的统计、异格穿透、命中规则 + 小地图）只在地牢里显示。
 
@@ -100,7 +102,14 @@ godot --headless --path . --import
 
 - 金币是人物身上的一个数（`Inventory.gold`，上限 `ShopDB.gold_max()`），不是道具。**怪物掉金币**：`drops.json` 顶上的 `gold`（概率、1 级时掉多少、每高一级涨多少），精英 × `elite`、Boss × `boss`（按 `Monster.rank`），再乘难度的 `gold` 倍率（`DropDB.roll_gold` / `gold_scale`）。怪物死时 `GroundGold.scatter` 把一堆金币撒在地上（和掉落物一样飞出去、落地、散开：`GroundDrop` 是 `GroundItem` / `GroundGold` 共同的基类，管飞行和找空地），**走过去自动捡**、不用按键（`Player._collect_gold`），捡到时在金币堆的位置飘 `+N G`（`Player.gold_picked`）。换房间时和掉落物一起收走再放回（`Dungeon._stash / _put_back`）。这一趟捡了多少记在 `RunLog.gold`，结算画面有一行；大地图的奖励那一行写着难度的金币倍率。
 - **商店**卖什么在 `shops.json`（`ShopDB`），哪个 NPC 开哪家店写在城镇摆设的 `shop` 里（`GameData._build_town()`，测试数据里是南街的商人和西巷的铁匠）。人物走到店员伸手够得着的地方（`Prop.TALK_RANGE`，店员头顶亮起 X 键帽）按 X——脚边有东西可捡时先捡东西——`Player.talk_requested` → `Game.open_shop` 发 `shop_requested` → `ShopUI.open`。**不锁人物**：开着照样走动、开别的窗口；走出 `Game.SHOP_RANGE`、换地点、开大地图时 `Game` 自动关掉它（`shop_closed`），Esc / 关闭按钮也关。
-- `ShopUI` 三个页：**买**（店里的货，点一下买 1 个、Shift + 点买 10 个；钱不够 / 物品栏放不下时什么都不卖，状态行写原因）、**卖**（物品栏和快捷栏里的东西，穿在身上的不列；点一下整堆卖出，得 定价 × `sell_ratio`、向下取整；定价 0 的商店不收）、**回购**（在这家店卖出去的东西按卖价整条买回：`Inventory.buyback` 按商店记、最后卖的在前、一家最多 `buyback_max` 条）。卖稀有及以上先弹确认框。把物品从物品栏窗口拖到商店窗口上松开也是卖（`ItemUI.sell_target`）；手里拿着物品点商店窗口不算扔（`extra_areas`）。鼠标停在货单的一行上，借物品栏界面的提示框显示它的说明（`ItemUI.show_item_tooltip`）：最下面一行是在这里怎么操作，价钱那一行是它在这里的价钱。窗口在左下角（不和右下角的物品栏窗口重叠），货单一次只露 6 行、多了用滚轮滚；带千分位的数用 `UiKit.grouped`。
+- `ShopUI` 三个页：**买**（店里的货，点一下买 1 个、Shift + 点买 10 个；钱不够 / 物品栏放不下时什么都不卖，状态行写原因）、**卖**（物品栏和快捷栏里的东西，穿在身上的不列；点一下整堆卖出，得 定价 × `sell_ratio`、向下取整；定价 0 的商店不收）、**回购**（在这家店卖出去的东西按卖价整条买回：`Inventory.buyback` 按商店记、最后卖的在前、一家最多 `buyback_max` 条；跟着存档走）。卖稀有及以上先弹确认框。把物品从物品栏窗口拖到商店窗口上松开也是卖（`ItemUI.sell_target`）；手里拿着物品点商店窗口不算扔（`extra_areas`）。鼠标停在货单的一行上，借物品栏界面的提示框显示它的说明（`ItemUI.show_item_tooltip`）：最下面一行是在这里怎么操作，价钱那一行是它在这里的价钱。窗口在左下角（不和右下角的物品栏窗口重叠），货单一次只露 6 行、多了用滚轮滚；带千分位的数用 `UiKit.grouped`。
+
+**存档 / 选人界面（和 DNF 一样进度一直在：DNF 记在服务器上，这里是 `user://` 下的一个文件）**
+
+- **存什么**：一个角色一份 JSON（`SaveDB`，文件头注释里是格式）：等级 / 经验、技能（SP、每个技能的等级、技能栏）、物品栏（每一页、身上的装备、快捷栏、金币、回购列表）、通关记录 `Game.cleared`（难度的解锁由它来）。物品只记道具的 id 和个数。每样东西自己知道怎么存 / 怎么读：`Inventory` / `SkillBook` / `Player` 各有 `to_save()` / `apply_save()`，`Game.progress()` 把人物的那一段和通关记录拼成一份。**不存**：走到哪儿（读了档的人站在城镇的开局位置）、HP / MP（读档时回满）、增益 / 冷却 / 特殊能力条（和重生一样清掉）、这一趟的记录 `RunLog`。语言这些设置照旧在 `settings.cfg`。
+- **什么时候存、什么时候读**（都在 `Game`）：开局 `SaveDB.read()`——有存档就套上，没有（或者整份坏了）就新建人物并**立刻存一份**。之后人物的等级 / 经验 / 技能 / 物品栏 / 金币任何一样改了（`exp_gained`、`skills.changed`、`inventory.changed`、`gold_changed`）、清空了 Boss 房，就记一笔"要存"（`_touch_save`），**这一帧的末尾写一次盘**（`_process` → `save_game()`；一步里发好几个信号的只写一次）；窗口被关掉时还有没写的先写（`NOTIFICATION_WM_CLOSE_REQUEST`）。没有"存档"按键。
+- **写**是原子的：先写 `.tmp` 再改名，写到一半断电 / 被杀，上一份还在。**读的尺度是"修到能玩"**（存档是玩家的数据，不是配置，和各 DB 不一样）：整份坏了（不是 JSON / 版本不认识）当作没有存档；个别字段坏了只丢那一点、其余照常读——不认识的道具 / 技能 / 地牢 / 商店丢掉，道具不在自己那一页 / 部位不对的丢掉，个数超出堆叠上限的夹回来，等级 / 经验 / SP / 金币越界的夹回来，技能栏上的被动 / 强制清掉。问题记进 `SaveDB.errors` 并 `push_warning`。以后改了存档的结构：`SaveDB.VERSION` 加一，在 `sanitize` 里给老版本写升级。
+- **选人界面** `TitleScreen`（`title.tscn`，项目的入口场景）：一个角色栏，有角色时写着 `PLAYER` / `Lv.N` / `EXP` / 通关过几个地牢，下面是 GAME START（换到 `main.tscn`，那边开局读档）/ DELETE CHARACTER（先弹确认框——删了就找不回来，DNF 也是）/ QUIT；没有角色时是 CREATE CHARACTER（换到 `main.tscn`，那边新建并存档）/ QUIT。按键：↑ ↓（W S 也行）选，Enter / J 确认，Esc 退出（确认框开着时是取消），F2 换语言；鼠标也能点。它只看 `SaveDB.summary()`，读档 / 新建的规则在 `Game` 里，所以测试和截图照旧直接开 `main.tscn`。
 
 ## 配置驱动
 
@@ -138,18 +147,20 @@ godot --headless --path . --import
 | 开局带多少钱 | `items.json` 的 `starter.gold`（不写 0） |
 | 区域 | `world.json` 的 `regions`，再到 `GameData._build_town()` 给它一扇门 |
 | 城镇街区 | `GameData._build_town()` |
+| 存档里多存一样东西 | 这样东西所在的那个类（`Inventory` / `SkillBook` / `Player` / `Game`）加进它的 `to_save()` / `apply_save()`，再在 `SaveDB.sanitize` 里加校验。存档不是配置：格式写在 `save_db.gd` 的文件头，改结构就把 `SaveDB.VERSION` 加一 |
+| 存档放在哪 | `SaveDB.dir` / `SaveDB.slot`（代码里的，默认 `user://saves` 的 1 号角色栏）。测试和截图脚本把它换成自己的目录，不动玩家真正的存档 |
 | 界面文字的翻译 | `data/i18n/ui.csv`：代码里写 `I18n.t("英文原文")`，表里给这句一行翻译 |
 | 道具 / 技能 / 怪物 / 区域 / 地牢的名字和说明的翻译 | 同上，在 `items` / `skills` / `monsters` / `world` 那几份里；键就是配置里的英文 `name` / `desc` |
 | 加一种语言 | 每份 CSV 加一列、`data/i18n/languages.json` 加一行、`--import`、把生成的 `.translation` 登记进 `project.godot` |
 
-DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断言 `errors` 为空。**不认识的键会被报错**，所以新增字段时要同时改 DB 里的允许键列表。
+DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断言 `errors` 为空。**不认识的键会被报错**，所以新增字段时要同时改 DB 里的允许键列表。`SaveDB` 的尺度不一样（修到能玩，见上面「存档 / 选人界面」）。
 翻译表由测试检查：每种语言都翻了、占位符和原文一致、代码里 `I18n.t / f` 的键都在表里、没有哪句界面文字忘了过 `I18n`（扫描 Label / 按钮 / `draw_string` / 横幅 / 飘字的文字参数）、配置里的文字都在表里、导入的资源和 CSV 一致。
 
 ## 代码约定
 
 - GDScript，Tab 缩进，函数签名和变量都带类型。
 - 注释和 `##` 文档注释用中文，文件头写职责和规则；玩家可见的文字用英文写——英文原文就是翻译键，中文等翻译放 `data/i18n/`：代码里的句子包在 `I18n.t("...")` 里，带数字的用 `I18n.f("... %d", [...])`（先翻译再填数，别先 `%` 再翻译），配置里的 `name` / `desc` 不用改。HP / MP / SP / EXP / `Lv.` / MAX、键帽、伤害数字不翻译。测试里的检查描述用英文。
-- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、空格跳跃、Q E F G H C 技能栏、I 物品栏、K 技能、P 人物、N 大地图、X 拾取 / 在店员旁边开商店、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板（城镇里最多 6 行：再长就压到门牌）。界面里写键帽用 `SkillDB.action_key(动作)`，别手敲（引擎内置的动作也行：`ui_cancel` 只记了键码，取出来是 `Escape`）。
+- 按键动作都定义在 `project.godot` 的 `[input]`（J 攻击、空格跳跃、Q E F G H C 技能栏、I 物品栏、K 技能、P 人物、N 大地图、X 拾取 / 在店员旁边开商店、B 回城、R 重打、F1 调试绘制、F2 切换语言）。加新按键时加动作、不要判断物理键，并同步 `hud.gd` 里手写的说明面板（城镇里最多 6 行：再长就压到门牌）。界面里写键帽用 `SkillDB.action_key(动作)`，别手敲（引擎内置的动作也行：`ui_cancel` 只记了键码，取出来是 `Escape`）。选人界面用的都是现成的动作（`move_up` / `move_down`、`ui_accept`、`attack`、`ui_cancel`、`switch_language`），没有另加。
 - 提交信息是中文一行：「功能名（DNF 式）：要点、要点」（见 `git log`）。
 
 ## 已知的坑
@@ -173,7 +184,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **翻译好的文字不要存进长命的数据里**，存原文、显示时翻译。门牌上的字原来存在 `PortalDef` 里（城镇只建一次），切了语言就不跟着换了，现在改成 `Portal` 画的时候按区域现拼。
 - **导入后的翻译资源是压缩的**（`OptimizedTranslation`）：运行时拿不到键列表，测试要查表就直接读 CSV。
 - **中文靠系统字体回退**：默认字体没有汉字，引擎会自动找系统里的中文字体；没装 CJK 字体的机器上中文会是方块（正式 UI 时再打包一款字体）。
-- **测试和截图脚本开头把语言定成英文**，存档换成它们自己的文件：断言都是英文，不能跟着系统语言或上次玩时选的语言变，也不能动玩家真正的 `user://settings.cfg`。
+- **测试和截图脚本开头把语言定成英文，设置和存档换成它们自己的文件**：断言都是英文，不能跟着系统语言或上次玩时选的语言变，也不能动玩家真正的 `user://settings.cfg` 和 `user://saves/`（`I18n.save_path`、`SaveDB.dir`）。
 - `TranslationServer.compare_locales` 是**分数越高越像**（10 = 一样，0 = 完全不像），别写反。
 - **门的位置按网格坐标记**（`DungeonLayout.Door.at`，单元坐标，可以是负的 / 小数）：两个房间的左上角不在同一行 / 同一列时，按各自的原点算会对不齐。`Room.door_along(door)` 换算成世界坐标；左右门要落在地面上（一排单元里后墙 336、前立面 128，所以是 y = 464），不是单元的正中。
 - **`Arena` 的分格在 `room.tscn` 里是"按固定格高"（32 px）**，别改回固定格数：房间的纵深不一样了，一屏的房间两种方式结果相同。
@@ -192,7 +203,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - 面板上下留白不一样（`UiKit.PANEL_TOP` 10、`PANEL_BOTTOM` 12）：量"在面板里居中"要扣掉留白再比，上下会差 1 像素（容器把奇数像素分给下面）。
 - **怪物头顶的信息和大血条里的字是画的，不是 Label**：测试读 `tag.text()` / `bar.label()` / `title()` / `count_text()`（画的时候用同样的函数现拼），每帧重画所以换了语言当场跟着换；横幅是 Label，它的字要等下一次报的时候才是新语言。头顶的信息里，普通怪没被打过时要先确认鼠标没停在它身上（见下一条）。
 - **无头运行里鼠标位置可以用合成的移动事件摆出来**（`_mouse_move`），不摆的话它在屏幕左上角的外面（世界坐标 y 是负的，压不到地面上的怪）；别的测试点过界面之后鼠标会停在那个位置，可能正好悬停在某只怪上面。窗口模式下要让鼠标停在某处用 `Input.warp_mouse(_to_window(屏幕坐标))`（截图里用）。
-- **按原文替换多行代码时别照着 `Read` 的输出抄缩进**：行号后面那一个 Tab 是分隔符，不是缩进。我把 `hud.gd` 末尾一个内部类的四行多缩进了一层，解析报的是一句不相干的 `Standalone lambdas cannot be accessed`。改完脚本先 `--check-only`。
+- **按原文替换多行代码时别照着 `Read` 的输出抄缩进**：行号后面那一个 Tab 是分隔符，不是缩进。我把 `hud.gd` 末尾一个内部类的四行多缩进了一层，解析报的是一句不相干的 `Standalone lambdas cannot be accessed`。改完脚本先 `--check-only`。**更阴的一种：多缩进的两行正好接在 `return` 后面**——`--check-only` 和运行都不报错，那几行成了 `if` 体里 `return` 之后永远走不到的代码。我把 `Game._on_player_died` 末尾三行多缩进了两层，表现是"人物死了不再复活"（测试里 RESPAWN 两项失败）。替换完用 `git diff` 看一眼新增行的缩进。
 - **测试里重读配置（`_reset()` + `ensure_loaded()`）之后，之前取出的 Def 对象就是旧的了**：`SkillDB.skill(id)` 每次重读都是新的对象，拿旧的和 `player._queued_skill` 这类字段比相等永远是 false。重读之后再取一遍。
 - **着色器上的霸体黄光 / 受击闪的颜色是在 `Entity._process` 里写的**：`start_attack` / `take_hit` 之后要 `_step(1)` 再去读 `get_shader_parameter("glow")`；`take_hit` 当场写的 `flash_color` 可以直接读。
 - **用新函数替换掉一段"注释 + 函数"的时候，新内容里要把原来的函数带上**：我把 `Player._attack_over` 的注释和函数体当成插入点整段换成了别的函数，调用还在、定义没了。改完 grep 一遍新写 / 改过的函数名，调用和定义要对得上。
@@ -220,8 +231,14 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **`ShopDB` 的货只存道具 id**（`Shop.item(index)` 现问 `ItemDB`）：存 `ItemDef` 对象的话，测试里重读道具表之后拿到的还是旧对象（`max_stack` 之类的字段对不上）。
 - **手里的物品画在 `ItemUI` 的提示框那一层（10）**：放在物品栏自己那一层（2）的话，拖到商店窗口（3）上时被它盖住，看不见手里拿着的是什么。
 - **截图脚本的 `_capture_drop_tables()` 是从一份完整的字典重新 `_parse` 的**：不写 `gold` 就谁都不掉金币（和真正的配置一样：顶上没有 `gold` = 不掉）。
+- **接信号的函数，参数不能比信号带的少**：`exp_gained(多少)` 接到 `_touch_save()`（不收参数）上，`connect` 不报错，每次发信号都打一行 `Method expected 0 argument(s), but called with 1`。几个参数个数不同的信号（`changed` 不带、`exp_gained` / `gold_changed` 带 1 个）接到同一个函数上，给它一个可有可无的参数（`func _touch_save(_amount := 0)`）。
+- **直接开 `main.tscn` 的每个入口都要先清存档**（测试里的 `_wipe_save()`、截图里的 `SaveDB.erase()`）：`Game._ready` 开局会读档，上一个场景留下的存档会被读进来——测试地牢的通关记录（`cleared` 里有 `"test"` / `"capture"` 这种不在 `world.json` 里的地牢）读的时候会被当成坏数据报出来，日志里一串 `WARNING`；测试里还会把上一个测试的等级 / 物品带进下一个。不走 `_spawn()`、自己 `instantiate` 的地方（`_test_flow`）要记得清。要测"带着存档开局"用 `_spawn_saved()`。读坏存档是测试里故意干的：`SaveDB.quiet = true`，不让预期之中的警告进日志。
+- **`JSON.parse_string()` 解析失败时引擎自己会打一行 `ERROR: Parse JSON failed`**：要读可能坏掉的文件（存档）用 `JSON.new().parse()`，它只返回错误码、不打日志（`get_error_message()` 拿原因）。
+- **改了界面里控件的显示 / 隐藏、或者刚弹出一个窗口，要等容器排完版（下一帧）再量它的位置**：选人界面 `refresh()` 让 DELETE CHARACTER 显示出来之后当场读 `get_global_rect()`，QUIT 拿到的还是它原来的位置，合成鼠标移过去选中的是别的按钮、点删除点了个空。测试里等一帧再 `get_global_rect()`。
+- **漏翻扫描连 `.text = xxx.get("level", 1)` 这种也会抓**：`.text =` 右边的字面量里只要有个英文单词不在白名单里就算漏翻（键名也算）。先把值取到一个变量里，再写 `.text = ... % 变量`。
+- **`--check-only` 解析错误时退出码是 1**（输出里也有 `Parse Error`）；别把它接在管道后面看 `$?`（那是管道末尾那个命令的退出码），用 `${PIPESTATUS[0]}` 或者不接管道。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~18 有完整记录，19~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~20 有完整记录，21~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

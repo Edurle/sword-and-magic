@@ -13,6 +13,8 @@ extends Entity
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
 ## 地上的金币走过去自动捡(不用按键, 见 _collect_gold), 发 gold_picked(这一趟的结算记金币)。
 ## 脚边没有可捡的东西时按 X 是和旁边的店员说话(talk_requested, 开商店由 Game 决定)。
+## 存档(SaveDB): to_save 是人物的那一段(等级 / 经验 + 技能书 + 物品栏), apply_save 在开局套回来; 什么时候存由 Game 管。
+## HP / MP、增益、冷却、特殊能力条不存: 读档时回满 / 清掉(和重生一样)
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
@@ -314,6 +316,25 @@ func exp_ratio() -> float:
 ## 穿不上一件装备(等级不够): 报上去(飘字用)
 func _on_equip_refused(def: ItemDef) -> void:
 	item_blocked.emit(def, I18n.f("Requires Lv.%d", [def.level]))
+
+# ---------------------------------------------------------------- 存档
+## 存档里人物的那一段(SaveDB 的格式): 等级 / 经验, 技能书和物品栏的各自拼进来。
+## HP / MP、增益、冷却、特殊能力条不存(见文件头)
+func to_save() -> Dictionary:
+	return {"level": level, "exp": exp, "skills": skills.to_save(), "inventory": inventory.to_save()}
+
+## 把存档套上(SaveDB 已经校验过; data 是存档里的 player 那一段): 先技能和物品栏, 再等级(它的 setter 会刷新能力),
+## 然后 HP / MP 回满、增益和特殊能力条清掉。开局(Player._ready 之后、进地点之前)由 Game 调
+func apply_save(data: Dictionary) -> void:
+	skills.apply_save(data.get("skills", {}))
+	inventory.apply_save(data.get("inventory", {}))
+	level = int(data.get("level", 1))
+	exp = int(data.get("exp", 0))
+	_buffs.clear()
+	_refresh_stats()
+	hp = max_hp
+	mp = float(max_mp)
+	special = 0.0
 
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。
