@@ -1,11 +1,12 @@
 class_name Hitbox
 extends RefCounted
-## 一次攻击的判定框运行时实例, 由 Entity 在攻击的生效窗口内创建、窗口结束后移除。
-## 技能放出去的东西(飞行物 / 持续区域)也拿它当判定: 挂在它们自己身上(Hitbox.carrier), 见 Hazard。
+## 一次攻击的判定框运行时实例, 挂在放出去的东西身上(Hitbox.carrier: Strike 近身判定 / Projectile 飞行物 / Field 持续区域, 见 Hazard),
+## 活多久由那个东西管; 攻击者还是放出它的实体(Hitbox.attacker)。
+## 直接拿它算伤害 / 结算一下的(Entity.take_hit、BattleSpace._resolve)不用挂东西: carrier 就是攻击者自己, 判定框跟着它
 
 var attacker: Entity
 var def: AttackDef
-## 判定框挂在谁身上(它的位置 / 朝向 / 离地高度): 默认就是攻击者自己, 飞行物 / 持续区域是它们自己
+## 判定框挂在谁身上(它的位置 / 朝向 / 离地高度): 默认就是攻击者自己, 放出去的东西是它们自己(近身判定放出去之后不动)
 var carrier: Node2D
 ## true = 持续区域的判定: 脚底落在椭圆里的目标都算(不看同不同格), world_rect 是椭圆的外接矩形
 var area := false

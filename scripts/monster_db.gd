@@ -41,8 +41,8 @@ extends RefCounted
 ##       多段: hits         判定段的数组, 写法同人物的技能(data/skills.json 的 hits), 数值是普通的数(怪物的招没有等级)。
 ##                         写了 hits 就不能再写单段的那几个键(报错)
 ##     技能的判定段只能写 hits, 至少一段。判定段在时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西":
-##       kind             可选: "melee"(不写)挂在怪物身上的近身判定 / "shot" 飞行物 / "field" 持续区域。怪物的招不能放召唤物(报错)
-##       from / to        from: 这一段什么时候生效(秒, 从动作开始算, <= duration); to: 近身判定关掉的时刻(> from, <= duration), 别的只写 from
+##       kind             可选: "melee"(不写)不动的近身判定区(放出去就不跟着怪物走) / "shot" 飞行物 / "field" 持续区域。怪物的招不能放召唤物(报错)
+##       from / to        from: 这一段什么时候生效(秒, 从动作开始算, <= duration); to: 近身判定没了的时刻(> from, <= duration), 别的只写 from
 ##       box              近身判定 / 飞行物的判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对怪物的脚底(飞行物的相对它自己)
 ##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
 ##       knockback / launch / down / hitstop / stun   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,

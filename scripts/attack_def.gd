@@ -7,10 +7,10 @@ extends Resource
 ## 由 Entity.start_attack 按时间依次生效; 人物的普通攻击只有一段, 怪物的普攻和技能可以有好几段(MonsterDB)。
 ## 怪物的一招(普攻 / 技能)也是它: 怪物表的 hits 写法同技能(MonsterDB), 没有等级, 数值就是表里的数
 ##
-## 每一段可以是挂在实体身上的近身判定(Kind.MELEE, 普攻 / 技能的普通判定段), 也可以是放出去的一个东西
-## (Kind.SHOT 飞行物 / FIELD 持续区域 / SUMMON 召唤物, 字段见下面"放出去的东西"): 后面几种到了时刻不开判定框,
-## 由 Entity._release 放出去(飞行物 / 持续区域人物和怪物都会放, 召唤物只有人物放, 见 Player._release);
-## 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
+## 每一段到了时刻由 Entity._release 放出去一个东西, 实体自己身上不挂判定框: 近身判定(Kind.MELEE, 普攻 / 技能的普通判定段)
+## 是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走, 活 to - from 秒);
+## 飞行物(Kind.SHOT)/ 持续区域(Kind.FIELD)/ 召唤物(Kind.SUMMON)的字段见下面"放出去的东西"(飞行物 / 持续区域人物和怪物都会放,
+## 召唤物只有人物放, 见 Player._release); 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
 
 ## 伤害的属性: 无 / 火 / 冰 / 光 / 暗。顺序和 ItemDB.ELEMENTS 一致(配置里的写法是那边的 id)
 enum Element { NONE, FIRE, ICE, LIGHT, DARK }
@@ -60,8 +60,8 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var speed := 1.0
 
 # ---------------------------------------------------------------- 放出去的东西(技能的判定段 kind, 见 SkillDB)
-## 这一段是什么: 挂在实体身上的近身判定(普攻 / 技能的普通判定段), 还是放出去的一个东西。
-## 后面几种到了时刻 Entity 不开判定框, 交给 _release 放出去(Entity._release; 召唤物只有人物的技能有)
+## 这一段放出去的是什么: 不动的近身判定 Strike(普攻 / 技能的普通判定段), 飞行物, 持续区域, 还是召唤物。
+## 都到了时刻交给 _release 放出去(Entity._release; 召唤物只有人物的技能有)
 enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var kind := Kind.MELEE
 ## 飞行物(shot): 飞多快(像素 / 秒)、最多飞多远(像素)、打中了穿不穿透(不穿 = 第一次命中之后就没)

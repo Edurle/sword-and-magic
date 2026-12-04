@@ -8,6 +8,7 @@ extends Node
 ## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
 ## + 刷怪的进阶(权重 / 一个房间里的上限、精英房 = 固定几只精英 + 小怪、写坏的配置和放不下的刷怪表、大房间按单元分堆、远程怪的站位、HUD 上的怪物值)
 ## + 属性强化 / 抗性、异常状态(属强进伤害; 异常状态的发动几率 / 异常抗性 / 持续伤害 / 眩晕 / 冰冻 / 束缚, 状态图标; 配置、规则、界面)
+## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -1015,6 +1016,7 @@ func _run() -> void:
 	await _test_crit_accuracy()
 	print("=== skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips) ===")
 	await _test_objects_config()
+	await _test_strike()
 	await _test_projectile_field()
 	await _test_debuffs()
 	await _test_summons()
@@ -1615,7 +1617,7 @@ func _test_ailments() -> void:
 	# ---- 上上去的这一下手里的攻击作废; 受击硬直里的照旧走完硬直再被控住
 	dummy.ailments.clear()
 	_check(dummy.start_attack(AttackDef.make({"duration": 1.0})) and dummy.state == Entity.State.ATTACK and dummy.apply_ailment(stun, player) and dummy.state == Entity.State.IDLE
-		and dummy.attack_def == null and dummy.hitboxes.is_empty() and dummy.is_stunned(), "CONTROL: a control landing on a monster mid-swing cancels the swing")
+		and dummy.attack_def == null and _strikes_of(dummy).is_empty() and dummy.is_stunned(), "CONTROL: a control landing on a monster mid-swing cancels the swing")
 	dummy.ailments.clear()
 	dummy._on_ailments_changed()
 	player.ailments.clear()
@@ -2085,12 +2087,55 @@ func _test_bounds() -> void:
 	_check(absf((foot.x - b2.position.x) - right_gap) <= 1.0 and absf((b2.end.x - foot.x) - left_gap) <= 1.0,
 		"flip_h mirrors the bbox around the feet (before %.1f/%.1f, after %.1f/%.1f)" % [left_gap, right_gap, b2.end.x - foot.x, foot.x - b2.position.x])
 	_check(absf(b2.size.x - b.size.x) <= 1.0, "mirrored bbox keeps the same size")
-	# 攻击帧: 剑伸出去, 包围盒应该变宽
+	# 攻击帧: 剑伸出去, 画面自己的框变宽了, 包围盒也不变——出招那一刻冻住的是身体(近战的判定区是另外放出去的 Strike, 不算包围盒)
 	player.facing = 1
+	await _step(2)
+	var at_feet := func(r: Rect2) -> Rect2:   # 包围盒相对脚底(前冲会带着脚底往前走)
+		return Rect2(r.position - player.global_position, r.size)
+	var before: Rect2 = at_feet.call(player.bounds)
 	player.start_attack(player.basic_combo[0])
-	await _step(11)   # 进入剑伸出去的那一帧
-	var b3 := player.bounds
-	_check(b3.end.x - foot.x > right_gap + 15.0, "attack frame extends the bbox forward (%.1f -> %.1f)" % [right_gap, b3.end.x - foot.x])
+	var drift := 0.0
+	var live := before
+	for i in 14:   # 0.1 ~ 0.22 秒是第一段的判定窗口
+		await _step(1)
+		var now: Rect2 = at_feet.call(player.bounds)
+		for d in [now.position.x - before.position.x, now.end.x - before.end.x, now.position.y - before.position.y, now.end.y - before.end.y]:
+			drift = maxf(drift, absf(d))
+		live = at_feet.call(player.bounds_provider.get_world_rect())   # 画面自己的紧密框(没冻住的话包围盒会是它)
+	_check(player.state == Entity.State.ATTACK and live.end.x > before.end.x + 15.0 and drift <= 0.01,
+		"ATTACK: swinging does not change the bbox - it stays the body it was when the attack began, even while the sprite's own box reaches %.0f px further (moved %.1f px)" % [live.end.x - before.end.x, drift])
+	await _step(20)   # 0.42 秒的动作播完, 回到站立
+	player.anim.pause()
+	player.anim.frame = 1   # 站立的第 2 帧: 身子高 1 像素——站立 4 帧里有 2 帧和出招前那帧形状一样, 得停在一帧不一样的上量
+	await _step(1)
+	var after: Rect2 = at_feet.call(player.bounds)
+	var sprite_now: Rect2 = at_feet.call(player.bounds_provider.get_world_rect())
+	_check(player.state != Entity.State.ATTACK and sprite_now != before and after == sprite_now,
+		"ATTACK: once the attack is over the bbox follows the sprite again (idle frame 2: %s; still frozen would be %s)" % [sprite_now, before])
+
+	# 连击接下一段的时候转身: 冻住的那块跟着镜像, 不重新量(那时候画面已经是攻击动作了)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	var body_r: Rect2 = at_feet.call(player.bounds)
+	player.facing = -1
+	player.chain_attack(player.basic_combo[1])
+	await _step(1)
+	var body_l: Rect2 = at_feet.call(player.bounds)
+	_check(player.state == Entity.State.ATTACK and is_equal_approx(body_l.position.x, -body_r.end.x) and is_equal_approx(body_l.end.x, -body_r.position.x)
+		and body_l.size == body_r.size,
+		"ATTACK: turning around while chaining mirrors the frozen body with the player (%.1f..%.1f -> %.1f..%.1f from the feet)" % [body_r.position.x, body_r.end.x, body_l.position.x, body_l.end.x])
+	await _step(30)   # 第二段播完
+	player.facing = -1
+	await _step(2)
+	var left_before: Rect2 = at_feet.call(player.bounds)
+	player.start_attack(player.basic_combo[0])
+	var left_drift := 0.0
+	for i in 10:
+		await _step(1)
+		var now_l: Rect2 = at_feet.call(player.bounds)
+		left_drift = maxf(left_drift, maxf(absf(now_l.position.x - left_before.position.x), absf(now_l.end.x - left_before.end.x)))
+	_check(player.state == Entity.State.ATTACK and left_drift <= 0.01,
+		"ATTACK: attacking facing left the bbox stays put too (%.1f..%.1f from the feet; moved %.1f px)" % [left_before.position.x, left_before.end.x, left_drift])
 	await _drop(main)
 
 # ---------------------------------------------------------------- 地形卡位
@@ -5673,7 +5718,7 @@ func _test_skills_player() -> void:
 	var opened := false   # 整个施放动作里有没有出过判定框
 	for i in 40:
 		await _step(1)
-		opened = opened or not player.hitboxes.is_empty()
+		opened = opened or not _strikes_of(player).is_empty()
 	_check(not opened and player.state != Entity.State.ATTACK, "CAST: the cast motion ends by itself and never opens a hitbox")
 	# 狂暴: 要战吼 5 级; 加攻加攻速, 防御往下掉
 	for i in 4:
@@ -5717,13 +5762,13 @@ func _test_skills_player() -> void:
 	await _step(3)
 	var hp0 := slime.hp
 	var mp0: float = player.mp
-	_check(player.try_cast(1) and player.state == Entity.State.ATTACK and player._segments.size() == 1 and player.hitboxes.is_empty(), "CAST: Rising Slash starts the attack state with one hit segment (no hitbox yet)")
+	_check(player.try_cast(1) and player.state == Entity.State.ATTACK and player._segments.size() == 1 and player.battle.hazards.is_empty(), "CAST: Rising Slash starts the attack state with one hit segment (nothing released yet)")
 	await _step(14)   # 判定窗口(0.12 ~ 0.24 秒)里, 已经命中
 	var expected := roundi(38.0 * float(player.attack_power) / 100.0)
 	_check(slime.hp == hp0 - expected and slime.height > 0.0 and slime.vz > 0.0, "CAST: Rising Slash deals its %% of the attack power (%d) and launches the target" % expected)
 	_check(book.cooldown_left("rising_slash") > 3.0 and player.mp < mp0 - 9.0 and player.mp > mp0 - 11.0, "CAST: the cooldown runs and MP went down by the skill's cost (10, plus a little regen)")
 	await _step(60)
-	_check(slime.hp == hp0 - expected and player.hitboxes.is_empty(), "CAST: a one-segment skill hits a target once")
+	_check(slime.hp == hp0 - expected and player.battle.hazards.is_empty(), "CAST: a one-segment skill hits a target once")
 	slime.free()
 	# 多段: 三连斩 3 段各命中一次; 判定生效期间前冲
 	book.learn("triple_slash", 30)
@@ -5743,7 +5788,7 @@ func _test_skills_player() -> void:
 	var each := roundi(10.0 * ap / 100.0)
 	var last := roundi(16.0 * ap / 100.0)
 	_check(hits[0] == 3 and ogre.hp == hp0 - (each * 2 + last), "CAST: a multi-hit skill hits once per segment (%d + %d + %d)" % [each, each, last])
-	_check(player.global_position.x > x0 + 30.0 and player.state != Entity.State.ATTACK and player.hitboxes.is_empty(), "CAST: the skill's lunge carries the player forward while the hits are active; then the attack ends")
+	_check(player.global_position.x > x0 + 30.0 and player.state != Entity.State.ATTACK and player.battle.hazards.is_empty(), "CAST: the skill's lunge carries the player forward while the hits are active; then the attack ends")
 	# 技能伤害加成: 剑术大师要剑刃风暴 5 级 + 专注 5 级(它们又各有前置); 之后的升龙斩多打 2%
 	for i in 4:
 		book.learn("triple_slash", 30)
@@ -6024,9 +6069,11 @@ func _test_combo() -> void:
 	await _step(1)
 	Input.action_release("attack")
 	var chained := await _until(func() -> bool: return player._combo_step == 1, 60)
-	var opened := await _until(func() -> bool: return not player.hitboxes.is_empty(), 20)
+	var opened := await _until(func() -> bool: return not _strikes_of(player).is_empty(), 20)
 	Input.action_release("move_left")
-	_check(chained and opened and player.facing == -1 and player.hitboxes[0].world_rect().end.x <= player.global_position.x,
+	var turned: Strike = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	_check(chained and opened and player.facing == -1 and turned != null and turned.facing == -1
+		and turned.hitboxes[0].world_rect().end.x <= player.global_position.x,
 		"COMBO: holding a direction while chaining turns the player around - the next hit opens on that side (facing %d)" % player.facing)
 	await _step(60)
 
@@ -6515,7 +6562,7 @@ func _test_dash() -> void:
 	await _double_tap("move_right")
 	var x_start := player.global_position.x
 	await _tap("attack")
-	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack_dash" and player._dash_hit and player._combo_step == -1 and not player.is_dashing() and player.hitboxes.is_empty(),
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack_dash" and player._dash_hit and player._combo_step == -1 and not player.is_dashing() and player.battle.hazards.is_empty(),
 		"DASH ATTACK: the attack key while dashing is the dash attack - its own animation, outside the combo, and the dash is over")
 	var hit := await _until(func() -> bool: return ogre.hp < hp0, 20)
 	_check(hit and ogre.hp == hp0 - dmg, "DASH ATTACK: it deals its own damage (hp %d -> %d)" % [hp0, ogre.hp])
@@ -7129,7 +7176,7 @@ func _test_cancel_armor() -> void:
 	swing.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
 	_check(swing.hp == hp1 - dmg1 and swing.state == Entity.State.ATTACK and swing.attack_def != null and swing.hitstop == 0.0 and swing.knockback == Vector2.ZERO,
 		"ARMOR: a hit in the middle of its armored swing costs HP and nothing else")
-	var opened := await _until(func() -> bool: return not swing.hitboxes.is_empty(), 40)
+	var opened := await _until(func() -> bool: return not _strikes_of(swing).is_empty(), 40)
 	_check(opened and swing.state == Entity.State.ATTACK and float(swing._flash_mat.get_shader_parameter("glow")) > 0.1,
 		"ARMOR: ...the swing goes on, its hitbox opens on time, and the glow shows while it lasts")
 	await _step(50)   # 0.7 秒的动作播完
@@ -7449,7 +7496,7 @@ func _test_knockdown() -> void:
 	await _step(1)
 	player.start_attack(player.basic_combo[0])
 	var opening := await _until(func() -> bool: return slime.state == Entity.State.GET_UP, 20)
-	var open := await _until(func() -> bool: return not player.hitboxes.is_empty(), 20)
+	var open := await _until(func() -> bool: return not _strikes_of(player).is_empty(), 20)
 	var ghost := slime.take_hit(player, Hitbox.new(player, _lethal_def()))
 	var safe := ghost == 0 and slime.hp == hp0 and not slime.is_dead() and slime.is_invincible()
 	var over := await _until(func() -> bool: return slime.state == Entity.State.IDLE, 60)
@@ -7789,6 +7836,17 @@ func _test_objects_config() -> void:
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and WorldDB.errors.is_empty() and SkillDB.skill("flying_blade").air == SkillDef.AIR_HOVER,
 		"OBJECT VALIDATION: the real configs load again after the broken ones, Flying Blade back to hovering")
 
+## caster 现在放出去的近身判定(Strike), 按放出来的先后: 判定窗口开着的才算(实体自己身上不挂判定框, 见 Entity._release);
+## 作废掉了的当场撤掉判定框, 节点要到帧末才释放——那段时间里它还在登记表上, 但不算"放出去的"
+func _strikes_of(caster: Entity) -> Array[Strike]:
+	var found: Array[Strike] = []
+	if caster.battle == null:
+		return found
+	for h in caster.battle.hazards:
+		if h is Strike and h.caster == caster and not h.hitboxes.is_empty():
+			found.append(h)
+	return found
+
 ## 清场(放出去的东西那几组测试用): 技能留在场上的飞行物 / 区域、场上的怪当场删掉——不走 die(), 不掉东西、不给经验; 等一帧让它们从登记表里注销
 func _clear_field(main: Node2D) -> void:
 	var battle: BattleSpace = main.get_node("Battle")
@@ -7810,6 +7868,213 @@ func _cast_now(main: Node2D, def: AttackDef) -> bool:
 	var player := _player(main)
 	await _until(func() -> bool: return player.state != Entity.State.ATTACK and not player.is_disabled(), 90)
 	return player.start_attack(def)
+
+# ---------------------------------------------------------------- 近身判定: 静止的弹幕
+## 近身判定(普攻 / 技能 / 怪物的招的普通判定段): 判定窗口一到放出去一个不动的 Strike——挂在房间的 World 里, 判定框挂在它自己身上、攻击者还是施放者;
+## 放出去那一刻抄下施放者的脚底位置 / 朝向 / 离地高度, 之后人前冲 / 转身 / 换格 / 往下落它都留在原地, 格也是那一刻的那一格;
+## 窗口一到自己没(放它的人顿帧时它停着), 每个目标只结算一次; 打中了让施放者顿帧; 施放者的攻击作废 / 它离开场景树, 它当场没
+func _test_strike() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 416.0
+	await _clear_field(main)
+	player.crit_rate = 0.0   # 伤害要能逐点对上: 不出暴击
+	player.magic_crit_rate = 0.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(2)
+
+	# ---- 第一段普攻: 0.1 秒那一下放出一个 Strike, 站在人物当时的脚底上、朝着人物朝的方向, 判定框挂在它自己身上、攻击者还是人物;
+	# 人物往前冲了, 它留在原地
+	var first: AttackDef = player.basic_combo[0]
+	var x0 := player.global_position.x
+	var announced: Array = []   # attack_active 发出来的时候, 判定框挂在谁身上
+	player.attack_active.connect(func(_e: Entity, hb: Hitbox) -> void: announced.append(hb.carrier))
+	_check(player.start_attack(first) and _strikes_of(player).is_empty() and battle.hazards.is_empty(), "STRIKE: the swing starts with nothing out yet")
+	await _step(5)
+	_check(_strikes_of(player).is_empty(), "STRIKE: ...nothing comes out before the window opens (0.1 s)")
+	var opened := await _until(func() -> bool: return not _strikes_of(player).is_empty(), 3)
+	var s: Strike = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	var b := first.box
+	var rect := Rect2(x0 + b.position.x, lane - b.position.y - b.size.y, b.size.x, b.size.y)
+	_check(opened and s != null and s in battle.hazards and s.get_parent() == player.get_parent() and s.arena == _room(main).arena and s.caster == player
+		and s.facing == 1 and s.height == 0.0 and s.global_position == Vector2(x0, lane) and s.def == first and s.freezes_caster
+		and s.hitboxes.size() == 1 and s.hitboxes[0].attacker == player and s.hitboxes[0].carrier == s and announced.size() == 1 and announced[0] == s,
+		"STRIKE: when the window opens a strike appears where the player stands, facing their way, in the room's World, carrying the hitbox; its attacker is still the player")
+	_check(s != null and s.hitboxes[0].world_rect() == rect, "STRIKE: its box is the move's box, measured from where the player stood when it came out")
+	await _step(3)
+	_check(is_instance_valid(s) and player.global_position.x > x0 + 1.0 and s.global_position == Vector2(x0, lane) and s.hitboxes[0].world_rect() == rect,
+		"STRIKE: the player lunges forward (x %.0f -> %.0f), the strike stays where it was let out" % [x0, player.global_position.x])
+	var rest := 0
+	var box := [s]
+	while is_instance_valid(box[0]) and rest < 30:
+		await _step(1)
+		rest += 1
+	_check(rest >= 4 and rest <= 6 and _strikes_of(player).is_empty() and battle.hazards.is_empty(),
+		"STRIKE: it lives exactly its window (0.12 s) and is then gone by itself, unregistered (%d frames in all)" % (rest + 3))
+	await _step(20)
+
+	# ---- 打中: 站在判定区里的目标挨一下(伤害按人物算), 人物照旧顿帧; 同一个目标只吃一下
+	var slime := _spawn_monster(main, "slime", Vector2(x0 + 60.0, lane))
+	slime.max_hp = 5000
+	slime.hp = 5000
+	slime.crit_rate = 0.0
+	slime.magic_crit_rate = 0.0
+	var hp0 := slime.hp
+	var dealt0 := battle.hits_dealt
+	var dmg := _damage(player, slime, first)
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.start_attack(first)
+	var bit := await _until(func() -> bool: return slime.hp < hp0, 15)
+	_check(bit and slime.hp == hp0 - dmg and player.hitstop > 0.0 and player.state == Entity.State.ATTACK and battle.hits_dealt == dealt0 + 1,
+		"STRIKE: a target standing in the box is struck for the move's damage (%d); the player freezes for the hitstop, as with any melee hit" % dmg)
+	await _step(40)
+	_check(slime.hp == hp0 - dmg and battle.hits_dealt == dealt0 + 1 and _strikes_of(player).is_empty(), "STRIKE: ...and no more than once: the same box does not strike the same target twice")
+	slime.global_position = Vector2(1000.0, lane)
+
+	# ---- 格和朝向都是放出去那一刻的: 判定区放出来的时候前面没有目标; 人接着换了格、转了身, 它还在原来那一格、还朝原来那边——
+	# 这时摆进去的: 原来那一格里的挨打, 人换过去的那一格里的不挨打(哪怕个子高、够得着判定框)
+	var long := AttackDef.make({"duration": 1.0, "active_from": 0.1, "active_to": 0.5, "box": Rect2(4, 0, 120, 120), "damage": 10, "knockback": 0.0,
+		"hitstop": 0.0, "stun": 0.0, "lunge": 0.0})
+	var x_long := player.global_position.x
+	player.start_attack(long)
+	var out := await _until(func() -> bool: return not _strikes_of(player).is_empty(), 12)
+	var wall: Strike = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	var wall_rect: Rect2 = wall.hitboxes[0].world_rect() if wall != null else Rect2()
+	player.global_position = _at(main, Vector2(400.0, lane + 64.0))
+	player.facing = -1
+	var near := _spawn_monster(main, "slime", Vector2(460.0, lane))        # 判定区所在的那一格
+	var tall := _spawn_monster(main, "ogre", Vector2(460.0, lane + 64.0))  # 人物换到的那一格(隔两格): 个子高, 身子够进了判定框
+	for m in [near, tall]:
+		m.max_hp = 5000
+		m.hp = 5000
+	await _step(2)
+	_check(out and wall != null and wall.hitboxes[0].world_rect() == wall_rect and wall.global_position == Vector2(x_long, lane) and wall.facing == 1,
+		"STRIKE: after its owner moves two lanes down and turns around, the strike is still in the old lane, still facing the old way")
+	var struck := await _until(func() -> bool: return near.hp < 5000, 10)
+	_check(struck and near.hp == 5000 - _damage(player, near, long) and tall.hp == 5000,
+		"STRIKE: ...so it strikes what now stands in the lane (and the box) it was let out in, and not the tall monster in the lane its owner went to, though that one reaches into the box")
+	await _until_freed(wall, 60)
+	near.free()
+	tall.free()
+	await _step(70)   # 这一招播完
+
+	# ---- 攻击作废, 判定区当场没
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(2)
+	player.start_attack(long)
+	await _until(func() -> bool: return not _strikes_of(player).is_empty(), 12)
+	var live: Strike = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	player.take_hit(slime, Hitbox.new(slime, weak))
+	_check(live != null and live.hitboxes.is_empty() and live.is_queued_for_deletion() and _strikes_of(player).is_empty() and player.state == Entity.State.HURT,
+		"STRIKE: a hit that interrupts the swing takes the strike off the spot at once")
+	await _step(20)
+	player.start_attack(long)
+	await _until(func() -> bool: return not _strikes_of(player).is_empty(), 12)
+	live = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	player.chain_attack(long)
+	_check(live != null and live.hitboxes.is_empty() and _strikes_of(player).is_empty() and player.state == Entity.State.ATTACK,
+		"STRIKE: chaining into the next hit withdraws the old strike; nothing is out until the next window opens")
+	await _until(func() -> bool: return not _strikes_of(player).is_empty(), 12)
+	_check(_strikes_of(player).size() == 1 and not is_instance_valid(live), "STRIKE: ...and the next hit lets out a strike of its own (one is out at a time)")
+	live = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	_check(player.apply_ailment({"kind": "stun", "chance": 100.0, "time": 1.0}, slime) and live != null and live.hitboxes.is_empty() and player.state == Entity.State.IDLE,
+		"STRIKE: a control landing on the caster mid-swing cancels the swing, and its strike with it")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	await _step(2)
+
+	# ---- 放它的人在顿帧: 判定窗口是它动作时间上的一段, 跟着停
+	var heavy := AttackDef.make({"duration": 1.2, "active_from": 0.1, "active_to": 0.3, "box": Rect2(4, 0, 120, 120), "damage": 10, "knockback": 0.0,
+		"hitstop": 0.2, "stun": 0.0, "lunge": 0.0})
+	var block := _spawn_monster(main, "slime", Vector2(460.0, lane))
+	block.max_hp = 5000
+	block.hp = 5000
+	player.start_attack(heavy)
+	await _until(func() -> bool: return not _strikes_of(player).is_empty(), 12)
+	var held := 0
+	var froze := false
+	box = _strikes_of(player)   # 什么都没放出来的话(实现坏了)循环一次都不走: 下面是一项红, 不是脚本错误
+	while not box.is_empty() and is_instance_valid(box[0]) and held < 60:
+		await _step(1)
+		held += 1
+		froze = froze or player.hitstop > 0.0
+	_check(froze and held >= 22 and block.hp == 5000 - _damage(player, block, heavy),
+		"STRIKE: while its owner is frozen by the hitstop (0.2 s) the strike waits - it outlives its 0.2 s window by that much (%d frames), and still strikes once" % held)
+	block.free()
+	await _step(90)
+
+	# ---- 空中攻击: 判定区停在放出去那一刻的高度, 人物往下落它不跟
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(2)
+	player.jump()
+	await _step(24)   # 过了最高点, 正在往下掉
+	var h0 := player.height
+	player.start_attack(player.air_slash)
+	var aloft := await _until(func() -> bool: return not _strikes_of(player).is_empty(), 8)
+	var air: Strike = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
+	var air_rect: Rect2 = air.hitboxes[0].world_rect() if air != null else Rect2()
+	await _step(4)
+	_check(aloft and air != null and is_instance_valid(air) and player.height < h0 - 1.0 and air.height <= h0 + 0.5 and air.height >= player.height + 10.0
+		and air.hitboxes[0].world_rect() == air_rect and air_rect.end.y > lane - player.height,
+		"STRIKE: an air strike stays at the height it was let out at while the player falls on (strike %.0f px up, player %.0f -> %.0f)" % [air.height if air != null else -1.0, h0, player.height])
+	await _step(70)
+
+	# ---- 多段技能: 每一段各放一个, 站在放出它那一刻人物站的地方(段和段之间人物在前冲, 一个比一个靠前)
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(2)
+	var spots: Array = []   # [判定区的 x, 放出它那一刻人物的 x]
+	var on_active := func(_e: Entity, hb: Hitbox) -> void: spots.append([hb.carrier.global_position.x, player.global_position.x])
+	player.attack_active.connect(on_active)
+	var x_start := player.global_position.x
+	player.start_attack(SkillDB.attack(SkillDB.skill("triple_slash"), 1))
+	await _step(50)   # 0.5 秒的动作
+	player.attack_active.disconnect(on_active)
+	var apart := spots.size() == 3
+	for pair in spots:
+		apart = apart and pair[0] == pair[1]
+	_check(apart and spots[0][0] == x_start and spots[0][0] < spots[1][0] and spots[1][0] < spots[2][0] and player.global_position.x > spots[2][0]
+		and _strikes_of(player).is_empty() and battle.hazards.is_empty(),
+		"STRIKE: a three-hit skill lets out three strikes, each where the player stands at that moment - further and further forward as the lunge goes on (%s)" % str(spots))
+
+	# ---- 怪物的一招也是它: 打中人物让怪物顿帧; 怪出招时身体的包围盒不变; 怪死了 / 被拿掉, 它的判定区当场没
+	slime.global_position = Vector2(700.0, lane)
+	slime.facing = -1
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = _at(main, Vector2(670.0, lane))
+	await _step(2)
+	var slime_body := Rect2(slime.bounds.position - slime.global_position, slime.bounds.size)
+	var php0 := player.hp
+	var sdmg := _damage(slime, player, slime.attack)
+	_check(slime.start_attack(slime.attack) and _strikes_of(slime).is_empty(), "STRIKE: a monster's move starts with nothing out yet")
+	var stung := await _until(func() -> bool: return player.hp < php0, 20)
+	var stings := _strikes_of(slime)
+	_check(stung and player.hp == php0 - sdmg and stings.size() == 1 and stings[0].freezes_caster and stings[0].global_position == Vector2(700.0, lane) and slime.hitstop > 0.0,
+		"STRIKE: a monster's basic attack lets out a strike of its own at its feet; landing it freezes the monster (%d damage)" % sdmg)
+	await _step(4)
+	var slime_body_now := Rect2(slime.bounds.position - slime.global_position, slime.bounds.size)
+	_check(slime.state == Entity.State.ATTACK and slime_body_now == slime_body, "STRIKE: a monster's bbox does not change while it swings either (stays the body it had when the move began)")
+	await _step(50)
+	slime.hitstop = 0.0
+	slime.start_attack(slime.attack)
+	await _until(func() -> bool: return not _strikes_of(slime).is_empty(), 12)
+	var dying: Strike = _strikes_of(slime)[0] if not _strikes_of(slime).is_empty() else null
+	slime.die()
+	_check(dying != null and dying.hitboxes.is_empty() and _strikes_of(slime).is_empty(), "STRIKE: the moment the monster dies its strike is gone")
+	var second := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	second.start_attack(second.attack)
+	await _until(func() -> bool: return not _strikes_of(second).is_empty(), 12)
+	var taken: Strike = _strikes_of(second)[0] if not _strikes_of(second).is_empty() else null
+	second.get_parent().remove_child(second)
+	_check(taken != null and taken.hitboxes.is_empty() and _strikes_of(second).is_empty(), "STRIKE: a caster taken out of the tree takes its strike with it")
+	second.free()
+	await _drop(main)
 
 # ---------------------------------------------------------------- 飞行物 / 持续区域
 ## 飞行物: 到了时刻从人物身上飞出去, 判定挂在它自己身上而攻击者还是人物(伤害 / 命中按人物算), 每个目标只吃一下, 默认穿透,
@@ -7842,7 +8107,7 @@ func _test_projectile_field() -> void:
 	var mp0: float = player.mp
 	_check(player.try_cast(0) and player.state == Entity.State.ATTACK and battle.hazards.is_empty(), "SHOT: casting Flying Blade starts its cast motion; nothing is in the air yet")
 	await _step(7)
-	_check(battle.hazards.is_empty() and player.hitboxes.is_empty(), "SHOT: before the release moment (0.14 s) there is nothing in the air and no hitbox on the player")
+	_check(battle.hazards.is_empty(), "SHOT: before the release moment (0.14 s) there is nothing in the air and no hitbox anywhere")
 	var released := await _until(func() -> bool: return not battle.hazards.is_empty(), 8)
 	var shot: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
 	_check(released and shot != null and shot is Projectile and shot.get_parent() == player.get_parent() and shot.caster == player and shot.facing == 1 and shot.height == 0.0
@@ -8577,13 +8842,13 @@ func _test_monster_moves() -> void:
 	var second: AttackDef = blade.attack.segments[0]
 	var both_hits := _damage(blade, player, first) + _damage(blade, player, second)
 	var hp0 := player.hp
-	_check(blade.start_attack(blade.attack) and blade.hitboxes.is_empty() and blade.state == Entity.State.ATTACK,
+	_check(blade.start_attack(blade.attack) and _strikes_of(blade).is_empty() and blade.state == Entity.State.ATTACK,
 		"MULTI-HIT: the two-hit basic attack starts like any move; nothing is active before the first window")
 	var landed := await _until(func() -> bool: return hits[0] >= 2, 90)
 	_check(landed and hits[0] == 2 and player.hp == hp0 - both_hits and attackers == [blade, blade],
 		"MULTI-HIT: the player in front of it is struck twice by one move, 5 and then 7 (%d in all)" % both_hits)
 	await _step(30)
-	_check(hits[0] == 2 and blade.hitboxes.is_empty() and blade.state != Entity.State.ATTACK, "MULTI-HIT: ...and that is the whole move: nothing further comes out of it")
+	_check(hits[0] == 2 and _strikes_of(blade).is_empty() and blade.state != Entity.State.ATTACK, "MULTI-HIT: ...and that is the whole move: nothing further comes out of it")
 
 	# 出哪一招: 同格时在"间隔过了、冷却好了、距离合适"的招里按权重抽(战争领主: 普攻 0 ~ 125, 旋风斩 0 ~ 150 权重 2, 震地 0 ~ 220, 投石 200 ~ 640)
 	await _clear_field(main)

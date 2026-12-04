@@ -1,6 +1,6 @@
 extends Node2D
 ## 调试绘制(F1 开关):
-##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定)   红色矩形 = 生效中的攻击判定框(技能放出来的飞行物 / 持续区域的也算)   黄色粗框(套在包围盒外面) = 霸体
+##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定; 出招中冻在出招那一刻)   红色矩形 = 生效中的攻击判定框(近身判定 / 飞行物 / 持续区域, 都在放出去的东西身上)   黄色粗框(套在包围盒外面) = 霸体
 ##   白色粗框(套在包围盒外面) = 无敌(起身期间, 打不到)
 ##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
@@ -63,12 +63,8 @@ func _draw() -> void:
 		var bar := Rect2(e.bounds.get_center().x - bw * 0.5, e.bounds.position.y - 10.0, bw, 4.0)
 		draw_rect(bar, Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(bar.position, Vector2(bw * clampf(float(e.hp) / e.max_hp, 0.0, 1.0), bar.size.y)), Color(0.3, 0.95, 0.4) if e.team == Entity.Team.PLAYER else Color(1.0, 0.5, 0.3))
-		# 攻击判定框
-		for hb in e.hitboxes:
-			var hit_rect := hb.world_rect()
-			draw_rect(hit_rect, Color(HITBOX_COLOR, 0.28), true)
-			draw_rect(hit_rect, HITBOX_COLOR, false, 2.0)
-	# 技能放出来的东西(飞行物 / 持续区域): 判定框同上; 持续区域的椭圆再描一圈
+	# 攻击判定框(都在放出去的东西身上, 见下面 hazards 那一圈)
+	# 技能放出去的东西(近身判定的 Strike / 飞行物 / 持续区域): 红色矩形 = 判定框; 持续区域的椭圆再描一圈
 	for h in battle.hazards:
 		for hb in h.hitboxes:
 			var hit_rect := hb.world_rect()

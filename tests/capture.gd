@@ -19,6 +19,8 @@ extends Node
 ## 17i 是暴击(数字更大更橙、上面一行 CRITICAL), 17j 是 Miss(剑扫过回避率拉满的幻影史莱姆却落空, 调试绘制里有灰色的叉; 状态面板记着 Missed 1),
 ## 17k 是人物的回避(史莱姆咬了个空, 绿色的 Miss, dodged 1),
 ## 17l 是冲刺(双击并按住方向键: 冲刺的循环动画, 状态面板写着 dashing), 17m 是跑攻(冲刺中按 J: 往前一记斩), 17n 是前冲跳跃(冲刺中按空格, 人还在空中),
+## 17o ~ 17t 是近身判定 = 放出去的一个不动的判定区(Strike): 人物的普攻打在食人魔身上(清版 / 开着调试绘制: 青色的包围盒是出招那一刻冻住的身体, 剑伸到框外, 红色 = 判定区)、
+## 跑攻时判定区留在起手的地方(人冲到了它前头)、食人魔的普攻(清版 / 调试绘制: 它的包围盒不跟着狼牙棒变)、空中攻击(判定区停在放出来那一刻的高度, 人在往下落),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
 ## 24e ~ 24j 是商店(南街的商人旁边按 X 开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
@@ -47,7 +49,8 @@ extends Node
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
-## / 11g / 11h / 11i / 15e / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e / 54b / 54c / 54d / 54e
+## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
+## / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -954,6 +957,9 @@ func _run() -> void:
 	await _step(70)
 	await _drop(main)
 
+	# 17o ~ 17t. 近身判定 = 放出去的一个不动的判定区(Strike), 出招中身体的包围盒不变
+	await _capture_strike()
+
 	# 18. 跳跃躲开低位攻击: 包围盒随精灵升高, 史莱姆的咬击打空
 	main = await _spawn_single()
 	player = _game(main).player
@@ -1651,6 +1657,96 @@ func _run() -> void:
 	get_tree().quit(0)
 
 ## 40b ~ 40f. 技能放出去的东西(单房间布局): 飞行物 / 持续区域和它留下的减益 / 召唤物 / 空中技能, 最后一张开着调试绘制
+## 17o ~ 17t. 近身判定(普攻 / 技能 / 怪物的招的普通判定段)= 放出去的一个不动的判定区(Strike, 静止的弹幕): 判定窗口一到, 在施放者脚边出现一块
+## 按技能特效颜色画的判定区, 活到窗口结束, 期间不跟着人走(前冲 / 下落都不跟); 出招中身体的包围盒冻在出招那一刻, 挥出去的武器不算。
+## 单房间布局
+func _capture_strike() -> void:
+	var lane := 416.0
+	# 17o. 人物的第一段普攻打在食人魔身上: 判定区画在人物脚前(不开调试绘制; 挥砍的弧光照旧)
+	var main := await _spawn_single()
+	var player := _game(main).player
+	main.get_node("Battle").debug_draw = false
+	_spawn_monster_at(main, "ogre", Vector2(470, lane), 2000)
+	player.global_position = Vector2(400, lane)
+	player.facing = 1
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(11)   # 判定区放出来、已经命中, 人物在顿帧里
+	await _shot("17o_strike")
+	await _step(40)
+	await _drop(main)
+
+	# 17p. 同一个镜头开着调试绘制: 青色的包围盒是出招那一刻冻住的身体(剑伸到框外去了), 红色 = 判定区
+	main = await _spawn_single()
+	player = _game(main).player
+	_spawn_monster_at(main, "ogre", Vector2(470, lane), 2000)
+	player.global_position = Vector2(400, lane)
+	player.facing = 1
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(15)   # 命中之后的顿帧里判定区还在; 剑抡到身前, 伸出了包围盒
+	await _shot("17p_strike_debug")
+	await _step(40)
+	await _drop(main)
+
+	# 17q. 跑攻(前冲 420 px/s): 判定区留在起手的地方, 人已经冲到它前头(开着调试绘制)
+	main = await _spawn_single()
+	player = _game(main).player
+	_spawn_monster_at(main, "ogre", Vector2(540, lane), 2000)
+	player.global_position = Vector2(400, lane)
+	player.facing = 1
+	await _step(4)
+	await _double_tap("move_right")
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(8)
+	Input.action_release("move_right")
+	await _shot("17q_strike_dash_debug")
+	await _step(70)
+	await _drop(main)
+
+	# 17r / 17s. 怪物(食人魔)的普攻也是它: 判定区画在它脚前(17r 清版); 17s 开着调试绘制: 绿色的包围盒是出招那一刻冻住的, 狼牙棒抡到了框外
+	for debug in [false, true]:
+		main = await _spawn_single()
+		player = _game(main).player
+		main.get_node("Battle").debug_draw = debug
+		player.max_hp = 5000
+		player.hp = 5000
+		var ogre := _spawn_monster_at(main, "ogre", Vector2(600, lane), 2000)
+		player.global_position = Vector2(520, lane)
+		player.facing = 1
+		await _step(4)
+		ogre.facing = -1
+		ogre.start_attack(ogre.attack)
+		await _step(20)   # 0.26 秒判定区放出来、打中人物, 怪物在顿帧里
+		await _shot("17s_strike_monster_debug" if debug else "17r_strike_monster")
+		await _step(60)
+		await _drop(main)
+
+	# 17t. 空中攻击: 判定区停在放出来那一刻的高度, 人往下落(开着调试绘制; 站在靠前的格子上, 跳起来也不被上面两块面板挡住)
+	main = await _spawn_single()
+	player = _game(main).player
+	player.global_position = Vector2(400, 560)
+	player.facing = 1
+	await _step(4)
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(21)   # 过了最高点
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(6)
+	await _shot("17t_strike_air_debug")
+	await _step(70)
+	await _drop(main)
+
 func _capture_objects() -> void:
 	# 40b. 飞行物(飞刃): 刀已经离手、拖着尾迹飞到半路, 前面一排怪; Q 格子在冷却
 	var main := await _spawn_single()

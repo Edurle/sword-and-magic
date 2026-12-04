@@ -1,8 +1,8 @@
 class_name SpriteBoundsProvider
 extends BoundsProvider
 ## Sprite2D / AnimatedSprite2D 的包围盒计算。
-## 默认取"非透明像素的紧密包围盒"(每个纹理帧只计算一次并缓存),
-## 所以挥剑时剑伸出去, 碰撞体会跟着变宽; 跳跃、受击等姿势也各自有对应的包围盒。
+## 默认取"非透明像素的紧密包围盒"(每个纹理帧只计算一次并缓存), 跳跃、受击等姿势也各自有对应的包围盒。
+## 攻击状态里 Entity 不问它: 包围盒冻在出招那一刻的身体(Entity._freeze_body), 所以挥剑时剑伸出去、碰撞体不会跟着变宽
 
 enum Mode { ALPHA_TIGHT, FRAME_RECT }
 

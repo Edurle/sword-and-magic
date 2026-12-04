@@ -6,7 +6,7 @@ extends Entity
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
 ## 和目标同格时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
 ## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就往后退(见 _tick_behavior)。
-## 技能的判定段可以是近身判定 / 飞行物 / 持续区域(kind), 后两种到了时刻由 Entity._release 放出去, 和人物的同一套规则。
+## 技能的判定段可以是近身判定 / 飞行物 / 持续区域(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则。
 ##
 ## 一种怪物是什么样(名字、数值、普攻、技能、掉落表、经验)在怪物表里(data/monsters.json, 见 MonsterDB)。
 ## 生成怪物用 MonsterDB.spawn(id): 实例化画面用的场景, 再用 apply_def 把表里的数据套上来;

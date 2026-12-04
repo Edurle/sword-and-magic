@@ -68,7 +68,7 @@ extends RefCounted
 ##             kind 决定是哪一种(见下面), 不写是 melee。下面几段的 from 都是从动作开始算的秒数
 ##             melee / shot / field 共有: damage(value, 100 攻击力的百分比), knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值),
 ##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff / ailment(可选, 见下面)
-##   melee(不写 kind): 近身判定, 挂在人物身上。to = 判定关掉的时刻(秒, > from, <= cast.duration);
+##   melee(不写 kind): 近身判定, 到了 from 放出去一个不动的判定区(Strike, 静止的弹幕)。to = 它没了的时刻(秒, > from, <= cast.duration);
 ##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底
 ##   shot:    飞行物(投射物, DNF 的子弹 / 剑气那种): from 那一刻飞出去, 朝人物的朝向直线飞(格 = 起飞时人物的那一格),
 ##            伤害 / 命中 / 暴击 / 等级压制都按施放者算(见 Projectile)

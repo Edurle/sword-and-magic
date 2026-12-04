@@ -3,17 +3,20 @@ extends Node2D
 ## 人物 / 怪物的基类。
 ##
 ##  - 节点原点 = 脚底落点(地面平面上的位置), 纵深分格按这里的 y 计算
-##  - Visual 子节点向上偏移 height 来表现跳跃; 碰撞体(包围盒)始终跟随实际显示的精灵,
+##  - Visual 子节点向上偏移 height 来表现跳跃; 碰撞体(包围盒)跟着实际显示的精灵(出招中冻在出招那一刻, 见下一条),
 ##    所以跳起来后低处的攻击会打空, 而所处分格保持不变
-##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于攻击判定, 碰撞逻辑不关心具体来源
+##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于受击判定, 碰撞逻辑不关心具体来源。
+##    出招中(攻击状态)包围盒不变: 冻在出招那一刻的身体, 攻击动作里挥出去的武器不算身体(见 _freeze_body / _update_bounds)——
+##    攻击的判定区是另外放出去的一个东西, 不是包围盒的一部分
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起(见 hit_chance / crit_chance; 掷骰在 BattleSpace)
-##   - 一次攻击的好几段里, 挂在身上的是近身判定(AttackDef.Kind.MELEE); 飞行物 / 持续区域 / 召唤物那种到了时刻由 _release 放出去
-##     (飞行物 / 持续区域人物和怪物都会放, 召唤物只有人物放)
+##   - 一次攻击的好几段里, 每一段有判定窗口的到了时刻由 _release 放出去一个东西(人物和怪物都会放): 近身判定(AttackDef.Kind.MELEE,
+##     普攻 / 技能的普通判定段)是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走);
+##     飞行物 / 持续区域 / 召唤物是另外几种。实体自己身上不挂判定框
 ##   - 空中技能(和 DNF 一样, 配置里的 air): hover 的动作期间停在空中, land 的动作一开始就快速下落(见 start_attack / _tick_vertical)
 ##   - 减益(和 DNF 的减速 / 减防类技能一样): 打中了挂一段时间, 时间在这里往下走; 属性减成怎么并进能力由人物 / 怪物自己决定
 ##     (Player / Monster 的 _on_debuffs_changed)
@@ -106,10 +109,14 @@ var bounds := Rect2()                ## 世界坐标包围盒 = 碰撞体
 ## 计算 bounds 时脚底所在的位置。包围盒相对脚底的偏移 = bounds - _bounds_feet,
 ## 瞬移(换房间 / 复活 / 重生)之后这个偏移依然正确, 不会拿旧位置的包围盒去卡位
 var _bounds_feet := Vector2.ZERO
-var hitboxes: Array[Hitbox] = []     ## 当前生效的攻击判定框
 ## 这次攻击的全部判定段, 按时间排好(多段技能有好几段; 普通攻击 / 怪物只有一段); _next_segment = 轮到第几段
 var _segments: Array[AttackDef] = []
 var _next_segment := 0
+## 这一段的近身判定窗口开着(from ~ to): 判定生效期间的前冲只在这时有(空中没有)
+var _lunging := false
+## 出招那一刻冻住的身体(包围盒相对脚底的形状, 存成朝右的样子)和它是不是还冻着: 只在攻击状态里用(见 _freeze_body)
+var _body := Rect2()
+var _body_frozen := false
 var hitstop := 0.0                   ## 顿帧剩余时间
 ## 状态还剩多久(秒): HURT = 硬直, DOWN = 躺着, GET_UP = 起身的动作
 var hurt_timer := 0.0
@@ -133,7 +140,6 @@ var attack_time := 0.0
 ## true 时忽略行为输入(切换房间的过程中由 Dungeon 设置)
 var input_locked := false
 
-var _active_hitbox: Hitbox = null
 var _flash := 0.0
 var _flash_mat: ShaderMaterial
 ## 霸体的黄光亮了多久了(秒); 0 = 现在没有亮着
@@ -169,7 +175,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if battle != null and is_instance_valid(battle):
 		battle.unregister_entity(self)
-		# 它放出去的飞行物 / 持续区域跟着没了: 判定按攻击者算(Hitbox.attacker), 这个实体一释放就没法结算了。
+		# 它放出去的近身判定 / 飞行物 / 持续区域跟着没了: 判定按攻击者算(Hitbox.attacker), 这个实体一释放就没法结算了。
 		# 换房间时它们本来就在旧房间里, 一起没了; 怪死了 1.3 秒后释放, 它留下的区域 / 还在飞的飞行物到那时候为止
 		for h in battle.hazards:
 			if h.caster == self:
@@ -275,6 +281,10 @@ func _set_state_if_changed(new_state: State) -> void:
 		_enter_state(new_state)
 
 func _enter_state(new_state: State) -> void:
+	if new_state == State.ATTACK:
+		_freeze_body()
+	else:
+		_body_frozen = false   # 出招完了: 包围盒照旧跟着画面走
 	state = new_state
 	# 攻击动作按它自己的速度播(AttackDef.speed: 人物的动作是按攻速 / 施放速度压缩过的时间轴), 其它动作都是原速
 	anim.speed_scale = attack_def.speed if state == State.ATTACK and attack_def != null else 1.0
@@ -329,7 +339,6 @@ func start_attack(def: AttackDef) -> bool:
 		return false
 	attack_def = def
 	attack_time = 0.0
-	_active_hitbox = null
 	_segments.clear()
 	_segments.append(def)
 	for seg in def.segments:
@@ -342,16 +351,22 @@ func start_attack(def: AttackDef) -> bool:
 	attack_started.emit(self, def)
 	return true
 
+## 作废现在的攻击: 还没放出去的判定段不要了, 已经放出去的近身判定当场没(飞行物 / 持续区域留着: 放出去就不归这一招管了)。
+## 不换状态, 调用它的人自己拨状态(受击 / 倒地 / 死亡 / 重生)或者接着打下一段(chain_attack)
 func cancel_attack() -> void:
-	hitboxes.clear()
-	_active_hitbox = null
+	if battle != null and is_instance_valid(battle):
+		for h in battle.hazards:
+			if h is Strike and h.caster == self:
+				h.vanish()
 	attack_def = null
 	_segments.clear()
 	_next_segment = 0
 	_hover = false
+	_lunging = false
 
 ## 强制取消: 现在的攻击立刻作废(判定框、还没生效的判定段都不要了), 同一帧接着打 def。
-## 连击里接下一段、普攻里强制接技能都走这里: start_attack 在攻击状态里不放行, 所以先把状态拨回站立
+## 连击里接下一段、普攻里强制接技能都走这里: start_attack 在攻击状态里不放行, 所以先把状态拨回站立。
+## 中间不经过别的状态(_enter_state): 身上冻住的那块包围盒(见 _freeze_body)留给下一段, 不重新量
 func chain_attack(def: AttackDef) -> void:
 	cancel_attack()
 	# start_attack 只在站着 / 跑动 / 跳跃的时候放行; 它马上就把状态换成攻击, 中间不会画出站立的那一帧
@@ -363,36 +378,38 @@ func chain_attack(def: AttackDef) -> void:
 
 func _tick_attack(delta: float) -> void:
 	attack_time += delta
-	if _active_hitbox != null and attack_time >= attack_def.active_to:
-		hitboxes.erase(_active_hitbox)
-		_active_hitbox = null
-	# 下一段轮到了(单段攻击只有一段)。近身判定是一个新的判定框: 多段技能对同一个目标每一段各命中一次;
-	# 判定窗口是空的(to <= from)就只播动作, 不出判定框。飞行物 / 持续区域 / 召唤物不挂在身上: 交给 _release 放出去
-	if _active_hitbox == null and _next_segment < _segments.size() and attack_time >= _segments[_next_segment].active_from:
+	if _lunging and attack_time >= attack_def.active_to:
+		_lunging = false
+	# 下一段轮到了(单段攻击只有一段; 上一段的近身判定窗口关了才轮得到)。飞行物 / 持续区域 / 召唤物到了时刻交给 _release 放出去;
+	# 近身判定窗口是空的(to <= from)就只播动作, 不然放出去一个不动的 Strike——多段技能对同一个目标每一段各命中一次
+	if not _lunging and _next_segment < _segments.size() and attack_time >= _segments[_next_segment].active_from:
 		attack_def = _segments[_next_segment]
 		_next_segment += 1
 		if attack_def.kind != AttackDef.Kind.MELEE:
 			_release(attack_def)
 		elif attack_def.active_to > attack_def.active_from:
-			_active_hitbox = Hitbox.new(self, attack_def)
-			hitboxes.append(_active_hitbox)
-			attack_active.emit(self, _active_hitbox)
+			_release(attack_def)
+			_lunging = true
 	if not is_airborne():
-		velocity = Vector2(attack_def.lunge * facing, 0.0) if _active_hitbox != null else Vector2.ZERO
+		velocity = Vector2(attack_def.lunge * facing, 0.0) if _lunging else Vector2.ZERO
 	if attack_time >= attack_def.duration:
 		attack_def = null
 		_hover = false
+		_lunging = false
 		_enter_state(State.JUMP if is_airborne() else State.IDLE)
 
-## 攻击的一段是放出去的东西(飞行物 / 持续区域 / 召唤物, AttackDef.kind 不是 MELEE): 到了时刻在这里放。
-## 人物和怪物共用: 飞行物挂在所在的 World 里, 持续区域挂在那块场地(Arena)下面——换房间都跟着旧房间一起没了;
-## 攻击者是放它的这个实体, 伤害 / 命中 / 暴击按它算, 打中了不让它顿帧(见 Hazard)。
-## 召唤物只有人物会放(替人物打的, 见 Player._release)。这个实体离开场景树时, 它放出去的飞行物 / 区域跟着没了(见 _exit_tree)
+## 攻击的一段到了时刻, 在这里放出去(人物和怪物共用)。近身判定 / 飞行物挂在所在的 World 里(和实体一起按纵深排序),
+## 持续区域挂在那块场地(Arena)下面——换房间都跟着旧房间一起没了; 攻击者是放它的这个实体, 伤害 / 命中 / 暴击按它算。
+## 近身判定(Strike)打中了让它顿帧, 别的不让(见 Hazard)。
+## 召唤物只有人物会放(替人物打的, 见 Player._release)。这个实体离开场景树时, 它放出去的东西跟着没了(见 _exit_tree)
 func _release(seg: AttackDef) -> void:
 	var world := get_parent()
 	if world == null:
 		return
 	match seg.kind:
+		AttackDef.Kind.MELEE:
+			var strike := Strike.open(world, arena, self, seg)
+			attack_active.emit(self, strike.hitboxes[0])
 		AttackDef.Kind.SHOT:
 			Projectile.launch(world, arena, self, seg)
 		AttackDef.Kind.FIELD:
@@ -894,11 +911,26 @@ func _clamp_y(x: float, y: float) -> float:
 func _update_bounds() -> void:
 	if bounds_provider != null:
 		bounds = bounds_provider.get_world_rect()
+		# 出招中(见 _freeze_body): 包围盒是出招那一刻冻住的身体, 跟着脚底走、人转身就镜像。攻击动作里挥出去的武器不算身体:
+		# 受击框、头顶的血条、贴墙能站多近都不因为出招变
+		if _body_frozen:
+			var offset := _body.position if facing > 0 else Vector2(-_body.end.x, _body.position.y)
+			bounds = Rect2(global_position + offset, _body.size)
 		# 倒地: 躺着的身体又矮又宽。包围盒的高度不比倒下之前矮(宽度还是按躺着的身体): 站着能打到的, 躺着也打得到。
 		# 起身是无敌的, 不用管
 		if state == State.DOWN and _down_height > 0.0:
 			bounds = bounds.merge(Rect2(bounds.position.x, global_position.y - _down_height, bounds.size.x, _down_height))
 	_bounds_feet = global_position
+
+## 进攻击状态的时候把身体冻住: 记下这一刻的包围盒相对脚底的形状, 整招里包围盒都是它(见 _update_bounds)。
+## 存成朝右的样子, 用的时候按朝向镜像。接在上一段后面的(连击接下一段 / 强制取消, 见 chain_attack)身上冻着的还是上一段的, 沿用:
+## 那一刻画面已经是攻击动作了, 量的不是身体
+func _freeze_body() -> void:
+	if _body_frozen:
+		return
+	var local := Rect2(bounds.position - _bounds_feet, bounds.size)
+	_body = local if facing > 0 else Rect2(-local.end.x, local.position.y, local.size.x, local.size.y)
+	_body_frozen = true
 
 ## 包围盒左边缘到脚底的水平距离(身体向前伸出去的部分算在 facing 那一侧)
 func _bbox_left_gap() -> float:
