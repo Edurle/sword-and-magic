@@ -185,6 +185,9 @@
 			"cost": 600,
 			"hp_bars": 3,
 			"armor": true,
+			"res": { "fire": 30, "light": -20 },
+			"ailment_resist": 50,
+			"immune": ["freeze", "stun", "burn"],
 			"move_speed": 80,
 			"footprint": [55, 25],
 			"attack": {
@@ -239,6 +242,250 @@
 			"tint": "#ffd27a",
 			"drop_table": "ogre_boss",
 			"exp": 220
+		},
+		{
+			"id": "ember_slime",
+			"name": "Ember Slime",
+			"scene": "res://scenes/slime.tscn",
+			"hp": 44,
+			"cost": 35,
+			"move_speed": 105,
+			"res": {
+				"fire": 50,
+				"ice": -25
+			},
+			"footprint": [
+				28,
+				12
+			],
+			"attack": {
+				"element": "fire",
+				"duration": 0.36,
+				"active_from": 0.1,
+				"active_to": 0.24,
+				"box": [
+					2,
+					0,
+					46,
+					26
+				],
+				"damage": 6,
+				"knockback": 160,
+				"hitstop": 0.05,
+				"stun": 0.25,
+				"lunge": 90,
+				"ailment": {
+					"kind": "burn",
+					"chance": 100,
+					"time": 3,
+					"damage": 4
+				},
+				"fx": {
+					"color": "#ff9a3d"
+				}
+			},
+			"skills": [
+				{
+					"name": "Ember Bolt",
+					"element": "fire",
+					"duration": 0.45,
+					"cooldown": 3,
+					"range": [
+						120,
+						460
+					],
+					"fx": {
+						"color": "#ff9a3d",
+						"size": 0.9
+					},
+					"hits": [
+						{
+							"kind": "shot",
+							"from": 0.18,
+							"box": [
+								0,
+								8,
+								26,
+								40
+							],
+							"damage": 5,
+							"knockback": 100,
+							"hitstop": 0.0,
+							"stun": 0.2,
+							"pierce": false,
+							"speed": 380,
+							"range": 500,
+							"ailment": {
+								"kind": "burn",
+								"chance": 100,
+								"time": 3,
+								"damage": 4
+							}
+						}
+					]
+				},
+				{
+					"name": "Blazing Bump",
+					"element": "fire",
+					"duration": 0.5,
+					"cooldown": 6,
+					"range": [
+						0,
+						150
+					],
+					"lunge": 220,
+					"hits": [
+						{
+							"from": 0.16,
+							"to": 0.28,
+							"box": [
+								2,
+								0,
+								52,
+								30
+							],
+							"damage": 7,
+							"knockback": 200,
+							"hitstop": 0.05,
+							"stun": 0.3,
+							"ailment": {
+								"kind": "stun",
+								"chance": 100,
+								"time": 1.2
+							}
+						}
+					]
+				}
+			],
+			"attack_range": 66,
+			"aggro_range": 420,
+			"attack_cooldown": 1.2,
+			"tint": "#ffb070",
+			"drop_table": "slime",
+			"exp": 8
+		},
+		{
+			"id": "frost_slime",
+			"name": "Frost Slime",
+			"scene": "res://scenes/slime.tscn",
+			"hp": 40,
+			"cost": 40,
+			"move_speed": 95,
+			"res": {
+				"ice": 60
+			},
+			"ailment_resist": 30,
+			"immune": [
+				"freeze"
+			],
+			"footprint": [
+				28,
+				12
+			],
+			"attack": {
+				"element": "ice",
+				"duration": 0.36,
+				"active_from": 0.1,
+				"active_to": 0.24,
+				"box": [
+					2,
+					0,
+					46,
+					26
+				],
+				"damage": 5,
+				"knockback": 140,
+				"hitstop": 0.05,
+				"stun": 0.25,
+				"lunge": 90,
+				"ailment": {
+					"kind": "freeze",
+					"chance": 20,
+					"time": 1.5
+				},
+				"fx": {
+					"color": "#8ee6ff"
+				}
+			},
+			"skills": [
+				{
+					"name": "Freezing Bolt",
+					"element": "ice",
+					"duration": 0.5,
+					"cooldown": 4,
+					"range": [
+						0,
+						320
+					],
+					"fx": {
+						"color": "#8ee6ff",
+						"size": 0.9
+					},
+					"hits": [
+						{
+							"kind": "shot",
+							"from": 0.2,
+							"box": [
+								0,
+								8,
+								26,
+								40
+							],
+							"damage": 4,
+							"knockback": 60,
+							"hitstop": 0.0,
+							"stun": 0.2,
+							"pierce": false,
+							"speed": 320,
+							"range": 380,
+							"ailment": {
+								"kind": "freeze",
+								"chance": 100,
+								"time": 1.5
+							}
+						}
+					]
+				},
+				{
+					"name": "Ice Bind",
+					"element": "ice",
+					"duration": 0.6,
+					"cooldown": 7,
+					"range": [
+						0,
+						140
+					],
+					"fx": {
+						"color": "#8ee6ff"
+					},
+					"hits": [
+						{
+							"kind": "field",
+							"from": 0.25,
+							"time": 0.1,
+							"radius": [
+								90,
+								36
+							],
+							"damage": 3,
+							"knockback": 0,
+							"hitstop": 0.0,
+							"stun": 0.2,
+							"ailment": {
+								"kind": "root",
+								"chance": 100,
+								"time": 2.5
+							}
+						}
+					]
+				}
+			],
+			"attack_range": 66,
+			"aggro_range": 440,
+			"attack_cooldown": 1.3,
+			"tint": "#bfe9ff",
+			"drop_table": "slime",
+			"exp": 9
 		}
 	]
 }

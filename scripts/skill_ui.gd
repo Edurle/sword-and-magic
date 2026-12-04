@@ -155,6 +155,7 @@ func _process(delta: float) -> void:
 		if view.look == SkillSlot.Look.READY and view.can_plus:
 			view.pulse = _time
 	_buff_strip.buffs = player.buffs()
+	_buff_strip.statuses = player.statuses()
 	_buff_strip.queue_redraw()
 	if _status_time > 0.0:
 		_status_time -= delta
@@ -356,6 +357,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
+		# 属性(配置里的 element): 带属性的技能在最后一步按属强放大, 写一行属性的名字(用属性的颜色)
+		if def.element != AttackDef.Element.NONE:
+			_row(I18n.t("Element"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
 		if def.type != SkillDef.Type.PASSIVE:
 			if def.mp.at(now) > 0.0:
 				_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
@@ -576,7 +580,10 @@ func _build_confirm() -> void:
 
 
 ## 增益图标的一排: 每个增益一个小图标, 下面一条剩余时间的条, 右下角写着还剩几秒
+## 增益后面接着画身上的减益和异常状态(Entity.statuses): 同样大小的状态图标(StatusIcons: 这一种状态的颜色、名字的第一个字), 右下角也写着还剩几秒
 class BuffStrip extends Control:
+	## 身上的减益 / 异常状态(Entity.statuses), 画在增益的后面
+	var statuses: Array = []
 	var buffs: Dictionary = {}
 
 	func _draw() -> void:
@@ -594,4 +601,10 @@ class BuffStrip extends Control:
 			var text := "%d" % ceili(float(b["left"]))
 			draw_string_outline(font, Vector2(x, w - 4.0), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, 4, Color(0, 0, 0, 0.9))
 			draw_string(font, Vector2(x, w - 4.0), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, UiKit.TEXT)
+			x += w + 4.0
+		for s in statuses:
+			StatusIcons.draw(self, Rect2(x, 0.0, w, w), s)
+			var left := "%d" % ceili(float(s["left"]))
+			draw_string_outline(font, Vector2(x, w - 4.0), left, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, Vector2(x, w - 4.0), left, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, UiKit.TEXT)
 			x += w + 4.0

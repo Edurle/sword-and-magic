@@ -189,3 +189,30 @@ Usable in the air,空中可施放
 falls as usual while casting,施放期间照常下落
 hangs in the air while casting,施放期间悬停在空中
 drops to the ground while casting,施放期间迅速落地
+Fire,火
+Ice,冰
+Light,光
+Dark,暗
+Fire Strengthening,火属性强化
+Ice Strengthening,冰属性强化
+Light Strengthening,光属性强化
+Dark Strengthening,暗属性强化
+Fire Resistance,火属性抗性
+Ice Resistance,冰属性抗性
+Light Resistance,光属性抗性
+Dark Resistance,暗属性抗性
+Status Ailment Resistance,异常状态抗性
+Element,属性
+Strengthening,强化
+Resistance,抗性
+(stunned),(眩晕)
+(frozen),(冰冻)
+(rooted),(束缚)
+Bleed,出血
+Poison,中毒
+Burn,灼烧
+Shock,感电
+Stun,眩晕
+Freeze,冰冻
+Root,束缚
+%d%% / s,%d%% / 秒

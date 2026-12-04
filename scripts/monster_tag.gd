@@ -9,6 +9,8 @@ extends Node2D
 ## 名字: 过 I18n.t(怪物表的 name 是原文)。普通怪按和人物的等级差上色(name_color), 精英绿名, Boss 橙名
 ## 生命条: 怪物表的 hp_bars 分几层就画几层, 一层一种颜色(LAYER_COLORS), 上面几层先掉(见 Monster.hp_row_fill)。
 ## 精英 / Boss 的条更大; 它们在 HUD 上另外还有一条大血条(hud.gd)
+## 状态: 身上挂着异常状态 / 减益的时候(Entity.statuses), 生命条下面一排状态图标(StatusIcons),
+##   鼠标停在怪身上时把名字和还剩几秒写在图标下面。身上有状态的普通怪也一直显示
 ## 每帧重画, 所以换了语言之后画的就是新名字
 
 ## 普通怪被打中之后显示多久(秒)
@@ -23,6 +25,10 @@ const BAR_WIDTH := {Monster.Rank.NORMAL: 64.0, Monster.Rank.ELITE: 104.0, Monste
 const BAR_HEIGHT := {Monster.Rank.NORMAL: 4.0, Monster.Rank.ELITE: 6.0, Monster.Rank.BOSS: 8.0}
 const ROW_STEP := 3.0
 const TEXT_SIZE := {Monster.Rank.NORMAL: 12, Monster.Rank.ELITE: 13, Monster.Rank.BOSS: 14}
+## 生命条下面的状态图标多大 / 图标之间隔多远 / 离生命条多远
+const CHIP := 12.0
+const CHIP_GAP := 2.0
+const CHIP_TOP := 3.0
 
 ## 名字按和人物的等级差上色(和 DNF 一样): 怪物比人物高 RED_ABOVE 级及以上是红名, 高 YELLOW_ABOVE 级及以上是黄名,
 ## 等级相近是白名; 比人物低到经验开始打折了(CharacterDB.exp_factor < 1)是灰名
@@ -53,7 +59,7 @@ func _process(delta: float) -> void:
 	var m := get_parent() as Monster
 	if m == null:
 		return
-	var shown := not m.is_dead() and (m.rank != Monster.Rank.NORMAL or _linger > 0.0 or hovered(m, m.get_global_mouse_position()))
+	var shown := not m.is_dead() and (m.rank != Monster.Rank.NORMAL or _linger > 0.0 or hovered(m, m.get_global_mouse_position()) or not m.statuses().is_empty())
 	visible = shown
 	# 跟着包围盒的顶边走(被打飞时跟着精灵一起升高); 位置取整, 条的边不糊
 	global_position = (Vector2(m.bounds.get_center().x, m.bounds.position.y) - Vector2(0.0, MARGIN)).round()
@@ -70,6 +76,16 @@ func text() -> String:
 		return ""
 	return "Lv.%d  %s" % [m.level, I18n.t(m.display_name)]
 
+## 身上的状态写成一列字(已翻译, 画的时候现拼): "灼烧 2  ·  被缠住 1"(名字 + 还剩几秒, 向上取整)。没有状态的是空串
+func status_text() -> String:
+	var m := get_parent() as Monster
+	if m == null or m.def == null:
+		return ""
+	var names: PackedStringArray = []
+	for s in m.statuses():
+		names.append("%s %d" % [I18n.t(str(s["name"])), ceili(float(s["left"]))])
+	return "  ·  ".join(names)
+
 func _draw() -> void:
 	var m := get_parent() as Monster
 	if m == null or m.def == null:
@@ -83,6 +99,22 @@ func _draw() -> void:
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color_of(m))
 	var bw: float = BAR_WIDTH[m.rank]
 	draw_hp_bar(self, Rect2(-bw * 0.5, 0.0, bw, bar_height(m.rank, m.hp_bars())), m, 1.0)
+	# 状态图标: 一排摆在生命条下面(整体居中); 鼠标停在怪身上时下面再写名字和还剩几秒
+	var statuses := m.statuses()
+	if statuses.is_empty():
+		return
+	var total_w := float(statuses.size()) * CHIP + float(statuses.size() - 1) * CHIP_GAP
+	var x := -total_w * 0.5
+	var y := bar_height(m.rank, m.hp_bars()) + CHIP_TOP
+	for s in statuses:
+		StatusIcons.draw(self, Rect2(x, y, CHIP, CHIP), s)
+		x += CHIP + CHIP_GAP
+	if not hovered(m, m.get_global_mouse_position()):
+		return
+	var names := status_text()
+	var nw := font.get_string_size(names, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	draw_string_outline(font, Vector2(-nw * 0.5, y + CHIP + 13.0), names, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.9))
+	draw_string(font, Vector2(-nw * 0.5, y + CHIP + 13.0), names, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, WHITE)
 
 ## 头顶的条多高: 身份定底数, 生命每多一层加 ROW_STEP
 static func bar_height(rank: int, bars: int) -> float:

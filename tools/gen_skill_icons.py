@@ -236,6 +236,27 @@ def phantom_double(c):
     c.circle((25.0, 11.0), 1.4, WHITE, outline=False)
 
 
+# ---------------------------------------------------------------- 属性攻击 / 异常状态
+def flame_slash(c):
+    # 一道斜着的斩击, 刃上卷着三簇火苗(火属性, 打中了会灼烧)
+    c.line((6.0, 34.0), (34.0, 6.0), 4.2, STEEL)
+    c.line((9.0, 34.5), (34.5, 9.0), 1.6, WHITE, ow=0.6)
+    for cx, base, h, s in ((13.0, 27.0, 10.0, 0.8), (21.0, 19.0, 13.0, 1.0), (28.0, 12.0, 9.0, 0.7)):
+        c.poly([(cx - 4.5 * s, base), (cx - 5.5 * s, base - h * 0.45), (cx - 2.0 * s, base - h * 0.35), (cx, base - h),
+                (cx + 2.5 * s, base - h * 0.4), (cx + 5.0 * s, base - h * 0.5), (cx + 4.5 * s, base)], RED)
+        c.poly([(cx - 2.0 * s, base), (cx - 1.5 * s, base - h * 0.35), (cx + 0.5 * s, base - h * 0.65),
+                (cx + 2.0 * s, base - h * 0.3), (cx + 2.5 * s, base)], YELLOW, outline=False)
+
+
+def frost_sting(c):
+    # 一枚斜着的冰锥, 尖朝右上, 旁边两颗小冰晶(冰属性, 打中了会冰冻)
+    c.poly([(36.0, 4.0), (26.0, 8.0), (10.0, 22.0), (18.0, 30.0), (32.0, 14.0)], CYAN)
+    c.poly([(36.0, 4.0), (22.0, 13.0), (20.0, 20.0)], WHITE)
+    c.line((13.0, 25.0), (7.0, 31.0), 2.6, DEEP_BLUE)
+    for cx, cy in ((8.0, 12.0), (31.0, 29.0)):
+        c.poly(star(c, 3.6, 1.5, (cx, cy), n=6), WHITE)
+
+
 # 图标名 -> 画法(和 data/skills.json 里的技能 id 一致)
 ICONS = {
 	# 第一行: 1 级的根技能
@@ -264,6 +285,9 @@ ICONS = {
     "flying_blade": flying_blade,
     "searing_ground": searing_ground,
     "phantom_double": phantom_double,
+	# 属性攻击 / 异常状态
+    "flame_slash": flame_slash,
+    "frost_sting": frost_sting,
 }
 
 

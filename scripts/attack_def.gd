@@ -12,6 +12,9 @@ extends Resource
 ## 由 Entity._release 放出去(飞行物 / 持续区域人物和怪物都会放, 召唤物只有人物放, 见 Player._release);
 ## 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
 
+## 伤害的属性: 无 / 火 / 冰 / 光 / 暗。顺序和 ItemDB.ELEMENTS 一致(配置里的写法是那边的 id)
+enum Element { NONE, FIRE, ICE, LIGHT, DARK }
+
 @export var anim := "attack"
 ## 整个攻击动作的时长(秒)
 @export var duration := 0.4
@@ -26,6 +29,9 @@ extends Resource
 @export var damage := 10
 ## 这一段是不是魔法伤害: 伤害按攻击者的魔法攻击力放大, 目标按魔法防御力减免(见 Hitbox.damage / Entity.damage_taken)
 @export var magic := false
+## 这一段的伤害是什么属性(和 DNF 的火 / 冰 / 光 / 暗一样, 配置里技能 / 怪物的一招的 element): 攻方的属强、目标的属抗按它算,
+## 伤害的最后一步再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken)。无属性的攻击(普攻 / 没写 element 的)不吃属强
+@export var element := Element.NONE
 @export var knockback := 240.0
 ## > 0 时把目标击飞到空中
 @export var launch := 0.0
@@ -75,11 +81,23 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var summon_hp := 1.0
 ## 打中了再给目标上的减益(几级的技能就是几级的值): {"name", "time", "stats": {键: 数值}}; 空的 = 这一段没有减益
 @export var debuff: Dictionary = {}
+## 打中了再掷发动几率、上了就挂在目标身上的异常状态(几级的技能就是几级的值): {"kind", "chance"(百分数), "time"(秒), "damage"(每秒掉攻击力的百分之几, 持续伤害才有),
+## "level"(异常等级, 不写 = 施放者当时的等级)}; 空的 = 这一段没有异常状态(见 SkillDB.ailment / MonsterDB / Entity.apply_ailment)
+@export var ailment: Dictionary = {}
 ## 空中技能(配置里的 air): 在空中放的时候动作期间停在空中(hover, 滞空) / 很快落地(land)
 @export var hover := false
 @export var land := false
 ## 在空中放 land 的动作时往下落的速度(像素 / 秒)
 const LAND_SPEED := 1500.0
+
+## 配置里写的属性(ItemDB.ELEMENTS 的 id: fire / ice / light / dark) -> Element; 不认识的是 NONE
+static func element_of(id: String) -> Element:
+	var i := ItemDB.element_index(id)
+	return (i + 1) as Element if i >= 0 else Element.NONE
+
+## 这个属性的 id(ItemDB.ELEMENTS 里的一个); 无属性的是 ""
+static func element_id(e: Element) -> String:
+	return "" if e == Element.NONE else str(ItemDB.ELEMENTS[e - 1])
 
 ## 被挑飞(launch > 0)、又没写 down 的一下: 目标落地之后倒地这么久(秒)。被挑飞的总要落地躺一会儿(和 DNF 一样)
 const DEFAULT_DOWN := 0.8
@@ -105,8 +123,12 @@ func copy_all() -> AttackDef:
 		first.segments.append((seg as AttackDef).duplicate())
 	return first
 
-## 这一段和后面几段的伤害都乘 k(四舍五入): 地牢按等级 / 难度加强怪物用(Room._scale_monster)
+## 这一段和后面几段的伤害都乘 k(四舍五入): 地牢按等级 / 难度加强怪物用(Room._scale_monster)。
+## 段上持续伤害的每秒百分之几也乘 k(百分数不取整, 取整会把小数值抹成 0)
 func scale_damage(k: float) -> void:
 	damage = roundi(damage * k)
+	if not ailment.is_empty() and ailment.has("damage"):
+		ailment = ailment.duplicate()
+		ailment["damage"] = float(ailment["damage"]) * k
 	for seg in segments:
-		(seg as AttackDef).damage = roundi((seg as AttackDef).damage * k)
+		(seg as AttackDef).scale_damage(k)

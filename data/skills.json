@@ -344,6 +344,7 @@
 			"mp": 24,
 			"cooldown": 10.0,
 			"cast": { "anim": "attack_3", "duration": 0.5 },
+			"element": "fire",
 			"hits": [
 				{
 					"kind": "field", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [100, 40], "reach": 120,
@@ -370,6 +371,46 @@
 				{ "kind": "summon", "from": 0.2, "monster": "shadow_clone", "time": [12, 2], "max": 2, "hp": [1, 0.1] }
 			],
 			"fx": { "color": "#9fd8ff", "size": 1.3 }
+		},
+		{
+			"id": "flame_slash",
+			"name": "Flame Slash",
+			"type": "attack",
+			"desc": "A burning cut. Fire Strengthening makes it hit harder, and half the time the wound keeps burning for a while.",
+			"max_rank": 10,
+			"req_level": 1,
+			"req_sp": 20,
+			"requires": [],
+			"pos": [0, 4],
+			"mp": 12,
+			"cooldown": 5.0,
+			"cast": { "anim": "attack_2", "duration": 0.45 },
+			"element": "fire",
+			"hits": [
+				{ "from": 0.16, "to": 0.26, "box": [2, 0, 82, 72], "damage": [60, 10], "knockback": 200, "hitstop": 0.05, "stun": 0.3,
+					"ailment": { "kind": "burn", "chance": 50, "time": [3, 0.3], "damage": [6, 1] } }
+			],
+			"fx": { "color": "#ff9a3d", "size": 1.2 }
+		},
+		{
+			"id": "frost_sting",
+			"name": "Frost Sting",
+			"type": "attack",
+			"desc": "A thrust of ice. The higher the rank, the better the chance to freeze the target solid for a moment.",
+			"max_rank": 10,
+			"req_level": 1,
+			"req_sp": 20,
+			"requires": [],
+			"pos": [4, 4],
+			"mp": 14,
+			"cooldown": 8.0,
+			"cast": { "anim": "attack", "duration": 0.4 },
+			"element": "ice",
+			"hits": [
+				{ "from": 0.12, "to": 0.2, "box": [2, 0, 88, 50], "damage": [45, 8], "knockback": 60, "hitstop": 0.04, "stun": 0.2,
+					"ailment": { "kind": "freeze", "chance": [40, 3], "time": [1.5, 0.2] } }
+			],
+			"fx": { "color": "#8ee6ff", "size": 1.1 }
 		}
 		]
 	}

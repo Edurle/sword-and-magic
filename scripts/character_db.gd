@@ -25,6 +25,11 @@ extends RefCounted
 ##                          accuracy.gap: 等级压制(和 DNF 一样, 越级打怪容易 Miss): {"free": 怪物高出这么多级以内不扣命中,
 ##                                "per_level": 再每高一级扣几点命中(%), "max": 最多扣几点}
 ##                                只算在人物打怪上; 命中率的整个算法见 Entity.hit_chance
+##                          element: 属性强化 / 属性抗性的规则(和 DNF 的属强 / 属抗一样): {"divisor": (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%;
+##                                220 = 22 点 10%}。带属性的攻击减完防御、乘完暴击之后再乘 (1 + 差值 / divisor), 见 Entity.damage_taken
+##                          ailment: 异常状态的规则(和 DNF 一样, 见 AilmentDB): {"immune": 异常抗性到了它就免疫(> 0),
+##                                "level_chance": 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(>= 0),
+##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -66,6 +71,13 @@ const DERIVED := {
 const DEFAULT_DIVISOR := 250.0
 ## 暴击伤害的基数的兜底值(%): 配置里缺了 / 写坏了用它。150 = 暴击是普通伤害的 1.5 倍
 const DEFAULT_CRIT_DAMAGE := 150.0
+## 属强的除数的兜底值: 配置里缺了 / 写坏了用它。220 = 22 点属强 10%
+const DEFAULT_ELEMENT_DIVISOR := 220.0
+## 异常状态的几条规则的兜底值: 配置里缺了 / 写坏了用它们(和 DNF 一样: 200 抗性免疫、每级 2%、高 50 级免疫、控制时间每级 1%)
+const DEFAULT_AILMENT_IMMUNE := 200.0
+const DEFAULT_AILMENT_CHANCE := 2.0
+const DEFAULT_AILMENT_GAP := 50
+const DEFAULT_AILMENT_TIME := 1.0
 const PATH := "res://data/character.json"
 ## 特殊能力条靠什么涨(配置里 special.gain 的键)
 const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second"]
@@ -95,6 +107,13 @@ static var _crit_damage := DEFAULT_CRIT_DAMAGE
 static var _supp_free := 0
 static var _supp_per_level := 0.0
 static var _supp_max := 0.0
+## (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%
+static var _element_divisor := DEFAULT_ELEMENT_DIVISOR
+## 异常状态: 抗性到了它就免疫 / 异常等级每差一级, 发动几率差几个百分点 / 目标比异常等级高出这么多级就免疫 / 控制类的持续时间每差一级差几个百分点
+static var _ailment_immune := DEFAULT_AILMENT_IMMUNE
+static var _ailment_chance := DEFAULT_AILMENT_CHANCE
+static var _ailment_gap := DEFAULT_AILMENT_GAP
+static var _ailment_time := DEFAULT_AILMENT_TIME
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -139,6 +158,11 @@ static func _reset() -> void:
 	_supp_free = 0
 	_supp_per_level = 0.0
 	_supp_max = 0.0
+	_element_divisor = DEFAULT_ELEMENT_DIVISOR
+	_ailment_immune = DEFAULT_AILMENT_IMMUNE
+	_ailment_chance = DEFAULT_AILMENT_CHANCE
+	_ailment_gap = DEFAULT_AILMENT_GAP
+	_ailment_time = DEFAULT_AILMENT_TIME
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -256,8 +280,8 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制。整个不写 = 基础暴击 0、暴击伤害 150%、不压制;
-## 里面的值写坏了换成能用的(不压制 / 基数 150%)
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
+## 属强 22 点 10%、异常状态用 DNF 的默认值; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -265,12 +289,17 @@ static func _parse_combat(v) -> void:
 	_supp_free = 0
 	_supp_per_level = 0.0
 	_supp_max = 0.0
+	_element_divisor = DEFAULT_ELEMENT_DIVISOR
+	_ailment_immune = DEFAULT_AILMENT_IMMUNE
+	_ailment_chance = DEFAULT_AILMENT_CHANCE
+	_ailment_gap = DEFAULT_AILMENT_GAP
+	_ailment_time = DEFAULT_AILMENT_TIME
 	if v == null:
 		return
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -286,6 +315,21 @@ static func _parse_combat(v) -> void:
 	_supp_free = _whole(gap.get("free", 0), "combat.accuracy.gap.free", 0, 0)
 	_supp_per_level = _number(gap.get("per_level", 0.0), "combat.accuracy.gap.per_level", 0.0, 0.0)
 	_supp_max = _number(gap.get("max", 0.0), "combat.accuracy.gap.max", 0.0, 0.0)
+	var element := _block(v, "element")
+	_check_keys(element, ["divisor"], "combat.element")
+	_element_divisor = _number(element.get("divisor", DEFAULT_ELEMENT_DIVISOR), "combat.element.divisor", -INF, DEFAULT_ELEMENT_DIVISOR)
+	if _element_divisor <= 0.0:
+		_fail("combat.element.divisor 要 > 0(属强 - 属抗每多少点伤害 ±100%%, 220 = 22 点 10%%): '%s'" % str(element.get("divisor")))
+		_element_divisor = DEFAULT_ELEMENT_DIVISOR
+	var ailment := _block(v, "ailment")
+	_check_keys(ailment, ["immune", "level_chance", "immune_gap", "level_time"], "combat.ailment")
+	_ailment_immune = _number(ailment.get("immune", DEFAULT_AILMENT_IMMUNE), "combat.ailment.immune", -INF, DEFAULT_AILMENT_IMMUNE)
+	if _ailment_immune <= 0.0:
+		_fail("combat.ailment.immune 要 > 0(异常抗性到了它就免疫): '%s'" % str(ailment.get("immune")))
+		_ailment_immune = DEFAULT_AILMENT_IMMUNE
+	_ailment_chance = _number(ailment.get("level_chance", DEFAULT_AILMENT_CHANCE), "combat.ailment.level_chance", 0.0, DEFAULT_AILMENT_CHANCE)
+	_ailment_gap = _whole(ailment.get("immune_gap", DEFAULT_AILMENT_GAP), "combat.ailment.immune_gap", 1, DEFAULT_AILMENT_GAP)
+	_ailment_time = _number(ailment.get("level_time", DEFAULT_AILMENT_TIME), "combat.ailment.level_time", 0.0, DEFAULT_AILMENT_TIME)
 
 ## special 那一块(可选)。不是一个对象时当作没有特殊能力; 里面的值写坏了换成能用的(上限换成 100, 颜色换成白色)
 static func _parse_special(v) -> Special:
@@ -415,3 +459,34 @@ static func hit_suppression(gap: int) -> float:
 	if gap <= _supp_free:
 		return 0.0
 	return minf(float(gap - _supp_free) * _supp_per_level, _supp_max)
+
+
+# ---------------------------------------------------------------- 属性强化 / 异常状态
+## (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%: 220 = 22 点 10%
+static func element_divisor() -> float:
+	ensure_loaded()
+	return _element_divisor
+
+## 带属性的攻击的伤害倍率: (攻方这一种属性的属强 - 目标这一种属性的属抗)每 divisor 点 ±100%(DNF 的 22 点属强 10%)
+static func element_scale(power: float, resist: float) -> float:
+	return 1.0 + (power - resist) / element_divisor()
+
+## 异常抗性到了它就免疫(和 DNF 一样是 200)
+static func ailment_immune_resist() -> float:
+	ensure_loaded()
+	return _ailment_immune
+
+## 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(DNF 是 2)
+static func ailment_chance_per_level() -> float:
+	ensure_loaded()
+	return _ailment_chance
+
+## 目标比异常等级高出这么多级及以上就免疫(DNF 是 50)
+static func ailment_immune_gap() -> int:
+	ensure_loaded()
+	return _ailment_gap
+
+## 控制类的持续时间每差一级 ±几个百分点(DNF 是 1)
+static func ailment_time_per_level() -> float:
+	ensure_loaded()
+	return _ailment_time

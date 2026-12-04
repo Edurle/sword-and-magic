@@ -8,6 +8,8 @@ extends Node
 ##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起
 ##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 暴击再乘暴击伤害(Hitbox.damage / Entity.damage_taken)
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied
+##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
+##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中)
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
 ##   持续区域不看格: 脚底在它的椭圆里的目标都算(Hitbox.area)。
@@ -24,6 +26,10 @@ signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
 signal hit_missed(attacker: Entity, target: Entity, hitbox: Hitbox)
 ## 减益落在目标身上了(打中了之后): debuff = {"name", "time", "stats"}(见 SkillDB.debuff), source = 谁上的
 signal debuff_applied(target: Entity, debuff: Dictionary, source: Entity)
+## 异常状态落在目标身上了(打中了、发动几率掷过了之后): kind = 哪一种(data/ailments.json 的 id), source = 谁上的
+signal ailment_applied(target: Entity, kind: String, source: Entity)
+## 持续伤害掉了一跳(见 Entity._dot_tick): damage = 这一跳掉了多少 HP。不算"打中": 没有 hit_landed / hit_taken
+signal ailment_ticked(target: Entity, kind: String, source: Entity, damage: int)
 ## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
 signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
 
@@ -161,6 +167,9 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了)
 			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker):
 				debuff_applied.emit(target, hitbox.def.debuff, attacker)
+			# 打中了, 判定段上带着异常状态的: 掷发动几率, 上了就挂在目标身上(目标被这一下打死了 / 是起身无敌的不上; 霸体、浮空 / 倒地的不上控制)
+			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker):
+				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人
 		if hitbox.once and boxes.has(hitbox):

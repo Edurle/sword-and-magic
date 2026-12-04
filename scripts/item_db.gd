@@ -28,6 +28,9 @@ extends RefCounted
 ## 再按配置里的公式换算成攻防和 HP MAX / MP MAX。算法见 Player._refresh_stats
 ## crit / mcrit 是暴击率的加成(物理 / 魔法分开), crit_dmg 加在暴击伤害的基数上(配置的 150%);
 ## hit 加在自己的命中率上, evasion 是回避率; cast_speed 是施放速度(跟 "speed": "cast" 的技能, 见 SkillDB)
+## el_fire / el_ice / el_light / el_dark 是属性强化(火 / 冰 / 光 / 暗, DNF 的属强): 自己打出去的那一种属性的攻击按它放大;
+## res_fire / res_ice / res_light / res_dark 是属性抗性: 挨的那一种属性的攻击按它减免(见 Entity.damage_taken);
+## ailment_resist 是异常状态抗性(别人给自己上异常状态的几率、持续伤害每一跳的伤害按它减免, 见 AilmentDB.chance)
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"matk": {"name": "Magic Attack", "kind": "int"},
@@ -49,7 +52,23 @@ const STAT_INFO := {
 	"crit_dmg": {"name": "Critical Damage", "kind": "pct"},
 	"hit": {"name": "Hit Rate", "kind": "pct"},
 	"evasion": {"name": "Evasion Rate", "kind": "pct"},
+	"el_fire": {"name": "Fire Strengthening", "kind": "int"},
+	"el_ice": {"name": "Ice Strengthening", "kind": "int"},
+	"el_light": {"name": "Light Strengthening", "kind": "int"},
+	"el_dark": {"name": "Dark Strengthening", "kind": "int"},
+	"res_fire": {"name": "Fire Resistance", "kind": "int"},
+	"res_ice": {"name": "Ice Resistance", "kind": "int"},
+	"res_light": {"name": "Light Resistance", "kind": "int"},
+	"res_dark": {"name": "Dark Resistance", "kind": "int"},
+	"ailment_resist": {"name": "Status Ailment Resistance", "kind": "int"},
 }
+## 属性(DNF 的火 / 冰 / 光 / 暗)的 id, 顺序和 AttackDef.Element 一致(FIRE 是第 0 个):
+## 配置里技能 / 怪物的招的 element、属性键 el_<id>(属强)/ res_<id>(属抗)、怪物表的 res 都用它
+const ELEMENTS := ["fire", "ice", "light", "dark"]
+## 属性的名字(英文原文, 翻译键; 和 ELEMENTS 一一对应): 技能提示框、人物属性窗口
+const ELEMENT_NAMES := ["Fire", "Ice", "Light", "Dark"]
+## 属性的颜色(和 ELEMENTS 一一对应): 技能提示框里属性那一行、人物属性窗口里属性的名字
+const ELEMENT_COLORS := [Color("ff7a4a"), Color("6ad0ff"), Color("ffe066"), Color("c08cff")]
 ## 稀有度的档位(排在前面的低), 机制上用到的两个门槛(和 DNF 一样):
 ## 稀有及以上捡起来 / 丢弃时要提示, 史诗及以上的掉落物在地上有光柱
 const RANK_RARE := 2
@@ -366,6 +385,18 @@ static func starter() -> Dictionary:
 static func stat_name(key: String) -> String:
 	ensure_loaded()
 	return I18n.t(STAT_INFO[key]["name"])
+
+## 属性 id(ELEMENTS 里的一个)是第几种(0 ~ 3); 不认识的是 -1
+static func element_index(id: String) -> int:
+	return ELEMENTS.find(id)
+
+## 第 e 种属性(0 ~ 3)的名字, 已翻译
+static func element_name(e: int) -> String:
+	return I18n.t(ELEMENT_NAMES[e])
+
+## 第 e 种属性(0 ~ 3)的属强 / 属抗在 stats(属性的键 -> 数值)里一共多少点
+static func element_stat(stats: Dictionary, e: int, resist := false) -> float:
+	return float(stats.get(("res_" if resist else "el_") + str(ELEMENTS[e]), 0.0))
 
 ## 道具类型的显示名(已翻译): 装备 / 消耗品 / 材料
 static func type_name(def: ItemDef) -> String:

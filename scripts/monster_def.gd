@@ -38,6 +38,12 @@ var magic_defense := 0.0
 ## 一直霸体(配置里的 armor): 被打中不掉动作、不硬直、不击退、不击飞, 照样掉血(见 Entity.has_super_armor)。
 ## 只在出招的时候霸体写在 attack 里(AttackDef.super_armor)
 var super_armor := false
+## 属性抗性(怪物表的 res: {属性 id: 点数}): 挨的这一种属性的攻击按它减免(见 Entity.damage_taken)。减抗的减益加在这上面(Monster._refresh_stats)
+var res: Dictionary = {}
+## 异常状态抗性(怪物表的 ailment_resist, 不写 0; 到了 200 = 免疫): 别人给自己上异常状态的几率、身上持续伤害每一跳的伤害按它减免(见 AilmentDB.chance)
+var ailment_resist := 0.0
+## 对这几种异常状态绝对免疫(怪物表的 immune: data/ailments.json 里的 id)
+var immune: PackedStringArray = []
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
 var footprint := Vector2(24, 12)
 ## 普攻; null = 这种怪没有普攻(只靠技能打架, 见 skills)

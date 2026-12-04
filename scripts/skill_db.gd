@@ -60,11 +60,14 @@ extends RefCounted
 ##              地面上那是跑攻(和 DNF 一样), 这条指令永远放不出来
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
+##   element    可选, 这个技能的伤害是什么属性(和 DNF 的属性攻击一样): fire(火)/ ice(冰)/ light(光)/ dark(暗), 不写 = 无属性。
+##              整个技能的每一段都是这个属性(召唤物拿自己的攻击打, 不算): 伤害的最后一步乘 (1 + (攻方属强 - 目标属抗) / 220),
+##              属强 / 属抗是属性键 el_fire ... / res_fire ...(ItemDB.STAT_INFO, 规则见 CharacterDB 的 combat.element)。写错了报错并按无属性算
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
 ##   hits     判定段, 至少一段, 时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西",
 ##             kind 决定是哪一种(见下面), 不写是 melee。下面几段的 from 都是从动作开始算的秒数
 ##             melee / shot / field 共有: damage(value, 100 攻击力的百分比), knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值),
-##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff(可选, 见下面)
+##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff / ailment(可选, 见下面)
 ##   melee(不写 kind): 近身判定, 挂在人物身上。to = 判定关掉的时刻(秒, > from, <= cast.duration);
 ##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底
 ##   shot:    飞行物(投射物, DNF 的子弹 / 剑气那种): from 那一刻飞出去, 朝人物的朝向直线飞(格 = 起飞时人物的那一格),
@@ -92,6 +95,14 @@ extends RefCounted
 ##            name   英文名(翻译键): 落在目标身上时头顶飘一下, 提示框里也写。同名的减益算一种: 再上一次重新计时, 不叠加
 ##            time   持续几秒(value, 每一级都要 > 0)
 ##            stats   {键: value}: 属性减成, 键见 ItemDB.STAT_INFO, 一般是负数(-30 的移速 = 慢 30%)
+##   ailment(写在 melee / shot / field 段上, 可选): 打中了(命中率掷过了)再掷发动几率, 上了就挂在目标身上的异常状态, 和 DNF 的灼烧 / 眩晕一样。
+##            种类在 data/ailments.json(AilmentDB): 持续伤害(dot)每隔 0.5 秒掉一次血, 眩晕 / 冰冻动不了, 束缚走不了(规则见 Entity.apply_ailment)。
+##            几率 / 持续时间 / 每秒伤害都按等级线性(value); 异常抗性、等级压制的规则见 AilmentDB 的文件头
+##            kind    必填: data/ailments.json 里的 id(burn / stun ...)
+##            chance  可选: 发动几率(%), 不写是 100
+##            time    持续几秒(value, 每一级都要 > 0); 控制类的按异常等级和目标等级的差放大 / 缩小
+##            damage  持续伤害必填(value, 每一级都要 > 0): 每秒掉施放者攻击力的百分之几(magic 的那一种按魔法攻击力); 控制类不能写
+##            level   可选: 异常等级(value), 不写 = 施放者当时的等级。每比目标高 / 低一级, 发动几率 + / - 2%
 ## buff:
 ##   stats      属性加成 {键: value}, 键见 ItemDB.STAT_INFO; 可以是负的(有代价的增益)
 ##   time       stats 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
@@ -131,7 +142,7 @@ const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
-const HIT_COMMON_KEYS := ["kind", "from", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff"]
+const HIT_COMMON_KEYS := ["kind", "from", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment"]
 ## 召唤物那一段只有这两个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段
@@ -343,7 +354,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["magic", "lunge", "hits"]
+			keys += ["magic", "lunge", "element", "hits"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal"]
 		SkillDef.Type.PASSIVE:
@@ -370,6 +381,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	match def.type:
 		SkillDef.Type.ATTACK:
 			_parse_active(raw, def, where, frames)
+			def.element = _parse_element(raw, where)
 			_parse_attack(raw, def, where)
 		SkillDef.Type.BUFF:
 			_parse_active(raw, def, where, frames)
@@ -720,6 +732,9 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			var debuff := _parse_debuff(e.get("debuff", null), def.max_rank, label)
 			if not debuff.is_empty():
 				hit["debuff"] = debuff
+			var ailment := _parse_ailment(e.get("ailment", null), def.max_rank, label)
+			if not ailment.is_empty():
+				hit["ailment"] = ailment
 		if kind == AttackDef.Kind.SHOT:
 			var speed := _number(e.get("speed", 0.0), "%s 的 speed" % label, 0.0)
 			_positive(speed, "%s 的 speed" % label)
@@ -796,6 +811,52 @@ static func _parse_debuff(v, max_rank: int, label: String) -> Dictionary:
 		time = SkillDef.Scaled.new()
 		time.base = 1.0
 	return {"name": name, "time": time, "stats": stats}
+
+## 攻击技能的属性(配置里的 element, 可选): fire / ice / light / dark(ItemDB.ELEMENTS)。不写、写错了按无属性算(写错了报错)
+static func _parse_element(raw: Dictionary, where: String) -> AttackDef.Element:
+	if not raw.has("element"):
+		return AttackDef.Element.NONE
+	var id := str(raw["element"])
+	if ItemDB.element_index(id) < 0:
+		_fail("%s 的 element 只能是 %s(不写 = 无属性): '%s'" % [where, str(ItemDB.ELEMENTS), id])
+		return AttackDef.Element.NONE
+	return AttackDef.element_of(id)
+
+## 判定段上的异常状态(ailment): {kind, chance: Scaled, time: Scaled, damage: Scaled, level: Scaled(不写就没有这一项)}, 见 AilmentDB 的文件头。
+## 没写、读不出来的(kind 不是表里的一种 / 持续伤害没写伤害)是空字典。写坏了的值换成能用的: 几率 100%、持续 1 秒
+static func _parse_ailment(v, max_rank: int, label: String) -> Dictionary:
+	if v == null:
+		return {}
+	var where := "%s 的 ailment" % label
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象: '%s'" % [where, str(v)])
+		return {}
+	_check_keys(v, AilmentDB.SPEC_KEYS, where)
+	var kind := str(v.get("kind", ""))
+	if kind == "":
+		_fail("%s: 异常状态要有 kind(data/ailments.json 里的 id)" % where)
+		return {}
+	var chance := _scaled(v.get("chance", 100), "%s 的 chance" % where, max_rank, 0.0)
+	# 按等级线性, 1 级和最高级里大的那个超了就是超了: 发动几率是百分数, 最高 100
+	if maxf(chance.at(1), chance.at(max_rank)) > 100.0:
+		_fail("%s 的 chance 不能超过 100(发动几率是百分数): '%s'" % [where, str(v.get("chance"))])
+		chance = SkillDef.Scaled.new()
+		chance.base = 100.0
+	var time := _scaled(v.get("time", 0), "%s 的 time" % where, max_rank, 0.0, true)
+	if time.at(1) <= 0.0 or time.at(max_rank) <= 0.0:
+		time = SkillDef.Scaled.new()
+		time.base = 1.0
+	# damage 只在写了的时候记上: 控制类的写了要报出来(见 AilmentDB.check_spec), 持续伤害的必须写
+	var spec := {"kind": kind, "chance": chance, "time": time}
+	if v.has("damage"):
+		spec["damage"] = _scaled(v.get("damage"), "%s 的 damage" % where, max_rank, 0.0)
+	if v.has("level"):
+		spec["level"] = _scaled(v.get("level"), "%s 的 level" % where, max_rank, 0.0)
+	var problems: Array = []
+	var ok := AilmentDB.check_spec(spec, max_rank, label, problems)
+	for problem in problems:
+		_fail(str(problem))
+	return spec if ok else {}
 
 ## 读完之后检查召唤物: kind 是 summon 的判定段指向怪物表里 ally 的那一种
 static func _check_summons() -> void:
@@ -1065,7 +1126,8 @@ static func slot_key(index: int) -> String:
 	return action_key("skill_%d" % (index + 1))
 
 ## rank 级的攻击数据: 第一段(带着动画 / 时长 / 前冲)和后面几段(AttackDef.segments), 由 Entity.start_attack 依次生效。
-## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic)。
+## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic), 带属性的标上属性(AttackDef.element),
+## 段上的异常状态按这一级算好(AttackDef.ailment)。
 ## speed 是这个技能跟的那个速度的倍率(攻速 / 施放速度, 见 Player._cast_skill): 整个动作的时间轴除以它(判定跟着提前),
 ## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速
 static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) -> AttackDef:
@@ -1114,8 +1176,10 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 				a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
 				a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
 				a.debuff = debuff(hit, rank)
+				a.ailment = ailment(hit, rank)
 		a.skill = def.id
 		a.magic = def.magic
+		a.element = def.element
 		a.super_armor = def.super_armor
 		a.fx_color = def.fx_color
 		a.fx_size = def.fx_size
@@ -1131,6 +1195,23 @@ static func debuff(hit: Dictionary, rank: int) -> Dictionary:
 		return {}
 	var d: Dictionary = hit["debuff"]
 	return {"name": str(d["name"]), "time": (d["time"] as SkillDef.Scaled).at(rank), "stats": _stats_at(d["stats"], rank)}
+
+## 判定段在 rank 级上的异常状态: {"kind", "chance": 发动几率(%), "time": 持续几秒, "damage": 每秒掉攻击力的百分之几, "level": 异常等级(不写就没有)};
+## 这一段没有异常状态的是空字典
+static func ailment(hit: Dictionary, rank: int) -> Dictionary:
+	if not hit.has("ailment"):
+		return {}
+	var a: Dictionary = hit["ailment"]
+	var result := {
+		"kind": str(a["kind"]),
+		"chance": (a["chance"] as SkillDef.Scaled).at(rank),
+		"time": (a["time"] as SkillDef.Scaled).at(rank)
+	}
+	if a.has("damage"):
+		result["damage"] = (a["damage"] as SkillDef.Scaled).at(rank)
+	if a.has("level"):
+		result["level"] = (a["level"] as SkillDef.Scaled).at(rank)
+	return result
 
 ## rank 级的增益: {"time": 持续几秒, "stats": 属性加成(键 -> 数值), "heal": 回 HP MAX 的百分之几}
 static func buff(def: SkillDef, rank: int) -> Dictionary:
@@ -1153,7 +1234,8 @@ static func _stats_at(stats: Dictionary, rank: int) -> Dictionary:
 
 ## 提示框里的数值, 每项 {label, text}(都已翻译): 现在是 rank 级的值, 括号里是下一级。
 ## 没学的(rank 0)显示 1 级和 2 级; 满级只有当前的值。
-## 攻击技能按判定段来: 近身判定 / 飞行物列伤害, 持续区域再加持续时间和节拍, 召唤物列召唤的是谁、存在多久、同时几只; 带减益的再列一行
+## 攻击技能按判定段来: 近身判定 / 飞行物列伤害, 持续区域再加持续时间和节拍, 召唤物列召唤的是谁、存在多久、同时几只;
+## 带减益 / 异常状态的再各列一行
 static func value_lines(def: SkillDef, rank: int) -> Array:
 	var lines: Array = []
 	var now := maxi(rank, 1)
@@ -1179,6 +1261,8 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%.1f s", [float(hit["interval"])])})
 			if hit.has("debuff"):
 				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, def.max_rank)})
+			if hit.has("ailment"):
+				lines.append({"label": I18n.t(AilmentDB.ailment(str(hit["ailment"]["kind"])).display_name), "text": _ailment_text(hit["ailment"], now, def.max_rank)})
 	elif def.type == SkillDef.Type.BUFF:
 		if not def.stats.is_empty():
 			lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
@@ -1196,6 +1280,18 @@ static func _debuff_text(d: Dictionary, now: int, max_rank: int) -> String:
 		if (d["stats"] as Dictionary).has(key):
 			parts.append("%s %s" % [ItemDB.stat_name(key), _pair_stat(d["stats"][key], now, max_rank, key)])
 	return "%s: %s  ·  %s" % [I18n.t(str(d["name"])), ", ".join(parts), _pair_secs(d["time"], now, max_rank)]
+
+## 异常状态在提示框里的那一行(已翻译): "几率  ·  持续几秒  ·  每秒百分之几"(括号里是下一级)。
+## 几率是 100% 的不写(和 DNF 一样, 不写几率的 = 强制触发); 控制类的没有每秒伤害
+static func _ailment_text(a: Dictionary, now: int, max_rank: int) -> String:
+	var parts: PackedStringArray = []
+	var chance: SkillDef.Scaled = a["chance"]
+	if chance.at(now) < 100.0:
+		parts.append(_pair(chance, now, max_rank, "%d%%"))
+	parts.append(_pair_secs(a["time"], now, max_rank))
+	if a.has("damage"):   # 只有持续伤害带每秒伤害
+		parts.append(_pair(a["damage"], now, max_rank, "%d%% / s"))
+	return "  ·  ".join(parts)
 
 ## 空中技能在提示框里的那一行(已翻译; 没有配 air 的技能是空数组): 地上放的技能和别的一样, 不写这一行
 static func air_line(def: SkillDef) -> Array:

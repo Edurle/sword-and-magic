@@ -19,6 +19,11 @@ extends RefCounted
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
 ##   def / mdef       可选: 物理防御 / 魔法防御(>= 0), 不写是 0。受到的物理 / 魔法伤害按它减免(见 Entity.damage_taken), 减防的减益加在这上面
 ##   armor            可选, true = 一直霸体: 被打中照样掉血, 但动作不停(不硬直、不击退、不击飞, 见 Entity.has_super_armor)。不写是 false
+##   res              可选: 属性抗性 {"fire": 20, "ice": -10, ...}(键见 ItemDB.ELEMENTS: fire / ice / light / dark): 挨的这一种属性的攻击按它减免
+##                    (见 Entity.damage_taken), 负数 = 怕这一种属性。不写 = 全是 0; 减抗的减益(res_fire ...)加在这上面
+##   ailment_resist   可选: 异常状态抗性(点数, 可以是负数), 不写是 0。别人给它上异常状态的几率、身上持续伤害每一跳的伤害按它减免; 到了 200 免疫
+##                    (和 DNF 一样, 见 AilmentDB.chance)
+##   immune            可选: ["freeze", "stun", ...] 对这几种异常状态绝对免疫(data/ailments.json 里的 id; 和 DNF 的某些怪物免疫冰冻一样)
 ##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [24, 12]
 ##   attack           可选: 普攻。不写 = 没有普攻, 只靠技能打架(两个都没有 = 这种怪不会攻击)。
 ##   skills           可选: 技能, 每个一份字典, 按配置里的顺序。普攻和技能是同一种东西(一招 = 动作 + 若干判定段), 下面的字段两边都能写:
@@ -27,6 +32,8 @@ extends RefCounted
 ##       lunge            可选: 判定生效期间的前冲速度(像素 / 秒, >= 0), 不写是 0
 ##       armor            可选, true = 出这一招的时候霸体(挥到一半挨打不丢动作); 不写是 false
 ##       magic            可选, true = 这一招是魔法伤害(魔法型的怪): 伤害按魔法攻击力算, 目标按魔法防御力减免; 不写是物理伤害
+##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性。这一招的每一段都是这个属性,
+##                        伤害的最后一步乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
 ##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1
 ##     普攻的判定段有两种写法(二选一):
 ##       单段(和原来一样): active_from / active_to(判定的起止时间, 秒, 0 <= from < to <= duration; 不写是 0.1 / 0.2)和下面 hits 里的
@@ -43,6 +50,9 @@ extends RefCounted
 ##       debuff           可选(近身 / 飞行物 / 持续区域都行): 打中了给目标上的减益 {"name": 英文名(翻译键), "time": 持续几秒(> 0),
 ##                                    "stats": {属性: 数值}}, 属性键同增益(ItemDB.STAT_INFO), 一般是负数(-30 的移速 = 慢 30%);
 ##                                    同名的减益不叠加, 规则见 Entity.apply_debuff。人物的 _refresh_stats 会把它并进能力
+##       ailment          可选(近身 / 飞行物 / 持续区域都行): 打中了再掷发动几率、上了就挂在目标身上的异常状态 {"kind": data/ailments.json 里的 id,
+##                                    "chance": 发动几率(%), 不写 100, "time": 持续几秒(> 0), "damage": 持续伤害每秒掉攻击力的百分之几(持续伤害必填),
+##                                    "level": 异常等级(不写 = 怪物自己的等级)}, 字段的意思和规则见 AilmentDB 的文件头
 ##     shot(飞行物, 见 Projectile): speed 飞多快(像素 / 秒, > 0) / range 最多飞多远(像素, > 0) / pierce 可选(false = 打中第一个目标就没; 不写 = 穿过去)
 ##     field(持续区域, 见 Field): time 持续几秒(> 0) / interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5 /
 ##                  radius [横向半径, 纵深半径](像素, 都 > 0) / reach 可选: 椭圆的中心在怪物前面多远(>= 0), 不写是 0(就在它脚下) / follow 可选: true = 跟着怪物走
@@ -71,19 +81,20 @@ extends RefCounted
 
 ## 怪物条目里可以写的字段
 const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "attack", "skills",
-	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp"]
+	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
+	"res", "ailment_resist", "immune"]
 ## 一招(普攻 / 技能)共有的字段
-const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "fx", "hits"]
+const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "fx", "hits"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
-const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
+const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
 ## 技能里可以写的字段
 const SKILL_KEYS := ["name", "cooldown", "range", "weight"] + MOVE_KEYS
 ## 单段简写的键(写了 hits 就不能再写它们)
-const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
+const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段。怪物的招没有召唤物(见 MonsterDef.Skill)
 const HIT_KINDS := ["melee", "shot", "field"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
-const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff"]
+const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
 ## 减益(debuff)里可以写的字段 / fx 里可以写的字段
@@ -271,6 +282,9 @@ static func _parse_monster(raw: Dictionary) -> void:
 	if def.drop_table != "" and not DropDB.has_table(def.drop_table):
 		_fail("%s: 没有掉落表 '%s'" % [where, def.drop_table])
 	def.exp = _whole(raw.get("exp", 0), "%s 的 exp(1 级时的经验)" % where, 0, 0)
+	def.res = _parse_res(raw.get("res", null), where)
+	def.ailment_resist = _number(raw.get("ailment_resist", 0.0), "%s 的 ailment_resist(异常抗性)" % where, 0.0, 0.0)
+	def.immune = _parse_immune(raw.get("immune", []), where)
 	_check_scene(def)
 	_monsters[def.id] = def
 
@@ -298,6 +312,7 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 	move.lunge = _number(e.get("lunge", 0.0), "%s 的 lunge" % label, 0.0, 0.0)
 	move.super_armor = _flag(e.get("armor", false), "%s 的 armor" % label)
 	move.magic = _flag(e.get("magic", false), "%s 的 magic" % label)
+	move.element = _parse_element(e, label)
 	var fx = e.get("fx", null)
 	if fx != null:
 		if not (fx is Dictionary):
@@ -358,6 +373,9 @@ static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictio
 	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
 		hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
 	_check_window(hit, "%s 的 active_to" % label, "active_from", duration)
+	var ailment := _parse_ailment(e.get("ailment", null), label)
+	if not ailment.is_empty():
+		hit["ailment"] = ailment
 	return hit
 
 ## hits 里的判定段。写坏了的值换成能用的; 整段都不是一个对象 / 是召唤物的是空字典(跳过这一段)。
@@ -413,6 +431,9 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 	var debuff := _parse_debuff(e.get("debuff", null), label)
 	if not debuff.is_empty():
 		hit["debuff"] = debuff
+	var ailment := _parse_ailment(e.get("ailment", null), label)
+	if not ailment.is_empty():
+		hit["ailment"] = ailment
 	return hit
 
 ## 近身判定的窗口(写法的坑): to 要大于 from; 动作播完这一招就结束了, to 不能比动作还长。
@@ -453,6 +474,81 @@ static func _parse_field(e: Dictionary, hit: Dictionary, label: String) -> void:
 	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0, 0.0)
 	hit["reach"] = reach if reach > 0.0 else 0.0
 	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
+
+## 怪物的属性抗性(配置里的 res, 可选): {属性 id: 点数}。不是一个对象时是空的; 不认识的属性、不是数的值各报一条、不收
+static func _parse_res(v, where: String) -> Dictionary:
+	var result := {}
+	if v == null:
+		return result
+	if not (v is Dictionary):
+		_fail("%s 的 res 不是一个对象(应该写成 {\"fire\": 20, ...})" % where)
+		return result
+	for k in v:
+		var id := str(k)
+		if ItemDB.element_index(id) < 0:
+			_fail("%s 的 res 里有不认识的属性 '%s'(可以用的是 %s)" % [where, id, str(ItemDB.ELEMENTS)])
+		elif _is_number(v[k]):
+			result[id] = float(v[k])
+		else:
+			_fail("%s 的 res.%s 要是一个数(负数 = 怕这一种属性): '%s'" % [where, id, str(v[k])])
+	return result
+
+## 对哪几种异常状态绝对免疫(配置里的 immune, 可选): ailments.json 里的 id。不是一个数组时是空的; 不认识的种类报一条、不收
+static func _parse_immune(v, where: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	if not (v is Array):
+		_fail("%s 的 immune 不是一个数组(应该写成 [\"freeze\", ...])" % where)
+		return result
+	for e in v:
+		var kind := str(e)
+		if not AilmentDB.has(kind):
+			_fail("%s 的 immune 里有不认识的异常状态 '%s'(可以用的是 %s)" % [where, kind, str(AilmentDB.ids())])
+		elif not result.has(kind):
+			result.append(kind)
+	return result
+
+## 一招的属性(配置里的 element, 可选): fire / ice / light / dark(ItemDB.ELEMENTS)。不写、写错了按无属性算(写错了报错)
+static func _parse_element(e: Dictionary, label: String) -> AttackDef.Element:
+	if not e.has("element"):
+		return AttackDef.Element.NONE
+	var id := str(e["element"])
+	if ItemDB.element_index(id) < 0:
+		_fail("%s 的 element 只能是 %s(不写 = 无属性): '%s'" % [label, str(ItemDB.ELEMENTS), id])
+		return AttackDef.Element.NONE
+	return AttackDef.element_of(id)
+
+## 判定段上的异常状态(ailment): {kind, chance: 发动几率(%), time: 持续几秒, damage: 每秒掉攻击力的百分之几(持续伤害才有), level: 异常等级(不写就没有)}。
+## 数值是普通的数(怪物的招没有等级), 字段的意思和规则见 AilmentDB 的文件头。没写、读不出来的(kind 不是表里的一种 / 持续伤害没写伤害)是空字典;
+## 写坏了的值换成能用的(几率 100、持续 1 秒、超过 100 的几率夹到 100)
+static func _parse_ailment(v, label: String) -> Dictionary:
+	if v == null:
+		return {}
+	var where := "%s 的 ailment" % label
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象: '%s'" % [where, str(v)])
+		return {}
+	_check_keys(v, AilmentDB.SPEC_KEYS, where)
+	var kind := str(v.get("kind", ""))
+	if kind == "":
+		_fail("%s: 异常状态要有 kind(data/ailments.json 里的 id)" % where)
+		return {}
+	var chance := _number(v.get("chance", 100.0), "%s 的 chance" % where, 0.0, 100.0)
+	if chance > 100.0:
+		_fail("%s 的 chance 不能超过 100(发动几率是百分数): '%s'" % [where, str(v.get("chance"))])
+		chance = 100.0
+	var time := _number(v.get("time", 0.0), "%s 的 time" % where, -INF, 0.0)
+	_positive(time, "%s 的 time" % where)
+	# damage 只在写了的时候记上: 控制类的写了要报出来(见 AilmentDB.check_spec), 持续伤害的必须写
+	var spec := {"kind": kind, "chance": chance, "time": time if time > 0.0 else 1.0}
+	if v.has("damage"):
+		spec["damage"] = _number(v.get("damage"), "%s 的 damage" % where, 0.0, 0.0)
+	if v.has("level"):
+		spec["level"] = _number(v.get("level"), "%s 的 level" % where, 0.0, 0.0)
+	var problems: Array = []
+	var ok := AilmentDB.check_spec(spec, 1, label, problems)
+	for problem in problems:
+		_fail(str(problem))
+	return spec if ok else {}
 
 ## 打中了给目标上的减益(判定段的 debuff): {name, time: 秒, stats: {属性: 数值}}。
 ## 没写、或者名字 / 属性没读出来的是空字典(时间写坏了换成能用的 1 秒)
@@ -495,6 +591,7 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.lunge = move.lunge
 	a.super_armor = move.super_armor
 	a.magic = move.magic
+	a.element = move.element
 	a.fx_color = move.fx_color
 	a.fx_size = move.fx_size
 	a.kind = hit["kind"] as AttackDef.Kind
@@ -521,6 +618,8 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.stun = float(hit["stun"])
 	if hit.has("debuff"):
 		a.debuff = hit["debuff"]
+	if hit.has("ailment"):
+		a.ailment = hit["ailment"]
 	return a
 
 # ---------------------------------------------------------------- 技能

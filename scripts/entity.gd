@@ -17,6 +17,10 @@ extends Node2D
 ##   - 空中技能(和 DNF 一样, 配置里的 air): hover 的动作期间停在空中, land 的动作一开始就快速下落(见 start_attack / _tick_vertical)
 ##   - 减益(和 DNF 的减速 / 减防类技能一样): 打中了挂一段时间, 时间在这里往下走; 属性减成怎么并进能力由人物 / 怪物自己决定
 ##     (Player / Monster 的 _on_debuffs_changed)
+##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.element)在伤害的最后一步乘 (1 + (攻方属强 - 目标属抗) / 220),
+##     属强 / 属抗在 element_power / element_resist(见 damage_taken)
+##   - 异常状态(和 DNF 的灼烧 / 眩晕一样, 见 apply_ailment): 打中了掷发动几率, 上了挂在身上一段时间——持续伤害每隔 0.5 秒掉一跳,
+##     眩晕 / 冰冻动不了(is_disabled)、束缚走不了; 霸体、浮空 / 倒地的不上控制, 被挑飞 / 击倒会解掉控制; 死了 / 重生清掉
 ##
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击(只在站立 / 跑动 / 跳跃的时候跑)。
 
@@ -74,6 +78,13 @@ var crit_rate := 0.0
 var magic_crit_rate := 0.0
 ## 暴击伤害的加成(%): 加在配置的基数上(见 crit_multiplier)。怪物是 0
 var crit_damage := 0.0
+## 属性强化 / 属性抗性(键 = ItemDB.ELEMENTS 的 id; 没有这一项 = 0): 自己打出去的、挨的那一种属性的攻击按它放大 / 减免(见 damage_taken)。
+## 怪物是怪物表的 res(见 Monster.apply_def), 人物按装备和被动 / 增益 / 减益算(Player._refresh_stats)
+var element_power: Dictionary = {}
+var element_resist: Dictionary = {}
+## 异常状态抗性(点): 别人给自己上异常状态的几率、身上持续伤害每一跳的伤害按它减免(见 AilmentDB.chance)。
+## 怪物是怪物表的 ailment_resist, 人物是属性 ailment_resist 的合计
+var ailment_resist := 0.0
 ## 画面(Visual)放大几倍 / 染成什么颜色: 进场景树和重生的时候套上去。怪物的配置里可以改(见 Monster.apply_def)
 var visual_scale := 1.0
 var tint := Color.WHITE
@@ -108,6 +119,11 @@ var _pending_down := 0.0
 var _hover := false
 ## 身上的减益: 名字 -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性减成(键 -> 数值), "source": 谁上的}
 var debuffs: Dictionary = {}
+## 身上的异常状态: 种类 id -> {"left": 还剩几秒, "total": 一共几秒, "source": 谁上的, "def": AilmentDef,
+## 持续伤害再多 "tick"(距下一跳几秒)和 "per_tick"(一跳掉多少, 上的时候算好的)}(见 apply_ailment)
+var ailments: Dictionary = {}
+## 身上挂着的那一种控制类异常(眩晕 / 冰冻 / 束缚的种类 id); "" = 没有。同时只挂一种(见 apply_ailment)
+var _control := ""
 ## 倒地期间包围盒至少这么高 = 倒下之前的身高(躺着的身体太矮, 见 _update_bounds)
 var _down_height := 0.0
 ## 起身的无敌闪了多久(秒); 0 = 现在没有在闪
@@ -122,6 +138,8 @@ var _flash := 0.0
 var _flash_mat: ShaderMaterial
 ## 霸体的黄光亮了多久了(秒); 0 = 现在没有亮着
 var _glow_time := 0.0
+## 眩晕的时候挂在头顶转星星的小节点; 中了眩晕才建, 眩晕过了藏起来(见 _sync_ailment_look)
+var _stars: StunStars = null
 var arena: Arena = null
 var battle: BattleSpace = null
 
@@ -159,6 +177,7 @@ func _exit_tree() -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick_debuffs(delta)
+	_tick_ailments(delta)
 	if hitstop > 0.0:
 		hitstop -= delta
 		if hitstop <= 0.0:
@@ -166,6 +185,9 @@ func _physics_process(delta: float) -> void:
 			anim.play()
 		return
 	_tick_state(delta)
+	# 冻住(冰冻): 动画停在当前这一帧。状态一换 _enter_state 会重新播, 所以每帧都按住
+	if is_frozen() and anim.is_playing():
+		anim.pause()
 	_tick_vertical(delta)
 	_move(delta)
 	# 先同步显示位置, 再计算包围盒, 保证碰撞体与这一帧实际显示的精灵一致
@@ -202,9 +224,10 @@ func is_dead() -> bool:
 func is_invincible() -> bool:
 	return state == State.GET_UP
 
-## 现在是不是动不了手: 受击硬直 / 倒地 / 起身。这几种状态下不能移动、跳跃、攻击、放技能
+## 现在是不是动不了手: 受击硬直 / 倒地 / 起身, 或者中了眩晕 / 冰冻(见 is_stunned)。
+## 这几种状态下不能移动、跳跃、攻击、放技能
 func is_disabled() -> bool:
-	return state == State.HURT or state == State.DOWN or state == State.GET_UP
+	return state == State.HURT or state == State.DOWN or state == State.GET_UP or is_stunned()
 
 ## 现在是不是霸体: 一直霸体的(怪物表的 armor), 或者正在出一招带霸体的攻击 / 技能(AttackDef.super_armor)。
 ## 人物的增益也能给霸体, Player 在这上面加。霸体 = 挨打照样掉血, 但动作不停(见 take_hit)
@@ -236,7 +259,12 @@ func _tick_state(delta: float) -> void:
 		State.DEAD:
 			velocity = Vector2.ZERO
 		_:
-			_tick_behavior(delta)
+			if is_stunned():
+				# 眩晕 / 冰冻: 原地什么都不做(在空中 / 受击硬直里的不走这里); 控制过了下一帧照旧
+				velocity = Vector2.ZERO
+				_set_state_if_changed(State.IDLE)
+			else:
+				_tick_behavior(delta)
 
 ## 子类实现: 此时处于 IDLE / MOVE / JUMP 状态(站着能动手的时候), 设置 velocity、调用 jump() / start_attack()
 func _tick_behavior(_delta: float) -> void:
@@ -270,7 +298,7 @@ func _enter_state(new_state: State) -> void:
 
 # ---------------------------------------------------------------- 跳跃
 func jump() -> void:
-	if is_airborne() or is_dead() or is_disabled():
+	if is_airborne() or is_dead() or is_disabled() or is_rooted():
 		return
 	vz = jump_vz
 	height = 0.01
@@ -421,6 +449,179 @@ func debuff_stats() -> Dictionary:
 func _on_debuffs_changed() -> void:
 	pass
 
+# ---------------------------------------------------------------- 属性强化 / 异常状态
+## 自己第 e 种属性(AttackDef.Element)的属强(resist = false)/ 属抗(true): 各项合计, 没有这一项是 0
+func element_stat(e: AttackDef.Element, resist := false) -> float:
+	return float((element_resist if resist else element_power).get(AttackDef.element_id(e), 0.0))
+
+## 现在是不是动不了(眩晕 / 冰冻挂着): 和受击硬直 / 倒地 / 起身一样算 is_disabled
+func is_stunned() -> bool:
+	var def := AilmentDB.ailment(_control)
+	return def != null and def.stops()
+
+## 现在是不是走不了(束缚挂着): 能攻击 / 放技能, 不能移动 / 跳跃 / 冲刺
+func is_rooted() -> bool:
+	return _control != "" and not is_stunned()
+
+## 现在是不是冻住了(冰冻): 动画停在这一帧、染冰蓝色
+func is_frozen() -> bool:
+	var def := AilmentDB.ailment(_control)
+	return def != null and def.type == AilmentDef.Type.FREEZE
+
+## 对 kind 这一种异常是不是绝对免疫: 怪物看怪物表的 immune(Monster), 别的实体都不免疫
+func is_immune_to(_kind: String) -> bool:
+	return false
+
+## 这一种异常现在上不上得了: 控制类(眩晕 / 冰冻 / 束缚)不上霸体的(和 DNF 一样, 霸体免疫控制类异常)和浮空 / 倒地的
+## (它们已经动不了, 站起来才算"站着中招"); 持续伤害不受这几条限制(DNF 里霸体的怪照样能中毒)
+func can_take_ailment(def: AilmentDef) -> bool:
+	if not def.controls():
+		return true
+	return not has_super_armor() and not is_airborne() and state != State.DOWN
+
+## 掷一次发动几率(见 AilmentDB.chance), 掷过了才 apply_ailment。BattleSpace 结算"打中了一下"之后调它, 返回有没有上。
+## 死了 / 起身无敌的、这一种现在上不了的(见 can_take_ailment)不掷
+func try_ailment(spec: Dictionary, source: Entity) -> bool:
+	var def := AilmentDB.ailment(str(spec["kind"]))
+	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
+		return false
+	var level := AilmentDB.level_of(spec, source.combat_level())
+	if not AilmentDB.roll(spec, level, ailment_resist, combat_level(), is_immune_to(def.id)):
+		return false
+	return apply_ailment(spec, source)
+
+## 给自己上 spec 这一种异常状态(不掷几率: BattleSpace 掷过了才调它, 直接调是必中的), source = 谁上的。返回上没上。
+## 和 DNF 的灼烧 / 眩晕一样持续 spec.time 秒(控制类的按异常等级和自己等级的差放大 / 缩小, 见 AilmentDB.duration)。
+## 同一种的不叠加: 再上一次剩下的时间取长的、这一种的数值换成这一次的; 不同种的各走各的钟。
+## 控制类的同时只挂一种, 再上一种就换掉原来的; 上上去的这一下手里的攻击作废、当场定住(受击硬直里的照旧走完它, 控制的钟已经在走了)。
+## 持续伤害每一跳的伤害按 source 此刻的攻击力、自己此刻的防御和异常抗性算好, 之后不变(source 变强 / 死了都不回头改)。
+## 死了 / 无敌的(起身期间)不上, 控制类的还有 can_take_ailment 那几条
+func apply_ailment(spec: Dictionary, source: Entity) -> bool:
+	var def := AilmentDB.ailment(str(spec["kind"]))
+	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
+		return false
+	var level := AilmentDB.level_of(spec, source.combat_level())
+	var time := AilmentDB.duration(spec, level, combat_level())
+	var old: Dictionary = ailments.get(def.id, {})
+	var a := {
+		"left": maxf(time, float(old.get("left", 0.0))),
+		"total": maxf(time, float(old.get("total", 0.0))),
+		"source": source, "def": def,
+	}
+	if def.type == AilmentDef.Type.DOT:
+		var power := float(source.magic_power if def.magic else source.attack_power)
+		a["per_tick"] = AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (float(defense) + float(magic_defense)) * 0.5, ailment_resist)
+		# 再上一次不重新等第一跳: 原来的节拍照走
+		a["tick"] = float(old.get("tick", AilmentDB.interval()))
+	if def.controls():
+		for other in ailments.keys():
+			if other != def.id and (ailments[other]["def"] as AilmentDef).controls():
+				ailments.erase(other)
+	ailments[def.id] = a
+	if def.controls() and state == State.ATTACK:
+		# 手里的攻击作废: cancel_attack 不换状态, 这里当场拨回站立(浮空的不上控制, 所以一定站着)
+		cancel_attack()
+		_enter_state(State.IDLE)
+	_on_ailments_changed()
+	return true
+
+## 异常状态的钟, 每帧往下走(顿帧里也走): 持续伤害到了节拍掉一跳, 到点的去掉
+func _tick_ailments(delta: float) -> void:
+	if ailments.is_empty():
+		return
+	var expired := false
+	for kind in ailments:
+		var a: Dictionary = ailments[kind]
+		a["left"] = float(a["left"]) - delta
+		if a.has("tick"):
+			a["tick"] = float(a["tick"]) - delta
+			if float(a["tick"]) <= AilmentDB.EPS:
+				a["tick"] = float(a["tick"]) + AilmentDB.interval()
+				_dot_tick(str(kind), a)
+				if is_dead():
+					return   # 这一跳打死了自己: die() 已经把身上的都清掉了
+		expired = expired or float(a["left"]) <= AilmentDB.EPS
+	if not expired:
+		return
+	for kind in ailments.keys():
+		if float(ailments[kind]["left"]) <= AilmentDB.EPS:
+			ailments.erase(kind)
+	_on_ailments_changed()
+
+## 持续伤害的一跳: 掉 per_tick(上的时候算好的), 不掷命中、不顿帧、不击退, 不算"被打中"(发的是 BattleSpace.ailment_ticked, 不是 hit_taken)。
+## 打死了就走 die(); 信号排在 die() 的后面发, 听的人看到的目标已经是死的(自己上的持续伤害把怪打死 = 一次 kill, 见 Player._on_ailment_ticked)
+func _dot_tick(kind: String, a: Dictionary) -> void:
+	var damage := int(a["per_tick"])
+	if damage <= 0:
+		return
+	var source: Entity = a["source"]
+	var space := battle
+	hp -= damage
+	if hp <= 0:
+		die()
+	if space != null:
+		space.ailment_ticked.emit(self, kind, source if is_instance_valid(source) else null, damage)
+
+## 被挑飞 / 击倒: 身上的控制解掉(倒地顶替了控制, 起来就自由了)。持续伤害留着
+func _drop_control() -> void:
+	var had := false
+	for kind in ailments.keys():
+		if (ailments[kind]["def"] as AilmentDef).controls():
+			ailments.erase(kind)
+			had = true
+	if had:
+		_on_ailments_changed()
+
+## 身上的异常状态变了(上了 / 到点了 / 清掉了): 重新认挂在身上的那一种控制, 染色 / 星星跟着换;
+## 化冻了把按住的动画放开。异常状态不改属性, 不用重新算能力
+func _on_ailments_changed() -> void:
+	var was_frozen := is_frozen()
+	_control = ""
+	for kind in ailments:
+		if (ailments[kind]["def"] as AilmentDef).controls():
+			_control = str(kind)
+	_sync_ailment_look()
+	if was_frozen and not is_frozen() and hitstop <= 0.0:
+		anim.play()
+
+## 身上的异常状态在画面上的样子(占位的, 以后换成真正的特效): 冰冻染冰蓝色, 眩晕在头顶转星星, 束缚和持续伤害染一层它的颜色。
+## 身上有好几种时控制类的优先, 不然取最早上的那一种
+func _sync_ailment_look() -> void:
+	var def: AilmentDef = null
+	if _control != "":
+		def = AilmentDB.ailment(_control)
+	elif not ailments.is_empty():
+		def = ailments.values()[0]["def"]
+	var color := Color.WHITE
+	var mix := 0.0
+	if def != null:
+		color = def.color
+		mix = 0.6 if def.type == AilmentDef.Type.FREEZE else (0.2 if def.type == AilmentDef.Type.STUN else 0.3)
+	if _flash_mat != null:
+		_flash_mat.set_shader_parameter("ailment_color", color)
+		_flash_mat.set_shader_parameter("ailment_mix", mix)
+	if def != null and def.type == AilmentDef.Type.STUN:
+		if _stars == null:
+			_stars = StunStars.new()
+			add_child(_stars)
+		_stars.visible = true
+	elif _stars != null:
+		_stars.visible = false
+
+## 身上的状态, 界面画状态图标 / 列表用: 异常状态在前、减益在后, 各按挂上去的先后。
+## 每一项 {"name": 英文原名(翻译键), "color", "left": 还剩几秒, "total": 一共几秒, "control": 是不是控制类}
+func statuses() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for kind in ailments:
+		var a: Dictionary = ailments[kind]
+		var def: AilmentDef = a["def"]
+		result.append({"name": def.display_name, "color": def.color, "left": float(a["left"]), "total": float(a["total"]), "control": def.controls()})
+	for name in debuffs:
+		var d: Dictionary = debuffs[name]
+		result.append({"name": str(name), "color": AilmentDB.DEBUFF_COLOR, "left": float(d["left"]), "total": float(d["total"]), "control": false})
+	return result
+
+
 # ---------------------------------------------------------------- 命中 / 暴击
 ## 等级(等级压制用, 见 hit_chance): 人物 / 怪物各自有; 没有等级的实体按 1 级算
 func combat_level() -> int:
@@ -447,6 +648,7 @@ func crit_multiplier() -> float:
 # ---------------------------------------------------------------- 受击
 ## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
 ## 再按自己的防御力减免(魔法伤害按魔法防御力); 是暴击(crit)的话再乘攻击者的暴击伤害(见 crit_multiplier)。
+## 带属性的攻击(和 DNF 的属强 / 属抗一样)在最后一步再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var raw := hitbox.damage()
@@ -455,7 +657,13 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var guard := magic_defense if hitbox.def.magic else defense
 	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
 	# 暴击伤害按打的人的算(它的暴击伤害加成), 不是自己的
-	return maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier())) if crit else damage
+	if crit:
+		damage = maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier()))
+	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击在最后一步乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动
+	var e := hitbox.def.element
+	if e != AttackDef.Element.NONE:
+		damage = maxi(1, roundi(float(damage) * CharacterDB.element_scale(hitbox.attacker.element_stat(e), element_stat(e, true))))
+	return damage
 
 ## 被打中一下。返回实际掉了多少 HP。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,
 ## 其余的和普通的一下一样。命中率的掷骰不在这里: 直接调它是必中的
@@ -493,6 +701,7 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 		# 击飞: 空中再被击飞会重新弹起(浮空连)
 		vz = def.launch
 		height = maxf(height, 0.01)
+		_drop_control()   # 被挑飞: 身上的控制解了
 	var down := def.down_time()
 	if down > 0.0:
 		# 半空中又挨了一下不击倒的: 之前那一下把它挑飞时记下的倒地时间还在
@@ -510,8 +719,10 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 	return damage
 
 ## 倒地(见 take_hit)。landed = true 是被挑飞之后落地的: 身体已经摔下来过了, 直接从躺着的那一帧开始; 不然播倒下的动作。
+## 倒了控制就解了(倒地顶替了控制), 持续伤害留着
 ## 倒地期间包围盒的高度不低于倒下之前的(见 _update_bounds)
 func _enter_down(landed: bool) -> void:
+	_drop_control()   # 倒地顶替了控制
 	hurt_timer = _pending_down
 	_pending_down = 0.0
 	_down_height = bounds.size.y
@@ -548,6 +759,8 @@ func die() -> void:
 	knockback = Vector2.ZERO
 	_pending_down = 0.0
 	debuffs.clear()   # 死了身上的减益就不要了
+	ailments.clear()   # 异常状态也一样: 控制、染色、星星一并没了
+	_on_ailments_changed()
 	_enter_state(State.DEAD)
 	died.emit(self)
 	if auto_free_on_death:
@@ -576,6 +789,8 @@ func reset(pos: Vector2) -> void:
 	_apply_look()
 	cancel_attack()
 	debuffs.clear()   # 重生: 和增益一样清掉(能力怎么跟着回去见各家的 reset)
+	ailments.clear()   # 异常状态也一样: 控制、染色、星星一并没了
+	_on_ailments_changed()
 	anim.play()
 	_enter_state(State.IDLE)
 	_sync_visual()

@@ -102,7 +102,7 @@ func _process(_delta: float) -> void:
 		# 怪物值: 刷这个房间用了多少 / 这个房间有多少(调数值的时候看; 精英和 Boss 的怪物值算在用了的里面, 所以精英房会比房间的还多)
 		_set_label("points", I18n.f("Points  %d / %d", [dungeon.room.points_used, dungeon.room.points_budget()]))
 
-## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) / 冲刺中的时候写出来, 不然按在不在空中写
+## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) / 中了眩晕 / 冰冻 / 束缚 / 冲刺中的时候写出来, 不然按在不在空中写
 func _stance() -> String:
 	match player.state:
 		Entity.State.DOWN:
@@ -110,6 +110,10 @@ func _stance() -> String:
 		Entity.State.GET_UP:
 			return I18n.t("(getting up · invincible)")
 		_:
+			if player.is_stunned():
+				return I18n.t("(frozen)") if player.is_frozen() else I18n.t("(stunned)")
+			if player.is_rooted():
+				return I18n.t("(rooted)")
 			if player.is_airborne():
 				return I18n.t("(airborne)")
 			return I18n.t("(dashing)") if player.is_dashing() else I18n.t("(grounded)")

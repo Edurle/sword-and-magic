@@ -251,7 +251,7 @@
 			"level": 11,
 			"rarity": "epic",
 			"icon": "res://assets/icons/flame_stone.png",
-			"stats": { "atk": 18 },
+			"stats": { "atk": 18, "el_fire": 15 },
 			"desc": "A crystal with a fire sealed inside. It never goes out.",
 			"price": 720
 		},
@@ -312,7 +312,7 @@
 			"level": 1,
 			"rarity": "epic",
 			"icon": "res://assets/icons/ember_blade.png",
-			"stats": { "atk": 30, "attack_speed": 8, "hp": 20, "str": 8 },
+			"stats": { "atk": 30, "attack_speed": 8, "hp": 20, "str": 8, "el_fire": 10 },
 			"desc": "The edge still holds the heat of the fire it was quenched in.",
 			"price": 2400
 		},
@@ -432,7 +432,7 @@
 			"level": 11,
 			"rarity": "rare",
 			"icon": "res://assets/icons/windfire_earring.png",
-			"stats": { "atk": 22, "hp": 40, "attack_speed": 4, "int": 5 },
+			"stats": { "atk": 22, "hp": 40, "attack_speed": 4, "int": 5, "el_light": 8 },
 			"desc": "One earring, two voices: a shout and a crackle.",
 			"price": 900
 		},
@@ -504,7 +504,7 @@
 			"level": 16,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/tempered_chain.png",
-			"stats": { "def": 62, "hp": 130, "vit": 16, "mdef": 12 },
+			"stats": { "def": 62, "hp": 130, "vit": 16, "mdef": 12, "res_ice": 15 },
 			"desc": "Chain mail quenched in cloud-light.",
 			"price": 560
 		},
@@ -600,7 +600,7 @@
 			"level": 21,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/grave_trousers.png",
-			"stats": { "def": 60, "hp": 150, "vit": 20, "mdef": 14 },
+			"stats": { "def": 60, "hp": 150, "vit": 20, "mdef": 14, "res_dark": 10 },
 			"desc": "Mud-coloured, for walking where the ground gives way.",
 			"price": 700
 		},
@@ -612,7 +612,7 @@
 			"level": 21,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/witch_pendant.png",
-			"stats": { "atk": 28, "hp": 110, "int": 12, "spi": 8 },
+			"stats": { "atk": 28, "hp": 110, "int": 12, "spi": 8, "el_dark": 10, "res_light": 10 },
 			"desc": "Smells of marsh water and burnt herbs.",
 			"price": 760
 		},
@@ -708,7 +708,7 @@
 			"level": 26,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/relic_band.png",
-			"stats": { "def": 70, "hp": 90, "vit": 14, "mdef": 16 },
+			"stats": { "def": 70, "hp": 90, "vit": 14, "mdef": 16, "ailment_resist": 20 },
 			"desc": "A circle of metal no smith recognises.",
 			"price": 850
 		},
@@ -720,7 +720,7 @@
 			"level": 26,
 			"rarity": "uncommon",
 			"icon": "res://assets/icons/star_sapphire.png",
-			"stats": { "atk": 40, "hp": 60, "int": 16, "spi": 12 },
+			"stats": { "atk": 40, "hp": 60, "int": 16, "spi": 12, "el_ice": 12, "res_fire": 10 },
 			"desc": "A point of light moves across it as the night turns.",
 			"price": 900
 		},

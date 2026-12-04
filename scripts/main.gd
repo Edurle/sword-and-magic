@@ -30,8 +30,6 @@ const CRIT_TAKEN := Color("ff5a4a")
 ## 没打中(和 DNF 的 Miss 一样): 人物打空的是灰白色, 人物躲开的是绿色
 const MISS_COLOR := Color("c8d0e0")
 const DODGE_COLOR := Color("9fe36a")
-## 减益落在目标身上时飘的那个名字(和 DNF 的异常状态提示一样)
-const DEBUFF_COLOR := Color("c07cf0")
 ## 怪物出技能时飘在它头顶的技能名
 const SKILL_COLOR := Color("ffb347")
 
@@ -48,6 +46,8 @@ func _ready() -> void:
 	battle.hit_landed.connect(_on_hit_landed)
 	battle.hit_missed.connect(_on_hit_missed)
 	battle.debuff_applied.connect(_on_debuff_applied)
+	battle.ailment_applied.connect(_on_ailment_applied)
+	battle.ailment_ticked.connect(_on_ailment_ticked)
 	battle.monster_skill.connect(_on_monster_skill)
 	overlay.battle = battle
 	overlay.game = game
@@ -121,7 +121,24 @@ func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:
 ## 减益落在目标身上了(和 DNF 的异常状态一样报一下): 头顶(名字的上面)飘它的名字, 配置里的英文原文过 I18n
 func _on_debuff_applied(target: Entity, debuff: Dictionary, _source: Entity) -> void:
 	var top := target.global_position.y - target.bounds.size.y - 36.0
-	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), I18n.t(str(debuff["name"])), DEBUFF_COLOR, 15)
+	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), I18n.t(str(debuff["name"])), AilmentDB.DEBUFF_COLOR, 15)
+
+## 异常状态落在目标身上了(和 DNF 的异常状态提示一样): 头顶(名字的上面)飘它的名字, 用这一种异常的颜色; 人物中了控制类的(眩晕 / 冰冻 / 束缚)字更大
+func _on_ailment_applied(target: Entity, kind: String, _source: Entity) -> void:
+	var def := AilmentDB.ailment(kind)
+	if def == null:
+		return
+	var top := target.global_position.y - target.bounds.size.y - 36.0
+	var control: bool = def.controls() and target is Player
+	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), I18n.t(def.display_name), def.color, 20 if control else 15)
+
+## 持续伤害掉了一跳: 头顶飘一个小一点的、这一种异常的颜色的数字(和普通伤害的黄色 / 红色区分开)
+func _on_ailment_ticked(target: Entity, kind: String, _source: Entity, damage: int) -> void:
+	var def := AilmentDB.ailment(kind)
+	if def == null:
+		return
+	var top := target.global_position.y - target.bounds.size.y - 20.0
+	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), "-%d" % damage, def.color, 14)
 
 ## 一只怪出了一个技能: 头顶(名字的上面)飘技能名(配置里的英文原文过 I18n)。没起名字的技能不飘
 func _on_monster_skill(monster: Monster, skill: MonsterDef.Skill) -> void:

@@ -15,9 +15,9 @@ const EXP_SIDE := 16.0
 ## 人物属性窗口: 摆在技能窗口和物品栏窗口之间的那一列, 三个窗口能同时开着互不遮挡。
 ## 左边离屏幕 372(技能窗口最多 364 宽, 再留 8), 宽 248, 右边离物品栏窗口(从 628 起)8;
 ## 底边和技能窗口对齐(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM), 往上长。
-## 高度约 385: 20 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)。顶在 y ≈ 230: 城镇里正好接在左上角说明面板的下面,
-## 地牢里说明多三行(底边约 305), 窗口的上沿叠进去一截, 盖住最后一行右边的 "F1 debug draw  F2 language"(这一层在 HUD 上面)。
-## 英文的属性名太长, 两列排不下, 字号和行距再压就不好认了。屏幕就这么大, 等窗口能拖动、默认位置重新排的时候再收拾(任务 32)
+## 高度约 480: 21 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)+ 属强 / 属抗 5 行(列标题 + 四种属性, 见 ElementTable)。
+## 顶在 y ≈ 136: 压进左上角说明面板不少(城镇里压住最后 4 行的右半, 'World map' 到 'F1 debug draw  F2 language'; 地牢里说明多三行、底边约 305, 盖住下面 7 行的右半)。
+## 英文的属性名太长, 两列排不下, 字号和行距再压就不好认了。屏幕就这么大, 等窗口能拖动、默认位置重新排的时候再收拾(任务 32)。
 const WINDOW_LEFT := 372.0
 const WINDOW_WIDTH := 248.0
 const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
@@ -35,10 +35,13 @@ var _level_label: Label
 var _exp_label: Label
 var _exp_mini: ExpBar
 var _table: StatTable
+## 属强 / 属抗那一块(主表下面): 第一行是列标题, 四种属性各一行
+var _elements: ElementTable
 ## 写死了文字的两个标题(换语言的时候重写, 见 retranslate)
 var _title: Label
 var _exp_title: Label
-## 属性表的每一行现在写的字(测试也读它): 键 -> {"value": 数值的字, "bonus": 括号里加成的字, "color": 加成的颜色}
+## 属性表的每一行现在写的字(测试也读它): 键 -> {"value": 数值的字, "bonus": 括号里加成的字, "color": 加成的颜色}。
+## 主表和属强 / 属抗那一块的行都在里面(行是同一份, 改了这边那边也变)
 var _rows: Dictionary = {}
 
 func _ready() -> void:
@@ -110,10 +113,16 @@ func _refresh_window() -> void:
 	_set_row("crit_dmg", _pct(CharacterDB.crit_damage() + player.crit_damage), int(roundf(float(b.get("crit_dmg", 0.0)))))
 	_set_row("hit", _pct(player.accuracy), int(roundf(float(b.get("hit", 0.0)))))
 	_set_row("evasion", _pct(player.evasion), int(roundf(float(b.get("evasion", 0.0)))))
+	# 异常状态抗性、每种属性的强化 / 抗性: 总数, 括号里是装备 / 技能给的加成(同四维)
+	_set_row("ailment_resist", str(roundi(player.ailment_resist)), int(roundf(float(b.get("ailment_resist", 0.0)))))
+	for id in ItemDB.ELEMENTS:
+		_set_row("el_" + id, str(roundi(float(player.element_power.get(id, 0.0)))), int(roundf(float(b.get("el_" + id, 0.0)))))
+		_set_row("res_" + id, str(roundi(float(player.element_resist.get(id, 0.0)))), int(roundf(float(b.get("res_" + id, 0.0)))))
 	# 百分比类的只有加成, 没有基础值: 加成那一格写 +12%
 	for key in ["attack_speed", "cast_speed", "move_speed", "basic", "skill"]:
 		_set_row(key, "", int(roundf(float(b.get(key, 0.0)))))
 	_table.queue_redraw()
+	_elements.queue_redraw()
 
 ## 一个百分数写成的数值: 12.5 -> "13%"
 static func _pct(value: float) -> String:
@@ -191,7 +200,7 @@ func _build_window() -> void:
 	box.add_child(_exp_mini)
 
 	# 属性表: 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
-	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率是总数 + 括号里的加成
+	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率、异常状态抗性是总数 + 括号里的加成
 	_table = StatTable.new([
 		["str", "Strength", true, true],
 		["int", "Intelligence", true, true],
@@ -213,9 +222,15 @@ func _build_window() -> void:
 		["crit_dmg", "Critical Damage", true, true],
 		["hit", "Hit Rate", true, true],
 		["evasion", "Evasion Rate", true, true],
+		["ailment_resist", "Status Ailment Resistance", true, true],
 	])
 	box.add_child(_table)
-	_rows = _table.rows
+	# 属强 / 属抗(任务 25): 四种属性各一行, 属强、属抗两列并排, 第一行是列标题。两块的行合在一起, _set_row 不用管行在哪一块
+	_elements = ElementTable.new()
+	box.add_child(_elements)
+	_rows = _table.rows.duplicate()
+	for key in _elements.rows:
+		_rows[key] = _elements.rows[key]
 
 func _spring(parent: Container) -> void:
 	var c := Control.new()
@@ -261,6 +276,50 @@ class StatTable extends Control:
 			if r["value_slot"] and r["value"] != "":
 				draw_string(font, Vector2(right - 120.0, y + ASCENT), r["value"], HORIZONTAL_ALIGNMENT_RIGHT, 120.0, SIZE, UiKit.TEXT)
 			y += PITCH
+
+
+## 属强 / 属抗那一块(和 DNF 的属强 / 属抗一样): 第一行是两个列标题(Strengthening / Resistance), 下面四种属性各一行——
+## "属性名   属强 (加成)   属抗 (加成)"。和 StatTable 一样自己画字(换语言的时候 I18n 让它重画);
+## 行的键(el_fire / res_fire ...)和 _set_row 用的一样, 每一行的字段同 StatTable
+class ElementTable extends Control:
+	const SIZE := 12
+	const PITCH := 15.0
+	## 基线离这一行顶多远
+	const ASCENT := 12.0
+	## 最左边属性名那一列多宽; 剩下的宽度属强 / 属抗两列平分
+	const NAME_WIDTH := 44.0
+	## 每一列最右边写括号里加成的那一块多宽
+	const BONUS_WIDTH := 44.0
+	const GAP := 4.0
+
+	var rows: Dictionary = {}
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for i in ItemDB.ELEMENTS.size():
+			var id: String = ItemDB.ELEMENTS[i]
+			for prefix in ["el_", "res_"]:
+				rows[prefix + id] = {"label": ItemDB.ELEMENT_NAMES[i], "value": "", "bonus": "", "color": UiKit.GOOD, "value_slot": true, "bonus_slot": true}
+		custom_minimum_size = Vector2(0.0, PITCH * float(ItemDB.ELEMENTS.size() + 1))
+
+	func _draw() -> void:
+		var font := ThemeDB.fallback_font
+		var col := (size.x - NAME_WIDTH) * 0.5
+		draw_string(font, Vector2(NAME_WIDTH, ASCENT), I18n.t("Strengthening"), HORIZONTAL_ALIGNMENT_RIGHT, col, SIZE, UiKit.HINT)
+		draw_string(font, Vector2(NAME_WIDTH + col, ASCENT), I18n.t("Resistance"), HORIZONTAL_ALIGNMENT_RIGHT, col, SIZE, UiKit.HINT)
+		var y := PITCH
+		for id in ItemDB.ELEMENTS:
+			draw_string(font, Vector2(0.0, y + ASCENT), I18n.t(rows["el_" + id]["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)
+			_cell(font, Vector2(NAME_WIDTH, y), col, rows["el_" + id])
+			_cell(font, Vector2(NAME_WIDTH + col, y), col, rows["res_" + id])
+			y += PITCH
+
+	## 一格: 数值靠右(加成那一块的左边), 括号里的加成写在这一列的最右边(没有加成不写)
+	func _cell(font: Font, at: Vector2, col: float, r: Dictionary) -> void:
+		if r["value"] != "":
+			draw_string(font, at + Vector2(col - BONUS_WIDTH - GAP - 40.0, ASCENT), r["value"], HORIZONTAL_ALIGNMENT_RIGHT, 40.0, SIZE, UiKit.TEXT)
+		if r["bonus"] != "":
+			draw_string(font, at + Vector2(col - BONUS_WIDTH, ASCENT), r["bonus"], HORIZONTAL_ALIGNMENT_RIGHT, BONUS_WIDTH, SIZE, r["color"])
 
 
 ## 经验条: 深色的槽, 金色的填充。compact = false(屏幕底下那一条)时左端写等级、中间写百分比、右边写"这一级已有的 / 这一级要的";

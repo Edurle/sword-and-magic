@@ -26,26 +26,28 @@ extends Node
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度),
-## 36e ~ 36g 是放出去的东西的提示框: 持续区域(每一下的伤害 / 持续时间 / 间隔 / 减益)、召唤物(谁 / 多久 / 同时几只)、空中技能(多一行 Usable in the air)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 36e ~ 36g 是放出去的东西的提示框: 持续区域(每一下的伤害 / 持续时间 / 间隔 / 减益)、召唤物(谁 / 多久 / 同时几只)、空中技能(多一行 Usable in the air)、带属性和异常状态的技能(36h / 36i: 多一行属性、异常状态的几率 / 持续几秒 / 每秒百分之几)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
 ## 40b ~ 40f 是技能放出去的东西(单房间): 飞行物飞到半路、持续区域和它留在怪头顶的减益、两只召唤物自己上去打怪、空中技能(人悬在空中出招)、开着调试绘制的飞行物和区域,
 ## 40g ~ 40l 是怪物的招(单房间): 两段的普攻、首领出旋风斩(头顶飘技能名)、远程怪吐孢子弹、脚下的孢子爆发和留在人物身上的减益、魔法型的怪留下的减速、
 ## 开着调试绘制的旋风斩判定框 / 飞行中的石头 / 震地的区域,
+## 40m ~ 40q 是属性强化 / 抗性、异常状态(单房间): 怪物头顶的状态图标和中招的名字(鼠标停在上面写出名字和还剩几秒)、人物中了眩晕 / 冰冻 / 束缚 + 灼烧、
+## 火属性的技能打在抗火和不抗火的两种怪身上, 41b 是人物属性窗口里的属强 / 属抗 / 异常抗性(城镇), 44c 是带属强 / 属抗的装备(星蓝宝石)的提示框,
 ## 11g ~ 11i 是刷怪的进阶(测试用的地牢里的 3 x 2 大房间): 怪按单元分堆(缩小镜头看全貌)、开着调试绘制看每一堆的范围(淡蓝色的框)、
 ## 近看一堆(远程的孢子史莱姆站在后半边), 15e 是精英房 = 固定 2 只精英 + 一群小怪(地牢的 elite_count); 右上角状态面板的右列多了一行怪物值(用了的 / 房间的),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
-## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口、
-## 技能窗口里持续区域 / 召唤物的提示框(53b / 53c)、商店(52b)):
+## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、中了异常状态的人物和怪物头顶的图标(51d)、物品栏的提示框、技能 / 人物窗口、
+## 技能窗口里持续区域 / 召唤物的提示框(53b / 53c)、带属性和异常状态的提示框(53d)、人物属性窗口里的属强 / 属抗(53e)、商店(52b)):
 ## 检查中文能显示、没有漏翻的地方。
 ## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(等级 / 经验 / 通关过几个地牢, 选中的是 GAME START)、删除角色的确认框、没有角色(空的角色栏),
 ## 和中文的这两张(54d / 54e)。
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g
-## / 11g / 11h / 11i / 15e / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
+## / 11g / 11h / 11i / 15e / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -1350,6 +1352,12 @@ func _run() -> void:
 	# 36g. 空中技能(飞刃)的提示框: 多一行 Usable in the air(hangs in the air while casting)
 	await _mouse_move(skills_ui.tree_slot("flying_blade").get_global_rect().get_center())
 	await _shot("36g_air_tooltip")
+	# 36h / 36i. 带属性和异常状态的提示框(火焰斩: 多一行 Element, 打中了一半几率灼烧(几率 / 持续几秒 / 每秒百分之几, 括号里是下一级);
+	#      霜刺: 冰冻的几率和持续几秒都随等级涨)
+	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _shot("36h_element_tooltip")
+	await _mouse_move(skills_ui.tree_slot("frost_sting").get_global_rect().get_center())
+	await _shot("36i_freeze_tooltip")
 	await _drop(main)
 
 	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、底部的法力值条少了一截, 斗气(打中 +4、放技能 +6)涨到 10
@@ -1484,6 +1492,7 @@ func _run() -> void:
 	await _drop(main)
 	await _capture_objects()
 	await _capture_monster_moves()
+	await _capture_ailments()
 
 	# 41. 人物属性窗口(城镇): 3 级、经验过半; 穿着带四维的装备(余烬之刃 +8 力量、猎手背心 +3 体力、银耳环 +3 精神)和猎鹰之戒
 	#     (暴击 5 / 魔法暴击 3 / 暴击伤害 10 / 命中 4 / 回避 2 / 施放速度 5), 括号里是装备给的加成; 屏幕最底下是经验条(Lv.3, 约 60%)
@@ -1865,6 +1874,172 @@ func _capture_monster_moves() -> void:
 	await _step(60)
 	await _drop(main)
 
+## 40m ~ 40q / 41b / 44c. 属性强化 / 抗性、异常状态(单房间布局): 怪物头顶的状态图标和名字、人物中了眩晕 / 冰冻 / 束缚 + 灼烧、
+## 火属性的技能打在两种带属性的怪身上; 人物属性窗口里的属强 / 属抗 / 异常抗性; 带属强的装备的提示框
+func _capture_ailments() -> void:
+	# 人物头顶的飘字从头顶上方 36 px 往上飘: 站在上面几格会被左上 / 右上两个面板挡住, 这几张都摆在最下面两条格上
+	var lane := 580.0
+	# 40m. 怪物头顶的状态图标: 一排五只怪分别带着灼烧 / 中毒 / 出血 / 眩晕 / 束缚 + 减益, 身上染着那一种异常的颜色, 头顶飘着中招的名字;
+	#      持续伤害的每一跳飘一个它颜色的小数字(刚掉了一跳); 鼠标停在最后一只上, 图标下面写出名字和还剩几秒
+	var main := await _spawn_single()
+	var player := _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	await _ailment_row(main)
+	await _shot("40m_status_icons")
+	Input.warp_mouse(_to_window(Vector2(760.0, 540.0)))   # 鼠标挪回去(12b 之后它一直停在这儿)
+	await _drop(main)
+
+	# 40n. 人物中了眩晕(余烬史莱姆的烈焰冲撞): 受击硬直过了、人站着动不了, 头顶转着星星、飘着大号的 Stun, 右上角的状态面板写着 stunned,
+	#      物品栏上方的状态条上多了一个状态图标(还剩几秒)
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(660.0, lane)
+	var ember := _spawn_monster_at(main, "ember_slime", Vector2(620.0, lane))
+	ember.facing = 1
+	await _step(2)   # 包围盒要等一帧才跟到新位置
+	_land_on_player(battle, player, ember, ember.skills[1])
+	await _step(24)
+	await _shot("40n_player_stunned")
+	await _step(90)
+	await _drop(main)
+
+	# 40o. 人物被冰冻(霜冻史莱姆的冰冻弹): 动画停在站立的那一帧、染成冰蓝色, 状态面板写着 frozen, 状态条上是冰冻的图标
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(660.0, lane)
+	var frost := _spawn_monster_at(main, "frost_slime", Vector2(632.0, lane))
+	frost.facing = 1
+	await _step(2)   # 包围盒要等一帧才跟到新位置
+	_land_on_player(battle, player, frost, frost.skills[0])
+	await _step(24)
+	await _shot("40o_player_frozen")
+	await _step(90)
+	await _drop(main)
+
+	# 40p. 人物被束缚 + 灼烧: 余烬史莱姆的普攻留下灼烧(每一跳掉血、飘一个小数字), 霜冻史莱姆的寒冰束缚把人定在原地(紫色, 站着、手能动);
+	#      状态面板写着 rooted, 状态条上两个图标(还剩几秒)
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(660.0, lane)
+	ember = _spawn_monster_at(main, "ember_slime", Vector2(620.0, lane))
+	ember.facing = 1
+	await _step(2)   # 包围盒要等一帧才跟到新位置
+	_land_on_player(battle, player, ember, ember.attack)
+	# 束缚是霜冻史莱姆的招上的: 它站在旁边(场地只有 8 格, 再往后站会被挤回最后一格)
+	frost = _spawn_monster_at(main, "frost_slime", Vector2(560.0, 584.0))
+	frost.facing = 1
+	await _step(20)
+	player.apply_ailment({"kind": "root", "chance": 100.0, "time": 2.5}, frost)   # 寒冰束缚是持续区域(没有判定框): 直接上, 补发一次中招的信号
+	battle.ailment_applied.emit(player, "root", frost)
+	await _step(14)   # 灼烧的第一跳刚掉
+	await _shot("40p_player_rooted_burning")
+	await _step(90)
+	await _drop(main)
+
+	# 40q. 火属性的技能(火焰斩): 26 级的人物穿着加火属强的装备(火属强 25), 一记火焰斩打在抗火的余烬史莱姆和不抗火的霜冻史莱姆身上;
+	#      伤害数字、火色的斩击特效, 史莱姆身上还挂着一半几率上的灼烧
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 26
+	for id in ["ember_blade", "flame_stone", "relic_band"]:
+		_wear(player, id)
+	# 两只怪都要和人物同格(脚底的 y 在 576 ~ 608 之间, 格高 32)、都在判定框里(人物前面 2 ~ 84 px), 一前一后错开 26 px: 头顶的名字、伤害数字才不叠在一起
+	player.global_position = Vector2(450.0, lane)
+	player.facing = 1
+	ember = _spawn_monster_at(main, "ember_slime", Vector2(486.0, 604.0), 5000)
+	frost = _spawn_monster_at(main, "frost_slime", Vector2(552.0, 578.0), 5000)
+	await _step(2)
+	player.start_attack(SkillDB.attack(SkillDB.skill("flame_slash"), 1))
+	await _step(28)   # 判定从 0.16 秒起; 顿帧 3 帧、受击的闪白再退 0.2 秒: 这时候闪白刚过(看得到灼烧的染色), 伤害数字和名字还在
+	await _shot("40q_flame_slash")
+	await _step(60)
+	await _drop(main)
+
+	# 41b. 人物属性窗口里的属强 / 属抗 / 异常抗性(城镇): 26 级, 穿着余烬之刃(火属强 +10)、星蓝宝石(冰属强 +12、火抗 +10)、风火耳环(光属强 +8)、
+	#      女巫挂坠(暗属强 +10、光抗 +10)、精炼锁甲(冰抗 +15)、墓穴长裤(暗抗 +10)、遗迹护腕(异常抗性 +20):
+	#      主表最后多一行异常抗性, 下面是属强 / 属抗两列(四种属性各一行, 括号里是加成)。窗口比原来高了约 100, 上沿压进左上角的说明面板
+	main = await _spawn()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 26
+	for id in ["ember_blade", "star_sapphire", "windfire_earring", "witch_pendant", "tempered_chain", "grave_trousers", "relic_band"]:
+		_wear(player, id)
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_character")
+	await _step(6)
+	await _shot("41b_character_elements")
+	await _drop(main)
+
+	# 44c. 带属强 / 属抗的装备(星蓝宝石)的提示框: 冰属性强化 +12、火属性抗性 +10
+	main = await _spawn()
+	main.get_node("Battle").debug_draw = false
+	var items: CanvasLayer = main.get_node("ItemUI")
+	player = _game(main).player
+	player.inventory.add(ItemDB.item("star_sapphire"))
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(items.slot_view(_ref_of(player.inventory, "star_sapphire")).get_global_rect().get_center())
+	await _shot("44c_element_gear_tooltip")
+	await _drop(main)
+
+## 一排带着异常状态的怪(40m / 51d): 灼烧 / 中毒 / 出血 / 眩晕 / 束缚 + 减益, 鼠标停在最后一只上。hurt_player = true 时人物也中一记眩晕
+## (右上角的状态面板跟着写出来)。飘字和图标都是每帧画的: 摆好之后当场拍
+func _ailment_row(main: Node2D, hurt_player := false) -> void:
+	var player := _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 580.0
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(640.0, 400.0)
+	var row := [
+		["ember_slime", 150.0, {"kind": "burn", "chance": 100.0, "time": 8.0, "damage": 10.0}],
+		["slime", 380.0, {"kind": "poison", "chance": 100.0, "time": 8.0, "damage": 10.0}],
+		["ogre", 610.0, {"kind": "bleed", "chance": 100.0, "time": 8.0, "damage": 10.0}],
+		["slime", 840.0, {"kind": "stun", "chance": 100.0, "time": 8.0}],
+		["frost_slime", 1070.0, {"kind": "root", "chance": 100.0, "time": 8.0}],
+	]
+	var last: Monster = null
+	for s in row:
+		var m := _spawn_monster_at(main, s[0], Vector2(s[1], lane), 5000)
+		m.apply_ailment(s[2], player)
+		if s[2]["kind"] == "root":
+			m.apply_debuff({"name": "Hexed", "time": 8.0, "stats": {"move_speed": -30.0}}, player)
+			last = m
+		battle.ailment_applied.emit(m, str(s[2]["kind"]), player)   # 直接上的不走结算: 补发一次, 头顶飘中招的名字
+	await _step(26)
+	if hurt_player:
+		var ember := _spawn_monster_at(main, "ember_slime", Vector2(700.0, 400.0))
+		ember.facing = -1
+		_land_on_player(battle, player, ember, ember.skills[1])
+	await _step(6)   # 到了持续伤害的第一跳(0.5 秒): 头顶飘着它颜色的小数字; 怪物中招时飘的名字已经淡得快没了(鼠标停上去看名字)
+	# 怪物头顶的悬停看的是鼠标的真实位置(get_global_mouse_position), 合成的移动事件不算: 把鼠标真的挪过去(同 12b)
+	Input.warp_mouse(_to_window(Vector2(last.global_position.x, last.global_position.y - 10.0)))
+	await _step(6)   # 系统把这次移动送回来要一两帧
+
+## monster 的一招(直接拿它的判定框结算一次, 不走出招的动作)打在人物身上, 人物不被击退
+func _land_on_player(battle: BattleSpace, player: Player, monster: Monster, move: AttackDef) -> void:
+	var boxes: Array[Hitbox] = [Hitbox.new(monster, move)]
+	battle._resolve(boxes, monster.arena, true)
+	player.knockback = Vector2.ZERO
+
+
 ## 11g ~ 11i / 15e. 刷怪的进阶: 一个测试用的地牢(起点(0, 0), 右边是 3 x 2 的大房间、上面是一格的精英房、再往右是 3 x 2 的 Boss 房),
 ## 每个单元 200 怪物值。大房间里怪按单元分堆(一个单元一堆; 11g / 11h 缩小了拍整个房间, 两个面板先藏起来);
 ## 远程怪站在自己那一堆的后半边(11i 近看下面一排的一堆, 开着调试绘制); 精英房固定 2 只精英 + 照普通房间取的小怪(15e)
@@ -2031,6 +2206,23 @@ func _capture_zh() -> void:
 	DropDB._reset()
 	DropDB.ensure_loaded()
 	await _drop(main)
+	# 51d. 中文的异常状态: 人物中了眩晕(头顶飘着名字、转着星星, 状态面板写着(眩晕), 状态条上的图标和它还剩几秒),
+	#      一排怪物带着灼烧 / 中毒 / 出血 / 眩晕 / 束缚 + 减益(鼠标停在最后一只上: 图标下面写着名字和还剩几秒)
+	# (不用 _spawn_single: 那是测试地牢, 名字不在翻译表里; 这里用雷鸣废墟的单房间布局, Boss 房里刷出来的怪清掉)
+	main = await _spawn()
+	d = await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), DungeonLayout.from_cells([Vector2i.ZERO], Vector2i.ZERO, Vector2i.ZERO))
+	for m in d.room.monsters:
+		m.queue_free()
+	await _step(4)   # 清空之后会报通关的横幅, 等它出来再收掉
+	main.get_node("HUD").hide_banner()
+	await _step(2)
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	await _ailment_row(main, true)
+	await _shot("51d_zh_status_icons")
+	Input.warp_mouse(_to_window(Vector2(760.0, 540.0)))   # 鼠标挪回去(12b 之后它一直停在这儿)
+	await _step(90)
+	await _drop(main)
 	# 52. 物品栏, 鼠标停在铁剑上: 纸娃娃里的部位名、分页、提示框(名字 / 稀有度 / 属性 / 说明 / 操作提示)
 	main = await _spawn()
 	game = _game(main)
@@ -2057,6 +2249,18 @@ func _capture_zh() -> void:
 	await _shot("53b_zh_field_tooltip")
 	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
 	await _shot("53c_zh_summon_tooltip")
+	# 53d / 53e. 中文技能窗口里带属性和异常状态的提示框(火焰斩: 属性一行、灼烧的几率 / 持续几秒 / 每秒百分之几);
+	#      人物属性窗口里的属强 / 属抗 / 异常抗性(26 级, 穿着一身带属强 / 属抗的装备, 括号里是加成)
+	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _shot("53d_zh_element_tooltip")
+	await _press("toggle_skills")
+	await _press("toggle_inventory")
+	player.level = 26
+	for id in ["ember_blade", "star_sapphire", "windfire_earring", "witch_pendant", "tempered_chain", "grave_trousers", "relic_band"]:
+		_wear(player, id)
+	await _step(6)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _shot("53e_zh_character_elements")
 	await _drop(main)
 	# 52b. 中文的商店: 南街的商人, "卖"的一页, 鼠标停在第一行上(提示框里的卖价和操作提示)
 	main = await _spawn()

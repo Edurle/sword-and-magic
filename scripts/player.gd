@@ -29,6 +29,9 @@ extends Entity
 ## 技能放出去的东西(飞行物 / 持续区域 / 召唤物, 判定段的 kind)到了时刻在这里放出去(见 _release): 飞行物和持续区域和怪物的一样
 ## (Entity._release: 换房间都跟着旧房间一起没了), 召唤物记在 _summons 里, 同时最多 max 只、换房间跟着走。
 ## 身上的减益(怪物的技能打的: 减速 / 降攻那种)和增益一个算法, 并进 _refresh_stats
+## 属性强化 / 属性抗性 / 异常状态抗性也是属性的合计(装备 + 被动 + 增益 - 减益, 见 _refresh_stats); 带属性的技能按属强放大(Entity.damage_taken)。
+## 身上的异常状态(怪物的招上的: 灼烧 / 冰冻 / 束缚那种)在 Entity.ailments: 眩晕 / 冰冻的时候 is_disabled(连击归零、按键不缓冲),
+## 束缚的时候走不了(见 _tick_behavior / _tick_dash); 自己上的持续伤害把怪打死算一次 kill(见 _on_ailment_ticked)
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
 signal item_used(def: ItemDef, restored: int)
@@ -185,6 +188,7 @@ func _ready() -> void:
 	# 命中在 BattleSpace 里结算: 特殊能力条跟着"打中 / 被打中"涨
 	if battle != null:
 		battle.hit_landed.connect(_on_hit_landed)
+		battle.ailment_ticked.connect(_on_ailment_ticked)
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
@@ -211,6 +215,9 @@ func _tick_behavior(_delta: float) -> void:
 		_set_state_if_changed(State.JUMP if is_airborne() else State.IDLE)
 		return
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if is_rooted():
+		# 束缚(和 DNF 一样): 走不了、跳不了, 照样能出手
+		dir = Vector2.ZERO
 	_tick_dash()
 	velocity = dir * move_speed
 	if is_dashing():
@@ -280,6 +287,13 @@ func _refresh_stats() -> void:
 	crit_damage = float(s.get("crit_dmg", 0.0))
 	accuracy = float(s.get("hit", 0.0))
 	evasion = float(s.get("evasion", 0.0))
+	# 属性强化 / 抗性、异常抗性: 属性的合计(装备 + 被动 + 增益 - 减益), 带属性的技能和怪物的招按它放大 / 减免(Entity.damage_taken)
+	ailment_resist = float(s.get("ailment_resist", 0.0))
+	element_power.clear()
+	element_resist.clear()
+	for i in ItemDB.ELEMENTS.size():
+		element_power[ItemDB.ELEMENTS[i]] = ItemDB.element_stat(s, i)
+		element_resist[ItemDB.ELEMENTS[i]] = ItemDB.element_stat(s, i, true)
 	basic_combo.clear()
 	for base in _basic_base:
 		basic_combo.append(_timed(base))
@@ -366,6 +380,8 @@ func apply_save(data: Dictionary) -> void:
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
 	debuffs.clear()
+	ailments.clear()
+	_on_ailments_changed()
 	_refresh_stats()
 	hp = max_hp
 	mp = float(max_mp)
@@ -546,6 +562,14 @@ func _on_hit_landed(attacker: Entity, target: Entity, _hitbox: Hitbox, _damage: 
 			gain_special(float(_special_gain.get("kill", 0.0)))
 	elif target == self:
 		gain_special(float(_special_gain.get("hurt", 0.0)))
+
+## 持续伤害掉了一跳(BattleSpace 发的): 自己上的持续伤害把怪打死的时候涨 kill(和打中一下打死的一样)。
+## 一跳本身不算"打中"(不涨 hit), 挨的持续伤害也不算"被打中"(不涨 hurt)
+func _on_ailment_ticked(target: Entity, _kind: String, source: Entity, _damage: int) -> void:
+	if not has_special() or source != self or target == self or not target.is_dead():
+		return
+	gain_special(float(_special_gain.get("kill", 0.0)))
+
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP
 func _apply_buff(def: SkillDef, rank: int) -> int:
@@ -799,6 +823,9 @@ func _dash_dir() -> int:
 ## 冲刺什么时候被别的事打断见 _physics_process(出手 / 受击 / 锁输入)
 func _tick_dash() -> void:
 	var t := _now()
+	if is_rooted():
+		_dash_key = ""   # 束缚着: 冲刺起不了, 正在冲的也断了
+		return
 	for action: String in SkillDB.DASH_ACTIONS:
 		if not Input.is_action_just_pressed(action):
 			continue

@@ -16,6 +16,8 @@ extends Entity
 ##
 ## 身上的减益(技能打的, 见 Entity.apply_debuff)在这里并进能力: 没有减益的时候各项是 _base 里的值(怪物表里的移速 / 命中 / 回避 / 防御,
 ## 攻击力 100), 减益的属性减成加在上面(_refresh_stats)。
+## 属性抗性 / 异常抗性是怪物表的 res / ailment_resist(apply_def), 减益的 res_* / ailment_resist 加在上面(降抗的减益对怪有用);
+## 怪物表的 immune 是对哪几种异常状态绝对免疫(is_immune_to)。中了束缚走不了, 眩晕 / 冰冻动不了(规则在 Entity)
 ## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
@@ -101,8 +103,12 @@ func apply_def(p_def: MonsterDef) -> void:
 	tint = def.tint
 	drop_table = def.drop_table
 	exp = def.exp
-	# 没有减益时的各项: 怪物是怪物表里的值(防御不写是 0), 攻击力固定 100(召唤物的换成人物的, 见 Summon.inherit)
-	_base = {"move_speed": def.move_speed, "hit": def.accuracy, "evasion": def.evasion, "atk": 100.0, "matk": 100.0, "def": def.defense, "mdef": def.magic_defense}
+	# 没有减益时的各项: 怪物是怪物表里的值(防御不写是 0), 攻击力固定 100(召唤物的换成人物的, 见 Summon.inherit);
+	# 异常抗性是怪物表的 ailment_resist, 属抗是怪物表的 res(没有的属性是 0)
+	_base = {"move_speed": def.move_speed, "hit": def.accuracy, "evasion": def.evasion, "atk": 100.0, "matk": 100.0, "def": def.defense, "mdef": def.magic_defense,
+		"ailment_resist": def.ailment_resist}
+	for id in ItemDB.ELEMENTS:
+		_base["res_" + id] = float(def.res.get(id, 0.0))
 	_refresh_stats()
 
 ## 按地牢的等级 / 难度把这一只的伤害乘 k(四舍五入): 普攻和每个技能的每一段都乘(Room._scale_monster)。
@@ -114,7 +120,9 @@ func scale_damage(k: float) -> void:
 		s.scale_damage(k)
 
 ## 按没有减益时的各项(_base)和身上减益的属性减成重算能力: 移速按百分比, 攻击力 / 防御是加减点数, 命中 / 回避是加百分点。
-## 防御不写的怪 def、mdef 是 0, 减防对它没有用; 别的属性减成(四维 / 攻速那些)怪物不吃
+## 防御不写的怪 def、mdef 是 0, 减防对它没有用; 别的属性减成(四维 / 攻速那些)怪物不吃。
+## 属抗 / 异常抗性 = 怪物表的 res / ailment_resist + 减益的 res_* / ailment_resist(降抗的减益对怪有用, 和 DNF 的挑衅 / 绿阵一样);
+## 属强只有减益能给(怪物表里没有属强, 它的伤害是每一招自己的百分比)
 func _refresh_stats() -> void:
 	if _base.is_empty():
 		return
@@ -126,9 +134,20 @@ func _refresh_stats() -> void:
 	magic_defense = maxi(0, roundi(float(_base["mdef"]) + float(s.get("mdef", 0.0))))
 	accuracy = float(_base["hit"]) + float(s.get("hit", 0.0))
 	evasion = maxf(0.0, float(_base["evasion"]) + float(s.get("evasion", 0.0)))
+	ailment_resist = float(_base.get("ailment_resist", 0.0)) + float(s.get("ailment_resist", 0.0))
+	element_power.clear()
+	element_resist.clear()
+	for i in ItemDB.ELEMENTS.size():
+		var id: String = ItemDB.ELEMENTS[i]
+		element_power[id] = ItemDB.element_stat(s, i)
+		element_resist[id] = float(_base.get("res_" + id, 0.0)) + ItemDB.element_stat(s, i, true)
 
 func _on_debuffs_changed() -> void:
 	_refresh_stats()
+
+## 怪物表里写了对哪几种异常状态绝对免疫(immune); 召唤物也是怪物表里的一种, 一样看
+func is_immune_to(kind: String) -> bool:
+	return def != null and def.immune.has(kind)
 
 func _ready() -> void:
 	super()
@@ -280,6 +299,8 @@ func _pick_move(dist_x: float) -> int:
 	return pool[pool.size() - 1]
 
 func _apply_velocity() -> void:
+	if is_rooted():
+		velocity = Vector2.ZERO   # 束缚(和 DNF 一样): 走不了, 照样能出手(出招在 _use_move 里, 不看速度)
 	if absf(velocity.x) > 1.0:
 		facing = 1 if velocity.x > 0.0 else -1
 	_set_state_if_changed(State.MOVE if velocity != Vector2.ZERO else State.IDLE)

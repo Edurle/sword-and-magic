@@ -90,7 +90,11 @@ var force_skill := ""
 var magic := false
 ## 判定生效期间的前冲速度
 var lunge := 0.0
-## 判定段, 按时间排好。每段: {"from", "to"(秒), "box": Rect2, "damage", "knockback", "launch", "down", "hitstop", "stun"(后几个是 Scaled)}
+## 这个技能的伤害是什么属性(配置里的 element: AttackDef.Element.NONE / FIRE / ICE / LIGHT / DARK): 每一段都带着它,
+## 伤害的最后一步按攻方属强、目标属抗放大(见 Entity.damage_taken)。召唤物那一段拿自己的攻击打, 不算
+var element := AttackDef.Element.NONE
+## 判定段, 按时间排好。每段: {"from", "to"(秒), "box": Rect2, "damage", "knockback", "launch", "down", "hitstop", "stun"(后几个是 Scaled),
+## 可选 "debuff" / "ailment": 见 SkillDB.debuff / SkillDB.ailment}
 var hits: Array[Dictionary] = []
 ## 挥砍特效的颜色和大小
 var fx_color := Color(1.0, 0.97, 0.85)

@@ -34,6 +34,8 @@
 	"monster_exp_per_level": 0.5,
 	"combat": {
 		"crit": { "physical": 0, "magic": 0, "damage": 150 },
-		"accuracy": { "gap": { "free": 5, "per_level": 1, "max": 30 } }
+		"accuracy": { "gap": { "free": 5, "per_level": 1, "max": 30 } },
+		"element": { "divisor": 220 },
+		"ailment": { "immune": 200, "level_chance": 2, "immune_gap": 50, "level_time": 1 }
 	}
 }

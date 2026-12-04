@@ -1,0 +1,12 @@
+{
+	"interval": 0.5,
+	"ailments": [
+		{ "id": "bleed", "name": "Bleed", "type": "dot", "color": "#e5484d" },
+		{ "id": "poison", "name": "Poison", "type": "dot", "magic": true, "color": "#7cf26a" },
+		{ "id": "burn", "name": "Burn", "type": "dot", "magic": true, "color": "#ff9a3d" },
+		{ "id": "shock", "name": "Shock", "type": "dot", "magic": true, "color": "#ffe066" },
+		{ "id": "stun", "name": "Stun", "type": "stun", "color": "#ffd24a" },
+		{ "id": "freeze", "name": "Freeze", "type": "freeze", "color": "#8ee6ff" },
+		{ "id": "root", "name": "Root", "type": "root", "color": "#5ad0b8" }
+	]
+}
