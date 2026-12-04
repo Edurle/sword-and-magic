@@ -12,6 +12,10 @@ extends Node2D
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起(见 hit_chance / crit_chance; 掷骰在 BattleSpace)
+##   - 一次攻击的好几段里, 挂在身上的是近身判定(AttackDef.Kind.MELEE); 飞行物 / 持续区域 / 召唤物那种到了时刻由 _release 放出去
+##   - 空中技能(和 DNF 一样, 配置里的 air): hover 的动作期间停在空中, land 的动作一开始就快速下落(见 start_attack / _tick_vertical)
+##   - 减益(和 DNF 的减速 / 减防类技能一样): 打中了挂一段时间, 时间在这里往下走; 属性减成怎么并进能力由人物 / 怪物自己决定
+##     (Player / Monster 的 _on_debuffs_changed)
 ##
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击(只在站立 / 跑动 / 跳跃的时候跑)。
 
@@ -99,6 +103,10 @@ var hitstop := 0.0                   ## 顿帧剩余时间
 var hurt_timer := 0.0
 ## 挨了一下击倒的、还没倒: 在空中的落地之后倒地这么久(秒); 0 = 没有待倒地的
 var _pending_down := 0.0
+## 空中放的技能动作(hover, 滞空)期间不下落: 开始攻击的时候按"在不在空中"记下(见 start_attack / _tick_vertical)
+var _hover := false
+## 身上的减益: 名字 -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性减成(键 -> 数值), "source": 谁上的}
+var debuffs: Dictionary = {}
 ## 倒地期间包围盒至少这么高 = 倒下之前的身高(躺着的身体太矮, 见 _update_bounds)
 var _down_height := 0.0
 ## 起身的无敌闪了多久(秒); 0 = 现在没有在闪
@@ -144,6 +152,7 @@ func _exit_tree() -> void:
 		battle.unregister_entity(self)
 
 func _physics_process(delta: float) -> void:
+	_tick_debuffs(delta)
 	if hitstop > 0.0:
 		hitstop -= delta
 		if hitstop <= 0.0:
@@ -264,6 +273,10 @@ func jump() -> void:
 func _tick_vertical(delta: float) -> void:
 	if not is_airborne():
 		return
+	if _hover and state == State.ATTACK:
+		# 滞空(空中技能的 hover): 这一下动作播完之前停在空中, 掉不下去; 挨了一下(进了受击状态)照常掉
+		vz = 0.0
+		return
 	vz -= GRAVITY * delta
 	height += vz * delta
 	if height <= 0.0:
@@ -275,7 +288,8 @@ func _tick_vertical(delta: float) -> void:
 			_enter_down(true)   # 被挑飞的落地了: 倒地
 
 # ---------------------------------------------------------------- 攻击
-## 开始一次攻击。def 是第一段判定(带着动画 / 时长), 多段技能的后面几段在 def.segments 里
+## 开始一次攻击。def 是第一段判定(带着动画 / 时长), 多段技能的后面几段在 def.segments 里。
+## 空中技能(配置里的 air): 在空中放的时候, hover 的这段时间停在空中(见 _tick_vertical), land 的一开始就很快往下掉(落了地动作接着播)
 func start_attack(def: AttackDef) -> bool:
 	if state == State.ATTACK or is_dead() or is_disabled():
 		return false
@@ -287,6 +301,9 @@ func start_attack(def: AttackDef) -> bool:
 	for seg in def.segments:
 		_segments.append(seg)
 	_next_segment = 0
+	_hover = def.hover and is_airborne()
+	if def.land and is_airborne():
+		vz = -AttackDef.LAND_SPEED
 	_enter_state(State.ATTACK)
 	attack_started.emit(self, def)
 	return true
@@ -297,6 +314,7 @@ func cancel_attack() -> void:
 	attack_def = null
 	_segments.clear()
 	_next_segment = 0
+	_hover = false
 
 ## 强制取消: 现在的攻击立刻作废(判定框、还没生效的判定段都不要了), 同一帧接着打 def。
 ## 连击里接下一段、普攻里强制接技能都走这里: start_attack 在攻击状态里不放行, 所以先把状态拨回站立
@@ -314,12 +332,14 @@ func _tick_attack(delta: float) -> void:
 	if _active_hitbox != null and attack_time >= attack_def.active_to:
 		hitboxes.erase(_active_hitbox)
 		_active_hitbox = null
-	# 下一段的判定窗口到了(单段攻击只有一段)。每一段是一个新的判定框: 多段技能对同一个目标每一段各命中一次;
-	# 判定窗口是空的(to <= from, 增益技能的施放动作)就只播动作, 不出判定框
+	# 下一段轮到了(单段攻击只有一段)。近身判定是一个新的判定框: 多段技能对同一个目标每一段各命中一次;
+	# 判定窗口是空的(to <= from)就只播动作, 不出判定框。飞行物 / 持续区域 / 召唤物不挂在身上: 交给 _release 放出去
 	if _active_hitbox == null and _next_segment < _segments.size() and attack_time >= _segments[_next_segment].active_from:
 		attack_def = _segments[_next_segment]
 		_next_segment += 1
-		if attack_def.active_to > attack_def.active_from:
+		if attack_def.kind != AttackDef.Kind.MELEE:
+			_release(attack_def)
+		elif attack_def.active_to > attack_def.active_from:
 			_active_hitbox = Hitbox.new(self, attack_def)
 			hitboxes.append(_active_hitbox)
 			attack_active.emit(self, _active_hitbox)
@@ -327,12 +347,62 @@ func _tick_attack(delta: float) -> void:
 		velocity = Vector2(attack_def.lunge * facing, 0.0) if _active_hitbox != null else Vector2.ZERO
 	if attack_time >= attack_def.duration:
 		attack_def = null
+		_hover = false
 		_enter_state(State.JUMP if is_airborne() else State.IDLE)
+
+## 攻击的一段是放出去的东西(飞行物 / 持续区域 / 召唤物, AttackDef.kind 不是 MELEE): 到了时刻在这里放。
+## 基类什么都不放; 人物的见 Player._release
+func _release(_seg: AttackDef) -> void:
+	pass
 
 ## 顿帧: 暂停移动与动画
 func apply_hitstop(duration: float) -> void:
 	hitstop = maxf(hitstop, duration)
 	anim.pause()
+
+# ---------------------------------------------------------------- 减益
+## 给自己上减益 d({"name", "time", "stats"}, 见 SkillDB.debuff), source = 谁上的。
+## 和 DNF 的减速 / 减防类技能一样持续一段时间: 同名的减益算一种, 不叠加——再上一次重新计时(剩下的时间取长的), 属性换成这一次的。
+## 死了 / 无敌的(起身期间)不上, 返回 false
+func apply_debuff(d: Dictionary, source: Entity) -> bool:
+	if is_dead() or is_invincible():
+		return false
+	var name := str(d["name"])
+	var old: Dictionary = debuffs.get(name, {})
+	debuffs[name] = {
+		"left": maxf(float(d["time"]), float(old.get("left", 0.0))),
+		"total": maxf(float(d["time"]), float(old.get("total", 0.0))),
+		"stats": d["stats"], "source": source,
+	}
+	_on_debuffs_changed()
+	return true
+
+## 减益的时间往下走, 到点的去掉。每帧都走(顿帧里也走)
+func _tick_debuffs(delta: float) -> void:
+	if debuffs.is_empty():
+		return
+	var expired := false
+	for name in debuffs:
+		debuffs[name]["left"] = float(debuffs[name]["left"]) - delta
+		expired = expired or float(debuffs[name]["left"]) <= 0.0
+	if not expired:
+		return
+	for name in debuffs.keys():
+		if float(debuffs[name]["left"]) <= 0.0:
+			debuffs.erase(name)
+	_on_debuffs_changed()
+
+## 身上减益的属性合计: 键 -> 数值(和增益的 stats 是同一种键, 见 ItemDB.STAT_INFO)
+func debuff_stats() -> Dictionary:
+	var totals := {}
+	for d in debuffs.values():
+		for key in d["stats"]:
+			totals[key] = float(totals.get(key, 0.0)) + float(d["stats"][key])
+	return totals
+
+## 身上的减益变了(上了 / 到点了 / 清掉了): 人物和怪物在这里重新算能力(Player / Monster)
+func _on_debuffs_changed() -> void:
+	pass
 
 # ---------------------------------------------------------------- 命中 / 暴击
 ## 等级(等级压制用, 见 hit_chance): 人物 / 怪物各自有; 没有等级的实体按 1 级算
@@ -460,6 +530,7 @@ func die() -> void:
 	velocity = Vector2.ZERO
 	knockback = Vector2.ZERO
 	_pending_down = 0.0
+	debuffs.clear()   # 死了身上的减益就不要了
 	_enter_state(State.DEAD)
 	died.emit(self)
 	if auto_free_on_death:
@@ -487,6 +558,7 @@ func reset(pos: Vector2) -> void:
 	_flash_mat.set_shader_parameter("alpha", 1.0)
 	_apply_look()
 	cancel_attack()
+	debuffs.clear()   # 重生: 和增益一样清掉(能力怎么跟着回去见各家的 reset)
 	anim.play()
 	_enter_state(State.IDLE)
 	_sync_visual()

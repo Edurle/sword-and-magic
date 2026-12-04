@@ -10,6 +10,17 @@ enum Type { ATTACK, BUFF, PASSIVE, FORCE }
 const SPEED_ATTACK := "attack"
 const SPEED_CAST := "cast"
 
+## 空中技能(配置里的 air, 和 DNF 一样逐个技能配): 不写(AIR_NONE)= 只能在地面上放, 大部分技能是这样;
+## AIR_CAST 空中也能放, 施放期间照常往下落; AIR_HOVER 空中也能放, 施放期间停在空中(滞空, DNF 的空中射击那种);
+## AIR_LAND 空中也能放, 放的时候很快落地(DNF 的银光落刃那种); AIR_ONLY 只能在空中放(DNF 的空中连斩那种)。
+## 见 Player._cast_skill / Entity._tick_vertical
+const AIR_NONE := ""
+const AIR_CAST := "cast"
+const AIR_HOVER := "hover"
+const AIR_LAND := "land"
+const AIR_ONLY := "only"
+const AIR_MODES := [AIR_CAST, AIR_HOVER, AIR_LAND, AIR_ONLY]
+
 ## 按技能等级线性变化的数值: rank 级的值 = base + step x (rank - 1)。
 ## 配置里写一个数(每级都一样)或者 [base, step]
 class Scaled:
@@ -52,6 +63,8 @@ var anim := "attack"
 var duration := 0.4
 ## 施放动作跟哪个速度: SPEED_ATTACK(攻击速度, 不写时的默认) / SPEED_CAST(施放速度)。见 Player._cast_skill
 var speed := SPEED_ATTACK
+## 空中技能的写法(AIR_ 里的一个); 主动技能之外的都是 AIR_NONE
+var air := AIR_NONE
 ## 带不带霸体(配置里的 armor): 攻击技能是施放期间霸体, 增益是增益生效期间霸体
 var super_armor := false
 ## 指令(搓招): 配置里写的原文, 比如 "↓→+attack"; "" = 这个技能没有指令
@@ -63,6 +76,10 @@ var command_key := ""
 ## 这个技能有没有配指令
 func has_command() -> bool:
 	return command_key != ""
+
+## 空中能不能放(配置里的 air 写了 cast / hover / land / only)
+func usable_in_air() -> bool:
+	return air != AIR_NONE
 
 # ---------------------------------------------------------------- 强制
 ## 强制技能(type 是 force)强制的那个技能的 id; 别的类型是 ""

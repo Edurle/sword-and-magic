@@ -8,9 +8,12 @@ extends RefCounted
 ##
 ##   id, name         name 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/monsters.csv(见 I18n), 显示的时候才翻译
 ##   scene            可选: 画面用的场景; 不写是 res://scenes/<id>.tscn
+##   ally             可选, true = 这种怪是召唤物: 站在人物这边替人物打, 由技能的 summon 段召出来(data/skills.json, 见 SkillDB / Summon)。
+##                    这样的怪不刷在地牢里(地牢的刷怪表里写了报错), 不用写 cost, 场景的根节点带 Summon 脚本
 ##   hp               1 级时的生命(>= 1)。进了地牢再按地牢的等级和难度加强(见 Room._scale_monster)
 ##   cost             怪物值(>= 1 的整数): 这种怪占房间多少怪物值。房间的怪物值 = 每个单元的怪物值(地牢的 monster_budget, 不写 100)
-##                    x 房间的单元数, 一个房间里刷几只按它算(见 GameData.DungeonDef.roll_room); 越强的怪占得越多
+##                    x 房间的单元数, 一个房间里刷几只按它算(见 GameData.DungeonDef.roll_room); 越强的怪占得越多。
+##                    召唤物(ally)用不上, 可以不写
 ##   hp_bars          可选: 生命条分几层(>= 1 的整数), 不写是 1。生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉
 ##                    (画法见 MonsterTag / HUD 的大血条, 每一层填了多少见 Monster.hp_row_fill)
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
@@ -40,7 +43,7 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp_table"]
+const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "armor", "footprint", "attack", "attack_range", "aggro_range", "attack_cooldown", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp_table"]
 ## attack 里可以写的字段(怪物的攻击只有一段判定, 技能用的多段 / 特效那些不开放)
 const ATTACK_KEYS := ["anim", "duration", "active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "armor"]
 ## 场景里要有的动画: 站 / 走, 受击 / 死亡 / 倒地 / 起身(Entity 进对应的状态时播); 攻击用的动画看 attack.anim
@@ -173,6 +176,7 @@ static func _parse_monster(raw: Dictionary) -> void:
 		_fail("%s: id 重复了" % where)
 		return
 	def.scene = str(raw.get("scene", "res://scenes/%s.tscn" % def.id))
+	def.ally = _flag(raw.get("ally", false), "%s 的 ally" % where)
 	if ItemDB.whole_number(raw.get("hp"), 1):
 		def.hp = int(raw["hp"])
 	else:
@@ -180,6 +184,8 @@ static func _parse_monster(raw: Dictionary) -> void:
 		def.hp = 1
 	if ItemDB.whole_number(raw.get("cost"), 1):
 		def.cost = int(raw["cost"])
+	elif def.ally:
+		def.cost = 1   # 召唤物不刷在房间里, 怪物值用不上
 	else:
 		_fail("%s: 怪物要有 cost(怪物值, 至少是 1 的整数): '%s'" % [where, str(raw.get("cost"))])
 		def.cost = 1
@@ -263,6 +269,8 @@ static func _check_scene(def: MonsterDef) -> void:
 	var node := (packed as PackedScene).instantiate()
 	if not (node is Monster):
 		_fail("怪物 '%s': 场景 %s 的根节点要带 Monster 脚本" % [def.id, def.scene])
+	elif def.ally and not (node is Summon):
+		_fail("怪物 '%s': 召唤物(ally)的场景 %s 的根节点要带 Summon 脚本(替人物打的才是召唤物)" % [def.id, def.scene])
 	else:
 		var anim := node.get_node_or_null("Visual/Anim") as AnimatedSprite2D
 		if anim != null and anim.sprite_frames != null:

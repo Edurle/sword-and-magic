@@ -30,6 +30,8 @@ const CRIT_TAKEN := Color("ff5a4a")
 ## 没打中(和 DNF 的 Miss 一样): 人物打空的是灰白色, 人物躲开的是绿色
 const MISS_COLOR := Color("c8d0e0")
 const DODGE_COLOR := Color("9fe36a")
+## 减益落在目标身上时飘的那个名字(和 DNF 的异常状态提示一样)
+const DEBUFF_COLOR := Color("c07cf0")
 
 ## 子界面的 _ready 都在这之后才跑, 所以在它们建界面之前把语言定下来
 func _enter_tree() -> void:
@@ -43,6 +45,7 @@ func _ready() -> void:
 	battle.fx_layer = fx_layer
 	battle.hit_landed.connect(_on_hit_landed)
 	battle.hit_missed.connect(_on_hit_missed)
+	battle.debuff_applied.connect(_on_debuff_applied)
 	overlay.battle = battle
 	overlay.game = game
 	hud.battle = battle
@@ -93,14 +96,14 @@ func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 		fx.scale_up = hitbox.def.fx_size
 		fx_layer.add_child(fx)
 
-## 打中了: 伤害数字(人物打出去的黄、挨到的红)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译
+## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	var overlap := hitbox.world_rect().intersection(target.bounds)
 	var pos := overlap.get_center() + Vector2(0, -18)
 	var crit := hitbox.is_crit(target)
 	if crit:
 		FloatingText.spawn(fx_layer, pos + Vector2(0, -22), "CRITICAL", UiKit.KEY, 13)
-	if attacker is Player:
+	if attacker.team == Entity.Team.PLAYER:
 		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), 28 if crit else 20)
 	else:
 		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), 28 if crit else 20)
@@ -110,7 +113,12 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 ## 没打中(和 DNF 的 Miss 一样): 目标身上飘一个 Miss——人物打空的灰白色, 人物躲开的绿色
 func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:
 	var pos := hitbox.world_rect().intersection(target.bounds).get_center() + Vector2(0, -18)
-	FloatingText.spawn(fx_layer, pos, "Miss", DODGE_COLOR if target is Player else MISS_COLOR, 20)
+	FloatingText.spawn(fx_layer, pos, "Miss", DODGE_COLOR if target.team == Entity.Team.PLAYER else MISS_COLOR, 20)
+
+## 减益落在目标身上了(和 DNF 的异常状态一样报一下): 头顶(名字的上面)飘它的名字, 配置里的英文原文过 I18n
+func _on_debuff_applied(target: Entity, debuff: Dictionary, _source: Entity) -> void:
+	var top := target.global_position.y - target.bounds.size.y - 36.0
+	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), I18n.t(str(debuff["name"])), DEBUFF_COLOR, 15)
 
 ## 用了一个消耗品: 头上报一下回了多少
 func _on_item_used(_def: ItemDef, restored: int) -> void:

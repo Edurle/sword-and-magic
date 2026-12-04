@@ -1,6 +1,6 @@
 extends Node2D
 ## 调试绘制(F1 开关):
-##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定)   红色矩形 = 生效中的攻击判定框   黄色粗框(套在包围盒外面) = 霸体
+##   青色 / 黄绿色矩形 = 精灵包围盒(受击判定)   红色矩形 = 生效中的攻击判定框(技能放出来的飞行物 / 持续区域的也算)   黄色粗框(套在包围盒外面) = 霸体
 ##   白色粗框(套在包围盒外面) = 无敌(起身期间, 打不到)
 ##   白色小矩形 = 脚底占地区域(只用于地形卡位)   白色十字 = 脚底落点(分格按它计算)
 ##   橙色矩形 = 地形障碍的占地区域               "L3" = 所在的格
@@ -66,6 +66,19 @@ func _draw() -> void:
 			var hit_rect := hb.world_rect()
 			draw_rect(hit_rect, Color(HITBOX_COLOR, 0.28), true)
 			draw_rect(hit_rect, HITBOX_COLOR, false, 2.0)
+	# 技能放出来的东西(飞行物 / 持续区域): 判定框同上; 持续区域的椭圆再描一圈
+	for h in battle.hazards:
+		for hb in h.hitboxes:
+			var hit_rect := hb.world_rect()
+			draw_rect(hit_rect, Color(HITBOX_COLOR, 0.28), true)
+			draw_rect(hit_rect, HITBOX_COLOR, false, 2.0)
+		if h is Field:
+			var f := h as Field
+			var pts := PackedVector2Array()
+			for i in 49:
+				var a := TAU * i / 48.0
+				pts.append(f.global_position + Vector2(cos(a) * f.def.radius.x, sin(a) * f.def.radius.y))
+			draw_polyline(pts, HITBOX_COLOR, 1.5)
 	# 玩家所在房间的门洞
 	var player: Node2D = get_tree().get_first_node_in_group("player")
 	if player != null and is_instance_valid(player):

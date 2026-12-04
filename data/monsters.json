@@ -66,6 +66,20 @@
 			"tint": "#ffa8a8",
 			"drop_table": "ogre_boss",
 			"exp_table": "ogre_boss"
+		},
+		{
+			"id": "shadow_clone",
+			"name": "Shadow Clone",
+			"ally": true,
+			"scene": "res://scenes/summon.tscn",
+			"hp": 80,
+			"move_speed": 260,
+			"attack": {"duration": 0.4, "active_from": 0.1, "active_to": 0.2, "box": [6, 14, 80, 92], "damage": 12, "knockback": 120, "hitstop": 0.04, "stun": 0.25, "lunge": 50},
+			"attack_range": 70,
+			"aggro_range": 420,
+			"attack_cooldown": 0.9,
+			"scale": 0.85,
+			"tint": "#9fd8ff"
 		}
 	]
 }

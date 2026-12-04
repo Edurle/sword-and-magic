@@ -1,0 +1,55 @@
+class_name Projectile
+extends Hazard
+## 飞行物(技能判定段的 kind = shot, 和 DNF 的子弹 / 剑气一样): 朝施放者的朝向直线飞, 格 = 起飞时施放者的那一格。
+##
+##   - 判定框跟着它走, 每个目标只结算一次(没掷中也是); 伤害 / 命中率 / 暴击 / 等级压制按施放者算(Hitbox.attacker)
+##   - pierce 不写 = 穿过去(每个目标吃一下, 飞到头才没), false = 第一次命中之后就没
+##   - 飞满 range(像素), 或者脚底出了场地, 就没了
+##   - 在空中放出来的飞在空中(离地高度 = 起飞时施放者的), 所以能越过矮的怪、够得着高的
+## 画面是占位的: 一个按技能特效颜色画的光点拖着一条尾迹
+
+var travelled := 0.0
+var _box: Hitbox = null
+
+## 从 caster 身上放一个。world = caster 所在的 World(房间的), arena = 那个房间的场地
+static func launch(world: Node, arena: Arena, caster: Entity, def: AttackDef) -> Projectile:
+	var p := Projectile.new()
+	p._enter(world, arena, caster, def)
+	return p
+
+func _ready() -> void:
+	_box = Hitbox.new(caster, def, self)
+	hitboxes.append(_box)
+	if battle != null:
+		battle.hit_landed.connect(_on_hit_landed)
+
+func _physics_process(delta: float) -> void:
+	var step := def.shot_speed * delta
+	travelled += step
+	global_position.x += float(facing) * step
+	queue_redraw()
+	if travelled >= def.range or not arena.ground_rect().has_point(global_position):
+		vanish()
+
+## 打中了人: 不穿透的到此为止(把自己的判定撤掉, BattleSpace 结算完这一下就不再拿它打别人)
+func _on_hit_landed(_attacker: Entity, _target: Entity, hitbox: Hitbox, _damage: int) -> void:
+	if hitbox == _box and not def.pierce:
+		hitboxes.erase(hitbox)
+		queue_free()
+
+## 没了: 判定立刻撤掉, 节点到帧末释放
+func vanish() -> void:
+	hitboxes.clear()
+	queue_free()
+
+## 光点画在离节点原点多高(y 向上为负): 判定框的中心。节点原点是脚底, 在空中放出来的要再往上 height——
+## 画面和判定框一样高, 不然空中放的刀看着是贴着地面飞的
+func _draw_y() -> float:
+	return -height - (def.box.position.y + def.box.size.y * 0.5)
+
+func _draw() -> void:
+	var c := def.fx_color
+	draw_line(Vector2(-float(facing) * 46.0, _draw_y()), Vector2(0.0, _draw_y()), Color(c, 0.45), 5.0)
+	draw_set_transform(Vector2(0.0, _draw_y()), 0.0, Vector2(1.7, 0.8))
+	draw_circle(Vector2.ZERO, 13.0 * def.fx_size, Color(c, 0.9))
+	draw_circle(Vector2.ZERO, 6.5 * def.fx_size, Color(1.0, 1.0, 1.0, 0.95))

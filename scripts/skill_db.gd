@@ -46,6 +46,11 @@ extends RefCounted
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   speed      可选, 施放动作跟哪个速度: "attack"(攻击速度, 不写时的默认) / "cast"(施放速度, 读条 / 法术类的技能)。
 ##              整个动作的时间轴按那个速度压缩(判定跟着提前), 动画也跟着快(见 attack / Player._cast_skill); 普攻一直是攻击速度
+##   air        可选, 空中技能(和 DNF 一样逐个技能配; 不写 = 只能在地面上放, 见 Player._cast_skill):
+##              "cast"   空中也能放, 施放期间照常往下落
+##              "hover"  空中也能放, 施放期间停在空中(滞空, DNF 的空中射击那种), 动作播完接着落
+##              "land"   空中也能放, 放的时候很快落地(DNF 的银光落刃那种), 落地之后动作接着播完
+##              "only"   只能在空中放(DNF 的空中连斩那种)
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
 ##   armor      可选, true = 霸体: 攻击技能是施放的期间, 增益技能是增益生效的期间(所以要有 stats 和 time)。
 ##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
@@ -56,10 +61,37 @@ extends RefCounted
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
-##   hits       判定段, 至少一段, 时间上不能重叠。每段:
-##              {from, to: 判定生效的起止时间(秒, 从动作开始算), box, damage(value, 攻击力的百分比),
-##               knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值), down(value, 不写是 0: 同上, 击飞的落地后按默认时间倒地)}
-##              box = [向前距离, 离地高度, 向前长度, 高度], 和 AttackDef.box 一个意思
+##   hits     判定段, 至少一段, 时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西",
+##             kind 决定是哪一种(见下面), 不写是 melee。下面几段的 from 都是从动作开始算的秒数
+##             melee / shot / field 共有: damage(value, 100 攻击力的百分比), knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值),
+##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff(可选, 见下面)
+##   melee(不写 kind): 近身判定, 挂在人物身上。to = 判定关掉的时刻(秒, > from, <= cast.duration);
+##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底
+##   shot:    飞行物(投射物, DNF 的子弹 / 剑气那种): from 那一刻飞出去, 朝人物的朝向直线飞(格 = 起飞时人物的那一格),
+##            伤害 / 命中 / 暴击 / 等级压制都按施放者算(见 Projectile)
+##            speed    飞多快(像素 / 秒, > 0)
+##            range    最多飞多远(像素, > 0): 飞到头 / 出了地面就没
+##            pierce   可选, false = 打中第一个目标就没; 不写 = 穿过去, 每个目标只吃一下(和 DNF 的子弹一样)
+##            box      判定框, 相对飞行物自己(原点 = 它在地面上的投影); 在空中放出来的飞在空中
+##   field:   持续区域(DNF 的阵 / 火海那种): from 那一刻在地上出现, time 秒内每隔 interval 秒对里面的目标结算一下
+##            (每一下是一个新的判定, 各掷各的命中 / 暴击; 见 Field)
+##            time     持续几秒(value, 每一级都要 > 0)
+##            interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5
+##            radius   [横向半径, 纵深半径](像素, 都 > 0): 地面上的一个椭圆, 脚底在椭圆里的目标都算(不看同不同格)
+##            reach    可选: 椭圆的中心在人物前面多远(像素, >= 0), 不写是 0(就在人物脚下)
+##            follow   可选, true = 跟着人物走; 不写 = 出现之后不动
+##   summon:  召唤物(DNF 的召唤兽 / 分身那种): from 那一刻在人物身边召出怪物表里的一种怪, 替人物打(见 Summon)。
+##            伤害 / 暴击率 / 等级照抄施放那一下的人物; 到时间消失, 人物死了跟着消失, 换房间跟着走
+##            monster  怪物表里的 id, 那一种要写 "ally": true(见 MonsterDB)
+##            time     存在几秒(value, 每一级都要 > 0)
+##            max      可选: 同时最多几只(>= 1 的整数), 不写是 1; 超过时最早的那只消失
+##            hp       可选: 生命是怪物表里的几倍(value, 每一级都要 > 0), 不写是 1
+##            这一段没有伤害 / 判定框 / 减益(它拿自己的攻击打)
+##   debuff(写在 melee / shot / field 段上, 可选): 打中了(命中率掷过了)再给目标上的减益, 和 DNF 的减速 / 减防类技能一样持续一段时间。
+##            目标无敌 / 没打中 / 被这一下打死了的不上。人物的减益并进能力(和增益一个算法, 见 Player._refresh_stats), 怪物的见 Monster._refresh_stats
+##            name   英文名(翻译键): 落在目标身上时头顶飘一下, 提示框里也写。同名的减益算一种: 再上一次重新计时, 不叠加
+##            time   持续几秒(value, 每一级都要 > 0)
+##            stats   {键: value}: 属性减成, 键见 ItemDB.STAT_INFO, 一般是负数(-30 的移速 = 慢 30%)
 ## buff:
 ##   stats      属性加成 {键: value}, 键见 ItemDB.STAT_INFO; 可以是负的(有代价的增益)
 ##   time       stats 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
@@ -79,9 +111,9 @@ const TYPE_NAMES := ["Active Attack", "Active Buff", "Passive", "Force Cancel"]
 const TYPE_COLORS := [Color("ffb347"), Color("8ee6a0"), Color("8ecbff"), Color("f6d96b")]
 const PATH := "res://data/skills.json"
 const ICON_DIR := "res://assets/icons/skills"
-## 技能树窗口最多几列 x 几行(界面按它留位置; 配置里的 pos 不能超出)
+## 技能树窗口最多几列 x 几行(界面按它留位置; 配置里的 pos 不能超出)。宽度顶到了人物属性窗口, 要再放技能只能加行
 const TREE_COLS := 5
-const TREE_ROWS := 4
+const TREE_ROWS := 5
 ## 施放动作 / 挥砍特效的默认值
 const DEFAULT_ANIM := "attack"
 const DEFAULT_DURATION := 0.4
@@ -95,8 +127,24 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor", "command"]
-const HIT_KEYS := ["from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor", "command", "air"]
+## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
+const HIT_KINDS := ["melee", "shot", "field", "summon"]
+## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
+const HIT_COMMON_KEYS := ["kind", "from", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff"]
+## 召唤物那一段只有这两个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
+const HIT_SUMMON_KEYS := ["kind", "from"]
+## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段
+const MELEE_KEYS := ["to"]
+const SHOT_KEYS := ["speed", "range", "pierce"]
+const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
+const SUMMON_KEYS := ["monster", "time", "max", "hp"]
+const KIND_KEYS := [MELEE_KEYS, SHOT_KEYS, FIELD_KEYS, SUMMON_KEYS]
+## 减益(debuff)里可以写的字段
+const DEBUFF_KEYS := ["name", "time", "stats"]
+## 持续区域不写 interval / radius 时的值
+const DEFAULT_FIELD_INTERVAL := 0.5
+const DEFAULT_FIELD_RADIUS := Vector2(80.0, 32.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
@@ -138,8 +186,9 @@ static func ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	# 属性加成的键要用到道具的属性表
+	# 属性加成的键要用到道具的属性表; 召唤物(summon 段)指向怪物表里的那一种
 	ItemDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
@@ -263,6 +312,7 @@ static func _parse(data: Dictionary) -> void:
 	_check_commands()
 	_check_special_costs()
 	_check_force()
+	_check_summons()
 	# 整棵树要有一个 1 级、没有前置的技能, 不然一开始什么都学不了
 	var root := false
 	for id in _skills:
@@ -387,6 +437,11 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		_fail("%s 的 speed 只能是 attack(跟攻击速度) / cast(跟施放速度): '%s'" % [where, str(raw.get("speed"))])
 		speed = SkillDef.SPEED_ATTACK
 	def.speed = speed
+	# 空中技能: 写错了按"只能在地面上放"算
+	def.air = str(raw.get("air", SkillDef.AIR_NONE))
+	if def.air != SkillDef.AIR_NONE and not SkillDef.AIR_MODES.has(def.air):
+		_fail("%s 的 air 只能是 cast / hover / land / only(不写 = 只能在地面上放): '%s'" % [where, str(raw.get("air"))])
+		def.air = SkillDef.AIR_NONE
 	_parse_command(raw.get("command", null), def, where)
 
 ## 强制技能: 强制哪个技能。它自己放不出来, 所以不能配指令。
@@ -606,6 +661,8 @@ static func _default_step(anim: String) -> AttackDef:
 	a.anim = anim
 	return a
 
+## 攻击技能的判定段。每段先看 kind 是哪一种(不写 = melee), 再按那一种能写的字段校验。
+## 写坏了的值换成能用的, 游戏还能跑; 某一段都没读出来(不是一个对象)就跳过
 static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void:
 	def.magic = _flag(raw.get("magic", false), "%s 的 magic" % where)
 	def.lunge = _number(raw.get("lunge", 0.0), "%s 的 lunge" % where, 0.0)
@@ -615,6 +672,7 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		hits = []
 	if hits.is_empty():
 		_fail("%s: 攻击技能至少要有一段判定 hits" % where)
+	# 上一段"占着"的时间到哪儿: 近身判定占着 from ~ to, 别的只占 from 那一瞬间
 	var last_to := 0.0
 	for i in hits.size():
 		var e = hits[i]
@@ -622,38 +680,135 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		if not (e is Dictionary):
 			_fail("%s 不是一个对象: %s" % [label, str(e)])
 			continue
-		_check_keys(e, HIT_KEYS, label)
+		var kind := HIT_KINDS.find(str(e.get("kind", "melee")))
+		if kind < 0:
+			_fail("%s 的 kind 只能是 %s(不写是 melee): '%s'" % [label, str(HIT_KINDS), str(e.get("kind"))])
+			kind = 0
+		var keys: Array = HIT_SUMMON_KEYS if kind == AttackDef.Kind.SUMMON else HIT_COMMON_KEYS
+		_check_keys(e, keys + KIND_KEYS[kind], label)
 		var from := _number(e.get("from", 0.0), "%s 的 from" % label, 0.0)
-		var to := _number(e.get("to", 0.0), "%s 的 to" % label, 0.0)
-		if to <= from:
-			_fail("%s: to 要大于 from(判定的起止时间)" % label)
-			to = from
-		if def.duration > 0.0 and to > def.duration:
-			_fail("%s: to(%.2f) 超过了动作的时长 cast.duration(%.2f)" % [label, to, def.duration])
+		var to := from
+		if kind == AttackDef.Kind.MELEE:
+			to = _number(e.get("to", 0.0), "%s 的 to" % label, 0.0)
+			if to <= from:
+				_fail("%s: to 要大于 from(判定的起止时间)" % label)
+				to = from
+			if def.duration > 0.0 and to > def.duration:
+				_fail("%s: to(%.2f) 超过了动作的时长 cast.duration(%.2f)" % [label, to, def.duration])
+		elif def.duration > 0.0 and from > def.duration:
+			# 放出去的东西在 from 那一刻才放: 动作都播完了它还没轮到
+			_fail("%s: from(%.2f) 超过了动作的时长 cast.duration(%.2f), 这一段永远放不出来" % [label, from, def.duration])
 		if from < last_to:
 			_fail("%s: 和上一段判定在时间上重叠了(上一段到 %.2f 才结束)" % [label, last_to])
 		last_to = to
-		var box := [0.0, 0.0, 0.0, 0.0]
-		var b = e.get("box", [])
-		if b is Array and b.size() == 4:
-			for k in 4:
-				box[k] = _number(b[k], "%s 的 box[%d]" % [label, k], -INF)
-			if box[2] <= 0.0 or box[3] <= 0.0:
-				_fail("%s 的 box: 向前长度和高度要 > 0: %s" % [label, str(b)])
-		else:
-			_fail("%s 的 box 要是 [向前距离, 离地高度, 向前长度, 高度] 四个数: '%s'" % [label, str(b)])
-		var hit := {
-			"from": from,
-			"to": to,
-			"box": Rect2(box[0], box[1], box[2], box[3]),
-			"damage": _scaled(e.get("damage", 0), "%s 的 damage" % label, def.max_rank, 0.0),
-			"knockback": _scaled(e.get("knockback", DEFAULT_KNOCKBACK), "%s 的 knockback" % label, def.max_rank, 0.0),
-			"launch": _scaled(e.get("launch", DEFAULT_LAUNCH), "%s 的 launch" % label, def.max_rank, 0.0),
-			"down": _scaled(e.get("down", 0.0), "%s 的 down" % label, def.max_rank, 0.0),
-			"hitstop": _scaled(e.get("hitstop", DEFAULT_HITSTOP), "%s 的 hitstop" % label, def.max_rank, 0.0),
-			"stun": _scaled(e.get("stun", DEFAULT_STUN), "%s 的 stun" % label, def.max_rank, 0.0),
-		}
+		var hit := {"kind": kind as AttackDef.Kind, "from": from, "to": to}
+		match kind:
+			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
+				hit["box"] = _parse_box(e.get("box", []), label)
+			AttackDef.Kind.FIELD:
+				_parse_field(e, def, hit, label)
+			AttackDef.Kind.SUMMON:
+				_parse_summon(e, def, hit, label)
+		if kind != AttackDef.Kind.SUMMON:
+			# 召唤物拿自己的攻击打, 这一段没有伤害和判定框上的其它数值
+			hit["damage"] = _scaled(e.get("damage", 0), "%s 的 damage" % label, def.max_rank, 0.0)
+			hit["knockback"] = _scaled(e.get("knockback", DEFAULT_KNOCKBACK), "%s 的 knockback" % label, def.max_rank, 0.0)
+			hit["launch"] = _scaled(e.get("launch", DEFAULT_LAUNCH), "%s 的 launch" % label, def.max_rank, 0.0)
+			hit["down"] = _scaled(e.get("down", 0.0), "%s 的 down" % label, def.max_rank, 0.0)
+			hit["hitstop"] = _scaled(e.get("hitstop", DEFAULT_HITSTOP), "%s 的 hitstop" % label, def.max_rank, 0.0)
+			hit["stun"] = _scaled(e.get("stun", DEFAULT_STUN), "%s 的 stun" % label, def.max_rank, 0.0)
+			var debuff := _parse_debuff(e.get("debuff", null), def.max_rank, label)
+			if not debuff.is_empty():
+				hit["debuff"] = debuff
+		if kind == AttackDef.Kind.SHOT:
+			var speed := _number(e.get("speed", 0.0), "%s 的 speed" % label, 0.0)
+			_positive(speed, "%s 的 speed" % label)
+			hit["speed"] = speed if speed > 0.0 else 300.0
+			var reach := _number(e.get("range", 0.0), "%s 的 range" % label, 0.0)
+			_positive(reach, "%s 的 range" % label)
+			hit["range"] = reach if reach > 0.0 else 300.0
+			hit["pierce"] = e.get("pierce", true)
+			if not (hit["pierce"] is bool):
+				_fail("%s 的 pierce 只能是 true / false: '%s'" % [label, str(hit["pierce"])])
+				hit["pierce"] = true
 		def.hits.append(hit)
+
+## 判定框 [向前距离, 离地高度, 向前长度, 高度]: 必须写, 后两个 > 0。写错了报出来, 换成 AttackDef 的默认值
+static func _parse_box(v, label: String) -> Rect2:
+	if not (v is Array and (v as Array).size() == 4):
+		_fail("%s 的 box 要是 [向前距离, 离地高度, 向前长度, 高度] 四个数: '%s'" % [label, str(v)])
+		return AttackDef.new().box
+	var box := [0.0, 0.0, 0.0, 0.0]
+	for k in 4:
+		box[k] = _number(v[k], "%s 的 box[%d]" % [label, k], -INF)
+	if box[2] <= 0.0 or box[3] <= 0.0:
+		_fail("%s 的 box: 向前长度和高度要 > 0: %s" % [label, str(v)])
+		return AttackDef.new().box
+	return Rect2(box[0], box[1], box[2], box[3])
+
+## 持续区域那一段(field)自己的字段: time / interval / radius / reach / follow。写坏了的换成能用的
+static func _parse_field(e: Dictionary, def: SkillDef, hit: Dictionary, label: String) -> void:
+	hit["time"] = _scaled(e.get("time", 0), "%s 的 time" % label, def.max_rank, 0.0, true)
+	var interval := _number(e.get("interval", DEFAULT_FIELD_INTERVAL), "%s 的 interval" % label, -INF)
+	_positive(interval, "%s 的 interval" % label)
+	hit["interval"] = interval if interval > 0.0 else DEFAULT_FIELD_INTERVAL
+	var r = e.get("radius", [DEFAULT_FIELD_RADIUS.x, DEFAULT_FIELD_RADIUS.y])
+	var ok: bool = r is Array and (r as Array).size() == 2
+	if ok:
+		for k in 2:
+			ok = ok and not (r[k] is bool) and (r[k] is int or r[k] is float) and is_finite(float(r[k])) and float(r[k]) > 0.0
+	if ok:
+		hit["radius"] = Vector2(float(r[0]), float(r[1]))
+	else:
+		_fail("%s 的 radius 要是 [横向半径, 纵深半径], 两个都是 > 0 的数: '%s'" % [label, str(r)])
+		hit["radius"] = DEFAULT_FIELD_RADIUS
+	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0)
+	hit["reach"] = reach if reach > 0.0 else 0.0
+	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
+
+## 召唤物那一段(summon)自己的字段: monster / time / max / hp。写坏了的换成能用的
+static func _parse_summon(e: Dictionary, def: SkillDef, hit: Dictionary, label: String) -> void:
+	hit["monster"] = str(e.get("monster", ""))
+	if hit["monster"] == "":
+		_fail("%s: 召唤物那一段要有 monster(怪物表里的 id, 那一种要写 \"ally\": true)" % label)
+	hit["time"] = _scaled(e.get("time", 0), "%s 的 time" % label, def.max_rank, 0.0, true)
+	hit["max"] = _whole(e.get("max", 1), "%s 的 max" % label, 1)
+	hit["hp"] = _scaled(e.get("hp", 1), "%s 的 hp" % label, def.max_rank, 0.0, true)
+
+## 打中了再给目标上的减益(判定段的 debuff): {name, time(Scaled), stats: {键: Scaled}}。
+## 没写、或者名字 / 属性没读出来的是空字典(时间写坏了照样留着: 报错已经记下了, 换成能用的 1 秒)
+static func _parse_debuff(v, max_rank: int, label: String) -> Dictionary:
+	if v == null:
+		return {}
+	var where := "%s 的 debuff" % label
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象: '%s'" % [where, str(v)])
+		return {}
+	_check_keys(v, DEBUFF_KEYS, where)
+	var name := str(v.get("name", ""))
+	if name == "":
+		_fail("%s: 减益要有 name(英文名, 显示在目标头顶和提示框里)" % where)
+	var stats := _parse_stats(v.get("stats", {}), max_rank, where)
+	if name == "" or stats.is_empty():
+		return {}
+	var time: SkillDef.Scaled = _scaled(v.get("time", 0), "%s 的 time" % where, max_rank, 0.0, true)
+	if time.at(1) <= 0.0:
+		time = SkillDef.Scaled.new()
+		time.base = 1.0
+	return {"name": name, "time": time, "stats": stats}
+
+## 读完之后检查召唤物: kind 是 summon 的判定段指向怪物表里 ally 的那一种
+static func _check_summons() -> void:
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		for hit in def.hits:
+			if hit["kind"] != AttackDef.Kind.SUMMON:
+				continue
+			var target: MonsterDef = MonsterDB.monster(str(hit["monster"]))
+			if target == null:
+				_fail("技能 '%s': 召唤的怪物 '%s' 在怪物表里不存在" % [id, hit["monster"]])
+			elif not target.ally:
+				_fail("技能 '%s': 召唤的怪物 '%s' 在怪物表里没有写 \"ally\": true(召唤物站在人物这边, 不刷在地牢里)" % [id, hit["monster"]])
 
 ## 属性加成 {键: value}。may_be_empty = true 时可以是空的(只回血的增益)
 static func _parse_stats(v, max_rank: int, where: String, may_be_empty := false) -> Dictionary:
@@ -870,6 +1025,8 @@ static func command_window() -> float:
 static func knockdown_text(def: SkillDef) -> String:
 	var fells := false
 	for hit in def.hits:
+		if hit["kind"] == AttackDef.Kind.SUMMON:
+			continue   # 召唤物拿自己的攻击打, 击不击倒看怪物表
 		var launch := hit["launch"] as SkillDef.Scaled
 		if maxf(launch.at(1), launch.at(def.max_rank)) > 0.0:
 			return I18n.t("Launches")
@@ -917,19 +1074,46 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 	var segments: Array[AttackDef] = []
 	for hit in def.hits:
 		var a := AttackDef.new()
+		a.kind = hit["kind"] as AttackDef.Kind
 		a.anim = def.anim
 		a.duration = def.duration / speed
 		a.lunge = def.lunge * speed
 		a.speed = speed
 		a.active_from = float(hit["from"]) / speed
 		a.active_to = float(hit["to"]) / speed
-		a.box = hit["box"]
-		a.damage = roundi((hit["damage"] as SkillDef.Scaled).at(rank) * damage_scale)
-		a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)
-		a.launch = (hit["launch"] as SkillDef.Scaled).at(rank)
-		a.down = (hit["down"] as SkillDef.Scaled).at(rank)
-		a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
-		a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
+		a.hover = def.air == SkillDef.AIR_HOVER
+		a.land = def.air == SkillDef.AIR_LAND
+		match a.kind:
+			AttackDef.Kind.SUMMON:
+				# 召唤物拿自己的攻击打: 这一段没有伤害和判定框上的其它数值
+				a.damage = 0
+				a.knockback = 0.0
+				a.hitstop = 0.0
+				a.stun = 0.0
+				a.monster = str(hit["monster"])
+				a.summon_time = (hit["time"] as SkillDef.Scaled).at(rank)
+				a.summon_max = int(hit["max"])
+				a.summon_hp = (hit["hp"] as SkillDef.Scaled).at(rank)
+			_:
+				if a.kind != AttackDef.Kind.FIELD:
+					a.box = hit["box"]
+				else:
+					a.field_time = (hit["time"] as SkillDef.Scaled).at(rank)
+					a.interval = float(hit["interval"])
+					a.radius = hit["radius"]
+					a.reach = float(hit["reach"])
+					a.follow = bool(hit["follow"])
+				if a.kind == AttackDef.Kind.SHOT:
+					a.shot_speed = float(hit["speed"])
+					a.range = float(hit["range"])
+					a.pierce = bool(hit["pierce"])
+				a.damage = roundi((hit["damage"] as SkillDef.Scaled).at(rank) * damage_scale)
+				a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)
+				a.launch = (hit["launch"] as SkillDef.Scaled).at(rank)
+				a.down = (hit["down"] as SkillDef.Scaled).at(rank)
+				a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
+				a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
+				a.debuff = debuff(hit, rank)
 		a.skill = def.id
 		a.magic = def.magic
 		a.super_armor = def.super_armor
@@ -941,6 +1125,13 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 		first.segments.append(segments[i])
 	return first
 
+## 判定段在 rank 级上的减益: {"name", "time": 持续几秒, "stats": {键: 数值}}; 这一段没有减益的是空字典
+static func debuff(hit: Dictionary, rank: int) -> Dictionary:
+	if not hit.has("debuff"):
+		return {}
+	var d: Dictionary = hit["debuff"]
+	return {"name": str(d["name"]), "time": (d["time"] as SkillDef.Scaled).at(rank), "stats": _stats_at(d["stats"], rank)}
+
 ## rank 级的增益: {"time": 持续几秒, "stats": 属性加成(键 -> 数值), "heal": 回 HP MAX 的百分之几}
 static func buff(def: SkillDef, rank: int) -> Dictionary:
 	return {
@@ -951,21 +1142,43 @@ static func buff(def: SkillDef, rank: int) -> Dictionary:
 
 ## 被动技能(或增益)在 rank 级的属性加成: 键 -> 数值(四舍五入到整数以外的也保留, 用的时候再取整)
 static func passive_stats(def: SkillDef, rank: int) -> Dictionary:
+	return _stats_at(def.stats, rank)
+
+## {键: Scaled} 在 rank 级上的数值: 键 -> 数值(四舍五入到整数以外的也保留, 用的时候再取整)
+static func _stats_at(stats: Dictionary, rank: int) -> Dictionary:
 	var result := {}
-	for key in def.stats:
-		result[key] = (def.stats[key] as SkillDef.Scaled).at(rank)
+	for key in stats:
+		result[key] = (stats[key] as SkillDef.Scaled).at(rank)
 	return result
 
 ## 提示框里的数值, 每项 {label, text}(都已翻译): 现在是 rank 级的值, 括号里是下一级。
-## 没学的(rank 0)显示 1 级和 2 级; 满级只有当前的值
+## 没学的(rank 0)显示 1 级和 2 级; 满级只有当前的值。
+## 攻击技能按判定段来: 近身判定 / 飞行物列伤害, 持续区域再加持续时间和节拍, 召唤物列召唤的是谁、存在多久、同时几只; 带减益的再列一行
 static func value_lines(def: SkillDef, rank: int) -> Array:
 	var lines: Array = []
 	var now := maxi(rank, 1)
 	if def.type == SkillDef.Type.ATTACK:
+		var striking := 0
+		for hit in def.hits:
+			if hit["kind"] != AttackDef.Kind.SUMMON:
+				striking += 1
 		for i in def.hits.size():
-			var dmg: SkillDef.Scaled = def.hits[i]["damage"]
-			var label := I18n.t("Damage") if def.hits.size() == 1 else I18n.f("Hit %d damage", [i + 1])
+			var hit: Dictionary = def.hits[i]
+			if hit["kind"] == AttackDef.Kind.SUMMON:
+				var target: MonsterDef = MonsterDB.monster(str(hit["monster"]))
+				lines.append({"label": I18n.t("Summons"), "text": I18n.t(target.display_name) if target != null else str(hit["monster"])})
+				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
+				if int(hit["max"]) > 1:
+					lines.append({"label": I18n.t("At most"), "text": I18n.f("%d at once", [int(hit["max"])])})
+				continue
+			var dmg: SkillDef.Scaled = hit["damage"]
+			var label := I18n.t("Damage") if striking == 1 else I18n.f("Hit %d damage", [i + 1])
 			lines.append({"label": label, "text": _pair(dmg, now, def.max_rank, "%d%%")})
+			if hit["kind"] == AttackDef.Kind.FIELD:
+				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
+				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%.1f s", [float(hit["interval"])])})
+			if hit.has("debuff"):
+				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, def.max_rank)})
 	elif def.type == SkillDef.Type.BUFF:
 		if not def.stats.is_empty():
 			lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
@@ -976,12 +1189,43 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			lines.append({"label": ItemDB.stat_name(key), "text": _pair_stat(def.stats[key], now, def.max_rank, key)})
 	return lines
 
+## 减益在提示框里的那一行(已翻译): "名字: 属性 数值 (下一级), ...  ·  持续几秒 (下一级)"
+static func _debuff_text(d: Dictionary, now: int, max_rank: int) -> String:
+	var parts: PackedStringArray = []
+	for key in ItemDB.STAT_INFO:
+		if (d["stats"] as Dictionary).has(key):
+			parts.append("%s %s" % [ItemDB.stat_name(key), _pair_stat(d["stats"][key], now, max_rank, key)])
+	return "%s: %s  ·  %s" % [I18n.t(str(d["name"])), ", ".join(parts), _pair_secs(d["time"], now, max_rank)]
+
+## 空中技能在提示框里的那一行(已翻译; 没有配 air 的技能是空数组): 地上放的技能和别的一样, 不写这一行
+static func air_line(def: SkillDef) -> Array:
+	if not def.usable_in_air():
+		return []
+	if def.air == SkillDef.AIR_ONLY:
+		return [{"label": I18n.t("Only usable in the air"), "text": I18n.t("cannot be cast on the ground")}]
+	var how := I18n.t("falls as usual while casting")
+	if def.air == SkillDef.AIR_HOVER:
+		how = I18n.t("hangs in the air while casting")
+	elif def.air == SkillDef.AIR_LAND:
+		how = I18n.t("drops to the ground while casting")
+	return [{"label": I18n.t("Usable in the air"), "text": how}]
+
 ## 一个数值的 "现在 (下一级)"。fmt 是带一个占位符的显示文字(翻译键; 纯数字的不用翻译)
 static func _pair(s: SkillDef.Scaled, now: int, max_rank: int, fmt: String) -> String:
 	var text := I18n.f(fmt, [s.at(now)])
 	if now < max_rank:
 		text += "  (%s)" % I18n.f(fmt, [s.at(now + 1)])
 	return text
+
+## 持续几秒的 "现在 (下一级)": 每个值各自看, 整秒写整数, 带小数的写到小数点后一位(每级只涨零点几秒的减益, 不然括号里外看着一样)
+static func _pair_secs(s: SkillDef.Scaled, now: int, max_rank: int) -> String:
+	var text := _secs(s.at(now))
+	if now < max_rank:
+		text += "  (%s)" % _secs(s.at(now + 1))
+	return text
+
+static func _secs(v: float) -> String:
+	return I18n.f("%.0f s", [v]) if v == floorf(v) else I18n.f("%.1f s", [v])
 
 static func _pair_stat(s: SkillDef.Scaled, now: int, max_rank: int, key: String) -> String:
 	var text := ItemDB.format_stat(key, s.at(now))

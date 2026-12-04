@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、冲刺 / 跑攻（双击方向键冲刺，冲刺中按攻击键）、强制取消（普攻里接技能）、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条、通关结算画面（经验 / 金币 / 战利品 / 用时，通关后在地牢里直接选下一个地牢）、金币和 NPC 商店（买 / 卖 / 回购）、存档（改动自动存、开局读档，关了游戏进度还在）和选人界面（游戏开始 / 创建角色 / 删除角色）。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、房间制地牢、多街区城镇、道具 / 装备 / 掉落 / 技能树 / 等级、大地图选地牢和难度、普攻连击和指令（搓招）、冲刺 / 跑攻（双击方向键冲刺，冲刺中按攻击键）、强制取消（普攻里接技能）、飞行物 / 持续区域 / 召唤物、减益、空中技能、霸体、倒地 / 起身（击飞落地倒地、起身无敌）、暴击 / 命中 / 回避（Miss、等级压制）、攻击速度 / 施放速度、生命值 / 法力值 / 特殊能力条的 HUD、怪物头顶的等级 / 名字 / 分层血条和精英 / Boss 的大血条、通关结算画面（经验 / 金币 / 战利品 / 用时，通关后在地牢里直接选下一个地牢）、金币和 NPC 商店（买 / 卖 / 回购）、存档（改动自动存、开局读档，关了游戏进度还在）和选人界面（游戏开始 / 创建角色 / 删除角色）。
 设计方向：**照搬 DNF 的机制，不搬具体内容**；数值都放进配置，之后再调。
 
 ## 当前阶段：基础功能开发
@@ -8,7 +8,7 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 现在只做**机制和系统**——碰撞、房间、物品栏、技能、等级、大地图这类规则。**不做具体内容**：某一个具体的物品、某一个具体的技能、某一种怪物这类数据内容，都先不设计。
 
 - `data/*.json` 里现有的条目和占位美术都是为了验证功能放的**测试数据**，不是正式内容：不要花时间去起名、写描述、调平衡或扩充数量。
-- 为了验证功能对不对，可以加测试用的物品 / 技能 / 怪物，够用就行。现有的条目被测试和截图脚本按 id 引用（如 `swift_boots`、`basic_mastery`、`ogre_boss`、`falcon_ring`、`mirage_slime`），不要随手改名或删除。
+- 为了验证功能对不对，可以加测试用的物品 / 技能 / 怪物，够用就行。现有的条目被测试和截图脚本按 id 引用（如 `swift_boots`、`basic_mastery`、`ogre_boss`、`falcon_ring`、`mirage_slime`、`flying_blade`、`searing_ground`、`phantom_double`、`shadow_clone`），不要随手改名或删除。
 - 加一种测试怪物只要在怪物表 `data/monsters.json` 里加一行；画面可以复用 `slime.tscn` / `ogre.tscn`（不写 `scene` 时用 `res://scenes/<id>.tscn`），数值都写在表里，场景只有画面。它在哪个地牢出现，改 `world.json` 里那个地牢的 `monsters` / `elites` / `boss`。掉落 / 经验在 `drops.json` / `character.json` 里加表，再用 `drop_table` / `exp_table` 指过去（不配就不掉东西、不给经验）。生成怪物走 `MonsterDB.spawn(id)`，不要直接实例化场景。**刷几只不用配**：怪物表里的 `cost`（怪物值）决定一种怪占房间多少怪物值，房间按自己的怪物值（100 × 单元数）循环随机取怪，直到放不下。
 - 画面都是临时的：角色和怪物以后要接入 **Spine 骨骼动画**，场景物品、背景、UI 等以后要换成**图片**。所以现在不要打磨程序画出来的占位画面（`arena.gd` / `prop.gd` 的 `_draw`、`UiKit` 的面板）。碰撞和规则不要依赖画面是怎么画的——包围盒走 `BoundsProvider` 就是为了换成 Spine 时不用动规则——但也不用提前做接入。
 
@@ -20,13 +20,13 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 # 跑游戏（开局是选人界面 title.tscn：有存档是 GAME START / DELETE CHARACTER，没有存档是 CREATE CHARACTER；Enter 或 J 进游戏）
 godot --path .
 
-# 全部测试（自研测试，没有 GUT / gdUnit；约 13 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
+# 全部测试（自研测试，没有 GUT / gdUnit；约 15 秒，退出码 0 / 1，末行 "=== N checks, M failures ==="）
 godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 
-# 截图（需要显示环境）：按编号输出 101 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的，54 ~ 54e 是选人界面；
+# 截图（需要显示环境）：按编号输出 111 张 PNG，供人工检查画面（48~53 是按 F2 换成中文之后的，54 ~ 54e 是选人界面；
 # 全跑一遍的耗时看显示环境：以前要十来分钟，2026-12-04 这台机器上只用了半分钟——窗口被遮挡时不受垂直同步的限制、帧跑得飞快；后台跑）；
 # 后加的跟在编号相近的那张后面：11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n /
-# 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b / 54b / 54c / 54d / 54e
+# 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 
 # 占位美术（Python + Pillow）
@@ -41,11 +41,11 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-04，任务 21 之后）：1313 checks, 0 failures（Godot 4.7.2）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
+基线（2026-12-04，任务 22 之后）：1418 checks, 0 failures（Godot 4.7.2）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
 
 ## 目录
 
-- `scenes/`：`title.tscn` 是入口（`project.godot` 的主场景：选人界面 `TitleScreen`），进游戏换到 `main.tscn`（Game + FX + DebugOverlay + Battle + 各界面的 CanvasLayer；FX 层的 `z_index` 是 10，比怪物头顶的信息高，特效和伤害数字画在它们上面）；`game.tscn`（Camera + Player）；地牢 `dungeon` / `room`、城镇 `place_map` / `place`；`player` / `slime` / `ogre`（怪物场景里只有画面，数值在怪物表）。
+- `scenes/`：`title.tscn` 是入口（`project.godot` 的主场景：选人界面 `TitleScreen`），进游戏换到 `main.tscn`（Game + FX + DebugOverlay + Battle + 各界面的 CanvasLayer；FX 层的 `z_index` 是 10，比怪物头顶的信息高，特效和伤害数字画在它们上面）；`game.tscn`（Camera + Player）；地牢 `dungeon` / `room`、城镇 `place_map` / `place`；`player` / `slime` / `ogre` / `summon`（怪物场景里只有画面，数值在怪物表；`summon.tscn` 的根节点带 `Summon` 脚本，是召唤物的画面）。
 - `scripts/`：全部 GDScript，平铺一个目录，都有 `class_name`。
 - `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `world` / `shops`；`data/i18n/` 是多语言：语言列表 `languages.json`、翻译表 `ui` / `items` / `skills` / `world` / `monsters` 五份 CSV（第一列 `en` 是英文原文，也是键；后面每种语言一列），旁边是导入生成的 `*.zh_CN.translation`。
 - `assets/`：`sprites/`（player / slime / ogre 和 `*_frames.tres`）、`icons/`（技能图标在 `icons/skills/`）、`shaders/`。
@@ -81,6 +81,16 @@ godot --headless --path . --import
 - **暴击**：打中了再掷攻方的暴击率（`Entity.crit_chance`：物理伤害看 `crit_rate`、魔法伤害看 `magic_crit_rate`），暴击伤害 = 减完防御的伤害 ×（配置的基数 150% + 攻方的暴击伤害加成）/ 100（`Entity.crit_multiplier`，在目标的 `damage_taken` 里乘）。这一下是不是暴击记在判定框上（`Hitbox.is_crit(target)`），听 `hit_landed` / `hit_taken` 的人自己查。飘字：暴击的数字更大更橙（怪打人物是更亮的红）、上面一行 `CRITICAL`。
 - **攻击速度 / 施放速度**：普攻和没写 `speed` 的技能跟**攻击速度**，写了 `"speed": "cast"` 的技能（读条 / 法术类）跟**施放速度**。规则是同一套：动作的时长、判定的起止都除以速度，前冲速度乘速度（冲的距离不变），`AttackDef.speed` 记着它、动画按它播（`Entity._enter_state`）。普攻在 `Player._timed` 里算，技能在 `Player._cast_skill` 里按技能跟的那个速度拼（`SkillDB.attack` 的 `speed`）。冷却、硬直、击退不受速度影响。
 
+**技能放出去的东西（DNF 的飞行道具 / 阵 / 召唤兽）**：技能判定段的 `kind`——不写是挂在人物身上的近身判定（`melee`），`shot` 飞行物 / `field` 持续区域 / `summon` 召唤物到了时刻（`from`）由 `Entity._tick_attack` 交给 `Player._release` 放出去，人物身上不开判定框；施放、耗蓝、冷却、指令、强制取消、霸体都和别的技能一样（它们只是 `type: "attack"` 技能里的一种判定段）。
+
+- 飞行物 `Projectile`：朝施放者的朝向直线飞（`speed` 像素 / 秒），格 = 起飞时施放者的那一格，每个目标只结算一次（Miss 了也算），`pierce`（不写 true）= 穿过去、false = 第一次命中之后就没；飞满 `range` 像素或脚底出了地面就没。在空中放出来的飞在空中（离地高度 = 起飞时施放者的，画面也画在那么高），能越过矮的怪、够得着高的。
+- 持续区域 `Field`：在人物前面 `reach` 像素开一个地面上的椭圆（`radius` 横向 / 纵深半径），**开出来先结算一次，之后每隔 `interval` 秒一下**（最后那一帧不再结算），持续 `time` 秒；每一下是一个只结算一次的新判定框，脚底在椭圆里的都算、**不看格**；`follow` = 中心跟着施放者走。伤害是每一下的，`knockback` / `hitstop` / `stun` 照常读（一般配成 0，让怪站着挨烧）。
+- 两种都是 `Hazard`（`BattleSpace.hazards` 登记表），挂在房间里面、换房间跟着旧房间一起没了；判定框挂在它们自己身上（`Hitbox.carrier`）但**攻击者还是施放者**（伤害 / 命中 / 暴击 / 等级压制 / 特殊能力条都按人物算），打中了**不让人物顿帧**（他不在跟前）。结算排在实体之后（`BattleSpace._resolve_hits`）。飞行物挂在房间的 `World` 里（和实体一起按纵深排序），持续区域挂在 `Arena` 下面（画在地面的上面、实体和障碍的下面）。调试绘制（F1）画出它们的判定框和椭圆。
+- 召唤物 `Summon`（继承 `Monster`）：怪物表里 `ally: true` 的那一种（不刷在地牢里，场景的根节点带 `Summon` 脚本），`Summon.call_` 召出来站在人物这边（`team` = 人物）；AI 和怪是同一份（`Monster._tick_behavior`），只是找最近的怪、没有目标就跟着人物走。**照抄召出来那一下的人物的攻击力 / 暴击率 / 暴击伤害 / 命中率 / 等级**（DNF 的召唤兽继承召唤师属性），之后人物变强不回头改它；打怪吃和人物一样的等级压制，打中 / 打死**不涨人物的特殊能力条**，打死怪的经验和掉落照常给人物。自己有生命（怪物表的 `hp` × 技能的 `hp` 倍率）、会被怪打中、会死，死了 / 到时间都不留东西，头顶不挂信息。存在 `time` 秒，同一个技能同时最多 `max` 只（超了最早的消失），人物死了跟着消失，换房间 / 换街区跟着人物过去（`Player._gather_summons`：人物被挪进新的 World 时约到那一帧的末尾带过去——旧房间到帧末就释放，等召唤物自己的下一帧就来不及了），换地点则跟着旧地点一起没了。记在 `Player._summons`，`summons_of(技能 id)` 查还活着的。
+- **减益**（DNF 的减速 / 减防类）：判定段上的 `debuff`（`name` / `time` / `stats`，属性键和增益是同一套 `ItemDB.STAT_INFO`，一般是负数），打中了才上（Miss 不上；霸体的照样上），目标死了 / 起身无敌的上不了。规则在 `Entity.apply_debuff`：同名的算一种、**不叠加**——再上一次剩下的时间取长的、属性换成新的；不同名的各走各的钟。怪和人物一个算法：并进 `_refresh_stats`（`debuff_stats()`），到时间回去，死了 / 重生清掉。目标头顶飘减益的名字（`BattleSpace.debuff_applied` → `main.gd`）。现在只有怪挨得到减益；持续伤害 / 眩晕 / 异常抗性以后再做（任务 25）。
+- **空中技能**（和 DNF 一样逐个技能配，`skills.json` 的 `air`）：不写 = 只能在地面上放（和原来一样）；`hover`（滞空）= 空中能放、动作播完之前**停在空中**（`Entity._tick_vertical` 里 `vz` 归零），播完接着落，挨了一下（进受击状态）也照常掉；`land`（落地）= 空中能放、一放就以很快的速度落地（`AttackDef.LAND_SPEED`），落地之后动作接着播完；`cast`（施放）= 空中能放、照常跟着跳跃的弧线；`only` = 只能在空中放，地面上不放（不扣蓝、不进冷却）。增益技能的施放动作也吃 hover / land。规则在 `Player._cast_skill` / `Entity.start_attack`，提示框多一行（`SkillDB.air_line`）。
+- 提示框里的数值行（`SkillDB.value_lines`）：飞行物和近身判定一样列伤害；持续区域多出 `Duration` / `Interval` / `Debuff`（名字、属性、持续几秒，括号里是下一级）；召唤物列 `Summons` / `Duration` / `At most`（max > 1 才列），没有伤害和击倒。持续几秒每个值各自看：整秒写整数，带小数的写到小数点后一位（`_pair_secs`）。
+
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
 - `ItemDB` / `SkillDB` / `DropDB` / `CharacterDB` / `MonsterDB` / `WorldDB` / `ShopDB`：读 `data/*.json`。公开的查询函数都先 `ensure_loaded()`（懒加载）；下划线开头的 `_find_*` 只查已读入的数据。校验时的依赖方向是 `WorldDB → MonsterDB → DropDB / CharacterDB → ItemDB`、`ShopDB → ItemDB`，没有环。
@@ -89,11 +99,11 @@ godot --headless --path . --import
 - `GameData`：Def 数据类（`MapDef` / `PlaceDef` / `DungeonDef` / `SpawnDef` / `DifficultyDef` / `AreaDef`）和城镇布局 `_build_town()`——这是唯一还写在 GDScript 里的"配置"。
 - `DungeonLayout`：房间布局，纯数据。单元网格上的一组矩形房间（`RoomDef`：左上角的格子是它的 **id**，`cells` 里存的就是 id；`size` 几个单元；`kind` 普通房 / 起点房 / 精英房 / 奇遇房 / Boss 房）和它们之间的门（`Door`：`from` / `to` / `dir` / `at`，`at` 是沿墙方向的**单元坐标、按网格算**）。门由 `_link()` 按房间占的单元自动算出来。
   生成（`generate(房间数, 网格, 种子, 精英房数, 奇遇房数)`）：起点房（1 格）贴着网格随机一条边，Boss 房（3 x 2）的位置留在对面那条边上；别的房间从起点房往 Boss 那边长（必须挨着已有的房间，所以一定连通；形状 9 种里随机挑，放不下换小的；奇遇房 1 格），起点房只许一个房间挨着它，留给 Boss 房的位置只许最后一个名额的房间挨着——两头都是尽头，从起点走过去 Boss 房是最后才到的。实在长不到就换种子重来，再不行退回 `_grow_free`（`fell_back == true`，只有网格太小 / 太挤才会）。城镇的街区也用它（`from_cells`，每个格子一个 1 x 1 的房间）。
-- `Room` 按地牢定义和房间类型取怪物组成（`DungeonDef.roll_room` / `roll_elite_room` / `roll_event_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。**刷几只按怪物值算**：房间的怪物值 = 每个单元 100（地牢的 `monster_budget`）× 房间的单元数，从这个房间允许的怪里循环随机取、每次一只、扣掉它的怪物值（怪物表的 `cost`），直到剩下的连最便宜的一种都放不下——所以房间越大怪越多，怪越强只数越少。精英房取 `elites`（没配的地牢按普通房间刷），Boss 房 = Boss（一定有，排最前面）+ 扣掉 Boss 的怪物值以后取得下的 `boss_minions`，奇遇房不刷怪、门不上锁（里面放什么事件以后再做）；没刷怪的房间门从一开始就是开的。刷出来的怪在这里定下身份 `Monster.rank`：精英房里刷的都是精英，Boss 房里排最前面的是 Boss，其余是普通怪。出生点按"离门落点 170 → 150 → 120 → 0、怪物之间 64 → 48 → 0"一步步放宽，始终不压障碍。
+- `Room` 按地牢定义和房间类型取怪物组成（`DungeonDef.roll_room` / `roll_elite_room` / `roll_event_room` / `roll_boss_room`），再用 `MonsterDB.spawn` 生成，自己不认识任何具体的怪物。怪物表里 `ally: true` 的召唤物不能写进刷怪表（`WorldDB` 读配置时报错、那一条不收）。**刷几只按怪物值算**：房间的怪物值 = 每个单元 100（地牢的 `monster_budget`）× 房间的单元数，从这个房间允许的怪里循环随机取、每次一只、扣掉它的怪物值（怪物表的 `cost`），直到剩下的连最便宜的一种都放不下——所以房间越大怪越多，怪越强只数越少。精英房取 `elites`（没配的地牢按普通房间刷），Boss 房 = Boss（一定有，排最前面）+ 扣掉 Boss 的怪物值以后取得下的 `boss_minions`，奇遇房不刷怪、门不上锁（里面放什么事件以后再做）；没刷怪的房间门从一开始就是开的。刷出来的怪在这里定下身份 `Monster.rank`：精英房里刷的都是精英，Boss 房里排最前面的是 Boss，其余是普通怪。出生点按"离门落点 170 → 150 → 120 → 0、怪物之间 64 → 48 → 0"一步步放宽，始终不压障碍。
 
 **状态与界面**：规则和数据在 `Player`（等级、经验、`_refresh_stats`、特殊能力条）、`Inventory`（物品栏、金币、买卖和回购）、`SkillBook`（`RefCounted`，用 `changed` 等信号通知）、`RunLog`（这一趟地牢的记录，通关结算用）。`HUD` / `ItemUI` / `SkillUI` / `CharacterUI` / `WorldMapUI` / `ClearUI` / `ShopUI` 都是 `CanvasLayer`，没有 .tscn，用 `UiKit` 的 panel / label / button 在代码里搭；它们只读状态、发信号，不写规则。`WorldMapUI` 在树里排最后（开着时先截住按键），`ItemUI` 的 layer 是 2、`ShopUI` 是 3（物品栏窗口的上面、它的提示框那一层 [10] 的下面），Game 的黑屏过渡层是 100。Esc 的次序跟着树里的先后：大地图 → 商店 → 物品栏 → 技能 → 人物 → 结算画面。`ClearUI`（通关结算画面）排在 HUD 的前面，Esc 最后才轮到它；它的面板和技能 / 人物窗口一样登记在 `ItemUI.extra_areas` 里（手里拿着物品点上去不算扔）。界面里的文字都显式过 `I18n`（`main.gd` 关掉了引擎对 Label 的自动翻译）；换语言后 `I18n` 遍历场景树，调各界面的 `retranslate()` 重写写死的文字，自绘控件在 `_draw` 里翻译、被重画一遍。选人界面 `TitleScreen`（`title.tscn`）是单独的场景、项目的入口，见下面「存档 / 选人界面」。
 
-**底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格、命中 / 打空 / 回避的统计、异格穿透、命中规则 + 小地图）只在地牢里显示。
+**底部一排（和 DNF 一样，整体居中）**：物品快捷栏（`ItemUI`）| 生命值条 / 法力值条 / 特殊能力条（`HUD`）| 技能栏（`SkillUI`），三块是同一种面板、一样高，贴在经验条（`CharacterUI`）上面。横向位置都由 `UiKit.bottom_row()` 算，各自 `UiKit.place_in_row()` 摆；技能 / 人物 / 物品栏三个窗口的底边是 `UiKit.WINDOW_BOTTOM`（底部一排的上面再留 12）。技能树是 5 列 × 5 行（`SkillDB.TREE_COLS / TREE_ROWS`），技能窗口因此比原来（4 行）高一行：开着的时候压住左上角的说明面板（城镇里压住最后一行，地牢里约 100 px），重排留给任务 32。三条状态条（`HUD.VitalsBar`，自己画）生命值在上、法力值在下、特殊能力条在法力值下面。右上角的状态面板（分格、命中 / 打空 / 回避的统计、异格穿透、命中规则 + 小地图）只在地牢里显示。
 
 **特殊能力条**（DNF 的职业专属能量）：角色有没有特殊能力、怎么涨怎么衰减在 `character.json` 的 `special`（`CharacterDB.special()`，null = 没有 → HUD 不显示那一条）。规则在 `Player`：打中 / 打死 / 被打中 / 放技能 / 每秒按配置涨（`_tick_special`、`_on_hit_landed` 听 `BattleSpace.hit_landed`），一段时间没涨就衰减；技能的 `special` 消耗在 `_cast_skill` 里扣，不够时放不出来、发 `skill_failed`，MP 和冷却都不动；重生清零。
 
@@ -124,6 +134,13 @@ godot --headless --path . --import
 | 技能消耗特殊能力条 | `skills.json` 里那个主动技能的 `special`（按等级线性，同 `mp`，不写 0）；人物没有特殊能力、或者某一级的消耗超过条的上限时读配置会报错 |
 | 技能带霸体 | `skills.json` 里那个主动技能的 `armor`：攻击技能是施放期间霸体，增益是生效期间霸体（要有 `stats` 和 `time`） |
 | 攻击把目标击倒 | `skills.json` 里那个判定段的 `down`（秒，按等级线性）：只写 `down` = 不挑飞、当场放倒；击飞（`launch`）的不写 = 落地后按默认 0.8 秒倒地。普攻的段、怪物表 `attack` 里的 `down` 同理（一个数）。技能提示框的 `Knockdown` 一行由它和 `launch` 来 |
+| 技能放出飞行物 | `skills.json` 里那个判定段写 `"kind": "shot"` + `speed`（像素 / 秒，要 > 0）/ `range`（最多飞多远，像素）/ `pierce`（不写 true = 穿透，false = 第一次命中之后就没）；判定框 `box` 和伤害照常写；`from` 是放出去的时刻（不能超过 `cast.duration`），这一段只占那一瞬间、不写 `to`。空中放出来的飞在空中（配合技能的 `air`） |
+| 技能放出持续区域 | 那个判定段写 `"kind": "field"` + `time`（持续几秒，按等级线性）/ `interval`（每隔几秒一下，不写 0.5）/ `radius`（`[横向半径, 纵深半径]`，不写 `[80, 32]`）/ `reach`（中心在人物前面多远，不写 0）/ `follow`（跟着人物走，不写 false）；没有 `box`，伤害是每一下的，不看格 |
+| 技能召唤 | 那个判定段写 `"kind": "summon"` + `monster`（怪物表里 `ally: true` 的那一种）/ `time`（存在几秒，按等级线性）/ `max`（同时最多几只，不写 1）/ `hp`（生命是怪物表的几倍，不写 1）；这一段没有伤害和别的判定数值（写了报错） |
+| 召唤物这种怪 | `monsters.json` 里加一行：`"ally": true`，场景的根节点要带 `Summon` 脚本（默认 `res://scenes/<id>.tscn`），不用写 `cost`，不写掉落 / 经验表（它自己死了不留东西）；不能写进地牢的 `monsters` / `elites` / `boss` / `boss_minions`（报错） |
+| 打中了上减益 | 判定段（近身 / 飞行物 / 持续区域都行）的 `debuff`：`{"name": 英文名(翻译键), "time": 秒(按等级线性), "stats": {属性: 数值(按等级线性)}}`，属性键同增益的 `stats`（`move_speed: -40` = 慢 40%，`atk: -10` = 物理攻击力 -10）。同名的减益不叠加，名字飘在目标头顶、提示框里有 `Debuff` 一行 |
+| 空中技能 | 那个主动技能的 `air`：`"hover"`（停在空中）/ `"land"`（很快落地）/ `"cast"`（照常跟着跳跃）/ `"only"`（只能在空中放）；写错了报错并按不能在空中放算。提示框多一行 |
+| 技能树的行列数 | `SkillDB.TREE_COLS / TREE_ROWS`（代码里，现在 5 × 5）；技能的 `pos` 超出时报错。行数加一行技能窗口就高一行，会压到左上角的说明面板 |
 | 强制（普攻里接技能） | `skills.json` 里加一个 `type: "force"` 的技能：`skill` 指向被强制的主动技能，`requires` 里写着它（至少 1 级），只有 1 级、不能配指令、放不上技能栏 |
 | 技能跟攻速还是施放速度 | `skills.json` 里那个主动技能的 `speed`：`"attack"`（不写，跟攻击速度）/ `"cast"`（跟施放速度）。动作的时间轴按那个速度压缩，提示框的 `Speed` 一行由它来 |
 | 暴击 / 命中的规则 | `character.json` 的 `combat`（不写的项取默认）：`crit` 的 `physical` / `magic` 是基础暴击率（%）、`damage` 是暴击伤害的基数（%，150 = 1.5 倍）；`accuracy.gap` 是等级压制：`free` 级以内不扣命中、再每级 `per_level`、最多 `max` |
@@ -242,9 +259,22 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **仓库外的临时探针只要会实例化 `main.tscn`（或者别的会读档的入口），开头也要像测试 / 截图脚本那样把 `I18n.save_path` / `SaveDB.dir` 换成自己的、用完清掉**：`Game._ready` 开局会读档 / 建号存盘，直接跑等于动玩家真正的 `user://saves/`。我写探针看房间里障碍的位置时忘了，它在玩家真正的存档目录下建了一份新人物（靠目录的创建时间和存档里的建号时间确认是探针建的，整目录挪到 /tmp 后恢复原状）。只量字体、只喂输入事件的探针不碰这些，不用管。
 - **测试里的 `_help_texts()` 把标题和副标题也算进去**：地牢的说明面板是 11 项（标题 + 副标题 + 9 行），城镇是 8 项（+ 6 行）。
 - **按住方向键时系统的按键重复（echo）不会让 `Input.is_action_just_pressed` 再为真**（4.7.2 上用探针试过）：同一个动作两次"刚按下"中间一定松开过，双击检测直接数它就行，不用自己记松开。
+- **子类覆盖 `Entity` 的生命周期函数（`_enter_tree` / `_exit_tree` / `_ready`）时第一行先调 `super()`**：`Entity._enter_tree` 负责把实体（重新）登记进 `BattleSpace`。我给 `Player` 加 `_enter_tree`（带召唤物换房间）时漏了 `super()`，人物不在登记表里——谁都打不着谁，全套测试从第一项起成片地红（`REGISTRY: the player … are listed` 这类最先红）。
+- **换房间时旧房间到帧末才释放**：挂在它里面的东西等不到自己的下一帧。要跟着人物走的（召唤物），在人物被挪进新的 World 时由人物带过去（`Player._gather_summons`，`call_deferred` 到那一帧的末尾：消息队列排在释放队列前面，那时人物的位置 / 场地都摆好了）。换地点（`Game._swap`）时旧地点立刻 `remove_child`，召唤物跟着它没了。
+- **`SkillBook.learn(id, n)` 的 `n` 是人物等级**，不是学到几级——每调一次学一级（`_learn(player, id, 5)` 就是调 5 次）。
+- **满级（30）的人物拿不到经验**（`gain_exp` 到了上限直接返回）：要测"打怪给经验"用低一点的等级。
+- **测试函数中途出了 `SCRIPT ERROR` 会就地中断**：后面的步骤（包括末尾的 `_drop(main)`）都不跑，旧场景留在树里，之后的测试成片地失败（经验给了旧人物、飞行物登记到旧的 `BattleSpace`……）。不相干的测试突然成片红，先在日志里往上找第一个 `SCRIPT ERROR`，再看根节点下有没有 `@Node2D@…`。
+- **lambda 捕住的节点被释放之后，每次调用都会报一行 `ERROR: Lambda capture at index 0 was freed`**：`_until(func() -> bool: return not is_instance_valid(s), n)` 这种写法等是等到了，日志却不干净。用 `_until_freed(node, max_frames)`（它把节点包在数组里，只拿去问 `is_instance_valid`）。
+- **飞行物的判定框要够得着矮的怪**：史莱姆的包围盒只有 31 px 高，判定框写在离地 34 ~ 60 的话只有它蹦到最高的那一帧才相交——测试时灵时不灵（一排三只里两只挨打、一只没有）。贴着地面的飞行物判定框从离地 8 px 开始写。考"分格对飞行物也管用"时隔一格要放高个子（食人魔）：矮的本来就从刀底下过，考不到分格。
+- **跳跃的弧线**：起跳 600、重力 1700，最高点约 106 px（约 21 帧），落地约 43 帧。空中技能的测试里"正在往下掉"要过了最高点再放（起跳后 `_step(22)` 以后），刚起跳那十几帧高度还在涨；hover 的第一帧 `vz` 才归零，放出来的同一帧就挨打的话会带着原来的上升速度继续飞。
+- **`_until` 在条件成立的那一帧就返回**：刚放出来的飞行物还在人物脚底（下一帧才挪），别断言它已经在人物前面；持续区域开出来那一帧减益的 `left` 正好是整数，过两帧就不是了（比的时候留容差）。
+- **持续区域别用 `z_index = -1` 压到实体下面**：`Room` 里 `Arena` 排在 `World` 前面，`-1` 把它压到了场地后面，画面上根本看不见（调试绘制里椭圆是对的，所以一时看不出来）。要"地面上面、实体下面"就把它挂在 `Arena` 下面。`Hazard` 自己不按纵深排序，离地高度也不会自动上移画面：在空中放出来的飞行物要自己把画面往上挪 `height`。
+- **持续区域到时间的最后那一帧别再结算**：`_left` 每帧减 `delta`，3 秒 / 0.5 秒的节拍正好在第 180 帧又轮到一下。减完之后先判"剩下的不足半帧就收"，再判节拍，不然多打一下。
+- **怪物的 `_refresh_stats` 会重跑**（减益上了 / 掉了的时候），直接赋给它的 `evasion` / `accuracy` / `crit_rate` 会被盖回表里的值：测试里"必 Miss"的怪别同时挨带减益的打（Miss 的一下不上减益，单测 Miss 没事）。
+- **新规则写完做一遍变异检查**：逐个把关键规则改坏一处（默认值、分支条件、少调一个函数……），跑全套看有没有红，再按字节还原（改之前留副本、还原后比对内容）。任务 22 的 20 处变异里有一处没红——考分格的测试摆的是矮史莱姆——补强之后 20 / 20 都红。测试全绿不等于考到了。
 - **写测试先想清楚状态在哪一帧变**：前冲跳跃落地的那一帧状态先是站立、下一帧才回到跑动，"冲刺只在跑动 / 跳跃里存在"会在那一帧把冲刺误结束。按"哪些状态里不能有它"（攻击 / 受击 / 倒地 / 起身 / 死亡 / 锁输入）写就没事。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~21 有完整记录，22~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~42 的文件：1~22 有完整记录，23~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

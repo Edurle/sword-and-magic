@@ -311,6 +311,65 @@
 			"requires": [{ "id": "shockwave", "rank": 3 }],
 			"skill": "shockwave",
 			"pos": [1, 3]
+		},
+		{
+			"id": "flying_blade",
+			"name": "Flying Blade",
+			"type": "attack",
+			"desc": "A blade of aura shoots straight ahead and cuts through everything in its way. It can be cast in the air: you hang in the air while it flies.",
+			"max_rank": 10,
+			"req_level": 10,
+			"req_sp": 30,
+			"requires": [],
+			"pos": [4, 3],
+			"mp": 18,
+			"cooldown": 6.0,
+			"cast": { "anim": "attack_air", "duration": 0.45 },
+			"air": "hover",
+			"hits": [
+				{ "kind": "shot", "from": 0.14, "speed": 560, "range": 480, "box": [-22, 8, 44, 52], "damage": [45, 8], "knockback": 200, "hitstop": 0.04, "stun": 0.3 }
+			],
+			"fx": { "color": "#8ee6ff", "size": 1.2 }
+		},
+		{
+			"id": "searing_ground",
+			"name": "Searing Ground",
+			"type": "attack",
+			"desc": "A slash that leaves a patch of searing light on the ground ahead. Everyone standing in it gets burned again and again, and is left slower and weaker for a while.",
+			"max_rank": 10,
+			"req_level": 15,
+			"req_sp": 30,
+			"requires": [],
+			"pos": [0, 3],
+			"mp": 24,
+			"cooldown": 10.0,
+			"cast": { "anim": "attack_3", "duration": 0.5 },
+			"hits": [
+				{
+					"kind": "field", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [100, 40], "reach": 120,
+					"damage": [14, 3], "knockback": 0, "hitstop": 0.0, "stun": 0.2,
+					"debuff": { "name": "Searing Slow", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
+				}
+			],
+			"fx": { "color": "#ffd27a", "size": 1.4 }
+		},
+		{
+			"id": "phantom_double",
+			"name": "Phantom Double",
+			"type": "attack",
+			"desc": "Call a phantom copy of yourself that fights on its own for a while. Two of them can be out at once.",
+			"max_rank": 10,
+			"req_level": 15,
+			"req_sp": 35,
+			"requires": [],
+			"pos": [2, 4],
+			"mp": 30,
+			"cooldown": 8.0,
+			"cast": { "anim": "attack", "duration": 0.5 },
+			"hits": [
+				{ "kind": "summon", "from": 0.2, "monster": "shadow_clone", "time": [12, 2], "max": 2, "hp": [1, 0.1] }
+			],
+			"fx": { "color": "#9fd8ff", "size": 1.3 }
 		}
 		]
 	}

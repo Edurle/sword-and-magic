@@ -208,6 +208,34 @@ def force_shockwave(c):
         c.line((x0, y0), (x1, y1), 2.2, WHITE, outline=False)
 
 
+# ---------------------------------------------------------------- 技能放出去的东西: 飞行物 / 持续区域 / 召唤物
+def flying_blade(c):
+    # 一枚横着飞的剑形光点, 左边拖着尾迹(飞行物), 下面一道弧线表示悬在空中
+    c.poly([(34.0, 15.0), (24.0, 11.5), (13.0, 13.5), (9.0, 15.0), (13.0, 16.5), (24.0, 18.5)], CYAN)
+    c.poly([(34.0, 15.0), (20.0, 14.2), (20.0, 15.8)], WHITE)
+    for (x0, y0, x1, y1, w) in ((3.0, 20.0, 12.0, 16.5, 1.6), (5.0, 24.0, 13.0, 18.0, 1.2), (8.0, 11.0, 13.0, 13.8, 1.2)):
+        c.line((x0, y0), (x1, y1), w, (106, 208, 255, 255))
+    arc(c, (20.0, 30.0), 11.0, 200, 340, 2.4, DEEP_BLUE, ry=3.5, ow=0.6)
+
+
+def searing_ground(c):
+    # 地上一块烧着的椭圆, 上面三簇火苗(持续区域)
+    c.ellipse((20.0, 27.0), 16.0, 6.5, (120, 96, 70, 255))
+    c.ellipse((20.0, 26.5), 12.0, 4.2, ORANGE, outline=False)
+    for cx, cy, s in ((12.0, 21.0, 0.9), (20.0, 17.0, 1.15), (28.0, 21.0, 0.9)):
+        c.poly([(cx, cy - 10.0 * s), (cx + 4.5 * s, cy - 1.0 * s), (cx, cy + 2.0), (cx - 4.5 * s, cy - 1.0 * s)], RED)
+        c.poly([(cx, cy - 5.0 * s), (cx + 2.0 * s, cy), (cx, cy + 1.5), (cx - 2.0 * s, cy)], YELLOW, outline=False)
+
+
+def phantom_double(c):
+    # 两个一大一小的半透明人影(分身)
+    for cx, cy, h, col in ((25.0, 23.0, 12.0, (159, 216, 255, 255)), (13.0, 25.0, 10.0, (106, 160, 220, 255))):
+        c.circle((cx, cy - h), 4.6, col)
+        c.poly([(cx - 6.0, cy + 9.0), (cx - 5.0, cy - h + 6.0), (cx + 5.0, cy - h + 6.0), (cx + 6.0, cy + 9.0)], col)
+        c.line((cx - 5.0, cy - 1.0), (cx - 10.0, cy - 9.0), 2.0, col)
+    c.circle((25.0, 11.0), 1.4, WHITE, outline=False)
+
+
 # 图标名 -> 画法(和 data/skills.json 里的技能 id 一致)
 ICONS = {
 	# 第一行: 1 级的根技能
@@ -232,6 +260,10 @@ ICONS = {
     "aura_burst": aura_burst,
 	# 强制技能
     "force_shockwave": force_shockwave,
+	# 放出去的东西: 飞行物 / 持续区域 / 召唤物
+    "flying_blade": flying_blade,
+    "searing_ground": searing_ground,
+    "phantom_double": phantom_double,
 }
 
 

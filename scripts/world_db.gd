@@ -289,6 +289,10 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	elif not MonsterDB.has(d.boss):
 		_fail("%s: 没有怪物 '%s'(boss 要是怪物表里的 id)" % [where, d.boss])
 		d.boss = ""
+	elif MonsterDB.monster(d.boss).ally:
+		# 召唤物是技能召出来替人物打的, 不能当成地牢里的 Boss
+		_fail("%s: '%s' 是召唤物(怪物表里的 ally), 不能当 Boss" % [where, d.boss])
+		d.boss = ""
 	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
 	_dungeons[id] = d
 	return d
@@ -313,6 +317,10 @@ static func _parse_spawns(v, where: String) -> Array[GameData.SpawnDef]:
 		var label := "%s 里的 '%s'" % [where, s.id]
 		if not MonsterDB.has(s.id):
 			_fail("%s: 怪物表里没有这种怪物" % label)
+			continue
+		if MonsterDB.monster(s.id).ally:
+			# 召唤物是技能召出来替人物打的, 不能当成地牢里的怪
+			_fail("%s: '%s' 是召唤物(怪物表里的 ally), 不能刷在地牢里" % [where, s.id])
 			continue
 		var f = e.get("from", 0.0)
 		if not (f is bool) and (f is int or f is float) and is_finite(float(f)):

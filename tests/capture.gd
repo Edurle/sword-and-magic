@@ -25,20 +25,23 @@ extends Node
 ## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
-## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
+## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度),
+## 36e ~ 36g 是放出去的东西的提示框: 持续区域(每一下的伤害 / 持续时间 / 间隔 / 减益)、召唤物(谁 / 多久 / 同时几只)、空中技能(多一行 Usable in the air)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
+## 40b ~ 40f 是技能放出去的东西(单房间): 飞行物飞到半路、持续区域和它留在怪头顶的减益、两只召唤物自己上去打怪、空中技能(人悬在空中出招)、开着调试绘制的飞行物和区域,
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
-## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口、商店(52b)):
+## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、物品栏的提示框、技能 / 人物窗口、
+## 技能窗口里持续区域 / 召唤物的提示框(53b / 53c)、商店(52b)):
 ## 检查中文能显示、没有漏翻的地方。
 ## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(等级 / 经验 / 通关过几个地牢, 选中的是 GAME START)、删除角色的确认框、没有角色(空的角色栏),
 ## 和中文的这两张(54d / 54e)。
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
-## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 37b / 37c / 38b / 44b / 51b / 51c / 52b
-## / 54b / 54c / 54d / 54e
+## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g
+## / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 44b / 51b / 51c / 52b / 53b / 53c / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -1333,6 +1336,15 @@ func _run() -> void:
 	# 36d. 提示框里的"速度"一行: 波动斩写的是 "speed": "cast", 跟施放速度; 别的技能(36c 的处刑)写的是攻击速度
 	await _mouse_move(skills_ui.tree_slot("wave_slash").get_global_rect().get_center())
 	await _shot("36d_cast_speed_tooltip")
+	# 36e. 提示框里的持续区域(灼光斩): 每一下的伤害、持续时间、间隔, 减益一行(名字、属性、持续几秒; 括号里是下一级)
+	await _mouse_move(skills_ui.tree_slot("searing_ground").get_global_rect().get_center())
+	await _shot("36e_field_tooltip")
+	# 36f. 提示框里的召唤物(幻影分身): 召唤的是谁、存在多久、同时最多几只(没有伤害和击倒)
+	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
+	await _shot("36f_summon_tooltip")
+	# 36g. 空中技能(飞刃)的提示框: 多一行 Usable in the air(hangs in the air while casting)
+	await _mouse_move(skills_ui.tree_slot("flying_blade").get_global_rect().get_center())
+	await _shot("36g_air_tooltip")
 	await _drop(main)
 
 	# 37. 放升龙斩: 橙色的弧光、史莱姆被挑飞、技能栏第 1 格盖着冷却、底部的法力值条少了一截, 斗气(打中 +4、放技能 +6)涨到 10
@@ -1465,6 +1477,7 @@ func _run() -> void:
 	await _shot("40_blade_storm_debug")
 	await _step(90)
 	await _drop(main)
+	await _capture_objects()
 
 	# 41. 人物属性窗口(城镇): 3 级、经验过半; 穿着带四维的装备(余烬之刃 +8 力量、猎手背心 +3 体力、银耳环 +3 精神)和猎鹰之戒
 	#     (暴击 5 / 魔法暴击 3 / 暴击伤害 10 / 命中 4 / 回避 2 / 施放速度 5), 括号里是装备给的加成; 屏幕最底下是经验条(Lv.3, 约 60%)
@@ -1619,6 +1632,119 @@ func _run() -> void:
 
 	get_tree().quit(0)
 
+## 40b ~ 40f. 技能放出去的东西(单房间布局): 飞行物 / 持续区域和它留下的减益 / 召唤物 / 空中技能, 最后一张开着调试绘制
+func _capture_objects() -> void:
+	# 40b. 飞行物(飞刃): 刀已经离手、拖着尾迹飞到半路, 前面一排怪; Q 格子在冷却
+	var main := await _spawn_single()
+	var player := _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 30
+	player.skills.add_sp(100)
+	player.skills.learn("flying_blade", player.level)
+	player.skills.set_slot(0, "flying_blade")
+	_spawn_monster_at(main, "slime", Vector2(780, 464), 500)
+	_spawn_monster_at(main, "ogre", Vector2(840, 520), 500)
+	player.global_position = Vector2(420, 464)
+	player.facing = 1
+	await _step(76)   # 等 "SP +100" 飘走
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	# 0.14 秒那一下放出来(第 9 帧), 再飞 8 帧: 刀在人物和怪之间
+	await _step(17)
+	await _shot("40b_projectile")
+	await _step(60)
+	await _drop(main)
+
+	# 40c. 持续区域(灼光斩): 人物前面的地上一块烧着的椭圆, 刚结算了第一下: 里面的史莱姆被烫得直闪, 头顶飘着减益的名字
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 30
+	player.skills.add_sp(100)
+	player.skills.learn("searing_ground", player.level)
+	player.skills.set_slot(0, "searing_ground")
+	_spawn_monster_at(main, "slime", Vector2(545, 470), 500)
+	_spawn_monster_at(main, "slime", Vector2(500, 440), 500)
+	player.global_position = Vector2(400, 464)
+	player.facing = 1
+	await _step(76)   # 等 "SP +100" 飘走
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(15)   # 0.2 秒那一下开出来并结算(第 12 帧), 再走两帧: 减益的名字刚飘起来
+	await _shot("40c_field_debuff")
+	await _step(60)
+	await _drop(main)
+
+	# 40d. 召唤物(幻影分身): 两只分身站在人物这边, 各自上去打一只怪(右边那只正对着食人魔出手, 左边那只奔史莱姆去); 头顶不挂信息
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 30
+	player.skills.add_sp(100)
+	player.skills.learn("phantom_double", player.level)
+	player.skills.set_slot(0, "phantom_double")
+	_spawn_monster_at(main, "ogre", Vector2(720, 464), 3000)
+	player.global_position = Vector2(540, 464)
+	player.facing = 1
+	await _step(76)   # 等 "SP +100" 飘走
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(46)   # 0.2 秒那一下召出来(第 12 帧), 它走到食人魔跟前(两只都是朝着最近的怪去, 所以第二只要等它走开再放)
+	_spawn_monster_at(main, "slime", Vector2(400, 464), 500)   # 人物左边: 对第二只分身来说这是最近的
+	player.skills._cooldowns.clear()   # 冷却没过, 第二只直接从技能数据里召
+	player._release(SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	await _step(16)
+	await _shot("40d_summons")
+	await _drop(main)
+
+	# 40e. 空中技能(飞刃, hover): 跳到半空放的, 人物停在空中出招, 刀贴着他脚底的高度飞出去
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 30
+	player.skills.add_sp(100)
+	player.skills.learn("flying_blade", player.level)
+	player.skills.set_slot(0, "flying_blade")
+	_spawn_monster_at(main, "ogre", Vector2(800, 464), 500)
+	player.global_position = Vector2(420, 464)
+	player.facing = 1
+	await _step(76)   # 等 "SP +100" 飘走
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(9)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(12)   # 放出来(第 9 帧)之后再飞 3 帧: 刀在人物前面一点, 人还悬着
+	await _shot("40e_air_cast")
+	await _step(90)
+	await _drop(main)
+
+	# 40f. 调试绘制: 飞行物的判定框(跟着它走)、持续区域的椭圆(虚线)和它每一下的判定(外接矩形)
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	player.level = 30
+	_spawn_monster_at(main, "slime", Vector2(545, 470), 500)
+	_spawn_monster_at(main, "slime", Vector2(500, 440), 500)
+	player.global_position = Vector2(400, 464)
+	player.facing = 1
+	await _step(4)
+	player._release(SkillDB.attack(SkillDB.skill("flying_blade"), 1))
+	player._release(SkillDB.attack(SkillDB.skill("searing_ground"), 1))
+	await _step(5)
+	await _shot("40f_objects_debug")
+	await _step(40)
+	await _drop(main)
+
 ## 48~53. 按 F2 换成简体中文之后的几个场景: 检查中文能显示、没有漏翻的地方。拍完换回英文
 func _capture_zh() -> void:
 	# 48. 城镇的广场: 按 F2 的那一刻, 屏幕中央的横幅报出新语言; 说明面板 / 状态面板已经是中文
@@ -1712,6 +1838,11 @@ func _capture_zh() -> void:
 	var skills_ui: CanvasLayer = main.get_node("SkillUI")
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
 	await _shot("53_zh_skill_character")
+	# 53b / 53c. 中文技能窗口里放出去的东西: 灼光斩(每一下的伤害 / 持续时间 / 间隔 / 减益一行)、幻影分身(召唤的是谁 / 存在多久 / 同时几只)
+	await _mouse_move(skills_ui.tree_slot("searing_ground").get_global_rect().get_center())
+	await _shot("53b_zh_field_tooltip")
+	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
+	await _shot("53c_zh_summon_tooltip")
 	await _drop(main)
 	# 52b. 中文的商店: 南街的商人, "卖"的一页, 鼠标停在第一行上(提示框里的卖价和操作提示)
 	main = await _spawn()

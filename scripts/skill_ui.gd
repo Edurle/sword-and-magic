@@ -371,6 +371,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 	# 动作跟攻速还是施放速度(配置里的 speed): 主动技能都有施放动作
 	if def.type == SkillDef.Type.ATTACK or def.type == SkillDef.Type.BUFF:
 		_row(I18n.t("Speed"), I18n.t("Casting Speed") if def.speed == SkillDef.SPEED_CAST else I18n.t("Attack Speed"), UiKit.TEXT)
+	# 空中技能(配置里的 air): 配了的写一行, 说得清是悬在空中 / 很快落地, 还是只能在空中放。地面上的技能不写
+	for line in SkillDB.air_line(def):
+		_row(line["label"], line["text"], UiKit.TEXT)
 	# 击倒: 这个技能的判定把目标挑飞(落地之后倒地)还是直接放倒(见 AttackDef.down_time)
 	var knock := SkillDB.knockdown_text(def)
 	if knock != "":

@@ -24,6 +24,11 @@ extends Entity
 ## 指令(搓招): 依次点按方向键、再按攻击 / 跳跃 / 技能栏的键, 放出配了这条指令的技能(不用放上技能栏, 见 _try_command)。
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了学了强制的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced)。
+## 空中技能(和 DNF 一样逐个技能配, skills.json 的 air): 没配的只能在地面放; 配了 hover 的在空中放的时候停在空中, land 的很快落地,
+## only 的只能在空中放(见 _cast_skill / Entity._tick_vertical)。
+## 技能放出去的东西(飞行物 / 持续区域 / 召唤物, 判定段的 kind)到了时刻在这里放出去(见 _release): 飞行物挂在所在的 World 里,
+## 持续区域挂在那块场地下面(换房间都跟着旧房间一起没了), 召唤物记在 _summons 里, 同时最多 max 只、换房间跟着走。
+## 身上的减益(技能打的, 现在只有怪挨得到; 以后怪有了技能也能给人上)和增益一个算法, 并进 _refresh_stats
 
 ## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
 signal item_used(def: ItemDef, restored: int)
@@ -116,6 +121,8 @@ var _special_decay_per_second := 0.0
 var _special_gained_at := -INF
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字, "armor": 带不带霸体}
 var _buffs: Dictionary = {}
+## 召出来的召唤物, 按召出来的先后(Summon); 到时间 / 死了的留在里面, 用的时候跳过
+var _summons: Array[Summon] = []
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
 var _basic_base: Array[AttackDef] = []
 var _air_base: AttackDef = null
@@ -242,6 +249,8 @@ func _refresh_stats() -> void:
 	_add_stats(s, skills.passive_stats())
 	for b in _buffs.values():
 		_add_stats(s, b["stats"])
+	# 身上的减益: 和增益同一套键, 一般是负数(人物属性窗口里看得到)
+	_add_stats(s, debuff_stats())
 	stat_bonuses = s
 	strength = CharacterDB.base_stat("str", level) + int(s.get("str", 0))
 	intelligence = CharacterDB.base_stat("int", level) + int(s.get("int", 0))
@@ -356,6 +365,7 @@ func apply_save(data: Dictionary) -> void:
 	level = int(data.get("level", 1))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
+	debuffs.clear()
 	_refresh_stats()
 	hp = max_hp
 	mp = float(max_mp)
@@ -376,12 +386,18 @@ func try_cast(index: int) -> bool:
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
 ## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
+## 空中技能(和 DNF 一样逐个技能配, 配置里的 air): 没配的和原来一样只能在地面上放; 配了 cast / hover / land 的空中也能放
+## (hover 的动作期间停在空中, land 的一放就很快落地, 见 Entity.start_attack); "only" 的反过来, 只能在空中放。
 ## force = 强制取消: 普攻 / 跑攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 这一下剩下的动作作废、同一帧换成技能(见 _use_queued)
-## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态, 增益技能给自己上增益。
+## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态(飞行物 / 持续区域 / 召唤物那几段到了时刻在 _release 放出去), 增益技能给自己上增益。
 ## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快
 func _cast_skill(def: SkillDef, force := false) -> bool:
 	var canceling := force and _in_basic_step() and skills.is_forced(def.id)
-	if is_disabled() or is_dead() or is_airborne() or (state == State.ATTACK and not canceling):
+	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
+		return false
+	if is_airborne() and not def.usable_in_air():
+		return false
+	if not is_airborne() and def.air == SkillDef.AIR_ONLY:
 		return false
 	if skills.cooldown_left(def.id) > 0.0:
 		return false
@@ -407,8 +423,11 @@ func _cast_skill(def: SkillDef, force := false) -> bool:
 	if def.type == SkillDef.Type.ATTACK:
 		motion = SkillDB.attack(def, rank, skill_damage_scale(), speed)
 	else:
-		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)
-		motion = AttackDef.make({"anim": def.anim, "duration": def.duration / speed, "active_from": 0.0, "active_to": 0.0, "speed": speed})
+		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用
+		motion = AttackDef.make({
+			"anim": def.anim, "duration": def.duration / speed, "active_from": 0.0, "active_to": 0.0, "speed": speed,
+			"hover": def.air == SkillDef.AIR_HOVER, "land": def.air == SkillDef.AIR_LAND,
+		})
 	if canceling:
 		# 强制: 普攻剩下的动作不要了(按着的左右方向决定技能朝哪边), 这一帧就换成技能的动作
 		_face_input()
@@ -421,6 +440,58 @@ func _cast_skill(def: SkillDef, force := false) -> bool:
 	skill_cast.emit(def, rank, healed)
 	gain_special(float(_special_gain.get("cast", 0.0)))
 	return true
+
+# ---------------------------------------------------------------- 技能放出去的东西
+## 技能的一段是放出去的东西(AttackDef.kind 不是 MELEE): 到了时刻 Entity 把它交给这里放出来(见 Entity._tick_attack)。
+## 飞行物挂在人物所在的 World 里(和实体一起按纵深排序), 持续区域挂在那块场地的 Arena 下面(画在地面上面、实体下面)——换房间都跟着旧房间一起没了;
+## 召唤物记在 _summons 里:
+## 同一个技能同时最多 max 只, 超过时最早召的那只消失(见 Summon)
+func _release(seg: AttackDef) -> void:
+	var world := get_parent()
+	if world == null:
+		return
+	match seg.kind:
+		AttackDef.Kind.SHOT:
+			Projectile.launch(world, arena, self, seg)
+		AttackDef.Kind.FIELD:
+			Field.open(arena, self, seg)
+		AttackDef.Kind.SUMMON:
+			var living := summons_of(seg.skill)
+			while living.size() >= seg.summon_max:
+				(living.pop_front() as Summon).expire()
+			var s := Summon.call_(world, arena, self, seg)
+			if s != null:
+				_summons.append(s)
+		_:
+			pass
+
+## 某个技能召出来的、还活着的召唤物, 按召出来的先后(到时间 / 死了 / 正在消失的不算)。顺手把 _summons 里已经没了的清掉
+func summons_of(skill_id: String) -> Array[Summon]:
+	var living: Array[Summon] = []
+	var kept: Array[Summon] = []
+	for s in _summons:
+		if not is_instance_valid(s) or s.is_queued_for_deletion():
+			continue
+		kept.append(s)
+		if s.skill == skill_id and not s.is_gone() and not s.is_dead():
+			living.append(s)
+	_summons = kept
+	return living
+
+func _enter_tree() -> void:
+	super()   # 重新登记进 BattleSpace(见 Entity._enter_tree): 漏了这一句, 人物就不在登记表里、谁都打不着谁
+	# 被挪进了别的 World(换房间 / 换街区, 见 Dungeon._place_player): 活着的召唤物跟着过来, 见 _gather_summons
+	call_deferred("_gather_summons")
+
+## 人物被挪进了别的 World 之后: 活着的召唤物跟着过来。约在那一帧的末尾跑(消息队列排在释放队列的前面):
+## 那时人物的位置 / 场地都摆好了, 旧房间还没释放——旧房间一到帧末就没了, 等召唤物自己的下一帧再来不及。
+## 换地点时旧地点已经移出场景树, 留在那里的召唤物跟着它一起没了(和 DNF 一样, 出了图召唤兽不在了)
+func _gather_summons() -> void:
+	for s in _summons:
+		if not is_instance_valid(s) or s.is_queued_for_deletion() or s.is_gone() or not s.is_inside_tree():
+			continue
+		if s.get_parent() != get_parent():
+			s._follow_master()
 
 # ---------------------------------------------------------------- 特殊能力条
 ## 这个角色有没有特殊能力
@@ -435,6 +506,11 @@ func has_super_armor() -> bool:
 		if b["armor"]:
 			return true
 	return false
+
+## 身上的减益变了(上了 / 到点了): 重新算能力(减益的属性减成并进 stat_bonuses, 见 _refresh_stats)
+func _on_debuffs_changed() -> void:
+	if _stats_ready:
+		_refresh_stats()
 
 ## 特殊能力条填了几成: 0.0 ~ 1.0; 没有特殊能力的角色是 0
 func special_ratio() -> float:
@@ -752,7 +828,8 @@ func _sync_dash_anim() -> void:
 	elif anim.animation == SkillDB.dash_anim():
 		anim.play(move_animation if state == State.MOVE else idle_animation)
 
-## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录和冲刺一并清掉, 特殊能力条也空了
+## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录和冲刺一并清掉, 特殊能力条也空了; 身上的减益清掉、能力跟着回去
+## (召唤物不动, 它们跟着人物走)
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
@@ -763,6 +840,9 @@ func reset(pos: Vector2) -> void:
 	_dash_tap = {}
 	_dash_hit = false
 	special = 0.0
+	debuffs.clear()
+	if _stats_ready:
+		_refresh_stats()
 	super(pos)
 
 # ---------------------------------------------------------------- 消耗品

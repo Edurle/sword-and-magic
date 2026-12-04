@@ -7,7 +7,9 @@ extends RefCounted
 
 var id := ""
 var display_name := ""
-## 画面用的场景(根节点带 Monster 脚本)
+## 这种怪是召唤物(配置里的 ally): 站在人物这边替人物打, 技能的 summon 段召出来的(见 Summon); 不刷在地牢里
+var ally := false
+## 画面用的场景(根节点带 Monster 脚本; 召唤物的是 Summon 脚本)
 var scene := ""
 ## 1 级时的生命
 var hp := 1

@@ -5,6 +5,10 @@ extends Resource
 ##
 ## 一次攻击可以有好几段判定(多段技能): 第一段带着动画 / 时长, 后面几段放在 segments 里,
 ## 由 Entity.start_attack 按时间依次生效; 普通攻击和怪物的攻击只有一段(segments 是空的)。
+##
+## 每一段可以是挂在实体身上的近身判定(Kind.MELEE, 普攻 / 怪物的攻击 / 技能的普通判定段), 也可以是技能放出去的一个东西
+## (Kind.SHOT 飞行物 / FIELD 持续区域 / SUMMON 召唤物, 字段见下面"放出去的东西"): 后面几种到了时刻不开判定框,
+## 由 Entity._release 放出去(人物在 Player._release)。
 
 @export var anim := "attack"
 ## 整个攻击动作的时长(秒)
@@ -46,6 +50,34 @@ extends Resource
 ## 这份动作数据的时间轴按它压缩过(> 1 = 更快), 动画也按它播(Entity._enter_state): 人物的动作按攻速 / 施放速度算,
 ## 时长、判定的起止都除以了它, 前冲速度乘了它(冲的距离不变)。怪物表里的攻击和没按速度算过的是 1
 @export var speed := 1.0
+
+# ---------------------------------------------------------------- 放出去的东西(技能的判定段 kind, 见 SkillDB)
+## 这一段是什么: 挂在实体身上的近身判定(普攻 / 怪物的攻击 / 技能的普通判定段), 还是技能放出去的一个东西。
+## 后面三种只在技能的判定段里出现: 到了时刻 Entity 不开判定框, 交给 _release(人物放出去, 见 Player._release)
+enum Kind { MELEE, SHOT, FIELD, SUMMON }
+@export var kind := Kind.MELEE
+## 飞行物(shot): 飞多快(像素 / 秒)、最多飞多远(像素)、打中了穿不穿透(不穿 = 第一次命中之后就没)
+@export var shot_speed := 0.0
+@export var range := 0.0
+@export var pierce := true
+## 持续区域(field): 持续几秒、每隔几秒结算一下、地面上的椭圆有多大(横向半径, 纵深半径)、中心在人物前面多远、跟不跟着人物走
+@export var field_time := 0.0
+@export var interval := 0.5
+@export var radius := Vector2(80.0, 32.0)
+@export var reach := 0.0
+@export var follow := false
+## 召唤物(summon): 怪物表里 ally 的那一种、存在几秒、同时最多几只、生命是怪物表里的几倍
+@export var monster := ""
+@export var summon_time := 0.0
+@export var summon_max := 1
+@export var summon_hp := 1.0
+## 打中了再给目标上的减益(几级的技能就是几级的值): {"name", "time", "stats": {键: 数值}}; 空的 = 这一段没有减益
+@export var debuff: Dictionary = {}
+## 空中技能(配置里的 air): 在空中放的时候动作期间停在空中(hover, 滞空) / 很快落地(land)
+@export var hover := false
+@export var land := false
+## 在空中放 land 的动作时往下落的速度(像素 / 秒)
+const LAND_SPEED := 1500.0
 
 ## 被挑飞(launch > 0)、又没写 down 的一下: 目标落地之后倒地这么久(秒)。被挑飞的总要落地躺一会儿(和 DNF 一样)
 const DEFAULT_DOWN := 0.8

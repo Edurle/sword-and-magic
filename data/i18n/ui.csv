@@ -176,3 +176,15 @@ Delete,删除
 Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x%d = combo),移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 %d 下 = 连击)
 Combo      J x%d: the last hit knocks down          Dash attack      J while dashing,连击      连按 J 共 %d 段: 最后一段击倒          跑攻    冲刺中按 J
 (dashing),(冲刺中)
+Summons,召唤
+At most,同时最多
+%d at once,%d 只
+Interval,间隔
+%.1f s,%.1f 秒
+Debuff,减益
+Only usable in the air,只能在空中施放
+cannot be cast on the ground,不能在地面上施放
+Usable in the air,空中可施放
+falls as usual while casting,施放期间照常下落
+hangs in the air while casting,施放期间悬停在空中
+drops to the ground while casting,施放期间迅速落地

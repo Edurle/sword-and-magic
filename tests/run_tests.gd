@@ -741,6 +741,9 @@ func _test_i18n_tables() -> void:
 	for def in SkillDB.skills():
 		texts.append(def.display_name)
 		texts.append(def.desc)
+		for hit in def.hits:
+			if hit.has("debuff"):
+				texts.append(str(hit["debuff"]["name"]))
 	for id in MonsterDB.ids():
 		texts.append(MonsterDB.monster(id).display_name)
 	for d in WorldDB.difficulties():
@@ -986,6 +989,13 @@ func _run() -> void:
 	await _test_knockdown()
 	print("=== crit / accuracy / evasion / casting speed: Miss, critical hits, level suppression, motions following attack speed or casting speed ===")
 	await _test_crit_accuracy()
+	print("=== skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips) ===")
+	await _test_objects_config()
+	await _test_projectile_field()
+	await _test_debuffs()
+	await _test_summons()
+	await _test_air_skills()
+	await _test_objects_ui()
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
@@ -4020,10 +4030,14 @@ func _test_skills_config() -> void:
 		match def.type:
 			SkillDef.Type.ATTACK:
 				fields_ok = fields_ok and not def.hits.is_empty() and def.mp.at(1) > 0.0 and def.cooldown > 0.0
-				# 最后一段不比第一段轻; 伤害按等级在涨
-				var first: SkillDef.Scaled = def.hits[0]["damage"]
-				var last: SkillDef.Scaled = def.hits[def.hits.size() - 1]["damage"]
-				growth_ok = growth_ok and last.at(1) >= first.at(1) and last.at(def.max_rank) > last.at(1)
+				# 最后一段不比第一段轻; 伤害按等级在涨(召唤物那一段拿自己的攻击打, 没有伤害, 不算在内; 只召怪的技能也没有)
+				var strikes: Array = def.hits.filter(func(h: Dictionary) -> bool: return h["kind"] != AttackDef.Kind.SUMMON)
+				if strikes.is_empty():
+					fields_ok = fields_ok and def.hits.size() == 1 and def.hits[0]["kind"] == AttackDef.Kind.SUMMON
+				else:
+					var first: SkillDef.Scaled = strikes[0]["damage"]
+					var last: SkillDef.Scaled = strikes[strikes.size() - 1]["damage"]
+					growth_ok = growth_ok and last.at(1) >= first.at(1) and last.at(def.max_rank) > last.at(1)
 			SkillDef.Type.BUFF:
 				fields_ok = fields_ok and (not def.stats.is_empty() or def.heals)
 			SkillDef.Type.PASSIVE:
@@ -6286,6 +6300,784 @@ func _test_knockdown() -> void:
 	await _step(2)
 	await _drop(main)
 
+# ---------------------------------------------------------------- 技能放出去的东西(飞行物 / 持续区域 / 召唤物)、减益、空中技能: 配置
+## data/skills.json 里判定段的 kind(shot / field / summon)、减益(debuff)、空中技能(air), 和怪物表里的召唤物(ally)都读得出来;
+## 按等级拼出来的数据、提示框里的几行是对的; 写坏的地方各报一条并换成能用的; 召唤物不能刷在地牢里
+func _test_objects_config() -> void:
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	WorldDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty(), "OBJECT CONFIG: skills.json and monsters.json load without errors  %s %s" % [str(SkillDB.errors), str(MonsterDB.errors)])
+	var blade := SkillDB.skill("flying_blade")
+	var ground := SkillDB.skill("searing_ground")
+	var double_ := SkillDB.skill("phantom_double")
+	var hit: Dictionary = blade.hits[0]
+	_check(hit["kind"] == AttackDef.Kind.SHOT and is_equal_approx(hit["speed"], 560.0) and is_equal_approx(hit["range"], 480.0) and hit["pierce"]
+		and blade.air == SkillDef.AIR_HOVER and blade.usable_in_air() and not SkillDB.skill("rising_slash").usable_in_air(),
+		"OBJECT CONFIG: a shot segment reads its speed / range / pierce (piercing by default); the skill's air says it can be cast in the air, hanging there, while an ordinary skill cannot")
+	hit = ground.hits[0]
+	var slow: Dictionary = hit["debuff"]
+	_check(hit["kind"] == AttackDef.Kind.FIELD and (hit["time"] as SkillDef.Scaled).base == 3.0 and is_equal_approx((hit["time"] as SkillDef.Scaled).step, 0.5)
+		and is_equal_approx(hit["interval"], 0.5) and hit["radius"] == Vector2(100.0, 40.0) and is_equal_approx(hit["reach"], 120.0) and not hit["follow"]
+		and is_equal_approx(hit["knockback"].base, 0.0) and slow["name"] == "Searing Slow" and (slow["time"] as SkillDef.Scaled).step == 0.2
+		and slow["stats"].keys() == ["move_speed", "atk"] and (slow["stats"]["move_speed"] as SkillDef.Scaled).step == -2.0,
+		"OBJECT CONFIG: a field segment reads how long it lasts, its beat, the ellipse, how far ahead it opens, and the debuff it leaves (a value per rank)")
+	hit = double_.hits[0]
+	_check(hit["kind"] == AttackDef.Kind.SUMMON and hit["monster"] == "shadow_clone" and (hit["time"] as SkillDef.Scaled).step == 2.0 and hit["max"] == 2
+		and is_equal_approx((hit["hp"] as SkillDef.Scaled).step, 0.1) and not hit.has("damage") and not double_.usable_in_air(),
+		"OBJECT CONFIG: a summon segment names the creature, its life span, how many may be out and the HP multiplier; it has no damage of its own")
+	var clone := MonsterDB.monster("shadow_clone")
+	_check(clone != null and clone.ally and clone.cost == 1 and clone.scene == "res://scenes/summon.tscn" and clone.drop_table == "" and clone.exp_table == ""
+		and not MonsterDB.monster("slime").ally and clone.hp == 80 and clone.move_speed == 260.0,
+		"OBJECT CONFIG: the summoned creature is an ally in the monster table (no cost needed, no drops or exp of its own, a scene of its own); ordinary monsters are not allies")
+
+	# 按等级拼出来的数据
+	var a := SkillDB.attack(blade, 3)
+	_check(a.kind == AttackDef.Kind.SHOT and is_equal_approx(a.shot_speed, 560.0) and is_equal_approx(a.range, 480.0) and a.pierce and a.hover and not a.land
+		and a.damage == 61 and is_equal_approx(a.active_from, 0.14) and a.active_to == a.active_from and a.debuff.is_empty(),
+		"OBJECT CONFIG: attack() builds the shot of a rank (45 + 2 x 8 = 61%%, released at 0.14 s, hovering)")
+	a = SkillDB.attack(ground, 3)
+	var d: Dictionary = a.debuff
+	_check(a.kind == AttackDef.Kind.FIELD and is_equal_approx(a.field_time, 4.0) and is_equal_approx(a.interval, 0.5) and a.radius == Vector2(100.0, 40.0) and is_equal_approx(a.reach, 120.0)
+		and not a.follow and a.damage == 20 and a.knockback == 0.0 and a.hitstop == 0.0 and is_equal_approx(a.stun, 0.2)
+		and str(d["name"]) == "Searing Slow" and is_equal_approx(float(d["time"]), 2.4) and is_equal_approx(float(d["stats"]["move_speed"]), -44.0) and is_equal_approx(float(d["stats"]["atk"]), -12.0),
+		"OBJECT CONFIG: attack() builds the field of a rank (14 + 2 x 3 = 20%%, 3 + 2 x 0.5 = 4 s) with its debuff resolved for that rank (2.4 s, -44%%, -12)")
+	a = SkillDB.attack(double_, 2)
+	_check(a.kind == AttackDef.Kind.SUMMON and a.monster == "shadow_clone" and is_equal_approx(a.summon_time, 14.0) and a.summon_max == 2 and is_equal_approx(a.summon_hp, 1.1)
+		and not a.hover and a.damage == 0, "OBJECT CONFIG: attack() builds the summon of a rank (12 + 2 = 14 s, at most 2, 110% of the creature's HP)")
+	_check(SkillDB.debuff(ground.hits[0], 4) == SkillDB.debuff(ground.hits[0], 4) and SkillDB.debuff(blade.hits[0], 4).is_empty(), "OBJECT CONFIG: debuff() gives a rank's debuff twice the same, and nothing for a segment without one")
+
+	# 提示框里的几行
+	_check(SkillDB.value_lines(blade, 1) == [{"label": "Damage", "text": "45%  (53%)"}], "OBJECT CONFIG: a shot lists its damage like any hit")
+	var lines: Array = SkillDB.value_lines(ground, 2)
+	_check(lines == [
+		{"label": "Damage", "text": "17%  (20%)"},
+		{"label": "Duration", "text": "3.5 s  (4 s)"},
+		{"label": "Interval", "text": "0.5 s"},
+		{"label": "Debuff", "text": "Searing Slow: Physical Attack -11  (-12), Move Speed -42%  (-44%)  ·  2.2 s  (2.4 s)"},
+	], "OBJECT CONFIG: a field lists its damage per strike, how long it lasts, how often it strikes, and its debuff with the next rank in brackets (seconds to one decimal when they are not whole)  %s" % str(lines))
+	_check(SkillDB.value_lines(double_, 0) == [{"label": "Summons", "text": "Shadow Clone"}, {"label": "Duration", "text": "12 s  (14 s)"}, {"label": "At most", "text": "2 at once"}],
+		"OBJECT CONFIG: a summon lists the creature, its life span and how many may be out; a max of 1 would not be listed")
+	_check(SkillDB.knockdown_text(double_) == "" and SkillDB.knockdown_text(SkillDB.skill("rising_slash")) == "Launches", "OBJECT CONFIG: a summon never knocks anything down by itself; other skills still say whether they do")
+	_check(SkillDB.air_line(blade) == [{"label": "Usable in the air", "text": "hangs in the air while casting"}] and SkillDB.air_line(ground).is_empty(), "OBJECT CONFIG: the tooltip row of an air skill; a ground skill has none")
+	blade.air = SkillDef.AIR_CAST
+	var how: String = SkillDB.air_line(blade)[0]["text"]
+	blade.air = SkillDef.AIR_LAND
+	var land: String = SkillDB.air_line(blade)[0]["text"]
+	blade.air = SkillDef.AIR_ONLY
+	var only: Array = SkillDB.air_line(blade)
+	blade.air = SkillDef.AIR_HOVER
+	_check(how == "falls as usual while casting" and land == "drops to the ground while casting" and only == [{"label": "Only usable in the air", "text": "cannot be cast on the ground"}],
+		"OBJECT CONFIG: the other ways to write air each get their wording (cast / land / only)")
+
+	# 写错的配置: 每一处各报一条, 坏值换成能用的
+	SkillDB._reset()
+	SkillDB._parse({
+		"basic": {"ground": [{}], "air": {}},
+		"skills": [
+			{"id": "k_kind", "name": "K Kind", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "air": "jump",
+				"hits": [{"kind": "bolt", "from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]},
+			{"id": "k_shot", "name": "K Shot", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0],
+				"hits": [{"kind": "shot", "from": 0.1, "speed": 0, "range": -5, "pierce": "yes", "to": 0.2, "box": [0, 0, 50], "damage": 10, "debuff": "slow"}]},
+			{"id": "k_field", "name": "K Field", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0],
+				"hits": [{"kind": "field", "from": 0.9, "time": 0, "interval": 0, "radius": [0, 10], "reach": -4, "follow": "yes", "damage": 10,
+					"debuff": {"name": "Bad", "time": 0, "stats": {"luck": 1}}}]},
+			{"id": "k_summon", "name": "K Summon", "type": "attack", "icon": "res://icon.svg", "pos": [3, 0],
+				"hits": [{"kind": "summon", "from": 0.1, "max": 0, "hp": 0, "damage": 10}]},
+			{"id": "k_summon2", "name": "K Summon2", "type": "attack", "icon": "res://icon.svg", "pos": [4, 0],
+				"hits": [{"kind": "summon", "from": 0.1, "monster": "slime", "time": 5}]},
+			{"id": "k_summon3", "name": "K Summon3", "type": "attack", "icon": "res://icon.svg", "pos": [0, 1],
+				"hits": [{"kind": "summon", "from": 0.1, "monster": "no_such_monster", "time": 5}]},
+			{"id": "k_slow", "name": "K Slow", "type": "attack", "icon": "res://icon.svg", "pos": [1, 1],
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10, "debuff": {"name": "Weak", "time": [2, -1], "stats": {"atk": -10}}}]},
+			{"id": "k_noname", "name": "K Noname", "type": "attack", "icon": "res://icon.svg", "pos": [2, 1],
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10, "debuff": {"time": 2, "stats": {"atk": -10}}}]},
+			{"id": "k_nostats", "name": "K Nostats", "type": "attack", "icon": "res://icon.svg", "pos": [3, 1],
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10, "debuff": {"name": "Weak", "time": 2}}]},
+			{"id": "k_overlap", "name": "K Overlap", "type": "attack", "icon": "res://icon.svg", "pos": [4, 1],
+				"hits": [{"from": 0.1, "to": 0.3, "box": [0, 0, 50, 60], "damage": 10}, {"kind": "shot", "from": 0.2, "speed": 300, "range": 300, "box": [0, 0, 50, 60], "damage": 10}]},
+		],
+	})
+	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := SkillDB.errors
+	_check(bad.size() == 27 and _reports(bad, "k_kind' 的 air 只能是 cast / hover / land / only") and _reports(bad, "k_kind' 的 hits[0] 的 kind 只能是 [\"melee\", \"shot\", \"field\", \"summon\"]")
+		and _reports(bad, "k_shot' 的 hits[0] 的 speed 要 > 0") and _reports(bad, "k_shot' 的 hits[0] 的 range 要是一个 >= 0 的数") and _reports(bad, "k_shot' 的 hits[0] 的 pierce 只能是 true / false")
+		and _reports(bad, "k_shot' 的 hits[0] 里有不认识的字段 'to'") and _reports(bad, "k_shot' 的 hits[0] 的 debuff 不是一个对象")
+		and _reports(bad, "k_field' 的 hits[0]: from(0.90) 超过了动作的时长 cast.duration(0.40), 这一段永远放不出来") and _reports(bad, "k_field' 的 hits[0] 的 radius 要是 [横向半径, 纵深半径]")
+		and _reports(bad, "k_field' 的 hits[0] 的 debuff 的 stats 里有不认识的属性 'luck'")
+		and _reports(bad, "k_summon': 召唤的怪物 '' 在怪物表里不存在") and _reports(bad, "k_summon2': 召唤的怪物 'slime' 在怪物表里没有写")
+		and _reports(bad, "k_summon3': 召唤的怪物 'no_such_monster' 在怪物表里不存在") and _reports(bad, "k_summon' 的 hits[0] 里有不认识的字段 'damage'")
+		and _reports(bad, "k_noname' 的 hits[0] 的 debuff: 减益要有 name") and _reports(bad, "k_nostats' 的 hits[0] 的 debuff 的 stats 是空的")
+		and _reports(bad, "k_overlap' 的 hits[1]: 和上一段判定在时间上重叠了"),
+		"OBJECT VALIDATION: every broken shot / field / summon / debuff / air is reported once (a bad kind, a release after the cast, a shot in the middle of a hit, an unknown creature) (%d)  %s" % [bad.size(), str(bad)])
+	var k_shot: Dictionary = SkillDB.skill("k_shot").hits[0]
+	var k_field: Dictionary = SkillDB.skill("k_field").hits[0]
+	var k_summon: Dictionary = SkillDB.skill("k_summon").hits[0]
+	_check(SkillDB.skill("k_kind").air == SkillDef.AIR_NONE and SkillDB.skill("k_kind").hits[0]["kind"] == AttackDef.Kind.MELEE and not SkillDB.skill("k_shot").usable_in_air()
+		and is_equal_approx(k_shot["speed"], 300.0) and is_equal_approx(k_shot["range"], 300.0) and k_shot["pierce"] and not k_shot.has("debuff"),
+		"OBJECT VALIDATION: a bad kind falls back to a melee hit and a bad air to a ground skill; a shot with nothing usable flies at 300 px/s for 300 px, piercing; a debuff that is not an object leaves nothing")
+	_check(is_equal_approx(k_field["interval"], 0.5) and k_field["radius"] == SkillDB.DEFAULT_FIELD_RADIUS and is_equal_approx(k_field["reach"], 0.0) and not k_field["follow"]
+		and not k_field.has("debuff") and k_summon["max"] == 1 and SkillDB.skill("k_slow").hits[0].has("debuff"),
+		"OBJECT VALIDATION: a broken field falls back to the default beat and ellipse, right under the player, not following; a broken max is 1; a well-formed debuff is kept")
+	# 召唤物: 怪物表里 ally 的那一种要带 Summon 脚本、不用写 cost; 普通的怪还是要有 cost
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "m_plain", "name": "M Plain", "hp": 10},
+		{"id": "m_ghost", "name": "M Ghost", "ally": true, "hp": 10},
+		{"id": "m_ogre", "name": "M Ogre", "ally": true, "scene": "res://scenes/ogre.tscn", "hp": 10},
+		{"id": "m_clone", "name": "M Clone", "ally": "yes", "scene": "res://scenes/summon.tscn", "hp": 10},
+	]})
+	MonsterDB._loaded = true
+	bad = MonsterDB.errors
+	_check(bad.size() == 6 and str(bad).count("要有 cost") == 2 and str(bad).count("场景不存在") == 2 and _reports(bad, "m_ghost': 场景不存在") and _reports(bad, "召唤物(ally)的场景 res://scenes/ogre.tscn 的根节点要带 Summon 脚本")
+		and _reports(bad, "m_clone' 的 ally 只能是 true / false"),
+		"ALLY VALIDATION: an ally needs a scene that exists and whose root is a Summon; an ordinary monster still needs a cost; a bad ally flag counts as no ally (%d)  %s" % [bad.size(), str(bad)])
+	_check(MonsterDB.monster("m_ogre").ally and MonsterDB.monster("m_ogre").cost == 1 and not MonsterDB.monster("m_clone").ally, "ALLY VALIDATION: a well-formed ally is kept with cost 1; a broken flag reads as false")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	var spawned: Monster = MonsterDB.spawn("shadow_clone")
+	var is_clone: bool = spawned is Summon and spawned.get_node_or_null("Visual/Anim") != null and spawned.team == Entity.Team.MONSTER
+	if spawned != null:
+		spawned.free()
+	_check(is_clone and MonsterDB.errors.is_empty(), "ALLY VALIDATION: spawning the ally from the table gives a Summon built from its own scene (the team is switched over when it is called)")
+	# 地牢的刷怪表 / Boss 写了召唤物: 报错, 那一条不收
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [{"id": "normal", "name": "Normal", "color": "#ffffff", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0}],
+		"regions": [{"id": "woods", "name": "Woods", "at": [0.5, 0.5], "color": "#00ff00", "terrain": "woods", "dungeons": [
+			{"id": "trail", "name": "Trail", "level": 1, "rooms": 3, "monsters": [{"id": "shadow_clone"}, {"id": "slime"}], "boss": "shadow_clone", "boss_minions": [{"id": "shadow_clone"}],
+				"elites": [{"id": "shadow_clone"}]},
+		]}],
+	})
+	WorldDB._loaded = true
+	bad = WorldDB.errors
+	_check(bad.size() == 4 and str(bad).count("是召唤物(怪物表里的 ally), 不能刷在地牢里") == 3 and _reports(bad, "'shadow_clone' 是召唤物(怪物表里的 ally), 不能当 Boss")
+		and WorldDB.dungeon("trail").monsters.size() == 1 and WorldDB.dungeon("trail").monsters[0].id == "slime" and WorldDB.dungeon("trail").boss == "",
+		"ALLY VALIDATION: a dungeon may not list an ally among its monsters, elites or boss minions, nor make it the boss (%d)  %s" % [bad.size(), str(bad)])
+	# 重新读真正的配置
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and WorldDB.errors.is_empty() and SkillDB.skill("flying_blade").air == SkillDef.AIR_HOVER,
+		"OBJECT VALIDATION: the real configs load again after the broken ones, Flying Blade back to hovering")
+
+## 清场(放出去的东西那几组测试用): 技能留在场上的飞行物 / 区域、场上的怪当场删掉——不走 die(), 不掉东西、不给经验; 等一帧让它们从登记表里注销
+func _clear_field(main: Node2D) -> void:
+	var battle: BattleSpace = main.get_node("Battle")
+	for h in battle.hazards:
+		h.queue_free()
+	for e in battle.entities:
+		if e is Monster:
+			e.queue_free()
+	await _step(1)
+
+## 等 node 真的释放掉(最多 max_frames 帧), 返回有没有等到。node 释放之后不能让 lambda 直接捕它(引擎每次调用都会报一行
+## "Lambda capture ... was freed"): 它包在数组里, 读出来的是一个已经失效的引用, 只拿来问 is_instance_valid
+func _until_freed(node: Node, max_frames: int) -> bool:
+	var box := [node]
+	return await _until(func() -> bool: return not is_instance_valid(box[0]), max_frames)
+
+## 人物手上的动作播完、能动手了之后(最多等 90 帧)直接按 def 出手: 不走 MP / 冷却, 测试里连着放同一个技能用
+func _cast_now(main: Node2D, def: AttackDef) -> bool:
+	var player := _player(main)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK and not player.is_disabled(), 90)
+	return player.start_attack(def)
+
+# ---------------------------------------------------------------- 飞行物 / 持续区域
+## 飞行物: 到了时刻从人物身上飞出去, 判定挂在它自己身上而攻击者还是人物(伤害 / 命中按人物算), 每个目标只吃一下, 默认穿透,
+## 飞到头 / 出了地面就没, 朝着人物的朝向飞; 持续区域: 落在人物前面, 开出来先结算一次, 之后按节拍, 不看格, 能跟着人物走;
+## 两种都不让人物顿帧, 换房间跟着旧房间一起没了
+func _test_projectile_field() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var book := player.skills
+	player.level = 30
+	book.add_sp(1000)
+	book.learn("flying_blade", 30)
+	book.set_slot(0, "flying_blade")
+	_pacify(main)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var blade := SkillDB.skill("flying_blade")
+	var ground := SkillDB.skill("searing_ground")
+	var dmg := roundi(45.0 * float(player.attack_power) / 100.0)
+	var carriers: Array = []
+	battle.hit_landed.connect(func(_a: Entity, _t: Entity, hb: Hitbox, _n: int) -> void: carriers.append(hb.carrier))
+	var slime := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	slime.max_hp = 5000
+	slime.hp = 5000
+
+	# 放出去: 施放动作里人物身上始终没有判定框; 0.14 秒那一下 World 里多出一个飞行物
+	var mp0: float = player.mp
+	_check(player.try_cast(0) and player.state == Entity.State.ATTACK and battle.hazards.is_empty(), "SHOT: casting Flying Blade starts its cast motion; nothing is in the air yet")
+	await _step(7)
+	_check(battle.hazards.is_empty() and player.hitboxes.is_empty(), "SHOT: before the release moment (0.14 s) there is nothing in the air and no hitbox on the player")
+	var released := await _until(func() -> bool: return not battle.hazards.is_empty(), 8)
+	var shot: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	_check(released and shot != null and shot is Projectile and shot.get_parent() == player.get_parent() and shot.caster == player and shot.facing == 1 and shot.height == 0.0
+		and shot.hitboxes.size() == 1 and shot.hitboxes[0].attacker == player and shot.hitboxes[0].carrier == shot and shot.def.skill == "flying_blade"
+		and shot.global_position.x >= player.global_position.x - 0.5 and shot.global_position.x <= player.global_position.x + 20.0,
+		"SHOT: at the release moment a projectile appears just in front of the player, in the room's World, carrying its own hitbox; its attacker is still the player")
+	_check(player.mp < mp0 - 17.0 and book.cooldown_left("flying_blade") > 5.0, "SHOT: the cast cost its MP and started its cooldown like any skill")
+	var dealt0 := battle.hits_dealt
+	var hp0 := slime.hp
+	var landed := await _until(func() -> bool: return slime.hp < hp0, 60)
+	_check(landed and slime.hp == hp0 - dmg and battle.hits_dealt == dealt0 + 1 and player.hitstop == 0.0 and carriers == [shot],
+		"SHOT: it flies straight ahead and hits what it meets for the skill's 45%% of the attack power (%d); the player far behind gets no hitstop" % dmg)
+	await _step(70)
+	_check(slime.hp == hp0 - dmg and battle.hazards.is_empty() and not is_instance_valid(shot) and player.state != Entity.State.ATTACK,
+		"SHOT: a target is hit once; the blade flies on and is gone after its 480 px range (unregistered from the battle)")
+
+	# 穿过一排怪: 各挨一下, 隔着格的不打
+	await _clear_field(main)
+	var row: Array[Monster] = []
+	for x in [520.0, 600.0, 680.0]:
+		var m := _spawn_monster(main, "slime", Vector2(x, lane))
+		m.max_hp = 5000
+		m.hp = 5000
+		row.append(m)
+	# 隔一格的高个子: 判定框够得着它, 挡住它的只有"不同格"(矮的史莱姆本来就从刀底下过, 考不到分格)
+	var off := _spawn_monster(main, "ogre", Vector2(600.0, 448.0))
+	off.max_hp = 5000
+	off.hp = 5000
+	carriers.clear()
+	_check(await _cast_now(main, SkillDB.attack(blade, 1)), "SHOT: setup - another blade is thrown straight from its attack data, bypassing MP and cooldown")
+	await _step(80)
+	var row_ok := true
+	for m in row:
+		row_ok = row_ok and m.hp == 5000 - dmg
+	_check(row_ok and off.hp == 5000 and carriers.size() == 3 and battle.hazards.is_empty(),
+		"SHOT: one blade passes through a row of three monsters and hits each of them once; a tall monster one lane over is untouched (lanes still rule for shots)")
+
+	# 朝左
+	await _clear_field(main)
+	player.facing = -1
+	var left := _spawn_monster(main, "slime", Vector2(150.0, lane))
+	left.max_hp = 5000
+	left.hp = 5000
+	carriers.clear()
+	await _cast_now(main, SkillDB.attack(blade, 1))
+	var out := await _until(func() -> bool: return not battle.hazards.is_empty(), 12)
+	var back: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	_check(out and back != null and back.facing == -1, "SHOT: facing left throws the blade to the left (it starts at the player's feet)")
+	await _step(3)
+	_check(back != null and back.global_position.x < player.global_position.x - 5.0, "SHOT: ...and it moves away to the left")
+	await _step(60)
+	_check(left.hp == 5000 - dmg and carriers.size() == 1 and battle.hazards.is_empty(), "SHOT: ...and it hits what stands there")
+
+	# 不穿透的: 打中第一个就没
+	await _clear_field(main)
+	player.facing = 1
+	var twins: Array[Monster] = []
+	for x in [620.0, 626.0]:
+		var m := _spawn_monster(main, "slime", Vector2(x, lane))
+		m.max_hp = 5000
+		m.hp = 5000
+		twins.append(m)
+	var stop := SkillDB.attack(blade, 1)
+	stop.pierce = false
+	carriers.clear()
+	await _cast_now(main, stop)
+	await _until(func() -> bool: return twins[0].hp < 5000 or twins[1].hp < 5000, 60)
+	await _step(2)
+	var spent: bool = (twins[0].hp == 5000 - dmg and twins[1].hp == 5000) or (twins[1].hp == 5000 - dmg and twins[0].hp == 5000)
+	_check(spent and carriers.size() == 1 and battle.hazards.is_empty(),
+		"SHOT: with pierce false the blade is spent on the first target it hits (one of two overlapping monsters) instead of going through both")
+
+	# 没掷中: Miss, 目标不掉血, 飞行物照旧往前飞, 后面那只照样挨
+	await _clear_field(main)
+	var misses0 := battle.misses_dealt
+	var ghost := _spawn_monster(main, "mirage_slime", Vector2(560.0, lane))
+	ghost.max_hp = 5000
+	ghost.hp = 5000
+	ghost.evasion = 1000.0
+	var behind := _spawn_monster(main, "slime", Vector2(660.0, lane))
+	behind.max_hp = 5000
+	behind.hp = 5000
+	carriers.clear()
+	await _cast_now(main, SkillDB.attack(blade, 1))
+	var through := await _until(func() -> bool: return behind.hp < 5000, 60)
+	_check(through and ghost.hp == 5000 and behind.hp == 5000 - dmg and battle.misses_dealt == misses0 + 1 and _floating(main, "Miss") and carriers.size() == 1,
+		"SHOT: a blade that fails its hit roll on the first target (Miss) keeps flying and hits the next one")
+
+	# 出了地面就没
+	await _clear_field(main)
+	player.global_position = _at(main, Vector2(1215.0, lane))
+	await _cast_now(main, SkillDB.attack(blade, 1))
+	var edge_x := player.global_position.x
+	var thrown := await _until(func() -> bool: return not battle.hazards.is_empty(), 12)
+	var lost := await _until(func() -> bool: return battle.hazards.is_empty(), 10)
+	_check(thrown and lost and edge_x > 1100.0, "SHOT: a blade thrown at the edge of the ground is gone as soon as it leaves it")
+
+	# 还没放出去就被打中: 那一段作废, 什么都不会飞出来
+	await _clear_field(main)
+	player.global_position = _at(main, Vector2(400.0, lane))
+	await _cast_now(main, SkillDB.attack(blade, 1))
+	var bully := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	player.take_hit(bully, Hitbox.new(bully, AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})))
+	await _step(20)
+	_check(player.state != Entity.State.ATTACK and battle.hazards.is_empty(), "SHOT: getting hit before the release moment cancels the cast - nothing is thrown")
+
+	# 持续区域(Searing Ground): 0.2 秒那一下在人物前面 120 像素开出来, 开出来先结算一次
+	await _clear_field(main)
+	var tick := roundi(14.0 * float(player.attack_power) / 100.0)
+	var slows := [0]
+	battle.debuff_applied.connect(func(_t: Entity, _d: Dictionary, _s: Entity) -> void: slows[0] += 1)
+	var dummy := _spawn_monster(main, "slime", Vector2(520.0, lane))
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	var taken := [0]
+	dummy.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	var pos0 := dummy.global_position
+	_check(await _cast_now(main, SkillDB.attack(ground, 1)), "FIELD: setup - Searing Ground cast from its attack data")
+	var opened := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	var field: Field = battle.hazards[0] if not battle.hazards.is_empty() else null
+	_check(opened and field != null and field is Field and field.global_position == player.global_position + Vector2(120.0, 0.0) and field.get_parent() == _room(main).arena and field.hitboxes.is_empty()
+		and taken[0] == 1 and dummy.hp == 5000 - tick,
+		"FIELD: at 0.2 s a patch opens 120 px in front of the player (under the arena, above the ground drawing) and strikes at once (14%% of the attack power = %d); its per-beat hitbox is spent in that same frame" % tick)
+	var slow: Dictionary = dummy.debuffs.get("Searing Slow", {})
+	_check(dummy.debuffs.size() == 1 and is_equal_approx(float(slow.get("left", 0.0)), 2.0) and is_equal_approx(dummy.move_speed, 66.0) and dummy.attack_power == 90
+		and slows[0] == 1 and _floating(main, "Searing Slow"),
+		"FIELD DEBUFF: the strike leaves the monster slowed by 40%% (110 -> 66) with 10 less attack for 2 s; the name floats over it")
+	await _step(26)
+	_check(taken[0] == 1, "FIELD: the patch strikes on a beat (0.5 s), not every frame")
+	await _step(6)
+	_check(taken[0] == 2 and dummy.hp == 5000 - tick * 2 and absf(float(dummy.debuffs["Searing Slow"]["left"]) - 2.0) < 0.1,
+		"FIELD: half a second after it opened it strikes again, and the debuff's clock starts over")
+	_check(dummy.global_position.distance_to(pos0) < 0.5 and player.hitstop == 0.0 and player.state != Entity.State.ATTACK,
+		"FIELD: knockback 0 leaves the target where it stood, and the beats never freeze the player")
+	var closed := await _until(func() -> bool: return battle.hazards.is_empty(), 200)
+	_check(closed and taken[0] == 6 and dummy.hp == 5000 - tick * 6 and not is_instance_valid(field) and slows[0] == 6,
+		"FIELD: 3 s on a 0.5 s beat is six strikes (the first at once), then the patch is gone")
+	_check(dummy.debuffs.size() == 1, "FIELD DEBUFF: the slow outlasts the patch (2 s from its last strike)")
+	await _step(125)
+	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 110.0) and dummy.attack_power == 100,
+		"FIELD DEBUFF: ...and when its time is up the monster is back to its own speed and attack")
+
+	# 不看格: 脚底落在椭圆里的都算, 哪怕和人物不在同一格; 出了椭圆的不打
+	await _clear_field(main)
+	var near := _spawn_monster(main, "slime", Vector2(520.0, 448.0))
+	var far := _spawn_monster(main, "slime", Vector2(520.0, 480.0))
+	var side := _spawn_monster(main, "slime", Vector2(640.0, lane))
+	for m in [near, far, side]:
+		m.max_hp = 5000
+		m.hp = 5000
+	slows[0] = 0
+	await _cast_now(main, SkillDB.attack(ground, 1))
+	var wide := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	_check(wide and near.hp == 5000 - tick and far.hp == 5000 and side.hp == 5000 and near.debuffs.has("Searing Slow") and slows[0] == 1,
+		"FIELD: a patch ignores lanes - anything whose feet are inside the ellipse is struck, one lane over or not; outside the ellipse nothing is touched")
+
+	# 跟着人物走的
+	await _clear_field(main)
+	var aura := SkillDB.attack(ground, 1)
+	aura.follow = true
+	aura.reach = 0.0
+	await _cast_now(main, aura)
+	var under := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	var halo: Field = battle.hazards[0] if not battle.hazards.is_empty() else null
+	var here: bool = halo != null and halo.global_position.distance_to(player.global_position) < 1.0
+	player.global_position = _at(main, Vector2(300.0, 480.0))
+	await _step(1)
+	_check(under and here and halo != null and halo.global_position.distance_to(player.global_position) < 1.0, "FIELD: a patch with follow on stays under the player as they move")
+
+	# Miss 的一下不上减益; 霸体的怪照样上(不进受击状态)
+	await _clear_field(main)
+	player.global_position = _at(main, Vector2(400.0, lane))
+	var ghost2 := _spawn_monster(main, "mirage_slime", Vector2(520.0, lane))
+	ghost2.max_hp = 5000
+	ghost2.hp = 5000
+	ghost2.evasion = 1000.0
+	await _cast_now(main, SkillDB.attack(ground, 1))
+	await _step(20)
+	_check(ghost2.hp == 5000 and ghost2.debuffs.is_empty(), "FIELD DEBUFF: a strike that misses leaves no debuff")
+	await _clear_field(main)
+	var boss := _spawn_monster(main, "ogre_boss", Vector2(520.0, lane))
+	boss.max_hp = 5000
+	boss.hp = 5000
+	await _cast_now(main, SkillDB.attack(ground, 1))
+	await _step(20)
+	_check(boss.debuffs.has("Searing Slow") and is_equal_approx(boss.move_speed, 51.0) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
+		"FIELD DEBUFF: a super-armored monster takes the debuff too (85 -> 51) without ever flinching")
+	await _drop(main)
+
+	# 换房间: 飞行物 / 持续区域挂在旧房间的 World 里, 跟着旧房间一起没了
+	main = await _spawn()
+	await _game(main).enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells([Vector2i.ZERO, Vector2i.RIGHT], START, Vector2i.RIGHT))
+	await _step(2)
+	player = _player(main)
+	battle = main.get_node("Battle")
+	_pacify(main)
+	player.global_position = _at(main, Vector2(400.0, lane))
+	await _cast_now(main, SkillDB.attack(blade, 1))
+	var thrown2 := await _until(func() -> bool: return not battle.hazards.is_empty(), 12)
+	player._release(SkillDB.attack(ground, 1))
+	_check(thrown2 and battle.hazards.size() == 2, "ROOM CHANGE: setup - a blade in the air and a patch on the ground in the starting room")
+	_dungeon(main).jump_to(Vector2i.RIGHT)
+	_pacify(main)
+	await _step(3)
+	_check(battle.hazards.is_empty(), "ROOM CHANGE: changing rooms takes the old room away, and with it everything a skill left in it")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 减益的规则
+## 同名的减益不叠加(剩下的时间取长的, 属性换成新的), 不同名的叠在一起、各走各的钟; 无敌 / 死了的上不了, 死了清掉;
+## 人物身上的减益和增益一个算法(并进能力, 到时间回去, 重生清掉)
+func _test_debuffs() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	await _step(3)
+	var dummy := _spawn_monster(main, "ogre", Vector2(700.0, lane))
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	var slow := {"name": "Test Slow", "time": 1.0, "stats": {"move_speed": -50.0}}
+	var weak := {"name": "Test Weak", "time": 3.0, "stats": {"atk": -20.0}}
+	_check(dummy.apply_debuff(slow, player) and dummy.apply_debuff(weak, player) and dummy.debuffs.size() == 2 and is_equal_approx(dummy.move_speed, 37.5)
+		and dummy.attack_power == 80 and dummy.debuffs["Test Slow"]["source"] == player,
+		"DEBUFF: two differently named debuffs stack (an ogre at 75 speed goes to 37.5, attack 100 goes to 80)")
+	var again := {"name": "Test Slow", "time": 5.0, "stats": {"move_speed": -10.0}}
+	_check(dummy.apply_debuff(again, player) and dummy.debuffs.size() == 2 and is_equal_approx(float(dummy.debuffs["Test Slow"]["left"]), 5.0) and is_equal_approx(dummy.move_speed, 67.5),
+		"DEBUFF: the same debuff applied again does not stack - its clock starts over and the new numbers replace the old (5 s, slowed 10%)")
+	await _step(70)
+	var left0 := float(dummy.debuffs["Test Slow"]["left"])
+	_check(dummy.apply_debuff(slow, player) and absf(float(dummy.debuffs["Test Slow"]["left"]) - left0) < 0.001 and is_equal_approx(dummy.move_speed, 37.5),
+		"DEBUFF: a shorter reapplication does not cut the time left, but its numbers do replace the old ones (slowed 50% again)")
+	await _step(130)
+	_check(dummy.debuffs.size() == 1 and dummy.debuffs.has("Test Slow") and dummy.attack_power == 100 and is_equal_approx(dummy.move_speed, 37.5),
+		"DEBUFF: each debuff keeps its own clock - the 3 s one is gone, the longer one is still on")
+	await _step(140)
+	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 75.0), "DEBUFF: ...and the last one comes off by itself")
+
+	# 无敌的(起身期间)上不了; 死了的上不了、身上的也清掉
+	dummy._enter_state(Entity.State.GET_UP)
+	_check(not dummy.apply_debuff(weak, player), "DEBUFF: an invincible target (getting up) can't be debuffed")
+	dummy.reset(dummy.global_position)
+	dummy.apply_debuff(weak, player)
+	dummy.die()
+	_check(dummy.debuffs.is_empty() and not dummy.apply_debuff(slow, player), "DEBUFF: a dead target loses its debuffs and takes none")
+
+	# 人物: 和增益一个算法, 并进能力; 到时间回去; 重生清掉
+	await _clear_field(main)
+	var source := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	var ap0 := player.attack_power
+	var speed0 := player.move_speed
+	var acc0 := player.accuracy
+	var gear_speed := float(player.inventory.stat_totals().get("move_speed", 0.0))
+	var gear_atk := int(player.inventory.stat_totals().get("atk", 0))
+	_check(player.apply_debuff({"name": "Test Weakness", "time": 2.0, "stats": {"atk": -50, "move_speed": -50, "hit": 12}}, source)
+		and player.attack_power == CharacterDB.scaled(CharacterDB.base_stat("attack", player.level) + gear_atk - 50, player.strength, "attack") and player.attack_power < ap0
+		and is_equal_approx(player.move_speed, player._base_move_speed * (1.0 + (gear_speed - 50.0) / 100.0)) and player.move_speed < speed0
+		and is_equal_approx(player.accuracy, acc0 + 12.0) and is_equal_approx(float(player.stat_bonuses["move_speed"]), gear_speed - 50.0),
+		"PLAYER DEBUFF: on the player a debuff works like a buff with negative numbers - attack, move speed and hit rate go into the stats (slower by half, hit rate +12)")
+	await _step(125)
+	_check(player.debuffs.is_empty() and player.attack_power == ap0 and is_equal_approx(player.move_speed, speed0) and is_equal_approx(player.accuracy, acc0),
+		"PLAYER DEBUFF: when the time is up everything is back")
+	player.apply_debuff({"name": "Test Weakness", "time": 30.0, "stats": {"atk": -50}}, source)
+	_check(player.attack_power < ap0, "PLAYER DEBUFF: setup - weakened again, for 30 s")
+	player.reset(player.global_position)
+	_check(player.debuffs.is_empty() and player.attack_power == ap0, "PLAYER DEBUFF: respawning clears it at once")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 召唤物
+## 召出来站在人物这边, 照抄施放那一下的人物的攻击 / 暴击 / 命中 / 等级; 自己找怪打, 打死怪的经验照常给人物; 会被怪打中、会死,
+## 死了不留东西; 同时最多两只, 超了最早的消失; 到时间消失, 人物死了跟着消失, 换房间跟着走; 没有目标就跟着人物
+func _test_summons() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var book := player.skills
+	player.level = 20   # 满级(30)拿不到经验, 这里要能拿到
+	book.add_sp(1000)
+	book.learn("phantom_double", 20)
+	book.set_slot(0, "phantom_double")
+	_pacify(main)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var exp0 := player.exp
+	var slime := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	slime.max_hp = 5000
+	slime.hp = 5000
+	var dmg := roundi(12.0 * float(player.attack_power) / 100.0)
+	var taken := [0]
+	slime.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	var hits: Array = []
+	battle.hit_landed.connect(func(a: Entity, _t: Entity, _h: Hitbox, _n: int) -> void: hits.append(a))
+
+	# 召出来: 0.2 秒那一下, 人物身后多出一个队伍 = 人物的怪
+	_check(player.try_cast(0) and player.summons_of("phantom_double").is_empty(), "SUMMON: casting Phantom Double starts the cast motion; nothing is called yet")
+	var called := await _until(func() -> bool: return not player.summons_of("phantom_double").is_empty(), 20)
+	var living := player.summons_of("phantom_double")
+	var s: Summon = living[0] if not living.is_empty() else null
+	_check(called and s != null and s is Summon and s.get_parent() == player.get_parent() and s.team == Entity.Team.PLAYER and s.master == player and s.skill == "phantom_double"
+		and s.def.id == "shadow_clone" and s.tag == null and s.level == player.level and s.max_hp == 80 and s.hp == 80 and s.attack_power == player.attack_power
+		and s.crit_rate == player.crit_rate and s.accuracy == player.accuracy and s.life > 11.5 and battle.entities.has(s)
+		and s.global_position.x < player.global_position.x and is_equal_approx(s.global_position.y, player.global_position.y + 12.0),
+		"SUMMON: at 0.2 s a Shadow Clone appears behind the player, on the player's team, registered like any fighter - with the player's level / attack / crit / accuracy and 12 s of life")
+
+	# 它自己找怪打: 走过去、同格了出手, 伤害按人物的攻击力算(12%); 打中了是人物这边打的(黄字), 不涨人物的特殊能力条
+	var aura0 := player.special
+	var fought := await _until(func() -> bool: return taken[0] > 0, 150)
+	var number := _floating_node(main, "-%d" % dmg)
+	_check(fought and slime.hp == 5000 - dmg and hits == [s] and is_equal_approx(player.special, aura0) and number != null and number.color == Color("ffd96a"),
+		"SUMMON: the clone walks up to the monster, lines up with its lane and strikes it for 12%% of the player's attack power (%d); the number is the player side's yellow, the gauge does not move" % dmg)
+	var power0 := s.attack_power
+	player.attack_power += 100
+	_check(s.attack_power == power0, "SUMMON: the clone keeps the attack it was called with - the player's stats changing later do not reach it")
+	player.attack_power -= 100
+
+	# 打死了怪: 经验照常给人物
+	slime.hp = 1
+	var killed := await _until(func() -> bool: return slime.is_dead(), 150)
+	_check(killed and player.exp == exp0 + CharacterDB.monster_exp("slime", 1, 20), "SUMMON: a monster the clone kills gives the player its exp as usual")
+
+	# 它会被怪打中、会死; 死了不留东西
+	s.ai_enabled = false
+	s.global_position = _at(main, Vector2(600.0, lane))
+	var ogre := _spawn_monster(main, "ogre", Vector2(660.0, lane))
+	ogre.facing = -1
+	var hp0 := s.hp
+	ogre.start_attack(ogre.attack)
+	var hurt := await _until(func() -> bool: return s.hp < hp0, 40)
+	_check(hurt and s.hp == hp0 - 18 and s.state == Entity.State.HURT, "SUMMON: a monster's attack can hit a clone - it has HP like anyone else")
+	var exp1 := player.exp
+	var drops0 := _ground(s.get_parent()).size() + _piles(s.get_parent()).size()
+	s.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(s.is_dead() and not player.summons_of("phantom_double").has(s), "SUMMON: a beaten clone dies like anything else and no longer counts as out")
+	var gone := await _until_freed(s, 200)
+	_check(gone and player.exp == exp1 and _ground(ogre.get_parent()).size() + _piles(ogre.get_parent()).size() == drops0,
+		"SUMMON: a clone that dies leaves nothing behind - no exp, no loot")
+
+	# 同时最多两只: 第三只出来时最早的那只消失
+	await _clear_field(main)
+	var seg := SkillDB.attack(SkillDB.skill("phantom_double"), 1)
+	player._release(seg)
+	player._release(seg)
+	var pair := player.summons_of("phantom_double")
+	var first: Summon = pair[0]
+	_check(pair.size() == 2 and pair[1] != first, "SUMMON: two clones can be out at once (the skill's max)")
+	player._release(seg)
+	pair = player.summons_of("phantom_double")
+	_check(pair.size() == 2 and not pair.has(first) and first.is_gone() and is_instance_valid(first), "SUMMON: calling a third one sends the oldest away")
+	var faded := await _until_freed(first, 60)
+	_check(faded and player.summons_of("phantom_double").size() == 2, "SUMMON: the one sent away fades out and is freed")
+
+	# 到时间消失
+	var two := player.summons_of("phantom_double")
+	var timed: Summon = two[0]
+	timed.life = 0.05
+	await _step(6)
+	var expiring: bool = timed.is_gone() and timed.life <= 0.0
+	var vanished := await _until_freed(timed, 60)
+	_check(expiring and vanished and player.summons_of("phantom_double").size() == 1, "SUMMON: when its time is up a clone fades away on its own")
+
+	# 没有要打的: 走回人物身边, 离得近就站着
+	var lone: Summon = player.summons_of("phantom_double")[0]
+	lone.global_position = player.global_position + Vector2(300.0, 0.0)
+	await _step(2)
+	_check(lone.state == Entity.State.MOVE and lone.velocity.x < 0.0, "SUMMON: with nothing to fight a clone walks back to its master")
+	var close := await _until(func() -> bool: return lone.velocity == Vector2.ZERO, 200)
+	_check(close and lone.global_position.distance_to(player.global_position) <= Summon.FOLLOW_GAP + 1.0, "SUMMON: ...and waits nearby")
+
+	# 人物死了: 跟着消失
+	player.die()
+	await _step(2)
+	_check(lone.is_gone(), "SUMMON: when the player dies the clones go with them")
+	await _step(105)   # 等 Game 的复活计时器到点, 免得它等一会儿去碰已经释放的场景
+	_check(not player.is_dead() and player.summons_of("phantom_double").is_empty(), "SUMMON: the player comes back without them")
+	await _drop(main)
+
+	# 换房间: 召唤物跟着人物过去
+	main = await _spawn()
+	await _game(main).enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells([Vector2i.ZERO, Vector2i.RIGHT], START, Vector2i.RIGHT))
+	await _step(2)
+	player = _player(main)
+	battle = main.get_node("Battle")
+	_pacify(main)
+	player._release(seg)
+	var follow: Summon = player.summons_of("phantom_double")[0]
+	follow.ai_enabled = false
+	_dungeon(main).jump_to(Vector2i.RIGHT)
+	_pacify(main)
+	await _step(3)
+	_check(follow.get_parent() == player.get_parent() and follow.arena == player.arena and follow.global_position.distance_to(player.global_position) < 80.0,
+		"SUMMON: a clone follows its master into the next room")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 空中技能
+## 配了 air 的技能空中能放(没配的和原来一样不放): hover 的施放期间停在空中、动作播完接着落, 空中放出来的飞行物飞在空中;
+## cast 照常下落, land 很快落地, only 只能在空中放; 悬停的时候挨了一下照常掉下去
+func _test_air_skills() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var book := player.skills
+	player.level = 30
+	book.add_sp(1000)
+	book.learn("flying_blade", 30)
+	book.learn("rising_slash", 30)
+	book.set_slot(0, "flying_blade")
+	book.set_slot(1, "rising_slash")
+	_pacify(main)
+	var lane := 480.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var blade := SkillDB.skill("flying_blade")
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})
+	var jump := func() -> void:
+		Input.action_press("jump")
+		await _step(1)
+		Input.action_release("jump")
+
+	# 没配 air 的(升龙斩)空中还是不放, 资源不动; 配了 hover 的(飞刃)空中能放
+	await jump.call()
+	await _step(3)
+	_check(player.is_airborne() and not player.try_cast(1) and player.state != Entity.State.ATTACK and book.cooldown_left("rising_slash") == 0.0,
+		"AIR: in mid-air a skill without air (Rising Slash) still cannot be cast - no cooldown starts")
+	var h0 := player.height
+	_check(player.try_cast(0) and player.state == Entity.State.ATTACK and player.anim.animation == "attack_air" and player._hover, "AIR: a skill with \"air\": \"hover\" can be cast in mid-air")
+	await _step(12)
+	_check(is_equal_approx(player.height, h0) and player.vz == 0.0 and player.is_airborne() and player.state == Entity.State.ATTACK,
+		"AIR: while casting it the player hangs at the height the cast began at (%.0f px) instead of falling" % h0)
+	var thrown := await _until(func() -> bool: return not battle.hazards.is_empty(), 6)
+	var high: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
+	_check(thrown and high != null and is_equal_approx(high.height, h0) and h0 > 20.0 and high.hitboxes[0].world_rect().end.y < player.global_position.y - h0,
+		"AIR: the blade thrown in mid-air flies at the player's height, above the ground")
+	_check(high != null and is_equal_approx(high._draw_y(), -h0 - 34.0),
+		"AIR: ...and it is drawn up there too (the picture follows the hit box's height, not the ground)")
+
+	# 落回地面之后再来一遍: 这回跳到半空放, 让刀从矮的史莱姆头上越过、砍在后面高个子的食人魔身上
+	await _until(func() -> bool: return battle.hazards.is_empty(), 90)
+	await _until(func() -> bool: return not player.is_airborne() and player.state != Entity.State.ATTACK, 90)
+	await _step(20)
+	var low := _spawn_monster(main, "slime", Vector2(640.0, lane))
+	low.max_hp = 5000
+	low.hp = 5000
+	var tall := _spawn_monster(main, "ogre", Vector2(760.0, lane))
+	tall.max_hp = 5000
+	tall.hp = 5000
+	var dmg := roundi(45.0 * float(player.attack_power) / 100.0)
+	book._cooldowns.clear()
+	await jump.call()
+	var rising := await _until(func() -> bool: return player.height >= 70.0, 30)
+	var h1 := player.height
+	_check(rising and player.try_cast(0) and h1 >= 70.0 and h1 < 100.0, "AIR: setup - cast again part-way up a jump (%.0f px)" % h1)
+	var cut := await _until(func() -> bool: return tall.hp < 5000, 80)
+	_check(cut and low.hp == 5000 and tall.hp == 5000 - dmg, "AIR: a blade thrown from up high sails over a low slime and cuts the tall ogre behind it")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
+	_check(player.is_airborne() and player.state == Entity.State.JUMP and player.height < h1 and not player._hover, "AIR: once the motion has played out the player falls again")
+	var landed := await _until(func() -> bool: return not player.is_airborne(), 120)
+	_check(landed and player.height == 0.0 and player.state != Entity.State.JUMP, "AIR: ...and lands as usual")
+
+	# 地面上放: 和普通的技能一样
+	await _step(20)
+	book._cooldowns.clear()
+	_check(player.try_cast(0) and not player.is_airborne(), "AIR: on the ground the same skill is cast like any other")
+	var low_thrown := await _until(func() -> bool: return not battle.hazards.is_empty(), 12)
+	_check(low_thrown and player.height == 0.0 and player.vz == 0.0 and battle.hazards[0].height == 0.0, "AIR: nothing lifts the player - the blade flies low")
+
+	# cast: 空中能放, 施放期间照常往下落
+	await _until(func() -> bool: return battle.hazards.is_empty() and player.state != Entity.State.ATTACK, 90)
+	blade.air = SkillDef.AIR_CAST
+	await jump.call()
+	await _step(22)   # 过了最高点、正在往下掉的时候
+	var h2 := player.height
+	player.start_attack(SkillDB.attack(blade, 1))
+	await _step(6)
+	_check(player.state == Entity.State.ATTACK and player.height < h2 - 5.0 and not player._hover, "AIR: with \"air\": \"cast\" the skill goes off in the air and the player keeps falling while casting")
+	await _until(func() -> bool: return not player.is_airborne() and player.state != Entity.State.ATTACK, 120)
+
+	# land: 一放就很快落地, 落地之后动作接着播完
+	blade.air = SkillDef.AIR_LAND
+	await _step(10)
+	await jump.call()
+	await _step(10)
+	_check(player.height > 60.0, "AIR: setup - high up again")
+	player.start_attack(SkillDB.attack(blade, 1))
+	var quick := await _until(func() -> bool: return not player.is_airborne(), 12)
+	_check(quick and player.vz == 0.0 and player.state == Entity.State.ATTACK and player.attack_time < 0.4, "AIR: with \"air\": \"land\" the player drops to the ground in a few frames while the motion is still playing")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
+	_check(not player.is_airborne() and player.state != Entity.State.JUMP, "AIR: ...and the cast ends on the ground")
+
+	# only: 只能在空中放——地面上不放(不扣蓝、不进冷却), 空中放得出来
+	blade.air = SkillDef.AIR_ONLY
+	await _step(10)
+	book._cooldowns.clear()
+	var mp0: float = player.mp
+	_check(not player.try_cast(0) and player.state != Entity.State.ATTACK and book.cooldown_left("flying_blade") == 0.0 and player.mp >= mp0,
+		"AIR: with \"air\": \"only\" the skill is refused on the ground (no MP, no cooldown)")
+	await jump.call()
+	await _step(3)
+	_check(player.try_cast(0) and player.state == Entity.State.ATTACK and book.cooldown_left("flying_blade") > 5.0, "AIR: ...and goes off in the air")
+
+	# 悬停的动作里挨了一下: 照常掉下去
+	blade.air = SkillDef.AIR_HOVER
+	await _until(func() -> bool: return not player.is_airborne() and player.state != Entity.State.ATTACK, 150)
+	await _step(30)
+	var bully := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	book._cooldowns.clear()
+	await jump.call()
+	await _step(10)
+	_check(player.try_cast(0) and player._hover, "AIR: setup - hanging in a cast again")
+	await _step(6)
+	var h3 := player.height
+	player.take_hit(bully, Hitbox.new(bully, weak))
+	await _step(6)
+	_check(player.state == Entity.State.HURT and player.height < h3 and not player._hover, "AIR: getting hit out of a hanging cast drops the player as usual")
+	await _until(func() -> bool: return player.state == Entity.State.IDLE, 150)
+
+	# 还原成真正的配置(上面改过它的 air)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.skill("flying_blade").air == SkillDef.AIR_HOVER, "AIR: the real skill table is back, Flying Blade hovering")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 放出去的东西在提示框里
+## 技能栏上放出去的东西: 飞行物只有伤害, 持续区域多出持续时间 / 节拍 / 减益, 召唤物是召唤的是谁 / 存在多久 / 同时几只;
+## 空中技能多一行说空中能放
+func _test_objects_ui() -> void:
+	var main := await _spawn()
+	var player := _player(main)
+	var book := player.skills
+	var ui: CanvasLayer = main.get_node("SkillUI")
+	var ids := ["flying_blade", "searing_ground", "phantom_double", "rising_slash"]
+	player.level = 30
+	book.add_sp(1000)
+	for id in ids:
+		book.learn(id, 30)
+	for i in ids.size():
+		book.set_slot(i, ids[i])
+	await _step(2)
+	var center := func(i: int) -> Vector2:
+		return ui.bar_slot(i).get_global_rect().get_center()
+	await _mouse_move(center.call(0))
+	var rows := _tooltip_rows(ui)
+	_check(rows.get("Usable in the air") == "hangs in the air while casting" and rows.get("Damage") == "45%  (53%)" and not rows.has("Debuff") and not rows.has("Interval"),
+		"OBJECT UI: the tooltip of an air skill says it can be cast in the air and hangs there; a shot has no duration or debuff rows")
+	await _mouse_move(center.call(1))
+	rows = _tooltip_rows(ui)
+	_check(rows.get("Debuff") == "Searing Slow: Physical Attack -10  (-11), Move Speed -40%  (-42%)  ·  2 s  (2.2 s)" and rows.get("Interval") == "0.5 s"
+		and rows.get("Duration") == "3 s  (3.5 s)" and rows.get("Damage") == "14%  (17%)",
+		"OBJECT UI: the tooltip of a field shows its damage per strike, how long it lasts, its beat and the debuff it leaves")
+	await _mouse_move(center.call(2))
+	rows = _tooltip_rows(ui)
+	_check(rows.get("Summons") == "Shadow Clone" and rows.get("Duration") == "12 s  (14 s)" and rows.get("At most") == "2 at once" and not rows.has("Damage")
+		and not rows.has("Knockdown") and not rows.has("Usable in the air"),
+		"OBJECT UI: the tooltip of a summon names the creature, its life span and how many may be out - no damage, knockdown or air rows")
+	await _mouse_move(center.call(3))
+	rows = _tooltip_rows(ui)
+	_check(not rows.has("Usable in the air") and not rows.has("Only usable in the air") and not rows.has("Debuff"), "OBJECT UI: an ordinary ground skill says nothing about the air")
+	await _mouse_move(OUTSIDE)
+	await _drop(main)
+
 # ---------------------------------------------------------------- 人物成长的配置
 ## data/character.json 能读出来, 而且每一项都写得对(经验表盖满整个等级范围并且一级比一级多、基础属性按等级在涨);
 ## 公式 / 经验的算法 / 等级差是对的; 场景里的怪物都有经验表; 写错的地方 CharacterDB 会报出来
@@ -6337,7 +7129,7 @@ func _test_character_config() -> void:
 	# 怪物表里的怪物都填了经验表; 技能 / 装备的等级要求都在上限之内
 	var monsters_ok := true
 	for id in MonsterDB.ids():
-		monsters_ok = monsters_ok and CharacterDB.has_monster(MonsterDB.monster(id).exp_table)
+		monsters_ok = monsters_ok and (MonsterDB.monster(id).ally or CharacterDB.has_monster(MonsterDB.monster(id).exp_table))
 	var reach_ok := true
 	for id in SkillDB.ids():
 		reach_ok = reach_ok and SkillDB.skill(id).req_level <= top

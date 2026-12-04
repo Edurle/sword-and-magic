@@ -8,6 +8,10 @@ extends Entity
 ## 场景里只有画面, 不要直接实例化它。死的时候按自己的掉落表掉东西(见 die 和 DropDB)。
 ##
 ## 头顶的信息(等级 / 名字 / 生命条)在 MonsterTag 里, 进场景树时挂上去; 身份(rank)决定它怎么画。
+##
+## 身上的减益(技能打的, 见 Entity.apply_debuff)在这里并进能力: 没有减益的时候各项是 _base 里的值(怪物表里的移速 / 命中 / 回避,
+## 攻击力 100、没有防御), 减益的属性减成加在上面(_refresh_stats)。
+## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
 ## 精英房里刷出来的都是精英, Boss 房里排最前面的那只是 Boss, 别的都是普通怪。
@@ -48,6 +52,8 @@ var _sidestep := Vector2.ZERO
 var _sidestep_timer := 0.0
 var _last_pos := Vector2.ZERO
 var _stuck := 0.0
+## 没有减益时的各项(apply_def 设, 见 _refresh_stats): 键同 ItemDB.STAT_INFO
+var _base: Dictionary = {}
 
 ## 套上怪物表里的一种怪(MonsterDB.spawn 用): 名字、数值、掉落 / 经验表都来自 def。
 ## 攻击数据复制一份, 每只怪各改各的(地牢里按难度加强)互不影响。要在进场景树之前调用: hp 进场景树时才按 max_hp 设,
@@ -56,7 +62,6 @@ func apply_def(p_def: MonsterDef) -> void:
 	def = p_def
 	display_name = def.display_name
 	max_hp = def.hp
-	move_speed = def.move_speed
 	footprint = def.footprint
 	attack = def.attack.duplicate() if def.attack != null else null
 	super_armor = def.super_armor
@@ -66,23 +71,48 @@ func apply_def(p_def: MonsterDef) -> void:
 	# 怪物的暴击率物理 / 魔法共用
 	crit_rate = def.crit
 	magic_crit_rate = def.crit
-	accuracy = def.accuracy
-	evasion = def.evasion
 	visual_scale = def.scale
 	tint = def.tint
 	drop_table = def.drop_table
 	exp_table = def.exp_table
+	# 没有减益时的各项: 怪物是怪物表里的值, 攻击力固定 100、没有防御(召唤物的换成人物的, 见 Summon.inherit)
+	_base = {"move_speed": def.move_speed, "hit": def.accuracy, "evasion": def.evasion, "atk": 100.0, "matk": 100.0, "def": 0.0, "mdef": 0.0}
+	_refresh_stats()
+
+## 按没有减益时的各项(_base)和身上减益的属性减成重算能力: 移速按百分比, 攻击力 / 防御是加减点数, 命中 / 回避是加百分点。
+## 普通怪的 def、mdef 是 0, 减防对它没有用; 别的属性减成(四维 / 攻速那些)怪物不吃
+func _refresh_stats() -> void:
+	if _base.is_empty():
+		return
+	var s := debuff_stats()
+	move_speed = maxf(0.0, float(_base["move_speed"]) * (1.0 + float(s.get("move_speed", 0.0)) / 100.0))
+	attack_power = maxi(1, roundi(float(_base["atk"]) + float(s.get("atk", 0.0))))
+	magic_power = maxi(1, roundi(float(_base["matk"]) + float(s.get("matk", 0.0))))
+	defense = maxi(0, roundi(float(_base["def"]) + float(s.get("def", 0.0))))
+	magic_defense = maxi(0, roundi(float(_base["mdef"]) + float(s.get("mdef", 0.0))))
+	accuracy = float(_base["hit"]) + float(s.get("hit", 0.0))
+	evasion = maxf(0.0, float(_base["evasion"]) + float(s.get("evasion", 0.0)))
+
+func _on_debuffs_changed() -> void:
+	_refresh_stats()
 
 func _ready() -> void:
 	super()
-	# 头顶的等级 / 名字 / 生命条是自己画的, 所以不在场景里(场景里只有画面); 被打中之后显示一会儿
-	tag = MonsterTag.new()
-	tag.z_index = TAG_Z_INDEX
-	add_child(tag)
+	# 头顶的等级 / 名字 / 生命条是自己画的, 所以不在场景里(场景里只有画面); 被打中之后显示一会儿(召唤物没有)
+	tag = _make_tag()
+	if tag != null:
+		add_child(tag)
 	hit_taken.connect(_on_hit_taken)
 
+## 头顶的信息: 普通怪有一个, 召唤物没有(返回 null)
+func _make_tag() -> MonsterTag:
+	var t := MonsterTag.new()
+	t.z_index = TAG_Z_INDEX
+	return t
+
 func _on_hit_taken(_target: Entity, _attacker: Entity, _hitbox: Hitbox) -> void:
-	tag.poke()
+	if tag != null:
+		tag.poke()
 
 ## 等级压制按自己的等级算(见 Entity.hit_chance)
 func combat_level() -> int:
@@ -100,6 +130,14 @@ func hp_row_fill(k: int) -> float:
 	var per := float(max_hp) / float(hp_bars())
 	return clampf((float(hp) - per * float(k)) / per, 0.0, 1.0)
 
+## 它现在追谁: 普通的怪追人物。召唤物换成最近的怪(Summon)。没有目标返回 null
+func _foe() -> Entity:
+	return get_tree().get_first_node_in_group("player") as Entity
+
+## 没有目标(或者离得太远)的时候做什么: 普通的怪随机游走, 召唤物跟着人物(Summon)
+func _idle_about(delta: float) -> void:
+	_wander(delta)
+
 func _tick_behavior(delta: float) -> void:
 	_cooldown -= delta
 	if not ai_enabled:
@@ -107,8 +145,8 @@ func _tick_behavior(delta: float) -> void:
 		_set_state_if_changed(State.IDLE)
 		return
 
-	var player := get_tree().get_first_node_in_group("player") as Entity
-	var chasing := player != null and not player.is_dead()
+	var foe := _foe()
+	var chasing := foe != null and not foe.is_dead()
 
 	# 被地形挡住(想动却没动)时先换个方向绕一下
 	var moved := global_position - _last_pos
@@ -119,7 +157,7 @@ func _tick_behavior(delta: float) -> void:
 		_stuck = 0.0
 	if _stuck > 0.3 and _sidestep_timer <= 0.0:
 		_stuck = 0.0
-		var away := signf(global_position.x - player.global_position.x) if chasing else (1.0 if randf() < 0.5 else -1.0)
+		var away := signf(global_position.x - foe.global_position.x) if chasing else (1.0 if randf() < 0.5 else -1.0)
 		_sidestep = Vector2(away, 1.0 if randf() < 0.5 else -1.0).normalized()
 		_sidestep_timer = 0.6
 	if _sidestep_timer > 0.0:
@@ -129,31 +167,31 @@ func _tick_behavior(delta: float) -> void:
 		return
 
 	if not chasing:
-		_wander(delta)
+		_idle_about(delta)
 		_apply_velocity()
 		return
 
-	var to_player := player.global_position - global_position
-	var dist_x := absf(to_player.x)
+	var to_foe := foe.global_position - global_position
+	var dist_x := absf(to_foe.x)
 	if dist_x > aggro_range:
-		_wander(delta)
+		_idle_about(delta)
 		_apply_velocity()
 		return
 
 	var want := Vector2.ZERO
-	if arena.same_lane(self, player):
+	if arena.same_lane(self, foe):
 		if attack != null and dist_x <= attack_range and _cooldown <= 0.0:
-			facing = 1 if to_player.x >= 0.0 else -1
+			facing = 1 if to_foe.x >= 0.0 else -1
 			if start_attack(attack):
 				_cooldown = attack_cooldown + attack.duration
 				return
-		# 人物与怪物之间不卡位, 所以走到攻击距离的 7 成半就停下, 等冷却
+		# 实体之间不卡位, 所以走到攻击距离的 7 成半就停下, 等冷却
 		if dist_x > attack_range * 0.75:
-			want.x = signf(to_player.x)
+			want.x = signf(to_foe.x)
 	else:
-		want.y = signf(to_player.y)       # 先在纵深上对齐到玩家所在的格
+		want.y = signf(to_foe.y)          # 先在纵深上对齐到目标所在的格
 		if dist_x > attack_range * 0.75:
-			want.x = signf(to_player.x)
+			want.x = signf(to_foe.x)
 	velocity = want.normalized() * move_speed if want != Vector2.ZERO else Vector2.ZERO
 	_apply_velocity()
 
@@ -166,10 +204,15 @@ func _apply_velocity() -> void:
 ## 经验 = 自己的经验表按怪物等级算, 再按和人物的等级差打折(见 CharacterDB.monster_exp), 给玩家(玩家升级在那边)。
 ## 经验和掉落率再乘上地牢难度的倍率(见 GameData.DifficultyDef)。
 ## 金币(和 DNF 一样): 按掉落表的金币规则和自己的等级掷一堆(见 DropDB.roll_gold), 精英 / Boss 乘身份的倍率、难度再乘它的 gold;
-## 撒在地上走过去自动捡(见 GroundGold)
+## 撒在地上走过去自动捡(见 GroundGold)。召唤物什么都不留(Summon 把 _drop_rewards 换成空的)
 func die() -> void:
 	if is_dead():
 		return
+	_drop_rewards()
+	super()
+
+## 死了留下什么(见 die): 掉落、经验、金币
+func _drop_rewards() -> void:
 	var bonus := 1.0 if difficulty == null else difficulty.drops
 	var loot := DropDB.roll(drop_table, level, null, bonus)
 	var gold_scale := DropDB.gold_scale(rank) * (1.0 if difficulty == null else difficulty.gold)
@@ -178,7 +221,6 @@ func die() -> void:
 	var exp := CharacterDB.monster_exp(exp_table, level, player.level if player != null else level)
 	if difficulty != null:
 		exp = roundi(exp * difficulty.exp)
-	super()
 	if not loot.is_empty():
 		GroundItem.scatter(get_parent(), arena, global_position, loot)
 	if gold > 0:
