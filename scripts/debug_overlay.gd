@@ -9,6 +9,7 @@ extends Node2D
 ##   城镇里的门: 青色矩形 = 走进来就打开世界地图的触发区, 青色圆点 = 从别处过来时的落点
 ##   玩家脚边的黄色细框 = 拾取范围(站在框里的地上的物品按 X 捡起来)
 ##   玩家所在房间里怪物的堆(两个单元以上的房间一个单元一堆): 淡蓝色的框 = 这堆怪出生时站的范围(见 Room._make_packs)
+##   玩家所在房间里每扇门内侧的留空: 淡紫色的框 = 不准放障碍的地方, 大房间里按房间的大小放大(见 Room._door_keep_out)
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
 const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
@@ -17,6 +18,7 @@ const MISS_COLOR := Color(0.85, 0.85, 0.9)
 const OBSTACLE_COLOR := Color(1.0, 0.62, 0.2)
 const PORTAL_COLOR := Color(0.3, 0.95, 0.85)
 const PACK_COLOR := Color(0.55, 0.8, 1.0)
+const KEEP_OUT_COLOR := Color(0.9, 0.6, 0.95)
 
 var battle: BattleSpace = null
 var game: Game = null
@@ -91,6 +93,10 @@ func _draw() -> void:
 			for area in dungeon.room.packs:
 				draw_rect(Rect2(origin + area.position, area.size), Color(PACK_COLOR, 0.06), true)
 				draw_rect(Rect2(origin + area.position, area.size), PACK_COLOR, false, 1.0)
+			# 这个房间里每扇门内侧的留空(不准放障碍的地方)
+			for area in dungeon.room.door_keep_outs():
+				draw_rect(Rect2(origin + area.position, area.size), Color(KEEP_OUT_COLOR, 0.08), true)
+				draw_rect(Rect2(origin + area.position, area.size), KEEP_OUT_COLOR, false, 1.0)
 		var arena: Arena = p.arena
 		if arena != null:
 			for dir: int in DungeonLayout.DIRS:

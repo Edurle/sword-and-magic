@@ -9,6 +9,7 @@ extends Node
 ## + 刷怪的进阶(权重 / 一个房间里的上限、精英房 = 固定几只精英 + 小怪、写坏的配置和放不下的刷怪表、大房间按单元分堆、远程怪的站位、HUD 上的怪物值)
 ## + 属性强化 / 抗性、异常状态(属强进伤害; 异常状态的发动几率 / 异常抗性 / 持续伤害 / 眩晕 / 冰冻 / 束缚, 状态图标; 配置、规则、界面)
 ## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
+## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -1899,6 +1900,8 @@ func _test_layout() -> void:
 	var doors_ok := true
 	var no_fallback := true
 	var edges_ok := true
+	var deepest_ok := true
+	var ties := 0
 	var dir_seen := {}
 	var total := 0
 	var elites := 2
@@ -1950,15 +1953,38 @@ func _test_layout() -> void:
 			# 起点房和 Boss 房都是尽头: 各只有一扇门; Boss 房固定 3 x 2
 			if L.start_cell == L.boss_cell or L.neighbor_count(L.start_cell) != 1 or L.neighbor_count(L.boss_cell) != 1:
 				ends_ok = false
+			# (实现坏了的时候起点房 / Boss 房可能不在布局里: 先判空, 要的是一项红不是脚本错误)
 			var boss := L.room(L.boss_cell)
-			if boss.size != DungeonLayout.BOSS_SIZE or boss.kind != RoomDef.Kind.BOSS or L.room(L.start_cell).kind != RoomDef.Kind.START:
+			var start_room := L.room(L.start_cell)
+			if boss == null or start_room == null:
+				boss_ok = false
+			elif boss.size != DungeonLayout.BOSS_SIZE or boss.kind != RoomDef.Kind.BOSS or start_room.kind != RoomDef.Kind.START:
 				boss_ok = false
 			# 精英房 / 奇遇房的个数: 要多少有多少(房间够多), 奇遇房都是一格
 			if n_elite != elites or n_event != events:
 				kinds_ok = false
+			# Boss 房比别的每一间都深(旁边的分支再深也深不过它)。它的邻居(最后一个名额的房间)和别的房间并列是可以的:
+			# Boss 房比它再深一步。这样的地城很常见, 挑最后一个名额的时候别把并列的也否了
+			# (实现坏了的时候可能有房间连不上: distances_from 里没有它, 先判有再取, 要的是一项红不是脚本错误)
+			var depth: Dictionary = L.distances_from(L.start_cell)
+			var near_boss: Array[Vector2i] = L.neighbors(L.boss_cell)
+			if not depth.has(L.boss_cell) or near_boss.size() != 1:
+				deepest_ok = false
+			else:
+				var last: Vector2i = near_boss[0]
+				var others := 0
+				for c in L.cells:
+					if c == L.boss_cell:
+						continue
+					if not depth.has(c) or int(depth[c]) >= int(depth[L.boss_cell]):
+						deepest_ok = false
+					if c != last:
+						others = maxi(others, int(depth.get(c, 0)))
+				if int(depth[last]) == others:
+					ties += 1
 			# 起点房贴着网格的一条边, Boss 房贴着对面那条边
 			var s := L.start_cell
-			var b := boss.rect()
+			var b := boss.rect() if boss != null else Rect2i()
 			var on_top := s.y == 0
 			var on_bottom := s.y == L.grid_size.y - 1
 			var on_left := s.x == 0
@@ -1967,7 +1993,10 @@ func _test_layout() -> void:
 				or (on_left and b.end.x == L.grid_size.x) or (on_right and b.position.x == 0)
 			if not across:
 				edges_ok = false
-			dir_seen[L.doors_from(L.start_cell)[0].dir] = true
+			# (实现坏了的时候起点房可能没有门: 先判空, 要的是一项红不是脚本错误)
+			var out: Array[DungeonLayout.Door] = L.doors_from(L.start_cell)
+			if not out.is_empty():
+				dir_seen[out[0].dir] = true
 	_check(connected, "LAYOUT: %d random layouts (9 / 16 / 25 rooms) are all connected - every room reachable from the start" % total)
 	_check(count_ok and no_fallback, "LAYOUT: the requested room count is produced when the grid has room for it (no fallback to free growth)")
 	_check(cells_ok, "LAYOUT: no duplicate ids, every room inside the grid, no two rooms share a unit")
@@ -1976,7 +2005,10 @@ func _test_layout() -> void:
 	_check(kinds_ok, "LAYOUT: as many elite / event rooms as requested are marked")
 	_check(doors_ok, "LAYOUT: every door has its counterpart on the other side, at the same spot, over both rooms' ground")
 	_check(edges_ok, "LAYOUT: the start room sits on one edge of the grid and the boss room on the opposite edge")
+	_check(deepest_ok, "LAYOUT: the boss room is deeper than every other room in every layout (side branches never run past it)")
 	_check(dir_seen.size() == 4, "LAYOUT: random layouts leave the start room in all four directions (%d seen)" % dir_seen.size())
+	_check(ties >= 200, "LAYOUT: the boss room's neighbour may tie in depth with another room (the boss is one step deeper still) - such layouts are common, so the last slot only has to be no shallower than the deepest room  [%d of %d tie]" % [ties, total])
+	_test_layout_search()
 	# 超出的个数有多少放多少: 5 个房间的地城(起点 / Boss 之外只有 3 个普通房)放不下 3 + 3
 	var few := DungeonLayout.generate(5, Vector2i(7, 6), 9, 3, 3)
 	var few_kinds := 0
@@ -2018,6 +2050,152 @@ func _test_layout() -> void:
 	_check(is_equal_approx(right.at, 464.0 / 720.0) and is_equal_approx(side.at, 1.0 + 464.0 / 720.0), "LAYOUT: doors on the left / right sides sit at the ground's middle (y = 464 within a unit row)  [%.4f / %.4f]" % [right.at, side.at])
 	_check(big.is_fully_connected() and big.depth_of(Vector2i(3, 0)) > big.depth_of(Vector2i(0, 0)), "LAYOUT: distances and depth work through doors between rooms of different sizes")
 	print("seed 42:\n", DungeonLayout.generate(9, Vector2i(8, 6), 42, 1, 1).to_ascii())
+
+## 生成的布局是不是一个"正常"的地城(没兜底的时候每次都得是): 房间数够、连通、起点房和 Boss 房各只有一扇门、
+## Boss 房是网格放得下的形状、Boss 房比别的每一间都深、奇遇房都是一格、精英房 / 奇遇房有多少放多少
+func _layout_is_sound(L: DungeonLayout, want: int, elites: int, events: int) -> bool:
+	# 起点房和 Boss 房之外的房间里放奇遇房, 剩下的普通房里放精英房: 个数不够就有多少放多少
+	var want_events := mini(events, want - 2)
+	var want_elites := mini(elites, want - 2 - want_events)
+	if L.room_count() != want or not L.is_fully_connected():
+		return false
+	if L.neighbor_count(L.start_cell) != 1 or L.neighbor_count(L.boss_cell) != 1:
+		return false
+	if L.room(L.boss_cell).size != DungeonLayout._boss_shape_in(L.grid_size) or L.room(L.boss_cell).kind != RoomDef.Kind.BOSS:
+		return false
+	if L.room(L.start_cell).kind != RoomDef.Kind.START:
+		return false
+	var depth: Dictionary = L.distances_from(L.start_cell)
+	var n_elite := 0
+	var n_event := 0
+	for c in L.cells:
+		if c != L.boss_cell and int(depth[c]) >= int(depth[L.boss_cell]):
+			return false
+		match L.room(c).kind:
+			RoomDef.Kind.ELITE:
+				n_elite += 1
+			RoomDef.Kind.EVENT:
+				n_event += 1
+				if L.room(c).size != Vector2i.ONE:
+					return false
+	return n_elite == want_elites and n_event == want_events
+
+## 一批生成的布局: 兜底的有几个、不正常的有几个(没兜底的逐个按 _layout_is_sound 查)、最慢的一个用了几毫秒
+func _audit_layouts(rooms: int, grid: Vector2i, elites: int, events: int, seeds: int) -> Array:
+	var fell := 0
+	var bad: Array[int] = []
+	var worst_ms := 0
+	for seed_value in range(1, seeds + 1):
+		var t := Time.get_ticks_usec()
+		var L := DungeonLayout.generate(rooms, grid, seed_value, elites, events)
+		worst_ms = maxi(worst_ms, (Time.get_ticks_usec() - t) / 1000)
+		if L.fell_back:
+			fell += 1
+		elif not _layout_is_sound(L, rooms, elites, events):
+			bad.append(seed_value)
+	return [fell, bad, worst_ms]
+
+## 小地城不再兜底(长不到就退一步重长; 对面那条边跨不到就试别处够得着的位置), Boss 房比别的每一间都深;
+## 网格连地城都装不下的时候照旧兜底。纯数据, 不开场景
+func _test_layout_search() -> void:
+	# 2 ~ 9 个房间的地城在 5 x 5 ~ 8 x 6 的网格里, 带一个精英房和一个奇遇房(和测试数据一样): 40 个种子一个都不兜底,
+	# 每个都是正常的地城。以前 8 x 6 里 3 个房间的地城有 16% 兜底、5 x 5 里 9 个房间的地城有一多半兜底
+	var specs := [[5, 5], [6, 5], [7, 6], [8, 6]]
+	var fell := 0
+	var bad: Array[String] = []
+	var worst := 0
+	for rooms in range(2, 10):
+		for g in specs:
+			var a: Array = _audit_layouts(rooms, Vector2i(g[0], g[1]), 1, 1, 40)
+			fell += a[0]
+			worst = maxi(worst, a[2])
+			if not (a[1] as Array).is_empty():
+				bad.append("%dr %dx%d seeds %s" % [rooms, g[0], g[1], a[1]])
+	_check(fell == 0 and bad.is_empty(), "LAYOUT SEARCH: dungeons of 2 ~ 9 rooms in 5 x 5 ~ 8 x 6 grids never fall back over 40 seeds each, and every one is sound (one door on each end, the boss room deepest)  [fell back %d, unsound %s, slowest %d ms]" % [fell, bad, worst])
+	# 不带精英房 / 奇遇房(房间都是随机的大小): 5 个房间以内的一样一个都不兜底; 9 个房间的在 5 x 5 里偶尔还兜底(网格太挤), 但很少
+	var few_fell := 0
+	var few_bad := true
+	for rooms in [2, 3, 4, 5, 7]:
+		for g in specs:
+			var a: Array = _audit_layouts(rooms, Vector2i(g[0], g[1]), 0, 0, 20)
+			if rooms < 7:
+				few_fell += a[0]
+			few_bad = few_bad and (a[1] as Array).is_empty()
+	var tight: Array = _audit_layouts(9, Vector2i(5, 5), 0, 0, 40)
+	_check(few_fell == 0 and few_bad and tight[0] <= 3 and (tight[1] as Array).is_empty(), "LAYOUT SEARCH: without elite / event rooms small dungeons never fall back either; nine rooms in a 5 x 5 grid (nine big rooms in 25 units) still give way now and then but rarely  [nine rooms: %d of 40 fell back]" % tight[0])
+	# 地城太小、跨不到对面那条边: 3 ~ 4 个房间的地城在 10 x 8 / 14 x 10 里以前必然兜底(中间的房间够不着对面那条边),
+	# 现在把留给 Boss 房的位置挪到够得着的地方, 一样是正常的地城
+	var tiny_fell := 0
+	var tiny_bad: Array[String] = []
+	for rooms in [3, 4]:
+		for g in [[10, 8], [14, 10]]:
+			for e in [0, 1]:
+				var a: Array = _audit_layouts(rooms, Vector2i(g[0], g[1]), e, e, 12)
+				tiny_fell += a[0]
+				if not (a[1] as Array).is_empty():
+					tiny_bad.append("%dr %dx%d e%d seeds %s" % [rooms, g[0], g[1], e, a[1]])
+	_check(tiny_fell == 0 and tiny_bad.is_empty(), "LAYOUT SEARCH: 3 ~ 4 room dungeons in 10 x 8 / 14 x 10 grids are generated without falling back - the boss room is reserved somewhere the rooms can reach  [fell back %d, unsound %s]" % [tiny_fell, tiny_bad])
+	# 随机挑的都是真的随机: 3 个房间的地城在 8 x 6 里 200 个种子有 60 多种不同的布局(留给 Boss 房的位置总挑第一个是 15 种、
+	# 起点房总挑第一个是 6 种); 9 个房间的地城里普通房的大小 9 种都有, 挑到大的放不下才换小的, 所以 3 x 3 的反而比 1 x 1 的少
+	# (总挑最大的: 3 x 3 占三成、1 x 1 占 3%)
+	var seen := {}
+	for seed_value in range(1, 201):
+		var L := DungeonLayout.generate(3, Vector2i(8, 6), seed_value, 1, 1)
+		seen["%s|S%s|B%s" % [L.to_ascii(), L.start_cell, L.boss_cell]] = true
+	_check(seen.size() >= 40, "LAYOUT SEARCH: different seeds give different dungeons - three rooms in an 8 x 6 grid come in %d different layouts over 200 seeds" % seen.size())
+	var sizes := {}
+	for seed_value in range(1, 201):
+		var L := DungeonLayout.generate(9, Vector2i(8, 6), seed_value, 1, 1)
+		for c in L.cells:
+			var r := L.room(c)
+			if r.kind == RoomDef.Kind.NORMAL or r.kind == RoomDef.Kind.ELITE:
+				sizes[r.size] = int(sizes.get(r.size, 0)) + 1
+	_check(sizes.size() == DungeonLayout.SHAPES.size() and int(sizes[Vector2i(3, 3)]) < int(sizes[Vector2i.ONE]),
+		"LAYOUT SEARCH: room shapes are picked at random and only shrink when they do not fit - all nine sizes show up, and 3 x 3 rooms are fewer than 1 x 1 ones  [3 x 3: %d, 1 x 1: %d of %d]" % [
+		int(sizes.get(Vector2i(3, 3), 0)), int(sizes.get(Vector2i.ONE, 0)), sizes.values().reduce(func(a: int, b: int) -> int: return a + b, 0)])
+	# 能长的地方按权重随机排次序(_order): 池子里一个单元重复几次就是权重几。a 重复 3 次、b 1 次: 每次各出现一次, 1000 次里 a 排在前面
+	# 的占七成五左右(不打乱就是 100%)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var a := Vector2i(1, 1)
+	var b := Vector2i(2, 2)
+	var pool: Array[Vector2i] = [a, a, a, b]
+	var first := 0
+	var once_ok := true
+	for i in 1000:
+		var order := DungeonLayout._order(pool, rng)
+		once_ok = once_ok and order.size() == 2 and order.has(a) and order.has(b)
+		if not order.is_empty() and order[0] == a:
+			first += 1
+	_check(once_ok and first >= 650 and first <= 850, "LAYOUT SEARCH: _order shuffles the frontier by weight - each cell once, a cell repeated three times against one leads the order about three times in four  [%d of 1000]" % first)
+	# 够得着的距离(_reach: 从挨着已有房间的一格出发, 剩下的名额最多够得着多远; x = 两个方向加起来的间隔, y = 沿一条轴的)。
+	# 普通房间(最大 3 x 3)在链的中间一步最多让间隔缩短 5 个单元、沿一条轴 3 个; 轮到它接目标的时候只有 3 / 2(目标得贴着它
+	# 的一整条边)。奇遇房(1 x 1): 中间 1 / 1, 接目标 0 / 0
+	var reach_ok := DungeonLayout._reach({}, 0, 1) == Vector2i(3, 2) and DungeonLayout._reach({}, 0, 2) == Vector2i(8, 5) and DungeonLayout._reach({}, 0, 3) == Vector2i(13, 8) \
+		and DungeonLayout._reach({}, 1, 2) == Vector2i(8, 5) and DungeonLayout._reach({ 1: true }, 0, 2) == Vector2i(5, 3) \
+		and DungeonLayout._reach({ 0: true }, 0, 3) == Vector2i(9, 6) and DungeonLayout._reach({ 0: true, 1: true }, 0, 2) == Vector2i(1, 1)
+	_check(reach_ok, "LAYOUT REACH: how far the remaining rooms can reach - a normal room closes 5 units of gap in the middle of the chain and 3 as the last one (2 along one axis), an event room 1 and none  [%s / %s / %s]" % [
+		DungeonLayout._reach({}, 0, 1), DungeonLayout._reach({}, 0, 2), DungeonLayout._reach({ 0: true }, 0, 3)])
+	# _in_reach 按它判: 从 (0, 0) 出发, 一间普通房间够得着斜着隔 (2, 1) 的目标, 够不着正对着隔 3 个的、也够不着斜着隔 (2, 2) 的
+	# (两个方向加起来 4 个); 两间沿着一条轴最远 5 个, 斜着隔 (4, 2) 的够得着、隔 (6, 3) 的够不着。间隔在四个方向上都一样算
+	var from := Vector2i.ZERO
+	var one := Vector2i(3, 2)
+	var two := Vector2i(8, 5)
+	var corner := Rect2i(Vector2i.ZERO, Vector2i(3, 2))
+	_check(DungeonLayout._in_reach(from, Rect2i(Vector2i(3, 2), Vector2i(3, 2)), one) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(4, 0), Vector2i(3, 2)), one) \
+		and not DungeonLayout._in_reach(from, Rect2i(Vector2i(4, 2), Vector2i(3, 2)), one) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(3, 3), Vector2i(3, 2)), one) \
+		and not DungeonLayout._in_reach(Vector2i(6, 0), corner, one) and not DungeonLayout._in_reach(Vector2i(0, 5), corner, one) and not DungeonLayout._in_reach(Vector2i(0, -4), corner, one) \
+		and DungeonLayout._in_reach(Vector2i(5, 0), corner, one) and DungeonLayout._in_reach(Vector2i(0, -3), corner, one) \
+		and DungeonLayout._in_reach(from, Rect2i(Vector2i(6, 0), Vector2i(3, 2)), two) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(7, 0), Vector2i(3, 2)), two) \
+		and DungeonLayout._in_reach(from, Rect2i(Vector2i(5, 3), Vector2i(3, 2)), two) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(7, 3), Vector2i(3, 2)), two),
+		"LAYOUT REACH: _in_reach bounds the gap along each axis as well as in total, the same way in all four directions (one room reaches (2, 1) but not (3, 0) or (2, 2); two rooms reach 5 along an axis, or (4, 2) but not (6, 3))")
+	# 网格连地城都装不下: 照旧兜底(连 3 x 2 的 Boss 房都留不出位置来)
+	var stuck := 0
+	for g in [[2, 2], [3, 3], [2, 5]]:
+		for seed_value in range(1, 11):
+			if DungeonLayout.generate(9, Vector2i(g[0], g[1]), seed_value, 1, 1).fell_back:
+				stuck += 1
+	_check(stuck == 30, "LAYOUT SEARCH: a grid far too small for the room count still falls back to free growth (%d of 30)" % stuck)
 
 ## 这扇门是不是开在两边的地面上: 在 from 的那条边之内, 离两头的距离够一个单元的留白
 func _door_on_ground(L: DungeonLayout, door: DungeonLayout.Door) -> bool:
@@ -2607,6 +2785,7 @@ func _test_room_sizes() -> void:
 	var elite_ok := true
 	var event_ok := true
 	var obstacle_ok := true
+	var polite_ok := true
 	for c in d.layout.cells:
 		var room_def := d.layout.room(c)
 		kinds[room_def.kind] = true
@@ -2614,7 +2793,8 @@ func _test_room_sizes() -> void:
 		await _step(2)
 		_pacify(main)
 		var r := d.room
-		obstacle_ok = obstacle_ok and _obstacles_in(r).size() <= Room.MAX_OBSTACLES * r.units()
+		obstacle_ok = obstacle_ok and _obstacles_in(r).size() <= Room._obstacle_budget(r.arena.size)
+		polite_ok = polite_ok and _obstacles_are_polite(r)
 		match room_def.kind:
 			RoomDef.Kind.ELITE:
 				# 精英房 = 固定 1 只精英(elite_count 不写 1; 这里的精英是食人魔, 排在最前面、是精英身份)+ 照普通房间取的小怪(普通身份)。
@@ -2629,7 +2809,7 @@ func _test_room_sizes() -> void:
 	_check(kinds.size() == 5, "ROOM KINDS: a generated dungeon has all five kinds of room (start, boss, elite, event, normal)")
 	_check(elite_ok, "ROOM KINDS: an elite room leads with its fixed elite (one ogre) and fills up with normal monsters, behind locked doors; the HUD names it ELITE and shows the points spent (the elite's on top of the room's)")
 	_check(event_ok, "ROOM KINDS: an event room is 1 x 1, holds no monsters or obstacles, its doors are open from the start, and the HUD names it EVENT")
-	_check(obstacle_ok, "ROOM SIZE: no room holds more obstacles than MAX_OBSTACLES per unit")
+	_check(obstacle_ok and polite_ok, "ROOM SIZE: no room holds more obstacles than its ground's budget (the one-screen room's density), and every obstacle keeps clear of the door keep-outs and of the monster packs")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 场地的内容
@@ -3432,9 +3612,12 @@ func _test_registry() -> void:
 	var d := _dungeon(main)
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
-	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))
+	# 下面那个房间在这个种子下有 2 块障碍: 最后要比"登记表里的障碍 = 新房间里的障碍", 得有障碍可比
+	var cross := DungeonLayout.from_cells(CROSS, START, BOSS)
+	cross.rng_seed = 1
+	d.build(cross)
 	await _step(2)
-	# 起点房里放一块石头和一只怪物, 然后从下面的前门离开(下面的房间里有 1 块石头和怪物): 它们会随旧房间一起释放
+	# 起点房里放一块石头和一只怪物, 然后从下面的前门离开(下面的房间里有障碍和怪物): 它们会随旧房间一起释放
 	var old_room := d.room
 	var block := Obstacle.new()
 	block.size = Vector2(80, 40)
@@ -3477,6 +3660,33 @@ func _obstacles_in(r: Room) -> Array:
 		if node is Obstacle:
 			result.append(node)
 	return result
+
+## 房间里的障碍离怪物的堆最近多远(按"往外放这么大一圈刚好碰上"算; 没有障碍或者没有堆时是一个很大的数)。
+## 障碍的占地区域是世界坐标, 堆的范围是房间内坐标: 先换到房间里再比
+func _pack_clearance(r: Room) -> float:
+	var best := 1.0e9
+	for ob in _obstacles_in(r):
+		var fp := Rect2(r.to_local(ob.global_position), ob.size)
+		for p in r.packs:
+			var dx := maxf(0.0, maxf(p.position.x - fp.end.x, fp.position.x - p.end.x))
+			var dy := maxf(0.0, maxf(p.position.y - fp.end.y, fp.position.y - p.end.y))
+			best = minf(best, maxf(dx, dy))
+	return best
+
+## 房间里的障碍是不是都让开了: 每扇门内侧的留空(Room._door_keep_out, 大房间里按房间的大小放大)和怪物的堆
+## (两个单元以上的房间里先定堆再摆障碍, 障碍离堆至少 PACK_CLEAR)
+func _obstacles_are_polite(r: Room) -> bool:
+	var ground := Rect2(r.arena.position, r.arena.size)
+	for ob in _obstacles_in(r):
+		var fp := Rect2(r.to_local(ob.global_position), ob.size)   # 世界坐标 -> 房间内坐标(留空和堆都是房间内坐标)
+		for door in r.layout.doors_from(r.cell):
+			var at := r.to_local(r.arena.door_arrival(door.dir, r.door_along(door)))
+			if fp.intersects(r._door_keep_out(door.dir, ground, at)):
+				return false
+		for p in r.packs:
+			if fp.intersects(p.grow(Room.PACK_CLEAR)):
+				return false
+	return true
 
 # ---------------------------------------------------------------- 怪物表
 ## data/monsters.json 能读出来, 而且每一项都写得对(数值合理、引用的掉落表都在、经验不小于 0);
@@ -4160,7 +4370,7 @@ func _test_spawn_layout() -> void:
 	var no_doors: Array[Vector2] = []
 	var unit_of := func(i: int) -> Rect2:   # 第 i 堆所在的单元(第 i % 3 列、第 i / 3 行)里能站人的部分
 		return Rect2(Vector2(i % 3, int(i / 3.0)) * DungeonLayout.UNIT, DungeonLayout.UNIT).intersection(inner)
-	var packs := bare._make_packs(rng, inner, no_blocks, no_doors)
+	var packs := bare._make_packs(rng, inner, no_doors)
 	var inside := packs.size() == 6
 	var apart := true
 	for i in packs.size():
@@ -4168,26 +4378,36 @@ func _test_spawn_layout() -> void:
 		inside = inside and unit.encloses(packs[i]) and packs[i].size == Room.PACK_SPREAD * 2.0
 		for j in i:
 			apart = apart and not packs[i].intersects(packs[j])
-	_check(inside and apart and bare._make_packs(rng, inner, no_blocks, no_doors).size() == 6, "PACK RULE: a room of six units gets six packs, one inside each unit's walkable ground, each PACK_SPREAD x PACK_SPREAD and none overlapping another")
+	_check(inside and apart and bare._make_packs(rng, inner, no_doors).size() == 6, "PACK RULE: a room of six units gets six packs, one inside each unit's walkable ground, each PACK_SPREAD x PACK_SPREAD and none overlapping another")
 	# 门落点排在前立面的边上: 每一堆都躲到离门远的地方去(16 个候选里挑离门最远的: 堆心落在自己那个单元的上一半)
 	var doors: Array[Vector2] = []
 	for x in range(300, 3500, 250):
 		doors.append(Vector2(x, inner.end.y))
-	packs = bare._make_packs(rng, inner, no_blocks, doors)
+	packs = bare._make_packs(rng, inner, doors)
 	var away := packs.size() == 6
 	for i in packs.size():
 		away = away and packs[i].get_center().y < unit_of.call(i).get_center().y
-	# 障碍压着下面一行三个单元的下半截: 压着障碍的候选排在后面, 堆不让开就不选它
-	var blocks: Array[Rect2] = []
-	for i in range(3, 6):
-		var unit: Rect2 = unit_of.call(i)
-		blocks.append(Rect2(unit.position.x, unit.position.y + unit.size.y * 0.6, unit.size.x, unit.size.y * 0.4))
-	packs = bare._make_packs(rng, inner, blocks, no_doors)
-	var clear := packs.size() == 6
-	for i in packs.size():
-		for b in blocks:
-			clear = clear and not packs[i].grow(12.0).intersects(b)
-	_check(away and clear, "PACK RULE: pack centres are picked away from the door landings (all six upwind of the doors along the front) and off the obstacles")
+	_check(away, "PACK RULE: pack centres are picked away from the door landings (all six upwind of the doors along the front)")
+	# 门内侧的留空: 一屏的房间还是固定的一套尺寸(左右门 240 x 200、上下门 240 x 128), 大房间里按房间在各个方向上的单元数放大
+	var ground := Rect2(64.0, 336.0, 3712.0, 976.0)
+	var small_ground := Rect2(64.0, 336.0, 1152.0, 256.0)
+	bare.plan = RoomDef.new(Vector2i.ZERO)
+	var keep_ok := is_equal_approx(Room._keep_scale(1), 1.0) and is_equal_approx(Room._keep_scale(2), 1.5) and is_equal_approx(Room._keep_scale(3), 2.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.LEFT, small_ground, Vector2(94.0, 464.0)) == Rect2(64.0, 364.0, 240.0, 200.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.DOWN, small_ground, Vector2(640.0, 562.0)) == Rect2(520.0, 464.0, 240.0, 128.0)
+	bare.plan = RoomDef.new(Vector2i.ZERO, Vector2i(3, 2))
+	keep_ok = keep_ok and bare._door_keep_out(DungeonLayout.Dir.LEFT, ground, Vector2(94.0, 464.0)) == Rect2(64.0, 314.0, 480.0, 300.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.DOWN, ground, Vector2(2560.0, 1282.0)) == Rect2(2320.0, 1120.0, 480.0, 192.0)
+	bare.plan = RoomDef.new(Vector2i.ZERO, Vector2i(3, 1))
+	keep_ok = keep_ok and bare._door_keep_out(DungeonLayout.Dir.UP, Rect2(64.0, 336.0, 3712.0, 256.0), Vector2(640.0, 366.0)) == Rect2(400.0, 336.0, 480.0, 128.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.RIGHT, Rect2(64.0, 336.0, 3712.0, 256.0), Vector2(3742.0, 464.0)) == Rect2(3296.0, 364.0, 480.0, 200.0)
+	_check(keep_ok, "KEEP OUT: the clear ground inside a door keeps its size in a one-screen room and grows with the room (x by the room's width in units, y by its depth) in bigger ones")
+	# 障碍的数量按地面的面积算: 密度和一屏的房间一样(一个单元的房间最多 2 块)
+	var budgets_ok := true
+	for spec in [[Vector2i(1, 1), 2], [Vector2i(2, 1), 4], [Vector2i(1, 2), 7], [Vector2i(3, 2), 24], [Vector2i(3, 3), 42]]:
+		var ground_of := Vector2(spec[0]) * DungeonLayout.UNIT - Vector2(Room.MARGIN_X * 2.0, Room.WALL_DEPTH + Room.FRONT_DEPTH)
+		budgets_ok = budgets_ok and Room._obstacle_budget(ground_of) == spec[1]
+	_check(budgets_ok, "OBSTACLES: the obstacle budget follows the ground's area at the one-screen room's density (1 x 1: 2, 2 x 1: 4, 1 x 2: 7, 3 x 2: 24, 3 x 3: 42)")
 	# 出生点: 有堆的站在自己那一堆里; 远程怪站在堆的后半边(靠后墙), 没有堆就站房间的后半边; 堆被障碍占了才站到堆外面
 	var foot := Vector2(28.0, 12.0)
 	var none: Array[Vector2] = []
@@ -4244,6 +4464,8 @@ func _test_spawn_layout() -> void:
 	var hud_ok := true
 	var seen_ranged := 0
 	var ranged_bad: Array[String] = []
+	var clear_min := 1.0e9   # 这几个种子里障碍离怪物的堆最近多远
+	var near_seeds := 0      # 最近的一块离一堆不到 40 px 的种子
 	for seed_value in range(1, 9):
 		layout.rng_seed = seed_value
 		d.build(layout)
@@ -4274,6 +4496,12 @@ func _test_spawn_layout() -> void:
 		valid_ok = valid_ok and _content_is_valid(r)
 		points_ok = points_ok and r.points_used == _cost_of(_ids_of(r)) and r.points_budget() == 600
 		hud_ok = hud_ok and _hud_label(main, "points") == "Points  %d / %d" % [r.points_used, 600]
+		var clear_now := _pack_clearance(r)
+		clear_min = minf(clear_min, clear_now)
+		if clear_now < 40.0:
+			near_seeds += 1
+	_check(clear_min >= 12.0 and near_seeds > 0,
+		"PACKS: obstacles keep at least 12 px clear of every monster pack, and still come right up to that margin (closest %d px; %d of eight seeds have an obstacle within 40 px of a pack)" % [roundi(clear_min), near_seeds])
 	_check(shape_ok and split_ok and inside_ok and valid_ok and points_ok and hud_ok,
 		"PACKS: in a room of six units the monsters are split into six packs (counts differing by at most one), each standing inside its pack, clear of the obstacles and the door landings; the room's points spent show on the HUD (used / 600)  %s" % _hud_label(main, "points"))
 	_check(seen_ranged >= 8 and back_ok and away_ok, "PACKS: every ranged monster stands in the back half of its pack and at least 120 px from every door landing (%d ranged over eight seeds)  %s" % [seen_ranged, "; ".join(ranged_bad)])
@@ -10523,16 +10751,23 @@ func _test_clear_screen() -> void:
 	_check(run.exp == gained[0] and gained[0] > 0 and run.loot_ids().is_empty() and loot_events.is_empty() and lying.size() == 2
 		and lying.all(func(g: GroundItem) -> bool: return g.dropped),
 		"RESULTS: the killed monster's exp goes into the run; its two drops lie on the ground as monster drops but are not loot until picked up")
-	## 等地上的东西落稳, 走到 item 旁边按 X 捡起来。返回捡没捡到
+	## 等地上的东西落稳, 走到 item 旁边按 X 捡起来。返回捡没捡到。
+	## 按 X 捡的是脚边最近的一件: 两件掉得近的时候站在它左边 30 px, 比它近的可能是另一件(偶发: 捡走的是另一件, 这一件还在)。
+	## 所以挑一个站过去 item 最近的位置
 	var pick := func(item: GroundItem) -> bool:
 		await _step(2)
 		if not is_instance_valid(item):
 			return false
-		player.global_position = item.landing_point() + Vector2(-30.0, 0.0)
 		player.velocity = Vector2.ZERO
+		var beside := false
+		for offset: Vector2 in [Vector2(-30.0, 0.0), Vector2(30.0, 0.0), Vector2(0.0, 30.0), Vector2(0.0, -30.0), Vector2(-55.0, 0.0), Vector2(55.0, 0.0), Vector2.ZERO]:
+			player.global_position = item.landing_point() + offset
+			if player.nearest_item() == item:
+				beside = true
+				break
 		await _step(2)
 		await _press("pick_up")
-		return not is_instance_valid(item)
+		return beside and not is_instance_valid(item)
 	var gear: GroundItem = null
 	var jelly: GroundItem = null
 	for g in lying:

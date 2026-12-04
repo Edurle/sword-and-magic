@@ -38,6 +38,9 @@ extends Node
 ## 火属性的技能打在抗火和不抗火的两种怪身上, 41b 是人物属性窗口里的属强 / 属抗 / 异常抗性(城镇), 44c 是带属强 / 属抗的装备(星蓝宝石)的提示框,
 ## 11g ~ 11i 是刷怪的进阶(测试用的地牢里的 3 x 2 大房间): 怪按单元分堆(缩小镜头看全貌)、开着调试绘制看每一堆的范围(淡蓝色的框)、
 ## 近看一堆(远程的孢子史莱姆站在后半边), 15e 是精英房 = 固定 2 只精英 + 一群小怪(地牢的 elite_count); 右上角状态面板的右列多了一行怪物值(用了的 / 房间的),
+## 11j 是 3 个房间的地城(8 x 6 的网格: 以前常常兜底, 现在是起点房 → 中间的房间 → Boss 房, 从网格的这一头走到那一头; 右上角的小地图里 S 和 B 在两头),
+## 11k / 11l 是上下左右都挨着别的房间的 3 x 3 大房间缩小了拍: 障碍按地面的面积算(比按单元数多一倍)、先定怪物的堆再摆障碍、
+## 门口的留空按房间的大小放大(11l 开着调试绘制: 淡紫色的框 = 每扇门内侧的留空, 淡蓝色的框 = 怪物的堆, 障碍都不在这两种框里),
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
@@ -50,7 +53,7 @@ extends Node
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
-## / 54b / 54c / 54d / 54e
+## / 11j / 11k / 11l / 54b / 54c / 54d / 54e
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -1651,6 +1654,9 @@ func _run() -> void:
 	# 11g ~ 11i / 15e. 刷怪的进阶: 大房间按单元分堆、远程怪站后半边、精英房 = 2 只精英 + 小怪
 	await _capture_spawn_layout()
 
+	# 11j ~ 11l. 地城生成的改进: 小地城不再兜底、大房间里的障碍 / 留空 / 堆
+	await _capture_dungeon_generation()
+
 	# 48~53. 中文
 	await _capture_zh()
 
@@ -2229,6 +2235,74 @@ func _capture_spawn_layout() -> void:
 	await _step(4)
 	await _shot("15e_elite_room_pair")
 	await _drop(main)
+
+## 11j ~ 11l. 地城生成的改进。
+## 11j. 3 个房间的地城, 8 x 6 的网格: 以前有一成多退回兜底的长法(起点房 / Boss 房不一定只有一扇门), 现在是
+##      起点房 → 中间的房间 → Boss 房, 贴着网格相对的两条边(日志里印着布局)
+func _capture_dungeon_generation() -> void:
+	var allow := func(id: String, from := 0.0) -> GameData.SpawnDef:
+		var s := GameData.SpawnDef.new()
+		s.id = id
+		s.from = from
+		return s
+	var small := GameData.DungeonDef.new("capture_small", "Capture Small", 1, 3, Vector2i(8, 6))
+	small.monsters = [allow.call("slime"), allow.call("ogre", 0.35)]
+	small.boss = "ogre_boss"
+	small.boss_minions = [allow.call("slime")]
+	var main := await _spawn()
+	var d := await _enter_dungeon(main, small, _layout(small))
+	await _step(4)
+	await _shot("11j_small_dungeon")
+	await _drop(main)
+
+	#   S333.    起点(0, 0), 右边是 3 x 3 的大房间(上下都挨着一格的房间), 再往右一格是去 Boss 房的过道
+	#    333
+	#   E333BBB
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0), Vector2i(3, 3)), RoomDef.new(Vector2i(5, 2), Vector2i(3, 2), RoomDef.Kind.BOSS),
+		RoomDef.new(Vector2i(0, 2), Vector2i.ONE, RoomDef.Kind.ELITE), RoomDef.new(Vector2i(4, 1)), RoomDef.new(Vector2i(4, 2)),
+	], Vector2i.ZERO, Vector2i(5, 2))
+	for x in range(1, 4):
+		layout.add_room(RoomDef.new(Vector2i(x, -1)))
+		layout.add_room(RoomDef.new(Vector2i(x, 3)))
+	layout.rng_seed = 3
+	var def := GameData.DungeonDef.new("capture_big", "Capture Big", 1, 6)
+	def.monsters = [allow.call("slime"), allow.call("spore_slime"), allow.call("ogre", 0.35)]
+	def.elites = [allow.call("ogre")]
+	def.boss = "ogre_boss"
+	def.boss_minions = [allow.call("slime")]
+	main = await _spawn()
+	var game := _game(main)
+	var battle := main.get_node("Battle")
+	var hud: CanvasLayer = main.get_node("HUD")
+	d = await _enter_dungeon(main, def, layout)
+	# 11k / 11l. 3 x 3 的大房间: 镜头缩到正好装下整个房间, 左上 / 右上两个面板先藏起来(不然盖住上面一排单元)。
+	#      怪一进来就定住(AI 关掉), 还站在出生的地方
+	d.jump_to(Vector2i(2, 0))
+	_pacify(main)   # 先定住再推帧: 怪要站在刷出来的那一刻的位置上
+	await _step(2)
+	game.player.global_position = d.room.center
+	d.camera.zoom = Vector2.ONE / 3.0
+	battle.debug_draw = false
+	var help_panel: Control = hud._help.get_parent()   # 说明面板的面板本体(_help 是它里面那一栏, 只藏它剩一条空壳)
+	help_panel.visible = false
+	hud._status.visible = false
+	await _step(4)
+	await _shot("11k_big_room_obstacles")
+	# 11l. 开着调试绘制: 淡紫色的框 = 每扇门内侧的留空(按房间的大小放大), 淡蓝色的框 = 怪物的堆, 橙色 = 障碍
+	battle.debug_draw = true
+	await _step(1)
+	await _shot("11l_big_room_keep_outs")
+	print("big room: %d obstacles, %d packs, %d monsters" % [_obstacles_of(d.room), d.room.packs.size(), d.room.monsters.size()])
+	await _drop(main)
+
+## 这个房间里摆了几块障碍
+func _obstacles_of(room: Room) -> int:
+	var n := 0
+	for node in room.world.get_children():
+		if node is Obstacle:
+			n += 1
+	return n
 
 ## 48~53. 按 F2 换成简体中文之后的几个场景: 检查中文能显示、没有漏翻的地方。拍完换回英文
 func _capture_zh() -> void:

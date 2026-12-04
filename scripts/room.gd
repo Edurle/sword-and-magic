@@ -9,9 +9,10 @@ extends Node2D
 ##   前立面 FRONT_DEPTH), 格高不变, 所以每深一个单元就多出一屏的格。
 ## 门: 两个房间共一条单元边就在那段边的正中间开一扇门, 一条边上可以有好几扇(DungeonLayout._link)。
 ##
-## 摆放规则:
-##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边
-##   - 障碍每块纵深 <= 56, 每个单元最多 MAX_OBSTACLES 块: 一定留得出绕行的路, 不会把门封死
+## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 怪物):
+##   - 门内侧留空: 障碍不堵门, 怪物不刷在进出落点旁边。大房间里这块留空按房间的大小放大(_door_keep_out)
+##   - 障碍每块纵深 <= 56(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)
+##   - 两个单元以上的房间里先定怪物的堆、再摆障碍: 障碍让开每一堆, 一堆怪不会被障碍拆开
 ##   - 怪物按地牢的配置来(GameData.DungeonDef), 刷几只按怪物值算: 房间的怪物值 = 每个单元的怪物值 x 房间的单元数,
 ##     从这个房间允许的怪里按权重取、每次一只, 直到放不下或者都到了上限(所以房间越大怪越多, 怪越强只数越少);
 ##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房 = 固定几只精英(elites 里抽, 不看怪物值)
@@ -31,10 +32,19 @@ const UNIT := DungeonLayout.UNIT
 const MARGIN_X := DungeonLayout.MARGIN_X
 const WALL_DEPTH := DungeonLayout.WALL_DEPTH
 const FRONT_DEPTH := DungeonLayout.FRONT_DEPTH
-## 每个单元最多几块障碍
+## 一个单元的房间里的地面(一屏去掉四周的留白)
+const UNIT_GROUND := UNIT - Vector2(MARGIN_X * 2.0, WALL_DEPTH + FRONT_DEPTH)
+## 每"一屏的地面"(UNIT_GROUND 那么大的地面)上最多几块障碍。大房间的地面比同样多个单元加起来还大, 按面积算
 const MAX_OBSTACLES := 2
 ## 障碍 footprint 的纵深上限
 const MAX_BLOCK_DEPTH := 56.0
+## 门内侧留空(不准放障碍)在一屏的房间里的尺寸: 左右的门往房间里 x、沿墙 y; 上下的门沿墙 x、往房间里 y
+const SIDE_KEEP := Vector2(240.0, 200.0)
+const FRONT_KEEP := Vector2(240.0, 128.0)
+## 大房间里留空按房间的大小放大: 房间在这个方向上每多一个单元放大 KEEP_PER_UNIT 倍(每边最多 DungeonLayout.MAX_SIDE 个单元, 所以最多 2 倍)
+const KEEP_PER_UNIT := 0.5
+## 障碍离怪物的堆至少多远(堆的四周再让出来一圈)
+const PACK_CLEAR := 16.0
 ## 怪物出生点离每个门的进出落点至少多远。房间里的怪多到找不到这样的点时按顺序放宽(最后一档 0 = 不管离门多近)
 const SPAWN_CLEARANCES := [170.0, 150.0, 120.0, 0.0]
 ## 怪物出生点之间至少隔多远。落点距离的每一档里再按顺序放宽(最后一档 0 = 可以挨着)
@@ -147,25 +157,10 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		return
 	# 地面区域(房间局部坐标, World 的原点就是房间原点)
 	var r := Rect2(arena.position, arena.size)
-	var keep_out: Array[Rect2] = []
-	var entries: Array[Vector2] = []
+	var keep_out := door_keep_outs()   # 不准放障碍的: 每扇门的留空, 后来加上怪物的堆
+	var entries: Array[Vector2] = []   # 每扇门的进出落点
 	for door in layout.doors_from(cell):
-		var at := to_local(arena.door_arrival(door.dir, door_along(door)))
-		keep_out.append(_door_keep_out(door.dir, r, at))
-		entries.append(at)
-
-	var blocks: Array[Rect2] = []
-	for i in rng.randi_range(0, MAX_OBSTACLES * units()):
-		var depth := rng.randf_range(32.0, MAX_BLOCK_DEPTH)
-		var fp := _pick_rect(rng, r, Vector2(rng.randf_range(64.0, 144.0), depth), keep_out, blocks)
-		if fp == Rect2():
-			continue
-		var ob := Obstacle.new()
-		ob.position = fp.position
-		ob.size = fp.size
-		ob.block_height = rng.randf_range(36.0, 60.0)
-		world.add_child(ob)
-		blocks.append(fp)
+		entries.append(to_local(arena.door_arrival(door.dir, door_along(door))))
 
 	# 怪物: 按地牢的配置取这个房间的组成, 刷几只看房间的怪物值。普通房 / 精英房的小怪看离起点房多深;
 	# 精英房 = 固定几只精英(排在最前面, 不看怪物值)+ 小怪; Boss 房是 Boss + 跟班。没有地牢定义就不刷
@@ -198,10 +193,29 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		points_used += m.def.cost
 		spawned.append(m)
 
-	# 摆位置。两个单元以上的房间按单元分堆: 怪按取出来的顺序轮流分给各堆(从随机的一堆开始, 每堆的只数相差不超过 1)。
-	# 远程怪站在自己那一堆的后半边、不刷在门边上(见 _pick_point)
+	# 怪物的堆(两个单元以上的房间按单元分堆): 先定下来, 堆心只躲门的落点。之后摆障碍的时候让开它们,
+	# 所以一堆怪不会被障碍拆开、也不会被挤到单元的一角去
 	var inner := r.grow_individual(-SPAWN_MARGIN.x, -SPAWN_MARGIN.y, -SPAWN_MARGIN.x, -SPAWN_MARGIN.y)
-	packs = _make_packs(rng, inner, blocks, entries)
+	packs = _make_packs(rng, inner, entries)
+	for p in packs:
+		keep_out.append(p.grow(PACK_CLEAR))
+
+	# 障碍: 离地面边缘留边, 不压门内侧的留空和怪物的堆, 不压已有的障碍
+	var blocks: Array[Rect2] = []
+	for i in rng.randi_range(0, _obstacle_budget(arena.size)):
+		var depth := rng.randf_range(32.0, MAX_BLOCK_DEPTH)
+		var fp := _pick_rect(rng, r, Vector2(rng.randf_range(64.0, 144.0), depth), keep_out, blocks)
+		if fp == Rect2():
+			continue
+		var ob := Obstacle.new()
+		ob.position = fp.position
+		ob.size = fp.size
+		ob.block_height = rng.randf_range(36.0, 60.0)
+		world.add_child(ob)
+		blocks.append(fp)
+
+	# 摆位置。怪按取出来的顺序轮流分给各堆(从随机的一堆开始, 每堆的只数相差不超过 1)。
+	# 远程怪站在自己那一堆的后半边、不刷在门边上(见 _pick_point)
 	var first := rng.randi_range(0, packs.size() - 1) if not packs.is_empty() else 0
 	monsters.append_array(spawned)
 	pack_of.resize(spawned.size())
@@ -218,6 +232,10 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		world.add_child(m)
 		placed.append(m.position)
 	had_monsters = not monsters.is_empty()
+
+## 一块 ground 这么大的地面上最多摆几块障碍: 按面积算, 密度和一屏的房间一样(每一屏的地面 MAX_OBSTACLES 块)
+static func _obstacle_budget(ground: Vector2) -> int:
+	return floori(MAX_OBSTACLES * ground.x * ground.y / (UNIT_GROUND.x * UNIT_GROUND.y))
 
 ## 这个房间的怪物值(每个单元的地牢 monster_budget x 单元数; 没有地牢定义是 0)
 func points_budget() -> int:
@@ -237,19 +255,35 @@ func _scale_monster(m: Monster) -> void:
 	m.scale_damage(damage_scale)
 	m.difficulty = d
 
-## 门内侧不准放东西的区域(房间局部坐标): 落点 at(房间局部坐标)周围要留空。
-## 地面区域 r 的左右 / 上下边缘不一样长(大房间), 所以落点跟着每扇门走
+## 这个房间里每扇门内侧不准放障碍的区域(房间局部坐标, 见 _door_keep_out)。调试绘制(F1)画的就是它
+func door_keep_outs() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	var ground := Rect2(arena.position, arena.size)
+	for door in layout.doors_from(cell):
+		var at := to_local(arena.door_arrival(door.dir, door_along(door)))
+		result.append(_door_keep_out(door.dir, ground, at))
+	return result
+
+## 门内侧不准放障碍的区域(房间局部坐标): 落点 at(房间局部坐标)周围要留空, 尺寸见 SIDE_KEEP / FRONT_KEEP。
+## 大房间里按房间在各个方向上有几个单元放大(_keep_scale)。地面区域 r 的左右 / 上下边缘不一样长(大房间),
+## 所以落点跟着每扇门走
 func _door_keep_out(dir: int, r: Rect2, at: Vector2) -> Rect2:
+	var sx := _keep_scale(plan.size.x if plan != null else 1)   # 横向的尺寸放大几倍
+	var sy := _keep_scale(plan.size.y if plan != null else 1)   # 纵向的
 	match dir:
 		DungeonLayout.Dir.LEFT:
-			return Rect2(r.position.x, at.y - 100.0, 240.0, 200.0)
+			return Rect2(r.position.x, at.y - SIDE_KEEP.y * 0.5 * sy, SIDE_KEEP.x * sx, SIDE_KEEP.y * sy)
 		DungeonLayout.Dir.RIGHT:
-			return Rect2(r.end.x - 240.0, at.y - 100.0, 240.0, 200.0)
+			return Rect2(r.end.x - SIDE_KEEP.x * sx, at.y - SIDE_KEEP.y * 0.5 * sy, SIDE_KEEP.x * sx, SIDE_KEEP.y * sy)
 		DungeonLayout.Dir.UP:
-			return Rect2(at.x - 120.0, r.position.y, 240.0, 128.0)
+			return Rect2(at.x - FRONT_KEEP.x * 0.5 * sx, r.position.y, FRONT_KEEP.x * sx, FRONT_KEEP.y * sy)
 		DungeonLayout.Dir.DOWN:
-			return Rect2(at.x - 120.0, r.end.y - 128.0, 240.0, 128.0)
+			return Rect2(at.x - FRONT_KEEP.x * 0.5 * sx, r.end.y - FRONT_KEEP.y * sy, FRONT_KEEP.x * sx, FRONT_KEEP.y * sy)
 	return r
+
+## 门内侧的留空在这个方向上放大几倍: 房间在这个方向上有 n 个单元, 每多一个单元放大 KEEP_PER_UNIT 倍
+static func _keep_scale(units: int) -> float:
+	return 1.0 + KEEP_PER_UNIT * float(units - 1)
 
 ## 在地面里随机找一块矩形(房间局部坐标): 离地面边缘留边, 不压门, 不压已有的障碍。找不到返回空矩形。
 func _pick_rect(rng: RandomNumberGenerator, r: Rect2, sz: Vector2, keep_out: Array[Rect2], others: Array[Rect2]) -> Rect2:
@@ -317,9 +351,9 @@ static func _back_half(area: Rect2) -> Rect2:
 	return Rect2(area.position, Vector2(area.size.x, area.size.y * 0.5))
 
 ## 怪物的堆(房间局部坐标): 一个单元一堆, 一堆是堆心周围 PACK_SPREAD 的一块(半宽 x 半高), 整堆都在自己那个单元里、
-## 在能站人的范围 inner 里。堆心试 PACK_TRIES 个位置: 挑离门的进出落点最远的(堆离门远了, 堆里的怪也就不在门边上),
-## 压着障碍的排在后面。一个单元的房间不分堆(返回空的)
-func _make_packs(rng: RandomNumberGenerator, inner: Rect2, blocks: Array[Rect2], entries: Array[Vector2]) -> Array[Rect2]:
+## 在能站人的范围 inner 里。堆心试 PACK_TRIES 个位置: 挑离门的进出落点最远的(堆离门远了, 堆里的怪也就不在门边上)。
+## 这时候障碍还没有摆(障碍摆的时候让开堆), 所以只看门。一个单元的房间不分堆(返回空的)
+func _make_packs(rng: RandomNumberGenerator, inner: Rect2, entries: Array[Vector2]) -> Array[Rect2]:
 	var result: Array[Rect2] = []
 	if units() <= 1:
 		return result
@@ -334,9 +368,6 @@ func _make_packs(rng: RandomNumberGenerator, inner: Rect2, blocks: Array[Rect2],
 				var c := Vector2(rng.randf_range(core.position.x, core.end.x), rng.randf_range(core.position.y, core.end.y))
 				var area := Rect2(c - PACK_SPREAD, PACK_SPREAD * 2.0)
 				var score := _nearest(c, entries)
-				for b in blocks:
-					if area.grow(12.0).intersects(b):
-						score -= 100000.0
 				if score > best_score:
 					best_score = score
 					best = area
