@@ -11,6 +11,7 @@ extends Node
 ## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
+## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -491,7 +492,7 @@ func _script_files() -> PackedStringArray:
 	files.sort()
 	return files
 
-## data/*.json 里 name / desc / blurb 的值(配置里给人看的文字)
+## data/*.json 里 name / desc / blurb / label 的值(配置里给人看的文字; label 是 NPC 的名字)
 func _json_text_values() -> PackedStringArray:
 	var values: PackedStringArray = []
 	var stack: Array = []
@@ -502,7 +503,7 @@ func _json_text_values() -> PackedStringArray:
 		var v = stack.pop_back()
 		if v is Dictionary:
 			for k in v:
-				if v[k] is String and (k == "name" or k == "desc" or k == "blurb"):
+				if v[k] is String and (k == "name" or k == "desc" or k == "blurb" or k == "label"):
 					values.append(v[k])
 				else:
 					stack.append(v[k])
@@ -778,9 +779,8 @@ func _test_i18n_tables() -> void:
 		for d in a.dungeons:
 			texts.append(d.display_name)
 			texts.append(d.desc)
-	var town := GameData.town()
-	for text in [town.display_name, town.subtitle, town.tag]:
-		texts.append(text)
+	var town := TownDB.start_town()
+	texts.append(town.display_name)
 	for p in town.places:
 		texts.append(p.display_name)
 		for prop in p.props:
@@ -983,6 +983,8 @@ func _run() -> void:
 	await _test_world_config()
 	await _test_difficulty()
 	await _test_world_map()
+	print("=== town config: the town and its districts read from towns.json, its validation, the fallback town ===")
+	await _test_town_config()
 	print("=== monsters: the monster table, which monsters a dungeon spawns, what the rooms really contain ===")
 	await _test_monsters_config()
 	await _test_monster_spawns()
@@ -2891,7 +2893,7 @@ func _test_flow() -> void:
 	# --- 开局: 城镇的开局街区。大地图没开, 黑屏过渡的中途也打不开
 	var town := game.place as PlaceMap
 	var square := town.current
-	_check(town != null and town.def == GameData.town() and game.area == null, "TOWN: the game starts in town")
+	_check(town != null and town.def == TownDB.start_town() and game.area == null, "TOWN: the game starts in town")
 	_check(game.transitioning and player.input_locked, "TOWN: the first screen fades in from black, input locked meanwhile")
 	_check(not game.world_map_open and not map.is_open() and not game.open_world_map(), "MAP: the world map starts closed and cannot be opened during a transition")
 	await _settle(main)
@@ -3017,7 +3019,7 @@ func _test_flow() -> void:
 	await _settle(main)
 	town = game.place as PlaceMap
 	var back := town.current
-	_check(town != null and town.def == GameData.town() and town.cell == _district_of_gate(town, first.id).cell,
+	_check(town != null and town.def == TownDB.start_town() and town.cell == _district_of_gate(town, first.id).cell,
 		"RETURN: B brings the player back to town, into the district the area's gate is in")
 	_check(not is_instance_valid(old) and _all_alive(battle.entities) and _all_alive(battle.obstacles), "RETURN: the dungeon is freed and leaves nothing in the registry")
 	_check(player.get_parent() == back.world and player.arena == back.arena and player.global_position.distance_to(back.arrival_at_portal(first.id)) <= 0.01,
@@ -3068,7 +3070,7 @@ func _test_town() -> void:
 	var battle: BattleSpace = main.get_node("Battle")
 	var hud := main.get_node("HUD")
 	var town := game.place as PlaceMap
-	var def := GameData.town()
+	var def := TownDB.start_town()
 	var changes: Array = []
 	town.place_changed.connect(func(c: Vector2i, _p: Place) -> void: changes.append(c))
 	var went := false
@@ -3207,7 +3209,7 @@ func _test_town_map() -> void:
 	await _mouse_move(Vector2(-200.0, -200.0))
 	await _step(2)
 	var square := town.place_at(Vector2i.ZERO)
-	var square_def: GameData.PlaceDef = GameData.town().place_at(Vector2i.ZERO)
+	var square_def: GameData.PlaceDef = TownDB.start_town().place_at(Vector2i.ZERO)
 	var west := town.place_at(Vector2i(-1, 0))
 	var east := town.place_at(Vector2i(1, 0))
 	var north := town.place_at(Vector2i(0, -1))
@@ -3376,7 +3378,7 @@ func _test_town_map() -> void:
 	b.portals = [GameData.PortalDef.new(0, "nowhere")]
 	d.props = [{"kind": "npc", "at": Vector2(640.0, 548.0), "label": "Ghost", "shop": "no_such_shop"}]
 	var probe_places: Array[GameData.PlaceDef] = [a, b, c, d]
-	var custom := GameData.MapDef.new("probe_town", "Probe Town", "PROBE", "PROBE")
+	var custom := GameData.MapDef.new("probe_town", "Probe Town")
 	custom.set_places(probe_places, a.cell)
 	back.build(custom, a.cell)
 	await _step(2)
@@ -3413,7 +3415,7 @@ func _test_town_map() -> void:
 	for y in 4:
 		for x in 4:
 			big_places.append(GameData.PlaceDef.new("big_%d_%d" % [x, y], "B", Vector2i(x, y)))
-	var big := GameData.MapDef.new("big_town", "Big Town", "BIG", "BIG")
+	var big := GameData.MapDef.new("big_town", "Big Town")
 	big.set_places(big_places, Vector2i.ZERO)
 	back.build(big, Vector2i.ZERO)
 	await _step(2)
@@ -3540,7 +3542,7 @@ func _test_world_config() -> void:
 	# 区域: 画在地图里, 景物是认识的, 至少有一个地牢; 等级范围 = 它的地牢里最低 ~ 最高的等级; 城镇里正好一扇门通向它。
 	# 地牢的 id 在所有区域里不能重, 按 id 找得到它和它所属的区域
 	var areas := WorldDB.areas()
-	var town := GameData.town()
+	var town := TownDB.start_town()
 	var same := true
 	var regions_ok := areas.size() >= 2
 	var dungeon_count := 0
@@ -3625,6 +3627,423 @@ func _test_world_config() -> void:
 	WorldDB._reset()
 	WorldDB.ensure_loaded()
 	_check(WorldDB.errors.is_empty() and WorldDB.areas().size() == areas.size() and WorldDB.difficulty_count() == diffs.size(), "VALIDATION: the real config loads again after the broken one")
+
+# ---------------------------------------------------------------- 城镇配置
+## 喂 TownDB 一份配置(不动真正的配置文件), 返回它报出来的错误。之后要 _reset() + ensure_loaded() 重新读真正的配置
+func _town_errors(data: Dictionary) -> PackedStringArray:
+	TownDB._reset()
+	TownDB._parse(data)
+	TownDB._loaded = true   # 不然下面第一次查询会去读真正的配置文件
+	return TownDB.errors
+
+## 报错列表里有没有含这句话的一条(str(整个列表)里的引号是转义的, 所以一条一条找)
+func _says(errors: PackedStringArray, part: String) -> bool:
+	for e in errors:
+		if e.contains(part):
+			return true
+	return false
+
+## 报错列表里每一句都有一份吗: 都有返回 "", 不然返回缺的那几句
+func _missing(errors: PackedStringArray, parts: Array) -> String:
+	var missed: PackedStringArray = []
+	for part in parts:
+		if not _says(errors, str(part)):
+			missed.append(str(part))
+	return "" if missed.is_empty() else "missing: %s" % str(missed)
+
+## 配置里写的一个值和读出来的值是不是一回事([x, y] -> Vector2, "#rrggbb" -> Color, 数字按 float 比)
+func _same_value(raw, value) -> bool:
+	if raw is Array:
+		return value is Vector2 and value == Vector2(float(raw[0]), float(raw[1]))
+	if value is Color:
+		return raw is String and value == Color(raw)
+	if value is Vector2:
+		return false
+	if raw is String:
+		return value == raw
+	if raw is float or raw is int:
+		return float(raw) == float(value)
+	return false
+
+## 配置文件里写的一个城镇和读出来的 MapDef 是不是一回事: 每个字段都比(不写的几项按默认值)。是返回 "", 不是返回第一处对不上的地方
+func _town_mismatch(raw: Dictionary, t: GameData.MapDef) -> String:
+	var label := "town '%s'" % t.id
+	if str(raw.get("id", "")) != t.id or str(raw.get("name", raw.get("id", ""))) != t.display_name:
+		return label + ": id / name"
+	var palette = raw.get("palette", {})
+	if not (palette is Dictionary) or palette.size() != t.palette.size():
+		return label + ": palette"
+	for k in palette:
+		if not t.palette.has(k) or t.palette[k] != Color(str(palette[k])):
+			return "%s: palette '%s'" % [label, str(k)]
+	var raw_places: Array = raw.get("places", [])
+	if raw_places.size() != t.places.size():
+		return "%s: %d places in the file, %d read" % [label, raw_places.size(), t.places.size()]
+	for i in raw_places.size():
+		var rp: Dictionary = raw_places[i]
+		var p := t.places[i]
+		var where := "%s place '%s'" % [label, p.id]
+		if str(rp.get("id", "")) != p.id or str(rp.get("name", rp.get("id", ""))) != p.display_name:
+			return where + ": id / name"
+		var cell: Array = rp.get("cell", [0, 0])
+		if p.cell != Vector2i(int(cell[0]), int(cell[1])) or p.depth != float(rp.get("depth", GameData.PlaceDef.DEFAULT_DEPTH)):
+			return where + ": cell / depth"
+		var spawn := GameData.PlaceDef.DEFAULT_SPAWN
+		if rp.has("spawn"):
+			spawn = Vector2(float(rp["spawn"][0]), float(rp["spawn"][1]))
+		if p.spawn != spawn:
+			return where + ": spawn"
+		var raw_exits: Array = rp.get("exits", [])
+		if raw_exits.size() != p.exits.size():
+			return where + ": exits"
+		for j in raw_exits.size():
+			var name: String = raw_exits[j] if raw_exits[j] is String else str(raw_exits[j].get("dir", ""))
+			var dir := TownDB.DIR_NAMES.find(name)
+			if p.exits[j].dir != dir:
+				return "%s: exit %d (%s, direction %d read)" % [where, j, name, p.exits[j].dir]
+			if raw_exits[j] is String:
+				# 只写方向: 样式不存, 按方向取默认(左右是开放的边缘, 上下是门洞)
+				if p.exits[j].style != GameData.ExitDef.DEFAULT or p.exits[j].is_open() != DungeonLayout.is_horizontal(dir):
+					return "%s: exit %d (%s, style %d read, the default for its direction expected)" % [where, j, name, p.exits[j].style]
+			else:
+				var style := int(TownDB.STYLES[str(raw_exits[j]["style"])])
+				if p.exits[j].style != style:
+					return "%s: exit %d (%s, style %d read / %d expected)" % [where, j, name, p.exits[j].style, style]
+		var raw_portals: Array = rp.get("portals", [])
+		var raw_blocks: Array = rp.get("blocks", [])
+		var raw_props: Array = rp.get("props", [])
+		if raw_portals.size() != p.portals.size() or raw_blocks.size() != p.blocks.size() or raw_props.size() != p.props.size():
+			return "%s: gates / blocks / props (%d / %d / %d in the file, %d / %d / %d read)" % [where, raw_portals.size(), raw_blocks.size(), raw_props.size(), p.portals.size(), p.blocks.size(), p.props.size()]
+		for j in raw_portals.size():
+			if p.portals[j].target_id != str(raw_portals[j]) or p.portals[j].slot != j:
+				return "%s: gate %d" % [where, j]
+		for j in raw_blocks.size():
+			var rb: Dictionary = raw_blocks[j]
+			var b: Dictionary = p.blocks[j]
+			var block_bad: bool = b.size() != 4 or b["rect"] != Rect2(float(rb["rect"][0]), float(rb["rect"][1]), float(rb["rect"][2]), float(rb["rect"][3]))
+			block_bad = block_bad or b["height"] != float(rb["height"]) or b["top"] != Color(str(rb["top"])) or b["front"] != Color(str(rb["front"]))
+			if block_bad:
+				return "%s: block %d" % [where, j]
+		for j in raw_props.size():
+			var keys: Array = raw_props[j].keys()
+			keys.sort()
+			var prop: Dictionary = p.props[j]
+			if prop.size() != keys.size():
+				return "%s: prop %d (%d keys in the file, %d read)" % [where, j, keys.size(), prop.size()]
+			for k in keys:
+				if not prop.has(k) or not _same_value(raw_props[j][k], prop[k]):
+					return "%s: prop %d key '%s' (%s in the file, %s read)" % [where, j, str(k), str(raw_props[j][k]), str(prop.get(k))]
+	# 开局所在的街区: 写了 start 的是那一块, 没写 = 第一块
+	var start_id := str(raw.get("start", ""))
+	if start_id == "" and not raw_places.is_empty():
+		start_id = str(raw_places[0].get("id", ""))
+	if t.place_at(t.start_cell) == null or t.place_at(t.start_cell).id != start_id:
+		return label + ": start"
+	return ""
+
+## 城镇的配置(data/towns.json): 城镇和它的街区(格子 / 纵深 / 落点 / 出口 / 门 / 大方块 / 摆设)、配色、开局街区读出来的值;
+## 写坏了每一处都报出来、换成能用的值; 出口通不到 / 走不回来 / 走不到的布局报错; 一个合格的城镇都没有时补一块空场地;
+## 游戏开局 / 世界地图用的就是配置里的城镇
+func _test_town_config() -> void:
+	# --- 真正的配置: 读进来没有错误; 读出来的每个字段都和文件里写的一致(不写死内容: 文件改了这个测试照样成立)
+	TownDB.ensure_loaded()
+	var file = JSON.parse_string(FileAccess.get_file_as_string(TownDB.PATH))
+	var towns := TownDB.towns()
+	# towns() 给的是 TownDB 自己的那份列表(别处 _reset() 会把它清空), 个数要先记下来
+	var town_count := towns.size()
+	_check(TownDB.errors.is_empty(), "TOWN CONFIG: towns.json loads without errors  %s" % str(TownDB.errors))
+	var listed: bool = file is Dictionary and file.get("towns") is Array and (file["towns"] as Array).size() == towns.size() and towns.size() >= 1
+	var same := ""
+	if listed:
+		for i in towns.size():
+			same = _town_mismatch(file["towns"][i], towns[i])
+			if same != "":
+				break
+	_check(listed and same == "", "TOWN CONFIG: one town is read for each one in the file, every field matching what it says - names, palette, cells, depth, spawn, exits with their styles, gates, blocks, every key of every prop (%d towns)  [%s]" % [towns.size(), same])
+	var start := TownDB.start_town()
+	var start_place := start.place_at(start.layout.start_cell)
+	_check(TownDB.towns()[0] == start and TownDB.town(start.id) == start and TownDB.has(start.id) and not TownDB.has("no_such_town") and TownDB.town("no_such_town") == null,
+		"TOWN CONFIG: the first town of the file is the one the game uses; a town is found by its id")
+	var defaults_ok := start_place != null and start.layout.is_fully_connected() and not start.palette.is_empty()
+	var gates := 0
+	for p in start.places:
+		for e in p.exits:
+			defaults_ok = defaults_ok and e.is_open() == DungeonLayout.is_horizontal(e.dir)
+		for g in p.portals:
+			gates += 1
+			defaults_ok = defaults_ok and g.slot < p.portals.size() and WorldDB.area(g.target_id) != null
+		for prop in p.props:
+			if prop.has("shop"):
+				defaults_ok = defaults_ok and ShopDB.has(prop["shop"])
+	_check(defaults_ok and gates >= 1, "TOWN CONFIG: in the real town a way left / right is an open street and a way up / down a doorway, every gate leads to a region of the world map, every shopkeeper opens a shop of the config (%d gates)" % gates)
+	_check(TownDB.DIR_NAMES.size() == 4 and TownDB._parse_exit("left", "probe").dir == DungeonLayout.Dir.LEFT and TownDB._parse_exit("right", "probe").dir == DungeonLayout.Dir.RIGHT
+		and TownDB._parse_exit("up", "probe").dir == DungeonLayout.Dir.UP and TownDB._parse_exit("down", "probe").dir == DungeonLayout.Dir.DOWN,
+		"TOWN CONFIG: the direction names of the config are the four ways, in the engine's order")
+
+	# --- 允许写的键和代码里真读的键是同一份: Prop.make / Place._apply_palette 的源码里读了哪些键, Prop.KEYS / Place.PALETTE_KEYS 就是哪些
+	#      (少一个: 配置里写了这个键会被当成不认识的; 多一个: 写了也没人读)
+	var read_keys := {}
+	for m in RegEx.create_from_string('\\bp(?:\\.get\\(|\\[)"(\\w+)"').search_all(FileAccess.get_file_as_string("res://scripts/prop.gd")):
+		read_keys[m.get_string(1)] = true
+	var keys_ok: bool = read_keys.size() == Prop.KEYS.size() and not Prop.KEYS.is_empty()
+	for k in Prop.KEYS:
+		keys_ok = keys_ok and read_keys.has(k)
+	_check(keys_ok, "TOWN CONFIG: the keys a prop may be given are exactly the ones Prop.make reads (%d)" % Prop.KEYS.size())
+	var palette_keys := {}
+	for m in RegEx.create_from_string('\\bp\\.get\\("(\\w+)"').search_all(FileAccess.get_file_as_string("res://scripts/place.gd")):
+		palette_keys[m.get_string(1)] = true
+	var palette_ok: bool = palette_keys.size() == Place.PALETTE_KEYS.size()
+	for k in Place.PALETTE_KEYS:
+		palette_ok = palette_ok and palette_keys.has(k)
+	_check(palette_ok, "TOWN CONFIG: the palette keys a map may use are exactly the ones a place reads (%d)" % Place.PALETTE_KEYS.size())
+	var kinds_ok := Prop.KIND_NAMES.size() == Prop.Kind.size()
+	for i in Prop.KIND_NAMES.size():
+		kinds_ok = kinds_ok and Prop.kind_of(Prop.KIND_NAMES[i]) == i
+	_check(kinds_ok and Prop.kind_of("sofa") == Prop.Kind.TREE, "TOWN CONFIG: every kind a prop may be named maps to its own Kind (%d); an unknown name is a tree" % Prop.KIND_NAMES.size())
+	# 每一个配色键都真的落到场地上
+	var probe: Place = load("res://scenes/place.tscn").instantiate()
+	probe.def = GameData.PlaceDef.new("probe", "Probe")
+	var colors: Dictionary = {}
+	for i in Place.PALETTE_KEYS.size():
+		colors[Place.PALETTE_KEYS[i]] = Color.from_hsv(float(i) / float(Place.PALETTE_KEYS.size()), 1.0, 1.0)
+	probe.palette = colors
+	get_tree().root.add_child(probe)
+	var ground := probe.arena
+	_check(ground.tile_color_a == colors["ground_a"] and ground.tile_color_b == colors["ground_b"] and ground.sky_top == colors["sky_top"] and ground.sky_horizon == colors["sky_horizon"]
+		and ground.hills_far == colors["hills_far"] and ground.hills_near == colors["hills_near"] and ground.front_top == colors["front_top"] and ground.front_bottom == colors["front_bottom"],
+		"TOWN CONFIG: each palette key of the config reaches its own colour of the place's ground")
+	probe.queue_free()
+	await get_tree().process_frame
+
+	# --- 游戏开局用的就是配置里的城镇, 世界地图正中写的是它的名字
+	var main := await _spawn()
+	var game := _game(main)
+	_check((game.place as PlaceMap).def == TownDB.start_town() and _world_map(main)._map.town_name == start.display_name,
+		"TOWN CONFIG: the game starts in the town of the config, and the world map names it at its centre")
+	await _drop(main)
+
+	# --- 配置里可以有几个城镇: 排最前面的那个是开局用的, 别的按 id 取得到; 没给定义的 PlaceMap 按配置里的城镇生成
+	var e := _town_errors({"towns": [
+		{"id": "first", "places": [{"id": "a", "name": "A", "exits": ["right"]}, {"id": "b", "name": "B", "cell": [1, 0], "exits": ["left"]}]},
+		{"id": "second", "name": "Second Town", "start": "b", "places": [{"id": "a", "spawn": [300, 400], "exits": ["down"]}, {"id": "b", "cell": [0, 1], "exits": ["up"]}]},
+	]})
+	var second := TownDB.town("second")
+	_check(e.is_empty() and TownDB.towns().size() == 2 and TownDB.start_town().id == "first" and TownDB.has("second") and second.display_name == "Second Town"
+		and second.start_cell == Vector2i(0, 1) and second.place_at(second.start_cell).id == "b" and second.can_walk(Vector2i.ZERO, DungeonLayout.Dir.DOWN)
+		and second.place_at(Vector2i.ZERO).spawn == Vector2(300.0, 400.0) and TownDB.towns()[0].place_at(Vector2i.ZERO).id == "a" and TownDB.towns()[0].place_at(Vector2i(0, 1)) == null
+		and TownDB.towns()[0].layout.start_cell == Vector2i.ZERO,
+		"TOWN CONFIG: a config may hold several towns - the first is the one the game uses, the others are found by id, each with its own start district and spawn spot  [%s]" % str(e))
+	var pm: PlaceMap = load("res://scenes/place_map.tscn").instantiate()
+	pm.camera = Camera2D.new()
+	get_tree().root.add_child(pm.camera)
+	get_tree().root.add_child(pm)
+	await _step(1)
+	var by_default: bool = pm.def == TownDB.start_town() and pm.places.size() == 2 and pm.current.def.id == "a"
+	pm.build(second, second.layout.start_cell)
+	await _step(1)
+	_check(by_default and pm.def == second and pm.places.size() == 2 and pm.current.def.id == "b" and pm.can_walk(pm.cell, DungeonLayout.Dir.UP)
+		and not pm.can_walk(pm.cell, DungeonLayout.Dir.DOWN) and is_equal_approx(pm.camera.global_position.x, pm.current.center.x),
+		"TOWN CONFIG: a place map built without a definition shows the config's town, and any town of the config can be built from its definition")
+	pm.queue_free()
+	pm.camera.queue_free()
+	await get_tree().process_frame
+
+	# --- 写错的配置会被报出来(直接喂坏数据, 不动真正的配置文件)。城镇这一级: 没有 id / id 重复 / 不认识的键 / start 指向不存在的街区 /
+	#      配色不是一个对象 / places 不是一个数组 / 一个合格的街区都没有
+	e = _town_errors({
+		"surprise": 1,
+		"towns": [
+			"junk",
+			{"name": "No Id", "places": [{"id": "only", "name": 5}], "extra": 1},
+			{"id": "no places", "places": "none"},
+			{"id": "no place", "places": [{"name": "anonymous"}]},
+			{"id": "dup", "places": [{"id": "x"}]},
+			{"id": "dup", "places": [{"id": "y"}]},
+			{"id": "no palette", "start": "gone", "palette": "blue", "places": [{"id": "first", "exits": ["right"]}, {"id": "second", "cell": [1, 0], "exits": ["left"]}]},
+			{"id": "ok", "palette": {"ground_a": "blue", "sky_top": "#112233", "ceiling": "#ffffff"}, "places": [{"id": "first", "exits": ["right"]}, {"id": "second", "cell": [1, 0], "exits": ["left"]}]},
+			{"id": "blank", "name": "", "places": [{"id": "p", "name": ""}]},
+		],
+	})
+	var gap := _missing(e, [
+		"配置文件 里有不认识的字段 'surprise'", "towns 里的一项不是一个对象", "要有 id, 先叫它 'town_0'", "城镇 'town_0' 里有不认识的字段 'extra'",
+		"街区 'only' 的 name 要是一段文字", "城镇 'no places' 的 places 不是一个数组", "城镇 'no places': 一个合格的街区都没有",
+		"城镇 'no place' 的 places 里: 街区要有 id", "城镇 'no place': 一个合格的街区都没有", "城镇 'dup': id 重复了",
+		"城镇 'no palette' 的 start 指向街区 'gone'", "城镇 'no palette' 的 palette 不是一个对象",
+		"城镇 'ok' 的 palette 里的 ground_a 要是一个颜色(#rrggbb): 'blue'", "城镇 'ok' 的 palette 里有不认识的字段 'ceiling'",
+		"城镇 'blank' 的 name 不能是空的, 先叫它 'blank'", "街区 'p' 的 name 不能是空的, 先叫它 'p'",
+	])
+	var ids: Array = []
+	for t in TownDB.towns():
+		ids.append(t.id)
+	var no_id := TownDB.town("town_0")
+	_check(e.size() == 16 and gap == "", "VALIDATION: every problem at the town level is reported (expected 16, %d reported)  %s" % [e.size(), gap])
+	_check(ids == ["town_0", "dup", "no palette", "ok", "blank"] and no_id != null and no_id.places.size() == 1 and no_id.places[0].display_name == "only" and no_id.places[0].id == "only"
+		and TownDB.town("dup").places[0].id == "x" and TownDB.town("no palette").start_cell == Vector2i.ZERO and TownDB.town("no palette").places.size() == 2
+		and TownDB.town("no palette").palette.is_empty() and TownDB.town("ok").start_cell == Vector2i.ZERO and TownDB.town("ok").can_walk(Vector2i.ZERO, DungeonLayout.Dir.RIGHT)
+		and TownDB.town("ok").palette.size() == 1 and TownDB.town("ok").palette["sky_top"] == Color("112233")
+		and TownDB.town("blank").display_name == "blank" and TownDB.town("blank").places[0].display_name == "p",
+		"VALIDATION: a town without an id gets a made-up one and a place without a name is named after its id; a duplicate town is dropped, a town without places is not kept, a start that points nowhere falls back to the first place, a palette that is no object gives no colours and a broken one only its good keys, an empty name falls back to the id  [%s]" % str(ids))
+
+	# --- 街区这一级: 没有 id / id 重复 / 格子重复 / cell、depth、spawn 写坏 / 四个列表不是数组 / 不认识的键
+	e = _town_errors({"towns": [{"id": "t", "places": [
+		"junk",
+		{"id": "a", "cell": [0.5, 0], "depth": -1, "spawn": "left", "zzz": 1, "exits": "left", "portals": 5, "blocks": {}, "props": 7},
+		{"id": "a", "cell": [2, 0]},
+		{"id": "dupcell", "cell": [0, 0]},
+		{"id": "deep", "cell": [0, 5], "depth": 700, "spawn": [1, 2, 3]},
+	]}]})
+	gap = _missing(e, [
+		"城镇 't' 的 places 里的一项不是一个对象", "街区 'a' 里有不认识的字段 'zzz'", "街区 'a' 的 cell 要是 [x, y]",
+		"街区 'a' 的 depth 要是 0 ~ 592 之间的数", "街区 'a' 的 spawn 要是 [x, y] 两个数", "街区 'a' 的 exits 不是一个数组",
+		"街区 'a' 的 portals 不是一个数组", "街区 'a' 的 blocks 不是一个数组", "街区 'a' 的 props 不是一个数组",
+		"街区 'a': id 重复了", "街区 'dupcell': 格子 [0, 0] 上已经有街区 'a' 了", "街区 'deep' 的 depth 要是 0 ~ 592 之间的数(地面的纵深, 像素; 前沿在 y = 592): '700', 先按 256 算",
+		"街区 'deep' 的 spawn 要是 [x, y] 两个数(开局站在哪儿, 场地局部坐标): '[1, 2, 3]', 先按 [640, 548] 算",
+		"城镇 't': 从开局的街区 'a' 走不到这些街区(看看它们的格子和两边的出口): deep",
+	])
+	var pa := TownDB.town("t").place_at(Vector2i.ZERO)
+	_check(e.size() == 14 and gap == "", "VALIDATION: every problem of a place is reported (expected 14 - the last one because the deep place is cut off), %d reported)  %s" % [e.size(), gap])
+	_check(TownDB.town("t").places.size() == 2 and TownDB.town("t").place_at(Vector2i(0, 5)) != null and TownDB.town("t").place_at(Vector2i(0, 5)).depth == 256.0
+		and TownDB.town("t").place_at(Vector2i(0, 5)).spawn == GameData.PlaceDef.DEFAULT_SPAWN and pa != null and pa.cell == Vector2i.ZERO and pa.depth == GameData.PlaceDef.DEFAULT_DEPTH
+		and pa.spawn == GameData.PlaceDef.DEFAULT_SPAWN and pa.exits.is_empty() and pa.portals.is_empty() and pa.blocks.is_empty() and pa.props.is_empty()
+		and TownDB.town("t").place_at(Vector2i(2, 0)) == null,
+		"VALIDATION: a place with a broken cell / depth / spawn keeps the defaults; one without an id, with a duplicate id or on a taken cell is dropped")
+
+	# --- 出口和门: 方向不认识 / 没有方向 / 同一个方向写两遍 / 样式不认识 / 不认识的键; 门通向不存在的区域 / 不是文字
+	e = _town_errors({"towns": [{"id": "t", "places": [
+		{"id": "a", "exits": ["sideways", {"dir": "right", "style": "open", "w": 1}, "right", {"dir": "up", "style": "hole"}, {"dir": "down", "style": "door"}, {"dir": "down"}, {"style": "open"}],
+			"portals": ["grand_woods", "nowhere", 42, "sky_tower"]},
+		{"id": "b", "cell": [1, 0], "exits": ["left", {"dir": "up", "style": "open"}]},
+	]}]})
+	gap = _missing(e, [
+		"街区 'b': up 这条边上有出口, 但那里没有相邻的街区",
+		"exits 里的一项不是方向 left / right / up / down: 'sideways'", "exits 里的一项不是方向 left / right / up / down: ''",
+		"的一项出口 里有不认识的字段 'w'", "exits 里 right 这个方向写了两遍", "exits 里 down 这个方向写了两遍",
+		"up 出口的 style 只能是 open(开放的边缘)/ door(门洞): 'hole'",
+		"门 'nowhere': world.json 的 regions 里没有这个区域", "portals 里的一项不是一个区域的 id: 42",
+		"街区 'a': up 这条边上有出口, 但那里没有相邻的街区", "街区 'a': down 这条边上有出口, 但那里没有相邻的街区",
+	])
+	var ea := TownDB.town("t").place_at(Vector2i.ZERO).exits
+	var ga := TownDB.town("t").place_at(Vector2i.ZERO).portals
+	var eb := TownDB.town("t").place_at(Vector2i(1, 0)).exits
+	_check(e.size() == 11 and gap == "", "VALIDATION: every problem of an exit or a gate is reported (expected 11, %d reported)  %s" % [e.size(), gap])
+	_check(ea.size() == 3 and ea[0].dir == DungeonLayout.Dir.RIGHT and ea[0].style == GameData.ExitDef.Style.OPEN
+		and ea[1].dir == DungeonLayout.Dir.UP and ea[1].style == GameData.ExitDef.DEFAULT and ea[2].dir == DungeonLayout.Dir.DOWN and ea[2].style == GameData.ExitDef.Style.DOOR
+		and not ea[1].is_open() and not ea[2].is_open()
+		and ga.size() == 2 and ga[0].target_id == "grand_woods" and ga[0].slot == 0 and ga[1].target_id == "sky_tower" and ga[1].slot == 1
+		and eb.size() == 2 and eb[1].dir == DungeonLayout.Dir.UP and eb[1].style == GameData.ExitDef.Style.OPEN and eb[1].is_open(),
+		"VALIDATION: an unknown exit or a repeated direction is left out, an unknown style falls back to the default, a written style overrides the direction's default; a gate to a region that does not exist is left out and the rest keep their order")
+
+	# --- 大方块: 不是对象 / rect、height、top、front 写坏 -> 这个方块不要; 不认识的键报错、方块照收
+	e = _town_errors({"towns": [{"id": "t", "places": [{"id": "a", "blocks": [
+		"junk",
+		{"rect": [0, 0, 0, 10], "height": 1, "top": "#ffffff", "front": "#000000"},
+		{"rect": [0, 0, 10], "height": 1, "top": "#ffffff", "front": "#000000"},
+		{"rect": [0, 0, true, 10], "height": 1, "top": "#ffffff", "front": "#000000"},
+		{"rect": [0, 0, 10, 10], "height": -1, "top": "#ffffff", "front": "#000000"},
+		{"rect": [0, 0, 10, 10], "height": 1, "top": "blue", "front": "#000000"},
+		{"rect": [0, 0, 10, 10], "height": 1, "top": "#ffffff", "front": 7},
+		{"rect": [0, 0, 10, 10], "height": 1, "top": "#ffffff", "front": "#000000", "zzz": 1},
+		{"rect": [10, 20, 30, 40], "height": 0, "top": "#112233", "front": "#445566"},
+	]}]}]})
+	gap = _missing(e, [
+		"大方块[0] 不是一个对象", "大方块[1] 的 rect 要是 [x, y, 宽, 纵深]", "大方块[2] 的 rect 要是 [x, y, 宽, 纵深]", "大方块[3] 的 rect 要是 [x, y, 宽, 纵深]",
+		"大方块[4] 的 height 要是 >= 0 的数", "大方块[5] 的 top 要是一个颜色",
+		"大方块[6] 的 front 要是一个颜色", "大方块[7] 里有不认识的字段 'zzz'",
+	])
+	var blocks := TownDB.town("t").place_at(Vector2i.ZERO).blocks
+	var read_ok := blocks.size() == 2
+	if read_ok:
+		read_ok = blocks[0].size() == 4 and blocks[0]["rect"] == Rect2(0, 0, 10, 10) and blocks[0]["height"] == 1.0 and blocks[0]["top"] == Color.WHITE and blocks[0]["front"] == Color.BLACK
+		read_ok = read_ok and blocks[1]["rect"] == Rect2(10, 20, 30, 40) and blocks[1]["height"] == 0.0 and blocks[1]["top"] == Color("112233") and blocks[1]["front"] == Color("445566")
+	_check(e.size() == 8 and gap == "", "VALIDATION: every problem of a block is reported (expected 8, %d reported)  %s" % [e.size(), gap])
+	_check(read_ok, "VALIDATION: a block with any of its four fields broken is dropped; the others are read as a rect, a height and two colours (height 0 is fine)")
+
+	# --- 摆设: 不是对象 / kind 不认识 / 没有 at -> 这个摆设不要; w、d、h、颜色、label 写坏 -> 当没写; 不认识的键报错、摆设照收;
+	#      店员的商店配置里没有 -> 不算店员; kind 不写 = 树
+	e = _town_errors({"towns": [{"id": "t", "places": [{"id": "a", "props": [
+		"junk",
+		{"kind": "sofa", "at": [1, 2]},
+		{"kind": "tree"},
+		{"kind": "house", "at": "here", "w": 10},
+		{"kind": "house", "at": [100, 200], "w": -5, "d": 0, "roof": "red", "h": 12.5, "zzz": 1},
+		{"kind": "npc", "at": [5, 6], "label": 7, "shop": "no_such_shop"},
+		{"kind": "npc", "at": [5, 6], "label": "Smith", "shop": "forge"},
+		{"kind": "lamp", "at": [1, 1], "tint": 3},
+		{"kind": "pillar", "at": [1, 1], "h": "tall"},
+		{"kind": "tree", "at": [1]},
+		{"at": [3, 3]},
+	]}]}]})
+	gap = _missing(e, [
+		"摆设[0] 不是一个对象", "摆设[1]: kind 要是 [", "里的一个: 'sofa'",
+		"摆设[2](tree): at 要是 [x, y] 两个数", "摆设[3](house): at 要是 [x, y] 两个数", "摆设[4](house): w 要是大于 0 的数: '-5'",
+		"摆设[4](house): d 要是大于 0 的数: '0'", "摆设[4](house): roof 要是一个颜色(#rrggbb): 'red'", "摆设[4] 里有不认识的字段 'zzz'",
+		"摆设[5](npc): label 要是一段文字: '7'", "摆设[5](npc): shops.json 里没有商店 'no_such_shop', 这个 NPC 不算店员", "摆设[7](lamp): tint 要是一个颜色(#rrggbb): '3'",
+		"摆设[8](pillar): h 要是大于 0 的数: 'tall'", "摆设[9](tree): at 要是 [x, y] 两个数(落脚点, 场地局部坐标): '[1]'",
+	])
+	var props := TownDB.town("t").place_at(Vector2i.ZERO).props
+	var made: Array[Prop] = []
+	for prop in props:
+		made.append(Prop.make(prop))
+	var made_ok: bool = (made.size() == 6 and made[0].kind == Prop.Kind.HOUSE and made[0].position == Vector2(100.0, 200.0) and made[0].height == 12.5
+		and made[0].width == 120.0 and made[0].depth == 56.0 and made[0].roof_color == Color("8a3b32") and props[0].size() == 3
+		and made[1].kind == Prop.Kind.NPC and made[1].label == "" and made[1].shop == "" and not made[1].is_keeper()
+		and made[2].label == "Smith" and made[2].shop == "forge" and made[2].is_keeper()
+		and made[3].kind == Prop.Kind.LAMP and not props[3].has("tint") and made[4].kind == Prop.Kind.PILLAR and made[4].height == 96.0
+		and made[5].kind == Prop.Kind.TREE and props[5]["kind"] == "tree" and props[5]["at"] == Vector2(3.0, 3.0) and props[5].size() == 2)
+	for node in made:
+		node.free()   # 没进场景树的节点用完自己释放, 不然进程退出时报泄漏
+	_check(e.size() == 13 and gap == "", "VALIDATION: every problem of a prop is reported (expected 13, %d reported)  %s" % [e.size(), gap])
+	_check(made_ok, "VALIDATION: a prop with an unknown kind or without a usable spot is dropped; a broken optional field counts as not written (Prop.make's own defaults), a keeper whose shop is missing opens nothing; no kind means a tree")
+
+	# --- 读完之后的检查: 出口那一边没有街区 / 对面没有对着回来的出口(走得过去、走不回来) / 从开局的街区走不到
+	e = _town_errors({"towns": [{"id": "t", "places": [
+		{"id": "a", "exits": ["right", "down"]},
+		{"id": "b", "cell": [1, 0], "exits": ["left", "up"]},
+		{"id": "c", "cell": [0, 1]},
+		{"id": "d", "cell": [2, 0]},
+	]}]})
+	gap = _missing(e, [
+		"街区 'a': down 这条边上有出口, 对面的街区 'c' 却没有 up 的出口(人物走得过去、走不回来)",
+		"街区 'b': up 这条边上有出口, 但那里没有相邻的街区",
+		"城镇 't': 从开局的街区 'a' 走不到这些街区(看看它们的格子和两边的出口): c, d",
+	])
+	_check(e.size() == 3 and gap == "", "VALIDATION: an exit with no place beyond it, an exit the place across does not answer, and places the start cannot reach are all reported (expected 3, %d reported)  %s" % [e.size(), gap])
+	_check(TownDB.towns().size() == 1 and TownDB.town("t").places.size() == 4, "VALIDATION: a layout that cannot be walked is reported, its places are still read")
+
+	# --- 一个合格的城镇都没有: 补一个只有一块空场地的城镇, 游戏照样开局
+	var none: PackedStringArray = _town_errors({"towns": []})
+	var plain := TownDB.start_town()
+	_check(none.size() == 1 and _says(none, "towns 里一个合格的城镇都没有") and TownDB.towns().size() == 1 and plain.id == TownDB.FALLBACK_ID and plain.display_name == "TOWN"
+		and plain.places.size() == 1 and plain.places[0].cell == Vector2i.ZERO and plain.layout.start_cell == Vector2i.ZERO and plain.palette.is_empty()
+		and plain.places[0].id == "square" and plain.places[0].display_name == "TOWN"
+		and plain.places[0].exits.is_empty() and plain.places[0].portals.is_empty() and plain.places[0].props.is_empty() and plain.places[0].blocks.is_empty(),
+		"VALIDATION: with no town at all one empty district is put in (no ways out, gates or props), starting there")
+	none = _town_errors({"towns": "junk"})
+	var two: bool = none.size() == 2 and _says(none, "towns 不是一个数组")
+	none = _town_errors({"towns": [{"name": "x"}, "junk"]})
+	_check(two and none.size() == 4 and _says(none, "要有 id") and _says(none, "一个合格的街区都没有") and _says(none, "不是一个对象") and _says(none, "towns 里一个合格的城镇都没有"),
+		"VALIDATION: a towns entry that is no array, a town without places and junk in the list are each reported, on top of having no town (expected 2 and 4)")
+	main = await _spawn()
+	game = _game(main)
+	var plain_map := game.place as PlaceMap
+	var hud := main.get_node("HUD")
+	await _step(2)
+	_check(plain_map.def == TownDB.start_town() and plain_map.places.size() == 1 and not game.transitioning and not game.player.input_locked
+		and game.player.get_parent() == plain_map.current.world and is_equal_approx(game.camera.global_position.x, plain_map.current.center.x)
+		and hud.town_panel().visible,
+		"VALIDATION: even with no town in the config the game starts without a script error, on the one empty district")
+	await _drop(main)
+
+	# 重新读真正的配置: 每个查询函数自己会去读(懒加载), 不用先 ensure_loaded
+	TownDB._reset()
+	var lazy_ok: bool = TownDB.towns().size() == town_count
+	TownDB._reset()
+	lazy_ok = lazy_ok and TownDB.start_town().id == start.id and TownDB.towns().size() == town_count
+	TownDB._reset()
+	lazy_ok = lazy_ok and TownDB.town(start.id) != null and TownDB.towns().size() == town_count
+	TownDB._reset()
+	lazy_ok = lazy_ok and TownDB.has(start.id) and TownDB.towns().size() == town_count and TownDB.errors.is_empty()
+	_check(lazy_ok, "VALIDATION: the real config loads again after the broken ones - each query of TownDB loads it on its own")
 
 # ---------------------------------------------------------------- 难度
 ## 地牢的难度: 怪物的等级 = 推荐等级 + 难度加的几级, 生命 / 攻击先按等级加强、再乘难度的倍率;
@@ -11217,7 +11636,7 @@ func _test_shop_data() -> void:
 	# 城镇里的店员: 摆设里写了 shop 的 NPC 开的都是配置里有的商店, 别的摆设不是店员
 	var keepers := 0
 	var keepers_ok := true
-	for p in GameData.town().places:
+	for p in TownDB.start_town().places:
 		for raw in p.props:
 			var prop := Prop.make(raw)
 			if raw.has("shop"):

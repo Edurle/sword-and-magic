@@ -41,13 +41,13 @@ godot --headless --path . --import
 ```
 
 没有 lint / format 工具，也没有 `.editorconfig`：改完代码以测试运行为准，日志里出现 `SCRIPT ERROR` 就是脚本解析或运行错误。
-基线（2026-12-05，任务 27 之后）：1700 checks, 0 failures（Godot 4.7.2，约 20 秒）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
+基线（2026-12-05，任务 28 之后）：1728 checks, 0 failures（Godot 4.7.2，约 20 秒）；日志末尾不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`（测试失败中断时会多出几行"泄漏"的警告）。
 
 ## 目录
 
 - `scenes/`：`title.tscn` 是入口（`project.godot` 的主场景：选人界面 `TitleScreen`），进游戏换到 `main.tscn`（Game + FX + DebugOverlay + Battle + 各界面的 CanvasLayer；FX 层的 `z_index` 是 10，比怪物头顶的信息高，特效和伤害数字画在它们上面）；`game.tscn`（Camera + Player）；地牢 `dungeon` / `room`、城镇 `place_map` / `place`；`player` / `slime` / `ogre` / `summon`（怪物场景里只有画面，数值在怪物表；`summon.tscn` 的根节点带 `Summon` 脚本，是召唤物的画面）。
 - `scripts/`：全部 GDScript，平铺一个目录，多数有 `class_name`（`main.gd` / `hud.gd` / `item_ui.gd` / `skill_ui.gd` / `character_ui.gd` / `debug_overlay.gd` / `shadow.gd` 没有：测试里 `var hud := main.get_node("HUD")` 拿到的节点没有类型，从它们身上取出来的值要写明类型，见「已知的坑」）。
-- `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `ailments` / `world` / `shops`；`data/i18n/` 是多语言：语言列表 `languages.json`、翻译表 `ui` / `items` / `skills` / `world` / `monsters` 五份 CSV（第一列 `en` 是英文原文，也是键；后面每种语言一列），旁边是导入生成的 `*.zh_CN.translation`。
+- `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `ailments` / `world` / `towns` / `shops`；`data/i18n/` 是多语言：语言列表 `languages.json`、翻译表 `ui` / `items` / `skills` / `world` / `monsters` 五份 CSV（第一列 `en` 是英文原文，也是键；后面每种语言一列），旁边是导入生成的 `*.zh_CN.translation`。
 - `assets/`：`sprites/`（player / slime / ogre 和 `*_frames.tres`）、`icons/`（技能图标在 `icons/skills/`）、`shaders/`。
 - `tests/`：`run_tests.gd`（测试）、`capture.gd`（截图）。
 - `tools/`：占位美术的 Python 生成器，目录里有 `.gdignore`（Godot 不导入它）。
@@ -104,10 +104,11 @@ godot --headless --path . --import
 
 **数据层**（`RefCounted` + static，不依赖场景节点）
 
-- `ItemDB` / `SkillDB` / `DropDB` / `CharacterDB` / `MonsterDB` / `WorldDB` / `ShopDB` / `AilmentDB`：读 `data/*.json`。公开的查询函数都先 `ensure_loaded()`（懒加载）；下划线开头的 `_find_*` 只查已读入的数据。校验时的依赖方向是 `WorldDB → MonsterDB → DropDB / CharacterDB → ItemDB`、`ShopDB → ItemDB`，没有环。
+- `ItemDB` / `SkillDB` / `DropDB` / `CharacterDB` / `MonsterDB` / `WorldDB` / `TownDB` / `ShopDB` / `AilmentDB`：读 `data/*.json`。公开的查询函数都先 `ensure_loaded()`（懒加载）；下划线开头的 `_find_*` 只查已读入的数据。校验时的依赖方向是 `WorldDB → MonsterDB → DropDB / CharacterDB → ItemDB`、`ShopDB → ItemDB`、`TownDB → WorldDB` / `ShopDB`，没有环。
 - `SaveDB`：存档文件（一个角色一份 JSON，`user://saves/character_<角色栏>.json`）。只管文件和格式：`read()`（读 + 校验 `sanitize`）、`write()`（先写临时文件再改名）、`exists()` / `erase()` / `summary()`（给选人界面看的摘要）。存什么由 `Player` / `Inventory` / `SkillBook` / `Game` 的 `to_save()` 拼、`apply_save()` 套回去（见下面「存档 / 选人界面」）。
 - `I18n`：多语言，也是 static。**英文原文就是翻译键**：`I18n.t("...")` 翻译一句，`I18n.f("... %d", [...])` 翻译带占位符的句子再填数；配置里的 `name` / `desc` 显示时过一遍 `I18n.t`。查找靠引擎的 `TranslationServer`（翻译资源登记在 `project.godot` 的 `[internationalization]`）。开局语言 = 上次选的 → 系统语言里最接近的 → 英文；F2 轮换，记进 `user://settings.cfg`。
-- `GameData`：Def 数据类（`MapDef` / `PlaceDef` / `DungeonDef` / `SpawnDef` / `DifficultyDef` / `AreaDef`）和城镇布局 `_build_town()`——这是唯一还写在 GDScript 里的"配置"。
+- `GameData`：只放 Def 数据类（`MapDef` / `PlaceDef` / `DungeonDef` / `SpawnDef` / `DifficultyDef` / `AreaDef`），自己不读配置、不认识任何具体的城镇 / 地牢（布局数据外置成了配置，任务 28）。测试 / 固定关卡可以用这些类手摆一张地图交给 `PlaceMap.build`。`MapDef.can_walk` 是"这两块场地之间走得通"的唯一出处（那边得有场地、两边的场地都有对着的出口）：`PlaceMap.can_walk`（小地图连线）和读城镇配置时的检查都问它。
+- `TownDB`：城镇配置 `data/towns.json`，读进来还是 `GameData.MapDef` / `PlaceDef`。`towns()` 是全部城镇（按配置里的顺序），`town(id)` / `has(id)` 按 id 找，`start_town()` 是**排最前面的那一个** = 开局和回城的城镇（`Game`、`PlaceMap` 没给定义的时候、世界地图正中的名字都问它；游戏现在只用这一个）。校验：不认识的键报错；没有 id / id 重复 / 格子重复的街区、通向 `world.json` 里没有的区域的门不要；`cell` / `depth` / `spawn` 写坏了换成默认值，摆设的 `kind` 不认识 / 没有 `at` 的不要、别的可选字段写坏了当没写（`Prop.make` 用它自己的默认值），店员的 `shop` 在 `shops.json` 里没有就不算店员。读完再检查出口（只报错）：那一边得有街区、两边的街区都有对着的出口（只有一边有的话人物走得过去、走不回来），从开局的街区沿着走得通的路走得到每一块街区。一个合格的城镇都没有时补一块空场地（游戏还能跑）。测试里手摆的探针地图不经过它，照旧可以只有一边有出口（任务 27 的小地图靠它考"连线 = 走得通"）。格式的每一项见 `town_db.gd` 的文件头。
 - `AilmentDB` / `AilmentDef`：异常状态的种类表 `data/ailments.json` 和它的全游戏规则（发动几率、控制类的持续时间、持续伤害每一跳的伤害；几个数在 `CharacterDB` 的 `combat.ailment`）。判定段上 `ailment` 那一块的检查是 `AilmentDB.check_spec`，`SkillDB` / `MonsterDB` 各自把数值读进来之后调它（技能里是 `Scaled`，怪物表里是普通的数）。校验时的依赖：`SkillDB` / `MonsterDB` → `AilmentDB` → `CharacterDB`。
 - `DungeonLayout`：房间布局，纯数据。单元网格上的一组矩形房间（`RoomDef`：左上角的格子是它的 **id**，`cells` 里存的就是 id；`size` 几个单元；`kind` 普通房 / 起点房 / 精英房 / 奇遇房 / Boss 房）和它们之间的门（`Door`：`from` / `to` / `dir` / `at`，`at` 是沿墙方向的**单元坐标、按网格算**）。门由 `_link()` 按房间占的单元自动算出来。
   生成（`generate(房间数, 网格, 种子, 精英房数, 奇遇房数)`，任务 26 改成带着回溯的搜索）：**开局** = 起点房（1 格）贴着网格随机一条边 + 留给 Boss 房（3 x 2）的位置，随机挑、不要够不着的（`_sample_opening`：中间的房间得接得上两头——`_reach` / `_in_reach`，从挨着已有房间的一格算起，普通房间（最大 3 x 3）在链的中间一步最多让隔着的单元数缩短 5 个、沿一条轴 3 个，轮到它接目标的时候只有 3 个 / 沿一条轴 2 个（目标得贴着它的一整条边），奇遇房是 1 x 1：中间 1 / 1、接目标 0 / 0，两个方向加起来的间隔和每条轴上的都不能超过；三个房间以上时它也不挨着起点房，不然两头都不是尽头）。先是 Boss 房贴着对面那条边的开局（地城从这一头走到那一头；这种开局只有沿一条轴的那条上限用得上，够不着的不用试）；跨不到对面那条边的地城（两三个房间的地城在 8 x 6 以上的网格里都是）再试网格里别处够得着的位置。**退一步重长**（`_extend`）：别的房间从起点房往 Boss 房那边长（必须挨着已有的房间，所以一定连通；形状 9 种里随机挑，放不下换小的；奇遇房 1 格；越空的地方、离 Boss 房越近的地方越容易被选中），第一个长出来的房间只会挨着起点房（那时能长的地方都在它旁边），之后的都不许挨着它（`_grow_one` 的 `guard`），留给 Boss 房的位置只许最后一个名额的房间挨着（`must_spot`）——两头都是尽头。往下长不完就撤掉刚放的房间、换一个没试过的摆法再长（每步最多 `BACKTRACK` 个摆法，能长的地方每个试一次）；每一步先剪枝：留给 Boss 房的位置够不着了（周围没有空单元、或者剩下的名额都接不上）就不长。**最后一个名额的房间必须是离起点房最深的那一间**（Boss 房只有它这一扇门），所以 Boss 房比别的每一间都深；不是的话同样退一步重长。预算：一种开局最多长 `OPENING_NODES`（60）次、每档 `OPENINGS`（12）个开局、总共 `SEARCH_NODES`（400）次；用完退回 `_grow_free`（`fell_back == true`，只有怎么都长不出来的配置才会：9 个房间的 2 x 2 这种）。城镇的街区也用它（`from_cells`，每个格子一个 1 x 1 的房间）。
@@ -127,7 +128,7 @@ godot --headless --path . --import
 **金币 / 商店（和 DNF 的 NPC 物品店一样）**
 
 - 金币是人物身上的一个数（`Inventory.gold`，上限 `ShopDB.gold_max()`），不是道具。**怪物掉金币**：`drops.json` 顶上的 `gold`（概率、1 级时掉多少、每高一级涨多少），精英 × `elite`、Boss × `boss`（按 `Monster.rank`），再乘难度的 `gold` 倍率（`DropDB.roll_gold` / `gold_scale`）。怪物死时 `GroundGold.scatter` 把一堆金币撒在地上（和掉落物一样飞出去、落地、散开：`GroundDrop` 是 `GroundItem` / `GroundGold` 共同的基类，管飞行和找空地），**走过去自动捡**、不用按键（`Player._collect_gold`），捡到时在金币堆的位置飘 `+N G`（`Player.gold_picked`）。换房间时和掉落物一起收走再放回（`Dungeon._stash / _put_back`）。这一趟捡了多少记在 `RunLog.gold`，结算画面有一行；大地图的奖励那一行写着难度的金币倍率。
-- **商店**卖什么在 `shops.json`（`ShopDB`），哪个 NPC 开哪家店写在城镇摆设的 `shop` 里（`GameData._build_town()`，测试数据里是南街的商人和西巷的铁匠）。人物走到店员伸手够得着的地方（`Prop.TALK_RANGE`，店员头顶亮起 X 键帽）按 X——脚边有东西可捡时先捡东西——`Player.talk_requested` → `Game.open_shop` 发 `shop_requested` → `ShopUI.open`。**不锁人物**：开着照样走动、开别的窗口；走出 `Game.SHOP_RANGE`、换地点、开大地图时 `Game` 自动关掉它（`shop_closed`），Esc / 关闭按钮也关。
+- **商店**卖什么在 `shops.json`（`ShopDB`），哪个 NPC 开哪家店写在城镇配置里那个 NPC 摆设的 `shop` 上（`data/towns.json`，读配置时查 `ShopDB`；测试数据里是南街的商人和西巷的铁匠）。人物走到店员伸手够得着的地方（`Prop.TALK_RANGE`，店员头顶亮起 X 键帽）按 X——脚边有东西可捡时先捡东西——`Player.talk_requested` → `Game.open_shop` 发 `shop_requested` → `ShopUI.open`。**不锁人物**：开着照样走动、开别的窗口；走出 `Game.SHOP_RANGE`、换地点、开大地图时 `Game` 自动关掉它（`shop_closed`），Esc / 关闭按钮也关。
 - `ShopUI` 三个页：**买**（店里的货，点一下买 1 个、Shift + 点买 10 个；钱不够 / 物品栏放不下时什么都不卖，状态行写原因）、**卖**（物品栏和快捷栏里的东西，穿在身上的不列；点一下整堆卖出，得 定价 × `sell_ratio`、向下取整；定价 0 的商店不收）、**回购**（在这家店卖出去的东西按卖价整条买回：`Inventory.buyback` 按商店记、最后卖的在前、一家最多 `buyback_max` 条；跟着存档走）。卖稀有及以上先弹确认框。把物品从物品栏窗口拖到商店窗口上松开也是卖（`ItemUI.sell_target`）；手里拿着物品点商店窗口不算扔（`extra_areas`）。鼠标停在货单的一行上，借物品栏界面的提示框显示它的说明（`ItemUI.show_item_tooltip`）：最下面一行是在这里怎么操作，价钱那一行是它在这里的价钱。窗口在左下角（不和右下角的物品栏窗口重叠），货单一次只露 6 行、多了用滚轮滚；带千分位的数用 `UiKit.grouped`。
 
 **存档 / 选人界面（和 DNF 一样进度一直在：DNF 记在服务器上，这里是 `user://` 下的一个文件）**
@@ -139,7 +140,7 @@ godot --headless --path . --import
 
 ## 配置驱动
 
-道具 / 装备、掉落表、技能、人物成长、特殊能力条、怪物、区域 / 地牢 / 难度都走 `data/*.json`，**不硬编码**。每个文件的格式以对应 `*DB` 的文件头注释为准，改格式时同步更新。
+道具 / 装备、掉落表、技能、人物成长、特殊能力条、怪物、区域 / 地牢 / 难度、城镇和它的街区都走 `data/*.json`，**不硬编码**（GDScript 里没有写死的配置数据了）。每个文件的格式以对应 `*DB` 的文件头注释为准，改格式时同步更新。
 
 | 要加什么 | 改哪里 |
 | --- | --- |
@@ -191,14 +192,18 @@ godot --headless --path . --import
 | 掉落 | `data/drops.json`，由怪物表里的 `drop_table` 指过去（不配就不掉东西） |
 | 怪物的经验 | 怪物表里的 `exp`（1 级时的经验，不写 0 = 不给经验）；每高一级涨几成、按等级差打折是 `character.json` 的 `monster_exp_per_level` / `exp.gap`（怪物经验表不在这里了） |
 | 地牢 | `data/world.json` 里所属区域的 `dungeons` |
-| 商店（卖什么、卖多少钱） | `data/shops.json` 的 `shops`（一件货不写 `price` = 道具自己的定价），再到 `GameData._build_town()` 里给一个 NPC 写上它的 id |
+| 商店（卖什么、卖多少钱） | `data/shops.json` 的 `shops`（一件货不写 `price` = 道具自己的定价），再到 `data/towns.json` 里给一个 NPC 摆设写上它的 id |
 | 卖给商店得几成 / 一家商店记几条回购 / 金币的名字、颜色、上限 | `shops.json` 的 `sell_ratio` / `buyback_max` / `gold` |
 | 怪物掉金币 | `drops.json` 顶上的 `gold`（`chance` / `amount` / `per_level` / `elite` / `boss`）；一张掉落表可以用自己的 `gold` 覆盖其中几项，顶上不写 = 谁都不掉 |
 | 难度的金币倍率 | `world.json` 里那一档难度的 `gold`（不写 1） |
 | 开局带多少钱 | `items.json` 的 `starter.gold`（不写 0） |
-| 区域 | `world.json` 的 `regions`，再到 `GameData._build_town()` 给它一扇门 |
-| 城镇街区 | `GameData._build_town()` |
-| 城镇小地图上的连线 / 门 / 商店的记号 | 不用单独配：连线跟着 `PlaceDef.exits`（两边都有的才连，`PlaceMap.can_walk`），门 = `PlaceDef.portals`，商店 = 开店的 NPC 摆设里的 `shop` |
+| 区域 | `world.json` 的 `regions`，再到 `towns.json` 的某个街区里给它一扇门（`portals`） |
+| 城镇 | `data/towns.json` 的 `towns`：一个城镇一份（`id` / `name` / `start` 开局的街区，不写 = 第一个 / `palette` 配色，可以只写一部分）。排最前面的那个是开局和回城的城镇 |
+| 城镇的街区 | 那个城镇的 `places`：`id` / `name` / `cell`（在地图上的格子，不写 `[0, 0]`）/ `depth`（地面的纵深，不写 256）/ `spawn`（开局站在哪儿，不写 `[640, 548]`）。一块场地正好一屏宽，宽度不用写 |
+| 街区的出口 | 那个街区的 `exits`：方向 `left` / `right` / `up` / `down`（不写样式时左右是开放的边缘、上下是门洞），或者 `{"dir": "up", "style": "open"}`。**两边的街区都要写**：只有一边有的读配置时报错（人物走得过去、走不回来）；出口那一边没有街区、从开局的街区走不到的街区也报错 |
+| 通向区域的门 | 那个街区的 `portals`：区域的 id 的列表，按从左到右的顺序写（有几扇就在后墙脚下均匀排开，不用写位置） |
+| 街区里的大方块 / 摆设 | 那个街区的 `blocks`（`rect` `[x, y, 宽, 纵深]` / `height` / `top` / `front`，四项都要写）/ `props`（`kind` + `at` 必写，`w` / `d` / `h`、颜色、`label` / `shop` 按种类可选，键见 `Prop.make`）。坐标是场地局部坐标（一屏 1280 x 720，地面前沿在 y = 592），颜色写 `#rrggbb` |
+| 城镇小地图上的连线 / 门 / 商店的记号 | 不用单独配：连线跟着 `PlaceDef.exits`（两边都有的才连，`MapDef.can_walk`），门 = `PlaceDef.portals`，商店 = 开店的 NPC 摆设里的 `shop` |
 | 存档里多存一样东西 | 这样东西所在的那个类（`Inventory` / `SkillBook` / `Player` / `Game`）加进它的 `to_save()` / `apply_save()`，再在 `SaveDB.sanitize` 里加校验。存档不是配置：格式写在 `save_db.gd` 的文件头，改结构就把 `SaveDB.VERSION` 加一 |
 | 存档放在哪 | `SaveDB.dir` / `SaveDB.slot`（代码里的，默认 `user://saves` 的 1 号角色栏）。测试和截图脚本把它换成自己的目录，不动玩家真正的存档 |
 | 界面文字的翻译 | `data/i18n/ui.csv`：代码里写 `I18n.t("英文原文")`，表里给这句一行翻译 |
@@ -304,7 +309,7 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **持续区域别用 `z_index = -1` 压到实体下面**：`Room` 里 `Arena` 排在 `World` 前面，`-1` 把它压到了场地后面，画面上根本看不见（调试绘制里椭圆是对的，所以一时看不出来）。要"地面上面、实体下面"就把它挂在 `Arena` 下面。`Hazard` 自己不按纵深排序，离地高度也不会自动上移画面：在空中放出来的飞行物要自己把画面往上挪 `height`。
 - **持续区域到时间的最后那一帧别再结算**：`_left` 每帧减 `delta`，3 秒 / 0.5 秒的节拍正好在第 180 帧又轮到一下。减完之后先判"剩下的不足半帧就收"，再判节拍，不然多打一下。
 - **怪物的 `_refresh_stats` 会重跑**（减益上了 / 掉了的时候），直接赋给它的 `evasion` / `accuracy` / `crit_rate` 会被盖回表里的值：测试里"必 Miss"的怪别同时挨带减益的打（Miss 的一下不上减益，单测 Miss 没事）。
-- **新规则写完做一遍变异检查**：逐个把关键规则改坏一处（默认值、分支条件、少调一个函数……），跑全套看有没有红，再按字节还原（改之前留副本、还原后比对内容）。任务 22 的 20 处变异里有一处没红——考分格的测试摆的是矮史莱姆——补强之后 20 / 20 都红。任务 24 的 42 处里有 3 处没红，补完之后 41 处红：一处是测试没补到（重打时清掉各房间的怪物值，补了一项）；一处是**规则写多了**——"放不放得下"的校验逐个深度段查，而测试只考得出最靠前的一段（后面的段只是多出几种候选），把规则简化到测试考得到的程度、再补一种配置；最后一处是无头测试考不到的（调试绘制 F1，只靠截图）。任务 43 的 24 处里有 3 处没红，都是测试摆得不够刁：考"格是放出判定区那一刻的"时，目标在判定区放出来的那一帧就已经挨了打（人物是那之后才挪的，等于没考到）；考"冻住的包围盒存成朝右的样子"时用的怪（史莱姆）左右对称、镜像了也看不出来，人物又只朝右出招过；考"出招完了包围盒跟着画面走"时，站立的动画恰好停在和出招前同一帧的形状上（4 帧里 2 帧一样）。补强之后 24 / 24 都红。测试全绿不等于考到了。任务 26 做了三轮：第一轮 39 处里 5 处没红——"不因最深的分支不在 Boss 房旁边作废整个开局"（量过没用，删了）、"够得着的距离按 3 算"（拆成两条上限、加了单元检查）、"退回来不重算状态"（状态改成按层传的参数）、"障碍压进堆里 40 px"（测试辅助函数拿世界坐标的占地区域去比房间内坐标的堆，断言是空的；修了，并加了一条写死数字的断言）、搜索里的剪枝（只省时间，认下来）；第二轮 61 处里 8 处没红——并列也不要（补"并列的地城很常见"）、不查挨着已有房间（规则写多了，删）、预算和"Boss 房的位置周围有没有空单元"（只省时间，认下来）、位置 / 起点房 / 摆法总挑第一个（补"200 个种子 60 多种布局"；摆法的随机认下来）；最后 61 处里 57 处红，没红的 4 处都是认下来的（剪枝、空单元、预算：只省时间；摆法的随机）。 任务 27 的 59 处里 52 处红（M59 只靠日志里的 `SCRIPT ERROR` 算红：bool 函数出了错返回的还是 false，检查本身照常过），没红的 7 处都认下来了：4 处只影响画面（当前街区的金色、连线的粗细、记号、悬停的白边：无头考不到，只靠截图 2b / 49）、1 处是防御性的守卫（`PlaceMap.can_walk` 不看那边有没有街区：配置对的时候那边一定有街区，考它要一份会往日志里打警告的坏配置）、1 处是等价变异（进地牢时不显式把小地图和旧城镇断开：旧城镇已经释放，`== null` 是真的）、1 处是外观常数（面板下面至少留 2 行还是 3 行）。
+- **新规则写完做一遍变异检查**：逐个把关键规则改坏一处（默认值、分支条件、少调一个函数……），跑全套看有没有红，再按字节还原（改之前留副本、还原后比对内容）。任务 22 的 20 处变异里有一处没红——考分格的测试摆的是矮史莱姆——补强之后 20 / 20 都红。任务 24 的 42 处里有 3 处没红，补完之后 41 处红：一处是测试没补到（重打时清掉各房间的怪物值，补了一项）；一处是**规则写多了**——"放不放得下"的校验逐个深度段查，而测试只考得出最靠前的一段（后面的段只是多出几种候选），把规则简化到测试考得到的程度、再补一种配置；最后一处是无头测试考不到的（调试绘制 F1，只靠截图）。任务 43 的 24 处里有 3 处没红，都是测试摆得不够刁：考"格是放出判定区那一刻的"时，目标在判定区放出来的那一帧就已经挨了打（人物是那之后才挪的，等于没考到）；考"冻住的包围盒存成朝右的样子"时用的怪（史莱姆）左右对称、镜像了也看不出来，人物又只朝右出招过；考"出招完了包围盒跟着画面走"时，站立的动画恰好停在和出招前同一帧的形状上（4 帧里 2 帧一样）。补强之后 24 / 24 都红。测试全绿不等于考到了。任务 26 做了三轮：第一轮 39 处里 5 处没红——"不因最深的分支不在 Boss 房旁边作废整个开局"（量过没用，删了）、"够得着的距离按 3 算"（拆成两条上限、加了单元检查）、"退回来不重算状态"（状态改成按层传的参数）、"障碍压进堆里 40 px"（测试辅助函数拿世界坐标的占地区域去比房间内坐标的堆，断言是空的；修了，并加了一条写死数字的断言）、搜索里的剪枝（只省时间，认下来）；第二轮 61 处里 8 处没红——并列也不要（补"并列的地城很常见"）、不查挨着已有房间（规则写多了，删）、预算和"Boss 房的位置周围有没有空单元"（只省时间，认下来）、位置 / 起点房 / 摆法总挑第一个（补"200 个种子 60 多种布局"；摆法的随机认下来）；最后 61 处里 57 处红，没红的 4 处都是认下来的（剪枝、空单元、预算：只省时间；摆法的随机）。 任务 27 的 59 处里 52 处红（M59 只靠日志里的 `SCRIPT ERROR` 算红：bool 函数出了错返回的还是 false，检查本身照常过），没红的 7 处都认下来了：4 处只影响画面（当前街区的金色、连线的粗细、记号、悬停的白边：无头考不到，只靠截图 2b / 49）、1 处是防御性的守卫（`PlaceMap.can_walk` 不看那边有没有街区：配置对的时候那边一定有街区，考它要一份会往日志里打警告的坏配置）、1 处是等价变异（进地牢时不显式把小地图和旧城镇断开：旧城镇已经释放，`== null` 是真的）、1 处是外观常数（面板下面至少留 2 行还是 3 行）。 任务 28 的 126 处里 125 处红，没红的 1 处是等价变异（`_is_number` 里"布尔不算数"那一半条件：GDScript 的 bool 本来就不是 int / float，和别的 DB 的同一个写法，留着）。过程里补了两轮：规划变异的时候发现配色写错颜色 / 不认识的键、纵深过大、不是默认值的落点、上下方向写成开放的边缘这四种写错没考到，补进测试——配色那条当场抓到一个真 bug（不认识的键报了错还是收进了 `palette`）；第二轮里"`towns()` 不自己读配置"是绿的，查出来是新写的断言空的（见下面"查询函数给的是 DB 自己的那份列表"），把个数先记成 int 之后红。
 - **放出去的东西不能比放出它的实体活得久**：`Hitbox.attacker` 是实体本身，怪物被释放之后它的区域 / 飞行物再去结算就是"拿着已经释放的对象"（任务 23 补的 `Entity._exit_tree` → `Hazard.vanish`）。怪物死后尸体淡出 1.3 秒才释放，比它短的招看不出来。
 - **`Resource.duplicate()` 不保证把 `segments` 里的那几段也换成新的**：复制一招要用 `AttackDef.copy_all()`（后面几段一个个复制）。怪物生成时每一招都走它，改一只怪的伤害才不碰怪物表。
 - **怪物的普攻和技能共用 `_parse_move`，技能的字段在 `_parse_skills` 里已经查过一遍**：再调 `_parse_move` 要传 `checked = true`，不然同一个不认识的字段报两遍。
@@ -369,13 +374,24 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 - **`is_equal_approx(a, b)` 只比 float**：`Vector2` / `Rect2` 用 `a.is_equal_approx(b)`。
 - **用脚本替换多行代码时，模式串的第一行少一个 Tab 也会"正好出现一次"**：它是从第二个 Tab 起匹配上的，替换回去那一行多一层缩进（这次是 `retranslate()` 里的一行，`hud.gd` 解析失败，全套测试成片地红）。替换完先对改过的脚本 `--check-only` 再跑测试，别拿一次全套去发现缩进；模式串每一行的 Tab 数照 `cat -A`（`^I`）数。
 - **城镇布局上的相邻是纯几何的**：`DungeonLayout.from_cells` 的 `neighbors` / `doors_from` 只看格子，和能不能走过去无关（那要看两边的 `PlaceDef.exits`，`PlaceMap.can_walk`）。`_check_exits` 只在"那边没有街区"时警告，一边有出口另一边没有的不报。测试用的城镇里每对相邻的街区都通，要考"走不过去"得另摆一张地图（`PlaceMap.build(def, cell)` 原地重建）。
-- **`PlaceMap.build()` 原地重建之后旧场地的节点就释放了**：测试里先存下来的 `Place` 不能再用（`square.def` 是访问已经释放的对象），要定义就用 `GameData.town().place_at(...)`。`build()` 的最后发 `place_changed`，HUD 里跟着它换的东西（小地图面板的标题）这时才会更新。
+- **`PlaceMap.build()` 原地重建之后旧场地的节点就释放了**：测试里先存下来的 `Place` 不能再用（`square.def` 是访问已经释放的对象），要定义就用 `TownDB.start_town().place_at(...)`。`build()` 的最后发 `place_changed`，HUD 里跟着它换的东西（小地图面板的标题）这时才会更新。
 - **城镇的截图 / 测试要先把鼠标挪开**：城镇小地图每帧轮询鼠标，停在面板上就描写着悬停的街区。截图脚本在 1~7、48~53 之前 `Input.warp_mouse` 到地面上，拍 2b 再挪到方块上；测试里先 `_mouse_move(Vector2(-200, -200))`。
 - **被调函数里出了运行时的脚本错误，调用它的测试不停：拿到的是返回类型的默认值**（`-> bool` 是 false、`-> int` 是 0、`Variant` 是 null；探针量过）。所以 `_check(not can_walk(...))` 这种断言在规则坏到报错时反而过，只有日志里的 `SCRIPT ERROR` 看得出来——全套的"日志必须干净"和变异检查的"出现 SCRIPT ERROR 算红"就是为这个。出错的是测试函数自己的语句时才会就地中断（见上面那几条）。
 - **已经释放的对象 `== null` 是真的**（4.7.2 上探针量过）："进地牢时不把小地图和旧城镇断开"这种变异考不出来（旧城镇已经释放，`map != null` 照样是假）。`HUD._town_map.map = null` 留着是为了状态明确（和 `dungeon = place as Dungeon` 一样），不是一条考得到的规则。
 - **量面板的高度要看默认字体的行高**：fallback 字体 13 / 14 / 18 号字的行高是 18 / 20 / 26 px（`font.get_height(size)`），上下留白 `UiKit.PANEL_TOP` 10 / `PANEL_BOTTOM` 12，容器里每行隔 3。第一版小地图的方块 44 px，面板底边在 304，压到了物品栏窗口（顶在 294）；方块收到 36 才到 280。新加面板先拿探针量 `get_global_rect()`。
+- **不带括号的多行条件要套括号**：GDScript 只在括号 / 方括号 / 反斜杠里续行，`if a or b` 换一行再写 `or c`、`var ok := a` 换一行再写 `and b` 都是解析错误（`Expected ":" after "if" condition` / `Expected statement, found "Indent"`）。套上括号以后 `:=` 推不出类型（`Cannot infer the type`），要写明 `var ok: bool = (…)`。
+- **把 `for … in …:` 那一行换成别的语句时，循环体那一行要一起带走**：任务 28 把多语言测试里的 `for text in [...]:` 换成了 `texts.append(...)`，下一行 `texts.append(text)` 留成了多一层缩进的孤行，`run_tests.gd` 解析失败、进程不退出。
+- **直接调 `TownDB._parse()` 之后要 `TownDB._loaded = true`**（别的 DB 一样），不然第一次查询会把真正的配置重新读进来。探针里忘了这一行：取出来是 null、脚本错误、`quit()` 执行不到，进程挂到被 `timeout` 杀掉。
+- **测试里的坏配置自己得先是对的**：想让一份 fixture"合格"，它的街区之间要有对着的出口、每一块都要走得到，不然会多出"出口那一边没有街区""走不到"的错。期望的条数和实际不一样时把列表打印出来逐条看：任务 28 多出来的三条都是 fixture 自己的问题，少一条的那一处（配色里不认识的键报了错还是收了进去）才是真 bug。校验的测试照 `_town_errors` + `_missing(errors, [每句话的片段])` + `e.size()` 的写法：报了几条、每一条都在。
+- **"不认识的键报错了"不等于"没收它"**：`_check_keys` 只负责报，自己遍历的时候要跳过不认识的键。每一条"写坏了就丢 / 不收"的规则都要配一条"结果里确实没有它"的断言。
+- **读配置的时候最容易漏"算出来了没存回去"**：格子校验、查重都做了，就是忘了 `p.cell = cell`，五个街区全叠在 (0, 0)，每个出口都报"没有相邻的街区"、后面的测试成片地红。`_test_town_config` 的 `_town_mismatch` 把 `towns.json` 原样读一遍、逐字段和读出来的 Def 比（不写死内容，文件改了照样成立），这一类漏掉的字段都过不了它。
+- **`TownDB` 重读之后旧的 `MapDef` / `PlaceDef` 对象就是旧的了**（和 `SkillDB` 一样）：测试里重读之后要重新取。
+- **并行跑多份拷贝的测试要各给自己的 `user://`**（给每个进程设 `XDG_DATA_HOME`，指到不同的目录）：不然它们共用同一个测试存档目录，互相踩，没改过的干净拷贝都会红。变异检查分 6 片并行时踩过。
+- **变异检查开跑之前先把每条原文对一遍**（原文在文件里要正好出现一次）：任务 28 的 108 条里有 7 条缩进差一层。
+- **查询函数给的是 DB 自己的那份列表**（`TownDB.towns()`、`WorldDB.areas()` …都是 `return _xxx`）：测试里先存下来的那一份，在别处 `_reset()` 之后跟着被清空。我写"`TownDB.towns().size() == towns.size()`"考懒加载，两边是同一份（已经空了的）列表，`0 == 0` 恒真，变异是绿的。个数要先记成一个 int。
+- **看变异结果时别用会同时匹配新旧日志的通配符**（`mut_s*.log` 同时匹配 `mut_s1.log` 和早就作废的 `mut_stdout_s1.log`）：我把第一轮作废的那一份里的"灰"当成了这一轮的，白查了一阵。每轮的日志放不同的目录。
 
 ## 工作流
 
-- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~43 的文件：1~27 和 43 有完整记录，28~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
+- 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~43 的文件：1~28 和 43 有完整记录，29~42 是从各任务末尾的"后续可做"整理出来的待开始任务，每份只有任务原文；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。

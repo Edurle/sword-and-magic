@@ -1,0 +1,90 @@
+{
+	"towns": [
+		{
+			"id": "elmsford",
+			"name": "Elmsford",
+			"start": "market_square",
+			"palette": {
+				"ground_a": "#7a776f", "ground_b": "#716e66",
+				"sky_top": "#4f8fd0", "sky_horizon": "#f1dcb8",
+				"hills_far": "#a9b8a8", "hills_near": "#7c9478"
+			},
+			"places": [
+				{
+					"id": "market_square", "name": "Market Square", "cell": [0, 0], "depth": 256, "spawn": [640, 548],
+					"exits": ["left", "right", "up", "down"],
+					"blocks": [
+						{ "rect": [592, 440, 96, 56], "height": 34, "top": "#5fa8d0", "front": "#7d8598" }
+					],
+					"props": [
+						{ "kind": "stall", "at": [500, 376], "w": 80, "d": 40, "roof": "#c9a24a" },
+						{ "kind": "stall", "at": [780, 376], "w": 80, "d": 40, "roof": "#4a8fc9" },
+						{ "kind": "tree", "at": [250, 470] },
+						{ "kind": "tree", "at": [1030, 470] },
+						{ "kind": "lamp", "at": [400, 440] },
+						{ "kind": "lamp", "at": [880, 440] },
+						{ "kind": "npc", "at": [760, 560], "label": "Guard", "tint": "#55607a" }
+					]
+				},
+				{
+					"id": "west_lane", "name": "West Lane", "cell": [-1, 0], "depth": 192,
+					"exits": ["right"],
+					"portals": ["grand_woods"],
+					"blocks": [
+						{ "rect": [296, 476, 48, 24], "height": 22, "top": "#4a4f60", "front": "#2c2f3a" }
+					],
+					"props": [
+						{ "kind": "house", "at": [110, 520], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#8a3b32" },
+						{ "kind": "npc", "at": [250, 490], "label": "Blacksmith", "tint": "#a4453c", "shop": "forge" },
+						{ "kind": "barrel", "at": [430, 452] },
+						{ "kind": "barrel", "at": [456, 438] },
+						{ "kind": "lamp", "at": [880, 450] },
+						{ "kind": "tree", "at": [1080, 560] }
+					]
+				},
+				{
+					"id": "east_gate", "name": "East Gate", "cell": [1, 0], "depth": 256,
+					"exits": ["left"],
+					"portals": ["sky_tower"],
+					"props": [
+						{ "kind": "house", "at": [1170, 520], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#3f5a86" },
+						{ "kind": "pillar", "at": [300, 470], "h": 108 },
+						{ "kind": "lamp", "at": [520, 440] },
+						{ "kind": "lamp", "at": [760, 440] },
+						{ "kind": "npc", "at": [860, 490], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "barrel", "at": [1000, 440] },
+						{ "kind": "barrel", "at": [1026, 426] }
+					]
+				},
+				{
+					"id": "north_quarter", "name": "North Quarter", "cell": [0, -1], "depth": 320,
+					"exits": ["down"],
+					"portals": ["black_marsh"],
+					"props": [
+						{ "kind": "house", "at": [100, 420], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#3f5a86" },
+						{ "kind": "house", "at": [1180, 420], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#8a3b32" },
+						{ "kind": "tree", "at": [330, 520] },
+						{ "kind": "tree", "at": [950, 520] },
+						{ "kind": "lamp", "at": [480, 450], "glow": "#b48cff" },
+						{ "kind": "lamp", "at": [800, 450], "glow": "#b48cff" },
+						{ "kind": "npc", "at": [740, 400], "label": "Guard", "tint": "#55607a" }
+					]
+				},
+				{
+					"id": "south_street", "name": "South Street", "cell": [0, 1], "depth": 224,
+					"exits": ["up"],
+					"props": [
+						{ "kind": "stall", "at": [500, 410], "w": 80, "d": 40, "roof": "#c9a24a" },
+						{ "kind": "stall", "at": [780, 410], "w": 80, "d": 40, "roof": "#4a8fc9" },
+						{ "kind": "npc", "at": [880, 500], "label": "Merchant", "tint": "#3c6aa4", "shop": "general_store" },
+						{ "kind": "barrel", "at": [380, 470] },
+						{ "kind": "barrel", "at": [406, 456] },
+						{ "kind": "tree", "at": [200, 520] },
+						{ "kind": "tree", "at": [1080, 520] },
+						{ "kind": "lamp", "at": [640, 560] }
+					]
+				}
+			]
+		}
+	]
+}

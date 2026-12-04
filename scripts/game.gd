@@ -94,7 +94,7 @@ func _ready() -> void:
 	_build_fade()
 	_load_progress()
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
-	var def := GameData.town()
+	var def := TownDB.start_town()
 	_swap(_make_map(def, def.layout.start_cell), _town_spawn)
 	_fade_to(0.0, I18n.t(def.display_name), I18n.t("TOWN"))
 
@@ -134,7 +134,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 回到城镇。从地牢回来时站在城镇里通往最近一次进的区域的那扇门前(那扇门所在的街区);
 ## 没有当前区域(刚开局)时站在城镇开局的街区。
 func enter_town() -> void:
-	var def := GameData.town()
+	var def := TownDB.start_town()
 	_go(_make_map.bind(def, _town_arrival_cell(def)), _town_spawn, I18n.t(def.display_name), I18n.t("TOWN"))
 
 ## 开始一个地牢。layout = null 时按地牢的定义随机生成布局; difficulty = null 时不按难度加强怪物

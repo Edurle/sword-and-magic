@@ -13,10 +13,10 @@ extends RefCounted
 ##       {"id": "general_store", "name": "General Store", "goods": [{"id": "potion_hp_small"}, {"id": "iron_sword", "price": 100}]}
 ##     goods 里一件货: id 是道具的 id(items.json); price 可选, 这家商店卖它的价钱, 不写 = 道具自己的定价。
 ##     货里只存道具的 id(要用的时候再问 ItemDB, 见 Shop.item): 道具表重新读过以后这里不会指着旧的对象
-##   哪个 NPC 开哪家商店写在城镇的摆设里(GameData._build_town: {"kind": "npc", ..., "shop": 商店的 id})
+##   哪个 NPC 开哪家商店写在城镇的配置里(摆设的 shop: {"kind": "npc", ..., "shop": 商店的 id}, 见 TownDB)
 ##
 ## 定价为 0 的道具商店不收(卖不了, 也进不了回购), 对应 DNF 里"没有商店出售价格"的东西。
-## 想加一家商店: 往 shops 里加一份, 再在 _build_town() 里给一个 NPC 写上它的 id。
+## 想加一家商店: 往 shops 里加一份, 再在城镇的配置里(data/towns.json)给一个 NPC 写上它的 id。
 ## name 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 

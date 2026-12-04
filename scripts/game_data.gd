@@ -1,16 +1,16 @@
 class_name GameData
 extends RefCounted
-## 游戏数据: 城镇的街区 / 摆设 / 门, 以及区域、地牢、难度的数据类。只放数据, 不依赖场景节点。
+## 游戏数据: 城镇(街区 / 出口 / 门)、区域、地牢、难度的数据类。只放数据, 不依赖场景节点, 自己不读配置。
 ##
 ##   城镇(PlaceMap) --(后墙脚下的门)--> 世界地图(WorldMapUI) --(选地牢和难度)--> 地牢(Dungeon)
 ##
 ## 城镇是一张地图(MapDef): 若干块连通的场地(PlaceDef), 按格子坐标排在世界里, 每块正好一屏。
 ## 走到一块场地的边缘就换到相邻的一块; 后墙脚下立着门(PortalDef), 走进去打开世界地图, 选中它通向的区域。
-## 区域(AreaDef) / 地牢(DungeonDef) / 难度(DifficultyDef)的数据在 data/world.json 里, 由 WorldDB 读进来:
-## 想加一个地牢, 改配置文件; 想加一个区域, 配置文件里加一份, 再在 _build_town() 里给它一扇门;
-## 想给城镇加一个街区, 改 _build_town()。
+## 城镇的数据在 data/towns.json 里, 由 TownDB 读进来: 想加一个街区、挪一个摆设、给区域立一扇门, 改配置文件。
+## 区域(AreaDef) / 地牢(DungeonDef) / 难度(DifficultyDef)的数据在 data/world.json 里, 由 WorldDB 读进来。
+## 测试 / 固定关卡也可以自己用这些类拼一张地图(PlaceMap.build 收 MapDef)。
 ## 这里的名字 / 说明都写英文(英文原文就是翻译键, 别的语言写在 data/i18n/world.csv, 见 I18n): display_name / blurb / desc /
-## subtitle / tag / 门牌的 title / NPC 的 label 是原文, 显示的时候界面才翻译; describe() 系列是拼好的显示文字, 已经翻译过。
+## NPC 的 label 是原文, 显示的时候界面才翻译; describe() 系列是拼好的显示文字, 已经翻译过。
 ## 地牢刷什么怪也写在地牢的配置里(monsters / elites / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id,
 ## 每一条还可以写从多深起出(from)、抽签的权重(weight)和一个房间里最多几只(max); 精英房固定几只精英(elite_count)。
 ## 房间里具体怎么刷见 DungeonDef.roll_room / roll_elites / roll_boss_room: 小怪刷几只按怪物值算, 不是每种怪各配一个数量
@@ -227,12 +227,17 @@ class ExitDef:
 
 ## 一块场地: 一屏。城镇的一个街区。由 Place 按它生成。
 class PlaceDef:
+	## 不写 depth 时地面的纵深
+	const DEFAULT_DEPTH := 256.0
+	## 不写 spawn 时人物站的位置(场地局部坐标)
+	const DEFAULT_SPAWN := Vector2(640.0, 548.0)
+
 	var id := ""
 	var display_name := ""
 	## 在地图上的格子
 	var cell := Vector2i.ZERO
 	## 地面的纵深: 场地的大小各不相同(宽度都是一屏)
-	var depth := 256.0
+	var depth := DEFAULT_DEPTH
 	## 大方块(石台, 水池 ...), 每个是一份字典:
 	##   {rect: 占地区域(局部坐标, 左上角 + 宽 x 纵深), height: 视觉高度, top: 顶面颜色, front: 正面颜色}
 	var blocks: Array[Dictionary] = []
@@ -243,7 +248,7 @@ class PlaceDef:
 	## 边缘上的出口, 通向相邻的场地
 	var exits: Array[ExitDef] = []
 	## 开局 / 没有指定落点时, 玩家站在哪里
-	var spawn := Vector2(640.0, 548.0)
+	var spawn := DEFAULT_SPAWN
 
 	func _init(p_id: String, p_name: String, p_cell := Vector2i.ZERO, p_depth := 256.0) -> void:
 		id = p_id
@@ -273,22 +278,16 @@ class PlaceDef:
 class MapDef:
 	var id := ""
 	var display_name := ""
-	## HUD 上名字下面的一行说明
-	var subtitle := ""
-	## 过渡画面上名字下面的一行说明
-	var tag := ""
-	## 这张地图的配色, 键见 Place._apply_palette
+	## 这张地图的配色, 键见 Place.PALETTE_KEYS
 	var palette: Dictionary = {}
 	var places: Array[PlaceDef] = []
 	## 场地的格子和它们之间的相邻关系; start_cell = 开局所在的场地
 	var layout: DungeonLayout = null
 	var start_cell := Vector2i.ZERO
 
-	func _init(p_id: String, p_name: String, p_subtitle: String, p_tag: String) -> void:
+	func _init(p_id: String, p_name: String) -> void:
 		id = p_id
 		display_name = p_name
-		subtitle = p_subtitle
-		tag = p_tag
 
 	## 定下这张地图有哪些场地和开局所在的格子。格子之间的相邻关系由格子坐标算出来。
 	func set_places(p_places: Array[PlaceDef], p_start: Vector2i) -> void:
@@ -304,6 +303,13 @@ class MapDef:
 			if p.cell == c:
 				return p
 		return null
+
+	## 从 c 这块场地朝 dir 走, 走不走得到相邻的场地: 那边得有场地, 而且**两边**的场地上都有这个方向的出口
+	## (只有一边有的走不过去 / 走不回来)。小地图按它连线(PlaceMap.can_walk), 读城镇配置时也按它检查
+	func can_walk(c: Vector2i, dir: int) -> bool:
+		var p := place_at(c)
+		var n := place_at(DungeonLayout.step(c, dir))
+		return p != null and n != null and p.has_exit(dir) and n.has_exit(DungeonLayout.opposite(dir))
 
 	## 有通向 target_id(区域的 id)的那扇门的场地, 没有返回 null
 	func place_of_portal(target_id: String) -> PlaceDef:
@@ -348,107 +354,3 @@ class PortalDef:
 	func _init(p_slot: int, p_target_id: String) -> void:
 		slot = p_slot
 		target_id = p_target_id
-
-# ---------------------------------------------------------------- 城镇
-static var _town: MapDef = null
-
-## 城镇: 安全区, 由几个街区组成, 街区之间走到屏幕边上就换过去。
-## 三个区域的拱门分别在西巷 / 东门 / 北区, 走进去打开世界地图并选中那个区域; 从地牢回城时玩家就站在那个街区。
-## 开店的 NPC(摆设里写了 shop 的, 见 ShopDB): 西巷的铁匠开铁匠铺, 南街的商人开杂货铺; 走到店员旁边按 X 打开商店
-static func town() -> MapDef:
-	if _town == null:
-		_town = _build_town()
-	return _town
-
-static func _build_town() -> MapDef:
-	var def := MapDef.new("town", "Elmsford", "TOWN  ·  A quiet market town. No monsters here.", "TOWN")
-	def.palette = {
-		"ground_a": Color("7a776f"), "ground_b": Color("716e66"),
-		"sky_top": Color("4f8fd0"), "sky_horizon": Color("f1dcb8"),
-		"hills_far": Color("a9b8a8"), "hills_near": Color("7c9478"),
-	}
-	var all := WorldDB.areas()
-
-	# 广场(开局): 四个方向都能走。左右是开放的街道, 北门是拱门, 南边下台阶。两头不摆挡路的东西, 留给换街区时的落点
-	var square := PlaceDef.new("market_square", "Market Square")
-	square.blocks = [
-		# 广场中央的水池
-		{"rect": Rect2(592, 440, 96, 56), "height": 34.0, "top": Color("5fa8d0"), "front": Color("7d8598")},
-	]
-	square.props = [
-		{"kind": "stall", "at": Vector2(500, 376), "w": 80.0, "d": 40.0, "roof": Color("c9a24a")},
-		{"kind": "stall", "at": Vector2(780, 376), "w": 80.0, "d": 40.0, "roof": Color("4a8fc9")},
-		{"kind": "tree", "at": Vector2(250, 470)},
-		{"kind": "tree", "at": Vector2(1030, 470)},
-		{"kind": "lamp", "at": Vector2(400, 440)},
-		{"kind": "lamp", "at": Vector2(880, 440)},
-		{"kind": "npc", "at": Vector2(760, 560), "label": "Guard", "tint": Color("55607a")},
-	]
-	square.exits = [
-		ExitDef.new(DungeonLayout.Dir.LEFT), ExitDef.new(DungeonLayout.Dir.RIGHT),
-		ExitDef.new(DungeonLayout.Dir.UP), ExitDef.new(DungeonLayout.Dir.DOWN),
-	]
-	square.spawn = Vector2(640.0, 548.0)
-
-	# 西巷: 比较窄(纵深 192), 铁匠铺在这里, 通往 Grand Woods 的拱门在后墙正中
-	var west := PlaceDef.new("west_lane", "West Lane", Vector2i(-1, 0), 192.0)
-	west.portals = [PortalDef.new(0, all[0].id)]
-	west.exits = [ExitDef.new(DungeonLayout.Dir.RIGHT)]
-	west.blocks = [
-		# 铁匠的铁砧
-		{"rect": Rect2(296, 476, 48, 24), "height": 22.0, "top": Color("4a4f60"), "front": Color("2c2f3a")},
-	]
-	west.props = [
-		{"kind": "house", "at": Vector2(110, 520), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("b5a48a"), "roof": Color("8a3b32")},
-		{"kind": "npc", "at": Vector2(250, 490), "label": "Blacksmith", "tint": Color("a4453c"), "shop": "forge"},
-		{"kind": "barrel", "at": Vector2(430, 452)},
-		{"kind": "barrel", "at": Vector2(456, 438)},
-		{"kind": "lamp", "at": Vector2(880, 450)},
-		{"kind": "tree", "at": Vector2(1080, 560)},
-	]
-
-	# 东门: 通往 Sky Tower 的拱门在后墙正中
-	var east := PlaceDef.new("east_gate", "East Gate", Vector2i(1, 0))
-	east.portals = [PortalDef.new(0, all[1].id)]
-	east.exits = [ExitDef.new(DungeonLayout.Dir.LEFT)]
-	east.props = [
-		{"kind": "house", "at": Vector2(1170, 520), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("a89a88"), "roof": Color("3f5a86")},
-		{"kind": "pillar", "at": Vector2(300, 470), "h": 108.0},
-		{"kind": "lamp", "at": Vector2(520, 440)},
-		{"kind": "lamp", "at": Vector2(760, 440)},
-		{"kind": "npc", "at": Vector2(860, 490), "label": "Guard", "tint": Color("55607a")},
-		{"kind": "barrel", "at": Vector2(1000, 440)},
-		{"kind": "barrel", "at": Vector2(1026, 426)},
-	]
-
-	# 北区: 最大的一块(纵深 320), 通往 Black Marsh 的拱门在后墙正中, 南边下台阶回广场。两头是房子
-	var north := PlaceDef.new("north_quarter", "North Quarter", Vector2i(0, -1), 320.0)
-	north.portals = [PortalDef.new(0, all[2].id)]
-	north.exits = [ExitDef.new(DungeonLayout.Dir.DOWN)]
-	north.props = [
-		{"kind": "house", "at": Vector2(100, 420), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("b5a48a"), "roof": Color("3f5a86")},
-		{"kind": "house", "at": Vector2(1180, 420), "w": 152.0, "d": 56.0, "h": 150.0, "wall": Color("a89a88"), "roof": Color("8a3b32")},
-		{"kind": "tree", "at": Vector2(330, 520)},
-		{"kind": "tree", "at": Vector2(950, 520)},
-		{"kind": "lamp", "at": Vector2(480, 450), "glow": Color("b48cff")},
-		{"kind": "lamp", "at": Vector2(800, 450), "glow": Color("b48cff")},
-		{"kind": "npc", "at": Vector2(740, 400), "label": "Guard", "tint": Color("55607a")},
-	]
-
-	# 南街: 比较浅(纵深 224), 市集的摊位在这里, 北门是回广场的拱门
-	var south := PlaceDef.new("south_street", "South Street", Vector2i(0, 1), 224.0)
-	south.exits = [ExitDef.new(DungeonLayout.Dir.UP)]
-	south.props = [
-		{"kind": "stall", "at": Vector2(500, 410), "w": 80.0, "d": 40.0, "roof": Color("c9a24a")},
-		{"kind": "stall", "at": Vector2(780, 410), "w": 80.0, "d": 40.0, "roof": Color("4a8fc9")},
-		{"kind": "npc", "at": Vector2(880, 500), "label": "Merchant", "tint": Color("3c6aa4"), "shop": "general_store"},
-		{"kind": "barrel", "at": Vector2(380, 470)},
-		{"kind": "barrel", "at": Vector2(406, 456)},
-		{"kind": "tree", "at": Vector2(200, 520)},
-		{"kind": "tree", "at": Vector2(1080, 520)},
-		{"kind": "lamp", "at": Vector2(640, 560)},
-	]
-
-	var places: Array[PlaceDef] = [square, west, east, north, south]
-	def.set_places(places, square.cell)
-	return def

@@ -1,7 +1,7 @@
 class_name Place
 extends Node2D
 ## 一块场地: 一屏大小的安全区(地面 Arena + 世界 World), 没有怪物。城镇的一个街区。
-## 由 PlaceMap 按 GameData.PlaceDef 生成, 摆在地图的格子上。本节点的 position = 场地在屏幕上的左上角
+## 由 PlaceMap 按 GameData.PlaceDef 生成(配置里的写法见 TownDB), 摆在地图的格子上。本节点的 position = 场地在屏幕上的左上角
 ## (= cell * SIZE), World 的原点就是场地原点:
 ##   - 房子, 摊位, 树 ... 摆在 World 里, 挡路的那些同时也是地形
 ##   - 后墙脚下立着门(Portal), 走进去打开世界地图, 选中它通向的区域
@@ -21,6 +21,9 @@ const FRONT_Y := 592.0
 const EDGE_MARGIN := 24.0
 ## 从门洞进来时, 落点离门洞两端至少留这么多
 const DOOR_MARGIN := 12.0
+## 一张地图的配色(MapDef.palette)可以写的键, 值是颜色: 地面砖的两种颜色、天空、远山、地台前立面(见 _apply_palette)。
+## 没写的键用场地自己的默认颜色; 读配置时按它认键(TownDB)
+const PALETTE_KEYS := ["ground_a", "ground_b", "sky_top", "sky_horizon", "hills_far", "hills_near", "front_top", "front_bottom"]
 
 @onready var arena: Arena = $Arena
 @onready var world: Node2D = $World
@@ -80,7 +83,7 @@ func build(p_def: GameData.PlaceDef) -> void:
 		world.add_child(portal)
 		portals.append(portal)
 
-## 场地的配色: 地面砖的两种颜色, 天空和远山(键见 GameData 里的 palette)。
+## 场地的配色: 地面砖的两种颜色, 天空和远山(键见 PALETTE_KEYS)。没写的键保留场地原来的颜色。
 ## 地台前立面没有单独指定时, 用地面颜色加深。
 func _apply_palette(p: Dictionary) -> void:
 	arena.outdoor = true

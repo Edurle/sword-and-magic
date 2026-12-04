@@ -1,7 +1,7 @@
 class_name WorldDB
 extends RefCounted
 ## 世界地图配置(data/world.json)的读取、校验和查询: 难度、区域, 和每个区域里的地牢。
-## 只放数据, 不依赖场景节点。城镇的街区不在这里(见 GameData)。
+## 只放数据, 不依赖场景节点。城镇和它的街区不在这里(见 TownDB)。
 ##
 ## 配置文件的结构:
 ##   difficulties  难度, 从低到高, 每档:
@@ -42,7 +42,7 @@ extends RefCounted
 ##           更深的地方这些怪照样出, 所以只查最靠前的一段就够)
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
-## 想加一个区域: 往 regions 里加一份, 再在 GameData._build_town() 里给它一扇门。
+## 想加一个区域: 往 regions 里加一份, 再在城镇的配置里给它一扇门(data/towns.json 的 portals, 见 TownDB)。
 ## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。
 ## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。

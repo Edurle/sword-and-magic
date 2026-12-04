@@ -98,7 +98,7 @@ func _ready() -> void:
 	# 主体: 左边地图, 右边面板
 	_map = MapView.new()
 	_map.areas = WorldDB.areas()
-	_map.town_name = GameData.town().display_name
+	_map.town_name = TownDB.start_town().display_name
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 14)
 	box.add_child(body)

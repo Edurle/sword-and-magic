@@ -6,7 +6,7 @@ extends Obstacle
 ## 会挡路的摆设(房子, 摊位, 树干, 岩石 ...)同时也是一块地形: 脚底的占地区域不能穿过它, 登记方式和 Obstacle 一样;
 ## 路灯和 NPC 不挡路(人物之间本来就不卡位)。
 ## 开店的 NPC(写了 shop 的): 人物走到它旁边按 X 打开商店(见 Player.try_pick_up 和 Game.open_shop), 在旁边时头顶显示 X 键帽。
-## GameData 里用字典描述摆设, make() 负责翻译成节点:
+## 城镇配置(data/towns.json, 见 TownDB)里用字典描述摆设, 读进来之后 make() 把它翻译成节点。可以写的键见 KEYS, 例如:
 ##   {"kind": "tree", "at": Vector2(150, 440)}                 at = 树干根部
 ##   {"kind": "house", "at": Vector2(164, 392), "w": 152, "d": 56, "h": 150,
 ##    "wall": Color(...), "roof": Color(...)}                   房子 / 摊位: at = 前沿底边的中点, 往后(y 减小)延伸 d
@@ -14,8 +14,14 @@ extends Obstacle
 ##   {"kind": "npc", "at": Vector2(150, 440), "label": "Merchant", "tint": Color(...), "shop": "general_store"}   店员
 ##   {"kind": "lamp", "at": Vector2(440, 470), "glow": Color(...)}
 ##   {"kind": "pillar", "at": Vector2(170, 450), "h": 108}
+## 每种摆设只读自己那几个键(见 make), 别的键写了也不起作用。
 
 enum Kind { HOUSE, STALL, TREE, DEAD_TREE, ROCK, PILLAR, BARREL, LAMP, NPC }
+
+## 描述一个摆设的字典里可以写的键(make() 读的就是这些); 读配置时按它认键(TownDB._check_keys)
+const KEYS := ["kind", "at", "w", "d", "h", "wall", "roof", "tint", "glow", "label", "shop"]
+## kind 可以填的值, 和 Kind 一个顺序(kind_of 按它找; 不认识的名字当成树)
+const KIND_NAMES := ["house", "stall", "tree", "dead_tree", "rock", "pillar", "barrel", "lamp", "npc"]
 
 ## 人物离店员多近(横向 / 纵深, 像素)就能和它说话(按 X 开商店)
 const TALK_RANGE := Vector2(100.0, 80.0)
@@ -95,17 +101,13 @@ func in_talk_range(feet: Vector2) -> bool:
 	var d := feet - global_position
 	return absf(d.x) <= TALK_RANGE.x and absf(d.y) <= TALK_RANGE.y
 
+## 配置里 kind 的名字 -> 摆设的种类; 不认识的名字当成树
 static func kind_of(p_name: String) -> Kind:
-	match p_name:
-		"house": return Kind.HOUSE
-		"stall": return Kind.STALL
-		"dead_tree": return Kind.DEAD_TREE
-		"rock": return Kind.ROCK
-		"pillar": return Kind.PILLAR
-		"barrel": return Kind.BARREL
-		"lamp": return Kind.LAMP
-		"npc": return Kind.NPC
-	return Kind.TREE
+	var k := Kind.TREE
+	var i := KIND_NAMES.find(p_name)
+	if i >= 0:
+		k = i as Kind
+	return k
 
 # ---------------------------------------------------------------- 登记为地形
 ## 只有挡路的摆设才登记到碰撞管理器(和 Obstacle 一样)
