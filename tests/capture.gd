@@ -4,7 +4,8 @@ extends Node
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
-## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同), 6~7 是换街区途中镜头滑动
+## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
+## 白边, 面板下面写着它的名字、通向的区域和商店), 6~7 是换街区途中镜头滑动
 ## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
 ## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
 ## 12b 是怪物头顶的信息(等级 + 名字 + 生命条: 被打过 / 鼠标停在上面才显示, 名字按等级差上色, 精英绿名),
@@ -53,7 +54,7 @@ extends Node
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
-## / 11j / 11k / 11l / 54b / 54c / 54d / 54e
+## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -479,17 +480,29 @@ func _run() -> void:
 	var character_ui: CanvasLayer
 	var world_map: WorldMapUI
 
-	# 1. 开局: 城镇的广场。左右是开放的街道(边上三个箭头), 北门是拱门, 南边下台阶; 右上角只留着血条
+	# 1. 开局: 城镇的广场。左右是开放的街道(边上三个箭头), 北门是拱门, 南边下台阶; 右上角是城镇小地图(面板下面写着当前街区的名字)。
+	#    鼠标先挪到地面上: 停在小地图上的话它描写着悬停的街区(见 2b)
 	main = await _spawn()
 	game = _game(main)
 	town = game.place as PlaceMap
 	battle = main.get_node("Battle")
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
 	await _step(20)   # 等地名的横幅显示出来
 	await _shot("1_town_debug")
 	# 2. 广场, 关掉调试绘制
 	battle.debug_draw = false
 	await _step(2)
 	await _shot("2_town_square")
+	# 2b. 城镇小地图: 鼠标停在西巷的方块上(描一圈白边), 面板下面换成写西巷的名字和里面有什么(通向 Grand Woods 的城门、铁匠开的铁匠铺);
+	#     人物还站在广场(金色的方块)。方块里的记号: 上沿朝上的箭头 = 通向区域的门(颜色 = 那个区域在世界地图上的颜色), 下沿的金币 = 开店的 NPC;
+	#     方块之间的线 = 走得通(粗的是开放的街道, 细的是门洞 / 台阶)
+	var town_hud: CanvasLayer = main.get_node("HUD")
+	var town_map: TownMap = town_hud.town_map()
+	Input.warp_mouse(_to_window(town_map.global_position + town_map.cell_rect(Vector2i(-1, 0)).get_center()))
+	await _step(4)
+	await _shot("2b_town_map_hover")
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _step(2)
 	battle.debug_draw = true
 	# 3. 西巷(纵深 192): 站在通往 Grand Woods 的门前
 	var west := _district_of_gate(town, "grand_woods")
@@ -2312,11 +2325,12 @@ func _capture_zh() -> void:
 	var town := game.place as PlaceMap
 	var battle: BattleSpace = main.get_node("Battle")
 	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 鼠标别停在小地图上(前面的截图把它挪到哪儿它就还在哪儿)
 	await _step(130)   # 等地名横幅淡掉
 	await _press("switch_language")
 	await _step(8)
 	await _shot("48_zh_town_square")
-	# 49. 西巷: 城门上的门牌(区域名 + 等级范围), NPC 头顶的名字
+	# 49. 西巷: 城门上的门牌(区域名 + 等级范围), NPC 头顶的名字; 小地图的面板里是中文的街区名和"城门 / 商店"两行
 	var west := _district_of_gate(town, "grand_woods")
 	town.jump_to(west.cell)
 	await _step(130)

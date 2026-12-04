@@ -1,5 +1,6 @@
 extends CanvasLayer
-## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同); 右上角是地牢里的实时状态(分格 / 命中统计 / 命中规则, 小地图), 城镇里不显示;
+## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同); 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
+## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
 ## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
 ## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
 ## 地牢里底部那一排的上面是精英 / Boss 的大血条(BigBar): 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
@@ -42,9 +43,15 @@ var _vitals: PanelContainer
 var _hp_bar: VitalsBar
 var _mp_bar: VitalsBar
 var _special_bar: VitalsBar
-## 右上角那块面板(只在城里显示)
+## 右上角那块面板: 地牢里的状态(分格 / 命中统计 / 命中规则 / 小地图), 城镇里藏着
 var _status: PanelContainer
 var _minimap: Minimap
+## 右上角那块面板在城镇里的样子: 标题(城镇的名字)/ 城镇小地图 / 焦点街区的名字和里面有什么。地牢里藏着
+var _town_panel: PanelContainer
+var _town_title: Label
+var _town_map: TownMap
+## 小地图下面写"街区里有什么"的那几行
+var _town_info: VBoxContainer
 ## 精英 / Boss 的大血条, 和它现在跟着的: 房间里活着的 Boss(_focus), 或者最近打中的一只精英(_elite)
 var _big_bar: BigBar
 var _focus: Monster = null
@@ -70,6 +77,7 @@ func _ready() -> void:
 	add_child(_root)
 	_build_help()
 	_build_status()
+	_build_town_panel()
 	_build_vitals()
 	_build_big_bar()
 	_build_banner()
@@ -131,12 +139,14 @@ func bind_game(p_game: Game) -> void:
 	game.transition_started.connect(hide_banner)
 	_on_place_changed(game.place)
 
-## 换了地点: 左上角的说明重写, 右上角的状态面板(分格 / 命中统计 / 命中规则 / 小地图)只有在地城里才显示。
+## 换了地点: 左上角的说明重写; 右上角在地牢里是状态面板(分格 / 命中统计 / 命中规则 / 小地图), 在城镇里是城镇小地图, 两块互斥。
 ## 进城时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
 func _on_place_changed(place: Node) -> void:
 	dungeon = place as Dungeon
 	_status.visible = dungeon != null
+	_town_panel.visible = dungeon == null and place is PlaceMap
 	if dungeon != null:
+		_town_map.map = null   # 刚才那个城镇已经跟着旧地点没了
 		_set_dungeon_help()
 		hide_banner()
 		return
@@ -147,6 +157,8 @@ func _on_place_changed(place: Node) -> void:
 		_map.place_changed.disconnect(_on_district_changed)
 	_map = m
 	m.place_changed.connect(_on_district_changed)
+	_town_map.map = m
+	_town_title.text = I18n.t(m.def.display_name).to_upper()
 	_set_town_help(m.current)
 	show_banner(I18n.t(m.def.display_name).to_upper(), Color("ffd96a"), 2.2)
 
@@ -211,6 +223,10 @@ func current_subtitle() -> String:
 ## 在城镇里换了一个街区: 说明里那行街区名跟着改, 屏幕中央报一下新街区的名字
 func _on_district_changed(_cell: Vector2i, place: Place) -> void:
 	_set_label("sub", _district_text(place))
+	# 小地图的焦点它自己每帧看着(人物在哪个街区), 这里不用管; 要管的是城镇被整个重新生成过的情况(PlaceMap.build):
+	# 那时它最后也发这个信号, 面板的标题跟着换成新城镇的名字
+	if _map.def != null:
+		_town_title.text = I18n.t(_map.def.display_name).to_upper()
 	if place != null and place.def != null:
 		show_banner(I18n.t(place.def.display_name).to_upper(), Color("c8d0e0"), 1.6)
 
@@ -243,6 +259,8 @@ func retranslate() -> void:
 		_set_dungeon_help()
 	elif _map != null and is_instance_valid(_map) and _map.def != null and _map.current != null:
 		_set_town_help(_map.current)
+		_town_title.text = I18n.t(_map.def.display_name).to_upper()
+		_set_town_info(_town_map.focus())
 
 func _on_room_cleared(_cell: Vector2i, r: Room) -> void:
 	if r.had_monsters:
@@ -267,7 +285,7 @@ func _set_help(title: String, sub: String, lines: Array) -> void:
 	for line: Array in lines:
 		_label(_help, "", line[0], line[1])
 
-## 右上角一整块面板(只在城里显示): 左列是分格 / 命中的统计和它们的规则, 右列是小地图。
+## 右上角一整块面板(只在地牢里显示; 城镇里同一个角上是 _town_panel): 左列是分格 / 命中的统计和它们的规则, 右列是小地图。
 ## 面板 600 宽, 小地图 220 宽, 剩下的左列 336 宽: 命中规则那三行字 13 号字最宽 328。整体高度控制在地面(y = 336)以上, 不挡场地。
 const STATUS_WIDTH := 600.0
 const MINIMAP_WIDTH := 220.0
@@ -341,6 +359,74 @@ func _rule_text() -> String:
 		I18n.t("jumping raises the bbox, so low attacks miss"),
 		I18n.t("characters never block each other, only terrain does"),
 	])
+
+## 城镇里右上角的面板: 和地牢的状态面板贴着同一个角(右 / 上都离屏幕边 16), 两块互斥。
+## 从上到下: 标题(城镇的名字)、城镇小地图、焦点街区的名字、它里面有什么(一样一行)。
+## 整体高度要留在物品栏窗口(右下角, 顶在 y = 294)的上面: 小地图 3 行高 + 至少 3 行文字, 底边在 280
+const TOWN_WIDTH := 220.0
+## 小地图多高: 3 行的城镇、方块取最大(TownMap.CELL_MAX)时正好装下
+const TOWN_MAP_HEIGHT := TownMap.CELL_MAX * 3.0 + TownMap.GAP * 2.0
+## "街区里有什么"那几行的字号; 至少留几行的高度(鼠标在街区之间挪的时候面板不跟着忽高忽低)
+const TOWN_INFO_SIZE := 13
+const TOWN_INFO_ROWS := 3
+
+func _build_town_panel() -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.offset_left = -(TOWN_WIDTH + 16)
+	panel.offset_right = -16
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.offset_top = 16
+	panel.visible = false
+	_root.add_child(panel)
+	_town_panel = panel
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	panel.add_child(box)
+	_town_title = _title(box, "")
+	_town_map = TownMap.new()
+	_town_map.custom_minimum_size = Vector2(TOWN_WIDTH - UiKit.PANEL_SIDE * 2.0, TOWN_MAP_HEIGHT)
+	_town_map.focus_changed.connect(_set_town_info)
+	box.add_child(_town_map)
+	_label(box, "town_place", "", KEY)
+	_town_info = VBoxContainer.new()
+	_town_info.add_theme_constant_override("separation", 3)
+	_town_info.custom_minimum_size = Vector2(0.0, TOWN_INFO_ROWS * (ThemeDB.fallback_font.get_height(TOWN_INFO_SIZE) + 3.0))
+	box.add_child(_town_info)
+
+## 小地图下面写焦点街区(鼠标停着的那个, 没停 = 人物所在的街区)的名字和里面有什么: 一样一行,
+## 门的那行用门的颜色、商店的那行金色。place 没了 / 不在城镇里时都空着
+func _set_town_info(place: Place) -> void:
+	_set_label("town_place", I18n.t(place.def.display_name) if is_instance_valid(place) and place.def != null else "")
+	# 旧的几行马上挪走(不是只 queue_free): 它们要到帧末才释放, 留在容器里的话这一帧的排版里新旧两套都在
+	for child in _town_info.get_children():
+		_town_info.remove_child(child)
+		child.queue_free()
+	if not is_instance_valid(place):
+		return
+	for e in _town_map.entries(place):
+		var gate: bool = e["kind"] == TownMap.EntryKind.GATE
+		_label(_town_info, "", TownMap.entry_text(e), Portal.COLOR if gate else KEY, TOWN_INFO_SIZE)
+
+## 城镇里右上角的面板 / 里面的城镇小地图, 测试 / 截图用
+func town_panel() -> Control:
+	return _town_panel
+
+func town_map() -> TownMap:
+	return _town_map
+
+## 小地图下面写着的几行(焦点街区的名字, 然后它里面有什么), 测试 / 截图用
+func town_info_texts() -> PackedStringArray:
+	var texts: PackedStringArray = []
+	if not _labels.has("town_place"):
+		return texts
+	texts.append(_labels["town_place"].text)
+	for child in _town_info.get_children():
+		if child is Label:
+			texts.append(child.text)
+	return texts
 
 ## 底部正中那一块(和 DNF 一样): 生命值条在上、法力值条在下, 有特殊能力的角色在法力值下面再多一条特殊能力条。
 ## 三条在面板里上下居中: 三条正好填满一格的高度, 只有两条时上下各留一点
@@ -444,7 +530,7 @@ func _announce(room: Room) -> void:
 	elif not names.is_empty():
 		show_banner(I18n.f("ELITE   ·   %s", [" / ".join(names)]), MonsterTag.rank_color(Monster.Rank.ELITE), 2.2)
 
-## 右上角的状态面板(只在城里显示), 测试 / 截图用
+## 右上角的状态面板(只在地牢里显示), 测试 / 截图用
 func status_panel() -> Control:
 	return _status
 

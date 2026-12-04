@@ -10,6 +10,7 @@ extends Node
 ## + 属性强化 / 抗性、异常状态(属强进伤害; 异常状态的发动几率 / 异常抗性 / 持续伤害 / 眩晕 / 冰冻 / 束缚, 状态图标; 配置、规则、界面)
 ## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
+## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -972,6 +973,8 @@ func _run() -> void:
 	await _test_flow()
 	print("=== town with several districts ===")
 	await _test_town()
+	print("=== town minimap: the top-right panel in town - district boxes, links that can be walked, gate / shop markers, hovering, following the player and the language ===")
+	await _test_town_map()
 	print("=== dungeon level: monsters get stronger with the dungeon's level ===")
 	await _test_monster_level()
 	print("=== leaving a dungeon while dead ===")
@@ -3180,6 +3183,247 @@ func _test_town() -> void:
 	_check(town.cell == north.cell and player.get_parent() == north.world and player.global_position.distance_to(north.spawn_point()) <= 0.01
 		and game.camera.global_position.distance_to(north.center) < 0.01, "JUMP: jump_to moves the player and the camera to a district")
 	_check(town.visited.has(north.cell) and hud.current_subtitle() == "TOWN  ·  " + north.def.display_name, "JUMP: the district counts as visited, the HUD follows")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 城镇小地图
+## 小地图的连线里有没有 a <-> b 这一条(open = 它该不该是开放的街道)
+func _has_link(links: Array, a: Vector2i, b: Vector2i, open: bool) -> bool:
+	for l: Dictionary in links:
+		if (l["from"] == a and l["to"] == b) or (l["from"] == b and l["to"] == a):
+			return l["open"] == open
+	return false
+
+## 右上角的城镇小地图(TownMap, 画在 HUD 的面板里): 和地牢的状态面板互斥; 街区的方块按格子摆、连线 = 两边都有出口才走得通、
+## 当前的高亮、门 / 商店的记号、鼠标停上去看名字和里面有什么; 换街区 / 换语言 / 换地点的时候跟着换
+func _test_town_map() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var hud := main.get_node("HUD")
+	var town := game.place as PlaceMap
+	var town_id := town.get_instance_id()
+	var tm: TownMap = hud.town_map()
+	var items: CanvasLayer = main.get_node("ItemUI")
+	# 鼠标先挪到屏幕外面: 前面的测试停在哪儿它就还在哪儿
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+	var square := town.place_at(Vector2i.ZERO)
+	var square_def: GameData.PlaceDef = GameData.town().place_at(Vector2i.ZERO)
+	var west := town.place_at(Vector2i(-1, 0))
+	var east := town.place_at(Vector2i(1, 0))
+	var north := town.place_at(Vector2i(0, -1))
+	var south := town.place_at(Vector2i(0, 1))
+	var square_info := PackedStringArray(["Market Square"])
+	var west_info := PackedStringArray(["West Lane", "Gate   Grand Woods", "Shop   Forge"])
+
+	# --- 面板: 城镇里右上角是它, 地牢的状态面板藏着; 贴着右上角; 底边在物品栏窗口(顶在 y = 294)的上面; 不压左上角的说明面板
+	var panel: Rect2 = hud.town_panel().get_global_rect()
+	var help: Rect2 = hud._help.get_parent().get_global_rect()
+	_check(hud.town_panel().visible and not hud.status_panel().visible and tm.map == town and tm.focus() == square,
+		"TOWN MAP: in town the top-right corner shows the town map panel in place of the dungeon status panel, focused on the player's district")
+	_check(is_equal_approx(panel.end.x, 1264.0) and is_equal_approx(panel.position.y, 16.0) and is_equal_approx(panel.size.x, 220.0),
+		"TOWN MAP: the panel sits in the top-right corner, 16 px from the right edge and from the top, 220 wide  [%s]" % str(panel))
+	_check(panel.end.y <= 282.0 and not panel.intersects(help), "TOWN MAP: the panel ends above the inventory window's top edge (y = 294), clear of the help panel  [bottom %.0f]" % panel.end.y)
+	await _press("toggle_inventory")
+	var inventory: Rect2 = items._window.get_global_rect()
+	_check(items.is_open() and is_equal_approx(inventory.position.y, 294.0) and not panel.intersects(inventory), "TOWN MAP: with the inventory window open the two do not overlap  [panel %s, inventory %s]" % [str(panel), str(inventory)])
+	await _press("toggle_inventory")
+	await _step(1)
+	_check(not items.is_open(), "TOWN MAP: the inventory window is closed again")
+
+	# --- 标题 = 城镇的名字; 小地图下面写当前街区的名字, 再写它里面有什么(广场既没有门也没有商店: 只有名字)
+	_check(hud._town_title.text == "ELMSFORD" and hud.town_info_texts() == square_info,
+		"TOWN MAP: the panel is titled after the town; under the map it names the current district, which has neither a gate nor a shop  [%s]" % str(hud.town_info_texts()))
+
+	# --- 方块: 一个街区一个, 一样大的正方形, 按格子摆(上下的街区在上下的行里, 左右的在左右); 全在小地图的范围内、互不重叠;
+	#      人物只到过广场, 五个街区却都有方块(城镇小地图没有"走过才亮")
+	var rs: Rect2 = tm.cell_rect(square.cell)
+	var rw: Rect2 = tm.cell_rect(west.cell)
+	var boxes_ok := rs.size.is_equal_approx(Vector2(36.0, 36.0)) and town.visited.size() == 1
+	var inside := true
+	var apart := true
+	var rects: Array[Rect2] = []
+	for p in town.places:
+		var r: Rect2 = tm.cell_rect(p.cell)
+		boxes_ok = boxes_ok and r.size.is_equal_approx(rs.size)
+		inside = inside and Rect2(Vector2.ZERO, tm.size).encloses(r)
+		for other in rects:
+			apart = apart and not other.intersects(r)
+		rects.append(r)
+	_check(boxes_ok and inside and apart and rects.size() == 5, "TOWN MAP: from the start every district (5) has a square box (36 px), all inside the map and none overlapping  [%s]" % str(rects))
+	_check(tm.cell_rect(north.cell).end.y <= rs.position.y and tm.cell_rect(south.cell).position.y >= rs.end.y and rw.end.x <= rs.position.x
+		and tm.cell_rect(east.cell).position.x >= rs.end.x and is_equal_approx(rw.get_center().y, rs.get_center().y) and is_equal_approx(tm.cell_rect(north.cell).get_center().x, rs.get_center().x),
+		"TOWN MAP: the boxes are laid out like the districts themselves - north above the square, south below it, west and east beside it")
+	# 整个城镇在小地图里居中: 192 宽里放 3 x 36 + 2 x 8 = 124, 两边各留 34; 124 高正好填满
+	_check(absf(rw.position.x - 34.0) <= 0.5 and absf(tm.size.x - tm.cell_rect(east.cell).end.x - 34.0) <= 0.5 and absf(tm.cell_rect(north.cell).position.y) <= 0.5
+		and absf(tm.size.y - tm.cell_rect(south.cell).end.y) <= 0.5,
+		"TOWN MAP: the whole town sits centred in the map (34 px to spare on either side, the rows filling its height)  [left %.0f, right %.0f, map %s]" % [rw.position.x, tm.size.x - tm.cell_rect(east.cell).end.x, str(tm.size)])
+
+	# --- 连线 = 走得通: 两边都有出口才连。广场和四个街区都通(左右是开放的街道 = 粗线, 上下的门洞 / 台阶 = 细线);
+	#      每一个方向上"走得通"和"画了连线"说的是同一回事
+	var links := tm.links()
+	_check(links.size() == 4 and _has_link(links, square.cell, west.cell, true) and _has_link(links, square.cell, east.cell, true)
+		and _has_link(links, square.cell, north.cell, false) and _has_link(links, square.cell, south.cell, false),
+		"TOWN MAP: the five districts are linked the way they can be walked - open streets to the west and east, doorways north and south  [%s]" % str(links))
+	var walk_ok := not town.can_walk(west.cell, DungeonLayout.Dir.UP) and not town.can_walk(east.cell, DungeonLayout.Dir.RIGHT) and not town.can_walk(north.cell, DungeonLayout.Dir.LEFT)
+	for p in town.places:
+		for dir: int in DungeonLayout.DIRS:
+			var n := town.place_at(DungeonLayout.step(p.cell, dir))
+			var both := n != null and p.def.has_exit(dir) and n.def.has_exit(DungeonLayout.opposite(dir))
+			walk_ok = walk_ok and town.can_walk(p.cell, dir) == both
+			walk_ok = walk_ok and town.can_walk(p.cell, dir) == _has_link(links, p.cell, DungeonLayout.step(p.cell, dir), p.arena.is_open_edge(dir))
+	_check(walk_ok, "TOWN MAP: can_walk needs a district on the far side AND exits on both sides, and every walkable pair is drawn as a link (no others)")
+
+	# --- 街区里有什么: 门(和它通向的区域)、商店(和店员开的哪家店); 没有功能的 NPC(卫兵)不算
+	var we := tm.entries(west)
+	var ee := tm.entries(east)
+	var ne := tm.entries(north)
+	var se := tm.entries(south)
+	_check(we.size() == 2 and we[0]["kind"] == TownMap.EntryKind.GATE and we[0]["area"].id == "grand_woods"
+		and we[1]["kind"] == TownMap.EntryKind.SHOP and we[1]["shop"].id == "forge" and west.keepers().size() == 1 and west.keepers()[0].label == "Blacksmith",
+		"TOWN MAP: West Lane holds the gate to Grand Woods and the blacksmith's forge, in that order  [%d]" % we.size())
+	var others_ok := tm.entries(square).is_empty() and square.keepers().is_empty()
+	others_ok = others_ok and ee.size() == 1 and ee[0]["kind"] == TownMap.EntryKind.GATE and ee[0]["area"].id == "sky_tower"
+	others_ok = others_ok and ne.size() == 1 and ne[0]["kind"] == TownMap.EntryKind.GATE and ne[0]["area"].id == "black_marsh"
+	others_ok = others_ok and se.size() == 1 and se[0]["kind"] == TownMap.EntryKind.SHOP and se[0]["shop"].display_name == "General Store"
+	_check(others_ok, "TOWN MAP: the East Gate and the North Quarter each hold a gate, the South Street the general store, the Market Square nothing (its guard NPC is no keeper)")
+	_check(TownMap.entry_text({"kind": TownMap.EntryKind.GATE, "area": WorldDB.area("grand_woods")}) == "Gate   Grand Woods"
+		and TownMap.entry_text({"kind": TownMap.EntryKind.SHOP, "shop": ShopDB.shop("forge")}) == "Shop   Forge",
+		"TOWN MAP: each entry reads as one line - 'Gate   <region>' / 'Shop   <shop>'")
+
+	# --- 记号的位置: 门在方块的上沿(后墙脚下)、商店在下沿, 都在方块里; 横向位置和它在街区里的真实位置成比例
+	#      (西巷的门在街区正中, 铁匠站在离左边 250 / 1280 的地方)
+	if we.size() == 2:
+		var gate_at: Vector2 = tm.marker_at(west, we[0])
+		var shop_at: Vector2 = tm.marker_at(west, we[1])
+		var gate_x: float = (gate_at.x - rw.position.x) / rw.size.x
+		var shop_x: float = (shop_at.x - rw.position.x) / rw.size.x
+		_check(absf(gate_at.y - (rw.position.y + 7.0)) <= 0.01 and absf(shop_at.y - (rw.end.y - 7.0)) <= 0.01 and rw.has_point(gate_at) and rw.has_point(shop_at)
+			and shop_at.y - gate_at.y >= 20.0,
+			"TOWN MAP: the gate's marker sits on the top edge of its box, the shop's on the bottom edge  [gate y %.0f, shop y %.0f, box %s]" % [gate_at.y, shop_at.y, str(rw)])
+		_check(absf(gate_x - 0.5) <= 0.01 and absf(shop_x - 250.0 / 1280.0) <= 0.01, "TOWN MAP: a marker is drawn at the same lateral spot as the thing it stands for  [gate %.2f, shop %.3f]" % [gate_x, shop_x])
+	else:
+		_check(false, "TOWN MAP: West Lane's entries are exactly its gate and its shop, so the markers can be checked  [%d]" % we.size())
+
+	# --- 鼠标停在西巷的方块上: 它成了焦点, 面板下面写它的名字和里面有什么; 人物没动。停在方块之间的缝里 = 没停在街区上:
+	#      焦点回到人物所在的街区。鼠标在街区之间挪的时候面板的高度不变
+	var h0: float = panel.size.y
+	await _mouse_move(tm.global_position + rw.get_center())
+	await _step(2)
+	_check(tm.hovered() == west and tm.focus() == west and town.cell == square.cell and hud.town_info_texts() == west_info,
+		"TOWN MAP: hovering a district's box makes it the map's focus - its name and what it holds are written under the map - without moving the player  [%s]" % str(hud.town_info_texts()))
+	# 那几行的颜色: 门的一行用门的颜色, 商店的一行金色
+	var rows: Array = hud._town_info.get_children()
+	_check(rows.size() == 2 and rows[0].get_theme_color("font_color") == Portal.COLOR and rows[1].get_theme_color("font_color") == UiKit.KEY,
+		"TOWN MAP: the gate's line is written in the gate's colour, the shop's line in gold")
+	# 重写那几行的时候旧的几行马上挪走, 不等到帧末: 同一帧里数, 容器里只有新的几行(不然这一帧的排版里新旧两套都在, 面板闪一下)
+	hud._set_town_info(north)
+	hud._set_town_info(west)
+	_check(hud._town_info.get_child_count() == 2 and hud.town_info_texts() == west_info, "TOWN MAP: rewriting the lines leaves no stale rows in their container in that same frame")
+	var h_west: float = hud.town_panel().size.y
+	await _mouse_move(tm.global_position + tm.cell_rect(north.cell).get_center())
+	await _step(2)
+	_check(tm.hovered() == north and hud.town_info_texts() == PackedStringArray(["North Quarter", "Gate   Black Marsh"])
+		and is_equal_approx(h_west, h0) and is_equal_approx(hud.town_panel().size.y, h0),
+		"TOWN MAP: hovering another district swaps the text to it, and the panel keeps its height  [%s]" % str(hud.town_info_texts()))
+	await _mouse_move(tm.global_position + rs.end + Vector2(4.0, 4.0))
+	await _step(2)
+	_check(tm.hovered() == null and tm.focus() == square and hud.town_info_texts() == square_info,
+		"TOWN MAP: the mouse off every box (in the gap between four) leaves the focus on the player's district")
+
+	# --- 换街区: 鼠标不在小地图上, 人物到了哪个街区, 焦点 / 文字就是哪个街区的
+	await _mouse_move(Vector2(-200.0, -200.0))
+	town.jump_to(west.cell)
+	await _step(2)
+	_check(tm.hovered() == null and tm.focus() == west and hud.town_info_texts() == west_info and town.visited.size() == 2, "TOWN MAP: moving to a district makes it the focus while the mouse is off the map")
+	town.jump_to(square.cell)
+	await _step(2)
+	_check(tm.focus() == square and hud.town_info_texts() == square_info, "TOWN MAP: ...and moving back swaps the text back")
+
+	# --- 换语言: 标题 / 街区名 / 那几行都跟着换
+	await _mouse_move(tm.global_position + rw.get_center())
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var zh: bool = hud._town_title.text == "榆渡镇" and hud.town_info_texts() == PackedStringArray(["西巷", "城门   大森林", "商店   铁匠铺"])
+	I18n.set_locale("en")
+	await _step(2)
+	_check(zh and hud.town_info_texts() == west_info, "TOWN MAP: the panel follows a language switch - title, district name and the lines - and back")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+
+	# --- 进地牢: 面板藏起来, 换成状态面板; 回城: 面板回来, 接的是新的城镇(Game 每次换地点都整个换掉 PlaceMap)
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _step(2)
+	_check(not hud.town_panel().visible and hud.status_panel().visible and tm.map == null and tm.focus() == null and tm.links().is_empty(),
+		"TOWN MAP: in a dungeon the town map panel hides and the status panel takes the corner back")
+	await game.enter_town()
+	await _step(2)
+	var back := game.place as PlaceMap
+	_check(back.get_instance_id() != town_id and hud.town_panel().visible and not hud.status_panel().visible and tm.map == back
+		and hud.town_info_texts() == PackedStringArray([back.current.def.display_name]) and back.current.def == square_def,
+		"TOWN MAP: back in town the panel returns, bound to the new town  [%s]" % str(hud.town_info_texts()))
+
+	# --- 另摆一张地图: 相邻的街区不一定走得通, 只有一边有出口的不连线, 对角的更不算
+	#      a(0,0)  b(1,0)     a -> b: 只有 a 有右边的出口, 走不过去     a <-> c: 两边都有(门洞), 细线
+	#      c(0,1)  d(1,1)     d -> b: 只有 d 有上的出口, 走不过去     c <-> d: 两边都有(开放的街道), 粗线
+	var a := GameData.PlaceDef.new("probe_a", "A")
+	a.exits = [GameData.ExitDef.new(DungeonLayout.Dir.RIGHT), GameData.ExitDef.new(DungeonLayout.Dir.DOWN)]
+	var b := GameData.PlaceDef.new("probe_b", "B", Vector2i(1, 0))
+	var c := GameData.PlaceDef.new("probe_c", "C", Vector2i(0, 1))
+	c.exits = [GameData.ExitDef.new(DungeonLayout.Dir.UP), GameData.ExitDef.new(DungeonLayout.Dir.RIGHT, GameData.ExitDef.Style.OPEN)]
+	var d := GameData.PlaceDef.new("probe_d", "D", Vector2i(1, 1))
+	d.exits = [GameData.ExitDef.new(DungeonLayout.Dir.UP), GameData.ExitDef.new(DungeonLayout.Dir.LEFT, GameData.ExitDef.Style.OPEN)]
+	# 配坏的东西不列: 通向世界地图里没有的区域的门、开着配置里没有的商店的 NPC(算不上店员)
+	b.portals = [GameData.PortalDef.new(0, "nowhere")]
+	d.props = [{"kind": "npc", "at": Vector2(640.0, 548.0), "label": "Ghost", "shop": "no_such_shop"}]
+	var probe_places: Array[GameData.PlaceDef] = [a, b, c, d]
+	var custom := GameData.MapDef.new("probe_town", "Probe Town", "PROBE", "PROBE")
+	custom.set_places(probe_places, a.cell)
+	back.build(custom, a.cell)
+	await _step(2)
+	var pb := back.place_at(b.cell)
+	var pc := back.place_at(c.cell)
+	var pd := back.place_at(d.cell)
+	var cl := tm.links()
+	_check(cl.size() == 2 and _has_link(cl, a.cell, c.cell, false) and _has_link(cl, c.cell, d.cell, true),
+		"TOWN MAP: on a map whose districts touch without being walkable, only the pairs joined from both sides are linked  [%s]" % str(cl))
+	_check(not back.can_walk(a.cell, DungeonLayout.Dir.RIGHT) and not back.can_walk(b.cell, DungeonLayout.Dir.LEFT) and not back.can_walk(b.cell, DungeonLayout.Dir.DOWN)
+		and not back.can_walk(d.cell, DungeonLayout.Dir.UP) and back.can_walk(a.cell, DungeonLayout.Dir.DOWN) and back.can_walk(c.cell, DungeonLayout.Dir.UP)
+		and back.can_walk(c.cell, DungeonLayout.Dir.RIGHT) and back.can_walk(d.cell, DungeonLayout.Dir.LEFT),
+		"TOWN MAP: an exit with none on the other side leads nowhere - from either end of the pair")
+	_check(not back.can_walk(a.cell, DungeonLayout.Dir.LEFT) and not back.can_walk(a.cell, DungeonLayout.Dir.UP) and not back.can_walk(b.cell, DungeonLayout.Dir.RIGHT),
+		"TOWN MAP: an edge with no district beyond it cannot be walked through either")
+	# 左边那格外还有一个街区: 只看那边的话会去读一个不存在的街区的定义。
+	# (规则坏在这里时是一个脚本错误: bool 函数出了错, 调用的一方拿到的还是 false, 这条检查照常过——变异检查按日志里的 SCRIPT ERROR 算红)
+	_check(not back.can_walk(Vector2i(-1, 0), DungeonLayout.Dir.RIGHT) and not back.can_walk(Vector2i(5, 5), DungeonLayout.Dir.RIGHT),
+		"TOWN MAP: a cell that is no district at all leads nowhere, even with a district beyond it")
+	_check(tm.map == back and tm.focus() == back.place_at(a.cell) and hud.town_info_texts() == PackedStringArray(["A"]) and hud._town_title.text == "PROBE TOWN"
+		and tm.entries(pb).is_empty() and tm.entries(pd).is_empty() and pb.keepers().is_empty() and pd.keepers().is_empty(),
+		"TOWN MAP: the rebuilt map shows its new districts; a gate to a region the world map does not know and an NPC whose shop is not in the config are not listed")
+	# 走进 c: 镜头还在滑, 方块的高亮和文字已经是 c 的了
+	var went := await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640.0, 540.0))
+	await _step(1)   # 小地图在 _process 里发现换了街区: 等它跑过这一帧(镜头滑完要 0.3 秒)
+	_check(went and back.transitioning and tm.focus() == pc and hud.town_info_texts() == PackedStringArray(["C"]),
+		"TOWN MAP: stepping into the next district switches the highlight and the text at once, before the camera finishes sliding")
+	while back.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+
+	# --- 比小地图还大的城镇(4 x 4): 方块跟着缩小((192 - 3 x 8) / 4 和 (124 - 3 x 8) / 4 里小的那个 = 25), 还是全在范围内
+	var big_places: Array[GameData.PlaceDef] = []
+	for y in 4:
+		for x in 4:
+			big_places.append(GameData.PlaceDef.new("big_%d_%d" % [x, y], "B", Vector2i(x, y)))
+	var big := GameData.MapDef.new("big_town", "Big Town", "BIG", "BIG")
+	big.set_places(big_places, Vector2i.ZERO)
+	back.build(big, Vector2i.ZERO)
+	await _step(2)
+	var big_ok := is_equal_approx(tm.cell_rect(Vector2i.ZERO).size.x, 25.0) and back.places.size() == 16
+	for p in back.places:
+		var r: Rect2 = tm.cell_rect(p.cell)
+		big_ok = big_ok and r.size.is_equal_approx(Vector2(25.0, 25.0)) and Rect2(Vector2.ZERO, tm.size).encloses(r)
+	var last: Rect2 = tm.cell_rect(Vector2i(3, 3))
+	_check(big_ok and last.position.x >= 30.0 and last.end.x <= 162.0 and absf(last.end.y - 124.0) <= 0.5,
+		"TOWN MAP: a town bigger than the map shrinks its boxes (4 x 4 -> 25 px): 124 tall fills the height, 124 wide sits centred  [last %s, map %s]" % [str(last), str(tm.size)])
 	await _drop(main)
 
 # ---------------------------------------------------------------- 地牢的等级

@@ -100,6 +100,14 @@ func _check_exits() -> void:
 			if not layout.has_cell(DungeonLayout.step(p.cell, e.dir)):
 				push_warning("GameData: %s 的 %s 这条边上有出口, 但那里没有相邻的场地" % [p.def.id, e.dir])
 
+## 从 c 这块场地朝 dir 走, 走不走得到相邻的场地: 那边得有场地, 而且**两边**的场地上都有这个方向的出口。
+## 布局上的相邻只看格子(DungeonLayout.from_cells), 出口是每块场地自己配的(PlaceDef.exits): 只有一边有出口的走不过去。
+## 小地图按它连线(TownMap)
+func can_walk(c: Vector2i, dir: int) -> bool:
+	var p := place_at(c)
+	var n := place_at(DungeonLayout.step(c, dir))
+	return p != null and n != null and p.def.has_exit(dir) and n.def.has_exit(DungeonLayout.opposite(dir))
+
 ## 远山衔接: 左右相邻的场地一样深时, 山影往那边多画一截, 镜头滑过去时交界处接得上(Arena.HILLS_BLEED)。
 ## 深度不同的话两边各自在自己的屏幕边落到地平线, 不延伸(更浅的那边延伸过去会盖住更深那边的地面)。
 func _link_hills() -> void:

@@ -32,6 +32,9 @@ var palette: Dictionary = {}
 ## 在地图上的格子
 var cell := Vector2i.ZERO
 var portals: Array[Portal] = []
+## 这个街区里开店的 NPC, 第一次有人问 keepers() 的时候数一遍记下(见 keepers)
+var _keepers: Array[Prop] = []
+var _keepers_listed := false
 ## 场地在屏幕上的中心(世界坐标), 镜头对准这里
 var center := Vector2.ZERO
 
@@ -116,6 +119,18 @@ func arrival_from(dir: int, across: float) -> Vector2:
 ## 这块场地的开局位置(世界坐标)
 func spawn_point() -> Vector2:
 	return to_global(def.spawn)
+
+## 这个街区里开店的 NPC(摆设里写了 shop 的, 见 Prop.is_keeper), 按摆放的顺序。小地图上标出来用。
+## 摆设建好之后不变, 所以第一次问的时候数一遍就记下
+func keepers() -> Array[Prop]:
+	if not _keepers_listed:
+		_keepers_listed = true
+		_keepers.clear()
+		for node in world.get_children():
+			var npc := node as Prop
+			if npc != null and npc.is_keeper():
+				_keepers.append(npc)
+	return _keepers
 
 ## 从 target_id(区域的 id)那扇门过来时站的位置: 那扇门的正前方。找不到这扇门时站在场地中央附近。
 func arrival_at_portal(target_id: String) -> Vector2:
