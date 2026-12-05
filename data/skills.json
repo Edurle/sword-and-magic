@@ -1,6 +1,6 @@
 {
 	"sp": { "start": 35 },
-	"commands": { "window": 0.3 },
+	"commands": { "window": 0.3, "refund": 20 },
 	"basic": {
 		"combo_hold": 0.4,
 		"ground": [

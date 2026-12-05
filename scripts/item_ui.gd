@@ -141,9 +141,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if inventory == null:
 		return
 	if confirm_open():
-		# 丢弃确认框开着: Esc / I 关掉它, 别的键先不管
+		# 丢弃确认框开着: Esc / I 关掉它, 别的键先不管。这一下不再往下传(排在这后面的是 Game: 没人要的 Esc 在它那儿是开系统菜单)
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory"):
 			cancel_confirm()
+			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_inventory") or (event.is_action_pressed("ui_cancel") and _window.visible):
 		# Esc 一次只关一个窗口: 关掉了物品栏就不再传给别的界面(技能窗口再按一次 Esc 才关)
@@ -384,12 +385,16 @@ func retranslate() -> void:
 	_hints[0].text = I18n.t("Right-click: equip / use")
 	_hints[1].text = I18n.t("Shift + click: quick move")
 	_confirm_title.text = I18n.t("Drop this item?")
-	_confirm_hint.text = I18n.t("It lands on the ground here. Walk up to it and press X to pick it up again.")
+	_confirm_hint.text = _confirm_hint_text()
 	_confirm_yes.text = I18n.t("Drop")
 	_confirm_cancel.text = I18n.t("Cancel")
 	if _confirm.visible and _confirm_ref != null and inventory != null:
 		var stack := inventory.stack_at(_confirm_ref)
 		_confirm_name.text = I18n.t(stack.def.display_name) if stack != null else ""
+	# 快捷栏格子上的键帽从输入映射读: 玩家改了按键(也走这里重写)跟着换
+	for i in Inventory.QUICK_SIZE:
+		_quick_views[i].key_label = SkillDB.action_key("quick_%d" % (i + 1))
+		_quick_views[i].queue_redraw()
 	_refresh()
 
 func _select_tab(i: int) -> void:
@@ -529,6 +534,16 @@ func _fill_stats(def: ItemDef) -> void:
 		UiKit.label(ItemDB.stat_name(key), UiKit.TEXT, 14, _tt_stats)
 		UiKit.label(ItemDB.format_stat(key, value), UiKit.GOOD if value >= 0.0 else UiKit.BAD, 14, _tt_stats)
 
+## 丢弃确认框里的说明(已翻译): 捡东西的键从输入映射读(玩家改了按键跟着换)
+func _confirm_hint_text() -> String:
+	return I18n.f("It lands on the ground here. Walk up to it and press %s to pick it up again.", [SkillDB.action_key("pick_up")])
+
+## 把提示框收起来: 系统菜单打开的时候调(鼠标停在快捷栏的格子上时它开着, 会留在压暗层的上面)。
+## 鼠标再动的时候该出来的照旧出来
+func hide_tooltip() -> void:
+	_tooltip.visible = false
+	_external = null
+
 ## 提示框跟着鼠标, 贴边时翻到另一侧、不去压窗口带的最下面(见 UiKit.place_tooltip)
 func _place_tooltip() -> void:
 	UiKit.place_tooltip(_tooltip, _mouse)
@@ -545,7 +560,8 @@ func _build_quick_bar() -> void:
 	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP))
 	bar.add_child(row)
 	for i in Inventory.QUICK_SIZE:
-		var view := _make_slot(Inventory.Ref.quick(i), "", str(i + 1))
+		# 左上角的键帽 = 这一格的按键(quick_N, 从输入映射读; 玩家改了按键跟着换, 见 retranslate)
+		var view := _make_slot(Inventory.Ref.quick(i), "", SkillDB.action_key("quick_%d" % (i + 1)))
 		row.add_child(view)
 		_quick_views.append(view)
 
@@ -727,7 +743,7 @@ func _build_confirm() -> void:
 	panel.add_child(box)
 	_confirm_title = UiKit.label(I18n.t("Drop this item?"), UiKit.TEXT, 18, box)
 	_confirm_name = UiKit.label("", UiKit.TEXT, 15, box)
-	_confirm_hint = UiKit.label(I18n.t("It lands on the ground here. Walk up to it and press X to pick it up again."), UiKit.HINT, 12, box)
+	_confirm_hint = UiKit.label(_confirm_hint_text(), UiKit.HINT, 12, box)
 	_confirm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_hint.custom_minimum_size = Vector2(280, 0)
 	var row := HBoxContainer.new()

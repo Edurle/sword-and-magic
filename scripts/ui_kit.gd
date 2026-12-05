@@ -8,6 +8,9 @@ const KEY := Color("ffd96a")
 const TEXT := Color("e1e6f0")
 const GOOD := Color("8ee6a0")
 const BAD := Color("ff7a7a")
+## 生命值条红、法力值条蓝(和 DNF 一样): HUD 的状态条和 "+N HP" / "+N MP" 的飘字共用
+const HP_COLOR := Color("e5484d")
+const MP_COLOR := Color("3e8ef7")
 
 ## 面板四周的留白(见 panel_style)
 const PANEL_SIDE := 14.0

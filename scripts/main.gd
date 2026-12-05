@@ -5,9 +5,11 @@ extends Node2D
 ## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里,
 ## 通关的结算画面在 ClearUI 节点里(这一趟的记录 RunLog 归 Game),
 ## 商店窗口在 ShopUI 节点里(商店的配置在 ShopDB, 钱和买卖在人物的 Inventory 里, 开 / 关商店由 Game 说了算);
+## 系统菜单和设置窗口在 SystemUI 节点里(开 / 关由 Game 说了算: Esc 没有别的窗口要的时候, 见 Game.open_system_menu);
 ## 地牢里的可破坏物(Breakable)碎了, 这里在它站的地方放一滩碎片(DebrisFx)。
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
+## SystemUI 排在 WorldMapUI 后面(整个场景的最后): 开着的时候它在输入链的最前面, 别的窗口和 Game 都收不到按键。
 ## ShopUI 排在 ItemUI 后面: Esc 先关商店, 再轮到物品栏窗口。
 ## ClearUI 排在 HUD 的前面: Esc 最后才轮到它(别的窗口开着时先关那些)。
 ## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
@@ -23,6 +25,7 @@ extends Node2D
 @onready var skills_ui: CanvasLayer = $SkillUI
 @onready var character_ui: CanvasLayer = $CharacterUI
 @onready var world_map: WorldMapUI = $WorldMapUI
+@onready var system_ui: SystemUI = $SystemUI
 @onready var game: Game = $Game
 
 ## 暴击的数字和它上面那行 CRITICAL 的颜色(比普通的数字更橙); 打在人物身上的暴击是更亮的红
@@ -40,6 +43,8 @@ func _enter_tree() -> void:
 	# Label.text 就是屏幕上的字(测试和截图都靠它)
 	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	I18n.ensure_loaded()
+	# 玩家改过的按键套到输入映射上(各界面建的时候读的键帽就是改过之后的)
+	Settings.ensure_loaded()
 
 func _ready() -> void:
 	randomize()
@@ -69,6 +74,10 @@ func _ready() -> void:
 	shop_ui.items = items
 	game.shop_requested.connect(shop_ui.open)
 	game.shop_closed.connect(shop_ui.closed_by_game)
+	# 系统菜单: Game 说开(Esc 没有别的窗口要的时候)它就开; 打开的时候把物品栏 / 技能界面的提示框收起来(它们开着的话会留在压暗层的上面)
+	system_ui.game = game
+	game.system_menu_requested.connect(system_ui.open)
+	system_ui.on_open = [items.hide_tooltip, skills_ui.hide_tooltip]
 	# 底部那一排(整体居中): 物品快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏, 三块各自按 UiKit.bottom_row 摆;
 	# 增益图标摆在快捷栏的上面; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口 / 结算画面 / 商店窗口上不算扔,
 	# 拖到开着的商店窗口上松开 = 卖给商店
@@ -80,6 +89,7 @@ func _ready() -> void:
 	game.player.item_picked.connect(_on_item_picked)
 	game.player.gold_picked.connect(_on_gold_picked)
 	game.player.skill_cast.connect(_on_skill_cast)
+	game.player.mp_refunded.connect(_on_mp_refunded)
 	game.player.skill_failed.connect(_on_skill_failed)
 	game.player.sp_gained.connect(_on_sp_gained)
 	game.player.leveled_up.connect(_on_leveled_up)
@@ -177,6 +187,10 @@ func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
 ## 捡起了地上的金币(走过去自动捡的): 在金币堆的位置报一声捡了多少。"+N G"和伤害数字一样不用翻译
 func _on_gold_picked(amount: int, at: Vector2) -> void:
 	FloatingText.spawn(fx_layer, at + Vector2(0, -34), "+%s G" % UiKit.grouped(amount), ShopDB.gold_color(), 16)
+
+## 用指令放的技能回了一点 MP(和 DNF 一样搓出来的有奖励): 在头上报一下回了多少, 法力条的蓝色(和 "+N HP" 一个位置)
+func _on_mp_refunded(amount: int) -> void:
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), "+%d MP" % amount, UiKit.MP_COLOR, 20)
 
 ## 放了一个技能: 脚下一圈光环(颜色和大小按技能的配置); 攻击技能的挥砍特效跟着判定走, 见 _on_attack_active。
 ## 增益技能回了血的话在头上报一下

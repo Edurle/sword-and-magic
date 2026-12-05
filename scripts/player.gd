@@ -22,6 +22,8 @@ extends Entity
 ## 冲刺中按攻击键是跑攻(不看指令), 按跳跃键是前冲跳跃(冲刺不断)。出手 / 受击 / 锁输入都结束冲刺(见 _tick_dash)。
 ## 跑攻是连击之外的一段基本攻击: 连击归零, 能强制接技能, 它里面按的攻击键接着打连击的第一段(配置 basic.dash)
 ## 指令(搓招): 依次点按方向键、再按攻击 / 跳跃 / 技能栏的键, 放出配了这条指令的技能(不用放上技能栏, 见 _try_command)。
+## 搓出来的技能有奖励(和 DNF 一样): 扣完 MP 回消耗的百分之几(skills.json 的 commands.refund, 见 _cast_skill), 技能栏放的不回。
+## 设置里能关掉指令输入(Settings 的 commands, 免得误触): 关着的时候指令对不上号, 那几个键退回原本的功能(见 _command_skill)
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了学了强制的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced)。
 ## 空中技能(和 DNF 一样逐个技能配, skills.json 的 air): 没配的只能在地面放; 配了 hover 的在空中放的时候停在空中, land 的很快落地,
@@ -49,6 +51,8 @@ signal talk_requested(npc: Prop)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
 signal skill_failed(def: SkillDef, reason: String)
+## 用指令放的技能回了一点 MP(飘字用): amount = 实际回了多少
+signal mp_refunded(amount: int)
 ## 得到了 SP(升级的时候; 开局那一份不算)
 signal sp_gained(amount: int)
 ## 得到了经验: amount = 实际加了多少(等级差已经算过)
@@ -143,6 +147,8 @@ var _combo_ended_at := -INF
 var _attack_queued := false
 ## 普攻 / 跑攻的一段里按下了学了强制的技能(技能栏的键 / 指令), 还没用掉: 这一段到了 cancel_from 强制取消、放它; null = 没有
 var _queued_skill: SkillDef = null
+## 缓冲的那个技能是不是对上了指令(搓出来强制接的也算指令放的, 放出来的时候回 MP, 见 _cast_skill); 只在 _queued_skill 不为空时有意义
+var _queued_by_command := false
 ## 最近点按的方向键(指令用): [{"dir": 动作名, "time": 按下的时刻}]
 var _dir_presses: Array[Dictionary] = []
 ## 冲刺中按着的那个方向键(SkillDB.DASH_ACTIONS 里的一个); "" = 没在冲刺(见 _tick_dash)
@@ -402,12 +408,14 @@ func try_cast(index: int) -> bool:
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
 ## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
+## by_command = 这一下是指令放的(直接搓出来的, 或者普攻 / 跑攻里按指令强制接的): 扣完 MP 回消耗的百分之几(向下取整, 不超过 MP 上限;
+## 和 DNF 一样搓出来的有奖励), 回了的话发 mp_refunded。MP 够不够照全额消耗算: 指令不是用来救急的
 ## 空中技能(和 DNF 一样逐个技能配, 配置里的 air): 没配的和原来一样只能在地面上放; 配了 cast / hover / land 的空中也能放
 ## (hover 的动作期间停在空中, land 的一放就很快落地, 见 Entity.start_attack); "only" 的反过来, 只能在空中放。
 ## force = 强制取消: 普攻 / 跑攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 这一下剩下的动作作废、同一帧换成技能(见 _use_queued)
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态(飞行物 / 持续区域 / 召唤物那几段到了时刻在 _release 放出去), 增益技能给自己上增益。
 ## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快
-func _cast_skill(def: SkillDef, force := false) -> bool:
+func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var canceling := force and _in_basic_step() and skills.is_forced(def.id)
 	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
 		return false
@@ -433,6 +441,11 @@ func _cast_skill(def: SkillDef, force := false) -> bool:
 	_combo_step = -1
 	_dash_hit = false
 	_attack_queued = false
+	if by_command:
+		var back := mini(floori(float(cost) * SkillDB.command_refund() / 100.0), maxi(max_mp - floori(mp), 0))
+		if back > 0:
+			mp += float(back)
+			mp_refunded.emit(back)
 	# 动作跟哪个速度(和 DNF 一样): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速
 	var speed := cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
 	var motion: AttackDef
@@ -639,9 +652,11 @@ func _in_basic_step() -> bool:
 
 ## 普攻 / 跑攻的一段里按下了按键 button(技能栏第 slot 格 / jump / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
 ## 是学了强制的技能、现在又放得出来(冷却好了、MP 和特殊能力够)就缓冲它, 替换掉之前缓冲的按键(最近的按下优先)。
+## 对上了指令的记下来: 放出来的时候算指令放的(回 MP, 见 _cast_skill)。
 ## 返回有没有缓冲; 没有的话这个键照它原本的功能来
 func _queue_skill(button: String, slot := -1) -> bool:
 	var def := _command_skill(button)
+	var by_command := def != null
 	if def == null and slot >= 0:
 		var id := skills.slot_skill(slot)
 		def = SkillDB.skill(id) if id != "" and skills.is_learned(id) else null
@@ -649,6 +664,7 @@ func _queue_skill(button: String, slot := -1) -> bool:
 		return false
 	_attack_queued = false
 	_queued_skill = def
+	_queued_by_command = by_command
 	return true
 
 ## 这个技能现在放得出来吗, 只看冷却 / MP / 特殊能力(人物此刻的状态不算)
@@ -665,15 +681,16 @@ func _is_ready(def: SkillDef) -> bool:
 func _use_queued() -> void:
 	if _queued_skill != null:
 		var skill := _queued_skill
+		var by_command := _queued_by_command
 		if state == State.ATTACK:
 			# 缓冲的技能只在普攻 / 跑攻的一段里记, 到了 cancel_from(这一下已经打完了)才接
 			if hitstop <= 0.0 and attack_time >= attack_def.cancel_from:
 				_queued_skill = null
-				_cast_skill(skill, true)
+				_cast_skill(skill, true, by_command)
 		else:
 			_queued_skill = null
 			if not is_disabled() and not is_dead() and not input_locked:
-				_cast_skill(skill)
+				_cast_skill(skill, false, by_command)
 		return
 	if _attack_queued:
 		if state == State.ATTACK:
@@ -770,14 +787,17 @@ func _use_button(button: String, slot := -1) -> void:
 		_:
 			try_cast(slot)
 
-## button 是不是一条指令的最后一键: 是就放那个技能。返回放没放出来
+## button 是不是一条指令的最后一键: 是就放那个技能(算指令放的, 回 MP)。返回放没放出来
 func _try_command(button: String) -> bool:
 	var best := _command_skill(button)
-	return best != null and _cast_skill(best)
+	return best != null and _cast_skill(best, false, true)
 
 ## 对得上 button 的指令的那个技能: 在学了、配了指令的主动技能里找(最近的几下方向和它的箭头一致,
-## 而且每一步都在 window 秒内接上; 几个都对得上取最长的)。没有返回 null
+## 而且每一步都在 window 秒内接上; 几个都对得上取最长的)。没有返回 null。
+## 设置里关了指令输入(Settings 的 commands, 免得误触)的时候永远对不上: 这个键照它原本的功能来, 普攻里按指令强制接技能也一起关
 func _command_skill(button: String) -> SkillDef:
+	if not Settings.option("commands"):
+		return null
 	var best: SkillDef = null
 	for id in skills.ranks:
 		var def := SkillDB.skill(id)

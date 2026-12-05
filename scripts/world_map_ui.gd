@@ -4,7 +4,7 @@ extends CanvasLayer
 ## 游戏流程不在这里: 这里只看 Game 的通关记录、问它哪一档难度能进; 进地牢 / 回城都是 Game 的事。
 ##
 ## 操作:
-##   N / Esc              开 / 关。城镇里随时能开, 地牢里要通关之后(结算画面上的"选择地下城"也是它; 能不能开由 Game 说了算);
+##   N / Esc              开 / 关(N 是默认键, 玩家能在设置里改)。城镇里随时能开, 地牢里要通关之后(结算画面上的"选择地下城"也是它; 能不能开由 Game 说了算);
 ##                        开着的时候人物不能动, 别的窗口和 R / B / 技能键都收不到按键(这里排在输入链的最前面, 截住了)
 ##   点地图上的区域       选中它和它的第一个地牢
 ##   点地牢标记 / 右边的地牢行   选中这个地牢(和它所在的区域)
@@ -109,7 +109,7 @@ func _ready() -> void:
 	body.add_child(_map)
 	body.add_child(_build_side())
 	_build_chips()
-	_hint = UiKit.label(I18n.t("N / Esc  close      click a region, then a dungeon, then a difficulty"), UiKit.HINT, 12, box)
+	_hint = UiKit.label(_hint_text(), UiKit.HINT, 12, box)
 
 func _process(delta: float) -> void:
 	if not _shade.visible:
@@ -314,13 +314,17 @@ func _set_status(s: Array) -> void:
 static func _mult(v: float) -> String:
 	return str(int(v)) if v == floorf(v) else "%.1f" % v
 
-## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写标题、提示和按钮, 面板按现在选中的东西再写一遍。
+## 最下面那行操作提示(已翻译): 开 / 关大地图的键从输入映射读(玩家改了按键跟着换, 见 Settings)
+func _hint_text() -> String:
+	return I18n.f("%s / Esc  close      click a region, then a dungeon, then a difficulty", [SkillDB.action_key("toggle_world_map")])
+
+## 换了语言 / 按键(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写标题、提示和按钮, 面板按现在选中的东西再写一遍。
 ## 地图 / 地牢行 / 难度块自己画字, I18n 会让它们重画。正闪着的红字提示等它自己换回来
 func retranslate() -> void:
 	if _title == null:
 		return
 	_title.text = I18n.t("WORLD MAP")
-	_hint.text = I18n.t("N / Esc  close      click a region, then a dungeon, then a difficulty")
+	_hint.text = _hint_text()
 	_dungeons_label.text = I18n.t("DUNGEONS")
 	_difficulty_label.text = I18n.t("DIFFICULTY")
 	_enter.text = I18n.t("Enter dungeon")

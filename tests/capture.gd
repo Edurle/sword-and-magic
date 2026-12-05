@@ -59,12 +59,15 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(等级 / 经验 / 通关过几个地牢, 选中的是 GAME START)、删除角色的确认框、没有角色(空的角色栏),
 ## 和中文的这两张(54d / 54e)。
+## 55 ~ 55k 是系统菜单(Esc)和选项窗口: 菜单(选项 / 返回角色选择 / 退出游戏)、选项的 Game 页(语言、技能指令输入、卖稀有及以上先确认)、Keys 页(每个动作两格键位)、
+## 点一格键位等着按键、把 I 绑到攻击之后(和物品栏的键交换, 状态行写着)、地牢里返回角色选择的确认框(多一句"这一趟不要了")、用指令放技能时头上飘的 +N MP、
+## 改了键之后说明面板里的键帽; 中文的是 55i ~ 55k(菜单、两页)。
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
 ## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b / 30d / 30e / 30f / 30g / 30h / 30i
-## / 35b / 41c / 41d / 42b / 16b / 24k
+## / 35b / 41c / 41d / 42b / 16b / 24k / 55b / 55c / 55d / 55e / 55f / 55g / 55h / 55i / 55j / 55k
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -94,6 +97,11 @@ func _ready() -> void:
 	UiWindow.save_path = "user://capture_window.cfg"
 	if FileAccess.file_exists(UiWindow.save_path):
 		DirAccess.remove_absolute(UiWindow.save_path)
+	# 设置的开关和按键(Settings)同理: 上次拍的时候改过的不带进来
+	Settings.save_path = "user://capture_options.cfg"
+	Settings._reset()
+	if FileAccess.file_exists(Settings.save_path):
+		DirAccess.remove_absolute(Settings.save_path)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
@@ -212,6 +220,19 @@ func _press(action: String) -> void:
 	await _step(1)
 	var up := InputEventAction.new()
 	up.action = action
+	Input.parse_input_event(up)
+	await _step(1)
+
+## 按一下键盘上的 code 这个键(和测试里的同名函数一样): 真的按键事件, 键码和物理键码都写上, 再走 2 帧
+func _key_tap(code: Key) -> void:
+	var down := InputEventKey.new()
+	down.keycode = code
+	down.physical_keycode = code
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _step(1)
+	var up: InputEventKey = down.duplicate()
+	up.pressed = false
 	Input.parse_input_event(up)
 	await _step(1)
 
@@ -1829,6 +1850,9 @@ func _run() -> void:
 	# 11j ~ 11l. 地城生成的改进: 小地城不再兜底、大房间里的障碍 / 留空 / 堆
 	await _capture_dungeon_generation()
 
+	# 55 ~ 55h. 系统菜单和选项窗口(Esc; 中文的三张在 _capture_zh 里)
+	await _capture_menu()
+
 	# 48~53. 中文
 	await _capture_zh()
 
@@ -2471,6 +2495,83 @@ func _obstacles_of(room: Room) -> int:
 			n += 1
 	return n
 
+## 55 ~ 55h. 系统菜单(Esc)和选项窗口: 菜单、两页、改键(等着按键 / 冲突交换)、地牢里返回角色选择的确认框、指令放技能回的 MP、改了键之后的键帽。
+## 中文的三张(55i ~ 55k)在 _capture_zh 里
+func _capture_menu() -> void:
+	# 55. 城镇的广场里按 Esc: 系统菜单(压暗, 人物锁着)
+	var main := await _spawn()
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 鼠标别停在小地图上
+	await _step(130)   # 等地名横幅淡掉
+	var sys: SystemUI = main.get_node("SystemUI")
+	await _press("ui_cancel")
+	await _step(2)
+	await _mouse_move(Vector2(640.0, 200.0))   # 别停在按钮上
+	await _shot("55_system_menu")
+	# 55b. 选项的 Game 页: 语言(当前的金字)、两个开关和它们下面的说明
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55b_options_game")
+	# 55c. Keys 页: 每个动作两格键位, 空格位是 —
+	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55c_options_keys")
+	# 55d. 点了攻击的第一格: 等着按键(那一格写 ..., 状态行写着按哪个键取消)
+	await _mouse_click(sys.key_button("attack", 0).get_global_rect().get_center())
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55d_key_capture")
+	# 55e. 按 I: 攻击和物品栏的键交换(物品栏那一格换成 J), 状态行写着和谁交换了
+	await _key_tap(KEY_I)
+	await _step(2)
+	await _shot("55e_key_swapped")
+	# 55h. 关掉菜单: 说明面板里的键帽跟着换(攻击 I、物品栏 J); 拍完恢复默认, 后面的截图还是默认的键
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _step(4)
+	await _shot("55h_rebound_help")
+	Settings.reset_keys()
+	await _drop(main)
+	# 55f. 地牢里返回角色选择: 先确认(多一句"现在这一趟不要了")
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	battle.debug_draw = false
+	sys = main.get_node("SystemUI")
+	await _step(130)   # 等地名横幅淡掉
+	await _press("ui_cancel")
+	await _step(2)
+	await _mouse_click(sys.menu_button(1).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55f_leave_dungeon")
+	await _drop(main)
+	# 55g. 用指令放技能(点一下 ↑ 再按 J = 升龙斩): 头上飘 +2 MP(3 级的升龙斩要 10 MP, 回 20%)
+	main = await _spawn_single()
+	var player: Player = _game(main).player
+	main.get_node("Battle").debug_draw = false
+	player.level = 12
+	player.skills.sp_total += 50   # 不走 add_sp: 那样头上会飘一行 SP +50, 压住要拍的 +2 MP
+	_learn(player, "rising_slash", 3)
+	_spawn_monster_at(main, "slime", Vector2(720, 464), 500)
+	player.global_position = Vector2(620, 464)
+	player.facing = 1
+	player.mp = float(player.max_mp) - 12.0
+	await _step(6)
+	Input.action_press("move_up")
+	await _step(1)
+	Input.action_release("move_up")
+	await _step(1)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(10)
+	await _shot("55g_command_refund")
+	await _step(80)
+	await _drop(main)
+
 ## 48~53. 按 F2 换成简体中文之后的几个场景: 检查中文能显示、没有漏翻的地方。拍完换回英文
 func _capture_zh() -> void:
 	# 48. 城镇的广场: 按 F2 的那一刻, 屏幕中央的横幅报出新语言; 说明面板 / 状态面板已经是中文
@@ -2625,6 +2726,24 @@ func _capture_zh() -> void:
 	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
 	await _step(2)
 	await _shot("52b_zh_shop")
+	await _drop(main)
+	# 55i ~ 55k. 中文的系统菜单、选项的 Game 页、Keys 页
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _step(130)   # 等地名横幅淡掉
+	var sys: SystemUI = main.get_node("SystemUI")
+	await _press("ui_cancel")
+	await _step(2)
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55i_zh_system_menu")
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55j_zh_options_game")
+	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _shot("55k_zh_options_keys")
 	await _drop(main)
 	I18n.set_locale("en")
 

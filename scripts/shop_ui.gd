@@ -312,12 +312,13 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 				Inventory.Trade.NO_ROOM:
 					_flash(I18n.t("Inventory full"), UiKit.BAD)
 
-## 卖 ref 这一格: 稀有及以上先弹确认框(东西还在原来的格子里, 确认了才卖), 其余直接卖
+## 卖 ref 这一格: 稀有及以上先弹确认框(东西还在原来的格子里, 确认了才卖), 其余直接卖。
+## 设置里能把这道确认关掉(和 DNF 一样, Settings 的 confirm_sell): 关着的时候稀有装备也直接卖
 func _sell(ref: Inventory.Ref) -> void:
 	var stack: ItemStack = game.player.inventory.stack_at(ref) if ref is Inventory.Ref else null
 	if stack == null:
 		return
-	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
+	if Settings.option("confirm_sell") and ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
 		_pending = ref
 		_pending_id = stack.def.id
 		_write_confirm(stack)
@@ -376,11 +377,13 @@ func _refresh() -> void:
 	_rebuild_rows()
 	_hint.text = _hint_for(_tab)
 
-## 这一页的操作提示(已翻译)
+## 这一页的操作提示(已翻译)。卖的那一页: 设置里开着"卖稀有及以上先确认"才写这一句(Settings 的 confirm_sell)
 func _hint_for(tab: int) -> String:
 	match tab:
 		Tab.SELL:
-			return I18n.t("Click: sell the whole stack      rare or better asks first")
+			if Settings.option("confirm_sell"):
+				return I18n.t("Click: sell the whole stack      rare or better asks first")
+			return I18n.t("Click: sell the whole stack")
 		Tab.BUYBACK:
 			return I18n.t("Click: buy it back")
 	return I18n.f("Click: buy 1      Shift + click: buy %d", [BATCH])

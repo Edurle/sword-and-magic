@@ -15,6 +15,8 @@ const TEXT := UiKit.TEXT
 const HINT := UiKit.HINT
 ## 进游戏换到哪个场景
 const MAIN_SCENE := "res://scenes/main.tscn"
+## 这个场景自己(project.godot 的主场景): 游戏里返回角色选择时换回它(Game.return_to_title)
+const SCENE := "res://scenes/title.tscn"
 ## 游戏名在 project.godot 的哪一项
 const NAME_SETTING := "application/config/name"
 ## 按钮多大 / 角色栏那一块多宽
@@ -50,6 +52,8 @@ var _selected := 0
 var _summary: Dictionary = {}
 
 func _ready() -> void:
+	# 操作提示里的键帽从输入映射读: 先把玩家改过的按键套上(Settings)
+	Settings.ensure_loaded()
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -6,15 +6,15 @@ PLAYER,玩家
 Battle Aura,斗气
 DUNGEON,地下城
 TOWN  ·  %s,城镇  ·  %s
-"Move        WASD / Arrows        left / right,  and depth (up / down)","移动        WASD / 方向键        左右, 以及纵深(上下)"
-Jump         Space        Attack     J        (air attack: J while jumping),跳跃         空格        攻击     J        (跳跃中按 J: 空中攻击)
+"Move        %s        left / right,  and depth (up / down)","移动        %s        左右, 以及纵深(上下)"
+Jump         %s        Attack     %s        (air attack: %s while jumping),跳跃         %s        攻击     %s        (跳跃中按 %s: 空中攻击)
 Doors       walk into an open door to change room,"门       走进开着的门, 换一个房间"
                  locked until the room is cleared,                 清空这个房间之前是锁着的
-I  inventory      K  skills      P  character      X  pick up,I  物品栏      K  技能      P  人物      X  拾取
-1 - 6  quick items      Q E F G H C  cast skills,1 - 6  快捷栏道具      Q E F G H C  放技能
-R  play again (new layout)        B  back to town        F1  debug draw      F2  language,R  再打一次(新的布局)        B  回城        F1  调试绘制      F2  切换语言
-"World map     N  ->  pick a region, a dungeon and a difficulty",世界地图     N  ->  选区域、地牢和难度
-1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language,1 - 6  快捷栏道具      Q E F G H C  放技能      F1  调试绘制      F2  切换语言
+%s  inventory      %s  skills      %s  character      %s  pick up      %s  menu,%s  物品栏      %s  技能      %s  人物      %s  拾取      %s  菜单
+%s  quick items      %s  cast skills,%s  快捷栏道具      %s  放技能
+"World map     %s  ->  pick a region, a dungeon and a difficulty",世界地图     %s  ->  选区域、地牢和难度
+%s  quick items      %s  cast skills      %s  debug draw      %s  language,%s  快捷栏道具      %s  放技能      %s  调试绘制      %s  切换语言
+%s  play again (new layout)        %s  back to town        %s  debug draw      %s  language,%s  再打一次(新的布局)        %s  回城        %s  调试绘制      %s  切换语言
 Lane   Y%d / %d,纵深格   Y%d / %d
 %d lanes x %.0fpx (%s),"共 %d 格, 每格 %.0fpx(%s)"
 by count,按格数
@@ -70,7 +70,7 @@ Sort,整理
 Right-click: equip / use,右键: 穿上 / 使用
 Shift + click: quick move,Shift + 左键: 快速移动
 Drop this item?,要扔掉这件物品吗？
-It lands on the ground here. Walk up to it and press X to pick it up again.,它会掉在脚边的地上。走过去按 X 可以再捡起来。
+It lands on the ground here. Walk up to it and press %s to pick it up again.,它会掉在脚边的地上。走过去按 %s 可以再捡起来。
 Drop,扔掉
 Cancel,取消
 All skills reset. Your SP is back.,"全部技能已重置, SP 全部退回。"
@@ -94,7 +94,7 @@ Reset all,全部重置
 CHARACTER,人物
 MAX level,满级
 WORLD MAP,世界地图
-"N / Esc  close      click a region, then a dungeon, then a difficulty","N / Esc  关闭      先点区域, 再点地牢, 最后选难度"
+"%s / Esc  close      click a region, then a dungeon, then a difficulty","%s / Esc  关闭      先点区域, 再点地牢, 最后选难度"
 You  ·  Lv.%d,你  ·  Lv.%d
 Locked  ·  clear %s first,没解锁  ·  先通关「%s」
 the dungeon,这个地牢
@@ -108,9 +108,9 @@ DIFFICULTY,难度
 Enter dungeon,进入地下城
 Close,关闭
 Command,指令
-Combo      J x%d: the last hit knocks down,连击      连按 J 共 %d 段: 最后一段击倒
+Combo      %s x%d: the last hit knocks down,连击      连按 %s 共 %d 段: 最后一段击倒
 "Command    tap a direction, then %s: casts the skill with that command","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能"
-Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo),移动      WASD / 方向键        跳跃  空格        攻击  J  (连按 %d 下 = 连击)
+Move      %s        Jump  %s        Attack  %s  (x%d = combo),移动      %s        跳跃  %s        攻击  %s  (连按 %d 下 = 连击)
 Travel     street's edge  ->  next district        back-wall gates  ->  that region's map,移动     街道的边缘  ->  去下一个街区        后墙脚下的门  ->  通向的区域(大地图)
 %d x %d      %s,%d x %d      %s
 NORMAL,普通
@@ -158,7 +158,7 @@ Click: buy 1      Shift + click: buy %d,左键: 买 1 个      Shift + 左键: �
 Sell price  %s G each  (%s G for all),出售价  每个 %s G（一共 %s G）
 Price  %s G,价格  %s G
 Sell this item?,要卖掉这件东西吗？
-I  inventory      K  skills      P  character      X  pick up / shop,I  物品栏      K  技能      P  人物      X  拾取 / 商店
+%s  inventory      %s  skills      %s  character      %s  pick up / shop      %s  menu,%s  物品栏      %s  技能      %s  人物      %s  拾取 / 商店      %s  菜单
 SELECT CHARACTER,选择角色
 GAME START,游戏开始
 CREATE CHARACTER,创建角色
@@ -174,8 +174,8 @@ Delete this character?,删除这个角色？
 The save file is deleted for good. This cannot be undone.,存档会被彻底删除。删除之后无法恢复。
 Delete,删除
 %s  delete      %s  cancel,%s  删除      %s  取消
-Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x%d = combo),移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 %d 下 = 连击)
-Combo      J x%d: the last hit knocks down          Dash attack      J while dashing,连击      连按 J 共 %d 段: 最后一段击倒          跑攻    冲刺中按 J
+Move      %s (x2 = dash)        Jump  %s        Attack  %s  (x%d = combo),移动      %s (连按 2 下 = 冲刺)        跳跃  %s        攻击  %s  (连按 %d 下 = 连击)
+Combo      %s x%d: the last hit knocks down          Dash attack      %s while dashing,连击      连按 %s 共 %d 段: 最后一段击倒          跑攻    冲刺中按 %s
 (dashing),(冲刺中)
 Summons,召唤
 At most,同时最多
@@ -218,3 +218,60 @@ Root,束缚
 %d%% / s,%d%% / 秒
 Gate   %s,城门   %s
 Shop   %s,商店   %s
+"Command    tap a direction, then %s: casts the skill, %s%% MP back","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能 (回复 %s%% MP)"
+Command    commands are off  ·  %s > Options turns them on,指令    指令输入关着  ·  %s > 选项里打开
+Click: sell the whole stack,左键: 整堆卖出
+Space,空格
+Enter,回车
+Escape,Esc
+SYSTEM,系统菜单
+Options,选项
+Character Select,返回角色选择
+Quit Game,退出游戏
+%s  back,%s  返回
+Return to character select?,要返回角色选择吗？
+Quit the game?,要退出游戏吗？
+Your progress is saved first.,进度会先保存。
+The current dungeon run is left behind.,现在这一趟地牢就不要了。
+Quit,退出
+Game,游戏
+Keys,按键
+Reset to defaults,恢复默认
+Back,返回
+Click a key to change it  ·  right-click: clear  ·  %s: cancel,点一下键位 = 改  ·  右键 = 清掉  ·  %s = 取消
+Swapped with %s,和「%s」交换了
+Every action keeps at least one key.,每个动作至少留一个键。
+Press a key for %s  ·  %s: cancel,给「%s」按一个键  ·  %s: 取消
+Everything is back to the defaults.,全部恢复默认。
+Language,语言
+Skill command input,技能指令输入
+Tap a skill's command to cast it: %s%% of its MP cost comes back.,照着指令搓出技能: 回复它 MP 消耗的 %s%%。
+Tap a skill's command to cast it without using the skill bar.,"照着指令搓出技能, 不用占技能栏。"
+Confirm selling rare or better,出售稀有及以上装备时确认
+"The shop asks before selling rare, epic or legendary gear.",商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。
+Move up,向上移动
+Move down,向下移动
+Move left,向左移动
+Move right,向右移动
+Jump,跳跃
+Attack,攻击
+Skill 1,技能 1
+Skill 2,技能 2
+Skill 3,技能 3
+Skill 4,技能 4
+Skill 5,技能 5
+Skill 6,技能 6
+Pick up,拾取
+Quick item 1,快捷栏道具 1
+Quick item 2,快捷栏道具 2
+Quick item 3,快捷栏道具 3
+Quick item 4,快捷栏道具 4
+Quick item 5,快捷栏道具 5
+Quick item 6,快捷栏道具 6
+Inventory,物品栏
+Skills,技能
+Character,人物
+World map,世界地图
+Back to town,回城
+Play again,再打一次
+Debug draw,调试绘制

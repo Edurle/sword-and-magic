@@ -4,7 +4,8 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   sp        SP 的规则: {"start": 开局有多少 SP}
-##   commands  可选, 指令(搓招)的规则: {"window": 相邻两步最多隔几秒(> 0)}; 不写是 0.3
+##   commands  可选, 指令(搓招)的规则: {"window": 相邻两步最多隔几秒(> 0), 不写是 0.3;
+##                                   "refund": 用指令放技能回这个技能 MP 消耗的百分之几(>= 0, 向下取整), 不写是 0 = 不回}
 ##   basic     人物的基本攻击(普攻), 必填: {"combo_hold", "ground", "air"}
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
 ##             ground      地面连击的段, 按顺序, 至少一段。每一段的字段都可以不写(用 AttackDef 的默认值):
@@ -188,6 +189,8 @@ static var _dash_window := DEFAULT_DASH_WINDOW
 static var _dash_anim := DEFAULT_DASH_ANIM
 static var _basic_dash: AttackDef = null
 static var _command_window := DEFAULT_COMMAND_WINDOW
+## 用指令放技能回 MP 消耗的百分之几(和 DNF 一样, 指令放的有奖励); 0 = 不回
+static var _command_refund := 0.0
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -225,6 +228,7 @@ static func _reset() -> void:
 	_has_dash = false
 	_basic_dash = null
 	_command_window = DEFAULT_COMMAND_WINDOW
+	_command_refund = 0.0
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -466,7 +470,7 @@ static func _parse_force(raw: Dictionary, def: SkillDef, where: String) -> void:
 		_fail("%s: 强制技能自己放不出来, 不能配指令 command" % where)
 
 # ---------------------------------------------------------------- 指令 / 基本攻击
-## 指令的规则(commands 段, 可以不写): window = 相邻两步最多隔几秒
+## 指令的规则(commands 段, 可以不写): window = 相邻两步最多隔几秒, refund = 用指令放技能回 MP 消耗的百分之几(见文件头)
 static func _parse_commands(v) -> void:
 	_command_window = DEFAULT_COMMAND_WINDOW
 	if v == null:
@@ -474,11 +478,12 @@ static func _parse_commands(v) -> void:
 	if not (v is Dictionary):
 		_fail("commands 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["window"], "commands")
+	_check_keys(v, ["window", "refund"], "commands")
 	_command_window = _number(v.get("window", DEFAULT_COMMAND_WINDOW), "commands.window", 0.0)
 	_positive(_command_window, "commands.window")
 	if _command_window <= 0.0:
 		_command_window = DEFAULT_COMMAND_WINDOW
+	_command_refund = _number(v.get("refund", 0.0), "commands.refund", 0.0)
 
 ## 这个键能不能当指令的最后一键: 攻击 / 跳跃 / 技能栏的键, 而且输入映射里要有这个动作
 static func _is_command_key(key: String) -> bool:
@@ -1081,6 +1086,16 @@ static func command_window() -> float:
 	ensure_loaded()
 	return _command_window
 
+## 用指令放技能回这个技能 MP 消耗的百分之几(和 DNF 一样, 搓出来的技能有奖励; 见 Player._cast_skill); 0 = 不回
+static func command_refund() -> float:
+	ensure_loaded()
+	return _command_refund
+
+## 上面那个数写给人看的样子("20" / "12.5"): 说明面板和设置窗口用
+static func command_refund_text() -> String:
+	var refund := command_refund()
+	return str(int(refund)) if refund == floorf(refund) else str(refund)
+
 ## 提示框里"击倒"那一行的文字(已翻译): 这个技能的判定把目标挑飞(落地之后倒地)是 Launches, 只放倒是 Knocks down;
 ## 都不会让目标倒地的是 ""。按等级线性变化的值, 1 级和最高级里只要有一级会就行
 static func knockdown_text(def: SkillDef) -> String:
@@ -1110,16 +1125,10 @@ static func _arrow_of(action: String) -> String:
 			return arrow
 	return "?"
 
-## 一个按键动作在键盘上是哪个键(改了按键说明也跟着变); 没有这个动作 / 没绑键盘键时是空串。
-## project.godot 里自己的动作记的是物理键码; 引擎内置的动作(ui_cancel 的 Esc)只记了键码, 所以两个都看
+## 一个按键动作在键盘上是哪个键, 显示用的名字(改了按键、换了语言, 说明都跟着变); 没有这个动作 / 没绑键盘键时是空串。
+## 能改键的动作问 Settings(玩家改过的按键在那儿, 见 Settings.key_text), 引擎内置的动作(ui_cancel 的 Esc)现问 InputMap
 static func action_key(action: String) -> String:
-	if not InputMap.has_action(action):
-		return ""
-	for e in InputMap.action_get_events(action):
-		if e is InputEventKey:
-			var key := e as InputEventKey
-			return OS.get_keycode_string(key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode)
-	return ""
+	return Settings.key_text(Settings.primary_key(action))
 
 ## 技能栏第 index 格的键帽(输入映射里的 skill_N); 没有这个动作时是空串
 static func slot_key(index: int) -> String:

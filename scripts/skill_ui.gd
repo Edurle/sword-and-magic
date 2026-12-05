@@ -177,9 +177,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if book == null:
 		return
 	if _confirm.visible:
-		# 重置确认框开着: Esc / K 关掉它, 别的键先不管
+		# 重置确认框开着: Esc / K 关掉它, 别的键先不管。这一下不再往下传(排在这后面的是 Game: 没人要的 Esc 在它那儿是开系统菜单)
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_skills"):
 			cancel_confirm()
+			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_skills") or (event.is_action_pressed("ui_cancel") and _window.visible):
 		toggle_window()
@@ -363,6 +364,10 @@ func retranslate() -> void:
 	if _status_time <= 0.0:
 		_hints[0].text = _hint_texts[0]
 	_hints[1].text = _hint_texts[1]
+	# 技能栏格子上的键帽从输入映射读: 玩家改了按键(也走这里重写)跟着换
+	for i in SkillBook.SLOT_COUNT:
+		_bar_views[i].key_label = SkillDB.slot_key(i)
+		_bar_views[i].queue_redraw()
 	_refresh()
 
 ## 鼠标停在 view 上: 这个技能的说明。空的技能栏格子不显示
@@ -465,6 +470,11 @@ func _hint_for(view: SkillSlot) -> String:
 func _row(label: String, text: String, color: Color) -> void:
 	UiKit.label(label, UiKit.HINT, 13, _tt_rows)
 	UiKit.label(text, color, 13, _tt_rows)
+
+## 把提示框收起来: 系统菜单打开的时候调(鼠标停在技能栏的格子上时它开着, 会留在压暗层的上面)。
+## 鼠标再动的时候该出来的照旧出来
+func hide_tooltip() -> void:
+	_tooltip.visible = false
 
 ## 提示框跟着鼠标, 贴边时翻到另一侧、不去压窗口带的最下面(见 UiKit.place_tooltip)
 func _place_tooltip() -> void:

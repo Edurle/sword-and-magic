@@ -19,6 +19,10 @@ extends Node2D
 ## 文件的格式在 SaveDB; 人物的那一段由 Player.to_save 拼。读了档的人站在城镇里, HP / MP 回满; 地牢里走到哪儿不存。
 ## 选人界面(TitleScreen, 项目的入口场景)只是这个场景的前脸: 进游戏 = 换到这个场景。
 ##
+## 系统菜单(和 DNF 一样按 Esc): 没有别的窗口要这一下 Esc 的时候这里说开(open_system_menu, 界面 SystemUI 接 system_menu_requested),
+## 里面是选项 / 返回角色选择(return_to_title: 先存盘再换回选人界面)/ 退出游戏(quit_game: 先存盘再退出)。
+## 开着的时候 menu_open: 人物锁输入, 别的按键 SystemUI 截住了(它排在场景树的最后, 最先收到)
+##
 ## 切换地点(渐隐 -> 换地点 -> 渐显)期间 transitioning = true: 玩家输入锁定, 门不再触发。
 ## 开局在城镇, 画面从全黑渐显。
 
@@ -39,6 +43,11 @@ signal dungeon_results(run: RunLog)
 signal shop_requested(id: String)
 ## 商店关了: 界面自己关的(Esc / 点了关闭), 或者是这里关的(走出店员的范围 / 换地点 / 开大地图)
 signal shop_closed
+## 要打开系统菜单了(Esc 没有别的窗口要): 界面(SystemUI)接上它打开
+signal system_menu_requested
+## 选了返回角色选择(return_to_title) / 退出游戏(quit_game): 存盘之后发, leaves 为 true 时接着换场景 / 退出
+signal returning_to_title
+signal quitting
 
 ## 黑屏渐隐 / 渐显的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var fade_time := 0.25
@@ -73,6 +82,13 @@ var world_map_open := false:
 	set(value):
 		world_map_open = value
 		player.input_locked = value or transitioning
+## 系统菜单开着(界面 SystemUI 开 / 关它): 人物不能动, 按键被 SystemUI 截住。别的窗口不用关, 开在它后面
+var menu_open := false:
+	set(value):
+		menu_open = value
+		player.input_locked = value or transitioning
+## 返回角色选择 / 退出游戏时真的换场景 / 退出: 测试里设成 false, 只收 returning_to_title / quitting
+var leaves := true
 
 var _fade: ColorRect
 var _fade_title: Label
@@ -108,6 +124,9 @@ func _notification(what: int) -> void:
 		save_game()
 
 func _physics_process(_delta: float) -> void:
+	# 系统菜单开着人物就一直锁着: 换地点 / 换房间的流程收尾时会把输入解开(比如开着菜单挨了一下、被击退进门洞), 这里每帧再锁上
+	if menu_open and not player.input_locked:
+		player.input_locked = true
 	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
 	if transitioning or world_map_open or not (place is PlaceMap):
 		return
@@ -121,6 +140,10 @@ func _physics_process(_delta: float) -> void:
 			return
 
 func _unhandled_input(event: InputEvent) -> void:
+	# 这一下 Esc 前面的界面都不要(大地图 / 商店 / 物品栏 / 技能 / 人物 / 结算画面开着的话, 轮不到这里): 没有窗口开着 -> 开系统菜单。
+	# 系统菜单自己开着的时候按键到不了这里(SystemUI 截住了)
+	if event.is_action_pressed("ui_cancel"):
+		open_system_menu()
 	if transitioning or world_map_open or not (place is Dungeon):
 		return   # R / B 只在地牢里有用; 大地图开着的时候按键都被 WorldMapUI 截住了
 	if (place as Dungeon).transitioning:
@@ -224,6 +247,38 @@ func _near_keeper() -> bool:
 ## 人物在店员旁边按了 X: 打开它的商店
 func _on_talk_requested(npc: Prop) -> void:
 	open_shop(npc.shop, npc)
+
+# ---------------------------------------------------------------- 系统菜单
+## 系统菜单现在能不能开: 人物锁着输入的时候开不了(切换地点 / 换街区 / 换房间、大地图和菜单自己开着的时候人物都锁着; 开着大地图的时候 Esc 也是大地图先收)
+func can_open_system_menu() -> bool:
+	return not player.input_locked
+
+## 打开系统菜单(Esc 没有别的窗口要): 人物锁输入, 发 system_menu_requested(SystemUI 接上它显示)。开不了返回 false
+func open_system_menu() -> bool:
+	if not can_open_system_menu():
+		return false
+	menu_open = true
+	system_menu_requested.emit()
+	return true
+
+## 关掉系统菜单(SystemUI 关的时候调): 人物恢复控制
+func close_system_menu() -> void:
+	menu_open = false
+
+## 返回角色选择(系统菜单里选的, 和 DNF 一样): 先把没写的存盘, 再换回选人界面。
+## 地牢里走到哪儿、这一趟的记录不存(和退出游戏一样)
+func return_to_title() -> void:
+	save_game()
+	returning_to_title.emit()
+	if leaves:
+		get_tree().change_scene_to_file(TitleScreen.SCENE)
+
+## 退出游戏(系统菜单里选的): 先把没写的存盘, 再退出
+func quit_game() -> void:
+	save_game()
+	quitting.emit()
+	if leaves:
+		get_tree().quit()
 
 # ---------------------------------------------------------------- 难度
 ## 这个地牢已经连续通关到第几档(0 = 没通关过)

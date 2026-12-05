@@ -215,20 +215,25 @@ func _on_place_changed(place: Node) -> void:
 	_set_town_help(m.current)
 	show_banner(I18n.t(m.def.display_name).to_upper(), Color("ffd96a"), 2.2)
 
+## 说明面板里的键帽都从输入映射里读(SkillDB.action_key): 玩家改了按键、换了语言, 这几行跟着重写(retranslate / I18n.refresh_texts)。
+## 最长的一行不能比 R / B / F1 / F2 那一行更长(英文 14 号字 544 px): 面板的宽度就是被最长的一行撑出来的, 再长就压到场地上了
+const DIR_ORDER := ["move_up", "move_left", "move_down", "move_right"]
+
 ## 地牢里的说明面板: 标题是地牢的名字(没有定义时是 DUNGEON), 名字下面的一行带着这一趟的难度
 func _set_dungeon_help() -> void:
 	var title := I18n.t("DUNGEON") if dungeon.def == null else I18n.t(dungeon.def.display_name).to_upper()
 	var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
 	_set_help(title, sub, [
-		[I18n.t("Move        WASD / Arrows        left / right,  and depth (up / down)"), TEXT],
-		[I18n.t("Jump         Space        Attack     J        (air attack: J while jumping)"), TEXT],
+		[I18n.f("Move        %s        left / right,  and depth (up / down)", [_dir_keys()]), TEXT],
+		[I18n.f("Jump         %s        Attack     %s        (air attack: %s while jumping)", [SkillDB.action_key("jump"), SkillDB.action_key("attack"), SkillDB.action_key("attack")]), TEXT],
 		[I18n.t("Doors       walk into an open door to change room"), HINT],
 		[I18n.t("                 locked until the room is cleared"), HINT],
 		[_combo_line(), TEXT],
 		[_command_line(), TEXT],
-		[I18n.t("I  inventory      K  skills      P  character      X  pick up"), KEY],
-		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills"), KEY],
-		[I18n.t("R  play again (new layout)        B  back to town        F1  debug draw      F2  language"), KEY],
+		[_windows_line(false), KEY],
+		[_bars_line(false), KEY],
+		[I18n.f("%s  play again (new layout)        %s  back to town        %s  debug draw      %s  language",
+			[SkillDB.action_key("reset"), SkillDB.action_key("back_to_town"), SkillDB.action_key("toggle_debug"), SkillDB.action_key("switch_language")]), KEY],
 	])
 
 ## 城镇里的说明面板: 标题是城镇的名字, 名字下面一行写当前街区。
@@ -237,31 +242,78 @@ func _set_town_help(place: Place) -> void:
 	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
 		[_move_line(), TEXT],
 		[_command_line(), TEXT],
-		[I18n.t("World map     N  ->  pick a region, a dungeon and a difficulty"), KEY],
+		[I18n.f("World map     %s  ->  pick a region, a dungeon and a difficulty", [SkillDB.action_key("toggle_world_map")]), KEY],
 		[I18n.t("Travel     street's edge  ->  next district        back-wall gates  ->  that region's map"), HINT],
-		[I18n.t("I  inventory      K  skills      P  character      X  pick up / shop"), KEY],
-		[I18n.t("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"), KEY],
+		[_windows_line(true), KEY],
+		[_bars_line(true), KEY],
 	])
+
+## 说明面板里移动的那几个键(已翻译): 上下左右各取第 n 格的键算一套, 套与套之间用 / 隔开——默认是 "WASD / ↑←↓→"。
+## 一套里的键挨着写(单字符的键名之间不留空格, 像 WASD; 键名不止一个字符的(Page Up)前后空一格), 面板宽不了
+func _dir_keys() -> String:
+	var sets: PackedStringArray = []
+	for slot in Settings.SLOTS:
+		var keys: PackedStringArray = []
+		for action: String in DIR_ORDER:
+			var codes := Settings.keys_of(action)
+			if slot < codes.size():
+				keys.append(Settings.key_text(codes[slot]))   # 空格位是 "", 不占地方
+		var text := ""
+		var wide := false   # 前一个键的名字不止一个字符: 这个键前面空一格
+		for key: String in keys:
+			text += (" " if wide or key.length() > 1 else "") + key
+			wide = key.length() > 1
+		if text != "":
+			sets.append(text)
+	return " / ".join(sets)
 
 ## 说明面板里讲移动 / 跳跃 / 攻击的那一行(城镇, 已翻译): 人物会冲刺(skills.json 的 basic.dash)的时候在方向键后面写上连按两下 = 冲刺
 func _move_line() -> String:
 	var steps := SkillDB.basic_steps().size()
 	if SkillDB.has_dash():
-		return I18n.f("Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x%d = combo)", [steps])
-	return I18n.f("Move      WASD / Arrows        Jump  Space        Attack  J  (x%d = combo)", [steps])
+		return I18n.f("Move      %s (x2 = dash)        Jump  %s        Attack  %s  (x%d = combo)",
+			[_dir_keys(), SkillDB.action_key("jump"), SkillDB.action_key("attack"), steps])
+	return I18n.f("Move      %s        Jump  %s        Attack  %s  (x%d = combo)", [_dir_keys(), SkillDB.action_key("jump"), SkillDB.action_key("attack"), steps])
 
 ## 说明面板里讲普通攻击连击的那一行(已翻译): 连按几下、最后一下击倒。段数跟着配置走;
 ## 人物会冲刺的时候后面再带上跑攻(城镇里没有这一行: 那里只有 6 行的位置, 冲刺并在第一行里)
 func _combo_line() -> String:
 	var steps := SkillDB.basic_steps().size()
 	if SkillDB.has_dash():
-		return I18n.f("Combo      J x%d: the last hit knocks down          Dash attack      J while dashing", [steps])
-	return I18n.f("Combo      J x%d: the last hit knocks down", [steps])
+		return I18n.f("Combo      %s x%d: the last hit knocks down          Dash attack      %s while dashing",
+			[SkillDB.action_key("attack"), steps, SkillDB.action_key("attack")])
+	return I18n.f("Combo      %s x%d: the last hit knocks down", [SkillDB.action_key("attack"), steps])
 
-## 说明面板里讲指令的那一行(已翻译): 攻击 / 跳跃 / 技能栏前两格的键帽从输入映射里读
+## 说明面板里讲指令的那一行(已翻译): 攻击 / 跳跃 / 技能栏前两格的键帽从输入映射里读。用指令放技能回 MP 的话写上回百分之几(skills.json 的 commands.refund);
+## 设置里关了指令输入的时候写"关着"和去哪儿打开(Settings 的 commands)
 func _command_line() -> String:
+	if not Settings.option("commands"):
+		return I18n.f("Command    commands are off  ·  %s > Options turns them on", [SkillDB.action_key("ui_cancel")])
 	var keys := "%s / %s / %s / %s" % [SkillDB.action_key("attack"), SkillDB.action_key("jump"), SkillDB.slot_key(0), SkillDB.slot_key(1)]
+	if SkillDB.command_refund() > 0.0:
+		return I18n.f("Command    tap a direction, then %s: casts the skill, %s%% MP back", [keys, SkillDB.command_refund_text()])
 	return I18n.f("Command    tap a direction, then %s: casts the skill with that command", [keys])
+
+## 说明面板里讲开窗口的那一行(已翻译): 物品栏 / 技能 / 人物 / 拾取的键, 最后是系统菜单(Esc)。in_town = 城镇里(拾取那一项带上"和店员说话")
+func _windows_line(in_town: bool) -> String:
+	if in_town:
+		return I18n.f("%s  inventory      %s  skills      %s  character      %s  pick up / shop      %s  menu",
+			[SkillDB.action_key("toggle_inventory"), SkillDB.action_key("toggle_skills"), SkillDB.action_key("toggle_character"), SkillDB.action_key("pick_up"), SkillDB.action_key("ui_cancel")])
+	return I18n.f("%s  inventory      %s  skills      %s  character      %s  pick up      %s  menu",
+		[SkillDB.action_key("toggle_inventory"), SkillDB.action_key("toggle_skills"), SkillDB.action_key("toggle_character"), SkillDB.action_key("pick_up"), SkillDB.action_key("ui_cancel")])
+
+## 说明面板里讲快捷栏 / 技能栏的那一行(已翻译): 快捷栏和技能栏各列出每一格的键, 键与键之间空一格。with_system = 再带上调试绘制和语言(地牢里这两样在最后一行)
+func _bars_line(with_system: bool) -> String:
+	var items: PackedStringArray = []
+	for i in Inventory.QUICK_SIZE:
+		items.append(SkillDB.action_key("quick_%d" % (i + 1)))
+	var casts: PackedStringArray = []
+	for i in SkillBook.SLOT_COUNT:
+		casts.append(SkillDB.slot_key(i))
+	if with_system:
+		return I18n.f("%s  quick items      %s  cast skills      %s  debug draw      %s  language",
+			[" ".join(items), " ".join(casts), SkillDB.action_key("toggle_debug"), SkillDB.action_key("switch_language")])
+	return I18n.f("%s  quick items      %s  cast skills", [" ".join(items), " ".join(casts)])
 
 ## 说明里名字下面的一行: 城镇里写当前街区的名字
 func _district_text(place: Place) -> String:
@@ -493,8 +545,8 @@ func _build_vitals() -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", VitalsBar.GAP)
 	_vitals.add_child(box)
-	_hp_bar = _vital_bar(box, "HP", VitalsBar.HP_COLOR)
-	_mp_bar = _vital_bar(box, "MP", VitalsBar.MP_COLOR)
+	_hp_bar = _vital_bar(box, "HP", UiKit.HP_COLOR)
+	_mp_bar = _vital_bar(box, "MP", UiKit.MP_COLOR)
 	var gauge := CharacterDB.special()
 	if gauge != null:
 		_special_bar = _vital_bar(box, gauge.name, gauge.color)
@@ -659,9 +711,6 @@ class VitalsBar extends Control:
 	const TEXT_SIZE := 11
 	## 左右两头的字离边多远
 	const PAD := 7.0
-	## 生命值红、法力值蓝(和 DNF 一样); 特殊能力条的颜色来自配置
-	const HP_COLOR := Color("e5484d")
-	const MP_COLOR := Color("3e8ef7")
 
 	## 左边的字: HP / MP, 或者特殊能力名字的英文原文
 	var caption := ""

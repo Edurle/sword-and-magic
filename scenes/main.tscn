@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3 uid="uid://dre3aj30wcqg0"]
+[gd_scene load_steps=13 format=3 uid="uid://dre3aj30wcqg0"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/game.tscn" id="2_game"]
@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://scripts/world_map_ui.gd" id="13_world_map"]
 [ext_resource type="Script" path="res://scripts/clear_ui.gd" id="14_clear"]
 [ext_resource type="Script" path="res://scripts/shop_ui.gd" id="15_shop"]
+[ext_resource type="Script" path="res://scripts/system_ui.gd" id="16_system"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -49,3 +50,7 @@ script = ExtResource("15_shop")
 [node name="WorldMapUI" type="CanvasLayer" parent="."]
 layer = 20
 script = ExtResource("13_world_map")
+
+[node name="SystemUI" type="CanvasLayer" parent="."]
+layer = 15
+script = ExtResource("16_system")

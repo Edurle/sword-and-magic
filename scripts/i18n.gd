@@ -132,7 +132,7 @@ static func set_locale(id: String) -> bool:
 		return false
 	TranslationServer.set_locale(id)
 	_save(id)
-	_refresh_tree()
+	refresh_texts()
 	return true
 
 ## 换成下一种语言(最后一种之后回到第一种), 返回新的语言
@@ -170,8 +170,13 @@ static func _save(id: String) -> void:
 	cfg.set_value(SECTION, "locale", id)
 	cfg.save(save_path)
 
-## 换了语言之后: 实现了 retranslate() 的节点(各界面)把写死的文字重写一遍, 自己画文字的控件重画一遍。
-## 只在切换语言的时候跑一次
+## 让界面把文字重写一遍: 换了按键之后也走这里(键帽写在文字里, 说明面板 / 技能栏 / 快捷栏 / 讲指令的那一行要跟着换, 见 Settings)。
+## 换语言由 set_locale 调
+static func refresh_texts() -> void:
+	_refresh_tree()
+
+## 换了语言 / 按键之后: 实现了 retranslate() 的节点(各界面)把写死的文字重写一遍, 自己画文字的控件重画一遍。
+## 只在切换的时候跑一次
 static func _refresh_tree() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:

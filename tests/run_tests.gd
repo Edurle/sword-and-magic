@@ -14,6 +14,7 @@ extends Node
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
 ## + 可破坏物(breakables.json 和地牢配置里的 breakables: 木桶 / 罐子挨人物这边的打会碎、碎了掉东西; 配置、房间里的摆放、同格 / 一下算一下 / 飞行物 / 区域 / 召唤物、碎了之后)
+## + 设置(开关和按键: 能改键的动作、冲突交换、至少留一个键、设置文件)、系统菜单 / 选项窗口(Esc、两页、改键的流程、键帽跟着换、返回角色选择 / 退出游戏)、指令的奖励和开关
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -739,10 +740,11 @@ func _test_i18n_tables() -> void:
 		scan_ok = scan_ok and _scan_line(line).is_empty()
 	_check(scan_ok, "I18N: the leak scan itself catches untranslated strings and leaves the normal ways of writing alone")
 
-	# 表里没有死掉的行: 每一行的原文都有人用(代码里的 I18n.t / f, 脚本里别的字面量比如属性名表, 或者配置里的 name / desc / blurb)
+	# 表里没有死掉的行: 每一行的原文都有人用(代码里的 I18n.t / f, 脚本里别的字面量比如属性名表, 或者配置里的 name / desc / blurb)。
+	# 键名(空格 / 回车 / Esc)是运行时按按键翻译的(Settings.key_text), 脚本里没有它的字面量: 是个键名就算有人用
 	var unused: PackedStringArray = []
 	for key in catalog:
-		if source.find('"%s"' % key) == -1 and not data_texts.has(key):
+		if source.find('"%s"' % key) == -1 and not data_texts.has(key) and OS.find_keycode_from_string(key) == KEY_NONE:
 			unused.append(key)
 	_check(unused.is_empty(), "I18N: every row of the tables is used somewhere, no dead rows  [%s]" % str(unused))
 
@@ -954,6 +956,10 @@ func _run() -> void:
 	# 窗口拖到哪儿了记在设置文件里(UiWindow): 也换成测试自己的文件, 开头和结尾都清掉, 上一次跑测试拖过的位置不带进来
 	UiWindow.save_path = "user://tests_window.cfg"
 	_wipe_window_layout()
+	# 设置的开关和按键(Settings, 记在设置文件里)也换成测试自己的文件: 开头和结尾都清掉, 上一次跑测试改过的开关 / 按键不带进来
+	Settings.save_path = "user://tests_options.cfg"
+	Settings._reset()
+	_wipe_options()
 	print("=== dungeon layout generation ===")
 	await _test_layout()
 	print("=== lanes config ===")
@@ -1020,6 +1026,7 @@ func _run() -> void:
 	print("=== combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions ===")
 	await _test_combo()
 	await _test_commands()
+	await _test_command_options()
 	print("=== dash: double-tapping a direction to run, the dash attack (J while dashing), the running jump ===")
 	await _test_dash()
 	print("=== force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt ===")
@@ -1069,11 +1076,18 @@ func _run() -> void:
 	await _test_save_data()
 	await _test_save_game()
 	await _test_title_screen()
+	print("=== settings: the switches and the key bindings (what can be rebound, swapping keys, every action keeps a key, the settings file); the system menu (Esc) and the options window ===")
+	await _test_settings()
+	await _test_system_menu()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
 	SaveDB.erase()
 	_wipe_window_layout()
+	Settings.reset_options()
+	Settings.reset_keys()
+	Settings._reset()
+	_wipe_options()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -1081,6 +1095,12 @@ func _run() -> void:
 func _wipe_window_layout() -> void:
 	if FileAccess.file_exists(UiWindow.save_path):
 		DirAccess.remove_absolute(UiWindow.save_path)
+
+## 清掉测试自己的设置文件(开关和按键, Settings): 文件删掉, 按键套回 project.godot 的那一套
+func _wipe_options() -> void:
+	if FileAccess.file_exists(Settings.save_path):
+		DirAccess.remove_absolute(Settings.save_path)
+	InputMap.load_from_project_settings()
 
 # ---------------------------------------------------------------- 属性强化 / 抗性、异常状态: 配置
 ## data/ailments.json、character.json 的 combat.element / combat.ailment、属性键 el_* / res_* / ailment_resist: 读出来的值;
@@ -7619,6 +7639,223 @@ func _test_skills_ui() -> void:
 	_check(not ui.confirm_open() and book.rank("rising_slash") == 0 and book.sp_left() == book.sp_total and ui._sp_label.text == "SP %d" % book.sp_total, "SKILL UI: Reset all puts every skill back to Lv.0 and refunds all SP")
 	await _drop(main)
 
+# ---------------------------------------------------------------- 指令的奖励和开关
+## skills.json 的 commands.refund: 用指令放的技能(直接搓出来的、普攻里按指令强制接的)回 MP 消耗的百分之几, 技能栏放的不回, 不超过 MP 上限, 写坏了会被报出来;
+## 设置里的开关 commands 关掉之后指令对不上号, 那几个键退回原本的功能
+func _test_command_options() -> void:
+	# ---- 配置(真正的表)
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and is_equal_approx(SkillDB.command_refund(), 20.0) and SkillDB.command_refund_text() == "20",
+		"REFUND CONFIG: skills.json says a skill cast by its command gives back 20% of its MP cost")
+
+	# ---- 写坏了会被报出来(直接喂数据, 不动真正的配置文件): 负数 / 不是数当成 0, 不认识的键报错; 带小数的照收; 不写 = 不回
+	var ok_skill := {"id": "r_ok", "name": "Ok", "type": "passive", "icon": "res://icon.svg", "stats": {"atk": 1}}
+	var fed := func(commands: Dictionary) -> void:
+		SkillDB._reset()
+		var data := {"basic": {"ground": [{}], "air": {}}, "skills": [ok_skill]}
+		if not commands.is_empty():
+			data["commands"] = commands
+		SkillDB._parse(data)
+		SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	fed.call({"refund": -5, "bonus": 1})
+	var bad := SkillDB.errors
+	_check(bad.size() == 2 and _reports(bad, "commands.refund 要是一个 >= 0 的数: '-5'") and _reports(bad, "commands 里有不认识的字段 'bonus'")
+		and SkillDB.command_refund() == 0.0 and SkillDB.command_refund_text() == "0",
+		"REFUND VALIDATION: a negative refund and an unknown key in commands are reported, and the refund is then 0 (%d problems)" % bad.size())
+	fed.call({"refund": "20"})
+	bad = SkillDB.errors
+	_check(bad.size() == 1 and _reports(bad, "commands.refund 要是一个 >= 0 的数: '20'") and SkillDB.command_refund() == 0.0, "REFUND VALIDATION: a refund that is not a number is reported the same way")
+	fed.call({"refund": 12.5})
+	_check(SkillDB.errors.is_empty() and is_equal_approx(SkillDB.command_refund(), 12.5) and SkillDB.command_refund_text() == "12.5", "REFUND VALIDATION: a fraction is kept as it is and shown with its decimal")
+	fed.call({"window": 0.3})
+	_check(SkillDB.errors.is_empty() and is_equal_approx(SkillDB.command_window(), 0.3) and SkillDB.command_refund() == 0.0, "REFUND VALIDATION: a commands block without refund gives nothing back")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and is_equal_approx(SkillDB.command_refund(), 20.0), "REFUND VALIDATION: the real config loads again after the broken ones")
+
+	# ---- 游戏里(真正的配置): 升龙斩 3 级要 10 MP, 震地波 3 级要 18。MP 回复关掉, 好一步一步对数
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	var book := player.skills
+	var up := SkillDB.skill("rising_slash")
+	var wave := SkillDB.skill("shockwave")
+	var up_cost := int(up.mp.at(3))
+	var wave_cost := int(wave.mp.at(3))
+	_check(up_cost == 10 and wave_cost == 18, "REFUND: setup - Rising Slash Lv.3 costs 10 MP, Shockwave Lv.3 costs 18")
+	var casts: Array = []
+	var fails: Array = []
+	var refunds: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _r: int, _h: int) -> void: casts.append(def.id))
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	player.mp_refunded.connect(func(amount: int) -> void: refunds.append(amount))
+	player.level = 30
+	book.add_sp(1000)
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash",
+			"shockwave", "shockwave", "shockwave"]:
+		book.learn(id, player.level)
+	book.set_slot(0, "rising_slash")
+	book.set_slot(1, "shockwave")
+	player.global_position = _at(main, Vector2(640, 464))
+	player.facing = 1
+	player.mp_regen = 0.0
+	var full := float(player.max_mp)
+	await _step(2)
+
+	# 技能栏放的: 照常扣, 不回
+	await _tap("skill_1")
+	_check(casts == ["rising_slash"] and is_equal_approx(player.mp, full - float(up_cost)) and refunds.is_empty() and not _floating(main, "+2 MP"),
+		"REFUND: a skill cast from the skill bar costs its full MP - nothing comes back")
+	await _step(40)
+	# 指令放的: 扣完回 20%(向下取整), 头上飘一行蓝字
+	book._cooldowns.clear()
+	player.mp = full
+	casts.clear()
+	await _command(["move_up"], "attack")
+	var note := _floating_node(main, "+2 MP")
+	_check(casts == ["rising_slash"] and is_equal_approx(player.mp, full - float(up_cost) + 2.0) and refunds == [2] and note != null and note.color == UiKit.MP_COLOR,
+		"REFUND: the same skill cast by its command gives back 20% of its cost (10 -> 2), shown as a blue +2 MP over the player's head")
+	await _step(40)
+	# 消耗多的技能回得多
+	player.mp = full
+	casts.clear()
+	await _command(["move_down"], "jump")
+	_check(casts == ["shockwave"] and is_equal_approx(player.mp, full - float(wave_cost) + 3.0) and refunds == [2, 3] and _floating(main, "+3 MP"),
+		"REFUND: a costlier skill gets more back (18 -> 3.6, rounded down to 3)")
+	await _step(60)
+	# MP 不够全额消耗: 回的那一点不能拿来垫, 照样放不出来
+	book._cooldowns.clear()
+	player.mp = float(up_cost - 1)
+	casts.clear()
+	fails.clear()
+	refunds.clear()
+	await _command(["move_up"], "attack")
+	_check(casts.is_empty() and fails == [["rising_slash", "Not enough MP"]] and is_equal_approx(player.mp, float(up_cost - 1)) and refunds.is_empty()
+		and player.state == Entity.State.ATTACK and player._segments[0].skill == "",
+		"REFUND: the refund does not lower the bar - one MP short of the full cost the command fails as usual and the attack key does the basic attack")
+	await _step(40)
+
+	# 普攻里强制接出来的: 技能栏的键接的不回, 按指令接的回
+	book.learn("force_shockwave", player.level)
+	_check(book.is_forced("shockwave"), "REFUND: setup - Shockwave can now cancel a basic hit")
+	player.mp = full
+	casts.clear()
+	refunds.clear()
+	await _tap("attack")                                  # 第 0 帧: 第一段开始
+	Input.action_press("skill_2")                         # 第 2 帧: 还在挥, 先缓冲
+	await _step(1)
+	Input.action_release("skill_2")
+	await _until(func() -> bool: return not casts.is_empty(), 60)
+	_check(casts == ["shockwave"] and player._segments[0].skill == "shockwave" and refunds.is_empty() and is_equal_approx(player.mp, full - float(wave_cost)),
+		"REFUND: a skill forced out of a basic hit by its skill-bar key is an ordinary cast - full cost")
+	await _step(70)
+	player.mp = full
+	book._cooldowns.clear()
+	casts.clear()
+	await _tap("attack")
+	await _tap("move_down")
+	await _tap("jump")
+	await _until(func() -> bool: return not casts.is_empty(), 60)
+	_check(casts == ["shockwave"] and player._segments[0].skill == "shockwave" and refunds == [3] and is_equal_approx(player.mp, full - float(wave_cost) + 3.0),
+		"REFUND: the same skill forced out of a basic hit by its command (down, then the jump key) counts as cast by the command - 3 MP back")
+	await _step(70)
+
+	# ---- 开关关掉: 指令对不上号, 那几个键退回原本的功能
+	Settings.set_option("commands", false)
+	book._cooldowns.clear()
+	player.mp = full
+	casts.clear()
+	fails.clear()
+	refunds.clear()
+	await _command(["move_up"], "attack")
+	var no_skill: bool = casts.is_empty() and fails.is_empty() and player.state == Entity.State.ATTACK and player._segments[0].skill == "" and player._combo_step == 0
+	var help := _help_texts(main.get_node("HUD"))
+	await _step(40)
+	await _command(["move_right"], "jump")
+	var jumps: bool = casts.is_empty() and player.is_airborne()
+	await _step(60)
+	book._cooldowns.clear()
+	await _command(["move_down"], "skill_1")
+	var bar_skill: bool = casts == ["rising_slash"]
+	await _step(40)
+	_check(no_skill and jumps and bar_skill and refunds.is_empty() and help.has("Command    commands are off  ·  Escape > Options turns them on"),
+		"COMMAND SWITCH: with command input off nothing matches - direction + attack is the basic attack, direction + jump is a jump, direction + a skill key casts what is in that bar slot; the help panel says commands are off")
+	book._cooldowns.clear()
+	player.mp = full
+	casts.clear()
+	await _tap("attack")
+	await _tap("move_down")
+	await _tap("jump")
+	await _step(80)
+	_check(casts.is_empty() and is_equal_approx(player.mp, full) and refunds.is_empty(), "COMMAND SWITCH: a command cannot force its skill out of a basic hit either")
+	# 开回去: 又能搓了
+	Settings.set_option("commands", true)
+	book._cooldowns.clear()
+	await _command(["move_up"], "attack")
+	_check(casts == ["rising_slash"] and refunds == [2]
+		and _help_texts(main.get_node("HUD")).has("Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back"),
+		"COMMAND SWITCH: switched back on, the commands work again and the help panel explains them again")
+	await _step(40)
+	await _drop(main)
+
+	# ---- 回的比消耗还多(refund 150): 不超过 MP 上限(扣完再回, 所以是"扣完之后离上限差的那一截")
+	var skill := {"id": "r_big", "name": "Big", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "req_sp": 10, "mp": 10, "cooldown": 1, "command": "↑+attack",
+		"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}]}
+	SkillDB._reset()
+	SkillDB._parse({"commands": {"refund": 150}, "basic": {"ground": [{}], "air": {}}, "skills": [skill]})
+	SkillDB._loaded = true
+	_check(SkillDB.errors.is_empty() and SkillDB.command_refund_text() == "150", "REFUND: setup - a config that gives back 150%% of the cost  [%s]" % str(SkillDB.errors))
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	book = player.skills
+	book.sp_total = 100
+	book.learn("r_big", 1)
+	casts = []
+	refunds = []
+	player.skill_cast.connect(func(def: SkillDef, _r: int, _h: int) -> void: casts.append(def.id))
+	player.mp_refunded.connect(func(amount: int) -> void: refunds.append(amount))
+	player.mp_regen = 0.0
+	full = float(player.max_mp)
+	player.mp = full - 1.0
+	await _command(["move_up"], "attack")
+	_check(casts == ["r_big"] and refunds == [11] and is_equal_approx(player.mp, full) and _floating(main, "+11 MP"),
+		"REFUND: the refund is capped at the MP maximum - starting 1 below it, a 10 MP skill with 150% back gives 11 and fills the bar exactly")
+	await _step(40)
+	book._cooldowns.clear()
+	player.mp = full
+	await _command(["move_up"], "attack")
+	_check(casts == ["r_big", "r_big"] and refunds == [11, 10] and is_equal_approx(player.mp, full), "REFUND: from a full bar it ends full again (10 of the 15)")
+	await _step(40)
+	await _drop(main)
+
+	# ---- 不写 refund: 指令放的也照常扣, 说明面板讲指令时不提奖励
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [skill]})
+	SkillDB._loaded = true
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	book = player.skills
+	book.sp_total = 100
+	book.learn("r_big", 1)
+	casts = []
+	refunds = []
+	player.skill_cast.connect(func(def: SkillDef, _r: int, _h: int) -> void: casts.append(def.id))
+	player.mp_refunded.connect(func(amount: int) -> void: refunds.append(amount))
+	player.mp_regen = 0.0
+	full = float(player.max_mp)
+	player.mp = full
+	await _command(["move_up"], "attack")
+	_check(casts == ["r_big"] and refunds.is_empty() and is_equal_approx(player.mp, full - 10.0)
+		and _help_texts(main.get_node("HUD")).has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command")
+		and (main.get_node("SystemUI") as SystemUI).description_text("commands") == "Tap a skill's command to cast it without using the skill bar.",
+		"REFUND: a config without a refund gives nothing back, and the help panel / the options window explain the commands without the reward")
+	await _step(40)
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
 # ---------------------------------------------------------------- 普通攻击连击
 ## 连按攻击键: 地面连击一段接一段(攻击中按下的键缓冲着, 到了 cancel_from 才接), 最后一段把目标挑飞;
 ## 一段播完之后 combo_hold 秒之内再按接着连, 超时从头来; 被打断 / 放技能 / 空中攻击之后连击归零; 技能动作里的按键不缓冲
@@ -7816,7 +8053,7 @@ func _test_commands() -> void:
 	_check(casts.is_empty() and player.state == Entity.State.ATTACK and player._combo_step == 0 and player._segments[0].skill == "", "COMMAND: a command only casts a learned skill - otherwise the key does its normal job (the basic attack)")
 	await _step(40)
 	var help := _help_texts(main.get_node("HUD"))
-	_check(help.has("Combo      J x3: the last hit knocks down          Dash attack      J while dashing") and help.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
+	_check(help.has("Combo      J x3: the last hit knocks down          Dash attack      J while dashing") and help.has("Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back"),
 		"COMMAND: the dungeon's help panel explains the combo and the commands (key caps read from the input map)")
 	player.level = 30
 	book.add_sp(1000)
@@ -7997,7 +8234,7 @@ func _test_commands() -> void:
 	var hud: CanvasLayer = main.get_node("HUD")
 	var skills_ui: CanvasLayer = main.get_node("SkillUI")
 	var texts := _help_texts(hud)
-	_check(texts.has("Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)") and texts.has("Command    tap a direction, then J / Space / Q / E: casts the skill with that command"),
+	_check(texts.has("Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)") and texts.has("Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back"),
 		"COMMAND: the town's help panel mentions the combo and explains the commands too")
 	await _press("toggle_skills")
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
@@ -8012,7 +8249,7 @@ func _test_commands() -> void:
 	texts = _help_texts(hud)
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
 	rows = _tooltip_rows(skills_ui)
-	_check(texts.has("移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.has("指令    点一下方向键, 再按 J / Space / Q / E: 放出配了这条指令的技能") and rows.get("指令") == "↑ + J",
+	_check(texts.has("移动      WASD / ↑←↓→ (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.has("指令    点一下方向键, 再按 J / 空格 / Q / E: 放出配了这条指令的技能 (回复 20% MP)") and rows.get("指令") == "↑ + J",
 		"COMMAND: the help lines and the tooltip's command row follow the language")
 	I18n.set_locale("en")
 	await _step(2)
@@ -8410,7 +8647,7 @@ func _test_dash() -> void:
 	player = _player(main)
 	var texts := _help_texts(hud)
 	var panel: Control = hud._help.get_parent()
-	_check(texts.has("Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)") and texts.size() == 8, "DASH: the town's help panel mentions the dash on its first line and still has only 6 lines (title + subtitle + 6)")
+	_check(texts.has("Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)") and texts.size() == 8, "DASH: the town's help panel mentions the dash on its first line and still has only 6 lines (title + subtitle + 6)")
 	_check(is_equal_approx(panel.global_position.x, 16.0) and panel.get_global_rect().end.y <= 256.0 and panel.get_global_rect().end.x <= 612.0,
 		"DASH: the town's help panel with the dash note still clears the gate signs and is no wider than before (bottom y %.0f, right x %.0f)" % [panel.get_global_rect().end.y, panel.get_global_rect().end.x])
 	await _double_tap("move_right")
@@ -8421,7 +8658,7 @@ func _test_dash() -> void:
 	await _step(2)
 	texts = _help_texts(hud)
 	await _step(1)
-	_check(texts.has("移动      WASD / 方向键 (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.size() == 8
+	_check(texts.has("移动      WASD / ↑←↓→ (连按 2 下 = 冲刺)        跳跃  空格        攻击  J  (连按 3 下 = 连击)") and texts.size() == 8
 		and panel.get_global_rect().end.y <= 256.0 and panel.get_global_rect().end.x <= 598.0,
 		"DASH: the line follows the language (zh_CN: 连按 2 下 = 冲刺) and the panel still clears the gate signs (bottom y %.0f, right x %.0f)" % [panel.get_global_rect().end.y, panel.get_global_rect().end.x])
 	I18n.set_locale("en")
@@ -12265,7 +12502,7 @@ func _test_clear_screen() -> void:
 	await _press("ui_cancel")
 	_check(not items.is_open() and clear_ui.is_open(), "RESULTS: with the inventory open, Esc closes that first")
 	await _press("ui_cancel")
-	_check(not clear_ui.is_open() and clear_ui.run() == null and game.run == run and run.finished(), "RESULTS: the next Esc closes the results window; the finished run itself is still there")
+	_check(not clear_ui.is_open() and clear_ui.run() == null and game.run == run and run.finished() and not game.menu_open, "RESULTS: the next Esc closes the results window (and does not open the system menu behind it); the finished run itself is still there")
 
 	# --- 通关以后地牢里能开大地图(N); 关掉恢复控制
 	await _press("toggle_world_map")
@@ -12851,7 +13088,7 @@ func _test_windows() -> void:
 	_check(saved.size() == 8 and saved[0] == 0.0 and saved[1] == 1.0 and saved[2] == 0.0 and saved[3] == 1.0 and UiWindow.rect_of(saved, Vector2(1280.0, 720.0)).is_equal_approx(moved),
 		"WINDOWS: where it was left is written to the settings file - anchors and offsets that add up to the same rectangle  [%s]" % str(saved))
 	# 让位: 拖过来的窗口压住了说明面板的最后一行, 那一行收起来, 别的都在
-	_check(_help_visible(hud).size() == _help_texts(hud).size() - 1 and not _help_visible(hud).has("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language")
+	_check(_help_visible(hud).size() == _help_texts(hud).size() - 1 and not _help_visible(hud).has("1 2 3 4 5 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language")
 		and _rows_uncovered(hud._help) and hud._help.get_parent().get_global_rect().end.y <= moved.position.y,
 		"WINDOWS: a window dragged onto the help panel hides the lines it covers; the other lines stay and the panel shrinks clear of the window")
 	await _press("toggle_skills")
@@ -13040,10 +13277,10 @@ func _test_windows() -> void:
 	var vis := _help_visible(hud)
 	_check(vis.size() == 4 and vis[0] == "ELMSFORD" and vis[3].begins_with("Command") and _rows_uncovered(hud._help)
 		and hud._help.get_parent().get_global_rect().end.y <= _win_rect("character").position.y + UiKit.PANEL_BOTTOM and _help_texts(hud).size() == 8 and _help_texts(hud) == PackedStringArray([
-			"ELMSFORD", "TOWN  ·  Market Square", "Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)",
-			"Command    tap a direction, then J / Space / Q / E: casts the skill with that command", "World map     N  ->  pick a region, a dungeon and a difficulty",
-			"Travel     street's edge  ->  next district        back-wall gates  ->  that region's map", "I  inventory      K  skills      P  character      X  pick up / shop",
-			"1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"]),
+			"ELMSFORD", "TOWN  ·  Market Square", "Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)",
+			"Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back", "World map     N  ->  pick a region, a dungeon and a difficulty",
+			"Travel     street's edge  ->  next district        back-wall gates  ->  that region's map", "I  inventory      K  skills      P  character      X  pick up / shop      Escape  menu",
+			"1 2 3 4 5 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"]),
 		"WINDOWS: the character window cannot help covering the help panel - the lines it covers are hidden, the title and the first two lines stay on show  [%s]" % str(vis))
 	await _press("toggle_character")
 	await _step(3)
@@ -13101,7 +13338,7 @@ func _test_windows() -> void:
 	await _press("toggle_skills")
 	await _step(4)
 	vis = _help_visible(hud)
-	_check(vis.size() == 10 and not vis.has("R  play again (new layout)        B  back to town        F1  debug draw      F2  language") and vis.has("1 - 6  quick items      Q E F G H C  cast skills")
+	_check(vis.size() == 10 and not vis.has("R  play again (new layout)        B  back to town        F1  debug draw      F2  language") and vis.has("1 2 3 4 5 6  quick items      Q E F G H C  cast skills")
 		and _rows_uncovered(hud._help) and skills.is_home(), "WINDOWS: the skill window (top 277) still reaches over the dungeon help panel's last line - that one line hides, the other ten stay on show")
 	await _press("toggle_inventory")
 	await _step(4)
@@ -13699,8 +13936,8 @@ func _test_shop_ui() -> void:
 		"SHOP: the open shop window follows a language switch, and back")
 	# 说明面板: 城镇里写着 X 也能开商店; 地牢里还是只写拾取
 	await _press("ui_cancel")
-	_check(town_help.has("I  inventory      K  skills      P  character      X  pick up / shop") and dungeon_help.has("I  inventory      K  skills      P  character      X  pick up")
-		and not dungeon_help.has("I  inventory      K  skills      P  character      X  pick up / shop") and game.shop == null,
+	_check(town_help.has("I  inventory      K  skills      P  character      X  pick up / shop      Escape  menu") and dungeon_help.has("I  inventory      K  skills      P  character      X  pick up      Escape  menu")
+		and not dungeon_help.has("I  inventory      K  skills      P  character      X  pick up / shop      Escape  menu") and game.shop == null,
 		"SHOP: the town's help panel mentions that X opens shops too; in a dungeon the line is still just 'pick up'")
 	var world_map: WorldMapUI = main.get_node("WorldMapUI")
 	await _press("toggle_world_map")
@@ -14121,11 +14358,15 @@ func _test_title_screen() -> void:
 	SaveDB.write(_sample_save())
 	title.refresh()
 	await _step(2)
+	_check(hint_keys == ["W", "S", "Enter", "Escape", "F2"] and title.hint_text() == "%s / %s  select      %s  confirm      %s  quit      %s  language" % hint_keys,
+		"TITLE: the hint line names the keys from the input map (move keys, Enter, Escape, F2)")
 	await _press("switch_language")
 	_check(I18n.current() == "zh_CN" and title.heading_text() == "选择角色" and title.start_text() == "游戏开始" and title.delete_text() == "删除角色" \
 		and title.quit_text() == "退出游戏" and title.slot_name_text() == "玩家" and title.slot_level_text() == "Lv.5" \
 		and title.slot_detail_text() == "EXP 45 / %d      ·      通关过 2 个地下城" % CharacterDB.exp_to_next(5), "TITLE: F2 switches the language and every text follows")
-	_check(title.hint_text() == "%s / %s  选择      %s  确认      %s  退出      %s  切换语言" % hint_keys, "TITLE: the hint line follows")
+	var zh_keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
+	_check(zh_keys == ["W", "S", "回车", "Esc", "F2"] and title.hint_text() == "%s / %s  选择      %s  确认      %s  退出      %s  切换语言" % zh_keys,
+		"TITLE: the hint line follows, key caps included (Enter and Escape have Chinese names)")
 	await _mouse_click(title.delete_button().get_global_rect().get_center())
 	_check(title.confirm_title_text() == "删除这个角色？" and title.confirm_line_text() == "玩家  ·  Lv.5" and title.confirm_note_text() == "存档会被彻底删除。删除之后无法恢复。" \
 		and title.confirm_delete().text == "删除" and title.confirm_cancel().text == "取消" \
@@ -14137,3 +14378,636 @@ func _test_title_screen() -> void:
 	title.queue_free()
 	await get_tree().process_frame
 	_wipe_save()
+
+# ---------------------------------------------------------------- 设置: 开关和按键
+## project.godot 的 [input] 里自己的动作 -> 绑的键(物理键码), 直接读 ProjectSettings、不经过 InputMap(改过键之后 InputMap 里已经不是 project.godot 的那一套了)。引擎内置的 ui_* 不算
+func _project_keys() -> Dictionary:
+	var out := {}
+	for prop in ProjectSettings.get_property_list():
+		var setting := str(prop.name)
+		if not setting.begins_with("input/") or setting.begins_with("input/ui_"):
+			continue
+		var codes := PackedInt32Array()
+		for e in ProjectSettings.get_setting(setting)["events"]:
+			if e is InputEventKey:
+				codes.append((e as InputEventKey).physical_keycode if (e as InputEventKey).physical_keycode != KEY_NONE else (e as InputEventKey).keycode)
+		out[setting.trim_prefix("input/")] = codes
+	return out
+
+## InputMap 里一个动作现在绑的键
+## InputMap 里一个动作现在绑的键: 只看物理键码(project.godot 的键和玩家改的键都按物理键码绑——按的是键的位置, 不跟输入法的布局走)
+func _map_keys(action: String) -> PackedInt32Array:
+	var codes := PackedInt32Array()
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey:
+			codes.append((e as InputEventKey).physical_keycode)
+	return codes
+
+## 按一下键盘上的 code 这个键: 真的按键事件(键码和物理键码都写上, 按物理键码的 / 按键码的绑定都对得上; InputEventAction 对不上), 再走 2 帧
+func _key_tap(code: Key) -> void:
+	var down := InputEventKey.new()
+	down.keycode = code
+	down.physical_keycode = code
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _step(1)
+	var up: InputEventKey = down.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _step(1)
+
+## 设置的数据层(Settings): 能改键的动作 = project.godot 里自己的动作, 默认 = 那一套绑定; 改键的规则(两格、冲突交换、每个动作至少留一个键);
+## 记在设置文件里(和语言 / 窗口位置是同一个文件, 各写各的段)、写坏的当没写、恢复默认; 键帽的显示名
+func _test_settings() -> void:
+	Settings.ensure_loaded()
+	var own := _project_keys()
+	var listed: Array = []
+	for entry: Array in Settings.ACTIONS:
+		listed.append(entry[0])
+	var same := listed.size() == own.size()
+	var defaults := true
+	var applied := true
+	for action in own:
+		same = same and listed.has(action)
+		var want: PackedInt32Array = (own[action] as PackedInt32Array).duplicate()   # 补空格位: 先复制, 压缩数组是按引用传的
+		while want.size() < Settings.SLOTS:
+			want.append(KEY_NONE)
+		defaults = defaults and own[action].size() <= Settings.SLOTS and Settings.keys_of(action).size() == Settings.SLOTS and Settings.keys_of(action) == want
+		applied = applied and _map_keys(action) == own[action] and is_equal_approx(InputMap.action_get_deadzone(action), 0.2)
+	_check(same and defaults, "SETTINGS: the actions whose keys can be changed are exactly project.godot's own actions (%d; the built-in ui_* ones are not among them), and each starts with project.godot's keys in its %d slots" % [own.size(), Settings.SLOTS])
+	_check(applied, "SETTINGS: those keys are what the InputMap holds, and each action keeps the project's dead zone")
+	var labels: Array = []
+	for entry: Array in Settings.ACTIONS:
+		labels.append(entry[1])
+	var en: Array = []
+	for row in _read_table("res://data/i18n/ui.csv")["rows"]:
+		en.append(row["en"])
+	var unique := {}
+	for label in labels:
+		unique[label] = true
+	var named := unique.size() == labels.size()
+	for label in labels:
+		named = named and en.has(label)
+	_check(named and en.has("Space") and en.has("Enter") and en.has("Escape"),
+		"SETTINGS: every action has a name of its own in the translation table, and so do the key names that need one (Space / Enter / Escape)")
+
+	# 开关: 默认都开着; 不认识的名字什么都不做
+	Settings.set_option("no_such", true)
+	var cfg := ConfigFile.new()
+	cfg.load(Settings.save_path)
+	_check(Settings.option("commands") and Settings.option("confirm_sell") and not Settings.option("no_such") and Settings.keys_of("no_such").is_empty()
+		and Settings.primary_key("no_such") == KEY_NONE and Settings.primary_key("ui_cancel") == KEY_ESCAPE and not cfg.has_section_key(Settings.SECTION_OPTIONS, "no_such"),
+		"SETTINGS: both switches are on by default; an unknown option / action is off / empty, and writing to it changes nothing")
+
+	# 键的显示名
+	var names: Array = [Settings.key_text(KEY_SPACE), Settings.key_text(KEY_ENTER), Settings.key_text(KEY_ESCAPE), Settings.key_text(KEY_UP), Settings.key_text(KEY_LEFT),
+		Settings.key_text(KEY_J), Settings.key_text(KEY_F1), Settings.key_text(KEY_NONE), Settings.key_text(1 << 30)]
+	var codes_ok: bool = Settings.valid_code(KEY_NONE) and Settings.valid_code(KEY_SPACE) and not Settings.valid_code(1 << 30) and not Settings.valid_code(-1)
+	_check(names == ["Space", "Enter", "Escape", "↑", "←", "J", "F1", "", ""] and codes_ok,
+		"SETTINGS: a key's display name - Space / Enter / Escape, arrows as arrows, letters and F-keys as they are; nothing for an empty slot or an unknown code (which valid_code tells apart)")
+	I18n.set_locale("zh_CN")
+	_check(Settings.key_text(KEY_SPACE) == "空格" and Settings.key_text(KEY_ENTER) == "回车" and Settings.key_text(KEY_ESCAPE) == "Esc" and Settings.key_text(KEY_UP) == "↑" and Settings.key_text(KEY_J) == "J",
+		"SETTINGS: the names that have a translation follow the language (空格 / 回车 / Esc); arrows and letters need none")
+	I18n.set_locale("en")
+
+	# ---- 改键的规则
+	# 冲突 = 交换: K 原本是技能窗口仅有的键 -> 技能窗口那一格换成攻击原来的 J; InputMap 当场就换
+	var swap: Dictionary = Settings.bind("attack", 0, KEY_K)
+	var swap_ok: bool = (swap == {"ok": true, "taken": "toggle_skills"} and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("toggle_skills") == PackedInt32Array([KEY_J, KEY_NONE])
+		and _map_keys("attack") == PackedInt32Array([KEY_K]) and _map_keys("toggle_skills") == PackedInt32Array([KEY_J]))
+	swap = Settings.bind("attack", 0, KEY_K)
+	# 同一个动作的两格对调: "回城"的 B 挪到第二格, 第一格空着
+	swap_ok = swap_ok and swap == {"ok": true, "taken": ""} and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE])
+	swap = Settings.bind("back_to_town", 1, KEY_B)
+	_check(swap_ok and swap == {"ok": true, "taken": ""} and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B]) and _map_keys("back_to_town") == PackedInt32Array([KEY_B])
+		and Settings.primary_key("back_to_town") == KEY_B and SkillDB.action_key("back_to_town") == "B",
+		"SETTINGS: binding a key another action uses swaps the two (K: Attack <-> Skills) and the InputMap changes at once; binding the key a slot already has changes nothing; a key can move to its action's other slot (the first slot empty, the key cap still reads B)")
+	# 每个动作至少留一个键: 最后一个键清不掉; 别的动作仅剩的键不能绑到空格位上
+	var kept: bool = not Settings.clear_slot("back_to_town", 1) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B])
+	swap = Settings.bind("attack", 1, KEY_P)
+	_check(kept and swap == {"ok": false, "taken": ""} and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("toggle_character") == PackedInt32Array([KEY_P, KEY_NONE])
+		and _map_keys("toggle_character") == PackedInt32Array([KEY_P]),
+		"SETTINGS: every action keeps at least one key - the last key cannot be cleared, and another action's only key (P: Character) cannot be taken for an empty slot; nothing changes")
+	# 别的动作多余的键可以拿走(S 是"往下"的第二格); 自己多余的键可以清掉; 不认识的动作 / 格 / 键码不做
+	swap = Settings.bind("reset", 1, KEY_S)
+	var spare: bool = (swap == {"ok": true, "taken": "move_down"} and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_S]) and Settings.keys_of("move_down") == PackedInt32Array([KEY_NONE, KEY_DOWN])
+		and Settings.primary_key("reset") == KEY_R and SkillDB.action_key("reset") == "R")
+	spare = (spare and Settings.clear_slot("move_up", 1) and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and _map_keys("move_up") == PackedInt32Array([KEY_W])
+		and not Settings.clear_slot("move_up", 0) and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and _map_keys("move_up") == PackedInt32Array([KEY_W])
+		and Settings.clear_slot("back_to_town", 0) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B]))
+	_check(spare, "SETTINGS: a spare key of another action can be taken (S: Down's second slot -> Play again's second slot; Down keeps its arrow) and a spare key can be cleared (Up's arrow); clearing an already empty slot simply counts as done")
+	swap = Settings.bind("no_such", 0, KEY_U)
+	var junk: bool = swap == {"ok": false, "taken": ""}
+	swap = Settings.bind("attack", 2, KEY_U)
+	junk = junk and swap == {"ok": false, "taken": ""}
+	swap = Settings.bind("attack", 0, 1 << 30)
+	_check(junk and swap == {"ok": false, "taken": ""} and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and not Settings.clear_slot("no_such", 0) and not Settings.clear_slot("attack", 5)
+		and _map_keys("attack") == PackedInt32Array([KEY_K]),
+		"SETTINGS: an unknown action, a slot out of range and an unknown key code are refused")
+
+	# ---- 记进设置文件: 重新读一遍还在(开关也是); 默认的那一套只记一次, 不会被改过的键换掉
+	Settings.set_option("commands", false)
+	Settings._reset()
+	Settings.ensure_loaded()
+	cfg = ConfigFile.new()
+	var kept_file: bool = (cfg.load(Settings.save_path) == OK and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_S])
+		and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B]) and not Settings.option("commands") and Settings.option("confirm_sell")
+		and cfg.get_value("keys", "attack") == [KEY_K, 0] and cfg.get_value("options", "commands") == false and _map_keys("attack") == PackedInt32Array([KEY_K])
+		and Settings._defaults["attack"] == PackedInt32Array([KEY_J, KEY_NONE]) and Settings._defaults["move_up"] == PackedInt32Array([KEY_W, KEY_UP]))
+	_check(kept_file, "SETTINGS: the keys and switches are written to the settings file and read back after a restart; the remembered defaults stay project.godot's")
+	Settings.reset_keys()
+	var restored: bool = (Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("toggle_skills") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_NONE])
+		and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_UP]) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_B, KEY_NONE]) and _map_keys("attack") == PackedInt32Array([KEY_J]))
+	Settings._reset()
+	Settings.ensure_loaded()
+	_check(restored and Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("move_down") == PackedInt32Array([KEY_S, KEY_DOWN]) and _map_keys("reset") == PackedInt32Array([KEY_R]),
+		"SETTINGS: reset_keys puts every key back to project.godot's set, and that is what is saved")
+	Settings.reset_options()
+	cfg = ConfigFile.new()
+	_check(Settings.option("commands") and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "commands") == true, "SETTINGS: reset_options puts the switches back to their defaults, in the file too")
+
+	# ---- 和语言 / 窗口位置是同一个文件: 各写各的段, 互不覆盖
+	var shared := "user://tests_shared.cfg"
+	Settings.save_path = shared
+	I18n.save_path = shared
+	UiWindow.save_path = shared
+	Settings._reset()
+	Settings.set_option("confirm_sell", false)
+	Settings.bind("attack", 0, KEY_K)
+	I18n.set_locale("zh_CN")
+	I18n.set_locale("en")
+	Settings.save_path = "user://tests_options.cfg"
+	I18n.save_path = "user://tests_settings.cfg"
+	UiWindow.save_path = "user://tests_window.cfg"
+	cfg = ConfigFile.new()
+	var together: bool = (cfg.load(shared) == OK and cfg.get_value("options", "confirm_sell") == false and cfg.get_value("keys", "attack") == [KEY_K, KEY_NONE] and cfg.get_value("locale", "locale") == "en"
+		and not cfg.has_section("windows"))
+	DirAccess.remove_absolute(shared)
+	Settings._reset()
+	Settings.ensure_loaded()
+	_check(together and Settings.option("confirm_sell"), "SETTINGS: the switches, the keys and the language share one settings file, each in its own section, without overwriting each other")
+
+	# ---- 写坏的当没写(不往日志里打警告): 不是布尔的开关; 不是两个合法键码的、两格都空的、两格同一个键的、不是数组的、表里没有的动作
+	cfg = ConfigFile.new()
+	cfg.set_value("options", "commands", 0)
+	cfg.set_value("options", "confirm_sell", false)
+	cfg.set_value("options", "no_such", true)
+	cfg.set_value("keys", "attack", [KEY_K])
+	cfg.set_value("keys", "jump", [KEY_G, "x"])
+	cfg.set_value("keys", "reset", [KEY_NONE, KEY_NONE])
+	cfg.set_value("keys", "pick_up", [KEY_T, KEY_T])
+	cfg.set_value("keys", "toggle_debug", [-5, 1 << 30])
+	cfg.set_value("keys", "back_to_town", 5)
+	cfg.set_value("keys", "no_such_action", [KEY_U])
+	cfg.set_value("keys", "toggle_skills", [KEY_L, KEY_NONE])
+	cfg.save(Settings.save_path)
+	Settings._reset()
+	Settings.ensure_loaded()
+	var broken: bool = (Settings.option("commands") and not Settings.option("confirm_sell") and Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("jump") == PackedInt32Array([KEY_SPACE, KEY_NONE])
+		and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_NONE]) and Settings.keys_of("pick_up") == PackedInt32Array([KEY_X, KEY_NONE]) and Settings.keys_of("toggle_debug") == PackedInt32Array([KEY_F1, KEY_NONE])
+		and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_B, KEY_NONE]) and Settings.keys_of("toggle_skills") == PackedInt32Array([KEY_L, KEY_NONE]) and Settings.keys_of("no_such_action").is_empty()
+		and _map_keys("toggle_skills") == PackedInt32Array([KEY_L]))
+	_check(broken, "SETTINGS: a broken entry in the file is ignored without a warning (its action / switch keeps the default); the well-formed ones still count")
+	# 收拾: 回默认, 文件删掉, 按键套回 project.godot 的那一套
+	Settings.reset_options()
+	Settings.reset_keys()
+	Settings._reset()
+	_wipe_options()
+
+# ---------------------------------------------------------------- 系统菜单 / 选项窗口
+## Esc 开系统菜单(开着别的窗口时先一个一个关它们)、开着的时候人物锁着、别的按键截住(换语言的除外)、鼠标挡住;
+## 选项窗口的两页: 开关 / 语言 / 改键的整条流程(点格子 -> 等按键 -> 冲突交换 / 清掉 / 恢复默认), 键帽跟着换(说明面板 / 技能栏 / 快捷栏);
+## 返回角色选择 / 退出游戏先确认、先存盘; 大地图和切换地点的时候开不了; 商店里"卖稀有及以上先确认"的开关
+func _test_system_menu() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var inv := player.inventory
+	var sys: SystemUI = main.get_node("SystemUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var char_ui: CanvasLayer = main.get_node("CharacterUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var battle: BattleSpace = main.get_node("Battle")
+	game.leaves = false
+	var left := [0]
+	var quits := [0]
+	game.returning_to_title.connect(func() -> void: left[0] += 1)
+	game.quitting.connect(func() -> void: quits[0] += 1)
+	# at: 一个按钮中心的界面坐标     centered: 这块面板是不是在屏幕正中     help_has: 说明面板里有没有这一行
+	var at := func(control: Control) -> Vector2:
+		return control.get_global_rect().get_center()
+	var centered := func(rect: Rect2) -> bool:
+		return rect.get_center().distance_to(Vector2(640.0, 360.0)) < 1.0
+	var help_has := func(text: String) -> bool:
+		return _help_texts(hud).has(text)
+	_check(not sys.is_open() and not game.menu_open and not player.input_locked and game.can_open_system_menu() and sys.get_index() == main.get_child_count() - 1
+		and sys.layer == 15 and sys.layer > UiWindow.TOP_LAYER and sys.layer > hud.BANNER_LAYER and sys.layer < (main.get_node("WorldMapUI") as CanvasLayer).layer,
+		"MENU: the system menu comes last in the scene tree (every window gets Esc before it) on a layer of its own (above windows and the banner, below the world map), closed to begin with")
+
+	# Esc 开: 人物锁着(走 / 跳 / 攻击都不动), 别的按键截住(动作事件和真的按键都一样), 换语言的键照旧放过去; 鼠标够不着后面的东西
+	player.skills.learn("rising_slash", player.level)
+	player.skills.set_slot(0, "rising_slash")
+	var debug0: bool = battle.debug_draw
+	# 鼠标停在技能栏的格子上(提示框开着)按 Esc: 提示框收掉
+	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
+	var skill_tip: bool = skills_ui._tooltip.visible
+	await _press("ui_cancel")
+	await _step(2)
+	var skill_tip_hidden: bool = sys.is_open() and not skills_ui._tooltip.visible
+	await _press("ui_cancel")
+	await _step(2)
+	# 鼠标停在快捷栏的格子上(提示框开着)按 Esc: 也收掉(两处的提示框开着的话会留在压暗层的上面)
+	await _mouse_move(items.slot_view(Inventory.Ref.quick(0)).get_global_rect().get_center())
+	var tip_shown: bool = items._tooltip.visible
+	await _press("ui_cancel")
+	await _step(2)
+	var opened: bool = sys.is_open() and sys.menu_visible() and not sys.options_visible() and not sys.confirm_visible() and game.menu_open and player.input_locked and not items._tooltip.visible \
+		and not skills_ui._tooltip.visible
+	var pos := player.global_position
+	Input.action_press("move_right")
+	await _step(10)
+	Input.action_release("move_right")
+	await _tap("jump")
+	await _tap("attack")
+	for action in ["toggle_inventory", "toggle_skills", "toggle_character", "toggle_world_map", "toggle_debug"]:
+		await _press(action)
+	await _key_tap(KEY_I)
+	await _key_tap(KEY_K)
+	var swallowed: bool = not items.is_open() and not skills_ui.is_open() and not char_ui.is_open() and not game.world_map_open and battle.debug_draw == debug0 and sys.menu_visible()
+	# 先挪开再停回快捷栏的格子上: 鼠标一直停在那儿的话不会再"进入"一次, 考不出压暗的一层挡没挡
+	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(items.slot_view(Inventory.Ref.quick(0)).get_global_rect().get_center())
+	var no_tooltip: bool = not items._tooltip.visible
+	await _press("switch_language")
+	var zh: bool = I18n.current() == "zh_CN" and sys.menu_title_text() == "系统菜单" and sys.menu_button(1).text == "返回角色选择" and sys.menu_hint_text() == "Esc  返回"
+	await _press("switch_language")
+	_check(tip_shown and skill_tip and skill_tip_hidden and opened and sys.menu_title_text() == "SYSTEM" and sys.menu_button(0).text == "Options" and sys.menu_button(1).text == "Character Select"
+		and sys.menu_button(2).text == "Quit Game" and sys.menu_hint_text() == "Escape  back" and centered.call(sys.menu_rect())
+		and player.global_position.is_equal_approx(pos) and not player.is_airborne() and player.state != Entity.State.ATTACK,
+		"MENU: Esc with no other window open brings up the system menu in the middle of the screen (Options / Character Select / Quit Game), locks the player and hides the tooltips that were showing over the bottom row")
+	_check(swallowed and no_tooltip and zh and I18n.current() == "en" and sys.menu_title_text() == "SYSTEM" and sys.is_open(),
+		"MENU: while it is open the other hotkeys are swallowed (windows, the world map, the debug draw; action events and real keys alike) and the mouse cannot reach the bottom row; the language key still goes through and the menu follows")
+	await _press("ui_cancel")
+	await _step(2)
+	_check(not sys.is_open() and not game.menu_open and not player.input_locked and player.state != Entity.State.ATTACK, "MENU: the next Esc closes it and hands control back (nothing pressed meanwhile comes out late)")
+
+	# 开着别的窗口: Esc 先一个一个关它们(物品栏 -> 技能 -> 人物), 都关了才轮到系统菜单
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _press("toggle_character")
+	var all_open: bool = items.is_open() and skills_ui.is_open() and char_ui.is_open()
+	await _press("ui_cancel")
+	var one: bool = not items.is_open() and skills_ui.is_open() and char_ui.is_open() and not sys.is_open()
+	await _press("ui_cancel")
+	var two: bool = not skills_ui.is_open() and char_ui.is_open() and not sys.is_open()
+	await _press("ui_cancel")
+	var three: bool = not char_ui.is_open() and not sys.is_open()
+	await _press("ui_cancel")
+	_check(all_open and one and two and three and sys.is_open() and sys.menu_visible(), "MENU: with windows open Esc closes them one by one first (inventory, skills, character); only when none is left does the next Esc open the menu")
+	await _press("ui_cancel")
+
+	# 确认框开着的时候 Esc 只关确认框, 不开系统菜单: 扔稀有物品的 / 重置技能的
+	await _press("toggle_inventory")
+	await _mouse_click(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
+	await _mouse_click(OUTSIDE)
+	var asking: bool = items.confirm_open()
+	await _press("ui_cancel")
+	var still_bag: bool = not items.confirm_open() and items.is_open() and not sys.is_open() and not game.menu_open
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _mouse_click(_find_button(skills_ui, "Reset").get_global_rect().get_center())
+	var reset_ask: bool = skills_ui.confirm_open()
+	await _press("ui_cancel")
+	_check(asking and still_bag and reset_ask and not skills_ui.confirm_open() and skills_ui.is_open() and not sys.is_open() and not game.menu_open,
+		"MENU: Esc on a confirmation box (dropping a rare item, resetting the skills) only dismisses that box - it does not open the menu behind it")
+	await _press("ui_cancel")
+
+	# ---- 选项窗口: Game 页
+	await _press("ui_cancel")
+	await _mouse_click(at.call(sys.menu_button(0)))
+	var page: bool = sys.is_open() and sys.options_visible() and not sys.menu_visible() and sys.page() == 0 and game.menu_open and player.input_locked
+	_check(page and sys.options_rect().size.is_equal_approx(SystemUI.OPTIONS_SIZE) and centered.call(sys.options_rect()) and sys.options_title_text() == "Options"
+		and sys.tab_button(0).text == "Game" and sys.tab_button(1).text == "Keys" and sys.back_button().text == "Back" and sys.reset_button().text == "Reset to defaults"
+		and sys.status_text() == "",
+		"OPTIONS: Options opens the options window in the middle of the screen (title, the Game and Keys tabs, Back, Reset to defaults) and keeps the player locked")
+	var langs: Array = []
+	for i in I18n.locales().size():
+		langs.append(sys.language_button(i).text)
+	_check(langs == ["English", "简体中文"] and sys.switch_button("commands").text == "ON" and sys.switch_button("confirm_sell").text == "ON"
+		and sys.description_text("commands") == "Tap a skill's command to cast it: 20% of its MP cost comes back."
+		and sys.description_text("confirm_sell") == "The shop asks before selling rare, epic or legendary gear.",
+		"OPTIONS: the Game page - a button per language and the two switches (skill commands, confirming rare sales), both ON, each with a line of explanation")
+	await _mouse_click(at.call(sys.language_button(1)))
+	var zh_page: bool = (I18n.current() == "zh_CN" and sys.options_title_text() == "选项" and sys.back_button().text == "返回" and sys.reset_button().text == "恢复默认"
+		and sys.tab_button(1).text == "按键" and sys.switch_button("commands").text == "开" and sys.description_text("confirm_sell") == "商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。")
+	await _mouse_click(at.call(sys.language_button(0)))
+	_check(zh_page and I18n.current() == "en" and sys.options_title_text() == "Options", "OPTIONS: the language buttons switch the language and the whole window follows (back to English afterwards)")
+	# 开关: 点一下关、再点一下开, 立刻生效、写进设置文件; 说明面板里讲指令的那一行跟着变
+	await _mouse_click(at.call(sys.switch_button("commands")))
+	var cfg := ConfigFile.new()
+	var off: bool = (not Settings.option("commands") and sys.switch_button("commands").text == "OFF" and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "commands") == false
+		and help_has.call("Command    commands are off  ·  Escape > Options turns them on"))
+	await _mouse_click(at.call(sys.switch_button("commands")))
+	_check(off and Settings.option("commands") and sys.switch_button("commands").text == "ON"
+		and help_has.call("Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back"),
+		"OPTIONS: a click turns a switch off and on again - it takes effect at once (the help panel's command line), and is written to the settings file")
+
+	# ---- Keys 页: 每个动作两格键位, 一排三个
+	await _mouse_click(at.call(sys.tab_button(1)))
+	var caps: bool = (sys.key_button("attack", 0).text == "J" and sys.key_button("attack", 1).text == "—" and sys.key_button("move_up", 0).text == "W" and sys.key_button("move_up", 1).text == "↑"
+		and sys.key_button("switch_language", 0).text == "F2" and sys.key_button("jump", 0).text == "Space" and sys.key_label_text("attack") == "Attack" and sys.key_label_text("quick_1") == "Quick item 1")
+	var r_up: Rect2 = sys.key_button("move_up", 0).get_global_rect()
+	var r_down: Rect2 = sys.key_button("move_down", 0).get_global_rect()
+	var r_right: Rect2 = sys.key_button("move_right", 0).get_global_rect()
+	_check(sys.page() == 1 and caps and is_equal_approx(r_up.position.y, r_down.position.y) and r_down.position.x > r_up.position.x
+		and r_right.position.y > r_up.position.y and is_equal_approx(r_right.position.x, r_up.position.x)
+		and sys.keys_hint_text() == "Click a key to change it  ·  right-click: clear  ·  Escape: cancel",
+		"KEYS: the Keys page lists every action by name with its keys (two slots, an empty one shows a dash), three per row in Settings.ACTIONS' order, and says how to change them")
+	# 这一页跟着语言换: 动作的名字、空格 / Esc 的键名
+	await _press("switch_language")
+	var zh_keys: bool = I18n.current() == "zh_CN" and sys.key_label_text("attack") == "攻击" and sys.key_label_text("quick_1") == "快捷栏道具 1" and sys.key_button("move_up", 1).text == "↑" \
+		and sys.key_button("jump", 0).text == "空格" and sys.keys_hint_text() == "点一下键位 = 改  ·  右键 = 清掉  ·  Esc = 取消"
+	await _press("switch_language")
+	_check(zh_keys and sys.key_label_text("attack") == "Attack" and sys.keys_hint_text() == "Click a key to change it  ·  right-click: clear  ·  Escape: cancel",
+		"KEYS: the Keys page follows the language (the actions' names, Space / Esc as key names, the hint)")
+	# 点一格 = 等着按键; Esc 取消这一下(不退回上一页); 单按 Shift 不算; 按 I = 攻击和物品栏的键交换, 这一下按键本身不干别的
+	await _mouse_click(at.call(sys.key_button("attack", 0)))
+	var waiting: bool = sys.capturing() == {"action": "attack", "slot": 0} and sys.key_button("attack", 0).text == "..." and sys.status_text() == "Press a key for Attack  ·  Escape: cancel"
+	await _key_tap(KEY_ESCAPE)
+	var cancelled: bool = sys.capturing()["action"] == "" and sys.key_button("attack", 0).text == "J" and sys.status_text() == "" and sys.options_visible() and sys.page() == 1 and game.menu_open
+	await _mouse_click(at.call(sys.key_button("attack", 1)))     # 空格位: 取消之后恢复成 —
+	await _key_tap(KEY_ESCAPE)
+	var empty_again: bool = sys.key_button("attack", 1).text == "—" and sys.status_text() == ""
+	await _mouse_click(at.call(sys.key_button("attack", 0)))
+	await _key_tap(KEY_SHIFT)
+	var modifier: bool = sys.capturing()["action"] == "attack" and sys.key_button("attack", 0).text == "..."
+	await _key_tap(KEY_I)
+	await _step(2)
+	_check(waiting and cancelled and empty_again and modifier and Settings.keys_of("attack") == PackedInt32Array([KEY_I, KEY_NONE]) and Settings.keys_of("toggle_inventory") == PackedInt32Array([KEY_J, KEY_NONE])
+		and sys.key_button("attack", 0).text == "I" and sys.key_button("toggle_inventory", 0).text == "J" and sys.status_text() == "Swapped with Inventory"
+		and sys.capturing()["action"] == "" and not items.is_open() and player.state != Entity.State.ATTACK,
+		"KEYS: clicking a slot waits for a key (Esc cancels, a bare Shift does not count); pressing I binds it to Attack, swapping with Inventory - the key press itself does nothing else")
+	# 没人用的键直接绑上
+	await _mouse_click(at.call(sys.key_button("skill_1", 0)))
+	await _key_tap(KEY_Z)
+	await _mouse_click(at.call(sys.key_button("quick_1", 0)))
+	await _key_tap(KEY_7)
+	await _step(2)
+	var quick_caps: Array = []
+	for i in Inventory.QUICK_SIZE:
+		quick_caps.append(items.slot_view(Inventory.Ref.quick(i)).key_label)
+	_check(Settings.keys_of("skill_1") == PackedInt32Array([KEY_Z, KEY_NONE]) and Settings.keys_of("quick_1") == PackedInt32Array([KEY_7, KEY_NONE]) and sys.status_text() == ""
+		and SkillDB.action_key("attack") == "I" and SkillDB.action_key("toggle_inventory") == "J" and SkillDB.slot_key(0) == "Z" and skills_ui.bar_slot(0).key_label == "Z"
+		and quick_caps == ["7", "2", "3", "4", "5", "6"]
+		and help_has.call("Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  I  (x3 = combo)")
+		and help_has.call("J  inventory      K  skills      P  character      X  pick up / shop      Escape  menu")
+		and help_has.call("7 2 3 4 5 6  quick items      Z E F G H C  cast skills      F1  debug draw      F2  language")
+		and help_has.call("Command    tap a direction, then I / Space / Z / E: casts the skill, 20% MP back"),
+		"KEYS: a key nobody uses is bound straight away; the key caps follow everywhere - the help panel's lines, the skill bar, the quick bar, SkillDB.action_key")
+	# 按下的就是这一格原来的键(Space 在跳跃上): 什么都不变; 这一下按键也不会传给正有焦点的那个按钮(不然又等着按键)
+	await _mouse_click(at.call(sys.key_button("jump", 0)))
+	await _key_tap(KEY_SPACE)
+	_check(sys.capturing()["action"] == "" and Settings.keys_of("jump") == PackedInt32Array([KEY_SPACE, KEY_NONE]) and sys.status_text() == "" and not player.is_airborne(),
+		"KEYS: pressing the key the slot already has changes nothing - the key press neither reaches the focused button (it would wait for a key again) nor the player")
+	# 换页 / 回系统菜单: 不再等按键, 状态行清空
+	await _mouse_click(at.call(sys.key_button("attack", 0)))
+	await _mouse_click(at.call(sys.tab_button(0)))
+	var tab_ends: bool = sys.capturing()["action"] == "" and sys.status_text() == "" and sys.page() == 0
+	await _mouse_click(at.call(sys.tab_button(1)))
+	await _mouse_click(at.call(sys.key_button("attack", 0)))
+	await _mouse_click(at.call(sys.back_button()))
+	var back_ends: bool = sys.capturing()["action"] == "" and sys.menu_visible() and not sys.options_visible()
+	await _mouse_click(at.call(sys.menu_button(0)))
+	var back_clears: bool = sys.options_visible() and sys.status_text() == ""
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	_check(tab_ends and back_ends and back_clears and not sys.is_open() and not game.menu_open,
+		"OPTIONS: changing the page or going back stops waiting for a key and clears the status line; Back returns to the menu, the next Esc to the game")
+	# 用新的键真的玩: J 开物品栏(不再是攻击), I 普攻
+	await _key_tap(KEY_J)
+	var j_opens: bool = items.is_open() and player.state != Entity.State.ATTACK
+	await _key_tap(KEY_I)
+	var i_attacks: bool = player.state == Entity.State.ATTACK and player._segments[0].skill == ""
+	await _key_tap(KEY_J)
+	_check(j_opens and i_attacks and not items.is_open(), "KEYS: the new keys drive the game - J opens the inventory (it no longer attacks), I does the basic attack")
+	await _step(45)
+	# 别处的键帽也跟着换: 扔东西的确认框里写的是捡东西的键, 大地图的提示里是开大地图的键
+	Settings.bind("pick_up", 0, KEY_Y)
+	Settings.bind("toggle_world_map", 0, KEY_M)
+	Settings.bind("jump", 0, KEY_V)
+	await _key_tap(KEY_J)
+	await _mouse_click(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
+	await _mouse_click(OUTSIDE)
+	var hint_ok: bool = items.confirm_open() and items._confirm_hint.text == "It lands on the ground here. Walk up to it and press Y to pick it up again."
+	await _press("ui_cancel")
+	await _key_tap(KEY_J)
+	_check(hint_ok and not items.is_open() and _world_map(main)._hint.text == "M / Esc  close      click a region, then a dungeon, then a difficulty"
+		and help_has.call("Move      WASD / ↑←↓→ (x2 = dash)        Jump  V        Attack  I  (x3 = combo)")
+		and help_has.call("J  inventory      K  skills      P  character      Y  pick up / shop      Escape  menu")
+		and help_has.call("World map     M  ->  pick a region, a dungeon and a difficulty"),
+		"KEYS: the key caps in other places follow too - the drop confirmation names the new pick-up key, the world map's hint the new map key, the help panel's lines")
+
+	# 右键一格 = 清掉; 最后一个键不清, 状态行写原因; 说明面板里方向键跟着少一个
+	await _press("ui_cancel")
+	await _mouse_click(at.call(sys.menu_button(0)))
+	await _mouse_click(at.call(sys.tab_button(1)))
+	# 等着按键的时候右键 = 取消这次改键, 不清那一格
+	await _mouse_click(at.call(sys.key_button("attack", 0)))
+	await _mouse_click(at.call(sys.key_button("move_down", 1)), MOUSE_BUTTON_RIGHT)
+	var rc_cancels: bool = sys.capturing()["action"] == "" and Settings.keys_of("move_down") == PackedInt32Array([KEY_S, KEY_DOWN]) and sys.status_text() == ""
+	await _mouse_click(at.call(sys.key_button("attack", 0)), MOUSE_BUTTON_RIGHT)
+	var last_key: bool = Settings.keys_of("attack") == PackedInt32Array([KEY_I, KEY_NONE]) and sys.status_text() == "Every action keeps at least one key."
+	await _mouse_click(at.call(sys.key_button("move_up", 1)), MOUSE_BUTTON_RIGHT)
+	_check(rc_cancels and last_key and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and sys.key_button("move_up", 1).text == "—" and sys.status_text() == ""
+		and help_has.call("Move      WASD / ←↓→ (x2 = dash)        Jump  V        Attack  I  (x3 = combo)"),
+		"KEYS: right-click clears a slot (the help panel shows the keys that remain) and cancels a key change without clearing; an action's last key is kept and the status line says why")
+	# 只重置开关(Settings.reset_options)也刷新界面: 按钮的文字跟着回去
+	Settings.set_option("confirm_sell", false)
+	Settings.reset_options()
+	_check(Settings.option("confirm_sell") and sys.switch_button("confirm_sell").text == "ON", "OPTIONS: resetting just the switches refreshes the window as well (the switch reads ON again)")
+	# 恢复默认: 开关和按键都回去; Back / Esc 回到系统菜单, 再一次 Esc 才回到游戏
+	Settings.set_option("confirm_sell", false)
+	await _mouse_click(at.call(sys.reset_button()))
+	var restored: bool = (Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("toggle_inventory") == PackedInt32Array([KEY_I, KEY_NONE]) and Settings.keys_of("skill_1") == PackedInt32Array([KEY_Q, KEY_NONE])
+		and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_UP]) and Settings.option("confirm_sell") and sys.switch_button("confirm_sell").text == "ON"
+		and sys.status_text() == "Everything is back to the defaults.")
+	await _mouse_click(at.call(sys.back_button()))
+	var to_menu: bool = sys.menu_visible() and not sys.options_visible() and sys.is_open() and game.menu_open
+	await _mouse_click(at.call(sys.menu_button(0)))
+	await _press("ui_cancel")
+	_check(restored and sys.key_button("attack", 0).text == "J" and help_has.call("Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)")
+		and to_menu and sys.menu_visible() and not sys.options_visible() and sys.is_open(),
+		"OPTIONS: Reset to defaults puts every key and switch back (the key caps follow); Back and Esc return to the system menu, not to the game")
+
+	# ---- 返回角色选择 / 退出游戏: 先确认; Cancel / Esc 留在菜单里
+	await _mouse_click(at.call(sys.menu_button(1)))
+	var ask_title: bool = (sys.confirm_visible() and not sys.menu_visible() and sys.confirm_title_text() == "Return to character select?"
+		and sys.confirm_note_texts() == PackedStringArray(["Your progress is saved first."])
+		and sys.confirm_yes().text == "Character Select" and sys.confirm_no().text == "Cancel" and centered.call(sys.confirm_rect()))
+	await _mouse_click(at.call(sys.confirm_no()))
+	var stayed: bool = not sys.confirm_visible() and sys.menu_visible() and sys.is_open() and left[0] == 0
+	await _mouse_click(at.call(sys.menu_button(1)))
+	await _press("ui_cancel")
+	var esc_stays: bool = not sys.confirm_visible() and sys.menu_visible() and sys.is_open() and left[0] == 0
+	await _mouse_click(at.call(sys.menu_button(2)))
+	var ask_quit: bool = sys.confirm_visible() and sys.confirm_title_text() == "Quit the game?" and sys.confirm_note_texts() == PackedStringArray(["Your progress is saved first."]) and sys.confirm_yes().text == "Quit"
+	await _mouse_click(at.call(sys.confirm_no()))
+	_check(ask_title and stayed and esc_stays and ask_quit and not sys.confirm_visible() and quits[0] == 0, "LEAVE: Character Select and Quit Game ask first (the menu hides behind the smaller box); Cancel or Esc stays in the menu")
+	# 确认了: 先存盘(改动的自动存已经落盘, 这儿是它自己写的那一次), 再走; 人物先恢复控制
+	inv.add_gold(7)
+	await _step(3)
+	var writes: int = SaveDB.writes
+	var gold_now: int = inv.gold
+	await _mouse_click(at.call(sys.menu_button(1)))
+	await _mouse_click(at.call(sys.confirm_yes()))
+	var saved: bool = (left[0] == 1 and quits[0] == 0 and SaveDB.writes == writes + 1 and int(SaveDB.read()["player"]["inventory"]["gold"]) == gold_now
+		and not sys.is_open() and not game.menu_open and not player.input_locked)
+	await _press("ui_cancel")
+	writes = SaveDB.writes
+	await _mouse_click(at.call(sys.menu_button(2)))
+	await _mouse_click(at.call(sys.confirm_yes()))
+	_check(saved and quits[0] == 1 and left[0] == 1 and SaveDB.writes == writes + 1 and not sys.is_open() and not player.input_locked,
+		"LEAVE: confirming saves first (the menu's own write, even though nothing was pending) and then leaves for the character select / quits; the player is unlocked either way")
+
+	# ---- 大地图排在前面: 它开着的时候 Esc 关它, 不开菜单; 菜单开着开不了大地图; 切换地点的时候开不了
+	_check(game.open_world_map() and game.world_map_open, "MENU: setup - the world map opens from town")
+	await _press("ui_cancel")
+	var map_first: bool = not game.world_map_open and not sys.is_open()
+	await _press("ui_cancel")
+	var refused: bool = sys.is_open() and not game.open_world_map() and not game.world_map_open and not game.open_system_menu()
+	await _press("ui_cancel")
+	var map_blocks: bool = game.open_world_map() and not game.open_system_menu() and not game.menu_open and game.world_map_open
+	await _press("ui_cancel")
+	_check(map_first and refused and map_blocks and game.can_open_system_menu() and not game.world_map_open,
+		"MENU: Esc closes the world map first without opening the menu; the menu cannot open while it is already open or the world map is showing")
+	# 人物锁着输入的时候开不了: 别的原因锁的(换房间), 和切换地点的黑屏期间(这一段用真的过渡)
+	player.input_locked = true
+	await _press("ui_cancel")
+	var no_menu_locked: bool = not sys.is_open() and not game.menu_open and not game.open_system_menu()
+	player.input_locked = false
+	game.fade_time = 0.2
+	game.enter_town()                   # 不等它做完: 趁黑屏还没退按 Esc
+	await _step(3)
+	var fading: bool = game.transitioning and player.input_locked
+	await _press("ui_cancel")
+	var no_menu_in_fade: bool = fading and not sys.is_open() and not game.menu_open and not game.open_system_menu()
+	await _settle(main, 600)
+	game.fade_time = 0.0
+	_check(no_menu_locked and no_menu_in_fade and game.can_open_system_menu() and not game.transitioning and game.place is PlaceMap,
+		"MENU: the menu cannot open while the player is locked - by a room change, or during a place change's fade (a real fade here)")
+
+	# ---- 商店里"卖稀有及以上先确认"的开关
+	var town := game.place as PlaceMap
+	var south := town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(2)
+	var merchant := _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(60.0, 40.0)
+	await _step(2)
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	# 菜单开着的时候开不了商店(人物锁着)
+	await _press("ui_cancel")
+	var no_shop: bool = sys.is_open() and not game.open_shop("general_store") and not shop_ui.is_open()
+	await _press("ui_cancel")
+	await _press("pick_up")
+	await _step(2)
+	## 把卖的那一页第 i 行滚进可见范围, 再点它
+	var sell_row := func(i: int) -> void:
+		var list: Rect2 = shop_ui._scroll.get_global_rect()
+		var notches := 0
+		while notches < 12 and not list.encloses(shop_ui.row(i).get_global_rect()):
+			notches += 1
+			await _mouse_wheel(list.get_center(), shop_ui.row(i).get_global_rect().position.y > list.end.y)
+		await _mouse_click(shop_ui.row(i).get_global_rect().get_center())
+		await _step(1)
+	var boots_price := ShopDB.sell_price(ItemDB.item("swift_boots"))
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(1)
+	var listed: Array = []
+	for i in shop_ui.row_count():
+		listed.append(shop_ui.row(i).def.id)
+	var bi := listed.find("swift_boots")
+	var boots: int = inv.count_of("swift_boots")
+	var gold0: int = inv.gold
+	await sell_row.call(bi)
+	var asks: bool = (bi >= 0 and boots_price == 130 and shop_ui.confirm_open() and inv.count_of("swift_boots") == boots and inv.gold == gold0
+		and shop_ui.hint_text() == "Click: sell the whole stack      rare or better asks first")
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	await _press("ui_cancel")          # 商店排在菜单前面: 这一下关的是商店
+	await _press("ui_cancel")          # 再一下才开菜单
+	await _mouse_click(at.call(sys.menu_button(0)))
+	await _mouse_click(at.call(sys.tab_button(0)))
+	await _mouse_click(at.call(sys.switch_button("confirm_sell")))
+	var switched: bool = not Settings.option("confirm_sell") and sys.switch_button("confirm_sell").text == "OFF" and not shop_ui.is_open()
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _press("pick_up")
+	await _step(2)
+	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
+	await _step(1)
+	var short_hint: bool = shop_ui.hint_text() == "Click: sell the whole stack"
+	await sell_row.call(bi)
+	_check(no_shop and asks and switched and short_hint and not shop_ui.confirm_open() and inv.count_of("swift_boots") == 0 and inv.gold == gold0 + 130 and shop_ui.status_text() == "Sold  +130 G",
+		"OPTIONS: the shop cannot open under the menu; it asks before selling rare gear while the switch is on; switched off in the menu (Esc closes the shop first - it is ahead in the line) it sells at once and the hint drops the note")
+	await _press("ui_cancel")
+	Settings.set_option("confirm_sell", true)
+
+	# ---- 菜单开着的时候换了地点: 菜单还在, 人物照样锁着(流程收尾时解开的输入, 下一帧又锁上)
+	await _press("ui_cancel")
+	player.input_locked = false
+	await _step(2)
+	var relocked: bool = player.input_locked
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _settle(main)
+	_check(relocked and sys.is_open() and game.menu_open and player.input_locked and game.place is Dungeon, "MENU: the menu survives a change of place, and the player stays locked for as long as it is open")
+	await _drop(main)
+
+	# ---- 地牢里: B / F1 也截住; 返回角色选择多说一句"这一趟不要了"
+	# 按键先改好再进游戏: 界面建的时候读的键帽就是改过之后的(快捷栏 / 技能栏的格子、地牢里的说明面板)
+	Settings.bind("reset", 0, KEY_T)
+	Settings.bind("toggle_debug", 0, KEY_F3)
+	Settings.bind("quick_1", 0, KEY_8)
+	Settings.bind("skill_1", 0, KEY_Z)
+	Settings.bind("toggle_world_map", 0, KEY_M)
+	main = await _spawn_main()
+	_pacify(main)
+	game = _game(main)
+	game.leaves = false
+	player = game.player
+	sys = main.get_node("SystemUI")
+	left = [0]
+	quits = [0]
+	game.returning_to_title.connect(func() -> void: left[0] += 1)
+	game.quitting.connect(func() -> void: quits[0] += 1)
+	battle = main.get_node("Battle")
+	debug0 = battle.debug_draw
+	var lines := _help_texts(main.get_node("HUD"))
+	var items_now = main.get_node("ItemUI")     # 没有类型(ItemUI / SkillUI 没有 class_name)
+	var skills_now = main.get_node("SkillUI")
+	var built_caps: bool = (lines.has("T  play again (new layout)        B  back to town        F3  debug draw      F2  language")
+		and lines.has("Jump         Space        Attack     J        (air attack: J while jumping)")
+		and lines.has("I  inventory      K  skills      P  character      X  pick up      Escape  menu") and lines.has("8 2 3 4 5 6  quick items      Z E F G H C  cast skills")
+		and items_now.slot_view(Inventory.Ref.quick(0)).key_label == "8" and skills_now.bar_slot(0).key_label == "Z"
+		and SkillDB.slot_key(0) == "Z" and _world_map(main)._hint.text == "M / Esc  close      click a region, then a dungeon, then a difficulty")
+	Settings.reset_keys()
+	_check(built_caps, "KEYS: with keys changed beforehand the game comes up showing them - the dungeon's help panel (R / B / F1, jump / attack, the windows, the bars), the quick bar, the skill bar, the world map's hint")
+	await _press("ui_cancel")
+	await _press("back_to_town")
+	await _press("toggle_debug")
+	var kept_in: bool = sys.is_open() and game.place is Dungeon and battle.debug_draw == debug0
+	await _mouse_click(at.call(sys.menu_button(1)))
+	var run_note: bool = sys.confirm_visible() and sys.confirm_note_texts() == PackedStringArray(["Your progress is saved first.", "The current dungeon run is left behind."])
+	await _mouse_click(at.call(sys.confirm_no()))
+	await _mouse_click(at.call(sys.menu_button(2)))
+	var quit_note: bool = sys.confirm_visible() and sys.confirm_note_texts() == PackedStringArray(["Your progress is saved first."])
+	_check(kept_in and run_note and quit_note, "LEAVE: in a dungeon B and F1 are swallowed too; leaving for the character select adds that the current run is left behind, quitting does not")
+	await _drop(main)
+	# 选人界面的提示也读改过的键
+	Settings.bind("move_up", 0, KEY_T)
+	var title := await _spawn_title()
+	var title_caps: bool = title.hint_text() == "T / S  select      Enter  confirm      Escape  quit      F2  language"
+	title.queue_free()
+	await get_tree().process_frame
+	Settings.reset_keys()
+	_check(title_caps, "KEYS: the character select's hint line reads the rebound keys as well")
