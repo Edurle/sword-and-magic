@@ -18,6 +18,7 @@ extends Node
 ## + 多语言的细节(可数的话按数量挑形式: 英文单 / 复数、中文一种、按语言的复数规则; 数字的写法: 千分位 / 小数点配在语言列表里、数字的字形由引擎换、金币 / 经验 / 小数跟着走)
 ## + 区域 / 地牢的解锁(到了等级、通关了前面的地牢才开: 配置的读取和校验、成了一圈的条件、开没开的查询、升级 / 通关之后开了的报一声、大地图上锁着的样子、锁着的进不去)
 ## + 自然回复(HP / MP 每秒回多少: 配置按等级、乘体力 / 精神、乘回复量的加成(装备 / 增益 / 减益); 死了 / 满了不回、HP 的小数先攒着、通关 / 复活 / 读档回满; 人物窗口的两行)
+## + 装备的进阶(耐久 / 修理、强化、分解、套装、物品栏扩充: gear.json 的读取和校验、规则、打起来的时候、界面、存档的版本 2)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -806,7 +807,7 @@ func _test_i18n_tables() -> void:
 				plural_bad += "'%s' n=%d -> '%s'; " % [key, n, I18n.n(key, row["plural"], n, _fill(source, n))]
 	TranslationServer.set_locale(before)
 	_check(stored_ok, "I18N: the imported resources store a plural string's forms as the table lists them  [%s]" % plural_bad)
-	_check(picked_ok and plural_rows.size() == 4, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
+	_check(picked_ok and plural_rows.size() == 7, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
 
 	# 代码里每个 I18n.t("...") / I18n.f("...") / I18n.n("...") 的原文都在表里; I18n.n 的两份原文是表里的一对; 也没有哪句界面文字忘了过 I18n
 	var source := ""
@@ -835,7 +836,7 @@ func _test_i18n_tables() -> void:
 			for text in _scan_line(lines[n]):
 				leaked.append("%s:%d '%s'" % [file, n + 1, text])
 	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
-	_check(unpaired.is_empty() and pair_count == 4, "I18N: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
+	_check(unpaired.is_empty() and pair_count == 7, "I18n: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
 	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
 
 	# 扫描规则自己也要靠得住: 故意漏翻的几句都抓得到, 正常写法(包了 I18n、只有数字和缩写、键名)不会误报
@@ -1436,11 +1437,15 @@ func _run() -> void:
 	await _test_spawn_config()
 	await _test_monster_rooms()
 	await _test_spawn_layout()
-	print("=== items: config, inventory rules, gear and consumables, the inventory UI ===")
+	print("=== items: config, inventory rules, gear and consumables, the inventory UI; equipment upgrades: durability / repair, reinforcing, disassembling, sets, expansion ===")
 	await _test_items_config()
 	await _test_inventory()
 	await _test_items_player()
 	await _test_item_ui()
+	await _test_gear_config()
+	await _test_gear_rules()
+	await _test_gear_battle()
+	await _test_gear_ui()
 	print("=== drops: config, rolling, loot on the ground, picking up, throwing items away, loot left in a room ===")
 	await _test_drops_config()
 	await _test_drops_roll()
@@ -1507,6 +1512,7 @@ func _run() -> void:
 	await _test_skill_tree_scroll()
 	await _test_window_settings()
 	print("=== save: the save file and its checks, autosaving, starting from a save, the character select screen ===")
+	await _test_gear_save()
 	await _test_save_data()
 	await _test_save_game()
 	await _test_title_screen()
@@ -6410,7 +6416,7 @@ func _test_inventory() -> void:
 	potion.max_stack = ItemDB.DEFAULT_STACK
 	_check(inv.add(potion, 5) == 0 and _counts(inv, "consumable") == [8, 3, 1], "ADD: more of the same go into the stacks that have room")
 	inv = Inventory.new()
-	_check(inv.add(jelly, 24 * 999 + 5) == 5 and inv.count_of("slime_jelly") == 24 * 999, "ADD: what does not fit stays out (the leftover is returned)")
+	_check(inv.add(jelly, 18 * 999 + 5) == 5 and inv.count_of("slime_jelly") == 18 * 999, "ADD: what does not fit stays out (the leftover is returned; 3 rows of 6 slots are open)")
 	_check(inv.add(jelly, 1) == 1 and inv.add(sword) == 0 and inv.count_of("iron_sword") == 1, "ADD: a full tab refuses more, each type has its own tab")
 
 	# 能放什么
@@ -6464,10 +6470,10 @@ func _test_inventory() -> void:
 	_check(not inv.unequip("ring"), "UNEQUIP: nothing on that slot -> false")
 	while inv.add(sword) == 0:
 		pass   # 把装备页填满
-	_check(inv.count_of("iron_sword") == 23, "SETUP: the equipment tab is full (23 swords)")
+	_check(inv.count_of("iron_sword") == 17, "SETUP: the equipment tab is full (17 swords and the ring fill its 18 open slots)")
 	_check(inv.equip_from(Inventory.Ref.bag("equipment", 0)), "UNEQUIP: setup - the ring goes back on, freeing one bag slot")
 	inv.add(sword)
-	_check(not inv.unequip("ring") and inv.equipped.has("ring") and inv.count_of("iron_sword") == 24 and inv.count_of("copper_ring") == 1,
+	_check(not inv.unequip("ring") and inv.equipped.has("ring") and inv.count_of("iron_sword") == 18 and inv.count_of("copper_ring") == 1,
 		"UNEQUIP: with a full bag the gear stays on (nothing is lost)")
 
 	# 消耗一个
@@ -6530,6 +6536,1003 @@ func _ref_of(inv: Inventory, id: String) -> Inventory.Ref:
 			if s != null and s.def.id == id:
 				return Inventory.Ref.bag(tab, i)
 	return null
+
+# ---------------------------------------------------------------- 装备的进阶: 配置
+## gear.json(磨损 / 修理 / 强化 / 分解)、items.json 里部位的耐久 / 套装 / 物品栏开几行 / 扩展券、shops.json 里的服务都能读出来,
+## 每一项算出来的数和表上写的一样; 写错的地方报出来, 读不进去的当没写
+func _test_gear_config() -> void:
+	GearDB.ensure_loaded()
+	ShopDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and ShopDB.errors.is_empty() and ItemDB.errors.is_empty(), "GEAR CONFIG: gear.json, shops.json and items.json load without errors  %s" % str(GearDB.errors))
+	var sword := ItemDB.item("iron_sword")
+	var jacket := ItemDB.item("scout_jacket")
+	var badge := ItemDB.item("scout_badge")
+	var medal := ItemDB.item("novice_medal")
+	var ring := ItemDB.item("copper_ring")
+	var chain := ItemDB.item("chain_mail")
+	var potion := ItemDB.item("potion_hp_small")
+
+	# 磨损: 打中一下武器磨 0.2, 被打中一下防具磨 0.5。哪些部位会磨、各多少耐久在部位表里: 武器 24, 五件防具 32, 首饰 / 称号不磨
+	var slots_ok := true
+	var wearing := 0
+	for slot in ItemDB.slots():
+		var wears: bool = str(slot.get("wear", "")) != ""
+		slots_ok = slots_ok and (not wears or GearDB.WEAR_KINDS.has(str(slot["wear"]))) and wears == (int(slot.get("durability", 0)) > 0)
+		wearing += 1 if wears else 0
+	var gear_ok := true
+	for id in ItemDB.ids():
+		var def := ItemDB.item(id)
+		if def.type == ItemDef.Type.EQUIPMENT:
+			gear_ok = gear_ok and ((def.durability > 0) == (def.wear != ""))
+	_check(GearDB.wear_amount("attack") == 0.2 and GearDB.wear_amount("hit") == 0.5 and GearDB.wear_amount("jump") == 0.0 and slots_ok and wearing == 6 and gear_ok,
+		"GEAR CONFIG: a landed hit wears the weapon by 0.2, a hit taken wears each armour piece by 0.5; six slots wear (the weapon: 24, five armour slots: 32), the rest never do")
+	_check(sword.durability == 24 and sword.wear == "attack" and jacket.durability == 32 and jacket.wear == "hit" and medal.durability == 0 and medal.wear == "" and ring.durability == 0,
+		"GEAR CONFIG: a piece of gear takes its durability and its wearing from its slot; accessories and titles do not wear")
+
+	# 修理: 每修 1 点 ceil((2 + 1 x (等级 - 1)) x 稀有度倍率)
+	_check(GearDB.repair_cost(sword, 1) == 3 and GearDB.repair_cost(sword, 5) == 15 and GearDB.repair_cost(jacket, 1) == 7 and GearDB.repair_cost(chain, 2) == 18
+		and GearDB.repair_cost(ring, 3) == 0 and GearDB.repair_cost(badge, 3) == 0 and GearDB.repair_cost(sword, 0) == 0 and GearDB.repair_cost(null, 3) == 0,
+		"GEAR CONFIG: repairing costs ceil((2 + 1 x (level - 1)) x rarity) a point - the Lv.1 uncommon sword 3, the Lv.6 common jacket 7, the Lv.6 uncommon chain mail 9; gear that does not wear is free")
+
+	# 强化: 每一步的成功率、失败的后果(和 DNF 一样: 武器到 +13, 别的部位到 +11)
+	_check(GearDB.max_plus("weapon") == 13 and GearDB.max_plus("ring") == 11 and GearDB.max_plus("title") == 11
+		and GearDB.enhance_step("weapon", 0) == {"to": 1, "fail": GearDB.Fail.NONE, "by": 1} and GearDB.enhance_step("weapon", 9) == {"to": 10, "fail": GearDB.Fail.DROP, "by": 1}
+		and GearDB.enhance_step("weapon", 10) == {"to": 11, "fail": GearDB.Fail.DROP, "by": 3} and GearDB.enhance_step("weapon", 11) == {"to": 12, "fail": GearDB.Fail.DROP, "by": 3}
+		and GearDB.enhance_step("weapon", 12) == {"to": 13, "fail": GearDB.Fail.BREAK, "by": 1} and GearDB.enhance_step("weapon", 13).is_empty()
+		and GearDB.enhance_step("ring", 10)["fail"] == GearDB.Fail.BREAK and GearDB.enhance_step("ring", 11).is_empty() and GearDB.enhance_step("nose", 11).is_empty(),
+		"GEAR CONFIG: the reinforce table step by step (as in DNF) - weapons go to +13 (a failed 10 -> 11 or 11 -> 12 drops to +7 / +8, a failed 12 -> 13 destroys the weapon), everything else to +11 (destroyed by a failed 10 -> 11)")
+	_check(GearDB.enhance_chance("weapon", 0, "legendary") == 100.0 and GearDB.enhance_chance("weapon", 2, "common") == 100.0 and GearDB.enhance_chance("weapon", 8, "uncommon") == 50.0 and GearDB.enhance_chance("weapon", 9, "uncommon") == 45.0
+		and GearDB.enhance_chance("weapon", 12, "common") == 25.0 and GearDB.enhance_chance("ring", 10, "epic") == 35.0 and GearDB.enhance_chance("ring", 11, "epic") == 0.0,
+		"GEAR CONFIG: +1 to +3 never fail, then 95 / 90 / 80 / 70 / 60 / 50 / 45 up to +10 and 35 on the breaking step (weapons: 35 / 30 / 25); nothing beyond the top")
+	_check(GearDB.enhance_stats("weapon", 0).is_empty() and GearDB.enhance_stats("weapon", 1) == {"atk": 3, "matk": 3} and GearDB.enhance_stats("weapon", 2) == {"atk": 6, "matk": 6}
+		and GearDB.enhance_stats("weapon", 3) == {"atk": 10, "matk": 10} and GearDB.enhance_stats("weapon", 10) == {"atk": 44, "matk": 44} and GearDB.enhance_stats("weapon", 13) == {"atk": 62, "matk": 62}
+		and GearDB.enhance_stats("top", 5) == {"def": 30} and GearDB.enhance_stats("ring", 2) == {"mdef": 8} and GearDB.enhance_stats("title", 3).is_empty(),
+		"GEAR CONFIG: what reinforcing adds - a weapon's +n is 3 x (n + 0.1 x n(n-1)/2) attack and magic attack (+2: 6, +3: 10, +10: 44, +13: 62), armour +6 defence a level, rings +4 magic defence; titles cannot be reinforced")
+	_check(GearDB.can_enhance(sword) and GearDB.can_enhance(jacket) and GearDB.can_enhance(ring) and not GearDB.can_enhance(medal) and not GearDB.can_enhance(potion) and not GearDB.can_enhance(null),
+		"GEAR CONFIG: weapons, armour and accessories can be reinforced, titles and non-gear cannot")
+	_check(GearDB.enhance_cost(sword, 0) == {"gold": 60, "materials": {}} and GearDB.enhance_cost(sword, 3) == {"gold": 96, "materials": {"iron_scrap": 2}}
+		and GearDB.enhance_cost(jacket, 0) == {"gold": 150, "materials": {}} and GearDB.enhance_cost(jacket, 3) == {"gold": 240, "materials": {"iron_scrap": 2}}
+		and GearDB.enhance_cost(badge, 9) == {"gold": 1050, "materials": {"iron_scrap": 3}} and GearDB.enhance_cost(medal, 0) == {"gold": 0, "materials": {}}
+		and GearDB.enhance_cost(sword, 13) == {"gold": 0, "materials": {}} and GearDB.enhance_cost(null, 0) == {"gold": 0, "materials": {}},
+		"GEAR CONFIG: reinforcing costs ceil((50 + 20 x (level - 1)) x (1 + 0.2 x (n - 1)) x rarity) gold and, from +4 on, iron scrap - the Lv.1 uncommon sword: 60 G, then 96 G + 2 scrap for +4; the Lv.11 rare badge: 1050 G + 3 scrap for +10; nothing for what cannot be reinforced")
+
+	# 分解: 按稀有度一份产物表, 装备每高一级两头各涨一点
+	_check(GearDB.can_disassemble(sword) and GearDB.can_disassemble(jacket) and not GearDB.can_disassemble(potion) and not GearDB.can_disassemble(null)
+		and GearDB.disassemble_outputs(sword) == [{"id": "iron_scrap", "min": 4, "max": 10}, {"id": "element_shard", "min": 1, "max": 2}]
+		and GearDB.disassemble_outputs(jacket) == [{"id": "iron_scrap", "min": 7, "max": 11}] and GearDB.disassemble_outputs(badge) == [{"id": "element_shard", "min": 12, "max": 15}]
+		and GearDB.disassemble_outputs(potion).is_empty(),
+		"GEAR CONFIG: what disassembling gives, by rarity - the uncommon sword 4-10 iron scrap and 1-2 elemental shards, the Lv.6 common jacket 7-11 scrap (+1 a level), the Lv.11 rare badge 12-15 shards; materials cannot be taken apart")
+	# 掷 300 次: 每一条各一个数、都在范围内, 而且两头都掷得到
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	var rolls_ok := true
+	var low := [999, 999]
+	var high := [0, 0]
+	for i in 300:
+		var got := GearDB.disassemble_roll(sword, rng)
+		var n: int = int(got.get("iron_scrap", 0))
+		var m: int = int(got.get("element_shard", 0))
+		rolls_ok = rolls_ok and n >= 4 and n <= 10 and m >= 1 and m <= 2 and got.size() == 2
+		low[0] = mini(low[0], n)
+		high[0] = maxi(high[0], n)
+		low[1] = mini(low[1], m)
+		high[1] = maxi(high[1], m)
+	_check(rolls_ok and low == [4, 1] and high == [10, 2], "GEAR CONFIG: a roll gives one count per line of the table, each inside its range - over 300 rolls both ends of each range come up")
+
+	# 商店的服务、套装、扩展券、物品栏一开始开几行
+	var store := ShopDB.shop("general_store")
+	var forge := ShopDB.shop("forge")
+	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble"] and ItemDB.open_rows() == 3,
+		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces and disassembles; three of the four inventory rows start open")
+	var set := ItemDB.item_set("scout")
+	_check(ItemDB.sets().size() == 1 and set != null and set.display_name == "Scout's Kit" and set.items.size() == 2 and set.items.has(jacket) and set.items.has(badge)
+		and jacket.set_id == "scout" and badge.set_id == "scout" and sword.set_id == "" and set.active(0).is_empty() and set.active(1).is_empty() and set.active(2).size() == 1 and set.active(9).size() == 1
+		and set.active(2)[0]["stats"] == {"move_speed": 3.0, "hit": 2.0},
+		"GEAR CONFIG: the Scout's Kit has two pieces (the jacket and the badge) and its bonus needs both worn: +3%% move speed, +2%% hit rate")
+	var ticket := ItemDB.item("bag_ticket")
+	_check(ticket.type == ItemDef.Type.CONSUMABLE and ticket.effect == {"expand": 1.0} and ItemDB.describe_effect({"expand": 1.0}) == "Expands the inventory by 1 row"
+		and ItemDB.describe_effect({"expand": 2.0}) == "Expands the inventory by 2 rows" and ItemDB.describe_effect({"hp": 10.0, "expand": 1.0}) == "Restores 10 HP · Expands the inventory by 1 row",
+		"GEAR CONFIG: a Bag Expansion Ticket opens one row in every page; its effect reads '1 row' / '2 rows'")
+
+	# 成功率 / 花费的倍率可以按稀有度分开写(真正的配置里没这么写, 这里喂一份小的): 没写的稀有度用 default
+	GearDB._reset()
+	GearDB._parse({
+		"enhance": {
+			"levels": {"default": [{"chance": {"default": 90, "legendary": 50}}, {"chance": 100, "fail": "drop"}]},
+			"stats": {"weapon": {"per_level": {"atk": 3}}},
+			"cost": {"gold": {"base": 100}, "materials": [{"id": "iron_scrap", "base": 1}], "rarity": {"common": 1.0, "legendary": 5.0}},
+		},
+	})
+	GearDB._loaded = true
+	var legendary := ItemDB.item("worldbreaker")
+	_check(GearDB.errors.is_empty() and GearDB.enhance_chance("weapon", 0, "legendary") == 50.0 and GearDB.enhance_chance("weapon", 0, "common") == 90.0
+		and GearDB.enhance_chance("weapon", 0, "epic") == 90.0 and GearDB.enhance_chance("weapon", 1, "legendary") == 100.0
+		and GearDB.enhance_cost(sword, 0) == {"gold": 100, "materials": {"iron_scrap": 1}} and GearDB.enhance_cost(legendary, 0) == {"gold": 500, "materials": {"iron_scrap": 5}},
+		"GEAR CONFIG: chances and prices may be written per rarity - in the small table a legendary weapon's first step is 50% and costs five times the common price; a rarity that is not listed uses default")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.enhance_chance("weapon", 0, "legendary") == 100.0, "GEAR CONFIG: the real rules load again after the small table")
+
+	# 写错的 gear.json 会被报出来(直接喂一份坏数据, 不动真正的配置文件); 写坏的那一步 / 那一项当没写
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GearDB.PATH))
+	data["bonus"] = 1
+	data["wear"]["hit"] = -1
+	data["wear"]["jump"] = 0.3
+	data["repair"]["rarity"]["mythic"] = 2.0
+	data["enhance"]["levels"]["nose"] = [{"chance": 100}]
+	data["enhance"]["levels"]["weapon"] = [{"chance": 100, "fail": "explode"}, "nope"]
+	data["enhance"]["levels"]["ring"] = [{"chance": {"mythic": 50}, "fail": "reset", "by": 0}]
+	data["enhance"]["stats"]["weapon"]["per_level"] = {"luck": 3}
+	data["enhance"]["stats"]["nose"] = {"per_level": {"atk": 1}}
+	data["enhance"]["stats"]["earring"] = {"per_level": {}}
+	data["enhance"]["cost"]["gold"]["extra"] = 1
+	data["enhance"]["cost"]["materials"] = [{"id": "potion_hp_small"}, {"id": "iron_scrap", "from": 0}, "junk"]
+	data["disassemble"]["mythic"] = [{"id": "iron_scrap", "count": 1}]
+	data["disassemble"]["common"] = [{"id": "iron_scrap", "count": [6, 2]}, {"id": "potion_hp_large", "count": 1}, {"id": "iron_scrap", "count": [1, "x"], "per_level": -1}]
+	GearDB._reset()
+	GearDB._parse(data)
+	GearDB._loaded = true
+	var bad := GearDB.errors
+	_check(bad.size() == 19 and _reports(bad, "配置文件 里有不认识的字段 'bonus'") and _reports(bad, "wear.hit 要是一个 >= 0.0 的数") and _reports(bad, "wear 里有不认识的字段 'jump'")
+		and _reports(bad, "repair.rarity 里没有稀有度 'mythic'") and _reports(bad, "enhance.levels.nose: 没有这个部位") and _reports(bad, "的 fail 只能是") and _reports(bad, "chance 里没有稀有度 'mythic'")
+		and _reports(bad, "的 by 要是一个 >= 1 的整数") and _reports(bad, "enhance.stats.weapon 的 per_level 里不认识的属性 'luck'") and _reports(bad, "enhance.stats.nose: 没有这个部位")
+		and _reports(bad, "enhance.stats.earring 的 per_level 要是一个不为空的对象") and _reports(bad, "enhance.cost.gold 里有不认识的字段 'extra'")
+		and _reports(bad, "enhance.cost.materials[potion_hp_small]: 要是一种材料") and _reports(bad, "enhance.cost.materials[iron_scrap] 的 from 要是一个 >= 1 的整数")
+		and _reports(bad, "enhance.cost.materials 里的一项不是一个对象") and _reports(bad, "disassemble.mythic: 没有这个稀有度") and _reports(bad, "disassemble.common 的 iron_scrap 的 count 要是")
+		and _reports(bad, "disassemble.common 的 potion_hp_large: 要是一种材料"),
+		"GEAR VALIDATION: every problem in a broken gear.json is reported (unknown keys, slots, rarities, stats, a bad fail, a bad drop, non-materials, a reversed count; expected 19)  %s" % str(bad))
+	_check(GearDB.max_plus("weapon") == 11 and not GearDB.can_enhance(sword) and GearDB.max_plus("ring") == 11 and GearDB.disassemble_outputs(jacket).is_empty()
+		and GearDB.enhance_cost(sword, 0) == {"gold": 0, "materials": {}} and GearDB.wear_amount("hit") == 0.0
+		and not GearDB._levels.has("nose") and not GearDB._stats.has("nose"),
+		"GEAR VALIDATION: a table stops at its first broken step (the weapon falls back to the default table), a slot with no usable stat cannot be reinforced, a rarity with no usable line cannot be disassembled, a negative wear amount becomes 0")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.max_plus("weapon") == 13 and GearDB.enhance_chance("weapon", 3, "uncommon") == 95.0, "GEAR VALIDATION: the real rules load again after the broken ones")
+
+	# items.json: 部位的耐久 / 磨损、套装、物品栏的行数、装备的堆叠上限、扩展券的效果
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon", "durability": 10, "wear": "attack"}, {"id": "ring", "name": "Ring", "durability": -1, "wear": "jump"}, {"id": "title", "name": "Title", "luck": 1}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"sets": [
+			{"id": "lone", "name": "Lone Set", "bonuses": [{"pieces": 2, "stats": {"atk": 1}}]},
+			{"id": "two", "name": "Two Set", "bonuses": [{"pieces": 2, "stats": {}}, {"pieces": 2, "stats": {"luck": 1}}, {"pieces": 5, "stats": {"atk": 1}}]},
+			{"id": "", "name": "No Id", "bonuses": [{"pieces": 1, "stats": {"atk": 1}}]},
+			{"id": "no_bonus", "name": "No Bonus", "bonuses": []},
+			{"id": "keys", "name": "Keys Set", "bonuses": [{"pieces": 1, "stats": {"atk": 1}, "luck": 2}]},
+			"junk",
+		],
+		"inventory": {"open_rows": 9, "rows": 2},
+		"items": [
+			{"id": "s_a", "name": "S A", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}, "set": "two", "max_stack": 3, "durability": 7},
+			{"id": "s_b", "name": "S B", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}, "set": "nope", "durability": "x"},
+			{"id": "s_c", "name": "S C", "type": "equipment", "slot": "title", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": 3}},
+			{"id": "t_ticket", "name": "T Ticket", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"expand": 0}},
+		],
+	})
+	ItemDB._loaded = true
+	bad = ItemDB.errors
+	_check(bad.size() == 18 and _reports(bad, "slots 里的 ring: durability 要是一个 >= 0 的整数") and _reports(bad, "slots 里的 ring: wear 只能是") and _reports(bad, "slots 里的 title 里有不认识的字段 'luck'")
+		and _reports(bad, "套装 'two' 的 pieces = 2 那一档的 stats 要是一个不为空的对象") and _reports(bad, "套装 'two' 的 pieces = 2 那一档: 不认识的属性 'luck'")
+		and _reports(bad, "套装 'two' 最高的一档要 5 件, 属于它的道具只有 1 件, 凑不齐") and _reports(bad, "套装 'lone' 没有一件道具属于它") and _reports(bad, "要有 id 和 name")
+		and _reports(bad, "的 bonuses 要是一个不为空的数组") and _reports(bad, "套装 'keys' 的 bonuses[1] 里有不认识的字段 'luck'") and _reports(bad, "套装 'keys' 没有一件道具属于它")
+		and _reports(bad, "sets 里的一项不是一个对象") and _reports(bad, "inventory 的 open_rows 要是 1 ~ 4 的整数")
+		and _reports(bad, "inventory 里有不认识的字段 'rows'") and _reports(bad, "道具 's_a': 装备一件一格, max_stack 只能是 1: '3'") and _reports(bad, "道具 's_b': 没有这个套装 'nope'")
+		and _reports(bad, "道具 's_b': durability 要是一个 >= 0 的整数") and _reports(bad, "道具 't_ticket': 效果只能是"),
+		"GEAR VALIDATION: every problem in the new item fields is reported (slot durability / wearing, sets, the inventory's rows, an unknown key in a tier, a stackable piece of gear, an unknown set, a broken durability, a zero expansion; expected 18)  %s" % str(bad))
+	_check(ItemDB.item("s_a").max_stack == 1 and ItemDB.item("s_a").durability == 7 and ItemDB.item("s_a").wear == "attack" and ItemDB.item("s_b").durability == 0
+		and ItemDB.item_set("two") != null and ItemDB.item_set("two").bonuses.size() == 1 and ItemDB.item_set("two").items.size() == 1
+		and ItemDB.item_set("keys") != null and ItemDB.item_set("keys").bonuses == [{"pieces": 1, "stats": {"atk": 1.0}}] and ItemDB.sets().size() == 3
+		and ItemDB.open_rows() == Inventory.TAB_GRID.y and ItemDB.item("t_ticket").effect.is_empty(),
+		"GEAR VALIDATION: what can be kept is kept - the piece's own durability, the set's one good tier with its one piece, a tier with an unknown key still gives its known stats, all rows open when the number is unusable; a ticket with no rows to open has no effect  %s"
+		% str([ItemDB.sets().map(func(s: ItemDB.ItemSet) -> String: return s.id), ItemDB.item_set("keys").bonuses if ItemDB.item_set("keys") != null else []]))
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.open_rows() == 3, "GEAR VALIDATION: the real items load again after the broken ones")
+	# 开 0 行和开太多一样是写坏了(否则一页一格都放不了): 真正的配置只改这一个数, 其余照读
+	var items_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	items_data["inventory"]["open_rows"] = 0
+	ItemDB._reset()
+	ItemDB._parse(items_data)
+	ItemDB._loaded = true
+	bad = ItemDB.errors
+	_check(bad.size() == 1 and _reports(bad, "inventory 的 open_rows 要是 1 ~ 4 的整数") and ItemDB.open_rows() == Inventory.TAB_GRID.y,
+		"GEAR VALIDATION: open_rows 0 is as unusable as a count past the tab - reported, and every row is open  %s" % str(bad))
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.open_rows() == 3, "GEAR VALIDATION: the real items load again after the zero")
+
+	# shops.json: 服务只认识三种, 写了两遍的不要
+	ShopDB._reset()
+	ShopDB._parse({"shops": [{"id": "t_shop", "name": "T Shop", "services": ["repair", "polish", "repair", 5], "goods": [{"id": "potion_hp_small"}]}]})
+	ShopDB._loaded = true
+	bad = ShopDB.errors
+	_check(bad.size() == 3 and _reports(bad, "services 只能是") and _reports(bad, "写了两遍") and ShopDB.has("t_shop") and ShopDB.shop("t_shop").services == ["repair"],
+		"SHOP VALIDATION: an unknown or duplicated service is reported and left out  %s" % str(bad))
+	ShopDB._reset()
+	ShopDB.ensure_loaded()
+	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble"], "SHOP VALIDATION: the real shops load again after the broken one")
+
+# ---------------------------------------------------------------- 装备的进阶: 规则
+## ItemStack 带着自己的强化等级 / 耐久; 物品栏的行一开始没全开、扩展券开; 打中 / 被打中磨损、磨到 0 属性失效、修理;
+## 强化(成了 / 降级 / 归 0 / 损坏, 花费成不成都要花, 钱 / 材料不够不动); 分解(放不下最多次数就不拆); 套装; 整理、买卖带着实例数据
+func _test_gear_rules() -> void:
+	var sword := ItemDB.item("iron_sword")
+	var training := ItemDB.item("training_sword")
+	var jacket := ItemDB.item("scout_jacket")
+	var badge := ItemDB.item("scout_badge")
+	var medal := ItemDB.item("novice_medal")
+	var ring := ItemDB.item("copper_ring")
+	var scrap := ItemDB.item("iron_scrap")
+	var jelly := ItemDB.item("slime_jelly")
+	var changes := [0]
+	var count_changes := func() -> void:
+		changes[0] += 1
+
+	# ---- 一格装备自己的数据
+	var fresh := ItemStack.new(sword)
+	_check(fresh.plus == 0 and fresh.durability == 24.0 and fresh.wears() and not fresh.is_broken() and fresh.durability_shown() == 24 and fresh.durability_lost() == 0
+		and fresh.prefix() == "" and fresh.enhance_stats().is_empty() and fresh.to_save() == {"id": "iron_sword", "count": 1},
+		"INSTANCE: a new piece of gear is unreinforced and at full durability, and saves as a plain stack")
+	fresh.plus = 3
+	fresh.durability = 20.5
+	var back := ItemStack.from_save(fresh.to_save())
+	_check(fresh.durability_shown() == 21 and fresh.durability_lost() == 3 and fresh.prefix() == "+3 " and fresh.enhance_stats() == {"atk": 10, "matk": 10}
+		and fresh.to_save() == {"id": "iron_sword", "count": 1, "plus": 3, "durability": 20.5} and back.plus == 3 and back.durability == 20.5,
+		"INSTANCE: a reinforced, worn piece carries +3 and 21/24 (3 points lost, as the repair bill counts them) and its reinforcement's stats; both go into the save and come back")
+	var part := fresh.split(1)
+	_check(part.plus == 3 and part.durability == 20.5 and not ItemStack.new(ring).wears() and ItemStack.new(ring).durability_shown() == 0 and ItemStack.new(ring).durability_lost() == 0,
+		"INSTANCE: a split copies the piece's data; a piece that does not wear never shows durability or loses any")
+	fresh.durability = 0.0
+	_check(fresh.is_broken() and fresh.durability_shown() == 0 and fresh.durability_lost() == 24 and back.to_save() == {"id": "iron_sword", "count": 1, "plus": 3, "durability": 20.5},
+		"INSTANCE: at 0 the piece is worn out; a rebuilt stack saves only what is not the default")
+
+	# ---- 物品栏的行: 一页 6 x 4 格, 开局开着 3 行, 第 4 行锁着; 扩展券开
+	var inv := Inventory.new()
+	var last_open := Inventory.Ref.bag("equipment", 17)
+	var locked := Inventory.Ref.bag("equipment", 18)
+	_check(inv.open_rows == 3 and inv.is_valid(locked) and inv.is_open(last_open) and not inv.is_open(locked) and inv.stack_at(locked) == null
+		and not inv.accepts(locked, sword) and not inv.accepts(Inventory.Ref.bag("consumable", 18), jelly) and not inv.is_open(Inventory.Ref.bag("equipment", 99)),
+		"ROWS: the fourth row of every page exists but is locked - nothing can be read from or put into it")
+	var left := inv.add(sword, 30)
+	_check(left == 12 and inv.count_of("iron_sword") == 18 and inv.room_for(sword) == 0 and inv.stack_at(last_open) != null and inv.add_stack(ItemStack.new(sword)) == 0,
+		"ROWS: a tab holds only its open slots (18): 30 swords leave 12 outside, and a stack from the ground stays out too")
+	inv = Inventory.new()
+	inv.add(sword, 2)
+	_check(not inv.transfer(Inventory.Ref.bag("equipment", 0), locked) and inv.stack_at(Inventory.Ref.bag("equipment", 0)) != null, "ROWS: nothing moves into a locked slot")
+	inv.changed.connect(count_changes)
+	_check(inv.expand_rows(1) and inv.open_rows == 4 and inv.is_open(locked) and changes[0] == 1 and inv.transfer(Inventory.Ref.bag("equipment", 0), locked) and inv.stack_at(locked).def == sword,
+		"ROWS: an expansion opens the next row (one changed) and the row takes items from then on")
+	_check(not inv.expand_rows(1) and inv.open_rows == 4 and changes[0] == 2 and not inv.can_expand() and not inv.expand_rows(-2), "ROWS: with every row open there is nothing left to expand - a ticket does nothing and changes nothing")
+	inv.open_rows = 2
+	_check(inv.expand_rows(9) and inv.open_rows == 4 and changes[0] == 3, "ROWS: opening several rows at once stops at the tab's last row")
+
+	# ---- 磨损: 打中一下武器磨 0.2, 被打中一下五件防具各磨 0.5; 磨到 0 属性失效
+	inv = Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	var weapon: ItemStack = inv.equipped["weapon"]
+	var coat: ItemStack = inv.equipped["top"]
+	var worn := [0]
+	var broken: Array = []
+	inv.changed.connect(count_changes)
+	inv.worn.connect(func() -> void: worn[0] += 1)
+	inv.gear_worn_out.connect(func(s: ItemStack) -> void: broken.append(s))
+	changes[0] = 0
+	inv.wear("attack")
+	_check(is_equal_approx(weapon.durability, 23.8) and weapon.durability_shown() == 24 and inv.repair_cost(weapon) == 0 and worn[0] == 1 and changes[0] == 0
+		and is_equal_approx(coat.durability, 32.0), "WEAR: one landed hit takes 0.2 off the weapon (23.8, still shown as 24, nothing to pay yet) and emits worn, not changed; armour is untouched")
+	for i in 4:
+		inv.wear("attack")
+	_check(weapon.durability_shown() == 23 and weapon.durability_lost() == 1 and inv.repair_cost(weapon) == 2 and worn[0] == 5 and changes[0] == 0,
+		"WEAR: five hits are one point - 23/24, repairing the common Lv.1 sword costs 2 G; still no changed")
+	inv.wear("hit")
+	inv.wear("hit")
+	var all_worn := true
+	for s: ItemStack in inv.equipped.values():
+		if s.def.wear == "hit":
+			all_worn = all_worn and s.durability_shown() == 31 and inv.repair_cost(s) == 2
+	_check(all_worn and worn[0] == 7 and changes[0] == 0 and inv.repair_costs() == 12, "WEAR: two hits taken cost every armour piece one point (31/32, 2 G each); the bill for everything worn is 12 G")
+	inv.equip_from(Inventory.Ref.bag("equipment", 3))
+	var title: ItemStack = inv.equipped["title"]
+	inv.wear("hit")
+	_check(title.def == medal and not title.wears() and not title.is_broken() and inv.repair_cost(title) == 0, "WEAR: a title never wears and is never off")
+	var atk0 := int(inv.stat_totals().get("atk", 0))
+	changes[0] = 0
+	weapon.durability = 0.1
+	inv.wear("attack")
+	_check(weapon.is_broken() and weapon.durability == 0.0 and weapon.durability_lost() == 24 and broken == [weapon] and changes[0] == 1 and int(inv.stat_totals()["atk"]) == atk0 - 12,
+		"WEAR: the hit that uses up the last of it wears the piece out (durability stops at 0, never below) - gear_worn_out names it, changed follows (stats are recomputed) and its stats no longer count")
+	worn[0] = 0
+	inv.wear("attack")
+	inv.wear("nope")
+	_check(worn[0] == 0 and changes[0] == 1 and broken.size() == 1, "WEAR: a worn-out piece is not worn further, and an unknown kind wears nothing at all")
+
+	# ---- 修理: 掉了几点 x 单价; 钱不够不动; 一键全修; 物品栏里磨损的也一样
+	_check(inv.repair_costs() == 58 and inv.spend_gold(inv.gold) and not inv.repair(Inventory.Ref.equip("weapon")) and weapon.is_broken() and inv.repair_all() == 0
+		and coat.durability_shown() == 31 and inv.gold == 0, "REPAIR: the bill is 58 G (the worn-out sword: 24 points x 2, five armour pieces one point each); without the gold neither one repair nor Repair all changes anything")
+	inv.add_gold(57)
+	_check(inv.repair_all() == 0 and weapon.is_broken() and inv.gold == 57, "REPAIR: Repair all needs the gold for everything or does nothing")
+	inv.add_gold(43)
+	changes[0] = 0
+	_check(inv.repair(Inventory.Ref.equip("weapon")) and weapon.durability == 24.0 and not weapon.is_broken() and inv.gold == 52 and changes[0] == 1 and int(inv.stat_totals()["atk"]) == atk0,
+		"REPAIR: repairing the sword takes 48 G, puts it back to 24/24 and its attack counts again")
+	_check(inv.repair_all() == 10 and inv.gold == 42 and inv.repair_costs() == 0 and coat.durability == 32.0 and not inv.repair(Inventory.Ref.equip("weapon"))
+		and not inv.repair(Inventory.Ref.equip("ring")), "REPAIR: Repair all takes 10 G for the five armour pieces; then nothing is left to repair, and an empty slot cannot be repaired")
+	var bag_sword: ItemStack = inv.stack_at(Inventory.Ref.bag("equipment", 0))
+	bag_sword.durability = 10.0
+	_check(inv.repair_cost(bag_sword) == 42 and inv.repair(Inventory.Ref.bag("equipment", 0)) and bag_sword.durability == 24.0 and inv.gold == 0,
+		"REPAIR: a worn piece in the bag is repaired the same way (the uncommon sword: 14 points x 3 G)")
+	_check(inv.equipment_refs().size() == 10 and inv.equipment_refs(true).size() == 3 and inv.equipment_refs()[0].slot == "weapon" and inv.equipment_refs()[6].slot == "shoes"
+		and inv.equipment_refs()[7].index == 0, "REPAIR: the equipment list names what is worn first (in slot order), then the bag's gear page")
+
+	# ---- 强化。掷出来一定成(< 1)/ 一定败(> 99.9)的种子
+	var pass_seed := 0
+	var fail_seed := 0
+	var probe := RandomNumberGenerator.new()
+	for s in 2000:
+		probe.seed = s + 1
+		var roll := probe.randf()
+		if roll < 0.01 and pass_seed == 0:
+			pass_seed = s + 1
+		if roll > 0.999 and fail_seed == 0:
+			fail_seed = s + 1
+	_check(pass_seed != 0 and fail_seed != 0, "ENHANCE: setup - a seed that always passes and one that always fails are found")
+	inv = Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	inv.add_gold(9850)
+	inv.changed.connect(count_changes)
+	var sword_ref := Inventory.Ref.bag("equipment", 0)
+	var sword_stack: ItemStack = inv.stack_at(sword_ref)
+	var rng := RandomNumberGenerator.new()
+	var r := inv.enhance(Inventory.Ref.bag("consumable", 0))
+	atk0 = int(inv.stat_totals().get("atk", 0))
+	_check(int(r["result"]) == Inventory.Forge.CANNOT and int(inv.enhance(Inventory.Ref.bag("equipment", 3))["result"]) == Inventory.Forge.CANNOT
+		and int(inv.enhance(Inventory.Ref.equip("ring"))["result"]) == Inventory.Forge.CANNOT and inv.gold == 10000,
+		"ENHANCE: a consumable, a title and an empty slot cannot be reinforced - nothing is paid")
+	changes[0] = 0
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng)
+	_check(int(r["result"]) == Inventory.Forge.OK and int(r["plus"]) == 1 and r["chance"] == 100.0 and sword_stack.plus == 1 and inv.gold == 10000 - 60 and changes[0] == 1
+		and int(inv.stat_totals().get("atk", 0)) == atk0 and sword_stack.prefix() == "+1 ", "ENHANCE: +1 never fails (not even on a roll that would fail): the sword in the bag is +1, 60 G gone, what is worn is unaffected")
+	for i in 2:
+		inv.enhance(sword_ref)
+	_check(sword_stack.plus == 3 and inv.gold == 10000 - 216 and inv.count_of("iron_scrap") == 0, "ENHANCE: +2 costs 72 G and +3 84 G (the price climbs with the level) and no materials")
+	changes[0] = 0
+	inv.spend_gold(inv.gold)
+	r = inv.enhance(sword_ref)
+	_check(int(r["result"]) == Inventory.Forge.NO_GOLD and r["chance"] == 95.0 and sword_stack.plus == 3 and inv.gold == 0 and changes[0] == 0
+		and not inv.can_afford(GearDB.enhance_cost(sword, 3)), "ENHANCE: without the gold nothing happens (NO_GOLD) - the piece is not rolled")
+	inv.add_gold(1000)
+	r = inv.enhance(sword_ref)
+	_check(int(r["result"]) == Inventory.Forge.NO_MATERIAL and sword_stack.plus == 3 and inv.gold == 1000 and changes[0] == 0, "ENHANCE: from +4 on iron scrap is needed as well - without it nothing happens (NO_MATERIAL) and the gold stays")
+	inv.add(scrap, 2)
+	rng.seed = pass_seed
+	r = inv.enhance(sword_ref, rng)
+	_check(int(r["result"]) == Inventory.Forge.OK and sword_stack.plus == 4 and inv.count_of("iron_scrap") == 0 and inv.gold == 904 and sword_stack.enhance_stats() == {"atk": 14, "matk": 14},
+		"ENHANCE: a lucky roll at 95%% takes the sword to +4: 2 scrap and 96 G gone, its bonus is now +14")
+	inv.add(scrap, 2)
+	changes[0] = 0
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and int(r["plus"]) == 3 and r["chance"] == 90.0 and sword_stack.plus == 3 and inv.gold == 796
+		and inv.count_of("iron_scrap") == 0 and changes[0] == 1, "ENHANCE: a failed +5 costs the same 2 scrap and 108 G and drops the sword one level, back to +3")
+	sword_stack.plus = 10
+	inv.add(scrap, 9)
+	var gold0 := inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng)
+	var cost10: Dictionary = GearDB.enhance_cost(sword, 10)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and sword_stack.plus == 7 and r["chance"] == 35.0 and inv.gold == gold0 - int(cost10["gold"])
+		and inv.count_of("iron_scrap") == 9 - int(cost10["materials"]["iron_scrap"]), "ENHANCE: a failed 10 -> 11 on a weapon drops it to +7 (the DNF rule), the full price paid")
+	sword_stack.plus = 11
+	inv.add(scrap, 9)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	inv.enhance(sword_ref, rng)
+	_check(sword_stack.plus == 8 and inv.gold == gold0 - int(GearDB.enhance_cost(sword, 11)["gold"]), "ENHANCE: a failed 11 -> 12 drops it to +8")
+	sword_stack.plus = 12
+	inv.add(scrap, 9)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng)
+	_check(int(r["result"]) == Inventory.Forge.BROKEN and int(r["plus"]) == -1 and inv.stack_at(sword_ref) == null and inv.count_of("iron_sword") == 0
+		and inv.gold == gold0 - int(GearDB.enhance_cost(sword, 12)["gold"]), "ENHANCE: a failed 12 -> 13 destroys the weapon - the slot is empty, the gold and scrap are gone all the same")
+	var ring_ref := Inventory.Ref.bag("equipment", 2)
+	inv.stack_at(ring_ref).plus = 10
+	inv.add(scrap, 9)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(ring_ref, rng)
+	_check(int(r["result"]) == Inventory.Forge.BROKEN and inv.stack_at(ring_ref) == null and inv.count_of("copper_ring") == 0 and inv.gold == gold0 - int(GearDB.enhance_cost(ring, 10)["gold"]),
+		"ENHANCE: other slots are destroyed by a failed 10 -> 11 (the ring is gone), the price paid")
+	var w_ref := Inventory.Ref.equip("weapon")
+	var w_stack: ItemStack = inv.stack_at(w_ref)
+	inv.add_gold(1000)
+	r = inv.enhance(w_ref)
+	_check(w_stack.plus == 1 and int(r["plus"]) == 1 and int(inv.stat_totals()["atk"]) == atk0 + 3, "ENHANCE: a worn piece can be reinforced too - the training sword's +1 adds 3 attack")
+	w_stack.plus = GearDB.max_plus("weapon")
+	gold0 = inv.gold
+	r = inv.enhance(w_ref)
+	_check(int(r["result"]) == Inventory.Forge.CANNOT and w_stack.plus == 13 and inv.gold == gold0 and int(GearDB.enhance_cost(training, 13)["gold"]) == 0,
+		"ENHANCE: a piece at the top (+13 for a weapon) cannot be reinforced any further")
+	w_stack.durability = 0.0
+	_check(int(inv.stat_totals().get("atk", 0)) == atk0 - 12, "ENHANCE: a worn-out piece loses its reinforcement's stats along with its own (back to 0 with nothing else worn that adds attack)")
+	# 归 0 / 一次降好几级: 表上这么写才有的两种后果(真正的配置里没有, 这里喂一份小的)
+	GearDB._reset()
+	GearDB._parse({"enhance": {"levels": {"ring": [{"chance": 50}, {"chance": 50, "fail": "reset"}, {"chance": 50, "fail": "drop", "by": 5}]}, "stats": {"ring": {"per_level": {"mdef": 4}}}}})
+	GearDB._loaded = true
+	var inv2 := Inventory.new()
+	inv2.add(ring)
+	var ring2 := Inventory.Ref.bag("equipment", 0)
+	rng.seed = pass_seed
+	inv2.enhance(ring2, rng)
+	rng.seed = fail_seed
+	r = inv2.enhance(ring2, rng)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and int(r["plus"]) == 0 and inv2.stack_at(ring2).plus == 0 and r["chance"] == 50.0, "ENHANCE: a step set to reset brings a failed piece back to +0")
+	inv2.stack_at(ring2).plus = 2
+	rng.seed = fail_seed
+	r = inv2.enhance(ring2, rng)
+	_check(int(r["plus"]) == 0 and inv2.stack_at(ring2).plus == 0 and int(inv2.enhance(Inventory.Ref.bag("equipment", 2))["result"]) == Inventory.Forge.CANNOT,
+		"ENHANCE: dropping by more levels than the piece has stops at +0; an empty slot cannot be reinforced")
+	# 成功率 0 的一步不是"不到 5% 就一定成": 掷 200 次一次都不成(这里不配花费, 什么都不扣)
+	GearDB._reset()
+	GearDB._parse({"enhance": {"levels": {"default": [{"chance": 0}, {"chance": 0}]}, "stats": {"ring": {"per_level": {"mdef": 4}}}}})
+	GearDB._loaded = true
+	var none_ok := true
+	rng.seed = 7
+	for i in 200:
+		var r0: Dictionary = inv2.enhance(ring2, rng)
+		none_ok = none_ok and int(r0["result"]) == Inventory.Forge.FAILED and int(r0["plus"]) == 0 and inv2.stack_at(ring2).plus == 0 and r0["chance"] == 0.0
+	_check(GearDB.errors.is_empty() and none_ok, "ENHANCE: a chance below 5% is not a sure success either - a step with a 0% chance never reinforces")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.max_plus("weapon") == 13, "ENHANCE: the real rules load again after the small table")
+
+	# ---- 分解: 只收物品栏里的装备; 放不下每一种产物"最多个数"就不拆
+	inv = Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	inv.changed.connect(count_changes)
+	changes[0] = 0
+	var sr := Inventory.Ref.bag("equipment", 0)
+	r = inv.disassemble(Inventory.Ref.equip("weapon"))
+	var g: Dictionary = r["got"]
+	_check(int(r["result"]) == Inventory.Forge.CANNOT and g.is_empty() and int(inv.disassemble(Inventory.Ref.bag("material", 0))["result"]) == Inventory.Forge.CANNOT
+		and inv.stack_at(sr) != null and changes[0] == 0, "DISASSEMBLE: only gear in the bag can be taken apart - not what is worn, not materials")
+	jelly.max_stack = 2
+	while inv.add(jelly, 2) == 0:
+		pass   # 把材料页塞满
+	changes[0] = 0
+	r = inv.disassemble(sr)
+	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and inv.stack_at(sr) != null and r["got"].is_empty() and changes[0] == 0, "DISASSEMBLE: with the materials page full nothing is taken apart (NO_ROOM)")
+	jelly.max_stack = ItemDB.DEFAULT_STACK
+	scrap.max_stack = 2
+	inv.take(Inventory.Ref.bag("material", 3))   # 腾出两格: 废铁片这样最多放得下 4 个
+	inv.take(Inventory.Ref.bag("material", 4))
+	r = inv.disassemble(sr)
+	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and inv.stack_at(sr) != null, "DISASSEMBLE: there must be room for the most a line can give - room for 4 scrap is not enough for up to 10")
+	scrap.max_stack = ItemDB.DEFAULT_STACK
+	changes[0] = 0
+	var scrap0 := inv.count_of("iron_scrap")
+	var shard0 := inv.count_of("element_shard")
+	rng.seed = 5
+	r = inv.disassemble(sr, rng)
+	g = r["got"]
+	_check(int(r["result"]) == Inventory.Forge.OK and inv.stack_at(sr) == null and g.size() == 2 and int(g.get("iron_scrap", 0)) >= 4 and int(g.get("iron_scrap", 0)) <= 10
+		and int(g.get("element_shard", 0)) >= 1 and int(g.get("element_shard", 0)) <= 2 and inv.count_of("iron_scrap") == scrap0 + int(g["iron_scrap"])
+		and inv.count_of("element_shard") == shard0 + int(g["element_shard"]) and changes[0] == 1 and inv.gold == 150,
+		"DISASSEMBLE: the uncommon iron sword comes apart into 4-10 iron scrap and 1-2 elemental shards, which land in the materials page; no gold moves")
+	r = inv.disassemble(sr)
+	_check(int(r["result"]) == Inventory.Forge.CANNOT and changes[0] == 1, "DISASSEMBLE: the emptied slot cannot be taken apart again")
+
+	# ---- 套装: 穿着同一个套装、没磨损的部件到了几件, 那一档生效
+	inv = Inventory.new()
+	inv.level = 20
+	inv.apply_starter(ItemDB.starter())
+	inv.add_gold(1000)
+	inv.add(jacket)
+	inv.add(badge)
+	var coat_ref := Inventory.Ref.equip("top")
+	inv.equip_from(_ref_of(inv, "scout_jacket"))
+	_check(inv.set_counts() == {"scout": 1} and inv.stat_totals()["move_speed"] == 3.0 and not inv.stat_totals().has("hit"),
+		"SET: one piece of the Scout's Kit alone gives nothing beyond its own stats (the boots' +3%% move speed is all there is)")
+	inv.equip_from(_ref_of(inv, "scout_badge"))
+	_check(inv.set_counts() == {"scout": 2} and inv.stat_totals()["move_speed"] == 6.0 and inv.stat_totals()["hit"] == 2.0, "SET: with both pieces worn the 2-piece bonus counts: +3%% move speed and +2%% hit rate")
+	inv.stack_at(coat_ref).plus = 2
+	_check(inv.stat_totals()["def"] == 56.0, "SET: a reinforced piece's bonus counts with its own stats (56 defence in all with a +2 jacket)")
+	inv.stack_at(coat_ref).durability = 0.0
+	inv.wear("hit")
+	_check(inv.set_counts() == {"scout": 1} and inv.stat_totals()["move_speed"] == 3.0 and not inv.stat_totals().has("hit") and inv.stat_totals()["def"] == 28.0,
+		"SET: a worn-out piece no longer counts towards the set, and loses its own and its reinforcement's stats")
+	_check(inv.repair(coat_ref) and inv.set_counts() == {"scout": 2} and inv.stat_totals()["hit"] == 2.0 and inv.stat_totals()["def"] == 56.0, "SET: repairing it brings the set bonus and the stats back")
+
+	# ---- 整理: 装备整件地挪, 强化等级 / 耐久跟着走, 同一种里强化高的在前
+	inv = Inventory.new()
+	inv.add(sword, 3)
+	inv.add(training)
+	var s0: ItemStack = inv.stack_at(Inventory.Ref.bag("equipment", 0))
+	var s1: ItemStack = inv.stack_at(Inventory.Ref.bag("equipment", 1))
+	var s2: ItemStack = inv.stack_at(Inventory.Ref.bag("equipment", 2))
+	s1.plus = 3
+	s1.durability = 10.0
+	s0.durability = 20.0
+	inv.sort_tab("equipment")
+	_check(inv.stack_at(Inventory.Ref.bag("equipment", 0)) == s1 and inv.stack_at(Inventory.Ref.bag("equipment", 1)) == s2 and inv.stack_at(Inventory.Ref.bag("equipment", 2)) == s0
+		and inv.stack_at(Inventory.Ref.bag("equipment", 3)).def == training and inv.stack_at(Inventory.Ref.bag("equipment", 4)) == null,
+		"SORT: sorting moves gear whole - the very same stacks, +3 and worn as they were; within a kind the highest reinforcement (then the most durability) comes first")
+
+	# ---- 买卖: 卖出去再买回来还是那一件; 商店里买的是新的
+	inv = Inventory.new()
+	inv.add_gold(1000)
+	inv.add(sword)
+	s1 = inv.stack_at(Inventory.Ref.bag("equipment", 0))
+	s1.plus = 2
+	s1.durability = 12.0
+	_check(inv.sell("forge", Inventory.Ref.bag("equipment", 0)) == Inventory.Trade.OK
+		and inv.buyback_of("forge") == [{"id": "iron_sword", "count": 1, "plus": 2, "durability": 12.0, "total": 30}] and inv.gold == 1030
+		and inv.buy_back("forge", 0) == Inventory.Trade.OK and inv.stack_at(Inventory.Ref.bag("equipment", 0)).plus == 2 and inv.stack_at(Inventory.Ref.bag("equipment", 0)).durability == 12.0
+		and inv.gold == 1000, "TRADE: a +2 sword sold for 30 G is remembered as that sword and bought back for 30 G as it is - +2, 12/24")
+	_check(inv.buy("forge", 0) == Inventory.Trade.OK and inv.buyback_of("forge").is_empty() and inv.stack_at(Inventory.Ref.bag("equipment", 1)).def == training
+		and inv.stack_at(Inventory.Ref.bag("equipment", 1)).plus == 0 and inv.stack_at(Inventory.Ref.bag("equipment", 1)).durability == 24.0,
+		"TRADE: what the shop sells is always new - unreinforced and at full durability")
+
+# ---------------------------------------------------------------- 装备的进阶: 打起来的时候
+## 打中一下武器磨、被打中一下防具磨(别人打中的不算人物打的); 磨到 0 头顶报一声、属性当场掉; 磨了要存盘;
+## 地上强化过的装备捡起来还是那一件; 扩展券在快捷栏上用掉就多开一行, 行都开满了再用不算
+func _test_gear_battle() -> void:
+	var main := await _spawn_main()
+	var game := _game(main)
+	var player := _player(main)
+	var inv := player.inventory
+	var weapon: ItemStack = inv.equipped["weapon"]
+	var coat: ItemStack = inv.equipped["top"]
+	var worn := [0]
+	var broken: Array = []
+	inv.worn.connect(func() -> void: worn[0] += 1)
+	inv.gear_worn_out.connect(func(s: ItemStack) -> void: broken.append(s))
+	_pacify(main)
+	var lane := 416.0
+	player.accuracy = 1000.0
+	var slime := _spawn_monster(main, "slime", Vector2(672.0, lane))
+	slime.max_hp = 5000
+	slime.hp = 5000
+	player.global_position = _at(main, Vector2(620.0, lane))
+	player.facing = 1
+	await _step(2)
+	var writes: int = SaveDB.writes
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	_check(slime.hp < 5000 and is_equal_approx(weapon.durability, 23.8) and is_equal_approx(coat.durability, 32.0) and worn[0] == 1 and broken.is_empty(),
+		"WEAR IN BATTLE: a landed hit wears the weapon by 0.2 (worn once); armour is untouched")
+	await _step(40)   # 动作播完
+	slime.global_position = _at(main, Vector2(672.0, lane))
+	slime.hp = 5000
+	writes = SaveDB.writes
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	_check(slime.hp < 5000 and worn[0] == 2 and is_equal_approx(weapon.durability, 23.6) and SaveDB.writes == writes + 1,
+		"WEAR IN BATTLE: a second hit wears again, and the durability goes into the save at the end of that frame")
+	await _step(40)
+	slime.global_position = player.global_position + Vector2(52.0, 0.0)
+	slime.facing = -1
+	var hp0 := player.hp
+	# 没有特殊能力条的人物照样磨
+	var special0: float = player.max_special
+	player.max_special = 0.0
+	var no_gauge: bool = not player.has_special()
+	slime.start_attack(slime.attack)
+	var hurt := await _until(func() -> bool: return worn[0] >= 3, 90)
+	player.max_special = special0
+	_check(no_gauge and hurt and player.hp < hp0 and is_equal_approx(coat.durability, 31.5) and is_equal_approx(weapon.durability, 23.6) and worn[0] == 3,
+		"WEAR IN BATTLE: a hit the character takes wears every armour piece by 0.5 - worn once for the whole hit, the weapon not - and a character without the special gauge wears all the same")
+	await _step(40)
+	player.global_position = _at(main, Vector2(620.0, lane))
+	slime.global_position = _at(main, Vector2(672.0, lane))
+	slime.hp = 5000
+	var power0 := player.attack_power
+	weapon.durability = 0.2
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	_check(weapon.is_broken() and broken == [weapon] and player.attack_power == power0 - 12 and _floating(main, "Training Sword worn out"),
+		"WEAR IN BATTLE: the hit that uses up the weapon's last durability wears it out - a line names it over the character and the attack power drops at once")
+	worn[0] = 0
+	player._on_hit_landed(slime, slime, Hitbox.new(slime, slime.attack), 5)
+	_check(worn[0] == 0, "WEAR IN BATTLE: a hit that is neither the character's own nor one they take (a summon's, a monster's on a monster) wears nothing")
+
+	# ---- 地上强化过的装备捡起来还是那一件
+	await _step(40)
+	slime.free()
+	var dropped := ItemStack.new(ItemDB.item("iron_sword"))
+	dropped.plus = 3
+	dropped.durability = 11.0
+	var world: Node2D = player.get_parent()
+	GroundItem.place(world, _room(main).arena, player.global_position + Vector2(10.0, 0.0), dropped)
+	await _step(2)
+	_check(player.try_pick_up() and inv.stack_at(Inventory.Ref.bag("equipment", 4)) == dropped and dropped.plus == 3 and dropped.durability == 11.0 and _ground(world).is_empty(),
+		"PICKUP: a +3, 11/24 sword lying on the ground comes into the bag as that very stack")
+
+	# ---- 扩展券: 快捷栏上用掉, 物品栏每一页多开一行, 窗口里第 4 行的格子跟着解锁
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var used: Array = []
+	player.item_used.connect(func(def: ItemDef, _n: int) -> void: used.append(def.id))
+	inv.add(ItemDB.item("bag_ticket"))
+	_check(inv.open_rows == 3 and items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and not items.slot_view(Inventory.Ref.bag("equipment", 17)).locked
+		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "EXPAND: the fourth row's slots are locked at first")
+	_check(inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1)), "EXPAND: setup - a ticket goes onto the quick bar")
+	await _press("quick_2")
+	_check(inv.open_rows == 4 and inv.count_of("bag_ticket") == 0 and inv.stack_at(Inventory.Ref.quick(1)) == null and used == ["bag_ticket"] and _floating(main, "Inventory expanded")
+		and not items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and inv.stack_at(Inventory.Ref.bag("equipment", 18)) == null,
+		"EXPAND: using a ticket from the quick bar opens the fourth row of every page, uses the ticket up and says so over the character")
+	inv.add(ItemDB.item("bag_ticket"))
+	inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1))
+	used.clear()
+	await _press("quick_2")
+	_check(inv.open_rows == 4 and inv.count_of("bag_ticket") == 1 and used.is_empty() and inv.stack_at(Inventory.Ref.quick(1)) != null, "EXPAND: with every row open a ticket does nothing and is not used")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 装备的进阶: 界面
+## 物品栏窗口里锁着的行(画着锁、提示怎么开、不接鼠标)、格子角上的强化等级、提示框里的强化 / 耐久 / 套装;
+## 商店窗口多出来的三个页(修理 / 强化 / 分解): 货单、提示框、确认框、状态行; 换语言
+func _test_gear_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var inv := player.inventory
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var tooltip: PanelContainer = items._tooltip
+	# texts / colors: 提示框里一块的几行字 / 它们的颜色
+	var texts := func(box: Control) -> PackedStringArray:
+		var out := PackedStringArray()
+		for l in box.get_children():
+			out.append((l as Label).text)
+		return out
+	var colors := func(box: Control) -> Array:
+		var out := []
+		for l in box.get_children():
+			out.append((l as Label).get_theme_color("font_color"))
+		return out
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+
+	# ---- 锁着的行
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	var locked := Inventory.Ref.bag("equipment", 18)
+	_check(items.is_open() and items.slot_view(locked).locked and not items.slot_view(Inventory.Ref.bag("equipment", 17)).locked
+		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "UI: the inventory window draws the gear page's fourth row as locked")
+	await _mouse_click(items._tab_buttons[2].get_global_rect().get_center())
+	_check(items.slot_view(Inventory.Ref.bag("material", 18)).locked and not items.slot_view(Inventory.Ref.bag("material", 17)).locked and items.slot_view(locked) == null,
+		"UI: the materials page's fourth row is locked too (only the shown page has slots)")
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+	var locked_at: Vector2 = at.call(locked)
+	await _mouse_move(locked_at)
+	_check(tooltip.visible and items._tt_name.text == "Locked" and items._tt_kind.text == "Use a Bag Expansion Ticket to open this row" and items._tt_hint.text == ""
+		and items._tt_price.text == "" and not items._tt_stats.visible and not items._tt_durability.visible and items._tt_desc.text == "", "UI: hovering a locked slot says how to open the row and nothing else")
+	await _mouse_click(locked_at)
+	await _mouse_click(locked_at, MOUSE_BUTTON_RIGHT)
+	_check(items.hand() == null and not items.confirm_open() and inv.stack_at(locked) == null, "UI: clicking a locked slot does nothing - nothing is picked up, no dialog opens")
+	_check(items._slot_at(locked_at) == null and items._slot_at(at.call(Inventory.Ref.bag("equipment", 17))) != null, "UI: a locked slot is not found by position, so nothing can be dropped onto it")
+
+	# ---- 提示框: 耐久 / 强化 / 磨损
+	var weapon := Inventory.Ref.equip("weapon")
+	await _mouse_move(at.call(weapon))
+	_check(tooltip.visible and items._tt_name.text == "Training Sword" and items._tt_durability.visible and items._tt_durability.text == "Durability  24/24"
+		and not items._tt_enhance.visible and not items._tt_set.visible, "UI: a worn piece's tooltip shows its durability (24/24); a plain piece has no reinforcement or set block")
+	inv.wear("attack")
+	_check(items._tt_durability.text == "Durability  24/24" and inv.stack_at(weapon).durability_shown() == 24, "UI: a little wear does not show yet - 23.8 still reads 24/24 (what is left rounds up)")
+	for i in 4:
+		inv.wear("attack")
+	_check(items._tt_durability.text == "Durability  23/24" and items._tt_name.text == "Training Sword", "UI: while the tooltip is open, wearing the piece rewrites its durability line")
+	var sword := Inventory.Ref.bag("equipment", 0)
+	var s: ItemStack = inv.stack_at(sword)
+	s.plus = 2
+	s.durability = 20.0
+	inv.changed.emit()
+	_check(items.slot_view(sword).plus_text() == "+2" and items.slot_view(weapon).plus_text() == "", "UI: a reinforced piece shows its level in the corner of its slot (+2)")
+	await _mouse_move(at.call(sword))
+	_check(tooltip.visible and items._tt_name.text == "+2 Iron Sword" and items._tt_enhance.visible and items._tt_enhance.text == "Reinforce +2: Physical Attack +6 · Magic Attack +6"
+		and items._tt_durability.text == "Durability  20/24", "UI: its tooltip names it '+2 Iron Sword' and lists what the reinforcement adds and its durability")
+	s.durability = 0.0
+	inv.changed.emit()
+	_check(items._tt_durability.text == "Durability  0/24  ·  worn out, its stats are off" and items._tt_durability.get_theme_color("font_color") == UiKit.BAD,
+		"UI: a worn-out piece's tooltip says its stats are off, in red")
+	s.durability = 24.0
+	s.plus = 0
+	inv.changed.emit()
+
+	# ---- 提示框: 套装
+	inv.level = 20
+	inv.add(ItemDB.item("scout_jacket"))
+	inv.add(ItemDB.item("scout_badge"))
+	await _mouse_move(at.call(_ref_of(inv, "scout_jacket")))
+	var names: Array = [texts.call(items._tt_set)[2], texts.call(items._tt_set)[3]]
+	var both: bool = names == ["Scout Jacket", "Scout's Badge"] or names == ["Scout's Badge", "Scout Jacket"]
+	_check(tooltip.visible and items._tt_set.visible and texts.call(items._tt_set).size() == 4 and texts.call(items._tt_set)[0] == "Set  ·  Scout's Kit  (0/2)"
+		and texts.call(items._tt_set)[1] == "2 pieces: Move Speed +3% · Hit Rate +2%" and colors.call(items._tt_set)[1] == UiKit.HINT and both
+		and colors.call(items._tt_set)[2] == UiKit.HINT and colors.call(items._tt_set)[3] == UiKit.HINT,
+		"UI: a set piece's tooltip names the set, counts what is worn (0/2), lists its bonus in grey and names the pieces")
+	inv.equip_from(_ref_of(inv, "scout_jacket"))
+	inv.equip_from(_ref_of(inv, "scout_badge"))
+	await _mouse_move(at.call(Inventory.Ref.equip("top")))
+	_check(items._tt_name.text == "Scout Jacket" and texts.call(items._tt_set)[0] == "Set  ·  Scout's Kit  (2/2)" and colors.call(items._tt_set)[1] == UiKit.GOOD
+		and colors.call(items._tt_set)[2] == UiKit.KEY and colors.call(items._tt_set)[3] == UiKit.KEY, "UI: with both pieces worn the tooltip counts 2/2, the bonus line turns green and both names gold")
+	var bonus: Dictionary = ItemDB.item_set("scout").bonuses[0]
+	bonus["pieces"] = 1
+	items._refresh()
+	_check(texts.call(items._tt_set)[1] == "1 piece: Move Speed +3% · Hit Rate +2%", "UI: a one-piece tier reads '1 piece'")
+	bonus["pieces"] = 2
+	inv.stack_at(Inventory.Ref.equip("top")).durability = 0.0
+	inv.changed.emit()
+	var jacket_i: int = texts.call(items._tt_set).find("Scout Jacket")
+	_check(texts.call(items._tt_set)[0] == "Set  ·  Scout's Kit  (1/2)" and colors.call(items._tt_set)[1] == UiKit.HINT and jacket_i >= 2
+		and colors.call(items._tt_set)[jacket_i] == UiKit.HINT and colors.call(items._tt_set)[5 - jacket_i] == UiKit.KEY,
+		"UI: a piece worn out no longer counts in the tooltip (1/2): its name goes grey and the bonus is off")
+	inv.stack_at(Inventory.Ref.equip("top")).durability = 32.0
+	inv.stack_at(weapon).plus = 1
+	inv.changed.emit()
+
+	# ---- 铁匠铺多出来的三个页
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	var town := game.place as PlaceMap
+	var west := town.place_at(Vector2i(-1, 0))
+	town.jump_to(west.cell)
+	await _step(2)
+	var smith := _npc_of(west, "Blacksmith")
+	player.global_position = smith.global_position + Vector2(70.0, 50.0)
+	await _step(2)
+	game.open_shop("forge")
+	await _step(2)
+	# row_at: 货单的第 index 行在屏幕上的中点, 货单比窗口长的时候先把它滚进来(一行 30 + 间距 3, 一次露 6 行)
+	# hover_row / click_row: 鼠标先挪开再停到 / 点在这一行上(货单重画过之后要重新停上去才有提示框)
+	var row_at := func(index: int) -> Vector2:
+		shop_ui._scroll.scroll_vertical = maxi(0, index * 33 - 66)
+		await get_tree().process_frame
+		return shop_ui.row(index).get_global_rect().get_center()
+	var hover_row := func(index: int) -> void:
+		await _mouse_move(OUTSIDE)
+		await _mouse_move(await row_at.call(index))
+	var click_row := func(index: int) -> void:
+		await _mouse_move(OUTSIDE)
+		await _mouse_click(await row_at.call(index))
+		await _step(1)
+	var row_of := func(id: String) -> int:
+		for i in shop_ui.row_count():
+			if shop_ui.row(i).def.id == id:
+				return i
+		return -1
+	var tab_button := func(i: int) -> Vector2:
+		return shop_ui.tab_button(i).get_global_rect().get_center()
+	_check(shop_ui.is_open() and shop_ui.tabs() == [ShopUI.Tab.BUY, ShopUI.Tab.SELL, ShopUI.Tab.BUYBACK, ShopUI.Tab.REPAIR, ShopUI.Tab.ENHANCE, ShopUI.Tab.DISASSEMBLE]
+		and shop_ui.tab_button(3).text == "Repair" and shop_ui.tab_button(4).text == "Reinforce" and shop_ui.tab_button(5).text == "Disassemble"
+		and not shop_ui.repair_all_button().is_visible_in_tree(), "SHOP UI: the forge has three pages more - Repair, Reinforce, Disassemble")
+
+	# 修理页
+	inv.add_gold(1000)
+	var gold0 := inv.gold
+	await _mouse_click(tab_button.call(3))
+	await _step(1)
+	_check(shop_ui.tab() == ShopUI.Tab.REPAIR and shop_ui.row_count() == 1 and row_of.call("training_sword") == 0 and shop_ui.row(0).name_text() == "+1 Training Sword"
+		and shop_ui.row(0).note_text() == "23/24" and shop_ui.row(0).right_text() == "2 G" and shop_ui.repair_all_button().is_visible_in_tree()
+		and shop_ui.repair_all_button().text == "Repair all  -2 G" and shop_ui.hint_text() == "Click: repair it      Repair all: every worn piece",
+		"SHOP UI: the Repair page lists worn pieces only - a reinforced one under its level - with its durability, its bill and a Repair all button")
+	for i in 2:
+		inv.wear("hit")
+	inv.changed.emit()
+	var j: int = row_of.call("scout_jacket")
+	_check(shop_ui.row_count() == 6 and shop_ui.row(j).name_text() == "Scout Jacket" and shop_ui.row(j).note_text() == "31/32" and shop_ui.row(j).price == 7
+		and shop_ui.row(j).right_text() == "7 G" and shop_ui.repair_all_button().text == "Repair all  -17 G",
+		"SHOP UI: after two hits taken the five armour pieces join the list (31/32); Repair all names the total (17 G)")
+	await hover_row.call(0)
+	_check(tooltip.visible and items._tt_name.text == "+1 Training Sword" and items._tt_durability.text == "Durability  23/24"
+		and items._tt_enhance.text == "Reinforce +1: Physical Attack +3 · Magic Attack +3" and items._tt_price.text == "Repair cost  2 G"
+		and items._tt_hint.text == "Click: repair it      Repair all: every worn piece",
+		"SHOP UI: hovering a line shows the piece's tooltip - reinforcement, durability - with the repair bill as its price line")
+	await click_row.call(0)
+	_check(inv.stack_at(weapon).durability == 24.0 and inv.gold == gold0 - 2 and shop_ui.status_text() == "Repaired  -2 G" and shop_ui.row_count() == 5,
+		"SHOP UI: clicking a line repairs that piece, and the status line says what it cost")
+	await _mouse_click(shop_ui.repair_all_button().get_global_rect().get_center())
+	await _step(1)
+	_check(inv.repair_costs() == 0 and inv.gold == gold0 - 17 and shop_ui.status_text() == "Repaired all  -15 G" and shop_ui.row_count() == 0
+		and shop_ui.empty_text() == "Nothing to repair" and shop_ui.repair_all_button().text == "Repair all", "SHOP UI: Repair all fixes everything left for 15 G, then the list is empty again")
+	inv.spend_gold(inv.gold)
+	inv.stack_at(weapon).durability = 0.0
+	inv.changed.emit()
+	_check(row_of.call("training_sword") == 0 and shop_ui.row(0).note_text() == "0/24" and shop_ui.row(0).price == 48 and shop_ui.repair_all_button().text == "Repair all  -48 G",
+		"SHOP UI: a worn-out piece is listed as 0/24 with the bill for all 24 points")
+	await click_row.call(0)
+	_check(inv.stack_at(weapon).is_broken() and inv.gold == 0 and shop_ui.status_text() == "Not enough gold", "SHOP UI: without the gold nothing is repaired and the status line says so")
+	inv.add_gold(100)
+	await _mouse_click(shop_ui.repair_all_button().get_global_rect().get_center())
+	await _step(1)
+	_check(inv.repair_costs() == 0 and inv.gold == 52 and shop_ui.status_text() == "Repaired all  -48 G", "SHOP UI: with the gold, Repair all fixes the worn-out piece too")
+
+	# 强化页
+	inv.add_gold(10000)
+	await _mouse_click(tab_button.call(4))
+	await _step(1)
+	var e: int = row_of.call("iron_sword")
+	_check(shop_ui.tab() == ShopUI.Tab.ENHANCE and shop_ui.row_count() == 11 and row_of.call("training_sword") == 0 and row_of.call("novice_medal") == -1 and e == 7
+		and shop_ui.row(0).name_text() == "+1 Training Sword" and shop_ui.row(0).note_text() == "→ +2" and shop_ui.row(e).note_text() == "→ +1" and shop_ui.row(e).right_text() == "100%  ·  60 G"
+		and shop_ui.hint_text() == "Click: reinforce      gold and materials are spent whether it succeeds or fails",
+		"SHOP UI: the Reinforce page lists what can be reinforced and is not at the top - worn pieces first, then the bag's gear; titles are left out")
+	await hover_row.call(e)
+	_check(tooltip.visible and items._tt_name.text == "Iron Sword" and items._tt_price.text == "Cost  60 G" and texts.call(items._tt_extra) == PackedStringArray(["Success rate  100%"])
+		and items._tt_extra.is_visible_in_tree() and items._tt_hint.text == "Click: reinforce      gold and materials are spent whether it succeeds or fails",
+		"SHOP UI: hovering a line shows the piece's tooltip with the cost as its price line and the success rate under the description")
+	s = inv.stack_at(_ref_of(inv, "iron_sword"))
+	s.plus = 3
+	s.durability = 20.0
+	inv.changed.emit()
+	await hover_row.call(e)
+	_check(shop_ui.row(e).name_text() == "+3 Iron Sword" and shop_ui.row(e).note_text() == "→ +4" and shop_ui.row(e).right_text() == "95%  ·  96 G + 2 Iron Scrap"
+		and items._tt_name.text == "+3 Iron Sword" and items._tt_durability.is_visible_in_tree() and items._tt_durability.text == "Durability  20/24" and items._tt_price.text == "Cost  96 G + 2 Iron Scrap"
+		and texts.call(items._tt_extra) == PackedStringArray(["Success rate  95%", "On failure: down by 1 level"]),
+		"SHOP UI: a +3 sword is listed as '+3 Iron Sword', next +4: 95%, 96 G + 2 iron scrap; its tooltip adds what a failure does")
+	gold0 = inv.gold
+	await click_row.call(e)
+	_check(s.plus == 3 and inv.gold == gold0 and shop_ui.status_text() == "Not enough Iron Scrap" and shop_ui.row(e).too_dear,
+		"SHOP UI: without the materials nothing is reinforced and the status line names what is missing; with the gold but not the scrap the line counts as too dear")
+	inv.add(ItemDB.item("iron_scrap"), 2)
+	await _step(1)
+	_check(not shop_ui.row(e).too_dear, "SHOP UI: with the gold and the scrap both in hand the line is no longer too dear")
+	await click_row.call(e)
+	_check(s.plus != 3 and inv.gold == gold0 - 96 and inv.count_of("iron_scrap") == 0 and (shop_ui.status_text() == "Reinforced  +4" or shop_ui.status_text() == "Reinforce failed  +2")
+		and (s.plus == 4 or s.plus == 2), "SHOP UI: with the materials the click reinforces - at 95% it either works or drops one level; the price is paid either way")
+	# 可能损坏的那一步先弹确认框
+	var w: ItemStack = inv.stack_at(weapon)
+	w.plus = 10
+	inv.changed.emit()
+	var wi: int = row_of.call("training_sword")
+	await hover_row.call(wi)
+	_check(wi == 0 and shop_ui.row(wi).note_text() == "→ +11" and shop_ui.row(wi).right_text() == "35%  ·  150 G + 2 Iron Scrap"
+		and texts.call(items._tt_extra) == PackedStringArray(["Success rate  35%", "On failure: down by 3 levels"]),
+		"SHOP UI: a +10 weapon's line is 35% and its price; its tooltip says a failure drops it by 3 levels")
+	w.plus = GearDB.max_plus("weapon")
+	inv.changed.emit()
+	_check(row_of.call("training_sword") == -1 and shop_ui.row_count() == 10, "SHOP UI: a piece reinforced to the top is no longer listed")
+	w.plus = 12
+	inv.add(ItemDB.item("iron_scrap"), 9)
+	gold0 = inv.gold
+	await hover_row.call(wi)
+	_check(shop_ui.row(wi).note_text() == "→ +13" and shop_ui.row(wi).right_text() == "25%  ·  170 G + 3 Iron Scrap"
+		and texts.call(items._tt_extra) == PackedStringArray(["Success rate  25%", "On failure: the item is destroyed"]),
+		"SHOP UI: a +12 weapon's next step is the one that can destroy it - the line and its tooltip say so")
+	await click_row.call(wi)
+	_check(shop_ui.confirm_open() and shop_ui.confirm_title_text() == "Reinforce this item?" and shop_ui.confirm_name_text() == "+12 Training Sword"
+		and shop_ui.confirm_hint_text() == "Success rate 25%. If it fails, the item is destroyed." and shop_ui.confirm_yes().text == "Reinforce" and w.plus == 12
+		and inv.gold == gold0 and inv.count_of("iron_scrap") == 9, "SHOP UI: a step that may destroy the piece asks first - the piece, the chance and the consequence are spelled out; nothing has moved")
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	await _step(1)
+	_check(not shop_ui.confirm_open() and w.plus == 12 and inv.gold == gold0, "SHOP UI: Cancel keeps the piece as it is")
+	await click_row.call(wi)
+	await _press("ui_cancel")
+	_check(not shop_ui.confirm_open() and shop_ui.is_open() and w.plus == 12, "SHOP UI: Esc closes the confirmation and leaves the shop open")
+	await click_row.call(wi)
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _step(1)
+	var gone: bool = inv.stack_at(weapon) == null
+	_check(not shop_ui.confirm_open() and inv.gold == gold0 - 170 and inv.count_of("iron_scrap") == 6 and (w.plus == 13 or gone)
+		and (shop_ui.status_text() == "Reinforced  +13" or shop_ui.status_text() == "Reinforce failed  ·  the item was destroyed") and (gone or row_of.call("training_sword") == -1),
+		"SHOP UI: confirming rolls it - at 25% the weapon comes out +13 or is destroyed; the gold and the scrap are gone either way, and a +13 weapon is no longer listed")
+
+	# 分解页
+	await _mouse_move(OUTSIDE)
+	await _mouse_click(tab_button.call(5))
+	await _step(1)
+	var d: int = row_of.call("iron_sword")
+	_check(shop_ui.tab() == ShopUI.Tab.DISASSEMBLE and d == 0 and shop_ui.row(d).name_text().begins_with("+") and shop_ui.row(d).right_text() == "→ 4-10 Iron Scrap + 1-2 Elemental Shard"
+		and row_of.call("leather_coat") == 4 and row_of.call("training_sword") == -1 and row_of.call("scout_badge") == -1 and row_of.call("slime_jelly") == -1
+		and shop_ui.hint_text() == "Click: disassemble      rare or better asks first", "SHOP UI: the Disassemble page lists the bag's gear only - not what is worn, not materials - with what each piece gives")
+	await hover_row.call(d)
+	_check(tooltip.visible and items._tt_name.text == "+%d Iron Sword" % s.plus and items._tt_price.text == "Gives  4-10 Iron Scrap + 1-2 Elemental Shard"
+		and items._tt_hint.text == "Click: disassemble      rare or better asks first" and not items._tt_extra.is_visible_in_tree(), "SHOP UI: hovering a line shows what the piece gives in the price line")
+	var scrap0: int = inv.count_of("iron_scrap")
+	var shard0: int = inv.count_of("element_shard")
+	await click_row.call(d)
+	var got: int = inv.count_of("iron_scrap") - scrap0
+	_check(inv.count_of("iron_sword") == 0 and got >= 4 and got <= 10 and inv.count_of("element_shard") >= shard0 + 1 and inv.count_of("element_shard") <= shard0 + 2
+		and shop_ui.status_text().begins_with("Disassembled  ·  got ") and shop_ui.status_text().contains("%d Iron Scrap" % got) and shop_ui.status_text().contains("Elemental Shard"),
+		"SHOP UI: clicking an uncommon piece takes it apart at once; the status line says what came out")
+	inv.add(ItemDB.item("knight_blade"))
+	var kb: int = row_of.call("knight_blade")
+	await click_row.call(kb)
+	_check(shop_ui.confirm_open() and shop_ui.confirm_title_text() == "Disassemble this item?" and shop_ui.confirm_name_text() == "Knight's Blade"
+		and shop_ui.confirm_hint_text() == "It is taken apart for materials. This cannot be undone." and shop_ui.confirm_yes().text == "Disassemble" and inv.count_of("knight_blade") == 1,
+		"SHOP UI: a rare piece asks before it is taken apart, and says it cannot be undone")
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	await _step(1)
+	_check(not shop_ui.confirm_open() and inv.count_of("knight_blade") == 1, "SHOP UI: Cancel keeps it whole")
+	# 确认框开着的时候那一格里换了东西(这一件被拿走了): 确认了也不办
+	await click_row.call(kb)
+	var shards_before: int = inv.count_of("element_shard")
+	var blade: ItemStack = inv.take(_ref_of(inv, "knight_blade"))
+	_check(shop_ui.confirm_open() and blade != null and blade.def.id == "knight_blade", "SHOP UI: setup - the confirmation stays open while the piece leaves its slot")
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _step(1)
+	_check(not shop_ui.confirm_open() and inv.count_of("knight_blade") == 0 and inv.count_of("element_shard") == shards_before and shop_ui.row_count() == 4,
+		"SHOP UI: confirming does nothing when the slot no longer holds that piece")
+	# 那一格空了之后又放进了别的(不用确认的)装备: 确认的是记下来的那一件, 这一格里的这件不拆
+	inv.add(blade.def)
+	kb = row_of.call("knight_blade")
+	await click_row.call(kb)
+	var kb_ref: Inventory.Ref = _ref_of(inv, "knight_blade")
+	var coat_ref: Inventory.Ref = _ref_of(inv, "leather_coat")
+	var moved_away: ItemStack = inv.take(kb_ref)
+	inv.transfer(coat_ref, kb_ref)
+	await _step(1)
+	_check(shop_ui.confirm_open() and moved_away != null and moved_away.def.id == "knight_blade" and inv.stack_at(kb_ref) != null and inv.stack_at(kb_ref).def.id == "leather_coat",
+		"SHOP UI: setup - the confirmation is still up, and a different piece now sits in the slot it was about")
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _step(1)
+	_check(not shop_ui.confirm_open() and inv.count_of("leather_coat") == 1 and inv.count_of("element_shard") == shards_before,
+		"SHOP UI: confirming then takes nothing apart - not the other piece that was put into the slot meanwhile")
+	inv.add(blade.def)
+	kb = row_of.call("knight_blade")
+	shards_before = inv.count_of("element_shard")
+	await click_row.call(kb)
+	var asked: bool = shop_ui.confirm_open() and shop_ui.confirm_name_text() == "Knight's Blade"
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _step(1)
+	_check(asked and inv.count_of("knight_blade") == 0 and not shop_ui.confirm_open() and inv.count_of("element_shard") >= shards_before + 7
+		and shop_ui.status_text() == "Disassembled  ·  got %d Elemental Shard" % (inv.count_of("element_shard") - shards_before),
+		"SHOP UI: confirming takes the rare blade apart - 7-10 elemental shards (a Lv.6 rare piece), and the status line names them")
+	inv.add(ItemDB.item("knight_blade"))
+	var jelly := ItemDB.item("slime_jelly")
+	jelly.max_stack = 2
+	while inv.add(jelly, 2) == 0:
+		pass   # 把材料页塞满
+	jelly.max_stack = ItemDB.DEFAULT_STACK
+	var shard := ItemDB.item("element_shard")
+	shard.max_stack = 2   # 没有空格、已有的那堆按这个上限也放不下 10 个
+	kb = row_of.call("knight_blade")
+	await click_row.call(kb)
+	await _mouse_click(shop_ui.confirm_yes().get_global_rect().get_center())
+	await _step(1)
+	_check(inv.count_of("knight_blade") == 1 and shop_ui.status_text() == "Not enough room in the inventory",
+		"SHOP UI: when the bag cannot hold what the piece would give, it stays whole and the status line says so")
+	shard.max_stack = ItemDB.DEFAULT_STACK
+	# 没配产物表的稀有度不列(真正的配置里每种都有: 这里喂一份只有稀有装备有产物表的小表), 重新开这一页
+	GearDB._reset()
+	GearDB._parse({"disassemble": {"rare": [{"id": "element_shard", "count": [7, 10], "per_level": 1}]}})
+	GearDB._loaded = true
+	await _mouse_click(tab_button.call(3))
+	await _mouse_click(tab_button.call(5))
+	await _step(1)
+	var rare_rows := 0
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).def.rarity == "rare":
+			rare_rows += 1
+	_check(GearDB.errors.is_empty() and rare_rows > 0 and rare_rows < 4 and shop_ui.row_count() == rare_rows and row_of.call("knight_blade") != -1 and row_of.call("leather_coat") == -1,
+		"SHOP UI: a rarity with no product table cannot be taken apart, so its pieces are left off the Disassemble page (in the small table only rare gear has one)")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.max_plus("weapon") == 13, "SHOP UI: the real rules load again after the small table")
+
+	# 换语言
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var zh: bool = shop_ui.tab_button(3).text == "修理" and shop_ui.tab_button(4).text == "强化" and shop_ui.tab_button(5).text == "分解" and shop_ui.hint_text() == "点击: 分解      稀有及以上的会先确认"
+	I18n.set_locale("en")
+	await _step(2)
+	_check(zh and shop_ui.tab_button(5).text == "Disassemble" and shop_ui.hint_text() == "Click: disassemble      rare or better asks first",
+		"SHOP UI: the open shop follows a language switch - the three new pages too")
+
+	# 杂货铺只多修理一页
+	game.close_shop()
+	var south := town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(2)
+	var merchant := _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(60.0, 40.0)
+	await _step(2)
+	game.open_shop("general_store")
+	await _step(2)
+	_check(shop_ui.is_open() and shop_ui.tabs() == [ShopUI.Tab.BUY, ShopUI.Tab.SELL, ShopUI.Tab.BUYBACK, ShopUI.Tab.REPAIR] and shop_ui.tab_button(4) == null,
+		"SHOP UI: the general store has only Repair among the new pages")
+	await _drop(main)
 
 # ---------------------------------------------------------------- 装备与消耗品对人物的影响
 ## 穿戴改变人物的能力; 伤害按攻击力放大、按防御减免; 消耗品回血, 有冷却, 快捷键可用
@@ -13837,8 +14840,9 @@ func _test_shop_data() -> void:
 	var store := ShopDB.shop("general_store")
 	var potion := ItemDB.item("potion_hp_small")
 	var large := ItemDB.item("potion_hp_large")
-	_check(store != null and store.display_name == "General Store" and store.goods.size() == 2 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
-		and store.item(1) == large and int(store.goods[1]["price"]) == large.price and store.item(9) == null and ShopDB.has("forge") and not ShopDB.has("no_such"),
+	_check(store != null and store.display_name == "General Store" and store.goods.size() == 3 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
+		and store.item(1) == large and int(store.goods[1]["price"]) == large.price and store.item(2) == ItemDB.item("bag_ticket") and int(store.goods[2]["price"]) == 300
+		and store.item(9) == null and ShopDB.has("forge") and not ShopDB.has("no_such"),
 		"SHOP CONFIG: a shop lists its goods; goods without a price of their own sell at the item's price")
 	_check(ShopDB.sell_price(potion) == 5 and ShopDB.sell_price(ItemDB.item("slime_jelly")) == 1 and ShopDB.sell_price(ItemDB.item("moonlit_sabre")) == 1500,
 		"SHOP CONFIG: selling pays the price times sell_ratio, rounded down (20 -> 5, 5 -> 1, 6000 -> 1500)")
@@ -14716,7 +15720,7 @@ func _test_window_settings() -> void:
 	_check(_win_rect("results").is_equal_approx(Rect2(640.0, 468.0, 640.0, 252.0)) and UiWindow.find("results").corner() == Vector2i.ZERO,
 		"WINDOW SETTINGS: a remembered placement that reaches off the screen is pulled back onto it  [%s]" % str(_win_rect("results")))
 	clear_ui.hide_results()
-	_check(shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 450.0, 460.0, 215.0)) and UiWindow.find("shop").corner() == Vector2i.ZERO and shop.row_count() == 2,
+	_check(shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 450.0, 460.0, 248.0)) and UiWindow.find("shop").corner() == Vector2i.ZERO and shop.row_count() == 3,
 		"WINDOW SETTINGS: the shop window opens where it was remembered, anchored to the top left  [%s]" % str(shop.window().get_global_rect()))
 	# 货单变长(换到卖东西的那一页, 行多): 贴着上边往下长, 底边要跑出屏幕——被挪回屏幕里
 	var potion := ItemDB.item("potion_hp_small")
@@ -14860,11 +15864,13 @@ func _test_shop_ui() -> void:
 	_check(requested == ["general_store"] and game.shop != null and game.shop.id == "general_store" and shop_ui.is_open() and shop_ui.title_text() == "General Store"
 		and shop_ui.gold_text() == "150 G" and shop_ui.tab() == ShopUI.Tab.BUY and not player.input_locked,
 		"SHOP: X next to the shopkeeper opens their shop: the window names the shop and shows the character's gold; the player is not locked")
-	var tabs_ok: bool = shop_ui.tab_button(0).text == "Buy" and shop_ui.tab_button(1).text == "Sell" and shop_ui.tab_button(2).text == "Buy back" and shop_ui.tab_button(0).button_pressed and not shop_ui.tab_button(1).button_pressed
-	_check(tabs_ok and shop_ui.row_count() == 2 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
+	var tabs_ok: bool = shop_ui.tab_button(0).text == "Buy" and shop_ui.tab_button(1).text == "Sell" and shop_ui.tab_button(2).text == "Buy back" and shop_ui.tab_button(3).text == "Repair" \
+		and shop_ui.tab_button(4) == null and shop_ui.tab_button(0).button_pressed and not shop_ui.tab_button(1).button_pressed
+	_check(tabs_ok and shop_ui.row_count() == 3 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
 		and shop_ui.row(0).count_text() == "" and shop_ui.row(0).price_text() == "20 G" and shop_ui.row(1).def.id == "potion_hp_large" and shop_ui.row(1).price == 90
+		and shop_ui.row(2).def.id == "bag_ticket" and shop_ui.row(2).price_text() == "300 G" and shop_ui.row(2).count_text() == ""
 		and shop_ui.hint_text() == "Click: buy 1      Shift + click: buy 10" and shop_ui.status_text() == "",
-		"SHOP: three pages - Buy, Sell, Buy back - starting on Buy, which lists the goods with their name and price and says how to buy")
+		"SHOP: the general store's pages - Buy, Sell, Buy back and Repair - starting on Buy, which lists the goods with their name and price and says how to buy")
 	# 不锁人物: 开着也能走; 走出店员的范围自动关
 	var x0: float = player.global_position.x
 	Input.action_press("move_left")
@@ -15106,7 +16112,10 @@ func _test_shop_ui() -> void:
 	await _press("toggle_inventory")
 	inv.add_gold(1000)
 	gold0 = inv.gold
-	var over := shop_ui.window().get_global_rect().position + Vector2(240.0, 60.0)
+	# 窗口里货单的长短跟着那一页有几行走(底边不动、往上长), 每次拖之前按现在的窗口算"窗口里面的一个点"
+	var over_at := func() -> Vector2:
+		return shop_ui.window().get_global_rect().position + Vector2(240.0, 60.0)
+	var over: Vector2 = over_at.call()
 	var sword := _ref_of(inv, "iron_sword")
 	await _mouse_drag(items.slot_view(sword).get_global_rect().get_center(), over)
 	await _step(1)
@@ -15123,6 +16132,7 @@ func _test_shop_ui() -> void:
 	var boots_ref := _ref_of(inv, "swift_boots")
 	var boots0: int = inv.count_of("swift_boots")
 	gold0 = inv.gold
+	over = over_at.call()   # 买回来以后回购页只剩一行, 窗口矮了一截
 	await _mouse_drag(items.slot_view(boots_ref).get_global_rect().get_center(), over)
 	await _step(1)
 	_check(boots0 == 1 and items.hand() == null and shop_ui.confirm_open() and shop_ui.confirm_name_text() == "Swift Boots" and inv.count_of("swift_boots") == 1 and inv.gold == gold0,
@@ -15190,13 +16200,133 @@ func _npc_of(place: Place, label: String) -> Prop:
 	return null
 
 
+# ---------------------------------------------------------------- 装备的进阶: 存档
+## 存档里装备带着自己的强化等级 / 耐久、物品栏开了几行(版本 2): 写出去再读回来一样; 版本 1 的存档照读;
+## 写坏的夹回来 / 丢掉并报出来; 还锁着的行上放了东西的挪开
+func _test_gear_save() -> void:
+	var sword := ItemDB.item("iron_sword")
+	# 实例数据和开了几行: 写出去再读回来一样
+	var inv := Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	inv.add_gold(777)
+	inv.open_rows = 4
+	inv.equipped["weapon"].plus = 3
+	for i in 15:
+		inv.add(sword)   # 装备页的第 5 ~ 19 格: 最后一格在第 4 行上
+	inv.stack_at(Inventory.Ref.bag("equipment", 0)).durability = 9.0
+	var far: ItemStack = inv.stack_at(Inventory.Ref.bag("equipment", 18))
+	far.plus = 2
+	far.durability = 1.5
+	inv.stack_at(Inventory.Ref.bag("equipment", 17)).plus = 5
+	inv.stack_at(Inventory.Ref.bag("equipment", 17)).durability = 20.0
+	inv.sell("forge", Inventory.Ref.bag("equipment", 17))
+	var full := _sample_save()
+	full["player"]["inventory"] = inv.to_save()
+	var saved: Dictionary = SaveDB.sanitize(full)
+	var again := Inventory.new()
+	again.apply_save(saved["player"]["inventory"])
+	_check(SaveDB.errors.is_empty() and again.to_save() == inv.to_save() and again.open_rows == 4 and again.equipped["weapon"].plus == 3
+		and again.stack_at(Inventory.Ref.bag("equipment", 0)).durability == 9.0 and again.stack_at(Inventory.Ref.bag("equipment", 18)).plus == 2
+		and again.stack_at(Inventory.Ref.bag("equipment", 18)).durability == 1.5 and again.buyback_of("forge")[0]["plus"] == 5 and again.buyback_of("forge")[0]["durability"] == 20.0,
+		"GEAR SAVE: a save carries each piece's reinforcement and durability, the sold +5 sword in the buy-back list and the fourth row being open - what comes back is what was saved  %s" % str(SaveDB.errors))
+	var kit := Inventory.new()
+	kit.apply_starter(ItemDB.starter())
+	full = _sample_save()
+	full["player"]["inventory"] = kit.to_save()
+	var clean: Dictionary = SaveDB.sanitize(full)["player"]["inventory"]
+	_check(SaveDB.errors.is_empty() and int(clean["expanded"]) == 3 and clean["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1}
+		and clean["equipped"]["weapon"] == {"id": "training_sword", "count": 1} and clean["equipped"]["shoes"] == {"id": "leather_boots", "count": 1},
+		"GEAR SAVE: a plain piece is id and count only - reinforcement and durability are written just when they are not the default  %s" % str(SaveDB.errors))
+
+	# 版本 1 的存档(没有装备的实例数据、没写开了几行)照读
+	var old := _sample_save()
+	old["version"] = 1
+	var upgraded: Dictionary = SaveDB.sanitize(old)
+	var through_json: Dictionary = SaveDB.sanitize(JSON.parse_string(JSON.stringify(old)))
+	_check(SaveDB.errors.is_empty() and int(upgraded["version"]) == SaveDB.VERSION and int(upgraded["player"]["inventory"]["expanded"]) == ItemDB.open_rows()
+		and upgraded["player"]["inventory"]["equipped"]["weapon"] == {"id": "training_sword", "count": 1} and through_json["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
+		"GEAR SAVE: a version 1 save reads as it is (through JSON too) - comes out as version 2, the config's rows open, plain gear")
+	var older := _sample_save()
+	older["version"] = 0
+	_check(SaveDB.sanitize(older).is_empty() and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "这里只认识 1 ~ %d" % SaveDB.VERSION), "GEAR SAVE: version 0 is no version at all")
+
+	# 写坏的: 强化等级超出上限的夹回来, 耐久不是 0 ~ 上限的数按满的算, 开了几行越界的夹回来; 都报出来
+	var bad := _sample_save()
+	var worn: Dictionary = bad["player"]["inventory"]["equipped"]
+	worn["weapon"]["plus"] = 99
+	worn["shoes"] = {"id": "leather_boots", "count": 1, "durability": -5.0}
+	var page: Array = bad["player"]["inventory"]["bag"]["equipment"]
+	page.resize(6)
+	page[2] = {"id": "iron_sword", "plus": 12, "durability": 7.5}
+	page[3] = {"id": "swift_boots", "plus": 1, "durability": 99.0}
+	page[4] = {"id": "novice_medal", "plus": 4}
+	var potions: Array = bad["player"]["inventory"]["bag"]["consumable"]
+	potions.resize(2)
+	potions[1] = {"id": "potion_hp_small", "count": 2, "plus": 3, "durability": 3.0}
+	bad["player"]["inventory"]["buyback"]["forge"] = [{"id": "iron_sword", "count": 1, "total": 30, "plus": 20, "durability": 4.0}]
+	bad["player"]["inventory"]["expanded"] = 9
+	var fixed: Dictionary = SaveDB.sanitize(bad)["player"]["inventory"]
+	_check(SaveDB.errors.size() == 6 and _reports(SaveDB.errors, "training_sword 的强化等级(99)比 13 大, 夹到 13") and _reports(SaveDB.errors, "leather_boots 的耐久('-5.0')不是一个 0 ~ 32 的数")
+		and _reports(SaveDB.errors, "swift_boots 的耐久('99.0')不是一个 0 ~ 32 的数") and _reports(SaveDB.errors, "novice_medal 的强化等级(4)比 0 大, 夹到 0")
+		and _reports(SaveDB.errors, "回购列表里 iron_sword: iron_sword 的强化等级(20)比 13 大, 夹到 13") and _reports(SaveDB.errors, "物品栏开了几行(9)比 4 大, 夹到 4"),
+		"GEAR SAVE: a reinforcement level above the slot's top, a durability outside 0 ~ max, a level on what cannot be reinforced and a row count past the tab are each reported and pulled back  %s" % str(SaveDB.errors))
+	var gear_out: Array = fixed["bag"]["equipment"]
+	_check(fixed["equipped"]["weapon"] == {"id": "training_sword", "count": 1, "plus": 13} and fixed["equipped"]["shoes"] == {"id": "leather_boots", "count": 1}
+		and gear_out[2] == {"id": "iron_sword", "count": 1, "plus": 12, "durability": 7.5} and gear_out[3] == {"id": "swift_boots", "count": 1, "plus": 1}
+		and gear_out[4] == {"id": "novice_medal", "count": 1} and fixed["bag"]["consumable"][1] == {"id": "potion_hp_small", "count": 2}
+		and fixed["buyback"]["forge"] == [{"id": "iron_sword", "count": 1, "plus": 13, "durability": 4.0, "total": 30}] and int(fixed["expanded"]) == 4,
+		"GEAR SAVE: what was good stays - the +12 / 7.5 sword, the +1 boots, the buy-back sword's durability; the rest is pulled back to what the game can use")
+	# 磨损了的(耐久 0)存进去读出来还是磨损的: 0 是合法的耐久, 不报错、不替玩家修
+	var spent_save := _sample_save()
+	spent_save["player"]["inventory"]["bag"]["equipment"][0] = {"id": "iron_sword", "count": 1, "plus": 2, "durability": 0}
+	var spent_fixed: Dictionary = SaveDB.sanitize(spent_save)["player"]["inventory"]
+	var reloaded := Inventory.new()
+	reloaded.apply_save(spent_fixed)
+	var re_sword: ItemStack = reloaded.stack_at(Inventory.Ref.bag("equipment", 0))
+	_check(SaveDB.errors.is_empty() and spent_fixed["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1, "plus": 2, "durability": 0.0}
+		and re_sword.is_broken() and re_sword.durability == 0.0 and re_sword.plus == 2 and re_sword.durability_shown() == 0,
+		"GEAR SAVE: durability 0 is a durability like any other - a worn-out piece comes back worn out (not quietly repaired to 1), reinforcement and all  %s %s"
+		% [str(SaveDB.errors), str([spent_fixed["bag"]["equipment"][0], re_sword.durability, re_sword.plus, re_sword.wears(), re_sword.durability_shown()])])
+	# 不磨损的装备(称号)存档里写了耐久: 丢掉这一个字段, 不报错
+	var plain_save := _sample_save()
+	plain_save["player"]["inventory"]["bag"]["equipment"][0] = {"id": "novice_medal", "count": 1, "durability": 3}
+	var plain_fixed: Dictionary = SaveDB.sanitize(plain_save)["player"]["inventory"]
+	_check(SaveDB.errors.is_empty() and plain_fixed["bag"]["equipment"][0] == {"id": "novice_medal", "count": 1},
+		"GEAR SAVE: a durability on a piece that never wears is simply dropped - it is not a mistake to have one  %s" % str(SaveDB.errors))
+
+	# 还锁着的行上放了东西(存的时候开着、读的时候配置里的初始行数变少了): 挪到这一页开着的空格里, 放不下的丢掉, 都报出来
+	var moved := _sample_save()
+	var gear_page: Array = moved["player"]["inventory"]["bag"]["equipment"]
+	gear_page.resize(24)
+	for i in range(2, 18):
+		gear_page[i] = {"id": "iron_sword"}
+	gear_page[18] = {"id": "copper_ring", "plus": 2}
+	gear_page[23] = {"id": "leather_coat"}
+	var mats: Array = moved["player"]["inventory"]["bag"]["material"]
+	mats.resize(24)
+	mats[18] = {"id": "ogre_tusk", "count": 2}
+	var moved_fixed: Dictionary = SaveDB.sanitize(moved)["player"]["inventory"]
+	_check(SaveDB.errors.size() == 3 and _reports(SaveDB.errors, "物品栏 equipment 页第 19 格还锁着, 里面的东西放不下, 丢掉")
+		and _reports(SaveDB.errors, "物品栏 equipment 页第 24 格还锁着, 里面的东西放不下, 丢掉") and _reports(SaveDB.errors, "物品栏 material 页第 19 格还锁着, 里面的东西挪到第 2 格"),
+		"GEAR SAVE: gear found on a locked row moves to an open slot of its page - or is dropped when the page has no open slot left; both are reported  %s" % str(SaveDB.errors))
+	var out_page: Array = moved_fixed["bag"]["equipment"]
+	var out_mats: Array = moved_fixed["bag"]["material"]
+	_check(out_page[17] == {"id": "iron_sword", "count": 1} and _empty_from(out_page, 18) and out_mats[0] == {"id": "slime_jelly", "count": 3}
+		and out_mats[1] == {"id": "ogre_tusk", "count": 2} and out_mats[18] == null and int(moved_fixed["expanded"]) == 3,
+		"GEAR SAVE: the moved stack keeps its count and the locked slots come back empty")
+	var opened := moved.duplicate(true)
+	opened["player"]["inventory"]["expanded"] = 4
+	var kept: Dictionary = SaveDB.sanitize(opened)["player"]["inventory"]
+	_check(SaveDB.errors.is_empty() and kept["bag"]["equipment"][18] == {"id": "copper_ring", "count": 1, "plus": 2} and kept["bag"]["material"][18] == {"id": "ogre_tusk", "count": 2},
+		"GEAR SAVE: in a save whose fourth row is open the same slots are simply open - nothing moves")
+
 # ---------------------------------------------------------------- 存档
 ## 一份"玩了一会儿"的存档(SaveDB 的格式): 5 级、学了两个技能、技能栏(只写了前两格)、
 ## 物品栏 / 装备 / 快捷栏 / 金币 / 回购、通关记录。测试里拿它喂校验、写进文件、给选人界面看
 func _sample_save() -> Dictionary:
 	var spent := SkillDB.sp_spent(SkillDB.skill("basic_mastery"), 2) + SkillDB.sp_spent(SkillDB.skill("rising_slash"), 3)
 	return {
-		"version": 1, "created": 1700000000, "saved": 1700000100,
+		"version": SaveDB.VERSION, "created": 1700000000, "saved": 1700000100,
 		"player": {
 			"level": 5, "exp": 45,
 			"skills": {"sp": spent + 123, "ranks": {"basic_mastery": 2, "rising_slash": 3}, "hotbar": ["rising_slash", "war_cry"]},
@@ -15299,12 +16429,13 @@ func _test_save_data() -> void:
 
 	# ---- 整份坏了: 版本不认识 / 没写版本 → 当作没有存档
 	var newer := _sample_save()
-	newer["version"] = 2
-	_check(SaveDB.sanitize(newer).is_empty() and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "只认识 1"), "SAVE FILE: a save written by a newer version is not trusted")
+	newer["version"] = SaveDB.VERSION + 1
+	_check(SaveDB.sanitize(newer).is_empty() and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "这里只认识 1 ~ %d" % SaveDB.VERSION),
+		"SAVE FILE: a save written by a newer version is not trusted")
 	var no_version := _sample_save()
 	no_version.erase("version")
 	_check(SaveDB.sanitize(no_version).is_empty() and SaveDB.sanitize({}).is_empty(), "SAVE FILE: a file without a version counts as no save")
-	var bare := SaveDB.sanitize({"version": 1.0})
+	var bare := SaveDB.sanitize({"version": float(SaveDB.VERSION)})
 	_check(not bare.is_empty() and bare["player"]["level"] == 1 and bare["player"]["skills"]["ranks"] == {} and bare["player"]["inventory"]["gold"] == 0 and bare["cleared"] == {} \
 		and SaveDB.errors.size() == 6, "SAVE FILE: a save with nothing but a version is a bare level 1 character, every missing number reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
 

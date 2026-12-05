@@ -4,7 +4,9 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   rarities  稀有度, 每档 {id, name, color}。颜色用在物品名 / 格子边框 / 提示框上; 排在前面的档位低
-##   slots     装备的部位, 每个 {id, name}
+##   slots     装备的部位, 每个 {id, name, durability, wear}
+##     durability 可选: 这个部位的装备最多多少耐久, 不写 0 = 不磨损(道具可以自己写 durability 盖掉它)
+##     wear       可选: 什么时候磨损, "attack"(打中一下)/ "hit"(被打中一下), 不写 = 不磨; 一下磨多少在 gear.json(GearDB)
 ##   tabs      物品栏的分页, 每页 {id, name}; id 和物品的类型一一对应(equipment / consumable / material)
 ##   items     道具, 每个一份字典:
 ##       {"id": "iron_sword", "name": "Iron Sword", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon",
@@ -13,10 +15,16 @@ extends RefCounted
 ##     type: "equipment"(装备, 要有 slot / level 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
-##     max_stack 可选: 不填时装备 1、其它 999
+##     set / durability 可选(只有装备): 所属的套装(sets 里的 id)/ 最多多少耐久(盖掉部位的默认值)
+##     max_stack 可选: 不填时装备 1、其它 999; 装备只能是 1(一件一格, 强化等级 / 耐久记在这一格上, 见 ItemStack)
 ##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}], "gold": 150}
 ##             gold 可选, 开局带多少金币(规则见 Inventory)
+##   sets      套装, 每个一份: {"id": "scout", "name": "Scout's Kit", "bonuses": [{"pieces": 2, "stats": {"move_speed": 3}}]}
+##             穿着同一个套装、没磨损的部件到了 pieces 件, 那一档的 stats 就生效(累加; 见 Inventory.stat_totals); 道具用 set 指过来
+##   inventory 物品栏的格子: {"open_rows": 3} 每一页一开始开着几行(最多几行是 Inventory.TAB_GRID), 后面的行锁着,
+##             用扩展券开(消耗品 effect 里的 expand); 两块都不写 = 没有套装 / 行全开着
 ##
+## 消耗品的 effect: {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"expand": 物品栏每一页多开几行}。
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
 ## 配置里的 name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/items.csv(见 I18n), 显示的时候才翻译。
 ##   这里返回的文字分两种: display_name / rarity_name / slot_name 这些是配置里的原文(键), 界面显示时过 I18n.t;
@@ -87,7 +95,10 @@ static var _items: Dictionary = {}     ## id -> ItemDef
 static var _rarities: Array = []       ## [{id, name, color: Color}], 档位从低到高
 static var _slots: Array = []         ## [{id, name}]
 static var _tabs: Array = []          ## [{id, name}]
+static var _sets: Array[ItemSet] = []     ## 套装, 按配置里的顺序
 static var _starter: Dictionary = {}
+## 物品栏每一页一开始开着几行(后面的锁着, 见 Inventory.open_rows)
+static var _open_rows := 0
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -118,7 +129,9 @@ static func _reset() -> void:
 	_rarities.clear()
 	_slots.clear()
 	_tabs.clear()
+	_sets.clear()
 	_starter = {}
+	_open_rows = 0
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -129,6 +142,12 @@ static func _list(data: Dictionary, key: String) -> Array:
 		_fail("缺少 %s(应该是一个数组)" % key)
 		return []
 	return v
+
+## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
+static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
+	for k in raw:
+		if not allowed.has(k):
+			_fail("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(allowed)])
 
 ## 数组里的每一项是不是 {id, name}: 合格的转成 {"id", "name"} 两个键的字典, 不合格返回 null
 static func _id_name(v, key: String) -> Variant:
@@ -153,6 +172,19 @@ static func _parse(data: Dictionary) -> void:
 		if slot_ids.has(s["id"]):
 			_fail("slots 里的 id '%s' 重复了" % s["id"])
 		slot_ids[s["id"]] = s["name"]
+		# 耐久: 这个部位的装备最多多少耐久(0 = 不磨损)、什么时候磨(见 GearDB.wear_amount); 写坏了当没写
+		_check_keys(v, ["id", "name", "durability", "wear"], "slots 里的 %s" % s["id"])
+		s["durability"] = 0
+		if v.has("durability"):
+			if whole_number(v["durability"], 0):
+				s["durability"] = int(v["durability"])
+			else:
+				_fail("slots 里的 %s: durability 要是一个 >= 0 的整数: '%s'" % [s["id"], str(v["durability"])])
+		if v.has("wear"):
+			if GearDB.WEAR_KINDS.has(str(v["wear"])):
+				s["wear"] = str(v["wear"])
+			else:
+				_fail("slots 里的 %s: wear 只能是 %s 的一种: '%s'" % [s["id"], str(GearDB.WEAR_KINDS), str(v["wear"])])
 		_slots.append(s)
 
 	var rarity_ids := {}
@@ -184,11 +216,44 @@ static func _parse(data: Dictionary) -> void:
 		if not found:
 			_fail("tabs 里缺了 '%s' 这一页" % type_id)
 
+	var set_ids := {}
+	for v in data.get("sets", []):
+		if not (v is Dictionary):
+			_fail("sets 里的一项不是一个对象: %s" % str(v))
+			continue
+		var made := _parse_set(v)
+		if made == null:
+			continue
+		if set_ids.has(made.id):
+			_fail("套装 '%s' 的 id 重复了" % made.id)
+			continue
+		set_ids[made.id] = made
+		_sets.append(made)
+
 	for v in _list(data, "items"):
 		if v is Dictionary:
-			_parse_item(v)
+			_parse_item(v, set_ids)
 		else:
 			_fail("items 里的一项不是一个对象: %s" % str(v))
+	# 套装要凑得齐: 一件道具都没有的、最高的一档比它的道具还多的, 报出来(套装留着, 能到几档算几档)
+	for set in _sets:
+		if set.items.is_empty():
+			_fail("套装 '%s' 没有一件道具属于它(道具里写 \"set\": \"%s\")" % [set.id, set.id])
+		elif int(set.bonuses.back()["pieces"]) > set.items.size():
+			_fail("套装 '%s' 最高的一档要 %d 件, 属于它的道具只有 %d 件, 凑不齐" % [set.id, int(set.bonuses.back()["pieces"]), set.items.size()])
+
+	# 物品栏一开始开着几行(每页一样); 写坏了 / 不写 = 行全开着
+	var bag = data.get("inventory", {})
+	if not (bag is Dictionary):
+		_fail("inventory 不是一个对象")
+	else:
+		_check_keys(bag, ["open_rows"], "inventory")
+	_open_rows = Inventory.TAB_GRID.y
+	if bag is Dictionary and bag.has("open_rows"):
+		if whole_number(bag["open_rows"], 1) and int(bag["open_rows"]) <= Inventory.TAB_GRID.y:
+			_open_rows = int(bag["open_rows"])
+		else:
+			_fail("inventory 的 open_rows 要是 1 ~ %d 的整数(每一页一开始开着几行): '%s'" % [Inventory.TAB_GRID.y, str(bag["open_rows"])])
 
 	var st = data.get("starter", {})
 	if not (st is Dictionary):
@@ -224,7 +289,47 @@ static func _check_starter_list(v, key: String, quick_only: bool) -> void:
 		if quick_only and def.type != ItemDef.Type.CONSUMABLE:
 			_fail("开局礼包: 快捷栏只能放消耗品: '%s'" % def.id)
 
-static func _parse_item(raw: Dictionary) -> void:
+## 一个套装: {id, name, bonuses}。id / name 缺了、一档效果都没有返回 null; 写坏的那一档丢掉
+static func _parse_set(raw: Dictionary) -> ItemSet:
+	_check_keys(raw, ["id", "name", "bonuses"], "sets 里的一项")
+	var set := ItemSet.new()
+	set.id = str(raw.get("id", ""))
+	set.display_name = str(raw.get("name", ""))
+	var where := "套装 '%s'" % (set.id if set.id != "" else str(raw))
+	if set.id == "" or set.display_name == "":
+		_fail("%s: 要有 id 和 name" % where)
+		return null
+	var bonuses = raw.get("bonuses", [])
+	if not (bonuses is Array) or bonuses.is_empty():
+		_fail("%s 的 bonuses 要是一个不为空的数组(穿够几件给什么属性)" % where)
+		return null
+	var last := 0
+	for b in bonuses:
+		if not (b is Dictionary):
+			_fail("%s 的 bonuses 里的一项不是一个对象: %s" % [where, str(b)])
+			continue
+		_check_keys(b, ["pieces", "stats"], "%s 的 bonuses[%s]" % [where, str(b.get("pieces", ""))])
+		if not whole_number(b.get("pieces"), 0) or int(b["pieces"]) <= last:   # last 一开始是 0: 第一档也要至少 1 件
+			_fail("%s 的 pieces 要是 >= 1 的整数、一档比一档多(前一档是 %d): '%s'" % [where, last, str(b.get("pieces"))])
+			continue
+		var stats = b.get("stats", {})
+		if not (stats is Dictionary) or stats.is_empty():
+			_fail("%s 的 pieces = %d 那一档的 stats 要是一个不为空的对象" % [where, int(b["pieces"])])
+			continue
+		var parsed := {}
+		for k in stats:
+			if STAT_INFO.has(k):
+				parsed[k] = float(stats[k])
+			else:
+				_fail("%s 的 pieces = %d 那一档: 不认识的属性 '%s'(可以用的是 %s)" % [where, int(b["pieces"]), str(k), str(STAT_INFO.keys())])
+		if parsed.is_empty():
+			continue
+		last = int(b["pieces"])
+		set.bonuses.append({"pieces": last, "stats": parsed})
+	return set if not set.bonuses.is_empty() else null
+
+## 读一个道具。set_ids = 已经读进来的套装(id -> ItemSet): 道具的 set 指过去的那个要把这件道具记进去; 不传 = 没有套装可用
+static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 	var def := ItemDef.new()
 	def.id = str(raw.get("id", ""))
 	def.display_name = str(raw.get("name", ""))
@@ -259,6 +364,21 @@ static func _parse_item(raw: Dictionary) -> void:
 			else:
 				_fail("%s: 装备要有 level(等级, 至少是 1): '%s'" % [where, str(raw.get("level"))])
 				def.level = 1
+			# 耐久: 道具自己写的盖掉部位的默认值; 什么时候磨损跟着部位走
+			var slot := _find_slot(def.slot)
+			def.durability = int(slot.get("durability", 0))
+			def.wear = str(slot.get("wear", ""))
+			if raw.has("durability"):
+				if whole_number(raw["durability"], 0):
+					def.durability = int(raw["durability"])
+				else:
+					_fail("%s: durability 要是一个 >= 0 的整数(最多多少耐久): '%s'" % [where, str(raw["durability"])])
+			if raw.has("set"):
+				if set_ids.has(str(raw["set"])):
+					def.set_id = str(raw["set"])
+					(set_ids[def.set_id] as ItemSet).items.append(def)
+				else:
+					_fail("%s: 没有这个套装 '%s'(sets 里可以用的有 %s)" % [where, str(raw["set"]), str(set_ids.keys())])
 			if raw.get("monster_drop", true) is bool:
 				def.monster_drop = raw.get("monster_drop", true)
 			else:
@@ -280,12 +400,18 @@ static func _parse_item(raw: Dictionary) -> void:
 				for k in effect:
 					if (k == "hp" or k == "hp_pct") and float(effect[k]) > 0.0:
 						def.effect[k] = float(effect[k])
+					elif k == "expand" and whole_number(effect[k], 1):
+						def.effect[k] = float(effect[k])
 					else:
-						_fail("%s: 效果只能是 hp / hp_pct, 并且要大于 0: '%s'" % [where, str(k)])
+						_fail("%s: 效果只能是 hp / hp_pct(大于 0 的数)、expand(物品栏多开几行, >= 1 的整数): '%s'" % [where, str(k)])
 			if def.cooldown < 0.0:
 				_fail("%s: cooldown 不能是负数" % where)
 				def.cooldown = 0.0
 	var max_stack: int = int(raw.get("max_stack", 1 if def.type == ItemDef.Type.EQUIPMENT else DEFAULT_STACK))
+	if def.type == ItemDef.Type.EQUIPMENT and max_stack > 1:
+		# 一件一格: 强化等级 / 耐久记在格子(ItemStack)上, 堆起来就不知道是谁的了
+		_fail("%s: 装备一件一格, max_stack 只能是 1: '%s'" % [where, str(raw["max_stack"])])
+		max_stack = 1
 	def.max_stack = max_stack
 	if def.max_stack < 1:
 		_fail("%s: max_stack 至少是 1" % where)
@@ -378,6 +504,24 @@ static func tabs() -> Array:
 static func tab_of(def: ItemDef) -> String:
 	return TYPE_IDS[def.type]
 
+## 全部套装, 按配置里的顺序
+static func sets() -> Array[ItemSet]:
+	ensure_loaded()
+	return _sets
+
+## id 这个套装; 没有返回 null
+static func item_set(id: String) -> ItemSet:
+	ensure_loaded()
+	for set in _sets:
+		if set.id == id:
+			return set
+	return null
+
+## 物品栏每一页一开始开着几行(后面的锁着, 见 Inventory.open_rows)
+static func open_rows() -> int:
+	ensure_loaded()
+	return _open_rows
+
 ## 开局礼包: {"equipped": {...}, "bag": [...], "quick": [...]}
 static func starter() -> Dictionary:
 	ensure_loaded()
@@ -419,4 +563,24 @@ static func describe_effect(effect: Dictionary) -> String:
 		parts.append(I18n.f("Restores %d HP", [roundi(effect["hp"])]))
 	if effect.has("hp_pct"):
 		parts.append(I18n.f("Restores %d%% of HP MAX", [roundi(effect["hp_pct"])]))
+	if effect.has("expand"):
+		parts.append(I18n.n("Expands the inventory by %d row", "Expands the inventory by %d rows", roundi(effect["expand"]), [roundi(effect["expand"])]))
 	return " · ".join(parts)
+
+
+## 一个套装(配置 items.json 的 sets, 格式见 ItemDB 的文件头): 只放数据; 穿够几件生效在 Inventory.stat_totals
+class ItemSet:
+	var id := ""
+	var display_name := ""
+	## 各档的效果, 按件数从少到多: [{"pieces": 穿够几件, "stats": 属性加成(键见 ItemDB.STAT_INFO)}]
+	var bonuses: Array[Dictionary] = []
+	## 属于这个套装的道具, 按配置里的顺序(读完道具以后才有)
+	var items: Array[ItemDef] = []
+
+	## 穿着 count 件时生效的各档(件数到了的都要, 累加), 按件数从少到多
+	func active(count: int) -> Array[Dictionary]:
+		var out: Array[Dictionary] = []
+		for b in bonuses:
+			if count >= int(b["pieces"]):
+				out.append(b)
+		return out

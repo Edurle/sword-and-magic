@@ -1,16 +1,24 @@
 class_name ShopUI
 extends CanvasLayer
-## 商店窗口(和 DNF 的 NPC 物品店一样): 人物在店员旁边按 X 打开(Game 发 shop_requested), 三个页: 买 / 卖 / 回购。
-## 数据在 ShopDB(商店卖什么、价钱)和人物的 Inventory(金币、物品栏、回购列表)里; 这里只显示它们、调用 Inventory 的买卖方法。
+## 商店窗口(和 DNF 的 NPC 物品店 / 铁匠一样): 人物在店员旁边按 X 打开(Game 发 shop_requested)。
+## 买卖的三页 + 商店配置了才有的三种服务(Repair / Reinforce / Disassemble, 见 ShopDB.Shop.services)。
+## 数据在 ShopDB(商店卖什么、价钱)、GearDB(强化 / 分解 / 修理的规则)和人物的 Inventory(金币、物品栏、回购列表)里;
+## 这里只显示它们、调用 Inventory 的方法。规则本身不在界面里。
 ##
 ##   买(Buy):        商店的货, 一行一件: 图标、名字、单价。左键买 1 个, Shift + 左键一次买 BATCH 个
 ##   卖(Sell):       物品栏和快捷栏里的东西(穿在身上的不列、商店不收的不列), 一行一格: 整堆能卖多少。左键整堆卖出
 ##   回购(Buy back): 在这家商店卖出去的东西(最后卖的在前), 一行一条: 卖的时候得了多少。左键按卖出去时的价钱整条买回
-##   鼠标停在一行上: 物品栏界面的提示框显示这件东西的说明; 最下面一行是在这里怎么操作, 价钱那一行是它在这里的价钱
-## 货单比窗口长的时候用鼠标滚轮滚; 换页回到顶上
+##   修理(Repair):   身上和物品栏里磨损了的装备, 一行一件: 现在的耐久 / 上限、修好要多少钱。左键修这一件, Repair all 一键全修
+##   强化(Reinforce): 能强化的装备(到了顶的不列), 一行一件: 强化到几、成功率和花费(金币 + 材料)。
+##                   左键强化一次: 成了 +1, 失败了按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花(和 DNF 一样)。
+##                   可能损坏的那一步先弹确认框
+##   分解(Disassemble): 物品栏装备页里能拆的装备, 一行一件, 右边写能拆出什么。左键拆成材料; 稀有及以上先弹确认框
+##   鼠标停在一行上: 物品栏界面的提示框显示这件东西的说明(强化过的带强化等级 / 耐久); 最下面一行是在这里怎么操作,
+##   价钱那一行是它在这里的价钱(强化页是花费 + 成功率 + 失败的后果)。货单比窗口长的时候用鼠标滚轮滚; 换页回到顶上
 ##
-## 规则(和 DNF 一样): 左键确认就成交; 卖稀有及以上的东西先弹确认框; 把物品从物品栏窗口拖到这个窗口上松开也是卖(ItemUI 的 sell_target)。
-## 钱不够 / 物品栏放不下: 什么都不改, 状态行写原因(过一会儿清掉)。
+## 规则(和 DNF 一样): 左键确认就成交; 卖 / 分解稀有及以上的东西、强化可能损坏的那一步, 先弹确认框;
+## 把物品从物品栏窗口拖到这个窗口上松开也是卖(ItemUI 的 sell_target)。
+## 钱不够 / 物品栏放不下 / 材料不够: 什么都不改, 状态行写原因(过一会儿清掉)。
 ## 不锁人物: 开着的时候照样能走动、开别的窗口。Esc 关; 人物走出店员的范围、换地点、开大地图时 Game 关掉它(shop_closed)。
 ## 图层 3: 物品栏界面(2)的上面、它的提示框(10)的下面。面板登记在 ItemUI.extra_areas 里: 手里拿着物品点到它上面不算扔。
 ## 在场景树里排在 ItemUI 后面、WorldMapUI 前面: Esc 先关商店, 再轮到物品栏。
@@ -18,10 +26,18 @@ extends CanvasLayer
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的(页名、提示、确认框)记着是哪几个控件, 换语言的时候 retranslate() 重写;
 ## 商店的名字、物品的名字显示时才翻译
 
-## 三个页
-enum Tab { BUY, SELL, BUYBACK }
+## 几个页: 买卖的三页每家商店都有, 后面三页是商店的服务(shops.json 的 services, 见 SERVICE_TABS)
+enum Tab { BUY, SELL, BUYBACK, REPAIR, ENHANCE, DISASSEMBLE }
 ## 页名(英文原文, 翻译键), 顺序同 Tab
-const TAB_KEYS := ["Buy", "Sell", "Buy back"]
+const TAB_KEYS := ["Buy", "Sell", "Buy back", "Repair", "Reinforce", "Disassemble"]
+## 每家商店都有的三页
+const ALWAYS := [Tab.BUY, Tab.SELL, Tab.BUYBACK]
+## 商店的服务(ShopDB.Shop.services 里的写法)是哪一页
+const SERVICE_TABS := {"repair": Tab.REPAIR, "enhance": Tab.ENHANCE, "disassemble": Tab.DISASSEMBLE}
+## 确认框要办的几种事
+const ASK_SELL := "sell"
+const ASK_REINFORCE := "reinforce"
+const ASK_DISASSEMBLE := "disassemble"
 
 ## 窗口多宽
 const WIDTH := 460.0
@@ -45,26 +61,33 @@ var items: CanvasLayer = null
 var _window: PanelContainer
 var _title: Label
 var _gold: Label
+var _tabs_box: HBoxContainer
+## 页的按钮, 按 Tab 的顺序排; _tab_ids[i] 是第 i 个按钮是哪一页(商店没有的页没有按钮)
 var _tab_buttons: Array[Button] = []
+var _tab_ids: Array[int] = []
+var _tab_group := ButtonGroup.new()
 var _scroll: ScrollContainer
 var _rows_box: VBoxContainer
 var _rows: Array[GoodsRow] = []
-## 每一行对应什么: 买的页里是第几件货, 卖的页里是物品栏 / 快捷栏的哪一格, 回购的页里是第几条(和 _rows 一一对应)
+## 每一行对应什么: 买的页里是第几件货, 卖 / 修理 / 强化 / 分解的页里是物品栏 / 快捷栏 / 部位上的哪一格, 回购的页里是第几条(和 _rows 一一对应)
 var _targets: Array = []
 var _status: Label
 var _status_time := 0.0
 var _hint: Label
+## 修理页才有的一键全修
+var _repair_all: Button
 var _close: Button
-## 卖稀有及以上的确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板; 开着的时候 _pending 是要卖的那一格
+## 确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板。开着的时候 _pending_kind 是要办的事, _pending 是东西在哪一格,
+## _pending_stack 是写着的那一件(确认的时候格子里换了别的东西就不办)
 var _confirm: Control
 var _confirm_title: Label
 var _confirm_name: Label
 var _confirm_hint: Label
 var _confirm_yes: Button
 var _confirm_cancel: Button
+var _pending_kind := ""
 var _pending: Inventory.Ref = null
-## 确认框里写着的那件东西(确认的时候格子里换了别的东西就不卖)
-var _pending_id := ""
+var _pending_stack: ItemStack = null
 
 ## 开着的商店; 没开是 null
 var shop: ShopDB.Shop = null
@@ -97,18 +120,11 @@ func _ready() -> void:
 	_spring(head)
 	_gold = UiKit.label("", ShopDB.gold_color(), 15, head)
 
-	# 三个页
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
-	box.add_child(tabs)
-	var group := ButtonGroup.new()
-	for i in TAB_KEYS.size():
-		var b := UiKit.button(I18n.t(TAB_KEYS[i]))
-		b.toggle_mode = true
-		b.button_group = group
-		b.pressed.connect(_select_tab.bind(i))
-		tabs.add_child(b)
-		_tab_buttons.append(b)
+	# 页的按钮: 开着哪家商店就建哪几个(见 _build_tabs)
+	_tabs_box = HBoxContainer.new()
+	_tabs_box.add_theme_constant_override("separation", 6)
+	box.add_child(_tabs_box)
+	_build_tabs([])
 
 	# 货单
 	_scroll = ScrollContainer.new()
@@ -126,6 +142,10 @@ func _ready() -> void:
 	box.add_child(foot)
 	_hint = UiKit.label("", UiKit.HINT, 12, foot)
 	_spring(foot)
+	_repair_all = UiKit.button(I18n.t("Repair all"))
+	_repair_all.pressed.connect(_on_repair_all)
+	_repair_all.visible = false
+	foot.add_child(_repair_all)
 	_close = UiKit.button(I18n.t("Close"))
 	_close.pressed.connect(close)
 	foot.add_child(_close)
@@ -166,6 +186,11 @@ func open(shop_id: String) -> void:
 	if def == null:
 		return
 	shop = def
+	var tabs: Array[int] = []
+	tabs.assign(ALWAYS)
+	for service in shop.services:
+		tabs.append(int(SERVICE_TABS[service]))
+	_build_tabs(tabs)
 	_tab = Tab.BUY
 	_scroll.scroll_vertical = 0
 	_pending = null
@@ -190,11 +215,7 @@ func closed_by_game() -> void:
 	_confirm.visible = false
 	_sync_pin()
 	_window.visible = false
-	for child in _rows_box.get_children():
-		_rows_box.remove_child(child)
-		child.queue_free()
-	_rows.clear()
-	_targets.clear()
+	_clear_rows()
 	_hide_tooltip()
 
 func is_open() -> bool:
@@ -224,9 +245,16 @@ func title_text() -> String:
 func gold_text() -> String:
 	return _gold.text
 
-## 第 i 页的按钮
+## 第 i 页(Tab)的按钮; 这家商店没有这一页返回 null
 func tab_button(i: int) -> Button:
-	return _tab_buttons[i] if i >= 0 and i < _tab_buttons.size() else null
+	for n in _tab_ids.size():
+		if _tab_ids[n] == i:
+			return _tab_buttons[n]
+	return null
+
+## 这家商店开的哪几页(Tab 的列表, 按顺序)
+func tabs() -> Array[int]:
+	return _tab_ids.duplicate()
 
 ## 货单里第 index 行; 没有返回 null
 func row(index: int) -> GoodsRow:
@@ -249,8 +277,15 @@ func status_text() -> String:
 func hint_text() -> String:
 	return _hint.text
 
+## 修理页的一键全修按钮(只有修理页显示)
+func repair_all_button() -> Button:
+	return _repair_all
+
 func confirm_open() -> bool:
 	return _confirm.visible
+
+func confirm_title_text() -> String:
+	return _confirm_title.text
 
 ## 确认框里写着的那件东西的名字
 func confirm_name_text() -> String:
@@ -271,7 +306,22 @@ func close_button() -> Button:
 func window() -> Control:
 	return _window
 
-# ---------------------------------------------------------------- 买卖
+# ---------------------------------------------------------------- 页
+func _build_tabs(tabs: Array) -> void:
+	for child in _tabs_box.get_children():
+		_tabs_box.remove_child(child)
+		child.queue_free()
+	_tab_buttons.clear()
+	_tab_ids.clear()
+	for t in tabs:
+		var b := UiKit.button(I18n.t(TAB_KEYS[int(t)]))
+		b.toggle_mode = true
+		b.button_group = _tab_group
+		b.pressed.connect(_select_tab.bind(int(t)))
+		_tabs_box.add_child(b)
+		_tab_buttons.append(b)
+		_tab_ids.append(int(t))
+
 func _select_tab(i: int) -> void:
 	if i == _tab:
 		return
@@ -311,7 +361,14 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 					_flash(I18n.t("Not enough gold"), UiKit.BAD)
 				Inventory.Trade.NO_ROOM:
 					_flash(I18n.t("Inventory full"), UiKit.BAD)
+		Tab.REPAIR:
+			_repair(_targets[index])
+		Tab.ENHANCE:
+			_reinforce(_targets[index])
+		Tab.DISASSEMBLE:
+			_disassemble(_targets[index])
 
+# ---------------------------------------------------------------- 卖
 ## 卖 ref 这一格: 稀有及以上先弹确认框(东西还在原来的格子里, 确认了才卖), 其余直接卖。
 ## 设置里能把这道确认关掉(和 DNF 一样, Settings 的 confirm_sell): 关着的时候稀有装备也直接卖
 func _sell(ref: Inventory.Ref) -> void:
@@ -319,11 +376,7 @@ func _sell(ref: Inventory.Ref) -> void:
 	if stack == null:
 		return
 	if Settings.option("confirm_sell") and ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
-		_pending = ref
-		_pending_id = stack.def.id
-		_write_confirm(stack)
-		_confirm.visible = true
-		_sync_pin()   # 确认框开着: 这个界面钉在最前面(它的压暗在所有窗口上面)
+		_ask(ASK_SELL, ref, stack)
 		return
 	_sell_now(ref, stack)
 
@@ -336,34 +389,133 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 		Inventory.Trade.CANNOT_SELL:
 			_flash(I18n.t("Not bought by shops"), UiKit.BAD)
 
-## 确认框里的字: 东西的名字(稀有度的颜色)和能卖多少
-func _write_confirm(stack: ItemStack) -> void:
-	_confirm_name.text = I18n.t(stack.def.display_name)
-	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
-	_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [I18n.num(ShopDB.sell_price(stack.def) * stack.count)])
+# ---------------------------------------------------------------- 修理 / 强化 / 分解
+## 修理页: 修 ref 那一格的装备
+func _repair(ref: Inventory.Ref) -> void:
+	var inv := game.player.inventory
+	var cost := inv.repair_cost(inv.stack_at(ref))
+	if inv.repair(ref):
+		_flash(I18n.f("Repaired  -%s G", [I18n.num(cost)]), UiKit.GOOD)
+	else:
+		_flash(I18n.t("Not enough gold"), UiKit.BAD)
 
-## 确认框: 不卖了, 东西留在原来的格子里
+func _on_repair_all() -> void:
+	if game == null or _tab != Tab.REPAIR:
+		return
+	var paid: int = game.player.inventory.repair_all()
+	if paid > 0:
+		_flash(I18n.f("Repaired all  -%s G", [I18n.num(paid)]), UiKit.GOOD)
+	else:
+		_flash(I18n.t("Not enough gold"), UiKit.BAD)
+
+## 强化页: 强化 ref 那一格的装备。可能损坏的那一步先弹确认框
+func _reinforce(ref: Inventory.Ref) -> void:
+	var stack: ItemStack = game.player.inventory.stack_at(ref)
+	if stack == null:
+		return
+	var step := GearDB.enhance_step(stack.def.slot, stack.plus)
+	if not step.is_empty() and int(step["fail"]) == GearDB.Fail.BREAK:
+		_ask(ASK_REINFORCE, ref, stack)
+		return
+	_reinforce_now(ref)
+
+func _reinforce_now(ref: Inventory.Ref) -> void:
+	var inv := game.player.inventory
+	var r := inv.enhance(ref)
+	match int(r["result"]):
+		Inventory.Forge.OK:
+			_flash(I18n.f("Reinforced  +%d", [int(r["plus"])]), UiKit.GOOD)
+		Inventory.Forge.FAILED:
+			_flash(I18n.f("Reinforce failed  +%d", [int(r["plus"])]), UiKit.BAD)
+		Inventory.Forge.BROKEN:
+			_flash(I18n.t("Reinforce failed  ·  the item was destroyed"), UiKit.BAD)
+		Inventory.Forge.NO_GOLD:
+			_flash(I18n.t("Not enough gold"), UiKit.BAD)
+		Inventory.Forge.NO_MATERIAL:
+			var stack: ItemStack = inv.stack_at(ref)
+			var lack := _lacking(stack) if stack != null else null
+			_flash(I18n.f("Not enough %s", [I18n.t(lack.display_name if lack != null else "")]), UiKit.BAD)
+
+## 分解页: 拆 ref 那一格的装备。稀有及以上先弹确认框
+func _disassemble(ref: Inventory.Ref) -> void:
+	var stack: ItemStack = game.player.inventory.stack_at(ref)
+	if stack == null:
+		return
+	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
+		_ask(ASK_DISASSEMBLE, ref, stack)
+		return
+	_disassemble_now(ref)
+
+func _disassemble_now(ref: Inventory.Ref) -> void:
+	var r := game.player.inventory.disassemble(ref)
+	match int(r["result"]):
+		Inventory.Forge.OK:
+			_flash(I18n.f("Disassembled  ·  got %s", [_got_text(r["got"])]), UiKit.GOOD)
+		Inventory.Forge.NO_ROOM:
+			_flash(I18n.t("Not enough room in the inventory"), UiKit.BAD)
+
+# ---------------------------------------------------------------- 确认框
+## 弹确认框: kind 是要办的哪一种事(ASK_*), ref 是东西在哪一格, stack 是写着的那一件(还在格子里, 确认了才办)。
+## 字按事的种类写(见 _write_confirm)
+func _ask(kind: String, ref: Inventory.Ref, stack: ItemStack) -> void:
+	_pending_kind = kind
+	_pending = ref
+	_pending_stack = stack
+	_write_confirm()
+	_confirm.visible = true
+	_sync_pin()   # 确认框开着: 这个界面钉在最前面(它的压暗在所有窗口上面)
+
+## 确认框的字(按要办的哪一种事): 标题、东西的名字(稀有度的颜色; 强化过的带等级)、说明、确认按钮
+func _write_confirm() -> void:
+	var stack := _pending_stack
+	if stack == null:
+		return
+	var def := stack.def
+	_confirm_name.text = stack.prefix() + I18n.t(def.display_name)
+	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(def.rarity))
+	match _pending_kind:
+		ASK_REINFORCE:
+			_confirm_title.text = I18n.t("Reinforce this item?")
+			_confirm_hint.text = I18n.f("Success rate %d%%. If it fails, the item is destroyed.", [roundi(GearDB.enhance_chance(def.slot, stack.plus, def.rarity))])
+			_confirm_yes.text = I18n.t("Reinforce")
+		ASK_DISASSEMBLE:
+			_confirm_title.text = I18n.t("Disassemble this item?")
+			_confirm_hint.text = I18n.t("It is taken apart for materials. This cannot be undone.")
+			_confirm_yes.text = I18n.t("Disassemble")
+		_:
+			_confirm_title.text = I18n.t("Sell this item?")
+			_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [I18n.num(ShopDB.sell_price(def) * stack.count)])
+			_confirm_yes.text = I18n.t("Sell")
+
+## 确认框: 不办了, 东西留在原来的格子里
 func cancel_confirm() -> void:
 	_confirm.visible = false
 	_pending = null
-	_pending_id = ""
+	_pending_kind = ""
+	_pending_stack = null
 	_sync_pin()
+
+## 确认框的确认: 真的办。确认的时候那一格里换了别的东西(比如按数字键把药水喝了、刚被强化过了)就不办
+func _confirm_go() -> void:
+	var ref := _pending
+	var kind := _pending_kind
+	var stack := _pending_stack
+	cancel_confirm()
+	if ref == null or game == null or shop == null or stack == null:
+		return
+	if game.player.inventory.stack_at(ref) != stack:
+		return
+	match kind:
+		ASK_REINFORCE:
+			_reinforce_now(ref)
+		ASK_DISASSEMBLE:
+			_disassemble_now(ref)
+		ASK_SELL:
+			_sell_now(ref, stack)
 
 ## 确认框开着的时候这个界面钉在最前面(它的压暗要盖住所有窗口, 别的窗口提不上去), 关了就解开。见 UiWindow.pin
 func _sync_pin() -> void:
 	UiWindow.pin(UiWindow.find("shop"), _confirm.visible)
-
-## 确认框的 Sell: 真的卖了。确认的时候那一格里换了别的东西(比如按数字键把药水喝了)就不卖
-func _confirm_sell() -> void:
-	var ref := _pending
-	var id := _pending_id
-	cancel_confirm()
-	if ref == null or game == null or shop == null:
-		return
-	var stack: ItemStack = game.player.inventory.stack_at(ref)
-	if stack == null or stack.def.id != id:
-		return
-	_sell_now(ref, stack)
 
 # ---------------------------------------------------------------- 刷新
 ## 换了页 / 物品栏 / 金币变了: 标题、身上的金币、货单、操作提示都重写一遍(只在开着的时候)
@@ -373,9 +525,13 @@ func _refresh() -> void:
 	_gold.text = "%s G" % I18n.num(game.player.inventory.gold)
 	_title.text = I18n.t(shop.display_name)
 	for i in _tab_buttons.size():
-		_tab_buttons[i].set_pressed_no_signal(i == _tab)
+		_tab_buttons[i].set_pressed_no_signal(_tab_ids[i] == _tab)
 	_rebuild_rows()
 	_hint.text = _hint_for(_tab)
+	_repair_all.visible = _tab == Tab.REPAIR
+	if _repair_all.visible:
+		var total: int = game.player.inventory.repair_costs()
+		_repair_all.text = I18n.f("Repair all  -%s G", [I18n.num(total)]) if total > 0 else I18n.t("Repair all")
 
 ## 这一页的操作提示(已翻译)。卖的那一页: 设置里开着"卖稀有及以上先确认"才写这一句(Settings 的 confirm_sell)
 func _hint_for(tab: int) -> String:
@@ -386,15 +542,37 @@ func _hint_for(tab: int) -> String:
 			return I18n.t("Click: sell the whole stack")
 		Tab.BUYBACK:
 			return I18n.t("Click: buy it back")
+		Tab.REPAIR:
+			return I18n.t("Click: repair it      Repair all: every worn piece")
+		Tab.ENHANCE:
+			return I18n.t("Click: reinforce      gold and materials are spent whether it succeeds or fails")
+		Tab.DISASSEMBLE:
+			return I18n.t("Click: disassemble      rare or better asks first")
 	return I18n.f("Click: buy 1      Shift + click: buy %d", [BATCH])
 
-## 货单: 按现在这一页把行建出来; 一行都没有时写一句
-func _rebuild_rows() -> void:
+## 货单为空时那一句
+func _empty_text() -> String:
+	match _tab:
+		Tab.SELL:
+			return I18n.t("Nothing to sell")
+		Tab.BUYBACK:
+			return I18n.t("Nothing sold yet")
+		Tab.REPAIR:
+			return I18n.t("Nothing to repair")
+		Tab.ENHANCE:
+			return I18n.t("Nothing to reinforce")
+	return I18n.t("Nothing to disassemble")
+
+func _clear_rows() -> void:
 	for child in _rows_box.get_children():
 		_rows_box.remove_child(child)
 		child.queue_free()
 	_rows.clear()
 	_targets.clear()
+
+## 货单: 按现在这一页把行建出来; 一行都没有时写一句
+func _rebuild_rows() -> void:
+	_clear_rows()
 	var inv := game.player.inventory
 	match _tab:
 		Tab.BUY:
@@ -410,24 +588,52 @@ func _rebuild_rows() -> void:
 		Tab.BUYBACK:
 			var list: Array = inv.buyback_of(shop.id)
 			for i in list.size():
-				var def := ItemDB.item(str(list[i]["id"]))
-				if def != null:
-					_add_row(def, int(list[i]["count"]), int(list[i]["total"]), i)
+				var sold := ItemStack.from_save(list[i])
+				if sold.def != null:
+					_add_row(sold.def, sold.count, int(list[i]["total"]), i, sold)
+		Tab.REPAIR:
+			for ref in inv.equipment_refs():
+				var stack := inv.stack_at(ref)
+				var cost := inv.repair_cost(stack)
+				if cost <= 0:
+					continue
+				var row_view := _add_row(stack.def, 1, cost, ref, stack)
+				row_view.note = "%d/%d" % [stack.durability_shown(), stack.def.durability]
+				row_view.note_bad = stack.is_broken()
+				row_view.too_dear = cost > inv.gold
+		Tab.ENHANCE:
+			for ref in inv.equipment_refs():
+				var stack := inv.stack_at(ref)
+				if not GearDB.can_enhance(stack.def) or stack.plus >= GearDB.max_plus(stack.def.slot):
+					continue   # 不能强化的部位 / 到顶了
+				var row_view := _add_row(stack.def, 1, 0, ref, stack)
+				row_view.note = "→ +%d" % (stack.plus + 1)
+				row_view.right = "%d%%  ·  %s" % [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity)), _cost_text(GearDB.enhance_cost(stack.def, stack.plus))]
+				row_view.too_dear = not inv.can_afford(GearDB.enhance_cost(stack.def, stack.plus))
+		Tab.DISASSEMBLE:
+			for ref in inv.equipment_refs(true):
+				var stack := inv.stack_at(ref)
+				if not GearDB.can_disassemble(stack.def):
+					continue
+				var row_view := _add_row(stack.def, 1, 0, ref, stack)
+				row_view.right = "→ " + _range_text(GearDB.disassemble_outputs(stack.def))
 	# 列表按行数长高, 最多 ROWS_SHOWN 行
 	_scroll.custom_minimum_size.y = GoodsRow.HEIGHT * float(mini(ROWS_SHOWN, maxi(_rows.size(), 1))) + 3.0 * float(maxi(mini(_rows.size(), ROWS_SHOWN) - 1, 0))
 	if _rows.is_empty():
-		UiKit.label(I18n.t("Nothing to sell") if _tab == Tab.SELL else I18n.t("Nothing sold yet"), UiKit.HINT, 13, _rows_box)
+		UiKit.label(_empty_text(), UiKit.HINT, 13, _rows_box)
 
 func _add_sell_row(inv: Inventory, ref: Inventory.Ref) -> void:
 	var stack := inv.stack_at(ref)
 	# 穿在身上的不列; 商店不收的(定价 0)也不列
 	if stack == null or ShopDB.sell_price(stack.def) <= 0:
 		return
-	_add_row(stack.def, stack.count, ShopDB.sell_price(stack.def) * stack.count, ref)
+	_add_row(stack.def, stack.count, ShopDB.sell_price(stack.def) * stack.count, ref, stack)
 
-func _add_row(def: ItemDef, count: int, price: int, target: Variant) -> GoodsRow:
+## stack = 这一格(提示框里带着它的强化等级 / 耐久; 商店的货这种新的不传), note = 名字后面的小字, right = 右边自己写的字(不写是价钱)
+func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: ItemStack = null) -> GoodsRow:
 	var row_view := GoodsRow.new()
 	row_view.def = def
+	row_view.stack = stack
 	row_view.count = count
 	row_view.price = price
 	row_view.clicked.connect(_on_row_clicked)
@@ -438,18 +644,87 @@ func _add_row(def: ItemDef, count: int, price: int, target: Variant) -> GoodsRow
 	return row_view
 
 func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
-	if over and items != null:
-		items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view))
-	elif not over and items != null:
+	if items == null:
+		return
+	if not over:
 		items.hide_item_tooltip()
+		return
+	var index := _rows.find(row_view)
+	var extra: PackedStringArray = []
+	if _tab == Tab.ENHANCE and index >= 0:
+		extra = _reinforce_lines(row_view.stack)
+	items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view), row_view.stack, extra)
 
-## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱
+## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱,
+## 修理 = 修好要多少, 强化 = 花费(金币 + 材料), 分解 = 能拆出什么
 func _price_text(row_view: GoodsRow) -> String:
+	if _tab == Tab.REPAIR:
+		return I18n.f("Repair cost  %s G", [I18n.num(row_view.price)])
+	if _tab == Tab.ENHANCE:
+		var stack := row_view.stack
+		return I18n.f("Cost  %s", [_cost_text(GearDB.enhance_cost(stack.def, stack.plus))]) if stack != null else ""
+	if _tab == Tab.DISASSEMBLE:
+		return I18n.f("Gives  %s", [_range_text(GearDB.disassemble_outputs(row_view.def))])
 	if _tab == Tab.SELL and row_view.count > 1:
 		return I18n.f("Sell price  %s G each  (%s G for all)", [I18n.num(row_view.price / row_view.count), I18n.num(row_view.price)])
 	if _tab == Tab.SELL:
 		return I18n.f("Sell price  %s G", [I18n.num(row_view.price)])
 	return I18n.f("Price  %s G", [I18n.num(row_view.price)])
+
+## 强化页的提示框里、说明下面的几行: 成功率和失败的后果(GearDB 那一步的 fail)
+func _reinforce_lines(stack: ItemStack) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	if stack == null:
+		return lines
+	var step := GearDB.enhance_step(stack.def.slot, stack.plus)
+	if step.is_empty():
+		return lines
+	lines.append(I18n.f("Success rate  %d%%", [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity))]))
+	match int(step["fail"]):
+		GearDB.Fail.DROP:
+			var by := int(step["by"])
+			lines.append(I18n.n("On failure: down by %d level", "On failure: down by %d levels", by, [by]))
+		GearDB.Fail.RESET:
+			lines.append(I18n.t("On failure: back to +0"))
+		GearDB.Fail.BREAK:
+			lines.append(I18n.t("On failure: the item is destroyed"))
+	return lines
+
+## 花费写成一行: "120 G + 2 Iron Scrap"(金币按语言的写法, 材料的名字已翻译)
+func _cost_text(cost: Dictionary) -> String:
+	var text := "%s G" % I18n.num(int(cost["gold"]))
+	var materials: Dictionary = cost["materials"]
+	for id in materials:
+		var def := ItemDB.item(str(id))
+		text += " + %d %s" % [int(materials[id]), I18n.t(def.display_name) if def != null else str(id)]
+	return text
+
+## 几条产物写成一行: "2-6 Iron Scrap + 1-2 Elemental Shard"(最少最多一样的只写一个数)
+func _range_text(outputs: Array[Dictionary]) -> String:
+	var parts: PackedStringArray = []
+	for o in outputs:
+		var name := I18n.t(ItemDB.item(str(o["id"])).display_name)
+		if int(o["min"]) == int(o["max"]):
+			parts.append("%d %s" % [int(o["min"]), name])
+		else:
+			parts.append("%d-%d %s" % [int(o["min"]), int(o["max"]), name])
+	return " + ".join(parts)
+
+## 分解出来的东西写成一行: "2 Elemental Shard, 5 Iron Scrap"
+func _got_text(got: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for id in got:
+		parts.append("%d %s" % [int(got[id]), I18n.t(ItemDB.item(str(id)).display_name)])
+	return ", ".join(parts)
+
+## 强化到下一级缺的第一种材料(没有缺的是 null)
+func _lacking(stack: ItemStack) -> ItemDef:
+	var inv := game.player.inventory
+	var materials: Dictionary = GearDB.enhance_cost(stack.def, stack.plus)["materials"]
+	for id in materials:
+		if inv.count_of(str(id)) < int(materials[id]):
+			return ItemDB.item(str(id))
+	return null
 
 func _hide_tooltip() -> void:
 	if items != null:
@@ -467,7 +742,7 @@ func _spring(parent: Container) -> void:
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(c)
 
-## 卖东西的确认框: 铺满屏幕的一层挡住后面的鼠标并压暗, 中间一块面板写着物品名和 Sell / Cancel
+## 确认框: 铺满屏幕的一层挡住后面的鼠标并压暗, 中间一块面板写着标题、物品名、说明和 确认 / Cancel
 func _build_confirm() -> void:
 	_confirm = Control.new()
 	_confirm.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -498,7 +773,7 @@ func _build_confirm() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(buttons)
 	_confirm_yes = UiKit.button(I18n.t("Sell"))
-	_confirm_yes.pressed.connect(_confirm_sell)
+	_confirm_yes.pressed.connect(_confirm_go)
 	buttons.add_child(_confirm_yes)
 	_confirm_cancel = UiKit.button(I18n.t("Cancel"))
 	_confirm_cancel.pressed.connect(cancel_confirm)
@@ -510,19 +785,18 @@ func retranslate() -> void:
 	if _title == null:
 		return
 	for i in _tab_buttons.size():
-		_tab_buttons[i].text = I18n.t(TAB_KEYS[i])
+		_tab_buttons[i].text = I18n.t(TAB_KEYS[_tab_ids[i]])
 	_close.text = I18n.t("Close")
 	_confirm_title.text = I18n.t("Sell this item?")
 	_confirm_yes.text = I18n.t("Sell")
 	_confirm_cancel.text = I18n.t("Cancel")
-	if _confirm.visible and game != null:
-		var stack: ItemStack = game.player.inventory.stack_at(_pending) if _pending != null else null
-		if stack != null:
-			_write_confirm(stack)
+	if _confirm.visible:
+		_write_confirm()
 	_refresh()
 
 
-## 货单里的一行: 图标、名字(稀有度的颜色)、几个、右边是价钱。点一下报上去(带没带 Shift), 鼠标停上去 / 离开也报上去
+## 货单里的一行: 图标、名字(稀有度的颜色, 强化过的前面带等级)、名字后面的小字、"x几个"(只有 1 个时不写)、右边是价钱或者自己写的字。
+## 点一下报上去(带没带 Shift), 鼠标停上去 / 离开也报上去
 class GoodsRow extends Control:
 	signal clicked(row: GoodsRow, shift: bool)
 	signal hover_changed(row: GoodsRow, over: bool)
@@ -533,11 +807,31 @@ class GoodsRow extends Control:
 	const WIDTH := 400.0
 
 	var def: ItemDef = null
+	## 这一格东西(强化等级写在名字前; 商店的货这种新的不传)
+	var stack: ItemStack = null:
+		set(value):
+			stack = value
+			queue_redraw()
 	## 几个(只有 1 个时不写)
 	var count := 1
-	## 右边的价钱: 买的页里是单价, 卖的页里是这一堆一共能卖多少, 回购的页里是整条的价钱
+	## 右边的价钱: 买的页里是单价, 卖的页里是这一堆一共能卖多少, 回购的页里是整条的价钱, 修理页是修好要多少
 	var price := 0
-	## 买的页里人物的钱不够买这一个: 价钱写成红的
+	## 名字后面的小字(修理页是耐久, 强化页是"→ +4")
+	var note := "":
+		set(value):
+			note = value
+			queue_redraw()
+	## 名字后面的小字写成红的(磨损了的)
+	var note_bad := false:
+		set(value):
+			note_bad = value
+			queue_redraw()
+	## 右边自己写的字(强化页的成功率和花费、分解页的产物); 不写是价钱
+	var right := "":
+		set(value):
+			right = value
+			queue_redraw()
+	## 右边的字是红的(钱不够 / 花不起)
 	var too_dear := false:
 		set(value):
 			too_dear = value
@@ -572,12 +866,19 @@ class GoodsRow extends Control:
 		hovered = over
 		hover_changed.emit(self, over)
 
-	## 画出来的几段字(已翻译): 名字、"x几个"(只有 1 个是空串)、价钱。没有东西时都是空串
+	## 画出来的几段字(已翻译): 名字(强化过的前面带等级)、名字后面的小字、"x几个"(只有 1 个是空串)、右边的字。没有东西时都是空串
 	func name_text() -> String:
-		return I18n.t(def.display_name) if def != null else ""
+		return (stack.prefix() if stack != null else "") + I18n.t(def.display_name) if def != null else ""
+
+	func note_text() -> String:
+		return note if def != null else ""
 
 	func count_text() -> String:
 		return "x%d" % count if def != null and count > 1 else ""
+
+	## 右边的字: 自己写的就是它, 不写是价钱
+	func right_text() -> String:
+		return right if def != null and right != "" else price_text()
 
 	func price_text() -> String:
 		return "%s G" % I18n.num(price) if def != null else ""
@@ -597,12 +898,15 @@ class GoodsRow extends Control:
 			var icon_size := tex.get_size() * k
 			draw_texture_rect(tex, Rect2(Vector2(6.0, HEIGHT * 0.5) - icon_size * 0.5, icon_size), false)
 		var font := ThemeDB.fallback_font
-		var name := name_text()
-		draw_string(font, Vector2(38.0, 20.0), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ItemDB.rarity_color(def.rarity))
-		var extra := count_text()
-		if extra != "":
-			var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-			draw_string(font, Vector2(38.0 + w + 8.0, 20.0), extra, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiKit.HINT)
-		var text := price_text()
+		var text := right_text()
 		var pw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		draw_string(font, Vector2(r.size.x - 12.0 - pw, 20.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiKit.BAD if too_dear else ShopDB.gold_color())
+		# 名字最多写到右边的字前面(放不下就裁掉尾巴, 别压到右边的字上)
+		var room := r.size.x - 12.0 - pw - 8.0 - 38.0
+		var name := name_text()
+		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		draw_string(font, Vector2(38.0, 20.0), name, HORIZONTAL_ALIGNMENT_LEFT, room, 14, ItemDB.rarity_color(def.rarity))
+		# 名字后面的小字(修理页的耐久 / 强化页的"→ +4"); 没有小字的写"x几个"(只有 1 个时不写)
+		var extra := note if note != "" else count_text()
+		if extra != "" and w + 8.0 < room:
+			draw_string(font, Vector2(38.0 + w + 8.0, 20.0), extra, HORIZONTAL_ALIGNMENT_LEFT, room - w - 8.0, 13, UiKit.BAD if note_bad else UiKit.HINT)

@@ -6,31 +6,49 @@ extends RefCounted
 ## 规则(和 DNF 一样):
 ##   - 物品栏按类型分页, 每一页只放对应类型的物品; 装备槽只放部位相符的装备; 快捷栏只放消耗品
 ##   - 装备等级(level)比人物等级高的装备穿不上(见 level)
-##   - 可堆叠的物品放进同一格, 到了堆叠上限另开一格
+##   - 可堆叠的物品放进同一格, 到了堆叠上限另开一格; 装备一件一格, 强化等级 / 耐久记在这一格上(见 ItemStack)
 ##   - 两个格子之间(transfer): 目标空着就挪过去, 同一种可堆叠物品就合并, 否则互换(各自都得能放进对方的格子)
 ##   - 放不下就什么都不改, 返回 false
 ##   - 任何改动都发 changed, 界面和玩家能力跟着刷新
+##   - 物品栏的每一页一开始只开着前几行(items.json 的 inventory.open_rows), 后面的行锁着、放不了东西;
+##     用扩展券开(expand_rows), 开了几行记在存档里
 ## 金币(和 DNF 一样不是物品, 是人物身上的一个数 gold): 捡金币 / 卖东西得钱, 买东西花钱, 有上限(见 ShopDB); 改动发 gold_changed
 ## 买卖(配置在 ShopDB, 都返回一个 Trade 说明成没成): 买要钱够、物品栏放得下这么多, 不然一个都不卖;
 ##   卖只能卖物品栏 / 快捷栏里的(穿在身上的先脱下来), 一整堆一起卖, 定价 0 的商店不收; 卖出去的记进这家商店的回购列表, 能按卖出去时的价钱买回来
-## 存档(SaveDB): to_save 把这里的全部(金币 / 物品栏 / 装备 / 快捷栏 / 回购列表)拼成一段数据, apply_save 套回来。冷却不存
+##   (强化过 / 磨损过的装备卖出去再买回来还是原样: 回购列表记着它的实例数据)
+## 装备的进阶(和 DNF 一样, 规则在 GearDB, 界面是商店窗口的三个页):
+##   - 耐久: 打中一下武器磨、被打中一下防具磨(部位的 wear, 见 wear); 磨到 0 = 磨损, 属性、强化的加成、套装的件数都不算它(stat_totals);
+##     修好要花钱(repair / repair_all)
+##   - 强化: enhance(成了 +1, 失败按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花)
+##   - 分解: disassemble(按稀有度拆成材料; 放不下最多次数就不拆)
+##   - 套装: 穿着同一个套装、没磨损的部件到了几件, 那一档的属性生效(累加)
+## 存档(SaveDB): to_save 把这里的全部(金币 / 物品栏 / 装备 / 快捷栏 / 回购列表 / 开了几行)拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
 ## 想把一件装备穿到部位上, 但人物的等级不够(什么都没变; 界面拿它提示)
 signal equip_refused(def: ItemDef)
 ## 金币变了(捡到 / 买卖): delta = 多了多少(负数是花了)
 signal gold_changed(delta: int)
+## 身上的装备磨了一下(打中 / 被打中, 见 wear): 耐久是要存盘的数据, Game 听它记一笔要存; 开着的提示框里的耐久那一行跟着重写。
+## 只是磨了几下不发 changed(格子里的东西没挪、人物的属性没变)
+signal worn
+## 身上一件装备刚磨到 0(磨损了): 界面拿它飘一句。属性从此不算它了, changed 跟着发(人物重算属性)
+signal gear_worn_out(stack: ItemStack)
 
 ## 买卖的结果(界面拿它写提示)
 enum Trade { OK, NO_GOLD, NO_ROOM, CANNOT_SELL, NO_SUCH_THING }
+## 强化 / 分解的结果
+enum Forge { OK, FAILED, BROKEN, NO_GOLD, NO_MATERIAL, NO_ROOM, CANNOT }
 
-## 物品栏每一页几列 x 几行
+## 物品栏每一页几列 x 几行(几行 = 最多几行; 一开始开着几行在配置里, 见 open_rows)
 const TAB_GRID := Vector2i(6, 4)
 ## 快捷栏有几格
 const QUICK_SIZE := 6
 
 ## 人物等级: 装备等级比它高的装备穿不上。由 Player 设置(升级的时候跟着改)
 var level := 1
+## 物品栏每一页开着几行(每一页一样): 后面的行锁着。一开始是配置里的 open_rows, 扩展券往上加(见 expand_rows)
+var open_rows := 1
 
 ## 指代一个格子: 物品栏(哪一页 / 第几格)、装备槽(哪个部位)、快捷栏(第几格)。
 ## 用 key() 比较; 物品栏的序号从左到右、从上到下数。
@@ -81,7 +99,7 @@ class Ref:
 	func _to_string() -> String:
 		return key()
 
-## 页的 id -> Array[ItemStack](null = 空格)
+## 页的 id -> Array[ItemStack](null = 空格)。每一页都是最多几格(锁着的行也是格子, 只是放不了东西)
 var bag: Dictionary = {}
 ## 部位的 id -> ItemStack
 var equipped: Dictionary = {}
@@ -91,8 +109,8 @@ var quick: Array[ItemStack] = []
 var _cooldowns: Dictionary = {}
 ## 身上有多少金币; 最多 ShopDB.gold_max()
 var gold := 0
-## 卖给商店的东西, 按商店记着能回购: 商店 id -> [{"id": 物品 id, "count": 个数, "total": 卖得了多少金币}], 最后卖的在前。
-## 一家最多留 ShopDB.buyback_max() 条, 超了最早卖的挤掉
+## 卖给商店的东西, 按商店记着能回购: 商店 id -> [{"id": 物品 id, "count": 个数, "total": 卖得了多少金币, "plus" / "durability": 装备自己的数据(不是默认值才有)}],
+## 最后卖的在前。一家最多留 ShopDB.buyback_max() 条, 超了最早卖的挤掉
 var buyback: Dictionary = {}
 
 func _init() -> void:
@@ -101,9 +119,10 @@ func _init() -> void:
 		row.resize(TAB_GRID.x * TAB_GRID.y)
 		bag[t["id"]] = row
 	quick.resize(QUICK_SIZE)
+	open_rows = ItemDB.open_rows()
 
 # ---------------------------------------------------------------- 读写一格
-## 这个格子存在吗(页 / 序号 / 部位都是对的)
+## 这个格子存在吗(页 / 序号 / 部位都是对的)。锁着的行里的格子也存在, 只是放不了东西(见 is_open)
 func is_valid(ref: Ref) -> bool:
 	if ref == null:
 		return false
@@ -114,9 +133,19 @@ func is_valid(ref: Ref) -> bool:
 			return ItemDB.has_slot(ref.slot)
 	return ref.index >= 0 and ref.index < QUICK_SIZE
 
-## 格子里的物品, 空格返回 null。不存在 / 传了 null 的格子也返回 null
-func stack_at(ref: Ref) -> ItemStack:
+## 这个格子开着吗: 物品栏里要不在锁着的行上(见 open_rows); 装备槽 / 快捷栏总是开着。不存在的格子是 false
+func is_open(ref: Ref) -> bool:
 	if not is_valid(ref):
+		return false
+	return ref.container != Ref.BAG or ref.index < _capacity()
+
+## 物品栏每一页现在开着几格
+func _capacity() -> int:
+	return mini(open_rows, TAB_GRID.y) * TAB_GRID.x
+
+## 格子里的物品, 空格 / 锁着的格子返回 null。不存在 / 传了 null 的格子也返回 null
+func stack_at(ref: Ref) -> ItemStack:
+	if not is_open(ref):
 		return null
 	match ref.container:
 		Ref.BAG:
@@ -126,9 +155,9 @@ func stack_at(ref: Ref) -> ItemStack:
 			return equipped.get(ref.slot)
 	return quick[ref.index]
 
-## 这个格子收不收这种物品
+## 这个格子收不收这种物品(锁着的格子什么都不收)
 func accepts(ref: Ref, def: ItemDef) -> bool:
-	if not is_valid(ref) or def == null:
+	if not is_open(ref) or def == null:
 		return false
 	match ref.container:
 		Ref.BAG:
@@ -159,10 +188,10 @@ func _take(ref: Ref, stack: ItemStack, n: int) -> void:
 
 # ---------------------------------------------------------------- 移动
 ## 把 src 里的东西挪到 dst: 目标空着就挪过去(挪 amount 个, 默认全部); 同一种可堆叠物品就合并;
-## 否则互换(各自都得能放进对方的格子)。放不下就什么都不改, 返回 false。
+## 否则互换(各自都得能放进对方的格子)。放不下(目标是锁着的格子也算, 见 accepts)就什么都不改, 返回 false。
 func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 	var s := stack_at(src)
-	if s == null or dst == null or not is_valid(dst) or src.is_same(dst):
+	if s == null or dst == null or src.is_same(dst):
 		return false
 	# 穿戴等级: 装备等级比人物高的穿不上(脱下来不受限), 报一声让界面提示
 	if dst.container == Ref.EQUIP and s.def.type == ItemDef.Type.EQUIPMENT and s.def.slot == dst.slot and s.def.level > level:
@@ -175,7 +204,7 @@ func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 		if not accepts(dst, s.def):
 			return false
 		if amount < s.count:
-			_put(dst, ItemStack.new(s.def, amount))
+			_put(dst, s.split(amount))
 			s.count -= amount
 		else:
 			_put(dst, s)
@@ -195,7 +224,15 @@ func transfer(src: Ref, dst: Ref, amount := -1) -> bool:
 	return true
 
 ## 往物品栏里放 count 个(按类型进对应的那一页): 先并进已有的堆, 再用空格。返回放不下的个数。
+## 放进去的是新的(没强化、满耐久); 地上那一格要原样进物品栏的走 add_stack
 func add(def: ItemDef, count := 1) -> int:
+	var left := _add_quiet(def, count)
+	if left != count:
+		changed.emit()
+	return left
+
+## add 里不发信号的那一半
+func _add_quiet(def: ItemDef, count: int) -> int:
 	var left := count
 	var tab := ItemDB.tab_of(def)
 	while left > 0:
@@ -211,19 +248,53 @@ func add(def: ItemDef, count := 1) -> int:
 			var n := mini(left, def.max_stack - stack.count)
 			stack.count += n
 			left -= n
-	if left != count:
-		changed.emit()
 	return left
 
-## 这一页里能再放进一个 def 的格子: 先找还没堆满的同种物品, 再找空格。没有返回 null
+## 把这一格东西放进物品栏(按类型进对应的那一页), 返回放下了几个(规则同 add: 先并进已有的堆, 再开新格, 一格最多一堆的上限)。
+## 整格放得下(没并过)就是这一格的对象原样挪进去——装备带着自己的强化等级 / 耐久, 调用的人手上那份引用从此就是物品栏里的那一格,
+## 不能再在它上面减个数; 放下了一部分的, 没放下的还在 stack 里(并出去的、分出去的都是新的对象)。放下了就发 changed
+func add_stack(stack: ItemStack) -> int:
+	if stack == null or stack.def == null:
+		return 0
+	var tab := ItemDB.tab_of(stack.def)
+	var start: int = stack.count
+	var left := start
+	for i in _capacity():
+		var s: ItemStack = bag[tab][i]
+		if s != null and stack.def.stacks_with(s.def) and s.count < stack.def.max_stack:
+			var n := mini(left, stack.def.max_stack - s.count)
+			s.count += n
+			left -= n
+			if left <= 0:
+				break
+	while left > 0:
+		var ref := _free_slot(tab)
+		if ref == null:
+			break
+		var n := mini(left, stack.def.max_stack)
+		_put(ref, stack if n == start else stack.split(n))
+		left -= n
+	var taken := start - left
+	if taken > 0:
+		changed.emit()
+	return taken
+
+## 这一页里能再放进一个 def 的格子: 先找还没堆满的同种物品, 再找空格(都只在开着的格子里找)。没有返回 null
 func room_in(tab: String, def: ItemDef) -> Ref:
 	if not bag.has(tab) or def == null:
 		return null
 	var row: Array[ItemStack] = bag[tab]
-	for i in row.size():
+	for i in _capacity():
 		if row[i] != null and def.stacks_with(row[i].def) and row[i].count < def.max_stack:
 			return Ref.bag(tab, i)
-	for i in row.size():
+	return _free_slot(tab)
+
+## 这一页开着的格子里第一个空格; 没有返回 null
+func _free_slot(tab: String) -> Ref:
+	if not bag.has(tab):
+		return null
+	var row: Array[ItemStack] = bag[tab]
+	for i in _capacity():
 		if row[i] == null:
 			return Ref.bag(tab, i)
 	return null
@@ -273,6 +344,20 @@ func count_of(id: String) -> int:
 			n += s.count
 	return n
 
+## 身上的装备和物品栏装备页里的装备, 各在哪一格: 身上的在前(部位的顺序同配置), 物品栏里的按格子的顺序。
+## bag_only = 只要物品栏里的(分解只收物品栏里的东西)。商店的修理 / 强化 / 分解页拿它列货单
+func equipment_refs(bag_only := false) -> Array[Ref]:
+	var out: Array[Ref] = []
+	if not bag_only:
+		for slot in ItemDB.slots():
+			if equipped.has(slot["id"]):
+				out.append(Ref.equip(slot["id"]))
+	var tab := ItemDB.TYPE_IDS[ItemDef.Type.EQUIPMENT]
+	for i in _capacity():
+		if (bag[tab] as Array[ItemStack])[i] != null:
+			out.append(Ref.bag(tab, i))
+	return out
+
 # ---------------------------------------------------------------- 开局礼包
 ## 按开局礼包(配置 items.json 的 starter)发东西: 穿在身上的、放进物品栏的、放进快捷栏的。
 ## 配置写错的地方 ItemDB 读的时候已经报过了, 这里找不到的就跳过
@@ -302,44 +387,41 @@ func apply_starter(kit: Dictionary) -> void:
 	changed.emit()
 
 # ---------------------------------------------------------------- 存档
-## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表。
-## 物品只记道具的 id 和个数(装备没有随机的部分), 空格是 null
+## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
+## 物品格只记道具的 id 和个数, 强化过 / 磨损过的装备再带上自己的数据(ItemStack.to_save), 空格是 null
 func to_save() -> Dictionary:
 	var pages := {}
 	for tab in bag:
 		var stacks: Array = []
 		for s: ItemStack in bag[tab]:
-			stacks.append(null if s == null else {"id": s.def.id, "count": s.count})
+			stacks.append(null if s == null else s.to_save())
 		pages[tab] = stacks
 	var worn := {}
 	for slot in equipped:
-		var s: ItemStack = equipped[slot]
-		worn[slot] = {"id": s.def.id, "count": s.count}
+		worn[slot] = (equipped[slot] as ItemStack).to_save()
 	var bar: Array = []
 	for s in quick:
-		bar.append(null if s == null else {"id": s.def.id, "count": s.count})
-	return {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true)}
+		bar.append(null if s == null else s.to_save())
+	return {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true), "expanded": open_rows}
 
-## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对)。什么都不发:
+## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对, 锁着的格子里没有东西)。什么都不发:
 ## 开局套完了由 Player 统一刷新能力
 func apply_save(data: Dictionary) -> void:
 	gold = int(data.get("gold", 0))
+	open_rows = clampi(int(data.get("expanded", ItemDB.open_rows())), 1, TAB_GRID.y)
 	for tab in bag:
 		var row: Array[ItemStack] = bag[tab]
 		var saved: Array = data.get("bag", {}).get(tab, [])
 		for i in row.size():
-			row[i] = _restored(saved[i]) if i < saved.size() else null
+			row[i] = ItemStack.from_save(saved[i]) if i < saved.size() and saved[i] != null else null
 	equipped.clear()
 	for slot in data.get("equipped", {}):
-		equipped[slot] = _restored(data["equipped"][slot])
+		equipped[slot] = ItemStack.from_save(data["equipped"][slot])
 	var bar: Array = data.get("quick", [])
 	for i in quick.size():
-		quick[i] = _restored(bar[i]) if i < bar.size() else null
+		quick[i] = ItemStack.from_save(bar[i]) if i < bar.size() and bar[i] != null else null
 	buyback = (data.get("buyback", {}) as Dictionary).duplicate(true)
 	_cooldowns.clear()
-
-static func _restored(stack) -> ItemStack:
-	return null if stack == null else ItemStack.new(ItemDB.item(str(stack["id"])), int(stack.get("count", 1)))
 
 # ---------------------------------------------------------------- 金币 / 买卖
 ## 得到 amount 金币(捡到 / 卖东西), 夹到上限里。返回实际加了多少; 没加(0 个 / 已经满了)就什么都不发
@@ -360,10 +442,12 @@ func spend_gold(amount: int) -> bool:
 		gold_changed.emit(-amount)
 	return true
 
-## 物品栏(这种道具所在的那一页)还能再放几个这种道具: 没堆满的同种物品的余量 + 空格 x 堆叠上限
+## 物品栏(这种道具所在的那一页)还能再放几个这种道具: 没堆满的同种物品的余量 + 开着的空格 x 堆叠上限
 func room_for(def: ItemDef) -> int:
 	var n := 0
-	for s: ItemStack in bag[ItemDB.tab_of(def)]:
+	var tab := ItemDB.tab_of(def)
+	for i in _capacity():
+		var s: ItemStack = bag[tab][i]
 		if s == null:
 			n += def.max_stack
 		elif def.stacks_with(s.def):
@@ -371,36 +455,40 @@ func room_for(def: ItemDef) -> int:
 	return n
 
 ## 从商店 shop_id 买第 index 件货 count 个(单价 x count 金币)。钱不够(NO_GOLD)/ 物品栏放不下这么多(NO_ROOM)时什么都不改;
-## 没有这件货 NO_SUCH_THING
+## 没有这件货 NO_SUCH_THING。买到的都是新的(没强化、满耐久)
 func buy(shop_id: String, index: int, count := 1) -> Trade:
 	var shop := ShopDB.shop(shop_id)
 	if shop == null or index < 0 or index >= shop.goods.size() or count <= 0:
 		return Trade.NO_SUCH_THING
-	return _take_in(shop.item(index), count, int(shop.goods[index]["price"]) * count)
-
-## 把商店 shop_id 的回购列表里第 index 条买回来(整条, 按卖出去时的价钱)。钱不够 / 放不下时什么都不改; 没有这一条 NO_SUCH_THING
-func buy_back(shop_id: String, index: int) -> Trade:
-	var entry := _bought_back(shop_id, index)
-	if entry.is_empty():
-		return Trade.NO_SUCH_THING
-	var def := ItemDB.item(str(entry["id"]))
+	var def := shop.item(index)
 	if def == null:
 		return Trade.NO_SUCH_THING
-	# 先把这一条从列表里拿掉再成交: 成交途中(进货、扣钱)界面会跟着信号重画, 那时候列表得已经是成交之后的; 没成交再放回去
-	var list: Array = buyback.get(shop_id, [])
-	list.remove_at(index)
-	var result := _take_in(def, int(entry["count"]), int(entry["total"]))
-	if result != Trade.OK:
-		list.insert(index, entry)
-	return result
-
-## 买东西的共同部分: 钱够、物品栏放得下才成交(扣钱、进货)
-func _take_in(def: ItemDef, count: int, total: int) -> Trade:
+	var total := int(shop.goods[index]["price"]) * count
 	if gold < total:
 		return Trade.NO_GOLD
 	if room_for(def) < count:
 		return Trade.NO_ROOM
-	add(def, count)
+	_add_quiet(def, count)
+	spend_gold(total)
+	changed.emit()
+	return Trade.OK
+
+## 把商店 shop_id 的回购列表里第 index 条买回来(整条, 按卖出去时的价钱, 还是卖出去时的那一件)。钱不够 / 放不下时什么都不改; 没有这一条 NO_SUCH_THING
+func buy_back(shop_id: String, index: int) -> Trade:
+	var entry := _bought_back(shop_id, index)
+	if entry.is_empty():
+		return Trade.NO_SUCH_THING
+	var stack := ItemStack.from_save(entry)
+	if stack.def == null:
+		return Trade.NO_SUCH_THING
+	# 先把这一条从列表里拿掉再成交: 成交途中(进货、扣钱)界面会跟着信号重画, 那时候列表得已经是成交之后的; 没成交再放回去
+	var list: Array = buyback.get(shop_id, [])
+	list.remove_at(index)
+	var total := int(entry["total"])
+	if gold < total or room_for(stack.def) < stack.count:
+		list.insert(index, entry)
+		return Trade.NO_GOLD if gold < total else Trade.NO_ROOM
+	add_stack(stack)
 	spend_gold(total)
 	return Trade.OK
 
@@ -421,7 +509,8 @@ func sell(shop_id: String, ref: Ref) -> Trade:
 	if total <= 0:
 		return Trade.CANNOT_SELL
 	# 先记进回购列表再成交(理由同 buy_back): 东西离开格子、金币到账的时候界面跟着信号重画, 列表得已经记上这一条
-	var entry := {"id": stack.def.id, "count": stack.count, "total": total}
+	var entry := stack.to_save()
+	entry["total"] = total
 	var list: Array = buyback.get(shop_id, [])
 	list.push_front(entry)
 	while list.size() > ShopDB.buyback_max():
@@ -431,7 +520,7 @@ func sell(shop_id: String, ref: Ref) -> Trade:
 	add_gold(total)
 	return Trade.OK
 
-## 商店 shop_id 的回购列表(最后卖的在前): [{"id", "count", "total"}]。没卖过是空的
+## 商店 shop_id 的回购列表(最后卖的在前): [{"id", "count", "total", "plus"?, "durability"?}]。没卖过是空的
 func buyback_of(shop_id: String) -> Array:
 	return buyback.get(shop_id, [])
 
@@ -448,39 +537,77 @@ func _now() -> float:
 	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
 
 # ---------------------------------------------------------------- 合计 / 整理
-## 身上装备的属性合计: 键 -> 数值(没有加成的键不在里面)
+## 身上装备的属性合计: 键 -> 数值(没有加成的键不在里面)。装备自己的 + 强化的加成 + 生效的套装效果;
+## 磨损了(耐久 0)的装备三样都不算
 func stat_totals() -> Dictionary:
 	var totals := {}
+	var counts := set_counts()
+	for id in counts:
+		var set := ItemDB.item_set(id)
+		if set != null:
+			for bonus in set.active(int(counts[id])):
+				_add_stats(totals, bonus["stats"])
 	for s: ItemStack in equipped.values():
-		for k in s.def.stats:
-			totals[k] = totals.get(k, 0.0) + float(s.def.stats[k])
+		if s.is_broken():
+			continue
+		_add_stats(totals, s.def.stats)
+		_add_stats(totals, s.enhance_stats())
 	return totals
 
-## 整理这一页: 同种物品的堆并到一起, 然后按稀有度从高到低、再按名字, 从左上角排下去
+## 身上穿着的、没磨损的各个套装各有几件: 套装 id -> 件数
+func set_counts() -> Dictionary:
+	var counts := {}
+	for s: ItemStack in equipped.values():
+		if s.def.set_id != "" and not s.is_broken():
+			counts[s.def.set_id] = int(counts.get(s.def.set_id, 0)) + 1
+	return counts
+
+static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
+	for key in add:
+		totals[key] = float(totals.get(key, 0.0)) + float(add[key])
+
+## 整理这一页: 可堆叠的同种物品并到一起, 然后按稀有度从高到低、再按名字, 从左上角排下去。
+## 装备一件一格, 整件地挪(强化等级 / 耐久跟着这一格走); 同一种里强化高的排在前面
 func sort_tab(tab: String) -> void:
 	if not bag.has(tab):
 		return
 	var row: Array[ItemStack] = bag[tab]
+	var whole: Array[ItemStack] = []
 	var totals := {}
-	for s in row:
-		if s != null:
+	for i in _capacity():
+		var s := row[i]
+		if s == null:
+			continue
+		if s.def.max_stack > 1:
 			totals[s.def.id] = int(totals.get(s.def.id, 0)) + s.count
+		else:
+			whole.append(s)
 	var defs: Array[ItemDef] = []
 	for id in totals:
 		defs.append(ItemDB.item(id))
 	defs.sort_custom(_sort_order)
-	var i := 0
+	whole.sort_custom(_sort_stacks)
+	var out: Array[ItemStack] = []
 	for def in defs:
 		var left: int = totals[def.id]
 		while left > 0:
 			var n := mini(left, def.max_stack)
-			row[i] = ItemStack.new(def, n)
-			i += 1
+			out.append(ItemStack.new(def, n))
 			left -= n
-	while i < row.size():
-		row[i] = null
-		i += 1
+	out.append_array(whole)
+	for i in row.size():
+		row[i] = out[i] if i < out.size() else null
 	changed.emit()
+
+## 整件挪的那几格谁先谁后: 先按道具(_sort_order), 同一种里强化高的在前、耐久多的在前
+static func _sort_stacks(a: ItemStack, b: ItemStack) -> bool:
+	if _sort_order(a.def, b.def):
+		return true
+	if _sort_order(b.def, a.def):
+		return false
+	if a.plus != b.plus:
+		return a.plus > b.plus
+	return a.durability > b.durability
 
 static func _sort_order(a: ItemDef, b: ItemDef) -> bool:
 	var ra := ItemDB.rarity_rank(a.rarity)
@@ -493,3 +620,153 @@ static func _sort_order(a: ItemDef, b: ItemDef) -> bool:
 	if name_a != name_b:
 		return name_a < name_b
 	return a.id < b.id
+
+# ---------------------------------------------------------------- 耐久
+## 人物打中了一下(kind = "attack")/ 被打中了一下("hit"): 身上会这样磨的装备(部位的 wear, 见 ItemDB)各磨掉 GearDB.wear_amount(kind)。
+## 已经磨损的不再磨。磨了发 worn; 刚磨到 0 的发 gear_worn_out, 最后再发一次 changed(它的属性从此不算了)
+func wear(kind: String) -> void:
+	var amount := GearDB.wear_amount(kind)
+	if amount <= 0.0:
+		return
+	var touched := false
+	var broke := false
+	for s: ItemStack in equipped.values():
+		if s.def.wear != kind or not s.wears() or s.is_broken():
+			continue
+		# 对齐到千分之一: 24 - 5 x 0.2 这种会算出 23.000000000000004, 显示 / 算修理费的时候当成 24
+		s.durability = maxf(0.0, snappedf(s.durability - amount, 0.001))
+		touched = true
+		if s.is_broken():
+			gear_worn_out.emit(s)
+			broke = true
+	if touched:
+		worn.emit()
+	if broke:
+		changed.emit()
+
+## 把这一件修到满耐久要多少金币(掉了几点 x 单价, 见 GearDB.repair_cost); 不磨损 / 没磨损是 0
+func repair_cost(stack: ItemStack) -> int:
+	return GearDB.repair_cost(stack.def, stack.durability_lost()) if stack != null else 0
+
+## 身上和物品栏里磨损的装备一共要多少修理费
+func repair_costs() -> int:
+	var total := 0
+	for ref in equipment_refs():
+		total += repair_cost(stack_at(ref))
+	return total
+
+## 把 ref 那一格的装备修到满耐久, 花修理费。没磨损 / 钱不够就什么都不改, 返回 false
+func repair(ref: Ref) -> bool:
+	var s := stack_at(ref)
+	var cost := repair_cost(s)
+	if s == null or cost <= 0 or gold < cost:
+		return false
+	s.durability = float(s.def.durability)
+	spend_gold(cost)
+	changed.emit()
+	return true
+
+## 把身上和物品栏里磨损的装备都修好(商店的 Repair all)。没有要修的 / 钱不够全都修就什么都不改, 返回 0; 要不然返回花了多少
+func repair_all() -> int:
+	var total := repair_costs()
+	if total <= 0 or gold < total:
+		return 0
+	var worn: Array[ItemStack] = []
+	for ref in equipment_refs():
+		var s := stack_at(ref)
+		if repair_cost(s) > 0:
+			worn.append(s)
+	for s in worn:
+		s.durability = float(s.def.durability)
+	spend_gold(total)
+	changed.emit()
+	return total
+
+# ---------------------------------------------------------------- 强化 / 分解
+## 把 ref 那一格的装备强化一级(规则见 GearDB): 花费(金币 + 材料)成了失败了都要花。花不起(NO_GOLD / NO_MATERIAL)、
+## 不是装备 / 这个部位不能强化 / 已经到顶了(CANNOT)什么都不改。rng 不传就用全局的随机数。
+## 返回 {"result": Forge, "plus": 现在强化到几(碎了是 -1), "chance": 这一下的成功率(0 ~ 100)}
+func enhance(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
+	var s := stack_at(ref)
+	if s == null or s.def.type != ItemDef.Type.EQUIPMENT:
+		return {"result": Forge.CANNOT, "plus": -1, "chance": 0.0}
+	var step := GearDB.enhance_step(s.def.slot, s.plus)
+	if not GearDB.can_enhance(s.def) or step.is_empty():
+		return {"result": Forge.CANNOT, "plus": s.plus, "chance": 0.0}
+	var chance := GearDB.enhance_chance(s.def.slot, s.plus, s.def.rarity)
+	var cost := GearDB.enhance_cost(s.def, s.plus)
+	if gold < int(cost["gold"]):
+		return {"result": Forge.NO_GOLD, "plus": s.plus, "chance": chance}
+	if not _has_materials(cost["materials"]):
+		return {"result": Forge.NO_MATERIAL, "plus": s.plus, "chance": chance}
+	_pay(cost)
+	var roll := rng.randf() * 100.0 if rng != null else randf() * 100.0
+	if roll < chance:
+		s.plus += 1
+		changed.emit()
+		return {"result": Forge.OK, "plus": s.plus, "chance": chance}
+	var after := -1
+	if int(step["fail"]) == GearDB.Fail.BREAK:
+		_put(ref, null)   # 损坏了: 装备没了
+	else:
+		if int(step["fail"]) == GearDB.Fail.RESET:
+			s.plus = 0
+		elif int(step["fail"]) == GearDB.Fail.DROP:
+			s.plus = maxi(0, s.plus - int(step["by"]))
+		after = s.plus
+	changed.emit()
+	return {"result": Forge.BROKEN if after < 0 else Forge.FAILED, "plus": after, "chance": chance}
+
+## 把 ref 那一格物品栏里的装备拆成材料(按稀有度的产物表, 见 GearDB): 只收物品栏装备页里的(身上的先脱下来)、配了产物表的,
+## 别的什么都不改(CANNOT)。物品栏放不下每一种产物"最多个数"时不拆(NO_ROOM)。返回 {"result": Forge, "got": {材料 id: 个数}}
+func disassemble(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
+	var s := stack_at(ref)
+	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or ref.container != Ref.BAG or not GearDB.can_disassemble(s.def):
+		return {"result": Forge.CANNOT, "got": {}}
+	for o in GearDB.disassemble_outputs(s.def):
+		if room_for(ItemDB.item(str(o["id"]))) < int(o["max"]):
+			return {"result": Forge.NO_ROOM, "got": {}}
+	var got := GearDB.disassemble_roll(s.def, rng)
+	_put(ref, null)
+	for id in got:
+		_add_quiet(ItemDB.item(str(id)), int(got[id]))
+	changed.emit()
+	return {"result": Forge.OK, "got": got}
+
+## 一份强化的花费(金币 + 材料, 见 GearDB.enhance_cost)现在付不付得起
+func can_afford(cost: Dictionary) -> bool:
+	return gold >= int(cost["gold"]) and _has_materials(cost["materials"])
+
+## 要的材料物品栏里够不够(材料只能在物品栏里)
+func _has_materials(materials: Dictionary) -> bool:
+	for id in materials:
+		if count_of(str(id)) < int(materials[id]):
+			return false
+	return true
+
+## 付强化的花费: 扣金币(发 gold_changed)、从物品栏里拿走材料。调用的人先查过够不够
+func _pay(cost: Dictionary) -> void:
+	var tab := ItemDB.TYPE_IDS[ItemDef.Type.MATERIAL]
+	var materials: Dictionary = cost["materials"]
+	for i in _capacity():
+		var s: ItemStack = bag[tab][i]
+		if s == null or not materials.has(s.def.id) or int(materials[s.def.id]) <= 0:
+			continue
+		var n := mini(s.count, int(materials[s.def.id]))
+		materials[s.def.id] = int(materials[s.def.id]) - n
+		_take(Ref.bag(tab, i), s, n)
+	spend_gold(int(cost["gold"]))
+
+# ---------------------------------------------------------------- 物品栏扩充
+## 物品栏还有锁着的行吗(扩展券还用得上)
+func can_expand() -> bool:
+	return open_rows < TAB_GRID.y
+
+## 每一页多开 n 行(扩展券的效果)。都开满了什么都不改, 返回 false
+func expand_rows(n: int) -> bool:
+	var rows := clampi(open_rows + maxi(n, 0), 1, TAB_GRID.y)
+	if rows == open_rows:
+		return false
+	open_rows = rows
+	changed.emit()
+	return true

@@ -551,13 +551,15 @@ func _load_progress() -> void:
 	player.skills.changed.connect(_touch_save)
 	player.inventory.changed.connect(_touch_save)
 	player.inventory.gold_changed.connect(_touch_save)
+	# 身上的装备磨了一下: 耐久存在存档里, 也记一笔
+	player.inventory.worn.connect(_touch_save)
 	player.leveled_up.connect(_on_leveled_up)
 	# 只对一下"现在哪些开着"的快照, 返回的丢掉: 读档进来的人早就开着的那些不算"刚开的", 不报
 	_rescan_unlocks()
 	if data.is_empty():
 		save_game()
 
-## 人物的等级 / 经验 / 技能 / 物品栏 / 金币改了: 这一帧的末尾写一次盘。
+## 人物的等级 / 经验 / 技能 / 物品栏 / 金币改了、身上装备的耐久磨了: 这一帧的末尾写一次盘。
 ## 一步里发好几个信号的(买东西: 进货 + 扣钱)只写一次; 写盘在 _process 里, 看到的总是改完之后的样子。
 ## 接的信号有的带参数(得了多少经验 / 金币)、有的不带, 所以这里收一个可有可无的
 func _touch_save(_amount := 0) -> void:

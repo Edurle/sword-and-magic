@@ -10,7 +10,9 @@ extends RefCounted
 ##   sell_ratio  卖给商店得多少钱 = 道具的定价(items.json 的 price) x 它。0.25 = 定价的四分之一
 ##   buyback_max 一家商店最多记着几条卖出去的东西(回购用): 超了最旧的挤掉
 ##   shops       商店, 每家:
-##       {"id": "general_store", "name": "General Store", "goods": [{"id": "potion_hp_small"}, {"id": "iron_sword", "price": 100}]}
+##       {"id": "general_store", "name": "General Store", "services": ["repair"], "goods": [{"id": "potion_hp_small"}, {"id": "iron_sword", "price": 100}]}
+##     services 可选: 这家商店除了买卖还办的事(界面 ShopUI 多出来的页), 可以写 repair(修理)/ enhance(强化)/ disassemble(分解),
+##               规则在 GearDB; 不写 = 只买卖
 ##     goods 里一件货: id 是道具的 id(items.json); price 可选, 这家商店卖它的价钱, 不写 = 道具自己的定价。
 ##     货里只存道具的 id(要用的时候再问 ItemDB, 见 Shop.item): 道具表重新读过以后这里不会指着旧的对象
 ##   哪个 NPC 开哪家商店写在城镇的配置里(摆设的 shop: {"kind": "npc", ..., "shop": 商店的 id}, 见 TownDB)
@@ -26,6 +28,12 @@ class Shop:
 	var display_name := ""
 	## 卖的东西, 按配置里的顺序: [{"id": 道具的 id, "price": 这家商店卖它的价钱}]
 	var goods: Array[Dictionary] = []
+	## 除了买卖还办的事(GearDB.SERVICES 里的几个: repair / enhance / disassemble), 按配置里的顺序
+	var services: Array[String] = []
+
+	## 这家商店办不办某种服务(GearDB.SERVICES 里的一个)
+	func offers(service: String) -> bool:
+		return services.has(service)
 
 	## 第 index 件货是什么道具(问 ItemDB); 越界返回 null
 	func item(index: int) -> ItemDef:
@@ -147,13 +155,26 @@ static func _parse_shop(raw: Dictionary) -> void:
 	if _shops.has(id):
 		_fail("%s: id 重复了" % where)
 		return
-	_check_keys(raw, ["id", "name", "goods"], where)
+	_check_keys(raw, ["id", "name", "goods", "services"], where)
 	var shop := Shop.new()
 	shop.id = id
 	shop.display_name = str(raw.get("name", id))
 	if shop.display_name == "":
 		_fail("%s: name 不能是空的" % where)
 		shop.display_name = id
+	# 别的服务: 不认识的 / 写了两遍的不要(报出来)
+	var services = raw.get("services", [])
+	if not (services is Array):
+		_fail("%s 的 services 不是一个数组" % where)
+		services = []
+	for s in services:
+		var service := str(s)
+		if not GearDB.SERVICES.has(service):
+			_fail("%s 的 services 只能是 %s 里的: '%s'" % [where, str(GearDB.SERVICES), service])
+		elif shop.services.has(service):
+			_fail("%s 的 services 里 '%s' 写了两遍" % [where, service])
+		else:
+			shop.services.append(service)
 	var goods = raw.get("goods", [])
 	if not (goods is Array):
 		_fail("%s 的 goods 不是一个数组" % where)

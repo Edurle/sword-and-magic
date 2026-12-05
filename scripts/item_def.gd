@@ -20,7 +20,13 @@ var monster_drop := true
 var icon := ""
 ## 装备的属性加成: 键见 ItemDB.STAT_INFO
 var stats: Dictionary = {}
-## 消耗品的效果: {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比}
+## 所属的套装(ItemDB.sets() 里的 id); 不属于任何套装时为空
+var set_id := ""
+## 最多多少耐久; 0 = 不会磨损(称号这种)。来自部位表的默认值, 道具可以自己写(见 ItemDB)
+var durability := 0
+## 什么时候磨损: "attack"(打中一下) / "hit"(被打中一下); "" = 不磨。来自部位表(见 ItemDB.slots), 磨多少在 GearDB
+var wear := ""
+## 消耗品的效果: {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"expand": 物品栏多开几行}
 var effect: Dictionary = {}
 ## 用过之后多久才能再用(秒)
 var cooldown := 0.0

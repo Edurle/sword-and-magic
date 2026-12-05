@@ -380,6 +380,38 @@ def scrap(c):
         c.circle(p, 1.3, DARK_IRON, outline=False)  # 铆钉
 
 
+def ticket(paper, band, ink):
+    def draw(c):
+        # 扩充券: 一张横着的票, 左边一道色带、中间一条虚线的撕口, 右边一个背包
+        c.poly(rrect(3, 12, 37, 30, 2.5), paper)
+        c.poly([(5.6, 14.2), (12.5, 14.2), (12.5, 27.8), (5.6, 27.8)], band, outline=False)
+        for y in (15.0, 19.0, 23.0):                       # 撕口
+            c.line((15.5, y), (15.5, y + 2.0), 0.9, OUT, outline=False)
+        c.path([(26 + 3.6 * math.cos(math.radians(a)), 16.5 + 3.6 * math.sin(math.radians(a))) for a in range(180, 361, 20)], 1.6, ink)  # 背包的提手
+        c.poly(rrect(20, 16, 32, 27, 2.5), ink)
+        c.line((20, 21), (32, 21), 0.9, paper, outline=False)  # 口袋
+    return draw
+
+
+def shard(stone, facet, shade):
+    def draw(c):
+        # 元素碎片: 一块斜着立着的碎晶, 三个面
+        c.poly([(9, 31), (14, 9), (27, 5), (33, 24), (22, 35)], stone)
+        c.poly([(14, 9), (27, 5), (24, 20)], facet, outline=False)              # 亮的那个面
+        c.poly([(24, 20), (33, 24), (22, 35)], shade, outline=False)            # 背光的那面
+        c.path([(12.5, 28), (16, 12.5)], 1.0, (235, 250, 255, 220), outline=False)  # 高光
+    return draw
+
+
+def essence(core, glow):
+    def draw(c):
+        # 灵魂精华: 一团往上飘的火苗(尖朝上), 外面一圈光晕
+        c.ellipse((20, 23), 10.0, 11.0, glow)
+        c.poly([(20, 4), (26, 12), (28.5, 21), (26.5, 30), (20, 35), (13.5, 30), (11.5, 21), (14, 12)], core)
+        c.poly([(20, 12), (24, 20), (23, 29), (20, 32), (17, 28), (16.5, 20)], (242, 228, 255, 255), outline=False)  # 心
+    return draw
+
+
 # ---------------------------------------------------------------- 输出
 # 图标名 -> 画法(和 data/items.json 里的物品 id 一致)
 ICONS = {
@@ -450,10 +482,13 @@ ICONS = {
     # 消耗品
     "potion_hp_small": potion((232, 62, 62, 255)),
     "potion_hp_large": potion((198, 36, 48, 255), big=True),
+    "bag_ticket": ticket((236, 228, 200, 255), (212, 62, 62, 255), (62, 92, 150, 255)),
     # 材料
     "slime_jelly": jelly,
     "ogre_tusk": tusk,
     "iron_scrap": scrap,
+    "element_shard": shard((150, 196, 74, 255), (214, 244, 150, 255), (92, 140, 44, 255)),
+    "soul_essence": essence((150, 96, 230, 255), (150, 96, 230, 60)),
 }
 
 

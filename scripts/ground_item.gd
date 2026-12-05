@@ -79,6 +79,11 @@ func take(n: int) -> void:
 		queue_free()
 	queue_redraw()
 
+## 整个被捡起来了, 而且是这一格的对象原样进了物品栏(见 Inventory.add_stack): 这里不能再碰它(物品栏里的是同一个对象), 只把自己从地上收走
+func remove() -> void:
+	stack = null
+	queue_free()
+
 # ---------------------------------------------------------------- 每帧
 func _rest() -> void:
 	if _beam() or highlighted:
@@ -108,10 +113,10 @@ func _draw() -> void:
 		var text := str(stack.count)
 		draw_string_outline(font, Vector2(-ICON * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, ICON + 2.0, 13, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(-ICON * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, ICON + 2.0, 13, UiKit.TEXT)
-	# 名字(稀有度的颜色): 落地之后才写 —— 刚弹出来的时候几件东西还挨在一起, 写了会叠
+	# 名字(稀有度的颜色; 强化过的前面带等级): 落地之后才写 —— 刚弹出来的时候几件东西还挨在一起, 写了会叠
 	if settled:
 		var label_y := top - 5.0 if label_above else 16.0
-		var name := I18n.t(def.display_name)
+		var name := stack.prefix() + I18n.t(def.display_name)
 		draw_string_outline(font, Vector2(-90.0, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, 4, Color(0, 0, 0, 0.85))
 		draw_string(font, Vector2(-90.0, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, tint)
 		if highlighted:

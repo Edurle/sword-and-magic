@@ -118,7 +118,8 @@ static func draw_key_badge(canvas: CanvasItem, r: Rect2, key: String) -> void:
 	canvas.draw_rect(r, KEY, false, 1.0)
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)
 
-## 一把小锁(9 x 10 像素): 世界地图上没解锁的难度 / 区域 / 地牢上画的。at = 锁底边的正中(canvas 的局部坐标)
-static func draw_lock(canvas: CanvasItem, at: Vector2, color: Color) -> void:
-	canvas.draw_rect(Rect2(at.x - 4.5, at.y - 7.0, 9.0, 7.0), color)
-	canvas.draw_arc(at + Vector2(0.0, -7.0), 3.0, PI, TAU, 12, color, 1.5, true)
+## 一把小锁(9 x 10 像素的 k 倍): 世界地图上没解锁的难度 / 区域 / 地牢上画的, 物品栏里锁着的格子中间也画它。
+## at = 锁底边的正中(canvas 的局部坐标), k = 放大几倍
+static func draw_lock(canvas: CanvasItem, at: Vector2, color: Color, k := 1.0) -> void:
+	canvas.draw_rect(Rect2(at.x - 4.5 * k, at.y - 7.0 * k, 9.0 * k, 7.0 * k), color)
+	canvas.draw_arc(at + Vector2(0.0, -7.0 * k), 3.0 * k, PI, TAU, 12, color, 1.5 * k, true)

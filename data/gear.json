@@ -1,0 +1,49 @@
+{
+	"wear": { "attack": 0.2, "hit": 0.5 },
+	"repair": { "base": 2, "per_level": 1, "rarity": { "common": 1.0, "uncommon": 1.2, "rare": 1.5, "unique": 2.0, "epic": 3.0, "legendary": 5.0 } },
+	"enhance": {
+		"levels": {
+			"default": [
+				{ "chance": 100 }, { "chance": 100 }, { "chance": 100 },
+				{ "chance": 95, "fail": "drop" }, { "chance": 90, "fail": "drop" }, { "chance": 80, "fail": "drop" }, { "chance": 70, "fail": "drop" },
+				{ "chance": 60, "fail": "drop" }, { "chance": 50, "fail": "drop" }, { "chance": 45, "fail": "drop" },
+				{ "chance": 35, "fail": "break" }
+			],
+			"weapon": [
+				{ "chance": 100 }, { "chance": 100 }, { "chance": 100 },
+				{ "chance": 95, "fail": "drop" }, { "chance": 90, "fail": "drop" }, { "chance": 80, "fail": "drop" }, { "chance": 70, "fail": "drop" },
+				{ "chance": 60, "fail": "drop" }, { "chance": 50, "fail": "drop" }, { "chance": 45, "fail": "drop" },
+				{ "chance": 35, "fail": "drop", "by": 3 },
+				{ "chance": 30, "fail": "drop", "by": 3 },
+				{ "chance": 25, "fail": "break" }
+			]
+		},
+		"stats": {
+			"weapon": { "per_level": { "atk": 3, "matk": 3 }, "ramp": 0.1 },
+			"top": { "per_level": { "def": 6 } },
+			"bottom": { "per_level": { "def": 6 } },
+			"shoulder": { "per_level": { "def": 6 } },
+			"belt": { "per_level": { "def": 6 } },
+			"shoes": { "per_level": { "def": 6 } },
+			"necklace": { "per_level": { "mdef": 4 } },
+			"bracelet": { "per_level": { "mdef": 4 } },
+			"ring": { "per_level": { "mdef": 4 } },
+			"support": { "per_level": { "str": 1, "int": 1, "vit": 1, "spi": 1 } },
+			"magic_stone": { "per_level": { "str": 1, "int": 1, "vit": 1, "spi": 1 } },
+			"earring": { "per_level": { "atk": 2, "matk": 2 } }
+		},
+		"cost": {
+			"gold": { "base": 50, "per_level": 20, "per_plus": 0.2 },
+			"materials": [ { "id": "iron_scrap", "base": 1, "per_plus": 0.1, "from": 4 } ],
+			"rarity": { "common": 1.0, "uncommon": 1.2, "rare": 1.5, "unique": 2.0, "epic": 3.0, "legendary": 5.0 }
+		}
+	},
+	"disassemble": {
+		"common": [ { "id": "iron_scrap", "count": [2, 6], "per_level": 1 } ],
+		"uncommon": [ { "id": "iron_scrap", "count": [4, 10], "per_level": 1 }, { "id": "element_shard", "count": [1, 2] } ],
+		"rare": [ { "id": "element_shard", "count": [2, 5], "per_level": 1 } ],
+		"unique": [ { "id": "element_shard", "count": [4, 8], "per_level": 1 }, { "id": "soul_essence", "count": [1, 1] } ],
+		"epic": [ { "id": "element_shard", "count": [8, 15], "per_level": 1 }, { "id": "soul_essence", "count": [1, 2] } ],
+		"legendary": [ { "id": "element_shard", "count": [15, 25], "per_level": 1 }, { "id": "soul_essence", "count": [2, 4] } ]
+	}
+}

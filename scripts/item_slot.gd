@@ -39,6 +39,12 @@ var cooldown := 0.0:
 			queue_redraw()
 ## 冷却一共多久(秒), 决定暗色盖住多大一块
 var cooldown_total := 1.0
+## 锁着的格子(物品栏还没扩充到的行, 见 Inventory.open_rows): 画得暗一截、中间一把锁, 什么都不收
+var locked := false:
+	set(value):
+		if value != locked:
+			locked = value
+			queue_redraw()
 
 var _over := false
 var _bg := StyleBoxFlat.new()
@@ -76,6 +82,13 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
+	if locked:
+		_bg.bg_color = Color(0.045, 0.05, 0.085, 0.92)
+		draw_style_box(_bg, rect)
+		UiKit.draw_lock(self, Vector2(size.x * 0.5, size.y * 0.5 + 12.0), Color(0.62, 0.66, 0.76, 0.6), 2.4)
+		if _over:
+			draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.25), false, 1.5)
+		return
 	draw_style_box(_bg, rect)
 	var has := stack != null and stack.def != null
 	if has:
@@ -89,11 +102,17 @@ func _draw() -> void:
 		if tex != null:
 			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
 			var icon_size := tex.get_size() * k
-			draw_texture_rect(tex, Rect2((Vector2(size) - icon_size) * 0.5, icon_size), false, Color(1.0, 1.0, 1.0, 0.3 if held else 1.0))
+			# 磨损了(耐久 0)的装备图标泛红
+			var color := Color(1.0, 0.6, 0.6) if stack.is_broken() else Color.WHITE
+			draw_texture_rect(tex, Rect2((Vector2(size) - icon_size) * 0.5, icon_size), false, Color(color, 0.3 if held else 1.0))
 		if stack.count > 1:
 			var text := str(stack.count)
 			draw_string_outline(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, 4, Color(0, 0, 0, 0.9))
 			draw_string(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, UiKit.TEXT)
+		if stack.plus > 0:
+			# 强化等级(和 DNF 一样写在图标的角上)
+			draw_string_outline(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, 4, Color(0, 0, 0, 0.9))
+			draw_string(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, UiKit.KEY)
 	elif caption != "":
 		_draw_caption(font)
 	if key_label != "":
@@ -108,6 +127,10 @@ func _draw() -> void:
 		draw_string(font, Vector2(0.0, size.y * 0.5 + 7.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color.WHITE)
 	if _over:
 		draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.55), false, 1.5)
+
+## 右上角的强化等级("+3"); 没强化是空串(测试 / 截图用)
+func plus_text() -> String:
+	return "+%d" % stack.plus if stack != null and stack.plus > 0 else ""
 
 ## 空格里的灰字(按当前语言翻译)。一格放不下的(比如 "Magic Stone")在最后一个空格处拆成两行
 func _draw_caption(font: Font) -> void:

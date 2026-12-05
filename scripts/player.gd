@@ -12,6 +12,8 @@ extends Entity
 ## 自然回复(和 DNF 一样): HP / MP 每秒回一点(按等级的基础值 x 体力 / 精神 x 回复量的加成, 见 _refresh_stats),
 ## 死了不回、回到上限为止(见 _tick_regen); 升级 / 通关 / 复活 / 读档的时候回满(见 restore)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
+## 身上装备的耐久(和 DNF 一样): 打中一下武器磨、被打中一下防具磨, 磨到 0 属性失效(见 Inventory.wear / GearDB);
+## 修理 / 强化 / 分解在商店里(ShopUI), 规则在 Inventory 和 GearDB。
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
 ## 地上的金币走过去自动捡(不用按键, 见 _collect_gold), 发 gold_picked(这一趟的结算记金币)。
 ## 脚边没有可捡的东西时按 X 是和旁边的店员说话(talk_requested, 开商店由 Game 决定)。
@@ -593,8 +595,14 @@ func _tick_special(delta: float) -> void:
 	if _special_decay_per_second > 0.0 and _now() - _special_gained_at >= _special_decay_after:
 		special = maxf(special - _special_decay_per_second * delta, 0.0)
 
-## 命中结算完(BattleSpace 发的): 打中一下涨 hit, 这一下把怪打死再涨 kill; 被打中一下涨 hurt
+## 命中结算完(BattleSpace 发的): 打中一下涨 hit, 这一下把怪打死再涨 kill; 被打中一下涨 hurt。
+## 也是装备磨损的时候(和 DNF 一样): 自己打中一下(召唤物打中的不算)武器磨, 自己被打中一下防具磨(见 Inventory.wear);
+## 没有特殊能力条的人物照样磨
 func _on_hit_landed(attacker: Entity, target: Entity, _hitbox: Hitbox, _damage: int) -> void:
+	if attacker == self:
+		inventory.wear("attack")
+	elif target == self:
+		inventory.wear("hit")
 	if not has_special():
 		return
 	if attacker == self:
@@ -918,7 +926,8 @@ func reset(pos: Vector2) -> void:
 
 # ---------------------------------------------------------------- 消耗品
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。
-## 要有效果(HP 满了喝药不算)、不在冷却中、人活着且能操作(切换房间的时候不行); 不满足就什么都不改, 返回 false。
+## 要有效果(HP 满了喝药不算; 物品栏的行都开满了再用扩展券也不算)、不在冷却中、人活着且能操作(切换房间的时候不行);
+## 不满足就什么都不改, 返回 false。effect 里的 expand 是物品栏每一页多开几行(见 Inventory.expand_rows)
 func use_consumable(ref: Inventory.Ref) -> bool:
 	if is_dead() or input_locked:
 		return false
@@ -929,7 +938,8 @@ func use_consumable(ref: Inventory.Ref) -> bool:
 	if inventory.cooldown_left(def.id) > 0.0:
 		return false
 	var restored := _apply_effect(def.effect)
-	if restored <= 0:
+	var expanded := inventory.expand_rows(int(def.effect["expand"])) if def.effect.has("expand") else false
+	if restored <= 0 and not expanded:
 		return false
 	inventory.consume(ref)
 	if def.cooldown > 0.0:
@@ -982,11 +992,16 @@ func try_pick_up() -> bool:
 		return false
 	var def := item.stack.def
 	var count: int = item.stack.count
-	var left := inventory.add(def, count)
-	var taken := count - left
+	# 原样进物品栏: 装备带着自己的强化等级 / 耐久(见 Inventory.add_stack)。全部放下了 = 这一格的对象可能就是物品栏里那一格(不能再在它上面减个数),
+	# 只把地上的节点收走; 放下了一部分的才从这一堆里拿
+	var taken := inventory.add_stack(item.stack)
+	var left := count - taken
 	item_picked.emit(def, taken, left)
 	if taken > 0:
-		item.take(taken)
+		if left > 0:
+			item.take(taken)
+		else:
+			item.remove()
 		if item.dropped:
 			loot_picked.emit(def, taken)
 	return taken > 0

@@ -13,6 +13,11 @@ extends CanvasLayer
 ##   整理 Sort        把这一页排好
 ##   拖 EQUIPMENT 标题  把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 物品栏那一列最下面一行靠右是身上带着的金币(和 DNF 一样金币不是物品, 写在物品栏窗口里)。
+## 物品栏的行(和 DNF 一样一开始没全开): 没扩充到的行画得暗一截、中间一把锁(ItemSlot.locked, 开了几行在 Inventory.open_rows),
+## 鼠标停在锁着的格子上提示框只写一句怎么开; 锁着的格子不接鼠标。
+## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
+## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set)。别的界面借提示框时可以带上自己的一块( extra: 商店里
+## 写修理的价钱 / 强化的成功率, 见 show_item_tooltip), 外面那一块变了把它再调一遍就是重写。
 ## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip): 跟着鼠标走、不去压窗口带的最下面的操作提示和底部那一排(UiKit.place_tooltip)。
 ## 窗口开着游戏不停: 键盘照常操作人物。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label / Button, 换语言的时候 retranslate() 重写一遍;
@@ -79,10 +84,13 @@ var _confirm_yes: Button
 var _confirm_cancel: Button
 ## 物品栏那一列最下面、靠右: 身上带着的金币
 var _gold_tag: GoldTag
-## 别的界面借提示框时(见 show_item_tooltip)显示着的东西、它的操作提示和价钱那一行; _external == null = 没借出去
+## 别的界面借提示框时(见 show_item_tooltip)显示着的东西、它的操作提示和价钱那一行; _external == null = 没借出去。
+## 借的人可以连这一格一起给(装备的强化等级 / 耐久跟着显示), 和几行额外的说明(商店的强化页写成功率、失败的后果)
 var _external: ItemDef = null
 var _external_hint := ""
 var _external_price := ""
+var _external_stack: ItemStack = null
+var _external_extra: PackedStringArray = PackedStringArray()
 
 func _ready() -> void:
 	# 铺满屏幕的一层: 手里拿着物品时接住点到窗口外面的鼠标(扔手里的物品)。
@@ -114,7 +122,13 @@ func _bind() -> void:
 	if not inventory.changed.is_connected(_refresh):
 		inventory.changed.connect(_refresh)
 		inventory.gold_changed.connect(_on_gold_changed)
+		inventory.worn.connect(_on_worn)
 	_refresh()
+
+## 身上的装备磨了一下(打中 / 被打中): 开着的提示框里的耐久那一行重写。格子里不写耐久, 别的不用动
+func _on_worn() -> void:
+	if _tooltip.visible and _hovered != null:
+		_show_tooltip(_hovered)
 
 ## 金币变了(捡到 / 买卖): 窗口里那一行跟着改
 func _on_gold_changed(_delta: int) -> void:
@@ -225,6 +239,8 @@ func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
 
 func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) -> void:
 	var ref: Inventory.Ref = view.get_meta("ref")
+	if view.locked:
+		return   # 物品栏里锁着的格子: 什么都不做(手里拿着的东西也还拿着)
 	if mouse_button == MOUSE_BUTTON_LEFT:
 		if _hand != null:
 			# 手里有东西: 点到哪就往哪放, 点回来源格是收回
@@ -336,10 +352,10 @@ func _quick_slot_for(def: ItemDef) -> Inventory.Ref:
 			return Inventory.Ref.quick(i)
 	return null
 
-## 鼠标下面(pos, 界面坐标)的那个格子, 没有返回 null
+## 鼠标下面(pos, 界面坐标)的那个格子, 没有返回 null。锁着的格子不算(手里的东西拖到它上面松开 = 拖到了窗口外面以外的地方, 不放)
 func _slot_at(pos: Vector2) -> ItemSlot:
 	for view: ItemSlot in _slots.values():
-		if view.is_visible_in_tree() and view.get_global_rect().has_point(pos):
+		if view.is_visible_in_tree() and not view.locked and view.get_global_rect().has_point(pos):
 			return view
 	return null
 
@@ -355,7 +371,10 @@ func _refresh() -> void:
 	_sync_pin()
 	for key in _slots:
 		var view: ItemSlot = _slots[key]
-		view.stack = inventory.stack_at(view.get_meta("ref"))
+		var ref: Inventory.Ref = view.get_meta("ref")
+		# 物品栏里还没扩充到的行锁着(见 Inventory.open_rows): 画成锁着的, 格子里也读不出东西
+		view.locked = ref.container == Inventory.Ref.BAG and ref.index >= inventory.open_rows * Inventory.TAB_GRID.x
+		view.stack = inventory.stack_at(ref)
 		view.held = _hand != null and _hand.key() == key
 		if view.stack != null:
 			view.cooldown_total = view.stack.def.cooldown
@@ -374,7 +393,7 @@ func _refresh() -> void:
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:
-		show_item_tooltip(_external, _external_hint, _external_price)
+		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra)
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、分页和按钮、操作提示、确认框里的字,
 ## 再刷新一遍(格子里的部位名和提示框是重画 / 重写的时候翻译的)
@@ -428,26 +447,33 @@ func _on_slot_hover(view: ItemSlot, over: bool) -> void:
 		_tooltip.visible = false
 		_hovered = null
 
-## 鼠标停在 view 上: 显示这一格的说明。空的装备格显示部位名, 其它空格不显示
+## 鼠标停在 view 上: 显示这一格的说明。锁着的格子写怎么开; 空的装备格显示部位名, 其它空格不显示
 func _show_tooltip(view: ItemSlot) -> void:
 	_hovered = view
 	_external = null
 	var ref: Inventory.Ref = view.get_meta("ref")
 	var stack := view.stack
+	if view.locked:
+		_fill_locked()
+		return
 	if stack == null and ref.container != Inventory.Ref.EQUIP:
 		_tooltip.visible = false
 		return
 	var def := stack.def if stack != null else null
-	_fill_tooltip(def, ref.slot if def == null else "", _hint_for(ref, def) if def != null else "", _sell_text(def))
+	_fill_tooltip(def, ref.slot if def == null else "", _hint_for(ref, def) if def != null else "", _sell_text(def), stack)
 
 ## 给别的界面用(商店的货单): 鼠标停在一件不在物品栏格子里的东西上, 显示它的说明。
-## hint = 最下面一行操作提示, price = 价钱那一行(都是拼好、翻译过的字)。鼠标离开了调 hide_item_tooltip
-func show_item_tooltip(def: ItemDef, hint: String, price: String) -> void:
+## hint = 最下面一行操作提示, price = 价钱那一行(都是拼好、翻译过的字)。
+## stack = 它是哪一格(装备带着自己的强化等级 / 耐久; 商店的货、刚做出来的不传 = 新的、满耐久),
+## extra = 说明下面多出来的几行(强化页的成功率、失败的后果)。鼠标离开了调 hide_item_tooltip
+func show_item_tooltip(def: ItemDef, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray()) -> void:
 	_hovered = null
 	_external = def
 	_external_hint = hint
 	_external_price = price
-	_fill_tooltip(def, "", hint, price)
+	_external_stack = stack
+	_external_extra = extra
+	_fill_tooltip(def, "", hint, price, stack, extra)
 
 ## 鼠标离开了借提示框的那一行: 提示框收起来(格子上的提示框归格子自己管, 这里不碰)
 func hide_item_tooltip() -> void:
@@ -455,21 +481,51 @@ func hide_item_tooltip() -> void:
 		_external = null
 		_tooltip.visible = false
 
-## 提示框的内容。def == null 时是一个空的装备格: slot 是部位, 显示部位名; hint / price 是最下面两行
-func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String) -> void:
+## 锁着的格子的提示框: 写着怎么开
+func _fill_locked() -> void:
+	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.3, 0.32, 0.4, 0.8)))
+	_tt_name.text = I18n.t("Locked")
+	_tt_name.add_theme_color_override("font_color", Color(0.62, 0.66, 0.76))
+	_tt_kind.text = I18n.t("Use a Bag Expansion Ticket to open this row")
+	for widget in [_tt_stats, _tt_enhance, _tt_durability, _tt_set, _tt_effect, _tt_cooldown, _tt_req, _tt_desc, _tt_extra]:
+		(widget as Control).visible = false
+	_tt_hint.text = ""
+	_tt_price.text = ""
+	_tooltip.visible = true
+	_tooltip.reset_size()
+	_place_tooltip()
+
+## 提示框的内容。def == null 时是一个空的装备格: slot 是部位, 显示部位名; hint / price 是最下面两行;
+## stack = 这一格(名字前面带强化等级、耐久是它的; 不传 = 新的), extra = 说明下面的几行额外的话(见 show_item_tooltip)
+func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray()) -> void:
 	var tint := ItemDB.rarity_color(def.rarity) if def != null else Color(0.62, 0.66, 0.76)
 	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
 	if def == null:
 		_tt_name.text = I18n.t(ItemDB.slot_name(slot))
 		_tt_kind.text = I18n.t("Nothing equipped")
 	else:
-		_tt_name.text = I18n.t(def.display_name)
+		# 强化过的名字前面带着等级(和 DNF 一样: +3 Iron Sword)
+		_tt_name.text = (stack.prefix() if stack != null else "") + I18n.t(def.display_name)
 		_tt_kind.text = "%s · %s" % [I18n.t(ItemDB.rarity_name(def.rarity)), _kind_of(def)]
 	_tt_name.add_theme_color_override("font_color", tint)
 	_tt_stats.visible = def != null and not def.stats.is_empty()
 	if _tt_stats.visible and _tt_def != def:
 		_tt_def = def
 		_fill_stats(def)
+	# 强化的加成 / 耐久 / 套装: 装备才有
+	var bonus: Dictionary = stack.enhance_stats() if stack != null else {}
+	_tt_enhance.visible = not bonus.is_empty()
+	if _tt_enhance.visible:
+		_tt_enhance.text = I18n.f("Reinforce +%d: %s", [stack.plus, _stats_text(bonus)])
+	_tt_durability.visible = def != null and def.durability > 0
+	if _tt_durability.visible:
+		if stack != null and stack.is_broken():
+			_tt_durability.text = I18n.f("Durability  0/%d  ·  worn out, its stats are off", [def.durability])
+			_tt_durability.add_theme_color_override("font_color", UiKit.BAD)
+		else:
+			_tt_durability.text = I18n.f("Durability  %d/%d", [stack.durability_shown() if stack != null else def.durability, def.durability])
+			_tt_durability.add_theme_color_override("font_color", UiKit.HINT)
+	_fill_set(def)
 	_tt_effect.visible = def != null and not def.effect.is_empty()
 	if _tt_effect.visible:
 		_tt_effect.text = I18n.f("Use: %s", [ItemDB.describe_effect(def.effect)])
@@ -483,11 +539,51 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String) -> v
 		_tt_req.text = I18n.f("Requires character Lv.%d  (you are Lv.%d)", [def.level, player.level])
 	_tt_desc.text = I18n.t(def.desc) if def != null else ""
 	_tt_desc.visible = def != null and def.desc != ""
+	for child in _tt_extra.get_children():
+		_tt_extra.remove_child(child)
+		child.queue_free()
+	_tt_extra.visible = def != null and not extra.is_empty()
+	for line in extra:
+		UiKit.label(line, UiKit.TEXT, 13, _tt_extra)
 	_tt_hint.text = hint
 	_tt_price.text = price
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
+
+## 一组属性加成写成一行: "Physical Attack +9 · Magic Attack +9"(键的顺序同 ItemDB.STAT_INFO)
+func _stats_text(stats: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for key in ItemDB.STAT_INFO:
+		if stats.has(key):
+			parts.append("%s %s" % [ItemDB.stat_name(key), ItemDB.format_stat(key, float(stats[key]))])
+	return " · ".join(parts)
+
+## 提示框里套装的那一块: 这一件属于哪个套装、每一档的效果(身上穿够了件数的是绿字)、套装都有哪几件(穿在身上的金字)。
+## 磨损了的部件不算件数(和 DNF 的破武器一样), 所以穿着但磨损了的那件也是灰字
+func _fill_set(def: ItemDef) -> void:
+	for child in _tt_set.get_children():
+		_tt_set.remove_child(child)
+		child.queue_free()
+	_tt_set.visible = def != null and def.set_id != ""
+	if not _tt_set.visible:
+		return
+	var set := ItemDB.item_set(def.set_id)
+	if set == null:
+		_tt_set.visible = false
+		return
+	var worn: Array[String] = []
+	if inventory != null:
+		for s: ItemStack in inventory.equipped.values():
+			if s.def.set_id == def.set_id and not s.is_broken():
+				worn.append(s.def.id)
+	UiKit.label(I18n.f("Set  ·  %s  (%d/%d)", [I18n.t(set.display_name), worn.size(), set.items.size()]), UiKit.KEY, 14, _tt_set)
+	for b in set.bonuses:
+		var pieces := int(b["pieces"])
+		var line := I18n.n("%d piece: %s", "%d pieces: %s", pieces, [pieces, _stats_text(b["stats"])])
+		UiKit.label(line, UiKit.GOOD if worn.size() >= pieces else UiKit.HINT, 13, _tt_set)
+	for item in set.items:
+		UiKit.label(I18n.t(item.display_name), UiKit.KEY if worn.has(item.id) else UiKit.HINT, 12, _tt_set)
 
 ## 提示框里价钱那一行(物品栏里的东西): 卖给商店能得多少(见 ShopDB.sell_price); 商店不收的写明
 func _sell_text(def: ItemDef) -> String:
@@ -687,6 +783,10 @@ func _build_bag() -> VBoxContainer:
 var _tt_name: Label
 var _tt_kind: Label
 var _tt_stats: GridContainer
+var _tt_enhance: Label
+var _tt_durability: Label
+var _tt_set: VBoxContainer
+var _tt_extra: VBoxContainer
 var _tt_effect: Label
 var _tt_cooldown: Label
 ## 装备等级比人物等级高时的那一行红字
@@ -715,12 +815,24 @@ func _build_tooltip() -> void:
 	_tt_stats.add_theme_constant_override("h_separation", 12)
 	_tt_stats.add_theme_constant_override("v_separation", 1)
 	box.add_child(_tt_stats)
+	# 强化的加成 / 耐久各一行, 套装一块(装备才有)
+	_tt_enhance = UiKit.label("", UiKit.KEY, 14, box)
+	_tt_durability = UiKit.label("", UiKit.HINT, 13, box)
+	_tt_set = VBoxContainer.new()
+	_tt_set.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tt_set.add_theme_constant_override("separation", 1)
+	box.add_child(_tt_set)
 	_tt_effect = UiKit.label("", UiKit.TEXT, 14, box)
 	_tt_cooldown = UiKit.label("", UiKit.HINT, 12, box)
 	_tt_req = UiKit.label("", UiKit.BAD, 12, box)
 	_tt_desc = UiKit.label("", UiKit.HINT, 13, box)
 	_tt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tt_desc.custom_minimum_size = Vector2(250, 0)
+	# 说明下面的几行额外的话(商店的强化页借提示框时给的)
+	_tt_extra = VBoxContainer.new()
+	_tt_extra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tt_extra.add_theme_constant_override("separation", 2)
+	box.add_child(_tt_extra)
 	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
 	_tt_price = UiKit.label("", UiKit.HINT, 12, box)
 

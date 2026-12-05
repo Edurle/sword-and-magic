@@ -6,14 +6,17 @@
 		{
 			"id": "general_store",
 			"name": "General Store",
+			"services": [ "repair" ],
 			"goods": [
 				{ "id": "potion_hp_small" },
-				{ "id": "potion_hp_large" }
+				{ "id": "potion_hp_large" },
+				{ "id": "bag_ticket" }
 			]
 		},
 		{
 			"id": "forge",
 			"name": "Forge",
+			"services": [ "repair", "enhance", "disassemble" ],
 			"goods": [
 				{ "id": "training_sword" },
 				{ "id": "leather_coat" },

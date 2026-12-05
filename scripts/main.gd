@@ -96,6 +96,8 @@ func _ready() -> void:
 	game.player.sp_gained.connect(_on_sp_gained)
 	game.player.leveled_up.connect(_on_leveled_up)
 	game.player.item_blocked.connect(_on_item_blocked)
+	# 身上的装备磨到 0 了: 头顶报一句(数据在人物的 Inventory 里)
+	game.player.inventory.gear_worn_out.connect(_on_gear_worn_out)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):
@@ -168,10 +170,13 @@ func _on_breakable_broken(breakable: Breakable, _attacker: Entity) -> void:
 		return
 	DebrisFx.spawn(fx_layer, breakable.foot(), breakable.def.body, breakable.def.accent, breakable.def.height)
 
-## 用了一个消耗品: 头上报一下回了多少
-func _on_item_used(_def: ItemDef, restored: int) -> void:
+## 用了一个消耗品: 头上报一下回了多少。扩展券(effect 里的 expand)不回血, 报物品栏扩充了
+func _on_item_used(def: ItemDef, restored: int) -> void:
 	var player := game.player
-	FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), "+%d HP" % restored, Color("7cf29a"), 20)
+	if restored > 0:
+		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), "+%d HP" % restored, Color("7cf29a"), 20)
+	if def.effect.has("expand"):
+		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), I18n.t("Inventory expanded"), UiKit.KEY, 20)
 
 ## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
 ## 物品栏放不下、有剩下的留在地上时也提示一下。
@@ -237,3 +242,8 @@ func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 ## 穿不上一件装备(等级不够): 头上报原因
 func _on_item_blocked(_def: ItemDef, reason: String) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), reason, UiKit.BAD, 18)
+
+## 身上一件装备磨到 0 了(和 DNF 一样磨损了属性失效): 头顶红字报是哪一件, 提醒去修
+func _on_gear_worn_out(stack: ItemStack) -> void:
+	var name := stack.prefix() + I18n.t(stack.def.display_name)
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.f("%s worn out", [name]), UiKit.BAD, 18)

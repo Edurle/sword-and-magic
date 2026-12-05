@@ -66,11 +66,15 @@ extends Node
 ## 55m ~ 55o 是数字的写法跟着语言走(只是拍这三张: 把简体中文的 numbers 临时换成千分位 . 小数点 ,; 拍完恢复真正的语言列表):
 ## 人物窗口的经验行和屏幕底下的经验条(55m)、技能提示框里的秒数(55n)、商店窗口的金币(55o)。
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
+## 56 ~ 56c 是人物窗口里多出来的 HP Regen / MP Regen 两行(没有加成 / 戴着一只加回复量的戒指 / 中文)。
+## 57 ~ 57k 是装备的进阶: 物品栏窗口里锁着的第 4 行和它的提示框(57, 中文 57j)、强化过的装备的提示框(名字前带等级、强化的加成、耐久; 57b)、套装的那一块(57c)、
+## 磨损了的装备(57d)、用了扩充券之后(57e)、铁匠铺多出来的三个页——修理(57f)、强化(57g, 中文 57k)、可能损坏的那一步的确认框(57h)、分解(57i)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
 ## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b / 30d / 30e / 30f / 30g / 30h / 30i
 ## / 35b / 41c / 41d / 42b / 16b / 24k / 55b / 55c / 55d / 55e / 55f / 55g / 55h / 55i / 55j / 55k / 55l / 55m / 55n / 55o
+## / 8b / 8c / 8d / 8e / 56b / 56c / 57 / 57b / 57c / 57d / 57e / 57f / 57g / 57h / 57i / 57j / 57k
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -2953,4 +2957,137 @@ func _capture_zh() -> void:
 	await _press("toggle_character")
 	await _step(2)
 	ItemDB._items.erase("capture_regen_ring")
+	await _drop(main)
+
+	# 57 ~ 57k. 装备的进阶(和 DNF 一样)。57: 物品栏窗口的第 4 行锁着(暗一截、中间一把小锁), 鼠标停在锁着的格子上: 提示框写怎么开; 铁剑强化过, 格子的角上写着 +3;
+	# 57b: 停在 +3 的铁剑上: 名字前面带等级, 多出强化的加成和耐久两行; 57c: 套装(斥候套装穿齐 2 件: 提示框里套装那一块, 生效的那一档是绿的, 穿在身上的两件是金字);
+	# 57d: 武器磨损了(耐久 0): 提示框里红字写着属性失效, 格子里的图标泛红; 57e: 用了扩充券之后第 4 行开了(头上飘着 Inventory expanded);
+	# 57f: 铁匠铺的"修理"页(每行是耐久和修理费, 右下是 Repair all 和总价; 鼠标停在一行上的提示框), 57g: "强化"页(强化过的名字前带等级, 右边是下一级的成功率和花费,
+	# 提示框里多出成功率和失败的后果), 57h: 强化可能损坏的那一步先确认(+12 的武器 -> +13, 成功率 25%), 57i: "分解"页(右边写能拆出什么, 提示框的价钱行也是);
+	# 57j / 57k: 中文的(物品栏里锁着的行、强化页和它的提示框——失败掉 3 级)
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	items = main.get_node("ItemUI")
+	battle.debug_draw = false
+	var g_inv := player.inventory
+	var g_sword: ItemStack = g_inv.stack_at(Inventory.Ref.bag("equipment", 0))
+	g_sword.plus = 3
+	g_sword.durability = 17.0
+	g_inv.changed.emit()
+	await _step(130)   # 等地名横幅淡掉
+	var g_slot := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(g_slot.call(Inventory.Ref.bag("equipment", 18)))
+	await _shot("57_inventory_locked")
+	await _mouse_move(g_slot.call(Inventory.Ref.bag("equipment", 0)))
+	await _shot("57b_gear_tooltip")
+	# 57c. 套装: 20 级的人物穿上斥候外套和斥候徽章(徽章要 11 级), 鼠标停在徽章上
+	player.level = 20
+	g_inv.level = 20
+	g_inv.add(ItemDB.item("scout_jacket"))
+	g_inv.add(ItemDB.item("scout_badge"))
+	g_inv.equip_from(_ref_of(g_inv, "scout_jacket"))
+	g_inv.equip_from(_ref_of(g_inv, "scout_badge"))
+	await _step(4)
+	await _mouse_move(g_slot.call(Inventory.Ref.equip("support")))
+	await _shot("57c_set_tooltip")
+	# 57d. 武器磨损了
+	var g_weapon: ItemStack = g_inv.stack_at(Inventory.Ref.equip("weapon"))
+	g_weapon.durability = 0.0
+	g_inv.changed.emit()
+	await _step(2)
+	await _mouse_move(g_slot.call(Inventory.Ref.equip("weapon")))
+	await _shot("57d_gear_worn_out")
+	g_weapon.durability = 24.0
+	g_inv.changed.emit()
+	# 57e. 扩充券: 放到快捷栏的第 2 格, 按 2 -> 每一页的第 4 行都开了, 头上飘一句
+	await _mouse_move(OUTSIDE)
+	g_inv.add(ItemDB.item("bag_ticket"))
+	g_inv.transfer(_ref_of(g_inv, "bag_ticket"), Inventory.Ref.quick(1))
+	await _step(4)
+	await _press("quick_2")
+	await _step(10)
+	await _shot("57e_inventory_expanded")
+	await _press("toggle_inventory")
+	# 57f. 铁匠铺: "修理"页。挨了两下、武器磨到 0
+	var g_town := game.place as PlaceMap
+	var g_west: Place = g_town.place_at(Vector2i(-1, 0))
+	g_town.jump_to(g_west.cell)
+	await _step(130)   # 等地名横幅淡掉
+	var g_smith := _npc_of(g_west, "Blacksmith")
+	player.global_position = g_smith.global_position + Vector2(60.0, 45.0)
+	player.facing = -1
+	await _step(6)
+	g_inv.add_gold(5000)
+	for i in 2:
+		g_inv.wear("hit")
+	g_inv.stack_at(Inventory.Ref.equip("weapon")).durability = 0.0
+	g_inv.changed.emit()
+	await _press("pick_up")
+	await _step(4)
+	shop_ui = main.get_node("ShopUI")
+	await _mouse_click(shop_ui.tab_button(3).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("57f_shop_repair")
+	# 57g. "强化"页: 鼠标停在 +3 的铁剑上
+	await _mouse_click(shop_ui.tab_button(4).get_global_rect().get_center())
+	await _step(2)
+	var g_row := 0
+	for i in shop_ui.row_count():
+		if shop_ui.row(i).def.id == "iron_sword":
+			g_row = i
+	await _scroll_shop_row(shop_ui, g_row)
+	await _mouse_move(shop_ui.row(g_row).get_global_rect().get_center())
+	await _step(2)
+	await _shot("57g_shop_reinforce")
+	# 57h. +12 的武器 -> +13: 可能损坏, 先确认
+	g_weapon.plus = 12
+	g_inv.add(ItemDB.item("iron_scrap"), 9)
+	g_inv.changed.emit()
+	await _step(2)
+	await _scroll_shop_row(shop_ui, 0)
+	await _mouse_click(shop_ui.row(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("57h_shop_reinforce_confirm")
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	# 57i. "分解"页
+	await _mouse_move(OUTSIDE)
+	await _mouse_click(shop_ui.tab_button(5).get_global_rect().get_center())
+	await _step(2)
+	for i in shop_ui.row_count():
+		if shop_ui.row(i).def.id == "iron_sword":
+			g_row = i
+	await _scroll_shop_row(shop_ui, g_row)
+	await _mouse_move(shop_ui.row(g_row).get_global_rect().get_center())
+	await _step(2)
+	await _shot("57i_shop_disassemble")
+	# 57j / 57k. 中文
+	await _press("switch_language")
+	await _step(200)   # 等 "Language: ..." 的横幅淡没
+	game.close_shop()
+	g_inv.open_rows = 3   # 物品栏退回只开着 3 行的样子
+	g_inv.changed.emit()
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_move(g_slot.call(Inventory.Ref.bag("equipment", 18)))
+	await _shot("57j_inventory_locked_zh")
+	await _press("toggle_inventory")
+	g_weapon.plus = 10   # 10 -> 11 失败掉 3 级
+	g_inv.changed.emit()
+	await _step(4)
+	game.open_shop("forge")
+	await _step(4)
+	await _mouse_click(shop_ui.tab_button(4).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("57k_shop_reinforce_zh")
+	await _press("switch_language")
+	await _step(2)
 	await _drop(main)

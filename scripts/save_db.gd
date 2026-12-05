@@ -5,16 +5,17 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 1, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 2, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
 ##                          "ranks": {技能 id: 等级},
 ##                          "hotbar": [技能栏每一格的技能 id, "" = 空着]},
 ##               "inventory": {"gold": 150,
-##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个}, ...]},
-##                             "equipped": {部位 id: {"id", "count"}},
+##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化过 / 磨损过的装备再多 "plus" / "durability"}, ...]},
+##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?}},
 ##                             "quick": [null | {"id", "count"}],
-##                             "buyback": {商店 id: [{"id", "count", "total"}]}}},
+##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?}]},
+##                             "expanded": 物品栏每一页开着几行}},                  # 版本 2 加的
 ##    "cleared": {地牢 id: 连续通关到第几档}}
 ##
 ## 规则:
@@ -22,12 +23,14 @@ extends RefCounted
 ##   - 读: 读进来先校验(sanitize)。存档是玩家的数据, 不是开发者写的配置, 所以校验的尺度是"修到能玩":
 ##     整份坏了(不是 JSON / 版本不认识)当作没有存档; 个别字段坏了只丢那一点、其余照常读
 ##     (不认识的道具 / 技能 / 地牢 / 商店丢掉, 越界的数夹回来)。发现的问题记进 errors 并 push_warning
-##   - JSON 的数字读进来都是 float: 校验时都转回整数, 所以 apply_save 拿到的数都是 int
+##   - JSON 的数字读进来都是 float: 校验时都转回整数, 所以 apply_save 拿到的数都是 int(装备的耐久除外, 它本来就是小数)
+##   - 版本 1 的存档(没有装备的强化等级 / 耐久, 物品栏也没扩充过)照读: 这些字段缺的就是默认值, 见 _upgrade
 ##   - 语言这些设置不在这里(I18n 的 settings.cfg)
 ##   - dir / slot 是存档在哪: 测试和截图脚本换成它们自己的, 不动玩家真正的存档
 
-## 文件的格式版本。改了结构就在这里加一, 再给 read 写"老版本怎么升"
-const VERSION := 1
+## 文件的格式版本。改了结构就在这里加一, 再给 _upgrade 写"老版本怎么升"
+##   1 -> 2  装备多了自己的数据(强化等级 / 耐久)、物品栏多了开了几行: 1 版没写这些, 缺的就是默认值
+const VERSION := 2
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -112,9 +115,11 @@ static func erase() -> void:
 ## 其余的结构同文件(见文件头), 里面的数都是 int。版本不认识返回 {}; 别的坏处丢掉 / 夹回来, 记进 errors(先清空上一次的)
 static func sanitize(data: Dictionary) -> Dictionary:
 	errors = PackedStringArray()
-	if not ItemDB.whole_number(data.get("version"), 1) or int(data["version"]) != VERSION:
-		_fail("存档的版本是 '%s', 这里只认识 %d" % [str(data.get("version")), VERSION])
+	var version := int(data["version"]) if ItemDB.whole_number(data.get("version"), 1) else 0
+	if version < 1 or version > VERSION:
+		_fail("存档的版本是 '%s', 这里只认识 1 ~ %d" % [str(data.get("version")), VERSION])
 		return {}
+	_upgrade(data, version)
 	var out := {
 		"version": VERSION,
 		"created": _whole(data.get("created"), "建号的时间", 0, CAP, _unix()),
@@ -157,6 +162,11 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	out["cleared"] = cleared
 	return out
 
+## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)什么都不用补:
+## 那几样不是默认值才写, 缺的就是默认值(没强化、满耐久、行数是配置里的初始值)
+static func _upgrade(data: Dictionary, _from: int) -> void:
+	data["version"] = VERSION
+
 ## 技能栏: SLOT_COUNT 格, 每一格是一个主动技能的 id 或者 ""。太长的截掉, 太短的补空;
 ## 不是字符串 / 不认识的 / 被动和强制的 / 放了两格的第二格, 都清成空格
 static func _hotbar(v) -> PackedStringArray:
@@ -185,9 +195,13 @@ static func _hotbar(v) -> PackedStringArray:
 		_fail("技能栏有 %d 格, 多出来的丢掉" % src.size())
 	return out
 
-## 物品栏的那一段: 金币、每一页、身上的装备、快捷栏、回购列表
+## 物品栏的那一段: 金币、每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
+## 锁着的行上放了东西的挪到开着的空格里, 放不下的丢掉(见 _unlock)
 static func _inventory(src: Dictionary) -> Dictionary:
 	var out := {"gold": _whole(src.get("gold"), "金币", 0, ShopDB.gold_max(), 0)}
+	var first := ItemDB.open_rows()
+	var expanded := _whole(src.get("expanded", first), "物品栏开了几行", first, Inventory.TAB_GRID.y, first)
+	var open := expanded * Inventory.TAB_GRID.x
 	# 每一页: 多出来的格子丢掉, 少的补空格; 道具要属于这一页
 	var bag_src: Dictionary = _block(src, "bag", "物品栏")
 	var bag := {}
@@ -201,6 +215,7 @@ static func _inventory(src: Dictionary) -> Dictionary:
 				_fail("物品栏 %s 页第 %d 格的 '%s' 不属于这一页, 当成空格" % [page, i + 1, str(stack["id"])])
 				stack = null
 			row.append(stack)
+		_unlock(row, page, open)
 		bag[page] = row
 		if list.size() > row.size():
 			_fail("物品栏的 %s 页有 %d 格, 多出来的丢掉" % [page, list.size()])
@@ -216,7 +231,10 @@ static func _inventory(src: Dictionary) -> Dictionary:
 		if def == null or def.type != ItemDef.Type.EQUIPMENT or def.slot != str(slot) or not ItemDB.has_slot(str(slot)):
 			_fail("'%s' 这个部位上穿的('%s')不对, 丢掉" % [str(slot), str(worn_src[slot])])
 			continue
-		worn[def.slot] = {"id": def.id, "count": 1}
+		# 带上装备自己的数据(强化等级 / 耐久)
+		var stack = _stack(worn_src[slot], "部位 %s 上穿的" % str(slot))
+		if stack != null:
+			worn[def.slot] = stack
 	out["equipped"] = worn
 	# 快捷栏: 只收消耗品
 	var bar := _list(src.get("quick", []), "快捷栏")
@@ -254,16 +272,43 @@ static func _inventory(src: Dictionary) -> Dictionary:
 			var total := 0
 			if e.has("total"):
 				total = _whole(e["total"], "回购列表里 %s 卖得了多少" % def.id, 0, CAP, 0)
-			kept.append({"id": def.id, "count": count, "total": total})
+				# 个数和价钱是上面算过的; _stack 只管把强化等级 / 耐久带上(个数不喂给它, 免得报两遍)
+				var bare: Dictionary = (e as Dictionary).duplicate()
+				bare.erase("count")
+				var entry: Dictionary = _stack(bare, "回购列表里 %s" % def.id)
+				entry["count"] = count
+				entry["total"] = total
+				kept.append(entry)
 		if list.size() > ShopDB.buyback_max():
 			_fail("商店 '%s' 的回购列表有 %d 条, 只留最新的 %d 条" % [str(shop_id), list.size(), ShopDB.buyback_max()])
 			kept = kept.slice(0, ShopDB.buyback_max())
 		back[str(shop_id)] = kept
 	out["buyback"] = back
+	out["expanded"] = expanded
 	return out
 
-## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}。不认识的道具当成空格;
-## 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来
+## 物品栏的一页里, 锁着的行上放着的东西(存档写的时候开着这一行、读的时候配置里初始的行数变少了这种):
+## 挪到这一页开着的空格里; 这一页只收自己那一类东西, 放不下就丢掉。两种都报出来
+static func _unlock(row: Array, page: String, open: int) -> void:
+	for i in range(open, row.size()):
+		var stack = row[i]
+		if stack == null:
+			continue
+		var free := -1
+		for j in open:
+			if row[j] == null:
+				free = j
+				break
+		if free < 0:
+			_fail("物品栏 %s 页第 %d 格还锁着, 里面的东西放不下, 丢掉" % [page, i + 1])
+		else:
+			_fail("物品栏 %s 页第 %d 格还锁着, 里面的东西挪到第 %d 格" % [page, i + 1, free + 1])
+			row[free] = stack
+		row[i] = null
+
+## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化过 / 磨损过的装备再多 "plus" / "durability", 和 ItemStack.to_save 一个样)。
+## 不认识的道具当成空格; 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来;
+## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算
 static func _stack(v, where: String) -> Variant:
 	if v == null:
 		return null
@@ -275,7 +320,23 @@ static func _stack(v, where: String) -> Variant:
 	var count := 1
 	if v.has("count"):
 		count = _whole(v["count"], "%s: %s 的个数" % [where, def.id], 1, def.max_stack, 1)
-	return {"id": def.id, "count": count}
+	var out := {"id": def.id, "count": count}
+	if def.type != ItemDef.Type.EQUIPMENT:
+		return out
+	if v.has("plus"):
+		# 不能强化的部位(称号)带着强化等级: 当 0
+		var top := GearDB.max_plus(def.slot) if GearDB.can_enhance(def) else 0
+		var plus := _whole(v["plus"], "%s: %s 的强化等级" % [where, def.id], 0, top, 0)
+		if plus > 0:
+			out["plus"] = plus
+	# 耐久是小数; 满的和写坏了的都不留(ItemStack 读的时候没有它就是满的)
+	if def.durability > 0 and v.has("durability"):
+		var d = v["durability"]
+		if d is bool or not (d is int or d is float) or not is_finite(float(d)) or float(d) < 0.0 or float(d) > float(def.durability):
+			_fail("%s: %s 的耐久('%s')不是一个 0 ~ %d 的数, 按满的算" % [where, def.id, str(d), def.durability])
+		elif float(d) < float(def.durability):
+			out["durability"] = float(d)
+	return out
 
 ## v 要是一个数组(没写 = 空的): 是就返回它; 写错了记一条、返回空的
 static func _list(v, where: String) -> Array:

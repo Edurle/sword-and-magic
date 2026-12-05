@@ -8,13 +8,13 @@
 		{ "id": "legendary", "name": "Legendary", "color": "#ff5a4a" }
 	],
 	"slots": [
-		{ "id": "weapon", "name": "Weapon" },
+		{ "id": "weapon", "name": "Weapon", "durability": 24, "wear": "attack" },
 		{ "id": "title", "name": "Title" },
-		{ "id": "top", "name": "Coat" },
-		{ "id": "bottom", "name": "Trousers" },
-		{ "id": "shoulder", "name": "Shoulder" },
-		{ "id": "belt", "name": "Belt" },
-		{ "id": "shoes", "name": "Shoes" },
+		{ "id": "top", "name": "Coat", "durability": 32, "wear": "hit" },
+		{ "id": "bottom", "name": "Trousers", "durability": 32, "wear": "hit" },
+		{ "id": "shoulder", "name": "Shoulder", "durability": 32, "wear": "hit" },
+		{ "id": "belt", "name": "Belt", "durability": 32, "wear": "hit" },
+		{ "id": "shoes", "name": "Shoes", "durability": 32, "wear": "hit" },
 		{ "id": "necklace", "name": "Necklace" },
 		{ "id": "bracelet", "name": "Bracelet" },
 		{ "id": "ring", "name": "Ring" },
@@ -26,6 +26,10 @@
 		{ "id": "equipment", "name": "Gear" },
 		{ "id": "consumable", "name": "Consumables" },
 		{ "id": "material", "name": "Materials" }
+	],
+	"inventory": { "open_rows": 3 },
+	"sets": [
+		{ "id": "scout", "name": "Scout's Kit", "bonuses": [ { "pieces": 2, "stats": { "move_speed": 3, "hit": 2 } } ] }
 	],
 	"starter": {
 		"equipped": {
@@ -239,6 +243,7 @@
 			"level": 11,
 			"rarity": "rare",
 			"icon": "res://assets/icons/scout_badge.png",
+			"set": "scout",
 			"stats": { "atk": 10, "def": 10 },
 			"desc": "Awarded to those who map the places others fear to enter.",
 			"price": 700
@@ -348,6 +353,7 @@
 			"level": 6,
 			"rarity": "common",
 			"icon": "res://assets/icons/scout_jacket.png",
+			"set": "scout",
 			"stats": { "def": 16, "hp": 35 },
 			"desc": "Waxed cloth that turns rain and brambles.",
 			"price": 70
@@ -832,6 +838,34 @@
 			"icon": "res://assets/icons/iron_scrap.png",
 			"desc": "Material. A bent plate from something that used to be armour.",
 			"price": 8
+		},
+		{
+			"id": "element_shard",
+			"name": "Elemental Shard",
+			"type": "material",
+			"rarity": "rare",
+			"icon": "res://assets/icons/element_shard.png",
+			"desc": "Material. What an enchanted piece of gear leaves behind when it is taken apart.",
+			"price": 40
+		},
+		{
+			"id": "soul_essence",
+			"name": "Soul Essence",
+			"type": "material",
+			"rarity": "epic",
+			"icon": "res://assets/icons/soul_essence.png",
+			"desc": "Material. Taken from the rarest gear. It hums when held.",
+			"price": 180
+		},
+		{
+			"id": "bag_ticket",
+			"name": "Bag Expansion Ticket",
+			"type": "consumable",
+			"rarity": "uncommon",
+			"icon": "res://assets/icons/bag_ticket.png",
+			"effect": { "expand": 1 },
+			"desc": "Opens one more row in every page of the inventory.",
+			"price": 300
 		}
 	]
 }
