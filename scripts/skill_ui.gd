@@ -10,6 +10,8 @@ extends CanvasLayer
 ##                    技能栏的格子 -> 另一格: 互换; 拖出技能栏松开: 拿下来
 ##   右键技能栏的格子  拿下来
 ##   Reset            全部重置(先确认)
+##   拖标题那一行      把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
+##   滚轮             技能树比窗口里露得出来的那一块大的时候滚它(两个方向都行, 也有滚动条)
 ## 窗口开着游戏不停: 键盘照常操作人物。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个控件, 换语言的时候 retranslate() 重写一遍; 提示框里的字重写的时候翻译。
 
@@ -18,6 +20,10 @@ const BUFF_ICON := 26.0
 ## 技能树窗口: 左边离屏幕边多远; 底边离屏幕底多远(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM)
 const WINDOW_LEFT := 16.0
 const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
+## 技能树的视口(窗口里露得出来的那一块)多大。宽 320 = 窗口里面的宽度: 5 列 x 48 + 4 个 16 的间距(SkillTree.GAP)= 304,
+## 给滚动条(8)留出位置还有富余——三个窗口一排正好占满屏幕的宽度, 窗口不能再宽; 高 240 = 4 行(48 x 4 + 16 x 3)。
+## 树比它大的部分用滚轮 / 滚动条滚: 窗口的高度就不跟着技能树的行数长, 压不进左上角的说明面板
+const TREE_VIEW := Vector2(320.0, 240.0)
 ## 一条"为什么学不了"的提示显示多久
 const STATUS_TIME := 2.5
 ## 提示框里名字的颜色按类型来, 见 SkillDB.TYPE_COLORS
@@ -51,6 +57,8 @@ var _bar_views: Array[SkillSlot] = []
 var _item_bar: Control = null
 var _buff_strip: BuffStrip
 var _window: PanelContainer
+## 树放在这个会滚动的视口里(见 TREE_VIEW)
+var _tree_scroll: ScrollContainer
 var _tree: SkillTree
 var _sp_label: Label
 ## 窗口下面的两行操作提示(第一行临时换成"为什么学不了"的提示)
@@ -230,12 +238,34 @@ func _on_slot_released(view: SkillSlot, mouse_button: MouseButton) -> void:
 func _draggable(view: SkillSlot) -> bool:
 	return view.skill != null and (view.skill.type == SkillDef.Type.ATTACK or view.skill.type == SkillDef.Type.BUFF) and book.is_learned(view.skill.id)
 
-## 鼠标下面(pos, 界面坐标)的那个技能格子, 没有返回 null
+## 鼠标下面(pos, 界面坐标)的那个技能格子, 没有返回 null。技能树里滚出视口的格子(半露的不算)不算: 引擎不把鼠标给被裁掉的控件, 这里也不认
 func _slot_at(pos: Vector2) -> SkillSlot:
 	for view in _tree.all_slots() + _bar_views:
-		if view.is_visible_in_tree() and view.get_global_rect().has_point(pos):
+		if view.is_visible_in_tree() and _shown(view) and view.get_global_rect().has_point(pos):
 			return view
 	return null
+
+## 技能树里的这个格子是不是整个露在视口里(技能栏上的格子不在视口里, 总是算露着)
+func _shown(view: SkillSlot) -> bool:
+	if not _tree.all_slots().has(view):
+		return true
+	return _tree_scroll.get_global_rect().encloses(view.get_global_rect())
+
+## 把技能树里的这个技能滚进视口(测试 / 截图用): 它没有整个露出来就滚到刚好整个露出来。没有这个技能 / 视口还没建好什么都不做;
+## 滚动要等下一帧排版才看得到
+func reveal(id: String) -> void:
+	var view: SkillSlot = _tree.slot(id)
+	if view == null or _tree_scroll == null:
+		return
+	var top := view.position.y
+	var bottom := top + ItemSlot.SIZE
+	var vh := _tree_scroll.size.y
+	if vh <= 0.0 or bottom - top > vh:
+		return
+	if top < float(_tree_scroll.scroll_vertical):
+		_tree_scroll.scroll_vertical = int(top)
+	elif bottom > float(_tree_scroll.scroll_vertical) + vh:
+		_tree_scroll.scroll_vertical = int(ceil(bottom - vh))
 
 func _on_slot_hover(view: SkillSlot, over: bool) -> void:
 	if over:
@@ -436,15 +466,9 @@ func _row(label: String, text: String, color: Color) -> void:
 	UiKit.label(label, UiKit.HINT, 13, _tt_rows)
 	UiKit.label(text, color, 13, _tt_rows)
 
-## 提示框跟着鼠标, 贴边时翻到另一侧
+## 提示框跟着鼠标, 贴边时翻到另一侧、不去压窗口带的最下面(见 UiKit.place_tooltip)
 func _place_tooltip() -> void:
-	var view_size := Vector2(get_viewport().get_visible_rect().size)
-	var pos := _mouse + Vector2(18.0, 18.0)
-	if pos.x + _tooltip.size.x > view_size.x:
-		pos.x = _mouse.x - _tooltip.size.x - 18.0
-	if pos.y + _tooltip.size.y > view_size.y:
-		pos.y = _mouse.y - _tooltip.size.y - 18.0
-	_tooltip.position = pos
+	UiKit.place_tooltip(_tooltip, _mouse)
 
 # ---------------------------------------------------------------- 构建
 ## 技能栏: 底部那一排的右边那一块(位置见 UiKit.bottom_row)
@@ -462,7 +486,8 @@ func _build_hotbar() -> void:
 		row.add_child(view)
 		_bar_views.append(view)
 
-## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、底部那一排的上面(右对齐到底边, 往上长)
+## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、底部那一排的上面(右对齐到底边, 往上长)。
+## 位置能拖(标题那一行是把子), 记在设置文件里, 见 UiWindow
 func _build_window() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
@@ -481,18 +506,25 @@ func _build_window() -> void:
 	_window.add_child(box)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
+	# 标题这一行是把整个窗口拖走的把手, 自己接鼠标; 里面的文字(Label 默认)和弹簧不接鼠标, 按下才到得了这一行。重置按钮照常
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(head)
 	_title = UiKit.label(I18n.t("SKILLS"), UiKit.KEY, 18, head)
 	var spring := Control.new()
 	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(spring)
 	_sp_label = UiKit.label("SP 0", UiKit.TEXT, 16, head)
 	_reset = UiKit.button(I18n.t("Reset"))
 	_reset.pressed.connect(_confirm_reset)
 	head.add_child(_reset)
+	# 树放在一个会滚动的视口里: 比它大的部分用滚轮 / 滚动条滚
+	_tree_scroll = ScrollContainer.new()
+	_tree_scroll.custom_minimum_size = TREE_VIEW
+	box.add_child(_tree_scroll)
 	_tree = SkillTree.new()
 	_tree.build()
-	box.add_child(_tree)
+	_tree_scroll.add_child(_tree)
 	for view in _tree.all_slots():
 		view.clicked.connect(_on_slot_clicked)
 		view.released.connect(_on_slot_released)
@@ -502,13 +534,14 @@ func _build_window() -> void:
 	_hint_texts = _default_hints()
 	for text in _hint_texts:
 		_hints.append(UiKit.label(text, UiKit.HINT, 12, box))
+	UiWindow.attach(self, _window, head, "skills")
 
 ## 窗口下面两行提示的文字(已翻译)。第一行临时会被"为什么学不了"的提示顶掉, 过一会儿换回它
 func _default_hints() -> Array[String]:
 	var keys: PackedStringArray = []
 	for i in SkillBook.SLOT_COUNT:
 		keys.append(SkillDB.slot_key(i))
-	# 两行提示都不能比技能树宽(336), 不然窗口会被撑宽
+	# 两行提示都不能比树的视口(320)宽, 不然窗口会被撑宽
 	return [
 		I18n.t("Click + / − to learn / unlearn      drag a skill onto the bar"),
 		I18n.f("%s  cast    ·    right-click a bar slot to take it off", [" ".join(keys)]),

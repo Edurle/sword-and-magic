@@ -7,12 +7,22 @@ extends CanvasLayer
 ## 进了有 Boss / 精英的房间在屏幕中央报一下它们的名字(出场提示);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
+## 开着的窗口压到面板里的哪一行, 那一行先收起来(让位, 见 _yield_to_windows); 窗口的位置在 UiWindow。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label, 换语言的时候 retranslate() 重写一遍;
 ## 每帧重写的那几行(_process)每次都翻译, 自己跟着换; 状态条和大血条里的字是画出来的, 画的时候翻译(I18n 换了语言会让它重画)。
 
 const HINT := UiKit.HINT
 const KEY := UiKit.KEY
 const TEXT := UiKit.TEXT
+
+## 屏幕中央的横幅(地点 / 街区名称、房间清空、出场提示、通关)的顶边离屏幕顶多远 / 多高: 夹在左上角的说明面板(地牢里 9 行, 到 305)和结算画面(顶在 368)之间——
+## 以前顶在 296, 字坐在说明面板的底边上; 顶在 340 的话通关时又被结算画面切掉下半截。右上角的状态面板在小地图高的布局里底边到 332,
+## 和横幅的上面二十来像素叠着(那一块是面板底上的留白, 横幅画在它上面)。横幅自己占一个图层(BANNER_LAYER): 开着窗口的时候(物品栏窗口就在屏幕中央的
+## 右半边)进房间 / 清房, 报的还是要看得见——和 DNF 一样横幅在所有窗口的上面
+const BANNER_TOP := 308.0
+const BANNER_HEIGHT := 56.0
+## 横幅的图层: 提到最前的窗口(UiWindow.TOP_LAYER)的上面, 提示框(10 / 11)的下面
+const BANNER_LAYER := UiWindow.TOP_LAYER + 1
 
 ## 战斗空间: 打中了一只精英 / Boss 时大血条换成跟着它(hit_landed)
 var battle: BattleSpace = null:
@@ -45,6 +55,11 @@ var _mp_bar: VitalsBar
 var _special_bar: VitalsBar
 ## 右上角那块面板: 地牢里的状态(分格 / 命中统计 / 命中规则 / 小地图), 城镇里藏着
 var _status: PanelContainer
+## 两块面板按地点该不该显示(没被窗口压掉的话): 实际显不显示 = 这个 and 还有没被压掉的行, 见 _yield_to_windows
+var _status_wanted := false
+var _town_wanted := false
+## 三块面板整个收起来(截图用: 缩小镜头拍整个房间的时候不让面板盖着)。见 set_panels_hidden
+var panels_hidden := false
 var _minimap: Minimap
 ## 右上角那块面板在城镇里的样子: 标题(城镇的名字)/ 城镇小地图 / 焦点街区的名字和里面有什么。地牢里藏着
 var _town_panel: PanelContainer
@@ -60,6 +75,7 @@ var _elite: Monster = null
 var _focus_room: Room = null
 var _banner: Label
 var _banner_tween: Tween
+var _banner_layer: CanvasLayer
 var _help: VBoxContainer
 var _stats: VBoxContainer
 var _dungeon_column: VBoxContainer
@@ -83,6 +99,7 @@ func _ready() -> void:
 	_build_banner()
 
 func _process(_delta: float) -> void:
+	_yield_to_windows()
 	if battle == null or player == null or not is_instance_valid(player):
 		return
 	_hp_bar.set_stats(maxi(player.hp, 0), player.max_hp)
@@ -130,6 +147,42 @@ func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
 		_labels[key].text = text
 
+## 让位: 开着的窗口压到了面板里的哪一行, 那一行就先收起来; 窗口关掉 / 挪开, 再出来。
+## 三块面板(左上角的说明、地牢里右上角的状态、城镇里右上角的小地图)里的每一行都算, 嵌着的一列(状态面板左列里的那几行统计)也一行一行看;
+## 面板自己跟着变矮, 不会出现半行字被窗口压着; 一行都不剩的时候整块面板(连底板)收起来。人物属性窗口(480 高, 摆在窗口带的哪儿都压进说明面板)、
+## 地牢里的物品栏窗口压着状态面板的底下三行、玩家把窗口拖到面板上, 都靠它。开着的窗口的矩形问 UiWindow。每帧都算一遍
+func _yield_to_windows() -> void:
+	var covers := UiWindow.open_rects()
+	var help: Control = _help.get_parent()
+	help.visible = not panels_hidden and _hide_covered(_help, covers)
+	_status.visible = not panels_hidden and _status_wanted and _hide_covered(_status.get_child(0), covers)
+	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
+
+## 把三块面板整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
+## 所以不能从外面直接改它们的 visible
+func set_panels_hidden(on: bool) -> void:
+	panels_hidden = on
+	_yield_to_windows()
+
+## box 里的每一行: 被任何一个矩形压到就藏起来, 没被压到的显示。嵌着的一列(BoxContainer)进去一行一行看。返回还有没有留着的行
+func _hide_covered(box: Node, covers: Array[Rect2]) -> bool:
+	var any := false
+	for child in box.get_children():
+		if child is BoxContainer:
+			any = _hide_covered(child, covers) or any
+			continue
+		var c := child as Control
+		if c == null:
+			continue
+		var covered := false
+		for r in covers:
+			if c.get_global_rect().intersects(r):
+				covered = true
+				break
+		c.visible = not covered
+		any = any or not covered
+	return any
+
 ## 接上游戏流程: 之后 HUD 跟着 Game 切换地点(城镇 / 地牢)换内容
 func bind_game(p_game: Game) -> void:
 	game = p_game
@@ -143,8 +196,8 @@ func bind_game(p_game: Game) -> void:
 ## 进城时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
 func _on_place_changed(place: Node) -> void:
 	dungeon = place as Dungeon
-	_status.visible = dungeon != null
-	_town_panel.visible = dungeon == null and place is PlaceMap
+	_status_wanted = dungeon != null
+	_town_wanted = dungeon == null and place is PlaceMap   # 显不显示由 _yield_to_windows 每帧套上去
 	if dungeon != null:
 		_town_map.map = null   # 刚才那个城镇已经跟着旧地点没了
 		_set_dungeon_help()
@@ -545,12 +598,15 @@ func _build_banner() -> void:
 	_banner.anchor_bottom = 0.0
 	_banner.offset_left = -520
 	_banner.offset_right = 520
-	# 横幅放在场地上沿(面板都在 y=290 以上, 不会互相遮挡)
-	_banner.offset_top = 296
-	_banner.offset_bottom = 352
+	# 横幅夹在左上角的说明面板(到 305)和结算画面(368)之间: 以前在 296, 字坐在说明面板的底边上(见 BANNER_TOP)
+	_banner.offset_top = BANNER_TOP
+	_banner.offset_bottom = BANNER_TOP + BANNER_HEIGHT
 	_banner.add_theme_font_size_override("font_size", 32)
 	_banner.modulate.a = 0.0
-	_root.add_child(_banner)
+	_banner_layer = CanvasLayer.new()
+	_banner_layer.layer = BANNER_LAYER
+	add_child(_banner_layer)
+	_banner_layer.add_child(_banner)
 
 func _panel(anchor_right: bool, width: float) -> VBoxContainer:
 	var panel := PanelContainer.new()

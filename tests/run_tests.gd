@@ -5,6 +5,7 @@ extends Node
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
 ## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
+## + 窗口的位置(拖动、贴角记进设置文件、提到最前; 面板按行让位; 技能树的视口滚动)
 ## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
 ## + 刷怪的进阶(权重 / 一个房间里的上限、精英房 = 固定几只精英 + 小怪、写坏的配置和放不下的刷怪表、大房间按单元分堆、远程怪的站位、HUD 上的怪物值)
 ## + 属性强化 / 抗性、异常状态(属强进伤害; 异常状态的发动几率 / 异常抗性 / 持续伤害 / 眩晕 / 冰冻 / 束缚, 状态图标; 配置、规则、界面)
@@ -950,6 +951,9 @@ func _run() -> void:
 	SaveDB.slot = "1"
 	SaveDB.quiet = true
 	SaveDB.erase()
+	# 窗口拖到哪儿了记在设置文件里(UiWindow): 也换成测试自己的文件, 开头和结尾都清掉, 上一次跑测试拖过的位置不带进来
+	UiWindow.save_path = "user://tests_window.cfg"
+	_wipe_window_layout()
 	print("=== dungeon layout generation ===")
 	await _test_layout()
 	print("=== lanes config ===")
@@ -1057,6 +1061,10 @@ func _run() -> void:
 	await _test_shop_data()
 	await _test_gold_ground()
 	await _test_shop_ui()
+	print("=== windows: dragging, raising, panels yielding to them, tooltips; the skill tree scrolling; remembered placements")
+	await _test_windows()
+	await _test_skill_tree_scroll()
+	await _test_window_settings()
 	print("=== save: the save file and its checks, autosaving, starting from a save, the character select screen ===")
 	await _test_save_data()
 	await _test_save_game()
@@ -1065,8 +1073,14 @@ func _run() -> void:
 	await _test_i18n_tables()
 	await _test_i18n_switch()
 	SaveDB.erase()
+	_wipe_window_layout()
 	print("=== %d checks, %d failures ===" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
+
+## 清掉记着窗口位置的设置文件(和测试的存档一样是测试自己的文件)
+func _wipe_window_layout() -> void:
+	if FileAccess.file_exists(UiWindow.save_path):
+		DirAccess.remove_absolute(UiWindow.save_path)
 
 # ---------------------------------------------------------------- 属性强化 / 抗性、异常状态: 配置
 ## data/ailments.json、character.json 的 combat.element / combat.ailment、属性键 el_* / res_* / ailment_resist: 读出来的值;
@@ -12723,6 +12737,617 @@ func _test_gold_ground() -> void:
 	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
 	await _drop(main)
 
+
+# ---------------------------------------------------------------- 窗口: 拖动、记住、提到最前、面板让位
+## 每个窗口的标题是把子: 拖得动、松开贴到最近的角并记进设置文件、始终留在屏幕里、右键回默认; 点到的 / 打开的窗口提到最前,
+## 手里拿着物品 / 确认框开着的时候那个界面钉在最前面; 说明 / 状态 / 小地图面板被窗口压到的行收起来; 横幅在面板下面;
+## 提示框不压窗口带的最下面。记进设置文件的摆法(重开还在、写坏的当没写、读进来 / 变长之后夹回屏幕里)见 _test_window_settings,
+## 技能树的滚动见 _test_skill_tree_scroll
+func _test_windows() -> void:
+	# 前面的测试开过窗口, 那些场景早就释放了: 登记表里只剩这些已经没有了的条目, 查的时候一个都不算
+	_check(UiWindow._all.size() >= 5 and UiWindow.windows().is_empty() and UiWindow.find("skills") == null and UiWindow.open_rects().is_empty(),
+		"WINDOWS: windows freed with their scenes are not listed any more - the registry only counts live ones")
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var inv := player.inventory
+	var hud: CanvasLayer = main.get_node("HUD")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var ch: CanvasLayer = main.get_node("CharacterUI")
+	var shop: ShopUI = main.get_node("ShopUI")
+	var clear_ui: ClearUI = main.get_node("ClearUI")
+	var skills := UiWindow.find("skills")
+	var bag := UiWindow.find("inventory")
+	var charac := UiWindow.find("character")
+	var shop_w := UiWindow.find("shop")
+	var results := UiWindow.find("results")
+
+	# --- 五个窗口都挂上了(大地图不挂); 把手 = 标题那一行: 接鼠标、贴着窗口的上沿、停上去是移动的光标
+	_check(skills != null and bag != null and charac != null and shop_w != null and results != null and UiWindow.windows().size() == 5
+		and skills.base_layer == 1 and charac.base_layer == 1 and results.base_layer == 1 and bag.base_layer == 2 and shop_w.base_layer == 3 and UiWindow.top() == null and UiWindow.pinned() == null,
+		"WINDOWS: the skill, character, inventory, shop and results windows are draggable windows (the world map is not); nothing is raised or pinned at first")
+	shop.open("general_store")
+	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
+	await _press("toggle_skills")
+	await _press("toggle_character")
+	await _press("toggle_inventory")
+	await _step(4)
+	var handles_ok := true
+	for w in UiWindow.windows():
+		var win: Rect2 = w.panel.get_global_rect()
+		var r: Rect2 = w.handle.get_global_rect()
+		handles_ok = handles_ok and w.ui == w.panel.get_parent() and w.panel.is_ancestor_of(w.handle) and w.handle.mouse_filter == Control.MOUSE_FILTER_STOP \
+			and is_equal_approx(r.position.y, win.position.y + UiKit.PANEL_TOP) and r.end.y <= win.position.y + 42.0 and r.position.x >= win.position.x and r.end.x <= win.end.x \
+			and w.handle.mouse_default_cursor_shape == Control.CURSOR_MOVE and w.is_home()
+	_check(handles_ok, "WINDOWS: each window's title row takes the mouse at the top of the window (the node that drags it hangs off that row) and shows a move cursor")
+	# 按在标题上: 窗口开始跟着鼠标, 同时被提到最前面(上一个被提的回到自己的图层)
+	await _mouse_move(_grab_point("skills"))
+	await _mouse_down(_grab_point("skills"))
+	var raised_on_press: bool = skills.dragging() and skills_ui.layer == UiWindow.TOP_LAYER and items.layer == bag.base_layer and ch.layer == charac.base_layer and UiWindow.top() == skills
+	await _mouse_up(_grab_point("skills"))
+	_check(raised_on_press and not skills.dragging() and skills.is_home(), "WINDOWS: pressing a title starts a drag and raises that window to the front - the window raised before goes back to its own layer")
+	shop.closed_by_game()
+	clear_ui.hide_results()
+	await _press("toggle_character")
+	await _press("toggle_inventory")
+	await _step(3)
+
+	# --- 默认摆法: 技能窗口的顶在 277(树的视口固定 4 行), 城镇里在说明面板(到 236)的下面——每一行说明都看得见
+	var help_full: Rect2 = hud._help.get_parent().get_global_rect()
+	var home := _win_rect("skills")
+	_check(home.position.is_equal_approx(Vector2(16.0, 277.0)) and is_equal_approx(home.end.y, 720.0 - UiKit.WINDOW_BOTTOM) and is_equal_approx(home.size.x, 348.0)
+		and skills.corner() == Vector2i(0, 1) and help_full.end.y < home.position.y and _help_visible(hud) == _help_texts(hud) and is_equal_approx(help_full.end.y, 236.0),
+		"WINDOWS: by default the skill window sits at the left above the bottom row, its top at 277, clear of the town's help panel - every help line is on show  [window %s, help %s]"
+			% [str(home), str(help_full)])
+	await _press("toggle_character")
+	await _step(4)
+	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 136.0)) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
+		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 136  [%s]" % str(_win_rect("character")))
+	await _press("toggle_character")
+	await _press("toggle_inventory")
+	await _step(4)
+	_check(_win_rect("inventory").position.is_equal_approx(Vector2(622.0, 294.0)) and bag.corner() == Vector2i(1, 1) and not _win_rect("inventory").intersects(home)
+		and _win_rect("inventory").position.x - _win_rect("character").end.x > 0.0, "WINDOWS: ...and the inventory window at the bottom right, top at 294 - the three fit in a row without covering each other  [%s]" % str(_win_rect("inventory")))
+	await _press("toggle_inventory")
+	await _step(2)
+
+	# --- 只是点了一下标题(按下就松开): 窗口不动、不记
+	await _mouse_click(_grab_point("skills"))
+	_check(skills.is_home() and _win_rect("skills") == home and UiWindow.saved_of("skills").is_empty() and not skills.dragging(), "WINDOWS: clicking a title without moving the mouse leaves the window where it is and remembers nothing")
+	# 手只抖了 2 像素(不到 UiWindow.DRAG_MIN)就松开: 也算没拖——窗口不动、不贴角、不记
+	var g0: Vector2 = _grab_point("skills")
+	await _mouse_move(g0)
+	await _mouse_down(g0)
+	await _mouse_move(g0 + Vector2(2.0, 1.0))
+	await _step(1)
+	var still: bool = skills.dragging() and _win_rect("skills") == home   # 按着 = 在拖(哪怕没挪), 窗口还没动
+	await _mouse_up(g0 + Vector2(2.0, 1.0))
+	await _step(2)
+	_check(still and _win_rect("skills") == home and skills.is_home() and UiWindow.saved_of("skills").is_empty(), "WINDOWS: a press that only trembles by a couple of pixels is not a drag either - nothing moves, nothing is anchored or remembered")
+	# 标题中间(两段文字中间的弹簧那儿)也归标题这一行: 按下照样是在拖
+	var mid: Vector2 = skills.handle.get_global_rect().get_center()
+	await _mouse_move(mid)
+	await _mouse_down(mid)
+	var mid_ok: bool = skills.dragging() and skills_ui.layer == UiWindow.TOP_LAYER
+	await _mouse_up(mid)
+	_check(mid_ok and skills.is_home(), "WINDOWS: the whole title row is the handle - the gap between its texts takes the press too")
+
+	# --- 拖: 抓着标题挪 (100, -60), 整扇窗口跟着走
+	var g: Vector2 = _grab_point("skills")
+	await _mouse_move(g)
+	await _mouse_down(g)
+	await _mouse_move(g + Vector2(100.0, -60.0))
+	await _step(1)
+	var during := _win_rect("skills")
+	_check(skills.dragging() and during.position.is_equal_approx(home.position + Vector2(100.0, -60.0)) and during.size == home.size, "WINDOWS: dragging the title moves the whole window with the mouse  [%s]" % str(during))
+	await _mouse_up(g + Vector2(100.0, -60.0))
+	await _step(3)
+	var moved := _win_rect("skills")
+	_check(not skills.dragging() and moved == during and not skills.is_home() and skills.corner() == Vector2i(0, 1) and is_equal_approx(skills_ui._window.anchor_left, 0.0)
+		and is_equal_approx(skills_ui._window.anchor_top, 1.0) and skills_ui._window.grow_horizontal == Control.GROW_DIRECTION_END and skills_ui._window.grow_vertical == Control.GROW_DIRECTION_BEGIN,
+		"WINDOWS: on release the window anchors itself to the nearest corner of the screen (bottom-left here: its centre is still in the lower half), so that later it grows away from that corner")
+	var saved := UiWindow.saved_of("skills")
+	_check(saved.size() == 8 and saved[0] == 0.0 and saved[1] == 1.0 and saved[2] == 0.0 and saved[3] == 1.0 and UiWindow.rect_of(saved, Vector2(1280.0, 720.0)).is_equal_approx(moved),
+		"WINDOWS: where it was left is written to the settings file - anchors and offsets that add up to the same rectangle  [%s]" % str(saved))
+	# 让位: 拖过来的窗口压住了说明面板的最后一行, 那一行收起来, 别的都在
+	_check(_help_visible(hud).size() == _help_texts(hud).size() - 1 and not _help_visible(hud).has("1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language")
+		and _rows_uncovered(hud._help) and hud._help.get_parent().get_global_rect().end.y <= moved.position.y,
+		"WINDOWS: a window dragged onto the help panel hides the lines it covers; the other lines stay and the panel shrinks clear of the window")
+	await _press("toggle_skills")
+	await _step(3)
+	_check(not skills_ui.is_open() and _help_visible(hud) == _help_texts(hud) and hud._help.get_parent().get_global_rect().is_equal_approx(help_full), "WINDOWS: closing the window brings every help line back")
+	await _press("toggle_skills")
+	await _step(3)
+	_check(skills_ui.is_open() and _win_rect("skills").position.is_equal_approx(moved.position), "WINDOWS: reopening it finds it where it was dragged to")
+
+	# --- 右键点标题: 回默认的地方, 记着的抹掉
+	await _mouse_click(_grab_point("skills"), MOUSE_BUTTON_RIGHT)
+	await _step(3)
+	_check(skills.is_home() and _win_rect("skills").position.is_equal_approx(home.position) and skills.corner() == Vector2i(0, 1) and UiWindow.saved_of("skills").is_empty()
+		and _help_visible(hud) == _help_texts(hud), "WINDOWS: right-clicking the title puts the window back to its default place and drops what was remembered")
+	# 拖过之后再只是点一下标题(不挪): 不重新贴角、不记
+	await _mouse_click(_grab_point("skills"))
+	_check(skills.is_home() and _win_rect("skills").position.is_equal_approx(home.position) and UiWindow.saved_of("skills").is_empty() and skills.corner() == Vector2i(0, 1),
+		"WINDOWS: after a drag a plain click on the title anchors nothing and remembers nothing")
+
+	# --- 拖出屏幕: 整扇窗口留在屏幕里
+	await _press("toggle_inventory")
+	await _step(4)
+	var inv_home := _win_rect("inventory")
+	await _mouse_move(_grab_point("inventory"))
+	await _mouse_down(_grab_point("inventory"))
+	await _mouse_move(_grab_point("inventory") + Vector2(-1300.0, -800.0))
+	await _step(1)
+	var clamped: bool = _win_rect("inventory").position.is_equal_approx(Vector2.ZERO) and _win_rect("inventory").size == inv_home.size
+	await _mouse_up(_grab_point("inventory") + Vector2(-1300.0, -800.0))
+	await _step(2)
+	_check(clamped and _win_rect("inventory").position.is_equal_approx(Vector2.ZERO) and bag.corner() == Vector2i.ZERO and not bag.dragging() and UiWindow.saved_of("inventory").size() == 8,
+		"WINDOWS: a window cannot be dragged off the screen - it stops with its top-left at the screen's corner and stays there  [%s]" % str(_win_rect("inventory")))
+	await _mouse_click(_grab_point("inventory"), MOUSE_BUTTON_RIGHT)
+	await _step(2)
+	_check(bag.is_home() and _win_rect("inventory").position.is_equal_approx(inv_home.position) and UiWindow.saved_of("inventory").is_empty(), "WINDOWS: right-click puts the inventory window back to the bottom-right corner")
+
+	# --- 提到最前: 两个窗口叠着的时候, 鼠标按在哪个上哪个就到前面, 这一下也落在它身上。
+	#     把技能窗口的标题拖到物品栏窗口自己的标题上: 两个把手叠在同一点, 右键点它是谁的就看谁在上面(右键点标题 = 回默认, 看得出是谁收到的)
+	var under: Vector2 = _grab_point("inventory")
+	await _drag_window("skills", under - _grab_point("skills"))
+	await _step(2)
+	var skill_rect := _win_rect("skills")
+	_check(skill_rect.intersects(_win_rect("inventory")) and skills_ui.layer == UiWindow.TOP_LAYER and items.layer == bag.base_layer and _grab_point("skills").is_equal_approx(under)
+		and _grab_point("inventory").is_equal_approx(under) and skills.corner() == Vector2i(1, 1) and is_equal_approx(skills_ui._window.anchor_left, 1.0)
+		and is_equal_approx(skills_ui._window.anchor_right, 1.0) and is_equal_approx(skills_ui._window.anchor_top, 1.0) and is_equal_approx(skills_ui._window.anchor_bottom, 1.0),
+		"WINDOWS: a window can be dragged onto another one - the one last touched is on top; released in the lower-right quarter of the screen it anchors to that corner  [skills %s, inventory %s]" % [str(skill_rect), str(_win_rect("inventory"))])
+	await _mouse_click(under, MOUSE_BUTTON_RIGHT)
+	_check(skills.is_home() and items.hand() == null, "WINDOWS: with the skill window on top, a click where the two overlap goes to the skill window (a right-click on its title sends it home)")
+	await _drag_window("skills", under - _grab_point("skills"))
+	await _step(2)
+	await _mouse_down(inv_home.position + Vector2(600.0, 300.0))   # 物品栏窗口右下角: 没被技能窗口盖住的地方
+	await _mouse_up(inv_home.position + Vector2(600.0, 300.0))
+	var inv_on_top: bool = items.layer == UiWindow.TOP_LAYER and skills_ui.layer == skills.base_layer and UiWindow.top() == bag
+	await _mouse_click(under, MOUSE_BUTTON_RIGHT)
+	_check(inv_on_top and not skills.is_home() and bag.is_home() and UiWindow.saved_of("skills").size() == 8 and not UiWindow.saved_of("inventory").is_empty() == false,
+		"WINDOWS: pressing the covered window's visible part brings it to the front - now a click where they overlap goes to the inventory (its own title: it is already home), not to the skill window's title underneath")
+	skills.go_home()
+	await _step(2)
+	# 两个窗口在同一个图层里叠着(技能 / 人物属性界面的图层都是 1; 先开一下物品栏把"最前"让给它, 再关掉):
+	# 按在技能窗口和人物属性窗口重叠的地方, 画在上面、真正收到这一下的是场景树里排在后面的技能界面——提上去的也得是它
+	var was_open: bool = items.is_open()
+	if was_open:   # 上一段开着物品栏: 先关掉, 下面的步骤按"关着"算
+		await _press("toggle_inventory")
+		await _step(2)
+	await _press("toggle_character")
+	await _step(3)
+	await _drag_window("skills", Vector2(300.0, -100.0))
+	await _press("toggle_inventory")
+	await _step(3)
+	var both_base: bool = skills_ui.layer == skills.base_layer and ch.layer == charac.base_layer and items.layer == UiWindow.TOP_LAYER
+	await _press("toggle_inventory")
+	await _step(3)
+	both_base = both_base and skills_ui.layer == skills.base_layer and ch.layer == charac.base_layer
+	await _mouse_move(Vector2(500.0, 480.0))
+	await _mouse_down(Vector2(500.0, 480.0))
+	var later_raised: bool = UiWindow.top() == skills and skills_ui.layer == UiWindow.TOP_LAYER and ch.layer == charac.base_layer
+	await _mouse_up(Vector2(500.0, 480.0))
+	_check(both_base and _win_rect("skills").intersects(_win_rect("character")) and skills.later_than(charac) and later_raised and not skills.dragging(),
+		"WINDOWS: two windows on the same layer overlap - a press where they overlap goes to the one drawn on top (later in the scene tree: the skill window) and raises that one  [skills %s, character %s]" % [str(_win_rect("skills")), str(_win_rect("character"))])
+	skills.go_home()
+	# 窗口都关着的时候按在它们原来在的地方: 什么也不提(图层不变)
+	if skills_ui.is_open():
+		await _press("toggle_skills")
+	if ch.is_open():
+		await _press("toggle_character")
+	await _step(3)
+	var none_open: bool = not skills_ui.is_open() and not ch.is_open() and not items.is_open()
+	var layers0: Array[int] = [skills_ui.layer, ch.layer]
+	await _mouse_move(Vector2(500.0, 300.0))
+	await _mouse_down(Vector2(500.0, 300.0))
+	await _step(1)
+	none_open = none_open and skills_ui.layer == layers0[0] and ch.layer == layers0[1]
+	await _mouse_up(Vector2(500.0, 300.0))
+	_check(none_open, "WINDOWS: a press where a closed window sits raises nothing - only open windows take a press")
+	await _press("toggle_skills")   # 后面几段要用开着的技能窗口 / 物品栏窗口
+	if was_open:
+		await _press("toggle_inventory")
+	await _step(3)
+
+	# --- 手里拿着物品: 物品栏界面钉在最前面(它铺满屏幕、接"点到窗口外面"的那一层得在所有窗口上面), 别的窗口提不上去
+	var sword := _ref_of(inv, "iron_sword")
+	await _mouse_click(items.slot_view(sword).get_global_rect().get_center())
+	_check(items.hand() != null and UiWindow.pinned() == bag and items.layer == UiWindow.TOP_LAYER and UiWindow.top() == bag, "WINDOWS: picking up an item pins the inventory UI on top")
+	await _mouse_down(_grab_point("skills"))
+	await _step(1)
+	await _mouse_up(_grab_point("skills"))
+	_check(not skills.dragging() and skills_ui.layer == skills.base_layer and skills.is_home() and items.hand() != null and _ground(player.get_parent()).is_empty(),
+		"WINDOWS: while an item is held, pressing another window's title neither raises nor drags it - and the item is not dropped")
+	await _mouse_click(Vector2(640.0, 80.0), MOUSE_BUTTON_RIGHT)
+	_check(items.hand() == null and UiWindow.pinned() == null, "WINDOWS: putting the item back unpins it")
+	await _mouse_down(_grab_point("skills"))
+	await _step(1)
+	var again: bool = skills.dragging() and skills_ui.layer == UiWindow.TOP_LAYER and UiWindow.pinned() == null
+	await _mouse_up(_grab_point("skills"))
+	_check(again, "WINDOWS: with nothing in hand the same press raises the skill window and starts a drag again")
+	skills.go_home()
+	# 丢弃确认框开着的时候也一样(确认框的压暗要盖住所有窗口)
+	inv.add(ItemDB.item("swift_boots"))
+	var boots := Inventory.Ref.bag("equipment", 1)
+	for i in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
+		var s := inv.stack_at(Inventory.Ref.bag("equipment", i))
+		if s != null and s.def.id == "swift_boots":
+			boots = Inventory.Ref.bag("equipment", i)
+	await _mouse_click(items.slot_view(boots).get_global_rect().get_center())
+	await _mouse_click(OUTSIDE)
+	var confirm_ok: bool = items.confirm_open() and UiWindow.pinned() == bag and items.layer == UiWindow.TOP_LAYER
+	await _mouse_down(_grab_point("skills"))
+	await _mouse_up(_grab_point("skills"))
+	confirm_ok = confirm_ok and not skills.dragging() and skills_ui.layer == skills.base_layer and items.confirm_open()
+	items.cancel_confirm()
+	_check(confirm_ok and items.hand() == null and UiWindow.pinned() == null, "WINDOWS: with the drop confirmation open the inventory UI stays pinned on top - other windows cannot be raised over it")
+	await _press("toggle_inventory")
+	await _step(2)
+	# 商店的确认框(卖稀有装备先问一句)开着的时候反过来: 商店界面钉在最前面, 开着的物品栏窗口提不上去——
+	# 确认框的 Cancel 正好落在物品栏窗口的格子上, 物品栏要是被提上去, 这一下就落在格子上(把东西拿起来), 确认框关不掉
+	inv.add(ItemDB.item("swift_boots"))
+	shop.open("general_store")
+	await _press("toggle_inventory")
+	await _step(4)
+	shop._select_tab(1)
+	await _step(3)
+	var listed := {}
+	for i in shop.row_count():
+		listed[shop.row(i).def.id] = i
+	var bi: int = listed.get("swift_boots", -1)
+	while bi >= 0 and not shop._scroll.get_global_rect().encloses(shop.row(bi).get_global_rect()):
+		await _mouse_wheel(shop._scroll.get_global_rect().get_center())
+	var boots_left: int = inv.count_of("swift_boots")
+	await _mouse_click(shop.row(bi).get_global_rect().get_center())
+	var shop_pin: bool = bi >= 0 and shop.confirm_open() and UiWindow.pinned() == shop_w and shop.layer == UiWindow.TOP_LAYER and items.layer == bag.base_layer \
+		and bag.is_home() and items.hand() == null
+	await _mouse_down(_grab_point("inventory"))
+	await _step(1)
+	await _mouse_up(_grab_point("inventory"))
+	shop_pin = shop_pin and not bag.dragging() and items.layer == bag.base_layer and bag.is_home() and shop.confirm_open()
+	await _mouse_click(shop.confirm_cancel().get_global_rect().get_center())
+	_check(shop_pin and not shop.confirm_open() and items.hand() == null and inv.count_of("swift_boots") == boots_left and shop.is_open() and UiWindow.pinned() == null,
+		"WINDOWS: with the shop's confirmation open it is the shop UI that is pinned on top - the inventory window under its buttons cannot be raised, so a click on Cancel cancels and picks up nothing")
+	# 商店的窗口也拖得动: 抓着标题挪 (40, -30); 右键回默认的地方
+	var shop_home: Rect2 = shop.window().get_global_rect()
+	await _drag_window("shop", Vector2(40.0, -30.0))
+	await _step(2)
+	var shop_moved: Rect2 = shop.window().get_global_rect()
+	await _mouse_click(_grab_point("shop"), MOUSE_BUTTON_RIGHT)
+	await _step(2)
+	_check(shop_moved.position.is_equal_approx(shop_home.position + Vector2(40.0, -30.0)) and shop_moved.size == shop_home.size and shop.window().get_global_rect().is_equal_approx(shop_home)
+		and UiWindow.saved_of("shop").is_empty(), "WINDOWS: the shop window drags by its title like the others - a right-click puts it back  [moved %s]" % str(shop_moved))
+	shop.closed_by_game()
+	await _press("toggle_inventory")
+	await _step(2)
+	# 人物属性窗口标题的中间(名字和等级之间的弹簧)也归标题这一行
+	await _press("toggle_character")
+	await _step(4)
+	mid = charac.handle.get_global_rect().get_center()
+	await _mouse_move(mid)
+	await _mouse_down(mid)
+	mid_ok = charac.dragging()
+	await _mouse_up(mid)
+	_check(mid_ok and charac.is_home(), "WINDOWS: ...and the character window's title too")
+	await _press("toggle_character")
+	await _step(3)
+
+	# --- 让位(默认摆法): 人物属性窗口 480 高、顶在 136, 压进说明面板——被它压到的那几行收起来, 标题和头两行说明还在, 留下的行没有被压着
+	await _press("toggle_character")
+	await _step(4)
+	var vis := _help_visible(hud)
+	_check(vis.size() == 4 and vis[0] == "ELMSFORD" and vis[3].begins_with("Command") and _rows_uncovered(hud._help)
+		and hud._help.get_parent().get_global_rect().end.y <= _win_rect("character").position.y + UiKit.PANEL_BOTTOM and _help_texts(hud).size() == 8 and _help_texts(hud) == PackedStringArray([
+			"ELMSFORD", "TOWN  ·  Market Square", "Move      WASD / Arrows (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)",
+			"Command    tap a direction, then J / Space / Q / E: casts the skill with that command", "World map     N  ->  pick a region, a dungeon and a difficulty",
+			"Travel     street's edge  ->  next district        back-wall gates  ->  that region's map", "I  inventory      K  skills      P  character      X  pick up / shop",
+			"1 - 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"]),
+		"WINDOWS: the character window cannot help covering the help panel - the lines it covers are hidden, the title and the first two lines stay on show  [%s]" % str(vis))
+	await _press("toggle_character")
+	await _step(3)
+	_check(hud._help.get_parent().get_global_rect().is_equal_approx(help_full) and _help_visible(hud).size() == 8, "WINDOWS: closing it brings the whole help panel back")
+	# 城镇小地图的面板也一样
+	var town_panel_full: Rect2 = hud.town_panel().get_global_rect()
+	await _press("toggle_inventory")
+	await _step(2)
+	await _drag_window("inventory", Vector2(16.0, -294.0))
+	await _step(3)
+	_check(bag.corner() == Vector2i(1, 0) and not hud.town_panel().visible and not hud.town_map().is_visible_in_tree() and not hud._town_title.is_visible_in_tree()
+		and _rows_uncovered(hud._town_panel) and not hud._labels["town_place"].is_visible_in_tree() and hud.town_map().map != null,
+		"WINDOWS: a window dragged over the whole town map panel hides all of its rows the same way - and with no row left, the panel itself  [panel %s, window %s]" % [str(hud.town_panel().get_global_rect()), str(_win_rect("inventory"))])
+	# 小地图藏着的时候鼠标停在它原来在的地方(现在是那个窗口上面): 不算停在街区上, 焦点不变
+	var tm: TownMap = hud.town_map()
+	var focus0: Place = tm.focus()
+	await _mouse_move(tm.global_position + tm.cell_rect(Vector2i(-1, 0)).get_center())
+	await _step(2)
+	_check(tm.focus() == focus0 and tm.hovered() == null and not hud.town_panel().visible, "WINDOWS: with the town map hidden under a window the mouse over where it was hovers no district - the focus stays")
+	await _mouse_click(_grab_point("inventory"), MOUSE_BUTTON_RIGHT)
+	await _step(3)
+	_check(hud.town_panel().get_global_rect().is_equal_approx(town_panel_full) and hud.town_map().is_visible_in_tree() and hud._town_title.is_visible_in_tree(), "WINDOWS: moving the window away brings the panel back")
+
+	# --- 提示框不压窗口带的最下面: 停在纸娃娃最下面一排的格子上, 提示框翻到鼠标上面
+	await _mouse_move(items.slot_view(Inventory.Ref.equip("belt")).get_global_rect().get_center())
+	var tip: Rect2 = items._tooltip.get_global_rect()
+	_check(items._tooltip.visible and tip.end.y <= 720.0 - UiKit.WINDOW_BOTTOM and tip.end.y <= items._mouse.y - 17.9 and tip.size.y > 60.0,
+		"WINDOWS: a tooltip near the bottom of a window flips above the mouse instead of covering the bottom of the window band  [%s]" % str(tip))
+	# 右边放不下翻到左边: 把铁剑挪到装备页第一行最右边那一格(离屏幕右边只有几十像素)再停上去
+	inv.transfer(Inventory.Ref.bag("equipment", 0), Inventory.Ref.bag("equipment", 5))
+	await _step(2)
+	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 5)).get_global_rect().get_center())
+	await _step(2)
+	var tip_r: Rect2 = items._tooltip.get_global_rect()
+	_check(items._tooltip.visible and items._tt_name.text == "Iron Sword" and tip_r.end.x <= 1280.0 and tip_r.end.x <= items._mouse.x - 17.9 and tip_r.size.x > 200.0,
+		"WINDOWS: a tooltip that would run off the right edge of the screen flips to the left of the mouse  [tooltip %s, mouse %s, name %s]" % [str(tip_r), str(items._mouse), items._tt_name.text])
+	inv.transfer(Inventory.Ref.bag("equipment", 5), Inventory.Ref.bag("equipment", 0))
+	await _mouse_move(Vector2(640.0, 150.0))
+
+	# --- 地牢里: 技能窗口还压着说明面板的最后一行(273 ~ 293)、物品栏窗口压着状态面板的底下三行——都让位; 横幅在两块面板的下面
+	await _drop(main)
+	main = await _spawn_main()
+	hud = main.get_node("HUD")
+	items = main.get_node("ItemUI")
+	skills_ui = main.get_node("SkillUI")
+	ch = main.get_node("CharacterUI")
+	clear_ui = main.get_node("ClearUI")
+	skills = UiWindow.find("skills")
+	bag = UiWindow.find("inventory")
+	charac = UiWindow.find("character")
+	results = UiWindow.find("results")
+	var status_full: Rect2 = hud.status_panel().get_global_rect()
+	help_full = hud._help.get_parent().get_global_rect()
+	_check(_help_texts(hud).size() == 11 and is_equal_approx(help_full.end.y, 305.0) and is_equal_approx(status_full.end.y, 332.0), "WINDOWS: in a dungeon the help panel reaches down to 305 and the status panel to 332 (no window open)")
+	await _press("toggle_skills")
+	await _step(4)
+	vis = _help_visible(hud)
+	_check(vis.size() == 10 and not vis.has("R  play again (new layout)        B  back to town        F1  debug draw      F2  language") and vis.has("1 - 6  quick items      Q E F G H C  cast skills")
+		and _rows_uncovered(hud._help) and skills.is_home(), "WINDOWS: the skill window (top 277) still reaches over the dungeon help panel's last line - that one line hides, the other ten stay on show")
+	await _press("toggle_inventory")
+	await _step(4)
+	_check(hud._rule_label.is_visible_in_tree() == false and not hud._labels["monsters"].is_visible_in_tree() and not hud._labels["points"].is_visible_in_tree()
+		and hud._labels["room"].is_visible_in_tree() and hud._labels["kind"].is_visible_in_tree() and hud._labels["explored"].is_visible_in_tree() and hud._minimap.is_visible_in_tree()
+		and hud._player_title.is_visible_in_tree() and hud._dungeon_title.is_visible_in_tree() and _rows_uncovered(hud._status),
+		"WINDOWS: the inventory window (top 294) covers the bottom of the status panel - the hit rule and the last two rows hide; the minimap and the other rows stay")
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _step(4)
+	_check(hud._rule_label.is_visible_in_tree() and hud._labels["points"].is_visible_in_tree() and hud.status_panel().get_global_rect().is_equal_approx(status_full)
+		and hud._help.get_parent().get_global_rect().is_equal_approx(help_full), "WINDOWS: with the windows closed both panels are whole again")
+	# 结算画面弹出来的时候提到最前面: 开着的物品栏 / 人物属性窗口盖不住它
+	await _press("toggle_inventory")
+	await _press("toggle_character")
+	await _step(3)
+	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
+	_check(clear_ui.is_open() and clear_ui.layer == UiWindow.TOP_LAYER and items.layer == bag.base_layer and ch.layer == charac.base_layer and UiWindow.top() == results
+		and _win_rect("results").intersects(_win_rect("inventory")) and _win_rect("results").intersects(_win_rect("character")),
+		"WINDOWS: the results window pops up in front of the open inventory and character windows (it overlaps both at its place above the bottom row)")
+	# 横幅夹在左上角的说明面板和结算画面之间(结算画面要开着才量得出它摆出来的矩形: 没显示过的时候是收起来的), 画在所有窗口的上面、提示框的下面
+	_check(hud._banner.get_global_rect().position.y > help_full.end.y and hud._banner.get_global_rect().end.y <= _win_rect("results").position.y
+		and is_equal_approx(hud._banner.get_global_rect().position.y, hud.BANNER_TOP) and is_equal_approx(hud._banner.size.y, hud.BANNER_HEIGHT)
+		and (hud._banner.get_parent() as CanvasLayer).layer == hud.BANNER_LAYER
+		and hud.BANNER_LAYER > UiWindow.TOP_LAYER and hud.BANNER_LAYER < 10,   # 物品栏界面的提示框在 10, 技能界面的在 11
+		"WINDOWS: the banner sits between the top-left help panel and the results window - below the one (it used to rest on the panel's bottom edge), clear of the other - on a layer above every window, under the tooltips  [banner %s, help %s, results %s]"
+			% [str(hud._banner.get_global_rect()), str(help_full), str(_win_rect("results"))])
+	# 结算画面也拖得动(抓着标题); 右键回默认的地方
+	var results_home: Rect2 = _win_rect("results")
+	await _drag_window("results", Vector2(-30.0, -20.0))
+	await _step(2)
+	var results_moved: Rect2 = _win_rect("results")
+	await _mouse_click(_grab_point("results"), MOUSE_BUTTON_RIGHT)
+	await _step(2)
+	_check(results_moved.position.is_equal_approx(results_home.position + Vector2(-30.0, -20.0)) and _win_rect("results").is_equal_approx(results_home)
+		and UiWindow.saved_of("results").is_empty(), "WINDOWS: the results window drags by its title too - a right-click puts it back  [moved %s]" % str(results_moved))
+	# 截图用的开关: 三块面板整个收起来 / 放回来
+	clear_ui.hide_results()
+	await _press("toggle_inventory")
+	await _press("toggle_character")
+	await _step(4)
+	hud.set_panels_hidden(true)
+	var stashed: bool = not hud._help.get_parent().visible and not hud.status_panel().visible
+	hud.set_panels_hidden(false)
+	_check(stashed and hud._help.get_parent().visible and hud.status_panel().visible and _help_visible(hud).size() == 11, "WINDOWS: set_panels_hidden takes both top panels away for a shot (the zoomed-out room captures) and brings them back")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 技能树的滚动
+## 技能窗口里露出来的那一块(视口)固定 5 列 x 4 行: 树比它大就滚(滚轮 / 滚动条), 窗口的高度不跟着树的行数长;
+## 滚出视口的格子鼠标够不着(引擎裁掉了输入, _slot_at 也不认); reveal() 把一个技能滚进视口
+func _test_skill_tree_scroll() -> void:
+	var main := await _spawn()
+	var player := _player(main)
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	var scroll: ScrollContainer = skills_ui._tree_scroll
+	var tree: Control = skills_ui._tree
+	var win: Rect2 = skills_ui._window.get_global_rect()
+	var phantom: SkillSlot = skills_ui.tree_slot("phantom_double")
+	var flame: SkillSlot = skills_ui.tree_slot("flame_slash")
+	var focus: SkillSlot = skills_ui.tree_slot("focus")
+	_check(SkillDB.tree_size() == Vector2i(5, 5) and scroll.get_global_rect().size.is_equal_approx(skills_ui.TREE_VIEW) and tree.size.is_equal_approx(Vector2(304.0, 304.0))
+		and scroll.get_v_scroll_bar().visible and not scroll.get_h_scroll_bar().visible,
+		"SKILL TREE: the 5 x 5 tree (304 x 304, 16 px between slots) is taller than the window's 320 x 240 viewport - a vertical scrollbar shows, no horizontal one")
+	_check(is_equal_approx(win.size.x, 348.0) and win.position.is_equal_approx(Vector2(16.0, 277.0)) and is_equal_approx(win.end.y, 720.0 - UiKit.WINDOW_BOTTOM)
+		and is_equal_approx(win.size.y, 339.0), "SKILL TREE: the window stays 348 wide with the scrollbar on show, and 80 px shorter than with all five rows on show  [%s]" % str(win))
+	_check(scroll.scroll_vertical == 0 and skills_ui._shown(focus) and not skills_ui._shown(phantom) and phantom.get_global_rect().position.y >= scroll.get_global_rect().end.y
+		and skills_ui._slot_at(phantom.get_global_rect().get_center()) == null and skills_ui._slot_at(focus.get_global_rect().get_center()) == focus,
+		"SKILL TREE: scrolled to the top, the fifth row is out of the viewport - the mouse cannot hit it; the rows in view can be hit as usual")
+	# 滚出视口的格子上真的点不到: 引擎不把鼠标给被裁掉的控件。鼠标停在第 5 行所在的位置(视口外面, 是窗口下面的提示行)不出提示框
+	await _mouse_move(phantom.get_global_rect().get_center())
+	_check(not skills_ui._tooltip.visible and skills_ui.is_open(), "SKILL TREE: hovering where a scrolled-out slot sits shows no tooltip")
+	# 滚轮: 停在格子上面滚(格子自己吃鼠标, 事件冒泡到视口)
+	await _mouse_wheel(focus.get_global_rect().get_center())
+	_check(scroll.scroll_vertical > 0 and skills_ui._shown(focus), "SKILL TREE: the mouse wheel over the tree scrolls it (%d px)" % scroll.scroll_vertical)
+	# 滚到一半、只露出来一截的格子: 露出来的那一截也不接鼠标
+	scroll.scroll_vertical = 32
+	await _step(2)
+	var top_slot: SkillSlot = skills_ui.tree_slot("basic_mastery")
+	var strip: Rect2 = top_slot.get_global_rect().intersection(scroll.get_global_rect())
+	_check(strip.size.y > 8.0 and strip.size.y < ItemSlot.SIZE and not skills_ui._shown(top_slot) and skills_ui._slot_at(strip.get_center()) == null,
+		"SKILL TREE: a slot that is only half scrolled into view does not count as shown either - the strip of it that peeks in takes no clicks  [strip %s]" % str(strip))
+	# reveal: 把第 5 行的技能滚进视口(第 5 行比视口放得下的多 64 px); 滚进来之后提示框、+ 都点得到
+	skills_ui.reveal("flame_slash")
+	await _step(2)
+	_check(scroll.scroll_vertical == 64 and skills_ui._shown(flame) and skills_ui._shown(phantom) and not skills_ui._shown(skills_ui.tree_slot("basic_mastery"))
+		and skills_ui._slot_at(phantom.get_global_rect().get_center()) == phantom and scroll.get_global_rect().encloses(flame.get_global_rect()),
+		"SKILL TREE: reveal() scrolls a skill into the viewport - the fifth row sits 64 px below what the viewport can show; its slots can be hit now")
+	await _mouse_move(phantom.get_global_rect().get_center())
+	_check(skills_ui._tooltip.visible and skills_ui._tt_name.text == "Phantom Double", "SKILL TREE: hovering a skill scrolled into view shows its tooltip")
+	var sp0: int = player.skills.sp_left()
+	await _mouse_click(flame.get_global_rect().position + SkillSlot.PLUS.get_center())
+	_check(player.skills.rank("flame_slash") == 1 and player.skills.sp_left() == sp0 - SkillDB.skill("flame_slash").sp_cost(1), "SKILL TREE: clicking + on a skill that was scrolled into view learns it")
+	# 滚动之后从树里拖到技能栏: 按格子在屏幕上的位置算
+	await _mouse_drag(flame.get_global_rect().get_center(), skills_ui.bar_slot(3).get_global_rect().get_center())
+	_check(player.skills.slot_skill(3) == "flame_slash", "SKILL TREE: dragging a skill from the scrolled tree onto the bar still works")
+	# 已经整个露在视口里的不滚; 关了再开还停在滚到的地方
+	skills_ui.reveal("phantom_double")
+	await _step(2)
+	_check(scroll.scroll_vertical == 64, "SKILL TREE: reveal() leaves the viewport alone when the skill is already in view")
+	await _press("toggle_skills")
+	await _press("toggle_skills")
+	await _step(3)
+	_check(skills_ui.is_open() and scroll.scroll_vertical == 64 and skills_ui._window.get_global_rect().size.is_equal_approx(Vector2(348.0, 339.0)), "SKILL TREE: closing and reopening the window keeps the tree where it was scrolled to")
+	skills_ui.reveal("basic_mastery")
+	await _step(2)
+	_check(scroll.scroll_vertical == 0 and skills_ui._shown(focus) and not skills_ui._shown(phantom), "SKILL TREE: reveal() scrolls back up for a skill that is scrolled out above the viewport")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 记着的窗口位置: 设置文件
+## 拖过之后的位置记在设置文件里: 重开一份场景还在; 写坏的条目当没写; 读进来 / 窗口内容变长之后跑到屏幕外面的那一截挪回来;
+## 这个文件里别的段(语言选择)和别的条目不动
+func _test_window_settings() -> void:
+	# 各种写坏的摆法都不收
+	var bad := [null, "left", [0, 1, 0, 1, -348, -104, -16, -104, 0], [0, 1, 0, 1, -348, "x", -16, -104], [0, 1, 0, 1, -348, NAN, -16, -104], [0, 1, 0, 1, -348, INF, -16, -104],
+		[0, 1, 0, 1, true, -104, -16, -104], [0.5, 1, 0.5, 1, -320, -252, 320, 0], [0, 1, 1, 1, -348, -104, -16, -104], [1, 1, 1, 1, -642, -322]]
+	var bad_ok := true
+	for p in bad:
+		bad_ok = bad_ok and not UiWindow.valid(p)
+	var good := PackedFloat32Array([1, 0, 1, 0, -400, 16, -152, 496])
+	_check(bad_ok and UiWindow.valid([0, 1, 0, 1, -348.0, -339.0, -16.0, -104.0]) and UiWindow.valid(good) and UiWindow.rect_of(good, Vector2(1280.0, 720.0)).is_equal_approx(Rect2(880.0, 16.0, 248.0, 480.0)),
+		"WINDOW SETTINGS: a remembered placement has to be 8 finite numbers anchored to one corner of the screen - anything else is ignored")
+	# 文件里记着: 人物属性窗口贴着右上角; 商店窗口贴着左上角、顶在 450(货单 2 行的时候底边在 665); 结算画面记的地方有一截在屏幕外面;
+	# 技能窗口 / 物品栏窗口的条目是写坏的
+	var cfg := ConfigFile.new()
+	cfg.set_value("locale", "locale", "en")
+	cfg.set_value(UiWindow.SECTION, "character", [1, 0, 1, 0, -400, 16, -152, 496])
+	cfg.set_value(UiWindow.SECTION, "shop", [0, 0, 0, 0, 16, 450, 476, 665])
+	cfg.set_value(UiWindow.SECTION, "results", [0, 0, 0, 0, 1100, 600, 1740, 852])
+	cfg.set_value(UiWindow.SECTION, "skills", "nonsense")
+	cfg.set_value(UiWindow.SECTION, "inventory", [1, 1, 1, 1, -642, -322])
+	cfg.save(UiWindow.save_path)
+	var main := await _spawn()
+	var inv := _player(main).inventory
+	var ch: CanvasLayer = main.get_node("CharacterUI")
+	var shop: ShopUI = main.get_node("ShopUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var clear_ui: ClearUI = main.get_node("ClearUI")
+	await _press("toggle_character")
+	await _press("toggle_skills")
+	await _press("toggle_inventory")
+	shop.open("general_store")
+	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
+	await _step(6)
+	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 480.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
+		and ch.is_open(), "WINDOW SETTINGS: a window with a remembered placement opens where it was left - here the character window anchored to the top right  [%s]" % str(_win_rect("character")))
+	_check(skills_ui.is_open() and UiWindow.find("skills").is_home() and _win_rect("skills").position.is_equal_approx(Vector2(16.0, 277.0)) and items.is_open()
+		and UiWindow.find("inventory").is_home() and _win_rect("inventory").position.is_equal_approx(Vector2(622.0, 294.0)),
+		"WINDOW SETTINGS: entries that cannot be used (a string, a list of six numbers) are ignored - those windows open at their default places")
+	_check(_win_rect("results").is_equal_approx(Rect2(640.0, 468.0, 640.0, 252.0)) and UiWindow.find("results").corner() == Vector2i.ZERO,
+		"WINDOW SETTINGS: a remembered placement that reaches off the screen is pulled back onto it  [%s]" % str(_win_rect("results")))
+	clear_ui.hide_results()
+	_check(shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 450.0, 460.0, 215.0)) and UiWindow.find("shop").corner() == Vector2i.ZERO and shop.row_count() == 2,
+		"WINDOW SETTINGS: the shop window opens where it was remembered, anchored to the top left  [%s]" % str(shop.window().get_global_rect()))
+	# 货单变长(换到卖东西的那一页, 行多): 贴着上边往下长, 底边要跑出屏幕——被挪回屏幕里
+	var potion := ItemDB.item("potion_hp_small")
+	for i in 9:
+		inv.add(potion, potion.max_stack)
+	shop._select_tab(1)
+	await _step(5)
+	var r: Rect2 = shop.window().get_global_rect()
+	_check(shop.row_count() >= 9 and is_equal_approx(r.size.y, 347.0) and r.position.is_equal_approx(Vector2(16.0, 373.0)) and is_equal_approx(r.end.y, 720.0)
+		and UiWindow.find("shop").corner() == Vector2i.ZERO, "WINDOW SETTINGS: anchored to the top, the window grows downward when its list gets longer - and is shifted back so that it stays on the screen  [%s]" % str(r))
+	shop.closed_by_game()
+
+	# --- 拖出来的位置写进文件: 挪了技能窗口之后, 语言那一段和别的条目都还在; 重开一份场景, 窗口还在拖到的地方
+	await _drag_window("skills", Vector2(184.0, 23.0))
+	await _step(3)
+	var left := _win_rect("skills")
+	var cfg2 := ConfigFile.new()
+	cfg2.load(UiWindow.save_path)
+	var kept: bool = cfg2.get_value("locale", "locale", "") == "en" and cfg2.get_value(UiWindow.SECTION, "character", []) == [1, 0, 1, 0, -400, 16, -152, 496] \
+		and cfg2.get_value(UiWindow.SECTION, "inventory", []) == [1, 1, 1, 1, -642, -322]
+	_check(kept and left.position.is_equal_approx(Vector2(200.0, 300.0)) and UiWindow.saved_of("skills").size() == 8, "WINDOW SETTINGS: dragging writes that window's placement to the file and leaves the rest of the file alone")
+	I18n.set_locale("zh_CN")
+	I18n.set_locale("en")
+	_check(UiWindow.saved_of("skills").size() == 8 and UiWindow.saved_of("character").size() == 8, "WINDOW SETTINGS: switching the language (it is remembered in the same file) leaves the window placements alone")
+	await _drop(main)
+	main = await _spawn()
+	skills_ui = main.get_node("SkillUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	await _press("toggle_skills")
+	await _step(4)
+	_check(skills_ui.is_open() and _win_rect("skills").position.is_equal_approx(Vector2(200.0, 300.0)) and UiWindow.find("skills").corner() == Vector2i(0, 1) and not UiWindow.find("skills").is_home()
+		and hud._help.get_parent().get_global_rect().end.y < 300.0, "WINDOW SETTINGS: a fresh scene starts with the window where it was dragged to (anchored bottom-left: its centre is in the lower half)")
+	await _mouse_click(_grab_point("skills"), MOUSE_BUTTON_RIGHT)
+	await _step(3)
+	var cfg3 := ConfigFile.new()
+	cfg3.load(UiWindow.save_path)
+	_check(UiWindow.find("skills").is_home() and _win_rect("skills").position.is_equal_approx(Vector2(16.0, 277.0)) and not cfg3.has_section_key(UiWindow.SECTION, "skills")
+		and cfg3.has_section_key(UiWindow.SECTION, "character") and cfg3.get_value("locale", "locale", "") == "en",
+		"WINDOW SETTINGS: right-clicking the title drops only that window's entry from the file - the others and the language stay")
+	# 人物属性窗口记在 (880, 16), 重开之后还在那儿; 右键点它的标题回默认的地方、抹掉这一条(套过记着的摆法之后, 默认的那一份还在)
+	await _press("toggle_character")
+	await _step(4)
+	var back: bool = _win_rect("character").position.is_equal_approx(Vector2(880.0, 16.0)) and not UiWindow.find("character").is_home()
+	await _mouse_click(_grab_point("character"), MOUSE_BUTTON_RIGHT)
+	await _step(4)
+	var cfg4 := ConfigFile.new()
+	cfg4.load(UiWindow.save_path)
+	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 136.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
+		"WINDOW SETTINGS: ...the other remembered window is back where it was left too - and right-clicking its title takes it to the default place even then")
+	UiWindow.forget("character")
+	UiWindow.forget("shop")
+	UiWindow.forget("results")
+	UiWindow.forget("inventory")
+	_check(UiWindow.saved().is_empty(), "WINDOW SETTINGS: forget() clears the entries")
+	await _drop(main)
+
+## key 这个窗口在屏幕上的矩形
+func _win_rect(key: String) -> Rect2:
+	return UiWindow.find(key).panel.get_global_rect()
+
+## 抓着 key 这个窗口的标题时按下的那个点: 标题行靠左的地方(右边可能有按钮)
+func _grab_point(key: String) -> Vector2:
+	return UiWindow.find(key).handle.get_global_rect().position + Vector2(30.0, 12.0)
+
+## 抓着 key 这个窗口的标题拖动 by 这么远(按下 -> 挪过去 -> 松开)
+func _drag_window(key: String, by: Vector2) -> void:
+	await _mouse_drag(_grab_point(key), _grab_point(key) + by)
+
+## 说明面板里现在看得见的几行字(被开着的窗口压住的行收起来了, 见 HUD._yield_to_windows)
+func _help_visible(hud: CanvasLayer) -> PackedStringArray:
+	var texts: PackedStringArray = []
+	for label in hud._help.get_children():
+		if label is Label and not label.is_queued_for_deletion() and label.is_visible_in_tree():
+			texts.append(label.text)
+	return texts
+
+## box 里看得见的行都没有被开着的窗口压着(让位的保证: 被压到的行收起来, 留下的整行露在外面; 嵌着的一列也一行一行看)
+func _rows_uncovered(box: Node) -> bool:
+	var covers := UiWindow.open_rects()
+	for child in box.get_children():
+		if child is BoxContainer:
+			if not _rows_uncovered(child):
+				return false
+			continue
+		var c := child as Control
+		if c == null or not c.is_visible_in_tree():
+			continue
+		for r in covers:
+			if c.get_global_rect().intersects(r):
+				return false
+	return true
 
 # ---------------------------------------------------------------- 商店窗口
 ## 在店员旁边按 X 开商店(脚边有东西先捡); 不锁人物; 走出范围 / Esc / 开大地图 / 换地点时关; 地牢里没有;

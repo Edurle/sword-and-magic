@@ -14,6 +14,7 @@ extends CanvasLayer
 ## 不锁人物: 开着的时候照样能走动、开别的窗口。Esc 关; 人物走出店员的范围、换地点、开大地图时 Game 关掉它(shop_closed)。
 ## 图层 3: 物品栏界面(2)的上面、它的提示框(10)的下面。面板登记在 ItemUI.extra_areas 里: 手里拿着物品点到它上面不算扔。
 ## 在场景树里排在 ItemUI 后面、WorldMapUI 前面: Esc 先关商店, 再轮到物品栏。
+## 窗口能拖(标题那一行是把子, 位置记在设置文件里), 打开 / 被点的时候提到最前, 确认框弹出来的时候也把它提到最前: 见 UiWindow
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的(页名、提示、确认框)记着是哪几个控件, 换语言的时候 retranslate() 重写;
 ## 商店的名字、物品的名字显示时才翻译
 
@@ -73,7 +74,8 @@ func _ready() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
 	_window.custom_minimum_size.x = WIDTH
-	# 左下角: 左边贴着屏幕边, 底边和别的窗口一样, 往上长。和右下角的物品栏窗口不重叠
+	# 左下角: 左边贴着屏幕边, 底边和别的窗口一样, 往上长。和右下角的物品栏窗口不重叠。
+	# 位置能拖, 见 UiWindow
 	_window.anchor_top = 1.0
 	_window.anchor_bottom = 1.0
 	_window.offset_left = 16.0
@@ -86,9 +88,10 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 6)
 	_window.add_child(box)
 
-	# 标题: 商店的名字, 右边是身上带着的金币
+	# 标题: 商店的名字, 右边是身上带着的金币。这一行是把窗口拖走的把手: 自己接鼠标, 里面的文字和弹簧不接
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(head)
 	_title = UiKit.label("", UiKit.KEY, 18, head)
 	_spring(head)
@@ -126,6 +129,7 @@ func _ready() -> void:
 	_close = UiKit.button(I18n.t("Close"))
 	_close.pressed.connect(close)
 	foot.add_child(_close)
+	UiWindow.attach(self, _window, head, "shop")
 
 	# 确认框盖在最上面(挡住窗口的鼠标)
 	_build_confirm()
@@ -166,6 +170,7 @@ func open(shop_id: String) -> void:
 	_scroll.scroll_vertical = 0
 	_pending = null
 	_confirm.visible = false
+	_sync_pin()
 	_status.text = ""
 	_status_time = 0.0
 	_window.visible = true
@@ -183,6 +188,7 @@ func closed_by_game() -> void:
 	shop = null
 	_pending = null
 	_confirm.visible = false
+	_sync_pin()
 	_window.visible = false
 	for child in _rows_box.get_children():
 		_rows_box.remove_child(child)
@@ -316,6 +322,7 @@ func _sell(ref: Inventory.Ref) -> void:
 		_pending_id = stack.def.id
 		_write_confirm(stack)
 		_confirm.visible = true
+		_sync_pin()   # 确认框开着: 这个界面钉在最前面(它的压暗在所有窗口上面)
 		return
 	_sell_now(ref, stack)
 
@@ -339,6 +346,11 @@ func cancel_confirm() -> void:
 	_confirm.visible = false
 	_pending = null
 	_pending_id = ""
+	_sync_pin()
+
+## 确认框开着的时候这个界面钉在最前面(它的压暗要盖住所有窗口, 别的窗口提不上去), 关了就解开。见 UiWindow.pin
+func _sync_pin() -> void:
+	UiWindow.pin(UiWindow.find("shop"), _confirm.visible)
 
 ## 确认框的 Sell: 真的卖了。确认的时候那一格里换了别的东西(比如按数字键把药水喝了)就不卖
 func _confirm_sell() -> void:

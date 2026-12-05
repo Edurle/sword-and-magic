@@ -1,10 +1,12 @@
 class_name SkillTree
 extends Control
 ## 技能树窗口里摆技能格子的区域: 按配置里的 pos 摆格子, 在格子后面画"前置技能 -> 后面的技能"的连线。
+## 它有多大(用到几列 x 几行)是它自己的事; 窗口里露得出来的那一块多大在 SkillUI(比它大就在那儿滚)。
 ## 格子长什么样、能不能学由 SkillUI 设。
 
-## 格子之间留多少(连线画在这里)
-const GAP := 20.0
+## 格子之间留多少(连线画在这里)。16: 5 列是 304 px, 加上 8 px 的滚动条正好放进技能窗口 320 宽的视口里(SkillUI.TREE_VIEW);
+## 三个窗口一排把屏幕的宽度占满了, 窗口不能再宽
+const GAP := 16.0
 ## 前置满足了 / 还没满足的连线颜色
 const LINK_MET := UiKit.KEY
 const LINK_OPEN := Color("4c5570")

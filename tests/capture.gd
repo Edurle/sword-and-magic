@@ -13,7 +13,7 @@ extends Node
 ## 11~16 是地城(固定种子, 布局可复现; 11b / 11c 是最大的那个房间里镜头跟着人走(清版 / 调试绘制), 11d 是走过几个房间之后的小地图,
 ## 11e / 11f 是最大的地牢里怪最多的大房间(按房间大小刷怪; 清版 / 调试绘制),
 ## 15b 是 3 x 2 的 Boss 房缩小镜头看全貌; 16 是通关: 通关横幅(只报 2 秒多)和结算画面(这一趟的用时 / 经验 / 金币 / 升级 / 捡起来的战利品,
-## 再打一次 / 选择地下城 / 回城), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
+## 再打一次 / 选择地下城 / 回城; 16b 是通关以后开着物品栏窗口: 结算画面压在它上面), 17~23 是碰撞规则的场景(单房间布局, 没有门; 17b / 17c 是普通攻击连击的第二、三段, 17d 是强制取消: 普攻第一段之后接震地波,
 ## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
 ## 17f 是倒地: 连击第三段把食人魔挑飞, 落地之后它躺在地上; 17g 是人物被食人魔打倒(状态面板写着 downed),
 ## 17h 是起身无敌: 人物躺着起来的时候半透明地闪、棒子从身上穿过去(调试绘制: 包围盒外套着白框),
@@ -25,13 +25,17 @@ extends Node
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
 ## 24e ~ 24j 是商店(南街的商人旁边按 X 开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
-## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上), 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
+## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上, 24k 是鼠标停在货单最后一行上: 提示框翻到鼠标上面(往下放会压到窗口带的底边)),
+## 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G;
 ## 30d ~ 30i 是可破坏物(单房间: 木箱 / 罐子 / 木桶 / 石头站成一排、木箱挨过一下的裂纹、不挡路的骨堆, 人物一招扫过去碎片飞起来 + 掉落弹出来,
 ## 落定之后地上的东西、开着调试绘制看剩下的石头的受击框(粉色, 写着还剩几下); 30h / 30i 是按地牢的配置摆的: forest_trail 的一个房间缩小了拍, 让开门口和怪物的堆,
 ## 30i 开着调试绘制)),
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
-## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度),
+## 技能 / 人物属性 / 物品栏 / 商店 / 结算画面的窗口都能抓着标题拖(UiWindow): 松开时贴到最近的屏幕角、位置记进设置文件, 按在哪个窗口上哪个就提到最前;
+## 左上角的说明面板和右上的两块面板(地牢的状态面板 / 城镇小地图)被开着的窗口压到哪一行, 那一行就先收起来(HUD._yield_to_windows; 一行都不剩的时候整块面板收起来);
+## 屏幕中央的横幅夹在左上角的面板和结算画面之间(308 ~ 364), 画在所有窗口的上面、提示框的下面; 11g ~ 11l 那几张缩小镜头拍整个房间的用 HUD.set_panels_hidden 把三块面板整个收起来
+## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 窗口里只露 4 行(320 x 240 的视口), 第 5 行要滚才看得到——35b 是滚到第 5 行, 右边是滚动条; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度),
 ## 36e ~ 36g 是放出去的东西的提示框: 持续区域(每一下的伤害 / 持续时间 / 间隔 / 减益)、召唤物(谁 / 多久 / 同时几只)、空中技能(多一行 Usable in the air)、带属性和异常状态的技能(36h / 36i: 多一行属性、异常状态的几率 / 持续几秒 / 每秒百分之几)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
 ## 38 是增益技能(放的时候脚下的光环、物品栏上方的增益图标和提示框), 39 是重置确认框, 40 是多段技能开着调试绘制(判定框),
@@ -45,7 +49,9 @@ extends Node
 ## 11j 是 3 个房间的地城(8 x 6 的网格: 以前常常兜底, 现在是起点房 → 中间的房间 → Boss 房, 从网格的这一头走到那一头; 右上角的小地图里 S 和 B 在两头),
 ## 11k / 11l 是上下左右都挨着别的房间的 3 x 3 大房间缩小了拍: 障碍按地面的面积算(比按单元数多一倍)、先定怪物的堆再摆障碍、
 ## 门口的留空按房间的大小放大(11l 开着调试绘制: 淡紫色的框 = 每扇门内侧的留空, 淡蓝色的框 = 怪物的堆, 障碍都不在这两种框里),
-## 41 是人物属性窗口(城镇, 穿着带四维的装备), 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 43 是升级的瞬间(光环、飘字、经验条),
+## 41 是人物属性窗口(城镇, 穿着带四维的装备; 它压着左上角说明面板的后几行 -> 那几行收起来), 41c 是城镇里三个窗口都开着,
+## 41d 是抓着人物属性窗口的标题把它拖到右上角(压到城镇小地图的面板 -> 面板里的内容收起来),
+## 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 42b 是技能窗口被拖到另外两个窗口上面(提到最前, 压着它们; 两块角上的面板让位), 43 是升级的瞬间(光环、飘字、经验条),
 ## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
 ## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
 ## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、中了异常状态的人物和怪物头顶的图标(51d)、物品栏的提示框、技能 / 人物窗口、
@@ -58,6 +64,7 @@ extends Node
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
 ## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b / 30d / 30e / 30f / 30g / 30h / 30i
+## / 35b / 41c / 41d / 42b / 16b / 24k
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -83,6 +90,10 @@ func _ready() -> void:
 	SaveDB.dir = "user://capture_save"
 	SaveDB.slot = "1"
 	SaveDB.erase()
+	# 窗口的位置也记在设置文件里(UiWindow): 同样换成截图脚本自己的, 上次拍的时候拖过的位置不带进来
+	UiWindow.save_path = "user://capture_window.cfg"
+	if FileAccess.file_exists(UiWindow.save_path):
+		DirAccess.remove_absolute(UiWindow.save_path)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
@@ -276,6 +287,16 @@ func _mouse_wheel(pos: Vector2, down := true) -> void:
 	up.pressed = false
 	Input.parse_input_event(up)
 	await _step(1)
+
+## 抓着窗口的标题(grab = 标题上的一个点)拖过 by 这么远。先把真实指针挪到抓取点: 合成事件按下之后, 真实指针要是在窗口外面,
+## X11 会把它当前的位置当移动事件送进来(每跑一次窗口被摆在屏幕上的地方还不一样), 窗口就跟着它跑了
+func _drag_window(grab: Vector2, by: Vector2) -> void:
+	Input.warp_mouse(_to_window(grab))
+	await _step(3)
+	await _mouse_move(grab)
+	await _mouse_down(grab)
+	await _mouse_move(grab + by)
+	await _mouse_up(grab + by)
 
 ## 某个街区里 label 这个 NPC(摆设)
 func _npc_of(place: Place, label: String) -> Prop:
@@ -736,6 +757,11 @@ func _run() -> void:
 	_pick_up_loot(main)
 	await _step(46)   # 等捡东西时报的名字飘走(横幅还在)
 	await _shot("16_dungeon_clear")
+	# 16b. 通关以后再开着物品栏窗口: 结算画面压在它上面(弹出来的时候提到最前)
+	await _press("toggle_inventory")
+	await _mouse_move(Vector2(200.0, 40.0))
+	await _step(6)
+	await _shot("16b_results_over_windows")
 	DropDB._reset()
 	DropDB.ensure_loaded()
 	await _drop(main)
@@ -1182,6 +1208,14 @@ func _run() -> void:
 	await _mouse_move(shop_ui.row(jelly).get_global_rect().get_center())
 	await _step(2)
 	await _shot("24f_shop_sell")
+	# 24k. 鼠标停在货单露出来的最后一行上: 提示框往下放会压到窗口带的底边(616), 翻到鼠标上面
+	var last_row := 0
+	for i in shop_ui.row_count():
+		if shop_ui._scroll.get_global_rect().encloses(shop_ui.row(i).get_global_rect()):
+			last_row = i
+	await _mouse_move(shop_ui.row(last_row).get_global_rect().get_center())
+	await _step(2)
+	await _shot("24k_shop_tooltip_above")
 	await _mouse_click(shop_ui.row(jelly).get_global_rect().get_center())   # 果冻是普通的: 直接卖掉
 	await _step(2)
 	var boots := 0
@@ -1415,6 +1449,12 @@ func _run() -> void:
 	await _step(6)
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
 	await _shot("35_skill_window_town")
+	# 35b. 技能树往下滚: 窗口里只露 4 行(320 x 240 的视口), 第 5 行要滚才看得到(滚动条在右边); 滚进来之后鼠标停在幻影分身上
+	skills_ui.reveal("phantom_double")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
+	await _step(2)
+	await _shot("35b_skill_tree_scrolled")
 	await _drop(main)
 
 	# 36. 地牢里等级 30、SP 很多: 技能树里学了的亮着(右下角写等级和 + / −)、能学的闪、前置没到的是 "?";
@@ -1457,6 +1497,8 @@ func _run() -> void:
 	await _mouse_move(skills_ui.tree_slot("searing_ground").get_global_rect().get_center())
 	await _shot("36e_field_tooltip")
 	# 36f. 提示框里的召唤物(幻影分身): 召唤的是谁、存在多久、同时最多几只(没有伤害和击倒)
+	skills_ui.reveal("phantom_double")   # 第 5 行在视口外面: 先滚进来
+	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
 	await _shot("36f_summon_tooltip")
 	# 36g. 空中技能(飞刃)的提示框: 多一行 Usable in the air(hangs in the air while casting)
@@ -1464,6 +1506,8 @@ func _run() -> void:
 	await _shot("36g_air_tooltip")
 	# 36h / 36i. 带属性和异常状态的提示框(火焰斩: 多一行 Element, 打中了一半几率灼烧(几率 / 持续几秒 / 每秒百分之几, 括号里是下一级);
 	#      霜刺: 冰冻的几率和持续几秒都随等级涨)
+	skills_ui.reveal("flame_slash")
+	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
 	await _shot("36h_element_tooltip")
 	await _mouse_move(skills_ui.tree_slot("frost_sting").get_global_rect().get_center())
@@ -1620,6 +1664,22 @@ func _run() -> void:
 	await _press("toggle_character")
 	await _step(6)
 	await _shot("41_character_window_town")
+	# 41c. 城镇里三个窗口都开着: 人物属性窗口压着左上角说明面板的后几行 -> 这几行收起来, 面板跟着变矮;
+	#      技能窗口(上沿 277)和物品栏窗口(上沿 294)都不挨着左上角的面板, 右上角的城镇小地图也没被压到
+	await _press("toggle_skills")
+	await _press("toggle_inventory")
+	await _step(6)
+	await _mouse_move(Vector2(800.0, 200.0))
+	await _shot("41c_three_windows_town")
+	# 41d. 抓着人物属性窗口的标题把它拖到右上角: 压到了城镇小地图的面板 -> 面板里的内容收起来; 松开之后它贴着右上角(内容变长时往下长)
+	var grab: Vector2 = UiWindow.find("character").handle.get_global_rect().position + Vector2(30.0, 12.0)
+	await _drag_window(grab, Vector2(560.0, -100.0))
+	Input.warp_mouse(_to_window(Vector2(800.0, 200.0)))   # 真实指针跟着挪开(别停在窗口的标题上)
+	await _mouse_move(Vector2(800.0, 200.0))
+	await _step(4)
+	await _shot("41d_window_dragged_town")
+	# 右键点标题 = 回到默认摆法(记在设置文件里的那一条也抹掉, 不带进后面几张)
+	await _mouse_click(UiWindow.find("character").handle.get_global_rect().position + Vector2(30.0, 12.0), MOUSE_BUTTON_RIGHT)
 	await _drop(main)
 
 	# 42. 地牢里三个窗口同时开着: 技能窗口(左, 同 36)、人物属性窗口(中: 30 级, 四维按等级长了, 穿着带四维的装备, 狂暴开着 -> 防御一行的负数是红的)、
@@ -1658,6 +1718,17 @@ func _run() -> void:
 	await _step(6)
 	await _mouse_move(skills_ui.tree_slot("blade_master").get_global_rect().get_center())
 	await _shot("42_three_windows_dungeon")
+	# 42b. 抓着技能窗口的标题把它拖到另外两个窗口上面: 按在哪个窗口上哪个就提到最前(它压着另外两个);
+	#      它压到了左上角说明面板的后几行和右上角状态面板的左下角 -> 那几行收起来
+	await _mouse_move(Vector2(200.0, 40.0))
+	var skills_win: UiWindow = UiWindow.find("skills")
+	grab = skills_win.handle.get_global_rect().position + Vector2(30.0, 12.0)
+	await _drag_window(grab, Vector2(400.0, -120.0))
+	Input.warp_mouse(_to_window(Vector2(200.0, 40.0)))
+	await _mouse_move(Vector2(200.0, 40.0))
+	await _step(4)
+	await _shot("42b_window_dragged_dungeon")
+	await _mouse_click(skills_win.handle.get_global_rect().position + Vector2(30.0, 12.0), MOUSE_BUTTON_RIGHT)
 	await _drop(main)
 
 	# 43. 升级的瞬间: 1 级差 5 点经验, 一剑砍死一只史莱姆(1 级的史莱姆给 5 点经验) -> 2 级: 脚下金色的光环、头顶 LEVEL UP 和 SP +100,
@@ -2277,9 +2348,7 @@ func _capture_spawn_layout() -> void:
 	game.player.global_position = d.room.center
 	d.camera.zoom = Vector2.ONE / 3.0
 	battle.debug_draw = false
-	var help_panel: Control = hud._help.get_parent()   # 说明面板的面板本体(_help 是它里面那一栏, 只藏它剩一条空壳)
-	help_panel.visible = false
-	hud._status.visible = false
+	hud.set_panels_hidden(true)   # 三块面板整个收起来(显不显示 HUD 每帧都在定, 不能从这儿直接改 visible)
 	await _step(4)
 	await _shot("11g_room_packs")
 	# 11h. 开着调试绘制: 淡蓝色的框是每一堆的范围
@@ -2287,8 +2356,7 @@ func _capture_spawn_layout() -> void:
 	await _step(1)
 	await _shot("11h_room_packs_debug")
 	d.camera.zoom = Vector2.ONE
-	help_panel.visible = true
-	hud._status.visible = true
+	hud.set_panels_hidden(false)
 	# 11i. 近看下面一排里的一堆(上面一排的那几堆在镜头里被两个面板盖着): 有远程的孢子史莱姆的堆里站得最靠下的那一堆。
 	# 淡蓝色的框(调试绘制)是这一堆的范围: 远程的孢子史莱姆站在框的上一半(靠后墙), 史莱姆 / 食人魔前后都有。
 	# 人物站在这一堆右边的空地上, 镜头跟过来
@@ -2385,9 +2453,7 @@ func _capture_dungeon_generation() -> void:
 	game.player.global_position = d.room.center
 	d.camera.zoom = Vector2.ONE / 3.0
 	battle.debug_draw = false
-	var help_panel: Control = hud._help.get_parent()   # 说明面板的面板本体(_help 是它里面那一栏, 只藏它剩一条空壳)
-	help_panel.visible = false
-	hud._status.visible = false
+	hud.set_panels_hidden(true)   # 三块面板整个收起来(显不显示 HUD 每帧都在定, 不能从这儿直接改 visible)
 	await _step(4)
 	await _shot("11k_big_room_obstacles")
 	# 11l. 开着调试绘制: 淡紫色的框 = 每扇门内侧的留空(按房间的大小放大), 淡蓝色的框 = 怪物的堆, 橙色 = 障碍
@@ -2519,6 +2585,8 @@ func _capture_zh() -> void:
 	# 53b / 53c. 中文技能窗口里放出去的东西: 灼光斩(每一下的伤害 / 持续时间 / 间隔 / 减益一行)、幻影分身(召唤的是谁 / 存在多久 / 同时几只)
 	await _mouse_move(skills_ui.tree_slot("searing_ground").get_global_rect().get_center())
 	await _shot("53b_zh_field_tooltip")
+	skills_ui.reveal("phantom_double")
+	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
 	await _shot("53c_zh_summon_tooltip")
 	# 53d / 53e. 中文技能窗口里带属性和异常状态的提示框(火焰斩: 属性一行、灼烧的几率 / 持续几秒 / 每秒百分之几);

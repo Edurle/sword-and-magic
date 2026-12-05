@@ -1,6 +1,7 @@
 class_name UiKit
 extends RefCounted
-## 用代码搭界面时各个界面共用的几样: 颜色、面板样式、文字、按钮, 以及底部那一排的几何(bottom_row)。
+## 用代码搭界面时各个界面共用的几样: 颜色、面板样式、文字、按钮, 底部那一排的几何(bottom_row), 提示框跟着鼠标的摆法(place_tooltip)。
+## 窗口自己的位置(拖动、记住、提到最前)在 UiWindow。
 
 const HINT := Color("9aa6bf")
 const KEY := Color("ffd96a")
@@ -94,6 +95,18 @@ static func button(text: String) -> Button:
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	return b
+
+## 提示框跟着鼠标走(物品栏 / 技能 / 商店借去的那个): 默认摆在鼠标右下 18 px 处, 右边放不下翻到左边。
+## 下面放不放得下按窗口带的底边算(616, 见 WINDOW_BOTTOM), 不按屏幕底: 放不下就翻到鼠标上面——
+## 提示框不去压窗口最下面的操作提示和底部那一排(商店货单最下面几行的提示框以前翻在下面, 盖住了它们)
+static func place_tooltip(tooltip: Control, mouse: Vector2) -> void:
+	var view := tooltip.get_viewport_rect().size
+	var pos := mouse + Vector2(18.0, 18.0)
+	if pos.x + tooltip.size.x > view.x:
+		pos.x = mouse.x - tooltip.size.x - 18.0
+	if pos.y + tooltip.size.y > view.y - WINDOW_BOTTOM:
+		pos.y = mouse.y - tooltip.size.y - 18.0
+	tooltip.position = pos
 
 ## 数字按千分位写: 1234567 -> "1,234,567"。金币的数用它(和 DNF 一样); 按语言换写法是以后的事
 static func grouped(n: int) -> String:

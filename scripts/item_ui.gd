@@ -11,8 +11,9 @@ extends CanvasLayer
 ##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来; 手里拿着东西时点窗口外面 = 收回
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
 ##   整理 Sort        把这一页排好
+##   拖 EQUIPMENT 标题  把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 物品栏那一列最下面一行靠右是身上带着的金币(和 DNF 一样金币不是物品, 写在物品栏窗口里)。
-## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip)。
+## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip): 跟着鼠标走、不去压窗口带的最下面的操作提示和底部那一排(UiKit.place_tooltip)。
 ## 窗口开着游戏不停: 键盘照常操作人物。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label / Button, 换语言的时候 retranslate() 重写一遍;
 ## 提示框 / 丢弃确认框里的字在重写的时候翻译, 格子里的部位名在重画的时候翻译(ItemSlot)。
@@ -268,7 +269,7 @@ func _drop_held() -> void:
 		_confirm_ref = ref
 		_confirm_name.text = I18n.t(stack.def.display_name)
 		_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
-		_confirm.visible = true
+		_confirm.visible = true   # 钉不钉跟着调用它的地方随后的 _refresh() 同步
 	else:
 		player.drop_from_inventory(ref)
 
@@ -276,6 +277,12 @@ func _drop_held() -> void:
 func cancel_confirm() -> void:
 	_confirm.visible = false
 	_confirm_ref = null
+	_sync_pin()
+
+## 这个界面要不要钉在最前面(UiWindow.pin): 手里拿着物品(铺满屏幕的背板要接"点到窗口外面", 得在所有窗口上面)、
+## 或者丢弃确认框开着(它的压暗要盖住所有窗口)的时候要。两个都没有了就解开
+func _sync_pin() -> void:
+	UiWindow.pin(UiWindow.find("inventory"), _hand != null or _confirm.visible)
 
 func _confirm_drop() -> void:
 	var ref := _confirm_ref
@@ -340,6 +347,7 @@ func _refresh() -> void:
 		_hand = null   # 来源格空了(比如那个物品被用掉了)
 	# 手里拿着物品时铺满屏幕的那一层才接鼠标(扔手里的物品); 没拿着就不挡下面的界面
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP if _hand != null else Control.MOUSE_FILTER_IGNORE
+	_sync_pin()
 	for key in _slots:
 		var view: ItemSlot = _slots[key]
 		view.stack = inventory.stack_at(view.get_meta("ref"))
@@ -521,15 +529,9 @@ func _fill_stats(def: ItemDef) -> void:
 		UiKit.label(ItemDB.stat_name(key), UiKit.TEXT, 14, _tt_stats)
 		UiKit.label(ItemDB.format_stat(key, value), UiKit.GOOD if value >= 0.0 else UiKit.BAD, 14, _tt_stats)
 
-## 提示框跟着鼠标, 贴边时翻到另一侧
+## 提示框跟着鼠标, 贴边时翻到另一侧、不去压窗口带的最下面(见 UiKit.place_tooltip)
 func _place_tooltip() -> void:
-	var view_size := Vector2(get_viewport().get_visible_rect().size)
-	var pos := _mouse + Vector2(18.0, 18.0)
-	if pos.x + _tooltip.size.x > view_size.x:
-		pos.x = _mouse.x - _tooltip.size.x - 18.0
-	if pos.y + _tooltip.size.y > view_size.y:
-		pos.y = _mouse.y - _tooltip.size.y - 18.0
-	_tooltip.position = pos
+	UiKit.place_tooltip(_tooltip, _mouse)
 
 # ---------------------------------------------------------------- 构建
 ## 快捷栏: 底部那一排的左边那一块(位置见 UiKit.bottom_row), 6 格
@@ -547,7 +549,8 @@ func _build_quick_bar() -> void:
 		row.add_child(view)
 		_quick_views.append(view)
 
-## 物品栏窗口: 右下角(和 DNF 一样), 顶边在右上角状态面板的下面, 底边在底部那一排的上面
+## 物品栏窗口: 右下角(和 DNF 一样), 顶边在右上角状态面板的下面, 底边在底部那一排的上面。
+## 位置能拖(把抓手是左列的 EQUIPMENT 标题, 右边是分页按钮), 记在设置文件里, 见 UiWindow
 func _build_window() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
@@ -567,11 +570,13 @@ func _build_window() -> void:
 	_window.add_child(row)
 	row.add_child(_build_doll())
 	row.add_child(_build_bag())
+	UiWindow.attach(self, _window, _title, "inventory")
 
 func _build_doll() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	_title = UiKit.label(I18n.t("EQUIPMENT"), UiKit.KEY, 18, box)
+	_title.mouse_filter = Control.MOUSE_FILTER_STOP   # 标题是把窗口拖走的把手: 接鼠标
 	var grid := HBoxContainer.new()
 	grid.add_theme_constant_override("separation", int(GAP))
 	box.add_child(grid)

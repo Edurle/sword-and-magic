@@ -11,9 +11,11 @@ extends CanvasLayer
 ## 操作:
 ##   R / B / N   和平时一样, 由 Game 处理(结算画面不拦它们)
 ##   Esc         收起结算画面。它排在场景树里所有窗口的前面, 别的窗口开着时 Esc 先关那些(一次只关一个窗口)
+##   拖标题那一行  把结算画面拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 不锁人物: 通关以后还能在地牢里走动、捡东西, 这一趟的记录接着记, 画面上的数跟着变(RunLog.changed)。
 ## 开始切换地点(再打一次 / 回城 / 选了别的地牢)、地牢重新 build、离开地牢时收起来。
-## 图层: 和 HUD / 技能 / 人物窗口同一层, 在物品栏界面(2)下面; 手里拿着物品点到这个面板上不算扔(main.gd 把 panels() 交给 ItemUI)。
+## 图层: 和 HUD / 技能 / 人物窗口同一层, 在物品栏界面(2)下面; 弹出来的时候提到最前(UiWindow): 开着的物品栏 / 人物属性窗口不会盖住它——
+## 它 640 宽、摆在窗口带的哪儿都会和这两扇窗口叠, 通关那一刻要看的是它。手里拿着物品点到这个面板上不算扔(main.gd 把 panels() 交给 ItemUI)。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的标题 / 行名 / 按钮 / 提示记着是哪几个控件, 换语言的时候 retranslate() 重写;
 ## 地牢的名字、难度、物品的名字显示时才翻译
 
@@ -66,6 +68,7 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 6)
 	_window.add_child(box)
 	_title = UiKit.label(I18n.t("DUNGEON CLEAR"), UiKit.KEY, 18, box)
+	_title.mouse_filter = Control.MOUSE_FILTER_STOP   # 标题是把结算画面拖走的把手: 接鼠标
 	_sub = UiKit.label("", UiKit.HINT, 12, box)
 
 	# 主体: 左边三行统计, 右边战利品
@@ -108,6 +111,7 @@ func _ready() -> void:
 	_town.pressed.connect(_on_town)
 	buttons.add_child(_town)
 	_hint = UiKit.label(_hint_text(), UiKit.HINT, 11, box)
+	UiWindow.attach(self, _window, _title, "results")
 
 ## 接上游戏流程(main.gd 调): 通关了弹出结算画面; 这一趟的记录换了一份、开始切换地点时收起来
 func bind_game(p_game: Game) -> void:

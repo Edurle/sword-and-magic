@@ -59,7 +59,8 @@ func _process(_delta: float) -> void:
 		_hovered = null
 	if not is_instance_valid(_current):
 		_current = null
-	var hovered := place_at(get_local_mouse_position())
+	# 小地图被开着的窗口盖住的时候(HUD 让位把它藏了起来)鼠标停的是那个窗口, 不算停在街区上
+	var hovered := place_at(get_local_mouse_position()) if is_visible_in_tree() else null
 	var current := current_place()
 	if hovered == _hovered and current == _current:
 		return

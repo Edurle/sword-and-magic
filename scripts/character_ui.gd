@@ -3,8 +3,10 @@ extends CanvasLayer
 ## 等级 / 经验 / 四维 / 能力都在 Player 里, 这里只显示。
 ##
 ##   P / Esc   开关人物属性窗口(Esc 一次只关一个窗口: 物品栏、技能窗口各按一次才轮到这里)
+##   拖标题那一行   把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 窗口开着游戏不停: 键盘照常操作人物。
-## 图层: 在 HUD 上面、ItemUI(物品栏界面)下面, 和技能界面同一层, 排在它前面——物品栏的丢弃确认框要能挡住这一层
+## 图层: 在 HUD 上面、ItemUI(物品栏界面)下面, 和技能界面同一层, 排在它前面——物品栏的丢弃确认框要能挡住这一层。
+## 被点 / 被打开的时候提到最前(图层是会换的, 见 UiWindow)
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 窗口开着的时候每帧刷新; 属性表和经验条自己画字, 画的时候翻译;
 ## 写死的两个标题由 retranslate() 在换语言的时候重写
 
@@ -13,11 +15,11 @@ const EXP_BOTTOM := 3.0
 const EXP_HEIGHT := 14.0
 const EXP_SIDE := 16.0
 ## 人物属性窗口: 摆在技能窗口和物品栏窗口之间的那一列, 三个窗口能同时开着互不遮挡。
-## 左边离屏幕 372(技能窗口最多 364 宽, 再留 8), 宽 248, 右边离物品栏窗口(从 628 起)8;
+## 左边离屏幕 372(技能窗口 348 宽, 再留 8), 宽 248, 右边和物品栏窗口(从 622 起)隔着 2——三个窗口一排正好占满屏幕的宽度;
 ## 底边和技能窗口对齐(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM), 往上长。
 ## 高度约 480: 21 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)+ 属强 / 属抗 5 行(列标题 + 四种属性, 见 ElementTable)。
-## 顶在 y ≈ 136: 压进左上角说明面板不少(城镇里压住最后 4 行的右半, 'World map' 到 'F1 debug draw  F2 language'; 地牢里说明多三行、底边约 305, 盖住下面 7 行的右半)。
-## 英文的属性名太长, 两列排不下, 字号和行距再压就不好认了。屏幕就这么大, 等窗口能拖动、默认位置重新排的时候再收拾(任务 32)。
+## 顶在 y ≈ 136: 窗口带里只有 311 px 高, 这扇窗口摆在哪儿都压进左上角的说明面板(躲不开, 量过); 说明面板按行让位——
+## 被它压到的那些行先收起来, 窗口关了再出来(HUD._yield_to_windows)。不想让它压着什么, 抓着标题拖走就是
 const WINDOW_LEFT := 372.0
 const WINDOW_WIDTH := 248.0
 const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
@@ -185,6 +187,8 @@ func _build_window() -> void:
 	_window.add_child(box)
 
 	var head := HBoxContainer.new()
+	# 标题这一行是把整个窗口拖走的把手, 自己接鼠标; 里面的文字和弹簧不接鼠标, 按下才到得了这一行
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(head)
 	_title = UiKit.label(I18n.t("CHARACTER"), UiKit.KEY, 18, head)
 	_spring(head)
@@ -231,10 +235,12 @@ func _build_window() -> void:
 	_rows = _table.rows.duplicate()
 	for key in _elements.rows:
 		_rows[key] = _elements.rows[key]
+	UiWindow.attach(self, _window, head, "character")
 
 func _spring(parent: Container) -> void:
 	var c := Control.new()
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE   # 标题行里的弹簧: 不接鼠标, 按下留给把手
 	parent.add_child(c)
 
 
