@@ -320,3 +320,9 @@ Use a Bag Expansion Ticket to open this row,使用物品栏扩充券开启这一
 Inventory expanded,物品栏扩充了,
 %s worn out,%s 磨损了,
 Expands the inventory by %d row,把物品栏扩充 %d 行,Expands the inventory by %d rows
+Ailment Immunity,免疫异常状态,
+This time it is free.,这一次免费。,
+This time it costs %s G.,这一次要花 %s G。,
+Reset  %s G,重置  %s G,
+Not enough gold  (%s G),金币不够(要 %s G),
+Learned %s,学会了%s,

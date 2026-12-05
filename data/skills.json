@@ -1,5 +1,6 @@
 {
 	"sp": { "start": 35 },
+	"reset": { "base": 200, "step": 200, "cap": 2000 },
 	"commands": { "window": 0.3, "refund": 20 },
 	"basic": {
 		"combo_hold": 0.4,

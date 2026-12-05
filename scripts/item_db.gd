@@ -24,12 +24,25 @@ extends RefCounted
 ##   inventory 物品栏的格子: {"open_rows": 3} 每一页一开始开着几行(最多几行是 Inventory.TAB_GRID), 后面的行锁着,
 ##             用扩展券开(消耗品 effect 里的 expand); 两块都不写 = 没有套装 / 行全开着
 ##
-## 消耗品的 effect: {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"expand": 物品栏每一页多开几行}。
+## 消耗品的 effect: 一个消耗品可以带几种效果(都可选, 规则在 Player.use_consumable):
+##   {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"mp": 回固定值} / {"mp_pct": 回最大 MP 的百分比}
+##   {"expand": 物品栏每一页多开几行}
+##   {"buff": {"time": 持续几秒, "stats": {属性: 数值}, "armor": true 可选, "name": 增益的名字(英文原文, 翻译键, 不写 = 道具自己的名字)}}
+##                                                                             一段时间里的属性加成 / 霸体
+##   {"cure": "all" 或者 ailments.json 里的一种}        解掉身上所有的 / 这一种异常状态
+##   {"immunity": 这之后的几秒里异常状态上不了}
+##   {"sp": 得多少 SP}                                    技能书: 加 SP
+##   {"learn": skills.json 里的技能 id}                    技能书: 只教还没学的(学到一级, 不花 SP, 等级 / 前置照查, 已经学了的不算效果; 要教的技能在不在由 SkillDB 读完了查, 见它的 book_errors)
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
 ## 配置里的 name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/items.csv(见 I18n), 显示的时候才翻译。
 ##   这里返回的文字分两种: display_name / rarity_name / slot_name 这些是配置里的原文(键), 界面显示时过 I18n.t;
 ##   describe_effect / stat_name / type_name 是拼好的显示文字, 已经按当前语言翻译过。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
+
+## 消耗品的 effect 里能写的几种效果(格式见文件头)
+const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn"]
+## 增益药水的那一块能写的键
+const BUFF_KEYS := ["name", "time", "stats", "armor"]
 
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
 ## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
@@ -397,13 +410,7 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 			if not (effect is Dictionary) or effect.is_empty():
 				_fail("%s: 消耗品要有效果 effect" % where)
 			else:
-				for k in effect:
-					if (k == "hp" or k == "hp_pct") and float(effect[k]) > 0.0:
-						def.effect[k] = float(effect[k])
-					elif k == "expand" and whole_number(effect[k], 1):
-						def.effect[k] = float(effect[k])
-					else:
-						_fail("%s: 效果只能是 hp / hp_pct(大于 0 的数)、expand(物品栏多开几行, >= 1 的整数): '%s'" % [where, str(k)])
+				_parse_effect(effect, where, def)
 			if def.cooldown < 0.0:
 				_fail("%s: cooldown 不能是负数" % where)
 				def.cooldown = 0.0
@@ -556,15 +563,119 @@ static func format_stat(key: String, value: float) -> String:
 		return "%+d" % roundi(value)
 	return "%+d%%" % roundi(value)
 
-## 消耗品效果的显示文字(已翻译): "Restores 30% of HP MAX"
+## 消耗品的 effect(格式见文件头): 写对了的放进 out, 写坏的报出来、不收。
+## cure 指的异常状态在这里就查(异常表不依赖道具表); learn 指的技能不在这里查——技能表读的时候要先用道具表, 反过来问它会转一圈
+static func _parse_effect(effect: Dictionary, where: String, def: ItemDef) -> void:
+	var out := def.effect
+	for k in effect:
+		var v = effect[k]
+		var what := "%s 的 effect.%s" % [where, str(k)]
+		match str(k):
+			"hp", "hp_pct", "mp", "mp_pct", "immunity":
+				if _positive(v):
+					out[k] = float(v)
+				else:
+					_fail("%s 要是一个大于 0 的数: '%s'" % [what, str(v)])
+			"expand", "sp":
+				if whole_number(v, 1):
+					out[k] = float(v)
+				else:
+					_fail("%s 要是一个 >= 1 的整数: '%s'" % [what, str(v)])
+			"buff":
+				var buff := _parse_buff(v, what, def.display_name)
+				if not buff.is_empty():
+					out[k] = buff
+			"cure":
+				if v is String and (v == "all" or AilmentDB.has(v)):
+					out[k] = v
+				else:
+					_fail("%s 只能是 all(解除所有异常状态)或者异常状态里的一种: '%s'(可以用的是 %s)" % [what, str(v), str(AilmentDB.ids())])
+			"learn":
+				if v is String and not (v as String).is_empty():
+					out[k] = v
+				else:
+					_fail("%s 要是一个技能的 id: '%s'" % [what, str(v)])
+			_:
+				_fail("%s 的 effect 里有不认识的效果 '%s'(可以用的是 %s)" % [where, str(k), str(EFFECT_KEYS)])
+
+## 增益药水的那一块 {"name", "time", "stats", "armor"}: 读好了返回 {"name", "time": float, "stats": {属性: float}, "armor": bool};
+## name 不写用道具自己的名字。写坏了返回空字典
+static func _parse_buff(v, where: String, fallback_name: String) -> Dictionary:
+	if not (v is Dictionary):
+		_fail("%s 要是一个对象" % where)
+		return {}
+	_check_keys(v, BUFF_KEYS, where)
+	var ok := true
+	var name: String = str(v.get("name", fallback_name)) if v.get("name", fallback_name) is String else ""
+	if name.is_empty():
+		_fail("%s 要有 name(增益的名字, 英文原文, 翻译键)" % where)
+		ok = false
+	var time = v.get("time")
+	if not _positive(time):
+		_fail("%s 的 time 要是一个大于 0 的数(持续几秒): '%s'" % [where, str(time)])
+		ok = false
+	var stats = v.get("stats", {})
+	var parsed := {}
+	if not (stats is Dictionary):
+		_fail("%s 的 stats 要是一个对象(属性加成)" % where)
+		ok = false
+	else:
+		for key in stats:
+			if STAT_INFO.has(key) and _positive(stats[key]):
+				parsed[key] = float(stats[key])
+			else:
+				_fail("%s 的 stats 里不认识的属性 / 不是大于 0 的数: '%s'(可以用的是 %s)" % [where, str(key), str(STAT_INFO.keys())])
+				ok = false
+	var armor = v.get("armor", false)
+	if not (armor is bool):
+		_fail("%s 的 armor 要是 true / false(这段时间霸体)" % where)
+		ok = false
+	# 属性写了、一条都不合格的, 上面已经一条一条报过: 这里只报"什么都没给"
+	if (stats is Dictionary) and stats.is_empty() and not (armor is bool and armor):
+		_fail("%s 要有 stats(属性加成)或者 armor(霸体), 不然喝了什么也不发生" % where)
+		ok = false
+	if not ok:
+		return {}
+	return {"name": name, "time": float(time), "stats": parsed, "armor": bool(armor)}
+
+## v 是不是一个大于 0 的(有限的)数: 布尔、字符串都不算
+static func _positive(v) -> bool:
+	return not (v is bool) and (v is int or v is float) and is_finite(float(v)) and float(v) > 0.0
+
+## 消耗品效果的显示文字(已翻译): "Restores 30% of HP MAX · Removes all ailments"。
+## cure / learn 指的东西不在表里(读配置的时候已经报过)的那一句不写
 static func describe_effect(effect: Dictionary) -> String:
+	ensure_loaded()
 	var parts: PackedStringArray = []
 	if effect.has("hp"):
 		parts.append(I18n.f("Restores %d HP", [roundi(effect["hp"])]))
 	if effect.has("hp_pct"):
 		parts.append(I18n.f("Restores %d%% of HP MAX", [roundi(effect["hp_pct"])]))
+	if effect.has("mp"):
+		parts.append(I18n.f("Restores %d MP", [roundi(effect["mp"])]))
+	if effect.has("mp_pct"):
+		parts.append(I18n.f("Restores %d%% of MP MAX", [roundi(effect["mp_pct"])]))
 	if effect.has("expand"):
 		parts.append(I18n.n("Expands the inventory by %d row", "Expands the inventory by %d rows", roundi(effect["expand"]), [roundi(effect["expand"])]))
+	if effect.has("buff"):
+		var b: Dictionary = effect["buff"]
+		var what: PackedStringArray = []
+		for key in b["stats"]:
+			what.append("%s %s" % [I18n.t(stat_name(str(key))), format_stat(str(key), float(b["stats"][key]))])
+		if b["armor"]:
+			what.append(I18n.t("Super Armor"))
+		parts.append(I18n.f("%s for %d s", [" · ".join(what), roundi(b["time"])]))
+	if effect.has("cure"):
+		if str(effect["cure"]) == "all":
+			parts.append(I18n.t("Removes all ailments"))
+		elif AilmentDB.has(str(effect["cure"])):
+			parts.append(I18n.f("Removes %s", [I18n.t(AilmentDB.ailment(str(effect["cure"])).display_name)]))
+	if effect.has("immunity"):
+		parts.append(I18n.f("Immune to ailments for %d s", [roundi(effect["immunity"])]))
+	if effect.has("sp"):
+		parts.append(I18n.f("Grants %d SP", [roundi(effect["sp"])]))
+	if effect.has("learn") and SkillDB.skill(str(effect["learn"])) != null:
+		parts.append(I18n.f("Learn %s Lv.1", [I18n.t(SkillDB.skill(str(effect["learn"])).display_name)]))
 	return " · ".join(parts)
 
 

@@ -4,6 +4,9 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   sp        SP 的规则: {"start": 开局有多少 SP}
+##   reset     可选, 重置技能的花费(和 DNF 一样第一次免费、之后一次比一次贵): {"base": 第二次要多少金币, "step": 每多重置一次多多少, "cap": 最多多少}
+##             第 n 次重置(已经重置过 n 次, n 从 0 数)要 base + step x (n - 1), 不超过 cap; step / cap 可选。不写 reset = 重置不要钱
+##             (次数记在 SkillBook.resets, 花钱的入口是 Player.reset_skills)
 ##   commands  可选, 指令(搓招)的规则: {"window": 相邻两步最多隔几秒(> 0), 不写是 0.3;
 ##                                   "refund": 用指令放技能回这个技能 MP 消耗的百分之几(>= 0, 向下取整), 不写是 0 = 不回}
 ##   basic     人物的基本攻击(普攻), 必填: {"combo_hold", "ground", "air"}
@@ -191,8 +194,12 @@ static var _basic_dash: AttackDef = null
 static var _command_window := DEFAULT_COMMAND_WINDOW
 ## 用指令放技能回 MP 消耗的百分之几(和 DNF 一样, 指令放的有奖励); 0 = 不回
 static var _command_refund := 0.0
+## 重置技能的花费 {"base", "step", "cap"}(cap 不写 = 不封顶); 空 = 重置不要钱
+static var _reset_rule: Dictionary = {}
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
+## 读的时候不 push_warning(问题照样记进 errors): 测试里对着写坏的道具表读真的配置, 不让日志里出现预期之中的警告
+static var quiet := false
 static var _loaded := false
 
 ## 第一次用到的时候读配置; 读过了就什么都不做
@@ -212,8 +219,11 @@ static func ensure_loaded() -> void:
 		_fail("%s 不是一个 JSON 对象" % PATH)
 		return
 	_parse(data)
-	for e in errors:
-		push_warning("SkillDB: " + e)
+	for e in book_errors():
+		_fail(e)
+	if not quiet:
+		for e in errors:
+			push_warning("SkillDB: " + e)
 
 static func _fail(msg: String) -> void:
 	errors.append(msg)
@@ -222,6 +232,7 @@ static func _fail(msg: String) -> void:
 static func _reset() -> void:
 	_skills.clear()
 	_start_sp = 0
+	_reset_rule = {}
 	_basic_ground.clear()
 	_basic_air = null
 	_combo_hold = 0.0
@@ -231,6 +242,41 @@ static func _reset() -> void:
 	_command_refund = 0.0
 	errors = PackedStringArray()
 	_loaded = false
+
+## 重置技能的花费(格式见文件头): 不写 = 不要钱; 写了要 base(>= 0 的整数), step / cap 可选。写坏了当没写
+static func _parse_reset(v) -> void:
+	if v == null:
+		return
+	if not (v is Dictionary):
+		_fail("reset 不是一个对象")
+		return
+	_check_keys(v, ["base", "step", "cap"], "reset")
+	if not v.has("base") or not ItemDB.whole_number(v["base"], 0):
+		_fail("reset 要有 base(>= 0 的整数): '%s'" % str(v.get("base")))
+		return
+	_reset_rule = {"base": int(v["base"]), "step": 0, "cap": -1}
+	for key in ["step", "cap"]:
+		if v.has(key):
+			if ItemDB.whole_number(v[key], 0):
+				_reset_rule[key] = int(v[key])
+			else:
+				_fail("reset.%s 要是一个 >= 0 的整数: '%s'" % [key, str(v[key])])
+
+## 道具表里要对着技能表查的几条, 技能表读完之后查(读配置的时候记进 errors; 返回发现的问题, 空 = 没问题)。
+## 道具表在依赖的最底下, 读的时候不能反过来问技能表(会转一圈), 所以放在这里:
+##   - 技能书(items.json 里消耗品的 effect.learn)要教的技能要在表里
+##   - 带增益的药水的 id 不能和技能重名: 它的增益和技能的增益记在同一本账上(Player._buffs, 键是 id), 重名会互相顶掉
+static func book_errors() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for id in ItemDB.ids():
+		var def := ItemDB.item(str(id))
+		if def == null or def.type != ItemDef.Type.CONSUMABLE:
+			continue
+		if def.effect.has("learn") and not _skills.has(str(def.effect["learn"])):
+			out.append("道具 '%s' 是技能书, 可 skills.json 里没有它要教的技能 '%s'" % [def.id, str(def.effect["learn"])])
+		if def.effect.has("buff") and _skills.has(def.id):
+			out.append("带增益的药水 '%s' 和一个技能重名: 两边的增益记在同一本账上, 会互相顶掉" % def.id)
+	return out
 
 # ---------------------------------------------------------------- 校验用的小工具
 ## v 是不是一个 >= min_value 的数(min_value 是 -INF 时只要是个数); 不是就记一条错误并返回 0
@@ -295,13 +341,14 @@ static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["sp", "skills", "basic", "commands"], "配置文件")
+	_check_keys(data, ["sp", "skills", "basic", "commands", "reset"], "配置文件")
 	var sp = data.get("sp", {})
 	if not (sp is Dictionary):
 		_fail("缺少 sp(SP 的规则, 应该是一个对象)")
 		sp = {}
 	_check_keys(sp, ["start"], "sp")
 	_start_sp = _whole(sp.get("start", 0), "sp.start", 0)
+	_parse_reset(data.get("reset", null))
 
 	var frames: SpriteFrames = load(PLAYER_FRAMES)
 	_parse_commands(data.get("commands", null))
@@ -1021,6 +1068,15 @@ static func skills() -> Array[SkillDef]:
 static func start_sp() -> int:
 	ensure_loaded()
 	return _start_sp
+
+## 已经重置过 done 次之后再重置一次要多少金币(和 DNF 一样第一次免费, 之后一次比一次贵, 封顶; 规则在 skills.json 的 reset)。
+## 不写 reset = 不要钱
+static func reset_cost(done: int) -> int:
+	ensure_loaded()
+	if _reset_rule.is_empty() or done <= 0:
+		return 0
+	var cost := int(_reset_rule["base"]) + int(_reset_rule["step"]) * (done - 1)
+	return mini(cost, int(_reset_rule["cap"])) if int(_reset_rule["cap"]) >= 0 else cost
 
 ## 技能树实际用到几列 x 几行(至少 1 x 1)
 static func tree_size() -> Vector2i:

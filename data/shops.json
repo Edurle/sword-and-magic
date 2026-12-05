@@ -10,7 +10,17 @@
 			"goods": [
 				{ "id": "potion_hp_small" },
 				{ "id": "potion_hp_large" },
-				{ "id": "bag_ticket" }
+				{ "id": "bag_ticket" },
+				{ "id": "potion_mp_small" },
+				{ "id": "potion_mp_large" },
+				{ "id": "potion_cure" },
+				{ "id": "potion_antidote" },
+				{ "id": "prism_immunity" },
+				{ "id": "tonic_strength" },
+				{ "id": "tonic_keen" },
+				{ "id": "tonic_ironhide" },
+				{ "id": "book_sp" },
+				{ "id": "book_rising" }
 			]
 		},
 		{

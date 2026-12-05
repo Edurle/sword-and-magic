@@ -185,3 +185,31 @@ Soul Essence,灵魂精华
 Material. Taken from the rarest gear. It hums when held.,"材料。从最稀有的装备里取出来的, 拿在手里会嗡嗡响。"
 Bag Expansion Ticket,物品栏扩充券
 Opens one more row in every page of the inventory.,把物品栏每一页再多开一行。
+Restores %d MP,回复 %d MP
+Restores %d%% of MP MAX,回复最大MP的 %d%%
+%s for %d s,"%s, 持续 %d 秒"
+Removes all ailments,解除所有异常状态
+Removes %s,解除%s
+Immune to ailments for %d s,%d 秒内免疫异常状态
+Grants %d SP,获得 %d SP
+Learn %s Lv.1,学会%s 1 级
+Small MP Potion,小型MP药水
+A sharp blue draught. Tastes of cold mint and copper.,尝起来像冷薄荷和铜的辛辣蓝色药剂。
+Large MP Potion,大型MP药水
+A whole flask of the blue draught. The cold reaches your toes.,"一整瓶蓝色药剂, 凉意直窜脚尖。"
+Cure-All Draught,万能解毒剂
+"Washes out poison, burns, stun, freeze and bindings at once.",一次洗掉中毒、灼烧、眩晕、冰冻和束缚。
+Antidote,解毒药
+Neutralises poison. Nothing else.,"只解中毒, 别的不管。"
+Strength Tonic,力量药水
+"Thick, rusty and bitter. Your arms feel like oak for a minute.","又稠又锈又苦, 喝完一分钟里手臂像橡木。"
+Keen-Eye Tonic,鹰眼药水
+Everything snaps into focus: critical blows land far more often for a minute.,视线一下子清晰起来: 一分钟里暴击多得多。
+Ironhide Tonic,铁皮药水
+For ten seconds nothing staggers you.,十秒之内什么都不让你硬直。
+Immunity Prism,免疫棱镜
+Clears every ailment and keeps new ones off for ten seconds.,"解除所有异常状态, 十秒内不再中招。"
+SP Tome,SP 之书
+Reading it grants 5 SP.,读一遍得 5 SP。
+Rising Slash Manual,升龙斩秘籍
+Teaches Rising Slash Lv.1 without spending SP.,不花 SP 学会升龙斩 1 级。

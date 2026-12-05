@@ -380,6 +380,63 @@ def scrap(c):
         c.circle(p, 1.3, DARK_IRON, outline=False)  # 铆钉
 
 
+def flask(liquid, small=False):
+    """解药的锥形瓶: 下面宽、颈细, 和圆瓶的药水不是同一个样子"""
+    def draw(c):
+        neck = 2.8 if small else 3.4
+        top = 5.0
+        base_y = 33.0 if small else 35.0
+        half = 8.5 if small else 10.5
+        body_top = 15.0
+        c.poly([(20 - neck - 1, top - 1), (20 + neck + 1, top - 1), (20 + neck + 1, body_top), (20 + half + 1, base_y + 1), (20 - half - 1, base_y + 1), (20 - neck - 1, body_top)], OUT, outline=False)
+        c.poly([(20 - neck, top), (20 + neck, top), (20 + neck, body_top), (20 + half, base_y), (20 - half, base_y), (20 - neck, body_top)], GLASS, outline=False)
+        # 液体: 从锥形的一半往下; 两条斜边是直的, 取两个高度上的宽度拼成一个梯形
+        y1, y2 = body_top + 4.0, base_y - 1.2
+        def width(y):
+            return neck + (half - neck) * (y - body_top) / (base_y - body_top) - 1.5
+        w1, w2 = width(y1), width(y2)
+        c.poly([(20 - w2, y2), (20 + w2, y2), (20 + w1, y1), (20 - w1, y1)], liquid, outline=False)
+        c.circle((17.5, base_y - 6.0), 1.1, (255, 255, 255, 170), outline=False)   # 气泡
+        c.path([(20 - neck + 0.6, body_top + 2.0), (20 - half + 2.6, base_y - 4.0)], 1.0, (255, 255, 255, 180), outline=False)  # 高光
+        c.poly([(20 - neck - 0.6, top - 2.2), (20 + neck + 0.6, top - 2.2), (20 + neck + 0.6, top + 1.8), (20 - neck - 0.6, top + 1.8)], WOOD)  # 软木塞
+    return draw
+
+
+def tonic(liquid, label):
+    """增益药水: 矮胖的方瓶, 方肩, 中间贴着一张标签"""
+    def draw(c):
+        x0, x1, y0, y1 = 9.0, 31.0, 13.0, 35.0
+        c.poly(rrect(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 3.5), OUT, outline=False)
+        c.poly(rrect(x0, y0, x1, y1, 3.0), GLASS, outline=False)
+        c.poly(rrect(x0 + 1.3, y0 + 6.0, x1 - 1.3, y1 - 1.3, 2.2), liquid, outline=False)   # 液面在肩的下面
+        c.poly([(16.4, 6.0), (23.6, 6.0), (23.6, y0 + 1), (16.4, y0 + 1)], GLASS)            # 颈
+        c.poly([(15.6, 3.6), (24.4, 3.6), (24.4, 7.6), (15.6, 7.6)], WOOD)                   # 塞
+        c.poly(rrect(12.2, 20.0, 27.8, 29.0, 1.5), label)                                    # 标签
+        c.line((14.6, 23.2), (25.4, 23.2), 1.0, IVORY, outline=False)
+        c.line((14.6, 26.0), (22.0, 26.0), 1.0, IVORY, outline=False)
+    return draw
+
+
+def prism(core, facet, shade):
+    """免疫的棱镜: 竖着的一块多面晶体, 顶上尖、底下宽"""
+    def draw(c):
+        c.poly([(20, 3), (31, 14), (28, 32), (20, 37), (12, 32), (9, 14)], core)
+        c.poly([(20, 3), (31, 14), (20, 18)], facet, outline=False)               # 迎光的那个面
+        c.poly([(31, 14), (28, 32), (20, 37), (20, 18)], shade, outline=False)    # 背光的那面
+        c.path([(14, 13.5), (15.5, 9.0)], 1.0, (255, 255, 255, 220), outline=False)
+    return draw
+
+
+def book(cover, spine, emblem):
+    """书: 合着的, 书脊在左, 封面中间一个徽记"""
+    def draw(c):
+        c.poly([(33, 5), (36.5, 8.0), (37.0, 35.5), (34, 34)], IVORY)             # 书页的侧边
+        c.poly([(7, 7), (33, 5), (34, 34), (8, 36)], cover)                        # 封面
+        c.poly([(7, 7), (11.5, 6.7), (12.5, 35.7), (8, 36)], spine, outline=False)  # 书脊
+        c.poly(star((20.5, 21.0), 6.0, 2.6, (20.5, 21.0)), emblem)                  # 徽记
+    return draw
+
+
 def ticket(paper, band, ink):
     def draw(c):
         # 扩充券: 一张横着的票, 左边一道色带、中间一条虚线的撕口, 右边一个背包
@@ -483,6 +540,16 @@ ICONS = {
     "potion_hp_small": potion((232, 62, 62, 255)),
     "potion_hp_large": potion((198, 36, 48, 255), big=True),
     "bag_ticket": ticket((236, 228, 200, 255), (212, 62, 62, 255), (62, 92, 150, 255)),
+    "potion_mp_small": potion((62, 124, 236, 255)),
+    "potion_mp_large": potion((40, 92, 214, 255), big=True),
+    "potion_cure": flask((132, 228, 150, 255)),
+    "potion_antidote": flask((76, 170, 92, 255), small=True),
+    "tonic_strength": tonic((226, 118, 44, 255), (120, 60, 24, 255)),
+    "tonic_keen": tonic((250, 206, 70, 255), (150, 100, 20, 255)),
+    "tonic_ironhide": tonic((170, 184, 204, 255), (70, 80, 100, 255)),
+    "prism_immunity": prism((190, 232, 255, 255), (240, 252, 255, 255), (110, 170, 226, 255)),
+    "book_sp": book((70, 110, 200, 255), (44, 70, 140, 255), GOLD),
+    "book_rising": book((190, 60, 60, 255), (130, 36, 40, 255), GOLD),
     # 材料
     "slime_jelly": jelly,
     "ogre_tusk": tusk,

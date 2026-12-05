@@ -129,6 +129,14 @@ var debuffs: Dictionary = {}
 ## 身上的异常状态: 种类 id -> {"left": 还剩几秒, "total": 一共几秒, "source": 谁上的, "def": AilmentDef,
 ## 持续伤害再多 "tick"(距下一跳几秒)和 "per_tick"(一跳掉多少, 上的时候算好的)}(见 apply_ailment)
 var ailments: Dictionary = {}
+## 免疫这一种"状态"的名字(英文原文, 翻译键)和颜色: 身上免疫着异常状态的时候 statuses() 里多出来的一项
+const IMMUNITY_NAME := "Ailment Immunity"
+const IMMUNITY_COLOR := Color("bfe6ff")
+## 还免疫异常状态几秒(> 0 的时候哪种异常状态都上不了, 见 can_take_ailment; 消耗品给的, 见 Player.use_consumable)。
+## 只拦新上的, 已经挂在身上的靠 cure_ailments; 死了 / 重生 / 读档清掉
+var ailment_immunity := 0.0
+## 这一段免疫一共几秒(状态图标按剩下的比例画)
+var ailment_immunity_total := 0.0
 ## 身上挂着的那一种控制类异常(眩晕 / 冰冻 / 束缚的种类 id); "" = 没有。同时只挂一种(见 apply_ailment)
 var _control := ""
 ## 倒地期间包围盒至少这么高 = 倒下之前的身高(躺着的身体太矮, 见 _update_bounds)
@@ -489,9 +497,12 @@ func is_frozen() -> bool:
 func is_immune_to(_kind: String) -> bool:
 	return false
 
-## 这一种异常现在上不上得了: 控制类(眩晕 / 冰冻 / 束缚)不上霸体的(和 DNF 一样, 霸体免疫控制类异常)和浮空 / 倒地的
-## (它们已经动不了, 站起来才算"站着中招"); 持续伤害不受这几条限制(DNF 里霸体的怪照样能中毒)
+## 这一种异常现在上不上得了: 免疫着的(ailment_immunity > 0)哪种都上不了; 控制类(眩晕 / 冰冻 / 束缚)不上霸体的
+## (和 DNF 一样, 霸体免疫控制类异常)和浮空 / 倒地的(它们已经动不了, 站起来才算"站着中招");
+## 持续伤害不受后两条限制(DNF 里霸体的怪照样能中毒)
 func can_take_ailment(def: AilmentDef) -> bool:
+	if ailment_immunity > 0.0:
+		return false
 	if not def.controls():
 		return true
 	return not has_super_armor() and not is_airborne() and state != State.DOWN
@@ -542,8 +553,27 @@ func apply_ailment(spec: Dictionary, source: Entity) -> bool:
 	_on_ailments_changed()
 	return true
 
-## 异常状态的钟, 每帧往下走(顿帧里也走): 持续伤害到了节拍掉一跳, 到点的去掉
+## 解掉身上的异常状态(消耗品的 cure, 见 Player.use_consumable): kind = "all" 是所有的, 不然只解这一种。
+## 控制解了星星 / 染色 / 定住跟着变(_on_ailments_changed)。返回解掉几种
+func cure_ailments(kind := "all") -> int:
+	var gone := 0
+	for k in ailments.keys():
+		if kind == "all" or str(k) == kind:
+			ailments.erase(k)
+			gone += 1
+	if gone > 0:
+		_on_ailments_changed()
+	return gone
+
+## 免疫异常状态 seconds 秒(消耗品的 immunity): 再用一瓶取长的
+func gain_ailment_immunity(seconds: float) -> void:
+	ailment_immunity = maxf(ailment_immunity, seconds)
+	ailment_immunity_total = ailment_immunity
+
+## 异常状态的钟, 每帧往下走(顿帧里也走): 免疫到时间结束, 持续伤害到了节拍掉一跳, 到点的去掉
 func _tick_ailments(delta: float) -> void:
+	if ailment_immunity > 0.0:
+		ailment_immunity = maxf(ailment_immunity - delta, 0.0)
 	if ailments.is_empty():
 		return
 	var expired := false
@@ -625,7 +655,7 @@ func _sync_ailment_look() -> void:
 	elif _stars != null:
 		_stars.visible = false
 
-## 身上的状态, 界面画状态图标 / 列表用: 异常状态在前、减益在后, 各按挂上去的先后。
+## 身上的状态, 界面画状态图标 / 列表用: 异常状态在前、免疫接着、减益在后, 各按挂上去的先后。
 ## 每一项 {"name": 英文原名(翻译键), "color", "left": 还剩几秒, "total": 一共几秒, "control": 是不是控制类}
 func statuses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -633,6 +663,8 @@ func statuses() -> Array[Dictionary]:
 		var a: Dictionary = ailments[kind]
 		var def: AilmentDef = a["def"]
 		result.append({"name": def.display_name, "color": def.color, "left": float(a["left"]), "total": float(a["total"]), "control": def.controls()})
+	if ailment_immunity > 0.0:
+		result.append({"name": IMMUNITY_NAME, "color": IMMUNITY_COLOR, "left": ailment_immunity, "total": ailment_immunity_total, "control": false})
 	for name in debuffs:
 		var d: Dictionary = debuffs[name]
 		result.append({"name": str(name), "color": AilmentDB.DEBUFF_COLOR, "left": float(d["left"]), "total": float(d["total"]), "control": false})
@@ -777,6 +809,7 @@ func die() -> void:
 	_pending_down = 0.0
 	debuffs.clear()   # 死了身上的减益就不要了
 	ailments.clear()   # 异常状态也一样: 控制、染色、星星一并没了
+	ailment_immunity = 0.0   # 免疫也一样
 	_on_ailments_changed()
 	_enter_state(State.DEAD)
 	died.emit(self)
@@ -807,6 +840,7 @@ func reset(pos: Vector2) -> void:
 	cancel_attack()
 	debuffs.clear()   # 重生: 和增益一样清掉(能力怎么跟着回去见各家的 reset)
 	ailments.clear()   # 异常状态也一样: 控制、染色、星星一并没了
+	ailment_immunity = 0.0   # 免疫也一样
 	_on_ailments_changed()
 	anim.play()
 	_enter_state(State.IDLE)

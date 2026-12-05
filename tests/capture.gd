@@ -69,12 +69,16 @@ extends Node
 ## 56 ~ 56c 是人物窗口里多出来的 HP Regen / MP Regen 两行(没有加成 / 戴着一只加回复量的戒指 / 中文)。
 ## 57 ~ 57k 是装备的进阶: 物品栏窗口里锁着的第 4 行和它的提示框(57, 中文 57j)、强化过的装备的提示框(名字前带等级、强化的加成、耐久; 57b)、套装的那一块(57c)、
 ## 磨损了的装备(57d)、用了扩充券之后(57e)、铁匠铺多出来的三个页——修理(57f)、强化(57g, 中文 57k)、可能损坏的那一步的确认框(57h)、分解(57i)。
+## 58 ~ 58j 是消耗品的效果和花金币重置技能: 杂货铺多卖的蓝药 / 解异常的药 / 三种药水 / 两本书(58, 鼠标停在小瓶蓝药上; 58b 滚到下面停在力量药水上)、
+## 物品栏窗口里铁皮药水的提示框(58c)、喝了三种药水和免疫棱镜之后物品栏上面的状态条和人物泛着的霸体黄光(58d)、用了升龙斩秘籍(58e)、
+## 技能窗口的重置——第一次免费的确认框(58f)、重置过一次之后按钮上的价钱(钱不够是灰的; 58g)、要花钱的那一次的确认框(58h)、中文的杂货铺里的免疫棱镜(58i)和重置的确认框(58j)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
 ## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b / 30d / 30e / 30f / 30g / 30h / 30i
 ## / 35b / 41c / 41d / 42b / 16b / 24k / 55b / 55c / 55d / 55e / 55f / 55g / 55h / 55i / 55j / 55k / 55l / 55m / 55n / 55o
 ## / 8b / 8c / 8d / 8e / 56b / 56c / 57 / 57b / 57c / 57d / 57e / 57f / 57g / 57h / 57i / 57j / 57k
+## / 58 / 58b / 58c / 58d / 58e / 58f / 58g / 58h / 58i / 58j
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -3088,6 +3092,114 @@ func _capture_zh() -> void:
 	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
 	await _step(2)
 	await _shot("57k_shop_reinforce_zh")
+	await _press("switch_language")
+	await _step(2)
+	await _drop(main)
+
+	# 58 ~ 58j. 消耗品的效果和花金币重置技能(和 DNF 一样)。58: 杂货铺的买页多了蓝药 / 解异常的药 / 三种药水 / 两本书(13 件货, 一次露 6 行), 鼠标停在小瓶蓝药上;
+	# 58b: 滚到下面, 停在力量药水上(提示框里是属性加成和持续几秒); 58c: 物品栏窗口里停在铁皮药水上(防御 + 霸体);
+	# 58d: 喝了三种药水和免疫棱镜: 物品栏上面的状态条里三个增益图标 + 免疫的状态图标, 人物泛着霸体的黄光, 人物属性窗口里带着加成;
+	# 58e: 回了蓝又用了升龙斩秘籍: 头上飘 +24 MP 和 Learned Rising Slash;
+	# 58f: 技能窗口的重置确认框(第一次: This time it is free); 58g: 重置过一次: 按钮写着 Reset  200 G, 身上只有 150 G 所以是灰的, 状态行写着重置成功;
+	# 58h: 钱够了之后的确认框(This time it costs 200 G); 58i / 58j: 中文的(杂货铺里免疫棱镜的提示框、重置的确认框)
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	items = main.get_node("ItemUI")
+	battle.debug_draw = false
+	var c_inv := player.inventory
+	skills_ui = main.get_node("SkillUI")
+	var c_slot := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+	# 58 / 58b. 杂货铺: 先到南街、站到商人身边(离店员远了他的商店会自动关)
+	var c_town := game.place as PlaceMap
+	var c_south: Place = c_town.place_at(Vector2i(0, 1))
+	c_town.jump_to(c_south.cell)
+	await _step(130)   # 等地名横幅淡掉
+	var c_merchant := _npc_of(c_south, "Merchant")
+	player.global_position = c_merchant.global_position + Vector2(60.0, 45.0)
+	player.facing = -1
+	await _step(6)
+	game.open_shop("general_store")
+	await _step(4)
+	shop_ui = main.get_node("ShopUI")
+	await _mouse_move(shop_ui.row(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("58_shop_potions")
+	await _scroll_shop_row(shop_ui, shop_ui.row_count() - 1)
+	await _mouse_move(shop_ui.row(8).get_global_rect().get_center())
+	await _step(2)
+	await _shot("58b_shop_tonic_tooltip")
+	game.close_shop()
+	# 58c. 物品栏窗口里停在铁皮药水上
+	c_inv.add(ItemDB.item("tonic_ironhide"))
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(c_slot.call(_ref_of(c_inv, "tonic_ironhide")))
+	await _step(2)
+	await _shot("58c_tonic_tooltip")
+	# 58d. 喝三种药水和免疫棱镜
+	for id in ["tonic_strength", "tonic_keen", "tonic_ironhide", "prism_immunity"]:
+		c_inv.add(ItemDB.item(id))
+		player.use_consumable(_ref_of(c_inv, id))
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	await _press("toggle_character")
+	await _step(10)
+	await _shot("58d_buff_strip")
+	await _press("toggle_character")
+	# 58e. 回蓝 + 技能书: 放到快捷栏的第 3 / 4 格(第 1 格是开局的小瓶红药), 先把蓝用到快空
+	c_inv.add(ItemDB.item("potion_mp_small"))
+	c_inv.transfer(_ref_of(c_inv, "potion_mp_small"), Inventory.Ref.quick(2))
+	c_inv.add(ItemDB.item("book_rising"))
+	c_inv.transfer(_ref_of(c_inv, "book_rising"), Inventory.Ref.quick(3))
+	player.mp = 10.0
+	await _step(4)
+	await _press("quick_3")
+	await _step(14)
+	await _press("quick_4")
+	await _step(10)
+	await _shot("58e_manual_learned")
+	# 58f. 重置的确认框: 第一次免费
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_click(skills_ui.reset_button().get_global_rect().get_center())
+	await _step(4)
+	await _shot("58f_skill_reset_free")
+	# 58g. 重置过一次: 按钮上写着 200 G, 150 G 不够 -> 灰的; 状态行写着重置成功
+	await _mouse_click(skills_ui.confirm_yes().get_global_rect().get_center())
+	await _step(4)
+	await _shot("58g_skill_reset_price")
+	# 58h. 钱够了: 按钮亮了, 确认框里写着这一次花多少
+	c_inv.add_gold(100)
+	await _step(4)
+	await _mouse_click(skills_ui.reset_button().get_global_rect().get_center())
+	await _step(4)
+	await _shot("58h_skill_reset_confirm_price")
+	await _mouse_click(skills_ui.confirm_no().get_global_rect().get_center())
+	# 58i / 58j. 中文
+	await _press("switch_language")
+	await _step(200)   # 等 "Language: ..." 的横幅淡没
+	game.open_shop("general_store")
+	await _step(4)
+	var c_row := 0
+	for i in shop_ui.row_count():
+		if shop_ui.row(i).def.id == "prism_immunity":
+			c_row = i
+	await _scroll_shop_row(shop_ui, c_row)
+	await _mouse_move(shop_ui.row(c_row).get_global_rect().get_center())
+	await _step(2)
+	await _shot("58i_shop_prism_zh")
+	game.close_shop()
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+	await _mouse_click(skills_ui.reset_button().get_global_rect().get_center())
+	await _step(4)
+	await _shot("58j_skill_reset_zh")
+	await _mouse_click(skills_ui.confirm_no().get_global_rect().get_center())
 	await _press("switch_language")
 	await _step(2)
 	await _drop(main)

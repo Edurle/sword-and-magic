@@ -106,7 +106,28 @@ func _bind() -> void:
 	book = player.skills
 	if not book.changed.is_connected(_refresh):
 		book.changed.connect(_refresh)
+	# 金币变了: 重置按钮灰不灰跟着变(重置要花钱, 见 _sync_reset_button)
+	if not player.inventory.gold_changed.is_connected(_on_gold_changed):
+		player.inventory.gold_changed.connect(_on_gold_changed)
 	_refresh()
+
+func _on_gold_changed(_delta: int) -> void:
+	_sync_reset_button()
+
+## 标题旁的重置按钮(上面写着这一次的价钱; 测试 / 截图用)
+func reset_button() -> Button:
+	return _reset
+
+## 重置确认框里的两个按钮(测试 / 截图用)
+func confirm_yes() -> Button:
+	return _confirm_yes
+
+func confirm_no() -> Button:
+	return _confirm_no
+
+## 重置确认框里的说明(最后一句是这一次花多少; 测试用)
+func confirm_hint_text() -> String:
+	return _confirm_hint.text
 
 ## 把增益图标摆在物品快捷栏左端的上面(和它一样宽)。
 ## ItemUI 建好之后由 main.gd 调; 快捷栏的大小定了之后再摆一次
@@ -294,6 +315,8 @@ func _flash_status(text: String) -> void:
 
 # ---------------------------------------------------------------- 重置
 func _confirm_reset() -> void:
+	if _reset.disabled:
+		return   # 钱不够: 按钮是灰的, 这里再拦一道
 	_confirm.visible = true
 
 func cancel_confirm() -> void:
@@ -301,9 +324,20 @@ func cancel_confirm() -> void:
 
 func _do_reset() -> void:
 	cancel_confirm()
-	book.reset_all()
-	_flash_status(I18n.t("All skills reset. Your SP is back."))
+	var why := player.reset_skills()   # 要花钱: 第一次免费, 之后一次比一次贵(见 Player.reset_skills)
+	_flash_status(why if why != "" else I18n.t("All skills reset. Your SP is back."))
 	_refresh()
+
+## 标题旁的重置按钮和确认框里的说明写着这一次的价钱(见 SkillDB.reset_cost); 钱不够按钮变灰、点不动。
+## 技能书变了(重置过一次, 下一次更贵)、金币变了、换语言都走这里
+func _sync_reset_button() -> void:
+	if _reset == null or book == null or player == null:
+		return
+	var cost := book.reset_cost()
+	_reset.text = I18n.t("Reset") if cost <= 0 else I18n.f("Reset  %s G", [I18n.num(cost)])
+	_reset.disabled = cost > player.inventory.gold
+	var line := I18n.t("Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.")
+	_confirm_hint.text = line + "\n" + (I18n.t("This time it is free.") if cost <= 0 else I18n.f("This time it costs %s G.", [I18n.num(cost)]))
 
 # ---------------------------------------------------------------- 刷新
 ## 技能书变了 / 手里的东西变了: 技能栏和技能树的每个格子重画, 连线换色, 剩余 SP 重写
@@ -335,6 +369,7 @@ func _refresh() -> void:
 			links.append({"from": str(r["id"]), "to": def.id, "met": book.rank(str(r["id"])) >= int(r["rank"])})
 	_tree.set_links(links)
 	_sp_label.text = "SP %d" % book.sp_left()
+	_sync_reset_button()
 	# 拖动: 来源格子变淡, 影子格子跟着鼠标(只能拖技能树里学了的活动技能和技能栏里的格子)
 	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
 	for view in _tree.all_slots() + _bar_views:
@@ -349,15 +384,13 @@ func _refresh() -> void:
 		_show_tooltip(_hovered)
 
 # ---------------------------------------------------------------- 提示框
-## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、重置按钮、两行提示、确认框里的字,
-## 再刷新一遍(提示框里的字重写的时候翻译)。正闪着"为什么学不了"的那一行等它自己换回来
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、两行提示、确认框里的字,
+## 再刷新一遍(提示框里的字、重置按钮上的价钱重写的时候翻译)。正闪着"为什么学不了"的那一行等它自己换回来
 func retranslate() -> void:
 	if _title == null:
 		return
 	_title.text = I18n.t("SKILLS")
-	_reset.text = I18n.t("Reset")
 	_confirm_title.text = I18n.t("Reset all skills?")
-	_confirm_hint.text = I18n.t("Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.")
 	_confirm_yes.text = I18n.t("Reset all")
 	_confirm_no.text = I18n.t("Cancel")
 	_hint_texts = _default_hints()

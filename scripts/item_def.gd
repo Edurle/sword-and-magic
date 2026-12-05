@@ -26,7 +26,7 @@ var set_id := ""
 var durability := 0
 ## 什么时候磨损: "attack"(打中一下) / "hit"(被打中一下); "" = 不磨。来自部位表(见 ItemDB.slots), 磨多少在 GearDB
 var wear := ""
-## 消耗品的效果: {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"expand": 物品栏多开几行}
+## 消耗品的效果(可以带几种, 键和写法见 ItemDB 的文件头): 回 HP / MP、开物品栏的行、一段时间里的增益、解除异常状态、一段时间的免疫、加 SP、学技能
 var effect: Dictionary = {}
 ## 用过之后多久才能再用(秒)
 var cooldown := 0.0

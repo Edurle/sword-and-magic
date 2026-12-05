@@ -8,8 +8,10 @@ extends RefCounted
 ##   - 只能退最后一级, 返还那一级的 SP; 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
 ##   - 技能栏只放主动技能, 一个技能只能放一格(挪到另一格 = 移过去)
 ##   - 强制(type 是 force 的技能)和被动一样: 学了就生效, 不能放上技能栏
+##   - 重置(全部退回 0 级)记次数: 第一次免费, 之后一次比一次贵(花费在 SkillDB.reset_cost, 扣钱的入口是 Player.reset_skills)
+##   - 技能书能让人不花 SP 学一级(learn_free: 只教还没学的, 等级 / 前置照查)
 ##   - 任何改动都发 changed
-## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏拼成一段数据, apply_save 套回来。冷却不存
+## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
 ## SP 变多了(升级给 SP 的时候调 add_sp; 开局的那一份是直接设的, 不发)
@@ -26,6 +28,8 @@ var ranks: Dictionary = {}
 var hotbar: PackedStringArray = []
 ## 技能 id -> 什么时候可以再用(游戏时间, 秒; 见 _now)
 var _cooldowns: Dictionary = {}
+## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
+var resets := 0
 
 func _init() -> void:
 	hotbar.resize(SLOT_COUNT)
@@ -77,6 +81,13 @@ func is_forced(id: String) -> bool:
 # ---------------------------------------------------------------- 学 / 退
 ## 现在能不能学这个技能的一级: 空串 = 能, 否则是原因(界面和飘字用, 已按当前语言翻译)。level = 人物等级
 func why_not_learn(id: String, level: int) -> String:
+	var why := _why_not_learn(id, level)
+	if why == "" and sp_left() < SkillDB.skill(id).sp_cost(rank(id) + 1):
+		return I18n.t("Not enough SP")
+	return why
+
+## 学不了的缘故, 只看等级 / 前置 / 满级这几条(不看 SP; 技能书不花 SP 也照这几条查)
+func _why_not_learn(id: String, level: int) -> String:
 	var def := SkillDB.skill(id)
 	if def == null:
 		return I18n.t("No such skill")
@@ -87,9 +98,20 @@ func why_not_learn(id: String, level: int) -> String:
 	for r in def.requires:
 		if rank(str(r["id"])) < int(r["rank"]):
 			return I18n.f("Requires %s Lv.%d", [I18n.t(SkillDB.skill(str(r["id"])).display_name), int(r["rank"])])
-	if sp_left() < def.sp_cost(rank(id) + 1):
-		return I18n.t("Not enough SP")
 	return ""
+
+## 用技能书学这个技能的一级(不花 SP): 只教还没学的——已经学了的不算(一本书教会一个技能, 不是拿金币买技能等级),
+## 人物等级 / 前置 / 满级照 why_not_learn 的那几条查。返回有没有学成
+func learn_free(id: String, level: int) -> bool:
+	if rank(id) > 0 or _why_not_learn(id, level) != "":
+		return false
+	ranks[id] = 1
+	changed.emit()
+	return true
+
+## 现在重置一次要多少金币(第一次免费, 之后一次比一次贵, 见 SkillDB.reset_cost)
+func reset_cost() -> int:
+	return SkillDB.reset_cost(resets)
 
 ## 学一级。返回有没有学成
 func learn(id: String, level: int) -> bool:
@@ -122,9 +144,11 @@ func forget(id: String) -> bool:
 	changed.emit()
 	return true
 
-## 全部退到 0 级, SP 全部返还。技能栏上放的技能不动(变成没学的灰格子)
+## 全部退到 0 级, SP 全部返还。技能栏上放的技能不动(变成没学的灰格子)。记一次重置(下一次更贵);
+## 扣金币在 Player.reset_skills 里(它先扣钱再调这里)
 func reset_all() -> void:
 	ranks.clear()
+	resets += 1
 	changed.emit()
 
 func add_sp(amount: int) -> void:
@@ -155,13 +179,14 @@ func set_slot(index: int, id: String) -> bool:
 	return true
 
 # ---------------------------------------------------------------- 存档
-## 存档里的那一段(SaveDB 的格式): 一共拿到过多少 SP、每个技能的等级、技能栏
+## 存档里的那一段(SaveDB 的格式): 一共拿到过多少 SP、每个技能的等级、技能栏、重置过几次
 func to_save() -> Dictionary:
-	return {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar)}
+	return {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar), "resets": resets}
 
 ## 把存档里的那一段套上来(SaveDB 已经校验过)。不发 changed / sp_gained: 和开局那一份 SP 一样, 不飘字
 func apply_save(data: Dictionary) -> void:
 	sp_total = int(data.get("sp", 0))
+	resets = int(data.get("resets", 0))
 	ranks.clear()
 	for id in data.get("ranks", {}):
 		ranks[id] = int(data["ranks"][id])

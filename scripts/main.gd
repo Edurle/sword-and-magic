@@ -170,13 +170,21 @@ func _on_breakable_broken(breakable: Breakable, _attacker: Entity) -> void:
 		return
 	DebrisFx.spawn(fx_layer, breakable.foot(), breakable.def.body, breakable.def.accent, breakable.def.height)
 
-## 用了一个消耗品: 头上报一下回了多少。扩展券(effect 里的 expand)不回血, 报物品栏扩充了
-func _on_item_used(def: ItemDef, restored: int) -> void:
+## 用了一个消耗品: 回了的 HP / MP、开了物品栏的行、学会的技能在头上报一声(同时几句就一句一句往上叠);
+## 增益 / 解异常状态 / 免疫不飘字(物品栏上面的状态条里看得到)。飘字里的话过 I18n, "+N HP" / "+N MP" 不用
+func _on_item_used(_def: ItemDef, result: Dictionary) -> void:
 	var player := game.player
-	if restored > 0:
-		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), "+%d HP" % restored, Color("7cf29a"), 20)
-	if def.effect.has("expand"):
-		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), I18n.t("Inventory expanded"), UiKit.KEY, 20)
+	var lines: Array = []   # [文字, 颜色]: 同时有好几句(回了血又回了蓝)一句一句往上叠
+	if int(result.get("hp", 0)) > 0:
+		lines.append(["+%d HP" % int(result["hp"]), Color("7cf29a")])
+	if int(result.get("mp", 0)) > 0:
+		lines.append(["+%d MP" % int(result["mp"]), UiKit.MP_COLOR])
+	if result.get("expand", false):
+		lines.append([I18n.t("Inventory expanded"), UiKit.KEY])
+	if str(result.get("learn", "")) != "":
+		lines.append([I18n.f("Learned %s", [I18n.t(SkillDB.skill(str(result["learn"])).display_name)]), UiKit.KEY])
+	for i in lines.size():
+		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110.0 - 26.0 * float(i)), lines[i][0], lines[i][1], 20)
 
 ## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
 ## 物品栏放不下、有剩下的留在地上时也提示一下。

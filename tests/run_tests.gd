@@ -19,6 +19,7 @@ extends Node
 ## + 区域 / 地牢的解锁(到了等级、通关了前面的地牢才开: 配置的读取和校验、成了一圈的条件、开没开的查询、升级 / 通关之后开了的报一声、大地图上锁着的样子、锁着的进不去)
 ## + 自然回复(HP / MP 每秒回多少: 配置按等级、乘体力 / 精神、乘回复量的加成(装备 / 增益 / 减益); 死了 / 满了不回、HP 的小数先攒着、通关 / 复活 / 读档回满; 人物窗口的两行)
 ## + 装备的进阶(耐久 / 修理、强化、分解、套装、物品栏扩充: gear.json 的读取和校验、规则、打起来的时候、界面、存档的版本 2)
+## + 消耗品的效果(回 MP / 增益药水 / 解除和免疫异常状态 / SP 书 / 技能书: 配置和校验、规则)和花金币重置技能(规则、界面、存档的版本 3)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -1439,8 +1440,10 @@ func _run() -> void:
 	await _test_spawn_layout()
 	print("=== items: config, inventory rules, gear and consumables, the inventory UI; equipment upgrades: durability / repair, reinforcing, disassembling, sets, expansion ===")
 	await _test_items_config()
+	await _test_consumables_config()
 	await _test_inventory()
 	await _test_items_player()
+	await _test_consumables()
 	await _test_item_ui()
 	await _test_gear_config()
 	await _test_gear_rules()
@@ -1461,6 +1464,7 @@ func _run() -> void:
 	await _test_skill_book()
 	await _test_skills_player()
 	await _test_skills_ui()
+	await _test_skill_reset()
 	print("=== combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions ===")
 	await _test_combo()
 	await _test_commands()
@@ -1513,6 +1517,7 @@ func _run() -> void:
 	await _test_window_settings()
 	print("=== save: the save file and its checks, autosaving, starting from a save, the character select screen ===")
 	await _test_gear_save()
+	await _test_reset_save()
 	await _test_save_data()
 	await _test_save_game()
 	await _test_title_screen()
@@ -6399,6 +6404,176 @@ func _test_items_config() -> void:
 	ItemDB.ensure_loaded()
 	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == ids.size(), "VALIDATION: the real config loads again after the broken one")
 
+# ---------------------------------------------------------------- 消耗品的效果: 配置
+## 消耗品 effect 里新多的几种(items.json: mp / mp_pct / buff / cure / immunity / sp / learn)和技能重置的花费(skills.json 的 reset):
+## 读出来的值、提示框里那一句; 写坏了每一处都报出来, 坏的那一样不收、别的一样照收; 技能书要教的技能在不在、带增益的药水跟技能重不重名(技能表读完了查)
+func _test_consumables_config() -> void:
+	ItemDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	var item_ids := ItemDB.ids()
+	var skill_ids := SkillDB.ids()
+	var small := ItemDB.item("potion_mp_small")
+	var large := ItemDB.item("potion_mp_large")
+	_check(small.effect == {"mp_pct": 30.0} and large.effect == {"mp_pct": 60.0} and small.cooldown == 5.0 and large.cooldown == 8.0 and small.price == 20 and large.price == 90
+		and ItemDB.item("potion_cure").effect == {"cure": "all"} and ItemDB.item("potion_antidote").effect == {"cure": "poison"}
+		and ItemDB.item("prism_immunity").effect == {"cure": "all", "immunity": 10.0} and ItemDB.item("prism_immunity").cooldown == 30.0
+		and ItemDB.item("book_sp").effect == {"sp": 5.0} and ItemDB.item("book_rising").effect == {"learn": "rising_slash"},
+		"EFFECT CONFIG: the MP potions, the cures, the immunity prism, the SP tome and the skill manual read as written")
+	_check(ItemDB.item("tonic_strength").effect == {"buff": {"name": "Strength Tonic", "time": 60.0, "stats": {"str": 20.0}, "armor": false}}
+		and ItemDB.item("tonic_keen").effect == {"buff": {"name": "Keen-Eye Tonic", "time": 60.0, "stats": {"crit": 10.0, "mcrit": 10.0}, "armor": false}}
+		and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}}
+		and ItemDB.item("tonic_ironhide").cooldown == 30.0 and ItemDB.item("tonic_strength").cooldown == 0.0,
+		"EFFECT CONFIG: buff tonics carry their duration, their stat bonuses and the armor; a buff without a name of its own is named after its item")
+
+	# 提示框里那一句
+	_check(ItemDB.describe_effect({"mp_pct": 30.0}) == "Restores 30% of MP MAX" and ItemDB.describe_effect({"mp": 40.0}) == "Restores 40 MP"
+		and ItemDB.describe_effect({"hp_pct": 30.0, "mp_pct": 30.0, "cure": "all"}) == "Restores 30% of HP MAX · Restores 30% of MP MAX · Removes all ailments",
+		"EFFECT TEXT: restoring MP reads like restoring HP; several effects are joined with a dot")
+	_check(ItemDB.describe_effect({"buff": {"name": "Strength Tonic", "time": 60.0, "stats": {"str": 20.0}, "armor": false}}) == "Strength +20 for 60 s"
+		and ItemDB.describe_effect({"buff": {"name": "X", "time": 10.0, "stats": {"def": 15.0}, "armor": true}}) == "Physical Defense +15 · Super Armor for 10 s"
+		and ItemDB.describe_effect({"buff": {"name": "X", "time": 90.0, "stats": {"crit": 10.0, "mcrit": 10.0}, "armor": false}}) == "Physical Critical Rate +10% · Magic Critical Rate +10% for 90 s"
+		and ItemDB.describe_effect({"buff": {"name": "X", "time": 3.0, "stats": {}, "armor": true}}) == "Super Armor for 3 s",
+		"EFFECT TEXT: a buff lists its stat bonuses, the armor and how long it lasts")
+	_check(ItemDB.describe_effect({"cure": "all"}) == "Removes all ailments" and ItemDB.describe_effect({"cure": "poison"}) == "Removes Poison"
+		and ItemDB.describe_effect({"cure": "all", "immunity": 10.0}) == "Removes all ailments · Immune to ailments for 10 s"
+		and ItemDB.describe_effect({"sp": 5.0}) == "Grants 5 SP" and ItemDB.describe_effect({"learn": "rising_slash"}) == "Learn Rising Slash Lv.1"
+		and ItemDB.describe_effect({}) == "" and ItemDB.describe_effect({"cure": "nope", "learn": "nope"}) == "",
+		"EFFECT TEXT: curing, immunity, SP and skill manuals; what the tables do not know (a broken config, already reported) is left out")
+	I18n.set_locale("zh_CN")
+	var zh: String = ItemDB.describe_effect({"mp_pct": 30.0, "cure": "all", "immunity": 10.0})
+	I18n.set_locale("en")
+	_check(zh == "回复最大MP的 30% · 解除所有异常状态 · 10 秒内免疫异常状态" and ItemDB.describe_effect({"mp_pct": 30.0}) == "Restores 30% of MP MAX",
+		"EFFECT TEXT: the sentences are translated (Chinese here); switching back restores the English")
+
+	# 写坏了: 每一处报一条, 坏的那一样不收、别的一样照收(直接喂一份, 不动真正的配置文件)
+	var potion := func(id: String, effect: Dictionary) -> Dictionary:
+		return {"id": id, "name": id.capitalize(), "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": effect}
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			potion.call("e_neg", {"hp": -5}), potion.call("e_text", {"mp_pct": "30"}), potion.call("e_bool", {"mp": true}), potion.call("e_zero", {"immunity": 0}),
+			potion.call("e_frac", {"expand": 1.5}), potion.call("e_zero_sp", {"sp": 0}),
+			potion.call("e_buff_num", {"buff": 60}), potion.call("e_buff_empty", {"buff": {}}), potion.call("e_buff_no_stats", {"buff": {"time": 30}}),
+			potion.call("e_buff_no_time", {"buff": {"stats": {"atk": 5}}}), potion.call("e_buff_bad_time", {"buff": {"time": -1, "stats": {"atk": 5}}}),
+			potion.call("e_buff_bad_stat", {"buff": {"time": 30, "stats": {"luck": 1}}}), potion.call("e_buff_neg_stat", {"buff": {"time": 30, "stats": {"atk": -1}}}),
+			potion.call("e_buff_bad_armor", {"buff": {"time": 30, "stats": {"atk": 5}, "armor": "yes"}}), potion.call("e_buff_extra", {"buff": {"time": 30, "stats": {"atk": 5}, "luck": 1}}),
+			potion.call("e_buff_bad_name", {"buff": {"name": "", "time": 30, "stats": {"atk": 5}}}), potion.call("e_buff_name_num", {"buff": {"name": 7, "time": 30, "stats": {"atk": 5}}}),
+			potion.call("e_buff_stats_list", {"buff": {"time": 30, "stats": [1, 2]}}),
+			potion.call("e_cure", {"cure": "nope"}), potion.call("e_cure_num", {"cure": 5}), potion.call("e_learn_empty", {"learn": ""}), potion.call("e_learn_num", {"learn": 5}),
+			potion.call("e_unknown", {"flying": 1}), potion.call("e_mixed", {"hp": -5, "mp_pct": 30, "cure": "poison", "flying": 1}),
+			potion.call("e_armor_only", {"buff": {"time": 5, "armor": true}}), potion.call("e_noname", {"buff": {"time": 5, "stats": {"atk": 5}}}),
+		],
+	})
+	ItemDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := ItemDB.errors
+	_check(ItemDB.ids().size() == 26 and bad.size() == 26 and _reports(bad, "道具 'e_neg' 的 effect.hp 要是一个大于 0 的数: '-5'")
+		and _reports(bad, "道具 'e_text' 的 effect.mp_pct 要是一个大于 0 的数: '30'") and _reports(bad, "道具 'e_bool' 的 effect.mp 要是一个大于 0 的数: 'true'")
+		and _reports(bad, "道具 'e_zero' 的 effect.immunity 要是一个大于 0 的数: '0'") and _reports(bad, "道具 'e_frac' 的 effect.expand 要是一个 >= 1 的整数: '1.5'")
+		and _reports(bad, "道具 'e_zero_sp' 的 effect.sp 要是一个 >= 1 的整数: '0'"),
+		"EFFECT VALIDATION: amounts have to be numbers above 0 and rows / SP whole numbers >= 1 (negative, text, a boolean, zero and a fraction are each reported; expected 26 problems)  %s" % str(bad))
+	_check(_reports(bad, "道具 'e_buff_num' 的 effect.buff 要是一个对象")
+		and _reports(bad, "道具 'e_buff_empty' 的 effect.buff 的 time 要是一个大于 0 的数(持续几秒): '<null>'")
+		and _reports(bad, "道具 'e_buff_empty' 的 effect.buff 要有 stats(属性加成)或者 armor(霸体), 不然喝了什么也不发生")
+		and _reports(bad, "道具 'e_buff_no_stats' 的 effect.buff 要有 stats(属性加成)或者 armor(霸体), 不然喝了什么也不发生")
+		and _reports(bad, "道具 'e_buff_no_time' 的 effect.buff 的 time 要是一个大于 0 的数(持续几秒): '<null>'")
+		and _reports(bad, "道具 'e_buff_bad_time' 的 effect.buff 的 time 要是一个大于 0 的数(持续几秒): '-1'")
+		and _reports(bad, "道具 'e_buff_bad_stat' 的 effect.buff 的 stats 里不认识的属性 / 不是大于 0 的数: 'luck'")
+		and _reports(bad, "道具 'e_buff_neg_stat' 的 effect.buff 的 stats 里不认识的属性 / 不是大于 0 的数: 'atk'")
+		and _reports(bad, "道具 'e_buff_bad_armor' 的 effect.buff 的 armor 要是 true / false(这段时间霸体)")
+		and _reports(bad, "道具 'e_buff_extra' 的 effect.buff 里有不认识的字段 'luck'")
+		and _reports(bad, "道具 'e_buff_bad_name' 的 effect.buff 要有 name(增益的名字, 英文原文, 翻译键)")
+		and _reports(bad, "道具 'e_buff_name_num' 的 effect.buff 要有 name(增益的名字, 英文原文, 翻译键)")
+		and _reports(bad, "道具 'e_buff_stats_list' 的 effect.buff 的 stats 要是一个对象(属性加成)"),
+		"EFFECT VALIDATION: a buff needs a duration and stats or armor - an object, an unknown key, a bad duration, an unknown or negative stat, stats that are not an object, armor that is not true / false and an empty or non-text name are each reported")
+	_check(_reports(bad, "道具 'e_cure' 的 effect.cure 只能是 all(解除所有异常状态)或者异常状态里的一种: 'nope'")
+		and _reports(bad, "道具 'e_cure_num' 的 effect.cure 只能是 all(解除所有异常状态)或者异常状态里的一种: '5'")
+		and _reports(bad, "道具 'e_learn_empty' 的 effect.learn 要是一个技能的 id: ''") and _reports(bad, "道具 'e_learn_num' 的 effect.learn 要是一个技能的 id: '5'")
+		and _reports(bad, "道具 'e_unknown' 的 effect 里有不认识的效果 'flying'") and _reports(bad, "道具 'e_mixed' 的 effect.hp 要是一个大于 0 的数: '-5'")
+		and _reports(bad, "道具 'e_mixed' 的 effect 里有不认识的效果 'flying'"),
+		"EFFECT VALIDATION: cure has to name an ailment or all, learn a skill id; an unknown effect is reported")
+	_check(ItemDB.item("e_mixed").effect == {"mp_pct": 30.0, "cure": "poison"}
+		and ItemDB.item("e_armor_only").effect == {"buff": {"name": "E Armor Only", "time": 5.0, "stats": {}, "armor": true}}
+		and ItemDB.item("e_noname").effect == {"buff": {"name": "E Noname", "time": 5.0, "stats": {"atk": 5.0}, "armor": false}}
+		and ItemDB.item("e_buff_extra").effect == {"buff": {"name": "E Buff Extra", "time": 30.0, "stats": {"atk": 5.0}, "armor": false}}
+		and not ItemDB.item("e_neg").effect.has("hp") and not ItemDB.item("e_buff_bad_armor").effect.has("buff") and not ItemDB.item("e_buff_bad_stat").effect.has("buff")
+		and ItemDB.item("e_learn_empty").effect.is_empty() and ItemDB.item("e_cure").effect.is_empty(),
+		"EFFECT VALIDATION: what was written well is kept and what was not is left out - the rest of the item is still there, a broken buff is not")
+
+	# 技能重置的花费(skills.json 的 reset): 第一次免费, 之后一次比一次贵, 封顶
+	_check(SkillDB.reset_cost(0) == 0 and SkillDB.reset_cost(1) == 200 and SkillDB.reset_cost(2) == 400 and SkillDB.reset_cost(9) == 1800
+		and SkillDB.reset_cost(10) == 2000 and SkillDB.reset_cost(11) == 2000 and SkillDB.reset_cost(50) == 2000 and SkillDB.reset_cost(-3) == 0,
+		"RESET COST: the first reset is free, every further one costs 200 G more (200, 400, ... 1800, 2000), and it stops at 2000 G")
+	_check(SkillDB.book_errors().is_empty() and SkillDB.errors.is_empty(), "RESET COST / BOOKS: the real configs agree - every skill manual's skill exists and no tonic shares a skill's id")
+	# 规则写坏了: 报出来, 写坏的那一项当没写; 整块不能用的 = 重置不要钱
+	var feed := func(reset) -> void:
+		var data := {"basic": {"ground": [{}], "air": {}}, "skills": [{"id": "s", "name": "S", "type": "passive", "icon": "res://icon.svg", "pos": [0, 0], "stats": {"atk": 1}}]}
+		if reset != null:
+			data["reset"] = reset
+		SkillDB._reset()
+		SkillDB._parse(data)
+		SkillDB._loaded = true
+	feed.call(null)
+	_check(SkillDB.errors.is_empty() and SkillDB.reset_cost(0) == 0 and SkillDB.reset_cost(7) == 0, "RESET COST: without a rule resetting is free")
+	feed.call("cheap")
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "reset 不是一个对象") and SkillDB.reset_cost(3) == 0, "RESET COST: a rule that is not an object is reported and means free")
+	feed.call({"step": 100})
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "reset 要有 base(>= 0 的整数): '<null>'") and SkillDB.reset_cost(3) == 0, "RESET COST: a rule without base is no rule")
+	feed.call({"base": -5})
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "reset 要有 base(>= 0 的整数): '-5'") and SkillDB.reset_cost(3) == 0, "RESET COST: a negative base is reported and means free")
+	feed.call({"base": 100.5})
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "reset 要有 base(>= 0 的整数): '100.5'"), "RESET COST: a base that is not a whole number is reported")
+	feed.call({"base": 100, "step": -1, "cap": "x", "tax": 5})
+	_check(SkillDB.errors.size() == 3 and _reports(SkillDB.errors, "reset.step 要是一个 >= 0 的整数: '-1'") and _reports(SkillDB.errors, "reset.cap 要是一个 >= 0 的整数: 'x'")
+		and _reports(SkillDB.errors, "reset 里有不认识的字段 'tax'") and SkillDB.reset_cost(0) == 0 and SkillDB.reset_cost(1) == 100 and SkillDB.reset_cost(9) == 100,
+		"RESET COST: a broken step / cap / unknown key is reported and left out - the base still works, the price stays the same")
+	feed.call({"base": 100, "step": 50, "cap": 120})
+	_check(SkillDB.errors.is_empty() and SkillDB.reset_cost(0) == 0 and SkillDB.reset_cost(1) == 100 and SkillDB.reset_cost(2) == 120 and SkillDB.reset_cost(9) == 120,
+		"RESET COST: the price climbs by the step and stops at the cap")
+	feed.call({"base": 100})
+	_check(SkillDB.errors.is_empty() and SkillDB.reset_cost(0) == 0 and SkillDB.reset_cost(1) == 100 and SkillDB.reset_cost(9) == 100, "RESET COST: without a step every reset costs the base")
+	feed.call({"base": 0})
+	_check(SkillDB.errors.is_empty() and SkillDB.reset_cost(1) == 0 and SkillDB.reset_cost(9) == 0, "RESET COST: a base of 0 makes every reset free")
+	feed.call({"base": 100, "step": 0, "cap": 0})
+	_check(SkillDB.errors.is_empty() and SkillDB.reset_cost(1) == 0 and SkillDB.reset_cost(9) == 0, "RESET COST: a step of 0 and a cap of 0 are legal numbers - capped at 0 everything is free")
+
+	# 技能书要教的技能不在表里、带增益的药水和技能重名: 道具表读的时候不能反过来问技能表, 所以技能表读完了在这里查
+	SkillDB._reset()
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			potion.call("t_manual", {"learn": "rising_slash"}),
+			potion.call("t_book_bad", {"learn": "nope"}),
+			potion.call("t_book_bad2", {"learn": "nope2"}),
+			potion.call("t_tonic", {"buff": {"time": 5, "stats": {"atk": 1}}}),
+			potion.call("war_cry", {"buff": {"time": 5, "stats": {"atk": 1}}}),
+			potion.call("rising_slash", {"sp": 1}),
+			potion.call("basic_mastery", {"hp": 10}),
+		],
+	})
+	ItemDB._loaded = true
+	SkillDB.quiet = true   # 这三处是故意写坏的: 不往日志里打警告
+	SkillDB.ensure_loaded()
+	SkillDB.quiet = false
+	_check(ItemDB.errors.is_empty() and SkillDB.errors.size() == 3 and SkillDB.book_errors().size() == 3
+		and _reports(SkillDB.errors, "道具 't_book_bad' 是技能书, 可 skills.json 里没有它要教的技能 'nope'")
+		and _reports(SkillDB.errors, "道具 't_book_bad2' 是技能书, 可 skills.json 里没有它要教的技能 'nope2'")
+		and _reports(SkillDB.errors, "带增益的药水 'war_cry' 和一个技能重名: 两边的增益记在同一本账上, 会互相顶掉")
+		and SkillDB.has("war_cry") and ItemDB.has("t_manual"),
+		"SKILL CONFIG: read together with the item table, the skill table reports every manual whose skill does not exist and a tonic named like a skill (a buff and a skill's buff share one ledger) - a same-named item without a buff is fine")
+	# 重新读真正的配置
+	ItemDB._reset()
+	SkillDB._reset()
+	ItemDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and SkillDB.errors.is_empty() and ItemDB.ids() == item_ids and SkillDB.ids() == skill_ids,
+		"EFFECT CONFIG: the real configs load again after the broken ones")
+
 # ---------------------------------------------------------------- 物品栏的规则
 ## Inventory 是纯数据: 分页 / 堆叠 / 两个格子之间挪动 / 穿脱 / 消耗 / 冷却 / 整理, 不依赖场景
 func _test_inventory() -> void:
@@ -6720,7 +6895,7 @@ func _test_gear_config() -> void:
 		and _reports(bad, "的 bonuses 要是一个不为空的数组") and _reports(bad, "套装 'keys' 的 bonuses[1] 里有不认识的字段 'luck'") and _reports(bad, "套装 'keys' 没有一件道具属于它")
 		and _reports(bad, "sets 里的一项不是一个对象") and _reports(bad, "inventory 的 open_rows 要是 1 ~ 4 的整数")
 		and _reports(bad, "inventory 里有不认识的字段 'rows'") and _reports(bad, "道具 's_a': 装备一件一格, max_stack 只能是 1: '3'") and _reports(bad, "道具 's_b': 没有这个套装 'nope'")
-		and _reports(bad, "道具 's_b': durability 要是一个 >= 0 的整数") and _reports(bad, "道具 't_ticket': 效果只能是"),
+		and _reports(bad, "道具 's_b': durability 要是一个 >= 0 的整数") and _reports(bad, "道具 't_ticket' 的 effect.expand 要是一个 >= 1 的整数"),
 		"GEAR VALIDATION: every problem in the new item fields is reported (slot durability / wearing, sets, the inventory's rows, an unknown key in a tier, a stackable piece of gear, an unknown set, a broken durability, a zero expansion; expected 18)  %s" % str(bad))
 	_check(ItemDB.item("s_a").max_stack == 1 and ItemDB.item("s_a").durability == 7 and ItemDB.item("s_a").wear == "attack" and ItemDB.item("s_b").durability == 0
 		and ItemDB.item_set("two") != null and ItemDB.item_set("two").bonuses.size() == 1 and ItemDB.item_set("two").items.size() == 1
@@ -7155,7 +7330,7 @@ func _test_gear_battle() -> void:
 	# ---- 扩展券: 快捷栏上用掉, 物品栏每一页多开一行, 窗口里第 4 行的格子跟着解锁
 	var items: CanvasLayer = main.get_node("ItemUI")
 	var used: Array = []
-	player.item_used.connect(func(def: ItemDef, _n: int) -> void: used.append(def.id))
+	player.item_used.connect(func(def: ItemDef, _result: Dictionary) -> void: used.append(def.id))
 	inv.add(ItemDB.item("bag_ticket"))
 	_check(inv.open_rows == 3 and items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and not items.slot_view(Inventory.Ref.bag("equipment", 17)).locked
 		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "EXPAND: the fourth row's slots are locked at first")
@@ -7170,6 +7345,250 @@ func _test_gear_battle() -> void:
 	await _press("quick_2")
 	_check(inv.open_rows == 4 and inv.count_of("bag_ticket") == 1 and used.is_empty() and inv.stack_at(Inventory.Ref.quick(1)) != null, "EXPAND: with every row open a ticket does nothing and is not used")
 	await _drop(main)
+
+# ---------------------------------------------------------------- 消耗品的效果: 规则
+## 蓝药水、增益药水(同一瓶刷新不叠、不同的各挂各的、霸体、到点消失)、解除异常状态(所有 / 一种, 被控制着的时候也能用)、一段时间的免疫、
+## SP 书、技能书(只教没学的, 等级 / 前置照查)。每一种都是"没效果不消耗", 做成了才扣一个、进冷却; item_used 报出发生了什么、头上飘什么
+func _test_consumables() -> void:
+	var main := await _spawn()
+	var player := _player(main)
+	var inv := player.inventory
+	var book := player.skills
+	var used: Array = []
+	player.item_used.connect(func(def: ItemDef, result: Dictionary) -> void: used.append([def.id, result.duplicate(true)]))
+	var slime := MonsterDB.spawn("slime")   # 上异常状态 / 挨打的时候当"对方"(不进场景树, 只借它的攻击力)
+	var poison := {"kind": "poison", "chance": 100.0, "time": 6.0, "damage": 10.0}
+	var burn := {"kind": "burn", "chance": 100.0, "time": 6.0, "damage": 10.0}
+	var stun := {"kind": "stun", "chance": 100.0, "time": 6.0}
+
+	# ---- 蓝药水
+	inv.add(ItemDB.item("potion_mp_small"))
+	var small := _ref_of(inv, "potion_mp_small")
+	var want := roundi(30.0 * float(player.max_mp) / 100.0)
+	player.mp = 10.0
+	_check(player.use_consumable(small) and is_equal_approx(player.mp, 10.0 + float(want)) and inv.count_of("potion_mp_small") == 0 and inv.cooldown_left("potion_mp_small") > 4.0
+		and used == [["potion_mp_small", {"mp": want}]] and _floating(main, "+%d MP" % want),
+		"MP POTION: a small MP potion restores 30%% of MP MAX (%d), is used up, starts its cooldown, and is reported by item_used and over the character" % want)
+	inv.add(ItemDB.item("potion_mp_large"))
+	player.mp = 0.0
+	var want60 := roundi(60.0 * float(player.max_mp) / 100.0)
+	_check(player.use_consumable(_ref_of(inv, "potion_mp_large")) and is_equal_approx(player.mp, float(want60)) and inv.count_of("potion_mp_large") == 0
+		and inv.cooldown_left("potion_mp_large") > 7.0 and used.back() == ["potion_mp_large", {"mp": want60}], "MP POTION: a large one restores 60% of MP MAX")
+	var flat := _make_potion("t_mp_flat", {"mp": 40.0}, 7.0)
+	inv.add(flat, 2)
+	player.mp = float(player.max_mp)
+	_check(not player.use_consumable(_ref_of(inv, "t_mp_flat")) and inv.count_of("t_mp_flat") == 2 and used.size() == 2 and inv.cooldown_left("t_mp_flat") == 0.0,
+		"MP POTION: with MP MAX full it does nothing, is not used up and starts no cooldown")
+	player.mp = float(player.max_mp - 5)
+	_check(player.use_consumable(_ref_of(inv, "t_mp_flat")) and is_equal_approx(player.mp, float(player.max_mp)) and inv.count_of("t_mp_flat") == 1
+		and used.back() == ["t_mp_flat", {"mp": 5}] and inv.cooldown_left("t_mp_flat") > 6.0,
+		"MP POTION: a fixed amount tops MP up only to MP MAX (5 of its 40 here) and reports what it really restored")
+
+	# 回血又回蓝的一瓶: 两样都算, 头上两句叠着
+	var mix := _make_potion("t_mix", {"hp_pct": 30.0, "mp_pct": 30.0})
+	inv.add(mix)
+	player.hp = 10
+	player.mp = 0.0
+	var hp_want := mini(roundi(30.0 * float(player.max_hp) / 100.0), player.max_hp - 10)
+	_check(player.use_consumable(_ref_of(inv, "t_mix")) and player.hp == 10 + hp_want and is_equal_approx(player.mp, float(want)) and inv.count_of("t_mix") == 0
+		and used.back() == ["t_mix", {"hp": hp_want, "mp": want}] and _floating(main, "+%d HP" % hp_want) and _floating(main, "+%d MP" % want),
+		"USE: one potion may restore HP and MP at once; both are reported and both float over the character")
+	# 同一句话可能前面已经飘过一枚(小瓶蓝药也回了 24 点): 取最后飘出来的那一枚
+	var last_float := func(text: String) -> FloatingText:
+		var found: FloatingText = null
+		for f in main.get_node("FX").get_children():
+			if f is FloatingText and f.text == text:
+				found = f
+		return found
+	_check(is_equal_approx((last_float.call("+%d HP" % hp_want) as FloatingText).position.y - (last_float.call("+%d MP" % want) as FloatingText).position.y, 26.0),
+		"USE: several lines stack upwards (the MP line sits 26 px above the HP line) instead of covering each other")
+	inv.add(mix)
+	player.hp = player.max_hp
+	player.mp = float(player.max_mp)
+	_check(not player.use_consumable(_ref_of(inv, "t_mix")) and inv.count_of("t_mix") == 1 and used.size() == 4 and not player.use_consumable(Inventory.Ref.bag("material", 10)),
+		"USE: with HP and MP both full that potion has no effect and stays in the bag; an empty slot cannot be used at all")
+
+	# ---- 增益药水
+	var str0: int = player.strength
+	var atk0: int = player.attack_power
+	inv.add(ItemDB.item("tonic_strength"), 3)
+	var tonic := _ref_of(inv, "tonic_strength")
+	var uses: int = used.size()
+	var first: bool = player.buffs().is_empty() and player.use_consumable(tonic) and player.strength == str0 + 20 and player.attack_power > atk0 and player.buffs().size() == 1 \
+		and player.buffs().has("tonic_strength") and is_equal_approx(float(player.buffs()["tonic_strength"]["left"]), 60.0) \
+		and is_equal_approx(float(player.buffs()["tonic_strength"]["total"]), 60.0) and player.buffs()["tonic_strength"]["name"] == "Strength Tonic" \
+		and player.buffs()["tonic_strength"]["icon"] == ItemDB.item("tonic_strength").icon and player.buffs()["tonic_strength"]["stats"] == {"str": 20.0} \
+		and player.buffs()["tonic_strength"]["armor"] == false and inv.count_of("tonic_strength") == 2 and used.back() == ["tonic_strength", {"buff": true}] \
+		and inv.cooldown_left("tonic_strength") == 0.0
+	_check(first, "TONIC: a strength tonic raises Strength by 20 for 60 s (attack power follows), hangs on the character like a skill's buff, is used up and has no cooldown")
+	# "一瓶的时长还全在"只在喝下去的同一帧里成立: 钟从下一帧起就在走
+	_check(not player.use_consumable(tonic) and inv.count_of("tonic_strength") == 2 and used.size() == uses + 1 and player.buffs().size() == 1
+		and is_equal_approx(float(player.buffs()["tonic_strength"]["left"]), 60.0),
+		"TONIC: the same tonic again while a whole bottle's duration is still on does nothing and is not used up")
+	player._tick_buffs(25.0)
+	_check(is_equal_approx(float(player.buffs()["tonic_strength"]["left"]), 35.0) and player.use_consumable(tonic) and inv.count_of("tonic_strength") == 1
+		and is_equal_approx(float(player.buffs()["tonic_strength"]["left"]), 60.0) and player.strength == str0 + 20,
+		"TONIC: once less than a bottle's worth is left, another one refreshes it to 60 s - the bonus does not stack")
+	await _step(2)
+	var strip: Control = main.get_node("SkillUI")._buff_strip
+	_check(strip.buffs.size() == 1 and strip.buffs.has("tonic_strength") and strip.statuses.is_empty(), "TONIC: the buff strip above the quick bar shows the tonic's icon")
+	var crit0: float = player.crit_rate
+	var mcrit0: float = player.magic_crit_rate
+	inv.add(ItemDB.item("tonic_keen"))
+	_check(player.use_consumable(_ref_of(inv, "tonic_keen")) and is_equal_approx(player.crit_rate, crit0 + 10.0) and is_equal_approx(player.magic_crit_rate, mcrit0 + 10.0)
+		and player.buffs().size() == 2 and player.buffs().has("tonic_strength") and player.buffs().has("tonic_keen"),
+		"TONIC: a different tonic stacks with the first (both critical rates +10%)")
+	# _use_effect 自己就把能力重算了(扣一个的时候跟着 inventory.changed 还会再算一遍, 那是另一条路)
+	# (手拼的增益要带上读配置之后才有的那两个键: name / armor)
+	var solo := _make_potion("t_solo_buff", {"buff": {"name": "T Solo Buff", "time": 30.0, "stats": {"vit": 7.0}, "armor": false}})
+	var vit0: int = player.vitality
+	player._use_effect(solo)
+	_check(player.vitality == vit0 + 7 and player.buffs().has("t_solo_buff") and player.buffs().size() == 3,
+		"TONIC: applying a buff recomputes the character's stats at once (here Vitality +7), without waiting for anything else to trigger it")
+	player.buffs().erase("t_solo_buff")
+	player._refresh_stats()
+	var def0: int = player.defense
+	inv.add(ItemDB.item("tonic_ironhide"))
+	var iron := _ref_of(inv, "tonic_ironhide")
+	_check(not player.has_super_armor() and player.use_consumable(iron) and player.has_super_armor() and player.buffs()["tonic_ironhide"]["armor"] == true
+		and player.defense > def0 and inv.cooldown_left("tonic_ironhide") > 29.0, "TONIC: an ironhide tonic gives super armor and defense for 10 s and starts its 30 s cooldown")
+	var poke := AttackDef.make({"damage": 5, "hitstop": 0.0, "stun": 0.4, "knockback": 80.0})
+	var hp0: int = player.hp
+	player.take_hit(slime, Hitbox.new(slime, poke))
+	_check(player.hp < hp0 and player.state != Entity.State.HURT and player.knockback == Vector2.ZERO and player.has_super_armor(),
+		"TONIC: under the tonic a hit costs HP and nothing else - no flinch, no knockback")
+	player._tick_buffs(10.5)
+	_check(not player.has_super_armor() and not player.buffs().has("tonic_ironhide") and player.defense == def0 and player.buffs().size() == 2,
+		"TONIC: when its 10 s are over the armor and the defense go with it; the other tonics are still on")
+	player._tick_buffs(60.0)
+	_check(player.buffs().is_empty() and player.strength == str0 and is_equal_approx(player.crit_rate, crit0) and is_equal_approx(player.magic_crit_rate, mcrit0),
+		"TONIC: when the minute is over every bonus is gone")
+
+	# 物品栏窗口里停在药水上: 提示框里写着它做什么
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var tooltip: PanelContainer = items._tooltip
+	await _press("toggle_inventory")
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页: 格子只在自己这一页显示着的时候才有
+	await _mouse_move(items.slot_view(tonic).get_global_rect().get_center())
+	_check(tooltip.visible and items._tt_name.text == "Strength Tonic" and items._tt_effect.text == "Use: Strength +20 for 60 s",
+		"TONIC: hovering it in the inventory window shows what it does")
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	_check(not tooltip.visible and not items.is_open(), "TONIC: (the window is closed again)")
+
+	# ---- 解除异常状态: 一种 / 所有; 被控制着的时候照样能用
+	_check(player.apply_ailment(poison, slime) and player.apply_ailment(burn, slime) and player.apply_ailment(stun, slime) and player.ailments.size() == 3
+		and player.is_stunned() and player.is_disabled(), "CURE: setup - poison, burn and a stun on the character")
+	inv.add(ItemDB.item("potion_antidote"), 2)
+	var antidote := _ref_of(inv, "potion_antidote")
+	_check(player.use_consumable(antidote) and not player.ailments.has("poison") and player.ailments.has("burn") and player.is_stunned() and inv.count_of("potion_antidote") == 1
+		and used.back() == ["potion_antidote", {"cure": 1}] and inv.cooldown_left("potion_antidote") > 4.0,
+		"CURE: an antidote takes off the poison and nothing else - it can be drunk while stunned")
+	var poison_only := _make_potion("t_cure_poison", {"cure": "poison"}, 6.0)
+	inv.add(poison_only)
+	_check(not player.use_consumable(_ref_of(inv, "t_cure_poison")) and inv.count_of("t_cure_poison") == 1 and inv.cooldown_left("t_cure_poison") == 0.0,
+		"CURE: a cure for a kind that is not on (the poison is gone) does nothing, is not used up and starts no cooldown")
+	inv.add(ItemDB.item("potion_cure"))
+	_check(inv.transfer(_ref_of(inv, "potion_cure"), Inventory.Ref.quick(5)), "CURE: setup - the cure-all goes onto quick slot 6")
+	await _press("quick_6")
+	_check(player.ailments.is_empty() and not player.is_stunned() and not player.is_disabled() and inv.count_of("potion_cure") == 0 and inv.quick[5] == null
+		and used.back() == ["potion_cure", {"cure": 2}] and inv.cooldown_left("potion_cure") > 9.0,
+		"CURE: the cure-all, drunk from the quick bar while stunned, takes off what is left - the burn and the stun - and frees the character")
+	var burn_only := _make_potion("t_cure_burn", {"cure": "burn"}, 6.0)
+	inv.add(burn_only)
+	_check(not player.use_consumable(_ref_of(inv, "t_cure_burn")) and inv.count_of("t_cure_burn") == 1 and inv.cooldown_left("t_cure_burn") == 0.0,
+		"CURE: with nothing at all on to cure, a cure does nothing, is not used up and starts no cooldown")
+
+	# ---- 一段时间的免疫: 先解除所有异常状态, 再免疫几秒(只拦新上的)
+	player.apply_ailment(stun, slime)
+	inv.add(ItemDB.item("prism_immunity"))
+	var prism := _ref_of(inv, "prism_immunity")
+	_check(player.is_stunned() and player.use_consumable(prism) and player.ailments.is_empty() and is_equal_approx(player.ailment_immunity, 10.0)
+		and used.back() == ["prism_immunity", {"cure": 1, "immunity": true}] and inv.cooldown_left("prism_immunity") > 29.0,
+		"IMMUNITY: the prism cures what is on and keeps new ailments off for 10 s")
+	var shown: Array = player.statuses()
+	_check(shown.size() == 1 and shown[0]["name"] == "Ailment Immunity" and shown[0]["color"] == Entity.IMMUNITY_COLOR and is_equal_approx(float(shown[0]["left"]), 10.0)
+		and is_equal_approx(float(shown[0]["total"]), 10.0) and shown[0]["control"] == false,
+		"IMMUNITY: the immunity is one of the character's statuses (name, colour, time left, not a control)")
+	var prism2 := _make_potion("t_prism2", {"cure": "all", "immunity": 10.0})
+	inv.add(prism2, 2)
+	# "还满着 10 秒"只在用的同一帧里成立(钟从下一帧起就在走)
+	_check(not player.use_consumable(_ref_of(inv, "t_prism2")) and inv.count_of("t_prism2") == 2, "IMMUNITY: with a full 10 s still on, another prism has nothing to add and is not used up")
+	await _step(2)
+	_check(strip.statuses.size() == 1 and strip.statuses[0]["name"] == "Ailment Immunity", "IMMUNITY: the buff strip shows it after the tonics' icons")
+	_check(not player.apply_ailment(poison, slime) and not player.try_ailment(stun, slime) and not player.try_ailment(burn, slime) and player.ailments.is_empty()
+		and not player.is_stunned(), "IMMUNITY: while it lasts no ailment goes on - damage over time and control included")
+	player._tick_ailments(8.0)
+	_check(player.ailment_immunity < 2.0 and player.ailment_immunity > 1.0 and float(player.statuses()[0]["left"]) < 2.0 and is_equal_approx(float(player.statuses()[0]["total"]), 10.0),
+		"IMMUNITY: its clock runs down")
+	_check(player.use_consumable(_ref_of(inv, "t_prism2")) and inv.count_of("t_prism2") == 1 and is_equal_approx(player.ailment_immunity, 10.0)
+		and is_equal_approx(float(player.statuses()[0]["total"]), 10.0) and used.back() == ["t_prism2", {"immunity": true}],
+		"IMMUNITY: with less than a bottle's worth left another one refreshes it to 10 s")
+	player._tick_ailments(10.5)
+	_check(player.ailment_immunity == 0.0 and player.statuses().is_empty() and player.apply_ailment(poison, slime) and player.ailments.has("poison"),
+		"IMMUNITY: when the time is over ailments go on again, and nothing shows among the statuses")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	# Entity 层: cure_ailments 对谁都一样; 控制解了星星收起来
+	slime.apply_ailment(burn, player)
+	slime.apply_ailment(stun, player)
+	_check(slime.is_stunned() and slime.cure_ailments("burn") == 1 and slime.ailments.size() == 1 and slime.is_stunned() and slime.cure_ailments("burn") == 0
+		and slime.cure_ailments("all") == 1 and slime.ailments.is_empty() and not slime.is_stunned() and not slime._stars.visible and slime.cure_ailments("all") == 0,
+		"CURE: cure_ailments works the same on any entity - a monster here: one kind or all, 0 when there was nothing to take off, the stun stars go away")
+
+	# ---- SP 书 / 技能书
+	var sp0: int = book.sp_total
+	var sp_left0: int = book.sp_left()
+	inv.add(ItemDB.item("book_sp"))
+	_check(player.use_consumable(_ref_of(inv, "book_sp")) and book.sp_total == sp0 + 5 and book.sp_left() == sp_left0 + 5 and inv.count_of("book_sp") == 0
+		and used.back() == ["book_sp", {"sp": 5}] and _floating(main, "SP +5"), "SP TOME: reading the tome grants 5 SP, reported like level-up SP")
+	var sp_now: int = book.sp_left()
+	inv.add(ItemDB.item("book_rising"), 2)
+	var manual := _ref_of(inv, "book_rising")
+	_check(book.rank("rising_slash") == 0 and player.use_consumable(manual) and book.rank("rising_slash") == 1 and book.sp_total == sp0 + 5
+		and book.sp_left() == sp_now - SkillDB.sp_spent(SkillDB.skill("rising_slash"), 1)
+		and inv.count_of("book_rising") == 1 and used.back() == ["book_rising", {"learn": "rising_slash"}] and _floating(main, "Learned Rising Slash"),
+		"MANUAL: the manual teaches Rising Slash Lv.1 - no SP is paid for it (SP gained is unchanged; the ledger counts the rank as spent, which is the SP it saved)")
+	_check(not player.use_consumable(manual) and inv.count_of("book_rising") == 1 and book.rank("rising_slash") == 1,
+		"MANUAL: once the skill is learned another manual does nothing and is not used up")
+	var triple := _make_potion("t_manual_triple", {"learn": "triple_slash"})
+	inv.add(triple)
+	book.ranks["rising_slash"] = 3   # 前置够了, 看等级那一条
+	_check(not player.use_consumable(_ref_of(inv, "t_manual_triple")) and inv.count_of("t_manual_triple") == 1 and book.rank("triple_slash") == 0,
+		"MANUAL: a manual for a skill the character's level is too low for (Triple Slash needs Lv.5) does nothing - prerequisite or not")
+	player.level = 20
+	book.ranks["rising_slash"] = 1   # 等级够了, 看前置那一条
+	_check(not player.use_consumable(_ref_of(inv, "t_manual_triple")) and book.rank("triple_slash") == 0, "MANUAL: ...nor one whose prerequisite is not met (Rising Slash Lv.3) - level or not")
+	book.ranks["rising_slash"] = 3
+	_check(player.use_consumable(_ref_of(inv, "t_manual_triple")) and book.rank("triple_slash") == 1
+		and book.sp_left() == book.sp_total - SkillDB.sp_spent(SkillDB.skill("rising_slash"), 3) - SkillDB.sp_spent(SkillDB.skill("triple_slash"), 1)
+		and used.back() == ["t_manual_triple", {"learn": "triple_slash"}], "MANUAL: with level and prerequisite met it teaches that skill")
+	var ghost := _make_potion("t_manual_ghost", {"learn": "no_such"})
+	inv.add(ghost)
+	_check(not player.use_consumable(_ref_of(inv, "t_manual_ghost")) and inv.count_of("t_manual_ghost") == 1 and ItemDB.describe_effect(ghost.effect) == "",
+		"MANUAL: a manual naming a skill that does not exist (the config loader reports it) does nothing and describes nothing")
+
+	# ---- 死了: 免疫跟异常状态一起清掉, 死人用不了
+	player.gain_ailment_immunity(30.0)
+	player.hp = 1
+	player.die()
+	_check(player.ailment_immunity == 0.0 and player.statuses().is_empty() and not player.use_consumable(manual) and inv.count_of("book_rising") == 1,
+		"USE: dying clears the immunity (like ailments and debuffs); the dead cannot use items")
+	await _step(105)   # 等 Game 的复活计时器到点, 免得它等一会儿去碰已经释放的玩家
+	slime.free()
+	await _drop(main)
+
+## 测试用的一种消耗品(不走配置文件): id / 效果 / 冷却
+func _make_potion(id: String, effect: Dictionary, cooldown := 0.0) -> ItemDef:
+	var def := ItemDef.new()
+	def.id = id
+	def.display_name = id.capitalize()
+	def.type = ItemDef.Type.CONSUMABLE
+	def.rarity = "common"
+	def.max_stack = 9
+	def.effect = effect
+	def.cooldown = cooldown
+	return def
 
 # ---------------------------------------------------------------- 装备的进阶: 界面
 ## 物品栏窗口里锁着的行(画着锁、提示怎么开、不接鼠标)、格子角上的强化等级、提示框里的强化 / 耐久 / 套装;
@@ -7601,9 +8020,9 @@ func _test_items_player() -> void:
 	# 消耗品: 回血, 用掉一个, 冷却, 数字键, 没效果就不消耗
 	player.hp = 30
 	var used: Array = []
-	player.item_used.connect(func(def: ItemDef, restored: int) -> void: used.append([def.id, restored]))
+	player.item_used.connect(func(def: ItemDef, result: Dictionary) -> void: used.append([def.id, result]))
 	_check(player.use_consumable(Inventory.Ref.quick(0)) and player.hp == 60 and inv.quick[0].count == 2, "USE: a potion from the quick bar restores 30%% of HP MAX, one is consumed (hp %d)" % player.hp)
-	_check(used == [["potion_hp_small", 30]], "USE: item_used reports what was restored")
+	_check(used == [["potion_hp_small", {"hp": 30}]], "USE: item_used reports what happened (here: the HP restored)")
 	_check(not player.use_consumable(Inventory.Ref.quick(0)) and inv.quick[0].count == 2 and inv.cooldown_left("potion_hp_small") > 4.0, "USE: the same potion is blocked while it cools down")
 	_check(not player.use_consumable(Inventory.Ref.bag("equipment", 0)), "USE: gear cannot be used")
 	await _step(60 * 5 + 3)
@@ -9880,6 +10299,80 @@ func _test_command_options() -> void:
 	await _drop(main)
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
+
+# ---------------------------------------------------------------- 技能的重置: 花金币
+## 技能窗口的重置和 DNF 一样要花钱: 第一次免费、之后一次比一次贵、封顶(规则在 SkillDB.reset_cost, 次数记在 SkillBook.resets);
+## 钱不够返回原因、什么都不改; 按钮上写着这一次的价钱、钱不够变灰点不动, 确认框里写着花多少; 重置之后下一次的价跟着变; 换语言
+func _test_skill_reset() -> void:
+	var main := await _spawn()
+	var player := _player(main)
+	var inv := player.inventory
+	var book := player.skills
+	var ui: CanvasLayer = main.get_node("SkillUI")   # SkillUI 没有 class_name: 取出来的值要写明类型
+	book.learn("rising_slash", 1)
+	book.learn("war_cry", 1)
+	book.set_slot(0, "rising_slash")
+	var gold0: int = inv.gold
+	_check(book.resets == 0 and book.reset_cost() == 0 and player.reset_skills() == "" and book.rank("rising_slash") == 0 and book.rank("war_cry") == 0
+		and book.sp_left() == SkillDB.start_sp() and book.resets == 1 and book.reset_cost() == 200 and inv.gold == gold0 and book.slot_skill(0) == "rising_slash",
+		"RESET COST: the first reset is free - every skill back to Lv.0, all SP back, the skill bar untouched; the next one will cost 200 G")
+	_check(player.reset_skills() == "Not enough gold  (200 G)" and inv.gold == gold0 and book.resets == 1 and book.reset_cost() == 200,
+		"RESET COST: without the gold for it nothing happens - the reason says how much it would have cost (150 G on the character, 200 needed)")
+	book.learn("rising_slash", 1)
+	inv.gold = 450
+	_check(player.reset_skills() == "" and inv.gold == 250 and book.resets == 2 and book.reset_cost() == 400 and book.rank("rising_slash") == 0,
+		"RESET COST: the second reset costs 200 G")
+	book.learn("war_cry", 1)
+	inv.gold = 400
+	_check(player.reset_skills() == "" and inv.gold == 0 and book.resets == 3 and book.reset_cost() == 600 and book.rank("war_cry") == 0
+		and player.reset_skills() == "Not enough gold  (600 G)" and book.resets == 3, "RESET COST: the third 400 G; each one 200 G more")
+	book.resets = 10
+	var capped: bool = book.reset_cost() == 2000
+	book.resets = 50
+	_check(capped and book.reset_cost() == 2000, "RESET COST: the price stops at 2000 G")
+	book.resets = 0
+	book.ranks.clear()
+
+	# ---- 界面
+	book.learn("rising_slash", 1)
+	inv.gold = 150
+	await _press("toggle_skills")
+	var button: Button = ui.reset_button()
+	_check(ui.is_open() and button.text == "Reset" and not button.disabled and ui.confirm_hint_text().ends_with("This time it is free.") and not ui.confirm_open(),
+		"RESET UI: while it is free the button just reads Reset; the confirm box says that this time it is free")
+	await _mouse_click(button.get_global_rect().get_center())
+	_check(ui.confirm_open() and ui.confirm_hint_text().contains("Every skill goes back to Lv.0"), "RESET UI: Reset asks first")
+	await _mouse_click(_find_button(ui, "Reset all").get_global_rect().get_center())
+	_check(not ui.confirm_open() and book.rank("rising_slash") == 0 and book.resets == 1 and inv.gold == 150 and button.text == "Reset  200 G" and button.disabled
+		and ui.confirm_hint_text().ends_with("This time it costs 200 G."),
+		"RESET UI: confirming resets for free; the button and the confirm box now show the next price (200 G), and with 150 G the button is greyed out")
+	await _mouse_click(button.get_global_rect().get_center())
+	ui._confirm_reset()
+	_check(not ui.confirm_open(), "RESET UI: a greyed-out button cannot be pressed - not by a click, not through code")
+	inv.add_gold(49)
+	_check(button.disabled and inv.gold == 199, "RESET UI: one gold short of the price it stays greyed out")
+	inv.add_gold(1)
+	_check(not button.disabled and inv.gold == 200, "RESET UI: gold arriving un-greys it - with exactly the price in hand")
+	book.learn("rising_slash", 1)
+	await _mouse_click(button.get_global_rect().get_center())
+	await _mouse_click(_find_button(ui, "Reset all").get_global_rect().get_center())
+	_check(book.resets == 2 and inv.gold == 0 and book.rank("rising_slash") == 0 and button.text == "Reset  400 G" and button.disabled
+		and ui._hints[0].text == "All skills reset. Your SP is back.",
+		"RESET UI: confirming again pays the 200 G (exactly what was in hand), the status line says so, and the button shows 400 G (greyed out: nothing left)")
+	inv.add_gold(450)
+	book.learn("war_cry", 1)
+	await _mouse_click(button.get_global_rect().get_center())
+	_check(ui.confirm_open() and not button.disabled, "RESET UI: with 450 G the 400 G reset can be asked for")
+	inv.spend_gold(400)   # 确认框开着的时候钱没了
+	await _mouse_click(_find_button(ui, "Reset all").get_global_rect().get_center())
+	_check(not ui.confirm_open() and book.resets == 2 and book.rank("war_cry") == 1 and inv.gold == 50 and button.disabled
+		and ui._hints[0].text == "Not enough gold  (400 G)",
+		"RESET UI: if the gold is gone by the time it is confirmed, nothing is reset and the reason is shown")
+	I18n.set_locale("zh_CN")
+	_check(button.text == "重置  400 G" and ui.confirm_hint_text().ends_with("这一次要花 400 G。"), "RESET UI: in Chinese the button and the confirm box show the price in Chinese")
+	I18n.set_locale("en")
+	_check(button.text == "Reset  400 G" and ui.confirm_hint_text().ends_with("This time it costs 400 G."), "RESET UI: switching back restores the English")
+	await _drop(main)
 
 # ---------------------------------------------------------------- 普通攻击连击
 ## 连按攻击键: 地面连击一段接一段(攻击中按下的键缓冲着, 到了 cancel_from 才接), 最后一段把目标挑飞;
@@ -14840,9 +15333,10 @@ func _test_shop_data() -> void:
 	var store := ShopDB.shop("general_store")
 	var potion := ItemDB.item("potion_hp_small")
 	var large := ItemDB.item("potion_hp_large")
-	_check(store != null and store.display_name == "General Store" and store.goods.size() == 3 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
+	_check(store != null and store.display_name == "General Store" and store.goods.size() == 13 and store.item(0) == potion and int(store.goods[0]["price"]) == potion.price
 		and store.item(1) == large and int(store.goods[1]["price"]) == large.price and store.item(2) == ItemDB.item("bag_ticket") and int(store.goods[2]["price"]) == 300
-		and store.item(9) == null and ShopDB.has("forge") and not ShopDB.has("no_such"),
+		and store.item(12) == ItemDB.item("book_rising") and int(store.goods[12]["price"]) == 200 and store.item(13) == null
+		and ShopDB.has("forge") and not ShopDB.has("no_such"),
 		"SHOP CONFIG: a shop lists its goods; goods without a price of their own sell at the item's price")
 	_check(ShopDB.sell_price(potion) == 5 and ShopDB.sell_price(ItemDB.item("slime_jelly")) == 1 and ShopDB.sell_price(ItemDB.item("moonlit_sabre")) == 1500,
 		"SHOP CONFIG: selling pays the price times sell_ratio, rounded down (20 -> 5, 5 -> 1, 6000 -> 1500)")
@@ -14985,7 +15479,7 @@ func _test_shop_data() -> void:
 	_check(inv.buy(shop_id, 0) == Inventory.Trade.OK and inv.gold == 80 and inv.count_of("potion_hp_small") == potions + 1 and deltas.slice(gold_events0) == [-20],
 		"BUY: buying pays the price and puts the item into the bag")
 	_check(inv.buy(shop_id, 0, 3) == Inventory.Trade.OK and inv.gold == 20 and inv.count_of("potion_hp_small") == potions + 4, "BUY: buying several at once pays several times")
-	_check(inv.buy(shop_id, 0, 2) == Inventory.Trade.NO_GOLD and inv.buy(shop_id, 7) == Inventory.Trade.NO_SUCH_THING and inv.buy("no_such", 0) == Inventory.Trade.NO_SUCH_THING
+	_check(inv.buy(shop_id, 0, 2) == Inventory.Trade.NO_GOLD and inv.buy(shop_id, 13) == Inventory.Trade.NO_SUCH_THING and inv.buy("no_such", 0) == Inventory.Trade.NO_SUCH_THING
 		and inv.buy(shop_id, 0, 0) == Inventory.Trade.NO_SUCH_THING and inv.buy(shop_id, -1) == Inventory.Trade.NO_SUCH_THING and inv.gold == 20 and inv.count_of("potion_hp_small") == potions + 4,
 		"BUY: not enough gold for the whole lot, or no such goods / shop / count -> nothing happens")
 	var tight := Inventory.new()
@@ -15226,6 +15720,7 @@ func _test_windows() -> void:
 	var charac := UiWindow.find("character")
 	var shop_w := UiWindow.find("shop")
 	var results := UiWindow.find("results")
+	var covered := false
 
 	# --- 五个窗口都挂上了(大地图不挂); 把手 = 标题那一行: 接鼠标、贴着窗口的上沿、停上去是移动的光标
 	_check(skills != null and bag != null and charac != null and shop_w != null and results != null and UiWindow.windows().size() == 5
@@ -15245,13 +15740,19 @@ func _test_windows() -> void:
 			and is_equal_approx(r.position.y, win.position.y + UiKit.PANEL_TOP) and r.end.y <= win.position.y + 42.0 and r.position.x >= win.position.x and r.end.x <= win.end.x \
 			and w.handle.mouse_default_cursor_shape == Control.CURSOR_MOVE and w.is_home()
 	_check(handles_ok, "WINDOWS: each window's title row takes the mouse at the top of the window (the node that drags it hangs off that row) and shows a move cursor")
+	# 杂货铺的窗口(13 件货、6 行)从 269 起, 把技能窗口整个盖在下面(它在图层 3, 技能窗口在图层 1): 按在技能窗口的标题上, 收到这一下的是上面的商店窗口
+	await _mouse_down(_grab_point("skills"))
+	covered = UiWindow.top() == shop_w and not skills.dragging()
+	await _mouse_up(_grab_point("skills"))
+	_check(covered, "WINDOWS: a press lands on the window drawn on top - the shop window now reaches over the skill window's title, so the shop is the one raised")
+	shop.closed_by_game()
+	await _step(2)
 	# 按在标题上: 窗口开始跟着鼠标, 同时被提到最前面(上一个被提的回到自己的图层)
 	await _mouse_move(_grab_point("skills"))
 	await _mouse_down(_grab_point("skills"))
 	var raised_on_press: bool = skills.dragging() and skills_ui.layer == UiWindow.TOP_LAYER and items.layer == bag.base_layer and ch.layer == charac.base_layer and UiWindow.top() == skills
 	await _mouse_up(_grab_point("skills"))
 	_check(raised_on_press and not skills.dragging() and skills.is_home(), "WINDOWS: pressing a title starts a drag and raises that window to the front - the window raised before goes back to its own layer")
-	shop.closed_by_game()
 	clear_ui.hide_results()
 	await _press("toggle_character")
 	await _press("toggle_inventory")
@@ -15689,7 +16190,7 @@ func _test_window_settings() -> void:
 	var good := PackedFloat32Array([1, 0, 1, 0, -400, 16, -152, 496])
 	_check(bad_ok and UiWindow.valid([0, 1, 0, 1, -348.0, -339.0, -16.0, -104.0]) and UiWindow.valid(good) and UiWindow.rect_of(good, Vector2(1280.0, 720.0)).is_equal_approx(Rect2(880.0, 16.0, 248.0, 480.0)),
 		"WINDOW SETTINGS: a remembered placement has to be 8 finite numbers anchored to one corner of the screen - anything else is ignored")
-	# 文件里记着: 人物属性窗口贴着右上角; 商店窗口贴着左上角、顶在 450(货单 2 行的时候底边在 665); 结算画面记的地方有一截在屏幕外面;
+	# 文件里记着: 人物属性窗口贴着右上角; 商店窗口贴着左上角、顶在 450(空货单的时候底边在 665; 买页 13 件货占满 6 行, 从 450 往下长就出屏幕了); 结算画面记的地方有一截在屏幕外面;
 	# 技能窗口 / 物品栏窗口的条目是写坏的
 	var cfg := ConfigFile.new()
 	cfg.set_value("locale", "locale", "en")
@@ -15710,6 +16211,7 @@ func _test_window_settings() -> void:
 	await _press("toggle_skills")
 	await _press("toggle_inventory")
 	shop.open("general_store")
+	shop._select_tab(ShopUI.Tab.BUYBACK)   # 同一帧里换到空的回购页: 窗口还没排过版, 开出来是矮的, 先看它待没待在记下的地方
 	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
 	await _step(6)
 	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 510.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
@@ -15720,9 +16222,13 @@ func _test_window_settings() -> void:
 	_check(_win_rect("results").is_equal_approx(Rect2(640.0, 468.0, 640.0, 252.0)) and UiWindow.find("results").corner() == Vector2i.ZERO,
 		"WINDOW SETTINGS: a remembered placement that reaches off the screen is pulled back onto it  [%s]" % str(_win_rect("results")))
 	clear_ui.hide_results()
-	_check(shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 450.0, 460.0, 248.0)) and UiWindow.find("shop").corner() == Vector2i.ZERO and shop.row_count() == 3,
+	_check(shop.row_count() == 0 and shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 450.0, 460.0, 215.0)) and UiWindow.find("shop").corner() == Vector2i.ZERO,
 		"WINDOW SETTINGS: the shop window opens where it was remembered, anchored to the top left  [%s]" % str(shop.window().get_global_rect()))
-	# 货单变长(换到卖东西的那一页, 行多): 贴着上边往下长, 底边要跑出屏幕——被挪回屏幕里
+	# 买页 13 件货占满 6 行: 贴着上边往下长, 从 450 长到底边在 797——出屏幕了, 被挪回屏幕里
+	shop._select_tab(0)
+	await _step(5)
+	_check(shop.row_count() == 13 and shop.window().get_global_rect().is_equal_approx(Rect2(16.0, 373.0, 460.0, 347.0)) and is_equal_approx(shop.window().get_global_rect().end.y, 720.0),
+		"WINDOW SETTINGS: grown too tall for its remembered place (13 goods, six rows), the window is shifted back onto the screen  [%s]" % str(shop.window().get_global_rect()))
 	var potion := ItemDB.item("potion_hp_small")
 	for i in 9:
 		inv.add(potion, potion.max_stack)
@@ -15866,11 +16372,12 @@ func _test_shop_ui() -> void:
 		"SHOP: X next to the shopkeeper opens their shop: the window names the shop and shows the character's gold; the player is not locked")
 	var tabs_ok: bool = shop_ui.tab_button(0).text == "Buy" and shop_ui.tab_button(1).text == "Sell" and shop_ui.tab_button(2).text == "Buy back" and shop_ui.tab_button(3).text == "Repair" \
 		and shop_ui.tab_button(4) == null and shop_ui.tab_button(0).button_pressed and not shop_ui.tab_button(1).button_pressed
-	_check(tabs_ok and shop_ui.row_count() == 3 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
+	_check(tabs_ok and shop_ui.row_count() == 13 and shop_ui.row(0).def.id == "potion_hp_small" and shop_ui.row(0).price == 20 and shop_ui.row(0).name_text() == "Small HP Potion"
 		and shop_ui.row(0).count_text() == "" and shop_ui.row(0).price_text() == "20 G" and shop_ui.row(1).def.id == "potion_hp_large" and shop_ui.row(1).price == 90
 		and shop_ui.row(2).def.id == "bag_ticket" and shop_ui.row(2).price_text() == "300 G" and shop_ui.row(2).count_text() == ""
+		and shop_ui.row(5).def.id == "potion_cure" and shop_ui.row(5).price == 60 and shop_ui.row(12).def.id == "book_rising" and shop_ui.row(13) == null
 		and shop_ui.hint_text() == "Click: buy 1      Shift + click: buy 10" and shop_ui.status_text() == "",
-		"SHOP: the general store's pages - Buy, Sell, Buy back and Repair - starting on Buy, which lists the goods with their name and price and says how to buy")
+		"SHOP: the general store's pages - Buy, Sell, Buy back and Repair - starting on Buy, which lists all 13 goods (six rows at a time) with their name and price and says how to buy")
 	# 不锁人物: 开着也能走; 走出店员的范围自动关
 	var x0: float = player.global_position.x
 	Input.action_press("move_left")
@@ -16319,6 +16826,71 @@ func _test_gear_save() -> void:
 	var kept: Dictionary = SaveDB.sanitize(opened)["player"]["inventory"]
 	_check(SaveDB.errors.is_empty() and kept["bag"]["equipment"][18] == {"id": "copper_ring", "count": 1, "plus": 2} and kept["bag"]["material"][18] == {"id": "ogre_tusk", "count": 2},
 		"GEAR SAVE: in a save whose fourth row is open the same slots are simply open - nothing moves")
+
+# ---------------------------------------------------------------- 技能的重置: 存档
+## 重置过几次记在存档的 skills 那一段里(版本 3): 写出去再读回来一样; 2 版的存档没写这一项, 读进来是 0; 写坏的夹回来 / 当 0 并报出来;
+## 重置过两次存盘、重开, 下一次还是 400 G
+func _test_reset_save() -> void:
+	var book := SkillBook.new()
+	book.learn("rising_slash", 1)
+	book.reset_all()
+	book.reset_all()
+	book.reset_all()
+	var data: Dictionary = book.to_save()
+	var again := SkillBook.new()
+	again.apply_save(data)
+	_check(int(data["resets"]) == 3 and book.reset_cost() == 600 and again.resets == 3 and again.reset_cost() == 600 and again.to_save() == data,
+		"RESET SAVE: the skill book saves how often its skills were reset (3 -> the next one costs 600 G); what comes back is what was saved")
+	again.apply_save({"sp": 35, "ranks": {}, "hotbar": []})
+	_check(again.resets == 0 and again.reset_cost() == 0 and int(again.to_save()["resets"]) == 0, "RESET SAVE: a block that does not say (a version 2 save) means never reset")
+	var full := _sample_save()
+	full["player"]["skills"]["resets"] = 3
+	var clean: Dictionary = _clean_save(full)
+	_check(SaveDB.errors.is_empty() and int(clean["player"]["skills"]["resets"]) == 3, "RESET SAVE: it survives the file's round trip through JSON")
+	var older := _sample_save()
+	older["version"] = 2
+	older["player"]["skills"].erase("resets")
+	clean = _clean_save(older)
+	_check(SaveDB.errors.is_empty() and int(clean["version"]) == SaveDB.VERSION and int(clean["player"]["skills"]["resets"]) == 0
+		and int(clean["player"]["skills"]["ranks"]["rising_slash"]) == 3, "RESET SAVE: a version 2 save (no reset count) reads as never reset; the rest is as before")
+	var broken := _sample_save()
+	broken["player"]["skills"]["resets"] = -2
+	clean = _clean_save(broken)
+	_check(int(clean["player"]["skills"]["resets"]) == 0 and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "重置过几次技能(-2)比 0 小, 夹到 0"),
+		"RESET SAVE: a negative count is pulled back to 0 and reported")
+	broken["player"]["skills"]["resets"] = 2.5
+	clean = _clean_save(broken)
+	_check(int(clean["player"]["skills"]["resets"]) == 0 and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "重置过几次技能 不是一个整数('2.5'), 按 0 算"),
+		"RESET SAVE: a count that is not a whole number is read as 0 and reported")
+	broken["player"]["skills"]["resets"] = "many"
+	clean = _clean_save(broken)
+	_check(int(clean["player"]["skills"]["resets"]) == 0 and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "重置过几次技能 不是一个整数('many'), 按 0 算"),
+		"RESET SAVE: so is text")
+	broken["player"]["skills"]["resets"] = SaveDB.CAP + 5
+	clean = _clean_save(broken)
+	_check(int(clean["player"]["skills"]["resets"]) == SaveDB.CAP and SaveDB.errors.size() == 1
+		and _reports(SaveDB.errors, "重置过几次技能(%d)比 %d 大, 夹到 %d" % [SaveDB.CAP + 5, SaveDB.CAP, SaveDB.CAP]), "RESET SAVE: an absurd count is capped and reported")
+
+	# 玩了一会儿存盘、重开: 次数还在, 下一次的价照它算
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	player.inventory.add_gold(400)
+	player.reset_skills()
+	player.reset_skills()
+	_check(game.save_game() and player.skills.resets == 2 and player.skills.reset_cost() == 400 and player.inventory.gold == 350, "RESET SAVE: setup - two resets, then saved")
+	await _drop(main)
+	main = await _spawn_saved()
+	player = _player(main)
+	_check(player.skills.resets == 2 and player.skills.reset_cost() == 400 and player.inventory.gold == 350
+		and _game(main).save_game(), "RESET SAVE: starting from that save the count is back (the next reset still costs 400 G)")
+	player.gain_ailment_immunity(30.0)
+	player.apply_ailment({"kind": "poison", "chance": 100.0, "time": 30.0, "damage": 10.0}, player)
+	player.apply_save(player.to_save())
+	_check(player.ailment_immunity == 0.0 and player.ailments.is_empty() and player.statuses().is_empty(), "RESET SAVE: loading a save clears the immunity like any ailment (it is never saved)")
+	player.inventory.add_gold(100)
+	_check(player.reset_skills() == "" and player.skills.resets == 3 and player.inventory.gold == 50 and player.skills.reset_cost() == 600, "RESET SAVE: ...and it goes on counting")
+	await _drop(main)
 
 # ---------------------------------------------------------------- 存档
 ## 一份"玩了一会儿"的存档(SaveDB 的格式): 5 级、学了两个技能、技能栏(只写了前两格)、

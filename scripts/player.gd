@@ -38,9 +38,12 @@ extends Entity
 ## 属性强化 / 属性抗性 / 异常状态抗性也是属性的合计(装备 + 被动 + 增益 - 减益, 见 _refresh_stats); 带属性的技能按属强放大(Entity.damage_taken)。
 ## 身上的异常状态(怪物的招上的: 灼烧 / 冰冻 / 束缚那种)在 Entity.ailments: 眩晕 / 冰冻的时候 is_disabled(连击归零、按键不缓冲),
 ## 束缚的时候走不了(见 _tick_behavior / _tick_dash); 自己上的持续伤害把怪打死算一次 kill(见 _on_ailment_ticked)
+## 消耗品(和 DNF 一样): 药水回 HP / MP, 增益药水挂一段时间(和技能的增益同一本账, 见 _buffs), 解异常状态 / 免疫的药(见 Entity.cure_ailments),
+## 技能书加 SP / 学技能; 没效果不消耗(见 use_consumable)。重置技能要花钱(见 reset_skills)
 
-## 用了一个消耗品, 实际回了 restored 点 HP(飘字用)
-signal item_used(def: ItemDef, restored: int)
+## 用了一个消耗品。result 是实际发生了的: {"hp": 回了多少 HP, "mp": 回了多少 MP, "buff": 挂上了增益没, "cure": 解掉几种异常状态,
+## "immunity": 挂上了免疫没, "expand": 开了物品栏的行没, "sp": 得了多少 SP, "learn": 学了的技能 id(没学是 "")}(飘字用)
+signal item_used(def: ItemDef, result: Dictionary)
 ## 捡起了一堆东西: taken = 实际拿走几个, left = 物品栏放不下、留在地上的个数
 signal item_picked(def: ItemDef, taken: int, left: int)
 ## 捡起来了一堆怪物掉的东西(这一趟的结算要记进战利品, 见 RunLog): count = 实际拿走几个。
@@ -418,6 +421,7 @@ func apply_save(data: Dictionary) -> void:
 	_buffs.clear()
 	debuffs.clear()
 	ailments.clear()
+	ailment_immunity = 0.0
 	_on_ailments_changed()
 	_refresh_stats()
 	restore()
@@ -926,8 +930,9 @@ func reset(pos: Vector2) -> void:
 
 # ---------------------------------------------------------------- 消耗品
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。
-## 要有效果(HP 满了喝药不算; 物品栏的行都开满了再用扩展券也不算)、不在冷却中、人活着且能操作(切换房间的时候不行);
-## 不满足就什么都不改, 返回 false。effect 里的 expand 是物品栏每一页多开几行(见 Inventory.expand_rows)
+## 要有效果、不在冷却中、人活着且能操作(切换地点 / 房间的时候不行); 不满足就什么都不改, 返回 false。
+## 效果有哪几种、写法见 ItemDB 的文件头。"没效果" = 一样都没做成(HP / MP 满了、增益 / 免疫还剩的时间不比新的短、身上没有能解的异常状态、
+## 物品栏的行都开满了、技能书学不了), 和 DNF 一样不白白消耗。被控制着(眩晕 / 冰冻 / 束缚)照样能用: 解异常状态的药就是留着这时候用的
 func use_consumable(ref: Inventory.Ref) -> bool:
 	if is_dead() or input_locked:
 		return false
@@ -937,23 +942,60 @@ func use_consumable(ref: Inventory.Ref) -> bool:
 	var def := stack.def
 	if inventory.cooldown_left(def.id) > 0.0:
 		return false
-	var restored := _apply_effect(def.effect)
-	var expanded := inventory.expand_rows(int(def.effect["expand"])) if def.effect.has("expand") else false
-	if restored <= 0 and not expanded:
+	var result := _use_effect(def)
+	if result.is_empty():
 		return false
 	inventory.consume(ref)
 	if def.cooldown > 0.0:
 		inventory.start_cooldown(def)
-	item_used.emit(def, restored)
+	item_used.emit(def, result)
 	return true
 
-## 使用消耗品的效果, 返回实际回了多少 HP(0 = 没有效果)
-func _apply_effect(effect: Dictionary) -> int:
-	var amount := int(effect.get("hp", 0)) + roundi(float(effect.get("hp_pct", 0.0)) * max_hp / 100.0)
+## 把这个消耗品的效果用出去, 每一样只在做得成的时候才做(见 use_consumable)。返回实际发生了的(item_used 的那一份); 一样都没做成是空字典
+func _use_effect(def: ItemDef) -> Dictionary:
+	var e := def.effect
+	var result := {}
+	var amount := int(e.get("hp", 0)) + roundi(float(e.get("hp_pct", 0.0)) * max_hp / 100.0)
 	var restored := mini(amount, max_hp - hp)
 	if restored > 0:
 		hp += restored
-	return restored
+		result["hp"] = restored
+	var back := minf(float(int(e.get("mp", 0)) + roundi(float(e.get("mp_pct", 0.0)) * max_mp / 100.0)), float(max_mp) - mp)
+	if back > 0.0:
+		mp += back
+		result["mp"] = roundi(back)
+	if e.has("expand") and inventory.can_expand():
+		inventory.expand_rows(int(e["expand"]))
+		result["expand"] = true
+	if e.has("buff"):
+		# 和技能的增益同一本账, 键是道具的 id: 再喝一瓶, 剩下的时间比这一瓶短才刷新; 别的药水各挂各的
+		var b: Dictionary = e["buff"]
+		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]):
+			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"])}
+			_refresh_stats()
+			result["buff"] = true
+	if e.has("cure"):
+		var gone := cure_ailments(str(e["cure"]))
+		if gone > 0:
+			result["cure"] = gone
+	if e.has("immunity") and ailment_immunity < float(e["immunity"]):
+		gain_ailment_immunity(float(e["immunity"]))
+		result["immunity"] = true
+	if int(e.get("sp", 0)) > 0:
+		skills.add_sp(int(e["sp"]))   # 它会发 sp_gained, 头上飘 SP +N
+		result["sp"] = int(e["sp"])
+	if e.has("learn") and skills.learn_free(str(e["learn"]), level):
+		result["learn"] = str(e["learn"])
+	return result
+
+## 技能窗口的"重置"(和 DNF 一样要花钱: 第一次免费、之后一次比一次贵, 见 SkillDB.reset_cost): 所有技能退回 0 级、SP 全部返还,
+## 技能栏不动(SkillBook.reset_all)。钱不够返回原因(已翻译), 什么都不改; 成了返回空串
+func reset_skills() -> String:
+	var cost := skills.reset_cost()
+	if cost > 0 and not inventory.spend_gold(cost):
+		return I18n.f("Not enough gold  (%s G)", [I18n.num(cost)])
+	skills.reset_all()
+	return ""
 
 # ---------------------------------------------------------------- 地上的物品
 ## 脚边(拾取范围内)最近的、已经落地的一件物品; 没有返回 null。

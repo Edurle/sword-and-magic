@@ -5,11 +5,12 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 2, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 3, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
 ##                          "ranks": {技能 id: 等级},
-##                          "hotbar": [技能栏每一格的技能 id, "" = 空着]},
+##                          "hotbar": [技能栏每一格的技能 id, "" = 空着],
+##                          "resets": 重置过几次技能}},                          # 版本 3 加的: 下一次重置的花费按它算
 ##               "inventory": {"gold": 150,
 ##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化过 / 磨损过的装备再多 "plus" / "durability"}, ...]},
 ##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?}},
@@ -30,7 +31,8 @@ extends RefCounted
 
 ## 文件的格式版本。改了结构就在这里加一, 再给 _upgrade 写"老版本怎么升"
 ##   1 -> 2  装备多了自己的数据(强化等级 / 耐久)、物品栏多了开了几行: 1 版没写这些, 缺的就是默认值
-const VERSION := 2
+##   2 -> 3  技能多了"重置过几次": 2 版没写, 缺的就是 0(下一次重置还是第一次的价)
+const VERSION := 3
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -146,7 +148,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		spent += SkillDB.sp_spent(def, rank)
 	out["player"] = {
 		"level": level, "exp": exp,
-		"skills": {"sp": _whole(skills.get("sp"), "SP", spent, CAP, spent), "ranks": ranks, "hotbar": _hotbar(skills.get("hotbar"))},
+		"skills": {"sp": _whole(skills.get("sp"), "SP", spent, CAP, spent), "ranks": ranks, "hotbar": _hotbar(skills.get("hotbar")),
+			"resets": _whole(skills["resets"], "重置过几次技能", 0, CAP, 0) if skills.has("resets") else 0},
 		"inventory": _inventory(_block(player, "inventory", "人物的物品栏")),
 	}
 	var cleared_src: Dictionary = _block(data, "cleared", "通关记录")
@@ -162,8 +165,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	out["cleared"] = cleared
 	return out
 
-## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)什么都不用补:
-## 那几样不是默认值才写, 缺的就是默认值(没强化、满耐久、行数是配置里的初始值)
+## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)什么都不用补:
+## 那几样不是默认值才写, 缺的就是默认值(没强化、满耐久、行数是配置里的初始值、没重置过)
 static func _upgrade(data: Dictionary, _from: int) -> void:
 	data["version"] = VERSION
 
