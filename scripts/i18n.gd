@@ -1,21 +1,33 @@
 class_name I18n
 extends RefCounted
-## 多语言: 现在是哪种语言、切换、记住选择, 以及翻译的入口 t / f。只放数据和规则, 不依赖场景节点。
+## 多语言: 现在是哪种语言、切换、记住选择, 翻译的入口 t / f / n, 以及数字的写法 num。只放数据和规则, 不依赖场景节点。
 ## 和各个 DB 一样: 第一次用到的时候才读配置, 写错的地方 push_warning 并记进 errors(测试会检查它为空)。
 ##
 ## 规则:
-##   - 英文原文就是翻译键。代码里的文字写成 I18n.t("...") / I18n.f("...", [...]); 配置里的 name / desc 不用改,
-##     显示的时候过一遍 I18n.t。别的语言写在 data/i18n/*.csv(Godot 的 CSV 翻译表): 第一列 en 是原文, 后面每种语言一列。
-##     查找靠引擎的 TranslationServer(翻译资源登记在 project.godot 的 [internationalization]), 这里不读 CSV
-##   - 不用引擎对 Label.text 的自动翻译(main.gd 把它关了): 只有显式过 t / f 的文字才会翻译, 所以 Label.text 就是屏幕上的字。
+##   - 英文原文就是翻译键。代码里的文字写成 I18n.t("...") / I18n.f("...", [...]) / I18n.n("单数", "复数", 数量, [...]);
+##     配置里的 name / desc 不用改, 显示的时候过一遍 I18n.t。别的语言写在 data/i18n/*.csv(Godot 的 CSV 翻译表): 第一列 en 是原文,
+##     后面每种语言一列。查找靠引擎的 TranslationServer(翻译资源登记在 project.godot 的 [internationalization]), 这里不读 CSV
+##   - 不用引擎对 Label.text 的自动翻译(main.gd 把它关了): 只有显式过 t / f / n 的文字才会翻译, 所以 Label.text 就是屏幕上的字。
 ##     带数字的句子用 f: 先翻译模板再填数。先 % 再翻译是查不到的(填好数的句子不是键)
+##   - 名词跟着数量变的句子用 n(1 room / 2 rooms): 用哪一式由引擎按这种语言的复数规则挑, 表里写成 ?plural 的复数块(见下面)。
+##     "标签 + 数"的行(Hits dealt 1)和单位是缩写的(1 s / 1 HP / 1 G)不分单复数, 照旧用 f
+##   - 给人看的金额 / 经验 / 带小数的数用 num 写(千分位、小数点按语言), 写好了当 %s 填进模板; 伤害数字、生命值这种不分组的不用
 ##   - 开局用上次选的语言, 没选过就用系统语言里最接近的一种, 都没有就用第一种(英文)。选过的记在 save_path
 ##   - 换了语言: 实现了 retranslate() 的节点(各界面)重写一遍写死的文字, 自己画文字的控件全部重画(它们画的时候才翻译)
 ##
-## data/i18n/languages.json 的结构: [{"id": "en", "name": "English"}, {"id": "zh_CN", "name": "简体中文"}]
-##   id     语言的代码: 翻译表里这一列的列名, 也是 TranslationServer 里的 locale
-##   name   这种语言自己的叫法(切换语言的时候显示)
+## data/i18n/languages.json 的结构: [{"id": "en", "name": "English", "numbers": {"group": ",", "decimal": "."}}, ...]
+##   id      语言的代码: 翻译表里这一列的列名, 也是 TranslationServer 里的 locale
+##   name    这种语言自己的叫法(切换语言的时候显示)
+##   numbers 数字的写法, 不写 = 英文的写法(千分位 , 小数点 .): group 千分位(空串 = 不分组), decimal 小数点
 ##   第一种 = 源语言(翻译表 en 列, 也就是键本身), 要和 project.godot 的 internationalization/locale/fallback 一致
+##
+## 复数的句子(那份表的表头多一列 ?plural; 用了的表导入后不压缩, 是普通的 Translation 而不是 OptimizedTranslation):
+##   en,zh_CN,?plural
+##   %d room,%d 个房间,%d rooms
+##   第一格是单数原文, ?plural 那一格是复数原文, 各语言这一行里是第 1 种形式(只有一种形式的语言写到这里就够了);
+##   下面第一格空着的行接着写第 2、3 ... 种形式(按这种语言复数规则的下标), 不需要更多形式的语言那一格留空。
+##   规则是引擎自带的(TranslationServer.get_plural_rules, gettext 的 "nplurals=2; plural=(n != 1);"), 表里没有的语言加一行 ?pluralrule 覆盖。
+##   每种语言要给满它的种数: 少了引擎会报错、退回英文的复数。别把单数、复数写成两行普通的行: 引擎不把它们当成一组
 ##
 ## 想加一种语言: 每个翻译表加一列, languages.json 加一行, 跑一次 godot --headless --path . --import,
 ## 再把生成的 .translation 登记进 project.godot(无头导入不会自己登记)。新加一个翻译表 *.csv 也是这样。
@@ -26,11 +38,15 @@ const LANGUAGES_PATH := DIR + "/languages.json"
 const SECTION := "locale"
 ## TranslationServer.compare_locales 的分数: 10 = 一样, 越小越不像, 0 = 完全不像。系统语言和哪种都不沾边(0)就不选它
 const NO_MATCH := 0
+## 数字的写法, 语言列表里没写 numbers 的语言用它(英文的写法)
+const DEFAULT_NUMBERS := {"group": ",", "decimal": "."}
 
 ## 语言的代码, 顺序和配置一致; 第一种是源语言
 static var _ids: PackedStringArray = PackedStringArray()
 ## 语言的代码 -> 它自己的叫法
 static var _names: Dictionary = {}
+## 语言的代码 -> 数字的写法({"group": 千分位, "decimal": 小数点})
+static var _numbers: Dictionary = {}
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -64,6 +80,7 @@ static func _fail(msg: String) -> void:
 static func _reset() -> void:
 	_ids = PackedStringArray()
 	_names = {}
+	_numbers = {}
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -73,8 +90,8 @@ static func _parse(list: Array) -> void:
 			_fail("语言列表里的一项不是一个对象: %s" % str(v))
 			continue
 		for k in v:
-			if k != "id" and k != "name":
-				_fail("语言 %s 里有不认识的字段 '%s'(可以用的是 id / name)" % [str(v.get("id", "")), str(k)])
+			if k != "id" and k != "name" and k != "numbers":
+				_fail("语言 %s 里有不认识的字段 '%s'(可以用的是 id / name / numbers)" % [str(v.get("id", "")), str(k)])
 		var id := str(v.get("id", ""))
 		var name := str(v.get("name", ""))
 		if id == "" or name == "":
@@ -85,6 +102,8 @@ static func _parse(list: Array) -> void:
 			continue
 		_ids.append(id)
 		_names[id] = name
+		if v.has("numbers"):
+			_numbers[id] = _parse_numbers(id, v["numbers"])
 	if _ids.is_empty():
 		_fail("语言列表里一种语言都没有")
 		return
@@ -97,16 +116,82 @@ static func _parse(list: Array) -> void:
 		if id != _ids[0] and not loaded.has(id):
 			_fail("没有 %s 的翻译资源: data/i18n/*.csv 里没有这一列, 或者生成的 .translation 没有登记进 project.godot" % id)
 
+## 语言列表里一种语言的 numbers: {"group": 千分位, "decimal": 小数点}。写坏的报出来, 那一项当没写
+static func _parse_numbers(id: String, raw: Variant) -> Dictionary:
+	if not (raw is Dictionary):
+		_fail("语言 %s 的 numbers 不是一个对象(可以用的是 group / decimal)" % id)
+		return DEFAULT_NUMBERS.duplicate()
+	for k in raw:
+		if k != "group" and k != "decimal":
+			_fail("语言 %s 的 numbers 里有不认识的字段 '%s'(可以用的是 group / decimal)" % [id, str(k)])
+	var style: Dictionary = DEFAULT_NUMBERS.duplicate()
+	if raw.has("group"):
+		if raw["group"] is String:
+			style["group"] = raw["group"]
+		else:
+			_fail("语言 %s 的 numbers.group 要是一个字符串(千分位; 空串 = 不分组)" % id)
+	if raw.has("decimal"):
+		if raw["decimal"] is String and raw["decimal"] != "":
+			style["decimal"] = raw["decimal"]
+		else:
+			_fail("语言 %s 的 numbers.decimal 要是一个非空的字符串(小数点)" % id)
+	if style["group"] == style["decimal"]:
+		_fail("语言 %s 的 numbers 里千分位和小数点不能是同一个字('%s')" % [id, style["group"]])
+		style = DEFAULT_NUMBERS.duplicate()
+	return style
+
 # ---------------------------------------------------------------- 翻译
 ## 翻译一句。text 是英文原文(也是键); 当前语言里没有这一句时返回原文
 static func t(text: String) -> String:
 	ensure_loaded()
 	return TranslationServer.translate(text)
 
-## 翻译一个带占位符的句子, 再把 args 填进去: I18n.f("Lv.%d  ·  %d rooms", [level, rooms])。
+## 翻译一个带占位符的句子, 再把 args 填进去: I18n.f("Lane   Y%d / %d", [lane, count])。
 ## 翻译表里每一种语言的占位符要和原文一致(测试会检查)
 static func f(text: String, args: Array) -> String:
 	return t(text) % args
+
+## 翻译一句可数的话, 再把 args 填进去: I18n.n("%d room", "%d rooms", n, [n]) -> "1 room" / "2 rooms"。
+## 用单数还是复数(有多个形式的语言是哪一式)由引擎按当前语言的复数规则和 count 挑; 源语言(英文)是 count == 1 用单数, 其余用复数。
+## 表里这一句要写成 ?plural 的复数块(见文件头), 别拆成两行。count >= 0(负数引擎会报错)。
+## 只有一种形式的语言(中文)两个数量都是同一句: "1 个房间" / "2 个房间"
+static func n(text: String, plural: String, count: int, args: Array) -> String:
+	ensure_loaded()
+	var template := String(TranslationServer.translate_plural(text, plural, count))
+	return template % args
+
+## 按当前语言的写法把一个数写成给人看的字: I18n.num(1234567) -> "1,234,567", I18n.num(2.5, 1) -> "2.5"。
+## 金币 / 经验这种金额和带小数的数用它(千分位、小数点跟着语言), 写好了当 %s 填进模板; 伤害数字、生命值这种不分组的不用。
+## decimals = 留几位小数(不写 0 = 只留整数; 正好一半的时候取偶数, 引擎的 % 就是这样: 2.5 -> "2")。千分位和小数点是语言列表里这种语言的 numbers;
+## 数字的字形(阿拉伯文 / 天城文那些)是引擎按 locale 换的(TranslationServer.format_number, en / zh_CN 不换)
+static func num(value: float, decimals := 0) -> String:
+	ensure_loaded()
+	var style: Dictionary = _numbers.get(current(), DEFAULT_NUMBERS)
+	# 引擎的 % 不看语言(小数点一定是 .): 先按要的位数取整, 再拆成整数 / 小数两半
+	var text := ("%.0f" if decimals <= 0 else "%." + str(decimals) + "f") % value
+	var negative := text.begins_with("-") and float(text) != 0.0   # 取整之后是 0 的不留负号(-0.2 -> "0", 不是 "-0")
+	var parts := text.lstrip("-").split(".")
+	var whole := parts[0]
+	var frac: String = parts[1] if parts.size() > 1 else ""
+	# 字形只对数字换: format_number 把千分位也当成小数点换掉, 所以要插千分位之前调
+	var locale := TranslationServer.get_locale()
+	whole = TranslationServer.format_number(whole, locale)
+	var out := ""
+	var run := 0
+	for i in whole.length():   # 从个位往前, 每三位插一个千分位
+		if run == 3:
+			out = style["group"] + out
+			run = 0
+		out = whole[whole.length() - 1 - i] + out
+		run += 1
+	if frac != "":
+		out += style["decimal"] + TranslationServer.format_number(frac, locale)
+	return ("-" if negative else "") + out
+
+## 一种语言数字的写法({"group": 千分位, "decimal": 小数点}); locale 不写 = 当前语言
+static func number_format(locale := "") -> Dictionary:
+	ensure_loaded()
+	return _numbers.get(current() if locale == "" else locale, DEFAULT_NUMBERS).duplicate()
 
 # ---------------------------------------------------------------- 语言
 ## 全部语言的代码, 顺序和配置一致(第一种是英文)

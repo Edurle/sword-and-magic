@@ -184,6 +184,10 @@ func hand() -> Inventory.Ref:
 func slot_view(ref: Inventory.Ref) -> ItemSlot:
 	return _slots.get(ref.key())
 
+## 物品栏窗口右下角那一块金币的数(测试 / 截图用): 多少钱, 按当前语言的写法(I18n.num)
+func gold_text() -> String:
+	return _gold_tag.text()
+
 ## 鼠标(pos, 界面坐标)是不是在物品栏窗口、快捷栏、或者别的界面的面板上(extra_areas)
 func _inside_ui(pos: Vector2) -> bool:
 	if _window.get_global_rect().has_point(pos) or _quick_bar.get_global_rect().has_point(pos):
@@ -491,7 +495,7 @@ func _sell_text(def: ItemDef) -> String:
 		return ""
 	if ShopDB.sell_price(def) <= 0:
 		return I18n.t("Not bought by shops")
-	return I18n.f("Sell price  %s G", [UiKit.grouped(ShopDB.sell_price(def))])
+	return I18n.f("Sell price  %s G", [I18n.num(ShopDB.sell_price(def))])
 
 ## 提示框里名字下面的一行里, 道具是哪一类: 装备写等级和部位(和 DNF 一样带"装备等级"), 其它写类型
 func _kind_of(def: ItemDef) -> String:
@@ -776,7 +780,7 @@ class GoldTag extends Control:
 
 	## 画出来的数(测试 / 截图用)
 	func text() -> String:
-		return "%s G" % UiKit.grouped(amount)
+		return "%s G" % I18n.num(amount)
 
 	func _draw() -> void:
 		var cy := size.y * 0.5

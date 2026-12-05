@@ -53,9 +53,13 @@ func _draw() -> void:
 	_coin(Vector2(-4.0, base - 7.0), COIN_A)
 	_coin(Vector2(4.0, base - 8.0), COIN_B)
 	if settled:
-		var text := "%s G" % UiKit.grouped(amount)
-		draw_string_outline(font, Vector2(-60.0, 16.0), text, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, 4, Color(0, 0, 0, 0.85))
-		draw_string(font, Vector2(-60.0, 16.0), text, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, UiKit.KEY)
+		var label := text()
+		draw_string_outline(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, 4, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, UiKit.KEY)
+
+## 画在金币堆下面的数(测试 / 截图用): 多少钱, 按当前语言的写法(I18n.num)
+func text() -> String:
+	return "%s G" % I18n.num(amount)
 
 ## 一枚(斜着看的)金币: 深色的边 + 本体
 func _coin(center: Vector2, color: Color) -> void:

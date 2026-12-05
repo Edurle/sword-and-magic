@@ -95,7 +95,7 @@ func _refresh_window() -> void:
 	if need <= 0:
 		_exp_label.text = I18n.t("MAX level")
 	else:
-		_exp_label.text = "%d / %d  ·  %.2f%%" % [player.exp, need, player.exp_ratio() * 100.0]
+		_exp_label.text = "%s / %s  ·  %s%%" % [I18n.num(player.exp), I18n.num(need), I18n.num(player.exp_ratio() * 100.0, 2)]
 	_exp_mini.set_stats(player.level, player.exp, need)
 	# 四维: 总数, 括号里是装备 / 技能给的加成(正的绿、负的红)
 	var b := player.stat_bonuses
@@ -362,12 +362,24 @@ class ExpBar extends Control:
 		exp = p_exp
 		needed = p_needed
 
+	## 填了多少(0 ~ 1); 已经是最高级(needed <= 0)是满的
+	func ratio() -> float:
+		return 1.0 if needed <= 0 else clampf(float(exp) / float(needed), 0.0, 1.0)
+
+	## 画出来的两段字(测试 / 截图用): 中间的百分比、右边的"这一级已有的 / 这一级要的", 数按当前语言的写法(I18n.num)。
+	## 已经是最高级时百分比写 MAX, 右边什么都不写
+	func percent_text() -> String:
+		return "MAX" if needed <= 0 else I18n.num(ratio() * 100.0, 2) + "%"
+
+	func count_text() -> String:
+		return "" if needed <= 0 else "%s / %s" % [I18n.num(exp), I18n.num(needed)]
+
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		draw_rect(r, Color(0.05, 0.06, 0.1, 0.86))
 		var slot := Rect2(0.0 if compact else CAP, 1.0, r.size.x - (0.0 if compact else CAP) - 1.0, r.size.y - 2.0)
 		draw_rect(slot, Color(0.10, 0.11, 0.16, 0.95))
-		var k := 1.0 if needed <= 0 else clampf(float(exp) / float(needed), 0.0, 1.0)
+		var k := ratio()
 		if k > 0.0:
 			var fill := Rect2(slot.position, Vector2(maxf(slot.size.x * k, 2.0), slot.size.y))
 			draw_rect(fill, FILL)
@@ -377,12 +389,10 @@ class ExpBar extends Control:
 		var font := ThemeDB.fallback_font
 		var baseline := Vector2(0.0, (r.size.y + 11.0) * 0.5 - 3.0)
 		_outline_text(font, baseline + Vector2(0.0, 0.0), "Lv.%d" % level, HORIZONTAL_ALIGNMENT_CENTER, CAP, UiKit.KEY)
-		if needed <= 0:
-			_outline_text(font, baseline + Vector2(slot.position.x, 0.0), "MAX", HORIZONTAL_ALIGNMENT_CENTER, slot.size.x, UiKit.TEXT)
+		_outline_text(font, baseline + Vector2(slot.position.x, 0.0), percent_text(), HORIZONTAL_ALIGNMENT_CENTER, slot.size.x, UiKit.TEXT)
+		var count := count_text()
+		if count == "":
 			return
-		var pct := "%.2f%%" % (k * 100.0)
-		_outline_text(font, baseline + Vector2(slot.position.x, 0.0), pct, HORIZONTAL_ALIGNMENT_CENTER, slot.size.x, UiKit.TEXT)
-		var count := "%d / %d" % [exp, needed]
 		var w := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		_outline_text(font, baseline + Vector2(slot.end.x - w - 6.0, 0.0), count, HORIZONTAL_ALIGNMENT_LEFT, -1, UiKit.HINT)
 

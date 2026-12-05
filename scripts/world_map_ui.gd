@@ -312,7 +312,7 @@ func _set_status(s: Array) -> void:
 
 ## 倍率怎么写: 整数写 x2, 其余写 x1.3
 static func _mult(v: float) -> String:
-	return str(int(v)) if v == floorf(v) else "%.1f" % v
+	return I18n.num(v, 0 if v == floorf(v) else 1)
 
 ## 最下面那行操作提示(已翻译): 开 / 关大地图的键从输入映射读(玩家改了按键跟着换, 见 Settings)
 func _hint_text() -> String:

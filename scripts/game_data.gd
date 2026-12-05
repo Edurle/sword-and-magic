@@ -218,7 +218,7 @@ class DungeonDef:
 
 	## 门牌 / 过渡画面 / HUD 上的简短说明(已翻译)。difficulty 不为空时带上它的名字
 	func describe(difficulty: DifficultyDef = null) -> String:
-		var text := I18n.f("Lv.%d  ·  %d rooms", [level, room_count])
+		var text := I18n.n("Lv.%d  ·  %d room", "Lv.%d  ·  %d rooms", room_count, [level, room_count])
 		if difficulty != null:
 			text += "  ·  " + I18n.t(difficulty.display_name).to_upper()
 		return text
@@ -362,7 +362,7 @@ class AreaDef:
 
 	## 门牌 / 世界地图上的简短说明(已翻译)
 	func describe() -> String:
-		return I18n.f("Lv.%d ~ %d  ·  %d dungeons", [levels.x, levels.y, dungeons.size()])
+		return I18n.n("Lv.%d ~ %d  ·  %d dungeon", "Lv.%d ~ %d  ·  %d dungeons", dungeons.size(), [levels.x, levels.y, dungeons.size()])
 
 ## 一扇门: 立在场地后墙脚下, 走进去打开世界地图, 选中它通向的区域。
 ## 门牌上的两行字(区域的名字和简短说明)不存: Portal 画的时候按 target_id 问 WorldDB 现拼,

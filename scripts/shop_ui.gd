@@ -295,7 +295,7 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 			var paid := int(shop.goods[index]["price"]) * count
 			match inv.buy(shop.id, index, count):
 				Inventory.Trade.OK:
-					_flash(I18n.f("Bought  -%s G", [UiKit.grouped(paid)]), UiKit.GOOD)
+					_flash(I18n.f("Bought  -%s G", [I18n.num(paid)]), UiKit.GOOD)
 				Inventory.Trade.NO_GOLD:
 					_flash(I18n.t("Not enough gold"), UiKit.BAD)
 				Inventory.Trade.NO_ROOM:
@@ -306,7 +306,7 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 			var entry: Dictionary = inv.buyback_of(shop.id)[index]
 			match inv.buy_back(shop.id, index):
 				Inventory.Trade.OK:
-					_flash(I18n.f("Bought back  -%s G", [UiKit.grouped(int(entry["total"]))]), UiKit.GOOD)
+					_flash(I18n.f("Bought back  -%s G", [I18n.num(int(entry["total"]))]), UiKit.GOOD)
 				Inventory.Trade.NO_GOLD:
 					_flash(I18n.t("Not enough gold"), UiKit.BAD)
 				Inventory.Trade.NO_ROOM:
@@ -332,7 +332,7 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 	var got := ShopDB.sell_price(stack.def) * stack.count
 	match game.player.inventory.sell(shop.id, ref):
 		Inventory.Trade.OK:
-			_flash(I18n.f("Sold  +%s G", [UiKit.grouped(got)]), UiKit.GOOD)
+			_flash(I18n.f("Sold  +%s G", [I18n.num(got)]), UiKit.GOOD)
 		Inventory.Trade.CANNOT_SELL:
 			_flash(I18n.t("Not bought by shops"), UiKit.BAD)
 
@@ -340,7 +340,7 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 func _write_confirm(stack: ItemStack) -> void:
 	_confirm_name.text = I18n.t(stack.def.display_name)
 	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(stack.def.rarity))
-	_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [UiKit.grouped(ShopDB.sell_price(stack.def) * stack.count)])
+	_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [I18n.num(ShopDB.sell_price(stack.def) * stack.count)])
 
 ## 确认框: 不卖了, 东西留在原来的格子里
 func cancel_confirm() -> void:
@@ -370,7 +370,7 @@ func _confirm_sell() -> void:
 func _refresh() -> void:
 	if shop == null or not _window.visible or game == null:
 		return
-	_gold.text = "%s G" % UiKit.grouped(game.player.inventory.gold)
+	_gold.text = "%s G" % I18n.num(game.player.inventory.gold)
 	_title.text = I18n.t(shop.display_name)
 	for i in _tab_buttons.size():
 		_tab_buttons[i].set_pressed_no_signal(i == _tab)
@@ -446,10 +446,10 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 ## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱
 func _price_text(row_view: GoodsRow) -> String:
 	if _tab == Tab.SELL and row_view.count > 1:
-		return I18n.f("Sell price  %s G each  (%s G for all)", [UiKit.grouped(row_view.price / row_view.count), UiKit.grouped(row_view.price)])
+		return I18n.f("Sell price  %s G each  (%s G for all)", [I18n.num(row_view.price / row_view.count), I18n.num(row_view.price)])
 	if _tab == Tab.SELL:
-		return I18n.f("Sell price  %s G", [UiKit.grouped(row_view.price)])
-	return I18n.f("Price  %s G", [UiKit.grouped(row_view.price)])
+		return I18n.f("Sell price  %s G", [I18n.num(row_view.price)])
+	return I18n.f("Price  %s G", [I18n.num(row_view.price)])
 
 func _hide_tooltip() -> void:
 	if items != null:
@@ -580,7 +580,7 @@ class GoodsRow extends Control:
 		return "x%d" % count if def != null and count > 1 else ""
 
 	func price_text() -> String:
-		return "%s G" % UiKit.grouped(price) if def != null else ""
+		return "%s G" % I18n.num(price) if def != null else ""
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)

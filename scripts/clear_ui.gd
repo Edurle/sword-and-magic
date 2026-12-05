@@ -220,8 +220,8 @@ func _refresh() -> void:
 		return
 	_sub.text = I18n.t(_run.def.display_name) + "  ·  " + _run.def.describe(_run.difficulty)
 	_values["Time"].text = _run.time_text()
-	_values["EXP gained"].text = "+%d" % _run.exp
-	_values["Gold"].text = "+%s G" % UiKit.grouped(_run.gold)
+	_values["EXP gained"].text = "+%s" % I18n.num(_run.exp)
+	_values["Gold"].text = "+%s G" % I18n.num(_run.gold)
 	_values["Level"].text = _level_text()
 	_rebuild_loot()
 

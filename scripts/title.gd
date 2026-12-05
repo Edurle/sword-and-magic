@@ -226,8 +226,8 @@ func _write_texts() -> void:
 func _progress_text() -> String:
 	var exp_text := I18n.t("EXP MAX")
 	if int(_summary["next"]) > 0:
-		exp_text = I18n.f("EXP %d / %d", [int(_summary["exp"]), int(_summary["next"])])
-	return "%s      ·      %s" % [exp_text, I18n.f("%d dungeons cleared", [int(_summary["cleared"])])]
+		exp_text = I18n.f("EXP %s / %s", [I18n.num(int(_summary["exp"])), I18n.num(int(_summary["next"]))])
+	return "%s      ·      %s" % [exp_text, I18n.n("%d dungeon cleared", "%d dungeons cleared", int(_summary["cleared"]), [int(_summary["cleared"])])]
 
 ## 现在显示着的按钮, 从上到下
 func _shown() -> Array[Button]:

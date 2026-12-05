@@ -1267,7 +1267,7 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			lines.append({"label": label, "text": _pair(dmg, now, def.max_rank, "%d%%")})
 			if hit["kind"] == AttackDef.Kind.FIELD:
 				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
-				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%.1f s", [float(hit["interval"])])})
+				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%s s", [I18n.num(float(hit["interval"]), 1)])})
 			if hit.has("debuff"):
 				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, def.max_rank)})
 			if hit.has("ailment"):
@@ -1330,7 +1330,7 @@ static func _pair_secs(s: SkillDef.Scaled, now: int, max_rank: int) -> String:
 	return text
 
 static func _secs(v: float) -> String:
-	return I18n.f("%.0f s", [v]) if v == floorf(v) else I18n.f("%.1f s", [v])
+	return I18n.f("%s s", [I18n.num(v, 0 if v == floorf(v) else 1)])
 
 static func _pair_stat(s: SkillDef.Scaled, now: int, max_rank: int, key: String) -> String:
 	var text := ItemDB.format_stat(key, s.at(now))

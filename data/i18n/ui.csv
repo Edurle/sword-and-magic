@@ -1,277 +1,277 @@
-en,zh_CN
-Language: %s,语言：%s
-TOWN,城镇
-DUNGEON  ·  %s,地下城  ·  %s
-PLAYER,玩家
-Battle Aura,斗气
-DUNGEON,地下城
-TOWN  ·  %s,城镇  ·  %s
-"Move        %s        left / right,  and depth (up / down)","移动        %s        左右, 以及纵深(上下)"
-Jump         %s        Attack     %s        (air attack: %s while jumping),跳跃         %s        攻击     %s        (跳跃中按 %s: 空中攻击)
-Doors       walk into an open door to change room,"门       走进开着的门, 换一个房间"
-                 locked until the room is cleared,                 清空这个房间之前是锁着的
-%s  inventory      %s  skills      %s  character      %s  pick up      %s  menu,%s  物品栏      %s  技能      %s  人物      %s  拾取      %s  菜单
-%s  quick items      %s  cast skills,%s  快捷栏道具      %s  放技能
-"World map     %s  ->  pick a region, a dungeon and a difficulty",世界地图     %s  ->  选区域、地牢和难度
-%s  quick items      %s  cast skills      %s  debug draw      %s  language,%s  快捷栏道具      %s  放技能      %s  调试绘制      %s  切换语言
-%s  play again (new layout)        %s  back to town        %s  debug draw      %s  language,%s  再打一次(新的布局)        %s  回城        %s  调试绘制      %s  切换语言
-Lane   Y%d / %d,纵深格   Y%d / %d
-%d lanes x %.0fpx (%s),"共 %d 格, 每格 %.0fpx(%s)"
-by count,按格数
-by size,按大小
-Height above ground   %d px %s,离地高度   %d px %s
-(airborne),(空中)
-(grounded),(着地)
-(downed),(倒地)
-(getting up · invincible),(起身中 · 无敌)
-Hits dealt  %d      taken  %d,命中  %d      被击中  %d
-Attacks passed through other lanes  %d,异格穿透  %d
-Debug draw %s,调试绘制：%s
-ON,开
-OFF,关
-"Room  (%d, %d)      seed  %d","房间  (%d, %d)      种子  %d"
-Explored  %d / %d,已探索  %d / %d
-Monsters  %d      doors  %s,怪物  %d      门  %s
-Points  %d / %d,怪物值  %d / %d
-OPEN,开
-LOCKED,锁
-Hit rule:   SAME Y-LANE   AND   sprite bbox overlap,命中规则:   同一个纵深格   且   精灵包围盒相交
-"jumping raises the bbox, so low attacks miss","跳跃会抬高包围盒, 低位攻击因此落空"
-"characters never block each other, only terrain does","角色之间不卡位, 只有地形卡位"
-ROOM CLEARED   ·   doors open,房间清空   ·   门开了
-DUNGEON CLEAR,地下城通关
-Inventory full,物品栏满了
-%s difficulty unlocked,解锁了 %s 难度
-LEVEL UP!  Lv.%d,升级！  Lv.%d
-LEVEL UP!  x%d  ·  Lv.%d,升级！  x%d  ·  Lv.%d
-Requires Lv.%d,需要 Lv.%d
-Not enough MP,MP 不够
-Not enough %s,%s 不够
-No such skill,没有这个技能
-Already at max rank,已经满级
-Requires %s Lv.%d,需要%s Lv.%d
-Not enough SP,SP 不够
-Not learned,还没学
-Needed by %s,%s 还要用到它
-EQUIPMENT,装备
-Nothing equipped,这个部位没有装备
-Use: %s,使用: %s
-Cooldown  %d s left,冷却  还剩 %d 秒
-Cooldown  %d s,冷却  %d 秒
-Requires character Lv.%d  (you are Lv.%d),需要人物 Lv.%d  (你现在是 Lv.%d)
-Sell price  %s G,出售价  %s G
-Right-click to take off,右键脱下
-Too high a level to equip yet,"等级不够, 还穿不上"
-Right-click to equip,右键穿上
-Press %s to use,按 %s 使用
-Right-click to use,右键使用
-%s  ·  drag out of the window to drop,%s  ·  拖出窗口 = 扔掉
-Sort,整理
-Right-click: equip / use,右键: 穿上 / 使用
-Shift + click: quick move,Shift + 左键: 快速移动
-Drop this item?,要扔掉这件物品吗？
-It lands on the ground here. Walk up to it and press %s to pick it up again.,它会掉在脚边的地上。走过去按 %s 可以再捡起来。
-Drop,扔掉
-Cancel,取消
-All skills reset. Your SP is back.,"全部技能已重置, SP 全部退回。"
-Based on,按什么算
-Magic attack,魔法攻击力
-Attack power,攻击力
-Requires character Lv.%d,需要人物 Lv.%d
-Not learned  ·  drag out of the bar to take it off,还没学  ·  从技能栏拖出去 = 拿下来
-Press %s to cast  ·  right-click or drag out: take it off,按 %s 施放  ·  右键或拖出去: 拿下来
-Passive: works as soon as you learn it,被动技能: 学了就生效
-Drag onto the skill bar to use it,拖到技能栏上就能用
-Cooldown,冷却
-%d for the next rank,下一级要 %d
-SKILLS,技能
-Reset,重置
-Click + / − to learn / unlearn      drag a skill onto the bar,点 + / − 学 / 退      把技能拖到技能栏上
-%s  cast    ·    right-click a bar slot to take it off,%s  施放    ·    右键技能栏的格子: 拿下来
-Reset all skills?,要重置全部技能吗？
-"Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.","所有技能退回 Lv.0, 花掉的 SP 全部退回。技能栏上的技能不会掉, 变灰, 重新学会后恢复。"
-Reset all,全部重置
-CHARACTER,人物
-MAX level,满级
-WORLD MAP,世界地图
-"%s / Esc  close      click a region, then a dungeon, then a difficulty","%s / Esc  关闭      先点区域, 再点地牢, 最后选难度"
-You  ·  Lv.%d,你  ·  Lv.%d
-Locked  ·  clear %s first,没解锁  ·  先通关「%s」
-the dungeon,这个地牢
-Cleared,已通关
-Cleared  ·  the highest difficulty,已通关  ·  这已是最高难度
-Above your level  ·  you are Lv.%d,超出你的等级  ·  你现在是 Lv.%d
-Monsters   Lv.%d      HP x%s      Attack x%s,怪物   Lv.%d      生命 x%s      攻击 x%s
-Rewards      EXP x%s      drops x%s      gold x%s,奖励      经验 x%s      掉落 x%s      金币 x%s
-DUNGEONS,地下城
-DIFFICULTY,难度
-Enter dungeon,进入地下城
-Close,关闭
-Command,指令
-Combo      %s x%d: the last hit knocks down,连击      连按 %s 共 %d 段: 最后一段击倒
-"Command    tap a direction, then %s: casts the skill with that command","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能"
-Move      %s        Jump  %s        Attack  %s  (x%d = combo),移动      %s        跳跃  %s        攻击  %s  (连按 %d 下 = 连击)
-Travel     street's edge  ->  next district        back-wall gates  ->  that region's map,移动     街道的边缘  ->  去下一个街区        后墙脚下的门  ->  通向的区域(大地图)
-%d x %d      %s,%d x %d      %s
-NORMAL,普通
-START,起点
-ELITE,精英
-EVENT,奇遇
-BOSS,BOSS
-BOSS   ·   %s,BOSS   ·   %s
-ELITE   ·   %s,精英   ·   %s
-Force Cancel,强制
-Cancels into,强制接出
-Learned,已学
-Super Armor,霸体
-while casting,施放期间
-while it lasts,增益期间
-Knockdown,击倒
-Launches,击飞
-Knocks down,放倒
-Force: works as soon as you learn it,强制: 学了就生效
-Missed  %d      dodged  %d,打空  %d      回避  %d
-Speed,速度
-Time,通关用时
-EXP gained,获得经验
-Level,等级
-Loot,战利品
-Nothing picked up,没有捡到东西
-%s  play again,%s  再打一次
-Choose dungeon,选择地下城
-%s  back to town,%s  回城
-%s  close      %s  world map,%s  关掉这个窗口      %s  世界地图
-Buy,购买
-Sell,出售
-Buy back,回购
-Nothing to sell,没有可出售的东西
-Nothing sold yet,还没有卖出过东西
-Not enough gold,金币不够
-Not bought by shops,商店不收
-Bought  -%s G,买了  -%s G
-Bought back  -%s G,回购了  -%s G
-Sold  +%s G,卖了  +%s G
-You get %s G for it. You can buy it back at this shop.,卖掉能得到 %s G。之后可以在这家商店回购。
-Click: sell the whole stack      rare or better asks first,左键: 整堆卖出      稀有及以上会先确认
-Click: buy it back,左键: 回购
-Click: buy 1      Shift + click: buy %d,左键: 买 1 个      Shift + 左键: 买 %d 个
-Sell price  %s G each  (%s G for all),出售价  每个 %s G（一共 %s G）
-Price  %s G,价格  %s G
-Sell this item?,要卖掉这件东西吗？
-%s  inventory      %s  skills      %s  character      %s  pick up / shop      %s  menu,%s  物品栏      %s  技能      %s  人物      %s  拾取 / 商店      %s  菜单
-SELECT CHARACTER,选择角色
-GAME START,游戏开始
-CREATE CHARACTER,创建角色
-DELETE CHARACTER,删除角色
-QUIT,退出游戏
-EMPTY SLOT,空的角色栏
-Create a character to start playing.,创建角色开始游戏。
-EXP MAX,EXP 已满
-EXP %d / %d,EXP %d / %d
-%d dungeons cleared,通关过 %d 个地下城
-%s / %s  select      %s  confirm      %s  quit      %s  language,%s / %s  选择      %s  确认      %s  退出      %s  切换语言
-Delete this character?,删除这个角色？
-The save file is deleted for good. This cannot be undone.,存档会被彻底删除。删除之后无法恢复。
-Delete,删除
-%s  delete      %s  cancel,%s  删除      %s  取消
-Move      %s (x2 = dash)        Jump  %s        Attack  %s  (x%d = combo),移动      %s (连按 2 下 = 冲刺)        跳跃  %s        攻击  %s  (连按 %d 下 = 连击)
-Combo      %s x%d: the last hit knocks down          Dash attack      %s while dashing,连击      连按 %s 共 %d 段: 最后一段击倒          跑攻    冲刺中按 %s
-(dashing),(冲刺中)
-Summons,召唤
-At most,同时最多
-%d at once,%d 只
-Interval,间隔
-%.1f s,%.1f 秒
-Debuff,减益
-Only usable in the air,只能在空中施放
-cannot be cast on the ground,不能在地面上施放
-Usable in the air,空中可施放
-falls as usual while casting,施放期间照常下落
-hangs in the air while casting,施放期间悬停在空中
-drops to the ground while casting,施放期间迅速落地
-Fire,火
-Ice,冰
-Light,光
-Dark,暗
-Fire Strengthening,火属性强化
-Ice Strengthening,冰属性强化
-Light Strengthening,光属性强化
-Dark Strengthening,暗属性强化
-Fire Resistance,火属性抗性
-Ice Resistance,冰属性抗性
-Light Resistance,光属性抗性
-Dark Resistance,暗属性抗性
-Status Ailment Resistance,异常状态抗性
-Element,属性
-Strengthening,强化
-Resistance,抗性
-(stunned),(眩晕)
-(frozen),(冰冻)
-(rooted),(束缚)
-Bleed,出血
-Poison,中毒
-Burn,灼烧
-Shock,感电
-Stun,眩晕
-Freeze,冰冻
-Root,束缚
-%d%% / s,%d%% / 秒
-Gate   %s,城门   %s
-Shop   %s,商店   %s
-"Command    tap a direction, then %s: casts the skill, %s%% MP back","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能 (回复 %s%% MP)"
-Command    commands are off  ·  %s > Options turns them on,指令    指令输入关着  ·  %s > 选项里打开
-Click: sell the whole stack,左键: 整堆卖出
-Space,空格
-Enter,回车
-Escape,Esc
-SYSTEM,系统菜单
-Options,选项
-Character Select,返回角色选择
-Quit Game,退出游戏
-%s  back,%s  返回
-Return to character select?,要返回角色选择吗？
-Quit the game?,要退出游戏吗？
-Your progress is saved first.,进度会先保存。
-The current dungeon run is left behind.,现在这一趟地牢就不要了。
-Quit,退出
-Game,游戏
-Keys,按键
-Reset to defaults,恢复默认
-Back,返回
-Click a key to change it  ·  right-click: clear  ·  %s: cancel,点一下键位 = 改  ·  右键 = 清掉  ·  %s = 取消
-Swapped with %s,和「%s」交换了
-Every action keeps at least one key.,每个动作至少留一个键。
-Press a key for %s  ·  %s: cancel,给「%s」按一个键  ·  %s: 取消
-Everything is back to the defaults.,全部恢复默认。
-Language,语言
-Skill command input,技能指令输入
-Tap a skill's command to cast it: %s%% of its MP cost comes back.,照着指令搓出技能: 回复它 MP 消耗的 %s%%。
-Tap a skill's command to cast it without using the skill bar.,"照着指令搓出技能, 不用占技能栏。"
-Confirm selling rare or better,出售稀有及以上装备时确认
-"The shop asks before selling rare, epic or legendary gear.",商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。
-Move up,向上移动
-Move down,向下移动
-Move left,向左移动
-Move right,向右移动
-Jump,跳跃
-Attack,攻击
-Skill 1,技能 1
-Skill 2,技能 2
-Skill 3,技能 3
-Skill 4,技能 4
-Skill 5,技能 5
-Skill 6,技能 6
-Pick up,拾取
-Quick item 1,快捷栏道具 1
-Quick item 2,快捷栏道具 2
-Quick item 3,快捷栏道具 3
-Quick item 4,快捷栏道具 4
-Quick item 5,快捷栏道具 5
-Quick item 6,快捷栏道具 6
-Inventory,物品栏
-Skills,技能
-Character,人物
-World map,世界地图
-Back to town,回城
-Play again,再打一次
-Debug draw,调试绘制
+en,zh_CN,?plural
+Language: %s,语言：%s,
+TOWN,城镇,
+DUNGEON  ·  %s,地下城  ·  %s,
+PLAYER,玩家,
+Battle Aura,斗气,
+DUNGEON,地下城,
+TOWN  ·  %s,城镇  ·  %s,
+"Move        %s        left / right,  and depth (up / down)","移动        %s        左右, 以及纵深(上下)",
+Jump         %s        Attack     %s        (air attack: %s while jumping),跳跃         %s        攻击     %s        (跳跃中按 %s: 空中攻击),
+Doors       walk into an open door to change room,"门       走进开着的门, 换一个房间",
+                 locked until the room is cleared,                 清空这个房间之前是锁着的,
+%s  inventory      %s  skills      %s  character      %s  pick up      %s  menu,%s  物品栏      %s  技能      %s  人物      %s  拾取      %s  菜单,
+%s  quick items      %s  cast skills,%s  快捷栏道具      %s  放技能,
+"World map     %s  ->  pick a region, a dungeon and a difficulty",世界地图     %s  ->  选区域、地牢和难度,
+%s  quick items      %s  cast skills      %s  debug draw      %s  language,%s  快捷栏道具      %s  放技能      %s  调试绘制      %s  切换语言,
+%s  play again (new layout)        %s  back to town        %s  debug draw      %s  language,%s  再打一次(新的布局)        %s  回城        %s  调试绘制      %s  切换语言,
+Lane   Y%d / %d,纵深格   Y%d / %d,
+%d lane x %.0fpx (%s),"共 %d 格, 每格 %.0fpx(%s)",%d lanes x %.0fpx (%s)
+by count,按格数,
+by size,按大小,
+Height above ground   %d px %s,离地高度   %d px %s,
+(airborne),(空中),
+(grounded),(着地),
+(downed),(倒地),
+(getting up · invincible),(起身中 · 无敌),
+Hits dealt  %d      taken  %d,命中  %d      被击中  %d,
+Attacks passed through other lanes  %d,异格穿透  %d,
+Debug draw %s,调试绘制：%s,
+ON,开,
+OFF,关,
+"Room  (%d, %d)      seed  %d","房间  (%d, %d)      种子  %d",
+Explored  %d / %d,已探索  %d / %d,
+Monsters  %d      doors  %s,怪物  %d      门  %s,
+Points  %d / %d,怪物值  %d / %d,
+OPEN,开,
+LOCKED,锁,
+Hit rule:   SAME Y-LANE   AND   sprite bbox overlap,命中规则:   同一个纵深格   且   精灵包围盒相交,
+"jumping raises the bbox, so low attacks miss","跳跃会抬高包围盒, 低位攻击因此落空",
+"characters never block each other, only terrain does","角色之间不卡位, 只有地形卡位",
+ROOM CLEARED   ·   doors open,房间清空   ·   门开了,
+DUNGEON CLEAR,地下城通关,
+Inventory full,物品栏满了,
+%s difficulty unlocked,解锁了 %s 难度,
+LEVEL UP!  Lv.%d,升级！  Lv.%d,
+LEVEL UP!  x%d  ·  Lv.%d,升级！  x%d  ·  Lv.%d,
+Requires Lv.%d,需要 Lv.%d,
+Not enough MP,MP 不够,
+Not enough %s,%s 不够,
+No such skill,没有这个技能,
+Already at max rank,已经满级,
+Requires %s Lv.%d,需要%s Lv.%d,
+Not enough SP,SP 不够,
+Not learned,还没学,
+Needed by %s,%s 还要用到它,
+EQUIPMENT,装备,
+Nothing equipped,这个部位没有装备,
+Use: %s,使用: %s,
+Cooldown  %d s left,冷却  还剩 %d 秒,
+Cooldown  %d s,冷却  %d 秒,
+Requires character Lv.%d  (you are Lv.%d),需要人物 Lv.%d  (你现在是 Lv.%d),
+Sell price  %s G,出售价  %s G,
+Right-click to take off,右键脱下,
+Too high a level to equip yet,"等级不够, 还穿不上",
+Right-click to equip,右键穿上,
+Press %s to use,按 %s 使用,
+Right-click to use,右键使用,
+%s  ·  drag out of the window to drop,%s  ·  拖出窗口 = 扔掉,
+Sort,整理,
+Right-click: equip / use,右键: 穿上 / 使用,
+Shift + click: quick move,Shift + 左键: 快速移动,
+Drop this item?,要扔掉这件物品吗？,
+It lands on the ground here. Walk up to it and press %s to pick it up again.,它会掉在脚边的地上。走过去按 %s 可以再捡起来。,
+Drop,扔掉,
+Cancel,取消,
+All skills reset. Your SP is back.,"全部技能已重置, SP 全部退回。",
+Based on,按什么算,
+Magic attack,魔法攻击力,
+Attack power,攻击力,
+Requires character Lv.%d,需要人物 Lv.%d,
+Not learned  ·  drag out of the bar to take it off,还没学  ·  从技能栏拖出去 = 拿下来,
+Press %s to cast  ·  right-click or drag out: take it off,按 %s 施放  ·  右键或拖出去: 拿下来,
+Passive: works as soon as you learn it,被动技能: 学了就生效,
+Drag onto the skill bar to use it,拖到技能栏上就能用,
+Cooldown,冷却,
+%d for the next rank,下一级要 %d,
+SKILLS,技能,
+Reset,重置,
+Click + / − to learn / unlearn      drag a skill onto the bar,点 + / − 学 / 退      把技能拖到技能栏上,
+%s  cast    ·    right-click a bar slot to take it off,%s  施放    ·    右键技能栏的格子: 拿下来,
+Reset all skills?,要重置全部技能吗？,
+"Every skill goes back to Lv.0 and all of it comes back as SP. Skills stay on the skill bar, greyed out, until you learn them again.","所有技能退回 Lv.0, 花掉的 SP 全部退回。技能栏上的技能不会掉, 变灰, 重新学会后恢复。",
+Reset all,全部重置,
+CHARACTER,人物,
+MAX level,满级,
+WORLD MAP,世界地图,
+"%s / Esc  close      click a region, then a dungeon, then a difficulty","%s / Esc  关闭      先点区域, 再点地牢, 最后选难度",
+You  ·  Lv.%d,你  ·  Lv.%d,
+Locked  ·  clear %s first,没解锁  ·  先通关「%s」,
+the dungeon,这个地牢,
+Cleared,已通关,
+Cleared  ·  the highest difficulty,已通关  ·  这已是最高难度,
+Above your level  ·  you are Lv.%d,超出你的等级  ·  你现在是 Lv.%d,
+Monsters   Lv.%d      HP x%s      Attack x%s,怪物   Lv.%d      生命 x%s      攻击 x%s,
+Rewards      EXP x%s      drops x%s      gold x%s,奖励      经验 x%s      掉落 x%s      金币 x%s,
+DUNGEONS,地下城,
+DIFFICULTY,难度,
+Enter dungeon,进入地下城,
+Close,关闭,
+Command,指令,
+Combo      %s x%d: the last hit knocks down,连击      连按 %s 共 %d 段: 最后一段击倒,
+"Command    tap a direction, then %s: casts the skill with that command","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能",
+Move      %s        Jump  %s        Attack  %s  (x%d = combo),移动      %s        跳跃  %s        攻击  %s  (连按 %d 下 = 连击),
+Travel     street's edge  ->  next district        back-wall gates  ->  that region's map,移动     街道的边缘  ->  去下一个街区        后墙脚下的门  ->  通向的区域(大地图),
+%d x %d      %s,%d x %d      %s,
+NORMAL,普通,
+START,起点,
+ELITE,精英,
+EVENT,奇遇,
+BOSS,BOSS,
+BOSS   ·   %s,BOSS   ·   %s,
+ELITE   ·   %s,精英   ·   %s,
+Force Cancel,强制,
+Cancels into,强制接出,
+Learned,已学,
+Super Armor,霸体,
+while casting,施放期间,
+while it lasts,增益期间,
+Knockdown,击倒,
+Launches,击飞,
+Knocks down,放倒,
+Force: works as soon as you learn it,强制: 学了就生效,
+Missed  %d      dodged  %d,打空  %d      回避  %d,
+Speed,速度,
+Time,通关用时,
+EXP gained,获得经验,
+Level,等级,
+Loot,战利品,
+Nothing picked up,没有捡到东西,
+%s  play again,%s  再打一次,
+Choose dungeon,选择地下城,
+%s  back to town,%s  回城,
+%s  close      %s  world map,%s  关掉这个窗口      %s  世界地图,
+Buy,购买,
+Sell,出售,
+Buy back,回购,
+Nothing to sell,没有可出售的东西,
+Nothing sold yet,还没有卖出过东西,
+Not enough gold,金币不够,
+Not bought by shops,商店不收,
+Bought  -%s G,买了  -%s G,
+Bought back  -%s G,回购了  -%s G,
+Sold  +%s G,卖了  +%s G,
+You get %s G for it. You can buy it back at this shop.,卖掉能得到 %s G。之后可以在这家商店回购。,
+Click: sell the whole stack      rare or better asks first,左键: 整堆卖出      稀有及以上会先确认,
+Click: buy it back,左键: 回购,
+Click: buy 1      Shift + click: buy %d,左键: 买 1 个      Shift + 左键: 买 %d 个,
+Sell price  %s G each  (%s G for all),出售价  每个 %s G（一共 %s G）,
+Price  %s G,价格  %s G,
+Sell this item?,要卖掉这件东西吗？,
+%s  inventory      %s  skills      %s  character      %s  pick up / shop      %s  menu,%s  物品栏      %s  技能      %s  人物      %s  拾取 / 商店      %s  菜单,
+SELECT CHARACTER,选择角色,
+GAME START,游戏开始,
+CREATE CHARACTER,创建角色,
+DELETE CHARACTER,删除角色,
+QUIT,退出游戏,
+EMPTY SLOT,空的角色栏,
+Create a character to start playing.,创建角色开始游戏。,
+EXP MAX,EXP 已满,
+EXP %s / %s,EXP %s / %s,
+%d dungeon cleared,通关过 %d 个地下城,%d dungeons cleared
+%s / %s  select      %s  confirm      %s  quit      %s  language,%s / %s  选择      %s  确认      %s  退出      %s  切换语言,
+Delete this character?,删除这个角色？,
+The save file is deleted for good. This cannot be undone.,存档会被彻底删除。删除之后无法恢复。,
+Delete,删除,
+%s  delete      %s  cancel,%s  删除      %s  取消,
+Move      %s (x2 = dash)        Jump  %s        Attack  %s  (x%d = combo),移动      %s (连按 2 下 = 冲刺)        跳跃  %s        攻击  %s  (连按 %d 下 = 连击),
+Combo      %s x%d: the last hit knocks down          Dash attack      %s while dashing,连击      连按 %s 共 %d 段: 最后一段击倒          跑攻    冲刺中按 %s,
+(dashing),(冲刺中),
+Summons,召唤,
+At most,同时最多,
+%d at once,%d 只,
+Interval,间隔,
+%s s,%s 秒,
+Debuff,减益,
+Only usable in the air,只能在空中施放,
+cannot be cast on the ground,不能在地面上施放,
+Usable in the air,空中可施放,
+falls as usual while casting,施放期间照常下落,
+hangs in the air while casting,施放期间悬停在空中,
+drops to the ground while casting,施放期间迅速落地,
+Fire,火,
+Ice,冰,
+Light,光,
+Dark,暗,
+Fire Strengthening,火属性强化,
+Ice Strengthening,冰属性强化,
+Light Strengthening,光属性强化,
+Dark Strengthening,暗属性强化,
+Fire Resistance,火属性抗性,
+Ice Resistance,冰属性抗性,
+Light Resistance,光属性抗性,
+Dark Resistance,暗属性抗性,
+Status Ailment Resistance,异常状态抗性,
+Element,属性,
+Strengthening,强化,
+Resistance,抗性,
+(stunned),(眩晕),
+(frozen),(冰冻),
+(rooted),(束缚),
+Bleed,出血,
+Poison,中毒,
+Burn,灼烧,
+Shock,感电,
+Stun,眩晕,
+Freeze,冰冻,
+Root,束缚,
+%d%% / s,%d%% / 秒,
+Gate   %s,城门   %s,
+Shop   %s,商店   %s,
+"Command    tap a direction, then %s: casts the skill, %s%% MP back","指令    点一下方向键, 再按 %s: 放出配了这条指令的技能 (回复 %s%% MP)",
+Command    commands are off  ·  %s > Options turns them on,指令    指令输入关着  ·  %s > 选项里打开,
+Click: sell the whole stack,左键: 整堆卖出,
+Space,空格,
+Enter,回车,
+Escape,Esc,
+SYSTEM,系统菜单,
+Options,选项,
+Character Select,返回角色选择,
+Quit Game,退出游戏,
+%s  back,%s  返回,
+Return to character select?,要返回角色选择吗？,
+Quit the game?,要退出游戏吗？,
+Your progress is saved first.,进度会先保存。,
+The current dungeon run is left behind.,现在这一趟地牢就不要了。,
+Quit,退出,
+Game,游戏,
+Keys,按键,
+Reset to defaults,恢复默认,
+Back,返回,
+Click a key to change it  ·  right-click: clear  ·  %s: cancel,点一下键位 = 改  ·  右键 = 清掉  ·  %s = 取消,
+Swapped with %s,和「%s」交换了,
+Every action keeps at least one key.,每个动作至少留一个键。,
+Press a key for %s  ·  %s: cancel,给「%s」按一个键  ·  %s: 取消,
+Everything is back to the defaults.,全部恢复默认。,
+Language,语言,
+Skill command input,技能指令输入,
+Tap a skill's command to cast it: %s%% of its MP cost comes back.,照着指令搓出技能: 回复它 MP 消耗的 %s%%。,
+Tap a skill's command to cast it without using the skill bar.,"照着指令搓出技能, 不用占技能栏。",
+Confirm selling rare or better,出售稀有及以上装备时确认,
+"The shop asks before selling rare, epic or legendary gear.",商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。,
+Move up,向上移动,
+Move down,向下移动,
+Move left,向左移动,
+Move right,向右移动,
+Jump,跳跃,
+Attack,攻击,
+Skill 1,技能 1,
+Skill 2,技能 2,
+Skill 3,技能 3,
+Skill 4,技能 4,
+Skill 5,技能 5,
+Skill 6,技能 6,
+Pick up,拾取,
+Quick item 1,快捷栏道具 1,
+Quick item 2,快捷栏道具 2,
+Quick item 3,快捷栏道具 3,
+Quick item 4,快捷栏道具 4,
+Quick item 5,快捷栏道具 5,
+Quick item 6,快捷栏道具 6,
+Inventory,物品栏,
+Skills,技能,
+Character,人物,
+World map,世界地图,
+Back to town,回城,
+Play again,再打一次,
+Debug draw,调试绘制,

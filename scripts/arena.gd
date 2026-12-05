@@ -244,7 +244,7 @@ func same_lane(a: Node2D, b: Node2D) -> bool:
 ## 给 HUD 用的描述(已翻译)
 func describe_lanes() -> String:
 	var mode := I18n.t("by count") if lane_mode == LaneMode.FIXED_COUNT else I18n.t("by size")
-	return I18n.f("%d lanes x %.0fpx (%s)", [get_lane_count(), get_lane_height(), mode])
+	return I18n.n("%d lane x %.0fpx (%s)", "%d lanes x %.0fpx (%s)", get_lane_count(), [get_lane_count(), get_lane_height(), mode])
 
 # ---------------------------------------------------------------- 门
 func has_door(dir: int) -> bool:

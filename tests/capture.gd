@@ -62,12 +62,15 @@ extends Node
 ## 55 ~ 55k 是系统菜单(Esc)和选项窗口: 菜单(选项 / 返回角色选择 / 退出游戏)、选项的 Game 页(语言、技能指令输入、卖稀有及以上先确认)、Keys 页(每个动作两格键位)、
 ## 点一格键位等着按键、把 I 绑到攻击之后(和物品栏的键交换, 状态行写着)、地牢里返回角色选择的确认框(多一句"这一趟不要了")、用指令放技能时头上飘的 +N MP、
 ## 改了键之后说明面板里的键帽; 中文的是 55i ~ 55k(菜单、两页)。
+## 55l 是选人界面只通关过一个地牢(单数: 1 dungeon cleared; 20 级的经验上了四位数, 带千分位),
+## 55m ~ 55o 是数字的写法跟着语言走(只是拍这三张: 把简体中文的 numbers 临时换成千分位 . 小数点 ,; 拍完恢复真正的语言列表):
+## 人物窗口的经验行和屏幕底下的经验条(55m)、技能提示框里的秒数(55n)、商店窗口的金币(55o)。
 ## 屏幕最底下那条经验条在每一张图里都有(选人界面的除外: 那里还没有游戏)。
 ## 1~47 用英文拍(上面的说明是按英文写的): 开头把语言定成英文, 不跟着上次玩的时候选的语言变; 最后几张再换成中文。
 ## 11b / 11c / 11d / 11e / 11f / 12b / 15b / 15c / 15d / 17b / 17c / 17d / 17e / 17f / 17g / 17h / 17i / 17j / 17k / 17l / 17m / 17n / 24b / 24c / 24d / 24e / 24f / 24g / 24h / 24i / 24j / 30b / 30c / 36b / 36c / 36d / 36e / 36f / 36g / 36h / 36i
 ## / 11g / 11h / 11i / 15e / 17o / 17p / 17q / 17r / 17s / 17t / 37b / 37c / 38b / 40b / 40c / 40d / 40e / 40f / 40g / 40h / 40i / 40j / 40k / 40l / 40m / 40n / 40o / 40p / 40q / 41b / 44b / 44c / 51b / 51c / 51d / 52b / 53b / 53c / 53d / 53e
 ## / 11j / 11k / 11l / 54b / 54c / 54d / 54e / 2b / 30d / 30e / 30f / 30g / 30h / 30i
-## / 35b / 41c / 41d / 42b / 16b / 24k / 55b / 55c / 55d / 55e / 55f / 55g / 55h / 55i / 55j / 55k
+## / 35b / 41c / 41d / 42b / 16b / 24k / 55b / 55c / 55d / 55e / 55f / 55g / 55h / 55i / 55j / 55k / 55l / 55m / 55n / 55o
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -2781,4 +2784,67 @@ func _capture_zh() -> void:
 	select.queue_free()
 	await get_tree().process_frame
 	SaveDB.erase()
+	I18n.set_locale("en")
+
+	# 55l. 选人界面: 20 级、1234 点经验(升到 21 级要 1915), 只通关过一个地牢——经验的数带千分位, 通关数是单数(1 dungeon cleared)
+	var played := _capture_save()
+	played["player"]["level"] = 20
+	played["player"]["exp"] = 1234
+	played["cleared"] = {"forest_trail": 1}
+	SaveDB.write(played)
+	select = load("res://scenes/title.tscn").instantiate()
+	select.launches = false
+	get_tree().root.add_child(select)
+	Input.warp_mouse(_to_window(Vector2(30.0, 700.0)))
+	await _step(4)
+	await _shot("55l_one_dungeon_cleared")
+	select.queue_free()
+	await get_tree().process_frame
+	SaveDB.erase()
+
+	# 55m ~ 55o. 数字的写法跟着语言走: 把简体中文的 numbers 临时换成千分位 . 小数点 , (只是拍这三张, 拍完恢复真正的语言列表)。
+	# 55m: 20 级 1234 点经验的人物窗口(经验行)和屏幕底下的经验条; 55n: 鼠标停在灼热之地上(间隔 0,5 秒、
+	# 持续时间和减益的"现在 (下一级)"); 55o: 商店窗口右上角的金币(鼠标别停在货单上, 提示框会盖住它)
+	I18n._reset()
+	I18n._parse([{"id": "en", "name": "English"}, {"id": "zh_CN", "name": "简体中文", "numbers": {"group": ".", "decimal": ","}}])
+	I18n._loaded = true
+	I18n.set_locale("zh_CN")
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.level = 20
+	player.exp = 1234
+	player.inventory.add_gold(1234567)
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_character")
+	await _step(6)
+	await _mouse_move(Vector2(800.0, 150.0))
+	await _shot("55m_numbers_zh_character")
+	await _press("toggle_character")
+	await _press("toggle_skills")
+	await _step(6)
+	skills_ui = main.get_node("SkillUI")
+	await _mouse_move(skills_ui.tree_slot("searing_ground").get_global_rect().get_center())
+	await _shot("55n_numbers_zh_skill_tooltip")
+	await _press("toggle_skills")
+	await _step(6)
+	town = game.place as PlaceMap
+	south = town.place_at(Vector2i(0, 1))
+	town.jump_to(south.cell)
+	await _step(130)
+	merchant = _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(-70.0, 40.0)
+	player.facing = 1
+	await _step(6)
+	await _press("pick_up")
+	await _step(4)
+	await _mouse_move(Vector2(900.0, 150.0))
+	await _step(2)
+	await _shot("55o_numbers_zh_shop")
+	await _drop(main)
+	# 恢复真正的语言列表, 不把喂进去的那一份留给后面
+	I18n._reset()
+	I18n.ensure_loaded()
 	I18n.set_locale("en")

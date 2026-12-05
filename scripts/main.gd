@@ -186,7 +186,7 @@ func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
 
 ## 捡起了地上的金币(走过去自动捡的): 在金币堆的位置报一声捡了多少。"+N G"和伤害数字一样不用翻译
 func _on_gold_picked(amount: int, at: Vector2) -> void:
-	FloatingText.spawn(fx_layer, at + Vector2(0, -34), "+%s G" % UiKit.grouped(amount), ShopDB.gold_color(), 16)
+	FloatingText.spawn(fx_layer, at + Vector2(0, -34), "+%s G" % I18n.num(amount), ShopDB.gold_color(), 16)
 
 ## 用指令放的技能回了一点 MP(和 DNF 一样搓出来的有奖励): 在头上报一下回了多少, 法力条的蓝色(和 "+N HP" 一个位置)
 func _on_mp_refunded(amount: int) -> void:
