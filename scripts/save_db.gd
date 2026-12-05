@@ -17,6 +17,9 @@ extends RefCounted
 ##                             "quick": [null | {"id", "count"}],
 ##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?}]},
 ##                             "expanded": 物品栏每一页开着几行}},                  # 版本 2 加的
+##               "quests": {"active": {任务 id: {"since": [每个目标接的时候它看的计数是多少], "tracked": 追踪没}},
+##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
+##                          "counters": {计数的键(QuestGoal.key): 一共多少次}, "achieved": [达成了的成就的 id]}},   # 版本 4 加的(见 QuestLog)
 ##    "cleared": {地牢 id: 连续通关到第几档}}
 ##
 ## 规则:
@@ -25,14 +28,16 @@ extends RefCounted
 ##     整份坏了(不是 JSON / 版本不认识)当作没有存档; 个别字段坏了只丢那一点、其余照常读
 ##     (不认识的道具 / 技能 / 地牢 / 商店丢掉, 越界的数夹回来)。发现的问题记进 errors 并 push_warning
 ##   - JSON 的数字读进来都是 float: 校验时都转回整数, 所以 apply_save 拿到的数都是 int(装备的耐久除外, 它本来就是小数)
-##   - 版本 1 的存档(没有装备的强化等级 / 耐久, 物品栏也没扩充过)照读: 这些字段缺的就是默认值, 见 _upgrade
+##   - 版本 1 的存档(没有装备的强化等级 / 耐久, 物品栏也没扩充过)照读: 这些字段缺的就是默认值, 见 _upgrade;
+##     版本 3 的存档(没有任务日志)也一样: 没接着任务、什么都没完成过、计数都是 0
 ##   - 语言这些设置不在这里(I18n 的 settings.cfg)
 ##   - dir / slot 是存档在哪: 测试和截图脚本换成它们自己的, 不动玩家真正的存档
 
 ## 文件的格式版本。改了结构就在这里加一, 再给 _upgrade 写"老版本怎么升"
 ##   1 -> 2  装备多了自己的数据(强化等级 / 耐久)、物品栏多了开了几行: 1 版没写这些, 缺的就是默认值
 ##   2 -> 3  技能多了"重置过几次": 2 版没写, 缺的就是 0(下一次重置还是第一次的价)
-const VERSION := 3
+##   3 -> 4  人物多了任务日志(接着的任务 / 完成过几次 / 终身的计数 / 成就): 3 版没写, 缺的都是空的
+const VERSION := 4
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -151,6 +156,7 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		"skills": {"sp": _whole(skills.get("sp"), "SP", spent, CAP, spent), "ranks": ranks, "hotbar": _hotbar(skills.get("hotbar")),
 			"resets": _whole(skills["resets"], "重置过几次技能", 0, CAP, 0) if skills.has("resets") else 0},
 		"inventory": _inventory(_block(player, "inventory", "人物的物品栏")),
+		"quests": _quests(_block(player, "quests", "人物的任务日志")),
 	}
 	var cleared_src: Dictionary = _block(data, "cleared", "通关记录")
 	var cleared := {}
@@ -165,8 +171,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	out["cleared"] = cleared
 	return out
 
-## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)什么都不用补:
-## 那几样不是默认值才写, 缺的就是默认值(没强化、满耐久、行数是配置里的初始值、没重置过)
+## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)、
+## 3 版(没有任务日志)什么都不用补: 那几样不是默认值才写, 缺的就是默认值(没强化、满耐久、行数是配置里的初始值、没重置过、没接任务)
 static func _upgrade(data: Dictionary, _from: int) -> void:
 	data["version"] = VERSION
 
@@ -197,6 +203,91 @@ static func _hotbar(v) -> PackedStringArray:
 	if src.size() > SkillBook.SLOT_COUNT:
 		_fail("技能栏有 %d 格, 多出来的丢掉" % src.size())
 	return out
+
+## 任务日志的那一段(QuestLog.to_save 的格式): 接着的任务(每个目标接的时候它看的计数是多少 / 追踪没)、完成过几次、
+## 每日任务最近一次完成的重置日、终身的计数、达成了的成就。不认识的任务 / 成就丢掉; 计数的键不认识(前缀不是那几种,
+## 或者指的怪 / 道具 / 地牢 / 可破坏物 / NPC / 任务的种类不存在)丢掉; 次数负数夹回 0; 一样都记出来
+static func _quests(src: Dictionary) -> Dictionary:
+	var active := {}
+	var active_src: Dictionary = _block(src, "active", "任务日志")
+	for id in active_src:
+		var q := QuestDB.quest(str(id))
+		var e = active_src[id]
+		if q == null:
+			_fail("任务日志里接着的任务 '%s' 不认识了, 丢掉" % str(id))
+		elif not (e is Dictionary):
+			_fail("任务日志里接着的任务 '%s' 不是 {\"since\", \"tracked\"} 的对象, 丢掉" % str(id))
+		else:
+			var raw: Array = _list(e.get("since", []), "任务 %s 接的时候的计数" % q.id)
+			var since := PackedInt64Array()
+			for i in q.goals.size():
+				since.append(_whole(raw[i], "任务 %s 第 %d 个目标接的时候的计数" % [q.id, i + 1], 0, CAP, 0) if i < raw.size() else 0)
+			if raw.size() > q.goals.size():
+				_fail("任务 %s 接的时候的计数有 %d 个, 这个任务只有 %d 个目标, 多出来的丢掉" % [q.id, raw.size(), q.goals.size()])
+			var tracked = e.get("tracked", false)
+			if not (tracked is bool):
+				_fail("任务日志里任务 '%s' 追踪没不是一个 true / false('%s'), 按没追踪算" % [str(id), str(tracked)])
+				tracked = false
+			active[q.id] = {"since": since, "tracked": tracked}
+	var done := {}
+	var done_src: Dictionary = _block(src, "done", "任务日志")
+	for id in done_src:
+		var q := QuestDB.quest(str(id))
+		if q == null:
+			_fail("任务日志里完成过的任务 '%s' 不认识了, 丢掉" % str(id))
+		else:
+			var times := _whole(done_src[id], "任务 %s 完成过几次" % q.id, 0, CAP, 0)
+			if times > 0:
+				done[q.id] = times
+	var day := {}
+	var day_src: Dictionary = _block(src, "day", "任务日志")
+	for id in day_src:
+		var q := QuestDB.quest(str(id))
+		if q == null:
+			_fail("任务日志里记着日子的任务 '%s' 不认识了, 丢掉" % str(id))
+		else:
+			day[q.id] = _whole(day_src[id], "任务 %s 最近一次完成的日子" % q.id, 0, CAP, 0)
+	var counters := {}
+	var count_src: Dictionary = _block(src, "counters", "任务日志")
+	for key in count_src:
+		if _counter_known(str(key)):
+			counters[str(key)] = _whole(count_src[key], "计数 %s" % str(key), 0, CAP, 0)
+		else:
+			_fail("任务日志里的计数 '%s' 不认识了, 丢掉" % str(key))
+	var achieved := []
+	for id in _list(src.get("achieved", []), "达成了的成就"):
+		var a := AchievementDB.achievement(str(id))
+		if a == null:
+			_fail("任务日志里的成就 '%s' 不认识了, 丢掉" % str(id))
+		elif not achieved.has(a.id):
+			achieved.append(a.id)
+	return {"active": active, "done": done, "day": day, "counters": counters, "achieved": achieved}
+
+## 终身的计数的键认不认识(见 QuestGoal.key): 前缀是那几种, 带着的话冒号后面那个 id 要在表里
+static func _counter_known(key: String) -> bool:
+	var i := key.find(":")
+	if i < 0:
+		return false
+	var prefix := key.substr(0, i)
+	var id := key.substr(i + 1)
+	if prefix == "kill_rank":
+		return QuestGoal.RANKS.has(id)
+	if id == "":
+		return ["kill", "clear", "break", "loot", "quest"].has(prefix)
+	match prefix:
+		"kill":
+			return MonsterDB.has(id)
+		"clear":
+			return WorldDB.dungeon(id) != null
+		"break":
+			return BreakableDB.has(id)
+		"talk":
+			return TownDB.has_npc(id)
+		"item":
+			return ItemDB.has(id)
+		"quest":
+			return QuestDef.kind_of(id) >= 0
+	return false
 
 ## 物品栏的那一段: 金币、每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
 ## 锁着的行上放了东西的挪到开着的空格里, 放不下的丢掉(见 _unlock)

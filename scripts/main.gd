@@ -5,12 +5,14 @@ extends Node2D
 ## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里,
 ## 通关的结算画面在 ClearUI 节点里(这一趟的记录 RunLog 归 Game),
 ## 商店窗口在 ShopUI 节点里(商店的配置在 ShopDB, 钱和买卖在人物的 Inventory 里, 开 / 关商店由 Game 说了算);
+## 任务手册 / 和 NPC 说话的面板在 QuestUI 节点里(任务在 QuestDB / 人物的 QuestLog 里; 说话的面板由 Game 说了算);
 ## 系统菜单和设置窗口在 SystemUI 节点里(开 / 关由 Game 说了算: Esc 没有别的窗口要的时候, 见 Game.open_system_menu);
 ## 地牢里的可破坏物(Breakable)碎了, 这里在它站的地方放一滩碎片(DebrisFx)。
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
 ## SystemUI 排在 WorldMapUI 后面(整个场景的最后): 开着的时候它在输入链的最前面, 别的窗口和 Game 都收不到按键。
 ## ShopUI 排在 ItemUI 后面: Esc 先关商店, 再轮到物品栏窗口。
+## QuestUI 排在 CharacterUI 前面: Esc 先关人物窗口, 再轮到它(任务手册 / 和 NPC 说话的面板), 最后才轮到结算画面。
 ## ClearUI 排在 HUD 的前面: Esc 最后才轮到它(别的窗口开着时先关那些)。
 ## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
 ## FX 层的 z_index(main.tscn)比怪物头顶的信息(MonsterTag)高: 伤害数字和特效画在名字 / 血条的上面。
@@ -20,6 +22,7 @@ extends Node2D
 @onready var overlay: Node2D = $DebugOverlay
 @onready var clear_ui: ClearUI = $ClearUI
 @onready var shop_ui: ShopUI = $ShopUI
+@onready var quest_ui: QuestUI = $QuestUI
 @onready var hud: CanvasLayer = $HUD
 @onready var items: CanvasLayer = $ItemUI
 @onready var skills_ui: CanvasLayer = $SkillUI
@@ -76,6 +79,16 @@ func _ready() -> void:
 	shop_ui.items = items
 	game.shop_requested.connect(shop_ui.open)
 	game.shop_closed.connect(shop_ui.closed_by_game)
+	# 任务窗口: 人物在有任务的 NPC 旁边按了 X, Game 说开它就开(和 NPC 说话的面板); Game 关了它收起来。
+	# 任务手册是能拖的窗口, 说话的面板在屏幕正中: 手里拿着物品点到它们上面不算扔
+	quest_ui.game = game
+	game.npc_talk_requested.connect(quest_ui.open_talk)
+	game.dialog_closed.connect(quest_ui.closed_by_game)
+	# 接了 / 交了任务、达成了成就、称号换了档: 头顶报一声, 换档用横幅
+	game.player.quests.quest_accepted.connect(_on_quest_accepted)
+	game.player.quests.quest_completed.connect(_on_quest_completed)
+	game.player.quests.achievement_unlocked.connect(_on_achievement_unlocked)
+	game.player.quests.stage_changed.connect(_on_stage_changed)
 	# 系统菜单: Game 说开(Esc 没有别的窗口要的时候)它就开; 打开的时候把物品栏 / 技能界面的提示框收起来(它们开着的话会留在压暗层的上面)
 	system_ui.game = game
 	game.system_menu_requested.connect(system_ui.open)
@@ -84,7 +97,7 @@ func _ready() -> void:
 	# 增益图标摆在快捷栏的上面; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口 / 结算画面 / 商店窗口上不算扔,
 	# 拖到开着的商店窗口上松开 = 卖给商店
 	skills_ui.place_buffs_above(items.quick_bar())
-	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels()
+	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels() + quest_ui.panels()
 	items.sell_target = shop_ui.sell_held
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
@@ -219,33 +232,41 @@ func _on_skill_cast(def: SkillDef, _rank: int, healed: int) -> void:
 func _on_skill_failed(_def: SkillDef, reason: String) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), reason, UiKit.BAD, 18)
 
-## 得到了 SP(升级): 头上报一下
+## 得到了 SP(升级, 或者读了加 SP 的书): 头上报一下, 排进头顶报信的那一排里(见 _relayout); 同一帧里得了好几次并成一句
 func _on_sp_gained(amount: int) -> void:
-	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), "SP +%d" % amount, UiKit.KEY, 20)
+	_sp_total += amount
+	if _sp == null:
+		_sp = FloatingText.spawn(fx_layer, game.player.global_position, "SP +%d" % amount, UiKit.KEY, 20)
+	else:
+		_sp.text = "SP +%d" % _sp_total
+	_relayout()
 
-## 通关了一个地牢、下一档难度解锁了(和 DNF 一样): 头顶用那一档的颜色报一下。
-## 和升级的飘字一样高: 两者都是清空 Boss 房那一刻的事, 不叠在一起
+## 通关了一个地牢、下一档难度解锁了(和 DNF 一样): 头顶用那一档的颜色报一下(和升级的飘字是同一排, 见 _relayout)
 func _on_difficulty_unlocked(_dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef) -> void:
-	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -142), I18n.f("%s difficulty unlocked", [I18n.t(difficulty.display_name)]), difficulty.color, 20)
+	_band_spawn(I18n.f("%s difficulty unlocked", [I18n.t(difficulty.display_name)]), difficulty.color, 20, true)
 
 ## 一个区域 / 地牢开了(人物升级 / 通关之后原本锁着的开了, 见 Game._announce_unlocks): 头顶一行一行往上叠着写,
 ## 区域用它在大地图上的颜色。比升级 / 新难度的飘字(-142)还高一截: 清空 Boss 房那一刻这几句常常一起来, 不叠在一起
 func _on_unlocks_announced(areas: Array[GameData.AreaDef], dungeons: Array[GameData.DungeonDef]) -> void:
-	var head := game.player.global_position + Vector2(0, -170)
 	for a in areas:
-		FloatingText.spawn(fx_layer, head, I18n.f("%s unlocked", [I18n.t(a.display_name)]), a.color.lightened(0.5), 20)
-		head.y -= 26.0
+		_band_spawn(I18n.f("%s unlocked", [I18n.t(a.display_name)]), a.color.lightened(0.5), 20, false)
 	for d in dungeons:
-		FloatingText.spawn(fx_layer, head, I18n.f("%s unlocked", [I18n.t(d.display_name)]), UiKit.KEY, 20)
-		head.y -= 26.0
+		_band_spawn(I18n.f("%s unlocked", [I18n.t(d.display_name)]), UiKit.KEY, 20, false)
 
 ## 升级了(HP / MP 回满、SP 进技能书都在 Player 里): 脚下一圈金色光环, 头顶报一下(比 "SP +N" 高一截, 不叠在一起)。
-## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻
+## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻。
+## 同一帧里又升了一次(交任务的经验是分几次给的): 并进已经飘出来的那一句
 func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 	var player := game.player
 	RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
-	var text := I18n.f("LEVEL UP!  Lv.%d", [to]) if gained == 1 else I18n.f("LEVEL UP!  x%d  ·  Lv.%d", [gained, to])
-	FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -142), text, UiKit.KEY, 24)
+	_level_gained += gained
+	if _level == null:
+		_level = _band_spawn(_level_text(to), UiKit.KEY, 24, true)
+	else:
+		_level.text = _level_text(to)
+
+func _level_text(to: int) -> String:
+	return I18n.f("LEVEL UP!  Lv.%d", [to]) if _level_gained == 1 else I18n.f("LEVEL UP!  x%d  ·  Lv.%d", [_level_gained, to])
 
 ## 穿不上一件装备(等级不够): 头上报原因
 func _on_item_blocked(_def: ItemDef, reason: String) -> void:
@@ -255,3 +276,112 @@ func _on_item_blocked(_def: ItemDef, reason: String) -> void:
 func _on_gear_worn_out(stack: ItemStack) -> void:
 	var name := stack.prefix() + I18n.t(stack.def.display_name)
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.f("%s worn out", [name]), UiKit.BAD, 18)
+
+## 头顶报信的飘字: 一帧里飘了哪几句(帧末清空)。一帧里飘了几句就排几行、一句压不着一句: 每多一句整排重摆(_relayout)
+##   - 任务 / 成就的提示(_quest_notices 句): 前两句在最低处——和喝药回血的一个高度(-110)、再上一行(-136); 第三句起排到最上面(_quest_notice)
+##   - 得了 SP 的那一句(_sp)、升级 / 新难度(_level / _band_low): 清空 Boss 房那一刻先看见的是升级, 所以没有任务提示的时候照旧是
+##     SP 在 -110、升级 / 新难度在 -142; 上面有任务提示就让过去(见 _band_drop), 一帧里飘了几句就叠几行
+##   - 区域 / 地牢开了的报信(_band): 接在升级的上面, 一行一句
+## 交了任务 / 达成了成就会发奖: 同一帧里升级、开区域是常事, 所以排布只认这一帧里已经飘出来的句子
+var _quest_notices := 0
+var _sp: FloatingText = null
+var _sp_total := 0
+var _level: FloatingText = null
+var _level_gained := 0
+var _band_low: Array[FloatingText] = []
+var _band: Array[FloatingText] = []
+
+## 一行飘字的高度; SP 那一句和升级那一句隔开的距离(-110 / -142); 升级和解锁的报信隔开的距离(-142 / -170);
+## 这一排一句都没飘的时候按"一句升级 + 三行解锁"给任务的第三句起留地方(28 + 26 x 2)
+const LINE := 26.0
+const SP_TO_LEVEL := 32.0
+const LEVEL_TO_UNLOCK := 28.0
+const RESERVED := 80.0
+
+func _process(_delta: float) -> void:
+	_quest_notices = 0
+	_sp = null
+	_sp_total = 0
+	_level = null
+	_level_gained = 0
+	_band_low.clear()
+	_band.clear()
+
+## 升级 / 新难度那一句(排)从 -142 起要让出几行: 让过任务提示的后一句(第一句和 -142 本来就错开), 它下面还有得了 SP 的那一句的话再多一行
+func _band_drop() -> int:
+	var low := mini(_quest_notices, 2)
+	return maxi(low - 1, 0) + (1 if _sp != null and low > 0 else 0)
+
+## 飘一句升级 / 新难度(low = true)或者区域 / 地牢开了的报信(low = false), 返回它
+func _band_spawn(text: String, color: Color, size: int, low: bool) -> FloatingText:
+	var f := FloatingText.spawn(fx_layer, game.player.global_position, text, color, size)
+	if low:
+		_band_low.append(f)
+	else:
+		_band.append(f)
+	_relayout()
+	return f
+
+## 整排重摆: SP 在最下面(升级的下一行), 升级 / 新难度从 -142(让出几行再往上)起一句一行, 解锁的报信接在后面(和升级隔 28);
+## 这一帧只有解锁的报信、没有升级 / 新难度的(交任务开出的区域): 解锁的头一行自己排在升级的位置上(交任务的提示在 -110 / -136, 它隔一行)
+func _relayout() -> void:
+	var feet := game.player.global_position
+	var y := -142.0 - LINE * float(_band_drop())
+	if _sp != null:
+		_sp.position = feet + Vector2(0.0, y + SP_TO_LEVEL)
+	for f in _band_low:
+		f.position = feet + Vector2(0.0, y)
+		y -= LINE
+	if _band_low.is_empty():
+		for f in _band:
+			f.position = feet + Vector2(0.0, y)
+			y -= LINE
+	else:
+		y += LINE - LEVEL_TO_UNLOCK
+		for f in _band:
+			f.position = feet + Vector2(0.0, y)
+			y -= LINE
+
+## 这一排最高的一行离脚底多高(负数)。一句都没飘的时候就是 -142(任务提示的第三句起另外留地方, 见 _quest_notice)
+func _band_top() -> float:
+	var top := -142.0 - LINE * float(_band_drop())
+	if not _band_low.is_empty():
+		top -= LINE * float(_band_low.size() - 1)
+	if not _band.is_empty():
+		top -= (LEVEL_TO_UNLOCK if not _band_low.is_empty() else 0.0) + LINE * float(_band.size() - 1)
+	return top
+
+## 任务 / 成就的提示(接了 / 交了任务、达成了成就): 同一帧里一句一句往上叠。前两句在最低处(-110 / -136), 升级 / 解锁那一排给它们让路;
+## 第三句起跳到那一排的上面——它一句都没飘的时候也让开它可能有的样子(一句升级 + 三行解锁, 原来就是从 -248 起; 那是 RESERVED)
+func _quest_notice(text: String, color: Color, size: int) -> void:
+	var index := _quest_notices
+	_quest_notices += 1
+	_relayout()
+	var y := -110.0 - LINE * float(index)
+	if index >= 2:
+		y = minf(_band_top() - LINE, -142.0 - LINE * float(_band_drop()) - RESERVED) - LINE * float(index - 2)
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, y), text, color, size)
+
+## 接了一个任务(在 NPC 那儿): 头顶报一声, 用任务种类的颜色
+func _on_quest_accepted(id: String) -> void:
+	var q := QuestDB.quest(id)
+	if q != null:
+		_quest_notice(I18n.f("Quest accepted  ·  %s", [I18n.t(q.display_name)]), UiKit.quest_color(q.kind), 18)
+
+## 交了一个任务: 头顶报一声, 得了什么(经验 / 金币 / 道具)再上一行。任务给的道具的名字已翻译, "+N EXP" / "+N G" 不用
+func _on_quest_completed(id: String, rewards: Dictionary) -> void:
+	var q := QuestDB.quest(id)
+	if q == null:
+		return
+	_quest_notice(I18n.f("Quest completed  ·  %s", [I18n.t(q.display_name)]), UiKit.GOOD, 20)
+	var lines := QuestDB.reward_lines(rewards, true)
+	if not lines.is_empty():
+		_quest_notice("   ".join(lines), ShopDB.gold_color(), 16)
+
+## 达成了一个成就: 头顶报一声(金色的); 称号换了档另用横幅, 见 _on_stage_changed
+func _on_achievement_unlocked(ach: AchievementDef) -> void:
+	_quest_notice(I18n.f("Achievement  ·  %s", [I18n.t(ach.display_name)]), UiKit.KEY, 20)
+
+## 成就的称号换了档(和 DNF 一样有提示): 横幅报 2.2 秒。正显示着的横幅(通关 / 清空房间)不顶掉, 排在它后面
+func _on_stage_changed(stage: int) -> void:
+	hud.queue_banner(I18n.f("ACHIEVEMENT   ·   %s", [I18n.t(AchievementDB.stages()[stage].name)]), UiKit.KEY, 2.2)

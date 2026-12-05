@@ -7,6 +7,7 @@ extends Control
 ## 街区里有什么用记号标在方块上, 横向位置和它在街区里的真实位置成比例:
 ##   - 通向区域的门(立在街区的后墙脚下): 方块的上沿, 一个朝上的箭头, 颜色 = 那个区域在世界地图上的颜色
 ##   - 开店的 NPC: 方块的下沿, 深色的圆 + 金色的 $
+##   - 有任务上的事的 NPC(头顶带着任务记号的, 见 Prop.quest_mark): 方块的正中那一行, 一个任务记号(能接的金色 ! / 能交的金色 ? / 接着还没够的灰 ?)
 ## 都读 entries(place): 它是"街区里有什么"的唯一出处, 面板下面写的那几行也读它。
 ## 鼠标停在哪个街区上, 那个方块描一圈白边。焦点(停着的那个街区, 没停 = 当前的街区)变了就发 focus_changed,
 ## 面板下面写它的名字和里面有什么。不接鼠标: 鼠标位置每帧轮询(和怪物头顶的信息一个做法)。
@@ -25,15 +26,17 @@ const LINK := Color("4c5570")
 ## 开放的街道 / 门洞(台阶)的连线多粗
 const LINK_OPEN := 5.0
 const LINK_DOOR := 2.5
-## 记号的中心离方块的边多远; 门的箭头是宽 MARK、高 MARK 的三角形, 商店的圆半径是 MARK 的一半
+## 记号的中心离方块的边多远; 门的箭头是宽 MARK、高 MARK 的三角形, 商店的圆半径是 MARK 的一半, 任务记号是 UiKit.draw_quest_mark 的 QUEST_MARK_K 倍
 const MARK_INSET := 7.0
 const MARK := 11.0
+const QUEST_MARK_K := 0.8
 const SHOP_DISC := Color("2a2013")
 const SHOP_COIN := Color("ffd96a")
 
 enum EntryKind {
 	GATE,   ## 通向区域的门
 	SHOP,   ## 开店的 NPC
+	QUEST,  ## 有任务上的事的 NPC(头顶带着任务记号)
 }
 
 ## 焦点换了(鼠标停到别的街区上 / 从街区上移开 / 换了街区 / 换了地图): 参数是新的焦点街区
@@ -125,9 +128,11 @@ func links() -> Array[Dictionary]:
 				result.append({"from": c, "to": DungeonLayout.step(c, dir), "dir": dir, "open": map.def.place_at(c).exit_in(dir).is_open()})
 	return result
 
-## 街区 place 里有什么, 先是门(按从左到右)、再是商店(按店员摆放的顺序):
-## [{"kind": GATE, "portal": 门, "area": 它通向的区域}, {"kind": SHOP, "npc": 店员, "shop": 它开的商店}]。
-## 只列有用途的: 通向世界地图里没有的区域的门不列(走进去也没反应), 没有功能的 NPC 不列
+## 街区 place 里有什么, 先是门(按从左到右)、再是商店(按店员摆放的顺序)、最后是有任务上的事的 NPC(按摆放的顺序):
+## [{"kind": GATE, "portal": 门, "area": 它通向的区域}, {"kind": SHOP, "npc": 店员, "shop": 它开的商店},
+##  {"kind": QUEST, "npc": 这个 NPC, "mark": 它头顶的任务记号(QuestLog.Mark)}]。
+## 只列有用途的: 通向世界地图里没有的区域的门不列(走进去也没反应), 没有功能的 NPC 不列。
+## 任务记号由 Game 在人物所在的街区里每帧刷(别的街区里的 NPC 等人物走过去的第一帧才有), 这里只照着画
 func entries(place: Place) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if place == null:
@@ -140,15 +145,20 @@ func entries(place: Place) -> Array[Dictionary]:
 		var shop := ShopDB.shop(npc.shop)
 		if shop != null:
 			result.append({"kind": EntryKind.SHOP, "npc": npc, "shop": shop})
+	for npc in place.npcs():
+		if npc.quest_mark != QuestLog.Mark.NONE:
+			result.append({"kind": EntryKind.QUEST, "npc": npc, "mark": npc.quest_mark})
 	return result
 
-## 街区里的某一样在面板下面写成的一行(已翻译): "Gate   Grand Woods" / "Shop   Forge"
+## 街区里的某一样在面板下面写成的一行(已翻译): "Gate   Grand Woods" / "Shop   Forge" / "Quest   Guard"
 static func entry_text(e: Dictionary) -> String:
 	if e["kind"] == EntryKind.GATE:
 		return I18n.f("Gate   %s", [I18n.t((e["area"] as GameData.AreaDef).display_name)])
+	if e["kind"] == EntryKind.QUEST:
+		return I18n.f("Quest   %s", [TownDB.npc_name((e["npc"] as Prop).npc)])
 	return I18n.f("Shop   %s", [I18n.t((e["shop"] as ShopDB.Shop).display_name)])
 
-## 某一样的记号画在方块的哪里(这个控件的坐标): 门在方块的上沿(后墙脚下), 商店在下沿;
+## 某一样的记号画在方块的哪里(这个控件的坐标): 门在方块的上沿(后墙脚下), 商店在下沿, 任务记号在正中那一行(上下两沿都留给门和商店);
 ## 横向位置 = 它在街区里的真实位置
 func marker_at(place: Place, e: Dictionary) -> Vector2:
 	var r := cell_rect(place.cell)
@@ -157,6 +167,8 @@ func marker_at(place: Place, e: Dictionary) -> Vector2:
 	var x := r.position.x + r.size.x * across
 	if e["kind"] == EntryKind.GATE:
 		return Vector2(x, r.position.y + MARK_INSET)
+	if e["kind"] == EntryKind.QUEST:
+		return Vector2(x, r.get_center().y)
 	return Vector2(x, r.end.y - MARK_INSET)
 
 func _draw() -> void:
@@ -185,7 +197,9 @@ func _draw() -> void:
 				draw_colored_polygon(pts, color)
 				pts.append(pts[0])
 				draw_polyline(pts, Color(0, 0, 0, 0.7), 1.0)
-			else:
+			elif e["kind"] == EntryKind.SHOP:
 				draw_circle(at, MARK * 0.5, SHOP_DISC)
 				draw_arc(at, MARK * 0.5, 0.0, TAU, 20, SHOP_COIN, 1.5)
 				draw_string(font, at + Vector2(-MARK * 0.5, 4.0), "$", HORIZONTAL_ALIGNMENT_CENTER, MARK, 11, SHOP_COIN)
+			else:
+				UiKit.draw_quest_mark(self, at, int(e["mark"]), QUEST_MARK_K)

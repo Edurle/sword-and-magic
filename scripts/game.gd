@@ -5,7 +5,8 @@ extends Node2D
 ##
 ##   城镇(PlaceMap): 安全区, 由几个街区组成。走到场地的边缘换到相邻的街区(PlaceMap 自己管);
 ##                   按 N, 或者走进后墙脚下通向某个区域的门, 打开世界地图(WorldMapUI)。
-##                   走到开店的 NPC 旁边按 X 打开商店(ShopUI): 商店不锁人物, 走出店员的范围自动关
+##                   走到开店的 NPC 旁边按 X 打开商店(ShopUI), 走到有任务的 NPC 旁边按 X 打开任务窗口(QuestUI):
+##                   两个都不锁人物, 走出那个 NPC 的范围自动关
 ##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)。
 ##                   城镇里随时能开(N / 走进某扇门); 地牢里要通关之后(结算画面上的"选择地下城", 或者按 N)
 ##   地牢(Dungeon):  规则见 dungeon.gd。通关时弹出结算画面(这一趟的经验 / 战利品 / 用时, 见 RunLog 和 ClearUI),
@@ -16,7 +17,12 @@ extends Node2D
 ##
 ## 区域 / 地牢的解锁(和 DNF 一样, 配置里的 unlock, 见 GameData.UnlockDef): 到了等级、通关了前面的地牢才开。
 ## 开没开由人物的等级和通关记录现算(所以不用存): 问 area_unlocked / dungeon_unlocked, 还差什么问 unlock_state;
-## 锁着的地牢 enter_dungeon 不进。人物升级 / 通关之后原本锁着的开了, 发 unlocks_announced(见 _announce_unlocks)
+## 锁着的地牢 enter_dungeon 不进。人物升级 / 通关 / 交了任务之后原本锁着的开了, 发 unlocks_announced(见 _announce_unlocks)
+##
+## 任务和成就(和 DNF 一样): 人物身上的任务日志 Player.quests(QuestLog)只管规则和状态, 这里把事件记进去(见 _bind_quests):
+## 怪死了 / 可破坏物碎了(BattleSpace)、通关了、捡了东西、和 NPC 说了话; 物品栏变了让它再看一遍(collect 的目标 / auto 的任务 / 成就)。
+## 和 NPC 说话: 它有任务上的事就发 npc_talk_requested(界面开任务窗口), 不然是店员就开商店。
+## NPC 头顶的任务记号、能不能说话每帧刷一遍(_update_npc_marks)。
 ##
 ## 存档(和 DNF 一样进度一直在, 关了游戏再开还接着上次玩; DNF 是记在服务器上): 开局有存档就读, 没有就新建人物并存一份;
 ## 之后人物的等级 / 经验 / 技能 / 物品栏 / 金币、通关记录任何一样改了, 这一帧的末尾写一次盘(见 _touch_save / save_game)。
@@ -51,6 +57,10 @@ signal dungeon_results(run: RunLog)
 signal shop_requested(id: String)
 ## 商店关了: 界面自己关的(Esc / 点了关闭), 或者是这里关的(走出店员的范围 / 换地点 / 开大地图)
 signal shop_closed
+## 人物在有任务的 NPC 旁边按了 X(或者测试 / 截图直接调 open_dialog): 要打开任务窗口了。界面(QuestUI)接上它
+signal npc_talk_requested(npc: Prop)
+## 任务窗口关了: 界面自己关的(Esc / 点了关闭 / 接完没别的了), 或者是这里关的(走出那个 NPC 的范围 / 换地点 / 开大地图)
+signal dialog_closed
 ## 要打开系统菜单了(Esc 没有别的窗口要): 界面(SystemUI)接上它打开
 signal system_menu_requested
 ## 选了返回角色选择(return_to_title) / 退出游戏(quit_game): 存盘之后发, leaves 为 true 时接着换场景 / 退出
@@ -62,7 +72,7 @@ signal quitting
 ## 全黑的时候停留多久, 给人看清要去的地方
 @export_range(0.0, 3.0, 0.01, "suffix:s") var fade_hold := 0.45
 
-## 开着商店的时候人物离店员多远(横向 / 纵深, 像素)还算在店里: 走出去了商店自动关。开店的范围是 Prop.TALK_RANGE
+## 开着商店 / 任务窗口的时候人物离那个 NPC 多远(横向 / 纵深, 像素)还算在说话: 走出去了窗口自动关。能说话的范围是 Prop.TALK_RANGE
 const SHOP_RANGE := Vector2(200.0, 160.0)
 
 @export var map_scene: PackedScene
@@ -84,6 +94,8 @@ var cleared: Dictionary = {}
 var run: RunLog = null
 ## 开着的商店(ShopDB 里的那一家); null = 没开商店。窗口本身在 ShopUI 里, 它接 shop_requested / shop_closed
 var shop: ShopDB.Shop = null
+## 任务窗口正开着和哪个 NPC 说话(有 npc 的 NPC 摆设); null = 没开。窗口本身在 QuestUI 里, 它接 npc_talk_requested / dialog_closed
+var dialog_npc: Prop = null
 var transitioning := false
 ## 世界地图窗口开着: 人物不能动。城镇里随时能开, 地牢里要通关之后; 都要没在切换地点 / 换街区 / 换房间(见 can_open_world_map)
 var world_map_open := false:
@@ -120,6 +132,7 @@ func _ready() -> void:
 	player.talk_requested.connect(_on_talk_requested)
 	_build_fade()
 	_load_progress()
+	_bind_quests()
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
 	var def := TownDB.start_town()
 	_swap(_make_map(def, def.layout.start_cell), _town_spawn)
@@ -138,12 +151,17 @@ func _physics_process(_delta: float) -> void:
 	# 系统菜单开着人物就一直锁着: 换地点 / 换房间的流程收尾时会把输入解开(比如开着菜单挨了一下、被击退进门洞), 这里每帧再锁上
 	if menu_open and not player.input_locked:
 		player.input_locked = true
+	# NPC 头顶的任务记号 / 能不能说话: 切换地点的时候也要刷(新地点的 NPC 一进来就该带着记号)
+	_update_npc_marks()
 	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
 	if transitioning or world_map_open or not (place is PlaceMap):
 		return
 	# 开着商店: 走出店员的范围就关(店员没了也算)
 	if shop != null and not _near_keeper():
 		close_shop()
+	# 开着任务窗口: 一样
+	if dialog_npc != null and not _near(dialog_npc):
+		close_dialog()
 	# 走进一扇门 -> 打开世界地图, 选中它通向的区域(场地边缘上的出口由 PlaceMap 自己处理)
 	for portal in (place as PlaceMap).current.portals:
 		if portal.player_entering(player):
@@ -214,6 +232,7 @@ func open_world_map(area_id := "") -> bool:
 	if not can_open_world_map():
 		return false
 	close_shop()
+	close_dialog()
 	world_map_open = true
 	world_map_requested.emit(area_id)
 	return true
@@ -255,13 +274,85 @@ func close_shop() -> void:
 
 ## 人物还在不在店员的范围里(SHOP_RANGE)。店员没了(换了街区 / 地点)也算不在
 func _near_keeper() -> bool:
-	return is_instance_valid(_shop_keeper) and _shop_keeper.is_inside_tree() \
-		and absf(_shop_keeper.global_position.x - player.global_position.x) <= SHOP_RANGE.x \
-		and absf(_shop_keeper.global_position.y - player.global_position.y) <= SHOP_RANGE.y
+	return _near(_shop_keeper)
 
-## 人物在店员旁边按了 X: 打开它的商店
+## 人物还在不在 npc 的范围里(SHOP_RANGE)。npc 没了(换了街区 / 地点)也算不在
+func _near(npc: Prop) -> bool:
+	return is_instance_valid(npc) and npc.is_inside_tree() \
+		and absf(npc.global_position.x - player.global_position.x) <= SHOP_RANGE.x \
+		and absf(npc.global_position.y - player.global_position.y) <= SHOP_RANGE.y
+
+## 人物在 NPC 旁边按了 X(或者测试 / 截图直接调): 找人说话的任务目标记一笔; 这个 NPC 有任务上的事就开任务窗口,
+## 不然它是店员就开商店。开不了(切换地点中 / 大地图开着 / 不在城里 / 人物没被玩家控制着)什么都不做
 func _on_talk_requested(npc: Prop) -> void:
-	open_shop(npc.shop, npc)
+	if not can_open_shop() or npc == null:
+		return
+	if npc.npc != "":
+		player.quests.note("talk:" + npc.npc, 1, player)
+	if npc.npc != "" and player.quests.has_business(npc.npc, player):
+		dialog_npc = npc
+		npc_talk_requested.emit(npc)
+	else:
+		open_shop(npc.shop, npc)
+
+## 测试 / 截图直接打开和 npc 的任务窗口(同人物按 X)
+func open_dialog(npc: Prop) -> void:
+	_on_talk_requested(npc)
+
+## 关掉任务窗口(界面自己关的, 或者这里关的: 走出那个 NPC 的范围 / 换地点 / 开大地图)。没开着就什么都不做
+func close_dialog() -> void:
+	if dialog_npc == null:
+		return
+	dialog_npc = null
+	dialog_closed.emit()
+
+# ---------------------------------------------------------------- 任务 / 成就
+## 把任务日志接上事件: 怪死了 / 可破坏物碎了(BattleSpace)、捡了东西、物品栏变了、任务日志里有改动(要存盘)、交了任务(解锁条件里有"完成某任务")。
+## 读在 _load_progress 之后: 读档本身不算改动, 读档带进来的东西不让它现在就交任务 / 达成成就(那一步也不报)
+func _bind_quests() -> void:
+	var battle := get_tree().get_first_node_in_group("battle_space") as BattleSpace
+	if battle != null:
+		battle.entity_died.connect(_on_entity_died)
+		battle.breakable_broken.connect(_on_quest_breakable_broken)
+	player.item_picked.connect(_on_item_picked)
+	player.inventory.changed.connect(_on_inventory_changed)
+	player.quests.changed.connect(_touch_save)
+	player.quests.quest_completed.connect(_on_quest_completed)
+	player.quests.check(player)
+
+## 一个实体死了: 怪物(不是召唤物)记三笔——任意怪、这一种、这一种身份。和经验的算法一样, 不管是谁打的都算人物的
+## (怪死的时候经验也是给人物的, 见 Monster._drop_rewards)
+func _on_entity_died(entity: Entity) -> void:
+	if entity is Monster and not (entity is Summon):
+		var m := entity as Monster
+		player.quests.note_all(["kill:", "kill:" + m.def.id, "kill_rank:" + QuestGoal.RANKS[m.rank]], 1, player)
+
+## 可破坏物碎了: 人物这一边打碎的(召唤物也算)记一笔。只有人物这一边的判定框打得碎它(BattleSpace._resolve 里拦的), 怪打碎的不算, 这里不用再查
+func _on_quest_breakable_broken(breakable: Breakable, _attacker: Entity) -> void:
+	player.quests.note_all(["break:", "break:" + breakable.def.id], 1, player)
+
+## 捡起来了一堆东西(地上捡的 / 买来放进来的不算, 见 Player.item_picked): 记一笔
+func _on_item_picked(def: ItemDef, taken: int, _left: int) -> void:
+	player.quests.note_all(["loot:", "item:" + def.id], taken, player)
+
+## 物品栏变了: collect 的目标够没够、auto 的任务交不交得成、成就, 让任务日志再看一遍
+func _on_inventory_changed() -> void:
+	player.quests.check(player)
+
+## 交了一个任务: 解锁条件里有"完成某任务"的区域 / 地牢可能开了
+func _on_quest_completed(_id: String, _rewards: Dictionary) -> void:
+	_announce_unlocks()
+
+## 城镇里每帧刷一遍这块场地里有 npc 的 NPC: 能不能和它说话(店员, 或者有任务上的事)、头顶的任务记号。
+## 别的街区里的 NPC 等人物走过去的第一帧再刷
+func _update_npc_marks() -> void:
+	var m := place as PlaceMap
+	if m == null or m.current == null:
+		return
+	for npc in m.current.npcs():
+		var mark: int = player.quests.npc_mark(npc.npc, player)
+		npc.talkable = npc.is_keeper() or mark != QuestLog.Mark.NONE
+		npc.quest_mark = mark
 
 # ---------------------------------------------------------------- 系统菜单
 ## 系统菜单现在能不能开: 人物锁着输入的时候开不了(切换地点 / 换街区 / 换房间、大地图和菜单自己开着的时候人物都锁着; 开着大地图的时候 Esc 也是大地图先收)
@@ -323,22 +414,31 @@ func dungeon_unlocked(d: GameData.DungeonDef) -> bool:
 	return unlock_state(d)["ok"]
 
 ## 地牢 d 还差什么才开(大地图上写原因用): {"ok": 现在开没开, "level": 人物还不到的等级(0 = 等级已经够了),
-## "missing": 还没通关的那些地牢(GameData.DungeonDef 的列表, 按条件里写的顺序; 空的 = 这一项够了)}。
-## 等级和要通关的地牢都是"它所属区域的条件 + 它自己的条件"合起来的: 等级取高的, 地牢并起来
+## "missing": 还没通关的那些地牢(GameData.DungeonDef 的列表, 按条件里写的顺序; 空的 = 这一项够了),
+## "quests": 还没完成的那些任务(QuestDef 的列表, 按条件里写的顺序; 空的 = 这一项够了)}。
+## 等级、要通关的地牢、要完成的任务都是"它所属区域的条件 + 它自己的条件"合起来的: 等级取高的, 其余并起来
 func unlock_state(d: GameData.DungeonDef) -> Dictionary:
 	var owner := WorldDB.area_of(d.id) if d != null else null
 	var need := GameData.UnlockDef.merge(owner.unlock if owner != null else null, d.unlock if d != null else null)
 	var level := need.level if need != null else 0
 	var missing: Array[GameData.DungeonDef] = []
+	var undone: Array[QuestDef] = []
 	if need != null:
 		for id in need.cleared:
 			if cleared_rank(id) <= 0:
 				var wants := WorldDB.dungeon(id)
 				if wants != null:
 					missing.append(wants)
-	return {"ok": d != null and player.level >= level and missing.is_empty(), "level": level if player.level < level else 0, "missing": missing}
+		for id in need.quests:
+			if not player.quests.is_done(id):
+				var quest := QuestDB.quest(id)
+				if quest != null:
+					undone.append(quest)
+	return {"ok": d != null and player.level >= level and missing.is_empty() and undone.is_empty(), "level": level if player.level < level else 0,
+		"missing": missing, "quests": undone}
 
-## 人物现在的等级和通关记录满不满足一份解锁条件(没写 = 满足): 到了等级, 并且要通关的地牢每一个都通关过(任意一档)
+## 人物现在的等级、通关记录和任务日志满不满足一份解锁条件(没写 = 满足): 到了等级, 要通关的地牢每一个都通关过(任意一档),
+## 要完成的任务每一个都完成过
 func _meets(u: GameData.UnlockDef) -> bool:
 	if u == null:
 		return true
@@ -347,10 +447,14 @@ func _meets(u: GameData.UnlockDef) -> bool:
 	for id in u.cleared:
 		if cleared_rank(id) <= 0:
 			return false
+	for id in u.quests:
+		if not player.quests.is_done(id):
+			return false
 	return true
 
-## 人物升级了: 原先因为等级不够锁着的可能开了
+## 人物升级了: 任务日志再看一遍(到了几级的目标 / 成就看它; 交任务得的经验升的级也走这里), 原先因为等级不够锁着的可能开了
 func _on_leveled_up(_to: int, _gained: int, _sp: int) -> void:
+	player.quests.check(player)
 	_announce_unlocks()
 
 ## 重算哪些区域 / 地牢现在开着, 换成新的快照。返回 [这一回新开的区域, 这一回新开的地牢](各按配置里的顺序):
@@ -413,6 +517,7 @@ func _go(build: Callable, spawn_at: Callable, title: String, sub: String) -> voi
 ## 换地点: 玩家先回到 Game 下面, 旧的地点整个换掉, 再把新的加进来。
 func _swap(new_place: Node, spawn_at: Callable) -> void:
 	close_shop()   # 店员跟着旧地点一起没了
+	close_dialog()   # 给任务的那个 NPC 也一样
 	# 玩家可能还在旧地点的某个场地的 World 里
 	if player.get_parent() != self:
 		player.reparent(self)
@@ -488,6 +593,9 @@ func _on_dungeon_cleared() -> void:
 		var next := WorldDB.difficulty(index + 1)
 		if next != null:
 			difficulty_unlocked.emit(d.def, next)
+	# 任务日志记一笔通关(真的打过的才算, 和结算画面同一个条件): "通关某地牢"的目标 / 成就看它
+	if d.room != null and d.room.had_monsters:
+		player.quests.note_all(["clear:", "clear:" + d.def.id], 1, player)
 	# 通关记录变了: 原先因为"要通关这个地牢"锁着的区域 / 地牢可能开了
 	_announce_unlocks()
 	# 通关回满(和 DNF 一样: 普通地下城通关之后 HP / MP 重置), 接着留下来捡东西的人是满状态的

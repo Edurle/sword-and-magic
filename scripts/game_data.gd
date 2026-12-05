@@ -70,10 +70,12 @@ class UnlockDef:
 	var level := 0
 	## 通关过哪些地牢(地牢的 id; 任意一档难度通关过就算), 顺序 = 配置里的顺序
 	var cleared: Array[String] = []
+	## 完成过哪些任务(任务表里的 id), 顺序 = 配置里的顺序
+	var quests: Array[String] = []
 
 	## 一个条件都没有(和没写一样)
 	func is_empty() -> bool:
-		return level <= 0 and cleared.is_empty()
+		return level <= 0 and cleared.is_empty() and quests.is_empty()
 
 	## 两份条件合起来(区域的和它里面一个地牢的): 等级取高的, 要通关的地牢并起来(先前一份的、后后一份的, 重复的只留一个)。
 	## a / b 都可以是 null; 合起来一个条件都没有时返回 null
@@ -86,6 +88,9 @@ class UnlockDef:
 			for id in u.cleared:
 				if not out.cleared.has(id):
 					out.cleared.append(id)
+			for id in u.quests:
+				if not out.quests.has(id):
+					out.quests.append(id)
 		return null if out.is_empty() else out
 
 ## 一个地牢: 推荐等级, 房间数和网格大小, 刷什么怪。布局由 DungeonLayout 按 room_count / grid_size 随机生成。

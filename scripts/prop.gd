@@ -12,6 +12,7 @@ extends Obstacle
 ##    "wall": Color(...), "roof": Color(...)}                   房子 / 摊位: at = 前沿底边的中点, 往后(y 减小)延伸 d
 ##   {"kind": "npc", "at": Vector2(150, 440), "label": "Blacksmith", "tint": Color(...)}
 ##   {"kind": "npc", "at": Vector2(150, 440), "label": "Merchant", "tint": Color(...), "shop": "general_store"}   店员
+##   {"kind": "npc", "at": Vector2(150, 440), "npc": "merchant", "label": "Merchant"}   写了 npc 的 NPC 能给任务(见 QuestDB / QuestLog)
 ##   {"kind": "lamp", "at": Vector2(440, 470), "glow": Color(...)}
 ##   {"kind": "pillar", "at": Vector2(170, 450), "h": 108}
 ## 每种摆设只读自己那几个键(见 make), 别的键写了也不起作用。
@@ -19,11 +20,11 @@ extends Obstacle
 enum Kind { HOUSE, STALL, TREE, DEAD_TREE, ROCK, PILLAR, BARREL, LAMP, NPC }
 
 ## 描述一个摆设的字典里可以写的键(make() 读的就是这些); 读配置时按它认键(TownDB._check_keys)
-const KEYS := ["kind", "at", "w", "d", "h", "wall", "roof", "tint", "glow", "label", "shop"]
+const KEYS := ["kind", "at", "w", "d", "h", "wall", "roof", "tint", "glow", "label", "shop", "npc"]
 ## kind 可以填的值, 和 Kind 一个顺序(kind_of 按它找; 不认识的名字当成树)
 const KIND_NAMES := ["house", "stall", "tree", "dead_tree", "rock", "pillar", "barrel", "lamp", "npc"]
 
-## 人物离店员多近(横向 / 纵深, 像素)就能和它说话(按 X 开商店)
+## 人物离 NPC 多近(横向 / 纵深, 像素)就能和它说话(按 X: 店员开商店, 有任务的开任务窗口)
 const TALK_RANGE := Vector2(100.0, 80.0)
 ## 名字上面那个 X 键帽的大小
 const BADGE := Rect2(-8.0, -114.0, 16.0, 16.0)
@@ -56,6 +57,18 @@ var glow := Color("ffe6a3")
 var label := ""
 ## 这个 NPC 开的商店(ShopDB 里的 id); 空 = 不是店员(和它说话没反应)。只有 NPC 有
 var shop := ""
+## 这个 NPC 的 id(towns.json 里的 npc): 任务表里 giver / turn_in 指它。空 = 没有名字的 NPC(任务指不到它)。只有 NPC 有
+var npc := ""
+## 头顶的任务记号(QuestLog.Mark): 0 没有 / 1 有能接的任务(!)/ 2 有能交的任务(?)/ 3 接着但还没够(灰的 ?)。
+## 由 Game 在城镇里每帧按人物的任务日志刷(见 Game._update_npc_marks)
+var quest_mark := 0:
+	set(value):
+		if quest_mark != value:
+			quest_mark = value
+			queue_redraw()
+## 人物在旁边按 X 有没有反应: 它是店员, 或者有任务上的事(能接 / 能交 / 接着没够)。由 Game 刷(同上);
+## Player.nearest_npc 只找得到它的
+var talkable := false
 ## 人物在旁边、能和它说话: 名字上面显示 X 键帽
 var highlighted := false:
 	set(value):
@@ -89,6 +102,7 @@ static func make(p: Dictionary) -> Prop:
 		Kind.NPC:
 			prop.tint = p.get("tint", prop.tint)
 			prop.shop = str(p.get("shop", ""))
+			prop.npc = str(p.get("npc", ""))
 	prop.label = p.get("label", "")
 	return prop
 
@@ -116,6 +130,7 @@ func _enter_tree() -> void:
 		super._enter_tree()
 
 func _ready() -> void:
+	talkable = is_keeper()   # 之后由 Game 在城镇里每帧按人物的任务日志刷(见 Game._update_npc_marks)
 	if blocking:
 		super._ready()
 
@@ -244,9 +259,12 @@ func _draw_npc() -> void:
 		var text := I18n.t(label)
 		draw_string_outline(font, Vector2(-70.0, -72.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(-70.0, -72.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))
-	# 人物在旁边: 名字上面一个 X 键帽(和它说话 = 打开它的商店)
-	if highlighted and is_keeper():
+	# 人物在旁边: 名字上面一个 X 键帽(和它说话 = 打开它的商店 / 任务窗口)
+	if highlighted and talkable:
 		UiKit.draw_key_badge(self, BADGE, SkillDB.action_key("pick_up"))
+	# 有任务上的事: 头顶一个记号(能接的金色的 ! / 能交的 ? / 接着还没够的灰的 ?)
+	if quest_mark != QuestLog.Mark.NONE:
+		UiKit.draw_quest_mark(self, Vector2(22.0, -84.0), quest_mark)
 
 ## 脚下的椭圆阴影, 让摆设看起来站在地上
 func _shadow(w: float) -> void:

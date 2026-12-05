@@ -2,6 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
+## 只拍最后一组(任务和成就)的时候加 -- --part=quests
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -24,7 +25,7 @@ extends Node
 ## 跑攻时判定区留在起手的地方(人冲到了它前头)、食人魔的普攻(清版 / 调试绘制: 它的包围盒不跟着狼牙棒变)、空中攻击(判定区停在放出来那一刻的高度, 人在往下落),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
 ## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
-## 24e ~ 24j 是商店(南街的商人旁边按 X 开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
+## 24e ~ 24j 是商店(南街的商人旁边按 X——新人物在这儿有任务能接, 先开出说话的面板, 点它的 Shop——开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
 ## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上, 24k 是鼠标停在货单最后一行上: 提示框翻到鼠标上面(往下放会压到窗口带的底边)),
 ## 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
 ## 30~32 是掉落(清场后地上的东西散开、走到旁边的高亮和 X 键帽、Boss 房里史诗 / 传说的光柱; 30b / 30c 是地上的金币堆和走过去捡起来时飘的 +N G;
@@ -34,7 +35,8 @@ extends Node
 ## 33~34 是把稀有装备拖出物品栏时的丢弃确认框、城镇里扔在地上的东西,
 ## 技能 / 人物属性 / 物品栏 / 商店 / 结算画面的窗口都能抓着标题拖(UiWindow): 松开时贴到最近的屏幕角、位置记进设置文件, 按在哪个窗口上哪个就提到最前;
 ## 左上角的说明面板和右上的两块面板(地牢的状态面板 / 城镇小地图)被开着的窗口压到哪一行, 那一行就先收起来(HUD._yield_to_windows; 一行都不剩的时候整块面板收起来);
-## 屏幕中央的横幅夹在左上角的面板和结算画面之间(308 ~ 364), 画在所有窗口的上面、提示框的下面; 11g ~ 11l 那几张缩小镜头拍整个房间的用 HUD.set_panels_hidden 把三块面板整个收起来
+## 屏幕中央的横幅夹在左上角的面板和结算画面之间(308 ~ 364), 画在所有窗口的上面、提示框的下面; 11g ~ 11l 那几张缩小镜头拍整个房间的用 HUD.set_panels_hidden 把三块面板整个收起来;
+## 59 之前的老镜头里成就像早就达成过一样(_attain_all): 那些镜头不是拍成就的, 成就的飘字 / 横幅只会挡着要拍的东西
 ## 35~36 是技能树窗口(城镇里刚开局 / 地牢里等级高、学了大半; 窗口里只露 4 行(320 x 240 的视口), 第 5 行要滚才看得到——35b 是滚到第 5 行, 右边是滚动条; 36b 是技能树里的强制技能和它的提示框, 36c 是提示框里的"击倒"一行, 36d 是提示框里的"速度"一行(波动斩跟施放速度),
 ## 36e ~ 36g 是放出去的东西的提示框: 持续区域(每一下的伤害 / 持续时间 / 间隔 / 减益)、召唤物(谁 / 多久 / 同时几只)、空中技能(多一行 Usable in the air)、带属性和异常状态的技能(36h / 36i: 多一行属性、异常状态的几率 / 持续几秒 / 每秒百分之几)), 37 是放攻击技能(技能栏的冷却、MP 条、特效),
 ## 37b 是用指令放技能(点一下方向键再按攻击键; 提示框里的"指令"一行在 35 / 53 里), 37c 是施放带霸体的技能(挨了一下照样放完),
@@ -79,6 +81,11 @@ extends Node
 ## / 35b / 41c / 41d / 42b / 16b / 24k / 55b / 55c / 55d / 55e / 55f / 55g / 55h / 55i / 55j / 55k / 55l / 55m / 55n / 55o
 ## / 8b / 8c / 8d / 8e / 56b / 56c / 57 / 57b / 57c / 57d / 57e / 57f / 57g / 57h / 57i / 57j / 57k
 ## / 58 / 58b / 58c / 58d / 58e / 58f / 58g / 58h / 58i / 58j
+## / 59 / 59b / 59c / 59d / 59e / 59f / 59g / 59h / 59i / 59j / 59k / 59l / 59m / 59n / 59o / 59p / 59q / 59r / 59s / 59t
+## 59 ~ 59t 是任务和成就: 南街的商人头顶的感叹号和身边的说话键(59)、说话面板(接任务 59b / 交任务 59h)、左上角的追踪栏(59c 城镇里 / 59g 地牢里)、
+## 任务手册的三页(进行中 59d / 可接 59e / 成就 59f, 达成了几个之后 59l)、交了任务之后头顶的飘字(59i)、达成成就的飘字(59j: 任务的两句 + 得的 SP + 升级, 一句一行)
+## 和换称号的横幅(59k)、放弃任务的确认框(59m)、过了等级的主线的"完成过去的任务"按钮(59n)、点了之后(59o)和那一串飘字(59t, 收起手册拍);
+## 大地图上因为任务锁着的区域(59p); 59q ~ 59s 是中文的(任务手册 + 追踪栏、和卫兵说话的面板、大地图上的锁因)。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -93,7 +100,218 @@ const DIR_ACTION := {
 const OUTSIDE := Vector2(400.0, 250.0)
 
 var _out := "/tmp/sam_shots"
+## 只拍哪一组(-- --part=...); "" = 从头拍到尾
+var _part := ""
 var _lethal: AttackDef = null
+
+## 59 ~ 59t. 任务和成就。只重拍这一组的时候在命令后面加 -- --part=quests(调新加的镜头不用等前面的都拍完)。每张说的是什么见文件开头
+func _capture_quests() -> void:
+	var main: Node2D
+	var game: Game
+	var player: Player
+	var d: Dungeon
+	main = await _spawn(true)
+	game = _game(main)
+	player = game.player
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	var c_quests: QuestLog = player.quests
+	var c_hud: CanvasLayer = main.get_node("HUD")
+	var c_quest_ui: QuestUI = main.get_node("QuestUI")
+	var c_neutral := Vector2(1000.0, 150.0)   # 鼠标停的地方: 哪个面板 / 窗口都不在
+	var c_town: PlaceMap = game.place as PlaceMap
+	var c_south: Place = c_town.place_at(Vector2i(0, 1))
+	c_town.jump_to(c_south.cell)
+	await _step(130)   # 等地名横幅淡掉
+	var c_merchant := _npc_of(c_south, "Merchant")
+	player.global_position = c_merchant.global_position + Vector2(-70.0, 50.0)
+	player.facing = 1
+	await _mouse_move(c_neutral)
+	await _step(6)
+	await _shot("59_town_quest_npc")
+	# 59b / 59c. 说话面板: 接任务; 走开之后面板收起, 追踪栏出来了
+	await _press("pick_up")
+	await _step(4)
+	await _shot("59b_talk_accept")
+	await _mouse_click(c_quest_ui.talk_action(0).get_global_rect().get_center())
+	await _step(4)
+	await _mouse_move(c_neutral)
+	player.global_position = c_merchant.global_position + Vector2(-320.0, 30.0)
+	await _step(90)   # 等"接了任务"的飘字淡掉, 好看清商人头顶灰色的问号
+	await _shot("59c_tracker_progress")
+	# 59d ~ 59f. 任务手册的三页
+	await _press("toggle_quests")
+	await _step(4)
+	await _shot("59d_journal_in_progress")
+	await _mouse_click(c_quest_ui.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	await _shot("59e_journal_available")
+	await _mouse_click(c_quest_ui.tab_button(3).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(c_quest_ui.row(3).get_global_rect().get_center())
+	await _mouse_move(c_neutral)
+	await _step(2)
+	await _shot("59f_journal_achievements")
+	await _press("toggle_quests")
+	# 59g. 地牢里的追踪栏: 接了每日的打碎任务(追踪上), 在普通房里清一遍怪(史莱姆讨伐的目标就够了), 再打碎两个
+	c_quests.accept(QuestDB.quest("smash_crates"), player.level)
+	c_quests.track("smash_crates", true)
+	# (固定种子的布局: 这个房间里有几只怪每次都一样, 59j 那张才对得上)
+	d = await _enter_dungeon(main, WorldDB.dungeon("forest_trail"), _layout(WorldDB.dungeon("forest_trail")))
+	d.jump_to(_monster_room(d))
+	await _step(4)
+	_pacify(main)
+	_kill_all(main)
+	await _step(30)
+	if c_quests.count("kill:slime") < 3:
+		c_quests.note_all(["kill:", "kill:slime"], 3 - c_quests.count("kill:slime"), player)   # 这个房间里史莱姆不够 3 只
+	c_quests.note_all(["break:", "break:barrel"], 2, player)
+	await _step(150)   # 等"清空房间"的横幅和经验 / 升级的飘字淡掉
+	c_hud.hide_banner()
+	player.global_position = d.room.center + Vector2(0.0, 30.0)
+	player.velocity = Vector2.ZERO
+	await _step(10)
+	await _shot("59g_dungeon_tracker")
+	# 59h / 59i. 回商人那儿交任务: 面板里是 Complete; 交了之后走开(面板收起), 头顶飘着"完成了任务"和奖励
+	# (回城 = 换了一个地点: 旧的街区连同里面的摆设都释放了, 商人要重新找)
+	await game.enter_town()
+	await _settle(main)
+	c_town = game.place as PlaceMap
+	c_south = c_town.place_at(Vector2i(0, 1))
+	c_town.jump_to(c_south.cell)
+	await _step(150)   # 等回城 / 换街区的地名横幅淡掉
+	c_hud.hide_banner()
+	c_merchant = _npc_of(c_south, "Merchant")
+	player.global_position = c_merchant.global_position + Vector2(-70.0, 50.0)
+	player.facing = 1
+	await _step(6)
+	await _press("pick_up")
+	await _step(4)
+	await _shot("59h_talk_complete")
+	await _mouse_click(c_quest_ui.talk_action(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(c_neutral)
+	player.global_position = c_merchant.global_position + Vector2(-320.0, 30.0)
+	await _step(8)   # 走出了说话的范围: 面板收起, 飘字没被它挡着
+	await _shot("59i_turned_in_floats")
+	await _step(80)   # 等飘字淡掉
+	# 回去把下一个任务接上(面板里留着的那一行)
+	player.global_position = c_merchant.global_position + Vector2(-70.0, 50.0)
+	await _step(6)
+	await _press("pick_up")
+	await _step(4)
+	if c_quest_ui.talk_open() and c_quest_ui.talk_row_count() > 0 and c_quest_ui.talk_action(0) != null:
+		await _mouse_click(c_quest_ui.talk_action(0).get_global_rect().get_center())
+		await _step(4)
+	await _mouse_move(c_neutral)
+	# 站到商人左上一点: 59j 那一串飘字有五句, 最高的一句在 -274, 站得靠左会被左上角的说明面板挡住
+	player.global_position = c_merchant.global_position + Vector2(-100.0, 30.0)
+	await _step(80)
+	# 59j / 59k. 成就: 补够一个还没达成的 -> 成就的飘字(打够 10 只怪; 地牢里那一房间已经打够了的话就是打碎 20 个东西的);
+	# 再打够 3 只 Boss -> 又一个, 成就点过了第一档 -> 换称号的横幅
+	if c_quests.count("kill:") < 10:
+		c_quests.note("kill:", 10 - c_quests.count("kill:"), player)
+	else:
+		c_quests.note("break:", 20 - c_quests.count("break:"), player)
+	await _step(14)
+	await _shot("59j_achievement_float")
+	await _step(100)
+	c_quests.note("kill_rank:boss", 3 - c_quests.count("kill_rank:boss"), player)
+	await _step(14)
+	await _shot("59k_stage_banner")
+	# 59l. 成就那一页: 达成了的是金的, 称号换了一档
+	await _step(170)   # 等横幅和飘字淡掉
+	c_hud.hide_banner()
+	await _press("toggle_quests")
+	await _step(4)
+	await _mouse_click(c_quest_ui.tab_button(3).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(c_quest_ui.row(3).get_global_rect().get_center())
+	await _mouse_move(c_neutral)
+	await _step(2)
+	await _shot("59l_journal_achievements_unlocked")
+	# 59m. 放弃任务的确认框(接着的"去回报"那个主线)
+	await _mouse_click(c_quest_ui.tab_button(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(c_quest_ui.row(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(c_quest_ui.abandon_button().get_global_rect().get_center())
+	await _step(4)
+	await _shot("59m_abandon_confirm")
+	await _mouse_click(c_quest_ui.confirm_yes().get_global_rect().get_center())
+	await _step(4)
+	# 59n / 59o. 过了等级的主线(地牢里升到了 3 级以上, 刚放弃的那个主线就算过了): 标题旁多出"完成过去的任务"的按钮; 点了它就完成掉
+	if player.level < 3:
+		player.gain_exp(CharacterDB.exp_to_next(player.level) - player.exp)
+		await _step(60)
+		c_hud.hide_banner()
+	await _mouse_move(c_neutral)
+	await _step(2)
+	await _shot("59n_past_quests_button")
+	await _mouse_click(c_quest_ui.past_button().get_global_rect().get_center())
+	await _step(14)
+	await _shot("59o_past_quests_done")
+	await _press("toggle_quests")
+	await _step(80)
+	# 59p. 大地图: 等级够了、要完成的任务没完成 -> 锁着, 下面写着差哪个任务(拍完把等级改回来)
+	var c_level := player.level
+	player.level = 10
+	game._rescan_unlocks()
+	game.open_world_map("sky_tower")
+	await _step(6)
+	await _mouse_move(c_neutral)
+	await _shot("59p_world_map_quest_lock")
+	await _press("toggle_world_map")
+	player.level = c_level
+	game._rescan_unlocks()
+	# 59q ~ 59s. 中文: 任务手册 + 追踪栏(接了废墟那个主线)、和卫兵说话的面板、大地图上的锁因
+	c_quests.accept(QuestDB.quest("ruins_sweep"), player.level)
+	await _press("switch_language")
+	await _step(200)   # 等"Language: ..." 的横幅淡没
+	c_hud.hide_banner()
+	await _press("toggle_quests")
+	await _step(6)
+	await _shot("59q_journal_tracker_zh")
+	await _press("toggle_quests")
+	var c_square: Place = c_town.place_at(Vector2i.ZERO)
+	c_town.jump_to(c_square.cell)
+	await _step(130)
+	c_hud.hide_banner()
+	var c_guard := _npc_of(c_square, "Guard")
+	player.global_position = c_guard.global_position + Vector2(-60.0, 15.0)   # 广场能走的纵深只到 590 左右: 再往下是南门
+	player.facing = 1
+	await _step(6)
+	await _press("pick_up")
+	await _step(4)
+	await _mouse_move(c_neutral)
+	await _shot("59r_talk_zh")
+	game.close_dialog()
+	player.level = 10
+	game._rescan_unlocks()
+	game.open_world_map("sky_tower")
+	await _step(6)
+	await _mouse_move(c_neutral)
+	await _shot("59s_world_map_quest_lock_zh")
+	await _press("toggle_world_map")
+	player.level = c_level
+	game._rescan_unlocks()
+	await _press("switch_language")
+	# 59t. 完成过去的任务之后头顶的一串飘字: 又升了两级, 后面两个主线都过了等级(手册里点一次都完成掉)。
+	# 手册收起来拍: 它开在屏幕正中, 飘字在它后面看不清; 人物站在右边空地上, 这一串也不被左上角的说明面板挡着
+	for i in 2:
+		player.gain_exp(CharacterDB.exp_to_next(player.level) - player.exp)
+	await _step(60 * 2)   # 等升级的飘字淡掉
+	c_hud.hide_banner()
+	player.global_position = c_guard.global_position + Vector2(60.0, 15.0)
+	player.velocity = Vector2.ZERO
+	await _press("toggle_quests")
+	await _step(4)
+	await _step(4)
+	await _mouse_click(c_quest_ui.past_button().get_global_rect().get_center())
+	await _press("toggle_quests")
+	await _mouse_move(c_neutral)
+	await _step(12)
+	await _shot("59t_past_quests_floats")
+	await _drop(main)
 
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
@@ -116,8 +334,22 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
+		elif arg.begins_with("--part="):
+			_part = arg.substr(7)   # 只拍最后一组(任务和成就): quests
 	DirAccess.make_dir_recursive_absolute(_out)
-	_run.call_deferred()
+	if _part == "":
+		_run.call_deferred()
+	else:
+		_run_part.call_deferred()
+
+## 只拍一组(-- --part=...): 拍完退出
+func _run_part() -> void:
+	match _part:
+		"quests":
+			await _capture_quests()
+		_:
+			push_error("不认识的 --part=%s(现在只有 quests)" % _part)
+	get_tree().quit(0)
 
 func _step(frames: int) -> void:
 	for i in frames:
@@ -140,14 +372,26 @@ func _shot(shot_name: String) -> void:
 
 # ---------------------------------------------------------------- 场景辅助
 ## 生成主场景: 开局在城镇, 等黑屏过渡结束。每次都是新人物: 先清掉上一个场景留下的存档
-## (它可能记着测试地牢的通关记录, 读的时候会被当成坏数据报出来)
-func _spawn() -> Node2D:
+## (它可能记着测试地牢的通关记录, 读的时候会被当成坏数据报出来)。
+## fresh = false(拍老镜头): 成就都算早就达成了(见 _attain_all); 拍任务和成就的那一组传 true, 从头开始
+func _spawn(fresh: bool = false) -> Node2D:
 	SaveDB.erase()
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(main)
 	await get_tree().process_frame
 	await _settle(main)
+	if not fresh:
+		_attain_all(main)
 	return main
+
+## 成就都算早就达成了(不发信号: 不飘字、称号不换、不出横幅)。老镜头里人物的等级 / 装备 / 击杀是脚本直接给的, 一换装备、一打中,
+## "达到 Lv.10"这类成就就会在拍的那一刻冒出来, 横幅正好盖在画面中央(8d 的解锁飘字被它挡住); 老镜头不是拍成就的, 成就在 59 那一组里看
+func _attain_all(main: Node2D) -> void:
+	var quests: QuestLog = _game(main).player.quests
+	for a in AchievementDB.achievements():
+		if not quests.achieved.has(a.id):
+			quests.achieved[a.id] = true
+			quests.points += a.points
 
 ## 等黑屏过渡结束, 再多走 2 帧
 func _settle(main: Node2D) -> void:
@@ -166,16 +410,19 @@ func _enter_dungeon(main: Node2D, def: GameData.DungeonDef, layout: DungeonLayou
 	var locked := not game.dungeon_unlocked(def)
 	var level := game.player.level
 	var cleared := game.cleared.duplicate()
+	var done: Dictionary = game.player.quests.done.duplicate()
 	if locked:
 		_unlock_all(main)
 	await game.enter_dungeon(def, layout)
 	if locked:
 		game.player.level = level
 		game.cleared = cleared
+		game.player.quests.done = done
+		game.player.quests.changed.emit()
 	await _settle(main)
 	return _dungeon(main)
 
-## 让配置里的地牢现在都能进: 人物满级、每个地牢都算通关过(拍镜头前临时用, 见 _enter_dungeon)
+## 让配置里的地牢现在都能进: 人物满级、每个地牢都算通关过、每个任务都算完成过(拍镜头前临时用, 见 _enter_dungeon)
 func _unlock_all(main: Node2D) -> void:
 	var game := _game(main)
 	game.player.level = CharacterDB.max_level()
@@ -183,6 +430,14 @@ func _unlock_all(main: Node2D) -> void:
 	for a in WorldDB.areas():
 		for d in a.dungeons:
 			game.cleared[d.id] = 1
+	# 区域 / 地牢的条件里要完成的任务(unlock.quests)也一样
+	_finish_all_quests(main)
+
+## 配置里的任务全都算完成过(拍"全都开了"的大地图用: 区域 / 地牢的条件里可以要完成的任务, 见 world.json 的 unlock.quests)
+func _finish_all_quests(main: Node2D) -> void:
+	for q in QuestDB.quests():
+		_game(main).player.quests.done[q.id] = 1
+	_game(main).player.quests.changed.emit()
 
 ## 按地牢的定义生成布局(固定种子): 房间数 / 网格 / 精英房和奇遇房的个数都读配置
 func _layout(def: GameData.DungeonDef) -> DungeonLayout:
@@ -241,6 +496,16 @@ func _spawn_monster(main: Node2D, id: String, local: Vector2) -> Monster:
 	m.ai_enabled = false
 	_dungeon(main).room.world.add_child(m)
 	return m
+
+## 在店员旁边按 X 开它的商店(拍商店的那几张用)。这个人物在这儿有任务上的事的话(新人物在商人那儿总是这样), 按下 X 先开出的是说话的面板:
+## 点面板里的 Shop 进商店(和玩家一样); 没有就直接是商店
+func _open_shop_by_talk(main: Node2D) -> void:
+	var quest_ui: QuestUI = main.get_node("QuestUI")
+	await _press("pick_up")
+	await _step(4)
+	if quest_ui.talk_open():
+		await _mouse_click(quest_ui.talk_shop_button().get_global_rect().get_center())
+		await _step(4)
 
 ## 按一下某个按键动作, 再走 2 帧
 func _press(action: String) -> void:
@@ -641,20 +906,21 @@ func _run() -> void:
 	await _step(4)
 	await _drop(main)
 
-	# 8d. 升级开出了东西: 从 Lv.9 升到 Lv.10 的那一下, 毒沼泽(Lv.5 才开)和天空之塔(Lv.10 才开)一起开了,
+	# 8d. 升级开出了东西: 从 Lv.9 升到 Lv.10 的那一下, 毒沼泽(Lv.5 才开)和天空之塔(Lv.10 才开, 还要交掉登塔通行证: 任务先都算交过了)一起开了,
 	#     头顶一行一行往上叠着报("Poison Marsh unlocked" / "Sky Tower unlocked" 在 "LEVEL UP!" 上面)
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
 	battle.debug_draw = false
 	await _step(170)   # 等地名横幅淡掉
+	_finish_all_quests(main)
 	game.player.level = 9
 	game.player.gain_exp(CharacterDB.exp_to_next(9))
 	await _step(8)
 	await _shot("8d_unlock_floating")
 	await _drop(main)
 
-	# 8e. 满级、通关过几个的大地图: 三个区域都开着(没有暗色和锁了); Ancient Ruins 通关到 King(金环), 鼠标停在 Witch's Laboratory 上(白环)
+	# 8e. 满级、通关过几个的任务也都完成过的大地图: 三个区域都开着(没有暗色和锁了); Ancient Ruins 通关到 King(金环), 鼠标停在 Witch's Laboratory 上(白环)
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -663,6 +929,7 @@ func _run() -> void:
 	await _step(170)
 	game.player.level = 30
 	game.cleared = {"forest_trail": 1, "tower_base": 2, "sealed_hall": 1, "tower_summit": 2, "sunken_crypt": 4, "witch_lab": 1, "ancient_ruins": 4}
+	_finish_all_quests(main)
 	await _press("toggle_world_map")
 	await _step(2)
 	await _mouse_click(world_map.marker_center(WorldDB.dungeon("ancient_ruins")))
@@ -1295,8 +1562,7 @@ func _run() -> void:
 	player.global_position = merchant.global_position + Vector2(-70.0, 40.0)
 	player.facing = 1
 	await _step(6)
-	await _press("pick_up")   # 在店员旁边按 X: 脚边没东西可捡 -> 开商店
-	await _step(4)
+	await _open_shop_by_talk(main)   # 在店员旁边按 X 开杂货铺
 	await _shot("24e_shop_buy")
 	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
 	await _step(2)
@@ -1358,8 +1624,7 @@ func _run() -> void:
 	player.global_position = smith.global_position + Vector2(60.0, 45.0)
 	player.facing = -1
 	await _step(6)
-	await _press("pick_up")
-	await _step(4)
+	await _open_shop_by_talk(main)
 	await _shot("24i_forge")
 	await _drop(main)
 
@@ -1895,7 +2160,7 @@ func _run() -> void:
 	await _drop(main)
 
 	# 46. 大地图(Lv.15 的人物): Tower Summit 通关到王者(标记和难度块都是金色), 选中的是它(金环); 鼠标停在 Sealed Hall 的标记上(白环)。
-	#     它自己要 Lv.15 并通关 Sealed Hall、区域要 Lv.10 才开: 等级正好够、前面的通关记录给上(再往下的 Black Marsh 还锁着)
+	#     它自己要 Lv.15 并通关 Sealed Hall、区域要 Lv.10 并完成过通塔的那个任务才开: 等级正好够、前面的通关记录和任务给上(再往下的 Black Marsh 还锁着)
 	main = await _spawn()
 	game = _game(main)
 	main.get_node("Battle").debug_draw = false
@@ -1903,6 +2168,7 @@ func _run() -> void:
 	await _step(170)   # 等地名横幅淡掉
 	game.player.level = 15
 	game.cleared = {"tower_base": 1, "sealed_hall": 1, "tower_summit": 3}
+	_finish_all_quests(main)
 	await _press("toggle_world_map")
 	await _step(2)
 	await _mouse_click(world_map.marker_center(WorldDB.dungeon("tower_summit")))
@@ -2804,8 +3070,7 @@ func _capture_zh() -> void:
 	player.global_position = merchant.global_position + Vector2(-70.0, 40.0)
 	player.facing = 1
 	await _step(6)
-	await _press("pick_up")
-	await _step(4)
+	await _open_shop_by_talk(main)
 	var shop_ui: ShopUI = main.get_node("ShopUI")
 	await _mouse_click(shop_ui.tab_button(1).get_global_rect().get_center())
 	await _step(2)
@@ -2921,8 +3186,7 @@ func _capture_zh() -> void:
 	player.global_position = merchant.global_position + Vector2(-70.0, 40.0)
 	player.facing = 1
 	await _step(6)
-	await _press("pick_up")
-	await _step(4)
+	await _open_shop_by_talk(main)
 	await _mouse_move(Vector2(900.0, 150.0))
 	await _step(2)
 	await _shot("55o_numbers_zh_shop")
@@ -3031,8 +3295,7 @@ func _capture_zh() -> void:
 		g_inv.wear("hit")
 	g_inv.stack_at(Inventory.Ref.equip("weapon")).durability = 0.0
 	g_inv.changed.emit()
-	await _press("pick_up")
-	await _step(4)
+	await _open_shop_by_talk(main)
 	shop_ui = main.get_node("ShopUI")
 	await _mouse_click(shop_ui.tab_button(3).get_global_rect().get_center())
 	await _step(2)
@@ -3203,3 +3466,4 @@ func _capture_zh() -> void:
 	await _press("switch_language")
 	await _step(2)
 	await _drop(main)
+	await _capture_quests()

@@ -43,6 +43,8 @@ signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
 signal breakable_hit(attacker: Entity, hitbox: Hitbox, breakable: Breakable)
 ## 可破坏物碎了(挨够了打几下碎): 界面在它站的地方放碎片(见 main.gd)。掉落和不挡路在 Breakable._break 里
 signal breakable_broken(breakable: Breakable, attacker: Entity)
+## 一个实体死了(人物的 / 怪物的都算; 每个实体自己的 died 从这里汇总出来, 任务日志听着记数)
+signal entity_died(entity: Entity)
 
 @export var debug_draw := true
 
@@ -79,6 +81,11 @@ func _process(delta: float) -> void:
 func register_entity(e: Entity) -> void:
 	if not entities.has(e):
 		entities.append(e)
+		if not e.died.is_connected(_on_entity_died):
+			e.died.connect(_on_entity_died)
+
+func _on_entity_died(entity: Entity) -> void:
+	entity_died.emit(entity)
 
 func unregister_entity(e: Entity) -> void:
 	entities.erase(e)

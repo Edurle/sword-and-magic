@@ -14,7 +14,7 @@ extends RefCounted
 ##     第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(和 DNF 一样; 记录在 Game.cleared)
 ##   regions  区域, 每个:
 ##       {"id": "grand_woods", "name": "Grand Woods", "blurb": "...", "at": [0.24, 0.6], "color": "#5f8f47", "terrain": "woods",
-##        "unlock": {"level": 10, "cleared": ["thunder_ruins"]},
+##        "unlock": {"level": 10, "cleared": ["thunder_ruins"], "quests": ["tower_pass"]},
 ##        "dungeons": [
 ##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4], "desc": "...",
 ##           "unlock": {"cleared": ["thunder_ruins"]}}]}
@@ -23,6 +23,8 @@ extends RefCounted
 ##     unlock     可选, 区域的解锁条件(和 DNF 一样: 到了等级、通关了前面的地牢才开), 不写 = 一开始就开着:
 ##            level    人物至少几级(>= 1 的整数)
 ##            cleared  通关过哪些地牢才开: 地牢 id 的数组(任意一档难度通关过就算), 可以指别的区域里的地牢
+##            quests    完成过哪些任务才开: 任务 id 的数组(data/quests.json, 见 QuestDB)。那些 id 在不在由 QuestDB 查
+##                      (任务的目标里要查这里的地牢, 所以是这里把每一条解锁条件交给它查: _prune -> check_quests; 不认识的丢掉并报错)
 ##            锁着的区域里每个地牢都进不去
 ##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](按单元算, 一个单元 = 一屏;
 ##           不写 8 x 6; 房间占 1 ~ 9 个单元, 所以网格要比房间数大不少),
@@ -53,8 +55,8 @@ extends RefCounted
 ##                       摆在哪儿见 Room._populate。可破坏物不是怪, 不占怪物值
 ##           校验: from 最小的那几种怪里最便宜的一种也比一个单元的怪物值贵时报错(离起点房最近的那种深度上一格的普通房间会是空的;
 ##           更深的地方这些怪照样出, 所以只查最靠前的一段就够)
-##           unlock 写坏了(不是对象 / 不认识的键 / level 不是 >= 1 的整数 / cleared 不是地牢 id 的数组)当没写, 记一条错误;
-##           cleared 里不认识的地牢丢掉并报错; 解锁条件互相等着的地牢(A 要通关 B、B 所在的区域又要通关 A)永远开不了, 报错
+##           unlock 写坏了(不是对象 / 不认识的键 / level 不是 >= 1 的整数 / cleared 不是地牢 id 的数组 / quests 不是任务 id 的数组)当没写, 记一条错误;
+##           cleared 里不认识的地牢、quests 里不认识的任务丢掉并报错; 解锁条件互相等着的地牢(A 要通关 B、B 所在的区域又要通关 A)永远开不了, 报错
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在城镇的配置里给它一扇门(data/towns.json 的 portals, 见 TownDB)。
@@ -210,15 +212,15 @@ static func _parse(data: Dictionary) -> void:
 	_check_unlock_cycles()
 
 ## 区域 / 地牢的解锁条件(配置里的 unlock): 没写 = 没有条件(null)。
-## 写坏了当没写并记一条错误: 不是对象、里面有不认识的键、level 不是 >= 1 的整数、cleared 不是字符串的数组(坏掉的那一项不收)。
-## 写了但一个条件都没有的, 也当没写
+## 写坏了当没写并记一条错误: 不是对象、里面有不认识的键、level 不是 >= 1 的整数、cleared / quests 不是字符串的数组(坏掉的那一项不收)。
+## 写了但一个条件都没有的, 也当没写。quests 指的任务在不在不在这里查(_prune 里交给 QuestDB 查)
 static func _parse_unlock(v, where: String) -> GameData.UnlockDef:
 	if v == null:
 		return null
 	if not (v is Dictionary):
 		_fail("%s 的 unlock 要是一个对象: '%s'" % [where, str(v)])
 		return null
-	_check_keys(v, ["level", "cleared"], "%s 的 unlock" % where)
+	_check_keys(v, ["level", "cleared", "quests"], "%s 的 unlock" % where)
 	var u := GameData.UnlockDef.new()
 	if v.has("level"):   # 不写 = 不看等级: 只查写了的(默认值 0 不过 >= 1 的校验)
 		u.level = _whole(v["level"], "%s 的 unlock.level" % where, 1, 0)
@@ -232,6 +234,16 @@ static func _parse_unlock(v, where: String) -> GameData.UnlockDef:
 					u.cleared.append(e)
 			else:
 				_fail("%s 的 unlock.cleared 里的一项要是地牢的 id: '%s'" % [where, str(e)])
+	var quests = v.get("quests", [])
+	if not (quests is Array):
+		_fail("%s 的 unlock.quests 要是一个数组(要完成过哪些任务, 写任务的 id): '%s'" % [where, str(quests)])
+	else:
+		for e in quests:
+			if e is String and e != "":
+				if not u.quests.has(e):
+					u.quests.append(e)
+			else:
+				_fail("%s 的 unlock.quests 里的一项要是任务的 id: '%s'" % [where, str(e)])
 	return null if u.is_empty() else u
 
 ## 解锁条件里写的是不是认识的地牢: 不认识的丢掉并报错。全部区域读完之后再做(区域的条件可以指后面的区域里的地牢)
@@ -251,6 +263,14 @@ static func _prune(u: GameData.UnlockDef, where: String) -> void:
 		else:
 			_fail("%s 的 unlock.cleared 里有不认识的地牢 '%s'(要是 world.json 里的地牢的 id), 这一条不收" % [where, id])
 	u.cleared = kept
+	# 要完成的任务在不在, 由任务表那边查(它查这里的地牢, 所以方向只能是这里交过去)
+	check_quests(u, where)
+
+## 解锁条件里的 quests 对着任务表查一遍: 不认识的任务从条件里拿掉并报错(留着的话那块区域 / 地牢永远开不了)。
+## 任务表还没读完的时候(它比这边晚读)这边查不出来, 它读完了会自己再查一遍(QuestDB.pull_world)
+static func check_quests(u: GameData.UnlockDef, where: String) -> void:
+	for id in QuestDB.drop_unknown_quests(u):
+		_fail("%s 的 unlock.quests 里有不认识的任务 '%s'(要是 quests.json 里的任务的 id), 这一条不收" % [where, id])
 
 ## a 这个区域里的地牢 d 要通关过哪些地牢才开: 区域的条件和它自己的并起来(重复的只留一个)
 static func _prerequisites(a: GameData.AreaDef, d: GameData.DungeonDef) -> Array[String]:

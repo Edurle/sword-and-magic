@@ -18,7 +18,7 @@ extends RefCounted
 ##       {"id": "west_lane", "name": "West Lane", "cell": [-1, 0], "depth": 192, "spawn": [640, 548],
 ##        "exits": ["right", {"dir": "up", "style": "door"}], "portals": ["grand_woods"],
 ##        "blocks": [{"rect": [296, 476, 48, 24], "height": 22, "top": "#4a4f60", "front": "#2c2f3a"}],
-##        "props": [{"kind": "npc", "at": [250, 490], "label": "Blacksmith", "tint": "#a4453c", "shop": "forge"}]}
+##        "props": [{"kind": "npc", "at": [250, 490], "npc": "blacksmith", "label": "Blacksmith", "tint": "#a4453c", "shop": "forge"}]}
 ##     id / name   街区的 id(一个城镇里不能重)和名字(不写 / 写成空的 = id)
 ##     cell        可选, 在地图上的格子 [x, y](两个整数, 可以是负的; 不写 [0, 0]): 两块场地不能在同一个格子上。
 ##                 哪两块相邻由格子决定, 走到一块场地的边缘就换到相邻的那块
@@ -33,14 +33,16 @@ extends RefCounted
 ##                 front 正面的颜色, 四项都要写
 ##     props       可选, 摆设: house 房子 / stall 摊位 / tree 树 / dead_tree 枯树 / rock 岩石 / pillar 石柱 / barrel 木桶 /
 ##                 lamp 路灯 / npc NPC。kind 和 at(落脚点 [x, y]) 必写; w / d / h(房子 / 摊位的宽和纵深、房子 / 石柱的高)、
-##                 wall / roof(房子 / 摊位)、glow(路灯)、label / tint / shop(NPC)按种类可选, 键的含义见 Prop.make。
-##                 开店的 NPC 写 shop(商店的 id, 见 ShopDB)
+##                 wall / roof(房子 / 摊位)、glow(路灯)、label / tint / shop / npc(NPC)按种类可选, 键的含义见 Prop.make。
+##                 开店的 NPC 写 shop(商店的 id, 见 ShopDB); 能接 / 交任务的 NPC 写 npc(这个 NPC 的 id, 一个城镇里不能重;
+##                 任务表里任务的 giver / turn_in 指它, 见 QuestDB)
 ##   坐标都是场地局部坐标: 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592, 上沿 = 592 - depth,
 ##   越靠上(y 越小)越远。
 ##
 ## 想给城镇加一个街区: 往它的 places 里加一份, 格子挨着已有的街区, 两边都写上对着的出口。
 ## 想加一个区域: 往 world.json 的 regions 里加一份, 再在某个街区里给它一扇门。
 ## 想加一家商店: 往 shops.json 里加一份, 再给一个 NPC 写上它的 id。
+## 想让一个 NPC 给任务: 给它写上 npc, 再往 quests.json 里加任务(giver 写这个 id)。
 ## 想加一个城镇: 往 towns 里加一份(游戏现在只用排最前面的那一个)。
 ## name / label 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ##
@@ -57,8 +59,8 @@ const STYLES := {"open": GameData.ExitDef.Style.OPEN, "door": GameData.ExitDef.S
 const SIZE_KEYS := ["w", "d", "h"]
 ## 摆设里可选的颜色字段(房子 / 摊位的墙和雨棚、NPC 的袍子、路灯的光)
 const COLOR_KEYS := ["wall", "roof", "tint", "glow"]
-## 摆设里可选的文字字段(NPC 的名字、NPC 开的商店)
-const TEXT_KEYS := ["label", "shop"]
+## 摆设里可选的文字字段(NPC 的名字、NPC 开的商店、NPC 的 id)
+const TEXT_KEYS := ["label", "shop", "npc"]
 ## 一个合格的城镇都没有时补上的那个城镇的 id
 const FALLBACK_ID := "town"
 
@@ -196,7 +198,7 @@ static func _parse_town(raw: Dictionary, ids: Dictionary) -> GameData.MapDef:
 		t.palette = _parse_palette(palette, where)
 	else:
 		_fail("%s 的 palette 不是一个对象(配色: 键见 Place.PALETTE_KEYS, 值是 #rrggbb): '%s'" % [where, str(palette)])
-	var places := _parse_places(_array(raw, "places", where), where)
+	var places := _parse_places(_array(raw, "places", where), where, {})
 	if places.is_empty():
 		_fail("%s: 一个合格的街区都没有, 这个城镇不要了" % where)
 		return null
@@ -227,8 +229,8 @@ static func _parse_palette(raw: Dictionary, where: String) -> Dictionary:
 			result[k] = c
 	return result
 
-## 一个城镇的街区: 写坏一块丢一块(没有 id / id 重复 / 和别的场地在同一个格子上)
-static func _parse_places(list: Array, where: String) -> Array[GameData.PlaceDef]:
+## 一个城镇的街区: 写坏一块丢一块(没有 id / id 重复 / 和别的场地在同一个格子上)。npc_ids 记着这个城镇里已经用了的 NPC 的 id
+static func _parse_places(list: Array, where: String, npc_ids: Dictionary) -> Array[GameData.PlaceDef]:
 	var result: Array[GameData.PlaceDef] = []
 	var ids := {}
 	var cells := {}   # 格子 -> 占着它的街区的 id
@@ -236,7 +238,7 @@ static func _parse_places(list: Array, where: String) -> Array[GameData.PlaceDef
 		if not (v is Dictionary):
 			_fail("%s 的 places 里的一项不是一个对象: %s" % [where, str(v)])
 			continue
-		var p := _parse_place(v, where, ids, cells)
+		var p := _parse_place(v, where, ids, cells, npc_ids)
 		if p != null:
 			result.append(p)
 			cells[p.cell] = p.id
@@ -244,7 +246,7 @@ static func _parse_places(list: Array, where: String) -> Array[GameData.PlaceDef
 
 ## 一个街区。没有 id / id 重复 / 和别的场地在同一个格子上返回 null(这块场地不要了);
 ## 出口 / 门 / 大方块 / 摆设写坏一条丢一条, 其余的字段写坏了换成默认值
-static func _parse_place(raw: Dictionary, town: String, ids: Dictionary, cells: Dictionary) -> GameData.PlaceDef:
+static func _parse_place(raw: Dictionary, town: String, ids: Dictionary, cells: Dictionary, npc_ids: Dictionary) -> GameData.PlaceDef:
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 places 里: 街区要有 id: %s" % [town, str(raw)])
@@ -303,7 +305,7 @@ static func _parse_place(raw: Dictionary, town: String, ids: Dictionary, cells: 
 			p.blocks.append(block)
 	var props := _array(raw, "props", where)
 	for i in props.size():
-		var prop := _parse_prop(props[i], "%s 的摆设[%d]" % [where, i])
+		var prop := _parse_prop(props[i], "%s 的摆设[%d]" % [where, i], npc_ids)
 		if not prop.is_empty():
 			p.props.append(prop)
 	return p
@@ -351,8 +353,9 @@ static func _parse_block(v, where: String) -> Dictionary:
 	return {"rect": rect, "height": float(height), "top": top, "front": front}
 
 ## 一个摆设(格式见 Prop.make)。kind 不认识 / at 写坏了这个摆设不要(返回空的字典);
-## 别的可选字段写坏了当没写(Prop.make 用它自己的默认值); 店员开的商店配置里没有时不算店员
-static func _parse_prop(v, where: String) -> Dictionary:
+## 别的可选字段写坏了当没写(Prop.make 用它自己的默认值); 店员开的商店配置里没有时不算店员;
+## NPC 的 id 只有 NPC 能写、一个城镇里不能重(npc_ids 记着这个城镇里已经用了的), 写坏了当没写
+static func _parse_prop(v, where: String, npc_ids: Dictionary) -> Dictionary:
 	if not (v is Dictionary):
 		_fail("%s 不是一个对象: %s" % [where, str(v)])
 		return {}
@@ -389,6 +392,18 @@ static func _parse_prop(v, where: String) -> Dictionary:
 	if prop.has("shop") and not ShopDB.has(prop["shop"]):
 		_fail("%s(%s): shops.json 里没有商店 '%s', 这个 NPC 不算店员" % [where, kind, prop["shop"]])
 		prop.erase("shop")
+	if prop.has("npc"):
+		if kind != "npc":
+			_fail("%s(%s): 只有 NPC 能写 npc(这个 NPC 的 id), 当没写" % [where, kind])
+			prop.erase("npc")
+		elif not (prop["npc"] is String) or prop["npc"] == "":
+			_fail("%s(%s): npc 要是一段不为空的文字(这个 NPC 的 id), 当没写" % [where, kind])
+			prop.erase("npc")
+		elif npc_ids.has(prop["npc"]):
+			_fail("%s(%s): npc '%s' 这个城镇里已经有别的 NPC 用了, 这个 NPC 当没写" % [where, kind, prop["npc"]])
+			prop.erase("npc")
+		else:
+			npc_ids[prop["npc"]] = true
 	return prop
 
 ## 一个城镇读完之后检查它的出口(只报错): 每个出口的那一边得有街区; 两边的街区都得有对着的出口;
@@ -458,3 +473,46 @@ static func town(id: String) -> GameData.MapDef:
 static func start_town() -> GameData.MapDef:
 	ensure_loaded()
 	return _towns[0]
+
+# ---------------------------------------------------------------- NPC
+## 只查已经读进来的数据: [id 这个 NPC 的摆设, 它站的街区的定义](所有城镇里找, 按配置里的顺序; 游戏现在只用排最前面的那一个城镇); 没有返回 []
+static func _find_npc(id: String) -> Array:
+	if id == "":   # 没 npc 的摆设 get 出来也是 "", 不然随便哪个都对得上
+		return []
+	for t in _towns:
+		for p in t.places:
+			for prop in p.props:
+				if str(prop.get("npc", "")) == id:
+					return [prop, p]
+	return []
+
+## 有没有一个 NPC 的 id 是这个(towns.json 里 NPC 摆设的 npc)
+static func has_npc(id: String) -> bool:
+	ensure_loaded()
+	return not _find_npc(id).is_empty()
+
+## 这个 NPC 在配置里的名字(label, 英文原文, 翻译键); 没有这个 NPC / 它没写名字返回 ""
+static func npc_label(id: String) -> String:
+	ensure_loaded()
+	var found := _find_npc(id)
+	var prop: Variant = found[0] if not found.is_empty() else null
+	return str(prop["label"]) if prop != null and prop.has("label") else ""
+
+## 这个 NPC 显示出来的名字(已翻译); 没写名字的显示它的 id
+static func npc_name(id: String) -> String:
+	var label := npc_label(id)
+	return I18n.t(label) if label != "" else id
+
+## id 这个 NPC 站在哪个街区(街区的定义); 没有这个 NPC 返回 null
+static func npc_place(id: String) -> GameData.PlaceDef:
+	ensure_loaded()
+	var found := _find_npc(id)
+	return found[1] if not found.is_empty() else null
+
+## "在哪儿找这个 NPC"(已翻译): "Guard  ·  North Quarter"(名字 + 它站的街区; 几个 NPC 可以同名, 靠街区分)。
+## 没有这个 NPC / 它站的街区没有名字时只写名字
+static func npc_where(id: String) -> String:
+	var place := npc_place(id)
+	if place == null or place.display_name == "":
+		return npc_name(id)
+	return "%s  ·  %s" % [npc_name(id), I18n.t(place.display_name)]

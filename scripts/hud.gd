@@ -1,5 +1,6 @@
 extends CanvasLayer
-## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同); 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
+## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同), 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
+## 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
 ## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
 ## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
 ## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
@@ -47,6 +48,8 @@ var dungeon: Dungeon = null:
 			_minimap.dungeon = dungeon
 
 var _root: Control
+## 左上角的一列: 说明面板, 和它下面的任务追踪栏(两块面板上下挨着, 中间隔 TRACK_GAP)
+var _left: VBoxContainer
 var _labels: Dictionary = {}
 ## 底部正中那一块(面板)和里面的三条: 生命值 / 法力值 / 特殊能力(没有特殊能力的角色没有最后这一条)
 var _vitals: PanelContainer
@@ -58,8 +61,11 @@ var _status: PanelContainer
 ## 两块面板按地点该不该显示(没被窗口压掉的话): 实际显不显示 = 这个 and 还有没被压掉的行, 见 _yield_to_windows
 var _status_wanted := false
 var _town_wanted := false
-## 三块面板整个收起来(截图用: 缩小镜头拍整个房间的时候不让面板盖着)。见 set_panels_hidden
+## 上面这几块面板整个收起来(截图用: 缩小镜头拍整个房间的时候不让面板盖着)。见 set_panels_hidden
 var panels_hidden := false
+## 任务追踪栏(说明面板的下面): 追踪着的任务(QuestLog.tracked)一个一段——名字 + 每个目标一行进度。没有追踪的任务时整块不显示
+var _track: PanelContainer
+var _track_rows: VBoxContainer
 var _minimap: Minimap
 ## 右上角那块面板在城镇里的样子: 标题(城镇的名字)/ 城镇小地图 / 焦点街区的名字和里面有什么。地牢里藏着
 var _town_panel: PanelContainer
@@ -67,6 +73,8 @@ var _town_title: Label
 var _town_map: TownMap
 ## 小地图下面写"街区里有什么"的那几行
 var _town_info: VBoxContainer
+## 上一次写那几行的时候焦点街区里 NPC 的任务记号(见 _sync_town_info): 变了就重写
+var _town_marks := ""
 ## 精英 / Boss 的大血条, 和它现在跟着的: 房间里活着的 Boss(_focus), 或者最近打中的一只精英(_elite)
 var _big_bar: BigBar
 var _focus: Monster = null
@@ -91,15 +99,21 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	_left = VBoxContainer.new()
+	_left.add_theme_constant_override("separation", TRACK_GAP)
+	_left.position = Vector2(16.0, 16.0)
+	_root.add_child(_left)
 	_build_help()
 	_build_status()
 	_build_town_panel()
+	_build_tracker()
 	_build_vitals()
 	_build_big_bar()
 	_build_banner()
 
 func _process(_delta: float) -> void:
 	_yield_to_windows()
+	_sync_town_info()
 	if battle == null or player == null or not is_instance_valid(player):
 		return
 	_hp_bar.set_stats(maxi(player.hp, 0), player.max_hp)
@@ -148,17 +162,18 @@ func _set_label(key: String, text: String) -> void:
 		_labels[key].text = text
 
 ## 让位: 开着的窗口压到了面板里的哪一行, 那一行就先收起来; 窗口关掉 / 挪开, 再出来。
-## 三块面板(左上角的说明、地牢里右上角的状态、城镇里右上角的小地图)里的每一行都算, 嵌着的一列(状态面板左列里的那几行统计)也一行一行看;
+## 四块面板(左上角的说明、它下面的任务追踪栏、地牢里右上角的状态、城镇里右上角的小地图)里的每一行都算, 嵌着的一列(状态面板左列里的那几行统计)也一行一行看;
 ## 面板自己跟着变矮, 不会出现半行字被窗口压着; 一行都不剩的时候整块面板(连底板)收起来。人物属性窗口(480 高, 摆在窗口带的哪儿都压进说明面板)、
 ## 地牢里的物品栏窗口压着状态面板的底下三行、玩家把窗口拖到面板上, 都靠它。开着的窗口的矩形问 UiWindow。每帧都算一遍
 func _yield_to_windows() -> void:
 	var covers := UiWindow.open_rects()
 	var help: Control = _help.get_parent()
 	help.visible = not panels_hidden and _hide_covered(_help, covers)
+	_track.visible = not panels_hidden and _hide_covered(_track_rows, covers)
 	_status.visible = not panels_hidden and _status_wanted and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
 
-## 把三块面板整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
+## 把上面这几块面板整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
 ## 所以不能从外面直接改它们的 visible
 func set_panels_hidden(on: bool) -> void:
 	panels_hidden = on
@@ -190,7 +205,10 @@ func bind_game(p_game: Game) -> void:
 	game.place_changed.connect(_on_place_changed)
 	# 开始切换地点时收掉横幅, 免得和黑屏上的地名叠在一起
 	game.transition_started.connect(hide_banner)
+	# 追踪栏: 任务日志里有改动(接了 / 交了 / 放弃了 / 进度涨了 / 换了追踪的)就重写一遍
+	game.player.quests.changed.connect(_rebuild_tracker)
 	_on_place_changed(game.place)
+	_rebuild_tracker()
 
 ## 换了地点: 左上角的说明重写; 右上角在地牢里是状态面板(分格 / 命中统计 / 命中规则 / 小地图), 在城镇里是城镇小地图, 两块互斥。
 ## 进城时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
@@ -294,13 +312,16 @@ func _command_line() -> String:
 		return I18n.f("Command    tap a direction, then %s: casts the skill, %s%% MP back", [keys, SkillDB.command_refund_text()])
 	return I18n.f("Command    tap a direction, then %s: casts the skill with that command", [keys])
 
-## 说明面板里讲开窗口的那一行(已翻译): 物品栏 / 技能 / 人物 / 拾取的键, 最后是系统菜单(Esc)。in_town = 城镇里(拾取那一项带上"和店员说话")
+## 说明面板里讲开窗口的那一行(已翻译): 物品栏 / 技能 / 人物 / 任务的键, 城镇里是和 NPC 说话的键(X)、地牢里是拾取的键, 最后是系统菜单(Esc)。
+## 两行都不比最宽的那一行(快捷栏 / 技能栏那一行)长, 面板不会比原来宽(城镇里的说明面板不能压到门牌, 见 _set_town_help)
 func _windows_line(in_town: bool) -> String:
+	var keys := [SkillDB.action_key("toggle_inventory"), SkillDB.action_key("toggle_skills"), SkillDB.action_key("toggle_character"),
+		SkillDB.action_key("toggle_quests"), SkillDB.action_key("ui_cancel")]
 	if in_town:
-		return I18n.f("%s  inventory      %s  skills      %s  character      %s  pick up / shop      %s  menu",
-			[SkillDB.action_key("toggle_inventory"), SkillDB.action_key("toggle_skills"), SkillDB.action_key("toggle_character"), SkillDB.action_key("pick_up"), SkillDB.action_key("ui_cancel")])
-	return I18n.f("%s  inventory      %s  skills      %s  character      %s  pick up      %s  menu",
-		[SkillDB.action_key("toggle_inventory"), SkillDB.action_key("toggle_skills"), SkillDB.action_key("toggle_character"), SkillDB.action_key("pick_up"), SkillDB.action_key("ui_cancel")])
+		return I18n.f("%s  inventory      %s  skills      %s  character      %s  quests      %s  talk      %s  menu",
+			[keys[0], keys[1], keys[2], keys[3], SkillDB.action_key("pick_up"), keys[4]])
+	return I18n.f("%s  inventory      %s  skills      %s  character      %s  quests      %s  pick up      %s  menu",
+		[keys[0], keys[1], keys[2], keys[3], SkillDB.action_key("pick_up"), keys[4]])
 
 ## 说明面板里讲快捷栏 / 技能栏的那一行(已翻译): 快捷栏和技能栏各列出每一格的键, 键与键之间空一格。with_system = 再带上调试绘制和语言(地牢里这两样在最后一行)
 func _bars_line(with_system: bool) -> String:
@@ -335,7 +356,11 @@ func _on_district_changed(_cell: Vector2i, place: Place) -> void:
 	if place != null and place.def != null:
 		show_banner(I18n.t(place.def.display_name).to_upper(), Color("c8d0e0"), 1.6)
 
+## 排在后面报的横幅(见 queue_banner): [字, 颜色, 显示多久]
+var _banner_queue: Array = []
+
 ## 房间清空 / 通关 / 地点名称的横幅。duration > 0 时显示这么久后淡出, 否则一直显示到下一次调用。
+## 正显示着的横幅被它顶掉(新的一句最要紧); 淡完之后排在后面的(见 queue_banner)接着报
 func show_banner(text: String, color := Color("ffd96a"), duration := 0.0) -> void:
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
@@ -346,11 +371,27 @@ func show_banner(text: String, color := Color("ffd96a"), duration := 0.0) -> voi
 		_banner_tween = create_tween()
 		_banner_tween.tween_interval(duration)
 		_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
+		_banner_tween.tween_callback(_next_banner)
 
+## 和 show_banner 一样, 但现在正有一条横幅显示着(还没淡完)的时候不顶掉它, 排在它后面。
+## 给不是这一刻最要紧的事用: 成就的称号换了档——达成一个成就常常和通关 / 清空房间是同一刻, "DUNGEON CLEAR" 不能被它顶掉
+func queue_banner(text: String, color := Color("ffd96a"), duration := 0.0) -> void:
+	if _banner.modulate.a > 0.0:
+		_banner_queue.append([text, color, duration])
+		return
+	show_banner(text, color, duration)
+
+func _next_banner() -> void:
+	if not _banner_queue.is_empty():
+		var next: Array = _banner_queue.pop_front()
+		show_banner(next[0], next[1], next[2])
+
+## 收掉横幅, 排在后面的也不要了(换地点的时候)
 func hide_banner() -> void:
 	if _banner_tween != null and _banner_tween.is_valid():
 		_banner_tween.kill()
 	_banner.modulate.a = 0.0
+	_banner_queue.clear()
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 把写死的文字重写一遍, 说明面板按现在所在的地方重建。
 ## 每帧重写的那几行(_process)、状态条(自己画)和横幅 / 飘字不用管: 下一次写 / 画的时候就是新语言了
@@ -366,6 +407,7 @@ func retranslate() -> void:
 		_set_town_help(_map.current)
 		_town_title.text = I18n.t(_map.def.display_name).to_upper()
 		_set_town_info(_town_map.focus())
+	_rebuild_tracker()
 
 func _on_room_cleared(_cell: Vector2i, r: Room) -> void:
 	if r.had_monsters:
@@ -378,7 +420,67 @@ func _on_dungeon_cleared() -> void:
 
 # ---------------------------------------------------------------- 构建
 func _build_help() -> void:
-	_help = _panel(false, 480)
+	_help = _panel(false, 480, _left)
+
+## 任务追踪栏: 贴在说明面板的正下方(左上角那一列的第二块, 隔 TRACK_GAP), 和它一样左对齐、宽度跟着里面的字。
+## 追踪着的任务(QuestLog.tracked, 最多 QuestDB.track_max 个)一个一段: 名字(按种类上色), 下面每个目标一行"做什么 对象   现在的 / 要多少"(够了的绿色)。
+## 没有追踪的任务时整块收起来(显不显示由 _rebuild_tracker 定, 被窗口压到的行照说明面板的规矩收起来)。文字是显示时才翻译的
+## 它和说明面板之间隔多少
+const TRACK_GAP := 8.0
+const TRACK_SIZE := 13
+
+func _build_tracker() -> void:
+	_track = PanelContainer.new()
+	_track.add_theme_stylebox_override("panel", _panel_style())
+	_track.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_track.visible = false
+	_left.add_child(_track)
+	_track_rows = VBoxContainer.new()
+	_track_rows.add_theme_constant_override("separation", 3)
+	_track.add_child(_track_rows)
+
+## 重写追踪栏(任务日志里有改动 / 换了语言): 标题 + 追踪着的任务各一段。一个都没追踪时整块收起来
+func _rebuild_tracker() -> void:
+	if _track_rows == null or player == null or not is_instance_valid(player) or player.quests == null:
+		return
+	for child in _track_rows.get_children():
+		_track_rows.remove_child(child)
+		child.queue_free()
+	var tracked: Array[String] = player.quests.tracked()
+	_track.visible = not tracked.is_empty()
+	if tracked.is_empty():
+		return
+	_title(_track_rows, I18n.t("TRACKED"))
+	_spacer(_track_rows, 2)
+	for id in tracked:
+		var q := QuestDB.quest(id)
+		if q == null:
+			continue
+		_label(_track_rows, "", I18n.t(q.display_name), UiKit.quest_color(q.kind), 14)
+		for i in q.goals.size():
+			_objective_row(_track_rows, q.goals[i], player.quests.progress_of(q, i, player))
+
+## 一个目标一行(缩进一点): "做什么 对象   现在的 / 要多少"(QuestGoal.progress_text), 够了的写成绿的
+func _objective_row(parent: Control, g: QuestGoal, now: int) -> void:
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	parent.add_child(margin)
+	_label(margin, "", g.progress_text(now), UiKit.GOOD if now >= g.need() else HINT, TRACK_SIZE)
+
+## 任务追踪栏 / 它里面写着的几行(测试 / 截图用)
+func tracker_panel() -> Control:
+	return _track
+
+func tracker_texts() -> PackedStringArray:
+	var texts: PackedStringArray = []
+	if _track_rows == null:
+		return texts
+	for child in _track_rows.get_children():
+		if child is Label:
+			texts.append((child as Label).text)
+		elif child is MarginContainer and child.get_child_count() > 0 and child.get_child(0) is Label:
+			texts.append((child.get_child(0) as Label).text)
+	return texts
 
 ## 重写左上角的说明: 标题, 灰色的一行说明(之后可以用 _set_label("sub", ...) 改), 然后是若干行 [文字, 颜色]
 func _set_help(title: String, sub: String, lines: Array) -> void:
@@ -493,7 +595,7 @@ func _build_town_panel() -> void:
 	_town_title = _title(box, "")
 	_town_map = TownMap.new()
 	_town_map.custom_minimum_size = Vector2(TOWN_WIDTH - UiKit.PANEL_SIDE * 2.0, TOWN_MAP_HEIGHT)
-	_town_map.focus_changed.connect(_set_town_info)
+	_town_map.focus_changed.connect(_on_town_focus_changed)
 	box.add_child(_town_map)
 	_label(box, "town_place", "", KEY)
 	_town_info = VBoxContainer.new()
@@ -501,8 +603,31 @@ func _build_town_panel() -> void:
 	_town_info.custom_minimum_size = Vector2(0.0, TOWN_INFO_ROWS * (ThemeDB.fallback_font.get_height(TOWN_INFO_SIZE) + 3.0))
 	box.add_child(_town_info)
 
+## 焦点街区换了(人物换了个街区 / 鼠标停到别的方块上): 马上重写一遍
+func _on_town_focus_changed(_place: Place) -> void:
+	_set_town_info(_town_map.focus())
+
+## 焦点街区里 NPC 的任务记号: 焦点街区换了、或者记号变了, 小地图下面那几行都要重写
+func _town_marks_of(place: Place) -> String:
+	var marks := ""
+	if is_instance_valid(place):
+		for npc in place.npcs():
+			marks += "%d," % npc.quest_mark
+	return marks
+
+## 每帧对一遍焦点街区里 NPC 的任务记号: 它们是人物走进那块场地之后的第一帧才刷的(Game._update_npc_marks),
+## 换街区那一刻写下的几行可能还是旧的记号(少一行"任务")。变了就重写。记号之外的东西(门 / 商店)不跟着任务变
+func _sync_town_info() -> void:
+	if _town_info == null or _town_map == null or not _town_map.has_map():
+		return
+	var marks := _town_marks_of(_town_map.focus())
+	if marks != _town_marks:
+		_town_marks = marks
+		_set_town_info(_town_map.focus())
+
+
 ## 小地图下面写焦点街区(鼠标停着的那个, 没停 = 人物所在的街区)的名字和里面有什么: 一样一行,
-## 门的那行用门的颜色、商店的那行金色。place 没了 / 不在城镇里时都空着
+## 门的那行用门的颜色、商店的那行金色、有任务的 NPC 金色(接着还没够的灰色)。place 没了 / 不在城镇里时都空着
 func _set_town_info(place: Place) -> void:
 	_set_label("town_place", I18n.t(place.def.display_name) if is_instance_valid(place) and place.def != null else "")
 	# 旧的几行马上挪走(不是只 queue_free): 它们要到帧末才释放, 留在容器里的话这一帧的排版里新旧两套都在
@@ -513,7 +638,11 @@ func _set_town_info(place: Place) -> void:
 		return
 	for e in _town_map.entries(place):
 		var gate: bool = e["kind"] == TownMap.EntryKind.GATE
-		_label(_town_info, "", TownMap.entry_text(e), Portal.COLOR if gate else KEY, TOWN_INFO_SIZE)
+		# 任务那一行: 能接 / 能交的金色, 接着还没够的灰色(和方块上的记号一个颜色)
+		var color: Color = Portal.COLOR if gate else KEY
+		if e["kind"] == TownMap.EntryKind.QUEST and int(e["mark"]) == QuestLog.Mark.PROGRESS:
+			color = HINT
+		_label(_town_info, "", TownMap.entry_text(e), color, TOWN_INFO_SIZE)
 
 ## 城镇里右上角的面板 / 里面的城镇小地图, 测试 / 截图用
 func town_panel() -> Control:
@@ -660,21 +789,28 @@ func _build_banner() -> void:
 	add_child(_banner_layer)
 	_banner_layer.add_child(_banner)
 
-func _panel(anchor_right: bool, width: float) -> VBoxContainer:
+## 一块面板(里面的那一列): 默认摆在 _root 里, anchor_right = 贴着右上角、宽度 width, 不然贴着左上角(最少这么宽, 内容更宽就往右长);
+## parent 不为空就放进它里面(左上角那一列, 位置由它排): 那时 offset 不起作用, 最少多宽写进 custom_minimum_size——
+## 说明面板被窗口压得只剩标题的时候也要是这么宽(不能缩成标题那么宽)
+func _panel(anchor_right: bool, width: float, parent: Node = null) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style())
-	if anchor_right:
-		panel.anchor_left = 1.0
-		panel.anchor_right = 1.0
-		panel.offset_left = -(width + 16)
-		panel.offset_right = -16
-		panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	if parent != null:
+		panel.custom_minimum_size.x = width
+		parent.add_child(panel)
 	else:
-		panel.offset_left = 16
-		panel.offset_right = 16 + width
-		panel.grow_horizontal = Control.GROW_DIRECTION_END
-	panel.offset_top = 16
-	_root.add_child(panel)
+		if anchor_right:
+			panel.anchor_left = 1.0
+			panel.anchor_right = 1.0
+			panel.offset_left = -(width + 16)
+			panel.offset_right = -16
+			panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		else:
+			panel.offset_left = 16
+			panel.offset_right = 16 + width
+			panel.grow_horizontal = Control.GROW_DIRECTION_END
+		panel.offset_top = 16
+		_root.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)

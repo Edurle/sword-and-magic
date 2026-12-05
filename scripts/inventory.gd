@@ -344,6 +344,33 @@ func count_of(id: String) -> int:
 			n += s.count
 	return n
 
+## 从物品栏 / 快捷栏里拿走 count 个 id 这种东西(先拿快捷栏里的; 身上穿着的不动): 任务收材料用。
+## 返回实际拿走几个——不够的话有多少拿多少(要拿够先看 count_of)
+func take_items(id: String, count: int) -> int:
+	var left := count
+	var taken := 0
+	for i in quick.size():
+		var s: ItemStack = quick[i]
+		if s == null or s.def.id != id or left <= 0:
+			continue
+		var n := mini(left, s.count)
+		_take(Ref.quick(i), s, n)
+		left -= n
+		taken += n
+	for tab in bag:
+		var row: Array[ItemStack] = bag[tab]
+		for i in row.size():
+			var s: ItemStack = row[i]
+			if s == null or s.def.id != id or left <= 0:
+				continue
+			var n := mini(left, s.count)
+			_take(Ref.bag(tab, i), s, n)
+			left -= n
+			taken += n
+	if taken > 0:
+		changed.emit()
+	return taken
+
 ## 身上的装备和物品栏装备页里的装备, 各在哪一格: 身上的在前(部位的顺序同配置), 物品栏里的按格子的顺序。
 ## bag_only = 只要物品栏里的(分解只收物品栏里的东西)。商店的修理 / 强化 / 分解页拿它列货单
 func equipment_refs(bag_only := false) -> Array[Ref]:

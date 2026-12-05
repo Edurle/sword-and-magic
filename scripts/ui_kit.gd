@@ -1,7 +1,7 @@
 class_name UiKit
 extends RefCounted
 ## 用代码搭界面时各个界面共用的几样: 颜色、面板样式、文字、按钮, 底部那一排的几何(bottom_row), 提示框跟着鼠标的摆法(place_tooltip),
-## 没解锁的东西上画的小锁(draw_lock)。窗口自己的位置(拖动、记住、提到最前)在 UiWindow。
+## 没解锁的东西上画的小锁(draw_lock), NPC 头顶的任务记号(draw_quest_mark), 任务种类的颜色(quest_color)。窗口自己的位置(拖动、记住、提到最前)在 UiWindow。
 
 const HINT := Color("9aa6bf")
 const KEY := Color("ffd96a")
@@ -117,6 +117,29 @@ static func draw_key_badge(canvas: CanvasItem, r: Rect2, key: String) -> void:
 	canvas.draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
 	canvas.draw_rect(r, KEY, false, 1.0)
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)
+
+## NPC 头顶的任务记号(和 DNF 一样, 有任务的 NPC 头上有标): 一个小圆里一个字——能接的是金色的 !, 能在这儿交的是金色的 ?,
+## 接着但还没够的是灰的 ?(mark 是 QuestLog.Mark)。at = 圆心(canvas 的局部坐标)。小地图上那个大一点的也用它画
+static func draw_quest_mark(canvas: CanvasItem, at: Vector2, mark: int, k := 1.0) -> void:
+	var color := Color("8a90a2") if mark == QuestLog.Mark.PROGRESS else KEY
+	canvas.draw_circle(at, 8.0 * k, Color(0.07, 0.08, 0.12, 0.92))
+	canvas.draw_arc(at, 8.0 * k, 0.0, TAU, 20, color, 1.5 * k)
+	var text := "!" if mark == QuestLog.Mark.AVAILABLE else "?"
+	var font := ThemeDB.fallback_font
+	var size := int(13.0 * k)
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	canvas.draw_string(font, at + Vector2(-w * 0.5, 4.5 * k), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+## 任务种类的颜色(QuestDef.Kind): 主线金色(和键帽 / 标题一个颜色)、支线白色、每日蓝色、可重复的绿色。任务窗口 / 追踪栏里任务的名字用它
+static func quest_color(kind: int) -> Color:
+	match kind:
+		QuestDef.Kind.MAIN:
+			return KEY
+		QuestDef.Kind.DAILY:
+			return Color("7cb8ff")
+		QuestDef.Kind.REPEAT:
+			return GOOD
+	return TEXT
 
 ## 一把小锁(9 x 10 像素的 k 倍): 世界地图上没解锁的难度 / 区域 / 地牢上画的, 物品栏里锁着的格子中间也画它。
 ## at = 锁底边的正中(canvas 的局部坐标), k = 放大几倍

@@ -38,6 +38,9 @@ var portals: Array[Portal] = []
 ## 这个街区里开店的 NPC, 第一次有人问 keepers() 的时候数一遍记下(见 keepers)
 var _keepers: Array[Prop] = []
 var _keepers_listed := false
+## 这个街区里写了 npc 的 NPC, 第一次有人问 npcs() 的时候数一遍记下(见 npcs)
+var _npcs: Array[Prop] = []
+var _npcs_listed := false
 ## 场地在屏幕上的中心(世界坐标), 镜头对准这里
 var center := Vector2.ZERO
 
@@ -134,6 +137,17 @@ func keepers() -> Array[Prop]:
 			if npc != null and npc.is_keeper():
 				_keepers.append(npc)
 	return _keepers
+
+## 这个街区里写了 npc 的 NPC(能给任务的那种), 按摆放的顺序。摆设建好之后不变, 第一次问的时候数一遍就记下
+func npcs() -> Array[Prop]:
+	if not _npcs_listed:
+		_npcs_listed = true
+		_npcs.clear()
+		for node in world.get_children():
+			var npc := node as Prop
+			if npc != null and npc.npc != "":
+				_npcs.append(npc)
+	return _npcs
 
 ## 从 target_id(区域的 id)那扇门过来时站的位置: 那扇门的正前方。找不到这扇门时站在场地中央附近。
 func arrival_at_portal(target_id: String) -> Vector2:

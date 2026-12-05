@@ -38,7 +38,7 @@ const ACTIONS := [
 	["pick_up", "Pick up"], ["quick_1", "Quick item 1"], ["quick_2", "Quick item 2"],
 	["quick_3", "Quick item 3"], ["quick_4", "Quick item 4"], ["quick_5", "Quick item 5"],
 	["quick_6", "Quick item 6"], ["toggle_inventory", "Inventory"], ["toggle_skills", "Skills"],
-	["toggle_character", "Character"], ["toggle_world_map", "World map"], ["back_to_town", "Back to town"],
+	["toggle_character", "Character"], ["toggle_quests", "Quests"], ["toggle_world_map", "World map"], ["back_to_town", "Back to town"],
 	["reset", "Play again"], ["toggle_debug", "Debug draw"], ["switch_language", "Language"],
 ]
 ## 开关和它们的默认值

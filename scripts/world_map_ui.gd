@@ -319,16 +319,23 @@ func _flash_status(text: String) -> void:
 	_set_status([text, UiKit.BAD])
 	_status_time = STATUS_TIME
 
-## 锁着的地牢还差什么(已翻译): state 是 Game.unlock_state 的那一份。只差等级 / 只差通关 / 两样都差三种写法
+## 锁着的地牢还差什么(已翻译): state 是 Game.unlock_state 的那一份。等级 / 要通关的地牢 / 要完成的任务, 差哪样写哪样,
+## 中间用点隔开。三样各自是一句(先翻译再拼, 顺序都是"等级、通关、任务"), 不用为每种组合单独写一句
 static func _lock_text(state: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	if int(state["level"]) > 0:
+		parts.append(I18n.f("reach Lv.%d", [int(state["level"])]))
 	var names: PackedStringArray = []
 	for d in state["missing"]:
 		names.append(I18n.t((d as GameData.DungeonDef).display_name))
-	if names.is_empty():
-		return I18n.f("Locked  ·  reach Lv.%d", [state["level"]])
-	if int(state["level"]) <= 0:
-		return I18n.f("Locked  ·  clear %s first", [", ".join(names)])
-	return I18n.f("Locked  ·  reach Lv.%d  ·  clear %s first", [int(state["level"]), ", ".join(names)])
+	if not names.is_empty():
+		parts.append(I18n.f("clear %s first", [", ".join(names)]))
+	var quests: PackedStringArray = []
+	for q in state["quests"]:
+		quests.append(I18n.t((q as QuestDef).display_name))
+	if not quests.is_empty():
+		parts.append(I18n.f("finish %s first", [", ".join(quests)]))
+	return I18n.f("Locked  ·  %s", ["  ·  ".join(parts)])
 
 func _set_status(s: Array) -> void:
 	_status.text = s[0]

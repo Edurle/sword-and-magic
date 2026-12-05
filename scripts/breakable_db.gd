@@ -10,6 +10,8 @@ extends RefCounted
 ##       {"id": "barrel", "shape": "barrel", "hits": 1, "size": [28, 20], "height": 46,
 ##        "body": "#7a5a36", "accent": "#3a3f4c", "blocking": true, "drop_table": "barrel"}
 ##     id          必填, 不能重复
+##     name        可选: 名字(英文原文, 翻译键), 任务的目标里写"打碎几个什么"用; 不写 / 写成空的 = id。
+##                 怪物头顶不显示它(它没有名字和血条)
 ##     shape       可选: 画成什么样, barrel(木桶)/ pot(罐子)/ crate(木箱)/ rock(石头)里的一个(Breakable.SHAPES); 不写 pot。
 ##                 占位的画法, 以后换成图片
 ##     hits        可选: 打几下碎(>= 1 的整数), 不写 1。和伤害的大小无关
@@ -115,9 +117,15 @@ static func _parse_breakable(raw: Dictionary) -> BreakableDef:
 		_fail("可破坏物 '%s': id 重复了, 这一种不要了" % id)
 		return null
 	var where := "可破坏物 '%s'" % id
-	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table"], where)
+	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name"], where)
 	var d := BreakableDef.new()
 	d.id = id
+	d.display_name = id
+	if raw.has("name"):
+		if raw["name"] is String and raw["name"] != "":
+			d.display_name = raw["name"]
+		else:
+			_fail("%s 的 name 要是一段不为空的文字(名字, 英文原文): '%s', 先按 id 算" % [where, str(raw["name"])])
 	var shape = raw.get("shape", d.shape)
 	if shape is String and Breakable.SHAPES.has(shape):
 		d.shape = shape

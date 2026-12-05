@@ -16,7 +16,8 @@ extends Entity
 ## 修理 / 强化 / 分解在商店里(ShopUI), 规则在 Inventory 和 GearDB。
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
 ## 地上的金币走过去自动捡(不用按键, 见 _collect_gold), 发 gold_picked(这一趟的结算记金币)。
-## 脚边没有可捡的东西时按 X 是和旁边的店员说话(talk_requested, 开商店由 Game 决定)。
+## 脚边没有可捡的东西时按 X 是和旁边的 NPC 说话(talk_requested: 店员开商店、有任务的 NPC 开任务窗口, 由 Game 决定)。
+## 任务日志和成就在 quests(QuestLog): 打死了怪 / 通关了 / 捡了东西这些由 Game 记进去; 进存档。
 ## 存档(SaveDB): to_save 是人物的那一段(等级 / 经验 + 技能书 + 物品栏), apply_save 在开局套回来; 什么时候存由 Game 管。
 ## HP / MP、增益、冷却、特殊能力条不存: 读档时回满 / 清掉(和重生一样)
 ##
@@ -105,6 +106,8 @@ var exp := 0
 var inventory: Inventory = null
 ## 技能: SP、每个技能的等级、技能栏、冷却
 var skills: SkillBook = null
+## 任务日志和成就(接了哪些任务、进度、完成过哪些、达成了哪些成就)
+var quests: QuestLog = null
 ## 四维: 力量 / 智力 / 体力 / 精神 = 按等级的基础值 + 装备 / 被动 / 增益的加成(算法见 _refresh_stats)
 var strength := 0
 var intelligence := 0
@@ -114,7 +117,7 @@ var spirit := 0
 var stat_bonuses: Dictionary = {}
 ## 现在高亮着的那个地上的物品(拾取范围内最近的一件)
 var _pick_target: GroundItem = null
-## 现在高亮着的那个店员(说话范围内、脚边没有可捡的东西时): 它头顶显示 X 键帽
+## 现在高亮着的那个 NPC(能说话的、在说话范围内、脚边没有可捡的东西时): 它头顶显示 X 键帽
 var _talk_target: Prop = null
 
 ## 场景里设置的移速, 装备的加成叠在这上面
@@ -185,6 +188,7 @@ func _ready() -> void:
 	inventory.level = level
 	inventory.changed.connect(_refresh_stats)
 	inventory.equip_refused.connect(_on_equip_refused)
+	quests = QuestLog.new()
 	# 技能书: 开局的那一份 SP 直接设上, 不算"得到了 SP"(不飘字)
 	skills = SkillBook.new()
 	skills.sp_total = SkillDB.start_sp()
@@ -406,16 +410,17 @@ func _on_equip_refused(def: ItemDef) -> void:
 	item_blocked.emit(def, I18n.f("Requires Lv.%d", [def.level]))
 
 # ---------------------------------------------------------------- 存档
-## 存档里人物的那一段(SaveDB 的格式): 等级 / 经验, 技能书和物品栏的各自拼进来。
+## 存档里人物的那一段(SaveDB 的格式): 等级 / 经验, 技能书、物品栏和任务日志的各自拼进来。
 ## HP / MP、增益、冷却、特殊能力条不存(见文件头)
 func to_save() -> Dictionary:
-	return {"level": level, "exp": exp, "skills": skills.to_save(), "inventory": inventory.to_save()}
+	return {"level": level, "exp": exp, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save()}
 
 ## 把存档套上(SaveDB 已经校验过; data 是存档里的 player 那一段): 先技能和物品栏, 再等级(它的 setter 会刷新能力),
 ## 然后 HP / MP 回满、增益和特殊能力条清掉。开局(Player._ready 之后、进地点之前)由 Game 调
 func apply_save(data: Dictionary) -> void:
 	skills.apply_save(data.get("skills", {}))
 	inventory.apply_save(data.get("inventory", {}))
+	quests.apply_save(data.get("quests", {}))
 	level = int(data.get("level", 1))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
@@ -1102,7 +1107,7 @@ func _collect_gold() -> void:
 	pile.take(got)
 	gold_picked.emit(got, pile.landing_point())
 
-## 说话范围内(Prop.TALK_RANGE)离自己最近的店员; 没有返回 null
+## 说话范围内(Prop.TALK_RANGE)离自己最近的、能说话的 NPC(Prop.talkable: 店员, 或者有任务上的事的); 没有返回 null
 func nearest_npc() -> Prop:
 	var world := get_parent()
 	if world == null:
@@ -1111,7 +1116,7 @@ func nearest_npc() -> Prop:
 	var best_d := INF
 	for node in world.get_children():
 		var npc := node as Prop
-		if npc == null or not npc.is_keeper() or not npc.in_talk_range(global_position):
+		if npc == null or not npc.talkable or not npc.in_talk_range(global_position):
 			continue
 		var dist := npc.global_position.distance_to(global_position)
 		if dist < best_d:
@@ -1119,7 +1124,7 @@ func nearest_npc() -> Prop:
 			best = npc
 	return best
 
-## 能说话的店员变了(走近 / 走开 / 脚边有了可捡的东西): 头顶的 X 键帽跟着换。
+## 能说话的 NPC 变了(走近 / 走开 / 脚边有了可捡的东西): 头顶的 X 键帽跟着换。
 ## 脚边有可捡的东西时 X 是捡东西, 这时不提示说话
 func _update_talk_target() -> void:
 	var npc: Prop = null

@@ -23,7 +23,7 @@
 						{ "kind": "tree", "at": [1030, 470] },
 						{ "kind": "lamp", "at": [400, 440] },
 						{ "kind": "lamp", "at": [880, 440] },
-						{ "kind": "npc", "at": [760, 560], "label": "Guard", "tint": "#55607a" }
+						{ "kind": "npc", "at": [760, 560], "npc": "guard", "label": "Guard", "tint": "#55607a" }
 					]
 				},
 				{
@@ -35,7 +35,7 @@
 					],
 					"props": [
 						{ "kind": "house", "at": [110, 520], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#8a3b32" },
-						{ "kind": "npc", "at": [250, 490], "label": "Blacksmith", "tint": "#a4453c", "shop": "forge" },
+						{ "kind": "npc", "at": [250, 490], "npc": "blacksmith", "label": "Blacksmith", "tint": "#a4453c", "shop": "forge" },
 						{ "kind": "barrel", "at": [430, 452] },
 						{ "kind": "barrel", "at": [456, 438] },
 						{ "kind": "lamp", "at": [880, 450] },
@@ -51,7 +51,7 @@
 						{ "kind": "pillar", "at": [300, 470], "h": 108 },
 						{ "kind": "lamp", "at": [520, 440] },
 						{ "kind": "lamp", "at": [760, 440] },
-						{ "kind": "npc", "at": [860, 490], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "npc", "at": [860, 490], "npc": "gatekeeper", "label": "Guard", "tint": "#55607a" },
 						{ "kind": "barrel", "at": [1000, 440] },
 						{ "kind": "barrel", "at": [1026, 426] }
 					]
@@ -67,7 +67,7 @@
 						{ "kind": "tree", "at": [950, 520] },
 						{ "kind": "lamp", "at": [480, 450], "glow": "#b48cff" },
 						{ "kind": "lamp", "at": [800, 450], "glow": "#b48cff" },
-						{ "kind": "npc", "at": [740, 400], "label": "Guard", "tint": "#55607a" }
+						{ "kind": "npc", "at": [740, 400], "npc": "north_guard", "label": "Guard", "tint": "#55607a" }
 					]
 				},
 				{
@@ -76,7 +76,7 @@
 					"props": [
 						{ "kind": "stall", "at": [500, 410], "w": 80, "d": 40, "roof": "#c9a24a" },
 						{ "kind": "stall", "at": [780, 410], "w": 80, "d": 40, "roof": "#4a8fc9" },
-						{ "kind": "npc", "at": [880, 500], "label": "Merchant", "tint": "#3c6aa4", "shop": "general_store" },
+						{ "kind": "npc", "at": [880, 500], "npc": "merchant", "label": "Merchant", "tint": "#3c6aa4", "shop": "general_store" },
 						{ "kind": "barrel", "at": [380, 470] },
 						{ "kind": "barrel", "at": [406, 456] },
 						{ "kind": "tree", "at": [200, 520] },

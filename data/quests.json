@@ -1,0 +1,49 @@
+{
+	"quests": [
+		{
+			"id": "slime_hunt", "name": "Slime Hunt", "kind": "main", "giver": "merchant", "level": 1,
+			"desc": "Slimes are all over the woods west of town. Thin them out for the merchant.",
+			"objectives": [{ "type": "kill", "monster": "slime", "count": 3 }],
+			"rewards": { "exp": 60, "gold": 30 }
+		},
+		{
+			"id": "trail_report", "name": "Dark Forest Trail", "kind": "main", "giver": "merchant", "turn_in": "guard", "level": 1,
+			"requires": ["slime_hunt"],
+			"desc": "Clear the trail west of town, then report to the guard at the market square.",
+			"objectives": [{ "type": "clear", "dungeon": "forest_trail" }, { "type": "talk", "npc": "guard" }],
+			"rewards": { "exp": 150, "gold": 80, "items": [{ "id": "potion_hp_small", "count": 2 }] }
+		},
+		{
+			"id": "gel_for_the_smith", "name": "Gel for the Smith", "kind": "repeat", "giver": "blacksmith", "level": 2,
+			"desc": "The blacksmith buys slime jelly by the handful. Bring three at a time.",
+			"objectives": [{ "type": "collect", "item": "slime_jelly", "count": 3 }],
+			"rewards": { "gold": 40 }
+		},
+		{
+			"id": "smash_crates", "name": "Smash Crates", "kind": "daily", "giver": "gatekeeper", "level": 1, "auto": true,
+			"desc": "The gatekeeper pays for every five barrels, pots and crates broken in the dungeons. Once a day.",
+			"objectives": [{ "type": "break", "count": 5 }],
+			"rewards": { "exp": 40, "items": [{ "id": "potion_mp_small", "count": 1 }] }
+		},
+		{
+			"id": "boss_tusk", "name": "A Tusk from the Boss", "kind": "side", "giver": "blacksmith", "level": 3, "auto": true,
+			"desc": "Bring down the ogre that rules the Thunder Ruins. The blacksmith wants its tusk.",
+			"objectives": [{ "type": "kill", "rank": "boss", "count": 1 }],
+			"rewards": { "exp": 300, "gold": 200, "items": [{ "id": "iron_scrap", "count": 2 }] }
+		},
+		{
+			"id": "ruins_sweep", "name": "Sweep the Ruins", "kind": "main", "giver": "guard", "level": 3,
+			"requires": ["trail_report"],
+			"desc": "Ogres have moved into the Thunder Ruins. Drive some out and grow strong enough for the tower.",
+			"objectives": [{ "type": "kill", "monster": "ogre", "count": 2 }, { "type": "level", "level": 4 }],
+			"rewards": { "exp": 400, "gold": 150, "items": [{ "id": "book_sp", "count": 1 }] }
+		},
+		{
+			"id": "tower_pass", "name": "A Pass for the Tower", "kind": "main", "giver": "guard", "turn_in": "north_guard", "level": 5,
+			"requires": ["ruins_sweep"],
+			"desc": "The guard vouches for you. Take five slime jelly and two broken barrels' worth of proof to the north quarter.",
+			"objectives": [{ "type": "collect", "item": "slime_jelly", "count": 5 }, { "type": "break", "breakable": "barrel", "count": 2 }],
+			"rewards": { "exp": 500, "gold": 300 }
+		}
+	]
+}

@@ -62,7 +62,7 @@
 			"at": [0.76, 0.27],
 			"color": "#8d93a6",
 			"terrain": "tower",
-			"unlock": { "level": 10 },
+			"unlock": { "level": 10, "quests": ["tower_pass"] },
 			"dungeons": [
 				{
 					"id": "tower_base", "name": "Tower Base", "level": 10, "rooms": 9, "at": [-100, 26],

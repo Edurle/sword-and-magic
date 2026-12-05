@@ -30,10 +30,12 @@ func _draw() -> void:
 	draw_string_outline(font, Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, 4, Color(0, 0, 0, a))
 	draw_string(font, Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, Color(color, a))
 
-static func spawn(layer: Node2D, pos: Vector2, p_text: String, p_color: Color, p_size := 18) -> void:
+## 放一句飘字到 layer 上, 返回它(调的人还要挪它的位置的时候用, 见 main.gd 的 _band_spawn)
+static func spawn(layer: Node2D, pos: Vector2, p_text: String, p_color: Color, p_size := 18) -> FloatingText:
 	var ft := FloatingText.new()
 	ft.text = p_text
 	ft.color = p_color
 	ft.font_size = p_size
 	ft.position = pos
 	layer.add_child(ft)
+	return ft

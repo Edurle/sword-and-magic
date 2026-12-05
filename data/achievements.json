@@ -1,0 +1,34 @@
+{
+	"stages": [
+		{ "points": 0, "name": "Rookie" },
+		{ "points": 30, "name": "Adventurer" },
+		{ "points": 80, "name": "Veteran" },
+		{ "points": 150, "name": "Champion" }
+	],
+	"achievements": [
+		{ "id": "slayer_1", "category": "Battle", "name": "Slayer I", "desc": "Defeat 10 monsters.", "points": 10,
+		  "goal": { "type": "kill", "count": 10 }, "rewards": { "exp": 100 } },
+		{ "id": "slayer_2", "category": "Battle", "name": "Slayer II", "desc": "Defeat 100 monsters.", "points": 30,
+		  "goal": { "type": "kill", "count": 100 }, "rewards": { "exp": 600, "gold": 300 } },
+		{ "id": "ogre_hunter", "category": "Battle", "name": "Ogre Hunter", "desc": "Defeat 20 ogres.", "points": 10,
+		  "goal": { "type": "kill", "monster": "ogre", "count": 20 } },
+		{ "id": "boss_slayer", "category": "Battle", "name": "Boss Slayer", "desc": "Defeat 3 bosses.", "points": 20,
+		  "goal": { "type": "kill", "rank": "boss", "count": 3 } },
+		{ "id": "dungeon_clear_10", "category": "Dungeons", "name": "Dungeon Clearer", "desc": "Clear 10 dungeons.", "points": 20,
+		  "goal": { "type": "clear", "count": 10 } },
+		{ "id": "trail_blazer", "category": "Dungeons", "name": "Trail Blazer", "desc": "Clear the Dark Forest Trail.", "points": 10,
+		  "goal": { "type": "clear", "dungeon": "forest_trail", "count": 1 } },
+		{ "id": "breaker_1", "category": "Dungeons", "name": "Breaker", "desc": "Break 20 breakables.", "points": 10,
+		  "goal": { "type": "break", "count": 20 } },
+		{ "id": "hoarder", "category": "Adventure", "name": "Hoarder", "desc": "Pick up 50 items.", "points": 10,
+		  "goal": { "type": "loot", "count": 50 } },
+		{ "id": "gel_collector", "category": "Adventure", "name": "Jelly Collector", "desc": "Pick up 30 slime jelly.", "points": 10,
+		  "goal": { "type": "loot", "item": "slime_jelly", "count": 30 } },
+		{ "id": "quest_10", "category": "Growth", "name": "Errand Runner", "desc": "Complete 10 quests.", "points": 20,
+		  "goal": { "type": "quest", "count": 10 } },
+		{ "id": "main_5", "category": "Growth", "name": "On the Main Line", "desc": "Complete 5 main quests.", "points": 20,
+		  "goal": { "type": "quest", "kind": "main", "count": 5 } },
+		{ "id": "level_10", "category": "Growth", "name": "Seasoned Adventurer", "desc": "Reach Lv.10.", "points": 30,
+		  "goal": { "type": "level", "level": 10 } }
+	]
+}

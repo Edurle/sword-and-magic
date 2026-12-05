@@ -5,7 +5,7 @@ extends Node
 ##
 ## 规则(和 DNF 一样):
 ##   - 位置就是 Control 自己的锚点 + 偏移, 不另造格式。默认摆法 = 界面建窗口的时候写的那一套(attach 的时候记下来, "回家"就套回去)。
-##     哪些窗口: 技能 / 人物属性 / 物品栏 / 商店 / 结算画面。大地图不挂(它压暗全屏、排在输入链的最前面)
+##     哪些窗口: 技能 / 人物属性 / 物品栏 / 商店 / 任务手册 / 结算画面。大地图不挂(它压暗全屏、排在输入链的最前面)
 ##   - 拖动: 把手(标题那一行)上按下左键、鼠标挪过 DRAG_MIN 像素才算拖; 拖的时候整扇窗口跟着鼠标, 始终留在屏幕里。
 ##     按下就松开 / 手只抖了两三像素 = 只是点了一下, 什么都不变
 ##   - 松开时贴到最近的屏幕角: x / y 各按窗口中心在屏幕的哪一半, 锚点取 0 / 1。之后窗口内容变长(商店的货单多了几行),
@@ -86,12 +86,25 @@ static func find(p_key: String) -> UiWindow:
 			return w
 	return null
 
-## 开着的窗口在屏幕上占的矩形(HUD 的面板按它让位: 压到哪一行哪一行就先收起来)
+## 不是可拖的窗口、但开着的时候也要 HUD 的面板让位的面板(任务界面和 NPC 说话的那一块, 见 QuestUI._build_talk): 界面建好面板之后挂上来
+static var _extra: Array[Control] = []
+
+## 挂上一块这样的面板。以前的场景释放了, 它挂的那一块已经没了: 先清掉(不然越积越多)
+static func watch_panel(panel: Control) -> void:
+	for i in range(_extra.size() - 1, -1, -1):
+		if not is_instance_valid(_extra[i]):
+			_extra.remove_at(i)
+	_extra.append(panel)
+
+## 开着的窗口在屏幕上占的矩形(HUD 的面板按它让位: 压到哪一行哪一行就先收起来); 挂上来的那几块面板开着的时候也算
 static func open_rects() -> Array[Rect2]:
 	var rects: Array[Rect2] = []
 	for w in windows():
 		if w.panel.is_visible_in_tree():
 			rects.append(w.panel.get_global_rect())
+	for c in _extra:
+		if is_instance_valid(c) and c.is_visible_in_tree():
+			rects.append(c.get_global_rect())
 	return rects
 
 ## 现在提到最前面的那个窗口(它的界面在 TOP_LAYER); 还没有返回 null
