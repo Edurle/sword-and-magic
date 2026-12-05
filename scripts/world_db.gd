@@ -14,13 +14,21 @@ extends RefCounted
 ##     第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(和 DNF 一样; 记录在 Game.cleared)
 ##   regions  区域, 每个:
 ##       {"id": "grand_woods", "name": "Grand Woods", "blurb": "...", "at": [0.24, 0.6], "color": "#5f8f47", "terrain": "woods",
+##        "unlock": {"level": 10, "cleared": ["thunder_ruins"]},
 ##        "dungeons": [
-##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4], "desc": "..."}]}
+##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4], "desc": "...",
+##           "unlock": {"cleared": ["thunder_ruins"]}}]}
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
 ##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽)
+##     unlock     可选, 区域的解锁条件(和 DNF 一样: 到了等级、通关了前面的地牢才开), 不写 = 一开始就开着:
+##            level    人物至少几级(>= 1 的整数)
+##            cleared  通关过哪些地牢才开: 地牢 id 的数组(任意一档难度通关过就算), 可以指别的区域里的地牢
+##            锁着的区域里每个地牢都进不去
 ##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](按单元算, 一个单元 = 一屏;
 ##           不写 8 x 6; 房间占 1 ~ 9 个单元, 所以网格要比房间数大不少),
 ##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明,
+##           unlock 可选, 这个地牢自己的解锁条件(写法同区域的): 它所属的区域开着、并且它自己的条件也满足才开,
+##                     不写 = 所属的区域开着就能进,
 ##           monsters 普通房间允许的怪(至少一种), elites 可选, 精英房里的精英从哪些怪里抽(不写 = 精英房按普通房间刷),
 ##           elite_rooms / event_rooms 可选, 几个精英房 / 几个奇遇房(不写 0; 两个加起来不能超过 rooms - 2),
 ##           boss Boss 房的 Boss, boss_minions 可选, Boss 房里跟着 Boss 的怪,
@@ -45,9 +53,12 @@ extends RefCounted
 ##                       摆在哪儿见 Room._populate。可破坏物不是怪, 不占怪物值
 ##           校验: from 最小的那几种怪里最便宜的一种也比一个单元的怪物值贵时报错(离起点房最近的那种深度上一格的普通房间会是空的;
 ##           更深的地方这些怪照样出, 所以只查最靠前的一段就够)
+##           unlock 写坏了(不是对象 / 不认识的键 / level 不是 >= 1 的整数 / cleared 不是地牢 id 的数组)当没写, 记一条错误;
+##           cleared 里不认识的地牢丢掉并报错; 解锁条件互相等着的地牢(A 要通关 B、B 所在的区域又要通关 A)永远开不了, 报错
 ##
 ## 想加一个地牢: 往它所属的区域的 dungeons 里加一份。
 ## 想加一个区域: 往 regions 里加一份, 再在城镇的配置里给它一扇门(data/towns.json 的 portals, 见 TownDB)。
+## 想让一个区域 / 地牢到了等级、或者通关了某个地牢才开: 给它写上 unlock。
 ## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。想让它有可破坏物: 写上 breakables(种类)和 breakable_count(每个单元几个)。
 ## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
@@ -195,6 +206,83 @@ static func _parse(data: Dictionary) -> void:
 				_areas.append(a)
 		else:
 			_fail("regions 里的一项不是一个对象: %s" % str(v))
+	_link_unlocks()
+	_check_unlock_cycles()
+
+## 区域 / 地牢的解锁条件(配置里的 unlock): 没写 = 没有条件(null)。
+## 写坏了当没写并记一条错误: 不是对象、里面有不认识的键、level 不是 >= 1 的整数、cleared 不是字符串的数组(坏掉的那一项不收)。
+## 写了但一个条件都没有的, 也当没写
+static func _parse_unlock(v, where: String) -> GameData.UnlockDef:
+	if v == null:
+		return null
+	if not (v is Dictionary):
+		_fail("%s 的 unlock 要是一个对象: '%s'" % [where, str(v)])
+		return null
+	_check_keys(v, ["level", "cleared"], "%s 的 unlock" % where)
+	var u := GameData.UnlockDef.new()
+	if v.has("level"):   # 不写 = 不看等级: 只查写了的(默认值 0 不过 >= 1 的校验)
+		u.level = _whole(v["level"], "%s 的 unlock.level" % where, 1, 0)
+	var list = v.get("cleared", [])
+	if not (list is Array):
+		_fail("%s 的 unlock.cleared 要是一个数组(要通关过哪些地牢, 写地牢的 id): '%s'" % [where, str(list)])
+	else:
+		for e in list:
+			if e is String and e != "":
+				if not u.cleared.has(e):
+					u.cleared.append(e)
+			else:
+				_fail("%s 的 unlock.cleared 里的一项要是地牢的 id: '%s'" % [where, str(e)])
+	return null if u.is_empty() else u
+
+## 解锁条件里写的是不是认识的地牢: 不认识的丢掉并报错。全部区域读完之后再做(区域的条件可以指后面的区域里的地牢)
+static func _link_unlocks() -> void:
+	for a in _areas:
+		_prune(a.unlock, "区域 '%s'" % a.id)
+		for d in a.dungeons:
+			_prune(d.unlock, "地牢 '%s'" % d.id)
+
+static func _prune(u: GameData.UnlockDef, where: String) -> void:
+	if u == null:
+		return
+	var kept: Array[String] = []
+	for id in u.cleared:
+		if _dungeons.has(id):
+			kept.append(id)
+		else:
+			_fail("%s 的 unlock.cleared 里有不认识的地牢 '%s'(要是 world.json 里的地牢的 id), 这一条不收" % [where, id])
+	u.cleared = kept
+
+## a 这个区域里的地牢 d 要通关过哪些地牢才开: 区域的条件和它自己的并起来(重复的只留一个)
+static func _prerequisites(a: GameData.AreaDef, d: GameData.DungeonDef) -> Array[String]:
+	var ids: Array[String] = []
+	var merged := GameData.UnlockDef.merge(a.unlock, d.unlock)
+	if merged != null:
+		ids = merged.cleared
+	return ids
+
+## 解锁条件会不会互相等着: A 要通关 B 才开, B(或 B 所在的区域)又要通关 A, 两个就永远开不了。
+## 等级总有一天会到, 所以只看通关条件: 从"一个通关条件都没有的"起, 一轮一轮地把"要通关的都开得了的"加进来,
+## 加不动了以后还开不了的就是成了一圈(包括指着它自己的), 每个报一条错误
+static func _check_unlock_cycles() -> void:
+	var reachable := {}   # 地牢的 id -> 开得了
+	var progress := true
+	while progress:
+		progress = false
+		for a in _areas:
+			for d in a.dungeons:
+				if reachable.has(d.id):
+					continue
+				var ok := true
+				for id in _prerequisites(a, d):
+					ok = ok and reachable.has(id)
+				if ok:
+					reachable[d.id] = true
+					progress = true
+	for a in _areas:
+		for d in a.dungeons:
+			if not reachable.has(d.id):
+				_fail("地牢 '%s' 的解锁条件成了一圈: 它(或它所属的区域 '%s')要通关的地牢自己也要等它通关才开, 永远开不了"
+					% [d.id, a.id])
 
 ## 一档难度。id 重复 / 缺了记一条错误, 但这一档还算数(档数和顺序不变)
 static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> GameData.DifficultyDef:
@@ -221,7 +309,7 @@ static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> G
 
 ## 一个区域和它的地牢。id 缺了 / 重复了返回 null(这个区域不要了); 地牢各自校验, 坏掉的那一个不要
 static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
-	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "dungeons"], "区域 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "unlock", "dungeons"], "区域 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("区域 %s: 要有 id" % str(raw))
@@ -240,6 +328,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 		_fail("%s 的 terrain 只能是 %s 里的一个: '%s'" % [where, str(TERRAINS), terrain])
 		terrain = TERRAINS[0]
 	a.terrain = terrain
+	a.unlock = _parse_unlock(raw.get("unlock", null), where)
 	var list = raw.get("dungeons", [])
 	if not (list is Array):
 		_fail("%s 的 dungeons 不是一个数组" % where)
@@ -265,7 +354,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 
 ## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
 static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
-	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "unlock", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
 		"breakables", "breakable_count"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
@@ -283,6 +372,7 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	d.display_name = _text(raw, "name", where, id)
 	d.desc = _text(raw, "desc", where, "")
 	d.at = _pair(raw.get("at", [0, 0]), "%s 的 at" % where, Vector2.ZERO)
+	d.unlock = _parse_unlock(raw.get("unlock", null), where)
 	d.monster_budget = _whole(raw.get("monster_budget", default_budget), "%s 的 monster_budget" % where, 1, default_budget)
 	d.monsters = _parse_spawns(raw.get("monsters", []), "%s 的 monsters" % where)
 	if d.monsters.is_empty():

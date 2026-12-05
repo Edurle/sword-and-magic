@@ -16,6 +16,7 @@ extends Node
 ## + 可破坏物(breakables.json 和地牢配置里的 breakables: 木桶 / 罐子挨人物这边的打会碎、碎了掉东西; 配置、房间里的摆放、同格 / 一下算一下 / 飞行物 / 区域 / 召唤物、碎了之后)
 ## + 设置(开关和按键: 能改键的动作、冲突交换、至少留一个键、设置文件)、系统菜单 / 选项窗口(Esc、两页、改键的流程、键帽跟着换、返回角色选择 / 退出游戏)、指令的奖励和开关
 ## + 多语言的细节(可数的话按数量挑形式: 英文单 / 复数、中文一种、按语言的复数规则; 数字的写法: 千分位 / 小数点配在语言列表里、数字的字形由引擎换、金币 / 经验 / 小数跟着走)
+## + 区域 / 地牢的解锁(到了等级、通关了前面的地牢才开: 配置的读取和校验、成了一圈的条件、开没开的查询、升级 / 通关之后开了的报一声、大地图上锁着的样子、锁着的进不去)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -1421,8 +1422,10 @@ func _run() -> void:
 	await _test_dead_return()
 	print("=== world map: its config, what a difficulty does to monsters / exp / drops, choosing a dungeon on it ===")
 	await _test_world_config()
+	await _test_unlock_config()
 	await _test_difficulty()
 	await _test_world_map()
+	await _test_unlock()
 	print("=== town config: the town and its districts read from towns.json, its validation, the fallback town ===")
 	await _test_town_config()
 	print("=== monsters: the monster table, which monsters a dungeon spawns, what the rooms really contain ===")
@@ -4100,6 +4103,139 @@ func _test_world_config() -> void:
 	WorldDB.ensure_loaded()
 	_check(WorldDB.errors.is_empty() and WorldDB.areas().size() == areas.size() and WorldDB.difficulty_count() == diffs.size(), "VALIDATION: the real config loads again after the broken one")
 
+# ---------------------------------------------------------------- 区域 / 地牢解锁的配置
+## 一份解锁条件里的等级(没有条件 = 0)。测试里取它之前不用再判空
+func _unlock_level(u: GameData.UnlockDef) -> int:
+	return u.level if u != null else 0
+
+## 配置里一个区域 / 地牢的 unlock 和读出来的 UnlockDef 是不是一回事(没写 / 写了空的都是 null; cleared 里重复的只留一个)
+func _unlock_matches(raw: Dictionary, u: GameData.UnlockDef) -> bool:
+	var block = raw.get("unlock", null)
+	if not (block is Dictionary) or (block as Dictionary).is_empty():
+		return u == null
+	if u == null or u.level != int(block.get("level", 0)):
+		return false
+	var ids: Array[String] = []
+	for id in block.get("cleared", []):
+		if not ids.has(str(id)):
+			ids.append(str(id))
+	return u.cleared == ids
+
+## 区域 / 地牢的解锁条件(world.json 里的 unlock: 到了等级、通关了前面的地牢才开)读出来的值和文件里写的一致;
+## 写坏了每一处都报出来; 要通关的地牢互相等着的报出来; 读完坏的再读真的没问题
+func _test_unlock_config() -> void:
+	WorldDB.ensure_loaded()
+	var area_count := WorldDB.areas().size()
+	# --- 真正的配置: 没有错误; 每个区域 / 地牢的 unlock 和文件里写的一致(不写死内容: 文件改了这个测试照样成立)。
+	#     测试数据把几种写法都用上了: 区域按等级锁的, 地牢只按等级 / 只按通关 / 两样都要求的
+	var raw: Dictionary = JSON.parse_string(FileAccess.open(WorldDB.PATH, FileAccess.READ).get_as_text())
+	var same := true
+	var region_level := 0
+	var level_only := 0
+	var clear_only := 0
+	var both := 0
+	for r in raw["regions"]:
+		var a: GameData.AreaDef = WorldDB.area(str(r["id"]))
+		same = same and a != null and _unlock_matches(r, a.unlock)
+		if a != null and a.unlock != null and a.unlock.level > 0:
+			region_level += 1
+		for rd in r["dungeons"]:
+			var d: GameData.DungeonDef = WorldDB.dungeon(str(rd["id"]))
+			same = same and d != null and _unlock_matches(rd, d.unlock)
+			if d == null or d.unlock == null:
+				continue
+			var has_level := d.unlock.level > 0
+			var has_clear := not d.unlock.cleared.is_empty()
+			level_only += 1 if has_level and not has_clear else 0
+			clear_only += 1 if has_clear and not has_level else 0
+			both += 1 if has_level and has_clear else 0
+	_check(WorldDB.errors.is_empty() and same, "UNLOCK CONFIG: world.json loads without errors and every region's / dungeon's unlock matches the file  %s" % str(WorldDB.errors))
+	_check(region_level > 0 and level_only > 0 and clear_only > 0 and both > 0,
+		"UNLOCK CONFIG: the test data locks a region by level, and has dungeons locked by level only, by clearing only and by both (%d / %d / %d / %d)"
+		% [region_level, level_only, clear_only, both])
+
+	# --- 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [{"id": "normal", "name": "Normal"}],
+		"regions": [
+			{"id": "a", "name": "A", "unlock": "nope", "dungeons": [
+				# a0 要通关排在它后面的 a1: 顺序无所谓, 不是成圈
+				{"id": "a0", "name": "A0", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"cleared": ["a1"]}},
+				{"id": "a1", "name": "A1", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"level": 3, "extra": 1}},
+				{"id": "a2", "name": "A2", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"level": 2.5, "cleared": "a1"}},
+				{"id": "a3", "name": "A3", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"level": 0, "cleared": ["a1", "nope", 7, "a1"]}},
+				{"id": "a4", "name": "A4", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {}},
+				{"id": "a5", "name": "A5", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"level": true}},
+			]},
+			# 区域要通关它自己里面的地牢: 那个地牢永远开不了; 条件里还混了一个不认识的地牢
+			{"id": "b", "name": "B", "unlock": {"cleared": ["b1", "ghost"]}, "dungeons": [
+				{"id": "b1", "name": "B1", "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
+			]},
+			# c1 / c2 互相等着, 两个都开不了; c3 指着前面一个区域里的地牢, 没问题
+			{"id": "c", "name": "C", "dungeons": [
+				{"id": "c1", "name": "C1", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"cleared": ["c2"]}},
+				{"id": "c2", "name": "C2", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"cleared": ["c1"]}},
+				{"id": "c3", "name": "C3", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "unlock": {"cleared": ["a1"]}},
+			]},
+		],
+	})
+	WorldDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := WorldDB.errors
+	var area_a := WorldDB.area("a")
+	var area_b := WorldDB.area("b")
+	var a0 := WorldDB.dungeon("a0")
+	var a1 := WorldDB.dungeon("a1")
+	var a2 := WorldDB.dungeon("a2")
+	var a3 := WorldDB.dungeon("a3")
+	var a4 := WorldDB.dungeon("a4")
+	var a5 := WorldDB.dungeon("a5")
+	var c3 := WorldDB.dungeon("c3")
+	# 一个个先判空再取: 读坏了是这一项干净的红, 不是脚本错误
+	var kept := (area_a != null and area_a.unlock == null and a0 != null and a0.unlock != null and a0.unlock.cleared == ["a1"]
+		and a1 != null and a1.unlock != null and a1.unlock.level == 3 and a2 != null and a2.unlock == null
+		and a3 != null and a3.unlock != null and a3.unlock.level == 0 and a3.unlock.cleared == ["a1"] and a4 != null and a4.unlock == null
+		and a5 != null and a5.unlock == null and area_b != null and area_b.unlock != null and area_b.unlock.cleared == ["b1"]
+		and c3 != null and c3.unlock != null and c3.unlock.cleared == ["a1"])
+	_check(kept, "VALIDATION: a broken unlock counts as not written; an unknown key is reported while the rest is kept; a bad level / id / unknown dungeon is dropped, duplicates merged; a condition may point into an earlier region")
+	var parts := ["区域 'a' 的 unlock 要是一个对象", "地牢 'a1' 的 unlock 里有不认识的字段 'extra'", "地牢 'a2' 的 unlock.level 要是一个 >= 1 的整数",
+		"地牢 'a2' 的 unlock.cleared 要是一个数组", "地牢 'a3' 的 unlock.level 要是一个 >= 1 的整数", "地牢 'a3' 的 unlock.cleared 里的一项要是地牢的 id: '7'",
+		"地牢 'a3' 的 unlock.cleared 里有不认识的地牢 'nope'", "地牢 'a5' 的 unlock.level 要是一个 >= 1 的整数: 'true'",
+		"区域 'b' 的 unlock.cleared 里有不认识的地牢 'ghost'",
+		"地牢 'b1' 的解锁条件成了一圈", "地牢 'c1' 的解锁条件成了一圈", "地牢 'c2' 的解锁条件成了一圈"]
+	_check(bad.size() == parts.size() and _missing(bad, parts) == "",
+		"VALIDATION: all %d problems in the broken unlock config are reported (expected %d), each waiting dungeon named  %s" % [bad.size(), parts.size(), str(bad)])
+	_check(not _says(bad, "a0"), "VALIDATION: a dungeon that waits for one listed after it is not mistaken for a cycle")
+
+	# --- 两份条件合起来(区域的和地牢的): 等级取高的, 要通关的地牢并起来(前面的在前, 重复的只留一个); 一边是空的也行
+	var x := GameData.UnlockDef.new()
+	x.level = 3
+	x.cleared = ["p", "q"]
+	var y := GameData.UnlockDef.new()
+	y.level = 5
+	y.cleared = ["q", "r"]
+	var merged := GameData.UnlockDef.merge(x, y)
+	var swapped := GameData.UnlockDef.merge(y, x)
+	var only_y := GameData.UnlockDef.merge(null, y)
+	var bare := GameData.UnlockDef.new()
+	var nothing := GameData.UnlockDef.merge(null, null)
+	var only_bare := GameData.UnlockDef.merge(bare, null)
+	_check(merged != null and swapped != null and merged != swapped and merged.level == 5 and merged.cleared == ["p", "q", "r"] and swapped.level == 5
+		and swapped.cleared == ["q", "r", "p"] and only_y != null and only_y.level == 5 and only_y.cleared == ["q", "r"]
+		and only_y != y and only_bare == null and nothing == null and bare.is_empty() and not only_y.is_empty() and x.cleared == ["p", "q"],
+		"UNLOCK DEF: merging a region's conditions and a dungeon's takes the higher level and the union of the dungeons in order, without touching either; nothing on one side is fine; empty is null")
+	x.cleared = []
+	y.level = 0
+	_check(not x.is_empty() and not y.is_empty(), "UNLOCK DEF: a condition with only a level, or only a dungeon to clear, is not empty")
+	x.level = 0
+	y.cleared = []
+	_check(x.is_empty() and y.is_empty() and GameData.UnlockDef.merge(x, y) == null, "UNLOCK DEF: empty means neither a level nor a dungeon to clear, and two empty ones merge to null")
+	# 重新读真正的配置
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty() and WorldDB.areas().size() == area_count and WorldDB.dungeon("forest_trail").unlock == null,
+		"VALIDATION: the real config loads again after the broken one")
+
 # ---------------------------------------------------------------- 城镇配置
 ## 喂 TownDB 一份配置(不动真正的配置文件), 返回它报出来的错误。之后要 _reset() + ensure_loaded() 重新读真正的配置
 func _town_errors(data: Dictionary) -> PackedStringArray:
@@ -4683,11 +4819,20 @@ func _test_world_map() -> void:
 	await _mouse_click(map.chip(1).get_global_rect().get_center())
 	_check(map.selected_difficulty() == WorldDB.difficulty(0) and map.status_text() == "Locked  ·  clear %s first" % WorldDB.difficulty(0).display_name,
 		"MAP: clicking a locked difficulty keeps the selection and says what to clear first")
-	# 地图上点地牢标记 = 选中它(和它所在的区域); 点区域 = 选中它和它的第一个地牢
+	# 地图上点地牢标记 = 选中它(和它所在的区域); 点区域 = 选中它和它的第一个地牢。
+	# 锁着的区域 / 地牢也选得中(为了看它还差什么, 见 _test_unlock), 所以"比人物等级高"要挑一个开着的、等级比人物高的地牢
 	var far: GameData.DungeonDef = other.dungeons[other.dungeons.size() - 1]
 	await _mouse_click(map.marker_center(far))
 	_check(map.selected_area() == other and map.selected_dungeon() == far and map.selected_difficulty() == WorldDB.difficulty(0),
-		"MAP: clicking a dungeon's marker on the map selects it and its area")
+		"MAP: clicking a dungeon's marker on the map selects it and its area, locked or not")
+	var high: GameData.DungeonDef = null   # 开着的、推荐等级比新人物高的第一个地牢
+	for a in areas:
+		for d in a.dungeons:
+			if high == null and game.dungeon_unlocked(d) and d.level > player.level:
+				high = d
+	_check(high != null, "MAP: setup - the config has a dungeon that is open to a new character and above its level")
+	if high != null:
+		await _mouse_click(map.marker_center(high))
 	_check(map.chip(0).too_high and map.status_text() == "Above your level  ·  you are Lv.%d" % player.level,
 		"MAP: a dungeon above the character's level says so (its levels are red)")
 	await _mouse_click(map.area_center(first))
@@ -4736,6 +4881,441 @@ func _test_world_map() -> void:
 	await _clear_boss_room(main)
 	_check(game.cleared_rank(target.id) == count and game.highest_cleared(target) == WorldDB.difficulty(count - 1) and unlocked.size() == 1,
 		"CLEAR: clearing the top difficulty fills the record and announces nothing")
+	await _drop(main)
+
+## 按几份解锁条件另算一遍现在满不满足: 人物到了里面最高的那个等级, 并且要通关的地牢每一个都通关过。
+## cleared 是通关记录(地牢 id -> 通关到第几档)。测试里拿它和 Game 的查询比, 期望值不靠 Game 自己算
+func _conditions_met(conds: Array, level: int, cleared: Dictionary) -> bool:
+	var need := 0
+	for u: GameData.UnlockDef in conds:
+		if u == null:
+			continue
+		need = maxi(need, u.level)
+		for id in u.cleared:
+			if int(cleared.get(id, 0)) <= 0:
+				return false
+	return level >= need
+
+## 状态从 before 变成 after(各是 [等级, 通关记录])的时候, 哪些区域 / 地牢是新开的: [区域, 地牢], 按配置里的顺序。
+## 区域第一次开的算区域(它里面跟着一起开的地牢不单独算); 区域原来就开着、里面的地牢这时才开的算地牢
+func _newly_opened(before: Array, after: Array) -> Array:
+	var areas: Array[GameData.AreaDef] = []
+	var dungeons: Array[GameData.DungeonDef] = []
+	for a in WorldDB.areas():
+		var was := _conditions_met([a.unlock], before[0], before[1])
+		if not was and _conditions_met([a.unlock], after[0], after[1]):
+			areas.append(a)
+		elif was:
+			for d in a.dungeons:
+				if not _conditions_met([a.unlock, d.unlock], before[0], before[1]) and _conditions_met([a.unlock, d.unlock], after[0], after[1]):
+					dungeons.append(d)
+	return [areas, dungeons]
+
+## d 要通关哪些地牢才开(它自己的条件和它所属区域的), 一路往前追到头(那些地牢自己要的也算): 地牢 id -> 1
+func _prerequisites_of(d: GameData.DungeonDef) -> Dictionary:
+	var result := {}
+	var queue: Array[String] = []
+	var owner := WorldDB.area_of(d.id)
+	for u: GameData.UnlockDef in [owner.unlock, d.unlock]:
+		if u != null:
+			queue.append_array(u.cleared)
+	while not queue.is_empty():
+		var id: String = queue.pop_back()
+		if result.has(id):
+			continue
+		result[id] = 1
+		var next := WorldDB.dungeon(id)
+		var o := WorldDB.area_of(id)
+		for u: GameData.UnlockDef in [o.unlock, next.unlock]:
+			if u != null:
+				queue.append_array(u.cleared)
+	return result
+
+## FX 层里有没有一行字里带着 part 的飘字
+func _floating_with(main: Node2D, part: String) -> bool:
+	for f in main.get_node("FX").get_children():
+		if f is FloatingText and (f as FloatingText).text.contains(part):
+			return true
+	return false
+
+# ---------------------------------------------------------------- 区域 / 地牢的解锁
+## 哪些区域 / 地牢开得开(到了等级、通关了前面的地牢)和配置里的条件一致; 升级 / 通关之后开了的报一声(头顶飘字);
+## 锁着的地牢进不去(大地图上的 Enter、直接调 enter_dungeon); 大地图上锁着的样子和写着的原因(英文 / 中文);
+## 通往锁着区域的门; 存档不用多存、读档回来不重报
+func _test_unlock() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var map := _world_map(main)
+	var areas := WorldDB.areas()
+	var first: GameData.AreaDef = areas[0]
+	var normal := WorldDB.difficulty(0)
+	var top := CharacterDB.max_level()
+	var everyone := {}   # 每个地牢都通关过的记录
+	for a in areas:
+		for d in a.dungeons:
+			everyone[d.id] = 1
+
+	# --- 规则: 几种状态下 Game 说开没开, 和按配置里的条件另算的一致。
+	#     新人物有锁着的; 满级 + 全通关的全开着; 1 级就算全通关了, 按等级锁的还锁着
+	var audit := func(level: int, cleared: Dictionary) -> Dictionary:   # 数出锁着的区域 / 地牢各几个, 并记下和另算的是不是一致
+		player.level = level
+		game.cleared = cleared.duplicate()
+		var result := {"areas": 0, "dungeons": 0, "same": true}
+		for a in areas:
+			var open := game.area_unlocked(a)
+			result["same"] = result["same"] and open == _conditions_met([a.unlock], level, cleared)
+			result["areas"] += 0 if open else 1
+			for d in a.dungeons:
+				open = game.dungeon_unlocked(d)
+				result["same"] = result["same"] and open == _conditions_met([a.unlock, d.unlock], level, cleared)
+				result["dungeons"] += 0 if open else 1
+		return result
+	var half := {}   # 排在双数的地牢都通关过(通关到最高一档)
+	var n := 0
+	for a in areas:
+		for d in a.dungeons:
+			n += 1
+			if n % 2 == 0:
+				half[d.id] = WorldDB.difficulty_count()
+	var fresh: Dictionary = audit.call(1, {})
+	var half_way: Dictionary = audit.call(top / 2, half)
+	var all_open: Dictionary = audit.call(top, everyone)
+	var low_clear: Dictionary = audit.call(1, everyone)
+	_check(fresh["same"] and half_way["same"] and all_open["same"] and low_clear["same"],
+		"UNLOCK: a new character, half cleared at Lv.%d, everything cleared at max level, level 1 with everything cleared: Game agrees with the conditions in the config" % (top / 2))
+	_check(fresh["areas"] > 0 and fresh["dungeons"] > 0 and all_open["areas"] == 0 and all_open["dungeons"] == 0,
+		"UNLOCK: a new character finds %d locked regions and %d locked dungeons; at max level with everything cleared they are all open" % [fresh["areas"], fresh["dungeons"]])
+	_check(low_clear["dungeons"] > 0, "UNLOCK: clearing everything at level 1 still leaves the dungeons locked by level locked (%d)" % low_clear["dungeons"])
+
+	# --- 还差什么: 地牢自己的条件和它所属区域的合起来; 等级已经够了的写 0, 通关过了的不列
+	player.level = 1
+	game.cleared = {}
+	var both: GameData.DungeonDef = null   # 自己的条件里既要等级又要通关别的地牢的地牢
+	for a in areas:
+		for d in a.dungeons:
+			if both == null and d.unlock != null and d.unlock.level > 0 and not d.unlock.cleared.is_empty():
+				both = d
+	_check(both != null, "UNLOCK: setup - the config has a dungeon that needs both a level and a cleared dungeon")
+	if both == null:
+		await _drop(main)
+		return
+	var owner: GameData.AreaDef = WorldDB.area_of(both.id)
+	var state: Dictionary = game.unlock_state(both)
+	var wants: Array[String] = []
+	for u: GameData.UnlockDef in [owner.unlock, both.unlock]:
+		if u != null:
+			for id in u.cleared:
+				if not wants.has(id):
+					wants.append(id)
+	var missing_ok := (state["missing"] as Array).size() == wants.size()
+	for i in wants.size():
+		missing_ok = missing_ok and (state["missing"] as Array)[i] == WorldDB.dungeon(wants[i])
+	_check(not state["ok"] and state["level"] == maxi(_unlock_level(owner.unlock), _unlock_level(both.unlock)) and missing_ok,
+		"UNLOCK: unlock_state lists the level still needed and the dungeons still to clear (the dungeon's own and its region's together)")
+	var plain: Dictionary = game.unlock_state(WorldDB.dungeon("forest_trail"))
+	_check(plain["ok"] and plain["level"] == 0 and (plain["missing"] as Array).is_empty() and game.unlock_state(_test_dungeon_def())["ok"],
+		"UNLOCK: a dungeon without conditions - in the config or not - has nothing left to ask for")
+	var none: Dictionary = game.unlock_state(null)
+	_check(none.has("ok") and not none["ok"] and none.has("level") and none["level"] == 0, "UNLOCK: no dungeon at all is never open, and asks for nothing")
+	player.level = top
+	game.cleared = {}
+	var level_met: Dictionary = game.unlock_state(both)
+	game.cleared = {wants[0]: 1}
+	var partial: Dictionary = game.unlock_state(both)
+	player.level = 1
+	game.cleared = {}
+	_check(level_met["level"] == 0 and (level_met["missing"] as Array).size() == wants.size() and not level_met["ok"]
+		and (partial["missing"] as Array).size() == maxi(wants.size() - 1, 0) and partial["ok"] == (wants.size() <= 1),
+		"UNLOCK: a level that is reached is no longer listed, a dungeon that was cleared drops off the list")
+
+	# --- 升级开出东西: 到了第一个有等级条件的等级, 新开的区域 / 地牢报上去(unlocks_announced), 头顶飘字; 再升一级什么都没开就不报
+	var lift := 0   # 最小的 > 1 的等级条件
+	for a in areas:
+		if a.unlock != null and a.unlock.level > 1:
+			lift = mini(lift, a.unlock.level) if lift > 0 else a.unlock.level
+		for d in a.dungeons:
+			if d.unlock != null and d.unlock.level > 1:
+				lift = mini(lift, d.unlock.level) if lift > 0 else d.unlock.level
+	_check(lift > 1, "UNLOCK: setup - the test data locks something by a level above 1 (Lv.%d)" % lift)
+	# 这一段不手动对快照(直接改等级 / 通关记录不会重算): 第一次升级靠的是开局记下的那一份——一直开着的那几个不算"刚开的"
+	player.level = lift - 1
+	game.cleared = {}
+	var announced: Array = []   # 每一回的 [新开的区域, 新开的地牢]
+	game.unlocks_announced.connect(func(a: Array, d: Array) -> void: announced.append([a, d]))
+	player.gain_exp(CharacterDB.exp_to_next(lift - 1))
+	await _step(2)
+	var want: Array = _newly_opened([lift - 1, {}], [lift, {}])
+	_check(player.level == lift and announced.size() == 1 and announced[0][0] == want[0] and announced[0][1] == want[1]
+		and (not (want[0] as Array).is_empty() or not (want[1] as Array).is_empty()),
+		"UNLOCK: the level-up that reaches a locked region / dungeon announces exactly what opened: a region opening for the first time, and dungeons opening in regions that were already open  [%d regions / %d dungeons]"
+		% [(want[0] as Array).size(), (want[1] as Array).size()])
+	var floated := _floating(main, "LEVEL UP!  Lv.%d" % lift)
+	for a in want[0]:
+		floated = floated and _floating(main, "%s unlocked" % (a as GameData.AreaDef).display_name)
+	for d in want[1]:
+		floated = floated and _floating(main, "%s unlocked" % (d as GameData.DungeonDef).display_name)
+	_check(floated, "UNLOCK: what opened is announced above the player's head, each by name, next to the level-up text")
+	player.gain_exp(CharacterDB.exp_to_next(lift))
+	await _step(2)
+	var quiet: Array = _newly_opened([lift, {}], [lift + 1, {}])
+	var quiet_count: int = 0 if (quiet[0] as Array).is_empty() and (quiet[1] as Array).is_empty() else 1
+	_check(player.level == lift + 1 and announced.size() == 1 + quiet_count, "UNLOCK: a level-up that opens nothing announces nothing (one more level here opens %d things)" % [quiet_count])
+	# 区域靠等级开的: 升到它的等级, 报的是区域自己, 它里面跟着一起开的地牢不单独报(也不飘字)
+	var region_lift := 0   # 区域的等级条件里最小的那个(> 1)
+	for a in areas:
+		if a.unlock != null and a.unlock.level > 1:
+			region_lift = mini(region_lift, a.unlock.level) if region_lift > 0 else a.unlock.level
+	_check(region_lift > 1, "UNLOCK: setup - the test data locks a region by a level above 1 (Lv.%d)" % region_lift)
+	player.level = region_lift - 1
+	game.cleared = {}
+	game._rescan_unlocks()
+	var told := announced.size()   # 这之前报过几回
+	player.gain_exp(CharacterDB.exp_to_next(region_lift - 1))
+	await _step(2)
+	want = _newly_opened([region_lift - 1, {}], [region_lift, {}])
+	_check(player.level == region_lift and not (want[0] as Array).is_empty() and announced.size() == told + 1 and announced[told][0] == want[0] and announced[told][1] == want[1],
+		"UNLOCK: the level-up that reaches a locked region's level announces the region itself and nothing else  [%d regions / %d dungeons]" % [(want[0] as Array).size(), (want[1] as Array).size()])
+	floated = not (want[0] as Array).is_empty()
+	for a in want[0]:
+		var opened: GameData.AreaDef = a
+		floated = floated and _floating(main, "%s unlocked" % opened.display_name)
+		for d in opened.dungeons:
+			if game.dungeon_unlocked(d):
+				floated = floated and not _floating(main, "%s unlocked" % d.display_name)
+	_check(floated, "UNLOCK: the region's name floats above the player's head; the dungeons that opened with it are not announced on their own")
+
+	# --- 通关开出东西: 等级够了(满级), 通关了被别的条件等着的那一个地牢 -> 等着它的开了, 报一声; 同一个再通关一次不报
+	player.level = top
+	game.cleared = {}
+	game._rescan_unlocks()
+	var feeder: GameData.DungeonDef = null   # 被别的解锁条件指着的地牢
+	for a in areas:
+		for u: GameData.UnlockDef in [a.unlock]:
+			if feeder == null and u != null and not u.cleared.is_empty():
+				feeder = WorldDB.dungeon(u.cleared[0])
+		for d in a.dungeons:
+			if feeder == null and d.unlock != null and not d.unlock.cleared.is_empty():
+				feeder = WorldDB.dungeon(d.unlock.cleared[0])
+	_check(feeder != null and game.dungeon_unlocked(feeder), "UNLOCK: setup - a dungeon that other unlock conditions wait for is itself open at max level")
+	if feeder == null:
+		await _drop(main)
+		return
+	var count := announced.size()
+	await game.enter_dungeon(feeder, DungeonLayout.from_cells(SINGLE, START, START), normal)
+	await _step(2)
+	_pacify(main)
+	_kill_all(main)
+	await _step(5)
+	want = _newly_opened([top, {}], [top, {feeder.id: 1}])
+	_check(game.cleared_rank(feeder.id) == 1 and announced.size() == count + 1 and announced[count][0] == want[0] and announced[count][1] == want[1],
+		"UNLOCK: clearing the dungeon others wait for opens them and announces exactly those (%d regions / %d dungeons); ones that still wait for something else are not"
+		% [(want[0] as Array).size(), (want[1] as Array).size()])
+	floated = not (want[1] as Array).is_empty()
+	for d in want[1]:
+		floated = floated and _floating(main, "%s unlocked" % (d as GameData.DungeonDef).display_name)
+	_check(floated, "UNLOCK: a dungeon that opened is announced above the player's head")
+	count = announced.size()
+	await _press("reset")
+	await _settle(main)
+	await _clear_boss_room(main)
+	_check(game.cleared_rank(feeder.id) == 1 and announced.size() == count, "UNLOCK: clearing the same dungeon again announces nothing")
+	# 区域靠通关开的(等级早就够了): 它往前要的地牢都当作通关过了, 只把最后那一个真的打一遍 -> 区域开了, 报的是区域;
+	# 跟着区域一起开的地牢不单独报, 区域里还在等别的地牢的不报
+	var late: GameData.AreaDef = null   # 第一个"要通关别的地牢才开"的区域
+	for a in areas:
+		if late == null and a.unlock != null and not a.unlock.cleared.is_empty():
+			late = a
+	_check(late != null, "UNLOCK: setup - the test data has a region that waits for a cleared dungeon")
+	if late != null:
+		var last: GameData.DungeonDef = WorldDB.dungeon(late.unlock.cleared[0])
+		var pretend := _prerequisites_of(last)
+		player.level = top
+		game.cleared = pretend.duplicate()
+		game._rescan_unlocks()
+		count = announced.size()
+		var entered_ok: bool = await game.enter_dungeon(last, DungeonLayout.from_cells(SINGLE, START, START), normal)
+		await _step(2)
+		_pacify(main)
+		_kill_all(main)
+		await _step(5)
+		var after: Dictionary = pretend.duplicate()
+		after[last.id] = 1
+		want = _newly_opened([top, pretend], [top, after])
+		var named: Array = []
+		for a in want[0]:
+			named.append((a as GameData.AreaDef).id)
+		_check(entered_ok and game.cleared_rank(last.id) == 1 and announced.size() == count + 1 and announced[count][0] == want[0] and announced[count][1] == want[1]
+			and (want[0] as Array).has(late) and not game.dungeon_unlocked(WorldDB.dungeon(late.dungeons[1].id) if late.dungeons.size() > 1 else last),
+			"UNLOCK: clearing the dungeon a region waits for opens that region and announces it [%s]; dungeons opening with it are not announced on their own, and ones still waiting for their own cleared dungeon stay locked"
+			% str(named))
+		floated = _floating(main, "%s unlocked" % late.display_name)
+		for d in late.dungeons:
+			if game.dungeon_unlocked(d):
+				floated = floated and not _floating(main, "%s unlocked" % d.display_name)
+		_check(floated, "UNLOCK: the region's name floats above the player's head, the dungeons that opened with it do not")
+
+	# --- 锁着的地牢进不去: 直接调 enter_dungeon 也不进; 测试里自己拼的、不在配置里的地牢没有条件, 照旧能进
+	await game.enter_town()
+	await _settle(main)
+	player.level = 1
+	game.cleared = {}
+	var shut: GameData.DungeonDef = null
+	for a in areas:
+		for d in a.dungeons:
+			if shut == null and not game.dungeon_unlocked(d):
+				shut = d
+	var last_entered := game.current_dungeon
+	var refused: bool = await game.enter_dungeon(shut, DungeonLayout.from_cells(SINGLE, START, START), normal)
+	_check(shut != null and not refused and game.place is PlaceMap and not game.transitioning and game.current_dungeon == last_entered,
+		"UNLOCK: enter_dungeon refuses a locked dungeon even when called directly: nothing happens (still the last dungeon entered)")
+	var own: bool = await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START), normal)
+	_check(own and game.place is Dungeon, "UNLOCK: a dungeon of the test's own (not in the config) has no conditions and can be entered")
+	await game.enter_town()
+	await _settle(main)
+
+	# --- 大地图(新人物): 开在第一个区域的第一个地牢上(测试数据里它不锁着); 地牢列表里锁着的行是灰的
+	player.level = 1
+	game.cleared = {}
+	await _press("toggle_world_map")
+	await _step(2)
+	var rows_ok := map.is_open() and not map.dungeon_locked() and not map.enter_button().disabled and map.selected_dungeon() == first.dungeons[0]
+	var greyed := 0
+	for i in first.dungeons.size():
+		rows_ok = rows_ok and map.row(i).locked == (not game.dungeon_unlocked(first.dungeons[i]))
+		greyed += 1 if map.row(i).locked else 0
+	_check(rows_ok and greyed > 0 and greyed < first.dungeons.size(), "MAP: the map opens on an unlocked dungeon; each row of the list shows whether its dungeon is still locked (%d of %d are)" % [greyed, first.dungeons.size()])
+	# 只差等级的地牢: 点标记选得中, Enter 是灰的, 难度块全锁着, 面板下面一直红字写着要到几级(不是闪一下的); 直接调 _on_enter 也不进
+	var by_level: GameData.DungeonDef = null
+	for a in areas:
+		for d in a.dungeons:
+			var st: Dictionary = game.unlock_state(d)
+			if by_level == null and not st["ok"] and st["level"] > 0 and (st["missing"] as Array).is_empty():
+				by_level = d
+	_check(by_level != null, "MAP: setup - at level 1 the config has a dungeon that only lacks a level")
+	if by_level == null:
+		await _drop(main)
+		return
+	var reason := "Locked  ·  reach Lv.%d" % game.unlock_state(by_level)["level"]
+	await _mouse_click(map.marker_center(by_level))
+	_check(map.selected_dungeon() == by_level and map.selected_area() == WorldDB.area_of(by_level.id) and map.dungeon_locked()
+		and map.enter_button().disabled and map.status_text() == reason,
+		"MAP: clicking a locked dungeon's marker selects it, Enter is disabled and the panel says what level it needs  [%s]" % map.status_text())
+	var chips_locked := true
+	for i in WorldDB.difficulty_count():
+		chips_locked = chips_locked and map.chip(i).locked and not map.chip(i).selected
+	_check(chips_locked, "MAP: every difficulty chip is locked while the dungeon itself is locked")
+	await _step(200)   # 不是闪一下就换回去的提示: 过了闪的时间还在
+	_check(map.status_text() == reason, "MAP: the reason stays (it is not a message that fades)")
+	map._on_enter()
+	_check(map.is_open() and game.place is PlaceMap and not game.transitioning, "MAP: Enter on a locked dungeon does nothing, even called directly")
+	await _mouse_click(map.chip(1).get_global_rect().get_center())   # 难度上也没解锁的第二档: 写的是地牢的原因, 不是"先通关普通"
+	_check(map.status_text() == reason, "MAP: clicking a difficulty chip of a locked dungeon repeats the dungeon's reason  [%s]" % map.status_text())
+	# 两样都差的: 锁着的区域也点得中(选中它的第一个地牢), 再点它那一行 -> 等级和要通关的地牢都写出来
+	await _mouse_click(map.area_center(owner))
+	_check(map.selected_area() == owner and map.selected_dungeon() == owner.dungeons[0] and map.dungeon_locked() and map.row(0).locked,
+		"MAP: a locked region can be selected too, on its first dungeon (which is locked with it)")
+	var k := owner.dungeons.find(both)
+	await _mouse_click(map.row(k).get_global_rect().get_center())
+	var names: PackedStringArray = []
+	for d in game.unlock_state(both)["missing"]:
+		names.append((d as GameData.DungeonDef).display_name)
+	_check(k >= 0 and map.selected_dungeon() == both and map.row(k).locked and map.enter_button().disabled
+		and map.status_text() == "Locked  ·  reach Lv.%d  ·  clear %s first" % [game.unlock_state(both)["level"], ", ".join(names)],
+		"MAP: clicking the row of a dungeon that needs both a level and a cleared dungeon says so  [%s]" % map.status_text())
+	# 中文: 同一句原因跟着语言走
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var names_zh: PackedStringArray = []
+	for d in game.unlock_state(both)["missing"]:
+		names_zh.append(I18n.t((d as GameData.DungeonDef).display_name))
+	_check(map.status_text() == "没解锁  ·  需要达到 Lv.%d  ·  先通关「%s」" % [game.unlock_state(both)["level"], ", ".join(names_zh)],
+		"MAP: in Chinese the reason reads the same way  [%s]" % map.status_text())
+	await _mouse_click(map.marker_center(by_level))
+	_check(map.status_text() == "没解锁  ·  需要达到 Lv.%d" % game.unlock_state(by_level)["level"], "MAP: in Chinese the level-only reason too  [%s]" % map.status_text())
+	I18n.set_locale("en")
+	await _step(2)
+	_check(map.status_text() == reason, "MAP: back in English the reason follows")
+
+	# --- 等级够了(满级, 什么都没通关过): 只差等级的开了(Enter 能用, 难度块回到各档自己的锁); 只差通关的写着要先通关谁
+	await _press("toggle_world_map")
+	player.level = top
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(map.marker_center(by_level))
+	_check(not map.dungeon_locked() and not map.enter_button().disabled and not map.chip(0).locked and map.chip(1).locked
+		and not map.status_text().begins_with("Locked"),
+		"MAP: the dungeon that only needed a level is open now: Enter works and the difficulties are back to their own locks  [%s]" % map.status_text())
+	var by_clear: GameData.DungeonDef = null   # 等级已经够了、只差通关别的地牢
+	for a in areas:
+		for d in a.dungeons:
+			var st: Dictionary = game.unlock_state(d)
+			if by_clear == null and not st["ok"] and st["level"] == 0 and not (st["missing"] as Array).is_empty():
+				by_clear = d
+	_check(by_clear != null, "MAP: setup - at max level with nothing cleared the config has a dungeon that only lacks a cleared dungeon")
+	if by_clear == null:
+		await _drop(main)
+		return
+	await _mouse_click(map.marker_center(by_clear))
+	var owes: PackedStringArray = []
+	for d in game.unlock_state(by_clear)["missing"]:
+		owes.append((d as GameData.DungeonDef).display_name)
+	_check(map.dungeon_locked() and map.enter_button().disabled and map.status_text() == "Locked  ·  clear %s first" % ", ".join(owes),
+		"MAP: a dungeon whose level is reached but that waits for a cleared dungeon names only that dungeon  [%s]" % map.status_text())
+	# 通关了它等的地牢之后(等级早就够了): 这一行不再是灰的, Enter 能用, 点进去就是它
+	game.cleared = {}
+	for d in game.unlock_state(by_clear)["missing"]:
+		game.cleared[(d as GameData.DungeonDef).id] = 1
+	await _press("toggle_world_map")
+	await _press("toggle_world_map")
+	await _step(2)
+	var k2: int = WorldDB.area_of(by_clear.id).dungeons.find(by_clear)
+	_check(map.selected_dungeon() == by_clear and not map.dungeon_locked() and not map.row(k2).locked and not map.enter_button().disabled
+		and not map.status_text().begins_with("Locked"), "MAP: once the dungeon it waits for is cleared it is open too, and its row is no longer greyed")
+	await _mouse_click(map.enter_button().get_global_rect().get_center())
+	await _settle(main)
+	_check(game.place is Dungeon and (game.place as Dungeon).def == by_clear, "MAP: Enter now goes into the dungeon that was locked")
+	await game.enter_town()
+	await _settle(main)
+
+	# --- 城镇里通往锁着区域的门: 照样打开大地图并选中那个区域(看得到它为什么锁着)
+	player.level = 1
+	game.cleared = {}
+	var town := game.place as PlaceMap
+	var shut_area: GameData.AreaDef = null
+	for a in areas:
+		if shut_area == null and not game.area_unlocked(a):
+			shut_area = a
+	_check(shut_area != null and _district_of_gate(town, shut_area.id) != null, "GATE: setup - at level 1 the config has a locked region, with a gate in town")
+	if shut_area != null and _district_of_gate(town, shut_area.id) != null:
+		var district := _district_of_gate(town, shut_area.id)
+		town.jump_to(district.cell)
+		await _step(2)
+		var entered: bool = await _walk_into_portal(main, district.portals[0])
+		_check(entered and map.is_open() and map.selected_area() == shut_area and map.dungeon_locked() and map.enter_button().disabled
+			and map.status_text().begins_with("Locked"), "GATE: walking into the gate of a locked region opens the map on that region, its first dungeon locked with the reason below")
+		await _press("ui_cancel")
+	else:
+		await _press("toggle_world_map")   # 大地图还开着: 关掉, 后面的段落从城镇里开始
+
+	# --- 存档: 开没开不用多存(等级和通关记录本来就在存档里); 读档回来开着的还开着, 也不算"刚开的"(不飘字)
+	player.level = lift
+	game.cleared = {feeder.id: 1}
+	game.save_game()
+	var keys: Array = game.progress().keys()
+	keys.sort()
+	_check(keys == ["cleared", "created", "player", "saved", "version"], "UNLOCK SAVE: the save holds nothing extra for unlocks (the level and the clear record already say it)  %s" % str(keys))
+	await _drop(main)
+	main = await _spawn_saved()
+	game = _game(main)
+	player = _player(main)
+	await _step(3)
+	var restored := player.level == lift and game.cleared_rank(feeder.id) == 1
+	for a in areas:
+		restored = restored and game.area_unlocked(a) == _conditions_met([a.unlock], lift, {feeder.id: 1})
+		for d in a.dungeons:
+			restored = restored and game.dungeon_unlocked(d) == _conditions_met([a.unlock, d.unlock], lift, {feeder.id: 1})
+	_check(restored and not _floating_with(main, "unlocked"), "UNLOCK SAVE: after loading the save the same regions / dungeons are open, and nothing is announced as newly opened")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 碰撞管理器的登记表

@@ -42,6 +42,7 @@
 				{
 					"id": "poison_marsh", "name": "Poison Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "at": [4, 50],
 					"desc": "Stagnant pools and venomous fumes at the heart of the woods.",
+					"unlock": { "level": 5 },
 					"breakables": [{ "id": "pot" }, { "id": "bone_pile" }], "breakable_count": [1, 2],
 					"monsters": [
 						{ "id": "slime" },
@@ -61,6 +62,7 @@
 			"at": [0.76, 0.27],
 			"color": "#8d93a6",
 			"terrain": "tower",
+			"unlock": { "level": 10 },
 			"dungeons": [
 				{
 					"id": "tower_base", "name": "Tower Base", "level": 10, "rooms": 9, "at": [-100, 26],
@@ -79,6 +81,7 @@
 				{
 					"id": "sealed_hall", "name": "Sealed Hall", "level": 13, "rooms": 12, "grid": [9, 7], "at": [0, 56],
 					"desc": "Doors walled up centuries ago. Something still walks behind them.",
+					"unlock": { "cleared": ["tower_base"] },
 					"monsters": [
 						{ "id": "slime" },
 						{ "id": "ogre", "from": 0.35 }
@@ -92,6 +95,7 @@
 				{
 					"id": "tower_summit", "name": "Tower Summit", "level": 16, "rooms": 16, "grid": [10, 8], "at": [100, 26],
 					"desc": "The top of the tower, where the oldest guardian waits.",
+					"unlock": { "level": 15, "cleared": ["sealed_hall"] },
 					"monsters": [
 						{ "id": "slime" },
 						{ "id": "ogre", "from": 0.35 }
@@ -110,6 +114,7 @@
 			"at": [0.76, 0.74],
 			"color": "#567068",
 			"terrain": "marsh",
+			"unlock": { "level": 20, "cleared": ["tower_summit"] },
 			"dungeons": [
 				{
 					"id": "sunken_crypt", "name": "Sunken Crypt", "level": 20, "rooms": 12, "grid": [9, 7], "at": [-104, 26],
@@ -127,6 +132,7 @@
 				{
 					"id": "witch_lab", "name": "Witch's Laboratory", "level": 23, "rooms": 16, "grid": [10, 8], "at": [0, 56],
 					"desc": "A ruined laboratory, its fires still burning violet.",
+					"unlock": { "cleared": ["sunken_crypt"] },
 					"breakables": [{ "id": "pot", "weight": 2 }, { "id": "crate" }], "breakable_count": [1, 3],
 					"monsters": [
 						{ "id": "slime", "weight": 3 },
@@ -140,6 +146,7 @@
 				{
 					"id": "ancient_ruins", "name": "Ancient Ruins", "level": 26, "rooms": 25, "grid": [14, 10], "at": [104, 26],
 					"desc": "The oldest stones of the marsh. Nothing here is friendly.",
+					"unlock": { "level": 24, "cleared": ["witch_lab"] },
 					"monsters": [
 						{ "id": "slime" },
 						{ "id": "ogre", "from": 0.35 }

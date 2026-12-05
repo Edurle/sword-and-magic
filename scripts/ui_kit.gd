@@ -1,7 +1,7 @@
 class_name UiKit
 extends RefCounted
-## 用代码搭界面时各个界面共用的几样: 颜色、面板样式、文字、按钮, 底部那一排的几何(bottom_row), 提示框跟着鼠标的摆法(place_tooltip)。
-## 窗口自己的位置(拖动、记住、提到最前)在 UiWindow。
+## 用代码搭界面时各个界面共用的几样: 颜色、面板样式、文字、按钮, 底部那一排的几何(bottom_row), 提示框跟着鼠标的摆法(place_tooltip),
+## 没解锁的东西上画的小锁(draw_lock)。窗口自己的位置(拖动、记住、提到最前)在 UiWindow。
 
 const HINT := Color("9aa6bf")
 const KEY := Color("ffd96a")
@@ -117,3 +117,8 @@ static func draw_key_badge(canvas: CanvasItem, r: Rect2, key: String) -> void:
 	canvas.draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
 	canvas.draw_rect(r, KEY, false, 1.0)
 	canvas.draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)
+
+## 一把小锁(9 x 10 像素): 世界地图上没解锁的难度 / 区域 / 地牢上画的。at = 锁底边的正中(canvas 的局部坐标)
+static func draw_lock(canvas: CanvasItem, at: Vector2, color: Color) -> void:
+	canvas.draw_rect(Rect2(at.x - 4.5, at.y - 7.0, 9.0, 7.0), color)
+	canvas.draw_arc(at + Vector2(0.0, -7.0), 3.0, PI, TAU, 12, color, 1.5, true)

@@ -8,6 +8,7 @@ extends RefCounted
 ## 走到一块场地的边缘就换到相邻的一块; 后墙脚下立着门(PortalDef), 走进去打开世界地图, 选中它通向的区域。
 ## 城镇的数据在 data/towns.json 里, 由 TownDB 读进来: 想加一个街区、挪一个摆设、给区域立一扇门, 改配置文件。
 ## 区域(AreaDef) / 地牢(DungeonDef) / 难度(DifficultyDef)的数据在 data/world.json 里, 由 WorldDB 读进来。
+## 区域和地牢可以带解锁条件(UnlockDef: 到了等级、通关了前面的地牢才开, 和 DNF 一样), 开没开问 Game。
 ## 测试 / 固定关卡也可以自己用这些类拼一张地图(PlaceMap.build 收 MapDef)。
 ## 这里的名字 / 说明都写英文(英文原文就是翻译键, 别的语言写在 data/i18n/world.csv, 见 I18n): display_name / blurb / desc /
 ## NPC 的 label 是原文, 显示的时候界面才翻译; describe() 系列是拼好的显示文字, 已经翻译过。
@@ -61,6 +62,32 @@ class SpawnDef:
 	func room_for(count: int) -> bool:
 		return room_max <= 0 or count < room_max
 
+## 解锁条件(和 DNF 一样: 区域 / 地牢到了等级、通关了前面的才开)。写在区域 / 地牢的 unlock 里(格式见 WorldDB), 不写 = 一开始就开着。
+## 地牢开没开 = 它所属的区域开着, 并且它自己的条件也满足: 两份条件合起来看(merge)。
+## 这里只放数据; 现在开没开、还差什么问 Game(area_unlocked / dungeon_unlocked / unlock_state)
+class UnlockDef:
+	## 人物至少几级(0 = 不看等级)
+	var level := 0
+	## 通关过哪些地牢(地牢的 id; 任意一档难度通关过就算), 顺序 = 配置里的顺序
+	var cleared: Array[String] = []
+
+	## 一个条件都没有(和没写一样)
+	func is_empty() -> bool:
+		return level <= 0 and cleared.is_empty()
+
+	## 两份条件合起来(区域的和它里面一个地牢的): 等级取高的, 要通关的地牢并起来(先前一份的、后后一份的, 重复的只留一个)。
+	## a / b 都可以是 null; 合起来一个条件都没有时返回 null
+	static func merge(a: UnlockDef, b: UnlockDef) -> UnlockDef:
+		var out := UnlockDef.new()
+		for u: UnlockDef in [a, b]:
+			if u == null:
+				continue
+			out.level = maxi(out.level, u.level)
+			for id in u.cleared:
+				if not out.cleared.has(id):
+					out.cleared.append(id)
+		return null if out.is_empty() else out
+
 ## 一个地牢: 推荐等级, 房间数和网格大小, 刷什么怪。布局由 DungeonLayout 按 room_count / grid_size 随机生成。
 ## 网格是按单元算的(一个单元 = 一屏, 见 DungeonLayout.UNIT): 房间占 1 ~ 9 个单元, 网格要比房间数大不少
 ##
@@ -88,6 +115,8 @@ class DungeonDef:
 	var desc := ""
 	## 世界地图上的标记相对所属区域中心的偏移(像素)
 	var at := Vector2.ZERO
+	## 解锁条件(配置里的 unlock): null = 没有条件, 所属的区域开着就能进; 有条件的话和区域的合起来看(见 UnlockDef)
+	var unlock: UnlockDef = null
 	## 每个单元的怪物值(不写 BUDGET_PER_UNIT): 房间的怪物值 = 它 x 房间的单元数
 	var monster_budget := BUDGET_PER_UNIT
 	## 普通房间允许的怪(见 SpawnDef); 至少一种
@@ -352,6 +381,8 @@ class AreaDef:
 	var color := Color("6f7b9c")
 	## 地图上画的景物(见 WorldDB.TERRAINS)
 	var terrain := "woods"
+	## 解锁条件(配置里的 unlock): null = 没有条件, 一开始就开着; 锁着的区域里每个地牢都进不去(见 UnlockDef)
+	var unlock: UnlockDef = null
 	var dungeons: Array[DungeonDef] = []
 	## 推荐等级范围: x = 最低, y = 最高(按地牢的等级算出来, 读配置的时候设上)
 	var levels := Vector2i(1, 1)

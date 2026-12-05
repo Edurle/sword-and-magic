@@ -63,10 +63,12 @@ func _ready() -> void:
 	items.player = game.player
 	skills_ui.player = game.player
 	character_ui.player = game.player
-	# 世界地图: Game 说开(走进了某扇门 / 通关之后), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下
+	# 世界地图: Game 说开(走进了某扇门 / 通关之后), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下;
+	# 人物升级 / 通关之后原先锁着的区域 / 地牢开了, 也报一下
 	world_map.game = game
 	game.world_map_requested.connect(world_map.open)
 	game.difficulty_unlocked.connect(_on_difficulty_unlocked)
+	game.unlocks_announced.connect(_on_unlocks_announced)
 	# 通关结算画面: Game 通关了拿这一趟的记录给它显示
 	clear_ui.bind_game(game)
 	# 商店窗口: 人物在店员旁边按了 X, Game 说开它就开; Game 关了商店它收起来。提示框借物品栏界面的
@@ -212,6 +214,17 @@ func _on_sp_gained(amount: int) -> void:
 ## 和升级的飘字一样高: 两者都是清空 Boss 房那一刻的事, 不叠在一起
 func _on_difficulty_unlocked(_dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -142), I18n.f("%s difficulty unlocked", [I18n.t(difficulty.display_name)]), difficulty.color, 20)
+
+## 一个区域 / 地牢开了(人物升级 / 通关之后原本锁着的开了, 见 Game._announce_unlocks): 头顶一行一行往上叠着写,
+## 区域用它在大地图上的颜色。比升级 / 新难度的飘字(-142)还高一截: 清空 Boss 房那一刻这几句常常一起来, 不叠在一起
+func _on_unlocks_announced(areas: Array[GameData.AreaDef], dungeons: Array[GameData.DungeonDef]) -> void:
+	var head := game.player.global_position + Vector2(0, -170)
+	for a in areas:
+		FloatingText.spawn(fx_layer, head, I18n.f("%s unlocked", [I18n.t(a.display_name)]), a.color.lightened(0.5), 20)
+		head.y -= 26.0
+	for d in dungeons:
+		FloatingText.spawn(fx_layer, head, I18n.f("%s unlocked", [I18n.t(d.display_name)]), UiKit.KEY, 20)
+		head.y -= 26.0
 
 ## 升级了(HP / MP 回满、SP 进技能书都在 Player 里): 脚下一圈金色光环, 头顶报一下(比 "SP +N" 高一截, 不叠在一起)。
 ## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻

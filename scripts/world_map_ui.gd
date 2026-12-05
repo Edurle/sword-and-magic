@@ -1,13 +1,15 @@
 class_name WorldMapUI
 extends CanvasLayer
 ## 世界地图(N): 选区域 -> 选地牢 -> 选难度 -> 进地牢(和 DNF 一样)。
-## 游戏流程不在这里: 这里只看 Game 的通关记录、问它哪一档难度能进; 进地牢 / 回城都是 Game 的事。
+## 游戏流程不在这里: 这里只看 Game 的通关记录、问它哪一档难度能进、区域 / 地牢开没开(没解锁的: 大地图上变灰带锁,
+## 能点开看它还差什么, 进不去, 见 Game.area_unlocked / unlock_state); 进地牢 / 回城都是 Game 的事。
 ##
 ## 操作:
 ##   N / Esc              开 / 关(N 是默认键, 玩家能在设置里改)。城镇里随时能开, 地牢里要通关之后(结算画面上的"选择地下城"也是它; 能不能开由 Game 说了算);
 ##                        开着的时候人物不能动, 别的窗口和 R / B / 技能键都收不到按键(这里排在输入链的最前面, 截住了)
 ##   点地图上的区域       选中它和它的第一个地牢
-##   点地牢标记 / 右边的地牢行   选中这个地牢(和它所在的区域)
+##   点地牢标记 / 右边的地牢行   选中这个地牢(和它所在的区域)。还没解锁的区域 / 地牢(没到等级 / 要通关的还没通关)也能选中:
+##                                地图上变灰带锁, 面板下面红字写着还差什么, 进地牢的按钮是灰的
 ##   点难度块             选难度。没解锁的选不了, 下面用红字写要先通关哪一档
 ##   Enter dungeon        关掉窗口, 进这个地牢的这一档难度(在地牢里通关之后开的, 就直接从这个地牢换到那一个)
 ## 换一个地牢 / 重新打开的时候, 难度默认停在已经解锁的最高一档: 刚通关完(不用先回城), 按两下就能接着往上打。
@@ -167,6 +169,10 @@ func selected_dungeon() -> GameData.DungeonDef:
 func selected_difficulty() -> GameData.DifficultyDef:
 	return _difficulty
 
+## 选中的地牢现在是不是还锁着(区域或它自己的解锁条件没满足; 没选中地牢 = 锁着)
+func dungeon_locked() -> bool:
+	return game == null or not game.dungeon_unlocked(_dungeon)
+
 ## 面板下面那一行现在写的字(测试用)
 func status_text() -> String:
 	return _status.text
@@ -214,9 +220,12 @@ func _select_default_difficulty() -> void:
 	_status_time = 0.0
 	_refresh()
 
-## 点了一个难度块: 能进的选上; 不能进的选不过去, 写出要先通关哪一档
+## 点了一个难度块: 能进的选上; 不能进的选不过去, 写出要先通关哪一档。地牢自己还锁着(等级不够 / 要通关的还没通关)时写的全是这个原因
 func _on_chip_clicked(chip_view: DifficultyChip) -> void:
 	var d := chip_view.difficulty
+	if dungeon_locked():
+		_flash_status(_lock_text(game.unlock_state(_dungeon)))
+		return
 	if _dungeon != null and not game.is_unlocked(_dungeon, d):
 		var before := WorldDB.difficulty(d.index - 1)
 		_flash_status(I18n.f("Locked  ·  clear %s first", [I18n.t(before.display_name) if before != null else I18n.t("the dungeon")]))
@@ -225,9 +234,9 @@ func _on_chip_clicked(chip_view: DifficultyChip) -> void:
 	_status_time = 0.0
 	_refresh()
 
-## 点了 Enter: 关窗, 以选中的难度进这个地牢
+## 点了 Enter: 关窗, 以选中的难度进这个地牢。地牢还锁着时什么都不做(按钮本来也是灰的)
 func _on_enter() -> void:
-	if _dungeon == null or _difficulty == null or not game.is_unlocked(_dungeon, _difficulty):
+	if _dungeon == null or _difficulty == null or dungeon_locked() or not game.is_unlocked(_dungeon, _difficulty):
 		return
 	close()
 	game.enter_dungeon(_dungeon, null, _difficulty)
@@ -242,27 +251,29 @@ func _refresh() -> void:
 	_area_levels.text = "Lv.%d ~ %d" % [_area.levels.x, _area.levels.y] if has_levels else ""
 	_area_blurb.text = I18n.t(_area.blurb) if has_area else ""
 
-	# 地牢列表: 区域换了一起重建; 每一行按通关记录重画
+	# 地牢列表: 区域换了一起重建; 每一行按通关记录重画, 没解锁的变灰
 	if _rows_area != _area:
 		_rebuild_rows()
 	for r: DungeonRow in _rows:
 		r.selected = r.def == _dungeon
 		r.cleared = game.highest_cleared(r.def)
 		r.too_high = r.def.level > game.player.level
+		r.locked = not game.dungeon_unlocked(r.def)
 
 	var has := _dungeon != null
+	var locked := dungeon_locked()   # 没选中地牢也算锁着: 下面的东西都不给点
 	_dungeon_name.text = I18n.t(_dungeon.display_name) if has else ""
 	_dungeon_meta.text = _dungeon.describe() if has else ""
 	_dungeon_desc.text = I18n.t(_dungeon.desc) if has else ""
 	var ok := has and _difficulty != null
 	_monsters_line.text = I18n.f("Monsters   Lv.%d      HP x%s      Attack x%s", [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)]) if ok else ""
 	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s      gold x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops), _mult(_difficulty.gold)]) if ok else ""
-	_enter.disabled = not ok or not game.is_unlocked(_dungeon, _difficulty)
+	_enter.disabled = locked or not ok or not game.is_unlocked(_dungeon, _difficulty)
 	if _status_time <= 0.0:
 		_set_status(_default_status())
 	for c: DifficultyChip in _chips:
-		c.selected = ok and c.difficulty == _difficulty
-		c.locked = not ok or not game.is_unlocked(_dungeon, c.difficulty)
+		c.selected = ok and not locked and c.difficulty == _difficulty
+		c.locked = locked or not ok or not game.is_unlocked(_dungeon, c.difficulty)
 		c.level = _dungeon.monster_level(c.difficulty) if has else 0
 		c.too_high = has and _dungeon.monster_level(c.difficulty) > game.player.level
 
@@ -290,10 +301,12 @@ func _rebuild_rows() -> void:
 func _select_dungeon_by_row(r: DungeonRow) -> void:
 	_select_dungeon(r.def)
 
-## 没有别的提示时状态行写什么: [字(已翻译), 颜色]。这一档通关过了 / 比人物等级高的时候提一句; 别的时候空着
+## 没有别的提示时状态行写什么: [字(已翻译), 颜色]。地牢还锁着的时候写还差什么; 这一档通关过了 / 比人物等级高的时候提一句; 别的时候空着
 func _default_status() -> Array:
 	if _dungeon == null or _difficulty == null:
 		return ["", UiKit.KEY]
+	if dungeon_locked():
+		return [_lock_text(game.unlock_state(_dungeon)), UiKit.BAD]
 	if game.cleared_rank(_dungeon.id) > _difficulty.index:
 		if WorldDB.difficulty(_difficulty.index + 1) != null:
 			return [I18n.t("Cleared"), UiKit.GOOD]
@@ -305,6 +318,17 @@ func _default_status() -> Array:
 func _flash_status(text: String) -> void:
 	_set_status([text, UiKit.BAD])
 	_status_time = STATUS_TIME
+
+## 锁着的地牢还差什么(已翻译): state 是 Game.unlock_state 的那一份。只差等级 / 只差通关 / 两样都差三种写法
+static func _lock_text(state: Dictionary) -> String:
+	var names: PackedStringArray = []
+	for d in state["missing"]:
+		names.append(I18n.t((d as GameData.DungeonDef).display_name))
+	if names.is_empty():
+		return I18n.f("Locked  ·  reach Lv.%d", [state["level"]])
+	if int(state["level"]) <= 0:
+		return I18n.f("Locked  ·  clear %s first", [", ".join(names)])
+	return I18n.f("Locked  ·  reach Lv.%d  ·  clear %s first", [int(state["level"]), ", ".join(names)])
 
 func _set_status(s: Array) -> void:
 	_status.text = s[0]
@@ -414,7 +438,8 @@ func _spring(parent: Container) -> void:
 
 
 ## 世界地图: 海、每个区域一块陆地、城镇和通往各区域的路、地牢标记。自己画, 自己管鼠标(点区域 / 点地牢, 悬停高亮)。
-## 画成什么样看 GameData.AreaDef(at / color / terrain)和 DungeonDef.at; 哪个通关过问 Game。
+## 画成什么样看 GameData.AreaDef(at / color / terrain)和 DungeonDef.at; 哪个通关过、哪个还没解锁问 Game:
+## 没解锁的区域陆地蒙一层暗色、名字变灰、等级范围前面一把锁; 没解锁的地牢标记里写等级的地方是一把锁。都照样能点
 class MapView extends Control:
 	signal area_picked(area)
 	signal dungeon_picked(def)
@@ -442,6 +467,9 @@ class MapView extends Control:
 	## 没通关过的地牢, 标记的圈是这个颜色
 	const UNCLEAR := Color("7f889c")
 	const NAME := Color("f6f1e4")
+	## 还没解锁的区域 / 地牢: 名字 / 锁 / 标记的圈是这个颜色, 陆地上再蒙一层 LOCKED_VEIL
+	const LOCKED_TEXT := Color("8d93a6")
+	const LOCKED_VEIL := Color(0.14, 0.15, 0.2, 0.58)
 
 	## 通关记录 / 人物等级在这里
 	var game: Game = null
@@ -480,6 +508,14 @@ class MapView extends Control:
 			if a.dungeons.has(d):
 				return a
 		return null
+
+	## a 这个区域现在锁着吗(没到等级 / 要通关的地牢还没通关, 见 Game.area_unlocked)。还没接上 Game 时按开着算
+	func is_locked(a: GameData.AreaDef) -> bool:
+		return game != null and not game.area_unlocked(a)
+
+	## d 这个地牢现在锁着吗: 它所属的区域或者它自己的解锁条件没满足(见 Game.dungeon_unlocked)。还没接上 Game 时按开着算
+	func dungeon_locked(d: GameData.DungeonDef) -> bool:
+		return game != null and not game.dungeon_unlocked(d)
 
 	# ---------------------------------------------------------------- 鼠标
 	func _gui_input(event: InputEvent) -> void:
@@ -559,7 +595,7 @@ class MapView extends Control:
 			y += WAVE_STEP_Y
 			n += 1
 
-	## 一块陆地: 底下的影子 -> 一圈沙滩 -> 地面 -> 海岸线。选中的提亮、描金边; 鼠标停在上面的描白边
+	## 一块陆地: 底下的影子 -> 一圈沙滩 -> 地面 -> 海岸线。选中的提亮、描金边; 鼠标停在上面的描白边; 还没解锁的蒙一层暗色
 	func _draw_land(a: GameData.AreaDef) -> void:
 		var c := center_of(a)
 		var coast := _coast_of(a.id)
@@ -567,7 +603,10 @@ class MapView extends Control:
 		draw_colored_polygon(_scaled(c + Vector2(0.0, 6.0), LAND, coast), Color(0, 0, 0, 0.28))
 		draw_colored_polygon(_scaled(c, LAND * 1.08, coast), SAND)
 		var fill := a.color.lightened(0.14) if chosen else (a.color.lightened(0.06) if a == _hover_area else a.color)
-		draw_colored_polygon(_scaled(c, LAND, coast), fill)
+		var ground := _scaled(c, LAND, coast)
+		draw_colored_polygon(ground, fill)
+		if is_locked(a):
+			draw_colored_polygon(ground, LOCKED_VEIL)
 		var edge := a.color.darkened(0.45)
 		var width := 2.0
 		if chosen:
@@ -590,12 +629,18 @@ class MapView extends Control:
 		_house(c + Vector2(0.0, 8.0), 22.0, 17.0, 13.0, Color("ddd2b8"), Color("7c5a3c"))
 		_text(font, c + Vector2(0.0, 33.0), I18n.t(town_name).to_upper(), 13, UiKit.KEY)
 
-	## 区域名(选中的是金色)、等级范围, 名字两边各一个景物
+	## 区域名(选中的是金色)、等级范围, 名字两边各一个景物。还没解锁的区域名字和等级是灰的, 等级范围前面一把锁
 	func _draw_names(a: GameData.AreaDef, font: Font) -> void:
 		var c := center_of(a)
-		_text(font, c + Vector2(0.0, -38.0), I18n.t(a.display_name).to_upper(), 16, UiKit.KEY if a == selected_area else NAME)
+		var locked := is_locked(a)
+		var color: Color = UiKit.KEY if a == selected_area else (LOCKED_TEXT if locked else NAME)
+		_text(font, c + Vector2(0.0, -38.0), I18n.t(a.display_name).to_upper(), 16, color)
 		if not a.dungeons.is_empty():
-			_text(font, c + Vector2(0.0, -22.0), "Lv.%d ~ %d" % [a.levels.x, a.levels.y], 11, Color("f2ead6"))
+			var range_text := "Lv.%d ~ %d" % [a.levels.x, a.levels.y]
+			_text(font, c + Vector2(0.0, -22.0), range_text, 11, LOCKED_TEXT if locked else Color("f2ead6"))
+			if locked:
+				var w := font.get_string_size(range_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+				UiKit.draw_lock(self, c + Vector2(-w * 0.5 - 13.0, -19.0), LOCKED_TEXT)
 		var off := Vector2(FLANK.x * LAND.x, FLANK.y * LAND.y)
 		for side in [-1.0, 1.0]:
 			var at := c + Vector2(off.x * side, off.y)
@@ -608,23 +653,31 @@ class MapView extends Control:
 					_tree(at)
 
 	## 地牢标记: 一个圆, 里面写等级; 圈是已经通关的最高难度的颜色(没通关过是灰的); 下面写名字。
-	## 选中的外面一圈呼吸的金环, 鼠标停在上面的描白环
+	## 选中的外面一圈呼吸的金环, 鼠标停在上面的描白环。还没解锁的: 圈是暗的, 写等级的地方是一把锁, 名字是灰的
 	func _draw_marker(d: GameData.DungeonDef, font: Font) -> void:
 		var at := marker_of(d)
 		var cleared: GameData.DifficultyDef = game.highest_cleared(d) if game != null else null
-		var ring := cleared.color if cleared != null else UNCLEAR
+		var locked := dungeon_locked(d)
+		var ring := UNCLEAR
+		if locked:
+			ring = LOCKED_TEXT
+		elif cleared != null:
+			ring = cleared.color
 		var chosen := d == selected_dungeon
 		draw_circle(at + Vector2(0.0, 2.0), MARKER, Color(0, 0, 0, 0.35))
 		draw_circle(at, MARKER, Color("12151f"))
 		draw_arc(at, MARKER - 1.0, 0.0, TAU, 40, ring, 2.5 if chosen else 2.0, true)
-		var lv_color := UiKit.BAD if game != null and d.level > game.player.level else UiKit.TEXT
-		_text(font, at + Vector2(0.0, 4.5), str(d.level), 12, lv_color, 40.0)
+		if locked:
+			UiKit.draw_lock(self, at + Vector2(0.0, 5.0), LOCKED_TEXT)
+		else:
+			var lv_color := UiKit.BAD if game != null and d.level > game.player.level else UiKit.TEXT
+			_text(font, at + Vector2(0.0, 4.5), str(d.level), 12, lv_color, 40.0)
 		if chosen:
 			var pulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.005)
 			draw_arc(at, MARKER + 5.0, 0.0, TAU, 40, Color(UiKit.KEY, pulse), 2.0, true)
 		elif d == _hover_dungeon:
 			draw_arc(at, MARKER + 5.0, 0.0, TAU, 40, Color(1, 1, 1, 0.4), 1.5, true)
-		_text(font, at + Vector2(0.0, MARKER + 22.0), I18n.t(d.display_name), 11, Color("f2ead6"), 130.0)
+		_text(font, at + Vector2(0.0, MARKER + 22.0), I18n.t(d.display_name), 11, LOCKED_TEXT if locked else Color("f2ead6"), 130.0)
 
 	## 一棵树: 树干 + 深绿的树冠 + 受光的一面
 	func _tree(at: Vector2) -> void:
@@ -690,6 +743,7 @@ class MapView extends Control:
 
 
 ## 右边面板里地牢列表的一行: 名字、等级(比人物高的是红的), 右边是已经通关的最高难度(没通关过不写)。
+## 还没解锁的地牢(没到等级 / 要通关的还没通关)整行是灰的, 左边的小圆换成一把锁。
 ## 点一下 = 选中这个地牢(报上去, 选不选由 WorldMapUI 决定)
 class DungeonRow extends Control:
 	signal clicked(row)
@@ -715,6 +769,11 @@ class DungeonRow extends Control:
 	var too_high := false:
 		set(value):
 			too_high = value
+			queue_redraw()
+	## 这个地牢还锁着(它所属的区域或它自己的解锁条件没满足)
+	var locked := false:
+		set(value):
+			locked = value
 			queue_redraw()
 
 	var _bg := StyleBoxFlat.new()
@@ -750,16 +809,21 @@ class DungeonRow extends Control:
 		if def == null:
 			return
 		var font := ThemeDB.fallback_font
-		# 左边的小圆: 和地图上的标记一个意思(通关过的最高难度的颜色)
-		draw_circle(Vector2(13.0, HEIGHT * 0.5), 5.0, cleared.color if cleared != null else MapView.UNCLEAR)
-		draw_string(font, Vector2(25.0, 20.0), I18n.t(def.display_name), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.TEXT)
+		var text_color: Color = MapView.LOCKED_TEXT if locked else UiKit.TEXT
+		# 左边的小圆: 和地图上的标记一个意思(通关过的最高难度的颜色); 锁着的是一把锁
+		if locked:
+			UiKit.draw_lock(self, Vector2(13.0, HEIGHT * 0.5 + 5.0), MapView.LOCKED_TEXT)
+		else:
+			draw_circle(Vector2(13.0, HEIGHT * 0.5), 5.0, cleared.color if cleared != null else MapView.UNCLEAR)
+		draw_string(font, Vector2(25.0, 20.0), I18n.t(def.display_name), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, text_color)
 		if cleared != null:
 			draw_string(font, Vector2(r.size.x - 96.0, 20.0), I18n.t(cleared.display_name).to_upper(), HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 11, cleared.color)
-		draw_string(font, Vector2(r.size.x - 50.0, 20.0), "Lv.%d" % def.level, HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 13, UiKit.BAD if too_high else UiKit.TEXT)
+		var lv_color: Color = MapView.LOCKED_TEXT if locked else (UiKit.BAD if too_high else UiKit.TEXT)
+		draw_string(font, Vector2(r.size.x - 50.0, 20.0), "Lv.%d" % def.level, HORIZONTAL_ALIGNMENT_RIGHT, 44.0, 13, lv_color)
 
 
 ## 一档难度的块: 名字用这一档的颜色, 下面是这一档里怪物的等级。选中的用这一档的颜色填底;
-## 没解锁的变暗、画一把锁(点它没用, 原因写在面板下面); 怪物等级比人物高的时候等级是红的
+## 没解锁的变暗、画一把锁(点它没用, 原因写在面板下面): 这一档没通关过, 或者地牢自己还锁着; 怪物等级比人物高的时候等级是红的
 class DifficultyChip extends Control:
 	signal clicked(chip)
 
@@ -829,9 +893,7 @@ class DifficultyChip extends Control:
 		if locked:
 			# 一把小锁摆在等级后面
 			var w := font.get_string_size(lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			var at := Vector2(cx + w * 0.5 + 6.0, 45.0)
-			draw_rect(Rect2(at.x - 4.5, at.y - 7.0, 9.0, 7.0), DIM)
-			draw_arc(at + Vector2(0.0, -7.0), 3.0, PI, TAU, 12, DIM, 1.5, true)
+			UiKit.draw_lock(self, Vector2(cx + w * 0.5 + 6.0, 45.0), DIM)
 		_text(font, Vector2(cx, 45.0), lv, 11, color, 60.0)
 
 	## 居中的一行带黑边的字: 基线在 at, 在 at.x 两侧各 half 宽的范围里居中

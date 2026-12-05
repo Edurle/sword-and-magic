@@ -150,11 +150,31 @@ func _settle(main: Node2D) -> void:
 		await _step(1)
 	await _step(2)
 
-## 进入一个地牢并等过渡结束。layout = null 时按定义随机生成
+## 进入一个地牢并等过渡结束。layout = null 时按定义随机生成。
+## 配置里锁着的地牢(没到等级 / 要通关的地牢还没通关, 见 Game.dungeon_unlocked)新人物进不去: 进去的那一下临时把人物的等级和通关记录
+## 给够, 进去之后改回来——这里要拍的是地牢里的画面, 人物还是原来的等级(怪物头顶名字的颜色是按等级差画的)
 func _enter_dungeon(main: Node2D, def: GameData.DungeonDef, layout: DungeonLayout = null) -> Dungeon:
-	await _game(main).enter_dungeon(def, layout)
+	var game := _game(main)
+	var locked := not game.dungeon_unlocked(def)
+	var level := game.player.level
+	var cleared := game.cleared.duplicate()
+	if locked:
+		_unlock_all(main)
+	await game.enter_dungeon(def, layout)
+	if locked:
+		game.player.level = level
+		game.cleared = cleared
 	await _settle(main)
 	return _dungeon(main)
+
+## 让配置里的地牢现在都能进: 人物满级、每个地牢都算通关过(拍镜头前临时用, 见 _enter_dungeon)
+func _unlock_all(main: Node2D) -> void:
+	var game := _game(main)
+	game.player.level = CharacterDB.max_level()
+	game.cleared = {}
+	for a in WorldDB.areas():
+		for d in a.dungeons:
+			game.cleared[d.id] = 1
 
 ## 按地牢的定义生成布局(固定种子): 房间数 / 网格 / 精英房和奇遇房的个数都读配置
 func _layout(def: GameData.DungeonDef) -> DungeonLayout:
@@ -588,7 +608,8 @@ func _run() -> void:
 	await _drop(main)
 
 	# 8. 大地图(广场里按 N): 刚开局, 什么都没通关过。左边: 城镇在正中, 三个区域各一块陆地, 地牢标记都是灰圈;
-	#    右边: 第一个区域和它的第一个地牢, 难度只有 Normal 能选, 其余三档锁着
+	#    没到等级的区域(Sky Tower / Black Marsh)蒙着一层暗色、名字和等级是灰的、等级前面一把锁, 里面的地牢标记里也是锁;
+	#    第一个区域里到了等级才开的 Poison Marsh 一样锁着。右边: 第一个区域和它的第一个地牢, 难度只有 Normal 能选, 其余三档锁着
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -598,13 +619,61 @@ func _run() -> void:
 	await _press("toggle_world_map")
 	await _step(6)
 	await _shot("8_world_map")
+	# 8b. 还是这个大地图: 点了锁着的 Sealed Hall(天空之塔要 Lv.10, 它自己还要通关 Tower Base): 选得中, 行和标记都是灰的带锁,
+	#     难度块全锁着, Enter 是灰的, 面板下面红字写着两样各差什么; 鼠标停在 Tower Summit 的标记上(白环)
+	await _mouse_click(world_map.marker_center(WorldDB.dungeon("sealed_hall")))
+	await _mouse_move(world_map.marker_center(WorldDB.dungeon("tower_summit")))
+	await _step(2)
+	await _shot("8b_world_map_locked")
+	# 8c. 中文的同一张
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	await _shot("8c_world_map_locked_zh")
+	I18n.set_locale("en")
+	await _step(4)
+	await _drop(main)
 
-	# 9. 大地图: 通关过几档之后。Forest Trail 通关了 Normal, Thunder Ruins 通关到 Master(默认选的是新解锁的 Master, King 还锁着),
-	#    选中的地牢比人物等级高(等级是红的, 下面提一句); 鼠标停在地图上 Poison Marsh 的标记上(白环)
+	# 8d. 升级开出了东西: 从 Lv.9 升到 Lv.10 的那一下, 毒沼泽(Lv.5 才开)和天空之塔(Lv.10 才开)一起开了,
+	#     头顶一行一行往上叠着报("Poison Marsh unlocked" / "Sky Tower unlocked" 在 "LEVEL UP!" 上面)
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	await _step(170)   # 等地名横幅淡掉
+	game.player.level = 9
+	game.player.gain_exp(CharacterDB.exp_to_next(9))
+	await _step(8)
+	await _shot("8d_unlock_floating")
+	await _drop(main)
+
+	# 8e. 满级、通关过几个的大地图: 三个区域都开着(没有暗色和锁了); Ancient Ruins 通关到 King(金环), 鼠标停在 Witch's Laboratory 上(白环)
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	world_map = main.get_node("WorldMapUI")
+	await _step(170)
+	game.player.level = 30
+	game.cleared = {"forest_trail": 1, "tower_base": 2, "sealed_hall": 1, "tower_summit": 2, "sunken_crypt": 4, "witch_lab": 1, "ancient_ruins": 4}
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(world_map.marker_center(WorldDB.dungeon("ancient_ruins")))
+	await _mouse_move(world_map.marker_center(WorldDB.dungeon("witch_lab")))
+	await _step(2)
+	await _shot("8e_world_map_unlocked")
+	await _drop(main)
+
+	# 9. 大地图(新人物): 通关过几档之后。Forest Trail 通关了 Normal, Thunder Ruins 通关到 Master(默认选的是新解锁的 Master, King 还锁着),
+	#    选中的地牢比人物等级高(等级是红的, 下面提一句); 鼠标停在地图上 Poison Marsh 的标记上(白环; 它要到 Lv.5 才开, 标记里是一把锁)
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	world_map = main.get_node("WorldMapUI")
+	await _step(170)   # 等地名横幅淡掉
 	game.cleared["forest_trail"] = 1
 	game.cleared["thunder_ruins"] = 2
 	game.cleared["sunken_crypt"] = 4
-	await _press("toggle_world_map")
 	await _press("toggle_world_map")
 	await _step(2)
 	await _mouse_click(world_map.row(1).get_global_rect().get_center())
@@ -1817,13 +1886,15 @@ func _run() -> void:
 	await _shot("45_world_map_from_gate")
 	await _drop(main)
 
-	# 46. 大地图: Tower Summit 通关到王者(标记和难度块都是金色), 选中的是它(金环); 鼠标停在 Sealed Hall 的标记上(白环)
+	# 46. 大地图(Lv.15 的人物): Tower Summit 通关到王者(标记和难度块都是金色), 选中的是它(金环); 鼠标停在 Sealed Hall 的标记上(白环)。
+	#     它自己要 Lv.15 并通关 Sealed Hall、区域要 Lv.10 才开: 等级正好够、前面的通关记录给上(再往下的 Black Marsh 还锁着)
 	main = await _spawn()
 	game = _game(main)
 	main.get_node("Battle").debug_draw = false
 	world_map = main.get_node("WorldMapUI")
 	await _step(170)   # 等地名横幅淡掉
-	game.cleared["tower_summit"] = 3
+	game.player.level = 15
+	game.cleared = {"tower_base": 1, "sealed_hall": 1, "tower_summit": 3}
 	await _press("toggle_world_map")
 	await _step(2)
 	await _mouse_click(world_map.marker_center(WorldDB.dungeon("tower_summit")))
@@ -1832,11 +1903,15 @@ func _run() -> void:
 	await _shot("46_world_map_hover")
 	await _drop(main)
 
-	# 47. 王者难度的 Tower Summit(16 个房间): 说明面板里名字下面写着难度; Boss 房(怪物 22 级)
+	# 47. 王者难度的 Tower Summit(16 个房间): 说明面板里名字下面写着难度; Boss 房(怪物 22 级)。
+	#     它在配置里是锁着的(要 Lv.15 并通关 Sealed Hall): 和 _enter_dungeon 一样, 进去的那一下临时给够, 进去就改回来
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
+	_unlock_all(main)
 	await game.enter_dungeon(WorldDB.dungeon("tower_summit"), _layout(WorldDB.dungeon("tower_summit")), WorldDB.difficulty(3))
+	game.player.level = 1
+	game.cleared = {}
 	await _settle(main)
 	d = _dungeon(main)
 	d.jump_to(d.layout.boss_cell)

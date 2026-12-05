@@ -14,6 +14,10 @@ extends Node2D
 ## 难度(和 DNF 一样): 第一档总能进, 第 i 档要这个地牢在第 i-1 档通关过才解锁(见 is_unlocked)。
 ## 通关记录 cleared[地牢 id] = 已经连续通关到第几档, 按这一次进的难度记(见 _on_dungeon_cleared)。
 ##
+## 区域 / 地牢的解锁(和 DNF 一样, 配置里的 unlock, 见 GameData.UnlockDef): 到了等级、通关了前面的地牢才开。
+## 开没开由人物的等级和通关记录现算(所以不用存): 问 area_unlocked / dungeon_unlocked, 还差什么问 unlock_state;
+## 锁着的地牢 enter_dungeon 不进。人物升级 / 通关之后原本锁着的开了, 发 unlocks_announced(见 _announce_unlocks)
+##
 ## 存档(和 DNF 一样进度一直在, 关了游戏再开还接着上次玩; DNF 是记在服务器上): 开局有存档就读, 没有就新建人物并存一份;
 ## 之后人物的等级 / 经验 / 技能 / 物品栏 / 金币、通关记录任何一样改了, 这一帧的末尾写一次盘(见 _touch_save / save_game)。
 ## 文件的格式在 SaveDB; 人物的那一段由 Player.to_save 拼。读了档的人站在城镇里, HP / MP 回满; 地牢里走到哪儿不存。
@@ -33,6 +37,9 @@ signal transition_finished
 signal world_map_requested(area_id: String)
 ## 通关了一个地牢, 并且由此解锁了下一档难度(飘字用)
 signal difficulty_unlocked(dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef)
+## 人物升级 / 通关之后, 原先锁着的区域 / 地牢开了(飘字用): 参数是这一回新开的区域和地牢, 各按配置里的顺序(见 _announce_unlocks)。
+## 区域第一次开报区域; 区域早就开着、里面的地牢到这时候才开的报地牢
+signal unlocks_announced(areas: Array[GameData.AreaDef], dungeons: Array[GameData.DungeonDef])
 ## 进了一个地牢(或者它原地重新 build 了 = 新的一趟): 这一趟的记录换成了新的一份; 离开地牢时是 null。
 ## 结算画面(ClearUI)听着它收起来
 signal run_changed(run: RunLog)
@@ -99,6 +106,9 @@ var _shop_keeper: Prop = null
 var _created := 0
 ## 进度改了、还没写盘: 这一帧的末尾写一次(_process)
 var _save_dirty := false
+## 上一次算的时候开着的地牢 / 区域(地牢 id -> 它的定义)。人物升级 / 通关之后重算一遍, 新开的就是要报的(见 _announce_unlocks)
+var _open_dungeons: Dictionary = {}
+var _open_areas: Dictionary = {}
 
 func _ready() -> void:
 	camera.make_current()
@@ -162,13 +172,17 @@ func enter_town() -> void:
 
 ## 开始一个地牢。layout = null 时按地牢的定义随机生成布局; difficulty = null 时不按难度加强怪物
 ## (从大地图进来的一定带着难度; 不传的只有测试 / 截图)。之后回城时站在城镇里通往它所属区域的那扇门前。
-func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null, difficulty: GameData.DifficultyDef = null) -> void:
+## 区域 / 地牢还锁着(等级不够 / 要通关的地牢还没通关)时不进, 返回 false; 测试 / 截图自己拼的、不在配置里的地牢没有条件。返回进没进成
+func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null, difficulty: GameData.DifficultyDef = null) -> bool:
 	if transitioning:
-		return   # 上一次切换还没结束
+		return false   # 上一次切换还没结束
+	if not dungeon_unlocked(def):
+		return false   # 锁着的地牢: 大地图上进不去, 直接调它也不进
 	var owner := WorldDB.area_of(def.id)
 	if owner != null:
 		area = owner
 	_go(_make_dungeon.bind(def, layout, difficulty), Callable(), I18n.t(def.display_name), I18n.f("DUNGEON  ·  %s", [def.describe(difficulty)]))
+	return true
 
 ## 再挑战一次当前的地牢: 新的布局, 同一个难度
 func retry_dungeon() -> void:
@@ -297,6 +311,77 @@ func is_unlocked(dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDe
 func highest_unlocked(dungeon: GameData.DungeonDef) -> GameData.DifficultyDef:
 	return WorldDB.difficulty(mini(cleared_rank(dungeon.id), WorldDB.difficulty_count() - 1))
 
+# ---------------------------------------------------------------- 区域 / 地牢的解锁
+## 区域 a 现在开没开: 它的解锁条件(到了等级、通关过它要的地牢, 见 GameData.UnlockDef)都满足了
+func area_unlocked(a: GameData.AreaDef) -> bool:
+	return _meets(a.unlock if a != null else null)
+
+## 地牢 d 现在能不能进: 它所属的区域开着, 并且它自己的解锁条件也满足了。
+## 不在配置里的地牢(测试 / 截图自己拼的)没有所属的区域、也没有条件, 总是能进
+func dungeon_unlocked(d: GameData.DungeonDef) -> bool:
+	return unlock_state(d)["ok"]
+
+## 地牢 d 还差什么才开(大地图上写原因用): {"ok": 现在开没开, "level": 人物还不到的等级(0 = 等级已经够了),
+## "missing": 还没通关的那些地牢(GameData.DungeonDef 的列表, 按条件里写的顺序; 空的 = 这一项够了)}。
+## 等级和要通关的地牢都是"它所属区域的条件 + 它自己的条件"合起来的: 等级取高的, 地牢并起来
+func unlock_state(d: GameData.DungeonDef) -> Dictionary:
+	var owner := WorldDB.area_of(d.id) if d != null else null
+	var need := GameData.UnlockDef.merge(owner.unlock if owner != null else null, d.unlock if d != null else null)
+	var level := need.level if need != null else 0
+	var missing: Array[GameData.DungeonDef] = []
+	if need != null:
+		for id in need.cleared:
+			if cleared_rank(id) <= 0:
+				var wants := WorldDB.dungeon(id)
+				if wants != null:
+					missing.append(wants)
+	return {"ok": d != null and player.level >= level and missing.is_empty(), "level": level if player.level < level else 0, "missing": missing}
+
+## 人物现在的等级和通关记录满不满足一份解锁条件(没写 = 满足): 到了等级, 并且要通关的地牢每一个都通关过(任意一档)
+func _meets(u: GameData.UnlockDef) -> bool:
+	if u == null:
+		return true
+	if player.level < u.level:
+		return false
+	for id in u.cleared:
+		if cleared_rank(id) <= 0:
+			return false
+	return true
+
+## 人物升级了: 原先因为等级不够锁着的可能开了
+func _on_leveled_up(_to: int, _gained: int, _sp: int) -> void:
+	_announce_unlocks()
+
+## 重算哪些区域 / 地牢现在开着, 换成新的快照。返回 [这一回新开的区域, 这一回新开的地牢](各按配置里的顺序):
+## 区域第一次开的报区域, 它里面跟着一起开的地牢不算; 区域早就开着、里面的地牢到这时候才开的算地牢
+func _rescan_unlocks() -> Array:
+	var areas_now := {}
+	var dungeons_now := {}
+	for a in WorldDB.areas():
+		if area_unlocked(a):
+			areas_now[a.id] = a
+		for d in a.dungeons:
+			if dungeon_unlocked(d):
+				dungeons_now[d.id] = d
+	var new_areas: Array[GameData.AreaDef] = []
+	var new_dungeons: Array[GameData.DungeonDef] = []
+	for id in areas_now:
+		if not _open_areas.has(id):
+			new_areas.append(areas_now[id])
+	for id in dungeons_now:
+		var owner := WorldDB.area_of(id)
+		if not _open_dungeons.has(id) and _open_areas.has(owner.id):
+			new_dungeons.append(dungeons_now[id])
+	_open_areas = areas_now
+	_open_dungeons = dungeons_now
+	return [new_areas, new_dungeons]
+
+## 人物升级 / 通关记录变了之后调: 原先锁着、现在开了的报上去(unlocks_announced)
+func _announce_unlocks() -> void:
+	var opened := _rescan_unlocks()
+	if not (opened[0] as Array).is_empty() or not (opened[1] as Array).is_empty():
+		unlocks_announced.emit(opened[0], opened[1])
+
 ## 回城时开局的街区: 通往当前区域的那扇门所在的街区; 没有当前区域(刚开局)时是城镇开局的街区
 func _town_arrival_cell(def: GameData.MapDef) -> Vector2i:
 	if area != null:
@@ -402,6 +487,8 @@ func _on_dungeon_cleared() -> void:
 		var next := WorldDB.difficulty(index + 1)
 		if next != null:
 			difficulty_unlocked.emit(d.def, next)
+	# 通关记录变了: 原先因为"要通关这个地牢"锁着的区域 / 地牢可能开了
+	_announce_unlocks()
 	if run != null and d.room != null and d.room.had_monsters and run.finish():
 		dungeon_results.emit(run)
 
@@ -461,6 +548,9 @@ func _load_progress() -> void:
 	player.skills.changed.connect(_touch_save)
 	player.inventory.changed.connect(_touch_save)
 	player.inventory.gold_changed.connect(_touch_save)
+	player.leveled_up.connect(_on_leveled_up)
+	# 只对一下"现在哪些开着"的快照, 返回的丢掉: 读档进来的人早就开着的那些不算"刚开的", 不报
+	_rescan_unlocks()
 	if data.is_empty():
 		save_game()
 
