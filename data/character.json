@@ -15,7 +15,10 @@
 		"vit": { "base": 0, "per_level": 3 },
 		"spi": { "base": 0, "per_level": 3 }
 	},
-	"mp_regen": 2.0,
+	"regen": {
+		"hp": { "base": 0.4, "per_level": 0.08 },
+		"mp": { "base": 2.0, "per_level": 0.1 }
+	},
 	"special": {
 		"name": "Battle Aura",
 		"max": 100,

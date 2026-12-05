@@ -2923,3 +2923,34 @@ func _capture_zh() -> void:
 	I18n._reset()
 	I18n.ensure_loaded()
 	I18n.set_locale("en")
+
+	# 56 ~ 56c. 自然回复: 人物窗口里多出来的 HP Regen / MP Regen 两行(照 DNF 写成每分钟的数)。56: 城镇里 11 级的人物、没有加成;
+	# 56b: 戴上一只只在内存里配的戒指(HP Regen +50%): 数值跟着涨、括号里是绿色的加成; 56c: 中文(单位是 /分钟, 等换语言的横幅没了再拍)。
+	# 窗口比任务 35 的时候高了 30(上沿 136 -> 106): 默认摆法下说明面板的 6 行说明全让它压到了, 只剩标题和街区那一行
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	player.level = 11
+	await _step(170)   # 等地名横幅淡掉
+	Input.warp_mouse(_to_window(Vector2(800.0, 150.0)))
+	await _press("toggle_character")
+	await _step(6)
+	await _shot("56_regen_rows")
+	ItemDB._parse_item({"id": "capture_regen_ring", "name": "Capture Regen Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"hp_regen": 50}})
+	player.inventory.add(ItemDB.item("capture_regen_ring"))
+	for tab in player.inventory.bag:
+		for i in player.inventory.bag[tab].size():
+			var stack: ItemStack = player.inventory.bag[tab][i]
+			if stack != null and stack.def.id == "capture_regen_ring":
+				player.inventory.equip_from(Inventory.Ref.bag(tab, i))
+	await _step(6)
+	await _shot("56b_regen_rows_bonus")
+	await _press("switch_language")
+	await _step(200)   # 等"Language: ..."的横幅淡没了(显示 1.5 秒 + 淡出), 不然它压在表上
+	await _shot("56c_regen_rows_zh")
+	await _press("switch_language")
+	await _step(2)
+	await _press("toggle_character")
+	await _step(2)
+	ItemDB._items.erase("capture_regen_ring")
+	await _drop(main)

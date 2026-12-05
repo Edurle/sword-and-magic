@@ -21,6 +21,7 @@ extends Node2D
 ## 存档(和 DNF 一样进度一直在, 关了游戏再开还接着上次玩; DNF 是记在服务器上): 开局有存档就读, 没有就新建人物并存一份;
 ## 之后人物的等级 / 经验 / 技能 / 物品栏 / 金币、通关记录任何一样改了, 这一帧的末尾写一次盘(见 _touch_save / save_game)。
 ## 文件的格式在 SaveDB; 人物的那一段由 Player.to_save 拼。读了档的人站在城镇里, HP / MP 回满; 地牢里走到哪儿不存。
+## HP / MP 什么时候回满(和 DNF 一样): 升级、通关(见 _on_dungeon_cleared)、复活、读档; 进地牢 / 回城 / 换街区带着当前的走。
 ## 选人界面(TitleScreen, 项目的入口场景)只是这个场景的前脸: 进游戏 = 换到这个场景。
 ##
 ## 系统菜单(和 DNF 一样按 Esc): 没有别的窗口要这一下 Esc 的时候这里说开(open_system_menu, 界面 SystemUI 接 system_menu_requested),
@@ -489,6 +490,8 @@ func _on_dungeon_cleared() -> void:
 			difficulty_unlocked.emit(d.def, next)
 	# 通关记录变了: 原先因为"要通关这个地牢"锁着的区域 / 地牢可能开了
 	_announce_unlocks()
+	# 通关回满(和 DNF 一样: 普通地下城通关之后 HP / MP 重置), 接着留下来捡东西的人是满状态的
+	player.restore()
 	if run != null and d.room != null and d.room.had_monsters and run.finish():
 		dungeon_results.emit(run)
 

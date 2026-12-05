@@ -17,6 +17,7 @@ extends Node
 ## + 设置(开关和按键: 能改键的动作、冲突交换、至少留一个键、设置文件)、系统菜单 / 选项窗口(Esc、两页、改键的流程、键帽跟着换、返回角色选择 / 退出游戏)、指令的奖励和开关
 ## + 多语言的细节(可数的话按数量挑形式: 英文单 / 复数、中文一种、按语言的复数规则; 数字的写法: 千分位 / 小数点配在语言列表里、数字的字形由引擎换、金币 / 经验 / 小数跟着走)
 ## + 区域 / 地牢的解锁(到了等级、通关了前面的地牢才开: 配置的读取和校验、成了一圈的条件、开没开的查询、升级 / 通关之后开了的报一声、大地图上锁着的样子、锁着的进不去)
+## + 自然回复(HP / MP 每秒回多少: 配置按等级、乘体力 / 精神、乘回复量的加成(装备 / 增益 / 减益); 死了 / 满了不回、HP 的小数先攒着、通关 / 复活 / 读档回满; 人物窗口的两行)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
@@ -1487,6 +1488,7 @@ func _run() -> void:
 	print("=== character: config, exp & levels, attributes, the character UI ===")
 	await _test_character_config()
 	await _test_character_levels()
+	await _test_regen()
 	await _test_character_stats()
 	await _test_character_ui()
 	print("=== vitals HUD: the bottom row with HP / MP / special ability bars, the special ability gauge and its config ===")
@@ -2993,12 +2995,14 @@ func _test_death_respawn() -> void:
 	var biter := _spawn_monster(main, "slime", Vector2(455, 416))
 	biter.facing = -1
 	player.hp = 1
+	player.mp = 5.0
 	await _step(2)
 	biter.start_attack(biter.attack)
 	await _step(30)
 	_check(player.is_dead() and player_deaths[0] == 1, "DEATH: the player dies and 'died' fires once (hp=%d)" % player.hp)
 	await _step(110)
-	_check(not player.is_dead() and player.hp == player.max_hp, "RESPAWN: the player revives with full HP 1.6s later (hp=%d)" % player.hp)
+	_check(not player.is_dead() and player.hp == player.max_hp and player.mp == float(player.max_mp),
+		"RESPAWN: the player revives with full HP and MP 1.6s later, like a coin in DNF (hp=%d, mp=%.1f)" % [player.hp, player.mp])
 	_check(player.global_position.distance_to(_at(main, Vector2(640, 464))) < 0.01,
 		"RESPAWN: the player revives where it entered the room, i.e. the room centre (%.1f, %.1f)" % [player.global_position.x, player.global_position.y])
 	await _drop(main)
@@ -6601,8 +6605,9 @@ func _test_items_player() -> void:
 	_check(not player.use_consumable(Inventory.Ref.bag("equipment", 0)), "USE: gear cannot be used")
 	await _step(60 * 5 + 3)
 	_check(inv.cooldown_left("potion_hp_small") == 0.0, "USE: the cooldown runs out")
+	var healed := player.hp   # 等冷却的 5 秒里 HP 自己回了 2 点(自然回复), 从这儿接着算
 	await _press("quick_1")
-	_check(player.hp == 90 and inv.quick[0].count == 1, "USE: number key 1 uses the first quick slot")
+	_check(healed == 62 and player.hp == healed + 30 and inv.quick[0].count == 1, "USE: number key 1 uses the first quick slot (HP had crept up by 2 on its own meanwhile)")
 	player.hp = player.max_hp
 	await _press("quick_1")
 	_check(player.hp == player.max_hp and inv.quick[0].count == 1, "USE: not consumed when it would have no effect (HP already full)")
@@ -8427,7 +8432,8 @@ func _test_skills_player() -> void:
 		"CAST: not enough MP -> no cast, no cooldown, skill_failed says why")
 	var before: float = player.mp
 	await _step(60)
-	_check(player.mp - before > 1.9 and player.mp - before < 2.1, "MP: regenerates over time (%.2f in a second)" % (player.mp - before))
+	_check(player.mp_regen > 6.0 and player.mp_regen < 7.0 and absf((player.mp - before) - player.mp_regen) < 0.01,
+		"MP: regenerates over time at the character's own rate, grown with its level and Spirit (%.2f a second at Lv.30)" % (player.mp - before))
 	# 放出去: 伤害 = 配置的百分比 x 攻击力, 击飞, 冷却, 耗蓝
 	player.mp = float(player.max_mp)
 	var slime := _spawn_monster(main, "slime", Vector2(700, 464))
@@ -8442,7 +8448,8 @@ func _test_skills_player() -> void:
 	await _step(14)   # 判定窗口(0.12 ~ 0.24 秒)里, 已经命中
 	var expected := roundi(38.0 * float(player.attack_power) / 100.0)
 	_check(slime.hp == hp0 - expected and slime.height > 0.0 and slime.vz > 0.0, "CAST: Rising Slash deals its %% of the attack power (%d) and launches the target" % expected)
-	_check(book.cooldown_left("rising_slash") > 3.0 and player.mp < mp0 - 9.0 and player.mp > mp0 - 11.0, "CAST: the cooldown runs and MP went down by the skill's cost (10, plus a little regen)")
+	_check(book.cooldown_left("rising_slash") > 3.0 and absf(player.mp - (mp0 - 10.0 + player.mp_regen * 14.0 / 60.0)) < 0.05,
+		"CAST: the cooldown runs and MP went down by the skill's cost (10, plus the regeneration of these 14 frames)")
 	await _step(60)
 	_check(slime.hp == hp0 - expected and player.battle.hazards.is_empty(), "CAST: a one-segment skill hits a target once")
 	slime.free()
@@ -8752,6 +8759,7 @@ func _test_command_options() -> void:
 	# 普攻里强制接出来的: 技能栏的键接的不回, 按指令接的回
 	book.learn("force_shockwave", player.level)
 	_check(book.is_forced("shockwave"), "REFUND: setup - Shockwave can now cancel a basic hit")
+	player.mp_regen = 0.0   # 学技能刷新了能力, 回复量按等级 / 精神算了回来: 再关掉
 	player.mp = full
 	casts.clear()
 	refunds.clear()
@@ -12046,7 +12054,9 @@ func _test_character_config() -> void:
 		growth_ok = growth_ok and CharacterDB.base_stat(key, 2) > CharacterDB.base_stat(key, 1)
 	_check(growth_ok and CharacterDB.base_stat("attack", top) == 100 and CharacterDB.base_stat("magic_attack", top) == 100,
 		"CHARACTER CONFIG: base stats grow with the level (HP 100 -> 235 at Lv.10, Strength 145 at Lv.30); attack does not, it grows through Strength")
-	_check(CharacterDB.sp_per_level() == 100 and CharacterDB.restores_on_level_up() and CharacterDB.mp_regen() == 2.0, "CHARACTER CONFIG: a level-up hands out 100 SP and restores HP / MP; MP regenerates")
+	_check(CharacterDB.sp_per_level() == 100 and CharacterDB.restores_on_level_up() and is_equal_approx(CharacterDB.regen("hp", 1), 0.4) and is_equal_approx(CharacterDB.regen("mp", 1), 2.0)
+		and is_equal_approx(CharacterDB.regen("mp", top), 4.9) and is_equal_approx(CharacterDB.regen("hp", top), 2.72),
+		"CHARACTER CONFIG: a level-up hands out 100 SP and restores HP / MP; HP and MP regenerate and grow with the level (HP 0.4 -> 2.72, MP 2 -> 4.9 a second at the cap)")
 	# 公式: 哪一项跟着哪个属性涨, 除数, 换算
 	_check(CharacterDB.DERIVED == {"attack": "str", "magic_attack": "int", "hp": "vit", "mp": "spi", "defense": "vit", "magic_defense": "spi"},
 		"CHARACTER CONFIG: Strength drives physical attack, Intelligence magic attack, Vitality HP MAX and physical defense, Spirit MP MAX and magic defense")
@@ -12089,17 +12099,18 @@ func _test_character_config() -> void:
 		"exp": {"to_next": [50, 0, 30.5, "x", 20, 10], "gap": {"free": -1, "per_level": 1.5, "floor": -0.5, "extra": 1}},
 		"level_up": {"sp": -5, "restore": "yes"},
 		"stats": {"hp": {"base": -1, "per_level": "two"}, "attack": {"base": 0, "per_level": 0}, "str": "strong", "luck": {"base": 1}},
-		"mp_regen": -1,
+		"regen": {"hp": {"base": -1, "per_level": -2, "extra": 1}, "mp": "no", "stamina": {"base": 1}},
 		"divisors": {"attack": 0, "hp": -5, "mana": 250},
 		"monster_exp_per_level": "half",
 	})
 	CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := CharacterDB.errors
-	_check(bad.size() == 23 and str(bad).contains("max_level") and str(bad).contains("exp.to_next 要有 max_level - 1") and str(bad).contains("exp.gap.per_level")
+	_check(bad.size() == 27 and str(bad).contains("max_level") and str(bad).contains("regen.hp.base") and str(bad).contains("regen.mp") and str(bad).contains("stamina") and str(bad).contains("exp.to_next 要有 max_level - 1") and str(bad).contains("exp.gap.per_level")
 		and str(bad).contains("level_up.restore") and str(bad).contains("不能都是 0") and str(bad).contains("divisors.attack"),
-		"CHARACTER VALIDATION: all %d problems in the broken config are reported (expected 23)  %s" % [bad.size(), str(bad)])
-	_check(CharacterDB.max_level() == 1 and CharacterDB.exp_to_next(1) == 0 and CharacterDB.sp_per_level() == 0 and CharacterDB.restores_on_level_up() and CharacterDB.mp_regen() == 0.0,
-		"CHARACTER VALIDATION: a broken cap falls back to Lv.1, broken rewards to nothing")
+		"CHARACTER VALIDATION: all %d problems in the broken config are reported (expected 27)  %s" % [bad.size(), str(bad)])
+	_check(CharacterDB.max_level() == 1 and CharacterDB.exp_to_next(1) == 0 and CharacterDB.sp_per_level() == 0 and CharacterDB.restores_on_level_up()
+		and CharacterDB.regen("hp", 1) == 0.0 and CharacterDB.regen("hp", 9) == 0.0 and CharacterDB.regen("mp", 5) == 0.0 and CharacterDB.regen("stamina", 1) == 0.0,
+		"CHARACTER VALIDATION: a broken cap falls back to Lv.1, broken rewards and a broken regen block to nothing")
 	_check(CharacterDB.base_stat("hp", 1) == 0 and CharacterDB.base_stat("hp", 5) == 0 and CharacterDB.base_stat("str", 3) == 0 and CharacterDB.base_stat("no_such", 3) == 0,
 		"CHARACTER VALIDATION: broken growth falls back to 0 at every level (unknown keys too)")
 	_check(is_equal_approx(CharacterDB.divisor("attack"), 250.0) and is_equal_approx(CharacterDB.divisor("hp"), 250.0) and is_equal_approx(CharacterDB.divisor("mp"), 250.0),
@@ -12207,6 +12218,203 @@ func _test_character_levels() -> void:
 		tables_ok = tables_ok and m.exp == (75 if m.def.id == "ogre_boss" else 5)
 	_check(tables_ok, "EXP: the boss in a dungeon carries the boss's exp, the five slimes drawn in behind it the slime's")
 	await _step(105)   # 等 Game 的复活计时器到点(上面死过一次), 免得它等一会儿去碰已经释放的玩家
+	await _drop(main)
+
+# ---------------------------------------------------------------- 自然回复
+## HP / MP 的自然回复(和 DNF 一样): 按等级的基础值 x 体力 / 精神 x 回复量的加成(装备 / 增益 / 减益), 死了不回、满了不回、
+## HP 的小数先攒着; 升级 / 通关 / 复活 / 读档回满, 换房间带着当前的走; 人物窗口里的两行、换语言
+func _test_regen() -> void:
+	# --- 配置: 按等级长, 不认的键是 0
+	_check(is_equal_approx(CharacterDB.regen("hp", 1), 0.4) and is_equal_approx(CharacterDB.regen("mp", 1), 2.0)
+		and is_equal_approx(CharacterDB.regen("hp", 11), 1.2) and is_equal_approx(CharacterDB.regen("mp", 11), 3.0) and is_equal_approx(CharacterDB.regen("hp", 0), 0.4),
+		"REGEN CONFIG: the regen rates grow with the level (HP 0.4 -> 1.2 and MP 2 -> 3 a second from Lv.1 to Lv.11; a level under 1 reads as Lv.1)")
+	_check(is_equal_approx(CharacterDB.regen("stamina", 5), 0.0) and CharacterDB.REGEN == ["hp", "mp"], "REGEN CONFIG: an unknown key regenerates nothing")
+	# 整块不写 = 都不自然回复; 只写一项 = 另一项是 0(每次解析把每个键都重写一遍: 不经 _reset 连着喂两份, 只认后一份)
+	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	cfg.erase("regen")
+	CharacterDB._reset()
+	CharacterDB._parse(cfg)
+	CharacterDB._loaded = true
+	_check(CharacterDB.errors.is_empty() and CharacterDB.regen("hp", 5) == 0.0 and CharacterDB.regen("mp", 5) == 0.0, "REGEN CONFIG: a config without the regen block regenerates nothing, and is not a mistake")
+	cfg = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	cfg["regen"].erase("hp")
+	CharacterDB._parse(cfg)
+	_check(CharacterDB.errors.is_empty() and CharacterDB.regen("hp", 5) == 0.0 and CharacterDB.regen("mp", 5) > 0.0, "REGEN CONFIG: writing only mp leaves HP at 0, even fed straight after another config")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.regen("hp", 1), 0.4) and is_equal_approx(CharacterDB.regen("mp", 1), 2.0), "REGEN CONFIG: the real config is back")
+	_check(ItemDB.STAT_INFO.get("hp_regen", {}) == {"name": "HP Regen", "kind": "pct"} and ItemDB.STAT_INFO.get("mp_regen", {}) == {"name": "MP Regen", "kind": "pct"}
+		and ItemDB.STAT_INFO.has("hp_regen") and ItemDB.STAT_INFO.has("mp_regen") and ItemDB.format_stat("hp_regen", 50.0) == "+50%"
+		and ItemDB.stat_name("hp_regen") == "HP Regen" and ItemDB.stat_name("mp_regen") == "MP Regen",
+		"REGEN CONFIG: hp_regen / mp_regen are percentage stats (HP Regen / MP Regen)")
+
+	# --- 1 级(体力 / 精神都是 0): 就是配置里的数
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	_check(is_equal_approx(player.hp_regen, 0.4) and is_equal_approx(player.mp_regen, 2.0), "REGEN: at Lv.1, with no Vitality or Spirit, the rates are the configured ones (HP 0.4, MP 2 a second)")
+	# 体力 / 精神放大恢复量: 和 HP MAX / MP MAX 同一个除数(250)
+	player.level = 11
+	_check(player.vitality == 30 and player.spirit == 30 and is_equal_approx(player.hp_regen, 1.2 * 1.12) and is_equal_approx(player.mp_regen, 3.0 * 1.12),
+		"REGEN: Vitality and Spirit speed up regeneration with the divisor of HP MAX / MP MAX (Lv.11: 30 points = +12%%)  [hp %.4f, mp %.4f]" % [player.hp_regen, player.mp_regen])
+	# 除数读的是各自的那一个: 把配置里的两个除数临时分开(HP 500 / MP 125)
+	cfg = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	cfg["divisors"]["hp"] = 500
+	cfg["divisors"]["mp"] = 125
+	CharacterDB._reset()
+	CharacterDB._parse(cfg)
+	CharacterDB._loaded = true
+	player._refresh_stats()
+	_check(is_equal_approx(player.hp_regen, 1.2 * 1.06) and is_equal_approx(player.mp_regen, 3.0 * 1.24),
+		"REGEN: the HP rate reads divisors.hp and the MP rate divisors.mp - the very divisors of HP MAX / MP MAX (split 500 / 125 here: x1.06 / x1.24)")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	player._refresh_stats()
+	player.apply_debuff({"name": "Test Frail", "time": 30.0, "stats": {"vit": -30, "spi": -15}}, player)
+	_check(is_equal_approx(player.hp_regen, 1.2) and is_equal_approx(player.mp_regen, 3.0 * 1.06), "REGEN: Vitality / Spirit lost to a debuff slow it back down (Vitality 30 -> 0 leaves the bare configured HP rate)")
+	player.debuffs.clear()
+	# HP 是整数: 每秒不到 1 点先攒着, 够 1 点才加; MP 是小数, 每帧都加
+	player.level = 1
+	player.hp = 50
+	player.mp = 40.0
+	await _step(60)
+	_check(player.hp == 50 and absf(player.mp - 42.0) < 0.01, "REGEN: MP comes back continuously; HP under a point a second is saved up first (after 1 s HP is still 50, MP 40 -> 42)")
+	await _step(60)
+	_check(player.hp == 50 and absf(player.mp - 44.0) < 0.01, "REGEN: ...and still nothing at 2 s (0.8 saved up): a point only comes once the savings reach a whole one")
+	await _step(60)
+	_check(player.hp == 51 and absf(player.mp - 46.0) < 0.01, "REGEN: after 3 s the saved-up HP has made one point (3 x 0.4 = 1.2 -> +1), MP is up 6")
+	await _step(300)
+	_check(player.hp == 53 and absf(player.mp - 56.0) < 0.01, "REGEN: after 8 s HP is up 3 (8 x 0.4 = 3.2), MP up 16")
+	# 动不了手(眩晕)的时候照回
+	player.apply_ailment({"kind": "stun", "chance": 100.0, "time": 1.0}, player)
+	await _step(30)
+	_check(player.is_disabled() and player.hp == 53 and absf(player.mp - 57.0) < 0.01, "REGEN: regeneration does not pause while the character cannot act (stunned, 0.5 s -> MP +1)")
+	player.ailments.clear()
+	# 满了就不回了; 满的时候攒着的零头清掉
+	player.hp = player.max_hp - 1
+	player.mp = float(player.max_mp) - 0.5
+	await _step(180)
+	_check(player.hp == player.max_hp and player.mp == float(player.max_mp) and player._regen_carry == 0.0, "REGEN: regeneration stops at the maximum, and what was saved up is dropped once full")
+	await _step(120)
+	player.hp -= 1
+	await _step(30)
+	_check(player.hp == player.max_hp - 1, "REGEN: a point lost after standing at full HP takes the whole 2.5 s again (nothing was saved up while full)")
+	# 攒下的零头一次涌出来再多, 也不会溢出上限
+	player.hp = player.max_hp - 1
+	player._regen_carry = 2.5
+	await _step(2)
+	_check(player.hp == player.max_hp and player._regen_carry == 0.0, "REGEN: saved-up points never push HP over the maximum (three at once onto max - 1)")
+	# 死了不回; restore() 不救死人(复活是重生的事)
+	player.hp = 10
+	player.mp = 3.0
+	player.die()
+	await _step(30)
+	_check(player.is_dead() and player.hp == 10 and is_equal_approx(player.mp, 3.0), "REGEN: a dead character regenerates nothing")
+	player.restore()
+	_check(player.is_dead() and player.hp == 10 and is_equal_approx(player.mp, 3.0), "REGEN: restore() leaves the dead alone - coming back is the respawn's job")
+	await _until(func() -> bool: return not player.is_dead(), 150)
+	_check(not player.is_dead() and player.hp == player.max_hp and player.mp == float(player.max_mp), "REGEN: the respawn brings the character back with full HP and MP")
+	# 升级回满听配置(level_up.restore): 关掉的时候升级只长上限, 当前的 HP / MP 跟着上限变多少、不回满
+	player.hp = 40
+	player.mp = 4.0
+	var max0: int = player.max_hp
+	var max_mp0: int = player.max_mp
+	cfg = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	cfg["level_up"]["restore"] = false
+	CharacterDB._reset()
+	CharacterDB._parse(cfg)
+	CharacterDB._loaded = true
+	player.gain_exp(CharacterDB.exp_to_next(player.level))
+	_check(player.level == 2 and player.hp == 40 + (player.max_hp - max0) and is_equal_approx(player.mp, 4.0 + float(player.max_mp - max_mp0)),
+		"REGEN: with level_up.restore off a level-up only raises the maximum - current HP / MP grow by as much and no more (hp %d / %d, mp %.1f / %d)" % [player.hp, player.max_hp, player.mp, player.max_mp])
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	player.gain_exp(CharacterDB.exp_to_next(player.level))
+	_check(CharacterDB.errors.is_empty() and player.level == 3 and player.hp == player.max_hp and player.mp == float(player.max_mp), "REGEN: with the real config (restore on) the level-up refills HP / MP as before")
+	# 换房间带着当前的 HP / MP 走; 读档回满(不变)
+	player.hp = 30
+	player.mp = 3.0
+	_dungeon(main).jump_to(Vector2i(1, 0))
+	await _step(5)
+	_check(player.hp == 30 and player.mp > 3.0 and player.mp < 4.0, "REGEN: changing rooms keeps the current HP / MP (no refill, only the usual regeneration)")
+	player.hp = 30
+	player.mp = 3.0
+	player._regen_carry = 0.5
+	player.apply_save(player.to_save())
+	_check(player.hp == player.max_hp and player.mp == float(player.max_mp) and player._regen_carry == 0.0, "REGEN: loading a save still refills HP / MP - and drops what was saved up")
+	await _drop(main)
+
+	# --- 装备 / 增益 / 减益的回复量加成(百分比): 一只只在内存里的测试戒指
+	main = await _spawn()
+	player = _player(main)
+	var inv := player.inventory
+	ItemDB._parse_item({"id": "t_regen_ring", "name": "Regen Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"hp_regen": 50}})
+	_check(ItemDB.errors.is_empty() and ItemDB.has("t_regen_ring"), "REGEN GEAR: a piece of gear may carry hp_regen in its stats")
+	inv.add(ItemDB.item("t_regen_ring"))
+	inv.equip_from(_ref_of(inv, "t_regen_ring"))
+	_check(is_equal_approx(player.hp_regen, 0.6) and is_equal_approx(player.mp_regen, 2.0) and is_equal_approx(float(player.stat_bonuses["hp_regen"]), 50.0),
+		"REGEN GEAR: the ring's HP Regen +50% speeds up the HP rate only (0.4 -> 0.6)")
+	player.apply_debuff({"name": "Test Dry", "time": 30.0, "stats": {"hp_regen": -50, "mp_regen": -50}}, player)
+	_check(is_equal_approx(player.hp_regen, 0.4) and is_equal_approx(player.mp_regen, 1.0),
+		"REGEN GEAR: bonuses add up before the rate is scaled once - the debuff's -50% cancels the ring's +50% (HP back to 0.4), MP 2 -> 1")
+	player._buffs["t_regen_buff"] = {"left": 30.0, "total": 30.0, "stats": {"mp_regen": 150}, "icon": "", "name": "Test Flow", "armor": false}
+	player._refresh_stats()
+	_check(is_equal_approx(player.mp_regen, 4.0), "REGEN GEAR: a buff's MP Regen +150% counts as well, net of the debuff (2 x (1 + (150 - 50) / 100) = 4)")
+	player.apply_debuff({"name": "Test Wither", "time": 30.0, "stats": {"hp_regen": -200, "mp_regen": -400}}, player)
+	_check(player.hp_regen == 0.0 and player.mp_regen == 0.0, "REGEN GEAR: regeneration never drops under 0, however heavy the debuff")
+	player.hp = 40
+	player.mp = 40.0
+	await _step(60)
+	_check(player.hp == 40 and is_equal_approx(player.mp, 40.0), "REGEN GEAR: at 0 nothing comes back at all")
+	player.debuffs.clear()
+	player._refresh_stats()
+	_check(is_equal_approx(player.hp_regen, 0.6) and is_equal_approx(player.mp_regen, 5.0), "REGEN GEAR: without the debuffs the rates are back (ring and buff)")
+	inv.unequip("ring")
+	player._buffs.clear()
+	player._refresh_stats()
+	_check(is_equal_approx(player.hp_regen, 0.4) and is_equal_approx(player.mp_regen, 2.0), "REGEN GEAR: taking the ring off and the buff ending return to the bare rates")
+
+	# --- 人物窗口: HP Regen / MP Regen 两行, 写成每分钟的数, 括号里是回复量的加成
+	var ui: CanvasLayer = main.get_node("CharacterUI")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("toggle_character")
+	await _step(2)
+	_check(ui.is_open() and ui._rows["hp_regen"]["value_slot"] and ui._rows["hp_regen"]["bonus_slot"] and ui._rows["mp_regen"]["bonus_slot"]
+		and ui._rows["hp_regen"]["value"] == "24/min" and ui._rows["hp_regen"]["bonus"] == "" and ui._rows["mp_regen"]["value"] == "120/min" and ui._rows["mp_regen"]["bonus"] == "",
+		"REGEN UI: the character window lists HP Regen and MP Regen per minute, nothing in brackets without gear")
+	player.level = 11
+	inv.equip_from(_ref_of(inv, "t_regen_ring"))
+	player.apply_debuff({"name": "Test Dry", "time": 30.0, "stats": {"mp_regen": -50}}, player)
+	await _step(2)
+	_check(ui._rows["hp_regen"]["value"] == "121/min" and ui._rows["hp_regen"]["bonus"] == "(+50%)" and ui._rows["hp_regen"]["color"] == UiKit.GOOD
+		and ui._rows["mp_regen"]["value"] == "101/min" and ui._rows["mp_regen"]["bonus"] == "(-50%)" and ui._rows["mp_regen"]["color"] == UiKit.BAD,
+		"REGEN UI: the rows show the final rate per minute (Lv.11 with the ring: HP 1.2 x 1.12 x 1.5 -> 121) and the gear / debuff bonus in coloured brackets  [%s %s / %s %s]"
+			% [ui._rows["hp_regen"]["value"], ui._rows["hp_regen"]["bonus"], ui._rows["mp_regen"]["value"], ui._rows["mp_regen"]["bonus"]])
+	await _press("switch_language")
+	await _step(2)
+	_check(I18n.current() == "zh_CN" and ui._rows["hp_regen"]["value"] == "121/分钟" and ui._rows["mp_regen"]["value"] == "101/分钟", "REGEN UI: in Chinese the unit reads per minute (121/分钟)")
+	await _press("switch_language")
+	await _step(2)
+	_check(I18n.current() == "en" and ui._rows["hp_regen"]["value"] == "121/min", "REGEN UI: ...and back in English")
+	await _press("toggle_character")
+	ItemDB._items.erase("t_regen_ring")
+	_check(not ItemDB.has("t_regen_ring") and ItemDB.errors.is_empty(), "REGEN GEAR: the test ring is gone again from the item table")
+	await _drop(main)
+
+	# --- 通关回满(没有升级掺在中间)
+	main = await _spawn()
+	var game := _game(main)
+	player = _player(main)
+	await game.enter_dungeon(_make_dungeon("t_regen_clear", "Regen Clear", 1, 3, Vector2i(6, 5)), DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	player.level = 10
+	player.hp = 30
+	player.mp = 3.0
+	var ups := [0]
+	player.leveled_up.connect(func(_to: int, _gained: int, _sp: int) -> void: ups[0] += 1)
+	await _clear_boss_room(main)
+	_check(game.cleared.has("t_regen_clear") and ups[0] == 0 and not player.is_dead() and player.hp == player.max_hp and player.mp == float(player.max_mp),
+		"CLEAR: clearing the dungeon refills HP and MP, like in DNF (no level-up in between)  [hp %d / %d, mp %.1f / %d]" % [player.hp, player.max_hp, player.mp, player.max_mp])
 	await _drop(main)
 
 # ---------------------------------------------------------------- 人物属性
@@ -14054,8 +14262,8 @@ func _test_windows() -> void:
 			% [str(home), str(help_full)])
 	await _press("toggle_character")
 	await _step(4)
-	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 136.0)) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
-		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 136  [%s]" % str(_win_rect("character")))
+	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 106.0)) and is_equal_approx(_win_rect("character").size.y, 510.0) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
+		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 106  [%s]" % str(_win_rect("character")))
 	await _press("toggle_character")
 	await _press("toggle_inventory")
 	await _step(4)
@@ -14286,17 +14494,17 @@ func _test_windows() -> void:
 	await _press("toggle_character")
 	await _step(3)
 
-	# --- 让位(默认摆法): 人物属性窗口 480 高、顶在 136, 压进说明面板——被它压到的那几行收起来, 标题和头两行说明还在, 留下的行没有被压着
+	# --- 让位(默认摆法): 人物属性窗口 510 高、顶在 106, 压进说明面板——被它压到的那几行收起来(城镇里的 6 行说明全压到了), 标题和街区那一行还在, 留下的行没有被压着
 	await _press("toggle_character")
 	await _step(4)
 	var vis := _help_visible(hud)
-	_check(vis.size() == 4 and vis[0] == "ELMSFORD" and vis[3].begins_with("Command") and _rows_uncovered(hud._help)
+	_check(vis.size() == 2 and vis[0] == "ELMSFORD" and vis[1].begins_with("TOWN") and _rows_uncovered(hud._help)
 		and hud._help.get_parent().get_global_rect().end.y <= _win_rect("character").position.y + UiKit.PANEL_BOTTOM and _help_texts(hud).size() == 8 and _help_texts(hud) == PackedStringArray([
 			"ELMSFORD", "TOWN  ·  Market Square", "Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)",
 			"Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back", "World map     N  ->  pick a region, a dungeon and a difficulty",
 			"Travel     street's edge  ->  next district        back-wall gates  ->  that region's map", "I  inventory      K  skills      P  character      X  pick up / shop      Escape  menu",
 			"1 2 3 4 5 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"]),
-		"WINDOWS: the character window cannot help covering the help panel - the lines it covers are hidden, the title and the first two lines stay on show  [%s]" % str(vis))
+		"WINDOWS: the character window cannot help covering the help panel - the lines it covers are hidden (all six help lines in town), the title and the district line stay on show  [%s]" % str(vis))
 	await _press("toggle_character")
 	await _step(3)
 	_check(hud._help.get_parent().get_global_rect().is_equal_approx(help_full) and _help_visible(hud).size() == 8, "WINDOWS: closing it brings the whole help panel back")
@@ -14500,7 +14708,7 @@ func _test_window_settings() -> void:
 	shop.open("general_store")
 	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
 	await _step(6)
-	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 480.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
+	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 510.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
 		and ch.is_open(), "WINDOW SETTINGS: a window with a remembered placement opens where it was left - here the character window anchored to the top right  [%s]" % str(_win_rect("character")))
 	_check(skills_ui.is_open() and UiWindow.find("skills").is_home() and _win_rect("skills").position.is_equal_approx(Vector2(16.0, 277.0)) and items.is_open()
 		and UiWindow.find("inventory").is_home() and _win_rect("inventory").position.is_equal_approx(Vector2(622.0, 294.0)),
@@ -14556,7 +14764,7 @@ func _test_window_settings() -> void:
 	await _step(4)
 	var cfg4 := ConfigFile.new()
 	cfg4.load(UiWindow.save_path)
-	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 136.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
+	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 106.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
 		"WINDOW SETTINGS: ...the other remembered window is back where it was left too - and right-clicking its title takes it to the default place even then")
 	UiWindow.forget("character")
 	UiWindow.forget("shop")

@@ -9,7 +9,8 @@ extends RefCounted
 ##                          "per_level": 再每低一级少几成(0 ~ 1), "floor": 最低给几成(0 ~ 1)}
 ##   level_up               {"sp": 每升一级给多少 SP, "restore": 升级时 HP / MP 回不回满}
 ##   stats                  人物的基础属性: {键: {"base": 1 级的值, "per_level": 每升一级加多少}}, 键见 STATS
-##   mp_regen               每秒回多少 MP
+##   regen                  自然回复(可选): {键: {"base": 1 级时每秒回多少, "per_level": 每升一级每秒多回多少}}, 键见 REGEN(hp / mp)。
+##                          整块不写 = 都不自然回复, 某一项不写 = 那一项是 0; 乘上体力 / 精神和回复量加成的整个算法见下面
 ##   special                可选, 这个角色的特殊能力条。不写 = 没有特殊能力(HUD 不显示那一条, 也不能放要消耗它的技能):
 ##                          {"name": 名字(写英文, 翻译键), "max": 上限(> 0), "color": 条的颜色(#rrggbb),
 ##                           "gain": 怎么涨, 每项一次加多少, 至少一项 > 0: {"hit": 打中一下, "kill": 打死一只, "hurt": 被打中一下,
@@ -36,6 +37,8 @@ extends RefCounted
 ##   物理攻击 = (基础攻击 + atk) x (1 + 力量 / 除数)       魔法攻击 = (基础魔法攻击 + matk) x (1 + 智力 / 除数)
 ##   HP MAX   = (基础 HP + hp) x (1 + 体力 / 除数)         MP MAX   = (基础 MP + mp) x (1 + 精神 / 除数)
 ##   物理防御 = def x (1 + 体力 / 除数)                    魔法防御 = mdef x (1 + 精神 / 除数)
+##   HP 每秒回复 = regen.hp(按等级) x (1 + 体力 / 除数) x (1 + hp_regen / 100)    MP 每秒回复 = regen.mp(按等级) x (1 + 精神 / 除数) x (1 + mp_regen / 100)
+##                          (和 DNF 一样: 体力 / 精神既放大上限也放大恢复量, 用同一个除数; hp_regen / mp_regen 是回复量的百分比加成, 见 ItemDB.STAT_INFO)
 ##   攻击速度 / 施放速度 = 1 + 加成 / 100: 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度(见 Player._cast_skill)
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
@@ -58,6 +61,8 @@ class Special:
 ## 人物的基础属性(配置里 stats 的键): 成长 / 界面 / 四维的加成都用这一套写法。
 ## 四维的加成和装备属性用同一个键(ItemDB.STAT_INFO)
 const STATS := ["hp", "mp", "attack", "magic_attack", "str", "int", "vit", "spi"]
+## 自然回复的键(配置里 regen 的键): 和 DERIVED 里的 hp / mp 同名, 所以跟着的属性(体力 / 精神)和除数也是同一套
+const REGEN := ["hp", "mp"]
 ## 换算出来的几项 -> 它跟着哪个属性涨(力量 -> 物理攻击, 体力 -> HP MAX 和物理防御 ...)
 const DERIVED := {
 	"attack": "str",
@@ -92,7 +97,8 @@ static var _level_sp := 0
 static var _level_restore := true
 ## STATS 里的键 -> {"base": 1 级的值, "per_level": 每升一级加多少}
 static var _stats: Dictionary = {}
-static var _mp_regen := 0.0
+## REGEN 里的键 -> {"base": 1 级时每秒回多少, "per_level": 每升一级每秒多回多少}
+static var _regen: Dictionary = {}
 ## 这个角色的特殊能力条; null = 没有特殊能力
 static var _special: Special = null
 ## DERIVED 里的键 -> 除数
@@ -148,7 +154,7 @@ static func _reset() -> void:
 	_level_sp = 0
 	_level_restore = true
 	_stats.clear()
-	_mp_regen = 0.0
+	_regen.clear()
 	_special = null
 	_divisors.clear()
 	_monster_exp_per_level = 0.0
@@ -207,7 +213,7 @@ static func _block(data: Dictionary, key: String) -> Dictionary:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["max_level", "exp", "level_up", "stats", "mp_regen", "special", "divisors", "monster_exp_per_level", "combat"], "配置文件")
+	_check_keys(data, ["max_level", "exp", "level_up", "stats", "regen", "special", "divisors", "monster_exp_per_level", "combat"], "配置文件")
 	_max_level = _whole(data.get("max_level", 1), "max_level", 1, 1)
 
 	var exp := _block(data, "exp")
@@ -264,7 +270,19 @@ static func _parse(data: Dictionary) -> void:
 		_fail("stats.attack 的 base 和 per_level 不能都是 0(人物得有攻击力)")
 	if float(_stats["hp"]["base"]) + float(_stats["hp"]["per_level"]) <= 0.0:
 		_fail("stats.hp 的 base 和 per_level 不能都是 0(人物得有 HP)")
-	_mp_regen = _number(data.get("mp_regen", 0.0), "mp_regen", 0.0, 0.0)
+	var regen := _block(data, "regen")
+	_check_keys(regen, REGEN, "regen")
+	for key in REGEN:
+		var raw = regen.get(key, {})
+		if not (raw is Dictionary):
+			if regen.has(key):
+				_fail("regen.%s 不是一个对象: '%s'" % [key, str(raw)])
+			raw = {}
+		_check_keys(raw, ["base", "per_level"], "regen.%s" % key)
+		_regen[key] = {
+			"base": _number(raw.get("base", 0.0), "regen.%s.base" % key, 0.0, 0.0),
+			"per_level": _number(raw.get("per_level", 0.0), "regen.%s.per_level" % key, 0.0, 0.0),
+		}
 	_special = _parse_special(data.get("special", null)) if data.has("special") else null
 
 	_divisors.clear()
@@ -411,10 +429,12 @@ static func restores_on_level_up() -> bool:
 	ensure_loaded()
 	return _level_restore
 
-## 每秒回多少 MP
-static func mp_regen() -> float:
+## 等级 level 时每秒自然回复多少(REGEN 里的键): 1 级是 base, 每升一级加 per_level, 不取整。
+## 这只是按等级的那一部分, 人物真正的每秒回复量还要乘上体力 / 精神和回复量的加成(见 Player._refresh_stats)
+static func regen(key: String, level: int) -> float:
 	ensure_loaded()
-	return _mp_regen
+	var g: Dictionary = _regen.get(key, {"base": 0.0, "per_level": 0.0})
+	return float(g["base"]) + float(g["per_level"]) * float(maxi(level, 1) - 1)
 
 ## 换算公式里的除数(DERIVED 里的键)
 static func divisor(key: String) -> float:

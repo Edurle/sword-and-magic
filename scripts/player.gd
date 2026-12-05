@@ -9,6 +9,8 @@ extends Entity
 ## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
 ## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在 character.json 的 special(CharacterDB);
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
+## 自然回复(和 DNF 一样): HP / MP 每秒回一点(按等级的基础值 x 体力 / 精神 x 回复量的加成, 见 _refresh_stats),
+## 死了不回、回到上限为止(见 _tick_regen); 升级 / 通关 / 复活 / 读档的时候回满(见 restore)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
 ## 地上的金币走过去自动捡(不用按键, 见 _collect_gold), 发 gold_picked(这一趟的结算记金币)。
@@ -114,8 +116,11 @@ var _talk_target: Prop = null
 var _base_move_speed := 200.0
 var max_mp := 0
 var mp := 0.0
-## 每秒回多少 MP(配置 character.json 的 mp_regen)
+## 每秒自然回复多少 HP / MP: 按等级的基础值 x (1 + 体力 / 精神 / 除数) x (1 + 回复量的加成 / 100), 见 _refresh_stats
+var hp_regen := 0.0
 var mp_regen := 0.0
+## HP 的回复先攒在这儿, 够 1 点才加到 HP 上(HP 是整数); HP 满了 / 回满的时候清零
+var _regen_carry := 0.0
 ## 特殊能力条的上限; 0 = 这个角色没有特殊能力(配置里没有 special), 界面不显示那一条
 var max_special := 0.0
 ## 特殊能力条现在有多少(0 ~ max_special)
@@ -180,7 +185,6 @@ func _ready() -> void:
 	skills.sp_total = SkillDB.start_sp()
 	skills.changed.connect(_refresh_stats)
 	skills.sp_gained.connect(sp_gained.emit)
-	mp_regen = CharacterDB.mp_regen()
 	var gauge := CharacterDB.special()
 	if gauge != null:
 		max_special = gauge.max
@@ -210,8 +214,7 @@ func _physics_process(delta: float) -> void:
 	_update_talk_target()
 	_collect_gold()
 	_tick_buffs(delta)
-	if not is_dead() and mp < float(max_mp):
-		mp = minf(mp + mp_regen * delta, float(max_mp))
+	_tick_regen(delta)
 	_tick_special(delta)
 
 func _tick_behavior(_delta: float) -> void:
@@ -277,6 +280,10 @@ func _refresh_stats() -> void:
 	# 开局是 0 / 0 起步: MP MAX 变多少 MP 跟着变多少, 所以一开局就是满的
 	mp = clampf(mp + float(new_max_mp - max_mp), 0.0, float(new_max_mp))
 	max_mp = new_max_mp
+	# 自然回复(和 DNF 一样): 体力 / 精神既放大上限也放大恢复量(同一个除数); 回复量的加成是百分比, 先加总再乘一次(装备 / 被动 / 增益 / 减益);
+	# 减益把乘数压到 0 以下的时候整体按 0 算
+	hp_regen = maxf(0.0, CharacterDB.regen("hp", level) * (1.0 + float(vitality) / CharacterDB.divisor("hp")) * (1.0 + float(s.get("hp_regen", 0.0)) / 100.0))
+	mp_regen = maxf(0.0, CharacterDB.regen("mp", level) * (1.0 + float(spirit) / CharacterDB.divisor("mp")) * (1.0 + float(s.get("mp_regen", 0.0)) / 100.0))
 	move_speed = _base_move_speed * (1.0 + float(s.get("move_speed", 0.0)) / 100.0)
 	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + int(s.get("atk", 0)), strength, "attack")
 	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
@@ -305,6 +312,29 @@ func _refresh_stats() -> void:
 		basic_combo.append(_timed(base))
 	air_slash = _timed(_air_base)
 	dash_attack = _timed(_dash_base) if _dash_base != null else null
+
+## 自然回复: 每秒回 hp_regen / mp_regen。死了不回; 回到上限为止。HP 是整数, 小数攒够 1 点再加(_regen_carry), 满了的时候攒着的清掉;
+## MP 本来就是小数, 直接加。受击 / 倒地 / 顿帧里都照回, 不飘字
+func _tick_regen(delta: float) -> void:
+	if is_dead():
+		return
+	if hp < max_hp:
+		_regen_carry += hp_regen * delta
+		var whole := floori(_regen_carry)
+		if whole > 0:
+			_regen_carry -= float(whole)
+			hp = mini(hp + whole, max_hp)
+	else:
+		_regen_carry = 0.0
+	mp = minf(mp + mp_regen * delta, float(max_mp))
+
+## HP / MP 回满: 升级(gain_exp)、通关(Game)、复活(reset)、读档(apply_save)都走这里。死了不动——复活是 reset 的事
+func restore() -> void:
+	if is_dead():
+		return
+	hp = max_hp
+	mp = float(max_mp)
+	_regen_carry = 0.0
 
 ## 把 add 里的每一项加到 totals 上
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
@@ -355,9 +385,8 @@ func gain_exp(amount: int) -> void:
 		level += 1   # 到了满级, setter 会把剩下的经验清掉
 	if gained <= 0:
 		return
-	if CharacterDB.restores_on_level_up() and not is_dead():
-		hp = max_hp
-		mp = float(max_mp)
+	if CharacterDB.restores_on_level_up():
+		restore()
 	var sp := CharacterDB.sp_per_level() * gained
 	skills.add_sp(sp)
 	leveled_up.emit(level, gained, sp)
@@ -389,8 +418,7 @@ func apply_save(data: Dictionary) -> void:
 	ailments.clear()
 	_on_ailments_changed()
 	_refresh_stats()
-	hp = max_hp
-	mp = float(max_mp)
+	restore()
 	special = 0.0
 
 # ---------------------------------------------------------------- 技能
@@ -871,7 +899,7 @@ func _sync_dash_anim() -> void:
 		anim.play(move_animation if state == State.MOVE else idle_animation)
 
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录和冲刺一并清掉, 特殊能力条也空了; 身上的减益清掉、能力跟着回去
-## (召唤物不动, 它们跟着人物走)
+## (召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
@@ -886,6 +914,7 @@ func reset(pos: Vector2) -> void:
 	if _stats_ready:
 		_refresh_stats()
 	super(pos)
+	restore()
 
 # ---------------------------------------------------------------- 消耗品
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。

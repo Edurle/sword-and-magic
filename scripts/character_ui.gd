@@ -17,9 +17,10 @@ const EXP_SIDE := 16.0
 ## 人物属性窗口: 摆在技能窗口和物品栏窗口之间的那一列, 三个窗口能同时开着互不遮挡。
 ## 左边离屏幕 372(技能窗口 348 宽, 再留 8), 宽 248, 右边和物品栏窗口(从 622 起)隔着 2——三个窗口一排正好占满屏幕的宽度;
 ## 底边和技能窗口对齐(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM), 往上长。
-## 高度约 480: 21 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)+ 属强 / 属抗 5 行(列标题 + 四种属性, 见 ElementTable)。
-## 顶在 y ≈ 136: 窗口带里只有 311 px 高, 这扇窗口摆在哪儿都压进左上角的说明面板(躲不开, 量过); 说明面板按行让位——
-## 被它压到的那些行先收起来, 窗口关了再出来(HUD._yield_to_windows)。不想让它压着什么, 抓着标题拖走就是
+## 高度约 510: 23 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)+ 属强 / 属抗 5 行(列标题 + 四种属性, 见 ElementTable)。
+## 顶在 y ≈ 106: 窗口带里只有 311 px 高, 这扇窗口摆在哪儿都压进左上角的说明面板(躲不开, 量过); 说明面板按行让位——
+## 被它压到的那些行先收起来, 窗口关了再出来(HUD._yield_to_windows): 默认摆法下城镇里 6 行、地牢里 9 行说明全被压到,
+## 只剩标题和地名 / 等级那一行。不想让它压着什么, 抓着标题拖走就是
 const WINDOW_LEFT := 372.0
 const WINDOW_WIDTH := 248.0
 const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
@@ -109,6 +110,9 @@ func _refresh_window() -> void:
 	_set_row("magic_defense", str(player.magic_defense))
 	_set_row("hp", str(player.max_hp))
 	_set_row("mp", str(player.max_mp))
+	# HP / MP 的恢复量: 每秒的回复量写成每分钟的(和 DNF 一样), 括号里是回复量的加成(百分数)
+	_set_row("hp_regen", _per_min(player.hp_regen), int(roundf(float(b.get("hp_regen", 0.0)))))
+	_set_row("mp_regen", _per_min(player.mp_regen), int(roundf(float(b.get("mp_regen", 0.0)))))
 	# 暴击率 / 命中率 / 回避率: 总数, 括号里是装备 / 技能给的加成(同四维); 暴击伤害 = 配置的基数 + 加成
 	_set_row("crit", _pct(player.crit_rate), int(roundf(float(b.get("crit", 0.0)))))
 	_set_row("mcrit", _pct(player.magic_crit_rate), int(roundf(float(b.get("mcrit", 0.0)))))
@@ -125,6 +129,10 @@ func _refresh_window() -> void:
 		_set_row(key, "", int(roundf(float(b.get(key, 0.0)))))
 	_table.queue_redraw()
 	_elements.queue_redraw()
+
+## 每秒的回复量写成每分钟的(DNF 的 HP恢复量 / MP恢复量 就是每分钟回多少)
+static func _per_min(rate: float) -> String:
+	return I18n.f("%s/min", [I18n.num(roundi(rate * 60.0))])
 
 ## 一个百分数写成的数值: 12.5 -> "13%"
 static func _pct(value: float) -> String:
@@ -204,7 +212,7 @@ func _build_window() -> void:
 	box.add_child(_exp_mini)
 
 	# 属性表: 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
-	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率、异常状态抗性是总数 + 括号里的加成
+	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率、异常状态抗性是总数 + 括号里的加成; HP / MP 的恢复量也是(数值是每分钟的)
 	_table = StatTable.new([
 		["str", "Strength", true, true],
 		["int", "Intelligence", true, true],
@@ -216,6 +224,8 @@ func _build_window() -> void:
 		["magic_defense", "Magic Defense", true, false],
 		["hp", "HP MAX", true, false],
 		["mp", "MP MAX", true, false],
+		["hp_regen", "HP Regen", true, true],
+		["mp_regen", "MP Regen", true, true],
 		["attack_speed", "Attack Speed", false, true],
 		["cast_speed", "Casting Speed", false, true],
 		["move_speed", "Move Speed", false, true],

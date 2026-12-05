@@ -31,6 +31,7 @@ extends RefCounted
 ## el_fire / el_ice / el_light / el_dark 是属性强化(火 / 冰 / 光 / 暗, DNF 的属强): 自己打出去的那一种属性的攻击按它放大;
 ## res_fire / res_ice / res_light / res_dark 是属性抗性: 挨的那一种属性的攻击按它减免(见 Entity.damage_taken);
 ## ailment_resist 是异常状态抗性(别人给自己上异常状态的几率、持续伤害每一跳的伤害按它减免, 见 AilmentDB.chance)
+## hp_regen / mp_regen 是 HP / MP 恢复量的加成(%, 和 DNF 的 HP恢复量 +15% 一样): 每秒的自然回复按它放大(见 Player._refresh_stats)
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"matk": {"name": "Magic Attack", "kind": "int"},
@@ -61,6 +62,8 @@ const STAT_INFO := {
 	"res_light": {"name": "Light Resistance", "kind": "int"},
 	"res_dark": {"name": "Dark Resistance", "kind": "int"},
 	"ailment_resist": {"name": "Status Ailment Resistance", "kind": "int"},
+	"hp_regen": {"name": "HP Regen", "kind": "pct"},
+	"mp_regen": {"name": "MP Regen", "kind": "pct"},
 }
 ## 属性(DNF 的火 / 冰 / 光 / 暗)的 id, 顺序和 AttackDef.Element 一致(FIRE 是第 0 个):
 ## 配置里技能 / 怪物的招的 element、属性键 el_<id>(属强)/ res_<id>(属抗)、怪物表的 res 都用它
