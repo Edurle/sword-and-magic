@@ -28,6 +28,7 @@ extends Node2D
 ## 之后人物的等级 / 经验 / 技能 / 物品栏 / 金币、通关记录任何一样改了, 这一帧的末尾写一次盘(见 _touch_save / save_game)。
 ## 文件的格式在 SaveDB; 人物的那一段由 Player.to_save 拼。读了档的人站在城镇里, HP / MP 回满; 地牢里走到哪儿不存。
 ## HP / MP 什么时候回满(和 DNF 一样): 升级、通关(见 _on_dungeon_cleared)、复活、读档; 进地牢 / 回城 / 换街区带着当前的走。
+## 技能冷却只有通关那一下重置(和 DNF 一样, 同在 _on_dungeon_cleared); 换房间 / 回城 / 进地牢 / 没通关就重打 / 复活都带着走。
 ## 选人界面(TitleScreen, 项目的入口场景)只是这个场景的前脸: 进游戏 = 换到这个场景。
 ##
 ## 系统菜单(和 DNF 一样按 Esc): 没有别的窗口要这一下 Esc 的时候这里说开(open_system_menu, 界面 SystemUI 接 system_menu_requested),
@@ -598,8 +599,10 @@ func _on_dungeon_cleared() -> void:
 		player.quests.note_all(["clear:", "clear:" + d.def.id], 1, player)
 	# 通关记录变了: 原先因为"要通关这个地牢"锁着的区域 / 地牢可能开了
 	_announce_unlocks()
-	# 通关回满(和 DNF 一样: 普通地下城通关之后 HP / MP 重置), 接着留下来捡东西的人是满状态的
+	# 通关回满(和 DNF 一样: 普通地下城通关之后 HP / MP 重置), 接着留下来捡东西的人是满状态的;
+	# 技能冷却也是这时候重置(和 HP / MP 同一个出处, 见 SkillBook.reset_cooldowns): 进地牢 / 回城 / 没通关就重打都不重置, 带着走
 	player.restore()
+	player.skills.reset_cooldowns()
 	if run != null and d.room != null and d.room.had_monsters and run.finish():
 		dungeon_results.emit(run)
 

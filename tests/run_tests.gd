@@ -21,6 +21,7 @@ extends Node
 ## + 装备的进阶(耐久 / 修理、强化、分解、套装、物品栏扩充: gear.json 的读取和校验、规则、打起来的时候、界面、存档的版本 2)
 ## + 消耗品的效果(回 MP / 增益药水 / 解除和免疫异常状态 / SP 书 / 技能书: 配置和校验、规则)和花金币重置技能(规则、界面、存档的版本 3)
 ## + 任务 / 成就(quests.json / achievements.json 的读取和校验、任务日志的规则、地牢里的事件、解锁条件里的任务、任务手册 / 追踪栏 / 和 NPC 说话、存档的版本 4)
+## + 通关重置技能冷却(和 DNF 一样: 清空 Boss 房那一下技能冷却全没、当场能再放、技能栏的遮罩跟着没了; 增益和消耗品的冷却带着走, 重打 / 回城 / 进地牢 / 复活都不重置)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ##   调试的时候只跑其中一个(开头的准备和结尾的收拾照旧): 在后面加 -- --only=_test_xxx
@@ -1568,6 +1569,7 @@ func _run() -> void:
 	await _test_monster_tags()
 	print("=== clear results: the run log (exp / loot / time), the results window, its three ways out, the world map after a clear ===")
 	await _test_clear_screen()
+	await _test_cooldown_reset()
 	print("=== gold & shops: the config, the wallet, buying / selling / buying back, gold on the ground, the shop window ===")
 	await _test_shop_data()
 	await _test_gold_ground()
@@ -15460,6 +15462,136 @@ func _test_clear_screen() -> void:
 		"RESULTS: the open results window follows a language switch, and back")
 	await _drop(main)
 
+
+# ---------------------------------------------------------------- 通关重置技能冷却
+## 和 DNF 一样, 通关地下城之后技能冷却重置: SkillBook.reset_cooldowns 只清冷却(不发 changed, 别的不动); 清空 Boss 房那一下冷却全没、当场能再放,
+## 技能栏的遮罩跟着没了, HP / MP 回满(老规矩)而增益和消耗品的冷却是带着走的; 换房间 / 重打(R) / 回城 / 进另一个地牢 / 复活都不重置;
+## 一进来就通关的单房间地牢也算通关
+func _test_cooldown_reset() -> void:
+	# --- SkillBook.reset_cooldowns: 冷却全清, 只清冷却
+	var book := SkillBook.new()
+	book.add_sp(100)
+	book.learn("rising_slash", 1)
+	book.set_slot(0, "rising_slash")
+	book.learn("war_cry", 1)
+	book.set_slot(1, "war_cry")
+	book.toggle_lock("rising_slash")   # 升龙斩配了指令: 锁上
+	book.start_cooldown(SkillDB.skill("rising_slash"))
+	book.start_cooldown(SkillDB.skill("war_cry"))
+	book.start_cooldown(SkillDB.skill("frost_sting"))   # 没学的技能也记着冷却: 按 id 记, 谁的都清
+	var changes := [0]
+	book.changed.connect(func() -> void: changes[0] += 1)
+	var saved: Dictionary = book.to_save()
+	_check(book.cooldown_left("rising_slash") > 3.9 and book.cooldown_left("war_cry") > 19.9 and book.cooldown_left("frost_sting") > 7.9,
+		"COOLDOWN RESET: setup - two learned skills and one that is not learned are cooling down")
+	book.reset_cooldowns()
+	_check(book.cooldown_left("rising_slash") == 0.0 and book.cooldown_left("war_cry") == 0.0 and book.cooldown_left("frost_sting") == 0.0 and book._cooldowns.is_empty(),
+		"COOLDOWN RESET: reset_cooldowns clears every skill's cooldown")
+	_check(changes[0] == 0 and book.to_save() == saved,
+		"COOLDOWN RESET: it touches nothing else - ranks, hot bar, SP and the command lock are as they were, and changed is not emitted")
+	book.reset_cooldowns()
+	_check(book._cooldowns.is_empty() and changes[0] == 0, "COOLDOWN RESET: calling it with nothing cooling down does nothing")
+	book.start_cooldown(SkillDB.skill("rising_slash"))
+	_check(book.cooldown_left("rising_slash") > 3.9, "COOLDOWN RESET: a cooldown started afterwards runs as usual")
+
+	# --- 通关: 起点房里放一个攻击技能和一个增益技能, 换到 Boss 房喝一瓶药, 清空
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	book = player.skills
+	var inv := player.inventory
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	book.learn("rising_slash", 1)
+	book.set_slot(0, "rising_slash")
+	book.learn("war_cry", 1)
+	book.set_slot(1, "war_cry")
+	var def := _make_dungeon("t_cd_clear", "Cooldown Clear", 1, 3, Vector2i(6, 5))
+	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(2)
+	_pacify(main)
+	var casted: bool = player.try_cast(1)   # 战吼: 冷却 20 秒, 身上留着增益
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	casted = casted and player.try_cast(0)   # 升龙斩: 冷却 4 秒
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	book.start_cooldown(SkillDB.skill("frost_sting"))   # 不在技能栏上的
+	var in_start := Vector3(book.cooldown_left("rising_slash"), book.cooldown_left("war_cry"), book.cooldown_left("frost_sting"))
+	_check(casted and in_start.x > 3.0 and in_start.x < 4.0 and in_start.y > 18.5 and in_start.y < 20.0 and in_start.z > 7.9,
+		"COOLDOWN RESET: setup - an attack skill, a buff skill and a third one are cooling down in the start room  [%.1f / %.1f / %.1f]" % [in_start.x, in_start.y, in_start.z])
+	_dungeon(main).jump_to(BOSS)
+	await _step(2)
+	var after_room := Vector3(book.cooldown_left("rising_slash"), book.cooldown_left("war_cry"), book.cooldown_left("frost_sting"))
+	_check(after_room.x > 0.0 and after_room.x < in_start.x and after_room.y < in_start.y and after_room.z < in_start.z,
+		"COOLDOWN RESET: changing rooms keeps the cooldowns running - they only tick down")
+	player.hp = 40
+	_check(player.use_consumable(Inventory.Ref.quick(0)) and inv.cooldown_left("potion_hp_small") > 4.5,
+		"COOLDOWN RESET: setup - a potion was used just before the clear, its cooldown is running")
+	await _step(1)   # 技能栏 / 快捷栏每帧读冷却: 界面的 _process 跑过再读
+	var slash_slot: SkillSlot = skills_ui.bar_slot(0)
+	var cry_slot: SkillSlot = skills_ui.bar_slot(1)
+	var potion_slot: ItemSlot = items.slot_view(Inventory.Ref.quick(0))
+	_check(slash_slot.cooldown > 0.0 and cry_slot.cooldown > 0.0 and potion_slot.cooldown > 0.0,
+		"COOLDOWN RESET: setup - the two skill slots and the potion's slot are covered while they cool down")
+	await _clear_boss_room(main)
+	var potion_left: float = inv.cooldown_left("potion_hp_small")
+	_check(game.cleared.has("t_cd_clear") and _dungeon(main).is_cleared() and player.buffs().has("war_cry"), "COOLDOWN RESET: setup - the boss room is cleared, the buff is still on")
+	_check(book.cooldown_left("rising_slash") == 0.0 and book.cooldown_left("war_cry") == 0.0 and book.cooldown_left("frost_sting") == 0.0 and book._cooldowns.is_empty(),
+		"COOLDOWN RESET: clearing the dungeon resets every skill's cooldown, like in DNF - the attack skill, the buff skill and the one not on the hot bar")
+	_check(potion_left > 4.0, "COOLDOWN RESET: ...but a potion's cooldown is not touched (the rule names skill cooldowns only)  [%.1f s left]" % potion_left)
+	_check(player.hp == player.max_hp and player.mp == float(player.max_mp), "COOLDOWN RESET: ...while HP / MP are refilled, as before")
+	await _step(1)
+	_check(skills_ui.bar_slot(0).cooldown == 0.0 and skills_ui.bar_slot(1).cooldown == 0.0 and items.slot_view(Inventory.Ref.quick(0)).cooldown > 4.0,
+		"COOLDOWN RESET: the bars follow - the covers on the two skill slots are gone, the potion's slot on the quick bar is still covered")
+	_check(player.try_cast(0) and player.state == Entity.State.ATTACK and book.cooldown_left("rising_slash") > 3.0 and player.mp < float(player.max_mp),
+		"COOLDOWN RESET: the skill goes off again right after the clear")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	casted = player.try_cast(1)   # 再放一次战吼: 接下来的几条路看它的 20 秒冷却
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	var cry: float = book.cooldown_left("war_cry")
+
+	# --- 带着走: 通关之后再放的技能, 重打(R, 中间没有通关)/ 回城 / 进另一个地牢都不重置——只有通关那一下重置
+	await _press("reset")
+	await _settle(main)
+	var after_retry: float = book.cooldown_left("war_cry")
+	_check(casted and cry > 19.0 and game.run != null and game.run.def == def and not _dungeon(main).is_cleared() and after_retry > 17.0 and after_retry < cry,
+		"COOLDOWN RESET: R starts a new run with no clear in between - the cooldown just keeps running (entering a dungeon does not reset)  [%.1f -> %.1f]" % [cry, after_retry])
+	await _press("back_to_town")
+	await _settle(main)
+	var after_town: float = book.cooldown_left("war_cry")
+	_check(game.place is PlaceMap and after_town > 16.0 and after_town < after_retry, "COOLDOWN RESET: going back to town keeps it running too  [%.1f]" % after_town)
+	var other := _make_dungeon("t_cd_other", "Cooldown Other", 1, 3, Vector2i(6, 5))
+	await game.enter_dungeon(other, DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _step(3)
+	var after_enter: float = book.cooldown_left("war_cry")
+	_check(_dungeon(main).def == other and not _dungeon(main).is_cleared() and after_enter > 15.0 and after_enter < after_town,
+		"COOLDOWN RESET: entering another dungeon does not reset it either - only the clear does  [%.1f]" % after_enter)
+	await _drop(main)
+
+	# --- 一进来就通关的地牢(Boss 房没刷怪)也算通关: 在城镇里放的技能, 进去那一下冷却就没了
+	main = await _spawn()
+	game = _game(main)
+	player = _player(main)
+	book = player.skills
+	book.learn("war_cry", 1)
+	book.set_slot(0, "war_cry")
+	casted = player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	_check(casted and book.cooldown_left("war_cry") > 19.0, "COOLDOWN RESET: setup - a skill cast in town is cooling down")
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _step(3)
+	_check(_dungeon(main).is_cleared() and not _dungeon(main).room.had_monsters and book.cooldown_left("war_cry") == 0.0,
+		"COOLDOWN RESET: a dungeon that is cleared the moment it is entered (nothing ever spawned in the boss room) resets the cooldowns as well")
+
+	# --- 复活不是通关: 冷却照走(免费的自动复活重置冷却等于死了反而赚; 复活币另算)
+	casted = player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	var before_death: float = book.cooldown_left("war_cry")
+	player.die()
+	await _until(func() -> bool: return not player.is_dead(), 150)
+	var after_respawn: float = book.cooldown_left("war_cry")
+	_check(casted and before_death > 19.0 and not player.is_dead() and after_respawn > 16.5 and after_respawn < before_death,
+		"COOLDOWN RESET: coming back from death is not a clear - the cooldown keeps running through the respawn  [%.1f -> %.1f]" % [before_death, after_respawn])
+	await _drop(main)
 
 # ---------------------------------------------------------------- 金币与商店: 配置和规则(纯数据)
 ## shops.json / 掉落表的金币 / 难度的金币倍率能读出来而且每一项都写得对; 掷金币; Inventory 的钱包(上限)和买 / 卖 / 回购;

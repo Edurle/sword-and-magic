@@ -13,6 +13,8 @@ extends RefCounted
 ##   - 强制(type 是 force 的技能)和被动一样: 学了就生效, 不能放上技能栏
 ##   - 重置(全部退回 0 级)记次数: 第一次免费, 之后一次比一次贵(花费在 SkillDB.reset_cost, 扣钱的入口是 Player.reset_skills)
 ##   - 技能书能让人不花 SP 学一级(learn_free: 只教还没学的, 等级 / 前置照查)
+##   - 冷却(和 DNF 一样): 放出去了就开始冷却; 通关的时候全部重置(reset_cooldowns, Game._on_dungeon_cleared 调),
+##     别的时候——换房间、回城、进地牢、没通关就重打、复活——都带着走
 ##   - 任何改动都发 changed
 ## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次 / 锁了指令的技能拼成一段数据, apply_save 套回来。冷却不存
 
@@ -289,6 +291,11 @@ func cooldown_left(id: String) -> float:
 
 func start_cooldown(def: SkillDef) -> void:
 	_cooldowns[def.id] = _now() + def.cooldown
+
+## 冷却全部重置(和 DNF 一样: 通关地下城之后技能冷却重置, 见 Game._on_dungeon_cleared)。只动冷却: 等级、技能栏、SP 都不变;
+## 不发 changed——冷却不进存档, 技能栏每帧自己读 cooldown_left
+func reset_cooldowns() -> void:
+	_cooldowns.clear()
 
 ## 游戏时间(秒): 按物理帧数算, 无头运行和固定帧率下结果也一样
 func _now() -> float:

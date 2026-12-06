@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -91,6 +91,9 @@ extends Node
 ## 中文的选人界面和创建角色(60d / 60e)、人物窗口(标题是人物的名字, 第一行是职业; 60f)、任务手册里转职任务的奖励(多一段"转职为 ...", 标题旁多了 Traits; 60j)、
 ## 特性窗口(点一行学一级: 名字 / 等级 / 效果 / 这一级要几点; 60h)和它的重置确认框(60i)、交了转职任务之后头顶的飘字(60k)、觉醒的横幅(60l)、
 ## 觉醒之后的技能树(天生具备的技能 1 级、指令锁着的小锁和提示框里多出来的一行; 60g)、升级带的 TP(60m); 60n / 60o 是中文的特性窗口和技能提示框里的那一行。
+## / 61 / 61b
+## 61 / 61b 是通关重置技能冷却: Boss 房里刚放了两个技能(技能栏的两格盖着冷却的遮罩和秒数、法力值条少了一截; 61),
+## 清空之后(通关横幅 + 结算画面, 遮罩没了、法力值条满了; 61b)。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -514,6 +517,45 @@ func _capture_jobs() -> void:
 	await _step(2)
 	await _drop(main)
 
+## 61 / 61b. 通关重置技能冷却。只重拍这一组的时候在命令后面加 -- --part=clear。每张说的是什么见文件开头
+func _capture_cooldown() -> void:
+	# 61. Boss 房里刚放了战吼和升龙斩: 技能栏的两格盖着冷却(暗色的遮罩 + 剩几秒), 法力值条少了一截
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var player := game.player
+	player.level = 10   # 清完这一房不升级: 通关做的事里不掺着升级
+	var d := await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
+	d.jump_to(d.layout.boss_cell)
+	await _step(40)
+	_pacify(main)
+	# 和 15c 一样的站位: Boss 在人物斜前方的一格(不同格, 升龙斩够不着它), 它头顶的信息不被右上的面板挡住
+	var boss_mon: Monster = d.room.monsters[0]
+	var mid: Vector2 = d.room.center
+	boss_mon.global_position = mid + Vector2(-80.0, 165.0)
+	player.global_position = mid + Vector2(-290.0, 0.0)
+	player.facing = 1
+	player.skills.learn("war_cry", 1)
+	player.skills.set_slot(0, "war_cry")
+	player.skills.learn("rising_slash", 1)
+	player.skills.set_slot(1, "rising_slash")
+	main.get_node("Battle").debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _step(170)   # 等出场横幅淡掉
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(30)   # 战吼的施放动作播完
+	Input.action_press("skill_2")
+	await _step(1)
+	Input.action_release("skill_2")
+	await _step(12)   # 升龙斩的判定生效中: 橙色的弧光刚出来
+	await _shot("61_cooldown_running")
+	# 61b. 清空 Boss 房 = 通关: 通关横幅和结算画面, 技能栏两格的遮罩没了, 法力值条满了(通关回满)
+	_kill_all(main)
+	await _step(40)
+	await _shot("61b_cooldown_reset_on_clear")
+	await _drop(main)
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -536,7 +578,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍最后一组(任务和成就): quests
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -550,8 +592,10 @@ func _run_part() -> void:
 			await _capture_quests()
 		"jobs":
 			await _capture_jobs()
+		"clear":
+			await _capture_cooldown()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear)" % _part)
 	get_tree().quit(0)
 
 func _step(frames: int) -> void:
@@ -3672,3 +3716,4 @@ func _capture_zh() -> void:
 	await _drop(main)
 	await _capture_quests()
 	await _capture_jobs()
+	await _capture_cooldown()
