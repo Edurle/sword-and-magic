@@ -41,11 +41,16 @@ extends RefCounted
 ##   req_level  学它要的人物等级(>= 1)
 ##   req_sp     每学一级要的 SP(value)
 ##   requires   前置技能 [{id, rank}], 全都要满足; 可以不写
-##   pos        技能树窗口里的格子 [列, 行], 窗口是 TREE_COLS x TREE_ROWS
+##   pos        技能树窗口里的格子 [列, 行], 窗口是 TREE_COLS x TREE_ROWS。同一个格子可以给两个"不会同时出现"的技能
+##              (比如两条转职路线各一个): 一个人物看得到其中这一个就看不到另一个, 才算挤在一起
+##   class      可选, 属于哪一档职业(职业表 classes.json 的 id): 人物的职业链上有那一档才看得到、学得了; 不写 = 通用。
+##              写错了(职业表里没有)报错并当通用技能
+##   granted    可选, true = 天生具备: 进到 class 那一档职业的时候学到 1 级(不花 SP、不看等级和前置, 见 Player.advance_to)。
+##              第 1 级自己花 SP 学不了、也退不掉, 第 2 级起照常; 要写了 class 才能写。不写 false
 ## 主动技能(attack / buff):
 ##   mp         耗多少 MP(value), 不写是 0
-##   special    可选, 耗多少特殊能力条的值(value), 不写是 0(特殊能力条见 character.json 的 special, CharacterDB)。
-##              人物没有特殊能力、或者某一等级的消耗超过条的上限时报错: 那样这个技能永远放不出来
+##   special    可选, 耗多少特殊能力条的值(value), 不写是 0(特殊能力条是职业的东西: 职业表 classes.json 每一档的 special, 见 JobDB)。
+##              学得了它的哪一档职业没有特殊能力条、或者某一等级的消耗超过那条的上限时报错: 那个职业永远放不出来它那几级
 ##   cooldown   冷却(秒), 不写是 0
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   speed      可选, 施放动作跟哪个速度: "attack"(攻击速度, 不写时的默认) / "cast"(施放速度, 读条 / 法术类的技能)。
@@ -141,7 +146,7 @@ const DEFAULT_STUN := 0.25
 ## 玩家的动画: cast.anim 和基本攻击的 anim 要是其中之一
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
-const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos"]
+const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
 const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor", "command", "air"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
@@ -207,9 +212,10 @@ static func ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	# 属性加成的键要用到道具的属性表; 召唤物(summon 段)指向怪物表里的那一种
+	# 属性加成的键要用到道具的属性表; 召唤物(summon 段)指向怪物表里的那一种; 技能的 class / 特殊能力条的上限指职业表
 	ItemDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
+	JobDB.ensure_loaded()
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
@@ -365,25 +371,32 @@ static func _parse(data: Dictionary) -> void:
 		var def := _parse_skill(v, frames)
 		if def == null:
 			continue
-		if used_pos.has(def.pos):
-			_fail("技能 '%s': pos %s 和技能 '%s' 挤在同一个格子里" % [def.id, str(def.pos), used_pos[def.pos]])
-		else:
-			used_pos[def.pos] = def.id
+		var clash := ""
+		for other: SkillDef in _skills.values():
+			if other.pos == def.pos and _shown_together(other, def):
+				clash = other.id
+		if clash != "":
+			_fail("技能 '%s': pos %s 和技能 '%s' 挤在同一个格子里(同一个人物看得到它们两个)" % [def.id, str(def.pos), clash])
 		_skills[def.id] = def
 	_check_links()
 	_check_commands()
 	_check_special_costs()
 	_check_force()
 	_check_summons()
-	# 整棵树要有一个 1 级、没有前置的技能, 不然一开始什么都学不了
+	# 整棵树要有一个通用的、1 级、没有前置的技能, 不然新人物(哪个职业都一样)什么都学不了
 	var root := false
 	for id in _skills:
 		var d: SkillDef = _skills[id]
-		root = root or (d.requires.is_empty() and d.req_level <= 1)
+		root = root or (d.requires.is_empty() and d.req_level <= 1 and d.owner_class == "")
 	if _skills.is_empty():
 		_fail("skills 里一个技能都没有")
 	elif not root:
-		_fail("至少要有一个 req_level 1、没有前置的技能(不然一开始什么都学不了)")
+		_fail("至少要有一个通用的(不写 class)、req_level 1、没有前置的技能(不然新人物什么都学不了)")
+
+## 两个技能会不会同时出现在一个人物的技能树里: 有一个是通用的就会; 都写了职业的, 一个的职业在另一个的职业链上才会
+## (转职路线不同的两个技能永远不会一起出现, 可以画在同一个格子里)
+static func _shown_together(a: SkillDef, b: SkillDef) -> bool:
+	return JobDB.owns(a.owner_class, b.owner_class) or JobDB.owns(b.owner_class, a.owner_class)
 
 ## 读完一个技能; 没有 id / name、id 重复、type 不对时返回 null(后面的字段没法校验)
 static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
@@ -429,6 +442,18 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	def.req_sp = _scaled(raw.get("req_sp", 0), "%s 的 req_sp" % where, def.max_rank, 0.0)
 	_parse_requires(raw.get("requires", []), def, where)
 	_parse_pos(raw.get("pos", [0, 0]), def, where)
+	def.owner_class = str(raw.get("class", ""))
+	if raw.has("class") and not JobDB.has(def.owner_class):
+		_fail("%s: class 要是职业表里的 id: '%s', 当通用技能" % [where, str(raw["class"])])
+		def.owner_class = ""
+	var granted = raw.get("granted", false)
+	if granted is bool:
+		def.granted = granted
+	else:
+		_fail("%s: granted 只能是 true / false: '%s'" % [where, str(granted)])
+	if def.granted and def.owner_class == "":
+		_fail("%s: 天生具备的技能要写 class(进到哪一档职业的时候学会)" % where)
+		def.granted = false
 	match def.type:
 		SkillDef.Type.ATTACK:
 			_parse_active(raw, def, where, frames)
@@ -1019,19 +1044,48 @@ static func _has_cycle(def: SkillDef, path: Dictionary) -> bool:
 	path.erase(def.id)
 	return false
 
-## 要消耗特殊能力的技能: 人物得有特殊能力, 而且任何一级的消耗都不能超过条的上限(不然那几级永远放不出来)
+## 要消耗特殊能力的技能: 学得了它的每一档职业都得有特殊能力, 而且任何一级的消耗都不能超过那条的上限(不然那个职业的那几级永远放不出来)
 static func _check_special_costs() -> void:
-	var gauge := CharacterDB.special()
 	for id in _skills:
 		var def: SkillDef = _skills[id]
 		# 按等级线性变化, 所以 1 级和最高级里大的那个就是最贵的
 		var most := maxf(def.special.at(1), def.special.at(def.max_rank))
 		if most <= 0.0:
 			continue
-		if gauge == null:
-			_fail("技能 '%s' 要消耗特殊能力, 可人物没有配置特殊能力(character.json 的 special), 这个技能永远放不出来" % id)
-		elif most > gauge.max:
-			_fail("技能 '%s' 的 special(最多 %d) 超过了特殊能力条的上限 %d, 那几级永远放不出来" % [id, roundi(most), roundi(gauge.max)])
+		# 一个技能报一处: 没有特殊能力条的职业、上限不够的职业各写成一串
+		var none: PackedStringArray = PackedStringArray()
+		var short: PackedStringArray = PackedStringArray()
+		for d in JobDB.classes():
+			if not JobDB.owns(d.id, def.owner_class):
+				continue   # 这一档职业的人学不了它(还没转到 / 不是这条路线的)
+			var gauge := JobDB.special(d.id)
+			if gauge == null:
+				none.append(d.id)
+			elif most > gauge.max:
+				short.append("%s(上限 %d)" % [d.id, roundi(gauge.max)])
+		if not none.is_empty():
+			_fail("技能 '%s' 要消耗特殊能力, 可职业 %s 没有特殊能力条(职业表里那一档和它上面都没写 special), 那些职业的人永远放不出来它" % [id, ", ".join(none)])
+		if not short.is_empty():
+			_fail("技能 '%s' 的 special(最多 %d) 超过了职业 %s 的特殊能力条的上限, 那些职业的那几级永远放不出来" % [id, roundi(most), ", ".join(short)])
+
+## 进到 class_id 这一档职业的时候天生具备的技能(技能表里 granted: true、class 是它的), 按配置里的顺序
+static func granted_skills(class_id: String) -> Array[String]:
+	var out: Array[String] = []
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		if def.granted and def.owner_class == class_id:
+			out.append(def.id)
+	return out
+
+## class_id 的人物看得到的技能(通用的 + 职业链上的), 按配置里的顺序: 技能树窗口只画这些(和 DNF 一样, 还没转到的职业的技能看不到)
+static func skills_for(class_id: String) -> Array[SkillDef]:
+	ensure_loaded()
+	var out: Array[SkillDef] = []
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		if def.open_to(class_id):
+			out.append(def)
+	return out
 
 # ---------------------------------------------------------------- 查询
 static func skill(id: String) -> SkillDef:
@@ -1078,10 +1132,10 @@ static func reset_cost(done: int) -> int:
 	var cost := int(_reset_rule["base"]) + int(_reset_rule["step"]) * (done - 1)
 	return mini(cost, int(_reset_rule["cap"])) if int(_reset_rule["cap"]) >= 0 else cost
 
-## 技能树实际用到几列 x 几行(至少 1 x 1)
-static func tree_size() -> Vector2i:
+## 技能树实际用到几列 x 几行(至少 1 x 1)。defs = 只算这一批技能的(技能窗口按人物的职业只画这些); 不传 = 全部技能
+static func tree_size(defs: Array[SkillDef] = []) -> Vector2i:
 	var size := Vector2i.ONE
-	for def in skills():
+	for def in (defs if not defs.is_empty() else skills()):
 		size = size.max(def.pos + Vector2i.ONE)
 	return size
 
@@ -1335,7 +1389,7 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
-			lines.append({"label": ItemDB.stat_name(key), "text": _pair_stat(def.stats[key], now, def.max_rank, key)})
+			lines.append({"label": ItemDB.stat_name(key), "text": pair_stat(def.stats[key], now, def.max_rank, key)})
 	return lines
 
 ## 减益在提示框里的那一行(已翻译): "名字: 属性 数值 (下一级), ...  ·  持续几秒 (下一级)"
@@ -1343,7 +1397,7 @@ static func _debuff_text(d: Dictionary, now: int, max_rank: int) -> String:
 	var parts: PackedStringArray = []
 	for key in ItemDB.STAT_INFO:
 		if (d["stats"] as Dictionary).has(key):
-			parts.append("%s %s" % [ItemDB.stat_name(key), _pair_stat(d["stats"][key], now, max_rank, key)])
+			parts.append("%s %s" % [ItemDB.stat_name(key), pair_stat(d["stats"][key], now, max_rank, key)])
 	return "%s: %s  ·  %s" % [I18n.t(str(d["name"])), ", ".join(parts), _pair_secs(d["time"], now, max_rank)]
 
 ## 异常状态在提示框里的那一行(已翻译): "几率  ·  持续几秒  ·  每秒百分之几"(括号里是下一级)。
@@ -1388,7 +1442,8 @@ static func _pair_secs(s: SkillDef.Scaled, now: int, max_rank: int) -> String:
 static func _secs(v: float) -> String:
 	return I18n.f("%s s", [I18n.num(v, 0 if v == floorf(v) else 1)])
 
-static func _pair_stat(s: SkillDef.Scaled, now: int, max_rank: int, key: String) -> String:
+## 一项属性加成的 "现在 (下一级)"(按属性的写法, 见 ItemDB.format_stat); 到顶了只有现在的。特性表的效果(TraitDB.effect_text)也用它
+static func pair_stat(s: SkillDef.Scaled, now: int, max_rank: int, key: String) -> String:
 	var text := ItemDB.format_stat(key, s.at(now))
 	if now < max_rank:
 		text += "  (%s)" % ItemDB.format_stat(key, s.at(now + 1))

@@ -1,6 +1,6 @@
 class_name SkillSlot
 extends ItemSlot
-## 技能格子(技能树窗口 / 技能栏): 画技能图标、等级、键帽、冷却。
+## 技能格子(技能树窗口 / 技能栏): 画技能图标、等级、键帽、冷却; 指令锁着的技能(树里)左上角一把小锁。
 ## 鼠标的按下 / 松开 / 悬停沿用 ItemSlot 的(clicked / released / hover_changed), 界面按它们做拖动。
 ## 格子里放什么、什么样子由 SkillUI 设; 点到 + / − 只报上去, 学不学由 SkillBook 决定。
 
@@ -58,6 +58,11 @@ var pulse := 0.0:
 var show_buttons := false:
 	set(value):
 		show_buttons = value
+		queue_redraw()
+## 技能的指令锁着(已学、配了指令的技能在技能树里右键锁 / 解锁, 见 SkillBook.toggle_lock): 格子左上角画一把小锁
+var command_locked := false:
+	set(value):
+		command_locked = value
 		queue_redraw()
 ## 整体的不透明度(跟着鼠标走的那个"影子格子"是半透明的)
 var alpha := 1.0:
@@ -125,6 +130,8 @@ func _draw() -> void:
 				_draw_button(font, PLUS, "+", can_plus)
 			if rank > 0:
 				_draw_button(font, MINUS, "−", can_minus)
+	if command_locked:
+		UiKit.draw_lock(self, Vector2(9.0, 13.0), UiKit.KEY)
 	if key_label != "":
 		draw_string_outline(font, Vector2(5.0, 15.0), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(5.0, 15.0), key_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiKit.KEY)

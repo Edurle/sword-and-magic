@@ -50,6 +50,14 @@ var req_sp := Scaled.new()
 var requires: Array[Dictionary] = []
 ## 技能树窗口里的格子(列, 行)
 var pos := Vector2i.ZERO
+## 属于哪一档职业(JobDB 的 id): 人物的职业链上有那一档才看得到、学得了(和 DNF 一样, 转职前的技能 15 级前看不到); "" = 通用
+var owner_class := ""
+## 天生具备: 进到 owner_class 那一档职业的时候学到 1 级(不花 SP、不看等级和前置, 见 Player.advance_to); 以后第 1 级自己学不了、也退不掉
+var granted := false
+
+## 这个技能对 class_id 的人物开不开(看得到、学得了): 通用的都开, 别的职业链上有它才开
+func open_to(class_id: String) -> bool:
+	return JobDB.owns(class_id, owner_class)
 
 # ---------------------------------------------------------------- 主动技能
 ## 耗多少 MP

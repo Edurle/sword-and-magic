@@ -1,6 +1,7 @@
 class_name SkillTree
 extends Control
 ## 技能树窗口里摆技能格子的区域: 按配置里的 pos 摆格子, 在格子后面画"前置技能 -> 后面的技能"的连线。
+## 摆哪些技能由 SkillUI 给(这个职业看得到的: 转职 / 觉醒之后多出来的也在它们自己的格子上, 和别的职业的技能不一起画)。
 ## 它有多大(用到几列 x 几行)是它自己的事; 窗口里露得出来的那一块多大在 SkillUI(比它大就在那儿滚)。
 ## 格子长什么样、能不能学由 SkillUI 设。
 
@@ -11,6 +12,8 @@ const GAP := 16.0
 const LINK_MET := UiKit.KEY
 const LINK_OPEN := Color("4c5570")
 
+## 这棵树画的是哪些技能(SkillUI 建的时候给的: 人物看得到的那些, 见 SkillDB.skills_for)
+var defs: Array[SkillDef] = []
 ## 技能 id -> SkillSlot
 var _slots: Dictionary = {}
 ## 连线: [{"from": 前置技能的 id, "to": 技能的 id, "met": 前置满足了}]
@@ -18,11 +21,14 @@ var _links: Array = []
 ## 用到几列 x 几行
 var _extent := Vector2i.ONE
 
-## 按 SkillDB 里的全部技能建格子(调用之前要先把界面上已有的格子清掉)
-func build() -> void:
-	_extent = SkillDB.tree_size()
+## 按给的那批技能建格子(人物看得到的那些, SkillUI 按 SkillDB.skills_for 给; 不传 = 全部技能)。
+## 调用之前要先把界面上已有的格子清掉(SkillUI._rebuild_tree)
+func build(p_defs: Array[SkillDef] = []) -> void:
+	defs = p_defs if not p_defs.is_empty() else SkillDB.skills()
+	_slots.clear()
+	_extent = SkillDB.tree_size(defs)
 	custom_minimum_size = Vector2(_extent) * ItemSlot.SIZE + Vector2(_extent - Vector2i.ONE) * GAP
-	for def in SkillDB.skills():
+	for def in defs:
 		var slot := SkillSlot.new()
 		slot.skill = def
 		slot.position = Vector2(def.pos) * (ItemSlot.SIZE + GAP)

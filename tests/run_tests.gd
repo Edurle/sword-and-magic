@@ -293,6 +293,22 @@ func _to_window(pos: Vector2) -> Vector2:
 
 ## 把鼠标挪到界面坐标 pos 处。鼠标移动事件是攒到下一帧开头才发出去的, 而 process_frame 信号在那一步的 _process 之前发出,
 ## 所以要等两帧: 第二帧的信号时, 跟着鼠标走的东西(手里的物品 / 提示框)已经按新位置更新过了
+## 敲一下真实的按键(InputEventKey, 和键盘按下的一样走全套: 输入框先吃——_press 发的动作事件不进输入框)。
+## ch 是这个键打出来的字(字母), 不是字的键给 ""
+func _tap_key(code: Key, ch: String) -> void:
+	var down := InputEventKey.new()
+	down.keycode = code
+	down.physical_keycode = code
+	down.unicode = ch.unicode_at(0) if not ch.is_empty() else 0
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _step(1)
+	var up: InputEventKey = down.duplicate()
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _step(1)
+	_release_all()
+
 func _mouse_move(pos: Vector2) -> void:
 	var ev := InputEventMouseMotion.new()
 	ev.position = _to_window(pos)
@@ -473,7 +489,7 @@ const TEXT_ARGS := {
 	"_label": [2], "_title": [1], "draw_string": [2], "draw_string_outline": [2], "FloatingText.spawn": [2], "_band_spawn": [0],
 }
 ## 不用翻译的词: 缩写, 属性的键(ItemDB.STAT_INFO 的键), 几个会出现在 .text = 右边的调用里的字典键, 战斗里的 "CRITICAL" / "Miss"(和 DNF 一样是英文)
-const NEUTRAL_WORDS := ["HP", "MP", "SP", "EXP", "MAX", "Lv", "CRITICAL", "Miss",
+const NEUTRAL_WORDS := ["HP", "MP", "SP", "QP", "TP", "EXP", "MAX", "Lv", "CRITICAL", "Miss",
 	"atk", "matk", "def", "mdef", "hp", "mp", "str", "int", "vit", "spi", "move_speed", "attack_speed", "cast_speed", "basic", "skill",
 	"crit", "mcrit", "crit_dmg", "hit", "evasion",
 	"label", "text", "value", "bonus", "color"]
@@ -932,8 +948,15 @@ func _test_i18n_tables() -> void:
 		for prop in p.props:
 			if prop.has("label"):
 				texts.append(prop["label"])
-	if CharacterDB.has_special():
-		texts.append(CharacterDB.special().name)
+	for c in JobDB.classes():
+		texts.append(c.display_name)
+		texts.append(c.desc)
+		if c.special != null:
+			texts.append(c.special.name)
+	for t in TraitDB.traits():
+		texts.append(t.display_name)
+		if t.desc != "":
+			texts.append(t.desc)
 	for q in QuestDB.quests():
 		texts.append(q.display_name)
 		texts.append(q.desc)
@@ -978,7 +1001,7 @@ func _test_i18n_switch() -> void:
 		if label is Label and not label.is_queued_for_deletion():
 			help_has_items = help_has_items or label.text.contains("物品栏")
 			help_has_f2 = help_has_f2 or label.text.contains("F2  切换语言")
-	_check(hud._player_title.text == "玩家" and hud._dungeon_title.text == "地下城" and hud.current_subtitle() == "城镇  ·  集市广场" and hud._rule_label.text.begins_with("命中规则"),
+	_check(hud._player_title.text == "PLAYER" and hud._dungeon_title.text == "地下城" and hud.current_subtitle() == "城镇  ·  集市广场" and hud._rule_label.text.begins_with("命中规则"),
 		"I18N: the HUD rewrites its texts in place")
 	_check(help_has_items and help_has_f2, "I18N: the help panel is rebuilt in the new language and lists the language key")
 
@@ -994,7 +1017,8 @@ func _test_i18n_switch() -> void:
 		"I18N: the inventory window follows the language")
 	_check(skills_ui._title.text == "技能" and skills_ui._reset.text == "重置" and skills_ui._hints[0].text.begins_with("点 + / −") and skills_ui._hints[1].text.ends_with("拿下来"),
 		"I18N: the skill window follows the language")
-	_check(character_ui._title.text == "人物", "I18N: the character window follows the language")
+	_check(character_ui._title.text == "PLAYER" and character_ui._rows["class"]["value"] == "剑士",
+		"I18N: the character window follows the language - its title is the character's name, which is never translated; the Class row is")
 	await _mouse_move(items.slot_view(Inventory.Ref.bag("equipment", 0)).get_global_rect().get_center())
 	var stat_name: String = items._tt_stats.get_child(0).text if items._tt_stats.get_child_count() > 0 else ""
 	_check(items._tt_name.text == "铁剑" and items._tt_kind.text == "高级 · Lv.1 · 武器" and stat_name == "物理攻击力" and items._tt_desc.text == "镇上铁匠铺打的剑, 重心很稳, 手里轻快。" and items._tt_hint.text == "右键穿上  ·  拖出窗口 = 扔掉",
@@ -1018,7 +1042,7 @@ func _test_i18n_switch() -> void:
 	# F2: 大地图开着的时候也能换(它不拦这个键); 开着的窗口、HUD 都跟着换回英文, 横幅报一下新语言
 	await _press("switch_language")
 	_check(I18n.current() == "en" and hud._banner.text == "Language: English" and world_map._title.text == "WORLD MAP" and hud._player_title.text == "PLAYER" and hud.current_subtitle() == "TOWN  ·  Market Square"
-		and items._tab_buttons[0].text == "Gear" and items._sort.text == "Sort" and skills_ui._title.text == "SKILLS" and character_ui._title.text == "CHARACTER",
+		and items._tab_buttons[0].text == "Gear" and items._sort.text == "Sort" and skills_ui._title.text == "SKILLS" and character_ui._title.text == "PLAYER" and character_ui._rows["class"]["value"] == "Swordsman",
 		"I18N: F2 switches back while the windows and the world map are open; a banner names the new language")
 	await _step(60 * 3)
 	_check(world_map.status_text() == "", "I18N: the locked-difficulty note expires and the status line is English again")
@@ -1389,15 +1413,19 @@ func _hud_label(main: Node2D, key: String) -> String:
 
 ## 把 character.json 读出来, 把其中的 special 换成传进来的那一块(erase = true 时去掉这一块), 直接喂给 CharacterDB。
 ## 用完要 CharacterDB._reset() 再 ensure_loaded(), 不然污染后面的测试
-func _use_special(special: Variant, erase := false) -> void:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
-	if erase:
-		data.erase("special")
-	else:
-		data["special"] = special
-	CharacterDB._reset()
-	CharacterDB._parse(data)
-	CharacterDB._loaded = true
+## 把职业表里基础职业(排最前面的那一档)的 special 换成这一块(erase = true 时哪一档都不写), 重读一遍:
+## 测特殊能力条写坏了 / 没有的时候的样子。别的档都拿掉, 沿链继承基础职业的那一条
+func _use_class_special(special: Variant, erase := false) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	var first := true
+	for c in data["classes"]:
+		c.erase("special")
+		if first and not erase:
+			c["special"] = special
+		first = false
+	JobDB._reset()
+	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序): 解析中途的查询不会把真表读回来
+	JobDB._parse(data)
 
 func _run() -> void:
 	# 测试里的断言都是英文: 语言定成英文, 存档换成测试自己的文件(不动玩家真正的设置)。多语言的测试见 _test_i18n_*
@@ -1551,6 +1579,12 @@ func _run() -> void:
 	await _test_quests_unlock()
 	await _test_quests_ui()
 	await _test_quests_save()
+	print("=== jobs & traits: the class table, advancement & awakening (by quests), skills by class, the command lock, traits (QP / TP) - config and rules ===")
+	await _test_jobs_config()
+	await _test_jobs_rules()
+	await _test_traits_config()
+	await _test_traits_rules()
+	await _test_skill_lock()
 	print("=== windows: dragging, raising, panels yielding to them, tooltips; the skill tree scrolling; remembered placements")
 	await _test_windows()
 	await _test_skill_tree_scroll()
@@ -1561,6 +1595,9 @@ func _run() -> void:
 	await _test_save_data()
 	await _test_save_game()
 	await _test_title_screen()
+	await _test_save_slots()
+	print("=== jobs & traits: the UI - the character window's class row, the skill tree by class and the command lock, the trait window, advancement and TP announced, a language switch ===")
+	await _test_jobs_ui()
 	print("=== settings: the switches and the key bindings (what can be rebound, swapping keys, every action keeps a key, the settings file); the system menu (Esc) and the options window ===")
 	await _test_settings()
 	await _test_system_menu()
@@ -2294,7 +2331,7 @@ func _test_ailments() -> void:
 	weak.apply_ailment(burn, player)
 	var died := await _until(func() -> bool: return (box[0] as Monster).is_dead(), 60)
 	_check(died and (box[0] as Monster).ailments.is_empty() and ticks.size() == 2 and bool(ticks[0][2]) and not bool(ticks[1][2]) and tank.hp == 4995
-		and player.exp == exp0 + CharacterDB.monster_exp(5, 1, 1) and is_equal_approx(player.special, gauge0 + float(CharacterDB.special().gain["kill"])),
+		and player.exp == exp0 + CharacterDB.monster_exp(5, 1, 1) and is_equal_approx(player.special, gauge0 + float(player.special_gauge().gain["kill"])),
 		"AILMENT KILL: a monster burned to death counts as the player's kill - the exp is given, the special gauge gets its kill share (once: the same tick on a monster it did not kill gives nothing), and the tick is announced after the death (listeners see it dead)  [exp +%d, gauge %s -> %s]" % [player.exp - exp0, str(gauge0), str(player.special)])
 	# 读档也清掉(和增益 / 冷却一样不存)
 	player.apply_ailment(stun, tank)
@@ -9596,7 +9633,16 @@ func _test_skills_config() -> void:
 	_check(fields_ok, "SKILL CONFIG: every skill has a name, a description, a loadable icon and the fields its type needs")
 	_check(growth_ok, "SKILL CONFIG: attack skills hit harder with every rank")
 	_check(types_used.size() == 4, "SKILL CONFIG: there are attack, buff, passive and force skills")
-	_check(cells.size() == ids.size(), "SKILL CONFIG: every skill has a cell of its own in the tree")
+	# 两条转职路线各一个技能画在同一个格子里: 一个人物永远只看得到其中一个(SkillDB._shown_together), 别的技能各占一格
+	var shared_ok := true
+	var pairs := 0
+	for a: SkillDef in SkillDB.skills():
+		for b: SkillDef in SkillDB.skills():
+			if a == b or a.pos != b.pos:
+				continue
+			pairs += 1
+			shared_ok = shared_ok and a.owner_class != "" and b.owner_class != "" and not SkillDB._shown_together(a, b)
+	_check(cells.size() == ids.size() - 2 and pairs == 4 and shared_ok, "SKILL CONFIG: every skill has a cell of its own in the tree - except two pairs of class skills, which share two cells because a character never sees both of a pair")
 	var size := SkillDB.tree_size()
 	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
 	# 前置: 都在相邻的格子里(连线才看得清), 等级要求不比后面的技能高
@@ -14200,35 +14246,41 @@ func _test_character_ui() -> void:
 	await _drop(main)
 
 # ---------------------------------------------------------------- 特殊能力的配置
-## character.json 的 special 和 skills.json 里技能的 special: 读出来的值; special 写坏了每一处都报出来、换成能用的值;
-## 技能的消耗和人物的配置要对得上(人物得有特殊能力, 消耗不能超过上限), 被动技能不能写
+## 职业表 classes.json 每一档的 special 和 skills.json 里技能的 special: 读出来的值; special 写坏了每一处都报出来、换成能用的值;
+## 技能的消耗和职业的配置要对得上(学得了它的职业都得有特殊能力条, 消耗不能超过上限), 被动技能不能写
 func _test_special_config() -> void:
-	var gauge := CharacterDB.special()
-	_check(CharacterDB.has_special() and gauge.name == "Battle Aura" and gauge.max == 100.0 and gauge.color == Color("7cf2d8")
+	var gauge := JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and gauge != null and gauge.name == "Battle Aura" and gauge.max == 100.0 and gauge.color == Color("7cf2d8")
 		and gauge.gain == {"hit": 4.0, "kill": 12.0, "hurt": 0.0, "cast": 6.0, "per_second": 0.0} and gauge.decay_after == 8.0 and gauge.decay_per_second == 5.0,
-		"SPECIAL CONFIG: the character's special ability loads (Battle Aura, cap 100, +4 a hit, +12 a kill, +6 a cast, drains 5 a second after 8 s without a gain)")
+		"SPECIAL CONFIG: the first class's special ability loads (Battle Aura, cap 100, +4 a hit, +12 a kill, +6 a cast, drains 5 a second after 8 s without a gain)  %s" % str(JobDB.errors))
 	var burst := SkillDB.skill("aura_burst")
 	_check(burst.special.at(1) == 50.0 and burst.special.at(5) == 50.0 and SkillDB.skill("rising_slash").special.at(1) == 0.0 and SkillDB.errors.is_empty(),
 		"SPECIAL CONFIG: a skill's special cost is read like its MP cost, rank by rank; a skill without one costs nothing")
 
 	# special 写坏了: 每一处都报出来(9 处), 换成能用的值
-	_use_special({"name": "", "max": 0, "color": "blue", "gain": "lots", "decay": {"after": -1, "per_second": "x", "soon": 1}, "extra": 1})
-	var bad := CharacterDB.errors
-	_check(bad.size() == 9 and _reports(bad, "special 要有 name") and _reports(bad, "special.max 要 > 0") and _reports(bad, "special.color 不是 #rrggbb")
-		and _reports(bad, "special.gain 不是一个对象") and _reports(bad, "special.gain 里至少要有一项 > 0") and _reports(bad, "special.decay.after")
-		and _reports(bad, "special.decay.per_second") and _reports(bad, "不认识的字段") and CharacterDB.has_special(),
+	_use_class_special({"name": "", "max": 0, "color": "blue", "gain": "lots", "decay": {"after": -1, "per_second": "x", "soon": 1}, "extra": 1})
+	var bad := JobDB.errors
+	_check(bad.size() == 9 and _reports(bad, "的 special 要有 name") and _reports(bad, "的 special.max 要 > 0") and _reports(bad, "的 special.color 不是 #rrggbb")
+		and _reports(bad, "的 special.gain 不是一个对象") and _reports(bad, "的 special.gain 里至少要有一项 > 0") and _reports(bad, "的 special.decay.after")
+		and _reports(bad, "的 special.decay.per_second") and _reports(bad, "不认识的字段") and JobDB.special("blade_god") != null,
 		"SPECIAL VALIDATION: all %d problems in a broken special are reported (expected 9)  %s" % [bad.size(), str(bad)])
-	var fixed := CharacterDB.special()
+	var fixed := JobDB.special("swordsman")
 	var no_gain := true
 	for amount in fixed.gain.values():
 		no_gain = no_gain and float(amount) == 0.0
 	_check(fixed.max == 100.0 and fixed.color == Color.WHITE and fixed.decay_after == 0.0 and fixed.decay_per_second == 0.0 and fixed.gain.size() == CharacterDB.GAIN_SOURCES.size() and no_gain,
 		"SPECIAL VALIDATION: broken values fall back to usable ones (cap 100, white, nothing gained from any source, no decay)")
-	_use_special({"name": "No Gain", "max": 10})
-	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "至少要有一项 > 0"), "SPECIAL VALIDATION: a gauge that could never fill is reported")
-	_use_special("nope")
-	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "special 不是一个对象") and CharacterDB.special() == null and not CharacterDB.has_special(),
-		"SPECIAL VALIDATION: a special that is not an object counts as no special ability")
+	_use_class_special({"name": "No Gain", "max": 10})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "至少要有一项 > 0"), "SPECIAL VALIDATION: a gauge that could never fill is reported")
+	_use_class_special({"name": "Flags", "max": 100, "gain": {"hit": true}, "decay": {"after": false}})
+	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "的 special.gain.hit 要是一个 >= 0 的数: 'true'") and _reports(JobDB.errors, "的 special.decay.after 要是一个 >= 0 的数: 'false'")
+		and _reports(JobDB.errors, "至少要有一项 > 0"),
+		"SPECIAL VALIDATION: true / false are not numbers in a gauge (a gain, a decay delay) - and a gain of true leaves nothing to gain")
+	_use_class_special("nope")
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special 不是一个对象") and JobDB.special("swordsman") == null and JobDB.special("blood_lord") == null,
+		"SPECIAL VALIDATION: a special that is not an object counts as no special ability - for the whole line under it")
+	JobDB._reset()
+	JobDB.ensure_loaded()
 
 	# 技能的 special: 超过上限 / 写成负数 / 写在被动技能上, 各报一处; 写对了的原样留着
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
@@ -14246,25 +14298,39 @@ func _test_special_config() -> void:
 	SkillDB._parse(data)
 	SkillDB._loaded = true
 	var bad_skills := SkillDB.errors
-	_check(bad_skills.size() == 2 and _reports(bad_skills, "技能 'ranks' 的 special(最多 130) 超过了特殊能力条的上限 100")
+	_check(bad_skills.size() == 2 and _reports(bad_skills, "技能 'ranks' 的 special(最多 130) 超过了职业")
 		and _reports(bad_skills, "技能 'negative' 的 special 在 1 级的值 要是一个 >= 0 的数"),
 		"SKILL VALIDATION: a cost above the gauge's cap (Ranks needs 130 at its top rank) and a negative cost are each reported  %s" % str(bad_skills))
 	_check(SkillDB.skill("pays").special.at(1) == 50.0 and SkillDB.skill("ranks").special.at(5) == 130.0 and SkillDB.skill("cheers").special.at(1) == 30.0
 		and SkillDB.skill("negative").special.at(1) == -5.0 and SkillDB.skill("on_passive").special.at(1) == 0.0,
 		"SKILL VALIDATION: well-formed costs are kept as written (a negative one is reported, not quietly changed); like mp / cooldown, special on a passive is ignored and leaves no cost")
-	# 人物没有特殊能力, 却有技能要消耗它: 那些技能永远放不出来, 报出来
-	_use_special({}, true)
+	# 哪一档职业都没有特殊能力条, 却有技能要消耗它: 那些技能永远放不出来, 一个技能报一处
+	_use_class_special({}, true)
 	SkillDB._reset()
 	SkillDB._parse(data)
 	SkillDB._loaded = true
 	var no_gauge := 0
 	for e in SkillDB.errors:
-		no_gauge += 1 if e.contains("没有配置特殊能力") else 0
+		no_gauge += 1 if e.contains("没有特殊能力条") else 0
 	_check(SkillDB.errors.size() == 4 and no_gauge == 3 and SkillDB.skill("pays").special.at(1) == 50.0,
-		"SKILL VALIDATION: every skill that costs special ability (Pays, Ranks, Cheers) is reported when the character has none  %s" % str(SkillDB.errors))
-	# 先把人物配置换回来, 再重读技能表(反过来读的话, 真正的技能表会对着"没有特殊能力的人物"报一遍)
-	CharacterDB._reset()
-	CharacterDB.ensure_loaded()
+		"SKILL VALIDATION: every skill that costs special ability (Pays, Ranks, Cheers) is reported once when no class has a gauge  %s" % str(SkillDB.errors))
+	# 只有某一档职业学得了的技能, 只拿那一档(和它路线上的)职业来查: 别的路线的职业上限再小也和它无关
+	var small: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	for c in small["classes"]:
+		if str(c["id"]) == "swordsman":
+			c["special"] = {"name": "Small", "max": 20}
+	JobDB._reset()
+	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序)
+	JobDB._parse(small)
+	data["skills"].append({"id": "only_archers", "name": "Only Archers", "type": "attack", "icon": "res://icon.svg", "pos": [0, 1], "class": "archer", "special": 50, "hits": [hit]})
+	SkillDB._reset()
+	SkillDB._parse(data)
+	SkillDB._loaded = true
+	_check(_reports(SkillDB.errors, "'pays' 的 special") and not _reports(SkillDB.errors, "only_archers"),
+		"SKILL VALIDATION: a class skill is checked against the classes that can learn it - the swordsman's small gauge (cap 20) has nothing to do with a skill only archers learn  %s" % str(SkillDB.errors))
+	# 先把职业表换回来, 再重读技能表(反过来读的话, 真正的技能表会对着"没有特殊能力的职业"报一遍)
+	JobDB._reset()
+	JobDB.ensure_loaded()
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 
@@ -14385,8 +14451,8 @@ func _test_vitals_hud() -> void:
 	await _drop(main)
 
 	# 每秒涨、到上限就停(换一份配置: 每秒 +10, 上限 50)
-	_use_special({"name": "Test Gauge", "max": 50, "color": "#ffffff", "gain": {"per_second": 10}})
-	_check(CharacterDB.errors.is_empty(), "SPECIAL: setup - the test gauges below are valid configs")
+	_use_class_special({"name": "Test Gauge", "max": 50, "color": "#ffffff", "gain": {"per_second": 10}})
+	_check(JobDB.errors.is_empty(), "SPECIAL: setup - the test gauges below are valid configs")
 	main = await _spawn()
 	player = _player(main)
 	sp = main.get_node("HUD").special_bar()
@@ -14401,7 +14467,7 @@ func _test_vitals_hud() -> void:
 	await _drop(main)
 
 	# 衰减(换一份配置: 1 秒不涨每秒掉 20)
-	_use_special({"name": "Test Gauge", "max": 100, "color": "#ffffff", "gain": {"hit": 5}, "decay": {"after": 1.0, "per_second": 20}})
+	_use_class_special({"name": "Test Gauge", "max": 100, "color": "#ffffff", "gain": {"hit": 5}, "decay": {"after": 1.0, "per_second": 20}})
 	main = await _spawn()
 	player = _player(main)
 	player.gain_special(30.0)
@@ -14422,7 +14488,7 @@ func _test_vitals_hud() -> void:
 	await _drop(main)
 
 	# 被打中 +3(换一份配置): 史莱姆砍中人物
-	_use_special({"name": "Test Gauge", "max": 40, "color": "#ffffff", "gain": {"hurt": 3}})
+	_use_class_special({"name": "Test Gauge", "max": 40, "color": "#ffffff", "gain": {"hurt": 3}})
 	main = await _spawn_main()
 	player = _player(main)
 	slime = _spawn_monster(main, "slime", Vector2(455, 416))
@@ -14437,7 +14503,7 @@ func _test_vitals_hud() -> void:
 	await _drop(main)
 
 	# 没有特殊能力的角色: 没有那一条, 生命值 / 法力值两条上下居中; 涨 / 花都不动
-	_use_special({}, true)
+	_use_class_special({}, true)
 	main = await _spawn()
 	player = _player(main)
 	hud = main.get_node("HUD")
@@ -14445,16 +14511,16 @@ func _test_vitals_hud() -> void:
 	var block: Rect2 = hud.vitals_panel().get_global_rect()
 	var only_hp: Rect2 = hud.hp_bar().get_global_rect()
 	var only_mp: Rect2 = hud.mp_bar().get_global_rect()
-	_check(not CharacterDB.has_special() and not player.has_special() and player.max_special == 0.0 and hud.special_bar() == null,
-		"VITALS: a character without a special ability gets no third bar")
+	_check(JobDB.special(player.class_id) == null and not player.has_special() and player.max_special == 0.0 and hud.special_bar() == null,
+		"VITALS: a character whose class has no special ability gets no third bar")
 	_check(only_hp.end.y < only_mp.position.y and absf((only_hp.position.y - block.position.y - UiKit.PANEL_TOP) - (block.end.y - only_mp.end.y - UiKit.PANEL_BOTTOM)) <= 1.0
 		and only_hp.position.y > block.position.y + UiKit.PANEL_TOP and hud.hp_bar().value == player.hp and hud.mp_bar().value == int(player.mp),
 		"VITALS: ...and its HP and MP bars stack vertically, centred in the block  [%s %s]" % [str(only_hp), str(only_mp)])
 	player.gain_special(30.0)
 	_check(player.special == 0.0 and player.special_ratio() == 0.0 and not player.spend_special(1.0), "SPECIAL: a character without a special ability can neither gain nor spend any")
 	await _drop(main)
-	CharacterDB._reset()
-	CharacterDB.ensure_loaded()
+	JobDB._reset()
+	JobDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 怪物头顶的信息 / 大血条
 ## 怪物表里的 hp_bars(生命条分几层)读得对、写坏了报得出来; 生命分层的算法; 名字按等级差上色的规则; 房间刷怪时定下身份(普通 / 精英 / Boss);
@@ -15794,19 +15860,21 @@ func _test_windows() -> void:
 	var shop_w := UiWindow.find("shop")
 	var quests_w := UiWindow.find("quests")
 	var results := UiWindow.find("results")
+	var traits_w := UiWindow.find("traits")
 	var covered := false
 
-	# --- 六个窗口都挂上了(大地图不挂); 把手 = 标题那一行: 接鼠标、贴着窗口的上沿、停上去是移动的光标
-	_check(skills != null and bag != null and charac != null and shop_w != null and results != null and quests_w != null and UiWindow.windows().size() == 6
-		and skills.base_layer == 1 and charac.base_layer == 1 and results.base_layer == 1 and quests_w.base_layer == 1 and bag.base_layer == 2 and shop_w.base_layer == 3
+	# --- 七个窗口都挂上了(大地图不挂); 把手 = 标题那一行: 接鼠标、贴着窗口的上沿、停上去是移动的光标
+	_check(skills != null and bag != null and charac != null and shop_w != null and results != null and quests_w != null and traits_w != null and UiWindow.windows().size() == 7
+		and skills.base_layer == 1 and charac.base_layer == 1 and results.base_layer == 1 and quests_w.base_layer == 1 and traits_w.base_layer == 1 and bag.base_layer == 2 and shop_w.base_layer == 3
 		and UiWindow.top() == null and UiWindow.pinned() == null,
-		"WINDOWS: the skill, character, inventory, shop, quest and results windows are draggable windows (the world map is not); nothing is raised or pinned at first")
+		"WINDOWS: the skill, character, inventory, shop, quest, trait and results windows are draggable windows (the world map is not); nothing is raised or pinned at first")
 	shop.open("general_store")
 	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
 	await _press("toggle_skills")
 	await _press("toggle_character")
 	await _press("toggle_inventory")
 	await _press("toggle_quests")
+	main.get_node("TraitUI").toggle_window()   # 特性窗口没有按键: 直接开
 	await _step(4)
 	var handles_ok := true
 	for w in UiWindow.windows():
@@ -15816,6 +15884,7 @@ func _test_windows() -> void:
 			and is_equal_approx(r.position.y, win.position.y + UiKit.PANEL_TOP) and r.end.y <= win.position.y + 42.0 and r.position.x >= win.position.x and r.end.x <= win.end.x \
 			and w.handle.mouse_default_cursor_shape == Control.CURSOR_MOVE and w.is_home()
 	_check(handles_ok, "WINDOWS: each window's title row takes the mouse at the top of the window (the node that drags it hangs off that row) and shows a move cursor")
+	main.get_node("TraitUI").toggle_window()
 	await _press("toggle_quests")   # 任务手册这一段用不到, 关上(下面比的是别的窗口的位置)
 	await _step(2)
 	# 杂货铺的窗口(13 件货、6 行)从 269 起, 把技能窗口整个盖在下面(它在图层 3, 技能窗口在图层 1): 按在技能窗口的标题上, 收到这一下的是上面的商店窗口
@@ -15845,8 +15914,8 @@ func _test_windows() -> void:
 			% [str(home), str(help_full)])
 	await _press("toggle_character")
 	await _step(4)
-	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 106.0)) and is_equal_approx(_win_rect("character").size.y, 510.0) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
-		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 106  [%s]" % str(_win_rect("character")))
+	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 91.0)) and is_equal_approx(_win_rect("character").size.y, 525.0) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
+		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 91 (one row taller since it lists the class)  [%s]" % str(_win_rect("character")))
 	await _press("toggle_character")
 	await _press("toggle_inventory")
 	await _step(4)
@@ -16292,7 +16361,7 @@ func _test_window_settings() -> void:
 	shop._select_tab(ShopUI.Tab.BUYBACK)   # 同一帧里换到空的回购页: 窗口还没排过版, 开出来是矮的, 先看它待没待在记下的地方
 	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
 	await _step(6)
-	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 510.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
+	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 525.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
 		and ch.is_open(), "WINDOW SETTINGS: a window with a remembered placement opens where it was left - here the character window anchored to the top right  [%s]" % str(_win_rect("character")))
 	_check(skills_ui.is_open() and UiWindow.find("skills").is_home() and _win_rect("skills").position.is_equal_approx(Vector2(16.0, 277.0)) and items.is_open()
 		and UiWindow.find("inventory").is_home() and _win_rect("inventory").position.is_equal_approx(Vector2(622.0, 294.0)),
@@ -16352,7 +16421,7 @@ func _test_window_settings() -> void:
 	await _step(4)
 	var cfg4 := ConfigFile.new()
 	cfg4.load(UiWindow.save_path)
-	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 106.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
+	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 91.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
 		"WINDOW SETTINGS: ...the other remembered window is back where it was left too - and right-clicking its title takes it to the default place even then")
 	UiWindow.forget("character")
 	UiWindow.forget("shop")
@@ -17098,6 +17167,57 @@ func _test_save_data() -> void:
 	_check(not bare.is_empty() and bare["player"]["level"] == 1 and bare["player"]["skills"]["ranks"] == {} and bare["player"]["inventory"]["gold"] == 0 and bare["cleared"] == {} \
 		and SaveDB.errors.size() == 6, "SAVE FILE: a save with nothing but a version is a bare level 1 character, every missing number reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
 
+	# ---- 版本 5 多出来的: 名字 / 职业 / 特性 / 锁了指令的技能。好的原样; 4 版的(没写)= 默认值, 不报
+	var old := _sample_save()
+	old["version"] = 4
+	var upgraded := SaveDB.sanitize(old)
+	_check(int(upgraded["version"]) == SaveDB.VERSION and upgraded["player"]["name"] == "PLAYER" and upgraded["player"]["class"] == "swordsman" \
+		and upgraded["player"]["skills"]["locked"] == [] and upgraded["player"]["traits"] == {"levels": {}, "qp": 0, "resets": 0} and SaveDB.errors.is_empty(),
+		"SAVE FILE: a version 4 save reads with the default name, the first base class, no command locks and no traits - nothing to report  [%s]" % str(SaveDB.errors))
+	var fifth := _sample_save()
+	fifth["player"]["name"] = "  Ada  "
+	fifth["player"]["class"] = "blade_god"
+	fifth["player"]["skills"]["ranks"]["god_blade"] = 1          # 觉醒给的技能: 第 1 级没花 SP
+	fifth["player"]["skills"]["locked"] = ["rising_slash"]
+	fifth["player"]["traits"] = {"levels": {"might": 2, "keen_eye": 1}, "qp": 7, "resets": 1}
+	var kept := SaveDB.sanitize(fifth)
+	_check(SaveDB.errors.is_empty() and kept["player"]["name"] == "Ada" and kept["player"]["class"] == "blade_god" and kept["player"]["skills"]["ranks"]["god_blade"] == 1 \
+		and kept["player"]["skills"]["locked"] == ["rising_slash"] and kept["player"]["traits"] == {"levels": {"might": 2, "keen_eye": 1}, "qp": 7, "resets": 1},
+		"SAVE FILE: name, class, command locks and traits pass the checks as written (the name trimmed)  [%s]" % str(SaveDB.errors))
+	var innate := _sample_save()
+	innate["player"]["skills"]["ranks"] = {"god_blade": 1}
+	innate["player"]["skills"]["sp"] = 0
+	_check(SaveDB.sanitize(innate)["player"]["skills"]["sp"] == 0 and SaveDB.errors.is_empty(),
+		"SAVE FILE: SP counts only what was really spent - a character with nothing but a granted skill may be down to 0  [%s]" % str(SaveDB.errors))
+	var bought := _sample_save()
+	bought["player"]["skills"]["ranks"]["rising_slash"] = 1
+	bought["player"]["skills"]["sp"] = 5
+	_check(SaveDB.sanitize(bought)["player"]["skills"]["sp"] == SkillDB.sp_spent(SkillDB.skill("basic_mastery"), 2) + SkillDB.sp_spent(SkillDB.skill("rising_slash"), 1) \
+		and SaveDB.errors.size() == 1 and _reports(SaveDB.errors, "SP(5)比"), "SAVE FILE: an ordinary skill's ranks still have to be paid for")
+
+	# ---- 5 版的那几样写坏了: 名字 / 职业不对按默认的; 锁里没学的 / 没有指令的 / 不认识的丢掉, 重复的只留一个; 特性不认识的丢掉, 等级 / QP 夹回来
+	var off := _sample_save()
+	off["player"]["name"] = "   "
+	off["player"]["class"] = "no_such_class"
+	off["player"]["skills"]["locked"] = ["rising_slash", "rising_slash", "basic_mastery", "no_such_skill", 7]
+	off["player"]["traits"] = {"levels": {"might": 99, "no_such_trait": 1}, "qp": -3, "resets": 2.5}
+	var repaired := SaveDB.sanitize(off)
+	_check(repaired["player"]["name"] == "PLAYER" and repaired["player"]["class"] == "swordsman" and repaired["player"]["skills"]["locked"] == ["rising_slash"] \
+		and repaired["player"]["traits"] == {"levels": {"might": 5}, "qp": 0, "resets": 0},
+		"SAVE FILE: a blank name / an unknown class fall back to the defaults; a command lock for an unlearned skill, a skill without a command or an unknown one is dropped, a duplicate kept once; an unknown trait is dropped, its rank and the QP are clamped  [%s]" % str(repaired["player"]))
+	_check(SaveDB.errors.size() == 9 and _reports(SaveDB.errors, "存档里人物的名字是空的") and _reports(SaveDB.errors, "职业 'no_such_class' 不认识了") \
+		and _reports(SaveDB.errors, "锁了指令的技能 'basic_mastery'") and _reports(SaveDB.errors, "锁了指令的技能 'no_such_skill'") and _reports(SaveDB.errors, "锁了指令的技能 '7'") \
+		and _reports(SaveDB.errors, "存档里的特性 'no_such_trait' 不认识了") and _reports(SaveDB.errors, "特性 might 的等级(99)") and _reports(SaveDB.errors, "一共拿到过多少 QP(-3)") \
+		and _reports(SaveDB.errors, "重置过几次特性 不是一个整数"),
+		"SAVE FILE: every one of those repairs is reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
+	var mis := _sample_save()
+	mis["player"]["name"] = 42
+	mis["player"]["traits"] = "oops"
+	var mended := SaveDB.sanitize(mis)
+	_check(mended["player"]["name"] == "PLAYER" and mended["player"]["traits"] == {"levels": {}, "qp": 0, "resets": 0} and SaveDB.errors.size() == 2 \
+		and _reports(SaveDB.errors, "存档里人物的名字不是一段文字") and _reports(SaveDB.errors, "人物的特性里的 traits 不是一个对象"),
+		"SAVE FILE: a name that is not text is the default name, a traits block that is not an object is empty - both reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
+
 	# ---- 文件: 写(先写临时文件再改名)、读、摘要、删; 目录不存在就建
 	_wipe_save()
 	_check(not SaveDB.exists() and SaveDB.read().is_empty() and SaveDB.summary().is_empty() and SaveDB.errors.is_empty(), "SAVE FILE: with no file there is no save and nothing to report")
@@ -17106,7 +17226,8 @@ func _test_save_data() -> void:
 	SaveDB.write(_sample_save())
 	_check(SaveDB.writes == writes + 1 and int(SaveDB.read()["player"]["level"]) == 5 and SaveDB.errors.is_empty(), "SAVE FILE: what was written reads back")
 	var sum: Dictionary = SaveDB.summary()
-	_check(sum == {"level": 5, "exp": 45, "next": CharacterDB.exp_to_next(5), "cleared": 2, "saved": 1700000100}, "SAVE FILE: the summary the character select shows  [%s]" % str(sum))
+	_check(sum == {"name": "PLAYER", "class": "swordsman", "level": 5, "exp": 45, "next": CharacterDB.exp_to_next(5), "cleared": 2, "saved": 1700000100},
+		"SAVE FILE: the summary the character select shows  [%s]" % str(sum))
 	var top := _sample_save()
 	top["player"]["level"] = CharacterDB.max_level()
 	SaveDB.write(top)
@@ -17172,6 +17293,9 @@ func _test_save_game() -> void:
 	_check(int(data["player"]["skills"]["sp"]) == SkillDB.start_sp() and int(data["player"]["inventory"]["gold"]) == int(starter["gold"]) \
 		and str(data["player"]["inventory"]["equipped"]["weapon"]["id"]) == "training_sword" and int(data["player"]["inventory"]["quick"][0]["count"]) == 3,
 		"SAVE: the starter kit is in it (SP, gold, worn gear, quick bar)")
+	_check(str(data["player"]["name"]) == "PLAYER" and str(data["player"]["class"]) == "swordsman" and (data["player"]["skills"]["locked"] as Array).is_empty() \
+		and data["player"]["traits"] == {"levels": {}, "qp": 0, "resets": 0} and player.player_name == "PLAYER" and player.class_id == "swordsman",
+		"SAVE: a new character is called by the default name, starts as the first base class, has no command locks and no traits")
 
 	# ---- 没改东西不写盘
 	await _step(3)
@@ -17286,6 +17410,47 @@ func _test_save_game() -> void:
 	await _drop(part_main)
 	_wipe_save()
 
+## 角色栏(和 DNF 一样几个角色各一份存档): 每一栏一份文件互不相干, 开局 / 存盘都对着 SaveDB.slot 那一栏; 创建角色的名字 / 职业只用在新建的那一栏
+func _test_save_slots() -> void:
+	for i in JobDB.slots():
+		SaveDB.slot = str(i + 1)
+		SaveDB.erase()
+	SaveDB.slot = "1"
+	var main := await _spawn()
+	var first := _player(main)
+	var first_level := first.level
+	first.gain_exp(10)
+	await _step(1)
+	_check(int(SaveDB.summary_at("1")["exp"]) == 10 and SaveDB.summary_at("2").is_empty() and SaveDB.summary_at("4").is_empty() and SaveDB.slot == "1",
+		"SLOTS: a new character is written in the selected slot only - the other slots stay empty")
+	await _drop(main)
+	# 第 2 栏: 另开一个角色(选人界面上起的名、选的职业); 第 1 栏的不动
+	Game.new_name = "Ada"
+	Game.new_class = "archer"
+	SaveDB.slot = "2"
+	main = await _spawn_saved()
+	var second := _player(main)
+	_check(second.player_name == "Ada" and second.class_id == "archer" and second.level == 1 and second.exp == 0 and second.special_gauge().name == "Steady Aim" \
+		and int(SaveDB.summary_at("1")["exp"]) == 10 and SaveDB.summary_at("2")["name"] == "Ada" and SaveDB.summary_at("2")["class"] == "archer",
+		"SLOTS: the next slot starts a character of its own with the name and class given; the first slot's file is not touched")
+	second.gain_exp(30)
+	await _step(1)
+	_check(int(SaveDB.summary_at("2")["exp"]) == 30 and int(SaveDB.summary_at("1")["exp"]) == 10, "SLOTS: what the second character gains is saved in the second slot only")
+	await _drop(main)
+	# 回到第 1 栏: 读到的是第 1 个角色
+	SaveDB.slot = "1"
+	main = await _spawn_saved()
+	var back := _player(main)
+	_check(back.exp == 10 and back.level == first_level and back.player_name == "PLAYER" and back.class_id == "swordsman" \
+		and back.special_gauge().name == "Battle Aura" and SaveDB.errors.is_empty(), "SLOTS: starting on the first slot loads the first character - level, exp, name and class")
+	await _drop(main)
+	# 删掉第 2 栏: 别的不动
+	SaveDB.slot = "2"
+	SaveDB.erase()
+	_check(not SaveDB.exists() and not SaveDB.summary_at("1").is_empty(), "SLOTS: deleting a slot's save leaves the other slots alone")
+	SaveDB.slot = "1"
+	_wipe_save()
+
 ## 生成选人界面(不真的进游戏: launches 关着, 只收 play_requested); 鼠标挪开, 别停在按钮上
 func _spawn_title() -> TitleScreen:
 	var title: TitleScreen = load("res://scenes/title.tscn").instantiate()
@@ -17295,47 +17460,185 @@ func _spawn_title() -> TitleScreen:
 	await _mouse_move(Vector2(30.0, 700.0))
 	return title
 
-## 选人界面: 没有角色 / 有角色两种样子, 键盘和鼠标, 删除角色的确认框, 换语言
+## 选人界面: 一排角色栏(几个在职业表里), 没有角色 / 有角色两种样子, 键盘和鼠标, 创建角色(起名 → 选职业 → 交给游戏建人物), 删除角色的确认框, 换语言
 func _test_title_screen() -> void:
 	_check(str(ProjectSettings.get_setting("application/run/main_scene", "")) == "res://scenes/title.tscn" and TitleScreen.MAIN_SCENE == "res://scenes/main.tscn",
 		"TITLE: the game starts on the character select, which hands over to the main scene")
 	var plain: TitleScreen = load("res://scenes/title.tscn").instantiate()
 	_check(plain.launches, "TITLE: by default choosing Start / Create switches to the game (the tests switch it off)")
 	plain.free()
-	var hint_keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
+	var keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
+	var slot_keys := [SkillDB.action_key("move_left"), SkillDB.action_key("move_right")]
+	# 一排角色栏都清空(测试别处只用第 1 栏, 这里一排都要看)
+	for i in JobDB.slots():
+		SaveDB.slot = str(i + 1)
+		SaveDB.erase()
+	SaveDB.slot = "1"
 
-	# ---- 没有角色: 创建角色 / 退出游戏
-	_wipe_save()
+	# ---- 没有角色: 一排空的角色栏, 创建角色 / 退出游戏
 	var title := await _spawn_title()
-	_check(title.title_text() == "Sword and Magic" and title.heading_text() == "SELECT CHARACTER" and title.slot_name_text() == "EMPTY SLOT" \
-		and title.slot_level_text() == "" and title.slot_detail_text() == "Create a character to start playing.", "TITLE: with no save the slot is empty")
+	await _step(2)
+	_check(title.title_text() == "Sword and Magic" and title.heading_text() == "SELECT CHARACTER" and title.slot_count() == JobDB.slots() and JobDB.slots() == 4 and title.slot() == 0 \
+		and title.slot_name_text() == "EMPTY SLOT" and title.slot_level_text() == "" and title.slot_detail_text() == "Create a character to start playing." \
+		and title.slot_name_at(3) == "EMPTY SLOT" and title.slot_detail_at(3) == "", "TITLE: with no save there is a row of four empty slots; the selected one says how to start")
+	var row_ok := true
+	var prev := Rect2()
+	for i in title.slot_count():
+		var r: Rect2 = title.slot_card(i).get_global_rect()
+		row_ok = row_ok and r.size.x > 100.0 and r.position.x >= 0.0 and r.end.x <= 1280.0 and (i == 0 or r.position.x >= prev.end.x) and (i == 0 or r.position.y == prev.position.y)
+		prev = r
+	_check(row_ok, "TITLE: the slots sit side by side on one row, inside the screen")
 	_check(title.start_text() == "CREATE CHARACTER" and not title.delete_button().visible and title.quit_text() == "QUIT" and title._shown().size() == 2 and title.selected() == 0,
 		"TITLE: with no save the buttons are Create Character and Quit, the first one selected")
-	_check(title.hint_text() == "%s / %s  select      %s  confirm      %s  quit      %s  language" % hint_keys, "TITLE: the hint line names the keys of the input map  [%s]" % title.hint_text())
-	var played := [0]
-	title.play_requested.connect(func() -> void: played[0] += 1)
+	_check(title.hint_text() == "%s / %s  slot      %s / %s  select      %s  confirm      %s  quit      %s  language" % [slot_keys[0], slot_keys[1], keys[0], keys[1], keys[2], keys[3], keys[4]],
+		"TITLE: the hint line names the keys of the input map (A / D change the slot)  [%s]" % title.hint_text())
+	var asked := [0]
+	title.play_requested.connect(func() -> void: asked[0] += 1)
 	await _press("move_down")
 	_check(title.selected() == 1, "TITLE: S / down moves the selection down")
 	await _press("move_down")
 	_check(title.selected() == 0, "TITLE: the selection wraps around")
-	await _press("ui_accept")
-	_check(played[0] == 1 and not SaveDB.exists(), "TITLE: Enter on Create Character asks for the game (the game itself creates and saves the character)")
-	await _press("attack")
-	_check(played[0] == 2, "TITLE: J confirms too")
+	await _press("move_right")
+	_check(title.slot() == 1 and SaveDB.slot == "2" and title.selected() == 0 and title.slot_detail_text() == "Create a character to start playing." and title.slot_detail_at(0) == "",
+		"TITLE: D / right moves to the next slot (SaveDB.slot follows); only the selected empty slot carries the hint")
+	await _press("move_left")
+	await _press("move_left")
+	_check(title.slot() == 3 and SaveDB.slot == "4", "TITLE: left wraps around to the last slot")
 
-	# ---- 有角色: 游戏开始 / 删除角色 / 退出游戏; 鼠标停上去就选中, 点一下就按。
+	# ---- 创建角色: 起名 → 选职业 → 交给游戏建人物
+	await _press("ui_accept")
+	_check(title.create_open() and title.create_step() == 1 and title.create_title_text() == "CREATE CHARACTER" and title.name_edit().max_length == JobDB.name_max() and asked[0] == 0 \
+		and title.name_note_text() == "Up to 12 characters. Leave it empty to be called PLAYER." and not title.create_back_button().visible \
+		and title.create_hint_text() == "Enter  confirm      Escape  cancel",
+		"TITLE: Enter on Create Character opens the creation panel on its name step; nothing is asked of the game yet")
+	# 真实的按键事件(名字框拿着焦点): J 是往名字里打的一个字母, 不是确认; Esc 一下就关掉面板(名字框不把它吃掉); 回车定下名字
+	await _tap_key(KEY_J, "j")
+	_check(title.create_step() == 1 and title.create_open() and title.name_edit().text == "j" and asked[0] == 0,
+		"TITLE: with the name box focused a real J is a letter of the name - it does not confirm anything")
+	await _tap_key(KEY_ESCAPE, "")
+	_check(not title.create_open() and asked[0] == 0 and Game.new_name == "" and Game.new_class == "",
+		"TITLE: ...and one real Esc closes the panel at once (the name box would swallow it as the end of editing)")
+	await _press("ui_accept")
+	_check(title.create_open() and title.create_step() == 1 and title.name_edit().text == "", "TITLE: it opens again with the name empty")
+	title.name_edit().text = "Ada"
+	await _tap_key(KEY_ENTER, "")
+	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 2 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
+		and title.chosen_class() == 0 and title.class_desc_text() == I18n.t(JobDB.def("swordsman").desc) and title.create_back_button().visible and asked[0] == 0 \
+		and title.create_hint_text() == "A / D  class      Enter  create      Escape  back" and title.create_ok_button().text == "Create",
+		"TITLE: confirming the name leads to the class step - every base class of the table on a card, the first one chosen with its description")
+	await _press("move_right")
+	_check(title.chosen_class() == 1 and title.class_desc_text() == I18n.t(JobDB.def("archer").desc), "TITLE: D / right picks the next class, its description follows")
+	await _tap_key(KEY_ESCAPE, "")
+	_check(title.create_step() == 1 and title.create_open() and title.name_edit().text == "Ada" and title.chosen_class() == 1,
+		"TITLE: a real Esc on the class step goes back to the name (the name box is hidden there, so nothing swallows it)")
+	await _tap_key(KEY_ENTER, "")
+	_check(title.create_step() == 2 and title.chosen_class() == 1, "TITLE: a real Enter in the name box confirms it again - the chosen class is remembered")
+	await _press("ui_cancel")
+	_check(title.create_step() == 1 and title.create_open() and title.name_edit().text == "Ada", "TITLE: Esc on the class step goes back to the name, which is still there")
+	await _press("ui_cancel")
+	_check(not title.create_open() and asked[0] == 0 and Game.new_class == "" and Game.new_name == "", "TITLE: Esc on the name step closes the panel without creating anything")
+	# 鼠标: 点空的角色栏开始创建; 面板里的 Cancel / OK / Back / Create
+	await _mouse_move(Vector2(30.0, 700.0))
+	await _mouse_click(title.slot_card(3).get_global_rect().get_center())
+	_check(title.create_open() and title.create_step() == 1 and title.name_edit().text == "" and title.chosen_class() == 0,
+		"TITLE: clicking an empty slot starts creating a character there - the name empty again, the first class chosen again")
+	await _mouse_click(title.create_cancel_button().get_global_rect().get_center())
+	_check(not title.create_open() and asked[0] == 0, "TITLE: Cancel closes the panel")
+	await _mouse_click(title.slot_card(3).get_global_rect().get_center())
+	title.name_edit().text = "Robin"
+	await _step(1)
+	await _mouse_click(title.create_ok_button().get_global_rect().get_center())
+	_check(title.create_step() == 2 and title.create_ok_button().text == "Create", "TITLE: OK on the name step goes on to the class")
+	await _mouse_move(Vector2(30.0, 700.0))
+	title._choose(1)
+	await _step(1)
+	await _mouse_click(title.create_back_button().get_global_rect().get_center())
+	_check(title.create_step() == 1 and title.name_edit().text == "Robin", "TITLE: Back returns to the name, which is still there")
+	await _mouse_click(title.create_ok_button().get_global_rect().get_center())
+	await _mouse_move(Vector2(30.0, 700.0))
+	await _press("move_left")
+	_check(title.create_step() == 2 and title.chosen_class() == 0, "TITLE: A / left on the class step picks the class before (it was remembered over the Back)")
+	await _press("move_right")
+	await _press("attack")
+	_check(asked[0] == 1 and not title.create_open() and Game.new_name == "Robin" and Game.new_class == "archer" and SaveDB.slot == "4" and not SaveDB.exists(),
+		"TITLE: J creates the character - the name and the class are handed to the game, which is asked for; nothing is saved here, the game creates and saves")
+	# 名字那一行里按回车也算定下名字
+	await _press("ui_accept")
+	title.name_edit().text_submitted.emit("By Enter")
+	_check(title.create_step() == 2 and asked[0] == 1, "TITLE: Enter inside the name box confirms the name as well")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	_check(not title.create_open() and asked[0] == 1, "TITLE: ...and two Escapes back out of it without a second character")
+
+	# ---- 游戏那边: 新人物带着选人界面上定下的名字和职业, 开局就存了一档
+	await _press("ui_accept")
+	title.name_edit().text = "Robin"
+	await _tap_key(KEY_ENTER, "")
+	await _press("move_right")
+	await _tap_key(KEY_J, "j")
+	_check(asked[0] == 2 and Game.new_name == "Robin" and Game.new_class == "archer" and not title.create_open(),
+		"TITLE: creating again works the same way - a real Enter in the name box, a real J on the class step")
+	var main := await _spawn()
+	var player := _player(main)
+	_check(player.player_name == "Robin" and player.class_id == "archer" and player.skills.class_id == "archer" and player.special_gauge().name == "Steady Aim" \
+		and Game.new_name == "" and Game.new_class == "" and SaveDB.exists(),
+		"TITLE: the game builds the new character with the name and the class from the select screen (the archer's gauge), then saves it")
+	_check(SaveDB.summary_at("4")["name"] == "Robin" and SaveDB.summary_at("4")["class"] == "archer" and SaveDB.summary_at("1").is_empty() and SaveDB.summary_at("3").is_empty(),
+		"TITLE: the new character is saved in the slot it was created in - the other slots stay empty")
+	await _drop(main)
+	Game.new_name = "  Max Power Overflow Name  "
+	Game.new_class = "swordsman"
+	main = await _spawn()
+	player = _player(main)
+	_check(player.player_name == "Max Power Ov" and player.class_id == "swordsman" and player.special_gauge().name == "Battle Aura" and Game.new_name == "" and Game.new_class == "",
+		"TITLE: a name is trimmed and cut to the length the class table allows (12 characters)")
+	await _drop(main)
+	Game.new_class = "blade_saint"   # 创建角色只能选基础职业: 别的不收, 按第一个基础职业
+	Game.new_name = "Shop"
+	main = await _spawn()
+	_check(_player(main).class_id == "swordsman" and _player(main).player_name == "Shop" and Game.new_class == "" and Game.new_name == "",
+		"TITLE: a class that is not a base class is not taken at creation - the first base class is")
+	await _drop(main)
+	Game.new_class = "archer"         # 有存档可读的开局不看这两个值
+	Game.new_name = "Stale"
+	main = await _spawn_saved()
+	_check(_player(main).class_id == "swordsman" and _player(main).player_name == "Shop" and Game.new_class == "" and Game.new_name == "",
+		"TITLE: with a save to load the leftover creation values are not used, and are dropped")
+	await _drop(main)
+
+	# ---- 选人界面上看得到它: 名字(不翻译)/ 职业 / 等级
+	SaveDB.slot = "4"
+	title.refresh()
+	await _step(2)
+	_check(title.slot() == 3 and title.slot_name_text() == "Shop" and title.slot_level_text() == "Swordsman  ·  Lv.1" \
+		and title.slot_detail_text() == "EXP 0 / %d      ·      0 dungeons cleared" % CharacterDB.exp_to_next(1) and title.start_text() == "GAME START" and title.delete_button().visible,
+		"TITLE: the new character shows in its slot - name, class, level - with Game Start / Delete Character")
+
+	# ---- 有角色(第 1 栏放一份玩了一会儿的存档): 游戏开始 / 删除角色 / 退出游戏; 鼠标停上去就选中, 点一下就按。
 	# refresh() 之后要等容器排完版(下一帧)再去量按钮的位置
+	SaveDB.slot = "1"
 	SaveDB.write(_sample_save())
 	title.refresh()
 	await _step(2)
-	_check(title.start_text() == "GAME START" and title.delete_button().visible and title.delete_text() == "DELETE CHARACTER" and title._shown().size() == 3,
+	_check(title.slot() == 0 and title.start_text() == "GAME START" and title.delete_button().visible and title.delete_text() == "DELETE CHARACTER" and title._shown().size() == 3,
 		"TITLE: with a save the buttons are Game Start, Delete Character and Quit")
-	_check(title.slot_name_text() == "PLAYER" and title.slot_level_text() == "Lv.5" \
-		and title.slot_detail_text() == "EXP 45 / %d      ·      2 dungeons cleared" % CharacterDB.exp_to_next(5), "TITLE: the slot shows the character's level, exp and clears")
+	_check(title.slot_name_text() == "PLAYER" and title.slot_level_text() == "Swordsman  ·  Lv.5" and title.slot_level_at(3) == "Swordsman  ·  Lv.1" \
+		and title.slot_detail_text() == "EXP 45 / %d      ·      2 dungeons cleared" % CharacterDB.exp_to_next(5), "TITLE: each slot shows its character's name, class, level, exp and clears")
+	var before_slot: int = asked[0]
+	await _mouse_move(title.slot_card(3).get_global_rect().get_center())
+	_check(title.slot() == 3 and SaveDB.slot == "4" and title.slot_name_text() == "Shop" and title.start_text() == "GAME START",
+		"TITLE: the mouse hovering a slot selects it - SaveDB.slot follows (the fourth slot is \"4\"), its character's buttons are shown")
+	await _mouse_click(title.slot_card(3).get_global_rect().get_center())
+	_check(title.slot() == 3 and not title.create_open() and asked[0] == before_slot,
+		"TITLE: clicking a slot that has a character only selects it - it neither starts creating one nor enters the game")
+	await _mouse_click(title.slot_card(0).get_global_rect().get_center())
+	_check(title.slot() == 0 and SaveDB.slot == "1" and title.slot_name_text() == "PLAYER", "TITLE: clicking another slot selects that one")
+	await _mouse_move(Vector2(30.0, 700.0))
 	await _mouse_move(title.quit_button().get_global_rect().get_center())
 	_check(title.selected() == 2, "TITLE: the mouse hovering a button selects it")
+	var played: int = asked[0]
 	await _mouse_click(title.start_button().get_global_rect().get_center())
-	_check(played[0] == 3 and title.selected() == 0, "TITLE: clicking Game Start asks for the game")
+	_check(asked[0] == played + 1 and title.selected() == 0 and not title.create_open(), "TITLE: clicking Game Start asks for the game")
 
 	# ---- 删除角色(键盘): 先弹确认框; Esc 取消, 角色还在; Enter 真的删, 角色栏变空
 	await _mouse_move(Vector2(30.0, 700.0))
@@ -17344,14 +17647,15 @@ func _test_title_screen() -> void:
 	await _press("ui_accept")
 	_check(title.confirm_open() and title.confirm_title_text() == "Delete this character?" and title.confirm_line_text() == "PLAYER  ·  Lv.5" \
 		and title.confirm_note_text() == "The save file is deleted for good. This cannot be undone." and SaveDB.exists(), "TITLE: Delete Character asks first, naming the character; nothing is deleted yet")
-	var asked: int = played[0]
+	var before_delete: int = asked[0]
 	await _press("ui_cancel")
-	_check(not title.confirm_open() and SaveDB.exists() and title.start_text() == "GAME START" and played[0] == asked, "TITLE: Esc on the confirmation keeps the character")
+	_check(not title.confirm_open() and SaveDB.exists() and title.start_text() == "GAME START" and asked[0] == before_delete, "TITLE: Esc on the confirmation keeps the character")
 	await _press("ui_accept")
 	await _press("ui_accept")
-	_check(played[0] == asked and not title.confirm_open() and not SaveDB.exists() and not title.delete_button().visible \
+	_check(asked[0] == before_delete and not title.confirm_open() and not SaveDB.exists() and not title.delete_button().visible \
 		and title.start_text() == "CREATE CHARACTER" and title.slot_name_text() == "EMPTY SLOT" and title.selected() == 0,
 		"TITLE: confirming deletes the save for good: the slot is empty again and Create Character is selected")
+	_check(SaveDB.summary_at("4")["name"] == "Shop", "TITLE: deleting one character leaves the others alone")
 
 	# ---- 删除角色(鼠标): 点确认框的 Cancel / Delete
 	SaveDB.write(_sample_save())
@@ -17367,30 +17671,561 @@ func _test_title_screen() -> void:
 	await _mouse_click(title.confirm_delete().get_global_rect().get_center())
 	_check(not title.confirm_open() and not SaveDB.exists() and title.start_text() == "CREATE CHARACTER", "TITLE: the confirmation's Delete button deletes the save")
 
-	# ---- 换语言: 所有的字跟着换
+	# ---- 换语言: 所有的字跟着换(人物的名字不翻)
 	SaveDB.write(_sample_save())
 	title.refresh()
 	await _step(2)
-	_check(hint_keys == ["W", "S", "Enter", "Escape", "F2"] and title.hint_text() == "%s / %s  select      %s  confirm      %s  quit      %s  language" % hint_keys,
-		"TITLE: the hint line names the keys from the input map (move keys, Enter, Escape, F2)")
+	_check(keys == ["W", "S", "Enter", "Escape", "F2"] and slot_keys == ["A", "D"] and title.hint_text() == "A / D  slot      W / S  select      Enter  confirm      Escape  quit      F2  language",
+		"TITLE: the hint line names the keys from the input map (A, D, move keys, Enter, Escape, F2)")
 	await _press("switch_language")
 	_check(I18n.current() == "zh_CN" and title.heading_text() == "选择角色" and title.start_text() == "游戏开始" and title.delete_text() == "删除角色" \
-		and title.quit_text() == "退出游戏" and title.slot_name_text() == "玩家" and title.slot_level_text() == "Lv.5" \
-		and title.slot_detail_text() == "EXP 45 / %d      ·      通关过 2 个地下城" % CharacterDB.exp_to_next(5), "TITLE: F2 switches the language and every text follows")
+		and title.quit_text() == "退出游戏" and title.slot_name_text() == "PLAYER" and title.slot_level_text() == "剑士  ·  Lv.5" and title.slot_name_at(3) == "Shop" \
+		and title.slot_detail_text() == "EXP 45 / %d      ·      通关过 2 个地下城" % CharacterDB.exp_to_next(5), "TITLE: F2 switches the language and every text follows - the character's name excepted (a name is never translated), its class translated")
 	var zh_keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
-	_check(zh_keys == ["W", "S", "回车", "Esc", "F2"] and title.hint_text() == "%s / %s  选择      %s  确认      %s  退出      %s  切换语言" % zh_keys,
+	_check(zh_keys == ["W", "S", "回车", "Esc", "F2"] and title.hint_text() == "A / D  角色栏      W / S  选择      回车  确认      Esc  退出      F2  切换语言",
 		"TITLE: the hint line follows, key caps included (Enter and Escape have Chinese names)")
 	await _mouse_click(title.delete_button().get_global_rect().get_center())
-	_check(title.confirm_title_text() == "删除这个角色？" and title.confirm_line_text() == "玩家  ·  Lv.5" and title.confirm_note_text() == "存档会被彻底删除。删除之后无法恢复。" \
+	_check(title.confirm_title_text() == "删除这个角色？" and title.confirm_line_text() == "PLAYER  ·  Lv.5" and title.confirm_note_text() == "存档会被彻底删除。删除之后无法恢复。" \
 		and title.confirm_delete().text == "删除" and title.confirm_cancel().text == "取消" \
 		and title.confirm_hint_text() == "%s  删除      %s  取消" % [SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel")], "TITLE: the confirmation is translated too")
 	await _press("ui_cancel")
+	# 创建角色的面板也跟着换
+	await _press("move_right")
+	await _press("ui_accept")
+	_check(title.slot() == 1 and title.create_open() and title.create_step() == 1 and title.create_title_text() == "创建角色" and title.create_hint_text() == "回车  确认      Esc  取消" \
+		and title.name_edit().placeholder_text == "PLAYER" and title.name_edit().max_length == JobDB.name_max() and title.name_note_text() == "最多 12 个字。留空就叫PLAYER。" \
+		and title.create_ok_button().text == "确定" and title.create_cancel_button().text == "取消",
+		"TITLE: the creation panel is translated - title, buttons and hint")
+	title.name_edit().text_submitted.emit("中文名")
+	_check(title.create_step() == 2 and title.create_title_text() == "选择职业" and title.class_name_at(0) == "剑士" and title.class_name_at(1) == "弓箭手" \
+		and title.class_desc_text() == I18n.t(JobDB.def("swordsman").desc) and I18n.current() == "zh_CN" and title.create_back_button().text == "返回" \
+		and title.create_ok_button().text == "创建" and title.create_hint_text() == "A / D  职业      回车  创建      Esc  返回",
+		"TITLE: ...its class step too - the class names and descriptions come from the class table")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
 	await _press("switch_language")
-	_check(I18n.current() == "en" and title.start_text() == "GAME START" and title.confirm_title_text() == "Delete this character?" and SaveDB.exists(),
-		"TITLE: back to English with the character still there")
+	_check(I18n.current() == "en" and title.slot() == 1 and title.start_text() == "CREATE CHARACTER" and title.slot_name_at(0) == "PLAYER" \
+		and title.confirm_title_text() == "Delete this character?" and SaveDB.summary_at("1")["name"] == "PLAYER" and not SaveDB.exists() and not title.create_open(),
+		"TITLE: back to English (still on the empty slot that was being created in), the character in the first slot still there")
+
+	# ---- 创建角色的面板开着的时候换语言: 面板里的字跟着换(不是只在打开的时候写一遍)
+	await _press("ui_accept")
+	await _step(2)
+	var create_en: bool = title.create_open() and title.create_step() == 1 and title.create_title_text() == "CREATE CHARACTER" and title.create_ok_button().text == "OK" \
+		and title.create_cancel_button().text == "Cancel" and title.create_hint_text() == "Enter  confirm      Escape  cancel" and title.name_note_text() == "Up to 12 characters. Leave it empty to be called PLAYER."
+	await _press("switch_language")
+	_check(create_en and I18n.current() == "zh_CN" and title.create_open() and title.create_step() == 1 and title.create_title_text() == "创建角色" and title.create_ok_button().text == "确定" \
+		and title.create_cancel_button().text == "取消" and title.create_hint_text() == "回车  确认      Esc  取消" and title.name_note_text() == "最多 12 个字。留空就叫PLAYER。",
+		"TITLE: switching the language while the creation panel is open rewrites it - title, buttons, hint and note (the language key works there too)")
+	await _press("ui_accept")
+	await _step(2)
+	var class_zh: bool = title.create_step() == 2 and title.create_title_text() == "选择职业" and title.class_name_at(0) == "剑士" and title.class_name_at(1) == "弓箭手" and title.create_ok_button().text == "创建"
+	await _press("switch_language")
+	_check(class_zh and I18n.current() == "en" and title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_name_at(0) == "Swordsman" \
+		and title.class_name_at(1) == "Archer" and title.create_ok_button().text == "Create",
+		"TITLE: ...the language key works on the class step too - the class cards follow, both ways")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	_check(I18n.current() == "en" and not title.create_open(), "TITLE: ...and the panel shuts with everything back in English")
+
+	# ---- 满级的角色: 经验那一行写 EXP MAX(没有下一级了)
+	var top := _sample_save()
+	SaveDB.slot = "1"   # 选中的是第 2 栏: 这份存档要写进第 1 栏
+	top["player"]["level"] = CharacterDB.max_level()
+	top["player"]["exp"] = 0
+	SaveDB.write(top)
+	title.refresh()
+	await _step(2)
+	await _mouse_click(title.slot_card(0).get_global_rect().get_center())
+	_check(title.slot() == 0 and title.slot_name_text() == "PLAYER" and title.slot_level_text() == "Swordsman  ·  Lv.%d" % CharacterDB.max_level() \
+		and title.slot_detail_text() == "EXP MAX      ·      2 dungeons cleared",
+		"TITLE: a character at the level cap shows EXP MAX instead of a next level")
+	SaveDB.erase()
+
+	# ---- 基础职业有三个以上的时候左右才分得出来(两个的时候两边都是"另一个"): 右 = 下一个, 到头绕回; 左 = 上一个
+	_use_classes({"classes": [{"id": "a", "name": "Alpha", "desc": "First"}, {"id": "b", "name": "Beta", "desc": "Second"}, {"id": "c", "name": "Gamma", "desc": "Third"}]})
 	title.queue_free()
 	await get_tree().process_frame
-	_wipe_save()
+	title = await _spawn_title()
+	await _press("ui_accept")
+	title.name_edit().text = "Dir"
+	await _press("ui_accept")
+	var three: bool = title.create_step() == 2 and title.class_card_count() == 3 and title.class_name_at(0) == "Alpha" and title.class_name_at(1) == "Beta" \
+		and title.class_name_at(2) == "Gamma" and title.chosen_class() == 0 and title.class_desc_text() == "First"
+	await _press("move_right")
+	var right1: bool = title.chosen_class() == 1 and title.class_desc_text() == "Second"
+	await _press("move_right")
+	var right2: bool = title.chosen_class() == 2 and title.class_desc_text() == "Third"
+	await _press("move_right")
+	var wrapped: bool = title.chosen_class() == 0
+	await _press("move_left")
+	var left1: bool = title.chosen_class() == 2
+	await _press("move_left")
+	await _press("move_left")
+	_check(three and right1 and right2 and wrapped and left1 and title.chosen_class() == 0,
+		"TITLE: with three base classes D / right walks on to the next one and wraps round at the end, A / left goes back the other way")
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 7, "TITLE: the real class table loads again afterwards")
+	title.queue_free()
+	await get_tree().process_frame
+	for i in JobDB.slots():
+		SaveDB.slot = str(i + 1)
+		SaveDB.erase()
+	SaveDB.slot = "1"
+
+# ---------------------------------------------------------------- 职业 / 特性的界面
+## 人物窗口(标题是名字、第一行职业)、HUD 的特殊能力条跟着职业换; 技能树只画这个职业看得到的(转职 / 觉醒之后重建), 树里右键锁 / 解锁指令;
+## 特性窗口(任务手册标题旁的 Traits 开: 点数、清单、学、重置、Esc 的次序、手里拿着物品点上去); 转职任务在任务手册里的奖励行;
+## 头顶的飘字(转职 / 觉醒、升级带的 TP); 换语言
+func _test_jobs_ui() -> void:
+	Game.new_name = "Ada"   # 选人界面上起的名字: 开局新建的人物带着它
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var character_ui: CanvasLayer = main.get_node("CharacterUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var quest_ui: QuestUI = main.get_node("QuestUI")
+	var traits_ui: CanvasLayer = main.get_node("TraitUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var book := player.skills
+	var quests := player.quests
+
+	# ---- 人物窗口: 标题是人物的名字(不翻译), 第一行是职业; HUD 的标题也是名字
+	var aura = hud.special_bar()
+	_check(hud._player_title.text == "Ada" and player.player_name == "Ada" and aura != null and aura.caption == "Battle Aura" and player.class_id == "swordsman",
+		"JOB UI: the HUD names the character (the name given at creation) and shows his class's gauge")
+	await _press("toggle_character")
+	await _step(4)
+	var win: Rect2 = character_ui._window.get_global_rect()
+	_check(character_ui.is_open() and character_ui._title.text == "Ada" and hud._player_title.text == "Ada" and character_ui._rows["class"]["value"] == "Swordsman" \
+		and character_ui._rows["class"]["bonus"] == "" and win.position.y < 100.0 and is_equal_approx(win.position.x, 372.0) and win.end.x <= 628.0,
+		"JOB UI: the character window is titled with the character's name; its first row is the class (the window one row taller than before)  [%s]" % str(win))
+	# 名字太长: 标题里放不下的后面省略号, 窗口不被它撑宽(还是 248, 不压到旁边的物品栏窗口上); 鼠标停在标题上看全名
+	player.player_name = "WWWWWWWWWWWW"
+	character_ui.retranslate()
+	await _step(2)
+	var long_name: Rect2 = character_ui._window.get_global_rect()
+	var trimmed: bool = character_ui._title.text == "WWWWWWWWWWWW" and character_ui._title.tooltip_text == "WWWWWWWWWWWW" and character_ui._name_trimmed()
+	player.player_name = "Ada Lovelace"
+	character_ui.retranslate()
+	await _step(2)
+	_check(is_equal_approx(long_name.size.x, 248.0) and long_name.end.x <= 620.0 and trimmed and not character_ui._name_trimmed() and character_ui._title.tooltip_text == "" \
+		and is_equal_approx(character_ui._window.get_global_rect().size.x, 248.0) and character_ui._title.text == "Ada Lovelace" and character_ui._title.get_global_rect().size.x == 170.0,
+		"JOB UI: a name too long for the window's title is trimmed with an ellipsis (the full name in its tooltip) - the window stays 248 wide instead of covering the inventory window; a name that fits has no tooltip  [%s vs %s]"
+		% [str(long_name), str(character_ui._window.get_global_rect())])
+	player.player_name = "Ada"
+	character_ui.retranslate()
+	await _step(2)
+
+	# ---- 技能树只画这个职业看得到的
+	var seen := PackedStringArray()
+	for def in SkillDB.skills_for("swordsman"):
+		seen.append(def.id)
+	_check(skills_ui.tree_ids() == seen and seen.size() == 23 and not seen.has("saint_edge") and not seen.has("rage_swing") and not seen.has("god_blade") \
+		and skills_ui.tree_slot("saint_edge") == null and skills_ui.tree_slot("rising_slash") != null and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5),
+		"JOB UI: the skill tree draws only what the class can see - the other classes' skills have no slot")
+
+	# ---- 特性窗口: 任务手册标题旁的 Traits 开它
+	_check(not traits_ui.is_open() and traits_ui.row_count() == 0 and quest_ui.traits_button() != null and quest_ui.traits_button().text == "Traits" \
+		and UiWindow.find("traits") != null and UiWindow.find("traits").base_layer == 1 and traits_ui.layer == 1 and items.extra_areas.has(traits_ui.window()),
+		"JOB UI: the trait window starts closed; it is a draggable window on layer 1 that counts as a window to the inventory (a held item is not dropped on it)")
+	await _press("toggle_quests")
+	await _step(2)
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	await _step(2)
+	_check(traits_ui.is_open() and quest_ui.is_open() and not player.input_locked and traits_ui.title_text() == "TRAITS" \
+		and is_equal_approx(traits_ui.window().get_global_rect().get_center().x, 640.0) and is_equal_approx(traits_ui.window().get_global_rect().position.y, 90.0) \
+		and traits_ui.window().get_global_rect().end.y <= 720.0 - UiKit.WINDOW_BOTTOM and is_equal_approx(traits_ui.window().get_global_rect().size.x, 340.0) and traits_ui.qp_text() == "QP 0" and traits_ui.tp_text() == "TP 0" \
+		and traits_ui.note_text() == "QP from quests  ·  TP from level-ups (Lv.10 on)" and traits_ui.hint_text() == "Escape  close      click a row: learn one rank" \
+		and traits_ui.reset_button().text == "Reset" and traits_ui.status_text() == "",
+		"JOB UI: the Traits button of the quest handbook opens the trait window in the middle of the screen - the points left, where they come from, how to work it")
+	_check(traits_ui.row_count() == 7 and traits_ui.row_id(0) == "might" and traits_ui.row_id(1) == "vitae" and traits_ui.row_id(2) == "quick_step" and traits_ui.row_id(3) == "iron_skin" \
+		and traits_ui.row_id(4) == "keen_eye" and traits_ui.row_id(5) == "reinforce_rising_slash" and traits_ui.row_id(6) == "reinforce_aura_burst",
+		"JOB UI: the list is the trait table's - the QP traits first, then the TP ones")
+	_check(traits_ui.row_name_text(0) == "Might" and traits_ui.row_rank_text(0) == "Lv.0/5" and traits_ui.row_effect_text(0) == "Strength +10  (+15)" and traits_ui.row_cost_text(0) == "1 QP" \
+		and traits_ui.row_effect_text(1) == "HP MAX +40  (+80)" and traits_ui.row_cost_text(2) == "Lv.3" \
+		and traits_ui.row_effect_text(3) == "Physical Defense +30  (+30)  ·  Magic Defense +30  (+30)" and traits_ui.row_effect_text(4) == "Physical Critical Rate +1%  (+2%)" \
+		and traits_ui.row_effect_text(5) == "Rising Slash damage  +8%  (+16%)" and traits_ui.row_effect_text(6) == "Aura Burst damage  +10%  (+20%)" and traits_ui.row_cost_text(6) == "2 TP",
+		"JOB UI: each row shows the name, the rank, the effect (the next rank in brackets) and the price of the next rank; a reinforcement names its skill")
+	_check(traits_ui.row_name_color(0) == UiKit.HINT and traits_ui.row_cost_color(0) == UiKit.BAD and traits_ui.row_cost_color(2) == UiKit.BAD and traits_ui.row_cost_color(4) == UiKit.BAD
+		and traits_ui.qp_color() == UiKit.HINT and traits_ui.tp_color() == UiKit.HINT,
+		"JOB UI: with no points in hand the rows are grey with the price in red, and so are the QP / TP figures")
+	# 点一行学一级
+	player.gain_qp(3)
+	await _step(2)
+	var str0 := player.strength
+	_check(traits_ui.qp_text() == "QP 3" and traits_ui.qp_color() == UiKit.KEY and traits_ui.tp_color() == UiKit.HINT and traits_ui.row_name_color(0) == UiKit.KEY
+		and traits_ui.row_cost_color(0) == UiKit.KEY and traits_ui.row_cost_color(2) == UiKit.BAD,
+		"JOB UI: QP in hand turn the QP figure and the QP rows gold (the TP figure and the row that needs a level stay as they are)")
+	await _mouse_click(traits_ui.row_button(0).get_global_rect().get_center())
+	await _step(2)
+	_check(player.traits.rank("might") == 1 and traits_ui.row_rank_text(0) == "Lv.1/5" and traits_ui.row_effect_text(0) == "Strength +10  (+15)" and traits_ui.qp_text() == "QP 2" \
+		and player.strength == str0 + 10 and traits_ui.status_text() == "", "JOB UI: clicking a trait learns one rank - the list, the points and the character's stats follow")
+	for i in 3:
+		await _mouse_click(traits_ui.row_button(0).get_global_rect().get_center())
+		await _step(1)
+	_check(player.traits.rank("might") == 3 and traits_ui.qp_text() == "QP 0" and traits_ui.row_rank_text(0) == "Lv.3/5" and traits_ui.row_effect_text(0) == "Strength +20  (+25)" \
+		and traits_ui.row_name_color(0) == UiKit.TEXT and traits_ui.row_cost_color(0) == UiKit.BAD and traits_ui.status_text() == "Not enough QP",
+		"JOB UI: out of QP the row goes white with its price in red, and the click that fails says why")
+	_check(traits_ui.tp_text() == "TP 0" and traits_ui.row_cost_text(4) == "1 TP" and traits_ui.row_cost_color(4) == UiKit.BAD, "JOB UI: at a low level there is no TP yet")
+	player.level = 10
+	player.leveled_up.emit(10, 1, 0)   # 等级是直接设的: 把升级的信号补发一下(窗口听着它重写)
+	await _step(2)
+	player.gain_qp(2)
+	await _step(2)
+	_check(traits_ui.tp_text() == "TP 1" and traits_ui.tp_color() == UiKit.KEY and traits_ui.row_cost_text(4) == "1 TP" and traits_ui.row_cost_color(4) == UiKit.KEY and traits_ui.row_name_color(4) == UiKit.KEY \
+		and traits_ui.row_cost_color(6) == UiKit.BAD and traits_ui.row_cost_color(2) == UiKit.KEY and traits_ui.qp_color() == UiKit.KEY,
+		"JOB UI: from Lv.10 on a level brings a TP - the TP figure and the TP rows turn gold (the one that costs 2 stays red); QP in hand light the QP side, and the level requirement is met now")
+	await _mouse_click(traits_ui.row_button(4).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(traits_ui.row_button(6).get_global_rect().get_center())
+	await _step(2)
+	_check(player.traits.rank("keen_eye") == 1 and traits_ui.tp_text() == "TP 0" and traits_ui.row_rank_text(4) == "Lv.1/2" \
+		and traits_ui.row_effect_text(4) == "Physical Critical Rate +1%  (+2%)" and player.traits.rank("reinforce_aura_burst") == 0 and traits_ui.status_text() == "Not enough TP",
+		"JOB UI: a TP trait is learned the same way; one that costs more than is left says so")
+	# 到顶了的: 写 MAX
+	player.traits.levels["iron_skin"] = 3
+	player.traits.changed.emit()
+	await _step(2)
+	_check(traits_ui.row_cost_text(3) == "MAX" and traits_ui.row_cost_color(3) == UiKit.HINT and traits_ui.row_rank_text(3) == "Lv.3/3", "JOB UI: a trait at its top rank says MAX")
+	# 点数逐级涨的: 这一级要几点跟着变(Quick Step 1 / 2 / 3)。等级直接写进账里, 看完撤掉
+	player.traits.levels["quick_step"] = 1
+	player.traits.changed.emit()
+	await _step(2)
+	var price2: bool = traits_ui.row_rank_text(2) == "Lv.1/3" and traits_ui.row_cost_text(2) == "2 QP"
+	player.traits.levels["quick_step"] = 2
+	player.traits.changed.emit()
+	await _step(2)
+	_check(price2 and traits_ui.row_rank_text(2) == "Lv.2/3" and traits_ui.row_cost_text(2) == "3 QP",
+		"JOB UI: a trait whose price rises with the rank shows the next rank's - Quick Step's second rank takes 2 QP, its third 3")
+	player.traits.levels.erase("quick_step")
+	player.traits.changed.emit()
+	await _step(2)
+	_check(traits_ui.row_rank_text(2) == "Lv.0/3" and traits_ui.row_cost_text(2) == "1 QP", "JOB UI: ...back at Lv.0 the first rank's price again")
+
+	# ---- 重置: 先确认(确认框开着的时候这个界面钉在最前面); 第一次免费, 之后要金币, 钱不够按钮是灰的
+	_check(traits_ui.reset_button().text == "Reset" and not traits_ui.reset_button().disabled, "JOB UI: the first reset is free")
+	await _mouse_click(traits_ui.reset_button().get_global_rect().get_center())
+	var asked: bool = traits_ui.confirm_open() and traits_ui.confirm_title_text() == "Reset all traits?" \
+		and traits_ui.confirm_hint_text() == "Every trait goes back to Lv.0 and all of it comes back as QP and TP.\nThis time it is free." \
+		and UiWindow.pinned() == UiWindow.find("traits") and UiWindow.top() == UiWindow.find("traits")
+	await _mouse_click(traits_ui.row_button(1).get_global_rect().get_center())   # 确认框铺满屏幕: 点在它上面(后面的特性行上)不算点到那一行
+	await _mouse_click(traits_ui.confirm_cancel().get_global_rect().get_center())
+	var kept: bool = not traits_ui.confirm_open() and UiWindow.pinned() == null and player.traits.rank("might") == 3 and player.traits.rank("vitae") == 0 and player.traits.resets == 0
+	await _mouse_click(traits_ui.reset_button().get_global_rect().get_center())
+	await _mouse_click(traits_ui.confirm_yes().get_global_rect().get_center())
+	await _step(2)
+	_check(asked and kept and player.traits.levels.is_empty() and player.traits.resets == 1 and traits_ui.qp_text() == "QP %d" % player.qp_left() and player.qp_left() >= 4 \
+		and traits_ui.tp_text() == "TP 1" and traits_ui.row_rank_text(0) == "Lv.0/5" and traits_ui.status_text() == "All traits reset. Your QP and TP are back." \
+		and traits_ui.reset_button().text == "Reset  10,000 G" and traits_ui.reset_button().disabled,
+		"JOB UI: Reset asks first (the trait window stays on top of its own dimmer); Cancel keeps everything, confirming puts every rank and point back - the next one costs gold")
+	traits_ui._ask_reset()   # 按钮是灰的(钱不够): 鼠标点不动它, 这里再拦一道
+	var greyed: bool = traits_ui.reset_button().disabled and not traits_ui.confirm_open()
+	player.inventory.add_gold(20000)
+	await _step(2)
+	_check(not traits_ui.reset_button().disabled and traits_ui.reset_button().text == "Reset  10,000 G", "JOB UI: with enough gold the reset button lights up, naming the price")
+	var gold0: int = player.inventory.gold
+	player.traits.learn("might", player.tp_total(), player.level)
+	await _mouse_click(traits_ui.reset_button().get_global_rect().get_center())
+	var priced: bool = traits_ui.confirm_open() and traits_ui.confirm_hint_text().ends_with("This time it costs 10,000 G.")
+	# 确认框开着的时候钱没了: 点了 Reset all 也不重置, 窗口下面写原因(不说"重置好了"), 这一次不算重置过
+	player.inventory.gold = 5
+	await _mouse_click(traits_ui.confirm_yes().get_global_rect().get_center())
+	await _step(2)
+	var short: bool = not traits_ui.confirm_open() and player.traits.rank("might") == 1 and player.traits.resets == 1 and traits_ui.status_text() == "Not enough gold  (10,000 G)"
+	player.inventory.gold = gold0
+	player.inventory.gold_changed.emit(0)
+	await _step(2)
+	await _mouse_click(traits_ui.reset_button().get_global_rect().get_center())
+	priced = priced and traits_ui.confirm_open()
+	await _mouse_click(traits_ui.confirm_yes().get_global_rect().get_center())
+	await _step(2)
+	_check(priced and player.traits.levels.is_empty() and player.traits.resets == 2 and player.inventory.gold == gold0 - 10000 and traits_ui.reset_button().text == "Reset  15,000 G",
+		"JOB UI: the confirmation names the price; confirming pays it and resets again - the next one costs more (the failed try did not count)")
+	_check(greyed and short, "JOB UI: a greyed-out Reset does not even ask; gold that ran out while the confirmation was open makes Reset all fail - the window says why instead of \"reset\"")
+	# 确认框开着的时候 Esc 只关确认框, 窗口留着(人物窗口先关掉, 不然 Esc 先轮到它; 办完再开回来)
+	await _press("toggle_character")
+	player.inventory.add_gold(10000)
+	await _step(2)
+	await _mouse_click(traits_ui.reset_button().get_global_rect().get_center())
+	var asked_again: bool = traits_ui.confirm_open()
+	await _press("ui_cancel")
+	var esc_confirm: bool = not traits_ui.confirm_open() and traits_ui.is_open() and UiWindow.pinned() == null and player.traits.resets == 2
+	await _press("toggle_character")
+	await _step(2)
+	_check(asked_again and esc_confirm, "JOB UI: Esc with the confirmation open closes only the confirmation - the trait window stays open")
+	# 只有 TP 变化的一次升级(11 级): 窗口自己跟着升级重写。10 级那一次成就同时发了 QP(窗口跟着 QP 也重写), 分不出来
+	var qp_before: int = player.qp_left()
+	player.level = 11
+	player.leveled_up.emit(11, 1, 0)
+	await _step(2)
+	_check(traits_ui.tp_text() == "TP 2" and traits_ui.tp_color() == UiKit.KEY and player.qp_left() == qp_before and traits_ui.qp_text() == "QP %d" % qp_before,
+		"JOB UI: a level-up that changes only the TP still rewrites the window by itself (Lv.11: TP 1 -> 2, the QP untouched)")
+	for f: Node in main.get_node("FX").get_children():
+		f.queue_free()
+	await _step(2)
+
+	# ---- Esc 的次序: 人物窗口(第一块起一直开着)→ 特性窗口 → 任务手册; 标题旁的按钮 / Close 开关
+	_check(character_ui.is_open() and traits_ui.is_open() and quest_ui.is_open(), "JOB UI: setup - the character, trait and quest windows are all open")
+	await _press("ui_cancel")
+	var char_first: bool = not character_ui.is_open() and traits_ui.is_open() and quest_ui.is_open()
+	await _press("ui_cancel")
+	var traits_second: bool = not traits_ui.is_open() and quest_ui.is_open()
+	await _press("ui_cancel")
+	_check(char_first and traits_second and not quest_ui.is_open() and game.can_open_system_menu(), "JOB UI: Esc closes the character window first, then the trait window, then the quest handbook (the system menu stays shut)")
+	await _press("toggle_quests")
+	await _step(2)
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(traits_ui.close_button().get_global_rect().get_center())
+	var closed: bool = not traits_ui.is_open() and quest_ui.is_open()
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	var toggled: bool = not traits_ui.is_open() and quest_ui.is_open()
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	await _step(2)
+	_check(closed and toggled and traits_ui.is_open() and UiWindow.top() == UiWindow.find("traits"), "JOB UI: Close shuts the trait window and leaves the quest handbook; the Traits button toggles it, opening it brings it to the front")
+
+	# ---- 手里拿着物品点特性窗口: 不算点到窗口外面, 不扔
+	await _press("toggle_inventory")
+	await _step(2)
+	await _mouse_click(items.slot_view(Inventory.Ref.bag("equipment", 1)).get_global_rect().get_center())
+	await _mouse_click(Vector2(traits_ui.window().get_global_rect().position.x + 40.0, traits_ui._hint.get_global_rect().get_center().y))
+	var ground: Array[GroundItem] = _ground(player.get_parent())
+	_check(items.hand() != null and ground.is_empty(), "JOB UI: holding an item and clicking the trait window does not throw the item away")
+	await _mouse_click(Vector2(640.0, 150.0), MOUSE_BUTTON_RIGHT)
+	_check(items.hand() == null, "JOB UI: setup - the item is back in its slot")
+
+	# ---- 换语言: 特性窗口和任务手册上的按钮跟着换
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	_check(traits_ui.title_text() == "特性" and traits_ui.note_text() == "QP 是任务给的  ·  TP 是升级给的（10 级起）" and traits_ui.hint_text() == "Esc  关闭      点一行：学一级" \
+		and traits_ui.reset_button().text.begins_with("重置") and quest_ui.traits_button().text == "特性" and traits_ui.row_name_text(0) == "强力" and traits_ui.row_effect_text(5) == "升龙斩 伤害  +8%  (+16%)",
+		"JOB UI: the trait window follows a language switch - title, buttons, hint, the traits' names and effects")
+	I18n.set_locale("en")
+	await _step(2)
+	_check(traits_ui.title_text() == "TRAITS" and traits_ui.row_name_text(0) == "Might", "JOB UI: ...and back")
+	# 开着的确认框也跟着换
+	player.inventory.add_gold(20000)
+	traits_ui._ask_reset()
+	var confirm_en: bool = traits_ui.confirm_open() and traits_ui.confirm_title_text() == "Reset all traits?" and traits_ui.confirm_yes_text() == "Reset all"
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var confirm_zh: bool = traits_ui.confirm_open() and traits_ui.confirm_title_text() == "重置全部特性？" and traits_ui.confirm_yes_text() == "全部重置" and traits_ui.confirm_cancel().text == "取消"
+	I18n.set_locale("en")
+	await _step(2)
+	_check(confirm_en and confirm_zh and traits_ui.confirm_title_text() == "Reset all traits?" and traits_ui.confirm_yes_text() == "Reset all",
+		"JOB UI: a language switch rewrites a confirmation that is open - title and both buttons - and back")
+	traits_ui.cancel_confirm()
+
+	# ---- 任务手册里转职的任务: 奖励那一块多一段 "转职为 <职业名>"; 交了之后(已完成那页)不再写
+	traits_ui.toggle_window()
+	await _step(2)
+	await _mouse_click(quest_ui.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	quest_ui._selected = "path_of_the_blade"
+	quests.changed.emit()
+	await _step(2)
+	var offer: PackedStringArray = quest_ui.detail_texts()
+	_check(quest_ui.tab() == QuestUI.Tab.AVAILABLE and quest_ui.selected() == "path_of_the_blade" and offer.slice(-4) == PackedStringArray(["Rewards", "100 EXP", "1 QP", "Advance to Blade Saint"]),
+		"JOB UI: on the Available page an advancement quest's rewards name the class it turns in for  [%s]" % str(offer))
+	await _press("toggle_inventory")   # 物品栏窗口开着: 和特性窗口那一块叠着, 先关掉
+	await _step(2)
+
+	# ---- 交了转职任务: 头顶"转职为 ..."排在交任务的两句的上面; 人物窗口的职业行、技能树跟着换
+	var feet := player.global_position
+	quests.accept(QuestDB.quest("path_of_the_blade"), player.level)
+	quests.note("clear:forest_trail", 1, player)
+	await _step(2)   # 接任务 / 达成成就的提示是前一帧的事: 交任务那一帧只排它自己的几句
+	var why: String = quests.complete("path_of_the_blade", player)
+	await _step(2)
+	var q_line := _floating_node(main, "Quest completed  ·  Path of the Blade")
+	var r_line := _floating_node(main, "+100 EXP   +1 QP")
+	var adv_line := _floating_node(main, "Advanced  ·  Blade Saint")
+	_check(why == "" and player.class_id == "blade_saint" and q_line != null and r_line != null and adv_line != null and is_equal_approx(q_line.position.y - r_line.position.y, 26.0) \
+		and is_equal_approx(r_line.position.y - adv_line.position.y, 112.0) and adv_line.color == UiKit.KEY and hud._banner.text != "AWAKENED   ·   Blade Saint",
+		"JOB UI: turning in the advancement quest announces the class in gold, clear above the quest's own two lines (no banner for a plain advancement)")
+	await _press("toggle_character")   # 人物窗口开着才每帧重写它的行
+	await _step(2)
+	_check(character_ui._rows["class"]["value"] == "Blade Saint" and character_ui._title.text == "Ada" and skills_ui.tree_ids().has("saint_edge") and not skills_ui.tree_ids().has("rage_swing") \
+		and not skills_ui.tree_ids().has("god_blade") and skills_ui.tree_slot("saint_edge") != null and skills_ui.tree_slot("saint_edge").rank == 0 and skills_ui.tree_slot("rising_slash") != null \
+		and skills_ui.tree_slot("rising_slash").position == Vector2(SkillDB.skill("rising_slash").pos) * (ItemSlot.SIZE + SkillTree.GAP),
+		"JOB UI: the class row and the skill tree follow the new class - its own skill is in the tree now, the other paths' are not, the common ones keep their slots")
+	await _press("toggle_character")   # 它压着任务手册的页签: 先关掉
+	await _step(2)
+	await _mouse_click(quest_ui.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	var listed := false
+	for i in quest_ui.row_count():
+		listed = listed or quest_ui.row(i).title_text() == "The Blade Awakens"
+	_check(listed and not quests.available_list(20, "swordsman").has(QuestDB.quest("awakening_blade")),
+		"JOB UI: after the advancement the handbook's Available page offers the awakening quest - listed because of the class he is now (a swordsman could not take it)")
+	await _mouse_click(quest_ui.tab_button(2).get_global_rect().get_center())
+	await _step(2)
+	quest_ui._selected = "path_of_the_blade"
+	quests.changed.emit()
+	await _step(2)
+	var done_texts: PackedStringArray = quest_ui.detail_texts()
+	_check(quest_ui.tab() == QuestUI.Tab.DONE and done_texts.slice(-3) == PackedStringArray(["Rewards", "100 EXP", "1 QP"]) and not done_texts.has("Advance to Blade Saint"),
+		"JOB UI: on the Completed page the quest no longer offers the class it already gave  [%s]" % str(done_texts))
+
+	# ---- 说话的面板里转职的任务按人物现在的职业给: 剑圣只看得到觉醒那一个(狂战士那条路的任务不列); 接的时候带着职业
+	var square := (game.place as PlaceMap).place_at(Vector2i.ZERO)   # 导师在开局的那块街区(市场广场), 人物就在这儿
+	var instructor := _npc_of(square, "Instructor")
+	player.global_position = instructor.global_position + Vector2(60.0, 40.0)
+	await _step(2)
+	game.open_dialog(instructor)
+	await _step(2)
+	var offered: bool = quest_ui.talk_open() and quest_ui.npc() == instructor and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "The Blade Awakens" \
+		and quest_ui.talk_action(0) != null and quest_ui.talk_action(0).text == "Accept"
+	await _mouse_click(quest_ui.talk_action(0).get_global_rect().get_center())
+	await _step(2)
+	_check(offered and quests.active.has("awakening_blade") and quest_ui.talk_status_text() == "Accepted  ·  The Blade Awakens" and quest_ui.talk_row_count() == 1 \
+		and quest_ui.talk_action(0) == null and _floating(main, "Quest accepted  ·  The Blade Awakens"),
+		"JOB UI: at the instructor the blade saint is offered only the next quest of his own path, and taking it there works for the class he is now (a swordsman's default would refuse it)")
+	await _press("ui_cancel")   # 收起说话的面板
+	await _step(2)
+
+	# ---- 觉醒: 头顶一句 + 横幅; 天生具备的技能出现在树里(1 级)
+	await _press("toggle_character")
+	quests.note("kill_rank:boss", 2, player)
+	for f: Node in main.get_node("FX").get_children():
+		f.queue_free()
+	await _step(2)
+	why = quests.complete("awakening_blade", player)
+	var woke_now := _floating(main, "Awakened  ·  Blade God")   # 飘字先看(它只活 0.75 秒): 横幅是排队的, 下面等它轮到
+	# 横幅是排队的(同一帧里成就换档的横幅排在前面也说不定): 等它轮到
+	for i in 6:
+		if hud._banner.text == "AWAKENED   ·   Blade God":
+			break
+		await _step(60)
+	_check(why == "" and player.class_id == "blade_god" and woke_now != null and hud._banner.text == "AWAKENED   ·   Blade God" and book.rank("god_blade") == 1 \
+		and skills_ui.tree_slot("god_blade") != null and skills_ui.tree_slot("god_blade").rank == 1 and skills_ui.tree_slot("god_blade").look == SkillSlot.Look.LEARNED \
+		and character_ui._rows["class"]["value"] == "Blade God" and not skills_ui.tree_ids().has("blood_storm"),
+		"JOB UI: awakening is announced twice - a line over the head and a banner - and the class's granted skill is in the tree at rank 1")
+
+	# ---- 技能树里右键: 锁 / 解锁指令
+	await _press("toggle_quests")
+	await _press("toggle_character")
+	book.add_sp(200)
+	book.learn("rising_slash", player.level)
+	await _press("toggle_skills")
+	await _step(2)
+	var slot: SkillSlot = skills_ui.tree_slot("rising_slash")
+	var at := slot.get_global_rect().get_center()
+	await _mouse_move(at)
+	_check(slot.look == SkillSlot.Look.LEARNED and not slot.command_locked and not book.is_locked("rising_slash") and book.rank("rising_slash") == 1 \
+		and skills_ui._tt_hint.text == "Drag onto the skill bar to use it  ·  right-click to lock / unlock its command" \
+		and _tooltip_rows(skills_ui)["Command"] == SkillDB.command_text(SkillDB.skill("rising_slash")), "JOB UI: a learned skill with a command starts unlocked; its tooltip says how to lock it")
+	await _mouse_click(at, MOUSE_BUTTON_RIGHT)
+	await _step(2)
+	_check(book.is_locked("rising_slash") and slot.command_locked and _tooltip_rows(skills_ui)["Command"] == "Locked  ·  right-click the skill to unlock",
+		"JOB UI: right-clicking it locks the command - a small lock on the slot, a line in the tooltip")
+	await _mouse_click(at, MOUSE_BUTTON_RIGHT)
+	_check(not book.is_locked("rising_slash") and not slot.command_locked and _tooltip_rows(skills_ui)["Command"] == SkillDB.command_text(SkillDB.skill("rising_slash")),
+		"JOB UI: right-clicking again unlocks it")
+	var storm: SkillSlot = skills_ui.tree_slot("blade_storm")
+	await _mouse_click(storm.get_global_rect().get_center(), MOUSE_BUTTON_RIGHT)
+	var unlearned: bool = not book.is_locked("blade_storm") and not storm.command_locked and book.rank("blade_storm") == 0
+	book.learn("basic_mastery", player.level)
+	await _step(2)
+	var passive: SkillSlot = skills_ui.tree_slot("basic_mastery")
+	await _mouse_click(passive.get_global_rect().get_center(), MOUSE_BUTTON_RIGHT)
+	_check(unlearned and book.rank("basic_mastery") == 1 and not book.is_locked("basic_mastery") and not passive.command_locked and not passive.skill.has_command(),
+		"JOB UI: an unlearned skill or one without a command does not lock")
+	_check(not skills_ui._can_lock(storm) and not skills_ui._can_lock(passive) and skills_ui._can_lock(slot),
+		"JOB UI: the window itself only offers the lock on a learned skill with a command (the skill book refuses the others anyway)")
+	I18n.set_locale("zh_CN")
+	await _mouse_move(at)
+	await _mouse_click(at, MOUSE_BUTTON_RIGHT)
+	await _step(2)
+	_check(book.is_locked("rising_slash") and _tooltip_rows(skills_ui)["指令"] == "锁着  ·  右键点这个技能解锁", "JOB UI: the tooltip's locked line is translated")
+	_check(character_ui._rows["class"]["value"] == "剑神" and character_ui._title.text == "Ada" and player.class_title() == "剑神",
+		"JOB UI: the character window's class row is translated too (the player's own name above it is not)")
+	I18n.set_locale("en")
+	await _step(2)
+	book.toggle_lock("rising_slash")
+	await _drop(main)
+
+	# ---- 升级带的 TP: 10 级以下没有; 到 10 级在升级那一句的上面多一行; 一次升几级并成一句
+	main = await _spawn()
+	player = _player(main)
+	player.gain_exp(CharacterDB.exp_to_next(1))
+	await _step(2)
+	_check(player.level == 2 and not _floating(main, "TP +1") and _floating(main, "SP +100"), "JOB UI: levels below 10 bring no TP line")
+	for f: Node in main.get_node("FX").get_children():
+		f.queue_free()
+	await _step(2)
+	player.level = 9
+	player.gain_exp(CharacterDB.exp_to_next(9))
+	await _step(2)
+	var tp_line := _floating_node(main, "TP +1")
+	var lift := _floating_node(main, "LEVEL UP!  Lv.10")
+	_check(player.level == 10 and tp_line != null and lift != null and is_equal_approx(tp_line.position.y, lift.position.y - 26.0) and tp_line.color == UiKit.KEY \
+		and tp_line.font_size == 20 and lift.font_size == 24 \
+		and _floating(main, "Achievement  ·  Seasoned Adventurer") != null and not _floating(main, "TP +2"),
+		"JOB UI: reaching Lv.10 brings a gold TP line in the size of the other notice lines, right above the bigger level-up line")
+	for f: Node in main.get_node("FX").get_children():
+		f.queue_free()
+	await _step(2)
+	player.gain_exp(CharacterDB.exp_to_next(10) + CharacterDB.exp_to_next(11))
+	await _step(2)
+	_check(player.level == 12 and _floating(main, "TP +2") and _floating(main, "LEVEL UP!  x2  ·  Lv.12") and not _floating(main, "TP +1"),
+		"JOB UI: several levels in one go merge their TP into one line, like the SP")
+
+	# ---- 转到特殊能力条不一样的职业: HUD 的第三条换成那个职业的
+	hud = main.get_node("HUD")
+	character_ui = main.get_node("CharacterUI")
+	await _press("toggle_character")
+	var aura_id: int = hud.special_bar().get_instance_id()
+	var old_bar = hud.special_bar()
+	var bars_before: int = hud._vitals_box.get_child_count()
+	player.special = 30.0
+	var hp_growth: int = JobDB.growth("berserker", "hp", player.level)
+	var mp_growth: int = JobDB.growth("berserker", "mp", player.level)
+	var vit0: int = player.vitality
+	var spi0: int = player.spirit
+	# 技能窗口开着, 鼠标正停在一个格子上、左键还按着(拖着一半): 转职把树重建, 旧格子上的事一起作废
+	player.skills.add_sp(100)
+	player.skills.learn("rising_slash", player.level)
+	skills_ui = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(2)
+	var dragged: SkillSlot = skills_ui.tree_slot("rising_slash")
+	var hold := dragged.get_global_rect().get_center()
+	await _mouse_move(hold)
+	await _mouse_down(hold)
+	await _step(2)
+	var holding: bool = skills_ui._hovered == dragged and skills_ui._drag == dragged and skills_ui._tooltip.visible and skills_ui._ghost.visible and dragged.held
+	_game(main)._save_dirty = false
+	player.advance_to("berserker")
+	var dirty: bool = _game(main)._save_dirty
+	var emptied: bool = player.special == 0.0
+	var dropped: bool = skills_ui._hovered == null and skills_ui._drag == null and not skills_ui._tooltip.visible and not skills_ui._ghost.visible
+	await _step(4)
+	dropped = dropped and skills_ui._drag == null and not skills_ui._tooltip.visible and not skills_ui._ghost.visible and skills_ui.tree_slot("rising_slash") != dragged
+	await _mouse_up(hold)
+	_check(holding and dropped, "JOB UI: rebuilding the tree drops what was under way on the old slots - the hover, the half-done drag (the ghost goes at once) and the tooltip")
+	# 提示框里特殊能力那一行写着这个职业自己的那一条(斗气 -> 血怒)
+	await _mouse_move(skills_ui.tree_slot("aura_burst").get_global_rect().get_center())
+	await _step(2)
+	_check(_tooltip_rows(skills_ui).get("Blood Rage", "") == "50" and not _tooltip_rows(skills_ui).has("Battle Aura"),
+		"JOB UI: the tooltip's gauge line is named after the class's own gauge (Blood Rage for a berserker)")
+	await _press("toggle_skills")
+	var hp_scaled: int = CharacterDB.scaled(CharacterDB.base_stat("hp", player.level) + hp_growth + int(player.stat_bonuses.get("hp", 0)), vit0 + JobDB.growth("berserker", "vit", player.level), "hp")
+	var mp_scaled: int = CharacterDB.scaled(CharacterDB.base_stat("mp", player.level) + mp_growth + int(player.stat_bonuses.get("mp", 0)), spi0 + JobDB.growth("berserker", "spi", player.level), "mp")
+	_check(player.class_id == "berserker" and aura_id != 0 and hud.special_bar() != null and hud.special_bar().get_instance_id() != aura_id and hud.special_bar().caption == "Blood Rage" \
+		and character_ui._rows["class"]["value"] == "Berserker" and _floating(main, "Advanced  ·  Berserker"), "JOB UI: advancing into a class with another gauge swaps the HUD's third bar for that class's")
+	_check(bars_before == 3 and hud._vitals_box.get_child_count() == 3 and not is_instance_valid(old_bar) and emptied and player.max_special == 100.0
+		and player._special_gain == JobDB.special("berserker").gain and player._special_decay_after == 6.0 and player._special_decay_per_second == 8.0,
+		"JOB UI: the old third bar is gone (still three bars in the panel), the gauge starts empty and now fills and drains by the berserker's rules (gains when hurt, 2 a second, drains 8 a second after 6 s)")
+	_check(hp_growth > 0 and mp_growth > 0 and player.max_hp == hp_scaled and player.max_mp == mp_scaled and player.spirit == spi0 + JobDB.growth("berserker", "spi", player.level) and dirty,
+		"JOB UI: the class's growth counts on the character (Berserker: +8 HP MAX and +5 MP MAX a level, by his level - %d and %d in all) and advancing marks the save dirty  [%d/%d vs %d/%d]"
+		% [hp_growth, mp_growth, player.max_hp, player.max_mp, hp_scaled, mp_scaled])
+	await _drop(main)
 
 # ---------------------------------------------------------------- 设置: 开关和按键
 ## project.godot 的 [input] 里自己的动作 -> 绑的键(物理键码), 直接读 ProjectSettings、不经过 InputMap(改过键之后 InputMap 里已经不是 project.godot 的那一套了)。引擎内置的 ui_* 不算
@@ -18022,11 +18857,707 @@ func _test_system_menu() -> void:
 	# 选人界面的提示也读改过的键
 	Settings.bind("move_up", 0, KEY_T)
 	var title := await _spawn_title()
-	var title_caps: bool = title.hint_text() == "T / S  select      Enter  confirm      Escape  quit      F2  language"
+	var title_caps: bool = title.hint_text() == "A / D  slot      T / S  select      Enter  confirm      Escape  quit      F2  language"
 	title.queue_free()
 	await get_tree().process_frame
 	Settings.reset_keys()
 	_check(title_caps, "KEYS: the character select's hint line reads the rebound keys as well")
+# ---------------------------------------------------------------- 职业: 配置
+## 把一份改过的职业表喂给 JobDB 重读一遍(不走 ensure_loaded: 不读文件)。之后要 JobDB._reset() + ensure_loaded() 换回真表
+func _use_classes(data: Dictionary) -> void:
+	JobDB._reset()
+	JobDB._loaded = true
+	JobDB._parse(data)
+
+## 把一份改过的特性表喂给 TraitDB 重读一遍(同 _use_classes; 特性表读的时候要对着技能表查, 所以先把技能表读进来)
+func _use_traits(data: Dictionary) -> void:
+	SkillDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB._loaded = true
+	TraitDB._parse(data)
+
+## 把一份改过的技能表喂给 SkillDB 重读一遍(同 _use_classes)
+func _use_skills(data: Dictionary) -> void:
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB._loaded = true
+	SkillDB._parse(data)
+
+## 写坏的职业表(_test_jobs_config 用): 每一处都有一处错
+func _bad_class_table() -> Dictionary:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	d["slots"] = 0
+	d["name"] = {"max": 0, "default": "", "extra": 1}
+	d["extra"] = 1
+	d["classes"] = [
+		{"name": "No Id"},
+		{"id": "base", "extra": 1, "desc": 5, "level": 0, "awaken": "yes", "stats": {"str": -1, "zzz": 1, "int": "x"}, "special": "nope"},
+		{"id": "base", "name": "Twice"},
+		{"id": "orphan", "name": "Orphan", "from": "nobody"},
+		{"id": "a", "name": "A", "from": "b"},
+		{"id": "b", "name": "B", "from": "a"},
+		{"id": "c", "name": "C", "from": "a"},
+		"junk",
+	]
+	return d
+
+## 一串职业 def 的 id(_test_jobs_config 用; _ids_of 是房间刷怪那个)
+func _class_ids(list: Array[JobDef]) -> PackedStringArray:
+	var out := PackedStringArray()
+	for c in list:
+		out.append(c.id)
+	return out
+
+## 技能表里 class_id 的人物看得到 / 看不到这几个技能(want 是 [id, 该不该看得到, ...] 成对)
+func _shown(class_id: String, want: Array) -> bool:
+	var ok := true
+	for i in range(0, want.size(), 2):
+		var found := false
+		for def in SkillDB.skills_for(class_id):
+			found = found or def.id == str(want[i])
+		ok = ok and found == bool(want[i + 1])
+	return ok
+
+## 职业表 classes.json 读得对不对、写坏了报不报: 基础职业 / 下一档 / 觉醒、属性的成长、特殊能力条沿链继承、能不能转;
+## 人物表里不再写特殊能力条; 技能表的 class / granted、任务表的 advance 对着职业表查
+func _test_jobs_config() -> void:
+	JobDB.ensure_loaded()
+	CharacterDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	var ids := _class_ids(JobDB.classes())
+	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye"])
+		and JobDB.slots() == 4 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and JobDB.has("swordsman") and not JobDB.has("nope") and JobDB.def("nope") == null,
+		"JOBS CONFIG: the class table loads without errors - seven test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
+	var base := JobDB.def("swordsman")
+	var saint := JobDB.def("blade_saint")
+	var god := JobDB.def("blade_god")
+	var berserk := JobDB.def("berserker")
+	_check(base != null and saint != null and god != null and berserk != null and base.display_name == "Swordsman" and base.is_base() and base.level == 1 and not base.awaken and base.from == ""
+		and base.level_text() == "" and saint.from == "swordsman" and saint.level == 5 and not saint.awaken and saint.level_text() == "Lv.5" and saint.growth == {"str": 2.0, "vit": 1.0} and saint.special == null
+		and god.from == "blade_saint" and god.level == 10 and god.awaken and berserk.growth == {"str": 3.0, "vit": 2.0, "hp": 8.0, "mp": 5.0, "spi": 1.0},
+		"JOBS CONFIG: a class's fields - the base class (no from, Lv.1), an advanced one (from / level / stat growth per level), an awakened one (awaken)")
+	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer"]) and JobDB.default_class() == "swordsman"
+		and _class_ids(JobDB.line("blade_god")) == PackedStringArray(["swordsman", "blade_saint", "blade_god"]) and _class_ids(JobDB.next("swordsman")) == PackedStringArray(["blade_saint", "berserker"])
+		and JobDB.next("blade_god").is_empty() and JobDB.line("nope").is_empty() and JobDB.stage("swordsman") == 1 and JobDB.stage("blade_saint") == 2 and JobDB.stage("blood_lord") == 3 and JobDB.stage("nope") == 0,
+		"JOBS CONFIG: the base classes (the ones offered at character creation), the default one, the line of classes behind one, what comes next, the stage a class is at")
+	_check(JobDB.owns("blade_god", "swordsman") and JobDB.owns("blade_god", "blade_saint") and JobDB.owns("blade_god", "blade_god") and not JobDB.owns("blade_god", "berserker") and not JobDB.owns("blade_god", "blood_lord")
+		and JobDB.owns("archer", "") and JobDB.owns("nope", "") and not JobDB.owns("nope", "swordsman") and not JobDB.owns("archer", "blade_saint"),
+		"JOBS CONFIG: owns - a class has every class on its own line and none from another path; an empty owner (something common) belongs to everyone")
+	_check(JobDB.growth("swordsman", "str", 10) == 0 and JobDB.growth("blade_saint", "str", 1) == 0 and JobDB.growth("blade_saint", "str", 10) == 18 and JobDB.growth("blade_god", "str", 10) == 18
+		and JobDB.growth("blade_god", "vit", 11) == 10 and JobDB.growth("blood_lord", "hp", 6) == 40 and JobDB.growth("blood_lord", "str", 11) == 30 and JobDB.growth("blade_saint", "atk", 30) == 0
+		and JobDB.growth("hawk_eye", "int", 6) == 15 and JobDB.growth("archer", "int", 6) == 10,
+		"JOBS CONFIG: stat growth is per level x (level - 1), by the character's level; the nearest class on the line that names a stat wins (Hawk Eye replaces Archer's Intelligence growth), unnamed stats grow by 0")
+	_check(JobDB.special("swordsman").name == "Battle Aura" and JobDB.special("blade_god").name == "Battle Aura" and JobDB.special("berserker").name == "Blood Rage" and JobDB.special("blood_lord").name == "Blood Rage"
+		and JobDB.special("blood_lord").max == 100.0 and JobDB.special("blood_lord").gain["hurt"] == 10.0 and JobDB.special("archer").name == "Steady Aim" and JobDB.special("hawk_eye").max == 60.0,
+		"JOBS CONFIG: the special ability gauge belongs to a class and is inherited down the line - both blade classes share Battle Aura, both berserker classes Blood Rage, both archers Steady Aim")
+	_check(JobDB.clean_name("  Ada  ") == "Ada" and JobDB.clean_name("ABCDEFGHIJKLMNOP") == "ABCDEFGHIJKL" and JobDB.clean_name("   ") == "",
+		"JOBS CONFIG: a name is trimmed and cut to the table's maximum (12)")
+	_check(JobDB.can_advance("swordsman", 5, "blade_saint") == "" and JobDB.can_advance("swordsman", 5, "berserker") == "" and JobDB.can_advance("swordsman", 4, "blade_saint") == "Requires Lv.5"
+		and JobDB.can_advance("blade_saint", 10, "blade_god") == "" and JobDB.can_advance("blade_saint", 10, "berserker") == "Not the next step of your class" and JobDB.can_advance("blade_god", 30, "blade_saint") == "Already Blade Saint"
+		and JobDB.can_advance("swordsman", 30, "blade_god") == "Not the next step of your class" and JobDB.can_advance("swordsman", 30, "nope") == "No such class" and JobDB.can_advance("swordsman", 30, "swordsman") == "Already Swordsman",
+		"JOBS CONFIG: can_advance - only the next step of the current class and only from that class's level; anything else says why (already it / not your next step / no such class)")
+
+	# --- 写坏了: 每一处都报出来; 整份不合格的 / from 接不上的不要
+	_use_classes(_bad_class_table())
+	var e := JobDB.errors
+	var gap := _missing(e, [
+		"slots 要是一个 >= 1 的整数", "name 里有不认识的字段 'extra'", "name.max 要是一个 >= 1 的整数", "name.default 要是一段不为空的文字",
+		"配置文件里有不认识的字段 'extra'", "classes[0] 的 id 要是一段不为空的文字", "classes[1] 里有不认识的字段 'extra'",
+		"classes[1] 'base' 的 name 要是一段不为空的文字", "的 desc 要是一段文字", "的 level 要是一个 >= 1 的整数", "的 awaken 只能是 true / false",
+		"的 stats 里有不认识的键 'zzz'", "的 stats.str 要是一个 >= 0 的数", "的 stats.int 要是一个 >= 0 的数", "classes[1] 'base' 的 special 不是一个对象",
+		"classes[2] 的 id 'base' 和前面的一档重了", "classes[7] 不是一个对象", "职业 'orphan' 的 from 'nobody' 不在表里", "职业 'a' 的 from 转了一圈又回到自己这一串上",
+		"职业 'b' 的 from 'a' 不在表里", "职业 'c' 的 from 'a' 不在表里",
+	])
+	_check(e.size() == 21 and gap == "", "JOBS VALIDATION: every problem of the class table is reported (expected 21, %d reported)  %s" % [e.size(), gap])
+	var kept := JobDB.def("base")
+	_check(kept != null and JobDB.classes().size() == 1 and kept.growth.is_empty() and kept.special == null and kept.level == 1 and not kept.awaken and not JobDB.has("a") and not JobDB.has("orphan")
+		and JobDB.default_class() == "base",
+		"JOBS VALIDATION: what is unusable is dropped (a class whose from leads nowhere / in a circle, a duplicate id, junk); broken numbers fall back (Lv.1, not awakened, no growth, no gauge)")
+	_use_classes({"classes": []})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "classes 里一档职业都没有"), "JOBS VALIDATION: a table without a single class is reported")
+	_use_classes({"classes": [{"id": "x", "name": "X", "from": "x"}, "junk"]})
+	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "转了一圈") and _reports(JobDB.errors, "classes[1] 不是一个对象") and _reports(JobDB.errors, "职业表里没有基础职业")
+		and JobDB.classes().is_empty() and JobDB.default_class() == "",
+		"JOBS VALIDATION: a class that is its own predecessor is dropped; with no base class left the table says so (nothing can be created)")
+	_use_classes({"classes": "x", "name": "x", "slots": "x"})
+	_check(JobDB.errors.size() == 4 and _reports(JobDB.errors, "classes 要是一个数组") and _reports(JobDB.errors, "name 要是一个对象") and _reports(JobDB.errors, "slots 要是一个 >= 1 的整数"),
+		"JOBS VALIDATION: a classes that is not a list, a name that is not an object and a slots that is not a number are each reported  [%d %s]" % [JobDB.errors.size(), str(JobDB.errors)])
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 7, "JOBS VALIDATION: the real table loads again afterwards")
+	# --- 不写的都是默认值(角色栏 1 个、名字最长 12 个字、默认名 PLAYER); desc / from 不是文字的报出来
+	_use_classes({"classes": [{"id": "x", "name": "X", "desc": 5, "from": 7, "stats": "str"}]})
+	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "classes[0] 'x' 的 desc 要是一段文字") and _reports(JobDB.errors, "classes[0] 'x' 的 from 要是一段文字(上一档的 id): '7', 当基础职业")
+		and _reports(JobDB.errors, "classes[0] 'x' 的 stats 要是一个对象 {键: 每级的量}: 'str', 当没有")
+		and JobDB.slots() == 1 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and _class_ids(JobDB.classes()) == PackedStringArray(["x"]) and JobDB.default_class() == "x"
+		and JobDB.def("x") != null and JobDB.def("x").growth.is_empty(),
+		"JOBS VALIDATION: a desc / from that is not text and stats that is not an object are reported (the class stays, as a base class without growth); slots, the name's maximum and the default name are 1 / 12 / PLAYER when the table does not say  [%s]" % str(JobDB.errors))
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 7, "JOBS VALIDATION: the real table loads again afterwards")
+
+	# --- 人物表里不再写特殊能力条(它是职业的东西); level_up.tp 写坏了报出来、当不给
+	var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	cd["special"] = {"name": "Old", "max": 100}
+	CharacterDB._reset()
+	CharacterDB._loaded = true
+	CharacterDB._parse(cd)
+	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "special(特殊能力条)不写在人物表里了") and CharacterDB.tp_total(30) == 21,
+		"JOBS VALIDATION: a special ability written in the character table is reported - it belongs to the class table now  [%s]" % str(CharacterDB.errors))
+	cd.erase("special")
+	cd["level_up"]["tp"] = {"from_level": 0, "per_level": -1, "soon": 1}
+	CharacterDB._reset()
+	CharacterDB._loaded = true
+	CharacterDB._parse(cd)
+	_check(CharacterDB.errors.size() == 3 and _reports(CharacterDB.errors, "level_up.tp 里有不认识的字段 'soon'") and _reports(CharacterDB.errors, "level_up.tp.from_level 要是一个 >= 1 的整数")
+		and _reports(CharacterDB.errors, "level_up.tp.per_level 要是一个 >= 0 的整数") and CharacterDB.tp_total(30) == 0 and CharacterDB.tp_from_level() == 1,
+		"JOBS VALIDATION: a broken TP rule is reported and counts as no TP (from Lv.1, 0 a level)  [%s]" % str(CharacterDB.errors))
+	cd["level_up"]["tp"] = "x"
+	CharacterDB._reset()
+	CharacterDB._loaded = true
+	CharacterDB._parse(cd)
+	_check(CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "level_up.tp 要是一个对象") and CharacterDB.tp_total(30) == 0, "JOBS VALIDATION: a TP rule that is not an object is reported")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+
+	# --- 技能表的 class / granted: 写错了报出来; 两条路线上各一个技能可以画在同一个格子, 同一条路线上的不行
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var kept_skills: Array = []
+	for s: Dictionary in sd["skills"]:
+		if not ["saint_edge", "rage_swing", "god_blade", "blood_storm", "flame_slash", "frost_sting", "phantom_double"].has(str(s["id"])):
+			kept_skills.append(s)
+	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
+	var icon := "res://icon.svg"
+	kept_skills.append({"id": "v_bad_class", "name": "V Bad Class", "type": "attack", "icon": icon, "req_level": 5, "pos": [1, 4], "class": "nope", "hits": [hit]})
+	kept_skills.append({"id": "v_no_class", "name": "V No Class", "type": "attack", "icon": icon, "req_level": 5, "pos": [2, 4], "granted": true, "hits": [hit]})
+	kept_skills.append({"id": "v_yes_flag", "name": "V Yes Flag", "type": "attack", "icon": icon, "pos": [0, 4], "class": "berserker", "granted": "yes", "hits": [hit]})
+	kept_skills.append({"id": "v_clash", "name": "V Clash", "type": "attack", "icon": icon, "req_level": 5, "pos": [2, 0], "hits": [hit]})
+	kept_skills.append({"id": "v_line_a", "name": "V Line A", "type": "attack", "icon": icon, "pos": [3, 4], "class": "berserker", "hits": [hit]})
+	kept_skills.append({"id": "v_line_b", "name": "V Line B", "type": "attack", "icon": icon, "pos": [3, 4], "class": "blood_lord", "hits": [hit]})
+	sd["skills"] = kept_skills
+	_use_skills(sd)
+	var se := SkillDB.errors
+	var skill_gap := _missing(se, [
+		"技能 'v_bad_class': class 要是职业表里的 id: 'nope', 当通用技能", "技能 'v_no_class': 天生具备的技能要写 class", "技能 'v_yes_flag': granted 只能是 true / false",
+		"技能 'v_clash': pos (2, 0) 和技能 'rising_slash' 挤在同一个格子里(同一个人物看得到它们两个)", "技能 'v_line_b': pos (3, 4) 和技能 'v_line_a' 挤在同一个格子里",
+	])
+	_check(se.size() == 5 and skill_gap == "", "SKILLS BY CLASS VALIDATION: an unknown class, granted without a class, granted that is not a flag, a cell shared with a common skill and a cell shared by two classes on one line are each reported  [%d %s] %s"
+		% [se.size(), skill_gap, str(se)])
+	_check(SkillDB.skill("v_bad_class").owner_class == "" and not SkillDB.skill("v_no_class").granted and not SkillDB.skill("v_yes_flag").granted and SkillDB.skill("v_yes_flag").owner_class == "berserker"
+		and SkillDB.granted_skills("berserker").is_empty(),
+		"SKILLS BY CLASS VALIDATION: broken values fall back (common, not granted); a class skill without granted grants nothing")
+	# 一开始什么都学不了: 没有 1 级、没有前置的通用技能
+	for s: Dictionary in kept_skills:
+		if ["basic_mastery", "swift_step", "rising_slash", "war_cry", "iron_body"].has(str(s["id"])):
+			s["class"] = "berserker"
+	_use_skills(sd)
+	_check(SkillDB.errors.size() == 6 and _reports(SkillDB.errors, "至少要有一个通用的(不写 class)、req_level 1、没有前置的技能"),
+		"SKILLS BY CLASS VALIDATION: the tree needs a common skill a brand-new character can learn (reported next to the five above)  %s" % str(SkillDB.errors))
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# --- 真表: 谁看得到哪些技能、天生具备的是哪几个
+	_check(SkillDB.errors.is_empty() and SkillDB.skills_for("swordsman").size() == 23 and SkillDB.skills_for("blade_saint").size() == 24 and SkillDB.skills_for("blade_god").size() == 25
+		and SkillDB.skills_for("berserker").size() == 24 and SkillDB.skills_for("blood_lord").size() == 25 and SkillDB.skills_for("archer").size() == 23
+		and _shown("swordsman", ["rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false]) and _shown("blade_saint", ["saint_edge", true, "rage_swing", false, "god_blade", false])
+		and _shown("blade_god", ["saint_edge", true, "god_blade", true, "rage_swing", false]) and _shown("blood_lord", ["rage_swing", true, "blood_storm", true, "saint_edge", false]) and _shown("archer", ["saint_edge", false]),
+		"SKILLS BY CLASS: a character sees the common skills plus those of the classes on his own line - never a skill of the other path")
+	_check(PackedStringArray(SkillDB.granted_skills("blade_god")) == PackedStringArray(["god_blade"]) and PackedStringArray(SkillDB.granted_skills("blood_lord")) == PackedStringArray(["blood_storm"])
+		and SkillDB.granted_skills("blade_saint").is_empty()
+		and SkillDB.granted_skills("swordsman").is_empty() and SkillDB.skill("saint_edge").open_to("blade_saint") and not SkillDB.skill("saint_edge").open_to("berserker") and SkillDB.skill("rising_slash").open_to("archer"),
+		"SKILLS BY CLASS: granted skills belong to the awakened classes; open_to follows the line")
+
+	# --- 任务表的 advance: 写错了当没有; 转职的任务不能是主线、等级不能比那一档职业低
+	var qd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(QuestDB.PATH))
+	for q: Dictionary in qd["quests"]:
+		match str(q["id"]):
+			"path_of_the_blade":
+				q["advance"] = "nope"
+			"path_of_fury":
+				q["advance"] = 5
+			"awakening_blade":
+				q["kind"] = "main"
+			"awakening_blood":
+				q["level"] = 3
+	QuestDB.quiet = true
+	QuestDB._reset()
+	QuestDB._loaded = true
+	QuestDB._parse(qd)
+	var qe := QuestDB.errors
+	_check(qe.size() == 4 and _missing(qe, [
+			"任务 'path_of_the_blade' 的 advance 要是职业表里的 id(交了这个任务转成哪一档): 'nope', 当没有", "任务 'path_of_fury' 的 advance 要是一段文字(职业的 id): '5', 当没有",
+			"任务 'awakening_blade' 是转职 / 觉醒的任务(advance), 不能是主线(完成过去的任务会替人转职): 先按支线算", "任务 'awakening_blood' 转成 'blood_lord'(要 Lv.10), 可任务的 level 是 3: 先按 Lv.10 算"]) == ""
+		and QuestDB.quest("path_of_the_blade").advance == "" and QuestDB.quest("path_of_fury").advance == "" and QuestDB.quest("awakening_blade").kind == QuestDef.Kind.SIDE
+		and QuestDB.quest("awakening_blade").advance == "blade_god" and QuestDB.quest("awakening_blood").level == 10 and QuestDB.quest("awakening_blood").advance == "blood_lord",
+		"ADVANCE VALIDATION: an advancement quest with an unknown / non-text class loses it, one written as a main quest becomes a side quest, one below its class's level is raised to it  [%d] %s" % [qe.size(), str(qe)])
+	QuestDB._reset()
+	QuestDB.quiet = false
+	QuestDB.ensure_loaded()
+	_check(QuestDB.errors.is_empty() and QuestDB.quest("path_of_the_blade").advance == "blade_saint" and QuestDB.quest("slime_hunt").advance == "" and QuestDB.quest("tower_pass").advance == "",
+		"ADVANCE VALIDATION: the real table loads again afterwards")
+
+# ---------------------------------------------------------------- 职业: 规则
+## 新人物的名字 / 职业、选基础职业; 转职 / 觉醒(Player.advance_to): 等级 / 下一档 / 已经转过了的拦住, 成了换职业、属性按新职业的成长重来、
+## 特殊能力条换一条并清零、天生具备的技能学到 1 级; 技能表里写了 class 的技能只有那条路线上的人学得了
+func _test_jobs_rules() -> void:
+	var main := await _spawn()
+	var player := _player(main)
+	var book := player.skills
+	_check(player.player_name == "PLAYER" and player.class_id == "swordsman" and book.class_id == "swordsman" and player.class_def() == JobDB.def("swordsman") and player.class_title() == "Swordsman"
+		and player.has_special() and player.max_special == 100.0 and player.special_gauge().name == "Battle Aura",
+		"JOBS: a character that was given no name or class starts with the default name and the first base class, with that class's gauge")
+	var str6: int = CharacterDB.base_stat("str", 6)
+	var int6: int = CharacterDB.base_stat("int", 6)
+	player.level = 6
+	_check(player.strength == str6 and player.intelligence == int6, "JOBS: the swordsman's growth is not configured - his stats are the character table's")
+	_check(not player.set_base_class("blade_saint") and not player.set_base_class("nope") and not player.set_base_class("hawk_eye") and player.class_id == "swordsman",
+		"JOBS: only a base class can be chosen as the base class")
+	player.gain_special(50.0)
+	_check(player.set_base_class("archer") and player.class_id == "archer" and book.class_id == "archer" and player.special == 0.0 and player.max_special == 60.0 and player.special_gauge().name == "Steady Aim"
+		and player.strength == str6 and player.intelligence == int6 + 10,
+		"JOBS: choosing another base class swaps the gauge (emptied) and the growth - the archer gains 2 Intelligence a level (10 at Lv.6)")
+	_check(player.set_base_class("swordsman") and player.class_id == "swordsman" and player.strength == str6 and player.intelligence == int6 and player.max_special == 100.0, "JOBS: ...and choosing the first one again swaps back")
+
+	# --- 转职 / 觉醒: 转不了的返回原因、什么都不改
+	player.level = 4
+	var heard: Array = []
+	player.class_changed.connect(func(id: String, woke: bool) -> void: heard.append([id, woke]))
+	_check(player.advance_to("blade_saint") == "Requires Lv.5" and player.advance_to("blade_god") == "Not the next step of your class" and player.advance_to("nope") == "No such class"
+		and player.advance_to("swordsman") == "Already Swordsman" and player.advance_to("archer") == "Not the next step of your class" and heard.is_empty() and player.class_id == "swordsman" and book.class_id == "swordsman",
+		"ADVANCE: too low a level, not the next step, no such class, already there - nothing changes and the reason says which")
+	_check(book.why_not_learn("saint_edge", 4) == "Requires Blade Saint" and book.why_not_learn("rage_swing", 30) == "Requires Berserker" and book.why_not_learn("god_blade", 30) == "Requires Blade God"
+		and not book.learn("saint_edge", 30) and book.rank("saint_edge") == 0,
+		"ADVANCE: a class skill cannot be learned by a character whose line does not hold that class - whatever his level")
+
+	# --- 转职成了
+	player.level = 5
+	player.gain_special(40.0)
+	var str5: int = player.strength
+	var vit5: int = player.vitality
+	var hp5: int = player.max_hp
+	var sp5: int = book.sp_left()
+	_check(player.advance_to("blade_saint") == "" and player.class_id == "blade_saint" and book.class_id == "blade_saint" and heard == [["blade_saint", false]] and player.class_title() == "Blade Saint"
+		and player.special == 0.0 and player.strength == str5 + 8 and player.vitality == vit5 + 4 and player.max_hp > hp5 and player.special_gauge().name == "Battle Aura" and book.sp_left() == sp5,
+		"ADVANCE: turning into the blade saint at Lv.5 changes the class everywhere, empties the gauge, adds the growth for every level lived so far (+8 Strength, +4 Vitality), costs no SP")
+	_check(book.why_not_learn("saint_edge", 5) == "" and book.learn("saint_edge", 5) and book.rank("saint_edge") == 1 and book.sp_left() == sp5 - 20 and not player.set_base_class("archer") and player.class_id == "blade_saint",
+		"ADVANCE: the class skill can be learned now (20 SP); a character that has advanced can no longer choose a base class")
+
+	# --- 觉醒: 天生具备的技能
+	player.level = 10
+	_check(player.advance_to("blade_god") == "" and player.class_id == "blade_god" and heard[heard.size() - 1] == ["blade_god", true] and book.rank("god_blade") == 1 and book.sp_left() == sp5 - 20
+		and player.strength == CharacterDB.base_stat("str", 10) + 18,
+		"ADVANCE: awakening grants God Blade at Lv.1 for free (its level 20 and its SP cost do not matter), the growth keeps following the level (+18 Strength at Lv.10)  [%s %s rank %d sp %d/%d str %d/%d]" % [str(heard), player.class_id, book.rank("god_blade"), book.sp_left(), sp5 - 20, player.strength, CharacterDB.base_stat("str", 10) + 18])
+	_check(book.why_not_learn("god_blade", 10) == "Requires Lv.20" and book.why_not_forget("god_blade") == "Granted on advancement" and not book.forget("god_blade") and book.rank("god_blade") == 1,
+		"ADVANCE: the granted rank cannot be refunded")
+	book.add_sp(100)
+	_check(not book.learn("god_blade", 19) and player.level == 10 and book.why_not_learn("god_blade", 19) == "Requires Lv.20", "ADVANCE: rank 2 of the granted skill waits for its level (20)")
+	player.level = 20
+	_check(book.learn("god_blade", 20) and book.rank("god_blade") == 2 and book.forget("god_blade") and book.rank("god_blade") == 1 and not book.forget("god_blade"),
+		"ADVANCE: from rank 2 on a granted skill is learned and refunded like any other (level and SP checked); rank 1 stays  [%s %d %d]" % [book.why_not_learn("god_blade", 19), book.rank("god_blade"), player.level])
+	_check(not book.grant("god_blade") and book.rank("god_blade") == 1 and not book.grant("nope") and SkillBook.sp_spent(null, 3) == 0
+		and SkillDB.tree_size([SkillDB.skill("rising_slash"), SkillDB.skill("god_blade")]) == Vector2i(4, 5),
+		"ADVANCE: granting a skill that is already known (or not in the table) does nothing; a skill the table no longer has costs no SP; the tree's size counts only the skills it is given")
+	var tree := SkillTree.new()
+	tree.build([SkillDB.skill("rising_slash"), SkillDB.skill("god_blade")])
+	tree.build([SkillDB.skill("triple_slash")])
+	var one := SkillDB.tree_size([SkillDB.skill("triple_slash")])
+	_check(tree.all_slots().size() == 1 and tree.slot("rising_slash") == null and tree.slot("god_blade") == null and tree.slot("triple_slash") != null \
+		and tree.custom_minimum_size == Vector2(one) * ItemSlot.SIZE + Vector2(one - Vector2i.ONE) * SkillTree.GAP and one != SkillDB.tree_size(),
+		"ADVANCE: building the tree again replaces its slots and sizes it by the skills it was given this time, not by the whole table")
+	tree.free()
+	book.ranks.erase("god_blade")
+	var bought: bool = not book.learn("god_blade", 30) and book.why_not_learn("god_blade", 30) == "Granted on advancement" and book.grant("god_blade") and book.rank("god_blade") == 1
+	_check(bought, "ADVANCE: rank 1 of a granted skill cannot be bought with SP - only the class gives it")
+	# --- 读档把职业 / 技能书的职业 / 特殊能力条 / 天生具备的技能 / 特性都套回来(先摆成别的职业、没学特性的样子)
+	player.gain_qp(2)
+	player.learn_trait("might")
+	SaveDB.errors = PackedStringArray()
+	var saved: Dictionary = SaveDB.sanitize(_game(main).progress())
+	player.class_id = "archer"
+	book.class_id = "archer"
+	player.traits.levels.clear()
+	player.traits.qp_total = 0
+	player._sync_gauge()
+	player.apply_save(saved["player"])
+	_check(SaveDB.errors.is_empty() and player.class_id == "blade_god" and book.class_id == "blade_god" and player.special_gauge().name == "Battle Aura" and player.max_special == 100.0 \
+		and book.rank("god_blade") == 1 and player.traits.rank("might") == 1 and player.qp_left() == 1,
+		"ADVANCE: loading the saved piece brings the class back - the skill book's class, the gauge (it was the archer's a moment ago), the granted skill and the traits with it")
+	book.locked["god_blade"] = true   # 天生具备的技能没有指令、锁不上: 直接写一本账, 考重置的时候它的锁留着
+	book.toggle_lock("rising_slash")
+	book.reset_all()
+	_check(book.rank("god_blade") == 1 and book.rank("saint_edge") == 0 and player.class_id == "blade_god" and book.sp_left() == SkillDB.start_sp() + 100
+		and book.why_not_forget("god_blade") == "Granted on advancement" and book.is_locked("god_blade") and not book.is_locked("rising_slash"),
+		"ADVANCE: resetting the skills refunds every SP (none was ever charged for the granted rank) but leaves that rank - it is the class's own - and the lock of a granted skill; other locks go  [sp %d rank %d]" % [book.sp_left(), book.rank("god_blade")])
+	await _drop(main)
+
+	# --- 靠任务转职 / 觉醒(和 DNF 一样只走任务): 接不了另一条路的, 交成了才转; 转过去之后另一条路接着的任务自动放弃
+	main = await _spawn()
+	player = _player(main)
+	heard = []
+	player.class_changed.connect(func(id: String, woke: bool) -> void: heard.append([id, woke]))
+	var quests := player.quests
+	book = player.skills
+	var blade := QuestDB.quest("path_of_the_blade")
+	var fury := QuestDB.quest("path_of_fury")
+	var wake := QuestDB.quest("awakening_blade")
+	_check(blade != null and fury != null and wake != null and blade.advance == "blade_saint" and fury.advance == "berserker" and wake.advance == "blade_god" and blade.kind == QuestDef.Kind.SIDE
+		and blade.level == 5 and wake.level == 10 and QuestDB.quest("slime_hunt").advance == "",
+		"ADVANCE QUESTS: the test advancement quests turn in for a class, are side quests at the class's level")
+	_check(QuestDB.reward_lines(blade.rewards, false, blade.advance) == PackedStringArray(["100 EXP", "1 QP", "Advance to Blade Saint"])
+		and QuestDB.reward_lines(blade.rewards, true, blade.advance) == PackedStringArray(["+100 EXP", "+1 QP"]),
+		"ADVANCE QUESTS: the quest's reward lines name the class it turns in for; the lines floated over the head when it is completed do not  [%s | %s]" % [str(QuestDB.reward_lines(blade.rewards, false, blade.advance)), str(QuestDB.reward_lines(blade.rewards, true, blade.advance))])
+	_check(quests.can_accept(blade, 4) == "Requires Lv.5" and quests.can_accept(blade, 5) == "" and quests.can_accept(fury, 5) == "" and quests.can_accept(wake, 10) == "Complete Path of the Blade first"
+		and quests.can_accept(blade, 30, "archer") == "Not the next step of your class" and quests.can_accept(blade, 30, "blade_saint") == "Already Blade Saint"
+		and quests.can_accept(blade, 30, "blade_god") == "Already Blade Saint" and quests.can_accept(QuestDB.quest("slime_hunt"), 1, "archer") == "",
+		"ADVANCE QUESTS: an advancement quest can only be taken by a character whose class can turn into it (never one already on his line); ordinary quests do not care about the class  [%s | %s | %s | %s | %s | %s | %s | %s]" % [quests.can_accept(blade, 4), quests.can_accept(blade, 5), quests.can_accept(fury, 5), quests.can_accept(wake, 10), quests.can_accept(blade, 30, "archer"), quests.can_accept(blade, 30, "blade_saint"), quests.can_accept(blade, 30, "blade_god"), quests.can_accept(QuestDB.quest("slime_hunt"), 1, "archer")])
+	player.level = 5
+	_check(quests.accept(blade, 5) and quests.accept(fury, 5) and quests.available_at("instructor", 5, "swordsman").is_empty() and quests.npc_mark("instructor", player) == QuestLog.Mark.PROGRESS,
+		"ADVANCE QUESTS: at Lv.5 both paths can be taken; then there is nothing left to take at the instructor")
+	_check(quests.complete("path_of_the_blade", player) == "Objectives not met" and heard.is_empty(), "ADVANCE QUESTS: the objectives have to be met first")
+	quests.note("clear:forest_trail", 1, player)
+	_check(quests.is_ready(blade, player) and not quests.is_ready(fury, player) and quests.npc_mark("instructor", player) == QuestLog.Mark.READY, "ADVANCE QUESTS: clearing the trail readies the blade path")
+	player.level = 4
+	_check(quests.complete("path_of_the_blade", player) == "Requires Lv.5" and player.class_id == "swordsman" and quests.is_done("path_of_the_blade") == false and quests.active.has("path_of_the_blade") and quests.active.has("path_of_fury"),
+		"ADVANCE QUESTS: a level too low for the class at turn-in time blocks the quest - nothing changes")
+	player.level = 5
+	_check(quests.complete("path_of_the_blade", player) == "" and player.class_id == "blade_saint" and heard == [["blade_saint", false]] and quests.is_done("path_of_the_blade")
+		and not quests.active.has("path_of_fury") and quests.active.has("path_of_the_blade") == false and player.qp_left() == 1 and quests.npc_mark("instructor", player) == QuestLog.Mark.NONE
+		and quests.can_accept(fury, 30, player.class_id) == "Not the next step of your class",
+		"ADVANCE QUESTS: turning it in advances the character, pays its QP, and abandons the other path's quest that was still active; the instructor has nothing more for him")
+	player.level = 10
+	var at_instructor: Array[QuestDef] = quests.available_at("instructor", 10, player.class_id)
+	_check(at_instructor.size() == 1 and at_instructor[0] == wake and quests.available_list(10, player.class_id).has(wake) and not quests.available_list(10, "swordsman").has(wake)
+		and not quests.available_list(10, "berserker").has(wake) and quests.npc_mark("instructor", player) == QuestLog.Mark.AVAILABLE and not quests.accept(fury, 10, player.class_id),
+		"ADVANCE QUESTS: at Lv.10 the blade saint is offered the awakening quest - because of the class he is (a swordsman or a berserker is not); the other path's quest can no longer be taken")
+	_check(quests.can_accept(wake, 10, player.class_id) == "" and quests.accept(wake, 10, player.class_id) and quests.complete("awakening_blade", player) == "Objectives not met", "ADVANCE QUESTS: the awakening quest opens at Lv.10 once the path was taken")
+	quests.note("kill_rank:boss", 2, player)
+	_check(quests.complete("awakening_blade", player) == "" and player.class_id == "blade_god" and heard[heard.size() - 1] == ["blade_god", true] and book.rank("god_blade") == 1 and player.qp_left() == 3
+		and quests.available_at("instructor", 30, player.class_id).is_empty() and not quests.past_quests(player).has(wake),
+		"ADVANCE QUESTS: two bosses later the blade saint awakens - God Blade granted, 3 QP in hand (both quests and the Lv.10 achievement); 'finish past quests' never does it for him  [qp %d]" % player.qp_left())
+	await _drop(main)
+
+# ---------------------------------------------------------------- 技能锁
+## 技能锁(和 DNF 一样): 已学、配了指令的技能右键锁上, 指令(搓招)就放不出它——直接搓的和普攻里按指令强制接的都不行, 那几个键退回原本的功能; 技能栏的键照常;
+## 只能锁学了又有指令的; 退到最后一级 / 重置的时候锁跟着没了
+func _test_skill_lock() -> void:
+	var main := await _spawn_main()
+	_pacify(main)
+	var game := _game(main)
+	var player := _player(main)
+	var book := player.skills
+	player.level = 30
+	book.add_sp(1000)
+	for id in ["rising_slash", "rising_slash", "rising_slash", "war_cry", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash",
+			"shockwave", "shockwave", "shockwave", "charge_strike", "charge_strike", "charge_strike", "force_shockwave"]:
+		book.learn(id, player.level)
+	book.set_slot(0, "rising_slash")
+	book.set_slot(1, "shockwave")
+	var casts: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _r: int, _h: int) -> void: casts.append(def.id))
+	player.global_position = _at(main, Vector2(640, 464))
+	player.facing = 1
+	await _step(2)
+	_check(not book.is_locked("rising_slash") and not book.toggle_lock("basic_mastery") and not book.toggle_lock("war_cry") and not book.toggle_lock("blade_storm") and not book.toggle_lock("nope")
+		and not book.is_locked("basic_mastery") and not book.is_locked("war_cry") and not book.is_locked("nope"),
+		"SKILL LOCK: only a learned skill that has a command can be locked (not a passive, not a skill without a command, not one that is not learned)")
+
+	# 没锁: 方向 + 攻击键 = 升龙斩
+	await _command(["move_up"], "attack")
+	_check(casts == ["rising_slash"] and player._segments[0].skill == "rising_slash", "SKILL LOCK: unlocked - tap up, then attack casts Rising Slash")
+	await _step(40)
+	book._cooldowns.clear()
+	casts.clear()
+	game._save_dirty = false
+	_check(book.toggle_lock("rising_slash") and book.is_locked("rising_slash") and game._save_dirty, "SKILL LOCK: locking a skill (and marking the save dirty - the lock is saved)")
+	SaveDB.errors = PackedStringArray()
+	var saved: Dictionary = SaveDB.sanitize(game.progress())
+	var reloaded := SkillBook.new()
+	reloaded.apply_save(saved["player"]["skills"])
+	_check(not _reports(SaveDB.errors, "锁了指令的技能") and (saved["player"]["skills"]["locked"] as Array) == ["rising_slash"] and reloaded.is_locked("rising_slash") and reloaded.rank("rising_slash") == 3,
+		"SKILL LOCK: the lock is in the saved piece and comes back on load  [%s]" % str(saved["player"]["skills"]["locked"]))
+	await _command(["move_up"], "attack")
+	_check(casts.is_empty() and player.state == Entity.State.ATTACK and player._combo_step == 0 and player._segments[0].skill == "", "SKILL LOCK: locked - the same keys fall back to the basic attack")
+	await _step(40)
+	book._cooldowns.clear()
+	_check(player.try_cast(0) and casts == ["rising_slash"], "SKILL LOCK: the bar key still casts a locked skill")
+	await _step(40)
+
+	# 普攻里按指令强制接: 锁了的不行, 技能栏的键(第 2 格是震荡波)照常能强制接
+	book._cooldowns.clear()
+	casts.clear()
+	await _tap("attack")
+	await _tap("move_down")
+	await _tap("jump")
+	await _step(40)
+	_check(book.is_forced("shockwave") and casts == ["shockwave"], "SKILL LOCK: setup - with Shockwave unlocked, its command forces it out of a basic hit  [forced %s casts %s mp %.1f state %s]" % [str(book.is_forced("shockwave")), str(casts), player.mp, str(player.state)])
+	await _step(40)
+	book._cooldowns.clear()
+	casts.clear()
+	_check(book.toggle_lock("shockwave") and book.toggle_lock("rising_slash") == false and not book.is_locked("rising_slash"), "SKILL LOCK: a second skill locked, the first one unlocked again  [%d %s %s]" % [book.rank("shockwave"), str(book.is_locked("shockwave")), str(book.is_locked("rising_slash"))])
+	await _tap("attack")
+	await _tap("move_down")
+	await _tap("jump")
+	await _step(40)
+	_check(casts.is_empty() and player._queued_skill == null, "SKILL LOCK: locked - its command no longer forces the skill out of a basic hit")
+	await _step(20)
+	book._cooldowns.clear()
+	casts.clear()
+	await _tap("attack")
+	Input.action_press("skill_2")
+	await _step(1)
+	Input.action_release("skill_2")
+	await _until(func() -> bool: return not casts.is_empty(), 60)
+	_check(casts == ["shockwave"], "SKILL LOCK: ...while a skill-bar key still forces it  [%s mp %.1f]" % [str(casts), player.mp])
+	await _step(70)
+
+	# 锁跟着没了: 退到最后一级 / 重置
+	_check(not book.forget("shockwave") and book.is_locked("shockwave"), "SKILL LOCK: setup - Shockwave locked at rank 3, and a skill another skill needs cannot be refunded  [%d %s %s]" % [book.rank("shockwave"), book.why_not_forget("shockwave"), str(book.is_locked("shockwave"))])
+	book.forget("force_shockwave")   # 它把震荡波当前置: 先退它
+	for i in 3:
+		book.forget("shockwave")
+	_check(book.rank("shockwave") == 0 and not book.is_locked("shockwave"), "SKILL LOCK: forgetting the last rank drops the lock with it")
+	book.learn("shockwave", 30)
+	book.toggle_lock("shockwave")
+	book.reset_all()
+	_check(book.is_locked("shockwave") == false and book.to_save()["locked"] == [], "SKILL LOCK: resetting the skills clears every lock")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 特性(个性技能 / 特性技能): 配置
+## 写坏的特性表(_test_traits_config 用): 每一处都有一处错
+func _bad_trait_table() -> Dictionary:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TraitDB.PATH))
+	d["reset"] = {"base": -1}
+	d["extra"] = 1
+	d["traits"] = [
+		{"name": "No Id"},
+		{"id": "a"},
+		{"id": "b", "name": "B", "points": "sp"},
+		{"id": "c", "name": "C", "points": "tp"},
+		{"id": "d", "name": "D", "points": "tp", "stats": {"zzz": 1, "str": -1}, "reinforce": {"skill": "nope"}},
+		{"id": "e", "name": "E", "points": "qp", "max": 0, "req_level": -2, "cost": [1, -1], "stats": {"hp": "x", "zzz": 1}, "extra": 1},
+		{"id": "f", "name": "F", "points": "tp", "reinforce": "x"},
+		{"id": "g", "name": "G", "points": "tp", "reinforce": {"skill": "war_cry", "per": -1}},
+		{"id": "h", "name": "H", "points": "tp", "reinforce": {"skill": "rising_slash", "per": "x", "zzz": 1}},
+		{"id": "i", "name": "I", "points": "qp", "max": 3, "cost": [3, -2], "stats": {"hp": 1}},
+		{"id": "no_skill", "name": "No Skill", "points": "tp", "reinforce": {"skill": "nope"}},
+		{"id": "h", "name": "Twice", "points": "tp", "reinforce": {"skill": "rising_slash", "per": 5}},
+		"junk",
+		{"id": "j", "name": "J", "points": "qp", "stats": "x"},
+		{"id": "k", "name": "K", "points": "qp", "cost": [1, 1, 1], "stats": {"hp": 1}},
+		{"id": "l", "name": "L", "points": "qp", "cost": -2, "stats": {"hp": 1}},
+		{"id": "m", "name": "M", "points": "qp", "max": true, "stats": {"hp": 1}},
+		{"id": "n", "name": "N", "desc": 3, "points": "qp", "stats": {"hp": 1}},
+		{"id": "o", "name": "O", "points": "qp", "cost": true, "stats": {"hp": 1}},
+	]
+	return d
+
+## 特性表 traits.json 读得对不对、写坏了报不报: 花哪种点数、几级、每级几点、属性加成 / 强化技能、重置的花费
+func _test_traits_config() -> void:
+	TraitDB.ensure_loaded()
+	var ids := PackedStringArray(TraitDB.traits().map(func(t: TraitDef) -> String: return t.id))
+	_check(TraitDB.errors.is_empty() and ids == PackedStringArray(["might", "vitae", "quick_step", "iron_skin", "keen_eye", "reinforce_rising_slash", "reinforce_aura_burst"])
+		and TraitDB.traits_of(TraitDef.Points.QP).size() == 3 and TraitDB.traits_of(TraitDef.Points.TP).size() == 4 and TraitDB.has("might") and not TraitDB.has("nope") and TraitDB.def("nope") == null,
+		"TRAITS CONFIG: the trait table loads without errors - seven test traits, three paid with QP and four with TP  [%s]" % str(TraitDB.errors))
+	var might := TraitDB.def("might")
+	var quick := TraitDB.def("quick_step")
+	var skin := TraitDB.def("iron_skin")
+	var rs := TraitDB.def("reinforce_rising_slash")
+	_check(might != null and quick != null and skin != null and rs != null and might.points == TraitDef.Points.QP and might.max_rank == 5 and might.req_level == 1 and might.cost_at(0) == 1
+		and might.cost_at(4) == 1 and might.display_name == "Might" and might.stat_at("str", 1) == 10.0 and might.stat_at("str", 5) == 30.0 and not might.has_reinforce() and might.points_text() == "QP",
+		"TRAITS CONFIG: a stat trait - which points it takes, its ranks, the cost of a rank, its bonus per rank (Strength +10, +5 more each rank)")
+	_check(quick.req_level == 3 and quick.max_rank == 3 and quick.cost_at(0) == 1 and quick.cost_at(1) == 2 and quick.cost_at(2) == 3 and quick.stat_at("move_speed", 2) == 2.0 and skin.stat_at("def", 1) == 30.0
+		and skin.stat_at("mdef", 3) == 30.0 and TraitDB.def("keen_eye").stat_at("crit", 2) == 2.0,
+		"TRAITS CONFIG: a level requirement, a cost that rises with the rank (from Lv.0 / 1 / 2 the next rank takes 1 / 2 / 3), a flat bonus, several stats on one trait")
+	_check(rs.points == TraitDef.Points.TP and rs.max_rank == 3 and rs.has_reinforce() and rs.reinforce_skill == "rising_slash" and rs.reinforce_per == 8.0 and rs.stats.is_empty()
+		and rs.display_name == "Reinforce - Rising Slash",
+		"TRAITS CONFIG: a reinforcement trait names one skill and how many percent a rank adds to its damage")
+	_check(TraitDB.reset_cost(0) == 0 and TraitDB.reset_cost(1) == 10000 and TraitDB.reset_cost(2) == 15000 and TraitDB.reset_cost(9) == 50000 and TraitDB.reset_cost(10) == 50000
+		and TraitDB.reset_cost(50) == 50000,
+		"TRAITS CONFIG: resetting traits costs gold the way resetting skills does - the first time free, then 10,000 G and 5,000 more each time, up to 50,000 G")
+
+	# --- 写坏了: 每一处都报出来; 没有点数种类 / 没有效果 / 效果指错了的不要
+	_use_traits(_bad_trait_table())
+	var e := TraitDB.errors
+	var gap := _missing(e, [
+		"reset 要有 base(>= 0 的整数)", "配置文件 里有不认识的字段 'extra'", "traits[0] 的 id 要是一段不为空的文字", "traits[1] 'a' 的 name 要是一段不为空的文字",
+		"traits[1] 'a' 的 points 要是", "traits[2] 'b' 的 points 要是", "traits[3] 'c' 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种, 这一项不要了",
+		"traits[4] 'd' 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种(只能写一种), 这一项不要了",
+		"traits[5] 'e' 的 max 要是一个 >= 1 的整数", "traits[5] 'e' 的 req_level 要是一个 >= 1 的整数", "traits[5] 'e' 的 stats.hp 在 1 级的值 要是一个数",
+		"traits[5] 'e' 的 stats 里有不认识的键 'zzz'", "traits[11] 的 id 'h' 和前面的一项重了, 这一项不要了",
+		"traits[13] 'j' 的 stats 要是一个对象", "traits[14] 'k' 的 cost 要是一个数, 或者 [1 级的值, 每级加多少]: '[1, 1, 1]'",
+		"traits[15] 'l' 的 cost 在 1 级的值 要是一个 >= 0 的数", "traits[16] 'm' 的 max 要是一个 >= 1 的整数", "traits[17] 'n' 的 desc 要是一段文字",
+		"traits[18] 'o' 的 cost 在 1 级的值 要是一个 >= 0 的数: 'true'",
+		"traits[5] 里有不认识的字段 'extra'", "traits[6] 'f' 的 reinforce 要是一个对象", "traits[7] 'g' 的 reinforce.skill 'war_cry' 不是一个攻击技能",
+		"traits[8] 'h' 的 reinforce 里有不认识的字段 'zzz'", "traits[8] 'h' 的 reinforce.per 要是一个 >= 0 的数", "traits[9] 'i' 的 cost 在 3 级的值 要是一个 >= 0 的数",
+		"traits[10] 'no_skill' 的 reinforce.skill 要是技能表里的 id: 'nope'", "traits[12] 不是一个对象",
+	])
+	_check(e.size() == 27 and gap == "", "TRAITS VALIDATION: every problem of the trait table is reported (expected 27, %d reported)  %s" % [e.size(), gap])
+	var kept := TraitDB.def("e")
+	_check(kept != null and TraitDB.traits().size() == 8 and PackedStringArray(TraitDB.traits().map(func(t: TraitDef) -> String: return t.id)) == PackedStringArray(["e", "h", "i", "k", "l", "m", "n", "o"])
+		and not TraitDB.has("c") and not TraitDB.has("j") and not TraitDB.has("d") and kept.max_rank == 1 and kept.req_level == 1 and kept.cost.at(1) == 1.0 and kept.stat_at("hp", 1) == 0.0 and not kept.stats.has("zzz")
+		and TraitDB.def("h").reinforce_per == 0.0 and TraitDB.def("h").max_rank == 1 and TraitDB.def("h").req_level == 1 and TraitDB.def("i").cost.at(3) == -1.0
+		and TraitDB.def("k").cost.at(1) == 0.0 and TraitDB.def("l").cost.at(1) == 0.0 and TraitDB.def("o").cost.at(1) == 0.0 and TraitDB.def("m").max_rank == 1 and TraitDB.reset_cost(3) == 0,
+		"TRAITS VALIDATION: what is unusable is dropped (no points kind, no effect, two effects, stats that is not an object, a reinforcement that is not an object / names no attack skill, a duplicate id, junk); broken numbers fall back (1 rank, Lv.1, 0 bonus, no reset price)")
+	_use_traits({"reset": "x", "traits": []})
+	_check(TraitDB.errors.size() == 2 and _reports(TraitDB.errors, "reset 不是一个对象") and _reports(TraitDB.errors, "traits 里一项都没有"), "TRAITS VALIDATION: a reset that is not an object and a table without traits are reported")
+	_use_traits({"reset": {"base": 500, "cap": 100}, "traits": "x"})
+	_check(TraitDB.errors.size() == 3 and _reports(TraitDB.errors, "reset.cap(100) 比 reset.base(500) 还小") and _reports(TraitDB.errors, "traits 要是一个数组") and _reports(TraitDB.errors, "traits 里一项都没有")
+		and TraitDB.reset_cost(7) == 100,
+		"TRAITS VALIDATION: a cap below the base price is reported (the rule is kept as written); a traits that is not a list is reported")
+	_use_traits({"reset": {"base": 500, "cap": 0}, "traits": []})
+	_check(TraitDB.errors.size() == 2 and _reports(TraitDB.errors, "traits 里一项都没有") and _reports(TraitDB.errors, "reset.cap(0) 比 reset.base(500) 还小")
+		and TraitDB.reset_cost(7) == 0 and TraitDB.reset_cost(0) == 0,
+		"TRAITS VALIDATION: a cap of 0 is a cap (reported below the base price, kept as written: every reset is free), not 'no cap'")
+	_use_traits({"reset": {"base": 500, "step": "x", "cap": -3, "zz": 1}})
+	_check(TraitDB.errors.size() == 4 and _reports(TraitDB.errors, "reset 里有不认识的字段 'zz'") and _reports(TraitDB.errors, "reset.step 要是一个 >= 0 的整数")
+		and _reports(TraitDB.errors, "reset.cap 要是一个 >= 0 的整数") and TraitDB.reset_cost(7) == 500,
+		"TRAITS VALIDATION: a broken step / cap in the reset rule counts as 0 / no cap")
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	_check(TraitDB.errors.is_empty() and TraitDB.traits().size() == 7 and TraitDB.reset_cost(1) == 10000, "TRAITS VALIDATION: the real table loads again afterwards")
+
+# ---------------------------------------------------------------- 特性: 规则
+## QP(任务 / 成就给的)和 TP(升级给的, 按等级现算)花在特性上: 学一级花几点、属性加成马上生效(是"这一级的值", 同被动技能)、
+## 强化只放大那一个技能的伤害(放出来的真的乘上了); 重置和技能的重置一样花金币(第一次免费、封顶), 点数全部返还; 特性这本账存得下读得回
+func _test_traits_rules() -> void:
+	_check(CharacterDB.tp_total(1) == 0 and CharacterDB.tp_total(9) == 0 and CharacterDB.tp_total(10) == 1 and CharacterDB.tp_total(11) == 2 and CharacterDB.tp_total(30) == 21
+		and CharacterDB.tp_from_level() == 10,
+		"TRAIT POINTS: TP comes with levels - in the test data one point per level from Lv.10 (21 by Lv.30); QP comes only from quests and achievements")
+	var main := await _spawn()
+	var player := _player(main)
+	var book: TraitBook = player.traits
+	_check(player.tp_total() == 0 and player.tp_left() == 0 and player.qp_left() == 0 and book.levels.is_empty() and book.resets == 0 and book.qp_total == 0 and book.spent(TraitDef.Points.QP) == 0
+		and book.stats().is_empty() and book.reinforce("rising_slash") == 0.0,
+		"TRAITS: a new character has learned no trait and holds no points")
+	_check(book.why_not_learn("might", 0, 1) == "Not enough QP" and book.why_not_learn("iron_skin", 0, 1) == "Not enough TP" and book.why_not_learn("nope", 5, 1) == "No such trait"
+		and book.why_not_learn("quick_step", 5, 1) == "Requires Lv.3" and not player.learn_trait("might") and book.levels.is_empty(),
+		"TRAITS: learning needs the right kind of points and the level - the reason says which is missing")
+	var gained: Array = []
+	player.qp_gained.connect(func(n: int) -> void: gained.append(n))
+	player.gain_qp(0)
+	player.gain_qp(-3)
+	_check(gained.is_empty() and book.qp_total == 0, "TRAITS: no QP arrives from nothing")
+	player.gain_qp(2)
+	var str0: int = player.strength
+	_game(main)._save_dirty = false
+	_check(gained == [2] and book.qp_total == 2 and player.qp_left() == 2 and player.learn_trait("might") and book.rank("might") == 1 and player.strength == str0 + 10 and player.qp_left() == 1 and _game(main)._save_dirty
+		and book.spent(TraitDef.Points.QP) == 1 and PackedStringArray(book.stats().keys()) == PackedStringArray(["str"]) and float(book.stats()["str"]) == 10.0,
+		"TRAITS: QP from a quest is announced and kept; one rank of Might costs 1 QP and gives +10 Strength at once")
+	_check(player.learn_trait("might") and book.rank("might") == 2 and player.strength == str0 + 15 and player.qp_left() == 0 and not player.learn_trait("might")
+		and book.why_not_learn("might", 0, 1) == "Not enough QP",
+		"TRAITS: the second rank makes it +15 in all (a rank's bonus replaces the one before, like a passive skill's); with no QP left a third one is refused  [str %d, qp %d]" % [player.strength, player.qp_left()])
+	player.gain_qp(20)
+	_check(not player.learn_trait("quick_step") and book.rank("quick_step") == 0, "TRAITS: with QP in hand a trait still waits for its level (Quick Step needs Lv.3)")
+	player.level = 3
+	var hp0: int = player.max_hp
+	var speed0: float = player.move_speed
+	var str3: int = player.strength   # 这时大力是 2 级(+15); 升到 3 级本身也长了一点力量, 所以另记一个起点
+	_check(player.learn_trait("vitae") and book.rank("vitae") == 1 and hp0 < player.max_hp and float(book.stats()["hp"]) == 40.0
+		and player.learn_trait("quick_step") and player.learn_trait("quick_step") and player.learn_trait("quick_step") and is_equal_approx(player.move_speed, speed0 + player._base_move_speed * 0.02)
+		and book.why_not_learn("quick_step", 22, 3) == "Already at max rank" and book.rank("quick_step") == 3 and player.qp_left() == 13,
+		"TRAITS: HP MAX from Vitae (+40), 2%% movement from Quick Step (the same at every rank in the test data; three ranks cost 1 + 2 + 3 QP)  [hp %d -> %d, speed %.2f -> %.2f, qp %d, ranks %d %d]" % [hp0, player.max_hp, speed0, player.move_speed, player.qp_left(), book.rank("vitae"), book.rank("quick_step")])
+	_check(player.learn_trait("might") and player.learn_trait("might") and player.learn_trait("might") and book.rank("might") == 5 and player.strength == str3 + 15 and player.qp_left() == 10
+		and book.why_not_learn("might", 50, 3) == "Already at max rank",
+		"TRAITS: the last three ranks are bought with the QP that arrived later; Might ends at rank 5 (+30 Strength in all)  [rank %d str %d vs %d qp %d %s]" % [book.rank("might"), player.strength, str3 + 15, player.qp_left(), book.why_not_learn("might", 0, 3)])
+
+	# --- TP: 升级给的
+	player.level = 9
+	_check(player.tp_total() == 0 and player.tp_left() == 0 and not player.learn_trait("iron_skin") and book.why_not_learn("iron_skin", player.tp_total(), 9) == "Not enough TP",
+		"TRAITS: below Lv.10 there is no TP to spend")
+	player.level = 10
+	var def0: int = player.defense
+	var mdef0: int = player.magic_defense
+	_check(player.tp_total() == 1 and player.tp_left() == 1 and player.learn_trait("iron_skin") and book.rank("iron_skin") == 1 and player.tp_left() == 0 and player.defense > def0
+		and player.magic_defense > mdef0 and player.qp_left() == 10 and not player.learn_trait("keen_eye"),
+		"TRAITS: at Lv.10 the first TP arrives; Iron Skin raises both defences; TP and QP are kept apart")
+	var crit0: float = player.crit_rate
+	player.level = 12
+	_check(player.tp_total() == 3 and player.tp_left() == 2 and player.learn_trait("keen_eye") and player.tp_left() == 1 and is_equal_approx(player.crit_rate, crit0 + 1.0)
+		and book.why_not_learn("reinforce_aura_burst", player.tp_total(), 12) == "Not enough TP",
+		"TRAITS: two more levels, two more TP; Keen Eye adds 1%% physical critical rate; a 2-point trait is refused with 1 TP left")
+
+	# --- 强化技能: 只放大那一个技能, 放出来的伤害真的乘上了
+	var scale0: float = player.skill_damage_scale()
+	_check(player.learn_trait("reinforce_rising_slash") and player.tp_left() == 0 and book.reinforce("rising_slash") == 8.0 and is_equal_approx(player.skill_damage_scale("rising_slash"), scale0 * 1.08)
+		and is_equal_approx(player.skill_damage_scale("triple_slash"), scale0) and is_equal_approx(player.skill_damage_scale("rising_slah"), scale0),
+		"TRAITS: a reinforcement rank adds 8% to that one skill's damage and to no other")
+	player.level = 18
+	_check(player.tp_total() == 9 and player.learn_trait("reinforce_aura_burst") and player.learn_trait("reinforce_aura_burst") and book.reinforce("aura_burst") == 20.0 and player.tp_left() == 2
+		and book.why_not_learn("reinforce_aura_burst", player.tp_total(), 18) == "Already at max rank" and player.learn_trait("reinforce_rising_slash")
+		and is_equal_approx(player.skill_damage_scale("rising_slash"), scale0 * 1.16),
+		"TRAITS: a reinforcement trait has ranks too (10%% each for Aura Burst); a second rank of the slash reinforcement makes it +16%%  [tp %d left %d]" % [player.tp_total(), player.tp_left()])
+	player.skills.add_sp(500)
+	for i in 3:
+		player.skills.learn("rising_slash", 18)
+	for i in 3:
+		player.skills.learn("triple_slash", 18)   # 要升龙斩 3 级
+	player.skills.learn("charge_strike", 18)      # 要三连斩 3 级
+	player.skills.learn("aura_burst", 18)
+	player.skills.set_slot(0, "rising_slash")
+	player.skills.set_slot(1, "aura_burst")
+	player.mp = float(player.max_mp)
+	player.gain_special(60.0)
+	var plain: int = SkillDB.attack(SkillDB.skill("rising_slash"), 3).damage
+	var casted := player.try_cast(0)
+	var dealt: int = player._segments[0].damage if not player._segments.is_empty() else -1
+	_check(casted and player._segments[0].skill == "rising_slash" and plain == 38 and dealt == roundi(float(plain) * scale0 * 1.16) and roundi(float(plain) * 1.16) == 44,
+		"TRAITS: the skill really comes out harder - Rising Slash at rank 3 (38) deals 44 with two reinforcement ranks  [cast %s skill %s dealt %d plain %d scale %.3f]" % [str(casted), str(player._segments[0].skill) if not player._segments.is_empty() else "-", dealt, plain, player.skill_damage_scale("rising_slash")])
+	await _step(60)
+	player.gain_special(60.0)
+	var plain_burst: int = SkillDB.attack(SkillDB.skill("aura_burst"), 1).damage
+	var casted_burst := player.try_cast(1)
+	var dealt_burst: int = player._segments[0].damage if not player._segments.is_empty() else -1
+	_check(casted_burst and player._segments[0].skill == "aura_burst" and dealt_burst == roundi(float(plain_burst) * scale0 * 1.2),
+		"TRAITS: ...and Aura Burst with its own two ranks  [cast %s skill %s dealt %d plain %d | learned %s rank %d slot %s state %s disabled %s cd %.1f mp %.1f special %.0f]" % [str(casted_burst), str(player._segments[0].skill) if not player._segments.is_empty() else "-", dealt_burst, plain_burst, str(player.skills.is_learned("aura_burst")), player.skills.rank("aura_burst"), str(player.skills.slot_skill(1)), str(player.state), str(player.is_disabled()), player.skills.cooldown_left("aura_burst"), player.mp, player.special])
+	await _step(60)
+
+	# --- 重置: 同技能的重置, 第一次免费、之后一次比一次贵、封顶; 点数全部返还, QP 的总数不动
+	var inv := player.inventory
+	book.resets = 0
+	var str_with: int = player.strength
+	var str_bonus: float = float(book.stats().get("str", 0.0))
+	_check(str_bonus > 0.0 and book.reset_cost() == 0 and player.reset_traits() == "" and book.levels.is_empty() and book.resets == 1 and player.qp_left() == 22 and player.tp_left() == 9 and book.reset_cost() == 10000
+		and is_equal_approx(player.skill_damage_scale("rising_slash"), scale0) and player.strength == str_with - int(str_bonus),
+		"TRAITS: the first reset is free - every trait back to Lv.0, all points come back (QP total untouched), the reinforcement is gone and the stats follow (Might's Strength is off again)")
+	inv.gold = 60000
+	_check(player.reset_traits() == "" and inv.gold == 50000 and book.resets == 2 and book.reset_cost() == 15000, "TRAITS: the second reset costs 10,000 G; the next one will cost 15,000")
+	book.resets = 10
+	var capped: bool = book.reset_cost() == 50000
+	book.resets = 0
+	_check(capped, "TRAITS: the price stops at 50,000 G")
+	player.learn_trait("iron_skin")
+	inv.gold = 5
+	book.resets = 1
+	_check(player.reset_traits() == "Not enough gold  (10,000 G)" and inv.gold == 5 and book.resets == 1 and book.rank("iron_skin") == 1, "TRAITS: without the gold for it nothing is reset")
+
+	# --- 存得下读得回(SaveDB 那一层的校验在存档的测试里)
+	_check(book.to_save() == {"levels": {"iron_skin": 1}, "qp": 22, "resets": 1}, "TRAITS: the saved piece holds the ranks, the QP total and the resets")
+	book.levels.clear()
+	book.qp_total = 0
+	book.resets = 7
+	book.apply_save({"levels": {"iron_skin": 9, "nope": 3}, "qp": 22, "resets": 1})
+	_check(book.rank("iron_skin") == 3 and book.rank("nope") == 0 and book.qp_total == 22 and book.resets == 1 and player.tp_left() == 6,
+		"TRAITS: the book reads its saved piece back - ranks the table does not know are dropped, ones above the maximum cut to it")
+	var probe := TraitBook.new()
+	probe.add_qp(1)
+	_check(probe.why_not_learn("quick_step", 0, 3) == "" and probe.learn("quick_step", 0, 3) and probe.left(TraitDef.Points.QP, 0) == 0
+		and probe.why_not_learn("quick_step", 0, 3) == "Not enough QP",
+		"TRAITS: the price checked is the next rank's (Quick Step costs 1, then 2, then 3) - one QP in hand buys the first rank and is then short of the second")
+	probe.add_qp(1)
+	_check(probe.why_not_learn("quick_step", 0, 3) == "Not enough QP" and not probe.learn("quick_step", 0, 3) and probe.rank("quick_step") == 1 and probe.spent(TraitDef.Points.QP) == 1,
+		"TRAITS: ...one more QP is still short of the second rank - that one takes 2, not the 1 the first rank took")
+	probe.add_qp(1)
+	_check(probe.learn("quick_step", 0, 3) and probe.rank("quick_step") == 2 and probe.left(TraitDef.Points.QP, 0) == 0 and probe.spent(TraitDef.Points.QP) == 3
+		and probe.why_not_learn("quick_step", 0, 3) == "Not enough QP",
+		"TRAITS: ...the second QP buys it (3 spent in all, never more than is in hand); the third rank is short again")
+	probe.add_qp(2)
+	_check(not probe.learn("quick_step", 0, 3) and probe.rank("quick_step") == 2, "TRAITS: ...the third rank takes 3 - two are not enough")
+	probe.add_qp(1)
+	_check(probe.learn("quick_step", 0, 3) and probe.rank("quick_step") == 3 and probe.spent(TraitDef.Points.QP) == 6
+		and probe.why_not_learn("quick_step", 50, 3) == "Already at max rank" and not probe.learn("quick_step", 50, 3),
+		"TRAITS: ...the third one buys the third rank (6 spent in all); then the trait is at its maximum whatever is in hand")
+	await _drop(main)
+
 # ---------------------------------------------------------------- 任务 / 成就: 配置
 ## 任务表 / 成就表读得对不对、写坏了报不报; NPC 的 id、可破坏物的名字、解锁条件里的任务; 每日任务的重置日
 func _test_quests_config() -> void:
@@ -18035,9 +19566,9 @@ func _test_quests_config() -> void:
 	TownDB.ensure_loaded()
 	BreakableDB.ensure_loaded()
 	var ids := PackedStringArray(QuestDB.quests().map(func(q: QuestDef) -> String: return q.id))
-	_check(QuestDB.errors.is_empty() and AchievementDB.errors.is_empty() and ids == PackedStringArray(["slime_hunt", "trail_report", "gel_for_the_smith", "smash_crates", "boss_tusk", "ruins_sweep", "tower_pass"])
+	_check(QuestDB.errors.is_empty() and AchievementDB.errors.is_empty() and ids == PackedStringArray(["slime_hunt", "trail_report", "gel_for_the_smith", "smash_crates", "boss_tusk", "ruins_sweep", "tower_pass", "path_of_the_blade", "path_of_fury", "awakening_blade", "awakening_blood"])
 		and AchievementDB.achievements().size() == 12 and QuestDB.has("slime_hunt") and not QuestDB.has("nope") and QuestDB.quest("nope") == null,
-		"QUESTS CONFIG: the quest table and the achievement table load without errors; quests are found by id in the order of the table (7 test quests, 12 test achievements)  [%s %s]"
+		"QUESTS CONFIG: the quest table and the achievement table load without errors; quests are found by id in the order of the table (11 test quests, 12 test achievements)  [%s %s]"
 		% [str(QuestDB.errors), str(AchievementDB.errors)])
 	_check(QuestDB.max_active == 30 and QuestDB.max_side_active == 20 and QuestDB.past_after == 2 and QuestDB.daily_reset_hour == 6 and QuestDB.track_max == 3,
 		"QUESTS CONFIG: the rules default to DNF's - 30 quests at a time, 20 of them off the main line, a main quest is past 2 levels on, dailies reset at 6:00, the tracker holds 3")
@@ -18056,10 +19587,10 @@ func _test_quests_config() -> void:
 	if found:
 		main_ok = hunt.display_name == "Slime Hunt" and hunt.desc.begins_with("Slimes are all over") and hunt.kind == QuestDef.Kind.MAIN and hunt.is_once() and hunt.giver == "merchant" and hunt.turn_in == "merchant" \
 			and hunt.level == 1 and hunt.requires.is_empty() and not hunt.auto and hunt.goals.size() == 1 and hunt.goals[0].type == QuestGoal.Type.KILL and hunt.goals[0].id == "slime" \
-			and hunt.goals[0].count == 3 and hunt.goals[0].rank == -1 and int(hunt.rewards["exp"]) == 60 and int(hunt.rewards["gold"]) == 30 and (hunt.rewards["items"] as Array).is_empty()
+			and hunt.goals[0].count == 3 and hunt.goals[0].rank == -1 and int(hunt.rewards["exp"]) == 60 and int(hunt.rewards["gold"]) == 30 and int(hunt.rewards["qp"]) == 1 and (hunt.rewards["items"] as Array).is_empty()
 		main_ok = main_ok and report.kind == QuestDef.Kind.MAIN and report.giver == "merchant" and report.turn_in == "guard" and report.requires == ["slime_hunt"] and report.goals.size() == 2 \
 			and report.goals[0].type == QuestGoal.Type.CLEAR and report.goals[0].id == "forest_trail" and report.goals[0].count == 1 and report.goals[1].type == QuestGoal.Type.TALK and report.goals[1].id == "guard" \
-			and int(report.rewards["exp"]) == 150 and int(report.rewards["gold"]) == 80 and report.rewards["items"] == [{"id": "potion_hp_small", "count": 2}]
+			and int(report.rewards["exp"]) == 150 and int(report.rewards["gold"]) == 80 and int(report.rewards["qp"]) == 1 and report.rewards["items"] == [{"id": "potion_hp_small", "count": 2}]
 		others_ok = gel.kind == QuestDef.Kind.REPEAT and not gel.is_once() and gel.giver == "blacksmith" and gel.level == 2 and gel.goals[0].type == QuestGoal.Type.COLLECT and gel.goals[0].id == "slime_jelly" \
 			and gel.goals[0].count == 3 and not gel.goals[0].keep and crates.kind == QuestDef.Kind.DAILY and crates.giver == "gatekeeper" and crates.auto and crates.goals[0].type == QuestGoal.Type.BREAK \
 			and crates.goals[0].id == "" and crates.goals[0].count == 5 and tusk.kind == QuestDef.Kind.SIDE and tusk.auto and tusk.level == 3 and tusk.goals[0].rank == Monster.Rank.BOSS and tusk.goals[0].id == "" \
@@ -18079,10 +19610,10 @@ func _test_quests_config() -> void:
 			and AchievementDB.achievement("main_5").goal.text() == "Complete  Main quest"
 	var lines_ok := not found
 	if found:
-		lines_ok = QuestDB.reward_lines(report.rewards) == PackedStringArray(["150 EXP", "80 G", "Small HP Potion x2"]) \
-			and QuestDB.reward_lines(report.rewards, true) == PackedStringArray(["+150 EXP", "+80 G", "Small HP Potion x2"]) and QuestDB.reward_lines({}).is_empty()
+		lines_ok = QuestDB.reward_lines(report.rewards) == PackedStringArray(["150 EXP", "80 G", "1 QP", "Small HP Potion x2"]) \
+			and QuestDB.reward_lines(report.rewards, true) == PackedStringArray(["+150 EXP", "+80 G", "+1 QP", "Small HP Potion x2"]) and QuestDB.reward_lines({}).is_empty()
 	_check(words_ok, "QUESTS CONFIG: a goal reads as 'verb  target' (a monster, an NPC, a dungeon, an item, a breakable, a level, or 'any ...'), with its progress written after it")
-	_check(lines_ok, "QUESTS CONFIG: rewards read as lines - exp, gold and items by name (with a + in front of exp and gold when they were just gained)")
+	_check(lines_ok, "QUESTS CONFIG: rewards read as lines - exp, gold, trait points (QP) and items by name (with a + in front of exp, gold and QP when they were just gained)")
 
 	# --- 成就: 种类、成就点、条件(和任务的目标是同一套词汇)、奖励; 种类的顺序; 称号的档
 	var slayer := AchievementDB.achievement("slayer_1")
@@ -18098,7 +19629,7 @@ func _test_quests_config() -> void:
 		"ACHIEVEMENTS CONFIG: the title stages rise with the points (0 / 30 / 80 / 150) and a point total picks the highest stage it reaches")
 
 	# --- NPC 的 id / 在哪儿、可破坏物的名字、解锁条件里的任务
-	_check(TownDB.has_npc("guard") and TownDB.has_npc("merchant") and TownDB.has_npc("blacksmith") and TownDB.has_npc("gatekeeper") and TownDB.has_npc("north_guard")
+	_check(TownDB.has_npc("guard") and TownDB.has_npc("merchant") and TownDB.has_npc("blacksmith") and TownDB.has_npc("gatekeeper") and TownDB.has_npc("north_guard") and TownDB.has_npc("instructor")
 		and not TownDB.has_npc("") and not TownDB.has_npc("nobody") and TownDB.npc_name("blacksmith") == "Blacksmith" and TownDB.npc_label("blacksmith") == "Blacksmith" and TownDB.npc_name("nobody") == "nobody"
 		and TownDB.npc_place("north_guard") != null and TownDB.npc_place("north_guard").id == "north_quarter" and TownDB.npc_place("nobody") == null
 		and TownDB.npc_where("north_guard") == "Guard  ·  North Quarter" and TownDB.npc_where("merchant") == "Merchant  ·  South Street" and TownDB.npc_where("nobody") == "nobody",
@@ -18174,8 +19705,8 @@ func _test_quests_config() -> void:
 			and d.goals[4].type == QuestGoal.Type.CLEAR and d.goals[4].id == "" and d.goals[5].type == QuestGoal.Type.BREAK and d.goals[5].id == "" \
 			and int(d.rewards["exp"]) == 0 and int(d.rewards["gold"]) == 0 \
 			and d.rewards["items"] == [{"id": "slime_jelly", "count": 1}] and QuestDB.quest("e").requires == ["e"] and QuestDB.quest("f").requires == ["e"] \
-			and QuestDB.quest("g").rewards == {"exp": 0, "gold": 0, "items": []} and QuestDB.quest("h").rewards == {"exp": 7, "gold": 0, "items": []} \
-			and QuestDB.quest("i").rewards == {"exp": 0, "gold": 0, "items": [{"id": "slime_jelly", "count": 2}]}
+			and QuestDB.quest("g").rewards == {"exp": 0, "gold": 0, "qp": 0, "items": []} and QuestDB.quest("h").rewards == {"exp": 7, "gold": 0, "qp": 0, "items": []} \
+			and QuestDB.quest("i").rewards == {"exp": 0, "gold": 0, "qp": 0, "items": [{"id": "slime_jelly", "count": 2}]}
 	_check(e.size() == 46 and gap == "", "QUESTS CONFIG: every problem of the quest table is reported (expected 46, %d reported)  %s" % [e.size(), gap])
 	_check(read_ok, "QUESTS CONFIG: a quest without an id, with a duplicate id, an unknown giver or no usable goal is dropped; broken optional fields fall back (a side quest, Lv.1, the giver as turn-in, not auto), a broken goal is dropped, a reward item that is unknown is not taken; rewards that are not an object count as none, reward items that are not a list as no items (the rest of that reward stands)")
 	QuestDB._reset()
@@ -18186,7 +19717,7 @@ func _test_quests_config() -> void:
 	QuestDB._reset()
 	QuestDB.quiet = false
 	QuestDB.ensure_loaded()
-	_check(rules_ok and QuestDB.errors.is_empty() and QuestDB.quests().size() == 7 and QuestDB.max_active == 30 and QuestDB.past_after == 2,
+	_check(rules_ok and QuestDB.errors.is_empty() and QuestDB.quests().size() == 11 and QuestDB.max_active == 30 and QuestDB.past_after == 2,
 		"QUESTS CONFIG: the rules can be set in the table (caps, how far past a main quest counts, the daily reset hour - midnight here - and the tracker's size); the real table loads again afterwards")
 	var counter_keys: bool = QuestDB.quest("slime_hunt").goals[0].key() == "kill:slime" and QuestDB.quest("trail_report").goals[0].key() == "clear:forest_trail" \
 		and QuestDB.quest("trail_report").goals[1].key() == "talk:guard" and QuestDB.quest("boss_tusk").goals[0].key() == "kill_rank:boss" \
@@ -18285,12 +19816,12 @@ func _test_quests_config() -> void:
 	WorldDB.ensure_loaded()   # 先把世界地图换回真的: 任务表的目标要对着它查地牢
 	QuestDB._reset()
 	QuestDB.ensure_loaded()
-	_check(QuestDB.errors.is_empty() and WorldDB.errors.is_empty() and QuestDB.quests().size() == 7, "QUESTS CONFIG: the real tables load again afterwards")
+	_check(QuestDB.errors.is_empty() and WorldDB.errors.is_empty() and QuestDB.quests().size() == 11, "QUESTS CONFIG: the real tables load again afterwards")
 	# 查询函数自己读配置(不靠别的查询先读过)
 	QuestDB._reset()
 	var lazy: bool = QuestDB.has("slime_hunt")
 	QuestDB._reset()
-	lazy = lazy and QuestDB.quests().size() == 7
+	lazy = lazy and QuestDB.quests().size() == 11
 	AchievementDB._reset()
 	lazy = lazy and AchievementDB.stages().size() == 4
 	AchievementDB._reset()
@@ -19009,7 +20540,7 @@ func _test_quests_ui() -> void:
 	_check(quest_ui.tab() == QuestUI.Tab.AVAILABLE and quest_ui.row_count() == 2 and quest_ui.row(0).title_text() == "Slime Hunt" and quest_ui.row(0).note_text() == "from  Merchant  ·  South Street"
 		and quest_ui.row(0).right_text() == "" and quest_ui.row(1).title_text() == "Smash Crates" and quest_ui.row(1).note_text() == "from  Guard  ·  East Gate" and quest_ui.row(2) == null
 		and quest_ui.selected() == "slime_hunt" and quest_ui.row(0).selected and not quest_ui.row(1).selected and quest_ui.hint_text() == "Click: select      L / Esc: close"
-		and quest_ui.detail_texts() == PackedStringArray(["Slime Hunt", "Main quest  ·  from  Merchant  ·  South Street", "Slimes are all over the woods west of town. Thin them out for the merchant.", "Defeat  Slime   0 / 3", "Rewards", "60 EXP", "30 G"])
+		and quest_ui.detail_texts() == PackedStringArray(["Slime Hunt", "Main quest  ·  from  Merchant  ·  South Street", "Slimes are all over the woods west of town. Thin them out for the merchant.", "Defeat  Slime   0 / 3", "Rewards", "60 EXP", "30 G", "1 QP"])
 		and not quest_ui.track_button().is_visible_in_tree() and not quest_ui.abandon_button().is_visible_in_tree(),
 		"QUEST UI: the Available page lists what can be taken now and where, with the first one's description, goals and rewards on the right (no Track / Abandon here: quests are taken at the NPC)")
 	player.level = 2   # 临时的: 要求等级的那一截(2 级的收集任务这时可接)
@@ -19190,14 +20721,14 @@ func _test_quests_ui() -> void:
 	await _step(2)
 	# 飘字的排布: "完成了任务"在头顶(-110), 奖励再上一行(-136); 奖励的经验刚好升了一级: 升级得的 SP(-162)和升级的那一句(-194)整排让到它们上面, 四句不叠在一起
 	var done_line := _floating_node(main, "Quest completed  ·  Slime Hunt")
-	var gain_line := _floating_node(main, "+60 EXP   +30 G")
+	var gain_line := _floating_node(main, "+60 EXP   +30 G   +1 QP")
 	var sp_line := _floating_node(main, "SP +100")
 	var lift_line := _floating_node(main, "LEVEL UP!  Lv.2")
 	var stacked := done_line != null and gain_line != null and sp_line != null and lift_line != null and is_equal_approx(done_line.position.y - gain_line.position.y, 26.0) \
 		and is_equal_approx(gain_line.position.y - sp_line.position.y, 26.0) and is_equal_approx(sp_line.position.y - lift_line.position.y, 32.0) \
 		and is_equal_approx(done_line.position.x, player.global_position.x)
 	_check(stacked, "QUEST UI: the lines stack over the player's head without overlapping - the quest's own line, its rewards a line above, and the SP and level-up that came with the reward's exp above them")
-	var turned_in: bool = talked and quests.is_done("slime_hunt") and _floating(main, "Quest completed  ·  Slime Hunt") and _floating(main, "+60 EXP   +30 G") and not hud.tracker_panel().visible \
+	var turned_in: bool = talked and quests.is_done("slime_hunt") and _floating(main, "Quest completed  ·  Slime Hunt") and _floating(main, "+60 EXP   +30 G   +1 QP") and not hud.tracker_panel().visible \
 		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "Dark Forest Trail" and quest_ui.talk_action(0).text == "Accept" \
 		and quest_ui.talk_action(0).is_visible_in_tree() and merchant.quest_mark == QuestLog.Mark.AVAILABLE
 	await _mouse_click(quest_ui.talk_action(0).get_global_rect().get_center())
@@ -19250,7 +20781,7 @@ func _test_quests_ui() -> void:
 		and quest_ui.talk_row(0).selected and quests.is_ready(report, player) and quest_ui.talk_title_text() == "Guard" and not quest_ui.talk_shop_button().is_visible_in_tree()
 	await _mouse_click(quest_ui.talk_action(0).get_global_rect().get_center())
 	await _step(2)
-	_check(badge and ready_row and quests.is_done("trail_report") and _floating(main, "Quest completed  ·  Dark Forest Trail") and _floating(main, "+150 EXP   +80 G   Small HP Potion x2")
+	_check(badge and ready_row and quests.is_done("trail_report") and _floating(main, "Quest completed  ·  Dark Forest Trail") and _floating(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2")
 		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "Sweep the Ruins" and quest_ui.talk_action(0).text == "Accept"
 		and guard.quest_mark == QuestLog.Mark.AVAILABLE and not shop_ui.is_open(),
 		"QUEST UI: talking to the guard fulfils the 'talk to' goal on the spot - the panel offers Complete; turning the quest in announces it with the rewards, and the panel stays for the guard's next quest (no Shop button: the guard keeps no shop)")
@@ -19340,12 +20871,12 @@ func _test_quests_ui() -> void:
 	await _step(2)
 	var first: bool = player.level == 5 and quests.is_done("slime_hunt") and quests.is_done("trail_report") and quest_ui.status_text() == "Finished past quests  x2" and quest_ui.row_count() == 0 \
 		and _floating(main, "Quest completed  ·  Slime Hunt") and _floating(main, "Quest completed  ·  Dark Forest Trail") \
-		and _floating(main, "+60 EXP   +30 G") and _floating(main, "+150 EXP   +80 G   Small HP Potion x2") and merchant.quest_mark == QuestLog.Mark.NONE
+		and _floating(main, "+60 EXP   +30 G   +1 QP") and _floating(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2") and merchant.quest_mark == QuestLog.Mark.NONE
 	# 排布: 第一个任务的两句(-110 / -136), 第二个任务的经验升了级(SP -162、升级 -194, 开出来的区域 -222), 第二个任务的两句跳到那一排的上面(-274 / -300)
 	var hunt_line := _floating_node(main, "Quest completed  ·  Slime Hunt")
 	var trail_line := _floating_node(main, "Quest completed  ·  Dark Forest Trail")
-	var hunt_gain := _floating_node(main, "+60 EXP   +30 G")
-	var trail_gain := _floating_node(main, "+150 EXP   +80 G   Small HP Potion x2")
+	var hunt_gain := _floating_node(main, "+60 EXP   +30 G   +1 QP")
+	var trail_gain := _floating_node(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2")
 	sp_line = _floating_newest(main, "SP +200")   # 点按钮之前那两次升级的 SP +200 还没淡掉
 	var both_lifts := _floating_node(main, "LEVEL UP!  x2  ·  Lv.5")
 	var ladder := hunt_line != null and trail_line != null and hunt_gain != null and trail_gain != null and sp_line != null and both_lifts != null \
@@ -19460,14 +20991,15 @@ func _test_quests_ui() -> void:
 	game.difficulty_unlocked.emit(WorldDB.dungeon("forest_trail"), WorldDB.difficulties()[1])
 	var lift2 := _floating_node(main, "LEVEL UP!  Lv.10")
 	var next2 := _floating_node(main, "%s difficulty unlocked" % I18n.t(WorldDB.difficulties()[1].display_name))
+	var tp2 := _floating_node(main, "TP +1")   # 10 级起每级得一点 TP
 	var sp2: FloatingText = null
 	for f: Node in main.get_node("FX").get_children():
 		if f is FloatingText and (f as FloatingText).text.begins_with("SP +"):
 			sp2 = f
-	_check(lift2 != null and next2 != null and sp2 != null and is_equal_approx(lift2.position.y, feet.y - 168.0) and is_equal_approx(next2.position.y, feet.y - 194.0) \
-		and is_equal_approx(sp2.position.y, feet.y - 136.0) and _floating_node(main, "Achievement  ·  Seasoned Adventurer") != null,
-		"QUEST UI: a level-up (with its SP line and the achievement it unlocks) and a newly opened difficulty in one frame stack - a line each, nothing on top of anything")
-	# 升一级(带 SP)、同一帧开出三行解锁、又达成三个成就: 升级在 -194、解锁三行到 -274, 第三句任务提示让到它们上面(隔一行, -300)
+	_check(lift2 != null and next2 != null and sp2 != null and tp2 != null and is_equal_approx(lift2.position.y, feet.y - 168.0) and is_equal_approx(tp2.position.y, feet.y - 194.0) \
+		and is_equal_approx(next2.position.y, feet.y - 220.0) and is_equal_approx(sp2.position.y, feet.y - 136.0) and _floating_node(main, "Achievement  ·  Seasoned Adventurer") != null,
+		"QUEST UI: a level-up (with its SP line, the TP a level from 10 on brings and the achievement it unlocks) and a newly opened difficulty in one frame stack - a line each, nothing on top of anything")
+	# 升一级(带 SP; 10 级起还带一行 TP)、同一帧开出三行解锁、又达成三个成就: 升级在 -194、TP 在 -220、解锁三行到 -300, 第三句任务提示让到它们上面(隔一行, -326)
 	for f: Node in main.get_node("FX").get_children():
 		f.queue_free()
 	await _step(2)
@@ -19486,7 +21018,9 @@ func _test_quests_ui() -> void:
 	tower_lines.sort()
 	third_notices.sort()
 	var lift3 := _floating_node(main, "LEVEL UP!  Lv.11")
-	_check(tower_lines == [-274.0, -248.0, -222.0] and third_notices == [-300.0, -136.0, -110.0] and lift3 != null and is_equal_approx(lift3.position.y, feet.y - 194.0),
+	var tp3 := _floating_node(main, "TP +1")
+	_check(tower_lines == [-300.0, -274.0, -248.0] and third_notices == [-326.0, -136.0, -110.0] and lift3 != null and is_equal_approx(lift3.position.y, feet.y - 194.0) \
+		and tp3 != null and is_equal_approx(tp3.position.y, feet.y - 220.0),
 		"QUEST UI: a level-up with three unlock lines under it pushes the third quest notice above all of them, a line clear of the last")
 	await _step(90)
 
@@ -19548,7 +21082,7 @@ func _test_quests_save() -> void:
 	quests.note("kill:", 4, player)
 	quests.note("kill_rank:boss", 1, player)
 	var raw: Dictionary = quests.to_save()
-	_check(SaveDB.VERSION == 4 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
+	_check(SaveDB.VERSION == 5 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
 		"counters": {"kill:slime": 6, "kill:": 10, "break:": 3, "kill_rank:boss": 1}, "achieved": ["slayer_1"]},
 		"QUEST SAVE: the quest log saves the quests taken (the count each goal started from, tracked or not), how often each quest was done, the reset day of dailies, the lifetime counters and the achievements unlocked")
 	# JSON 里数字都是 float, 和真读文件一样

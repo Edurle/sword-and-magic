@@ -5,12 +5,15 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 3, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
-##    "player": {"level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
+##   {"version": 5, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
+##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
 ##                          "ranks": {技能 id: 等级},
 ##                          "hotbar": [技能栏每一格的技能 id, "" = 空着],
-##                          "resets": 重置过几次技能}},                          # 版本 3 加的: 下一次重置的花费按它算
+##                          "resets": 重置过几次技能,                            # 版本 3 加的: 下一次重置的花费按它算
+##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
+##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
 ##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化过 / 磨损过的装备再多 "plus" / "durability"}, ...]},
 ##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?}},
@@ -29,7 +32,8 @@ extends RefCounted
 ##     (不认识的道具 / 技能 / 地牢 / 商店丢掉, 越界的数夹回来)。发现的问题记进 errors 并 push_warning
 ##   - JSON 的数字读进来都是 float: 校验时都转回整数, 所以 apply_save 拿到的数都是 int(装备的耐久除外, 它本来就是小数)
 ##   - 版本 1 的存档(没有装备的强化等级 / 耐久, 物品栏也没扩充过)照读: 这些字段缺的就是默认值, 见 _upgrade;
-##     版本 3 的存档(没有任务日志)也一样: 没接着任务、什么都没完成过、计数都是 0
+##     版本 3 的存档(没有任务日志)也一样: 没接着任务、什么都没完成过、计数都是 0; 版本 4 的(没有名字 / 职业 / 特性 / 技能锁)
+##     是默认名、第一个基础职业、没学特性、没锁
 ##   - 语言这些设置不在这里(I18n 的 settings.cfg)
 ##   - dir / slot 是存档在哪: 测试和截图脚本换成它们自己的, 不动玩家真正的存档
 
@@ -37,7 +41,8 @@ extends RefCounted
 ##   1 -> 2  装备多了自己的数据(强化等级 / 耐久)、物品栏多了开了几行: 1 版没写这些, 缺的就是默认值
 ##   2 -> 3  技能多了"重置过几次": 2 版没写, 缺的就是 0(下一次重置还是第一次的价)
 ##   3 -> 4  人物多了任务日志(接着的任务 / 完成过几次 / 终身的计数 / 成就): 3 版没写, 缺的都是空的
-const VERSION := 4
+##   4 -> 5  人物多了名字 / 职业 / 特性, 技能多了锁了指令的: 4 版没写, 缺的都是默认值
+const VERSION := 5
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -78,7 +83,7 @@ static func read() -> Dictionary:
 			push_warning("SaveDB: " + e)
 	return out
 
-## 选人界面用的摘要: {"level", "exp", "next"(升到下一级要多少, 满级 0), "cleared"(通关过的地牢个数), "saved"}。
+## 选人界面用的摘要: {"name", "class"(职业表的 id), "level", "exp", "next"(升到下一级要多少, 满级 0), "cleared"(通关过的地牢个数), "saved"}。
 ## 没有存档是 {}。读不了的那几点照样记进 errors(和 read 一样)
 static func summary() -> Dictionary:
 	var data := read()
@@ -90,9 +95,18 @@ static func summary() -> Dictionary:
 		if int(data["cleared"][id]) > 0:
 			cleared += 1
 	return {
+		"name": str(player["name"]), "class": str(player["class"]),
 		"level": int(player["level"]), "exp": int(player["exp"]), "next": CharacterDB.exp_to_next(int(player["level"])),
 		"cleared": cleared, "saved": int(data["saved"]),
 	}
+
+## 另一个角色栏的摘要(选人界面一排角色栏各看一眼): 读的时候临时换过去, 读完换回来
+static func summary_at(slot_id: String) -> Dictionary:
+	var keep := slot
+	slot = slot_id
+	var out := summary()
+	slot = keep
+	return out
 
 ## 把 data 写成存档(先写临时文件再改名)。返回写没写成
 static func write(data: Dictionary) -> bool:
@@ -126,6 +140,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	if version < 1 or version > VERSION:
 		_fail("存档的版本是 '%s', 这里只认识 1 ~ %d" % [str(data.get("version")), VERSION])
 		return {}
+	JobDB.ensure_loaded()
+	TraitDB.ensure_loaded()
 	_upgrade(data, version)
 	var out := {
 		"version": VERSION,
@@ -150,13 +166,16 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		if rank <= 0:
 			continue   # 不是整数: _whole 已经记过一条了
 		ranks[def.id] = rank
-		spent += SkillDB.sp_spent(def, rank)
+		spent += SkillBook.sp_spent(def, rank)   # 天生具备的第 1 级没花 SP
 	out["player"] = {
+		"name": _name(player), "class": _class(player),
 		"level": level, "exp": exp,
 		"skills": {"sp": _whole(skills.get("sp"), "SP", spent, CAP, spent), "ranks": ranks, "hotbar": _hotbar(skills.get("hotbar")),
-			"resets": _whole(skills["resets"], "重置过几次技能", 0, CAP, 0) if skills.has("resets") else 0},
+			"resets": _whole(skills["resets"], "重置过几次技能", 0, CAP, 0) if skills.has("resets") else 0,
+			"locked": _locked(skills.get("locked", []), ranks)},
 		"inventory": _inventory(_block(player, "inventory", "人物的物品栏")),
 		"quests": _quests(_block(player, "quests", "人物的任务日志")),
+		"traits": _traits(_block(player, "traits", "人物的特性")),
 	}
 	var cleared_src: Dictionary = _block(data, "cleared", "通关记录")
 	var cleared := {}
@@ -172,9 +191,59 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	return out
 
 ## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)、
-## 3 版(没有任务日志)什么都不用补: 那几样不是默认值才写, 缺的就是默认值(没强化、满耐久、行数是配置里的初始值、没重置过、没接任务)
+## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
+## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁)
 static func _upgrade(data: Dictionary, _from: int) -> void:
 	data["version"] = VERSION
+
+## 人物的名字: 没写(4 版的存档)= 默认名; 写了空白的 / 不是文字的也按默认名算并报出来; 首尾空白去掉、超长的截掉(同创建角色时)
+static func _name(player: Dictionary) -> String:
+	if not player.has("name"):
+		return JobDB.default_name()
+	if not (player["name"] is String):
+		_fail("存档里人物的名字不是一段文字('%s'), 按默认的 '%s' 算" % [str(player["name"]), JobDB.default_name()])
+		return JobDB.default_name()
+	var name := JobDB.clean_name(str(player["name"]))
+	if name == "":
+		_fail("存档里人物的名字是空的, 按默认的 '%s' 算" % JobDB.default_name())
+		return JobDB.default_name()
+	return name
+
+## 人物的职业: 没写(4 版的存档)= 第一个基础职业; 职业表里没有的也按它算并报出来
+static func _class(player: Dictionary) -> String:
+	if not player.has("class"):
+		return JobDB.default_class()
+	if JobDB.has(str(player["class"])):
+		return str(player["class"])
+	_fail("存档里人物的职业 '%s' 不认识了, 按第一个基础职业 '%s' 算" % [str(player["class"]), JobDB.default_class()])
+	return JobDB.default_class()
+
+## 锁了指令的技能(SkillBook.to_save 的 locked): 只收学了(等级 > 0)又配了指令的, 别的丢掉
+static func _locked(v, ranks: Dictionary) -> Array:
+	var out: Array = []
+	for id in _list(v, "锁了指令的技能"):
+		if not (id is String) or not (ranks.has(str(id)) and SkillDB.skill(str(id)).has_command()):
+			_fail("锁了指令的技能 '%s' 不对了(不认识 / 没学 / 没有指令), 丢掉" % str(id))
+		elif not out.has(str(id)):
+			out.append(str(id))
+	return out
+
+## 特性的那一段(TraitBook.to_save 的格式): 每个特性的等级、一共拿到过多少 QP、重置过几次。不认识的特性丢掉; 等级夹在 0 ~ 最高级
+static func _traits(src: Dictionary) -> Dictionary:
+	var levels := {}
+	var levels_src: Dictionary = _block(src, "levels", "特性")
+	for id in levels_src:
+		var t := TraitDB.def(str(id))
+		if t == null:
+			_fail("存档里的特性 '%s' 不认识了, 丢掉" % str(id))
+			continue
+		var rank := _whole(levels_src[id], "特性 %s 的等级" % t.id, 0, t.max_rank, 0)
+		if rank > 0:
+			levels[t.id] = rank
+	return {
+		"levels": levels, "qp": _whole(src.get("qp", 0), "一共拿到过多少 QP", 0, CAP, 0),
+		"resets": _whole(src.get("resets", 0), "重置过几次特性", 0, CAP, 0),
+	}
 
 ## 技能栏: SLOT_COUNT 格, 每一格是一个主动技能的 id 或者 ""。太长的截掉, 太短的补空;
 ## 不是字符串 / 不认识的 / 被动和强制的 / 放了两格的第二格, 都清成空格

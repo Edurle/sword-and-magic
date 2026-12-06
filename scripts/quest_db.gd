@@ -17,7 +17,8 @@ extends RefCounted
 ##        "giver": "merchant", "turn_in": "guard", "level": 1, "requires": ["first_errand"],
 ##        "objectives": [{"type": "kill", "monster": "slime", "count": 3}],
 ##        "auto": false,
-##        "rewards": {"exp": 60, "gold": 30, "items": [{"id": "potion_hp_small", "count": 2}]}}
+##        "advance": "blade_saint",
+##        "rewards": {"exp": 60, "gold": 30, "qp": 1, "items": [{"id": "potion_hp_small", "count": 2}]}}
 ##     id / name   必写; name 是英文原文, 翻译键(别的话写在 data/i18n/quests.csv)
 ##     desc        可选: 说明(英文原文, 翻译键)
 ##     kind        可选: main(主线)/ side(支线)/ daily(每日)/ repeat(重复), 不写 side
@@ -28,9 +29,14 @@ extends RefCounted
 ##     objectives  必写, 至少一条合格的目标(写法见 QuestGoal 的文件头):
 ##                   kill(monster / rank)/ collect(item, keep)/ clear(dungeon)/ talk(npc)/ level(level)/ break(breakable)
 ##     auto        可选: true = 目标够了当场完成并发奖(不写 = 回 turn_in 那个 NPC 那儿交)
-##     rewards     可选: exp / gold(>= 0 的整数)、items([{id, count}]); 都不写 = 没有奖励
+##     advance     可选: 交了这个任务转成哪一档职业(职业表 classes.json 的 id): 转职 / 觉醒只走任务(和 DNF 一样), 交成了 Player.advance_to。
+##                 写错了当没有。这种任务不能是主线(先按支线算); 它的 level 不能比那一档职业要的等级低(先按那个等级算);
+##                 只有现在的职业转得到它的人才接得了(见 QuestLog.can_accept)
+##     rewards     可选: exp / gold / qp(>= 0 的整数; qp = 特性点数, 花在个性技能上, 见 TraitDB)、items([{id, count}]); 都不写 = 没有奖励
+##                 (成就的 rewards 也是这一套, 没有 advance)
 ##
 ## 想加一个任务: 往 quests 里加一份(先给 towns.json 里那个 NPC 写上 npc)。表里现有的任务是测试数据, 不是正式内容。
+## 校验时的依赖: 这里 -> TownDB / WorldDB / MonsterDB / ItemDB / BreakableDB / CharacterDB(见下面两段), 再加 JobDB(advance 要是职业表里的 id)。
 ##
 ## world.json 的 unlock 里可以写 "quests": [任务 id](完成这些任务才开, 见 WorldDB / Game.unlock_state)。那些 id 在不在, 由这里查
 ## (不认识的从条件里拿掉、由世界地图报错——留着的话那块区域 / 地牢永远开不了)。任务的目标里要查地牢, 所以读的时候两个方向只有一个:
@@ -69,6 +75,7 @@ static func ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
+	JobDB.ensure_loaded()   # 任务的 advance 要对着职业表查
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
@@ -194,7 +201,7 @@ static func _parse_quest(raw: Dictionary, ids: Dictionary) -> QuestDef:
 		return null
 	ids[id] = true
 	var where := "任务 '%s'" % id
-	_check_keys(raw, ["id", "name", "desc", "kind", "giver", "turn_in", "level", "requires", "objectives", "auto", "rewards"], where + " ")
+	_check_keys(raw, ["id", "name", "desc", "kind", "giver", "turn_in", "level", "requires", "objectives", "auto", "advance", "rewards"], where + " ")
 	var q := QuestDef.new()
 	q.id = id
 	q.display_name = _text(raw, "name", where, id)
@@ -226,6 +233,23 @@ static func _parse_quest(raw: Dictionary, ids: Dictionary) -> QuestDef:
 		q.level = int(level)
 	else:
 		_fail("%s 的 level 要是 1 ~ %d 的整数(接任务要求的等级): '%s', 先按 1 算" % [where, CharacterDB.max_level(), str(level)])
+	# 交了它转成哪一档职业: 转职 / 觉醒的任务不能是主线("完成过去的任务"会替人转职), 等级不能比那一档职业要的低
+	var advance = raw.get("advance", "")
+	if advance is String and advance != "":
+		if JobDB.has(advance):
+			q.advance = advance
+		else:
+			_fail("%s 的 advance 要是职业表里的 id(交了这个任务转成哪一档): '%s', 当没有" % [where, advance])
+	elif raw.has("advance"):
+		_fail("%s 的 advance 要是一段文字(职业的 id): '%s', 当没有" % [where, str(advance)])
+	if q.advance != "":
+		if q.kind == QuestDef.Kind.MAIN:
+			_fail("%s 是转职 / 觉醒的任务(advance), 不能是主线(完成过去的任务会替人转职): 先按支线算" % where)
+			q.kind = QuestDef.Kind.SIDE
+		var wanted: int = JobDB.def(q.advance).level
+		if q.level < wanted:
+			_fail("%s 转成 '%s'(要 Lv.%d), 可任务的 level 是 %d: 先按 Lv.%d 算" % [where, q.advance, wanted, q.level, wanted])
+			q.level = wanted
 	var list = raw.get("requires", [])
 	if not (list is Array):
 		_fail("%s 的 requires 要是一个数组(要先完成的任务的 id): '%s', 当没写" % [where, str(list)])
@@ -366,17 +390,17 @@ static func parse_goal(v, where: String, types: Array) -> QuestGoal:
 				_fail("%s 的 kind 要是一段文字(任务的种类): '%s', 先按任意一种算" % [where, str(kind)])
 	return g
 
-## 奖励(任务的 rewards / 成就的 rewards): {"exp": 经验, "gold": 金币, "items": [{"id", "count"}]}。
+## 奖励(任务的 rewards / 成就的 rewards): {"exp": 经验, "gold": 金币, "qp": 特性点数, "items": [{"id", "count"}]}。
 ## 不写 / 写坏了的字段当 0 / 不收; items 里 id 不认识的那一条不收
 static func parse_rewards(v, where: String) -> Dictionary:
-	var out := {"exp": 0, "gold": 0, "items": []}
+	var out := {"exp": 0, "gold": 0, "qp": 0, "items": []}
 	if v == null:
 		return out
 	if not (v is Dictionary):
-		_fail("%s 的 rewards 要是一个对象(exp / gold / items): '%s', 当没有奖励" % [where, str(v)])
+		_fail("%s 的 rewards 要是一个对象(exp / gold / qp / items): '%s', 当没有奖励" % [where, str(v)])
 		return out
-	_check_keys(v, ["exp", "gold", "items"], "%s 的 rewards " % where)
-	for k: String in ["exp", "gold"]:
+	_check_keys(v, ["exp", "gold", "qp", "items"], "%s 的 rewards " % where)
+	for k: String in ["exp", "gold", "qp"]:
 		if v.has(k):
 			if ItemDB.whole_number(v[k], 0):
 				out[k] = int(v[k])
@@ -405,16 +429,22 @@ static func parse_rewards(v, where: String) -> Dictionary:
 		out["items"].append({"id": id, "count": count})
 	return out
 
-## 奖励写成几段(已翻译): exp / gold 用 I18n.num 写好; 道具是 "名字 x个数"。gained = true 的时候经验 / 金币前面带 +(交了任务 / 达成了成就,
-## 头顶飘"得了什么"的时候用)
-static func reward_lines(rewards: Dictionary, gained := false) -> PackedStringArray:
+## 奖励写成几段(已翻译): exp / gold 用 I18n.num 写好; 道具是 "名字 x个数"; 特性点数是 "+1 QP"。gained = true 的时候经验 / 金币 / QP 前面带 +
+## (交了任务 / 达成了成就, 头顶飘"得了什么"的时候用)。转职的任务多一段 "Advance to <职业名>"(任务手册 / 说话的面板里写, 头顶不飘它)
+static func reward_lines(rewards: Dictionary, gained := false, advance := "") -> PackedStringArray:
 	var out: PackedStringArray = []
 	var exp := int(rewards.get("exp", 0))
 	var gold := int(rewards.get("gold", 0))
+	var qp := int(rewards.get("qp", 0))
 	if exp > 0:
 		out.append(I18n.f("+%s EXP", [I18n.num(exp)]) if gained else I18n.f("%s EXP", [I18n.num(exp)]))
 	if gold > 0:
 		out.append(I18n.f("+%s G", [I18n.num(gold)]) if gained else I18n.f("%s G", [I18n.num(gold)]))
+	if qp > 0:
+		out.append(I18n.f("+%d QP", [qp]) if gained else I18n.f("%d QP", [qp]))
+	var target := JobDB.def(advance)
+	if not gained and target != null:
+		out.append(I18n.f("Advance to %s", [I18n.t(target.display_name)]))
 	for e: Dictionary in rewards.get("items", []):
 		var def := ItemDB.item(str(e["id"]))
 		out.append(I18n.f("%s x%d", [I18n.t(def.display_name), int(e["count"])]))

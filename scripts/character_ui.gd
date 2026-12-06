@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## 人物的界面: 屏幕最底下的经验条(等级 + 这一级攒了多少)和人物属性窗口(P)。
-## 等级 / 经验 / 四维 / 能力都在 Player 里, 这里只显示。
+## 等级 / 经验 / 职业 / 四维 / 能力都在 Player 里, 这里只显示; 窗口的标题是人物的名字(玩家起的名字不过翻译)。
 ##
 ##   P / Esc   开关人物属性窗口(Esc 一次只关一个窗口: 物品栏、技能窗口各按一次才轮到这里)
 ##   拖标题那一行   把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
@@ -17,13 +17,15 @@ const EXP_SIDE := 16.0
 ## 人物属性窗口: 摆在技能窗口和物品栏窗口之间的那一列, 三个窗口能同时开着互不遮挡。
 ## 左边离屏幕 372(技能窗口 348 宽, 再留 8), 宽 248, 右边和物品栏窗口(从 622 起)隔着 2——三个窗口一排正好占满屏幕的宽度;
 ## 底边和技能窗口对齐(底部那一排的上面再留 12, 见 UiKit.WINDOW_BOTTOM), 往上长。
-## 高度约 510: 23 行属性表(12 号字、行距 15; 用 Label 的话一行 20 像素)+ 属强 / 属抗 5 行(列标题 + 四种属性, 见 ElementTable)。
-## 顶在 y ≈ 106: 窗口带里只有 311 px 高, 这扇窗口摆在哪儿都压进左上角的说明面板(躲不开, 量过); 说明面板按行让位——
+## 高度约 525: 24 行属性表(第一行是职业; 12 号字、行距 15; 用 Label 的话一行 20 像素)+ 属强 / 属抗 5 行(列标题 + 四种属性, 见 ElementTable)。
+## 顶在 y ≈ 91: 窗口带里只有 311 px 高, 这扇窗口摆在哪儿都压进左上角的说明面板(躲不开, 量过); 说明面板按行让位——
 ## 被它压到的那些行先收起来, 窗口关了再出来(HUD._yield_to_windows): 默认摆法下城镇里 6 行、地牢里 9 行说明全被压到,
 ## 只剩标题和地名 / 等级那一行。不想让它压着什么, 抓着标题拖走就是
 const WINDOW_LEFT := 372.0
 const WINDOW_WIDTH := 248.0
 const WINDOW_BOTTOM := UiKit.WINDOW_BOTTOM
+## 标题(人物的名字)最多这么宽: 名字比它宽的后面省略号(鼠标停在标题上看全名), 不把窗口撑宽、压到旁边的物品栏窗口上
+const NAME_WIDTH := 170.0
 
 ## 玩家的等级 / 经验 / 属性; 设好之后界面跟着它走
 var player: Player = null:
@@ -91,6 +93,7 @@ func exp_bar() -> Control:
 func _refresh_window() -> void:
 	if player == null:
 		return
+	_write_title()
 	_level_label.text = "Lv.%d" % player.level
 	var need := CharacterDB.exp_to_next(player.level)
 	if need <= 0:
@@ -98,6 +101,8 @@ func _refresh_window() -> void:
 	else:
 		_exp_label.text = "%s / %s  ·  %s%%" % [I18n.num(player.exp), I18n.num(need), I18n.num(player.exp_ratio() * 100.0, 2)]
 	_exp_mini.set_stats(player.level, player.exp, need)
+	# 第一行是职业(职业表里的名字, 已翻译; 转职 / 觉醒之后跟着换)
+	_set_row("class", player.class_title())
 	# 四维: 总数, 括号里是装备 / 技能给的加成(正的绿、负的红)
 	var b := player.stat_bonuses
 	_set_row("str", str(player.strength), int(b.get("str", 0)))
@@ -158,8 +163,20 @@ func _set_row(key: String, value: String, bonus := 0) -> void:
 func retranslate() -> void:
 	if _title == null:
 		return
-	_title.text = I18n.t("CHARACTER")
 	_refresh_window()
+
+## 人物的名字(窗口的标题; 还没接上人物的时候是职业表里的默认名)
+func player_name() -> String:
+	return player.player_name if player != null and is_instance_valid(player) else JobDB.default_name()
+
+## 标题写人物的名字(不过翻译: 玩家起的名字原样显示); 名字太长、标题里放不下的, 鼠标停在标题上看全名
+func _write_title() -> void:
+	_title.text = player_name()
+	_title.tooltip_text = player_name() if _name_trimmed() else ""
+
+## 名字在标题那一格里放不下(比 NAME_WIDTH 宽, 后面省略了)
+func _name_trimmed() -> bool:
+	return _title.get_theme_font("font").get_string_size(player_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, _title.get_theme_font_size("font_size")).x > NAME_WIDTH
 
 # ---------------------------------------------------------------- 构建
 ## 屏幕最底下的经验条: 不接鼠标(那一条在场地外面, 点不到东西)
@@ -198,7 +215,11 @@ func _build_window() -> void:
 	# 标题这一行是把整个窗口拖走的把手, 自己接鼠标; 里面的文字和弹簧不接鼠标, 按下才到得了这一行
 	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(head)
-	_title = UiKit.label(I18n.t("CHARACTER"), UiKit.KEY, 18, head)
+	_title = UiKit.label("", UiKit.KEY, 18, head)
+	# 名字最多占 NAME_WIDTH 宽: 再长的后面省略号, 窗口不被它撑宽
+	_title.custom_minimum_size = Vector2(NAME_WIDTH, 0.0)
+	_title.clip_text = true
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_spring(head)
 	_level_label = UiKit.label("Lv.1", UiKit.TEXT, 16, head)
 	var exp_row := HBoxContainer.new()
@@ -211,9 +232,10 @@ func _build_window() -> void:
 	_exp_mini.custom_minimum_size = Vector2(0, 8)
 	box.add_child(_exp_mini)
 
-	# 属性表: 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
+	# 属性表: 第一行是职业; 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
 	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率、异常状态抗性是总数 + 括号里的加成; HP / MP 的恢复量也是(数值是每分钟的)
 	_table = StatTable.new([
+		["class", "Class", true, false],
 		["str", "Strength", true, true],
 		["int", "Intelligence", true, true],
 		["vit", "Vitality", true, true],

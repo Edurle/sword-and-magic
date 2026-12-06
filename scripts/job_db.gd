@@ -1,0 +1,328 @@
+class_name JobDB
+extends RefCounted
+## 职业表(data/classes.json)的读取、校验和查询。只放数据, 不依赖场景节点。
+## 人物现在是什么职业、转职 / 觉醒的规则在 Player(class_id / advance_to); 技能属于哪个职业写在技能表(skills.json 的 class), 这里不认识技能。
+##
+## 配置文件的结构:
+##   {"slots": 4, "name": {"max": 12, "default": "PLAYER"}, "classes": [ {一档职业}, ... ]}
+##     slots        可选: 选人界面有几个角色栏, >= 1 的整数, 不写 1
+##     name         可选: 角色的名字。max = 最长几个字(>= 1 的整数, 不写 12); default = 新人物不写名字时叫什么(不写 "PLAYER")
+##     classes      职业, 每一档一份:
+##       {"id": "swordsman", "name": "Swordsman", "desc": "…", "special": {…}}
+##       {"id": "blade_saint", "name": "Blade Saint", "from": "swordsman", "level": 5, "desc": "…", "stats": {"str": 4}}
+##       {"id": "blade_god", "name": "Blade God", "from": "blade_saint", "level": 10, "awaken": true}
+##     id / name   必写; name 是英文原文, 翻译键(别的话写在 data/i18n/classes.csv)
+##     desc        可选: 说明(英文原文, 翻译键)
+##     from        可选: 上一档是谁。不写 = 基础职业(创建角色时选的那种); 别的档靠它分成几条路(转职有几条, 觉醒只有一条)
+##     level       可选: 进到这一档要的人物等级, >= 1 的整数, 不写 1
+##     awaken      可选, true = 这一档是觉醒(转职之后的进阶: 名字换一个, 技能表里标了 granted 的技能天生具备), 不写 false
+##     stats       可选: 属性成长, {键: 每升一级多长多少}, 键同人物表的 stats(CharacterDB.STATS), 值 >= 0。
+##                 按人物等级算、不看几级转的职(和 DNF 第三季之后一样); 没写的键沿用上一档的, 基础职业没写就是 0
+##     special     可选: 这一档的特殊能力条(原来在人物表里的那一块, 格式见 CharacterDB.parse_special)。不写沿用上一档的;
+##                 基础职业也可以有, 也可以一直没有(那样 HUD 不显示那一条、也不能放要消耗它的技能)
+##
+## 想加一档职业: 往 classes 里加一份(是它的下一档的那些职业各用 from 指过来)。表里现有的职业是测试数据, 不是正式内容。
+## 校验时的依赖: 这里 -> CharacterDB(属性的键、特殊能力条那一块的规则)。技能表 / 任务表指向这里(技能的 class / granted、任务的 advance), 这里不反过来认识它们。
+## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
+
+const PATH := "res://data/classes.json"
+const DEFAULT_SLOTS := 1
+const DEFAULT_NAME_MAX := 12
+const DEFAULT_NAME := "PLAYER"
+
+## 按配置里的顺序
+static var _classes: Array[JobDef] = []
+## 读取时发现的配置错误
+static var errors: PackedStringArray = []
+static var _loaded := false
+static var _slots := DEFAULT_SLOTS
+static var _name_max := DEFAULT_NAME_MAX
+static var _default_name := DEFAULT_NAME
+
+## 第一次用到的时候读配置; 读过了就什么都不做
+static func ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	var f := FileAccess.open(PATH, FileAccess.READ)
+	if f == null:
+		_fail("读不到配置文件 %s" % PATH)
+		return
+	var data = JSON.parse_string(f.get_as_text())
+	if not (data is Dictionary):
+		_fail("%s 不是一个 JSON 对象" % PATH)
+		return
+	_parse(data)
+	for e in errors:
+		push_warning("JobDB: " + e)
+
+static func _fail(msg: String) -> void:
+	errors.append(msg)
+
+## 清空。测试里往 _parse 喂了一份坏数据之后, 用它清掉再重新读真正的配置
+static func _reset() -> void:
+	_classes = []
+	errors = PackedStringArray()
+	_loaded = false
+	_slots = DEFAULT_SLOTS
+	_name_max = DEFAULT_NAME_MAX
+	_default_name = DEFAULT_NAME
+
+# ---------------------------------------------------------------- 读取
+static func _parse(data: Dictionary) -> void:
+	_slots = DEFAULT_SLOTS
+	_name_max = DEFAULT_NAME_MAX
+	_default_name = DEFAULT_NAME
+	_classes = []
+	if not ItemDB.whole_number(data.get("slots", 1), 1):
+		_fail("slots 要是一个 >= 1 的整数(选人界面有几个角色栏): '%s'" % str(data["slots"]))
+	else:
+		_slots = int(data["slots"]) if data.has("slots") else DEFAULT_SLOTS
+	if data.has("name"):
+		var name = data["name"]
+		if name is Dictionary:
+			for k in name:
+				if not ["max", "default"].has(k):
+					_fail("name 里有不认识的字段 '%s'(可以用的是 max / default)" % str(k))
+			if ItemDB.whole_number(name.get("max", DEFAULT_NAME_MAX), 1):
+				_name_max = int(name["max"]) if name.has("max") else DEFAULT_NAME_MAX
+			else:
+				_fail("name.max 要是一个 >= 1 的整数(名字最长几个字): '%s'" % str(name.get("max")))
+			var fallback = name.get("default", "PLAYER")
+			if fallback is String and fallback != "":
+				_default_name = fallback
+			else:
+				_fail("name.default 要是一段不为空的文字(新人物不写名字时叫什么): '%s'" % str(fallback))
+		else:
+			_fail("name 要是一个对象 {max, default}: '%s'" % str(name))
+	var list = data.get("classes", [])
+	if not (list is Array):
+		_fail("classes 要是一个数组: '%s'" % str(list))
+		list = []
+	var top := ["slots", "name", "classes"]
+	for k in data:
+		if not top.has(k):
+			_fail("配置文件里有不认识的字段 '%s'(可以用的是 %s)" % [str(k), str(top)])
+	# 先都读进来(每一份自己校验), 再查 from 指的在对不在、有没有成圈
+	for i in list.size():
+		var raw = list[i]
+		if not (raw is Dictionary):
+			_fail("classes[%d] 不是一个对象: '%s', 不要了" % [i, str(raw)])
+			continue
+		var d := _parse_class(raw, "classes[%d]" % i)
+		if d != null:
+			if _find(d.id) != null:
+				_fail("%s 的 id '%s' 和前面的一档重了, 这一档不要了" % ["classes[%d]" % i, d.id])
+			else:
+				_classes.append(d)
+	if _classes.is_empty():
+		_fail("classes 里一档职业都没有")
+		return
+	# 顺着 from 往上走要走到一个基础职业: 中途断了(不在表里 / 刚被去掉的)、转回自己这一串上的, 这一档也不要了——去掉一档从头再看,
+	# 挂在它下面的那些跟着断掉
+	var again := true
+	while again:
+		again = false
+		for d in _classes:
+			if d.from == "":
+				continue
+			var cur := d
+			var steps := 0
+			var broken := ""
+			while cur.from != "":
+				var up := _find(cur.from)
+				if up == null:
+					broken = "职业 '%s' 的 from '%s' 不在表里" % [cur.id, cur.from]
+					break
+				steps += 1
+				if steps > _classes.size():
+					broken = "职业 '%s' 的 from 转了一圈又回到自己这一串上" % d.id
+					break
+				cur = up
+			if broken != "":
+				_fail("%s, '%s' 这一档不要了" % [broken, d.id])
+				_classes.erase(d)
+				again = true
+				break
+	# (这里只看 _classes, 不走会读文件的查询: 测试里往 _parse 喂一份改过的表的时候 _loaded 还是 false)
+	var any_base := false
+	for d in _classes:
+		any_base = any_base or d.from == ""
+	if not any_base:
+		_fail("职业表里没有基础职业(不写 from 的那种, 创建角色时选的)")
+
+## 一档职业(raw 是配置里的那一份)。id / name 不合格、from / level / stats 写坏了的报出来; 整份不合格的返回 null
+static func _parse_class(raw: Dictionary, where: String) -> JobDef:
+	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special"], where)
+	var d := JobDef.new()
+	var id = raw.get("id", "")
+	if id is String and id != "":
+		d.id = id
+	else:
+		_fail("%s 的 id 要是一段不为空的文字, 这一档不要了" % where)
+		return null
+	var name = raw.get("name", "")
+	if name is String and name != "":
+		d.display_name = name
+	else:
+		_fail("%s '%s' 的 name 要是一段不为空的文字(写英文)" % [where, d.id])
+	var desc = raw.get("desc", "")
+	if desc is String:
+		d.desc = desc
+	else:
+		_fail("%s '%s' 的 desc 要是一段文字: '%s', 当没有" % [where, d.id, str(desc)])
+	var from = raw.get("from", "")
+	if from is String:
+		d.from = from
+	else:
+		_fail("%s '%s' 的 from 要是一段文字(上一档的 id): '%s', 当基础职业" % [where, d.id, str(from)])
+	if ItemDB.whole_number(raw.get("level", 1), 1):
+		d.level = int(raw["level"]) if raw.has("level") else 1
+	else:
+		_fail("%s '%s' 的 level 要是一个 >= 1 的整数: '%s', 先按 1 算" % [where, d.id, str(raw.get("level"))])
+		d.level = 1
+	var awaken = raw.get("awaken", false)
+	if awaken is bool:
+		d.awaken = awaken
+	else:
+		_fail("%s '%s' 的 awaken 只能是 true / false: '%s'" % [where, d.id, str(awaken)])
+	if raw.has("stats"):
+		var stats = raw["stats"]
+		if stats is Dictionary:
+			for k in stats:
+				var key := str(k)
+				if not CharacterDB.STATS.has(key):
+					_fail("%s '%s' 的 stats 里有不认识的键 '%s'(可以用的是 %s)" % [where, d.id, key, str(CharacterDB.STATS)])
+					continue
+				if not (stats[k] is int or stats[k] is float) or not is_finite(float(stats[k])) or float(stats[k]) < 0.0:
+					_fail("%s '%s' 的 stats.%s 要是一个 >= 0 的数(每升一级多长多少): '%s', 当 0" % [where, d.id, key, str(stats[k])])
+				else:
+					d.growth[key] = float(stats[k])
+		else:
+			_fail("%s '%s' 的 stats 要是一个对象 {键: 每级的量}: '%s', 当没有" % [where, d.id, str(stats)])
+	if raw.has("special"):
+		d.special = CharacterDB.parse_special(raw["special"], "%s '%s' 的 special" % [where, d.id], _fail)
+	return d
+
+## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
+static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
+	for k in raw:
+		if not allowed.has(k):
+			_fail("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(allowed)])
+
+## 只查已经读进来的数据, 不去读文件
+static func _find(id: String) -> JobDef:
+	for d in _classes:
+		if d.id == id:
+			return d
+	return null
+
+# ---------------------------------------------------------------- 查询
+## 全部的职业, 按配置里的顺序
+static func classes() -> Array[JobDef]:
+	ensure_loaded()
+	return _classes
+
+## id 这一档; 没有返回 null
+static func def(id: String) -> JobDef:
+	ensure_loaded()
+	return _find(id)
+
+static func has(id: String) -> bool:
+	return def(id) != null
+
+## 基础职业(创建角色时选的那种), 按配置里的顺序
+static func base_classes() -> Array[JobDef]:
+	var out: Array[JobDef] = []
+	for d in classes():
+		if d.is_base():
+			out.append(d)
+	return out
+
+## 新人物没指定职业时的那一档: 排最前面的基础职业(表里一档都没有时是 "")
+static func default_class() -> String:
+	var bases := base_classes()
+	return bases[0].id if not bases.is_empty() else ""
+
+## 从基础职业到 id 这一档的一串(含头尾); 没有这个职业返回空的
+static func line(id: String) -> Array[JobDef]:
+	ensure_loaded()
+	var out: Array[JobDef] = []
+	var cur := _find(id)   # 顺着链往上只查已经读进来的, 不用 def(那会再问一次读没读过)
+	var guard := 0
+	while cur != null and guard <= _classes.size():
+		out.push_front(cur)
+		cur = _find(cur.from)
+		guard += 1
+	return out
+
+## id 的下一档有哪些(from 是它的那些), 按配置里的顺序
+static func next(id: String) -> Array[JobDef]:
+	var out: Array[JobDef] = []
+	for d in classes():
+		if d.from == id and d.id != "":
+			out.append(d)
+	return out
+
+## id 是第几档(基础职业 1, 转职 2, 觉醒 3 …); 没有这个职业是 0
+static func stage(id: String) -> int:
+	return line(id).size()
+
+## owner 这个职业在不在 class_id 的职业链上(owner 是 "" = 谁都算: 通用的东西)
+static func owns(class_id: String, owner: String) -> bool:
+	if owner == "":
+		return true
+	for d in line(class_id):
+		if d.id == owner:
+			return true
+	return false
+
+## class_id 的人物到了 level 级时, 属性 key 比人物表的基础值多多少: 职业链上最近的一档写的每级的量 x (level - 1), 四舍五入。
+## 看的是现在的等级, 不看几级转的职
+static func growth(class_id: String, key: String, level: int) -> int:
+	var per := 0.0
+	for d in line(class_id):
+		if d.growth.has(key):
+			per = float(d.growth[key])
+	return roundi(per * float(maxi(level, 1) - 1))
+
+## class_id 的特殊能力条: 职业链上最近的一档写的那一块; 一直没有返回 null(没有特殊能力)
+static func special(class_id: String) -> CharacterDB.Special:
+	var found: CharacterDB.Special = null
+	for d in line(class_id):
+		if d.special != null:
+			found = d.special
+	return found
+
+## class_id 的人物现在能不能转成 target: "" = 能, 否则是原因(已翻译)
+static func can_advance(class_id: String, level: int, target: String) -> String:
+	var t := def(target)
+	if t == null:
+		return I18n.t("No such class")
+	if target == class_id or owns(class_id, target):
+		return I18n.f("Already %s", [I18n.t(t.display_name)])
+	if t.from != class_id:
+		return I18n.t("Not the next step of your class")
+	if level < t.level:
+		return I18n.f("Requires Lv.%d", [t.level])
+	return ""
+
+## 选人界面有几个角色栏
+static func slots() -> int:
+	ensure_loaded()
+	return _slots
+
+## 角色的名字最长几个字
+static func name_max() -> int:
+	ensure_loaded()
+	return _name_max
+
+## 新人物不写名字时叫什么
+static func default_name() -> String:
+	ensure_loaded()
+	return _default_name
+
+## 名字合不合规矩(去掉首尾空白、超长的截掉之后不为空): 返回整理好的名字, "" = 不能用
+static func clean_name(raw: String) -> String:
+	var name := raw.strip_edges().left(name_max())
+	return name

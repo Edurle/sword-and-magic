@@ -5,14 +5,15 @@ extends Node2D
 ## 经验条 / 人物属性窗口在 CharacterUI 节点里, 选地牢和难度的世界地图在 WorldMapUI 节点里,
 ## 通关的结算画面在 ClearUI 节点里(这一趟的记录 RunLog 归 Game),
 ## 商店窗口在 ShopUI 节点里(商店的配置在 ShopDB, 钱和买卖在人物的 Inventory 里, 开 / 关商店由 Game 说了算);
-## 任务手册 / 和 NPC 说话的面板在 QuestUI 节点里(任务在 QuestDB / 人物的 QuestLog 里; 说话的面板由 Game 说了算);
+## 任务手册 / 和 NPC 说话的面板在 QuestUI 节点里(任务在 QuestDB / 人物的 QuestLog 里; 说话的面板由 Game 说了算),
+## 特性窗口(个性技能 / 特性技能)在 TraitUI 节点里(点数在人物的 TraitBook 里; 任务手册标题旁的 Traits 开它);
 ## 系统菜单和设置窗口在 SystemUI 节点里(开 / 关由 Game 说了算: Esc 没有别的窗口要的时候, 见 Game.open_system_menu);
 ## 地牢里的可破坏物(Breakable)碎了, 这里在它站的地方放一滩碎片(DebrisFx)。
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
 ## SystemUI 排在 WorldMapUI 后面(整个场景的最后): 开着的时候它在输入链的最前面, 别的窗口和 Game 都收不到按键。
 ## ShopUI 排在 ItemUI 后面: Esc 先关商店, 再轮到物品栏窗口。
-## QuestUI 排在 CharacterUI 前面: Esc 先关人物窗口, 再轮到它(任务手册 / 和 NPC 说话的面板), 最后才轮到结算画面。
+## TraitUI 排在 CharacterUI 前面、QuestUI 后面: Esc 先关人物窗口, 再关特性窗口, 再轮到任务手册 / 说话的面板, 最后才轮到结算画面。
 ## ClearUI 排在 HUD 的前面: Esc 最后才轮到它(别的窗口开着时先关那些)。
 ## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
 ## FX 层的 z_index(main.tscn)比怪物头顶的信息(MonsterTag)高: 伤害数字和特效画在名字 / 血条的上面。
@@ -23,6 +24,7 @@ extends Node2D
 @onready var clear_ui: ClearUI = $ClearUI
 @onready var shop_ui: ShopUI = $ShopUI
 @onready var quest_ui: QuestUI = $QuestUI
+@onready var traits_ui: CanvasLayer = $TraitUI
 @onready var hud: CanvasLayer = $HUD
 @onready var items: CanvasLayer = $ItemUI
 @onready var skills_ui: CanvasLayer = $SkillUI
@@ -84,6 +86,9 @@ func _ready() -> void:
 	quest_ui.game = game
 	game.npc_talk_requested.connect(quest_ui.open_talk)
 	game.dialog_closed.connect(quest_ui.closed_by_game)
+	# 特性窗口: 任务手册标题旁的 Traits 开 / 关它(学了什么、点数够不够在人物的 TraitBook / Player 里)
+	traits_ui.player = game.player
+	quest_ui.traits_requested.connect(traits_ui.toggle_window)
 	# 接了 / 交了任务、达成了成就、称号换了档: 头顶报一声, 换档用横幅
 	game.player.quests.quest_accepted.connect(_on_quest_accepted)
 	game.player.quests.quest_completed.connect(_on_quest_completed)
@@ -97,7 +102,7 @@ func _ready() -> void:
 	# 增益图标摆在快捷栏的上面; 手里拿着物品点到技能窗口 / 技能栏 / 人物属性窗口 / 结算画面 / 商店窗口上不算扔,
 	# 拖到开着的商店窗口上松开 = 卖给商店
 	skills_ui.place_buffs_above(items.quick_bar())
-	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels() + quest_ui.panels()
+	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels() + quest_ui.panels() + traits_ui.panels()
 	items.sell_target = shop_ui.sell_held
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
@@ -109,6 +114,8 @@ func _ready() -> void:
 	game.player.sp_gained.connect(_on_sp_gained)
 	game.player.leveled_up.connect(_on_leveled_up)
 	game.player.item_blocked.connect(_on_item_blocked)
+	# 转职 / 觉醒了(交了转职任务): 头顶报一声, 觉醒另用横幅
+	game.player.class_changed.connect(_on_class_changed)
 	# 身上的装备磨到 0 了: 头顶报一句(数据在人物的 Inventory 里)
 	game.player.inventory.gear_worn_out.connect(_on_gear_worn_out)
 
@@ -255,7 +262,9 @@ func _on_unlocks_announced(areas: Array[GameData.AreaDef], dungeons: Array[GameD
 
 ## 升级了(HP / MP 回满、SP 进技能书都在 Player 里): 脚下一圈金色光环, 头顶报一下(比 "SP +N" 高一截, 不叠在一起)。
 ## 不用横幅: 清空最后一个怪的时候 "ROOM CLEARED" 和升级是同一时刻。
-## 同一帧里又升了一次(交任务的经验是分几次给的): 并进已经飘出来的那一句
+## 同一帧里又升了一次(交任务的经验是分几次给的): 并进已经飘出来的那一句。
+## 这几级里得了 TP(和 DNF 一样到了等级每级一点, 见 CharacterDB.tp_total): 接在升级那一句的上面再报一句, 同一帧里的并成一句;
+## "TP +N" 和 "SP +N" 一样只有缩写和数字, 不用翻译
 func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 	var player := game.player
 	RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
@@ -264,6 +273,25 @@ func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 		_level = _band_spawn(_level_text(to), UiKit.KEY, 24, true)
 	else:
 		_level.text = _level_text(to)
+	var tp := CharacterDB.tp_total(to) - CharacterDB.tp_total(to - gained)
+	if tp > 0:
+		_tp_total += tp
+		if _tp == null:
+			_tp = _band_spawn("TP +%d" % _tp_total, UiKit.KEY, 20, true)
+		else:
+			_tp.text = "TP +%d" % _tp_total
+
+## 转职 / 觉醒了(交了转职任务, 和 DNF 一样): 头顶报一声"转职为 <职业名>"——它跟着交任务的提示一起飘, 当任务提示的下一句排(接了 / 交了的上面);
+## 觉醒另用横幅(和称号换档一样排队报 2.2 秒)
+func _on_class_changed(id: String, awakened: bool) -> void:
+	var job := JobDB.def(id)
+	if job == null:
+		return
+	if awakened:
+		_quest_notice(I18n.f("Awakened  ·  %s", [I18n.t(job.display_name)]), UiKit.KEY, 22)
+		hud.queue_banner(I18n.f("AWAKENED   ·   %s", [I18n.t(job.display_name)]), UiKit.KEY, 2.2)
+	else:
+		_quest_notice(I18n.f("Advanced  ·  %s", [I18n.t(job.display_name)]), UiKit.KEY, 22)
 
 func _level_text(to: int) -> String:
 	return I18n.f("LEVEL UP!  Lv.%d", [to]) if _level_gained == 1 else I18n.f("LEVEL UP!  x%d  ·  Lv.%d", [_level_gained, to])
@@ -288,6 +316,9 @@ var _sp: FloatingText = null
 var _sp_total := 0
 var _level: FloatingText = null
 var _level_gained := 0
+## 升级带了 TP 的那一句(排在升级的上面); 同一帧里升了几次得的 TP 并进它
+var _tp: FloatingText = null
+var _tp_total := 0
 var _band_low: Array[FloatingText] = []
 var _band: Array[FloatingText] = []
 
@@ -304,6 +335,8 @@ func _process(_delta: float) -> void:
 	_sp_total = 0
 	_level = null
 	_level_gained = 0
+	_tp = null
+	_tp_total = 0
 	_band_low.clear()
 	_band.clear()
 

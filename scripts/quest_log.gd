@@ -12,8 +12,10 @@ extends RefCounted
 ##     主线接上就追踪(追踪着的没到 track_max)
 ##   - 目标都够了 = 能交(is_ready)。auto 的当场交并发奖; 别的回 turn_in 那个 NPC 那儿交(complete)。
 ##     主线过了等级(is_past: 人物等级 >= 任务等级 + QuestDB.past_after)不看目标就能交
-##   - 交: collect 的东西从物品栏里拿走(keep 的不拿)、发奖(经验可能连着升级 / 金币 / 道具)。东西不够 / 奖励的道具放不下交不了, 返回原因、什么都不改。
+##   - 交: collect 的东西从物品栏里拿走(keep 的不拿)、发奖(经验可能连着升级 / 金币 / 特性点数 QP / 道具)。东西不够 / 奖励的道具放不下交不了, 返回原因、什么都不改。
 ##     交成了记一笔 quest 计数(成就用); 一次性的从此不能再接, 每日的记下是哪个重置日完成的
+##   - 转职 / 觉醒(和 DNF 一样只走任务): 任务的 advance 是交了它转成哪一档职业。接不了另一条路的(现在的职业转不到它, can_accept 里查),
+##     交成了 Player.advance_to(等级不够交不了); 转过去之后接着的别的转职任务(现在转不到的了)自动放弃
 ##   - 放弃(abandon): 接着的才能放弃, 进度不要了
 ##   - 完成过去的任务(catch_up, 和 DNF 一样): 过了等级的主线, 接没接着都算, 按等级、配置里的顺序一个一个完成掉(发奖)
 ##   - 成就: 记一笔 / 调 check 之后, 还没达成、条件够了的成就达成: 加分、发奖(achievement_unlocked);
@@ -135,8 +137,9 @@ func _settle(player: Player) -> void:
 	_check_achievements(player)
 
 # ---------------------------------------------------------------- 接 / 放弃
-## 现在能不能接这个任务: 能返回 "", 不能返回原因(已翻译)
-func can_accept(q: QuestDef, level: int) -> String:
+## 现在能不能接这个任务: 能返回 "", 不能返回原因(已翻译)。level / class_id 是人物现在的等级和职业(转职的任务只有转得到它的人接得了, 排在最后看;
+## class_id 不写 = 还没选过职业的新人物, 职业表的第一个基础职业)
+func can_accept(q: QuestDef, level: int, class_id := JobDB.default_class()) -> String:
 	if q == null:
 		return I18n.t("No such quest")
 	if active.has(q.id):
@@ -157,6 +160,11 @@ func can_accept(q: QuestDef, level: int) -> String:
 		return I18n.f("At most %d quests at a time", [QuestDB.max_active])
 	if q.kind != QuestDef.Kind.MAIN and _side_count() >= QuestDB.max_side_active:
 		return I18n.f("At most %d quests other than the main line at a time", [QuestDB.max_side_active])
+	# 转职 / 觉醒的任务排在最后看: 任务自己的条件(前置、等级)先说
+	if q.advance != "":
+		var blocked := JobDB.can_advance(class_id, level, q.advance)
+		if blocked != "":
+			return blocked
 	return ""
 
 ## 接着的任务里不是主线的有几个
@@ -169,8 +177,8 @@ func _side_count() -> int:
 	return n
 
 ## 接一个任务(能接才接, 见 can_accept), 返回接没接。进度从现在开始数; 主线接上就追踪
-func accept(q: QuestDef, level: int) -> bool:
-	if q == null or can_accept(q, level) != "":
+func accept(q: QuestDef, level: int, class_id := JobDB.default_class()) -> bool:
+	if q == null or can_accept(q, level, class_id) != "":
 		return false
 	_begin(q)
 	quest_accepted.emit(q.id)
@@ -222,7 +230,8 @@ func times_done(id: String) -> int:
 # ---------------------------------------------------------------- 交
 ## 交一个接着的任务: 目标都够了(主线过了等级的不用管目标)才交得成, 返回 ""。
 ## collect 的东西不够(没过等级的时候)、奖励的道具物品栏放不下: 什么都不改, 返回原因(已翻译)。
-## 交成了: 拿走 collect 的东西(keep 的不拿), 发奖, 记完成, 发 quest_completed / changed
+## 交成了: 拿走 collect 的东西(keep 的不拿), 发奖, 记完成, 发 quest_completed; 转职 / 觉醒的任务在这之后才转职(报信的次序: 交了任务、
+## 得了什么, 然后才是"转职为 ..."), 最后发 changed
 func complete(id: String, player: Player) -> String:
 	var q := QuestDB.quest(id)
 	if q == null or not active.has(id):
@@ -244,7 +253,12 @@ func complete(id: String, player: Player) -> String:
 	for e: Dictionary in q.rewards.get("items", []):
 		if player.inventory.room_for(ItemDB.item(str(e["id"]))) < int(e["count"]):
 			return I18n.t("Inventory full")
-	# 先记成"交了、不算接着的", 再拿东西、发奖: 它们会改物品栏 / 让人物升级, 那些信号再进来 check 的时候不能把这个任务再交一遍
+	# 转职 / 觉醒的任务: 现在转不过去(等级不够那一档职业)就交不了, 什么都不改
+	if q.advance != "":
+		var blocked := JobDB.can_advance(player.class_id, player.level, q.advance)
+		if blocked != "":
+			return blocked
+	# 先记成"交了、不算接着的", 再拿东西、转职、发奖: 它们会改物品栏 / 让人物升级, 那些信号再进来 check 的时候不能把这个任务再交一遍
 	active.erase(id)
 	for item_id: String in take:
 		player.inventory.take_items(item_id, int(take[item_id]))
@@ -255,16 +269,28 @@ func complete(id: String, player: Player) -> String:
 	counters["quest:"] = count("quest:") + 1
 	counters["quest:" + QuestDef.KIND_NAMES[q.kind]] = count("quest:" + QuestDef.KIND_NAMES[q.kind]) + 1
 	quest_completed.emit(id, q.rewards)
+	if q.advance != "":
+		player.advance_to(q.advance)
+		_drop_closed_advances()
 	changed.emit()
 	_check_achievements(player)
 	return ""
 
-## 发奖: 经验(可能连着升级)、金币(夹在上限里)、道具(放不下的那部分就没有了: 交之前已经看过放得下)
+## 转过去了: 接着的别的转职任务自动放弃——能接的时候它们和刚交的这个是同一个职业的下一档, 现在的职业不是它们的上一档了, 再也交不成
+func _drop_closed_advances() -> void:
+	for id in active.keys():
+		var q := QuestDB.quest(str(id))
+		if q != null and q.advance != "":
+			active.erase(id)
+
+## 发奖: 经验(可能连着升级)、金币(夹在上限里)、特性点数 QP、道具(放不下的那部分就没有了: 交之前已经看过放得下)
 static func _grant(rewards: Dictionary, player: Player) -> void:
 	if int(rewards.get("exp", 0)) > 0:
 		player.gain_exp(int(rewards["exp"]))
 	if int(rewards.get("gold", 0)) > 0:
 		player.inventory.add_gold(int(rewards["gold"]))
+	if int(rewards.get("qp", 0)) > 0:
+		player.gain_qp(int(rewards["qp"]))
 	for e: Dictionary in rewards.get("items", []):
 		var def := ItemDB.item(str(e["id"]))
 		player.inventory.add(def, int(e["count"]))
@@ -327,19 +353,19 @@ func track(id: String, on: bool) -> bool:
 func _involves(q: QuestDef, npc_id: String) -> bool:
 	return q.giver == npc_id or q.turn_in == npc_id
 
-## 在这个 NPC 那儿现在能接的任务, 按配置里的顺序
-func available_at(npc_id: String, level: int) -> Array[QuestDef]:
+## 在这个 NPC 那儿现在能接的任务, 按配置里的顺序(level / class_id 同 can_accept)
+func available_at(npc_id: String, level: int, class_id := JobDB.default_class()) -> Array[QuestDef]:
 	var out: Array[QuestDef] = []
 	for q in QuestDB.quests():
-		if q.giver == npc_id and can_accept(q, level) == "":
+		if q.giver == npc_id and can_accept(q, level, class_id) == "":
 			out.append(q)
 	return out
 
-## 现在能接的任务(在谁那儿接都算, 任务手册的可接那一页用), 按配置里的顺序
-func available_list(level: int) -> Array[QuestDef]:
+## 现在能接的任务(在谁那儿接都算, 任务手册的可接那一页用), 按配置里的顺序(level / class_id 同 can_accept)
+func available_list(level: int, class_id := JobDB.default_class()) -> Array[QuestDef]:
 	var out: Array[QuestDef] = []
 	for q in QuestDB.quests():
-		if can_accept(q, level) == "":
+		if can_accept(q, level, class_id) == "":
 			out.append(q)
 	return out
 
@@ -370,7 +396,7 @@ func npc_mark(npc_id: String, player: Player) -> int:
 				return Mark.READY
 			if mark == Mark.NONE:
 				mark = Mark.PROGRESS
-		elif q.giver == npc_id and can_accept(q, player.level if player != null else 1) == "":
+		elif q.giver == npc_id and can_accept(q, player.level if player != null else 1, player.class_id if player != null else JobDB.default_class()) == "":
 			mark = Mark.AVAILABLE
 	return mark
 

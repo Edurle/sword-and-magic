@@ -1,13 +1,16 @@
 class_name TitleScreen
 extends CanvasLayer
 ## 选人界面(和 DNF 的角色选择一样): 游戏的入口场景(project.godot 的主场景)。
-## 一个角色栏: 有角色时写着名字 / 等级 / 经验 / 通关过几个地牢, 下面是 GAME START(进游戏: 那边开局读档)、
-## DELETE CHARACTER(先弹确认框——删了就找不回来, DNF 也是)、QUIT; 没有角色时是 CREATE CHARACTER(进游戏: 那边新建人物并存档)、QUIT。
-## 按键: ↑ ↓(W S 也行)选, Enter / J 确认, Esc 退出(确认框开着时是取消), F2 换语言; 鼠标也能点。
-## 这里只看存档的摘要(SaveDB.summary), 读档 / 新建的规则在 main.tscn 的 Game 里: 进游戏 = 换到那个场景。
-## 文字都过 I18n.t / f(见 i18n.gd): 写死的记着是哪几个控件, 换语言的时候 retranslate() 重写一遍。
+## 一排角色栏(几个在职业表的 slots): 有角色的写着名字、职业、等级、经验、通关过几个地牢, 空的写着 EMPTY SLOT。
+## 选中了有角色的: GAME START(进游戏: 那边开局读档)、DELETE CHARACTER(先弹确认框——删了就找不回来, DNF 也是)、QUIT;
+## 选中了空的: CREATE CHARACTER(起名 → 选基础职业 → 进游戏: 那边新建人物并存档)、QUIT。
+## 按键: ← →(A D 也行)换角色栏, ↑ ↓(W S 也行)选按钮, Enter / J 确认, Esc 退出(确认框 / 创建角色开着的时候是取消), F2 换语言; 鼠标也能点。
+## 起名那一步例外: 名字框拿着键盘焦点, 别的键都是往名字里打的(J 也是), 只有回车定下名字。
+## 这里只看存档的摘要(SaveDB.summary_at), 读档 / 新建的规则在 main.tscn 的 Game 里: 进游戏 = 换到那个场景;
+## 创建角色定下的名字和职业经 Game.new_name / new_class 带过去。选中的是第几个角色栏记在 SaveDB.slot(进游戏 / 删除都对着它)。
+## 文字都过 I18n.t / f(见 i18n.gd): 写死的记着是哪几个控件, 换语言的时候 retranslate() 重写一遍。人物的名字不过翻译(玩家起的, 原样显示)。
 
-## 选了"游戏开始" / "创建角色": 要进游戏了(launches 为 true 时接着换场景)
+## 选了"游戏开始" / 创建好了角色: 要进游戏了(launches 为 true 时接着换场景)
 signal play_requested
 
 const KEY := UiKit.KEY
@@ -19,9 +22,13 @@ const MAIN_SCENE := "res://scenes/main.tscn"
 const SCENE := "res://scenes/title.tscn"
 ## 游戏名在 project.godot 的哪一项
 const NAME_SETTING := "application/config/name"
-## 按钮多大 / 角色栏那一块多宽
+## 按钮多大 / 一个角色栏多大 / 创建角色时一个职业多大。角色栏 276 宽: 第三行("EXP 1,234 / 1,915 · 2 dungeons cleared")最长的写得下一行
 const BUTTON_SIZE := Vector2(260.0, 36.0)
-const CARD_WIDTH := 440.0
+const CARD_SIZE := Vector2(276.0, 108.0)
+const CLASS_CARD_SIZE := Vector2(236.0, 46.0)
+
+## 创建角色的面板走到哪一步了(没开着 / 起名 / 选职业)
+enum Step { NONE, NAME, CLASS }
 
 ## 进游戏时换不换场景: 测试里设成 false, 只收 play_requested
 var launches := true
@@ -31,13 +38,21 @@ var _root: Control
 var _title: Label
 var _heading: Label
 var _hint: Label
-## 角色栏那一块: 名字、等级、经验 / 通关过几个地牢
-var _slot_name: Label
-var _slot_level: Label
-var _slot_detail: Label
+## 角色栏: 每一栏是一张卡片(按钮: 鼠标停上去选中它, 点一下也一样), 里面三行字——名字 / 职业和等级 / 经验和通关
+var _cards: Array[Button] = []
+var _card_name: Array[Label] = []
+var _card_level: Array[Label] = []
+var _card_detail: Array[Label] = []
+## 选中的是第几个角色栏; 每一栏存档的摘要(SaveDB.summary_at), 空的 = 没有角色
+var _slot := 0
+var _summaries: Array = []
 var _start: Button
 var _delete: Button
 var _quit: Button
+## 选中的是现在显示着的按钮里的第几个(有角色时 3 个, 没有角色时没有 DELETE CHARACTER)
+var _selected := 0
+## 存档的摘要: 现在选中的那一栏的
+var _summary: Dictionary = {}
 ## 删除角色的确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板
 var _confirm: Control
 var _confirm_title: Label
@@ -46,10 +61,23 @@ var _confirm_note: Label
 var _confirm_yes: Button
 var _confirm_no: Button
 var _confirm_hint: Label
-## 选中的是现在显示着的按钮里的第几个(有角色时 3 个, 没有角色时没有 DELETE CHARACTER)
-var _selected := 0
-## 存档的摘要(SaveDB.summary); 空的 = 没有角色
-var _summary: Dictionary = {}
+## 创建角色的面板: 铺满屏幕的一层 + 中间的面板。第一步起名, 第二步选基础职业
+var _create: Control
+var _create_title: Label
+var _create_step: Step = Step.NONE
+var _name_label: Label
+var _name: LineEdit
+var _name_note: Label
+var _class_label: Label
+var _class_row: HBoxContainer
+var _class_cards: Array[Button] = []
+var _class_desc: Label
+## 选中的是第几个基础职业
+var _chosen := 0
+var _create_ok: Button
+var _create_back: Button
+var _create_cancel: Button
+var _create_hint: Label
 
 func _ready() -> void:
 	# 操作提示里的键帽从输入映射读: 先把玩家改过的按键套上(Settings)
@@ -78,22 +106,13 @@ func _ready() -> void:
 	_heading = UiKit.label("", HINT, 15, box)
 	_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	# 角色栏
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UiKit.panel_style())
-	card.custom_minimum_size.x = CARD_WIDTH
-	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	box.add_child(card)
-	var card_box := VBoxContainer.new()
-	card_box.add_theme_constant_override("separation", 6)
-	card.add_child(card_box)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	card_box.add_child(head)
-	_slot_name = UiKit.label("", TEXT, 18, head)
-	_spring(head)
-	_slot_level = UiKit.label("", KEY, 18, head)
-	_slot_detail = UiKit.label("", HINT, 13, card_box)
+	# 角色栏: 一排, 几个在职业表里
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	for i in JobDB.slots():
+		_cards.append(_build_slot_card(row, i))
 
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
@@ -106,6 +125,7 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	_build_confirm()
+	_build_create()
 	refresh()
 
 # ---------------------------------------------------------------- 输入
@@ -119,7 +139,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_delete_now()
 			get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("move_down") or event.is_action_pressed("ui_down"):
+	if _create.visible:
+		_create_input(event)
+		return
+	if event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
+		_move_slot(-1)
+	elif event.is_action_pressed("move_right") or event.is_action_pressed("ui_right"):
+		_move_slot(1)
+	elif event.is_action_pressed("move_down") or event.is_action_pressed("ui_down"):
 		_move(1)
 	elif event.is_action_pressed("move_up") or event.is_action_pressed("ui_up"):
 		_move(-1)
@@ -130,23 +157,44 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("switch_language"):
 		I18n.next_locale()   # 各界面的文字由 I18n 挨个调 retranslate 换掉
 
+## 选中的角色栏挪 step 个(转圈); 只有一个角色栏的时候不动
+func _move_slot(step: int) -> void:
+	if JobDB.slots() > 1:
+		_select_slot(wrapi(_slot + step, 0, JobDB.slots()))
+
+## 选中第 i 个角色栏: 存档的摘要、按钮、选中的按钮都按它来; SaveDB.slot 跟着换(进游戏 / 删除对着它)
+func _select_slot(i: int) -> void:
+	if i == _slot:
+		return
+	_slot = i
+	SaveDB.slot = str(i + 1)
+	_selected = 0
+	_show_slot()
+
 ## 选中的按钮挪 step 个(转圈)
 func _move(step: int) -> void:
 	var n := _shown().size()
 	if n > 0:
 		_selected = wrapi(_selected + step, 0, n)
-	_paint()
+		_paint()
 
-## 选了一个按钮
+## 选了一个按钮: 游戏开始(有角色)/ 创建角色(空的), 删除角色, 退出游戏
 func _activate(b: Button) -> void:
 	if b == _start:
-		play_requested.emit()
-		if launches:
-			get_tree().change_scene_to_file(MAIN_SCENE)
+		if _summary.is_empty():
+			_open_create()
+		else:
+			_play()
 	elif b == _delete:
 		_open_confirm()
 	elif b == _quit:
 		_exit_game()
+
+## 进游戏
+func _play() -> void:
+	play_requested.emit()
+	if launches:
+		get_tree().change_scene_to_file(MAIN_SCENE)
 
 func _exit_game() -> void:
 	get_tree().quit()
@@ -158,6 +206,17 @@ func _hover(b: Button) -> void:
 		_selected = i
 		_paint()
 
+## 鼠标停在一个角色栏上: 选中它
+func _hover_slot(i: int) -> void:
+	if i != _slot:
+		_select_slot(i)
+
+## 点了一个角色栏: 空的开始创建角色
+func _press_slot(i: int) -> void:
+	_hover_slot(i)
+	if _summary.is_empty():
+		_open_create()
+
 # ---------------------------------------------------------------- 删除角色
 ## 弹确认框
 func _open_confirm() -> void:
@@ -167,7 +226,7 @@ func _open_confirm() -> void:
 func _close_confirm() -> void:
 	_confirm.visible = false
 
-## 真的删了: 存档文件删掉, 角色栏变成空的(创建角色), 选中的回到第一个按钮
+## 真的删了: 选中的这群栏位的存档文件删掉, 角色栏变成空的(创建角色), 选中的回到第一个按钮
 func _delete_now() -> void:
 	_confirm.visible = false
 	SaveDB.erase()
@@ -177,57 +236,179 @@ func _delete_now() -> void:
 ## 确认框里的字: 谁、几级, 删了找不回来
 func _write_confirm() -> void:
 	_confirm_title.text = I18n.t("Delete this character?")
-	var lv := int(_summary.get("level", 1))
-	_confirm_line.text = "%s  ·  Lv.%d" % [I18n.t("PLAYER"), lv]
+	var level := int(_summary.get("level", 1))
+	_confirm_line.text = "%s  ·  Lv.%d" % [_character_name(), level]
 	_confirm_note.text = I18n.t("The save file is deleted for good. This cannot be undone.")
 	_confirm_yes.text = I18n.t("Delete")
 	_confirm_no.text = I18n.t("Cancel")
 	_confirm_hint.text = I18n.f("%s  delete      %s  cancel", [SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel")])
 
+# ---------------------------------------------------------------- 创建角色
+## 打开创建角色的面板: 从起名开始, 名字先空着, 职业从第一个选起
+func _open_create() -> void:
+	_create_step = Step.NONE
+	_chosen = 0
+	_name.text = ""
+	_create.visible = true
+	_set_create_step(Step.NAME)
+
+func _close_create() -> void:
+	_create.visible = false
+	_create_step = Step.NONE
+
+## 走到某一步(起名 / 选职业): 两步各自的东西显示 / 藏起来, 字重写; 起名的时候键盘焦点在输入框里
+func _set_create_step(step: Step) -> void:
+	_create_step = step
+	var naming := step == Step.NAME
+	_name_label.visible = naming
+	_name.visible = naming
+	_name_note.visible = naming
+	_class_label.visible = not naming
+	_class_row.visible = not naming
+	_class_desc.visible = not naming
+	_create_back.visible = not naming
+	_write_create()
+	_paint_classes()
+	if naming:
+		_name.call_deferred("grab_focus")   # 面板刚显示出来, 等它排完这一帧再拿焦点
+
+## 创建角色面板里的按键: Esc 取消(起名那一步关掉面板, 选职业那一步退回起名); 起名时只有 Enter 定下名字——
+## 输入框拿着焦点, 别的键都是往名字里打的(J 也是); 焦点不在输入框里的时候才轮到这里的 Enter(见 _name_key);
+## 选职业时 ← → 挑一个, Enter / J 创建; F2 换语言照旧, 两步都换(名字框不拦 F 键, 面板里的字由 retranslate 跟着换)
+func _create_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if _create_step == Step.NAME:
+			_close_create()
+		else:
+			_set_create_step(Step.NAME)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("switch_language"):
+		I18n.next_locale()   # 和主界面一样: 各界面的文字由 I18n 挨个调 retranslate 换掉, 这个面板也在其中(两步都换)
+	elif _create_step == Step.NAME and event.is_action_pressed("ui_accept"):
+		_name_done()
+		get_viewport().set_input_as_handled()
+	elif _create_step == Step.CLASS:
+		if event.is_action_pressed("move_left") or event.is_action_pressed("ui_left"):
+			_choose(wrapi(_chosen - 1, 0, _class_cards.size()))
+		elif event.is_action_pressed("move_right") or event.is_action_pressed("ui_right"):
+			_choose(wrapi(_chosen + 1, 0, _class_cards.size()))
+		elif event.is_action_pressed("ui_accept") or event.is_action_pressed("attack"):
+			_create_now()
+
+## 名字输入框里的 Esc: 它拿着焦点的时候 LineEdit 自己把 Esc 吃掉(当成"结束编辑", 不往下传), 面板就关不上(真实的按键要按三下)——
+## 所以在这里就关掉面板, 再把这一下标记成处理过了, 不让输入框接着处理。测试要用真实的按键事件才考得出(InputEventAction 不进输入框)
+func _name_key(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and _create_step == Step.NAME:
+		_close_create()
+		_name.accept_event()
+
+## 名字定下了(输入框里按回车, 或者焦点不在输入框里的时候按 Enter): 走到选职业。只在起名那一步算数——回车两条路都走得通, 别走两遍
+func _name_done() -> void:
+	if _create_step == Step.NAME:
+		_set_create_step(Step.CLASS)
+
+## 面板里的 OK / Create: 起名时定下名字, 选职业时建角色
+func _create_next() -> void:
+	if _create_step == Step.NAME:
+		_name_done()
+	else:
+		_create_now()
+
+## 选职业那一步的 Back: 退回起名
+func _create_back_step() -> void:
+	if _create_step == Step.CLASS:
+		_set_create_step(Step.NAME)
+
+## 选中的职业挪到第 i 个基础职业: 卡片和说明跟着换
+func _choose(i: int) -> void:
+	if i != _chosen:
+		_chosen = i
+		_paint_classes()
+		_class_desc.text = _class_desc_text()
+
+## 建好了角色: 名字(空的就是默认名, 首尾空白 / 超长的在建人物的时候收拾)和职业交给 Game(它开局新建人物), 然后进游戏
+func _create_now() -> void:
+	Game.new_name = _name.text
+	Game.new_class = JobDB.base_classes()[_chosen].id
+	_close_create()
+	_play()
+
 # ---------------------------------------------------------------- 刷新
-## 重读存档的摘要: 角色栏、按钮(有角色 = 开始 / 删除, 没有角色 = 创建)和它们的字都重写一遍
+## 重读每一栏存档的摘要: 选中的角色栏(SaveDB.slot 记着的那一栏)、每一栏的字、按钮(有角色 = 开始 / 删除, 没有角色 = 创建)都重写一遍
 func refresh() -> void:
-	_summary = SaveDB.summary()
-	_delete.visible = not _summary.is_empty()
-	_selected = clampi(_selected, 0, maxi(_shown().size() - 1, 0))
+	JobDB.ensure_loaded()
+	_summaries.clear()
+	for i in JobDB.slots():
+		_summaries.append(SaveDB.summary_at(str(i + 1)))
+	# 选中的是上一次玩的那一栏(SaveDB.slot); 角色栏变少了 / 记的不是数: 第一栏
+	_slot = clampi(int(SaveDB.slot) - 1, 0, JobDB.slots() - 1)
+	SaveDB.slot = str(_slot + 1)
+	_selected = 0
 	_write_texts()
+
+## 选中的那一栏定下来之后: 按钮和每一栏的字重写一遍
+func _show_slot() -> void:
+	_summary = _summaries[_slot]
+	var has := not _summary.is_empty()
+	_start.text = I18n.t("GAME START") if has else I18n.t("CREATE CHARACTER")
+	_delete.text = I18n.t("DELETE CHARACTER")
+	_delete.visible = has
+	_quit.text = I18n.t("QUIT")
+	_selected = clampi(_selected, 0, maxi(_shown().size() - 1, 0))
+	for i in _summaries.size():
+		_write_slot(i)
 	if _confirm.visible:
 		_write_confirm()
 	_paint()
 
-## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 写死的文字重写一遍, 角色栏里的字和确认框里的字也跟着重写
-## (确认框没开着也写: 下次弹出来就是新语言)
+## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 写死的文字重写一遍, 角色栏里的字、确认框、创建角色的面板也跟着重写
+## (没开着也写: 下次弹出来就是新语言)
 func retranslate() -> void:
 	if _title == null:
 		return
 	_write_texts()
 	_write_confirm()
+	_write_create()
 
 ## 游戏名、标题、角色栏、按钮、操作提示(已翻译)
 func _write_texts() -> void:
 	_title.text = str(ProjectSettings.get_setting(NAME_SETTING, ""))
 	_heading.text = I18n.t("SELECT CHARACTER")
-	var has := not _summary.is_empty()
-	_start.text = I18n.t("GAME START") if has else I18n.t("CREATE CHARACTER")
-	_delete.text = I18n.t("DELETE CHARACTER")
-	_quit.text = I18n.t("QUIT")
-	if has:
-		_slot_name.text = I18n.t("PLAYER")
-		_slot_level.text = "Lv.%d" % int(_summary["level"])
-		_slot_detail.text = _progress_text()
-	else:
-		_slot_name.text = I18n.t("EMPTY SLOT")
-		_slot_level.text = ""
-		_slot_detail.text = I18n.t("Create a character to start playing.")
-	_hint.text = I18n.f("%s / %s  select      %s  confirm      %s  quit      %s  language",
-		[SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")])
+	_show_slot()
+	_write_hint()
 
-## 角色栏里的第二行(已翻译): 经验(满级写 EXP MAX)和通关过几个地牢
-func _progress_text() -> String:
+## 最下面那行操作提示: 只有一个角色栏的时候不写"换角色栏"的那两个键
+func _write_hint() -> void:
+	var keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
+	if JobDB.slots() > 1:
+		_hint.text = I18n.f("%s / %s  slot      %s / %s  select      %s  confirm      %s  quit      %s  language",
+			[SkillDB.action_key("move_left"), SkillDB.action_key("move_right"), keys[0], keys[1], keys[2], keys[3], keys[4]])
+	else:
+		_hint.text = I18n.f("%s / %s  select      %s  confirm      %s  quit      %s  language", keys)
+
+## 第 i 个角色栏的三行字: 有角色 = 名字(不翻译)/ 职业和等级 / 经验和通关; 空的 = EMPTY SLOT, 选中的那一栏多一句怎么开始
+func _write_slot(i: int) -> void:
+	var s: Dictionary = _summaries[i]
+	if s.is_empty():
+		_card_name[i].text = I18n.t("EMPTY SLOT")
+		_card_level[i].text = ""
+		_card_detail[i].text = I18n.t("Create a character to start playing.") if i == _slot else ""
+	else:
+		_card_name[i].text = str(s["name"])
+		var job := JobDB.def(str(s["class"]))
+		_card_level[i].text = "%s  ·  Lv.%d" % [I18n.t(job.display_name) if job != null else str(s["class"]), int(s["level"])]
+		_card_detail[i].text = _progress_text(s)
+
+## 现在选中的这个角色叫什么(没有角色 / 旧的存档没写名字: 默认名)
+func _character_name() -> String:
+	return str(_summary.get("name", JobDB.default_name()))
+
+## 角色栏里的第三行(已翻译): 经验(满级写 EXP MAX)和通关过几个地牢
+func _progress_text(s: Dictionary) -> String:
 	var exp_text := I18n.t("EXP MAX")
-	if int(_summary["next"]) > 0:
-		exp_text = I18n.f("EXP %s / %s", [I18n.num(int(_summary["exp"])), I18n.num(int(_summary["next"]))])
-	return "%s      ·      %s" % [exp_text, I18n.n("%d dungeon cleared", "%d dungeons cleared", int(_summary["cleared"]), [int(_summary["cleared"])])]
+	if int(s["next"]) > 0:
+		exp_text = I18n.f("EXP %s / %s", [I18n.num(int(s["exp"])), I18n.num(int(s["next"]))])
+	return "%s      ·      %s" % [exp_text, I18n.n("%d dungeon cleared", "%d dungeons cleared", int(s["cleared"]), [int(s["cleared"])])]
 
 ## 现在显示着的按钮, 从上到下
 func _shown() -> Array[Button]:
@@ -237,21 +418,78 @@ func _shown() -> Array[Button]:
 			result.append(b)
 	return result
 
-## 选中的那个画成金的(字和边), 别的恢复
+## 选中的那个按钮画成金的(字和边), 别的恢复; 选中的角色栏也是
 func _paint() -> void:
 	var shown := _shown()
 	for i in shown.size():
 		_style(shown[i], i == _selected)
+	for i in _cards.size():
+		_card_style(_cards[i], i == _slot)
+		_card_name[i].add_theme_color_override("font_color", KEY if i == _slot else TEXT)
+
+## 创建角色的面板里的字(已翻译), 按走到的那一步写
+func _write_create() -> void:
+	var naming := _create_step == Step.NAME
+	_create_title.text = I18n.t("CREATE CHARACTER") if naming else I18n.t("CHOOSE A CLASS")
+	_name_label.text = I18n.t("Character name")
+	_name_note.text = I18n.f("Up to %d characters. Leave it empty to be called %s.", [JobDB.name_max(), JobDB.default_name()])
+	_name.placeholder_text = JobDB.default_name()
+	_class_label.text = I18n.t("Pick the class this character starts as. Later steps are earned in play.")
+	_class_desc.text = _class_desc_text()
+	_write_class_cards()
+	_create_ok.text = I18n.t("OK") if naming else I18n.t("Create")
+	_create_back.text = I18n.t("Back")
+	_create_cancel.text = I18n.t("Cancel")
+	if naming:
+		_create_hint.text = I18n.f("%s  confirm      %s  cancel", [SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel")])
+	else:
+		_create_hint.text = I18n.f("%s / %s  class      %s  create      %s  back",
+			[SkillDB.action_key("move_left"), SkillDB.action_key("move_right"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel")])
+
+## 选中的那个职业的说明(已翻译)
+func _class_desc_text() -> String:
+	var list := JobDB.base_classes()
+	return I18n.t(list[_chosen].desc) if _chosen < list.size() and list[_chosen].desc != "" else ""
+
+## 职业卡片上的字: 第 i 个是第 i 个基础职业的名字(已翻译)
+func _write_class_cards() -> void:
+	for i in _class_cards.size():
+		_class_cards[i].get_child(0).get_child(0).get_child(0).text = I18n.t(JobDB.base_classes()[i].display_name)
+
+## 选中的职业画成金的, 别的恢复
+func _paint_classes() -> void:
+	for i in _class_cards.size():
+		_card_style(_class_cards[i], i == _chosen)
 
 # ---------------------------------------------------------------- 读画面上的字(测试 / 截图用)
+## 选中的角色栏的名字 / 职业和等级 / 经验和通关
 func slot_name_text() -> String:
-	return _slot_name.text
+	return _card_name[_slot].text
 
 func slot_level_text() -> String:
-	return _slot_level.text
+	return _card_level[_slot].text
 
 func slot_detail_text() -> String:
-	return _slot_detail.text
+	return _card_detail[_slot].text
+
+func slot_count() -> int:
+	return _cards.size()
+
+## 选中的是第几个角色栏
+func slot() -> int:
+	return _slot
+
+func slot_name_at(i: int) -> String:
+	return _card_name[i].text
+
+func slot_level_at(i: int) -> String:
+	return _card_level[i].text
+
+func slot_detail_at(i: int) -> String:
+	return _card_detail[i].text
+
+func slot_card(i: int) -> Control:
+	return _cards[i]
 
 func start_text() -> String:
 	return _start.text
@@ -306,6 +544,48 @@ func confirm_delete() -> Button:
 func confirm_cancel() -> Button:
 	return _confirm_no
 
+## 创建角色的面板: 开没开、走到哪一步(0 没开 / 1 起名 / 2 选职业)、输入框、职业的卡片和选中的是第几个
+func create_open() -> bool:
+	return _create.visible
+
+func create_step() -> int:
+	return int(_create_step)
+
+func create_title_text() -> String:
+	return _create_title.text
+
+func create_hint_text() -> String:
+	return _create_hint.text
+
+## 起名的输入框
+func name_edit() -> LineEdit:
+	return _name
+
+func name_note_text() -> String:
+	return _name_note.text
+
+func class_desc_text() -> String:
+	return _class_desc.text
+
+func chosen_class() -> int:
+	return _chosen
+
+## 第 i 个职业卡片上的字(职业名, 已翻译)
+func class_name_at(i: int) -> String:
+	return _class_cards[i].get_child(0).get_child(0).get_child(0).text
+
+func class_card_count() -> int:
+	return _class_cards.size()
+
+func create_ok_button() -> Button:
+	return _create_ok
+
+func create_back_button() -> Button:
+	return _create_back
+
+func create_cancel_button() -> Button:
+	return _create_cancel
+
 # ---------------------------------------------------------------- 构建
 ## 一排按钮: 一样的尺寸、居中; 鼠标停上去就选中它, 点一下等于按它
 func _button(parent: Container) -> Button:
@@ -329,29 +609,73 @@ func _style(b: Button, on: bool) -> void:
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		b.add_theme_stylebox_override(state, sb)
 
-func _spring(parent: Container) -> void:
-	var c := Control.new()
-	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(c)
+## 一张卡片(角色栏 / 创建角色时的职业)的样子: 选中的金边粗一圈; 鼠标停上去底色亮一点
+func _card_style(card: Button, on: bool) -> void:
+	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.12, 0.14, 0.21, 0.97) if state == "hover" else Color(0.09, 0.10, 0.16, 0.95)
+		sb.set_corner_radius_all(8)
+		sb.set_border_width_all(2 if on else 1)
+		sb.border_color = KEY if on else Color(1.0, 1.0, 1.0, 0.16)
+		card.add_theme_stylebox_override(state, sb)
 
-## 删除角色的确认框: 铺满屏幕的一层挡住后面的鼠标并压暗, 中间一块面板写着是谁、删了找不回来, Delete / Cancel
-func _build_confirm() -> void:
-	_confirm = Control.new()
-	_confirm.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_confirm.mouse_filter = Control.MOUSE_FILTER_STOP
-	_confirm.visible = false
-	add_child(_confirm)
+## 一个角色栏: 名字 / 职业和等级 / 经验和通关三行
+func _build_slot_card(parent: Container, index: int) -> Button:
+	var card := _new_card(parent, CARD_SIZE)
+	card.mouse_entered.connect(_hover_slot.bind(index))
+	card.pressed.connect(_press_slot.bind(index))
+	var box: Container = card.get_child(0).get_child(0)
+	_card_name.append(UiKit.label("", TEXT, 17, box))
+	_card_level.append(UiKit.label("", KEY, 15, box))
+	var detail := UiKit.label("", HINT, 12, box)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail.custom_minimum_size = Vector2(CARD_SIZE.x - 24.0, 0.0)
+	_card_detail.append(detail)
+	return card
+
+## 创建角色时的一个职业: 一行职业名
+func _build_class_card(parent: Container, index: int) -> Button:
+	var card := _new_card(parent, CLASS_CARD_SIZE)
+	card.pressed.connect(_choose.bind(index))
+	card.mouse_entered.connect(_choose.bind(index))
+	UiKit.label("", KEY, 17, card.get_child(0).get_child(0))
+	return card
+
+## 一张空卡片: 一个按钮(不抢键盘焦点), 里面是一圈留白 + 一竖排。返回卡片, 它里面那一竖排是 卡片.get_child(0).get_child(0)
+func _new_card(parent: Container, size: Vector2) -> Button:
+	var card := UiKit.button("")
+	card.custom_minimum_size = size
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 10)
+	card.add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(box)
+	parent.add_child(card)
+	return card
+
+## 铺满屏幕的一层(挡住后面的鼠标并压暗)+ 中间一块不透明的面板(对话框正好压在别的东西上, 半透明的话后面的字会透过来叠在一起)+ 面板里的一竖排。
+## 返回 [那一层, 那一竖排]; 层先藏着
+func _dialog() -> Array:
+	var layer := Control.new()
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.visible = false
+	add_child(layer)
 	var dim := ColorRect.new()
 	dim.color = Color(0.0, 0.0, 0.0, 0.7)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_confirm.add_child(dim)
+	layer.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_confirm.add_child(center)
+	layer.add_child(center)
 	var panel := PanelContainer.new()
-	# 这一块不透明: 对话框正好压在角色栏和按钮上, 用半透明的面板后面的字会透过来叠在一起
 	var style := UiKit.panel_style()
 	style.bg_color.a = 1.0
 	panel.add_theme_stylebox_override("panel", style)
@@ -359,11 +683,18 @@ func _build_confirm() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
+	return [layer, box]
+
+## 删除角色的确认框: 中间一块面板写着是谁、删了找不回来, Delete / Cancel
+func _build_confirm() -> void:
+	var parts := _dialog()
+	_confirm = parts[0]
+	var box: Container = parts[1]
 	_confirm_title = UiKit.label("", TEXT, 18, box)
 	_confirm_line = UiKit.label("", HINT, 14, box)
 	_confirm_note = UiKit.label("", UiKit.BAD, 13, box)
 	_confirm_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_confirm_note.custom_minimum_size = Vector2(320, 0)
+	_confirm_note.custom_minimum_size = Vector2(320.0, 0.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -376,3 +707,51 @@ func _build_confirm() -> void:
 	row.add_child(_confirm_no)
 	_confirm_hint = UiKit.label("", HINT, 12, box)
 	_confirm_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+## 创建角色的面板: 起名(一行说明 + 输入框 + 一行小字), 选基础职业(一排卡片 + 选中的那个的说明), 最下面 Back / OK / Cancel 和按键提示
+func _build_create() -> void:
+	var parts := _dialog()
+	_create = parts[0]
+	var box: Container = parts[1]
+	_create_title = UiKit.label("", TEXT, 18, box)
+	_create_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 第一步: 起名
+	_name_label = UiKit.label("", HINT, 14, box)
+	_name = LineEdit.new()
+	_name.max_length = JobDB.name_max()
+	_name.custom_minimum_size = Vector2(340.0, 36.0)
+	_name.add_theme_font_size_override("font_size", 18)
+	_name.add_theme_color_override("font_color", TEXT)
+	_name.text_submitted.connect(func(_text: String) -> void: _name_done())
+	_name.gui_input.connect(_name_key)
+	box.add_child(_name)
+	_name_note = UiKit.label("", HINT, 12, box)
+	# 第二步: 选基础职业
+	_class_label = UiKit.label("", HINT, 14, box)
+	_class_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_class_label.custom_minimum_size = Vector2(360.0, 0.0)
+	_class_row = HBoxContainer.new()
+	_class_row.add_theme_constant_override("separation", 8)
+	_class_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(_class_row)
+	for i in JobDB.base_classes().size():
+		_class_cards.append(_build_class_card(_class_row, i))
+	_class_desc = UiKit.label("", HINT, 13, box)
+	_class_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_class_desc.custom_minimum_size = Vector2(480.0, 0.0)
+	# 最下面: Back, OK / Create, Cancel 和按键提示
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	_create_back = UiKit.button("")
+	_create_back.pressed.connect(_create_back_step)
+	row.add_child(_create_back)
+	_create_ok = UiKit.button("")
+	_create_ok.pressed.connect(_create_next)
+	row.add_child(_create_ok)
+	_create_cancel = UiKit.button("")
+	_create_cancel.pressed.connect(_close_create)
+	row.add_child(_create_cancel)
+	_create_hint = UiKit.label("", HINT, 12, box)
+	_create_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

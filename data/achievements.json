@@ -29,6 +29,6 @@
 		{ "id": "main_5", "category": "Growth", "name": "On the Main Line", "desc": "Complete 5 main quests.", "points": 20,
 		  "goal": { "type": "quest", "kind": "main", "count": 5 } },
 		{ "id": "level_10", "category": "Growth", "name": "Seasoned Adventurer", "desc": "Reach Lv.10.", "points": 30,
-		  "goal": { "type": "level", "level": 10 } }
+		  "goal": { "type": "level", "level": 10 }, "rewards": { "qp": 1 } }
 	]
 }

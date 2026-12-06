@@ -8,15 +8,12 @@ extends RefCounted
 ##   exp.gap                怪物等级比人物低多少开始少给经验: {"free": 低这么多级以内给全额,
 ##                          "per_level": 再每低一级少几成(0 ~ 1), "floor": 最低给几成(0 ~ 1)}
 ##   level_up               {"sp": 每升一级给多少 SP, "restore": 升级时 HP / MP 回不回满}
+##   level_up.tp            可选, 特性技能的点数(和 DNF 的 TP 一样): {"from_level": 从这一级起每次升级给, "per_level": 每升一级给几点}
+##                          不写 = 升级不给 TP。一共拿到过多少按等级现算(CharacterDB.tp_total), 不进存档; 花在个性技能 / 特性技能上(见 TraitDB)
 ##   stats                  人物的基础属性: {键: {"base": 1 级的值, "per_level": 每升一级加多少}}, 键见 STATS
 ##   regen                  自然回复(可选): {键: {"base": 1 级时每秒回多少, "per_level": 每升一级每秒多回多少}}, 键见 REGEN(hp / mp)。
 ##                          整块不写 = 都不自然回复, 某一项不写 = 那一项是 0; 乘上体力 / 精神和回复量加成的整个算法见下面
-##   special                可选, 这个角色的特殊能力条。不写 = 没有特殊能力(HUD 不显示那一条, 也不能放要消耗它的技能):
-##                          {"name": 名字(写英文, 翻译键), "max": 上限(> 0), "color": 条的颜色(#rrggbb),
-##                           "gain": 怎么涨, 每项一次加多少, 至少一项 > 0: {"hit": 打中一下, "kill": 打死一只, "hurt": 被打中一下,
-##                                     "cast": 放出一个主动技能, "per_second": 每秒},
-##                           "decay": 可选, 怎么衰减: {"after": 多少秒没涨之后, "per_second": 每秒掉多少}}
-##                          涨 / 衰减 / 花的规则在 Player(见 _tick_special / _cast_skill), 这里只有数据
+##   (特殊能力条不在这里了: 它是职业的东西, 写在职业表 data/classes.json 的每一档职业上, 见 JobDB; 这里只留解析那一块的 parse_special)
 ##   divisors               换算公式里的除数: 换算出来的那一项 x (1 + 属性 / 除数), 键见 DERIVED
 ##   monster_exp_per_level  怪物每高一级, 经验多几成。怪物 1 级时的经验写在怪物表里(data/monsters.json 的 exp): 这里的 exp.gap 和它是全游戏的规则
 ##   combat                 可选, 暴击和命中的规则, 不写的项取默认值:
@@ -43,8 +40,8 @@ extends RefCounted
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## 特殊能力条(配置里 special 那一块)。和 DNF 的职业专属能量一样是一槽资源: 打中 / 打死 / 被打中 / 放技能 / 随时间涨,
-## 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据
+## 特殊能力条(职业表 classes.json 里每一档职业的 special 那一块, 见 JobDB)。和 DNF 的职业专属能量一样是一槽资源:
+## 打中 / 打死 / 被打中 / 放技能 / 随时间涨, 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据
 class Special:
 	## 名字(英文原文, 翻译键)
 	var name := ""
@@ -84,7 +81,7 @@ const DEFAULT_AILMENT_CHANCE := 2.0
 const DEFAULT_AILMENT_GAP := 50
 const DEFAULT_AILMENT_TIME := 1.0
 const PATH := "res://data/character.json"
-## 特殊能力条靠什么涨(配置里 special.gain 的键)
+## 特殊能力条靠什么涨(职业表里 special.gain 的键)
 const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second"]
 
 static var _max_level := 1
@@ -99,8 +96,9 @@ static var _level_restore := true
 static var _stats: Dictionary = {}
 ## REGEN 里的键 -> {"base": 1 级时每秒回多少, "per_level": 每升一级每秒多回多少}
 static var _regen: Dictionary = {}
-## 这个角色的特殊能力条; null = 没有特殊能力
-static var _special: Special = null
+## 特性技能的点数(TP): 从 tp_from 级起每升一级给 tp_per_level 点; tp_from 是 0 = 不给
+static var _tp_from := 0
+static var _tp_per_level := 0
 ## DERIVED 里的键 -> 除数
 static var _divisors: Dictionary = {}
 ## 怪物每高一级, 经验多几成(怪物 1 级时的经验在怪物表里, 见 MonsterDef.exp)
@@ -155,7 +153,8 @@ static func _reset() -> void:
 	_level_restore = true
 	_stats.clear()
 	_regen.clear()
-	_special = null
+	_tp_from = 0
+	_tp_per_level = 0
 	_divisors.clear()
 	_monster_exp_per_level = 0.0
 	_crit_physical = 0.0
@@ -213,7 +212,9 @@ static func _block(data: Dictionary, key: String) -> Dictionary:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["max_level", "exp", "level_up", "stats", "regen", "special", "divisors", "monster_exp_per_level", "combat"], "配置文件")
+	_check_keys(data, ["max_level", "exp", "level_up", "stats", "regen", "divisors", "monster_exp_per_level", "combat", "special"], "配置文件")   # special 有它自己的一条
+	if data.has("special"):
+		_fail("special(特殊能力条)不写在人物表里了: 它是职业的东西, 写在职业表 classes.json 的每一档职业上(见 JobDB)")
 	_max_level = _whole(data.get("max_level", 1), "max_level", 1, 1)
 
 	var exp := _block(data, "exp")
@@ -243,13 +244,23 @@ static func _parse(data: Dictionary) -> void:
 	_gap_floor = _fraction(gap.get("floor", 1.0), "exp.gap.floor", 1.0)
 
 	var level_up := _block(data, "level_up")
-	_check_keys(level_up, ["sp", "restore"], "level_up")
+	_check_keys(level_up, ["sp", "restore", "tp"], "level_up")
 	_level_sp = _whole(level_up.get("sp", 0), "level_up.sp", 0, 0)
 	var restore = level_up.get("restore", true)
 	if restore is bool:
 		_level_restore = restore
 	else:
 		_fail("level_up.restore 只能是 true / false: '%s'" % str(restore))
+	_tp_from = 0
+	_tp_per_level = 0
+	if level_up.has("tp"):
+		var tp = level_up["tp"]
+		if tp is Dictionary:
+			_check_keys(tp, ["from_level", "per_level"], "level_up.tp")
+			_tp_from = _whole(tp.get("from_level", 1), "level_up.tp.from_level", 1, 1)
+			_tp_per_level = _whole(tp.get("per_level", 1), "level_up.tp.per_level", 0, 0)
+		else:
+			_fail("level_up.tp 要是一个对象 {from_level, per_level}: '%s'" % str(tp))
 
 	_stats.clear()
 	var stats := _block(data, "stats")
@@ -283,8 +294,6 @@ static func _parse(data: Dictionary) -> void:
 			"base": _number(raw.get("base", 0.0), "regen.%s.base" % key, 0.0, 0.0),
 			"per_level": _number(raw.get("per_level", 0.0), "regen.%s.per_level" % key, 0.0, 0.0),
 		}
-	_special = _parse_special(data.get("special", null)) if data.has("special") else null
-
 	_divisors.clear()
 	var divisors := _block(data, "divisors")
 	_check_keys(divisors, DERIVED.keys(), "divisors")
@@ -349,47 +358,61 @@ static func _parse_combat(v) -> void:
 	_ailment_gap = _whole(ailment.get("immune_gap", DEFAULT_AILMENT_GAP), "combat.ailment.immune_gap", 1, DEFAULT_AILMENT_GAP)
 	_ailment_time = _number(ailment.get("level_time", DEFAULT_AILMENT_TIME), "combat.ailment.level_time", 0.0, DEFAULT_AILMENT_TIME)
 
-## special 那一块(可选)。不是一个对象时当作没有特殊能力; 里面的值写坏了换成能用的(上限换成 100, 颜色换成白色)
-static func _parse_special(v) -> Special:
+## 特殊能力条那一块(职业表里每一档职业的 special, 见 JobDB; 报错的时候写 where)。where = "classes[3] 'berserker' 的 special" 这种。
+## 发现的配置问题交给 fail(一条文字)去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的。
+## 不是一个对象时当作没有特殊能力(返回 null); 里面的值写坏了换成能用的(上限换成 100, 颜色换成白色)
+static func parse_special(v, where: String, fail: Callable) -> Special:
 	if not (v is Dictionary):
-		_fail("special 不是一个对象: '%s'" % str(v))
+		fail.call("%s 不是一个对象: '%s'" % [where, str(v)])
 		return null
-	var where := "special"
-	_check_keys(v, ["name", "max", "color", "gain", "decay"], where)
+	for k in v:
+		if not ["name", "max", "color", "gain", "decay"].has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [name, max, color, gain, decay])" % [where, str(k)])
 	var s := Special.new()
 	s.name = str(v.get("name", ""))
 	if s.name == "":
-		_fail("special 要有 name(特殊能力的名字, 写英文)")
-	var max_value := _number(v.get("max", 0.0), "special.max", -INF, 100.0)
+		fail.call("%s 要有 name(特殊能力的名字, 写英文)" % where)
+	var max_value := _special_number(v.get("max", 0.0), "%s.max" % where, fail)
 	if max_value <= 0.0:
-		_fail("special.max 要 > 0: '%s'" % str(v.get("max")))
+		fail.call("%s.max 要 > 0: '%s'" % [where, str(v.get("max"))])
 		max_value = 100.0
 	s.max = max_value
 	var hex := str(v.get("color", "#ffffff"))
 	if Color.html_is_valid(hex):
 		s.color = Color(hex)
 	else:
-		_fail("special.color 不是 #rrggbb: '%s'" % hex)
+		fail.call("%s.color 不是 #rrggbb: '%s'" % [where, hex])
 	var gain = v.get("gain", {})
 	if not (gain is Dictionary):
-		_fail("special.gain 不是一个对象: '%s'" % str(gain))
+		fail.call("%s.gain 不是一个对象: '%s'" % [where, str(gain)])
 		gain = {}
-	_check_keys(gain, GAIN_SOURCES, "special.gain")
+	for k in gain:
+		if not GAIN_SOURCES.has(k):
+			fail.call("%s.gain 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(GAIN_SOURCES)])
 	var any := false
 	for key in GAIN_SOURCES:
-		var amount := _number(gain.get(key, 0.0), "special.gain.%s" % key, 0.0, 0.0)
+		var amount := _special_number(gain.get(key, 0.0), "%s.gain.%s" % [where, key], fail)
 		s.gain[key] = amount
 		any = any or amount > 0.0
 	if not any:
-		_fail("special.gain 里至少要有一项 > 0(不然这条永远是空的)")
+		fail.call("%s.gain 里至少要有一项 > 0(不然这条永远是空的)" % where)
 	var decay = v.get("decay", {})
 	if not (decay is Dictionary):
-		_fail("special.decay 不是一个对象: '%s'" % str(decay))
+		fail.call("%s.decay 不是一个对象: '%s'" % [where, str(decay)])
 		decay = {}
-	_check_keys(decay, ["after", "per_second"], "special.decay")
-	s.decay_after = _number(decay.get("after", 0.0), "special.decay.after", 0.0, 0.0)
-	s.decay_per_second = _number(decay.get("per_second", 0.0), "special.decay.per_second", 0.0, 0.0)
+	for k in decay:
+		if not ["after", "per_second"].has(k):
+			fail.call("%s.decay 里有不认识的字段 '%s'(可以用的是 [after, per_second])" % [where, str(k)])
+	s.decay_after = _special_number(decay.get("after", 0.0), "%s.decay.after" % where, fail)
+	s.decay_per_second = _special_number(decay.get("per_second", 0.0), "%s.decay.per_second" % where, fail)
 	return s
+
+## 特殊能力条那一块里的一个 >= 0 的数; 写坏了交给 fail 报, 当 0
+static func _special_number(v, where: String, fail: Callable) -> float:
+	if v is bool or not (v is int or v is float) or not is_finite(float(v)) or float(v) < 0.0:
+		fail.call("%s 要是一个 >= 0 的数: '%s'" % [where, str(v)])
+		return 0.0
+	return float(v)
 
 # ---------------------------------------------------------------- 查询
 ## 等级上限
@@ -397,14 +420,17 @@ static func max_level() -> int:
 	ensure_loaded()
 	return _max_level
 
-## 这个角色的特殊能力条; null = 没有特殊能力
-static func special() -> Special:
+## level 级的人物一共拿到过多少 TP(特性技能的点数): 从 tp_from 级起每级给 tp_per_level 点; 不给 TP 的配置里 / 等级不到是 0
+static func tp_total(level: int) -> int:
 	ensure_loaded()
-	return _special
+	if level < _tp_from:
+		return 0
+	return _tp_per_level * (level - _tp_from + 1)
 
-## 这个角色有没有特殊能力
-static func has_special() -> bool:
-	return special() != null
+## TP 从几级起给(0 = 不给)
+static func tp_from_level() -> int:
+	ensure_loaded()
+	return _tp_from
 
 ## 从 level 级升到 level+1 级要多少经验; 已经是最高级(或超出)时是 0
 static func exp_to_next(level: int) -> int:

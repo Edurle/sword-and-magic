@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3 uid="uid://dre3aj30wcqg0"]
+[gd_scene load_steps=15 format=3 uid="uid://dre3aj30wcqg0"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="PackedScene" path="res://scenes/game.tscn" id="2_game"]
@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://scripts/shop_ui.gd" id="15_shop"]
 [ext_resource type="Script" path="res://scripts/system_ui.gd" id="16_system"]
 [ext_resource type="Script" path="res://scripts/quest_ui.gd" id="17_quests"]
+[ext_resource type="Script" path="res://scripts/trait_ui.gd" id="18_traits"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -36,6 +37,9 @@ script = ExtResource("9_hud")
 
 [node name="QuestUI" type="CanvasLayer" parent="."]
 script = ExtResource("17_quests")
+
+[node name="TraitUI" type="CanvasLayer" parent="."]
+script = ExtResource("18_traits")
 
 [node name="CharacterUI" type="CanvasLayer" parent="."]
 script = ExtResource("12_character")

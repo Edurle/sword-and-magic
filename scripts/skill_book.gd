@@ -4,14 +4,17 @@ extends RefCounted
 ## 由 Player 持有一份; 界面(SkillUI)读它、调用这里的方法, Player 按被动技能刷新能力、施放技能。
 ##
 ## 规则(和 DNF 一样):
-##   - 学技能花 SP: 人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
+##   - 学技能花 SP: 职业对(技能写了 class 的, 人物的职业链上有那一档才学得了)、人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
+##   - 天生具备的技能(技能表里 granted: true): 进到它那一档职业的时候学到 1 级、不花 SP、不看等级和前置(Player.advance_to);
+##     自己花 SP 学不了第 1 级, 退也退不掉第 1 级, 技能重置也留着它; 第 2 级起照常花 SP 学(算 SP 的时候第 1 级不算)
+##   - 技能锁(和 DNF 一样): 学了的主动技能右键锁上(locked), 指令(搓招)就放不出它, 只能用技能栏的键(见 Player._command_skill)
 ##   - 只能退最后一级, 返还那一级的 SP; 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
 ##   - 技能栏只放主动技能, 一个技能只能放一格(挪到另一格 = 移过去)
 ##   - 强制(type 是 force 的技能)和被动一样: 学了就生效, 不能放上技能栏
 ##   - 重置(全部退回 0 级)记次数: 第一次免费, 之后一次比一次贵(花费在 SkillDB.reset_cost, 扣钱的入口是 Player.reset_skills)
 ##   - 技能书能让人不花 SP 学一级(learn_free: 只教还没学的, 等级 / 前置照查)
 ##   - 任何改动都发 changed
-## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次拼成一段数据, apply_save 套回来。冷却不存
+## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次 / 锁了指令的技能拼成一段数据, apply_save 套回来。冷却不存
 
 signal changed
 ## SP 变多了(升级给 SP 的时候调 add_sp; 开局的那一份是直接设的, 不发)
@@ -30,6 +33,10 @@ var hotbar: PackedStringArray = []
 var _cooldowns: Dictionary = {}
 ## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
 var resets := 0
+## 人物现在是哪一档职业(Player 设的): 技能表里写了 class 的技能, 职业链上有那一档才学得了(JobDB.owns)
+var class_id := ""
+## 锁了指令的技能(技能 id -> true): 指令放不出它, 技能栏的键照常。存盘
+var locked: Dictionary = {}
 
 func _init() -> void:
 	hotbar.resize(SLOT_COUNT)
@@ -45,8 +52,14 @@ func is_learned(id: String) -> bool:
 func sp_left() -> int:
 	var spent := 0
 	for id in ranks:
-		spent += SkillDB.sp_spent(SkillDB.skill(id), int(ranks[id]))
+		spent += sp_spent(SkillDB.skill(id), int(ranks[id]))
 	return sp_total - spent
+
+## 学到 rank 级一共花了多少 SP: 天生具备的技能第 1 级是职业给的, 不算(SaveDB 校验存档里的 SP 时也用它)
+static func sp_spent(def: SkillDef, rank: int) -> int:
+	if def == null:
+		return 0
+	return SkillDB.sp_spent(def, rank) - (SkillDB.sp_spent(def, 1) if def.granted else 0)
 
 ## 技能栏第 index 格放的技能 id, 空格是 ""
 func slot_skill(index: int) -> String:
@@ -91,6 +104,10 @@ func _why_not_learn(id: String, level: int) -> String:
 	var def := SkillDB.skill(id)
 	if def == null:
 		return I18n.t("No such skill")
+	if not JobDB.owns(class_id, def.owner_class):
+		return I18n.f("Requires %s", [I18n.t(JobDB.def(def.owner_class).display_name)])
+	if def.granted and rank(id) <= 0:
+		return I18n.t("Granted on advancement")
 	if rank(id) >= def.max_rank:
 		return I18n.t("Already at max rank")
 	if level < def.req_level:
@@ -104,6 +121,22 @@ func _why_not_learn(id: String, level: int) -> String:
 ## 人物等级 / 前置 / 满级照 why_not_learn 的那几条查。返回有没有学成
 func learn_free(id: String, level: int) -> bool:
 	if rank(id) > 0 or _why_not_learn(id, level) != "":
+		return false
+	ranks[id] = 1
+	changed.emit()
+	return true
+
+## 人物的职业换了(转职 / 觉醒, 见 Player.advance_to): 记下来, 这一档天生具备的技能学到 1 级; 一定发 changed——
+## 技能窗口听着它按新的职业重建技能树(这一档没有天生具备的技能时也得重画)
+func set_class(target: String) -> void:
+	class_id = target
+	for id in SkillDB.granted_skills(target):
+		grant(id)
+	changed.emit()
+
+## 天生具备: 进到这个技能那一档职业的时候学到 1 级(不花 SP、不看等级和前置)。已经学过的不动。返回有没有学
+func grant(id: String) -> bool:
+	if SkillDB.skill(id) == null or rank(id) > 0:
 		return false
 	ranks[id] = 1
 	changed.emit()
@@ -126,6 +159,8 @@ func learn(id: String, level: int) -> bool:
 func why_not_forget(id: String) -> String:
 	if rank(id) <= 0:
 		return I18n.t("Not learned")
+	if SkillDB.skill(id).granted and rank(id) <= 1:
+		return I18n.t("Granted on advancement")
 	for other in ranks:
 		if other == id:
 			continue
@@ -141,13 +176,23 @@ func forget(id: String) -> bool:
 	ranks[id] = rank(id) - 1
 	if int(ranks[id]) <= 0:
 		ranks.erase(id)
+		locked.erase(id)
 	changed.emit()
 	return true
 
-## 全部退到 0 级, SP 全部返还。技能栏上放的技能不动(变成没学的灰格子)。记一次重置(下一次更贵);
-## 扣金币在 Player.reset_skills 里(它先扣钱再调这里)
+## 全部退到 0 级, SP 全部返还。天生具备的技能留着第 1 级(它没花 SP, 是职业给的)、它们的锁也留着。
+## 技能栏上放的技能不动(变成没学的灰格子)。记一次重置(下一次更贵); 扣金币在 Player.reset_skills 里(它先扣钱再调这里)
 func reset_all() -> void:
+	var innate: Dictionary = {}
+	for id in ranks:
+		var def := SkillDB.skill(id)
+		if def != null and def.granted:
+			innate[id] = 1
 	ranks.clear()
+	ranks.merge(innate)
+	for id in locked.keys():
+		if not ranks.has(id):
+			locked.erase(id)
 	resets += 1
 	changed.emit()
 
@@ -179,9 +224,9 @@ func set_slot(index: int, id: String) -> bool:
 	return true
 
 # ---------------------------------------------------------------- 存档
-## 存档里的那一段(SaveDB 的格式): 一共拿到过多少 SP、每个技能的等级、技能栏、重置过几次
+## 存档里的那一段(SaveDB 的格式): 一共拿到过多少 SP、每个技能的等级、技能栏、重置过几次、锁了指令的技能
 func to_save() -> Dictionary:
-	return {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar), "resets": resets}
+	return {"sp": sp_total, "ranks": ranks.duplicate(), "hotbar": Array(hotbar), "resets": resets, "locked": Array(locked.keys())}
 
 ## 把存档里的那一段套上来(SaveDB 已经校验过)。不发 changed / sp_gained: 和开局那一份 SP 一样, 不飘字
 func apply_save(data: Dictionary) -> void:
@@ -194,7 +239,28 @@ func apply_save(data: Dictionary) -> void:
 	var bar = data.get("hotbar", [])
 	for i in SLOT_COUNT:
 		hotbar.append(str(bar[i]) if i < bar.size() else "")
+	locked.clear()
+	for id in data.get("locked", []):
+		locked[str(id)] = true   # SaveDB 已经把不认识的 / 没学 / 没指令的筛掉了
 	_cooldowns.clear()
+
+# ---------------------------------------------------------------- 技能锁
+## 这个技能的指令锁没锁(锁着的时候指令放不出它, 见 Player._command_skill)
+func is_locked(id: String) -> bool:
+	return locked.has(id)
+
+## 锁 / 解锁这个技能的指令(技能窗口里右键)。只有学了、配了指令的主动技能锁得住; 别的什么都不做。
+## 返回现在锁没锁
+func toggle_lock(id: String) -> bool:
+	var def := SkillDB.skill(id)
+	if def == null or rank(id) <= 0 or not def.has_command():
+		return false
+	if locked.has(id):
+		locked.erase(id)
+	else:
+		locked[id] = true
+	changed.emit()
+	return locked.has(id)
 
 ## 第 a 格和第 b 格的技能互换(其中一格空着就是挪过去)
 func swap_slots(a: int, b: int) -> void:

@@ -412,6 +412,77 @@
 					"ailment": { "kind": "freeze", "chance": [40, 3], "time": [1.5, 0.2] } }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
+		},
+		{
+			"id": "saint_edge", "name": "Saint Edge", "type": "attack", "class": "blade_saint",
+			"desc": "A straight cut only the blade saint is taught.",
+			"max_rank": 5,
+			"req_level": 5,
+			"req_sp": 20,
+			"requires": [],
+			"pos": [1, 4],
+			"icon": "res://assets/icons/skills/rising_slash.png",
+			"mp": 10,
+			"cooldown": 5.0,
+			"cast": { "anim": "attack", "duration": 0.46 },
+			"hits": [
+				{ "from": 0.12, "to": 0.24, "box": [4, 0, 104, 124], "damage": [60, 12], "knockback": 140 }
+			],
+			"fx": { "color": "#9fd8ff", "size": 1.2 }
+		},
+		{
+			"id": "god_blade", "name": "God Blade", "type": "attack", "class": "blade_god", "granted": true,
+			"desc": "Known from the awakening. The finishing cut.",
+			"max_rank": 3,
+			"req_level": 20,
+			"req_sp": 40,
+			"requires": [],
+			"pos": [3, 4],
+			"icon": "res://assets/icons/skills/blade_master.png",
+			"mp": 30,
+			"special": 50,
+			"cooldown": 20.0,
+			"cast": { "anim": "attack_2", "duration": 0.6 },
+			"hits": [
+				{ "from": 0.2, "to": 0.36, "box": [2, 0, 150, 140], "damage": [200, 40], "knockback": 260, "launch": 300 }
+			],
+			"fx": { "color": "#ffe066", "size": 1.8 }
+		},
+		{
+			"id": "rage_swing", "name": "Rage Swing", "type": "attack", "class": "berserker",
+			"desc": "A wide swing driven by rage.",
+			"max_rank": 5,
+			"req_level": 5,
+			"req_sp": 20,
+			"requires": [],
+			"pos": [1, 4],
+			"icon": "res://assets/icons/skills/frenzy.png",
+			"mp": 10,
+			"cooldown": 5.0,
+			"cast": { "anim": "attack_2", "duration": 0.5 },
+			"command": "↓+attack",
+			"hits": [
+				{ "from": 0.14, "to": 0.28, "box": [2, 0, 120, 100], "damage": [55, 11], "knockback": 180, "hitstop": 0.04 }
+			],
+			"fx": { "color": "#ff6b5e", "size": 1.3 }
+		},
+		{
+			"id": "blood_storm", "name": "Blood Storm", "type": "attack", "class": "blood_lord", "granted": true,
+			"desc": "Known from the awakening. A storm of blood.",
+			"max_rank": 3,
+			"req_level": 20,
+			"req_sp": 40,
+			"requires": [],
+			"pos": [3, 4],
+			"icon": "res://assets/icons/skills/execution.png",
+			"mp": 30,
+			"special": 40,
+			"cooldown": 20.0,
+			"cast": { "anim": "attack_2", "duration": 0.6 },
+			"hits": [
+				{ "from": 0.2, "to": 0.36, "box": [2, 0, 150, 140], "damage": [190, 38], "knockback": 260, "launch": 300 }
+			],
+			"fx": { "color": "#ff3b2f", "size": 1.8 }
 		}
 		]
 	}

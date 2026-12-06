@@ -1,0 +1,12 @@
+{
+	"reset": { "base": 10000, "step": 5000, "cap": 50000 },
+	"traits": [
+		{ "id": "might", "name": "Might", "desc": "Strength goes up with every rank.", "points": "qp", "max": 5, "cost": 1, "stats": { "str": [10, 5] } },
+		{ "id": "vitae", "name": "Vitae", "desc": "HP MAX goes up with every rank.", "points": "qp", "max": 5, "cost": 1, "stats": { "hp": [40, 40] } },
+		{ "id": "quick_step", "name": "Quick Step", "desc": "Move a little faster.", "points": "qp", "max": 3, "cost": [1, 1], "req_level": 3, "stats": { "move_speed": 2 } },
+		{ "id": "iron_skin", "name": "Iron Skin", "desc": "Both defences go up with every rank.", "points": "tp", "max": 3, "cost": 1, "stats": { "def": 30, "mdef": 30 } },
+		{ "id": "keen_eye", "name": "Keen Eye", "desc": "The physical critical rate goes up.", "points": "tp", "max": 2, "cost": 1, "stats": { "crit": [1, 1] } },
+		{ "id": "reinforce_rising_slash", "name": "Reinforce - Rising Slash", "points": "tp", "max": 3, "cost": 1, "reinforce": { "skill": "rising_slash", "per": 8 } },
+		{ "id": "reinforce_aura_burst", "name": "Reinforce - Aura Burst", "points": "tp", "max": 2, "cost": 2, "reinforce": { "skill": "aura_burst", "per": 10 } }
+	]
+}

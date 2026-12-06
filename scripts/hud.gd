@@ -56,6 +56,8 @@ var _vitals: PanelContainer
 var _hp_bar: VitalsBar
 var _mp_bar: VitalsBar
 var _special_bar: VitalsBar
+## 那个面板里三条状态条的妈妈(第三条换职业的时候要重做)
+var _vitals_box: VBoxContainer
 ## 右上角那块面板: 地牢里的状态(分格 / 命中统计 / 命中规则 / 小地图), 城镇里藏着
 var _status: PanelContainer
 ## 两块面板按地点该不该显示(没被窗口压掉的话): 实际显不显示 = 这个 and 还有没被压掉的行, 见 _yield_to_windows
@@ -202,13 +204,22 @@ func _hide_covered(box: Node, covers: Array[Rect2]) -> bool:
 func bind_game(p_game: Game) -> void:
 	game = p_game
 	player = game.player
+	# 左上角那块面板的标题是人物的名字(名字不过翻译: 玩家起的名字原样显示)
+	_player_title.text = player_name()
 	game.place_changed.connect(_on_place_changed)
+	# 第三条状态条按职业来: 转职 / 觉醒了换一条
+	game.player.class_changed.connect(func(_id: String, _awakened: bool) -> void: _sync_special_bar())
+	_sync_special_bar()
 	# 开始切换地点时收掉横幅, 免得和黑屏上的地名叠在一起
 	game.transition_started.connect(hide_banner)
 	# 追踪栏: 任务日志里有改动(接了 / 交了 / 放弃了 / 进度涨了 / 换了追踪的)就重写一遍
 	game.player.quests.changed.connect(_rebuild_tracker)
 	_on_place_changed(game.place)
 	_rebuild_tracker()
+
+## 人物的名字(还没接上人物的时候是职业表里的默认名)
+func player_name() -> String:
+	return player.player_name if player != null and is_instance_valid(player) else JobDB.default_name()
 
 ## 换了地点: 左上角的说明重写; 右上角在地牢里是状态面板(分格 / 命中统计 / 命中规则 / 小地图), 在城镇里是城镇小地图, 两块互斥。
 ## 进城时屏幕中央报一下地名; 之后在城镇里换街区由 _on_district_changed 跟着改。
@@ -398,7 +409,7 @@ func hide_banner() -> void:
 func retranslate() -> void:
 	if _player_title == null:
 		return
-	_player_title.text = I18n.t("PLAYER")
+	_player_title.text = player_name()
 	_dungeon_title.text = I18n.t("DUNGEON")
 	_rule_label.text = _rule_text()
 	if dungeon != null:
@@ -523,7 +534,7 @@ func _build_status() -> void:
 
 	# 左列: 分格 / 命中的统计(只有在地城里才有意义: 命中 / 没打中 / 异格穿透), 最下面是它们的规则。
 	# 这几行的字每帧由 _process 重写(按当前语言), 建的时候先空着
-	_player_title = _title(left, I18n.t("PLAYER"))
+	_player_title = _title(left, player_name())
 	_stats = VBoxContainer.new()
 	_stats.add_theme_constant_override("separation", 3)
 	left.add_child(_stats)
@@ -662,8 +673,8 @@ func town_info_texts() -> PackedStringArray:
 			texts.append(child.text)
 	return texts
 
-## 底部正中那一块(和 DNF 一样): 生命值条在上、法力值条在下, 有特殊能力的角色在法力值下面再多一条特殊能力条。
-## 三条在面板里上下居中: 三条正好填满一格的高度, 只有两条时上下各留一点
+## 底部正中那一块(和 DNF 一样): 生命值条在上、法力值条在下, 职业有特殊能力条的(职业表那一档的 special)在法力值下面再多一条。
+## 三条在面板里上下居中: 三条正好填满一格的高度, 只有两条时上下各留一点。第三条按人物现在的职业来, 见 _sync_special_bar
 func _build_vitals() -> void:
 	_vitals = PanelContainer.new()
 	_vitals.add_theme_stylebox_override("panel", _panel_style())
@@ -674,13 +685,24 @@ func _build_vitals() -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", VitalsBar.GAP)
 	_vitals.add_child(box)
+	_vitals_box = box
 	_hp_bar = _vital_bar(box, "HP", UiKit.HP_COLOR)
 	_mp_bar = _vital_bar(box, "MP", UiKit.MP_COLOR)
-	var gauge := CharacterDB.special()
-	if gauge != null:
-		_special_bar = _vital_bar(box, gauge.name, gauge.color)
-		_special_bar.translated = true
-		_special_bar.glow_when_full = true
+
+## 第三条(特殊能力条)按人物现在的职业来: 职业链上哪一档都没写 special 的没有这一条。接上人物的时候做一次,
+## 转职 / 觉醒了(人物的 class_changed)重做一条——名字 / 颜色 / 上限跟着新职业走
+func _sync_special_bar() -> void:
+	if _special_bar != null:
+		_vitals_box.remove_child(_special_bar)
+		_special_bar.queue_free()
+		_special_bar = null
+	var gauge := player.special_gauge() if player != null else null
+	if gauge == null:
+		return
+	_special_bar = _vital_bar(_vitals_box, gauge.name, gauge.color)
+	_special_bar.translated = true
+	_special_bar.glow_when_full = true
+	_special_bar.set_stats(floori(player.special), int(player.max_special))
 
 func _vital_bar(parent: Control, caption: String, color: Color) -> VitalsBar:
 	var bar := VitalsBar.new()

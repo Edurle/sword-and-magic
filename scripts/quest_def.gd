@@ -8,7 +8,10 @@ extends RefCounted
 ##   giver      给任务的 NPC(towns.json 里 NPC 摆设的 npc); turn_in 交任务的 NPC, 不写 = 给任务的那个
 ##   level      接任务要求的等级; requires 要先完成的任务
 ##   goals      目标, 都够了才能交(auto 的当场自动完成)
-##   rewards    奖励: {"exp": 经验, "gold": 金币, "items": [{"id": 道具, "count": 几个}]}(见 QuestDB.parse_rewards)
+##   advance    可选: 交了这个任务转成哪一档职业(职业表 classes.json 的 id; 转职 / 觉醒只走任务, 见 QuestLog.complete / Player.advance_to)。
+##              这种任务不能是主线("完成过去的任务"不该替人转职), 只有现在的职业能转到它的人才接得了(QuestLog.can_accept)
+##   rewards    奖励: {"exp": 经验, "gold": 金币, "qp": 特性点数(个性技能用, 见 Player.gain_qp), "items": [{"id": 道具, "count": 几个}]}
+##              (见 QuestDB.parse_rewards)
 
 ## 种类: 主线 / 支线 / 每日 / 重复
 enum Kind { MAIN, SIDE, DAILY, REPEAT }
@@ -31,7 +34,9 @@ var requires: Array[String] = []
 var goals: Array[QuestGoal] = []
 ## 目标够了就自动完成、发奖(不用回 NPC 那儿交)
 var auto := false
-## 奖励: exp / gold 是整数(不写 0), items 是 [{"id", "count"}] 的列表(不写空的)
+## 交了这个任务转成哪一档职业(职业表的 id); "" = 普通的任务
+var advance := ""
+## 奖励: exp / gold / qp 是整数(不写 0), items 是 [{"id", "count"}] 的列表(不写空的)
 var rewards: Dictionary = {}
 
 ## kind 的名字(配置里的写法)-> 种类; 不认识返回 -1

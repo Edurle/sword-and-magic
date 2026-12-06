@@ -23,7 +23,8 @@
 						{ "kind": "tree", "at": [1030, 470] },
 						{ "kind": "lamp", "at": [400, 440] },
 						{ "kind": "lamp", "at": [880, 440] },
-						{ "kind": "npc", "at": [760, 560], "npc": "guard", "label": "Guard", "tint": "#55607a" }
+						{ "kind": "npc", "at": [760, 560], "npc": "guard", "label": "Guard", "tint": "#55607a" },
+						{ "kind": "npc", "at": [520, 560], "npc": "instructor", "label": "Instructor", "tint": "#7a8a3c" }
 					]
 				},
 				{

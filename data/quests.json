@@ -4,14 +4,14 @@
 			"id": "slime_hunt", "name": "Slime Hunt", "kind": "main", "giver": "merchant", "level": 1,
 			"desc": "Slimes are all over the woods west of town. Thin them out for the merchant.",
 			"objectives": [{ "type": "kill", "monster": "slime", "count": 3 }],
-			"rewards": { "exp": 60, "gold": 30 }
+			"rewards": { "exp": 60, "gold": 30, "qp": 1 }
 		},
 		{
 			"id": "trail_report", "name": "Dark Forest Trail", "kind": "main", "giver": "merchant", "turn_in": "guard", "level": 1,
 			"requires": ["slime_hunt"],
 			"desc": "Clear the trail west of town, then report to the guard at the market square.",
 			"objectives": [{ "type": "clear", "dungeon": "forest_trail" }, { "type": "talk", "npc": "guard" }],
-			"rewards": { "exp": 150, "gold": 80, "items": [{ "id": "potion_hp_small", "count": 2 }] }
+			"rewards": { "exp": 150, "gold": 80, "qp": 1, "items": [{ "id": "potion_hp_small", "count": 2 }] }
 		},
 		{
 			"id": "gel_for_the_smith", "name": "Gel for the Smith", "kind": "repeat", "giver": "blacksmith", "level": 2,
@@ -43,7 +43,37 @@
 			"requires": ["ruins_sweep"],
 			"desc": "The guard vouches for you. Take five slime jelly and two broken barrels' worth of proof to the north quarter.",
 			"objectives": [{ "type": "collect", "item": "slime_jelly", "count": 5 }, { "type": "break", "breakable": "barrel", "count": 2 }],
-			"rewards": { "exp": 500, "gold": 300 }
+			"rewards": { "exp": 500, "gold": 300, "qp": 1 }
+		},
+		{
+			"id": "path_of_the_blade", "name": "Path of the Blade", "kind": "side", "giver": "instructor", "level": 5,
+			"desc": "The instructor opens one of two ways. Clear the Dark Forest Trail and come back for the honoured edge.",
+			"objectives": [{ "type": "clear", "dungeon": "forest_trail" }],
+			"rewards": { "exp": 100, "qp": 1 },
+			"advance": "blade_saint"
+		},
+		{
+			"id": "path_of_fury", "name": "Path of Fury", "kind": "side", "giver": "instructor", "level": 5,
+			"desc": "The instructor opens one of two ways. Bring down three ogres and come back for the way of fury.",
+			"objectives": [{ "type": "kill", "monster": "ogre", "count": 3 }],
+			"rewards": { "exp": 100, "qp": 1 },
+			"advance": "berserker"
+		},
+		{
+			"id": "awakening_blade", "name": "The Blade Awakens", "kind": "side", "giver": "instructor", "level": 10,
+			"requires": ["path_of_the_blade"],
+			"desc": "Two more bosses and the blade saint is ready to wake.",
+			"objectives": [{ "type": "kill", "rank": "boss", "count": 2 }],
+			"rewards": { "exp": 300, "qp": 1 },
+			"advance": "blade_god"
+		},
+		{
+			"id": "awakening_blood", "name": "The Blood Awakens", "kind": "side", "giver": "instructor", "level": 10,
+			"requires": ["path_of_fury"],
+			"desc": "Two more bosses and the berserker is ready to wake.",
+			"objectives": [{ "type": "kill", "rank": "boss", "count": 2 }],
+			"rewards": { "exp": 300, "qp": 1 },
+			"advance": "blood_lord"
 		}
 	]
 }

@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
 ## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
+## 技能树只画这个职业看得到的技能(SkillDB.skills_for, 和 DNF 一样还没转到的职业的技能看不到): 转职 / 觉醒之后看得到的多了, 树重建(_rebuild_tree)
 ##
 ## 操作(和 DNF 一样):
 ##   K / Esc          开关技能窗口(Esc 一次只关一个: 物品栏开着先关物品栏)
@@ -9,6 +10,7 @@ extends CanvasLayer
 ##   拖动             技能树里的技能 -> 技能栏的格子: 放上去(那一格原来有的被换下来)
 ##                    技能栏的格子 -> 另一格: 互换; 拖出技能栏松开: 拿下来
 ##   右键技能栏的格子  拿下来
+##   右键树里已学的技能 锁 / 解锁它的指令(锁了之后搓招放不出它, 只能用技能栏的键放; 和 DNF 一样, 见 SkillBook.toggle_lock)
 ##   Reset            全部重置(先确认)
 ##   拖标题那一行      把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ##   滚轮             技能树比窗口里露得出来的那一块大的时候滚它(两个方向都行, 也有滚动条)
@@ -60,6 +62,8 @@ var _window: PanelContainer
 ## 树放在这个会滚动的视口里(见 TREE_VIEW)
 var _tree_scroll: ScrollContainer
 var _tree: SkillTree
+## 树是按哪个职业建的(和技能书记的职业不一样了就重建, 见 _rebuild_tree)
+var _tree_class := ""
 var _sp_label: Label
 ## 窗口下面的两行操作提示(第一行临时换成"为什么学不了"的提示)
 var _hints: Array[Label] = []
@@ -158,6 +162,13 @@ func confirm_open() -> bool:
 func tree_slot(id: String) -> SkillSlot:
 	return _tree.slot(id)
 
+## 技能树里现在画着哪些技能的 id(按配置里的顺序; 测试 / 截图用)
+func tree_ids() -> PackedStringArray:
+	var out := PackedStringArray()
+	for def in _tree.defs:
+		out.append(def.id)
+	return out
+
 func bar_slot(index: int) -> SkillSlot:
 	return _bar_views[index]
 
@@ -223,15 +234,22 @@ func _make_slot() -> SkillSlot:
 	view.hover_changed.connect(_on_slot_hover)
 	return view
 
-## 按下: 左键开始拖动; 右键在技能栏上 = 把这一格的技能拿下来
+## 按下: 左键开始拖动; 右键在技能栏上 = 把这一格的技能拿下来, 在树里已学、配了指令的技能上 = 锁 / 解锁它的指令
 func _on_slot_clicked(view: SkillSlot, mouse_button: MouseButton, _shift: bool) -> void:
 	if mouse_button == MOUSE_BUTTON_LEFT:
 		_drag = view
 	else:
 		var index := _bar_views.find(view)
-		if index >= 0 and view.skill != null:
-			book.set_slot(index, "")
+		if index >= 0:
+			if view.skill != null:
+				book.set_slot(index, "")
+		elif _can_lock(view):
+			book.toggle_lock(view.skill.id)
 	_refresh()
+
+## 技能树里的这个技能现在锁不锁得了指令: 学了、配了指令的才锁(SkillBook.toggle_lock 也只认这两种)
+func _can_lock(view: SkillSlot) -> bool:
+	return view.skill != null and view.look == SkillSlot.Look.LEARNED and view.skill.has_command()
 
 ## 松开: 按下之后拖到别的格子上 = 放到那个格子上(松开永远是按下的那个格子报的, 鼠标被它抓住)
 func _on_slot_released(view: SkillSlot, mouse_button: MouseButton) -> void:
@@ -344,16 +362,20 @@ func _sync_reset_button() -> void:
 func _refresh() -> void:
 	if book == null:
 		return
+	# 转职 / 觉醒了(技能书记的职业和树建的时候不一样): 树重建, 画新职业看得到的技能
+	if _tree_class != book.class_id:
+		_rebuild_tree()
 	for i in SkillBook.SLOT_COUNT:
 		var view := _bar_views[i]
 		var id := book.slot_skill(i)
 		view.skill = SkillDB.skill(id) if id != "" else null
 		view.rank = book.rank(id)
 	var links: Array = []
-	for def in SkillDB.skills():
+	for def in _tree.defs:
 		var view := _tree.slot(def.id)
 		var rank := book.rank(def.id)
 		view.rank = rank
+		view.command_locked = book.is_locked(def.id)
 		view.show_buttons = true
 		if rank > 0:
 			view.look = SkillSlot.Look.LEARNED
@@ -382,6 +404,29 @@ func _refresh() -> void:
 		_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
+
+## 技能树按人物现在的职业重建: 原来的格子都扔了, 换成这个职业看得到的技能(SkillDB.skills_for; 转职 / 觉醒之后多了几个)。
+## 停在格子上的提示框 / 拖着一半的格子都是旧格子上的, 一起作废; 树滚回顶上
+func _rebuild_tree() -> void:
+	_tree_class = book.class_id
+	_hovered = null
+	_drag = null
+	_tooltip.visible = false
+	for view in _tree.all_slots():
+		_tree.remove_child(view)
+		view.queue_free()
+	_tree.build(SkillDB.skills_for(_tree_class))
+	for view in _tree.all_slots():
+		_wire_tree_slot(view)
+	_tree_scroll.scroll_vertical = 0
+
+## 树里的一个格子接上点击 / 拖动 / 悬停 / 加减
+func _wire_tree_slot(view: SkillSlot) -> void:
+	view.clicked.connect(_on_slot_clicked)
+	view.released.connect(_on_slot_released)
+	view.hover_changed.connect(_on_slot_hover)
+	view.plus_clicked.connect(_on_plus)
+	view.minus_clicked.connect(_on_minus)
 
 # ---------------------------------------------------------------- 提示框
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、两行提示、确认框里的字,
@@ -433,13 +478,16 @@ func _show_tooltip(view: SkillSlot) -> void:
 				_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
 			# 特殊能力的消耗: 标签写这种特殊能力的名字(跟着语言换)
 			if def.special.at(now) > 0.0:
-				var gauge := CharacterDB.special()
+				var gauge := player.special_gauge()
 				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % int(def.special.at(now)), UiKit.TEXT)
 		if def.cooldown > 0.0:
 			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
 		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
 		if def.has_command():
 			_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
+			# 指令锁着(树里右键锁的): 搓招放不出它, 只能用技能栏的键放
+			if book.is_locked(def.id):
+				_row(I18n.t("Command"), I18n.t("Locked  ·  right-click the skill to unlock"), UiKit.BAD)
 	# 动作跟攻速还是施放速度(配置里的 speed): 主动技能都有施放动作
 	if def.type == SkillDef.Type.ATTACK or def.type == SkillDef.Type.BUFF:
 		_row(I18n.t("Speed"), I18n.t("Casting Speed") if def.speed == SkillDef.SPEED_CAST else I18n.t("Attack Speed"), UiKit.TEXT)
@@ -497,6 +545,8 @@ func _hint_for(view: SkillSlot) -> String:
 	if view.skill.type == SkillDef.Type.FORCE:
 		return I18n.t("Force: works as soon as you learn it")
 	if view.look == SkillSlot.Look.LEARNED:
+		if _can_lock(view):
+			return I18n.t("Drag onto the skill bar to use it  ·  right-click to lock / unlock its command")
 		return I18n.t("Drag onto the skill bar to use it")
 	return ""
 
@@ -565,15 +615,9 @@ func _build_window() -> void:
 	_tree_scroll = ScrollContainer.new()
 	_tree_scroll.custom_minimum_size = TREE_VIEW
 	box.add_child(_tree_scroll)
+	# 格子在 _refresh 里按人物的职业建(_rebuild_tree: 那时候才知道人物是谁)
 	_tree = SkillTree.new()
-	_tree.build()
 	_tree_scroll.add_child(_tree)
-	for view in _tree.all_slots():
-		view.clicked.connect(_on_slot_clicked)
-		view.released.connect(_on_slot_released)
-		view.hover_changed.connect(_on_slot_hover)
-		view.plus_clicked.connect(_on_plus)
-		view.minus_clicked.connect(_on_minus)
 	_hint_texts = _default_hints()
 	for text in _hint_texts:
 		_hints.append(UiKit.label(text, UiKit.HINT, 12, box))

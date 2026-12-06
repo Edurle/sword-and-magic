@@ -7,7 +7,9 @@ extends Entity
 ## 暴击率(物理 / 魔法分开)、暴击伤害、命中率、回避率也是装备 / 被动 / 增益给的(规则在 Entity, 人物打等级比自己高的怪会被等级压制)。
 ## 物品栏 / 技能书任何改动、升级都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格);
 ## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
-## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在 character.json 的 special(CharacterDB);
+## 职业(和 DNF 一样, JobDB): 创建角色时选一个基础职业, 交了转职 / 觉醒任务才进到下一档(advance_to; 入口是任务的奖励, 见 QuestLog);
+## 每一档有自己的属性成长(按等级算)和特殊能力条, 技能表里的技能可以写属于哪一档(职业链上有它才看得到、学得了, 见 SkillBook)
+## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在职业表 classes.json 每一档的 special(JobDB.special);
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
 ## 自然回复(和 DNF 一样): HP / MP 每秒回一点(按等级的基础值 x 体力 / 精神 x 回复量的加成, 见 _refresh_stats),
 ## 死了不回、回到上限为止(见 _tick_regen); 升级 / 通关 / 复活 / 读档的时候回满(见 restore)。
@@ -41,6 +43,8 @@ extends Entity
 ## 束缚的时候走不了(见 _tick_behavior / _tick_dash); 自己上的持续伤害把怪打死算一次 kill(见 _on_ailment_ticked)
 ## 消耗品(和 DNF 一样): 药水回 HP / MP, 增益药水挂一段时间(和技能的增益同一本账, 见 _buffs), 解异常状态 / 免疫的药(见 Entity.cure_ailments),
 ## 技能书加 SP / 学技能; 没效果不消耗(见 use_consumable)。重置技能要花钱(见 reset_skills)
+## 技能锁(和 DNF 一样): 已学的技能右键锁上, 指令(搓招)就放不出它, 只能用技能栏的键(SkillBook.locked, 见 _command_skill)
+## QP / TP(和 DNF 一样): 任务 / 成就的奖励给 QP(qp_total), 从某一级起升级还给 TP(按等级现算); 都花在个性技能 / 特性技能上(traits, 见 TraitBook)
 
 ## 用了一个消耗品。result 是实际发生了的: {"hp": 回了多少 HP, "mp": 回了多少 MP, "buff": 挂上了增益没, "cure": 解掉几种异常状态,
 ## "immunity": 挂上了免疫没, "expand": 开了物品栏的行没, "sp": 得了多少 SP, "learn": 学了的技能 id(没学是 "")}(飘字用)
@@ -69,6 +73,10 @@ signal exp_gained(amount: int)
 signal leveled_up(to: int, gained: int, sp: int)
 ## 穿不上一件装备(飘字用): 现在只有"等级不够"一种原因
 signal item_blocked(def: ItemDef, reason: String)
+## 转职 / 觉醒了(交了转职任务): id = 现在的职业, awakened = 这一档是不是觉醒(飘字 / 横幅用)
+signal class_changed(id: String, awakened: bool)
+## 得到了 QP(任务 / 成就的奖励; 飘字用)
+signal qp_gained(amount: int)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(70.0, 40.0)
@@ -108,6 +116,12 @@ var inventory: Inventory = null
 var skills: SkillBook = null
 ## 任务日志和成就(接了哪些任务、进度、完成过哪些、达成了哪些成就)
 var quests: QuestLog = null
+## 学了的特性(个性技能 QP / 特性技能 TP): 属性加成并进能力, 强化技能的倍率在 skill_damage_scale 里乘
+var traits: TraitBook = null
+## 人物的名字(选人界面上起的; 新人物不写名字时是职业表 name.default)。存盘
+var player_name := ""
+## 现在是哪一档职业(JobDB 的 id; "" = 还没定, _ready 里换成职业表的第一个基础职业)。存盘
+var class_id := ""
 ## 四维: 力量 / 智力 / 体力 / 精神 = 按等级的基础值 + 装备 / 被动 / 增益的加成(算法见 _refresh_stats)
 var strength := 0
 var intelligence := 0
@@ -129,7 +143,7 @@ var hp_regen := 0.0
 var mp_regen := 0.0
 ## HP 的回复先攒在这儿, 够 1 点才加到 HP 上(HP 是整数); HP 满了 / 回满的时候清零
 var _regen_carry := 0.0
-## 特殊能力条的上限; 0 = 这个角色没有特殊能力(配置里没有 special), 界面不显示那一条
+## 特殊能力条的上限; 0 = 现在这个职业没有特殊能力(职业链上哪一档都没写 special), 界面不显示那一条
 var max_special := 0.0
 ## 特殊能力条现在有多少(0 ~ max_special)
 var special := 0.0
@@ -194,12 +208,14 @@ func _ready() -> void:
 	skills.sp_total = SkillDB.start_sp()
 	skills.changed.connect(_refresh_stats)
 	skills.sp_gained.connect(sp_gained.emit)
-	var gauge := CharacterDB.special()
-	if gauge != null:
-		max_special = gauge.max
-		_special_gain = gauge.gain
-		_special_decay_after = gauge.decay_after
-		_special_decay_per_second = gauge.decay_per_second
+	traits = TraitBook.new()
+	traits.changed.connect(_refresh_stats)
+	# 职业没定过的是职业表的第一个基础职业(没经过选人界面的新人物; 名字和职业都是 Game 在 _load_progress 里写的, 名字那时一定有了);
+	# 技能书按它判哪些技能学得了
+	if class_id == "":
+		class_id = JobDB.default_class()
+	skills.class_id = class_id
+	_sync_gauge()
 	_stats_ready = true
 	# 先发开局礼包再交给 Entity._ready: 那里按(已经加了装备的)最大 HP 满血
 	inventory.apply_starter(ItemDB.starter())
@@ -272,20 +288,21 @@ func _tick_behavior(_delta: float) -> void:
 func _refresh_stats() -> void:
 	var s := inventory.stat_totals()
 	_add_stats(s, skills.passive_stats())
+	_add_stats(s, traits.stats())
 	for b in _buffs.values():
 		_add_stats(s, b["stats"])
 	# 身上的减益: 和增益同一套键, 一般是负数(人物属性窗口里看得到)
 	_add_stats(s, debuff_stats())
 	stat_bonuses = s
-	strength = CharacterDB.base_stat("str", level) + int(s.get("str", 0))
-	intelligence = CharacterDB.base_stat("int", level) + int(s.get("int", 0))
-	vitality = CharacterDB.base_stat("vit", level) + int(s.get("vit", 0))
-	spirit = CharacterDB.base_stat("spi", level) + int(s.get("spi", 0))
-	var new_max := maxi(1, CharacterDB.scaled(CharacterDB.base_stat("hp", level) + int(s.get("hp", 0)), vitality, "hp"))
+	strength = CharacterDB.base_stat("str", level) + JobDB.growth(class_id, "str", level) + int(s.get("str", 0))
+	intelligence = CharacterDB.base_stat("int", level) + JobDB.growth(class_id, "int", level) + int(s.get("int", 0))
+	vitality = CharacterDB.base_stat("vit", level) + JobDB.growth(class_id, "vit", level) + int(s.get("vit", 0))
+	spirit = CharacterDB.base_stat("spi", level) + JobDB.growth(class_id, "spi", level) + int(s.get("spi", 0))
+	var new_max := maxi(1, CharacterDB.scaled(CharacterDB.base_stat("hp", level) + JobDB.growth(class_id, "hp", level) + int(s.get("hp", 0)), vitality, "hp"))
 	if state != State.DEAD:
 		hp = clampi(hp + (new_max - max_hp), 1, new_max)
 	max_hp = new_max
-	var new_max_mp := maxi(1, CharacterDB.scaled(CharacterDB.base_stat("mp", level) + int(s.get("mp", 0)), spirit, "mp"))
+	var new_max_mp := maxi(1, CharacterDB.scaled(CharacterDB.base_stat("mp", level) + JobDB.growth(class_id, "mp", level) + int(s.get("mp", 0)), spirit, "mp"))
 	# 开局是 0 / 0 起步: MP MAX 变多少 MP 跟着变多少, 所以一开局就是满的
 	mp = clampf(mp + float(new_max_mp - max_mp), 0.0, float(new_max_mp))
 	max_mp = new_max_mp
@@ -294,8 +311,8 @@ func _refresh_stats() -> void:
 	hp_regen = maxf(0.0, CharacterDB.regen("hp", level) * (1.0 + float(vitality) / CharacterDB.divisor("hp")) * (1.0 + float(s.get("hp_regen", 0.0)) / 100.0))
 	mp_regen = maxf(0.0, CharacterDB.regen("mp", level) * (1.0 + float(spirit) / CharacterDB.divisor("mp")) * (1.0 + float(s.get("mp_regen", 0.0)) / 100.0))
 	move_speed = _base_move_speed * (1.0 + float(s.get("move_speed", 0.0)) / 100.0)
-	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + int(s.get("atk", 0)), strength, "attack")
-	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
+	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + JobDB.growth(class_id, "attack", level) + int(s.get("atk", 0)), strength, "attack")
+	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + JobDB.growth(class_id, "magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
 	defense = maxi(0, CharacterDB.scaled(int(s.get("def", 0)), vitality, "defense"))
 	magic_defense = maxi(0, CharacterDB.scaled(int(s.get("mdef", 0)), spirit, "magic_defense"))
 	# 攻速 / 施放速度加成: 动作的时间轴整体变快变慢, 动画播放速度跟着(见 _timed / _cast_skill);
@@ -371,9 +388,12 @@ func combat_level() -> int:
 func _suppression_against(target: Entity) -> float:
 	return CharacterDB.hit_suppression(target.combat_level() - combat_level())
 
-## 技能伤害的倍率(剑术大师之类的加成)
-func skill_damage_scale() -> float:
-	return 1.0 + float(stat_bonuses.get("skill", 0.0)) / 100.0
+## 技能伤害的倍率(剑术大师之类的加成); 给了 skill_id 的, 再乘上特性里强化这个技能的加成(TraitBook.reinforce: 每一级多百分之几)
+func skill_damage_scale(skill_id := "") -> float:
+	var scale := 1.0 + float(stat_bonuses.get("skill", 0.0)) / 100.0
+	if skill_id != "":
+		scale *= 1.0 + traits.reinforce(skill_id) / 100.0
+	return scale
 
 # ---------------------------------------------------------------- 经验 / 等级
 ## 得到了 amount 点经验(怪物死的时候调)。攒够 CharacterDB.exp_to_next(等级) 就升一级, 多的留给下一级,
@@ -410,17 +430,23 @@ func _on_equip_refused(def: ItemDef) -> void:
 	item_blocked.emit(def, I18n.f("Requires Lv.%d", [def.level]))
 
 # ---------------------------------------------------------------- 存档
-## 存档里人物的那一段(SaveDB 的格式): 等级 / 经验, 技能书、物品栏和任务日志的各自拼进来。
-## HP / MP、增益、冷却、特殊能力条不存(见文件头)
+## 存档里人物的那一段(SaveDB 的格式): 等级 / 经验 / 名字 / 职业, 技能书、物品栏、任务日志和特性的各自拼进来。
+## HP / MP、增益、冷却、特殊能力条不存(见文件头); TP 按等级现算, 也不用存
 func to_save() -> Dictionary:
-	return {"level": level, "exp": exp, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save()}
+	return {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
+		"traits": traits.to_save()}
 
 ## 把存档套上(SaveDB 已经校验过; data 是存档里的 player 那一段): 先技能和物品栏, 再等级(它的 setter 会刷新能力),
 ## 然后 HP / MP 回满、增益和特殊能力条清掉。开局(Player._ready 之后、进地点之前)由 Game 调
 func apply_save(data: Dictionary) -> void:
+	player_name = JobDB.clean_name(str(data.get("name", ""))) if str(data.get("name", "")) != "" else JobDB.default_name()
+	class_id = JobDB.default_class() if not JobDB.has(str(data.get("class", ""))) else str(data["class"])
+	skills.class_id = class_id
 	skills.apply_save(data.get("skills", {}))
 	inventory.apply_save(data.get("inventory", {}))
 	quests.apply_save(data.get("quests", {}))
+	traits.apply_save(data.get("traits", {}))
+	_sync_gauge()
 	level = int(data.get("level", 1))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
@@ -471,7 +497,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		return false
 	var special_cost := int(def.special.at(rank))
 	if special < float(special_cost):
-		var gauge := CharacterDB.special()
+		var gauge := special_gauge()
 		skill_failed.emit(def, I18n.f("Not enough %s", [I18n.t(gauge.name if gauge != null else "")]))
 		return false
 	mp -= float(cost)
@@ -489,7 +515,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var speed := cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
-		motion = SkillDB.attack(def, rank, skill_damage_scale(), speed)
+		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用
 		motion = AttackDef.make({
@@ -556,8 +582,60 @@ func _gather_summons() -> void:
 		if s.get_parent() != get_parent():
 			s._follow_master()
 
+# ---------------------------------------------------------------- 职业
+## 现在是哪一档职业(职业表里的那一份数据)。表里没有这个 id(配置改过)时按第一个基础职业算
+func class_def() -> JobDef:
+	var d := JobDB.def(class_id)
+	return d if d != null else JobDB.def(JobDB.default_class())
+
+## 创建角色的时候定下基础职业(选人界面上选的那种; 转职走 advance_to): 只收基础职业, 而且人物自己还得是基础职业——转过了的不能再换。
+## 返回行不行; 行的话属性和特殊能力条按它重来(条清零)
+func set_base_class(id: String) -> bool:
+	var d := JobDB.def(id)
+	var now := class_def()
+	if d == null or not d.is_base() or now == null or not now.is_base():
+		return false
+	class_id = id
+	skills.class_id = id
+	if _stats_ready:
+		_refresh_stats()
+	_sync_gauge()
+	special = 0.0
+	return true
+
+## 现在的职业名(已翻译): 人物窗口 / 选人界面用(class_name 是关键字, 所以叫这个)
+func class_title() -> String:
+	return I18n.t(class_def().display_name) if class_def() != null else ""
+
+## 转职 / 觉醒: 转成 target 这一档。等级不够 / 不是当前职业的下一档 / 已经转过了, 返回原因(已翻译)、什么都不改;
+## 成了: 换职业, 技能表里标了 granted 的技能天生具备(学到 1 级、不花 SP、不看等级和前置), 属性和特殊能力条按新职业重来(条清零),
+## 发 class_changed。入口是任务的奖励(QuestLog.complete 里的 advance); 返回 "" = 转成了
+func advance_to(target: String) -> String:
+	var why := JobDB.can_advance(class_id, level, target)
+	if why != "":
+		return why
+	var awakened := JobDB.def(target).awaken
+	class_id = target
+	skills.set_class(target)   # 它一定发 changed: 人物的能力跟着按新职业的成长重算一遍(见 _ready 里的连线)
+	_sync_gauge()
+	special = 0.0
+	class_changed.emit(target, awakened)
+	return ""
+
 # ---------------------------------------------------------------- 特殊能力条
-## 这个角色有没有特殊能力
+## 现在这个职业的特殊能力条(职业链上最近的一档写的那一块); null = 没有
+func special_gauge() -> CharacterDB.Special:
+	return JobDB.special(class_id)
+
+## 按现在这个职业的特殊能力条设上限 / 怎么涨 / 怎么衰减(_ready 和转职的时候调)
+func _sync_gauge() -> void:
+	var gauge := special_gauge()
+	max_special = gauge.max if gauge != null else 0.0
+	_special_gain = gauge.gain if gauge != null else {}
+	_special_decay_after = gauge.decay_after if gauge != null else 0.0
+	_special_decay_per_second = gauge.decay_per_second if gauge != null else 0.0
+
+## 这个职业有没有特殊能力
 func has_special() -> bool:
 	return max_special > 0.0
 
@@ -839,14 +917,15 @@ func _try_command(button: String) -> bool:
 
 ## 对得上 button 的指令的那个技能: 在学了、配了指令的主动技能里找(最近的几下方向和它的箭头一致,
 ## 而且每一步都在 window 秒内接上; 几个都对得上取最长的)。没有返回 null。
-## 设置里关了指令输入(Settings 的 commands, 免得误触)的时候永远对不上: 这个键照它原本的功能来, 普攻里按指令强制接技能也一起关
+## 设置里关了指令输入(Settings 的 commands, 免得误触)的时候永远对不上: 这个键照它原本的功能来, 普攻里按指令强制接技能也一起关。
+## 锁了指令的技能(SkillBook.locked, 技能窗口里右键锁的)也对不上: 它只能用技能栏的键放
 func _command_skill(button: String) -> SkillDef:
 	if not Settings.option("commands"):
 		return null
 	var best: SkillDef = null
 	for id in skills.ranks:
 		var def := SkillDB.skill(id)
-		if def == null or def.type == SkillDef.Type.PASSIVE or def.type == SkillDef.Type.FORCE or def.command_key != button:
+		if def == null or def.type == SkillDef.Type.PASSIVE or def.type == SkillDef.Type.FORCE or def.command_key != button or skills.is_locked(id):
 			continue
 		if _command_matches(def) and (best == null or def.command_dirs.size() > best.command_dirs.size()):
 			best = def
@@ -992,6 +1071,37 @@ func _use_effect(def: ItemDef) -> Dictionary:
 	if e.has("learn") and skills.learn_free(str(e["learn"]), level):
 		result["learn"] = str(e["learn"])
 	return result
+
+# ---------------------------------------------------------------- 特性(个性技能 / 特性技能)
+## 一共拿到了多少 TP(特性技能的点数): 按等级现算(character.json 的 level_up.tp: 从某一级起每升一级给几点), 不存。不给 TP 的配置里是 0
+func tp_total() -> int:
+	return CharacterDB.tp_total(level)
+
+## 还剩多少 TP(升级给的减去花在特性上的)
+func tp_left() -> int:
+	return maxi(0, tp_total() - traits.spent(TraitDef.Points.TP))
+
+## 还剩多少 QP(任务 / 成就给的花在个性技能上的)
+func qp_left() -> int:
+	return maxi(0, traits.qp_total - traits.spent(TraitDef.Points.QP))
+
+## 得到了 QP(任务 / 成就的奖励): 记下一共拿到过多少, 记上了才发 qp_gained(飘字用)
+func gain_qp(amount: int) -> void:
+	if traits.add_qp(amount):
+		qp_gained.emit(amount)
+
+## 学一级特性(特性窗口点一下): 点数够、人物等级够才学。返回有没有学成
+func learn_trait(id: String) -> bool:
+	return traits.learn(id, tp_total(), level)
+
+## 特性窗口的"重置"(规则同技能的重置, 见 TraitDB.reset_cost): 全部退回 0 级、点数全部返还(TraitBook.reset_all)。
+## 钱不够返回原因(已翻译), 什么都不改; 成了返回空串
+func reset_traits() -> String:
+	var cost := traits.reset_cost()
+	if cost > 0 and not inventory.spend_gold(cost):
+		return I18n.f("Not enough gold  (%s G)", [I18n.num(cost)])
+	traits.reset_all()
+	return ""
 
 ## 技能窗口的"重置"(和 DNF 一样要花钱: 第一次免费、之后一次比一次贵, 见 SkillDB.reset_cost): 所有技能退回 0 级、SP 全部返还,
 ## 技能栏不动(SkillBook.reset_all)。钱不够返回原因(已翻译), 什么都不改; 成了返回空串

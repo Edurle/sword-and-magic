@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍最后一组(任务和成就)的时候加 -- --part=quests
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -24,7 +24,7 @@ extends Node
 ## 17o ~ 17t 是近身判定 = 放出去的一个不动的判定区(Strike): 人物的普攻打在食人魔身上(清版 / 开着调试绘制: 青色的包围盒是出招那一刻冻住的身体, 剑伸到框外, 红色 = 判定区)、
 ## 跑攻时判定区留在起手的地方(人冲到了它前头)、食人魔的普攻(清版 / 调试绘制: 它的包围盒不跟着狼牙棒变)、空中攻击(判定区停在放出来那一刻的高度, 人在往下落),
 ## 24~27 是物品栏 / 纸娃娃 / 快捷栏(城镇), 24b 是底部那一排(快捷栏 | 生命值 / 法力值 / 特殊能力条 | 技能栏),
-## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的角色(只有两条),
+## 24c 是特殊能力不够时技能栏的格子变暗 + 提示框里的消耗 + 头上飘着原因, 24d 是没有特殊能力的职业(职业表里去掉每一档的 special, 只有两
 ## 24e ~ 24j 是商店(南街的商人旁边按 X——新人物在这儿有任务能接, 先开出说话的面板, 点它的 Shop——开杂货铺: "买"的一页 / "卖"的一页(货单用滚轮滚、鼠标停在一行上的提示框)/ 卖稀有装备的确认框 / "回购"的一页,
 ## 西巷铁匠开的铁匠铺(货多), 从物品栏窗口里把东西拖到商店窗口上, 24k 是鼠标停在货单最后一行上: 提示框翻到鼠标上面(往下放会压到窗口带的底边)),
 ## 28~29 是地城里关着 / 开着物品栏(和 HUD 的位置关系),
@@ -59,8 +59,8 @@ extends Node
 ## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、中了异常状态的人物和怪物头顶的图标(51d)、物品栏的提示框、技能 / 人物窗口、
 ## 技能窗口里持续区域 / 召唤物的提示框(53b / 53c)、带属性和异常状态的提示框(53d)、人物属性窗口里的属强 / 属抗(53e)、商店(52b)):
 ## 检查中文能显示、没有漏翻的地方。
-## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(等级 / 经验 / 通关过几个地牢, 选中的是 GAME START)、删除角色的确认框、没有角色(空的角色栏),
-## 和中文的这两张(54d / 54e)。
+## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(一排四个角色栏里选中的那一栏写着名字 / 职业 / 等级 / 经验 / 通关过几个地牢, 选中的按钮是 GAME START)、
+## 删除角色的确认框、没有角色(一排空的角色栏, 选中的那一栏写着怎么开始), 和中文的这两张(54d / 54e)。
 ## 55 ~ 55k 是系统菜单(Esc)和选项窗口: 菜单(选项 / 返回角色选择 / 退出游戏)、选项的 Game 页(语言、技能指令输入、卖稀有及以上先确认)、Keys 页(每个动作两格键位)、
 ## 点一格键位等着按键、把 I 绑到攻击之后(和物品栏的键交换, 状态行写着)、地牢里返回角色选择的确认框(多一句"这一趟不要了")、用指令放技能时头上飘的 +N MP、
 ## 改了键之后说明面板里的键帽; 中文的是 55i ~ 55k(菜单、两页)。
@@ -82,10 +82,15 @@ extends Node
 ## / 8b / 8c / 8d / 8e / 56b / 56c / 57 / 57b / 57c / 57d / 57e / 57f / 57g / 57h / 57i / 57j / 57k
 ## / 58 / 58b / 58c / 58d / 58e / 58f / 58g / 58h / 58i / 58j
 ## / 59 / 59b / 59c / 59d / 59e / 59f / 59g / 59h / 59i / 59j / 59k / 59l / 59m / 59n / 59o / 59p / 59q / 59r / 59s / 59t
+## / 60 / 60b / 60c / 60d / 60e / 60f / 60g / 60h / 60i / 60j / 60k / 60l / 60m / 60n / 60o
 ## 59 ~ 59t 是任务和成就: 南街的商人头顶的感叹号和身边的说话键(59)、说话面板(接任务 59b / 交任务 59h)、左上角的追踪栏(59c 城镇里 / 59g 地牢里)、
 ## 任务手册的三页(进行中 59d / 可接 59e / 成就 59f, 达成了几个之后 59l)、交了任务之后头顶的飘字(59i)、达成成就的飘字(59j: 任务的两句 + 得的 SP + 升级, 一句一行)
 ## 和换称号的横幅(59k)、放弃任务的确认框(59m)、过了等级的主线的"完成过去的任务"按钮(59n)、点了之后(59o)和那一串飘字(59t, 收起手册拍);
 ## 大地图上因为任务锁着的区域(59p); 59q ~ 59s 是中文的(任务手册 + 追踪栏、和卫兵说话的面板、大地图上的锁因)。
+## 60 ~ 60o 是职业和特性: 选人界面一排四个角色栏(三个有角色: 名字 / 职业 / 等级 / 经验 / 通关, 一个空着; 60)、创建角色(起名 60b / 选基础职业 60c)、
+## 中文的选人界面和创建角色(60d / 60e)、人物窗口(标题是人物的名字, 第一行是职业; 60f)、任务手册里转职任务的奖励(多一段"转职为 ...", 标题旁多了 Traits; 60j)、
+## 特性窗口(点一行学一级: 名字 / 等级 / 效果 / 这一级要几点; 60h)和它的重置确认框(60i)、交了转职任务之后头顶的飘字(60k)、觉醒的横幅(60l)、
+## 觉醒之后的技能树(天生具备的技能 1 级、指令锁着的小锁和提示框里多出来的一行; 60g)、升级带的 TP(60m); 60n / 60o 是中文的特性窗口和技能提示框里的那一行。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -313,6 +318,202 @@ func _capture_quests() -> void:
 	await _shot("59t_past_quests_floats")
 	await _drop(main)
 
+## 60 ~ 60o. 职业和特性。只重拍这一组的时候在命令后面加 -- --part=jobs(调新加的镜头不用等前面的都拍完)。每张说的是什么见文件开头
+func _capture_jobs() -> void:
+	# 60 ~ 60e. 选人界面: 一排四个角色栏——前三个有角色(名字 / 职业 / 等级 / 经验 / 通关), 最后一个空着; 选中的是第一个(GAME START 金字金边)。
+	# 60b / 60c. 选中的是空的那一栏、按了 Enter: 创建角色——起名(输入框里打着名字)/ 选基础职业(两张职业卡片, 下面是选中的那个的说明);
+	# 60d / 60e. 中文的选人界面(名字不翻、职业翻)和创建角色的选职业那一步
+	var ada := _capture_save()
+	ada["player"]["name"] = "Ada"
+	ada["player"]["class"] = "blade_saint"
+	var kite := _capture_save()
+	kite["player"]["name"] = "Kite"
+	kite["player"]["level"] = 3
+	kite["player"]["exp"] = 40
+	kite["cleared"] = {}
+	var robin := _capture_save()
+	robin["player"]["name"] = "Robin"
+	robin["player"]["class"] = "archer"
+	robin["player"]["level"] = 20
+	robin["player"]["exp"] = 1234
+	for i in JobDB.slots():
+		SaveDB.slot = str(i + 1)
+		SaveDB.erase()
+	SaveDB.slot = "1"
+	SaveDB.write(ada)
+	SaveDB.slot = "2"
+	SaveDB.write(kite)
+	SaveDB.slot = "3"
+	SaveDB.write(robin)
+	SaveDB.slot = "1"
+	var select: TitleScreen = load("res://scenes/title.tscn").instantiate()
+	select.launches = false   # 只拍画面, 不真的进游戏
+	get_tree().root.add_child(select)
+	Input.warp_mouse(_to_window(Vector2(30.0, 700.0)))   # 鼠标别停在按钮上
+	await _step(4)
+	await _shot("60_title_slots")
+	for i in JobDB.slots() - 1:
+		await _press("move_right")
+	await _press("ui_accept")
+	await _step(4)
+	select.name_edit().text = "Aran"
+	select.name_edit().caret_column = 4
+	await _step(4)
+	await _shot("60b_create_name")
+	await _press("ui_accept")
+	await _step(2)
+	await _press("move_right")
+	await _step(4)
+	await _shot("60c_create_class")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	I18n.set_locale("zh_CN")
+	select.refresh()
+	for i in JobDB.slots() - 1:
+		await _press("move_left")
+	await _step(4)
+	await _shot("60d_title_slots_zh")
+	for i in JobDB.slots() - 1:
+		await _press("move_right")
+	await _press("ui_accept")
+	await _step(2)
+	await _press("ui_accept")
+	await _press("move_left")
+	await _step(4)
+	await _shot("60e_create_class_zh")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	select.queue_free()
+	await get_tree().process_frame
+	for i in JobDB.slots():
+		SaveDB.slot = str(i + 1)
+		SaveDB.erase()
+	SaveDB.slot = "1"
+	I18n.set_locale("en")
+
+	# 60f. 人物窗口: 标题是人物的名字(创建角色的时候起的, 不过翻译), 第一行是职业
+	Game.new_name = "Ada"
+	var main: Node2D = await _spawn(true)
+	var game := _game(main)
+	var player := game.player
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var quest_ui: QuestUI = main.get_node("QuestUI")
+	var traits_ui: CanvasLayer = main.get_node("TraitUI")
+	var quests := player.quests
+	var neutral := Vector2(1000.0, 150.0)   # 鼠标停的地方: 哪个窗口都不在
+	player.level = 20
+	await _step(150)   # 等地名横幅淡掉
+	await _press("toggle_character")
+	await _step(6)
+	await _shot("60f_character_class_row")
+	await _press("toggle_character")
+	# 60j. 任务手册的可接那一页: 转职任务的奖励里多一段"转职为 <职业名>"; 标题旁多了 Traits
+	await _press("toggle_quests")
+	await _step(4)
+	await _mouse_click(quest_ui.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	for i in quest_ui.row_count():
+		if quest_ui.row(i).title_text() == "Path of the Blade":
+			await _mouse_click(quest_ui.row(i).get_global_rect().get_center())
+	await _mouse_move(neutral)
+	await _step(4)
+	await _shot("60j_quest_advance_reward")
+	# 60h. 特性窗口(任务手册标题旁的 Traits 开它; 这里把手册收起来, 不然两个窗口叠在一起): 标题旁是 QP / TP 各剩多少;
+	# 一列特性——能学的金字金点数、到顶了的 MAX, 第二行是效果
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	await _press("toggle_quests")
+	await _step(4)
+	player.gain_qp(3)
+	await _step(2)
+	for id in ["might", "might", "iron_skin", "iron_skin", "iron_skin", "keen_eye", "keen_eye"]:
+		for i in traits_ui.row_count():
+			if traits_ui.row_id(i) == id:
+				await _mouse_click(traits_ui.row_button(i).get_global_rect().get_center())
+				await _step(2)
+	await _mouse_move(neutral)
+	await _step(4)
+	await _shot("60h_traits_window")
+	# 60i. 重置的确认框(第一次免费)
+	await _mouse_click(traits_ui.reset_button().get_global_rect().get_center())
+	await _step(4)
+	await _shot("60i_traits_reset_confirm")
+	await _mouse_click(traits_ui.confirm_cancel().get_global_rect().get_center())
+	await _step(2)
+	traits_ui.toggle_window()
+	await _step(4)
+
+	# 60k. 交了转职任务: 头顶的飘字——任务完成、得了什么(经验 / QP)、"转职为 ..."一句一行
+	quests.accept(QuestDB.quest("path_of_the_blade"), player.level)
+	quests.note("clear:forest_trail", 1, player)
+	await _step(100)   # 等"接了任务" / 成就的飘字淡掉: 拍的那一帧只有交任务的几句
+	hud.hide_banner()
+	quests.complete("path_of_the_blade", player)
+	await _step(10)
+	await _shot("60k_advanced_floats")
+	await _step(100)
+	# 60l. 觉醒: 屏幕中央的横幅(和成就换档的横幅一起排着队, 等它轮到再拍)
+	quests.accept(QuestDB.quest("awakening_blade"), player.level, player.class_id)
+	quests.note("kill_rank:boss", 2, player)
+	await _step(100)
+	hud.hide_banner()
+	quests.complete("awakening_blade", player)
+	var want := I18n.f("AWAKENED   ·   %s", [I18n.t(JobDB.def("blade_god").display_name)])
+	await _until(func() -> bool: return hud._banner.text == want, 600)
+	await _step(12)
+	await _shot("60l_awakened_banner")
+	await _step(200)
+	hud.hide_banner()
+
+	# 60g. 技能树(觉醒之后): 多出来的 Saint Edge 和天生具备的 God Blade(1 级); Charge Strike 的指令锁着——格子左上角一把小锁,
+	# 鼠标停在它上面: 提示框里多一行"锁着"(树滚到最下面, 露着第 2 ~ 5 行)
+	player.skills.add_sp(400)
+	_learn(player, "rising_slash", 3)
+	_learn(player, "triple_slash", 3)
+	_learn(player, "charge_strike", 1)
+	player.skills.toggle_lock("charge_strike")
+	await _step(80)   # 等 "SP +400" 的飘字淡掉
+	await _press("toggle_skills")
+	await _step(4)
+	skills_ui.reveal("god_blade")
+	await _step(4)
+	var strike: SkillSlot = skills_ui.tree_slot("charge_strike")
+	await _mouse_move(strike.get_global_rect().get_center())
+	await _step(4)
+	await _shot("60g_skill_tree_awakened_lock")
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_skills")
+	# 60m. 升级(10 级起每级得一点 TP): 升级那一句的上面多一行 TP +1
+	await _step(20)
+	player.gain_exp(CharacterDB.exp_to_next(player.level))
+	await _step(12)
+	await _shot("60m_tp_level_up")
+	await _step(100)
+
+	# 60n / 60o. 中文的特性窗口(任务手册开着, 标题旁的按钮)和技能提示框里的"锁着"那一行
+	await _press("switch_language")
+	await _step(200)   # 等 "Language: ..." 的横幅淡没
+	await _press("toggle_quests")
+	await _step(4)
+	await _mouse_click(quest_ui.traits_button().get_global_rect().get_center())
+	await _press("toggle_quests")
+	await _step(4)
+	await _mouse_move(neutral)
+	await _shot("60n_traits_window_zh")
+	traits_ui.toggle_window()
+	await _press("toggle_skills")
+	await _step(4)
+	skills_ui.reveal("god_blade")
+	await _step(4)
+	strike = skills_ui.tree_slot("charge_strike")
+	await _mouse_move(strike.get_global_rect().get_center())
+	await _step(4)
+	await _shot("60o_skill_lock_zh")
+	await _press("switch_language")
+	await _step(2)
+	await _drop(main)
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -347,8 +548,10 @@ func _run_part() -> void:
 	match _part:
 		"quests":
 			await _capture_quests()
+		"jobs":
+			await _capture_jobs()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs)" % _part)
 	get_tree().quit(0)
 
 func _step(frames: int) -> void:
@@ -1522,18 +1725,19 @@ func _run() -> void:
 	await _mouse_move(skills_ui.bar_slot(4).get_global_rect().get_center())
 	await _shot("24c_special_cost")
 	await _drop(main)
-	# 24d. 没有特殊能力的角色(人物配置里去掉 special): 底部正中只有生命值 / 法力值两条
-	var no_special: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
-	no_special.erase("special")
-	CharacterDB._reset()
-	CharacterDB._parse(no_special)
-	CharacterDB._loaded = true
+	# 24d. 没有特殊能力的职业(职业表里把每一档的 special 去掉): 底部正中只有生命值 / 法力值两条
+	var no_special: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	for job: Dictionary in no_special["classes"]:
+		job.erase("special")
+	JobDB._reset()
+	JobDB._parse(no_special)
+	JobDB._loaded = true
 	main = await _spawn()
 	main.get_node("Battle").debug_draw = false
 	await _step(130)
 	await _shot("24d_no_special")
-	CharacterDB._reset()
-	CharacterDB.ensure_loaded()
+	JobDB._reset()
+	JobDB.ensure_loaded()
 	await _drop(main)
 
 	# 24e. 商店(和 DNF 的 NPC 物品店一样): 南街的商人旁边(头顶亮着 X 键帽)按 X 打开杂货铺 -> "买"的一页: 货物一行一件(图标 / 名字 / 单价),
@@ -3467,3 +3671,4 @@ func _capture_zh() -> void:
 	await _step(2)
 	await _drop(main)
 	await _capture_quests()
+	await _capture_jobs()

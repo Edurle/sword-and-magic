@@ -7,6 +7,7 @@ extends CanvasLayer
 ##   任务手册(L 开关; 能拖的窗口, 位置记在设置文件里, 见 UiWindow):
 ##     四页: 进行中(In progress)/ 可接(Available)/ 已完成(Completed)/ 成就(Achievements)。左边一列清单, 右边是选中的那一个的说明
 ##     (名字、种类、找谁接 / 找谁交、说明、每个目标的进度、奖励)。进行中的能追踪 / 不追踪(追踪栏在 HUD)、放弃(先确认);
+##     标题旁的 Traits: 开 / 关特性窗口(个性技能 / 特性技能, 见 TraitUI; 和 DNF 一样从任务手册进)。
 ##     标题旁的 Finish past quests: 过了等级的主线一次完成掉(QuestLog.catch_up, 和 DNF 一样)。
 ##     可接的和已完成的只看: 接 / 交任务要回 NPC 那儿
 ##   和 NPC 说话(人物在它旁边按 X, Game 发 npc_talk_requested): 屏幕正中的一块面板, 列的是这个 NPC 的任务——能交的、能接的在前,
@@ -38,6 +39,9 @@ const TALK_DETAIL_HEIGHT := 150.0
 ## 一句提示显示多久(秒)
 const STATUS_TIME := 2.5
 
+## 按了标题旁的 Traits: 要开 / 关特性窗口(窗口在 TraitUI, 由 main.gd 接过去)
+signal traits_requested
+
 ## 游戏流程(和谁说着话由它管)在 Game 里
 var game: Game = null:
 	set(value):
@@ -48,6 +52,8 @@ var game: Game = null:
 # ---- 任务手册
 var _window: PanelContainer
 var _title: Label
+## 标题旁的两个按钮: Traits(开特性窗口, 见 TraitUI)、Finish past quests(有过了等级还没完成的主线才显示)
+var _traits_button: Button
 var _past_button: Button
 var _tabs_box: HBoxContainer
 ## 页的按钮, 按 Tab 的顺序; _tab_ids[i] 是第 i 个按钮是哪一页
@@ -196,6 +202,9 @@ func _build_window() -> void:
 	_past_button.pressed.connect(_on_catch_up)
 	_past_button.visible = false
 	head.add_child(_past_button)
+	_traits_button = UiKit.button(I18n.t("Traits"))
+	_traits_button.pressed.connect(func() -> void: traits_requested.emit())
+	head.add_child(_traits_button)
 
 	_tabs_box = HBoxContainer.new()
 	_tabs_box.add_theme_constant_override("separation", 6)
@@ -311,7 +320,7 @@ func _refresh_journal() -> void:
 				var ready := quests.is_ready(q, game.player)
 				_add_row(q, I18n.t("Ready") if ready else I18n.t(QuestDef.KIND_TEXTS[q.kind]), UiKit.GOOD if ready else UiKit.HINT, _goals_text(q))
 		Tab.AVAILABLE:
-			for q in quests.available_list(game.player.level):
+			for q in quests.available_list(game.player.level, game.player.class_id):
 				_add_row(q, I18n.f("from  %s", [TownDB.npc_where(q.giver)]), UiKit.HINT, "Lv.%d" % q.level if q.level > 1 else "")
 		Tab.DONE:
 			for q in quests.completed_list():
@@ -460,7 +469,9 @@ func _fill_detail(box: VBoxContainer, item, with_buttons: bool) -> void:
 	else:
 		_objective_line(box, ach.goal, quests.achievement_progress(ach, game.player))
 		UiKit.label(I18n.n("+%d point", "+%d points", ach.points, [ach.points]), UiKit.KEY, 13, box)
-	var reward_lines := QuestDB.reward_lines(rewards)   # 奖励那一块: 有东西可列才写(没配奖励的成就 / 任务没有这一块)
+	# 奖励那一块: 有东西可列才写(没配奖励的成就 / 任务没有这一块)。转职的任务多一段 "Advance to <职业名>"(已经完成了的不再写)
+	var advance := quest.advance if quest != null and not quests.is_done(quest.id) else ""
+	var reward_lines := QuestDB.reward_lines(rewards, false, advance)
 	if not reward_lines.is_empty():
 		_spacer(box, 4)
 		UiKit.label(I18n.t("Rewards"), UiKit.HINT, 12, box)
@@ -593,6 +604,10 @@ func hint_text() -> String:
 ## 标题旁的 Finish past quests
 func past_button() -> Button:
 	return _past_button
+
+## 标题旁的 Traits(开了特性窗口)
+func traits_button() -> Button:
+	return _traits_button
 
 func close_button() -> Button:
 	return _close
@@ -748,7 +763,8 @@ func _refresh_talk() -> void:
 	_talk_actions.clear()
 	for q in quests.ready_at(_npc.npc, game.player):
 		_add_talk_row(q, QuestRow.Action.COMPLETE)
-	for q in quests.available_at(_npc.npc, game.player.level):
+	var player: Player = game.player
+	for q in quests.available_at(_npc.npc, player.level, player.class_id):
 		_add_talk_row(q, QuestRow.Action.ACCEPT)
 	for q in quests.pending_at(_npc.npc, game.player):
 		_add_talk_row(q, QuestRow.Action.NONE)
@@ -806,7 +822,7 @@ func _on_talk_action(row_view: QuestRow) -> void:
 	var text := ""
 	match _talk_actions[index]:
 		QuestRow.Action.ACCEPT:
-			done = quests.accept(q, game.player.level)
+			done = quests.accept(q, game.player.level, game.player.class_id)
 			text = I18n.f("Accepted  ·  %s", [name])
 		QuestRow.Action.COMPLETE:
 			var failed: String = quests.complete(q.id, game.player)
@@ -902,6 +918,7 @@ func retranslate() -> void:
 	for i in _tab_buttons.size():
 		_tab_buttons[i].text = I18n.t(TAB_KEYS[_tab_ids[i]])
 	_close.text = I18n.t("Close")
+	_traits_button.text = I18n.t("Traits")
 	_talk_close.text = I18n.t("Close")
 	_talk_shop.text = I18n.t("Shop")
 	_talk_leave.text = I18n.t("Leave")

@@ -644,21 +644,34 @@ func _on_player_died(_entity: Entity) -> void:
 		player.reset(d.player_entry)
 
 # ---------------------------------------------------------------- 存档
-## 开局: 有存档就读(人物和通关记录套上, 站在城镇里), 没有就新建人物、立刻存一份(下次选人界面上就看得到它)。
+## 选人界面上创建角色时定下的名字和基础职业(TitleScreen 写): 开局没有存档时 _load_progress 拿来建新人物, 用完清掉
+static var new_name := ""
+static var new_class := ""
+
+## 开局: 有存档就读(人物和通关记录套上, 站在城镇里), 没有就新建人物(选人界面上定下的名字和职业, 见 new_name / new_class)、立刻存一份(下次选人界面上就看得到它)。
 ## 存档整份坏了(SaveDB 读不了)也按新建算: 第一份新的写上去把坏的换掉。
 ## 读在接"要存"的信号之前: 读档本身不算改动
 func _load_progress() -> void:
 	var data := SaveDB.read()
 	if data.is_empty():
 		_created = int(Time.get_unix_time_from_system())
+		# 选人界面上刚创建的角色: 用它定下的名字和基础职业(测试 / 截图不经过选人界面: 默认名 + 第一个基础职业)
+		player.set_base_class(new_class)
+		var name := JobDB.clean_name(new_name)
+		player.player_name = name if name != "" else JobDB.default_name()
 	else:
 		_created = int(data["created"])
 		player.apply_save(data["player"])
 		cleared = data["cleared"]
+	# 建人物的那两个值用完就清: 有存档可读的开局用不到它们, 也不留着带到下一次新建里
+	new_name = ""
+	new_class = ""
 	player.exp_gained.connect(_touch_save)
 	player.skills.changed.connect(_touch_save)
 	player.inventory.changed.connect(_touch_save)
 	player.inventory.gold_changed.connect(_touch_save)
+	# 特性(学了一级 / 得了 QP)也是要存的(转职 / 觉醒不用单独接: advance_to 一定调 skills.set_class, 它一定发 changed)
+	player.traits.changed.connect(_touch_save)
 	# 身上的装备磨了一下: 耐久存在存档里, 也记一笔
 	player.inventory.worn.connect(_touch_save)
 	player.leveled_up.connect(_on_leveled_up)
