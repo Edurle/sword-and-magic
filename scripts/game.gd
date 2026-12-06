@@ -10,7 +10,9 @@ extends Node2D
 ##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)。
 ##                   城镇里随时能开(N / 走进某扇门); 地牢里要通关之后(结算画面上的"选择地下城", 或者按 N)
 ##   地牢(Dungeon):  规则见 dungeon.gd。通关时弹出结算画面(这一趟的经验 / 战利品 / 用时, 见 RunLog 和 ClearUI),
-##                   三个去向: R 再打一次(新的布局, 同一个难度) / 选择地下城 / B 回城; 任何时候按 B 回城
+##                   三个去向: R 再打一次(新的布局, 同一个难度) / 选择地下城 / B 回城; 任何时候按 B 回城。
+##                   奇遇房里的事件(和 DNF 的歇脚点 / 宝箱一样, 见 EventDB): 商人按 X 开商店(同城镇的店员), 治疗 / 赌一把按 X 用一次
+##                   (规则在 RoomEvent, 这里只分发, 见 _on_interact_requested); 宝箱是打的, 不经这里
 ##
 ## 难度(和 DNF 一样): 第一档总能进, 第 i 档要这个地牢在第 i-1 档通关过才解锁(见 is_unlocked)。
 ## 通关记录 cleared[地牢 id] = 已经连续通关到第几档, 按这一次进的难度记(见 _on_dungeon_cleared)。
@@ -60,6 +62,9 @@ signal shop_requested(id: String)
 signal shop_closed
 ## 人物在有任务的 NPC 旁边按了 X(或者测试 / 截图直接调 open_dialog): 要打开任务窗口了。界面(QuestUI)接上它
 signal npc_talk_requested(npc: Prop)
+## 人物在奇遇房的事件旁边按了 X(治疗 / 赌一把): 用了一次, result 是实际发生了的(RoomEvent.use, 飘字用, 见 main.gd);
+## 没用成的也发, result 里是原因。商人开商店走 shop_requested, 不发它
+signal event_used(event: RoomEvent, result: Dictionary)
 ## 任务窗口关了: 界面自己关的(Esc / 点了关闭 / 接完没别的了), 或者是这里关的(走出那个 NPC 的范围 / 换地点 / 开大地图)
 signal dialog_closed
 ## 要打开系统菜单了(Esc 没有别的窗口要): 界面(SystemUI)接上它打开
@@ -114,8 +119,8 @@ var leaves := true
 var _fade: ColorRect
 var _fade_title: Label
 var _fade_sub: Label
-## 开着的商店是哪个 NPC 开的: 人物走出它的范围商店就关(见 _near_keeper)
-var _shop_keeper: Prop = null
+## 开着的商店是哪个 NPC 开的(城镇里是摆设 Prop, 地牢的奇遇房里是商人 RoomEvent): 人物走出它的范围商店就关(见 _near_keeper)
+var _shop_keeper: Node2D = null
 ## 这个人物是什么时候建的(Unix 秒, 存档里带着)
 var _created := 0
 ## 进度改了、还没写盘: 这一帧的末尾写一次(_process)
@@ -131,6 +136,7 @@ func _ready() -> void:
 	player.loot_picked.connect(_on_loot_picked)
 	player.gold_picked.connect(_on_gold_picked)
 	player.talk_requested.connect(_on_talk_requested)
+	player.interact_requested.connect(_on_interact_requested)
 	_build_fade()
 	_load_progress()
 	_bind_quests()
@@ -154,15 +160,18 @@ func _physics_process(_delta: float) -> void:
 		player.input_locked = true
 	# NPC 头顶的任务记号 / 能不能说话: 切换地点的时候也要刷(新地点的 NPC 一进来就该带着记号)
 	_update_npc_marks()
-	# 大地图开着的时候不查门: 关掉之后人物还站在门洞里, 不能马上又触发一次
-	if transitioning or world_map_open or not (place is PlaceMap):
+	# 大地图开着 / 正在换地点的时候什么都不查: 商店和任务窗口在开大地图 / 换地点的时候已经关了; 下面的门也不查——
+	# 关掉大地图之后人物还站在门洞里, 不能马上又触发一次
+	if transitioning or world_map_open:
 		return
-	# 开着商店: 走出店员的范围就关(店员没了也算)
+	# 开着商店: 人物走出开店的那位的范围就关(它没了也算——地牢里换了房间, 旧房间里的商人跟着房间没了)。城镇和地牢里都查
 	if shop != null and not _near_keeper():
 		close_shop()
-	# 开着任务窗口: 一样
+	# 开着任务窗口: 一样(任务窗口只有城镇里有)
 	if dialog_npc != null and not _near(dialog_npc):
 		close_dialog()
+	if not (place is PlaceMap):
+		return   # 下面的门只有城镇里有
 	# 走进一扇门 -> 打开世界地图, 选中它通向的区域(场地边缘上的出口由 PlaceMap 自己处理)
 	for portal in (place as PlaceMap).current.portals:
 		if portal.player_entering(player):
@@ -242,24 +251,28 @@ func open_world_map(area_id := "") -> bool:
 func close_world_map() -> void:
 	world_map_open = false
 
-# ---------------------------------------------------------------- 商店
-## 商店现在能不能开: 在城镇里, 人物正由玩家控制着(没在切换地点 / 换街区、大地图没开着), 活着
+# ---------------------------------------------------------------- 商店 / 奇遇房的事件
+## 商店(城镇的店员 / 地牢奇遇房里的商人)和别的奇遇房事件现在能不能用: 在城镇或地牢里, 人物正由玩家控制着(没在切换地点 / 换房间、
+## 大地图没开着), 活着
 func can_open_shop() -> bool:
-	return not transitioning and not world_map_open and place is PlaceMap and not player.input_locked and not player.is_dead()
+	return not transitioning and not world_map_open and (place is PlaceMap or place is Dungeon) and not player.input_locked and not player.is_dead()
 
 ## 打开 id 这家商店(keeper = 开它的 NPC, 不传就在当前的街区里找): 发 shop_requested, 窗口由 ShopUI 开。
-## 开不了(不在城里 / 没有这家商店)、或者这家商店已经开着时什么都不做, 返回 false
-func open_shop(id: String, keeper: Prop = null) -> bool:
+## keeper 是城镇里的摆设(Prop)或者地牢奇遇房里的商人(RoomEvent): 人物走出它的范围商店就关。
+## 开不了(不在城里 / 地牢里、没有这家商店、地牢里没说是谁开的)、或者这家商店已经开着时什么都不做, 返回 false
+func open_shop(id: String, keeper: Node2D = null) -> bool:
 	if not can_open_shop() or ShopDB.shop(id) == null:
 		return false
 	if shop != null and shop.id == id:
 		return false
-	if keeper == null:
+	if keeper == null and place is PlaceMap:
 		for node in (place as PlaceMap).current.world.get_children():
 			var npc := node as Prop
 			if npc != null and npc.is_keeper() and npc.shop == id:
 				keeper = npc
 				break
+	if keeper == null and place is Dungeon:
+		return false   # 地牢里的商店只有奇遇房里的商人能开: 它调的时候把自己当 keeper 传进来, 没有它就不知道人物走出范围没有
 	shop = ShopDB.shop(id)
 	_shop_keeper = keeper
 	shop_requested.emit(id)
@@ -273,15 +286,15 @@ func close_shop() -> void:
 	_shop_keeper = null
 	shop_closed.emit()
 
-## 人物还在不在店员的范围里(SHOP_RANGE)。店员没了(换了街区 / 地点)也算不在
+## 人物还在不在开店的那位(NPC / 地牢里的商人)的范围里(SHOP_RANGE)。它没了(换了街区 / 房间 / 地点)也算不在
 func _near_keeper() -> bool:
-	return _near(_shop_keeper)
+	return is_instance_valid(_shop_keeper) and _near(_shop_keeper)   # 它可能已经随房间释放了: 释放了的不能传给带类型的参数
 
-## 人物还在不在 npc 的范围里(SHOP_RANGE)。npc 没了(换了街区 / 地点)也算不在
-func _near(npc: Prop) -> bool:
-	return is_instance_valid(npc) and npc.is_inside_tree() \
-		and absf(npc.global_position.x - player.global_position.x) <= SHOP_RANGE.x \
-		and absf(npc.global_position.y - player.global_position.y) <= SHOP_RANGE.y
+## 人物还在不在 who(城镇的 NPC / 地牢里的商人)的范围里(SHOP_RANGE)。它没了(换了街区 / 房间 / 地点)也算不在
+func _near(who: Node2D) -> bool:
+	return is_instance_valid(who) and who.is_inside_tree() \
+		and absf(who.global_position.x - player.global_position.x) <= SHOP_RANGE.x \
+		and absf(who.global_position.y - player.global_position.y) <= SHOP_RANGE.y
 
 ## 人物在 NPC 旁边按了 X(或者测试 / 截图直接调): 找人说话的任务目标记一笔; 这个 NPC 有任务上的事就开任务窗口,
 ## 不然它是店员就开商店。开不了(切换地点中 / 大地图开着 / 不在城里 / 人物没被玩家控制着)什么都不做
@@ -306,6 +319,17 @@ func close_dialog() -> void:
 		return
 	dialog_npc = null
 	dialog_closed.emit()
+
+## 人物在奇遇房的事件旁边按了 X(见 Player.interact_requested): 商人开它的商店(同城镇的店员), 别的(治疗 / 赌一把)用一次——
+## RoomEvent.use 自己判做不做得成, 做不成什么都不改; 成了 / 没成都发 event_used(没成的带着原因, 飘字用)。
+## 开不了(切换地点 / 换房间中 / 大地图开着 / 不在城里也不在地牢里 / 人物没被玩家控制着)什么都不做
+func _on_interact_requested(event: RoomEvent) -> void:
+	if not can_open_shop() or event == null:
+		return
+	if event.def.kind == EventDef.Kind.MERCHANT:
+		open_shop(event.def.shop, event)
+		return
+	event_used.emit(event, event.use(player))
 
 # ---------------------------------------------------------------- 任务 / 成就
 ## 把任务日志接上事件: 怪死了 / 可破坏物碎了(BattleSpace)、捡了东西、物品栏变了、任务日志里有改动(要存盘)、交了任务(解锁条件里有"完成某任务")。

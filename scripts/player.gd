@@ -18,7 +18,8 @@ extends Entity
 ## 修理 / 强化 / 分解在商店里(ShopUI), 规则在 Inventory 和 GearDB。
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
 ## 地上的金币走过去自动捡(不用按键, 见 _collect_gold), 发 gold_picked(这一趟的结算记金币)。
-## 脚边没有可捡的东西时按 X 是和旁边的 NPC 说话(talk_requested: 店员开商店、有任务的 NPC 开任务窗口, 由 Game 决定)。
+## 脚边没有可捡的东西时按 X 是和旁边的 NPC 说话(talk_requested: 店员开商店、有任务的 NPC 开任务窗口, 由 Game 决定);
+## 旁边也没有 NPC 时是和奇遇房里的事件互动(interact_requested: 商人开商店、治疗 / 赌一把用一次, 见 RoomEvent)。宝箱是打的, 不用按
 ## 任务日志和成就在 quests(QuestLog): 打死了怪 / 通关了 / 捡了东西这些由 Game 记进去; 进存档。
 ## 存档(SaveDB): to_save 是人物的那一段(等级 / 经验 + 技能书 + 物品栏), apply_save 在开局套回来; 什么时候存由 Game 管。
 ## HP / MP、增益、冷却、特殊能力条不存: 读档时回满 / 清掉(和重生一样)
@@ -59,6 +60,8 @@ signal loot_picked(def: ItemDef, count: int)
 signal gold_picked(amount: int, at: Vector2)
 ## 和旁边的店员说了话(按了 X, 脚边没有可捡的东西): npc 是开店的那个 NPC 摆设。开不开商店由 Game 决定
 signal talk_requested(npc: Prop)
+## 和旁边的奇遇房里的事件互动了(按了 X, 脚边没有可捡的东西、旁边也没有能说话的 NPC): 商人开商店、别的用一次, 由 Game 决定
+signal interact_requested(event: RoomEvent)
 ## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
@@ -133,6 +136,8 @@ var stat_bonuses: Dictionary = {}
 var _pick_target: GroundItem = null
 ## 现在高亮着的那个 NPC(能说话的、在说话范围内、脚边没有可捡的东西时): 它头顶显示 X 键帽
 var _talk_target: Prop = null
+## 现在高亮着的那个奇遇房里的事件(能用的、在互动范围内、脚边没有可捡的东西、旁边也没有 NPC 时): 它头顶显示 X 键帽
+var _event_target: RoomEvent = null
 
 ## 场景里设置的移速, 装备的加成叠在这上面
 var _base_move_speed := 200.0
@@ -1137,7 +1142,7 @@ func nearest_item() -> GroundItem:
 ## 按了 X: 捡起脚边最近的一件。物品栏放不下的部分留在地上。返回有没有捡到东西。
 ## 只要脚边有东西就会发一次 item_picked(哪怕一个都放不下, 界面要提示"物品栏满");
 ## 捡起来的是怪物掉的东西时再发一次 loot_picked(实际拿走的个数, 结算画面记战利用)。
-## 脚边没有可捡的东西时是和旁边的店员说话(见 talk_requested), 这时返回 false
+## 脚边没有可捡的东西时是和旁边的 NPC 说话(见 talk_requested), 再没有是和奇遇房里的事件互动(见 interact_requested), 这时返回 false
 func try_pick_up() -> bool:
 	if is_dead():
 		return false
@@ -1146,6 +1151,10 @@ func try_pick_up() -> bool:
 		var npc := nearest_npc()
 		if npc != null:
 			talk_requested.emit(npc)
+			return false
+		var event := nearest_event()
+		if event != null:
+			interact_requested.emit(event)
 		return false
 	var def := item.stack.def
 	var count: int = item.stack.count
@@ -1234,16 +1243,42 @@ func nearest_npc() -> Prop:
 			best = npc
 	return best
 
-## 能说话的 NPC 变了(走近 / 走开 / 脚边有了可捡的东西): 头顶的 X 键帽跟着换。
-## 脚边有可捡的东西时 X 是捡东西, 这时不提示说话
+## 互动范围内(RoomEvent.TALK_RANGE)离自己最近的、还能用的奇遇房里的事件(商人 / 治疗 / 赌一把; 宝箱是打的, 不算); 没有返回 null。
+## 只找和自己在同一个 World 里的
+func nearest_event() -> RoomEvent:
+	var world := get_parent()
+	if world == null:
+		return null
+	var best: RoomEvent = null
+	var best_d := INF
+	for node in world.get_children():
+		var event := node as RoomEvent
+		if event == null or not event.usable() or not event.in_range(global_position):
+			continue
+		var dist := event.global_position.distance_to(global_position)
+		if dist < best_d:
+			best_d = dist
+			best = event
+	return best
+
+## 能说话的 NPC / 能互动的事件变了(走近 / 走开 / 脚边有了可捡的东西): 头顶的 X 键帽跟着换。
+## 脚边有可捡的东西时 X 是捡东西, 这时不提示说话 / 互动; 旁边有能说话的 NPC 时先说话, 再轮到事件
 func _update_talk_target() -> void:
 	var npc: Prop = null
+	var event: RoomEvent = null
 	if not is_dead() and _pick_target == null:
 		npc = nearest_npc()
-	if is_instance_valid(_talk_target):
-		if _talk_target == npc:
-			return
-		_talk_target.highlighted = false
-	_talk_target = npc
-	if _talk_target != null:
-		_talk_target.highlighted = true
+		if npc == null:
+			event = nearest_event()
+	if not is_instance_valid(_talk_target) or _talk_target != npc:
+		if is_instance_valid(_talk_target):
+			_talk_target.highlighted = false
+		_talk_target = npc
+		if _talk_target != null:
+			_talk_target.highlighted = true
+	if not is_instance_valid(_event_target) or _event_target != event:
+		if is_instance_valid(_event_target):
+			_event_target.highlighted = false
+		_event_target = event
+		if _event_target != null:
+			_event_target.highlighted = true

@@ -22,6 +22,7 @@ extends Node
 ## + 消耗品的效果(回 MP / 增益药水 / 解除和免疫异常状态 / SP 书 / 技能书: 配置和校验、规则)和花金币重置技能(规则、界面、存档的版本 3)
 ## + 任务 / 成就(quests.json / achievements.json 的读取和校验、任务日志的规则、地牢里的事件、解锁条件里的任务、任务手册 / 追踪栏 / 和 NPC 说话、存档的版本 4)
 ## + 通关重置技能冷却(和 DNF 一样: 清空 Boss 房那一下技能冷却全没、当场能再放、技能栏的遮罩跟着没了; 增益和消耗品的冷却带着走, 重打 / 回城 / 进地牢 / 复活都不重置)
+## + 奇遇房的事件(events.json 和地牢配置里的 events: 宝箱 / 商人(地牢里的商店)/ 治疗 / 赌一把; 配置、房间里的摆放、用没用过记在地牢里、按 X 的次序、横幅 / 飘字)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ##   调试的时候只跑其中一个(开头的准备和结尾的收拾照旧): 在后面加 -- --only=_test_xxx
@@ -1521,6 +1522,10 @@ func _run() -> void:
 	print("=== breakables: the config, what rooms place, who can break them, what they drop ===")
 	await _test_breakables_config()
 	await _test_breakables()
+	print("=== events: the event table and the dungeon configs, event rooms in the scene (the chest, the merchant and its shop in a dungeon, healing, the wager, the order of X), the banner / floating lines / Chinese ===")
+	await _test_events_config()
+	await _test_events_rules()
+	await _test_events_ui()
 	print("=== skills: config, the skill book, casting / passives / buffs, the skill UI ===")
 	await _test_skills_config()
 	await _test_skill_book()
@@ -8977,7 +8982,7 @@ func _test_breakables_config() -> void:
 	var crate := BreakableDB.breakable("crate")
 	var boulder := BreakableDB.breakable("boulder")
 	var pile := BreakableDB.breakable("bone_pile")
-	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
+	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
 		"BREAKABLE CONFIG: the kinds come in the file's order and are found by id")
 	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(28, 20) and barrel.height == 46.0
 		and barrel.body == Color("7a5a36") and barrel.accent == Color("3a3f4c") and barrel.blocking and barrel.drop_table == "barrel",
@@ -8988,7 +8993,7 @@ func _test_breakables_config() -> void:
 	_check(crate != null and crate.hits == 2 and crate.shape == "crate" and boulder != null and boulder.hits == 3
 		and pile != null and not pile.blocking and pile.drop_table == "" and pile.height == 14.0,
 		"BREAKABLE CONFIG: a Crate takes 2 and a Boulder 3; a Bone Pile does not block and drops nothing")
-	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
+	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock", "chest"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
 	var spawned: Breakable = BreakableDB.spawn("crate")
 	var carries: bool = spawned != null and crate != null and spawned.def == crate and spawned.size == crate.size and spawned.left == 2
 	if spawned != null:
@@ -9466,7 +9471,7 @@ func _test_breakables() -> void:
 	await _step(2)
 	_check(not is_instance_valid(pile) and _ground(world).size() + _piles(world).size() == left_behind,
 		"BREAKABLE: ...it breaks like the rest, and a kind with no drop table leaves nothing behind")
-	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile"],
+	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest"],
 		"BREAKABLE: the real drop tables and the real breakable table load again after the test ones")
 	await _drop(main)
 
@@ -9593,6 +9598,789 @@ func _test_breakables() -> void:
 	_check(inside == "", "BREAKABLE: monsters are never spawned inside a breakable (crowded rooms, 1-unit and 3 x 2, rebuilt from 8 seeds; breakables/monsters each time: %s)  %s" % [crowds, inside])
 	_check(rude == "", "BREAKABLE: ...and wherever they land, nothing sits in a door's keep-out or on a pack, and no two obstacles (breakables included) overlap - 8 seeds of two crowded rooms  %s" % rude)
 	await _drop(main)
+
+# ---------------------------------------------------------------- 奇遇房的事件
+## 配了事件的测试地牢: events = [{"id": 事件的 id, "weight": 权重(不写 1)}]。怪物和 _test_dungeon_def 一样
+func _event_dungeon(id: String, events: Array, level := 1) -> GameData.DungeonDef:
+	var def := _make_dungeon(id, id, level)
+	for e: Dictionary in events:
+		def.events.append(_allow(str(e["id"]), 0.0, float(e.get("weight", 1.0))))
+	return def
+
+## 奇遇房的测试布局: 起点房在原点, Boss 房在它上面; 左 / 右 / 下各一个奇遇房(都只挨着起点房)
+const EVENT_LEFT := Vector2i(-1, 0)
+const EVENT_RIGHT := Vector2i(1, 0)
+const EVENT_DOWN := Vector2i(0, 1)
+
+func _event_layout() -> DungeonLayout:
+	return DungeonLayout.from_rooms([
+		RoomDef.new(START), RoomDef.new(BOSS, Vector2i.ONE, RoomDef.Kind.BOSS),
+		RoomDef.new(EVENT_LEFT, Vector2i.ONE, RoomDef.Kind.EVENT), RoomDef.new(EVENT_RIGHT, Vector2i.ONE, RoomDef.Kind.EVENT),
+		RoomDef.new(EVENT_DOWN, Vector2i.ONE, RoomDef.Kind.EVENT),
+	], START, BOSS)
+
+## 测试用的事件表(把真正的换掉, 用完调 _restore_events 换回来): 宝箱 / 商人 / 治疗各一种(同真正的), 外加几种摆边界情况的——
+## 回最大值的一半、不回蓝、花钱、不限次的治疗; 结果只有一种的赌一把(掉东西 / 受伤 / 什么都没有 / 一趟只能赌一次)、两种结果按权重抽的赌一把。
+## 赌一把"掉东西"用的掉落表 t_sure(每样必掉: 两件东西 + 按等级涨的金币)也临时塞进 DropDB
+func _use_test_events() -> void:
+	EventDB.ensure_loaded()
+	WorldDB.ensure_loaded()   # 地牢配置里的 events 是对着事件表校验的: 先让它读真正的那一份, 再把事件表换成测试用的
+	var sure := DropDB.Table.new()
+	sure.id = "t_sure"
+	sure.drops = [{"id": "slime_jelly", "chance": 0.5, "min": 1, "max": 1}, {"id": "potion_hp_small", "chance": 0.5, "min": 1, "max": 1}]   # 各 50%: 难度的掉落倍率 x 10 才是每样都掉
+	sure.gold.chance = 1.0
+	sure.gold.min_amount = 10
+	sure.gold.max_amount = 10
+	sure.gold.per_level = 5
+	DropDB._tables["t_sure"] = sure
+	var dud := DropDB.Table.new()   # 什么都不掉的掉落表
+	dud.id = "t_dud"
+	DropDB._tables["t_dud"] = dud
+	EventDB._reset()
+	EventDB._parse({"events": [
+		{"id": "t_chest", "kind": "chest", "breakable": "old_chest"},
+		{"id": "t_stop", "kind": "merchant", "name": "Rest Stop", "shop": "dungeon_supply", "blocking": true},
+		{"id": "t_spring", "kind": "heal", "name": "Healing Spring"},
+		{"id": "t_half", "kind": "heal", "hp": 50, "mp": 0, "price": 20, "uses": 0},
+		{"id": "t_win", "kind": "gamble", "price": 30, "per_level": 10, "outcomes": [{"drop_table": "t_sure"}]},
+		{"id": "t_hurt", "kind": "gamble", "price": 30, "per_level": 10, "outcomes": [{"damage_pct": 15}]},
+		{"id": "t_nothing", "kind": "gamble", "price": 30, "outcomes": [{}]},
+		{"id": "t_mix", "kind": "gamble", "outcomes": [{"weight": 2.0, "drop_table": "t_sure"}, {"weight": 1.0, "damage_pct": 5.0}]},
+		{"id": "t_once", "kind": "gamble", "uses": 1, "outcomes": [{}]},
+		{"id": "t_dud", "kind": "gamble", "price": 10, "outcomes": [{"drop_table": "t_dud"}]},
+		{"id": "t_free_win", "kind": "gamble", "outcomes": [{"drop_table": "t_sure"}]},
+		{"id": "t_mp_half", "kind": "heal", "hp": 0, "mp": 50},
+	]})
+	EventDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+
+## 测试用的事件表用完之后: 把真正的配置读回来
+func _restore_events() -> void:
+	DropDB._tables.erase("t_sure")
+	DropDB._tables.erase("t_dud")
+	EventDB._reset()
+	EventDB.ensure_loaded()
+
+## 跳到 cell 那个房间(进地牢之后用), 等它建好
+func _jump_to_cell(main: Node2D, cell: Vector2i) -> void:
+	_dungeon(main).jump_to(cell)
+	await _step(2)
+
+## 把人物摆在当前房间事件的东西旁边(右下方 60 / 40, 在互动范围里), 走两帧让头顶的 X 键帽跟上
+func _stand_by_event(main: Node2D) -> void:
+	var player := _player(main)
+	player.global_position = _room(main).center + Vector2(60.0, 40.0)
+	player.velocity = Vector2.ZERO
+	player.knockback = Vector2.ZERO
+	await _step(2)
+
+## 当前房间里的事件在房间正中(宝箱按落脚点, 别的按脚底), 挂在这个房间的 World 里
+func _event_at_center(r: Room) -> bool:
+	var o := r.event_object
+	if o == null:
+		return false
+	var at: Vector2 = (o as Breakable).foot() if o is Breakable else o.global_position
+	return at.distance_to(r.center) < 0.5 and o.get_parent() == r.world
+
+## data/events.json 能读出来、每一项都写得对; 地牢配置里的 events、按权重抽; 写错的地方 EventDB / WorldDB 都报出来并换成能用的
+func _test_events_config() -> void:
+	EventDB.ensure_loaded()
+	WorldDB.ensure_loaded()
+	_check(EventDB.errors.is_empty(), "EVENT CONFIG: events.json loads without errors  [%s]" % str(EventDB.errors))
+	var ids := EventDB.ids()
+	_check(ids == ["buried_chest", "rest_stop", "healing_spring", "lucky_pot"] and EventDB.has("rest_stop") and not EventDB.has("nope") and EventDB.event("nope") == null
+		and EventDef.kind_of("heal") == EventDef.Kind.HEAL and EventDef.kind_of("nope") == -1,
+		"EVENT CONFIG: the events come in the file's order and are found by id; kinds are named chest / merchant / heal / gamble")
+	var chest := EventDB.event("buried_chest")
+	var stop := EventDB.event("rest_stop")
+	var spring := EventDB.event("healing_spring")
+	var pot := EventDB.event("lucky_pot")
+	_check(chest != null and chest.display_name == "Buried Chest" and chest.kind == EventDef.Kind.CHEST and chest.breakable == "old_chest" and not chest.blocking
+		and BreakableDB.breakable("old_chest").shape == "chest",
+		"EVENT CONFIG: a chest names the breakable it is (an Old Chest, drawn as a chest)")
+	_check(stop != null and stop.display_name == "Rest Stop" and stop.kind == EventDef.Kind.MERCHANT and stop.shop == "dungeon_supply" and stop.blocking
+		and ShopDB.has(stop.shop) and ShopDB.shop(stop.shop).offers("repair"),
+		"EVENT CONFIG: a merchant names the shop it opens (one that can repair, like DNF's rest stop) and blocks the way")
+	_check(spring != null and spring.display_name == "Healing Spring" and spring.kind == EventDef.Kind.HEAL and spring.hp == 100.0 and spring.mp == 100.0
+		and spring.price == 0 and spring.uses == 1 and not spring.blocking,
+		"EVENT CONFIG: a healing spring that only says its kind restores all HP and MP, for free, once per run")
+	_check(pot != null and pot.display_name == "Lucky Pot" and pot.kind == EventDef.Kind.GAMBLE and pot.price == 30 and pot.per_level == 10 and pot.uses == 0
+		and pot.outcomes == [{"weight": 4.0, "drop_table": "lucky_pot"}, {"weight": 3.0}, {"weight": 2.0, "damage_pct": 15.0}]
+		and DropDB.has_table("lucky_pot"),
+		"EVENT CONFIG: a wager costs gold that grows with the dungeon's level, can be used any number of times, and lists its outcomes with weights")
+	_check(pot.cost(1) == 30 and pot.cost(3) == 50 and spring.cost(1) == 0 and chest.cost(9) == 0,
+		"EVENT CONFIG: the price of a use is the base price plus so much per level above the first (30 at Lv.1, 50 at Lv.3); the chest and the spring in the config are free")
+
+	# 生成: 宝箱的事件生成一个可破坏物(带着状态: 先前记下的还剩几下也套回去), 别的生成一个 RoomEvent
+	var kept := {"opened": false, "left": 1}
+	var node: Node2D = EventDB.spawn("buried_chest", kept)
+	var made := node as EventChest
+	var carries: bool = made != null and made.def == BreakableDB.breakable("old_chest") and made.size == BreakableDB.breakable("old_chest").size and made.left == 1 and made.state == kept
+	if node != null:
+		node.free()
+	var thing: Node2D = EventDB.spawn("rest_stop")
+	var stand := thing as RoomEvent
+	var built: bool = stand != null and stand.def == stop and stand.blocking and stand.size == RoomEvent.FOOTPRINT and stand.usable() and stand.state.is_empty()
+	if thing != null:
+		thing.free()
+	_check(carries and built and EventDB.spawn("nope") == null,
+		"EVENT CONFIG: spawn() builds the chest of a chest event (carrying its breakable and the state handed in, hits left included) or a RoomEvent for the rest; an unknown id gives null")
+
+	# 地牢的配置: 允许哪些事件(带权重); 每个真实的地牢都配了, 指的都在表里
+	var trail := WorldDB.dungeon("forest_trail")
+	var ruins := WorldDB.dungeon("thunder_ruins")
+	var all_ok := true
+	var count := 0
+	for a in WorldDB.areas():
+		for dungeon in a.dungeons:
+			count += 1
+			all_ok = all_ok and not dungeon.events.is_empty()
+			for s in dungeon.events:
+				all_ok = all_ok and EventDB.has(s.id) and s.weight > 0.0
+	_check(trail != null and trail.events.size() == 2 and trail.events[0].id == "buried_chest" and trail.events[0].weight == 2.0
+		and trail.events[1].id == "rest_stop" and trail.events[1].weight == 1.0
+		and ruins != null and ruins.events.size() == 3 and ruins.events[2].id == "healing_spring" and all_ok and count == 9,
+		"EVENT CONFIG: a dungeon names the events its event rooms may hold (with weights); every dungeon in the real config has some, all of them in the event table (%d dungeons)" % count)
+
+	# 抽: 按权重; 没配事件的地牢抽不出东西
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var weighted := _event_dungeon("weighted", [{"id": "buried_chest", "weight": 3.0}, {"id": "rest_stop"}])
+	var chests := 0
+	var only_these := true
+	for i in 400:
+		var id := weighted.roll_event_room(rng)
+		chests += 1 if id == "buried_chest" else 0
+		only_these = only_these and (id == "buried_chest" or id == "rest_stop")
+	_check(chests >= 260 and chests <= 340 and only_these, "EVENT CONFIG: a room draws one of the dungeon's events by weight (3 : 1 over 400 draws gives %d chests)" % chests)
+	_check(_make_dungeon("none", "None", 1).roll_event_room(rng) == "" and trail.roll_event_room(rng) in ["buried_chest", "rest_stop"],
+		"EVENT CONFIG: a dungeon that names no events draws none; a real dungeon draws only what it names")
+
+	# 写坏的事件表: 每一处各报一条, 没法的不要、别的换成能用的
+	EventDB._reset()
+	EventDB._parse({"events": [
+		{"kind": "heal"},
+		{"id": "e_ok"},
+		{"id": "e_chest"},
+		{"id": "e_chest2", "kind": "chest", "breakable": "nope"},
+		{"id": "e_shop", "kind": "merchant", "shop": "nope"},
+		{"id": "e_ok2", "kind": "heal", "name": 5, "blocking": "yes", "hp": 150, "mp": -1, "price": -5, "uses": 1.5, "extra": 1},
+		{"id": "e_ok3", "kind": "heal", "name": "Fine Spring", "blocking": true, "hp": 50, "mp": 0, "price": 12, "uses": 0},
+		{"id": "e_ok3", "kind": "heal"},
+		{"id": "e_empty", "kind": "heal", "name": ""},
+		{"id": "e_ok4", "kind": "merchant", "shop": "forge", "hp": 10},
+		{"id": "e_g1", "kind": "gamble"},
+		{"id": "e_g2", "kind": "gamble", "outcomes": "junk"},
+		{"id": "e_g3", "kind": "gamble", "outcomes": [
+			{"drop_table": "nope"}, {"drop_table": "pot", "damage_pct": 10}, {"damage_pct": 150}, {"weight": 0}, {"weight": -1, "drop_table": "pot"}, "junk", {"bonus": 1},
+			{"damage_pct": 5}]},
+		{"id": "e_g4", "kind": "gamble", "price": 3.5, "per_level": -2, "uses": -1, "outcomes": [{"weight": 2, "drop_table": "pot"}]},
+		"junk",
+	], "extra": 1})
+	EventDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var bad := EventDB.errors
+	_check(EventDB.ids() == ["e_ok2", "e_ok3", "e_empty", "e_ok4", "e_g3", "e_g4"],
+		"EVENT VALIDATION: a broken table is reported instead of crashing - events without an id / a kind / a usable chest / shop / outcome are left out (%d kept)" % EventDB.ids().size())
+	var want := ["events 里的一项要有 id", "kind 只能是", "可破坏物表里没有 'nope'", "没有商店 'nope'", "e_ok2' 的 name 要是一段不为空的文字", "e_empty' 的 name 要是一段不为空的文字", "e_ok2' 的 blocking 要是",
+		"e_ok2' 的 hp 要是 0 ~ 100", "e_ok2' 的 mp 要是 0 ~ 100", "e_ok2' 的 price 要是一个 >= 0 的整数", "e_ok2' 的 uses 要是一个 >= 0 的整数",
+		"事件 'e_ok2' 里有不认识的字段 'extra'", "id 重复了", "事件 'e_ok4' 里有不认识的字段 'hp'", "没有一条能用的结果", "outcomes 不是一个数组",
+		"没有掉落表 'nope'", "drop_table 和 damage_pct 只能写一个", "damage_pct 要是 0 ~ 100", "outcomes[3] 的 weight 要是一个大于 0 的数", "outcomes[4] 的 weight 要是一个大于 0 的数",
+		"outcomes[5] 不是一个对象: junk", "outcomes[6] 里有不认识的字段 'bonus'", "e_g4' 的 price 要是一个 >= 0 的整数", "e_g4' 的 per_level 要是一个 >= 0 的整数",
+		"e_g4' 的 uses 要是一个 >= 0 的整数", "events 里的一项不是一个对象: junk", "配置文件 里有不认识的字段 'extra'"]
+	var fine := EventDB.event("e_ok3")
+	var mended := EventDB.event("e_ok2")
+	_check(bad.size() == 30 and _missing(bad, want) == "",
+		"EVENT VALIDATION: all 30 problems in the broken table are reported (expected 30)  %s" % _missing(bad, want))
+	_check(mended != null and mended.display_name == "e_ok2" and not mended.blocking and mended.hp == 100.0 and mended.mp == 100.0 and mended.price == 0 and mended.uses == 1
+		and EventDB.event("e_empty") != null and EventDB.event("e_empty").display_name == "e_empty"
+		and fine != null and fine.display_name == "Fine Spring" and fine.blocking and fine.hp == 50.0 and fine.mp == 0.0 and fine.price == 12 and fine.uses == 0 and fine.cost(4) == 12,
+		"EVENT VALIDATION: a broken field is put at a usable value (name = id, not blocking, all HP / MP, free, once); what was written right is read as it is")
+	_check(EventDB.event("e_g3") != null and EventDB.event("e_g3").outcomes == [{"weight": 1.0}, {"weight": 1.0, "drop_table": "pot"}, {"weight": 1.0}, {"weight": 1.0, "damage_pct": 5.0}]
+		and EventDB.event("e_g4") != null and EventDB.event("e_g4").outcomes == [{"weight": 2.0, "drop_table": "pot"}]
+		and EventDB.event("e_g4").price == 0 and EventDB.event("e_g4").per_level == 0 and EventDB.event("e_g4").uses == 0,
+		"EVENT VALIDATION: in outcomes a broken one is dropped and the rest kept - a broken weight becomes 1, neither drop_table nor damage_pct means nothing; a wager keeps its price fields at 0 when broken")
+
+	# 写坏的地牢配置: events 里指了没有的事件 / 权重写坏了 / 不认识的键 / 不是数组, 每一处报一条(事件表先换回真的)
+	EventDB._reset()
+	EventDB.ensure_loaded()
+	WorldDB._reset()
+	WorldDB._parse({"difficulties": [{"id": "normal", "name": "Normal"}], "regions": [{"id": "r", "name": "R", "dungeons": [
+		{"id": "d", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "events": [{"id": "buried_chest"}, {"id": "nope"}, {"id": "rest_stop", "weight": 0}, {"id": "healing_spring", "w": 1}, "junk"]},
+		{"id": "d2", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "events": "junk"}]}]})
+	WorldDB._loaded = true
+	var wbad := WorldDB.errors
+	var wd := WorldDB.dungeon("d")
+	_check(wd != null and wd.events.size() == 3 and wd.events[0].id == "buried_chest" and wd.events[1].id == "rest_stop" and wd.events[1].weight == 1.0
+		and wd.events[2].id == "healing_spring" and WorldDB.dungeon("d2") != null and WorldDB.dungeon("d2").events.is_empty()
+		and wbad.size() == 5 and _missing(wbad, ["事件表里没有这一种", "weight 要是一个大于 0 的倍率", "里有不认识的字段 'w'", "不是一个对象: junk", "events 不是一个数组"]) == "",
+		"EVENT VALIDATION: in a dungeon's events an unknown event is dropped, a broken weight becomes 1 and an unknown key is reported; a list that is not a list gives none  [%d errors] %s"
+			% [wbad.size(), str(wbad)])
+	# 重新读真正的配置
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty() and EventDB.errors.is_empty() and EventDB.ids() == ids, "EVENT VALIDATION: the real config loads again after the broken ones")
+
+## 奇遇房的事件在场景里: 抽到哪一件、摆在哪儿、哪些房间没有; 宝箱打碎了 = 开了、掉的东西按等级和难度; 商人按 X 开商店(地牢里的商店什么时候关);
+## 治疗回了多少、花钱、没效果不消耗; 赌一把的花费按等级涨、三种结果; 按 X 的次序; 用没用过记在地牢里, 出去再回来照它重建, 重新开始清掉
+func _test_events_rules() -> void:
+	_use_test_events()
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	var used: Array = []   # event_used 发出来的 result, 按先后
+	game.event_used.connect(func(_e: RoomEvent, result: Dictionary) -> void: used.append(result))
+	var generous := GameData.DifficultyDef.new()
+	generous.drops = 10.0   # 掉落率 x 10: 表里有的都掉
+	generous.gold = 2.0
+
+	# ---- 宝箱: 奇遇房里摆的就是抽到的那一件, 在房间正中; 起点 / Boss 房没有
+	await game.enter_dungeon(_event_dungeon("ev_chest", [{"id": "t_chest"}], 3), _event_layout(), generous)
+	await _step(2)
+	var d := _dungeon(main)
+	var quiet: bool = d.room.event_id == "" and d.room.event_object == null and not d.room.event_available()
+	await _jump_to_cell(main, EVENT_RIGHT)
+	var r := d.room
+	var chest := r.event_object as EventChest
+	var first_id := chest.get_instance_id() if chest != null else 0
+	_check(quiet and r.event_id == "t_chest" and chest != null and _event_at_center(r) and chest.level == 3 and chest.difficulty == generous and chest.arena == r.arena
+		and chest.left == 2 and not r.arena.doors_locked and r.monsters.is_empty() and not r.had_monsters and r.breakables.is_empty() and d.cleared.has(EVENT_RIGHT)
+		and battle.breakables.has(chest) and battle.obstacles.has(chest) and r.event_available(),
+		"EVENT ROOM: an event room holds the one event it drew - a chest standing in the middle of the room, carrying the room's level and difficulty, listed as a breakable and as terrain; the room has no monsters and no ordinary breakables, its doors are open and it counts as cleared; the start room holds no event")
+	# 人物一招打了一下(和别的可破坏物一样走 BattleSpace): 没开, 还剩一下; 剩几下记进状态(就是地牢记着的那一个字典)
+	player.global_position = chest.foot() - Vector2(200.0, 0.0)
+	player.velocity = Vector2.ZERO
+	player.knockback = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	player.start_attack(_smash_def())
+	var cracked: bool = await _until(func() -> bool: return _left_is(chest, 1), 12)
+	var saved: Dictionary = r.event_state
+	var noted: bool = saved == {"left": 1} and is_same(saved, d._event_states.get(EVENT_RIGHT)) and battle.breakables.has(chest) and battle.obstacles.has(chest)
+	await _step(40)
+	# 出去再回来: 还是这一间、还是这一种事件, 宝箱按状态重建, 还剩那一下
+	await _jump_to_cell(main, START)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	chest = r.event_object as EventChest
+	_check(cracked and noted and r.event_id == "t_chest" and chest != null and chest.get_instance_id() != first_id and chest.left == 1 and is_same(r.event_state, saved)
+		and r.event_available() and battle.breakables.has(chest) and battle.obstacles.has(chest),
+		"EVENT CHEST: a chest that took one hit keeps one hit left after leaving the room and coming back (the state lives in the dungeon, the chest is rebuilt from it)")
+	# 再来一招: 碎了 = 开了, 掉的东西按宝箱的掉落表、房间的等级和难度(掉落率 x 10 都掉: 三件 + 一件随机装备; 金币 9 ~ 16 按等级涨过、再 x 2), 都算怪物掉的
+	player.global_position = chest.foot() - Vector2(200.0, 0.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	seed(11)
+	player.start_attack(_smash_def())
+	var gone: bool = await _until(func() -> bool: return bool(saved.get("opened", false)), 12)   # 不在 lambda 里读宝箱: 它到帧末就释放了
+	await _step(40)
+	var loot := _ground(r.world)
+	var piles := _piles(r.world)
+	var fixed: Array = []
+	var gear := 0
+	for g in loot:
+		if g.stack.def.type == ItemDef.Type.EQUIPMENT:
+			gear += 1
+		else:
+			fixed.append(g.stack.def.id)
+	fixed.sort()
+	_check(gone and not r.event_available() and loot.size() == 4 and gear == 1 and fixed == ["iron_scrap", "potion_hp_small", "slime_jelly"]
+		and piles.size() == 1 and piles[0].amount >= 18 and piles[0].amount <= 32 and battle.breakables.is_empty() and battle.obstacles.is_empty(),
+		"EVENT CHEST: the hit that uses up its last point opens it - the chest is gone and its drop table is rolled at the room's level with the difficulty's bonuses (everything drops at x10: three items and a piece of gear; gold 18 ~ 32)")
+	_check(loot.all(func(g: GroundItem) -> bool: return g.dropped) and saved == {"left": 0, "opened": true} and is_same(d._event_states[EVENT_RIGHT], saved),
+		"EVENT CHEST: what it dropped counts as monster loot (it goes into the run's results when picked up), and the state says the chest is open")
+	_sweep_ground(r.world)
+	# 开走了: 出去再回来不再摆; 重新开始(地牢按布局重建)清掉
+	await _jump_to_cell(main, START)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	var chests_left := 0
+	for node in r.world.get_children():
+		chests_left += 1 if node is EventChest else 0
+	_check(r.event_id == "t_chest" and r.event_object == null and chests_left == 0 and not r.event_available(),
+		"EVENT CHEST: an opened chest is not put back when the room is entered again")
+	d.build(_event_layout())
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	chest = r.event_object as EventChest
+	_check(d._event_states.size() == 1 and r.event_state.is_empty() and chest != null and chest.left == 2 and r.event_available(),
+		"EVENT CHEST: a dungeon that starts over forgets what was opened - the chest is back, closed")
+
+	# ---- 一个地牢配了几种事件: 每个奇遇房按自己的种子各抽一件(都是允许的), 都摆在房间正中, 带着房间的等级和难度; Boss 房照旧只有怪
+	await game.enter_dungeon(_event_dungeon("ev_mixed", [{"id": "t_chest", "weight": 3.0}, {"id": "t_stop"}, {"id": "t_spring"}, {"id": "t_win"}], 3), _event_layout(), generous)
+	await _step(2)
+	d = _dungeon(main)
+	var drawn := {}
+	var mixed_ok := true
+	for c: Vector2i in [EVENT_LEFT, EVENT_RIGHT, EVENT_DOWN]:
+		await _jump_to_cell(main, c)
+		var here := d.room
+		var e := EventDB.event(here.event_id)
+		var o := here.event_object
+		var right_one := (o is EventChest and (o as EventChest).level == 3 and (o as EventChest).difficulty == generous) \
+			or (o is RoomEvent and (o as RoomEvent).level == 3 and (o as RoomEvent).difficulty == generous and (o as RoomEvent).def == e)
+		mixed_ok = mixed_ok and e != null and right_one and _event_at_center(here) and here.monsters.is_empty() and not here.arena.doors_locked and here.event_available()
+		drawn[c] = here.event_id
+	# 同一个布局再进一遍: 每个房间抽到的还是那一件
+	await game.enter_dungeon(_event_dungeon("ev_mixed", [{"id": "t_chest", "weight": 3.0}, {"id": "t_stop"}, {"id": "t_spring"}, {"id": "t_win"}], 3), _event_layout(), generous)
+	await _step(2)
+	d = _dungeon(main)
+	var again := {}
+	for c: Vector2i in [EVENT_LEFT, EVENT_RIGHT, EVENT_DOWN]:
+		await _jump_to_cell(main, c)
+		again[c] = d.room.event_id
+	await _jump_to_cell(main, BOSS)
+	_pacify(main)
+	var drawn_well := drawn == {EVENT_LEFT: "t_spring", EVENT_RIGHT: "t_stop", EVENT_DOWN: "t_chest"}
+	_check(mixed_ok and drawn_well and again == drawn
+		and d.room.event_id == "" and d.room.event_object == null and _ids_of(d.room)[0] == "ogre_boss" and not d.room.event_available(),
+		"EVENT ROOM: with several events allowed each event room draws its own by its own seed (here a spring, a rest stop and a chest), the same ones on a second visit of the same layout; each in the middle of its room with the room's level; the boss room keeps only its monsters  [%s]" % str(drawn))
+	await game.enter_dungeon(_make_dungeon("plain", "Plain", 1), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_LEFT)
+	_check(d.room.event_id == "" and d.room.event_object == null and not d.room.event_available(),
+		"EVENT ROOM: a dungeon that names no events keeps its event rooms empty, as before")
+
+	# ---- 商人: 挡路; 人物走到旁边按 X 才有反应(远了没有、也不画 X 键帽): 开它的商店(同城镇的店员, 窗口还是那一个);
+	#      Esc 关; 走出范围 / 换房间 / 换地点 / 再打一次都关
+	await game.enter_dungeon(_event_dungeon("ev_stop", [{"id": "t_stop"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	var keeper := r.event_object as RoomEvent
+	var away: bool = keeper != null and keeper.def.kind == EventDef.Kind.MERCHANT and keeper.blocking and battle.obstacles.has(keeper) \
+		and not keeper.in_range(player.global_position) and player.nearest_event() == null and not keeper.highlighted
+	# 范围: 横向 / 纵深各不超过 TALK_RANGE, 正好在边上算在内
+	player.global_position = r.center + Vector2(0.0, RoomEvent.TALK_RANGE.y + 20.0)
+	await _step(2)
+	var too_deep: bool = player.nearest_event() == null and not keeper.highlighted
+	player.global_position = r.center + Vector2(RoomEvent.TALK_RANGE.x + 20.0, 0.0)
+	await _step(2)
+	var too_far: bool = player.nearest_event() == null and not keeper.highlighted
+	player.global_position = r.center + Vector2(RoomEvent.TALK_RANGE.x, RoomEvent.TALK_RANGE.y)
+	await _step(2)
+	var on_edge: bool = player.nearest_event() == keeper and keeper.highlighted
+	await _stand_by_event(main)
+	var near: bool = too_deep and too_far and on_edge and player.nearest_event() == keeper and keeper.highlighted and player._event_target == keeper
+	await _press("pick_up")
+	var opened: bool = game.shop != null and game.shop.id == "dungeon_supply" and game._shop_keeper == keeper and shop_ui.is_open() \
+		and shop_ui.title_text() == "Traveling Supplies" and shop_ui.tab() == ShopUI.Tab.BUY and used.is_empty() and not player.input_locked
+	await _press("ui_cancel")
+	var by_esc: bool = game.shop == null and not shop_ui.is_open() and game._shop_keeper == null   # 商人还活着: 这时和 null 比才考得出"清没清"
+	await _press("pick_up")
+	var reopened: bool = game.shop != null and shop_ui.is_open() and game._shop_keeper == keeper
+	player.global_position = r.center + Vector2(Game.SHOP_RANGE.x + 20.0, 0.0)
+	await _step(2)
+	var by_distance: bool = game.shop == null and not shop_ui.is_open() and game._shop_keeper == null
+	await _stand_by_event(main)
+	await _press("pick_up")
+	var second: bool = game.shop != null and shop_ui.is_open()
+	# 商店开着的时候商人跟着房间没了(换了房间): 人物站在哪儿都算不在它的范围里。换房间的那两帧先不让 Game 每帧去查(同切换地点的时候):
+	# 旧房间释放了、商店还开着, 这时问它在不在范围里; 恢复了下一帧商店就关
+	game.transitioning = true
+	_dungeon(main).jump_to(START)
+	await _step(2)
+	var keeper_gone: bool = not is_instance_valid(keeper) and game.shop != null and shop_ui.is_open() and game._near_keeper() == false
+	game.transitioning = false
+	await _step(2)
+	var by_room: bool = keeper_gone and game.shop == null and not shop_ui.is_open() and game._shop_keeper == null
+	_check(away and near and opened and by_esc and reopened and by_distance and second and by_room,
+		"EVENT MERCHANT: a merchant blocks the way; standing next to it and pressing X opens its shop in the usual window (Esc closes it); walking out of range or changing rooms closes it too")
+	# 再打一次(R): 新的一趟, 窗口关着; 回城也关
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	await _press("pick_up")
+	var third: bool = game.shop != null and game.shop.id == "dungeon_supply"
+	await _press("reset")
+	await _settle(main)
+	var by_retry: bool = game.shop == null and not shop_ui.is_open() and _dungeon(main) != d
+	await game.enter_dungeon(_event_dungeon("ev_stop", [{"id": "t_stop"}]), _event_layout())
+	await _settle(main)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	await _press("pick_up")
+	var fourth: bool = game.shop != null and shop_ui.is_open()
+	await game.enter_town()
+	await _settle(main)
+	var by_town: bool = game.shop == null and not shop_ui.is_open()
+	_check(third and by_retry and fourth and by_town, "EVENT MERCHANT: playing the dungeon again or going back to town closes the shop")
+
+	# ---- 治疗: 回满 HP / MP, 一趟一次; 用完了暗着、不再是能互动的(按 X 什么都不发生), 直接调 use 也只拿到原因;
+	#      出去再回来还是用过的样子
+	await game.enter_dungeon(_event_dungeon("ev_spring", [{"id": "t_spring"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	var spring := r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.hp = 10
+	player.mp = 1.0
+	player._regen_carry = 0.0
+	var max_hp: int = player.max_hp
+	var max_mp: int = player.max_mp
+	# 人物锁着输入的时候(切换地点 / 换房间的途中)就算喊了一声互动也不理, 同城镇里说话: 什么都不改
+	player.input_locked = true
+	player.interact_requested.emit(spring)
+	player.input_locked = false
+	var locked_out: bool = used.is_empty() and spring.usable() and player.hp == 10 and player.mp == 1.0
+	await _press("pick_up")
+	var healed: bool = locked_out and player.hp == max_hp and is_equal_approx(player.mp, float(max_mp)) and used.size() == 1 and used[0].size() == 3 \
+		and int(used[0].get("hp", -1)) == max_hp - 10 and int(used[0].get("mp", -1)) >= max_mp - 2 and int(used[0].get("mp", -1)) <= max_mp \
+		and int(used[0].get("gold", -1)) == 0 \
+		and not spring.usable() and spring.left() == 0 and is_equal_approx(spring.modulate.a, RoomEvent.DIM) and not r.event_available() \
+		and not battle.obstacles.has(spring)
+	var hp_now: int = player.hp
+	await _press("pick_up")
+	var spent: bool = used.size() == 1 and player.hp == hp_now and player.nearest_event() == null and not spring.highlighted \
+		and spring.use(player) == {"reason": "It is used up."} and player.hp == hp_now and used.size() == 1
+	await _jump_to_cell(main, START)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	var dry := d.room.event_object as RoomEvent
+	_check(healed and spent and d.room.event_id == "t_spring" and dry != null and dry != spring and not dry.usable() and dry.left() == 0 and is_equal_approx(dry.modulate.a, RoomEvent.DIM)
+		and not d.room.event_available() and d.room.event_state == {"left": 0},
+		"EVENT HEAL: a spring restores HP and MP once per run, then dims and no longer answers X (nothing changes, and use() itself only gives the reason); after leaving and coming back it is still the used-up one; while the player's input is locked an interact request is ignored")
+	# 回最大值的一半、不回蓝、花 20 金币、不限次: 钱不够什么都不改; 回的是一半不是回满; 一点都回不了不算用
+	await game.enter_dungeon(_event_dungeon("ev_half", [{"id": "t_half"}], 2), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	var half := r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.inventory.gold = 0
+	player.max_hp = 1000
+	player.hp = 100
+	player._regen_carry = 0.0
+	var n0 := used.size()
+	await _press("pick_up")
+	var broke: bool = used.size() == n0 + 1 and used[n0] == {"reason": "Not enough gold  (20 G)"} and player.inventory.gold == 0 and player.hp == 100 and half.usable()
+	player.inventory.gold = 100
+	player.mp = 1.0   # 蓝也缺着: 这个泉写了不回蓝, 一点都不该回
+	var mp0: float = player.mp
+	await _press("pick_up")
+	var half_ok: bool = used.size() == n0 + 2 and used[n0 + 1] == {"hp": 500, "mp": 0, "gold": -20} and player.hp == 600 and absf(player.mp - mp0) < 1.0 \
+		and player.inventory.gold == 80 and half.usable() and half.left() == 0 and half.modulate.a == 1.0 and r.event_state.is_empty()
+	player.max_hp = 200
+	player.hp = 200
+	player._regen_carry = 0.0
+	await _press("pick_up")
+	player._refresh_stats()
+	_check(broke and half_ok and used.size() == n0 + 3 and used[n0 + 2] == {"reason": "Nothing to restore."} and player.inventory.gold == 80 and half.usable(),
+		"EVENT HEAL: a spring that restores half of HP MAX, no MP, for 20 gold, as often as you like - without the gold nothing happens; with nothing to restore it is not used up either")
+
+	# 只回一半的 MP、不回 HP: 回的是缺的那一半(不是补满), HP 不动
+	await game.enter_dungeon(_event_dungeon("ev_mp", [{"id": "t_mp_half"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	var mp_spring := r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.hp = player.max_hp
+	player.mp = 1.0
+	player._regen_carry = 0.0
+	var n9 := used.size()
+	var mp_back := roundi(player.max_mp * 0.5)
+	await _press("pick_up")
+	_check(used.size() == n9 + 1 and mp_back > 0 and mp_back < player.max_mp and used[n9] == {"hp": 0, "mp": mp_back, "gold": 0} and player.hp == player.max_hp
+		and absf(player.mp - (1.0 + float(mp_back))) < 1.0 and not mp_spring.usable(),   # 自然回复每帧会再回一点点蓝
+		"EVENT HEAL: a spring that restores half of MP MAX and no HP gives exactly the missing half of MP MAX, leaving HP alone")
+
+	# ---- 赌一把: 花费按地牢的等级涨(1 级 30、3 级 50); 钱不够什么都不改
+	await game.enter_dungeon(_event_dungeon("ev_win", [{"id": "t_win"}], 3), _event_layout(), generous)
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	var pot := r.event_object as RoomEvent
+	await _stand_by_event(main)
+	var n1 := used.size()
+	player.inventory.gold = 0
+	await _press("pick_up")
+	var too_dear: bool = used.size() == n1 + 1 and used[n1] == {"reason": "Not enough gold  (50 G)"} and player.inventory.gold == 0 and pot.usable()
+	# 抽到掉落表: 东西和金币撒在它脚边(按等级、吃难度的倍率: 金币 20 x 2), 算怪物掉的; 报出来的是赢到的减去花掉的
+	player.inventory.gold = 100
+	await _press("pick_up")
+	var drops := _ground(r.world)
+	var winnings := _piles(r.world)
+	var won: bool = used.size() == n1 + 2 and used[n1 + 1] == {"loot": 2, "won": 40, "gold": -10} and player.inventory.gold == 50 and drops.size() == 2 \
+		and drops.all(func(g: GroundItem) -> bool: return g.dropped) and winnings.size() == 1 and winnings[0].amount == 40 and pot.usable() and pot.left() == 0 \
+		and pot.modulate.a == 1.0 and r.event_state.is_empty()
+	_check(too_dear and won,
+		"EVENT GAMBLE: a wager costs its price plus so much per level of the dungeon (50 at Lv.3) - without the gold nothing changes; a winning draw scatters the drop table's items and gold at its feet (the room's level, the difficulty's bonuses) as monster loot, and reports the gold won less the price paid (-10)")
+	_sweep_ground(r.world)
+	# 抽到受伤: 掉最大 HP 的 15%, 至少留 1 点(只剩 1 点 = 什么都没有); 钱照样花
+	await game.enter_dungeon(_event_dungeon("ev_hurt", [{"id": "t_hurt"}], 3), _event_layout(), generous)
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	pot = r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.inventory.gold = 200
+	player.hp = player.max_hp
+	player._regen_carry = 0.0
+	var hp0: int = player.hp
+	var n2 := used.size()
+	await _press("pick_up")
+	var hurt: bool = used.size() == n2 + 1 and used[n2] == {"damage": roundi(hp0 * 0.15), "gold": -50} and player.hp == hp0 - roundi(hp0 * 0.15) and player.inventory.gold == 150
+	player.hp = 3
+	player._regen_carry = 0.0
+	await _press("pick_up")
+	var spared: bool = used.size() == n2 + 2 and used[n2 + 1] == {"damage": 2, "gold": -50} and player.hp == 1
+	player._regen_carry = 0.0
+	await _press("pick_up")
+	var nothing_left: bool = used.size() == n2 + 3 and used[n2 + 2] == {"nothing": true, "gold": -50} and player.hp == 1 and player.inventory.gold == 50
+	_check(hurt and spared and nothing_left and _ground(r.world).is_empty() and _piles(r.world).is_empty(),
+		"EVENT GAMBLE: a losing draw takes 15% of HP MAX off but always leaves 1 HP (at 3 HP it takes 2, at 1 HP nothing happens); the price is paid either way")
+	# 什么都没有的结果: 花了钱, 什么都不出; 不限次
+	await game.enter_dungeon(_event_dungeon("ev_nothing", [{"id": "t_nothing"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	pot = r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.inventory.gold = 40
+	var n3 := used.size()
+	await _press("pick_up")
+	_check(used.size() == n3 + 1 and used[n3] == {"nothing": true, "gold": -30} and player.inventory.gold == 10 and _ground(r.world).is_empty() and _piles(r.world).is_empty()
+		and pot.usable() and r.event_state.is_empty(),
+		"EVENT GAMBLE: an outcome that names nothing gives nothing - the price is paid, nothing appears, and it can be used again")
+	# 抽到的掉落表一样都没掷中: 也是什么都没有(钱照样花)
+	await game.enter_dungeon(_event_dungeon("ev_dud", [{"id": "t_dud"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	pot = r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.inventory.gold = 40
+	var n7 := used.size()
+	await _press("pick_up")
+	_check(used.size() == n7 + 1 and used[n7] == {"nothing": true, "gold": -10} and player.inventory.gold == 30 and _ground(r.world).is_empty()
+		and _piles(r.world).is_empty() and pot.usable(),
+		"EVENT GAMBLE: a drop table that yields nothing counts as nothing - the price is still paid")
+	# 不花钱的赌一把: 报出来的是净赢到的(正数), 钱加上
+	await game.enter_dungeon(_event_dungeon("ev_free_win", [{"id": "t_free_win"}], 3), _event_layout(), generous)
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	pot = r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.inventory.gold = 100
+	var n8 := used.size()
+	await _press("pick_up")
+	var pot_gold := _piles(r.world)
+	_check(used.size() == n8 + 1 and used[n8] == {"loot": 2, "won": 40, "gold": 40} and player.inventory.gold == 100 and pot_gold.size() == 1 and pot_gold[0].amount == 40
+		and _ground(r.world).size() == 2,
+		"EVENT GAMBLE: a wager with no price reports the gold won as a gain (+40); like any drop it lies on the ground until picked up - nothing is added to the purse")
+	_sweep_ground(r.world)
+	# 两种结果按权重抽(掉东西 2 : 受伤 1): 抽 300 次, 掉东西的占三分之二上下; 难度的掉落倍率照吃(表里各 50% 的两样, x 10 = 每次都掉两件)
+	await game.enter_dungeon(_event_dungeon("ev_mix", [{"id": "t_mix"}], 3), _event_layout(), generous)
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	pot = r.event_object as RoomEvent
+	await _stand_by_event(main)
+	player.inventory.gold = 10000
+	player.hp = player.max_hp
+	player._regen_carry = 0.0
+	var n6 := used.size()
+	var drops_seen := 0
+	var hurts_seen := 0
+	var thin := false
+	seed(41)   # 抽什么是随机的: 固定种子, 这一段可以复现
+	for i in 300:
+		await _press("pick_up")
+		var res: Dictionary = used[used.size() - 1]
+		if res.has("loot"):
+			drops_seen += 1
+			thin = thin or _ground(r.world).size() != 2 or int(res["loot"]) != 2 or int(res["won"]) != 40
+			_sweep_ground(r.world)   # 东西就掉在人物脚边: 不收走的话下一次按 X 是捡东西
+		else:
+			hurts_seen += 1
+			thin = thin or not res.has("damage") or player.hp != player.max_hp - roundi(player.max_hp * 0.05)
+		player.hp = player.max_hp
+		player._regen_carry = 0.0
+	_check(used.size() == n6 + 300 and drops_seen >= 170 and drops_seen <= 230 and hurts_seen == 300 - drops_seen and not thin and player.inventory.gold == 10000,
+		"EVENT GAMBLE: with several outcomes one is drawn by weight (2 : 1 over 300 draws: %d drops, %d hits); every drop is rolled with the difficulty's bonuses (both half-chance items each time, gold x2); a wager without a price costs nothing" % [drops_seen, hurts_seen])
+	# 一趟只能赌一次的: 第二次不再是能互动的, 状态里记着
+	await game.enter_dungeon(_event_dungeon("ev_once", [{"id": "t_once"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	pot = r.event_object as RoomEvent
+	await _stand_by_event(main)
+	var n4 := used.size()
+	await _press("pick_up")
+	var once: bool = used.size() == n4 + 1 and used[n4] == {"nothing": true, "gold": 0} and pot.state == {"left": 0} and is_same(pot.state, r.event_state) \
+		and not pot.usable() and is_equal_approx(pot.modulate.a, RoomEvent.DIM) and not r.event_available()
+	await _press("pick_up")
+	_check(once and used.size() == n4 + 1 and player.nearest_event() == null and not pot.highlighted,
+		"EVENT GAMBLE: a wager that can be used once per run dims after that one use and no longer answers X")
+
+	# ---- 按 X 的次序: 脚边有东西先捡 -> 旁边有能说话的 NPC 先说话 -> 才轮到事件; X 键帽只画在先的那一个上面
+	await game.enter_dungeon(_event_dungeon("ev_order", [{"id": "t_spring"}]), _event_layout())
+	await _step(2)
+	d = _dungeon(main)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	r = d.room
+	spring = r.event_object as RoomEvent
+	var npc: Prop = Prop.make({"kind": "npc", "at": r.to_local(r.center) + Vector2(60.0, 0.0), "label": "Keeper", "shop": "general_store"})   # at 是房间里的坐标
+	npc.talkable = true   # 城镇里由 Game 每帧定(看它有没有任务上的事), 地牢里没有这一步: 测试里直接给
+	r.world.add_child(npc)
+	await _stand_by_event(main)
+	var n5 := used.size()
+	# 三样都在范围里: 脚边有东西先捡(X 键帽谁的都不画)
+	var jelly0: int = player.inventory.count_of("slime_jelly")
+	GroundItem.place(r.world, r.arena, player.global_position + Vector2(20.0, 0.0), ItemStack.new(ItemDB.item("slime_jelly")))
+	await _step(2)
+	var item_near: bool = player.nearest_item() != null and player.nearest_npc() == npc and player.nearest_event() == spring \
+		and not npc.highlighted and not spring.highlighted
+	await _press("pick_up")
+	var item_first: bool = item_near and player.inventory.count_of("slime_jelly") == jelly0 + 1 and game.shop == null and used.size() == n5
+	# 东西捡走了: 旁边有能说话的 NPC 先说话(X 键帽画在它头上)
+	await _press("pick_up")
+	var talk_first: bool = game.shop != null and game.shop.id == "general_store" and game._shop_keeper == npc and used.size() == n5 \
+		and npc.highlighted and not spring.highlighted and player.nearest_event() == spring
+	await _press("ui_cancel")
+	# 挪开一步, NPC 不在范围里了: 才轮到事件(人物缺着血, 治疗有得回)
+	player.global_position = r.center + Vector2(-60.0, 40.0)
+	player.hp = 10
+	player.mp = 1.0
+	player._regen_carry = 0.0
+	await _step(2)
+	var badge_moved: bool = player.nearest_npc() == null and spring.highlighted and not npc.highlighted
+	await _press("pick_up")
+	var event_last: bool = badge_moved and game.shop == null and used.size() == n5 + 1 and used[n5].size() == 3 and used[n5].has("hp")
+	_check(talk_first and item_first and event_last,
+		"EVENT ORDER: X does one thing - it picks up what lies at the player's feet, else talks to an NPC in reach, else uses the event in reach; the X key badge is drawn only over the one that comes first")
+
+	await _drop(main)
+	_restore_events()
+
+## 奇遇房的事件在界面上: 进奇遇房的横幅(事件没了 / 用完了不报)、人物在旁边时头顶的 X 键帽、用了之后头顶的飘字(回了几句、钱不够、赌一把的几种结果)、换语言
+func _test_events_ui() -> void:
+	_use_test_events()
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+
+	# 横幅: 进奇遇房的时候报事件的名字(紫色, 和小地图上奇遇房的格子一个颜色); 起点房里没有
+	await game.enter_dungeon(_event_dungeon("ev_ui", [{"id": "t_stop"}]), _event_layout())
+	await _step(2)
+	var quiet: bool = not hud._banner.text.begins_with("EVENT")
+	await _jump_to_cell(main, EVENT_RIGHT)
+	var keeper := _room(main).event_object as RoomEvent
+	var far: bool = not keeper.highlighted
+	var shown: bool = hud._banner.text == "EVENT   ·   Rest Stop" and hud._banner.modulate.a > 0.9 and hud._banner.get_theme_color("font_color") == Minimap.EVENT_COLOR
+	await _stand_by_event(main)
+	_check(quiet and shown and far and keeper.highlighted, "EVENT UI: entering an event room announces its event on the banner (in the event rooms' colour); its X key badge shows once the player stands next to it")
+
+	# 治疗: 头顶飘回了几句(HP 一句、MP 一句, 一句压着一句往上叠)
+	await game.enter_dungeon(_event_dungeon("ev_ui_spring", [{"id": "t_spring"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	var spring_banner: bool = hud._banner.text == "EVENT   ·   Healing Spring"
+	await _stand_by_event(main)
+	player.hp = 10
+	player.mp = 1.0
+	player._regen_carry = 0.0
+	var hp_gain: int = player.max_hp - 10
+	var mp_gain: int = roundi(player.max_mp - 1.0)
+	await _press("pick_up")
+	var hp_text := _floating_newest(main, "+%d HP" % hp_gain)
+	var mp_text := _floating_newest(main, "+%d MP" % mp_gain)
+	_check(spring_banner and hp_text != null and mp_text != null and hp_text.color == Color("7cf29a") and mp_text.color == UiKit.MP_COLOR
+		and hp_text.font_size == 20 and mp_text.font_size == 20 and hp_text.position.x == mp_text.position.x and absf(hp_text.position.y - mp_text.position.y - 26.0) < 0.01
+		and absf(hp_text.position.y - (player.global_position.y - 110.0)) < 12.0 and mp_text.position.y < hp_text.position.y,
+		"EVENT UI: using a spring floats what it restored over the player's head - one line for HP and one for MP, one above the other")
+	# 用完了的再进来不报横幅(上一条横幅留着, 不被顶掉)
+	hud.show_banner("MARKER")
+	await _jump_to_cell(main, START)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	_check(hud._banner.text == "MARKER" and not _room(main).event_available(), "EVENT UI: entering an event room whose event is used up announces nothing")
+
+	# 赌一把: 钱不够一句红字; 花了钱一句金币色(赢到的减去花掉的); 受伤一句红字; 什么都没有一句灰字
+	await game.enter_dungeon(_event_dungeon("ev_ui_win", [{"id": "t_win"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	player.inventory.gold = 0
+	await _press("pick_up")
+	var dear := _floating_newest(main, "Not enough gold  (30 G)")
+	player.inventory.gold = 100
+	await _press("pick_up")
+	var paid := _floating_newest(main, "-20 G")
+	_check(dear != null and dear.color == UiKit.BAD and dear.font_size == 18 and paid != null and paid.color == ShopDB.gold_color() and paid.font_size == 20,
+		"EVENT UI: a wager that cannot be paid for floats the reason in red; one that is paid floats the gold balance in the gold colour")
+	_sweep_ground(_room(main).world)
+	await game.enter_dungeon(_event_dungeon("ev_ui_gain", [{"id": "t_free_win"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	player.inventory.gold = 100
+	await _press("pick_up")
+	var gained := _floating_newest(main, "+10 G")
+	_check(gained != null and gained.color == ShopDB.gold_color() and gained.font_size == 20, "EVENT UI: a wager that costs nothing floats the gold won with a plus")
+	_sweep_ground(_room(main).world)
+	await game.enter_dungeon(_event_dungeon("ev_ui_hurt", [{"id": "t_hurt"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	player.inventory.gold = 100
+	player.hp = player.max_hp
+	player._regen_carry = 0.0
+	var loss: int = clampi(roundi(player.max_hp * 0.15), 0, player.max_hp - 1)
+	await _press("pick_up")
+	var hp_lost := _floating_newest(main, "-%d HP" % loss)
+	var gold_lost := _floating_newest(main, "-30 G")
+	_check(hp_lost != null and hp_lost.color == UiKit.BAD and gold_lost != null and gold_lost.color == ShopDB.gold_color()
+		and gold_lost.position.x == hp_lost.position.x and absf(gold_lost.position.y - hp_lost.position.y - 26.0) < 0.01,
+		"EVENT UI: a losing draw floats the gold spent and, above it, the HP lost in red")
+	await game.enter_dungeon(_event_dungeon("ev_ui_nothing", [{"id": "t_nothing"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	player.inventory.gold = 100
+	await _press("pick_up")
+	var nothing := _floating_newest(main, "Nothing happened...")
+	_check(nothing != null and nothing.color == UiKit.HINT and nothing.font_size == 20, "EVENT UI: a draw that gives nothing says so in a quiet line above the gold spent")
+
+	# 中文: 横幅和飘字都翻译
+	I18n.set_locale("zh_CN")
+	await game.enter_dungeon(_event_dungeon("ev_ui_zh", [{"id": "t_stop"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	var zh_banner: bool = hud._banner.text == "奇遇   ·   歇脚点"
+	await game.enter_dungeon(_event_dungeon("ev_ui_zh2", [{"id": "t_half"}]), _event_layout())
+	await _step(2)
+	await _jump_to_cell(main, EVENT_RIGHT)
+	await _stand_by_event(main)
+	player.max_hp = 1000
+	player.hp = 100
+	player._regen_carry = 0.0
+	player.inventory.gold = 0
+	await _press("pick_up")
+	var zh_dear := _floating_newest(main, "金币不够(要 20 G)")
+	player.inventory.gold = 100
+	await _press("pick_up")
+	var zh_hp := _floating_newest(main, "+500 HP")
+	player._refresh_stats()
+	I18n.set_locale("en")
+	_check(zh_banner and zh_dear != null and zh_dear.color == UiKit.BAD and zh_hp != null, "EVENT UI: in Chinese the banner and the floating lines are translated")
+	await _drop(main)
+	_restore_events()
 
 # ---------------------------------------------------------------- 技能配置
 ## data/skills.json 能读出来, 而且每一项都写得对(技能树连通、前置在旁边的格子里、数值按等级在涨);
@@ -15600,7 +16388,7 @@ func _test_shop_data() -> void:
 	ShopDB.ensure_loaded()
 	var ids := ShopDB.ids()
 	_check(ShopDB.errors.is_empty(), "SHOP CONFIG: shops.json loads without errors  %s" % str(ShopDB.errors))
-	_check(ids == ["general_store", "forge"], "SHOP CONFIG: the shops come from the config, in its order  %s" % str(ids))
+	_check(ids == ["general_store", "forge", "dungeon_supply"], "SHOP CONFIG: the shops come from the config, in its order  %s" % str(ids))
 	var store := ShopDB.shop("general_store")
 	var potion := ItemDB.item("potion_hp_small")
 	var large := ItemDB.item("potion_hp_large")
@@ -16716,7 +17504,9 @@ func _test_shop_ui() -> void:
 	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
 	await _step(2)
 	var dungeon_help := _help_texts(hud)
-	_check(not game.can_open_shop() and not game.open_shop("general_store") and player.nearest_npc() == null, "SHOP: there are no shops in a dungeon")
+	# 地牢里没有商人的时候(这个地牢没配事件)没人开得了商店: 附近没有 NPC 也没有事件, 不说是谁开的就不开(地牢里的商店只有奇遇房里的商人能开, 见 _test_events_rules)
+	_check(game.can_open_shop() and not game.open_shop("general_store") and game.shop == null and not shop_ui.is_open() and player.nearest_npc() == null and player.nearest_event() == null,
+		"SHOP: a dungeon without a merchant has nobody to open a shop: nothing to talk to is in reach, and open_shop without a keeper opens nothing")
 	await game.enter_town()
 	await _settle(main)
 

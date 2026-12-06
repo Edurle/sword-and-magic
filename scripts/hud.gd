@@ -766,9 +766,17 @@ func _on_hit_landed(_attacker: Entity, target: Entity, _hitbox: Hitbox, _damage:
 		_elite = m
 
 ## 进了一个刷了怪的房间: 里面有 Boss / 精英就在屏幕中央报一下名字(和 DNF 一样, 强敌登场有提示)。
-## Boss 优先; 没有 Boss 有精英就报精英(几种怪就把名字都写上)
+## Boss 优先; 没有 Boss 有精英就报精英(几种怪就把名字都写上)。
+## 进了一个事件还在的奇遇房(和 DNF 的歇脚点一样): 先报事件的名字(Room.event_available; 宝箱开走了 / 治疗用完了的不再报)
 func _announce(room: Room) -> void:
-	if room == null or not room.had_monsters:
+	if room == null:
+		return
+	if room.event_available():
+		var event := EventDB.event(room.event_id)
+		if event != null:
+			show_banner(I18n.f("EVENT   ·   %s", [I18n.t(event.display_name)]), Minimap.EVENT_COLOR, 2.2)
+			return
+	if not room.had_monsters:
 		return
 	var boss: Monster = null
 	var names: Array[String] = []

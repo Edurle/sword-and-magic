@@ -76,6 +76,25 @@
 				{ "item": "iron_scrap", "chance": 0.2 }
 			],
 			"gold": { "chance": 0.5, "amount": [2, 5], "per_level": 1 }
+		},
+		{
+			"id": "old_chest",
+			"gear_chance": 0.25,
+			"drops": [
+				{ "item": "iron_scrap", "chance": 0.6, "count": [1, 3] },
+				{ "item": "slime_jelly", "chance": 0.4, "count": [1, 2] },
+				{ "item": "potion_hp_small", "chance": 0.3 }
+			],
+			"gold": { "chance": 0.8, "amount": [5, 12], "per_level": 2 }
+		},
+		{
+			"id": "lucky_pot",
+			"gear_chance": 0.0,
+			"drops": [
+				{ "item": "slime_jelly", "chance": 0.5 },
+				{ "item": "potion_mp_small", "chance": 0.3 }
+			],
+			"gold": { "chance": 0.9, "amount": [20, 80], "per_level": 4 }
 		}
 	]
 }

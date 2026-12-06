@@ -15,7 +15,8 @@ extends RefCounted
 ## 地牢刷什么怪也写在地牢的配置里(monsters / elites / boss / boss_minions), 填的是怪物表(data/monsters.json, 见 MonsterDB)里的 id,
 ## 每一条还可以写从多深起出(from)、抽签的权重(weight)和一个房间里最多几只(max); 精英房固定几只精英(elite_count)。
 ## 房间里具体怎么刷见 DungeonDef.roll_room / roll_elites / roll_boss_room: 小怪刷几只按怪物值算, 不是每种怪各配一个数量
-## 地牢里摆哪些可破坏物也写在地牢的配置里(breakables / breakable_count, 见 WorldDB 和 DungeonDef.roll_breakables)
+## 地牢里摆哪些可破坏物也写在地牢的配置里(breakables / breakable_count, 见 WorldDB 和 DungeonDef.roll_breakables);
+## 奇遇房里出哪些事件同理(events, 见 EventDB 和 DungeonDef.roll_event_room)
 ##
 ## 摆设的坐标是"场地局部坐标": 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592,
 ## 上沿 = 592 - depth(每块场地的纵深可以不同, 宽度都是一屏), 越靠上(y 越小)越远。
@@ -102,6 +103,8 @@ class UnlockDef:
 ## 精英房例外(和 DNF 的绿名房一样): 固定几只精英(elite_count, 不看怪物值) + 照普通房间取的小怪
 ## 可破坏物(和 DNF 地牢里的木桶 / 罐子一样): 每个单元掷 breakable_count 个, 从 breakables 里按权重抽(roll_breakables), 不看怪物值;
 ## 它们不是怪, 不占怪物值(表在 data/breakables.json, 见 BreakableDB)
+## 奇遇房里出哪些事件(和 DNF 的歇脚点 / 宝箱一样): 一个奇遇房按权重抽一件摆在房间正中(roll_event_room, 见 Room._place_event);
+## 它不是怪, 不计入清房(表在 data/events.json, 见 EventDB)
 class DungeonDef:
 	## 不配 monster_budget 时每个单元的怪物值
 	const BUDGET_PER_UNIT := 100
@@ -142,6 +145,8 @@ class DungeonDef:
 	var breakables: Array[SpawnDef] = []
 	## 每个单元(一屏的地面)摆几个可破坏物: x = 最少, y = 最多(配置里的 breakable_count, 不写 DEFAULT_BREAKABLE_COUNT)
 	var breakable_count := DEFAULT_BREAKABLE_COUNT
+	## 奇遇房里允许出的事件(见 SpawnDef 的 id / weight; 表在 data/events.json, 见 EventDB); 空 = 这个地牢的奇遇房里什么都没有
+	var events: Array[SpawnDef] = []
 
 	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(8, 6)) -> void:
 		id = p_id
@@ -180,9 +185,11 @@ class DungeonDef:
 			drawn[pick.id] = int(drawn.get(pick.id, 0)) + 1
 		return result
 
-	## 奇遇房刷哪些怪: 现在什么都不刷(里面放什么事件以后再做), 留个口子
-	func roll_event_room(_rng: RandomNumberGenerator) -> Array[String]:
-		return []
+	## 奇遇房里出哪一个事件: 从 events 里按权重抽一个(事件表 data/events.json 里的 id), 一个奇遇房只出一件, 摆在房间正中(Room._place_event)。
+	## 没配事件的地牢返回 ""(奇遇房里什么都没有)。奇遇房不刷怪
+	func roll_event_room(rng: RandomNumberGenerator) -> String:
+		var pick := _draw(events, rng)
+		return pick.id if pick != null else ""
 
 	## 从 spawns 里一只一只地取, 用 left 这么多怪物值: 每次在"depth 这么深会出、怪物值还放得下、而且在一个房间里还没出够"的
 	## 条目里按权重抽一只, 抽中一只就扣掉它的怪物值。一条候选都不剩时就停, 所以总和不会超出 left, 每种怪也不超过它的上限。

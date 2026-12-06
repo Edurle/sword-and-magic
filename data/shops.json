@@ -36,6 +36,16 @@
 				{ "id": "cloth_belt" },
 				{ "id": "iron_bracer" }
 			]
+		},
+		{
+			"id": "dungeon_supply",
+			"name": "Traveling Supplies",
+			"services": [ "repair" ],
+			"goods": [
+				{ "id": "potion_hp_small" },
+				{ "id": "potion_mp_small" },
+				{ "id": "potion_hp_large" }
+			]
 		}
 	]
 }

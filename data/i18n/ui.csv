@@ -431,3 +431,7 @@ QP from quests  ·  TP from level-ups (Lv.%d on),QP 是任务给的  ·  TP 是�
 Reset all traits?,重置全部特性？,
 Every trait goes back to Lv.0 and all of it comes back as QP and TP.,所有特性回到 0 级，点数全部还回来。,
 All traits reset. Your QP and TP are back.,特性都重置了，QP 和 TP 都回来了。,
+EVENT   ·   %s,奇遇   ·   %s,
+It is used up.,它已经用过了。,
+Nothing to restore.,没有需要恢复的。,
+Nothing happened...,什么都没有……,

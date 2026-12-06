@@ -1,7 +1,7 @@
 class_name Room
 extends Node2D
 ## 一个房间: 地面(带门的 Arena) + 世界(地形障碍、怪物、玩家)。
-## 由 Dungeon 按布局生成: 第一次进入时按种子随机摆放障碍和怪物, 清空后再进来就是空的。
+## 由 Dungeon 按布局生成: 第一次进入时按种子随机摆放障碍和怪物, 清空后再进来就是空的(奇遇房里的事件除外, 照上一次的样子重建)。
 ## 本节点的 position = 房间在屏幕上的左上角; World 的原点就是房间原点。
 ##
 ## 大小: 一个房间占 plan(RoomDef)那么多个单元, 一个单元 = 一屏(DungeonLayout.UNIT)。
@@ -19,7 +19,7 @@ extends Node2D
 ##     从这个房间允许的怪里按权重取、每次一只, 直到放不下或者都到了上限(所以房间越大怪越多, 怪越强只数越少);
 ##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房 = 固定几只精英(elites 里抽, 不看怪物值)
 ##     + 照普通房间取的小怪(没配 elites 的地牢按普通房间刷); Boss 房 = Boss + 用剩下的怪物值取的 boss_minions;
-##     奇遇房不刷怪(里面放什么事件以后再做)。哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物。
+##     奇遇房不刷怪: 里面只放一件事件(见下)。哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物。
 ##     怪物的身份(Monster.rank)在这里定: Boss 房排最前面的是 Boss, 精英房里排在前面的那几只是精英,
 ##     决定头顶的名字 / 血条和 HUD 的大血条。这个房间用了多少怪物值记在 points_used(HUD 上显示)
 ##   - 大房间(两个单元以上的)里怪按单元分堆站(和 DNF 的大房间一样, 怪成堆、堆和堆之间是空的): 一个单元一堆,
@@ -27,6 +27,10 @@ extends Node2D
 ##     远程怪(怪物表的 keep_distance)站在堆的后半边(靠后墙), 而且不刷在门边上
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
+##   - 奇遇房里的事件(和 DNF 的歇脚点 / 宝箱一样, 见 EventDB): 地牢的配置说允许哪些(GameData.DungeonDef.roll_event_room 按权重抽一件),
+##     摆在房间正中: 宝箱是一种可破坏物(EventChest, 打碎了 = 开了), 别的是按 X 用的东西(RoomEvent: 商人 / 治疗 / 赌一把)。
+##     它不是怪, 不计入清房, 门不上锁; 不摆障碍、不刷怪。用没用过记在 event_state 里(和 Dungeon._event_states 是同一个字典),
+##     清空过再进来也照它重建(_place_event)
 
 ## 一个单元(一屏)的像素
 const UNIT := DungeonLayout.UNIT
@@ -87,6 +91,13 @@ var packs: Array[Rect2] = []
 var pack_of: Array[int] = []
 ## 房间中央(世界坐标)
 var center := Vector2.ZERO
+## 奇遇房抽到的事件(事件表 data/events.json 里的 id; "" = 不是奇遇房 / 这个地牢没配事件)。build 的时候定, 再进来还是它(见 _place_event)
+var event_id := ""
+## 事件在房间里的那个东西: 宝箱是 EventChest, 别的是 RoomEvent; 没有事件 / 宝箱开过了是 null
+var event_object: Node2D = null
+## 事件的状态({"left": 还能用几次, "opened": 开过了}): 由 Dungeon 在 build() 之前交过来, 和它记着的是同一个字典(Dungeon._event_states)。
+## 房间里的东西直接改它, 离开房间以后 Dungeon 还留着, 再进来照它重建
+var event_state: Dictionary = {}
 
 ## 进入场景树之后调用。
 ## populate = 是否摆放障碍和怪物(已经清空过的房间传 false, 再进去就是空的)。
@@ -105,16 +116,26 @@ func build(p_layout: DungeonLayout, p_cell: Vector2i, content_seed: int, populat
 	for door in layout.doors_from(cell):
 		arena.add_door(door.dir, door_along(door))
 	arena.doors_locked = populate
+	var rng := RandomNumberGenerator.new()
+	rng.seed = content_seed
 	if populate:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = content_seed
 		_populate(rng)
 		# 没刷怪的房间(起点房 / 奇遇房)门从一开始就是开的
 		arena.doors_locked = had_monsters
+	elif plan != null and plan.kind == RoomDef.Kind.EVENT:
+		# 清空过的房间再进来是空的, 奇遇房不行: 它一进来就是清空过的, 事件得照上一次的样子重建(见 _place_event)
+		_place_event(rng)
 
 ## 这个房间占了几个单元
 func units() -> int:
 	return plan.units() if plan != null else 1
+
+## 这个房间里的事件还在不在、还能不能用(进房间的横幅按它报, 见 HUD._announce): 宝箱没开、别的不限次或者还剩次数
+func event_available() -> bool:
+	if not is_instance_valid(event_object):
+		return false
+	var event := event_object as RoomEvent
+	return event == null or event.usable()
 
 ## 这个房间在世界上占的整块区域(几个单元拼成的矩形)
 func frame() -> Rect2:
@@ -154,10 +175,11 @@ func ground_gold() -> Array[GroundGold]:
 # ---------------------------------------------------------------- 随机摆放
 func _populate(rng: RandomNumberGenerator) -> void:
 	# 起点房是干净的大厅: 不放障碍也不刷怪, 门从一开始就是开的(只有一个房间的地城它同时是 Boss 房, 也是空的);
-	# 奇遇房现在也不刷怪(里面放什么事件以后再做)
+	# 奇遇房里只有一件事件(_place_event), 不摆障碍也不刷怪
 	if cell == layout.start_cell:
 		return
 	if plan != null and plan.kind == RoomDef.Kind.EVENT:
+		_place_event(rng)
 		return
 	# 地面区域(房间局部坐标, World 的原点就是房间原点)
 	var r := Rect2(arena.position, arena.size)
@@ -267,6 +289,42 @@ func _place_breakables(rng: RandomNumberGenerator, ground: Rect2, keep_out: Arra
 		world.add_child(b)
 		breakables.append(b)
 		blocks.append(fp)
+
+## 奇遇房里的事件: 地牢的配置说允许哪些(GameData.DungeonDef.roll_event_room 按权重抽一件), 这里把它摆在房间正中——
+## 奇遇房不摆障碍也不刷怪, 正中一定是空的。宝箱(EventChest)的原点在占地区域的左上角, 别的(RoomEvent)在脚底。
+## 抽到哪一件由这个房间自己的内容种子定(和别的房间各管各的), 所以第一次进来(populate)和清空过再进来抽到的是同一件。
+## 事件的状态在 event_state 里(和 Dungeon._event_states 是同一个字典): 宝箱开过了就不再摆; 治疗 / 赌一把剩的次数、用完的画面都在东西自己身上。
+## 所以两种时候都走这里, 摆出来的是同一样的。没有地牢定义 / 没配事件 / 摆不出来就什么都不摆
+func _place_event(rng: RandomNumberGenerator) -> void:
+	if def == null or def.events.is_empty():
+		return
+	event_id = def.roll_event_room(rng)
+	if event_id == "":
+		return
+	var event := EventDB.event(event_id)
+	if event == null:
+		return   # 配置校验过, 走不到这里; 真走到了就当这个房间没有事件
+	# 开过了的宝箱不再摆(opened 是它碎的那一下写进去的, 见 EventChest._break)
+	if event.kind == EventDef.Kind.CHEST and bool(event_state.get("opened", false)):
+		return
+	event_object = EventDB.spawn(event_id, event_state)
+	if event_object == null:
+		return   # 同上
+	var at := arena.position + arena.size * 0.5   # 房间正中(房间局部坐标)
+	if event_object is Breakable:
+		var chest := event_object as Breakable
+		chest.position = at - chest.size * 0.5
+		# 碎了掉的东西按房间的等级和难度算(和别的可破坏物一样, 见 Breakable._drop_rewards)
+		chest.level = level
+		chest.difficulty = difficulty
+		chest.arena = arena
+	else:
+		var thing := event_object as RoomEvent
+		thing.position = at
+		thing.level = level
+		thing.difficulty = difficulty
+		thing.arena = arena
+	world.add_child(event_object)
 
 ## 这个房间的怪物值(每个单元的地牢 monster_budget x 单元数; 没有地牢定义是 0)
 func points_budget() -> int:

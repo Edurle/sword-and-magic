@@ -14,8 +14,8 @@ extends Obstacle
 ## 哪个地牢摆哪些在 world.json(见 WorldDB), 摆在房间的哪儿由 Room 决定。
 ## 画面是占位的: 影子 + 几种形状(shape), 以后换成图片 / Spine; 规则不依赖它。
 
-## 占位的形状(配置里的 shape 可以填的值, 见 _draw)
-const SHAPES := ["barrel", "pot", "crate", "rock"]
+## 占位的形状(配置里的 shape 可以填的值, 见 _draw)。宝箱(chest)是奇遇房里的事件用的(见 EventDB), 别的房间里也能配
+const SHAPES := ["barrel", "pot", "crate", "rock", "chest"]
 ## 挨了一下闪多久的白(秒)
 const FLASH_TIME := 0.08
 ## 挨打的那一下画面提亮几倍(往白里提)
@@ -141,6 +141,8 @@ func _draw() -> void:
 			_draw_pot(w, base, h)
 		"crate":
 			_draw_crate(w, base, h)
+		"chest":
+			_draw_chest(w, base, h)
 		_:
 			_draw_rock(w, base, h)
 	if left < def.hits:
@@ -178,6 +180,14 @@ func _draw_rock(w: float, base: float, h: float) -> void:
 	draw_polygon(PackedVector2Array([
 		Vector2(w * 0.08, base - h * 0.6), Vector2(w * 0.35, base - h), Vector2(w * 0.75, base - h * 0.9), Vector2(w * 0.5, base - h * 0.6),
 	]), PackedColorArray([def.body.lightened(0.18)]))
+
+## 宝箱: 箱身 + 一条宽一点的盖子 + 正面一把锁
+func _draw_chest(w: float, base: float, h: float) -> void:
+	draw_rect(Rect2(0.0, base - h * 0.62, w, h * 0.62), def.body)
+	draw_rect(Rect2(0.0, base - h * 0.62, w, h * 0.62), def.accent, false, 1.5)
+	draw_rect(Rect2(-2.0, base - h, w + 4.0, h * 0.38), def.body.lightened(0.22))
+	draw_rect(Rect2(-2.0, base - h, w + 4.0, h * 0.38), def.accent, false, 1.5)
+	draw_rect(Rect2(w * 0.5 - 4.0, base - h * 0.7, 8.0, 10.0), def.accent)
 
 ## 裂纹(挨过打、还没碎): 从顶上往下的一道折线
 func _draw_crack(w: float, base: float, h: float) -> void:

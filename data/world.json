@@ -17,6 +17,7 @@
 				{
 					"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4],
 					"desc": "A narrow path under the dark canopy. Young slimes and the odd ogre.",
+					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }], "breakable_count": [0, 3],
 					"monsters": [
 						{ "id": "slime" },
@@ -30,6 +31,7 @@
 				{
 					"id": "thunder_ruins", "name": "Thunder Ruins", "level": 3, "rooms": 9, "at": [80, 4],
 					"desc": "Broken walls in a clearing where the storm never ends.",
+					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }],
 					"monsters": [
 						{ "id": "slime", "weight": 2 },
 						{ "id": "ogre", "from": 0.35, "max": 2 }
@@ -42,6 +44,7 @@
 				{
 					"id": "poison_marsh", "name": "Poison Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "at": [4, 50],
 					"desc": "Stagnant pools and venomous fumes at the heart of the woods.",
+					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"unlock": { "level": 5 },
 					"breakables": [{ "id": "pot" }, { "id": "bone_pile" }], "breakable_count": [1, 2],
 					"monsters": [
@@ -67,6 +70,7 @@
 				{
 					"id": "tower_base", "name": "Tower Base", "level": 10, "rooms": 9, "at": [-100, 26],
 					"desc": "The first halls of the old tower, just above the cloud line.",
+					"events": [{ "id": "rest_stop", "weight": 2 }, { "id": "buried_chest" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "boulder" }, { "id": "crate" }], "breakable_count": [0, 1],
 					"monsters": [
 						{ "id": "slime" },
@@ -81,6 +85,7 @@
 				{
 					"id": "sealed_hall", "name": "Sealed Hall", "level": 13, "rooms": 12, "grid": [9, 7], "at": [0, 56],
 					"desc": "Doors walled up centuries ago. Something still walks behind them.",
+					"events": [{ "id": "buried_chest" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"unlock": { "cleared": ["tower_base"] },
 					"monsters": [
 						{ "id": "slime" },
@@ -95,6 +100,7 @@
 				{
 					"id": "tower_summit", "name": "Tower Summit", "level": 16, "rooms": 16, "grid": [10, 8], "at": [100, 26],
 					"desc": "The top of the tower, where the oldest guardian waits.",
+					"events": [{ "id": "rest_stop" }, { "id": "buried_chest", "weight": 2 }, { "id": "lucky_pot" }],
 					"unlock": { "level": 15, "cleared": ["sealed_hall"] },
 					"monsters": [
 						{ "id": "slime" },
@@ -119,6 +125,7 @@
 				{
 					"id": "sunken_crypt", "name": "Sunken Crypt", "level": 20, "rooms": 12, "grid": [9, 7], "at": [-104, 26],
 					"desc": "Half-drowned vaults beneath the marsh.",
+					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }],
 					"breakables": [{ "id": "crate" }, { "id": "bone_pile", "weight": 3 }], "breakable_count": [0, 3],
 					"monsters": [
 						{ "id": "slime" },
@@ -132,6 +139,7 @@
 				{
 					"id": "witch_lab", "name": "Witch's Laboratory", "level": 23, "rooms": 16, "grid": [10, 8], "at": [0, 56],
 					"desc": "A ruined laboratory, its fires still burning violet.",
+					"events": [{ "id": "rest_stop" }, { "id": "lucky_pot", "weight": 2 }, { "id": "healing_spring" }],
 					"unlock": { "cleared": ["sunken_crypt"] },
 					"breakables": [{ "id": "pot", "weight": 2 }, { "id": "crate" }], "breakable_count": [1, 3],
 					"monsters": [
@@ -146,6 +154,7 @@
 				{
 					"id": "ancient_ruins", "name": "Ancient Ruins", "level": 26, "rooms": 25, "grid": [14, 10], "at": [104, 26],
 					"desc": "The oldest stones of the marsh. Nothing here is friendly.",
+					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"unlock": { "level": 24, "cleared": ["witch_lab"] },
 					"monsters": [
 						{ "id": "slime" },

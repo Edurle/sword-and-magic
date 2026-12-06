@@ -62,6 +62,9 @@ var transitioning := false
 var _leftovers: Dictionary = {}
 ## 每个房间刷怪的时候用了多少怪物值(格子 -> 点数): 房间清空以后再进来是重新建的, HUD 上还看得到它当初刷了多少
 var _points: Dictionary = {}
+## 每个奇遇房里事件的状态(格子 -> 一个字典: {"left": 还能用几次, "opened": 宝箱开过了}): 奇遇房一进来就是清空过的, 再进来别的都不重建,
+## 事件得照上一次的样子——_build_room 把这里的字典交给房间, 房间里的东西直接改它(Room._place_event)。重新 build 的时候清掉(新的一趟)
+var _event_states: Dictionary = {}
 
 ## build() 会 +1, 用来让中途被打断的切换协程作废
 var _run_id := 0
@@ -107,6 +110,7 @@ func build(p_layout: DungeonLayout) -> void:
 	cleared.clear()
 	_leftovers.clear()
 	_points.clear()
+	_event_states.clear()
 	transitioning = false
 	player.input_locked = false
 	cell = layout.start_cell
@@ -221,6 +225,12 @@ func _build_room(c: Vector2i) -> Room:
 	# 怪物按这个地牢的难度来: 等级 = 推荐等级 + 难度加的几级, 生命 / 攻击再乘难度给的倍率(Room._scale_monster)
 	r.level = def.monster_level(difficulty) if def != null else 1
 	r.difficulty = difficulty
+	# 奇遇房的事件状态: 第一次建这个房间的时候给它一个空字典, 一直留到重新 build; 房间里的事件直接改它(见 Room._place_event)
+	var plan := layout.room(c)
+	if plan != null and plan.kind == RoomDef.Kind.EVENT:
+		if not _event_states.has(c):
+			_event_states[c] = {}
+		r.event_state = _event_states[c]
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
 	# 清空过的房间重新建的时候不刷怪: 把它当初用的怪物值还给它(HUD 显示用)

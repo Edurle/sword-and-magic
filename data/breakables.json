@@ -4,6 +4,7 @@
 		{ "id": "pot", "name": "Pot", "drop_table": "pot" },
 		{ "id": "crate", "name": "Crate", "shape": "crate", "hits": 2, "size": [40, 26], "height": 38, "body": "#9a7b4c", "accent": "#5a4326", "drop_table": "crate" },
 		{ "id": "boulder", "name": "Boulder", "shape": "rock", "hits": 3, "size": [56, 34], "height": 44, "body": "#6f7686", "accent": "#4a4f60", "drop_table": "boulder" },
-		{ "id": "bone_pile", "name": "Bone Pile", "shape": "rock", "hits": 1, "size": [36, 18], "height": 14, "blocking": false, "body": "#d8d2c0", "accent": "#8a8474" }
+		{ "id": "bone_pile", "name": "Bone Pile", "shape": "rock", "hits": 1, "size": [36, 18], "height": 14, "blocking": false, "body": "#d8d2c0", "accent": "#8a8474" },
+		{ "id": "old_chest", "name": "Old Chest", "shape": "chest", "hits": 2, "size": [38, 22], "height": 30, "body": "#8a6a3c", "accent": "#3a3f4c", "drop_table": "old_chest" }
 	]
 }

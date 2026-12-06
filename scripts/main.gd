@@ -41,6 +41,10 @@ const MISS_COLOR := Color("c8d0e0")
 const DODGE_COLOR := Color("9fe36a")
 ## 怪物出技能时飘在它头顶的技能名
 const SKILL_COLOR := Color("ffb347")
+## 回了多少 HP 的飘字的颜色(消耗品 / 奇遇房的治疗共用; 回 MP 的是法力条的蓝 UiKit.MP_COLOR)
+const RESTORED_HP := Color("7cf29a")
+## 头顶同时飘好几句(回了血又回了蓝 / 花了钱又掉了东西)时一句一句往上叠, 每句隔这么高(见 _float_lines)
+const LINE_GAP := 26.0
 
 ## 子界面的 _ready 都在这之后才跑, 所以在它们建界面之前把语言定下来
 func _enter_tree() -> void:
@@ -106,6 +110,8 @@ func _ready() -> void:
 	items.sell_target = shop_ui.sell_held
 	game.player.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
+	# 奇遇房里的事件: 人物在旁边按了 X(治疗 / 赌一把), 用成了 / 没成都在头顶报一声
+	game.event_used.connect(_on_event_used)
 	game.player.item_picked.connect(_on_item_picked)
 	game.player.gold_picked.connect(_on_gold_picked)
 	game.player.skill_cast.connect(_on_skill_cast)
@@ -196,15 +202,43 @@ func _on_item_used(_def: ItemDef, result: Dictionary) -> void:
 	var player := game.player
 	var lines: Array = []   # [文字, 颜色]: 同时有好几句(回了血又回了蓝)一句一句往上叠
 	if int(result.get("hp", 0)) > 0:
-		lines.append(["+%d HP" % int(result["hp"]), Color("7cf29a")])
+		lines.append(["+%d HP" % int(result["hp"]), RESTORED_HP])
 	if int(result.get("mp", 0)) > 0:
 		lines.append(["+%d MP" % int(result["mp"]), UiKit.MP_COLOR])
 	if result.get("expand", false):
 		lines.append([I18n.t("Inventory expanded"), UiKit.KEY])
 	if str(result.get("learn", "")) != "":
 		lines.append([I18n.f("Learned %s", [I18n.t(SkillDB.skill(str(result["learn"])).display_name)]), UiKit.KEY])
+	_float_lines(lines)
+
+## 用了一次奇遇房里的东西(治疗 / 赌一把, 见 RoomEvent.use): 回了的 HP / MP、花掉的 / 赢到的金币、挨的一下、什么都没有,
+## 在人物头顶一句一句往上叠(同消耗品); 没用成的(钱不够 / 用完了 / 都是满的)原因红字(同 skill_failed)。
+## 飘字里的话过 I18n, "+N HP" / "+N MP" / "+N G" / "-N HP" 不用
+func _on_event_used(_event: RoomEvent, result: Dictionary) -> void:
+	var player := game.player
+	if result.has("reason"):
+		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110.0), str(result["reason"]), UiKit.BAD, 18)
+		return
+	var lines: Array = []   # [文字, 颜色]: 同时有好几句(花了钱又掉了东西)一句一句往上叠
+	if int(result.get("hp", 0)) > 0:
+		lines.append(["+%d HP" % int(result["hp"]), RESTORED_HP])
+	if int(result.get("mp", 0)) > 0:
+		lines.append(["+%d MP" % int(result["mp"]), UiKit.MP_COLOR])
+	var gold := int(result.get("gold", 0))
+	if gold > 0:
+		lines.append(["+%s G" % I18n.num(gold), ShopDB.gold_color()])
+	elif gold < 0:
+		lines.append(["-%s G" % I18n.num(-gold), ShopDB.gold_color()])
+	if int(result.get("damage", 0)) > 0:
+		lines.append(["-%d HP" % int(result["damage"]), UiKit.BAD])
+	if result.get("nothing", false):
+		lines.append([I18n.t("Nothing happened..."), UiKit.HINT])
+	_float_lines(lines)
+
+## 头顶同时飘几句([文字, 颜色], 消耗品 / 奇遇房的事件共用): 第一句在人物头顶 110 px 处, 后面的每句再高 LINE_GAP
+func _float_lines(lines: Array) -> void:
 	for i in lines.size():
-		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110.0 - 26.0 * float(i)), lines[i][0], lines[i][1], 20)
+		FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110.0 - LINE_GAP * float(i)), lines[i][0], lines[i][1], 20)
 
 ## 捡起了地上的东西: 稀有及以上在头上报物品名(和 DNF 一样, 普通的直接进包);
 ## 物品栏放不下、有剩下的留在地上时也提示一下。
