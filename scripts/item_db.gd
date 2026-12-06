@@ -12,6 +12,10 @@ extends RefCounted
 ##       {"id": "iron_sword", "name": "Iron Sword", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon",
 ##        "icon": "res://assets/icons/iron_sword.png", "stats": {"atk": 22, "attack_speed": 5},
 ##        "desc": "...", "price": 120}
+##     icon 可选(任务 44 起不写也行): 图标。不写的时候要从掉落图上裁: 见下面的 drop / icon_crop
+##     drop 可选: 掉落图——掉在地上 / 扔在地上摆的那张图(按原尺寸、底边对着脚底); 不写 = 地上摆的还是图标。
+##            写了它、没写 icon 的, 图标从它上面来: icon_crop [x, y, 宽, 高] 裁一块, 不写整张, 缩到一格(ItemSlot.SIZE)见方(Art.icon)
+##     sound 可选: 用它的时候放的音效(一段 sound, 写法见 AudioDB); 不写 = audio.json 里 potion 那一段
 ##     type: "equipment"(装备, 要有 slot / level 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
@@ -360,7 +364,29 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 		return
 	if _find_rarity(def.rarity) < 0:
 		_fail("%s: 没有稀有度 '%s'" % [where, def.rarity])
-	if def.icon == "" or not ResourceLoader.exists(def.icon):
+	# 掉落图 / 从它裁出来的图标 / 用它的音效(任务 44)
+	if raw.has("drop"):
+		var drop := str(raw["drop"])
+		if drop != "" and Art.exists(drop):
+			def.drop = drop
+		else:
+			_fail("%s: 掉落图不存在: '%s'" % [where, drop])
+	if raw.has("icon_crop"):
+		var crop = Art._rect(raw["icon_crop"])
+		if def.drop == "" :
+			_fail("%s: icon_crop 只在写了掉落图 drop 的时候有用(从掉落图上裁一块当图标)" % where)
+		elif crop != null and crop.size.x > 0.0 and crop.size.y > 0.0:
+			def.icon_crop = crop
+		else:
+			_fail("%s: icon_crop 要是 [x, y, 宽, 高] 四个数(宽高都 > 0): '%s', 先按整张算" % [where, str(raw["icon_crop"])])
+	if raw.has("sound"):
+		def.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail)
+	if def.icon == "" and def.drop != "":
+		def.icon = Art.icon_key(def.drop, def.icon_crop)   # 没写图标: 从掉落图上裁
+	if def.icon.contains("#"):
+		if Art.icon(def.icon) == null:
+			_fail("%s: 从掉落图上裁不出图标: '%s'" % [where, def.icon])
+	elif def.icon == "" or not ResourceLoader.exists(def.icon):
 		_fail("%s: 图标不存在: '%s'" % [where, def.icon])
 	var type_index := TYPE_IDS.find(str(raw.get("type", "")))
 	if type_index < 0:

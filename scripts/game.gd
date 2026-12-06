@@ -140,6 +140,7 @@ func _ready() -> void:
 	_build_fade()
 	_load_progress()
 	_bind_quests()
+	place_changed.connect(_update_music)
 	# 开局在城镇: 画面从全黑渐显。不等待: 渐显完成之前 transitioning 一直是 true
 	var def := TownDB.start_town()
 	_swap(_make_map(def, def.layout.start_cell), _town_spawn)
@@ -409,7 +410,7 @@ func quit_game() -> void:
 	save_game()
 	quitting.emit()
 	if leaves:
-		get_tree().quit()
+		Sound.quit(get_tree())   # 先把声音停了再退(见 Sound.quit)
 
 # ---------------------------------------------------------------- 难度
 ## 这个地牢已经连续通关到第几档(0 = 没通关过)
@@ -556,6 +557,8 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 	if place is Dungeon:
 		var d := place as Dungeon
 		d.dungeon_cleared.connect(_on_dungeon_cleared)
+		# 地牢的背景音乐能按房间挑: 换房间再看一遍
+		d.room_entered.connect(_on_room_entered)
 		# 它进场景树时已经 build 过一次(那时还没接上 rebuilt): 这一趟的记录现在补上; 之后原地重新 build 由 rebuilt 换新的
 		d.rebuilt.connect(_start_run.bind(d))
 		_start_run(d)
@@ -565,9 +568,37 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 	else:
 		_end_run()
 		var m := place as PlaceMap
+		# 城镇的每条街能有自己的背景音乐: 换街区再看一遍
+		m.place_changed.connect(_on_town_place_changed)
 		if spawn_at.is_valid():
 			_place_player(m.current, spawn_at.call(m))
 	place_changed.emit(place)
+
+# ---------------------------------------------------------------- 背景音乐(任务 44)
+## 现在该放哪首背景音乐(见 Sound.play_music: 还是同一首就不从头放)。城镇 = 这条街自己的 bgm, 没写用城镇的, 再没有用 audio.json 里 town 那一段;
+## 地牢 = 这个房间按类型 / 大小挑出来的那首(Room.bgm), 没写用 audio.json 的 dungeon。换地点的时候调(place_changed), 城镇里换街区 / 地牢里换房间再调
+func _update_music(_place: Node = null) -> void:
+	if place is Dungeon:
+		Sound.play_music(dungeon_music(place as Dungeon))
+	elif place is PlaceMap:
+		var m := place as PlaceMap
+		var music: Dictionary = m.current.def.bgm if m.current != null else {}
+		if music.is_empty():
+			music = m.def.bgm
+		if music.is_empty():
+			music = AudioDB.bgm("town")
+		Sound.play_music(music)
+
+## 一个地牢现在该放的那一段背景音乐(见 _update_music); 测试 / 截图也用它核对
+static func dungeon_music(d: Dungeon) -> Dictionary:
+	var music: Dictionary = d.room.bgm() if d.room != null else {}
+	return music if not music.is_empty() else AudioDB.bgm("dungeon")
+
+func _on_room_entered(_cell: Vector2i, _room: Room) -> void:
+	_update_music()
+
+func _on_town_place_changed(_cell: Vector2i, _place: Place) -> void:
+	_update_music()
 
 ## 把玩家挪进场地(参与 Y 排序), 更新它所在的场地, 镜头对准场地中央
 func _place_player(target: Place, pos: Vector2) -> void:

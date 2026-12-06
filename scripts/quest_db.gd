@@ -504,11 +504,13 @@ static func _pull(u: GameData.UnlockDef, where: String) -> void:
 
 # ---------------------------------------------------------------- 规则里的数
 ## now(Unix 秒)在哪个重置日里: 每天本地时间 daily_reset_hour 点换一天。每日任务记下自己是哪个重置日完成的, 比今天的早就又能接了。
-## 用的是这台机器的时区(和传进来的 now 无关, 测试里可以喂一个固定的时间)
+## 按这台机器的时区算: 先把 Unix 秒换成本地钟面(引擎的 get_datetime_dict_from_system 给的是本地时间, get_unix_time_from_datetime_dict 却把它当成 UTC,
+## 同一时刻两个数一减就是"钟面当成 UTC 的数", 不是 Unix 秒——符号反了的话东八区要到晚上 10 点才换日)。测试里可以喂一个固定的 Unix 秒
 static func reset_day(now: float) -> int:
-	var system := Time.get_unix_time_from_system()
-	var offset := system - float(Time.get_unix_time_from_datetime_dict(Time.get_datetime_dict_from_system()))
-	return int(floor((now + offset + float(86400 - daily_reset_hour * 3600)) / 86400.0))
+	# 本地钟面比 UTC 快多少秒(东八区 28800)。两次取时间差着不到一秒, 时区都是整分: 归到整分
+	var ahead := float(Time.get_unix_time_from_datetime_dict(Time.get_datetime_dict_from_system())) - Time.get_unix_time_from_system()
+	ahead = roundf(ahead / 60.0) * 60.0
+	return int(floor((now + ahead + float(86400 - daily_reset_hour * 3600)) / 86400.0))
 
 # ---------------------------------------------------------------- 查询
 ## 只查已经读进来的数据, 不去读文件

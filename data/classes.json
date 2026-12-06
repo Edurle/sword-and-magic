@@ -3,6 +3,7 @@
 	"name": { "max": 12, "default": "PLAYER" },
 	"classes": [
 		{ "id": "swordsman", "name": "Swordsman", "desc": "A fresh blade from the training yard. The way it goes from here is still open.",
+		  "portrait": "res://assets/ui/portrait_swordsman.png",
 		  "special": { "name": "Battle Aura", "max": 100, "color": "#7cf2d8", "gain": { "hit": 4, "kill": 12, "cast": 6 }, "decay": { "after": 8, "per_second": 5 } } },
 		{ "id": "blade_saint", "name": "Blade Saint", "from": "swordsman", "level": 5, "desc": "One edge honoured and refined. It grows stronger with every level.",
 		  "stats": { "str": 2, "vit": 1 } },
@@ -12,6 +13,7 @@
 		  "special": { "name": "Blood Rage", "max": 100, "color": "#ff6b5e", "gain": { "hit": 6, "kill": 20, "hurt": 10, "per_second": 2 }, "decay": { "after": 6, "per_second": 8 } } },
 		{ "id": "blood_lord", "name": "Blood Lord", "from": "berserker", "level": 10, "awaken": true, "desc": "The awakened name of the berserker." },
 		{ "id": "archer", "name": "Archer", "desc": "A bow and a clear head. The gauge fills by waiting for the right moment.",
+		  "portrait": "res://assets/ui/portrait_archer.png",
 		  "stats": { "int": 2 },
 		  "special": { "name": "Steady Aim", "max": 60, "color": "#cfe36a", "gain": { "cast": 5, "per_second": 1 }, "decay": { "after": 10, "per_second": 3 } } },
 		{ "id": "hawk_eye", "name": "Hawk Eye", "from": "archer", "level": 5, "desc": "The eye that never loses the target.", "stats": { "int": 3 } }

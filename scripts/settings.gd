@@ -1,11 +1,13 @@
 class_name Settings
 extends RefCounted
-## 玩家的设置(和 DNF 的游戏设置一样): 几个开关和按键绑定。只放数据和规则, 不依赖场景节点。
+## 玩家的设置(和 DNF 的游戏设置一样): 几个开关、三条音量和按键绑定。只放数据和规则, 不依赖场景节点。
 ## 按安装记在设置文件 save_path 里(和语言选择 [locale]、窗口位置 [windows] 是同一个文件), 懒加载: 第一次用到的时候读文件、把按键套上去。
 ##
-## 设置文件的两段:
+## 设置文件的三段:
 ##   [options]  开关, 一项一个键: commands(技能指令输入, 关了指令对不上号、那几个键退回原本的功能) / confirm_sell(卖稀有及以上的东西先确认);
 ##              不写 = 默认(OPTIONS, 都是开)
+##   [volume]   音量(任务 44), 一条总线一个键: bgm(背景音乐)/ sfx(音效)/ voice(配音), 0 ~ 100; 不写 = 100。
+##              套到总线上是 Sound 的事(Settings.set_volume 之后调 Sound.apply_volumes)
 ##   [keys]     按键, 能改键的动作一项一个: 动作 = [第 1 格的键, 第 2 格的键](物理键码, 0 = 那一格空着); 不写的动作 = 默认
 ##
 ## 规则:
@@ -26,6 +28,11 @@ extends RefCounted
 static var save_path := "user://settings.cfg"
 const SECTION_OPTIONS := "options"
 const SECTION_KEYS := "keys"
+const SECTION_VOLUME := "volume"
+## 三条总线的名字: 背景音乐 / 音效 / 配音(音量的键; 音频配置里的 bus、Sound 建的总线都是这些名字)
+const BUSES := ["bgm", "sfx", "voice"]
+## 音量不写时的值(0 ~ 100)
+const DEFAULT_VOLUME := 100.0
 ## 每个动作有几格键位(和 DNF 的两套键一样: 移动默认是 WASD + 方向键, 其余的只用第一格)
 const SLOTS := 2
 ## 能改键的动作(= project.godot 的 [input] 里自己的动作, 测试会比对)和它们在设置窗口里的名字(英文原文, 翻译键)。
@@ -50,6 +57,8 @@ static var _defaults: Dictionary = {}
 static var _keys: Dictionary = {}
 ## 现在的开关(名字 -> true / false)
 static var _values: Dictionary = {}
+## 现在的音量(总线的名字 -> 0 ~ 100)
+static var _volumes: Dictionary = {}
 
 ## 第一次用到的时候: 记下默认的按键, 读设置文件, 把按键套到 InputMap 上。读过了就什么都不做
 static func ensure_loaded() -> void:
@@ -64,9 +73,13 @@ static func ensure_loaded() -> void:
 	_values.clear()
 	for name in OPTIONS:
 		_values[name] = OPTIONS[name]
+	_volumes.clear()
+	for bus in BUSES:
+		_volumes[bus] = DEFAULT_VOLUME
 	var cfg := ConfigFile.new()
 	if cfg.load(save_path) == OK:
 		_read_options(cfg)
+		_read_volumes(cfg)
 		_read_keys(cfg)
 	_apply()
 
@@ -197,7 +210,7 @@ static func reset_keys() -> void:
 	_store_keys()
 	_changed()
 
-## 开关全部回到默认并写盘
+## 开关和音量全部回到默认并写盘
 static func reset_options() -> void:
 	ensure_loaded()
 	var changed := false
@@ -206,8 +219,31 @@ static func reset_options() -> void:
 			_values[name] = OPTIONS[name]
 			_store(SECTION_OPTIONS, name, OPTIONS[name])
 			changed = true
+	for bus in BUSES:
+		if _volumes.get(bus) != DEFAULT_VOLUME:
+			_volumes[bus] = DEFAULT_VOLUME
+			_store(SECTION_VOLUME, bus, DEFAULT_VOLUME)
+			changed = true
 	if changed:
 		_changed()
+
+# ---------------------------------------------------------------- 音量
+## 一条总线(BUSES 里的)的音量, 0 ~ 100
+static func volume(bus: String) -> float:
+	ensure_loaded()
+	return float(_volumes.get(bus, DEFAULT_VOLUME)) if BUSES.has(bus) else DEFAULT_VOLUME
+
+## 把一条总线的音量设成 percent(0 ~ 100, 夹进来)并写盘。套到总线上由 Sound.apply_volumes 做(界面改了之后调它)
+static func set_volume(bus: String, percent: float) -> void:
+	ensure_loaded()
+	if not BUSES.has(bus):
+		return
+	percent = clampf(percent, 0.0, 100.0)
+	if _volumes.get(bus) == percent:
+		return
+	_volumes[bus] = percent
+	_store(SECTION_VOLUME, bus, percent)
+	_changed()
 
 ## 几格里绑着键
 static func _count(k: PackedInt32Array) -> int:
@@ -247,6 +283,15 @@ static func _read_options(cfg: ConfigFile) -> void:
 		var v: Variant = cfg.get_value(SECTION_OPTIONS, name, "")   # 默认值不能是 null: 引擎把它当成"没给默认值", 少一项就报一条 ERROR
 		if v is bool:
 			_values[name] = v
+
+## 读音量: 不是 0 ~ 100 里的数的不收
+static func _read_volumes(cfg: ConfigFile) -> void:
+	if not cfg.has_section(SECTION_VOLUME):
+		return
+	for bus in BUSES:
+		var v: Variant = cfg.get_value(SECTION_VOLUME, bus, "")   # 默认值不能是 null(同 _read_options)
+		if not (v is bool) and (v is int or v is float) and is_finite(float(v)) and float(v) >= 0.0 and float(v) <= 100.0:
+			_volumes[bus] = float(v)
 
 ## 读按键: 一项要是"两个合法的键码、两格不是同一个键"(两格都空着也算同一个), 不然这个动作用默认
 static func _read_keys(cfg: ConfigFile) -> void:

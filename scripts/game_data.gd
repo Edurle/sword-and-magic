@@ -112,6 +112,8 @@ class DungeonDef:
 	const UNAFFORDABLE := 1 << 30
 	## 地牢不写 breakable_count 时, 每个单元摆几个可破坏物 [最少, 最多]
 	const DEFAULT_BREAKABLE_COUNT := Vector2i(0, 2)
+	## 地牢写了 traps、没写 trap_count 时, 每个单元摆几个陷阱 [最少, 最多]
+	const DEFAULT_TRAP_COUNT := Vector2i(0, 1)
 
 	var id := ""
 	var display_name := ""
@@ -147,6 +149,17 @@ class DungeonDef:
 	var breakable_count := DEFAULT_BREAKABLE_COUNT
 	## 奇遇房里允许出的事件(见 SpawnDef 的 id / weight; 表在 data/events.json, 见 EventDB); 空 = 这个地牢的奇遇房里什么都没有
 	var events: Array[SpawnDef] = []
+	## 背景图(配置里的 bg, 按房间的类型 / 大小挑, Art.parse_room_choice 整理过的; 见 Room.build / Arena._draw); 空 = 程序画的
+	var bg: Dictionary = {}
+	## 背景音乐(配置里的 bgm, 同样能按房间挑, AudioDB.parse_music 整理过的; 见 Room.bgm); 空 = audio.json 里 dungeon 那一段
+	var bgm: Dictionary = {}
+	## 普通房间里的障碍用障碍物表的哪几种(见 SpawnDef 的 id / weight; 表在 data/obstacles.json, 见 ObstacleDB);
+	## 空 = 随机尺寸的方块(Room._populate)
+	var obstacles: Array[SpawnDef] = []
+	## 普通房间允许的陷阱(见 SpawnDef 的 id / weight; 表在 data/traps.json, 见 TrapDB); 空 = 这个地牢没有陷阱
+	var traps: Array[SpawnDef] = []
+	## 每个单元摆几个陷阱: x = 最少, y = 最多(配置里的 trap_count, 不写 DEFAULT_TRAP_COUNT)
+	var trap_count := DEFAULT_TRAP_COUNT
 
 	func _init(p_id: String, p_name: String, p_level: int, p_rooms: int, p_grid := Vector2i(8, 6)) -> void:
 		id = p_id
@@ -248,6 +261,30 @@ class DungeonDef:
 					result.append(pick.id)
 		return result
 
+	## 普通房间里的障碍用障碍物表的哪几种: 每一块从 obstacles 里按权重抽一个(data/obstacles.json 里的 id)。
+	## 没配的地牢返回空的(房间自己摆随机尺寸的方块, 见 Room._populate)。返回种类 id 的列表, 顺序 = 抽出来的顺序
+	func roll_obstacles(count: int, rng: RandomNumberGenerator) -> Array[String]:
+		var result: Array[String] = []
+		for i in maxi(count, 0):
+			var pick := _draw(obstacles, rng)
+			if pick == null:
+				break
+			result.append(pick.id)
+		return result
+
+	## 一个房间(units 个单元)摆哪些陷阱: 每个单元掷一次 trap_count(最少 ~ 最多)个, 每个从 traps 里按权重抽(同 roll_breakables)。
+	## 没配陷阱的地牢是空的。返回种类 id 的列表, 顺序 = 抽出来的顺序; 摆在哪儿由 Room 决定
+	func roll_traps(units: int, rng: RandomNumberGenerator) -> Array[String]:
+		var result: Array[String] = []
+		if traps.is_empty():
+			return result
+		for i in maxi(units, 0):
+			for j in rng.randi_range(trap_count.x, trap_count.y):
+				var pick := _draw(traps, rng)
+				if pick != null:
+					result.append(pick.id)
+		return result
+
 	## 怪物表里 id 这种怪的怪物值
 	static func monster_cost(id: String) -> int:
 		var def := MonsterDB.monster(id)
@@ -312,6 +349,10 @@ class PlaceDef:
 	var exits: Array[ExitDef] = []
 	## 开局 / 没有指定落点时, 玩家站在哪里
 	var spawn := DEFAULT_SPAWN
+	## 背景图(配置里的 bg, Art.parse_backdrop 整理过的): 这块场地的后墙 / 天空、地面、前立面换成它; 空 = 程序画的(任务 44)
+	var bg: Dictionary = {}
+	## 这块街区的背景音乐(配置里的 bgm, AudioDB.parse_music 整理过的); 空 = 用城镇的(MapDef.bgm)
+	var bgm: Dictionary = {}
 
 	func _init(p_id: String, p_name: String, p_cell := Vector2i.ZERO, p_depth := 256.0) -> void:
 		id = p_id
@@ -344,6 +385,10 @@ class MapDef:
 	## 这张地图的配色, 键见 Place.PALETTE_KEYS
 	var palette: Dictionary = {}
 	var places: Array[PlaceDef] = []
+	## 城镇的背景音乐(配置里城镇的 bgm); 街区自己写了的用它自己的(PlaceDef.bgm); 都没有用 audio.json 里 town 那一首
+	var bgm: Dictionary = {}
+	## 城镇里通向区域的门的画面(配置里城镇的 portal, Art.parse 整理过的); 空 = 程序画的拱门
+	var portal: Dictionary = {}
 	## 场地的格子和它们之间的相邻关系; start_cell = 开局所在的场地
 	var layout: DungeonLayout = null
 	var start_cell := Vector2i.ZERO
@@ -396,6 +441,8 @@ class AreaDef:
 	## 解锁条件(配置里的 unlock): null = 没有条件, 一开始就开着; 锁着的区域里每个地牢都进不去(见 UnlockDef)
 	var unlock: UnlockDef = null
 	var dungeons: Array[DungeonDef] = []
+	## 城镇里通向这个区域的门配上什么画面(Art.parse 整理过的 visual; 见 TownDB 的 portal / Place.build): 盖过城镇给所有门配的那一个
+	var portal: Dictionary = {}
 	## 推荐等级范围: x = 最低, y = 最高(按地牢的等级算出来, 读配置的时候设上)
 	var levels := Vector2i(1, 1)
 

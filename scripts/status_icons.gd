@@ -14,7 +14,7 @@ static func draw(canvas: CanvasItem, r: Rect2, s: Dictionary) -> void:
 		canvas.draw_rect(Rect2(r.position.x + 2.0, r.end.y - 2.0 - inner * k, r.size.x - 4.0, inner * k), Color(color, 0.8))
 	var width := 2.0 if bool(s["control"]) else 1.0
 	canvas.draw_rect(r.grow(-width * 0.5), color, false, width)
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var size := maxi(8, int(r.size.y - 6.0))
 	var letter := I18n.t(str(s["name"])).left(1)
 	var w := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

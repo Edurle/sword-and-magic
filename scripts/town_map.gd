@@ -177,7 +177,7 @@ func _draw() -> void:
 	# 连线先画, 被方块盖住, 只在方块之间的缝里露出来
 	for link in links():
 		draw_line(cell_rect(link["from"]).get_center(), cell_rect(link["to"]).get_center(), LINK, LINK_OPEN if link["open"] else LINK_DOOR)
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var current := current_place()
 	for p in map.places:
 		var r := cell_rect(p.cell)

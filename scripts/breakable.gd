@@ -12,7 +12,8 @@ extends Obstacle
 ##     不掷命中、不算"打中"(规则在 BattleSpace)
 ## 一种可破坏物是什么样在表里(data/breakables.json, 见 BreakableDB): 生成用 BreakableDB.spawn(id)。
 ## 哪个地牢摆哪些在 world.json(见 WorldDB), 摆在房间的哪儿由 Room 决定。
-## 画面是占位的: 影子 + 几种形状(shape), 以后换成图片 / Spine; 规则不依赖它。
+## 画面: 表里配了 visual(def.visual, 任务 44)的就是它——待机 / 挨过打两个状态(ArtNode 换), 碎的时候的特效由界面放(main.gd);
+## 没配 = 程序画的影子 + 几种形状(shape)。规则不依赖画面
 
 ## 占位的形状(配置里的 shape 可以填的值, 见 _draw)。宝箱(chest)是奇遇房里的事件用的(见 EventDB), 别的房间里也能配
 const SHAPES := ["barrel", "pot", "crate", "rock", "chest"]
@@ -34,12 +35,15 @@ var difficulty: GameData.DifficultyDef = null
 var arena: Arena = null
 
 var _flash := 0.0
+## 画面节点(待机 / 挨过打两个状态); 没配画面 / 没进场景树时是 null
+var _art: ArtNode = null
 
 ## 套上表里的一种(spawn 用): 占地、打几下碎。要在进场景树之前调用
 func apply_def(p_def: BreakableDef) -> void:
 	def = p_def
 	size = p_def.size
 	left = p_def.hits
+	visual = p_def.visual_state(false)   # Obstacle 靠它知道有没有画面(空 = 程序画)
 
 # ---------------------------------------------------------------- 登记为地形 / 可破坏物
 ## 进了场景树就登记(离开时注销, 登记表里不留已经释放的节点, 见 BattleSpace)。
@@ -53,7 +57,24 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	if _battle == null:
 		_battle = get_tree().get_first_node_in_group("battle_space") as BattleSpace
-		_register()
+	_register()
+	_add_visual()
+
+## 可破坏物的画面挂在占地区域的中心上(程序画的身体就立在那儿); Obstacle 的是占地区域底边的中点
+func _visual_anchor() -> Vector2:
+	return size * 0.5
+
+## 画面节点: 待机 / 挨过打两个状态(表里写了 hit 才有第二个)
+func _make_art() -> ArtNode:
+	if def == null:
+		return null
+	var states: Dictionary = {}
+	for s in ["idle", "hit"]:
+		if def.visual.has(s):
+			states[s] = def.visual[s]
+	_art = ArtNode.new()
+	_art.setup(states)
+	return _art
 
 func _register() -> void:
 	if _battle == null:
@@ -89,6 +110,9 @@ func take_hit(attacker: Entity) -> void:
 	left -= 1
 	_flash = FLASH_TIME
 	queue_redraw()
+	# 挨过打还没碎: 配了"挨过打"的画面的换成它(裂纹只画在程序画的上)
+	if _art != null and not is_broken() and _art.has_state("hit"):
+		_art.show_state("hit")
 	if is_broken():
 		_break(attacker)
 
@@ -126,9 +150,10 @@ func _process(delta: float) -> void:
 		modulate = Color(FLASH_BRIGHTNESS, FLASH_BRIGHTNESS, FLASH_BRIGHTNESS) if _flash > 0.0 else Color.WHITE
 
 # ---------------------------------------------------------------- 绘制(占位)
-## 影子 + 一种形状; 挨过打、还没碎的身上有一道裂纹。身体立在占地区域的中心线上, 往上长 def.height
+## 影子 + 一种形状; 挨过打、还没碎的身上有一道裂纹。身体立在占地区域的中心线上, 往上长 def.height。
+## 配了画面的什么都不画(ArtNode 画的)
 func _draw() -> void:
-	if def == null:
+	if def == null or not visual.is_empty():
 		return
 	var w := size.x
 	var h := def.height

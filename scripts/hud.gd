@@ -611,7 +611,7 @@ func _build_town_panel() -> void:
 	_label(box, "town_place", "", KEY)
 	_town_info = VBoxContainer.new()
 	_town_info.add_theme_constant_override("separation", 3)
-	_town_info.custom_minimum_size = Vector2(0.0, TOWN_INFO_ROWS * (ThemeDB.fallback_font.get_height(TOWN_INFO_SIZE) + 3.0))
+	_town_info.custom_minimum_size = Vector2(0.0, TOWN_INFO_ROWS * (UiKit.font().get_height(TOWN_INFO_SIZE) + 3.0))
 	box.add_child(_town_info)
 
 ## 焦点街区换了(人物换了个街区 / 鼠标停到别的方块上): 马上重写一遍
@@ -686,8 +686,8 @@ func _build_vitals() -> void:
 	box.add_theme_constant_override("separation", VitalsBar.GAP)
 	_vitals.add_child(box)
 	_vitals_box = box
-	_hp_bar = _vital_bar(box, "HP", UiKit.HP_COLOR)
-	_mp_bar = _vital_bar(box, "MP", UiKit.MP_COLOR)
+	_hp_bar = _vital_bar(box, "HP", UiKit.HP_COLOR, "hp")
+	_mp_bar = _vital_bar(box, "MP", UiKit.MP_COLOR, "mp")
 
 ## 第三条(特殊能力条)按人物现在的职业来: 职业链上哪一档都没写 special 的没有这一条。接上人物的时候做一次,
 ## 转职 / 觉醒了(人物的 class_changed)重做一条——名字 / 颜色 / 上限跟着新职业走
@@ -704,10 +704,11 @@ func _sync_special_bar() -> void:
 	_special_bar.glow_when_full = true
 	_special_bar.set_stats(floori(player.special), int(player.max_special))
 
-func _vital_bar(parent: Control, caption: String, color: Color) -> VitalsBar:
+func _vital_bar(parent: Control, caption: String, color: Color, key := "") -> VitalsBar:
 	var bar := VitalsBar.new()
 	bar.caption = caption
 	bar.color = color
+	bar.skin_key = key
 	parent.add_child(bar)
 	return bar
 
@@ -846,7 +847,7 @@ func _panel(anchor_right: bool, width: float, parent: Node = null) -> VBoxContai
 	panel.add_child(box)
 	return box
 
-func _panel_style() -> StyleBoxFlat:
+func _panel_style() -> StyleBox:
 	return UiKit.panel_style()
 
 func _title(parent: VBoxContainer, text: String) -> Label:
@@ -888,6 +889,8 @@ class VitalsBar extends Control:
 			if value != color:
 				color = value
 				queue_redraw()
+	## 这一条是哪条(界面的皮肤 bars 里的键: hp / mp; 特殊能力条是 "")——配了填充图的用图, 见 UiKit.draw_fill
+	var skin_key := ""
 	## 攒满的时候描一圈亮边(特殊能力条: 攒够了才放得出要消耗它的技能)
 	var glow_when_full := false
 	var value := 0:
@@ -920,11 +923,10 @@ class VitalsBar extends Control:
 		var k := ratio()
 		if k > 0.0:
 			var fill := Rect2(1.0, 1.0, maxf((r.size.x - 2.0) * k, 2.0), r.size.y - 2.0)
-			draw_rect(fill, color)
-			draw_rect(Rect2(fill.position, Vector2(fill.size.x, 1.0)), color.lightened(0.4))
+			UiKit.draw_fill(self, skin_key, fill, color)
 		if glow_when_full and max_value > 0 and value >= max_value:
 			draw_rect(r.grow(-0.5), color.lightened(0.3), false, 1.0)
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		# 基线: 11 号字的大写高约 8 像素, 让它在 14 像素高的条里上下居中
 		var baseline := Vector2(PAD, (r.size.y + 8.0) * 0.5)
 		_text(font, baseline, I18n.t(caption) if translated else caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiKit.TEXT)
@@ -953,7 +955,7 @@ class BigBar extends Control:
 	## 字和条离面板的边多远
 	const PAD := 12.0
 
-	static var _style: StyleBoxFlat = null
+	static var _style: StyleBox = null
 
 	## 跟着哪只怪; null / 已经释放了 = 收起来
 	var monster: Monster = null
@@ -1011,7 +1013,7 @@ class BigBar extends Control:
 		draw_style_box(_style, Rect2(Vector2.ZERO, size))
 		if not is_instance_valid(monster):
 			return
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		# 基线: 14 号字的大写高约 10 像素, 让它在 20 像素高的那一行里上下居中
 		var baseline := Vector2(PAD, UiKit.PANEL_TOP + 15.0)
 		var rank := label()

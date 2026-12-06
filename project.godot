@@ -173,6 +173,10 @@ switch_language={
 ]
 }
 
+[autoload]
+
+Sound="*res://scripts/sound.gd"
+
 [internationalization]
 
 locale/translations=PackedStringArray("res://data/i18n/ui.zh_CN.translation", "res://data/i18n/items.zh_CN.translation", "res://data/i18n/skills.zh_CN.translation", "res://data/i18n/world.zh_CN.translation", "res://data/i18n/monsters.zh_CN.translation", "res://data/i18n/quests.zh_CN.translation", "res://data/i18n/classes.zh_CN.translation", "res://data/i18n/traits.zh_CN.translation", "res://data/i18n/events.zh_CN.translation")

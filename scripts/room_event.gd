@@ -163,7 +163,7 @@ func _draw() -> void:
 		EventDef.Kind.MERCHANT: _draw_stall()
 		EventDef.Kind.HEAL: _draw_spring()
 		EventDef.Kind.GAMBLE: _draw_pot()
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var text := I18n.t(def.display_name)
 	draw_string_outline(font, Vector2(-70.0, -80.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
 	draw_string(font, Vector2(-70.0, -80.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))

@@ -90,7 +90,7 @@ func _draw() -> void:
 	var m := get_parent() as Monster
 	if m == null or m.def == null:
 		return
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var size: int = TEXT_SIZE[m.rank]
 	var text := text()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

@@ -9,6 +9,9 @@ extends Node2D
 ## 特性窗口(个性技能 / 特性技能)在 TraitUI 节点里(点数在人物的 TraitBook 里; 任务手册标题旁的 Traits 开它);
 ## 系统菜单和设置窗口在 SystemUI 节点里(开 / 关由 Game 说了算: Esc 没有别的窗口要的时候, 见 Game.open_system_menu);
 ## 地牢里的可破坏物(Breakable)碎了, 这里在它站的地方放一滩碎片(DebrisFx)。
+## 特效(任务 44): 配了资源的特效(ArtFx: 图 / 序列帧 / Spine / 粒子场景)在这里放——自己配了的用自己配的(技能的 fx.cast / fx.hit、判定段的 fx、
+## 可破坏物 visual 的 break), 没配才轮到特效表 data/fx.json 里同名的(FxDB: hit / crit / miss / cast / swing / level_up / break / trap_fire / die),
+## 都没有就还是程序画的占位(SlashFx / RingFx / DebrisFx)。
 ## 数据在玩家的 Inventory / SkillBook 里(等级和经验在玩家自己身上)。
 ## WorldMapUI 排在最后: 它开着的时候按键事件先到它那里, 被它截住, 别的窗口和人物都收不到。
 ## SystemUI 排在 WorldMapUI 后面(整个场景的最后): 开着的时候它在输入链的最前面, 别的窗口和 Game 都收不到按键。
@@ -54,6 +57,8 @@ func _enter_tree() -> void:
 	I18n.ensure_loaded()
 	# 玩家改过的按键套到输入映射上(各界面建的时候读的键帽就是改过之后的)
 	Settings.ensure_loaded()
+	# 界面的皮肤(字体 / 按钮 / 面板 / 鼠标指针, data/ui_skin.json): 主题给之后加进来的每个最外层的控件
+	UiKit.install_skin(get_tree())
 
 func _ready() -> void:
 	randomize()
@@ -65,6 +70,12 @@ func _ready() -> void:
 	battle.ailment_ticked.connect(_on_ailment_ticked)
 	battle.monster_skill.connect(_on_monster_skill)
 	battle.breakable_broken.connect(_on_breakable_broken)
+	battle.fx_released.connect(_on_fx_released)
+	battle.entity_died.connect(_on_entity_died)
+	battle.trap_triggered.connect(_on_trap_triggered)
+	battle.breakable_hit.connect(_on_breakable_hit)
+	battle.trap_hit.connect(_on_trap_hit)
+	game.place_changed.connect(_on_place_changed)
 	overlay.battle = battle
 	overlay.game = game
 	hud.battle = battle
@@ -108,7 +119,7 @@ func _ready() -> void:
 	skills_ui.place_buffs_above(items.quick_bar())
 	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels() + quest_ui.panels() + traits_ui.panels()
 	items.sell_target = shop_ui.sell_held
-	game.player.attack_active.connect(_on_attack_active)
+	battle.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
 	# 奇遇房里的事件: 人物在旁边按了 X(治疗 / 赌一把), 用成了 / 没成都在头顶报一声
 	game.event_used.connect(_on_event_used)
@@ -132,14 +143,83 @@ func _unhandled_input(event: InputEvent) -> void:
 		# 换成下一种语言: 各界面的文字自己跟着换(I18n 换了语言之后会在场景树里调它们的 retranslate), 屏幕中央报一下现在是什么语言
 		hud.show_banner(I18n.f("Language: %s", [I18n.locale_name(I18n.next_locale())]), UiKit.KEY, 1.5)
 
+## 一个实体(人物 / 怪 / 召唤物)的近身判定放出去了(BattleSpace.attack_active 汇总的)。声音: 这一段自己写了 sound 的用它
+## (普攻的段 / 怪物一招的 sound), 不然人物的用 audio.json 的 swing, 怪的没有自己的就不出声。
+## 特效只给人物的: 这一段自己配了特效的放出去的时候已经放过(_on_fx_released), 技能配了 fx.cast 的放技能的时候放过;
+## 其余的先看特效表的 swing, 没有才画程序画的挥砍(颜色和大小取这一段的)
 func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
+	if not is_instance_valid(entity):
+		return
+	# 声音(人物 / 怪 / 召唤物的都放): 这一段自己写了 sound 的用它, 不然人物的用 audio.json 的 swing, 怪的没有自己的就不出声
+	if not Sound.play_sound(hitbox.def.sound, entity.global_position) and entity is Player:
+		Sound.play("swing", entity.global_position)
+	if not (entity is Player):
+		return
+	if not hitbox.def.fx.is_empty() or not _cast_fx_of(hitbox.def).is_empty():
+		return
+	var pos: Vector2 = entity.global_position + Vector2(0, -entity.height)
+	if FxDB.spawn(fx_layer, pos, "swing", entity.facing) != null:
+		return
+	var fx := SlashFx.new()
+	fx.facing = entity.facing
+	fx.position = pos
+	fx.color = hitbox.def.fx_color
+	fx.scale_up = hitbox.def.fx_size
+	fx_layer.add_child(fx)
+
+## 这一段是哪个技能的、那个技能配没配放技能时的特效(fx.cast); 不是技能的(普攻 / 怪物的招)/ 没配的是 {}
+func _cast_fx_of(def: AttackDef) -> Dictionary:
+	if def.skill == "":
+		return {}
+	var skill := SkillDB.skill(def.skill)
+	return skill.fx_cast if skill != null else {}
+
+## 哪个实体放出了一段判定(人物 / 怪物 / 召唤物的都算, 见 BattleSpace.fx_released): 这一段自己配了特效(AttackDef.fx)的,
+## 在出招的人身上放一次、跟着它的朝向翻。只播一遍的(序列帧 / Spine)播完自己没; 图活 time 秒(不写 0.4)
+func _on_fx_released(entity: Entity, def: AttackDef) -> void:
+	if def.fx.is_empty() or not is_instance_valid(entity):
+		return
+	ArtFx.spawn(fx_layer, entity.global_position, def.fx, entity.facing)
+
+## 陷阱弹出来了: 特效表的 trap_fire 放在它范围的中心; 声音用它自己配的, 不然 audio.json 的 trap_fire
+func _on_trap_triggered(trap: Trap) -> void:
+	var at: Vector2 = trap.area().get_center()
+	FxDB.spawn(fx_layer, at, "trap_fire")
+	_sound(trap.def.sound, "trap_fire", at)
+
+## 陷阱伤到了人物这一边的实体: 声音(audio.json 的 trap_hit)
+func _on_trap_hit(target: Entity, _trap: Trap, _damage: int) -> void:
+	if is_instance_valid(target):
+		Sound.play("trap_hit", target.global_position)
+
+## 可破坏物挨了一下(没碎): 声音(audio.json 的 breakable_hit)
+func _on_breakable_hit(_attacker: Entity, _hitbox: Hitbox, breakable: Breakable) -> void:
+	if is_instance_valid(breakable):
+		Sound.play("breakable_hit", breakable.foot())
+
+## 换了地点: 进地牢的时候一声(audio.json 的 door); 地牢里的清空房间 / 通关的声音接在它自己的信号上
+func _on_place_changed(place: Node) -> void:
+	if place is Dungeon:
+		Sound.play("door")
+		var d := place as Dungeon
+		d.room_cleared.connect(func(_cell: Vector2i, _room: Room) -> void: Sound.play("room_clear"))
+		d.dungeon_cleared.connect(func() -> void: Sound.play("dungeon_clear"))
+
+## 放一段自己配的音效(别的表里的 sound); 没配 / 没放成用 audio.json 里 fallback 那一段
+func _sound(spec: Dictionary, fallback: String, at := Vector2.INF) -> void:
+	if not Sound.play_sound(spec, at):
+		Sound.play(fallback, at)
+
+## 一个实体死了(人物的 / 怪物的都算): 特效表的 die 放在它站的地方; 声音, 人物倒下还有配音
+func _on_entity_died(entity: Entity) -> void:
+	if not is_instance_valid(entity):
+		return
+	FxDB.spawn(fx_layer, entity.global_position, "die", entity.facing)
 	if entity is Player:
-		var fx := SlashFx.new()
-		fx.facing = entity.facing
-		fx.position = entity.global_position + Vector2(0, -entity.height)
-		fx.color = hitbox.def.fx_color
-		fx.scale_up = hitbox.def.fx_size
-		fx_layer.add_child(fx)
+		Sound.play("player_dead")
+		Sound.voice("dead", (entity as Player).class_id)
+	else:
+		Sound.play("die", entity.global_position)
 
 ## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
@@ -154,11 +234,25 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), 28 if crit else 20)
 	if target.arena != null:
 		FloatingText.spawn(fx_layer, pos + Vector2(0, 20), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
+	# 声音: 人物挨打是 hurt(挨打 / 倒下的配音一次只放一句), 别的是暴击 / 普通的一下
+	if target is Player:
+		Sound.play("hurt", target.global_position)
+		Sound.voice("hurt", (target as Player).class_id)
+	else:
+		Sound.play("crit" if crit else "hit", target.global_position)
+	# 打中的特效: 技能 / 这一招自己配了的(fx.hit)用它, 不然特效表的 crit / hit
+	var spec: Dictionary = hitbox.def.fx_hit
+	if spec.is_empty():
+		spec = FxDB.effect("crit" if crit else "hit")
+	if not spec.is_empty():
+		ArtFx.spawn(fx_layer, pos, spec, attacker.facing)
 
 ## 没打中(和 DNF 的 Miss 一样): 目标身上飘一个 Miss——人物打空的灰白色, 人物躲开的绿色
 func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:
 	var pos := hitbox.world_rect().intersection(target.bounds).get_center() + Vector2(0, -18)
 	FloatingText.spawn(fx_layer, pos, "Miss", DODGE_COLOR if target.team == Entity.Team.PLAYER else MISS_COLOR, 20)
+	FxDB.spawn(fx_layer, pos, "miss", target.facing)
+	Sound.play("miss", target.global_position)
 
 ## 减益落在目标身上了(和 DNF 的异常状态一样报一下): 头顶(名字的上面)飘它的名字, 配置里的英文原文过 I18n
 func _on_debuff_applied(target: Entity, debuff: Dictionary, _source: Entity) -> void:
@@ -190,16 +284,25 @@ func _on_monster_skill(monster: Monster, skill: MonsterDef.Skill) -> void:
 	FloatingText.spawn(fx_layer, Vector2(monster.global_position.x, top), I18n.t(skill.display_name), SKILL_COLOR, 15)
 
 ## 可破坏物碎了(和 DNF 的木桶碎裂一样): 它站的地方炸开一圈碎片, 颜色取它自己的。
+## 表里给它配了碎的特效(def.visual 的 break, 任务 44)就放它: 序列帧 / Spine 播完自己没, 图 / 粒子场景活 time 秒(ArtFx)
 ## 掉了什么东西在地上看得到, 不另飘字
 func _on_breakable_broken(breakable: Breakable, _attacker: Entity) -> void:
 	if not is_instance_valid(breakable) or breakable.def == null:
 		return
+	Sound.play("breakable_break", breakable.foot())
+	var spec: Dictionary = breakable.def.visual.get("break", {})
+	if not spec.is_empty():
+		ArtFx.spawn(fx_layer, breakable.foot(), spec)
+		return
+	if FxDB.spawn(fx_layer, breakable.foot(), "break") != null:
+		return   # 特效表里配了通用的
 	DebrisFx.spawn(fx_layer, breakable.foot(), breakable.def.body, breakable.def.accent, breakable.def.height)
 
 ## 用了一个消耗品: 回了的 HP / MP、开了物品栏的行、学会的技能在头上报一声(同时几句就一句一句往上叠);
 ## 增益 / 解异常状态 / 免疫不飘字(物品栏上面的状态条里看得到)。飘字里的话过 I18n, "+N HP" / "+N MP" 不用
-func _on_item_used(_def: ItemDef, result: Dictionary) -> void:
+func _on_item_used(def: ItemDef, result: Dictionary) -> void:
 	var player := game.player
+	_sound(def.sound, "potion")   # 用了消耗品的音效: 道具自己配了的, 不然 audio.json 的 potion
 	var lines: Array = []   # [文字, 颜色]: 同时有好几句(回了血又回了蓝)一句一句往上叠
 	if int(result.get("hp", 0)) > 0:
 		lines.append(["+%d HP" % int(result["hp"]), RESTORED_HP])
@@ -214,12 +317,17 @@ func _on_item_used(_def: ItemDef, result: Dictionary) -> void:
 ## 用了一次奇遇房里的东西(治疗 / 赌一把, 见 RoomEvent.use): 回了的 HP / MP、花掉的 / 赢到的金币、挨的一下、什么都没有,
 ## 在人物头顶一句一句往上叠(同消耗品); 没用成的(钱不够 / 用完了 / 都是满的)原因红字(同 skill_failed)。
 ## 飘字里的话过 I18n, "+N HP" / "+N MP" / "+N G" / "-N HP" 不用
-func _on_event_used(_event: RoomEvent, result: Dictionary) -> void:
+func _on_event_used(event: RoomEvent, result: Dictionary) -> void:
 	var player := game.player
 	if result.has("reason"):
+		Sound.play("ui_error")   # 没用成(钱不够 / 用完了): 和点了没用的按钮一个声
 		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110.0), str(result["reason"]), UiKit.BAD, 18)
 		return
 	var lines: Array = []   # [文字, 颜色]: 同时有好几句(花了钱又掉了东西)一句一句往上叠
+	if event.def != null:
+		_sound(event.def.sound, "event")   # 事件自己配了的音效, 不然 audio.json 的 event
+	else:
+		Sound.play("event")
 	if int(result.get("hp", 0)) > 0:
 		lines.append(["+%d HP" % int(result["hp"]), RESTORED_HP])
 	if int(result.get("mp", 0)) > 0:
@@ -244,6 +352,7 @@ func _float_lines(lines: Array) -> void:
 ## 物品栏放不下、有剩下的留在地上时也提示一下。
 ## 飘字里有话的(下面这些)过 I18n; 伤害数字和 "+N HP" / "SP +N" / "L2" / "CRITICAL" / "Miss" 这种只有数字和缩写的不用翻译
 func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
+	Sound.play("pickup")
 	var head := game.player.global_position + Vector2(0, -110)
 	if left > 0:
 		FloatingText.spawn(fx_layer, head, I18n.t("Inventory full"), UiKit.BAD, 18)
@@ -256,6 +365,7 @@ func _on_item_picked(def: ItemDef, _taken: int, left: int) -> void:
 ## 捡起了地上的金币(走过去自动捡的): 在金币堆的位置报一声捡了多少。"+N G"和伤害数字一样不用翻译
 func _on_gold_picked(amount: int, at: Vector2) -> void:
 	FloatingText.spawn(fx_layer, at + Vector2(0, -34), "+%s G" % I18n.num(amount), ShopDB.gold_color(), 16)
+	Sound.play("gold", at)
 
 ## 用指令放的技能回了一点 MP(和 DNF 一样搓出来的有奖励): 在头上报一下回了多少, 法力条的蓝色(和 "+N HP" 一个位置)
 func _on_mp_refunded(amount: int) -> void:
@@ -265,13 +375,23 @@ func _on_mp_refunded(amount: int) -> void:
 ## 增益技能回了血的话在头上报一下
 func _on_skill_cast(def: SkillDef, _rank: int, healed: int) -> void:
 	var player := game.player
-	RingFx.spawn(fx_layer, player.global_position, def.fx_color, 92.0 * def.fx_size)
+	_sound(def.sound, "cast")
+	Sound.voice("skill." + def.id, player.class_id)
+	var cast: Dictionary = def.fx_cast
+	if cast.is_empty():
+		cast = FxDB.effect("cast")
+	if not cast.is_empty():
+		ArtFx.spawn(fx_layer, player.global_position, cast, player.facing)
+	else:
+		RingFx.spawn(fx_layer, player.global_position, def.fx_color, 92.0 * def.fx_size)
 	if healed > 0:
+		Sound.play("healed")
 		FloatingText.spawn(fx_layer, player.global_position + Vector2(0, -110), "+%d HP" % healed, Color("7cf29a"), 20)
 
 ## 想放技能没放出来(MP 不够): 头上报原因
 func _on_skill_failed(_def: SkillDef, reason: String) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), reason, UiKit.BAD, 18)
+	Sound.play("cast_fail")
 
 ## 得到了 SP(升级, 或者读了加 SP 的书): 头上报一下, 排进头顶报信的那一排里(见 _relayout); 同一帧里得了好几次并成一句
 func _on_sp_gained(amount: int) -> void:
@@ -301,7 +421,10 @@ func _on_unlocks_announced(areas: Array[GameData.AreaDef], dungeons: Array[GameD
 ## "TP +N" 和 "SP +N" 一样只有缩写和数字, 不用翻译
 func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 	var player := game.player
-	RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
+	if FxDB.spawn(fx_layer, player.global_position, "level_up") == null:
+		RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
+	Sound.play("level_up")
+	Sound.voice("level_up", player.class_id)
 	_level_gained += gained
 	if _level == null:
 		_level = _band_spawn(_level_text(to), UiKit.KEY, 24, true)
@@ -326,6 +449,7 @@ func _on_class_changed(id: String, awakened: bool) -> void:
 		hud.queue_banner(I18n.f("AWAKENED   ·   %s", [I18n.t(job.display_name)]), UiKit.KEY, 2.2)
 	else:
 		_quest_notice(I18n.f("Advanced  ·  %s", [I18n.t(job.display_name)]), UiKit.KEY, 22)
+	Sound.voice("awakened" if awakened else "advanced", id)
 
 func _level_text(to: int) -> String:
 	return I18n.f("LEVEL UP!  Lv.%d", [to]) if _level_gained == 1 else I18n.f("LEVEL UP!  x%d  ·  Lv.%d", [_level_gained, to])
@@ -431,6 +555,7 @@ func _quest_notice(text: String, color: Color, size: int) -> void:
 
 ## 接了一个任务(在 NPC 那儿): 头顶报一声, 用任务种类的颜色
 func _on_quest_accepted(id: String) -> void:
+	Sound.play("quest")
 	var q := QuestDB.quest(id)
 	if q != null:
 		_quest_notice(I18n.f("Quest accepted  ·  %s", [I18n.t(q.display_name)]), UiKit.quest_color(q.kind), 18)
@@ -440,6 +565,7 @@ func _on_quest_completed(id: String, rewards: Dictionary) -> void:
 	var q := QuestDB.quest(id)
 	if q == null:
 		return
+	Sound.play("quest")
 	_quest_notice(I18n.f("Quest completed  ·  %s", [I18n.t(q.display_name)]), UiKit.GOOD, 20)
 	var lines := QuestDB.reward_lines(rewards, true)
 	if not lines.is_empty():

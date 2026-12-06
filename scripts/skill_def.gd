@@ -107,6 +107,12 @@ var hits: Array[Dictionary] = []
 ## 挥砍特效的颜色和大小
 var fx_color := Color(1.0, 0.97, 0.85)
 var fx_size := 1.0
+## 放这个技能的时候放的音效(任务 44, 配置里的 sound; AudioDB.parse_sound 整理过的); 空 = audio.json 里 cast 那一段
+var sound: Dictionary = {}
+## 特效(任务 44, 配置里 fx 的 cast / hit; ArtFx.parse 整理过的): cast = 放这个技能的那一刻在人物脚底放的; hit = 这个技能的每一段打中了在打中的地方放的
+## (写进了每一段的 AttackDef.fx_hit)。都是空 = 特效表 data/fx.json 里同名的(cast / hit), 那也没有就程序画的
+var fx_cast: Dictionary = {}
+var fx_hit: Dictionary = {}
 
 # ---------------------------------------------------------------- 增益 / 被动
 ## 增益持续多久

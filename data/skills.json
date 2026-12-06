@@ -386,6 +386,7 @@
 			"mp": 12,
 			"cooldown": 5.0,
 			"cast": { "anim": "attack_2", "duration": 0.45 },
+			"sound": { "files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.8, 0.9] },
 			"element": "fire",
 			"hits": [
 				{ "from": 0.16, "to": 0.26, "box": [2, 0, 82, 72], "damage": [60, 10], "knockback": 200, "hitstop": 0.05, "stun": 0.3,
@@ -480,7 +481,8 @@
 			"cooldown": 20.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "from": 0.2, "to": 0.36, "box": [2, 0, 150, 140], "damage": [190, 38], "knockback": 260, "launch": 300 }
+				{ "from": 0.2, "to": 0.36, "box": [2, 0, 150, 140], "damage": [190, 38], "knockback": 260, "launch": 300,
+					"fx": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 18, "scale": 2.0, "offset": [0, 60], "facing": true } }
 			],
 			"fx": { "color": "#ff3b2f", "size": 1.8 }
 		}

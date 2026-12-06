@@ -73,6 +73,7 @@ func build(p_def: GameData.MapDef, start: Vector2i) -> void:
 		var p: Place = place_scene.instantiate()
 		p.def = place_def
 		p.palette = def.palette
+		p.gate_visual = def.portal
 		add_child(p)
 		places.append(p)
 		_by_cell[place_def.cell] = p

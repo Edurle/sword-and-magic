@@ -5,6 +5,8 @@ extends Node2D
 ##
 ## 节点原点 = 门洞脚线(门洞底边落在地面上的那条线)的中点, 往上挪 SORT_LIFT 像素。
 ## Y 排序按节点的 y 算: 把节点往上挪, 玩家站进门洞时(脚底比脚线还靠上)仍然画在门的前面, 不会被门洞盖住。
+## 画面(任务 44): 配了 visual(区域自己的 portal, 不然城镇的; Art.parse 整理过的)就不再程序画拱门, 画面的底边中点立在门洞的脚线上;
+## 门牌照旧画在上面(写着通向哪个区域)。没配 = 程序画的拱门
 
 ## 门洞里的光的颜色
 const COLOR := Color(0.35, 0.85, 0.75)
@@ -25,12 +27,24 @@ const SIGN_SIZE := Vector2(224.0, 40.0)
 
 ## 通向哪个区域(区域的 id)
 var target_id := ""
+## 画面(Art.parse 整理过的 visual); 空 = 程序画的拱门
+var visual: Dictionary = {}
 
 ## 上一帧玩家的脚底是否已经在触发区里: 要先离开再进来才会再次触发
 var _player_inside := false
 
 func setup(p: GameData.PortalDef) -> void:
 	target_id = p.target_id
+
+## 换上画面(城镇的 portal / 区域的 portal): 要在进场景树之前调
+func set_visual(spec: Dictionary) -> void:
+	visual = spec
+
+func _ready() -> void:
+	if not visual.is_empty():
+		var art := ArtNode.one(visual)
+		art.position = Vector2(0.0, SORT_LIFT)
+		add_child(art)
 
 ## 门牌上的两行字(按当前语言): 区域的名字, 和它的等级范围 / 地牢数。画的时候现拼, 换了语言门牌就跟着换
 func sign_text() -> PackedStringArray:
@@ -68,6 +82,9 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	# 门洞的脚线在节点原点下面 SORT_LIFT 处
 	var base := Vector2(0.0, SORT_LIFT)
+	if not visual.is_empty():
+		_sign(base.y - HEIGHT)
+		return
 	var hw := WIDTH * 0.5
 	# 门槛
 	draw_rect(Rect2(-hw - 14.0, base.y - 3.0, WIDTH + 28.0, 7.0), Color(1, 1, 1, 0.14))

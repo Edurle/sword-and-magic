@@ -707,7 +707,7 @@ class BuffStrip extends Control:
 	var buffs: Dictionary = {}
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var x := 0.0
 		var w := 26.0
 		for b in buffs.values():

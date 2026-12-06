@@ -44,6 +44,8 @@
 				{
 					"id": "poison_marsh", "name": "Poison Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "at": [4, 50],
 					"desc": "Stagnant pools and venomous fumes at the heart of the woods.",
+					"bg": { "boss": "res://assets/backgrounds/marsh_boss.png", "default": "res://assets/backgrounds/marsh_hall.png" },
+					"bgm": "res://assets/audio/bgm/dungeon.ogg",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"unlock": { "level": 5 },
 					"breakables": [{ "id": "pot" }, { "id": "bone_pile" }], "breakable_count": [1, 2],
@@ -117,6 +119,7 @@
 			"id": "black_marsh",
 			"name": "Black Marsh",
 			"blurb": "A sunken swamp lit by witch-fires. Only veterans come back.",
+			"portal": "res://assets/props/signboard.png",
 			"at": [0.76, 0.74],
 			"color": "#567068",
 			"terrain": "marsh",
@@ -125,6 +128,7 @@
 				{
 					"id": "sunken_crypt", "name": "Sunken Crypt", "level": 20, "rooms": 12, "grid": [9, 7], "at": [-104, 26],
 					"desc": "Half-drowned vaults beneath the marsh.",
+					"traps": [{ "id": "spike_trap" }, { "id": "needle_trap", "weight": 2 }],
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }],
 					"breakables": [{ "id": "crate" }, { "id": "bone_pile", "weight": 3 }], "breakable_count": [0, 3],
 					"monsters": [
@@ -139,9 +143,10 @@
 				{
 					"id": "witch_lab", "name": "Witch's Laboratory", "level": 23, "rooms": 16, "grid": [10, 8], "at": [0, 56],
 					"desc": "A ruined laboratory, its fires still burning violet.",
+					"obstacles": [{ "id": "ruin_pillar" }, { "id": "stone_block", "weight": 2 }],
 					"events": [{ "id": "rest_stop" }, { "id": "lucky_pot", "weight": 2 }, { "id": "healing_spring" }],
 					"unlock": { "cleared": ["sunken_crypt"] },
-					"breakables": [{ "id": "pot", "weight": 2 }, { "id": "crate" }], "breakable_count": [1, 3],
+					"breakables": [{ "id": "pot", "weight": 2 }, { "id": "crate" }, { "id": "supply_crate" }], "breakable_count": [1, 3],
 					"monsters": [
 						{ "id": "slime", "weight": 3 },
 						{ "id": "ogre", "from": 0.35 }

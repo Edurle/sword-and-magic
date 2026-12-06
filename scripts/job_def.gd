@@ -13,6 +13,8 @@ var from := ""
 var level := 1
 ## 这一档是不是觉醒
 var awaken := false
+## 头像(任务 44, 配置里的 portrait): 创建角色选基础职业时印在职业卡片上的; null = 没配(卡片上只有名字)
+var portrait: Texture2D = null
 ## 这一档自己写的属性成长: 每升一级比人物表的基础值多长多少。键(CharacterDB.STATS) -> 每级的量; 没写的键沿用上一档的(见 JobDB.growth)
 var growth: Dictionary = {}
 ## 这一档自己写的特殊能力条; null = 沿用上一档的(见 JobDB.special)

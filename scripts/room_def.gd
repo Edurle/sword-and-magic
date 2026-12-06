@@ -10,6 +10,8 @@ extends RefCounted
 ## 起点 / Boss 房同时也是起点房或 Boss 房这件事看 DungeonLayout.start_cell / boss_cell: 只有一个房间的地城里两个是同一个。
 
 enum Kind { NORMAL, START, ELITE, EVENT, BOSS }
+## 类型在配置里的写法, 和 Kind 一个顺序(地牢的 bg / bgm 按它挑, 见 Art.parse_room_choice)
+const KIND_NAMES := ["normal", "start", "elite", "event", "boss"]
 
 var cell := Vector2i.ZERO
 var size := Vector2i.ONE
@@ -40,6 +42,10 @@ func marker() -> String:
 		Kind.ELITE: return "E"
 		Kind.EVENT: return "!"
 	return "#"
+
+## 类型在配置里的写法(normal / start / elite / event / boss)
+func kind_id() -> String:
+	return KIND_NAMES[kind]
 
 ## 类型在界面上的名字(已翻译)
 func kind_name() -> String:

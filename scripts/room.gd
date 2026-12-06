@@ -9,12 +9,19 @@ extends Node2D
 ##   前立面 FRONT_DEPTH), 格高不变, 所以每深一个单元就多出一屏的格。
 ## 门: 两个房间共一条单元边就在那段边的正中间开一扇门, 一条边上可以有好几扇(DungeonLayout._link)。
 ##
-## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 可破坏物 -> 怪物):
+## 画面 / 配乐(任务 44): 地牢的配置里能按房间的类型 / 大小挑一张背景图(def.bg, Art.room_pick; 铺在 Arena 里, 见 Arena._draw)和一段背景音乐
+##   (def.bgm, Room.bgm, 由 Game 放); 挑哪张 / 哪首由这个房间自己的内容种子定, 再进来还是它。没配 = 程序画的 / audio.json 的默认
+##
+## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 可破坏物 -> 陷阱 -> 怪物):
 ##   - 门内侧留空: 障碍 / 可破坏物不堵门, 怪物不刷在进出落点旁边。大房间里这块留空按房间的大小放大(_door_keep_out)
-##   - 障碍每块纵深 <= 56(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)
+##   - 障碍每块纵深 <= 56(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)。
+##     地牢配了 obstacles 的话每一块是障碍物表(data/obstacles.json, 见 ObstacleDB)里按权重抽的一种——占地和画面都是表里的
+##     (ObstacleDB.spawn); 没配 = 随机尺寸的方块。块数不变, 但每块的占地跟着种类走, 怪让着障碍挑的落点会跟着变
 ##   - 两个单元以上的房间里先定怪物的堆、再摆障碍: 障碍让开每一堆, 一堆怪不会被障碍拆开
 ##   - 可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 地牢的配置说摆哪几种、每个单元几个(GameData.DungeonDef.roll_breakables),
 ##     位置和障碍同一条规矩; 用另一条随机数流, 不改怪和障碍的位置; 没碎的时候挡路, 人物这一边的攻击打得碎它, 碎了掉东西(_place_breakables)
+##   - 陷阱(和 DNF 的地刺一样, 见 Trap): 地牢的配置说摆哪几种、每个单元几个(GameData.DungeonDef.roll_traps), 位置和障碍同一条规矩,
+##     但不挡路、怪照常站在它上头(怪不踩陷阱); 用另一条随机数流(_place_traps)
 ##   - 怪物按地牢的配置来(GameData.DungeonDef), 刷几只按怪物值算: 房间的怪物值 = 每个单元的怪物值 x 房间的单元数,
 ##     从这个房间允许的怪里按权重取、每次一只, 直到放不下或者都到了上限(所以房间越大怪越多, 怪越强只数越少);
 ##     普通房取 monsters 里 from 够深的, 越靠近 Boss 房允许的怪越多; 精英房 = 固定几只精英(elites 里抽, 不看怪物值)
@@ -79,6 +86,10 @@ var difficulty: GameData.DifficultyDef = null
 var monsters: Array[Monster] = []
 ## 这个房间里摆的可破坏物(见 _place_breakables)。打碎了的、已经释放的还留在里面: 遍历时先 is_instance_valid
 var breakables: Array[Breakable] = []
+## 房间里的陷阱(和 DNF 的地刺一样, 见 Trap): 不挡路、不计入清房
+var traps: Array[Trap] = []
+## 这个房间的背景音乐(配置里的 bgm 按房间挑出来的, AudioDB.parse_music 整理过的); 空 = audio.json 里 dungeon 那一段。见 bgm()
+var _bgm: Dictionary = {}
 ## 这个地牢的定义(刷什么怪), 由 Dungeon 在 build() 之前设置; null = 不刷怪(单独测试布局的时候)
 var def: GameData.DungeonDef = null
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
@@ -118,6 +129,17 @@ func build(p_layout: DungeonLayout, p_cell: Vector2i, content_seed: int, populat
 	arena.doors_locked = populate
 	var rng := RandomNumberGenerator.new()
 	rng.seed = content_seed
+	# 背景图 / 背景音乐: 地牢的配置按房间的类型 / 大小挑(Art.room_pick; 没配 = 程序画的 / 默认的)。
+	# 各用另一条随机数流: 挑哪张 / 哪首不改怪和障碍的位置
+	var kind := plan.kind_id() if plan != null else "normal"
+	if def != null and not def.bg.is_empty():
+		var own := RandomNumberGenerator.new()
+		own.seed = hash([content_seed, "bg"])
+		arena.bg = Art.room_pick(def.bg, kind, units, own)
+	if def != null and not def.bgm.is_empty():
+		var own := RandomNumberGenerator.new()
+		own.seed = hash([content_seed, "bgm"])
+		_bgm = Art.room_pick(def.bgm, kind, units, own)
 	if populate:
 		_populate(rng)
 		# 没刷怪的房间(起点房 / 奇遇房)门从一开始就是开的
@@ -125,6 +147,10 @@ func build(p_layout: DungeonLayout, p_cell: Vector2i, content_seed: int, populat
 	elif plan != null and plan.kind == RoomDef.Kind.EVENT:
 		# 清空过的房间再进来是空的, 奇遇房不行: 它一进来就是清空过的, 事件得照上一次的样子重建(见 _place_event)
 		_place_event(rng)
+
+## 这个房间的背景音乐(配置里的 bgm 按房间挑的, build 的时候挑好); 没配返回 {}(放 audio.json 里 dungeon 那一段, 见 Game)
+func bgm() -> Dictionary:
+	return _bgm
 
 ## 这个房间占了几个单元
 func units() -> int:
@@ -226,21 +252,37 @@ func _populate(rng: RandomNumberGenerator) -> void:
 	for p in packs:
 		keep_out.append(p.grow(PACK_CLEAR))
 
-	# 障碍: 离地面边缘留边, 不压门内侧的留空和怪物的堆, 不压已有的障碍
+	# 障碍: 离地面边缘留边, 不压门内侧的留空和怪物的堆, 不压已有的障碍。地牢配了 obstacles 的话每一块是障碍物表里的一种
+	# (占地和画面都是表里的, ObstacleDB.spawn); 没配 = 随机尺寸的方块。几块从 rng 里出(配不配 obstacles 都一样):
+	# 配了之后块数不变, 但每块的占地跟着种类走, 让着障碍挑的怪的落点会跟着变
 	var blocks: Array[Rect2] = []
-	for i in rng.randi_range(0, _obstacle_budget(arena.size)):
+	var count := rng.randi_range(0, _obstacle_budget(arena.size))
+	var kinds: Array[String] = []   # 这几块各是障碍物表里的哪一种(没配 / 没有地牢定义 = 空: 随机尺寸的方块)
+	if def != null:
+		kinds = def.roll_obstacles(count, rng)
+	var placed_kinds := 0   # 已经摆了几块"表里的"障碍(它们各占 kinds 里的一项)
+	for i in count:
 		var depth := rng.randf_range(32.0, MAX_BLOCK_DEPTH)
-		var fp := _pick_rect(rng, r, Vector2(rng.randf_range(64.0, 144.0), depth), keep_out, blocks)
+		var width := rng.randf_range(64.0, 144.0)
+		# 抽出来的几种比要摆的少(表里一种都抽不出时) or 没配: 剩下的还是随机尺寸的方块
+		var odef := ObstacleDB.obstacle(kinds[placed_kinds]) if placed_kinds < kinds.size() else null
+		var fp := _pick_rect(rng, r, odef.size if odef != null else Vector2(width, depth), keep_out, blocks)
 		if fp == Rect2():
 			continue
-		var ob := Obstacle.new()
+		var ob: Obstacle
+		if odef == null:
+			ob = Obstacle.new()
+			ob.size = fp.size
+			ob.block_height = rng.randf_range(36.0, 60.0)
+		else:
+			ob = ObstacleDB.spawn(odef.id)   # 配置校验过, 一定拿得到
+			placed_kinds += 1
 		ob.position = fp.position
-		ob.size = fp.size
-		ob.block_height = rng.randf_range(36.0, 60.0)
 		world.add_child(ob)
 		blocks.append(fp)
 
 	_place_breakables(rng, r, keep_out, blocks)
+	_place_traps(rng, r, keep_out, blocks)
 
 	# 摆位置。怪按取出来的顺序轮流分给各堆(从随机的一堆开始, 每堆的只数相差不超过 1)。
 	# 远程怪站在自己那一堆的后半边、不刷在门边上(见 _pick_point)
@@ -289,6 +331,36 @@ func _place_breakables(rng: RandomNumberGenerator, ground: Rect2, keep_out: Arra
 		world.add_child(b)
 		breakables.append(b)
 		blocks.append(fp)
+
+## 另一条随机数流(种子 = 这个房间的内容种子 + tag): 用它摆的东西摆不摆、摆成什么样, 都不改用 rng 摆的东西(怪 / 障碍)的位置
+static func _own_rng(rng: RandomNumberGenerator, tag: String) -> RandomNumberGenerator:
+	var own := RandomNumberGenerator.new()
+	own.seed = hash([rng.seed, tag])
+	return own
+
+## 摆陷阱(和 DNF 的地刺一样, 见 Trap): 地牢的配置说摆哪几种、每个单元几个(GameData.DungeonDef.roll_traps), 位置和障碍同一条规矩
+## (不压门内侧的留空、怪物的堆、障碍和可破坏物)。陷阱不挡路, 不并进 blocks: 怪照常站在它上头(怪不踩陷阱)。
+## 用另一条随机数流(内容种子 + "traps"): 摆不摆它, 别的东西的位置不变。每个陷阱有一个随机的起始相位, 同一个房间的不会一起弹。
+## 没有地牢定义 / 起点房 / 奇遇房 / 摆不下了就少摆或不摆(见 _populate 开头)
+func _place_traps(rng: RandomNumberGenerator, ground: Rect2, keep_out: Array[Rect2], blocks: Array[Rect2]) -> void:
+	if def == null or def.traps.is_empty():
+		return
+	var own := _own_rng(rng, "traps")
+	for id in def.roll_traps(units(), own):
+		var t := TrapDB.spawn(id)
+		if t == null:
+			continue   # 配置校验过, 走不到这里; 真走到了就少摆一个, 不卡住游戏
+		var fp := _pick_rect(own, ground, t.def.size, keep_out, blocks)
+		if fp == Rect2():
+			continue   # 这个房间已经摆不下了
+		t.position = fp.position + Vector2(fp.size.x * 0.5, 0.0)   # 陷阱的原点 = 范围的后沿中点(见 Trap)
+		t.arena = arena
+		# 伤多少按房间的等级和难度算(和怪物一样, 见 Trap.damage_on)
+		t.level = level
+		t.difficulty = difficulty
+		t.phase = own.randf() * t.def.interval
+		world.add_child(t)
+		traps.append(t)
 
 ## 奇遇房里的事件: 地牢的配置说允许哪些(GameData.DungeonDef.roll_event_room 按权重抽一件), 这里把它摆在房间正中——
 ## 奇遇房不摆障碍也不刷怪, 正中一定是空的。宝箱(EventChest)的原点在占地区域的左上角, 别的(RoomEvent)在脚底。

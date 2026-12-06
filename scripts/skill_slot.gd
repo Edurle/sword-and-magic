@@ -97,7 +97,7 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_style_box(_bg, rect)
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var has := skill != null
 	if has:
 		var dark := dimmed or look == Look.LOCKED or look == Look.LEVEL

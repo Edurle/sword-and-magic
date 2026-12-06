@@ -31,6 +31,9 @@ signal died(entity: Entity)
 signal hit_taken(target: Entity, attacker: Entity, hitbox: Hitbox)
 signal attack_started(entity: Entity, def: AttackDef)
 signal attack_active(entity: Entity, hitbox: Hitbox)
+## 一段判定放出去了(近身 / 飞行物 / 持续区域 / 召唤物都算, 见 _release): 这一段自己配了特效(AttackDef.fx)的话界面在这时放。
+## 人物和怪物的都有, 由 BattleSpace 汇总成一个信号(BattleSpace.fx_released)
+signal fx_released(entity: Entity, def: AttackDef)
 
 enum Team { PLAYER, MONSTER }
 ## 状态: 受击(HURT)= 硬直(被挑飞的在空中); 倒地(DOWN)= 躺在地上; 起身(GET_UP)= 正在起来, 期间无敌
@@ -414,6 +417,7 @@ func _release(seg: AttackDef) -> void:
 	var world := get_parent()
 	if world == null:
 		return
+	fx_released.emit(self, seg)
 	match seg.kind:
 		AttackDef.Kind.MELEE:
 			var strike := Strike.open(world, arena, self, seg)
@@ -736,16 +740,40 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 	var dir := signf(global_position.x - attacker.global_position.x)
 	if dir == 0.0:
 		dir = attacker.facing
+	_being_struck(def, dir)
+	hit_taken.emit(self, attacker, hitbox)
+	if hp <= 0:
+		die()
+	return damage
+
+## 被陷阱伤了一下(见 Trap): 不掷命中、不暴击, 伤害按陷阱的算(Trap.damage_on)、按物理防御减免; 死了 / 起身无敌的不算。
+## 击飞 / 倒地 / 硬直同挨了一下(用陷阱自己的那份动作数据), 霸体的只掉血。
+## 不算"打中": 不发 hit_taken(特殊能力条的 hurt 不涨), 发信号的是 Trap 那边(BattleSpace.trap_hit)。返回掉了多少 HP(0 = 没伤到)
+func take_trap_hit(trap: Trap) -> int:
+	if is_dead() or is_invincible():
+		return 0
+	var damage := trap.damage_on(self)
+	if damage <= 0:
+		return 0
+	hp -= damage
+	if has_super_armor():
+		_flash_hit(ARMOR_COLOR)
+	else:
+		_being_struck(trap.def.hit, 0.0)   # 陷阱的那一下不击退(dir 用不上)
+	if hp <= 0:
+		die()
+	return damage
+
+## 挨了一下的反应(take_hit / take_trap_hit 共用): 击退、击飞、倒地、硬直、进受击状态; 霸体的不进这里(只掉血)。
+## dir = 被推开的方向(1 右 / -1 左, 0 = 不推); def = 这一下的动作数据。发 hit_taken / 判死由调用的一方做
+func _being_struck(def: AttackDef, dir: float) -> void:
 	knockback = Vector2(dir * def.knockback, 0.0)
 	if state == State.DOWN and def.launch <= 0.0:
 		# 倒地的目标挨了一下不挑飞的(和 DNF 一样, 倒地了照样能打): 倒计时照走, 不因为挨打重新计;
 		# 只有这一下自己击倒(down)、躺的时间比剩下的还长时才续到它的时间
 		hurt_timer = maxf(hurt_timer, def.down)
 		_flash_hit(Color.WHITE)
-		hit_taken.emit(self, attacker, hitbox)
-		if hp <= 0:
-			die()
-		return damage
+		return
 	if def.launch > 0.0:
 		# 击飞: 空中再被击飞会重新弹起(浮空连)
 		vz = def.launch
@@ -762,10 +790,6 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 	if _pending_down > 0.0 and not is_airborne():
 		_enter_down(false)   # 在地上挨的击倒: 当场倒下
 	_flash_hit(Color.WHITE)
-	hit_taken.emit(self, attacker, hitbox)
-	if hp <= 0:
-		die()
-	return damage
 
 ## 倒地(见 take_hit)。landed = true 是被挑飞之后落地的: 身体已经摔下来过了, 直接从躺着的那一帧开始; 不然播倒下的动作。
 ## 倒了控制就解了(倒地顶替了控制), 持续伤害留着

@@ -18,6 +18,9 @@ extends Node2D
 ## 城镇的街区之间(街道通到屏幕边)用的是开放的边缘(open_edges): 整条边都能走过去, 不画门洞, 只画一串指向外面的箭头。
 ##
 ## 放在 Room 里是地牢的石墙; 放在 Place 里(城镇的街区)是户外(outdoor): 后面画天空和远山, 不画分格线。
+## 背景图(任务 44, 配置里的 bg: 城镇写 在街区的 bg 上、地牢写在地牢的 bg 上, 由 Place / Room 设进来): 有一张图就把它铺在场地
+## 在屏幕上的整个区域(frame)的最底下, 它换掉了哪几块(bg.parts: sky 后墙 / 天空、ground 地面砖、front 前立面)就不再程序画;
+## 门、墙脚线、分隔线照旧画在上面。没配 = 全是程序画的
 ## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙。
 ## 后墙 / 天空铺满 frame(这个房间在屏幕上占的整块区域): 占好几个单元的大房间也只在最里面那面画后墙。
 
@@ -156,6 +159,12 @@ var frame := Rect2():
 ## 远山向左 / 右多画多宽, 由 PlaceMap 按左右相邻的场地设置(见 HILLS_BLEED)
 var hills_bleed_left := 0.0
 var hills_bleed_right := 0.0
+
+## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画); 空 = 程序画
+var bg: Dictionary = {}:
+	set(value):
+		bg = value
+		queue_redraw()
 
 var _last_lane := -1
 
@@ -384,15 +393,24 @@ func _view_rect_local() -> Rect2:
 		origin = parent.global_position
 	return Rect2(origin - global_position, get_viewport_rect().size)
 
+## 背景图换掉了 part(sky / ground / front)这一块没有: 配了背景图、并且 part 在它的 parts 里
+func _bg_replaces(part: String) -> bool:
+	return not bg.is_empty() and (bg.parts as Array).has(part)
+
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
 	var font := ThemeDB.fallback_font
 	var in_editor := Engine.is_editor_hint()
 
-	# 地面以上到屏幕顶上这一块: 地牢是后墙(渐变)+ 墙裙, 户外是天空 + 远山。都铺满这个房间在屏幕上的整个区域
 	if not in_editor:
 		var view := _view_rect_local()
-		if outdoor:
+		# 背景图铺在最底下(没有就什么都不画)
+		if not bg.is_empty():
+			Art.draw(self, bg, view, str(bg.fit))
+		# 地面以上到屏幕顶上这一块: 地牢是后墙(渐变)+ 墙裙, 户外是天空 + 远山。都铺满这个房间在屏幕上的整个区域
+		if _bg_replaces("sky"):
+			pass   # 背景图换掉了
+		elif outdoor:
 			# 天空: 顶上深, 靠近地平线(y = 0, 后墙脚)亮; 远处两层山影, 越近颜色越深。
 			# 山影按世界坐标算起伏, 并且往左右同样深的场地里多画一截: 两头落回地平线的地方被接上, 交界处不留缺口
 			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), sky_top, sky_horizon)
@@ -406,31 +424,16 @@ func _draw() -> void:
 
 	# 地面: 菱形砖(2:1, 斜 45° 观感)。先铺底色, 只画完整落在区域内的砖,
 	# 所以 size 不是砖尺寸整数倍时, 边缘会留一圈底色而不会越界。
-	draw_rect(r, tile_color_a)
-	var half_h := tile_height * 0.5
-	var rows := int(floorf(r.size.y / half_h))
-	var cols := int(floorf(r.size.x / tile_width))
-	for row in rows:
-		var cy := r.position.y + half_h + row * half_h
-		if row % 2 == 0:
-			for col in cols:
-				_diamond(Vector2(r.position.x + tile_width * 0.5 + col * tile_width, cy), _tile_color(row, col))
-		else:
-			# 错开半块的行: 两端各补一个半块砖
-			var edge := PackedVector2Array([Vector2(r.position.x, cy - half_h), Vector2(r.position.x + tile_width * 0.5, cy), Vector2(r.position.x, cy + half_h)])
-			draw_polygon(edge, PackedColorArray([_tile_color(row, -1)]))
-			for col in range(1, cols):
-				_diamond(Vector2(r.position.x + col * tile_width, cy), _tile_color(row, col))
-			edge = PackedVector2Array([Vector2(r.end.x - tile_width * 0.5, cy), Vector2(r.end.x, cy - half_h), Vector2(r.end.x, cy + half_h)])
-			draw_polygon(edge, PackedColorArray([_tile_color(row, cols)]))
+	if not _bg_replaces("ground"):
+		_draw_tiles(r)
 
-	# 纵深分格: 隔格加深 + 分隔线 + 格号(户外没有怪物, 不画)
+	# 纵深分格: 隔格加深 + 分隔线 + 格号(户外没有怪物, 不画)。隔格加深背景图可以关掉(bg.lanes); 分隔线是"同格才命中"的提示, 一直画
 	if not outdoor:
 		var count := get_lane_count()
 		for lane in count:
 			var lr := lane_rect(lane)
 			lr.position -= global_position
-			if lane % 2 == 1:
+			if lane % 2 == 1 and (bg.is_empty() or bool(bg.lanes)):
 				draw_rect(lr, Color(0, 0, 0, 0.12))
 			draw_line(lr.position, Vector2(lr.end.x, lr.position.y), lane_line_color, 1.0)
 			var label := "Y%d" % lane
@@ -449,10 +452,31 @@ func _draw() -> void:
 	if not in_editor:
 		# 墙脚线 + 地台前立面
 		draw_line(r.position, Vector2(r.end.x, r.position.y), Color(1, 1, 1, 0.28), 2.0)
-		_gradient_rect(Rect2(r.position.x, r.end.y, r.size.x, 64), front_top, front_bottom)
-		draw_line(Vector2(r.position.x, r.end.y), r.end, Color(1, 0.85, 0.3, 0.35), 2.0)
+		if not _bg_replaces("front"):
+			_gradient_rect(Rect2(r.position.x, r.end.y, r.size.x, 64), front_top, front_bottom)
+			draw_line(Vector2(r.position.x, r.end.y), r.end, Color(1, 0.85, 0.3, 0.35), 2.0)
 
 	_draw_doors()
+
+## 地面的菱形砖(2:1, 斜 45° 观感)。先铺底色, 只画完整落在区域内的砖, 所以 size 不是砖尺寸整数倍时, 边缘会留一圈底色而不会越界
+func _draw_tiles(r: Rect2) -> void:
+	draw_rect(r, tile_color_a)
+	var half_h := tile_height * 0.5
+	var rows := int(floorf(r.size.y / half_h))
+	var cols := int(floorf(r.size.x / tile_width))
+	for row in rows:
+		var cy := r.position.y + half_h + row * half_h
+		if row % 2 == 0:
+			for col in cols:
+				_diamond(Vector2(r.position.x + tile_width * 0.5 + col * tile_width, cy), _tile_color(row, col))
+		else:
+			# 错开半块的行: 两端各补一个半块砖
+			var edge := PackedVector2Array([Vector2(r.position.x, cy - half_h), Vector2(r.position.x + tile_width * 0.5, cy), Vector2(r.position.x, cy + half_h)])
+			draw_polygon(edge, PackedColorArray([_tile_color(row, -1)]))
+			for col in range(1, cols):
+				_diamond(Vector2(r.position.x + col * tile_width, cy), _tile_color(row, col))
+			edge = PackedVector2Array([Vector2(r.end.x - tile_width * 0.5, cy), Vector2(r.end.x, cy - half_h), Vector2(r.end.x, cy + half_h)])
+			draw_polygon(edge, PackedColorArray([_tile_color(row, cols)]))
 
 func _diamond(center: Vector2, color: Color) -> void:
 	var hw := tile_width * 0.5

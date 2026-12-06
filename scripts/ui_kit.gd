@@ -32,27 +32,133 @@ const ROW_HEIGHT := ItemSlot.SIZE + PANEL_TOP + PANEL_BOTTOM
 const WINDOW_BOTTOM := BOTTOM + ROW_HEIGHT + 12.0
 
 ## 图标路径 -> 纹理
-static var _icons: Dictionary = {}
-
-## 道具图标的纹理, 按路径缓存(物品栏的格子和地上的物品共用)
+## 图标的纹理(物品栏的格子 / 地上的物品 / 技能栏 / 商店共用; 按路径缓存, 见 Art.icon): 普通的路径 = 那张图;
+## 带 # 的键 = 从道具的掉落图上裁出来的那一块(任务 44)
 static func icon(path: String) -> Texture2D:
-	if not _icons.has(path):
-		_icons[path] = load(path) if path != "" else null
-	return _icons[path]
+	return Art.icon(path)
 
-## 深色的圆角面板。border 的 alpha > 0 时加一圈这种颜色的细边
-static func panel_style(border := Color.TRANSPARENT) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.1, 0.86)
-	sb.set_corner_radius_all(8)
-	sb.content_margin_left = PANEL_SIDE
-	sb.content_margin_right = PANEL_SIDE
-	sb.content_margin_top = PANEL_TOP
-	sb.content_margin_bottom = PANEL_BOTTOM
+## 面板的底。界面的皮肤(data/ui_skin.json, 任务 44)里配了 panel 的九宫格底图、又没要描边的(border 的 alpha <= 0), 用它
+## (StyleBoxTexture, 留白和程序画的一样, 窗口的大小不变); 不然是深色的圆角面板, border 的 alpha > 0 时加一圈这种颜色的细边。
+## opaque = true 不透明(确认框 / 压暗层上面的那些)
+static func panel_style(border := Color.TRANSPARENT, opaque := false) -> StyleBox:
+	var patch := SkinDB.patch("panel")
+	if border.a <= 0.0 and not patch.is_empty():
+		var tex := Art.texture(str(patch.image))
+		if tex != null:
+			var sb := StyleBoxTexture.new()
+			sb.texture = tex
+			var m := float(patch.margin)
+			sb.texture_margin_left = m
+			sb.texture_margin_top = m
+			sb.texture_margin_right = m
+			sb.texture_margin_bottom = m
+			sb.content_margin_left = PANEL_SIDE
+			sb.content_margin_right = PANEL_SIDE
+			sb.content_margin_top = PANEL_TOP
+			sb.content_margin_bottom = PANEL_BOTTOM
+			sb.modulate_color = Color(1.0, 1.0, 1.0, 1.0 if opaque else 0.86)
+			return sb
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = Color(0.05, 0.06, 0.1, 1.0 if opaque else 0.86)
+	flat.set_corner_radius_all(8)
+	flat.content_margin_left = PANEL_SIDE
+	flat.content_margin_right = PANEL_SIDE
+	flat.content_margin_top = PANEL_TOP
+	flat.content_margin_bottom = PANEL_BOTTOM
 	if border.a > 0.0:
-		sb.border_color = border
-		sb.set_border_width_all(1)
-	return sb
+		flat.border_color = border
+		flat.set_border_width_all(1)
+	return flat
+
+# ---------------------------------------------------------------- 界面的皮肤(任务 44, data/ui_skin.json; 见 SkinDB)
+## 皮肤的主题(字体 + 按钮的九宫格底图), 套在每个最外层的控件上; null = 还没装 / 皮肤里没有要套的
+static var _theme: Theme = null
+static var _installed := false
+
+## 界面上的字用的字体: 皮肤里配了的用它, 不然引擎默认的。画字的地方都用它(换皮肤才换得干净);
+## 世界的装饰字(门牌 / 格号 / 调试绘制)还是引擎默认的
+static func font() -> Font:
+	var f := SkinDB.font()
+	return f if f != null else ThemeDB.fallback_font
+
+## 把皮肤套到界面上(进场景树的时候调一次: 选人界面和主场景都调, 装过了只换主题)。主题给每个最外层的控件:
+## 主题只沿着控件树往下传, 不穿 CanvasLayer, 所以之后每加进来一个"上面不是控件"的控件(node_added)都给它套上。
+## 鼠标指针换成皮肤里的。皮肤里什么都没配 = 引擎的默认样子
+static func install_skin(tree: SceneTree) -> void:
+	_theme = _make_theme()
+	if not _installed:
+		_installed = true
+		tree.node_added.connect(_skin_node)
+	_skin_tree(tree.root)
+	var path := SkinDB.cursor()
+	if path != "":
+		var tex := Art.texture(path)
+		if tex != null:
+			Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, SkinDB.cursor_hotspot())
+
+## 鼠标指针换回引擎默认的: 退出之前调(Sound.quit)。换成皮肤里那张图之后引擎一直替我们拿着它, 退出时不放开, 日志里会报这一张纹理泄漏
+static func drop_cursor() -> void:
+	Input.set_custom_mouse_cursor(null)
+
+## 刚加进场景树的节点: 上面不是控件的控件, 套上皮肤的主题
+static func _skin_node(node: Node) -> void:
+	if _theme != null and node is Control and not (node.get_parent() is Control):
+		(node as Control).theme = _theme
+
+## 已经在场景树里的也套上(装皮肤的时候界面可能已经建好了)
+static func _skin_tree(root: Node) -> void:
+	if _theme == null:
+		return
+	for node in root.get_children():
+		_skin_node(node)
+		_skin_tree(node)
+
+## 皮肤的主题: 字体(和默认的字号)、按钮的九宫格底图(平时比原图暗一点、指上去原样、按下去暗一点、点不动的更暗; 留白照引擎默认的按钮,
+## 按钮的大小不变)。皮肤里两样都没配返回 null(界面用引擎的默认主题)
+static func _make_theme() -> Theme:
+	var f := SkinDB.font()
+	var patch := SkinDB.patch("button")
+	var tex: Texture2D = Art.texture(str(patch.image)) if not patch.is_empty() else null
+	if f == null and tex == null:
+		return null
+	var t := Theme.new()
+	if f != null:
+		t.default_font = f
+		t.default_font_size = SkinDB.font_size()
+	if tex != null:
+		var defaults := ThemeDB.get_default_theme()
+		# 平时比原图暗一点(和面板的 0.86 一致), 指上去才是原图的亮度(图乘不出比 1 更亮的颜色)
+		var states := {"normal": 0.86, "hover": 1.0, "pressed": 0.7, "disabled": 0.5}
+		for state: String in states:
+			var sb := StyleBoxTexture.new()
+			sb.texture = tex
+			var m := float(patch.margin)
+			sb.texture_margin_left = m
+			sb.texture_margin_top = m
+			sb.texture_margin_right = m
+			sb.texture_margin_bottom = m
+			# 留白照引擎默认的按钮: 换了皮肤按钮还是那么大
+			var d := defaults.get_stylebox(state, "Button")
+			sb.content_margin_left = d.content_margin_left
+			sb.content_margin_right = d.content_margin_right
+			sb.content_margin_top = d.content_margin_top
+			sb.content_margin_bottom = d.content_margin_bottom
+			sb.modulate_color = Color(states[state], states[state], states[state])
+			t.set_stylebox(state, "Button", sb)
+		t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	return t
+
+## 状态条的填充(生命值 / 法力值 / 经验条共用): 皮肤里配了这条的填充图(SkinDB 的 bars)就画图——按条的高矮拉伸、按长度平铺;
+## 不然画色块, 上面再一道亮边。key 是 hp / mp / exp(特殊能力条按职业配色, 传 "" 总是色块)
+static func draw_fill(canvas: CanvasItem, key: String, rect: Rect2, color: Color) -> void:
+	var tex := SkinDB.bar(key)
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	if tex != null:
+		canvas.draw_texture_rect(tex, rect, true)
+	else:
+		canvas.draw_rect(rect, color)
+		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 1.0)), color.lightened(0.4))
 
 ## 一排 count 个格子(之间隔 SLOT_GAP)连面板左右留白一起多宽: 底部那一排两头的两块
 static func bar_width(count: int) -> float:
@@ -93,11 +199,16 @@ static func label(text: String, color := TEXT, size := 14, parent: Container = n
 	return label
 
 ## 一个不抢键盘焦点的按钮: 焦点留在游戏上, 空格 / 回车不会被按钮吃掉
+## 按钮。点下去放一声(audio.json 的 ui_click, 任务 44): 界面上的按钮都是它建的
 static func button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(_click)
 	return b
+
+static func _click() -> void:
+	Sound.play("ui_click")
 
 ## 提示框跟着鼠标走(物品栏 / 技能 / 商店借去的那个): 默认摆在鼠标右下 18 px 处, 右边放不下翻到左边。
 ## 下面放不放得下按窗口带的底边算(616, 见 WINDOW_BOTTOM), 不按屏幕底: 放不下就翻到鼠标上面——
@@ -116,7 +227,7 @@ static func place_tooltip(tooltip: Control, mouse: Vector2) -> void:
 static func draw_key_badge(canvas: CanvasItem, r: Rect2, key: String) -> void:
 	canvas.draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
 	canvas.draw_rect(r, KEY, false, 1.0)
-	canvas.draw_string(ThemeDB.fallback_font, Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)
+	canvas.draw_string(UiKit.font(), Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)
 
 ## NPC 头顶的任务记号(和 DNF 一样, 有任务的 NPC 头上有标): 一个小圆里一个字——能接的是金色的 !, 能在这儿交的是金色的 ?,
 ## 接着但还没够的是灰的 ?(mark 是 QuestLog.Mark)。at = 圆心(canvas 的局部坐标)。小地图上那个大一点的也用它画
@@ -125,7 +236,7 @@ static func draw_quest_mark(canvas: CanvasItem, at: Vector2, mark: int, k := 1.0
 	canvas.draw_circle(at, 8.0 * k, Color(0.07, 0.08, 0.12, 0.92))
 	canvas.draw_arc(at, 8.0 * k, 0.0, TAU, 20, color, 1.5 * k)
 	var text := "!" if mark == QuestLog.Mark.AVAILABLE else "?"
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var size := int(13.0 * k)
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	canvas.draw_string(font, at + Vector2(-w * 0.5, 4.5 * k), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

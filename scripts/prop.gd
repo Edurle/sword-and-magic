@@ -15,14 +15,21 @@ extends Obstacle
 ##   {"kind": "npc", "at": Vector2(150, 440), "npc": "merchant", "label": "Merchant"}   写了 npc 的 NPC 能给任务(见 QuestDB / QuestLog)
 ##   {"kind": "lamp", "at": Vector2(440, 470), "glow": Color(...)}
 ##   {"kind": "pillar", "at": Vector2(170, 450), "h": 108}
+##   {"kind": "prop", "at": Vector2(300, 470), "visual": "res://assets/props/signboard.png", "blocking": true, "w": 40, "d": 20}
+##                 prop: 只有画面的摆设(装饰 / 建筑, 任务 44): 必写 visual; at 同房子 = 前沿底边的中点, w / d 是它的占地,
+##                 blocking(不写 false)= 挡不挡路
+## 画面(任务 44): 任何一种摆设都能写 visual(一段画面, 写法见 Art 的文件头): 有了就不再程序画, 占地 / 挡不挡路 / 能不能说话都不变;
+## 没写 = 程序画的占位。名字 / X 键帽 / 任务记号照旧画在画面上面
 ## 每种摆设只读自己那几个键(见 make), 别的键写了也不起作用。
 
-enum Kind { HOUSE, STALL, TREE, DEAD_TREE, ROCK, PILLAR, BARREL, LAMP, NPC }
+enum Kind { HOUSE, STALL, TREE, DEAD_TREE, ROCK, PILLAR, BARREL, LAMP, NPC, PROP }
 
 ## 描述一个摆设的字典里可以写的键(make() 读的就是这些); 读配置时按它认键(TownDB._check_keys)
-const KEYS := ["kind", "at", "w", "d", "h", "wall", "roof", "tint", "glow", "label", "shop", "npc"]
+const KEYS := ["kind", "at", "w", "d", "h", "wall", "roof", "tint", "glow", "label", "shop", "npc", "visual", "blocking"]
 ## kind 可以填的值, 和 Kind 一个顺序(kind_of 按它找; 不认识的名字当成树)
-const KIND_NAMES := ["house", "stall", "tree", "dead_tree", "rock", "pillar", "barrel", "lamp", "npc"]
+const KIND_NAMES := ["house", "stall", "tree", "dead_tree", "rock", "pillar", "barrel", "lamp", "npc", "prop"]
+## prop(只有画面的摆设)不写 w / d 时的占地(宽 x 纵深)
+const PROP_FOOTPRINT := Vector2(40.0, 24.0)
 
 ## 人物离 NPC 多近(横向 / 纵深, 像素)就能和它说话(按 X: 店员开商店, 有任务的开任务窗口)
 const TALK_RANGE := Vector2(100.0, 80.0)
@@ -83,6 +90,13 @@ static func make(p: Dictionary) -> Prop:
 	prop.position = p["at"]
 	prop.blocking = BLOCKING.has(prop.kind)
 	match prop.kind:
+		Kind.PROP:
+			# 只有画面的摆设: 落脚点同房子(前沿底边的中点, 占地往后延伸 d); 挡不挡路自己写(不写不挡)
+			prop.width = p.get("w", PROP_FOOTPRINT.x)
+			prop.depth = p.get("d", PROP_FOOTPRINT.y)
+			prop.size = Vector2(prop.width, prop.depth)
+			prop.footprint_offset = Vector2(0.0, -prop.depth * 0.5)
+			prop.blocking = p.get("blocking", false)
 		Kind.HOUSE, Kind.STALL:
 			# 落脚点 = 前沿的中点, 挡路的范围从落脚点往后延伸 depth
 			prop.width = p.get("w", 120.0)
@@ -104,6 +118,8 @@ static func make(p: Dictionary) -> Prop:
 			prop.shop = str(p.get("shop", ""))
 			prop.npc = str(p.get("npc", ""))
 	prop.label = p.get("label", "")
+	if p.has("visual"):
+		prop.visual = p["visual"]
 	return prop
 
 ## 这个 NPC 是不是店员(开着一家配置里有的商店)
@@ -132,14 +148,24 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	talkable = is_keeper()   # 之后由 Game 在城镇里每帧按人物的任务日志刷(见 Game._update_npc_marks)
 	if blocking:
-		super._ready()
+		super._ready()   # 登记成地形 + 挂画面(Obstacle 的)
+	else:
+		_add_visual()
+
+## 摆设的画面挂在落脚点上(Obstacle 的是占地区域底边的中点): 摆设的原点本来就是落脚点 / 前沿底边的中点
+func _visual_anchor() -> Vector2:
+	return Vector2.ZERO
 
 ## 占地区域(世界坐标): 以"落脚点 + 偏移"为中心的 size 大小的矩形。Obstacle 的原点在矩形的左上角, 这里的原点在落脚点。
 func footprint() -> Rect2:
 	return Rect2(global_position + footprint_offset - size * 0.5, size)
 
 # ---------------------------------------------------------------- 绘制
+## 程序画的占位; 配了画面(visual)的只画名字 / 键帽 / 任务记号(画面是 ArtNode 画的, 挂在下面)
 func _draw() -> void:
+	if not visual.is_empty():
+		_draw_over()
+		return
 	match kind:
 		Kind.HOUSE: _draw_house()
 		Kind.STALL: _draw_stall()
@@ -254,6 +280,12 @@ func _draw_npc() -> void:
 	draw_rect(Rect2(-12.0, -42.0, 24.0, 6.0), tint.darkened(0.3))
 	draw_circle(Vector2(0.0, -52.0), 9.0, Color("f0cfae"))
 	draw_rect(Rect2(-9.0, -61.0, 18.0, 6.0), tint.darkened(0.45))
+	_draw_over()
+
+## 画在画面上面的东西: NPC 的名字、能说话时的 X 键帽、任务记号(有画面的摆设也要画)
+func _draw_over() -> void:
+	if kind != Kind.NPC:
+		return
 	if label != "":
 		var font := ThemeDB.fallback_font
 		var text := I18n.t(label)

@@ -96,7 +96,7 @@ func _draw() -> void:
 		_frame.bg_color = Color(tint, 0.10)
 		_frame.border_color = Color(tint, 0.85)
 		draw_style_box(_frame, rect)
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	if has:
 		var tex := UiKit.icon(stack.def.icon)
 		if tex != null:

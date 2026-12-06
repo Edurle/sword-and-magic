@@ -552,6 +552,7 @@ func _release(seg: AttackDef) -> void:
 	var world := get_parent()
 	if world == null:
 		return
+	fx_released.emit(self, seg)   # 召唤物这一段: 召出来的时候放它自己配的特效 / 声音(别的段在 Entity._release 里发)
 	var living := summons_of(seg.skill)
 	while living.size() >= seg.summon_max:
 		(living.pop_front() as Summon).expire()

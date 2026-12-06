@@ -16,6 +16,7 @@ extends RefCounted
 ##     from        可选: 上一档是谁。不写 = 基础职业(创建角色时选的那种); 别的档靠它分成几条路(转职有几条, 觉醒只有一条)
 ##     level       可选: 进到这一档要的人物等级, >= 1 的整数, 不写 1
 ##     awaken      可选, true = 这一档是觉醒(转职之后的进阶: 名字换一个, 技能表里标了 granted 的技能天生具备), 不写 false
+##     portrait    可选(任务 44): 这一档的头像(创建角色时选基础职业的卡片上印的, 基础职业才用得上); 不写 = 卡片上只有名字
 ##     stats       可选: 属性成长, {键: 每升一级多长多少}, 键同人物表的 stats(CharacterDB.STATS), 值 >= 0。
 ##                 按人物等级算、不看几级转的职(和 DNF 第三季之后一样); 没写的键沿用上一档的, 基础职业没写就是 0
 ##     special     可选: 这一档的特殊能力条(原来在人物表里的那一块, 格式见 CharacterDB.parse_special)。不写沿用上一档的;
@@ -153,7 +154,7 @@ static func _parse(data: Dictionary) -> void:
 
 ## 一档职业(raw 是配置里的那一份)。id / name 不合格、from / level / stats 写坏了的报出来; 整份不合格的返回 null
 static func _parse_class(raw: Dictionary, where: String) -> JobDef:
-	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special"], where)
+	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "portrait"], where)
 	var d := JobDef.new()
 	var id = raw.get("id", "")
 	if id is String and id != "":
@@ -202,6 +203,12 @@ static func _parse_class(raw: Dictionary, where: String) -> JobDef:
 			_fail("%s '%s' 的 stats 要是一个对象 {键: 每级的量}: '%s', 当没有" % [where, d.id, str(stats)])
 	if raw.has("special"):
 		d.special = CharacterDB.parse_special(raw["special"], "%s '%s' 的 special" % [where, d.id], _fail)
+	if raw.has("portrait"):
+		var path := str(raw["portrait"])
+		if path != "" and Art.exists(path) and load(path) is Texture2D:
+			d.portrait = load(path) as Texture2D
+		else:
+			_fail("%s '%s' 的 portrait 读不出图(创建角色时卡片上的头像): '%s', 当没配" % [where, d.id, path])
 	return d
 
 ## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)

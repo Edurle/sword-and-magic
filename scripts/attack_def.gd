@@ -55,6 +55,14 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 挥砍特效的颜色和大小(见 SlashFx)
 @export var fx_color := Color(1.0, 0.97, 0.85)
 @export var fx_size := 1.0
+## 这一段放出去的那一刻放的特效(任务 44; ArtFx.parse 整理过的): 配置里判定段的 fx / 普攻那一段的 fx / 怪物一招的 fx.cast。
+## 放在出招的人身上(跟着朝向翻), 由界面放(main.gd 听 Entity.fx_released)。空 = 这一段不自己放
+@export var fx: Dictionary = {}
+## 这一段打中了放的特效(技能 / 怪物一招的 fx.hit, 同一份的每一段都带着): 放在打中的地方。空 = data/fx.json 的 hit / crit
+@export var fx_hit: Dictionary = {}
+## 这一段放出去的时候放的音效(AudioDB.parse_sound 整理过的): 配置里普攻那一段的 sound / 怪物一招的 sound(只跟着第一段)。
+## 空 = 人物的近身判定走 audio.json 的 swing, 别的不放
+@export var sound: Dictionary = {}
 ## 这份动作数据的时间轴按它压缩过(> 1 = 更快), 动画也按它播(Entity._enter_state): 人物的动作按攻速 / 施放速度算,
 ## 时长、判定的起止都除以了它, 前冲速度乘了它(冲的距离不变)。怪物表里的攻击和没按速度算过的是 1
 @export var speed := 1.0

@@ -4,6 +4,7 @@
 			"id": "elmsford",
 			"name": "Elmsford",
 			"start": "market_square",
+			"bgm": "res://assets/audio/bgm/town.ogg",
 			"palette": {
 				"ground_a": "#7a776f", "ground_b": "#716e66",
 				"sky_top": "#4f8fd0", "sky_horizon": "#f1dcb8",
@@ -59,6 +60,7 @@
 				},
 				{
 					"id": "north_quarter", "name": "North Quarter", "cell": [0, -1], "depth": 320,
+					"bg": "res://assets/backgrounds/town_test.png",
 					"exits": ["down"],
 					"portals": ["black_marsh"],
 					"props": [
@@ -68,7 +70,8 @@
 						{ "kind": "tree", "at": [950, 520] },
 						{ "kind": "lamp", "at": [480, 450], "glow": "#b48cff" },
 						{ "kind": "lamp", "at": [800, 450], "glow": "#b48cff" },
-						{ "kind": "npc", "at": [740, 400], "npc": "north_guard", "label": "Guard", "tint": "#55607a" }
+						{ "kind": "npc", "at": [740, 400], "npc": "north_guard", "label": "Guard", "tint": "#55607a" },
+						{ "kind": "prop", "at": [600, 480], "visual": "res://assets/props/signboard.png", "w": 40, "d": 16 }
 					]
 				},
 				{

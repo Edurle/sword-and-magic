@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://bfr6c4ushhinc"
+path="res://.godot/imported/placeholder.fnt-27922c376d8c5bc7da2ceb1b8a7bba37.fontdata"
+
+[deps]
+
+source_file="res://assets/fonts/placeholder.fnt"
+dest_files=["res://.godot/imported/placeholder.fnt-27922c376d8c5bc7da2ceb1b8a7bba37.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

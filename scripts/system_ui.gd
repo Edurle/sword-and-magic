@@ -8,8 +8,9 @@ extends CanvasLayer
 ##                    改键等着按键的时候连它也截住(那时按键在 _input 里就收下了, 到不了 _unhandled_input)
 ##   系统菜单         三个按钮, 鼠标点: Options(换成设置窗口)/ Character Select(确认之后 Game.return_to_title: 先存盘再换回选人界面)/
 ##                    Quit Game(确认之后 Game.quit_game: 先存盘再退出)
-##   设置窗口         两页: Game(语言、技能指令输入、卖稀有及以上先确认)/ Keys(每个动作两格键位: 点一格 = 等着按键, 右键 = 清掉, 改键的规则见 Settings)。
+##   设置窗口         两页: Game(语言、技能指令输入、卖稀有及以上先确认、三条音量)/ Keys(每个动作两格键位: 点一格 = 等着按键, 右键 = 清掉, 改键的规则见 Settings)。
 ##                    改了立刻生效、记进设置文件。Back = 回到系统菜单(和 Esc 一样)
+##   音量(任务 44)   背景音乐 / 音效 / 配音各一条滑块(0 ~ 100): 记在 Settings 的 [volume] 里, 拖的时候当场套到总线上(Sound.set_volume)
 ##   模态             铺满屏幕的一层压暗并挡住鼠标; 别的窗口不关, 开在它后面。打开的时候把物品栏 / 技能界面的提示框收起来(on_open)
 ## 图层 15(main.tscn): 窗口提到最前(4)、横幅(5)、各处的提示框(10 / 11)和技能的重置确认框(12)的上面, 大地图(20)、黑屏过渡(100)的下面。
 ## 文字都过 I18n.t / f(见 i18n.gd): retranslate() 把写死的文字重写一遍, 换语言、改设置(也走它, 见 I18n.refresh_texts)都跟着换
@@ -22,6 +23,11 @@ const OPTIONS_SIZE := Vector2(680.0, 450.0)
 const LABEL_WIDTH := 250.0
 const SWITCH_WIDTH := 72.0
 const LANGUAGE_WIDTH := 110.0
+## 音量的滑块多宽 / 右边写数的标签多宽
+const SLIDER_WIDTH := 216.0
+const VALUE_WIDTH := 44.0
+## 三条音量的名字(英文原文, 翻译键)
+const VOLUME_NAMES := {"bgm": "BGM Volume", "sfx": "SFX Volume", "voice": "Voice Volume"}
 ## 按键那一页: 一排几个动作、动作的名字多宽、一格键位的按钮多大
 const KEY_COLUMNS := 3
 const KEY_LABEL_WIDTH := 104.0
@@ -55,6 +61,9 @@ var _lang_buttons: Array[Button] = []
 ## 开关的键(commands / confirm_sell)-> 它的按钮 / 它下面那行说明
 var _switch_buttons: Dictionary = {}
 var _descriptions: Dictionary = {}
+## 音量: 总线的名字 -> 滑块 / 写着数的标签
+var _sliders: Dictionary = {}
+var _slider_values: Dictionary = {}
 ## 动作 -> [第 1 格的按钮, 第 2 格的按钮] / 动作 -> 它的名字那一行
 var _key_buttons: Dictionary = {}
 var _key_labels: Dictionary = {}
@@ -199,12 +208,19 @@ func _on_switch(option: String) -> void:
 func _on_language(id: String) -> void:
 	I18n.set_locale(id)
 
-## 恢复默认: 开关和按键都回默认
+## 恢复默认: 开关、音量和按键都回默认
 func _reset_all() -> void:
 	_end_capture()
 	Settings.reset_options()
 	Settings.reset_keys()
+	Sound.apply_volumes()
 	_set_status(I18n.t("Everything is back to the defaults."))
+
+## 拖了一条音量(0 ~ 100): 记进设置、当场套到总线上
+func _on_volume(value: float, bus: String) -> void:
+	Settings.set_volume(bus, value)
+	Sound.set_volume(bus, Settings.volume(bus))
+	_paint_volumes()
 
 ## 点了一格键位: 等着按键
 func _start_capture(action: String, slot: int) -> void:
@@ -320,6 +336,14 @@ func _paint_game_page() -> void:
 	else:
 		(_descriptions["commands"] as Label).text = I18n.t("Tap a skill's command to cast it without using the skill bar.")
 	(_descriptions["confirm_sell"] as Label).text = I18n.t("The shop asks before selling rare, epic or legendary gear.")
+	_paint_volumes()
+
+## 音量的三条滑块和右边的数(不触发 value_changed)
+func _paint_volumes() -> void:
+	for bus: String in _sliders:
+		var v := Settings.volume(bus)
+		(_sliders[bus] as HSlider).set_value_no_signal(v)
+		(_slider_values[bus] as Label).text = str(roundi(v))
 
 ## Keys 页: 每个动作的名字, 每一格键位写键名(空格位是 —), 正在等着按键的那一格写 ...
 func _paint_keys() -> void:
@@ -401,6 +425,13 @@ func switch_button(option: String) -> Button:
 	return _switch_buttons[option]
 
 ## 开关 option 下面那行说明
+## 音量那条滑块现在指着几(0 ~ 100; 测试 / 截图用)
+func volume_value(bus: String) -> float:
+	return (_sliders[bus] as HSlider).value if _sliders.has(bus) else -1.0
+
+func volume_slider(bus: String) -> HSlider:
+	return _sliders.get(bus)
+
 func description_text(option: String) -> String:
 	return (_descriptions[option] as Label).text
 
@@ -466,9 +497,7 @@ func _centered(parent: Control) -> PanelContainer:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	parent.add_child(center)
 	var panel := PanelContainer.new()
-	var style := UiKit.panel_style()
-	style.bg_color.a = 1.0
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color.TRANSPARENT, true))
 	center.add_child(panel)
 	return panel
 
@@ -590,6 +619,26 @@ func _build_game_page() -> void:
 		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_descriptions[option] = desc
 		_gap(_game_page, 10.0)
+	# 音量(任务 44): 背景音乐 / 音效 / 配音各一条滑块, 右边写着多少(0 ~ 100)
+	for bus: String in Settings.BUSES:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 6)
+		_game_page.add_child(line)
+		_option_label(line, I18n.t(VOLUME_NAMES[bus]))
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 100.0
+		slider.step = 1.0
+		slider.custom_minimum_size = Vector2(SLIDER_WIDTH, 0.0)
+		slider.focus_mode = Control.FOCUS_NONE   # 不吃方向键(开着菜单的时候别的按键都该截住)
+		slider.value_changed.connect(_on_volume.bind(bus))
+		line.add_child(slider)
+		_sliders[bus] = slider
+		var value := UiKit.label("", UiKit.TEXT, 14, line)
+		value.custom_minimum_size.x = VALUE_WIDTH
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_slider_values[bus] = value
+		_gap(_game_page, 6.0)
 
 func _option_label(parent: Container, text: String) -> Label:
 	var label := UiKit.label(text, UiKit.TEXT, 14, parent)

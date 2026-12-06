@@ -461,7 +461,7 @@ func _fill_detail(box: VBoxContainer, item, with_buttons: bool) -> void:
 	where.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var desc := UiKit.label(I18n.t(item.desc), UiKit.TEXT, 13, box)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(0.0, ThemeDB.fallback_font.get_height(13) * float(DESC_LINES))
+	desc.custom_minimum_size = Vector2(0.0, UiKit.font().get_height(13) * float(DESC_LINES))
 	_spacer(box, 4)
 	if quest != null:
 		for i in quest.goals.size():
@@ -884,9 +884,7 @@ func _build_confirm() -> void:
 	_confirm.add_child(dim)
 	var panel := PanelContainer.new()
 	# 它压在任务手册的清单和说明上面: 底板要不透明的, 不然后面的字会透上来
-	var opaque := UiKit.panel_style()
-	opaque.bg_color = Color(0.05, 0.06, 0.1, 1.0)
-	panel.add_theme_stylebox_override("panel", opaque)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color.TRANSPARENT, true))
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -1046,7 +1044,7 @@ class QuestRow extends Control:
 		draw_style_box(_frame, r.grow(-0.75))
 		if action != null:
 			_layout_action()
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		# 字最多写到哪儿: 右边留白, 有按钮的写到按钮前面
 		var limit := r.size.x - 8.0
 		if action != null:

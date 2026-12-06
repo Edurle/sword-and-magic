@@ -2,7 +2,7 @@
 	"events": [
 		{ "id": "buried_chest", "kind": "chest", "name": "Buried Chest", "breakable": "old_chest" },
 		{ "id": "rest_stop", "kind": "merchant", "name": "Rest Stop", "shop": "dungeon_supply", "blocking": true },
-		{ "id": "healing_spring", "kind": "heal", "name": "Healing Spring", "hp": 100, "mp": 100 },
+		{ "id": "healing_spring", "kind": "heal", "name": "Healing Spring", "hp": 100, "mp": 100, "sound": "res://assets/audio/sfx/potion.wav" },
 		{ "id": "lucky_pot", "kind": "gamble", "name": "Lucky Pot", "price": 30, "per_level": 10, "outcomes": [
 			{ "weight": 4, "drop_table": "lucky_pot" },
 			{ "weight": 3 },

@@ -1,0 +1,34 @@
+{
+	"bgm": {
+		"title": "res://assets/audio/bgm/title.ogg",
+		"town": "res://assets/audio/bgm/town.ogg",
+		"dungeon": "res://assets/audio/bgm/dungeon.ogg"
+	},
+	"sounds": {
+		"hit": { "files": ["res://assets/audio/sfx/hit.wav"], "pitch": [0.9, 1.1], "gap": 0.04 },
+		"crit": { "files": ["res://assets/audio/sfx/crit.wav"], "gap": 0.04 },
+		"miss": "res://assets/audio/sfx/fail.wav",
+		"hurt": { "files": ["res://assets/audio/sfx/hurt.wav"], "gap": 0.1 },
+		"die": "res://assets/audio/sfx/die.wav",
+		"player_dead": "res://assets/audio/sfx/die.wav",
+		"breakable_hit": "res://assets/audio/sfx/break.wav",
+		"breakable_break": { "files": ["res://assets/audio/sfx/break.wav"], "volume": -3, "pitch": [0.8, 0.9] },
+		"trap_fire": "res://assets/audio/sfx/spike.wav",
+		"trap_hit": "res://assets/audio/sfx/hurt.wav",
+		"swing": { "files": ["res://assets/audio/sfx/swing.wav"], "gap": 0.06 },
+		"cast": "res://assets/audio/sfx/swing.wav",
+		"cast_fail": "res://assets/audio/sfx/fail.wav",
+		"healed": "res://assets/audio/sfx/potion.wav",
+		"potion": "res://assets/audio/sfx/potion.wav",
+		"event": "res://assets/audio/sfx/potion.wav",
+		"pickup": "res://assets/audio/sfx/coin.wav",
+		"gold": "res://assets/audio/sfx/coin.wav",
+		"level_up": "res://assets/audio/sfx/level_up.wav",
+		"quest": "res://assets/audio/sfx/level_up.wav",
+		"ui_click": "res://assets/audio/sfx/click.wav",
+		"ui_error": "res://assets/audio/sfx/fail.wav",
+		"room_clear": "res://assets/audio/sfx/level_up.wav",
+		"dungeon_clear": "res://assets/audio/sfx/level_up.wav",
+		"door": "res://assets/audio/sfx/door.wav"
+	}
+}

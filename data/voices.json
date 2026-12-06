@@ -1,0 +1,8 @@
+{
+	"fallback": "en",
+	"voices": {
+		"level_up": { "en": "res://assets/voice/en/level_up.wav", "zh_CN": "res://assets/voice/zh_CN/level_up.wav" },
+		"skill.flame_slash": { "en": "res://assets/voice/en/cast.wav", "zh_CN": "res://assets/voice/zh_CN/cast.wav" },
+		"hurt@berserker": { "en": "res://assets/voice/en/cast.wav" }
+	}
+}

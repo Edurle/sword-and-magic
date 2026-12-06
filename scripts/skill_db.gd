@@ -20,6 +20,8 @@ extends RefCounted
 ##                         knockback / launch / down / hitstop / stun / lunge   可选(>= 0)
 ##                         down          可选: 这一段把目标放倒多久(秒); 不击飞只写 down = 当场放倒, 击飞的不写 = 落地后按默认时间倒地(见 AttackDef.down_time)
 ##                         cancel_from   可选: 最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to
+##                         fx            可选(任务 44): 这一段的近身判定放出去的那一刻在人物身上放一次的特效(一段特效, 写法见下面"判定段的 fx")
+##                         sound          可选(任务 44): 这一段放出去的时候放的音效(一段 sound); 不写 = audio.json 里 swing 那一段
 ##             air         空中攻击的一段, 字段同上(不用 cancel_from; anim 不写是 attack_air)
 ##             dash        可选, 冲刺 / 跑攻(和 DNF 一样: 地面上双击并按住左 / 右方向键 = 冲刺, 冲刺中按攻击键 = 跑攻, 见 Player);
 ##                         不写 = 人物不会冲刺。字段:
@@ -60,7 +62,11 @@ extends RefCounted
 ##              "hover"  空中也能放, 施放期间停在空中(滞空, DNF 的空中射击那种), 动作播完接着落
 ##              "land"   空中也能放, 放的时候很快落地(DNF 的银光落刃那种), 落地之后动作接着播完
 ##              "only"   只能在空中放(DNF 的空中连斩那种)
-##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选
+##   sound      可选(任务 44): 放这个技能的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写 = audio.json 里 cast 那一段
+##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选。还能写两段特效(任务 44; 一段特效 = 一个 visual——图 / 序列帧 /
+##              Spine / 粒子场景, 写法见 Art 的文件头——再能写 time 活几秒 / facing 跟着朝向翻, 见 ArtFx):
+##              cast   放这个技能的那一刻在人物脚底放一次(写了它, 近身判定放出去的时候不再放特效表的 swing)
+##              hit    这个技能的每一段打中了, 在打中的地方放一次
 ##   armor      可选, true = 霸体: 攻击技能是施放的期间, 增益技能是增益生效的期间(所以要有 stats 和 time)。
 ##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
 ##   command    可选, 指令: "↓→+attack" = 依次点按箭头(← ↑ → ↓, 1 ~ 4 个, 屏幕上的绝对方向), 最后按加号后面的键
@@ -99,6 +105,8 @@ extends RefCounted
 ##            max      可选: 同时最多几只(>= 1 的整数), 不写是 1; 超过时最早的那只消失
 ##            hp       可选: 生命是怪物表里的几倍(value, 每一级都要 > 0), 不写是 1
 ##            这一段没有伤害 / 判定框 / 减益(它拿自己的攻击打)
+##   fx(写在任何一种判定段上, 可选; 任务 44): 这一段放出去的那一刻在出招的人身上放一次的特效(一段特效: 写法同上面 fx 的 cast),
+##            放完自己没; 召唤物那一段也能写(召出来的时候放)。近身判定那一段不写 fx、技能也没写 fx.cast 的, 放特效表(data/fx.json)里的 swing
 ##   debuff(写在 melee / shot / field 段上, 可选): 打中了(命中率掷过了)再给目标上的减益, 和 DNF 的减速 / 减防类技能一样持续一段时间。
 ##            目标无敌 / 没打中 / 被这一下打死了的不上。人物的减益并进能力(和增益一个算法, 见 Player._refresh_stats), 怪物的见 Monster._refresh_stats
 ##            name   英文名(翻译键): 落在目标身上时头顶飘一下, 提示框里也写。同名的减益算一种: 再上一次重新计时, 不叠加
@@ -147,13 +155,13 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "fx", "armor", "command", "air"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
-const HIT_COMMON_KEYS := ["kind", "from", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment"]
-## 召唤物那一段只有这两个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
-const HIT_SUMMON_KEYS := ["kind", "from"]
+const HIT_COMMON_KEYS := ["kind", "from", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
+## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
+const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段
 const MELEE_KEYS := ["to"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
@@ -166,7 +174,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(80.0, 32.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
-const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from"]
+const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
 const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
@@ -512,7 +520,14 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 	if not (fx is Dictionary):
 		_fail("%s 的 fx 不是一个对象: '%s'" % [where, str(fx)])
 		fx = {}
-	_check_keys(fx, ["color", "size"], "%s 的 fx" % where)
+	# 放技能的音效(任务 44): 不写 = audio.json 里 cast 那一段
+	def.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail) if raw.has("sound") else {}
+	_check_keys(fx, ["color", "size", "cast", "hit"], "%s 的 fx" % where)
+	# 特效(任务 44): cast 放技能的时候 / hit 打中了的时候
+	var cast_fx: Dictionary = ArtFx.parse(fx["cast"], "%s 的 fx.cast" % where, _fail) if fx.has("cast") else {}
+	def.fx_cast = cast_fx
+	var hit_fx: Dictionary = ArtFx.parse(fx["hit"], "%s 的 fx.hit" % where, _fail) if fx.has("hit") else {}
+	def.fx_hit = hit_fx
 	var hex := str(fx.get("color", "#ffffff"))
 	if Color.html_is_valid(hex):
 		def.fx_color = Color(hex)
@@ -729,6 +744,10 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
 	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge"]:
 		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
+	if raw.has("fx"):
+		a.fx = ArtFx.parse(raw["fx"], "%s 的 fx" % where, _fail)
+	if raw.has("sound"):
+		a.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail)
 	if chained:
 		a.cancel_from = _non_negative(raw.get("cancel_from", a.active_to), "%s 的 cancel_from" % where, a.active_to)
 		# 接下一段会掐掉这一段的判定: 不能比判定窗口关得早
@@ -791,6 +810,8 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			_fail("%s: 和上一段判定在时间上重叠了(上一段到 %.2f 才结束)" % [label, last_to])
 		last_to = to
 		var hit := {"kind": kind as AttackDef.Kind, "from": from, "to": to}
+		if e.has("fx"):
+			hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
 		match kind:
 			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 				hit["box"] = _parse_box(e.get("box", []), label)
@@ -1302,6 +1323,8 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 		a.super_armor = def.super_armor
 		a.fx_color = def.fx_color
 		a.fx_size = def.fx_size
+		a.fx = hit.get("fx", {})
+		a.fx_hit = def.fx_hit
 		segments.append(a)
 	var first: AttackDef = segments[0]
 	for i in range(1, segments.size()):

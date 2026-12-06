@@ -27,6 +27,8 @@ var price := 0
 var per_level := 0
 ## 一趟里能用几次: 治疗不写 1, 赌一把不写 0; 0 = 不限
 var uses := 1
+## 用了一次放的音效(任务 44; 治疗 / 赌一把用的时候, AudioDB.parse_sound 整理过的); 空 = audio.json 里 event 那一段。宝箱 / 商人的不放
+var sound: Dictionary = {}
 ## 赌一把的结果, 按配置里的顺序, 用的时候按权重抽一条:
 ## {"weight": 权重, "drop_table": 掉落表的 id} / {"weight": 权重, "damage_pct": 掉最大 HP 的百分之几} / {"weight": 权重}(什么都没有)
 var outcomes: Array[Dictionary] = []

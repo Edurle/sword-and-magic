@@ -900,4 +900,4 @@ class GoldTag extends Control:
 		draw_circle(Vector2(8.0, cy), 6.0, color.darkened(0.45))
 		draw_circle(Vector2(8.0, cy), 4.6, color)
 		draw_circle(Vector2(6.6, cy - 1.6), 1.4, color.lightened(0.5))
-		draw_string(ThemeDB.fallback_font, Vector2(18.0, cy + 5.0), text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 18.0, TEXT_SIZE, UiKit.KEY)
+		draw_string(UiKit.font(), Vector2(18.0, cy + 5.0), text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 18.0, TEXT_SIZE, UiKit.KEY)

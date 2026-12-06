@@ -32,6 +32,8 @@ const PALETTE_KEYS := ["ground_a", "ground_b", "sky_top", "sky_horizon", "hills_
 var def: GameData.PlaceDef = null
 ## 所在地图的配色, 进场景树之前由 PlaceMap 设置
 var palette: Dictionary = {}
+## 所在地图(城镇)给门配的画面(MapDef.portal), 进场景树之前由 PlaceMap 设置(区域的 portal 盖过它)
+var gate_visual: Dictionary = {}
 ## 在地图上的格子
 var cell := Vector2i.ZERO
 var portals: Array[Portal] = []
@@ -67,6 +69,7 @@ func build(p_def: GameData.PlaceDef) -> void:
 	arena.doors = dirs
 	arena.open_edges = open
 	arena.doors_locked = false
+	arena.bg = def.bg
 	for b in def.blocks:
 		var ob := Obstacle.new()
 		ob.position = b["rect"].position
@@ -74,14 +77,20 @@ func build(p_def: GameData.PlaceDef) -> void:
 		ob.block_height = b["height"]
 		ob.top_color = b["top"]
 		ob.front_color = b["front"]
+		ob.visual = b.get("visual", {})
 		world.add_child(ob)
 	for p in def.props:
 		world.add_child(Prop.make(p))
-	# 门在后墙脚下从左到右均匀排开
+	# 门在后墙脚下从左到右均匀排开。画面: 区域自己写的优先, 不然城镇的, 都没有 = 程序画的拱门
 	var count := def.portals.size()
 	for p in def.portals:
 		var portal := Portal.new()
 		portal.setup(p)
+		var area := WorldDB.area(p.target_id)
+		if area != null and not area.portal.is_empty():
+			portal.set_visual(area.portal)
+		elif not gate_visual.is_empty():
+			portal.set_visual(gate_visual)
 		portal.stand_at(arena.size.x * float(p.slot + 1) / float(count + 1), arena.position.y + GATE_INSET)
 		world.add_child(portal)
 		portals.append(portal)

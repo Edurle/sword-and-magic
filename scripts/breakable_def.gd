@@ -6,8 +6,11 @@ extends RefCounted
 var id := ""
 ## 名字(英文原文, 翻译键): 任务的目标里会写"打碎几个什么"。不写 = id
 var display_name := ""
-## 画成什么样: Breakable.SHAPES 里的一个(占位的画法, 以后换成图片 / Spine)
+## 画成什么样: Breakable.SHAPES 里的一个; 没配画面(下面的 visual)的时候按它程序画
 var shape := "pot"
+## 画面(任务 44, 配置里的 visual; 见 BreakableDB 的文件头): {"idle": 画面, "hit": 挨过打之后的画面(可选), "break": 碎的时候的特效(可选)}。
+## 空 = 按 shape 程序画
+var visual: Dictionary = {}
 ## 打几下碎(>= 1): 每挨一下减 1, 到 0 就碎。和伤害的大小无关
 var hits := 1
 ## 脚底占地(宽 × 纵深), 只用于地形卡位。受击框 = 占地区域往上长 height 那么高
@@ -21,3 +24,13 @@ var body := Color("a07a4c")
 var accent := Color("3a3f4c")
 ## 掉落表的 id(data/drops.json 里 monsters 的 id, 和怪物共用那套掉落表); 空 = 不掉东西
 var drop_table := ""
+
+## 配没配画面(配了就不再程序画)
+func has_visual() -> bool:
+	return visual.has("idle")
+
+## 现在该显示的画面(Art.parse 整理过的 visual): 挨过打、配了 hit 的换 hit 那个, 不然 idle。空 = 程序画
+func visual_state(damaged: bool) -> Dictionary:
+	if damaged and visual.has("hit"):
+		return visual["hit"]
+	return visual.get("idle", {})

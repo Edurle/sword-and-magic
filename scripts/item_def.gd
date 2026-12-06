@@ -16,8 +16,14 @@ var rarity := ""
 var level := 0
 ## 怪物会不会掉: false 的(比如称号)不进随机装备的池(见 DropDB.gear_pool)
 var monster_drop := true
-## 图标的资源路径
+## 图标的资源路径。没写图标、写了掉落图(drop)的 = 从掉落图上裁一块(Art.icon_key: 路径 + # + 裁哪儿), 见 ItemDB
 var icon := ""
+## 掉落图(任务 44): 掉在地上 / 扔在地上的时候摆的那张图, 按原尺寸、底边对着脚底; 空 = 地上摆的还是图标
+var drop := ""
+## 掉落图上拿哪一块当图标([x, y, 宽, 高], 像素); 没 size 的 = 整张缩成图标。只在"没写图标、写了掉落图"的时候用
+var icon_crop := Rect2()
+## 用它的时候放的音效(任务 44; AudioDB.parse_sound 整理过的); 空 = audio.json 里 potion 那一段
+var sound: Dictionary = {}
 ## 装备的属性加成: 键见 ItemDB.STAT_INFO
 var stats: Dictionary = {}
 ## 所属的套装(ItemDB.sets() 里的 id); 不属于任何套装时为空

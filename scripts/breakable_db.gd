@@ -13,7 +13,15 @@ extends RefCounted
 ##     name        可选: 名字(英文原文, 翻译键), 任务的目标里写"打碎几个什么"用; 不写 / 写成空的 = id。
 ##                 怪物头顶不显示它(它没有名字和血条)
 ##     shape       可选: 画成什么样, barrel(木桶)/ pot(罐子)/ crate(木箱)/ rock(石头)/ chest(宝箱, 奇遇房的事件用的, 见 EventDB)里的一个(Breakable.SHAPES);
-##                 不写 pot。占位的画法, 以后换成图片
+##                 不写 pot。没配 visual 时按它程序画(占位的画法)
+##     visual      可选(任务 44): 画面, 替掉程序画的形状。一个 visual = 只有待机的画面; 或者一个对象分三段:
+##                     {"visual": {"idle": "res://assets/breakables/crate.png",
+##                                "hit": {"sheet": "res://assets/breakables/crate_hit.png", "frame": [34, 42]},
+##                                "break": {"sheet": "res://assets/breakables/crate_break.png", "frame": [34, 42], "fps": 16}}}
+##                 idle   待机的画面(写成了对象的必写): 一段 visual(写法见 Art 的文件头: 图 / 序列帧 / Spine / 场景), 底边中点对在占地区域的中心上
+##                 hit    可选: 挨过打、还没碎的时候换成它(一段 visual); 不写 = 挨了打还是待机那个
+##                 break  可选: 碎的那一下在它站的地方放一次的特效(一段特效, 比 visual 多能写 time / facing, 见 ArtFx); 不写 = data/fx.json 里 break 那一段 /
+##                        程序画的碎片(DebrisFx)。受击框还是按 size / height 算, 规则不依赖画面
 ##     hits        可选: 打几下碎(>= 1 的整数), 不写 1。和伤害的大小无关
 ##     size        可选: 脚底占地 [宽, 纵深](都要 > 0, 像素), 挡路和受击框都用它; 不写 [26, 18]
 ##     height      可选: 身体离地多高(像素, > 0), 不写 40。受击框 = 占地区域往上长这么高
@@ -117,7 +125,7 @@ static func _parse_breakable(raw: Dictionary) -> BreakableDef:
 		_fail("可破坏物 '%s': id 重复了, 这一种不要了" % id)
 		return null
 	var where := "可破坏物 '%s'" % id
-	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name"], where)
+	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name", "visual"], where)
 	var d := BreakableDef.new()
 	d.id = id
 	d.display_name = id
@@ -163,11 +171,37 @@ static func _parse_breakable(raw: Dictionary) -> BreakableDef:
 		_fail("%s 的 accent 要是一个颜色(#rrggbb): '%s', 先按 #%s 算" % [where, str(raw["accent"]), d.accent.to_html(false)])
 	else:
 		d.accent = accent
+	if raw.has("visual"):
+		d.visual = _parse_visual(raw["visual"], "%s 的 visual" % where)
 	d.drop_table = str(raw.get("drop_table", ""))
 	if d.drop_table != "" and not DropDB.has_table(d.drop_table):
 		_fail("%s: 没有掉落表 '%s', 先按不掉东西算" % [where, d.drop_table])
 		d.drop_table = ""
 	return d
+
+## 画面: 一个 visual(只有待机的), 或者 {"idle", "hit", "break"} 的对象(写法见文件头)。整理成同样键的字典(idle / hit 是 Art.parse 过的 visual,
+## break 是 ArtFx.parse 过的特效); 写错了由 _fail 报, 返回 {} = 当没写(按 shape 程序画)
+static func _parse_visual(raw: Variant, where: String) -> Dictionary:
+	var out: Dictionary = {}
+	if raw is Dictionary and (raw.has("idle") or raw.has("hit") or raw.has("break")):
+		_check_keys(raw, ["idle", "hit", "break"], where)
+		for k in ["idle", "hit"]:
+			if raw.has(k):
+				var spec := Art.parse(raw[k], "%s 的 %s" % [where, k], _fail)
+				if not spec.is_empty():
+					out[k] = spec
+		if raw.has("break"):
+			var fx := ArtFx.parse(raw["break"], "%s 的 break" % where, _fail)
+			if not fx.is_empty():
+				out["break"] = fx
+		if not out.has("idle"):
+			_fail("%s: 写成了对象的话要有 idle(待机的画面), 当没写" % where)
+			return {}
+		return out
+	var idle := Art.parse(raw, where, _fail)
+	if not idle.is_empty():
+		out["idle"] = idle
+	return out
 
 # ---------------------------------------------------------------- 查询
 ## 只查已经读进来的数据, 不去读文件

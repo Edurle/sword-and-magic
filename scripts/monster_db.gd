@@ -34,7 +34,10 @@ extends RefCounted
 ##       magic            可选, true = 这一招是魔法伤害(魔法型的怪): 伤害按魔法攻击力算, 目标按魔法防御力减免; 不写是物理伤害
 ##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性。这一招的每一段都是这个属性,
 ##                        伤害的最后一步乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
-##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1
+##       sound            可选(任务 44): 出这一招的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写不放(人物的招才有 audio.json 的默认)
+##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1。
+##                        还能写两段特效(任务 44; 一段特效 = 一个 visual, 写法见 Art 的文件头, 再能写 time / facing, 见 ArtFx):
+##                        cast: 这一招的第一段判定放出去的时候在怪物身上放一次; hit: 这一招的每一段打中了, 在打中的地方放一次
 ##     普攻的判定段有两种写法(二选一):
 ##       单段(和原来一样): active_from / active_to(判定的起止时间, 秒, 0 <= from < to <= duration; 不写是 0.1 / 0.2)和下面 hits 里的
 ##                         box / damage / knockback / launch / down / hitstop / stun(意思一样, 就一段近身判定)
@@ -56,6 +59,8 @@ extends RefCounted
 ##     shot(飞行物, 见 Projectile): speed 飞多快(像素 / 秒, > 0) / range 最多飞多远(像素, > 0) / pierce 可选(false = 打中第一个目标就没; 不写 = 穿过去)
 ##     field(持续区域, 见 Field): time 持续几秒(> 0) / interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5 /
 ##                  radius [横向半径, 纵深半径](像素, 都 > 0) / reach 可选: 椭圆的中心在怪物前面多远(>= 0), 不写是 0(就在它脚下) / follow 可选: true = 跟着怪物走
+##       fx               可选(写在 hits 的判定段上; 任务 44): 这一段放出去的那一刻在怪物身上放一次的特效(一段特效, 写法同上面 fx 的 cast)。
+##                        普攻的单段写法里 fx 是一招的那个对象, 判定段的特效写在它的 cast 里
 ##   技能另外有:
 ##       name             可选: 英文名(翻译键), 出招的时候头顶飘一下; 不写不飘
 ##       cooldown         可选: 冷却(秒, >= 0), 出了这一招之后至少过这么久才能再出; 不写是 5
@@ -84,7 +89,7 @@ const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_spe
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune"]
 ## 一招(普攻 / 技能)共有的字段
-const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "fx", "hits"]
+const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
 const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
 ## 技能里可以写的字段
@@ -94,12 +99,12 @@ const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "damage", "knockbac
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段。怪物的招没有召唤物(见 MonsterDef.Skill)
 const HIT_KINDS := ["melee", "shot", "field"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
-const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment"]
+const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
-## 减益(debuff)里可以写的字段 / fx 里可以写的字段
+## 减益(debuff)里可以写的字段 / fx(一招的特效)里可以写的字段: color / size 是程序画的那几个用的, cast / hit 是配了资源的特效(任务 44)
 const DEBUFF_KEYS := ["name", "time", "stats"]
-const FX_KEYS := ["color", "size"]
+const FX_KEYS := ["color", "size", "cast", "hit"]
 ## 技能不写 cooldown 时的值
 const DEFAULT_SKILL_COOLDOWN := 5.0
 ## 飞行物 / 持续区域不写 speed / range / interval / radius 时的值
@@ -313,6 +318,7 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 	move.super_armor = _flag(e.get("armor", false), "%s 的 armor" % label)
 	move.magic = _flag(e.get("magic", false), "%s 的 magic" % label)
 	move.element = _parse_element(e, label)
+	move.sound = AudioDB.parse_sound(e["sound"], "%s 的 sound" % label, _fail) if e.has("sound") else {}
 	var fx = e.get("fx", null)
 	if fx != null:
 		if not (fx is Dictionary):
@@ -324,6 +330,8 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 			_positive(move.fx_size, "%s 的 fx.size" % label)
 			if move.fx_size <= 0.0:
 				move.fx_size = 1.0
+			move.fx = ArtFx.parse(fx["cast"], "%s 的 fx.cast" % label, _fail) if fx.has("cast") else {}
+			move.fx_hit = ArtFx.parse(fx["hit"], "%s 的 fx.hit" % label, _fail) if fx.has("hit") else {}
 	var hits: Array = []
 	var raw_hits = e.get("hits", null)
 	if raw_hits == null:
@@ -353,6 +361,11 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 		var seg := _segment(hit, move)
 		if first == null:
 			first = seg
+			# 一招的 fx.cast / sound 只跟着第一段放(第一段自己写了 fx 的用它的)
+			if first.fx.is_empty():
+				first.fx = move.fx
+			if first.sound.is_empty():
+				first.sound = move.sound
 		else:
 			first.segments.append(seg)
 	return first
@@ -434,6 +447,8 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 	var ailment := _parse_ailment(e.get("ailment", null), label)
 	if not ailment.is_empty():
 		hit["ailment"] = ailment
+	if e.has("fx"):
+		hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
 	return hit
 
 ## 近身判定的窗口(写法的坑): to 要大于 from; 动作播完这一招就结束了, to 不能比动作还长。
@@ -594,6 +609,8 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.element = move.element
 	a.fx_color = move.fx_color
 	a.fx_size = move.fx_size
+	a.fx = hit.get("fx", {})   # 这一段自己的特效; 一招的 cast 在 _parse_move 里只给了第一段
+	a.fx_hit = move.fx_hit
 	a.kind = hit["kind"] as AttackDef.Kind
 	a.active_from = float(hit["from"])
 	a.active_to = float(hit["to"])

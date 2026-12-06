@@ -90,12 +90,18 @@ func _rest() -> void:
 		queue_redraw()   # 光柱 / 高亮在呼吸
 
 # ---------------------------------------------------------------- 绘制
+
+## 地上摆的是哪张图(任务 44): 道具配了掉落图的就是它(按原尺寸), 没配的是图标; 都没有 = null
+func picture() -> Texture2D:
+	var drop_tex: Texture2D = Art.texture(stack.def.drop) if stack.def.drop != "" else null
+	return drop_tex if drop_tex != null else UiKit.icon(stack.def.icon)
+
 func _draw() -> void:
 	if stack == null or stack.def == null:
 		return
 	var def := stack.def
 	var tint := ItemDB.rarity_color(def.rarity)
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	if _beam():
 		_draw_beam(tint)
 	# 影子: 飞得越高越小越淡
@@ -104,10 +110,14 @@ func _draw() -> void:
 	if highlighted and settled:
 		var pulse := 1.0 + 0.08 * sin(_time * 6.0)
 		_ellipse_line(Vector2.ZERO, Vector2(17.0, 7.0) * pulse, UiKit.KEY)
-	# 图标
-	var top := -height - ICON
-	var tex := UiKit.icon(def.icon)
-	if tex != null:
+	# 掉落图(任务 44, 配置里的 drop): 按原尺寸、底边对着脚底; 没配的还是图标(缩成一格大小)
+	var tex := picture()
+	var drop_pic: Texture2D = tex if def.drop != "" else null
+	var pic_h := float(drop_pic.get_height()) if drop_pic != null else ICON
+	var top := -height - pic_h
+	if drop_pic != null:
+		draw_texture(drop_pic, Vector2(-drop_pic.get_width() * 0.5, top))
+	elif tex != null:
 		draw_texture_rect(tex, Rect2(Vector2(-ICON * 0.5, top), Vector2(ICON, ICON)), false)
 	if stack.count > 1:
 		var text := str(stack.count)

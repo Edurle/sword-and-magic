@@ -2,7 +2,7 @@ class_name GroundGold
 extends GroundDrop
 ## 地上的一堆金币: 怪物掉下来的。弹出落地、落点怎么挑在基类 GroundDrop 里(和物品共用一套规则, 互相不压着)。
 ## 和物品不一样的是捡法(和 DNF 一样): 人物走过去自动捡, 不用按 X(见 Player._collect_gold)。
-## 画一小堆金币, 下面写多少钱。换房间时收走再放回(Dungeon._stash / _put_back)。
+## 画一小堆金币(配置了图的——shops.json 里 gold 的 image, 任务 44——摆那张图), 下面写多少钱。换房间时收走再放回(Dungeon._stash / _put_back)。
 
 ## 这一堆有多少
 var amount := 0
@@ -40,11 +40,25 @@ func take(n: int) -> void:
 		queue_free()
 
 # ---------------------------------------------------------------- 绘制
+
+## 地上摆的是哪张图(任务 44): shops.json 里 gold 的 image; 没配 / 读不出来 = null(程序画的一小堆)
+func picture() -> Texture2D:
+	return Art.texture(ShopDB.gold_image()) if ShopDB.gold_image() != "" else null
+
 func _draw() -> void:
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	# 影子: 飞得越高越小越淡
 	var k := clampf(1.0 - height / 160.0, 0.4, 1.0)
 	_ellipse(Vector2.ZERO, Vector2(11.0, 4.2) * k, Color(0.0, 0.0, 0.0, 0.3 * k))
+	# 配了图的摆图(按原尺寸、底边对着脚底), 不画程序画的那一堆
+	var image := picture()
+	if image != null:
+		draw_texture(image, Vector2(-image.get_width() * 0.5, -height - image.get_height()))
+	if settled:
+		var label := text()
+		draw_string_outline(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, 4, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, UiKit.KEY)
+		return
 	# 一小堆金币: 底下一排三枚, 上面叠两枚
 	var base := -height
 	_coin(Vector2(-8.0, base - 3.0), COIN_B)

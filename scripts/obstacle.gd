@@ -6,6 +6,8 @@ extends Node2D
 ##
 ## 本节点的 position = 占地区域的左上角, size = (宽度, 纵深)。
 ## 和实体放在同一个开启 Y 排序的容器里, 就能按纵深正确地遮挡 / 被遮挡。
+## 画面(任务 44, 配置里的 visual: 城镇大方块的 / 地牢障碍物表 obstacles.json 的): 有了就不再程序画方块,
+## 画面的底边中点对在占地区域底边的中点上(见 ArtNode)。占地区域和 block_height 不变, 规则不依赖它
 
 @export var size := Vector2(96, 40):
 	set(value):
@@ -23,6 +25,9 @@ extends Node2D
 @export var front_color := Color("414656")
 @export var edge_color := Color("1c1f29")
 
+## 画面(Art.parse 整理过的 visual); 空 = 程序画的方块
+var visual: Dictionary = {}
+
 var _battle: BattleSpace = null
 
 ## 登记到碰撞管理器, 离开场景树时注销(列表里不会留下已释放的节点, 见 BattleSpace)
@@ -38,6 +43,31 @@ func _ready() -> void:
 		_battle = get_tree().get_first_node_in_group("battle_space") as BattleSpace
 		if _battle != null:
 			_battle.register_obstacle(self)
+	_add_visual()
+
+## 有画面就挂上(ArtNode): 画面的底边中点对在 _visual_anchor() 上
+func _add_visual() -> void:
+	if visual.is_empty():
+		return
+	var art := _make_art()
+	if art != null:
+		art.position = _visual_anchor()
+		add_child(art)
+
+## 画面节点: 一个只有一个状态的 ArtNode。Breakable 的有几个状态(待机 / 挨过打), 换成它自己的
+func _make_art() -> ArtNode:
+	return ArtNode.one(visual)
+
+## 画面的锚点: 占地区域底边的中点(Obstacle 的原点在占地区域的左上角)。Prop 的在自己的落脚点上
+func _visual_anchor() -> Vector2:
+	return Vector2(size.x * 0.5, size.y)
+
+## 换了占地区域的大小(障碍物表的那种套上定义的时候): 画面跟着挪到底边的中点上
+func set_footprint(p_size: Vector2) -> void:
+	size = p_size
+	for child in get_children():
+		if child is ArtNode:
+			child.position = _visual_anchor()
 
 func _exit_tree() -> void:
 	if _battle != null and is_instance_valid(_battle):
@@ -48,6 +78,8 @@ func footprint() -> Rect2:
 	return Rect2(global_position, size)
 
 func _draw() -> void:
+	if not visual.is_empty():
+		return   # 有画面: ArtNode 画的, 方块不画了
 	var top := Rect2(Vector2(0.0, -block_height), size)
 	var front := Rect2(Vector2(0.0, size.y - block_height), Vector2(size.x, block_height))
 

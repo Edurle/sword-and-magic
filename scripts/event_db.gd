@@ -21,6 +21,7 @@ extends RefCounted
 ##     id / kind   必填: id 不能重复; kind 是 chest / merchant / heal / gamble 里的一个(EventDef.KIND_NAMES)
 ##     name        可选: 名字(英文原文, 翻译键), 不写 / 写成空的 = id
 ##     blocking    可选: 商人 / 治疗 / 赌一把的那个东西挡不挡路(不写不挡); 宝箱看可破坏物自己的 blocking
+##     sound       可选(任务 44): 用了一次放的音效(一段 sound, 写法见 AudioDB); 不写 = audio.json 里 event 那一段。宝箱 / 商人的不放
 ##     chest:      breakable   必填, 可破坏物表里的 id
 ##     merchant:   shop        必填, 商店的 id(shops.json)
 ##     heal:       hp / mp     可选: 回最大 HP / MP 的百分之几(0 ~ 100 的数), 不写 100
@@ -47,7 +48,7 @@ extends RefCounted
 
 const PATH := "res://data/events.json"
 ## 每一种事件都能写的键
-const COMMON_KEYS := ["id", "kind", "name", "blocking"]
+const COMMON_KEYS := ["id", "kind", "name", "blocking", "sound"]
 ## 赌一把的一条结果里能写的键
 const OUTCOME_KEYS := ["weight", "drop_table", "damage_pct"]
 
@@ -171,6 +172,8 @@ static func _parse_event(raw: Dictionary) -> EventDef:
 		d.blocking = blocking
 	else:
 		_fail("%s 的 blocking 要是 true(挡路)/ false(不挡路): '%s', 先按不挡路算" % [where, str(blocking)])
+	if raw.has("sound"):
+		d.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail)
 	match kind:
 		EventDef.Kind.CHEST:
 			d.breakable = str(raw.get("breakable", ""))

@@ -36,7 +36,7 @@ func _draw() -> void:
 	var cs := minf(CELL_MAX, minf(size.x / float(b.size.x), size.y / float(b.size.y)))
 	# 整个布局居中
 	var origin := (size - Vector2(b.size) * cs) * 0.5 - Vector2(b.position) * cs
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 
 	# 门: 相通的房间之间连一条线。每扇门只画一次(从 id 小的那边画)
 	for c in layout.cells:

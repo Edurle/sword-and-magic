@@ -897,7 +897,7 @@ class GoodsRow extends Control:
 			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
 			var icon_size := tex.get_size() * k
 			draw_texture_rect(tex, Rect2(Vector2(6.0, HEIGHT * 0.5) - icon_size * 0.5, icon_size), false)
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var text := right_text()
 		var pw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		draw_string(font, Vector2(r.size.x - 12.0 - pw, 20.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiKit.BAD if too_dear else ShopDB.gold_color())

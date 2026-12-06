@@ -20,6 +20,7 @@ extends RefCounted
 ##           "unlock": {"cleared": ["thunder_ruins"]}}]}
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
 ##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽)
+##     portal     可选: 城镇里通向这个区域的门配的画面(一段 visual, 写法见 Art 的文件头; 见 TownDB 里城镇的 portal), 盖过城镇给所有门配的那一个
 ##     unlock     可选, 区域的解锁条件(和 DNF 一样: 到了等级、通关了前面的地牢才开), 不写 = 一开始就开着:
 ##            level    人物至少几级(>= 1 的整数)
 ##            cleared  通关过哪些地牢才开: 地牢 id 的数组(任意一档难度通关过就算), 可以指别的区域里的地牢
@@ -53,11 +54,23 @@ extends RefCounted
 ##           breakable_count 可选: 每个单元(一屏的地面)摆几个, [最少, 最多](整数, 都 >= 0, 最少 <= 最多), 不写 [0, 2]。
 ##                       每个单元掷一次, 每个从 breakables 里按权重抽(GameData.DungeonDef.roll_breakables); 起点房 / 奇遇房不摆,
 ##                       摆在哪儿见 Room._populate。可破坏物不是怪, 不占怪物值
+##           bg 可选: 背景图(和 DNF 的城镇 / 地牢背景图一样, 任务 44)。一张图(写法见 Art 的文件头: 一张图 / 图里的一块), 再能写
+##                      fit(铺法)/ parts(换掉了场地的哪几块)/ lanes(地面的隔格加深还画不画), 同城镇街区的 bg(见 TownDB)。
+##                      还能按房间挑: 一个值(所有的房间都用它)/ [值, ...](几个里随机抽)/ {"boss": 值, "1x1": 值, "default": 值}
+##                      (键是房间的类型 normal / start / elite / event / boss 或者大小 几x几 个单元; 先看大小、再看类型、最后 default, 见 Art.parse_room_choice)。
+##                      不写 = 程序画的。每个房间挑哪张由它自己的内容种子定, 再进来还是它(Room.build)
+##           bgm 可选: 背景音乐(一段 music, 写法见 AudioDB; 换到它的时候交叉淡化), 也能按房间挑(写法同 bg); 不写 = audio.json 里 dungeon 那一段
+##           obstacles 可选: 普通房间里的障碍用哪几种(表在 data/obstacles.json, 见 ObstacleDB), 写法同 breakables; 数量还是按地面的面积算
+##                      (同没配的时候)。不写 = 随机尺寸的方块
+##           traps 可选: 普通房间允许的陷阱(和 DNF 的地刺一样, 表在 data/traps.json, 见 TrapDB / Trap), 写法同 breakables; 不写 = 这个地牢没有陷阱。
+##                      陷阱不挡路、不计入清房, 只伤人物这一边的实体
+##           trap_count 可选: 每个单元摆几个陷阱, [最少, 最多](整数, 都 >= 0, 最少 <= 最多), 不写 [0, 1]。起点房 / 奇遇房不摆; 摆在哪儿见 Room._place_traps
 ##           events 可选: 奇遇房里允许出哪些事件(和 DNF 的歇脚点 / 宝箱一样, 表在 data/events.json, 见 EventDB), 写法同 breakables:
 ##                       每一项 {"id": 事件的 id, "weight": 抽签的权重(> 0 的数, 不写 1)}; 不写 = 这个地牢的奇遇房里什么都没有。
 ##                       一个奇遇房第一次建的时候按权重抽一件摆在房间正中(GameData.DungeonDef.roll_event_room); 它不是怪, 不计入清房
 ##           校验: from 最小的那几种怪里最便宜的一种也比一个单元的怪物值贵时报错(离起点房最近的那种深度上一格的普通房间会是空的;
 ##           更深的地方这些怪照样出, 所以只查最靠前的一段就够)
+##           bg / bgm / obstacles / traps 写坏了当没写, 记一条错误; obstacles / traps 里表里没有的种类丢掉并报错; trap_count 写坏了当 0 个(同 breakable_count)
 ##           unlock 写坏了(不是对象 / 不认识的键 / level 不是 >= 1 的整数 / cleared 不是地牢 id 的数组 / quests 不是任务 id 的数组)当没写, 记一条错误;
 ##           cleared 里不认识的地牢、quests 里不认识的任务丢掉并报错; 解锁条件互相等着的地牢(A 要通关 B、B 所在的区域又要通关 A)永远开不了, 报错
 ##
@@ -66,6 +79,8 @@ extends RefCounted
 ## 想让一个区域 / 地牢到了等级、或者通关了某个地牢才开: 给它写上 unlock。
 ## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。想让它有可破坏物: 写上 breakables(种类)和 breakable_count(每个单元几个)。
 ## 想让它的奇遇房里有东西: 写上 events(允许哪些事件)。
+## 想给它换画面 / 配乐: 写上 bg(背景图)/ bgm(背景音乐), 都能按房间挑; 障碍换成图: 写上 obstacles; 想放陷阱: 写上 traps(和 trap_count)。
+## 配置文件顶上还能写 map: 世界地图的底图(一张图, 见 WorldMapUI); 不写 = 程序画的
 ## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -83,6 +98,8 @@ static var _areas: Array[GameData.AreaDef] = []                ## 按配置里�
 static var _dungeons: Dictionary = {}
 ## 地牢的 id -> 它所属的区域
 static var _owners: Dictionary = {}
+## 世界地图的底图(Art.parse 整理过的 visual); 空 = 程序画的
+static var _map: Dictionary = {}
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -113,6 +130,7 @@ static func _reset() -> void:
 	_areas.clear()
 	_dungeons.clear()
 	_owners.clear()
+	_map = {}
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -186,11 +204,12 @@ static func _color(v, where: String, fallback: Color) -> Color:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["difficulties", "regions"], "配置文件")
+	_check_keys(data, ["difficulties", "regions", "map"], "配置文件")
 	_difficulties.clear()
 	_areas.clear()
 	_dungeons.clear()
 	_owners.clear()
+	_map = Art.parse(data["map"], "配置文件的 map", _fail) if data.has("map") else {}
 
 	var ids := {}
 	for v in _list(data, "difficulties"):
@@ -333,7 +352,7 @@ static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> G
 
 ## 一个区域和它的地牢。id 缺了 / 重复了返回 null(这个区域不要了); 地牢各自校验, 坏掉的那一个不要
 static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
-	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "unlock", "dungeons"], "区域 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "portal", "unlock", "dungeons"], "区域 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("区域 %s: 要有 id" % str(raw))
@@ -352,6 +371,8 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 		_fail("%s 的 terrain 只能是 %s 里的一个: '%s'" % [where, str(TERRAINS), terrain])
 		terrain = TERRAINS[0]
 	a.terrain = terrain
+	if raw.has("portal"):
+		a.portal = Art.parse(raw["portal"], "%s 的 portal" % where, _fail)
 	a.unlock = _parse_unlock(raw.get("unlock", null), where)
 	var list = raw.get("dungeons", [])
 	if not (list is Array):
@@ -379,7 +400,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 ## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
 static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
 	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "unlock", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
-		"breakables", "breakable_count", "events"], "地牢 %s" % str(raw))
+		"breakables", "breakable_count", "events", "bg", "bgm", "obstacles", "traps", "trap_count"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -424,8 +445,16 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
 	d.breakables = _parse_entries(raw.get("breakables", []), "%s 的 breakables" % where, BreakableDB.has, "可破坏物")
 	d.events = _parse_entries(raw.get("events", []), "%s 的 events" % where, EventDB.has, "事件")
-	if raw.has("breakable_count"):   # 不写 = 每个单元 0 ~ 2 个(DungeonDef 里的默认值)
+	# 画面 / 配乐 / 障碍物 / 陷阱(任务 44): 都是可选的, 不写 = 程序画的 / 默认的
+	d.bg = Art.parse_room_choice(raw.get("bg"), "%s 的 bg" % where, _fail, Art.parse_backdrop) if raw.has("bg") else {}
+	d.bgm = Art.parse_room_choice(raw.get("bgm"), "%s 的 bgm" % where, _fail, AudioDB.parse_music) if raw.has("bgm") else {}
+	d.obstacles = _parse_entries(raw.get("obstacles", []), "%s 的 obstacles" % where, ObstacleDB.has, "障碍物")
+	d.traps = _parse_entries(raw.get("traps", []), "%s 的 traps" % where, TrapDB.has, "陷阱")
+	# 不写 = 每个单元 0 ~ 2 个可破坏物 / 0 ~ 1 个陷阱(DungeonDef 里的默认值); 写坏了记一条错误、当 0 个(两个数合成不了一个范围, 不猜是哪个)
+	if raw.has("breakable_count"):
 		d.breakable_count = _count_range(raw["breakable_count"], "%s 的 breakable_count" % where, 0)
+	if raw.has("trap_count"):
+		d.trap_count = _count_range(raw["trap_count"], "%s 的 trap_count" % where, 0)
 	_check_affordable(d, where)
 	_dungeons[id] = d
 	return d
@@ -556,6 +585,11 @@ static func areas() -> Array[GameData.AreaDef]:
 static func area(id: String) -> GameData.AreaDef:
 	ensure_loaded()
 	return _find_area(id)
+
+## 世界地图的底图(配置顶上的 map; Art.parse 整理过的 visual); 没配返回 {}
+static func map_bg() -> Dictionary:
+	ensure_loaded()
+	return _map
 
 ## 按 id 找地牢(在所有区域里找); 没有返回 null
 static func dungeon(id: String) -> GameData.DungeonDef:

@@ -11,6 +11,9 @@ extends RefCounted
 ##                    "portals": ["grand_woods"], "blocks": [...], "props": [...]}]}
 ##     id / name   城镇的 id 和名字(不写 / 写成空的 = id)。排最前面的城镇是开局和回城的那个(start_town)
 ##     start       可选, 开局 / 回城时所在的街区的 id; 不写 = 第一个街区
+##     bgm         可选, 城镇的背景音乐(一段 music, 写法见 AudioDB 的文件头); 不写 = audio.json 里 town 那一首。街区自己写了的用它自己的
+##     portal      可选, 城镇里通向区域的门的画面(一段 visual, 写法见 Art 的文件头; 画面立在门洞的脚线上); 不写 = 程序画的拱门
+##                 (区域自己在 world.json 里写的 portal 盖过它)
 ##     palette     可选, 整张地图的配色, 可以只写一部分(没写的用场地自己的默认颜色)。键(Place.PALETTE_KEYS):
 ##                 ground_a / ground_b 地面砖的两种颜色, sky_top / sky_horizon 天空, hills_far / hills_near 远山,
 ##                 front_top / front_bottom 地台前立面; 值是颜色(#rrggbb)
@@ -20,6 +23,9 @@ extends RefCounted
 ##        "blocks": [{"rect": [296, 476, 48, 24], "height": 22, "top": "#4a4f60", "front": "#2c2f3a"}],
 ##        "props": [{"kind": "npc", "at": [250, 490], "npc": "blacksmith", "label": "Blacksmith", "tint": "#a4453c", "shop": "forge"}]}
 ##     id / name   街区的 id(一个城镇里不能重)和名字(不写 / 写成空的 = id)
+##     bg          可选, 背景图(写法见 Art.parse_backdrop): 一张图, 铺满这一屏, 换掉后墙 / 天空远山、地面砖、前立面(都还可以单独留着);
+##                 fit 铺法 / lanes 隔格加深见那里。不写 = 程序画的
+##     bgm         可选, 这一块街区的背景音乐(一段 music); 不写 = 城镇的 bgm
 ##     cell        可选, 在地图上的格子 [x, y](两个整数, 可以是负的; 不写 [0, 0]): 两块场地不能在同一个格子上。
 ##                 哪两块相邻由格子决定, 走到一块场地的边缘就换到相邻的那块
 ##     depth       可选, 地面的纵深(像素, 不写 256): 场地都是一屏宽、前沿同高, 纵深各不相同
@@ -30,11 +36,14 @@ extends RefCounted
 ##     portals     可选, 后墙脚下的门: 走进去打开世界地图, 选中它通向的区域。每一项是一个区域的 id(WorldDB),
 ##                 按从左到右的顺序写: 有几扇就在后墙脚下均匀排开, 不用写位置
 ##     blocks      可选, 大方块(水池, 铁砧 ...), 挡路。rect 占地区域 [x, y, 宽, 纵深]、height 视觉高度、top 顶面的颜色、
-##                 front 正面的颜色, 四项都要写
+##                 front 正面的颜色, 四项都要写; 写了 visual(一段画面, 画面的底边中点对在占地区域底边的中点上)时 top / front 可以不写
 ##     props       可选, 摆设: house 房子 / stall 摊位 / tree 树 / dead_tree 枯树 / rock 岩石 / pillar 石柱 / barrel 木桶 /
-##                 lamp 路灯 / npc NPC。kind 和 at(落脚点 [x, y]) 必写; w / d / h(房子 / 摊位的宽和纵深、房子 / 石柱的高)、
-##                 wall / roof(房子 / 摊位)、glow(路灯)、label / tint / shop / npc(NPC)按种类可选, 键的含义见 Prop.make。
+##                 lamp 路灯 / npc NPC / prop(只有画面的装饰 / 建筑)。kind 和 at(落脚点 [x, y])必写; w / d / h(房子 / 摊位的宽和纵深、
+##                 房子 / 石柱的高)、wall / roof(房子 / 摊位)、glow(路灯)、label / tint / shop / npc(NPC)按种类可选, 键的含义见 Prop.make。
 ##                 开店的 NPC 写 shop(商店的 id, 见 ShopDB); 能接 / 交任务的 NPC 写 npc(这个 NPC 的 id, 一个城镇里不能重;
+##                 任务表里任务的 giver / turn_in 指它, 见 QuestDB)。
+##                 任何一种摆设都能写 visual(一段画面, 写法见 Art 的文件头): 换掉程序画的占位, 占地 / 挡不挡路 / 能不能说话不变;
+##                 prop 必写 visual, 还能写 w / d(占地, 不写 40 x 24)/ blocking(挡不挡路, 不写 false), 落脚点同房子(前沿底边的中点)
 ##                 任务表里任务的 giver / turn_in 指它, 见 QuestDB)
 ##   坐标都是场地局部坐标: 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592, 上沿 = 592 - depth,
 ##   越靠上(y 越小)越远。
@@ -44,6 +53,7 @@ extends RefCounted
 ## 想加一家商店: 往 shops.json 里加一份, 再给一个 NPC 写上它的 id。
 ## 想让一个 NPC 给任务: 给它写上 npc, 再往 quests.json 里加任务(giver 写这个 id)。
 ## 想加一个城镇: 往 towns 里加一份(游戏现在只用排最前面的那一个)。
+## 想换画面 / 加音乐(任务 44): 背景图写街区的 bg, 摆设 / 大方块写 visual, 门写城镇的 portal, 音乐写城镇或街区的 bgm; 没写的照旧。
 ## name / label 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ##
 ## 读完一个城镇之后再检查它的出口(只报错): 每个出口的那一边得有街区; 两边的街区都得有对着的出口(只有一边有的话
@@ -190,8 +200,12 @@ static func _parse_town(raw: Dictionary, ids: Dictionary) -> GameData.MapDef:
 		_fail("城镇 %s: 要有 id, 先叫它 '%s'" % [str(raw), id])
 	ids[id] = true
 	var where := "城镇 '%s'" % id
-	_check_keys(raw, ["id", "name", "start", "palette", "places"], where)
+	_check_keys(raw, ["id", "name", "start", "palette", "places", "bgm", "portal"], where)
 	var t := GameData.MapDef.new(id, id)
+	if raw.has("bgm"):
+		t.bgm = AudioDB.parse_music(raw["bgm"], "%s 的 bgm" % where, _fail)
+	if raw.has("portal"):
+		t.portal = Art.parse(raw["portal"], "%s 的 portal" % where, _fail)
 	t.display_name = _text(raw, "name", where, id)
 	var palette = raw.get("palette", {})
 	if palette is Dictionary:
@@ -256,8 +270,12 @@ static func _parse_place(raw: Dictionary, town: String, ids: Dictionary, cells: 
 		return null
 	ids[id] = true
 	var where := "%s 的街区 '%s'" % [town, id]
-	_check_keys(raw, ["id", "name", "cell", "depth", "spawn", "exits", "portals", "blocks", "props"], where)
+	_check_keys(raw, ["id", "name", "cell", "depth", "spawn", "exits", "portals", "blocks", "props", "bg", "bgm"], where)
 	var p := GameData.PlaceDef.new(id, id)
+	if raw.has("bg"):
+		p.bg = Art.parse_backdrop(raw["bg"], "%s 的 bg" % where, _fail)
+	if raw.has("bgm"):
+		p.bgm = AudioDB.parse_music(raw["bgm"], "%s 的 bgm" % where, _fail)
 	p.display_name = _text(raw, "name", where, id)
 	# 格子: 两个整数, 可以是负的
 	var cell = _cell(raw.get("cell", [0, 0]))
@@ -329,12 +347,13 @@ static func _parse_exit(v, where: String) -> GameData.ExitDef:
 		_fail("%s 的 %s 出口的 style 只能是 open(开放的边缘)/ door(门洞): '%s', 先按默认的算" % [where, DIR_NAMES[dir], style_name])
 	return GameData.ExitDef.new(dir, style)
 
-## 一个大方块: rect / height / top / front 四项都要写对, 有一项写坏了这个方块不要(返回空的字典)
+## 一个大方块: rect / height / top / front 四项都要写对, 有一项写坏了这个方块不要(返回空的字典)。
+## 写了 visual(一段画面)时 top / front 可以不写: 有画面的方块用不上这两种颜色
 static func _parse_block(v, where: String) -> Dictionary:
 	if not (v is Dictionary):
 		_fail("%s 不是一个对象: %s" % [where, str(v)])
 		return {}
-	_check_keys(v, ["rect", "height", "top", "front"], where)
+	_check_keys(v, ["rect", "height", "top", "front", "visual"], where)
 	var rect = _rect(v.get("rect"))
 	if rect == null:
 		_fail("%s 的 rect 要是 [x, y, 宽, 纵深](占地区域, 场地局部坐标), 宽和纵深大于 0: '%s'" % [where, str(v.get("rect"))])
@@ -342,19 +361,30 @@ static func _parse_block(v, where: String) -> Dictionary:
 	if not (_is_number(height) and float(height) >= 0.0):
 		_fail("%s 的 height 要是 >= 0 的数(视觉高度, 像素): '%s'" % [where, str(height)])
 		height = null
+	var visual := Art.parse(v["visual"], "%s 的 visual" % where, _fail) if v.has("visual") else {}
 	var top = _color(v.get("top"))
 	if top == null:
-		_fail("%s 的 top 要是一个颜色(#rrggbb): '%s'" % [where, str(v.get("top"))])
+		if visual.is_empty() or v.has("top"):
+			_fail("%s 的 top 要是一个颜色(#rrggbb): '%s'" % [where, str(v.get("top"))])
+		else:
+			top = Color("707789")   # 有画面的方块: 顶面的颜色用不上, 给一个占位的
 	var front = _color(v.get("front"))
 	if front == null:
-		_fail("%s 的 front 要是一个颜色(#rrggbb): '%s'" % [where, str(v.get("front"))])
+		if visual.is_empty() or v.has("front"):
+			_fail("%s 的 front 要是一个颜色(#rrggbb): '%s'" % [where, str(v.get("front"))])
+		else:
+			front = Color("414656")
 	if rect == null or height == null or top == null or front == null:
 		return {}
-	return {"rect": rect, "height": float(height), "top": top, "front": front}
+	var block := {"rect": rect, "height": float(height), "top": top, "front": front}
+	if not visual.is_empty():
+		block["visual"] = visual
+	return block
 
-## 一个摆设(格式见 Prop.make)。kind 不认识 / at 写坏了这个摆设不要(返回空的字典);
+## 一个摆设(格式见 Prop.make)。kind 不认识 / at 写坏了 / prop 没写画面, 这个摆设不要(返回空的字典);
 ## 别的可选字段写坏了当没写(Prop.make 用它自己的默认值); 店员开的商店配置里没有时不算店员;
-## NPC 的 id 只有 NPC 能写、一个城镇里不能重(npc_ids 记着这个城镇里已经用了的), 写坏了当没写
+## NPC 的 id 只有 NPC 能写、一个城镇里不能重(npc_ids 记着这个城镇里已经用了的), 写坏了当没写。
+## visual(画面)写坏了当没写(照旧程序画); blocking 只有 prop 能写
 static func _parse_prop(v, where: String, npc_ids: Dictionary) -> Dictionary:
 	if not (v is Dictionary):
 		_fail("%s 不是一个对象: %s" % [where, str(v)])
@@ -369,6 +399,20 @@ static func _parse_prop(v, where: String, npc_ids: Dictionary) -> Dictionary:
 		_fail("%s(%s): at 要是 [x, y] 两个数(落脚点, 场地局部坐标): '%s'" % [where, kind, str(v.get("at"))])
 		return {}
 	var prop: Dictionary = {"kind": kind, "at": at}
+	if v.has("visual"):
+		var visual := Art.parse(v["visual"], "%s(%s) 的 visual" % [where, kind], _fail)
+		if not visual.is_empty():
+			prop["visual"] = visual
+	if v.has("blocking"):
+		if kind != "prop":
+			_fail("%s(%s): 只有 prop 能写 blocking(挡不挡路), 当没写" % [where, kind])
+		elif v["blocking"] is bool:
+			prop["blocking"] = v["blocking"]
+		else:
+			_fail("%s(%s): blocking 要是 true(挡路)/ false(不挡), 当没写" % [where, kind])
+	if kind == "prop" and not prop.has("visual"):
+		_fail("%s(%s): prop 是只有画面的摆设, 要写 visual; 这个摆设不要" % [where, kind])
+		return {}
 	for k in SIZE_KEYS:
 		if v.has(k):
 			if _is_number(v[k]) and float(v[k]) > 0.0:

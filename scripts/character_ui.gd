@@ -301,7 +301,7 @@ class StatTable extends Control:
 		custom_minimum_size = Vector2(0.0, PITCH * p_rows.size())
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var y := 0.0
 		for key in rows:
 			var r: Dictionary = rows[key]
@@ -341,7 +341,7 @@ class ElementTable extends Control:
 		custom_minimum_size = Vector2(0.0, PITCH * float(ItemDB.ELEMENTS.size() + 1))
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var col := (size.x - NAME_WIDTH) * 0.5
 		draw_string(font, Vector2(NAME_WIDTH, ASCENT), I18n.t("Strengthening"), HORIZONTAL_ALIGNMENT_RIGHT, col, SIZE, UiKit.HINT)
 		draw_string(font, Vector2(NAME_WIDTH + col, ASCENT), I18n.t("Resistance"), HORIZONTAL_ALIGNMENT_RIGHT, col, SIZE, UiKit.HINT)
@@ -414,11 +414,10 @@ class ExpBar extends Control:
 		var k := ratio()
 		if k > 0.0:
 			var fill := Rect2(slot.position, Vector2(maxf(slot.size.x * k, 2.0), slot.size.y))
-			draw_rect(fill, FILL)
-			draw_rect(Rect2(fill.position, Vector2(fill.size.x, 1.0)), FILL_TOP)
+			UiKit.draw_fill(self, "exp", fill, FILL)
 		if compact:
 			return
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var baseline := Vector2(0.0, (r.size.y + 11.0) * 0.5 - 3.0)
 		_outline_text(font, baseline + Vector2(0.0, 0.0), "Lv.%d" % level, HORIZONTAL_ALIGNMENT_CENTER, CAP, UiKit.KEY)
 		_outline_text(font, baseline + Vector2(slot.position.x, 0.0), percent_text(), HORIZONTAL_ALIGNMENT_CENTER, slot.size.x, UiKit.TEXT)

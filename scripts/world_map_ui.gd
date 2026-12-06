@@ -566,8 +566,11 @@ class MapView extends Control:
 
 	# ---------------------------------------------------------------- 画
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
-		_draw_sea()
+		var font := UiKit.font()
+		# 背景图(world.json 顶上的 map, 任务 44): 换掉程序画的海——按比例裁到盖住; 陆地 / 路 / 标记 / 名字照旧画在它上面
+		var backdrop := WorldDB.map_bg()
+		if not Art.draw(self, backdrop, Rect2(Vector2.ZERO, size), "cover"):
+			_draw_sea()
 		# 先画路, 再画陆地(路从陆地底下穿过), 最后是景物和字
 		for a in areas:
 			draw_dashed_line(_town(), center_of(a), ROAD, 2.0, 9.0)
@@ -815,7 +818,7 @@ class DungeonRow extends Control:
 		draw_style_box(_frame, r.grow(-0.75))
 		if def == null:
 			return
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var text_color: Color = MapView.LOCKED_TEXT if locked else UiKit.TEXT
 		# 左边的小圆: 和地图上的标记一个意思(通关过的最高难度的颜色); 锁着的是一把锁
 		if locked:
@@ -892,7 +895,7 @@ class DifficultyChip extends Control:
 		draw_style_box(_frame, r.grow(-1.5))
 		if difficulty == null:
 			return
-		var font := ThemeDB.fallback_font
+		var font := UiKit.font()
 		var cx := r.get_center().x
 		_text(font, Vector2(cx, 21.0), I18n.t(difficulty.display_name), 13, DIM if locked else tint)
 		var lv := "Lv.%d" % level

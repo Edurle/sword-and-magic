@@ -26,6 +26,8 @@ const NAME_SETTING := "application/config/name"
 const BUTTON_SIZE := Vector2(260.0, 36.0)
 const CARD_SIZE := Vector2(276.0, 108.0)
 const CLASS_CARD_SIZE := Vector2(236.0, 46.0)
+## 职业卡片上头像多大(任务 44): 职业名下面
+const PORTRAIT_SIZE := Vector2(72.0, 90.0)
 
 ## 创建角色的面板走到哪一步了(没开着 / 起名 / 选职业)
 enum Step { NONE, NAME, CLASS }
@@ -82,6 +84,8 @@ var _create_hint: Label
 func _ready() -> void:
 	# 操作提示里的键帽从输入映射读: 先把玩家改过的按键套上(Settings)
 	Settings.ensure_loaded()
+	Sound.play_music(AudioDB.bgm("title"))   # 选人界面的背景音乐(audio.json 的 bgm.title)
+	UiKit.install_skin(get_tree())   # 界面的皮肤(字体 / 按钮 / 鼠标指针, data/ui_skin.json)
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -91,6 +95,14 @@ func _ready() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
+	# 背景图(界面的皮肤 title_bg, 任务 44): 铺满屏幕、按比例裁到盖住; 没配就是上面那块深色
+	if SkinDB.title_bg() != "":
+		var picture := TextureRect.new()
+		picture.texture = Art.texture(SkinDB.title_bg())
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picture.set_anchors_preset(Control.PRESET_FULL_RECT)
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		_root.add_child(picture)
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -197,7 +209,7 @@ func _play() -> void:
 		get_tree().change_scene_to_file(MAIN_SCENE)
 
 func _exit_game() -> void:
-	get_tree().quit()
+	Sound.quit(get_tree())   # 先把声音停了再退(见 Sound.quit)
 
 ## 鼠标停在一个按钮上: 选中跟着挪过去
 func _hover(b: Button) -> void:
@@ -633,13 +645,33 @@ func _build_slot_card(parent: Container, index: int) -> Button:
 	_card_detail.append(detail)
 	return card
 
-## 创建角色时的一个职业: 一行职业名
+## 创建角色时的一个职业: 一行职业名, 配了头像的(职业表的 portrait, 任务 44)名字下面印头像。
+## 职业名永远是卡片里那一竖排的第一个(写文字的地方按它取)
 func _build_class_card(parent: Container, index: int) -> Button:
 	var card := _new_card(parent, CLASS_CARD_SIZE)
 	card.pressed.connect(_choose.bind(index))
 	card.mouse_entered.connect(_choose.bind(index))
-	UiKit.label("", KEY, 17, card.get_child(0).get_child(0))
+	var box: Container = card.get_child(0).get_child(0)
+	UiKit.label("", KEY, 17, box)
+	var portrait: Texture2D = JobDB.base_classes()[index].portrait
+	if portrait != null:
+		var picture := TextureRect.new()
+		picture.texture = portrait
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picture.custom_minimum_size = PORTRAIT_SIZE
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		box.add_child(picture)
 	return card
+
+## 一张职业卡片上的头像(没配 / 配了读不出来是 null; 测试 / 截图用)
+func class_portrait(index: int) -> TextureRect:
+	if index < 0 or index >= _class_cards.size():
+		return null
+	for node in _class_cards[index].get_child(0).get_child(0).get_children():
+		if node is TextureRect:
+			return node
+	return null
 
 ## 一张空卡片: 一个按钮(不抢键盘焦点), 里面是一圈留白 + 一竖排。返回卡片, 它里面那一竖排是 卡片.get_child(0).get_child(0)
 func _new_card(parent: Container, size: Vector2) -> Button:
@@ -676,9 +708,7 @@ func _dialog() -> Array:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
-	var style := UiKit.panel_style()
-	style.bg_color.a = 1.0
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color.TRANSPARENT, true))
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)

@@ -25,7 +25,7 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var a := clampf(1.0 - _t / life, 0.0, 1.0)
-	var font := ThemeDB.fallback_font
+	var font := UiKit.font()
 	var w := maxf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, MIN_WIDTH)
 	draw_string_outline(font, Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, 4, Color(0, 0, 0, a))
 	draw_string(font, Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, Color(color, a))

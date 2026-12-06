@@ -14,13 +14,15 @@ extends Node
 ##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
 ##             判定框要碰到它的受击框并且同格(持续区域 = 它的落脚点在椭圆里), 一个判定框对它只算一下 (_resolve_breakable);
 ##             一个判定框先碰可破坏物、再碰实体: 不穿透的飞行物碰上它就到此为止
+##   陷阱(和 DNF 的地刺一样, 见 Trap): 房间里的东西, 到时候 / 被人物踩上去弹出来伤人。计时在这里走(_tick_traps, 排在实体和判定框之后):
+##             只伤人物这一边的实体、脚底在范围里就算; 不掷命中、不暴击、不算"打中"(没有 hit_landed / hit_taken), 发 trap_triggered / trap_hit
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
 ##   持续区域不看格: 脚底在它的椭圆里的目标都算(Hitbox.area)。
 ##   判定框都挂在放出去的东西身上(Hazard: 近身判定的 Strike / 飞行物 / 持续区域), 实体自己身上没有: 一段判定到了时刻由
 ##     Entity._release 放一个出来, 按放出来的先后结算(_resolve_hits)。近身判定放出去之后不动(静止的弹幕), 格是放出它那一刻施放者的那一格
 ##
-## entities / obstacles / hazards / breakables 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销;
+## entities / obstacles / hazards / breakables / traps 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销;
 ## 技能放出去的东西(Hazard)也一样; 可破坏物碎了的那一刻就从登记表里注销(它立刻不挡路了, 见 Breakable._break)。它们的判定挂在它们自己身上, 攻击者还是施放的那个人。
 ## 不用每个物理帧重新扫分组: queue_free() 的节点要到下一帧物理步末尾才真正释放, 扫出来的快照会在这段时间里
 ## 留着已经释放的节点, 调试绘制和地形查询直接遍历列表就会出错(脱离编辑器运行时直接崩溃)。
@@ -45,6 +47,14 @@ signal breakable_hit(attacker: Entity, hitbox: Hitbox, breakable: Breakable)
 signal breakable_broken(breakable: Breakable, attacker: Entity)
 ## 一个实体死了(人物的 / 怪物的都算; 每个实体自己的 died 从这里汇总出来, 任务日志听着记数)
 signal entity_died(entity: Entity)
+## 哪个实体放出了一段判定(它自己的 fx_released 汇总出来的; 怪是动态生成的, 界面只连这一处): 这一段配了特效的话界面在这时放(见 main.gd)
+signal fx_released(entity: Entity, def: AttackDef)
+## 哪个实体放出了一个近身判定(它自己的 attack_active 汇总出来的, 人物 / 怪 / 召唤物的都有): 界面放这一段的声音和挥砍的特效(见 main.gd)
+signal attack_active(entity: Entity, hitbox: Hitbox)
+## 陷阱弹出来了(进了弹着的状态, 见 Trap): 界面放声音 / 特效(见 main.gd)
+signal trap_triggered(trap: Trap)
+## 陷阱伤到了人物这一边的实体: damage = 它实际掉的 HP(防御已经算进去)。不算"打中": 没有 hit_landed / hit_taken
+signal trap_hit(target: Entity, trap: Trap, damage: int)
 
 @export var debug_draw := true
 
@@ -54,6 +64,8 @@ var obstacles: Array[Obstacle] = []
 var hazards: Array[Hazard] = []
 ## 还没碎的可破坏物(挡路的那些同时在 obstacles 里)
 var breakables: Array[Breakable] = []
+## 房间里的陷阱(不挡路、不计入清房; 计时在这里走)
+var traps: Array[Trap] = []
 var fx_layer: Node2D = null
 ## 调试: "判定框碰到了却没有命中"的标记 {pos, ttl, text}: 异格穿透的画 "L2 != L4", 命中率没掷过的画 "MISS"
 var lane_misses: Array[Dictionary] = []
@@ -69,8 +81,9 @@ var misses_dodged := 0
 func _enter_tree() -> void:
 	add_to_group("battle_space")
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	_resolve_hits()
+	_tick_traps(delta)
 
 func _process(delta: float) -> void:
 	for i in range(lane_misses.size() - 1, -1, -1):
@@ -83,9 +96,19 @@ func register_entity(e: Entity) -> void:
 		entities.append(e)
 		if not e.died.is_connected(_on_entity_died):
 			e.died.connect(_on_entity_died)
+		if not e.fx_released.is_connected(_on_fx_released):
+			e.fx_released.connect(_on_fx_released)
+		if not e.attack_active.is_connected(_on_attack_active):
+			e.attack_active.connect(_on_attack_active)
 
 func _on_entity_died(entity: Entity) -> void:
 	entity_died.emit(entity)
+
+func _on_fx_released(entity: Entity, def: AttackDef) -> void:
+	fx_released.emit(entity, def)
+
+func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
+	attack_active.emit(entity, hitbox)
 
 func unregister_entity(e: Entity) -> void:
 	entities.erase(e)
@@ -110,6 +133,18 @@ func register_breakable(b: Breakable) -> void:
 
 func unregister_breakable(b: Breakable) -> void:
 	breakables.erase(b)
+
+func register_trap(t: Trap) -> void:
+	if not traps.has(t):
+		traps.append(t)
+
+func unregister_trap(t: Trap) -> void:
+	traps.erase(t)
+
+## 陷阱走一步(见 Trap.tick): 排在实体和判定框之后, 所以伤的是人物这一帧走完之后站的地方
+func _tick_traps(delta: float) -> void:
+	for t in traps:
+		t.tick(delta)
 
 ## 地形查询: 返回第一个占地区域与 rect 相交的障碍(没有则返回 null)
 func first_obstacle(rect: Rect2) -> Obstacle:
