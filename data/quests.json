@@ -7,9 +7,9 @@
 			"rewards": { "exp": 60, "gold": 30, "qp": 1 }
 		},
 		{
-			"id": "trail_report", "name": "Dark Forest Trail", "kind": "main", "giver": "merchant", "turn_in": "guard", "level": 1,
+			"id": "trail_report", "name": "The Old Greenhouse", "kind": "main", "giver": "merchant", "turn_in": "guard", "level": 1,
 			"requires": ["slime_hunt"],
-			"desc": "Clear the trail west of town, then report to the guard at the market square.",
+			"desc": "Slimes have overrun the old greenhouse west of town. Clear it out, then report to the guard at the market square.",
 			"objectives": [{ "type": "clear", "dungeon": "forest_trail" }, { "type": "talk", "npc": "guard" }],
 			"rewards": { "exp": 150, "gold": 80, "qp": 1, "items": [{ "id": "potion_hp_small", "count": 2 }] }
 		},
@@ -27,14 +27,14 @@
 		},
 		{
 			"id": "boss_tusk", "name": "A Tusk from the Boss", "kind": "side", "giver": "blacksmith", "level": 3, "auto": true,
-			"desc": "Bring down the ogre that rules the Thunder Ruins. The blacksmith wants its tusk.",
+			"desc": "Bring down the ogre that rules the Hive Ruins. The blacksmith wants its tusk.",
 			"objectives": [{ "type": "kill", "rank": "boss", "count": 1 }],
 			"rewards": { "exp": 300, "gold": 200, "items": [{ "id": "iron_scrap", "count": 2 }] }
 		},
 		{
 			"id": "ruins_sweep", "name": "Sweep the Ruins", "kind": "main", "giver": "guard", "level": 3,
 			"requires": ["trail_report"],
-			"desc": "Ogres have moved into the Thunder Ruins. Drive some out and grow strong enough for the tower.",
+			"desc": "Ogres have moved into the Hive Ruins. Drive some out and grow strong enough for the tower.",
 			"objectives": [{ "type": "kill", "monster": "ogre", "count": 2 }, { "type": "level", "level": 4 }],
 			"rewards": { "exp": 400, "gold": 150, "items": [{ "id": "book_sp", "count": 1 }] }
 		},
@@ -47,7 +47,7 @@
 		},
 		{
 			"id": "path_of_the_blade", "name": "Path of the Blade", "kind": "side", "giver": "instructor", "level": 5,
-			"desc": "The instructor opens one of two ways. Clear the Dark Forest Trail and come back for the honoured edge.",
+			"desc": "The instructor opens one of two ways. Clear the Spore Greenhouse and come back for the honoured edge.",
 			"objectives": [{ "type": "clear", "dungeon": "forest_trail" }],
 			"rewards": { "exp": 100, "qp": 1 },
 			"advance": "blade_saint"

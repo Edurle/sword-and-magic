@@ -74,6 +74,9 @@ static func panel_style(border := Color.TRANSPARENT, opaque := false) -> StyleBo
 ## 皮肤的主题(字体 + 按钮的九宫格底图), 套在每个最外层的控件上; null = 还没装 / 皮肤里没有要套的
 static var _theme: Theme = null
 static var _installed := false
+## 左上角的说明面板这一帧在屏幕上占的那一块(HUD 每帧写, 见 HUD._yield_to_windows; 面板收起来的时候是空的)。
+## 世界里的东西画之前看一眼, 别压在它上面: 城镇里晶门的门牌(Portal.sign_rect)
+static var help_rect := Rect2()
 
 ## 界面上的字用的字体: 皮肤里配了的用它, 不然引擎默认的。画字的地方都用它(换皮肤才换得干净);
 ## 世界的装饰字(门牌 / 格号 / 调试绘制)还是引擎默认的

@@ -2,7 +2,9 @@ class_name GameData
 extends RefCounted
 ## 游戏数据: 城镇(街区 / 出口 / 门)、区域、地牢、难度的数据类。只放数据, 不依赖场景节点, 自己不读配置。
 ##
-##   城镇(PlaceMap) --(后墙脚下的门)--> 世界地图(WorldMapUI) --(选地牢和难度)--> 地牢(Dungeon)
+##   城镇(PlaceMap) --(后墙脚下的门)--> 大陆地图 --(选地牢和难度)--> 地牢(Dungeon)
+##                                              ^
+##                                     世界地图(WorldMapUI, 按 N / 城里各处): 七个大陆围着城镇, 点一个大陆进它的大陆地图
 ##
 ## 城镇是一张地图(MapDef): 若干块连通的场地(PlaceDef), 按格子坐标排在世界里, 每块正好一屏。
 ## 走到一块场地的边缘就换到相邻的一块; 后墙脚下立着门(PortalDef), 走进去打开世界地图, 选中它通向的区域。
@@ -123,8 +125,11 @@ class DungeonDef:
 	var grid_size := Vector2i(8, 6)
 	## 世界地图的面板里的一句说明(可以不写)
 	var desc := ""
-	## 世界地图上的标记相对所属区域中心的偏移(像素)
-	var at := Vector2.ZERO
+	## 在所属大陆的大陆地图上的位置(0 ~ 1, 地图的宽 / 高各算一份; 是地牢那张图片的中心)。配置里的 map_at, 不写 = 按它在大陆里
+	## 排第几个摆在一条之字形的路上(WorldDB.map_slot)
+	var map_at := Vector2(0.5, 0.5)
+	## 大陆地图上这个地牢的图片(配置里的 picture, Art.parse 整理过的 visual; 一张图); 空 = 程序画的占位(见 WorldMapUI.MapView)
+	var picture: Dictionary = {}
 	## 解锁条件(配置里的 unlock): null = 没有条件, 所属的区域开着就能进; 有条件的话和区域的合起来看(见 UnlockDef)
 	var unlock: UnlockDef = null
 	## 每个单元的怪物值(不写 BUDGET_PER_UNIT): 房间的怪物值 = 它 x 房间的单元数
@@ -426,14 +431,17 @@ class MapDef:
 				return p
 		return null
 
-## 一个区域: 世界地图上的一块地, 里面有几个地牢。从 data/world.json 读进来(见 WorldDB)。
+## 一个区域 = 一个大陆: 世界地图上的一块地, 里面有几个地牢(它的八个区域)。从 data/world.json 读进来(见 WorldDB)。
+## 选中它之后地图放大成它的大陆地图: 底图是 map_bg, 上面每个地牢一张图片(picture)摆在 map_at
 class AreaDef:
 	var id := ""
 	var display_name := ""
-	## 世界地图的面板里的说明
+	## 世界地图 / 大陆地图的面板里的说明
 	var blurb := ""
 	## 在世界地图上的位置(0 ~ 1, 地图的宽 / 高各算一份; 城镇在正中)
 	var at := Vector2(0.5, 0.5)
+	## 这个大陆的大陆地图的底图(配置里的 map, Art.parse 整理过的 visual; 一张图, 按比例裁到铺满地图); 空 = 程序画的
+	var map_bg: Dictionary = {}
 	## 地图上这块地的颜色
 	var color := Color("6f7b9c")
 	## 地图上画的景物(见 WorldDB.TERRAINS)

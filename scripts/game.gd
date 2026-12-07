@@ -4,10 +4,10 @@ extends Node2D
 ## 玩家、镜头和当前所在的地点都挂在本节点下面; 切换地点时黑屏, 把旧的地点整个换掉。
 ##
 ##   城镇(PlaceMap): 安全区, 由几个街区组成。走到场地的边缘换到相邻的街区(PlaceMap 自己管);
-##                   按 N, 或者走进后墙脚下通向某个区域的门, 打开世界地图(WorldMapUI)。
+##                   按 N, 或者走进后墙脚下通向某个大陆的门, 打开大地图(WorldMapUI: 世界地图 / 各个大陆的大陆地图)。
 ##                   走到开店的 NPC 旁边按 X 打开商店(ShopUI), 走到有任务的 NPC 旁边按 X 打开任务窗口(QuestUI):
 ##                   两个都不锁人物, 走出那个 NPC 的范围自动关
-##   世界地图:        选区域 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)。
+##   大地图:            世界地图 -> 大陆地图 -> 选地牢 -> 选难度 -> 进地牢。窗口开着的时候人物不能动(见 world_map_open)。
 ##                   城镇里随时能开(N / 走进某扇门); 地牢里要通关之后(结算画面上的"选择地下城", 或者按 N)
 ##   地牢(Dungeon):  规则见 dungeon.gd。通关时弹出结算画面(这一趟的经验 / 战利品 / 用时, 见 RunLog 和 ClearUI),
 ##                   三个去向: R 再打一次(新的布局, 同一个难度) / 选择地下城 / B 回城; 任何时候按 B 回城。
@@ -43,7 +43,7 @@ extends Node2D
 signal place_changed(place: Node)
 signal transition_started
 signal transition_finished
-## 要打开世界地图了(走进了某扇门 / 按了 N / 结算画面上的"选择地下城"): area_id 不为空时打开后选中那个区域。界面(WorldMapUI)接上它
+## 要打开大地图了(走进了某扇门 / 按了 N / 结算画面上的"选择地下城"): area_id 不为空时打开后放大到那个大陆的大陆地图并选中它。界面(WorldMapUI)接上它
 signal world_map_requested(area_id: String)
 ## 通关了一个地牢, 并且由此解锁了下一档难度(飘字用)
 signal difficulty_unlocked(dungeon: GameData.DungeonDef, difficulty: GameData.DifficultyDef)

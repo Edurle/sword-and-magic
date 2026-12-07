@@ -6,10 +6,14 @@ extends Node2D
 ## 节点原点 = 门洞脚线(门洞底边落在地面上的那条线)的中点, 往上挪 SORT_LIFT 像素。
 ## Y 排序按节点的 y 算: 把节点往上挪, 玩家站进门洞时(脚底比脚线还靠上)仍然画在门的前面, 不会被门洞盖住。
 ## 画面(任务 44): 配了 visual(区域自己的 portal, 不然城镇的; Art.parse 整理过的)就不再程序画拱门, 画面的底边中点立在门洞的脚线上;
-## 门牌照旧画在上面(写着通向哪个区域)。没配 = 程序画的拱门
+## 门牌照旧画在上面(写着通向哪个区域)。没配 = 程序画的拱门。
+## 门洞里的光 / 门牌的边是通向的那个大陆的颜色(任务 47: 城镇里每个大陆一扇晶门, 七扇各是各的颜色; 见 light_color)。
+## 门牌躲开左上角的说明面板(见 sign_rect): 街区深的时候门离屏幕顶上近, 门牌的左边那一截会压在面板底下
 
-## 门洞里的光的颜色
+## 门洞里的光的颜色(通向的区域不在配置里时用它)
 const COLOR := Color(0.35, 0.85, 0.75)
+## 大陆的颜色提亮多少再当光用(深色的大陆直接拿来太暗)
+const LIGHTEN := 0.3
 const FRAME_COLOR := Color("8b93a8")
 const DARK := Color("0b0d13")
 
@@ -24,6 +28,8 @@ const TRIGGER := Rect2(-36.0, SORT_LIFT - 18.0, 72.0, 24.0)
 const ARRIVE_INSET := 64.0
 ## 门牌的大小
 const SIGN_SIZE := Vector2(224.0, 40.0)
+## 门牌躲开说明面板的时候和它隔多少
+const SIGN_GAP := 6.0
 
 ## 通向哪个区域(区域的 id)
 var target_id := ""
@@ -35,6 +41,12 @@ var _player_inside := false
 
 func setup(p: GameData.PortalDef) -> void:
 	target_id = p.target_id
+
+## 门洞里的光 / 门牌的边的颜色: 通向的那个大陆的颜色(世界地图上那块陆地用的那个, 见 WorldDB)提亮一点。
+## 配置里没有这个区域(测试 / 截图自己拼的门)用 COLOR
+func light_color() -> Color:
+	var area := WorldDB.area(target_id) if target_id != "" else null
+	return area.color.lightened(LIGHTEN) if area != null else COLOR
 
 ## 换上画面(城镇的 portal / 区域的 portal): 要在进场景树之前调
 func set_visual(spec: Dictionary) -> void:
@@ -82,8 +94,9 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	# 门洞的脚线在节点原点下面 SORT_LIFT 处
 	var base := Vector2(0.0, SORT_LIFT)
+	var light := light_color()
 	if not visual.is_empty():
-		_sign(base.y - HEIGHT)
+		_sign(light)
 		return
 	var hw := WIDTH * 0.5
 	# 门槛
@@ -93,12 +106,12 @@ func _draw() -> void:
 	_arch(base, WIDTH, HEIGHT, DARK)
 	# 门洞里的光: 随时间轻轻呼吸
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.002)
-	_arch(base + Vector2(0.0, -4.0), WIDTH - 14.0, HEIGHT - 10.0, Color(COLOR, 0.20 + 0.10 * pulse))
-	_arch(base + Vector2(0.0, -2.0), WIDTH * 0.55, HEIGHT * 0.5, Color(COLOR, 0.18 + 0.10 * pulse))
+	_arch(base + Vector2(0.0, -4.0), WIDTH - 14.0, HEIGHT - 10.0, Color(light, 0.20 + 0.10 * pulse))
+	_arch(base + Vector2(0.0, -2.0), WIDTH * 0.55, HEIGHT * 0.5, Color(light, 0.18 + 0.10 * pulse))
 	# 指向门里的箭头
 	var tip := base + Vector2(0.0, -HEIGHT * 0.42)
 	draw_polyline(PackedVector2Array([tip + Vector2(-11.0, 9.0), tip, tip + Vector2(11.0, 9.0)]), Color(1, 1, 1, 0.75), 3.0)
-	_sign(base.y - HEIGHT)
+	_sign(light)
 
 ## 圆顶拱门: foot = 底边中心(局部坐标), width = 宽, height = 从底边往上多高
 func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:
@@ -106,12 +119,21 @@ func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:
 	draw_rect(Rect2(foot.x - hw, foot.y - height + hw, width, height - hw), color)
 	draw_circle(Vector2(foot.x, foot.y - height + hw), hw, color)
 
-## 门牌: 拱门顶上的一块牌子, 上一行是名字, 下一行是简短说明
-func _sign(top_y: float) -> void:
-	var r := Rect2(Vector2(-SIGN_SIZE.x * 0.5, top_y - SIGN_SIZE.y - 6.0), SIGN_SIZE)
+## 门牌占的那一块(这个节点的局部坐标): 拱门顶上, 横向以门洞为中心。它压到了左上角的说明面板(UiKit.help_rect, HUD 每帧写;
+## 面板收起来的时候是空的)就整块往右挪到面板的外面——面板在屏幕的左边, 门牌只有 224 宽, 挪出去一定还在屏幕里
+func sign_rect() -> Rect2:
+	var r := Rect2(Vector2(-SIGN_SIZE.x * 0.5, SORT_LIFT - HEIGHT - SIGN_SIZE.y - 6.0), SIGN_SIZE)
+	var on_screen := get_global_transform_with_canvas() * r
+	if UiKit.help_rect.has_area() and on_screen.intersects(UiKit.help_rect):
+		r.position.x += UiKit.help_rect.end.x + SIGN_GAP - on_screen.position.x
+	return r
+
+## 门牌: 拱门顶上的一块牌子(位置见 sign_rect), 上一行是名字, 下一行是简短说明; 边是 light 这个颜色
+func _sign(light: Color) -> void:
+	var r := sign_rect()
 	var font := ThemeDB.fallback_font
 	draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
-	draw_rect(r, Color(COLOR, 0.9), false, 2.0)
+	draw_rect(r, Color(light, 0.9), false, 2.0)
 	var text := sign_text()
 	draw_string(font, r.position + Vector2(0.0, 18.0), text[0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 17, Color("f2ead6"))
 	draw_string(font, r.position + Vector2(0.0, 33.0), text[1], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("b9c2d4"))

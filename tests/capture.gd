@@ -2,12 +2,12 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
-## 白边, 面板下面写着它的名字、通向的区域和商店), 6~7 是换街区途中镜头滑动
-## (去一样深的东门 / 去更浅的西巷), 8~9 是世界地图(刚开局什么都没通关 / 通关过几档之后),
+## 白边, 面板下面写着它的名字、通向的大陆和商店), 6~7 是换街区途中镜头滑动
+## (去一样深的东门 / 去更浅的西巷), 8~9 是大地图(世界地图 -> 点一个大陆放大成它的大陆地图 -> 点地牢的图片; 刚开局什么都没通关 / 通关过几档之后),
 ## 10 是从大地图进地牢时的黑屏过渡(写着地牢和难度),
 ## 12b 是怪物头顶的信息(等级 + 名字 + 生命条: 被打过 / 鼠标停在上面才显示, 名字按等级差上色, 精英绿名),
 ## 15c 是 Boss 的大血条(三层, 上面几层先掉), 15d 是精英房(绿名、出场横幅、打中之后的大血条),
@@ -54,8 +54,8 @@ extends Node
 ## 41 是人物属性窗口(城镇, 穿着带四维的装备; 它压着左上角说明面板的后几行 -> 那几行收起来), 41c 是城镇里三个窗口都开着,
 ## 41d 是抓着人物属性窗口的标题把它拖到右上角(压到城镇小地图的面板 -> 面板里的内容收起来),
 ## 42 是地牢里技能 / 人物 / 物品栏三个窗口同时开着, 42b 是技能窗口被拖到另外两个窗口上面(提到最前, 压着它们; 两块角上的面板让位), 43 是升级的瞬间(光环、飘字、经验条),
-## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的城门走进去时打开的大地图(点了没解锁的难度, 红字提示),
-## 46 是大地图上鼠标停在一个地牢标记上(白环)、选中的是另一个(金环), 47 是王者难度的地牢(说明面板里写着难度),
+## 44 是装备等级不够时物品提示框里的红字, 44b 是带暴击 / 命中 / 回避 / 施放速度的装备(猎鹰之戒)的提示框, 45 是从西巷的翠门走进去时打开的大地图(直接开在翠郁大陆的大陆地图上; 点了没解锁的难度, 红字提示),
+## 46 是大陆地图上鼠标停在一个地牢的图片上(白框)、选中的是另一个(金框), 47 是王者难度的地牢(说明面板里写着难度),
 ## 48~53 是按一下 F2 换成简体中文之后的几个场景(广场、西巷的门牌、大地图、地牢、Boss 房的头顶信息和大血条(51b)、通关结算画面(51c)、中了异常状态的人物和怪物头顶的图标(51d)、物品栏的提示框、技能 / 人物窗口、
 ## 技能窗口里持续区域 / 召唤物的提示框(53b / 53c)、带属性和异常状态的提示框(53d)、人物属性窗口里的属强 / 属抗(53e)、商店(52b)):
 ## 检查中文能显示、没有漏翻的地方。
@@ -99,12 +99,20 @@ extends Node
 ## 奇遇房正中的宝箱(62c)、两招打碎之后掉一地的东西和金币(62d)、治疗之泉用了一次之后(头顶飘 +N HP / +N MP, 泉暗下去; 62e)、
 ## 赌一把的幸运罐(横幅 + X 键帽, 62f)和它的三种结果(赢: 东西和金币撒在罐子脚边、头顶飘花掉的 -N G, 62g; 输: -N G 和上面的 -N HP, 62h;
 ## 什么都没有: -N G 和上面一句 Nothing happened..., 62i)、中文的商人和治疗之泉(62j / 62k)。
-## 63 ~ 63v 是资源接入(只拍这一段: 命令后面加 -- --part=resources)。前半是配置里真的写着的: 城镇北街的背景图和只有画面的木牌(三块面板收起来; 63)、
-## 通往 Black Marsh 的门(区域自己配的画面, 头顶悬停的名字; 63b)、毒沼泽的背景图(普通房间 63c / Boss 房 63d)、女巫实验室里带画面的石柱(63e)、
+## 63 ~ 63v 是资源接入(只拍这一段: 命令后面加 -- --part=resources)。前半是配置里真的写着的: 城镇北区的背景图和只有画面的木牌(三块面板收起来; 63)、
+## 东门通往 Absus 的门(区域自己配的画面, 头顶悬停的名字; 63b)、毒沼泽的背景图(普通房间 63c / Boss 房 63d)、女巫实验室里带画面的石柱(63e)、
 ## 补给箱(没挨过 63f / 挨了一下换成裂开的图 63g)、尖刺陷阱(待机 63h, 旁边是没有画面的针陷阱 / 弹着的时候人物站在上面挨了一下 63i)、
 ## 特效表里的五种(打中 63j / 暴击 63k / 落空 63l / 死了 63m / 升级 63n)、地上的掉落图和金币堆(63o)、从掉落图上裁出来的图标和提示框(63p)、
 ## 选项窗口里的三条音量(63q, 中文 63r)。后半是真的配置里没写、探针临时塞进去拍完读回的: 特效表里的 swing(挥砍换成表里那一段, 63s)、
-## 整套皮肤——字体 / 面板和按钮的九宫格图 / 状态条的填充图(开着物品栏窗口 63t, 选项窗口 63u; 字体是占位的, 字是方块)、大地图的底图(63v)。
+## 整套皮肤——字体 / 面板和按钮的九宫格图 / 状态条的填充图(开着物品栏窗口 63t, 选项窗口 63u; 字体是占位的, 字是方块)、世界地图的底图(63v)。
+## 64 ~ 64n 是大陆地图和城镇的九个街区(只拍这一段: 命令后面加 -- --part=world)。榆渡城九个街区: 广场在正中, 四条街通向四方, 四个角上是四座门坊, 每个大陆一扇晶门;
+## 世界地图上七个大陆围着城镇, 点一个放大成它的大陆地图(底图 + 每个地牢一张图片 + 左上角的 World map)。翠郁大陆的大陆地图(新人物: 第一个地牢选着, 其余的锁着; 64)、
+## 点了还没到等级的焦热大陆(每张图片上都是锁, 下面红字写还差几级; 64b)、满级人物的 Strum 大陆地图(通关过的边框是那一档难度的颜色, 在地图上点了最后一个, 列表滚到底; 64c)、
+## 点了 World map 回到世界地图(选中的大陆还选着, 七个大陆都开着; 64d)、从霜门坊的霜门进来(直接开在凛冬大陆的大陆地图上; 64e)、
+## 探针临时塞进去的图(大陆地图的底图 64f, 地牢的图片 64g——拿道具的图标顶替; 拍完读回真的)、城镇小地图(九个方块, 鼠标停在霜门坊上; 64h)、
+## 东门(通往 Absus 的晶门; 64i)、四座门坊(霜门 64j / 天门 64k / 烬门 64l / 荒门 64m)、中文的城镇小地图(64n)。
+## 晶门现在是程序画的拱门: 门洞里的光和门牌的边是通向的那个大陆的颜色; 除了最浅的西巷, 门牌都压得到左上角的说明面板, 压到了就整块往右挪到面板外面(Portal.sign_rect)。
+## / 64 / 64b / 64c / 64d / 64e / 64f / 64g / 64h / 64i / 64j / 64k / 64l / 64m / 64n
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -275,7 +283,7 @@ func _capture_quests() -> void:
 	var c_level := player.level
 	player.level = 10
 	game._rescan_unlocks()
-	game.open_world_map("sky_tower")
+	game.open_world_map("strum")
 	await _step(6)
 	await _mouse_move(c_neutral)
 	await _shot("59p_world_map_quest_lock")
@@ -306,7 +314,7 @@ func _capture_quests() -> void:
 	game.close_dialog()
 	player.level = 10
 	game._rescan_unlocks()
-	game.open_world_map("sky_tower")
+	game.open_world_map("strum")
 	await _step(6)
 	await _mouse_move(c_neutral)
 	await _shot("59s_world_map_quest_lock_zh")
@@ -701,12 +709,12 @@ func _capture_events() -> void:
 	await _drop(main)
 
 ## 63 ~ 63v. 资源接入: 背景图 / 摆设和门的画面 / 障碍物表 / 陷阱 / 可破坏物的画面 / 特效表 / 掉落图和图标 / 选项窗口的音量 / 界面皮肤 / 大地图的底图。
-## 只重拍这一组的时候在命令后面加 -- --part=resources。前半用的是配置里真的写着的(城镇北街的背景图和木牌、毒沼泽的背景图、女巫实验室的石柱、
+## 只重拍这一组的时候在命令后面加 -- --part=resources。前半用的是配置里真的写着的(城镇北区的背景图和木牌、毒沼泽的背景图、女巫实验室的石柱、
 ## 尖刺陷阱、补给箱、特效表、炉火之刃的掉落图), 后半有几样真的配置里没写、是探针临时塞进去的(特效表里的 swing、整套皮肤、大地图的底图), 拍完都读回真的。
 ## 每张说的是什么见文件开头
 func _capture_resources() -> void:
 	var quiet := func(_m: String) -> void: pass
-	# 63 ~ 63d. 这四张把三块面板收起来, 好看清背景图。63. 北街: 这条街自己的背景图(铺满, 不再画程序画的地面和分格)和一块只有画面的木牌(不挡路), 人物站在旁边
+	# 63 ~ 63d. 这四张把三块面板收起来, 好看清背景图。63. 北区: 这条街自己的背景图(铺满, 不再画程序画的地面和分格)和一块只有画面的木牌(不挡路), 人物站在旁边
 	var main: Node2D = await _spawn()
 	var game := _game(main)
 	var player: Player = game.player
@@ -715,7 +723,7 @@ func _capture_resources() -> void:
 	var hud: CanvasLayer = main.get_node("HUD")
 	hud.set_panels_hidden(true)   # 三块面板整个收起来: 背景图露出来(显不显示 HUD 每帧都在定, 不能从这儿直接改 visible)
 	var town: PlaceMap = game.place
-	var north := town.def.place_of_portal("black_marsh")
+	var north := town.def.place_of_portal("strum")
 	town.jump_to(north.cell)
 	await _step(130)   # 等镜头滑过去、街区名的横幅淡掉
 	var place: Place = town.current
@@ -725,8 +733,12 @@ func _capture_resources() -> void:
 	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
 	await _step(4)
 	await _shot("63_town_backdrop")
-	# 63b. 北街通往 Black Marsh 的门: 区域自己配的画面(配置里给区域写了画面的只有这一个)
-	player.global_position = place.arrival_at_portal("black_marsh") + Vector2(-88.0, 14.0)   # 站在门旁边, 不挡着那块木牌
+	# 63b. 东门通往 Absus 的门: 区域自己配的画面(配置里给区域写了画面的只有这一个)
+	var east := town.def.place_of_portal("absus")
+	town.jump_to(east.cell)
+	await _step(130)   # 等镜头滑过去、街区名的横幅淡掉
+	place = town.current
+	player.global_position = place.arrival_at_portal("absus") + Vector2(-88.0, 14.0)   # 站在门旁边, 不挡着那块木牌
 	player.facing = 1
 	await _step(4)
 	await _shot("63b_gate_picture")
@@ -964,7 +976,7 @@ func _capture_resources() -> void:
 	SkinDB.ensure_loaded()
 	UiKit.install_skin(get_tree())
 
-	# 63v. 大地图的底图(探针: world.json 顶上的 map, 真的配置里没写): 换掉程序画的海, 陆地 / 路 / 标记照旧画在它上面
+	# 63v. 世界地图的底图(探针: world.json 顶上的 map, 真的配置里没写): 换掉程序画的海, 陆地 / 路 / 名字照旧画在它上面
 	main = await _spawn()
 	battle = main.get_node("Battle")
 	battle.debug_draw = false
@@ -974,6 +986,141 @@ func _capture_resources() -> void:
 	await _step(6)
 	await _shot("63v_world_map_backdrop")
 	WorldDB._map = {}
+	await _drop(main)
+
+## 64 ~ 64n. 大陆地图和城镇的九个街区。只重拍这一组的时候在命令后面加 -- --part=world。每张说的是什么见文件开头
+func _capture_world() -> void:
+	# 64. 新人物的大地图: 点了世界地图上的 Sylvana, 放大成它的大陆地图。底是按大陆的颜色程序铺的一块, 一条虚线的路按顺序串起 8 个地牢,
+	#     每个地牢一张程序画的占位图片(没配图的样子: 左上角推荐等级, 下面一条名字), 左上角多了 World map; 第一个地牢选着(金框),
+	#     其余的没到等级: 图片上是锁、边框是暗的。右边: 大陆的名字 / 等级范围 / 一句介绍, 地牢的列表(一次露 4 行, 多的滚动), 选中的地牢和难度
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	var world_map: WorldMapUI = main.get_node("WorldMapUI")
+	Input.warp_mouse(_to_window(Vector2(640.0, 690.0)))   # 鼠标别停在小地图上
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_world_map")
+	await _step(6)
+	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
+	await _step(6)
+	await _shot("64_continent_map")
+	# 64b. 点了还没到等级的大陆(Ignis 要 Lv.6): 照样放大, 每张图片上都是锁, 列表每一行都是灰的, 难度块全锁着、Enter 是灰的, 下面红字写还差几级
+	await _mouse_click(world_map.back_button().get_global_rect().get_center())
+	await _mouse_click(world_map.area_center(WorldDB.area("ignis")))
+	await _step(6)
+	await _shot("64b_continent_map_locked")
+	await _drop(main)
+
+	# 64c / 64d. 满级的人物看 Strum 的大陆地图: 通关过的地牢, 图片的边框是已经通关的最高一档难度的颜色(Normal 灰白 / Expert 蓝 / Master 紫 / King 金), 列表里也一样;
+	#     在地图上点了最后一个地牢(Skyvault Gallery)的图片: 列表一次只露 4 行, 它那一行滚到看得见(滚动条跟着下去); 鼠标停在 Static Ruins 上(白框)。
+	#     点了左上角的 World map: 回到世界地图, 选中的大陆还选着(陆地描金边); 等级 / 任务 / 通关记录都给上, 七个大陆都开着(没有暗色和锁)
+	main = await _spawn()
+	game = _game(main)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	world_map = main.get_node("WorldMapUI")
+	await _step(170)
+	game.player.level = 30
+	game.cleared = {"tower_base": 4, "arc_plain": 3, "thunder_gorge": 2, "stormsand_sea": 1, "sealed_hall": 4, "rail_graveyard": 3, "static_ruins": 2}
+	_finish_all_quests(main)
+	game._rescan_unlocks()
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(world_map.area_center(WorldDB.area("strum")))
+	await _mouse_click(world_map.marker_center(WorldDB.dungeon("tower_summit")))
+	await _mouse_move(world_map.marker_center(WorldDB.dungeon("static_ruins")))
+	await _step(4)
+	await _shot("64c_continent_map_cleared")
+	game.cleared["tower_summit"] = 1
+	game.cleared["storm_eye"] = 1
+	game.cleared["ancient_ruins"] = 1
+	game._rescan_unlocks()
+	await _mouse_click(world_map.back_button().get_global_rect().get_center())
+	await _mouse_move(world_map.back_button().get_global_rect().position + Vector2(4.0, 440.0))   # 海面上: 哪块陆地都不停
+	await _step(4)
+	await _shot("64d_world_map_all_open")
+	await _drop(main)
+
+	# 64e. 从霜门坊的霜门走进去(Lv.15, Generator Core 通关过: Nordheim 开着): 门还开在身后(压暗了), 大地图直接开在 Nordheim 的大陆地图上、选中它的第一个地牢
+	main = await _spawn()
+	game = _game(main)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	var town := game.place as PlaceMap
+	var frost := _district_of_gate(town, "nordheim")
+	town.jump_to(frost.cell)
+	await _step(130)
+	game.player.level = 15
+	game.cleared = {"sealed_hall": 1}
+	_finish_all_quests(main)
+	game.player.global_position = frost.arrival_at_portal("nordheim")
+	game.player.facing = -1
+	await _step(4)
+	game.open_world_map("nordheim")
+	await _step(6)
+	await _shot("64e_continent_map_from_gate")
+	await _drop(main)
+
+	# 64f / 64g. 探针(真的配置里没写、拍完读回真的): 配了图的样子, 满级的人物看 Sylvana 的大陆地图。
+	#     64f: 区域的 map(大陆地图的底图)——换掉程序铺的那一块, 虚线的路和地牢的图片照旧画在上面;
+	#     64g: 再给每个地牢配 picture(图片; 这里拿道具的图标顶替, 真的要另画)——换掉程序画的占位
+	main = await _spawn()
+	game = _game(main)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	world_map = main.get_node("WorldMapUI")
+	await _step(170)
+	game.player.level = 30
+	_finish_all_quests(main)
+	game._rescan_unlocks()
+	var quiet := func(_m: String) -> void: pass
+	var sylvana := WorldDB.area("sylvana")
+	sylvana.map_bg = Art.parse_backdrop("res://assets/backgrounds/marsh_hall.png", "probe", quiet)
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(world_map.area_center(sylvana))
+	await _step(6)
+	await _shot("64f_continent_map_backdrop")
+	var pictures := {"forest_trail": "slime_jelly", "bloomway": "potion_cure", "elder_canopy": "hunting_sword", "thunder_ruins": "ogre_tusk",
+		"crystal_roots": "element_shard", "still_lake": "potion_mp_large", "root_labyrinth": "barkskin_belt", "poison_marsh": "potion_antidote"}
+	for d in sylvana.dungeons:
+		d.picture = Art.parse_backdrop("res://assets/icons/%s.png" % pictures[d.id], "probe", quiet)
+	await _step(6)
+	await _shot("64g_continent_map_pictures")
+	sylvana.map_bg = {}
+	for d in sylvana.dungeons:
+		d.picture = {}
+	await _drop(main)
+
+	# 64h. 城镇小地图: 九个街区——广场在正中(金色的方块: 人物在这儿), 四条街通向四方, 四个角上是四座门坊; 鼠标停在左上角的霜门坊上(白边),
+	#      面板下面写着它的名字和通向的大陆。方块里只画有用的记号: 上沿朝上的箭头 = 通向大陆的晶门(颜色 = 那个大陆的颜色), 下沿的金币 = 开店的 NPC;
+	#      线 = 走得通(粗的是开放的街道, 细的是门洞)
+	main = await _spawn()
+	game = _game(main)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	town = game.place as PlaceMap
+	var town_hud: CanvasLayer = main.get_node("HUD")
+	var town_map: TownMap = town_hud.town_map()
+	Input.warp_mouse(_to_window(Vector2(640.0, 660.0)))
+	await _step(170)   # 等地名横幅淡掉
+	Input.warp_mouse(_to_window(town_map.global_position + town_map.cell_rect(Vector2i(-1, -1)).get_center()))
+	await _step(4)
+	await _shot("64h_town_map_nine")
+	Input.warp_mouse(_to_window(Vector2(640.0, 660.0)))   # 鼠标别停在小地图上
+	# 64i. 东门(和广场一样深): 通向 Absus 的晶门——七个大陆里只有它配了自己的画面(一块木牌), 别的都是程序画的拱门, 门洞里的光是大陆的颜色; 门牌往右挪开说明面板
+	await _shoot_district(main, town.def.place_of_portal("absus").cell, "64i_town_east_gate")
+	# 64j ~ 64m. 四个角上的门坊(纵深 224): 霜门(蓝)/ 天门(浅蓝)/ 烬门(红)/ 荒门(黄), 门洞里的光和门牌的边是通向的那个大陆的颜色; 门牌往右挪开说明面板
+	for ward: Array in [["nordheim", "64j_town_frost_gate"], ["zephyr", "64k_town_sky_gate"], ["ignis", "64l_town_ember_gate"], ["terra", "64m_town_barren_gate"]]:
+		await _shoot_district(main, town.def.place_of_portal(str(ward[0])).cell, str(ward[1]))
+	# 64n. 中文的城镇小地图(人物回到广场, 鼠标停在霜门坊上)
+	town.jump_to(Vector2i.ZERO)
+	await _step(130)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	Input.warp_mouse(_to_window(town_map.global_position + town_map.cell_rect(Vector2i(-1, -1)).get_center()))
+	await _step(4)
+	await _shot("64n_town_map_zh")
+	I18n.set_locale("en")
+	await _step(4)
 	await _drop(main)
 
 func _ready() -> void:
@@ -998,7 +1145,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -1018,8 +1165,10 @@ func _run_part() -> void:
 			await _capture_events()
 		"resources":
 			await _capture_resources()
+		"world":
+			await _capture_world()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -1531,7 +1680,7 @@ func _run() -> void:
 	battle.debug_draw = false
 	await _step(2)
 	await _shot("2_town_square")
-	# 2b. 城镇小地图: 鼠标停在西巷的方块上(描一圈白边), 面板下面换成写西巷的名字和里面有什么(通向 Grand Woods 的城门、铁匠开的铁匠铺);
+	# 2b. 城镇小地图: 鼠标停在西巷的方块上(描一圈白边), 面板下面换成写西巷的名字和里面有什么(通向 Sylvana 的翠门、铁匠开的铁匠铺);
 	#     人物还站在广场(金色的方块)。方块里的记号: 上沿朝上的箭头 = 通向区域的门(颜色 = 那个区域在世界地图上的颜色), 下沿的金币 = 开店的 NPC;
 	#     方块之间的线 = 走得通(粗的是开放的街道, 细的是门洞 / 台阶)
 	var town_hud: CanvasLayer = main.get_node("HUD")
@@ -1542,18 +1691,18 @@ func _run() -> void:
 	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
 	await _step(2)
 	battle.debug_draw = true
-	# 3. 西巷(纵深 192): 站在通往 Grand Woods 的门前
-	var west := _district_of_gate(town, "grand_woods")
+	# 3. 西巷(纵深 192): 站在通往 Sylvana 的翠门前
+	var west := _district_of_gate(town, "sylvana")
 	town.jump_to(west.cell)
 	await _step(130)
-	game.player.global_position = west.arrival_at_portal("grand_woods")
+	game.player.global_position = west.arrival_at_portal("sylvana")
 	game.player.facing = -1
 	battle.debug_draw = false
 	await _step(4)
 	await _shot("3_town_west_lane")
 	battle.debug_draw = true
-	# 4. 北区(纵深 320, 最大的一块)
-	await _shoot_district(main, town.def.place_of_portal("black_marsh").cell, "4_town_north_quarter")
+	# 4. 北区(纵深 320, 最大的一块): 雷门——门离屏幕顶上近, 门牌压到了左上角的说明面板, 整块往右挪到面板外面(Portal.sign_rect)
+	await _shoot_district(main, town.def.place_of_portal("strum").cell, "4_town_north_quarter")
 	# 5. 南街(纵深 224, 最浅的一块)
 	await _shoot_district(main, Vector2i(0, 1), "5_town_south_street")
 	# 6. 换街区途中(去东门, 和广场一样深): 镜头朝行进方向滑动, 两个街区各占半屏, 远山接得上
@@ -1562,9 +1711,9 @@ func _run() -> void:
 	await _slide_shot(main, town, "move_left", "7_district_slide_depth")
 	await _drop(main)
 
-	# 8. 大地图(广场里按 N): 刚开局, 什么都没通关过。左边: 城镇在正中, 三个区域各一块陆地, 地牢标记都是灰圈;
-	#    没到等级的区域(Sky Tower / Black Marsh)蒙着一层暗色、名字和等级是灰的、等级前面一把锁, 里面的地牢标记里也是锁;
-	#    第一个区域里到了等级才开的 Poison Marsh 一样锁着。右边: 第一个区域和它的第一个地牢, 难度只有 Normal 能选, 其余三档锁着
+	# 8. 大地图(广场里按 N): 刚开局, 什么都没通关过, 开在世界地图上。左边: 城镇在正中, 七个大陆各一块陆地(名字、等级范围、名字两边按地形画的景物), 地牢不画在这里;
+	#    第一个大陆 Sylvana 选着(描金边); 没到等级的其余六个大陆蒙着一层暗色、名字和等级是灰的、等级前面一把锁。
+	#    右边: 选中的大陆和它的第一个地牢, 难度只有 Normal 能选, 其余三档锁着
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -1574,8 +1723,10 @@ func _run() -> void:
 	await _press("toggle_world_map")
 	await _step(6)
 	await _shot("8_world_map")
-	# 8b. 还是这个大地图: 点了锁着的 Sealed Hall(天空之塔要 Lv.10, 它自己还要通关 Tower Base): 选得中, 行和标记都是灰的带锁,
-	#     难度块全锁着, Enter 是灰的, 面板下面红字写着两样各差什么; 鼠标停在 Tower Summit 的标记上(白环)
+	# 8b. 点了世界地图上的 Strum: 放大成它的大陆地图(底图上每个地牢一张图片, 左上角多了 World map 按钮), 选中它的第一个地牢;
+	#     再点锁着的 Generator Core(大陆要 Lv.10, 它自己还要通关 Cloudpiercer): 选得中, 行和图片都是灰的带锁,
+	#     难度块全锁着, Enter 是灰的, 面板下面红字写着各差什么; 鼠标停在 Skyvault Gallery 的图片上(白框)
+	await _mouse_click(world_map.area_center(WorldDB.area("strum")))
 	await _mouse_click(world_map.marker_center(WorldDB.dungeon("sealed_hall")))
 	await _mouse_move(world_map.marker_center(WorldDB.dungeon("tower_summit")))
 	await _step(2)
@@ -1588,8 +1739,8 @@ func _run() -> void:
 	await _step(4)
 	await _drop(main)
 
-	# 8d. 升级开出了东西: 从 Lv.9 升到 Lv.10 的那一下, 毒沼泽(Lv.5 才开)和天空之塔(Lv.10 才开, 还要交掉登塔通行证: 任务先都算交过了)一起开了,
-	#     头顶一行一行往上叠着报("Poison Marsh unlocked" / "Sky Tower unlocked" 在 "LEVEL UP!" 上面)
+	# 8d. 升级开出了东西: 从 Lv.9 升到 Lv.10 的那一下, 翠郁大陆里到了等级才开的三个地牢(晶根溶洞 / 静谧之湖要 Lv.3, 毒沼泽地要 Lv.5)和两个大陆
+	#     (焦热要 Lv.6, 雷霆要 Lv.10——还要交掉登塔通行证: 任务先都算交过了)一起开了, 头顶一行一行往上叠着报(三句 "<地牢> unlocked"、两句 "<大陆> unlocked" 在 "TP +1" / "LEVEL UP!" 上面)
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -1602,7 +1753,8 @@ func _run() -> void:
 	await _shot("8d_unlock_floating")
 	await _drop(main)
 
-	# 8e. 满级、通关过几个的任务也都完成过的大地图: 三个区域都开着(没有暗色和锁了); Ancient Ruins 通关到 King(金环), 鼠标停在 Witch's Laboratory 上(白环)
+	# 8e. 满级、通关过几个的任务也都完成过的大地图, 放大到 Abyss(世界地图上七个大陆都开着, 见 64d): Forgotten Prison 通关到 King(金框),
+	#     鼠标停在 Abyssal Altar 上(白框)
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -1610,18 +1762,19 @@ func _run() -> void:
 	world_map = main.get_node("WorldMapUI")
 	await _step(170)
 	game.player.level = 30
-	game.cleared = {"forest_trail": 1, "tower_base": 2, "sealed_hall": 1, "tower_summit": 2, "sunken_crypt": 4, "witch_lab": 1, "ancient_ruins": 4}
+	game.cleared = {"forest_trail": 1, "tower_base": 2, "sealed_hall": 1, "tower_summit": 2, "storm_eye": 1, "sunken_crypt": 4, "witch_lab": 1, "ancient_ruins": 4}
 	_finish_all_quests(main)
 	await _press("toggle_world_map")
 	await _step(2)
+	await _mouse_click(world_map.area_center(WorldDB.area("absus")))
 	await _mouse_click(world_map.marker_center(WorldDB.dungeon("ancient_ruins")))
 	await _mouse_move(world_map.marker_center(WorldDB.dungeon("witch_lab")))
 	await _step(2)
 	await _shot("8e_world_map_unlocked")
 	await _drop(main)
 
-	# 9. 大地图(新人物): 通关过几档之后。Forest Trail 通关了 Normal, Thunder Ruins 通关到 Master(默认选的是新解锁的 Master, King 还锁着),
-	#    选中的地牢比人物等级高(等级是红的, 下面提一句); 鼠标停在地图上 Poison Marsh 的标记上(白环; 它要到 Lv.5 才开, 标记里是一把锁)
+	# 9. 大陆地图(新人物, 放大到 Sylvana): 通关过几档之后。Spore Greenhouse 通关了 Normal, Hive Ruins 通关到 Master(默认选的是新解锁的 Master, King 还锁着),
+	#    选中的地牢比人物等级高(等级是红的, 下面提一句); 鼠标停在地图上 Venom Marsh 的图片上(白框; 它要到 Lv.5 才开, 图片上是锁)
 	main = await _spawn()
 	game = _game(main)
 	battle = main.get_node("Battle")
@@ -1633,7 +1786,8 @@ func _run() -> void:
 	game.cleared["sunken_crypt"] = 4
 	await _press("toggle_world_map")
 	await _step(2)
-	await _mouse_click(world_map.row(1).get_global_rect().get_center())
+	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
+	await _mouse_click(world_map.row(3).get_global_rect().get_center())
 	await _mouse_move(world_map.marker_center(WorldDB.dungeon("poison_marsh")))
 	await _step(2)
 	await _shot("9_world_map_cleared")
@@ -2823,27 +2977,27 @@ func _run() -> void:
 	await _shot("44b_crit_ring_tooltip")
 	await _drop(main)
 
-	# 45. 从西巷的城门走进去: 门还开在身后(压暗了), 大地图已经选中它通向的 Grand Woods;
+	# 45. 从西巷的翠门走进去: 门还开在身后(压暗了), 大地图直接开在它通向的 Sylvana 的大陆地图上(选中它的第一个地牢);
 	#     点了还没解锁的 Expert: 选不过去, 面板下面红字写要先通关 Normal
 	main = await _spawn()
 	game = _game(main)
 	main.get_node("Battle").debug_draw = false
 	world_map = main.get_node("WorldMapUI")
 	town = game.place as PlaceMap
-	west = _district_of_gate(town, "grand_woods")
+	west = _district_of_gate(town, "sylvana")
 	town.jump_to(west.cell)
 	await _step(130)
-	game.player.global_position = west.arrival_at_portal("grand_woods")
+	game.player.global_position = west.arrival_at_portal("sylvana")
 	game.player.facing = -1
 	await _step(4)
-	game.open_world_map("grand_woods")
+	game.open_world_map("sylvana")
 	await _step(4)
 	await _mouse_click(world_map.chip(1).get_global_rect().get_center())
 	await _shot("45_world_map_from_gate")
 	await _drop(main)
 
-	# 46. 大地图(Lv.15 的人物): Tower Summit 通关到王者(标记和难度块都是金色), 选中的是它(金环); 鼠标停在 Sealed Hall 的标记上(白环)。
-	#     它自己要 Lv.15 并通关 Sealed Hall、区域要 Lv.10 并完成过通塔的那个任务才开: 等级正好够、前面的通关记录和任务给上(再往下的 Black Marsh 还锁着)
+	# 46. 大陆地图(Lv.15 的人物, 放大到 Strum): Skyvault Gallery 通关到勇士(图片的边框是紫的), 默认选中的是新解锁的王者(金色的难度块), 选中的是它(金框); 鼠标停在 Generator Core 的图片上(白框)。
+	#     它自己要 Lv.15 并通关 Generator Core、大陆要 Lv.10 并完成过通塔的那个任务才开: 等级正好够、前面的通关记录和任务给上(世界地图上再往外的 Nordheim 还锁着)
 	main = await _spawn()
 	game = _game(main)
 	main.get_node("Battle").debug_draw = false
@@ -2854,6 +3008,7 @@ func _run() -> void:
 	_finish_all_quests(main)
 	await _press("toggle_world_map")
 	await _step(2)
+	await _mouse_click(world_map.area_center(WorldDB.area("strum")))
 	await _mouse_click(world_map.marker_center(WorldDB.dungeon("tower_summit")))
 	await _mouse_move(world_map.marker_center(WorldDB.dungeon("sealed_hall")))
 	await _step(2)
@@ -3621,17 +3776,19 @@ func _capture_zh() -> void:
 	await _step(8)
 	await _shot("48_zh_town_square")
 	# 49. 西巷: 城门上的门牌(区域名 + 等级范围), NPC 头顶的名字; 小地图的面板里是中文的街区名和"城门 / 商店"两行
-	var west := _district_of_gate(town, "grand_woods")
+	var west := _district_of_gate(town, "sylvana")
 	town.jump_to(west.cell)
 	await _step(130)
-	game.player.global_position = west.arrival_at_portal("grand_woods")
+	game.player.global_position = west.arrival_at_portal("sylvana")
 	game.player.facing = -1
 	await _step(4)
 	await _shot("49_zh_town_west_lane")
-	# 50. 大地图: 幽暗林径通关过普通, 点了还没解锁的勇士 -> 红字提示
+	# 50. 大地图(放大到翠郁大陆): 孢子温室通关过普通, 点了还没解锁的勇士 -> 红字提示
 	var world_map: WorldMapUI = main.get_node("WorldMapUI")
 	game.cleared["forest_trail"] = 1
 	await _press("toggle_world_map")
+	await _step(4)
+	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
 	await _step(4)
 	await _mouse_click(world_map.chip(2).get_global_rect().get_center())
 	await _shot("50_zh_world_map")
@@ -4154,3 +4311,4 @@ func _capture_zh() -> void:
 	await _capture_cooldown()
 	await _capture_events()
 	await _capture_resources()
+	await _capture_world()

@@ -171,6 +171,7 @@ func _yield_to_windows() -> void:
 	var covers := UiWindow.open_rects()
 	var help: Control = _help.get_parent()
 	help.visible = not panels_hidden and _hide_covered(_help, covers)
+	UiKit.help_rect = help.get_global_rect() if help.visible else Rect2()   # 世界里的门牌躲开它(Portal.sign_rect)
 	_track.visible = not panels_hidden and _hide_covered(_track_rows, covers)
 	_status.visible = not panels_hidden and _status_wanted and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
@@ -271,7 +272,7 @@ func _set_town_help(place: Place) -> void:
 	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
 		[_move_line(), TEXT],
 		[_command_line(), TEXT],
-		[I18n.f("World map     %s  ->  pick a region, a dungeon and a difficulty", [SkillDB.action_key("toggle_world_map")]), KEY],
+		[I18n.f("World map     %s  ->  pick a continent, a dungeon and a difficulty", [SkillDB.action_key("toggle_world_map")]), KEY],
 		[I18n.t("Travel     street's edge  ->  next district        back-wall gates  ->  that region's map"), HINT],
 		[_windows_line(true), KEY],
 		[_bars_line(true), KEY],

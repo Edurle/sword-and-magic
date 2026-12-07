@@ -220,11 +220,14 @@ def images():
     d = ImageDraw.Draw(img)
     d.polygon([(2, 1), (2, 13), (6, 9), (9, 15), (11, 14), (8, 8), (13, 8)], fill=(255, 240, 180, 255), outline=(30, 20, 10, 255))
     save(img, "ui/skin/cursor.png")
+    # 世界地图的底图(探针用: 真的配置里没写): 只画海面。陆地 / 路 / 名字是游戏画在它上面的, 大陆在哪儿由 world.json 定, 图里不画陆地
     img = Image.new("RGBA", (560, 360), (40, 78, 120, 255))
     d = ImageDraw.Draw(img)
-    d.ellipse([90, 190, 250, 300], fill=(96, 150, 84, 255))
-    d.polygon([(300, 60), (430, 110), (380, 200), (280, 160)], fill=(140, 120, 160, 255))
-    d.ellipse([200, 140, 340, 220], fill=(110, 150, 130, 255))
+    for row in range(6):
+        for col in range(7):
+            x = 16 + col * 80 + (40 if row % 2 else 0)
+            y = 20 + row * 60
+            d.arc([x, y, x + 44, y + 18], 180, 360, fill=(96, 150, 190, 255), width=3)
     save(img, "ui/world_map_test.png")
     img = Image.new("RGBA", (WIDTH, HEIGHT))
     px = img.load()

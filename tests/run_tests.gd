@@ -241,6 +241,25 @@ func _walk_into_portal(main: Node2D, portal: Portal, max_frames := 60) -> bool:
 func _world_map(main: Node2D) -> WorldMapUI:
 	return main.get_node("WorldMapUI")
 
+## 在大地图上点地牢 d 的图片。图片只在它所属大陆的大陆地图上才有: 看世界地图的时候先点那块大陆(放大到它的大陆地图,
+## 选中它和它的第一个地牢), 放大看着别的大陆的时候先用左上角的「世界地图」回到世界地图; 然后点 d 的图片
+func _click_dungeon(map: WorldMapUI, d: GameData.DungeonDef) -> void:
+	var owner: GameData.AreaDef = WorldDB.area_of(d.id)
+	if map.zoomed_area() != owner:
+		if map.zoomed_area() != null:
+			await _mouse_click(map.back_button().get_global_rect().get_center())
+			await _step(1)
+		await _mouse_click(map.area_center(owner))
+		await _step(1)
+	await _mouse_click(map.marker_center(d))
+	await _step(1)
+
+## 在大地图上点地牢列表的第 index 行(先等列表滚到选中的那一行看得见)
+func _click_row(map: WorldMapUI, index: int) -> void:
+	await _step(2)
+	await _mouse_click(map.row(index).get_global_rect().get_center())
+	await _step(1)
+
 ## 黑屏过渡全黑时中间的两行字
 func _fade_text(main: Node2D) -> Array:
 	var game := _game(main)
@@ -1030,13 +1049,13 @@ func _test_i18n_switch() -> void:
 		"I18N: a skill's tooltip is translated")
 	_check(ItemDB.slot_name("ring") == "Ring" and items.slot_view(Inventory.Ref.equip("ring")).caption == "Ring" and MonsterDB.monster("slime").display_name == "Slime" and I18n.t("Slime") == "史莱姆",
 		"I18N: names in the config stay as written (they are the keys); they are translated when shown")
-	var gate: Portal = _district_of_gate(game.place as PlaceMap, "grand_woods").portals[0]
-	_check(gate.sign_text() == PackedStringArray(["大森林", "Lv.1 ~ 6  ·  3 个地下城"]), "I18N: a gate's sign is built when it is drawn, so it follows too")
+	var gate: Portal = _district_of_gate(game.place as PlaceMap, "sylvana").portals[0]
+	_check(gate.sign_text() == PackedStringArray(["翠郁大陆", "Lv.1 ~ 6  ·  8 个地下城"]), "I18N: a gate's sign is built when it is drawn, so it follows too")
 
 	# 大地图
 	await _press("toggle_world_map")
 	await _step(2)
-	_check(world_map._title.text == "世界地图" and world_map._area_name.text == "大森林" and world_map._dungeon_name.text == "幽暗林径" and world_map._enter.text == "进入地下城" and world_map._level_label.text == "你  ·  Lv.1",
+	_check(world_map._title.text == "世界地图" and world_map._area_name.text == "翠郁大陆" and world_map._dungeon_name.text == "孢子温室" and world_map._enter.text == "进入地下城" and world_map._level_label.text == "你  ·  Lv.1",
 		"I18N: the world map follows the language")
 	await _mouse_click(world_map.chip(1).get_global_rect().get_center())
 	_check(world_map.status_text() == "没解锁  ·  先通关「普通」", "I18N: the reason a difficulty is locked is translated")
@@ -1096,7 +1115,7 @@ func _test_i18n_switch() -> void:
 	var reasons: Array = [book.why_not_learn("triple_slash", 1), book.why_not_learn("triple_slash", 5), book.why_not_forget("rising_slash"), book.why_not_learn("focus", 30), broke.why_not_learn("basic_mastery", 1)]
 	_check(reasons == ["需要 Lv.5", "需要升龙斩 Lv.3", "还没学", "需要基础精通 Lv.3", "SP 不够"],
 		"I18N: why a skill cannot be learned / forgotten is translated  [%s]" % str(reasons))
-	_check(WorldDB.dungeon("forest_trail").describe(WorldDB.difficulty(1)) == "Lv.1  ·  6 个房间  ·  冒险" and WorldDB.area("grand_woods").describe() == "Lv.1 ~ 6  ·  3 个地下城"
+	_check(WorldDB.dungeon("forest_trail").describe(WorldDB.difficulty(1)) == "Lv.1  ·  6 个房间  ·  冒险" and WorldDB.area("sylvana").describe() == "Lv.1 ~ 6  ·  8 个地下城"
 		and ItemDB.describe_effect({"hp_pct": 30}) == "回复最大HP的 30%" and ItemDB.stat_name("atk") == "物理攻击力" and ItemDB.type_name(ItemDB.item("iron_sword")) == "装备"
 		and SkillDB.type_name(SkillDB.skill("rising_slash")) == "主动攻击" and SkillDB.value_lines(SkillDB.skill("rising_slash"), 1)[0]["label"] == "伤害",
 		"I18N: what the data layer builds (descriptions, effect text, stat names, tooltip rows) comes out in the current language")
@@ -1119,7 +1138,7 @@ func _test_i18n_plural() -> void:
 	area.dungeons.append(probe)
 	var one_dungeon := area.describe() == "Lv.1 ~ 6  ·  1 dungeon"
 	area.dungeons.append(GameData.DungeonDef.new("probe2", "Probe 2", 6, 5))
-	var many_dungeons := area.describe() == "Lv.1 ~ 6  ·  2 dungeons" and WorldDB.dungeon("forest_trail").describe() == "Lv.1  ·  6 rooms" and WorldDB.area("grand_woods").describe() == "Lv.1 ~ 6  ·  3 dungeons"
+	var many_dungeons := area.describe() == "Lv.1 ~ 6  ·  2 dungeons" and WorldDB.dungeon("forest_trail").describe() == "Lv.1  ·  6 rooms" and WorldDB.area("sylvana").describe() == "Lv.1 ~ 6  ·  8 dungeons"
 	_check(one_room and many_rooms and one_dungeon and many_dungeons, "PLURAL: in English a count of 1 is singular and any other count is plural (rooms, dungeons); the config's own dungeons and areas read the same way")
 
 	# 分格的说明(HUD 的状态面板)
@@ -1157,7 +1176,7 @@ func _test_i18n_plural() -> void:
 	probe.room_count = 1
 	var zh_one := probe.describe() == "Lv.3  ·  1 个房间" and WorldDB.dungeon("forest_trail").describe() == "Lv.1  ·  6 个房间"
 	probe.room_count = 9
-	var zh_many := probe.describe() == "Lv.3  ·  9 个房间" and area.describe() == "Lv.1 ~ 6  ·  2 个地下城" and WorldDB.area("grand_woods").describe() == "Lv.1 ~ 6  ·  3 个地下城"
+	var zh_many := probe.describe() == "Lv.3  ·  9 个房间" and area.describe() == "Lv.1 ~ 6  ·  2 个地下城" and WorldDB.area("sylvana").describe() == "Lv.1 ~ 6  ·  8 个地下城"
 	save["cleared"] = {"forest_trail": 1}
 	SaveDB.write(save)
 	title.refresh()
@@ -1482,6 +1501,7 @@ func _run() -> void:
 	await _test_town()
 	print("=== town minimap: the top-right panel in town - district boxes, links that can be walked, gate / shop markers, hovering, following the player and the language ===")
 	await _test_town_map()
+	await _test_town_gates()
 	print("=== dungeon level: monsters get stronger with the dungeon's level ===")
 	await _test_monster_level()
 	print("=== leaving a dungeon while dead ===")
@@ -1491,6 +1511,7 @@ func _run() -> void:
 	await _test_unlock_config()
 	await _test_difficulty()
 	await _test_world_map()
+	await _test_continent_map()
 	await _test_unlock()
 	print("=== town config: the town and its districts read from towns.json, its validation, the fallback town ===")
 	await _test_town_config()
@@ -2117,15 +2138,15 @@ func _test_obstacles() -> void:
 	for a in WorldDB.areas():
 		if a.portal.is_empty():
 			bare_area = a.id
-	hall.def.portals.append(GameData.PortalDef.new(0, "black_marsh"))
+	hall.def.portals.append(GameData.PortalDef.new(0, "absus"))
 	hall.def.portals.append(GameData.PortalDef.new(1, bare_area))
 	hall.gate_visual = Art.parse("res://assets/fx/glow.png", "probe", _quiet())
 	get_tree().root.add_child(hall)
 	await _step(1)
-	_check(hall.portals.size() == 2 and hall.portals[0].visual == WorldDB.area("black_marsh").portal and not hall.portals[0].visual.is_empty()
+	_check(hall.portals.size() == 2 and hall.portals[0].visual == WorldDB.area("absus").portal and not hall.portals[0].visual.is_empty()
 		and hall.portals[1].visual == hall.gate_visual and (hall.portals[1].get_child(0) as ArtNode).has_state("")
 		and (hall.portals[1].get_child(0) as ArtNode).position == Vector2(0.0, Portal.SORT_LIFT)
-		and str(WorldDB.area("black_marsh").portal.path).ends_with("signboard.png") and TownDB.start_town().portal.is_empty(),
+		and str(WorldDB.area("absus").portal.path).ends_with("signboard.png") and TownDB.start_town().portal.is_empty(),
 		"PROP ART: a gate shows the picture of the region it leads to when that region has one, and otherwise the picture the town gives all its gates - lifted to the top of the doorway, like the drawn arch")
 	hall.queue_free()
 	await _step(1)
@@ -5592,8 +5613,13 @@ func _test_town_map() -> void:
 	var east := town.place_at(Vector2i(1, 0))
 	var north := town.place_at(Vector2i(0, -1))
 	var south := town.place_at(Vector2i(0, 1))
+	# 四个角上的门坊(任务 47): 每一座只有一扇晶门(通向一座大陆), 靠一条开放的街道接到北区的左边 / 右边、南街的左边 / 右边
+	var frost := town.place_at(Vector2i(-1, -1))
+	var sky := town.place_at(Vector2i(1, -1))
+	var ember := town.place_at(Vector2i(-1, 1))
+	var barren := town.place_at(Vector2i(1, 1))
 	var square_info := PackedStringArray(["Market Square"])
-	var west_info := PackedStringArray(["West Lane", "Gate   Grand Woods", "Shop   Forge"])
+	var west_info := PackedStringArray(["West Lane", "Gate   Sylvana", "Shop   Forge"])
 
 	# --- 面板: 城镇里右上角是它, 地牢的状态面板藏着; 贴着右上角; 底边在物品栏窗口(顶在 y = 294)的上面; 不压左上角的说明面板
 	var panel: Rect2 = hud.town_panel().get_global_rect()
@@ -5615,7 +5641,7 @@ func _test_town_map() -> void:
 		"TOWN MAP: the panel is titled after the town; under the map it names the current district, which has neither a gate nor a shop  [%s]" % str(hud.town_info_texts()))
 
 	# --- 方块: 一个街区一个, 一样大的正方形, 按格子摆(上下的街区在上下的行里, 左右的在左右); 全在小地图的范围内、互不重叠;
-	#      人物只到过广场, 五个街区却都有方块(城镇小地图没有"走过才亮")
+	#      人物只到过广场, 九个街区却都有方块(城镇小地图没有"走过才亮")
 	var rs: Rect2 = tm.cell_rect(square.cell)
 	var rw: Rect2 = tm.cell_rect(west.cell)
 	var boxes_ok := rs.size.is_equal_approx(Vector2(36.0, 36.0)) and town.visited.size() == 1
@@ -5629,10 +5655,19 @@ func _test_town_map() -> void:
 		for other in rects:
 			apart = apart and not other.intersects(r)
 		rects.append(r)
-	_check(boxes_ok and inside and apart and rects.size() == 5, "TOWN MAP: from the start every district (5) has a square box (36 px), all inside the map and none overlapping  [%s]" % str(rects))
+	_check(boxes_ok and inside and apart and rects.size() == 9, "TOWN MAP: from the start every district (9) has a square box (36 px), all inside the map and none overlapping  [%s]" % str(rects))
 	_check(tm.cell_rect(north.cell).end.y <= rs.position.y and tm.cell_rect(south.cell).position.y >= rs.end.y and rw.end.x <= rs.position.x
 		and tm.cell_rect(east.cell).position.x >= rs.end.x and is_equal_approx(rw.get_center().y, rs.get_center().y) and is_equal_approx(tm.cell_rect(north.cell).get_center().x, rs.get_center().x),
 		"TOWN MAP: the boxes are laid out like the districts themselves - north above the square, south below it, west and east beside it")
+	var ward_rects := {frost: tm.cell_rect(frost.cell), sky: tm.cell_rect(sky.cell), ember: tm.cell_rect(ember.cell), barren: tm.cell_rect(barren.cell)}
+	# 霜门坊在北区的左边、天门坊在北区的右边(和北区同一行), 烬门坊在南街的左边、荒门坊在南街的右边; 左边一列和西巷对齐, 右边一列和东门对齐
+	var corners_ok: bool = ward_rects[frost].end.x <= tm.cell_rect(north.cell).position.x and is_equal_approx(ward_rects[frost].position.y, tm.cell_rect(north.cell).position.y) \
+		and ward_rects[sky].position.x >= tm.cell_rect(north.cell).end.x and is_equal_approx(ward_rects[sky].position.y, tm.cell_rect(north.cell).position.y) \
+		and ward_rects[ember].end.x <= tm.cell_rect(south.cell).position.x and is_equal_approx(ward_rects[ember].position.y, tm.cell_rect(south.cell).position.y) \
+		and ward_rects[barren].position.x >= tm.cell_rect(south.cell).end.x and is_equal_approx(ward_rects[barren].position.y, tm.cell_rect(south.cell).position.y) \
+		and is_equal_approx(ward_rects[frost].position.x, rw.position.x) and is_equal_approx(ward_rects[ember].position.x, rw.position.x) \
+		and is_equal_approx(ward_rects[sky].position.x, tm.cell_rect(east.cell).position.x) and is_equal_approx(ward_rects[barren].position.x, tm.cell_rect(east.cell).position.x)
+	_check(corners_ok, "TOWN MAP: the four gate wards sit in the four corners of the map, in line with the districts beside them")
 	# 整个城镇在小地图里居中: 192 宽里放 3 x 36 + 2 x 8 = 124, 两边各留 34; 124 高正好填满
 	_check(absf(rw.position.x - 34.0) <= 0.5 and absf(tm.size.x - tm.cell_rect(east.cell).end.x - 34.0) <= 0.5 and absf(tm.cell_rect(north.cell).position.y) <= 0.5
 		and absf(tm.size.y - tm.cell_rect(south.cell).end.y) <= 0.5,
@@ -5641,10 +5676,14 @@ func _test_town_map() -> void:
 	# --- 连线 = 走得通: 两边都有出口才连。广场和四个街区都通(左右是开放的街道 = 粗线, 上下的门洞 / 台阶 = 细线);
 	#      每一个方向上"走得通"和"画了连线"说的是同一回事
 	var links := tm.links()
-	_check(links.size() == 4 and _has_link(links, square.cell, west.cell, true) and _has_link(links, square.cell, east.cell, true)
-		and _has_link(links, square.cell, north.cell, false) and _has_link(links, square.cell, south.cell, false),
-		"TOWN MAP: the five districts are linked the way they can be walked - open streets to the west and east, doorways north and south  [%s]" % str(links))
-	var walk_ok := not town.can_walk(west.cell, DungeonLayout.Dir.UP) and not town.can_walk(east.cell, DungeonLayout.Dir.RIGHT) and not town.can_walk(north.cell, DungeonLayout.Dir.LEFT)
+	_check(links.size() == 8 and _has_link(links, square.cell, west.cell, true) and _has_link(links, square.cell, east.cell, true)
+		and _has_link(links, square.cell, north.cell, false) and _has_link(links, square.cell, south.cell, false)
+		and _has_link(links, north.cell, frost.cell, true) and _has_link(links, north.cell, sky.cell, true)
+		and _has_link(links, south.cell, ember.cell, true) and _has_link(links, south.cell, barren.cell, true),
+		"TOWN MAP: the nine districts are linked the way they can be walked - open streets west and east and on out to the four corner wards, doorways north and south  [%s]" % str(links))
+	# 角上的门坊和西巷 / 东门挨着, 却走不过去: 西巷 / 东门没有朝上的出口, 门坊自己也没有朝下的
+	var walk_ok := not town.can_walk(west.cell, DungeonLayout.Dir.UP) and not town.can_walk(east.cell, DungeonLayout.Dir.RIGHT) and not town.can_walk(north.cell, DungeonLayout.Dir.UP) \
+		and not town.can_walk(frost.cell, DungeonLayout.Dir.DOWN) and not town.can_walk(frost.cell, DungeonLayout.Dir.LEFT) and not town.can_walk(barren.cell, DungeonLayout.Dir.UP)
 	for p in town.places:
 		for dir: int in DungeonLayout.DIRS:
 			var n := town.place_at(DungeonLayout.step(p.cell, dir))
@@ -5658,15 +5697,33 @@ func _test_town_map() -> void:
 	var ee := tm.entries(east)
 	var ne := tm.entries(north)
 	var se := tm.entries(south)
-	_check(we.size() == 2 and we[0]["kind"] == TownMap.EntryKind.GATE and we[0]["area"].id == "grand_woods"
+	_check(we.size() == 2 and we[0]["kind"] == TownMap.EntryKind.GATE and we[0]["area"].id == "sylvana"
 		and we[1]["kind"] == TownMap.EntryKind.SHOP and we[1]["shop"].id == "forge" and west.keepers().size() == 1 and west.keepers()[0].label == "Blacksmith",
-		"TOWN MAP: West Lane holds the gate to Grand Woods and the blacksmith's forge, in that order  [%d]" % we.size())
+		"TOWN MAP: West Lane holds the gate to Sylvana and the blacksmith's forge, in that order  [%d]" % we.size())
 	var others_ok := tm.entries(square).is_empty() and square.keepers().is_empty()
-	others_ok = others_ok and ee.size() == 1 and ee[0]["kind"] == TownMap.EntryKind.GATE and ee[0]["area"].id == "sky_tower"
-	others_ok = others_ok and ne.size() == 1 and ne[0]["kind"] == TownMap.EntryKind.GATE and ne[0]["area"].id == "black_marsh"
+	others_ok = others_ok and ee.size() == 1 and ee[0]["kind"] == TownMap.EntryKind.GATE and ee[0]["area"].id == "absus"
+	others_ok = others_ok and ne.size() == 1 and ne[0]["kind"] == TownMap.EntryKind.GATE and ne[0]["area"].id == "strum"
 	others_ok = others_ok and se.size() == 1 and se[0]["kind"] == TownMap.EntryKind.SHOP and se[0]["shop"].display_name == "General Store"
 	_check(others_ok, "TOWN MAP: the East Gate and the North Quarter each hold a gate, the South Street the general store, the Market Square nothing (its guard NPC is no keeper)")
-	_check(TownMap.entry_text({"kind": TownMap.EntryKind.GATE, "area": WorldDB.area("grand_woods")}) == "Gate   Grand Woods"
+	# 四座门坊: 各有正好一扇门(霜 -> 凛冬、天 -> 苍穹、烬 -> 焦热、荒 -> 荒芜), 没有商店(坊里的卫兵不是店员)
+	var ward_gates := {frost: "nordheim", sky: "zephyr", ember: "ignis", barren: "terra"}
+	var wards_ok := true
+	for ward: Place in ward_gates:
+		var ward_entries: Array = tm.entries(ward)
+		wards_ok = wards_ok and ward_entries.size() == 1 and ward_entries[0]["kind"] == TownMap.EntryKind.GATE and ward_entries[0]["area"].id == ward_gates[ward]
+		wards_ok = wards_ok and ward.keepers().is_empty() and ward.portals.size() == 1 and ward.portals[0].target_id == ward_gates[ward]
+	_check(wards_ok, "TOWN MAP: each corner ward holds exactly one gate - frost, sky, ember and barren - and nothing else (its guard is no keeper)")
+	# 七座大陆每座在城里正好有一扇门(配置里的七个区域各被一扇门指着)
+	var gated := {}
+	for p in town.places:
+		for e in tm.entries(p):
+			if e["kind"] == TownMap.EntryKind.GATE:
+				gated[(e["area"] as GameData.AreaDef).id] = int(gated.get((e["area"] as GameData.AreaDef).id, 0)) + 1
+	var gates_ok := gated.size() == WorldDB.areas().size() and gated.size() == 7
+	for a in WorldDB.areas():
+		gates_ok = gates_ok and int(gated.get(a.id, 0)) == 1 and _gates_to(town.def, a.id) == 1
+	_check(gates_ok, "TOWN MAP: each of the seven continents has exactly one gate in town  %s" % str(gated))
+	_check(TownMap.entry_text({"kind": TownMap.EntryKind.GATE, "area": WorldDB.area("sylvana")}) == "Gate   Sylvana"
 		and TownMap.entry_text({"kind": TownMap.EntryKind.SHOP, "shop": ShopDB.shop("forge")}) == "Shop   Forge",
 		"TOWN MAP: each entry reads as one line - 'Gate   <region>' / 'Shop   <shop>'")
 
@@ -5702,7 +5759,7 @@ func _test_town_map() -> void:
 	var h_west: float = hud.town_panel().size.y
 	await _mouse_move(tm.global_position + tm.cell_rect(north.cell).get_center())
 	await _step(2)
-	_check(tm.hovered() == north and hud.town_info_texts() == PackedStringArray(["North Quarter", "Gate   Black Marsh"])
+	_check(tm.hovered() == north and hud.town_info_texts() == PackedStringArray(["North Quarter", "Gate   Strum"])
 		and is_equal_approx(h_west, h0) and is_equal_approx(hud.town_panel().size.y, h0),
 		"TOWN MAP: hovering another district swaps the text to it, and the panel keeps its height  [%s]" % str(hud.town_info_texts()))
 	await _mouse_move(tm.global_position + rs.end + Vector2(4.0, 4.0))
@@ -5723,7 +5780,7 @@ func _test_town_map() -> void:
 	await _mouse_move(tm.global_position + rw.get_center())
 	I18n.set_locale("zh_CN")
 	await _step(2)
-	var zh: bool = hud._town_title.text == "榆渡镇" and hud.town_info_texts() == PackedStringArray(["西巷", "城门   大森林", "商店   铁匠铺"])
+	var zh: bool = hud._town_title.text == "榆渡城" and hud.town_info_texts() == PackedStringArray(["西巷", "城门   翠郁大陆", "商店   铁匠铺"])
 	I18n.set_locale("en")
 	await _step(2)
 	_check(zh and hud.town_info_texts() == west_info, "TOWN MAP: the panel follows a language switch - title, district name and the lines - and back")
@@ -5804,6 +5861,135 @@ func _test_town_map() -> void:
 	var last: Rect2 = tm.cell_rect(Vector2i(3, 3))
 	_check(big_ok and last.position.x >= 30.0 and last.end.x <= 162.0 and absf(last.end.y - 124.0) <= 0.5,
 		"TOWN MAP: a town bigger than the map shrinks its boxes (4 x 4 -> 25 px): 124 tall fills the height, 124 wide sits centred  [last %s, map %s]" % [str(last), str(tm.size)])
+	await _drop(main)
+
+# ---------------------------------------------------------------- 城镇的七座晶门
+## 按大陆设定重排的城镇(任务 47): 九个街区摆成 3 x 3——集市广场在正中(开局在这儿), 四面是西巷 / 东门 / 北区 / 南街, 四个角上是四座门坊。
+## 七座大陆每座正好一扇晶门, 开在哪个街区是设定定下的(西巷 -> 翠郁, 北区 -> 雷霆, 东门 -> 深渊, 霜门坊 -> 凛冬, 天门坊 -> 苍穹,
+## 烬门坊 -> 焦热, 荒门坊 -> 荒芜); 每座门坊只有一条开放的街道; 从广场走得通每一个街区; 门跟前站得下人、没被摆设挡着;
+## 走进门坊的晶门, 打开的是那座大陆的大陆地图
+func _test_town_gates() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var map := _world_map(main)
+	var town := game.place as PlaceMap
+	var def: GameData.MapDef = town.def
+	var square := town.place_at(Vector2i.ZERO)
+
+	# --- 九个街区摆满广场周围的九个格子, 开局在广场
+	var cells_ok := def.places.size() == 9 and town.places.size() == 9 and def.start_cell == Vector2i.ZERO and town.cell == Vector2i.ZERO and square.def.id == "market_square"
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			cells_ok = cells_ok and town.place_at(Vector2i(x, y)) != null
+	_check(cells_ok, "TOWN GATES: the town is nine districts filling the 3 x 3 block of cells, the Market Square at its centre where the game starts")
+
+	# --- 七座大陆各在哪个街区开着一扇晶门(大陆设定里"榆渡城的九个街区"那张表); 别的街区没有门
+	var ward_of := {"sylvana": "west_lane", "ignis": "ember_gate", "strum": "north_quarter", "nordheim": "frost_gate", "zephyr": "sky_gate", "absus": "east_gate", "terra": "barren_gate"}
+	var gates_ok: bool = ward_of.size() == WorldDB.areas().size()
+	for a in WorldDB.areas():
+		var district := _district_of_gate(town, a.id)
+		gates_ok = gates_ok and district != null and district.def.id == ward_of.get(a.id, "") and district.portals.size() == 1 and district.portals[0].target_id == a.id
+	var gates := 0
+	for p in town.places:
+		gates += p.portals.size()
+		gates_ok = gates_ok and (p.portals.size() == 1) == ward_of.values().has(p.def.id)
+	_check(gates_ok and gates == 7,
+		"TOWN GATES: each of the seven continents has exactly one gate, in the district the setting fixes - West Lane to Sylvana, North Quarter to Strum, East Gate to Absus, the frost / sky / ember / barren wards to Nordheim / Zephyr / Ignis / Terra - and no other district has one")
+
+	# --- 四座门坊: 各在一个角上, 只有一条开放的街道, 两头都通, 接到北区 / 南街; 和同一列里挨着它的西巷 / 东门走不通
+	#     (那条街没有朝着门坊的出口: 它后墙的正中是它自己的晶门, 门洞也开在那里, 摆不下两个)
+	var wards := {"frost_gate": Vector2i(-1, -1), "sky_gate": Vector2i(1, -1), "ember_gate": Vector2i(-1, 1), "barren_gate": Vector2i(1, 1)}
+	var wards_ok := true
+	var apart := true
+	for id: String in wards:
+		var ward := town.place_at(wards[id])
+		wards_ok = wards_ok and ward.def.id == id and ward.def.exits.size() == 1 and ward.def.exits[0].is_open()
+		var way: int = ward.def.exits[0].dir
+		var beside: Place = town.place_at(DungeonLayout.step(ward.cell, way))
+		wards_ok = wards_ok and beside != null and beside.cell == Vector2i(0, wards[id].y) and town.can_walk(ward.cell, way) and town.can_walk(beside.cell, DungeonLayout.opposite(way))
+		var toward: int = DungeonLayout.Dir.DOWN if wards[id].y < 0 else DungeonLayout.Dir.UP
+		var away: int = DungeonLayout.opposite(toward)
+		apart = apart and town.place_at(Vector2i(wards[id].x, 0)) != null and not town.can_walk(wards[id], toward) and not town.can_walk(Vector2i(wards[id].x, 0), away)
+	_check(wards_ok, "TOWN GATES: each corner ward has a single open street, joined from both sides to the North Quarter or the South Street beside it")
+	_check(apart, "TOWN GATES: a ward and the lane in the same column touch without being walkable - the lane's back wall holds its own gate")
+
+	# --- 从广场沿着走得通的路走得到每一个街区(TownDB 读配置时也查); 每个街区里人站得下、每扇门跟前没被摆设挡着、门立在街区的后墙正中
+	var reach := {square.cell: true}
+	var queue: Array[Vector2i] = [square.cell]
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_back()
+		for dir: int in DungeonLayout.DIRS:
+			if town.can_walk(c, dir):
+				var n := DungeonLayout.step(c, dir)
+				if not reach.has(n):
+					reach[n] = true
+					queue.append(n)
+	var reach_ok := reach.size() == 9 and TownDB.errors.is_empty()
+	for p in town.places:
+		reach_ok = reach_ok and _place_is_valid(p, player.footprint)
+		for portal in p.portals:
+			reach_ok = reach_ok and p.arena.ground_rect().encloses(portal.trigger_rect()) and is_equal_approx(portal.global_position.x, p.center.x)
+	_check(reach_ok, "TOWN GATES: every district can be reached from the square along walkable ways; every gate stands at its district's back-wall centre with room to stand before it  [%d reached]" % reach.size())
+
+	# --- 门牌躲开左上角的说明面板(HUD 每帧把它占的那一块写在 UiKit.help_rect): 街区深的时候门离屏幕顶上近, 门牌的左边那一截会压在面板底下,
+	#     整块往右挪到面板的外面(东区 / 北区 / 门坊); 西巷最浅, 门牌本来就够不着面板, 留在门洞的正上方。面板收起来了就没有要躲的
+	var sign_ok := true
+	var deep := {"sylvana": false, "strum": true, "absus": true, "nordheim": true}
+	for id: String in deep:
+		var lane := _district_of_gate(town, id)
+		town.jump_to(lane.cell)
+		await _step(3)
+		var portal: Portal = lane.portals[0]
+		var local: Rect2 = portal.sign_rect()
+		var on_screen: Rect2 = portal.get_global_transform_with_canvas() * local
+		sign_ok = sign_ok and UiKit.help_rect.has_area() and (is_equal_approx(local.position.x, -Portal.SIGN_SIZE.x * 0.5) != deep[id])
+		sign_ok = sign_ok and not on_screen.intersects(UiKit.help_rect) and on_screen.end.x <= get_viewport().get_visible_rect().size.x
+	_check(sign_ok, "TOWN GATES: a crystal gate's sign never sits under the top-left help panel - gates in the deep districts slide theirs to the panel's right and stay on screen, the shallow West Lane keeps its sign over the gate")
+	var hud: Node = main.get_node("HUD")
+	hud.set_panels_hidden(true)
+	await _step(1)
+	var strum_gate: Portal = _district_of_gate(town, "strum").portals[0]
+	var hidden_ok: bool = not UiKit.help_rect.has_area() and is_equal_approx(strum_gate.sign_rect().position.x, -Portal.SIGN_SIZE.x * 0.5)
+	hud.set_panels_hidden(false)
+	await _step(1)
+	_check(hidden_ok and UiKit.help_rect.has_area(), "TOWN GATES: with the help panel hidden nothing is dodged - the sign goes back over its gate; back when the panel is shown again")
+
+	# --- 晶门的颜色: 门洞里的光 / 门牌的边用通向的那个大陆的颜色(世界地图上陆地用的那个)提亮一点, 七扇门各是各的;
+	#     配置里没有的区域(测试 / 截图自己拼的门)用默认的那一个
+	var tinted := true
+	var tints: Array[Color] = []
+	for p in town.places:
+		for portal in p.portals:
+			var area := WorldDB.area(portal.target_id)
+			tinted = tinted and area != null and portal.light_color().is_equal_approx(area.color.lightened(Portal.LIGHTEN))
+			tinted = tinted and portal.light_color() != area.color
+			tints.append(portal.light_color())
+	var stray := Portal.new()
+	tinted = tinted and stray.light_color() == Portal.COLOR
+	stray.target_id = "no_such_continent"
+	tinted = tinted and stray.light_color() == Portal.COLOR
+	stray.free()
+	for i in tints.size():
+		for j in range(i + 1, tints.size()):
+			tinted = tinted and not tints[i].is_equal_approx(tints[j])
+	_check(tinted and tints.size() == 7, "TOWN GATES: every crystal gate takes the colour of the continent it leads to, lightened - seven gates, seven different colours; a gate to no known continent keeps the default")
+
+	# --- 走一遍: 广场 -> 北区 -> (朝西的开放街道) 霜门坊 -> 它的晶门, 打开的是凛冬大陆的大陆地图
+	town.jump_to(town.place_at(Vector2i(0, -1)).cell)
+	await _step(2)
+	var frost := town.place_at(Vector2i(-1, -1))
+	var went := await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60.0, 464.0))
+	_check(went and town.cell == frost.cell, "TOWN GATES: the North Quarter's open west end leads into the Frost Gate ward")
+	while town.transitioning:
+		await get_tree().physics_frame
+	await _step(2)
+	var entered := await _walk_into_portal(main, frost.portals[0])
+	_check(entered and map.is_open() and map.zoomed_area() == WorldDB.area("nordheim") and map.selected_area() == WorldDB.area("nordheim")
+		and map.selected_dungeon() == WorldDB.dungeon("frostwhisper_wood"),
+		"TOWN GATES: walking into the ward's crystal gate opens the map zoomed into that continent")
+	await _press("ui_cancel")
+	await _step(1)
 	await _drop(main)
 
 # ---------------------------------------------------------------- 地牢的等级
@@ -5958,6 +6144,56 @@ func _test_world_config() -> void:
 	var dungeon_word := "dungeon" if areas[0].dungeons.size() == 1 else "dungeons"
 	_check(areas[0].describe() == "Lv.%d ~ %d  ·  %d %s" % [areas[0].levels.x, areas[0].levels.y, areas[0].dungeons.size(), dungeon_word], "WORLD CONFIG: an area describes its level range and dungeon count")
 
+	# --- 大陆地图(任务 47): 七座大陆, 每座八个地牢, 各用自己的景物(terrain 不重); 大陆地图的底图(区域的 map)和地牢的图片(地牢的 picture)
+	#     不写或者是一张图; 图片的位置(地牢的 map_at)在地图里, 同一个大陆上的图片互不压着、都在地图里、不压左上角「世界地图」的按钮
+	#     (大陆地图 728 x 420, 一张图片 120 x 98, 都是 WorldMapUI 里的)
+	_check(WorldDB.TERRAINS == ["woods", "tower", "marsh", "volcano", "snow", "sky", "abyss", "waste"], "WORLD CONFIG: the eight terrains a continent may be drawn with")
+	var map_ok := areas.size() == 7
+	var terrains := {}
+	for a in areas:
+		terrains[a.terrain] = true
+		map_ok = map_ok and a.dungeons.size() == 8 and (a.map_bg.is_empty() or str(a.map_bg.kind) == "image")
+		var taken: Array[Rect2] = []
+		for d in a.dungeons:
+			map_ok = map_ok and d.map_at.x >= 0.0 and d.map_at.x <= 1.0 and d.map_at.y >= 0.0 and d.map_at.y <= 1.0 and (d.picture.is_empty() or str(d.picture.kind) == "image")
+			var r := Rect2(Vector2(d.map_at.x * WorldMapUI.MAP_SIZE.x, d.map_at.y * WorldMapUI.MAP_SIZE.y) - WorldMapUI.MapView.CARD * 0.5, WorldMapUI.MapView.CARD)
+			map_ok = map_ok and Rect2(Vector2.ZERO, WorldMapUI.MAP_SIZE).encloses(r) and (r.position.y >= 44.0 or r.position.x >= 110.0)
+			for other in taken:
+				map_ok = map_ok and not other.intersects(r)
+			taken.append(r)
+	_check(map_ok and terrains.size() == areas.size(),
+		"WORLD CONFIG: seven continents of eight dungeons, each drawn with a terrain of its own; a continent's map picture and a dungeon's picture are single pictures or absent; the pictures sit inside the continent map without overlapping each other or the back button")
+	# 不写 map_at 的地牢按它在大陆里排第几个走一条之字形的路(4 列: 第一行从左到右, 第二行从右到左...), 都在地图里、互不相同; 这样摆的 8 张也不互相压着
+	var slots: Array[Vector2] = []
+	var slot_ok := true
+	for i in WorldDB.MAP_COLS * 2:
+		var slot := WorldDB.map_slot(i)
+		slot_ok = slot_ok and slot.x >= 0.0 and slot.x <= 1.0 and slot.y >= 0.0 and slot.y <= 1.0 and not slots.has(slot)
+		slots.append(slot)
+	for i in WorldDB.MAP_COLS * 2:
+		var r := Rect2(Vector2(slots[i].x * WorldMapUI.MAP_SIZE.x, slots[i].y * WorldMapUI.MAP_SIZE.y) - WorldMapUI.MapView.CARD * 0.5, WorldMapUI.MapView.CARD)
+		slot_ok = slot_ok and Rect2(Vector2.ZERO, WorldMapUI.MAP_SIZE).encloses(r)
+		for j in i:
+			var other := Rect2(Vector2(slots[j].x * WorldMapUI.MAP_SIZE.x, slots[j].y * WorldMapUI.MAP_SIZE.y) - WorldMapUI.MapView.CARD * 0.5, WorldMapUI.MapView.CARD)
+			slot_ok = slot_ok and not other.intersects(r)
+	_check(slot_ok and WorldDB.map_slot(0) == Vector2(0.125, 0.3) and WorldDB.map_slot(1) == Vector2(0.375, 0.3) and WorldDB.map_slot(3) == Vector2(0.875, 0.3)
+		and WorldDB.map_slot(4) == Vector2(0.875, 0.7) and WorldDB.map_slot(5) == Vector2(0.625, 0.7) and WorldDB.map_slot(7) == Vector2(0.125, 0.7) and WorldDB.map_slot(8) == WorldDB.map_slot(0),
+		"WORLD CONFIG: a dungeon without a map position goes down a zig-zag path over the continent map - four columns, the second row running back the other way - the eight slots inside the map and clear of each other")
+	# 真的配置里配了图的(占位的)读得出来; 没配的(大陆地图的底图 / 地牢的图片现在都是程序画的)是空的
+	var pictures_ok := true
+	for a in areas:
+		pictures_ok = pictures_ok and (a.map_bg.is_empty() or Art.texture(str(a.map_bg.path)) != null)
+		for d in a.dungeons:
+			pictures_ok = pictures_ok and (d.picture.is_empty() or Art.texture(str(d.picture.path)) != null)
+	_check(pictures_ok and areas[0].map_bg.is_empty() and areas[0].dungeons[0].picture.is_empty(),
+		"WORLD CONFIG: the continent maps' pictures and the dungeons' pictures of the config can be loaded; until they are drawn (planned in task 47) the maps fall back to being drawn procedurally")
+
+	# 不从配置里读、代码里自己拼的地牢 / 大陆(测试 / 固定关卡): 没有图片, 地牢摆在大陆地图的正中
+	var own: GameData.DungeonDef = _make_dungeon("probe_map", "Probe", 1)
+	var own_area := GameData.AreaDef.new("probe_area", "Probe")
+	_check(own.map_at == Vector2(0.5, 0.5) and own.picture.is_empty() and own_area.map_bg.is_empty(),
+		"WORLD CONFIG: a dungeon or a continent made in code rather than read from the config has no picture, and the dungeon sits at the centre of the map")
+
 	# 写错的配置会被报出来(直接喂一份坏数据, 不动真正的配置文件)
 	WorldDB._reset()
 	WorldDB._parse({
@@ -5969,9 +6205,9 @@ func _test_world_config() -> void:
 		],
 			"regions": [
 				{"id": "woods", "name": "Woods", "at": [0.2, 1.4], "color": "#00ff00", "terrain": "desert", "dungeons": [
-					{"id": "trail", "name": "Trail", "level": 1, "rooms": 6, "grid": [4, 3], "at": [-72, 4], "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
+					{"id": "trail", "name": "Trail", "level": 1, "rooms": 6, "grid": [4, 3], "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
 					{"id": "trail", "name": "Twice", "level": 2, "rooms": 9},
-					{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "at": "left", "monsters": [{"id": "slime"}], "boss": "ogre_boss",
+					{"id": "bad_level", "name": "Bad", "level": 0, "rooms": 2.5, "grid": [0, 5], "map_at": "left", "monsters": [{"id": "slime"}], "boss": "ogre_boss",
 						"elite_rooms": 2.5, "event_rooms": 8, "elites": "nope"},
 				{"name": "No Id"},
 				"junk",
@@ -5990,13 +6226,49 @@ func _test_world_config() -> void:
 	_check(WorldDB.areas().size() == 2 and woods.at == Vector2(0.2, 1.0) and woods.terrain == "woods" and woods.dungeons.size() == 2
 		and WorldDB.area("empty").dungeons.is_empty(),
 		"VALIDATION: an area off the map is pulled back onto it, an unknown terrain falls back, an area without dungeons stays empty")
-	_check(fixed != null and fixed.level == 1 and fixed.room_count == 9 and fixed.grid_size == WorldDB.DEFAULT_GRID and fixed.at == Vector2.ZERO
+	_check(fixed != null and fixed.level == 1 and fixed.room_count == 9 and fixed.grid_size == WorldDB.DEFAULT_GRID and fixed.map_at == WorldDB.map_slot(1) and WorldDB.dungeon("trail").map_at == WorldDB.map_slot(0)
 		and fixed.elite_rooms == 0 and fixed.event_rooms == 7 and fixed.elites.is_empty(),
 		"VALIDATION: a dungeon with broken fields is kept, with usable values put in (a broken elite room count is 0, too many event rooms are cut to rooms - 2)")
 	_check(WorldDB.dungeon("trail") != null and WorldDB.dungeon("crypt") == null and WorldDB.area_of("trail") == woods and WorldDB.area_of("bad_level") == woods,
 		"VALIDATION: a dungeon without an id or with a duplicate one is left out; the others are found by id, together with the area they belong to")
 	_check(bad.size() == 25 and str(bad).contains("id 重复") and str(bad).contains("terrain") and str(bad).contains("elite_rooms") and str(bad).contains("不能超过") and str(bad).contains("elites 不是一个数组"),
 		"VALIDATION: all %d problems in the broken config are reported (expected 25)  %s" % [bad.size(), str(bad)])
+	# --- 任务 47 加的三样: 大陆地图的底图(区域的 map)、地牢的图片在大陆地图上的位置(地牢的 map_at)、地牢的图片(地牢的 picture)。
+	#     底图和图片都只能是一张图(要画进界面的 _draw 里); 位置写出地图外的夹回地图里并报一条, 写坏的当没写; 位置写坏了走那条之字形的路
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [{"id": "normal", "name": "Normal"}],
+		"regions": [
+			{"id": "isle", "name": "Isle", "map": "res://assets/ui/world_map_test.png", "dungeons": [
+				{"id": "d0", "name": "D0", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "picture": "res://assets/backgrounds/town_test.png"},
+				{"id": "d1", "name": "D1", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "map_at": [1.4, -0.2]},
+				{"id": "d2", "name": "D2", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "map_at": "left", "picture": 7},
+				{"id": "d3", "name": "D3", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "picture": {"sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 20}},
+			]},
+			{"id": "fog", "name": "Fog", "map": {"sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 20}, "dungeons": [
+				{"id": "f0", "name": "F0", "monsters": [{"id": "slime"}], "boss": "ogre_boss"},
+			]},
+			{"id": "lost", "name": "Lost", "map": "res://assets/nowhere.png", "dungeons": [
+				{"id": "l0", "name": "L0", "monsters": [{"id": "slime"}], "boss": "ogre_boss", "picture": "res://assets/nowhere.png"},
+			]},
+		],
+	})
+	WorldDB._loaded = true
+	var extra := WorldDB.errors
+	_check(str(WorldDB.area("isle").map_bg.kind) == "image" and str(WorldDB.area("isle").map_bg.path) == "res://assets/ui/world_map_test.png"
+		and str(WorldDB.dungeon("d0").picture.kind) == "image" and str(WorldDB.dungeon("d0").picture.path) == "res://assets/backgrounds/town_test.png",
+		"VALIDATION: a continent's map picture and a dungeon's picture are read in as single pictures")
+	_check(WorldDB.dungeon("d1").map_at == Vector2(1.0, 0.0) and WorldDB.dungeon("d2").map_at == WorldDB.map_slot(2) and WorldDB.dungeon("f0").map_at == WorldDB.map_slot(0)
+		and WorldDB.dungeon("d2").picture.is_empty() and WorldDB.dungeon("d3").picture.is_empty(),
+		"VALIDATION: a picture position outside the map is clamped onto it, a broken one falls back to its zig-zag slot (as does one left out); a picture that is not a single picture is dropped")
+	_check(WorldDB.area("fog").map_bg.is_empty() and WorldDB.area("lost").map_bg.is_empty() and WorldDB.dungeon("l0").picture.is_empty(),
+		"VALIDATION: a continent map that is not a single picture or whose file is missing is dropped (that continent's map is drawn procedurally)")
+	var said := str(extra)   # str() 会把消息里的引号写成 \'
+	_check(extra.size() == 7 and said.contains("的 map_at 要在 0 ~ 1 之间: [1.4, -0.2]") and said.contains("的 map_at 要是 [x, y] 两个数") and said.contains("的 picture 要是一段路径")
+		and said.contains("的 picture: 背景只能是一张图") and said.contains("的 map: 背景只能是一张图") and said.contains("的 map: 画面的路径不存在")
+		and said.contains("的 picture: 画面的路径不存在"),
+		"VALIDATION: everything wrong with the three new keys is reported (expected 7)  %s" % str(extra))
+
 	# 一档难度都没有: 补一档什么都不加的, 游戏还能跑(记一条错误)
 	WorldDB._reset()
 	WorldDB._parse({"difficulties": [], "regions": []})
@@ -6441,7 +6713,7 @@ func _test_town_config() -> void:
 	# --- 出口和门: 方向不认识 / 没有方向 / 同一个方向写两遍 / 样式不认识 / 不认识的键; 门通向不存在的区域 / 不是文字
 	e = _town_errors({"towns": [{"id": "t", "places": [
 		{"id": "a", "exits": ["sideways", {"dir": "right", "style": "open", "w": 1}, "right", {"dir": "up", "style": "hole"}, {"dir": "down", "style": "door"}, {"dir": "down"}, {"style": "open"}],
-			"portals": ["grand_woods", "nowhere", 42, "sky_tower"]},
+			"portals": ["sylvana", "nowhere", 42, "strum"]},
 		{"id": "b", "cell": [1, 0], "exits": ["left", {"dir": "up", "style": "open"}]},
 	]}]})
 	gap = _missing(e, [
@@ -6459,7 +6731,7 @@ func _test_town_config() -> void:
 	_check(ea.size() == 3 and ea[0].dir == DungeonLayout.Dir.RIGHT and ea[0].style == GameData.ExitDef.Style.OPEN
 		and ea[1].dir == DungeonLayout.Dir.UP and ea[1].style == GameData.ExitDef.DEFAULT and ea[2].dir == DungeonLayout.Dir.DOWN and ea[2].style == GameData.ExitDef.Style.DOOR
 		and not ea[1].is_open() and not ea[2].is_open()
-		and ga.size() == 2 and ga[0].target_id == "grand_woods" and ga[0].slot == 0 and ga[1].target_id == "sky_tower" and ga[1].slot == 1
+		and ga.size() == 2 and ga[0].target_id == "sylvana" and ga[0].slot == 0 and ga[1].target_id == "strum" and ga[1].slot == 1
 		and eb.size() == 2 and eb[1].dir == DungeonLayout.Dir.UP and eb[1].style == GameData.ExitDef.Style.OPEN and eb[1].is_open(),
 		"VALIDATION: an unknown exit or a repeated direction is left out, an unknown style falls back to the default, a written style overrides the direction's default; a gate to a region that does not exist is left out and the rest keep their order")
 
@@ -6729,6 +7001,9 @@ func _test_world_map() -> void:
 	await _step(2)
 	_check(map.is_open() and map.selected_area() == first and map.selected_dungeon() == first.dungeons[0] and map.selected_difficulty() == WorldDB.difficulty(0),
 		"MAP: N opens it on the first area, its first dungeon, the lowest difficulty")
+	# 头一回打开看的是世界地图(七个大陆围着城镇, 没有地牢的图片), 左上角那个回世界地图的按钮藏着
+	_check(map.zoomed_area() == null and map._map.focus == null and not map.back_button().visible,
+		"MAP: the first opening shows the world map - no continent zoomed, the back button hidden")
 	var listed := false
 	for child in hud._help.get_children():
 		listed = listed or (child is Label and child.text.contains("N  ->"))
@@ -6743,10 +7018,12 @@ func _test_world_map() -> void:
 		"MAP: clicking a locked difficulty keeps the selection and says what to clear first")
 	# 地图上点地牢标记 = 选中它(和它所在的区域); 点区域 = 选中它和它的第一个地牢。
 	# 锁着的区域 / 地牢也选得中(为了看它还差什么, 见 _test_unlock), 所以"比人物等级高"要挑一个开着的、等级比人物高的地牢
+	# 地牢的图片只在它所属大陆的大陆地图上: 点那块大陆放大过去, 再点图片 = 选中它(和它所在的大陆)。锁着的也选得中
 	var far: GameData.DungeonDef = other.dungeons[other.dungeons.size() - 1]
-	await _mouse_click(map.marker_center(far))
-	_check(map.selected_area() == other and map.selected_dungeon() == far and map.selected_difficulty() == WorldDB.difficulty(0),
-		"MAP: clicking a dungeon's marker on the map selects it and its area, locked or not")
+	await _click_dungeon(map, far)
+	_check(map.selected_area() == other and map.selected_dungeon() == far and map.selected_difficulty() == WorldDB.difficulty(0)
+		and map.zoomed_area() == other and map._map.focus == other and map.back_button().visible and map.back_button().text == "World map",
+		"MAP: clicking a continent zooms into its map; clicking a dungeon's picture on it selects the dungeon and its continent, locked or not")
 	var high: GameData.DungeonDef = null   # 开着的、推荐等级比新人物高的第一个地牢
 	for a in areas:
 		for d in a.dungeons:
@@ -6754,12 +7031,31 @@ func _test_world_map() -> void:
 				high = d
 	_check(high != null, "MAP: setup - the config has a dungeon that is open to a new character and above its level")
 	if high != null:
-		await _mouse_click(map.marker_center(high))
+		await _click_dungeon(map, high)
 	_check(map.chip(0).too_high and map.status_text() == "Above your level  ·  you are Lv.%d" % player.level,
 		"MAP: a dungeon above the character's level says so (its levels are red)")
+	# 左上角的「世界地图」: 回到世界地图, 选中的不动。再点一块大陆 = 放大到它的大陆地图, 选中它和它的第一个地牢
+	await _mouse_click(map.back_button().get_global_rect().get_center())
+	await _step(1)
+	_check(map.zoomed_area() == null and map._map.focus == null and not map.back_button().visible and map.selected_dungeon() == high,
+		"MAP: the World map button returns to the world map and leaves the selection alone")
 	await _mouse_click(map.area_center(first))
+	await _step(1)
+	_check(map.selected_area() == first and map.selected_dungeon() == high and map.chip(0).too_high and map.status_text() == "Above your level  ·  you are Lv.%d" % player.level
+		and map.zoomed_area() == first and map._map.focus == first and map.back_button().visible,
+		"MAP: clicking the continent the selected dungeon is on zooms into its map and keeps that dungeon selected")
+	await _mouse_click(map.back_button().get_global_rect().get_center())
+	await _step(1)
+	await _mouse_click(map.area_center(other))
+	await _step(1)
+	_check(map.selected_area() == other and map.selected_dungeon() == other.dungeons[0] and map.zoomed_area() == other and map._map.focus == other,
+		"MAP: clicking another continent selects it and its first dungeon")
+	await _mouse_click(map.back_button().get_global_rect().get_center())
+	await _step(1)
+	await _mouse_click(map.area_center(first))
+	await _step(1)
 	_check(map.selected_area() == first and map.selected_dungeon() == first.dungeons[0] and not map.chip(0).too_high and map.status_text() == "",
-		"MAP: clicking a region selects it and its first dungeon")
+		"MAP: ...and going back to the first continent selects it and its first dungeon")
 	# 地牢行: 每个地牢一行, 通关过的写着最高的一档; N 关了再开, 选中的还在
 	var rows_ok := map.row(first.dungeons.size() - 1) != null and map.row(first.dungeons.size()) == null and map.row(1).cleared == null
 	game.cleared[target.id] = 1
@@ -7137,10 +7433,10 @@ func _test_unlock() -> void:
 		await _drop(main)
 		return
 	var reason := "Locked  ·  reach Lv.%d" % game.unlock_state(by_level)["level"]
-	await _mouse_click(map.marker_center(by_level))
+	await _click_dungeon(map, by_level)
 	_check(map.selected_dungeon() == by_level and map.selected_area() == WorldDB.area_of(by_level.id) and map.dungeon_locked()
 		and map.enter_button().disabled and map.status_text() == reason,
-		"MAP: clicking a locked dungeon's marker selects it, Enter is disabled and the panel says what level it needs  [%s]" % map.status_text())
+		"MAP: clicking a locked dungeon's picture selects it, Enter is disabled and the panel says what level it needs  [%s]" % map.status_text())
 	var chips_locked := true
 	for i in WorldDB.difficulty_count():
 		chips_locked = chips_locked and map.chip(i).locked and not map.chip(i).selected
@@ -7151,12 +7447,36 @@ func _test_unlock() -> void:
 	_check(map.is_open() and game.place is PlaceMap and not game.transitioning, "MAP: Enter on a locked dungeon does nothing, even called directly")
 	await _mouse_click(map.chip(1).get_global_rect().get_center())   # 难度上也没解锁的第二档: 写的是地牢的原因, 不是"先通关普通"
 	_check(map.status_text() == reason, "MAP: clicking a difficulty chip of a locked dungeon repeats the dungeon's reason  [%s]" % map.status_text())
-	# 两样都差的: 锁着的区域也点得中(选中它的第一个地牢), 再点它那一行 -> 等级和要通关的地牢都写出来
-	await _mouse_click(map.area_center(owner))
-	_check(map.selected_area() == owner and map.selected_dungeon() == owner.dungeons[0] and map.dungeon_locked() and map.row(0).locked,
-		"MAP: a locked region can be selected too, on its first dungeon (which is locked with it)")
+	# 锁着的区域(大陆)也点得中: 回到世界地图点它, 放大到它的大陆地图, 选中它的第一个地牢(跟着区域一起锁着)
+	var shut_region: GameData.AreaDef = null
+	for a in areas:
+		if shut_region == null and not game.area_unlocked(a):
+			shut_region = a
+	if map.zoomed_area() != null:
+		await _mouse_click(map.back_button().get_global_rect().get_center())
+		await _step(1)
+	await _mouse_click(map.area_center(shut_region))
+	await _step(1)
+	_check(shut_region != null and map.zoomed_area() == shut_region and map.selected_area() == shut_region and map.selected_dungeon() == shut_region.dungeons[0]
+		and map.dungeon_locked() and map.row(0).locked,
+		"MAP: a locked region can be selected too, zooming into its map on its first dungeon (which is locked with it)")
+	# 两样都差的地牢: 在大陆地图上点它的图片选中它, 地牢列表跟着滚到它那一行(一个大陆 8 个地牢, 列表一次只露 4 行);
+	# 列表里露着的另一行点得中(换成那个地牢), 再点它那一行 -> 等级和要通关的地牢都写出来
 	var k := owner.dungeons.find(both)
+	await _click_dungeon(map, both)
+	var list: Rect2 = map._rows_scroll.get_global_rect()
+	_check(k >= 0 and map.selected_dungeon() == both and list.encloses(map.row(k).get_global_rect())
+		and (k < WorldMapUI.ROWS_SHOWN or map._rows_scroll.scroll_vertical > 0),
+		"MAP: picking a dungeon whose row is below the rows on show scrolls the list to it  [row %d, scroll %d]" % [k, map._rows_scroll.scroll_vertical])
+	var neighbour: int = maxi(k - 1, 0)
+	if neighbour == k:
+		neighbour = mini(k + 1, owner.dungeons.size() - 1)
+	await _mouse_click(map.row(neighbour).get_global_rect().get_center())
+	await _step(1)
+	_check(neighbour != k and map.selected_dungeon() == owner.dungeons[neighbour] and list.encloses(map.row(k).get_global_rect()),
+		"MAP: a row that is on show can still be clicked, and the list stays where it is")
 	await _mouse_click(map.row(k).get_global_rect().get_center())
+	await _step(1)
 	var names: PackedStringArray = []
 	for d in game.unlock_state(both)["missing"]:
 		names.append((d as GameData.DungeonDef).display_name)
@@ -7171,8 +7491,9 @@ func _test_unlock() -> void:
 		names_zh.append(I18n.t((d as GameData.DungeonDef).display_name))
 	_check(map.status_text() == "没解锁  ·  需要达到 Lv.%d  ·  先通关「%s」" % [game.unlock_state(both)["level"], ", ".join(names_zh)],
 		"MAP: in Chinese the reason reads the same way  [%s]" % map.status_text())
-	await _mouse_click(map.marker_center(by_level))
-	_check(map.status_text() == "没解锁  ·  需要达到 Lv.%d" % game.unlock_state(by_level)["level"], "MAP: in Chinese the level-only reason too  [%s]" % map.status_text())
+	await _click_dungeon(map, by_level)
+	_check(map.status_text() == "没解锁  ·  需要达到 Lv.%d" % game.unlock_state(by_level)["level"] and map.back_button().text == "世界地图",
+		"MAP: in Chinese the level-only reason and the back button too  [%s]" % map.back_button().text)
 	I18n.set_locale("en")
 	await _step(2)
 	_check(map.status_text() == reason, "MAP: back in English the reason follows")
@@ -7182,7 +7503,8 @@ func _test_unlock() -> void:
 	player.level = top
 	await _press("toggle_world_map")
 	await _step(2)
-	await _mouse_click(map.marker_center(by_level))
+	_check(map.zoomed_area() == WorldDB.area_of(by_level.id), "MAP: N reopens the map on the continent that was zoomed")
+	await _click_dungeon(map, by_level)
 	_check(not map.dungeon_locked() and not map.enter_button().disabled and not map.chip(0).locked and map.chip(1).locked
 		and not map.status_text().begins_with("Locked"),
 		"MAP: the dungeon that only needed a level is open now: Enter works and the difficulties are back to their own locks  [%s]" % map.status_text())
@@ -7196,7 +7518,7 @@ func _test_unlock() -> void:
 	if by_clear == null:
 		await _drop(main)
 		return
-	await _mouse_click(map.marker_center(by_clear))
+	await _click_dungeon(map, by_clear)
 	var owes: PackedStringArray = []
 	for d in game.unlock_state(by_clear)["missing"]:
 		owes.append((d as GameData.DungeonDef).display_name)
@@ -7232,8 +7554,9 @@ func _test_unlock() -> void:
 		town.jump_to(district.cell)
 		await _step(2)
 		var entered: bool = await _walk_into_portal(main, district.portals[0])
-		_check(entered and map.is_open() and map.selected_area() == shut_area and map.dungeon_locked() and map.enter_button().disabled
-			and map.status_text().begins_with("Locked"), "GATE: walking into the gate of a locked region opens the map on that region, its first dungeon locked with the reason below")
+		_check(entered and map.is_open() and map.selected_area() == shut_area and map.zoomed_area() == shut_area and map.dungeon_locked() and map.enter_button().disabled
+			and map.status_text().begins_with("Locked"),
+			"GATE: walking into the gate of a locked region opens the map zoomed into that continent, on its first dungeon, locked with the reason below")
 		await _press("ui_cancel")
 	else:
 		await _press("toggle_world_map")   # 大地图还开着: 关掉, 后面的段落从城镇里开始
@@ -7256,6 +7579,176 @@ func _test_unlock() -> void:
 		for d in a.dungeons:
 			restored = restored and game.dungeon_unlocked(d) == _conditions_met([a.unlock, d.unlock], lift, {feeder.id: 1})
 	_check(restored and not _floating_with(main, "unlocked"), "UNLOCK SAVE: after loading the save the same regions / dungeons are open, and nothing is announced as newly opened")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 大陆地图
+## 大地图的两层(任务 47): 世界地图上只有七块大陆(没有地牢的图片), 点一块放大成它的大陆地图——每个地牢一张图片摆在配置的 map_at 上,
+## 左上角的「世界地图」回到世界地图; 关了再开还看着那个大陆, 回到世界地图再关就还是世界地图; 换语言按钮 / 提示 / 面板跟着换;
+## 地牢列表跟着选中的行滚动(一个大陆 8 个地牢, 一次只露 4 行); 结算画面上开的也是放大着的那个大陆
+func _test_continent_map() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var map := _world_map(main)
+	var view: WorldMapUI.MapView = map._map
+	var areas := WorldDB.areas()
+	var first: GameData.AreaDef = areas[0]
+	var last: int = first.dungeons.size() - 1
+
+	# --- 头一回打开: 世界地图。每块大陆在自己的位置上点得中; 没有一张地牢的图片; 地牢"标记" = 它所在大陆陆地的中心; 点海面什么都不发生
+	await _press("toggle_world_map")
+	await _step(2)
+	# 地图那一块: 宽是定死的 728, 高跟着右边的面板(至少 420, 面板更高就更高)。下面量的位置都按它现在的大小算
+	var origin: Vector2 = view.get_global_rect().position
+	var size: Vector2 = view.size
+	var world_ok := map.is_open() and map.zoomed_area() == null and view.focus == null and not map.back_button().visible and view.size.is_equal_approx(size)
+	for a in areas:
+		world_ok = world_ok and view._area_at(Vector2(a.at.x * size.x, a.at.y * size.y)) == a and view.center_of(a) == Vector2(a.at.x * size.x, a.at.y * size.y)
+		for d in a.dungeons:
+			world_ok = world_ok and view._dungeon_at(Vector2(d.map_at.x * size.x, d.map_at.y * size.y)) == null and map.marker_center(d) == origin + view.center_of(a)
+	_check(world_ok and is_equal_approx(size.x, WorldMapUI.MAP_SIZE.x) and size.y >= WorldMapUI.MAP_SIZE.y,
+		"MAP: the first opening shows the world map - every continent clickable where the config puts it, no dungeon picture anywhere, a dungeon's marker being only its continent's centre  [map %s]" % str(size))
+	await _mouse_click(origin + Vector2(6.0, size.y - 6.0))
+	await _step(1)
+	_check(map.is_open() and map.zoomed_area() == null and map.selected_dungeon() == first.dungeons[0], "MAP: clicking the sea changes nothing")
+
+	# --- 点一块大陆: 放大到它的大陆地图, 选中它和它的第一个地牢。世界地图上那个位置本来是第 4 个地牢的图片该在的地方, 点下去也只是放大
+	await _mouse_click(map.marker_center(first.dungeons[3]))
+	await _step(1)
+	_check(map.zoomed_area() == first and view.focus == first and map.back_button().visible and map.selected_area() == first and map.selected_dungeon() == first.dungeons[0],
+		"MAP: clicking a continent zooms into its map on its first dungeon")
+	# 大陆地图上: 每个地牢的图片在配置的 map_at 上、点得中; 大陆点不中了(这张地图上没有陆地); 回世界地图的按钮占着左上角
+	var cards_ok := size.is_equal_approx(view.size)
+	for a in areas:
+		cards_ok = cards_ok and view._area_at(Vector2(a.at.x * size.x, a.at.y * size.y)) == null
+	for d in first.dungeons:
+		var local := Vector2(d.map_at.x * size.x, d.map_at.y * size.y)
+		cards_ok = cards_ok and view.marker_of(d) == local and view._dungeon_at(local) == d and map.marker_center(d) == origin + local
+		cards_ok = cards_ok and view.card_rect(d) == Rect2(local - WorldMapUI.MapView.CARD * 0.5, WorldMapUI.MapView.CARD) and Rect2(Vector2.ZERO, size).encloses(view.card_rect(d))
+		cards_ok = cards_ok and not view.card_rect(d).intersects(map.back_button().get_rect())
+	_check(cards_ok, "MAP: zooming leaves the map its size; on a continent's map every dungeon's picture sits where the config puts it and can be clicked, none of them over the back button; no continent can be clicked any more")
+	var back: Rect2 = map.back_button().get_global_rect()
+	_check(map.back_button().get_parent() == view and back.position.x - origin.x < 20.0 and back.position.y - origin.y < 20.0 and back.end.x < origin.x + 120.0 and back.end.y < origin.y + 50.0,
+		"MAP: the World map button sits in the map's top-left corner")
+	# 鼠标停在图片上: 描白框(记在 _hover_dungeon 上), 不选中; 挪开就没有了
+	await _mouse_move(map.marker_center(first.dungeons[2]))
+	await _step(1)
+	_check(view._hover_dungeon == first.dungeons[2] and map.selected_dungeon() == first.dungeons[0], "MAP: hovering a picture highlights it without selecting it")
+	await _mouse_move(origin + Vector2(4.0, size.y - 4.0))
+	await _step(1)
+	_check(view._hover_dungeon == null and view._hover_area == null, "MAP: moving off the pictures clears the highlight")
+
+	# --- 关了再开: 还看着那个大陆, 选中的还在; Esc 关
+	await _press("ui_cancel")
+	await _step(1)
+	_check(not map.is_open() and map.zoomed_area() == first, "MAP: Esc closes the map, remembering which continent was zoomed")
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(map.is_open() and map.zoomed_area() == first and view.focus == first and map.selected_dungeon() == first.dungeons[0] and map.back_button().visible,
+		"MAP: reopening shows that continent's map again, selection kept, the back button on show")
+	# 回到世界地图再关: 再打开是世界地图
+	await _mouse_click(map.back_button().get_global_rect().get_center())
+	await _step(1)
+	await _press("toggle_world_map")
+	await _step(1)
+	_check(not map.is_open() and map.zoomed_area() == null, "MAP: closed on the world map")
+	await _press("toggle_world_map")
+	await _step(2)
+	_check(map.is_open() and map.zoomed_area() == null and not map.back_button().visible and map.selected_dungeon() == first.dungeons[0],
+		"MAP: ...it reopens on the world map, the selection still kept")
+
+	# --- 地牢列表跟着选中的行滚动: 选最后一个滚到底, 选第一个滚回顶上, 已经露着的行不动
+	await _mouse_click(map.area_center(first))
+	await _step(1)
+	var list := func() -> Rect2: return map._rows_scroll.get_global_rect()   # 每次现取: 窗口的位置跟着它自己的高度变
+	var window_height := view.size.y
+	await _mouse_click(map.marker_center(first.dungeons[last]))
+	await _step(2)
+	_check(map.selected_dungeon() == first.dungeons[last] and map._rows_scroll.scroll_vertical > 0 and list.call().encloses(map.row(last).get_global_rect())
+		and not list.call().encloses(map.row(0).get_global_rect()),
+		"MAP: selecting the last dungeon of a continent scrolls its list down to that row  [scroll %d]" % map._rows_scroll.scroll_vertical)
+	# 往回选一个只差一点露不出的(第 3 行): 列表往上退到正好露出它, 不是退到顶上
+	await _mouse_click(map.marker_center(first.dungeons[2]))
+	await _step(2)
+	_check(map.selected_dungeon() == first.dungeons[2] and map._rows_scroll.scroll_vertical == int((WorldMapUI.DungeonRow.HEIGHT + WorldMapUI.ROW_GAP) * 2.0)
+		and list.call().encloses(map.row(2).get_global_rect()) and list.call().encloses(map.row(5).get_global_rect())
+		and not list.call().encloses(map.row(1).get_global_rect()) and not list.call().encloses(map.row(6).get_global_rect()),
+		"MAP: selecting a dungeon just above the rows on show scrolls the list up just far enough to show its row, not to the top  [scroll %d]" % map._rows_scroll.scroll_vertical)
+	await _mouse_click(map.marker_center(first.dungeons[0]))
+	await _step(2)
+	_check(map.selected_dungeon() == first.dungeons[0] and map._rows_scroll.scroll_vertical == 0 and list.call().encloses(map.row(0).get_global_rect()),
+		"MAP: selecting the first scrolls back to the top")
+	await _mouse_click(map.marker_center(first.dungeons[5]))
+	await _step(2)
+	var scrolled: int = map._rows_scroll.scroll_vertical
+	var just_enough := int((WorldMapUI.DungeonRow.HEIGHT + WorldMapUI.ROW_GAP) * 5.0 + WorldMapUI.DungeonRow.HEIGHT - list.call().size.y)   # 第 6 行的底边刚好贴着列表的底
+	_check(scrolled == just_enough and list.call().encloses(map.row(5).get_global_rect()) and list.call().encloses(map.row(4).get_global_rect())
+		and not list.call().encloses(map.row(6).get_global_rect()),
+		"MAP: selecting a dungeon in the middle scrolls just far enough to bring its row's bottom edge level with the list's - not to the top of the list  [scroll %d, wanted %d]" % [scrolled, just_enough])
+	await _mouse_click(map.marker_center(first.dungeons[4]))
+	await _step(2)
+	_check(map.selected_dungeon() == first.dungeons[4] and map._rows_scroll.scroll_vertical == scrolled and list.call().encloses(map.row(4).get_global_rect()),
+		"MAP: a row that is on show already does not move the list")
+	# 列表的高度 = 露出 4 行(8 个地牢也只露 4 行)
+	_check(is_equal_approx(list.call().size.y, WorldMapUI.DungeonRow.HEIGHT * 4.0 + WorldMapUI.ROW_GAP * 3.0) and map.row(7) != null and map.row(8) == null,
+		"MAP: the list shows four rows of a continent's eight, the rest by scrolling  [%.0f]" % list.call().size.y)
+	# 选中的地牢换了, 说明有长有短(行数不一样): 两段说明的高度定死成所有地牢里行数最多的那一段, 窗口和左边的地图不跟着变高——图片不跳
+	var counts := {}
+	for a in areas:
+		for d in a.dungeons:
+			counts[WorldMapUI._line_count(map._dungeon_desc, I18n.t(d.desc))] = true
+	var fixed_height: float = WorldMapUI._line_height(map._dungeon_desc) * float(counts.keys().max())
+	var steady := counts.size() >= 2 and is_equal_approx(map._dungeon_desc.custom_minimum_size.y, fixed_height)
+	for d in first.dungeons:
+		await _mouse_click(map.marker_center(d))
+		await _step(1)
+		var lines: int = WorldMapUI._line_count(map._dungeon_desc, I18n.t(d.desc))
+		steady = steady and map.selected_dungeon() == d and is_equal_approx(view.size.y, window_height) and is_equal_approx(map._dungeon_desc.size.y, fixed_height)
+		steady = steady and map._dungeon_desc.get_line_count() == lines and map._dungeon_desc.get_visible_line_count() == lines
+	_check(steady, "MAP: descriptions run to different numbers of lines (%s), but the description field keeps the height of the longest: selecting one dungeon after another the window - and the map with it - keeps its height, so the pictures do not jump, and every description shows all its lines  [map %.0f tall]" % [str(counts.keys()), window_height])
+
+	# --- 换语言: 回世界地图的按钮 / 最下面的提示 / 面板上的大陆名和地牢名跟着换, 还放大在同一个大陆上
+	await _mouse_click(map.marker_center(first.dungeons[0]))
+	await _step(1)
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	# 中文的地牢说明都短(折不成英文那么多行): 说明那块的高度按中文重新量过
+	var zh_lines := 1
+	for a in areas:
+		for d in a.dungeons:
+			zh_lines = maxi(zh_lines, WorldMapUI._line_count(map._dungeon_desc, I18n.t(d.desc)))
+	_check(zh_lines < counts.keys().max() and is_equal_approx(map._dungeon_desc.custom_minimum_size.y, WorldMapUI._line_height(map._dungeon_desc) * float(zh_lines)),
+		"MAP: in Chinese, where every description is shorter, the description field is measured again (%d lines, was %d)  [%.0f]" % [zh_lines, counts.keys().max(), map._dungeon_desc.custom_minimum_size.y])
+	_check(map.back_button().text == "世界地图" and map._title.text == "世界地图" and map._hint.text == "N / Esc  关闭      先点一个大陆看它的地图, 再点地牢, 最后选难度"
+		and map._area_name.text == "翠郁大陆" and map._dungeon_name.text == "孢子温室" and map.zoomed_area() == first and map._rows_scroll.scroll_vertical == 0,
+		"MAP: in Chinese the back button, the title, the hint and the panel follow - still zoomed into the same continent, the list not moved")
+	I18n.set_locale("en")
+	await _step(2)
+	_check(map.back_button().text == "World map" and map._title.text == "WORLD MAP" and map._area_name.text == "SYLVANA" and map._dungeon_name.text == "Spore Greenhouse"
+		and is_equal_approx(map._dungeon_desc.custom_minimum_size.y, fixed_height),
+		"MAP: back in English they follow back, the description field to the longest English description")
+	await _press("ui_cancel")
+	await _step(1)
+
+	# --- 在地牢里通关之后, 结算画面上的「选择地下城」: 开的还是放大着的那个大陆, 选中的地牢不动
+	var target: GameData.DungeonDef = first.dungeons[0]
+	await game.enter_dungeon(target, null, WorldDB.difficulty(0))
+	await _settle(main)
+	await _clear_boss_room(main)
+	var clear_ui: CanvasLayer = main.get_node("ClearUI")
+	_check(clear_ui.is_open() and not map.is_open() and map.zoomed_area() == first, "MAP: setup - a dungeon of the first continent is cleared, the map closed but still zoomed into that continent")
+	await _mouse_click(clear_ui.choose_button().get_global_rect().get_center())
+	await _step(2)
+	_check(map.is_open() and map.zoomed_area() == first and map.selected_area() == first and map.selected_dungeon() == target and map.back_button().visible,
+		"MAP: Choose dungeon on the results screen opens the map zoomed into the continent that was zoomed, the cleared dungeon still selected")
+	await _mouse_click(map.back_button().get_global_rect().get_center())
+	await _step(1)
+	await _press("ui_cancel")
+	await _step(1)
+	await _mouse_click(clear_ui.choose_button().get_global_rect().get_center())
+	await _step(2)
+	_check(map.is_open() and map.zoomed_area() == null and not map.back_button().visible and clear_ui.is_open(), "MAP: back on the world map (Esc), Choose dungeon reopens it on the world map, the results window still underneath")
+	await _press("ui_cancel")
+	await _step(1)
 	await _drop(main)
 
 # ---------------------------------------------------------------- 碰撞管理器的登记表
@@ -11551,7 +12044,7 @@ func _test_events_config() -> void:
 				all_ok = all_ok and EventDB.has(s.id) and s.weight > 0.0
 	_check(trail != null and trail.events.size() == 2 and trail.events[0].id == "buried_chest" and trail.events[0].weight == 2.0
 		and trail.events[1].id == "rest_stop" and trail.events[1].weight == 1.0
-		and ruins != null and ruins.events.size() == 3 and ruins.events[2].id == "healing_spring" and all_ok and count == 9,
+		and ruins != null and ruins.events.size() == 3 and ruins.events[2].id == "healing_spring" and all_ok and count == 56,
 		"EVENT CONFIG: a dungeon names the events its event rooms may hold (with weights); every dungeon in the real config has some, all of them in the event table (%d dungeons)" % count)
 
 	# 抽: 按权重; 没配事件的地牢抽不出东西
@@ -18886,7 +19379,7 @@ func _test_windows() -> void:
 	_check(vis.size() == 2 and vis[0] == "ELMSFORD" and vis[1].begins_with("TOWN") and _rows_uncovered(hud._help)
 		and hud._help.get_parent().get_global_rect().end.y <= _win_rect("character").position.y + UiKit.PANEL_BOTTOM and _help_texts(hud).size() == 8 and _help_texts(hud) == PackedStringArray([
 			"ELMSFORD", "TOWN  ·  Market Square", "Move      WASD / ↑←↓→ (x2 = dash)        Jump  Space        Attack  J  (x3 = combo)",
-			"Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back", "World map     N  ->  pick a region, a dungeon and a difficulty",
+			"Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back", "World map     N  ->  pick a continent, a dungeon and a difficulty",
 			"Travel     street's edge  ->  next district        back-wall gates  ->  that region's map", "I  inventory      K  skills      P  character      L  quests      X  talk      Escape  menu",
 			"1 2 3 4 5 6  quick items      Q E F G H C  cast skills      F1  debug draw      F2  language"]),
 		"WINDOWS: the character window cannot help covering the help panel - the lines it covers are hidden (all six help lines in town), the title and the district line stay on show  [%s]" % str(vis))
@@ -21385,10 +21878,10 @@ func _test_system_menu() -> void:
 	var hint_ok: bool = items.confirm_open() and items._confirm_hint.text == "It lands on the ground here. Walk up to it and press Y to pick it up again."
 	await _press("ui_cancel")
 	await _key_tap(KEY_J)
-	_check(hint_ok and not items.is_open() and _world_map(main)._hint.text == "M / Esc  close      click a region, then a dungeon, then a difficulty"
+	_check(hint_ok and not items.is_open() and _world_map(main)._hint.text == "M / Esc  close      click a continent for its map, then a dungeon, then a difficulty"
 		and help_has.call("Move      WASD / ↑←↓→ (x2 = dash)        Jump  V        Attack  I  (x3 = combo)")
 		and help_has.call("J  inventory      K  skills      P  character      L  quests      Y  talk      Escape  menu")
-		and help_has.call("World map     M  ->  pick a region, a dungeon and a difficulty"),
+		and help_has.call("World map     M  ->  pick a continent, a dungeon and a difficulty"),
 		"KEYS: the key caps in other places follow too - the drop confirmation names the new pick-up key, the world map's hint the new map key, the help panel's lines")
 
 	# 右键一格 = 清掉; 最后一个键不清, 状态行写原因; 说明面板里方向键跟着少一个
@@ -21575,7 +22068,7 @@ func _test_system_menu() -> void:
 		and lines.has("Jump         Space        Attack     J        (air attack: J while jumping)")
 		and lines.has("I  inventory      K  skills      P  character      L  quests      X  pick up      Escape  menu") and lines.has("8 2 3 4 5 6  quick items      Z E F G H C  cast skills")
 		and items_now.slot_view(Inventory.Ref.quick(0)).key_label == "8" and skills_now.bar_slot(0).key_label == "Z"
-		and SkillDB.slot_key(0) == "Z" and _world_map(main)._hint.text == "M / Esc  close      click a region, then a dungeon, then a difficulty")
+		and SkillDB.slot_key(0) == "Z" and _world_map(main)._hint.text == "M / Esc  close      click a continent for its map, then a dungeon, then a difficulty")
 	Settings.reset_keys()
 	_check(built_caps, "KEYS: with keys changed beforehand the game comes up showing them - the dungeon's help panel (R / B / F1, jump / attack, the windows, the bars), the quick bar, the skill bar, the world map's hint")
 	await _press("ui_cancel")
@@ -22346,7 +22839,7 @@ func _test_quests_config() -> void:
 	var words_ok := not found
 	if found:
 		words_ok = hunt.goals[0].label() == "Defeat" and hunt.goals[0].target() == "Slime" and hunt.goals[0].text() == "Defeat  Slime" and hunt.goals[0].progress_text(1) == "Defeat  Slime   1 / 3" \
-			and report.goals[0].text() == "Clear  Dark Forest Trail" and report.goals[1].text() == "Talk to  Guard" and sweep.goals[1].text() == "Reach  Lv.4" and gel.goals[0].text() == "Collect  Slime Jelly" \
+			and report.goals[0].text() == "Clear  Spore Greenhouse" and report.goals[1].text() == "Talk to  Guard" and sweep.goals[1].text() == "Reach  Lv.4" and gel.goals[0].text() == "Collect  Slime Jelly" \
 			and tusk.goals[0].text() == "Defeat  a boss" and crates.goals[0].text() == "Break  any breakable" and permit.goals[1].text() == "Break  Barrel" \
 			and AchievementDB.achievement("hoarder").goal.text() == "Pick up  any item" and AchievementDB.achievement("quest_10").goal.text() == "Complete  any quest" \
 			and AchievementDB.achievement("main_5").goal.text() == "Complete  Main quest"
@@ -22378,7 +22871,7 @@ func _test_quests_config() -> void:
 		"QUESTS CONFIG: the quest NPCs have ids in the town config; where to find one reads as its name and its district (three guards share a name)")
 	_check(BreakableDB.breakable("barrel") != null and BreakableDB.breakable("barrel").display_name == "Barrel" and BreakableDB.breakable("bone_pile").display_name == "Bone Pile",
 		"QUESTS CONFIG: breakables have names (goals and the tracker name them)")
-	var tower := WorldDB.area("sky_tower")
+	var tower := WorldDB.area("strum")
 	var tower_ok := tower != null and tower.unlock != null and tower.unlock.level == 10 and tower.unlock.quests == ["tower_pass"] and not tower.unlock.is_empty() and tower.unlock.cleared.is_empty()
 	var other := GameData.UnlockDef.new()
 	other.level = 5
@@ -22547,7 +23040,7 @@ func _test_quests_config() -> void:
 		"QUESTS CONFIG: unlock.quests must be an array of quest ids (duplicates collapse, junk is reported); an unknown quest is dropped with an error - left in, its region could never open  %s" % gap)
 	WorldDB._reset()
 	WorldDB.ensure_loaded()
-	_check(WorldDB.errors.is_empty() and WorldDB.area("sky_tower").unlock.quests == ["tower_pass"], "QUESTS CONFIG: the real world map loads again, its quest condition intact")
+	_check(WorldDB.errors.is_empty() and WorldDB.area("strum").unlock.quests == ["tower_pass"], "QUESTS CONFIG: the real world map loads again, its quest condition intact")
 	# --- 世界地图先读、任务表后读: 世界地图读完的时候任务表还空着, 不认识的任务这时查不出来(先不报); 任务表读完了替它查一遍, 错还是记在世界地图那里
 	QuestDB._reset()
 	WorldDB._reset()
@@ -23217,7 +23710,7 @@ func _test_quests_unlock() -> void:
 	var quests := player.quests
 	var map := _world_map(main)
 	var tower := WorldDB.dungeon("tower_base")
-	var sky := WorldDB.area("sky_tower")
+	var sky := WorldDB.area("strum")
 	var permit := QuestDB.quest("tower_pass")
 	var announced: Array = []
 	game.unlocks_announced.connect(func(a: Array, d: Array) -> void: announced.append([a, d]))
@@ -23228,7 +23721,7 @@ func _test_quests_unlock() -> void:
 	_check(locked and not refused and game.place is PlaceMap, "QUEST UNLOCK: a region whose unlock asks for a finished quest stays closed - unlock_state lists the quest among what is missing, enter_dungeon refuses it")
 	player.level = 10
 	game._rescan_unlocks()
-	game.open_world_map("sky_tower")
+	game.open_world_map("strum")
 	await _step(2)
 	map._select_dungeon(tower)
 	var reason := "Locked  ·  finish %s first" % permit.display_name
@@ -23483,12 +23976,12 @@ func _test_quests_ui() -> void:
 		and is_equal_approx(done_line.position.x, player.global_position.x)
 	_check(stacked, "QUEST UI: the lines stack over the player's head without overlapping - the quest's own line, its rewards a line above, and the SP and level-up that came with the reward's exp above them")
 	var turned_in: bool = talked and quests.is_done("slime_hunt") and _floating(main, "Quest completed  ·  Slime Hunt") and _floating(main, "+60 EXP   +30 G   +1 QP") and not hud.tracker_panel().visible \
-		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "Dark Forest Trail" and quest_ui.talk_action(0).text == "Accept" \
+		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "The Old Greenhouse" and quest_ui.talk_action(0).text == "Accept" \
 		and quest_ui.talk_action(0).is_visible_in_tree() and merchant.quest_mark == QuestLog.Mark.AVAILABLE
 	await _mouse_click(quest_ui.talk_action(0).get_global_rect().get_center())
 	await _step(2)
-	_check(turned_in and quests.active.has("trail_report") and quest_ui.talk_status_text() == "Accepted  ·  Dark Forest Trail" and _floating(main, "Quest accepted  ·  Dark Forest Trail")
-		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "Dark Forest Trail" and quest_ui.talk_action(0) == null
+	_check(turned_in and quests.active.has("trail_report") and quest_ui.talk_status_text() == "Accepted  ·  The Old Greenhouse" and _floating(main, "Quest accepted  ·  The Old Greenhouse")
+		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "The Old Greenhouse" and quest_ui.talk_action(0) == null
 		and quest_ui.talk_row(0).right_text() == "0 / 2" and merchant.quest_mark == QuestLog.Mark.PROGRESS and hud.town_info_texts().has("Quest   Merchant") and quest_ui.talk_shop_button().is_visible_in_tree(),
 		"QUEST UI: X next to a shopkeeper opens the talk panel in the middle of the screen (the shop stays closed, the player is not locked) with a Complete button and a Shop button; turning in announces it with the rewards, the panel stays for the NPC's next quest, and accepting that one turns the mark grey")
 	# 清单的次序: 能交的、能接的、接着还没够的(临时给商人加两个任务)
@@ -23508,7 +24001,7 @@ func _test_quests_ui() -> void:
 	quests.note("talk:blacksmith", 1, player)
 	await _step(2)
 	var talk_order: bool = quest_ui.talk_row_count() == 3 and quest_ui.talk_row(0).title_text() == "Owed" and quest_ui.talk_action(0).text == "Complete" \
-		and quest_ui.talk_row(1).title_text() == "Spare" and quest_ui.talk_action(1).text == "Accept" and quest_ui.talk_row(2).title_text() == "Dark Forest Trail" \
+		and quest_ui.talk_row(1).title_text() == "Spare" and quest_ui.talk_action(1).text == "Accept" and quest_ui.talk_row(2).title_text() == "The Old Greenhouse" \
 		and quest_ui.talk_action(2) == null and quest_ui.talk_row(2).right_text() == "0 / 2"
 	quests.abandon("tmp_owed")
 	QuestDB._quests.pop_back()
@@ -23535,7 +24028,7 @@ func _test_quests_ui() -> void:
 		and quest_ui.talk_row(0).selected and quests.is_ready(report, player) and quest_ui.talk_title_text() == "Guard" and not quest_ui.talk_shop_button().is_visible_in_tree()
 	await _mouse_click(quest_ui.talk_action(0).get_global_rect().get_center())
 	await _step(2)
-	_check(badge and ready_row and quests.is_done("trail_report") and _floating(main, "Quest completed  ·  Dark Forest Trail") and _floating(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2")
+	_check(badge and ready_row and quests.is_done("trail_report") and _floating(main, "Quest completed  ·  The Old Greenhouse") and _floating(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2")
 		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "Sweep the Ruins" and quest_ui.talk_action(0).text == "Accept"
 		and guard.quest_mark == QuestLog.Mark.AVAILABLE and not shop_ui.is_open(),
 		"QUEST UI: talking to the guard fulfils the 'talk to' goal on the spot - the panel offers Complete; turning the quest in announces it with the rewards, and the panel stays for the guard's next quest (no Shop button: the guard keeps no shop)")
@@ -23624,11 +24117,11 @@ func _test_quests_ui() -> void:
 	await _mouse_click(quest_ui.past_button().get_global_rect().get_center())
 	await _step(2)
 	var first: bool = player.level == 5 and quests.is_done("slime_hunt") and quests.is_done("trail_report") and quest_ui.status_text() == "Finished past quests  x2" and quest_ui.row_count() == 0 \
-		and _floating(main, "Quest completed  ·  Slime Hunt") and _floating(main, "Quest completed  ·  Dark Forest Trail") \
+		and _floating(main, "Quest completed  ·  Slime Hunt") and _floating(main, "Quest completed  ·  The Old Greenhouse") \
 		and _floating(main, "+60 EXP   +30 G   +1 QP") and _floating(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2") and merchant.quest_mark == QuestLog.Mark.NONE
 	# 排布: 第一个任务的两句(-110 / -136), 第二个任务的经验升了级(SP -162、升级 -194, 开出来的区域 -222), 第二个任务的两句跳到那一排的上面(-274 / -300)
 	var hunt_line := _floating_node(main, "Quest completed  ·  Slime Hunt")
-	var trail_line := _floating_node(main, "Quest completed  ·  Dark Forest Trail")
+	var trail_line := _floating_node(main, "Quest completed  ·  The Old Greenhouse")
 	var hunt_gain := _floating_node(main, "+60 EXP   +30 G   +1 QP")
 	var trail_gain := _floating_node(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2")
 	sp_line = _floating_newest(main, "SP +200")   # 点按钮之前那两次升级的 SP +200 还没淡掉
@@ -23655,7 +24148,7 @@ func _test_quests_ui() -> void:
 	quests.changed.emit()
 	await _mouse_click(quest_ui.tab_button(2).get_global_rect().get_center())
 	var twice: bool = quest_ui.tab() == QuestUI.Tab.DONE and quest_ui.row_count() == 5 and quest_ui.row(0).title_text() == "Slime Hunt" and quest_ui.row(0).note_text() == "Main quest" \
-		and quest_ui.row(1).title_text() == "Dark Forest Trail" and quest_ui.row(1).note_text() == "Main quest" and quest_ui.row(2).title_text() == "Gel for the Smith" and quest_ui.row(2).note_text() == "x2" \
+		and quest_ui.row(1).title_text() == "The Old Greenhouse" and quest_ui.row(1).note_text() == "Main quest" and quest_ui.row(2).title_text() == "Gel for the Smith" and quest_ui.row(2).note_text() == "x2" \
 		and quest_ui.row(3).title_text() == "Sweep the Ruins"
 	quests.done.erase("gel_for_the_smith")
 	quests.changed.emit()
@@ -23692,12 +24185,12 @@ func _test_quests_ui() -> void:
 
 	# --- 头顶的飘字: 只有解锁的报信、没有升级 / SP 的那一帧(交任务开出的区域), 解锁的头一行排在升级的位置上(和任务提示隔一行);
 	#     三个没有奖励的成就同一帧达成(任务提示三句); 再多几行解锁, 第三句提示让到它们上面; 第四句再上一行
-	var area_batch: Array[GameData.AreaDef] = [WorldDB.area("sky_tower")]
+	var area_batch: Array[GameData.AreaDef] = [WorldDB.area("strum")]
 	var hall_batch: Array[GameData.DungeonDef] = [WorldDB.dungeon("sealed_hall")]
 	game.unlocks_announced.emit(area_batch, hall_batch)
 	quests.note_all(["kill:ogre", "break:", "clear:"], 99, player)
 	var feet := player.global_position
-	var area_line := _floating_newest(main, "%s unlocked" % I18n.t(WorldDB.area("sky_tower").display_name))
+	var area_line := _floating_newest(main, "%s unlocked" % I18n.t(WorldDB.area("strum").display_name))
 	var hall_line := _floating_newest(main, "%s unlocked" % I18n.t(WorldDB.dungeon("sealed_hall").display_name))
 	var notice_lines: Array[float] = []   # 三个成就的提示各在哪一行(次序看日志怎么数的, 只看行号)
 	for f: Node in main.get_node("FX").get_children():
@@ -23719,7 +24212,7 @@ func _test_quests_ui() -> void:
 	QuestDB._quests.append(auto)
 	quests.accept(auto, player.level)
 	await _step(2)
-	var area_batch2: Array[GameData.AreaDef] = [WorldDB.area("sky_tower"), WorldDB.area("black_marsh")]
+	var area_batch2: Array[GameData.AreaDef] = [WorldDB.area("strum"), WorldDB.area("absus")]
 	var hall_batch2: Array[GameData.DungeonDef] = [WorldDB.dungeon("sealed_hall"), WorldDB.dungeon("tower_summit")]
 	game.unlocks_announced.emit(area_batch2, hall_batch2)
 	quests.note_all(["item:slime_jelly", "quest:", "quest:main"], 99, player)
@@ -23753,7 +24246,14 @@ func _test_quests_ui() -> void:
 	_check(lift2 != null and next2 != null and sp2 != null and tp2 != null and is_equal_approx(lift2.position.y, feet.y - 168.0) and is_equal_approx(tp2.position.y, feet.y - 194.0) \
 		and is_equal_approx(next2.position.y, feet.y - 220.0) and is_equal_approx(sp2.position.y, feet.y - 136.0) and _floating_node(main, "Achievement  ·  Seasoned Adventurer") != null,
 		"QUEST UI: a level-up (with its SP line, the TP a level from 10 on brings and the achievement it unlocks) and a newly opened difficulty in one frame stack - a line each, nothing on top of anything")
-	# 升一级(带 SP; 10 级起还带一行 TP)、同一帧开出三行解锁、又达成三个成就: 升级在 -194、TP 在 -220、解锁三行到 -300, 第三句任务提示让到它们上面(隔一行, -326)
+	# 升一级(带 SP; 10 级起还带一行 TP)、同一帧开出三行解锁、又达成三个成就: 升级在 -194、TP 在 -220、解锁三行到 -300, 第三句任务提示让到它们上面(隔一行, -326)。
+	# 先悄悄升到 11 级(测试数据里 11 级自己会开出雷霆峡谷 / 风暴沙海两行), 收掉飘字; 下面那一次升到 12 级, 12 级不开出什么,
+	# 解锁的行数才是下面数出来的那三行
+	for f: Node in main.get_node("FX").get_children():
+		f.queue_free()
+	await _step(2)
+	player.gain_exp(CharacterDB.exp_to_next(player.level) - player.exp)
+	await _step(2)
 	for f: Node in main.get_node("FX").get_children():
 		f.queue_free()
 	await _step(2)
@@ -23771,7 +24271,7 @@ func _test_quests_ui() -> void:
 			third_notices.append(snappedf((f as FloatingText).position.y - feet.y, 1.0))
 	tower_lines.sort()
 	third_notices.sort()
-	var lift3 := _floating_node(main, "LEVEL UP!  Lv.11")
+	var lift3 := _floating_node(main, "LEVEL UP!  Lv.12")
 	var tp3 := _floating_node(main, "TP +1")
 	_check(tower_lines == [-300.0, -274.0, -248.0] and third_notices == [-326.0, -136.0, -110.0] and lift3 != null and is_equal_approx(lift3.position.y, feet.y - 194.0) \
 		and tp3 != null and is_equal_approx(tp3.position.y, feet.y - 220.0),

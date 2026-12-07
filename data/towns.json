@@ -31,7 +31,7 @@
 				{
 					"id": "west_lane", "name": "West Lane", "cell": [-1, 0], "depth": 192,
 					"exits": ["right"],
-					"portals": ["grand_woods"],
+					"portals": ["sylvana"],
 					"blocks": [
 						{ "rect": [296, 476, 48, 24], "height": 22, "top": "#4a4f60", "front": "#2c2f3a" }
 					],
@@ -47,7 +47,7 @@
 				{
 					"id": "east_gate", "name": "East Gate", "cell": [1, 0], "depth": 256,
 					"exits": ["left"],
-					"portals": ["sky_tower"],
+					"portals": ["absus"],
 					"props": [
 						{ "kind": "house", "at": [1170, 520], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#3f5a86" },
 						{ "kind": "pillar", "at": [300, 470], "h": 108 },
@@ -61,11 +61,11 @@
 				{
 					"id": "north_quarter", "name": "North Quarter", "cell": [0, -1], "depth": 320,
 					"bg": "res://assets/backgrounds/town_test.png",
-					"exits": ["down"],
-					"portals": ["black_marsh"],
+					"exits": ["down", "left", "right"],
+					"portals": ["strum"],
 					"props": [
-						{ "kind": "house", "at": [100, 420], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#3f5a86" },
-						{ "kind": "house", "at": [1180, 420], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#8a3b32" },
+						{ "kind": "house", "at": [230, 420], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#3f5a86" },
+						{ "kind": "house", "at": [1050, 420], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#8a3b32" },
 						{ "kind": "tree", "at": [330, 520] },
 						{ "kind": "tree", "at": [950, 520] },
 						{ "kind": "lamp", "at": [480, 450], "glow": "#b48cff" },
@@ -76,7 +76,7 @@
 				},
 				{
 					"id": "south_street", "name": "South Street", "cell": [0, 1], "depth": 224,
-					"exits": ["up"],
+					"exits": ["up", "left", "right"],
 					"props": [
 						{ "kind": "stall", "at": [500, 410], "w": 80, "d": 40, "roof": "#c9a24a" },
 						{ "kind": "stall", "at": [780, 410], "w": 80, "d": 40, "roof": "#4a8fc9" },
@@ -86,6 +86,70 @@
 						{ "kind": "tree", "at": [200, 520] },
 						{ "kind": "tree", "at": [1080, 520] },
 						{ "kind": "lamp", "at": [640, 560] }
+					]
+				},
+				{
+					"id": "frost_gate", "name": "Frost Gate", "cell": [-1, -1], "depth": 224,
+					"exits": ["right"],
+					"portals": ["nordheim"],
+					"props": [
+						{ "kind": "house", "at": [150, 470], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#4f6a8a" },
+						{ "kind": "lamp", "at": [520, 430], "glow": "#9ad8ff" },
+						{ "kind": "lamp", "at": [760, 430], "glow": "#9ad8ff" },
+						{ "kind": "barrel", "at": [380, 452] },
+						{ "kind": "barrel", "at": [406, 438] },
+						{ "kind": "stall", "at": [880, 450], "w": 80, "d": 40, "roof": "#7f9ab0" },
+						{ "kind": "npc", "at": [780, 480], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "dead_tree", "at": [1050, 560] },
+						{ "kind": "rock", "at": [300, 560] }
+					]
+				},
+				{
+					"id": "sky_gate", "name": "Sky Gate", "cell": [1, -1], "depth": 224,
+					"exits": ["left"],
+					"portals": ["zephyr"],
+					"props": [
+						{ "kind": "house", "at": [1130, 470], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#6fb6e8" },
+						{ "kind": "pillar", "at": [360, 470], "h": 108 },
+						{ "kind": "lamp", "at": [520, 430], "glow": "#bfe6ff" },
+						{ "kind": "lamp", "at": [760, 430], "glow": "#bfe6ff" },
+						{ "kind": "barrel", "at": [1000, 450] },
+						{ "kind": "barrel", "at": [1026, 436] },
+						{ "kind": "stall", "at": [440, 450], "w": 80, "d": 40, "roof": "#cfe6f6" },
+						{ "kind": "npc", "at": [540, 480], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "tree", "at": [230, 560] }
+					]
+				},
+				{
+					"id": "ember_gate", "name": "Ember Gate", "cell": [-1, 1], "depth": 224,
+					"exits": ["right"],
+					"portals": ["ignis"],
+					"props": [
+						{ "kind": "house", "at": [150, 470], "w": 152, "d": 56, "h": 150, "wall": "#b5a48a", "roof": "#8a3b32" },
+						{ "kind": "lamp", "at": [520, 430], "glow": "#ffb060" },
+						{ "kind": "lamp", "at": [760, 430], "glow": "#ffb060" },
+						{ "kind": "barrel", "at": [420, 460] },
+						{ "kind": "barrel", "at": [446, 446] },
+						{ "kind": "stall", "at": [860, 450], "w": 80, "d": 40, "roof": "#c9703a" },
+						{ "kind": "npc", "at": [780, 480], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "dead_tree", "at": [1060, 560] },
+						{ "kind": "rock", "at": [320, 560] }
+					]
+				},
+				{
+					"id": "barren_gate", "name": "Barren Gate", "cell": [1, 1], "depth": 224,
+					"exits": ["left"],
+					"portals": ["terra"],
+					"props": [
+						{ "kind": "house", "at": [1130, 470], "w": 152, "d": 56, "h": 150, "wall": "#a89a88", "roof": "#b89a5c" },
+						{ "kind": "pillar", "at": [360, 470], "h": 108 },
+						{ "kind": "lamp", "at": [520, 430], "glow": "#e8d6a0" },
+						{ "kind": "lamp", "at": [760, 430], "glow": "#e8d6a0" },
+						{ "kind": "barrel", "at": [1000, 460] },
+						{ "kind": "barrel", "at": [1026, 446] },
+						{ "kind": "stall", "at": [440, 450], "w": 80, "d": 40, "roof": "#d9b56a" },
+						{ "kind": "npc", "at": [540, 480], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "dead_tree", "at": [240, 560] }
 					]
 				}
 			]

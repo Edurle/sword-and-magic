@@ -16,7 +16,7 @@
 		  "goal": { "type": "kill", "rank": "boss", "count": 3 } },
 		{ "id": "dungeon_clear_10", "category": "Dungeons", "name": "Dungeon Clearer", "desc": "Clear 10 dungeons.", "points": 20,
 		  "goal": { "type": "clear", "count": 10 } },
-		{ "id": "trail_blazer", "category": "Dungeons", "name": "Trail Blazer", "desc": "Clear the Dark Forest Trail.", "points": 10,
+		{ "id": "trail_blazer", "category": "Dungeons", "name": "Trail Blazer", "desc": "Clear the Spore Greenhouse.", "points": 10,
 		  "goal": { "type": "clear", "dungeon": "forest_trail", "count": 1 } },
 		{ "id": "breaker_1", "category": "Dungeons", "name": "Breaker", "desc": "Break 20 breakables.", "points": 10,
 		  "goal": { "type": "break", "count": 20 } },

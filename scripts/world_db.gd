@@ -13,13 +13,16 @@ extends RefCounted
 ##     gold          怪物掉的金币的倍率(见 DropDB.roll_gold)
 ##     第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(和 DNF 一样; 记录在 Game.cleared)
 ##   regions  区域, 每个:
-##       {"id": "grand_woods", "name": "Grand Woods", "blurb": "...", "at": [0.24, 0.6], "color": "#5f8f47", "terrain": "woods",
-##        "unlock": {"level": 10, "cleared": ["thunder_ruins"], "quests": ["tower_pass"]},
+##       {"id": "sylvana", "name": "Sylvana", "blurb": "...", "at": [0.12, 0.54], "color": "#5f8f47", "terrain": "woods",
+##        "map": "res://assets/world/sylvana/map.png",
+##        "unlock": {"level": 5, "cleared": ["poison_marsh"], "quests": ["some_quest"]},
 ##        "dungeons": [
-##          {"id": "forest_trail", "name": "Dark Forest Trail", "level": 1, "rooms": 6, "grid": [7, 6], "at": [-72, 4], "desc": "...",
+##          {"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52], "desc": "...",
 ##           "unlock": {"cleared": ["thunder_ruins"]}}]}
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
-##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽)
+##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽) / volcano(火山) / snow(雪松) / sky(云) / abyss(枯树) / waste(沙丘)
+##     map        可选: 这个大陆的大陆地图的底图(一段 visual, 只能是一张图, 写法见 Art 的文件头; 任务 47), 按比例裁到铺满地图那一块,
+##                上面摆着每个地牢的图片。不写 = 程序画的(按大陆的颜色铺一块 + 一条串起地牢的路)
 ##     portal     可选: 城镇里通向这个区域的门配的画面(一段 visual, 写法见 Art 的文件头; 见 TownDB 里城镇的 portal), 盖过城镇给所有门配的那一个
 ##     unlock     可选, 区域的解锁条件(和 DNF 一样: 到了等级、通关了前面的地牢才开), 不写 = 一开始就开着:
 ##            level    人物至少几级(>= 1 的整数)
@@ -29,7 +32,10 @@ extends RefCounted
 ##            锁着的区域里每个地牢都进不去
 ##     地牢: level 推荐等级(= 第一档难度里怪物的等级), rooms 房间数, grid 网格 [x, y](按单元算, 一个单元 = 一屏;
 ##           不写 8 x 6; 房间占 1 ~ 9 个单元, 所以网格要比房间数大不少),
-##           at 标记相对区域中心的偏移 [dx, dy](像素), desc 可选, 面板里的一句说明,
+##           map_at 可选: 在所属大陆的大陆地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份, 是这张图片的中心);
+##                     不写 = 按它在大陆里排第几个摆在一条之字形的路上(见 map_slot)
+##           picture 可选: 大陆地图上这个地牢的图片(一段 visual, 只能是一张图, 按比例裁到铺满图片那一块); 不写 = 程序画的占位
+##           desc 可选, 面板里的一句说明,
 ##           unlock 可选, 这个地牢自己的解锁条件(写法同区域的): 它所属的区域开着、并且它自己的条件也满足才开,
 ##                     不写 = 所属的区域开着就能进,
 ##           monsters 普通房间允许的怪(至少一种), elites 可选, 精英房里的精英从哪些怪里抽(不写 = 精英房按普通房间刷),
@@ -80,12 +86,15 @@ extends RefCounted
 ## 想换一个地牢的怪: 改它的 monsters / boss / boss_minions。想让它有可破坏物: 写上 breakables(种类)和 breakable_count(每个单元几个)。
 ## 想让它的奇遇房里有东西: 写上 events(允许哪些事件)。
 ## 想给它换画面 / 配乐: 写上 bg(背景图)/ bgm(背景音乐), 都能按房间挑; 障碍换成图: 写上 obstacles; 想放陷阱: 写上 traps(和 trap_count)。
-## 配置文件顶上还能写 map: 世界地图的底图(一张图, 见 WorldMapUI); 不写 = 程序画的
+## 配置文件顶上还能写 map: 世界地图的底图(一张图, 见 WorldMapUI); 不写 = 程序画的。
+## 想给一个大陆换大陆地图的底图 / 给地牢换地图上的图片: 区域写 map、地牢写 picture(任务 47), 摆在哪儿写 map_at
 ## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## terrain 可以填的值
-const TERRAINS := ["woods", "tower", "marsh"]
+## terrain 可以填的值(世界地图上陆地的名字旁边、没配图片的地牢的占位图片里画的景物, 见 WorldMapUI.MapView._scenery)
+const TERRAINS := ["woods", "tower", "marsh", "volcano", "snow", "sky", "abyss", "waste"]
+## 地牢不写 map_at 时, 大陆地图上一排放几个(两排, 之字形: 第一排从左到右, 第二排从右到左)
+const MAP_COLS := 4
 const PATH := "res://data/world.json"
 ## 地牢不写 grid 时的网格(按单元算: 一个单元 = 一屏。9 个房间平均要占 30 个单元左右)
 const DEFAULT_GRID := Vector2i(8, 6)
@@ -352,7 +361,7 @@ static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> G
 
 ## 一个区域和它的地牢。id 缺了 / 重复了返回 null(这个区域不要了); 地牢各自校验, 坏掉的那一个不要
 static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
-	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "portal", "unlock", "dungeons"], "区域 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "portal", "map", "unlock", "dungeons"], "区域 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("区域 %s: 要有 id" % str(raw))
@@ -373,6 +382,9 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 	a.terrain = terrain
 	if raw.has("portal"):
 		a.portal = Art.parse(raw["portal"], "%s 的 portal" % where, _fail)
+	# 大陆地图的底图(任务 47): 只能是一张图(它要画进界面的 _draw 里), 写法同背景图(bg); fit / parts / lanes 这里用不上
+	if raw.has("map"):
+		a.map_bg = Art.parse_backdrop(raw["map"], "%s 的 map" % where, _fail)
 	a.unlock = _parse_unlock(raw.get("unlock", null), where)
 	var list = raw.get("dungeons", [])
 	if not (list is Array):
@@ -384,7 +396,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 		if not (v is Dictionary):
 			_fail("%s 的 dungeons 里的一项不是一个对象: %s" % [where, str(v)])
 			continue
-		var d := _parse_dungeon(v, where)
+		var d := _parse_dungeon(v, where, a.dungeons.size())
 		if d == null:
 			continue
 		a.dungeons.append(d)
@@ -398,8 +410,9 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 	return a
 
 ## 一个地牢。id 缺了 / 重复了(所有区域里不能重)返回 null; 刷怪配置写坏的条目被丢掉, 错误记下来
-static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonDef:
-	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "at", "desc", "unlock", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
+## index = 这个地牢在它所属的区域里排第几个(从 0 起): 不写 map_at 时按它摆到那条之字形的路上
+static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameData.DungeonDef:
+	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "map_at", "picture", "desc", "unlock", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
 		"breakables", "breakable_count", "events", "bg", "bgm", "obstacles", "traps", "trap_count"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
@@ -416,7 +429,11 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	var d := GameData.DungeonDef.new(id, id, level, rooms, grid)
 	d.display_name = _text(raw, "name", where, id)
 	d.desc = _text(raw, "desc", where, "")
-	d.at = _pair(raw.get("at", [0, 0]), "%s 的 at" % where, Vector2.ZERO)
+	# 大陆地图上的位置(任务 47): 不写 = 按排在大陆里第几个走那条之字形的路; 写出地图之外的夹回地图里
+	if raw.has("map_at"):
+		d.map_at = _pair(raw["map_at"], "%s 的 map_at" % where, map_slot(index), 0.0, 1.0)
+	else:
+		d.map_at = map_slot(index)
 	d.unlock = _parse_unlock(raw.get("unlock", null), where)
 	d.monster_budget = _whole(raw.get("monster_budget", default_budget), "%s 的 monster_budget" % where, 1, default_budget)
 	d.monsters = _parse_spawns(raw.get("monsters", []), "%s 的 monsters" % where)
@@ -450,6 +467,9 @@ static func _parse_dungeon(raw: Dictionary, region: String) -> GameData.DungeonD
 	d.bgm = Art.parse_room_choice(raw.get("bgm"), "%s 的 bgm" % where, _fail, AudioDB.parse_music) if raw.has("bgm") else {}
 	d.obstacles = _parse_entries(raw.get("obstacles", []), "%s 的 obstacles" % where, ObstacleDB.has, "障碍物")
 	d.traps = _parse_entries(raw.get("traps", []), "%s 的 traps" % where, TrapDB.has, "陷阱")
+	if raw.has("picture"):
+		# 大陆地图上的图片: 只能是一张图, 写法同背景图
+		d.picture = Art.parse_backdrop(raw["picture"], "%s 的 picture" % where, _fail)
 	# 不写 = 每个单元 0 ~ 2 个可破坏物 / 0 ~ 1 个陷阱(DungeonDef 里的默认值); 写坏了记一条错误、当 0 个(两个数合成不了一个范围, 不猜是哪个)
 	if raw.has("breakable_count"):
 		d.breakable_count = _count_range(raw["breakable_count"], "%s 的 breakable_count" % where, 0)
@@ -590,6 +610,15 @@ static func area(id: String) -> GameData.AreaDef:
 static func map_bg() -> Dictionary:
 	ensure_loaded()
 	return _map
+
+## 地牢在大陆里排第 index 个(从 0 起)、又没写 map_at 时摆在哪儿(0 ~ 1, 图片的中心): 一排 MAP_COLS 个, 第一排从左到右,
+## 第二排从右到左(接着第一排的末尾), 再往下还是这两排轮流。地图(728 x 420)上一张图片 120 x 98, 这样摆互不压着
+static func map_slot(index: int) -> Vector2:
+	var col := index % MAP_COLS
+	var row := index / MAP_COLS
+	if row % 2 == 1:
+		col = MAP_COLS - 1 - col
+	return Vector2((float(col) + 0.5) / float(MAP_COLS), 0.3 if row % 2 == 0 else 0.7)
 
 ## 按 id 找地牢(在所有区域里找); 没有返回 null
 static func dungeon(id: String) -> GameData.DungeonDef:
