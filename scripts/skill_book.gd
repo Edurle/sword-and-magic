@@ -4,7 +4,8 @@ extends RefCounted
 ## 由 Player 持有一份; 界面(SkillUI)读它、调用这里的方法, Player 按被动技能刷新能力、施放技能。
 ##
 ## 规则(和 DNF 一样):
-##   - 学技能花 SP: 职业对(技能写了 class 的, 人物的职业链上有那一档才学得了)、人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
+##   - 学技能花 SP: 职业对(技能写了 class 的, 人物的职业链上有那一档才学得了; 要消耗特殊能力的, 职业还得有特殊能力条——没有的看不到、学不了)、
+##     人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
 ##   - 天生具备的技能(技能表里 granted: true): 进到它那一档职业的时候学到 1 级、不花 SP、不看等级和前置(Player.advance_to);
 ##     自己花 SP 学不了第 1 级, 退也退不掉第 1 级, 技能重置也留着它; 第 2 级起照常花 SP 学(算 SP 的时候第 1 级不算)
 ##   - 技能锁(和 DNF 一样): 学了的主动技能右键锁上(locked), 指令(搓招)就放不出它, 只能用技能栏的键(见 Player._command_skill)
@@ -101,13 +102,16 @@ func why_not_learn(id: String, level: int) -> String:
 		return I18n.t("Not enough SP")
 	return why
 
-## 学不了的缘故, 只看等级 / 前置 / 满级这几条(不看 SP; 技能书不花 SP 也照这几条查)
+## 学不了的缘故, 只看职业 / 等级 / 前置 / 满级这几条(不看 SP; 技能书不花 SP 也照这几条查)
 func _why_not_learn(id: String, level: int) -> String:
 	var def := SkillDB.skill(id)
 	if def == null:
 		return I18n.t("No such skill")
 	if not JobDB.owns(class_id, def.owner_class):
 		return I18n.f("Requires %s", [I18n.t(JobDB.def(def.owner_class).display_name)])
+	if not def.open_to(class_id):
+		# 要消耗职业专属资源的技能, 这个职业没有那种资源: 花不出去(技能树里也看不到它)。职业对不对上面查过了, 这里只看它要消耗的是哪一种
+		return I18n.t("Needs sigils") if def.bursts_sigils else I18n.t("Needs a special gauge")
 	if def.granted and rank(id) <= 0:
 		return I18n.t("Granted on advancement")
 	if rank(id) >= def.max_rank:

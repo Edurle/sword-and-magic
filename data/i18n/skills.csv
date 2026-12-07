@@ -67,3 +67,13 @@ Steam Bolt,蒸汽弹
 "Placeholder round for the steam weapon: a bolt of scalding steam shot straight ahead. Every shot stokes the boiler.","蒸汽武器的占位弹：朝正前方喷出一股滚烫的蒸汽。每放一发锅炉就更烫一些。"
 Steam Vent,蒸汽喷发
 "Placeholder burst for the steam weapon: a gout of steam let off in front, twice.","蒸汽武器的占位爆发：朝面前放两股蒸汽。"
+Fire Bolt,火弹
+"Placeholder spell of fire: a mote of flame shot straight ahead. Casting it leaves a Fire sigil on the caster.","火属性的占位法术：朝正前方射出一团火苗。放完身上留一枚火纹章。"
+Frost Bolt,冰锥弹
+"Placeholder spell of ice: a shard of frost shot straight ahead. Casting it leaves an Ice sigil on the caster.","冰属性的占位法术：朝正前方射出一枚冰锥。放完身上留一枚冰纹章。"
+Spark Bolt,电光弹
+"Placeholder spell of lightning: a spark shot straight ahead. Casting it leaves a Light sigil on the caster.","光属性（雷）的占位法术：朝正前方射出一道电光。放完身上留一枚光纹章。"
+Shadow Bolt,暗影弹
+"Placeholder spell of dark: a dart of shadow shot straight ahead. Casting it leaves a Dark sigil on the caster.","暗属性的占位法术：朝正前方射出一束暗影。放完身上留一枚暗纹章。"
+Sigil Burst,纹章爆发
+"Placeholder for the powerful spell: it spends a lot of MP and every sigil held on one blast around the caster, and takes at least 2 sigils to go off. What each mix of sigils does is designed later.","强力法术的占位：花大量 MP 和身上所有的魔法纹章，在脚下炸开一片。至少要 2 枚纹章才放得出。不同组合各有什么效果另行设计。"

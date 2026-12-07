@@ -19,6 +19,8 @@ var portrait: Texture2D = null
 var growth: Dictionary = {}
 ## 这一档自己写的特殊能力条; null = 沿用上一档的(见 JobDB.special)
 var special: CharacterDB.Special = null
+## 这一档自己写的魔法纹章(女巫师的机制, 配置里的 sigils; 见 JobDB.Sigils); null = 沿用上一档的(见 JobDB.sigils)
+var sigils: JobDB.Sigils = null
 
 ## 基础职业(创建角色时选的那种): 上面没有别的档了
 func is_base() -> bool:

@@ -53,6 +53,9 @@ extends RefCounted
 ##   mp         耗多少 MP(value), 不写是 0
 ##   special    可选, 耗多少特殊能力条的值(value), 不写是 0(特殊能力条是职业的东西: 职业表 classes.json 每一档的 special, 见 JobDB)。
 ##              学得了它的哪一档职业没有特殊能力条、或者某一等级的消耗超过那条的上限时报错: 那个职业永远放不出来它那几级
+##   burst      可选, true = 强力法术(魔法纹章是职业的东西: 职业表 classes.json 的 sigils, 见 JobDB.Sigils): 放它要把身上的魔法纹章全消耗掉,
+##              至少攒够那一块的 burst_min 枚才放得出; MP 消耗照 mp, 不吃纹章的加价(见 Player._cast_skill)。
+##              学得了它的每一档职业都得有 sigils(不然那些职业的人永远放不出来它), 读完了查
 ##   cooldown   冷却(秒), 不写是 0
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   speed      可选, 施放动作跟哪个速度: "attack"(攻击速度, 不写时的默认) / "cast"(施放速度, 读条 / 法术类的技能)。
@@ -77,7 +80,8 @@ extends RefCounted
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   element    可选, 这个技能的伤害是什么属性(和 DNF 的属性攻击一样): fire(火)/ ice(冰)/ light(光)/ dark(暗), 不写 = 无属性。
 ##              整个技能的每一段都是这个属性(召唤物拿自己的攻击打, 不算): 伤害的最后一步乘 (1 + (攻方属强 - 目标属抗) / 220),
-##              属强 / 属抗是属性键 el_fire ... / res_fire ...(ItemDB.STAT_INFO, 规则见 CharacterDB 的 combat.element)。写错了报错并按无属性算
+##              属强 / 属抗是属性键 el_fire ... / res_fire ...(ItemDB.STAT_INFO, 规则见 CharacterDB 的 combat.element)。写错了报错并按无属性算。
+##              有魔法纹章的职业(职业表的 sigils)放出带属性的技能还得一枚这种属性的纹章(见 Player.gain_sigil)
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
 ##   hits     判定段, 至少一段, 时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西",
 ##             kind 决定是哪一种(见下面), 不写是 melee。下面几段的 from 都是从动作开始算的秒数
@@ -141,9 +145,10 @@ const TYPE_NAMES := ["Active Attack", "Active Buff", "Passive", "Force Cancel"]
 const TYPE_COLORS := [Color("ffb347"), Color("8ee6a0"), Color("8ecbff"), Color("f6d96b")]
 const PATH := "res://data/skills.json"
 const ICON_DIR := "res://assets/icons/skills"
-## 技能树窗口最多几列 x 几行(界面按它留位置; 配置里的 pos 不能超出)。宽度顶到了人物属性窗口, 要再放技能只能加行
+## 技能树窗口最多几列 x 几行(界面按它留位置; 配置里的 pos 不能超出)。宽度顶到了人物属性窗口, 要再放技能只能加行:
+## 6 行里第 6 行现在只有女巫师自己的占位技能(别的人物看得到的那一棵树还是 5 行, 见 tree_size)
 const TREE_COLS := 5
-const TREE_ROWS := 5
+const TREE_ROWS := 6
 ## 施放动作 / 挥砍特效的默认值
 const DEFAULT_ANIM := "attack"
 const DEFAULT_DURATION := 0.4
@@ -157,7 +162,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
@@ -391,6 +396,7 @@ static func _parse(data: Dictionary) -> void:
 	_check_links()
 	_check_commands()
 	_check_special_costs()
+	_check_sigil_bursts()
 	_check_force()
 	_check_summons()
 	# 整棵树要有一个通用的、1 级、没有前置的技能, 不然新人物(哪个职业都一样)什么都学不了
@@ -506,6 +512,7 @@ static func _parse_pos(v, def: SkillDef, where: String) -> void:
 static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames: SpriteFrames) -> void:
 	def.mp = _scaled(raw.get("mp", 0), "%s 的 mp" % where, def.max_rank, 0.0)
 	def.special = _scaled(raw.get("special", 0), "%s 的 special" % where, def.max_rank, 0.0)
+	def.bursts_sigils = _flag(raw.get("burst", false), "%s 的 burst" % where)
 	def.cooldown = _number(raw.get("cooldown", 0.0), "%s 的 cooldown" % where, 0.0)
 	def.super_armor = _flag(raw.get("armor", false), "%s 的 armor" % where)
 	var cast = raw.get("cast", {})
@@ -1070,29 +1077,56 @@ static func _has_cycle(def: SkillDef, path: Dictionary) -> bool:
 	path.erase(def.id)
 	return false
 
-## 要消耗特殊能力的技能: 学得了它的每一档职业都得有特殊能力, 而且任何一级的消耗都不能超过那条的上限(不然那个职业的那几级永远放不出来)
+## 要消耗特殊能力的技能: 读完了对着职业表查(见 _check_resource)
 static func _check_special_costs() -> void:
 	for id in _skills:
 		var def: SkillDef = _skills[id]
 		# 按等级线性变化, 所以 1 级和最高级里大的那个就是最贵的
 		var most := maxf(def.special.at(1), def.special.at(def.max_rank))
-		if most <= 0.0:
-			continue
-		# 一个技能报一处: 没有特殊能力条的职业、上限不够的职业各写成一串
-		var none: PackedStringArray = PackedStringArray()
-		var short: PackedStringArray = PackedStringArray()
-		for d in JobDB.classes():
-			if not JobDB.owns(d.id, def.owner_class):
-				continue   # 这一档职业的人学不了它(还没转到 / 不是这条路线的)
-			var gauge := JobDB.special(d.id)
-			if gauge == null:
-				none.append(d.id)
-			elif most > gauge.max:
-				short.append("%s(上限 %d)" % [d.id, roundi(gauge.max)])
-		if not none.is_empty():
-			_fail("技能 '%s' 要消耗特殊能力, 可职业 %s 没有特殊能力条(职业表里那一档和它上面都没写 special), 那些职业的人永远放不出来它" % [id, ", ".join(none)])
-		if not short.is_empty():
-			_fail("技能 '%s' 的 special(最多 %d) 超过了职业 %s 的特殊能力条的上限, 那些职业的那几级永远放不出来" % [id, roundi(most), ", ".join(short)])
+		if most > 0.0:
+			_check_resource(def, false, most)
+
+## 强力法术(burst: 要消耗魔法纹章): 同上, 资源换成魔法纹章(没有"花多少", 只有有没有)
+static func _check_sigil_bursts() -> void:
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		if def.bursts_sigils:
+			_check_resource(def, true, 0.0)
+
+## def 要消耗职业的一种资源: sigils = false 是特殊能力条(任何一级最多花 most), true 是魔法纹章(强力法术)。
+## 学得了它的每一档职业都得有这种资源——没有的看不到、学不了它(SkillDef.open_to), 不算在内。一个技能各报一处:
+##   谁都学不了的(学得了它的职业全都没有这种资源)、天生具备却花不出去的(进到那一档就学会了, 不看学不学得了)、
+##   特殊能力的消耗超过那条上限的(那一档的那几级永远放不出来)
+static func _check_resource(def: SkillDef, sigils: bool, most: float) -> void:
+	var blind: PackedStringArray = PackedStringArray()   # 学得了它、却没有这种资源的职业: 看不到它
+	var stuck: PackedStringArray = PackedStringArray()   # 天生具备、那一档却没有这种资源的
+	var short: PackedStringArray = PackedStringArray()   # 有特殊能力条、上限却不够的
+	var any := false                                     # 有没有哪一档职业学得了它、又有这种资源
+	for d in JobDB.classes():
+		if not JobDB.owns(d.id, def.owner_class):
+			continue   # 这一档职业的人学不了它(还没转到 / 不是这条路线的)
+		var gauge := JobDB.special(d.id)
+		var has := JobDB.sigils(d.id) != null if sigils else gauge != null
+		any = any or has
+		if not has:
+			blind.append(d.id)
+			if def.granted and def.owner_class == d.id:
+				stuck.append(d.id)
+				any = true   # 这一处报的是下面"天生具备却花不出去", 不再算进"谁都学不了"
+		elif not sigils and most > gauge.max:
+			short.append("%s(上限 %d)" % [d.id, roundi(gauge.max)])
+	if not any and not blind.is_empty():
+		if sigils:
+			_fail("技能 '%s' 是强力法术(burst: 要消耗魔法纹章), 可学得了它的职业 %s 都没有魔法纹章(职业表里那一档和它上面都没写 sigils): 谁也看不到它、学不了" % [def.id, ", ".join(blind)])
+		else:
+			_fail("技能 '%s' 要消耗特殊能力, 可学得了它的职业 %s 都没有特殊能力条(职业表里那一档和它上面都没写 special): 谁也看不到它、学不了" % [def.id, ", ".join(blind)])
+	if not stuck.is_empty():
+		if sigils:
+			_fail("技能 '%s' 天生具备、又是强力法术(要消耗魔法纹章), 可职业 %s 没有魔法纹章: 进到那一档就学会了, 却永远放不出来" % [def.id, ", ".join(stuck)])
+		else:
+			_fail("技能 '%s' 天生具备、又要消耗特殊能力, 可职业 %s 没有特殊能力条: 进到那一档就学会了, 却永远放不出来" % [def.id, ", ".join(stuck)])
+	if not short.is_empty():
+		_fail("技能 '%s' 的 special(最多 %d) 超过了职业 %s 的特殊能力条的上限, 那些职业的那几级永远放不出来" % [def.id, roundi(most), ", ".join(short)])
 
 ## 进到 class_id 这一档职业的时候天生具备的技能(技能表里 granted: true、class 是它的), 按配置里的顺序
 static func granted_skills(class_id: String) -> Array[String]:

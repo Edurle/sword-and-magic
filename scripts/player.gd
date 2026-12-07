@@ -14,6 +14,9 @@ extends Entity
 ## 特殊能力条还能按档位改伤害、涨满了过热(职业表那一块的 bands / overheat, 蒸汽师的温度): 条填了几成落在哪一档, 打出去的伤害就是那一档的百分之几——
 ## 按打中那一刻的温度算(见 damage_scale / Hitbox.damage); 涨满了就过热一段时间: 放不出技能、普通攻击强化、温度停在满的, 过完回到配置的位置
 ## (见 _check_overheat / _tick_special)
+## 魔法纹章(女巫师, 和 DNF 的职业专属状态一个意思): 职业表 classes.json 每一档的 sigils(JobDB.Sigils)——放出带属性的技能就得一枚这种属性的纹章,
+## 每枚存在一段时间(见 gain_sigil / _tick_sigils); 身上每有一枚, 之后放的技能 MP 消耗就多百分之几(见 mp_cost);
+## 强力法术(技能表里的 burst)把纹章全消耗掉、报出消耗掉的组合(见 _cast_skill / sigils_burst)
 ## 自然回复(和 DNF 一样): HP / MP 每秒回一点(按等级的基础值 x 体力 / 精神 x 回复量的加成, 见 _refresh_stats),
 ## 死了不回、回到上限为止(见 _tick_regen); 升级 / 通关 / 复活 / 读档的时候回满(见 restore)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
@@ -25,7 +28,7 @@ extends Entity
 ## 旁边也没有 NPC 时是和奇遇房里的事件互动(interact_requested: 商人开商店、治疗 / 赌一把用一次, 见 RoomEvent)。宝箱是打的, 不用按
 ## 任务日志和成就在 quests(QuestLog): 打死了怪 / 通关了 / 捡了东西这些由 Game 记进去; 进存档。
 ## 存档(SaveDB): to_save 是人物的那一段(等级 / 经验 + 技能书 + 物品栏), apply_save 在开局套回来; 什么时候存由 Game 管。
-## HP / MP、增益、冷却、特殊能力条不存: 读档时回满 / 清掉(和重生一样)
+## HP / MP、增益、冷却、特殊能力条、魔法纹章不存: 读档时回满 / 清掉(和重生一样)
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
@@ -87,6 +90,9 @@ signal qp_gained(amount: int)
 signal overheated(time: float)
 ## 过热时间走完、退热了(飘字用)
 signal overheat_ended
+## 放了一个强力法术(技能表里的 burst, 见 _cast_skill): 把身上的魔法纹章全消耗掉了。mix = 消耗掉的组合 {属性 id(ItemDB.ELEMENTS): 几枚},
+## 只有用了的那几种。"不同的组合有不同的效果"是另行设计的, 到时候接这里
+signal sigils_burst(def: SkillDef, mix: Dictionary)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(70.0, 40.0)
@@ -172,6 +178,8 @@ var _special_decay_per_second := 0.0
 var _special_gained_at := -INF
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成, "icon": 图标, "name": 名字, "armor": 带不带霸体}
 var _buffs: Dictionary = {}
+## 身上的魔法纹章, 按得的先后: {"element": 哪一种属性(ItemDB.ELEMENTS 的下标), "left": 还剩几秒, "total": 一共几秒}(见 gain_sigil / _tick_sigils)
+var _sigils: Array[Dictionary] = []
 ## 召出来的召唤物, 按召出来的先后(Summon); 到时间 / 死了的留在里面, 用的时候跳过
 var _summons: Array[Summon] = []
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
@@ -258,6 +266,7 @@ func _physics_process(delta: float) -> void:
 	_tick_buffs(delta)
 	_tick_regen(delta)
 	_tick_special(delta)
+	_tick_sigils(delta)
 
 func _tick_behavior(_delta: float) -> void:
 	if input_locked:
@@ -499,6 +508,9 @@ func try_cast(index: int) -> bool:
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
 ## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够 / 过热中时不放, 发 skill_failed。
+## MP 消耗按身上此刻的魔法纹章算(每枚多花一点, 见 mp_cost): 这一下自己得的纹章是放完才得的, 不算在里头。
+## 强力法术(配置里的 burst): 身上的魔法纹章不够 burst_min 枚时不放, 发 skill_failed; 放成了把纹章全拿走(发 sigils_burst 报出组合), 它的 MP 消耗不加价。
+## 放成了带属性的技能: 得一枚这种属性的魔法纹章(有魔法纹章规则的职业, 见 gain_sigil)
 ## by_command = 这一下是指令放的(直接搓出来的, 或者普攻 / 跑攻里按指令强制接的): 扣完 MP 回消耗的百分之几(向下取整, 不超过 MP 上限;
 ## 和 DNF 一样搓出来的有奖励), 回了的话发 mp_refunded。MP 够不够照全额消耗算: 指令不是用来救急的
 ## 空中技能(和 DNF 一样逐个技能配, 配置里的 air): 没配的和原来一样只能在地面上放; 配了 cast / hover / land 的空中也能放
@@ -520,8 +532,12 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		# 过热中(特殊能力条涨满了): 什么技能都放不出来, MP 和冷却都不动
 		skill_failed.emit(def, I18n.t("Overheated"))
 		return false
+	if def.bursts_sigils and not burst_ready():
+		# 强力法术: 身上的魔法纹章不够, 放不出来(MP 和冷却都不动)
+		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", burst_need(), [burst_need()]))
+		return false
 	var rank := skills.rank(def.id)
-	var cost := int(def.mp.at(rank))
+	var cost := mp_cost(def)
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
@@ -530,6 +546,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		var gauge := special_gauge()
 		skill_failed.emit(def, I18n.f("Not enough %s", [I18n.t(gauge.name if gauge != null else "")]))
 		return false
+	var mix := _take_sigils() if def.bursts_sigils else {}   # 强力法术: 纹章全拿走
 	mp -= float(cost)
 	spend_special(float(special_cost))
 	skills.start_cooldown(def)
@@ -562,7 +579,11 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if def.type != SkillDef.Type.ATTACK:
 		healed = _apply_buff(def, rank)
 	skill_cast.emit(def, rank, healed)
+	if def.bursts_sigils:
+		sigils_burst.emit(def, mix)
 	gain_special(float(_special_gain.get("cast", 0.0)))
+	if def.element != AttackDef.Element.NONE:
+		gain_sigil(def.element - 1)
 	return true
 
 # ---------------------------------------------------------------- 技能放出去的东西
@@ -666,10 +687,11 @@ func _sync_gauge() -> void:
 	_special_decay_after = gauge.decay_after if gauge != null else 0.0
 	_special_decay_per_second = gauge.decay_per_second if gauge != null else 0.0
 
-## 特殊能力条清零(重生 / 换职业 / 读档): 过热也一并退了, 不报
+## 特殊能力条清零(重生 / 换职业 / 读档): 过热也一并退了, 不报; 魔法纹章也一并清掉
 func _empty_special() -> void:
 	_overheat_left = 0.0
 	special = 0.0
+	_sigils.clear()
 
 ## 是不是过热中(特殊能力条涨满了, 这一条配了过热的才有过热; 见 _tick_special)
 func is_overheated() -> bool:
@@ -773,6 +795,69 @@ func _on_ailment_ticked(target: Entity, _kind: String, source: Entity, _damage: 
 		return
 	gain_special(float(_special_gain.get("kill", 0.0)))
 
+# ---------------------------------------------------------------- 魔法纹章
+## 现在这个职业的魔法纹章规则(职业链上最近的一档写的那一块, 见 JobDB.Sigils); null = 这个职业没有魔法纹章
+func sigil_rules() -> JobDB.Sigils:
+	return JobDB.sigils(class_id)
+
+## 身上现在有几枚魔法纹章
+func sigil_count() -> int:
+	return _sigils.size()
+
+## 强力法术至少要几枚魔法纹章才放得出(职业表的 burst_min)。这个职业没有魔法纹章规则的时候是 1: 一枚也攒不到(这种职业看不到、学不了强力法术, 见 SkillDef.open_to; 这里只是给个能用的数)
+func burst_need() -> int:
+	var rules := sigil_rules()
+	return rules.burst_min if rules != null else 1
+
+## 强力法术现在放不放得出: 身上的魔法纹章够不够 burst_need
+func burst_ready() -> bool:
+	return _sigils.size() >= burst_need()
+
+## 放出了一个带属性的技能: 得一枚这种属性的魔法纹章(element 是 ItemDB.ELEMENTS 的下标), 存在 time 秒(见 _tick_sigils)。
+## 没有魔法纹章规则的职业 / 攒满了上限的什么都不得
+func gain_sigil(element: int) -> void:
+	var rules := sigil_rules()
+	if rules == null or not rules.room_for(_sigils.size()):
+		return
+	_sigils.append({"element": element, "left": rules.time, "total": rules.time})
+
+## 把身上的魔法纹章全拿走(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
+func _take_sigils() -> Dictionary:
+	var mix := {}
+	for s in _sigils:
+		var id := str(ItemDB.ELEMENTS[int(s["element"])])
+		mix[id] = int(mix.get(id, 0)) + 1
+	_sigils.clear()
+	return mix
+
+## 身上的魔法纹章给界面画(物品栏上方那一排, 同 Entity.statuses 的样子, 多一项 element), 按得的先后
+func sigils() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s in _sigils:
+		var e := int(s["element"])
+		out.append({"element": e, "name": ItemDB.ELEMENT_NAMES[e], "color": ItemDB.ELEMENT_COLORS[e], "left": float(s["left"]), "total": float(s["total"]), "control": false})
+	return out
+
+## 魔法纹章的时间往下走: 每一枚各走各的钟, 到点的去掉。死了不走(和特殊能力条一样, 见 _tick_special; 复活的时候清掉)
+func _tick_sigils(delta: float) -> void:
+	if is_dead():
+		return
+	var kept: Array[Dictionary] = []
+	for s in _sigils:
+		s["left"] = float(s["left"]) - delta
+		if float(s["left"]) > 0.0:
+			kept.append(s)
+	_sigils = kept
+
+## 这个技能现在要多少 MP: 技能自己写的消耗(按人物的技能等级), 身上每有一枚魔法纹章再多 cost_per%(见 JobDB.Sigils.mp_cost)。
+## 强力法术(它把纹章全消耗掉)和没有魔法纹章规则的职业就是技能自己写的
+func mp_cost(def: SkillDef) -> int:
+	var base := float(int(def.mp.at(skills.rank(def.id))))
+	var rules := sigil_rules()
+	if def.bursts_sigils or rules == null:
+		return int(base)
+	return rules.mp_cost(base, _sigils.size())
+
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。
 ## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间(见 Entity.gain_shield)
@@ -860,12 +945,12 @@ func _queue_skill(button: String, slot := -1) -> bool:
 	_queued_by_command = by_command
 	return true
 
-## 这个技能现在放得出来吗, 只看冷却 / 过热 / MP / 特殊能力(人物此刻的状态不算)
+## 这个技能现在放得出来吗, 只看冷却 / 过热 / 强力法术的纹章够不够 / MP(按身上的魔法纹章加过价) / 特殊能力(人物此刻的状态不算)
 func _is_ready(def: SkillDef) -> bool:
-	if skills.cooldown_left(def.id) > 0.0 or is_overheated():
+	if skills.cooldown_left(def.id) > 0.0 or is_overheated() or (def.bursts_sigils and not burst_ready()):
 		return false
 	var rank := skills.rank(def.id)
-	return mp >= float(int(def.mp.at(rank))) and special >= float(int(def.special.at(rank)))
+	return mp >= float(mp_cost(def)) and special >= float(int(def.special.at(rank)))
 
 ## 每帧走完之后用掉缓冲着的按键。普攻的一段里接下一段 / 强制接技能都要等这一段到了 cancel_from(顿帧里攻击计时不走, 缓冲留着)。
 ## 离开攻击状态之后: 缓冲的技能马上放出来(这一段先播完了); 缓冲的攻击键看连击还在不在——

@@ -655,6 +655,8 @@ func _build_class_card(parent: Container, index: int) -> Button:
 	UiKit.label("", KEY, 17, box)
 	var portrait: Texture2D = JobDB.base_classes()[index].portrait
 	if portrait != null:
+		# 头像印在职业名下面: 卡片跟着长高(职业名那一行的高度 + 头像的), 不然头像画到卡片外面、压住下面选中的职业的说明
+		card.custom_minimum_size = Vector2(CLASS_CARD_SIZE.x, CLASS_CARD_SIZE.y + PORTRAIT_SIZE.y + 4.0)
 		var picture := TextureRect.new()
 		picture.texture = portrait
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE

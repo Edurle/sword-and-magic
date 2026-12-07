@@ -136,6 +136,8 @@ func _ready() -> void:
 	# 特殊能力条涨满了(过热)/ 退热了: 头顶各报一声
 	game.player.overheated.connect(_on_overheated)
 	game.player.overheat_ended.connect(_on_overheat_ended)
+	# 放了强力法术(身上的魔法纹章全消耗掉了): 头顶报一句消耗掉的是哪几种
+	game.player.sigils_burst.connect(_on_sigils_burst)
 	# 身上的装备磨到 0 了: 头顶报一句(数据在人物的 Inventory 里)
 	game.player.inventory.gear_worn_out.connect(_on_gear_worn_out)
 
@@ -464,6 +466,17 @@ func _on_overheated(_time: float) -> void:
 ## 过热时间走完、退热了: 头顶报一声(法力条的蓝)
 func _on_overheat_ended() -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Cooled down"), UiKit.MP_COLOR, 18)
+
+## 放了强力法术(见 Player._cast_skill): 头顶报一句消耗掉的魔法纹章是哪几种、各几枚("Sigil burst  ·  Fire x2  ·  Ice"), 金色。
+## 几种属性按属性表的顺序; 只有一枚的光写名字
+func _on_sigils_burst(_def: SkillDef, mix: Dictionary) -> void:
+	var parts: PackedStringArray = PackedStringArray()
+	for i in ItemDB.ELEMENTS.size():
+		var n := int(mix.get(ItemDB.ELEMENTS[i], 0))
+		if n <= 0:
+			continue
+		parts.append(ItemDB.element_name(i) if n == 1 else "%s x%d" % [ItemDB.element_name(i), n])
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.f("Sigil burst  ·  %s", ["  ·  ".join(parts)]), UiKit.KEY, 18)
 
 ## 穿不上一件装备(等级不够): 头上报原因
 func _on_item_blocked(_def: ItemDef, reason: String) -> void:

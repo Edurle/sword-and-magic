@@ -21,6 +21,10 @@
 		  "portrait": "res://assets/ui/portrait_steamwright.png",
 		  "special": { "name": "Temperature", "max": 100, "color": "#ff9a3c", "gain": { "cast": 20 }, "decay": { "after": 4, "per_second": 10 },
 				"bands": [ { "up_to": 50, "damage": 80 }, { "up_to": 80, "damage": 100 }, { "up_to": 100, "damage": 150 } ],
-				"overheat": { "time": 5, "damage": 200 } } }
+				"overheat": { "time": 5, "damage": 200 } } },
+		{ "id": "sorceress", "name": "Sorceress", "desc": "A keeper of four elements: lightning, fire, ice and dark. Every elemental spell cast leaves a sigil of its element for a while, and each sigil held makes spells cost more MP. A powerful spell can spend a lot of MP and every sigil at once - what it does depends on the mix.",
+		  "portrait": "res://assets/ui/portrait_sorceress.png",
+		  "stats": { "int": 3, "mp": 4 },
+		  "sigils": { "time": 10, "cost_per": 10, "max": 4, "burst_min": 2 } }
 	]
 }

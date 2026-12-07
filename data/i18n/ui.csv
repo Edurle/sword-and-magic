@@ -448,3 +448,11 @@ Overheated,过热,
 Cooled down,退热了,
 (overheated),(过热),
 %d s,%d 秒,
+Sigil,纹章,
+Sigils,纹章,
+All sigils  ·  %d held,全部消耗  ·  现有 %d 枚,
+Needs %d sigil  ·  %d held,还要 %d 枚  ·  现有 %d 枚,Needs %d sigils  ·  %d held
+Needs %d sigil,还要 %d 枚魔法纹章,Needs %d sigils
+Sigil burst  ·  %s,纹章爆发  ·  %s,
+Needs a special gauge,职业没有特殊能力条,
+Needs sigils,职业没有魔法纹章,

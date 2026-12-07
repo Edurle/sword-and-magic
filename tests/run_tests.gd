@@ -24,6 +24,7 @@ extends Node
 ## + 任务 / 成就(quests.json / achievements.json 的读取和校验、任务日志的规则、地牢里的事件、解锁条件里的任务、任务手册 / 追踪栏 / 和 NPC 说话、存档的版本 4)
 ## + 通关重置技能冷却(和 DNF 一样: 清空 Boss 房那一下技能冷却全没、当场能再放、技能栏的遮罩跟着没了; 增益和消耗品的冷却带着走, 重打 / 回城 / 进地牢 / 复活都不重置)
 ## + 奇遇房的事件(events.json 和地牢配置里的 events: 宝箱 / 商人(地牢里的商店)/ 治疗 / 赌一把; 配置、房间里的摆放、用没用过记在地牢里、按 X 的次序、横幅 / 飘字)
+## + 魔法纹章(女巫师: 放带属性的技能得一枚纹章、每枚让后面的技能多花 MP、强力法术把纹章全消耗掉; 职业表的 sigils、技能的 burst、只对有那种资源的职业开的技能; 配置、规则、界面)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ##   调试的时候只跑其中一个(开头的准备和结尾的收拾照旧): 在后面加 -- --only=_test_xxx
@@ -857,7 +858,7 @@ func _test_i18n_tables() -> void:
 				plural_bad += "'%s' n=%d -> '%s'; " % [key, n, I18n.n(key, row["plural"], n, _fill(source, n))]
 	TranslationServer.set_locale(before)
 	_check(stored_ok, "I18N: the imported resources store a plural string's forms as the table lists them  [%s]" % plural_bad)
-	_check(picked_ok and plural_rows.size() == 10, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
+	_check(picked_ok and plural_rows.size() == 12, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
 
 	# 代码里每个 I18n.t("...") / I18n.f("...") / I18n.n("...") 的原文都在表里; I18n.n 的两份原文是表里的一对; 也没有哪句界面文字忘了过 I18n
 	var source := ""
@@ -886,7 +887,7 @@ func _test_i18n_tables() -> void:
 			for text in _scan_line(lines[n]):
 				leaked.append("%s:%d '%s'" % [file, n + 1, text])
 	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
-	_check(unpaired.is_empty() and pair_count == 10, "I18n: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
+	_check(unpaired.is_empty() and pair_count == 12, "I18n: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
 	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
 
 	# 扫描规则自己也要靠得住: 故意漏翻的几句都抓得到, 正常写法(包了 I18n、只有数字和缩写、键名)不会误报
@@ -1588,6 +1589,10 @@ func _run() -> void:
 	await _test_heat_config()
 	await _test_heat_rules()
 	await _test_heat_ui()
+	print("=== sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI) ===")
+	await _test_sigils_config()
+	await _test_sigils_rules()
+	await _test_sigils_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -3409,7 +3414,7 @@ func _test_drops_art() -> void:
 	# 头像和选人界面的背景图
 	var title := await _spawn_title()
 	var base := JobDB.base_classes()
-	var portraits := base.size() == 3
+	var portraits := base.size() == 4
 	for i in base.size():
 		var pic := title.class_portrait(i)
 		portraits = portraits and (pic != null and pic.texture == base[i].portrait and pic.custom_minimum_size == TitleScreen.PORTRAIT_SIZE
@@ -17352,7 +17357,7 @@ func _test_character_ui() -> void:
 
 # ---------------------------------------------------------------- 特殊能力的配置
 ## 职业表 classes.json 每一档的 special 和 skills.json 里技能的 special: 读出来的值; special 写坏了每一处都报出来、换成能用的值;
-## 技能的消耗和职业的配置要对得上(学得了它的职业都得有特殊能力条, 消耗不能超过上限), 被动技能不能写
+## 技能的消耗和职业的配置要对得上(有特殊能力条的职业消耗不能超过上限; 没有特殊能力条的职业看不到、学不了要消耗它的技能, 不算错——天生具备的除外), 被动技能不能写
 func _test_special_config() -> void:
 	var gauge := JobDB.special("swordsman")
 	_check(JobDB.errors.is_empty() and gauge != null and gauge.name == "Battle Aura" and gauge.max == 100.0 and gauge.color == Color("7cf2d8")
@@ -17433,6 +17438,44 @@ func _test_special_config() -> void:
 	SkillDB._loaded = true
 	_check(_reports(SkillDB.errors, "'pays' 的 special") and not _reports(SkillDB.errors, "only_archers"),
 		"SKILL VALIDATION: a class skill is checked against the classes that can learn it - the swordsman's small gauge (cap 20) has nothing to do with a skill only archers learn  %s" % str(SkillDB.errors))
+	# 有的职业有特殊能力条、有的没有(女巫师没有): 没有的看不到、学不了要消耗它的技能, 不算错; 有条的照样查上限
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB._parse(data)
+	SkillDB._loaded = true
+	var no_bar := 0
+	for e in SkillDB.errors:
+		no_bar += 1 if e.contains("没有特殊能力条") else 0
+	_check(not SkillDB.skill("pays").open_to("sorceress") and SkillDB.skill("pays").open_to("swordsman") and SkillDB.skill("pays").open_to("archer") and SkillDB.skill("on_passive").open_to("sorceress")
+		and not _shown("sorceress", ["pays", true, "ranks", true, "cheers", true]) and _shown("sorceress", ["on_passive", true]) and no_bar == 0 and SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "技能 'ranks' 的 special(最多 130) 超过了职业"),
+		"SKILL VALIDATION: with the real class table - the sorceress has no gauge, everybody else does - the skills that cost special are not open to her (she neither sees nor learns them) and that is no error; the cap is still checked for those who have a gauge  %s" % str(SkillDB.errors))
+	# 消耗正好等于上限的(60 = 弓箭手那条的上限): 花得起, 不报
+	data["skills"].append({"id": "exact", "name": "Exact", "type": "attack", "icon": "res://icon.svg", "pos": [1, 1], "special": 60, "hits": [hit]})
+	SkillDB._reset()
+	SkillDB._parse(data)
+	SkillDB._loaded = true
+	_check(SkillDB.errors.size() == 2 and not _reports(SkillDB.errors, "'exact'") and SkillDB.skill("exact").open_to("archer") and not SkillDB.skill("exact").open_to("sorceress"),
+		"SKILL VALIDATION: a cost exactly equal to a gauge's cap (60 - the archer's) is affordable and not reported  %s" % str(SkillDB.errors))
+	# 天生具备的技能要消耗特殊能力、那一档职业却没有条: 进到那一档就学会了, 却永远放不出来——报出来(只报这一处)
+	var with_hexer: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	with_hexer["classes"].append({"id": "hexer", "name": "Hexer", "from": "sorceress", "level": 5})
+	with_hexer["classes"].append({"id": "hex_master", "name": "Hex Master", "from": "hexer", "level": 10})
+	JobDB._reset()
+	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序)
+	JobDB._parse(with_hexer)
+	data["skills"].append({"id": "hex_gift", "name": "Hex Gift", "type": "attack", "icon": "res://icon.svg", "pos": [2, 1], "class": "hexer", "granted": true, "special": 30, "hits": [hit]})
+	SkillDB._reset()
+	SkillDB._parse(data)
+	SkillDB._loaded = true
+	var stuck := 0
+	for e in SkillDB.errors:
+		stuck += 1 if e.contains("没有特殊能力条") else 0
+	_check(stuck == 1 and _reports(SkillDB.errors, "技能 'hex_gift' 天生具备、又要消耗特殊能力, 可职业 hexer 没有特殊能力条: 进到那一档就学会了, 却永远放不出来")
+		and _reports(SkillDB.errors, "可职业 hexer 没有特殊能力条: 进到那一档就学会了, 却永远放不出来") and not _reports(SkillDB.errors, "谁都看不到它、学不了")
+		and not SkillDB.skill("hex_gift").open_to("hexer") and _shown("hexer", ["hex_gift", false]) and _shown("hex_master", ["hex_gift", false])
+		and SkillDB.granted_skills("hexer") == ["hex_gift"] and SkillDB.granted_skills("hex_master").is_empty() and SkillDB.errors.size() == 3,
+		"SKILL VALIDATION: a granted skill that costs special on a class without a gauge is reported once, naming the class that grants it (not the class above it, which inherits the same lack) - it would be learnt for free on advancement and never go off; meanwhile neither class does even see it  %s" % str(SkillDB.errors))
 	# 先把职业表换回来, 再重读技能表(反过来读的话, 真正的技能表会对着"没有特殊能力的职业"报一遍)
 	JobDB._reset()
 	JobDB.ensure_loaded()
@@ -17716,7 +17759,7 @@ func _test_heat_config() -> void:
 	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye"]:
 		var one := JobDB.special(id)
 		plain = plain and one != null and one.bands.is_empty() and one.overheat == null
-	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright"]) and JobDB.def("steamwright").portrait != null,
+	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress"]) and JobDB.def("steamwright").portrait != null,
 		"HEAT CONFIG: the other classes' gauges have neither bands nor overheating - nothing changes for them; the steamwright is a third base class offered at character creation, with a portrait")
 	_check(SkillDB.skills_for("steamwright").size() == 25 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
 		and _shown("swordsman", ["steam_bolt", false, "steam_vent", false]) and _shown("archer", ["steam_bolt", false, "steam_vent", false]) and _shown("berserker", ["steam_vent", false])
@@ -18158,12 +18201,616 @@ func _test_heat_ui() -> void:
 	var third_card: TextureRect = title.class_portrait(2)
 	await _press("move_right")
 	await _press("move_right")
-	_check(title.create_step() == 2 and title.class_card_count() == 3 and title.class_name_at(2) == "Steamwright" and title.chosen_class() == 2
+	_check(title.create_step() == 2 and title.class_card_count() == 4 and title.class_name_at(2) == "Steamwright" and title.chosen_class() == 2
 		and title.class_desc_text() == I18n.t(JobDB.def("steamwright").desc) and third_card != null and third_card.texture != null,
 		"HEAT UI: the third class card is the Steamwright with its portrait; picking it shows its description (which spells out the temperature rules)")
 	I18n.set_locale("zh_CN")
 	await _step(2)
 	_check(title.class_name_at(2) == "蒸汽师" and title.class_desc_text() == I18n.t(JobDB.def("steamwright").desc) and title.chosen_class() == 2, "HEAT UI: ...and in Chinese")
+	I18n.set_locale("en")
+	await _step(2)
+	title.queue_free()
+	await get_tree().process_frame
+
+# ---------------------------------------------------------------- 魔法纹章(女巫师)
+## 生成主场景并进单房间的地牢, 新人物是女巫师(和选人界面定职业走的是同一个口子: Game.new_class)
+func _spawn_sorceress() -> Node2D:
+	Game.new_class = "sorceress"
+	return await _spawn_main()
+
+## 把职业表里 class_id 这一档的 sigils 换成传进来的那一块(别的档都去掉这一块; 传 null = 哪一档都不写), 重读一遍。
+## 测魔法纹章写坏了 / 没有了 / 换了数的时候的样子。用完要 JobDB._reset() 再 ensure_loaded()
+func _use_sigils(class_id: String, sigils: Variant) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	for c in data["classes"]:
+		c.erase("sigils")
+		if str(c["id"]) == class_id and sigils != null:
+			c["sigils"] = sigils
+	JobDB._reset()
+	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序): 解析中途的查询不会把真表读回来
+	JobDB._parse(data)
+
+## 身上的魔法纹章各是哪种属性(ItemDB.ELEMENTS 的下标), 按得的先后
+func _sigil_elements(player: Player) -> Array:
+	var out := []
+	for s in player.sigils():
+		out.append(int(s["element"]))
+	return out
+
+## 女巫师学了自己的五个占位技能和升龙斩, 技能栏依次是 火 / 冰 / 光 / 暗 / 强力法术 / 升龙斩, MP 回满、关掉自然回复(考 MP 扣了多少)。
+## 学技能会刷新能力(MP MAX 跟着变、回复量算回来), 所以都放在后面
+func _learn_witch(player: Player) -> void:
+	player.skills.add_sp(200)
+	var ids := ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "rising_slash"]
+	for id in ids:
+		player.skills.learn(id, player.level)
+	for i in ids.size():
+		player.skills.set_slot(i, ids[i])
+	player.mp = float(player.max_mp)
+	player.mp_regen = 0.0
+
+## 技能提示框里 label 那一行后面那个字的颜色(没有这一行返回全透明)
+func _tooltip_color(skills_ui: CanvasLayer, label: String) -> Color:
+	var kids: Array = skills_ui._tt_rows.get_children()
+	for i in range(0, kids.size() - 1, 2):
+		if kids[i].text == label:
+			return kids[i + 1].get_theme_color("font_color")
+	return Color(0.0, 0.0, 0.0, 0.0)
+
+## 职业表 classes.json 里一档职业的 sigils: 读出来的值、沿职业链继承、MP 消耗 / 上限 / 强力法术的三条小规则; 写坏了每一处都报出来、换成能用的;
+## 没写的职业照旧(没有魔法纹章); 女巫师和它的五个占位技能(只有它看得到; 技能树的第 6 行); 要消耗职业专属资源的技能只对有那种资源的职业开;
+## 技能表里的 burst 和读完之后的检查
+func _test_sigils_config() -> void:
+	JobDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	var rules := JobDB.sigils("sorceress")
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and rules != null and rules.time == 10.0 and rules.cost_per == 10.0 and rules.max == 4 and rules.burst_min == 2
+		and JobDB.def("sorceress").is_base() and JobDB.special("sorceress") == null and JobDB.def("sorceress").portrait != null and JobDB.def("sorceress").growth == {"int": 3.0, "mp": 4.0},
+		"SIGIL CONFIG: the sorceress's sigils load - each lives 10 s, each makes spells cost 10%% more MP, at most 4 at a time, the powerful spell takes 2; she is a fourth base class with no gauge of her own, with a portrait  [%s / %s]" % [str(JobDB.errors), str(SkillDB.errors)])
+	var plain := true
+	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright"]:
+		plain = plain and JobDB.sigils(id) == null
+	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress"]),
+		"SIGIL CONFIG: nobody else has sigils - the other three base classes and everything above them are as before")
+	_check(rules.mp_cost(8.0, 0) == 8 and rules.mp_cost(8.0, 1) == 9 and rules.mp_cost(8.0, 2) == 10 and rules.mp_cost(8.0, 3) == 10 and rules.mp_cost(8.0, 4) == 11,
+		"SIGIL RULES: each sigil adds 10% of the spell's own cost, rounded - 8 becomes 9 / 10 / 10 / 11 with one / two / three / four sigils")
+	_check(rules.room_for(0) and rules.room_for(3) and not rules.room_for(4) and not rules.can_burst(0) and not rules.can_burst(1) and rules.can_burst(2) and rules.can_burst(5),
+		"SIGIL RULES: room for a fourth sigil but not a fifth; the powerful spell will not go with fewer than two sigils, two or more will do")
+
+	# --- 她的五个占位技能: 四发带属性的飞行物(魔法伤害、跟施放速度)在技能树的第 6 行, 强力法术在最右边; 别的人物看不到, 别人的清单不变
+	var wanted := {"ember_bolt": "fire", "frost_bolt": "ice", "spark_bolt": "light", "shadow_bolt": "dark"}
+	var bolts := true
+	for id in wanted:
+		var def := SkillDB.skill(id)
+		bolts = bolts and def != null and def.owner_class == "sorceress" and def.magic and def.speed == SkillDef.SPEED_CAST and AttackDef.element_id(def.element) == str(wanted[id]) \
+			and not def.bursts_sigils and not def.costs_special() and def.pos.y == 5 and def.req_level == 1 and def.requires.is_empty()
+	var burst := SkillDB.skill("sigil_burst")
+	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.element == AttackDef.Element.NONE and not burst.costs_special() and int(burst.mp.at(1)) == 60
+		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 27
+		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", true, "aura_burst", false, "saint_edge", false])
+		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
+		and SkillDB.skills_for("swordsman").size() == 23 and SkillDB.skills_for("archer").size() == 23 and SkillDB.skills_for("steamwright").size() == 25,
+		"SIGIL CONFIG: the sorceress's five placeholder spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
+
+	# --- 要消耗职业专属资源的技能只对有那种资源的职业开: 女巫师没有特殊能力条, 看不到、学不了要消耗它的通用技能 Aura Burst; 别人也学不了强力法术
+	var aura := SkillDB.skill("aura_burst")
+	_check(aura.costs_special() and not aura.open_to("sorceress") and aura.open_to("swordsman") and aura.open_to("archer") and aura.open_to("steamwright")
+		and SkillDB.skill("rising_slash").open_to("sorceress") and not SkillDB.skill("basic_mastery").costs_special() and not SkillDB.skill("sigil_burst").open_to("swordsman") and SkillDB.skill("sigil_burst").open_to("sorceress"),
+		"SIGIL CONFIG: a skill that spends a class resource is open only to classes that have it - Aura Burst (50 Battle Aura) is not open to the gauge-less sorceress but to everyone with a gauge; the powerful spell is not open to anyone without sigils; a skill that spends nothing is open as before")
+	var witch_book := SkillBook.new()
+	witch_book.class_id = "sorceress"
+	witch_book.add_sp(200)
+	var sword_book := SkillBook.new()
+	sword_book.class_id = "swordsman"
+	sword_book.add_sp(200)
+	_check(witch_book.why_not_learn("aura_burst", 1) == "Needs a special gauge" and not witch_book.learn("aura_burst", 1) and not witch_book.learn_free("aura_burst", 1) and not witch_book.is_learned("aura_burst")
+		and witch_book.why_not_learn("ember_bolt", 1) == "" and witch_book.learn("ember_bolt", 1) and sword_book.why_not_learn("sigil_burst", 1) == "Requires Sorceress" and not sword_book.learn("sigil_burst", 1)
+		and sword_book.why_not_learn("aura_burst", 1) == "Requires Lv.15",
+		"SIGIL CONFIG: ...so such a skill cannot be learnt either way - the sorceress is told a special gauge is needed (not by SP, not by a skill book) while her own spells learn fine; a swordsman learns Aura Burst as before (only the usual level requirement stands - the gauge is not what stops him)  [%s / %s / %s]" % [witch_book.why_not_learn("aura_burst", 1), sword_book.why_not_learn("sigil_burst", 1), sword_book.why_not_learn("aura_burst", 1)])
+	_check(SkillDB.TREE_ROWS == 6 and SkillDB.tree_size() == Vector2i(5, 6) and SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 6)
+		and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5) and SkillDB.tree_size(SkillDB.skills_for("steamwright")) == Vector2i(5, 5),
+		"SIGIL CONFIG: the tree has a sixth row and only the sorceress's own five skills sit on it - her tree is 5 x 6, everyone else's stays 5 x 5")
+
+	# --- 沿职业链继承: 自己没写的沿用上一档的, 自己写了的用自己的; 只写 time 也行(不加价、不限数、强力法术要 1 枚)
+	_use_classes({"classes": [
+		{"id": "mage", "name": "Mage", "sigils": {"time": 4}},
+		{"id": "sage", "name": "Sage", "from": "mage", "level": 5},
+		{"id": "saint", "name": "Saint", "from": "sage", "level": 10, "sigils": {"time": 9, "cost_per": 5}},
+		{"id": "knight", "name": "Knight"},
+	]})
+	var lone := JobDB.sigils("mage")
+	_check(JobDB.errors.is_empty() and lone != null and lone.time == 4.0 and lone.cost_per == 0.0 and lone.max == 0 and lone.burst_min == 1 and lone.room_for(99) and lone.mp_cost(8.0, 3) == 8
+		and JobDB.sigils("sage") == lone and JobDB.sigils("saint") != lone and JobDB.sigils("saint").time == 9.0 and JobDB.sigils("saint").cost_per == 5.0 and JobDB.sigils("knight") == null,
+		"SIGIL CONFIG: a time alone is enough - no surcharge, no cap, the powerful spell needs one sigil; sigils are handed down a class line unless a class brings its own; a class apart has none  [%s]" % str(JobDB.errors))
+
+	# --- 写坏了: 不是一个对象 / time 写坏了的整块不要; 别的值写坏了换成能用的
+	_use_sigils("sorceress", 5)
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 sigils 不是一个对象 {time, cost_per, max, burst_min}: '5'") and JobDB.sigils("sorceress") == null,
+		"SIGIL VALIDATION: a sigils block that is not an object is reported and counts as no sigils  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"time": 0, "extra": 1})
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 sigils.time 要是一个 > 0 的数(一枚魔法纹章存在几秒): '0'") and _reports(JobDB.errors, "的 sigils 里有不认识的字段 'extra'")
+		and JobDB.sigils("sorceress") == null, "SIGIL VALIDATION: a time of zero and an unknown key next to it are each reported; without a time there are no sigils  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"cost_per": 10, "max": 3, "burst_min": 2})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 sigils.time 要是一个 > 0 的数(一枚魔法纹章存在几秒)") and JobDB.sigils("sorceress") == null,
+		"SIGIL VALIDATION: a block without a time is reported - how long a sigil lives is the one thing it cannot do without  [%s]" % str(JobDB.errors))
+	for bad_time in [true, -3, "8", INF]:
+		_use_sigils("sorceress", {"time": bad_time})
+		_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 sigils.time 要是一个 > 0 的数(一枚魔法纹章存在几秒)") and JobDB.sigils("sorceress") == null,
+			"SIGIL VALIDATION: a time that is %s is reported - and the block is dropped  [%s]" % [str(bad_time), str(JobDB.errors)])
+	_use_sigils("sorceress", {"time": 8, "cost_per": -5, "max": 0, "burst_min": 0})
+	var kept := JobDB.sigils("sorceress")
+	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "的 sigils.cost_per 要是一个 >= 0 的数(每枚魔法纹章让技能的 MP 消耗多百分之几): '-5'")
+		and _reports(JobDB.errors, "的 sigils.max 要是一个 >= 1 的整数(同时最多攒几枚魔法纹章; 不写 = 不限): '0'") and _reports(JobDB.errors, "的 sigils.burst_min 要是一个 >= 1 的整数(强力法术至少攒了几枚才放得出; 不写 1): '0'")
+		and kept != null and kept.time == 8.0 and kept.cost_per == 0.0 and kept.max == 0 and kept.burst_min == 1 and kept.room_for(99),
+		"SIGIL VALIDATION: a negative surcharge, a cap of zero and a minimum of zero each fall back to what an omitted value means - no surcharge, no cap, one sigil - and the good time is kept  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"time": 8, "max": "four", "burst_min": 1.5, "cost_per": true})
+	kept = JobDB.sigils("sorceress")
+	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "的 sigils.max 要是一个 >= 1 的整数(同时最多攒几枚魔法纹章; 不写 = 不限): 'four'")
+		and _reports(JobDB.errors, "的 sigils.burst_min 要是一个 >= 1 的整数(强力法术至少攒了几枚才放得出; 不写 1): '1.5'") and _reports(JobDB.errors, "的 sigils.cost_per 要是一个 >= 0 的数(每枚魔法纹章让技能的 MP 消耗多百分之几): 'true'")
+		and kept != null and kept.max == 0 and kept.burst_min == 1 and kept.cost_per == 0.0, "SIGIL VALIDATION: text, a fraction and true are none of them the numbers those three want  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"time": 8, "max": 2, "burst_min": 3})
+	kept = JobDB.sigils("sorceress")
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 sigils.burst_min(3) 比 max(2) 还大: 强力法术永远攒不够, 先按 max 算")
+		and kept != null and kept.burst_min == 2 and kept.max == 2 and kept.can_burst(2), "SIGIL VALIDATION: a minimum above the cap could never be met - reported, and brought down to the cap  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"time": 8, "max": 2, "burst_min": 2, "cost_per": 0})
+	kept = JobDB.sigils("sorceress")
+	_check(JobDB.errors.is_empty() and kept != null and kept.cost_per == 0.0 and kept.max == 2 and kept.burst_min == 2 and kept.mp_cost(8.0, 4) == 8 and not kept.room_for(2) and kept.can_burst(2),
+		"SIGIL VALIDATION: a minimum equal to the cap is fine, and so is a surcharge written as zero - four sigils and an 8 MP spell still costs 8  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"time": 8, "burst_min": 30})
+	kept = JobDB.sigils("sorceress")
+	_check(JobDB.errors.is_empty() and kept != null and kept.burst_min == 30 and not kept.can_burst(29) and kept.can_burst(30), "SIGIL VALIDATION: without a cap any minimum is fine - thirty sigils before the spell goes off  [%s]" % str(JobDB.errors))
+	_use_sigils("sorceress", {"time": 2.5, "cost_per": 12.5, "max": 7, "burst_min": 5})
+	kept = JobDB.sigils("sorceress")
+	_check(JobDB.errors.is_empty() and kept != null and kept.time == 2.5 and kept.cost_per == 12.5 and kept.max == 7 and kept.burst_min == 5 and kept.mp_cost(8.0, 4) == 12 and not kept.room_for(7),
+		"SIGIL VALIDATION: a well-formed block loads with all four numbers - four sigils at 12.5%% make an 8 MP spell cost 12 (rounded), a seventh is refused  [%s]" % str(JobDB.errors))
+
+	# --- 技能表里的 burst: 不是 true / false 的报出来、当没写; 写在被动技能上不用、不报(同别的主动技能字段); 通用的强力法术只有有魔法纹章的职业学得了(不算错)
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
+	data["skills"] = [
+		{"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "burst": true, "hits": [hit]},
+		{"id": "yes_burst", "name": "Yes Burst", "type": "buff", "icon": "res://icon.svg", "pos": [1, 0], "burst": "yes", "heal": 10},
+		{"id": "on_passive", "name": "On Passive", "type": "passive", "icon": "res://icon.svg", "pos": [2, 0], "burst": true, "stats": {"atk": 1}},
+		{"id": "root", "name": "Root", "type": "attack", "icon": "res://icon.svg", "pos": [3, 0], "hits": [hit]},
+		{"id": "later", "name": "Later", "type": "attack", "icon": "res://icon.svg", "pos": [4, 0], "max_rank": 3, "special": [0, 10], "hits": [hit]},
+	]
+	_use_skills(data)
+	var plain_book := SkillBook.new()
+	plain_book.class_id = "swordsman"
+	plain_book.add_sp(200)
+	var sigil_book := SkillBook.new()
+	sigil_book.class_id = "sorceress"
+	sigil_book.add_sp(200)
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "技能 'yes_burst' 的 burst 只能是 true / false: 'yes'") and not _reports(SkillDB.errors, "'on_passive'")
+		and SkillDB.skill("later").costs_special() and not SkillDB.skill("later").open_to("sorceress") and SkillDB.skill("later").open_to("archer") and SkillDB.skill("later").special.at(3) == 20.0
+		and SkillDB.skill("finale").bursts_sigils and not SkillDB.skill("yes_burst").bursts_sigils and not SkillDB.skill("on_passive").bursts_sigils and not SkillDB.skill("on_passive").costs_special()
+		and SkillDB.skill("finale").open_to("sorceress") and not SkillDB.skill("finale").open_to("swordsman")
+		and plain_book.why_not_learn("finale", 1) == "Needs sigils" and not plain_book.learn("finale", 1) and not plain_book.learn_free("finale", 1) and not plain_book.is_learned("finale")
+		and plain_book.why_not_learn("root", 1) == "" and plain_book.learn("root", 1) and sigil_book.why_not_learn("finale", 1) == "" and sigil_book.learn("finale", 1),
+		"SIGIL VALIDATION: burst on a buff that is not true / false is reported and counts as no; on a passive it is ignored like every other active-only field (a passive is never cast) and nothing is reported; a common powerful spell is open to the sorceress alone and that is no error, and so is a spell that costs no special at rank 1 but does later (Later: not open to the sorceress, open to the archer) - so the swordsman is told sigils are needed (neither SP nor a skill book gets it) while she learns it and he learns the plain spell next to it  [%s / %s / %s]" % [str(SkillDB.errors), plain_book.why_not_learn("finale", 1), sigil_book.why_not_learn("finale", 1)])
+	# 第 6 行是底: 第 7 行报出来
+	data["skills"].append({"id": "too_low", "name": "Too Low", "type": "attack", "icon": "res://icon.svg", "pos": [0, 6], "hits": [hit]})
+	_use_skills(data)
+	_check(SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "技能 'too_low' 的 pos (0, 6) 超出了技能树窗口(5 列 x 6 行)"), "SIGIL VALIDATION: the sixth row is as far as the tree goes - a seventh is reported  [%s]" % str(SkillDB.errors))
+	# 天生具备的强力法术挂在一个没有魔法纹章的职业上: 进到那一档就学会了, 却永远放不出来
+	data["skills"] = [
+		{"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "burst": true, "hits": [hit]},
+		{"id": "hex_gift", "name": "Hex Gift", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "class": "knight", "granted": true, "burst": true, "hits": [hit]},
+		{"id": "root", "name": "Root", "type": "attack", "icon": "res://icon.svg", "pos": [3, 0], "hits": [hit]},
+	]
+	_use_classes({"classes": [{"id": "mage", "name": "Mage", "sigils": {"time": 5}}, {"id": "knight", "name": "Knight"}]})
+	_use_skills(data)
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "技能 'hex_gift' 天生具备、又是强力法术(要消耗魔法纹章), 可职业 knight 没有魔法纹章: 进到那一档就学会了, 却永远放不出来")
+		and not SkillDB.skill("hex_gift").open_to("knight") and SkillDB.skill("finale").open_to("mage"), "SIGIL VALIDATION: a granted powerful spell on a class without sigils is reported - it would be learnt for free and never go off; meanwhile that class does not even see it  [%s]" % str(SkillDB.errors))
+	# 谁都学不了的强力法术: 学得了它的职业全都没有魔法纹章
+	data["skills"] = [
+		{"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "burst": true, "hits": [hit]},
+		{"id": "root", "name": "Root", "type": "attack", "icon": "res://icon.svg", "pos": [3, 0], "hits": [hit]},
+	]
+	_use_classes({"classes": [{"id": "knight", "name": "Knight"}]})
+	_use_skills(data)
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "技能 'finale' 是强力法术(burst: 要消耗魔法纹章), 可学得了它的职业 knight 都没有魔法纹章(职业表里那一档和它上面都没写 sigils): 谁也看不到它、学不了")
+		and not SkillDB.skill("finale").open_to("knight"), "SIGIL VALIDATION: a powerful spell that nobody can learn is reported - every class that owns it lacks sigils  [%s]" % str(SkillDB.errors))
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+## 得纹章(放带属性的技能)、纹章各走各的钟、攒满了不要、蓝耗加价(四舍五入、这一下自己得的不算)、强力法术(不够放不出、放成了全拿走 / 不加价 / 报出组合)、
+## MP 不够按加过价的算、死了 / 重生 / 读档 / 换职业 / 转职、别的职业(没有魔法纹章的 / 又有条又有纹章的 / 指令放的回蓝 / 带属性的强力法术)
+func _test_sigils_rules() -> void:
+	var main := await _spawn_sorceress()
+	var player := _player(main)
+	_learn_witch(player)
+	var ember := SkillDB.skill("ember_bolt")
+	var blast := SkillDB.skill("sigil_burst")
+	var bursts: Array = []
+	var fails: Array = []
+	player.sigils_burst.connect(func(def: SkillDef, mix: Dictionary) -> void: bursts.append([def.id, mix.duplicate(true)]))
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	var idle := func() -> bool: return player.state != Entity.State.ATTACK
+	_check(Game.new_class == "" and player.class_id == "sorceress" and player.sigil_rules() != null and player.sigil_count() == 0 and player.sigils().is_empty() and not player.has_special()
+		and player.mp_cost(ember) == 8 and player.mp_cost(blast) == 60 and player.burst_need() == 2 and not player.burst_ready() and player.mp == float(player.max_mp),
+		"SIGILS: a character created as a sorceress starts without sigils - spells cost what the table says and the powerful spell is not ready  [max MP %d]" % player.max_mp)
+
+	# --- MP 消耗按人物自己的技能等级算完再加价: 升龙斩学到 2 级要 9, 一枚纹章 10
+	player.skills.learn("rising_slash", player.level)
+	var rising := SkillDB.skill("rising_slash")
+	player.gain_sigil(0)
+	var rank_cost := player.mp_cost(rising)
+	player._sigils.clear()
+	player.mp = float(player.max_mp)
+	player.mp_regen = 0.0
+	_check(player.skills.rank("rising_slash") == 2 and player.mp_cost(rising) == 9 and rank_cost == 10,
+		"SIGILS: the surcharge is laid on what the spell costs at the player's own rank - Rising Slash at rank 2 costs 9, 10 with one sigil  [%d / %d]" % [player.mp_cost(rising), rank_cost])
+
+	# --- 放一个带属性的技能得一枚对应属性的纹章; 这一下自己得的不算在它的消耗里
+	var mp0 := player.mp
+	var cast := player.try_cast(0)
+	_check(cast and _sigil_elements(player) == [0] and player.mp == mp0 - 8.0 and bursts.is_empty(),
+		"SIGILS: casting the fire spell leaves a Fire sigil - the cast itself cost the plain 8 (its own sigil comes after the cost is paid)  [%s / %d]" % [str(_sigil_elements(player)), int(player.mp - mp0)])
+	await _until(idle, 40)
+
+	# --- 强力法术: 一枚不够
+	mp0 = player.mp
+	var refused := player.try_cast(4)
+	_check(not refused and fails == [["sigil_burst", "Needs 2 sigils"]] and _sigil_elements(player) == [0] and player.mp == mp0 and player.skills.cooldown_left("sigil_burst") == 0.0
+		and player.state != Entity.State.ATTACK and bursts.is_empty() and not player._is_ready(blast),
+		"SIGIL BURST: with one sigil the powerful spell refuses - Needs 2 sigils, nothing is spent, the sigil stays, and a forced cancel would not even buffer it  [%s]" % str(fails))
+
+	# --- 身上有一枚了: 下一个法术贵 10%(8 -> 9), 放完多一枚冰的
+	mp0 = player.mp
+	cast = player.try_cast(1)
+	_check(cast and _sigil_elements(player) == [0, 1] and player.mp == mp0 - 9.0,
+		"SIGILS: with one sigil held the next spell costs 10%% more (8 -> 9) and leaves an Ice sigil after it - two now, in the order gained  [%s / %d]" % [str(_sigil_elements(player)), int(mp0 - player.mp)])
+	await _until(idle, 40)
+	# --- 无属性的技能一样加价(2 级的升龙斩 9 -> 11), 但不得纹章; 普攻不加价也不得
+	mp0 = player.mp
+	cast = player.try_cast(5)
+	_check(cast and _sigil_elements(player) == [0, 1] and player.mp == mp0 - 11.0,
+		"SIGILS: a spell without an element pays the surcharge too (Rising Slash at rank 2: 9 -> 11 with two sigils) but leaves no sigil  [%d]" % int(mp0 - player.mp))
+	await _until(idle, 60)
+	mp0 = player.mp
+	player._basic_attack()
+	await _until(idle, 60)
+	_check(_sigil_elements(player) == [0, 1] and player.mp == mp0, "SIGILS: a basic attack neither costs MP nor leaves a sigil")
+
+	# --- 加价四舍五入: 三枚 8 -> 10, 四枚 8 -> 11; 攒满了(上限 4)第五枚不要; 强力法术照旧 60
+	player.gain_sigil(2)
+	var at_three := player.mp_cost(ember)
+	var blast_at_three := player.mp_cost(blast)
+	player.gain_sigil(3)
+	var at_four := player.mp_cost(ember)
+	player.gain_sigil(1)
+	_check(at_three == 10 and at_four == 11 and blast_at_three == 60 and _sigil_elements(player) == [0, 1, 2, 3],
+		"SIGILS: three sigils make 8 into 10 and four into 11 (rounded); the powerful spell stays at its plain 60 however many are held; a fifth sigil is refused - the cap is 4  [%d / %d]" % [at_three, at_four])
+
+	# --- 强力法术放成了: 纹章全拿走(有两枚就够, 四枚也全拿), MP 照技能表(不加价), 进冷却, 报出组合
+	player.mp = float(player.max_mp)
+	mp0 = player.mp
+	var went := player.try_cast(4)
+	_check(went and _sigil_elements(player) == [] and player.mp == mp0 - 60.0 and player.skills.cooldown_left("sigil_burst") > 7.0
+		and bursts == [["sigil_burst", {"fire": 1, "ice": 1, "light": 1, "dark": 1}]],
+		"SIGIL BURST: with four sigils the powerful spell goes off - it takes all four (two would have done), costs its plain 60 with no surcharge, starts its cooldown and reports the mix  [%s / %s]" % [str(bursts), str(fails)])
+	await _until(idle, 60)
+	player.mp = float(player.max_mp)
+	player.skills.reset_cooldowns()
+	player.gain_sigil(0)
+	player.gain_sigil(0)
+	mp0 = player.mp
+	var twice := player.try_cast(4)
+	await _until(idle, 60)
+	_check(twice and _sigil_elements(player) == [] and bursts.size() == 2 and bursts[1] == ["sigil_burst", {"fire": 2}] and player.mp == mp0 - 60.0,
+		"SIGIL BURST: exactly two sigils are enough - two Fire sigils go off as one mix of Fire x2; the spell has no element of its own, so it leaves no sigil behind  [%s]" % str(bursts))
+
+	# --- 每枚各走各的钟: 先得的先没
+	player.gain_sigil(0)
+	await _step(30)
+	player.gain_sigil(1)
+	await _step(562)   # 第一枚走了 592 帧(9.87 秒), 第二枚 562 帧(9.37 秒)
+	var clock: Array = player.sigils()
+	_check(_sigil_elements(player) == [0, 1] and absf(float(clock[0]["left"]) - (10.0 - 592.0 / 60.0)) < 0.05 and absf(float(clock[1]["left"]) - (10.0 - 562.0 / 60.0)) < 0.05,
+		"SIGILS: each sigil keeps its own clock - 9.9 s on, the first has about 0.13 s left and the second 0.63 s  [%.2f / %.2f]" % [float(clock[0]["left"]), float(clock[1]["left"])])
+	await _step(20)
+	_check(_sigil_elements(player) == [1], "SIGILS: the first sigil laps after 10 s; the one gained half a second later stays")
+	await _step(24)
+	_check(player.sigil_count() == 0 and player.sigils().is_empty(), "SIGILS: ...and the second laps half a second after the first")
+
+	# --- MP 不够(按加过价的消耗算): 什么都不扣、不得纹章、不进冷却; 纹章没了同样的 MP 就够
+	player.gain_sigil(2)
+	player.mp = 8.0
+	var short := player.try_cast(0)
+	_check(not short and fails.size() == 2 and fails[1] == ["ember_bolt", "Not enough MP"] and _sigil_elements(player) == [2] and player.mp == 8.0
+		and player.skills.cooldown_left("ember_bolt") == 0.0 and player.mp_cost(ember) == 9 and not player._is_ready(ember),
+		"SIGILS: MP is checked against the raised cost - 8 MP do not pay for a 9 MP spell: skill_failed says Not enough MP, nothing is spent, no sigil, no cooldown  [%s]" % str(fails))
+	player._sigils.clear()
+	_check(player.mp == 8.0 and player._is_ready(ember) and player.mp_cost(ember) == 8, "SIGILS: without sigils the same 8 MP do pay for it")
+
+	# --- 死了的时候时间不走; 复活了纹章也没了
+	player.gain_sigil(0)
+	player.gain_sigil(3)
+	var left0: float = player.sigils()[0]["left"]
+	player.die()
+	await _step(30)
+	var held := _sigil_elements(player) == [0, 3] and absf(float(player.sigils()[0]["left"]) - left0) < 0.001
+	player.reset(player.global_position)
+	_check(held and not player.is_dead() and player.sigil_count() == 0 and player.sigils().is_empty(), "SIGILS: while dead the sigils' clocks stand still, and the respawn clears them")
+	await _step(105)   # 等 Game 的复活计时器到点, 免得它等一会儿来碰已经站起来的人物
+
+	# --- 读档 / 重生 / 换职业: 纹章一并清掉; 没有魔法纹章的职业什么也不得、蓝耗照旧
+	player.gain_sigil(0)
+	player.apply_save(player.to_save())
+	var after_load := player.sigil_count() == 0
+	player.gain_sigil(1)
+	player.reset(player.global_position)
+	var after_reset := player.sigil_count() == 0
+	player.gain_sigil(2)
+	player.gain_sigil(3)
+	var switched := player.set_base_class("swordsman")
+	var flame := SkillDB.skill("flame_slash")
+	player.gain_sigil(0)
+	player.skills.add_sp(50)
+	var learned_flame := player.skills.learn("flame_slash", player.level)
+	player.skills.set_slot(0, "flame_slash")
+	player.mp_regen = 0.0   # 学技能刷新了能力, 回复量算回来了: 再关掉
+	player.mp = float(player.max_mp)
+	mp0 = player.mp
+	var plain_cast := player.try_cast(0)
+	_check(after_load and after_reset and switched and learned_flame and plain_cast and player.sigil_count() == 0 and player.sigil_rules() == null
+		and player.mp == mp0 - float(int(flame.mp.at(1))) and player.mp_cost(flame) == int(flame.mp.at(1)) and player.burst_need() == 1 and not player.burst_ready(),
+		"SIGILS: loading a save, respawning and choosing another class all clear the sigils; a swordsman casting the common Fire Slash gets no sigil and pays the table's MP - only classes with sigils gain them, and such a class can never have the powerful spell ready  [%d / %d]" % [int(mp0 - player.mp), int(flame.mp.at(1))])
+	await _drop(main)
+
+	# --- 指令放的回蓝按实际扣的算: 每枚加 25%, 一枚的时候 8 -> 10, 回 20% 是 2(照 8 算是 1)
+	_use_sigils("sorceress", {"time": 10, "cost_per": 25})
+	_check(JobDB.errors.is_empty(), "SIGILS: setup - sigils that make each spell 25%% dearer  [%s]" % str(JobDB.errors))
+	main = await _spawn_sorceress()
+	player = _player(main)
+	player.skills.learn("ember_bolt", player.level)
+	player.gain_sigil(0)
+	var refunded: Array = []
+	player.mp_refunded.connect(func(amount: int) -> void: refunded.append(amount))
+	mp0 = player.mp
+	var by_command := player._cast_skill(SkillDB.skill("ember_bolt"), false, true)
+	_check(by_command and player.mp == mp0 - 10.0 + 2.0 and refunded == [2],
+		"SIGILS: a spell cast by its command gives back a fifth of what it really cost - 10 with one sigil, so 2 back (the plain 8 would give 1)  [%d / %s]" % [int(mp0 - player.mp), str(refunded)])
+	await _drop(main)
+
+	# --- 又有特殊能力条、又有魔法纹章的职业: 两样各管各的
+	_use_sigils("swordsman", {"time": 10, "cost_per": 10, "burst_min": 1})
+	_check(JobDB.errors.is_empty(), "SIGILS: setup - a swordsman with sigils as well as his gauge  [%s]" % str(JobDB.errors))
+	main = await _spawn_main()
+	player = _player(main)
+	player.skills.add_sp(50)
+	player.skills.learn("flame_slash", player.level)
+	player.skills.set_slot(0, "flame_slash")
+	var both := player.try_cast(0)
+	_check(both and _sigil_elements(player) == [0] and is_equal_approx(player.special, 6.0) and player.has_special() and player.sigil_rules() != null and player.burst_ready(),
+		"SIGILS: a class can have a gauge and sigils at once - the common Fire Slash cast by a swordsman with sigils leaves a Fire sigil and still raises Battle Aura by the usual 6  [%s / %s]" % [str(_sigil_elements(player)), str(player.special)])
+	await _drop(main)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+
+	# --- 带属性的强力法术: 先查纹章够不够、再查 MP; 放成了先把纹章全拿走, 再得它自己那一枚
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	data["skills"].append({"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [1, 4], "class": "sorceress", "magic": true, "element": "ice", "burst": true, "mp": 70,
+		"hits": [{"from": 0.1, "to": 0.2, "box": [6, 0, 110, 110], "damage": 200}]})
+	_use_skills(data)
+	_check(SkillDB.errors.is_empty(), "SIGILS: setup - an elemental powerful spell costing 70 MP  [%s]" % str(SkillDB.errors))
+	main = await _spawn_sorceress()
+	player = _player(main)
+	player.skills.add_sp(50)
+	player.skills.learn("finale", player.level)
+	player.skills.set_slot(0, "finale")
+	player.mp_regen = 0.0
+	fails = []
+	var more: Array = []
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	player.sigils_burst.connect(func(def: SkillDef, mix: Dictionary) -> void: more.append([def.id, mix]))
+	player.gain_sigil(0)
+	player.mp = 10.0
+	var lacking := player.try_cast(0)
+	player.gain_sigil(1)
+	var no_mp := player.try_cast(0)
+	player.mp = 80.0
+	var went_off := player.try_cast(0)
+	_check(not lacking and not no_mp and went_off and fails == [["finale", "Needs 2 sigils"], ["finale", "Not enough MP"]] and _sigil_elements(player) == [1] and player.mp == 10.0
+		and more == [["finale", {"fire": 1, "ice": 1}]],
+		"SIGIL BURST: sigils are checked before MP (one sigil and no MP: Needs 2 sigils); an elemental powerful spell takes the mix first and then leaves its own sigil - one Ice after a Fire + Ice burst, 70 MP paid  [%s / %s]" % [str(fails), str(more)])
+	await _drop(main)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# --- 转职也清掉; 下一档没写 sigils 的沿用上一档的
+	_use_classes({"classes": [{"id": "mage", "name": "Mage", "sigils": {"time": 10}}, {"id": "sage", "name": "Sage", "from": "mage", "level": 1}]})
+	Game.new_class = "mage"
+	main = await _spawn_main()
+	player = _player(main)
+	_check(player.class_id == "mage" and player.sigil_rules() != null, "SIGILS: setup - a character created as the fixture class that has sigils, with an advancement above it  [%s]" % str(JobDB.errors))
+	player.gain_sigil(0)
+	var why := player.advance_to("sage")
+	_check(why == "" and player.class_id == "sage" and player.sigil_count() == 0 and player.sigil_rules() != null and player.sigil_rules().time == 10.0,
+		"SIGILS: advancing into the next class clears the sigils; the new class keeps the same sigil rules, handed down  [%s]" % why)
+	await _drop(main)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+## 女巫师没有第三条状态条; 物品栏上方那一排里的纹章图标; 技能栏的格子按加过价的 MP 消耗 / 纹章够不够变暗; 提示框里的 MP / 纹章那几行;
+## 头顶的飘字(强力法术报组合、放不出报原因); 技能窗口里女巫师自己的技能在第 6 行、看不到 Aura Burst; 换语言; 选人界面上的第四张职业卡片
+func _test_sigils_ui() -> void:
+	var main := await _spawn_sorceress()
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _step(2)
+	_check(hud.special_bar() == null and hud._vitals_box.get_child_count() == 2, "SIGIL UI: the sorceress has no third bar - the bottom panel holds HP and MP only")
+	_learn_witch(player)
+	await _mouse_move(Vector2(-200.0, -200.0))   # 鼠标别停在技能栏上
+	var strip = skills_ui._buff_strip
+
+	# --- 纹章的图标: 按得的先后, 属性的颜色和名字、还剩几秒
+	player.gain_sigil(0)
+	player.gain_sigil(1)
+	await _step(2)
+	var icons: Array = strip.sigils
+	_check(icons.size() == 2 and icons[0]["name"] == "Fire" and icons[0]["color"] == ItemDB.ELEMENT_COLORS[0] and icons[0]["left"] > 9.8 and icons[0]["left"] <= 10.0 and icons[0]["total"] == 10.0
+		and icons[1]["name"] == "Ice" and icons[1]["color"] == ItemDB.ELEMENT_COLORS[1] and not icons[0]["control"] and strip.statuses.is_empty() and strip.buffs.is_empty(),
+		"SIGIL UI: the strip above the item bar lists the sigils in the order gained - Fire then Ice, each in its element's colour with about 10 s left  [%s]" % str(icons))
+	await _step(120)
+	_check(strip.sigils.size() == 2 and float(strip.sigils[0]["left"]) < 8.0, "SIGIL UI: the icons' seconds count down  [%.2f]" % float(strip.sigils[0]["left"]))
+
+	# --- 技能栏: 按加过价的消耗变暗(一枚纹章: 火弹要 9, MP 9 亮 / 8 暗); 强力法术纹章不够的时候暗
+	player._sigils.clear()
+	player.gain_sigil(0)
+	player.mp = 9.0
+	await _step(2)
+	_check(not skills_ui.bar_slot(0).dimmed and skills_ui.bar_slot(4).dimmed,
+		"SIGIL UI: with one sigil the fire bolt costs 9 - 9 MP keep its slot lit; the powerful spell's slot is dim (it takes two)")
+	# MP 是满的也暗: 这一下暗只是因为纹章不够
+	player.mp = float(player.max_mp)
+	await _step(2)
+	_check(skills_ui.bar_slot(4).dimmed and not skills_ui.bar_slot(0).dimmed,
+		"SIGIL UI: with full MP and one sigil the powerful spell's slot is still dim - it takes two")
+	player.mp = 8.0
+	await _step(2)
+	_check(skills_ui.bar_slot(0).dimmed, "SIGIL UI: 8 MP - enough by the table, not enough with the surcharge - and the slot dims")
+	player._sigils.clear()
+	await _step(2)
+	_check(not skills_ui.bar_slot(0).dimmed, "SIGIL UI: with no sigil the same 8 MP light it again")
+	player.gain_sigil(0)
+	player.gain_sigil(1)
+	player.mp = float(player.max_mp)
+	await _step(2)
+	_check(not skills_ui.bar_slot(4).dimmed, "SIGIL UI: two sigils and full MP - the powerful spell's slot lights up")
+
+	# --- 提示框: MP 那一行写着现在的消耗和加价(红字); 带属性的技能多一行纹章(属性的颜色)
+	player._sigils.clear()
+	player.gain_sigil(0)
+	await _step(2)
+	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
+	await _step(2)
+	var rows := _tooltip_rows(skills_ui)
+	_check(rows.get("MP", "") == "9  (+1)" and _tooltip_color(skills_ui, "MP") == UiKit.BAD and rows.get("Sigil", "") == "Fire" and _tooltip_color(skills_ui, "Sigil") == ItemDB.ELEMENT_COLORS[0]
+		and rows.get("Element", "") == "Fire" and not rows.has("Sigils"),
+		"SIGIL UI: the fire bolt's tooltip with one sigil - MP  9 (+1) in red, a Sigil row naming Fire in the fire colour, and no row for the powerful spell  [%s / %s]" % [str(rows), str(_tooltip_color(skills_ui, "MP"))])
+	# --- 冰霜弹: 纹章那一行是冰的名字、冰的颜色
+	await _mouse_move(skills_ui.bar_slot(1).get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Sigil", "") == "Ice" and _tooltip_color(skills_ui, "Sigil") == ItemDB.ELEMENT_COLORS[1] and rows.get("Element", "") == "Ice",
+		"SIGIL UI: the frost bolt's Sigil row names Ice in the ice colour  [%s]" % str(rows))
+	# --- 强力法术: 不够的时候红字, 够了绿字; 它的 MP 不加价、没有纹章那一行
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+	await _mouse_move(skills_ui.bar_slot(4).get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Sigils", "") == "Needs 2 sigils  ·  1 held" and _tooltip_color(skills_ui, "Sigils") == UiKit.BAD and rows.get("MP", "") == "60" and _tooltip_color(skills_ui, "MP") == UiKit.TEXT and not rows.has("Sigil"),
+		"SIGIL UI: the powerful spell's tooltip with one sigil - Needs 2 sigils  ·  1 held in red, MP at its plain 60 in the usual colour, no Sigil row (it has no element)  [%s / %s]" % [str(rows), str(_tooltip_color(skills_ui, "Sigils"))])
+	player.gain_sigil(3)
+	await _step(2)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+	await _mouse_move(skills_ui.bar_slot(4).get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Sigils", "") == "All sigils  ·  2 held" and _tooltip_color(skills_ui, "Sigils") == UiKit.GOOD, "SIGIL UI: ...with two - All sigils  ·  2 held in green  [%s]" % str(rows))
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+
+	# --- 强力法术放出来: 头顶报组合, 那一排清空
+	var went := player.try_cast(4)
+	await _step(2)
+	var burst_text: FloatingText = _floating_node(main, "Sigil burst  ·  Fire  ·  Dark")
+	_check(went and burst_text != null and burst_text.color == UiKit.KEY and burst_text.font_size == 18 and strip.sigils.is_empty(),
+		"SIGIL UI: the powerful spell floats the mix it spent - Sigil burst  ·  Fire  ·  Dark in gold - and the strip is empty again  [%s / %d]" % [str(went), int(player.mp)])
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
+	# --- 纹章不够按了: 红字
+	player.skills.reset_cooldowns()
+	await _press("skill_5")
+	await _step(2)
+	var refused_text: FloatingText = _floating_node(main, "Needs 2 sigils")
+	_check(refused_text != null and refused_text.color == UiKit.BAD and not player.is_queued_for_deletion(), "SIGIL UI: pressing the powerful spell's key with no sigil floats the reason in red")
+
+	# --- 技能窗口: 她自己的五个在第 6 行(304 x 368), 看不到 Aura Burst; 第 6 行要滚才看得到
+	await _mouse_move(Vector2(1000.0, 150.0))
+	await _press("toggle_skills")
+	await _step(2)
+	_check(skills_ui.tree_ids().has("sigil_burst") and skills_ui.tree_ids().has("spark_bolt") and skills_ui.tree_slot("aura_burst") == null and skills_ui.tree_slot("ember_bolt") != null
+		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 368.0), "SIGIL UI: her skill tree holds the five placeholder spells on a sixth row (304 x 368) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
+	skills_ui.reveal("sigil_burst")
+	await _step(2)
+	_check(skills_ui._tree_scroll.scroll_vertical > 0, "SIGIL UI: the sixth row is below the window's viewport - revealing the powerful spell scrolls down to it")
+	await _mouse_move(skills_ui.tree_slot("ember_bolt").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Sigil", "") == "Fire" and rows.get("MP", "") == "8", "SIGIL UI: the tooltip in the tree tells the same - the fire bolt leaves a Fire sigil and costs its plain 8 with none held  [%s]" % str(rows))
+
+	# --- 中文: 提示框 / 飘字 / 职业名跟着换
+	I18n.set_locale("zh_CN")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("ember_bolt").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	var zh_tip: bool = rows.get("纹章", "") == "火" and rows.get("属性", "") == "火" and rows.get("MP", "") == "8" and not rows.has("Sigil")
+	player.skills.reset_cooldowns()
+	player.mp = float(player.max_mp)
+	player.gain_sigil(0)
+	player.gain_sigil(0)
+	var zh_cast := player.try_cast(4)
+	await _step(2)
+	_check(zh_tip and zh_cast and _floating_node(main, "纹章爆发  ·  火 x2") != null and player.class_title() == "女巫师",
+		"SIGIL UI: in Chinese the tooltip's Sigil row, the floating mix (two of a kind: the count stays x2) and the class name follow  [%s / %d]" % [str(rows), int(zh_cast)])
+	I18n.set_locale("en")
+	await _step(2)
+	await _drop(main)
+
+	# --- 没有魔法纹章的职业(剑士): 提示框里没有纹章那几行, MP 就是技能表里的数
+	main = await _spawn_main()
+	player = _player(main)
+	skills_ui = main.get_node("SkillUI")
+	player.skills.add_sp(50)
+	player.skills.learn("flame_slash", player.level)
+	player.skills.set_slot(0, "flame_slash")
+	await _step(2)
+	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Element", "") == "Fire" and rows.get("MP", "") == "12" and not rows.has("Sigil") and not rows.has("Sigils") and skills_ui._buff_strip.sigils.is_empty(),
+		"SIGIL UI: a swordsman's tooltip for the common Fire Slash has the Element row but no Sigil row - his class has no sigils - and MP at the table's 12  [%s]" % str(rows))
+	await _drop(main)
+
+	# --- 选人界面: 第四张职业卡片是女巫师, 选它之后说明跟着换
+	SaveDB.erase()
+	var title := await _spawn_title()
+	await _press("ui_accept")
+	_check(title.create_open() and title.create_step() == 1, "SIGIL UI: an empty slot opens the creation panel")
+	title.name_edit().text_submitted.emit("Ada")
+	var fourth_card: TextureRect = title.class_portrait(3)
+	await _press("move_right")
+	await _press("move_right")
+	await _press("move_right")
+	await _step(2)
+	var card_rect: Rect2 = fourth_card.get_parent().get_parent().get_parent().get_global_rect()
+	var desc_rect: Rect2 = title._class_desc.get_global_rect()
+	var fits := true
+	for i in title.class_card_count():
+		var picture: TextureRect = title.class_portrait(i)
+		var frame: Rect2 = picture.get_parent().get_parent().get_parent().get_global_rect()
+		fits = fits and frame.encloses(picture.get_global_rect()) and frame.size.x == 236.0 and frame.end.y <= desc_rect.position.y
+	_check(title.create_step() == 2 and title.class_card_count() == 4 and title.class_name_at(3) == "Sorceress" and title.chosen_class() == 3
+		and title.class_desc_text() == I18n.t(JobDB.def("sorceress").desc) and fourth_card != null and fourth_card.texture != null,
+		"SIGIL UI: the fourth class card is the Sorceress with its portrait; picking it shows its description (which spells out the sigil rules)")
+	_check(fits and card_rect.size.y > 46.0 and desc_rect.position.y >= card_rect.end.y,
+		"SIGIL UI: a class card is as tall as its name plus its portrait - the pictures sit inside their cards, above the description (they used to spill over it)  [%s / %s]" % [str(card_rect), str(desc_rect)])
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	_check(title.class_name_at(3) == "女巫师" and title.class_desc_text() == I18n.t(JobDB.def("sorceress").desc) and title.chosen_class() == 3, "SIGIL UI: ...and in Chinese")
 	I18n.set_locale("en")
 	await _step(2)
 	title.queue_free()
@@ -20053,9 +20700,9 @@ func _test_skill_tree_scroll() -> void:
 	var phantom: SkillSlot = skills_ui.tree_slot("phantom_double")
 	var flame: SkillSlot = skills_ui.tree_slot("flame_slash")
 	var focus: SkillSlot = skills_ui.tree_slot("focus")
-	_check(SkillDB.tree_size() == Vector2i(5, 5) and scroll.get_global_rect().size.is_equal_approx(skills_ui.TREE_VIEW) and tree.size.is_equal_approx(Vector2(304.0, 304.0))
+	_check(SkillDB.tree_size() == Vector2i(5, 6) and scroll.get_global_rect().size.is_equal_approx(skills_ui.TREE_VIEW) and tree.size.is_equal_approx(Vector2(304.0, 304.0))
 		and scroll.get_v_scroll_bar().visible and not scroll.get_h_scroll_bar().visible,
-		"SKILL TREE: the 5 x 5 tree (304 x 304, 16 px between slots) is taller than the window's 320 x 240 viewport - a vertical scrollbar shows, no horizontal one")
+		"SKILL TREE: the 5 x 5 tree the character sees (304 x 304, 16 px between slots; the table as a whole has a 6th row for the sorceress's own skills alone) is taller than the window's 320 x 240 viewport - a vertical scrollbar shows, no horizontal one")
 	_check(is_equal_approx(win.size.x, 348.0) and win.position.is_equal_approx(Vector2(16.0, 277.0)) and is_equal_approx(win.end.y, 720.0 - UiKit.WINDOW_BOTTOM)
 		and is_equal_approx(win.size.y, 339.0), "SKILL TREE: the window stays 348 wide with the scrollbar on show, and 80 px shorter than with all five rows on show  [%s]" % str(win))
 	_check(scroll.scroll_vertical == 0 and skills_ui._shown(focus) and not skills_ui._shown(phantom) and phantom.get_global_rect().position.y >= scroll.get_global_rect().end.y
@@ -21301,8 +21948,8 @@ func _test_title_screen() -> void:
 	_check(title.create_open() and title.create_step() == 1 and title.name_edit().text == "", "TITLE: it opens again with the name empty")
 	title.name_edit().text = "Ada"
 	await _tap_key(KEY_ENTER, "")
-	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 3 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
-		and title.class_name_at(2) == "Steamwright" \
+	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 4 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
+		and title.class_name_at(2) == "Steamwright" and title.class_name_at(3) == "Sorceress" \
 		and title.chosen_class() == 0 and title.class_desc_text() == I18n.t(JobDB.def("swordsman").desc) and title.create_back_button().visible and asked[0] == 0 \
 		and title.create_hint_text() == "A / D  class      Enter  create      Escape  back" and title.create_ok_button().text == "Create",
 		"TITLE: confirming the name leads to the class step - every base class of the table on a card, the first one chosen with its description")
@@ -21546,7 +22193,7 @@ func _test_title_screen() -> void:
 		"TITLE: with three base classes D / right walks on to the next one and wraps round at the end, A / left goes back the other way")
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 8, "TITLE: the real class table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 9, "TITLE: the real class table loads again afterwards")
 	title.queue_free()
 	await get_tree().process_frame
 	for i in JobDB.slots():
@@ -22705,9 +23352,9 @@ func _test_jobs_config() -> void:
 	CharacterDB.ensure_loaded()
 	SkillDB.ensure_loaded()
 	var ids := _class_ids(JobDB.classes())
-	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright"])
+	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright", "sorceress"])
 		and JobDB.slots() == 4 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and JobDB.has("swordsman") and not JobDB.has("nope") and JobDB.def("nope") == null,
-		"JOBS CONFIG: the class table loads without errors - eight test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
+		"JOBS CONFIG: the class table loads without errors - nine test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
 	var base := JobDB.def("swordsman")
 	var saint := JobDB.def("blade_saint")
 	var god := JobDB.def("blade_god")
@@ -22716,7 +23363,7 @@ func _test_jobs_config() -> void:
 		and base.level_text() == "" and saint.from == "swordsman" and saint.level == 5 and not saint.awaken and saint.level_text() == "Lv.5" and saint.growth == {"str": 2.0, "vit": 1.0} and saint.special == null
 		and god.from == "blade_saint" and god.level == 10 and god.awaken and berserk.growth == {"str": 3.0, "vit": 2.0, "hp": 8.0, "mp": 5.0, "spi": 1.0},
 		"JOBS CONFIG: a class's fields - the base class (no from, Lv.1), an advanced one (from / level / stat growth per level), an awakened one (awaken)")
-	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright"]) and JobDB.default_class() == "swordsman"
+	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress"]) and JobDB.default_class() == "swordsman"
 		and _class_ids(JobDB.line("blade_god")) == PackedStringArray(["swordsman", "blade_saint", "blade_god"]) and _class_ids(JobDB.next("swordsman")) == PackedStringArray(["blade_saint", "berserker"])
 		and JobDB.next("blade_god").is_empty() and JobDB.line("nope").is_empty() and JobDB.stage("swordsman") == 1 and JobDB.stage("blade_saint") == 2 and JobDB.stage("blood_lord") == 3 and JobDB.stage("nope") == 0,
 		"JOBS CONFIG: the base classes (the ones offered at character creation), the default one, the line of classes behind one, what comes next, the stage a class is at")
@@ -22764,7 +23411,7 @@ func _test_jobs_config() -> void:
 		"JOBS VALIDATION: a classes that is not a list, a name that is not an object and a slots that is not a number are each reported  [%d %s]" % [JobDB.errors.size(), str(JobDB.errors)])
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 8, "JOBS VALIDATION: the real table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 9, "JOBS VALIDATION: the real table loads again afterwards")
 	# --- 不写的都是默认值(角色栏 1 个、名字最长 12 个字、默认名 PLAYER); desc / from 不是文字的报出来
 	_use_classes({"classes": [{"id": "x", "name": "X", "desc": 5, "from": 7, "stats": "str"}]})
 	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "classes[0] 'x' 的 desc 要是一段文字") and _reports(JobDB.errors, "classes[0] 'x' 的 from 要是一段文字(上一档的 id): '7', 当基础职业")
@@ -22774,7 +23421,7 @@ func _test_jobs_config() -> void:
 		"JOBS VALIDATION: a desc / from that is not text and stats that is not an object are reported (the class stays, as a base class without growth); slots, the name's maximum and the default name are 1 / 12 / PLAYER when the table does not say  [%s]" % str(JobDB.errors))
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 8, "JOBS VALIDATION: the real table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 9, "JOBS VALIDATION: the real table loads again afterwards")
 
 	# --- 人物表里不再写特殊能力条(它是职业的东西); level_up.tp 写坏了报出来、当不给
 	var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))

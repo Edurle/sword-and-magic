@@ -55,15 +55,28 @@ var owner_class := ""
 ## 天生具备: 进到 owner_class 那一档职业的时候学到 1 级(不花 SP、不看等级和前置, 见 Player.advance_to); 以后第 1 级自己学不了、也退不掉
 var granted := false
 
-## 这个技能对 class_id 的人物开不开(看得到、学得了): 通用的都开, 别的职业链上有它才开
+## 这个技能对 class_id 的人物开不开(看得到、学得了): 通用的都开, 别的职业链上有它才开。
+## 要消耗职业专属资源的只对有那种资源的职业开——特殊能力条(costs_special)/ 魔法纹章(强力法术, bursts_sigils): 没有的花不出去,
+## 和 DNF 一样, 职业的专属资源只有有它的职业用得上
 func open_to(class_id: String) -> bool:
-	return JobDB.owns(class_id, owner_class)
+	if not JobDB.owns(class_id, owner_class):
+		return false
+	if costs_special() and JobDB.special(class_id) == null:
+		return false
+	return not bursts_sigils or JobDB.sigils(class_id) != null
+
+## 这个主动技能要不要消耗特殊能力(1 级和最高级里大的那个 > 0)。被动 / 强制技能不读 special 这一项, 一直是 false
+func costs_special() -> bool:
+	return maxf(special.at(1), special.at(max_rank)) > 0.0
 
 # ---------------------------------------------------------------- 主动技能
 ## 耗多少 MP
 var mp := Scaled.new()
 ## 耗多少特殊能力条的值(人物的特殊能力见 CharacterDB.special); 0 = 不消耗
 var special := Scaled.new()
+## 强力法术(配置里的 burst, 只有主动技能能写): 放它要把身上的魔法纹章全消耗掉, 至少攒够职业表 sigils.burst_min 枚才放得出(见 Player._cast_skill);
+## 它的 MP 消耗照 mp, 不吃纹章的加价。魔法纹章是职业的东西(JobDB.Sigils)
+var bursts_sigils := false
 ## 用过之后多久才能再用(秒)
 var cooldown := 0.0
 ## 施放动作: 用哪个动画, 整个动作多长(秒)

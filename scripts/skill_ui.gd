@@ -183,19 +183,21 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
-	# 技能栏: 冷却; 没学 / 过热中 / MP 不够 / 特殊能力不够的变暗
+	# 技能栏: 冷却; 没学 / 过热中 / MP 不够(按身上的魔法纹章加过价) / 特殊能力不够 / 强力法术的纹章不够的变暗
 	for view in _bar_views:
 		if view.skill == null:
 			continue
 		view.cooldown = book.cooldown_left(view.skill.id)
 		var now := maxi(view.rank, 1)
-		view.dimmed = view.rank <= 0 or player.is_overheated() or player.mp < float(int(view.skill.mp.at(now))) or player.special < float(int(view.skill.special.at(now)))
+		view.dimmed = (view.rank <= 0 or player.is_overheated() or player.mp < float(player.mp_cost(view.skill))
+			or player.special < float(int(view.skill.special.at(now))) or (view.skill.bursts_sigils and not player.burst_ready()))
 	# 技能树里现在能学的格子一闪一闪
 	for view in _tree.all_slots():
 		if view.look == SkillSlot.Look.READY and view.can_plus:
 			view.pulse = _time
 	_buff_strip.buffs = player.buffs()
 	_buff_strip.statuses = player.statuses()
+	_buff_strip.sigils = player.sigils()
 	_buff_strip.queue_redraw()
 	if _status_time > 0.0:
 		_status_time -= delta
@@ -475,11 +477,22 @@ func _show_tooltip(view: SkillSlot) -> void:
 			_row(I18n.t("Element"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
 		if def.type != SkillDef.Type.PASSIVE:
 			if def.mp.at(now) > 0.0:
-				_row("MP", "%d" % int(def.mp.at(now)), UiKit.TEXT)
+				# MP 的消耗: 身上有魔法纹章的(见 Player.mp_cost), 每一枚让它贵一点——写现在要多少, 加价了多少写在括号里(红字)
+				var cost := player.mp_cost(def)
+				var extra := cost - int(def.mp.at(now))
+				_row("MP", "%d" % cost if extra <= 0 else "%d  (+%d)" % [cost, extra], UiKit.TEXT if extra <= 0 else UiKit.BAD)
 			# 特殊能力的消耗: 标签写这种特殊能力的名字(跟着语言换)
 			if def.special.at(now) > 0.0:
 				var gauge := player.special_gauge()
 				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % int(def.special.at(now)), UiKit.TEXT)
+			# 强力法术(配置里的 burst): 把身上的魔法纹章全消耗掉, 至少要攒够几枚; 带属性的技能放出去得一枚这种属性的纹章(有魔法纹章规则的职业才写)
+			if def.bursts_sigils:
+				if player.burst_ready():
+					_row(I18n.t("Sigils"), I18n.f("All sigils  ·  %d held", [player.sigil_count()]), UiKit.GOOD)
+				else:
+					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
+			elif def.element != AttackDef.Element.NONE and player.sigil_rules() != null:
+				_row(I18n.t("Sigil"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
 		if def.cooldown > 0.0:
 			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
 		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
@@ -700,10 +713,13 @@ func _build_confirm() -> void:
 
 
 ## 增益图标的一排: 每个增益一个小图标, 下面一条剩余时间的条, 右下角写着还剩几秒
-## 增益后面接着画身上的异常状态 / 免疫 / 护盾 / 减益(Entity.statuses): 同样大小的状态图标(StatusIcons: 这一种状态的颜色、名字的第一个字), 右下角也写着还剩几秒
+## 增益后面接着画身上的异常状态 / 免疫 / 护盾 / 减益(Entity.statuses), 再后面是魔法纹章(Player.sigils): 同样大小的状态图标(StatusIcons: 这一种状态的颜色、
+## 名字的第一个字), 右下角也写着还剩几秒
 class BuffStrip extends Control:
 	## 身上的减益 / 异常状态(Entity.statuses), 画在增益的后面
 	var statuses: Array = []
+	## 身上的魔法纹章(Player.sigils, 按得的先后), 画在状态的后面
+	var sigils: Array = []
 	var buffs: Dictionary = {}
 
 	func _draw() -> void:
@@ -722,7 +738,7 @@ class BuffStrip extends Control:
 			draw_string_outline(font, Vector2(x, w - 4.0), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, 4, Color(0, 0, 0, 0.9))
 			draw_string(font, Vector2(x, w - 4.0), text, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, UiKit.TEXT)
 			x += w + 4.0
-		for s in statuses:
+		for s in statuses + sigils:
 			StatusIcons.draw(self, Rect2(x, 0.0, w, w), s)
 			var left := StatusIcons.time_text(s)   # 还剩几秒; 一直有的(怪物表里的护盾)是空串, 不写
 			if left != "":

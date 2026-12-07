@@ -521,5 +521,95 @@
 			],
 			"fx": { "color": "#ff9a3c", "size": 1.4 }
 		}
+,
+		{
+			"id": "ember_bolt", "name": "Fire Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast",
+			"desc": "Placeholder spell of fire: a mote of flame shot straight ahead. Casting it leaves a Fire sigil on the caster.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [],
+			"pos": [0, 5],
+			"icon": "res://assets/icons/skills/flame_slash.png",
+			"mp": 8,
+			"cooldown": 0.6,
+			"cast": { "anim": "attack_air", "duration": 0.4 },
+			"hits": [
+				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+			],
+			"fx": { "color": "#ff7a4a", "size": 1.0 }
+		}
+,
+		{
+			"id": "frost_bolt", "name": "Frost Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "ice", "speed": "cast",
+			"desc": "Placeholder spell of ice: a shard of frost shot straight ahead. Casting it leaves an Ice sigil on the caster.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [],
+			"pos": [1, 5],
+			"icon": "res://assets/icons/skills/frost_sting.png",
+			"mp": 8,
+			"cooldown": 0.6,
+			"cast": { "anim": "attack_air", "duration": 0.4 },
+			"hits": [
+				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+			],
+			"fx": { "color": "#6ad0ff", "size": 1.0 }
+		}
+,
+		{
+			"id": "spark_bolt", "name": "Spark Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "light", "speed": "cast",
+			"desc": "Placeholder spell of lightning: a spark shot straight ahead. Casting it leaves a Light sigil on the caster.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [],
+			"pos": [2, 5],
+			"icon": "res://assets/icons/skills/shockwave.png",
+			"mp": 8,
+			"cooldown": 0.6,
+			"cast": { "anim": "attack_air", "duration": 0.4 },
+			"hits": [
+				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+			],
+			"fx": { "color": "#ffe066", "size": 1.0 }
+		}
+,
+		{
+			"id": "shadow_bolt", "name": "Shadow Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "dark", "speed": "cast",
+			"desc": "Placeholder spell of dark: a dart of shadow shot straight ahead. Casting it leaves a Dark sigil on the caster.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [],
+			"pos": [3, 5],
+			"icon": "res://assets/icons/skills/wave_slash.png",
+			"mp": 8,
+			"cooldown": 0.6,
+			"cast": { "anim": "attack_air", "duration": 0.4 },
+			"hits": [
+				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+			],
+			"fx": { "color": "#c08cff", "size": 1.0 }
+		}
+,
+		{
+			"id": "sigil_burst", "name": "Sigil Burst", "type": "attack", "class": "sorceress", "magic": true, "burst": true, "speed": "cast",
+			"desc": "Placeholder for the powerful spell: it spends a lot of MP and every sigil held on one blast around the caster, and takes at least 2 sigils to go off. What each mix of sigils does is designed later.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 10,
+			"requires": [],
+			"pos": [4, 5],
+			"icon": "res://assets/icons/skills/aura_burst.png",
+			"mp": 60,
+			"cooldown": 8.0,
+			"cast": { "anim": "attack_2", "duration": 0.6 },
+			"hits": [
+				{ "kind": "field", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [150, 60], "damage": [150, 25], "knockback": 300, "launch": 200 }
+			],
+			"fx": { "color": "#ffffff", "size": 1.6 }
+		}
 		]
 	}

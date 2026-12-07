@@ -21,15 +21,44 @@ extends RefCounted
 ##                 按人物等级算、不看几级转的职(和 DNF 第三季之后一样); 没写的键沿用上一档的, 基础职业没写就是 0
 ##     special     可选: 这一档的特殊能力条(原来在人物表里的那一块, 格式见 CharacterDB.parse_special)。不写沿用上一档的;
 ##                 基础职业也可以有, 也可以一直没有(那样 HUD 不显示那一条、也不能放要消耗它的技能)
+##     sigils      可选: 这一档的魔法纹章(女巫师的机制, 格式见 Sigils)。不写沿用上一档的; 职业链上一直没有 = 这个职业没有魔法纹章
+##                 (放出带属性的技能不得纹章、MP 消耗照旧)
 ##
 ## 想加一档职业: 往 classes 里加一份(是它的下一档的那些职业各用 from 指过来)。表里现有的职业是测试数据, 不是正式内容。
-## 校验时的依赖: 这里 -> CharacterDB(属性的键、特殊能力条那一块的规则)。技能表 / 任务表指向这里(技能的 class / granted、任务的 advance), 这里不反过来认识它们。
+## 校验时的依赖: 这里 -> CharacterDB(属性的键、特殊能力条那一块的规则)。技能表 / 任务表指向这里(技能的 class / granted / burst、任务的 advance), 这里不反过来认识它们。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 const PATH := "res://data/classes.json"
 const DEFAULT_SLOTS := 1
 const DEFAULT_NAME_MAX := 12
 const DEFAULT_NAME := "PLAYER"
+## sigils 那一块里可以写的字段
+const SIGIL_KEYS := ["time", "cost_per", "max", "burst_min"]
+
+## 魔法纹章(职业表里一档职业的 sigils, 女巫师的机制; 和 DNF 的职业专属状态一个意思)。规则在 Player(gain_sigil / _tick_sigils / mp_cost / _cast_skill), 这里只有数据:
+## 放出一个带属性的技能就得一枚这种属性的纹章, 每枚存在 time 秒; 身上每有一枚, 之后放的技能 MP 消耗就多 cost_per%;
+## 强力法术(技能表里写 "burst": true 的)把纹章全消耗掉, 至少要攒够 burst_min 枚才放得出
+class Sigils:
+	## 每一枚存在几秒(各走各的钟, 先得的先没)
+	var time := 0.0
+	## 每一枚让之后放的技能的 MP 消耗多百分之几
+	var cost_per := 0.0
+	## 同时最多攒几枚; 0 = 不限
+	var max := 0
+	## 强力法术至少攒了几枚才放得出
+	var burst_min := 1
+
+	## 身上留着 count 枚的时候, 一个技能要多少 MP: 技能自己的消耗 base 每枚多 cost_per%(四舍五入)
+	func mp_cost(base: float, count: int) -> int:
+		return roundi(base * (1.0 + cost_per * float(count) / 100.0))
+
+	## 还能不能再攒一枚(攒满了上限的不要)
+	func room_for(count: int) -> bool:
+		return max <= 0 or count < max
+
+	## 强力法术放不放得出(纹章够不够 burst_min)
+	func can_burst(count: int) -> bool:
+		return count >= burst_min
 
 ## 按配置里的顺序
 static var _classes: Array[JobDef] = []
@@ -154,7 +183,7 @@ static func _parse(data: Dictionary) -> void:
 
 ## 一档职业(raw 是配置里的那一份)。id / name 不合格、from / level / stats 写坏了的报出来; 整份不合格的返回 null
 static func _parse_class(raw: Dictionary, where: String) -> JobDef:
-	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "portrait"], where)
+	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "sigils", "portrait"], where)
 	var d := JobDef.new()
 	var id = raw.get("id", "")
 	if id is String and id != "":
@@ -203,6 +232,8 @@ static func _parse_class(raw: Dictionary, where: String) -> JobDef:
 			_fail("%s '%s' 的 stats 要是一个对象 {键: 每级的量}: '%s', 当没有" % [where, d.id, str(stats)])
 	if raw.has("special"):
 		d.special = CharacterDB.parse_special(raw["special"], "%s '%s' 的 special" % [where, d.id], _fail)
+	if raw.has("sigils"):
+		d.sigils = parse_sigils(raw["sigils"], "%s '%s' 的 sigils" % [where, d.id], _fail)
 	if raw.has("portrait"):
 		var path := str(raw["portrait"])
 		if path != "" and Art.exists(path) and load(path) is Texture2D:
@@ -216,6 +247,47 @@ static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
 	for k in raw:
 		if not allowed.has(k):
 			_fail("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(allowed)])
+
+## 是不是一个有限的数(true / false 不算)
+static func _num(v) -> bool:
+	return (v is int or v is float) and is_finite(float(v))
+
+## 魔法纹章那一块(职业表里一档职业的 sigils, 见 Sigils; 报错的时候写 where)。
+## 发现的配置问题交给 fail(一条文字)去报——记进这个表的 errors。
+## 不是一个对象 / time 写坏了的整块不要(返回 null = 没有魔法纹章): 一枚存在多久是它的头一项; 别的值写坏了换成能用的
+## (cost_per 换成 0 = 不加价, max / burst_min 当没写)
+static func parse_sigils(v, where: String, fail: Callable) -> Sigils:
+	if not (v is Dictionary):
+		fail.call("%s 不是一个对象 {time, cost_per, max, burst_min}: '%s'" % [where, str(v)])
+		return null
+	for k in v:
+		if not SIGIL_KEYS.has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(SIGIL_KEYS)])
+	var time = v.get("time", 0.0)
+	if not _num(time) or float(time) <= 0.0:
+		fail.call("%s.time 要是一个 > 0 的数(一枚魔法纹章存在几秒): '%s'" % [where, str(time)])
+		return null
+	var s := Sigils.new()
+	s.time = float(time)
+	var per = v.get("cost_per", 0.0)
+	if _num(per) and float(per) >= 0.0:
+		s.cost_per = float(per)
+	else:
+		fail.call("%s.cost_per 要是一个 >= 0 的数(每枚魔法纹章让技能的 MP 消耗多百分之几): '%s'" % [where, str(per)])
+	if v.has("max"):
+		if ItemDB.whole_number(v["max"], 1):
+			s.max = int(v["max"])
+		else:
+			fail.call("%s.max 要是一个 >= 1 的整数(同时最多攒几枚魔法纹章; 不写 = 不限): '%s'" % [where, str(v["max"])])
+	if v.has("burst_min"):
+		if ItemDB.whole_number(v["burst_min"], 1):
+			s.burst_min = int(v["burst_min"])
+		else:
+			fail.call("%s.burst_min 要是一个 >= 1 的整数(强力法术至少攒了几枚才放得出; 不写 1): '%s'" % [where, str(v["burst_min"])])
+	if s.max > 0 and s.burst_min > s.max:
+		fail.call("%s.burst_min(%d) 比 max(%d) 还大: 强力法术永远攒不够, 先按 max 算" % [where, s.burst_min, s.max])
+		s.burst_min = s.max
+	return s
 
 ## 只查已经读进来的数据, 不去读文件
 static func _find(id: String) -> JobDef:
@@ -299,6 +371,14 @@ static func special(class_id: String) -> CharacterDB.Special:
 	for d in line(class_id):
 		if d.special != null:
 			found = d.special
+	return found
+
+## class_id 的魔法纹章(见 Sigils): 职业链上最近的一档写的那一块; 一直没有返回 null(这个职业没有魔法纹章)
+static func sigils(class_id: String) -> Sigils:
+	var found: Sigils = null
+	for d in line(class_id):
+		if d.sigils != null:
+			found = d.sigils
 	return found
 
 ## class_id 的人物现在能不能转成 target: "" = 能, 否则是原因(已翻译)
