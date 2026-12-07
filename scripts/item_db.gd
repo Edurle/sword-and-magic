@@ -31,8 +31,9 @@ extends RefCounted
 ## 消耗品的 effect: 一个消耗品可以带几种效果(都可选, 规则在 Player.use_consumable):
 ##   {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"mp": 回固定值} / {"mp_pct": 回最大 MP 的百分比}
 ##   {"expand": 物品栏每一页多开几行}
-##   {"buff": {"time": 持续几秒, "stats": {属性: 数值}, "armor": true 可选, "name": 增益的名字(英文原文, 翻译键, 不写 = 道具自己的名字)}}
-##                                                                             一段时间里的属性加成 / 霸体
+##   {"buff": {"time": 持续几秒, "stats": {属性: 数值}, "armor": true 可选, "name": 增益的名字(英文原文, 翻译键, 不写 = 道具自己的名字),
+##             "shield": "physical" / "magic" 可选(任务 48, 也可以写成数组两种都有)}}
+##                                                                             一段时间里的属性加成 / 霸体 / 护盾(数值在 character.json 的 combat.shield, 规则见 Entity.gain_shield)
 ##   {"cure": "all" 或者 ailments.json 里的一种}        解掉身上所有的 / 这一种异常状态
 ##   {"immunity": 这之后的几秒里异常状态上不了}
 ##   {"sp": 得多少 SP}                                    技能书: 加 SP
@@ -46,7 +47,7 @@ extends RefCounted
 ## 消耗品的 effect 里能写的几种效果(格式见文件头)
 const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn"]
 ## 增益药水的那一块能写的键
-const BUFF_KEYS := ["name", "time", "stats", "armor"]
+const BUFF_KEYS := ["name", "time", "stats", "armor", "shield"]
 
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
 ## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
@@ -656,13 +657,23 @@ static func _parse_buff(v, where: String, fallback_name: String) -> Dictionary:
 	if not (armor is bool):
 		_fail("%s 的 armor 要是 true / false(这段时间霸体)" % where)
 		ok = false
+	# 护盾(任务 48): 这段时间挂着的护盾, 种类的列表。写了 shield 哪怕一条都不合格(那种错上面已经报过), 下面不再报"什么都没给"
+	var shields: Array[int] = []
+	var shield_given: bool = v.has("shield")
+	if shield_given:
+		shields.assign(CharacterDB.parse_shields(v["shield"], "%s 的 shield" % where, _fail))
+		if shields.is_empty():
+			ok = false
 	# 属性写了、一条都不合格的, 上面已经一条一条报过: 这里只报"什么都没给"
-	if (stats is Dictionary) and stats.is_empty() and not (armor is bool and armor):
-		_fail("%s 要有 stats(属性加成)或者 armor(霸体), 不然喝了什么也不发生" % where)
+	if (stats is Dictionary) and stats.is_empty() and not (armor is bool and armor) and not shield_given:
+		_fail("%s 要有 stats(属性加成)、armor(霸体)或者 shield(护盾), 不然喝了什么也不发生" % where)
 		ok = false
 	if not ok:
 		return {}
-	return {"name": name, "time": float(time), "stats": parsed, "armor": bool(armor)}
+	var out := {"name": name, "time": float(time), "stats": parsed, "armor": bool(armor)}
+	if not shields.is_empty():
+		out["shield"] = shields   # 带护盾的才有这一项
+	return out
 
 ## v 是不是一个大于 0 的(有限的)数: 布尔、字符串都不算
 static func _positive(v) -> bool:
@@ -690,6 +701,8 @@ static func describe_effect(effect: Dictionary) -> String:
 			what.append("%s %s" % [I18n.t(stat_name(str(key))), format_stat(str(key), float(b["stats"][key]))])
 		if b["armor"]:
 			what.append(I18n.t("Super Armor"))
+		for kind in b.get("shield", []):
+			what.append(I18n.t(CharacterDB.SHIELD_NAMES[kind]))
 		parts.append(I18n.f("%s for %d s", [" · ".join(what), roundi(b["time"])]))
 	if effect.has("cure"):
 		if str(effect["cure"]) == "all":

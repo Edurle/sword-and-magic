@@ -28,6 +28,8 @@ extends RefCounted
 ##                          ailment: 异常状态的规则(和 DNF 一样, 见 AilmentDB): {"immune": 异常抗性到了它就免疫(> 0),
 ##                                "level_chance": 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(>= 0),
 ##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
+##                          shield: 护盾减多少伤害(和 DNF 的伤害减免一样乘在伤害的最后一步): {"physical": 物理护盾让受到的物理伤害减百分之几,
+##                                "magic": 魔法护盾让受到的魔法伤害减百分之几}(0 ~ 100, 不写 50)。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -39,6 +41,17 @@ extends RefCounted
 ##   攻击速度 / 施放速度 = 1 + 加成 / 100: 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度(见 Player._cast_skill)
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
+
+## 护盾的种类(配置里的写法见 SHIELD_IDS)。人物和怪物都能带, 规则在 Entity(has_shield / damage_taken / take_hit / _dot_tick), 这里只有种类、数值和显示的文字:
+##   PHYSICAL  物理护盾: 受到的物理伤害按 combat.shield 减, 并且霸体(挨打只掉血, 控制类的异常状态上不了)
+##   MAGIC     魔法护盾: 受到的魔法伤害按 combat.shield 减; 魔法那一下的受击反应、它带的控制类异常状态 / 减益都无效, 魔法的持续伤害不掉血
+## 来源: 增益技能 / 增益药水的 shield(跟着增益的持续时间)、怪物表的 shield(一直带着), 见 Entity.gain_shield
+enum Shield { PHYSICAL, MAGIC }
+## 配置里写护盾种类的写法 / 名字(英文原文, 翻译键: 状态图标、提示框) / 状态图标和身上的光的颜色, 和 Shield 一一对应。
+## 物理护盾是霸体那一种暖黄, 魔法护盾是粉色: 和异常状态 / 减益 / 免疫 / 特殊能力条的颜色都不重, 混进蓝灰色的人物、绿色和棕色的怪身上两成多也看得出来
+const SHIELD_IDS := ["physical", "magic"]
+const SHIELD_NAMES := ["Physical Shield", "Magic Shield"]
+const SHIELD_COLORS := [Color("ffb347"), Color("ff7ad9")]
 
 ## 特殊能力条(职业表 classes.json 里每一档职业的 special 那一块, 见 JobDB)。和 DNF 的职业专属能量一样是一槽资源:
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨, 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据
@@ -80,6 +93,8 @@ const DEFAULT_AILMENT_IMMUNE := 200.0
 const DEFAULT_AILMENT_CHANCE := 2.0
 const DEFAULT_AILMENT_GAP := 50
 const DEFAULT_AILMENT_TIME := 1.0
+## 护盾减伤的兜底值(%): 配置里缺了 / 写坏了用它。物理护盾减物理伤害、魔法护盾减魔法伤害, 各是 50
+const DEFAULT_SHIELD_CUT := 50.0
 const PATH := "res://data/character.json"
 ## 特殊能力条靠什么涨(职业表里 special.gain 的键)
 const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second"]
@@ -118,6 +133,8 @@ static var _ailment_immune := DEFAULT_AILMENT_IMMUNE
 static var _ailment_chance := DEFAULT_AILMENT_CHANCE
 static var _ailment_gap := DEFAULT_AILMENT_GAP
 static var _ailment_time := DEFAULT_AILMENT_TIME
+## 护盾减伤(%): SHIELD_IDS 里的键 -> 这种护盾让对得上的那种伤害减百分之几
+static var _shield_cut: Dictionary = {}
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -168,6 +185,7 @@ static func _reset() -> void:
 	_ailment_chance = DEFAULT_AILMENT_CHANCE
 	_ailment_gap = DEFAULT_AILMENT_GAP
 	_ailment_time = DEFAULT_AILMENT_TIME
+	_shield_cut.clear()
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -307,8 +325,8 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
-## 属强 22 点 10%、异常状态用 DNF 的默认值; 里面的值写坏了换成能用的
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
+## 属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾都减 50%; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -326,7 +344,7 @@ static func _parse_combat(v) -> void:
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy", "element", "ailment"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -357,6 +375,29 @@ static func _parse_combat(v) -> void:
 	_ailment_chance = _number(ailment.get("level_chance", DEFAULT_AILMENT_CHANCE), "combat.ailment.level_chance", 0.0, DEFAULT_AILMENT_CHANCE)
 	_ailment_gap = _whole(ailment.get("immune_gap", DEFAULT_AILMENT_GAP), "combat.ailment.immune_gap", 1, DEFAULT_AILMENT_GAP)
 	_ailment_time = _number(ailment.get("level_time", DEFAULT_AILMENT_TIME), "combat.ailment.level_time", 0.0, DEFAULT_AILMENT_TIME)
+	var shield := _block(v, "shield")
+	_check_keys(shield, SHIELD_IDS, "combat.shield")
+	for id in SHIELD_IDS:
+		var cut := _number(shield.get(id, DEFAULT_SHIELD_CUT), "combat.shield.%s" % id, 0.0, DEFAULT_SHIELD_CUT)
+		if cut > 100.0:
+			_fail("combat.shield.%s 要是 0 ~ 100 的数(这种护盾让对得上的那种伤害减百分之几): '%s'" % [id, str(shield.get(id))])
+			cut = DEFAULT_SHIELD_CUT
+		_shield_cut[id] = cut
+
+## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield): "physical" / "magic", 或者写成数组(两种都有)。
+## 返回种类的列表(Shield 的值, 按配置里的顺序、不重复); 写错了交给 fail 报, 那一种不收。
+## 发现的配置问题交给 fail 去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的
+static func parse_shields(v, where: String, fail: Callable) -> Array[int]:
+	var raw: Array = v if v is Array else [v]
+	var out: Array[int] = []
+	for e in raw:
+		if SHIELD_IDS.has(e):
+			var kind := SHIELD_IDS.find(e)
+			if not out.has(kind):
+				out.append(kind)
+		else:
+			fail.call("%s 只能是 %s 里的一个(护盾的种类, 也可以写成数组): '%s'" % [where, " / ".join(SHIELD_IDS), str(e)])
+	return out
 
 ## 特殊能力条那一块(职业表里每一档职业的 special, 见 JobDB; 报错的时候写 where)。where = "classes[3] 'berserker' 的 special" 这种。
 ## 发现的配置问题交给 fail(一条文字)去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的。
@@ -536,3 +577,17 @@ static func ailment_immune_gap() -> int:
 static func ailment_time_per_level() -> float:
 	ensure_loaded()
 	return _ailment_time
+
+# ---------------------------------------------------------------- 护盾
+## kind 这种护盾(Shield)让对得上的那种伤害(物理 / 魔法)减百分之几(0 ~ 100)。身上有没有护盾、哪一下算哪种伤害在 Entity(见 Entity.shield_cut)
+static func shield_cut(kind: int) -> float:
+	ensure_loaded()
+	return float(_shield_cut.get(SHIELD_IDS[kind], DEFAULT_SHIELD_CUT))
+
+## kind 这种护盾在提示框里的一句(已翻译): 减多少伤害、还做什么
+static func shield_text(kind: int) -> String:
+	ensure_loaded()
+	var cut := I18n.num(shield_cut(kind))
+	if kind == Shield.MAGIC:
+		return I18n.f("Magic damage taken -%s%%  ·  no control / debuff from magic hits  ·  no magic damage over time", [cut])
+	return I18n.f("Physical damage taken -%s%%  ·  Super Armor", [cut])

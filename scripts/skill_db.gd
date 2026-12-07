@@ -122,8 +122,10 @@ extends RefCounted
 ##            level   可选: 异常等级(value), 不写 = 施放者当时的等级。每比目标高 / 低一级, 发动几率 + / - 2%
 ## buff:
 ##   stats      属性加成 {键: value}, 键见 ItemDB.STAT_INFO; 可以是负的(有代价的增益)
-##   time       stats 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
-##   heal       可选, 立刻回 HP MAX 的百分之几(value)。stats 和 heal 至少要有一样
+##   time       stats / shield 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
+##   heal       可选, 立刻回 HP MAX 的百分之几(value)。stats / heal / shield 至少要有一样
+##   shield     可选, 增益期间挂着的护盾(任务 48): "physical"(物理护盾: 受到的物理伤害按配置减、霸体)/ "magic"(魔法护盾: 受到的魔法伤害按配置减,
+##              魔法那一下的控制 / 减益无效、魔法的持续伤害不掉血)/ 写成数组两种都有。数值在 character.json 的 combat.shield, 规则见 Entity.gain_shield
 ## passive:
 ##   stats      属性加成 {键: value}
 ## force(强制, 和 DNF 的"强制-XX"一样是技能树里单独的一个技能):
@@ -428,7 +430,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 		SkillDef.Type.ATTACK:
 			keys += ["magic", "lunge", "element", "hits"]
 		SkillDef.Type.BUFF:
-			keys += ["time", "stats", "heal"]
+			keys += ["time", "stats", "heal", "shield"]
 		SkillDef.Type.PASSIVE:
 			keys += ["stats"]
 			# 被动技能放不出来, 指令对它没有意义(别的主动技能字段写在被动上只是不用, 不报)
@@ -985,18 +987,21 @@ static func _parse_stats(v, max_rank: int, where: String, may_be_empty := false)
 		result[key] = _scaled(v[k], "%s 的 stats.%s" % [where, key], max_rank, -INF)
 	return result
 
-## 增益技能: stats(一段时间内生效的属性加成)和 heal(立刻回血)至少要有一样。
-## 有 stats 就要写 time(持续几秒, 每一级都要 > 0); 只回血的没有持续时间
+## 增益技能: stats(一段时间内生效的属性加成)、heal(立刻回血)、shield(护盾)至少要有一样。
+## 有 stats / shield 就要写 time(持续几秒, 每一级都要 > 0); 只回血的没有持续时间
 static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 	var raw_stats = raw.get("stats", {})
-	# 写了 stats(哪怕里面全是写错的属性)就只报 stats 里面的错; 没写又是空的才报"两样都没有"
+	# 写了 stats / shield(哪怕里面全是写错的)就只报它们里面的错; 没写又是空的才报"一样都没有"
 	def.stats = _parse_stats(raw_stats, def.max_rank, where, true)
 	if raw.has("heal"):
 		def.heals = true
 		def.heal = _scaled(raw.get("heal"), "%s 的 heal" % where, def.max_rank, 0.0)
-	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()):
-		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)或者 heal(回血), 至少要一样" % where)
-	if def.stats.is_empty():
+	if raw.has("shield"):
+		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail)
+	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()) and not raw.has("shield"):
+		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)、heal(回血)或者 shield(护盾), 至少要一样" % where)
+	# 有持续时间的东西(属性加成 / 护盾)跟着 time 计时; 只回血的放完就完了
+	if def.stats.is_empty() and def.shields.is_empty():
 		if def.heals and def.super_armor:
 			# 霸体跟着增益的持续时间: 只回血的增益没有时间, 没得跟
 			_fail("%s: 带 armor(霸体)的增益要有 stats 和 time(霸体跟着增益的持续时间)" % where)
@@ -1406,10 +1411,13 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			if hit.has("ailment"):
 				lines.append({"label": I18n.t(AilmentDB.ailment(str(hit["ailment"]["kind"])).display_name), "text": _ailment_text(hit["ailment"], now, def.max_rank)})
 	elif def.type == SkillDef.Type.BUFF:
-		if not def.stats.is_empty():
+		# 持续时间: 有属性加成 / 护盾的才有时限(只回血的放完就完了)
+		if not def.stats.is_empty() or not def.shields.is_empty():
 			lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
 		if def.heals:
 			lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
+		for kind in def.shields:
+			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[kind]), "text": CharacterDB.shield_text(kind)})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
 			lines.append({"label": ItemDB.stat_name(key), "text": pair_stat(def.stats[key], now, def.max_rank, key)})

@@ -42,7 +42,7 @@ extends Entity
 ## 属性强化 / 属性抗性 / 异常状态抗性也是属性的合计(装备 + 被动 + 增益 - 减益, 见 _refresh_stats); 带属性的技能按属强放大(Entity.damage_taken)。
 ## 身上的异常状态(怪物的招上的: 灼烧 / 冰冻 / 束缚那种)在 Entity.ailments: 眩晕 / 冰冻的时候 is_disabled(连击归零、按键不缓冲),
 ## 束缚的时候走不了(见 _tick_behavior / _tick_dash); 自己上的持续伤害把怪打死算一次 kill(见 _on_ailment_ticked)
-## 消耗品(和 DNF 一样): 药水回 HP / MP, 增益药水挂一段时间(和技能的增益同一本账, 见 _buffs), 解异常状态 / 免疫的药(见 Entity.cure_ailments),
+## 消耗品(和 DNF 一样): 药水回 HP / MP, 增益药水挂一段时间(和技能的增益同一本账, 见 _buffs; 带护盾的一并挂上, 见 Entity.gain_shield), 解异常状态 / 免疫的药(见 Entity.cure_ailments),
 ## 技能书加 SP / 学技能; 没效果不消耗(见 use_consumable)。重置技能要花钱(见 reset_skills)
 ## 技能锁(和 DNF 一样): 已学的技能右键锁上, 指令(搓招)就放不出它, 只能用技能栏的键(SkillBook.locked, 见 _command_skill)
 ## QP / TP(和 DNF 一样): 任务 / 成就的奖励给 QP(qp_total), 从某一级起升级还给 TP(按等级现算); 都花在个性技能 / 特性技能上(traits, 见 TraitBook)
@@ -713,7 +713,8 @@ func _on_ailment_ticked(target: Entity, _kind: String, source: Entity, _damage: 
 	gain_special(float(_special_gain.get("kill", 0.0)))
 
 
-## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP
+## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。
+## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间(见 Entity.gain_shield)
 func _apply_buff(def: SkillDef, rank: int) -> int:
 	var b := SkillDB.buff(def, rank)
 	var restored := 0
@@ -726,6 +727,8 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 			"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"],
 			"icon": def.icon, "name": def.display_name, "armor": def.super_armor,
 		}
+		for kind in def.shields:
+			gain_shield(kind, float(b["time"]))
 	_refresh_stats()
 	return restored
 
@@ -1062,6 +1065,8 @@ func _use_effect(def: ItemDef) -> Dictionary:
 		var b: Dictionary = e["buff"]
 		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]):
 			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"])}
+			for kind in b.get("shield", []):
+				gain_shield(kind, float(b["time"]))   # 带护盾的药水: 护盾跟着增益的时间
 			_refresh_stats()
 			result["buff"] = true
 	if e.has("cure"):

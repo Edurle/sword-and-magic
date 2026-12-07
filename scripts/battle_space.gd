@@ -7,9 +7,9 @@ extends Node
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
 ##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起
 ##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 暴击再乘暴击伤害(Hitbox.damage / Entity.damage_taken)
-##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied
+##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 目标带着魔法护盾时魔法那一下带的减益上不了
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
-##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中)
+##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 目标带着魔法护盾时魔法那一下带的控制类异常状态上不了, 魔法的持续伤害不掉血
 ##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
 ##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
 ##             判定框要碰到它的受击框并且同格(持续区域 = 它的落脚点在椭圆里), 一个判定框对它只算一下 (_resolve_breakable);
@@ -229,11 +229,12 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				attacker.apply_hitstop(hitbox.def.hitstop)
 			var damage := target.take_hit(attacker, hitbox, crit)
 			hit_landed.emit(attacker, target, hitbox, damage)
-			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了)
-			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker):
+			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 目标带着魔法护盾时魔法那一下带的也不上)
+			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, hitbox.def.magic):
 				debuff_applied.emit(target, hitbox.def.debuff, attacker)
-			# 打中了, 判定段上带着异常状态的: 掷发动几率, 上了就挂在目标身上(目标被这一下打死了 / 是起身无敌的不上; 霸体、浮空 / 倒地的不上控制)
-			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker):
+			# 打中了, 判定段上带着异常状态的: 掷发动几率, 上了就挂在目标身上(目标被这一下打死了 / 是起身无敌的不上; 霸体、浮空 / 倒地的不上控制,
+			# 带着魔法护盾的目标不上魔法那一下带的控制类)
+			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, hitbox.def.magic):
 				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人

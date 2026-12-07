@@ -77,14 +77,15 @@ func area() -> Rect2:
 	return Rect2(global_position + Vector2(-def.size.x * 0.5, 0.0), def.size)
 
 ## 伤了 target 这一下它掉多少血: 减免之前按地牢的等级 / 难度算(TrapDef.base_damage), 再按它的物理防御走 200 / (200 + 防御)
-## (同怪打人, 见 Entity.damage_taken); 至少 1。damage 配成 0 的是 0(不伤人)
+## (同怪打人, 见 Entity.damage_taken), 最后乘物理护盾的减免(陷阱伤的是物理伤害, 见 Entity.shield_cut); 至少 1。damage 配成 0 的是 0(不伤人)
 func damage_on(target: Entity) -> int:
 	if def == null:
 		return 0
 	var raw := def.base_damage(level, difficulty.damage if difficulty != null else 1.0)
 	if raw <= 0.0:
 		return 0
-	return maxi(1, roundi(raw * 200.0 / (200.0 + float(maxi(target.defense, 0)))))
+	var cut := target.shield_cut(false)
+	return maxi(1, roundi(raw * 200.0 / (200.0 + float(maxi(target.defense, 0))) * (1.0 - cut / 100.0)))
 
 ## 走一步(秒)。BattleSpace 每个物理帧调一次, 排在实体自己走完之后
 func tick(delta: float) -> void:

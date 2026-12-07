@@ -18,6 +18,8 @@ extends Entity
 ## 攻击力 100), 减益的属性减成加在上面(_refresh_stats)。
 ## 属性抗性 / 异常抗性是怪物表的 res / ailment_resist(apply_def), 减益的 res_* / ailment_resist 加在上面(降抗的减益对怪有用);
 ## 怪物表的 immune 是对哪几种异常状态绝对免疫(is_immune_to)。中了束缚走不了, 眩晕 / 冰冻动不了(规则在 Entity)
+## 怪物表的 shield 是一直带着的护盾(apply_def 里挂上, 没有时间限制; 规则在 Entity: 物理护盾 = 霸体 + 物理伤害按配置减,
+## 魔法护盾 = 魔法伤害按配置减 + 魔法那一下的控制 / 减益无效 + 魔法的持续伤害不掉血)
 ## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
@@ -92,6 +94,8 @@ func apply_def(p_def: MonsterDef) -> void:
 	_skill_cooldowns.resize(skills.size())
 	_skill_cooldowns.fill(0.0)
 	super_armor = def.super_armor
+	for kind in def.shields:
+		gain_shield(kind, SHIELD_FOREVER)
 	attack_range = def.attack_range
 	aggro_range = def.aggro_range
 	attack_cooldown = def.attack_cooldown

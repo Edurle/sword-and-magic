@@ -9,7 +9,7 @@ extends Node2D
 ## 名字: 过 I18n.t(怪物表的 name 是原文)。普通怪按和人物的等级差上色(name_color), 精英绿名, Boss 橙名
 ## 生命条: 怪物表的 hp_bars 分几层就画几层, 一层一种颜色(LAYER_COLORS), 上面几层先掉(见 Monster.hp_row_fill)。
 ## 精英 / Boss 的条更大; 它们在 HUD 上另外还有一条大血条(hud.gd)
-## 状态: 身上挂着异常状态 / 减益的时候(Entity.statuses), 生命条下面一排状态图标(StatusIcons),
+## 状态: 身上挂着异常状态 / 免疫 / 护盾 / 减益的时候(Entity.statuses), 生命条下面一排状态图标(StatusIcons),
 ##   鼠标停在怪身上时把名字和还剩几秒写在图标下面。身上有状态的普通怪也一直显示
 ## 每帧重画, 所以换了语言之后画的就是新名字
 
@@ -83,7 +83,10 @@ func status_text() -> String:
 		return ""
 	var names: PackedStringArray = []
 	for s in m.statuses():
-		names.append("%s %d" % [I18n.t(str(s["name"])), ceili(float(s["left"]))])
+		# 还剩几秒; 一直有的(怪物表里的护盾)只写名字
+		var name := I18n.t(str(s["name"]))
+		var left := StatusIcons.time_text(s)
+		names.append(name if left == "" else "%s %s" % [name, left])
 	return "  ·  ".join(names)
 
 func _draw() -> void:

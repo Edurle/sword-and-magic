@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -113,6 +113,12 @@ extends Node
 ## 东门(通往 Absus 的晶门; 64i)、四座门坊(霜门 64j / 天门 64k / 烬门 64l / 荒门 64m)、中文的城镇小地图(64n)。
 ## 晶门现在是程序画的拱门: 门洞里的光和门牌的边是通向的那个大陆的颜色; 除了最浅的西巷, 门牌都压得到左上角的说明面板, 压到了就整块往右挪到面板外面(Portal.sign_rect)。
 ## / 64 / 64b / 64c / 64d / 64e / 64f / 64g / 64h / 64i / 64j / 64k / 64l / 64m / 64n
+## 65 ~ 65i 是护盾(只拍这一段: 命令后面加 -- --part=shields)。前半的护盾是直接挂上去的: 人物带着物理护盾挨食人魔的狼牙棒(不硬直不击飞、闪霸体的黄、身上泛黄光,
+## 掉的血减半, 状态条上是护盾的图标和还剩几秒; 65)、带着魔法护盾挨诅咒史莱姆的魔法攻击(人物并没有霸体, 这一下照样不硬直, 身上泛魔法护盾那种颜色的光; 65b)、
+## 一排带着护盾的怪(一直有的图标填满、没有秒数 / 定时的写着秒数 / 两种都带着, 鼠标停在最后一只上写出名字和秒数; 65c);
+## 后半是探针临时塞进配置、拍完读回真的(任务 48 只做机制, 真的配置里没有带护盾的技能 / 道具): 技能窗口里带物理护盾的战吼的提示框(多一行 Physical Shield; 65d)、
+## 只有魔法护盾的增益的提示框(持续时间和护盾两行; 65e)和中文的它(65f)、一瓶带魔法护盾的药水的提示框(65g)、放完这两个增益(状态条上两个增益图标 + 两个护盾图标; 65h)、
+## 中文的一排带护盾的怪(65i)。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -1123,6 +1129,186 @@ func _capture_world() -> void:
 	await _step(4)
 	await _drop(main)
 
+## 65 ~ 65i. 护盾。只重拍这一组的时候在命令后面加 -- --part=shields。每张说的是什么见文件开头
+func _capture_shields() -> void:
+	var lane := 580.0
+	# 65. 物理护盾(人物直接挂上去的): 食人魔的狼牙棒打在带着物理护盾的人物身上——不硬直、不击飞, 闪霸体的黄、身上泛黄光, 掉的血减半;
+	#      物品栏上方的状态条上是物理护盾的图标(橙色, 写着 P)和还剩几秒
+	var main := await _spawn_single()
+	var player := _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(680.0, lane)
+	var ogre := _spawn_monster_at(main, "ogre", Vector2(600.0, lane), 5000)
+	ogre.facing = 1
+	await _step(2)   # 包围盒要等一帧才跟到新位置
+	player.gain_shield(CharacterDB.Shield.PHYSICAL, 30.0)
+	await _step(30)   # 身上的光亮起来
+	_land_on_player(battle, player, ogre, ogre.attack)
+	await _step(6)
+	await _shot("65_physical_shield")
+	await _step(40)
+	await _drop(main)
+
+	# 65b. 魔法护盾(人物直接挂上去的): 诅咒史莱姆的魔法攻击打在带着魔法护盾的人物身上——人物并没有霸体, 但这一下不硬直、不击退, 闪霸体的黄,
+	#      身上泛魔法护盾那种颜色的光(粉色), 掉的血减半; 状态条上是魔法护盾的图标(粉色, 写着 M)和还剩几秒
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(662.0, lane)
+	var hex := _spawn_monster_at(main, "hex_slime", Vector2(620.0, lane), 5000)
+	hex.facing = 1
+	await _step(2)
+	player.gain_shield(CharacterDB.Shield.MAGIC, 30.0)
+	await _step(80)
+	_land_on_player(battle, player, hex, hex.attack)
+	await _step(14)   # 挨打那一下的黄色闪光刚退(0.2 秒), 光正亮到最亮(呼吸的周期 1.26 秒, 从挂上护盾起 1.57 秒): 看得出身上泛的是魔法护盾那种颜色的光, 伤害数字还在
+	await _shot("65b_magic_shield")
+	await _step(40)
+	await _drop(main)
+
+	# 65c. 怪物身上的护盾(一直有的是怪物表里那种, 这里直接挂上去): 一排三只——只有一直有的物理护盾(图标填满, 没有秒数)、
+	#      定时的魔法护盾(图标按剩余时间填, 写着秒数)、两种都带着 + 束缚; 鼠标停在最后一只上, 图标下面写出名字和还剩几秒
+	main = await _spawn_single()
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	_shield_row(main)
+	await _step(26)
+	await _shot("65c_monster_shields")
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _drop(main)
+
+	# 65d ~ 65h 的技能 / 道具是探针(真的配置里没有带护盾的技能和药水——任务 48 只做机制; 拍完读回真的):
+	#     战吼带一个物理护盾, 回气换成只有魔法护盾的增益(占它的格子), 多一瓶带魔法护盾的药水
+	var probe := _shield_skill_table()
+	SkillDB._reset()
+	SkillDB._parse(probe)
+	SkillDB._loaded = true
+	# 65d / 65e / 65f. 技能窗口里的提示框: 带物理护盾的战吼(多一行 Physical Shield, 写着减多少、霸体)、只有魔法护盾的增益(持续时间和护盾两行, 没有属性)、中文的后一个
+	main = await _spawn()
+	player = _game(main).player
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	player.level = 30
+	player.skills.add_sp(1000)
+	_learn(player, "war_cry", 5)
+	_learn(player, "v_ward", 1)
+	await _step(170)   # 等地名横幅淡掉
+	await _press("toggle_skills")
+	await _step(6)
+	await _mouse_move(skills_ui.tree_slot("war_cry").get_global_rect().get_center())
+	await _step(2)
+	await _shot("65d_buff_shield_tooltip")
+	await _mouse_move(skills_ui.tree_slot("v_ward").get_global_rect().get_center())
+	await _step(2)
+	await _shot("65e_shield_only_tooltip")
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	await _shot("65f_shield_only_tooltip_zh")
+	I18n.set_locale("en")
+	await _step(4)
+	await _drop(main)
+
+	# 65g. 一瓶带魔法护盾的药水的提示框: Use 一句里只有 Magic Shield 和持续几秒
+	var items_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	items_data["items"].append({"id": "v_ward_tonic", "name": "Ward Tonic", "type": "consumable", "rarity": "rare", "icon": "res://assets/icons/tonic_ironhide.png",
+		"effect": {"buff": {"time": 30, "shield": "magic"}}, "cooldown": 30, "desc": "A magic shield for thirty seconds.", "price": 300})
+	ItemDB._reset()
+	ItemDB._parse(items_data)
+	ItemDB._loaded = true
+	main = await _spawn()
+	player = _game(main).player
+	var items: CanvasLayer = main.get_node("ItemUI")
+	await _step(170)   # 等地名横幅淡掉
+	player.inventory.add(ItemDB.item("v_ward_tonic"))
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(items.slot_view(_ref_of(player.inventory, "v_ward_tonic")).get_global_rect().get_center())
+	await _step(2)
+	await _shot("65g_shield_tonic_tooltip")
+	await _drop(main)
+
+	# 65h. 放完战吼(带物理护盾)和只有魔法护盾的增益: 状态条上两个增益图标 + 两个护盾图标(各写着还剩几秒), 人物泛着霸体的黄光
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	player.skills.learn("war_cry", 1)
+	player.skills.set_slot(0, "war_cry")
+	player.skills.learn("v_ward", 1)
+	player.skills.set_slot(1, "v_ward")
+	player.mp = float(player.max_mp)
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _step(10)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(60)   # 战吼的施放动作播完、脚下的光环散了
+	Input.action_press("skill_2")
+	await _step(1)
+	Input.action_release("skill_2")
+	await _step(60)
+	await _shot("65h_buff_shields_strip")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+
+	# 65i. 中文的一排带护盾的怪(同 65c)
+	I18n.set_locale("zh_CN")
+	main = await _spawn_single()
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	_shield_row(main)
+	await _step(26)
+	await _shot("65i_monster_shields_zh")
+	I18n.set_locale("en")
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _drop(main)
+
+## 一排带着护盾的怪(65c / 65i): 只有一直有的物理护盾 / 定时的魔法护盾 / 两种都带着 + 束缚, 鼠标停在最后一只上(图标下面写出名字和还剩几秒)
+func _shield_row(main: Node2D) -> void:
+	var player := _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 580.0
+	player.max_hp = 5000
+	player.hp = 5000
+	player.global_position = Vector2(640.0, 400.0)
+	var a: Monster = _spawn_monster_at(main, "slime", Vector2(300.0, lane), 5000)
+	a.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER)
+	var b: Monster = _spawn_monster_at(main, "ogre", Vector2(640.0, lane), 5000)
+	b.gain_shield(CharacterDB.Shield.MAGIC, 8.0)
+	var c: Monster = _spawn_monster_at(main, "frost_slime", Vector2(980.0, lane), 5000)
+	c.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER)
+	c.gain_shield(CharacterDB.Shield.MAGIC, 8.0)
+	c.apply_ailment({"kind": "root", "chance": 100.0, "time": 8.0}, player)
+	battle.ailment_applied.emit(c, "root", player)   # 直接上的不走结算: 补发一次, 头顶飘中招的名字
+	await _step(20)
+	Input.warp_mouse(_to_window(Vector2(c.global_position.x, c.global_position.y - 10.0)))
+	await _step(6)   # 系统把这次移动送回来要一两帧
+
+## 护盾那几张用的临时技能表(探针, 见 _capture_shields): 真的表照抄, 战吼带一个物理护盾, 回气换成只有魔法护盾的增益。拍完 SkillDB 读回真的
+func _shield_skill_table() -> Dictionary:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in data["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_ward", "name": "Ward", "type": "buff", "desc": "A magic shield for a while.", "icon": "res://assets/icons/skills/second_wind.png",
+				"pos": [4, 1], "mp": 5, "time": 8, "shield": "magic"})
+			continue
+		if str(s["id"]) == "war_cry":
+			s["shield"] = "physical"
+		list.append(s)
+	data["skills"] = list
+	return data
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -1145,7 +1331,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -1167,8 +1353,10 @@ func _run_part() -> void:
 			await _capture_resources()
 		"world":
 			await _capture_world()
+		"shields":
+			await _capture_shields()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -4312,3 +4500,4 @@ func _capture_zh() -> void:
 	await _capture_events()
 	await _capture_resources()
 	await _capture_world()
+	await _capture_shields()
