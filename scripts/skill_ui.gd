@@ -183,13 +183,13 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
-	# 技能栏: 冷却; 没学 / MP 不够 / 特殊能力不够的变暗
+	# 技能栏: 冷却; 没学 / 过热中 / MP 不够 / 特殊能力不够的变暗
 	for view in _bar_views:
 		if view.skill == null:
 			continue
 		view.cooldown = book.cooldown_left(view.skill.id)
 		var now := maxi(view.rank, 1)
-		view.dimmed = view.rank <= 0 or player.mp < float(int(view.skill.mp.at(now))) or player.special < float(int(view.skill.special.at(now)))
+		view.dimmed = view.rank <= 0 or player.is_overheated() or player.mp < float(int(view.skill.mp.at(now))) or player.special < float(int(view.skill.special.at(now)))
 	# 技能树里现在能学的格子一闪一闪
 	for view in _tree.all_slots():
 		if view.look == SkillSlot.Look.READY and view.can_plus:

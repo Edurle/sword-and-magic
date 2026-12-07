@@ -485,6 +485,41 @@
 					"fx": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 18, "scale": 2.0, "offset": [0, 60], "facing": true } }
 			],
 			"fx": { "color": "#ff3b2f", "size": 1.8 }
+		},
+		{
+			"id": "steam_bolt", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
+			"desc": "Placeholder round for the steam weapon: a bolt of scalding steam shot straight ahead. Every shot stokes the boiler.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 15,
+			"requires": [],
+			"pos": [1, 4],
+			"icon": "res://assets/icons/skills/flying_blade.png",
+			"mp": 6,
+			"cooldown": 1.0,
+			"cast": { "anim": "attack_air", "duration": 0.4 },
+			"hits": [
+				{ "kind": "shot", "from": 0.12, "speed": 620, "range": 420, "box": [0, 8, 26, 44], "damage": [70, 12], "knockback": 120, "hitstop": 0.04, "stun": 0.2 }
+			],
+			"fx": { "color": "#ff9a3c", "size": 1.0 }
+		},
+		{
+			"id": "steam_vent", "name": "Steam Vent", "type": "attack", "class": "steamwright",
+			"desc": "Placeholder burst for the steam weapon: a gout of steam let off in front, twice.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 20,
+			"requires": [],
+			"pos": [3, 4],
+			"icon": "res://assets/icons/skills/blade_storm.png",
+			"mp": 12,
+			"cooldown": 5.0,
+			"cast": { "anim": "attack_2", "duration": 0.5 },
+			"hits": [
+				{ "from": 0.1, "to": 0.2, "box": [6, 0, 110, 110], "damage": [45, 8], "knockback": 60 },
+				{ "from": 0.28, "to": 0.38, "box": [6, 0, 130, 124], "damage": [60, 10], "knockback": 260, "hitstop": 0.06, "stun": 0.3 }
+			],
+			"fx": { "color": "#ff9a3c", "size": 1.4 }
 		}
 		]
 	}

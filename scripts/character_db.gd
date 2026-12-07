@@ -67,6 +67,39 @@ class Special:
 	## 多少秒没有涨过之后开始往下掉 / 每秒掉多少。decay_per_second 是 0 就不衰减
 	var decay_after := 0.0
 	var decay_per_second := 0.0
+	## 档位, 从低到高(配置里的 bands): 条填了几成落在哪一档, 人物的伤害就是那一档的百分之几。空的 = 不按档位改伤害
+	var bands: Array[Band] = []
+	## 涨满了之后的过热(配置里的 overheat); null = 涨满了也不过热
+	var overheat: Overheat = null
+
+	## 人物打出去的伤害是原来的百分之几: 按条填了几成(ratio, 0.0 ~ 1.0)落在哪一档; 条满着的时候是最高一档。
+	## 过热中的普通攻击用 overheat 的 damage(放不出技能了, 只剩普通攻击, 见 Player.damage_scale)。没有档位的一直是 100
+	func damage_scale(ratio: float, overheated: bool, basic: bool) -> float:
+		if basic and overheated and overheat != null:
+			return overheat.damage
+		for band in bands:
+			if ratio * 100.0 < band.up_to:
+				return band.damage
+		return bands[bands.size() - 1].damage if not bands.is_empty() else 100.0
+
+	## 档位的分界(条的 0.0 ~ 1.0; 最后一档的上沿就是满了, 不算): 界面在条上画出来
+	func marks() -> Array[float]:
+		var out: Array[float] = []
+		for band in bands.slice(0, bands.size() - 1):
+			out.append(band.up_to / 100.0)
+		return out
+
+	## 一档: 条从上一档的上沿填到上限的 up_to% 为止(不含)时, 人物的伤害是 damage%
+	class Band:
+		var up_to := 100.0
+		var damage := 100.0
+
+	## 过热(和 DNF 的职业专属状态一样是条满了之后的一段): 条涨满了就过热 time 秒, 这期间放不出技能、普通攻击的伤害是 damage%;
+	## 过完温度回到上限的 cool_to%。规则在 Player(_check_overheat / _tick_special), 这里只有数据
+	class Overheat:
+		var time := 0.0
+		var damage := 100.0
+		var cool_to := 0.0
 
 ## 人物的基础属性(配置里 stats 的键): 成长 / 界面 / 四维的加成都用这一套写法。
 ## 四维的加成和装备属性用同一个键(ItemDB.STAT_INFO)
@@ -407,8 +440,8 @@ static func parse_special(v, where: String, fail: Callable) -> Special:
 		fail.call("%s 不是一个对象: '%s'" % [where, str(v)])
 		return null
 	for k in v:
-		if not ["name", "max", "color", "gain", "decay"].has(k):
-			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [name, max, color, gain, decay])" % [where, str(k)])
+		if not ["name", "max", "color", "gain", "decay", "bands", "overheat"].has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [name, max, color, gain, decay, bands, overheat])" % [where, str(k)])
 	var s := Special.new()
 	s.name = str(v.get("name", ""))
 	if s.name == "":
@@ -446,7 +479,92 @@ static func parse_special(v, where: String, fail: Callable) -> Special:
 			fail.call("%s.decay 里有不认识的字段 '%s'(可以用的是 [after, per_second])" % [where, str(k)])
 	s.decay_after = _special_number(decay.get("after", 0.0), "%s.decay.after" % where, fail)
 	s.decay_per_second = _special_number(decay.get("per_second", 0.0), "%s.decay.per_second" % where, fail)
+	if v.has("bands"):
+		s.bands = _parse_bands(v["bands"], "%s.bands" % where, fail)
+	if v.has("overheat"):
+		s.overheat = _parse_overheat(v["overheat"], "%s.overheat" % where, fail)
 	return s
+
+## 特殊能力条的档位(职业表里 special.bands): [{up_to, damage}, ...], 从低到高(见 Special.Band)。
+## up_to 一档要比一档高(第一档 > 0), 最后一档正好是 100——不然有的温度落在哪一档都不是: 哪一处写坏了都报出来,
+## 有一处坏的整块不要(返回空的 = 不按档位改伤害)
+static func _parse_bands(v, where: String, fail: Callable) -> Array[Special.Band]:
+	if not (v is Array):
+		fail.call("%s 不是一个数组 [{up_to, damage}, ...]: '%s'" % [where, str(v)])
+		return []
+	if v.is_empty():
+		fail.call("%s 至少要有一档" % where)
+		return []
+	var out: Array[Special.Band] = []
+	var ok := true
+	var top := 0.0
+	var last_written = null   # 最后一档(读得懂的那几档里最后一个)的 up_to 在配置里写的原样, 报错的时候印它
+	for i in v.size():
+		var raw = v[i]
+		var at := "%s[%d]" % [where, i]
+		if not (raw is Dictionary):
+			fail.call("%s 不是一个对象 {up_to, damage}: '%s'" % [at, str(raw)])
+			ok = false
+			continue
+		for k in raw:
+			if not ["up_to", "damage"].has(k):
+				fail.call("%s 里有不认识的字段 '%s'(可以用的是 [up_to, damage])" % [at, str(k)])
+		var band := Special.Band.new()
+		var damage = raw.get("damage", 100.0)
+		if not _is_num(damage) or float(damage) < 0.0:
+			fail.call("%s.damage 要是一个 >= 0 的数(这一档里人物的伤害是百分之几): '%s'" % [at, str(damage)])
+			ok = false
+		else:
+			band.damage = float(damage)
+		var up_to = raw.get("up_to")
+		if not _is_num(up_to):
+			fail.call("%s.up_to 要是一个数(这一档到上限的百分之几为止): '%s'" % [at, str(up_to)])
+			ok = false
+			continue
+		band.up_to = float(up_to)
+		if band.up_to <= top:
+			fail.call("%s.up_to 要一档比一档高(第一档要 > 0): '%s'" % [at, str(up_to)])
+			ok = false
+		top = band.up_to
+		last_written = up_to
+		out.append(band)
+	if not out.is_empty() and out[out.size() - 1].up_to != 100.0:
+		fail.call("%s 最后一档的 up_to 要正好是 100: '%s'" % [where, str(last_written)])
+		ok = false
+	if not ok:
+		out.clear()
+	return out
+
+## 过热那一块(职业表里 special.overheat): {time, damage, cool_to}(见 Special.Overheat)。
+## 不是一个对象 / time 写坏了的整块不要(返回 null = 涨满了也不过热): 过热多久是它的头一项; damage / cool_to 写坏了换成默认值
+static func _parse_overheat(v, where: String, fail: Callable) -> Special.Overheat:
+	if not (v is Dictionary):
+		fail.call("%s 不是一个对象 {time, damage, cool_to}: '%s'" % [where, str(v)])
+		return null
+	for k in v:
+		if not ["time", "damage", "cool_to"].has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [time, damage, cool_to])" % [where, str(k)])
+	var time = v.get("time", 0.0)
+	if not _is_num(time) or float(time) <= 0.0:
+		fail.call("%s.time 要是一个 > 0 的数(过热几秒): '%s'" % [where, str(time)])
+		return null
+	var o := Special.Overheat.new()
+	o.time = float(time)
+	var damage = v.get("damage", 100.0)
+	if not _is_num(damage) or float(damage) < 0.0:
+		fail.call("%s.damage 要是一个 >= 0 的数(过热期间普通攻击的伤害是百分之几): '%s'" % [where, str(damage)])
+	else:
+		o.damage = float(damage)
+	var cool = v.get("cool_to", 0.0)
+	if not _is_num(cool) or float(cool) < 0.0 or float(cool) >= 100.0:
+		fail.call("%s.cool_to 要是一个 >= 0、不到 100 的数(退热之后温度回到上限的百分之几; 是 100 的话刚退热又过热): '%s'" % [where, str(cool)])
+	else:
+		o.cool_to = float(cool)
+	return o
+
+## 是不是一个有限的数(true / false 不算)
+static func _is_num(v) -> bool:
+	return (v is int or v is float) and is_finite(float(v))
 
 ## 特殊能力条那一块里的一个 >= 0 的数; 写坏了交给 fail 报, 当 0
 static func _special_number(v, where: String, fail: Callable) -> float:

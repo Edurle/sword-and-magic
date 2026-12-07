@@ -25,6 +25,7 @@ extends Node2D
 ##     (Player / Monster 的 _on_debuffs_changed)
 ##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.element)在伤害的最后一步乘 (1 + (攻方属强 - 目标属抗) / 220),
 ##     属强 / 属抗在 element_power / element_resist(见 damage_taken)
+##   - 伤害倍率(damage_scale): 打出去的伤害乘它。怪物 / 召唤物一直是 1; 人物的是特殊能力条按档位给的那一个(蒸汽师的温度, 见 Player.damage_scale)
 ##   - 异常状态(和 DNF 的灼烧 / 眩晕一样, 见 apply_ailment): 打中了掷发动几率, 上了挂在身上一段时间——持续伤害每隔 0.5 秒掉一跳,
 ##     眩晕 / 冰冻动不了(is_disabled)、束缚走不了; 霸体、浮空 / 倒地的不上控制, 被挑飞 / 击倒会解掉控制; 死了 / 重生清掉
 ##
@@ -74,6 +75,10 @@ const INVINCIBLE_ALPHA := 0.55
 var attack_power := 100
 ## 魔法攻击力: 魔法伤害(AttackDef.magic)按它放大, 100 = 原值。怪物固定 100, 玩家按装备和智力算
 var magic_power := 100
+## 打出去的伤害是原来的几倍(见 Hitbox.damage): 怪物 / 召唤物一直是 1; 人物的按特殊能力条的档位算(覆写, 见 Player.damage_scale)
+func damage_scale(_def: AttackDef) -> float:
+	return 1.0
+
 ## 防御力: 受到的伤害按它减免(见 damage_taken)。怪物没有防御, 玩家按装备和体力算
 var defense := 0
 ## 魔法防御力: 受到的魔法伤害按它减免。怪物没有防御, 玩家按装备和精神算

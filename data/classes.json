@@ -16,6 +16,11 @@
 		  "portrait": "res://assets/ui/portrait_archer.png",
 		  "stats": { "int": 2 },
 		  "special": { "name": "Steady Aim", "max": 60, "color": "#cfe36a", "gain": { "cast": 5, "per_second": 1 }, "decay": { "after": 10, "per_second": 3 } } },
-		{ "id": "hawk_eye", "name": "Hawk Eye", "from": "archer", "level": 5, "desc": "The eye that never loses the target.", "stats": { "int": 3 } }
+		{ "id": "hawk_eye", "name": "Hawk Eye", "from": "archer", "level": 5, "desc": "The eye that never loses the target.", "stats": { "int": 3 } },
+		{ "id": "steamwright", "name": "Steamwright", "desc": "A boiler and a steam weapon. The gauge is heat: below 50 the shots are weak, from 80 up they hit half again as hard, and at 100 it overheats - no skills for a few seconds, but basic attacks strike twice as hard.",
+		  "portrait": "res://assets/ui/portrait_steamwright.png",
+		  "special": { "name": "Temperature", "max": 100, "color": "#ff9a3c", "gain": { "cast": 20 }, "decay": { "after": 4, "per_second": 10 },
+				"bands": [ { "up_to": 50, "damage": 80 }, { "up_to": 80, "damage": 100 }, { "up_to": 100, "damage": 150 } ],
+				"overheat": { "time": 5, "damage": 200 } } }
 	]
 }

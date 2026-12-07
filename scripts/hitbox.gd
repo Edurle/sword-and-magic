@@ -28,11 +28,12 @@ func _init(owner_entity: Entity, attack: AttackDef, p_carrier: Node2D = null) ->
 func is_crit(target: Entity) -> bool:
 	return crits.has(target)
 
-## 这一下攻击的伤害: AttackDef.damage 是 100 攻击力时的数值, 按攻击者的攻击力放大(魔法伤害按魔法攻击力)。
-## 目标的防御不在这里算(见 Entity.damage_taken)。飞行物 / 持续区域的攻击者也是施放的那个人
+## 这一下攻击的伤害: AttackDef.damage 是 100 攻击力时的数值, 按攻击者的攻击力放大(魔法伤害按魔法攻击力), 再乘攻击者的伤害倍率
+## (Entity.damage_scale: 人物的特殊能力条按档位给的, 按打中那一刻的温度算; 怪物是 1)。目标的防御不在这里算(见 Entity.damage_taken)。
+## 飞行物 / 持续区域的攻击者也是施放的那个人
 func damage() -> int:
 	var power := attacker.magic_power if def.magic else attacker.attack_power
-	return roundi(def.damage * power / 100.0)
+	return roundi(def.damage * power / 100.0 * attacker.damage_scale(def))
 
 ## 世界坐标判定框。def.box 的坐标: 原点 = 挂着它的那个的脚底, x 向前, y 向上(离地高度)。
 ## 持续区域(area)是椭圆的外接矩形: 只给调试绘制和飘字定位置用, 命不命中看 in_area

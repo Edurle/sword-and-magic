@@ -11,6 +11,8 @@ const BAD := Color("ff7a7a")
 ## 生命值条红、法力值条蓝(和 DNF 一样): HUD 的状态条和 "+N HP" / "+N MP" 的飘字共用
 const HP_COLOR := Color("e5484d")
 const MP_COLOR := Color("3e8ef7")
+## 过热(特殊能力条涨满了, 见 Player.is_overheated): 那条状态条换成它、头顶报的那一句也是它。比生命值的红更橙, 满条的时候一眼看得出是过热了不是别的原因
+const OVERHEAT_COLOR := Color("ff5a36")
 
 ## 面板四周的留白(见 panel_style)
 const PANEL_SIDE := 14.0

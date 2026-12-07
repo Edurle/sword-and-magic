@@ -1584,6 +1584,10 @@ func _run() -> void:
 	await _test_shields_config()
 	await _test_shields_rules()
 	await _test_shields_ui()
+	print("=== heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI) ===")
+	await _test_heat_config()
+	await _test_heat_rules()
+	await _test_heat_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -3405,7 +3409,7 @@ func _test_drops_art() -> void:
 	# 头像和选人界面的背景图
 	var title := await _spawn_title()
 	var base := JobDB.base_classes()
-	var portraits := base.size() == 2
+	var portraits := base.size() == 3
 	for i in base.size():
 		var pic := title.class_portrait(i)
 		portraits = portraits and (pic != null and pic.texture == base[i].portrait and pic.custom_minimum_size == TitleScreen.PORTRAIT_SIZE
@@ -12734,7 +12738,7 @@ func _test_skills_config() -> void:
 	_check(fields_ok, "SKILL CONFIG: every skill has a name, a description, a loadable icon and the fields its type needs")
 	_check(growth_ok, "SKILL CONFIG: attack skills hit harder with every rank")
 	_check(types_used.size() == 4, "SKILL CONFIG: there are attack, buff, passive and force skills")
-	# 两条转职路线各一个技能画在同一个格子里: 一个人物永远只看得到其中一个(SkillDB._shown_together), 别的技能各占一格
+	# 两条转职路线各一个技能、蒸汽师的占位技能画在同一个格子里: 一个人物永远只看得到其中一个(SkillDB._shown_together), 别的技能各占一格
 	var shared_ok := true
 	var pairs := 0
 	for a: SkillDef in SkillDB.skills():
@@ -12743,7 +12747,7 @@ func _test_skills_config() -> void:
 				continue
 			pairs += 1
 			shared_ok = shared_ok and a.owner_class != "" and b.owner_class != "" and not SkillDB._shown_together(a, b)
-	_check(cells.size() == ids.size() - 2 and pairs == 4 and shared_ok, "SKILL CONFIG: every skill has a cell of its own in the tree - except two pairs of class skills, which share two cells because a character never sees both of a pair")
+	_check(cells.size() == ids.size() - 4 and pairs == 12 and shared_ok, "SKILL CONFIG: every skill has a cell of its own in the tree - except two cells that three class skills each share (the two advancing paths and the steamwright), because a character never sees two of them")
 	var size := SkillDB.tree_size()
 	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
 	# 前置: 都在相邻的格子里(连线才看得清), 等级要求不比后面的技能高
@@ -17623,6 +17627,548 @@ func _test_vitals_hud() -> void:
 	JobDB._reset()
 	JobDB.ensure_loaded()
 
+# ---------------------------------------------------------------- 温度 / 过热(蒸汽师)
+## 一条特殊能力条的档位写成 [[上沿, 伤害], ...](好比对)
+func _bands_of(gauge: CharacterDB.Special) -> Array:
+	var out: Array = []
+	for band in gauge.bands:
+		out.append([band.up_to, band.damage])
+	return out
+
+## 生成主场景并进单房间的地牢, 新人物是蒸汽师(和选人界面定职业走的是同一个口子: Game.new_class)
+func _spawn_steamwright() -> Node2D:
+	Game.new_class = "steamwright"
+	return await _spawn_main()
+
+## 把人物的特殊能力条摆到 x(过热先退了, 再从 0 涨上去: 衰减的计时也从这一刻起算)
+func _set_gauge(player: Player, x: float) -> void:
+	player._empty_special()
+	player.gain_special(x)
+
+## 这个人物打出去的伤害: 一段判定的 damage 乘攻击力、再乘倍率(算法同 Hitbox.damage, 倍率是测试给的)
+func _scaled(player: Player, damage: int, scale: float) -> int:
+	return roundi(float(damage) * float(player.attack_power) / 100.0 * scale)
+
+## 人物站在 spot 左边 55 px 朝右砍一下连击的第一段, 返回打在 target 身上的那一下的伤害(-1 = 没打中)。
+## 打完等这一段播完、连击也过了期, 下一下还是第一段
+func _slash(main: Node2D, target: Monster, spot: Vector2) -> int:
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	player.global_position = _at(main, spot + Vector2(-55.0, 0.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	target.global_position = _at(main, spot)
+	target.velocity = Vector2.ZERO
+	target.knockback = Vector2.ZERO
+	await _step(2)
+	var got: Array = []
+	var heard := func(_attacker: Entity, victim: Entity, _hitbox: Hitbox, damage: int) -> void:
+		if victim == target:
+			got.append(damage)
+	battle.hit_landed.connect(heard)
+	await _tap("attack")
+	var landed := await _until(func() -> bool: return not got.is_empty(), 40)
+	battle.hit_landed.disconnect(heard)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	await _step(30)   # combo_hold(0.4 秒)过了之后再按还是第一段
+	return int(got[0]) if landed else -1
+
+## 人物站在 spot 左边 360 px 朝右放一发蒸汽弹(技能栏第 0 格), 等它飞到 target 身上: 返回那一下的伤害(-1 = 没放出来 / 没打中)。
+## to_cap = 它在飞的时候把温度直接写到上限(过热); mid >= 0 = 它在飞的时候把温度摆到 mid——都考"按打中那一刻的温度算"
+func _bolt(main: Node2D, target: Monster, mid := -1.0, to_cap := false) -> int:
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var spot := Vector2(760.0, 416.0)
+	player.global_position = _at(main, spot + Vector2(-360.0, 0.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	target.global_position = _at(main, spot)
+	target.velocity = Vector2.ZERO
+	target.knockback = Vector2.ZERO
+	await _step(2)
+	var got: Array = []
+	var heard := func(_attacker: Entity, victim: Entity, _hitbox: Hitbox, damage: int) -> void:
+		if victim == target:
+			got.append(damage)
+	battle.hit_landed.connect(heard)
+	var cast := player.try_cast(0)
+	await _step(10)   # 0.12 秒(第 8 帧)放出去: 它在飞了
+	if to_cap:
+		player.special = player.max_special
+	elif mid >= 0.0:
+		_set_gauge(player, mid)
+	var landed := await _until(func() -> bool: return not got.is_empty(), 90)
+	battle.hit_landed.disconnect(heard)
+	await _step(66)   # 施放的动作播完、冷却(1 秒)也好得差不多了
+	return int(got[0]) if cast and landed else -1
+
+## 职业表 special 里的档位(bands)和过热(overheat): 读出来的值、按档位查伤害倍率的边界; 写坏了每一处都报出来、换成能用的;
+## 没写的职业照旧(没有档位、不过热); 蒸汽师和它的两个占位技能(只有它看得到)
+func _test_heat_config() -> void:
+	JobDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	var heat := JobDB.special("steamwright")
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and heat != null and heat.name == "Temperature" and heat.max == 100.0 and heat.color == Color("ff9a3c")
+		and heat.gain == {"hit": 0.0, "kill": 0.0, "hurt": 0.0, "cast": 20.0, "per_second": 0.0} and heat.decay_after == 4.0 and heat.decay_per_second == 10.0
+		and _bands_of(heat) == [[50.0, 80.0], [80.0, 100.0], [100.0, 150.0]] and heat.overheat != null and heat.overheat.time == 5.0 and heat.overheat.damage == 200.0 and heat.overheat.cool_to == 0.0,
+		"HEAT CONFIG: the steamwright's gauge loads - Temperature, 0 to 100, +20 a cast, draining 10 a second after 4 s; three bands (weak below 50, normal to 80, half again as hard to 100) and overheating for 5 s with basic attacks at 200%")
+	var plain := true
+	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye"]:
+		var one := JobDB.special(id)
+		plain = plain and one != null and one.bands.is_empty() and one.overheat == null
+	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright"]) and JobDB.def("steamwright").portrait != null,
+		"HEAT CONFIG: the other classes' gauges have neither bands nor overheating - nothing changes for them; the steamwright is a third base class offered at character creation, with a portrait")
+	_check(SkillDB.skills_for("steamwright").size() == 25 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
+		and _shown("swordsman", ["steam_bolt", false, "steam_vent", false]) and _shown("archer", ["steam_bolt", false, "steam_vent", false]) and _shown("berserker", ["steam_vent", false])
+		and SkillDB.skill("steam_bolt").owner_class == "steamwright" and SkillDB.skill("steam_vent").owner_class == "steamwright"
+		and SkillDB.skill("steam_bolt").special.at(1) == 0.0 and SkillDB.skill("steam_vent").cooldown == 5.0,
+		"HEAT CONFIG: the two placeholder skills of the steam weapon belong to the steamwright alone - it sees the common skills plus those two, nobody else sees them; they cost MP, not temperature")
+	# 按档位查伤害: 边界(正好 50 是普通的一档, 正好 80 是加成的一档); 满着的是最高一档; 过热中普通攻击用强化的那一档、别的还是最高一档
+	_check(heat.damage_scale(0.0, false, true) == 80.0 and heat.damage_scale(0.4999, false, false) == 80.0 and heat.damage_scale(0.5, false, true) == 100.0 and heat.damage_scale(0.7999, false, false) == 100.0
+		and heat.damage_scale(0.8, false, true) == 150.0 and heat.damage_scale(0.9999, false, false) == 150.0 and heat.damage_scale(1.0, false, true) == 150.0 and heat.damage_scale(1.0, false, false) == 150.0,
+		"HEAT SCALE: 80% of the damage below half, 100% from half up to 80%, 150% from 80% up - the edges belong to the band above them (exactly 50 is normal, exactly 80 is the bonus)")
+	_check(heat.damage_scale(1.0, true, true) == 200.0 and heat.damage_scale(1.0, true, false) == 150.0,
+		"HEAT SCALE: overheating doubles basic attacks and leaves everything else (a shot already in the air) at the top band")
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": 150}]})
+	_check(JobDB.errors.is_empty() and JobDB.special("swordsman").damage_scale(1.0, true, true) == 150.0 and JobDB.special("swordsman").damage_scale(1.0, false, false) == 150.0,
+		"HEAT SCALE: a gauge with bands but no overheating block has no enhanced band to offer - asked about an overheated basic attack it answers with the top band")
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	var marks: Array[float] = [0.5, 0.8]
+	_check(heat.marks() == marks, "HEAT SCALE: the band edges for the HUD bar - half and 80%, the full mark itself is not one")
+	_check(JobDB.special("archer").damage_scale(0.9, false, true) == 100.0 and JobDB.special("archer").marks().is_empty() and JobDB.special("archer").damage_scale(1.0, false, true) == 100.0,
+		"HEAT SCALE: a gauge without bands never changes any damage, full or not")
+
+	# --- 写坏了: 每一处都报出来; 有一处坏的档位整块不要
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": "hot", "bandz": 1})
+	var g := JobDB.special("swordsman")
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.bands 不是一个数组 [{up_to, damage}, ...]: 'hot'") and _reports(JobDB.errors, "的 special 里有不认识的字段 'bandz'")
+		and g.bands.is_empty() and g.overheat == null, "HEAT VALIDATION: bands that are not an array are reported and count as no bands; a misspelt key next to them is reported too")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": []})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bands 至少要有一档") and JobDB.special("swordsman").bands.is_empty(), "HEAT VALIDATION: an empty band list is reported")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": ["hot", {"up_to": 50, "damage": -1, "extra": 1}, {"up_to": 50}, {"up_to": 120, "damage": true}]})
+	var gap := _missing(JobDB.errors, [
+		"的 special.bands[0] 不是一个对象 {up_to, damage}: 'hot'", "的 special.bands[1] 里有不认识的字段 'extra'", "的 special.bands[1].damage 要是一个 >= 0 的数(这一档里人物的伤害是百分之几): '-1'",
+		"的 special.bands[2].up_to 要一档比一档高(第一档要 > 0): '50'", "的 special.bands[3].damage 要是一个 >= 0 的数(这一档里人物的伤害是百分之几): 'true'", "的 special.bands 最后一档的 up_to 要正好是 100: '120'",
+	])
+	_check(JobDB.errors.size() == 6 and gap == "" and JobDB.special("swordsman").bands.is_empty(), "HEAT VALIDATION: every problem in the bands is reported (a band that is not an object, an unknown key, a negative / boolean damage, an edge that does not climb, a last edge short of or past 100) and the whole list is dropped  %s" % gap)
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": "80", "damage": 100}, {"up_to": 100}]})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bands[0].up_to 要是一个数(这一档到上限的百分之几为止): '80'") and JobDB.special("swordsman").bands.is_empty(),
+		"HEAT VALIDATION: an edge that is not a number is reported - and the list is dropped, a gap between bands would leave temperatures in no band")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 90, "damage": 100}]})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bands 最后一档的 up_to 要正好是 100: '90'") and JobDB.special("swordsman").bands.is_empty(), "HEAT VALIDATION: the last band has to end at the cap")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 0, "damage": 100}, {"up_to": 100}]})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bands[0].up_to 要一档比一档高(第一档要 > 0): '0'"), "HEAT VALIDATION: the first band has to start above zero")
+
+	# --- 过热写坏了: time 是它的头一项, 写坏了整块不要; damage / cool_to 写坏了换成默认值
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": 5})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.overheat 不是一个对象 {time, damage, cool_to}: '5'") and JobDB.special("swordsman").overheat == null,
+		"HEAT VALIDATION: an overheating block that is not an object is reported and counts as no overheating")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": 0, "extra": 1}})
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.overheat.time 要是一个 > 0 的数(过热几秒): '0'") and _reports(JobDB.errors, "的 special.overheat 里有不认识的字段 'extra'")
+		and JobDB.special("swordsman").overheat == null, "HEAT VALIDATION: an overheating time of zero and an unknown key are each reported; without a time there is no overheating")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": true}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.overheat.time 要是一个 > 0 的数(过热几秒): 'true'") and JobDB.special("swordsman").overheat == null,
+		"HEAT VALIDATION: true is not a number for the overheating time either")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": -3}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.overheat.time 要是一个 > 0 的数(过热几秒): '-3'") and JobDB.special("swordsman").overheat == null, "HEAT VALIDATION: a negative overheating time is reported")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"damage": 200, "cool_to": 20}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.overheat.time 要是一个 > 0 的数(过热几秒): '0.0'") and JobDB.special("swordsman").overheat == null,
+		"HEAT VALIDATION: an overheating block without a time is reported - how long is the one thing it cannot do without")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": 3}})
+	g = JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and g.overheat != null and g.overheat.time == 3.0 and g.overheat.damage == 100.0 and g.overheat.cool_to == 0.0,
+		"HEAT VALIDATION: a time alone is enough - the bonus damage is 100% (basic attacks unenhanced) and the temperature comes back to 0")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": INF}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.overheat.time 要是一个 > 0 的数(过热几秒)") and JobDB.special("swordsman").overheat == null,
+		"HEAT VALIDATION: a time that is not a finite number is reported")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": 2, "damage": -5, "cool_to": 100}})
+	g = JobDB.special("swordsman")
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.overheat.damage 要是一个 >= 0 的数(过热期间普通攻击的伤害是百分之几): '-5'") and _reports(JobDB.errors, "的 special.overheat.cool_to 要是一个 >= 0、不到 100 的数")
+		and g.overheat != null and g.overheat.time == 2.0 and g.overheat.damage == 100.0 and g.overheat.cool_to == 0.0,
+		"HEAT VALIDATION: a negative bonus damage falls back to 100%%, a cool-down to 100%% (it would overheat again at once) to 0 - the good time is kept  %s" % str(JobDB.errors))
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": 2, "cool_to": -1}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "cool_to 要是一个 >= 0、不到 100 的数(退热之后温度回到上限的百分之几; 是 100 的话刚退热又过热): '-1'") and JobDB.special("swordsman").overheat.cool_to == 0.0, "HEAT VALIDATION: a negative cool-down falls back to 0  %s" % str(JobDB.errors))
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "overheat": {"time": 2.5, "damage": 180, "cool_to": 40}})
+	g = JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and g.overheat != null and g.overheat.time == 2.5 and g.overheat.damage == 180.0 and g.overheat.cool_to == 40.0 and g.bands.is_empty(),
+		"HEAT VALIDATION: a well-formed overheating block loads with all three numbers - and works without bands")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": 150}]})
+	g = JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and _bands_of(g) == [[50.0, 80.0], [100.0, 150.0]] and g.overheat == null, "HEAT VALIDATION: bands work without an overheating block")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 100, "damage": 0}]})
+	g = JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and _bands_of(g) == [[100.0, 0.0]] and g.damage_scale(1.0, false, false) == 0.0, "HEAT VALIDATION: one band with no damage at all is a legal list (0 is a number) - everything deals nothing")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": -1}]})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bands[1].damage 要是一个 >= 0 的数(这一档里人物的伤害是百分之几): '-1'") and JobDB.special("swordsman").bands.is_empty(),
+        "HEAT VALIDATION: a list whose only problem is one bad damage is dropped as a whole too - the other band is not kept on its own")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100}]})
+	g = JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and _bands_of(g) == [[50.0, 80.0], [100.0, 100.0]], "HEAT VALIDATION: a band that does not say a damage deals the usual 100%")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"damage": 100}]})
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.bands[1].up_to 要是一个数(这一档到上限的百分之几为止): '<null>'") and _reports(JobDB.errors, "的 special.bands 最后一档的 up_to 要正好是 100: '50'")
+		and JobDB.special("swordsman").bands.is_empty(),
+		"HEAT VALIDATION: a band without an edge is reported - the edge is the one thing a band cannot do without (and the list then ends early, which is reported too)  %s" % str(JobDB.errors))
+	# 档位的上沿是占上限的百分之几: 上限 200 的条也一样
+	_use_class_special({"name": "Heat", "max": 200, "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": 150}]})
+	g = JobDB.special("swordsman")
+	var half: Array[float] = [0.5]
+	_check(JobDB.errors.is_empty() and g.damage_scale(0.4999, false, true) == 80.0 and g.damage_scale(0.5, false, true) == 150.0 and g.marks() == half,
+		"HEAT SCALE: band edges are shares of the cap - half of a 200 cap is 100, and the bar gets the same mark")
+	JobDB._reset()
+	JobDB.ensure_loaded()
+
+## 温度怎么改伤害(按打中那一刻的温度)、什么时候过热、过热期间放不出技能 / 普通攻击翻倍 / 温度停在满的、退热回到 cool_to;
+## 没写档位 / 过热的条照旧; 重生 / 换职业 / 读档 / 死了的时候
+func _test_heat_rules() -> void:
+	var spot := Vector2(455.0, 416.0)
+	var main := await _spawn_steamwright()
+	var player := _player(main)
+	var slime := _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	player.skills.add_sp(200)
+	for id in ["steam_bolt", "steam_vent", "war_cry"]:
+		player.skills.learn(id, player.level)
+	player.skills.set_slot(0, "steam_bolt")
+	player.skills.set_slot(1, "steam_vent")
+	player.skills.set_slot(2, "war_cry")
+	player.crit_rate = -1000.0   # 永不暴击(学技能会刷新能力, 所以放在后面)
+	var started: Array = []
+	var ended: Array = []
+	player.overheated.connect(func(time: float) -> void: started.append(time))
+	player.overheat_ended.connect(func() -> void: ended.append(1))
+	_check(Game.new_class == "" and player.class_id == "steamwright" and player.special_gauge().name == "Temperature" and player.max_special == 100.0 and player.skills.is_learned("steam_bolt")
+		and player.skills.is_learned("war_cry") and player.mp == float(player.max_mp) and not player.is_overheated() and player.overheat_left() == 0.0 and player.crit_rate < 0.0,
+		"HEAT: a character created as a steamwright starts with the Temperature gauge empty and can learn its two placeholder skills and the common ones")
+
+	# --- 普通攻击按打中那一刻的温度: 0 度八成、60 度照常、90 度多五成
+	var cut: int = player.basic_combo[0].damage
+	var hit0 := await _slash(main, slime, spot)
+	_set_gauge(player, 60.0)
+	var hit60 := await _slash(main, slime, spot)
+	_set_gauge(player, 90.0)
+	var hit90 := await _slash(main, slime, spot)
+	_check(hit0 == _scaled(player, cut, 0.8) and hit60 == _scaled(player, cut, 1.0) and hit90 == _scaled(player, cut, 1.5),
+		"HEAT DAMAGE: a basic attack deals 80%% at zero temperature, 100%% at 60 and 150%% at 90  [%d %d %d, expected %d %d %d]" % [hit0, hit60, hit90, _scaled(player, cut, 0.8), _scaled(player, cut, 1.0), _scaled(player, cut, 1.5)])
+	var edges := player.basic_combo[0]
+	_set_gauge(player, 49.99)
+	var at_50 := player.damage_scale(edges)
+	_set_gauge(player, 50.0)
+	var on_50 := player.damage_scale(edges)
+	_set_gauge(player, 79.99)
+	var at_80 := player.damage_scale(edges)
+	_set_gauge(player, 80.0)
+	var on_80 := player.damage_scale(edges)
+	_check(at_50 == 0.8 and on_50 == 1.0 and at_80 == 1.0 and on_80 == 1.5, "HEAT DAMAGE: the edges on the real character - 49.99 is weak and 50 normal, 79.99 normal and 80 the bonus  [%f %f %f %f]" % [at_50, on_50, at_80, on_80])
+
+	# --- 技能(蒸汽弹)一样: 放的时候 +20, 按它打中那一刻的温度算——飞着的时候温度变了, 伤害跟着变
+	_set_gauge(player, 0.0)
+	var bolt_cold := await _bolt(main, slime)
+	_set_gauge(player, 50.0)
+	var bolt_warm := await _bolt(main, slime)
+	_set_gauge(player, 70.0)
+	var bolt_hot := await _bolt(main, slime)
+	_check(bolt_cold == _scaled(player, 70, 0.8) and bolt_warm == _scaled(player, 70, 1.0) and bolt_hot == _scaled(player, 70, 1.5) and is_equal_approx(player.special, 90.0),
+		"HEAT DAMAGE: a shot costs no temperature and adds 20 when cast, then hits for the band it lands in - cast at 0 it lands at 20 (80%%), at 50 -> 70 (100%%), at 70 -> 90 (150%%)  [%d %d %d]" % [bolt_cold, bolt_warm, bolt_hot])
+	_set_gauge(player, 70.0)
+	var cooled := await _bolt(main, slime, 60.0)
+	_set_gauge(player, 50.0)
+	var heated := await _bolt(main, slime, 90.0)
+	_check(cooled == _scaled(player, 70, 1.0) and heated == _scaled(player, 70, 1.5),
+		"HEAT DAMAGE: what counts is the temperature when the shot lands, not when it was cast - cooled to 60 while it flew it hits for 100%%, heated to 90 it hits for 150%%  [%d %d]" % [cooled, heated])
+
+	# --- 第五发放完就满了: 当场过热, 一帧都不等
+	_set_gauge(player, 80.0)
+	var mp0 := player.mp
+	var cast_ok := player.try_cast(0)
+	_check(cast_ok and player.is_overheated() and is_equal_approx(player.overheat_left(), 5.0) and player.special == 100.0 and player.special_ratio() == 1.0 and started == [5.0] and ended.is_empty()
+		and player.mp == mp0 - 6.0, "OVERHEAT: the shot that fills the gauge overheats at once (before the next frame starts) - 5 s, the gauge full, overheated reported once")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)   # 施放动作播完才能试别的技能
+	var fails: Array = []
+	player.skill_failed.connect(func(def: SkillDef, why: String) -> void: fails.append([def.id, why]))
+	var mp_before := player.mp
+	var vent_ok := player.try_cast(1)
+	var cry_ok := player.try_cast(2)
+	_check(not vent_ok and not cry_ok and fails == [["steam_vent", "Overheated"], ["war_cry", "Overheated"]] and player.mp == mp_before and player.skills.cooldown_left("steam_vent") == 0.0
+		and player.skills.cooldown_left("war_cry") == 0.0 and player.state != Entity.State.ATTACK and not player._is_ready(SkillDB.skill("steam_vent")) and player._is_ready(SkillDB.skill("war_cry")) == false,
+		"OVERHEAT: overheated, no skill goes off - not an attack, not a buff; MP and cooldowns stay put, skill_failed says Overheated, and a forced cancel is not even buffered")
+	var hot_cut := await _slash(main, slime, spot)
+	_check(hot_cut == _scaled(player, cut, 2.0) and player.is_overheated(), "OVERHEAT DAMAGE: while overheated a basic attack deals 200%%  [%d, expected %d]" % [hot_cut, _scaled(player, cut, 2.0)])
+	_check(player.damage_scale(player.air_slash) == 2.0 and player.damage_scale(player.dash_attack) == 2.0 and player.damage_scale(player.basic_combo[2]) == 2.0
+		and player.damage_scale(SkillDB.attack(SkillDB.skill("steam_bolt"), 1)) == 1.5, "OVERHEAT DAMAGE: the air attack and the dash attack count as basic attacks (200%); a skill's hit stays at the top band (150%)")
+	var left0 := player.overheat_left()
+	await _step(60)
+	_check(player.is_overheated() and absf(player.overheat_left() - (left0 - 1.0)) < 0.02 and player.special == 100.0 and ended.is_empty(), "OVERHEAT: the time counts down by physics frames - a second later a second is gone, still overheated, the gauge still full")
+	await _until(func() -> bool: return not player.is_overheated(), 400)
+	_check(not player.is_overheated() and player.overheat_left() == 0.0 and player.special == 0.0 and ended.size() == 1 and started.size() == 1,
+		"OVERHEAT: when the time is up it ends - reported once, the temperature back to 0 (the configured cool_to), and not overheating again")
+	var cold_cut := await _slash(main, slime, spot)
+	_check(cold_cut == _scaled(player, cut, 0.8) and player.mp >= mp_before, "OVERHEAT: after cooling down the character is down in the weak band again")
+	player.mp = float(player.max_mp)
+	var again := player.try_cast(1)
+	_check(again and player.state == Entity.State.ATTACK and is_equal_approx(player.special, 20.0), "OVERHEAT: ...and skills go off again after cooling down (MP topped up first) - and raise the temperature by 20 as usual")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
+	# 已经放出去的蒸汽弹还在飞的时候过热了: 它那一下按最高一档算(150%), 不是普通攻击的 200%
+	_set_gauge(player, 70.0)
+	var in_flight := await _bolt(main, slime, -1.0, true)
+	_check(in_flight == _scaled(player, 70, 1.5) and started.size() == 2, "OVERHEAT DAMAGE: a shot already in the air when the gauge fills hits for the top band, not for the basic attacks' 200%%  [%d]" % in_flight)
+	await _until(func() -> bool: return not player.is_overheated(), 400)
+	await _drop(main)
+
+	# --- 换一份配置考其余的规则: 打中一下涨 40(三下过热)、不衰减、过热 2 秒、退热回到 40
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 40},
+		"bands": [{"up_to": 50, "damage": 80}, {"up_to": 80, "damage": 100}, {"up_to": 100, "damage": 150}], "overheat": {"time": 2, "damage": 180, "cool_to": 40}})
+	_check(JobDB.errors.is_empty(), "HEAT: setup - the test gauges below are valid configs")
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	player.crit_rate = -1000.0
+	started = []
+	ended = []
+	player.overheated.connect(func(time: float) -> void: started.append(time))
+	player.overheat_ended.connect(func() -> void: ended.append(1))
+	var battle: BattleSpace = main.get_node("Battle")
+	var hot_at_hit: Array = []
+	var probe := func(_a: Entity, _t: Entity, _h: Hitbox, _d: int) -> void: hot_at_hit.append(player.is_overheated())
+	battle.hit_landed.connect(probe)
+	cut = player.basic_combo[0].damage
+	var first := await _slash(main, slime, spot)
+	var second := await _slash(main, slime, spot)
+	_check(first == _scaled(player, cut, 0.8) and second == _scaled(player, cut, 0.8) and is_equal_approx(player.special, 80.0) and hot_at_hit == [false, false] and not player.is_overheated(),
+		"HEAT: with a gauge that rises by 40 on each hit (no decay) the first two hits land at 0 and at 40 - both still the weak band - and leave the gauge at 80  [%d %d]" % [first, second])
+	var third := await _slash(main, slime, spot)
+	battle.hit_landed.disconnect(probe)
+	_check(third == _scaled(player, cut, 1.5) and player.is_overheated() and hot_at_hit == [false, false, true] and started.size() == 1 and player.overheat_left() > 1.0 and player.overheat_left() <= 2.0
+		and player.special == 100.0,
+		"OVERHEAT: the hit that fills the gauge is paid at the temperature before it (80 -> 150%%) and overheats during the hit's own resolution - no frame in which a skill could still go  [%d, %.2f s left]" % [third, player.overheat_left()])
+	_check(player.damage_scale(player.basic_combo[0]) == 1.8 and player.damage_scale(SkillDB.attack(SkillDB.skill("steam_bolt"), 1)) == 1.5,
+		"OVERHEAT DAMAGE: the enhanced basic attacks use the configured number (180%), other hits the top band")
+	await _until(func() -> bool: return not player.is_overheated(), 300)
+	await _step(60)
+	_check(ended.size() == 1 and is_equal_approx(player.special, 40.0) and not player.is_overheated(), "OVERHEAT: cooling down leaves the temperature where cool_to says (40, and it stays there: this gauge does not decay), not at zero")
+	await _drop(main)
+
+	# --- 衰减的计时没有因为退热重新开始: 上一次涨是过热以前的事(早过了 0.5 秒), 所以退热之后剩下的温度接着往下掉
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "decay": {"after": 0.5, "per_second": 20}, "overheat": {"time": 2, "cool_to": 40}})
+	_check(JobDB.errors.is_empty(), "HEAT: setup - a gauge that drains half a second after a gain")
+	main = await _spawn_main()
+	player = _player(main)
+	player.gain_special(1000.0)
+	await _until(func() -> bool: return not player.is_overheated(), 300)
+	var at_cool: float = player.special
+	await _step(15)
+	_check(is_equal_approx(at_cool, 40.0) and absf(player.special - (40.0 - 20.0 * 15.0 / 60.0)) < 0.5,
+				"OVERHEAT: the decay timer is not restarted by cooling down - the leftover temperature drains at once (40 -> about 35 a quarter of a second later)  [%.2f -> %.2f]" % [at_cool, player.special])
+	await _drop(main)
+
+	# --- 过热期间温度停在满的: 不涨、不衰减
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 40, "per_second": 60}, "decay": {"after": 0.0, "per_second": 30}, "overheat": {"time": 4}})
+	_check(JobDB.errors.is_empty(), "HEAT: setup - a gauge that fills by itself and drains at once")
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	player.crit_rate = -1000.0
+	ended = []
+	player.overheat_ended.connect(func() -> void: ended.append(1))
+	var fill := await _until(func() -> bool: return player.is_overheated(), 300)   # 每秒净涨 30(涨 60、掉 30): 三秒多就满
+	var full_left := player.overheat_left()
+	await _step(60)
+	_check(fill and is_equal_approx(player.special, 100.0) and absf(player.overheat_left() - (full_left - 1.0)) < 0.02 and ended.is_empty(),
+		"OVERHEAT: while overheated the gauge stands full - it does not drain (30 a second here), only the time runs")
+	var held := await _slash(main, slime, spot)
+	_check(held > 0 and player.is_overheated() and player.special == 100.0 and ended.is_empty(), "OVERHEAT: a hit landed while overheated does not raise the gauge either - it is already full and stays exactly there")
+	await _until(func() -> bool: return not player.is_overheated(), 300)
+	_check(player.special < 2.0 and ended.size() == 1, "OVERHEAT: without cool_to the temperature is back at (about) zero when the overheating ends")
+	await _drop(main)
+
+	# --- 过热中打中一下不算"涨过": 衰减要 3 秒不涨才开始。过热 5 秒, 第 3 秒才打中那一下: 算涨过的话计时从那一刻起, 退热(第 5 秒)之后还得再等;
+	#     不算的话上一次涨是 5 秒前的事, 退热之后剩下的温度立刻开始掉
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 40}, "decay": {"after": 3.0, "per_second": 20}, "overheat": {"time": 5, "cool_to": 40}})
+	_check(JobDB.errors.is_empty(), "HEAT: setup - a slow decay, to tell a restarted timer from one left alone")
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	player.crit_rate = -1000.0
+	started = []
+	player.overheated.connect(func(time: float) -> void: started.append(time))
+	player.gain_special(1000.0)
+	await _step(180)
+	var during := await _slash(main, slime, spot)
+	var hit_while_hot := player.is_overheated()   # _slash 回来的时候还在过热: 那一下是过热中打中的
+	await _until(func() -> bool: return not player.is_overheated(), 300)
+	var just_cooled: float = player.special
+	await _step(60)
+	_check(during > 0 and hit_while_hot and is_equal_approx(just_cooled, 40.0) and absf(player.special - 20.0) < 0.5 and started.size() == 1,
+		"OVERHEAT: a hit landed while overheated is not a gain - the decay timer is not restarted by it, so the 40 left after cooling down drains at once (20 a second later), and the overheating is not started a second time by it  [%.2f -> %.2f]" % [just_cooled, player.special])
+	await _drop(main)
+
+	# --- 上限 200 的条: 退热回到上限的 40% = 80
+	_use_class_special({"name": "Heat", "max": 200, "color": "#ffffff", "gain": {"hit": 1}, "overheat": {"time": 0.5, "cool_to": 40}})
+	_check(JobDB.errors.is_empty(), "HEAT: setup - a 200 cap")
+	main = await _spawn_main()
+	player = _player(main)
+	player.gain_special(1000.0)
+	var was_hot := player.is_overheated()
+	await _step(31)
+	_check(was_hot and player.max_special == 200.0 and not player.is_overheated() and is_equal_approx(player.special, 80.0), "OVERHEAT: cool_to is a share of the cap - 40% of 200 is 80")
+
+	# --- 重生 / 读档 / 换职业: 过热跟着条一起退了, 不报
+	ended = []
+	player.overheat_ended.connect(func() -> void: ended.append(1))
+	player.reset(player.global_position)
+	_check(not player.is_overheated() and player.special == 0.0 and player.overheat_left() == 0.0 and ended.is_empty(), "OVERHEAT: respawning ends overheating with the gauge, without a report")
+	player.gain_special(1000.0)
+	player.apply_save(player.to_save())
+	_check(not player.is_overheated() and player.special == 0.0, "OVERHEAT: loading a save ends overheating with the gauge")
+	player.gain_special(1000.0)
+	var switched := player.set_base_class("archer")
+	_check(switched and not player.is_overheated() and player.overheat_left() == 0.0 and player.special == 0.0 and not player.has_special() and ended.is_empty(), "OVERHEAT: choosing another base class ends overheating with the gauge - and none of the three reports it")
+	await _drop(main)
+
+	# --- 死了的时候时间不走(和条一样), 复活了过热也没了
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "overheat": {"time": 4}})
+	main = await _spawn_main()
+	player = _player(main)
+	player.gain_special(1000.0)
+	var died_left := player.overheat_left()
+	player.die()
+	await _step(30)
+	var dead_left := player.overheat_left()
+	var back := await _until(func() -> bool: return not player.is_dead(), 200)
+	_check(is_equal_approx(dead_left, died_left) and back and not player.is_overheated() and player.special == 0.0,
+		"OVERHEAT: while dead the overheating time stands still like the gauge itself, and the respawn clears it")
+	await _drop(main)
+
+	# --- 没写档位的 / 没写过热的: 各管各的
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": 150}]})
+	main = await _spawn_main()
+	player = _player(main)
+	started = []
+	player.overheated.connect(func(time: float) -> void: started.append(time))
+	player.gain_special(1000.0)
+	await _step(30)
+	_check(not player.is_overheated() and started.is_empty() and player.damage_scale(player.basic_combo[0]) == 1.5 and player.damage_scale(player.air_slash) == 1.5
+		and player.special == 100.0, "HEAT: bands without an overheating block - a full gauge just sits full at the top band, nothing locks")
+	await _drop(main)
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "overheat": {"time": 1, "damage": 180}})
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	player.crit_rate = -1000.0
+	var plain_cut := await _slash(main, slime, spot)
+	var plain_scale := player.damage_scale(SkillDB.attack(SkillDB.skill("steam_bolt"), 1))
+	player.gain_special(1000.0)
+	_check(plain_cut == _scaled(player, player.basic_combo[0].damage, 1.0) and plain_scale == 1.0 and player.is_overheated() and player.damage_scale(player.basic_combo[0]) == 1.8
+		and player.damage_scale(SkillDB.attack(SkillDB.skill("steam_bolt"), 1)) == 1.0, "HEAT: overheating without bands - the damage is untouched until the gauge is full; then basic attacks use the overheating number and nothing else changes")
+	await _drop(main)
+
+	# --- 没有特殊能力条的: 伤害倍率一直是 1
+	_use_class_special(null, true)
+	main = await _spawn_main()
+	player = _player(main)
+	_check(not player.has_special() and player.damage_scale(player.basic_combo[0]) == 1.0 and player.damage_scale(player.air_slash) == 1.0,
+		"HEAT: a class without any gauge keeps the damage scale at 1")
+	await _drop(main)
+
+	# --- 真表: 剑士的斗气没有档位、不过热; 怪物的伤害倍率一直是 1
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	started = []
+	player.overheated.connect(func(time: float) -> void: started.append(time))
+	player.gain_special(1000.0)
+	await _step(30)
+	_check(player.special_gauge().name == "Battle Aura" and player.special == 100.0 and not player.is_overheated() and started.is_empty() and player.damage_scale(player.basic_combo[0]) == 1.0
+		and Hitbox.new(player, player.basic_combo[0]).damage() == _scaled(player, player.basic_combo[0].damage, 1.0), "HEAT: the swordsman's own gauge is full and changes nothing - no bands, no overheating, the damage as before")
+	_check(slime.damage_scale(slime.attack) == 1.0 and Hitbox.new(slime, slime.attack).damage() == roundi(float(slime.attack.damage) * 100.0 / 100.0), "HEAT: a monster's damage scale is 1")
+	await _drop(main)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+
+## 蒸汽师的那条状态条(档位的分界、过热时的样子)、头顶的飘字、技能栏的格子变暗、状态面板的姿势、换语言; 选人界面上的第三张职业卡片
+func _test_heat_ui() -> void:
+	var main := await _spawn_steamwright()
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _step(2)
+	var bar = hud.special_bar()
+	var marks: Array[float] = [0.5, 0.8]
+	_check(bar != null and bar.caption == "Temperature" and bar.translated and bar.color == Color("ff9a3c") and bar.marks == marks and bar.count_text() == "0 / 100"
+		and bar.overheat_left == 0.0 and hud.hp_bar().marks.is_empty() and hud.mp_bar().marks.is_empty(),
+		"HEAT UI: the steamwright's third bar is the temperature in its colour, with the band edges marked at half and at 80% - the HP / MP bars have no marks")
+	player.skills.add_sp(200)
+	for id in ["steam_bolt", "steam_vent", "war_cry"]:
+		player.skills.learn(id, player.level)
+	player.skills.set_slot(0, "steam_bolt")
+	player.skills.set_slot(1, "steam_vent")
+	player.skills.set_slot(2, "war_cry")
+	player.mp = float(player.max_mp)
+	_set_gauge(player, 80.0)
+	await _step(2)
+	_check(bar.count_text() == "80 / 100" and bar.caption_text() == "Temperature" and bar.ratio() == 0.8 and not skills_ui.bar_slot(0).dimmed and not skills_ui.bar_slot(1).dimmed and not skills_ui.bar_slot(2).dimmed,
+		"HEAT UI: at 80 the bar shows it (80 / 100) and the skill slots are lit")
+	player.try_cast(0)
+	await _step(2)
+	var shout: FloatingText = _floating_node(main, "Overheated")
+	_check(player.is_overheated() and bar.caption_text() == "Overheated" and bar.count_text() == "5 s" and bar.ratio() == 1.0 and bar.overheat_left > 4.9
+		and shout != null and shout.color == UiKit.OVERHEAT_COLOR and shout.font_size == 20 and skills_ui.bar_slot(0).dimmed and skills_ui.bar_slot(1).dimmed and skills_ui.bar_slot(2).dimmed
+		and _hud_label(main, "height").ends_with("(overheated)"),
+		"HEAT UI: overheated - the bar reads Overheated with the seconds left, Overheated floats overhead in the overheating colour, every skill slot dims, the status panel's stance says (overheated)")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
+	await _press("skill_2")   # 蒸汽喷发没有冷却(蒸汽弹自己还在冷却: 冷却里的键照旧什么都不报)
+	var refused: FloatingText = _floating_newest(main, "Overheated")
+	_check(refused != null and refused != shout and refused.color == UiKit.BAD and not player.is_queued_for_deletion(), "HEAT UI: pressing a skill key while overheated floats the reason in red")
+	await _until(func() -> bool: return not player.is_overheated(), 400)
+	await _step(2)
+	var cooled: FloatingText = _floating_node(main, "Cooled down")
+	_check(bar.caption_text() == "Temperature" and bar.count_text() == "0 / 100" and bar.overheat_left == 0.0 and cooled != null and cooled.color == UiKit.MP_COLOR
+		and not skills_ui.bar_slot(0).dimmed and not _hud_label(main, "height").ends_with("(overheated)"),
+		"HEAT UI: cooled down - the bar is the temperature again (0 / 100), Cooled down floats in blue, the slots light up, the stance line is back to normal")
+	# 中文
+	I18n.set_locale("zh_CN")
+	_set_gauge(player, 100.0)
+	await _step(2)
+	var zh_float: FloatingText = _floating_newest(main, "过热")
+	_check(bar.caption_text() == "过热" and bar.count_text() == "5 秒" and _hud_label(main, "height").ends_with("(过热)") and zh_float != null and player.class_title() == "蒸汽师",
+		"HEAT UI: in Chinese the bar, the seconds, the stance line, the floating word and the class name follow")
+	I18n.set_locale("en")
+	await _until(func() -> bool: return not player.is_overheated(), 400)
+	await _step(2)
+	# 技能窗口里: 蒸汽师看得到自己的两个占位技能, 看不到别的路线的
+	await _press("toggle_skills")
+	await _step(2)
+	_check(skills_ui.tree_ids().has("steam_bolt") and skills_ui.tree_ids().has("steam_vent") and not skills_ui.tree_ids().has("saint_edge") and not skills_ui.tree_ids().has("rage_swing")
+		and not skills_ui.tree_ids().has("god_blade") and skills_ui.tree_ids().has("rising_slash") and skills_ui.tree_slot("steam_bolt") != null,
+		"HEAT UI: the steamwright's skill tree holds its two placeholder skills next to the common ones - and none of the other classes' skills")
+	await _drop(main)
+
+	# --- 选人界面: 第三张职业卡片是蒸汽师, 选它之后说明跟着换
+	SaveDB.erase()
+	var title := await _spawn_title()
+	await _press("ui_accept")
+	_check(title.create_open() and title.create_step() == 1, "HEAT UI: an empty slot opens the creation panel")
+	title.name_edit().text_submitted.emit("Ada")
+	var third_card: TextureRect = title.class_portrait(2)
+	await _press("move_right")
+	await _press("move_right")
+	_check(title.create_step() == 2 and title.class_card_count() == 3 and title.class_name_at(2) == "Steamwright" and title.chosen_class() == 2
+		and title.class_desc_text() == I18n.t(JobDB.def("steamwright").desc) and third_card != null and third_card.texture != null,
+		"HEAT UI: the third class card is the Steamwright with its portrait; picking it shows its description (which spells out the temperature rules)")
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	_check(title.class_name_at(2) == "蒸汽师" and title.class_desc_text() == I18n.t(JobDB.def("steamwright").desc) and title.chosen_class() == 2, "HEAT UI: ...and in Chinese")
+	I18n.set_locale("en")
+	await _step(2)
+	title.queue_free()
+	await get_tree().process_frame
+
 # ---------------------------------------------------------------- 怪物头顶的信息 / 大血条
 ## 怪物表里的 hp_bars(生命条分几层)读得对、写坏了报得出来; 生命分层的算法; 名字按等级差上色的规则; 房间刷怪时定下身份(普通 / 精英 / Boss);
 ## 头顶的等级 / 名字 / 生命条: 什么时候显示、画什么字、跟着包围盒走; HUD 上精英 / Boss 的大血条和进房间的出场提示; 换了语言跟着换
@@ -20755,7 +21301,8 @@ func _test_title_screen() -> void:
 	_check(title.create_open() and title.create_step() == 1 and title.name_edit().text == "", "TITLE: it opens again with the name empty")
 	title.name_edit().text = "Ada"
 	await _tap_key(KEY_ENTER, "")
-	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 2 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
+	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 3 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
+		and title.class_name_at(2) == "Steamwright" \
 		and title.chosen_class() == 0 and title.class_desc_text() == I18n.t(JobDB.def("swordsman").desc) and title.create_back_button().visible and asked[0] == 0 \
 		and title.create_hint_text() == "A / D  class      Enter  create      Escape  back" and title.create_ok_button().text == "Create",
 		"TITLE: confirming the name leads to the class step - every base class of the table on a card, the first one chosen with its description")
@@ -20999,7 +21546,7 @@ func _test_title_screen() -> void:
 		"TITLE: with three base classes D / right walks on to the next one and wraps round at the end, A / left goes back the other way")
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 7, "TITLE: the real class table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 8, "TITLE: the real class table loads again afterwards")
 	title.queue_free()
 	await get_tree().process_frame
 	for i in JobDB.slots():
@@ -22158,9 +22705,9 @@ func _test_jobs_config() -> void:
 	CharacterDB.ensure_loaded()
 	SkillDB.ensure_loaded()
 	var ids := _class_ids(JobDB.classes())
-	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye"])
+	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright"])
 		and JobDB.slots() == 4 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and JobDB.has("swordsman") and not JobDB.has("nope") and JobDB.def("nope") == null,
-		"JOBS CONFIG: the class table loads without errors - seven test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
+		"JOBS CONFIG: the class table loads without errors - eight test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
 	var base := JobDB.def("swordsman")
 	var saint := JobDB.def("blade_saint")
 	var god := JobDB.def("blade_god")
@@ -22169,7 +22716,7 @@ func _test_jobs_config() -> void:
 		and base.level_text() == "" and saint.from == "swordsman" and saint.level == 5 and not saint.awaken and saint.level_text() == "Lv.5" and saint.growth == {"str": 2.0, "vit": 1.0} and saint.special == null
 		and god.from == "blade_saint" and god.level == 10 and god.awaken and berserk.growth == {"str": 3.0, "vit": 2.0, "hp": 8.0, "mp": 5.0, "spi": 1.0},
 		"JOBS CONFIG: a class's fields - the base class (no from, Lv.1), an advanced one (from / level / stat growth per level), an awakened one (awaken)")
-	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer"]) and JobDB.default_class() == "swordsman"
+	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright"]) and JobDB.default_class() == "swordsman"
 		and _class_ids(JobDB.line("blade_god")) == PackedStringArray(["swordsman", "blade_saint", "blade_god"]) and _class_ids(JobDB.next("swordsman")) == PackedStringArray(["blade_saint", "berserker"])
 		and JobDB.next("blade_god").is_empty() and JobDB.line("nope").is_empty() and JobDB.stage("swordsman") == 1 and JobDB.stage("blade_saint") == 2 and JobDB.stage("blood_lord") == 3 and JobDB.stage("nope") == 0,
 		"JOBS CONFIG: the base classes (the ones offered at character creation), the default one, the line of classes behind one, what comes next, the stage a class is at")
@@ -22217,7 +22764,7 @@ func _test_jobs_config() -> void:
 		"JOBS VALIDATION: a classes that is not a list, a name that is not an object and a slots that is not a number are each reported  [%d %s]" % [JobDB.errors.size(), str(JobDB.errors)])
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 7, "JOBS VALIDATION: the real table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 8, "JOBS VALIDATION: the real table loads again afterwards")
 	# --- 不写的都是默认值(角色栏 1 个、名字最长 12 个字、默认名 PLAYER); desc / from 不是文字的报出来
 	_use_classes({"classes": [{"id": "x", "name": "X", "desc": 5, "from": 7, "stats": "str"}]})
 	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "classes[0] 'x' 的 desc 要是一段文字") and _reports(JobDB.errors, "classes[0] 'x' 的 from 要是一段文字(上一档的 id): '7', 当基础职业")
@@ -22227,7 +22774,7 @@ func _test_jobs_config() -> void:
 		"JOBS VALIDATION: a desc / from that is not text and stats that is not an object are reported (the class stays, as a base class without growth); slots, the name's maximum and the default name are 1 / 12 / PLAYER when the table does not say  [%s]" % str(JobDB.errors))
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 7, "JOBS VALIDATION: the real table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 8, "JOBS VALIDATION: the real table loads again afterwards")
 
 	# --- 人物表里不再写特殊能力条(它是职业的东西); level_up.tp 写坏了报出来、当不给
 	var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
@@ -22257,7 +22804,7 @@ func _test_jobs_config() -> void:
 	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
 	var kept_skills: Array = []
 	for s: Dictionary in sd["skills"]:
-		if not ["saint_edge", "rage_swing", "god_blade", "blood_storm", "flame_slash", "frost_sting", "phantom_double"].has(str(s["id"])):
+		if not ["saint_edge", "rage_swing", "god_blade", "blood_storm", "flame_slash", "frost_sting", "phantom_double", "steam_bolt", "steam_vent"].has(str(s["id"])):
 			kept_skills.append(s)
 	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
 	var icon := "res://icon.svg"

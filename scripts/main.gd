@@ -133,6 +133,9 @@ func _ready() -> void:
 	game.player.item_blocked.connect(_on_item_blocked)
 	# 转职 / 觉醒了(交了转职任务): 头顶报一声, 觉醒另用横幅
 	game.player.class_changed.connect(_on_class_changed)
+	# 特殊能力条涨满了(过热)/ 退热了: 头顶各报一声
+	game.player.overheated.connect(_on_overheated)
+	game.player.overheat_ended.connect(_on_overheat_ended)
 	# 身上的装备磨到 0 了: 头顶报一句(数据在人物的 Inventory 里)
 	game.player.inventory.gear_worn_out.connect(_on_gear_worn_out)
 
@@ -453,6 +456,14 @@ func _on_class_changed(id: String, awakened: bool) -> void:
 
 func _level_text(to: int) -> String:
 	return I18n.f("LEVEL UP!  Lv.%d", [to]) if _level_gained == 1 else I18n.f("LEVEL UP!  x%d  ·  Lv.%d", [_level_gained, to])
+
+## 特殊能力条涨满了、过热了(见 Player._check_overheat): 头顶用过热的颜色报一声; 这期间技能放不出来, 普通攻击强化
+func _on_overheated(_time: float) -> void:
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Overheated"), UiKit.OVERHEAT_COLOR, 20)
+
+## 过热时间走完、退热了: 头顶报一声(法力条的蓝)
+func _on_overheat_ended() -> void:
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Cooled down"), UiKit.MP_COLOR, 18)
 
 ## 穿不上一件装备(等级不够): 头上报原因
 func _on_item_blocked(_def: ItemDef, reason: String) -> void:

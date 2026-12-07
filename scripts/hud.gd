@@ -122,6 +122,7 @@ func _process(_delta: float) -> void:
 	_mp_bar.set_stats(floori(player.mp), player.max_mp)
 	if _special_bar != null:
 		_special_bar.set_stats(floori(player.special), int(player.max_special))
+		_special_bar.overheat_left = player.overheat_left()
 	_update_big_bar()
 	# 分格 / 命中的信息只有在地城里才有意义
 	if dungeon == null or player.arena == null:
@@ -155,6 +156,8 @@ func _stance() -> String:
 				return I18n.t("(frozen)") if player.is_frozen() else I18n.t("(stunned)")
 			if player.is_rooted():
 				return I18n.t("(rooted)")
+			if player.is_overheated():
+				return I18n.t("(overheated)")
 			if player.is_airborne():
 				return I18n.t("(airborne)")
 			return I18n.t("(dashing)") if player.is_dashing() else I18n.t("(grounded)")
@@ -703,6 +706,7 @@ func _sync_special_bar() -> void:
 	_special_bar = _vital_bar(_vitals_box, gauge.name, gauge.color)
 	_special_bar.translated = true
 	_special_bar.glow_when_full = true
+	_special_bar.marks = gauge.marks()
 	_special_bar.set_stats(floori(player.special), int(player.max_special))
 
 func _vital_bar(parent: Control, caption: String, color: Color, key := "") -> VitalsBar:
@@ -871,7 +875,9 @@ func _spacer(parent: VBoxContainer, height: float) -> void:
 
 
 ## 底部中间那一块里的一条状态条: 深色的槽, 左边写它是什么(HP / MP / 特殊能力的名字), 彩色的填充, 右边写 "现在 / 上限"。
-## 文字自己画(条才 14 像素高, 摆 Label 放不下)。caption 是翻译键时画的时候才翻译, 所以换语言后 I18n 让它重画就够了
+## 特殊能力条还能带着档位的分界(marks: 条填到哪儿换一档, 画成细线), 过热的时候整条填满、换成过热的颜色, 左边写 Overheated、右边写还剩几秒
+## (见 Player.is_overheated)。文字自己画(条才 14 像素高, 摆 Label 放不下)。caption 是翻译键时画的时候才翻译, 所以换语言后 I18n 让它重画就够了;
+## 画出来的字测试 / 截图从 caption_text / count_text 读
 class VitalsBar extends Control:
 	const HEIGHT := 14.0
 	## 和下一条之间隔多少
@@ -894,6 +900,18 @@ class VitalsBar extends Control:
 	var skin_key := ""
 	## 攒满的时候描一圈亮边(特殊能力条: 攒够了才放得出要消耗它的技能)
 	var glow_when_full := false
+	## 档位的分界(条的 0.0 ~ 1.0; 特殊能力条按档位改伤害的那种才有, 见 CharacterDB.Special.marks)
+	var marks: Array[float] = []:
+		set(value):
+			if value != marks:
+				marks = value.duplicate()
+				queue_redraw()
+	## 过热还剩几秒(> 0 = 过热中, 见 Player.overheat_left)
+	var overheat_left := 0.0:
+		set(value):
+			if value != overheat_left:
+				overheat_left = value
+				queue_redraw()
 	var value := 0:
 		set(v):
 			if v != value:
@@ -918,20 +936,38 @@ class VitalsBar extends Control:
 	func ratio() -> float:
 		return 0.0 if max_value <= 0 else clampf(float(value) / float(max_value), 0.0, 1.0)
 
+	## 左边的字: HP / MP, 或者特殊能力的名字(过热中写 Overheated)
+	func caption_text() -> String:
+		if overheat_left > 0.0:
+			return I18n.t("Overheated")
+		return I18n.t(caption) if translated else caption
+
+	## 右边的 "现在 / 上限"(过热中写还剩几秒)
+	func count_text() -> String:
+		if overheat_left > 0.0:
+			return I18n.f("%d s", [ceili(overheat_left)])
+		return "%d / %d" % [value, max_value]
+
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		draw_rect(r, Color(0.10, 0.11, 0.16, 0.95))
 		var k := ratio()
+		var hot := overheat_left > 0.0
+		var paint := UiKit.OVERHEAT_COLOR if hot else color
 		if k > 0.0:
 			var fill := Rect2(1.0, 1.0, maxf((r.size.x - 2.0) * k, 2.0), r.size.y - 2.0)
-			UiKit.draw_fill(self, skin_key, fill, color)
+			UiKit.draw_fill(self, skin_key, fill, paint)
+		# 档位的分界: 每一档的上沿一道细线(画在填充的上面)
+		for mark in marks:
+			var x := 1.0 + (r.size.x - 2.0) * mark
+			draw_line(Vector2(x, 1.0), Vector2(x, r.size.y - 1.0), Color(0.0, 0.0, 0.0, 0.6), 1.0)
 		if glow_when_full and max_value > 0 and value >= max_value:
-			draw_rect(r.grow(-0.5), color.lightened(0.3), false, 1.0)
+			draw_rect(r.grow(-0.5), paint.lightened(0.3), false, 1.0)
 		var font := UiKit.font()
 		# 基线: 11 号字的大写高约 8 像素, 让它在 14 像素高的条里上下居中
 		var baseline := Vector2(PAD, (r.size.y + 8.0) * 0.5)
-		_text(font, baseline, I18n.t(caption) if translated else caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiKit.TEXT)
-		var count := "%d / %d" % [value, max_value]
+		_text(font, baseline, caption_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiKit.TEXT)
+		var count := count_text()
 		var w := font.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
 		_text(font, Vector2(r.end.x - PAD - w, baseline.y), count, HORIZONTAL_ALIGNMENT_LEFT, -1.0, UiKit.TEXT)
 

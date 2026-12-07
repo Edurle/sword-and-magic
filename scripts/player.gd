@@ -11,6 +11,9 @@ extends Entity
 ## 每一档有自己的属性成长(按等级算)和特殊能力条, 技能表里的技能可以写属于哪一档(职业链上有它才看得到、学得了, 见 SkillBook)
 ## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在职业表 classes.json 每一档的 special(JobDB.special);
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
+## 特殊能力条还能按档位改伤害、涨满了过热(职业表那一块的 bands / overheat, 蒸汽师的温度): 条填了几成落在哪一档, 打出去的伤害就是那一档的百分之几——
+## 按打中那一刻的温度算(见 damage_scale / Hitbox.damage); 涨满了就过热一段时间: 放不出技能、普通攻击强化、温度停在满的, 过完回到配置的位置
+## (见 _check_overheat / _tick_special)
 ## 自然回复(和 DNF 一样): HP / MP 每秒回一点(按等级的基础值 x 体力 / 精神 x 回复量的加成, 见 _refresh_stats),
 ## 死了不回、回到上限为止(见 _tick_regen); 升级 / 通关 / 复活 / 读档的时候回满(见 restore)。
 ## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
@@ -80,6 +83,10 @@ signal item_blocked(def: ItemDef, reason: String)
 signal class_changed(id: String, awakened: bool)
 ## 得到了 QP(任务 / 成就的奖励; 飘字用)
 signal qp_gained(amount: int)
+## 特殊能力条涨满了、过热了(飘字用): time = 过热几秒
+signal overheated(time: float)
+## 过热时间走完、退热了(飘字用)
+signal overheat_ended
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(70.0, 40.0)
@@ -150,8 +157,13 @@ var mp_regen := 0.0
 var _regen_carry := 0.0
 ## 特殊能力条的上限; 0 = 现在这个职业没有特殊能力(职业链上哪一档都没写 special), 界面不显示那一条
 var max_special := 0.0
-## 特殊能力条现在有多少(0 ~ max_special)
-var special := 0.0
+## 特殊能力条现在有多少(0 ~ max_special)。写过了之后看一眼是不是到上限了: 到了、这一条配了过热的就过热(见 _check_overheat)
+var special := 0.0:
+	set(value):
+		special = value
+		_check_overheat()
+## 过热还剩几秒(0 = 没有过热): 特殊能力条涨满了开始的, 这期间放不出技能、普通攻击强化、温度停在满的(见 _tick_special)
+var _overheat_left := 0.0
 ## 特殊能力条每种来源一次涨多少(键见 CharacterDB.GAIN_SOURCES) / 多少秒没涨之后每秒掉多少(0 = 不衰减)
 var _special_gain: Dictionary = {}
 var _special_decay_after := 0.0
@@ -385,6 +397,15 @@ func _timed(base: AttackDef) -> AttackDef:
 	def.damage = roundi(base.damage * _basic_scale)
 	return def
 
+## 打出去的伤害是原来的几倍(见 Hitbox.damage): 特殊能力条按档位给的那一个(条填了几成落在哪一档, 见 CharacterDB.Special.damage_scale),
+## 按打中那一刻的温度算。普通攻击 = 不是技能的判定段(地面连击 / 空中攻击 / 跑攻的 skill 是空的), 过热中用它强化出来的那一档;
+## 召唤物拿自己的攻击打、持续伤害不走这里, 都不吃。没有档位的条(剑士的斗气那些)一直是 1
+func damage_scale(def: AttackDef) -> float:
+	var gauge := special_gauge()
+	if gauge == null:
+		return 1.0
+	return gauge.damage_scale(special_ratio(), is_overheated(), def.skill == "") / 100.0
+
 ## 等级压制按人物的等级算(见 Entity.hit_chance)
 func combat_level() -> int:
 	return level
@@ -461,7 +482,7 @@ func apply_save(data: Dictionary) -> void:
 	_on_ailments_changed()
 	_refresh_stats()
 	restore()
-	special = 0.0
+	_empty_special()
 
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。
@@ -477,7 +498,7 @@ func try_cast(index: int) -> bool:
 	return _cast_skill(def)
 
 ## 放一个学了的主动技能(技能栏和指令都走这里)。返回放没放出来。
-## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够时不放, 发 skill_failed。
+## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够 / 过热中时不放, 发 skill_failed。
 ## by_command = 这一下是指令放的(直接搓出来的, 或者普攻 / 跑攻里按指令强制接的): 扣完 MP 回消耗的百分之几(向下取整, 不超过 MP 上限;
 ## 和 DNF 一样搓出来的有奖励), 回了的话发 mp_refunded。MP 够不够照全额消耗算: 指令不是用来救急的
 ## 空中技能(和 DNF 一样逐个技能配, 配置里的 air): 没配的和原来一样只能在地面上放; 配了 cast / hover / land 的空中也能放
@@ -494,6 +515,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if not is_airborne() and def.air == SkillDef.AIR_ONLY:
 		return false
 	if skills.cooldown_left(def.id) > 0.0:
+		return false
+	if is_overheated():
+		# 过热中(特殊能力条涨满了): 什么技能都放不出来, MP 和冷却都不动
+		skill_failed.emit(def, I18n.t("Overheated"))
 		return false
 	var rank := skills.rank(def.id)
 	var cost := int(def.mp.at(rank))
@@ -606,7 +631,7 @@ func set_base_class(id: String) -> bool:
 	if _stats_ready:
 		_refresh_stats()
 	_sync_gauge()
-	special = 0.0
+	_empty_special()
 	return true
 
 ## 现在的职业名(已翻译): 人物窗口 / 选人界面用(class_name 是关键字, 所以叫这个)
@@ -624,7 +649,7 @@ func advance_to(target: String) -> String:
 	class_id = target
 	skills.set_class(target)   # 它一定发 changed: 人物的能力跟着按新职业的成长重算一遍(见 _ready 里的连线)
 	_sync_gauge()
-	special = 0.0
+	_empty_special()
 	class_changed.emit(target, awakened)
 	return ""
 
@@ -640,6 +665,33 @@ func _sync_gauge() -> void:
 	_special_gain = gauge.gain if gauge != null else {}
 	_special_decay_after = gauge.decay_after if gauge != null else 0.0
 	_special_decay_per_second = gauge.decay_per_second if gauge != null else 0.0
+
+## 特殊能力条清零(重生 / 换职业 / 读档): 过热也一并退了, 不报
+func _empty_special() -> void:
+	_overheat_left = 0.0
+	special = 0.0
+
+## 是不是过热中(特殊能力条涨满了, 这一条配了过热的才有过热; 见 _tick_special)
+func is_overheated() -> bool:
+	return _overheat_left > 0.0
+
+## 过热还剩几秒(0 = 没有过热)
+func overheat_left() -> float:
+	return _overheat_left
+
+## 特殊能力条写过了之后看一眼: 涨到了上限、这一条配了过热的, 就过热(时间走完退热, 见 _tick_special)。
+## 怎么到上限的都算, 也不等下一帧: 打中涨的那一下是在 BattleSpace 里结算的(人物的帧走完之后), 下一帧开头人物就能出手了
+func _check_overheat() -> void:
+	var gauge := special_gauge()
+	if gauge != null and gauge.overheat != null and special >= gauge.max:
+		_overheat_left = gauge.overheat.time
+		overheated.emit(_overheat_left)
+
+## 过热时间走完: 退热, 温度回到 cool_to(配置的不到 100, 刚退热不会再过热——条的上限就是这一块自己的 max)。衰减的计时不动: 上一次涨是过热以前的事, 照原来的规矩算
+func _end_overheat() -> void:
+	_overheat_left = 0.0
+	special = max_special * special_gauge().overheat.cool_to / 100.0
+	overheat_ended.emit()
 
 ## 这个职业有没有特殊能力
 func has_special() -> bool:
@@ -663,9 +715,10 @@ func _on_debuffs_changed() -> void:
 func special_ratio() -> float:
 	return clampf(special / max_special, 0.0, 1.0) if has_special() else 0.0
 
-## 特殊能力条涨 amount(夹到上限里), 从此重新开始算衰减的时间。没有特殊能力 / amount <= 0 时什么都不做
+## 特殊能力条涨 amount(夹到上限里), 从此重新开始算衰减的时间。没有特殊能力 / amount <= 0 / 过热中时什么都不做
+## (过热中温度停在满的, 见 _tick_special)
 func gain_special(amount: float) -> void:
-	if not has_special() or amount <= 0.0:
+	if not has_special() or amount <= 0.0 or _overheat_left > 0.0:
 		return
 	special = clampf(special + amount, 0.0, max_special)
 	_special_gained_at = _now()
@@ -679,12 +732,20 @@ func spend_special(amount: float) -> bool:
 	special -= amount
 	return true
 
-## 特殊能力条随时间走: 配了 per_second 的每秒涨; 太久没涨过就往下掉(配了 decay 才掉)。死了不动
+## 特殊能力条随时间走: 配了 per_second 的每秒涨; 太久没涨过就往下掉(配了 decay 才掉)。死了不动。
+## 过热中不涨不落(温度停在满的), 只走时间, 走完退热(见 _end_overheat)
 func _tick_special(delta: float) -> void:
 	if not has_special() or is_dead():
 		return
+	if _overheat_left > 0.0:
+		_overheat_left -= delta
+		if _overheat_left <= 0.0:
+			_end_overheat()
+		return
 	if float(_special_gain.get("per_second", 0.0)) > 0.0:
 		gain_special(float(_special_gain["per_second"]) * delta)
+		if _overheat_left > 0.0:
+			return   # 这一下涨满了、过热了: 温度停在满的, 下面的衰减不再跑
 	if _special_decay_per_second > 0.0 and _now() - _special_gained_at >= _special_decay_after:
 		special = maxf(special - _special_decay_per_second * delta, 0.0)
 
@@ -799,9 +860,9 @@ func _queue_skill(button: String, slot := -1) -> bool:
 	_queued_by_command = by_command
 	return true
 
-## 这个技能现在放得出来吗, 只看冷却 / MP / 特殊能力(人物此刻的状态不算)
+## 这个技能现在放得出来吗, 只看冷却 / 过热 / MP / 特殊能力(人物此刻的状态不算)
 func _is_ready(def: SkillDef) -> bool:
-	if skills.cooldown_left(def.id) > 0.0:
+	if skills.cooldown_left(def.id) > 0.0 or is_overheated():
 		return false
 	var rank := skills.rank(def.id)
 	return mp >= float(int(def.mp.at(rank))) and special >= float(int(def.special.at(rank)))
@@ -1014,7 +1075,7 @@ func reset(pos: Vector2) -> void:
 	_dash_key = ""
 	_dash_tap = {}
 	_dash_hit = false
-	special = 0.0
+	_empty_special()
 	debuffs.clear()
 	if _stats_ready:
 		_refresh_stats()
