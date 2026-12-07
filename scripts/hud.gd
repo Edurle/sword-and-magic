@@ -123,6 +123,9 @@ func _process(_delta: float) -> void:
 	if _special_bar != null:
 		_special_bar.set_stats(floori(player.special), int(player.max_special))
 		_special_bar.overheat_left = player.overheat_left()
+		_special_bar.thirst_left = player.bloodthirst_left()
+		_special_bar.weak_left = player.weakened_left()
+		_special_bar.weak_total = player.weakened_total()
 	_update_big_bar()
 	# 分格 / 命中的信息只有在地城里才有意义
 	if dungeon == null or player.arena == null:
@@ -158,6 +161,10 @@ func _stance() -> String:
 				return I18n.t("(rooted)")
 			if player.is_overheated():
 				return I18n.t("(overheated)")
+			if player.is_bloodthirsty():
+				return I18n.t("(bloodthirsty)")
+			if player.is_weakened():
+				return I18n.t("(weakened)")
 			if player.is_airborne():
 				return I18n.t("(airborne)")
 			return I18n.t("(dashing)") if player.is_dashing() else I18n.t("(grounded)")
@@ -875,8 +882,10 @@ func _spacer(parent: VBoxContainer, height: float) -> void:
 
 
 ## 底部中间那一块里的一条状态条: 深色的槽, 左边写它是什么(HP / MP / 特殊能力的名字), 彩色的填充, 右边写 "现在 / 上限"。
-## 特殊能力条还能带着档位的分界(marks: 条填到哪儿换一档, 画成细线), 过热的时候整条填满、换成过热的颜色, 左边写 Overheated、右边写还剩几秒
-## (见 Player.is_overheated)。文字自己画(条才 14 像素高, 摆 Label 放不下)。caption 是翻译键时画的时候才翻译, 所以换语言后 I18n 让它重画就够了;
+## 特殊能力条还能带着档位的分界(marks: 条填到哪儿换一档, 画成细线); 过热的时候整条填满、换成过热的颜色, 左边写 Overheated、右边写还剩几秒
+## (见 Player.is_overheated); 渴战 / 虚弱的时候(见 Player.is_bloodthirsty / is_weakened)也是左边写状态、右边写还剩几秒: 渴战换成渴战的颜色、
+## 条还是战意(花掉了就看得出少了一截), 虚弱换成灰蓝、条从满往空退(画的是虚弱还剩多久——战意本身是空的, 不然只是一根空槽)。
+## 文字自己画(条才 14 像素高, 摆 Label 放不下)。caption 是翻译键时画的时候才翻译, 所以换语言后 I18n 让它重画就够了;
 ## 画出来的字测试 / 截图从 caption_text / count_text 读
 class VitalsBar extends Control:
 	const HEIGHT := 14.0
@@ -912,6 +921,23 @@ class VitalsBar extends Control:
 			if value != overheat_left:
 				overheat_left = value
 				queue_redraw()
+	## 渴战还剩几秒(> 0 = 渴战中, 见 Player.bloodthirst_left)
+	var thirst_left := 0.0:
+		set(value):
+			if value != thirst_left:
+				thirst_left = value
+				queue_redraw()
+	## 虚弱还剩几秒 / 一共几秒(> 0 = 虚弱中, 见 Player.weakened_left): 条按它俩的比从满往空退
+	var weak_left := 0.0:
+		set(value):
+			if value != weak_left:
+				weak_left = value
+				queue_redraw()
+	var weak_total := 0.0:
+		set(value):
+			if value != weak_total:
+				weak_total = value
+				queue_redraw()
 	var value := 0:
 		set(v):
 			if v != value:
@@ -936,24 +962,38 @@ class VitalsBar extends Control:
 	func ratio() -> float:
 		return 0.0 if max_value <= 0 else clampf(float(value) / float(max_value), 0.0, 1.0)
 
-	## 左边的字: HP / MP, 或者特殊能力的名字(过热中写 Overheated)
+	## 左边的字: HP / MP, 或者特殊能力的名字(过热 / 渴战 / 虚弱中写那一段的名字)
 	func caption_text() -> String:
 		if overheat_left > 0.0:
 			return I18n.t("Overheated")
+		if thirst_left > 0.0:
+			return I18n.t("Bloodthirst")
+		if weak_left > 0.0:
+			return I18n.t("Weakened")
 		return I18n.t(caption) if translated else caption
 
-	## 右边的 "现在 / 上限"(过热中写还剩几秒)
+	## 右边的 "现在 / 上限"(过热 / 渴战 / 虚弱中写还剩几秒)
 	func count_text() -> String:
-		if overheat_left > 0.0:
-			return I18n.f("%d s", [ceili(overheat_left)])
+		if overheat_left > 0.0 or thirst_left > 0.0 or weak_left > 0.0:
+			return I18n.f("%d s", [ceili(maxf(overheat_left, maxf(thirst_left, weak_left)))])
 		return "%d / %d" % [value, max_value]
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		draw_rect(r, Color(0.10, 0.11, 0.16, 0.95))
+		var paint := color
 		var k := ratio()
-		var hot := overheat_left > 0.0
-		var paint := UiKit.OVERHEAT_COLOR if hot else color
+		if overheat_left > 0.0:
+			# 过热: 温度停在满的, 整条填满、换成过热的颜色
+			paint = UiKit.OVERHEAT_COLOR
+			k = 1.0
+		elif thirst_left > 0.0:
+			# 渴战: 换成渴战的颜色, 条还是战意(满的, 渴战里花掉了就少一截)
+			paint = UiKit.BLOODTHIRST_COLOR
+		elif weak_left > 0.0:
+			# 虚弱: 战意是空的, 条画的是虚弱还剩多久(从满往空退)
+			paint = UiKit.WEAKENED_COLOR
+			k = clampf(weak_left / weak_total, 0.0, 1.0) if weak_total > 0.0 else 0.0
 		if k > 0.0:
 			var fill := Rect2(1.0, 1.0, maxf((r.size.x - 2.0) * k, 2.0), r.size.y - 2.0)
 			UiKit.draw_fill(self, skin_key, fill, paint)

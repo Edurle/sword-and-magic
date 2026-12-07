@@ -456,3 +456,8 @@ Needs %d sigil,还要 %d 枚魔法纹章,Needs %d sigils
 Sigil burst  ·  %s,纹章爆发  ·  %s,
 Needs a special gauge,职业没有特殊能力条,
 Needs sigils,职业没有魔法纹章,
+Bloodthirst,渴战,
+Weakened,虚弱,
+Recovered,缓过来了,
+(bloodthirsty),(渴战中),
+(weakened),(虚弱中),

@@ -25,6 +25,11 @@
 		{ "id": "sorceress", "name": "Sorceress", "desc": "A keeper of four elements: lightning, fire, ice and dark. Every elemental spell cast leaves a sigil of its element for a while, and each sigil held makes spells cost more MP. A powerful spell can spend a lot of MP and every sigil at once - what it does depends on the mix.",
 		  "portrait": "res://assets/ui/portrait_sorceress.png",
 		  "stats": { "int": 3, "mp": 4 },
-		  "sigils": { "time": 10, "cost_per": 10, "max": 4, "burst_min": 2 } }
+		  "sigils": { "time": 10, "cost_per": 10, "max": 4, "burst_min": 2 } },
+		{ "id": "warrioress", "name": "Warrioress", "desc": "A fighter who lives for the fray. Basic attacks build Battle Will; at 100 she goes bloodthirst for a while - hitting far harder and faster and drinking back part of the damage she deals - and is weakened for a while after.",
+		  "portrait": "res://assets/ui/portrait_warrioress.png",
+		  "stats": { "str": 2, "vit": 1 },
+		  "special": { "name": "Battle Will", "max": 100, "color": "#ff4f7e", "gain": { "basic": 10 }, "decay": { "after": 5, "per_second": 8 },
+			"bloodthirst": { "time": 8, "damage": 150, "attack_speed": 130, "move_speed": 130, "lifesteal": 10, "weaken": { "time": 5, "damage": 50, "speed": 50 } } } }
 	]
 }

@@ -129,9 +129,9 @@ func _refresh_window() -> void:
 	for id in ItemDB.ELEMENTS:
 		_set_row("el_" + id, str(roundi(float(player.element_power.get(id, 0.0)))), int(roundf(float(b.get("el_" + id, 0.0)))))
 		_set_row("res_" + id, str(roundi(float(player.element_resist.get(id, 0.0)))), int(roundf(float(b.get("res_" + id, 0.0)))))
-	# 百分比类的只有加成, 没有基础值: 加成那一格写 +12%
+	# 百分比类的只有加成, 没有基础值: 加成那一格写 +12%。攻速 / 移速两行算上渴战 / 虚弱给的那一截(见 Player.speed_bonus), 不然窗口里的数和实际的速度对不上
 	for key in ["attack_speed", "cast_speed", "move_speed", "basic", "skill"]:
-		_set_row(key, "", int(roundf(float(b.get(key, 0.0)))))
+		_set_row(key, "", int(roundf(float(b.get(key, 0.0)) + player.speed_bonus(key))))
 	_table.queue_redraw()
 	_elements.queue_redraw()
 

@@ -236,7 +236,8 @@ def images():
             k = y / HEIGHT
             px[x, y] = (int(26 + 30 * k), int(30 + 22 * k), int(60 + 40 * k), 255)
     save(img, "ui/title_bg.png")
-    for name, robe in (("swordsman", (170, 60, 60)), ("archer", (70, 140, 90)), ("steamwright", (184, 118, 60)), ("sorceress", (150, 96, 200))):
+    for name, robe in (("swordsman", (170, 60, 60)), ("archer", (70, 140, 90)), ("steamwright", (184, 118, 60)), ("sorceress", (150, 96, 200)),
+                       ("warrioress", (225, 70, 120))):
         img = Image.new("RGBA", (96, 120), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         d.rectangle([26, 50, 70, 119], fill=robe + (255,))

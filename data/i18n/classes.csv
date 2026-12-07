@@ -20,3 +20,6 @@ Steamwright,蒸汽师
 Temperature,温度
 Sorceress,女巫师
 "A keeper of four elements: lightning, fire, ice and dark. Every elemental spell cast leaves a sigil of its element for a while, and each sigil held makes spells cost more MP. A powerful spell can spend a lot of MP and every sigil at once - what it does depends on the mix.","掌着雷、火、冰、暗四种属性。每放一个带属性的法术，身上就留一枚对应属性的魔法纹章，存在一段时间；每枚纹章都让之后的法术更费 MP。强力法术能一次花掉大量 MP 和所有纹章——组合不同，效果不同。"
+Warrioress,女战士
+"A fighter who lives for the fray. Basic attacks build Battle Will; at 100 she goes bloodthirst for a while - hitting far harder and faster and drinking back part of the damage she deals - and is weakened for a while after.","越打越起劲的女战士。普通攻击攒战意，攒满 100 进入一段时间的渴战——伤害更高、出手和脚步更快，还能把自己打出的一部分伤害吸回来；渴战过后会虚弱一段时间。"
+Battle Will,战意

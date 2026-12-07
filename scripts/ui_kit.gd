@@ -13,6 +13,10 @@ const HP_COLOR := Color("e5484d")
 const MP_COLOR := Color("3e8ef7")
 ## 过热(特殊能力条涨满了, 见 Player.is_overheated): 那条状态条换成它、头顶报的那一句也是它。比生命值的红更橙, 满条的时候一眼看得出是过热了不是别的原因
 const OVERHEAT_COLOR := Color("ff5a36")
+## 渴战 / 虚弱(战意涨满了之后的两段, 见 Player.is_bloodthirsty / is_weakened): 那条状态条换成它们、头顶报的句子也是。
+## 渴战是比战意的玫瑰红更深的绯红(和过热的橙红、生命值的红分得开), 虚弱是灰蓝(一条没有力气的颜色)
+const BLOODTHIRST_COLOR := Color("ff1f5a")
+const WEAKENED_COLOR := Color("9aa3b8")
 
 ## 面板四周的留白(见 panel_style)
 const PANEL_SIDE := 14.0

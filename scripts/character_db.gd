@@ -54,7 +54,8 @@ const SHIELD_NAMES := ["Physical Shield", "Magic Shield"]
 const SHIELD_COLORS := [Color("ffb347"), Color("ff7ad9")]
 
 ## 特殊能力条(职业表 classes.json 里每一档职业的 special 那一块, 见 JobDB)。和 DNF 的职业专属能量一样是一槽资源:
-## 打中 / 打死 / 被打中 / 放技能 / 随时间涨, 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据
+## 打中 / 打死 / 被打中 / 放技能 / 随时间涨, 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据。
+## 涨满了之后可以有一段状态: 过热(overheat, 机器过载)或者渴战 -> 虚弱(bloodthirst, 越打越猛、猛完脱力), 两种不能都有
 class Special:
 	## 名字(英文原文, 翻译键)
 	var name := ""
@@ -71,6 +72,8 @@ class Special:
 	var bands: Array[Band] = []
 	## 涨满了之后的过热(配置里的 overheat); null = 涨满了也不过热
 	var overheat: Overheat = null
+	## 涨满了之后的渴战 -> 虚弱(配置里的 bloodthirst, 女战士的战意); null = 涨满了什么都不进。和过热不能都有(条涨满了只进一种状态)
+	var bloodthirst: Bloodthirst = null
 
 	## 人物打出去的伤害是原来的百分之几: 按条填了几成(ratio, 0.0 ~ 1.0)落在哪一档; 条满着的时候是最高一档。
 	## 过热中的普通攻击用 overheat 的 damage(放不出技能了, 只剩普通攻击, 见 Player.damage_scale)。没有档位的一直是 100
@@ -101,6 +104,24 @@ class Special:
 		var damage := 100.0
 		var cool_to := 0.0
 
+	## 渴战(条涨满了之后的一段, 和 DNF 里职业的"爆发 -> 疲劳"一个意思): 条涨满了就渴战 time 秒, 这期间人物的伤害是 damage%、
+	## 攻击速度 attack_speed%、移动速度 move_speed%, 打中一下回实际伤害的 lifesteal%(吸血); 时间走完战意归 0、进 weaken(写了的话)。
+	## 技能照常放得出来(过热才放不出)。规则在 Player(_check_bloodthirst / _tick_special), 这里只有数据
+	class Bloodthirst:
+		var time := 0.0
+		var damage := 100.0
+		var attack_speed := 100.0
+		var move_speed := 100.0
+		var lifesteal := 0.0
+		## 渴战完了的虚弱; null = 渴战完了直接回正常
+		var weaken: Weaken = null
+
+	## 虚弱(渴战之后的一段): 持续 time 秒, 这期间人物的伤害是 damage%、攻击速度和移动速度都是 speed%
+	class Weaken:
+		var time := 0.0
+		var damage := 100.0
+		var speed := 100.0
+
 ## 人物的基础属性(配置里 stats 的键): 成长 / 界面 / 四维的加成都用这一套写法。
 ## 四维的加成和装备属性用同一个键(ItemDB.STAT_INFO)
 const STATS := ["hp", "mp", "attack", "magic_attack", "str", "int", "vit", "spi"]
@@ -129,8 +150,13 @@ const DEFAULT_AILMENT_TIME := 1.0
 ## 护盾减伤的兜底值(%): 配置里缺了 / 写坏了用它。物理护盾减物理伤害、魔法护盾减魔法伤害, 各是 50
 const DEFAULT_SHIELD_CUT := 50.0
 const PATH := "res://data/character.json"
-## 特殊能力条靠什么涨(职业表里 special.gain 的键)
-const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second"]
+## 特殊能力条靠什么涨(职业表里 special.gain 的键)。hit 是任何一下打中(普攻和技能都算); basic 只有普通攻击打中才另涨这一项(地面连击 / 空中攻击 / 跑攻,
+## 女战士的战意靠它), 技能打中的不算
+const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second", "basic"]
+## 特殊能力条那一块里可以写的字段
+const SPECIAL_KEYS := ["name", "max", "color", "gain", "decay", "bands", "overheat", "bloodthirst"]
+## 渴战那一块里可以写的字段
+const BLOODTHIRST_KEYS := ["time", "damage", "attack_speed", "move_speed", "lifesteal", "weaken"]
 
 static var _max_level := 1
 ## 经验表: 第 i 项 = 从 i+1 级升到 i+2 级要的经验
@@ -440,8 +466,8 @@ static func parse_special(v, where: String, fail: Callable) -> Special:
 		fail.call("%s 不是一个对象: '%s'" % [where, str(v)])
 		return null
 	for k in v:
-		if not ["name", "max", "color", "gain", "decay", "bands", "overheat"].has(k):
-			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [name, max, color, gain, decay, bands, overheat])" % [where, str(k)])
+		if not SPECIAL_KEYS.has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [%s])" % [where, str(k), ", ".join(SPECIAL_KEYS)])
 	var s := Special.new()
 	s.name = str(v.get("name", ""))
 	if s.name == "":
@@ -483,6 +509,12 @@ static func parse_special(v, where: String, fail: Callable) -> Special:
 		s.bands = _parse_bands(v["bands"], "%s.bands" % where, fail)
 	if v.has("overheat"):
 		s.overheat = _parse_overheat(v["overheat"], "%s.overheat" % where, fail)
+	if v.has("bloodthirst"):
+		s.bloodthirst = _parse_bloodthirst(v["bloodthirst"], "%s.bloodthirst" % where, fail)
+	if s.overheat != null and s.bloodthirst != null:
+		# 条涨满了只进一种状态: 过热是先有的规矩, 留着它; 两块都写是写错了
+		fail.call("%s 里 overheat 和 bloodthirst 不能都写(条涨满了只进一种状态): bloodthirst 先当没写" % where)
+		s.bloodthirst = null
 	return s
 
 ## 特殊能力条的档位(职业表里 special.bands): [{up_to, damage}, ...], 从低到高(见 Special.Band)。
@@ -561,6 +593,56 @@ static func _parse_overheat(v, where: String, fail: Callable) -> Special.Overhea
 	else:
 		o.cool_to = float(cool)
 	return o
+
+## 渴战那一块(职业表里 special.bloodthirst): {time, damage, attack_speed, move_speed, lifesteal, weaken}(见 Special.Bloodthirst)。
+## 不是一个对象 / time 写坏了的整块不要(返回 null = 涨满了什么都不进): 渴战多久是它的头一项; 别的百分之几写坏了换成默认值(100 = 不变, 不吸)
+static func _parse_bloodthirst(v, where: String, fail: Callable) -> Special.Bloodthirst:
+	if not (v is Dictionary):
+		fail.call("%s 不是一个对象 {time, damage, attack_speed, move_speed, lifesteal, weaken}: '%s'" % [where, str(v)])
+		return null
+	for k in v:
+		if not BLOODTHIRST_KEYS.has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [%s])" % [where, str(k), ", ".join(BLOODTHIRST_KEYS)])
+	var time = v.get("time", 0.0)
+	if not _is_num(time) or float(time) <= 0.0:
+		fail.call("%s.time 要是一个 > 0 的数(渴战几秒): '%s'" % [where, str(time)])
+		return null
+	var b := Special.Bloodthirst.new()
+	b.time = float(time)
+	b.damage = _percent(v.get("damage", 100.0), "%s.damage" % where, "渴战中人物的伤害是百分之几", 100.0, fail)
+	b.attack_speed = _percent(v.get("attack_speed", 100.0), "%s.attack_speed" % where, "渴战中人物的攻击速度是百分之几", 100.0, fail)
+	b.move_speed = _percent(v.get("move_speed", 100.0), "%s.move_speed" % where, "渴战中人物的移动速度是百分之几", 100.0, fail)
+	b.lifesteal = _percent(v.get("lifesteal", 0.0), "%s.lifesteal" % where, "渴战中打中一下回实际伤害的百分之几(吸血)", 0.0, fail)
+	if v.has("weaken"):
+		b.weaken = _parse_weaken(v["weaken"], "%s.weaken" % where, fail)
+	return b
+
+## 虚弱那一块(职业表里 special.bloodthirst.weaken): {time, damage, speed}(见 Special.Weaken)。
+## 不是一个对象 / time 写坏了的整块不要(返回 null = 渴战完了直接回正常); damage / speed 写坏了换成 100
+static func _parse_weaken(v, where: String, fail: Callable) -> Special.Weaken:
+	if not (v is Dictionary):
+		fail.call("%s 不是一个对象 {time, damage, speed}: '%s'" % [where, str(v)])
+		return null
+	for k in v:
+		if not ["time", "damage", "speed"].has(k):
+			fail.call("%s 里有不认识的字段 '%s'(可以用的是 [time, damage, speed])" % [where, str(k)])
+	var time = v.get("time", 0.0)
+	if not _is_num(time) or float(time) <= 0.0:
+		fail.call("%s.time 要是一个 > 0 的数(虚弱几秒): '%s'" % [where, str(time)])
+		return null
+	var w := Special.Weaken.new()
+	w.time = float(time)
+	w.damage = _percent(v.get("damage", 100.0), "%s.damage" % where, "虚弱中人物的伤害是百分之几", 100.0, fail)
+	w.speed = _percent(v.get("speed", 100.0), "%s.speed" % where, "虚弱中人物的攻击速度和移动速度是百分之几", 100.0, fail)
+	return w
+
+## 渴战 / 虚弱那一块里的一个百分之几: 不写用 fallback; 写了就要是有限的数、>= 0, 不然交给 fail 报、也用 fallback。
+## what 接在报错的那句话里(这一项是什么)
+static func _percent(v, where: String, what: String, fallback: float, fail: Callable) -> float:
+	if not _is_num(v) or float(v) < 0.0:
+		fail.call("%s 要是一个 >= 0 的数(%s): '%s'" % [where, what, str(v)])
+		return fallback
+	return float(v)
 
 ## 是不是一个有限的数(true / false 不算)
 static func _is_num(v) -> bool:

@@ -14,6 +14,9 @@ extends Entity
 ## 特殊能力条还能按档位改伤害、涨满了过热(职业表那一块的 bands / overheat, 蒸汽师的温度): 条填了几成落在哪一档, 打出去的伤害就是那一档的百分之几——
 ## 按打中那一刻的温度算(见 damage_scale / Hitbox.damage); 涨满了就过热一段时间: 放不出技能、普通攻击强化、温度停在满的, 过完回到配置的位置
 ## (见 _check_overheat / _tick_special)
+## 战意(女战士的特殊能力条)涨满了之后是两段: 渴战 -> 虚弱(职业表那一块的 bloodthirst)。条涨满了当场进渴战: 伤害 / 攻速 / 移速按配置放大、打中一下吸血,
+## 技能照常放得出来; 时间走完战意归 0、进虚弱(伤害和速度按配置缩小), 再走完回正常(见 _check_bloodthirst / _tick_special)。
+## 涨战意靠普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
 ## 魔法纹章(女巫师, 和 DNF 的职业专属状态一个意思): 职业表 classes.json 每一档的 sigils(JobDB.Sigils)——放出带属性的技能就得一枚这种属性的纹章,
 ## 每枚存在一段时间(见 gain_sigil / _tick_sigils); 身上每有一枚, 之后放的技能 MP 消耗就多百分之几(见 mp_cost);
 ## 强力法术(技能表里的 burst)把纹章全消耗掉、报出消耗掉的组合(见 _cast_skill / sigils_burst)
@@ -93,11 +96,22 @@ signal overheat_ended
 ## 放了一个强力法术(技能表里的 burst, 见 _cast_skill): 把身上的魔法纹章全消耗掉了。mix = 消耗掉的组合 {属性 id(ItemDB.ELEMENTS): 几枚},
 ## 只有用了的那几种。"不同的组合有不同的效果"是另行设计的, 到时候接这里
 signal sigils_burst(def: SkillDef, mix: Dictionary)
+## 战意涨满了、进渴战了(飘字用): time = 渴战几秒
+signal bloodthirst_started(time: float)
+## 渴战时间走完、进虚弱了(飘字用): time = 虚弱几秒
+signal weakened(time: float)
+## 虚弱时间走完、回正常了(飘字用)
+signal weakness_ended
+## 渴战中打中一下、吸回了 amount 点 HP(飘字用)
+signal lifestealed(amount: int)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(70.0, 40.0)
 ## 方向键的动作(指令里记的就是它们)
 const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
+
+## 战意涨满了之后的两段(职业表 special 的 bloodthirst): 渴战 -> 虚弱; NONE = 都不在。过热另有 _overheat_left 记, 和这一套互斥(配置里不能都写)
+enum Phase { NONE, BLOODTHIRST, WEAKENED }
 
 ## 地面连击的每一段(basic_combo[0] 是第一下), 已经按攻速 / 普攻加成算过(_timed); 空中攻击 air_slash、跑攻 dash_attack 同理。
 ## 配置里的原版是 _basic_base / _air_base / _dash_base, 攻速 / 普攻加成变了会按原版重新算
@@ -163,13 +177,18 @@ var mp_regen := 0.0
 var _regen_carry := 0.0
 ## 特殊能力条的上限; 0 = 现在这个职业没有特殊能力(职业链上哪一档都没写 special), 界面不显示那一条
 var max_special := 0.0
-## 特殊能力条现在有多少(0 ~ max_special)。写过了之后看一眼是不是到上限了: 到了、这一条配了过热的就过热(见 _check_overheat)
+## 特殊能力条现在有多少(0 ~ max_special)。写过了之后看一眼是不是到上限了: 到了、这一条配了过热 / 渴战的就进那一段(见 _check_overheat / _check_bloodthirst)
 var special := 0.0:
 	set(value):
 		special = value
 		_check_overheat()
+		_check_bloodthirst()
 ## 过热还剩几秒(0 = 没有过热): 特殊能力条涨满了开始的, 这期间放不出技能、普通攻击强化、温度停在满的(见 _tick_special)
 var _overheat_left := 0.0
+## 战意涨满了之后现在在哪一段(见 Phase) / 这一段还剩几秒、一共几秒(底部那条在虚弱里画的是"还剩多久")
+var _phase: Phase = Phase.NONE
+var _phase_left := 0.0
+var _phase_total := 0.0
 ## 特殊能力条每种来源一次涨多少(键见 CharacterDB.GAIN_SOURCES) / 多少秒没涨之后每秒掉多少(0 = 不衰减)
 var _special_gain: Dictionary = {}
 var _special_decay_after := 0.0
@@ -336,14 +355,14 @@ func _refresh_stats() -> void:
 	# 减益把乘数压到 0 以下的时候整体按 0 算
 	hp_regen = maxf(0.0, CharacterDB.regen("hp", level) * (1.0 + float(vitality) / CharacterDB.divisor("hp")) * (1.0 + float(s.get("hp_regen", 0.0)) / 100.0))
 	mp_regen = maxf(0.0, CharacterDB.regen("mp", level) * (1.0 + float(spirit) / CharacterDB.divisor("mp")) * (1.0 + float(s.get("mp_regen", 0.0)) / 100.0))
-	move_speed = _base_move_speed * (1.0 + float(s.get("move_speed", 0.0)) / 100.0)
+	move_speed = _base_move_speed * (1.0 + float(s.get("move_speed", 0.0)) / 100.0) * _speed_scale(false)
 	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + JobDB.growth(class_id, "attack", level) + int(s.get("atk", 0)), strength, "attack")
 	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + JobDB.growth(class_id, "magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
 	defense = maxi(0, CharacterDB.scaled(int(s.get("def", 0)), vitality, "defense"))
 	magic_defense = maxi(0, CharacterDB.scaled(int(s.get("mdef", 0)), spirit, "magic_defense"))
 	# 攻速 / 施放速度加成: 动作的时间轴整体变快变慢, 动画播放速度跟着(见 _timed / _cast_skill);
-	# 普攻加成: 普通攻击的伤害放大
-	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
+	# 普攻加成: 普通攻击的伤害放大。攻速和移速再乘上渴战 / 虚弱给的倍率(见 _speed_scale): 进 / 出那一段的时候重算一遍, 速度跟着变、变完回去
+	attack_speed = maxf(0.2, (1.0 + float(s.get("attack_speed", 0.0)) / 100.0) * _speed_scale(true))
 	cast_speed = maxf(0.2, 1.0 + float(s.get("cast_speed", 0.0)) / 100.0)
 	_basic_scale = 1.0 + float(s.get("basic", 0.0)) / 100.0
 	# 暴击率 = 配置的基础值 + 加成(物理 / 魔法分开); 暴击伤害的加成加在配置的基数上; 命中率 / 回避率只有加成
@@ -407,13 +426,43 @@ func _timed(base: AttackDef) -> AttackDef:
 	return def
 
 ## 打出去的伤害是原来的几倍(见 Hitbox.damage): 特殊能力条按档位给的那一个(条填了几成落在哪一档, 见 CharacterDB.Special.damage_scale),
-## 按打中那一刻的温度算。普通攻击 = 不是技能的判定段(地面连击 / 空中攻击 / 跑攻的 skill 是空的), 过热中用它强化出来的那一档;
-## 召唤物拿自己的攻击打、持续伤害不走这里, 都不吃。没有档位的条(剑士的斗气那些)一直是 1
+## 按打中那一刻的温度算, 再乘上渴战 / 虚弱给的倍率(也按打中那一刻算, 见 _phase_damage)。普通攻击 = 不是技能的判定段(地面连击 / 空中攻击 / 跑攻的 skill 是空的),
+## 过热中用它强化出来的那一档; 召唤物拿自己的攻击打、持续伤害不走这里, 都不吃。没有档位的条(剑士的斗气那些)一直是 1
 func damage_scale(def: AttackDef) -> float:
 	var gauge := special_gauge()
 	if gauge == null:
 		return 1.0
-	return gauge.damage_scale(special_ratio(), is_overheated(), def.skill == "") / 100.0
+	return gauge.damage_scale(special_ratio(), is_overheated(), def.skill == "") / 100.0 * _phase_damage()
+
+## 渴战 / 虚弱给人物伤害乘的倍率; 不在那一段里是 1
+func _phase_damage() -> float:
+	match _phase:
+		Phase.BLOODTHIRST:
+			var b := _bloodthirst()
+			return b.damage / 100.0 if b != null else 1.0
+		Phase.WEAKENED:
+			var w := _weaken()
+			return w.damage / 100.0 if w != null else 1.0
+	return 1.0
+
+## 渴战 / 虚弱给速度乘的倍率: attack = true 是攻击速度, 不然是移动速度。渴战两样各用各的, 虚弱两样同一个数; 不在那一段里是 1
+func _speed_scale(attack: bool) -> float:
+	match _phase:
+		Phase.BLOODTHIRST:
+			var b := _bloodthirst()
+			return (b.attack_speed if attack else b.move_speed) / 100.0 if b != null else 1.0
+		Phase.WEAKENED:
+			var w := _weaken()
+			return w.speed / 100.0 if w != null else 1.0
+	return 1.0
+
+## 人物窗口里攻击速度 / 移动速度那一行的加成, 除装备等给的之外渴战 / 虚弱补上的那一截(百分之几; 别的键、不在那一段里是 0)。
+## 倍率是乘在 (1 + 装备等的加成) 上的, 所以补上的这一截也按乘的算: 两个数加起来正好是"合起来一共多了百分之几"。
+## 不带上它, 窗口里写的就和人物实际的速度对不上
+func speed_bonus(key: String) -> float:
+	if key != "attack_speed" and key != "move_speed":
+		return 0.0
+	return (1.0 + float(stat_bonuses.get(key, 0.0)) / 100.0) * (_speed_scale(key == "attack_speed") - 1.0) * 100.0
 
 ## 等级压制按人物的等级算(见 Entity.hit_chance)
 func combat_level() -> int:
@@ -687,11 +736,16 @@ func _sync_gauge() -> void:
 	_special_decay_after = gauge.decay_after if gauge != null else 0.0
 	_special_decay_per_second = gauge.decay_per_second if gauge != null else 0.0
 
-## 特殊能力条清零(重生 / 换职业 / 读档): 过热也一并退了, 不报; 魔法纹章也一并清掉
+## 特殊能力条清零(重生 / 换职业 / 读档): 过热 / 渴战 / 虚弱也一并退了, 不报; 魔法纹章也一并清掉。渴战 / 虚弱改过的攻速 / 移速跟着回去
 func _empty_special() -> void:
+	var in_phase := _phase != Phase.NONE
 	_overheat_left = 0.0
+	_phase = Phase.NONE
+	_phase_left = 0.0
 	special = 0.0
 	_sigils.clear()
+	if in_phase and _stats_ready:
+		_refresh_stats()
 
 ## 是不是过热中(特殊能力条涨满了, 这一条配了过热的才有过热; 见 _tick_special)
 func is_overheated() -> bool:
@@ -719,6 +773,87 @@ func _end_overheat() -> void:
 func has_special() -> bool:
 	return max_special > 0.0
 
+# ---------------------------------------------------------------- 战意: 渴战 -> 虚弱
+## 现在这个职业的渴战那一块(职业链上最近的一档写的 special 里的); null = 这一条涨满了什么都不进
+func _bloodthirst() -> CharacterDB.Special.Bloodthirst:
+	var gauge := special_gauge()
+	return gauge.bloodthirst if gauge != null else null
+
+## 现在这个职业的虚弱那一块(渴战那一块里的); null = 渴战完了直接回正常
+func _weaken() -> CharacterDB.Special.Weaken:
+	var b := _bloodthirst()
+	return b.weaken if b != null else null
+
+## 是不是渴战中(战意涨满了之后的强化, 见 _check_bloodthirst)
+func is_bloodthirsty() -> bool:
+	return _phase == Phase.BLOODTHIRST
+
+## 是不是虚弱中(渴战之后的那一段)
+func is_weakened() -> bool:
+	return _phase == Phase.WEAKENED
+
+## 渴战还剩几秒(0 = 现在不渴战)
+func bloodthirst_left() -> float:
+	return _phase_left if _phase == Phase.BLOODTHIRST else 0.0
+
+## 虚弱还剩几秒 / 一共几秒(不在虚弱里都是 0): 底部那条在虚弱里画的是"还剩多久"
+func weakened_left() -> float:
+	return _phase_left if _phase == Phase.WEAKENED else 0.0
+
+func weakened_total() -> float:
+	return _phase_total if _phase == Phase.WEAKENED else 0.0
+
+## 现在打中一下回百分之几的 HP(吸血): 只有渴战中有, 别的时候是 0
+func lifesteal() -> float:
+	var b := _bloodthirst()
+	return b.lifesteal if _phase == Phase.BLOODTHIRST and b != null else 0.0
+
+## 特殊能力条写过了之后看一眼: 涨到了上限、这一条配了渴战的, 就进渴战(时间走完进虚弱 / 回正常, 见 _tick_special)。
+## 怎么到上限的都算, 也不等下一帧(同过热): 把条打满的那一刀是在 BattleSpace 里结算的, 下一刀打中的时候就已经是渴战的伤害了。
+## 已经在渴战 / 虚弱里的不会被再触发一次: 那两段里战意不涨(gain_special)、只会往下走, 退出去的时候条先归 0
+func _check_bloodthirst() -> void:
+	var b := _bloodthirst()
+	if b == null or special < max_special:
+		return
+	_phase = Phase.BLOODTHIRST
+	_phase_left = b.time
+	_phase_total = b.time
+	bloodthirst_started.emit(_phase_left)
+	if _stats_ready:
+		_refresh_stats()
+
+## 渴战时间走完: 战意归 0(用光了); 配了虚弱的进虚弱(发 weakened), 没配的回正常。能力重算一遍: 攻速 / 移速跟着变
+func _end_bloodthirst() -> void:
+	special = 0.0
+	var w := _weaken()
+	if w != null:
+		_phase = Phase.WEAKENED
+		_phase_left = w.time
+		_phase_total = w.time
+		weakened.emit(_phase_left)
+	else:
+		_phase = Phase.NONE
+		_phase_left = 0.0
+	_refresh_stats()
+
+## 虚弱时间走完: 回正常(发 weakness_ended), 攻速 / 移速回去。战意本来就是 0, 从头攒
+func _end_weakness() -> void:
+	_phase = Phase.NONE
+	_phase_left = 0.0
+	weakness_ended.emit()
+	_refresh_stats()
+
+## 渴战中的吸血: 自己打中一下回目标实际掉的 HP 的 lifesteal%(四舍五入), 不超过 HP 上限; 回了才发 lifestealed(飘字用)。
+## 排在涨战意之前(见 _on_hit_landed): 把条打满的那一下自己不吸——它的伤害也没被渴战放大, 两样都按打中之前的状态算
+func _drink(damage: int) -> void:
+	var pct := lifesteal()
+	if pct <= 0.0 or damage <= 0 or is_dead():
+		return
+	var healed := mini(roundi(float(damage) * pct / 100.0), max_hp - hp)
+	if healed > 0:
+		hp += healed
+		lifestealed.emit(healed)
+
 ## 这个角色现在是不是霸体: 出着带霸体的技能(Entity 那边算), 或者身上挂着带霸体的增益(配置里的 armor)
 func has_super_armor() -> bool:
 	if super():
@@ -737,10 +872,10 @@ func _on_debuffs_changed() -> void:
 func special_ratio() -> float:
 	return clampf(special / max_special, 0.0, 1.0) if has_special() else 0.0
 
-## 特殊能力条涨 amount(夹到上限里), 从此重新开始算衰减的时间。没有特殊能力 / amount <= 0 / 过热中时什么都不做
-## (过热中温度停在满的, 见 _tick_special)
+## 特殊能力条涨 amount(夹到上限里), 从此重新开始算衰减的时间。没有特殊能力 / amount <= 0 / 过热中 / 渴战或虚弱中的时候什么都不做
+## (过热中温度停在满的; 渴战 / 虚弱里战意不涨——虚弱里砍几下又能立刻进渴战的话, 虚弱就成了摆设)
 func gain_special(amount: float) -> void:
-	if not has_special() or amount <= 0.0 or _overheat_left > 0.0:
+	if not has_special() or amount <= 0.0 or _overheat_left > 0.0 or _phase != Phase.NONE:
 		return
 	special = clampf(special + amount, 0.0, max_special)
 	_special_gained_at = _now()
@@ -755,7 +890,7 @@ func spend_special(amount: float) -> bool:
 	return true
 
 ## 特殊能力条随时间走: 配了 per_second 的每秒涨; 太久没涨过就往下掉(配了 decay 才掉)。死了不动。
-## 过热中不涨不落(温度停在满的), 只走时间, 走完退热(见 _end_overheat)
+## 过热中不涨不落(温度停在满的), 只走时间, 走完退热(见 _end_overheat)。渴战 / 虚弱里也一样只走时间, 战意不动, 走完进下一段 / 回正常
 func _tick_special(delta: float) -> void:
 	if not has_special() or is_dead():
 		return
@@ -764,25 +899,38 @@ func _tick_special(delta: float) -> void:
 		if _overheat_left <= 0.0:
 			_end_overheat()
 		return
+	if _phase != Phase.NONE:
+		_phase_left -= delta
+		if _phase_left <= 0.0:
+			if _phase == Phase.BLOODTHIRST:
+				_end_bloodthirst()
+			else:
+				_end_weakness()
+		return
 	if float(_special_gain.get("per_second", 0.0)) > 0.0:
 		gain_special(float(_special_gain["per_second"]) * delta)
-		if _overheat_left > 0.0:
-			return   # 这一下涨满了、过热了: 温度停在满的, 下面的衰减不再跑
+		if _overheat_left > 0.0 or _phase != Phase.NONE:
+			return   # 这一下满了、过热了 / 进渴战了: 条停在满的, 下面的衰减不再跑
 	if _special_decay_per_second > 0.0 and _now() - _special_gained_at >= _special_decay_after:
 		special = maxf(special - _special_decay_per_second * delta, 0.0)
 
 ## 命中结算完(BattleSpace 发的): 打中一下涨 hit, 这一下把怪打死再涨 kill; 被打中一下涨 hurt。
+## 打中的是普通攻击(地面连击 / 空中攻击 / 跑攻: 判定段不是技能的)再涨 basic——战意靠这个; 技能打中的只涨 hit 那些原有的项。
+## 渴战中先吸血(见 _drink): 把条打满的那一下自己不吸。
 ## 也是装备磨损的时候(和 DNF 一样): 自己打中一下(召唤物打中的不算)武器磨, 自己被打中一下防具磨(见 Inventory.wear);
 ## 没有特殊能力条的人物照样磨
-func _on_hit_landed(attacker: Entity, target: Entity, _hitbox: Hitbox, _damage: int) -> void:
+func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
 		inventory.wear("attack")
+		_drink(damage)
 	elif target == self:
 		inventory.wear("hit")
 	if not has_special():
 		return
 	if attacker == self:
 		gain_special(float(_special_gain.get("hit", 0.0)))
+		if hitbox.def.skill == "":
+			gain_special(float(_special_gain.get("basic", 0.0)))
 		if target != self and target.is_dead():
 			gain_special(float(_special_gain.get("kill", 0.0)))
 	elif target == self:

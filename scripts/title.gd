@@ -26,6 +26,10 @@ const NAME_SETTING := "application/config/name"
 const BUTTON_SIZE := Vector2(260.0, 36.0)
 const CARD_SIZE := Vector2(276.0, 108.0)
 const CLASS_CARD_SIZE := Vector2(236.0, 46.0)
+## 创建角色时一排职业卡片一共这么宽(四张 236 的卡片 + 中间的缝), 卡片之间隔多少。基础职业超过四个卡片就变窄, 一排永远放得下
+## (第五个基础职业是女战士, 再多下去按 236 宽会顶到屏幕两边); 头像照旧
+const CLASS_ROW_WIDTH := 968.0
+const CLASS_CARD_GAP := 8.0
 ## 职业卡片上头像多大(任务 44): 职业名下面
 const PORTRAIT_SIZE := Vector2(72.0, 90.0)
 
@@ -645,10 +649,16 @@ func _build_slot_card(parent: Container, index: int) -> Button:
 	_card_detail.append(detail)
 	return card
 
+## count 个基础职业时一张职业卡片多宽: 不超过四个是 CLASS_CARD_SIZE.x, 再多就变窄到一排放得下(CLASS_ROW_WIDTH)
+static func _class_card_width(count: int) -> float:
+	if count <= 1:
+		return CLASS_CARD_SIZE.x
+	return minf(CLASS_CARD_SIZE.x, floorf((CLASS_ROW_WIDTH - CLASS_CARD_GAP * float(count - 1)) / float(count)))
+
 ## 创建角色时的一个职业: 一行职业名, 配了头像的(职业表的 portrait, 任务 44)名字下面印头像。
-## 职业名永远是卡片里那一竖排的第一个(写文字的地方按它取)
-func _build_class_card(parent: Container, index: int) -> Button:
-	var card := _new_card(parent, CLASS_CARD_SIZE)
+## 职业名永远是卡片里那一竖排的第一个(写文字的地方按它取); width = 卡片多宽(见 _class_card_width)
+func _build_class_card(parent: Container, index: int, width: float) -> Button:
+	var card := _new_card(parent, Vector2(width, CLASS_CARD_SIZE.y))
 	card.pressed.connect(_choose.bind(index))
 	card.mouse_entered.connect(_choose.bind(index))
 	var box: Container = card.get_child(0).get_child(0)
@@ -656,7 +666,7 @@ func _build_class_card(parent: Container, index: int) -> Button:
 	var portrait: Texture2D = JobDB.base_classes()[index].portrait
 	if portrait != null:
 		# 头像印在职业名下面: 卡片跟着长高(职业名那一行的高度 + 头像的), 不然头像画到卡片外面、压住下面选中的职业的说明
-		card.custom_minimum_size = Vector2(CLASS_CARD_SIZE.x, CLASS_CARD_SIZE.y + PORTRAIT_SIZE.y + 4.0)
+		card.custom_minimum_size = Vector2(width, CLASS_CARD_SIZE.y + PORTRAIT_SIZE.y + 4.0)
 		var picture := TextureRect.new()
 		picture.texture = portrait
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -674,6 +684,10 @@ func class_portrait(index: int) -> TextureRect:
 		if node is TextureRect:
 			return node
 	return null
+
+## 第 index 张职业卡片(测试 / 截图用; 越界是 null)
+func class_card(index: int) -> Control:
+	return _class_cards[index] if index >= 0 and index < _class_cards.size() else null
 
 ## 一张空卡片: 一个按钮(不抢键盘焦点), 里面是一圈留白 + 一竖排。返回卡片, 它里面那一竖排是 卡片.get_child(0).get_child(0)
 func _new_card(parent: Container, size: Vector2) -> Button:
@@ -763,11 +777,12 @@ func _build_create() -> void:
 	_class_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_class_label.custom_minimum_size = Vector2(360.0, 0.0)
 	_class_row = HBoxContainer.new()
-	_class_row.add_theme_constant_override("separation", 8)
+	_class_row.add_theme_constant_override("separation", int(CLASS_CARD_GAP))
 	_class_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(_class_row)
+	# 基础职业不超过四个, 卡片就是 CLASS_CARD_SIZE 那么宽; 再多就一起变窄, 一排还是 CLASS_ROW_WIDTH 宽
 	for i in JobDB.base_classes().size():
-		_class_cards.append(_build_class_card(_class_row, i))
+		_class_cards.append(_build_class_card(_class_row, i, _class_card_width(JobDB.base_classes().size())))
 	_class_desc = UiKit.label("", HINT, 13, box)
 	_class_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_class_desc.custom_minimum_size = Vector2(480.0, 0.0)

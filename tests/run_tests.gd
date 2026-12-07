@@ -25,6 +25,7 @@ extends Node
 ## + 通关重置技能冷却(和 DNF 一样: 清空 Boss 房那一下技能冷却全没、当场能再放、技能栏的遮罩跟着没了; 增益和消耗品的冷却带着走, 重打 / 回城 / 进地牢 / 复活都不重置)
 ## + 奇遇房的事件(events.json 和地牢配置里的 events: 宝箱 / 商人(地牢里的商店)/ 治疗 / 赌一把; 配置、房间里的摆放、用没用过记在地牢里、按 X 的次序、横幅 / 飘字)
 ## + 魔法纹章(女巫师: 放带属性的技能得一枚纹章、每枚让后面的技能多花 MP、强力法术把纹章全消耗掉; 职业表的 sigils、技能的 burst、只对有那种资源的职业开的技能; 配置、规则、界面)
+## + 战意(女战士: 普攻打中才涨、满了进渴战(伤害 / 攻速 / 移速放大、吸血)、完了虚弱; 职业表的 bloodthirst / weaken 和 gain.basic; 配置、规则、界面)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ##   调试的时候只跑其中一个(开头的准备和结尾的收拾照旧): 在后面加 -- --only=_test_xxx
@@ -1593,6 +1594,10 @@ func _run() -> void:
 	await _test_sigils_config()
 	await _test_sigils_rules()
 	await _test_sigils_ui()
+	print("=== will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI) ===")
+	await _test_will_config()
+	await _test_will_rules()
+	await _test_will_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -3414,7 +3419,7 @@ func _test_drops_art() -> void:
 	# 头像和选人界面的背景图
 	var title := await _spawn_title()
 	var base := JobDB.base_classes()
-	var portraits := base.size() == 4
+	var portraits := base.size() == 5
 	for i in base.size():
 		var pic := title.class_portrait(i)
 		portraits = portraits and (pic != null and pic.texture == base[i].portrait and pic.custom_minimum_size == TitleScreen.PORTRAIT_SIZE
@@ -17361,7 +17366,7 @@ func _test_character_ui() -> void:
 func _test_special_config() -> void:
 	var gauge := JobDB.special("swordsman")
 	_check(JobDB.errors.is_empty() and gauge != null and gauge.name == "Battle Aura" and gauge.max == 100.0 and gauge.color == Color("7cf2d8")
-		and gauge.gain == {"hit": 4.0, "kill": 12.0, "hurt": 0.0, "cast": 6.0, "per_second": 0.0} and gauge.decay_after == 8.0 and gauge.decay_per_second == 5.0,
+		and gauge.gain == {"hit": 4.0, "kill": 12.0, "hurt": 0.0, "cast": 6.0, "per_second": 0.0, "basic": 0.0} and gauge.decay_after == 8.0 and gauge.decay_per_second == 5.0,
 		"SPECIAL CONFIG: the first class's special ability loads (Battle Aura, cap 100, +4 a hit, +12 a kill, +6 a cast, drains 5 a second after 8 s without a gain)  %s" % str(JobDB.errors))
 	var burst := SkillDB.skill("aura_burst")
 	_check(burst.special.at(1) == 50.0 and burst.special.at(5) == 50.0 and SkillDB.skill("rising_slash").special.at(1) == 0.0 and SkillDB.errors.is_empty(),
@@ -17752,14 +17757,14 @@ func _test_heat_config() -> void:
 	SkillDB.ensure_loaded()
 	var heat := JobDB.special("steamwright")
 	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and heat != null and heat.name == "Temperature" and heat.max == 100.0 and heat.color == Color("ff9a3c")
-		and heat.gain == {"hit": 0.0, "kill": 0.0, "hurt": 0.0, "cast": 20.0, "per_second": 0.0} and heat.decay_after == 4.0 and heat.decay_per_second == 10.0
+		and heat.gain == {"hit": 0.0, "kill": 0.0, "hurt": 0.0, "cast": 20.0, "per_second": 0.0, "basic": 0.0} and heat.decay_after == 4.0 and heat.decay_per_second == 10.0
 		and _bands_of(heat) == [[50.0, 80.0], [80.0, 100.0], [100.0, 150.0]] and heat.overheat != null and heat.overheat.time == 5.0 and heat.overheat.damage == 200.0 and heat.overheat.cool_to == 0.0,
 		"HEAT CONFIG: the steamwright's gauge loads - Temperature, 0 to 100, +20 a cast, draining 10 a second after 4 s; three bands (weak below 50, normal to 80, half again as hard to 100) and overheating for 5 s with basic attacks at 200%")
 	var plain := true
 	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye"]:
 		var one := JobDB.special(id)
 		plain = plain and one != null and one.bands.is_empty() and one.overheat == null
-	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress"]) and JobDB.def("steamwright").portrait != null,
+	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.def("steamwright").portrait != null,
 		"HEAT CONFIG: the other classes' gauges have neither bands nor overheating - nothing changes for them; the steamwright is a third base class offered at character creation, with a portrait")
 	_check(SkillDB.skills_for("steamwright").size() == 25 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
 		and _shown("swordsman", ["steam_bolt", false, "steam_vent", false]) and _shown("archer", ["steam_bolt", false, "steam_vent", false]) and _shown("berserker", ["steam_vent", false])
@@ -18201,7 +18206,7 @@ func _test_heat_ui() -> void:
 	var third_card: TextureRect = title.class_portrait(2)
 	await _press("move_right")
 	await _press("move_right")
-	_check(title.create_step() == 2 and title.class_card_count() == 4 and title.class_name_at(2) == "Steamwright" and title.chosen_class() == 2
+	_check(title.create_step() == 2 and title.class_card_count() == 5 and title.class_name_at(2) == "Steamwright" and title.chosen_class() == 2
 		and title.class_desc_text() == I18n.t(JobDB.def("steamwright").desc) and third_card != null and third_card.texture != null,
 		"HEAT UI: the third class card is the Steamwright with its portrait; picking it shows its description (which spells out the temperature rules)")
 	I18n.set_locale("zh_CN")
@@ -18268,10 +18273,10 @@ func _test_sigils_config() -> void:
 		and JobDB.def("sorceress").is_base() and JobDB.special("sorceress") == null and JobDB.def("sorceress").portrait != null and JobDB.def("sorceress").growth == {"int": 3.0, "mp": 4.0},
 		"SIGIL CONFIG: the sorceress's sigils load - each lives 10 s, each makes spells cost 10%% more MP, at most 4 at a time, the powerful spell takes 2; she is a fourth base class with no gauge of her own, with a portrait  [%s / %s]" % [str(JobDB.errors), str(SkillDB.errors)])
 	var plain := true
-	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright"]:
+	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright", "warrioress"]:
 		plain = plain and JobDB.sigils(id) == null
-	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress"]),
-		"SIGIL CONFIG: nobody else has sigils - the other three base classes and everything above them are as before")
+	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]),
+		"SIGIL CONFIG: nobody else has sigils - the other four base classes and everything above them are as before")
 	_check(rules.mp_cost(8.0, 0) == 8 and rules.mp_cost(8.0, 1) == 9 and rules.mp_cost(8.0, 2) == 10 and rules.mp_cost(8.0, 3) == 10 and rules.mp_cost(8.0, 4) == 11,
 		"SIGIL RULES: each sigil adds 10% of the spell's own cost, rounded - 8 becomes 9 / 10 / 10 / 11 with one / two / three / four sigils")
 	_check(rules.room_for(0) and rules.room_for(3) and not rules.room_for(4) and not rules.can_burst(0) and not rules.can_burst(1) and rules.can_burst(2) and rules.can_burst(5),
@@ -18802,8 +18807,8 @@ func _test_sigils_ui() -> void:
 	for i in title.class_card_count():
 		var picture: TextureRect = title.class_portrait(i)
 		var frame: Rect2 = picture.get_parent().get_parent().get_parent().get_global_rect()
-		fits = fits and frame.encloses(picture.get_global_rect()) and frame.size.x == 236.0 and frame.end.y <= desc_rect.position.y
-	_check(title.create_step() == 2 and title.class_card_count() == 4 and title.class_name_at(3) == "Sorceress" and title.chosen_class() == 3
+		fits = fits and frame.encloses(picture.get_global_rect()) and frame.size.x == TitleScreen._class_card_width(title.class_card_count()) and frame.end.y <= desc_rect.position.y
+	_check(title.create_step() == 2 and title.class_card_count() == 5 and title.class_name_at(3) == "Sorceress" and title.chosen_class() == 3
 		and title.class_desc_text() == I18n.t(JobDB.def("sorceress").desc) and fourth_card != null and fourth_card.texture != null,
 		"SIGIL UI: the fourth class card is the Sorceress with its portrait; picking it shows its description (which spells out the sigil rules)")
 	_check(fits and card_rect.size.y > 46.0 and desc_rect.position.y >= card_rect.end.y,
@@ -21877,6 +21882,675 @@ func _test_save_slots() -> void:
 	SaveDB.slot = "1"
 	_wipe_save()
 
+# ---------------------------------------------------------------- 战意: 渴战 -> 虚弱(女战士)
+## 生成主场景并进单房间的地牢, 新人物是女战士(和选人界面定职业走的是同一个口子: Game.new_class)
+func _spawn_warrioress() -> Node2D:
+	Game.new_class = "warrioress"
+	return await _spawn_main()
+
+## 人物站在 spot 左边 55 px 朝右放技能栏第 slot 格的技能, 等它打在 target 身上: 返回那一下的伤害(-1 = 没放出来 / 没打中)。
+## 打完等施放的动作播完
+func _skill_hit(main: Node2D, slot: int, target: Monster, spot: Vector2) -> int:
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	player.global_position = _at(main, spot + Vector2(-55.0, 0.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	target.global_position = _at(main, spot)
+	target.velocity = Vector2.ZERO
+	target.knockback = Vector2.ZERO
+	await _step(2)
+	var got: Array = []
+	var heard := func(_attacker: Entity, victim: Entity, _hitbox: Hitbox, damage: int) -> void:
+		if victim == target:
+			got.append(damage)
+	battle.hit_landed.connect(heard)
+	var cast := player.try_cast(slot)
+	var landed := await _until(func() -> bool: return not got.is_empty(), 90)
+	battle.hit_landed.disconnect(heard)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	return int(got[0]) if cast and landed else -1
+
+## 给人物学测试要用的通用技能(飞刃: 打一下、不挑飞; 斗气爆发: 要 50 点特殊能力), 技能栏第 0 / 1 格; 永不暴击
+func _learn_will_skills(player: Player) -> void:
+	player.skills.add_sp(600)
+	for id in ["flying_blade", "rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "charge_strike", "aura_burst"]:
+		player.skills.learn(id, 15)   # 等级直接给够: 斗气爆发的前置是冲撞斩, 它的前置是三连斩 3 级, 再往前是升龙斩 3 级
+	player.skills.set_slot(0, "flying_blade")
+	player.skills.set_slot(1, "aura_burst")
+	player.crit_rate = -1000.0   # 永不暴击(学技能会刷新能力, 所以放在后面)
+
+## 装备等的加成合在速度倍率里的那一个因子(1 + 加成 / 100): 人物窗口里攻速 / 移速写的那一截按它放大(见 Player.speed_bonus)
+func _gear_factor(player: Player, key: String) -> float:
+	return 1.0 + float(player.stat_bonuses.get(key, 0.0)) / 100.0
+
+## 把人物的四个信号记进 started(进渴战)/ weakened(进虚弱)/ ended(虚弱结束)/ drunk(吸血)里
+func _hear_will(player: Player, started: Array, weakened: Array, ended: Array, drunk: Array) -> void:
+	player.bloodthirst_started.connect(func(time: float) -> void: started.append(time))
+	player.weakened.connect(func(time: float) -> void: weakened.append(time))
+	player.weakness_ended.connect(func() -> void: ended.append(1))
+	player.lifestealed.connect(func(amount: int) -> void: drunk.append(amount))
+
+## 职业表 special 里的渴战(bloodthirst) / 虚弱(weaken)和普攻打中才涨的那一项(gain.basic): 读出来的值; 写坏了每一处都报出来、换成能用的;
+## 没写的职业照旧; 和过热互斥; 沿职业链继承; 女战士是第五个基础职业, 没有自己的占位技能(这套机制不靠技能)
+func _test_will_config() -> void:
+	JobDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	var will := JobDB.special("warrioress")
+	var b: CharacterDB.Special.Bloodthirst = will.bloodthirst if will != null else null
+	var w: CharacterDB.Special.Weaken = b.weaken if b != null else null
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and will != null and will.name == "Battle Will" and will.max == 100.0 and will.color == Color("ff4f7e")
+		and will.gain == {"hit": 0.0, "kill": 0.0, "hurt": 0.0, "cast": 0.0, "per_second": 0.0, "basic": 10.0} and will.decay_after == 5.0 and will.decay_per_second == 8.0
+		and will.bands.is_empty() and will.overheat == null and b != null and b.time == 8.0 and b.damage == 150.0 and b.attack_speed == 130.0 and b.move_speed == 130.0
+		and b.lifesteal == 10.0 and w != null and w.time == 5.0 and w.damage == 50.0 and w.speed == 50.0,
+		"WILL CONFIG: the warrioress's gauge loads - Battle Will, 0 to 100, +10 for every basic attack that lands, draining 8 a second 5 s after the last one; full -> bloodthirst for 8 s (150% damage, 130% attack and move speed, 10% lifesteal), then weakened for 5 s at half damage and speed")
+	_check(CharacterDB.GAIN_SOURCES.has("basic") and CharacterDB.GAIN_SOURCES.has("hit") and CharacterDB.GAIN_SOURCES.has("per_second"),
+		"WILL CONFIG: basic is one of the things a gauge can rise on, next to hit and the rest")
+	var plain := true
+	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright"]:
+		var one := JobDB.special(id)
+		plain = plain and one != null and one.bloodthirst == null and float(one.gain["basic"]) == 0.0
+	_check(plain and JobDB.special("sorceress") == null and JobDB.sigils("sorceress") != null,
+		"WILL CONFIG: the other classes' gauges have no bloodthirst and no basic-attack gain - nothing changes for them (the sorceress still has no gauge at all, only sigils)")
+	var job := JobDB.def("warrioress")
+	_check(job != null and job.is_base() and job.display_name == "Warrioress" and job.desc != "" and job.portrait != null and job.growth == {"str": 2.0, "vit": 1.0}
+		and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.next("warrioress").is_empty(),
+		"WILL CONFIG: the warrioress is the fifth base class offered at character creation, with a portrait and a growth toward Strength; no class comes after it yet")
+	_check(SkillDB.skills_for("warrioress").size() == 23 and SkillDB.skills_for("swordsman").size() == 23
+		and _shown("warrioress", ["aura_burst", true, "rising_slash", true, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
+		and _shown("sorceress", ["aura_burst", false]) and _shown("steamwright", ["aura_burst", true]),
+		"WILL CONFIG: the warrioress adds no skills of its own - it sees exactly the common ones, the gauge-consuming Aura Burst included (it has a gauge); nothing changes for the others")
+
+	# --- 写坏了: time 是它的头一项, 写坏了整块不要; 别的百分之几写坏了换成默认值
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": 5})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst 不是一个对象 {time, damage, attack_speed, move_speed, lifesteal, weaken}: '5'") and JobDB.special("swordsman").bloodthirst == null,
+		"WILL VALIDATION: a bloodthirst block that is not an object is reported and counts as none")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 0, "extra": 1}})
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.bloodthirst.time 要是一个 > 0 的数(渴战几秒): '0'") and _reports(JobDB.errors, "的 special.bloodthirst 里有不认识的字段 'extra'")
+		and JobDB.special("swordsman").bloodthirst == null, "WILL VALIDATION: a bloodthirst time of zero and an unknown key are each reported; without a time there is no bloodthirst")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": true}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.time 要是一个 > 0 的数(渴战几秒): 'true'") and JobDB.special("swordsman").bloodthirst == null,
+		"WILL VALIDATION: true is not a number for the bloodthirst time either")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": -3}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.time 要是一个 > 0 的数(渴战几秒): '-3'") and JobDB.special("swordsman").bloodthirst == null,
+		"WILL VALIDATION: a negative bloodthirst time is reported")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"damage": 150, "lifesteal": 10}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.time 要是一个 > 0 的数(渴战几秒): '0.0'") and JobDB.special("swordsman").bloodthirst == null,
+		"WILL VALIDATION: a bloodthirst block without a time is reported - how long is the one thing it cannot do without")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": INF}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.time 要是一个 > 0 的数(渴战几秒)") and JobDB.special("swordsman").bloodthirst == null,
+		"WILL VALIDATION: a bloodthirst time that is not a finite number is reported")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.is_empty() and b != null and b.time == 2.0 and b.damage == 100.0 and b.attack_speed == 100.0 and b.move_speed == 100.0 and b.lifesteal == 0.0 and b.weaken == null,
+		"WILL VALIDATION: a time alone is enough - damage and both speeds unchanged (100), no lifesteal, and no weakness afterwards")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "damage": -5, "attack_speed": true, "move_speed": "fast", "lifesteal": -1}})
+	b = JobDB.special("swordsman").bloodthirst
+	var bad := _missing(JobDB.errors, ["的 special.bloodthirst.damage 要是一个 >= 0 的数(渴战中人物的伤害是百分之几): '-5'",
+		"的 special.bloodthirst.attack_speed 要是一个 >= 0 的数(渴战中人物的攻击速度是百分之几): 'true'",
+		"的 special.bloodthirst.move_speed 要是一个 >= 0 的数(渴战中人物的移动速度是百分之几): 'fast'",
+		"的 special.bloodthirst.lifesteal 要是一个 >= 0 的数(渴战中打中一下回实际伤害的百分之几(吸血)): '-1'"])
+	_check(JobDB.errors.size() == 4 and bad == "" and b != null and b.time == 2.0 and b.damage == 100.0 and b.attack_speed == 100.0 and b.move_speed == 100.0 and b.lifesteal == 0.0,
+		"WILL VALIDATION: a negative damage, a boolean attack speed, a word for the move speed and a negative lifesteal are each reported and fall back to 100 / 100 / 100 / 0 - the good time is kept  %s" % bad)
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "damage": 0, "attack_speed": 0.5, "move_speed": 200, "lifesteal": 0}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.is_empty() and b != null and b.damage == 0.0 and b.attack_speed == 0.5 and b.move_speed == 200.0 and b.lifesteal == 0.0,
+		"WILL VALIDATION: zero and fractions are numbers too - no damage at all, half speed, double speed and no lifesteal are all legal")
+
+	# --- 虚弱: 可不写; 写了 time 是它的头一项(写坏了这一块不要, 渴战留着), damage / speed 写坏了换成 100
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": 3}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.weaken 不是一个对象 {time, damage, speed}: '3'") and b != null and b.time == 2.0 and b.weaken == null,
+		"WILL VALIDATION: a weakening block that is not an object is reported and counts as no weakness - the bloodthirst is kept")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": {}}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.weaken.time 要是一个 > 0 的数(虚弱几秒): '0.0'") and b != null and b.weaken == null,
+		"WILL VALIDATION: a weakening block without a time is reported and counts as none")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": {"time": "soon"}}})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.weaken.time 要是一个 > 0 的数(虚弱几秒): 'soon'") and JobDB.special("swordsman").bloodthirst.weaken == null,
+		"WILL VALIDATION: a weakening time that is not a number is reported")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": {"time": 2.5, "damage": -1, "speed": 0, "extra": 1}}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.bloodthirst.weaken.damage 要是一个 >= 0 的数(虚弱中人物的伤害是百分之几): '-1'")
+		and _reports(JobDB.errors, "的 special.bloodthirst.weaken 里有不认识的字段 'extra'") and b != null and b.weaken != null and b.weaken.time == 2.5 and b.weaken.damage == 100.0 and b.weaken.speed == 0.0,
+		"WILL VALIDATION: a negative weakening damage falls back to 100 and an unknown key is reported; a weakening speed of zero is a legal number (paralysed) - the good time is kept")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": {"time": 1.5, "speed": 50}}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.is_empty() and b.weaken != null and b.weaken.time == 1.5 and b.weaken.damage == 100.0 and b.weaken.speed == 50.0,
+		"WILL VALIDATION: a weakening block that does not say a damage leaves the damage as it was (100)")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": {"time": 1.5, "damage": 40}}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.is_empty() and b.weaken != null and b.weaken.damage == 40.0 and b.weaken.speed == 100.0,
+		"WILL VALIDATION: ...and one that does not say a speed leaves both speeds as they were (100)")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 2, "weaken": {"time": 1.5, "damage": 40, "speed": "slow"}}})
+	b = JobDB.special("swordsman").bloodthirst
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special.bloodthirst.weaken.speed 要是一个 >= 0 的数(虚弱中人物的攻击速度和移动速度是百分之几): 'slow'") \
+		and b.weaken != null and b.weaken.damage == 40.0 and b.weaken.speed == 100.0,
+		"WILL VALIDATION: a weakening speed that is not a number is reported and falls back to 100 - the good damage is kept")
+
+	# --- 和过热不能都写: 过热是先有的规矩, 留着它; 和档位可以同写
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"basic": 1}, "overheat": {"time": 2}, "bloodthirst": {"time": 3}})
+	var both := JobDB.special("swordsman")
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special 里 overheat 和 bloodthirst 不能都写(条涨满了只进一种状态): bloodthirst 先当没写")
+		and both.overheat != null and both.overheat.time == 2.0 and both.bloodthirst == null, "WILL VALIDATION: overheating and bloodthirst cannot both be written - reported, the overheating stays and the bloodthirst is dropped")
+	_use_class_special({"name": "Heat", "max": 100, "gain": {"basic": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": 120}], "bloodthirst": {"time": 3, "damage": 150}})
+	both = JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and both.bands.size() == 2 and both.bloodthirst != null and both.bloodthirst.damage == 150.0, "WILL VALIDATION: bands and bloodthirst go together - each keeps its own numbers")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": {"time": 1}, "bloodthirsts": 1})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "的 special 里有不认识的字段 'bloodthirsts'(可以用的是 [name, max, color, gain, decay, bands, overheat, bloodthirst])"),
+		"WILL VALIDATION: a misspelt block next to it is reported, listing what is allowed")
+
+	# --- gain.basic: 普攻打中才涨的那一项; 写坏了和别的项一样报出来
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 7}, "bloodthirst": {"time": 1.5}})
+	var only := JobDB.special("swordsman")
+	_check(JobDB.errors.is_empty() and only.gain["basic"] == 7.0 and float(only.gain["hit"]) == 0.0 and JobDB.special("blade_god").bloodthirst.time == 1.5,
+		"WILL VALIDATION: a gauge can rise on basic attacks alone; the whole block is inherited down the class line, bloodthirst included")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": -1}})
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.gain.basic 要是一个 >= 0 的数: '-1'") and _reports(JobDB.errors, "的 special.gain 里至少要有一项 > 0")
+		and float(JobDB.special("swordsman").gain["basic"]) == 0.0, "WILL VALIDATION: a negative basic gain is reported and counts as 0 - which leaves the gauge with nothing to rise on, said in a second message")
+	_use_class_special({"name": "Will", "max": 100, "gain": {"basick": 1}})
+	_check(JobDB.errors.size() == 2 and _reports(JobDB.errors, "的 special.gain 里有不认识的字段 'basick'") and _reports(JobDB.errors, "的 special.gain 里至少要有一项 > 0"),
+		"WILL VALIDATION: a misspelt gain is reported - and a gauge that can rise on nothing is told so")
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	_check(JobDB.errors.is_empty() and _class_ids(JobDB.classes()).size() == 10 and JobDB.special("warrioress").bloodthirst.time == 8.0, "WILL VALIDATION: the real table loads again afterwards")
+
+## 战意怎么涨(只有普攻打中才涨、打空不涨、不打了慢慢掉)、什么时候进渴战、渴战期间的伤害 / 攻速 / 移速 / 吸血、渴战完了进虚弱、虚弱完了回正常;
+## 期间战意不涨、技能照常放得出来也照常能花战意; 和档位相乘; 重生 / 换职业 / 读档 / 死了的时候; 没写渴战的条照旧
+func _test_will_rules() -> void:
+	var spot := Vector2(455.0, 416.0)
+	var main := await _spawn_warrioress()
+	var player := _player(main)
+	var slime := _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	var started: Array = []
+	var weakened: Array = []
+	var ended: Array = []
+	var drunk: Array = []
+	_hear_will(player, started, weakened, ended, drunk)
+	_check(Game.new_class == "" and player.class_id == "warrioress" and player.special_gauge().name == "Battle Will" and player.max_special == 100.0
+		and not player.is_bloodthirsty() and not player.is_weakened() and player.bloodthirst_left() == 0.0 and player.weakened_left() == 0.0 and player.weakened_total() == 0.0
+		and player.lifesteal() == 0.0 and is_equal_approx(player.speed_bonus("attack_speed"), 0.0) and is_equal_approx(player.speed_bonus("move_speed"), 0.0) and is_equal_approx(player.speed_bonus("cast_speed"), 0.0) and started.is_empty(),
+		"WILL: a character created as a warrioress starts with Battle Will empty - no bloodthirst, no weakness, no lifesteal, ordinary speeds")
+	var base_as := player.attack_speed
+	var base_ms := player.move_speed
+	var base_cs := player.cast_speed
+
+	# --- 只有普通攻击打中才涨: 连击的一段 +10; 技能打中的不涨; 空中攻击 / 跑攻也算普攻; 打空了不涨
+	var cut: int = player.basic_combo[0].damage
+	var hit0 := await _slash(main, slime, spot)
+	_check(hit0 == _scaled(player, cut, 1.0) and is_equal_approx(player.special, 10.0) and player.damage_scale(player.basic_combo[0]) == 1.0 and drunk.is_empty(),
+		"WILL GAIN: a basic attack that lands raises Battle Will by 10 - and hits for the ordinary damage")
+	_learn_will_skills(player)
+	var blade := await _skill_hit(main, 0, slime, spot)
+	_check(blade == _scaled(player, 45, 1.0) and is_equal_approx(player.special, 10.0), "WILL GAIN: a skill that lands does not raise Battle Will - only basic attacks do")
+	player._on_hit_landed(player, slime, Hitbox.new(player, player.air_slash), 5)
+	player._on_hit_landed(player, slime, Hitbox.new(player, player.dash_attack), 5)
+	player._on_hit_landed(player, slime, Hitbox.new(player, SkillDB.attack(SkillDB.skill("flying_blade"), 1)), 5)
+	player._on_hit_landed(slime, slime, Hitbox.new(player, player.basic_combo[0]), 5)
+	_check(is_equal_approx(player.special, 30.0) and drunk.is_empty(), "WILL GAIN: the air attack and the dash attack count as basic attacks too (+10 each); a skill's hit and somebody else's hit add nothing")
+	slime.evasion = 1000.0
+	var missed := await _slash(main, slime, spot)
+	slime.evasion = 0.0
+	_check(missed == -1 and is_equal_approx(player.special, 30.0), "WILL GAIN: a basic attack that misses adds nothing")
+
+	# --- 停止攻击一段时间后战意逐渐减少: 5 秒没涨之后每秒掉 8; 再打中一下, 计时从那一下重新开始
+	_set_gauge(player, 80.0)
+	await _step(270)
+	var held: float = player.special
+	await _step(90)
+	_check(is_equal_approx(held, 80.0) and absf(player.special - 72.0) < 1.0, "WILL DECAY: nothing happens for 5 s after the last gain, then the will drains 8 a second (80 -> about 72 a second later)  [%.2f -> %.2f]" % [held, player.special])
+	var draining: float = player.special
+	var again := await _slash(main, slime, spot)
+	var after_hit: float = player.special
+	await _step(120)
+	_check(again > 0 and after_hit > draining + 5.0 and after_hit <= draining + 10.0 + 0.01 and absf(player.special - after_hit) < 0.01,
+		"WILL DECAY: a basic attack that lands adds its 10 on top of what is left (it kept draining until the hit) and starts the 5 s all over again - 2 s on nothing and not a point is gone  [%.2f -> %.2f -> %.2f]" % [draining, after_hit, player.special])
+
+	# --- 真表: 战意到了 100 当场进渴战(8 秒, 150% / 130% / 130% / 吸血 10%), 完了虚弱 5 秒(50% / 50%), 完了回正常
+	_set_gauge(player, 90.0)
+	player.hp = 50
+	var full := await _slash(main, slime, spot)
+	_check(full == _scaled(player, cut, 1.0) and player.is_bloodthirsty() and not player.is_weakened() and started == [8.0] and weakened.is_empty() and player.special == 100.0
+		and player.bloodthirst_left() > 6.5 and player.bloodthirst_left() <= 8.0 and drunk.is_empty() and player.hp - 50 <= 1,
+		"BLOODTHIRST: the basic attack that fills the gauge starts the bloodthirst on the spot - that hit itself is still paid at the old damage and drinks nothing; announced once, 8 s")
+	_check(is_equal_approx(player.attack_speed / base_as, 1.3) and is_equal_approx(player.move_speed / base_ms, 1.3) and player.cast_speed == base_cs
+		and is_equal_approx(player.speed_bonus("attack_speed"), 30.0 * _gear_factor(player, "attack_speed")) and is_equal_approx(player.speed_bonus("move_speed"), 30.0 * _gear_factor(player, "move_speed")) and is_equal_approx(player.speed_bonus("cast_speed"), 0.0)
+		and is_equal_approx(player.basic_combo[0].duration, player._basic_base[0].duration / player.attack_speed) and is_equal_approx(player.air_slash.duration, player._air_base.duration / player.attack_speed)
+		and is_equal_approx(player.dash_attack.duration, player._dash_base.duration / player.attack_speed) and player.lifesteal() == 10.0,
+		"BLOODTHIRST: while bloodthirsty the character attacks and moves 30% faster - the basic attacks' timings are scaled to match - and casts at the usual speed; 10% lifesteal")
+	player.hp_regen = 0.0
+	var hp_before := player.hp
+	var hot := await _slash(main, slime, spot)
+	_check(hot == _scaled(player, cut, 1.5) and drunk == [mini(roundi(float(hot) * 0.1), player.max_hp - hp_before)] and player.hp == hp_before + int(drunk[0])
+		and player.special == 100.0 and player.is_bloodthirsty(), "BLOODTHIRST: the next basic attack hits for 150% and drinks 10% of the damage dealt back; the gauge does not move while bloodthirsty")
+	_check(player.damage_scale(player.air_slash) == 1.5 and player.damage_scale(player.dash_attack) == 1.5 and player.damage_scale(SkillDB.attack(SkillDB.skill("flying_blade"), 1)) == 1.5,
+		"BLOODTHIRST: the air attack, the dash attack and skills are all at 150% - it is not a basic-attacks-only bonus like overheating")
+	var left0 := player.bloodthirst_left()
+	await _step(60)
+	_check(player.is_bloodthirsty() and absf(player.bloodthirst_left() - (left0 - 1.0)) < 0.02 and player.special == 100.0 and weakened.is_empty(),
+		"BLOODTHIRST: the time counts down by physics frames - a second later a second is gone, still bloodthirsty, the gauge still full")
+	await _until(func() -> bool: return not player.is_bloodthirsty(), 600)
+	_check(player.is_weakened() and weakened == [5.0] and started == [8.0] and ended.is_empty() and player.special == 0.0 and player.weakened_total() == 5.0
+		and player.weakened_left() > 4.9 and player.weakened_left() <= 5.0 and is_equal_approx(player.attack_speed / base_as, 0.5) and is_equal_approx(player.move_speed / base_ms, 0.5)
+		and player.cast_speed == base_cs and is_equal_approx(player.speed_bonus("attack_speed"), -50.0 * _gear_factor(player, "attack_speed")) and is_equal_approx(player.speed_bonus("move_speed"), -50.0 * _gear_factor(player, "move_speed")) and player.lifesteal() == 0.0,
+		"WEAKENED: when the bloodthirst is over the gauge is spent (0) and the weakness begins - announced once, 5 s at half damage and half speed, no lifesteal, casting speed untouched")
+	player.hp_regen = 0.0   # 进 / 出状态的那一下会重算能力, 自然回复也跟着重算: 量血之前再关一次
+	hp_before = player.hp
+	var weak := await _slash(main, slime, spot)
+	_check(weak == _scaled(player, cut, 0.5) and drunk.size() == 1 and player.hp == hp_before and player.special == 0.0 and player.is_weakened()
+		and player.damage_scale(SkillDB.attack(SkillDB.skill("flying_blade"), 1)) == 0.5, "WEAKENED: while weakened a basic attack deals half, drinks nothing, and raises nothing")
+	await _until(func() -> bool: return not player.is_weakened(), 400)
+	_check(ended == [1] and not player.is_bloodthirsty() and player.weakened_left() == 0.0 and player.weakened_total() == 0.0 and player.attack_speed == base_as and player.move_speed == base_ms
+		and player.special == 0.0 and weakened == [5.0], "WEAKENED: when the time is up everything is back to normal - announced once, speeds restored, the gauge empty")
+	var free := await _slash(main, slime, spot)
+	_check(free == _scaled(player, cut, 1.0) and is_equal_approx(player.special, 10.0) and is_equal_approx(player.speed_bonus("attack_speed"), 0.0) and is_equal_approx(player.speed_bonus("move_speed"), 0.0),
+		"WEAKENED: ...and basic attacks build Battle Will again from zero, at the ordinary speed")
+	await _drop(main)
+
+	# --- 换一份配置考其余的规则: 普攻一下 +40、技能打中 +5、不衰减; 渴战 8 秒(伤害 180%、攻速 150%、移速 80%、吸血 25%), 虚弱 4 秒(伤害 0、速度 200%)
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"basic": 40, "hit": 5},
+		"bloodthirst": {"time": 8, "damage": 180, "attack_speed": 150, "move_speed": 80, "lifesteal": 25, "weaken": {"time": 4, "damage": 0, "speed": 200}}})
+	_check(JobDB.errors.is_empty(), "WILL: setup - the test gauges below are valid configs")
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	_learn_will_skills(player)
+	started = []
+	weakened = []
+	ended = []
+	drunk = []
+	_hear_will(player, started, weakened, ended, drunk)
+	base_as = player.attack_speed
+	base_ms = player.move_speed
+	cut = player.basic_combo[0].damage
+	var first := await _slash(main, slime, spot)
+	var second := await _slash(main, slime, spot)
+	_check(first == _scaled(player, cut, 1.0) and second == _scaled(player, cut, 1.0) and is_equal_approx(player.special, 90.0) and not player.is_bloodthirsty(),
+		"WILL: with basic 40 and hit 5 a basic attack raises the gauge by 45 - after two the gauge is at 90 and nothing has happened yet")
+	var third := await _slash(main, slime, spot)
+	_check(third == _scaled(player, cut, 1.0) and player.is_bloodthirsty() and started == [8.0] and player.special == 100.0,
+		"BLOODTHIRST: the third basic attack fills the gauge (90 -> 100) and starts the bloodthirst during that hit's own resolution")
+	_check(player.damage_scale(player.basic_combo[0]) == 1.8 and player.damage_scale(SkillDB.attack(SkillDB.skill("flying_blade"), 1)) == 1.8 and is_equal_approx(player.attack_speed / base_as, 1.5)
+		and is_equal_approx(player.move_speed / base_ms, 0.8) and player.lifesteal() == 25.0 and is_equal_approx(player.speed_bonus("move_speed"), -20.0 * _gear_factor(player, "move_speed")),
+		"BLOODTHIRST: the bloodthirst uses the configured numbers - 180% on every hit, 150% attack speed, 80% move speed (slower than usual is allowed), 25% lifesteal")
+	player.hp = 50
+	player.hp_regen = 0.0
+	var held_hit := await _slash(main, slime, spot)
+	_check(held_hit == _scaled(player, cut, 1.8) and player.special == 100.0 and drunk == [roundi(float(held_hit) * 0.25)] and player.hp == 50 + int(drunk[0]),
+		"BLOODTHIRST: hits landed while bloodthirsty deal 180%, drink a quarter of it, and leave the gauge exactly full")
+	var skill_hot := await _skill_hit(main, 0, slime, spot)
+	_check(skill_hot == _scaled(player, 45, 1.8) and drunk.size() == 2 and int(drunk[1]) == roundi(float(skill_hot) * 0.25) and player.special == 100.0 and player.is_bloodthirsty(),
+		"BLOODTHIRST: skills still go off while bloodthirsty (it is not overheating) - they hit for 180% and drink too, and raise nothing")
+	var spent := await _skill_hit(main, 1, slime, spot)
+	_check(spent == _scaled(player, 110, 1.8) and is_equal_approx(player.special, 50.0) and player.is_bloodthirsty() and player.weakened_left() == 0.0 and player.weakened_total() == 0.0,
+		"BLOODTHIRST: a skill that spends the gauge can still be cast while bloodthirsty - Aura Burst takes its 50 and the bloodthirst goes on (it runs on time, not on the gauge)")
+	var after_spend := await _slash(main, slime, spot)
+	_check(after_spend == _scaled(player, cut, 1.8) and is_equal_approx(player.special, 50.0) and started.size() == 1 and drunk.size() == 4
+		and int(drunk[3]) == roundi(float(after_spend) * 0.25),
+		"BLOODTHIRST: with the gauge down to 50 it stays there - nothing raises it until the bloodthirst is over, and nothing starts a second one")
+	await _until(func() -> bool: return not player.is_bloodthirsty(), 600)
+	_check(player.is_weakened() and weakened == [4.0] and player.special == 0.0 and player.damage_scale(player.basic_combo[0]) == 0.0
+		and is_equal_approx(player.speed_bonus("attack_speed"), 100.0 * _gear_factor(player, "attack_speed")) and is_equal_approx(player.move_speed / base_ms, 2.0) and player.lifesteal() == 0.0 and ended.is_empty(),
+		"WEAKENED: the weakness uses its own numbers too - here nothing but speed: 0% damage, 200% attack and move speed; the 50 left on the gauge are gone")
+	player.hp_regen = 0.0
+	hp_before = player.hp
+	var nothing := await _slash(main, slime, spot)
+	_check(nothing == 0 and drunk.size() == 4 and player.special == 0.0 and player.hp == hp_before,
+		"WEAKENED: a basic attack lands for nothing, drinks nothing, and still raises nothing - the weakness cannot be cut short by building the gauge")
+	var skill_weak := await _skill_hit(main, 0, slime, spot)
+	_check(skill_weak == 0 and player.is_weakened() and drunk.size() == 4 and player.special == 0.0, "WEAKENED: skills go off while weakened as well - for no damage here, and the gauge stays empty")
+	await _until(func() -> bool: return not player.is_weakened(), 400)
+	_check(ended == [1] and player.attack_speed == base_as and player.move_speed == base_ms and player.damage_scale(player.basic_combo[0]) == 1.0 and player.special == 0.0 and started == [8.0] and weakened == [4.0],
+		"WEAKENED: over - speeds and damage back, each of the three moments announced exactly once")
+	await _drop(main)
+
+	# --- 不写虚弱的: 渴战完了直接回正常, 不报进虚弱。直接把条写满也算到上限
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"basic": 100}, "bloodthirst": {"time": 0.5}})
+	main = await _spawn_main()
+	player = _player(main)
+	started = []
+	weakened = []
+	ended = []
+	drunk = []
+	_hear_will(player, started, weakened, ended, drunk)
+	player.special = 100.0
+	_check(player.is_bloodthirsty() and started == [0.5], "BLOODTHIRST: writing the gauge to its cap by hand starts the bloodthirst at once too - however the cap is reached")
+	await _step(28)
+	_check(player.is_bloodthirsty() and player.bloodthirst_left() > 0.0 and player.bloodthirst_left() <= 0.04,
+		"BLOODTHIRST: half a second is 30 physics frames - 28 frames in it is still going, with a few hundredths left  [%.3f s]" % player.bloodthirst_left())
+	await _step(6)
+	_check(not player.is_bloodthirsty() and not player.is_weakened() and player.special == 0.0 and weakened.is_empty() and ended.is_empty() and is_equal_approx(player.speed_bonus("attack_speed"), 0.0),
+		"BLOODTHIRST: without a weakening block the bloodthirst simply ends - back to normal, the gauge empty, no weakness announced")
+	await _drop(main)
+
+	# --- 每秒自己涨的条涨满了也进; 渴战里条停在满的: 不涨、不衰减
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"per_second": 60}, "decay": {"after": 0.0, "per_second": 30}, "bloodthirst": {"time": 3}})
+	main = await _spawn_main()
+	player = _player(main)
+	started = []
+	weakened = []
+	ended = []
+	drunk = []
+	_hear_will(player, started, weakened, ended, drunk)
+	var filled := await _until(func() -> bool: return player.is_bloodthirsty(), 300)   # 每秒净涨 30(涨 60、掉 30): 三秒多就满
+	await _step(60)
+	_check(filled and started == [3.0] and player.special == 100.0 and weakened.is_empty(), "BLOODTHIRST: a gauge that fills by itself starts the bloodthirst too, and the gauge stands full - neither gaining nor draining moves it")
+	await _drop(main)
+
+	# --- 衰减早就到点了也一样: 渴战里战意停在满的、虚弱里停在空的, 时间走完才换段(衰减到了点不接着往下走)
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"basic": 100}, "decay": {"after": 0.0, "per_second": 30}, "bloodthirst": {"time": 1, "weaken": {"time": 0.5}}})
+	main = await _spawn_main()
+	player = _player(main)
+	started = []
+	weakened = []
+	ended = []
+	drunk = []
+	_hear_will(player, started, weakened, ended, drunk)
+	player.special = 100.0
+	await _step(36)
+	var held_full := player.special
+	await _until(func() -> bool: return player.is_weakened(), 90)
+	await _step(18)
+	_check(held_full == 100.0 and player.is_weakened() and player.special == 0.0 and started == [1.0] and weakened == [0.5] and ended.is_empty(),
+		"BLOODTHIRST: with the decay due all along (no delay at all) the gauge still stands where the phase put it - full all through the bloodthirst, empty all through the weakness  [%.1f / %.1f]" % [held_full, player.special])
+	await _until(func() -> bool: return not player.is_weakened(), 90)
+	_check(ended == [1] and player.special == 0.0, "BLOODTHIRST: ...and only the clock ends the weakness")
+	await _drop(main)
+
+	# --- 和档位同写: 各管各的、相乘。倍率按打中那一刻算: 同一个判定框, 渴战前 / 渴战中 / 虚弱里算出来的伤害各不相同
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bands": [{"up_to": 50, "damage": 80}, {"up_to": 100, "damage": 120}],
+		"bloodthirst": {"time": 1, "damage": 150, "weaken": {"time": 1, "damage": 50}}})
+	main = await _spawn_main()
+	player = _player(main)
+	var rising := SkillDB.attack(SkillDB.skill("flying_blade"), 1)
+	var box := Hitbox.new(player, rising)
+	player.gain_special(75.0)
+	var in_band := box.damage()
+	player.gain_special(25.0)
+	var in_thirst := box.damage()
+	await _until(func() -> bool: return player.is_weakened(), 200)
+	var in_weak := box.damage()
+	_check(in_band == _scaled(player, 45, 1.2) and in_thirst == _scaled(player, 45, 1.8) and in_weak == _scaled(player, 45, 0.4),
+		"WILL + BANDS: bands and bloodthirst multiply - 120%% in the top band, 120 x 150%% while bloodthirsty, 80 x 50%% while weakened; one and the same hitbox reads its damage at the moment it lands  [%d %d %d]" % [in_band, in_thirst, in_weak])
+	await _drop(main)
+
+	# --- 重生 / 读档 / 换职业: 渴战、虚弱都跟着条一起退了, 不报, 速度回去
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bloodthirst": {"time": 30, "attack_speed": 140, "move_speed": 120, "weaken": {"time": 30, "speed": 50}}})
+	main = await _spawn_main()
+	player = _player(main)
+	started = []
+	weakened = []
+	ended = []
+	drunk = []
+	_hear_will(player, started, weakened, ended, drunk)
+	base_as = player.attack_speed
+	base_ms = player.move_speed
+	player.gain_special(1000.0)
+	_check(player.is_bloodthirsty() and is_equal_approx(player.attack_speed / base_as, 1.4) and is_equal_approx(player.move_speed / base_ms, 1.2), "WILL: setup - bloodthirsty, 140% attack speed and 120% move speed")
+	player.reset(player.global_position)
+	_check(not player.is_bloodthirsty() and not player.is_weakened() and player.special == 0.0 and player.attack_speed == base_as and player.move_speed == base_ms and ended.is_empty() and weakened.is_empty(),
+		"WILL: respawning ends the bloodthirst with the gauge - speeds back, nothing announced")
+	player.gain_special(1000.0)
+	player.apply_save(player.to_save())
+	_check(not player.is_bloodthirsty() and not player.is_weakened() and player.special == 0.0 and player.attack_speed == base_as and player.move_speed == base_ms and ended.is_empty() and weakened.is_empty(),
+		"WILL: loading a save ends the bloodthirst the same way")
+	player.gain_special(1000.0)
+	var switched := player.set_base_class("archer")
+	_check(switched and not player.is_bloodthirsty() and not player.is_weakened() and player.special == 0.0 and is_equal_approx(player.speed_bonus("attack_speed"), 0.0) and is_equal_approx(player.speed_bonus("move_speed"), 0.0)
+		and ended.is_empty() and weakened.is_empty(), "WILL: choosing another base class ends it too - and none of the three reports anything")
+	await _drop(main)
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bloodthirst": {"time": 1, "move_speed": 120, "weaken": {"time": 30, "speed": 50}}})
+	main = await _spawn_main()
+	player = _player(main)
+	ended = []
+	player.weakness_ended.connect(func() -> void: ended.append(1))
+	base_as = player.attack_speed
+	base_ms = player.move_speed
+	player.gain_special(1000.0)
+	await _until(func() -> bool: return player.is_weakened(), 120)
+	_check(player.is_weakened() and player.weakened_left() > 29.0 and is_equal_approx(player.attack_speed / base_as, 0.5) and is_equal_approx(player.move_speed / base_ms, 0.5), "WEAKENED: setup - weakened for 30 s, half speed")
+	player.reset(player.global_position)
+	_check(not player.is_weakened() and player.weakened_left() == 0.0 and player.move_speed == base_ms and player.special == 0.0 and ended.is_empty(), "WEAKENED: respawning ends the weakness as well - nothing announced")
+	player.gain_special(1000.0)
+	await _until(func() -> bool: return player.is_weakened(), 120)
+	player.apply_save(player.to_save())
+	_check(not player.is_weakened() and player.move_speed == base_ms and ended.is_empty(), "WEAKENED: so does loading a save")
+	await _drop(main)
+
+	# --- 死了的时候时间不走(和条一样), 复活了也没了
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bloodthirst": {"time": 4}})
+	main = await _spawn_main()
+	player = _player(main)
+	player.gain_special(1000.0)
+	var died_left := player.bloodthirst_left()
+	player.die()
+	await _step(30)
+	var dead_left := player.bloodthirst_left()
+	var back := await _until(func() -> bool: return not player.is_dead(), 200)
+	_check(is_equal_approx(dead_left, died_left) and back and not player.is_bloodthirsty() and not player.is_weakened() and player.special == 0.0,
+		"BLOODTHIRST: while dead the time stands still like the gauge itself, and the respawn clears it")
+	await _drop(main)
+
+	# --- 吸血的几条小规则: 不渴战不吸、伤害是 0 不吸、四舍五入、不超过上限、死了不吸; 持续伤害的一跳和召唤物打中的不算人物打中
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bloodthirst": {"time": 30, "lifesteal": 50}})
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	drunk = []
+	player.lifestealed.connect(func(amount: int) -> void: drunk.append(amount))
+	var hb := Hitbox.new(player, player.basic_combo[0])
+	player._on_hit_landed(player, slime, hb, 20)
+	_check(drunk.is_empty() and player.lifesteal() == 0.0, "LIFESTEAL: no bloodthirst, no drinking")
+	player.gain_special(1000.0)
+	player.hp = 50
+	player.hp_regen = 0.0
+	player._on_hit_landed(player, slime, hb, 20)
+	player._on_hit_landed(player, slime, hb, 0)
+	player._on_hit_landed(player, slime, hb, -3)
+	_check(drunk == [10] and player.hp == 60, "LIFESTEAL: half the damage comes back (50% lifesteal); nothing for no damage")
+	player._on_hit_landed(player, slime, hb, 7)
+	_check(drunk == [10, 4] and player.hp == 64, "LIFESTEAL: ...rounded to the nearest point (3.5 -> 4)")
+	player.hp = player.max_hp - 2
+	player._on_hit_landed(player, slime, hb, 20)
+	_check(player.hp == player.max_hp and drunk == [10, 4, 2], "LIFESTEAL: never past full - only what was missing is drunk, and that is what gets reported")
+	player._on_hit_landed(player, slime, hb, 20)
+	player._on_ailment_ticked(slime, "burn", player, 20)
+	player._on_hit_landed(slime, slime, hb, 20)
+	_check(drunk.size() == 3 and player.hp == player.max_hp and player.special == 100.0,
+		"LIFESTEAL: at full HP nothing is drunk; a damage-over-time tick and somebody else's hit are not the character's own hits - they never drink")
+	player.hp = 80
+	player._on_hit_landed(slime, player, hb, 20)
+	_check(drunk.size() == 3 and player.hp == 80, "LIFESTEAL: getting hit while bloodthirsty drinks nothing either - only her own landed hits do")
+	player.state = Entity.State.DEAD
+	player.hp = 50
+	player._on_hit_landed(player, slime, hb, 20)
+	player.state = Entity.State.IDLE
+	_check(drunk.size() == 3 and player.hp == 50, "LIFESTEAL: a dead character does not drink its way back up - 50 HP missing or not")
+	await _drop(main)
+
+	# --- 没写渴战的条: 满了就是满了, 什么都不进(真表: 剑士的斗气; 怪物的伤害倍率一直是 1)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	main = await _spawn_main()
+	player = _player(main)
+	slime = _spawn_monster(main, "slime", spot)
+	started = []
+	player.bloodthirst_started.connect(func(time: float) -> void: started.append(time))
+	base_as = player.attack_speed
+	player.gain_special(1000.0)
+	await _step(30)
+	_check(player.special_gauge().name == "Battle Aura" and player.special == 100.0 and not player.is_bloodthirsty() and not player.is_weakened() and started.is_empty()
+		and is_equal_approx(player.speed_bonus("attack_speed"), 0.0) and player.attack_speed == base_as and player.damage_scale(player.basic_combo[0]) == 1.0 and player.lifesteal() == 0.0,
+		"WILL: the swordsman's own gauge fills and nothing happens - no bloodthirst, speeds, damage and lifesteal as before")
+	_check(slime.damage_scale(slime.attack) == 1.0, "WILL: a monster's damage scale is 1, bloodthirst or not")
+	await _drop(main)
+
+	# --- 两块都写了(读配置时报了错、渴战当没写): 涨满了过热, 不进渴战
+	_use_class_special({"name": "Heat", "max": 100, "color": "#ffffff", "gain": {"basic": 50}, "overheat": {"time": 1}, "bloodthirst": {"time": 9}})
+	_check(JobDB.errors.size() == 1, "WILL: setup - a gauge with both blocks, reported once")
+	main = await _spawn_main()
+	player = _player(main)
+	started = []
+	player.bloodthirst_started.connect(func(time: float) -> void: started.append(time))
+	player.gain_special(1000.0)
+	_check(player.is_overheated() and not player.is_bloodthirsty() and started.is_empty() and is_equal_approx(player.speed_bonus("attack_speed"), 0.0),
+		"WILL: a gauge with both blocks keeps its overheating - the bloodthirst was dropped, as the config error said")
+	await _drop(main)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+
+## 女战士的那条状态条(渴战 / 虚弱时的样子)、头顶的飘字(进渴战 / 进虚弱 / 回正常 / 吸血)、人物窗口里攻速 / 移速的加成、状态面板的姿势、
+## 技能栏的格子不变暗、换语言; 选人界面上的第五张职业卡片
+func _test_will_ui() -> void:
+	var spot := Vector2(455.0, 416.0)
+	var main := await _spawn_warrioress()
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var ui: CanvasLayer = main.get_node("CharacterUI")
+	await _step(2)
+	var bar = hud.special_bar()
+	_check(bar != null and bar.caption == "Battle Will" and bar.translated and bar.color == Color("ff4f7e") and bar.count_text() == "0 / 100" and bar.caption_text() == "Battle Will"
+		and bar.overheat_left == 0.0 and bar.thirst_left == 0.0 and bar.weak_left == 0.0 and bar.marks.is_empty(), "WILL UI: the warrioress's third bar is Battle Will in its colour, with no band marks")
+	player.skills.add_sp(200)
+	player.skills.learn("rising_slash", player.level)
+	player.skills.set_slot(0, "rising_slash")
+	_set_gauge(player, 60.0)
+	await _step(2)
+	_check(bar.count_text() == "60 / 100" and bar.ratio() == 0.6 and not skills_ui.bar_slot(0).dimmed, "WILL UI: at 60 the bar shows it (60 / 100) and the skill slot is lit")
+	player.gain_special(1000.0)
+	await _step(2)
+	var shout: FloatingText = _floating_node(main, "Bloodthirst")
+	_check(player.is_bloodthirsty() and bar.caption_text() == "Bloodthirst" and bar.count_text() == "8 s" and bar.thirst_left > 7.9 and bar.weak_left == 0.0 and bar.weak_total == 0.0
+		and shout != null and shout.color == UiKit.BLOODTHIRST_COLOR and shout.font_size == 20 and not skills_ui.bar_slot(0).dimmed and _hud_label(main, "height").ends_with("(bloodthirsty)"),
+		"WILL UI: bloodthirst - the bar reads Bloodthirst with the seconds left, Bloodthirst floats overhead in its colour, the skill slot stays lit (skills go off), the stance line says (bloodthirsty)")
+	await _press("toggle_character")
+	await _step(3)
+	# 人物窗口里攻速 / 移速两行的加成 = 装备等给的合上渴战 / 虚弱给的(开着的初始装备带着移速 +3%: 1.03 x 1.3 合起来是 +34%)
+	var gear_as := int(roundf(float(player.stat_bonuses.get("attack_speed", 0.0))))
+	var gear_cs := int(roundf(float(player.stat_bonuses.get("cast_speed", 0.0))))
+	_check(ui.is_open() and ui._rows["attack_speed"]["bonus"] == "+%d%%" % (gear_as + 30) and ui._rows["attack_speed"]["color"] == UiKit.GOOD
+		and ui._rows["move_speed"]["bonus"] == "+34%" and ui._rows["move_speed"]["color"] == UiKit.GOOD and ui._rows["cast_speed"]["bonus"] == "+%d%%" % gear_cs,
+		"WILL UI: the character window counts the bloodthirst into the speed rows - its 30% on top of what the gear gives (Move Speed: 3 from the boots x 1.3 = +34%), in green; Casting Speed is untouched")
+	await _press("toggle_character")
+	await _step(2)
+	var slime := _spawn_monster(main, "slime", spot)
+	slime.hp = 5000
+	player.crit_rate = -1000.0
+	player.hp = 50
+	# 飘字只活 0.75 秒: 打中的那一下之后马上找(_slash 回来的时候早就没了)
+	player.global_position = _at(main, spot + Vector2(-55.0, 0.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	slime.global_position = _at(main, spot)
+	await _step(2)
+	var slime_hp := slime.hp
+	Input.action_press("attack")
+	var landed := await _until(func() -> bool: return slime.hp < slime_hp, 30)
+	Input.action_release("attack")
+	await _step(3)
+	var sip_text: FloatingText = null
+	for f in main.get_node("FX").get_children():
+		if f is FloatingText and (f as FloatingText).text.ends_with(" HP"):
+			sip_text = f
+	var dealt := slime_hp - slime.hp
+	_check(landed and dealt == _scaled(player, player.basic_combo[0].damage, 1.5) and sip_text != null and sip_text.text == "+%d HP" % roundi(float(dealt) * 0.1)
+		and sip_text.color == Color("7cf29a") and sip_text.font_size == 16 and bar.caption_text() == "Bloodthirst",
+		"WILL UI: the hit lands for 150% and the HP drunk from it floats overhead at once - +N HP in the healing green, a size smaller than a potion's")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
+	await _until(func() -> bool: return not player.is_bloodthirsty(), 600)
+	await _step(2)
+	var low: FloatingText = _floating_node(main, "Weakened")
+	_check(player.is_weakened() and bar.caption_text() == "Weakened" and bar.count_text() == "5 s" and bar.weak_left > 4.9 and bar.weak_total == 5.0 and bar.thirst_left == 0.0
+		and low != null and low.color == UiKit.WEAKENED_COLOR and low.font_size == 18 and _hud_label(main, "height").ends_with("(weakened)") and not skills_ui.bar_slot(0).dimmed,
+		"WILL UI: weakened - the bar reads Weakened with the seconds left, Weakened floats overhead in its colour, the stance line says (weakened), the skill slot stays lit")
+	await _press("toggle_character")
+	await _step(3)
+	_check(ui.is_open() and ui._rows["attack_speed"]["bonus"] == "-50%" and ui._rows["attack_speed"]["color"] == UiKit.BAD and ui._rows["move_speed"]["bonus"] == "-49%"
+		and ui._rows["move_speed"]["color"] == UiKit.BAD, "WILL UI: in the character window both speed rows read minus fifty in red while weakened (Move Speed: 3 from the boots x 0.5 = -48.5, shown as -49)")
+	await _press("toggle_character")
+	await _until(func() -> bool: return not player.is_weakened(), 400)
+	await _step(2)
+	var back: FloatingText = _floating_node(main, "Recovered")
+	_check(bar.caption_text() == "Battle Will" and bar.count_text() == "0 / 100" and bar.weak_left == 0.0 and back != null and back.color == UiKit.MP_COLOR
+		and not _hud_label(main, "height").ends_with("(weakened)"), "WILL UI: recovered - the bar is Battle Will again (0 / 100), Recovered floats in blue, the stance line is back to normal")
+	await _press("toggle_character")
+	await _step(3)
+	_check(ui.is_open() and ui._rows["attack_speed"]["bonus"] == "+0%" and ui._rows["move_speed"]["bonus"] == "+3%" and ui._rows["attack_speed"]["color"] == UiKit.GOOD,
+		"WILL UI: ...and the character window's speed rows with it (the boots' 3% again)")
+	await _press("toggle_character")
+	await _step(3)
+	_check(not ui.is_open(), "WILL UI: the character window is closed again")
+
+	# 中文
+	I18n.set_locale("zh_CN")
+	_set_gauge(player, 100.0)
+	await _step(2)
+	var zh: FloatingText = _floating_newest(main, "渴战")
+	_check(bar.caption_text() == "渴战" and bar.count_text() == "8 秒" and _hud_label(main, "height").ends_with("(渴战中)") and zh != null and player.class_title() == "女战士",
+		"WILL UI: in Chinese the bar, the seconds, the stance line, the floating word and the class name follow")
+	await _until(func() -> bool: return not player.is_bloodthirsty(), 600)
+	await _step(2)
+	var zh_weak: FloatingText = _floating_node(main, "虚弱")
+	_check(bar.caption_text() == "虚弱" and bar.count_text() == "5 秒" and _hud_label(main, "height").ends_with("(虚弱中)") and zh_weak != null and zh_weak.color == UiKit.WEAKENED_COLOR,
+		"WILL UI: ...and the weakness too")
+	await _until(func() -> bool: return not player.is_weakened(), 400)
+	await _step(2)
+	_check(bar.caption_text() == "战意" and bar.count_text() == "0 / 100" and _floating_node(main, "缓过来了") != null, "WILL UI: ...and back to normal")
+	I18n.set_locale("en")
+	await _drop(main)
+
+	# --- 选人界面: 第五张职业卡片是女战士, 选它之后说明跟着换
+	SaveDB.erase()
+	var title := await _spawn_title()
+	await _press("ui_accept")
+	_check(title.create_open() and title.create_step() == 1, "WILL UI: an empty slot opens the creation panel")
+	title.name_edit().text_submitted.emit("Ada")
+	var fifth_card: TextureRect = title.class_portrait(4)
+	await _press("move_right")
+	await _press("move_right")
+	await _press("move_right")
+	await _press("move_right")
+	_check(title.create_step() == 2 and title.class_card_count() == 5 and title.class_name_at(4) == "Warrioress" and title.chosen_class() == 4
+		and title.class_desc_text() == I18n.t(JobDB.def("warrioress").desc) and fifth_card != null and fifth_card.texture != null,
+		"WILL UI: the fifth class card is the Warrioress with its portrait; picking it shows its description (which spells out the bloodthirst rules)")
+	# 五张卡片放不下一排(四张 236 宽的已经占满面板): 一起变窄, 一排还是那么宽, 离屏幕两边都还远
+	var last: Control = title.class_card(4)
+	var lead: Control = title.class_card(0)
+	var row: Rect2 = last.get_global_rect() if last != null else Rect2()
+	var head: Rect2 = lead.get_global_rect() if lead != null else Rect2()
+	_check(TitleScreen._class_card_width(5) == 187.0 and TitleScreen._class_card_width(4) == 236.0 and TitleScreen._class_card_width(3) == 236.0 and TitleScreen._class_card_width(1) == 236.0
+		and is_equal_approx(row.size.x, 187.0) and is_equal_approx(head.size.x, 187.0) and absf(row.end.x - head.position.x - TitleScreen.CLASS_ROW_WIDTH) <= float(TitleScreen.CLASS_CARD_GAP)
+		and head.position.x > 100.0 and row.end.x < 1180.0 and title.class_card(5) == null,
+		"WILL UI: with five base classes the class cards narrow to 187 px so the row keeps its 968 (less a pixel or two lost to the floor) and stays clear of both screen edges (four or fewer keep 236)  [%.0f..%.0f]" % [head.position.x, row.end.x])
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	_check(title.class_name_at(4) == "女战士" and title.class_desc_text() == I18n.t(JobDB.def("warrioress").desc) and title.chosen_class() == 4, "WILL UI: ...and in Chinese")
+	I18n.set_locale("en")
+	await _step(2)
+	title.queue_free()
+	await get_tree().process_frame
+
+	# --- 变窄不看头像: 没配头像的职业一样变窄; 六个基础职业每个 154 宽, 一排还是那么宽
+	_use_classes({"classes": [{"id": "a", "name": "Alpha"}, {"id": "b", "name": "Beta"}, {"id": "c", "name": "Gamma"}, {"id": "d", "name": "Delta"}, {"id": "e", "name": "Epsilon"}, {"id": "f", "name": "Zeta"}]})
+	var six: TitleScreen = await _spawn_title()
+	await _press("ui_accept")
+	six.name_edit().text_submitted.emit("Ada")
+	await _step(2)   # 卡片建好了要等容器排一帧
+	var first6: Control = six.class_card(0)
+	var last6: Control = six.class_card(5)
+	var row6: Rect2 = first6.get_global_rect() if first6 != null else Rect2()
+	var tail6: Rect2 = last6.get_global_rect() if last6 != null else Rect2()
+	_check(six.create_step() == 2 and six.class_card_count() == 6 and six.class_portrait(0) == null and first6 != null and last6 != null
+		and is_equal_approx(row6.size.x, 154.0) and is_equal_approx(tail6.size.x, 154.0) and absf(tail6.end.x - row6.position.x - TitleScreen.CLASS_ROW_WIDTH) <= 12.0 and six.class_card(6) == null,
+		"WILL UI: six base classes narrow the cards further (154 px) - a class without a portrait narrows like any other and the row is still 968 give or take  [%.0f..%.0f]" % [row6.position.x, tail6.end.x])
+	six.queue_free()
+	await get_tree().process_frame
+	JobDB._reset()
+	JobDB.ensure_loaded()
+
 ## 生成选人界面(不真的进游戏: launches 关着, 只收 play_requested); 鼠标挪开, 别停在按钮上
 func _spawn_title() -> TitleScreen:
 	var title: TitleScreen = load("res://scenes/title.tscn").instantiate()
@@ -21948,8 +22622,8 @@ func _test_title_screen() -> void:
 	_check(title.create_open() and title.create_step() == 1 and title.name_edit().text == "", "TITLE: it opens again with the name empty")
 	title.name_edit().text = "Ada"
 	await _tap_key(KEY_ENTER, "")
-	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 4 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
-		and title.class_name_at(2) == "Steamwright" and title.class_name_at(3) == "Sorceress" \
+	_check(title.create_step() == 2 and title.create_title_text() == "CHOOSE A CLASS" and title.class_card_count() == 5 and title.class_name_at(0) == "Swordsman" and title.class_name_at(1) == "Archer" \
+		and title.class_name_at(2) == "Steamwright" and title.class_name_at(3) == "Sorceress" and title.class_name_at(4) == "Warrioress" \
 		and title.chosen_class() == 0 and title.class_desc_text() == I18n.t(JobDB.def("swordsman").desc) and title.create_back_button().visible and asked[0] == 0 \
 		and title.create_hint_text() == "A / D  class      Enter  create      Escape  back" and title.create_ok_button().text == "Create",
 		"TITLE: confirming the name leads to the class step - every base class of the table on a card, the first one chosen with its description")
@@ -22191,9 +22865,10 @@ func _test_title_screen() -> void:
 	await _press("move_left")
 	_check(three and right1 and right2 and wrapped and left1 and title.chosen_class() == 0,
 		"TITLE: with three base classes D / right walks on to the next one and wraps round at the end, A / left goes back the other way")
+	_check(is_equal_approx((title.class_card(0) as Control).get_global_rect().size.x, TitleScreen.CLASS_CARD_SIZE.x), "TITLE: with no more than four base classes the cards keep their full width")
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 9, "TITLE: the real class table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 10, "TITLE: the real class table loads again afterwards")
 	title.queue_free()
 	await get_tree().process_frame
 	for i in JobDB.slots():
@@ -23352,9 +24027,9 @@ func _test_jobs_config() -> void:
 	CharacterDB.ensure_loaded()
 	SkillDB.ensure_loaded()
 	var ids := _class_ids(JobDB.classes())
-	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright", "sorceress"])
+	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright", "sorceress", "warrioress"])
 		and JobDB.slots() == 4 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and JobDB.has("swordsman") and not JobDB.has("nope") and JobDB.def("nope") == null,
-		"JOBS CONFIG: the class table loads without errors - nine test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
+		"JOBS CONFIG: the class table loads without errors - ten test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
 	var base := JobDB.def("swordsman")
 	var saint := JobDB.def("blade_saint")
 	var god := JobDB.def("blade_god")
@@ -23363,7 +24038,7 @@ func _test_jobs_config() -> void:
 		and base.level_text() == "" and saint.from == "swordsman" and saint.level == 5 and not saint.awaken and saint.level_text() == "Lv.5" and saint.growth == {"str": 2.0, "vit": 1.0} and saint.special == null
 		and god.from == "blade_saint" and god.level == 10 and god.awaken and berserk.growth == {"str": 3.0, "vit": 2.0, "hp": 8.0, "mp": 5.0, "spi": 1.0},
 		"JOBS CONFIG: a class's fields - the base class (no from, Lv.1), an advanced one (from / level / stat growth per level), an awakened one (awaken)")
-	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress"]) and JobDB.default_class() == "swordsman"
+	_check(_class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.default_class() == "swordsman"
 		and _class_ids(JobDB.line("blade_god")) == PackedStringArray(["swordsman", "blade_saint", "blade_god"]) and _class_ids(JobDB.next("swordsman")) == PackedStringArray(["blade_saint", "berserker"])
 		and JobDB.next("blade_god").is_empty() and JobDB.line("nope").is_empty() and JobDB.stage("swordsman") == 1 and JobDB.stage("blade_saint") == 2 and JobDB.stage("blood_lord") == 3 and JobDB.stage("nope") == 0,
 		"JOBS CONFIG: the base classes (the ones offered at character creation), the default one, the line of classes behind one, what comes next, the stage a class is at")
@@ -23411,7 +24086,7 @@ func _test_jobs_config() -> void:
 		"JOBS VALIDATION: a classes that is not a list, a name that is not an object and a slots that is not a number are each reported  [%d %s]" % [JobDB.errors.size(), str(JobDB.errors)])
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 9, "JOBS VALIDATION: the real table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 10, "JOBS VALIDATION: the real table loads again afterwards")
 	# --- 不写的都是默认值(角色栏 1 个、名字最长 12 个字、默认名 PLAYER); desc / from 不是文字的报出来
 	_use_classes({"classes": [{"id": "x", "name": "X", "desc": 5, "from": 7, "stats": "str"}]})
 	_check(JobDB.errors.size() == 3 and _reports(JobDB.errors, "classes[0] 'x' 的 desc 要是一段文字") and _reports(JobDB.errors, "classes[0] 'x' 的 from 要是一段文字(上一档的 id): '7', 当基础职业")
@@ -23421,7 +24096,7 @@ func _test_jobs_config() -> void:
 		"JOBS VALIDATION: a desc / from that is not text and stats that is not an object are reported (the class stays, as a base class without growth); slots, the name's maximum and the default name are 1 / 12 / PLAYER when the table does not say  [%s]" % str(JobDB.errors))
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 9, "JOBS VALIDATION: the real table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.classes().size() == 10, "JOBS VALIDATION: the real table loads again afterwards")
 
 	# --- 人物表里不再写特殊能力条(它是职业的东西); level_up.tp 写坏了报出来、当不给
 	var cd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
