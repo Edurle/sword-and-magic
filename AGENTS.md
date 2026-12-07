@@ -7,7 +7,7 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）：纵深分格碰撞、�
 
 现在只做**机制和系统**——碰撞、房间、物品栏、技能、等级、大地图这类规则。**不做具体内容**：某一个具体的物品、某一个具体的技能、某一种怪物这类数据内容，都先不设计。
 
-**例外只有任务 47（用户点名的"具体的游戏设计任务"）**：世界设定做了一遍——七个大陆、每个大陆 8 个地牢（主线门户 → 脏腑 → 巢穴 + 支线，一共 56 个区域）、榆渡城的九个街区和七座晶门，写在 Obsidian 的 `sword_and_magic/大陆设定.md` 里；`world.json` / `towns.json` 里的名字、推荐等级、开放条件、大陆地图上的位置、每扇晶门开在哪个街区都按它填。**这些名字和数值还是测试数据**（怪、掉落、技能都还是原来那一套占位，区域只是换了名字、等级和排法），别去调平衡、别扩充数量；要改世界设定先改那份文档、再照着改配置，两边不一样以文档为准（它末尾有一节修订记录）。配套的美术**提示词**三份也在 Obsidian（`美术提示词-1-榆渡城（背景图与装饰物）` / `-2-世界地图与大陆地图（背景地图和地牢的图片）` / `-3-地牢内（背景图、地形、装饰、可破坏物）`，Seedream 的写法）：只写了提示词，一张图都没生成、没放进仓库（任务原文：「仅编写提示词，禁止直接调用生图模型生成」）；以后要生成、要接进配置，得用户自己来或者另行下令。
+**例外只有任务 47（用户点名的"具体的游戏设计任务"）**：世界设定做了一遍——七个大陆、每个大陆 8 个地牢（主线门户 → 脏腑 → 巢穴 + 支线，一共 56 个区域）、榆渡城的九个街区和七座晶门，写在 Obsidian 的 `sword_and_magic/大陆设定.md` 里；`world.json` / `towns.json` 里的名字、推荐等级、开放条件、大陆地图上的位置、每扇晶门开在哪个街区都按它填。**这些名字和数值还是测试数据**（怪、掉落、技能都还是原来那一套占位，区域只是换了名字、等级和排法），别去调平衡、别扩充数量；要改世界设定先改那份文档、再照着改配置，两边不一样以文档为准（它末尾有一节修订记录）。配套的美术**提示词**三份也在 Obsidian（`美术提示词-1-榆渡城（背景图与装饰物）` / `-2-世界地图与大陆地图（背景地图和地牢的图片）` / `-3-地牢内（背景图、地形、装饰、可破坏物）`，Seedream 的写法）：只写了提示词，一张图都没生成、没放进仓库（任务原文：「仅编写提示词，禁止直接调用生图模型生成」）；以后要生成、要接进配置，得用户自己来或者另行下令。图**不缩放**（生成多大存多大，一屏的背景是 2 倍的 2560 × 1440）；比两屏还大的场景（榆渡城、地牢的大房间）一张出不了，按瓦片拼，拼的脚本是 `tools/stitch_tiles.py`。
 
 - `data/*.json` 里现有的条目和占位美术都是为了验证功能放的**测试数据**，不是正式内容：不要花时间去起名、写描述、调平衡或扩充数量。
 - 资源接入（任务 44）放进 `assets/` 的图和声音也是**占位资源**（`tools/gen_placeholder_resources.py` 生成的，和 `data/*.json` 里验证用的条目对得上）：不要打磨它们，也不要把它们当正式美术 / 音频的去起名、调风格。以后换成自己的资源 = 换文件、改配置里的路径。
@@ -70,6 +70,11 @@ python3 tools/gen_item_icons.py            # assets/icons/
 python3 tools/gen_skill_icons.py           # assets/icons/skills/
 python3 tools/gen_placeholder_resources.py   # 资源接入的占位资源（任务 44）：assets/ 的 backgrounds / props / obstacles / breakables / traps / fx / drops / ui / fonts / audio / voice（BGM 转 ogg 要装 ffmpeg）
 
+# 拼接瓦片（任务 47 的美术提示词用；不是占位美术，是真出图以后用的工具）：把一块一块生成的背景图按格子拼成一张大图（榆渡城的九个街区 3 × 3、
+# 地牢的大房间 / Boss 房），只挪位置不缩放；带重叠带的羽化过渡、按格子切开另存、修接缝的长条贴回。写法见文件头，每种场景切几块见 Obsidian「美术提示词」1 的 0.5 和 3 的 0.2
+python3 tools/stitch_tiles.py
+python3 tools/stitch_tiles_test.py   # 它的测试：用合成的瓦片拼回来和原图逐像素比，14 项，几秒，不调用生图模型
+
 # 让编辑器重新扫描。新增了带 class_name 的脚本之后跑一次（注册新类、生成 .gd.uid），改了 data/i18n/*.csv 之后也跑一次
 # （重新生成翻译资源）；无头运行不会自己扫描。新加一份翻译 CSV：先导入，再去 project.godot 的 [internationalization]
 # 登记生成的 .translation（无头导入不会自己登记）
@@ -87,7 +92,7 @@ godot --headless --path . --import
 - `data/`：JSON 配置——`items` / `skills` / `drops` / `character` / `monsters` / `ailments` / `breakables` / `world` / `towns` / `shops` / `gear` / `quests` / `achievements` / `classes`（职业表）/ `traits`（特性表）/ `events`（奇遇事件表）/ `obstacles`（障碍物表）/ `traps`（陷阱表）/ `fx`（特效表）/ `audio`（默认的背景音乐和按事件名的音效）/ `voices`（配音）/ `ui_skin`（界面皮肤）；`data/i18n/` 是多语言：语言列表 `languages.json`（每种语言一行：代码、它自己的叫法、数字的写法 `numbers`）、翻译表 `ui` / `items` / `skills` / `world` / `monsters` / `quests` / `classes` / `traits` / `events` 九份 CSV（第一列 `en` 是英文原文，也是键；后面每种语言一列；`world` / `ui` 两份的表头还多一列 `?plural`——复数的句子，见下面 `I18n`），旁边是导入生成的 `*.zh_CN.translation`。
 - `assets/`：`sprites/`（player / slime / ogre 和 `*_frames.tres`）、`icons/`（技能图标在 `icons/skills/`）、`shaders/`，资源接入的占位资源（任务 44）：`backgrounds/`（背景图）、`props/`（摆设 / 门的图）、`obstacles/`、`breakables/`、`traps/`、`fx/`（特效的图和序列帧）、`drops/`（掉落图 / 金币堆）、`ui/`（皮肤在 `ui/skin/`、选人界面的背景图、职业的头像）、`fonts/`、`audio/bgm` + `audio/sfx`、`voice/<语言>/`。
 - `tests/`：`run_tests.gd`（测试）、`capture.gd`（截图）。
-- `tools/`：占位美术的 Python 生成器（`gen_placeholder_sprites.py` / `gen_item_icons.py` / `gen_skill_icons.py` / `gen_placeholder_resources.py`），目录里有 `.gdignore`（Godot 不导入它）。
+- `tools/`：占位美术的 Python 生成器（`gen_placeholder_sprites.py` / `gen_item_icons.py` / `gen_skill_icons.py` / `gen_placeholder_resources.py`），和拼瓦片的 `stitch_tiles.py`（它的测试是 `stitch_tiles_test.py`，见上面「命令」），目录里有 `.gdignore`（Godot 不导入它）。
 - `.import`、`.gd.uid` 跟着资源入库，不要删。
 
 ## 架构
@@ -728,4 +733,4 @@ DB 读取时会校验：出错就 `push_warning` 并记进 `errors`，测试断�
 
 - 规划、决策和执行过程写进 Obsidian：`/home/dzj/Documents/Obsidian Vault/sword_and_magic/任务N-xxx.md`（已有任务 1~47 的文件：1 ~ 41、43、44、46、47 有完整记录，42 / 45 是待开始的任务（从各任务末尾的"后续可做"整理出来的，标着「暂时不做」，每份只有任务原文，45 还带着任务 36 量的现状），其中 19 / 30 / 31 是用户标了「废弃」的；动手前先看最近的一份完成的记录）。代码目录里不放设计 / 计划类 markdown。
 - 接 Spine 骨骼动画之前先看调研：同一目录的 `调研-Spine骨骼动画接入.md`（版本对应、API、切换动画、碰撞体、换武器、实测结论和坑）。
-- 动世界设定（大陆 / 区域 / 城镇 / 晶门）或者做美术之前先看 Obsidian 同一目录的「大陆设定.md」（任务 47：七个大陆 × 8 个地牢、榆渡城九个街区、世界地图和大陆地图的布局、末尾的修订记录）和三份「美术提示词」；配置里的名字 / 等级 / 开放条件 / 位置都按它填，改的时候两边一起改。提示词只是文字——生图要用户自己来（任务原文禁止直接调用生图模型），生成出来的图怎么接（路径、尺寸、留白的区域）提示词文档里每一份都写了。
+- 动世界设定（大陆 / 区域 / 城镇 / 晶门）或者做美术之前先看 Obsidian 同一目录的「大陆设定.md」（任务 47：七个大陆 × 8 个地牢、榆渡城九个街区、世界地图和大陆地图的布局、末尾的修订记录）和三份「美术提示词」；配置里的名字 / 等级 / 开放条件 / 位置都按它填，改的时候两边一起改。提示词只是文字——生图要用户自己来（任务原文禁止直接调用生图模型），生成出来的图怎么接（路径、尺寸、留白的区域）提示词文档里每一份都写了。图不缩放，大图按瓦片拼（`tools/stitch_tiles.py`）。
