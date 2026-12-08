@@ -20,14 +20,29 @@ extends RefCounted
 ## 这一个 visual 当没写(游戏照跑, 退回程序画的占位)。
 ## Spine: 项目里没装 Spine 的运行库(spine-godot 的 GDExtension)时这里照样解析得过——代码里不出现 SpineSprite 这个类型名
 ##        (没有运行库时那是解析错误), 用 ClassDB 问有没有、用 instantiate 建、用 set() / call() 调。
-##        版本对应 / API / 坑见 Obsidian 的「调研-Spine骨骼动画接入」。
+##        运行库装在 addons/spine_godot/(不入库, python3 tools/install_spine.py 装); 版本对应 / API / 坑见 Obsidian 的「调研-Spine骨骼动画接入」。
+##        spine 那一种写法的路径(任务 53 起有两种): 编辑器里建的 SpineSkeletonDataResource(.tres); 或者 Spine 导出的骨架(.skel / .spine-json),
+##        这时图集写在 atlas 里(不写 = 同一个文件夹里同名的 .atlas), 数据资源由 spine_data 现建、全游戏共用一份。
+##        手写的 .spine-json 交给运行库之前先自己对一遍结构(_spine_json_problem): 写错了运行库不报错、整个进程崩掉。
 ## 画进 _draw 的只有"一张图"那种(draw; 背景 / 界面的底图), 别的用 build 生成节点。
+##
+## 整副骨架(人物 / 怪物, 任务 53): monsters.json 的一行 / classes.json 的一档职业里写 spine, 这里只管校验和整理(parse_body),
+## 播放 / 朝向 / 换武器在 SpineAnim, 包围盒在 SpineBoundsProvider。写法(只有 file 必写):
+##   {"file": "res://assets/spine/hero/hero.spine-json",        骨架(.skel / .spine-json = Spine 导出的, 或者 .tres 数据资源)
+##    "atlas": "res://assets/spine/hero/hero.atlas",              图集(骨架是 .skel / .spine-json 时用; 不写 = 同文件夹同名的 .atlas)
+##    "anims": {"hurt": "hit"},                                  游戏里的动作名 -> 骨架里的动画名(没写的动作同名: idle / move / jump / fall / attack ... / hurt / down / get_up / dead)
+##    "loop": ["idle", "move", "jump", "fall", "dash"],          循环的动作(不写就是这五个); 别的播一遍停在末尾
+##    "scale": 0.5  "offset": [0, 0]  "flip": true,               画面放大几倍 / 挪多少像素 / 先左右翻(和 visual 的那三个一个意思)
+##    "bounds": [-66, -219, 132, 219]}                           受击框固定成这一块([x, y, 宽, 高], 脚底为原点、朝右时的样子; 不写 = 跟着骨架上挂着的图走)
+##   约定: 骨架的原点在脚底、朝右, 骨架里的像素和游戏里的一样大。要有的动作(怪物 idle / move / hurt / dead / down / get_up + 每一招的 anim;
+##   人物另有 jump / fall)不在骨架里、文件读不出来、没装运行库: 报一条、这一块当没写(退回占位精灵图)。
+##   时间轴上的事件 sfx:<音效名> = 播到那一刻放 audio.json 里叫这个名的一段音效(骨架里声明了、表里却没有的报一条, 播到了不放)
 
 ## 四种写法各自的键(决定是哪一种的键 + 只有它能写的键)
 const KIND_KEYS := {
 	"image": ["image", "region"],
 	"sheet": ["sheet", "frame", "fps", "loop"],
-	"spine": ["spine", "anim", "loop"],
+	"spine": ["spine", "anim", "loop", "atlas"],
 	"scene": ["scene"],
 }
 ## 哪一种写法的键
@@ -36,6 +51,12 @@ const KINDS := ["image", "sheet", "spine", "scene"]
 const COMMON_KEYS := ["offset", "scale", "flip", "tint", "alpha", "z", "anchor"]
 ## 特效比 visual 多的键(见 ArtFx): time 活几秒, facing 跟着朝向翻
 const FX_KEYS := ["time", "facing"]
+## 整副骨架(spine 那一块, 见 parse_body)能写的键 / 循环的动作不写时是哪几个
+const BODY_KEYS := ["file", "atlas", "anims", "loop", "scale", "offset", "flip", "bounds"]
+const LOOP_ACTIONS := ["idle", "move", "jump", "fall", "dash"]
+## 骨架文件是 Spine 导出的(不是 .tres)时的扩展名(小写); 事件名 sfx:<音效名> 的前缀
+const SKELETON_EXTS := ["skel", "spine-json", "spjson"]
+const SFX_PREFIX := "sfx:"
 ## 背景图的铺法(见 draw)
 const FITS := ["stretch", "cover", "tile"]
 const ANCHORS := ["bottom", "center"]
@@ -52,6 +73,10 @@ static var _textures: Dictionary = {}
 static var _sheets: Dictionary = {}
 ## 从掉落图上裁出来的图标(键见 icon_key)-> 纹理
 static var _icons: Dictionary = {}
+## "骨架路径|图集路径" -> 数据资源(SpineSkeletonDataResource); 读不出来的也记着(null), 不每次都重读
+static var _spine_data: Dictionary = {}
+## 手写的骨架 JSON 自己先看出来的毛病("骨架|图集" -> 一句话), 报配置错误的时候带上(见 spine_problem)
+static var _spine_problems: Dictionary = {}
 static var _spine_checked := false
 static var _spine_ok := false
 
@@ -112,6 +137,213 @@ static func spine_available() -> bool:
 		_spine_checked = true
 		_spine_ok = ClassDB.class_exists("SpineSprite")
 	return _spine_ok
+
+## 一份骨架的数据(SpineSkeletonDataResource), 按 "骨架|图集" 缓存、全游戏共用一份。没装运行库 / 读不出来是 null(调用的一方报)。
+## path 是 .tres: 编辑器里建好的数据资源, 直接读。是 .skel / .spine-json(Spine 导出的骨架): 配上图集现建一个——
+## atlas 不写 = 同一个文件夹里同名的 .atlas。引擎认得这两种文件(运行库登记了读取器), 不用编辑器导入
+static func spine_data(path: String, atlas := "") -> Resource:
+	if atlas == "" and SKELETON_EXTS.has(path.get_extension().to_lower()):
+		atlas = path.get_basename() + ".atlas"
+	var key := "%s|%s" % [path, atlas]
+	if _spine_data.has(key):
+		return _spine_data[key]
+	var data: Resource = null
+	if spine_available():
+		if SKELETON_EXTS.has(path.get_extension().to_lower()):
+			var atlas_res: Resource = load(atlas) if atlas != "" and exists(atlas) else null
+			var skeleton_res: Resource = load(path) if exists(path) else null
+			if atlas_res != null and atlas_res.has_method("get_textures") and skeleton_res != null:
+				# 手写的 JSON 先自己对一遍结构: 写错了交给运行库不是报错, 是整个进程崩掉(见 _spine_json_problem)
+				var readable := true
+				if path.get_extension().to_lower() != "skel":
+					var problem := _spine_json_problem(path, atlas)
+					readable = problem == ""
+					if not readable:
+						_spine_problems[key] = problem
+				var made = ClassDB.instantiate("SpineSkeletonDataResource")
+				if made != null and readable:
+					made.set("atlas_res", atlas_res)
+					made.set("skeleton_file_res", skeleton_res)
+					if made.call("is_skeleton_data_loaded"):
+						data = made
+		elif exists(path):
+			var loaded := load(path)
+			if loaded != null and loaded.has_method("find_animation"):
+				data = loaded
+	_spine_data[key] = data
+	return data
+
+## 这份骨架为什么读不出来(spine_data 返回 null 的时候问): 手写的 JSON 自己看出来的那一句话, 别的原因是空串
+static func spine_problem(path: String, atlas := "") -> String:
+	if atlas == "" and SKELETON_EXTS.has(path.get_extension().to_lower()):
+		atlas = path.get_basename() + ".atlas"
+	return str(_spine_problems.get("%s|%s" % [path, atlas], ""))
+
+## 手写的骨架(.spine-json)交给运行库之前自己先对一遍。只看两种写错——运行库遇上它们不报错、直接崩(探针上撞过, 整个进程没了,
+## GDScript 这边拦不住): 动画里 bones / slots 底下的时间轴不是"{名字: {时间轴: [帧]}}"的形状; 附件(普通的那一种和网格)的名字 / path 在图集里
+## 没有对应的那一块。返回 "" = 没看出问题。.skel(二进制)和 .tres 不查, 交给运行库
+static func _spine_json_problem(path: String, atlas_path: String) -> String:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary):
+		return "不是 JSON"
+	var d: Dictionary = data
+	var anims = d.get("animations", {})
+	if not (anims is Dictionary):
+		return "animations 不是一个对象"
+	for name in (anims as Dictionary):
+		var a = anims[name]
+		if not (a is Dictionary):
+			return "动画 '%s' 不是一个对象" % str(name)
+		for group in ["bones", "slots"]:
+			var g = (a as Dictionary).get(group, {})
+			if not (g is Dictionary):
+				return "动画 '%s' 的 %s 不是一个对象 {名字: {时间轴: [帧]}}" % [str(name), group]
+			for owner in (g as Dictionary):
+				var timelines = g[owner]
+				if not (timelines is Dictionary):
+					return "动画 '%s' 的 %s '%s' 要是 {时间轴: [帧]}(bones 里面是 rotate / translate / scale, slots 里面是 attachment / color)" % [str(name), group, str(owner)]
+				for timeline in (timelines as Dictionary):
+					if not (timelines[timeline] is Array):
+						return "动画 '%s' 的 %s '%s' 的时间轴 '%s' 不是帧的数组" % [str(name), group, str(owner), str(timeline)]
+	var regions := _atlas_regions(atlas_path)
+	if regions.is_empty():
+		return ""   # 图集读不出名字来就不查附件了(读不读得出来交给运行库说)
+	var skins = d.get("skins", [])
+	if not (skins is Array):
+		return ""
+	for skin in (skins as Array):
+		if not (skin is Dictionary) or not ((skin as Dictionary).get("attachments", {}) is Dictionary):
+			continue
+		var attachments: Dictionary = skin["attachments"]
+		for slot in attachments:
+			if not (attachments[slot] is Dictionary):
+				continue
+			for attachment in (attachments[slot] as Dictionary):
+				var one = attachments[slot][attachment]
+				if not (one is Dictionary) or (one.has("type") and str(one["type"]) != "mesh"):
+					continue   # 链接网格 / 包围盒 / 裁剪这些自己不带图
+				var region := str(one["path"]) if one.has("path") else str(attachment)
+				if not regions.has(region):
+					return "皮肤 '%s' 的附件 '%s'(槽位 '%s')在图集里没有叫 '%s' 的那一块(附件的名字就是图集里那一块的名字, 不一样的话要写 path)" % [str(skin.get("name", "")), str(attachment), str(slot), region]
+	return ""
+
+## 图集(.atlas)里每一块图的名字: 不缩进的行里, 页的图片名后面紧跟 size:, 别的不缩进的行就是一块图的名字。读不出来是空的
+static func _atlas_regions(path: String) -> PackedStringArray:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return []
+	var lines: PackedStringArray = []
+	while not f.eof_reached():
+		var raw := f.get_line()
+		if not raw.begins_with(" ") and not raw.begins_with("\t") and not raw.strip_edges().is_empty():
+			lines.append(raw.strip_edges(false))
+	var out: PackedStringArray = []
+	for i in lines.size():
+		var line := lines[i]
+		if line.contains(":") or line.begins_with("#"):
+			continue
+		var next := lines[i + 1].strip_edges() if i + 1 < lines.size() else ""
+		if next.begins_with("size:"):
+			continue   # 页的图片名
+		out.append(line)
+	return out
+
+## 整副骨架(人物 / 怪物)的 spine 那一块整理成 {"data", "path", "atlas", "anims", "loop", "sounds", "offset", "scale", "flip"[, "bounds"]}
+## (写法见文件头)。raw 是 null 返回 {} = 没写; 写错了由 fail 报(调用的一方记进它的 errors), 返回 {} = 当没写。
+## required = 这个骨架要有的动作(游戏里的名字); sound_exists = audio.json 里有没有这个音效(事件 sfx:<音效名> 用)
+static func parse_body(raw: Variant, where: String, fail: Callable, required: Array, sound_exists: Callable) -> Dictionary:
+	if raw == null:
+		return {}
+	if not (raw is Dictionary):
+		fail.call("%s 要是一个对象(写法见 Art 的文件头): '%s', 当没写" % [where, str(raw)])
+		return {}
+	var d: Dictionary = raw
+	_check_keys(d, BODY_KEYS, where, fail)
+	if not spine_available():
+		fail.call("%s: 写了 Spine, 但项目里没装 Spine 的运行库(python3 tools/install_spine.py 装), 当没写" % where)
+		return {}
+	var path = d.get("file")
+	if not (path is String) or not exists(path):
+		fail.call("%s 的 file 要是一段存在的路径(Spine 导出的骨架 .skel / .spine-json, 或者数据资源的 .tres): '%s', 当没写" % [where, str(path)])
+		return {}
+	var atlas = d.get("atlas", "")
+	if not (atlas is String):
+		fail.call("%s 的 atlas 要是一段路径(图集 .atlas; 不写 = 和骨架同一个文件夹里同名的): '%s', 当没写" % [where, str(atlas)])
+		atlas = ""
+	var atlas_path := str(atlas)
+	if atlas_path == "" and SKELETON_EXTS.has(str(path).get_extension().to_lower()):
+		atlas_path = str(path).get_basename() + ".atlas"
+	var data := spine_data(str(path), atlas_path)
+	if data == null:
+		var why := spine_problem(str(path), atlas_path)
+		fail.call("%s: 骨架读不出来: '%s'(图集 '%s')——%s" % [where, str(path), atlas_path, why if why != "" else "运行库只认 Spine 4.3 导出的数据, 版本要和它一样"])
+		return {}
+	# 游戏里的动作名 -> 骨架里的动画名(写了的这一条查得到才收)
+	var anims: Dictionary = {}
+	var raw_anims = d.get("anims", {})
+	if not (raw_anims is Dictionary):
+		fail.call("%s 的 anims 要是一个对象 {动作名: 骨架里的动画名}: '%s', 当没写" % [where, str(raw_anims)])
+	else:
+		for k in (raw_anims as Dictionary):
+			var target = raw_anims[k]
+			if k is String and target is String and data.call("find_animation", target) != null:
+				anims[str(k)] = str(target)
+			else:
+				fail.call("%s 的 anims 里 '%s' 要对到骨架里的一个动画: '%s', 这一条不收" % [where, str(k), str(target)])
+	var missing: Array = []
+	for action in required:
+		if not body_has({"data": data, "anims": anims}, str(action)):
+			missing.append("%s%s" % [str(action), "" if not anims.has(str(action)) else "(对过去的 '%s')" % anims[str(action)]])
+	if not missing.is_empty():
+		fail.call("%s: 骨架里没有这些动画(要有它们): %s" % [where, ", ".join(missing)])
+		return {}
+	var loop: Array = []
+	var raw_loop = d.get("loop", LOOP_ACTIONS)
+	if not (raw_loop is Array):
+		fail.call("%s 的 loop 要是循环的动作名的数组: '%s', 先按 %s 算" % [where, str(raw_loop), str(LOOP_ACTIONS)])
+		raw_loop = LOOP_ACTIONS
+	for action in (raw_loop as Array):
+		if action is String:
+			loop.append(str(action))
+		else:
+			fail.call("%s 的 loop 里只能是动作名: '%s'" % [where, str(action)])
+	# 时间轴上的事件 sfx:<音效名>: 骨架里声明了、audio.json 里却没有的报一条(SpineAnim 播到了不放)
+	var sounds: Array = []
+	for ev in data.call("get_events"):
+		var event_name := str(ev.call("get_event_name"))
+		if event_name.begins_with(SFX_PREFIX):
+			var id := event_name.substr(SFX_PREFIX.length())
+			if id != "" and sound_exists.call(id):
+				sounds.append(id)
+			else:
+				fail.call("%s: 骨架里的事件 '%s' 要放一段音效, 但 audio.json 的 sounds 里没有 '%s'(播到了不放)" % [where, event_name, id])
+	var spec := _finish({"kind": "spine_body", "path": str(path), "atlas": atlas_path, "data": data, "anims": anims, "loop": loop, "sounds": sounds}, d, where, fail, "bottom")
+	if d.has("bounds"):
+		var fixed = _rect(d["bounds"])
+		if fixed == null or (fixed as Rect2).size.x <= 0.0 or (fixed as Rect2).size.y <= 0.0:
+			fail.call("%s 的 bounds 要是 [x, y, 宽, 高](受击框, 脚底为原点、朝右时的样子, 宽高 > 0): '%s', 当没写(跟着骨架走)" % [where, str(d["bounds"])])
+		else:
+			spec["bounds"] = fixed
+	return spec
+
+## 整副骨架里有没有这个动作(游戏里的名字; parse_body 整理过的 spec, 或者临时拼的 {"data", "anims"})
+static func body_has(spec: Dictionary, action: String) -> bool:
+	var data: Resource = spec.get("data")
+	if data == null:
+		return false
+	var target: String = (spec.get("anims", {}) as Dictionary).get(action, action)
+	return data.call("find_animation", target) != null
+
+## 接上 SpineSprite 的事件(animation_event: spine_sprite, animation_state, track_entry, event): 每到一个事件调 handler(事件名)
+static func spine_on_event(node: Node, handler: Callable) -> void:
+	if node.has_signal("animation_event"):
+		node.connect("animation_event", func(_sprite, _state, _entry, ev): handler.call(str(ev.call("get_data").call("get_event_name"))))
+
+## 接上 SpineSprite 的"姿势套到骨架上之前"(before_world_transforms_change: spine_sprite): 每帧调一次 handler
+## (动画里给槽位打了关键帧的, 每帧会改回去; 要钉住一张图就在这里再设一遍, 见 SpineAnim)
+static func spine_on_before_world(node: Node, handler: Callable) -> void:
+	if node.has_signal("before_world_transforms_change"):
+		node.connect("before_world_transforms_change", func(_sprite): handler.call())
 
 # ---------------------------------------------------------------- 校验用的小工具
 static func _is_number(v) -> bool:
@@ -219,10 +451,16 @@ static func parse(raw: Variant, where: String, fail: Callable, extra: Array = []
 				return {}
 			# 装了运行库的时候数据资源读得出来: 读配置时就查它是不是 Spine 的数据资源、里面有没有这个动画
 			# (名字写错了在这里报, 不用等到放的时候运行库才报)。没装运行库的上面已经当没写了, 走不到这里
-			var data = load(path)
-			if data == null or not data.has_method("find_animation"):
-				fail.call("%s 的 spine 要是一个 Spine 的数据资源(SpineSkeletonDataResource, 编辑里存出来的 .tres): '%s'" % [where, path])
+			var atlas = d.get("atlas", "")
+			if not (atlas is String):
+				fail.call("%s 的 atlas 要是一段路径(图集 .atlas; 不写 = 和骨架同一个文件夹里同名的): '%s'" % [where, str(atlas)])
+				atlas = ""
+			var data = spine_data(path, atlas)
+			if data == null:
+				fail.call("%s 的 spine 读不出骨架: '%s'——要是一个 Spine 的数据资源(SpineSkeletonDataResource, .tres), 或者 Spine 导出的骨架(.skel / .spine-json)+ 图集(atlas): '%s'%s"
+					% [where, path, str(atlas), "" if str(path).get_extension().to_lower() == "tres" else ";  " + spine_problem(path, str(atlas))])
 				return {}
+			spec["atlas"] = atlas
 			if data.call("find_animation", anim) == null:
 				fail.call("%s 的 anim '%s' 不是这个 Spine 数据资源里的动画" % [where, anim])
 				return {}
@@ -337,7 +575,7 @@ static func build(p_spec: Dictionary) -> Node2D:
 		"spine":
 			if not spine_available():
 				return null
-			var data = load(spec.path)
+			var data = spine_data(spec.path, str(spec.get("atlas", "")))
 			if data == null:
 				return null
 			node = ClassDB.instantiate("SpineSprite") as Node2D

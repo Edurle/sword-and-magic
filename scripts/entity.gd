@@ -5,6 +5,8 @@ extends Node2D
 ##  - 节点原点 = 脚底落点(地面平面上的位置), 纵深分格按这里的 y 计算
 ##  - Visual 子节点向上偏移 height 来表现跳跃; 碰撞体(包围盒)跟着实际显示的精灵(出招中冻在出招那一刻, 见下一条),
 ##    所以跳起来后低处的攻击会打空, 而所处分格保持不变
+##  - 画面不直接认识精灵图还是 Spine 骨骼动画: 都经 EntityAnim(anim)——播什么 / 快慢 / 停不停 / 朝向 / 闪白的材质, 见 EntityAnim 的文件头。
+##    场景里的精灵图是 SpriteAnim, 配置里的 spine(monsters.json 的一行 / classes.json 的一档职业)是 SpineAnim(任务 53, 见 set_spine)
 ##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于受击判定, 碰撞逻辑不关心具体来源。
 ##    出招中(攻击状态)包围盒不变: 冻在出招那一刻的身体, 攻击动作里挥出去的武器不算身体(见 _freeze_body / _update_bounds)——
 ##    攻击的判定区是另外放出去的一个东西, 不是包围盒的一部分
@@ -38,6 +40,9 @@ signal attack_active(entity: Entity, hitbox: Hitbox)
 ## 一段判定放出去了(近身 / 飞行物 / 持续区域 / 召唤物都算, 见 _release): 这一段自己配了特效(AttackDef.fx)的话界面在这时放。
 ## 人物和怪物的都有, 由 BattleSpace 汇总成一个信号(BattleSpace.fx_released)
 signal fx_released(entity: Entity, def: AttackDef)
+## 时间轴上的事件到了(Spine 的动画里打的; 现在只有 sfx:<音效名> 一种, 见 Art 的文件头): 界面在这时放声音。
+## 人物和怪物的都有, 由 BattleSpace 汇总成一个信号(BattleSpace.anim_event)
+signal anim_event(entity: Entity, name: String)
 
 enum Team { PLAYER, MONSTER }
 ## 状态: 受击(HURT)= 硬直(被挑飞的在空中); 倒地(DOWN)= 躺在地上; 起身(GET_UP)= 正在起来, 期间无敌
@@ -52,7 +57,9 @@ const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 const ARMOR_COLOR := Color(1.0, 0.84, 0.36)
 ## 霸体的黄光常驻有多亮(在它上下呼吸, 见 _process)
 const ARMOR_GLOW := 0.2
-## 倒地 / 起身的动画(精灵里要有)
+## 影子的脚本(场景里没带 Shadow 的时候自己建, 见 _make_anim)
+const SHADOW_SCRIPT := preload("res://scripts/shadow.gd")
+## 倒地 / 起身的动作(精灵 / 骨架里要有)
 const DOWN_ANIM := "down"
 const GET_UP_ANIM := "get_up"
 ## 起身无敌时闪烁的透明度在它上下(见 _process)
@@ -111,9 +118,16 @@ var shields: Dictionary = {}
 ## 护盾没有时间限制时 left / total 记的数
 const SHIELD_FOREVER := -1.0
 
-@onready var visual: Node2D = $Visual
-@onready var anim: AnimatedSprite2D = $Visual/Anim
-@onready var bounds_provider: BoundsProvider = $Visual/Bounds
+## 画面(Visual 子节点: 精灵图 Anim 或者 Spine 的节点, 外加量包围盒的节点)。进场景树的时候找, 场景里没带的自己建(见 _make_anim)
+var visual: Node2D = null
+## 画面: 精灵图(SpriteAnim)或者 Spine 骨骼动画(SpineAnim), 规矩见 EntityAnim。进场景树的时候建(_make_anim), 人物换职业时换(set_spine)
+var anim: EntityAnim = null
+## 包围盒从哪儿量(精灵图的 SpriteBoundsProvider / Spine 的 SpineBoundsProvider): 进场景树的时候定, 换画面时跟着换
+var bounds_provider: BoundsProvider = null
+## 场景里那份精灵图 / 它的包围盒(Spine 顶替的时候留着, 换回来还用)和 Spine 那一份(null = 现在是精灵图)
+var _sprite_anim: SpriteAnim = null
+var _sprite_bounds: BoundsProvider = null
+var _spine: SpineAnim = null
 
 var hp := 100
 var facing := 1                      ## 1 朝右, -1 朝左
@@ -191,7 +205,7 @@ func _ready() -> void:
 	hp = max_hp
 	_flash_mat = ShaderMaterial.new()
 	_flash_mat.shader = FLASH_SHADER
-	anim.material = _flash_mat
+	_make_anim()
 	_enter_state(State.IDLE)
 	_apply_look()
 	_sync_visual()
@@ -214,7 +228,7 @@ func _physics_process(delta: float) -> void:
 		hitstop -= delta
 		if hitstop <= 0.0:
 			hitstop = 0.0
-			anim.play()
+			anim.resume()
 		return
 	_tick_state(delta)
 	# 冻住(冰冻): 动画停在当前这一帧。状态一换 _enter_state 会重新播, 所以每帧都按住
@@ -222,8 +236,10 @@ func _physics_process(delta: float) -> void:
 		anim.pause()
 	_tick_vertical(delta)
 	_move(delta)
-	# 先同步显示位置, 再计算包围盒, 保证碰撞体与这一帧实际显示的精灵一致
+	# 先同步显示位置, 再推进画面(Spine 是手动更新的: 顿帧 = 上面已经 return 了, 不走到这儿), 再计算包围盒,
+	# 保证碰撞体与这一帧实际显示的画面一致
 	_sync_visual()
+	anim.step(delta)
 	_update_bounds()
 
 func _process(delta: float) -> void:
@@ -362,23 +378,27 @@ func _enter_state(new_state: State) -> void:
 	state = new_state
 	# 攻击动作按它自己的速度播(AttackDef.speed: 人物的动作是按攻速 / 施放速度压缩过的时间轴), 其它动作都是原速
 	anim.speed_scale = attack_def.speed if state == State.ATTACK and attack_def != null else 1.0
+	_play_state()
+
+## 按现在的状态播对应的动作(进状态的时候; 换了一份骨架之后也按它重播, 见 set_spine)
+func _play_state() -> void:
 	match state:
 		State.IDLE:
 			anim.play(idle_animation)
 		State.MOVE:
 			anim.play(move_animation)
 		State.JUMP:
-			anim.play("jump" if vz > 0.0 else "fall")
+			anim.play(&"jump" if vz > 0.0 else &"fall")
 		State.ATTACK:
 			anim.play(attack_def.anim)
 		State.HURT:
-			anim.play("hurt")
+			anim.play(&"hurt")
 		State.DOWN:
 			anim.play(DOWN_ANIM)
 		State.GET_UP:
 			anim.play(GET_UP_ANIM)
 		State.DEAD:
-			anim.play("dead")
+			anim.play(&"dead")
 
 # ---------------------------------------------------------------- 跳跃
 func jump() -> void:
@@ -446,9 +466,8 @@ func chain_attack(def: AttackDef) -> void:
 	# start_attack 只在站着 / 跑动 / 跳跃的时候放行; 它马上就把状态换成攻击, 中间不会画出站立的那一帧
 	state = State.IDLE
 	start_attack(def)
-	# 同一个动画接着播同一个动画时 play 不会从头播(普攻和技能多半都用 attack): 这里统一从头播
-	anim.stop()
-	anim.play(attack_def.anim)
+	# 同一个动作接着播同一个动作时 play 不会从头播(普攻和技能多半都用 attack): 这里统一从头播
+	anim.play(attack_def.anim, true)
 
 func _tick_attack(delta: float) -> void:
 	attack_time += delta
@@ -703,7 +722,7 @@ func _on_ailments_changed() -> void:
 			_control = str(kind)
 	_sync_ailment_look()
 	if was_frozen and not is_frozen() and hitstop <= 0.0:
-		anim.play()
+		anim.resume()
 
 ## 身上的异常状态在画面上的样子(占位的, 以后换成真正的特效): 冰冻染冰蓝色, 眩晕在头顶转星星, 束缚和持续伤害染一层它的颜色。
 ## 身上有好几种时控制类的优先, 不然取最早上的那一种
@@ -886,21 +905,13 @@ func _enter_down(landed: bool) -> void:
 	_down_height = bounds.size.y
 	_enter_state(State.DOWN)
 	if landed:
-		anim.frame = anim.sprite_frames.get_frame_count(DOWN_ANIM) - 1
+		anim.set_progress(1.0)   # 直接躺在地上(动作的末尾)
 
 ## 起身: 播起身的动作, 这期间无敌(见 is_invincible); 播完回站立
 func _enter_get_up() -> void:
 	_blink_time = 0.0
 	_enter_state(State.GET_UP)
-	hurt_timer = _anim_length(GET_UP_ANIM)
-
-## 一个动作按原速播完要多久(秒); 精灵里没有它时是 0
-func _anim_length(animation: String) -> float:
-	var frames := anim.sprite_frames
-	if frames == null or not frames.has_animation(animation):
-		return 0.0
-	var speed := frames.get_animation_speed(animation)
-	return float(frames.get_frame_count(animation)) / speed if speed > 0.0 else 0.0
+	hurt_timer = anim.length(GET_UP_ANIM)   # 一个动作按原速播完要多久(秒); 画面里没有它时是 0
 
 ## 挨了一下: 闪成 color(平时白, 霸体黄), 之后慢慢退掉(见 _process)
 func _flash_hit(color: Color) -> void:
@@ -951,7 +962,7 @@ func reset(pos: Vector2) -> void:
 	ailments.clear()   # 异常状态也一样: 控制、染色、星星一并没了
 	ailment_immunity = 0.0   # 免疫也一样
 	_on_ailments_changed()
-	anim.play()
+	anim.resume()
 	_enter_state(State.IDLE)
 	_sync_visual()
 	_update_bounds()
@@ -960,6 +971,82 @@ func reset(pos: Vector2) -> void:
 func _apply_look() -> void:
 	visual.scale = Vector2(visual_scale, visual_scale)
 	visual.modulate = tint
+
+# ---------------------------------------------------------------- 画面: 精灵图 / Spine
+## 这个人物 / 怪物的 Spine 骨架(配置里的 spine, Art.parse_body 整理过的); {} = 占位精灵图。
+## 人物按职业(JobDB.body)、怪物按怪物表(MonsterDef.spine), 各自说
+func _spine_spec() -> Dictionary:
+	return {}
+
+## 进场景树的时候搭画面(规矩见 EntityAnim 的文件头): 场景里没带 Visual / 精灵图 / 包围盒 / 影子的自己建
+## (写了 Spine 的怪物不用做场景, 见 MonsterDB.spawn); 精灵图那一层是 SpriteAnim, 配置里有 Spine 的换成 SpineAnim(换不成退回精灵图)
+func _make_anim() -> void:
+	visual = get_node_or_null("Visual") as Node2D
+	if visual == null:
+		visual = Node2D.new()
+		visual.name = "Visual"
+		add_child(visual)
+	if not has_node("Shadow"):
+		var shadow := Node2D.new()
+		shadow.name = "Shadow"
+		shadow.set_script(SHADOW_SCRIPT)
+		add_child(shadow)
+		move_child(shadow, 0)   # 画在画面的前面(影子在地上)
+	var sprite := visual.get_node_or_null("Anim") as AnimatedSprite2D
+	if sprite == null:
+		sprite = AnimatedSprite2D.new()
+		sprite.name = "Anim"
+		visual.add_child(sprite)
+	_sprite_anim = SpriteAnim.new(sprite)
+	_sprite_bounds = visual.get_node_or_null("Bounds") as BoundsProvider
+	if _sprite_bounds == null:
+		_sprite_bounds = BoundsProvider.new()
+		_sprite_bounds.name = "Bounds"
+		visual.add_child(_sprite_bounds)
+	anim = _sprite_anim
+	bounds_provider = _sprite_bounds
+	if not set_spine(_spine_spec()):
+		sprite.visible = true
+	_sprite_anim.set_flash_material(_flash_mat)   # 精灵图那一层自己带着(生下来就是 Spine 的以后退回精灵图, 闪白 / 染色照旧); Spine 那一幅是 set_spine 里给的
+
+## 换成这份 Spine 骨架(Art.parse_body 整理过的; 空 = 换回精灵图): 人物转职 / 读档换了职业的时候调(Monster 在进场景树时按怪物表定, 见 _make_anim)。
+## 和现在用的是同一份就什么都不动; 建不出节点(没装运行库)退回精灵图、记一条警告。返回现在是不是 Spine
+func set_spine(spec: Dictionary) -> bool:
+	if _spine != null and _spine.spec == spec:
+		return true   # 同一份配置(动作的对法 / 循环 / 放大 / 受击框都一样): 什么都不动
+	if _spine == null and spec.is_empty():
+		return false  # 本来就是精灵图
+	if _spine != null:
+		_spine.dispose()
+		_spine = null
+	anim = _sprite_anim
+	bounds_provider = _sprite_bounds
+	_sprite_anim.sprite.visible = true
+	if not spec.is_empty():
+		var made := SpineAnim.create(visual, spec)
+		if made == null:
+			push_warning("%s: Spine 的骨架 '%s' 建不出来(没装运行库? python3 tools/install_spine.py), 退回占位精灵图" % [name, str(spec.get("path", ""))])
+		else:
+			_spine = made
+			anim = made
+			bounds_provider = made.bounds
+			_sprite_anim.sprite.visible = false
+			made.event.connect(_on_anim_event)
+			made.set_flash_material(_flash_mat)
+			made.set_debug_bones(battle != null and battle.debug_draw)   # 调试绘制(F1)开着的时候新来的也画骨架
+	# 画面换了: 现在的状态从头播(上一幅画面播到哪儿不带过去)
+	anim.speed_scale = attack_def.speed if state == State.ATTACK and attack_def != null else 1.0
+	_play_state()
+	anim.set_facing(facing)
+	return _spine != null
+
+func _on_anim_event(name: String) -> void:
+	anim_event.emit(self, name)
+
+## 调试绘制(F1)开着的时候 Spine 的实体画出骨架(运行库的 set_debug_bones, 见 SpineAnim.set_debug_bones)
+func set_debug_bones(on: bool) -> void:
+	if _spine != null:
+		_spine.set_debug_bones(on)
 
 # ---------------------------------------------------------------- 移动: 只有地形卡位
 ## 分轴移动, 被地形挡住时贴到障碍边缘(斜着撞上去会沿着边缘滑动)。
@@ -1084,8 +1171,8 @@ func _bbox_right_gap() -> float:
 
 func _sync_visual() -> void:
 	visual.position = Vector2(0.0, -height)
-	anim.flip_h = facing < 0
+	anim.set_facing(facing)
 	if state == State.JUMP:
-		var want := "jump" if vz > 0.0 else "fall"
+		var want := &"jump" if vz > 0.0 else &"fall"
 		if anim.animation != want:
 			anim.play(want)

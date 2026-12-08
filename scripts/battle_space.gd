@@ -51,12 +51,19 @@ signal entity_died(entity: Entity)
 signal fx_released(entity: Entity, def: AttackDef)
 ## 哪个实体放出了一个近身判定(它自己的 attack_active 汇总出来的, 人物 / 怪 / 召唤物的都有): 界面放这一段的声音和挥砍的特效(见 main.gd)
 signal attack_active(entity: Entity, hitbox: Hitbox)
+## 一个实体的 Spine 动画里打的事件到了(它自己的 anim_event 汇总出来的, 任务 53): name = 音效名(事件 sfx:<音效名> 的那一段), 界面放声音(见 main.gd)
+signal anim_event(entity: Entity, name: String)
 ## 陷阱弹出来了(进了弹着的状态, 见 Trap): 界面放声音 / 特效(见 main.gd)
 signal trap_triggered(trap: Trap)
 ## 陷阱伤到了人物这一边的实体: damage = 它实际掉的 HP(防御已经算进去)。不算"打中": 没有 hit_landed / hit_taken
 signal trap_hit(target: Entity, trap: Trap, damage: int)
 
-@export var debug_draw := true
+## 调试绘制(按 F1 开关, 画的东西见 DebugOverlay 的文件头): 画分格 / 判定框 / 包围盒, Spine 的实体同时画出骨架(运行库的 debug_bones)。
+## 怎么改都一样(按 F1 / 截图脚本直接写): 每个实体跟着换, 场景树的"显示碰撞形状"跟着开关(见 _sync_debug_draw)
+@export var debug_draw := true:
+	set(on):
+		debug_draw = on
+		_sync_debug_draw()
 
 ## 场景树里的全部实体 / 地形障碍 / 技能放出来的东西 / 还没碎的可破坏物
 var entities: Array[Entity] = []
@@ -80,6 +87,17 @@ var misses_dodged := 0
 ## 这样 Entity._ready() 里一定能通过 "battle_space" 分组找到这个节点
 func _enter_tree() -> void:
 	add_to_group("battle_space")
+	_sync_debug_draw()
+
+## 调试绘制换了(或者刚进了场景树): 每个实体跟着换; 场景树的"显示碰撞形状"(SceneTree.debug_collisions_hint)跟着开关。
+## Spine 的运行库画骨架的条件是"在编辑器里, 或者运行着的游戏开着这一项"——光设节点的 debug_bones 是不画的。
+## 本项目不用 Godot 的物理, 开着它没有别的东西会画出来
+func _sync_debug_draw() -> void:
+	if not is_inside_tree():
+		return
+	get_tree().debug_collisions_hint = debug_draw
+	for e in entities:
+		e.set_debug_bones(debug_draw)
 
 func _physics_process(delta: float) -> void:
 	_resolve_hits()
@@ -100,6 +118,8 @@ func register_entity(e: Entity) -> void:
 			e.fx_released.connect(_on_fx_released)
 		if not e.attack_active.is_connected(_on_attack_active):
 			e.attack_active.connect(_on_attack_active)
+		if not e.anim_event.is_connected(_on_anim_event):
+			e.anim_event.connect(_on_anim_event)
 
 func _on_entity_died(entity: Entity) -> void:
 	entity_died.emit(entity)
@@ -109,6 +129,9 @@ func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 
 func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 	attack_active.emit(entity, hitbox)
+
+func _on_anim_event(entity: Entity, name: String) -> void:
+	anim_event.emit(entity, name)
 
 func unregister_entity(e: Entity) -> void:
 	entities.erase(e)

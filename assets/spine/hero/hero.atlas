@@ -1,0 +1,27 @@
+hero.png
+size: 512,512
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+leg
+  bounds: 2,2,26,140
+foot
+  bounds: 184,414,44,14
+arm_f
+  bounds: 86,308,20,56
+arm_b
+  bounds: 64,308,20,56
+fist_f
+  bounds: 30,368,26,24
+fist_b
+  bounds: 2,368,26,24
+torso
+  bounds: 2,144,64,100
+head
+  bounds: 2,308,60,58
+sword
+  bounds: 2,394,140,18
+axe
+  bounds: 2,246,116,60
+spear
+  bounds: 2,414,180,16

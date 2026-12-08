@@ -228,6 +228,8 @@ var _dash_key := ""
 var _dash_hit := false
 ## 上一次点按的左 / 右方向键(起跑要双击): {"dir": 动作名, "time": 按下的时刻}
 var _dash_tap: Dictionary = {}
+## 上一次套在人物的 Spine 骨架上的装备外观(穿在身上的装备的 spine, 见 _sync_spine_look): 一样就不重套
+var _spine_looks: Array = []
 
 func _ready() -> void:
 	add_to_group("player")
@@ -245,6 +247,7 @@ func _ready() -> void:
 	inventory = Inventory.new()
 	inventory.level = level
 	inventory.changed.connect(_refresh_stats)
+	inventory.changed.connect(_sync_spine_look)   # 换了装备: 人物的 Spine 跟着换手里的图 / 皮肤(见 _sync_spine_look)
 	inventory.equip_refused.connect(_on_equip_refused)
 	quests = QuestLog.new()
 	# 技能书: 开局的那一份 SP 直接设上, 不算"得到了 SP"(不飘字)
@@ -526,6 +529,7 @@ func apply_save(data: Dictionary) -> void:
 	player_name = JobDB.clean_name(str(data.get("name", ""))) if str(data.get("name", "")) != "" else JobDB.default_name()
 	class_id = JobDB.default_class() if not JobDB.has(str(data.get("class", ""))) else str(data["class"])
 	skills.class_id = class_id
+	set_spine(JobDB.body(class_id))
 	skills.apply_save(data.get("skills", {}))
 	inventory.apply_save(data.get("inventory", {}))
 	quests.apply_save(data.get("quests", {}))
@@ -684,6 +688,37 @@ func _gather_summons() -> void:
 			s._follow_master()
 
 # ---------------------------------------------------------------- 职业
+## 画面是 Spine 还是精灵图看职业(职业链上最近的一档写的, 见 JobDB.body; Entity 进场景树 / 换职业的时候问)
+func _spine_spec() -> Dictionary:
+	return JobDB.body(class_id)
+
+## 换了一份骨架(Entity.set_spine): 穿在身上的装备要重新套一遍(上一副骨架上换的图 / 皮肤不带过来)
+func set_spine(spec: Dictionary) -> bool:
+	var was := _spine
+	var now := super(spec)
+	if now and was != _spine:
+		_spine_looks = []
+		_sync_spine_look()
+	return now
+
+## 人物的 Spine 跟着穿在身上的装备换图 / 换皮肤(装备的 spine, 见 ItemDB 的文件头): 物品栏一变就看一下, 和上一次套上去的一样就不动。
+## 骨架里没有这个槽位 / 图 / 皮肤的什么都不换(见 SpineAnim.pin / set_skin); 人物是精灵图的时候什么都不做
+func _sync_spine_look() -> void:
+	if _spine == null:
+		return
+	var looks: Array = []
+	for slot in inventory.equipped:
+		var stack: ItemStack = inventory.equipped[slot]
+		if stack != null and stack.def != null and not stack.def.spine.is_empty():
+			looks.append(stack.def.spine)
+	if looks == _spine_looks:
+		return
+	_spine_looks = looks.duplicate(true)
+	_spine.clear_looks()
+	for look in looks:
+		_spine.set_skin(str(look.get("skin", "")))
+		_spine.pin(str(look.get("slot", "")), str(look.get("attachment", "")))
+
 ## 现在是哪一档职业(职业表里的那一份数据)。表里没有这个 id(配置改过)时按第一个基础职业算
 func class_def() -> JobDef:
 	var d := JobDB.def(class_id)
@@ -698,6 +733,7 @@ func set_base_class(id: String) -> bool:
 		return false
 	class_id = id
 	skills.class_id = id
+	set_spine(JobDB.body(class_id))   # 这一档有自己的人物的骨架时就换上
 	if _stats_ready:
 		_refresh_stats()
 	_sync_gauge()
@@ -718,6 +754,7 @@ func advance_to(target: String) -> String:
 	var awakened := JobDB.def(target).awaken
 	class_id = target
 	skills.set_class(target)   # 它一定发 changed: 人物的能力跟着按新职业的成长重算一遍(见 _ready 里的连线)
+	set_spine(JobDB.body(class_id))   # 转职 / 觉醒换了一副身板的(那一档写了 spine)在这里换骨架
 	_sync_gauge()
 	_empty_special()
 	class_changed.emit(target, awakened)

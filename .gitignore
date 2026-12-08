@@ -1,3 +1,10 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Spine 的运行库(spine-godot 的官方预编译包, GDExtension)。仓库是公开的, 不单独放它的二进制:
+# 克隆之后跑一次 python3 tools/install_spine.py(见 AGENTS.md 的「命令」), 没装时游戏照跑、写了 Spine 的退回占位精灵图
+/addons/spine_godot/
+
+# Python 的字节码缓存(tools/ 里的脚本跑出来的)
+__pycache__/

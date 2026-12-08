@@ -1,0 +1,14 @@
+[remap]
+
+importer="spine.json"
+type="SpineSkeletonFileResource"
+uid="uid://drdwwmbo0g8y4"
+path="res://.godot/imported/slime.spine-json-79d3a6637bedcac1c3b468fb436a32e4.spjson"
+
+[deps]
+
+source_file="res://assets/spine/slime/slime.spine-json"
+dest_files=["res://.godot/imported/slime.spine-json-79d3a6637bedcac1c3b468fb436a32e4.spjson"]
+
+[params]
+

@@ -153,6 +153,10 @@ func _on_debuffs_changed() -> void:
 func is_immune_to(kind: String) -> bool:
 	return def != null and def.immune.has(kind)
 
+## 画面是 Spine 还是精灵图看怪物表(见 MonsterDef.spine; Entity 进场景树的时候问)
+func _spine_spec() -> Dictionary:
+	return def.spine if def != null else {}
+
 func _ready() -> void:
 	super()
 	# 头顶的等级 / 名字 / 生命条是自己画的, 所以不在场景里(场景里只有画面); 被打中之后显示一会儿(召唤物没有)

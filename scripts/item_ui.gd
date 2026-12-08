@@ -388,8 +388,8 @@ func _refresh() -> void:
 	_stat_labels["move_speed"].text = ItemDB.format_stat("move_speed", float(player.stat_bonuses.get("move_speed", 0.0)))
 	_stat_labels["attack_speed"].text = ItemDB.format_stat("attack_speed", float(player.stat_bonuses.get("attack_speed", 0.0)))
 	_gold_tag.amount = inventory.gold
-	if player.anim.sprite_frames != null:
-		_doll_preview.texture = player.anim.sprite_frames.get_frame_texture("idle", 0)
+	# 人物站着的样子(纸娃娃): 精灵图的第一帧; 人物是 Spine 骨骼动画时是 null(窗口里不画, 活的骨架以后再做)
+	_doll_preview.texture = player.anim.preview_texture()
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:

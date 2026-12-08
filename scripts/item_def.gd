@@ -26,6 +26,9 @@ var drop_scale := Vector2.ONE
 var icon_crop := Rect2()
 ## 用它的时候放的音效(任务 44; AudioDB.parse_sound 整理过的); 空 = audio.json 里 potion 那一段
 var sound: Dictionary = {}
+## 穿在人物身上时在他的 Spine 骨架上换的图 / 皮肤(任务 53, 配置里的 spine; 写法见 ItemDB 的文件头): {"slot", "attachment"} / {"skin"}。
+## 空 = 什么都不换; 人物是精灵图时用不上(见 Player._sync_spine_look)
+var spine: Dictionary = {}
 ## 装备的属性加成: 键见 ItemDB.STAT_INFO
 var stats: Dictionary = {}
 ## 所属的套装(ItemDB.sets() 里的 id); 不属于任何套装时为空

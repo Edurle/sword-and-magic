@@ -8,6 +8,8 @@ extends RefCounted
 ##
 ##   id, name         name 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/monsters.csv(见 I18n), 显示的时候才翻译
 ##   scene            可选: 画面用的场景; 不写是 res://scenes/<id>.tscn
+##   spine            可选(任务 53): Spine 骨骼动画, 一份骨架上切动作(写法见 Art 的文件头: file / atlas / anims / loop / scale / offset / flip / bounds)。
+##                    写了它的怪可以不做场景(生成一个光杆节点); 做了场景的是退回去用的那一份。骨架里要有 idle / move、受击 / 死亡 / 倒地 / 起身 和每一招的 anim
 ##   ally             可选, true = 这种怪是召唤物: 站在人物这边替人物打, 由技能的 summon 段召出来(data/skills.json, 见 SkillDB / Summon)。
 ##                    这样的怪不刷在地牢里(地牢的刷怪表里写了报错), 不用写 cost, 场景的根节点带 Summon 脚本
 ##   hp               1 级时的生命(>= 1)。进了地牢再按地牢的等级和难度加强(见 Room._scale_monster)
@@ -90,7 +92,7 @@ extends RefCounted
 ## 怪物条目里可以写的字段
 const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "attack", "skills",
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
-	"res", "ailment_resist", "immune", "shield"]
+	"res", "ailment_resist", "immune", "shield", "spine"]
 ## 一招(普攻 / 技能)共有的字段
 const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
@@ -247,6 +249,7 @@ static func _parse_monster(raw: Dictionary) -> void:
 	if _monsters.has(def.id):
 		_fail("%s: id 重复了" % where)
 		return
+	var has_scene := raw.has("scene")
 	def.scene = str(raw.get("scene", "res://scenes/%s.tscn" % def.id))
 	def.ally = _flag(raw.get("ally", false), "%s 的 ally" % where)
 	if ItemDB.whole_number(raw.get("hp"), 1):
@@ -295,6 +298,16 @@ static func _parse_monster(raw: Dictionary) -> void:
 	def.res = _parse_res(raw.get("res", null), where)
 	def.ailment_resist = _number(raw.get("ailment_resist", 0.0), "%s 的 ailment_resist(异常抗性)" % where, 0.0, 0.0)
 	def.immune = _parse_immune(raw.get("immune", []), where)
+	if raw.has("spine"):
+		# 骨架里要有的动作和精灵图的场景一个要求: 站 / 走、受击 / 死亡 / 倒地 / 起身, 和每一招的 anim(任务 53, 见 Art.parse_body)
+		var wanted: Array = [IDLE_ANIM, MOVE_ANIM] + HURT_ANIMS
+		wanted.append(def.attack.anim if def.attack != null else DEFAULT_ATTACK_ANIM)
+		for s in def.skills:
+			wanted.append(s.attack.anim)
+		def.spine = Art.parse_body(raw["spine"], "%s 的 spine" % where, _fail, wanted, AudioDB.has_sound)
+		# 写了 Spine 的怪不用做场景: 没写 scene、默认路径上也没有文件时就建一个光杆节点(写了的场景是退回精灵图用的那一份)
+		if not has_scene and not def.spine.is_empty() and not ResourceLoader.exists(def.scene):
+			def.scene = ""
 	_check_scene(def)
 	_monsters[def.id] = def
 
@@ -687,8 +700,10 @@ static func _parse_range(v, label: String, attack_range: float) -> Vector2:
 	return Vector2(float(r[0]), float(r[1]))
 
 ## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move、受击 / 死亡 / 倒地 / 起身 和每一招用的动画。
-## 读一次场景而已: 实例化一个看一眼就释放, 不加进场景树
+## 读一次场景而已: 实例化一个看一眼就释放, 不加进场景树。没有场景的(写了 Spine 的怪, scene 是空的)不用查
 static func _check_scene(def: MonsterDef) -> void:
+	if def.scene == "":
+		return
 	if not ResourceLoader.exists(def.scene):
 		_fail("怪物 '%s': 场景不存在: '%s'" % [def.id, def.scene])
 		return
@@ -731,7 +746,8 @@ static func ids() -> Array:
 	ensure_loaded()
 	return _monsters.keys()
 
-## 生成一只 id 这种怪: 按 scene 实例化, 再把表里的数据套上去(Monster.apply_def)。
+## 生成一只 id 这种怪: 按 scene 实例化, 再把表里的数据套上去(Monster.apply_def)。写了 Spine、没做场景的(scene 是空的)建一个光杆节点
+## (画面 / 影子 / 包围盒由 Entity 进场景树时自己建, 见 Entity._make_anim)。
 ## 是 1 级的数值, 地牢里由 Room 按等级和难度加强。没有这种怪、场景不对时记一条警告并返回 null
 static func spawn(id: String) -> Monster:
 	ensure_loaded()
@@ -739,14 +755,18 @@ static func spawn(id: String) -> Monster:
 	if def == null:
 		push_warning("MonsterDB: 怪物表里没有 '%s'" % id)
 		return null
-	if not ResourceLoader.exists(def.scene):
-		push_warning("MonsterDB: 怪物 '%s' 的场景不存在: %s" % [id, def.scene])
-		return null
-	var node = load(def.scene).instantiate()
-	if not (node is Monster):
-		push_warning("MonsterDB: 怪物 '%s' 的场景 %s 的根节点要带 Monster 脚本" % [id, def.scene])
-		node.free()
-		return null
+	var node: Node = null
+	if def.scene == "":
+		node = Summon.new() if def.ally else Monster.new()
+	else:
+		if not ResourceLoader.exists(def.scene):
+			push_warning("MonsterDB: 怪物 '%s' 的场景不存在: %s" % [id, def.scene])
+			return null
+		node = load(def.scene).instantiate()
+		if not (node is Monster):
+			push_warning("MonsterDB: 怪物 '%s' 的场景 %s 的根节点要带 Monster 脚本" % [id, def.scene])
+			node.free()
+			return null
 	var m := node as Monster
 	m.apply_def(def)
 	return m

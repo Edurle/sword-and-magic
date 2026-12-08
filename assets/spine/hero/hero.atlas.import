@@ -1,0 +1,16 @@
+[remap]
+
+importer="spine.atlas"
+type="SpineAtlasResource"
+uid="uid://co07lm1g0sy7o"
+path="res://.godot/imported/hero.atlas-e872e56db6c4fece7f49afe5949563a0.spatlas"
+
+[deps]
+
+source_file="res://assets/spine/hero/hero.atlas"
+dest_files=["res://.godot/imported/hero.atlas-e872e56db6c4fece7f49afe5949563a0.spatlas"]
+
+[params]
+
+normal_map_prefix="n"
+specular_map_prefix="s"

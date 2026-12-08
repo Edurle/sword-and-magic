@@ -1,0 +1,9 @@
+slime.png
+size: 256,256
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+body
+  bounds: 2,4,132,104
+face
+  bounds: 136,4,44,22

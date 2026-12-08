@@ -1,0 +1,1243 @@
+{
+ "skeleton": {
+  "hash": "",
+  "spine": "4.3.00",
+  "x": -60,
+  "y": 0,
+  "width": 130,
+  "height": 288,
+  "images": "./images/",
+  "audio": "./audio/",
+  "fps": 30
+ },
+ "bones": [
+  {
+   "name": "root",
+   "length": 30
+  },
+  {
+   "name": "hip",
+   "parent": "root",
+   "y": 140,
+   "length": 40
+  },
+  {
+   "name": "torso",
+   "parent": "hip",
+   "length": 92
+  },
+  {
+   "name": "head",
+   "parent": "torso",
+   "y": 92,
+   "length": 40
+  },
+  {
+   "name": "arm_b",
+   "parent": "torso",
+   "x": -6,
+   "y": 84,
+   "length": 56
+  },
+  {
+   "name": "hand_b",
+   "parent": "arm_b",
+   "y": -56,
+   "length": 24
+  },
+  {
+   "name": "arm_f",
+   "parent": "torso",
+   "x": 6,
+   "y": 84,
+   "length": 56
+  },
+  {
+   "name": "hand_f",
+   "parent": "arm_f",
+   "y": -56,
+   "length": 24
+  },
+  {
+   "name": "weapon",
+   "parent": "hand_f",
+   "y": -12,
+   "rotation": 100,
+   "length": 120
+  },
+  {
+   "name": "leg_b",
+   "parent": "hip",
+   "x": -13,
+   "length": 140
+  },
+  {
+   "name": "leg_f",
+   "parent": "hip",
+   "x": 13,
+   "length": 140
+  }
+ ],
+ "slots": [
+  {
+   "name": "leg_b",
+   "bone": "leg_b",
+   "attachment": "leg"
+  },
+  {
+   "name": "foot_b",
+   "bone": "leg_b",
+   "attachment": "foot"
+  },
+  {
+   "name": "arm_b",
+   "bone": "arm_b",
+   "attachment": "arm_b"
+  },
+  {
+   "name": "hand_b",
+   "bone": "hand_b",
+   "attachment": "fist_b"
+  },
+  {
+   "name": "torso",
+   "bone": "torso",
+   "attachment": "torso"
+  },
+  {
+   "name": "head",
+   "bone": "head",
+   "attachment": "head"
+  },
+  {
+   "name": "leg_f",
+   "bone": "leg_f",
+   "attachment": "leg"
+  },
+  {
+   "name": "foot_f",
+   "bone": "leg_f",
+   "attachment": "foot"
+  },
+  {
+   "name": "arm_f",
+   "bone": "arm_f",
+   "attachment": "arm_f"
+  },
+  {
+   "name": "hand_f",
+   "bone": "hand_f",
+   "attachment": "fist_f"
+  },
+  {
+   "name": "weapon",
+   "bone": "weapon",
+   "attachment": "weapon"
+  }
+ ],
+ "skins": [
+  {
+   "name": "default",
+   "attachments": {
+    "leg_b": {
+     "leg": {
+      "x": 0,
+      "y": -70,
+      "rotation": 0,
+      "width": 26,
+      "height": 140
+     }
+    },
+    "foot_b": {
+     "foot": {
+      "x": 8,
+      "y": -133,
+      "rotation": 0,
+      "width": 44,
+      "height": 14
+     }
+    },
+    "arm_b": {
+     "arm_b": {
+      "x": 0,
+      "y": -28,
+      "rotation": 0,
+      "width": 20,
+      "height": 56
+     }
+    },
+    "hand_b": {
+     "fist_b": {
+      "x": 0,
+      "y": -10,
+      "rotation": 0,
+      "width": 26,
+      "height": 24
+     }
+    },
+    "torso": {
+     "torso": {
+      "x": 0,
+      "y": 44,
+      "rotation": 0,
+      "width": 64,
+      "height": 100
+     }
+    },
+    "head": {
+     "head": {
+      "x": 3,
+      "y": 27,
+      "rotation": 0,
+      "width": 60,
+      "height": 58
+     }
+    },
+    "leg_f": {
+     "leg": {
+      "x": 0,
+      "y": -70,
+      "rotation": 0,
+      "width": 26,
+      "height": 140
+     }
+    },
+    "foot_f": {
+     "foot": {
+      "x": 8,
+      "y": -133,
+      "rotation": 0,
+      "width": 44,
+      "height": 14
+     }
+    },
+    "arm_f": {
+     "arm_f": {
+      "x": 0,
+      "y": -28,
+      "rotation": 0,
+      "width": 20,
+      "height": 56
+     }
+    },
+    "hand_f": {
+     "fist_f": {
+      "x": 0,
+      "y": -10,
+      "rotation": 0,
+      "width": 26,
+      "height": 24
+     }
+    },
+    "weapon": {
+     "sword": {
+      "x": 66,
+      "y": 0,
+      "rotation": 0,
+      "width": 140,
+      "height": 18
+     },
+     "axe": {
+      "x": 52,
+      "y": 0,
+      "rotation": 0,
+      "width": 116,
+      "height": 60
+     },
+     "spear": {
+      "x": 86,
+      "y": 0,
+      "rotation": 0,
+      "width": 180,
+      "height": 16
+     },
+     "weapon": {
+      "x": 66,
+      "y": 0,
+      "rotation": 0,
+      "width": 140,
+      "height": 18,
+      "path": "sword"
+     }
+    }
+   }
+  },
+  {
+   "name": "axe",
+   "attachments": {
+    "weapon": {
+     "weapon": {
+      "x": 52,
+      "y": 0,
+      "rotation": 0,
+      "width": 116,
+      "height": 60,
+      "path": "axe"
+     }
+    }
+   }
+  },
+  {
+   "name": "spear",
+   "attachments": {
+    "weapon": {
+     "weapon": {
+      "x": 86,
+      "y": 0,
+      "rotation": 0,
+      "width": 180,
+      "height": 16,
+      "path": "spear"
+     }
+    }
+   }
+  }
+ ],
+ "events": {
+  "footstep": {},
+  "sfx:swing": {}
+ },
+ "animations": {
+  "idle": {
+   "bones": {
+    "hip": {
+     "translate": [
+      {},
+      {
+       "time": 0.6,
+       "y": 5
+      },
+      {
+       "time": 1.2
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {},
+      {
+       "time": 0.6,
+       "value": 4
+      },
+      {
+       "time": 1.2
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.6,
+       "value": -4
+      },
+      {
+       "time": 1.2
+      }
+     ]
+    },
+    "head": {
+     "rotate": [
+      {},
+      {
+       "time": 0.6,
+       "value": -2
+      },
+      {
+       "time": 1.2
+      }
+     ]
+    }
+   }
+  },
+  "move": {
+   "bones": {
+    "leg_f": {
+     "rotate": [
+      {
+       "value": 35
+      },
+      {
+       "time": 0.3,
+       "value": -35
+      },
+      {
+       "time": 0.6,
+       "value": 35
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {
+       "value": -35
+      },
+      {
+       "time": 0.3,
+       "value": 35
+      },
+      {
+       "time": 0.6,
+       "value": -35
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {
+       "value": 30
+      },
+      {
+       "time": 0.3,
+       "value": -30
+      },
+      {
+       "time": 0.6,
+       "value": 30
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {
+       "value": -22
+      },
+      {
+       "time": 0.3,
+       "value": 22
+      },
+      {
+       "time": 0.6,
+       "value": -22
+      }
+     ]
+    },
+    "hip": {
+     "translate": [
+      {},
+      {
+       "time": 0.15,
+       "y": 6
+      },
+      {
+       "time": 0.3
+      },
+      {
+       "time": 0.45,
+       "y": 6
+      },
+      {
+       "time": 0.6
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {
+       "value": 8
+      }
+     ]
+    }
+   },
+   "events": [
+    {
+     "time": 0,
+     "name": "footstep"
+    },
+    {
+     "time": 0.3,
+     "name": "footstep"
+    }
+   ]
+  },
+  "jump": {
+   "bones": {
+    "leg_f": {
+     "rotate": [
+      {
+       "value": 40
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {
+       "value": -22
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {
+       "value": 150
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {
+       "value": -150
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {
+       "value": -6
+      }
+     ]
+    },
+    "hip": {
+     "translate": [
+      {},
+      {
+       "time": 0.15,
+       "y": 3
+      },
+      {
+       "time": 0.3
+      }
+     ]
+    }
+   }
+  },
+  "fall": {
+   "bones": {
+    "leg_f": {
+     "rotate": [
+      {
+       "value": 24
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {
+       "value": -32
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {
+       "value": 168
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {
+       "value": -168
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {
+       "value": 4
+      }
+     ]
+    },
+    "hip": {
+     "translate": [
+      {},
+      {
+       "time": 0.15,
+       "y": -3
+      },
+      {
+       "time": 0.3
+      }
+     ]
+    }
+   }
+  },
+  "attack": {
+   "bones": {
+    "arm_f": {
+     "rotate": [
+      {
+       "value": -70
+      },
+      {
+       "time": 0.12,
+       "value": -95
+      },
+      {
+       "time": 0.2,
+       "value": 110
+      },
+      {
+       "time": 0.42
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {
+       "value": -10
+      },
+      {
+       "time": 0.12,
+       "value": 20
+      },
+      {
+       "time": 0.2,
+       "value": -145
+      },
+      {
+       "time": 0.42
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {},
+      {
+       "time": 0.12,
+       "value": -8
+      },
+      {
+       "time": 0.2,
+       "value": 14
+      },
+      {
+       "time": 0.42
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.12,
+       "value": 30
+      },
+      {
+       "time": 0.2,
+       "value": -40
+      },
+      {
+       "time": 0.42
+      }
+     ]
+    }
+   },
+   "events": [
+    {
+     "time": 0.14,
+     "name": "sfx:swing"
+    }
+   ]
+  },
+  "attack_2": {
+   "bones": {
+    "arm_f": {
+     "rotate": [
+      {
+       "value": 100
+      },
+      {
+       "time": 0.1,
+       "value": 130
+      },
+      {
+       "time": 0.18,
+       "value": -40
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {
+       "value": -120
+      },
+      {
+       "time": 0.1,
+       "value": -150
+      },
+      {
+       "time": 0.18,
+       "value": -40
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {
+       "value": 10
+      },
+      {
+       "time": 0.1,
+       "value": 12
+      },
+      {
+       "time": 0.18,
+       "value": -10
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    }
+   },
+   "events": [
+    {
+     "time": 0.12,
+     "name": "sfx:swing"
+    }
+   ]
+  },
+  "attack_3": {
+   "bones": {
+    "arm_f": {
+     "rotate": [
+      {
+       "value": -160
+      },
+      {
+       "time": 0.14,
+       "value": -175
+      },
+      {
+       "time": 0.24,
+       "value": 70
+      },
+      {
+       "time": 0.5
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {
+       "value": 20
+      },
+      {
+       "time": 0.14,
+       "value": 30
+      },
+      {
+       "time": 0.24,
+       "value": -165
+      },
+      {
+       "time": 0.5
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {
+       "value": -10
+      },
+      {
+       "time": 0.14,
+       "value": -14
+      },
+      {
+       "time": 0.24,
+       "value": 18
+      },
+      {
+       "time": 0.5
+      }
+     ]
+    },
+    "hip": {
+     "translate": [
+      {
+       "x": -10
+      },
+      {
+       "time": 0.14,
+       "x": -10
+      },
+      {
+       "time": 0.24,
+       "x": 25
+      },
+      {
+       "time": 0.5
+      }
+     ]
+    }
+   },
+   "slots": {
+    "weapon": {
+     "attachment": [
+      {
+       "time": 0.14,
+       "name": "weapon"
+      },
+      {
+       "time": 0.2,
+       "name": "spear"
+      },
+      {
+       "time": 0.3,
+       "name": "weapon"
+      }
+     ]
+    }
+   },
+   "events": [
+    {
+     "time": 0.2,
+     "name": "sfx:swing"
+    }
+   ]
+  },
+  "attack_air": {
+   "bones": {
+    "arm_f": {
+     "rotate": [
+      {
+       "value": -120
+      },
+      {
+       "time": 0.1,
+       "value": -140
+      },
+      {
+       "time": 0.18,
+       "value": 60
+      },
+      {
+       "time": 0.36,
+       "value": 20
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {
+       "value": 10
+      },
+      {
+       "time": 0.1,
+       "value": 15
+      },
+      {
+       "time": 0.18,
+       "value": -150
+      },
+      {
+       "time": 0.36,
+       "value": -120
+      }
+     ]
+    },
+    "leg_f": {
+     "rotate": [
+      {
+       "value": 40
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {
+       "value": -22
+      }
+     ]
+    }
+   },
+   "events": [
+    {
+     "time": 0.14,
+     "name": "sfx:swing"
+    }
+   ]
+  },
+  "attack_dash": {
+   "bones": {
+    "arm_f": {
+     "rotate": [
+      {
+       "value": 60
+      },
+      {
+       "time": 0.08,
+       "value": 95
+      },
+      {
+       "time": 0.16,
+       "value": 95
+      },
+      {
+       "time": 0.45
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {
+       "value": -100
+      },
+      {
+       "time": 0.45,
+       "value": -100
+      },
+      {
+       "time": 0.45
+      }
+     ]
+    },
+    "torso": {
+     "rotate": [
+      {},
+      {
+       "time": 0.08,
+       "value": 18
+      },
+      {
+       "time": 0.3,
+       "value": 18
+      },
+      {
+       "time": 0.45
+      }
+     ]
+    },
+    "hip": {
+     "translate": [
+      {},
+      {
+       "time": 0.08,
+       "x": 10
+      },
+      {
+       "time": 0.16,
+       "x": 40
+      },
+      {
+       "time": 0.45
+      }
+     ]
+    }
+   },
+   "events": [
+    {
+     "time": 0.1,
+     "name": "sfx:swing"
+    }
+   ]
+  },
+  "dash": {
+   "bones": {
+    "torso": {
+     "rotate": [
+      {
+       "value": 22
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {
+       "value": -120
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {
+       "value": -110
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {
+       "value": -20
+      }
+     ]
+    },
+    "leg_f": {
+     "rotate": [
+      {
+       "value": -12
+      },
+      {
+       "time": 0.2,
+       "value": 12
+      },
+      {
+       "time": 0.4,
+       "value": -12
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {
+       "value": 12
+      },
+      {
+       "time": 0.2,
+       "value": -12
+      },
+      {
+       "time": 0.4,
+       "value": 12
+      }
+     ]
+    }
+   }
+  },
+  "hurt": {
+   "bones": {
+    "torso": {
+     "rotate": [
+      {
+       "value": -18
+      },
+      {
+       "time": 0.35
+      }
+     ]
+    },
+    "head": {
+     "rotate": [
+      {
+       "value": -15
+      },
+      {
+       "time": 0.35
+      }
+     ]
+    },
+    "hip": {
+     "translate": [
+      {
+       "x": -12
+      },
+      {
+       "time": 0.35
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {
+       "value": -30
+      },
+      {
+       "time": 0.35
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {
+       "value": 20
+      },
+      {
+       "time": 0.35
+      }
+     ]
+    }
+   }
+  },
+  "down": {
+   "bones": {
+    "hip": {
+     "rotate": [
+      {},
+      {
+       "time": 0.25,
+       "value": -88
+      }
+     ],
+     "translate": [
+      {},
+      {
+       "time": 0.25,
+       "x": -100,
+       "y": 16
+      }
+     ]
+    },
+    "leg_f": {
+     "rotate": [
+      {},
+      {
+       "time": 0.25
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.25
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {},
+      {
+       "time": 0.25
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.25
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {},
+      {
+       "time": 0.25
+      }
+     ]
+    }
+   }
+  },
+  "get_up": {
+   "bones": {
+    "hip": {
+     "rotate": [
+      {
+       "value": -88
+      },
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ],
+     "translate": [
+      {
+       "x": -100,
+       "y": 16
+      },
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "leg_f": {
+     "rotate": [
+      {},
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "leg_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {},
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    },
+    "weapon": {
+     "rotate": [
+      {},
+      {
+       "time": 0.35
+      },
+      {
+       "time": 0.4
+      }
+     ]
+    }
+   }
+  },
+  "dead": {
+   "bones": {
+    "hip": {
+     "rotate": [
+      {},
+      {
+       "time": 0.5,
+       "value": -90
+      }
+     ],
+     "translate": [
+      {},
+      {
+       "time": 0.5,
+       "x": -110,
+       "y": 16
+      }
+     ]
+    },
+    "arm_f": {
+     "rotate": [
+      {},
+      {
+       "time": 0.5,
+       "value": 40
+      }
+     ]
+    },
+    "arm_b": {
+     "rotate": [
+      {},
+      {
+       "time": 0.5,
+       "value": -30
+      }
+     ]
+    },
+    "head": {
+     "rotate": [
+      {},
+      {
+       "time": 0.5,
+       "value": 14
+      }
+     ]
+    }
+   }
+  }
+ }
+}

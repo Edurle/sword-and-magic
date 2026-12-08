@@ -1608,6 +1608,10 @@ func _run() -> void:
 	await _test_will_config()
 	await _test_will_rules()
 	await _test_will_ui()
+	print("=== spine: Spine skeletons for the player and monsters (config, rules) - the runtime is not shipped, these are skipped without it ===")
+	await _test_anim_base()
+	await _test_spine_config()
+	await _test_spine_rules()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -4035,6 +4039,8 @@ func _test_ailments() -> void:
 	await _step(1)
 	_check(not player.anim.is_playing() and is_equal_approx(float(player._flash_mat.get_shader_parameter("ailment_mix")), 0.6) and hud._stance() == "(frozen)",
 		"CONTROL: a frozen player's animation stops on its frame; the sprite is tinted strongly")
+	_check(player._sprite_anim.sprite.material == player._flash_mat and dummy._sprite_anim.sprite.material == dummy._flash_mat,
+		"CONTROL: the player's and the monster's sprites draw with their own flash material - the tint / hit flash / armour glow go through it")
 	Input.action_press("move_right")
 	await _step(10)
 	Input.action_release("move_right")
@@ -4747,7 +4753,7 @@ func _test_bounds() -> void:
 	var player := _player(main)
 	player.global_position = _at(main, Vector2(400, 416))
 	player.anim.pause()
-	player.anim.frame = 0
+	player.anim.sprite.frame = 0   # 精灵图的帧(SpriteAnim.sprite): 人物是精灵图, 直接看它的帧
 	await _step(2)
 	var b := player.bounds
 	var foot := player.global_position
@@ -4781,7 +4787,7 @@ func _test_bounds() -> void:
 		"ATTACK: swinging does not change the bbox - it stays the body it was when the attack began, even while the sprite's own box reaches %.0f px further (moved %.1f px)" % [live.end.x - before.end.x, drift])
 	await _step(20)   # 0.42 秒的动作播完, 回到站立
 	player.anim.pause()
-	player.anim.frame = 1   # 站立的第 2 帧: 身子高 1 像素——站立 4 帧里有 2 帧和出招前那帧形状一样, 得停在一帧不一样的上量
+	player.anim.sprite.frame = 1   # 站立的第 2 帧: 身子高 1 像素——站立 4 帧里有 2 帧和出招前那帧形状一样, 得停在一帧不一样的上量
 	await _step(1)
 	var after: Rect2 = at_feet.call(player.bounds)
 	var sprite_now: Rect2 = at_feet.call(player.bounds_provider.get_world_rect())
@@ -14994,7 +15000,7 @@ func _test_cancel_armor() -> void:
 		frames += 1
 		stayed = stayed and player.state == Entity.State.ATTACK
 	_check(casts == ["shockwave"] and stayed and frames == 12 and is_equal_approx(player.attack_time, 0.0) and player._queued_skill == null
-		and player._combo_step == -1 and player.anim.frame == 0 and player.mp < mp0 and book.cooldown_left("shockwave") > 8.0,
+		and player._combo_step == -1 and player.anim.sprite.frame == 0 and player.mp < mp0 and book.cooldown_left("shockwave") > 8.0,
 		"FORCE: at cancel_from (0.22 s = the 14th frame) the basic hit is cut short and the skill starts in that same frame - never a frame of standing around, the motion restarts, MP and cooldown as usual (came out after %d more frames)" % frames)
 	await _step(70)   # 震地波 0.55 秒
 	# 面前有靶子: 普攻这一下先打中, 然后是技能; 连击的第二段不会出来
@@ -15479,7 +15485,7 @@ func _test_knockdown() -> void:
 		and is_equal_approx(slime._pending_down, 0.8) and not slime.is_invincible(),
 		"DOWN: a launching hit sends the target flying (hurt in the air), remembering how long it will stay down")
 	var lay := await _until(func() -> bool: return slime.state == Entity.State.DOWN, 90)
-	_check(lay and not slime.is_airborne() and slime.anim.animation == "down" and slime.anim.frame == slime.anim.sprite_frames.get_frame_count("down") - 1
+	_check(lay and not slime.is_airborne() and slime.anim.animation == "down" and is_equal_approx(slime.anim.progress(), 1.0)
 		and slime.is_disabled() and not slime.is_invincible() and slime.hurt_timer <= 0.8 and slime.hurt_timer > 0.6 and slime.knockback == Vector2.ZERO,
 		"DOWN: when it lands it lies down (straight on the lying frame) for its down time, instead of getting right back up")
 	_check(slime.bounds.size.y > 25.0 and is_equal_approx(slime.bounds.position.y, slime.global_position.y - slime._down_height),
@@ -15511,7 +15517,7 @@ func _test_knockdown() -> void:
 	hp0 = slime.hp
 	slime.take_hit(player, Hitbox.new(player, fell))
 	_check(slime.hp == hp0 - _damage(player, slime, fell) and slime.state == Entity.State.DOWN and not slime.is_airborne()
-		and slime.anim.animation == "down" and slime.anim.frame == 0 and is_equal_approx(slime.hurt_timer, 1.2)
+		and slime.anim.animation == "down" and slime.anim.progress() == 0.0 and is_equal_approx(slime.hurt_timer, 1.2)
 		and slime.knockback.length() > 0.0 and slime.hitstop > 0.0,
 		"DOWN: a hit that fells without launching knocks the target down on the spot - the fall animation, its own down time, sliding with the knockback")
 	# 倒地的目标照样能被打: 不挑飞的一下只掉血、在地上滑, 还躺着; 倒计时照走
@@ -20623,6 +20629,8 @@ func _test_gold_ground() -> void:
 	inv.gold = g0 + 39
 	_check(game.run.gold == 42 and picked.size() == 4, "GOLD: the run counts exactly the gold picked up  [%d]" % game.run.gold)
 	# 和物品不压着(共用一套落点规则); 物品照旧要按 X, 金币不用
+	# (人物先站远: 这两堆金币落点是随机的, 人物还站在上一堆的落点上, 新的一堆偶尔正好落在脚边被捡走——这个断言和下面的金币数就错了)
+	player.global_position = _at(main, Vector2(200, 464))
 	var goods := GroundItem.place(world, arena, _at(main, Vector2(900, 464)), ItemStack.new(ItemDB.item("slime_jelly")))
 	var beside := GroundGold.scatter(world, arena, _at(main, Vector2(880, 464)), 5, RandomNumberGenerator.new())
 	await _step(45)
@@ -27419,3 +27427,997 @@ func _test_shields_ui() -> void:
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and not SkillDB.has("v_ward"), "SHIELD UI: the real skill table is back after the test one")
+
+
+# ---------------------------------------------------------------- Spine 骨骼动画(任务 53)
+## 校验的测试收报错用(Art.parse_body 的 fail)
+var _spine_errs: PackedStringArray = []
+## 人物 / 怪物的画面换成 Spine 骨架: 配置的校验(怪物表 / 职业表 / 装备的 spine)、规则(适配层 EntityAnim: 状态机对到动作上、攻速、顿帧、冰冻、
+## 朝向、倒地、包围盒、换武器、转职换骨架、事件放音效)。需要 Spine 的运行库(项目里没装时这些跳过, 见 Art.spine_available);
+## 真的配置里没有写 Spine(占位精灵图照旧), 这里临时把人物 / 怪换成 tools/gen_placeholder_spine.py 生成的两份占位骨架, 用完读回真的
+const SPINE_HERO := "res://assets/spine/hero/hero.spine-json"
+const SPINE_SLIME := "res://assets/spine/slime/slime.spine-json"
+
+
+## 一份骨架的配置(Art.parse_body 整理过的): extra 并进 spine 那一块, 不该有报错
+func _spine_body(path: String, extra: Dictionary = {}) -> Dictionary:
+	var raw := {"file": path}
+	raw.merge(extra)
+	var errs: PackedStringArray = []
+	var spec := Art.parse_body(raw, "spine", func(msg: String) -> void: errs.append(msg), [], AudioDB.has_sound)
+	_check(not spec.is_empty() and errs.is_empty(), "SPINE: the generated skeleton %s parses into a body  %s" % [path.get_file(), str(errs)])
+	return spec
+
+
+## 现在这个实体的骨架上, 槽位 slot 挂的是哪张图(没挂是 <none>)
+func _spine_attachment(e: Entity, slot: String) -> String:
+	if not e.anim.is_spine():
+		return "<not spine>"
+	var pose = e._spine._skeleton().call("find_slot", slot).call("get_pose")
+	var a = pose.call("get_attachment")
+	return str(a.call("get_attachment_name")) if a != null else "<none>"
+
+
+func _spine_skin(e: Entity) -> String:
+	var skin = e._spine._skeleton().call("get_skin")
+	return str(skin.call("get_name")) if skin != null else "<none>"
+
+
+## 往 user://tests_spine/ 里写一份最小的骨架(一根骨头、一块图、每个动作一帧), 给校验的测试用:
+## anims = 有哪几个动作, events = 声明的事件名, version = Spine 的版本(运行库只认同一个 4.3), atlas = 写不写图集。返回骨架文件的绝对路径
+func _write_skeleton(name: String, anims: Array, events: Array = [], version := "4.3.00", atlas := true) -> String:
+	var dir := "user://tests_spine"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var frames := {}
+	for a in anims:
+		frames[a] = {"bones": {"body": {"rotate": [{"time": 0.5, "value": 10.0}]}}}
+	var declared := {}
+	for e in events:
+		declared[e] = {}
+	var data := {
+		"skeleton": {"hash": "", "spine": version, "x": -2.0, "y": 0.0, "width": 4.0, "height": 4.0, "images": "./", "audio": "./", "fps": 30},
+		"bones": [{"name": "root", "length": 4.0}, {"name": "body", "parent": "root", "y": 2.0}],
+		"slots": [{"name": "body", "bone": "body", "attachment": "body"}],
+		"skins": [{"name": "default", "attachments": {"body": {"body": {"x": 0.0, "y": 0.0, "width": 4.0, "height": 4.0}}}}],
+		"events": declared,
+		"animations": frames,
+	}
+	var base := "%s/%s" % [dir, name]
+	var f := FileAccess.open(base + ".spine-json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+	if atlas:
+		var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		img.fill(Color.WHITE)
+		img.save_png(ProjectSettings.globalize_path(base + ".png"))
+		f = FileAccess.open(base + ".atlas", FileAccess.WRITE)
+		f.store_string("%s.png\nsize: 4,4\nformat: RGBA8888\nfilter: Linear,Linear\nrepeat: none\nbody\n  bounds: 0,0,4,4\n" % name)
+		f.close()
+	return ProjectSettings.globalize_path(base + ".spine-json")
+
+
+## 改一份 _write_skeleton 写出来的骨架 JSON(bend 拿到整份, 随便改), 给"写坏了"的测试用。返回骨架文件的绝对路径
+func _bend_skeleton(name: String, bend: Callable) -> String:
+	var base := "user://tests_spine/" + name
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(base + ".spine-json"))
+	bend.call(data)
+	var f := FileAccess.open(base + ".spine-json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return ProjectSettings.globalize_path(base + ".spine-json")
+
+
+## 把职业表重读一遍: class_id 这一档写上 spine(erase = true = 全都不写), 再让技能表对着它把人物的动作查一遍。用完 _real_jobs() 读回真的
+func _use_class_spine(spine: Variant, class_id := "swordsman", erase := false) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	for c in data["classes"]:
+		c.erase("spine")
+		if c["id"] == class_id and not erase:
+			c["spine"] = spine
+	JobDB._reset()
+	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序): 解析中途的查询不会把真表读回来
+	JobDB._parse(data)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+
+func _real_jobs() -> void:
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+
+## 怪物表重读一遍: id 这一行的 spine 换成 spine(不写 spine = 全都不写); add = 追加一种怪(抄史莱姆那一行, 改 id / 名字, 并上 extra)。
+## 用完 _real_monsters() 读回真的
+func _use_monster_spine(id: String, spine: Variant, add: Dictionary = {}) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	for m in data["monsters"]:
+		m.erase("spine")
+		if m["id"] == id and spine != null:
+			m["spine"] = spine
+	if not add.is_empty():
+		var row: Dictionary = (data["monsters"][0] as Dictionary).duplicate(true)
+		row["id"] = add["id"]
+		row["name"] = add.get("name", "Spine Slime")
+		if add.has("spine"):
+			row["spine"] = add["spine"]
+		if add.get("no_scene", false):
+			row.erase("scene")
+		if add.has("scene"):
+			row["scene"] = add["scene"]
+		if add.has("ally"):
+			row["ally"] = add["ally"]
+		if add.has("extra"):
+			row.merge(add["extra"], true)   # 别的字段并上去(比如一招技能)
+		data["monsters"].append(row)
+	MonsterDB._reset()
+	MonsterDB._loaded = true
+	MonsterDB._parse(data)
+
+
+func _real_monsters() -> void:
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+
+
+## 生成一个能把人打倒的判定(挑飞 + 击倒), 测试里直接 take_hit 用
+func _spine_launch() -> AttackDef:
+	var a := AttackDef.new()
+	a.damage = 5
+	a.launch = 900.0
+	a.down = 0.8
+	a.stun = 0.3
+	return a
+
+
+func _test_spine_config() -> void:
+	MonsterDB.ensure_loaded()
+	JobDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	var fail := func(msg: String) -> void: _spine_errs.append(msg)
+	if not Art.spine_available():
+		# 没装运行库: 写了 Spine 的报一条、当没写, 游戏照跑(任务 44 的老规矩)
+		_spine_errs = []
+		var spec := Art.parse_body({"file": SPINE_HERO}, "x 的 spine", fail, [], AudioDB.has_sound)
+		_check(spec.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("没装 Spine 的运行库") and (_spine_errs[0] as String).contains("install_spine"),
+			"SPINE CONFIG: without the runtime a spine block is reported (with how to install it) and counts as not written")
+		_use_class_spine({"file": SPINE_HERO})
+		_use_monster_spine("slime", {"file": SPINE_SLIME})
+		_check(JobDB.def("swordsman").spine.is_empty() and JobDB.body("blade_saint").is_empty() and _reports(JobDB.errors, "没装 Spine 的运行库") and SkillDB.errors.is_empty()
+			and MonsterDB.monster("slime").spine.is_empty() and _reports(MonsterDB.errors, "没装 Spine 的运行库") and MonsterDB.monster("slime").scene == "res://scenes/slime.tscn",
+			"SPINE CONFIG: without the runtime a class / monster with a spine block keeps its sprite (the monster keeps its scene) and the error is recorded once")
+		_real_jobs()
+		_real_monsters()
+		var main := await _spawn_main()
+		var player := _player(main)
+		var slime := MonsterDB.spawn("slime")
+		_check(not player.anim.is_spine() and player.anim is SpriteAnim and player.anim.sprite == player.get_node("Visual/Anim") and slime.anim == null,
+			"SPINE CONFIG: without the runtime the player is a plain SpriteAnim wrapping the scene's sprite")
+		slime.free()
+		await _drop(main)
+		return
+
+	# --- Art.parse_body: 一份骨架的配置
+	var hero := _spine_body(SPINE_HERO)
+	_check(hero.data != null and hero.anims.is_empty() and hero.loop == Art.LOOP_ACTIONS and hero.sounds == ["swing"] and hero.scale == Vector2.ONE
+		and hero.offset == Vector2.ZERO and not hero.flip and not hero.has("bounds") and str(hero.kind) == "spine_body" and str(hero.atlas) == SPINE_HERO.get_basename() + ".atlas",
+		"SPINE CONFIG: the generated hero parses - loop defaults to idle / move / jump / fall / dash, the atlas defaults to the same-named .atlas, sfx:swing is a known sound")
+	_check(Art.spine_data(SPINE_HERO) == hero.data and Art.spine_data(SPINE_HERO, SPINE_HERO.get_basename() + ".atlas") == hero.data,
+		"SPINE CONFIG: the skeleton data is cached - the same resource for the whole game, with or without the atlas spelled out")
+	_spine_errs = []
+	var atlas_path := SPINE_HERO.get_basename() + ".atlas"
+	var with_atlas := Art.parse_body({"file": SPINE_HERO, "atlas": atlas_path}, "x", fail, [], AudioDB.has_sound)
+	_check(not with_atlas.is_empty() and _spine_errs.is_empty() and str(with_atlas.atlas) == atlas_path, "SPINE CONFIG: an atlas path may be spelled out")
+	_spine_errs = []
+	var b := Art.parse_body({"file": SPINE_HERO, "atlas": "res://assets/spine/hero/nope.atlas"}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("骨架读不出来"), "SPINE CONFIG: an atlas that does not exist - the skeleton cannot be read, one error")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "atlas": 5}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("atlas 要是一段路径") and str(b.atlas) == atlas_path,
+		"SPINE CONFIG: an atlas that is not a string is reported and the same-named one is used")
+	_spine_errs = []
+	b = Art.parse_body({"file": "res://assets/spine/hero/nope.spine-json"}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("file 要是一段存在的路径"), "SPINE CONFIG: a skeleton file that does not exist is reported")
+	_spine_errs = []
+	b = Art.parse_body({"file": 5}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1, "SPINE CONFIG: a file that is not a string is reported")
+	_spine_errs = []
+	b = Art.parse_body({"file": "res://icon.svg"}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("读不出"), "SPINE CONFIG: a file that is neither Spine data nor a .tres skeleton resource is reported")
+	_spine_errs = []
+	b = Art.parse_body("hero", "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("要是一个对象"), "SPINE CONFIG: a spine block that is not an object is reported")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "nope": 1}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("不认识的字段 'nope'"), "SPINE CONFIG: an unknown key is reported, the rest is kept")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.is_empty(), "SPINE CONFIG: no required actions - nothing to check")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO}, "x", fail, ["idle", "nope", "attack_9"], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("nope") and (_spine_errs[0] as String).contains("attack_9") and not (_spine_errs[0] as String).contains("idle"),
+		"SPINE CONFIG: actions the skeleton lacks are all listed in one error and the block counts as not written")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "anims": {"hurt": "hit", "dead": "dead"}}, "x", fail, ["hurt"], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("'hurt'") and (_spine_errs[0] as String).contains("'hit'") and b.anims == {"dead": "dead"},
+		"SPINE CONFIG: a mapping that leads nowhere is reported by both names and left out - the action then means the animation of the same name")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "anims": {"hurt": "attack_2", "dead": "nope"}}, "x", fail, ["hurt"], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("dead") and b.anims == {"hurt": "attack_2"} and Art.body_has(b, "hurt") and Art.body_has(b, "idle") and not Art.body_has({"data": b.data}, "hit"),
+		"SPINE CONFIG: anims maps game actions onto the skeleton's animations; an entry that leads nowhere is reported and left out")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "anims": "idle"}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and b.anims.is_empty(), "SPINE CONFIG: anims that is not an object is reported and counts as not written")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "anims": {"hurt": 5}}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and b.anims.is_empty(), "SPINE CONFIG: an anims entry whose target is not a string is reported and left out")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "loop": "idle"}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and b.loop == Art.LOOP_ACTIONS, "SPINE CONFIG: loop that is not an array is reported and the default five are used")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "loop": ["idle", 5]}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and b.loop == ["idle"], "SPINE CONFIG: a loop entry that is not a name is reported and skipped")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "bounds": [1, 2, 0, 5]}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and not b.has("bounds"), "SPINE CONFIG: bounds with a zero width is reported and counts as not written")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "bounds": [1, 2, 3]}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and not b.has("bounds"), "SPINE CONFIG: bounds with three numbers is reported and counts as not written")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "bounds": [-66, -219, 132, 219], "scale": 0.5, "offset": [3, 4], "flip": true}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.is_empty() and b.bounds == Rect2(-66, -219, 132, 219) and b.scale == Vector2(0.5, 0.5) and b.offset == Vector2(3, 4) and b.flip,
+		"SPINE CONFIG: bounds / scale / offset / flip are read in")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO, "scale": 0}, "x", fail, [], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and b.scale == Vector2.ONE, "SPINE CONFIG: a scale of zero is reported and left at 1")
+	_spine_errs = []
+	b = Art.parse_body({"file": SPINE_HERO}, "x", fail, [], func(_id: String) -> bool: return false)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("sfx:swing") and (_spine_errs[0] as String).contains("'swing'") and b.sounds.is_empty(),
+		"SPINE CONFIG: an sfx event whose sound is not in audio.json is reported - the skeleton is kept, that one event stays silent  %s" % str(_spine_errs))
+	var slime_body := _spine_body(SPINE_SLIME)
+	_check(slime_body.sounds == ["hit"] and slime_body.data != hero.data, "SPINE CONFIG: the generated slime parses too - its sfx:hit event is a known sound")
+
+	# --- 自己写的骨架(不在 res:// 下): 版本不对的读不出来; 图集缺了读不出来; 动作少的就是少
+	var dir := ProjectSettings.globalize_path("user://tests_spine")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var small := _write_skeleton("small", ["idle", "move", "hurt", "dead", "down", "get_up"], ["sfx:nope"])
+	_spine_errs = []
+	b = Art.parse_body({"file": small}, "x", fail, ["idle", "get_up"], AudioDB.has_sound)
+	_check(not b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("sfx:nope") and b.loop == Art.LOOP_ACTIONS and not Art.body_has(b, "attack"),
+		"SPINE CONFIG: a hand-written skeleton outside res:// loads (its atlas page read from the file) - an unknown sfx event is reported, actions it lacks are simply absent")
+	_spine_errs = []
+	b = Art.parse_body({"file": _write_skeleton("noattack2", ["idle", "move", "hurt", "dead", "down", "get_up"])}, "x", fail, ["idle", "move", "attack"], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("attack"), "SPINE CONFIG: a skeleton without an action the block requires is reported and dropped")
+	# 别的 Spine 版本导出的数据运行库读不出来(会报一条、这一块当没写)。这里不试: 运行库自己往日志里打一行 ERROR, 测试的日志就不干净了
+	_spine_errs = []
+	b = Art.parse_body({"file": _write_skeleton("noatlas", ["idle"], [], "4.3.00", false)}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("骨架读不出来"), "SPINE CONFIG: a skeleton whose atlas is missing cannot be read")
+	_spine_errs = []
+	b = Art.parse_body({"file": "user://tests_spine/nothing.tres"}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1, "SPINE CONFIG: a .tres that does not exist is reported")
+	# --- 手写的 JSON 写错了的两种(运行库遇上它们不报错、直接崩): 自己先看出来、报一条, 不交给运行库
+	var regions := Art._atlas_regions(atlas_path)
+	_check(regions.size() == 11 and regions.has("sword") and regions.has("head") and not regions.has("hero.png") and Art._atlas_regions("user://tests_spine/nothing.atlas").is_empty(),
+		"SPINE CONFIG: the atlas's region names can be read (11 in the hero's; the page's image name is not one of them)")
+	var bent := _write_skeleton("bent", ["idle"])
+	_bend_skeleton("bent", func(d: Dictionary) -> void: d["animations"]["idle"]["slots"] = {"body": [{"time": 0.5, "name": "x"}]})
+	_spine_errs = []
+	b = Art.parse_body({"file": bent}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("动画 'idle' 的 slots 'body' 要是 {时间轴: [帧]}"),
+		"SPINE CONFIG: a hand-written skeleton whose slot timeline is a bare list is reported before the runtime sees it - the runtime would crash the whole process  %s" % str(_spine_errs))
+	var lost := _write_skeleton("lost", ["idle"])
+	_bend_skeleton("lost", func(d: Dictionary) -> void: d["skins"][0]["attachments"]["body"]["body"]["path"] = "nope")
+	_spine_errs = []
+	b = Art.parse_body({"file": lost}, "x", fail, [], AudioDB.has_sound)
+	_check(b.is_empty() and _spine_errs.size() == 1 and (_spine_errs[0] as String).contains("在图集里没有叫 'nope' 的那一块"),
+		"SPINE CONFIG: an attachment whose atlas piece does not exist is reported before the runtime sees it - the runtime would crash on the first frame  %s" % str(_spine_errs))
+	var other := _write_skeleton("other", ["idle"])
+	_bend_skeleton("other", func(d: Dictionary) -> void: d["skins"][0]["attachments"]["body"]["shadow"] = {"type": "boundingbox", "vertexCount": 2, "vertices": [0.0, 0.0, 1.0, 1.0]})
+	_check(Art._spine_json_problem(other, other.get_basename() + ".atlas") == "", "SPINE CONFIG: attachments that carry no picture of their own (bounding boxes, linked meshes) are not looked up in the atlas")
+	_bend_skeleton("other", func(d: Dictionary) -> void: d["animations"]["idle"]["bones"]["body"]["rotate"] = {"time": 0.5, "value": 10.0})
+	_check(Art._spine_json_problem(other, other.get_basename() + ".atlas").contains("时间轴 'rotate' 不是帧的数组"), "SPINE CONFIG: a bone timeline that is an object instead of an array of frames is caught too")
+
+	# --- 任务 44 的那一种 visual(spine: 一段画面): 认导出的骨架 + 图集
+	var visual_errs: Array = []
+	var v := _art_of({"spine": SPINE_HERO, "anim": "idle"}, visual_errs)
+	_check(str(v.kind) == "spine" and str(v.path) == SPINE_HERO and str(v.get("atlas", "")) == "" and v.anim == "idle" and v.loop == true and visual_errs.is_empty(),
+		"SPINE CONFIG: a visual can point at an exported skeleton (.spine-json / .skel) - no .tres needed")
+	visual_errs = []
+	v = _art_of({"spine": SPINE_HERO, "anim": "idle", "atlas": atlas_path, "loop": false}, visual_errs)
+	_check(str(v.kind) == "spine" and str(v.atlas) == atlas_path and not v.loop and visual_errs.is_empty(), "SPINE CONFIG: a visual's spine may carry its atlas and loop: false")
+	visual_errs = []
+	v = _art_of({"spine": SPINE_HERO, "anim": "nope"}, visual_errs)
+	_check(v.is_empty() and visual_errs.size() == 1 and (visual_errs[0] as String).contains("nope"), "SPINE CONFIG: a visual whose animation is not in the skeleton is reported")
+	visual_errs = []
+	v = _art_of({"spine": "res://assets/spine/hero/nope.spine-json", "anim": "idle"}, visual_errs)
+	_check(v.is_empty() and visual_errs.size() == 1 and (visual_errs[0] as String).contains("存在的路径"), "SPINE CONFIG: a visual whose skeleton file does not exist is reported")
+	visual_errs = []
+	v = _art_of({"spine": SPINE_HERO, "anim": "idle", "atlas": 7}, visual_errs)
+	_check(not v.is_empty() and visual_errs.size() == 1 and str(v.atlas) == "" and str(Art.KIND_KEYS.spine) == '["spine", "anim", "loop", "atlas"]', "SPINE CONFIG: a visual's atlas must be a string - reported, the same-named one is used")
+	var built := Art.build(_art_of({"spine": SPINE_HERO, "anim": "move"}, visual_errs))
+	_check(built != null and built.get_class() == "SpineSprite" and built.get("skeleton_data_res") == hero.data and int(built.get("update_mode")) != SpineAnim.UPDATE_MANUAL,
+		"SPINE CONFIG: Art.build makes a Spine node for a visual (its own update mode - only the player / monster bodies are stepped by hand)")
+	Art.spine_play(built, {"anim": "move", "loop": true})
+	_check(str(built.call("get_animation_state").call("get_track", 0).call("get_animation").call("get_name")) == "move", "SPINE CONFIG: spine_play starts the visual's animation")
+	built.free()
+	var again := Art.build(_art_of({"spine": SPINE_HERO, "anim": "idle"}, visual_errs))
+	_check(again != null and again.get("skeleton_data_res") == hero.data, "SPINE CONFIG: Art.build works again after the node was freed - the data resource is shared, not owned by the node")
+	again.free()
+
+	# --- 怪物表: 真的配置里没有写 Spine 的怪
+	var plain := MonsterDB.errors.is_empty() and JobDB.errors.is_empty() and SkillDB.errors.is_empty() and ItemDB.errors.is_empty()
+	for id in MonsterDB.ids():
+		plain = plain and MonsterDB.monster(id).spine.is_empty() and not MonsterDB.monster(id).scene.is_empty()
+	for job in JobDB.classes():
+		plain = plain and job.spine.is_empty() and JobDB.body(job.id).is_empty()
+	_check(plain, "SPINE CONFIG: the real tables carry no spine blocks yet - every monster has its scene, every class its sprite")
+	# 写了 Spine 的怪: 场景留着当退路
+	_use_monster_spine("slime", {"file": SPINE_SLIME})
+	var sdef := MonsterDB.monster("slime")
+	_check(MonsterDB.errors.is_empty() and not sdef.spine.is_empty() and sdef.scene == "res://scenes/slime.tscn" and MonsterDB.monster("ogre").spine.is_empty(),
+		"SPINE CONFIG: a monster with a spine block keeps its scene as the fallback; other monsters are untouched")
+	# 不做场景的怪: 默认路径上没有文件 -> scene 清空, 生成光杆节点
+	_use_monster_spine("slime", null, {"id": "spine_slime", "spine": {"file": SPINE_SLIME}, "no_scene": true})
+	_check(MonsterDB.errors.is_empty() and MonsterDB.has("spine_slime") and MonsterDB.monster("spine_slime").scene == "" and not MonsterDB.monster("spine_slime").spine.is_empty()
+		and MonsterDB.monster("slime").spine.is_empty(), "SPINE CONFIG: a monster with a spine block and no scene file needs no scene - it is spawned as a bare node")
+	var bare := MonsterDB.spawn("spine_slime")
+	_check(bare != null and not (bare is Summon) and bare.get_node_or_null("Visual") == null, "SPINE CONFIG: a scene-less monster spawns as a bare Monster node (built when it enters the tree)")
+	if bare != null:
+		bare.free()
+	_use_monster_spine("slime", null, {"id": "spine_clone", "spine": {"file": SPINE_HERO}, "no_scene": true, "ally": true})
+	_check(MonsterDB.errors.is_empty() and MonsterDB.has("spine_clone"), "SPINE CONFIG: a scene-less summon (ally) is accepted too")
+	var ally := MonsterDB.spawn("spine_clone")
+	_check(ally != null and ally is Summon, "SPINE CONFIG: a scene-less ally spawns with the Summon script")
+	if ally != null:
+		ally.free()
+	# 写了场景、场景却不存在: 照旧报错(它是退回精灵图用的那一份, 不因为写了 Spine 就不查)
+	_use_monster_spine("slime", null, {"id": "spine_gone", "spine": {"file": SPINE_SLIME}, "scene": "res://scenes/nope.tscn"})
+	_check(MonsterDB.errors.size() == 1 and _reports(MonsterDB.errors, "场景不存在") and not MonsterDB.monster("spine_gone").spine.is_empty()
+		and MonsterDB.monster("spine_gone").scene == "res://scenes/nope.tscn", "SPINE CONFIG: a scene that is written down but missing is still reported next to a valid spine block")
+	# 骨架里少了要有的动作: 报一条、这一块当没写
+	_use_monster_spine("slime", {"file": _write_skeleton("noattack", ["idle", "move", "hurt", "dead", "down", "get_up"])})
+	_check(MonsterDB.errors.size() == 1 and _reports(MonsterDB.errors, "怪物 'slime' 的 spine: 骨架里没有这些动画") and _reports(MonsterDB.errors, "attack")
+		and MonsterDB.monster("slime").spine.is_empty() and MonsterDB.monster("slime").scene == "res://scenes/slime.tscn",
+		"SPINE CONFIG: a monster skeleton without the attack's animation is reported - the monster falls back to its scene")
+	# 招的动作不在骨架里: 一样报(和精灵图的场景一个要求)
+	var noskill := _write_skeleton("noskill", ["idle", "move", "hurt", "dead", "down", "get_up", "attack"])
+	_use_monster_spine("slime", null, {"id": "spine_caster", "spine": {"file": noskill}, "no_scene": true, "extra": {"skills": [{"name": "Probe Bolt", "anim": "cast", "duration": 0.5, "cooldown": 3.0,
+		"hits": [{"from": 0.2, "to": 0.3, "box": [5, 0, 126, 71], "damage": 5}]}]}})
+	_check(MonsterDB.errors.size() == 2 and _reports(MonsterDB.errors, "怪物 'spine_caster' 的 spine: 骨架里没有这些动画") and _reports(MonsterDB.errors, "cast")
+		and MonsterDB.monster("spine_caster").spine.is_empty() and _reports(MonsterDB.errors, "场景不存在"),
+		"SPINE CONFIG: a move's animation missing from the skeleton is reported like the basic attack's (and with the block dropped, a scene-less monster has nothing left to show)  %s" % str(MonsterDB.errors))
+	# 骨架里的事件对不上音效: 报一条, 骨架照收
+	_use_monster_spine("slime", {"file": _write_skeleton("badsfx", ["idle", "move", "hurt", "dead", "down", "get_up", "attack"], ["sfx:nope"])})
+	_check(MonsterDB.errors.size() == 1 and _reports(MonsterDB.errors, "sfx:nope") and not MonsterDB.monster("slime").spine.is_empty() and MonsterDB.monster("slime").spine.sounds.is_empty(),
+		"SPINE CONFIG: a monster skeleton with an unknown sfx event is kept with that event silent - one error")
+	# anims 把招的动作对到骨架里的别的名字上
+	_use_monster_spine("slime", {"file": SPINE_SLIME, "anims": {"attack": "cast"}})
+	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("slime").spine.anims == {"attack": "cast"}, "SPINE CONFIG: a monster's moves can be mapped onto other animations (attack -> cast)")
+	# 不认识的键 / 写坏的
+	_use_monster_spine("slime", "hero")
+	_check(MonsterDB.errors.size() == 1 and _reports(MonsterDB.errors, "要是一个对象") and MonsterDB.monster("slime").spine.is_empty(), "SPINE CONFIG: a monster spine block that is not an object is reported")
+	_use_monster_spine("slime", {"file": SPINE_SLIME, "nope": 1})
+	_check(MonsterDB.errors.size() == 1 and _reports(MonsterDB.errors, "不认识的字段 'nope'") and not MonsterDB.monster("slime").spine.is_empty(), "SPINE CONFIG: an unknown key in a monster's spine block is reported, the block is kept")
+	_check(MonsterDB.KEYS.has("spine") and JobDB.BODY_ACTIONS == ["idle", "move", "jump", "fall", "hurt", "dead", "down", "get_up"] and ItemDB.SPINE_LOOK_KEYS == ["slot", "attachment", "skin"],
+		"SPINE CONFIG: spine is an allowed key of a monster row; the player's body always needs the eight state animations; equipment looks take slot / attachment / skin")
+	_real_monsters()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.has("spine_slime") and not MonsterDB.has("spine_clone") and MonsterDB.monster("slime").spine.is_empty(),
+		"SPINE CONFIG: the real monster table is back after the test one")
+
+	# --- 职业表: 这一档写, 下面各档沿用(故意写坏的几处让技能表别往日志里打警告: 错误记在 errors 里就够了)
+	SkillDB.quiet = true
+	_use_class_spine({"file": SPINE_HERO})
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and not JobDB.def("swordsman").spine.is_empty() and JobDB.body("swordsman") == JobDB.def("swordsman").spine
+		and JobDB.body("blade_saint") == JobDB.def("swordsman").spine and JobDB.body("blade_god") == JobDB.def("swordsman").spine and JobDB.body("berserker").get("path", "") == SPINE_HERO
+		and JobDB.body("archer").is_empty() and JobDB.body("sorceress").is_empty() and JobDB.def("archer").spine.is_empty(),
+		"SPINE CONFIG: a spine block on the base class is inherited by every stage of its line; other classes are untouched")
+	_use_class_spine({"file": SPINE_SLIME})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "'swordsman' 的 spine: 骨架里没有这些动画") and _reports(JobDB.errors, "jump") and JobDB.body("swordsman").is_empty()
+		and _reports(JobDB.errors, "fall") and SkillDB.errors.is_empty(),
+		"SPINE CONFIG: a player skeleton without jump / fall is reported and the class keeps its sprite")
+	_use_class_spine({"file": SPINE_HERO}, "blade_saint")
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and JobDB.body("swordsman").is_empty() and JobDB.body("blade_saint").get("path", "") == SPINE_HERO
+		and JobDB.body("blade_god").get("path", "") == SPINE_HERO and JobDB.body("berserker").is_empty(),
+		"SPINE CONFIG: a spine block on an advanced stage covers that stage and the ones after it, not the stages before")
+	# 人物用得上的攻击动作不在骨架里: 技能表报(按职业各查各的)
+	var states := _write_skeleton("states", ["idle", "move", "jump", "fall", "hurt", "dead", "down", "get_up"])
+	_use_class_spine({"file": states}, "swordsman")
+	_check(JobDB.errors.is_empty() and SkillDB.errors.size() == 5 and _reports(SkillDB.errors, "职业 'swordsman' 的 Spine 骨架里没有这些动画") and _reports(SkillDB.errors, "attack")
+		and _reports(SkillDB.errors, "attack_air") and _reports(SkillDB.errors, "dash") and _reports(SkillDB.errors, "'blood_lord'") and not _reports(SkillDB.errors, "'archer'"),
+		"SPINE CONFIG: with only the eight state animations the skills table reports the attack animations this class uses - basic combo, air attack, dash - once for each stage that inherits the skeleton")
+	_use_class_spine({"file": states}, "archer")
+	_check(JobDB.errors.is_empty() and SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "职业 'archer'") and _reports(SkillDB.errors, "'hawk_eye'") and not _reports(SkillDB.errors, "'swordsman'"),
+		"SPINE CONFIG: the check is per class line - the archer's skeleton is reported for the archer and the hawk eye, not for the swordsmen")
+	# 别的职业学不了的技能不查: 给弓手添一个施放动作是 cast_probe 的技能(人物精灵图里也没有它: 技能表自己报那一条)——
+	# 剑士一系的骨架里没有它不报, 弓手一系的骨架里没有才报
+	var sdata: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var probe: Dictionary = {}
+	for r in sdata["skills"]:
+		if str(r.get("id", "")) == "war_cry":
+			probe = (r as Dictionary).duplicate(true)
+	probe["id"] = "probe_cast"
+	probe["name"] = "Probe Cast"
+	probe["class"] = "archer"
+	probe["icon"] = "res://assets/icons/skills/war_cry.png"
+	probe["pos"] = [0, 5]
+	(probe["cast"] as Dictionary)["anim"] = "cast_probe"
+	sdata["skills"].append(probe)
+	_use_class_spine({"file": SPINE_HERO}, "swordsman")
+	SkillDB._reset()
+	SkillDB._parse(sdata)
+	SkillDB._loaded = true
+	_check(not _reports(SkillDB.errors, "Spine 骨架里没有") and _reports(SkillDB.errors, "cast_probe") and JobDB.errors.is_empty(),
+		"SPINE CONFIG: a skill this class line cannot learn is not asked of its skeleton (the skill table still reports that the sprite frames lack it)  %s" % str(SkillDB.errors))
+	_use_class_spine({"file": SPINE_HERO}, "archer")
+	SkillDB._reset()
+	SkillDB._parse(sdata)
+	SkillDB._loaded = true
+	_check(SkillDB.errors.size() == 3 and _reports(SkillDB.errors, "职业 'archer' 的 Spine 骨架里没有这些动画") and _reports(SkillDB.errors, "cast_probe")
+		and _reports(SkillDB.errors, "'hawk_eye'") and not _reports(SkillDB.errors, "'swordsman'"),
+		"SPINE CONFIG: … while the line that can learn it is: the archer and the hawk eye are each reported once for cast_probe  %s" % str(SkillDB.errors))
+	_use_class_spine("hero")
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "要是一个对象") and SkillDB.errors.is_empty(), "SPINE CONFIG: a class spine block that is not an object is reported")
+	_use_class_spine({"file": SPINE_HERO, "nope": 1})
+	_check(JobDB.errors.size() == 1 and _reports(JobDB.errors, "不认识的字段 'nope'") and not JobDB.body("swordsman").is_empty(), "SPINE CONFIG: an unknown key in a class spine block is reported, the block is kept")
+	_use_class_spine(null, "swordsman", true)
+	SkillDB.quiet = false
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and JobDB.body("swordsman").is_empty() and JobDB.classes().size() == 10, "SPINE CONFIG: the real class table is back after the test one")
+
+	# --- 装备的外观
+	var look := func(raw: Variant) -> Dictionary: return ItemDB._parse_spine_look(raw, "道具 'x'")
+	_check(ItemDB.errors.is_empty(), "SPINE CONFIG: the item table is clean before the look checks")
+	_check(look.call({"slot": "weapon", "attachment": "axe"}) == {"slot": "weapon", "attachment": "axe"}, "SPINE CONFIG: equipment look - slot + attachment swaps one picture")
+	_check(look.call({"skin": "axe"}) == {"skin": "axe"}, "SPINE CONFIG: equipment look - skin swaps the whole skin")
+	_check(look.call({"slot": "weapon", "attachment": "axe", "skin": "spear"}) == {"slot": "weapon", "attachment": "axe", "skin": "spear"}, "SPINE CONFIG: equipment look - both at once")
+	_check(look.call({}) == {} and ItemDB.errors.size() == 1 and _reports(ItemDB.errors, "什么都没写"), "SPINE CONFIG: an empty look is reported")
+	_check(look.call({"slot": "weapon"}) == {} and ItemDB.errors.size() == 2 and _reports(ItemDB.errors, "slot 和 attachment 要一起写"), "SPINE CONFIG: a slot without an attachment is reported")
+	_check(look.call({"attachment": "axe"}) == {} and ItemDB.errors.size() == 3, "SPINE CONFIG: an attachment without a slot is reported")
+	_check(look.call({"skin": ""}) == {} and ItemDB.errors.size() == 4 and _reports(ItemDB.errors, "spine.skin"), "SPINE CONFIG: an empty skin name is reported")
+	_check(look.call({"skin": 5}) == {} and ItemDB.errors.size() == 5, "SPINE CONFIG: a skin that is not a string is reported")
+	_check(look.call({"nope": 1}) == {} and ItemDB.errors.size() == 6 and _reports(ItemDB.errors, "不认识的字段 'nope'"), "SPINE CONFIG: an unknown look key is reported")
+	_check(look.call("axe") == {} and ItemDB.errors.size() == 7 and _reports(ItemDB.errors, "要是一个对象"), "SPINE CONFIG: a look that is not an object is reported")
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	var raw_items: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	var iron := ItemDB.item("iron_sword")
+	_check(iron != null and iron.spine.is_empty(), "SPINE CONFIG: the real iron sword carries no look")
+	var row: Dictionary = {}
+	for r in raw_items["items"]:
+		if r.get("id", "") == "iron_sword":
+			row = r
+	row["spine"] = {"slot": "weapon", "attachment": "axe"}
+	ItemDB._reset()
+	ItemDB._parse(raw_items)
+	ItemDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	_check(ItemDB.errors.is_empty() and ItemDB.item("iron_sword").spine == {"slot": "weapon", "attachment": "axe"}, "SPINE CONFIG: an equipment row's spine block reads into the item")
+	row.erase("spine")
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.item("iron_sword").spine.is_empty(), "SPINE CONFIG: the real item table is back after the test one")
+
+	# --- 人物出生时就是 Spine: 职业表里写了, Player._ready 就按它建
+	_use_class_spine({"file": SPINE_HERO})
+	var main := await _spawn_main()
+	var player := _player(main)
+	_check(player.anim.is_spine() and player.anim == player._spine and player._spine.spec == JobDB.body("swordsman") and not player._sprite_anim.sprite.visible,
+		"SPINE CONFIG: a player whose class has a skeleton is a Spine character from the start - the scene's sprite is hidden")
+	await _drop(main)
+	_real_jobs()
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and JobDB.body("swordsman").is_empty(), "SPINE CONFIG: the real class table is back after the spawn")
+	for name in ["small", "noatlas", "states", "noattack", "noattack2", "noskill", "badsfx", "bent", "lost", "other"]:
+		for ext in [".spine-json", ".atlas", ".png"]:
+			DirAccess.remove_absolute("%s/%s%s" % [dir, name, ext])
+
+
+## EntityAnim 的基类(什么画面都没有的实体用的那一份): 什么都记下来、什么都不画——每个口子都能调。装没装 Spine 的运行库都跑
+func _test_anim_base() -> void:
+	var bare := EntityAnim.new()
+	bare.speed_scale = 2.0
+	bare.play(&"idle")
+	bare.pause()
+	bare.step(0.5)
+	bare.set_progress(0.5)
+	bare.set_facing(-1)
+	bare.set_flash_material(null)
+	_check(bare.animation == &"idle" and bare.is_paused() and not bare.is_playing() and not bare.is_spine() and not bare.has_animation(&"idle")
+		and bare.length("idle") == 0.0 and bare.progress() == 0.0 and bare.preview_texture() == null and bare.speed_scale == 2.0,
+		"ANIM BASE: the bare EntityAnim remembers the action and the pause, draws nothing, measures nothing - every entry point can be called")
+	bare.play(&"move")
+	var lifted := not bare.is_paused()
+	bare.pause()
+	bare.resume()
+	_check(lifted and bare.animation == &"move" and not bare.is_paused() and bare.is_playing(), "ANIM BASE: … play() lifts the pause and switches the action; resume() lifts it too")
+	_check(not EntityAnim.new().is_paused() and EntityAnim.new().animation == &"" and EntityAnim.new().speed_scale == 1.0, "ANIM BASE: a new one is playing, on no action, at normal speed")
+	# 精灵图那一层: 闪白的材质交给精灵图自己(挨打闪白 / 霸体的光 / 冰冻的染色都是它在画)
+	var sprite := AnimatedSprite2D.new()
+	var wrap := SpriteAnim.new(sprite)
+	var mat := ShaderMaterial.new()
+	wrap.set_flash_material(mat)
+	_check(sprite.material == mat, "ANIM BASE: the sprite layer hands the flash material to its sprite")
+	sprite.free()
+
+## 人物 / 怪物的画面换成 Spine 之后的规则(适配层 EntityAnim): 状态机对到动作上、攻速、顿帧、冰冻、朝向、倒地、包围盒、换武器、转职换骨架、事件放音效。
+## 真的配置里没有写 Spine, 这里临时把职业表里的人物换成占位的骨架
+func _test_spine_rules() -> void:
+	if not Art.spine_available():
+		_check(true, "SPINE RULES: skipped - the Spine runtime is not installed (python3 tools/install_spine.py)")
+		return
+	_use_class_spine({"file": SPINE_HERO})
+	var main := await _spawn_main()
+	var battle: BattleSpace = main.get_node("Battle")
+	var player := _player(main)
+	var events: Array = []
+	battle.anim_event.connect(func(e: Entity, name: String) -> void: events.append([e, name]))
+	player.global_position = _at(main, Vector2(400.0, 464.0))
+	await _step(3)
+	if not player.anim.is_spine():
+		_check(false, "SPINE RULES: the swordsman wears his class's skeleton from the start - the rest of this test needs it")
+		await _drop(main)
+		_real_jobs()
+		return
+	var anim: SpineAnim = player._spine
+	var node: Node2D = anim.node
+	var hero := JobDB.body("swordsman")
+	var feet: Vector2 = player.global_position
+	# 画面: 节点挂在 Visual 下面, 精灵图藏起来, 闪白的材质给了运行库的 normal_material
+	_check(player.anim == anim and player.anim.is_spine() and player.bounds_provider is SpineBoundsProvider and player.bounds_provider == anim.bounds
+		and node.get_parent() == player.visual and node.name == "Spine" and not player._sprite_anim.sprite.visible,
+		"SPINE RULES: the player's anim and bounds are the Spine ones; the node sits under Visual and the scene's sprite is hidden")
+	_check(player.anim.animation == &"idle" and node.get("normal_material") == player._flash_mat and int(node.get("update_mode")) == SpineAnim.UPDATE_MANUAL
+		and player.anim.speed_scale == 1.0, "SPINE RULES: entering the tree plays idle on a hand-stepped node at normal speed; the flash material is the node's normal_material")
+	_check(player.get_node_or_null("Shadow") != null and player.get_node("Shadow").get_script() == Entity.SHADOW_SCRIPT and player.get_child(0).name == "Shadow",
+		"SPINE RULES: the scene's shadow is still there in front of the picture")
+	# 刚建出来的骨架就带着摆好的姿势(第一步还没推, 包围盒已经量得出来); 骨架上什么都量不到的时候退回默认的那一块
+	var fresh := SpineAnim.create(player.visual, hero)
+	_check(fresh != null and fresh.raw_bounds().size.y > 240.0, "SPINE RULES: a freshly built skeleton already wears its setup pose - its bounds can be read before the first step (%s)"
+		% (str(fresh.raw_bounds()) if fresh != null else "none"))
+	if fresh != null:
+		fresh.dispose()
+	var probe := SpineBoundsProvider.new()
+	_check(probe.get_local_rect() == probe.fallback_rect, "SPINE RULES: a bounds node without any skeleton uses the default box")
+	probe.spine = SpineAnim.new()   # 没有节点: 骨架上什么都量不到
+	_check(probe.spine.raw_bounds() == Rect2() and probe.get_local_rect() == probe.fallback_rect, "SPINE RULES: a skeleton with nothing to measure falls back to the default box")
+	probe.fixed_rect = Rect2(-66, -219, 132, 219)
+	_check(probe.get_local_rect() == Rect2(-66, -219, 132, 219), "SPINE RULES: a written bounds box is used as it is")
+	probe.free()
+	await _step(2)
+	# 包围盒: 跟着骨架上挂着的图走, 底边在脚底
+	var standing: Rect2 = player.bounds
+	_check(standing.size.y > 240.0 and standing.size.y <= 292.0 and standing.end.y <= feet.y + 1.0 and standing.end.y > feet.y - 3.0
+		and standing.position.x - 30.0 <= feet.x and standing.end.x + 30.0 >= feet.x,
+		"SPINE RULES: the standing bounds follow the skeleton - %.0f tall, standing on the feet (%s)" % [standing.size.y, str(standing)])
+	_check(anim.raw_bounds().size.y > 240.0 and is_equal_approx(anim.raw_bounds().size.y, standing.size.y), "SPINE RULES: the bounds are the skeleton's own box moved into the Visual's space")
+	# 骨架上挂着的图全取下来: 量不出外包矩形(运行库给的是 FLT_MAX / -inf), 退回默认的那一块; 挂回去接着量
+	var skeleton = anim._skeleton()
+	var slot_names: Array = []
+	for slot in skeleton.call("get_slots"):
+		slot_names.append(str(slot.call("get_data").call("get_name")))
+		skeleton.call("set_attachment", slot_names[-1], "")
+	await _step(2)
+	_check(slot_names.size() == 11 and anim.raw_bounds() == Rect2() and player.bounds_provider.get_local_rect() == player.bounds_provider.fallback_rect and player.bounds.size == Vector2(132, 219),
+		"SPINE RULES: with every picture taken off the skeleton nothing can be measured - the default box is used (%s)" % str(anim.raw_bounds()))
+	skeleton.call("set_slots_to_setup_pose")
+	await _step(2)
+	_check(anim.raw_bounds().size.y > 240.0 and player.bounds.size.y > 240.0, "SPINE RULES: … and with the pictures back on, the skeleton's own box again")
+	var t0: float = player.anim.progress()
+	await _step(20)
+	_check(player.anim.progress() != t0 and player.anim.animation == &"idle", "SPINE RULES: idle loops on its own (progress %.3f -> %.3f)" % [t0, player.anim.progress()])
+	# 循环的进度按这一圈算: 走过一圈(1.2 秒)从头来
+	var lap := player.anim.progress()
+	await _step(70)
+	_check(is_equal_approx(player.anim.progress(), fmod(lap * 1.2 + 70.0 / 60.0, 1.2) / 1.2) and player.anim.progress() < lap + 0.1,
+		"SPINE RULES: a looping action's progress wraps with the loop (idle is 1.2 s; 70 frames on it reads %.3f, started at %.3f)" % [player.anim.progress(), lap])
+	# 朝向: 节点的 scale.x 取负, 包围盒围着脚底镜像
+	player.facing = -1
+	await _step(2)
+	var flipped: Rect2 = player.bounds
+	_check(node.scale.x < 0.0 and absf(flipped.size.y - standing.size.y) < 8.0 and absf((flipped.get_center().x - feet.x) + (standing.get_center().x - feet.x)) < 8.0 and flipped.end.y <= feet.y + 1.0 and flipped.end.y > feet.y - 8.0,
+		"SPINE RULES: facing left mirrors the node (scale.x < 0) and the bounds around the feet  %s -> %s (feet %s)" % [str(standing), str(flipped), str(feet)])
+	player.facing = 1
+	await _step(2)
+	# 跑 / 跳
+	Input.action_press("move_right")
+	await _step(6)
+	_check(player.state == Entity.State.MOVE and player.anim.animation == &"move", "SPINE RULES: running plays move (%s)" % player.anim.animation)
+	Input.action_release("move_right")
+	await _step(3)
+	_check(player.anim.animation == &"idle", "SPINE RULES: stopping goes back to idle")
+	Input.action_press("jump")
+	await _step(2)
+	Input.action_release("jump")
+	var saw_jump: bool = player.anim.animation == &"jump"
+	var fell := false
+	for i in 150:
+		await _step(1)
+		fell = fell or player.anim.animation == &"fall"
+		if not player.is_airborne():
+			break
+	_check(saw_jump and fell and not player.is_airborne() and player.anim.animation == &"idle" and absf(player.visual.position.y) < 0.01,
+		"SPINE RULES: jumping plays jump then fall, landing returns to idle with Visual back on the feet")
+	# 普攻: 动作按攻速播, 长度 = 这一招的基准时长; 播完回站立; 动作里的事件到了放音效(规则这边不再另放挥砍声)
+	var first: AttackDef = player.basic_combo[0]
+	var base: AttackDef = SkillDB.basic_steps()[0]
+	_check(is_equal_approx(player.anim.length(first.anim), base.duration) and is_equal_approx(player.anim.length("get_up"), 0.4) and player.anim.length("nope") == 0.0
+		and player.anim.has_animation(&"attack") and not player.anim.has_animation(&"nope"),
+		"SPINE RULES: the skeleton's attack is as long as the move's base duration (%.2f s); length() of a missing action is 0" % player.anim.length(first.anim))
+	events.clear()
+	player.anim.play(&"attack", true)
+	player.anim.set_progress(1.0)   # 直接跳到末尾: 中间跳过去的事件不算播到了
+	_check(events.is_empty(), "SPINE RULES: jumping to a frame fires none of the events in between (%s)" % [events])
+	player.anim.play(&"idle", true)
+	await _step(2)
+	events.clear()
+	# 攻速不是 1 的时候量(新人物的攻速正好是 1.0, 量不出"每一步多推 / 少推一点"): 身上带着 -40 攻速的减益
+	player.apply_debuff({"name": "spine_slow", "time": 30.0, "stats": {"attack_speed": -40}}, player)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	var speed: float = player.anim.speed_scale
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == &"attack" and is_equal_approx(speed, player.attack_def.speed) and is_equal_approx(speed, 0.6),
+		"SPINE RULES: attacking plays attack at the move's own speed (%.2f here: slowed by 40%%)" % speed)
+	var swung := await _until(func() -> bool: return not events.is_empty(), 30)   # 事件打在动作的 0.14 秒上(攻速 0.6 的时候第 14 帧才到)
+	_check(swung and _heard("swing") and events == [[player, "swing"]], "SPINE RULES: the animation's sfx:swing event reaches BattleSpace.anim_event and the swing sound plays from it  %s" % [events])
+	var p0: float = player.anim.progress()
+	await _step(6)
+	var p1: float = player.anim.progress()
+	_check(absf((p1 - p0) - 6.0 / 60.0 * speed / base.duration) < 0.02, "SPINE RULES: six frames advance the action by 6/60 x speed / length (%.3f, expected %.3f)" % [p1 - p0, 6.0 / 60.0 * speed / base.duration])
+	await _step(40)
+	_check(player.state != Entity.State.ATTACK and player.anim.animation == &"idle" and player.anim.speed_scale == 1.0, "SPINE RULES: the attack ends and idle comes back at normal speed")
+	_check(events.size() == 1, "SPINE RULES: one attack - one event")
+	# 出招到一半换了画面(那一档职业的骨架换了 / 读档): 新的画面按这一招的速度播, 不回原速
+	player.chain_attack(player.basic_combo[0])
+	await _step(2)
+	player.set_spine(_spine_body(SPINE_HERO, {"scale": 0.9}))
+	_check(player.state == Entity.State.ATTACK and player._spine != anim and player.anim.speed_scale == speed and is_equal_approx(player.anim.speed_scale, player.attack_def.speed),
+		"SPINE RULES: swapping the skeleton in mid-attack keeps the move's speed on the new picture (%.2f)" % player.anim.speed_scale)
+	player.set_spine(hero)
+	await _step(1)
+	_check(player.state == Entity.State.ATTACK and player.anim.speed_scale == speed, "SPINE RULES: … and back on the plain block the same")
+	player._enter_state(Entity.State.IDLE)
+	player.debuffs.erase("spine_slow")
+	player._on_debuffs_changed()
+	await Sound.silence(get_tree())
+	main._on_attack_active(player, Hitbox.new(player, first))
+	_check(not _heard("swing"), "SPINE RULES: the rule side does not add its default swing for a Spine character - the timeline's sound is the one")
+	# 读配置时 audio.json 里没有的 sfx 事件: 骨架照收、sounds 是空的, 播到了不放
+	var silent := Art.parse_body({"file": SPINE_HERO}, "x", func(_msg: String) -> void: pass, [], func(_id: String) -> bool: return false)
+	_check(not silent.is_empty() and silent.sounds.is_empty(), "SPINE RULES: a block whose sfx event is not in audio.json is kept, with an empty sounds list")
+	events.clear()
+	player.set_spine(silent)
+	player.chain_attack(player.basic_combo[0])
+	await _step(50)
+	_check(events.is_empty(), "SPINE RULES: … so that event stays silent when the animation reaches it (%s)" % [events])
+	player.set_spine(hero)
+	await _step(2)
+	anim = player._spine
+	node = anim.node
+	# 同名接着播 / restart / 播完了停在末尾
+	player.anim.play(&"attack")
+	await _step(10)
+	var mid: float = player.anim.progress()
+	player.anim.play(&"attack")
+	await _step(1)
+	_check(player.anim.progress() > mid and player.anim.progress() < mid + 0.08, "SPINE RULES: play() on the action already playing keeps going (%.3f -> %.3f)" % [mid, player.anim.progress()])
+	player.anim.play(&"attack", true)
+	_check(player.anim.progress() < 0.05, "SPINE RULES: play(…, true) restarts from the beginning (%.3f)" % player.anim.progress())
+	await _step(30)
+	_check(is_equal_approx(player.anim.progress(), 1.0) and player.anim.animation == &"attack", "SPINE RULES: a non-looping action holds on its last frame (%.2f)" % player.anim.progress())
+	player.anim.play(&"attack")
+	_check(player.anim.progress() < 0.05, "SPINE RULES: playing a finished action again starts it over - like AnimatedSprite2D")
+	await _step(5)
+	# 顿帧: 停住不动, 完了接着播
+	player.apply_hitstop(0.2)
+	await _step(4)
+	var held: float = player.anim.progress()
+	await _step(6)
+	_check(player.hitstop > 0.0 and absf(player.anim.progress() - held) < 0.0005 and player.anim.is_paused(), "SPINE RULES: hitstop pauses the picture - nothing moves while hitstop lasts")
+	await _step(12)
+	var after: float = player.anim.progress()
+	_check(player.hitstop == 0.0 and after > held + 0.01 and not player.anim.is_paused(), "SPINE RULES: when hitstop ends the action goes on")
+	player.anim.pause()
+	await _step(6)
+	_check(player.anim.is_paused() and not player.anim.is_playing() and absf(player.anim.progress() - after) < 0.0005, "SPINE RULES: pause() holds the picture")
+	player.anim.resume()
+	await _step(6)
+	_check(not player.anim.is_paused() and player.anim.is_playing() and player.anim.progress() > after + 0.01, "SPINE RULES: resume() goes on from where it stopped")
+	# 冰冻: 停在这一帧; 化冻接着播
+	player._enter_state(Entity.State.IDLE)
+	await _step(2)
+	var frozen_at: float = player.anim.progress()
+	player.apply_ailment({"kind": "freeze", "chance": 100.0, "time": 1.5, "damage": 0.0}, player)
+	await _step(10)
+	_check(player.is_frozen() and player.anim.is_paused() and absf(player.anim.progress() - frozen_at) < 0.0005 and player.anim.animation == &"idle",
+		"SPINE RULES: frozen - the picture holds on its frame although the state machine re-plays idle every frame")
+	_check(float(player._flash_mat.get_shader_parameter("ailment_mix")) > 0.5 and node.get("normal_material") == player._flash_mat, "SPINE RULES: the freeze tint goes through the material the Spine node draws with")
+	player.cure_ailments("all")
+	await _step(10)
+	_check(not player.anim.is_paused() and player.anim.animation == &"idle", "SPINE RULES: thawed - idle goes on")
+	# 倒地(被挑飞落地的): 直接躺在动作的末尾; 包围盒不比倒下之前矮
+	player._pending_down = 1.2
+	player._enter_down(true)
+	# 跳到末尾 = 这个动作播完了(推都没推就再看): 再播它的名字是从头——和播完停在末尾的是同一个规矩
+	player.anim.play(&"down")
+	_check(player.anim.progress() < 0.05, "SPINE RULES: an action jumped to its end counts as finished - playing its name again starts it over (%.2f)" % player.anim.progress())
+	player.anim.set_progress(1.0)   # 躺回去
+	await _step(1)
+	var lying: Rect2 = player.bounds
+	_check(player.state == Entity.State.DOWN and player.anim.animation == &"down" and is_equal_approx(player.anim.progress(), 1.0) and lying.size.x > standing.size.x * 2.0
+		and anim.raw_bounds().size.x > standing.size.x * 2.0 and anim.raw_bounds().size.y < 120.0,
+		"SPINE RULES: landing from a knock-down lies straight on the end of down (progress %.2f) - the skeleton's box lies wide and flat (%.0f x %.0f)" % [player.anim.progress(), anim.raw_bounds().size.x, anim.raw_bounds().size.y])
+	_check(absf(lying.size.y - standing.size.y) < 1.0, "SPINE RULES: while down the bounds are stretched to the standing height (%.0f -> %.0f)" % [standing.size.y, lying.size.y])
+	player._enter_get_up()
+	_check(is_equal_approx(player.hurt_timer, 0.4), "SPINE RULES: getting up lasts as long as the get_up animation (%.2f s)" % player.hurt_timer)
+	await _step(40)
+	_check(player.state == Entity.State.IDLE and player.anim.animation == &"idle", "SPINE RULES: up - back to idle")
+	# 死亡: 播一遍停在末尾
+	player.die()
+	await _step(60)
+	_check(player.state == Entity.State.DEAD and player.anim.animation == &"dead" and is_equal_approx(player.anim.progress(), 1.0), "SPINE RULES: dying plays dead once and holds (%.2f)" % player.anim.progress())
+	player.reset(player.global_position)
+	await _step(2)
+	_check(player.state == Entity.State.IDLE and player.anim.animation == &"idle" and not player.anim.is_paused(), "SPINE RULES: respawning goes back to a running idle")
+	# 换武器: 钉图 / 换皮肤
+	_check(_spine_attachment(player, "weapon") == "weapon" and anim.pin("weapon", "axe") and _spine_attachment(player, "weapon") == "axe", "SPINE RULES: pin() swaps the weapon slot's picture (the skin's own `weapon`) -> axe")
+	await _step(90)
+	_check(_spine_attachment(player, "weapon") == "axe", "SPINE RULES: the pinned picture survives 90 frames of animation timelines")
+	_check(not anim.pin("weapon", "nope") and not anim.pin("nope", "axe") and _spine_attachment(player, "weapon") == "axe", "SPINE RULES: a picture / slot the skeleton does not have is refused - nothing changes")
+	_check(anim.pin("weapon", "") and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: an empty attachment takes the pin off - the pose's own picture is back")
+	# 换皮肤: 每套皮肤里武器那一块都叫 weapon、各是一张图(默认皮肤是剑, spear 是矛: 举着武器, 骨架的外包矩形跟着变高)
+	var sword_reach: float = anim.raw_bounds().size.y
+	_check(anim.set_skin("spear") and _spine_attachment(player, "weapon") == "weapon" and _spine_skin(player) == "spear" and anim.raw_bounds().size.y > sword_reach + 10.0,
+		"SPINE RULES: set_skin() swaps the whole skin - the weapon slot shows that skin's own picture (the spear held up reaches %.0f px higher than the sword)" % (anim.raw_bounds().size.y - sword_reach))
+	_check(not anim.set_skin("nope") and _spine_skin(player) == "spear", "SPINE RULES: a skin the skeleton does not have is refused")
+	_check(anim.set_skin("") and _spine_skin(player) == "default" and absf(anim.raw_bounds().size.y - sword_reach) < 2.0, "SPINE RULES: an empty name goes back to the default skin (the sword again)")
+	anim.set_skin("spear")
+	anim.clear_looks()
+	_check(_spine_skin(player) == "default" and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: clear_looks() takes the whole look off - the default skin and its own picture again")
+	_check(anim.set_skin("spear") and anim.pin("weapon", "axe") and _spine_attachment(player, "weapon") == "axe" and anim.set_skin("") and _spine_attachment(player, "weapon") == "axe",
+		"SPINE RULES: a pinned picture outranks the skin - it stays through a skin change")
+	_check(anim.pin("weapon", "") and _spine_skin(player) == "default" and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: … until the pin comes off")
+	# 动画自己给武器槽位打了关键帧的(第三段挥到一半换成矛): 没钉的照动画走、挥完换回来; 钉着的改不走
+	player.anim.play(&"attack_3", true)
+	await _step(14)
+	_check(_spine_attachment(player, "weapon") == "spear", "SPINE RULES: an animation may key the weapon slot itself - mid-swing of the third hit the spear shows (%s)" % _spine_attachment(player, "weapon"))
+	await _step(10)
+	_check(_spine_attachment(player, "weapon") == "weapon", "SPINE RULES: … and the skin's own weapon is back for the rest of the swing")
+	anim.pin("weapon", "axe")
+	player.anim.play(&"attack_3", true)
+	await _step(14)
+	_check(_spine_attachment(player, "weapon") == "axe", "SPINE RULES: a pinned picture outranks the animation's own keyframes (%s)" % _spine_attachment(player, "weapon"))
+	anim.pin("weapon", "")
+	player._enter_state(Entity.State.IDLE)
+	await _step(2)
+	# 闪白 / 调试骨骼
+	player._flash_hit(Color.WHITE)
+	var drawn: Material = node.get("normal_material")   # 节点上没挂材质(哪一路没给)就是空的: 不在它上面取值
+	_check(drawn != null and drawn.get_shader_parameter("flash") == 1.0, "SPINE RULES: a hit sets flash = 1 on the material the Spine node draws with")
+	await _step(30)
+	player.set_debug_bones(true)
+	_check(anim.debug_bones(), "SPINE RULES: set_debug_bones() switches the runtime's bone drawing on")
+	player.set_debug_bones(false)
+	_check(not anim.debug_bones(), "SPINE RULES: … and off again")
+	# 写了 bounds 的: 一直是那一块
+	player.set_spine(_spine_body(SPINE_HERO, {"bounds": [-66, -219, 132, 219]}))
+	await _step(2)
+	_check(player.bounds.size == Vector2(132, 219) and absf(player.bounds.get_center().x - player.global_position.x) < 0.5 and absf(player.bounds.end.y - player.global_position.y) < 0.01,
+		"SPINE RULES: with bounds written the box is that fixed rect (%s)" % str(player.bounds))
+	player._pending_down = 1.2
+	player._enter_down(true)
+	await _step(1)
+	_check(player.bounds.size == Vector2(132, 219), "SPINE RULES: the fixed box stays the same while down: %s" % str(player.bounds))
+	player._enter_state(Entity.State.IDLE)
+	# scale / offset / flip 写在节点上, 包围盒跟着变
+	player.set_spine(_spine_body(SPINE_HERO, {"scale": 0.5, "offset": [20, 0], "flip": true}))
+	await _step(2)
+	_check(node != player._spine.node and player._spine.node.scale.x < 0.0 and player._spine.node.scale.y == 0.5 and player._spine.node.position == Vector2(20, 0)
+		and absf(player.bounds.size.y - standing.size.y * 0.5) < 4.0 and player.bounds.end.y <= feet.y + 0.5 and player.bounds.end.y > feet.y - 2.0,
+		"SPINE RULES: scale / offset / flip sit on the node and the bounds follow (half height, shifted, pre-flipped): %s" % str(player.bounds))
+	player.set_spine(hero)
+	await _step(2)
+	node = player._spine.node
+	anim = player._spine
+	_check(player._spine.node.scale == Vector2.ONE and player._spine.node.position == Vector2.ZERO, "SPINE RULES: the plain block is back - no scale, no offset")
+	# 换一份骨架 / 换回精灵图
+	var old_node: Node2D = node
+	var old_bounds: Node = anim.bounds
+	var slime_body := _spine_body(SPINE_SLIME)
+	player.set_spine(slime_body)
+	await _step(2)
+	_check(player._spine != anim and player.anim.node != old_node and not is_instance_valid(old_node) and not is_instance_valid(old_bounds) and player.anim.animation == &"idle",
+		"SPINE RULES: swapping to another skeleton frees the old nodes and replays the current state on the new one")
+	_check(player.set_spine(slime_body) and player._spine.node == player.anim.node, "SPINE RULES: setting the same skeleton again changes nothing")
+	player.set_spine({})
+	await _step(2)
+	_check(not player.set_spine({}) and not player.anim.is_spine() and player.anim == player._sprite_anim and player.anim is SpriteAnim and player.bounds_provider == player._sprite_bounds
+		and player._sprite_anim.sprite.visible and player._sprite_anim.sprite.is_playing() and player._spine == null and player.anim.animation == &"idle",
+		"SPINE RULES: an empty block goes back to the sprite (set_spine then says false) - the same SpriteAnim and bounds as before, the sprite shown and playing")
+	_check(player._sprite_anim.sprite.material == player._flash_mat, "SPINE RULES: … and the sprite still draws with the flash material although this character was born on Spine")
+	var sprite_box: Rect2 = player.bounds
+	_check(sprite_box.size.y > 200.0 and sprite_box.size.y < standing.size.y and player.anim.preview_texture() != null, "SPINE RULES: the sprite's bounds are the alpha-tight ones again (%.0f tall) and the paper doll has its picture" % sprite_box.size.y)
+	player.set_spine(hero)
+	await _step(2)
+	_check(player.anim.is_spine() and player.anim.preview_texture() == null and player.anim.animation == &"idle" and player.anim.speed_scale == 1.0, "SPINE RULES: back on Spine - no paper-doll picture, idle at normal speed")
+	# 装备的外观跟着物品栏
+	var iron := ItemDB.item("iron_sword")
+	var iron_spine: Dictionary = iron.spine
+	iron.spine = {"slot": "weapon", "attachment": "axe"}
+	_check(player.inventory.add(iron) == 0 and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: the iron sword with a look goes into the bag - nothing changes while it is not worn")
+	var sword_ref := func():
+		for ref in player.inventory.equipment_refs(true):
+			if player.inventory.stack_at(ref).def == iron:
+				return ref
+		return null
+	_check(sword_ref.call() != null and player.inventory.equip_from(sword_ref.call()), "SPINE RULES: the iron sword goes on")
+	_check(_spine_attachment(player, "weapon") == "axe", "SPINE RULES: equipping a weapon with a spine look swaps the picture in the hand (%s)" % _spine_attachment(player, "weapon"))
+	iron.spine = {"skin": "spear"}
+	player.inventory.unequip("weapon")
+	_check(_spine_skin(player) == "default" and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: taking it off restores the skeleton's own skin and picture")
+	player.inventory.equip_from(sword_ref.call())
+	_check(_spine_skin(player) == "spear" and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: putting on one with a skin look swaps the whole skin")
+	iron.spine = {"slot": "weapon", "attachment": "nope"}
+	player.inventory.unequip("weapon")
+	player.inventory.equip_from(sword_ref.call())
+	_check(_spine_skin(player) == "default" and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: a look the skeleton cannot show changes nothing")
+	# 换了一副骨架: 穿在身上的外观重新套上去
+	iron.spine = {"slot": "weapon", "attachment": "axe"}
+	player.inventory.unequip("weapon")
+	player.inventory.equip_from(sword_ref.call())
+	player.set_spine(_spine_body(SPINE_HERO, {"bounds": [-66, -219, 132, 219]}))
+	_check(_spine_attachment(player, "weapon") == "axe" and player._spine != anim, "SPINE RULES: a rebuilt skeleton gets the worn weapon's look again")
+	player.set_spine(hero)
+	anim = player._spine
+	iron.spine = iron_spine
+	player.inventory.unequip("weapon")
+	_check(_spine_attachment(player, "weapon") == "weapon", "SPINE RULES: taking the weapon off after a swap restores the skeleton's own picture")
+	# 转职: 那一档没写骨架 = 沿用(不换); 写了自己的 = 当场换
+	player.level = 99
+	var same: SpineAnim = player._spine
+	_check(player.advance_to("blade_saint") == "" and player._spine == same and player.anim.is_spine() and _spine_attachment(player, "weapon") == "weapon", "SPINE RULES: advancing to a stage without its own skeleton keeps the inherited one - the node is not touched")
+	var god := JobDB.def("blade_god")
+	god.spine = slime_body
+	_check(player.advance_to("blade_god") == "" and player._spine != same and str(player._spine.spec.path) == SPINE_SLIME and player.anim.animation == &"idle",
+		"SPINE RULES: advancing to a stage with its own skeleton swaps it on the spot")
+	god.spine = {}
+	# 纸娃娃
+	var items = main.get_node("ItemUI")
+	items._doll_preview.texture = player.anim.preview_texture()
+	_check(items._doll_preview.texture == null, "SPINE RULES: the paper doll has no picture while the player is a Spine character")
+	await _drop(main)
+	# 选基础职业: 那一档没有骨架就回精灵图, 有就换上(要是还能选的话: 转过了的不能再换)
+	main = await _spawn_main()
+	player = _player(main)
+	battle = main.get_node("Battle")
+	_check(player.set_base_class("archer") and not player.anim.is_spine() and player._spine == null, "SPINE RULES: choosing a base class without a skeleton goes back to the sprite")
+	_check(player.set_base_class("swordsman") and player.anim.is_spine() and player._spine.spec == hero, "SPINE RULES: … and one with a skeleton puts it on")
+	player.apply_save({"name": "Probe", "class": "archer"})
+	_check(not player.anim.is_spine() and player.class_id == "archer", "SPINE RULES: loading a save of another class sets that class's picture (the archer: sprite)")
+	player.apply_save({"name": "Probe", "class": "blade_saint"})
+	_check(player.anim.is_spine() and player._spine.spec == hero, "SPINE RULES: … and one whose class line has a skeleton puts it on")
+	# 换地点: 人物被挪进新的地点, Spine 的节点跟着走——接着播, 钉着的图不丢
+	if player._spine == null:
+		_check(false, "SPINE RULES: the loaded character is on Spine - the rest of this test needs it")
+		await _drop(main)
+		_real_jobs()
+		return
+	anim = player._spine
+	anim.pin("weapon", "axe")
+	await _game(main).enter_town()
+	await _step(3)
+	t0 = player.anim.progress()
+	await _step(10)
+	_check(player.anim.is_spine() and player._spine == anim and anim.node.is_inside_tree() and anim.node.get_parent() == player.visual and player.anim.animation == &"idle"
+		and player.anim.progress() != t0 and player.bounds.size.y > 240.0, "SPINE RULES: entering town carries the Spine node along with the player - it goes on animating and the bounds are measured (%s)" % str(player.bounds.size))
+	_check(_spine_attachment(player, "weapon") == "axe", "SPINE RULES: … and the pinned picture is still there")
+	await _game(main).enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _step(3)
+	t0 = player.anim.progress()
+	await _step(10)
+	_check(player.anim.is_spine() and player._spine == anim and anim.node.is_inside_tree() and player.anim.progress() != t0 and _spine_attachment(player, "weapon") == "axe",
+		"SPINE RULES: and back into a dungeon the same")
+	anim.pin("weapon", "")
+
+	# --- 怪: 用场景的(Spine 顶替精灵图)/ 不做场景的 / 召唤物
+	_use_monster_spine("slime", {"file": SPINE_SLIME})
+	# 调试绘制: 怎么开的都一样(F1 / 直接写 debug_draw)——每个实体跟着换, 场景树的"显示碰撞形状"跟着开关:
+	# 运行库只在它开着的时候才画骨架(光设节点的 debug_bones 不画, 见 BattleSpace._sync_debug_draw)
+	var tree: SceneTree = main.get_tree()
+	_check(battle.debug_draw and tree.debug_collisions_hint and player._spine.debug_bones(), "SPINE RULES: debug draw is on from the start - the tree's hint too, and a Spine entity shows its bones from birth")
+	battle.debug_draw = false
+	_check(not tree.debug_collisions_hint and not player._spine.debug_bones(), "SPINE RULES: debug draw off - the tree's collision-shape hint the runtime needs to draw bones is off too")
+	battle.debug_draw = true
+	_check(tree.debug_collisions_hint and player._spine.debug_bones(), "SPINE RULES: writing debug_draw directly switches the bones of the entities already there, and the tree's hint")
+	battle.debug_draw = false
+	_check(not tree.debug_collisions_hint and not player._spine.debug_bones(), "SPINE RULES: … and back off the same way")
+	battle.debug_draw = true   # 开着的时候新生成的 Spine 实体一进场景树就画骨架
+	var slime := _spawn_monster(main, "slime", Vector2(700.0, 464.0))
+	await _step(3)
+	if not slime.anim.is_spine():
+		_check(false, "SPINE RULES: a monster whose row has a skeleton wears it - the rest of this test needs it")
+		await _drop(main)
+		_real_monsters()
+		_real_jobs()
+		return
+	_check(slime.anim.is_spine() and slime.anim.animation == &"idle" and slime.get_node_or_null("Visual/Anim") is AnimatedSprite2D and not slime._sprite_anim.sprite.visible
+		and slime.bounds.size.y < standing.size.y and slime.tag != null, "SPINE RULES: a monster with a scene and a skeleton - the Spine replaces the scene's sprite, the tag stays (%s)" % str(slime.bounds.size))
+	_check(slime._spine.debug_bones() and player._spine.debug_bones() and tree.debug_collisions_hint, "SPINE RULES: an entity born while debug draw is on shows its bones from the start, like the others")
+	_check(slime._spine.node.get("normal_material") == slime._flash_mat, "SPINE RULES: a monster born on a skeleton draws with its own flash material (hit flash / freeze tint go through it)")
+	battle.debug_draw = false
+	_check(not slime._spine.debug_bones() and not player._spine.debug_bones() and not tree.debug_collisions_hint, "SPINE RULES: turning it off reaches the new entity as well - no entity is left behind")
+	var toggle := InputEventAction.new()
+	toggle.action = "toggle_debug"
+	toggle.pressed = true
+	main._unhandled_input(toggle)
+	_check(battle.debug_draw and tree.debug_collisions_hint and player._spine.debug_bones() and slime._spine.debug_bones(), "SPINE RULES: F1 turns the bones on for every Spine entity - and the tree's hint with them")
+	main._unhandled_input(toggle)
+	_check(not battle.debug_draw and not tree.debug_collisions_hint and not player._spine.debug_bones() and not slime._spine.debug_bones(), "SPINE RULES: … and off again")
+	events.clear()
+	slime.take_hit(player, Hitbox.new(player, _spine_launch()))
+	await _step(1)
+	var hurt: StringName = slime.anim.animation
+	var landed := await _until(func() -> bool: return slime.state == Entity.State.DOWN, 120)
+	_check(hurt == &"hurt" and landed and slime.anim.animation == &"down" and is_equal_approx(slime.anim.progress(), 1.0),
+		"SPINE RULES: a monster knocked down plays hurt, then holds on the end of down when it lands (%s %.2f)" % [slime.anim.animation, slime.anim.progress()])
+	_check(slime.bounds.size.y >= 90.0 and slime._spine.raw_bounds().size.y < 60.0, "SPINE RULES: the lying slime's bounds are stretched to its standing height (%.0f; the flattened skeleton is only %.0f)" % [slime.bounds.size.y, slime._spine.raw_bounds().size.y])
+	var up := await _until(func() -> bool: return slime.state == Entity.State.GET_UP, 90)
+	_check(up and slime.anim.animation == &"get_up" and is_equal_approx(slime.hurt_timer, 0.35), "SPINE RULES: it gets up for the length of its get_up animation")
+	slime.ai_enabled = true
+	var casted := false
+	for i in 900:
+		await _step(1)
+		if slime.state == Entity.State.ATTACK:
+			casted = true
+			break
+	_check(casted and slime.anim.animation == &"attack", "SPINE RULES: the monster AI attacking plays its attack (%s)" % slime.anim.animation)
+	slime.ai_enabled = false
+	slime.die()
+	var gone := await _until_freed(slime, 240)
+	_check(gone, "SPINE RULES: a Spine monster dies and is freed like any other")
+	# 不做场景的怪: 出招的动作对到 cast 上, 它的 sfx:hit 事件到了放音效
+	_use_monster_spine("slime", null, {"id": "spine_slime", "spine": {"file": SPINE_SLIME, "anims": {"attack": "cast"}}, "no_scene": true})
+	var bare := MonsterDB.spawn("spine_slime")
+	if bare == null:
+		_check(false, "SPINE RULES: a scene-less monster with a skeleton can be spawned - the rest of this test needs it")
+		await _drop(main)
+		_real_monsters()
+		_real_jobs()
+		return
+	bare.ai_enabled = false
+	_room(main).world.add_child(bare)
+	bare.position = _at(main, Vector2(560.0, 464.0))
+	await _step(3)
+	_check(bare.anim.is_spine() and bare.get_node_or_null("Visual/Spine") != null and bare.get_node_or_null("Visual/Anim") is AnimatedSprite2D
+		and bare.get_child(0).name == "Shadow" and bare.get_child(0).get_script() == Entity.SHADOW_SCRIPT and bare.get_child(1).name == "Visual" and bare.tag != null,
+		"SPINE RULES: a scene-less monster builds its own picture when it enters the tree - the shadow first, then Visual with the Spine node")
+	_check(bare.bounds.size.x > 10.0 and bare.bounds.size.y > 10.0, "SPINE RULES: the bare monster's bounds are measured (%s)" % str(bare.bounds.size))
+	_check(bare._spine.node.get("normal_material") == bare._flash_mat and bare._sprite_anim.sprite.material == bare._flash_mat,
+		"SPINE RULES: … and both of its pictures (the skeleton, the sprite it would fall back to) carry its flash material")
+	events.clear()
+	battle.anim_event.connect(func(e: Entity, name: String) -> void: events.append([e, name]))   # 这是第二次生成的主场景, 重新接上
+	bare.start_attack(bare.attack)
+	await _step(2)
+	_check(events.is_empty() and bare.anim.animation == &"attack", "SPINE RULES: the cast animation starts (its event is at 0.3 s - not yet)")
+	await _step(20)
+	_check(events == [[bare, "hit"]] and _heard("hit"), "SPINE RULES: a move mapped onto cast fires the cast animation's sfx:hit event and the sound plays (%s)" % [events])
+	bare.queue_free()
+	_use_monster_spine("slime", null, {"id": "spine_clone", "spine": {"file": SPINE_HERO}, "no_scene": true, "ally": true})
+	var ally := MonsterDB.spawn("spine_clone")
+	ally.ai_enabled = false
+	_room(main).world.add_child(ally)
+	ally.position = _at(main, Vector2(300.0, 464.0))
+	await _step(3)
+	_check(ally is Summon and ally.anim.is_spine() and ally.tag == null, "SPINE RULES: a scene-less summon is a Spine character with no tag (Summon.call_ gives it its team, as for any summon)")
+	ally.queue_free()
+	_real_monsters()
+	await _step(2)
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.has("spine_slime") and MonsterDB.monster("slime").spine.is_empty(), "SPINE RULES: the real monster table is back after the test one")
+	await _drop(main)
+	_real_jobs()
+	_check(JobDB.errors.is_empty() and SkillDB.errors.is_empty() and JobDB.body("swordsman").is_empty(), "SPINE RULES: the real class table is back after the test one")
+	# 真的配置: 人物还是精灵图(别的测试都靠它)
+	main = await _spawn_main()
+	player = _player(main)
+	_check(not player.anim.is_spine() and player.anim is SpriteAnim and player.anim.sprite.sprite_frames != null and player._spine == null, "SPINE RULES: with the real tables the player is the sprite character again")
+	await _drop(main)
+

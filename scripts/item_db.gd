@@ -21,6 +21,8 @@ extends RefCounted
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
 ##     set / durability 可选(只有装备): 所属的套装(sets 里的 id)/ 最多多少耐久(盖掉部位的默认值)
+##     spine 可选(只有装备, 任务 53): 穿在身上时人物的 Spine 骨架换什么—— {"slot": "weapon", "attachment": "axe"} 把槽位 slot 上的图换成 attachment,
+##            {"skin": "axe"} 换整套皮肤。人物是精灵图的用不上; 骨架里没有这个槽位 / 图 / 皮肤时穿上什么都不换(不报错: 骨架是按职业换的)
 ##     max_stack 可选: 不填时装备 1、其它 999; 装备只能是 1(一件一格, 强化等级 / 耐久记在这一格上, 见 ItemStack)
 ##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}], "gold": 150}
 ##             gold 可选, 开局带多少金币(规则见 Inventory)
@@ -49,6 +51,8 @@ extends RefCounted
 const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn"]
 ## 增益药水的那一块能写的键
 const BUFF_KEYS := ["name", "time", "stats", "armor", "shield"]
+## 装备的 spine(穿在人物身上时骨架换的图 / 皮肤, 任务 53)里能写的键
+const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
 ## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
@@ -413,6 +417,8 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 					def.durability = int(raw["durability"])
 				else:
 					_fail("%s: durability 要是一个 >= 0 的整数(最多多少耐久): '%s'" % [where, str(raw["durability"])])
+			if raw.has("spine"):
+				def.spine = _parse_spine_look(raw["spine"], where)
 			if raw.has("set"):
 				if set_ids.has(str(raw["set"])):
 					def.set_id = str(raw["set"])
@@ -451,6 +457,32 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 		_fail("%s: max_stack 至少是 1" % where)
 		def.max_stack = 1
 	_items[def.id] = def
+
+## 装备的 spine(任务 53): {"slot", "attachment"}(槽位上换一张图)/ {"skin"}(换整套皮肤), 整理成只留着写对了的那几项; 写坏了报一条、当没写。
+## 骨架里有没有这个槽位 / 图 / 皮肤不在这里查: 骨架是按职业换的, 穿上的人物的骨架里没有就什么都不换(见 Player._sync_spine_look)
+static func _parse_spine_look(raw: Variant, where: String) -> Dictionary:
+	if not (raw is Dictionary):
+		_fail("%s 的 spine 要是一个对象 {slot, attachment}(换一张图)/ {skin}(换一套皮肤): '%s', 当没写" % [where, str(raw)])
+		return {}
+	var d: Dictionary = raw
+	_check_keys(d, SPINE_LOOK_KEYS, "%s 的 spine" % where)
+	var look: Dictionary = {}
+	var slot = d.get("slot", "")
+	var attachment = d.get("attachment", "")
+	var both: bool = slot is String and slot != "" and attachment is String and attachment != ""
+	if both:
+		look["slot"] = slot
+		look["attachment"] = attachment
+	elif slot != "" or attachment != "":
+		_fail("%s 的 spine: slot 和 attachment 要一起写、都是不为空的文字(槽位的名字 / 换成哪张图): '%s', 这一项不收" % [where, str(d)])
+	var skin = d.get("skin", "")
+	if skin is String and skin != "":
+		look["skin"] = skin
+	elif d.has("skin"):
+		_fail("%s 的 spine.skin 要是不为空的文字(换成哪套皮肤): '%s', 这一项不收" % [where, str(skin)])
+	if look.is_empty() and d.is_empty():
+		_fail("%s 的 spine 什么都没写: 写 slot + attachment(换一张图)或者 skin(换一套皮肤)" % where)
+	return look
 
 # ---------------------------------------------------------------- 查询
 ## 下划线开头的几个只查已经读进来的数据, 不去读文件: 解析配置的过程中(ensure_loaded 里)也能用

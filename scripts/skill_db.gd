@@ -399,6 +399,7 @@ static func _parse(data: Dictionary) -> void:
 	_check_sigil_bursts()
 	_check_force()
 	_check_summons()
+	_check_player_bodies()
 	# 整棵树要有一个通用的、1 级、没有前置的技能, 不然新人物(哪个职业都一样)什么都学不了
 	var root := false
 	for id in _skills:
@@ -408,6 +409,33 @@ static func _parse(data: Dictionary) -> void:
 		_fail("skills 里一个技能都没有")
 	elif not root:
 		_fail("至少要有一个通用的(不写 class)、req_level 1、没有前置的技能(不然新人物什么都学不了)")
+
+## 人物的骨架是 Spine 的职业(职业表里的 spine, 见 JobDB.body): 这个人物用得上的动作——地面连击 / 空中攻击 / 跑攻 / 冲刺, 和他学得了的
+## 主动技能(攻击 / 增益)的施放动作——都要在骨架里。精灵图的人物是上面拿着 PLAYER_FRAMES 查的, 这里按职业各查各的(任务 53)
+static func _check_player_bodies() -> void:
+	var wanted: Dictionary = {}
+	for step in _basic_ground:
+		wanted[step.anim] = true
+	if _basic_air != null:
+		wanted[_basic_air.anim] = true
+	if _has_dash:
+		wanted[_dash_anim] = true
+		if _basic_dash != null:
+			wanted[_basic_dash.anim] = true
+	for job in JobDB.classes():
+		var body := JobDB.body(job.id)
+		if body.is_empty():
+			continue
+		var mine: Dictionary = wanted.duplicate()
+		for d in _skills.values():
+			if d.type != SkillDef.Type.PASSIVE and d.type != SkillDef.Type.FORCE and d.open_to(job.id):
+				mine[d.anim] = true
+		var missing: PackedStringArray = []
+		for action in mine:
+			if not Art.body_has(body, str(action)):
+				missing.append(str(action))
+		if not missing.is_empty():
+			_fail("职业 '%s' 的 Spine 骨架里没有这些动画(这个职业的人物用得上): %s" % [job.id, ", ".join(missing)])
 
 ## 两个技能会不会同时出现在一个人物的技能树里: 有一个是通用的就会; 都写了职业的, 一个的职业在另一个的职业链上才会
 ## (转职路线不同的两个技能永远不会一起出现, 可以画在同一个格子里)

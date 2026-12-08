@@ -23,9 +23,12 @@ extends RefCounted
 ##                 基础职业也可以有, 也可以一直没有(那样 HUD 不显示那一条、也不能放要消耗它的技能)
 ##     sigils      可选: 这一档的魔法纹章(女巫师的机制, 格式见 Sigils)。不写沿用上一档的; 职业链上一直没有 = 这个职业没有魔法纹章
 ##                 (放出带属性的技能不得纹章、MP 消耗照旧)
+##     spine      可选(任务 53): 这一档的人物的 Spine 骨骼动画, 一份骨架上切动作(写法见 Art 的文件头: file / atlas / anims / loop / ...)。
+##                 不写沿用上一档的(转职 / 觉醒换了一副身板就在那一档写); 职业链上一直没有 = 占位精灵图。
+##                 骨架里要有 idle / move / jump / fall、受击 / 死亡 / 倒地 / 起身, 和这个职业的人物用得上的攻击动作(基本攻击 + 学得了的技能的施放动作, SkillDB 查)
 ##
 ## 想加一档职业: 往 classes 里加一份(是它的下一档的那些职业各用 from 指过来)。表里现有的职业是测试数据, 不是正式内容。
-## 校验时的依赖: 这里 -> CharacterDB(属性的键、特殊能力条那一块的规则)。技能表 / 任务表指向这里(技能的 class / granted / burst、任务的 advance), 这里不反过来认识它们。
+## 校验时的依赖: 这里 -> CharacterDB(属性的键、特殊能力条那一块的规则)/ Art + AudioDB(骨架里的事件 sfx:<音效名>)。技能表 / 任务表指向这里(技能的 class / granted / burst、任务的 advance), 这里不反过来认识它们。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 const PATH := "res://data/classes.json"
@@ -34,6 +37,8 @@ const DEFAULT_NAME_MAX := 12
 const DEFAULT_NAME := "PLAYER"
 ## sigils 那一块里可以写的字段
 const SIGIL_KEYS := ["time", "cost_per", "max", "burst_min"]
+## 人物的骨架里一定要有的动作(状态机进对应的状态时播; 攻击用的动作按职业在 SkillDB 里查, 见 _check_player_bodies)
+const BODY_ACTIONS := ["idle", "move", "jump", "fall", "hurt", "dead", "down", "get_up"]
 
 ## 魔法纹章(职业表里一档职业的 sigils, 女巫师的机制; 和 DNF 的职业专属状态一个意思)。规则在 Player(gain_sigil / _tick_sigils / mp_cost / _cast_skill), 这里只有数据:
 ## 放出一个带属性的技能就得一枚这种属性的纹章, 每枚存在 time 秒; 身上每有一枚, 之后放的技能 MP 消耗就多 cost_per%;
@@ -183,7 +188,7 @@ static func _parse(data: Dictionary) -> void:
 
 ## 一档职业(raw 是配置里的那一份)。id / name 不合格、from / level / stats 写坏了的报出来; 整份不合格的返回 null
 static func _parse_class(raw: Dictionary, where: String) -> JobDef:
-	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "sigils", "portrait"], where)
+	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "sigils", "portrait", "spine"], where)
 	var d := JobDef.new()
 	var id = raw.get("id", "")
 	if id is String and id != "":
@@ -234,6 +239,8 @@ static func _parse_class(raw: Dictionary, where: String) -> JobDef:
 		d.special = CharacterDB.parse_special(raw["special"], "%s '%s' 的 special" % [where, d.id], _fail)
 	if raw.has("sigils"):
 		d.sigils = parse_sigils(raw["sigils"], "%s '%s' 的 sigils" % [where, d.id], _fail)
+	if raw.has("spine"):
+		d.spine = Art.parse_body(raw["spine"], "%s '%s' 的 spine" % [where, d.id], _fail, BODY_ACTIONS, AudioDB.has_sound)
 	if raw.has("portrait"):
 		var path := str(raw["portrait"])
 		if path != "" and Art.exists(path) and load(path) is Texture2D:
@@ -379,6 +386,14 @@ static func sigils(class_id: String) -> Sigils:
 	for d in line(class_id):
 		if d.sigils != null:
 			found = d.sigils
+	return found
+
+## class_id 的人物的 Spine 骨架(任务 53; Art.parse_body 整理过的): 职业链上最近的一档写的那一块; 一直没有返回 {}(占位精灵图)
+static func body(class_id: String) -> Dictionary:
+	var found: Dictionary = {}
+	for d in line(class_id):
+		if not d.spine.is_empty():
+			found = d.spine
 	return found
 
 ## class_id 的人物现在能不能转成 target: "" = 能, 否则是原因(已翻译)

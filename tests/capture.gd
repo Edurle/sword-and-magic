@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -148,6 +148,14 @@ extends Node
 ## 70 ~ 70d 是人物占画面高度的 40%(只拍这一段: 命令后面加 -- --part=look): 拿 assets/sprites/magic_girl/magic_main.png 这张立绘顶替人物(高 288, 画面高度的 40%), 看它和房间 / 城镇 / 怪的比例——
 ## 70 是集市广场(生成的背景和榆树 / 路灯 / 摊位, 人物站在导师和守卫中间)、70b 是收起全部面板和说明面板的同一个画面(真正玩的时候的样子)、
 ## 70c 是孢子温室一屏大的房间(生成的背景; 左边培养罐 / 木箱两个可破坏物, 右前方一只史莱姆, 右边食人魔首领)、70d 是开着调试绘制的同一个房间(格线 / 包围盒 / 门洞)。
+## 71 ~ 71l 是人物 / 怪物的画面换成 Spine 骨骼动画(任务 53; 只拍这一段: 命令后面加 -- --part=spine; 要装着 Spine 的运行库, 没装时这一组跳过)。
+## 真的配置里没有写 Spine(占位精灵图照旧): 这里临时把剑士和史莱姆换成 tools/gen_placeholder_spine.py 生成的两份占位骨架(人物是 288 高的方块小人、
+## 手里一把剑; 史莱姆是会压扁 / 弹起的软块), 拍完读回真的。71 是集市广场(Spine 的剑士站在生成的摊位 / 榆树 / 路灯中间)、
+## 71b 是单房间(Spine 的剑士朝右站着、左边 Spine 的史莱姆、右边精灵图的食人魔作对照)、71c 是朝左跑(画面的节点 scale.x 取负)、
+## 71d 是连击第三段挥到一半(动画给 weapon 槽位打了换图的帧: 这一刻手里是矛)、71e / 71f 是装备的外观(镜头放大 1.5 倍: 穿上写 spine 的铁剑——手里的图钉成斧 / 整套皮肤换成矛)、
+## 71g 是调试绘制(画出骨架和量出来的受击框; 运行库只在场景树开着"显示碰撞形状"时才画骨架, F1 一起开关)、71h 是倒地(人物躺在 down 的末尾, 史莱姆被挑飞后躺成一片; 受击框不比倒下之前矮)、71i 是冰冻(停在这一帧、染冰蓝色, 状态条上有图标)、
+## 71j 是不用做场景的怪(带着场景的 / 不做场景的 / 不做场景的召唤物, 和人物站一排)、71k 是物品栏窗口(人物是 Spine 时纸娃娃不画: 装备格子中间空着)、
+## 71l 是转职换骨架(那一档写了自己的骨架就当场换: 探针给剑神配了史莱姆的骨架)。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -1425,10 +1433,10 @@ static func _look() -> Dictionary:
 ## player.tscn 里 Anim 自己垫高半个帧(帧的底边对在人物的脚底), 换成立绘要归零, 不然人物悬在影子上面。
 ## 待机的动画停在第一帧(两遍拍出来才一样); 镜头 / 别的东西再让它播起来的时候再调一次
 func _wear_look(player: Player) -> void:
-	_look_apply(player.anim, _look())
-	player.anim.position = Vector2.ZERO
+	_look_apply(player.anim.sprite, _look())
+	player.anim.sprite.position = Vector2.ZERO
 	player.anim.pause()
-	player.anim.frame = 0
+	player.anim.sprite.frame = 0
 
 static func _look_apply(sprite: AnimatedSprite2D, look: Dictionary) -> void:
 	sprite.sprite_frames = look.frames
@@ -1486,7 +1494,7 @@ func _capture_look() -> void:
 	boss.facing = -1
 	for m in [slime, boss]:
 		m.anim.pause()
-		m.anim.frame = 0
+		m.anim.sprite.frame = 0
 	_put_breakable(main, "syl_jar", Vector2(400.0, 440.0))
 	_put_breakable(main, "syl_crate", Vector2(380.0, 570.0))
 	_wear_look(game.player)
@@ -2132,6 +2140,248 @@ func _capture_will() -> void:
 	Game.new_class = ""
 	Game.new_name = ""
 
+## 两份占位的 Spine 骨架(tools/gen_placeholder_spine.py 生成的, 测试数据): 人物的替身 / 史莱姆的替身
+const SPINE_HERO := "res://assets/spine/hero/hero.spine-json"
+const SPINE_SLIME := "res://assets/spine/slime/slime.spine-json"
+
+## 职业表重读一遍: rows = {职业 id: spine 那一块}。真的配置里没有写 Spine(占位精灵图照旧), 这里临时换上占位的骨架; 别的职业都不写。
+## 拍完 _real_tables() 读回真的
+func _use_class_spines(rows: Dictionary) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	for c in data["classes"]:
+		c.erase("spine")
+		if rows.has(c["id"]):
+			c["spine"] = rows[c["id"]]
+	JobDB._reset()
+	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序): 解析中途的查询不会把真表读回来
+	JobDB._parse(data)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()   # 技能表要对着职业表查人物的攻击动作(见 SkillDB._check_player_bodies)
+
+## 怪物表重读一遍: rows = {怪物 id: spine 那一块}; adds = 追加的几种怪(抄史莱姆那一行改 id / 名字, 并上它里面的 spine / ally / scene,
+## no_scene = 不做场景)。拍完 _real_tables() 读回真的
+func _use_monster_spines(rows: Dictionary, adds: Array = []) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	var slime_row: Dictionary = {}
+	for m in data["monsters"]:
+		m.erase("spine")
+		if rows.has(m["id"]):
+			m["spine"] = rows[m["id"]]
+		if m["id"] == "slime":
+			slime_row = m
+	for add in adds:
+		var row: Dictionary = slime_row.duplicate(true)
+		row["id"] = add["id"]
+		row["name"] = add.get("name", "Spine Slime")
+		for key in ["spine", "ally", "scene"]:
+			if add.has(key):
+				row[key] = add[key]
+		if add.get("no_scene", false):
+			row.erase("scene")
+		data["monsters"].append(row)
+	MonsterDB._reset()
+	MonsterDB._loaded = true
+	MonsterDB._parse(data)
+
+## 上面两个临时改过的表读回真的配置
+func _real_tables() -> void:
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+
+## 现在这个实体的骨架上, 槽位 slot 挂的是哪张图(没挂是 <none>; 不是 Spine 的实体是 <not spine>)
+func _spine_attachment(e: Entity, slot: String) -> String:
+	if not e.anim.is_spine():
+		return "<not spine>"
+	var pose = e._spine._skeleton().call("find_slot", slot).call("get_pose")
+	var a = pose.call("get_attachment")
+	return str(a.call("get_attachment_name")) if a != null else "<none>"
+
+## 71 ~ 71l. 人物 / 怪物的画面换成 Spine 骨骼动画(任务 53)。只重拍这一组的时候在命令后面加 -- --part=spine。每张说的是什么见文件开头
+func _capture_spine() -> void:
+	if not Art.spine_available():
+		print("=== 71 ~ 71l skipped: the Spine runtime is not installed (python3 tools/install_spine.py) ===")
+		return
+	# 71. 集市广场: 剑士换成占位的骨架(288 高的方块小人, 手里一把剑), 站在生成的摊位 / 榆树 / 路灯中间(守卫右边、右边那个摊位前面)
+	_use_class_spines({"swordsman": {"file": SPINE_HERO}})
+	Game.new_class = "swordsman"
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var player: Player = game.player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	var hud: CanvasLayer = main.get_node("HUD")
+	hud.set_panels_hidden(true)
+	Input.warp_mouse(_to_window(Vector2(640.0, 150.0)))
+	await _step(170)   # 等地名横幅淡掉
+	player.global_position = game.place.current.to_global(Vector2(632.0, 592.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(20)
+	await _shot("71_town_spine")
+	await _drop(main)
+
+	# 71b ~ 71i. 单房间: 剑士(朝右)和史莱姆都是 Spine(史莱姆自己的场景还在, Spine 顶替了里面的精灵图), 右边一只精灵图的食人魔作对照
+	#      (它站得远: 下面那几刀的判定框够不着它)
+	_use_monster_spines({"slime": {"file": SPINE_SLIME}})
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	hud = main.get_node("HUD")
+	hud.set_panels_hidden(true)
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(停在快捷栏上会画出悬停的框)
+	var slime := _spawn_monster_at(main, "slime", Vector2(330.0, 500.0), 5000)
+	var ogre := _spawn_monster_at(main, "ogre", Vector2(1120.0, 470.0), 5000)
+	ogre.set_physics_process(false)   # 精灵图的食人魔帧停在第一帧(和别的组一样); 两只 Spine 的照常播
+	ogre.anim.pause()
+	ogre.anim.sprite.frame = 0
+	player.global_position = Vector2(680.0, 480.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(30)
+	await _shot("71b_spine_characters")
+
+	# 71c. 朝左跑: 骨架本身不翻, 画面的节点 scale.x 取负(受击框围着脚底跟着镜像); 跑步的动作 0.6 秒一圈, 起跑 0.3 秒那一刻步子迈到最大
+	player.global_position = Vector2(900.0, 480.0)
+	await _step(2)
+	Input.action_press("move_left")
+	await _step(19)
+	await _shot("71c_spine_run_left")
+	Input.action_release("move_left")
+	await _step(30)
+	player.global_position = Vector2(680.0, 480.0)
+	player.facing = 1
+	await _step(20)
+
+	# 71d. 连击的第三段挥到一半: 动画自己给 weapon 槽位打了换图的帧(这一刻手里是矛, 挥完换回皮肤里的那张)。
+	#      攻速把动作的时间轴压缩过, 等到槽位上真的换成了矛再拍
+	player.chain_attack(player.basic_combo[2])
+	var speared := await _until(func() -> bool: return _spine_attachment(player, "weapon") == "spear", 40)
+	await _step(2)
+	await _shot("71d_spine_third_hit")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 120)
+	await _step(30)
+	print("      (71d: 第三段里武器槽位换成矛 %s)" % ("拍到了" if speared else "没等到"))
+
+	# 71e / 71f. 装备的外观(镜头放大 1.5 倍近看; 两只怪先藏起来): 穿上带 spine 的铁剑——{"slot": "weapon", "attachment": "axe"} 手里的图钉成斧;
+	#           换成 {"skin": "spear"} 是整套皮肤一起换(武器那一块换成了矛, 举得比剑高)
+	var d: Dungeon = _dungeon(main)
+	d.camera.zoom = Vector2(1.5, 1.5)
+	slime.visible = false
+	ogre.visible = false
+	player.global_position = Vector2(640.0, 520.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	var iron := ItemDB.item("iron_sword")
+	iron.spine = {"slot": "weapon", "attachment": "axe"}
+	_wear(player, "iron_sword")
+	await _step(20)
+	await _shot("71e_spine_weapon_axe")
+	iron.spine = {"skin": "spear"}
+	player.inventory.unequip("weapon")
+	player.inventory.equip_from(_ref_of(player.inventory, "iron_sword"))
+	await _step(20)
+	await _shot("71f_spine_skin_spear")
+	iron.spine = {}
+	player.inventory.unequip("weapon")   # 外观清掉了: 重新穿一遍, 骨架回到它自己的样子(手里的剑)
+	player.inventory.equip_from(_ref_of(player.inventory, "iron_sword"))
+	d.camera.zoom = Vector2.ONE
+	slime.visible = true
+	ogre.visible = true
+
+	# 71g. 调试绘制(F1): Spine 的实体画出骨架(运行库自带的 debug_bones; 运行库只在场景树开着"显示碰撞形状"时才画, F1 一起开关), 外面是量出来的受击框
+	#      (跟着骨架上挂着的图走: 举着矛的那一格比身体高)
+	player.global_position = Vector2(680.0, 480.0)
+	await _step(20)
+	await _press("toggle_debug")
+	await _step(2)
+	await _shot("71g_spine_debug_bones")
+
+	# 71h. 倒地(调试绘制开着): 人物被挑飞之后落地, 直接躺在 down 这个动作的末尾——骨架的外包矩形躺成又宽又扁的一条,
+	#       受击框照旧不比倒下之前矮(青色的框还是站着那么高); 左边的史莱姆挨了同一记挑飞, 躺下压成一片(它的框也拉到站着那么高)
+	var launch := AttackDef.new()
+	launch.damage = 1
+	launch.launch = 900.0
+	launch.down = 3.0
+	launch.stun = 0.3
+	slime.take_hit(player, Hitbox.new(player, launch))
+	player._pending_down = 3.0
+	player._enter_down(true)
+	await _until(func() -> bool: return slime.state == Entity.State.DOWN, 120)
+	await _step(2)
+	await _shot("71h_spine_down_debug")
+	player._enter_get_up()
+	await _until(func() -> bool: return player.state == Entity.State.IDLE, 90)
+	await _until(func() -> bool: return slime.state == Entity.State.IDLE, 400)
+	await _step(170)   # 等史莱姆头顶的名字 / 血条收回去、挨打的那一下白光退净
+
+	# 71i. 冰冻: 画面停在这一帧、染成冰蓝色(染色走的是 Spine 节点画图用的那份材质), 物品栏上面的状态条上是冰冻的图标
+	await _press("toggle_debug")
+	player.apply_ailment({"kind": "freeze", "chance": 100.0, "time": 3.0, "damage": 0.0}, player)
+	await _step(6)
+	await _shot("71i_spine_frozen")
+	player.cure_ailments("all")
+	await _step(4)
+	await _drop(main)
+
+	# 71j. 不用做场景的怪: 怪物表里写了 spine、没做场景的, 生成一个光杆节点, 进场景树时自己建画面——
+	#       左边是带着场景的史莱姆(Spine 顶替了里面的精灵图), 中间是不做场景的史莱姆(出招的动作对到骨架的 cast 上, 正抻到最高的那一刻),
+	#       右边是不做场景的召唤物(站人物这边的那一种, 用的是人物的骨架), 最右是人物(朝左)
+	_use_monster_spines({"slime": {"file": SPINE_SLIME}}, [
+		{"id": "spine_slime", "spine": {"file": SPINE_SLIME, "anims": {"attack": "cast"}}, "no_scene": true},
+		{"id": "spine_clone", "name": "Spine Clone", "spine": {"file": SPINE_HERO}, "no_scene": true, "ally": true},
+	])
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	hud = main.get_node("HUD")
+	hud.set_panels_hidden(true)
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	_spawn_monster_at(main, "slime", Vector2(260.0, 500.0), 5000)
+	var bare := _spawn_monster_at(main, "spine_slime", Vector2(560.0, 500.0))
+	var clone := _spawn_monster_at(main, "spine_clone", Vector2(880.0, 500.0))
+	# 召唤物站人物这边、跟着人物、还有存在的时长(真的召出来的时候由 Summon.call_ 给, 见 Player._release; 不给的话它当场就淡掉了)
+	clone.team = Entity.Team.PLAYER
+	clone.master = player
+	clone.life = 600.0
+	clone.facing = 1
+	player.global_position = Vector2(1070.0, 480.0)
+	player.velocity = Vector2.ZERO
+	player.facing = -1
+	await _step(10)
+	bare.start_attack(bare.attack)
+	await _step(20)
+	await _shot("71j_spine_sceneless_monsters")
+
+	# 71k. 物品栏窗口(上面的面板收起来, 好看见人物): 人物是 Spine 的时候纸娃娃不画(装备格子中间那一块空着; 活的骨架以后再做)
+	player.global_position = Vector2(400.0, 520.0)
+	player.facing = -1
+	Input.warp_mouse(_to_window(Vector2(640.0, 150.0)))
+	await _press("toggle_inventory")
+	await _step(6)
+	await _shot("71k_spine_inventory_doll")
+	await _press("toggle_inventory")
+	await _step(4)
+
+	# 71l. 转职换骨架: 那一档职业写了自己的骨架就当场换(探针: 给剑神这一档配了史莱姆的骨架, 人物转过去画面跟着换;
+	#       剑圣那一档没写, 沿用——转过去的时候画面不动)。等转职的横幅 / 飘字淡掉再拍
+	player.level = 99
+	player.advance_to("blade_saint")
+	JobDB.def("blade_god").spine = Art.parse_body({"file": SPINE_SLIME}, "x", func(_msg: String) -> void: pass, [], AudioDB.has_sound)
+	player.advance_to("blade_god")
+	await _step(170)
+	await _shot("71l_spine_advanced")
+	await _drop(main)
+	_real_tables()
+	Game.new_class = ""
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -2156,7 +2406,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -2190,8 +2440,10 @@ func _run_part() -> void:
 			await _capture_art()
 		"look":
 			await _capture_look()
+		"spine":
+			await _capture_spine()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -2520,7 +2772,7 @@ func _pacify(main: Node2D) -> void:
 ## 当前房间里的怪待机的动画停在第一帧(动画按真实时间走, 不停住两遍拍出来不一样)。要先用 _pacify 关掉 AI: 它们一换状态动画就重新播了
 func _hold_still(main: Node2D) -> void:
 	for m in _dungeon(main).room.monsters:
-		var anim: AnimatedSprite2D = m.anim
+		var anim: AnimatedSprite2D = m.anim.sprite
 		anim.pause()
 		anim.frame = 0
 
@@ -5349,3 +5601,4 @@ func _capture_zh() -> void:
 	await _capture_will()
 	await _capture_art()
 	await _capture_look()
+	await _capture_spine()   # 71 ~ 71l(要装着 Spine 的运行库, 没装时跳过)

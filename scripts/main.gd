@@ -71,6 +71,7 @@ func _ready() -> void:
 	battle.monster_skill.connect(_on_monster_skill)
 	battle.breakable_broken.connect(_on_breakable_broken)
 	battle.fx_released.connect(_on_fx_released)
+	battle.anim_event.connect(_on_anim_event)
 	battle.entity_died.connect(_on_entity_died)
 	battle.trap_triggered.connect(_on_trap_triggered)
 	battle.breakable_hit.connect(_on_breakable_hit)
@@ -148,6 +149,7 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):
+		# Spine 的实体跟着画 / 不画骨架、场景树的"显示碰撞形状"跟着开关, 都在 BattleSpace.debug_draw 的 setter 里(新生成的实体按它现在的样子定, 见 Entity.set_spine)
 		battle.debug_draw = not battle.debug_draw
 	elif event.is_action_pressed("switch_language"):
 		# 换成下一种语言: 各界面的文字自己跟着换(I18n 换了语言之后会在场景树里调它们的 retranslate), 屏幕中央报一下现在是什么语言
@@ -160,8 +162,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 	if not is_instance_valid(entity):
 		return
-	# 声音(人物 / 怪 / 召唤物的都放): 这一段自己写了 sound 的用它, 不然人物的用 audio.json 的 swing, 怪的没有自己的就不出声
-	if not Sound.play_sound(hitbox.def.sound, entity.global_position) and entity is Player:
+	# 声音(人物 / 怪 / 召唤物的都放): 这一段自己写了 sound 的用它, 不然人物的用 audio.json 的 swing, 怪的没有自己的就不出声。
+	# 画面是 Spine 的人物不另放默认的挥砍声: 出招的声音跟着时间轴走(动画里打的 sfx: 事件, 见 _on_anim_event), 不然响两遍
+	if not Sound.play_sound(hitbox.def.sound, entity.global_position) and entity is Player and not entity.anim.is_spine():
 		Sound.play("swing", entity.global_position)
 	if not (entity is Player):
 		return
@@ -190,6 +193,12 @@ func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 	if def.fx.is_empty() or not is_instance_valid(entity):
 		return
 	ArtFx.spawn(fx_layer, entity.global_position, def.fx, entity.facing)
+
+## 一个实体的 Spine 动画里打的事件到了(见 Entity.anim_event): sfx:<音效名> = 在它站的地方放 audio.json 里叫这个名的一段音效
+## (读配置时对过表, 这里的名字一定有)
+func _on_anim_event(entity: Entity, name: String) -> void:
+	if is_instance_valid(entity):
+		Sound.play(name, entity.global_position)
 
 ## 陷阱弹出来了: 特效表的 trap_fire 放在它范围的中心; 声音用它自己配的, 不然 audio.json 的 trap_fire
 func _on_trap_triggered(trap: Trap) -> void:
