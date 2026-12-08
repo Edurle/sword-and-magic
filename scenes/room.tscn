@@ -7,12 +7,12 @@
 script = ExtResource("1_room")
 
 [node name="Arena" type="Node2D" parent="."]
-position = Vector2(64, 336)
+position = Vector2(96, 336)
 script = ExtResource("2_arena")
-size = Vector2(1152, 256)
+size = Vector2(1088, 256)
 lane_mode = 1
-lane_count = 8
-lane_height = 32.0
+lane_count = 4
+lane_height = 64.0
 
 [node name="World" type="Node2D" parent="."]
 y_sort_enabled = true

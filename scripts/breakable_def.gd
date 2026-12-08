@@ -14,9 +14,9 @@ var visual: Dictionary = {}
 ## 打几下碎(>= 1): 每挨一下减 1, 到 0 就碎。和伤害的大小无关
 var hits := 1
 ## 脚底占地(宽 × 纵深), 只用于地形卡位。受击框 = 占地区域往上长 height 那么高
-var size := Vector2(26, 18)
+var size := Vector2(71, 49)
 ## 身体离地多高(像素): 画面的高度, 也是受击框的高度
-var height := 40.0
+var height := 110.0
 ## 挡不挡路: true = 没碎的时候和障碍一样卡脚底(登记方式同 Obstacle); false = 只参与画面。碎了都不挡
 var blocking := true
 ## 两个颜色(占位画法的主体 / 描边和配件)

@@ -1,10 +1,10 @@
 {
 	"effects": {
-		"hit": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 20 },
-		"crit": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 24, "scale": 1.6 },
-		"miss": { "image": "res://assets/fx/glow.png", "time": 0.25, "tint": "#9aa6bf" },
-		"die": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 14, "scale": 1.3 },
-		"level_up": { "image": "res://assets/fx/glow.png", "time": 0.6, "scale": 3.0 },
-		"trap_fire": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 20 }
+		"hit": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 20, "scale": 2.74 },
+		"crit": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 24, "scale": 4.39 },
+		"miss": { "image": "res://assets/fx/glow.png", "time": 0.25, "tint": "#9aa6bf", "scale": 2.74 },
+		"die": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 14, "scale": 3.57 },
+		"level_up": { "image": "res://assets/fx/glow.png", "time": 0.6, "scale": 8.23 },
+		"trap_fire": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 20, "scale": 2.74 }
 	}
 }

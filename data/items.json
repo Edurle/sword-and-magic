@@ -224,7 +224,7 @@
 		},
 		{
 			"id": "drop_art_blade", "name": "Forge Blade", "type": "equipment", "slot": "weapon", "level": 8, "rarity": "epic",
-			"drop": "res://assets/drops/ember_blade.png", "icon_crop": [12, 8, 60, 52],
+			"drop": { "image": "res://assets/drops/ember_blade.png", "scale": 2.74 }, "icon_crop": [12, 8, 60, 52],
 			"monster_drop": false,
 			"stats": { "atk": 18 },
 			"desc": "A blade still warm from the forge. Its icon is cut out of the picture that lies on the ground.",

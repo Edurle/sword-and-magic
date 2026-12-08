@@ -3,6 +3,7 @@ extends GroundDrop
 ## 地上的一堆金币: 怪物掉下来的。弹出落地、落点怎么挑在基类 GroundDrop 里(和物品共用一套规则, 互相不压着)。
 ## 和物品不一样的是捡法(和 DNF 一样): 人物走过去自动捡, 不用按 X(见 Player._collect_gold)。
 ## 画一小堆金币(配置了图的——shops.json 里 gold 的 image, 任务 44——摆那张图), 下面写多少钱。换房间时收走再放回(Dungeon._stash / _put_back)。
+## 程序画的那一堆是按人物 105 高的时候画的: 画的时候整体放大(GameData.PLACEHOLDER_SCALE, 人物现在 288 高); 配了图的按 visual 的 scale
 
 ## 这一堆有多少
 var amount := 0
@@ -45,27 +46,35 @@ func take(n: int) -> void:
 func picture() -> Texture2D:
 	return Art.texture(ShopDB.gold_image()) if ShopDB.gold_image() != "" else null
 
+## 配了图的话它画多大(visual 的 scale); 程序画的 / 没写 scale 是 1
+func picture_scale() -> Vector2:
+	var spec := ShopDB.gold_visual()
+	return spec.get("scale", Vector2.ONE) if not spec.is_empty() else Vector2.ONE
+
+## 图(或者程序画的那一堆)立起来多高: 测试 / 截图用
+func picture_height() -> float:
+	var image := picture()
+	return float(image.get_height()) * picture_scale().y if image != null else 10.0 * GameData.PLACEHOLDER_SCALE
+
 func _draw() -> void:
 	var font := UiKit.font()
-	# 影子: 飞得越高越小越淡
-	var k := clampf(1.0 - height / 160.0, 0.4, 1.0)
-	_ellipse(Vector2.ZERO, Vector2(11.0, 4.2) * k, Color(0.0, 0.0, 0.0, 0.3 * k))
-	# 配了图的摆图(按原尺寸、底边对着脚底), 不画程序画的那一堆
+	var k := clampf(1.0 - height / GroundDrop.FLY_HEIGHT, 0.4, 1.0)
+	_ellipse(Vector2.ZERO, Vector2(11.0, 4.2) * k * GameData.PLACEHOLDER_SCALE, Color(0.0, 0.0, 0.0, 0.3 * k))
+	# 配了图的摆图(按 visual 的 scale, 底边对着脚底), 不画程序画的那一堆
 	var image := picture()
 	if image != null:
-		draw_texture(image, Vector2(-image.get_width() * 0.5, -height - image.get_height()))
-	if settled:
-		var label := text()
-		draw_string_outline(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, 4, Color(0, 0, 0, 0.85))
-		draw_string(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, UiKit.KEY)
-		return
-	# 一小堆金币: 底下一排三枚, 上面叠两枚
-	var base := -height
-	_coin(Vector2(-8.0, base - 3.0), COIN_B)
-	_coin(Vector2(8.0, base - 3.0), COIN_B)
-	_coin(Vector2(0.0, base - 2.0), COIN_A)
-	_coin(Vector2(-4.0, base - 7.0), COIN_A)
-	_coin(Vector2(4.0, base - 8.0), COIN_B)
+		var s := picture_scale()
+		draw_texture_rect(image, Rect2(Vector2(-image.get_width() * s.x * 0.5, -height - image.get_height() * s.y), Vector2(image.get_width(), image.get_height()) * s), false)
+	else:
+		# 一小堆金币: 底下一排三枚, 上面叠两枚(占位画法那一套坐标, 见文件开头)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(GameData.PLACEHOLDER_SCALE, GameData.PLACEHOLDER_SCALE))
+		var base := -height / GameData.PLACEHOLDER_SCALE
+		_coin(Vector2(-8.0, base - 3.0), COIN_B)
+		_coin(Vector2(8.0, base - 3.0), COIN_B)
+		_coin(Vector2(0.0, base - 2.0), COIN_A)
+		_coin(Vector2(-4.0, base - 7.0), COIN_A)
+		_coin(Vector2(4.0, base - 8.0), COIN_B)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if settled:
 		var label := text()
 		draw_string_outline(font, Vector2(-60.0, 16.0), label, HORIZONTAL_ALIGNMENT_CENTER, 120.0, 12, 4, Color(0, 0, 0, 0.85))

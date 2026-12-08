@@ -9,13 +9,13 @@ extends Node2D
 ## 画面(任务 44, 配置里的 visual: 城镇大方块的 / 地牢障碍物表 obstacles.json 的): 有了就不再程序画方块,
 ## 画面的底边中点对在占地区域底边的中点上(见 ArtNode)。占地区域和 block_height 不变, 规则不依赖它
 
-@export var size := Vector2(96, 40):
+@export var size := Vector2(263, 80):
 	set(value):
 		size = value.max(Vector2(2.0, 2.0))
 		queue_redraw()
 
 ## 方块在屏幕上的视觉高度, 只影响绘制
-@export_range(8.0, 400.0, 1.0, "suffix:px") var block_height := 48.0:
+@export_range(8.0, 800.0, 1.0, "suffix:px") var block_height := 132.0:
 	set(value):
 		block_height = maxf(value, 8.0)
 		queue_redraw()
@@ -80,21 +80,25 @@ func footprint() -> Rect2:
 func _draw() -> void:
 	if not visual.is_empty():
 		return   # 有画面: ArtNode 画的, 方块不画了
-	var top := Rect2(Vector2(0.0, -block_height), size)
-	var front := Rect2(Vector2(0.0, size.y - block_height), Vector2(size.x, block_height))
+	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE), 占地和高度先换回那一套坐标
+	var k := GameData.PLACEHOLDER_SCALE
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	var s := size / k
+	var top := Rect2(Vector2(0.0, -block_height / k), s)
+	var front := Rect2(Vector2(0.0, s.y - block_height / k), Vector2(s.x, block_height / k))
 
 	# 前立面: 上浅下深 + 交错砖缝
 	var light := front_color.lightened(0.10)
 	var dark := front_color.darkened(0.18)
 	draw_polygon(PackedVector2Array([front.position, Vector2(front.end.x, front.position.y), front.end, Vector2(front.position.x, front.end.y)]), PackedColorArray([light, light, dark, dark]))
-	var rows := maxi(1, int(block_height / 16.0))
+	var rows := maxi(1, int(block_height / k / 16.0))
 	for i in rows:
 		var y0 := front.position.y + front.size.y * i / rows
 		var y1 := front.position.y + front.size.y * (i + 1) / rows
 		if i > 0:
-			draw_line(Vector2(0.0, y0), Vector2(size.x, y0), Color(0, 0, 0, 0.18), 1.0)
+			draw_line(Vector2(0.0, y0), Vector2(s.x, y0), Color(0, 0, 0, 0.18), 1.0)
 		var x := 0.0 if i % 2 == 0 else 16.0
-		while x < size.x:
+		while x < s.x:
 			draw_line(Vector2(x, y0), Vector2(x, y1), Color(0, 0, 0, 0.14), 1.0)
 			x += 32.0
 

@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   breakables  每种可破坏物一份, 每个:
-##       {"id": "barrel", "shape": "barrel", "hits": 1, "size": [28, 20], "height": 46,
+##       {"id": "barrel", "shape": "barrel", "hits": 1, "size": [77, 55], "height": 126,
 ##        "body": "#7a5a36", "accent": "#3a3f4c", "blocking": true, "drop_table": "barrel"}
 ##     id          必填, 不能重复
 ##     name        可选: 名字(英文原文, 翻译键), 任务的目标里写"打碎几个什么"用; 不写 / 写成空的 = id。
@@ -23,8 +23,8 @@ extends RefCounted
 ##                 break  可选: 碎的那一下在它站的地方放一次的特效(一段特效, 比 visual 多能写 time / facing, 见 ArtFx); 不写 = data/fx.json 里 break 那一段 /
 ##                        程序画的碎片(DebrisFx)。受击框还是按 size / height 算, 规则不依赖画面
 ##     hits        可选: 打几下碎(>= 1 的整数), 不写 1。和伤害的大小无关
-##     size        可选: 脚底占地 [宽, 纵深](都要 > 0, 像素), 挡路和受击框都用它; 不写 [26, 18]
-##     height      可选: 身体离地多高(像素, > 0), 不写 40。受击框 = 占地区域往上长这么高
+##     size        可选: 脚底占地 [宽, 纵深](都要 > 0, 像素), 挡路和受击框都用它; 不写 [71, 49]
+##     height      可选: 身体离地多高(像素, > 0), 不写 110。受击框 = 占地区域往上长这么高
 ##     blocking    可选: true = 没碎的时候挡路(不写就是 true), false = 只参与画面、人走得过去
 ##     body / accent   可选: 两个颜色(#rrggbb): 主体的颜色 / 描边和配件的颜色
 ##     drop_table  可选: 掉落表的 id(data/drops.json 里 monsters 的 id, 和怪物共用那套表); 不写 = 不掉东西。

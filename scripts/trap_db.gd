@@ -7,7 +7,7 @@ extends RefCounted
 ## 配置文件的结构:
 ##   traps  每种陷阱一份, 每个:
 ##       {"id": "spike_trap", "name": "Spike Trap", "trigger": "periodic", "interval": 3.0, "warn": 0.6, "active": 0.5,
-##        "size": [72, 26], "damage": 10, "per_level": 2, "stun": 0.4,
+##        "size": [197, 71], "damage": 10, "per_level": 2, "stun": 0.4,
 ##        "visual": {"armed": "res://assets/traps/spike_plate.png", "fire": {"sheet": "res://assets/traps/spikes.png", "frame": [72, 40]}},
 ##        "sound": "res://assets/audio/sfx/spike.wav"}
 ##     id         必填, 不能重复

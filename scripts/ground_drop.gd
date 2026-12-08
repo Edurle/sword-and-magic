@@ -9,18 +9,18 @@ extends Node2D
 
 ## 飞到落点用多久 / 最高飞多高; 落地后小弹一下用多久 / 弹多高(秒 / 像素)
 const FLY_TIME := 0.42
-const FLY_HEIGHT := 46.0
+const FLY_HEIGHT := 126.0
 const BOUNCE_TIME := 0.18
-const BOUNCE_HEIGHT := 9.0
+const BOUNCE_HEIGHT := 25.0
 ## 怪物掉的东西撒多远(离怪物的脚底)
-const SCATTER_MIN := 55.0
-const SCATTER_MAX := 95.0
+const SCATTER_MIN := 151.0
+const SCATTER_MAX := 261.0
 ## 落点离地面边缘至少留多少(横向, 纵深)
-const EDGE_MARGIN := Vector2(24.0, 10.0)
+const EDGE_MARGIN := Vector2(66.0, 20.0)
 ## 落点附近这一小块里不能有障碍(宽 x 纵深), 否则人走不进去
-const CLEAR_SPOT := Vector2(20.0, 12.0)
+const CLEAR_SPOT := Vector2(55.0, 24.0)
 ## 几堆东西的落点之间至少离多远: 物品的名字写在它下面, 离得太近名字会叠在一起
-const MIN_GAP := 46.0
+const MIN_GAP := 126.0
 ## 兜底细找落点时, 每一档距离绕一圈分几步
 const SEARCH_STEPS := 24
 
@@ -79,10 +79,10 @@ static func landing_spot(world: Node2D, arena: Arena, from: Vector2, want: Vecto
 			if _fits(arena, battle, p, taken):
 				return p
 	for i in 8:
-		var p := _clamp_to_ground(arena, from + Vector2(CLEAR_SPOT.x + 6.0, 0.0).rotated(PI * 0.25 * float(i)))
+		var p := _clamp_to_ground(arena, from + Vector2(CLEAR_SPOT.x + 16.0, 0.0).rotated(PI * 0.25 * float(i)))
 		if _fits(arena, battle, p, taken):
 			return p
-	for dist: float in [46.0, 62.0, 78.0, 95.0, 115.0, 140.0]:
+	for dist: float in [126.0, 170.0, 214.0, 261.0, 315.0, 384.0]:
 		for i in SEARCH_STEPS:
 			var p := _clamp_to_ground(arena, from + Vector2(dist, 0.0).rotated(TAU * float(i) / float(SEARCH_STEPS)))
 			if _fits(arena, battle, p, taken):

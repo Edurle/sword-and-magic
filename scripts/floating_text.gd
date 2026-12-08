@@ -4,7 +4,7 @@ extends Node2D
 ## (框比字窄的话两头会被裁掉, 比如 "Not enough Battle Aura")
 
 ## 字的框至少多宽(短的字, 比如 "-13", 用不着更宽)
-const MIN_WIDTH := 120.0
+const MIN_WIDTH := 240.0
 
 var text := ""
 var color := Color.WHITE
@@ -12,12 +12,12 @@ var font_size := 18
 var life := 0.75
 
 var _t := 0.0
-var _vel := Vector2(0.0, -90.0)
+var _vel := Vector2(0.0, -247.0)
 
 func _process(delta: float) -> void:
 	_t += delta
 	position += _vel * delta
-	_vel.y += 160.0 * delta
+	_vel.y += 439.0 * delta
 	if _t >= life:
 		queue_free()
 	else:

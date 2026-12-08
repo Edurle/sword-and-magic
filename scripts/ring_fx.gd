@@ -5,7 +5,7 @@ extends Node2D
 
 var color := Color.WHITE
 ## 扩到多大(横向半径, 像素)
-var radius := 78.0
+var radius := 214.0
 var life := 0.45
 
 var _t := 0.0
@@ -34,7 +34,7 @@ func ellipse(at: Vector2, radius: Vector2, tint: Color, width: float) -> void:
 	draw_polyline(pts, tint, width, true)
 
 ## 在 layer 里 pos(世界坐标) 处放一圈
-static func spawn(layer: Node2D, pos: Vector2, p_color: Color, p_radius := 78.0) -> void:
+static func spawn(layer: Node2D, pos: Vector2, p_color: Color, p_radius := 214.0) -> void:
 	var fx := RingFx.new()
 	fx.color = p_color
 	fx.radius = p_radius

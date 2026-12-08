@@ -27,7 +27,7 @@ extends RefCounted
 ##   ailment_resist   可选: 异常状态抗性(点数, 可以是负数), 不写是 0。别人给它上异常状态的几率、身上持续伤害每一跳的伤害按它减免; 到了 200 免疫
 ##                    (和 DNF 一样, 见 AilmentDB.chance)
 ##   immune            可选: ["freeze", "stun", ...] 对这几种异常状态绝对免疫(data/ailments.json 里的 id; 和 DNF 的某些怪物免疫冰冻一样)
-##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [24, 12]
+##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [66, 33]
 ##   attack           可选: 普攻。不写 = 没有普攻, 只靠技能打架(两个都没有 = 这种怪不会攻击)。
 ##   skills           可选: 技能, 每个一份字典, 按配置里的顺序。普攻和技能是同一种东西(一招 = 动作 + 若干判定段), 下面的字段两边都能写:
 ##       anim             可选: 用哪个动画, 不写是 attack(场景里要有它, 还有 idle / move / hurt / dead / down / get_up)
@@ -70,8 +70,8 @@ extends RefCounted
 ##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]
 ##       weight           可选: 和别的能出的招(普攻的权重是 1)一起抽签时的权重(> 0), 不写是 1
 ##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 和目标同格、冷却好了、距离合适的招里按权重抽一个
-##   attack_range     可选: 与玩家同格且横向距离小于它时出普攻, 不写是 60
-##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 420
+##   attack_range     可选: 与玩家同格且横向距离小于它时出普攻, 不写是 165
+##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 1152
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
 ##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
 ##                    不写是 0(贴身打)
@@ -111,17 +111,17 @@ const FX_KEYS := ["color", "size", "cast", "hit"]
 ## 技能不写 cooldown 时的值
 const DEFAULT_SKILL_COOLDOWN := 5.0
 ## 飞行物 / 持续区域不写 speed / range / interval / radius 时的值
-const DEFAULT_SHOT_SPEED := 300.0
-const DEFAULT_SHOT_RANGE := 300.0
+const DEFAULT_SHOT_SPEED := 823.0
+const DEFAULT_SHOT_RANGE := 823.0
 const DEFAULT_FIELD_INTERVAL := 0.5
-const DEFAULT_FIELD_RADIUS := Vector2(80.0, 32.0)
+const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 场景里要有的动画: 站 / 走, 受击 / 死亡 / 倒地 / 起身(Entity 进对应的状态时播); 攻击用的动画看每一招的 anim
 const IDLE_ANIM := "idle"
 const MOVE_ANIM := "move"
 const HURT_ANIMS := ["hurt", "dead", "down", "get_up"]
 const DEFAULT_ATTACK_ANIM := "attack"
 ## 不写 footprint 时的占地(Entity 的默认值)
-const DEFAULT_FOOTPRINT := Vector2(24, 12)
+const DEFAULT_FOOTPRINT := Vector2(66, 33)
 const PATH := "res://data/monsters.json"
 
 static var _monsters: Dictionary = {}   ## id -> MonsterDef(顺序 = 配置里的顺序)

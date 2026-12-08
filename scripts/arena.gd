@@ -28,10 +28,10 @@ enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
 
 ## 户外的远山向两侧最多多画这么宽: 山影多边形的两头要落回地平线, 不多画一截的话相邻两块(同样深的)场地
 ## 交界处会各落下一次, 出现一个缺口。只往同样深的场地那边延伸(PlaceMap 设置), 更浅的那边延伸过去会盖住人家的地面。
-const HILLS_BLEED := 64.0
+const HILLS_BLEED := 176.0
 
 ## 地面尺寸: x = 宽度, y = 纵深
-@export var size := Vector2(1152, 256):
+@export var size := Vector2(1088, 256):
 	set(value):
 		size = value.max(Vector2(1.0, 1.0))
 		queue_redraw()
@@ -46,24 +46,24 @@ const HILLS_BLEED := 64.0
 		queue_redraw()
 
 ## 按固定格数划分时的格数
-@export_range(1, 64) var lane_count := 8:
+@export_range(1, 64) var lane_count := 4:
 	set(value):
 		lane_count = maxi(value, 1)
 		queue_redraw()
 
 ## 按固定格高划分时每一格的纵深
-@export_range(1.0, 512.0, 1.0, "suffix:px") var lane_height := 32.0:
+@export_range(1.0, 512.0, 1.0, "suffix:px") var lane_height := 64.0:
 	set(value):
 		lane_height = maxf(value, 1.0)
 		queue_redraw()
 
 @export_group("Floor Tiles")
-@export_range(8.0, 512.0, 1.0, "suffix:px") var tile_width := 64.0:
+@export_range(8.0, 512.0, 1.0, "suffix:px") var tile_width := 160.0:
 	set(value):
 		tile_width = maxf(value, 8.0)
 		queue_redraw()
 
-@export_range(4.0, 256.0, 1.0, "suffix:px") var tile_height := 32.0:
+@export_range(4.0, 256.0, 1.0, "suffix:px") var tile_height := 80.0:
 	set(value):
 		tile_height = maxf(value, 4.0)
 		queue_redraw()
@@ -104,27 +104,27 @@ var frame := Rect2():
 		queue_redraw()
 
 ## 门洞宽度(沿墙方向)
-@export_range(16.0, 256.0, 1.0, "suffix:px") var door_span := 64.0:
+@export_range(16.0, 512.0, 1.0, "suffix:px") var door_span := 176.0:
 	set(value):
 		door_span = maxf(value, 16.0)
 		queue_redraw()
 
 ## 门洞向房间外凹进去的深度: 玩家的脚底最多可以越过地面边缘这么远。
 ## 要比触发线深, 玩家得真的走进门洞一段才会切换房间, 而不是贴着边缘擦过去就算。
-@export_range(4.0, 160.0, 1.0, "suffix:px") var door_recess := 72.0:
+@export_range(4.0, 320.0, 1.0, "suffix:px") var door_recess := 176.0:
 	set(value):
 		door_recess = maxf(value, 4.0)
 		door_trigger = minf(door_trigger, door_recess - 2.0)
 		queue_redraw()
 
 ## 脚底越过地面边缘超过这个距离, 就切换到相邻的房间
-@export_range(2.0, 158.0, 1.0, "suffix:px") var door_trigger := 48.0:
+@export_range(2.0, 318.0, 1.0, "suffix:px") var door_trigger := 112.0:
 	set(value):
 		door_trigger = clampf(value, 2.0, door_recess - 2.0)
 		queue_redraw()
 
 ## 从门进入房间后, 玩家站在离地面边缘多远的地方
-@export_range(16.0, 200.0, 1.0, "suffix:px") var door_arrive_inset := 72.0
+@export_range(16.0, 320.0, 1.0, "suffix:px") var door_arrive_inset := 112.0
 
 @export_subgroup("Colors")
 @export var door_frame_color := Color("8b93a8")
@@ -154,8 +154,8 @@ var frame := Rect2():
 @export var hills_far := Color("a9b8a8")
 @export var hills_near := Color("7c9478")
 ## 没有出口的左右边缘上那道矮墙的宽 / 高出地面多少(只在地面上沿看得出来那一段)
-@export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_width := 16.0
-@export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_rise := 10.0
+@export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_width := 36.0
+@export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_rise := 20.0
 ## 远山向左 / 右多画多宽, 由 PlaceMap 按左右相邻的场地设置(见 HILLS_BLEED)
 var hills_bleed_left := 0.0
 var hills_bleed_right := 0.0
@@ -414,13 +414,13 @@ func _draw() -> void:
 			# 天空: 顶上深, 靠近地平线(y = 0, 后墙脚)亮; 远处两层山影, 越近颜色越深。
 			# 山影按世界坐标算起伏, 并且往左右同样深的场地里多画一截: 两头落回地平线的地方被接上, 交界处不留缺口
 			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), sky_top, sky_horizon)
-			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 88.0, 430.0, 0.4, hills_far, global_position.x)
-			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 46.0, 290.0, 2.1, hills_near, global_position.x)
+			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 241.0, 1180.0, 0.4, hills_far, global_position.x)
+			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 126.0, 795.0, 2.1, hills_near, global_position.x)
 		else:
 			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), Color("2b3040"), Color("171922"))
 			_wall_diamonds(view.position.y, view.position.x, view.end.x)
-			draw_rect(Rect2(view.position.x, -26, view.size.x, 26), Color("1f222d"))
-			draw_line(Vector2(view.position.x, -26), Vector2(view.end.x, -26), Color(1, 1, 1, 0.08), 1.0)
+			draw_rect(Rect2(view.position.x, -56, view.size.x, 56), Color("1f222d"))
+			draw_line(Vector2(view.position.x, -56), Vector2(view.end.x, -56), Color(1, 1, 1, 0.08), 2.0)
 
 	# 地面: 菱形砖(2:1, 斜 45° 观感)。先铺底色, 只画完整落在区域内的砖,
 	# 所以 size 不是砖尺寸整数倍时, 边缘会留一圈底色而不会越界。
@@ -437,8 +437,8 @@ func _draw() -> void:
 				draw_rect(lr, Color(0, 0, 0, 0.12))
 			draw_line(lr.position, Vector2(lr.end.x, lr.position.y), lane_line_color, 1.0)
 			var label := "Y%d" % lane
-			draw_string(font, Vector2(-34, lr.position.y + lr.size.y * 0.5 + 6), label, HORIZONTAL_ALIGNMENT_CENTER, 28, 15, label_color)
-			draw_string(font, Vector2(r.end.x + 6, lr.position.y + lr.size.y * 0.5 + 6), label, HORIZONTAL_ALIGNMENT_CENTER, 28, 15, label_color)
+			draw_string(font, Vector2(-72, lr.position.y + lr.size.y * 0.5 + 7), label, HORIZONTAL_ALIGNMENT_CENTER, 60, 20, label_color)
+			draw_string(font, Vector2(r.end.x + 12, lr.position.y + lr.size.y * 0.5 + 7), label, HORIZONTAL_ALIGNMENT_CENTER, 60, 20, label_color)
 	draw_line(Vector2(r.position.x, r.end.y), r.end, lane_line_color, 1.0)
 	if in_editor:
 		draw_rect(r, Color(1.0, 0.85, 0.3, 0.8), false, 2.0)
@@ -490,10 +490,10 @@ func _tile_color(row: int, col: int) -> Color:
 
 ## 后墙上的大块 45° 斜格装饰。top = 后墙上沿(局部坐标), left / right = 这个房间在屏幕上的左右边
 func _wall_diamonds(top: float, left: float, right: float) -> void:
-	var w := 256.0
-	var h := 128.0
+	var w := 700.0
+	var h := 350.0
 	var row := 0
-	var cy := -26.0 - h * 0.5
+	var cy := -56.0 - h * 0.5
 	while cy > top - h:
 		var offset := 0.0 if row % 2 == 0 else w * 0.5
 		var cx := left + offset
@@ -520,7 +520,7 @@ func _hills(left: float, right: float, amplitude: float, wavelength: float, phas
 		var wx := x + origin_x
 		var ridge := 0.55 + 0.30 * sin(wx / wavelength * TAU + phase) + 0.15 * sin(wx / (wavelength * 0.37) * TAU + phase * 2.0)
 		pts.append(Vector2(x, -amplitude * ridge))
-		x += 16.0
+		x += 32.0
 	pts.append(Vector2(right, 0.0))
 	draw_polygon(pts, PackedColorArray([color]))
 
@@ -539,11 +539,11 @@ func _draw_doors() -> void:
 ## 开放的边缘: 不画门洞, 地面一直铺到屏幕边。边上淡淡的一道亮边, 三个一串指向外面的箭头(靠近边缘的那个淡一些)。
 func _draw_open_edge(dir: int) -> void:
 	var c := size * 0.5
-	var band := 20.0
-	var gap := 11.0
+	var band := 40.0
+	var gap := 28.0
 	var tips: Array[Vector2] = []
 	for i in 3:
-		var d := band + 8.0 + gap * float(i)
+		var d := band + 16.0 + gap * float(i)
 		match dir:
 			DungeonLayout.Dir.LEFT: tips.append(Vector2(d, c.y))
 			DungeonLayout.Dir.RIGHT: tips.append(Vector2(size.x - d, c.y))
@@ -571,8 +571,8 @@ func _draw_edge_wall(dir: int) -> void:
 	var h := size.y + edge_wall_rise
 	draw_rect(Rect2(x, -edge_wall_rise, w, h), body)
 	# 墙头(顶面)比墙身亮一点
-	draw_rect(Rect2(x, -edge_wall_rise, w, 5.0), body.lightened(0.25))
-	draw_rect(Rect2(x, -edge_wall_rise, w, h), body.darkened(0.45), false, 1.5)
+	draw_rect(Rect2(x, -edge_wall_rise, w, 10.0), body.lightened(0.25))
+	draw_rect(Rect2(x, -edge_wall_rise, w, h), body.darkened(0.45), false, 3.0)
 
 ## 第 index 扇门洞的中心(沿墙方向)换算到局部坐标: 左右门是 y, 上下门是 x
 func _door_center_local(dir: int, index: int) -> float:
@@ -589,39 +589,40 @@ func _draw_door(dir: int, index: int) -> void:
 	# 左 / 右 / 上: 圆顶拱门。左右门的拱立在门洞靠前的一端, 上门的拱开在后墙正中。
 	var foot := Vector2(c, 0.0)
 	var width := door_span + 24.0
+	var arch_w := 120.0   # 左右门的拱立在房间留白的那条带上(左右各 DungeonLayout.MARGIN_X 宽)
 	match dir:
 		DungeonLayout.Dir.LEFT:
-			foot = Vector2(-34.0, c + half)
-			width = 52.0
+			foot = Vector2(36.0 - DungeonLayout.MARGIN_X, c + half)
+			width = arch_w
 		DungeonLayout.Dir.RIGHT:
-			foot = Vector2(size.x + 34.0, c + half)
-			width = 52.0
-	var height := 136.0
+			foot = Vector2(size.x + DungeonLayout.MARGIN_X - 36.0, c + half)
+			width = arch_w
+	var height := 288.0   # 拱门和人物一样高, 顶在 y = 48(后墙脚下是 y = 336)
 	_arch(foot, width, height, door_frame_color)
-	var inner := foot + Vector2(0.0, -5.0)
-	_arch(inner, width - 16.0, height - 10.0, Color("0b0d13"))
+	var inner := foot + Vector2(0.0, -12.0)
+	_arch(inner, width - 40.0, height - 24.0, Color("0b0d13"))
 	if doors_locked:
-		_arch(inner, width - 20.0, height - 14.0, door_locked_color)
+		_arch(inner, width - 56.0, height - 34.0, door_locked_color)
 		for i in 3:
-			var bx := foot.x + float(i - 1) * (width - 24.0) * 0.5
-			draw_line(Vector2(bx, foot.y - 3.0), Vector2(bx, foot.y - height + width * 0.5), Color("2a0f13", 0.9), 3.0)
+			var bx := foot.x + float(i - 1) * (width - 60.0) * 0.5
+			draw_line(Vector2(bx, foot.y - 8.0), Vector2(bx, foot.y - height + width * 0.5), Color("2a0f13", 0.9), 8.0)
 		_draw_lock(foot + Vector2(0.0, -height * 0.45))
 	else:
-		_arch(inner, width - 20.0, height - 14.0, door_open_color)
+		_arch(inner, width - 56.0, height - 34.0, door_open_color)
 		_draw_chevron(foot + Vector2(0.0, -height * 0.5), dir, door_arrow_color)
 	# 门槛: 在地面上标出门洞范围
 	var threshold := Color(1, 1, 1, 0.10)
 	match dir:
-		DungeonLayout.Dir.LEFT: draw_rect(Rect2(0.0, c - half, 22.0, door_span), threshold)
-		DungeonLayout.Dir.RIGHT: draw_rect(Rect2(size.x - 22.0, c - half, 22.0, door_span), threshold)
-		_: draw_rect(Rect2(c - half, 0.0, door_span, 22.0), threshold)
+		DungeonLayout.Dir.LEFT: draw_rect(Rect2(0.0, c - half, 44.0, door_span), threshold)
+		DungeonLayout.Dir.RIGHT: draw_rect(Rect2(size.x - 44.0, c - half, 44.0, door_span), threshold)
+		_: draw_rect(Rect2(c - half, 0.0, door_span, 44.0), threshold)
 
 ## 下门: 地台前立面上的一个开口(走下去), 画成带台阶的门洞
 func _draw_front_door(c: float, half: float) -> void:
 	var w := door_span + 24.0
-	var frame := Rect2(c - w * 0.5, size.y, w, 64.0)
+	var frame := Rect2(c - w * 0.5, size.y, w, 88.0)
 	draw_rect(frame, door_frame_color)
-	var opening := frame.grow_individual(-8.0, 0.0, -8.0, -6.0)
+	var opening := frame.grow_individual(-20.0, 0.0, -20.0, -16.0)
 	draw_rect(opening, Color("0b0d13"))
 	for i in 3:
 		var y := opening.position.y + opening.size.y * float(i + 1) / 4.0
@@ -630,12 +631,12 @@ func _draw_front_door(c: float, half: float) -> void:
 		draw_rect(opening, door_locked_color)
 		for i in 3:
 			var bx := opening.position.x + opening.size.x * float(i + 1) * 0.25
-			draw_line(Vector2(bx, opening.position.y), Vector2(bx, opening.end.y), Color("2a0f13", 0.9), 3.0)
-		_draw_lock(opening.get_center() + Vector2(0.0, -4.0))
+			draw_line(Vector2(bx, opening.position.y), Vector2(bx, opening.end.y), Color("2a0f13", 0.9), 8.0)
+		_draw_lock(opening.get_center() + Vector2(0.0, -8.0))
 	else:
 		draw_rect(opening, door_open_color)
 		_draw_chevron(opening.get_center(), DungeonLayout.Dir.DOWN, door_arrow_color)
-	draw_rect(Rect2(c - half, size.y - 22.0, door_span, 22.0), Color(1, 1, 1, 0.10))
+	draw_rect(Rect2(c - half, size.y - 44.0, door_span, 44.0), Color(1, 1, 1, 0.10))
 
 ## 圆顶拱门: foot = 底边中心(局部坐标), width = 宽, height = 从底边往上多高
 func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:
@@ -645,9 +646,9 @@ func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:
 
 func _draw_lock(p: Vector2) -> void:
 	var gold := Color("ffd96a")
-	draw_rect(Rect2(p.x - 9.0, p.y - 3.0, 18.0, 14.0), Color("1a1206", 0.85))
-	draw_rect(Rect2(p.x - 7.0, p.y - 1.0, 14.0, 10.0), gold)
-	draw_arc(Vector2(p.x, p.y - 2.0), 6.0, PI, TAU, 14, gold, 2.5)
+	draw_rect(Rect2(p.x - 24.0, p.y - 8.0, 48.0, 38.0), Color("1a1206", 0.85))
+	draw_rect(Rect2(p.x - 19.0, p.y - 3.0, 38.0, 27.0), gold)
+	draw_arc(Vector2(p.x, p.y - 5.0), 16.0, PI, TAU, 14, gold, 7.0)
 
 ## 开着的门: 一个指向房间外的箭头
 func _draw_chevron(p: Vector2, dir: int, color: Color) -> void:
@@ -656,19 +657,19 @@ func _draw_chevron(p: Vector2, dir: int, color: Color) -> void:
 	var c: Vector2
 	match dir:
 		DungeonLayout.Dir.LEFT:
-			a = p + Vector2(7, -9)
-			b = p + Vector2(-7, 0)
-			c = p + Vector2(7, 9)
+			a = p + Vector2(18, -24)
+			b = p + Vector2(-18, 0)
+			c = p + Vector2(18, 24)
 		DungeonLayout.Dir.RIGHT:
-			a = p + Vector2(-7, -9)
-			b = p + Vector2(7, 0)
-			c = p + Vector2(-7, 9)
+			a = p + Vector2(-18, -24)
+			b = p + Vector2(18, 0)
+			c = p + Vector2(-18, 24)
 		DungeonLayout.Dir.UP:
-			a = p + Vector2(-9, 7)
-			b = p + Vector2(0, -7)
-			c = p + Vector2(9, 7)
+			a = p + Vector2(-24, 18)
+			b = p + Vector2(0, -18)
+			c = p + Vector2(24, 18)
 		_:
-			a = p + Vector2(-9, -7)
-			b = p + Vector2(0, 7)
-			c = p + Vector2(9, -7)
-	draw_polyline(PackedVector2Array([a, b, c]), color, 3.0)
+			a = p + Vector2(-24, -18)
+			b = p + Vector2(0, 18)
+			c = p + Vector2(24, -18)
+	draw_polyline(PackedVector2Array([a, b, c]), color, 7.0)

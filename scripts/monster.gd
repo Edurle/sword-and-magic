@@ -47,9 +47,9 @@ var attack: AttackDef = null
 ## 冷却 / 使用距离 / 权重 / 名字看 def.skills[i]。没有技能的怪是空的
 var skills: Array[AttackDef] = []
 ## 与玩家同格且横向距离小于此值时出普攻
-var attack_range := 60.0
+var attack_range := 165.0
 ## 玩家横向距离小于此值时追击
-var aggro_range := 420.0
+var aggro_range := 1152.0
 ## 两次出手之间的间隔(秒), 普攻和技能都算
 var attack_cooldown := 1.2
 ## 远程怪: 追击的时候走到离目标这么远就停下, 被逼到它的 KEEP_AWAY 倍以内就往后退(怪物表的 keep_distance); 0 = 贴身打

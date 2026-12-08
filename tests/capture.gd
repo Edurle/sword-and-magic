@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)(战意 / 渴战 / 虚弱)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -112,7 +112,7 @@ extends Node
 ## 点了 World map 回到世界地图(选中的大陆还选着, 七个大陆都开着; 64d)、从霜门坊的霜门进来(直接开在凛冬大陆的大陆地图上; 64e)、
 ## 探针临时塞进去的图(大陆地图的底图 64f, 地牢的图片 64g——拿道具的图标顶替; 拍完读回真的)、城镇小地图(九个方块, 鼠标停在霜门坊上; 64h)、
 ## 东门(通往 Absus 的晶门; 64i)、四座门坊(霜门 64j / 天门 64k / 烬门 64l / 荒门 64m)、中文的城镇小地图(64n)。
-## 晶门现在是程序画的拱门: 门洞里的光和门牌的边是通向的那个大陆的颜色; 除了最浅的西巷, 门牌都压得到左上角的说明面板, 压到了就整块往右挪到面板外面(Portal.sign_rect)。
+## 晶门现在是程序画的拱门: 门洞里的光和门牌的边是通向的那个大陆的颜色; 人物 288 高之后连最浅的西巷的门牌也探进左上角的说明面板, 所以四扇都整块往右挪到面板外面(Portal.sign_rect 按压没压到现算)。
 ## / 64 / 64b / 64c / 64d / 64e / 64f / 64g / 64h / 64i / 64j / 64k / 64l / 64m / 64n
 ## 65 ~ 65i 是护盾(只拍这一段: 命令后面加 -- --part=shields)。前半的护盾是直接挂上去的: 人物带着物理护盾挨食人魔的狼牙棒(不硬直不击飞、闪霸体的黄、身上泛黄光,
 ## 掉的血减半, 状态条上是护盾的图标和还剩几秒; 65)、带着魔法护盾挨诅咒史莱姆的魔法攻击(人物并没有霸体, 这一下照样不硬直, 身上泛魔法护盾那种颜色的光; 65b)、
@@ -145,6 +145,9 @@ extends Node
 ## 毒沼泽一屏大的房间(生成的背景图; 69j)、
 ## 孢子温室两屏宽的房间(这种大小还没有背景图, 仍是程序画的; 69k)。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
+## 70 ~ 70d 是人物占画面高度的 40%(只拍这一段: 命令后面加 -- --part=look): 拿 assets/sprites/magic_girl/magic_main.png 这张立绘顶替人物(高 288, 画面高度的 40%), 看它和房间 / 城镇 / 怪的比例——
+## 70 是集市广场(生成的背景和榆树 / 路灯 / 摊位, 人物站在导师和守卫中间)、70b 是收起全部面板和说明面板的同一个画面(真正玩的时候的样子)、
+## 70c 是孢子温室一屏大的房间(生成的背景; 左边培养罐 / 木箱两个可破坏物, 右前方一只史莱姆, 右边食人魔首领)、70d 是开着调试绘制的同一个房间(格线 / 包围盒 / 门洞)。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -1328,6 +1331,178 @@ func _art_layout() -> DungeonLayout:
 	return DungeonLayout.from_rooms([RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0)), RoomDef.new(Vector2i(2, 0), Vector2i(2, 1)),
 		RoomDef.new(Vector2i(0, 1), Vector2i(3, 2), RoomDef.Kind.BOSS)], Vector2i.ZERO, Vector2i(0, 1))
 
+## ---------------------------------------------------------------- 主角的立绘顶替人物(70 ~ 70d)
+## 用户给的立绘: 1584 x 2816 的透明底图(人物 1027 x 2775, 约九头身)。这一组让它顶替人物, 看人物(画面高度的 40%)和街区 / 房间 / 怪的比例
+const LOOK_PICTURE := "res://assets/sprites/magic_girl/magic_main.png"
+## 人物站着多高(场地坐标) = 画面高度的 40%: 1080p 的窗口里 432 像素。和占位的人物一样高
+const LOOK_TALL := 288.0
+## 立绘先缩成屏幕上这么多倍大的一张图, 画的时候再缩回去(见 _look)
+const LOOK_TIMES := 2.0
+## 立绘读过一次之后的结果: [整张图(人物框以外抹成透明), 人物框, 脚底那一点]。空 = 文件不在
+static var _look_source_cache: Array = []
+
+## 一列 / 一行里有没有不透明度过半的像素(给 _look_source 找人物的边用)
+static func _opaque_in(img: Image, fixed: int, from: int, to: int, column: bool) -> bool:
+	for other in range(maxi(from, 0), mini(to, img.get_height() if column else img.get_width()), 2):
+		var a := img.get_pixel(fixed, other).a if column else img.get_pixel(other, fixed).a
+		if a > 0.5:
+			return true
+	return false
+
+## 立绘的原图: 读进来, 量出人物(不透明度过半的像素)的边框和两脚之间的那一点, 人物框以外抹成透明的。
+## 要抹: 右下角有一块"AI生成"的标识(不透明度最大 46 / 255), 人物四周还有一圈很淡的杂点,
+## 不抹的话边框一直拉到画面的边上。只读一次、量一次。量不到返回 []
+static func _look_source() -> Array:
+	if not _look_source_cache.is_empty():
+		return _look_source_cache
+	if not ResourceLoader.exists(LOOK_PICTURE):
+		push_error("70: 找不到立绘 %s" % LOOK_PICTURE)
+		return []
+	var img: Image = (load(LOOK_PICTURE) as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	# 先隔着 4 个像素粗量一个框(一定在人物里面), 四条边再往外出到头
+	var x0 := img.get_width()
+	var y0 := img.get_height()
+	var x1 := -1
+	var y1 := -1
+	for y in range(0, img.get_height(), 4):
+		for x in range(0, img.get_width(), 4):
+			if img.get_pixel(x, y).a > 0.5:
+				x0 = mini(x0, x)
+				y0 = mini(y0, y)
+				x1 = maxi(x1, x)
+				y1 = maxi(y1, y)
+	while x0 > 0 and _opaque_in(img, x0 - 1, y0 - 4, y1 + 5, true):
+		x0 -= 1
+	while x1 < img.get_width() - 1 and _opaque_in(img, x1 + 1, y0 - 4, y1 + 5, true):
+		x1 += 1
+	while y0 > 0 and _opaque_in(img, y0 - 1, x0, x1 + 1, false):
+		y0 -= 1
+	while y1 < img.get_height() - 1 and _opaque_in(img, y1 + 1, x0, x1 + 1, false):
+		y1 += 1
+	var box := Rect2i(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+	# 脚底那一点: 两只靴子(最下面 7% 那一段)的横向正中、最下面一行(这张图是两脚分开站的, 取两脚之间; 右脚的鞋底最低)
+	var fx0 := box.end.x
+	var fx1 := box.position.x
+	for y in range(maxi(box.position.y, box.end.y - int(ceil(box.size.y * 0.07))), box.end.y, 2):
+		for x in range(box.position.x, box.end.x, 2):
+			if img.get_pixel(x, y).a > 0.5:
+				fx0 = mini(fx0, x)
+				fx1 = maxi(fx1, x)
+	var foot := Vector2((fx0 + fx1) * 0.5, box.end.y - 1)
+	img.fill_rect(Rect2i(0, 0, img.get_width(), box.position.y), Color(0, 0, 0, 0))
+	img.fill_rect(Rect2i(0, box.end.y, img.get_width(), img.get_height() - box.end.y), Color(0, 0, 0, 0))
+	img.fill_rect(Rect2i(0, box.position.y, box.position.x, box.size.y), Color(0, 0, 0, 0))
+	img.fill_rect(Rect2i(box.end.x, box.position.y, img.get_width() - box.end.x, box.size.y), Color(0, 0, 0, 0))
+	_look_source_cache = [img, box, foot]
+	return _look_source_cache
+
+## 人物在场地上 LOOK_TALL 高的一套帧: 人物的每一套动画都只有这一帧(动作不比, 只比大小 / 比例)。
+## 图先用 Lanczos 缩成 LOOK_TIMES 倍大的、画的时候缩回去: 2775 像素高的原图直接交给显卡缩(默认导入的图不带 mipmap), 帽檐和发丝缩成一行一行的碎点。
+## 返回 {frames, foot(图上脚底那一点), scale(图上的像素 -> 场地像素)}, 空 = 没有立绘
+static func _look() -> Dictionary:
+	var src := _look_source()
+	if src.is_empty():
+		return {}
+	var box: Rect2i = src[1]
+	var crop := box.grow(2)
+	var s := LOOK_TIMES * LOOK_TALL / float(box.size.y)
+	var img: Image = (src[0] as Image).get_region(crop)
+	img.resize(maxi(1, roundi(crop.size.x * s)), maxi(1, roundi(crop.size.y * s)), Image.INTERPOLATE_LANCZOS)
+	var base: SpriteFrames = load("res://assets/sprites/player/player_frames.tres")
+	var frames := SpriteFrames.new()
+	for anim in base.get_animation_names():
+		if not frames.has_animation(anim):
+			frames.add_animation(anim)
+		frames.set_animation_speed(anim, base.get_animation_speed(anim))
+		frames.set_animation_loop(anim, base.get_animation_loop(anim))
+		frames.add_frame(anim, ImageTexture.create_from_image(img))
+	return {"frames": frames, "foot": (src[2] as Vector2 - Vector2(crop.position)) * s, "scale": 1.0 / LOOK_TIMES}
+
+## 让人物自己顶着一帧立绘站着, 脚底那一点对在人物的脚底上, 转身的时候围着它镜像。
+## player.tscn 里 Anim 自己垫高半个帧(帧的底边对在人物的脚底), 换成立绘要归零, 不然人物悬在影子上面。
+## 待机的动画停在第一帧(两遍拍出来才一样); 镜头 / 别的东西再让它播起来的时候再调一次
+func _wear_look(player: Player) -> void:
+	_look_apply(player.anim, _look())
+	player.anim.position = Vector2.ZERO
+	player.anim.pause()
+	player.anim.frame = 0
+
+static func _look_apply(sprite: AnimatedSprite2D, look: Dictionary) -> void:
+	sprite.sprite_frames = look.frames
+	sprite.centered = false
+	sprite.offset = -look.foot
+	sprite.scale = Vector2(look.scale, look.scale)
+	sprite.animation = &"idle"
+	sprite.stop()
+	sprite.frame = 0
+
+## 70 ~ 70d. 主角的立绘顶替人物(画面高度的 40%), 看它和街区 / 房间 / 怪的比例。只重拍这一组的时候在命令后面加 -- --part=look。每张说的是什么见文件开头
+func _capture_look() -> void:
+	if _look_source().is_empty():
+		return
+	# 70 / 70b. 集市广场: 人物站在导师和金顶的摊位前面(说明面板是开发时才有的, 这里不开; 70b 把右上的面板也收起来)
+	Game.dev_mode = false
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 40.0)))
+	await _step(170)   # 等地名横幅淡掉
+	_wear_look(game.player)
+	game.player.global_position = game.place.current.to_global(Vector2(560.0, 480.0))
+	game.player.velocity = Vector2.ZERO
+	game.player.facing = 1
+	await _step(4)
+	_wear_look(game.player)
+	await _shot("70_town_player_40")
+	main.get_node("HUD").set_panels_hidden(true)
+	await _step(2)
+	await _shot("70b_town_player_40_nohud")
+	await _drop(main)
+
+	# 70c / 70d. 孢子温室一屏大的房间: 人物(立绘)右边站着食人魔首领, 右前方一只史莱姆, 左边两个可破坏物。70d 开着调试绘制(格线 / 包围盒), 面板收起来
+	main = await _spawn()
+	game = _game(main)
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	var d := await _enter_dungeon(main, WorldDB.dungeon("forest_trail"), _art_layout())
+	d.jump_to(Vector2i(1, 0))
+	_pacify(main)
+	_hold_still(main)
+	await _step(170)   # 等换房间的横幅淡掉
+	# 这一间自己刷的怪和障碍物收掉(收怪会弹 ROOM CLEARED 的横幅, 等它淡掉再拍), 换成摆好的几只
+	for node in d.room.world.get_children():
+		if node is Monster or node is Obstacle:
+			node.queue_free()
+	await _step(170)
+	# _spawn_monster_at 给的是地牢节点上的坐标, 这一间在第 (1, 0) 格: 生成以后改成这一间的场地坐标
+	var slime := _spawn_monster_at(main, "slime", Vector2(720.0, 560.0))
+	var boss := _spawn_monster_at(main, "ogre_boss", Vector2(970.0, 430.0))
+	slime.global_position = d.room.to_global(Vector2(720.0, 560.0))
+	boss.global_position = d.room.to_global(Vector2(970.0, 430.0))
+	boss.facing = -1
+	for m in [slime, boss]:
+		m.anim.pause()
+		m.anim.frame = 0
+	_put_breakable(main, "syl_jar", Vector2(400.0, 440.0))
+	_put_breakable(main, "syl_crate", Vector2(380.0, 570.0))
+	_wear_look(game.player)
+	game.player.global_position = d.room.to_global(Vector2(560.0, 480.0))
+	game.player.velocity = Vector2.ZERO
+	game.player.facing = 1
+	await _step(4)
+	_wear_look(game.player)
+	await _shot("70c_dungeon_player_40")
+	main.get_node("HUD").set_panels_hidden(true)
+	battle.debug_draw = true
+	await _step(2)
+	await _shot("70d_dungeon_player_40_debug")
+	await _drop(main)
+	Game.dev_mode = true
+
 ## 65 ~ 65i. 护盾。只重拍这一组的时候在命令后面加 -- --part=shields。每张说的是什么见文件开头
 func _capture_shields() -> void:
 	var lane := 580.0
@@ -1975,6 +2150,8 @@ func _ready() -> void:
 	Settings._reset()
 	if FileAccess.file_exists(Settings.save_path):
 		DirAccess.remove_absolute(Settings.save_path)
+	# 左上角的说明面板是开发时才有的(Game.dev_mode, 真正玩的时候没有): 截图是开发, 默认开着; 拍"真正玩的时候的样子"那几张自己关(70 那一组)
+	Game.dev_mode = true
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
@@ -2011,8 +2188,10 @@ func _run_part() -> void:
 			await _capture_will()
 		"art":
 			await _capture_art()
+		"look":
+			await _capture_look()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -2552,7 +2731,7 @@ func _run() -> void:
 	await _step(4)
 	await _shot("3_town_west_lane")
 	battle.debug_draw = true
-	# 4. 北区(纵深 320, 最大的一块): 雷门——门离屏幕顶上近, 门牌压到了左上角的说明面板, 整块往右挪到面板外面(Portal.sign_rect)
+	# 4. 北区(纵深 256, 仅次于广场): 雷门——门牌探进左上角的说明面板, 整块往右挪到面板外面(Portal.sign_rect)
 	await _shoot_district(main, town.def.place_of_portal("strum").cell, "4_town_north_quarter")
 	# 5. 南街(纵深 224, 最浅的一块)
 	await _shoot_district(main, Vector2i(0, 1), "5_town_south_street")
@@ -3094,7 +3273,7 @@ func _run() -> void:
 	# 19. 异格穿透: 剑扫过食人魔的精灵, 但不在同一格 -> 不命中(灰色标记)
 	main = await _spawn_single()
 	player = _game(main).player
-	ogre = _spawn_monster(main, "ogre", Vector2(470, 448))
+	ogre = _spawn_monster(main, "ogre", Vector2(470, 480))   # 隔一格: 格高 64, 448 和 416 现在是同一格
 	player.global_position = Vector2(400, 416)
 	player.facing = 1
 	ogre.facing = -1
@@ -4297,11 +4476,12 @@ func _capture_ailments() -> void:
 	player.level = 26
 	for id in ["ember_blade", "flame_stone", "relic_band"]:
 		_wear(player, id)
-	# 两只怪都要和人物同格(脚底的 y 在 576 ~ 608 之间, 格高 32)、都在判定框里(人物前面 2 ~ 84 px), 一前一后错开 26 px: 头顶的名字、伤害数字才不叠在一起
-	player.global_position = Vector2(450.0, lane)
+	# 两只怪都要和人物同格(脚底的 y 在 528 ~ 591 之间, 格高 64)、都在判定框里(人物前面 5 ~ 230 px); 一前一后(差 52)、一左一右(差 140):
+	# 头顶的名字、伤害数字才不叠在一起。人物站在说明面板的右边(人物 288 高, 站在它后面的话头整个被盖住)
+	player.global_position = Vector2(640.0, lane)
 	player.facing = 1
-	ember = _spawn_monster_at(main, "ember_slime", Vector2(486.0, 604.0), 5000)
-	frost = _spawn_monster_at(main, "frost_slime", Vector2(552.0, 578.0), 5000)
+	ember = _spawn_monster_at(main, "ember_slime", Vector2(750.0, 588.0), 5000)
+	frost = _spawn_monster_at(main, "frost_slime", Vector2(890.0, 536.0), 5000)
 	await _step(2)
 	player.start_attack(SkillDB.attack(SkillDB.skill("flame_slash"), 1))
 	await _step(28)   # 判定从 0.16 秒起; 顿帧 3 帧、受击的闪白再退 0.2 秒: 这时候闪白刚过(看得到灼烧的染色), 伤害数字和名字还在
@@ -5168,3 +5348,4 @@ func _capture_zh() -> void:
 	await _capture_sigils()
 	await _capture_will()
 	await _capture_art()
+	await _capture_look()

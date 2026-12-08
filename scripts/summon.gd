@@ -11,9 +11,9 @@ extends Monster
 ##     同时最多几只由人物按 skill 的 max 管(Player._release)
 
 ## 没有要打的目标时, 离人物这么近就站着不动, 再远了跟上去
-const FOLLOW_GAP := 90.0
+const FOLLOW_GAP := 247.0
 ## 召出来 / 跟着换房间的时候站在人物身后多远(向前多少像素, 往前多少纵深)
-const STAND_BACK := Vector2(48.0, 12.0)
+const STAND_BACK := Vector2(132.0, 33.0)
 ## 到时间之后淡出这么久
 const FADE := 0.3
 

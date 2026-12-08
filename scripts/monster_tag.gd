@@ -15,20 +15,23 @@ extends Node2D
 
 ## 普通怪被打中之后显示多久(秒)
 const LINGER := 5.0
+## 下面的尺寸都是跟着怪物的大小定的(人物 288 高那一套, 和原来 105 高的时候同一个比例), 界面(HUD)的字不跟着放大
 ## 鼠标离包围盒多近算停在怪物身上
-const HOVER_PAD := 8.0
+const HOVER_PAD := 22.0
 ## 条离包围盒的顶边多远 / 字的基线离条多远
-const MARGIN := 6.0
-const TEXT_GAP := 5.0
+const MARGIN := 16.0
+const TEXT_GAP := 14.0
 ## 三种身份的生命条多宽; 高度 = BAR_HEIGHT + 每多一层加 ROW_STEP
-const BAR_WIDTH := {Monster.Rank.NORMAL: 64.0, Monster.Rank.ELITE: 104.0, Monster.Rank.BOSS: 140.0}
-const BAR_HEIGHT := {Monster.Rank.NORMAL: 4.0, Monster.Rank.ELITE: 6.0, Monster.Rank.BOSS: 8.0}
-const ROW_STEP := 3.0
-const TEXT_SIZE := {Monster.Rank.NORMAL: 12, Monster.Rank.ELITE: 13, Monster.Rank.BOSS: 14}
+const BAR_WIDTH := {Monster.Rank.NORMAL: 176.0, Monster.Rank.ELITE: 285.0, Monster.Rank.BOSS: 384.0}
+const BAR_HEIGHT := {Monster.Rank.NORMAL: 11.0, Monster.Rank.ELITE: 16.0, Monster.Rank.BOSS: 22.0}
+const ROW_STEP := 8.0
+const TEXT_SIZE := {Monster.Rank.NORMAL: 33, Monster.Rank.ELITE: 36, Monster.Rank.BOSS: 38}
 ## 生命条下面的状态图标多大 / 图标之间隔多远 / 离生命条多远
-const CHIP := 12.0
-const CHIP_GAP := 2.0
-const CHIP_TOP := 3.0
+const CHIP := 33.0
+const CHIP_GAP := 5.0
+const CHIP_TOP := 8.0
+## 鼠标停在怪身上时写在图标下面的那一行字多大
+const STATUS_TEXT := 30
 
 ## 名字按和人物的等级差上色(和 DNF 一样): 怪物比人物高 RED_ABOVE 级及以上是红名, 高 YELLOW_ABOVE 级及以上是黄名,
 ## 等级相近是白名; 比人物低到经验开始打折了(CharacterDB.exp_factor < 1)是灰名
@@ -98,7 +101,7 @@ func _draw() -> void:
 	var text := text()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var baseline := Vector2(-w * 0.5, -TEXT_GAP)
-	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, 0.9))
+	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, Color(0, 0, 0, 0.9))
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color_of(m))
 	var bw: float = BAR_WIDTH[m.rank]
 	draw_hp_bar(self, Rect2(-bw * 0.5, 0.0, bw, bar_height(m.rank, m.hp_bars())), m, 1.0)
@@ -115,9 +118,9 @@ func _draw() -> void:
 	if not hovered(m, m.get_global_mouse_position()):
 		return
 	var names := status_text()
-	var nw := font.get_string_size(names, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	draw_string_outline(font, Vector2(-nw * 0.5, y + CHIP + 13.0), names, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.9))
-	draw_string(font, Vector2(-nw * 0.5, y + CHIP + 13.0), names, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, WHITE)
+	var nw := font.get_string_size(names, HORIZONTAL_ALIGNMENT_LEFT, -1, STATUS_TEXT).x
+	draw_string_outline(font, Vector2(-nw * 0.5, y + CHIP + 36.0), names, HORIZONTAL_ALIGNMENT_LEFT, -1, STATUS_TEXT, 8, Color(0, 0, 0, 0.9))
+	draw_string(font, Vector2(-nw * 0.5, y + CHIP + 36.0), names, HORIZONTAL_ALIGNMENT_LEFT, -1, STATUS_TEXT, WHITE)
 
 ## 头顶的条多高: 身份定底数, 生命每多一层加 ROW_STEP
 static func bar_height(rank: int, bars: int) -> float:
@@ -161,4 +164,4 @@ static func draw_hp_bar(canvas: CanvasItem, r: Rect2, monster: Monster, gap := 1
 		var row := Rect2(r.position.x + 1.0, r.position.y + 1.0 + float(i) * (row_h + gap), maxf((r.size.x - 2.0) * fill, 2.0), row_h)
 		canvas.draw_rect(row, color)
 		if row_h >= 6.0:
-			canvas.draw_rect(Rect2(row.position, Vector2(row.size.x, 1.0)), color.lightened(0.35))
+			canvas.draw_rect(Rect2(row.position, Vector2(row.size.x, maxf(1.0, row_h * 0.25))), color.lightened(0.35))

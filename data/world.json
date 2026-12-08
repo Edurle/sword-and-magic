@@ -625,7 +625,7 @@
 			"name": "Absus",
 			"blurb": "Absus, the abyssal continent. A sunken land of acid rivers and dark, lit only by glowing moss.",
 			"at": [0.88, 0.54],
-			"portal": "res://assets/props/signboard.png",
+			"portal": { "image": "res://assets/props/signboard.png", "scale": 2.74 },
 			"color": "#4f6a5a",
 			"terrain": "abyss",
 			"unlock": { "level": 20, "cleared": ["tower_summit", "storm_eye"] },

@@ -14,7 +14,7 @@ script = ExtResource("4_shadow")
 [node name="Visual" type="Node2D" parent="."]
 
 [node name="Anim" type="AnimatedSprite2D" parent="Visual"]
-position = Vector2(0, -24)
+position = Vector2(0, -66)
 sprite_frames = ExtResource("2_frames")
 animation = &"idle"
 

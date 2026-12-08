@@ -12,14 +12,14 @@ extends Node2D
 ## 画面 / 配乐(任务 44): 地牢的配置里能按房间的类型 / 大小挑一张背景图(def.bg, Art.room_pick; 铺在 Arena 里, 见 Arena._draw)和一段背景音乐
 ##   (def.bgm, Room.bgm, 由 Game 放); 挑哪张 / 哪首由这个房间自己的内容种子定, 再进来还是它。没配 = 程序画的 / audio.json 的默认
 ##
-## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 可破坏物 -> 陷阱 -> 怪物):
+## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 怪物的落点 -> 可破坏物 -> 陷阱):
 ##   - 门内侧留空: 障碍 / 可破坏物不堵门, 怪物不刷在进出落点旁边。大房间里这块留空按房间的大小放大(_door_keep_out)
-##   - 障碍每块纵深 <= 56(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)。
+##   - 障碍每块纵深 <= 128(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)。
 ##     地牢配了 obstacles 的话每一块是障碍物表(data/obstacles.json, 见 ObstacleDB)里按权重抽的一种——占地和画面都是表里的
 ##     (ObstacleDB.spawn); 没配 = 随机尺寸的方块。块数不变, 但每块的占地跟着种类走, 怪让着障碍挑的落点会跟着变
 ##   - 两个单元以上的房间里先定怪物的堆、再摆障碍: 障碍让开每一堆, 一堆怪不会被障碍拆开
 ##   - 可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 地牢的配置说摆哪几种、每个单元几个(GameData.DungeonDef.roll_breakables),
-##     位置和障碍同一条规矩; 用另一条随机数流, 不改怪和障碍的位置; 没碎的时候挡路, 人物这一边的攻击打得碎它, 碎了掉东西(_place_breakables)
+##     位置和障碍同一条规矩、让开每一只怪(怪的落点先定); 用另一条随机数流, 不改怪和障碍的位置; 没碎的时候挡路, 人物这一边的攻击打得碎它, 碎了掉东西(_place_breakables)
 ##   - 陷阱(和 DNF 的地刺一样, 见 Trap): 地牢的配置说摆哪几种、每个单元几个(GameData.DungeonDef.roll_traps), 位置和障碍同一条规矩,
 ##     但不挡路、怪照常站在它上头(怪不踩陷阱); 用另一条随机数流(_place_traps)
 ##   - 怪物按地牢的配置来(GameData.DungeonDef), 刷几只按怪物值算: 房间的怪物值 = 每个单元的怪物值 x 房间的单元数,
@@ -50,22 +50,26 @@ const UNIT_GROUND := UNIT - Vector2(MARGIN_X * 2.0, WALL_DEPTH + FRONT_DEPTH)
 ## 每"一屏的地面"(UNIT_GROUND 那么大的地面)上最多几块障碍。大房间的地面比同样多个单元加起来还大, 按面积算
 const MAX_OBSTACLES := 2
 ## 障碍 footprint 的纵深上限
-const MAX_BLOCK_DEPTH := 56.0
-## 门内侧留空(不准放障碍)在一屏的房间里的尺寸: 左右的门往房间里 x、沿墙 y; 上下的门沿墙 x、往房间里 y
-const SIDE_KEEP := Vector2(240.0, 200.0)
-const FRONT_KEEP := Vector2(240.0, 128.0)
+const MAX_BLOCK_DEPTH := 128.0
+## 门内侧留空(不准放障碍)在一屏的房间里的尺寸: 左右的门往房间里 x、沿墙 y; 上下的门沿墙 x、往房间里 y。
+## 没有按 k 放大(原来是 240 x 200 / 240 x 128): 房间还是一屏, 留空按老的值 x k 的话(440 x 300 / 400 x 200)四扇门的一屏房间整个都是留空,
+## 一块障碍、一个可破坏物都摆不下。现在的数: 左右的门留到落点(离墙 112)再进去 188; 上下的门比门洞(176)宽出两侧各 44、往里到第二格的中线
+const SIDE_KEEP := Vector2(300.0, 300.0)
+const FRONT_KEEP := Vector2(264.0, 128.0)
 ## 大房间里留空按房间的大小放大: 房间在这个方向上每多一个单元放大 KEEP_PER_UNIT 倍(每边最多 DungeonLayout.MAX_SIDE 个单元, 所以最多 2 倍)
 const KEEP_PER_UNIT := 0.5
 ## 障碍离怪物的堆至少多远(堆的四周再让出来一圈)
-const PACK_CLEAR := 16.0
-## 怪物出生点离每个门的进出落点至少多远。房间里的怪多到找不到这样的点时按顺序放宽(最后一档 0 = 不管离门多近)
-const SPAWN_CLEARANCES := [170.0, 150.0, 120.0, 0.0]
+const PACK_CLEAR := 44.0
+## 怪物出生点离每个门的进出落点至少多远。房间里的怪多到找不到这样的点时按顺序放宽(最后一档 0 = 不管离门多近)。
+## 没有按 k 放大(原来是 170 / 150 / 120): 四扇门的一屏房间里能站的范围内离落点最远只有 210 左右, x k 的 466 / 411 / 329 一档都够不着, 等于没有阶梯
+## (怪全刷在门边上)。现在: 单门的房间(离门远得很)用第一档 220, 四扇门的房间多半落在 170 / 120
+const SPAWN_CLEARANCES := [220.0, 170.0, 120.0, 0.0]
 ## 怪物出生点之间至少隔多远。落点距离的每一档里再按顺序放宽(最后一档 0 = 可以挨着)
-const SPAWN_GAPS := [64.0, 48.0, 0.0]
-## 出生点离地面的左右 / 前后边缘至少留多少
-const SPAWN_MARGIN := Vector2(60.0, 24.0)
+const SPAWN_GAPS := [176.0, 132.0, 0.0]
+## 出生点离地面的左右 / 前后边缘至少留多少(左右按 k 放大; 前后留 66 的话一屏的地面只剩 124 深的两条格, 怪都挤在门落点那两格上, 所以是 40)
+const SPAWN_MARGIN := Vector2(165.0, 40.0)
 ## 一堆怪站的范围: 堆心周围这么大(半宽 x 半高)。两个单元以上的房间一个单元一堆, 见 _make_packs
-const PACK_SPREAD := Vector2(170.0, 70.0)
+const PACK_SPREAD := Vector2(400.0, 100.0)
 ## 堆心在它那个单元里试几个位置, 挑离门落点最远、不压障碍的
 const PACK_TRIES := 16
 ## 怪物每高一级, 生命 / 攻击各加多少(等级 = DungeonDef.level + 难度加的几级)
@@ -262,8 +266,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		kinds = def.roll_obstacles(count, rng)
 	var placed_kinds := 0   # 已经摆了几块"表里的"障碍(它们各占 kinds 里的一项)
 	for i in count:
-		var depth := rng.randf_range(32.0, MAX_BLOCK_DEPTH)
-		var width := rng.randf_range(64.0, 144.0)
+		var depth := rng.randf_range(80.0, MAX_BLOCK_DEPTH)
+		var width := rng.randf_range(176.0, 394.0)
 		# 抽出来的几种比要摆的少(表里一种都抽不出时) or 没配: 剩下的还是随机尺寸的方块
 		var odef := ObstacleDB.obstacle(kinds[placed_kinds]) if placed_kinds < kinds.size() else null
 		var fp := _pick_rect(rng, r, odef.size if odef != null else Vector2(width, depth), keep_out, blocks)
@@ -273,16 +277,13 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		if odef == null:
 			ob = Obstacle.new()
 			ob.size = fp.size
-			ob.block_height = rng.randf_range(36.0, 60.0)
+			ob.block_height = rng.randf_range(99.0, 165.0)
 		else:
 			ob = ObstacleDB.spawn(odef.id)   # 配置校验过, 一定拿得到
 			placed_kinds += 1
 		ob.position = fp.position
 		world.add_child(ob)
 		blocks.append(fp)
-
-	_place_breakables(rng, r, keep_out, blocks)
-	_place_traps(rng, r, keep_out, blocks)
 
 	# 摆位置。怪按取出来的顺序轮流分给各堆(从随机的一堆开始, 每堆的只数相差不超过 1)。
 	# 远程怪站在自己那一堆的后半边、不刷在门边上(见 _pick_point)
@@ -303,12 +304,21 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		placed.append(m.position)
 	had_monsters = not monsters.is_empty()
 
+	# 可破坏物和陷阱等怪的落点定了再摆: 怪只让障碍, 可破坏物反过来让开每一只怪的占地(四周只让 24: 让宽了一屏的房间里就多半摆不下)。
+	# 这样摆不摆可破坏物, 怪和障碍的位置都不变。原来是先摆可破坏物、怪落到它里面再重挑: 人物 288 高之后占地大了,
+	# 一屏的房间里怪几乎总要重挑, 位置就跟着可破坏物变了(90 个种子里 89 个不一样)
+	var stand: Array[Rect2] = keep_out.duplicate()
+	for m in monsters:
+		stand.append(Rect2(m.position - m.footprint * 0.5, m.footprint).grow(24.0))
+	_place_breakables(rng, r, stand, blocks)
+	_place_traps(rng, r, stand, blocks)
+
 ## 一块 ground 这么大的地面上最多摆几块障碍: 按面积算, 密度和一屏的房间一样(每一屏的地面 MAX_OBSTACLES 块)
 static func _obstacle_budget(ground: Vector2) -> int:
 	return floori(MAX_OBSTACLES * ground.x * ground.y / (UNIT_GROUND.x * UNIT_GROUND.y))
 
 ## 摆可破坏物: 地牢的配置说摆哪几种、一共几个(GameData.DungeonDef.roll_breakables), 这里挑位置——和障碍同一条规矩(_pick_rect):
-## 不压门内侧的留空、怪物的堆、已有的障碍和别的可破坏物。占地区域并进 blocks: 怪物不刷在它里面。
+## 不压门内侧的留空、怪物的堆、已有的障碍和别的可破坏物, 也不压怪: keep_out 里带着每一只怪的占地(怪先站定了, 见 _populate)。
 ## 用另一条随机数流(这个房间的内容种子 + "breakables"): 摆不摆它们、摆几种, 都不改怪和障碍的位置。
 ## 没有地牢定义 / 起点房 / 奇遇房 / 摆不下了就少摆或不摆(见 _populate 开头)
 func _place_breakables(rng: RandomNumberGenerator, ground: Rect2, keep_out: Array[Rect2], blocks: Array[Rect2]) -> void:
@@ -322,7 +332,8 @@ func _place_breakables(rng: RandomNumberGenerator, ground: Rect2, keep_out: Arra
 			continue   # 配置校验过, 走不到这里; 真走到了就少摆一个, 不卡住游戏
 		var fp := _pick_rect(own, ground, b.size, keep_out, blocks)
 		if fp == Rect2():
-			continue   # 这个房间已经摆不下了
+			b.free()   # 这个房间已经摆不下了: 刚生成的这一个当场释放, 不留孤儿节点(人物 288 高之后一屏的房间常常摆不下)
+			continue
 		b.position = fp.position
 		b.arena = arena
 		# 碎了掉的东西按房间的等级和难度算(和怪物一样, 见 Breakable._drop_rewards)
@@ -352,7 +363,8 @@ func _place_traps(rng: RandomNumberGenerator, ground: Rect2, keep_out: Array[Rec
 			continue   # 配置校验过, 走不到这里; 真走到了就少摆一个, 不卡住游戏
 		var fp := _pick_rect(own, ground, t.def.size, keep_out, blocks)
 		if fp == Rect2():
-			continue   # 这个房间已经摆不下了
+			t.free()   # 摆不下的这一个当场释放(同 _place_breakables)
+			continue
 		t.position = fp.position + Vector2(fp.size.x * 0.5, 0.0)   # 陷阱的原点 = 范围的后沿中点(见 Trap)
 		t.arena = arena
 		# 伤多少按房间的等级和难度算(和怪物一样, 见 Trap.damage_on)
@@ -448,7 +460,7 @@ static func _keep_scale(units: int) -> float:
 
 ## 在地面里随机找一块矩形(房间局部坐标): 离地面边缘留边, 不压门, 不压已有的障碍。找不到返回空矩形。
 func _pick_rect(rng: RandomNumberGenerator, r: Rect2, sz: Vector2, keep_out: Array[Rect2], others: Array[Rect2]) -> Rect2:
-	var inner := r.grow_individual(-48.0, -24.0, -48.0, -24.0)
+	var inner := r.grow_individual(-132.0, -48.0, -132.0, -48.0)
 	if inner.size.x < sz.x or inner.size.y < sz.y:
 		return Rect2()
 	for attempt in 40:
@@ -462,7 +474,7 @@ func _pick_rect(rng: RandomNumberGenerator, r: Rect2, sz: Vector2, keep_out: Arr
 				break
 		if ok:
 			for o in others:
-				if fp.grow(24.0).intersects(o):
+				if fp.grow(66.0).intersects(o):
 					ok = false
 					break
 		if ok:
@@ -473,7 +485,7 @@ func _pick_rect(rng: RandomNumberGenerator, r: Rect2, sz: Vector2, keep_out: Arr
 ## home = 它那一堆的范围(空矩形 = 没有堆, 用整个范围)。
 ## 房间里的怪多到找不到这样的点时(房间的怪物值大)一步步放宽: 每一档落点距离里先放宽怪物之间的距离, 再放宽离落点的距离,
 ## 始终不压障碍。先在自己那一堆里找(远程怪先在堆的后半边找, 靠后墙), 一堆里怎么放宽都不行再在整个范围里找; 都不行就站在房间中央。
-## 远程怪(ranged)不刷在门边上: 不给它们放宽到"不管离门多近"的那一档, 三档都不行(离门 120 px 以外站不了人)就挑一个离门落点最远的点
+## 远程怪(ranged)不刷在门边上: 不给它们放宽到"不管离门多近"的那一档, 三档都不行(离门 329 px 以外站不了人)就挑一个离门落点最远的点
 func _pick_point(rng: RandomNumberGenerator, inner: Rect2, foot: Vector2, blocks: Array[Rect2], entries: Array[Vector2], placed: Array[Vector2], home := Rect2(), ranged := false) -> Vector2:
 	var near := home if home != Rect2() else inner
 	var areas: Array[Rect2] = []
@@ -543,7 +555,7 @@ static func _nearest(p: Vector2, others: Array[Vector2]) -> float:
 	return best
 
 static func _free_of_blocks(p: Vector2, foot: Vector2, blocks: Array[Rect2]) -> bool:
-	var area := Rect2(p - foot * 0.5, foot).grow(12.0)
+	var area := Rect2(p - foot * 0.5, foot).grow(33.0)
 	for b in blocks:
 		if area.intersects(b):
 			return false

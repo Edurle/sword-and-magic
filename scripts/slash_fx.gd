@@ -3,8 +3,8 @@ extends Node2D
 ## 挥砍弧光, 攻击判定生效时出现。颜色和大小可以指定(技能的特效按配置变色变大; 普通攻击用默认值)。
 
 var facing := 1
-var radius := 58.0
-var center := Vector2(0, -54)
+var radius := 159.0
+var center := Vector2(0, -148)
 var life := 0.16
 var color := Color(1.0, 0.97, 0.85)
 ## 放大倍数: 半径和线宽一起放大

@@ -13,7 +13,8 @@ extends RefCounted
 ##        "icon": "res://assets/icons/iron_sword.png", "stats": {"atk": 22, "attack_speed": 5},
 ##        "desc": "...", "price": 120}
 ##     icon 可选(任务 44 起不写也行): 图标。不写的时候要从掉落图上裁: 见下面的 drop / icon_crop
-##     drop 可选: 掉落图——掉在地上 / 扔在地上摆的那张图(按原尺寸、底边对着脚底); 不写 = 地上摆的还是图标。
+##     drop 可选: 掉落图——掉在地上 / 扔在地上摆的那张图(底边对着脚底; 按文件的尺寸画, 要缩放写成 {"image": 路径, "scale": 倍数},
+##            写法见 Art 的文件头); 不写 = 地上摆的还是图标。
 ##            写了它、没写 icon 的, 图标从它上面来: icon_crop [x, y, 宽, 高] 裁一块, 不写整张, 缩到一格(ItemSlot.SIZE)见方(Art.icon)
 ##     sound 可选: 用它的时候放的音效(一段 sound, 写法见 AudioDB); 不写 = audio.json 里 potion 那一段
 ##     type: "equipment"(装备, 要有 slot / level 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
@@ -367,11 +368,10 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 		_fail("%s: 没有稀有度 '%s'" % [where, def.rarity])
 	# 掉落图 / 从它裁出来的图标 / 用它的音效(任务 44)
 	if raw.has("drop"):
-		var drop := str(raw["drop"])
-		if drop != "" and Art.exists(drop):
-			def.drop = drop
-		else:
-			_fail("%s: 掉落图不存在: '%s'" % [where, drop])
+		var spec := Art.parse(raw["drop"], "%s 的 drop" % where, _fail)
+		if not spec.is_empty():
+			def.drop = str(spec["path"])
+			def.drop_scale = spec["scale"]
 	if raw.has("icon_crop"):
 		var crop = Art._rect(raw["icon_crop"])
 		if def.drop == "" :

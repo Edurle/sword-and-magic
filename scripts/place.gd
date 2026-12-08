@@ -11,16 +11,16 @@ extends Node2D
 ## 玩家的落点: 从某个出口过来时站在对面那条边的里面(arrival_from), 从门过来时站在那扇门的前方(arrival_at_portal)。
 
 ## 门的脚线离后墙脚(地面上沿)多远
-const GATE_INSET := 20.0
+const GATE_INSET := 40.0
 
 ## 一块场地正好一屏
 const SIZE := Vector2(1280, 720)
 ## 地面前沿的 y: 所有场地都一样, 纵深不同只改上沿
 const FRONT_Y := 592.0
 ## 从开放的边缘进来时, 落点离地面两端(上沿 / 下沿)至少留这么多
-const EDGE_MARGIN := 24.0
+const EDGE_MARGIN := 48.0
 ## 从门洞进来时, 落点离门洞两端至少留这么多
-const DOOR_MARGIN := 12.0
+const DOOR_MARGIN := 24.0
 ## 一张地图的配色(MapDef.palette)可以写的键, 值是颜色: 地面砖的两种颜色、天空、远山、地台前立面(见 _apply_palette)。
 ## 没写的键用场地自己的默认颜色; 读配置时按它认键(TownDB)
 const PALETTE_KEYS := ["ground_a", "ground_b", "sky_top", "sky_horizon", "hills_far", "hills_near", "front_top", "front_bottom"]

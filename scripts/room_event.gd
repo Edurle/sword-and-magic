@@ -14,7 +14,7 @@ extends Obstacle
 ## 人物离它多近(横向 / 纵深, 像素)就能互动(按 X): 和 NPC 说话一个范围
 const TALK_RANGE := Prop.TALK_RANGE
 ## 挡路的那种东西脚底的占地(宽 x 纵深), 以脚底为中心
-const FOOTPRINT := Vector2(40.0, 20.0)
+const FOOTPRINT := Vector2(110.0, 55.0)
 ## 名字上面那个 X 键帽
 const BADGE := Rect2(-8.0, -100.0, 16.0, 16.0)
 ## 用完了之后画面暗到几成
@@ -158,17 +158,23 @@ func footprint() -> Rect2:
 func _draw() -> void:
 	if def == null:
 		return
+	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE)。名字用自己的字号写(字放大了会糊), 键帽跟着放大
+	var k := GameData.PLACEHOLDER_SCALE
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 	_shadow()
 	match def.kind:
 		EventDef.Kind.MERCHANT: _draw_stall()
 		EventDef.Kind.HEAL: _draw_spring()
 		EventDef.Kind.GAMBLE: _draw_pot()
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var font := UiKit.font()
 	var text := I18n.t(def.display_name)
-	draw_string_outline(font, Vector2(-70.0, -80.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, 4, Color(0, 0, 0, 0.8))
-	draw_string(font, Vector2(-70.0, -80.0), text, HORIZONTAL_ALIGNMENT_CENTER, 140, 13, Color("f2ead6"))
+	draw_string_outline(font, Vector2(-110.0, -80.0 * k), text, HORIZONTAL_ALIGNMENT_CENTER, 220, 26, 7, Color(0, 0, 0, 0.8))
+	draw_string(font, Vector2(-110.0, -80.0 * k), text, HORIZONTAL_ALIGNMENT_CENTER, 220, 26, Color("f2ead6"))
 	if highlighted:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 		UiKit.draw_key_badge(self, BADGE, SkillDB.action_key("pick_up"))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## 商人: 柜台 + 两根柱子撑着的条纹雨棚, 柜台后面探出一个脑袋
 func _draw_stall() -> void:

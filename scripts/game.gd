@@ -79,7 +79,15 @@ signal quitting
 @export_range(0.0, 3.0, 0.01, "suffix:s") var fade_hold := 0.45
 
 ## 开着商店 / 任务窗口的时候人物离那个 NPC 多远(横向 / 纵深, 像素)还算在说话: 走出去了窗口自动关。能说话的范围是 Prop.TALK_RANGE
-const SHOP_RANGE := Vector2(200.0, 160.0)
+const SHOP_RANGE := Vector2(549.0, 320.0)
+
+## 开发模式: 命令行带 -- --dev 才开(godot --path . -- --dev)。只在开发时才有的东西靠它——现在只有左上角的说明面板(HUD):
+## 真正玩的时候(不带这个参数)没有。测试 / 截图脚本是开发, 自己直接改成 true
+static var dev_mode := dev_mode_from(OS.get_cmdline_user_args())
+
+## 命令行的用户参数(-- 之后的那一些)里带 --dev = 开发模式(写成一个函数是为了测试能对着几组参数考)
+static func dev_mode_from(args: PackedStringArray) -> bool:
+	return args.has("--dev")
 
 @export var map_scene: PackedScene
 @export var dungeon_scene: PackedScene

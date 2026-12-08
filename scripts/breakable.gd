@@ -155,9 +155,12 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if def == null or not visual.is_empty():
 		return
-	var w := size.x
-	var h := def.height
-	var base := size.y * 0.5
+	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE), 占地和高度先换回那一套坐标
+	var k := GameData.PLACEHOLDER_SCALE
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	var w := size.x / k
+	var h := def.height / k
+	var base := size.y / k * 0.5
 	_ellipse(Vector2(w * 0.5, base), Vector2(w * 0.6, maxf(size.y * 0.7, 5.0)), Color(0, 0, 0, 0.25))
 	match def.shape:
 		"barrel":

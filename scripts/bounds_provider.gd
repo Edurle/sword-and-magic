@@ -7,7 +7,7 @@ extends Node
 ## 在 get_local_rect() 里返回骨骼当前帧的包围盒即可, Entity 与碰撞逻辑都不用改。
 
 ## target 为空或类型不支持时使用的固定矩形(Visual 局部坐标, 原点在脚底, y 向上为负)
-@export var fallback_rect := Rect2(-24, -80, 48, 80)
+@export var fallback_rect := Rect2(-66, -219, 132, 219)
 
 ## 可视内容所在节点(Sprite2D / AnimatedSprite2D / Spine 节点...)。
 ## 返回的局部矩形会经过这个节点的 transform, 所以翻转、缩放都会被自动处理。

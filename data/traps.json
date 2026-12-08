@@ -1,10 +1,10 @@
 {
 	"traps": [
-		{ "id": "spike_trap", "name": "Spike Trap", "trigger": "periodic", "interval": 3.0, "warn": 0.6, "active": 0.5, "size": [72, 26], "damage": 10, "per_level": 2, "stun": 0.4,
-			"visual": { "armed": { "image": "res://assets/traps/spikes.png", "region": [0, 0, 72, 40] },
-				"warn": { "image": "res://assets/traps/spikes.png", "region": [72, 0, 72, 40] },
-				"fire": { "image": "res://assets/traps/spikes.png", "region": [144, 0, 72, 40] } },
+		{ "id": "spike_trap", "name": "Spike Trap", "trigger": "periodic", "interval": 3.0, "warn": 0.6, "active": 0.5, "size": [197, 71], "damage": 10, "per_level": 2, "stun": 0.4,
+			"visual": { "armed": { "image": "res://assets/traps/spikes.png", "region": [0, 0, 72, 40], "scale": 2.74 },
+				"warn": { "image": "res://assets/traps/spikes.png", "region": [72, 0, 72, 40], "scale": 2.74 },
+				"fire": { "image": "res://assets/traps/spikes.png", "region": [144, 0, 72, 40], "scale": 2.74 } },
 			"sound": "res://assets/audio/sfx/spike.wav" },
-		{ "id": "needle_trap", "name": "Needle Trap", "trigger": "pressure", "interval": 2.0, "warn": 0.3, "active": 0.4, "size": [56, 24], "damage": 6, "per_level": 1, "stun": 0.3 }
+		{ "id": "needle_trap", "name": "Needle Trap", "trigger": "pressure", "interval": 2.0, "warn": 0.3, "active": 0.4, "size": [154, 66], "damage": 6, "per_level": 1, "stun": 0.3 }
 	]
 }

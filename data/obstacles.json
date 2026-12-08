@@ -1,6 +1,6 @@
 {
 	"obstacles": [
-		{ "id": "ruin_pillar", "visual": "res://assets/obstacles/ruin_pillar.png", "size": [72, 40] },
-		{ "id": "stone_block", "size": [96, 44], "height": 40, "top": "#5a6070", "front": "#343948" }
+		{ "id": "ruin_pillar", "visual": { "image": "res://assets/obstacles/ruin_pillar.png", "scale": 2.74 }, "size": [197, 110] },
+		{ "id": "stone_block", "size": [263, 121], "height": 110, "top": "#5a6070", "front": "#343948" }
 	]
 }

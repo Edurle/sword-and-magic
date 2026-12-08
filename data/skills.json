@@ -5,14 +5,14 @@
 	"basic": {
 		"combo_hold": 0.4,
 		"ground": [
-			{ "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [6, 14, 80, 92], "damage": 12, "knockback": 260, "hitstop": 0.06, "stun": 0.3, "lunge": 60 },
-			{ "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [6, 14, 84, 92], "damage": 14, "knockback": 120, "hitstop": 0.06, "stun": 0.3, "lunge": 50 },
-			{ "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [4, 0, 104, 124], "damage": 18, "knockback": 240, "launch": 420, "down": 0.8, "hitstop": 0.08, "stun": 0.6, "lunge": 40, "cancel_from": 0.28 }
+			{ "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [16, 38, 219, 252], "damage": 12, "knockback": 713, "hitstop": 0.06, "stun": 0.3, "lunge": 165 },
+			{ "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [16, 38, 230, 252], "damage": 14, "knockback": 329, "hitstop": 0.06, "stun": 0.3, "lunge": 137 },
+			{ "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [11, 0, 285, 340], "damage": 18, "knockback": 658, "launch": 1152, "down": 0.8, "hitstop": 0.08, "stun": 0.6, "lunge": 110, "cancel_from": 0.28 }
 		],
-			"air": { "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [4, -44, 74, 116], "damage": 10, "knockback": 200, "launch": 420, "hitstop": 0.06, "stun": 0.3 },
+			"air": { "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [11, -121, 203, 318], "damage": 10, "knockback": 549, "launch": 1152, "hitstop": 0.06, "stun": 0.3 },
 			"dash": {
 				"speed": 1.6, "window": 0.3,
-				"attack": { "anim": "attack_dash", "duration": 0.45, "from": 0.08, "to": 0.2, "box": [10, 6, 100, 100], "damage": 16, "knockback": 300, "hitstop": 0.06, "stun": 0.35, "lunge": 420 }
+				"attack": { "anim": "attack_dash", "duration": 0.45, "from": 0.08, "to": 0.2, "box": [27, 16, 274, 274], "damage": 16, "knockback": 823, "hitstop": 0.06, "stun": 0.35, "lunge": 1152 }
 			}
 		},
 	"skills": [
@@ -55,7 +55,7 @@
 			"cast": { "anim": "attack", "duration": 0.46 },
 			"command": "↑+attack",
 			"hits": [
-				{ "from": 0.12, "to": 0.24, "box": [4, 0, 104, 124], "damage": [28, 5], "knockback": 120, "launch": 460, "stun": 0.4 }
+				{ "from": 0.12, "to": 0.24, "box": [11, 0, 285, 340], "damage": [28, 5], "knockback": 329, "launch": 1262, "stun": 0.4 }
 			],
 			"fx": { "color": "#ffb347", "size": 1.3 }
 		},
@@ -127,11 +127,11 @@
 			"mp": [12, 1],
 			"cooldown": 6.0,
 			"cast": { "anim": "attack", "duration": 0.5 },
-			"lunge": 140.0,
+			"lunge": 384,
 			"hits": [
-				{ "from": 0.08, "to": 0.16, "box": [4, 0, 96, 104], "damage": [10, 2], "knockback": 100 },
-				{ "from": 0.20, "to": 0.28, "box": [4, 0, 96, 104], "damage": [10, 2], "knockback": 100 },
-				{ "from": 0.34, "to": 0.48, "box": [4, 0, 110, 110], "damage": [16, 3], "knockback": 340, "stun": 0.4 }
+				{ "from": 0.08, "to": 0.16, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
+				{ "from": 0.20, "to": 0.28, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
+				{ "from": 0.34, "to": 0.48, "box": [11, 0, 302, 302], "damage": [16, 3], "knockback": 933, "stun": 0.4 }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
 		},
@@ -195,11 +195,11 @@
 			"cast": { "anim": "attack", "duration": 0.8 },
 			"command": "↓+skill_1",
 			"hits": [
-				{ "from": 0.10, "to": 0.18, "box": [-64, 0, 176, 112], "damage": [9, 2], "knockback": 60 },
-				{ "from": 0.22, "to": 0.30, "box": [-64, 0, 176, 112], "damage": [9, 2], "knockback": 60 },
-				{ "from": 0.34, "to": 0.42, "box": [-64, 0, 176, 112], "damage": [9, 2], "knockback": 60 },
-				{ "from": 0.46, "to": 0.54, "box": [-64, 0, 176, 112], "damage": [9, 2], "knockback": 60 },
-				{ "from": 0.58, "to": 0.72, "box": [-64, 0, 176, 112], "damage": [14, 3], "knockback": 380, "stun": 0.4 }
+				{ "from": 0.10, "to": 0.18, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "from": 0.22, "to": 0.30, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "from": 0.34, "to": 0.42, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "from": 0.46, "to": 0.54, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "from": 0.58, "to": 0.72, "box": [-176, 0, 483, 307], "damage": [14, 3], "knockback": 1042, "stun": 0.4 }
 			],
 			"fx": { "color": "#c07cf0", "size": 1.8 }
 		},
@@ -219,7 +219,7 @@
 			"armor": true,
 			"command": "↓+jump",
 			"hits": [
-				{ "from": 0.20, "to": 0.32, "box": [-78, 0, 196, 84], "damage": [34, 6], "knockback": 420, "hitstop": 0.08, "stun": 0.4 }
+				{ "from": 0.20, "to": 0.32, "box": [-214, 0, 538, 230], "damage": [34, 6], "knockback": 1152, "hitstop": 0.08, "stun": 0.4 }
 			],
 			"fx": { "color": "#ffd96a", "size": 1.6 }
 		},
@@ -237,9 +237,9 @@
 			"cooldown": 10.0,
 			"cast": { "anim": "attack", "duration": 0.55 },
 			"command": "→+jump",
-			"lunge": 460.0,
+			"lunge": 1262,
 			"hits": [
-				{ "from": 0.10, "to": 0.32, "box": [6, 0, 92, 110], "damage": [30, 5], "knockback": 520, "stun": 0.5 }
+				{ "from": 0.10, "to": 0.32, "box": [16, 0, 252, 302], "damage": [30, 5], "knockback": 1426, "stun": 0.5 }
 			],
 			"fx": { "color": "#ff8a5c", "size": 1.2 }
 		},
@@ -259,7 +259,7 @@
 			"cast": { "anim": "attack", "duration": 0.5 },
 			"speed": "cast",
 			"hits": [
-				{ "from": 0.14, "to": 0.26, "box": [10, 0, 150, 70], "damage": [70, 12], "knockback": 260, "stun": 0.35 }
+				{ "from": 0.14, "to": 0.26, "box": [27, 0, 411, 192], "damage": [70, 12], "knockback": 713, "stun": 0.35 }
 			],
 			"fx": { "color": "#6ad0ff", "size": 1.5 }
 		},
@@ -278,7 +278,7 @@
 			"cast": { "anim": "attack", "duration": 0.7 },
 			"command": "↓→+skill_2",
 				"hits": [
-					{ "from": 0.28, "to": 0.42, "box": [4, 0, 130, 130], "damage": [90, 15], "knockback": 600, "down": 1.2, "hitstop": 0.1, "stun": 0.6 }
+					{ "from": 0.28, "to": 0.42, "box": [11, 0, 357, 357], "damage": [90, 15], "knockback": 1646, "down": 1.2, "hitstop": 0.1, "stun": 0.6 }
 				],
 				"fx": { "color": "#ff5a4a", "size": 2.2 }
 			},
@@ -297,7 +297,7 @@
 				"cooldown": 12.0,
 				"cast": { "anim": "attack", "duration": 0.6 },
 				"hits": [
-					{ "from": 0.16, "to": 0.3, "box": [4, 0, 120, 124], "damage": [110, 14], "knockback": 360, "stun": 0.5 }
+					{ "from": 0.16, "to": 0.3, "box": [11, 0, 329, 340], "damage": [110, 14], "knockback": 987, "stun": 0.5 }
 				],
 				"fx": { "color": "#7cf2d8", "size": 1.6 }
 			},
@@ -328,7 +328,7 @@
 			"cast": { "anim": "attack_air", "duration": 0.45 },
 			"air": "hover",
 			"hits": [
-				{ "kind": "shot", "from": 0.14, "speed": 560, "range": 480, "box": [-22, 8, 44, 52], "damage": [45, 8], "knockback": 200, "hitstop": 0.04, "stun": 0.3 }
+				{ "kind": "shot", "from": 0.14, "speed": 1536, "range": 1317, "box": [-60, 22, 121, 143], "damage": [45, 8], "knockback": 549, "hitstop": 0.04, "stun": 0.3 }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.2 }
 		},
@@ -348,7 +348,7 @@
 			"element": "fire",
 			"hits": [
 				{
-					"kind": "field", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [100, 40], "reach": 120,
+					"kind": "field", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [274, 110], "reach": 329,
 					"damage": [14, 3], "knockback": 0, "hitstop": 0.0, "stun": 0.2,
 					"debuff": { "name": "Searing Slow", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
 				}
@@ -389,7 +389,7 @@
 			"sound": { "files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.8, 0.9] },
 			"element": "fire",
 			"hits": [
-				{ "from": 0.16, "to": 0.26, "box": [2, 0, 82, 72], "damage": [60, 10], "knockback": 200, "hitstop": 0.05, "stun": 0.3,
+				{ "from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10], "knockback": 549, "hitstop": 0.05, "stun": 0.3,
 					"ailment": { "kind": "burn", "chance": 50, "time": [3, 0.3], "damage": [6, 1] } }
 			],
 			"fx": { "color": "#ff9a3d", "size": 1.2 }
@@ -409,7 +409,7 @@
 			"cast": { "anim": "attack", "duration": 0.4 },
 			"element": "ice",
 			"hits": [
-				{ "from": 0.12, "to": 0.2, "box": [2, 0, 88, 50], "damage": [45, 8], "knockback": 60, "hitstop": 0.04, "stun": 0.2,
+				{ "from": 0.12, "to": 0.2, "box": [5, 0, 241, 137], "damage": [45, 8], "knockback": 165, "hitstop": 0.04, "stun": 0.2,
 					"ailment": { "kind": "freeze", "chance": [40, 3], "time": [1.5, 0.2] } }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
@@ -427,7 +427,7 @@
 			"cooldown": 5.0,
 			"cast": { "anim": "attack", "duration": 0.46 },
 			"hits": [
-				{ "from": 0.12, "to": 0.24, "box": [4, 0, 104, 124], "damage": [60, 12], "knockback": 140 }
+				{ "from": 0.12, "to": 0.24, "box": [11, 0, 285, 340], "damage": [60, 12], "knockback": 384 }
 			],
 			"fx": { "color": "#9fd8ff", "size": 1.2 }
 		},
@@ -445,7 +445,7 @@
 			"cooldown": 20.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "from": 0.2, "to": 0.36, "box": [2, 0, 150, 140], "damage": [200, 40], "knockback": 260, "launch": 300 }
+				{ "from": 0.2, "to": 0.36, "box": [5, 0, 411, 384], "damage": [200, 40], "knockback": 713, "launch": 823 }
 			],
 			"fx": { "color": "#ffe066", "size": 1.8 }
 		},
@@ -463,7 +463,7 @@
 			"cast": { "anim": "attack_2", "duration": 0.5 },
 			"command": "↓+attack",
 			"hits": [
-				{ "from": 0.14, "to": 0.28, "box": [2, 0, 120, 100], "damage": [55, 11], "knockback": 180, "hitstop": 0.04 }
+				{ "from": 0.14, "to": 0.28, "box": [5, 0, 329, 274], "damage": [55, 11], "knockback": 494, "hitstop": 0.04 }
 			],
 			"fx": { "color": "#ff6b5e", "size": 1.3 }
 		},
@@ -481,8 +481,8 @@
 			"cooldown": 20.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "from": 0.2, "to": 0.36, "box": [2, 0, 150, 140], "damage": [190, 38], "knockback": 260, "launch": 300,
-					"fx": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 18, "scale": 2.0, "offset": [0, 60], "facing": true } }
+				{ "from": 0.2, "to": 0.36, "box": [5, 0, 411, 384], "damage": [190, 38], "knockback": 713, "launch": 823,
+					"fx": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 18, "scale": 5.49, "offset": [0, 165], "facing": true } }
 			],
 			"fx": { "color": "#ff3b2f", "size": 1.8 }
 		},
@@ -499,7 +499,7 @@
 			"cooldown": 1.0,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "from": 0.12, "speed": 620, "range": 420, "box": [0, 8, 26, 44], "damage": [70, 12], "knockback": 120, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "from": 0.12, "speed": 1701, "range": 1152, "box": [0, 22, 71, 121], "damage": [70, 12], "knockback": 329, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#ff9a3c", "size": 1.0 }
 		},
@@ -516,8 +516,8 @@
 			"cooldown": 5.0,
 			"cast": { "anim": "attack_2", "duration": 0.5 },
 			"hits": [
-				{ "from": 0.1, "to": 0.2, "box": [6, 0, 110, 110], "damage": [45, 8], "knockback": 60 },
-				{ "from": 0.28, "to": 0.38, "box": [6, 0, 130, 124], "damage": [60, 10], "knockback": 260, "hitstop": 0.06, "stun": 0.3 }
+				{ "from": 0.1, "to": 0.2, "box": [16, 0, 302, 302], "damage": [45, 8], "knockback": 165 },
+				{ "from": 0.28, "to": 0.38, "box": [16, 0, 357, 340], "damage": [60, 10], "knockback": 713, "hitstop": 0.06, "stun": 0.3 }
 			],
 			"fx": { "color": "#ff9a3c", "size": 1.4 }
 		}
@@ -535,7 +535,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#ff7a4a", "size": 1.0 }
 		}
@@ -553,7 +553,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#6ad0ff", "size": 1.0 }
 		}
@@ -571,7 +571,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#ffe066", "size": 1.0 }
 		}
@@ -589,7 +589,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "from": 0.12, "speed": 560, "range": 420, "box": [0, 8, 26, 44], "damage": [60, 10], "knockback": 100, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#c08cff", "size": 1.0 }
 		}
@@ -607,7 +607,7 @@
 			"cooldown": 8.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "kind": "field", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [150, 60], "damage": [150, 25], "knockback": 300, "launch": 200 }
+				{ "kind": "field", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [411, 165], "damage": [150, 25], "knockback": 823, "launch": 549 }
 			],
 			"fx": { "color": "#ffffff", "size": 1.6 }
 		}

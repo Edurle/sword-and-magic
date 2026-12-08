@@ -20,8 +20,8 @@ extends RefCounted
 ##     places      街区, 至少一块。一块场地正好一屏, 每个:
 ##       {"id": "west_lane", "name": "West Lane", "cell": [-1, 0], "depth": 192, "spawn": [640, 548],
 ##        "exits": ["right", {"dir": "up", "style": "door"}], "portals": ["grand_woods"],
-##        "blocks": [{"rect": [296, 476, 48, 24], "height": 22, "top": "#4a4f60", "front": "#2c2f3a"}],
-##        "props": [{"kind": "npc", "at": [250, 490], "npc": "blacksmith", "label": "Blacksmith", "tint": "#a4453c", "shop": "forge"}]}
+##        "blocks": [{"rect": [790, 480, 100, 40], "height": 40, "top": "#4a4f60", "front": "#2c2f3a"}],
+##        "props": [{"kind": "npc", "at": [720, 530], "npc": "blacksmith", "label": "Blacksmith", "tint": "#a4453c", "shop": "forge"}]}
 ##     id / name   街区的 id(一个城镇里不能重)和名字(不写 / 写成空的 = id)
 ##     bg          可选, 背景图(写法见 Art.parse_backdrop): 一张图, 铺满这一屏, 换掉后墙 / 天空远山、地面砖、前立面(都还可以单独留着);
 ##                 fit 铺法 / lanes 隔格加深见那里。不写 = 程序画的
@@ -43,7 +43,7 @@ extends RefCounted
 ##                 开店的 NPC 写 shop(商店的 id, 见 ShopDB); 能接 / 交任务的 NPC 写 npc(这个 NPC 的 id, 一个城镇里不能重;
 ##                 任务表里任务的 giver / turn_in 指它, 见 QuestDB)。
 ##                 任何一种摆设都能写 visual(一段画面, 写法见 Art 的文件头): 换掉程序画的占位, 占地 / 挡不挡路 / 能不能说话不变;
-##                 prop 必写 visual, 还能写 w / d(占地, 不写 40 x 24)/ blocking(挡不挡路, 不写 false), 落脚点同房子(前沿底边的中点)
+##                 prop 必写 visual, 还能写 w / d(占地, 不写 110 x 66)/ blocking(挡不挡路, 不写 false), 落脚点同房子(前沿底边的中点)
 ##                 任务表里任务的 giver / turn_in 指它, 见 QuestDB)
 ##   坐标都是场地局部坐标: 一块场地正好一屏(1280 x 720), 地面横向铺满整屏, 前沿在 y = 592, 上沿 = 592 - depth,
 ##   越靠上(y 越小)越远。

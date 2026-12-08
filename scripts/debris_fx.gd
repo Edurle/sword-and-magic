@@ -8,9 +8,9 @@ extends Node2D
 const PIECES := 10
 const LIFE := 0.6
 ## 重力(像素 / 秒^2); 碎片横向 / 往上的初速度的范围(像素 / 秒)
-const GRAVITY := 1600.0
-const SPEED_X := Vector2(60.0, 230.0)
-const SPEED_UP := Vector2(160.0, 420.0)
+const GRAVITY := 4389.0
+const SPEED_X := Vector2(165.0, 631.0)
+const SPEED_UP := Vector2(439.0, 1152.0)
 
 ## 碎片的两个颜色(取可破坏物自己的主体 / 配件的颜色)
 var color := Color.WHITE

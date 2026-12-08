@@ -45,8 +45,8 @@ static func icon(path: String) -> Texture2D:
 
 ## 面板的底。界面的皮肤(data/ui_skin.json, 任务 44)里配了 panel 的九宫格底图、又没要描边的(border 的 alpha <= 0), 用它
 ## (StyleBoxTexture, 留白和程序画的一样, 窗口的大小不变); 不然是深色的圆角面板, border 的 alpha > 0 时加一圈这种颜色的细边。
-## opaque = true 不透明(确认框 / 压暗层上面的那些)
-static func panel_style(border := Color.TRANSPARENT, opaque := false) -> StyleBox:
+## opaque = true 不透明(确认框 / 压暗层上面的那些); see_through = 底板的透明度再乘几(左上角的说明面板是半透明的, 见 HUD._build_help)
+static func panel_style(border := Color.TRANSPARENT, opaque := false, see_through := 1.0) -> StyleBox:
 	var patch := SkinDB.patch("panel")
 	if border.a <= 0.0 and not patch.is_empty():
 		var tex := Art.texture(str(patch.image))
@@ -62,10 +62,10 @@ static func panel_style(border := Color.TRANSPARENT, opaque := false) -> StyleBo
 			sb.content_margin_right = PANEL_SIDE
 			sb.content_margin_top = PANEL_TOP
 			sb.content_margin_bottom = PANEL_BOTTOM
-			sb.modulate_color = Color(1.0, 1.0, 1.0, 1.0 if opaque else 0.86)
+			sb.modulate_color = Color(1.0, 1.0, 1.0, (1.0 if opaque else 0.86) * see_through)
 			return sb
 	var flat := StyleBoxFlat.new()
-	flat.bg_color = Color(0.05, 0.06, 0.1, 1.0 if opaque else 0.86)
+	flat.bg_color = Color(0.05, 0.06, 0.1, (1.0 if opaque else 0.86) * see_through)
 	flat.set_corner_radius_all(8)
 	flat.content_margin_left = PANEL_SIDE
 	flat.content_margin_right = PANEL_SIDE
@@ -232,11 +232,13 @@ static func place_tooltip(tooltip: Control, mouse: Vector2) -> void:
 	tooltip.position = pos
 
 ## 一个键帽(深底 + 细边 + 键名), 画在 canvas 上: 地上的物品 / 开店的 NPC 头顶那个"按 X"的提示。
-## r = 键帽的矩形(canvas 的局部坐标), key = 键名(从输入映射里读, 见 SkillDB.action_key)
+## r = 键帽的矩形(canvas 的局部坐标), key = 键名(从输入映射里读, 见 SkillDB.action_key)。
+## 字和边跟着矩形的大小走: 16 x 16 是原来的样子(界面的), 世界里的键帽跟着人物放大(人物 288 高)
 static func draw_key_badge(canvas: CanvasItem, r: Rect2, key: String) -> void:
+	var k := r.size.x / 16.0
 	canvas.draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
-	canvas.draw_rect(r, KEY, false, 1.0)
-	canvas.draw_string(UiKit.font(), Vector2(r.position.x, r.position.y + 12.0), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, KEY)
+	canvas.draw_rect(r, KEY, false, maxf(1.0, k))
+	canvas.draw_string(UiKit.font(), Vector2(r.position.x, r.position.y + 12.0 * k), key, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, maxi(8, int(12.0 * k)), KEY)
 
 ## NPC 头顶的任务记号(和 DNF 一样, 有任务的 NPC 头上有标): 一个小圆里一个字——能接的是金色的 !, 能在这儿交的是金色的 ?,
 ## 接着但还没够的是灰的 ?(mark 是 QuestLog.Mark)。at = 圆心(canvas 的局部坐标)。小地图上那个大一点的也用它画

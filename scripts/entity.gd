@@ -43,8 +43,8 @@ enum Team { PLAYER, MONSTER }
 ## 状态: 受击(HURT)= 硬直(被挑飞的在空中); 倒地(DOWN)= 躺在地上; 起身(GET_UP)= 正在起来, 期间无敌
 enum State { IDLE, MOVE, JUMP, ATTACK, HURT, DOWN, GET_UP, DEAD }
 
-const GRAVITY := 1700.0
-const KNOCKBACK_DECAY := 1400.0
+const GRAVITY := 4663.0
+const KNOCKBACK_DECAY := 3840.0
 ## 贴到障碍边缘时留的缝隙, 避免浮点误差导致一直处于"重叠"状态
 const CONTACT_GAP := 0.5
 const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
@@ -61,13 +61,13 @@ const INVINCIBLE_ALPHA := 0.55
 @export var team: Team = Team.MONSTER
 @export var display_name := "Entity"
 @export var max_hp := 100
-@export var move_speed := 200.0
-@export var jump_vz := 600.0
+@export var move_speed := 549.0
+@export var jump_vz := 1646.0
 @export var auto_free_on_death := true
 @export var idle_animation := "idle"
 @export var move_animation := "move"
 ## 脚底占地区域(宽 × 纵深), 只用于地形卡位
-@export var footprint := Vector2(24, 12)
+@export var footprint := Vector2(66, 33)
 ## 能否走进开着的门洞(穿过场地边缘)。只有玩家打开; 怪物始终被边缘挡住。
 @export var can_use_doors := false
 
@@ -1037,9 +1037,9 @@ func _clamp_y(x: float, y: float) -> float:
 		var half_y := footprint.y * 0.5
 		# 贴着左 / 右边缘上的门洞(脚底在门洞里, 或刚退出来、包围盒还压在墙上), 纵深不能滑出门洞范围,
 		# 否则下一帧横向卡位会把人拽一下。留 8 像素余量: 动画帧之间包围盒宽度有抖动, 只是贴墙站着不算。
-		if x < r.position.x + _bbox_left_gap() - 8.0 and arena.door_passes(DungeonLayout.Dir.LEFT, global_position.y, half_y):
+		if x < r.position.x + _bbox_left_gap() - 22.0 and arena.door_passes(DungeonLayout.Dir.LEFT, global_position.y, half_y):
 			return arena.clamp_to_range(DungeonLayout.Dir.LEFT, y, half_y)
-		if x > r.end.x - _bbox_right_gap() + 8.0 and arena.door_passes(DungeonLayout.Dir.RIGHT, global_position.y, half_y):
+		if x > r.end.x - _bbox_right_gap() + 22.0 and arena.door_passes(DungeonLayout.Dir.RIGHT, global_position.y, half_y):
 			return arena.clamp_to_range(DungeonLayout.Dir.RIGHT, y, half_y)
 		var min_y := r.position.y
 		var max_y := r.end.y - 0.01

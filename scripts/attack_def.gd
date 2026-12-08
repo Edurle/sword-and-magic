@@ -22,7 +22,7 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var active_from := 0.1
 @export var active_to := 0.2
 ## 判定框, 相对脚底原点: position.x = 向前距离, position.y = 离地高度(向上为正), size = (向前长度, 高度)
-@export var box := Rect2(8, 16, 72, 88)
+@export var box := Rect2(22, 44, 197, 241)
 ## 跳跃时判定框是否跟随身体高度(空中攻击为 true, 地面冲击类为 false)
 @export var follow_height := true
 ## 这一段的伤害: 100 攻击力时的数值(见 Hitbox.damage)
@@ -32,7 +32,7 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 这一段的伤害是什么属性(和 DNF 的火 / 冰 / 光 / 暗一样, 配置里技能 / 怪物的一招的 element): 攻方的属强、目标的属抗按它算,
 ## 伤害的最后一步再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken)。无属性的攻击(普攻 / 没写 element 的)不吃属强
 @export var element := Element.NONE
-@export var knockback := 240.0
+@export var knockback := 658.0
 ## > 0 时把目标击飞到空中
 @export var launch := 0.0
 ## 这一下把目标放倒多久(秒, 见 down_time): 0 = 没写。写了 launch(击飞)又没写 down 的, 落地之后按 DEFAULT_DOWN 倒地
@@ -79,7 +79,7 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON }
 ## 持续区域(field): 持续几秒、每隔几秒结算一下、地面上的椭圆有多大(横向半径, 纵深半径)、中心在人物前面多远、跟不跟着人物走
 @export var field_time := 0.0
 @export var interval := 0.5
-@export var radius := Vector2(80.0, 32.0)
+@export var radius := Vector2(219.0, 88.0)
 @export var reach := 0.0
 @export var follow := false
 ## 召唤物(summon): 怪物表里 ally 的那一种、存在几秒、同时最多几只、生命是怪物表里的几倍
@@ -96,7 +96,7 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var hover := false
 @export var land := false
 ## 在空中放 land 的动作时往下落的速度(像素 / 秒)
-const LAND_SPEED := 1500.0
+const LAND_SPEED := 4114.0
 
 ## 配置里写的属性(ItemDB.ELEMENTS 的 id: fire / ice / light / dark) -> Element; 不认识的是 NONE
 static func element_of(id: String) -> Element:

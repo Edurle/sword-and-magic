@@ -154,7 +154,7 @@ const DEFAULT_ANIM := "attack"
 const DEFAULT_DURATION := 0.4
 const DEFAULT_FX := Color(1.0, 0.97, 0.85)
 ## 判定段里数值的默认值(和 AttackDef 一致)
-const DEFAULT_KNOCKBACK := 240.0
+const DEFAULT_KNOCKBACK := 658.0
 const DEFAULT_LAUNCH := 0.0
 const DEFAULT_HITSTOP := 0.05
 const DEFAULT_STUN := 0.25
@@ -179,7 +179,7 @@ const KIND_KEYS := [MELEE_KEYS, SHOT_KEYS, FIELD_KEYS, SUMMON_KEYS]
 const DEBUFF_KEYS := ["name", "time", "stats"]
 ## 持续区域不写 interval / radius 时的值
 const DEFAULT_FIELD_INTERVAL := 0.5
-const DEFAULT_FIELD_RADIUS := Vector2(80.0, 32.0)
+const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的

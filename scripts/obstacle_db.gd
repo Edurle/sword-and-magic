@@ -5,12 +5,12 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   obstacles  每种障碍物一份, 每个:
-##       {"id": "ruin_pillar", "visual": "res://assets/obstacles/ruin_pillar.png", "size": [72, 40]}
+##       {"id": "ruin_pillar", "visual": { "image": "res://assets/obstacles/ruin_pillar.png", "scale": 2.74 }, "size": [197, 110]}
 ##     id          必填, 不能重复
 ##     visual      可选: 画面(一段 visual, 写法见 Art 的文件头); 不写 = 程序画的方块(用下面的颜色)。
 ##                 画面的底边中点对在占地区域底边的中点上, 所以图要按占地的大小画
 ##     size        必填: 脚底占地 [宽, 纵深](像素; 宽 <= MAX_WIDTH, 纵深 <= MAX_DEPTH——一定留得出绕行的路, 和 Room.MAX_BLOCK_DEPTH 一致)
-##     height      可选: 方块在屏幕上的视觉高度(像素, > 0), 不写 48。有画面时用不上
+##     height      可选: 方块在屏幕上的视觉高度(像素, > 0), 不写 132。有画面时用不上
 ##     top / front 可选: 方块顶面 / 正面的颜色(#rrggbb), 不写是 Obstacle 的默认色。有画面时用不上
 ##
 ## 想让一个地牢用图片的障碍: 往 obstacles 里加几种, 再到地牢的配置里写上 obstacles。
@@ -19,8 +19,8 @@ extends RefCounted
 
 const PATH := "res://data/obstacles.json"
 ## 占地的上限: 宽(再宽一屏的房间摆不下几块)/ 纵深(一定留得出绕行的路; 和 Room.MAX_BLOCK_DEPTH 是同一个数, 测试比对)
-const MAX_WIDTH := 256
-const MAX_DEPTH := 56
+const MAX_WIDTH := 700
+const MAX_DEPTH := 128
 
 ## id -> ObstacleDef, 按配置里的顺序
 static var _defs: Dictionary = {}

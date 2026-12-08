@@ -4,9 +4,9 @@ extends Node2D
 ## Entity 中了眩晕才建它、眩晕过了把它藏起来(见 Entity._sync_ailment_look); 它自己每帧跟着包围盒的顶边走、转圈
 
 ## 绕头顶的椭圆(横半径, 纵半径) / 星星多大 / 离包围盒的顶多远
-const ORBIT := Vector2(16.0, 4.0)
-const STAR_RADIUS := 3.0
-const GAP := 12.0
+const ORBIT := Vector2(44.0, 11.0)
+const STAR_RADIUS := 8.0
+const GAP := 33.0
 const COLOR := Color("ffd24a")
 ## 一秒转几弧度
 const SPIN := 6.0

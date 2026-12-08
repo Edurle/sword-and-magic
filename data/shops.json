@@ -1,5 +1,5 @@
 {
-	"gold": { "name": "Gold", "color": "#ffd96a", "max": 200000000, "image": "res://assets/drops/gold.png" },
+	"gold": { "name": "Gold", "color": "#ffd96a", "max": 200000000, "image": { "image": "res://assets/drops/gold.png", "scale": 2.74 } },
 	"sell_ratio": 0.25,
 	"buyback_max": 24,
 	"shops": [

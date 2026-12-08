@@ -4,10 +4,11 @@ extends RefCounted
 ## 只放数据, 不依赖场景节点。钱和买卖的规则在 Inventory 里, 商店窗口在 ShopUI 里。
 ##
 ## 配置文件的结构:
-##   gold        金币: {"name": "Gold", "color": "#ffd96a", "max": 200000000, "image": "res://assets/drops/gold.png"}
+##   gold        金币: {"name": "Gold", "color": "#ffd96a", "max": 200000000, "image": {"image": "res://assets/drops/gold.png", "scale": 2.74}}
 ##     name / color   金币的名字(英文原文, 翻译键)和颜色(#rrggbb); 界面上写在钱的旁边
 ##     max            人物身上最多带多少(和 DNF 一样有上限; 捡金币到了上限就捡不动了, 见 Inventory.add_gold)
-##     image          可选(任务 44): 地上的金币堆摆的那张图(按原尺寸、底边对着脚底); 不写 = 程序画的一小堆金币(见 GroundGold)
+##     image          可选(任务 44): 地上的金币堆摆的那张图(底边对着脚底; 按文件的尺寸画, 要缩放写 scale): 一段路径, 或者
+##                    {"image": 路径, "scale": 倍数}(写法见 Art 的文件头); 不写 = 程序画的一小堆金币(见 GroundGold)
 ##   sell_ratio  卖给商店得多少钱 = 道具的定价(items.json 的 price) x 它。0.25 = 定价的四分之一
 ##   buyback_max 一家商店最多记着几条卖出去的东西(回购用): 超了最旧的挤掉
 ##   shops       商店, 每家:
@@ -56,6 +57,8 @@ static var _gold_color := DEFAULT_GOLD_COLOR
 static var _gold_max := DEFAULT_GOLD_MAX
 ## 地上的金币堆的图("" = 程序画的)
 static var _gold_image := ""
+## 金币堆的图怎么画(Art.parse 整理过的: 路径 + scale 等); 空 = 程序画的
+static var _gold_visual: Dictionary = {}
 ## 卖给商店的钱 = 定价 x 它
 static var _sell_ratio := 0.0
 static var _buyback_max := 1
@@ -93,6 +96,7 @@ static func _reset() -> void:
 	_gold_color = DEFAULT_GOLD_COLOR
 	_gold_max = DEFAULT_GOLD_MAX
 	_gold_image = ""
+	_gold_visual = {}
 	_sell_ratio = 0.0
 	_buyback_max = 1
 	errors = PackedStringArray()
@@ -114,12 +118,11 @@ static func _parse(data: Dictionary) -> void:
 	else:
 		_check_keys(gold, ["name", "color", "max", "image"], "gold")
 		_gold_image = ""
+		_gold_visual = {}
 		if gold.has("image"):
-			var image := str(gold["image"])
-			if Art.exists(image):
-				_gold_image = image
-			else:
-				_fail("gold 的 image 不存在(地上的金币堆摆的那张图): '%s'" % image)
+			_gold_visual = Art.parse(gold["image"], "gold 的 image(地上的金币堆摆的那张图)", _fail)
+			if not _gold_visual.is_empty():
+				_gold_image = str(_gold_visual["path"])
 	_gold_name = str(gold.get("name", DEFAULT_GOLD_NAME))
 	if _gold_name == "":
 		_fail("gold 的 name 不能是空的")
@@ -257,10 +260,15 @@ static func gold_max() -> int:
 	ensure_loaded()
 	return _gold_max
 
-## 地上的金币堆摆的那张图(配置里 gold 的 image); 没配返回 ""(程序画的)
+## 地上的金币堆摆的那张图的路径(配置里 gold 的 image); 没配返回 ""(程序画的)
 static func gold_image() -> String:
 	ensure_loaded()
 	return _gold_image
+
+## 金币堆的图怎么画(Art.parse 整理过的 visual: path / scale / offset ...); 没配返回 {}(程序画的)
+static func gold_visual() -> Dictionary:
+	ensure_loaded()
+	return _gold_visual
 
 ## 卖掉一个这种道具商店给多少金币(定价 x sell_ratio, 向下取整); 0 = 商店不收
 static func sell_price(def: ItemDef) -> int:

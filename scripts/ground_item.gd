@@ -6,11 +6,16 @@ extends GroundDrop
 ## 画面上从落点往上画图标, 名字(稀有度的颜色)写在下面, 史诗 / 传说再画一道光柱。
 ## 拾取由 Player 负责(nearest_item / try_pick_up), 这里只管显示。
 
-## 图标画多大, 名字的字号
-const ICON := 28.0
-const NAME_SIZE := 12
+## 图标画多大(没配掉落图的摆它), 名字的字号。图标跟着人物放大(占位的图标是按人物 105 高的时候定的), 名字是界面的字
+const ICON := 77.0
+const NAME_SIZE := 14
+## 掉落图 / 图标下面的影子和高亮圈(占位画法那一套坐标): 画的时候乘 PLACEHOLDER_SCALE
+const SHADOW := Vector2(11.0, 4.5)
+const HALO := Vector2(17.0, 7.0)
+## 名字上面的 X 键帽多大(跟着图标一起大)
+const BADGE := Rect2(-22.0, 0.0, 44.0, 44.0)
 ## 从手里扔出来的落在脚前多远
-const TOSS_DISTANCE := 46.0
+const TOSS_DISTANCE := 126.0
 
 ## 这一堆是什么、有几个
 var stack: ItemStack = null
@@ -55,8 +60,8 @@ static func scatter(world: Node2D, arena: Arena, from: Vector2, stacks: Array[It
 
 ## 从手里扔出来: 从人物的高度落到脚前一点(面朝的方向)
 static func toss(world: Node2D, arena: Arena, from: Vector2, facing: int, stack: ItemStack) -> GroundItem:
-	var want := from + Vector2(float(facing) * TOSS_DISTANCE, 8.0)
-	return _make(world, arena, from, landing_spot(world, arena, from, want, taken_spots(world)), stack, true, 44.0)
+	var want := from + Vector2(float(facing) * TOSS_DISTANCE, 22.0)
+	return _make(world, arena, from, landing_spot(world, arena, from, want, taken_spots(world)), stack, true, 121.0)
 
 ## 直接摆在地上, 不播弹出动画(Dungeon 把离开的房间里没捡的东西放回来时用)。dropped = 它原来是不是怪物掉的
 static func place(world: Node2D, arena: Arena, at: Vector2, stack: ItemStack, dropped := false) -> GroundItem:
@@ -105,32 +110,34 @@ func _draw() -> void:
 	if _beam():
 		_draw_beam(tint)
 	# 影子: 飞得越高越小越淡
-	var k := clampf(1.0 - height / 160.0, 0.4, 1.0)
-	_ellipse(Vector2.ZERO, Vector2(11.0, 4.5) * k, Color(0.0, 0.0, 0.0, 0.32 * k))
+	var k := clampf(1.0 - height / GroundDrop.FLY_HEIGHT, 0.4, 1.0) * GameData.PLACEHOLDER_SCALE
+	_ellipse(Vector2.ZERO, SHADOW * k, Color(0.0, 0.0, 0.0, 0.32 * k))
 	if highlighted and settled:
 		var pulse := 1.0 + 0.08 * sin(_time * 6.0)
-		_ellipse_line(Vector2.ZERO, Vector2(17.0, 7.0) * pulse, UiKit.KEY)
-	# 掉落图(任务 44, 配置里的 drop): 按原尺寸、底边对着脚底; 没配的还是图标(缩成一格大小)
+		_ellipse_line(Vector2.ZERO, HALO * pulse * GameData.PLACEHOLDER_SCALE, UiKit.KEY)
+	# 掉落图(任务 44, 配置里的 drop): 按 drop 的 scale、底边对着脚底; 没配的还是图标(缩成一格大小)
 	var tex := picture()
 	var drop_pic: Texture2D = tex if def.drop != "" else null
-	var pic_h := float(drop_pic.get_height()) if drop_pic != null else ICON
+	var pic_h := float(drop_pic.get_height()) * def.drop_scale.y if drop_pic != null else ICON
+	var pic_w := float(drop_pic.get_width()) * def.drop_scale.x if drop_pic != null else ICON
 	var top := -height - pic_h
 	if drop_pic != null:
-		draw_texture(drop_pic, Vector2(-drop_pic.get_width() * 0.5, top))
+		draw_texture_rect(drop_pic, Rect2(Vector2(-pic_w * 0.5, top), Vector2(pic_w, pic_h)), false)
 	elif tex != null:
 		draw_texture_rect(tex, Rect2(Vector2(-ICON * 0.5, top), Vector2(ICON, ICON)), false)
 	if stack.count > 1:
 		var text := str(stack.count)
-		draw_string_outline(font, Vector2(-ICON * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, ICON + 2.0, 13, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(-ICON * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, ICON + 2.0, 13, UiKit.TEXT)
+		draw_string_outline(font, Vector2(pic_w * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, pic_w + 2.0, 18, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(pic_w * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, pic_w + 2.0, 18, UiKit.TEXT)
 	# 名字(稀有度的颜色; 强化过的前面带等级): 落地之后才写 —— 刚弹出来的时候几件东西还挨在一起, 写了会叠
 	if settled:
 		var label_y := top - 5.0 if label_above else 16.0
 		var name := stack.prefix() + I18n.t(def.display_name)
-		draw_string_outline(font, Vector2(-90.0, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, 4, Color(0, 0, 0, 0.85))
-		draw_string(font, Vector2(-90.0, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, 180.0, NAME_SIZE, tint)
+		var half := maxf(150.0, font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x * 0.5 + 10.0)
+		draw_string_outline(font, Vector2(-half, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0, NAME_SIZE, 4, Color(0, 0, 0, 0.85))
+		draw_string(font, Vector2(-half, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0, NAME_SIZE, tint)
 		if highlighted:
-			UiKit.draw_key_badge(self, Rect2(-8.0, label_y - 38.0 if label_above else top - 22.0, 16.0, 16.0), SkillDB.action_key("pick_up"))
+			UiKit.draw_key_badge(self, Rect2(BADGE.position + Vector2(0.0, label_y - 96.0 if label_above else top - 60.0), BADGE.size), SkillDB.action_key("pick_up"))
 
 ## 史诗 / 传说: 一道往上淡出的光柱, 轻轻呼吸(DNF 的"闪光")
 func _beam() -> bool:
@@ -138,11 +145,11 @@ func _beam() -> bool:
 
 func _draw_beam(tint: Color) -> void:
 	var breath := 0.5 + 0.5 * sin(_time * 2.4)
-	var half := 7.0 + 2.0 * breath
-	var top := -210.0
+	var half := (7.0 + 2.0 * breath) * GameData.PLACEHOLDER_SCALE
+	var top := -210.0 * GameData.PLACEHOLDER_SCALE
 	draw_polygon(PackedVector2Array([Vector2(-half, -3.0), Vector2(half, -3.0), Vector2(half * 0.3, top), Vector2(-half * 0.3, top)]),
 		PackedColorArray([Color(tint, 0.55 + 0.15 * breath), Color(tint, 0.55 + 0.15 * breath), Color(tint, 0.0), Color(tint, 0.0)]))
-	draw_circle(Vector2.ZERO, 26.0, Color(tint, 0.14 + 0.06 * breath))
+	draw_circle(Vector2.ZERO, 26.0 * GameData.PLACEHOLDER_SCALE, Color(tint, 0.14 + 0.06 * breath))
 
 func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
 	draw_colored_polygon(_ellipse_points(center, radius), color)

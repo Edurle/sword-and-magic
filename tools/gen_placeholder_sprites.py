@@ -3,6 +3,9 @@
 
 这些只是用来验证碰撞方案的临时美术, 以后可以整体替换成自己的精灵图或 Spine。
 用法: python3 tools/gen_placeholder_sprites.py
+
+人物站着 288 像素高(画面高度 1280 x 720 的 40%; 1080p 的窗口里 432 像素)。下面的姿势还是按最早那一套坐标画的
+(人物看得见的高 105), 出图的时候整体放大 SCALE 倍; 怪物跟着同一个倍数, 和人物的相对大小不变。
 """
 import math
 import os
@@ -12,7 +15,8 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 OUT_DIR = os.path.join(ROOT, "assets", "sprites")
-SS = 4  # 超采样倍数, 最后缩放得到抗锯齿边缘
+SCALE = 288.0 / 105.0  # 出图的放大倍数: 人物看得见的高度 105 -> 288(最上面两行是几乎透明的一圈边, 不算)
+SS = 11  # 超采样倍数(画面上的一个像素采几个样), 最后缩放得到抗锯齿边缘。原来 4 x 1 = 4, 现在 4 x 2.74 = 11
 OUT = (34, 30, 44, 255)  # 描边色
 
 
@@ -21,6 +25,7 @@ class Canvas:
 
     def __init__(self, w, h, ground_x):
         self.w, self.h, self.gx = w, h, ground_x
+        self.ow, self.oh = round(w * SCALE), round(h * SCALE)   # 出图的大小
         self.img = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
 
@@ -61,7 +66,7 @@ class Canvas:
 
     def finish(self):
         # 预乘 alpha 后再缩放, 避免透明黑边缘产生的暗色描边
-        return self.img.convert("RGBa").resize((self.w, self.h), Image.LANCZOS).convert("RGBA")
+        return self.img.convert("RGBa").resize((self.ow, self.oh), Image.LANCZOS).convert("RGBA")
 
 
 def fall_rotate(img_ss, c, angle):
@@ -79,7 +84,7 @@ def fall_rotate(img_ss, c, angle):
     left = max(0, min(min(px - c.gx * SS, box[0]), big.size[0] - w))
     assert box[2] <= left + w and box[3] <= h, "躺倒的身体超出了画布: angle %s, bbox %s, window %s" % (angle, box, left)
     out = big.crop((left, 0, left + w, h))
-    return out.convert("RGBa").resize((c.w, c.h), Image.LANCZOS).convert("RGBA")
+    return out.convert("RGBa").resize((c.ow, c.oh), Image.LANCZOS).convert("RGBA")
 
 
 def extend(p0, angle_deg, length):
@@ -151,7 +156,7 @@ def draw_player(pose, rotate=0.0, fit=False):
         return fall_rotate(img, c, rotate)
     if rotate:
         img = img.rotate(rotate, center=c.P(0, 0), resample=Image.BICUBIC)
-    return img.convert("RGBa").resize((c.w, c.h), Image.LANCZOS).convert("RGBA")
+    return img.convert("RGBa").resize((c.ow, c.oh), Image.LANCZOS).convert("RGBA")
 
 
 def player_frames():
@@ -341,7 +346,7 @@ def draw_ogre(pose, rotate=0.0, fit=False):
         return fall_rotate(img, c, rotate)
     if rotate:
         img = img.rotate(rotate, center=c.P(0, 0), resample=Image.BICUBIC)
-    return img.convert("RGBa").resize((c.w, c.h), Image.LANCZOS).convert("RGBA")
+    return img.convert("RGBa").resize((c.ow, c.oh), Image.LANCZOS).convert("RGBA")
 
 
 def ogre_frames():

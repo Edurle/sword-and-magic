@@ -23,9 +23,9 @@ const DIRS := [Dir.LEFT, Dir.RIGHT, Dir.UP, Dir.DOWN]
 
 ## 一个单元在世界上占的像素(= 视口大小)
 const UNIT := Vector2(1280, 720)
-## 一个单元里地面的范围: 左右各留 MARGIN_X, 后墙 WALL_DEPTH, 前立面和它下面 FRONT_DEPTH(一屏的房间地面 1152 x 256)。
+## 一个单元里地面的范围: 左右各留 MARGIN_X, 后墙 WALL_DEPTH, 前立面和它下面 FRONT_DEPTH(一屏的房间地面 1088 x 256)。
 ## Room 按它铺地面; 门也要开在地面上(_link)
-const MARGIN_X := 64.0
+const MARGIN_X := 96.0
 const WALL_DEPTH := 336.0
 const FRONT_DEPTH := 128.0
 ## 一个房间几个单元

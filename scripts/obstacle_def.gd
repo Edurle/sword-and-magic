@@ -7,9 +7,9 @@ var id := ""
 ## 画面(Art.parse 整理过的 visual); 空 = 程序画的方块(用下面的颜色)
 var visual: Dictionary = {}
 ## 脚底占地(宽 × 纵深): 挡路用的(登记方式同 Obstacle)。画面的底边中点对在占地区域底边的中点上
-var size := Vector2(96, 40)
+var size := Vector2(263, 80)
 ## 方块在屏幕上的视觉高度(有画面时用不上)
-var height := 48.0
+var height := 132.0
 ## 方块顶面 / 正面的颜色(有画面时用不上)
 var top := Color("707789")
 var front := Color("414656")

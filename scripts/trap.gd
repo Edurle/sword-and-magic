@@ -160,7 +160,10 @@ func _show() -> void:
 func _draw() -> void:
 	if def == null or _art != null:
 		return   # 没有定义(不该出现)或者有画面: ArtNode 画的, 铁板不画了
-	var plate := Rect2(Vector2(-def.size.x * 0.5, 0.0), def.size)
+	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE), 范围先换回那一套坐标
+	var k := GameData.PLACEHOLDER_SCALE
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	var plate := Rect2(Vector2(-def.size.x / k * 0.5, 0.0), def.size / k)
 	draw_rect(plate, PLATE)
 	draw_rect(plate, EDGE, false, 2.0)
 	# 尖刺的口: 板子中间一排细缝

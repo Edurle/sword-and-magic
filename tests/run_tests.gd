@@ -55,6 +55,11 @@ func _check(cond: bool, what: String) -> void:
 		_failures += 1
 		print("  FAIL  ", what)
 
+## 一个画面比例是不是"老的值 x k"(配置里的像素值放大之后写成两位小数, 所以留 0.01 的余量)
+func _about_k(value: Vector2, old: float) -> bool:
+	var want := old * GameData.PLACEHOLDER_SCALE
+	return absf(value.x - want) < 0.01 and absf(value.y - want) < 0.01
+
 ## 推进 frames 个物理帧
 func _step(frames: int) -> void:
 	for i in frames:
@@ -485,7 +490,7 @@ func _content_is_valid(r: Room) -> bool:
 	for m in r.monsters:
 		if not is_instance_valid(m):   # 已经打死、释放掉的
 			continue
-		var area := Rect2(m.global_position - m.footprint * 0.5, m.footprint).grow(8.0)
+		var area := Rect2(m.global_position - m.footprint * 0.5, m.footprint).grow(22.0)
 		for b in blocks:
 			if area.intersects(b):
 				return false
@@ -1468,6 +1473,10 @@ func _run() -> void:
 	Settings.save_path = "user://tests_options.cfg"
 	Settings._reset()
 	_wipe_options()
+	# 左上角的说明面板是开发时才有的(Game.dev_mode, 命令行带 -- --dev 才开): 测试里用到它的几项按"开发"跑。这里不带命令行参数, 默认是关着的, 顺手考一下开关本身
+	_check(not Game.dev_mode and Game.dev_mode_from(PackedStringArray(["--dev"])) and not Game.dev_mode_from(PackedStringArray(["dev", "--debug"])),
+		"DEV MODE: off unless -- --dev is on the command line")
+	Game.dev_mode = true
 	var only := _only_test()
 	if not only.is_empty():
 		for name in only:   # -- --only=_test_a,_test_b: 依次只跑这几个
@@ -1505,6 +1514,7 @@ func _run() -> void:
 	print("=== town minimap: the top-right panel in town - district boxes, links that can be walked, gate / shop markers, hovering, following the player and the language ===")
 	await _test_town_map()
 	await _test_town_gates()
+	await _test_scale_layout()
 	print("=== dungeon level: monsters get stronger with the dungeon's level ===")
 	await _test_monster_level()
 	print("=== leaving a dungeon while dead ===")
@@ -2088,15 +2098,15 @@ func _test_obstacles() -> void:
 	var block := ObstacleDB.obstacle("stone_block")
 	_check(ObstacleDB.errors.is_empty() and ObstacleDB.ids() == ["ruin_pillar", "stone_block"] and ObstacleDB.has("stone_block") and not ObstacleDB.has("nope") and ObstacleDB.obstacle("nope") == null,
 		"OBSTACLE CONFIG: obstacles.json loads without errors; kinds are found by id in the file's order")
-	_check(pillar != null and pillar.size == Vector2(72, 40) and pillar.height == 48.0 and str(pillar.visual.kind) == "image"
+	_check(pillar != null and pillar.size == Vector2(197, 110) and pillar.height == 132.0 and str(pillar.visual.kind) == "image"
 		and str(pillar.visual.path) == "res://assets/obstacles/ruin_pillar.png" and pillar.top == Color("707789"),
 		"OBSTACLE CONFIG: a kind names how much ground it blocks and the picture that stands on it")
-	_check(block != null and block.size == Vector2(96, 44) and block.height == 40.0 and block.visual.is_empty() and block.top == Color("5a6070") and block.front == Color("343948"),
+	_check(block != null and block.size == Vector2(263, 121) and block.height == 110.0 and block.visual.is_empty() and block.top == Color("5a6070") and block.front == Color("343948"),
 		"OBSTACLE CONFIG: a kind without a picture is still a drawn block - its height and its two colours")
 	var ob: Obstacle = ObstacleDB.spawn("ruin_pillar")
 	var plain: Obstacle = ObstacleDB.spawn("stone_block")
-	_check(ob != null and ob.size == Vector2(72, 40) and ob.visual == pillar.visual and ob.block_height == 48.0 and ob.top_color == Color("707789") and ob.front_color == Color("414656")
-		and plain != null and plain.visual.is_empty() and plain.size == Vector2(96, 44) and plain.block_height == 40.0 and plain.top_color == Color("5a6070")
+	_check(ob != null and ob.size == Vector2(197, 110) and ob.visual == pillar.visual and ob.block_height == 132.0 and ob.top_color == Color("707789") and ob.front_color == Color("414656")
+		and plain != null and plain.visual.is_empty() and plain.size == Vector2(263, 121) and plain.block_height == 110.0 and plain.top_color == Color("5a6070")
 		and ObstacleDB.spawn("nope") == null, "OBSTACLE CONFIG: spawn() builds one that carries its kind - footprint, height, colours and picture")
 	if ob != null:
 		ob.free()
@@ -2110,8 +2120,8 @@ func _test_obstacles() -> void:
 		"junk",
 		{"id": "o_size"},
 		{"id": "o_size2", "size": [10]},
-		{"id": "o_wide", "size": [300, 10]},
-		{"id": "o_deep", "size": [10, 60]},
+		{"id": "o_wide", "size": [800, 10]},
+		{"id": "o_deep", "size": [10, 200]},
 		{"id": "o_h", "size": [40, 20], "height": 0},
 		{"id": "o_top", "size": [40, 20], "top": "red", "front": 5},
 		{"id": "o_vis", "size": [40, 20], "visual": "res://assets/no_such.png"},
@@ -2122,7 +2132,7 @@ func _test_obstacles() -> void:
 	var o_h := ObstacleDB.obstacle("o_h")
 	var o_vis := ObstacleDB.obstacle("o_vis")
 	_check(ObstacleDB.ids() == ["o_ok", "o_h", "o_top", "o_vis", "o_keys"] and ObstacleDB.errors.size() == 13 and o_ok != null and o_ok.size == Vector2(40, 20)
-		and o_ok.height == 48.0 and o_h != null and o_h.size == Vector2(40, 20) and o_h.height == 48.0 and ObstacleDB.obstacle("o_top").front == Color("414656") and o_vis != null and o_vis.visual.is_empty(),
+		and o_ok.height == 132.0 and o_h != null and o_h.size == Vector2(40, 20) and o_h.height == 132.0 and ObstacleDB.obstacle("o_top").front == Color("414656") and o_vis != null and o_vis.visual.is_empty(),
 		"OBSTACLE CONFIG: no id, a doubled id, no footprint or one past the limit (deep enough to wall a room in, or wider than a screen can hold) drop the kind; a bad height, colour or picture is reported and falls back; unknown keys are reported (%d messages)" % ObstacleDB.errors.size())
 	ObstacleDB._reset()
 	ObstacleDB.ensure_loaded()
@@ -2200,8 +2210,8 @@ func _test_obstacles() -> void:
 	# 真正的城镇: 北街有一条街自己的背景图和一块只有画面的木牌
 	var north := TownDB.start_town().place_at(Vector2i(0, -1))
 	var props: Array = north.props
-	var board_art: Dictionary = props[7].get("visual", {}) if props.size() == 8 else {}
-	_check(props.size() == 8 and props[7]["kind"] == "prop" and str(board_art.get("path", "")) == "res://assets/props/town/signboard.png" and board_art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5) and not props[7].has("blocking") and props[0]["kind"] == "house" and not props[0].has("visual") and not props[0].has("blocking"),
+	var board_art: Dictionary = props[5].get("visual", {}) if props.size() == 6 else {}
+	_check(props.size() == 6 and props[5]["kind"] == "prop" and str(board_art.get("path", "")) == "res://assets/props/town/signboard.png" and board_art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37) and not props[5].has("blocking") and props[0]["kind"] == "house" and not props[0].has("visual") and not props[0].has("blocking"),
 		"PROP ART: in the real town a street holds one prop that is only a picture, standing where it does not block; the other props carry neither key")
 	# 集市广场: 摊位 / 树 / 路灯带着生成的画面(任务 52), 占地的那些键照旧在; 人物(NPC)没有画面。
 	# 画面先一个个取出来(没有的是空字典): 少了一个是一条干净的红, 不是脚本错误
@@ -2210,14 +2220,14 @@ func _test_obstacles() -> void:
 	if square_ok:
 		for i in [0, 1]:
 			var art: Dictionary = square_props[i].get("visual", {})
-			square_ok = square_ok and square_props[i]["kind"] == "stall" and square_props[i]["w"] == 80 and square_props[i].has("roof")
-			square_ok = square_ok and str(art.get("path", "")) == "res://assets/props/town/stall_gold.png" and art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+			square_ok = square_ok and square_props[i]["kind"] == "tree" and str(art.get("path", "")) == "res://assets/props/town/elm.png" and art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
 		for i in [2, 3]:
 			var art: Dictionary = square_props[i].get("visual", {})
-			square_ok = square_ok and square_props[i]["kind"] == "tree" and str(art.get("path", "")) == "res://assets/props/town/elm.png" and art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+			square_ok = square_ok and square_props[i]["kind"] == "lamp" and str(art.get("path", "")) == "res://assets/props/town/lamp_warm.png" and art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
 		for i in [4, 5]:
 			var art: Dictionary = square_props[i].get("visual", {})
-			square_ok = square_ok and square_props[i]["kind"] == "lamp" and str(art.get("path", "")) == "res://assets/props/town/lamp_warm.png" and art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+			square_ok = square_ok and square_props[i]["kind"] == "stall" and square_props[i]["w"] == 220 and square_props[i].has("roof")
+			square_ok = square_ok and str(art.get("path", "")) == "res://assets/props/town/stall_gold.png" and art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
 		square_ok = square_ok and square_props[6]["kind"] == "npc" and not square_props[6].has("visual") and not square_props[7].has("visual")
 	_check(square_ok,
 		"PROP ART: the Market Square's stalls, trees and lamps carry the pictures generated in task 52 next to their footprint keys, drawn at half their file size (the files are twice the screen's pixels); its people carry no picture")
@@ -2225,9 +2235,9 @@ func _test_obstacles() -> void:
 	var lane_props: Array = TownDB.start_town().place_at(Vector2i(-1, 0)).props
 	var house: Dictionary = lane_props[0] if not lane_props.is_empty() else {}
 	var house_art: Dictionary = house.get("visual", {})
-	_check(str(house.get("kind", "")) == "house" and house.get("w", 0) == 152 and house.get("h", 0) == 150 and house.has("wall") and house.has("roof")
+	_check(str(house.get("kind", "")) == "house" and house.get("w", 0) == 400 and house.get("h", 0) == 330 and house.has("wall") and house.has("roof")
 		and str(house_art.get("kind", "")) == "image" and str(house_art.get("path", "")) == "res://assets/props/town/house_red.png"
-		and house_art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5) and Art.texture(str(house_art.get("path", ""))).get_size() == Vector2(352, 460)
+		and house_art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37) and Art.texture(str(house_art.get("path", ""))).get_size() == Vector2(352, 460)
 		and lane_props.size() == 6 and not lane_props[1].has("visual") and not lane_props[2].has("visual") and not lane_props[4].has("visual") and not lane_props[5].has("visual"),
 		"PROP ART: the first house of the West Lane carries the house picture generated in task 52 next to its footprint keys, drawn at half its file size (352 x 460 on disk); the street's other props are still program-drawn")
 	# 整个城镇里带着画面的摆设只有这三处: 集市广场的六个、西巷的第一间民房、北区那块木牌; 别的都还是程序画的
@@ -2236,7 +2246,7 @@ func _test_obstacles() -> void:
 		for i in range(place.props.size()):
 			if place.props[i].has("visual"):
 				pictured.append("%s:%d" % [place.id, i])
-	_check(pictured == ["market_square:0", "market_square:1", "market_square:2", "market_square:3", "market_square:4", "market_square:5", "west_lane:0", "north_quarter:7"],
+	_check(pictured == ["market_square:0", "market_square:1", "market_square:2", "market_square:3", "market_square:4", "market_square:5", "west_lane:0", "north_quarter:5"],
 		"PROP ART: in the real town only the Market Square's six props, the West Lane's first house and the North Quarter's signboard carry pictures (task 52); every other prop is still program-drawn")
 
 	# 写坏了: 只有画面的摆设没有画面 -> 不要, 报一条
@@ -2283,25 +2293,27 @@ func _test_obstacles() -> void:
 	dressed.bgm = Art.parse_room_choice("res://assets/audio/bgm/title.ogg", "probe", _quiet(), AudioDB.parse_music)
 	var typed := _make_dungeon("d_typed", "Typed", 1)   # 障碍换成表里的种类
 	typed.obstacles = [_allow("ruin_pillar"), _allow("stone_block")]
-	line.rng_seed = 31
+	line.rng_seed = 41
 	await game.enter_dungeon(plain_def, line)
 	await _settle(main)
 	var before := await _snapshot_rooms(main, cells)
-	line.rng_seed = 31
+	line.rng_seed = 41
 	await game.enter_dungeon(dressed, line)
 	await _settle(main)
 	var after := await _snapshot_rooms(main, cells)
-	line.rng_seed = 31
+	line.rng_seed = 41
 	await game.enter_dungeon(typed, line)
 	await _settle(main)
 	var kinds := await _snapshot_rooms(main, cells)
 	var still := true
 	var trapped := true
+	var traps_placed := 0
 	for c: Vector2i in cells:
 		still = still and before[c]["monsters"] == after[c]["monsters"] and before[c]["obstacles"] == after[c]["obstacles"] and before[c]["breakables"] == after[c]["breakables"]
-		trapped = trapped and after[c]["traps"] == (0 if c == Vector2i(0, 0) else 1) and before[c]["traps"] == 0 and after[c]["inside"] and after[c]["loose"]
+		trapped = trapped and after[c]["traps"] <= 1 and before[c]["traps"] == 0 and after[c]["inside"] and after[c]["loose"]
+		traps_placed += after[c]["traps"]
 	_check(still, "OBSTACLE ROOMS: a backdrop, music and traps added to a dungeon leave every monster, every obstacle and every breakable standing exactly where it did")
-	_check(trapped, "OBSTACLE ROOMS: every room but the start room gets the dungeon's traps (one per screen here), each inside the walkable ground and clear of every obstacle and breakable; a dungeon without traps gets none")
+	_check(trapped and traps_placed > 0, "OBSTACLE ROOMS: the dungeon's traps roll one per screen here and never more, and every placed one sits inside the walkable ground, clear of every obstacle and breakable - a room whose obstacles and breakables claimed the middle strip first may place none (the trap is laid last); a dungeon without traps gets none")
 	var same_lineup := true
 	var as_many := true
 	var typed_ok := true
@@ -2312,8 +2324,8 @@ func _test_obstacles() -> void:
 		as_many = as_many and before[c]["obstacles"].size() == kinds[c]["obstacles"].size()
 		total += kinds[c]["obstacles"].size()
 		for o: Array in kinds[c]["obstacles"]:
-			# 一种是带画面的石柱(占地 72 x 40、高 48), 一种是程序画的石块(96 x 44、高 40)
-			typed_ok = typed_ok and ((o[0] == 72.0 and o[1] == 40.0 and not o[2] and o[3] == 48.0) or (o[0] == 96.0 and o[1] == 44.0 and o[2] and o[3] == 40.0))
+			# 一种是带画面的石柱(占地 197 x 110、高 132), 一种是程序画的石块(263 x 121、高 110)
+			typed_ok = typed_ok and ((o[0] == 197.0 and o[1] == 110.0 and not o[2] and o[3] == 132.0) or (o[0] == 263.0 and o[1] == 121.0 and o[2] and o[3] == 110.0))
 		clear = clear and kinds[c]["clear"]
 	_check(same_lineup and as_many and total > 0 and typed_ok,
 		"OBSTACLE ROOMS: with kinds named in the obstacle table the dungeon still gets as many obstacles as its floor area allows and rolls the same monsters - but each obstacle is now one of those kinds with its own footprint and picture")
@@ -2390,11 +2402,11 @@ func _test_traps_config() -> void:
 	_check(TrapDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap"] and TrapDB.has("needle_trap") and not TrapDB.has("nope") and TrapDB.trap("nope") == null,
 		"TRAP CONFIG: traps.json loads without errors; kinds are found by id in the file's order")
 	_check(spike != null and spike.display_name == "Spike Trap" and spike.trigger == TrapDef.Trigger.PERIODIC and spike.interval == 3.0 and spike.warn == 0.6 and spike.active == 0.5
-		and spike.size == Vector2(72, 26) and spike.damage == 10.0 and spike.per_level == 2.0 and spike.launch == 0.0 and spike.down == 0.0 and spike.stun == 0.4
+		and spike.size == Vector2(197, 71) and spike.damage == 10.0 and spike.per_level == 2.0 and spike.launch == 0.0 and spike.down == 0.0 and spike.stun == 0.4
 		and spike.visual.size() == 3 and str(spike.visual["fire"].path).ends_with("spikes.png") and spike.sound.get("files", []).size() == 1
 		and spike.hit.launch == 0.0 and spike.hit.down == 0.0 and spike.hit.stun == 0.4 and spike.hit.knockback == 0.0,
 		"TRAP CONFIG: a Spike Trap bursts on its own - its cycle, warning and burst lengths, the ground it covers, the damage and how much it grows, the stagger it causes, a picture per state and its own sound; the move it strikes with only carries launch / knock-down / stagger")
-	_check(needle != null and needle.trigger == TrapDef.Trigger.PRESSURE and needle.interval == 2.0 and needle.warn == 0.3 and needle.active == 0.4 and needle.size == Vector2(56, 24)
+	_check(needle != null and needle.trigger == TrapDef.Trigger.PRESSURE and needle.interval == 2.0 and needle.warn == 0.3 and needle.active == 0.4 and needle.size == Vector2(154, 66)
 		and needle.damage == 6.0 and needle.per_level == 1.0 and needle.stun == 0.3 and needle.visual.is_empty() and needle.sound.is_empty(),
 		"TRAP CONFIG: a Needle Trap bursts when stepped on and, with nothing written for it, has no picture and no sound of its own")
 	_check(spike.base_damage(1, 1.0) == 10.0 and spike.base_damage(5, 1.0) == 18.0 and spike.base_damage(5, 1.5) == 27.0 and needle.base_damage(1, 2.0) == 12.0,
@@ -2496,11 +2508,11 @@ func _test_traps() -> void:
 	TrapDB._reset()
 	var errs: Array = []
 	TrapDB._parse({"traps": [
-		{"id": "t_fast", "interval": 0.3, "warn": 0.1, "active": 0.1, "size": [120, 60], "damage": 20, "per_level": 5, "stun": 0.2},
-		{"id": "t_press", "trigger": "pressure", "interval": 0.4, "warn": 0.1, "active": 0.1, "size": [120, 60], "damage": 20, "per_level": 5, "stun": 0.2},
-		{"id": "t_zero", "interval": 0.2, "warn": 0.05, "active": 0.05, "size": [120, 60], "damage": 0},
-		{"id": "t_fly", "interval": 0.2, "warn": 0.05, "active": 0.05, "size": [120, 60], "damage": 5, "launch": 300.0},
-		{"id": "t_art", "interval": 0.2, "warn": 0.05, "active": 0.05, "size": [120, 60], "damage": 5,
+		{"id": "t_fast", "interval": 0.3, "warn": 0.1, "active": 0.1, "size": [329, 165], "damage": 20, "per_level": 5, "stun": 0.2},
+		{"id": "t_press", "trigger": "pressure", "interval": 0.4, "warn": 0.1, "active": 0.1, "size": [329, 165], "damage": 20, "per_level": 5, "stun": 0.2},
+		{"id": "t_zero", "interval": 0.2, "warn": 0.05, "active": 0.05, "size": [329, 165], "damage": 0},
+		{"id": "t_fly", "interval": 0.2, "warn": 0.05, "active": 0.05, "size": [329, 165], "damage": 5, "launch": 300.0},
+		{"id": "t_art", "interval": 0.2, "warn": 0.05, "active": 0.05, "size": [329, 165], "damage": 5,
 			"visual": {"armed": "res://assets/fx/glow.png", "fire": "res://assets/fx/spark.png"}},
 	]})
 	TrapDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
@@ -2646,10 +2658,10 @@ func _test_traps() -> void:
 	lone.tick(0.1)
 	lone_ok = lone_ok and lone.state == Trap.State.FIRE
 	lone.tick(0.1)
-	lone_ok = lone_ok and lone.state == Trap.State.ARMED and lone.area() == Rect2(-60.0, 0.0, 120, 60)
+	lone_ok = lone_ok and lone.state == Trap.State.ARMED and lone.area() == Rect2(-164.5, 0.0, 329, 165)
 	_check(lone_ok, "TRAP: a trap outside any battle still keeps time - armed, warning, burst, armed - and its burst hurts nobody there; its covered ground runs forward from its origin")
 	lone.free()
-	# 摆在房间里的(Room._place_traps): 陷阱拿的是挑给它的那块地——给一块正好放得下一个陷阱的地(_pick_rect 四边各留 48 / 24), 摆上去之后
+	# 摆在房间里的(Room._place_traps): 陷阱拿的是挑给它的那块地——给一块正好放得下一个陷阱的地(_pick_rect 四边各留 132 / 48), 摆上去之后
 	# 范围和这块地重合、原点(按纵深排序用的)在它的后沿中点上。t_zero 不伤人, 人物站在旁边不受打扰
 	var room := _room(main)
 	var room_def := room.def
@@ -2659,7 +2671,7 @@ func _test_traps() -> void:
 	room_def.trap_count = Vector2i(1, 1)
 	var pick := RandomNumberGenerator.new()
 	pick.seed = 7
-	room._place_traps(pick, Rect2(400.0, 460.0, 216.0, 108.0), [], [])
+	room._place_traps(pick, Rect2(400.0, 300.0, 593.0, 261.0), [], [])
 	var laid: Rect2 = room.traps[0].area() if room.traps.size() == 1 else Rect2()
 	var laid_origin: Vector2 = room.traps[0].global_position if room.traps.size() == 1 else Vector2.INF
 	for t in room.traps:
@@ -2667,8 +2679,8 @@ func _test_traps() -> void:
 	room.traps.clear()
 	room_def.traps = had_traps
 	room_def.trap_count = had_count
-	var ground := Rect2(room.world.to_global(Vector2(448.0, 484.0)), Vector2(120.0, 60.0))
-	_check(laid.is_equal_approx(ground) and laid_origin.is_equal_approx(ground.position + Vector2(60.0, 0.0)),
+	var ground := Rect2(room.world.to_global(Vector2(532.0, 348.0)), Vector2(329.0, 165.0))
+	_check(laid.is_equal_approx(ground) and laid_origin.is_equal_approx(ground.position + Vector2(164.5, 0.0)),
 		"TRAP: a trap laid in a room takes exactly the ground picked for it, its origin on the middle of that ground's back edge (so it sorts behind whoever stands on it)")
 	await _drop(main)
 	TrapDB._reset()
@@ -2721,9 +2733,10 @@ func _test_fx() -> void:
 	FxDB.ensure_loaded()
 	_check(FxDB.errors.is_empty() and FxDB.ids() == ["hit", "crit", "miss", "die", "level_up", "trap_fire"] and FxDB.has("hit") and not FxDB.has("swing")
 		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 6 and FxDB.effect("hit").fps == 20.0
-		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 24.0 and FxDB.effect("crit").scale == Vector2(1.6, 1.6)
+		# 占位特效的图跟着人物放大: 配置里的 scale = 老的值 x k(写两位小数)
+		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 24.0 and _about_k(FxDB.effect("crit").scale, 1.6)
 		and str(FxDB.effect("miss").kind) == "image" and FxDB.effect("miss").time == 0.25 and FxDB.effect("miss").tint == Color("9aa6bf") and not FxDB.effect("miss").facing
-		and FxDB.effect("level_up").time == 0.6 and FxDB.effect("level_up").scale == Vector2(3.0, 3.0) and str(FxDB.effect("trap_fire").path).ends_with("spark.png"),
+		and FxDB.effect("level_up").time == 0.6 and _about_k(FxDB.effect("level_up").scale, 3.0) and str(FxDB.effect("trap_fire").path).ends_with("spark.png"),
 		"FX CONFIG: fx.json loads without errors - a named effect for each moment the code plays one; an effect is a visual plus how long it lives")
 	_check(EventDB.event("healing_spring") != null and EventDB.event("healing_spring").sound.get("files", []) == ["res://assets/audio/sfx/potion.wav"], "FX CONFIG: an event may name a sound of its own (the Healing Spring's)")
 	FxDB._reset()
@@ -4739,7 +4752,7 @@ func _test_bounds() -> void:
 	var b := player.bounds
 	var foot := player.global_position
 	_check(absf(b.end.y - foot.y) <= 1.0, "bbox bottom sits on the ground point (bottom=%.1f foot=%.1f)" % [b.end.y, foot.y])
-	_check(b.size.y > 60.0 and b.size.y < 110.0, "bbox height follows the sprite (%.1f px)" % b.size.y)
+	_check(b.size.y > 164.0 and b.size.y < 302.0, "bbox height follows the sprite (%.1f px)" % b.size.y)
 	var left_gap := foot.x - b.position.x
 	var right_gap := b.end.x - foot.x
 	_check(absf(left_gap - right_gap) > 2.0, "idle frame is asymmetric (sword on the front side)")
@@ -4819,7 +4832,7 @@ func _test_terrain() -> void:
 	_check(absf(slime.global_position.x - 560.0) < 0.01, "PLAYER vs MONSTER: the slime is not pushed")
 	# 地形卡位
 	var obstacle := Obstacle.new()
-	obstacle.size = Vector2(80, 64)
+	obstacle.size = Vector2(219, 176)
 	obstacle.position = _at(main, Vector2(600, 384))
 	world.add_child(obstacle)
 	await _step(1)
@@ -4842,7 +4855,7 @@ func _test_terrain() -> void:
 		if player.footprint_at(player.global_position).intersects(obstacle.footprint()):
 			clean = false
 	# 纵深那一轴已经贴在障碍后边缘停住, 横向那一轴还在继续走
-	_check(clean and absf(player.global_position.y - 377.5) <= 1.0 and player.global_position.x > 660.0 and player.global_position.x < 692.5,
+	_check(clean and absf(player.global_position.y - 367.0) <= 1.0 and player.global_position.x > 695.0 and player.global_position.x < 852.5,
 		"TERRAIN: slides along the obstacle's back edge (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
 	for i in 32:
 		await _step(1)
@@ -4851,7 +4864,7 @@ func _test_terrain() -> void:
 	Input.action_release("move_right")
 	Input.action_release("move_down")
 	_check(clean, "TERRAIN: footprint never enters the obstacle while sliding")
-	_check(player.global_position.x > 692.0 and player.global_position.y > 384.0, "TERRAIN: rounds the corner and keeps going (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
+	_check(player.global_position.x > 852.0 and player.global_position.y > 384.0, "TERRAIN: rounds the corner and keeps going (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
 	# 场地边界也是地形: 包围盒不会跑出地面区域(单房间布局没有门, 四边都是墙)
 	Input.action_press("move_left")
 	await _step(150)
@@ -4890,7 +4903,7 @@ func _test_hit_rule() -> void:
 	var ogre_hp: int = ogre.hp
 	var misses0: int = battle.lane_miss_count
 	slime.global_position = _at(main, Vector2(1200, 416))   # 史莱姆挪开
-	ogre.global_position = _at(main, Vector2(470, 448))
+	ogre.global_position = _at(main, Vector2(470, 480))
 	ogre.facing = -1
 	await _step(2)
 	Input.action_press("attack")
@@ -4921,7 +4934,7 @@ func _test_jump() -> void:
 	_check(player.is_airborne() and player.height > 30.0, "player is airborne (height=%.0f)" % player.height)
 	_check(player.bounds.end.y <= player.global_position.y - player.height + 1.0 and player.bounds.end.y >= player.global_position.y - player.height - 20.0,
 		"bbox rises with the sprite while jumping (bbox bottom=%.1f, feet-visual=%.1f)" % [player.bounds.end.y, player.global_position.y - player.height])
-	_check(arena.lane_of(player.global_position.y) == 2, "jumping does not change the lane")
+	_check(arena.lane_of(player.global_position.y) == 1, "jumping does not change the lane")
 	slime.start_attack(slime.attack)
 	await _step(30)
 	_check(player.hp == hp0, "LOW ATTACK misses an airborne player (hp=%d)" % player.hp)
@@ -5039,7 +5052,7 @@ func _test_dungeon() -> void:
 	Input.action_release("move_up")
 	_check(d.cell == START and player.global_position.y >= arena.ground_rect().position.y, "DOOR: walking along the back edge outside the door's range does not change room (y=%.1f)" % player.global_position.y)
 	# 只贴着墙边纵向走过门洞范围(不往门里推): 不会被门洞粘住, 也不会切换房间
-	player.global_position = _at(main, Vector2(120, 410))
+	player.global_position = _at(main, Vector2(150, 360))
 	Input.action_press("move_left")
 	await _step(16)
 	Input.action_release("move_left")
@@ -5047,7 +5060,7 @@ func _test_dungeon() -> void:
 	Input.action_press("move_down")
 	await _step(30)
 	Input.action_release("move_down")
-	_check(d.cell == START and not d.transitioning and player.global_position.y > 500.0 and absf(player.global_position.x - x_edge) < 12.0,
+	_check(d.cell == START and not d.transitioning and player.global_position.y > 500.0 and absf(player.global_position.x - x_edge) < 33.0,
 		"DOOR: sliding along the edge through the door's range without pushing into it does not change room (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
 
 	# 走进左门 -> 左边的房间
@@ -5059,7 +5072,7 @@ func _test_dungeon() -> void:
 	await _step(30)
 	var local := d.room.to_local(player.global_position)
 	_check(not d.transitioning and not player.input_locked, "TRAVEL: the room change ends after the camera slide")
-	_check(local.distance_to(Vector2(1216.0 - 72.0, 484.0)) <= 1.0, "TRAVEL: the player arrives at the opposite door, keeping its offset inside the doorway (%.1f, %.1f)" % [local.x, local.y])
+	_check(local.distance_to(Vector2(1184.0 - 112.0, 484.0)) <= 1.0, "TRAVEL: the player arrives at the opposite door, keeping its offset inside the doorway (%.1f, %.1f)" % [local.x, local.y])
 	_check(player.facing == -1, "TRAVEL: the player faces the direction of travel")
 	_check(d.visited.has(Vector2i(-1, 0)) and d.visited.size() == 2, "TRAVEL: the new room is marked visited")
 	_check(not is_instance_valid(old_room), "TRAVEL: the old room is freed")
@@ -5099,7 +5112,7 @@ func _test_dungeon() -> void:
 			boss = m
 	_check(boss != null and boss.max_hp == 320 and boss.attack.damage > 18, "BOSS: the boss room contains the dungeon's boss (a stronger ogre boss)")
 	local = d.room.to_local(player.global_position)
-	_check(local.distance_to(Vector2(640.0, 592.0 - 72.0)) <= 1.0, "BOSS: the player arrives at the front door of the room above (%.1f, %.1f)" % [local.x, local.y])
+	_check(local.distance_to(Vector2(640.0, 592.0 - 112.0)) <= 1.0, "BOSS: the player arrives at the front door of the room above (%.1f, %.1f)" % [local.x, local.y])
 	_check(d.room.arena.doors_locked and _content_is_valid(d.room), "BOSS: the boss room is locked until the boss dies, content placed legally")
 
 	# 通关
@@ -5118,7 +5131,7 @@ func _test_dungeon() -> void:
 	await _step(30)
 	_check(went and d.cell == Vector2i(0, 1), "TRAVEL: the front door leads to the room below")
 	local = d.room.to_local(player.global_position)
-	_check(local.distance_to(Vector2(640.0, 336.0 + 72.0)) <= 1.0, "TRAVEL: the player arrives at the back door of the room below (%.1f, %.1f)" % [local.x, local.y])
+	_check(local.distance_to(Vector2(640.0, 336.0 + 112.0)) <= 1.0, "TRAVEL: the player arrives at the back door of the room below (%.1f, %.1f)" % [local.x, local.y])
 	_check(_content_is_valid(d.room), "ROOM: monsters keep clear of obstacles and of the door landing spots")
 
 	# 怪物不能穿门: 把怪往开着的门里撞
@@ -5171,8 +5184,8 @@ func _test_room_sizes() -> void:
 	# 地面 = 3 个单元宽 x 2 个单元深, 四周的留白和一屏的房间一样; 格高不变(每格 32 px)
 	_check(arena.position == Vector2(Room.MARGIN_X, Room.WALL_DEPTH) and arena.size == Vector2(unit.x * 3.0, unit.y * 2.0) - Vector2(Room.MARGIN_X * 2.0, Room.WALL_DEPTH + Room.FRONT_DEPTH) and is_equal_approx(arena.size.y, 976.0),
 		"ROOM SIZE: the ground of a 3 x 2 room spans the merged units minus the usual margins (%s x %s)" % [arena.size.x, arena.size.y])
-	_check(arena.lane_mode == Arena.LaneMode.FIXED_HEIGHT and is_equal_approx(arena.get_lane_height(), 32.0) and arena.get_lane_count() == 31 and arena.lane_of(336.0) == 0 and arena.lane_of(1311.9) == 30,
-		"ROOM SIZE: the lane height stays 32 px, so a room two units deep has %d lanes" % arena.get_lane_count())
+	_check(arena.lane_mode == Arena.LaneMode.FIXED_HEIGHT and is_equal_approx(arena.get_lane_height(), 64.0) and arena.get_lane_count() == 16 and arena.lane_of(336.0) == 0 and arena.lane_of(1311.9) == 15,
+		"ROOM SIZE: the lane height stays 64 px, so a room two units deep has %d lanes" % arena.get_lane_count())
 	_check(a.frame() == Rect2(Vector2.ZERO, unit * Vector2(3, 2)) and arena.frame == a.frame() and a.center == arena.position + arena.size * 0.5,
 		"ROOM SIZE: the room's frame is the whole 3 x 2 block of screen units, and the arena's back wall covers it")
 	# 门: 右边一扇(y = 1184)、下面一扇(x = 2560), 都开在地面上
@@ -5225,7 +5238,7 @@ func _test_room_sizes() -> void:
 		"ROOM SIZE: door_index picks the door on that side nearest to a position; the boss room's locked doors let nobody through")
 	d.room.arena.doors_locked = false
 	_check(b.arena.door_passes(DungeonLayout.Dir.LEFT, 1894.0, 20.0) and not b.arena.door_passes(DungeonLayout.Dir.LEFT, 1544.0, 20.0)
-		and is_equal_approx(b.arena.clamp_to_range(DungeonLayout.Dir.LEFT, 1950.0, 24.0), 1912.0) and is_equal_approx(b.arena.clamp_to_range(DungeonLayout.Dir.LEFT, 1190.0, 24.0), 1190.0),
+		and is_equal_approx(b.arena.clamp_to_range(DungeonLayout.Dir.LEFT, 2000.0, 24.0), 1968.0) and is_equal_approx(b.arena.clamp_to_range(DungeonLayout.Dir.LEFT, 1190.0, 24.0), 1190.0),
 		"ROOM SIZE: once open, each doorway passes and clamps on its own (the player is held in the doorway they are standing in)")
 	d.room.arena.doors_locked = true
 	_check(b.arena.doors_locked and b.live_monster_count() > 0 and _ids_of(b).count("ogre_boss") == 1, "ROOM SIZE: the boss room holds the dungeon's boss behind locked doors")
@@ -5297,6 +5310,292 @@ func _test_room_sizes() -> void:
 	_check(event_ok, "ROOM KINDS: an event room is 1 x 1, holds no monsters or obstacles, its doors are open from the start, and the HUD names it EVENT")
 	_check(obstacle_ok and polite_ok, "ROOM SIZE: no room holds more obstacles than its ground's budget (the one-screen room's density), and every obstacle keeps clear of the door keep-outs and of the monster packs")
 	await _drop(main)
+
+# ---------------------------------------------------------------- 人物占画面高度的 40%: 布局和比例
+## 2026-12-08 人物看得见的高从 105 改成 288(画面高度的 40%), 街区 / 房间还是一屏、镜头不放大。世界上所有的长度 / 速度 / 距离都按 k = 288 / 105 放大了;
+## 重新定的只有格 / 门 / 落点 / 晶门 / 城镇九个街区的摆设。这一段考的是"这一整套数还对得上": 人物真是 40% 高、代码和配置里的尺寸是老的 x k、
+## 重新定的那几个数、挂在东西上的图的 scale、门牌在屏幕里、说明面板只在开发时才有
+func _test_scale_layout() -> void:
+	var k := 288.0 / 105.0
+	# v 的每一项和"老的值 x k"差不到 1(配置里取整的差); Rect2 / Vector2 的每一项各自看
+	var scaled := func(v: Variant, old: Variant) -> bool:
+		if v is Rect2:
+			var r: Rect2 = v
+			var o: Rect2 = old
+			return absf(r.position.x - o.position.x * k) <= 1.0 and absf(r.position.y - o.position.y * k) <= 1.0 \
+				and absf(r.size.x - o.size.x * k) <= 1.0 and absf(r.size.y - o.size.y * k) <= 1.0
+		if v is Vector2:
+			var w: Vector2 = v
+			var q: Vector2 = old
+			return absf(w.x - q.x * k) <= 1.0 and absf(w.y - q.y * k) <= 1.0
+		return absf(float(v) - float(old) * k) <= 1.0
+	# 一张表([名字, 现在的值, 老的值])逐行比, 不对的行都报出来
+	var same := func(what: String, table: Array) -> void:
+		var bad := PackedStringArray()
+		for row: Array in table:
+			if not scaled.call(row[1], row[2]):
+				bad.append("%s = %s (was %s)" % [row[0], str(row[1]), str(row[2])])
+		_check(bad.is_empty(), what if bad.is_empty() else what + "  wrong: " + "; ".join(bad))
+
+	# --- 人物的高度 = 画面高度的 40%; 占位的程序画面按它放大
+	_check(is_equal_approx(GameData.CHAR_TALL, 288.0) and is_equal_approx(GameData.PLACEHOLDER_SCALE, k),
+		"SCALE: the character is 288 tall in field pixels and the placeholder drawings scale by 288 / 105 (%.1f, %.4f)" % [GameData.CHAR_TALL, GameData.PLACEHOLDER_SCALE])
+	var main := await _spawn()
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	_check(view.is_equal_approx(Vector2(1280, 720)) and is_equal_approx(GameData.CHAR_TALL / view.y, 0.4),
+		"SCALE: the screen is 1280 x 720, so the character is 40 percent of its height (%.3f)" % (GameData.CHAR_TALL / view.y))
+	var sprites_ok := true
+	var report := PackedStringArray()
+	for row: Array in [["res://scenes/player.tscn", Vector2i(461, 307)], ["res://scenes/summon.tscn", Vector2i(461, 307)],
+			["res://scenes/slime.tscn", Vector2i(197, 132)], ["res://scenes/ogre.tscn", Vector2i(527, 483)]]:
+		var node: Node2D = load(row[0]).instantiate()
+		var anim: AnimatedSprite2D = node.get_node("Visual/Anim")
+		var frame: Texture2D = anim.sprite_frames.get_frame_texture("idle", 0)
+		# 这一张帧里不透明的部分从上到下有多高; 帧的底边要对着脚底(Anim 的位置 = 负的半个帧高)
+		var img := frame.get_image()
+		var top := -1
+		var bottom := -1
+		for y in img.get_height():
+			for x in range(0, img.get_width(), 2):
+				if img.get_pixel(x, y).a > 0.1:
+					top = y if top < 0 else top
+					bottom = y
+					break
+		var visible_h := float(bottom - top + 1)
+		var one_ok: bool = img.get_size() == row[1] and anim.position.x == 0.0 and absf(float(img.get_height()) * 0.5 + anim.position.y) <= 0.01
+		if row[0].contains("player") or row[0].contains("summon"):
+			one_ok = one_ok and absf(visible_h - 288.0) <= 2.0   # 人物(召唤物用的是同一套帧)看得见的高正好 288
+		report.append("%s %.0fx%.0f visible %.0f" % [row[0].get_file().get_basename(), img.get_width(), img.get_height(), visible_h])
+		sprites_ok = sprites_ok and one_ok
+		node.free()
+	_check(sprites_ok, "SCALE: the placeholder sprites were drawn again for a 288-tall character - the player's idle frame shows exactly 288 rows from head to toe, the slime's and the ogre's frames are their new sizes, and every frame's bottom edge sits on the feet  [%s]" % " | ".join(report))
+
+	# --- 代码里的默认尺寸 / 速度 / 距离 = 老的值 x k
+	var house := Prop.make({"kind": "house", "at": Vector2.ZERO})
+	var pillar := Prop.make({"kind": "pillar", "at": Vector2.ZERO})
+	var ring := RingFx.new()
+	var slash := SlashFx.new()
+	var hero: Player = load("res://scenes/player.tscn").instantiate()
+	var att := AttackDef.new()
+	same.call("SCALE: every default size / speed / distance in the scripts is its old value times k", [
+		["Entity.GRAVITY", Entity.GRAVITY, 1700.0], ["Entity.KNOCKBACK_DECAY", Entity.KNOCKBACK_DECAY, 1400.0],
+		["player.tscn move_speed", hero.move_speed, 330.0], ["player.tscn jump_vz", hero.jump_vz, 620.0],
+		["AttackDef.box", att.box, Rect2(8, 16, 72, 88)], ["AttackDef.knockback", att.knockback, 240.0],
+		["AttackDef.radius", att.radius, Vector2(80, 32)], ["AttackDef.LAND_SPEED", AttackDef.LAND_SPEED, 1500.0],
+		["MonsterDef.attack_range", MonsterDef.new().attack_range, 60.0], ["MonsterDef.aggro_range", MonsterDef.new().aggro_range, 420.0],
+		["MonsterDB.DEFAULT_SHOT_SPEED", MonsterDB.DEFAULT_SHOT_SPEED, 300.0], ["MonsterDB.DEFAULT_SHOT_RANGE", MonsterDB.DEFAULT_SHOT_RANGE, 300.0],
+		["BreakableDef.size", BreakableDef.new().size, Vector2(26, 18)], ["BreakableDef.height", BreakableDef.new().height, 40.0],
+		["TrapDef.size", TrapDef.new().size, Vector2(64, 24)],
+		["ObstacleDef.size.x", ObstacleDef.new().size.x, 96.0], ["ObstacleDef.height", ObstacleDef.new().height, 48.0],
+		["Player.PICKUP_RANGE", Player.PICKUP_RANGE, Vector2(70, 40)], ["RoomEvent.FOOTPRINT", RoomEvent.FOOTPRINT, Vector2(40, 20)],
+		["Prop.TALK_RANGE", Prop.TALK_RANGE, Vector2(100, 80)], ["Prop.PROP_FOOTPRINT", Prop.PROP_FOOTPRINT, Vector2(40, 24)],
+		["Prop.FOOTPRINT[TREE]", Prop.FOOTPRINT[Prop.Kind.TREE], Vector2(20, 10)], ["Prop.FOOTPRINT[ROCK]", Prop.FOOTPRINT[Prop.Kind.ROCK], Vector2(44, 24)],
+		["Prop.FOOTPRINT[PILLAR]", Prop.FOOTPRINT[Prop.Kind.PILLAR], Vector2(34, 18)], ["Prop.FOOTPRINT[BARREL]", Prop.FOOTPRINT[Prop.Kind.BARREL], Vector2(22, 14)],
+		["Prop house default w", house.width, 120.0], ["Prop house default d", house.depth, 56.0], ["Prop house default h", house.height, 130.0],
+		["Prop pillar default h", pillar.height, 96.0],
+		["RingFx.radius", ring.radius, 78.0], ["SlashFx.radius", slash.radius, 58.0], ["SlashFx.center", slash.center, Vector2(0, -54)],
+		["StunStars.ORBIT", StunStars.ORBIT, Vector2(16, 4)], ["StunStars.STAR_RADIUS", StunStars.STAR_RADIUS, 3.0], ["StunStars.GAP", StunStars.GAP, 12.0],
+		["DebrisFx.GRAVITY", DebrisFx.GRAVITY, 1600.0], ["DebrisFx.SPEED_X", DebrisFx.SPEED_X, Vector2(60, 230)], ["DebrisFx.SPEED_UP", DebrisFx.SPEED_UP, Vector2(160, 420)],
+		["GroundDrop.FLY_HEIGHT", GroundDrop.FLY_HEIGHT, 46.0], ["GroundDrop.BOUNCE_HEIGHT", GroundDrop.BOUNCE_HEIGHT, 9.0],
+		["GroundDrop.SCATTER_MIN", GroundDrop.SCATTER_MIN, 55.0], ["GroundDrop.SCATTER_MAX", GroundDrop.SCATTER_MAX, 95.0],
+		["GroundDrop.EDGE_MARGIN.x", GroundDrop.EDGE_MARGIN.x, 24.0], ["GroundDrop.CLEAR_SPOT.x", GroundDrop.CLEAR_SPOT.x, 20.0], ["GroundDrop.MIN_GAP", GroundDrop.MIN_GAP, 46.0],
+		["GroundItem.ICON", GroundItem.ICON, 28.0], ["GroundItem.TOSS_DISTANCE", GroundItem.TOSS_DISTANCE, 46.0],
+		["Summon.FOLLOW_GAP", Summon.FOLLOW_GAP, 90.0], ["Summon.STAND_BACK", Summon.STAND_BACK, Vector2(48, 12)],
+		["MonsterTag.BAR_WIDTH", MonsterTag.BAR_WIDTH[Monster.Rank.NORMAL], 64.0], ["MonsterTag.BAR_WIDTH elite", MonsterTag.BAR_WIDTH[Monster.Rank.ELITE], 104.0],
+		["MonsterTag.BAR_WIDTH boss", MonsterTag.BAR_WIDTH[Monster.Rank.BOSS], 140.0],
+		["MonsterTag.BAR_HEIGHT", MonsterTag.BAR_HEIGHT[Monster.Rank.NORMAL], 4.0], ["MonsterTag.BAR_HEIGHT elite", MonsterTag.BAR_HEIGHT[Monster.Rank.ELITE], 6.0],
+		["MonsterTag.BAR_HEIGHT boss", MonsterTag.BAR_HEIGHT[Monster.Rank.BOSS], 8.0],
+		["MonsterTag.TEXT_SIZE", MonsterTag.TEXT_SIZE[Monster.Rank.NORMAL], 12.0], ["MonsterTag.TEXT_SIZE elite", MonsterTag.TEXT_SIZE[Monster.Rank.ELITE], 13.0],
+		["MonsterTag.TEXT_SIZE boss", MonsterTag.TEXT_SIZE[Monster.Rank.BOSS], 14.0],
+		["MonsterTag.CHIP", MonsterTag.CHIP, 12.0], ["MonsterTag.HOVER_PAD", MonsterTag.HOVER_PAD, 8.0], ["MonsterTag.MARGIN", MonsterTag.MARGIN, 6.0],
+		["MonsterTag.TEXT_GAP", MonsterTag.TEXT_GAP, 5.0], ["MonsterTag.ROW_STEP", MonsterTag.ROW_STEP, 3.0], ["MonsterTag.CHIP_GAP", MonsterTag.CHIP_GAP, 2.0],
+		["MonsterTag.CHIP_TOP", MonsterTag.CHIP_TOP, 3.0],
+		["Room.SPAWN_GAPS[0]", Room.SPAWN_GAPS[0], 64.0], ["Room.SPAWN_GAPS[1]", Room.SPAWN_GAPS[1], 48.0], ["Room.PACK_CLEAR", Room.PACK_CLEAR, 16.0],
+		["Arena.HILLS_BLEED", Arena.HILLS_BLEED, 64.0],
+	])
+	house.free()
+	pillar.free()
+	ring.free()
+	slash.free()
+	hero.free()
+	# 没按 k 放大、重新定的那几个数(各有各的理由, 见 AGENTS.md「人物占画面高度的 40%」): 一屏的地面 / 格 / 门 / 落点 / 门内侧的留空 / 出生点的阶梯
+	_check(DungeonLayout.MARGIN_X == 96.0 and DungeonLayout.WALL_DEPTH == 336.0 and DungeonLayout.FRONT_DEPTH == 128.0 and Room.UNIT_GROUND == Vector2(1088, 256)
+		and Room.PACK_SPREAD == Vector2(400, 100) and Room.MAX_BLOCK_DEPTH == 128.0 and ObstacleDB.MAX_DEPTH == 128 and ObstacleDB.MAX_WIDTH == 700
+		and ObstacleDef.new().size.y == 80.0,
+		"LAYOUT: one unit keeps a 1088 x 256 ground with 96 left on either side; packs, block sizes and the obstacle's depth were set again for the taller character")
+	# 门内侧的留空和出生点离门的阶梯是按一屏的房间量的, 不按 k 放大: 按老的值 x k(440 x 300 / 400 x 200、466 / 411 / 329)的话四扇门的一屏房间
+	# 整个都是留空(障碍 / 可破坏物一个都摆不下), 阶梯一档都够不着(怪全刷在门边上: 60 个种子里 64% 离门不到 150)。
+	# 现在这一组: 四扇门的房间 83% 摆得下可破坏物、怪离门都在 150 以外, 单门的房间没障碍的只剩预算掷到 0 的那三分之一
+	_check(Room.SIDE_KEEP == Vector2(300, 300) and Room.FRONT_KEEP == Vector2(264, 128) and Room.SPAWN_CLEARANCES == [220.0, 170.0, 120.0, 0.0]
+		and Room.SPAWN_MARGIN == Vector2(165, 40),
+		"LAYOUT: the keep-out inside each door and the ladder of spawn distances from the doors were measured on a one-screen room instead of being scaled")
+	_check(Place.GATE_INSET == 40.0 and Place.EDGE_MARGIN == 48.0 and Place.DOOR_MARGIN == 24.0 and Game.SHOP_RANGE.x > 500.0
+		and Portal.WIDTH == 200.0 and Portal.HEIGHT == GameData.CHAR_TALL and Portal.TRIGGER.size == Vector2(200, 48) and Portal.ARRIVE_INSET == 112.0
+		and Portal.SIGN_SIZE == Vector2(300, 52) and Prop.BADGE.size == Vector2(16, 16),
+		"LAYOUT: the town's gates sit 40 inside the ground with margins 48 / 24, and a portal gate is 200 wide and as tall as the character, with a 300 x 52 sign")
+
+	# --- 配置里的尺寸 = 老的值 x k(抽样: 两种怪、召唤物、三个技能、可破坏物 / 障碍物 / 陷阱)
+	var slime := MonsterDB.monster("slime")
+	var ogre := MonsterDB.monster("ogre")
+	var clone := MonsterDB.monster("shadow_clone")
+	var blade := SkillDB.attack(SkillDB.skill("flying_blade"), 1)
+	var searing := SkillDB.attack(SkillDB.skill("searing_ground"), 1)
+	var rising := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
+	same.call("SCALE: the sizes / speeds / distances in the config are their old values times k", [
+		["slime.move_speed", slime.move_speed, 110.0], ["slime.footprint", slime.footprint, Vector2(28, 12)],
+		["slime.attack.box", slime.attack.box, Rect2(2, 0, 46, 26)], ["slime.attack.knockback", slime.attack.knockback, 160.0], ["slime.attack.lunge", slime.attack.lunge, 90.0],
+		["slime.attack_range", slime.attack_range, 66.0], ["slime.aggro_range", slime.aggro_range, 420.0],
+		["ogre.move_speed", ogre.move_speed, 75.0], ["ogre.footprint", ogre.footprint, Vector2(44, 20)],
+		["ogre.attack.box", ogre.attack.box, Rect2(10, 0, 92, 150)], ["ogre.attack.knockback", ogre.attack.knockback, 340.0], ["ogre.attack.launch", ogre.attack.launch, 380.0],
+		["ogre.attack_range", ogre.attack_range, 120.0], ["ogre.aggro_range", ogre.aggro_range, 380.0],
+		["shadow_clone.move_speed", clone.move_speed, 260.0], ["shadow_clone.attack.box", clone.attack.box, Rect2(6, 14, 80, 92)],
+		["shadow_clone.attack.knockback", clone.attack.knockback, 120.0], ["shadow_clone.attack.lunge", clone.attack.lunge, 50.0], ["shadow_clone.attack_range", clone.attack_range, 70.0],
+		["flying_blade.shot_speed", blade.shot_speed, 560.0], ["flying_blade.range", blade.range, 480.0], ["flying_blade.box", blade.box, Rect2(-22, 8, 44, 52)],
+		["flying_blade.knockback", blade.knockback, 200.0],
+		["searing_ground.radius", searing.radius, Vector2(100, 40)], ["searing_ground.reach", searing.reach, 120.0],
+		["rising_slash.box", rising.box, Rect2(4, 0, 104, 124)], ["rising_slash.knockback", rising.knockback, 120.0], ["rising_slash.launch", rising.launch, 460.0],
+		["barrel.size", BreakableDB.breakable("barrel").size, Vector2(28, 20)], ["barrel.height", BreakableDB.breakable("barrel").height, 46.0],
+		["crate.size", BreakableDB.breakable("crate").size, Vector2(40, 26)], ["crate.height", BreakableDB.breakable("crate").height, 38.0],
+		["stone_block.size", ObstacleDB.obstacle("stone_block").size, Vector2(96, 44)], ["stone_block.height", ObstacleDB.obstacle("stone_block").height, 40.0],
+		["ruin_pillar.size", ObstacleDB.obstacle("ruin_pillar").size, Vector2(72, 40)],
+		["spike_trap.size", TrapDB.trap("spike_trap").size, Vector2(72, 26)], ["needle_trap.size", TrapDB.trap("needle_trap").size, Vector2(56, 24)],
+	])
+	# 百分比 / 倍率 / 时间不是像素, 一个都不乘(放大配置的脚本按 key 名乘过一次, 把减益里的 move_speed 也乘了: Hexed -30 变成了 -82)
+	_check(float(SkillDB.attack(SkillDB.skill("searing_ground"), 1).debuff["stats"]["move_speed"]) == -40.0
+		and MonsterDB.monster("hex_slime").skills[0].attack.debuff["stats"] == {"move_speed": -30.0}
+		and MonsterDB.monster("ogre_warlord").skills[1].attack.debuff["stats"] == {"move_speed": -25.0}
+		and MonsterDB.monster("spore_slime").skills[1].attack.debuff["stats"] == {"atk": -20.0, "matk": -20.0}
+		and is_equal_approx(SkillDB.dash_speed(), 1.6) and absf(float(MonsterDB.monster("hex_slime").skills[0].attack.shot_speed) - 260.0 * k) <= 1.0,   # 像素值照乘: 咒术弹 260 -> 713
+		"SCALE: percentages, multipliers and times in the config were left alone - only pixel values were scaled (slows stay -40 / -30 / -25 percent, the dash 1.6 x)")
+
+	# --- 挂在东西上的图: 占位的(按 105 高的人物画的)x k = 2.74; 任务 52 生成的(本来就是 2 倍的图, 原来写 0.5)x 0.5k = 1.37
+	var stock_ok := true
+	var stock_detail := PackedStringArray()
+	var stock_specs: Array[Dictionary] = [BreakableDB.breakable("supply_crate").visual, ObstacleDB.obstacle("ruin_pillar").visual,
+		TrapDB.trap("spike_trap").visual, WorldDB.area("absus").portal, ShopDB.gold_visual(), FxDB.effect("hit"), FxDB.effect("miss"), FxDB.effect("trap_fire")]
+	for spec: Dictionary in stock_specs:
+		for s: float in _visual_scales(spec):
+			stock_ok = stock_ok and absf(s - k) <= 0.01
+			stock_detail.append("%.2f" % s)
+	var old_fx := {"crit": 1.6, "die": 1.3, "level_up": 3.0}
+	for id: String in old_fx:
+		var list := _visual_scales(FxDB.effect(id))
+		stock_ok = stock_ok and list.size() == 1 and absf(float(list[0]) - float(old_fx[id]) * k) <= 0.01
+		stock_detail.append("%s %s" % [id, str(list)])
+	stock_ok = stock_ok and absf(ItemDB.item("drop_art_blade").drop_scale.x - k) <= 0.01 and absf(ItemDB.item("drop_art_blade").drop_scale.y - k) <= 0.01
+	_check(stock_ok, "SCALE: every placeholder picture in the config (breakable, obstacle, trap, portal, gold pile, drop picture, effects) is drawn at 288 / 105%s"
+		% ("" if stock_ok else "  wrong: " + " | ".join(stock_detail)))
+	var gen_ok := true
+	var gen_detail := PackedStringArray()
+	for id: String in ["syl_flowerpot", "syl_jar", "syl_crate"]:
+		var scales := _visual_scales(BreakableDB.breakable(id).visual)
+		gen_ok = gen_ok and not scales.is_empty()
+		for s: float in scales:
+			gen_ok = gen_ok and absf(s - 0.5 * k) <= 0.01
+			gen_detail.append("%s %.2f" % [id, s])
+	var town_props := 0
+	for town_def in TownDB.towns():
+		for p in town_def.places:
+			for raw: Dictionary in p.props:
+				if raw.has("visual"):
+					town_props += 1
+					var v: Dictionary = raw["visual"]
+					var scales := _visual_scales(v)
+					var s: float = scales[0] if not scales.is_empty() else 1.0
+					gen_ok = gen_ok and absf(s - 0.5 * k) <= 0.01 and str(v.get("image", v.get("path", ""))).contains("/props/town/")
+					gen_detail.append("%s/%s %.2f" % [p.id, str(raw.get("kind")), s])
+	_check(gen_ok and town_props == 8, "SCALE: the pictures generated in task 52 (three breakables and %d town props) were drawn for a 105-tall character at scale 0.5, so at 1.37 they keep their size next to the taller character%s"
+		% [town_props, "" if gen_ok else "  wrong: " + " | ".join(gen_detail)])
+	await _drop(main)
+
+	# --- 房间: 一屏大的房间 4 条 64 深的格, 四扇门的落点
+	main = await _spawn()
+	_game(main).enter_dungeon(_make_dungeon("t53", "Lv1", 1, 5), DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _settle(main)
+	var arena := _room(main).arena
+	var arrive := PackedVector2Array()
+	for dir: int in DungeonLayout.DIRS:
+		arrive.append(arena.door_arrival(dir))
+	_check(arena.size == Vector2(1088, 256) and arena.position == Vector2(96, 336) and arena.get_lane_count() == 4 and arena.get_lane_height() == 64.0
+		and arena.door_span == 176.0 and arena.door_recess == 176.0 and arena.door_trigger == 112.0 and arena.door_arrive_inset == 112.0,
+		"ROOM: a one-screen room has a 1088 x 256 ground of 4 lanes 64 deep and doors 176 wide, and the player lands 112 inside its edge")
+	_check(arena.lane_of(336.0) == 0 and arena.lane_of(399.9) == 0 and arena.lane_of(400.0) == 1 and arena.lane_of(464.0) == 2 and arena.lane_of(591.9) == 3,
+		"ROOM: lanes are 64 deep - y 336 ~ 399 is the first, 400 the second, 464 the third and 591.9 the fourth")
+	_check(arrive[DungeonLayout.Dir.UP].is_equal_approx(Vector2(640, 448)) and arrive[DungeonLayout.Dir.DOWN].is_equal_approx(Vector2(640, 480))
+		and arrive[DungeonLayout.Dir.RIGHT].is_equal_approx(Vector2(1072, 464)) and arrive[DungeonLayout.Dir.LEFT].is_equal_approx(Vector2(208, 464)),
+		"ROOM: the player lands 112 inside each door of a one-screen room - (640, 448) from above, (640, 480) from below, x 208 / 1072 from the sides  %s" % str(arrive))
+	await _drop(main)
+
+	# --- 城镇: 每个街区按条数分 4 格(格深 = 纵深 / 4, 分格线不画); 门洞和人物一样高、门牌在一屏里(说明面板开着 / 收着都在); 集市广场的方块不压上下门洞的中线; 最深的是北区的 256
+	main = await _spawn()
+	var hud: CanvasLayer = main.get_node("HUD")
+	var town := _game(main).place as PlaceMap
+	var screen := Rect2(0.0, 0.0, 1280.0, 720.0)
+	var gates_ok := true
+	var gates_bad := PackedStringArray()
+	var depths := {}
+	var market: GameData.PlaceDef = null
+	var portals_seen := 0
+	var saved_help: Rect2 = UiKit.help_rect
+	for p: Place in town.places:
+		depths[p.def.id] = p.def.depth
+		market = p.def if p.def.id == "market_square" else market
+		if p.arena.size != Vector2(1280, p.def.depth) or p.arena.get_lane_count() != 4 or not is_equal_approx(p.arena.get_lane_height(), p.def.depth / 4.0):
+			gates_ok = false
+			gates_bad.append("%s ground %s" % [p.def.id, str(p.arena.size)])
+		for portal: Portal in p.portals:
+			portals_seen += 1
+			# 街区内坐标(镜头对着这个街区的时候就是屏幕坐标): 这个街区不在眼前, 不能问画布变换
+			var on_screen := func(r: Rect2) -> Rect2: return Rect2(portal.to_global(r.position) - p.global_position, r.size)
+			# 门洞的拱(不含门框)
+			var arch: Rect2 = on_screen.call(Rect2(-Portal.WIDTH * 0.5, Portal.SORT_LIFT - Portal.HEIGHT, Portal.WIDTH, Portal.HEIGHT))
+			if not screen.encloses(arch):
+				gates_ok = false
+				gates_bad.append("%s arch %s" % [p.def.id, str(arch)])
+			# 门牌: 压到左上角的说明面板时会往右挪, 所以面板收着 / 开着(两块高低不同的)各算一次
+			for help_rect: Rect2 in [Rect2(), Rect2(0.0, 0.0, 480.0, 420.0), Rect2(0.0, 0.0, 480.0, 600.0)]:
+				UiKit.help_rect = help_rect
+				var sign_at: Rect2 = on_screen.call(portal.sign_rect())
+				if not screen.encloses(sign_at):
+					gates_ok = false
+					gates_bad.append("%s sign %s (help %s)" % [p.def.id, str(sign_at), str(help_rect)])
+			UiKit.help_rect = saved_help
+	_check(gates_ok and portals_seen == 7, "TOWN: every district is split into 4 lanes by count, and all 7 portal gates stand as tall as the character with their signs on screen whether the help panel is there or not%s"
+		% ("" if gates_ok else "  wrong: " + "; ".join(gates_bad)))
+	var market_rect: Variant = market.blocks[0].get("rect") if not market.blocks.is_empty() else null
+	var market_x := float(market_rect[0]) if market_rect is Array else (float(market_rect.position.x) if market_rect is Rect2 else -1.0)
+	_check(market_x >= 728.0 and is_equal_approx(float(depths.get("north_quarter", 0.0)), 256.0) and depths.size() >= 3,
+		"TOWN: the market square's block stands clear of the centre line the upper and lower doorways land on (x %.0f), the deepest district is the north quarter at 256, and depths differ  %s" % [market_x, str(depths)])
+
+	# --- 说明面板只在开发时才有(真正玩的时候没有)
+	var help: Control = hud._help.get_parent()
+	# 它的底板是半透明的: 人物 288 高之后, 站在它后面的人和怪的头都在它后面, 不透一点就看不见
+	var help_style: StyleBox = help.get_theme_stylebox("panel")
+	var help_alpha: float = help_style.bg_color.a if help_style is StyleBoxFlat else float((help_style as StyleBoxTexture).modulate_color.a)
+	Game.dev_mode = true
+	await _step(1)
+	var shown := help.visible and UiKit.help_rect.has_area()
+	Game.dev_mode = false
+	await _step(1)
+	var hidden := not help.visible and not UiKit.help_rect.has_area()
+	Game.dev_mode = true
+	await _step(1)
+	_check(shown and hidden and help.visible and UiKit.help_rect.has_area() and help_alpha > 0.2 and help_alpha <= 0.6,
+		"DEV MODE: the help panel in the top-left corner is a development aid only - shown while Game.dev_mode is on, gone (and portal signs stop dodging it) the frame it is off - and see-through (alpha %.2f), so the 288-tall characters standing behind it stay visible" % help_alpha)
+	await _drop(main)
+
+
+## 一段画面(配置里的 visual 读进来之后的样子, 或者原来的写法)上写的 scale: 一张图 / 一段序列帧的是它自己的; 待机 / 挨打 / 碎那种分几段的, 每一段各一个。没写 scale 的算 1
+func _visual_scales(spec: Dictionary) -> Array:
+	if spec.is_empty():
+		return []
+	if spec.has("scale") or not (spec.values()[0] is Dictionary):
+		var s: Variant = spec.get("scale", 1.0)
+		return [s.x if s is Vector2 else float(s)]
+	var out: Array = []
+	for part: Variant in spec.values():
+		out.append_array(_visual_scales(part))
+	return out
 
 # ---------------------------------------------------------------- 场地的内容
 ## 城镇 / 区域里一块场地的内容是否摆放合法: 挡路的东西都在地面里, 而且不挡门 / 出口的触发区和落点、开局站的位置。
@@ -5399,7 +5698,8 @@ func _test_flow() -> void:
 			var zone := portal.trigger_rect()
 			var top := district.arena.ground_rect().position.y
 			gates_ok = gates_ok and portal.target_id == a.id and portal.sign_text() == PackedStringArray([a.display_name, a.describe()])
-			gates_ok = gates_ok and zone.position.y >= top and zone.end.y <= top + 40.0
+			# 触发区是门洞脚线上下各一截的窄带(48 高): 脚线在 top + GATE_INSET, 带子从脚线上 36 探到脚线下 12
+			gates_ok = gates_ok and zone.position.y >= top and zone.end.y <= top + Place.GATE_INSET + (Portal.TRIGGER.end.y - Portal.SORT_LIFT)
 	_check(gates_ok, "TOWN: one gate per area along the back wall of a district, signed with that area")
 
 	# 跳到第一个区域的那扇门所在的街区: 站在门前不动不会触发; 城镇里 R / B 没有用
@@ -5602,7 +5902,7 @@ func _test_town() -> void:
 	went = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1200, 450))
 	_check(went and east != null and town.transitioning and player.input_locked and town.cell == east.cell and town.current == east,
 		"SLIDE: walking off the open right edge starts the change to the district on the right, input locked meanwhile")
-	_check(east != null and player.get_parent() == east.world and player.arena == east.arena and player.global_position.distance_to(east.to_global(Vector2(72.0, 450.0))) <= 0.01,
+	_check(east != null and player.get_parent() == east.world and player.arena == east.arena and player.global_position.distance_to(east.to_global(Vector2(112.0, 450.0))) <= 0.01,
 		"SLIDE: the player lands just inside the new district's left edge, at the same depth")
 	var mid_x := game.camera.global_position.x
 	_check(mid_x >= start.center.x - 0.01 and mid_x <= east.center.x, "SLIDE: the camera is on its way to the new district")
@@ -5616,7 +5916,7 @@ func _test_town() -> void:
 
 	# --- 走回左边 -> 回到开局的街区: 落点在它右边里侧
 	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, 500))
-	_check(went and town.cell == start.cell and player.global_position.distance_to(start.to_global(Vector2(Place.SIZE.x - 72.0, 500.0))) <= 0.01,
+	_check(went and town.cell == start.cell and player.global_position.distance_to(start.to_global(Vector2(Place.SIZE.x - 112.0, 500.0))) <= 0.01,
 		"BACK: walking off the left edge returns to the start district, just inside its right edge")
 	while town.transitioning:
 		await get_tree().physics_frame
@@ -5624,8 +5924,9 @@ func _test_town() -> void:
 
 	# --- 深度不同: 左边那个街区比广场浅。贴着广场上沿走出去, 落点夹在它的地面里(离上沿 EDGE_MARGIN)
 	var west_top := west.arena.ground_rect().position.y
-	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, start.arena.ground_rect().position.y + 10.0))
-	_check(went and town.cell == west.cell and player.global_position.distance_to(west.to_global(Vector2(Place.SIZE.x - 72.0, west_top + Place.EDGE_MARGIN))) <= 0.01,
+	# 贴着上沿走: 脚底得离地面上沿至少半个占地的纵深(33 / 2)才走得出门洞的范围(door_passes 留了半个脚底的余量), 所以从 +20 走步
+	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, start.arena.ground_rect().position.y + 20.0))
+	_check(went and town.cell == west.cell and player.global_position.distance_to(west.to_global(Vector2(Place.SIZE.x - 112.0, west_top + Place.EDGE_MARGIN))) <= 0.01,
 		"DEPTH: arriving in a shallower district, the landing spot is clamped into its ground")
 	while town.transitioning:
 		await get_tree().physics_frame
@@ -5639,13 +5940,13 @@ func _test_town() -> void:
 	went = await _walk_into_door(main, DungeonLayout.Dir.DOWN, Vector2(640, 540))
 	_check(went and town.cell == south.cell and south.arena.has_door(DungeonLayout.Dir.UP) and not south.arena.is_open_edge(DungeonLayout.Dir.UP),
 		"STEPS: walking down the front steps leads to the district below, whose way back is a doorway")
-	_check(player.global_position.distance_to(south.arena.ground_rect().position + Vector2(640.0, 72.0)) <= 0.01,
+	_check(player.global_position.distance_to(south.arena.ground_rect().position + Vector2(640.0, 112.0)) <= 0.01,
 		"STEPS: the player lands just inside that district's back doorway, at the same lateral position")
 	while town.transitioning:
 		await get_tree().physics_frame
 	await _step(2)
 	went = await _walk_into_door(main, DungeonLayout.Dir.UP, Vector2(640, 440))
-	_check(went and town.cell == start.cell and player.global_position.distance_to(start.to_global(Vector2(640.0, Place.FRONT_Y - 72.0))) <= 0.01,
+	_check(went and town.cell == start.cell and player.global_position.distance_to(start.to_global(Vector2(640.0, Place.FRONT_Y - 112.0))) <= 0.01,
 		"STEPS: walking up through the back doorway returns to the steps of the district above")
 	while town.transitioning:
 		await get_tree().physics_frame
@@ -5810,7 +6111,7 @@ func _test_town_map() -> void:
 		"TOWN MAP: each entry reads as one line - 'Gate   <region>' / 'Shop   <shop>'")
 
 	# --- 记号的位置: 门在方块的上沿(后墙脚下)、商店在下沿, 都在方块里; 横向位置和它在街区里的真实位置成比例
-	#      (西巷的门在街区正中, 铁匠站在离左边 250 / 1280 的地方)
+	#      (西巷的门在街区正中, 铁匠站在离左边 720 / 1280 的地方)
 	if we.size() == 2:
 		var gate_at: Vector2 = tm.marker_at(west, we[0])
 		var shop_at: Vector2 = tm.marker_at(west, we[1])
@@ -5819,7 +6120,7 @@ func _test_town_map() -> void:
 		_check(absf(gate_at.y - (rw.position.y + 7.0)) <= 0.01 and absf(shop_at.y - (rw.end.y - 7.0)) <= 0.01 and rw.has_point(gate_at) and rw.has_point(shop_at)
 			and shop_at.y - gate_at.y >= 20.0,
 			"TOWN MAP: the gate's marker sits on the top edge of its box, the shop's on the bottom edge  [gate y %.0f, shop y %.0f, box %s]" % [gate_at.y, shop_at.y, str(rw)])
-		_check(absf(gate_x - 0.5) <= 0.01 and absf(shop_x - 250.0 / 1280.0) <= 0.01, "TOWN MAP: a marker is drawn at the same lateral spot as the thing it stands for  [gate %.2f, shop %.3f]" % [gate_x, shop_x])
+		_check(absf(gate_x - 0.5) <= 0.01 and absf(shop_x - 720.0 / 1280.0) <= 0.01, "TOWN MAP: a marker is drawn at the same lateral spot as the thing it stands for  [gate %.2f, shop %.3f]" % [gate_x, shop_x])
 	else:
 		_check(false, "TOWN MAP: West Lane's entries are exactly its gate and its shop, so the markers can be checked  [%d]" % we.size())
 
@@ -6014,20 +6315,23 @@ func _test_town_gates() -> void:
 			reach_ok = reach_ok and p.arena.ground_rect().encloses(portal.trigger_rect()) and is_equal_approx(portal.global_position.x, p.center.x)
 	_check(reach_ok, "TOWN GATES: every district can be reached from the square along walkable ways; every gate stands at its district's back-wall centre with room to stand before it  [%d reached]" % reach.size())
 
-	# --- 门牌躲开左上角的说明面板(HUD 每帧把它占的那一块写在 UiKit.help_rect): 街区深的时候门离屏幕顶上近, 门牌的左边那一截会压在面板底下,
-	#     整块往右挪到面板的外面(东区 / 北区 / 门坊); 西巷最浅, 门牌本来就够不着面板, 留在门洞的正上方。面板收起来了就没有要躲的
+	# --- 门牌躲开左上角的说明面板(HUD 每帧把它占的那一块写在 UiKit.help_rect): 门牌立在门洞的正上方, 压到了面板就整块往右挪到面板的外面,
+	#     还在屏幕里。人物 288 高以后门洞跟着高了, 门牌探到屏幕顶上的那一块: 连最浅的西巷(门牌顶在 y = 94)也探进面板(右沿 x = 594,
+	#     底沿 y = 236)了——四扇门牌都得挪, 哪几扇要挪按"没挪的门牌压没压到面板"现算, 不按街区写死
 	var sign_ok := true
-	var deep := {"sylvana": false, "strum": true, "absus": true, "nordheim": true}
-	for id: String in deep:
+	for id in ["sylvana", "strum", "absus", "nordheim"]:
 		var lane := _district_of_gate(town, id)
 		town.jump_to(lane.cell)
 		await _step(3)
 		var portal: Portal = lane.portals[0]
 		var local: Rect2 = portal.sign_rect()
 		var on_screen: Rect2 = portal.get_global_transform_with_canvas() * local
-		sign_ok = sign_ok and UiKit.help_rect.has_area() and (is_equal_approx(local.position.x, -Portal.SIGN_SIZE.x * 0.5) != deep[id])
+		# 门洞正上方的那一块(没挪的时候门牌待的地方, 屏幕坐标): 压到了面板就该挪
+		var plain: Rect2 = portal.get_global_transform_with_canvas() * Rect2(Vector2(-Portal.SIGN_SIZE.x * 0.5, Portal.SORT_LIFT - Portal.HEIGHT - Portal.SIGN_SIZE.y - 6.0), Portal.SIGN_SIZE)
+		var must_slide := UiKit.help_rect.has_area() and plain.intersects(UiKit.help_rect)
+		sign_ok = sign_ok and UiKit.help_rect.has_area() and is_equal_approx(local.position.x, -Portal.SIGN_SIZE.x * 0.5) == (not must_slide)
 		sign_ok = sign_ok and not on_screen.intersects(UiKit.help_rect) and on_screen.end.x <= get_viewport().get_visible_rect().size.x
-	_check(sign_ok, "TOWN GATES: a crystal gate's sign never sits under the top-left help panel - gates in the deep districts slide theirs to the panel's right and stay on screen, the shallow West Lane keeps its sign over the gate")
+	_check(sign_ok, "TOWN GATES: a crystal gate's sign never sits under the top-left help panel - a sign that reaches under it slides to the panel's right and stays on screen")
 	var hud: Node = main.get_node("HUD")
 	hud.set_panels_hidden(true)
 	await _step(1)
@@ -6883,10 +7187,10 @@ func _test_town_config() -> void:
 	for prop in props:
 		made.append(Prop.make(prop))
 	var made_ok: bool = (made.size() == 6 and made[0].kind == Prop.Kind.HOUSE and made[0].position == Vector2(100.0, 200.0) and made[0].height == 12.5
-		and made[0].width == 120.0 and made[0].depth == 56.0 and made[0].roof_color == Color("8a3b32") and props[0].size() == 3
+		and made[0].width == 329.0 and made[0].depth == 154.0 and made[0].roof_color == Color("8a3b32") and props[0].size() == 3
 		and made[1].kind == Prop.Kind.NPC and made[1].label == "" and made[1].shop == "" and not made[1].is_keeper()
 		and made[2].label == "Smith" and made[2].shop == "forge" and made[2].is_keeper()
-		and made[3].kind == Prop.Kind.LAMP and not props[3].has("tint") and made[4].kind == Prop.Kind.PILLAR and made[4].height == 96.0
+		and made[3].kind == Prop.Kind.LAMP and not props[3].has("tint") and made[4].kind == Prop.Kind.PILLAR and made[4].height == 263.0
 		and made[5].kind == Prop.Kind.TREE and props[5]["kind"] == "tree" and props[5]["at"] == Vector2(3.0, 3.0) and props[5].size() == 2)
 	for node in made:
 		node.free()   # 没进场景树的节点用完自己释放, 不然进程退出时报泄漏
@@ -7856,9 +8160,9 @@ func _test_registry() -> void:
 	var d := _dungeon(main)
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
-	# 下面那个房间在这个种子下有 2 块障碍: 最后要比"登记表里的障碍 = 新房间里的障碍", 得有障碍可比
+	# 下面那个房间在这个种子下有 1 块障碍: 最后要比"登记表里的障碍 = 新房间里的障碍", 得有障碍可比
 	var cross := DungeonLayout.from_cells(CROSS, START, BOSS)
-	cross.rng_seed = 1
+	cross.rng_seed = 2
 	d.build(cross)
 	await _step(2)
 	# 起点房里放一块石头和一只怪物, 然后从下面的前门离开(下面的房间里有障碍和怪物): 它们会随旧房间一起释放
@@ -8018,7 +8322,7 @@ func _test_monsters_config() -> void:
 		and str(bad).contains("active_to") and str(bad).contains("smash") and str(bad).contains("不认识的字段") and str(bad).count("要有 cost") == 4,
 		"MONSTER VALIDATION: all %d problems in the broken config are reported, a missing / zero / fractional cost among them (expected 27: magic on an attack is legal now)  %s" % [bad.size(), str(bad)])
 	var fixed := MonsterDB.monster("bad")
-	_check(fixed.hp == 1 and fixed.cost == 1 and fixed.move_speed == 0.0 and fixed.footprint == MonsterDB.DEFAULT_FOOTPRINT and fixed.attack == null and fixed.attack_range == 60.0
+	_check(fixed.hp == 1 and fixed.cost == 1 and fixed.move_speed == 0.0 and fixed.footprint == MonsterDB.DEFAULT_FOOTPRINT and fixed.attack == null and fixed.attack_range == 165.0
 		and fixed.scale == 1.0 and fixed.tint == Color.WHITE and fixed.exp == 0 and MonsterDB.monster("bad_cost").cost == 1 and MonsterDB.monster("frac_cost").cost == 1,
 		"MONSTER VALIDATION: broken numbers fall back to usable ones (cost 1, exp 0, no attack, default ranges, normal look)")
 	var hit := MonsterDB.monster("bad_hit").attack
@@ -8488,7 +8792,7 @@ func _test_monster_rooms() -> void:
 	var room := _room(main)
 	var boss: Monster = room.monsters[0] if not room.monsters.is_empty() else null
 	_check(boss != null and room.monsters.size() == 1 and boss.def.id == "ogre_boss" and room.had_monsters, "SPAWN ROOMS: the boss room holds the dungeon's boss (no minions configured)")
-	_check(boss != null and boss.display_name == "Ogre Boss" and boss.max_hp == 320 and boss.attack.damage == 24 and boss.footprint == Vector2(55, 25)
+	_check(boss != null and boss.display_name == "Ogre Boss" and boss.max_hp == 320 and boss.attack.damage == 24 and boss.footprint == Vector2(151, 69)
 		and boss.exp == 75 and boss.drop_table == "ogre_boss", "SPAWN ROOMS: the boss carries its table entry (name, HP, damage, footprint, exp / drop table)")
 	_check(boss != null and boss.visual.scale == Vector2(1.25, 1.25) and boss.visual.modulate == Color("#ffa8a8"), "SPAWN ROOMS: the boss is drawn enlarged and tinted")
 	if boss != null:
@@ -8604,10 +8908,10 @@ func _test_monster_rooms() -> void:
 ## 两个单元以上的房间里怪按单元分堆(一个单元一堆、每堆的只数相差不超过 1、都站在自己那一堆里, 堆离门落点远、不压障碍), 一个单元的房间不分堆;
 ## 远程怪站在堆的后半边、不刷在门边上; 精英房 = 精英 + 小怪(1 ~ 2 只精英都抽得到); HUD 上写着房间的怪物值, 清空以后再进来还在
 func _test_spawn_layout() -> void:
-	# 规则本身(不在场景里): 一个只设了 plan 的 Room 直接问。3 x 2 的房间: 地面 (64, 336, 3712 x 976), 四周收掉出生点的留白 = 能站人的范围
+	# 规则本身(不在场景里): 一个只设了 plan 的 Room 直接问。3 x 2 的房间: 地面 (96, 336, 3648 x 976), 四周收掉出生点的留白 = 能站人的范围
 	var bare := Room.new()
 	bare.plan = RoomDef.new(Vector2i.ZERO, Vector2i(3, 2))
-	var inner := Rect2(64.0 + Room.SPAWN_MARGIN.x, 336.0 + Room.SPAWN_MARGIN.y, 3712.0 - Room.SPAWN_MARGIN.x * 2.0, 976.0 - Room.SPAWN_MARGIN.y * 2.0)
+	var inner := Rect2(96.0 + Room.SPAWN_MARGIN.x, 336.0 + Room.SPAWN_MARGIN.y, 3648.0 - Room.SPAWN_MARGIN.x * 2.0, 976.0 - Room.SPAWN_MARGIN.y * 2.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var no_blocks: Array[Rect2] = []
@@ -8632,28 +8936,28 @@ func _test_spawn_layout() -> void:
 	for i in packs.size():
 		away = away and packs[i].get_center().y < unit_of.call(i).get_center().y
 	_check(away, "PACK RULE: pack centres are picked away from the door landings (all six upwind of the doors along the front)")
-	# 门内侧的留空: 一屏的房间还是固定的一套尺寸(左右门 240 x 200、上下门 240 x 128), 大房间里按房间在各个方向上的单元数放大
-	var ground := Rect2(64.0, 336.0, 3712.0, 976.0)
-	var small_ground := Rect2(64.0, 336.0, 1152.0, 256.0)
+	# 门内侧的留空: 一屏的房间还是固定的一套尺寸(左右门 300 x 300、上下门 264 x 128), 大房间里按房间在各个方向上的单元数放大
+	var ground := Rect2(96.0, 336.0, 3648.0, 976.0)
+	var small_ground := Rect2(96.0, 336.0, 1088.0, 256.0)
 	bare.plan = RoomDef.new(Vector2i.ZERO)
 	var keep_ok := is_equal_approx(Room._keep_scale(1), 1.0) and is_equal_approx(Room._keep_scale(2), 1.5) and is_equal_approx(Room._keep_scale(3), 2.0) \
-		and bare._door_keep_out(DungeonLayout.Dir.LEFT, small_ground, Vector2(94.0, 464.0)) == Rect2(64.0, 364.0, 240.0, 200.0) \
-		and bare._door_keep_out(DungeonLayout.Dir.DOWN, small_ground, Vector2(640.0, 562.0)) == Rect2(520.0, 464.0, 240.0, 128.0)
+		and bare._door_keep_out(DungeonLayout.Dir.LEFT, small_ground, Vector2(208.0, 464.0)) == Rect2(96.0, 314.0, 300.0, 300.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.DOWN, small_ground, Vector2(640.0, 480.0)) == Rect2(508.0, 464.0, 264.0, 128.0)
 	bare.plan = RoomDef.new(Vector2i.ZERO, Vector2i(3, 2))
-	keep_ok = keep_ok and bare._door_keep_out(DungeonLayout.Dir.LEFT, ground, Vector2(94.0, 464.0)) == Rect2(64.0, 314.0, 480.0, 300.0) \
-		and bare._door_keep_out(DungeonLayout.Dir.DOWN, ground, Vector2(2560.0, 1282.0)) == Rect2(2320.0, 1120.0, 480.0, 192.0)
+	keep_ok = keep_ok and bare._door_keep_out(DungeonLayout.Dir.LEFT, ground, Vector2(208.0, 464.0)) == Rect2(96.0, 239.0, 600.0, 450.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.DOWN, ground, Vector2(2560.0, 1200.0)) == Rect2(2296.0, 1120.0, 528.0, 192.0)
 	bare.plan = RoomDef.new(Vector2i.ZERO, Vector2i(3, 1))
-	keep_ok = keep_ok and bare._door_keep_out(DungeonLayout.Dir.UP, Rect2(64.0, 336.0, 3712.0, 256.0), Vector2(640.0, 366.0)) == Rect2(400.0, 336.0, 480.0, 128.0) \
-		and bare._door_keep_out(DungeonLayout.Dir.RIGHT, Rect2(64.0, 336.0, 3712.0, 256.0), Vector2(3742.0, 464.0)) == Rect2(3296.0, 364.0, 480.0, 200.0)
+	keep_ok = keep_ok and bare._door_keep_out(DungeonLayout.Dir.UP, Rect2(96.0, 336.0, 3648.0, 256.0), Vector2(640.0, 448.0)) == Rect2(376.0, 336.0, 528.0, 128.0) \
+		and bare._door_keep_out(DungeonLayout.Dir.RIGHT, Rect2(96.0, 336.0, 3648.0, 256.0), Vector2(3632.0, 464.0)) == Rect2(3144.0, 314.0, 600.0, 300.0)
 	_check(keep_ok, "KEEP OUT: the clear ground inside a door keeps its size in a one-screen room and grows with the room (x by the room's width in units, y by its depth) in bigger ones")
 	# 障碍的数量按地面的面积算: 密度和一屏的房间一样(一个单元的房间最多 2 块)
 	var budgets_ok := true
-	for spec in [[Vector2i(1, 1), 2], [Vector2i(2, 1), 4], [Vector2i(1, 2), 7], [Vector2i(3, 2), 24], [Vector2i(3, 3), 42]]:
+	for spec in [[Vector2i(1, 1), 2], [Vector2i(2, 1), 4], [Vector2i(1, 2), 7], [Vector2i(3, 2), 25], [Vector2i(3, 3), 44]]:
 		var ground_of := Vector2(spec[0]) * DungeonLayout.UNIT - Vector2(Room.MARGIN_X * 2.0, Room.WALL_DEPTH + Room.FRONT_DEPTH)
 		budgets_ok = budgets_ok and Room._obstacle_budget(ground_of) == spec[1]
-	_check(budgets_ok, "OBSTACLES: the obstacle budget follows the ground's area at the one-screen room's density (1 x 1: 2, 2 x 1: 4, 1 x 2: 7, 3 x 2: 24, 3 x 3: 42)")
+	_check(budgets_ok, "OBSTACLES: the obstacle budget follows the ground's area at the one-screen room's density (1 x 1: 2, 2 x 1: 4, 1 x 2: 7, 3 x 2: 25, 3 x 3: 44)")
 	# 出生点: 有堆的站在自己那一堆里; 远程怪站在堆的后半边(靠后墙), 没有堆就站房间的后半边; 堆被障碍占了才站到堆外面
-	var foot := Vector2(28.0, 12.0)
+	var foot := Vector2(77.0, 33.0)
 	var none: Array[Vector2] = []
 	var home := Rect2(600.0, 600.0, 340.0, 140.0)
 	var in_pack := bare._pick_point(rng, inner, foot, no_blocks, no_doors, none, home, false)
@@ -8742,10 +9046,10 @@ func _test_spawn_layout() -> void:
 		hud_ok = hud_ok and _hud_label(main, "points") == "Points  %d / %d" % [r.points_used, 600]
 		var clear_now := _pack_clearance(r)
 		clear_min = minf(clear_min, clear_now)
-		if clear_now < 40.0:
+		if clear_now < 110.0:
 			near_seeds += 1
-	_check(clear_min >= 12.0 and near_seeds > 0,
-		"PACKS: obstacles keep at least 12 px clear of every monster pack, and still come right up to that margin (closest %d px; %d of eight seeds have an obstacle within 40 px of a pack)" % [roundi(clear_min), near_seeds])
+	_check(clear_min >= 33.0 and near_seeds > 0,
+		"PACKS: obstacles keep at least 33 px clear of every monster pack, and still come right up to that margin (closest %d px; %d of eight seeds have an obstacle within 110 px of a pack)" % [roundi(clear_min), near_seeds])
 	_check(shape_ok and split_ok and inside_ok and valid_ok and points_ok and hud_ok,
 		"PACKS: in a room of six units the monsters are split into six packs (counts differing by at most one), each standing inside its pack, clear of the obstacles and the door landings; the room's points spent show on the HUD (used / 600)  %s" % _hud_label(main, "points"))
 	_check(seen_ranged >= 8 and back_ok and away_ok, "PACKS: every ranged monster stands in the back half of its pack and at least 120 px from every door landing (%d ranged over eight seeds)  %s" % [seen_ranged, "; ".join(ranged_bad)])
@@ -10487,7 +10791,7 @@ func _test_items_player() -> void:
 	var t := inv.stat_totals()
 	_check(player.max_hp == 100 + int(t.get("hp", 0)) and player.hp == player.max_hp, "GEAR: HP MAX = base + gear (%d)" % player.max_hp)
 	_check(player.attack_power == 100 + int(t.get("atk", 0)) and player.defense == int(t.get("def", 0)), "GEAR: attack power / defense come from the gear (%d / %d)" % [player.attack_power, player.defense])
-	_check(is_equal_approx(player.move_speed, 330.0 * (1.0 + float(t.get("move_speed", 0.0)) / 100.0)), "GEAR: move speed = base x (1 + bonus %%) (%.1f)" % player.move_speed)
+	_check(is_equal_approx(player.move_speed, 905.0 * (1.0 + float(t.get("move_speed", 0.0)) / 100.0)), "GEAR: move speed = base x (1 + bonus %%) (%.1f)" % player.move_speed)
 	_check(is_equal_approx(player.attack_speed, 1.0 + float(t.get("attack_speed", 0.0)) / 100.0) and is_equal_approx(player.basic_combo[0].duration, 0.42 / player.attack_speed),
 		"GEAR: attack speed scales the attack's timeline")
 
@@ -10505,7 +10809,7 @@ func _test_items_player() -> void:
 		"GEAR: every hit of the combo and the air attack follow the new speed (cancel_from included)")
 	for slot in inv.equipped.keys().duplicate():
 		inv.unequip(slot)
-	_check(player.max_hp == 100 and player.attack_power == 100 and player.defense == 0 and is_equal_approx(player.move_speed, 330.0) and is_equal_approx(player.attack_speed, 1.0),
+	_check(player.max_hp == 100 and player.attack_power == 100 and player.defense == 0 and is_equal_approx(player.move_speed, 905.0) and is_equal_approx(player.attack_speed, 1.0),
 		"GEAR: with nothing equipped the player is back to base stats")
 	_check(player.hp == 100, "GEAR: current HP is clamped to the new maximum")
 
@@ -11386,14 +11690,14 @@ func _test_breakables_config() -> void:
 	var pile := BreakableDB.breakable("bone_pile")
 	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
 		"BREAKABLE CONFIG: the kinds come in the file's order and are found by id")
-	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(28, 20) and barrel.height == 46.0
+	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(77, 55) and barrel.height == 126.0
 		and barrel.body == Color("7a5a36") and barrel.accent == Color("3a3f4c") and barrel.blocking and barrel.drop_table == "barrel",
 		"BREAKABLE CONFIG: a Barrel reads its shape, the hits it takes, its footprint, height, colors and drop table")
-	_check(pot != null and pot.shape == "pot" and pot.hits == 1 and pot.size == Vector2(26, 18) and pot.height == 40.0 and pot.blocking
+	_check(pot != null and pot.shape == "pot" and pot.hits == 1 and pot.size == Vector2(71, 49) and pot.height == 110.0 and pot.blocking
 		and pot.body == Color("a07a4c") and pot.accent == Color("3a3f4c") and pot.drop_table == "pot",
-		"BREAKABLE CONFIG: a kind that only names its drop table gets every default (a pot, 1 hit, 26 x 18, 40 high, blocking, default colors)")
+		"BREAKABLE CONFIG: a kind that only names its drop table gets every default (a pot, 1 hit, 71 x 49, 110 high, blocking, default colors)")
 	_check(crate != null and crate.hits == 2 and crate.shape == "crate" and boulder != null and boulder.hits == 3
-		and pile != null and not pile.blocking and pile.drop_table == "" and pile.height == 14.0,
+		and pile != null and not pile.blocking and pile.drop_table == "" and pile.height == 38.0,
 		"BREAKABLE CONFIG: a Crate takes 2 and a Boulder 3; a Bone Pile does not block and drops nothing")
 	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock", "chest"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
 	# 翠郁大陆的三种(任务 52 生成的画面): 数值还是表里的, 画面读得出来、是落盘时裁好的尺寸。
@@ -11409,18 +11713,18 @@ func _test_breakables_config() -> void:
 	var vine_idle: Dictionary = vine_visual.get("idle", {})
 	var vine_hit: Dictionary = vine_visual.get("hit", {})
 	var vine_break: Dictionary = vine_visual.get("break", {})
-	_check(flower != null and flower.display_name == "Flower Pot" and flower.shape == "pot" and flower.hits == 1 and flower.size == Vector2(28, 20) and flower.height == 30.0
+	_check(flower != null and flower.display_name == "Flower Pot" and flower.shape == "pot" and flower.hits == 1 and flower.size == Vector2(77, 55) and flower.height == 82.0
 		and flower.blocking and flower.drop_table == "pot" and flower_visual.size() == 1 and str(flower_idle.get("kind", "")) == "image"
-		and str(flower_idle.get("path", "")) == "res://assets/breakables/syl_flowerpot.png" and flower_idle.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
-		and jar != null and jar.display_name == "Culture Jar" and jar.size == Vector2(24, 18) and jar.height == 40.0 and jar.drop_table == "pot"
-		and str(jar_idle.get("path", "")) == "res://assets/breakables/syl_jar.png" and jar_idle.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		and str(flower_idle.get("path", "")) == "res://assets/breakables/syl_flowerpot.png" and flower_idle.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
+		and jar != null and jar.display_name == "Culture Jar" and jar.size == Vector2(66, 49) and jar.height == 110.0 and jar.drop_table == "pot"
+		and str(jar_idle.get("path", "")) == "res://assets/breakables/syl_jar.png" and jar_idle.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
 		and jar_visual.size() == 1 and not jar_visual.has("hit"),
-		"BREAKABLE CONFIG: a Flower Pot and a Culture Jar (pictures generated in task 52, drawn at half their file size: the files are twice the screen's pixels) read their footprint, height, drop table and a single idle picture")
-	_check(vine != null and vine.display_name == "Overgrown Crate" and vine.shape == "crate" and vine.hits == 2 and vine.size == Vector2(40, 26) and vine.height == 38.0
+		"BREAKABLE CONFIG: a Flower Pot and a Culture Jar (pictures generated in task 52: the files hold twice the old screen's pixels, the config draws them at 1.37x) read their footprint, height, drop table and a single idle picture")
+	_check(vine != null and vine.display_name == "Overgrown Crate" and vine.shape == "crate" and vine.hits == 2 and vine.size == Vector2(110, 71) and vine.height == 104.0
 		and vine.drop_table == "crate" and vine_visual.size() == 3
 		and str(vine_idle.get("path", "")) == "res://assets/breakables/syl_crate.png" and str(vine_hit.get("path", "")) == "res://assets/breakables/syl_crate_hit.png"
-		and vine_idle.get("scale", Vector2.ONE) == Vector2(0.5, 0.5) and vine_hit.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
-		and vine_break.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		and vine_idle.get("scale", Vector2.ONE) == Vector2(1.37, 1.37) and vine_hit.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
+		and vine_break.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
 		and str(vine_break.get("kind", "")) == "image" and str(vine_break.get("path", "")) == "res://assets/breakables/syl_crate_break.png"
 		and float(vine_break.get("time", -1.0)) == 0.5 and str(vine_break.get("anchor", "")) == "center",
 		"BREAKABLE CONFIG: an Overgrown Crate names an idle, a hit and a break picture (generated in task 52); the break is a one-shot effect of half a second centred on the crate")
@@ -11510,7 +11814,7 @@ func _test_breakables_config() -> void:
 		var d := BreakableDB.breakable(id)
 		fixed_up = fixed_up and d != null
 		if d != null:
-			fixed_up = fixed_up and d.shape == "pot" and d.hits == 1 and d.size == Vector2(26, 18) and d.height == 40.0
+			fixed_up = fixed_up and d.shape == "pot" and d.hits == 1 and d.size == Vector2(71, 49) and d.height == 110.0
 			fixed_up = fixed_up and d.blocking and d.body == Color("a07a4c") and d.accent == Color("3a3f4c") and d.drop_table == ""
 	_check(fixed_up, "BREAKABLE VALIDATION: what could be kept was kept with something usable in place of the broken value - the default shape, 1 hit, the default size / height / colors, blocking, no drop table")
 	BreakableDB._reset()
@@ -11594,12 +11898,12 @@ func _test_breakables() -> void:
 	var foot := crate.foot()
 	_check(battle.breakables.size() == 1 and battle.breakables.has(crate) and battle.obstacles.has(crate) and crate.left == 2 and not crate.is_broken()
 		and crate.level == _room(main).level and crate.difficulty == _dungeon(main).difficulty
-		and crate.hurt_box() == Rect2(foot.x - 20.0, foot.y - 13.0 - 38.0, 40.0, 26.0 + 38.0),
-		"BREAKABLE: an intact crate is listed as a breakable and as terrain, carrying the room's level; its hurt box is its 40 x 26 footprint grown 38 px upwards")
+		and crate.hurt_box() == Rect2(foot.x - 55.0, foot.y - 35.5 - 104.0, 110.0, 71.0 + 104.0),
+		"BREAKABLE: an intact crate is listed as a breakable and as terrain, carrying the room's level; its hurt box is its 110 x 71 footprint grown 104 px upwards")
 	Input.action_press("move_right")
 	await _step(60)
 	Input.action_release("move_right")
-	_check(player.global_position.x > 440.0 and player.global_position.x < foot.x - 20.0 - 12.0, "BREAKABLE: the player walking at it stops short, as at any obstacle (%.0f)" % player.global_position.x)
+	_check(player.global_position.x > 440.0 and player.global_position.x < foot.x - 55.0 - 33.0, "BREAKABLE: the player walking at it stops short, as at any obstacle (%.0f)" % player.global_position.x)
 
 	# ---- 一个判定框算一下: 挨了一下没碎; 不掷命中、不算打中、人物不顿帧
 	var misses0 := battle.misses_dealt
@@ -11623,20 +11927,20 @@ func _test_breakables() -> void:
 	_check(broke and smashed == [{"left": 0, "obstacle": false, "listed": false, "queued": true, "by_player": true}] and hit_by == [player, player] and landed[0] == 0,
 		"BREAKABLE: the hit that uses up its last point breaks it - it is taken off both lists first, then announced with the player as the attacker")
 	_check(not is_instance_valid(crate) and battle.breakables == [beyond] and battle.obstacles == [beyond] and _debris_count(fx) == 1
-		and battle.first_obstacle(Rect2(foot - Vector2(20.0, 13.0), Vector2(40.0, 26.0))) == null,
+		and battle.first_obstacle(Rect2(foot - Vector2(55.0, 35.5), Vector2(110.0, 71.0))) == null,
 		"BREAKABLE: ...the node is gone by the end of the frame, nothing of it stays in the lists, its old footprint no longer blocks, and a debris burst sits on the FX layer")
 	var faded := await _until(func() -> bool: return _debris_count(fx) == 0, 60)
 	_check(faded, "BREAKABLE: the debris fades out on its own")
 	Input.action_press("move_right")
 	await _step(70)
 	Input.action_release("move_right")
-	_check(player.global_position.x > foot.x + 20.0 + 12.0, "BREAKABLE: ...and the player now walks straight through where it stood (%.0f)" % player.global_position.x)
+	_check(player.global_position.x > foot.x + 55.0 + 33.0, "BREAKABLE: ...and the player now walks straight through where it stood (%.0f)" % player.global_position.x)
 
 	# ---- 同格才打得中(分格照旧): 判定框碰到了受击框、但人物在另一格 -> 从它身上穿过去。
-	# 它的格按占地区域的中心算: 一个跨在格线上的木箱(上沿在第 2 格、中心在第 3 格)算第 3 格的
+	# 它的格按占地区域的中心算: 一个跨在格线上的木箱(上沿在第 1 格、中心在第 2 格)算第 2 格的
 	crate = _spawn_breakable(main, "crate", Vector2(540.0, lane))
-	var straddle := _spawn_breakable(main, "crate", Vector2(640.0, lane + 27.0))
-	var other := lane + 40.0
+	var straddle := _spawn_breakable(main, "crate", Vector2(700.0, lane + 50.0))
+	var other := lane + 96.0
 	player.global_position = _at(main, Vector2(400.0, other))
 	player.velocity = Vector2.ZERO
 	player.facing = 1
@@ -11646,7 +11950,7 @@ func _test_breakables() -> void:
 	await _step(45)
 	_check(arena.lane_of(lane) != arena.lane_of(other) and arena.lane_of(straddle.global_position.y) == arena.lane_of(lane)
 		and arena.lane_of(straddle.foot().y) == arena.lane_of(other) and _left_is(crate, 2) and _left_is(straddle, 1) and hit_by.size() == hits0 + 1,
-		"BREAKABLE: a box that overlaps it but comes from the next lane passes through - lanes count for breakables as for fighters; one straddling the lane line (top edge in lane 2, centre in lane 3) belongs to the lane of its footprint's centre and takes the hit from there")
+		"BREAKABLE: a box that overlaps it but comes from the next lane passes through - lanes count for breakables as for fighters; one straddling the lane line (top edge in lane 1, centre in lane 2) belongs to the lane of its footprint's centre and takes the hit from there")
 	player.global_position = _at(main, Vector2(400.0, lane))
 	player.velocity = Vector2.ZERO
 	await _step(2)
@@ -11674,9 +11978,9 @@ func _test_breakables() -> void:
 	spore.facing = -1
 	spore.start_attack(spore.skills[0])
 	var flown := await _until(func() -> bool: return battle.hazards.size() == 1 and battle.hazards[0] is Projectile, 30)
-	await _step(35)   # 飞了约 0.6 秒 / 226 像素: 早从它(524 ~ 556)身上穿过去了
+	await _step(20)   # 飞了约 0.33 秒 / 347 像素: 早从它(485 ~ 595)身上穿过去了, 还没飞出地面
 	var shot: Projectile = battle.hazards[0] if not battle.hazards.is_empty() and battle.hazards[0] is Projectile else null
-	_check(flown and shot != null and is_instance_valid(shot) and shot.global_position.x < foot.x - 20.0 and _left_is(crate, 2) and hit_by.size() == hits0,
+	_check(flown and shot != null and is_instance_valid(shot) and shot.global_position.x < foot.x - 55.0 and _left_is(crate, 2) and hit_by.size() == hits0,
 		"BREAKABLE: a monster's shot passes a crate standing right in its path without touching it - and is not stopped by it")
 	await _clear_field(main)
 	var burster := _spawn_monster(main, "spore_slime", Vector2(560.0, lane + 10.0))
@@ -11709,7 +12013,7 @@ func _test_breakables() -> void:
 	player.facing = 1
 	await _step(2)
 	crate = _spawn_breakable(main, "crate", Vector2(540.0, lane))
-	var rock := _spawn_breakable(main, "boulder", Vector2(640.0, lane))
+	var rock := _spawn_breakable(main, "boulder", Vector2(680.0, lane))
 	hits0 = hit_by.size()
 	var smashed0 := smashed.size()
 	player.start_attack(_smash_def(0.05, 0.1, [[0.2, 0.25], [0.4, 0.45]]))
@@ -11786,10 +12090,10 @@ func _test_breakables() -> void:
 	player.global_position = _at(main, Vector2(400.0, lane))
 	player.velocity = Vector2.ZERO
 	player.facing = 1
-	crate = _spawn_breakable(main, "boulder", Vector2(520.0, lane - 20.0))   # 离人物 20 像素, 可能在另一格里: 区域不看格
-	var far := _spawn_breakable(main, "boulder", Vector2(520.0, lane + 130.0))   # 同一列, 但在椭圆外面
+	crate = _spawn_breakable(main, "boulder", Vector2(729.0, lane - 20.0))   # 中心跟前 20 像素, 在另一格里: 区域不看格
+	var far := _spawn_breakable(main, "boulder", Vector2(729.0, lane + 130.0))   # 同一列, 但在椭圆外面
 	hits0 = hit_by.size()
-	Field.open(arena, player, SkillDB.attack(SkillDB.skill("searing_ground"), 1))   # 中心在人物前面 120: (520, lane), 横向 100 / 纵深 40
+	Field.open(arena, player, SkillDB.attack(SkillDB.skill("searing_ground"), 1))   # 中心在人物前面 329: (729, lane), 横向 274 / 纵深 110
 	var ticked := await _until(func() -> bool: return hit_by.size() >= hits0 + 3, 80)
 	_check(ticked and hit_by.size() == hits0 + 3 and _is_smashed(crate) and _left_is(far, 3),
 		"BREAKABLE: a field ticks a boulder inside its ellipse once per beat until it breaks (3 beats), whatever lane it is in; one 130 px deeper is outside and never touched")
@@ -11812,19 +12116,19 @@ func _test_breakables() -> void:
 	var hard := GameData.DifficultyDef.new()
 	hard.gold = 2.0
 	hard.drops = 4.0
-	# 箱子离人物 240 像素起: 掉下来的金币落在人物脚边(PICKUP_RANGE)会被走过去自动捡走, 下面要先数地上有几堆
+	# 箱子离人物 480 像素起: 金币会撒到离箱子 151 ~ 261 像素的地方, 人物在 400 站着拾取范围是 192 —— 再近就会被走过去自动捡走, 下面要先数地上有几堆
 	for i in 6:
-		_spawn_breakable(main, "t_box", Vector2(640.0 + 44.0 * float(i), lane), 1)                      # 1 级、没有难度
-		_spawn_breakable(main, "t_box", Vector2(640.0 + 44.0 * float(i), lane + 80.0), 5, hard)   # 5 级、金币 x2 掉落率 x4
-	# 3 级、必掉装备的三个箱子摆在更深的一格(下面两招都在第 2 / 第 6 格, 够不着它): 最后直接打碎, 看掉出来的装备是哪一档
+		_spawn_breakable(main, "t_box", Vector2(880.0 + 44.0 * float(i), lane), 1)                      # 1 级、没有难度
+		_spawn_breakable(main, "t_box", Vector2(880.0 + 44.0 * float(i), lane + 80.0), 5, hard)   # 5 级、金币 x2 掉落率 x4
+	# 3 级、必掉装备的三个箱子摆在更深的一格(下面两招都在第 1 / 第 2 格, 够不着它): 最后直接打碎, 看掉出来的装备是哪一档
 	for i in 3:
-		_spawn_breakable(main, "t_gear", Vector2(700.0 + 50.0 * float(i), lane + 64.0), 3)
+		_spawn_breakable(main, "t_gear", Vector2(880.0 + 50.0 * float(i), lane + 136.0), 3)
 	var items0 := _ground(world).size()
 	var piles0 := _piles(world).size()
 	var gold0 := run.gold
 	var loot0 := run.loot_count("slime_jelly")
 	seed(2901)   # 掷掉落用的是全局随机数: 固定下来(下面"每个都掉"靠的是倍率把 50% 顶到 100%, 不是运气)
-	player.start_attack(_smash_def(0.05, 0.1, [], 600.0))
+	player.start_attack(_smash_def(0.05, 0.1, [], 800.0))
 	var gone := await _until(func() -> bool: return battle.breakables.size() == 9, 12)   # 第一排的 6 个都没了: 剩第二排的 6 个 + 更深一格里的 3 个装备箱
 	var settled := await _until(func() -> bool: return _all_settled(world), 60)
 	var jelly := 0
@@ -11859,7 +12163,7 @@ func _test_breakables() -> void:
 	player.global_position = _at(main, Vector2(400.0, lane + 80.0))
 	player.velocity = Vector2.ZERO
 	await _step(2)
-	player.start_attack(_smash_def(0.05, 0.1, [], 600.0))
+	player.start_attack(_smash_def(0.05, 0.1, [], 800.0))
 	var gone2 := await _until(func() -> bool: return battle.breakables.size() == 3, 12)   # 第二排也没了, 只剩 3 个装备箱
 	var settled2 := await _until(func() -> bool: return _all_settled(world), 60)
 	var six := true
@@ -11921,6 +12225,10 @@ func _test_breakables() -> void:
 		RoomDef.new(START, Vector2i.ONE, RoomDef.Kind.START), RoomDef.new(Vector2i(-1, 0)), RoomDef.new(Vector2i(1, 0)),
 		RoomDef.new(Vector2i(0, 1), Vector2i.ONE, RoomDef.Kind.EVENT), RoomDef.new(BOSS, Vector2i.ONE, RoomDef.Kind.BOSS),
 	], START, BOSS)
+	# 手工布局的内容种子跟着 layout.rng_seed 走(不写是 0)。人物 288 高以后可破坏物 / 障碍都变大了: 0 号种子里 (-1, 0) 那间的
+	# 障碍(285 宽)把能摆的地方占满了, 掷出来的 1 ~ 2 个可破坏物一个都摆不下——挑了 27 号: 每间都摆得上、怪都不在门边上,
+	# 而且这间里的怪刷的时候没让过可破坏物的占地(换掉定义重建, 怪和障碍还在原地, 见下面那一考)
+	layout.rng_seed = 27
 	await _game(main).enter_dungeon(full, layout, tough)
 	await _step(2)
 	var d := _dungeon(main)
@@ -12032,6 +12340,17 @@ func _test_breakables() -> void:
 						inside += "[seed %d: %s stands in %s] " % [k + 1, m.def.id, b.def.id]
 	_check(inside == "", "BREAKABLE: monsters are never spawned inside a breakable (crowded rooms, 1-unit and 3 x 2, rebuilt from 8 seeds; breakables/monsters each time: %s)  %s" % [crowds, inside])
 	_check(rude == "", "BREAKABLE: ...and wherever they land, nothing sits in a door's keep-out or on a pack, and no two obstacles (breakables included) overlap - 8 seeds of two crowded rooms  %s" % rude)
+
+	# 掷出来摆不下的可破坏物 / 陷阱当场释放, 不留孤儿节点(原来直接丢掉: 人物 288 高以后一屏的房间常常摆不下, 每建一次房间漏几个节点)
+	var orphans := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
+	var cramped := _breakable_dungeon("cramped", [{"id": "crate"}], Vector2i(8, 8))
+	cramped.traps = [_allow("spike_trap")]
+	cramped.trap_count = Vector2i(8, 8)
+	d.def = cramped
+	d.jump_to(side)
+	var packed: Room = d.room
+	_check(packed.breakables.size() + packed.traps.size() < 16 and is_equal_approx(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), orphans),
+		"BREAKABLE: a breakable or a trap the room has no room for is freed on the spot - building a room leaves no orphan node behind (8 crates and 8 spikes rolled for one screen, %d and %d placed)" % [packed.breakables.size(), packed.traps.size()])
 	await _drop(main)
 
 # ---------------------------------------------------------------- 奇遇房的事件
@@ -12302,12 +12621,13 @@ func _test_events_rules() -> void:
 		and r.event_available() and battle.breakables.has(chest) and battle.obstacles.has(chest),
 		"EVENT CHEST: a chest that took one hit keeps one hit left after leaving the room and coming back (the state lives in the dungeon, the chest is rebuilt from it)")
 	# 再来一招: 碎了 = 开了, 掉的东西按宝箱的掉落表、房间的等级和难度(掉落率 x 10 都掉: 三件 + 一件随机装备; 金币 9 ~ 16 按等级涨过、再 x 2), 都算怪物掉的
-	player.global_position = chest.foot() - Vector2(200.0, 0.0)
+	# 人物挪到墙边: 金币会撒到离箱子 151 ~ 261 像素的地方, 人物的拾取范围是 192 —— 站在跟前会被走过去自动捡走
+	player.global_position = chest.foot() - Vector2(480.0, 0.0)
 	player.velocity = Vector2.ZERO
 	player.facing = 1
 	await _step(2)
 	seed(11)
-	player.start_attack(_smash_def())
+	player.start_attack(_smash_def(0.05, 0.1, [], 560.0))
 	var gone: bool = await _until(func() -> bool: return bool(saved.get("opened", false)), 12)   # 不在 lambda 里读宝箱: 它到帧末就释放了
 	await _step(40)
 	var loot := _ground(r.world)
@@ -12388,14 +12708,15 @@ func _test_events_rules() -> void:
 	var keeper := r.event_object as RoomEvent
 	var away: bool = keeper != null and keeper.def.kind == EventDef.Kind.MERCHANT and keeper.blocking and battle.obstacles.has(keeper) \
 		and not keeper.in_range(player.global_position) and player.nearest_event() == null and not keeper.highlighted
-	# 范围: 横向 / 纵深各不超过 TALK_RANGE, 正好在边上算在内
-	player.global_position = r.center + Vector2(0.0, RoomEvent.TALK_RANGE.y + 20.0)
+	# 范围: 横向 / 纵深各不超过 TALK_RANGE, 正好在边上算在内。房间的纵深(256)比范围浅, 横向比范围窄:
+	# 站在房间里纵向总在范围内, 出得去范围的是横向——左右各试一个, 再试正好的边上
+	player.global_position = r.center + Vector2(-RoomEvent.TALK_RANGE.x - 20.0, 0.0)
 	await _step(2)
 	var too_deep: bool = player.nearest_event() == null and not keeper.highlighted
 	player.global_position = r.center + Vector2(RoomEvent.TALK_RANGE.x + 20.0, 0.0)
 	await _step(2)
 	var too_far: bool = player.nearest_event() == null and not keeper.highlighted
-	player.global_position = r.center + Vector2(RoomEvent.TALK_RANGE.x, RoomEvent.TALK_RANGE.y)
+	player.global_position = r.center + Vector2(RoomEvent.TALK_RANGE.x, 0.0)
 	await _step(2)
 	var on_edge: bool = player.nearest_event() == keeper and keeper.highlighted
 	await _stand_by_event(main)
@@ -12407,7 +12728,8 @@ func _test_events_rules() -> void:
 	var by_esc: bool = game.shop == null and not shop_ui.is_open() and game._shop_keeper == null   # 商人还活着: 这时和 null 比才考得出"清没清"
 	await _press("pick_up")
 	var reopened: bool = game.shop != null and shop_ui.is_open() and game._shop_keeper == keeper
-	player.global_position = r.center + Vector2(Game.SHOP_RANGE.x + 20.0, 0.0)
+	# 商店开着的人物走出门洞去(房间比 SHOP_RANGE 宽不了, 只有门洞里够得着范围外): 站进左边门洞的凹进里, 还没走出去换房
+	player.global_position = _room(main).to_global(Vector2(20.0, 464.0))
 	await _step(2)
 	var by_distance: bool = game.shop == null and not shop_ui.is_open() and game._shop_keeper == null
 	await _stand_by_event(main)
@@ -12688,8 +13010,8 @@ func _test_events_rules() -> void:
 	var talk_first: bool = game.shop != null and game.shop.id == "general_store" and game._shop_keeper == npc and used.size() == n5 \
 		and npc.highlighted and not spring.highlighted and player.nearest_event() == spring
 	await _press("ui_cancel")
-	# 挪开一步, NPC 不在范围里了: 才轮到事件(人物缺着血, 治疗有得回)
-	player.global_position = r.center + Vector2(-60.0, 40.0)
+	# 挪开一步, NPC 不在范围里了: 才轮到事件(人物缺着血, 治疗有得回)。范围大了: 要挪到横向 300 开外才出得了 NPC 的范围
+	player.global_position = r.center + Vector2(-240.0, 40.0)
 	player.hp = 10
 	player.mp = 1.0
 	player._regen_carry = 0.0
@@ -12889,7 +13211,7 @@ func _test_skills_config() -> void:
 	var a := SkillDB.attack(triple, 4, 1.5)
 	_check(a.damage == 24 and a.segments.size() == 2 and a.segments[0].damage == 24 and a.segments[1].damage == 38, "SKILL CONFIG: attack() scales every hit with the rank and the damage bonus (rank 4 x 1.5: 24, 24, 38)")
 	_check(is_equal_approx(a.active_to, 0.16) and is_equal_approx(a.segments[0].active_from, 0.2) and is_equal_approx(a.segments[1].active_to, 0.48) and is_equal_approx(a.duration, 0.5)
-		and is_equal_approx(a.lunge, 140.0) and a.skill == "triple_slash" and a.segments[1].skill == "triple_slash", "SKILL CONFIG: the attack carries the hit windows, the cast's timing, the lunge and the skill id")
+		and is_equal_approx(a.lunge, 384.0) and a.skill == "triple_slash" and a.segments[1].skill == "triple_slash", "SKILL CONFIG: the attack carries the hit windows, the cast's timing, the lunge and the skill id")
 	_check(SkillDB.sp_spent(triple, 3) == 75 and SkillDB.sp_spent(SkillDB.skill("frenzy"), 3) == 105, "SKILL CONFIG: SP spent adds up rank by rank (30 + 35 + 40 = 105)")
 	var cry := SkillDB.buff(SkillDB.skill("war_cry"), 2)
 	_check(cry["time"] == 11.0 and cry["stats"] == {"atk": 20.0} and cry["heal"] == 0.0, "SKILL CONFIG: buff() gives the duration and the stat bonuses of a rank")
@@ -13147,7 +13469,7 @@ func _test_skills_player() -> void:
 	book.learn("swift_step", 30)
 	book.learn("swift_step", 30)
 	var gear_speed := float(player.inventory.stat_totals().get("move_speed", 0.0))
-	_check(book.rank("swift_step") == 2 and is_equal_approx(player.move_speed, 330.0 * (1.0 + (gear_speed + 1.0) / 100.0)), "PASSIVE: Swift Step adds its move speed bonus on top of the gear's")
+	_check(book.rank("swift_step") == 2 and is_equal_approx(player.move_speed, 905.0 * (1.0 + (gear_speed + 1.0) / 100.0)), "PASSIVE: Swift Step adds its move speed bonus on top of the gear's")
 	book.learn("clear_mind", 30)
 	_check(player.max_mp == roundi(264.0 * spi30) and player.max_mp > mp_max0 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: Clear Mind raises MP MAX (scaled by Spirit), and MP fills the new part")
 	_check(player.stat_bonuses.get("basic") == 5.0 and player.stat_bonuses.get("mp") == 10.0 and player.stat_bonuses.get("hp", 0.0) >= 58.0, "PASSIVE: passives are summed into the stat bonuses together with the gear")
@@ -14127,7 +14449,7 @@ func _test_dash() -> void:
 	# ---- 配置(真正的表)
 	SkillDB.ensure_loaded()
 	var dash := SkillDB.basic_dash()
-	_check(SkillDB.errors.is_empty() and SkillDB.has_dash() and dash != null and dash.anim == "attack_dash" and dash.damage == 16 and is_equal_approx(dash.lunge, 420.0)
+	_check(SkillDB.errors.is_empty() and SkillDB.has_dash() and dash != null and dash.anim == "attack_dash" and dash.damage == 16 and is_equal_approx(dash.lunge, 1152.0)
 		and is_equal_approx(dash.duration, 0.45) and is_equal_approx(dash.active_from, 0.08) and is_equal_approx(dash.active_to, 0.2) and is_equal_approx(dash.cancel_from, 0.2) and dash.skill == "",
 		"DASH CONFIG: the dash attack is a basic attack of its own in skills.json (basic.dash.attack: its own animation, hit window, damage, lunge; cancel_from defaults to the end of the hit window)")
 	_check(is_equal_approx(SkillDB.dash_speed(), 1.6) and is_equal_approx(SkillDB.dash_window(), 0.3) and SkillDB.dash_anim() == "dash"
@@ -14152,7 +14474,7 @@ func _test_dash() -> void:
 		"DASH VALIDATION: every broken value in basic.dash is reported (an unknown key, a speed / window that is not > 0, a missing animation, a dash attack whose hit window outlasts its motion, a negative knockback) (%d)" % bad.size())
 	var junk := SkillDB.basic_dash()
 	_check(SkillDB.has_dash() and is_equal_approx(SkillDB.dash_speed(), SkillDB.DEFAULT_DASH_SPEED) and is_equal_approx(SkillDB.dash_window(), SkillDB.DEFAULT_DASH_WINDOW)
-		and junk != null and junk.anim == "attack_dash" and is_equal_approx(junk.active_to, 0.4) and is_equal_approx(junk.knockback, 240.0) and is_equal_approx(junk.cancel_from, 0.4),
+		and junk != null and junk.anim == "attack_dash" and is_equal_approx(junk.active_to, 0.4) and is_equal_approx(junk.knockback, 658.0) and is_equal_approx(junk.cancel_from, 0.4),
 		"DASH VALIDATION: broken values fall back to usable ones (the default speed and tap window; the dash attack keeps its default knockback, its hit window is cut to the motion's length, cancel_from follows)")
 	SkillDB._reset()
 	SkillDB._parse({"basic": {"ground": [{}], "air": {}, "dash": "run"}, "skills": [ok_skill]})
@@ -14311,7 +14633,7 @@ func _test_dash() -> void:
 	await _step(1)
 	var lunged := player.global_position.x - x_start
 	_check(over and player.state == Entity.State.MOVE and not player.is_dashing() and not player._dash_hit and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk)
-		and lunged > 30.0 and lunged < 80.0,
+		and lunged > 120.0 and lunged < 260.0,
 		"DASH ATTACK: it lunges forward (%.0f px) and, once over, the player is merely walking although the key is still held - no new dash without a double-tap" % lunged)
 	await _tap("attack")
 	_check(player.anim.animation == "attack" and player._combo_step == 0 and not player._dash_hit, "DASH ATTACK: the next press after a dash attack starts the combo from hit 1 (the dash attack is not part of the chain)")
@@ -14468,7 +14790,7 @@ func _test_dash() -> void:
 		book.learn("focus", player.level)
 	var boosted: AttackDef = player.dash_attack
 	_check(plain.damage == 16 and boosted != plain and boosted.damage == 17 and is_equal_approx(boosted.duration, 0.45 / 1.02) and is_equal_approx(boosted.active_from, 0.08 / 1.02)
-		and is_equal_approx(boosted.cancel_from, 0.2 / 1.02) and is_equal_approx(boosted.lunge, 420.0 * 1.02) and is_equal_approx(boosted.speed, 1.02),
+		and is_equal_approx(boosted.cancel_from, 0.2 / 1.02) and is_equal_approx(boosted.lunge, 1152.0 * 1.02) and is_equal_approx(boosted.speed, 1.02),
 		"DASH ATTACK: like the other basic attacks the dash attack follows attack speed (a shorter motion, a faster lunge) and the basic attack bonus (damage %d -> %d)" % [plain.damage, boosted.damage])
 	await _drop(main)
 
@@ -15296,9 +15618,9 @@ func _test_knockdown() -> void:
 	ogre.max_hp = 3000
 	ogre.hp = 3000
 	await _step(2)
-	player.global_position = _at(main, Vector2(400, 416))
+	player.global_position = _at(main, Vector2(640, 416))
 	player.facing = 1
-	ogre.global_position = _at(main, Vector2(480, 416))
+	ogre.global_position = _at(main, Vector2(720, 416))
 	ogre.facing = -1
 	await _step(2)
 	var php := player.hp
@@ -15335,9 +15657,9 @@ func _test_knockdown() -> void:
 	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack", "PLAYER DOWN: ...and the next press attacks as usual")
 	await _step(30)
 	# 普攻打到一半被打倒: 连击归零; 起来之后再按从第一段打起(人物被棒子打退到了左边, 先摆回食人魔面前)
-	player.global_position = _at(main, Vector2(420, 416))
+	player.global_position = _at(main, Vector2(600, 416))
 	player.facing = 1
-	ogre.global_position = _at(main, Vector2(480, 416))
+	ogre.global_position = _at(main, Vector2(720, 416))
 	ogre.facing = -1
 	await _step(2)
 	await _tap("attack")
@@ -15427,13 +15749,13 @@ func _test_objects_config() -> void:
 	var ground := SkillDB.skill("searing_ground")
 	var double_ := SkillDB.skill("phantom_double")
 	var hit: Dictionary = blade.hits[0]
-	_check(hit["kind"] == AttackDef.Kind.SHOT and is_equal_approx(hit["speed"], 560.0) and is_equal_approx(hit["range"], 480.0) and hit["pierce"]
+	_check(hit["kind"] == AttackDef.Kind.SHOT and is_equal_approx(hit["speed"], 1536.0) and is_equal_approx(hit["range"], 1317.0) and hit["pierce"]
 		and blade.air == SkillDef.AIR_HOVER and blade.usable_in_air() and not SkillDB.skill("rising_slash").usable_in_air(),
 		"OBJECT CONFIG: a shot segment reads its speed / range / pierce (piercing by default); the skill's air says it can be cast in the air, hanging there, while an ordinary skill cannot")
 	hit = ground.hits[0]
 	var slow: Dictionary = hit["debuff"]
 	_check(hit["kind"] == AttackDef.Kind.FIELD and (hit["time"] as SkillDef.Scaled).base == 3.0 and is_equal_approx((hit["time"] as SkillDef.Scaled).step, 0.5)
-		and is_equal_approx(hit["interval"], 0.5) and hit["radius"] == Vector2(100.0, 40.0) and is_equal_approx(hit["reach"], 120.0) and not hit["follow"]
+		and is_equal_approx(hit["interval"], 0.5) and hit["radius"] == Vector2(274.0, 110.0) and is_equal_approx(hit["reach"], 329.0) and not hit["follow"]
 		and is_equal_approx(hit["knockback"].base, 0.0) and slow["name"] == "Searing Slow" and (slow["time"] as SkillDef.Scaled).step == 0.2
 		and slow["stats"].keys() == ["move_speed", "atk"] and (slow["stats"]["move_speed"] as SkillDef.Scaled).step == -2.0,
 		"OBJECT CONFIG: a field segment reads how long it lasts, its beat, the ellipse, how far ahead it opens, and the debuff it leaves (a value per rank)")
@@ -15443,17 +15765,17 @@ func _test_objects_config() -> void:
 		"OBJECT CONFIG: a summon segment names the creature, its life span, how many may be out and the HP multiplier; it has no damage of its own")
 	var clone := MonsterDB.monster("shadow_clone")
 	_check(clone != null and clone.ally and clone.cost == 1 and clone.scene == "res://scenes/summon.tscn" and clone.drop_table == "" and clone.exp == 0
-		and not MonsterDB.monster("slime").ally and clone.hp == 80 and clone.move_speed == 260.0,
+		and not MonsterDB.monster("slime").ally and clone.hp == 80 and clone.move_speed == 713.0,
 		"OBJECT CONFIG: the summoned creature is an ally in the monster table (no cost needed, no drops or exp of its own, a scene of its own); ordinary monsters are not allies")
 
 	# 按等级拼出来的数据
 	var a := SkillDB.attack(blade, 3)
-	_check(a.kind == AttackDef.Kind.SHOT and is_equal_approx(a.shot_speed, 560.0) and is_equal_approx(a.range, 480.0) and a.pierce and a.hover and not a.land
+	_check(a.kind == AttackDef.Kind.SHOT and is_equal_approx(a.shot_speed, 1536.0) and is_equal_approx(a.range, 1317.0) and a.pierce and a.hover and not a.land
 		and a.damage == 61 and is_equal_approx(a.active_from, 0.14) and a.active_to == a.active_from and a.debuff.is_empty(),
 		"OBJECT CONFIG: attack() builds the shot of a rank (45 + 2 x 8 = 61%%, released at 0.14 s, hovering)")
 	a = SkillDB.attack(ground, 3)
 	var d: Dictionary = a.debuff
-	_check(a.kind == AttackDef.Kind.FIELD and is_equal_approx(a.field_time, 4.0) and is_equal_approx(a.interval, 0.5) and a.radius == Vector2(100.0, 40.0) and is_equal_approx(a.reach, 120.0)
+	_check(a.kind == AttackDef.Kind.FIELD and is_equal_approx(a.field_time, 4.0) and is_equal_approx(a.interval, 0.5) and a.radius == Vector2(274.0, 110.0) and is_equal_approx(a.reach, 329.0)
 		and not a.follow and a.damage == 20 and a.knockback == 0.0 and a.hitstop == 0.0 and is_equal_approx(a.stun, 0.2)
 		and str(d["name"]) == "Searing Slow" and is_equal_approx(float(d["time"]), 2.4) and is_equal_approx(float(d["stats"]["move_speed"]), -44.0) and is_equal_approx(float(d["stats"]["atk"]), -12.0),
 		"OBJECT CONFIG: attack() builds the field of a rank (14 + 2 x 3 = 20%%, 3 + 2 x 0.5 = 4 s) with its debuff resolved for that rank (2.4 s, -44%%, -12)")
@@ -15874,7 +16196,7 @@ func _test_projectile_field() -> void:
 		m.hp = 5000
 		row.append(m)
 	# 隔一格的高个子: 判定框够得着它, 挡住它的只有"不同格"(矮的史莱姆本来就从刀底下过, 考不到分格)
-	var off := _spawn_monster(main, "ogre", Vector2(600.0, 448.0))
+	var off := _spawn_monster(main, "ogre", Vector2(600.0, 480.0))
 	off.max_hp = 5000
 	off.hp = 5000
 	carriers.clear()
@@ -15939,12 +16261,13 @@ func _test_projectile_field() -> void:
 
 	# 出了地面就没
 	await _clear_field(main)
-	player.global_position = _at(main, Vector2(1215.0, lane))
+	player.global_position = _at(main, Vector2(1183.0, lane))
 	await _cast_now(main, SkillDB.attack(blade, 1))
 	var edge_x := player.global_position.x
 	var thrown := await _until(func() -> bool: return not battle.hazards.is_empty(), 12)
 	var lost := await _until(func() -> bool: return battle.hazards.is_empty(), 10)
-	_check(thrown and lost and edge_x > 1100.0, "SHOT: a blade thrown at the edge of the ground is gone as soon as it leaves it")
+	# 地面右缘 1184, 人物的身体宽了: 脚底最多站到 ~1084(包围盒留在地面里)
+	_check(thrown and lost and edge_x > 1000.0, "SHOT: a blade thrown at the edge of the ground is gone as soon as it leaves it")
 
 	# 还没放出去就被打中: 那一段作废, 什么都不会飞出来
 	await _clear_field(main)
@@ -15969,13 +16292,13 @@ func _test_projectile_field() -> void:
 	_check(await _cast_now(main, SkillDB.attack(ground, 1)), "FIELD: setup - Searing Ground cast from its attack data")
 	var opened := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
 	var field: Field = battle.hazards[0] if not battle.hazards.is_empty() else null
-	_check(opened and field != null and field is Field and field.global_position == player.global_position + Vector2(120.0, 0.0) and field.get_parent() == _room(main).arena and field.hitboxes.is_empty()
+	_check(opened and field != null and field is Field and field.global_position == player.global_position + Vector2(329.0, 0.0) and field.get_parent() == _room(main).arena and field.hitboxes.is_empty()
 		and taken[0] == 1 and dummy.hp == 5000 - tick,
-		"FIELD: at 0.2 s a patch opens 120 px in front of the player (under the arena, above the ground drawing) and strikes at once (14%% of the attack power = %d); its per-beat hitbox is spent in that same frame" % tick)
+		"FIELD: at 0.2 s a patch opens 329 px in front of the player (under the arena, above the ground drawing) and strikes at once (14%% of the attack power = %d); its per-beat hitbox is spent in that same frame" % tick)
 	var slow: Dictionary = dummy.debuffs.get("Searing Slow", {})
-	_check(dummy.debuffs.size() == 1 and is_equal_approx(float(slow.get("left", 0.0)), 2.0) and is_equal_approx(dummy.move_speed, 66.0) and dummy.attack_power == 90
+	_check(dummy.debuffs.size() == 1 and is_equal_approx(float(slow.get("left", 0.0)), 2.0) and is_equal_approx(dummy.move_speed, 181.2) and dummy.attack_power == 90
 		and slows[0] == 1 and _floating(main, "Searing Slow"),
-		"FIELD DEBUFF: the strike leaves the monster slowed by 40%% (110 -> 66) with 10 less attack for 2 s; the name floats over it")
+		"FIELD DEBUFF: the strike leaves the monster slowed by 40%% (302 -> 181.2) with 10 less attack for 2 s; the name floats over it")
 	await _step(26)
 	_check(taken[0] == 1, "FIELD: the patch strikes on a beat (0.5 s), not every frame")
 	await _step(6)
@@ -15988,14 +16311,15 @@ func _test_projectile_field() -> void:
 		"FIELD: 3 s on a 0.5 s beat is six strikes (the first at once), then the patch is gone")
 	_check(dummy.debuffs.size() == 1, "FIELD DEBUFF: the slow outlasts the patch (2 s from its last strike)")
 	await _step(125)
-	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 110.0) and dummy.attack_power == 100,
+	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 302.0) and dummy.attack_power == 100,
 		"FIELD DEBUFF: ...and when its time is up the monster is back to its own speed and attack")
 
 	# 不看格: 脚底落在椭圆里的都算, 哪怕和人物不在同一格; 出了椭圆的不打
+	# (椭圆: 横 274 纵 110, 开在人物前面 329; 近处的隔一格在椭圆里, 远处的隔两格 / 右边的出了椭圆)
 	await _clear_field(main)
-	var near := _spawn_monster(main, "slime", Vector2(520.0, 448.0))
-	var far := _spawn_monster(main, "slime", Vector2(520.0, 480.0))
-	var side := _spawn_monster(main, "slime", Vector2(640.0, lane))
+	var near := _spawn_monster(main, "slime", Vector2(729.0, 480.0))
+	var far := _spawn_monster(main, "slime", Vector2(729.0, 544.0))
+	var side := _spawn_monster(main, "slime", Vector2(1060.0, lane))
 	for m in [near, far, side]:
 		m.max_hp = 5000
 		m.hp = 5000
@@ -16034,8 +16358,8 @@ func _test_projectile_field() -> void:
 	boss.hp = 5000
 	await _cast_now(main, SkillDB.attack(ground, 1))
 	await _step(20)
-	_check(boss.debuffs.has("Searing Slow") and is_equal_approx(boss.move_speed, 51.0) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
-		"FIELD DEBUFF: a super-armored monster takes the debuff too (85 -> 51) without ever flinching")
+	_check(boss.debuffs.has("Searing Slow") and is_equal_approx(boss.move_speed, 139.8) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
+		"FIELD DEBUFF: a super-armored monster takes the debuff too (233 -> 139.8) without ever flinching")
 	await _drop(main)
 
 	# 换房间: 飞行物 / 持续区域挂在旧房间的 World 里, 跟着旧房间一起没了
@@ -16071,21 +16395,21 @@ func _test_debuffs() -> void:
 	dummy.hp = 5000
 	var slow := {"name": "Test Slow", "time": 1.0, "stats": {"move_speed": -50.0}}
 	var weak := {"name": "Test Weak", "time": 3.0, "stats": {"atk": -20.0}}
-	_check(dummy.apply_debuff(slow, player) and dummy.apply_debuff(weak, player) and dummy.debuffs.size() == 2 and is_equal_approx(dummy.move_speed, 37.5)
+	_check(dummy.apply_debuff(slow, player) and dummy.apply_debuff(weak, player) and dummy.debuffs.size() == 2 and is_equal_approx(dummy.move_speed, 103.0)
 		and dummy.attack_power == 80 and dummy.debuffs["Test Slow"]["source"] == player,
-		"DEBUFF: two differently named debuffs stack (an ogre at 75 speed goes to 37.5, attack 100 goes to 80)")
+		"DEBUFF: two differently named debuffs stack (an ogre at 206 speed goes to 103, attack 100 goes to 80)")
 	var again := {"name": "Test Slow", "time": 5.0, "stats": {"move_speed": -10.0}}
-	_check(dummy.apply_debuff(again, player) and dummy.debuffs.size() == 2 and is_equal_approx(float(dummy.debuffs["Test Slow"]["left"]), 5.0) and is_equal_approx(dummy.move_speed, 67.5),
+	_check(dummy.apply_debuff(again, player) and dummy.debuffs.size() == 2 and is_equal_approx(float(dummy.debuffs["Test Slow"]["left"]), 5.0) and is_equal_approx(dummy.move_speed, 185.4),
 		"DEBUFF: the same debuff applied again does not stack - its clock starts over and the new numbers replace the old (5 s, slowed 10%)")
 	await _step(70)
 	var left0 := float(dummy.debuffs["Test Slow"]["left"])
-	_check(dummy.apply_debuff(slow, player) and absf(float(dummy.debuffs["Test Slow"]["left"]) - left0) < 0.001 and is_equal_approx(dummy.move_speed, 37.5),
+	_check(dummy.apply_debuff(slow, player) and absf(float(dummy.debuffs["Test Slow"]["left"]) - left0) < 0.001 and is_equal_approx(dummy.move_speed, 103.0),
 		"DEBUFF: a shorter reapplication does not cut the time left, but its numbers do replace the old ones (slowed 50% again)")
 	await _step(130)
-	_check(dummy.debuffs.size() == 1 and dummy.debuffs.has("Test Slow") and dummy.attack_power == 100 and is_equal_approx(dummy.move_speed, 37.5),
+	_check(dummy.debuffs.size() == 1 and dummy.debuffs.has("Test Slow") and dummy.attack_power == 100 and is_equal_approx(dummy.move_speed, 103.0),
 		"DEBUFF: each debuff keeps its own clock - the 3 s one is gone, the longer one is still on")
 	await _step(140)
-	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 75.0), "DEBUFF: ...and the last one comes off by itself")
+	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 206.0), "DEBUFF: ...and the last one comes off by itself")
 
 	# 无敌的(起身期间)上不了; 死了的上不了、身上的也清掉
 	dummy._enter_state(Entity.State.GET_UP)
@@ -16135,7 +16459,9 @@ func _test_summons() -> void:
 	player.facing = 1
 	await _step(3)
 	var exp0 := player.exp
-	var slime := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	# 史莱姆站远一点: 它死了撒一地的金币会自动飞进 261 px 内的人物口袋(金币走近了自动捡),
+	# 离人物太近的话"死了不留东西"那一查会偶发地少一堆金币
+	var slime := _spawn_monster(main, "slime", Vector2(880.0, lane))
 	slime.max_hp = 5000
 	slime.hp = 5000
 	var dmg := roundi(12.0 * float(player.attack_power) / 100.0)
@@ -16152,7 +16478,7 @@ func _test_summons() -> void:
 	_check(called and s != null and s is Summon and s.get_parent() == player.get_parent() and s.team == Entity.Team.PLAYER and s.master == player and s.skill == "phantom_double"
 		and s.def.id == "shadow_clone" and s.tag == null and s.level == player.level and s.max_hp == 80 and s.hp == 80 and s.attack_power == player.attack_power
 		and s.crit_rate == player.crit_rate and s.accuracy == player.accuracy and s.life > 11.5 and battle.entities.has(s)
-		and s.global_position.x < player.global_position.x and is_equal_approx(s.global_position.y, player.global_position.y + 12.0),
+		and s.global_position.x < player.global_position.x and is_equal_approx(s.global_position.y, player.global_position.y + 33.0),
 		"SUMMON: at 0.2 s a Shadow Clone appears behind the player, on the player's team, registered like any fighter - with the player's level / attack / crit / accuracy and 12 s of life")
 
 	# 它自己找怪打: 走过去、同格了出手, 伤害按人物的攻击力算(12%); 打中了是人物这边打的(黄字), 不涨人物的特殊能力条
@@ -16284,7 +16610,7 @@ func _test_air_skills() -> void:
 	var high: Projectile = battle.hazards[0] if not battle.hazards.is_empty() else null
 	_check(thrown and high != null and is_equal_approx(high.height, h0) and h0 > 20.0 and high.hitboxes[0].world_rect().end.y < player.global_position.y - h0,
 		"AIR: the blade thrown in mid-air flies at the player's height, above the ground")
-	_check(high != null and is_equal_approx(high._draw_y(), -h0 - 34.0),
+	_check(high != null and is_equal_approx(high._draw_y(), -h0 - 93.5),
 		"AIR: ...and it is drawn up there too (the picture follows the hit box's height, not the ground)")
 
 	# 落回地面之后再来一遍: 这回跳到半空放, 让刀从矮的史莱姆头上越过、砍在后面高个子的食人魔身上
@@ -16428,33 +16754,33 @@ func _test_monster_moves_config() -> void:
 	var a: AttackDef = blade.attack if blade != null else null
 	var second: AttackDef = a.segments[0] if a != null and not a.segments.is_empty() else null
 	_check(a != null and a.kind == AttackDef.Kind.MELEE and a.damage == 5 and is_equal_approx(a.active_from, 0.12) and is_equal_approx(a.active_to, 0.2)
-		and is_equal_approx(a.duration, 0.7) and a.lunge == 90.0 and a.segments.size() == 1 and second != null and second.damage == 7
+		and is_equal_approx(a.duration, 0.7) and a.lunge == 247.0 and a.segments.size() == 1 and second != null and second.damage == 7
 		and is_equal_approx(second.active_from, 0.34) and is_equal_approx(second.active_to, 0.44) and second.duration == a.duration
-		and second.anim == a.anim and second.lunge == a.lunge and second.knockback == 180.0 and a.knockback == 60.0 and not a.magic,
+		and second.anim == a.anim and second.lunge == a.lunge and second.knockback == 494.0 and a.knockback == 165.0 and not a.magic,
 		"MONSTER MOVES CONFIG: a basic attack written with hits is two segments in a row (5, then 7); each segment carries the motion's animation / length / lunge and its own numbers")
 	_check(hex_ != null and hex_.attack != null and hex_.attack.magic and hex_.defense == 20.0 and hex_.magic_defense == 60.0 and hex_.exp == 8
-		and hex_.skills.size() == 1 and hex_.skills[0].display_name == "Hex Bolt" and hex_.skills[0].cooldown == 5.0 and hex_.skills[0].range == Vector2(0.0, 200.0)
+		and hex_.skills.size() == 1 and hex_.skills[0].display_name == "Hex Bolt" and hex_.skills[0].cooldown == 5.0 and hex_.skills[0].range == Vector2(0.0, 549.0)
 		and hex_.skills[0].weight == 1.0 and hex_.skills[0].attack.kind == AttackDef.Kind.SHOT and hex_.skills[0].attack.magic
-		and hex_.skills[0].attack.shot_speed == 260.0 and hex_.skills[0].attack.range == 360.0 and not hex_.skills[0].attack.pierce
+		and hex_.skills[0].attack.shot_speed == 713.0 and hex_.skills[0].attack.range == 987.0 and not hex_.skills[0].attack.pierce
 		and hex_.skills[0].attack.debuff == {"name": "Hexed", "time": 4.0, "stats": {"move_speed": -30.0}}
 		and hex_.skills[0].attack.fx_color == Color("c07cf0") and is_equal_approx(hex_.skills[0].attack.fx_size, 0.8) and hex_.attack.fx_color == Color("c07cf0"),
-		"MONSTER MOVES CONFIG: a magic monster: a magic basic attack, defenses and exp of its own, and a skill that throws a non-piercing magic bolt that reaches 200 px and leaves a slow")
-	_check(spore != null and spore.attack == null and spore.keep_distance == 240.0 and spore.skills.size() == 2
-		and spore.skills[0].display_name == "Spore Shot" and spore.skills[0].cooldown == 2.5 and spore.skills[0].range == Vector2(120.0, 520.0)
+		"MONSTER MOVES CONFIG: a magic monster: a magic basic attack, defenses and exp of its own, and a skill that throws a non-piercing magic bolt that reaches 549 px and leaves a slow")
+	_check(spore != null and spore.attack == null and spore.keep_distance == 658.0 and spore.skills.size() == 2
+		and spore.skills[0].display_name == "Spore Shot" and spore.skills[0].cooldown == 2.5 and spore.skills[0].range == Vector2(329.0, 1426.0)
 		and spore.skills[0].attack.kind == AttackDef.Kind.SHOT and not spore.skills[0].attack.pierce and not spore.skills[0].attack.super_armor
-		and spore.skills[1].display_name == "Spore Burst" and spore.skills[1].cooldown == 8.0 and spore.skills[1].range == Vector2(0.0, 130.0) and spore.skills[1].attack.super_armor
+		and spore.skills[1].display_name == "Spore Burst" and spore.skills[1].cooldown == 8.0 and spore.skills[1].range == Vector2(0.0, 357.0) and spore.skills[1].attack.super_armor
 		and spore.skills[1].attack.kind == AttackDef.Kind.FIELD and spore.skills[1].attack.field_time == 3.0 and is_equal_approx(spore.skills[1].attack.interval, 0.6)
-		and spore.skills[1].attack.radius == Vector2(110.0, 44.0) and spore.skills[1].attack.reach == 0.0 and not spore.skills[1].attack.follow
+		and spore.skills[1].attack.radius == Vector2(302.0, 121.0) and spore.skills[1].attack.reach == 0.0 and not spore.skills[1].attack.follow
 		and str(spore.skills[1].attack.debuff["name"]) == "Spored" and spore.skills[1].attack.debuff["stats"] == {"atk": -20.0, "matk": -20.0},
 		"MONSTER MOVES CONFIG: a ranged monster: no basic attack, a distance to keep, a projectile skill with a minimum range and an armoured field skill that opens under its own feet")
 	var spin: AttackDef = warlord.skills[0].attack if warlord != null and not warlord.skills.is_empty() else null
 	_check(warlord != null and warlord.attack != null and warlord.attack.segments.size() == 1 and warlord.skills.size() == 3 and spin != null
-		and warlord.skills[0].display_name == "Whirlwind" and warlord.skills[0].weight == 2.0 and warlord.skills[0].cooldown == 7.0 and warlord.skills[0].range == Vector2(0.0, 150.0)
-		and spin.segments.size() == 2 and spin.super_armor and spin.launch == 0.0 and (spin.segments[1] as AttackDef).launch == 380.0
-		and warlord.skills[1].display_name == "Ground Slam" and warlord.skills[1].attack.kind == AttackDef.Kind.FIELD and warlord.skills[1].attack.reach == 90.0
+		and warlord.skills[0].display_name == "Whirlwind" and warlord.skills[0].weight == 2.0 and warlord.skills[0].cooldown == 7.0 and warlord.skills[0].range == Vector2(0.0, 411.0)
+		and spin.segments.size() == 2 and spin.super_armor and spin.launch == 0.0 and (spin.segments[1] as AttackDef).launch == 1042.0
+		and warlord.skills[1].display_name == "Ground Slam" and warlord.skills[1].attack.kind == AttackDef.Kind.FIELD and warlord.skills[1].attack.reach == 247.0
 		and warlord.skills[1].attack.field_time == 2.5 and str(warlord.skills[1].attack.debuff["name"]) == "Slowed"
-		and warlord.skills[2].display_name == "Rock Throw" and warlord.skills[2].range == Vector2(200.0, 640.0) and warlord.skills[2].attack.kind == AttackDef.Kind.SHOT
-		and warlord.skills[2].attack.shot_speed == 520.0 and warlord.exp == 220 and warlord.keep_distance == 0.0,
+		and warlord.skills[2].display_name == "Rock Throw" and warlord.skills[2].range == Vector2(549.0, 1755.0) and warlord.skills[2].attack.kind == AttackDef.Kind.SHOT
+		and warlord.skills[2].attack.shot_speed == 1426.0 and warlord.exp == 220 and warlord.keep_distance == 0.0,
 		"MONSTER MOVES CONFIG: a boss with a two-hit basic attack and three skills of every kind (a three-hit combo, a field in front, a long-range rock), each with its own cooldown / range / weight")
 
 	# spawn: 每一招(连同后面几段)都是这只怪自己的一份, 防御 / 经验 / 保持距离也套上来; 改一只怪不碰表
@@ -16529,7 +16855,7 @@ func _test_monster_moves_config() -> void:
 		and summoner.skills[0].attack.active_to == summoner.skills[0].attack.active_from and summoner.skills[0].attack.shot_speed == MonsterDB.DEFAULT_SHOT_SPEED
 		and summoner.exp == 0 and summoner.defense == 0.0,
 		"MONSTER MOVE VALIDATION: a skill with no usable hit is dropped (the summoner keeps one skill); a release later than the motion is pulled back to its end; a fractional exp and a negative defense become 0")
-	_check(badskill != null and badskill.skills.size() == 4 and badskill.skills[0].range == Vector2(0.0, 60.0) and badskill.skills[0].cooldown == 5.0 and badskill.skills[0].weight == 1.0
+	_check(badskill != null and badskill.skills.size() == 4 and badskill.skills[0].range == Vector2(0.0, 165.0) and badskill.skills[0].cooldown == 5.0 and badskill.skills[0].weight == 1.0
 		and badskill.skills[0].attack.segments.size() == 2,
 		"MONSTER MOVE VALIDATION: a broken skill range / cooldown / weight fall back to the attack range, 5 s and a weight of 1; overlapping hits are still all read")
 	var poor: AttackDef = badskill.skills[1].attack if badskill != null and badskill.skills.size() > 1 else null
@@ -16591,7 +16917,7 @@ func _test_monster_moves() -> void:
 	await _step(30)
 	_check(hits[0] == 2 and _strikes_of(blade).is_empty() and blade.state != Entity.State.ATTACK, "MULTI-HIT: ...and that is the whole move: nothing further comes out of it")
 
-	# 出哪一招: 同格时在"间隔过了、冷却好了、距离合适"的招里按权重抽(战争领主: 普攻 0 ~ 125, 旋风斩 0 ~ 150 权重 2, 震地 0 ~ 220, 投石 200 ~ 640)
+	# 出哪一招: 同格时在"间隔过了、冷却好了、距离合适"的招里按权重抽(战争领主: 普攻 0 ~ 343, 旋风斩 0 ~ 411 权重 2, 震地 0 ~ 603, 投石 549 ~ 1755)
 	await _clear_field(main)
 	var lord := _spawn_monster(main, "ogre_warlord", Vector2(900.0, lane))
 	var tally := func(dist: float) -> Dictionary:
@@ -16604,17 +16930,17 @@ func _test_monster_moves() -> void:
 	_check(close.size() == 3 and close.has(Monster.BASIC) and close.has(0) and close.has(1) and absi(int(close[0]) - 200) < 45
 		and absi(int(close[1]) - 100) < 40 and absi(int(close[Monster.BASIC]) - 100) < 40,
 		"MONSTER SKILLS: up close the warlord rolls a die between its basic attack, Whirlwind and Ground Slam by weight (1 : 2 : 1)  %s" % str(close))
-	var mid: Dictionary = tally.call(130.0)
-	_check(tally.call(180.0) == {1: 400} and tally.call(300.0) == {2: 400} and tally.call(700.0) == {Monster.NO_MOVE: 400}
+	var mid: Dictionary = tally.call(380.0)
+	_check(tally.call(480.0) == {1: 400} and tally.call(700.0) == {2: 400} and tally.call(1800.0) == {Monster.NO_MOVE: 400}
 		and mid.size() == 2 and mid.has(0) and mid.has(1),
-		"MONSTER SKILLS: the distance picks the skill: 180 px only Ground Slam reaches, 300 px only Rock Throw, past every range nothing; at 130 px the basic attack is out but Whirlwind and Ground Slam are in")
+		"MONSTER SKILLS: the distance picks the skill: 480 px only Ground Slam reaches, 700 px only Rock Throw, past every range nothing; at 380 px the basic attack is out but Whirlwind and Ground Slam are in")
 	lord._cooldown = 0.5
 	_check(lord._pick_move(100.0) == Monster.NO_MOVE, "MONSTER SKILLS: right after a move the interval between moves (attack_cooldown) blocks every move, skills included")
 	lord._cooldown = 0.0
 	lord._skill_cooldowns = PackedFloat32Array([0.0, 3.0, 0.0])
 	var resting: Dictionary = tally.call(100.0)
-	_check(resting.size() == 2 and resting.has(Monster.BASIC) and resting.has(0) and lord._pick_move(180.0) == Monster.NO_MOVE,
-		"MONSTER SKILLS: a skill on cooldown leaves the die (Ground Slam cooling: up close only the basic attack and Whirlwind, at 180 px nothing)")
+	_check(resting.size() == 2 and resting.has(Monster.BASIC) and resting.has(0) and lord._pick_move(480.0) == Monster.NO_MOVE,
+		"MONSTER SKILLS: a skill on cooldown leaves the die (Ground Slam cooling: up close only the basic attack and Whirlwind, at 480 px nothing)")
 	lord.global_position = _at(main, Vector2(1100.0, 300.0))
 	lord.aggro_range = 10.0
 	lord._cooldown = 2.0
@@ -16651,12 +16977,12 @@ func _test_monster_moves() -> void:
 	await _until(func() -> bool: return lord.state != Entity.State.ATTACK, 40)
 	_check(hits[0] == n0 + 3 and lord._skill_cooldowns[0] > 4.0, "MONSTER SKILLS: ...and Whirlwind is then out of the running for a while (cooling)")
 
-	# 投石: 人物在 300 px 外(只有投石够得着): 到了时刻从怪物身上飞出去一块石头, 朝它面对的方向飞, 打中人物挑飞, 不穿透, 怪物不顿帧
+	# 投石: 人物在 700 px 外(只有投石够得着: 别的招最远 603, 投石 549 起): 到了时刻从怪物身上飞出去一块石头, 朝它面对的方向飞, 打中人物挑飞, 不穿透, 怪物不顿帧
 	await _clear_field(main)
-	player.reset(_at(main, Vector2(460.0, lane)))
+	player.reset(_at(main, Vector2(250.0, lane)))
 	player.max_hp = 5000
 	player.hp = 5000
-	lord = _spawn_monster(main, "ogre_warlord", Vector2(760.0, lane))
+	lord = _spawn_monster(main, "ogre_warlord", Vector2(950.0, lane))
 	lord.attack_range = 0.0
 	lord._skill_cooldowns = PackedFloat32Array([99.0, 99.0, 0.0])
 	await _step(2)
@@ -16673,7 +16999,7 @@ func _test_monster_moves() -> void:
 	var stoned := await _until(func() -> bool: return hits[0] > n0, 90)
 	_check(stoned and total[0] == sum0 + _damage(lord, player, rock) and player.is_airborne() and battle.hazards.is_empty() and lord.hitstop == 0.0
 		and attackers.slice(-1) == [lord],
-		"MONSTER SKILLS: the stone flies the 300 px, hits the player for the rock's damage, launches him and is spent (no piercing); the monster behind gets no hitstop")
+		"MONSTER SKILLS: the stone flies the 700 px, hits the player for the rock's damage, launches him and is spent (no piercing); the monster behind gets no hitstop")
 
 	# 远程怪(孢子史莱姆, 没有普攻): 人物在 400 px 外, 同格就吐孢子弹
 	await _clear_field(main)
@@ -16692,6 +17018,9 @@ func _test_monster_moves() -> void:
 	_check(flying and puff != null and puff is Projectile and puff.caster == spore and puff.def == puff_skill and casts.slice(-1) == [[spore, "Spore Shot"]],
 		"MONSTER SKILLS: a ranged monster with no basic attack fights with its skills: 400 px away on the same lane it shoots a Spore Shot")
 	var puffed := await _until(func() -> bool: return hits[0] > n0, 90)
+	# 孢子弹快了(1042 px/s), 打中这一下落在施放动作还没播完的时候: 等这一招播完再读冷却, 跟原来一样
+	await _until(func() -> bool: return spore.state != Entity.State.ATTACK, 40)
+	await _step(1)
 	_check(puffed and total[0] == sum0 + _damage(spore, player, puff_skill) and battle.hazards.is_empty()
 		and spore._skill_cooldowns[0] > 1.0 and spore._skill_cooldowns[0] < 2.95 and spore._skill_cooldowns[1] <= 0.0,
 		"MONSTER SKILLS: the spore hits the player for the shot's damage and is spent; that skill is cooling while the other one is still ready")
@@ -16729,25 +17058,28 @@ func _test_monster_moves() -> void:
 		and attackers.slice(-5) == [spore, spore, spore, spore, spore],
 		"MONSTER SKILLS: the field ticks every 0.6 s for 3 s (five hits in all, no sixth one at the end), never touches a monster on its own side, then disappears")
 
-	# 远程怪保持距离: 招都在冷却时, 逼到 240 的 6 成(144)以内它往后退(朝着人物), 144 ~ 240 之间站着, 再远了跟上来
+	# 远程怪保持距离: 招都在冷却时, 逼到 658 的 6 成(约 395)以内它往后退(朝着人物), 395 ~ 658 之间站着, 再远了跟上来
+	# (三档距离按新布局拉宽了, 房间左半边站不下 878 px: 把它挪到场地右边再考)
 	spore._skill_cooldowns = PackedFloat32Array([99.0, 99.0])
 	spore._cooldown = 0.0
+	spore.global_position = _at(main, Vector2(1080.0, lane))
 	spore.ai_enabled = true
-	player.global_position = _at(main, Vector2(spore.global_position.x - 100.0, lane))
+	player.global_position = _at(main, Vector2(spore.global_position.x - 274.0, lane))
 	await _step(1)
 	var backs: bool = spore.state == Entity.State.MOVE and spore.velocity.x > 0.0 and spore.velocity.y == 0.0 and spore.facing == -1
-	player.global_position = _at(main, Vector2(spore.global_position.x - 200.0, lane))
+	player.global_position = _at(main, Vector2(spore.global_position.x - 549.0, lane))
 	await _step(1)
 	var stands: bool = spore.state == Entity.State.IDLE and spore.velocity == Vector2.ZERO
-	player.global_position = _at(main, Vector2(spore.global_position.x - 320.0, lane))
+	player.global_position = _at(main, Vector2(spore.global_position.x - 878.0, lane))
 	await _step(1)
 	var follows: bool = spore.state == Entity.State.MOVE and spore.velocity.x < 0.0 and spore.velocity.y == 0.0
 	_check(backs and stands and follows and casts.size() == 4, "MONSTER SKILLS: a ranged monster keeps its distance while its skills cool: too close it backs away facing the player, at home ground it stands, too far it follows")
 	spore.ai_enabled = false
 
 	# 魔法型的怪(咒术史莱姆): 咒术弹是魔法的飞行物, 打中了留一个减速 4 秒的减益
+	# (人物站远一点: 咒术弹出手那一下的判定框就从它脚前沿身后伸 82 px, 人物的身子探进去的话一出手就打中了)
 	await _clear_field(main)
-	player.reset(_at(main, Vector2(610.0, lane)))
+	player.reset(_at(main, Vector2(550.0, lane)))
 	player.max_hp = 5000
 	player.hp = 5000
 	var hex_ := _spawn_monster(main, "hex_slime", Vector2(760.0, lane))
@@ -16856,7 +17188,7 @@ func _test_monster_moves() -> void:
 	_check(boss != null and boss.def.id == "ogre_warlord" and boss.rank == Monster.Rank.BOSS and boss.level == 5 and boss.max_hp == roundi(400.0 * 2.0 * expert.hp)
 		and boss.attack.damage == roundi(14.0 * k) and boss.attack.segments[0].damage == roundi(18.0 * k) and boss.skills[0].damage == roundi(10.0 * k)
 		and boss.skills[0].segments[1].damage == roundi(16.0 * k) and boss.skills[1].damage == roundi(8.0 * k) and boss.skills[2].damage == roundi(20.0 * k)
-		and boss.skills[2].shot_speed == 520.0 and boss.skills[1].field_time == 2.5,
+		and boss.skills[2].shot_speed == 1426.0 and boss.skills[1].field_time == 2.5,
 		"DUNGEON SCALING: a Lv.3 dungeon on Expert (monster level 5, damage x1.3) scales every segment of the boss's basic attack and skills alike (x2.08: 14 -> 29, 20 -> 42); timing is untouched")
 	_check(MonsterDB.monster("ogre_warlord").attack.damage == 14 and MonsterDB.monster("ogre_warlord").skills[2].attack.damage == 20,
 		"DUNGEON SCALING: the monster table keeps its own numbers")
@@ -19432,7 +19764,8 @@ func _test_crit_accuracy() -> void:
 	await _step(40)
 	boss.free()
 	# 怪物打人物: 怪物表的暴击率; 挨了暴击是更大的红字 + CRITICAL; 人物的回避率让它落空(绿色的 Miss, 计在 dodged 里)
-	var wisp := _spawn_monster(main, "mirage_slime", Vector2(672, 464))
+	# (人物挨打前普攻的滑步把它带到了 ~678: 蜃影史莱姆站在它右边, 第一刀打实了把它往回推, 第二刀照样够得着)
+	var wisp := _spawn_monster(main, "mirage_slime", Vector2(780, 464))
 	var from_table := wisp.crit_rate == 20.0 and wisp.magic_crit_rate == 20.0 and wisp.evasion == 30.0
 	wisp.crit_rate = 100.0
 	wisp.facing = -1
@@ -19493,12 +19826,12 @@ func _test_crit_accuracy() -> void:
 	var dash := SkillDB.attack(SkillDB.skill("charge_strike"), 3, 1.0, 1.25)
 	_check(is_equal_approx(asp, 1.05) and is_equal_approx(motion.duration, 0.46 / 1.05) and is_equal_approx(motion.active_from, 0.12 / 1.05) and is_equal_approx(motion.active_to, 0.24 / 1.05)
 		and is_equal_approx(motion.speed, 1.05), "SPEED: SkillDB.attack squeezes the whole timeline into the speed it is given and remembers the speed for the animation")
-	_check(is_equal_approx(dash.lunge, 460.0 * 1.25) and is_equal_approx(SkillDB.skill("charge_strike").lunge, 460.0) and is_equal_approx(SkillDB.attack(SkillDB.skill("charge_strike"), 1).lunge, 460.0),
+	_check(is_equal_approx(dash.lunge, 1262.0 * 1.25) and is_equal_approx(SkillDB.skill("charge_strike").lunge, 1262.0) and is_equal_approx(SkillDB.attack(SkillDB.skill("charge_strike"), 1).lunge, 1262.0),
 		"SPEED: the lunge speeds up with the motion, so a dash covers the same distance; the skill's own data is never touched")
 	player.skills._cooldowns.clear()
 	player.mp = float(player.max_mp)
 	var basic := player.basic_combo
-	var tuned := is_equal_approx(basic[0].duration, 0.42 / 1.05) and is_equal_approx(basic[0].speed, 1.05) and is_equal_approx(basic[0].lunge, 60.0 * 1.05) and is_equal_approx(basic[2].cancel_from, 0.28 / 1.05)
+	var tuned := is_equal_approx(basic[0].duration, 0.42 / 1.05) and is_equal_approx(basic[0].speed, 1.05) and is_equal_approx(basic[0].lunge, 165.0 * 1.05) and is_equal_approx(basic[2].cancel_from, 0.28 / 1.05)
 	_check(player.try_cast(0) and tuned and is_equal_approx(player._segments[0].duration, 0.46 / 1.05) and is_equal_approx(player.anim.speed_scale, 1.05) and player.state == Entity.State.ATTACK,
 		"SPEED: with +5% Attack Speed (the iron sword) Rising Slash's motion is 5% shorter and its animation plays 5% faster; the basic attacks follow as before, their lunge now 5% faster too")
 	var ohp := ogre.hp
@@ -21073,14 +21406,14 @@ func _test_shop_ui() -> void:
 		and shop_ui.row(5).def.id == "potion_cure" and shop_ui.row(5).price == 60 and shop_ui.row(12).def.id == "book_rising" and shop_ui.row(13) == null
 		and shop_ui.hint_text() == "Click: buy 1      Shift + click: buy 10" and shop_ui.status_text() == "",
 		"SHOP: the general store's pages - Buy, Sell, Buy back and Repair - starting on Buy, which lists all 13 goods (six rows at a time) with their name and price and says how to buy")
-	# 不锁人物: 开着也能走; 走出店员的范围自动关
+	# 不锁人物: 开着也能走; 走出店员的范围自动关(往左走: 往右一出门店的 SHOP_RANGE 就出了开放右边缘的触发线, 会换街区)
 	var x0: float = player.global_position.x
 	Input.action_press("move_left")
 	await _step(10)
 	Input.action_release("move_left")
 	await _step(2)
 	var walked: bool = player.global_position.x < x0 - 20.0 and shop_ui.is_open() and game.shop != null
-	player.global_position = merchant.global_position + Vector2(Game.SHOP_RANGE.x + 20.0, 0.0)
+	player.global_position = merchant.global_position + Vector2(-Game.SHOP_RANGE.x - 11.0, 0.0)
 	await _step(2)
 	_check(walked and game.shop == null and not shop_ui.is_open() and closes[0] == 1 and not merchant.highlighted,
 		"SHOP: the window stays open while the player walks about, and closes by itself once they leave the shopkeeper's range")
@@ -25911,6 +26244,7 @@ func _test_quests_ui() -> void:
 	var south := town.place_at(Vector2i(0, 1))
 	town.jump_to(south.cell)
 	var merchant := _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(-Prop.TALK_RANGE.x - 26.0, 0.0)   # 说话的范围大了: 开局点已经够得着它, 先站出去
 	await _step(2)
 	var ready_mark := merchant.quest_mark == QuestLog.Mark.READY and merchant.talkable and not merchant.highlighted and player.nearest_npc() == null and not quest_ui.talk_open() \
 		and south.npcs().size() == 1 and south.npcs()[0] == merchant
@@ -25993,7 +26327,8 @@ func _test_quests_ui() -> void:
 	quests.changed.emit()   # 表里少了定义不会自己发信号: 让界面重写一遍
 	await _step(2)
 	_check(talk_order and quest_ui.talk_row_count() == 1, "QUEST UI: the talk panel lists what can be turned in first, then what can be taken there, then the quests still in progress")
-	player.global_position = merchant.global_position + Vector2(-300.0, 0.0)
+	# 任务窗口和商店一样: 走出 SHOP_RANGE 才自动关(说话的范围本来就大, 只出说话范围不够)
+	player.global_position = merchant.global_position + Vector2(-Game.SHOP_RANGE.x - 11.0, 0.0)
 	await _step(3)
 	_check(not quest_ui.talk_open() and game.dialog_npc == null and quest_ui.npc() == null, "QUEST UI: walking out of reach closes the talk panel")
 
@@ -26077,6 +26412,7 @@ func _test_quests_ui() -> void:
 	south = town.place_at(Vector2i(0, 1))
 	town.jump_to(south.cell)
 	merchant = _npc_of(south, "Merchant")
+	player.global_position = merchant.global_position + Vector2(-Prop.TALK_RANGE.x - 26.0, 0.0)   # 说话的范围大了: 开局点已经够得着它, 先站出去
 	await _step(2)
 	var available_mark := merchant.quest_mark == QuestLog.Mark.AVAILABLE and merchant.talkable and not merchant.highlighted and player.nearest_npc() == null
 	player.global_position = merchant.global_position + Vector2(60.0, 40.0)

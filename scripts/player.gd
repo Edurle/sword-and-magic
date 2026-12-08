@@ -106,7 +106,7 @@ signal weakness_ended
 signal lifestealed(amount: int)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
-const PICKUP_RANGE := Vector2(70.0, 40.0)
+const PICKUP_RANGE := Vector2(192.0, 110.0)
 ## 方向键的动作(指令里记的就是它们)
 const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
 
@@ -167,7 +167,7 @@ var _talk_target: Prop = null
 var _event_target: RoomEvent = null
 
 ## 场景里设置的移速, 装备的加成叠在这上面
-var _base_move_speed := 200.0
+var _base_move_speed := 549.0
 var max_mp := 0
 var mp := 0.0
 ## 每秒自然回复多少 HP / MP: 按等级的基础值 x (1 + 体力 / 精神 / 除数) x (1 + 回复量的加成 / 100), 见 _refresh_stats

@@ -48,7 +48,7 @@ var ailment_resist := 0.0
 ## 对这几种异常状态绝对免疫(怪物表的 immune: data/ailments.json 里的 id)
 var immune: PackedStringArray = []
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
-var footprint := Vector2(24, 12)
+var footprint := Vector2(66, 33)
 ## 普攻; null = 这种怪没有普攻(只靠技能打架, 见 skills)
 var attack: AttackDef = null
 ## 技能, 按配置里的顺序; 空 = 只有普攻(或者不会攻击)
@@ -59,9 +59,9 @@ var crit := 0.0
 var accuracy := 0.0
 var evasion := 0.0
 ## 与玩家同格且横向距离小于它时出普攻
-var attack_range := 60.0
+var attack_range := 165.0
 ## 玩家横向距离小于它时追击
-var aggro_range := 420.0
+var aggro_range := 1152.0
 ## 两次出手之间的间隔(秒), 普攻和技能都算
 var attack_cooldown := 1.2
 ## 远程怪(配置里的 keep_distance, 不写是 0 = 贴身): 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 KEEP_AWAY 倍以内就往后退。

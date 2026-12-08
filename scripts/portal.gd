@@ -18,16 +18,18 @@ const FRAME_COLOR := Color("8b93a8")
 const DARK := Color("0b0d13")
 
 ## 门洞的宽 / 高(像素)
-const WIDTH := 96.0
-const HEIGHT := 118.0
+const WIDTH := 200.0
+const HEIGHT := 288.0
 ## 节点往上挪多少参与 Y 排序
-const SORT_LIFT := 24.0
+const SORT_LIFT := 40.0
 ## 触发区(相对节点原点): 门洞脚下的一条窄带, 脚底的占地区域碰到它就算走进了门
-const TRIGGER := Rect2(-36.0, SORT_LIFT - 18.0, 72.0, 24.0)
+const TRIGGER := Rect2(-100.0, SORT_LIFT - 36.0, 200.0, 48.0)
 ## 从这个门过来时, 玩家站在门前面多远(在触发区外面, 不会一落地就弹回去)
-const ARRIVE_INSET := 64.0
-## 门牌的大小
-const SIGN_SIZE := Vector2(224.0, 40.0)
+const ARRIVE_INSET := 112.0
+## 门牌的大小 / 两行字的字号。人物 288 高, 门洞 200 x 288: 门牌跟着放大(界面的字不放大, 这一块是立在世界里的)
+const SIGN_SIZE := Vector2(300.0, 52.0)
+const SIGN_NAME_SIZE := 20
+const SIGN_NOTE_SIZE := 15
 ## 门牌躲开说明面板的时候和它隔多少
 const SIGN_GAP := 6.0
 
@@ -99,18 +101,20 @@ func _draw() -> void:
 		_sign(light)
 		return
 	var hw := WIDTH * 0.5
+	# 门框的粗细(门槛 / 门框 / 光留的边 / 箭头都按它来; 原来门洞 96 宽的时候是 14, 跟着门洞放大)
+	var f := WIDTH / 96.0 * 14.0
 	# 门槛
-	draw_rect(Rect2(-hw - 14.0, base.y - 3.0, WIDTH + 28.0, 7.0), Color(1, 1, 1, 0.14))
+	draw_rect(Rect2(-hw - f, base.y - f * 0.21, WIDTH + f * 2.0, f * 0.5), Color(1, 1, 1, 0.14))
 	# 门框 + 门洞
-	_arch(base, WIDTH + 28.0, HEIGHT + 14.0, FRAME_COLOR)
+	_arch(base, WIDTH + f * 2.0, HEIGHT + f, FRAME_COLOR)
 	_arch(base, WIDTH, HEIGHT, DARK)
 	# 门洞里的光: 随时间轻轻呼吸
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.002)
-	_arch(base + Vector2(0.0, -4.0), WIDTH - 14.0, HEIGHT - 10.0, Color(light, 0.20 + 0.10 * pulse))
-	_arch(base + Vector2(0.0, -2.0), WIDTH * 0.55, HEIGHT * 0.5, Color(light, 0.18 + 0.10 * pulse))
+	_arch(base + Vector2(0.0, -f * 0.29), WIDTH - f, HEIGHT - f * 0.71, Color(light, 0.20 + 0.10 * pulse))
+	_arch(base + Vector2(0.0, -f * 0.14), WIDTH * 0.55, HEIGHT * 0.5, Color(light, 0.18 + 0.10 * pulse))
 	# 指向门里的箭头
 	var tip := base + Vector2(0.0, -HEIGHT * 0.42)
-	draw_polyline(PackedVector2Array([tip + Vector2(-11.0, 9.0), tip, tip + Vector2(11.0, 9.0)]), Color(1, 1, 1, 0.75), 3.0)
+	draw_polyline(PackedVector2Array([tip + Vector2(-f * 0.79, f * 0.64), tip, tip + Vector2(f * 0.79, f * 0.64)]), Color(1, 1, 1, 0.75), f * 0.21)
 	_sign(light)
 
 ## 圆顶拱门: foot = 底边中心(局部坐标), width = 宽, height = 从底边往上多高
@@ -120,7 +124,8 @@ func _arch(foot: Vector2, width: float, height: float, color: Color) -> void:
 	draw_circle(Vector2(foot.x, foot.y - height + hw), hw, color)
 
 ## 门牌占的那一块(这个节点的局部坐标): 拱门顶上, 横向以门洞为中心。它压到了左上角的说明面板(UiKit.help_rect, HUD 每帧写;
-## 面板收起来的时候是空的)就整块往右挪到面板的外面——面板在屏幕的左边, 门牌只有 224 宽, 挪出去一定还在屏幕里
+## 面板收起来的时候是空的——真正玩的时候没有这块面板, 只有开发时有)就整块往右挪到面板的外面: 面板在屏幕的左边, 门牌 300 宽,
+## 挪出去还在屏幕里(街区最深的时候门牌的左边在 490)
 func sign_rect() -> Rect2:
 	var r := Rect2(Vector2(-SIGN_SIZE.x * 0.5, SORT_LIFT - HEIGHT - SIGN_SIZE.y - 6.0), SIGN_SIZE)
 	var on_screen := get_global_transform_with_canvas() * r
@@ -133,7 +138,7 @@ func _sign(light: Color) -> void:
 	var r := sign_rect()
 	var font := ThemeDB.fallback_font
 	draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
-	draw_rect(r, Color(light, 0.9), false, 2.0)
+	draw_rect(r, Color(light, 0.9), false, 3.0)
 	var text := sign_text()
-	draw_string(font, r.position + Vector2(0.0, 18.0), text[0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 17, Color("f2ead6"))
-	draw_string(font, r.position + Vector2(0.0, 33.0), text[1], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("b9c2d4"))
+	draw_string(font, r.position + Vector2(0.0, 23.0), text[0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, SIGN_NAME_SIZE, Color("f2ead6"))
+	draw_string(font, r.position + Vector2(0.0, 43.0), text[1], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, SIGN_NOTE_SIZE, Color("b9c2d4"))

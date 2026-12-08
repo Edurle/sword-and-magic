@@ -1,5 +1,6 @@
 extends CanvasLayer
-## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同), 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
+## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同; 这块说明面板**只在开发时有**——命令行带 -- --dev, Game.dev_mode, 真正玩的时候没有),
+## 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
 ## 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
 ## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
 ## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
@@ -180,7 +181,7 @@ func _set_label(key: String, text: String) -> void:
 func _yield_to_windows() -> void:
 	var covers := UiWindow.open_rects()
 	var help: Control = _help.get_parent()
-	help.visible = not panels_hidden and _hide_covered(_help, covers)
+	help.visible = Game.dev_mode and not panels_hidden and _hide_covered(_help, covers)   # 说明面板只在开发时有(Game.dev_mode)
 	UiKit.help_rect = help.get_global_rect() if help.visible else Rect2()   # 世界里的门牌躲开它(Portal.sign_rect)
 	_track.visible = not panels_hidden and _hide_covered(_track_rows, covers)
 	_status.visible = not panels_hidden and _status_wanted and _hide_covered(_status.get_child(0), covers)
@@ -277,7 +278,8 @@ func _set_dungeon_help() -> void:
 	])
 
 ## 城镇里的说明面板: 标题是城镇的名字, 名字下面一行写当前街区。
-## 说明要短, 面板不能压到后墙脚下的门牌(门牌最高到 y = 256): 最多 6 行, 所以连击 / 冲刺并在第一行里、换街区的两句并成一行
+## 说明要短(最多 6 行, 连击 / 冲刺并在第一行里、换街区的两句并成一行)。人物 288 高之后门牌最高到 y = 30, 探得到这块面板:
+## 门牌压到了自己往右挪到面板外面(Portal.sign_rect), 面板本身不用躲
 func _set_town_help(place: Place) -> void:
 	_set_help(I18n.t(_map.def.display_name).to_upper(), _district_text(place), [
 		[_move_line(), TEXT],
@@ -443,6 +445,12 @@ func _on_dungeon_cleared() -> void:
 # ---------------------------------------------------------------- 构建
 func _build_help() -> void:
 	_help = _panel(false, 480, _left)
+	# 它的底板是半透明的: 人物占画面高度的 40% 之后, 站在左上角这一块后面的的人和怪的头(都在 y 300 以上)整个在它后面,
+	# 不透一点就看不见。文字照旧(这块面板只在开发时有, 真正玩的时候没有)
+	(_help.get_parent() as PanelContainer).add_theme_stylebox_override("panel", UiKit.panel_style(Color.TRANSPARENT, false, HELP_SEE_THROUGH))
+
+## 说明面板底板的透明度再乘几(1 = 和别的面板一样)
+const HELP_SEE_THROUGH := 0.5
 
 ## 任务追踪栏: 贴在说明面板的正下方(左上角那一列的第二块, 隔 TRACK_GAP), 和它一样左对齐、宽度跟着里面的字。
 ## 追踪着的任务(QuestLog.tracked, 最多 QuestDB.track_max 个)一个一段: 名字(按种类上色), 下面每个目标一行"做什么 对象   现在的 / 要多少"(够了的绿色)。
