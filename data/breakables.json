@@ -9,6 +9,14 @@
 		{ "id": "supply_crate", "name": "Supply Crate", "hits": 2, "size": [34, 22], "height": 42, "drop_table": "crate",
 			"visual": { "idle": { "sheet": "res://assets/breakables/supply_crate.png", "frame": [34, 42], "fps": 3 },
 				"hit": { "image": "res://assets/breakables/supply_crate_hit.png" },
-				"break": { "sheet": "res://assets/breakables/supply_crate_break.png", "frame": [34, 42], "fps": 18 } } }
+				"break": { "sheet": "res://assets/breakables/supply_crate_break.png", "frame": [34, 42], "fps": 18 } } },
+		{ "id": "syl_flowerpot", "name": "Flower Pot", "shape": "pot", "hits": 1, "size": [28, 20], "height": 30, "drop_table": "pot",
+			"visual": { "image": "res://assets/breakables/syl_flowerpot.png", "scale": 0.5 } },
+		{ "id": "syl_jar", "name": "Culture Jar", "shape": "pot", "hits": 1, "size": [24, 18], "height": 40, "drop_table": "pot",
+			"visual": { "image": "res://assets/breakables/syl_jar.png", "scale": 0.5 } },
+		{ "id": "syl_crate", "name": "Overgrown Crate", "shape": "crate", "hits": 2, "size": [40, 26], "height": 38, "drop_table": "crate",
+			"visual": { "idle": { "image": "res://assets/breakables/syl_crate.png", "scale": 0.5 },
+				"hit": { "image": "res://assets/breakables/syl_crate_hit.png", "scale": 0.5 },
+				"break": { "image": "res://assets/breakables/syl_crate_break.png", "scale": 0.5, "time": 0.5, "anchor": "center" } } }
 	]
 }

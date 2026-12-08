@@ -1965,14 +1965,21 @@ func _test_backdrop() -> void:
 	var town := map.def
 	var north := town.place_at(Vector2i(0, -1))
 	var errs: Array = []
+	var square := town.place_at(Vector2i.ZERO)
+	var lane := town.place_at(Vector2i(-1, 0))
 	_check(north != null and not north.bg.is_empty() and str(north.bg.path) == "res://assets/backgrounds/town_test.png"
-		and north.bg.fit == "stretch" and north.bg.parts == Art.BG_PARTS and north.bg.lanes and town.place_at(Vector2i.ZERO).bg.is_empty() and north.bgm.is_empty() and not town.bgm.is_empty()
+		and north.bg.fit == "stretch" and north.bg.parts == Art.BG_PARTS and north.bg.lanes and lane.bg.is_empty() and lane.bgm.is_empty() and not town.bgm.is_empty()
 		and town.bgm == AudioDB.parse_music("res://assets/audio/bgm/town.ogg", "probe", _quiet()),
 		"BACKDROP: a street names a backdrop (a picture plus how it is laid out; the layout defaults to stretching, replacing every part of the ground and keeping the lane shading) and a town names its music; streets that say nothing have neither")
+	# 集市广场的背景图是生成的(任务 52): 生成多大存多大(一屏的 2 倍), 铺的时候拉伸到一屏
+	var square_tex: Texture2D = Art.texture(str(square.bg.path)) if not square.bg.is_empty() else null
+	_check(str(square.bg.get("path", "")) == "res://assets/backgrounds/town/market_square.png" and square_tex != null and square_tex.get_size() == Vector2(2560, 1440)
+		and square.bg.fit == "stretch" and square.bg.parts == Art.BG_PARTS,
+		"BACKDROP: the Market Square's backdrop is the picture generated in task 52, kept at the size it was generated at (2560 x 1440, twice the screen) and stretched over the screen")
 	map.jump_to(Vector2i(0, -1))
 	await _step(2)
 	var place: Place = map.current
-	_check(place.def == north and place.arena.bg == north.bg and map.place_at(Vector2i.ZERO).arena.bg.is_empty()
+	_check(place.def == north and place.arena.bg == north.bg and map.place_at(Vector2i(-1, 0)).arena.bg.is_empty()
 		and place.arena._bg_replaces("sky") and place.arena._bg_replaces("ground") and place.arena._bg_replaces("front"),
 		"BACKDROP: building the street hands its backdrop to the ground; a street without one keeps the program-drawn one")
 	place.arena.bg = Art.parse_backdrop({"image": "res://assets/backgrounds/town_test.png", "fit": "cover", "parts": ["sky"], "lanes": false}, "probe", _collect(errs))
@@ -2048,11 +2055,31 @@ func _test_backdrop() -> void:
 	var marsh := WorldDB.dungeon("poison_marsh")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
-	_check(marsh != null and not marsh.bg.is_empty() and str(marsh.bg.form) == "by" and marsh.bg.by.has("boss") and marsh.bg.by.has("default")
-		and str(Art.room_pick(marsh.bg, "boss", Vector2i.ONE, rng).path).ends_with("marsh_boss.png") and str(Art.room_pick(marsh.bg, "normal", Vector2i.ONE, rng).path).ends_with("marsh_hall.png")
+	_check(marsh != null and not marsh.bg.is_empty() and str(marsh.bg.form) == "by" and marsh.bg.by.has("boss") and marsh.bg.by.has("default") and marsh.bg.by.has("1x1")
+		and str(Art.room_pick(marsh.bg, "boss", Vector2i(3, 2), rng).get("path", "")).ends_with("marsh_boss.png")
+		and str(Art.room_pick(marsh.bg, "normal", Vector2i(2, 1), rng).get("path", "")).ends_with("marsh_hall.png")
 		and (marsh.bgm.spec as Dictionary) == AudioDB.parse_music("res://assets/audio/bgm/dungeon.ogg", "probe", _quiet()) and WorldDB.dungeon("thunder_ruins").bg.is_empty()
 		and WorldDB.dungeon("thunder_ruins").bgm.is_empty() and WorldDB.map_bg().is_empty(),
-		"BACKDROP: in the real config the Poison Marsh names a backdrop for its boss room and one for the rest plus its music; dungeons that say nothing have neither and the world map has no backdrop")
+		"BACKDROP: in the real config the Poison Marsh names a backdrop for its boss room and one for the rest of its rooms plus its music; dungeons that say nothing have neither and the world map has no backdrop")
+	# 一屏大的房间用生成的背景图(任务 52; 生成多大存多大): 毒沼泽换了普通房的那一张, 孢子温室只给一屏大的房间配了, 别的大小的房间和 Boss 房还没有图
+	var hall := Art.room_pick(marsh.bg, "normal", Vector2i.ONE, rng)
+	var trail_bg: Dictionary = WorldDB.dungeon("forest_trail").bg
+	_check(str(hall.get("path", "")).ends_with("sylvana/poison_marsh.png") and Art.texture(str(hall.path)).get_size() == Vector2(2560, 1440)
+		and str(trail_bg.get("form", "")) == "by" and (trail_bg.by as Dictionary).size() == 1 and (trail_bg.by as Dictionary).has("1x1")
+		and str(Art.room_pick(trail_bg, "normal", Vector2i.ONE, rng).get("path", "")) == "res://assets/backgrounds/sylvana/forest_trail.png"
+		and Art.room_pick(trail_bg, "normal", Vector2i(2, 1), rng).is_empty() and Art.room_pick(trail_bg, "boss", Vector2i(3, 2), rng).is_empty()
+		and Art.texture("res://assets/backgrounds/sylvana/forest_trail.png").get_size() == Vector2(2560, 1440),
+		"BACKDROP: one-screen rooms of the Venom Marsh and the Spore Greenhouse draw the pictures generated in task 52 (2560 x 1440, never scaled on disk); the Greenhouse's bigger rooms and its boss room keep the program-drawn one until their pictures exist")
+	# 先看大小、再看类型: 一屏大的精英房 / 奇遇房 / 起点房也用这一张。真的布局里 Boss 房永远是 3 x 2、轮不到"一屏大的 Boss 房", 光考那几种
+	# 两种顺序结果一样(任务 52 的变异检查查出来的)——所以拿毒沼泽自己的这一份挑法再问一个 1 x 1 的 Boss 房: 同时写着 boss 和 1x1 的
+	# 时候要的是 1x1 那一张; 3 x 2 的房间里只有 Boss 房挑得到 Boss 的那一张
+	var by_size := true
+	for kind in ["start", "elite", "event", "boss"]:
+		by_size = by_size and str(Art.room_pick(marsh.bg, kind, Vector2i.ONE, rng).get("path", "")).ends_with("sylvana/poison_marsh.png")
+	by_size = by_size and str(Art.room_pick(marsh.bg, "boss", Vector2i(3, 2), rng).get("path", "")).ends_with("marsh_boss.png")
+	for kind in ["start", "elite", "event", "normal"]:
+		by_size = by_size and not str(Art.room_pick(marsh.bg, kind, Vector2i(3, 2), rng).get("path", "")).ends_with("marsh_boss.png")
+	_check(by_size, "BACKDROP: the one-screen picture goes to every kind of one-screen room, a boss-kind one included (size is looked at before the kind); in a 3 x 2 room only the boss kind gets the boss picture")
 
 # ---------------------------------------------------------------- 障碍物表 / 摆设和门的画面 / 房间里的摆放
 func _test_obstacles() -> void:
@@ -2173,8 +2200,44 @@ func _test_obstacles() -> void:
 	# 真正的城镇: 北街有一条街自己的背景图和一块只有画面的木牌
 	var north := TownDB.start_town().place_at(Vector2i(0, -1))
 	var props: Array = north.props
-	_check(props.size() == 8 and props[7]["kind"] == "prop" and str(props[7]["visual"].path) == "res://assets/props/signboard.png" and not props[7].has("blocking") and props[0]["kind"] == "house" and not props[0].has("visual") and not props[0].has("blocking"),
+	var board_art: Dictionary = props[7].get("visual", {}) if props.size() == 8 else {}
+	_check(props.size() == 8 and props[7]["kind"] == "prop" and str(board_art.get("path", "")) == "res://assets/props/town/signboard.png" and board_art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5) and not props[7].has("blocking") and props[0]["kind"] == "house" and not props[0].has("visual") and not props[0].has("blocking"),
 		"PROP ART: in the real town a street holds one prop that is only a picture, standing where it does not block; the other props carry neither key")
+	# 集市广场: 摊位 / 树 / 路灯带着生成的画面(任务 52), 占地的那些键照旧在; 人物(NPC)没有画面。
+	# 画面先一个个取出来(没有的是空字典): 少了一个是一条干净的红, 不是脚本错误
+	var square_props: Array = TownDB.start_town().place_at(Vector2i.ZERO).props
+	var square_ok := square_props.size() == 8
+	if square_ok:
+		for i in [0, 1]:
+			var art: Dictionary = square_props[i].get("visual", {})
+			square_ok = square_ok and square_props[i]["kind"] == "stall" and square_props[i]["w"] == 80 and square_props[i].has("roof")
+			square_ok = square_ok and str(art.get("path", "")) == "res://assets/props/town/stall_gold.png" and art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		for i in [2, 3]:
+			var art: Dictionary = square_props[i].get("visual", {})
+			square_ok = square_ok and square_props[i]["kind"] == "tree" and str(art.get("path", "")) == "res://assets/props/town/elm.png" and art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		for i in [4, 5]:
+			var art: Dictionary = square_props[i].get("visual", {})
+			square_ok = square_ok and square_props[i]["kind"] == "lamp" and str(art.get("path", "")) == "res://assets/props/town/lamp_warm.png" and art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		square_ok = square_ok and square_props[6]["kind"] == "npc" and not square_props[6].has("visual") and not square_props[7].has("visual")
+	_check(square_ok,
+		"PROP ART: the Market Square's stalls, trees and lamps carry the pictures generated in task 52 next to their footprint keys, drawn at half their file size (the files are twice the screen's pixels); its people carry no picture")
+	# 西巷的第一间民房带着生成的画面(任务 52), 占地的那些键照旧在; 这条街别的摆设(铁匠 / 木桶 / 路灯 / 树)还是程序画的
+	var lane_props: Array = TownDB.start_town().place_at(Vector2i(-1, 0)).props
+	var house: Dictionary = lane_props[0] if not lane_props.is_empty() else {}
+	var house_art: Dictionary = house.get("visual", {})
+	_check(str(house.get("kind", "")) == "house" and house.get("w", 0) == 152 and house.get("h", 0) == 150 and house.has("wall") and house.has("roof")
+		and str(house_art.get("kind", "")) == "image" and str(house_art.get("path", "")) == "res://assets/props/town/house_red.png"
+		and house_art.get("scale", Vector2.ONE) == Vector2(0.5, 0.5) and Art.texture(str(house_art.get("path", ""))).get_size() == Vector2(352, 460)
+		and lane_props.size() == 6 and not lane_props[1].has("visual") and not lane_props[2].has("visual") and not lane_props[4].has("visual") and not lane_props[5].has("visual"),
+		"PROP ART: the first house of the West Lane carries the house picture generated in task 52 next to its footprint keys, drawn at half its file size (352 x 460 on disk); the street's other props are still program-drawn")
+	# 整个城镇里带着画面的摆设只有这三处: 集市广场的六个、西巷的第一间民房、北区那块木牌; 别的都还是程序画的
+	var pictured: Array[String] = []
+	for place in TownDB.start_town().places:
+		for i in range(place.props.size()):
+			if place.props[i].has("visual"):
+				pictured.append("%s:%d" % [place.id, i])
+	_check(pictured == ["market_square:0", "market_square:1", "market_square:2", "market_square:3", "market_square:4", "market_square:5", "west_lane:0", "north_quarter:7"],
+		"PROP ART: in the real town only the Market Square's six props, the West Lane's first house and the North Quarter's signboard carry pictures (task 52); every other prop is still program-drawn")
 
 	# 写坏了: 只有画面的摆设没有画面 -> 不要, 报一条
 	TownDB._reset()
@@ -6198,14 +6261,25 @@ func _test_world_config() -> void:
 	_check(slot_ok and WorldDB.map_slot(0) == Vector2(0.125, 0.3) and WorldDB.map_slot(1) == Vector2(0.375, 0.3) and WorldDB.map_slot(3) == Vector2(0.875, 0.3)
 		and WorldDB.map_slot(4) == Vector2(0.875, 0.7) and WorldDB.map_slot(5) == Vector2(0.625, 0.7) and WorldDB.map_slot(7) == Vector2(0.125, 0.7) and WorldDB.map_slot(8) == WorldDB.map_slot(0),
 		"WORLD CONFIG: a dungeon without a map position goes down a zig-zag path over the continent map - four columns, the second row running back the other way - the eight slots inside the map and clear of each other")
-	# 真的配置里配了图的(占位的)读得出来; 没配的(大陆地图的底图 / 地牢的图片现在都是程序画的)是空的
+	# 真的配置里配了图的读得出来: 翠郁大陆配了大陆地图的底图(任务 52 生成的, 1456 x 960)和八个地牢的图片(240 x 136);
+	# 别的六个大陆还没配(大陆地图的底图 / 地牢的图片是程序画的)是空的
 	var pictures_ok := true
 	for a in areas:
 		pictures_ok = pictures_ok and (a.map_bg.is_empty() or Art.texture(str(a.map_bg.path)) != null)
 		for d in a.dungeons:
 			pictures_ok = pictures_ok and (d.picture.is_empty() or Art.texture(str(d.picture.path)) != null)
-	_check(pictures_ok and areas[0].map_bg.is_empty() and areas[0].dungeons[0].picture.is_empty(),
-		"WORLD CONFIG: the continent maps' pictures and the dungeons' pictures of the config can be loaded; until they are drawn (planned in task 47) the maps fall back to being drawn procedurally")
+	var sylvana: GameData.AreaDef = areas[0]
+	var map_tex: Texture2D = Art.texture(str(sylvana.map_bg.path)) if not sylvana.map_bg.is_empty() else null
+	var drawn_ok := str(sylvana.map_bg.get("path", "")) == "res://assets/world/sylvana/map.png" and map_tex != null and map_tex.get_size() == Vector2(1456, 960)
+	for d in sylvana.dungeons:
+		var tex: Texture2D = Art.texture(str(d.picture.path)) if not d.picture.is_empty() else null
+		drawn_ok = drawn_ok and str(d.picture.get("path", "")) == "res://assets/world/sylvana/%s.png" % d.id and tex != null and tex.get_size() == Vector2(240, 136)
+	for i in range(1, areas.size()):
+		drawn_ok = drawn_ok and areas[i].map_bg.is_empty()
+		for d in areas[i].dungeons:
+			drawn_ok = drawn_ok and d.picture.is_empty()
+	_check(pictures_ok and drawn_ok,
+		"WORLD CONFIG: the continent maps' pictures and the dungeons' pictures of the config can be loaded - Sylvana's map is 1456 x 960 and each of its eight dungeons' pictures 240 x 136 (generated in task 52, kept at the size they were made at); the other continents have none yet and fall back to being drawn procedurally")
 
 	# 不从配置里读、代码里自己拼的地牢 / 大陆(测试 / 固定关卡): 没有图片, 地牢摆在大陆地图的正中
 	var own: GameData.DungeonDef = _make_dungeon("probe_map", "Probe", 1)
@@ -6274,8 +6348,11 @@ func _test_world_config() -> void:
 	})
 	WorldDB._loaded = true
 	var extra := WorldDB.errors
-	_check(str(WorldDB.area("isle").map_bg.kind) == "image" and str(WorldDB.area("isle").map_bg.path) == "res://assets/ui/world_map_test.png"
-		and str(WorldDB.dungeon("d0").picture.kind) == "image" and str(WorldDB.dungeon("d0").picture.path) == "res://assets/backgrounds/town_test.png",
+	# 读 kind / path 用 get: 这两段要是没读进来就是个空字典, 直接点属性是脚本错误(整套测试从这一行起就断了)
+	var isle_map: Dictionary = WorldDB.area("isle").map_bg
+	var d0_picture: Dictionary = WorldDB.dungeon("d0").picture
+	_check(str(isle_map.get("kind", "")) == "image" and str(isle_map.get("path", "")) == "res://assets/ui/world_map_test.png"
+		and str(d0_picture.get("kind", "")) == "image" and str(d0_picture.get("path", "")) == "res://assets/backgrounds/town_test.png",
 		"VALIDATION: a continent's map picture and a dungeon's picture are read in as single pictures")
 	_check(WorldDB.dungeon("d1").map_at == Vector2(1.0, 0.0) and WorldDB.dungeon("d2").map_at == WorldDB.map_slot(2) and WorldDB.dungeon("f0").map_at == WorldDB.map_slot(0)
 		and WorldDB.dungeon("d2").picture.is_empty() and WorldDB.dungeon("d3").picture.is_empty(),
@@ -11307,7 +11384,7 @@ func _test_breakables_config() -> void:
 	var crate := BreakableDB.breakable("crate")
 	var boulder := BreakableDB.breakable("boulder")
 	var pile := BreakableDB.breakable("bone_pile")
-	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
+	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
 		"BREAKABLE CONFIG: the kinds come in the file's order and are found by id")
 	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(28, 20) and barrel.height == 46.0
 		and barrel.body == Color("7a5a36") and barrel.accent == Color("3a3f4c") and barrel.blocking and barrel.drop_table == "barrel",
@@ -11319,6 +11396,34 @@ func _test_breakables_config() -> void:
 		and pile != null and not pile.blocking and pile.drop_table == "" and pile.height == 14.0,
 		"BREAKABLE CONFIG: a Crate takes 2 and a Boulder 3; a Bone Pile does not block and drops nothing")
 	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock", "chest"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
+	# 翠郁大陆的三种(任务 52 生成的画面): 数值还是表里的, 画面读得出来、是落盘时裁好的尺寸。
+	# 画面和它的三段先取出来(没有的是空字典): 少了一段是一条干净的红, 不是脚本错误
+	var flower := BreakableDB.breakable("syl_flowerpot")
+	var jar := BreakableDB.breakable("syl_jar")
+	var vine := BreakableDB.breakable("syl_crate")
+	var flower_visual: Dictionary = flower.visual if flower != null else {}
+	var jar_visual: Dictionary = jar.visual if jar != null else {}
+	var vine_visual: Dictionary = vine.visual if vine != null else {}
+	var flower_idle: Dictionary = flower_visual.get("idle", {})
+	var jar_idle: Dictionary = jar_visual.get("idle", {})
+	var vine_idle: Dictionary = vine_visual.get("idle", {})
+	var vine_hit: Dictionary = vine_visual.get("hit", {})
+	var vine_break: Dictionary = vine_visual.get("break", {})
+	_check(flower != null and flower.display_name == "Flower Pot" and flower.shape == "pot" and flower.hits == 1 and flower.size == Vector2(28, 20) and flower.height == 30.0
+		and flower.blocking and flower.drop_table == "pot" and flower_visual.size() == 1 and str(flower_idle.get("kind", "")) == "image"
+		and str(flower_idle.get("path", "")) == "res://assets/breakables/syl_flowerpot.png" and flower_idle.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		and jar != null and jar.display_name == "Culture Jar" and jar.size == Vector2(24, 18) and jar.height == 40.0 and jar.drop_table == "pot"
+		and str(jar_idle.get("path", "")) == "res://assets/breakables/syl_jar.png" and jar_idle.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		and jar_visual.size() == 1 and not jar_visual.has("hit"),
+		"BREAKABLE CONFIG: a Flower Pot and a Culture Jar (pictures generated in task 52, drawn at half their file size: the files are twice the screen's pixels) read their footprint, height, drop table and a single idle picture")
+	_check(vine != null and vine.display_name == "Overgrown Crate" and vine.shape == "crate" and vine.hits == 2 and vine.size == Vector2(40, 26) and vine.height == 38.0
+		and vine.drop_table == "crate" and vine_visual.size() == 3
+		and str(vine_idle.get("path", "")) == "res://assets/breakables/syl_crate.png" and str(vine_hit.get("path", "")) == "res://assets/breakables/syl_crate_hit.png"
+		and vine_idle.get("scale", Vector2.ONE) == Vector2(0.5, 0.5) and vine_hit.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		and vine_break.get("scale", Vector2.ONE) == Vector2(0.5, 0.5)
+		and str(vine_break.get("kind", "")) == "image" and str(vine_break.get("path", "")) == "res://assets/breakables/syl_crate_break.png"
+		and float(vine_break.get("time", -1.0)) == 0.5 and str(vine_break.get("anchor", "")) == "center",
+		"BREAKABLE CONFIG: an Overgrown Crate names an idle, a hit and a break picture (generated in task 52); the break is a one-shot effect of half a second centred on the crate")
 	var spawned: Breakable = BreakableDB.spawn("crate")
 	var carries: bool = spawned != null and crate != null and spawned.def == crate and spawned.size == crate.size and spawned.left == 2
 	if spawned != null:
@@ -11326,7 +11431,7 @@ func _test_breakables_config() -> void:
 	_check(carries and BreakableDB.spawn("nope") == null, "BREAKABLE CONFIG: spawn() builds one that carries its kind (footprint, hits left); an unknown id gives null")
 
 	# 地牢的配置: 允许哪几种(带权重)、每个单元几个; 什么都不写的没有
-	var trail := WorldDB.dungeon("forest_trail")
+	var trail := WorldDB.dungeon("bloomway")
 	var ruins := WorldDB.dungeon("thunder_ruins")
 	var crypt := WorldDB.dungeon("sunken_crypt")
 	_check(trail != null and trail.breakables.size() == 2 and trail.breakables[0].id == "barrel" and trail.breakables[0].weight == 1.0
@@ -11334,6 +11439,11 @@ func _test_breakables_config() -> void:
 		and ruins != null and ruins.breakables.is_empty() and ruins.breakable_count == Vector2i(0, 2)
 		and crypt != null and crypt.breakables.size() == 2 and crypt.breakables[1].id == "bone_pile" and crypt.breakables[1].weight == 3.0,
 		"BREAKABLE CONFIG: a dungeon names the kinds it may place (with weights) and how many per screen; one that says nothing gets none, with the default 0 ~ 2")
+	var greenhouse := WorldDB.dungeon("forest_trail")
+	_check(greenhouse != null and greenhouse.breakables.size() == 3 and greenhouse.breakables[0].id == "syl_flowerpot" and greenhouse.breakables[0].weight == 2.0
+		and greenhouse.breakables[1].id == "syl_jar" and greenhouse.breakables[1].weight == 1.0 and greenhouse.breakables[2].id == "syl_crate" and greenhouse.breakables[2].weight == 1.0
+		and greenhouse.breakable_count == Vector2i(0, 3),
+		"BREAKABLE CONFIG: the Spore Greenhouse places the three kinds of its continent - flower pots (weighted 2), culture jars and overgrown crates (task 52)")
 
 	# 抽: 每个单元掷一次数量, 每个按权重抽种类
 	var rng := RandomNumberGenerator.new()
@@ -11796,7 +11906,7 @@ func _test_breakables() -> void:
 	await _step(2)
 	_check(not is_instance_valid(pile) and _ground(world).size() + _piles(world).size() == left_behind,
 		"BREAKABLE: ...it breaks like the rest, and a kind with no drop table leaves nothing behind")
-	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate"],
+	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate"],
 		"BREAKABLE: the real drop tables and the real breakable table load again after the test ones")
 	await _drop(main)
 

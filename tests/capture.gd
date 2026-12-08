@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意 / 渴战 / 虚弱)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)(战意 / 渴战 / 虚弱)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -106,7 +106,8 @@ extends Node
 ## 选项窗口里的三条音量(63q, 中文 63r)。后半是真的配置里没写、探针临时塞进去拍完读回的: 特效表里的 swing(挥砍换成表里那一段, 63s)、
 ## 整套皮肤——字体 / 面板和按钮的九宫格图 / 状态条的填充图(开着物品栏窗口 63t, 选项窗口 63u; 字体是占位的, 字是方块)、世界地图的底图(63v)。
 ## 64 ~ 64n 是大陆地图和城镇的九个街区(只拍这一段: 命令后面加 -- --part=world)。榆渡城九个街区: 广场在正中, 四条街通向四方, 四个角上是四座门坊, 每个大陆一扇晶门;
-## 世界地图上七个大陆围着城镇, 点一个放大成它的大陆地图(底图 + 每个地牢一张图片 + 左上角的 World map)。翠郁大陆的大陆地图(新人物: 第一个地牢选着, 其余的锁着; 64)、
+## 世界地图上七个大陆围着城镇, 点一个放大成它的大陆地图(底图 + 每个地牢一张图片 + 左上角的 World map)。翠郁大陆的大陆地图(新人物: 第一个地牢选着, 其余的锁着;
+## 底图和八张图片是任务 52 生成的, 别的六个大陆还是程序画的; 64)、
 ## 点了还没到等级的焦热大陆(每张图片上都是锁, 下面红字写还差几级; 64b)、满级人物的 Strum 大陆地图(通关过的边框是那一档难度的颜色, 在地图上点了最后一个, 列表滚到底; 64c)、
 ## 点了 World map 回到世界地图(选中的大陆还选着, 七个大陆都开着; 64d)、从霜门坊的霜门进来(直接开在凛冬大陆的大陆地图上; 64e)、
 ## 探针临时塞进去的图(大陆地图的底图 64f, 地牢的图片 64g——拿道具的图标顶替; 拍完读回真的)、城镇小地图(九个方块, 鼠标停在霜门坊上; 64h)、
@@ -137,6 +138,12 @@ extends Node
 ## (攻击速度 / 移动速度两行多出渴战的加成, 绿字; 68d)、渴战结束进虚弱(那条换成灰蓝、从满往空退, 左边写 Weakened, 头顶飘 Weakened, 姿势 (weakened); 68e)、
 ## 虚弱中砍一下(×0.5 的伤害数字, 那条退了一截; 68f)、虚弱结束(头顶飘 Recovered, 那条换回 Battle Will 0 / 100; 68g)、选人界面的创建角色
 ## (五个基础职业, 卡片变窄了、一排还是那么宽, 选中的是女战士; 68h)和中文的它(68i)、中文的渴战 / 虚弱(68j / 68k)。
+## 69 ~ 69k 是生成的美术(任务 52 的试验, 只拍这一段: 命令后面加 -- --part=art; 配置里真的写着的): 集市广场的背景图和带着生成画面的摊位 / 榆树 / 路灯
+## (三块面板收起来; 69)、西巷那间带着生成画面的民房(69b)、满级人物看翠郁大陆的大陆地图(通关过的边框是那一档难度的颜色, 鼠标停在静谧之湖上; 69c)和中文的它(69d)、
+## 孢子温室一屏大的房间(生成的背景图, 地上摆着这个大陆的三种可破坏物: 陶花盆 / 玻璃培养罐 / 缠藤的木箱; 面板开着 69e、收起来 69f)、
+## 镜头放大 3 倍近看木箱(面板收起来; 左边一个没挨过打的作对照, 人物右边那个挨两下: 都还没挨过 69g、挨了一下换成挨过打的图 69h、第二下打碎——碎的特效 69i)、
+## 毒沼泽一屏大的房间(生成的背景图; 69j)、
+## 孢子温室两屏宽的房间(这种大小还没有背景图, 仍是程序画的; 69k)。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -1097,6 +1104,10 @@ func _capture_world() -> void:
 	game._rescan_unlocks()
 	var quiet := func(_m: String) -> void: pass
 	var sylvana := WorldDB.area("sylvana")
+	var real_map: Dictionary = sylvana.map_bg   # 翠郁大陆真的配了底图和图片(任务 52): 探针拍完要读回它们, 不是清空
+	var real_pictures := {}
+	for d in sylvana.dungeons:
+		real_pictures[d.id] = d.picture
 	sylvana.map_bg = Art.parse_backdrop("res://assets/backgrounds/marsh_hall.png", "probe", quiet)
 	await _press("toggle_world_map")
 	await _step(2)
@@ -1109,9 +1120,9 @@ func _capture_world() -> void:
 		d.picture = Art.parse_backdrop("res://assets/icons/%s.png" % pictures[d.id], "probe", quiet)
 	await _step(6)
 	await _shot("64g_continent_map_pictures")
-	sylvana.map_bg = {}
+	sylvana.map_bg = real_map
 	for d in sylvana.dungeons:
-		d.picture = {}
+		d.picture = real_pictures[d.id]
 	await _drop(main)
 
 	# 64h. 城镇小地图: 九个街区——广场在正中(金色的方块: 人物在这儿), 四条街通向四方, 四个角上是四座门坊; 鼠标停在左上角的霜门坊上(白边),
@@ -1146,6 +1157,176 @@ func _capture_world() -> void:
 	I18n.set_locale("en")
 	await _step(4)
 	await _drop(main)
+
+## 69 ~ 69k. 生成的美术(任务 52 的试验)。只重拍这一组的时候在命令后面加 -- --part=art。都是配置里真的写着的。每张说的是什么见文件开头
+func _capture_art() -> void:
+	# 69. 集市广场: 生成的背景图(墙脚线在 47% 那条线上、前立面在 82%; 门洞 / 台阶 / 人物 / 大方块照旧画在上面)和带着生成画面的两个摊位 / 两棵榆树 / 两盏路灯。
+	#     三块面板收起来, 好看清背景图
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var player: Player = game.player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	main.get_node("HUD").set_panels_hidden(true)
+	Input.warp_mouse(_to_window(Vector2(640.0, 150.0)))   # 天上, 底下哪个格子也没停着(停在快捷栏上会画出悬停的框)
+	await _step(170)   # 等地名横幅淡掉
+	player.global_position = Vector2(610.0, 486.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(4)
+	await _shot("69_town_square_art")
+	# 69b. 西巷: 这条街的第一间民房带着生成的画面(占地 / 挡路不变), 别的摆设和这条街的地面还是程序画的
+	var town: PlaceMap = game.place
+	town.jump_to(Vector2i(-1, 0))
+	await _step(130)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	var lane: Place = town.current
+	player.global_position = lane.to_global(Vector2(330.0, 500.0))
+	player.velocity = Vector2.ZERO
+	player.facing = -1
+	await _step(4)
+	await _shot("69b_west_lane_house")
+	await _drop(main)
+
+	# 69c / 69d. 满级的人物看翠郁大陆的大陆地图(生成的底图 + 八张生成的图片): 通关过的边框是已经通关的最高一档难度的颜色, 没通关过的是灰的;
+	#     点了虫巢废墟的图片(列表滚到看得见), 鼠标停在静谧之湖上(白框)。69d 是中文的
+	main = await _spawn()
+	game = _game(main)
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	var world_map: WorldMapUI = main.get_node("WorldMapUI")
+	await _step(170)
+	game.player.level = 30
+	game.cleared = {"forest_trail": 4, "bloomway": 3, "elder_canopy": 2, "thunder_ruins": 1, "crystal_roots": 4, "still_lake": 3, "root_labyrinth": 2}
+	_finish_all_quests(main)
+	game._rescan_unlocks()
+	await _press("toggle_world_map")
+	await _step(2)
+	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
+	await _mouse_click(world_map.marker_center(WorldDB.dungeon("thunder_ruins")))
+	await _mouse_move(world_map.marker_center(WorldDB.dungeon("still_lake")))
+	await _step(4)
+	await _shot("69c_continent_map_art")
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	await _shot("69d_continent_map_art_zh")
+	I18n.set_locale("en")
+	await _step(4)
+	await _drop(main)
+
+	# 69e ~ 69i. 孢子温室(手摆的布局: 起点房和一间普通房是一屏大, 一间普通房两屏宽, Boss 房 3 x 2)。一屏大的房间用生成的背景图。
+	#     房间里自己掷出来的可破坏物收掉, 摆上这个大陆的三种: 陶花盆 / 玻璃培养罐 / 缠藤的木箱(两个, 一个挨打用)
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	var greenhouse := WorldDB.dungeon("forest_trail")
+	var d := await _enter_dungeon(main, greenhouse, _art_layout())
+	d.jump_to(Vector2i(1, 0))
+	_pacify(main)        # 先定住再推帧: 怪要站在刷出来的那一刻的位置上
+	_hold_still(main)    # 待机的动画停在第一帧: 两遍拍出来才一样
+	await _step(170)   # 等换房间的横幅淡掉
+	var world: Node2D = d.room.world
+	for node in world.get_children():
+		if node is Breakable:
+			node.queue_free()
+	await _step(1)
+	_put_breakable(main, "syl_flowerpot", Vector2(596.0, 446.0))     # 人物左边(这一间掷出来的障碍物在左下和右中, 让开)
+	_put_breakable(main, "syl_jar", Vector2(520.0, 398.0))
+	_put_breakable(main, "syl_crate", Vector2(1040.0, 410.0))
+	var crate: Breakable = _put_breakable(main, "syl_crate", Vector2(1010.0, 500.0))
+	player.global_position = d.room.to_global(Vector2(680.0, 480.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	Input.warp_mouse(_to_window(Vector2(620.0, 420.0)))   # 两块面板之间的空地上, 什么都不悬停
+	await _step(6)
+	await _shot("69e_greenhouse_room")
+	# 69f. 同一间房, 三块面板收起来
+	main.get_node("HUD").set_panels_hidden(true)
+	await _step(4)
+	await _shot("69f_greenhouse_room_clear")
+	main.get_node("HUD").set_panels_hidden(false)
+	# 69g ~ 69i. 木箱的三个样子, 镜头放大 3 倍近看: 一屏大的房间镜头对着房间正中, 放大后看得见的是正中的 427 x 240。面板收起来。
+	#     69e 摆的那几个收掉(花盆就站在这一拳的判定框里, 会被顺手打碎、撒一地金币); 怪(AI 关着)挪到左边镜头外面——收掉的话这一间就算清空了,
+	#     会弹出 ROOM CLEARED 的横幅; 左边一个没挨过打的木箱作对照, 人物右边那个挨两下(这一拳的判定框够不着左边那个)
+	main.get_node("HUD").set_panels_hidden(true)
+	d.camera.zoom = Vector2(3.0, 3.0)
+	for node in world.get_children():
+		if node is Breakable:
+			node.queue_free()
+	var out_of_view: Array[Vector2] = [Vector2(150.0, 440.0), Vector2(100.0, 560.0), Vector2(40.0, 520.0)]
+	for i in range(d.room.monsters.size()):
+		(d.room.monsters[i] as Node2D).global_position = d.room.to_global(out_of_view[i % out_of_view.size()])
+	await _step(1)
+	_put_breakable(main, "syl_crate", Vector2(500.0, 430.0))
+	crate = _put_breakable(main, "syl_crate", Vector2(720.0, 436.0))
+	player.global_position = d.room.to_global(Vector2(580.0, 436.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(8)
+	await _shot("69g_crate_idle_art")
+	# 69h. 挨了一下: 换成挨过打的图(木板裂开、掉了一块), 旁边那个没挨过
+	var jab := AttackDef.make({"damage": 1, "duration": 0.4, "active_from": 0.05, "active_to": 0.1, "box": Rect2(10.0, -50.0, 150.0, 90.0), \
+		"hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "lunge": 0.0})
+	player.start_attack(jab)
+	var hit := await _until(func() -> bool: return crate.left < crate.def.hits, 40)
+	await _step(22)   # 等挨打的那一下白光没了、动作播完
+	await _shot("69h_crate_hit_art")
+	# 69i. 第二下打碎: 碎的特效(一张图, 半秒)在它站的地方放一次。等它没了要隔着弱引用等: lambda 捕获的节点被释放之后再调用它会报错。
+	#     掉出来的东西收掉: 撒在哪儿是随机的, 留着两遍拍出来不一样
+	var left: WeakRef = weakref(crate)
+	player.start_attack(jab)
+	var broke := await _until(func() -> bool: return left.get_ref() == null, 40)
+	for node in world.get_children():
+		if node is GroundDrop:    # 东西和金币堆都是 GroundDrop
+			node.queue_free()
+	await _step(5)
+	await _shot("69i_crate_break_art")
+	if not hit or not broke:
+		push_error("69h / 69i: the crate was not hit / not broken (hit %s, broke %s)" % [hit, broke])
+	await _drop(main)
+
+	# 69j. 毒沼泽一屏大的房间: 生成的背景图(后墙是雾里的枯树林, 下面是木板路和前立面)
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	main.get_node("HUD").set_panels_hidden(true)
+	var marsh := WorldDB.dungeon("poison_marsh")
+	d = await _enter_dungeon(main, marsh, _art_layout())
+	d.jump_to(Vector2i(1, 0))
+	_pacify(main)
+	_hold_still(main)
+	await _step(170)
+	player.global_position = d.room.to_global(Vector2(640.0, 480.0))
+	player.velocity = Vector2.ZERO
+	await _step(10)
+	await _shot("69j_marsh_room_art")
+	await _drop(main)
+
+	# 69k. 孢子温室两屏宽的房间: 这种大小还没有背景图(任务 52 只出了一屏大的那一张), 还是程序画的地面和后墙
+	main = await _spawn()
+	game = _game(main)
+	player = game.player
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	main.get_node("HUD").set_panels_hidden(true)
+	d = await _enter_dungeon(main, WorldDB.dungeon("forest_trail"), _art_layout())
+	d.jump_to(Vector2i(2, 0))
+	_pacify(main)
+	_hold_still(main)
+	await _step(170)
+	player.global_position = d.room.to_global(Vector2(1280.0, 480.0))
+	player.velocity = Vector2.ZERO
+	await _step(10)
+	await _shot("69k_greenhouse_wide_room")
+	await _drop(main)
+
+## 69 那一组用的布局(手摆的): 起点房 (0, 0) 一屏大, 普通房 (1, 0) 一屏大, 普通房 (2, 0) 两屏宽, Boss 房 (0, 1) 起 3 x 2
+func _art_layout() -> DungeonLayout:
+	return DungeonLayout.from_rooms([RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0)), RoomDef.new(Vector2i(2, 0), Vector2i(2, 1)),
+		RoomDef.new(Vector2i(0, 1), Vector2i(3, 2), RoomDef.Kind.BOSS)], Vector2i.ZERO, Vector2i(0, 1))
 
 ## 65 ~ 65i. 护盾。只重拍这一组的时候在命令后面加 -- --part=shields。每张说的是什么见文件开头
 func _capture_shields() -> void:
@@ -1798,7 +1979,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -1828,8 +2009,10 @@ func _run_part() -> void:
 			await _capture_sigils()
 		"will":
 			await _capture_will()
+		"art":
+			await _capture_art()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -2154,6 +2337,13 @@ func _put_trap(main: Node2D, id: String, local: Vector2) -> Trap:
 func _pacify(main: Node2D) -> void:
 	for m in _dungeon(main).room.monsters:
 		m.ai_enabled = false
+
+## 当前房间里的怪待机的动画停在第一帧(动画按真实时间走, 不停住两遍拍出来不一样)。要先用 _pacify 关掉 AI: 它们一换状态动画就重新播了
+func _hold_still(main: Node2D) -> void:
+	for m in _dungeon(main).room.monsters:
+		var anim: AnimatedSprite2D = m.anim
+		anim.pause()
+		anim.frame = 0
 
 ## 当前房间的 World 里地上的物品
 func _ground(main: Node2D) -> Array[GroundItem]:
@@ -4977,3 +5167,4 @@ func _capture_zh() -> void:
 	await _capture_heat()
 	await _capture_sigils()
 	await _capture_will()
+	await _capture_art()

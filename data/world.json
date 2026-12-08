@@ -13,13 +13,16 @@
 			"at": [0.12, 0.54],
 			"color": "#5f8f47",
 			"terrain": "woods",
+			"map": "res://assets/world/sylvana/map.png",
 			"dungeons": [
 				{
 					"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52],
+					"picture": "res://assets/world/sylvana/forest_trail.png",
 					"desc": "An old research institute under a broken glass dome, its flower beds long since turned carnivorous.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }],
-					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
+					"breakables": [{ "id": "syl_flowerpot", "weight": 2 }, { "id": "syl_jar" }, { "id": "syl_crate" }],
 					"breakable_count": [0, 3],
+					"bg": { "1x1": "res://assets/backgrounds/sylvana/forest_trail.png" },
 					"monsters": [{ "id": "slime" }, { "id": "ogre", "from": 0.35 }],
 					"boss": "ogre_boss",
 					"boss_minions": [{ "id": "slime" }],
@@ -29,6 +32,7 @@
 				},
 				{
 					"id": "bloomway", "name": "Whispering Bloomway", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.27],
+					"picture": "res://assets/world/sylvana/bloomway.png",
 					"desc": "A walled walkway lined with flowers that open and shut at every sound.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
@@ -42,6 +46,7 @@
 				},
 				{
 					"id": "elder_canopy", "name": "Elder Canopy", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.77],
+					"picture": "res://assets/world/sylvana/elder_canopy.png",
 					"desc": "Rope bridges strung between the crowns of trees a hundred fathoms tall, swaying in the wind.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
@@ -55,6 +60,7 @@
 				},
 				{
 					"id": "thunder_ruins", "name": "Hive Ruins", "level": 3, "rooms": 9, "map_at": [0.625, 0.52],
+					"picture": "res://assets/world/sylvana/thunder_ruins.png",
 					"desc": "A logging town plastered in egg sacs and slime, its sawmill still dripping.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }],
 					"monsters": [{ "id": "slime", "weight": 2 }, { "id": "ogre", "from": 0.35, "max": 2 }],
@@ -66,6 +72,7 @@
 				},
 				{
 					"id": "crystal_roots", "name": "Crystal Root Caves", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.27],
+					"picture": "res://assets/world/sylvana/crystal_roots.png",
 					"desc": "Caves where the mother tree's roots and glowing crystals have grown into one.",
 					"unlock": { "level": 3 },
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -80,6 +87,7 @@
 				},
 				{
 					"id": "still_lake", "name": "Still Lake", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.77],
+					"picture": "res://assets/world/sylvana/still_lake.png",
 					"desc": "A lake clear as glass at the heart of the jungle, with stone faces staring up from the bottom.",
 					"unlock": { "level": 3 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -94,6 +102,7 @@
 				},
 				{
 					"id": "root_labyrinth", "name": "Root Labyrinth", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.88, 0.27],
+					"picture": "res://assets/world/sylvana/root_labyrinth.png",
 					"desc": "A maze of roots as thick as city walls, wound about the shard of Life itself.",
 					"unlock": { "level": 4, "cleared": ["forest_trail"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -108,12 +117,13 @@
 				},
 				{
 					"id": "poison_marsh", "name": "Venom Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "map_at": [0.88, 0.77],
+					"picture": "res://assets/world/sylvana/poison_marsh.png",
 					"desc": "Stagnant pools and venomous fumes at the forest's southern edge.",
 					"unlock": { "level": 5 },
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "pot" }, { "id": "bone_pile" }],
 					"breakable_count": [1, 2],
-					"bg": { "boss": "res://assets/backgrounds/marsh_boss.png", "default": "res://assets/backgrounds/marsh_hall.png" },
+					"bg": { "boss": "res://assets/backgrounds/marsh_boss.png", "1x1": "res://assets/backgrounds/sylvana/poison_marsh.png", "default": "res://assets/backgrounds/marsh_hall.png" },
 					"bgm": "res://assets/audio/bgm/dungeon.ogg",
 					"monsters": [{ "id": "slime" }, { "id": "ogre", "from": 0.35 }],
 					"boss": "ogre_boss",
