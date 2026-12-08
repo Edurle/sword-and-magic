@@ -1045,7 +1045,7 @@ func mp_cost(def: SkillDef) -> int:
 
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。
-## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间(见 Entity.gain_shield)
+## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间、盾值按这一级算(被吃掉过的再放一次补回满的, 见 Entity.gain_shield)
 func _apply_buff(def: SkillDef, rank: int) -> int:
 	var b := SkillDB.buff(def, rank)
 	var restored := 0
@@ -1058,8 +1058,8 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 			"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"],
 			"icon": def.icon, "name": def.display_name, "armor": def.super_armor,
 		}
-		for kind in def.shields:
-			gain_shield(kind, float(b["time"]))
+		for s in def.shields:
+			gain_shield(s.kind, float(b["time"]), s.amount.at(rank))
 	_refresh_stats()
 	return restored
 
@@ -1355,7 +1355,7 @@ func reset(pos: Vector2) -> void:
 # ---------------------------------------------------------------- 消耗品
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。
 ## 要有效果、不在冷却中、人活着且能操作(切换地点 / 房间的时候不行); 不满足就什么都不改, 返回 false。
-## 效果有哪几种、写法见 ItemDB 的文件头。"没效果" = 一样都没做成(HP / MP 满了、增益 / 免疫还剩的时间不比新的短、身上没有能解的异常状态、
+## 效果有哪几种、写法见 ItemDB 的文件头。"没效果" = 一样都没做成(HP / MP 满了、增益 / 免疫还剩的时间不比新的短(带护盾的增益还要盾值没被打掉过)、身上没有能解的异常状态、
 ## 物品栏的行都开满了、技能书学不了), 和 DNF 一样不白白消耗。被控制着(眩晕 / 冰冻 / 束缚)照样能用: 解异常状态的药就是留着这时候用的
 func use_consumable(ref: Inventory.Ref) -> bool:
 	if is_dead() or input_locked:
@@ -1394,10 +1394,11 @@ func _use_effect(def: ItemDef) -> Dictionary:
 	if e.has("buff"):
 		# 和技能的增益同一本账, 键是道具的 id: 再喝一瓶, 剩下的时间比这一瓶短才刷新; 别的药水各挂各的
 		var b: Dictionary = e["buff"]
-		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]):
+		# 增益还在、剩下的时间不比这一瓶短, 而且它带的护盾的盾值也不比这一瓶少(盾被打掉过再喝一瓶会把盾补回来)——都满足才是"没效果"
+		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]) or _shield_run_down(b):
 			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"])}
-			for kind in b.get("shield", []):
-				gain_shield(kind, float(b["time"]))   # 带护盾的药水: 护盾跟着增益的时间
+			for s in b.get("shield", []):
+				gain_shield(s.kind, float(b["time"]), s.amount.at(1))   # 带护盾的药水: 护盾跟着增益的时间
 			_refresh_stats()
 			result["buff"] = true
 	if e.has("cure"):
@@ -1413,6 +1414,14 @@ func _use_effect(def: ItemDef) -> Dictionary:
 	if e.has("learn") and skills.learn_free(str(e["learn"]), level):
 		result["learn"] = str(e["learn"])
 	return result
+
+## 这一瓶的增益 b 里带着的护盾, 身上的盾值是不是已经比它给的少了(被打掉过, 或者身上根本没有): 是 = 这一瓶喝下去有用(把盾补回来)。
+## 不带护盾的增益是 false(只看时间)
+func _shield_run_down(b: Dictionary) -> bool:
+	for s in b.get("shield", []):
+		if float((shields.get(s.kind, {}) as Dictionary).get("amount", 0)) < s.amount.at(1):
+			return true
+	return false
 
 # ---------------------------------------------------------------- 特性(个性技能 / 特性技能)
 ## 一共拿到了多少 TP(特性技能的点数): 按等级现算(character.json 的 level_up.tp: 从某一级起每升一级给几点), 不存。不给 TP 的配置里是 0

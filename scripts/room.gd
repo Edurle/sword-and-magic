@@ -415,7 +415,8 @@ func points_budget() -> int:
 	return def.budget(units()) if def != null else 0
 
 ## 按这个地牢的难度加强怪物: 先按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL), 再乘难度给的倍率。
-## 两个倍率乘在一起之后才取整。普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表)。
+## 两个倍率乘在一起之后才取整。普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表),
+## 怪物表里的护盾盾值乘生命的那个倍率(Monster.scale_shields)。
 ## 难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)
 func _scale_monster(m: Monster) -> void:
 	var d := difficulty
@@ -426,6 +427,7 @@ func _scale_monster(m: Monster) -> void:
 		damage_scale *= d.damage
 	m.max_hp = roundi(m.max_hp * hp_scale)
 	m.scale_damage(damage_scale)
+	m.scale_shields(hp_scale)
 	m.difficulty = d
 
 ## 这个房间里每扇门内侧不准放障碍的区域(房间局部坐标, 见 _door_keep_out)。调试绘制(F1)画的就是它

@@ -13,9 +13,10 @@ extends Node2D
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
-##  - 护盾: 物理护盾 / 魔法护盾各一份(shields), 挂上去的过一段时间自己没, 怪物表里的一直带着(见 gain_shield)。
-##    物理护盾 = 霸体 + 受到的物理伤害按配置减; 魔法护盾 = 受到的魔法伤害按配置减 + 魔法那一下的受击反应 / 控制类异常状态 / 减益都无效
-##    + 魔法的持续伤害不掉血(见 has_shield / damage_taken / take_hit / try_ailment / _dot_tick)
+##  - 护盾(任务 48 / 54): 物理护盾 / 魔法护盾各一份(shields), 每个有一份盾值(一共能吸收多少对得上的伤害)和一段持续时间(怪物表里的没有时间限制)。
+##    对得上的那一下先从盾值里扣, 扣完的部分才掉血; 盾值扣完护盾当场碎, 时间到了自己没(见 gain_shield / _absorb)。
+##    物理护盾 = 霸体 + 吸收物理伤害; 魔法护盾 = 吸收魔法伤害 + 魔法那一下的受击反应 / 控制类异常状态 / 减益都无效
+##    + 魔法的持续伤害不掉血(见 has_shield / take_hit / _unmoved_by / try_ailment / _dot_tick)
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起(见 hit_chance / crit_chance; 掷骰在 BattleSpace)
@@ -43,6 +44,10 @@ signal fx_released(entity: Entity, def: AttackDef)
 ## 时间轴上的事件到了(Spine 的动画里打的; 现在只有 sfx:<音效名> 一种, 见 Art 的文件头): 界面在这时放声音。
 ## 人物和怪物的都有, 由 BattleSpace 汇总成一个信号(BattleSpace.anim_event)
 signal anim_event(entity: Entity, name: String)
+## 护盾吸收了一下伤害的一部分 / 全部(见 _absorb): amount = 这一下吸收了多少。人物和怪物的都有, 由 BattleSpace 汇总(BattleSpace.shield_absorbed)
+signal shield_absorbed(entity: Entity, kind: int, amount: int)
+## 一个护盾碎了: 盾值扣完了(见 _absorb; 时间到了自己没的不发)。由 BattleSpace 汇总(BattleSpace.shield_broken)
+signal shield_broken(entity: Entity, kind: int)
 
 enum Team { PLAYER, MONSTER }
 ## 状态: 受击(HURT)= 硬直(被挑飞的在空中); 倒地(DOWN)= 躺在地上; 起身(GET_UP)= 正在起来, 期间无敌
@@ -112,8 +117,9 @@ var tint := Color.WHITE
 ## 一直霸体(怪物表的 armor, 见 Monster.apply_def)。出招时的霸体在 AttackDef.super_armor, 人物的增益也能给(见 Player.has_super_armor);
 ## 带着物理护盾的时候也是霸体(见 has_super_armor)
 var super_armor := false
-## 身上的护盾: 种类(CharacterDB.Shield)-> {"left": 还剩几秒, "total": 一共几秒}; left < 0 = 没有时间限制(怪物表里的那种, 见 SHIELD_FOREVER)。
-## 同一种只有一份, 再挂一次取长的(见 gain_shield); 增益技能 / 增益药水 / 怪物表给(看那三处), 定时的过段时间自己没(_tick_shields)
+## 身上的护盾: 种类(CharacterDB.Shield)-> {"left": 还剩几秒, "total": 一共几秒, "amount": 还剩多少盾值, "amount_total": 一共多少盾值};
+## left / total < 0 = 没有时间限制(怪物表里的那种, 见 SHIELD_FOREVER)。盾值 = 一共能吸收多少对得上的伤害, 挨打时扣、扣完护盾就碎(任务 54)。
+## 同一种只有一份, 再挂一次盾值和时间都取大的(见 gain_shield); 增益技能 / 增益药水 / 怪物表给(看那三处), 定时的过段时间自己没(_tick_shields)
 var shields: Dictionary = {}
 ## 护盾没有时间限制时 left / total 记的数
 const SHIELD_FOREVER := -1.0
@@ -279,22 +285,31 @@ func is_invincible() -> bool:
 func is_disabled() -> bool:
 	return state == State.HURT or state == State.DOWN or state == State.GET_UP or is_stunned()
 
-## 现在是不是霸体: 一直霸体的(怪物表的 armor), 正在出一招带霸体的攻击 / 技能(AttackDef.super_armor), 或者身上带着物理护盾。
+## 现在是不是霸体: 一直霸体的(怪物表的 armor), 正在出一招带霸体的攻击 / 技能(AttackDef.super_armor), 或者身上带着物理护盾(盾值还没扣完的)。
 ## 人物的增益也能给霸体, Player 在这上面加。霸体 = 挨打照样掉血, 但动作不停(见 take_hit); 控制类的异常状态也上不了(见 can_take_ailment)
 func has_super_armor() -> bool:
 	return super_armor or has_shield(CharacterDB.Shield.PHYSICAL) or (state == State.ATTACK and attack_def != null and attack_def.super_armor)
 
 # ---------------------------------------------------------------- 护盾
-## 挂上 kind 这种护盾(CharacterDB.Shield), 持续 seconds 秒; 负数 = 没有时间限制(怪物表里的一直带着, 见 Monster.apply_def)。
-## 同一种护盾只有一份、不叠加: 再挂一次剩下的时间取长的(一直有的不会被定时的改掉)。
-## 人物的来源是增益技能 / 增益药水(Player._apply_buff / _use_effect: 跟着增益的持续时间), 死了 / 重生不丢(增益现在就是带着走的)
-func gain_shield(kind: int, seconds: float) -> void:
+## 挂上 kind 这种护盾(CharacterDB.Shield), 持续 seconds 秒, 一共能吸收 amount 点对得上的伤害(任务 54)。
+## seconds 负数 = 没有时间限制(怪物表里的一直带着, 见 Monster.apply_def); amount 负数 / 不写 = 用配置里的默认盾值(combat.shield)。
+## 盾值取整之后 <= 0 的挂不上(吸收不了伤害的护盾不算护盾)。
+## 同一种护盾只有一份、不叠加: 再挂一次剩下的时间和剩下的盾值各取"原来的"和"新给的"里大的(一直有的不会被定时的改掉)——
+## 被吃掉一部分之后再挂 = 补回满的。人物的来源是增益技能 / 增益药水(Player._apply_buff / _use_effect: 跟着增益的持续时间),
+## 死了 / 重生不丢(增益现在就是带着走的)
+func gain_shield(kind: int, seconds: float, amount := -1.0) -> void:
+	var size := roundi(CharacterDB.shield_amount(kind) if amount < 0.0 else amount)
+	if size <= 0:
+		return
 	var old: Dictionary = shields.get(kind, {})
 	var was := float(old.get("left", 0.0))
 	if seconds < 0.0 or was < 0.0:
 		shields[kind] = {"left": SHIELD_FOREVER, "total": SHIELD_FOREVER}
 	else:
 		shields[kind] = {"left": maxf(seconds, was), "total": maxf(seconds, float(old.get("total", 0.0)))}
+	var s: Dictionary = shields[kind]
+	s["amount"] = maxi(size, int(old.get("amount", 0)))
+	s["amount_total"] = maxi(size, int(old.get("amount_total", 0)))
 
 ## 身上有没有 kind 这种护盾
 func has_shield(kind: int) -> bool:
@@ -306,10 +321,22 @@ func shield_against(magic: bool) -> int:
 	var kind := CharacterDB.Shield.MAGIC if magic else CharacterDB.Shield.PHYSICAL
 	return kind if shields.has(kind) else -1
 
-## 这一下(magic = 魔法伤害)被身上的护盾减掉百分之几(0 ~ 100): 没有对得上的护盾是 0。数值在配置里(见 CharacterDB.shield_cut)
-func shield_cut(magic: bool) -> float:
+## 这一下(magic = 魔法伤害)的伤害 damage 先让对得上的护盾吸收(任务 54): 吸收 = 伤害和剩余盾值里小的那个, 盾值扣掉它、
+## 溢出去的部分才掉血; 盾值扣到 0 护盾当场碎(霸体 / 免控 / 身上的光跟着没, 不等时间到)。
+## 吸收了一点就发 shield_absorbed, 碎了再发 shield_broken。返回实际要掉多少 HP(全被吸收是 0); 没有对得上的护盾原样返回。
+## 持续伤害不走这里(魔法护盾下魔法的持续伤害不掉血、也不扣盾值, 见 _dot_tick)
+func _absorb(magic: bool, damage: int) -> int:
 	var kind := shield_against(magic)
-	return CharacterDB.shield_cut(kind) if kind >= 0 else 0.0
+	if kind < 0 or damage <= 0:
+		return damage
+	var s: Dictionary = shields[kind]
+	var taken := mini(damage, int(s["amount"]))
+	s["amount"] = int(s["amount"]) - taken
+	shield_absorbed.emit(self, kind, taken)
+	if int(s["amount"]) <= 0:
+		shields.erase(kind)
+		shield_broken.emit(self, kind)
+	return damage - taken
 
 ## 护盾的时间往下走(顿帧里也走), 到点的去掉。一直有的(怪物表里的)不走
 func _tick_shields(delta: float) -> void:
@@ -517,13 +544,14 @@ func apply_hitstop(duration: float) -> void:
 	anim.pause()
 
 # ---------------------------------------------------------------- 减益
-## 给自己上减益 d({"name", "time", "stats"}, 见 SkillDB.debuff), source = 谁上的; magic = 它是魔法那一下带的(BattleSpace 结算时才知道)。
+## 给自己上减益 d({"name", "time", "stats"}, 见 SkillDB.debuff), source = 谁上的; warded = 这一下被魔法护盾挡着(BattleSpace 结算时在打之前记下,
+## 把护盾打碎的那一下也算; 直接调它不写就是必上的)。
 ## 和 DNF 的减速 / 减防类技能一样持续一段时间: 同名的减益算一种, 不叠加——再上一次重新计时(剩下的时间取长的), 属性换成这一次的。
-## 死了 / 无敌的(起身期间)不上; 魔法护盾在身上时魔法那一下带的也不上(魔法伤害的减益无效)。返回上没上
-func apply_debuff(d: Dictionary, source: Entity, magic := false) -> bool:
+## 死了 / 无敌的(起身期间)不上; 魔法护盾挡着的魔法那一下带的也不上(魔法伤害的减益无效)。返回上没上
+func apply_debuff(d: Dictionary, source: Entity, warded := false) -> bool:
 	if is_dead() or is_invincible():
 		return false
-	if magic and has_shield(CharacterDB.Shield.MAGIC):
+	if warded:
 		return false
 	var name := str(d["name"])
 	var old: Dictionary = debuffs.get(name, {})
@@ -596,12 +624,13 @@ func can_take_ailment(def: AilmentDef) -> bool:
 	return not has_super_armor() and not is_airborne() and state != State.DOWN
 
 ## 掷一次发动几率(见 AilmentDB.chance), 掷过了才 apply_ailment。BattleSpace 结算"打中了一下"之后调它, 返回有没有上。
-## 死了 / 起身无敌的、这一种现在上不了的(见 can_take_ailment)不掷; 魔法护盾在身上时魔法那一下(magic = true)带的控制类也不掷(魔法伤害的控制效果无效)
-func try_ailment(spec: Dictionary, source: Entity, magic := false) -> bool:
+## 死了 / 起身无敌的、这一种现在上不了的(见 can_take_ailment)不掷; warded = 这一下被对得上的护盾挡着(BattleSpace 在打之前记下, 把护盾打碎的那一下也算)——
+## 它带的控制类也不掷(物理护盾 = 霸体不上控制, 魔法护盾下魔法伤害的控制效果无效)
+func try_ailment(spec: Dictionary, source: Entity, warded := false) -> bool:
 	var def := AilmentDB.ailment(str(spec["kind"]))
 	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
 		return false
-	if magic and def.controls() and has_shield(CharacterDB.Shield.MAGIC):
+	if warded and def.controls():
 		return false
 	var level := AilmentDB.level_of(spec, source.combat_level())
 	if not AilmentDB.roll(spec, level, ailment_resist, combat_level(), is_immune_to(def.id)):
@@ -750,7 +779,8 @@ func _sync_ailment_look() -> void:
 
 ## 身上的状态, 界面画状态图标 / 列表用: 异常状态在前、免疫和护盾接着、减益在后, 各按挂上去的先后。
 ## 每一项 {"name": 英文原名(翻译键), "color", "left": 还剩几秒, "total": 一共几秒, "control": 是不是控制类};
-## 一直有的护盾(怪物表里的)left / total 是负数: 图标填满、不写秒数
+## 护盾再多 "amount": 还剩多少盾值, "amount_total": 一共多少盾值(图标按它填、角上写它, 见 StatusIcons)。
+## 一直有的护盾(怪物表里的)left / total 是负数
 func statuses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for kind in ailments:
@@ -761,7 +791,8 @@ func statuses() -> Array[Dictionary]:
 		result.append({"name": IMMUNITY_NAME, "color": IMMUNITY_COLOR, "left": ailment_immunity, "total": ailment_immunity_total, "control": false})
 	for kind in shields:
 		var s: Dictionary = shields[kind]
-		result.append({"name": CharacterDB.SHIELD_NAMES[kind], "color": CharacterDB.SHIELD_COLORS[kind], "left": float(s["left"]), "total": float(s["total"]), "control": false})
+		result.append({"name": CharacterDB.SHIELD_NAMES[kind], "color": CharacterDB.SHIELD_COLORS[kind], "left": float(s["left"]), "total": float(s["total"]), "control": false,
+			"amount": int(s["amount"]), "amount_total": int(s["amount_total"])})
 	for name in debuffs:
 		var d: Dictionary = debuffs[name]
 		result.append({"name": str(name), "color": AilmentDB.DEBUFF_COLOR, "left": float(d["left"]), "total": float(d["total"]), "control": false})
@@ -795,8 +826,8 @@ func crit_multiplier() -> float:
 ## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
 ## 再按自己的防御力减免(魔法伤害按魔法防御力); 是暴击(crit)的话再乘攻击者的暴击伤害(见 crit_multiplier)。
 ## 带属性的攻击(和 DNF 的属强 / 属抗一样)在最后一步再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale;
-## 再往后是对得上的护盾的减免(物理护盾减物理伤害、魔法护盾减魔法伤害, 见 shield_cut)——一种伤害只减一次
-## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 护盾的减免也一样留这一点
+## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb)
+## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
@@ -810,16 +841,13 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var e := hitbox.def.element
 	if e != AttackDef.Element.NONE:
 		damage = maxi(1, roundi(float(damage) * CharacterDB.element_scale(hitbox.attacker.element_stat(e), element_stat(e, true))))
-	# 护盾(和 DNF 的伤害减免一样乘在最后一步): 物理护盾减物理伤害, 魔法护盾减魔法伤害
-	var cut := shield_cut(hitbox.def.magic)
-	if cut > 0.0:
-		damage = maxi(2 if crit else 1, roundi(float(damage) * (1.0 - cut / 100.0)))
 	return damage
 
-## 被打中一下。返回实际掉了多少 HP。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,
+## 被打中一下。返回实际掉了多少 HP(护盾吸收掉的不算, 全被吸收是 0)。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,
 ## 其余的和普通的一下一样。命中率的掷骰不在这里: 直接调它是必中的
-## 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常; 闪的是黄色。
-## 魔法护盾在身上、这一下又是魔法伤害的也一样(魔法伤害的控制效果无效, 见 _unmoved_by)。
+## 护盾(任务 54): 对得上的护盾先吸收(见 _absorb), 溢出去的才掉血; 盾值扣完护盾当场碎。
+## 护盾还在的那一下(包括把它打碎的那一下)整个都算护盾挡着的: 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常;
+## 魔法护盾在身上、这一下又是魔法伤害的也一样(魔法伤害的控制效果无效, 见 _unmoved_by)。闪的是黄色。
 ## 无敌的时候(起身期间)什么都不发生。
 ## 击倒(和 DNF 一样): 这一下让目标倒地 def.down_time() 秒——被挑飞的落地之后倒, 在地上的当场倒;
 ## 已经倒地的再挨一下不挑飞的, 照样掉血、在地上滑一段, 还躺着(见 _enter_down)
@@ -828,13 +856,16 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 		return 0
 	var def := hitbox.def
 	var damage := damage_taken(hitbox, crit)
-	hp -= damage
-	if _unmoved_by(def):
+	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
+	var shielded := _unmoved_by(def)
+	var lost := _absorb(def.magic, damage)
+	hp -= lost
+	if shielded:
 		_flash_hit(ARMOR_COLOR)
 		hit_taken.emit(self, attacker, hitbox)
 		if hp <= 0:
 			die()
-		return damage
+		return lost
 	apply_hitstop(def.hitstop)
 	var dir := signf(global_position.x - attacker.global_position.x)
 	if dir == 0.0:
@@ -843,30 +874,33 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:
 		die()
-	return damage
+	return lost
 
 ## 这一下会不会不给自己受击反应(只掉血): 霸体的不会(见 has_super_armor); 魔法护盾在身上时魔法的那一下也不会——
-## 魔法伤害的控制效果无效(顿帧 / 硬直 / 击退 / 击飞 / 倒地都没有), 物理的那一下照常
+## 魔法伤害的控制效果无效(顿帧 / 硬直 / 击退 / 击飞 / 倒地都没有), 物理的那一下照常。take_hit 在扣盾之前调它: 把护盾打碎的那一下也没有受击反应
 func _unmoved_by(def: AttackDef) -> bool:
 	return has_super_armor() or (def.magic and has_shield(CharacterDB.Shield.MAGIC))
 
-## 被陷阱伤了一下(见 Trap): 不掷命中、不暴击, 伤害按陷阱的算(Trap.damage_on: 按物理防御减免, 物理护盾照样减它); 死了 / 起身无敌的不算。
-## 击飞 / 倒地 / 硬直同挨了一下(用陷阱自己的那份动作数据), 霸体的只掉血(带物理护盾的也算霸体, 见 has_super_armor)。
-## 不算"打中": 不发 hit_taken(特殊能力条的 hurt 不涨), 发信号的是 Trap 那边(BattleSpace.trap_hit)。返回掉了多少 HP(0 = 没伤到)
+## 被陷阱伤了一下(见 Trap): 不掷命中、不暴击, 伤害按陷阱的算(Trap.damage_on: 按物理防御减免); 死了 / 起身无敌的不算。
+## 陷阱伤的是物理伤害: 物理护盾先吸收(见 _absorb), 魔法护盾不管它。击飞 / 倒地 / 硬直同挨了一下(用陷阱自己的那份动作数据),
+## 霸体的只掉血(带物理护盾的也算霸体, 见 has_super_armor)。
+## 不算"打中": 不发 hit_taken(特殊能力条的 hurt 不涨), 发信号的是 Trap 那边(BattleSpace.trap_hit)。返回掉了多少 HP(0 = 没伤到, 全被护盾吸收的也是 0)
 func take_trap_hit(trap: Trap) -> int:
 	if is_dead() or is_invincible():
 		return 0
 	var damage := trap.damage_on(self)
 	if damage <= 0:
 		return 0
-	hp -= damage
-	if has_super_armor():
+	var shielded := has_super_armor()
+	var lost := _absorb(false, damage)
+	hp -= lost
+	if shielded:
 		_flash_hit(ARMOR_COLOR)
 	else:
 		_being_struck(trap.def.hit, 0.0)   # 陷阱的那一下不击退(dir 用不上)
 	if hp <= 0:
 		die()
-	return damage
+	return lost
 
 ## 挨了一下的反应(take_hit / take_trap_hit 共用): 击退、击飞、倒地、硬直、进受击状态; 霸体的不进这里(只掉血)。
 ## dir = 被推开的方向(1 右 / -1 左, 0 = 不推); def = 这一下的动作数据。发 hit_taken / 判死由调用的一方做

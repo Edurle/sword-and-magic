@@ -128,8 +128,10 @@ extends RefCounted
 ##   stats      属性加成 {键: value}, 键见 ItemDB.STAT_INFO; 可以是负的(有代价的增益)
 ##   time       stats / shield 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
 ##   heal       可选, 立刻回 HP MAX 的百分之几(value)。stats / heal / shield 至少要有一样
-##   shield     可选, 增益期间挂着的护盾(任务 48): "physical"(物理护盾: 受到的物理伤害按配置减、霸体)/ "magic"(魔法护盾: 受到的魔法伤害按配置减,
-##              魔法那一下的控制 / 减益无效、魔法的持续伤害不掉血)/ 写成数组两种都有。数值在 character.json 的 combat.shield, 规则见 Entity.gain_shield
+##   shield     可选, 增益期间挂着的护盾(任务 48 / 54): "physical"(物理护盾: 吸收物理伤害、霸体)/ "magic"(魔法护盾: 吸收魔法伤害,
+##              魔法那一下的控制 / 减益无效、魔法的持续伤害不掉血)/ 写成数组两种都有——这几种写法盾值用默认值(character.json 的 combat.shield);
+##              带盾值的写成 {"kind": "physical", "amount": value}(盾值: 一共能吸收多少伤害, 每一级都要 > 0; 不写 amount 用默认值)。
+##              盾值扣完护盾就碎, 规则见 Entity.gain_shield
 ## passive:
 ##   stats      属性加成 {键: value}
 ## force(强制, 和 DNF 的"强制-XX"一样是技能树里单独的一个技能):
@@ -1032,7 +1034,7 @@ static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 		def.heals = true
 		def.heal = _scaled(raw.get("heal"), "%s 的 heal" % where, def.max_rank, 0.0)
 	if raw.has("shield"):
-		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail)
+		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(def.max_rank))
 	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()) and not raw.has("shield"):
 		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)、heal(回血)或者 shield(护盾), 至少要一样" % where)
 	# 有持续时间的东西(属性加成 / 护盾)跟着 time 计时; 只回血的放完就完了
@@ -1043,6 +1045,14 @@ static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 			def.super_armor = false
 	else:
 		def.buff_time = _scaled(raw.get("time", 0), "%s 的 time" % where, def.max_rank, 0.0, true)
+
+## 护盾的盾值(增益技能 shield 里的 amount, 读法见 CharacterDB.parse_shields): 一个 value(数, 或者 [1 级的值, 每级加多少]), 每一级都要 > 0。
+## 写坏了报错(见 _scaled), 返回 null = 这个护盾不收。max_rank 在最后: 它是用 bind 接上去的(见 _parse_buff)
+static func _shield_amount(v, where: String, max_rank: int) -> SkillDef.Scaled:
+	var s := _scaled(v, "%s 的 amount" % where, max_rank, 0.0, true)
+	if s.at(1) <= 0.0 or s.at(max_rank) <= 0.0:
+		return null
+	return s
 
 ## 读完之后检查强制技能: 指向的技能要存在、是主动技能, 而且写进了自己的前置(至少 1 级); 一个技能只能有一个强制
 static func _check_force() -> void:
@@ -1478,8 +1488,8 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
 		if def.heals:
 			lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
-		for kind in def.shields:
-			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[kind]), "text": CharacterDB.shield_text(kind)})
+		for s in def.shields:
+			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), "text": CharacterDB.shield_text(s.kind, _pair_num(s.amount, now, def.max_rank))})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
 			lines.append({"label": ItemDB.stat_name(key), "text": pair_stat(def.stats[key], now, def.max_rank, key)})
@@ -1517,6 +1527,13 @@ static func air_line(def: SkillDef) -> Array:
 	elif def.air == SkillDef.AIR_LAND:
 		how = I18n.t("drops to the ground while casting")
 	return [{"label": I18n.t("Usable in the air"), "text": how}]
+
+## 一个点数的 "现在 (下一级)"(盾值那种不带单位的数, 按语言写好小数点和千分位, 见 I18n.num)
+static func _pair_num(s: SkillDef.Scaled, now: int, max_rank: int) -> String:
+	var text := I18n.num(s.at(now))
+	if now < max_rank:
+		text += "  (%s)" % I18n.num(s.at(now + 1))
+	return text
 
 ## 一个数值的 "现在 (下一级)"。fmt 是带一个占位符的显示文字(翻译键; 纯数字的不用翻译)
 static func _pair(s: SkillDef.Scaled, now: int, max_rank: int, fmt: String) -> String:

@@ -10,7 +10,7 @@ extends Node2D
 ##   - 状态: ARMED 待机 -> WARN 要弹了(先亮 def.warn 秒, 给人物一个信号)-> FIRE 弹着(def.active 秒, 伤人)-> 待机。
 ##     periodic 的一个周期是 def.interval 秒(待机 = interval - warn - active); pressure 的待机到有人踩上来为止, 弹完之后隔 interval 秒才重新待机
 ##   - 只伤人物这一边的实体(人物 / 召唤物), 脚底在范围里就算、不看格; 怪不踩陷阱(和 DNF 一样)。
-##     伤人的那一下是 Entity.take_trap_hit: 不掷命中、不暴击, 伤害按地牢的等级 / 难度算、按目标的物理防御减免;
+##     伤人的那一下是 Entity.take_trap_hit: 不掷命中、不暴击, 伤害按地牢的等级 / 难度算、按目标的物理防御减免, 物理护盾先从盾值里吸收(任务 54);
 ##     死了 / 起身无敌的不算, 霸体的只掉血。一次弹出里每个目标只伤一下
 ##   - 不算"打中": 不发 hit_taken / hit_landed、不进命中统计、特殊能力条不涨; 发 BattleSpace.trap_triggered / trap_hit
 ##   - 画面: 配了 visual 的按状态换(待机 / 要弹了 / 弹着, 见 TrapDef); 没配 = 程序画的一块铁板, 弹着的时候从里面伸出尖刺
@@ -76,16 +76,15 @@ func area() -> Rect2:
 		return Rect2()
 	return Rect2(global_position + Vector2(-def.size.x * 0.5, 0.0), def.size)
 
-## 伤了 target 这一下它掉多少血: 减免之前按地牢的等级 / 难度算(TrapDef.base_damage), 再按它的物理防御走 200 / (200 + 防御)
-## (同怪打人, 见 Entity.damage_taken), 最后乘物理护盾的减免(陷阱伤的是物理伤害, 见 Entity.shield_cut); 至少 1。damage 配成 0 的是 0(不伤人)
+## 伤了 target 这一下它该掉多少血(护盾之前的): 减免之前按地牢的等级 / 难度算(TrapDef.base_damage), 再按它的物理防御走 200 / (200 + 防御)
+## (同怪打人, 见 Entity.damage_taken); 至少 1。damage 配成 0 的是 0(不伤人)。物理护盾的吸收不在这里算, 扣 HP 之前先从盾值里扣(Entity.take_trap_hit)
 func damage_on(target: Entity) -> int:
 	if def == null:
 		return 0
 	var raw := def.base_damage(level, difficulty.damage if difficulty != null else 1.0)
 	if raw <= 0.0:
 		return 0
-	var cut := target.shield_cut(false)
-	return maxi(1, roundi(raw * 200.0 / (200.0 + float(maxi(target.defense, 0))) * (1.0 - cut / 100.0)))
+	return maxi(1, roundi(raw * 200.0 / (200.0 + float(maxi(target.defense, 0)))))
 
 ## 走一步(秒)。BattleSpace 每个物理帧调一次, 排在实体自己走完之后
 func tick(delta: float) -> void:

@@ -76,6 +76,8 @@ func _ready() -> void:
 	battle.trap_triggered.connect(_on_trap_triggered)
 	battle.breakable_hit.connect(_on_breakable_hit)
 	battle.trap_hit.connect(_on_trap_hit)
+	battle.shield_absorbed.connect(_on_shield_absorbed)
+	battle.shield_broken.connect(_on_shield_broken)
 	game.place_changed.connect(_on_place_changed)
 	overlay.battle = battle
 	overlay.game = game
@@ -240,17 +242,19 @@ func _on_entity_died(entity: Entity) -> void:
 	else:
 		Sound.play("die", entity.global_position)
 
-## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译
+## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译。
+## damage 是目标实际掉的 HP(任务 54): 被护盾全吸收的那一下是 0, 不飘 "-0"——吸收了多少由 _on_shield_absorbed 另外飘
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	var overlap := hitbox.world_rect().intersection(target.bounds)
 	var pos := overlap.get_center() + Vector2(0, -18)
 	var crit := hitbox.is_crit(target)
 	if crit:
 		FloatingText.spawn(fx_layer, pos + Vector2(0, -22), "CRITICAL", UiKit.KEY, 13)
-	if attacker.team == Entity.Team.PLAYER:
-		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), 28 if crit else 20)
-	else:
-		FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), 28 if crit else 20)
+	if damage > 0:
+		if attacker.team == Entity.Team.PLAYER:
+			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), 28 if crit else 20)
+		else:
+			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), 28 if crit else 20)
 	if target.arena != null:
 		FloatingText.spawn(fx_layer, pos + Vector2(0, 20), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
 	# 声音: 人物挨打是 hurt(挨打 / 倒下的配音一次只放一句), 别的是暴击 / 普通的一下
@@ -265,6 +269,21 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		spec = FxDB.effect("crit" if crit else "hit")
 	if not spec.is_empty():
 		ArtFx.spawn(fx_layer, pos, spec, attacker.facing)
+
+## 护盾吸收了一下伤害的一部分 / 全部(见 Entity._absorb, 任务 54): 头顶飘一个护盾颜色的 "-吸收了多少"(和持续伤害的跳数一样小一号)。
+## 人物和怪身上的都报——人物看得见自己的盾被打掉了多少, 打怪的时候也看得出它有盾
+func _on_shield_absorbed(entity: Entity, kind: int, amount: int) -> void:
+	if not is_instance_valid(entity):
+		return
+	var top := entity.global_position.y - entity.bounds.size.y - 20.0
+	FloatingText.spawn(fx_layer, Vector2(entity.global_position.x, top), "-%d" % amount, CharacterDB.SHIELD_COLORS[kind], 14)
+
+## 一个护盾碎了(盾值扣完了, 见 Entity._absorb): 头顶报一句哪种护盾碎了(比吸收的数字高一行, 字大一号)
+func _on_shield_broken(entity: Entity, kind: int) -> void:
+	if not is_instance_valid(entity):
+		return
+	var top := entity.global_position.y - entity.bounds.size.y - 56.0
+	FloatingText.spawn(fx_layer, Vector2(entity.global_position.x, top), I18n.f("%s broken", [I18n.t(CharacterDB.SHIELD_NAMES[kind])]), CharacterDB.SHIELD_COLORS[kind], 20)
 
 ## 没打中(和 DNF 的 Miss 一样): 目标身上飘一个 Miss——人物打空的灰白色, 人物躲开的绿色
 func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:

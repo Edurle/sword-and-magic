@@ -28,8 +28,8 @@ extends RefCounted
 ##                          ailment: 异常状态的规则(和 DNF 一样, 见 AilmentDB): {"immune": 异常抗性到了它就免疫(> 0),
 ##                                "level_chance": 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(>= 0),
 ##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
-##                          shield: 护盾减多少伤害(和 DNF 的伤害减免一样乘在伤害的最后一步): {"physical": 物理护盾让受到的物理伤害减百分之几,
-##                                "magic": 魔法护盾让受到的魔法伤害减百分之几}(0 ~ 100, 不写 50)。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
+##                          shield: 没写盾值的护盾默认吸收多少伤害(任务 54): {"physical": 物理护盾的盾值, "magic": 魔法护盾的盾值}(> 0, 不写 100)。
+##                                盾值 = 护盾一共能吸收多少对得上的伤害, 扣完就碎。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -42,9 +42,10 @@ extends RefCounted
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## 护盾的种类(配置里的写法见 SHIELD_IDS)。人物和怪物都能带, 规则在 Entity(has_shield / damage_taken / take_hit / _dot_tick), 这里只有种类、数值和显示的文字:
-##   PHYSICAL  物理护盾: 受到的物理伤害按 combat.shield 减, 并且霸体(挨打只掉血, 控制类的异常状态上不了)
-##   MAGIC     魔法护盾: 受到的魔法伤害按 combat.shield 减; 魔法那一下的受击反应、它带的控制类异常状态 / 减益都无效, 魔法的持续伤害不掉血
+## 护盾的种类(配置里的写法见 SHIELD_IDS / parse_shields)。人物和怪物都能带, 规则在 Entity(gain_shield / _absorb / take_hit / _dot_tick), 这里只有种类、
+## 默认的盾值和显示的文字。每个护盾有一份盾值(一共能吸收多少伤害): 对得上的那一下先从盾值里扣, 扣完的部分才掉血; 盾值扣完护盾就碎(任务 54):
+##   PHYSICAL  物理护盾: 物理伤害先从盾值里扣, 并且霸体(挨打只掉血, 控制类的异常状态上不了)
+##   MAGIC     魔法护盾: 魔法伤害先从盾值里扣; 魔法那一下的受击反应、它带的控制类异常状态 / 减益都无效, 魔法的持续伤害不掉血
 ## 来源: 增益技能 / 增益药水的 shield(跟着增益的持续时间)、怪物表的 shield(一直带着), 见 Entity.gain_shield
 enum Shield { PHYSICAL, MAGIC }
 ## 配置里写护盾种类的写法 / 名字(英文原文, 翻译键: 状态图标、提示框) / 状态图标和身上的光的颜色, 和 Shield 一一对应。
@@ -52,6 +53,15 @@ enum Shield { PHYSICAL, MAGIC }
 const SHIELD_IDS := ["physical", "magic"]
 const SHIELD_NAMES := ["Physical Shield", "Magic Shield"]
 const SHIELD_COLORS := [Color("ffb347"), Color("ff7ad9")]
+
+## 配置里写的一个护盾(增益技能 / 增益药水的 buff / 怪物条目的 shield, 读法见 parse_shields): 种类 + 盾值(一共能吸收多少对得上的伤害, 任务 54)。
+## 盾值是 Scaled: 技能的可以按等级线性(配置里写 [base, step]), 药水 / 怪物的每一级都一样(只有 base)
+class ShieldSpec:
+	var kind: int = Shield.PHYSICAL
+	var amount: SkillDef.Scaled = null
+
+## 护盾写成对象时里面能写的字段(见 parse_shields)
+const SHIELD_SPEC_KEYS := ["kind", "amount"]
 
 ## 特殊能力条(职业表 classes.json 里每一档职业的 special 那一块, 见 JobDB)。和 DNF 的职业专属能量一样是一槽资源:
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨, 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据。
@@ -147,8 +157,8 @@ const DEFAULT_AILMENT_IMMUNE := 200.0
 const DEFAULT_AILMENT_CHANCE := 2.0
 const DEFAULT_AILMENT_GAP := 50
 const DEFAULT_AILMENT_TIME := 1.0
-## 护盾减伤的兜底值(%): 配置里缺了 / 写坏了用它。物理护盾减物理伤害、魔法护盾减魔法伤害, 各是 50
-const DEFAULT_SHIELD_CUT := 50.0
+## 护盾默认盾值的兜底值: 配置里缺了 / 写坏了用它。只写了种类、没写盾值的护盾, 物理 / 魔法的盾值各是这么多
+const DEFAULT_SHIELD_AMOUNT := 100.0
 const PATH := "res://data/character.json"
 ## 特殊能力条靠什么涨(职业表里 special.gain 的键)。hit 是任何一下打中(普攻和技能都算); basic 只有普通攻击打中才另涨这一项(地面连击 / 空中攻击 / 跑攻,
 ## 女战士的战意靠它), 技能打中的不算
@@ -192,8 +202,8 @@ static var _ailment_immune := DEFAULT_AILMENT_IMMUNE
 static var _ailment_chance := DEFAULT_AILMENT_CHANCE
 static var _ailment_gap := DEFAULT_AILMENT_GAP
 static var _ailment_time := DEFAULT_AILMENT_TIME
-## 护盾减伤(%): SHIELD_IDS 里的键 -> 这种护盾让对得上的那种伤害减百分之几
-static var _shield_cut: Dictionary = {}
+## 护盾的默认盾值: SHIELD_IDS 里的键 -> 没写盾值的这种护盾一共能吸收多少对得上的伤害
+static var _shield_amount: Dictionary = {}
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -244,7 +254,7 @@ static func _reset() -> void:
 	_ailment_chance = DEFAULT_AILMENT_CHANCE
 	_ailment_gap = DEFAULT_AILMENT_GAP
 	_ailment_time = DEFAULT_AILMENT_TIME
-	_shield_cut.clear()
+	_shield_amount.clear()
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -384,8 +394,8 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
-## 属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾都减 50%; 里面的值写坏了换成能用的
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
+## 属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -434,29 +444,57 @@ static func _parse_combat(v) -> void:
 	_ailment_chance = _number(ailment.get("level_chance", DEFAULT_AILMENT_CHANCE), "combat.ailment.level_chance", 0.0, DEFAULT_AILMENT_CHANCE)
 	_ailment_gap = _whole(ailment.get("immune_gap", DEFAULT_AILMENT_GAP), "combat.ailment.immune_gap", 1, DEFAULT_AILMENT_GAP)
 	_ailment_time = _number(ailment.get("level_time", DEFAULT_AILMENT_TIME), "combat.ailment.level_time", 0.0, DEFAULT_AILMENT_TIME)
+	_shield_amount.clear()
 	var shield := _block(v, "shield")
 	_check_keys(shield, SHIELD_IDS, "combat.shield")
 	for id in SHIELD_IDS:
-		var cut := _number(shield.get(id, DEFAULT_SHIELD_CUT), "combat.shield.%s" % id, 0.0, DEFAULT_SHIELD_CUT)
-		if cut > 100.0:
-			_fail("combat.shield.%s 要是 0 ~ 100 的数(这种护盾让对得上的那种伤害减百分之几): '%s'" % [id, str(shield.get(id))])
-			cut = DEFAULT_SHIELD_CUT
-		_shield_cut[id] = cut
+		var amount := _number(shield.get(id, DEFAULT_SHIELD_AMOUNT), "combat.shield.%s" % id, 0.0, DEFAULT_SHIELD_AMOUNT)
+		if amount <= 0.0:
+			_fail("combat.shield.%s 要 > 0(没写盾值的这种护盾一共能吸收多少伤害): '%s'" % [id, str(shield.get(id))])
+			amount = DEFAULT_SHIELD_AMOUNT
+		_shield_amount[id] = amount
 
-## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield): "physical" / "magic", 或者写成数组(两种都有)。
-## 返回种类的列表(Shield 的值, 按配置里的顺序、不重复); 写错了交给 fail 报, 那一种不收。
-## 发现的配置问题交给 fail 去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的
-static func parse_shields(v, where: String, fail: Callable) -> Array[int]:
-	var raw: Array = v if v is Array else [v]
-	var out: Array[int] = []
-	for e in raw:
-		if SHIELD_IDS.has(e):
-			var kind := SHIELD_IDS.find(e)
-			if not out.has(kind):
-				out.append(kind)
-		else:
-			fail.call("%s 只能是 %s 里的一个(护盾的种类, 也可以写成数组): '%s'" % [where, " / ".join(SHIELD_IDS), str(e)])
+## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield), 读成 ShieldSpec 的列表(按配置里的顺序、种类不重复):
+##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield)
+##   ["magic", "physical"]                      两种都有, 盾值都是默认值
+##   {"kind": "physical", "amount": 200}        带盾值; kind 也可以是数组, amount 不写用默认值
+## 盾值交给 amount_of(raw, where) 去读(返回 Scaled): 技能的按等级线性、药水 / 怪物的是固定的数, 规则各在各自的表里(SkillDB / ItemDB / MonsterDB)。
+## 种类写错了 / 对象里少了 kind 交给 fail 报, 那一种不收。发现的配置问题交给 fail 去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的
+static func parse_shields(v, where: String, fail: Callable, amount_of: Callable) -> Array[ShieldSpec]:
+	var raw = v
+	var raw_amount = null
+	if v is Dictionary:
+		for k in v:
+			if not SHIELD_SPEC_KEYS.has(k):
+				fail.call("%s 里有不认识的字段 '%s'(可以用的是 [%s])" % [where, str(k), ", ".join(SHIELD_SPEC_KEYS)])
+		raw = v.get("kind", null)
+		raw_amount = v.get("amount", null)
+		if raw == null:
+			fail.call("%s 要有 kind(护盾的种类)" % where)
+			return []
+	var list: Array = raw if raw is Array else [raw]
+	var out: Array[ShieldSpec] = []
+	for e in list:
+		if not SHIELD_IDS.has(e):
+			fail.call("%s 只能是 %s 里的一个(护盾的种类, 也可以写成数组): '%s'" % [where if not (v is Dictionary) else "%s 的 kind" % where, " / ".join(SHIELD_IDS), str(e)])
+			continue
+		var kind := SHIELD_IDS.find(e)
+		if _has_shield_kind(out, kind):
+			continue   # 同一种护盾只有一份
+		var amount: SkillDef.Scaled = amount_of.call(raw_amount if raw_amount != null else shield_amount(kind), where)
+		if amount == null:
+			continue   # 盾值写坏了(amount_of 已经报过): 这个护盾不收
+		var spec := ShieldSpec.new()
+		spec.kind = kind
+		spec.amount = amount
+		out.append(spec)
 	return out
+
+static func _has_shield_kind(list: Array[ShieldSpec], kind: int) -> bool:
+	for s in list:
+		if s.kind == kind:
+			return true
+	return false
 
 ## 特殊能力条那一块(职业表里每一档职业的 special, 见 JobDB; 报错的时候写 where)。where = "classes[3] 'berserker' 的 special" 这种。
 ## 发现的配置问题交给 fail(一条文字)去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的。
@@ -779,15 +817,15 @@ static func ailment_time_per_level() -> float:
 	return _ailment_time
 
 # ---------------------------------------------------------------- 护盾
-## kind 这种护盾(Shield)让对得上的那种伤害(物理 / 魔法)减百分之几(0 ~ 100)。身上有没有护盾、哪一下算哪种伤害在 Entity(见 Entity.shield_cut)
-static func shield_cut(kind: int) -> float:
+## kind 这种护盾(Shield)的默认盾值: 只写了种类、没写盾值的护盾一共能吸收多少对得上的伤害(combat.shield)。
+## 身上有没有护盾、吸收怎么算在 Entity(见 Entity.gain_shield / _absorb)
+static func shield_amount(kind: int) -> float:
 	ensure_loaded()
-	return float(_shield_cut.get(SHIELD_IDS[kind], DEFAULT_SHIELD_CUT))
+	return float(_shield_amount.get(SHIELD_IDS[kind], DEFAULT_SHIELD_AMOUNT))
 
-## kind 这种护盾在提示框里的一句(已翻译): 减多少伤害、还做什么
-static func shield_text(kind: int) -> String:
+## kind 这种护盾在提示框里的一句(已翻译): 吸收多少伤害(amount 是已经按语言写好的数, 见 I18n.num)、还做什么
+static func shield_text(kind: int, amount: String) -> String:
 	ensure_loaded()
-	var cut := I18n.num(shield_cut(kind))
 	if kind == Shield.MAGIC:
-		return I18n.f("Magic damage taken -%s%%  ·  no control / debuff from magic hits  ·  no magic damage over time", [cut])
-	return I18n.f("Physical damage taken -%s%%  ·  Super Armor", [cut])
+		return I18n.f("Absorbs %s magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time", [amount])
+	return I18n.f("Absorbs %s physical damage  ·  Super Armor", [amount])

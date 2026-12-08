@@ -6,10 +6,12 @@ extends Node
 ##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits); 死了 / 无敌的(起身期间)目标打不到
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
 ##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起
-##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 暴击再乘暴击伤害(Hitbox.damage / Entity.damage_taken)
-##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 目标带着魔法护盾时魔法那一下带的减益上不了
+##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 暴击再乘暴击伤害(Hitbox.damage / Entity.damage_taken);
+##             目标带着对得上的护盾时先从盾值里扣、扣完的部分才掉 HP(Entity._absorb, 任务 54), hit_landed 的 damage 是实际掉的 HP
+##   护盾: 结算一下之前先记下它被哪种护盾挡着(Entity.shield_against)——把护盾打碎的那一下也算它挡着的: 没有受击反应, 它带的减益 / 控制类异常状态也上不了
+##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 被魔法护盾挡着的魔法那一下带的减益上不了
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
-##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 目标带着魔法护盾时魔法那一下带的控制类异常状态上不了, 魔法的持续伤害不掉血
+##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血
 ##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
 ##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
 ##             判定框要碰到它的受击框并且同格(持续区域 = 它的落脚点在椭圆里), 一个判定框对它只算一下 (_resolve_breakable);
@@ -38,6 +40,10 @@ signal debuff_applied(target: Entity, debuff: Dictionary, source: Entity)
 signal ailment_applied(target: Entity, kind: String, source: Entity)
 ## 持续伤害掉了一跳(见 Entity._dot_tick): damage = 这一跳掉了多少 HP。不算"打中": 没有 hit_landed / hit_taken
 signal ailment_ticked(target: Entity, kind: String, source: Entity, damage: int)
+## 一个护盾吸收了一下伤害的一部分 / 全部(见 Entity._absorb): kind = 哪种护盾(CharacterDB.Shield), amount = 这一下吸收了多少。
+## 一个实体的护盾碎了: 盾值扣完了(时间到了自己没的不发)。两个都是每个实体自己的信号汇总出来的(人物 / 怪 / 召唤物都有), 界面只连这一处
+signal shield_absorbed(entity: Entity, kind: int, amount: int)
+signal shield_broken(entity: Entity, kind: int)
 ## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
 signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
 ## 可破坏物被人物这一边的判定框打了一下(每一下都发, 在 Breakable.take_hit 之前; 不算"打中": 没有 hit_landed)。
@@ -120,6 +126,10 @@ func register_entity(e: Entity) -> void:
 			e.attack_active.connect(_on_attack_active)
 		if not e.anim_event.is_connected(_on_anim_event):
 			e.anim_event.connect(_on_anim_event)
+		if not e.shield_absorbed.is_connected(_on_shield_absorbed):
+			e.shield_absorbed.connect(_on_shield_absorbed)
+		if not e.shield_broken.is_connected(_on_shield_broken):
+			e.shield_broken.connect(_on_shield_broken)
 
 func _on_entity_died(entity: Entity) -> void:
 	entity_died.emit(entity)
@@ -132,6 +142,12 @@ func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 
 func _on_anim_event(entity: Entity, name: String) -> void:
 	anim_event.emit(entity, name)
+
+func _on_shield_absorbed(entity: Entity, kind: int, amount: int) -> void:
+	shield_absorbed.emit(entity, kind, amount)
+
+func _on_shield_broken(entity: Entity, kind: int) -> void:
+	shield_broken.emit(entity, kind)
 
 func unregister_entity(e: Entity) -> void:
 	entities.erase(e)
@@ -250,14 +266,17 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				hitbox.crits[target] = true
 			if freeze:
 				attacker.apply_hitstop(hitbox.def.hitstop)
+			# 打之前记下这一下被哪种护盾挡着(物理护盾只挡物理那一下、魔法护盾只挡魔法那一下): 护盾还在的那一下——包括把它打碎的那一下——
+			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面两条)
+			var shield := target.shield_against(hitbox.def.magic)
 			var damage := target.take_hit(attacker, hitbox, crit)
 			hit_landed.emit(attacker, target, hitbox, damage)
-			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 目标带着魔法护盾时魔法那一下带的也不上)
-			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, hitbox.def.magic):
+			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 被魔法护盾挡着的魔法那一下带的也不上)
+			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, shield == CharacterDB.Shield.MAGIC):
 				debuff_applied.emit(target, hitbox.def.debuff, attacker)
 			# 打中了, 判定段上带着异常状态的: 掷发动几率, 上了就挂在目标身上(目标被这一下打死了 / 是起身无敌的不上; 霸体、浮空 / 倒地的不上控制,
-			# 带着魔法护盾的目标不上魔法那一下带的控制类)
-			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, hitbox.def.magic):
+			# 被护盾挡着的那一下带的控制类也不上)
+			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, shield >= 0):
 				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人

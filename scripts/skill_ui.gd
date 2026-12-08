@@ -714,7 +714,7 @@ func _build_confirm() -> void:
 
 ## 增益图标的一排: 每个增益一个小图标, 下面一条剩余时间的条, 右下角写着还剩几秒
 ## 增益后面接着画身上的异常状态 / 免疫 / 护盾 / 减益(Entity.statuses), 再后面是魔法纹章(Player.sigils): 同样大小的状态图标(StatusIcons: 这一种状态的颜色、
-## 名字的第一个字), 右下角也写着还剩几秒
+## 名字的第一个字), 右下角也写着还剩几秒; 护盾的图标按剩余盾值填、右下角写还剩多少盾值(任务 54, 见 StatusIcons.corner_text)
 class BuffStrip extends Control:
 	## 身上的减益 / 异常状态(Entity.statuses), 画在增益的后面
 	var statuses: Array = []
@@ -740,7 +740,7 @@ class BuffStrip extends Control:
 			x += w + 4.0
 		for s in statuses + sigils:
 			StatusIcons.draw(self, Rect2(x, 0.0, w, w), s)
-			var left := StatusIcons.time_text(s)   # 还剩几秒; 一直有的(怪物表里的护盾)是空串, 不写
+			var left := StatusIcons.corner_text(s)   # 还剩几秒(护盾是还剩多少盾值); 一直有的(怪物表里的护盾)没有秒数, 护盾总写盾值
 			if left != "":
 				draw_string_outline(font, Vector2(x, w - 4.0), left, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, 4, Color(0, 0, 0, 0.9))
 				draw_string(font, Vector2(x, w - 4.0), left, HORIZONTAL_ALIGNMENT_RIGHT, w - 2.0, 12, UiKit.TEXT)

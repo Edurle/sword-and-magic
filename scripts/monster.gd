@@ -18,8 +18,9 @@ extends Entity
 ## 攻击力 100), 减益的属性减成加在上面(_refresh_stats)。
 ## 属性抗性 / 异常抗性是怪物表的 res / ailment_resist(apply_def), 减益的 res_* / ailment_resist 加在上面(降抗的减益对怪有用);
 ## 怪物表的 immune 是对哪几种异常状态绝对免疫(is_immune_to)。中了束缚走不了, 眩晕 / 冰冻动不了(规则在 Entity)
-## 怪物表的 shield 是一直带着的护盾(apply_def 里挂上, 没有时间限制; 规则在 Entity: 物理护盾 = 霸体 + 物理伤害按配置减,
-## 魔法护盾 = 魔法伤害按配置减 + 魔法那一下的控制 / 减益无效 + 魔法的持续伤害不掉血)
+## 怪物表的 shield 是一直带着的护盾(apply_def 里挂上, 没有时间限制; 规则在 Entity, 任务 54: 每个护盾有一份盾值, 对得上的伤害先从盾值里扣,
+## 扣完护盾就碎; 物理护盾 = 霸体 + 吸收物理伤害, 魔法护盾 = 吸收魔法伤害 + 魔法那一下的控制 / 减益无效 + 魔法的持续伤害不掉血;
+## 盾值是 1 级时的, 进了地牢跟着生命放大, 见 scale_shields)
 ## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
@@ -94,8 +95,9 @@ func apply_def(p_def: MonsterDef) -> void:
 	_skill_cooldowns.resize(skills.size())
 	_skill_cooldowns.fill(0.0)
 	super_armor = def.super_armor
-	for kind in def.shields:
-		gain_shield(kind, SHIELD_FOREVER)
+	shields.clear()
+	for s in def.shields:
+		gain_shield(s.kind, SHIELD_FOREVER, s.amount.at(1))
 	attack_range = def.attack_range
 	aggro_range = def.aggro_range
 	attack_cooldown = def.attack_cooldown
@@ -122,6 +124,14 @@ func scale_damage(k: float) -> void:
 		attack.scale_damage(k)
 	for s in skills:
 		s.scale_damage(k)
+
+## 按地牢的等级 / 难度把这一只的护盾盾值乘 k(四舍五入, 至少 1): 怪物表的盾值是 1 级时的, 和生命用同一个倍率(Room._scale_monster)——
+## 不跟着放大, 高级地牢里那点盾值等于没有。动作数据 / 盾值都是这一只自己的(见 apply_def), 不碰怪物表
+func scale_shields(k: float) -> void:
+	for kind in shields:
+		var s: Dictionary = shields[kind]
+		s["amount"] = maxi(1, roundi(float(int(s["amount"])) * k))
+		s["amount_total"] = maxi(1, roundi(float(int(s["amount_total"])) * k))
 
 ## 按没有减益时的各项(_base)和身上减益的属性减成重算能力: 移速按百分比, 攻击力 / 防御是加减点数, 命中 / 回避是加百分点。
 ## 防御不写的怪 def、mdef 是 0, 减防对它没有用; 别的属性减成(四维 / 攻速那些)怪物不吃。

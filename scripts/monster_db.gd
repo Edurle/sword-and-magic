@@ -21,9 +21,10 @@ extends RefCounted
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
 ##   def / mdef       可选: 物理防御 / 魔法防御(>= 0), 不写是 0。受到的物理 / 魔法伤害按它减免(见 Entity.damage_taken), 减防的减益加在这上面
 ##   armor            可选, true = 一直霸体: 被打中照样掉血, 但动作不停(不硬直、不击退、不击飞, 见 Entity.has_super_armor)。不写是 false
-##   shield           可选, 这种怪一直带着的护盾(任务 48): "physical"(物理护盾: 受到的物理伤害按配置减、霸体)/ "magic"(魔法护盾: 受到的魔法伤害按配置减,
-##                    魔法那一下的受击反应 / 控制类异常状态 / 减益对它无效, 魔法的持续伤害不掉血)/ 写成数组 ["physical", "magic"] 两种都有。
-##                    规则见 Entity.has_shield, 数值在 character.json 的 combat.shield。写错了报错、那一种不收; 不写 = 没有护盾
+##   shield           可选, 这种怪一直带着的护盾(任务 48 / 54): "physical"(物理护盾: 吸收物理伤害、霸体)/ "magic"(魔法护盾: 吸收魔法伤害,
+##                    魔法那一下的受击反应 / 控制类异常状态 / 减益对它无效, 魔法的持续伤害不掉血)/ 写成数组 ["physical", "magic"] 两种都有——
+##                    这几种写法盾值用默认值(character.json 的 combat.shield); 带盾值的写成 {"kind": "physical", "amount": 300}(盾值 > 0, 1 级时的,
+##                    进了地牢跟着生命放大)。盾值扣完护盾就碎, 规则见 Entity.gain_shield。写错了报错、那一种不收; 不写 = 没有护盾
 ##   res              可选: 属性抗性 {"fire": 20, "ice": -10, ...}(键见 ItemDB.ELEMENTS: fire / ice / light / dark): 挨的这一种属性的攻击按它减免
 ##                    (见 Entity.damage_taken), 负数 = 怕这一种属性。不写 = 全是 0; 减抗的减益(res_fire ...)加在这上面
 ##   ailment_resist   可选: 异常状态抗性(点数, 可以是负数), 不写是 0。别人给它上异常状态的几率、身上持续伤害每一跳的伤害按它减免; 到了 200 免疫
@@ -182,6 +183,16 @@ static func _positive(v: float, where: String) -> void:
 	if v <= 0.0:
 		_fail("%s 要 > 0: '%s'" % [where, _pretty(v)])
 
+## 护盾的盾值(怪物条目 shield 里的 amount, 读法见 CharacterDB.parse_shields): > 0 的数, 每一级都一样(进了地牢跟着生命放大, 见 Monster.scale_shields)。
+## 写坏了报错、返回 null = 这个护盾不收
+static func _shield_amount(v, where: String) -> SkillDef.Scaled:
+	if not _is_number(v) or float(v) <= 0.0:
+		_fail("%s 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '%s'" % [where, str(v)])
+		return null
+	var s := SkillDef.Scaled.new()
+	s.base = float(v)
+	return s
+
 ## v 是不是 true / false; 别的就记一条错误并返回 false
 static func _flag(v, where: String) -> bool:
 	if v is bool:
@@ -270,7 +281,7 @@ static func _parse_monster(raw: Dictionary) -> void:
 	def.magic_defense = _number(raw.get("mdef", 0.0), "%s 的 mdef(魔法防御)" % where, 0.0, 0.0)
 	def.super_armor = _flag(raw.get("armor", false), "%s 的 armor" % where)
 	if raw.has("shield"):
-		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail)
+		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount)
 	def.footprint = _size(raw.get("footprint", [DEFAULT_FOOTPRINT.x, DEFAULT_FOOTPRINT.y]), "%s 的 footprint" % where, DEFAULT_FOOTPRINT)
 	# 攻击距离先读: 技能不写 range 时的默认值要用它
 	def.attack_range = _number(raw.get("attack_range", def.attack_range), "%s 的 attack_range" % where, 0.0, def.attack_range)

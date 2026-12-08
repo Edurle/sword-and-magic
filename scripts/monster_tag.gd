@@ -10,7 +10,7 @@ extends Node2D
 ## 生命条: 怪物表的 hp_bars 分几层就画几层, 一层一种颜色(LAYER_COLORS), 上面几层先掉(见 Monster.hp_row_fill)。
 ## 精英 / Boss 的条更大; 它们在 HUD 上另外还有一条大血条(hud.gd)
 ## 状态: 身上挂着异常状态 / 免疫 / 护盾 / 减益的时候(Entity.statuses), 生命条下面一排状态图标(StatusIcons),
-##   鼠标停在怪身上时把名字和还剩几秒写在图标下面。身上有状态的普通怪也一直显示
+##   鼠标停在怪身上时把名字和还剩几秒写在图标下面(护盾写还剩多少盾值, 任务 54)。身上有状态的普通怪也一直显示
 ## 每帧重画, 所以换了语言之后画的就是新名字
 
 ## 普通怪被打中之后显示多久(秒)
@@ -79,17 +79,24 @@ func text() -> String:
 		return ""
 	return "Lv.%d  %s" % [m.level, I18n.t(m.display_name)]
 
-## 身上的状态写成一列字(已翻译, 画的时候现拼): "灼烧 2  ·  被缠住 1"(名字 + 还剩几秒, 向上取整)。没有状态的是空串
+## 身上的状态写成一列字(已翻译, 画的时候现拼): "灼烧 2  ·  被缠住 1"(名字 + 还剩几秒, 向上取整)。没有状态的是空串。
+## 护盾(任务 54)写还剩多少盾值, 定时的再在括号里写还剩几秒: "Magic Shield 80 (5 s)"
 func status_text() -> String:
 	var m := get_parent() as Monster
 	if m == null or m.def == null:
 		return ""
 	var names: PackedStringArray = []
 	for s in m.statuses():
-		# 还剩几秒; 一直有的(怪物表里的护盾)只写名字
 		var name := I18n.t(str(s["name"]))
 		var left := StatusIcons.time_text(s)
-		names.append(name if left == "" else "%s %s" % [name, left])
+		if s.has("amount"):
+			# 护盾: 写还剩多少盾值; 定时的再在括号里写还剩几秒(一直有的——怪物表里的——没有秒数)
+			var text := "%s %s" % [name, StatusIcons.corner_text(s)]
+			if left != "":
+				text += " (%s)" % I18n.f("%d s", [int(left)])
+			names.append(text)
+		else:
+			names.append(name if left == "" else "%s %s" % [name, left])
 	return "  ·  ".join(names)
 
 func _draw() -> void:

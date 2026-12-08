@@ -1,11 +1,13 @@
 class_name StatusIcons
 extends RefCounted
-## 身上的状态(异常状态 / 免疫 / 护盾 / 减益, 见 Entity.statuses)在界面上的图标: 一个方块, 边框和按剩余时间缩短的填充是这一种状态的颜色,
+## 身上的状态(异常状态 / 免疫 / 护盾 / 减益, 见 Entity.statuses)在界面上的图标: 一个方块, 边框和填充是这一种状态的颜色,
 ## 中间写着名字的第一个字(还没有图标美术, 以后换成真正的图标)。
-## 怪物头顶(MonsterTag)和人物的状态条(SkillUI.BuffStrip)共用这一个画法
+## 怪物头顶(MonsterTag)和人物的状态条(SkillUI.BuffStrip)共用这一个画法。
+## 填充和角上的数(见 fill_of / corner_text): 一般的状态按剩余时间缩短、写还剩几秒; 护盾(任务 54)按剩余盾值缩短、写还剩多少盾值——
+## 它的时间跟着增益走, 在增益自己的图标上
 
-## 在 r 里画一个状态 s({"name", "color", "left", "total", "control"}): 填充从下往上按剩余时间缩短(见 fill_of); 控制类的边框粗一点(一眼看得出动不了);
-## left 是负数的(怪物表里一直带着的护盾)没有时间, 填满
+## 在 r 里画一个状态 s({"name", "color", "left", "total", "control"}, 护盾再多 "amount" / "amount_total"}): 填充从下往上缩短(见 fill_of);
+## 控制类的边框粗一点(一眼看得出动不了); 填几成按 fill_of(护盾看盾值, 别的看时间; 没有时间的——left 是负数的——填满)
 static func draw(canvas: CanvasItem, r: Rect2, s: Dictionary) -> void:
 	var color: Color = s["color"]
 	canvas.draw_rect(r, Color(0.07, 0.08, 0.12, 0.95))
@@ -23,13 +25,22 @@ static func draw(canvas: CanvasItem, r: Rect2, s: Dictionary) -> void:
 	canvas.draw_string_outline(font, baseline, letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, 0.9))
 	canvas.draw_string(font, baseline, letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size, UiKit.TEXT)
 
-## 一种状态的图标填了几成: 按剩余时间缩短(0.0 ~ 1.0); left 是负数的(一直有的护盾, 见 Entity.statuses)填满
+## 一种状态的图标填了几成: 护盾(带 amount 的)按剩余盾值——被打掉几成短几成, 一直有的也一样; 别的状态按剩余时间缩短(0.0 ~ 1.0),
+## left 是负数的(没有时间的)填满
 static func fill_of(s: Dictionary) -> float:
+	if s.has("amount"):
+		return clampf(float(s["amount"]) / maxf(float(s["amount_total"]), 1.0), 0.0, 1.0)
 	if float(s["left"]) < 0.0:
 		return 1.0
 	return clampf(float(s["left"]) / maxf(float(s["total"]), 0.01), 0.0, 1.0)
 
-## 一种状态的图标旁边写的还剩几秒(向上取整); 一直有的护盾没有时间, 是空串。怪物头顶和人物的状态条共用
+## 图标角上写的数(人物的状态条右下角): 护盾是还剩多少盾值; 别的状态是还剩几秒(向上取整, 见 time_text)。怪物头顶和人物的状态条共用
+static func corner_text(s: Dictionary) -> String:
+	if s.has("amount"):
+		return str(int(s["amount"]))
+	return time_text(s)
+
+## 一种状态还剩几秒(向上取整); 一直有的护盾没有时间, 是空串
 static func time_text(s: Dictionary) -> String:
 	if float(s["left"]) < 0.0:
 		return ""

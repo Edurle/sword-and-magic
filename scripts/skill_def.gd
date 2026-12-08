@@ -135,9 +135,9 @@ var heals := false
 var heal := Scaled.new()
 ## 属性加成(被动一直生效, 增益有时限): 键(ItemDB.STAT_INFO) -> Scaled
 var stats: Dictionary = {}
-## 增益带的护盾(配置里 buff 的 shield: 种类的列表, 见 CharacterDB.Shield; 别的类型的技能是空的)。放的时候挂到人物身上,
-## 持续 = 增益的时间(见 Player._apply_buff / Entity.gain_shield)
-var shields: Array[int] = []
+## 增益带的护盾(配置里 buff 的 shield: 种类 + 盾值, 见 CharacterDB.ShieldSpec; 别的类型的技能是空的)。放的时候挂到人物身上,
+## 持续 = 增益的时间、盾值按技能等级算(见 Player._apply_buff / Entity.gain_shield)
+var shields: Array[CharacterDB.ShieldSpec] = []
 
 ## 等级的文字: 没学 "0/10", 学了 "3/10", 满级 "MAX"
 func rank_text(rank: int) -> String:
