@@ -21,7 +21,8 @@ extends Node2D
 ## 背景图(任务 44, 配置里的 bg: 城镇写 在街区的 bg 上、地牢写在地牢的 bg 上, 由 Place / Room 设进来): 有一张图就把它铺在场地
 ## 在屏幕上的整个区域(frame)的最底下, 它换掉了哪几块(bg.parts: sky 后墙 / 天空、ground 地面砖、front 前立面)就不再程序画;
 ## 门、墙脚线、分隔线照旧画在上面。没配 = 全是程序画的
-## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙。
+## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙(背景图换掉了天空那一块的
+## 不画: 画面自己画到了屏幕边, 那道程序画的灰条压在上面很难看, 见 draws_edge_wall)。
 ## 后墙 / 天空铺满 frame(这个房间在屏幕上占的整块区域): 占好几个单元的大房间也只在最里面那面画后墙。
 
 enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
@@ -153,7 +154,7 @@ var frame := Rect2():
 @export var sky_horizon := Color("f1dcb8")
 @export var hills_far := Color("a9b8a8")
 @export var hills_near := Color("7c9478")
-## 没有出口的左右边缘上那道矮墙的宽 / 高出地面多少(只在地面上沿看得出来那一段)
+## 没有出口的左右边缘上那道矮墙的宽 / 高出地面多少(只在地面上沿看得出来那一段)。画不画见 draws_edge_wall
 @export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_width := 36.0
 @export_range(0.0, 64.0, 1.0, "suffix:px") var edge_wall_rise := 20.0
 ## 远山向左 / 右多画多宽, 由 PlaceMap 按左右相邻的场地设置(见 HILLS_BLEED)
@@ -533,8 +534,14 @@ func _draw_doors() -> void:
 			else:
 				for i in door_count(dir):
 					_draw_door(dir, i)
-		elif outdoor and DungeonLayout.is_horizontal(dir):
+		elif draws_edge_wall(dir):
 			_draw_edge_wall(dir)
+
+## 没有出口的左右边缘上那道程序画的矮墙在这块场地上画不画: 户外 + 这条边上没有门 + 背景图没有换掉天空那一块。
+## 背景图换掉了天空(画的画面一直画到屏幕边, 任务 57 起九个街区都是)就不画: 画面里那一头本来就是墙 / 房子, 再压一道灰条很难看;
+## 背景图只换地面的(地牢的房间那种 parts)照旧画
+func draws_edge_wall(dir: int) -> bool:
+	return outdoor and DungeonLayout.is_horizontal(dir) and not has_door(dir) and not _bg_replaces("sky")
 
 ## 开放的边缘: 不画门洞, 地面一直铺到屏幕边。边上淡淡的一道亮边, 三个一串指向外面的箭头(靠近边缘的那个淡一些)。
 func _draw_open_edge(dir: int) -> void:

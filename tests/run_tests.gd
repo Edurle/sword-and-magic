@@ -1985,23 +1985,55 @@ func _test_backdrop() -> void:
 	var town := map.def
 	var north := town.place_at(Vector2i(0, -1))
 	var errs: Array = []
-	var square := town.place_at(Vector2i.ZERO)
-	var lane := town.place_at(Vector2i(-1, 0))
-	_check(north != null and not north.bg.is_empty() and str(north.bg.path) == "res://assets/backgrounds/town_test.png"
-		and north.bg.fit == "stretch" and north.bg.parts == Art.BG_PARTS and north.bg.lanes and lane.bg.is_empty() and lane.bgm.is_empty() and not town.bgm.is_empty()
-		and town.bgm == AudioDB.parse_music("res://assets/audio/bgm/town.ogg", "probe", _quiet()),
-		"BACKDROP: a street names a backdrop (a picture plus how it is laid out; the layout defaults to stretching, replacing every part of the ground and keeping the lane shading) and a town names its music; streets that say nothing have neither")
-	# 集市广场的背景图是生成的(任务 52): 生成多大存多大(一屏的 2 倍), 铺的时候拉伸到一屏
-	var square_tex: Texture2D = Art.texture(str(square.bg.path)) if not square.bg.is_empty() else null
-	_check(str(square.bg.get("path", "")) == "res://assets/backgrounds/town/market_square.png" and square_tex != null and square_tex.get_size() == Vector2(2560, 1440)
-		and square.bg.fit == "stretch" and square.bg.parts == Art.BG_PARTS,
-		"BACKDROP: the Market Square's backdrop is the picture generated in task 52, kept at the size it was generated at (2560 x 1440, twice the screen) and stretched over the screen")
+	# 九个街区各配了一张生成的背景图(任务 57): 生成多大存多大(一屏的 2 倍), 铺的时候拉伸到一屏; 铺法不写 = 拉伸、换掉整块地面、隔格加深照画
+	var street_ok := town.places.size() == 9 and north != null
+	var street_bad := PackedStringArray()
+	for street: GameData.PlaceDef in town.places:
+		var tex: Texture2D = Art.texture(str(street.bg.path)) if not street.bg.is_empty() else null
+		var mine := not street.bg.is_empty() and str(street.bg.path) == "res://assets/backgrounds/town/%s.png" % street.id
+		var kept: bool = mine and tex != null and tex.get_size() == Vector2(2560, 1440) and street.bg.fit == "stretch" and street.bg.parts == Art.BG_PARTS and street.bg.lanes
+		street_ok = street_ok and kept and street.bgm.is_empty()
+		if not kept:
+			street_bad.append("%s %s" % [street.id, str(street.bg.get("path", "none"))])
+	_check(street_ok and not town.bgm.is_empty() and town.bgm == AudioDB.parse_music("res://assets/audio/bgm/town.ogg", "probe", _quiet()),
+		"BACKDROP: every one of the nine streets names the backdrop generated for it (a picture plus how it is laid out; the layout defaults to stretching, replacing every part of the ground and keeping the lane shading), kept at the size it was generated at (2560 x 1440, twice the screen) and stretched over the screen; the town names its music and a street's own stays empty%s"
+			% ("" if street_ok else "  wrong: " + " | ".join(street_bad)))
 	map.jump_to(Vector2i(0, -1))
 	await _step(2)
 	var place: Place = map.current
-	_check(place.def == north and place.arena.bg == north.bg and map.place_at(Vector2i(-1, 0)).arena.bg.is_empty()
-		and place.arena._bg_replaces("sky") and place.arena._bg_replaces("ground") and place.arena._bg_replaces("front"),
-		"BACKDROP: building the street hands its backdrop to the ground; a street without one keeps the program-drawn one")
+	_check(place.def == north and place.arena.bg == north.bg and place.arena._bg_replaces("sky") and place.arena._bg_replaces("ground") and place.arena._bg_replaces("front"),
+		"BACKDROP: building the street hands its backdrop to the ground")
+	# 没有出口的左右边上那道程序画的矮墙: 背景图换掉了天空的街区不画(画面自己画到了屏幕边); 哪几个街区哪一头是封着的按配置数
+	var shut: Array[String] = []
+	var walls_ok := true
+	for p: Place in map.places:
+		for dir: int in DungeonLayout.DIRS:
+			walls_ok = walls_ok and not p.arena.draws_edge_wall(dir)
+			if DungeonLayout.is_horizontal(dir) and not p.arena.has_door(dir):
+				shut.append("%s:%s" % [p.def.id, "L" if dir == DungeonLayout.Dir.LEFT else "R"])
+	shut.sort()
+	var sealed: Array[String] = ["barren_gate:R", "east_gate:R", "ember_gate:L", "frost_gate:L", "sky_gate:R", "west_lane:L"]
+	walls_ok = walls_ok and shut == sealed
+	_check(walls_ok, "EDGE WALL: none of the nine streets draws the program-made wall on its closed side - their backdrops paint the sky up to the screen's edge (six sides are closed: %s)" % str(shut))
+	# 程序画的街区照旧画: 拿一块没有背景图的空场地试。有门的那头不画; 只换了地面的背景图(地牢的房间那种)天空还是程序画的, 矮墙照旧; 地牢的房间(不是户外)从来不画
+	var bare: Place = load("res://scenes/place.tscn").instantiate()
+	bare.def = GameData.PlaceDef.new("wall_probe", "Wall Probe")
+	get_tree().root.add_child(bare)
+	await _step(1)
+	var edge_ok: bool = (bare.arena.outdoor and not bare.arena.has_door(DungeonLayout.Dir.LEFT) and bare.arena.draws_edge_wall(DungeonLayout.Dir.LEFT) and bare.arena.draws_edge_wall(DungeonLayout.Dir.RIGHT)
+		and not bare.arena.draws_edge_wall(DungeonLayout.Dir.UP) and not bare.arena.draws_edge_wall(DungeonLayout.Dir.DOWN))
+	bare.arena.add_door(DungeonLayout.Dir.LEFT)
+	edge_ok = edge_ok and not bare.arena.draws_edge_wall(DungeonLayout.Dir.LEFT) and bare.arena.draws_edge_wall(DungeonLayout.Dir.RIGHT)
+	bare.arena.bg = Art.parse_backdrop({"image": "res://assets/backgrounds/town_test.png", "parts": ["ground"]}, "probe", _quiet())
+	edge_ok = edge_ok and not bare.arena.draws_edge_wall(DungeonLayout.Dir.LEFT) and bare.arena.draws_edge_wall(DungeonLayout.Dir.RIGHT)
+	bare.arena.bg = Art.parse_backdrop({"image": "res://assets/backgrounds/town_test.png", "parts": ["sky"]}, "probe", _quiet())
+	edge_ok = edge_ok and not bare.arena.draws_edge_wall(DungeonLayout.Dir.RIGHT)
+	bare.arena.bg = {}   # 程序画的、又不是户外(地牢的房间): 从来不画
+	bare.arena.outdoor = false
+	edge_ok = edge_ok and not bare.arena.draws_edge_wall(DungeonLayout.Dir.LEFT) and not bare.arena.draws_edge_wall(DungeonLayout.Dir.RIGHT)
+	bare.queue_free()
+	await _step(1)
+	_check(edge_ok, "EDGE WALL: a street without a backdrop keeps the program-made wall on both closed sides - not on a side that has a door, not above or below; a backdrop that replaces only the ground leaves it, one that replaces the sky takes it away; a dungeon room never draws it")
 	place.arena.bg = Art.parse_backdrop({"image": "res://assets/backgrounds/town_test.png", "fit": "cover", "parts": ["sky"], "lanes": false}, "probe", _collect(errs))
 	_check(errs.is_empty() and place.arena.bg.fit == "cover" and place.arena._bg_replaces("sky") and not place.arena._bg_replaces("ground")
 		and not place.arena._bg_replaces("front") and not place.arena.bg.lanes, "BACKDROP: parts says which parts of the ground the picture replaces and lanes whether the lanes are still shaded")
@@ -2197,67 +2229,88 @@ func _test_obstacles() -> void:
 	await _step(2)
 	_check(battle.obstacles.is_empty(), "PROP ART: props taken out of the world unregister like any terrain")
 
-	# 门: 城镇给门配的画面, 区域自己配的盖过它
+	# 门: 城镇给门配的画面, 区域自己配的盖过它。七座大陆都配了自己的画面(任务 57): "没配"的那一支拿探针试——临时把一座大陆的清空, 试完放回去
 	var hall: Place = load("res://scenes/place.tscn").instantiate()
 	hall.def = GameData.PlaceDef.new("gate_probe", "Gate Probe")
-	var bare_area := ""
-	for a in WorldDB.areas():
-		if a.portal.is_empty():
-			bare_area = a.id
+	var spare := WorldDB.area("sylvana")
+	var spare_portal: Dictionary = spare.portal
+	spare.portal = {}
 	hall.def.portals.append(GameData.PortalDef.new(0, "absus"))
-	hall.def.portals.append(GameData.PortalDef.new(1, bare_area))
+	hall.def.portals.append(GameData.PortalDef.new(1, spare.id))
 	hall.gate_visual = Art.parse("res://assets/fx/glow.png", "probe", _quiet())
 	get_tree().root.add_child(hall)
 	await _step(1)
-	_check(hall.portals.size() == 2 and hall.portals[0].visual == WorldDB.area("absus").portal and not hall.portals[0].visual.is_empty()
+	var own_ok := (hall.portals.size() == 2 and hall.portals[0].visual == WorldDB.area("absus").portal and not hall.portals[0].visual.is_empty()
+		and str(hall.portals[0].visual.get("path", "")).ends_with("props/gates/absus.png")
 		and hall.portals[1].visual == hall.gate_visual and (hall.portals[1].get_child(0) as ArtNode).has_state("")
-		and (hall.portals[1].get_child(0) as ArtNode).position == Vector2(0.0, Portal.SORT_LIFT)
-		and str(WorldDB.area("absus").portal.path).ends_with("signboard.png") and TownDB.start_town().portal.is_empty(),
+		and (hall.portals[1].get_child(0) as ArtNode).position == Vector2(0.0, Portal.SORT_LIFT))
+	spare.portal = spare_portal
+	_check(own_ok and TownDB.start_town().portal.is_empty() and not spare.portal.is_empty(),
 		"PROP ART: a gate shows the picture of the region it leads to when that region has one, and otherwise the picture the town gives all its gates - lifted to the top of the doorway, like the drawn arch")
 	hall.queue_free()
 	await _step(1)
 
-	# 真正的城镇: 北街有一条街自己的背景图和一块只有画面的木牌
-	var north := TownDB.start_town().place_at(Vector2i(0, -1))
-	var props: Array = north.props
-	var board_art: Dictionary = props[5].get("visual", {}) if props.size() == 6 else {}
-	_check(props.size() == 6 and props[5]["kind"] == "prop" and str(board_art.get("path", "")) == "res://assets/props/town/signboard.png" and board_art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37) and not props[5].has("blocking") and props[0]["kind"] == "house" and not props[0].has("visual") and not props[0].has("blocking"),
-		"PROP ART: in the real town a street holds one prop that is only a picture, standing where it does not block; the other props carry neither key")
-	# 集市广场: 摊位 / 树 / 路灯带着生成的画面(任务 52), 占地的那些键照旧在; 人物(NPC)没有画面。
-	# 画面先一个个取出来(没有的是空字典): 少了一个是一条干净的红, 不是脚本错误
-	var square_props: Array = TownDB.start_town().place_at(Vector2i.ZERO).props
-	var square_ok := square_props.size() == 8
-	if square_ok:
-		for i in [0, 1]:
-			var art: Dictionary = square_props[i].get("visual", {})
-			square_ok = square_ok and square_props[i]["kind"] == "tree" and str(art.get("path", "")) == "res://assets/props/town/elm.png" and art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
-		for i in [2, 3]:
-			var art: Dictionary = square_props[i].get("visual", {})
-			square_ok = square_ok and square_props[i]["kind"] == "lamp" and str(art.get("path", "")) == "res://assets/props/town/lamp_warm.png" and art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
-		for i in [4, 5]:
-			var art: Dictionary = square_props[i].get("visual", {})
-			square_ok = square_ok and square_props[i]["kind"] == "stall" and square_props[i]["w"] == 220 and square_props[i].has("roof")
-			square_ok = square_ok and str(art.get("path", "")) == "res://assets/props/town/stall_gold.png" and art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37)
-		square_ok = square_ok and square_props[6]["kind"] == "npc" and not square_props[6].has("visual") and not square_props[7].has("visual")
-	_check(square_ok,
-		"PROP ART: the Market Square's stalls, trees and lamps carry the pictures generated in task 52 next to their footprint keys, drawn at half their file size (the files are twice the screen's pixels); its people carry no picture")
-	# 西巷的第一间民房带着生成的画面(任务 52), 占地的那些键照旧在; 这条街别的摆设(铁匠 / 木桶 / 路灯 / 树)还是程序画的
-	var lane_props: Array = TownDB.start_town().place_at(Vector2i(-1, 0)).props
-	var house: Dictionary = lane_props[0] if not lane_props.is_empty() else {}
-	var house_art: Dictionary = house.get("visual", {})
-	_check(str(house.get("kind", "")) == "house" and house.get("w", 0) == 400 and house.get("h", 0) == 330 and house.has("wall") and house.has("roof")
-		and str(house_art.get("kind", "")) == "image" and str(house_art.get("path", "")) == "res://assets/props/town/house_red.png"
-		and house_art.get("scale", Vector2.ONE) == Vector2(1.37, 1.37) and Art.texture(str(house_art.get("path", ""))).get_size() == Vector2(352, 460)
-		and lane_props.size() == 6 and not lane_props[1].has("visual") and not lane_props[2].has("visual") and not lane_props[4].has("visual") and not lane_props[5].has("visual"),
-		"PROP ART: the first house of the West Lane carries the house picture generated in task 52 next to its footprint keys, drawn at half its file size (352 x 460 on disk); the street's other props are still program-drawn")
-	# 整个城镇里带着画面的摆设只有这三处: 集市广场的六个、西巷的第一间民房、北区那块木牌; 别的都还是程序画的
-	var pictured: Array[String] = []
-	for place in TownDB.start_town().places:
-		for i in range(place.props.size()):
-			if place.props[i].has("visual"):
-				pictured.append("%s:%d" % [place.id, i])
-	_check(pictured == ["market_square:0", "market_square:1", "market_square:2", "market_square:3", "market_square:4", "market_square:5", "west_lane:0", "north_quarter:5"],
-		"PROP ART: in the real town only the Market Square's six props, the West Lane's first house and the North Quarter's signboard carry pictures (task 52); every other prop is still program-drawn")
+	# 真正的城镇(任务 57): 九个街区的摆设和集市广场的水池(大方块)全都换成了生成的图——2 倍的图, 写 scale 0.5; 人物(NPC)没有画面
+	var t57_town := TownDB.start_town()
+	var half_ok := true
+	var half_bad := PackedStringArray()
+	var t57_pictured := 0
+	var t57_people := 0
+	for street: GameData.PlaceDef in t57_town.places:
+		for raw: Dictionary in street.props:
+			if raw["kind"] == "npc":
+				t57_people += 1
+				if raw.has("visual"):
+					half_ok = false
+					half_bad.append("%s: a person carries a picture" % street.id)
+				continue
+			t57_pictured += 1
+			var v: Dictionary = raw.get("visual", {})
+			if not (_half(v) and str(v.get("path", "")).begins_with("res://assets/props/town/") and Art.texture(str(v.get("path", ""))) != null):
+				half_ok = false
+				half_bad.append("%s %s %s" % [street.id, str(raw.get("kind")), str(v.get("path", "(no picture)"))])
+		for chunk: Dictionary in street.blocks:
+			t57_pictured += 1
+			var bv: Dictionary = chunk.get("visual", {})
+			if not (_half(bv) and str(bv.get("path", "")).begins_with("res://assets/props/town/") and Art.texture(str(bv.get("path", ""))) != null):
+				half_ok = false
+				half_bad.append("%s block %s" % [street.id, str(bv.get("path", "(no picture)"))])
+	_check(half_ok and t57_pictured == 49 and t57_people == 10,
+		"PROP ART: in the real town every one of the 48 props and the Market Square's block carry a generated picture under assets/props/town/, drawn at half its file size (the files are twice the screen's pixels); none of the ten people carries one%s"
+			% ("" if half_ok else "  wrong: " + " | ".join(half_bad)))
+	# 占地的那些键照旧在, 图是多大的抽查几样: 集市广场的摊位(860 x 1000)/ 榆树(1320 x 1370)/ 路灯(260 x 800)、西巷的民房(1024 x 1344)、北区的木牌(320 x 400)
+	var square_props: Array = t57_town.place_at(Vector2i.ZERO).props
+	var square_ok: bool = (square_props.size() == 6 and str(square_props[1].get("kind", "")) == "stall" and square_props[1].get("w", 0) == 300 and square_props[1].has("roof")
+		and str(square_props[1].get("visual", {}).get("path", "")).ends_with("/stall_gold.png") and _file_size(square_props[1].get("visual", {})) == Vector2(860, 1000)
+		and str(square_props[0].get("kind", "")) == "prop" and square_props[0].get("blocking", false) == true and square_props[0].get("visual", {}).get("path", "") == "res://assets/props/town/elm.png"
+		and _file_size(square_props[0].get("visual", {})) == Vector2(1320, 1370)
+		and str(square_props[2].get("kind", "")) == "lamp" and _file_size(square_props[2].get("visual", {})) == Vector2(260, 800))
+	_check(square_ok, "PROP ART: the Market Square's stall keeps its footprint keys next to its picture (860 x 1000 on disk), and its elm is a prop that blocks, under a 1320 x 1370 picture; the lamp's is 260 x 800")
+	var lane_props: Array = t57_town.place_at(Vector2i(-1, 0)).props
+	var t57_house: Dictionary = lane_props[0] if not lane_props.is_empty() else {}
+	var t57_house_art: Dictionary = t57_house.get("visual", {})
+	_check(str(t57_house.get("kind", "")) == "house" and t57_house.get("w", 0) == 440 and t57_house.get("h", 0) == 330 and t57_house.has("wall") and t57_house.has("roof")
+		and str(t57_house_art.get("path", "")) == "res://assets/props/town/house_red.png" and _file_size(t57_house_art) == Vector2(1024, 1344) and _half(t57_house_art),
+		"PROP ART: the first house of the West Lane carries a generated house picture next to its footprint keys, drawn at half its file size (1024 x 1344 on disk)")
+	var north_props: Array = t57_town.place_at(Vector2i(0, -1)).props
+	var board: Dictionary = north_props[3] if north_props.size() > 3 else {}
+	var board_art: Dictionary = board.get("visual", {})
+	_check(str(board.get("kind", "")) == "prop" and board.get("blocking", false) == true and board.get("w", 0) == 140 and str(board_art.get("path", "")) == "res://assets/props/town/signboard.png"
+		and _file_size(board_art) == Vector2(320, 400) and _half(board_art),
+		"PROP ART: the North Quarter's signboard is nothing but its picture - a prop that says it blocks, under a 320 x 400 picture drawn at half its size")
+	var square_def: GameData.PlaceDef = t57_town.place_at(Vector2i.ZERO)
+	var pool: Dictionary = square_def.blocks[0] if not square_def.blocks.is_empty() else {}
+	_check(str(pool.get("visual", {}).get("path", "")).ends_with("/fountain.png") and _half(pool.get("visual", {})) and str(pool.get("rect", "")).contains("730"),
+		"PROP ART: the Market Square's pool - a fixed block of the street - carries the generated fountain picture, drawn at half its file size over its footprint")
+	# 七座大陆的晶门各有一张生成的图(560 x 590, 画的时候一半大); 城镇自己不给门配画面
+	var gates_ok := true
+	var gates_bad := PackedStringArray()
+	for a in WorldDB.areas():
+		if not (_half(a.portal) and _file_size(a.portal) == Vector2(560, 590) and str(a.portal.get("path", "")).contains("/props/gates/")):
+			gates_ok = false
+			gates_bad.append("%s %s" % [a.id, str(a.portal.get("path", "(no picture)"))])
+	_check(gates_ok and WorldDB.areas().size() == 7 and TownDB.start_town().portal.is_empty(), "PROP ART: each of the seven continents gives its crystal gate a generated picture (560 x 590 on disk, drawn at half); the town gives its gates none%s"
+		% ("" if gates_ok else "  wrong: " + " | ".join(gates_bad)))
 
 	# 写坏了: 只有画面的摆设没有画面 -> 不要, 报一条
 	TownDB._reset()
@@ -2277,7 +2330,7 @@ func _test_obstacles() -> void:
 		"PROP ART: a prop with no picture, a picture that does not exist, blocking written as something other than true / false and blocking on a kind that has no use for it are each reported (%d messages)" % TownDB.errors.size())
 	_check(str(probe_place.bg.path) == "res://assets/backgrounds/town_test.png" and probe_place.bgm == AudioDB.parse_music("res://assets/audio/bgm/title.ogg", "probe", _quiet())
 		and TownDB.town("t_art").bgm == AudioDB.parse_music("res://assets/audio/bgm/dungeon.ogg", "probe", _quiet())
-		and probe_place.blocks.size() == 1 and str(probe_place.blocks[0]["visual"].path) == "res://assets/props/signboard.png",
+		and probe_place.blocks.size() == 1 and str(probe_place.blocks[0].get("visual", {}).get("path", "")) == "res://assets/props/signboard.png",
 		"PROP ART: a town names its music, a street its backdrop and its own music, and a fixed block of the street may carry a picture (its two colours are then not required)")
 	TownDB._reset()
 	TownDB.ensure_loaded()
@@ -5480,11 +5533,12 @@ func _test_scale_layout() -> void:
 		and is_equal_approx(SkillDB.dash_speed(), 1.6) and absf(float(MonsterDB.monster("hex_slime").skills[0].attack.shot_speed) - 260.0 * k) <= 1.0,   # 像素值照乘: 咒术弹 260 -> 713
 		"SCALE: percentages, multipliers and times in the config were left alone - only pixel values were scaled (slows stay -40 / -30 / -25 percent, the dash 1.6 x)")
 
-	# --- 挂在东西上的图: 占位的(按 105 高的人物画的)x k = 2.74; 任务 52 生成的(本来就是 2 倍的图, 原来写 0.5)x 0.5k = 1.37
+	# --- 挂在东西上的图: 占位的(按 105 高的人物画的)x k = 2.74; 任务 52 生成的三种可破坏物(本来就是 2 倍的图, 原来写 0.5)x 0.5k = 1.37;
+	#     任务 57 生成的(城镇的摆设 / 水池 / 七座晶门)是人物 288 高之后出的: 2 倍的图写 0.5
 	var stock_ok := true
 	var stock_detail := PackedStringArray()
 	var stock_specs: Array[Dictionary] = [BreakableDB.breakable("supply_crate").visual, ObstacleDB.obstacle("ruin_pillar").visual,
-		TrapDB.trap("spike_trap").visual, WorldDB.area("absus").portal, ShopDB.gold_visual(), FxDB.effect("hit"), FxDB.effect("miss"), FxDB.effect("trap_fire")]
+		TrapDB.trap("spike_trap").visual, ShopDB.gold_visual(), FxDB.effect("hit"), FxDB.effect("miss"), FxDB.effect("trap_fire")]
 	for spec: Dictionary in stock_specs:
 		for s: float in _visual_scales(spec):
 			stock_ok = stock_ok and absf(s - k) <= 0.01
@@ -5495,7 +5549,7 @@ func _test_scale_layout() -> void:
 		stock_ok = stock_ok and list.size() == 1 and absf(float(list[0]) - float(old_fx[id]) * k) <= 0.01
 		stock_detail.append("%s %s" % [id, str(list)])
 	stock_ok = stock_ok and absf(ItemDB.item("drop_art_blade").drop_scale.x - k) <= 0.01 and absf(ItemDB.item("drop_art_blade").drop_scale.y - k) <= 0.01
-	_check(stock_ok, "SCALE: every placeholder picture in the config (breakable, obstacle, trap, portal, gold pile, drop picture, effects) is drawn at 288 / 105%s"
+	_check(stock_ok, "SCALE: every placeholder picture in the config (breakable, obstacle, trap, gold pile, drop picture, effects) is drawn at 288 / 105%s"
 		% ("" if stock_ok else "  wrong: " + " | ".join(stock_detail)))
 	var gen_ok := true
 	var gen_detail := PackedStringArray()
@@ -5505,19 +5559,35 @@ func _test_scale_layout() -> void:
 		for s: float in scales:
 			gen_ok = gen_ok and absf(s - 0.5 * k) <= 0.01
 			gen_detail.append("%s %.2f" % [id, s])
-	var town_props := 0
+	_check(gen_ok, "SCALE: the three breakables generated in task 52 were drawn for a 105-tall character at scale 0.5, so at 1.37 they keep their size next to the taller character%s"
+		% ("" if gen_ok else "  wrong: " + " | ".join(gen_detail)))
+	# 任务 57 生成的: 城镇里带画面的摆设和水池(都在 assets/props/town/)、七座大陆的晶门(assets/props/gates/)——一共 56 处, 都是 2 倍的图写 0.5
+	var town_ok := true
+	var town_detail := PackedStringArray()
+	var town_pictured := 0
 	for town_def in TownDB.towns():
 		for p in town_def.places:
+			var specs: Array = []
 			for raw: Dictionary in p.props:
 				if raw.has("visual"):
-					town_props += 1
-					var v: Dictionary = raw["visual"]
-					var scales := _visual_scales(v)
-					var s: float = scales[0] if not scales.is_empty() else 1.0
-					gen_ok = gen_ok and absf(s - 0.5 * k) <= 0.01 and str(v.get("image", v.get("path", ""))).contains("/props/town/")
-					gen_detail.append("%s/%s %.2f" % [p.id, str(raw.get("kind")), s])
-	_check(gen_ok and town_props == 8, "SCALE: the pictures generated in task 52 (three breakables and %d town props) were drawn for a 105-tall character at scale 0.5, so at 1.37 they keep their size next to the taller character%s"
-		% [town_props, "" if gen_ok else "  wrong: " + " | ".join(gen_detail)])
+					specs.append(raw["visual"])
+			for block: Dictionary in p.blocks:
+				if block.has("visual"):
+					specs.append(block["visual"])
+			for v: Dictionary in specs:
+				town_pictured += 1
+				var scales := _visual_scales(v)
+				var s: float = scales[0] if not scales.is_empty() else 1.0
+				town_ok = town_ok and absf(s - 0.5) <= 0.01 and str(v.get("path", v.get("image", ""))).contains("/props/town/")
+				town_detail.append("%s %.2f" % [p.id, s])
+	for a in WorldDB.areas():
+		town_pictured += 1
+		var scales := _visual_scales(a.portal)
+		var s: float = scales[0] if not scales.is_empty() else 1.0
+		town_ok = town_ok and absf(s - 0.5) <= 0.01 and str(a.portal.get("path", "")).contains("/props/gates/")
+		town_detail.append("gate %s %.2f" % [a.id, s])
+	_check(town_ok and town_pictured == 56, "SCALE: the pictures generated in task 57 - the town's props and its pool and the seven continent gates - were drawn for the 288-tall character at scale 0.5 (%d pictures, 56 expected)%s"
+		% [town_pictured, "" if town_ok else "  wrong: " + " | ".join(town_detail)])
 	await _drop(main)
 
 	# --- 房间: 一屏大的房间 4 条 64 深的格, 四扇门的落点
@@ -5596,6 +5666,29 @@ func _test_scale_layout() -> void:
 		"DEV MODE: the help panel in the top-left corner is a development aid only - shown while Game.dev_mode is on, gone (and portal signs stop dodging it) the frame it is off - and see-through (alpha %.2f), so the 288-tall characters standing behind it stay visible" % help_alpha)
 	await _drop(main)
 
+
+## 一段画面(配置里的 visual 读进来之后的样子)是不是一张 2 倍的图、写的是 scale 0.5(横竖都是); 没有图 / 写的不是 0.5 = false
+func _half(v: Dictionary) -> bool:
+	if v.get("kind", "") != "image":
+		return false
+	var s: Variant = v.get("scale", 1.0)
+	if s is Vector2:
+		return absf(s.x - 0.5) <= 0.001 and absf(s.y - 0.5) <= 0.001
+	return absf(float(s) - 0.5) <= 0.001
+
+## 一段画面(读进来之后的样子)的图在盘上多大; 没有图 / 读不出来是 (0, 0)
+func _file_size(v: Dictionary) -> Vector2:
+	var t: Texture2D = Art.texture(str(v.get("path", ""))) if v.get("kind", "") == "image" else null
+	return t.get_size() if t != null else Vector2.ZERO
+
+## 一段画面(读进来之后的样子)的图上真正有内容的那一段有多高(全透明的边不算——小物件落盘时内容贴着画布的下沿, 顶上可能留着一截透明);
+## 没有图 / 读不出来是 0
+func _ink_height(v: Dictionary) -> float:
+	var t: Texture2D = Art.texture(str(v.get("path", ""))) if v.get("kind", "") == "image" else null
+	if t == null:
+		return 0.0
+	var img: Image = t.get_image()
+	return float(img.get_used_rect().size.y) if img != null else 0.0
 
 ## 一段画面(配置里的 visual 读进来之后的样子, 或者原来的写法)上写的 scale: 一张图 / 一段序列帧的是它自己的; 待机 / 挨打 / 碎那种分几段的, 每一段各一个。没写 scale 的算 1
 func _visual_scales(spec: Dictionary) -> Array:
@@ -6123,7 +6216,7 @@ func _test_town_map() -> void:
 		"TOWN MAP: each entry reads as one line - 'Gate   <region>' / 'Shop   <shop>'")
 
 	# --- 记号的位置: 门在方块的上沿(后墙脚下)、商店在下沿, 都在方块里; 横向位置和它在街区里的真实位置成比例
-	#      (西巷的门在街区正中, 铁匠站在离左边 720 / 1280 的地方)
+	#      (西巷的门在街区正中, 铁匠站在铁匠铺门口、离左边 900 / 1280 的地方)
 	if we.size() == 2:
 		var gate_at: Vector2 = tm.marker_at(west, we[0])
 		var shop_at: Vector2 = tm.marker_at(west, we[1])
@@ -6132,7 +6225,7 @@ func _test_town_map() -> void:
 		_check(absf(gate_at.y - (rw.position.y + 7.0)) <= 0.01 and absf(shop_at.y - (rw.end.y - 7.0)) <= 0.01 and rw.has_point(gate_at) and rw.has_point(shop_at)
 			and shop_at.y - gate_at.y >= 20.0,
 			"TOWN MAP: the gate's marker sits on the top edge of its box, the shop's on the bottom edge  [gate y %.0f, shop y %.0f, box %s]" % [gate_at.y, shop_at.y, str(rw)])
-		_check(absf(gate_x - 0.5) <= 0.01 and absf(shop_x - 720.0 / 1280.0) <= 0.01, "TOWN MAP: a marker is drawn at the same lateral spot as the thing it stands for  [gate %.2f, shop %.3f]" % [gate_x, shop_x])
+		_check(absf(gate_x - 0.5) <= 0.01 and absf(shop_x - 900.0 / 1280.0) <= 0.01, "TOWN MAP: a marker is drawn at the same lateral spot as the thing it stands for  [gate %.2f, shop %.3f]" % [gate_x, shop_x])
 	else:
 		_check(false, "TOWN MAP: West Lane's entries are exactly its gate and its shop, so the markers can be checked  [%d]" % we.size())
 
@@ -6326,6 +6419,30 @@ func _test_town_gates() -> void:
 		for portal in p.portals:
 			reach_ok = reach_ok and p.arena.ground_rect().encloses(portal.trigger_rect()) and is_equal_approx(portal.global_position.x, p.center.x)
 	_check(reach_ok, "TOWN GATES: every district can be reached from the square along walkable ways; every gate stands at its district's back-wall centre with room to stand before it  [%d reached]" % reach.size())
+
+	# --- 街区按配置里的顺序一个压一个地画: 一个街区排在它正上方那个街区的后面时, 它画在上面——立在这个街区里带画面的摆设顶不能伸出屏幕上沿,
+	#     不然会从上面那个街区的画面底边探出来(任务 57 的第一版里荒门坊的大枯树探进了东门)。排在前面的不用管: 上面那个街区连地面一起盖住了它
+	#     (集市广场的老榆树探进北区 230 px、西巷的民房探进霜门坊 87 px, 都看不见)。顶 = 落脚点 - 图上有内容的那一段的高 x scale(落盘时透明的边不算)
+	var order := {}
+	for i in town.places.size():
+		order[town.places[i].cell] = i
+	var poke_ok := true
+	var poke_bad := PackedStringArray()
+	for p: Place in town.places:
+		var above: Vector2i = p.cell + Vector2i(0, -1)
+		if not order.has(above) or int(order[p.cell]) < int(order[above]):
+			continue   # 上面没有街区, 或者这个街区排在上面那个的前面(被它的地面盖住了)
+		for raw: Dictionary in p.def.props:
+			var v: Dictionary = raw.get("visual", {})
+			if v.is_empty():
+				continue
+			var sc: Variant = v.get("scale", 1.0)
+			var top: float = float(raw["at"].y) - _ink_height(v) * (sc.y if sc is Vector2 else float(sc))
+			poke_ok = poke_ok and _ink_height(v) > 0.0 and top >= 0.0
+			if top < 0.0:
+				poke_bad.append("%s %s reaches %.0f px past the top" % [p.def.id, str(v.get("path", "")), -top])
+	_check(poke_ok, "TOWN GATES: nothing standing in a street that is drawn after the street above it pokes up past the top edge - it would show through that street's floor (three streets are: the South Street, the Ember Gate and the Barren Gate)%s"
+		% ("" if poke_ok else "  wrong: " + " | ".join(poke_bad)))
 
 	# --- 门牌躲开左上角的说明面板(HUD 每帧把它占的那一块写在 UiKit.help_rect): 门牌立在门洞的正上方, 压到了面板就整块往右挪到面板的外面,
 	#     还在屏幕里。人物 288 高以后门洞跟着高了, 门牌探到屏幕顶上的那一块: 连最浅的西巷(门牌顶在 y = 94)也探进面板(右沿 x = 594,
@@ -6858,6 +6975,8 @@ func _same_value(raw, value) -> bool:
 		return false
 	if raw is String:
 		return value == raw
+	if raw is bool:
+		return value is bool and value == raw   # 摆设的 blocking(任务 57 起真的配置里写了)
 	if raw is float or raw is int:
 		return float(raw) == float(value)
 	return false
@@ -6931,8 +7050,11 @@ func _town_mismatch(raw: Dictionary, t: GameData.MapDef) -> String:
 		for j in raw_blocks.size():
 			var rb: Dictionary = raw_blocks[j]
 			var b: Dictionary = p.blocks[j]
+			# 带画面的方块可以不写 top / front(读的时候补占位的颜色): 没写的和补上的那两个比
+			var raw_top: String = str(rb["top"]) if rb.has("top") else "707789"
+			var raw_front: String = str(rb["front"]) if rb.has("front") else "414656"
 			var block_bad: bool = b.size() != 4 + (1 if rb.has("visual") else 0) or b["rect"] != Rect2(float(rb["rect"][0]), float(rb["rect"][1]), float(rb["rect"][2]), float(rb["rect"][3]))
-			block_bad = block_bad or b["height"] != float(rb["height"]) or b["top"] != Color(str(rb["top"])) or b["front"] != Color(str(rb["front"]))
+			block_bad = block_bad or b["height"] != float(rb["height"]) or b["top"] != Color(raw_top) or b["front"] != Color(raw_front)
 			block_bad = block_bad or not _same_art(rb.get("visual"), b.get("visual", {}))
 			if block_bad:
 				return "%s: block %d" % [where, j]

@@ -16,135 +16,130 @@
 					"bg": "res://assets/backgrounds/town/market_square.png",
 					"exits": ["left", "right", "up", "down"],
 					"blocks": [
-						{ "rect": [760, 440, 140, 56], "height": 60, "top": "#5fa8d0", "front": "#7d8598" }
+						{ "rect": [730, 376, 330, 170], "height": 60, "visual": { "image": "res://assets/props/town/fountain.png", "scale": 0.5 } }
 					],
 					"props": [
-						{ "kind": "tree", "at": [300, 420], "visual": { "image": "res://assets/props/town/elm.png", "scale": 1.37 } },
-						{ "kind": "tree", "at": [980, 420], "visual": { "image": "res://assets/props/town/elm.png", "scale": 1.37 } },
-						{ "kind": "lamp", "at": [440, 430], "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 1.37 } },
-						{ "kind": "lamp", "at": [840, 430], "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 1.37 } },
-						{ "kind": "stall", "at": [300, 560], "w": 220, "d": 64, "roof": "#c9a24a", "visual": { "image": "res://assets/props/town/stall_gold.png", "scale": 1.37 } },
-						{ "kind": "stall", "at": [980, 560], "w": 220, "d": 64, "roof": "#4a8fc9", "visual": { "image": "res://assets/props/town/stall_gold.png", "scale": 1.37 } },
-						{ "kind": "npc", "at": [720, 560], "label": "Guard", "tint": "#55607a", "npc": "guard" },
-						{ "kind": "npc", "at": [520, 560], "label": "Instructor", "tint": "#7a8a3c", "npc": "instructor" }
+						{ "kind": "prop", "at": [225, 455], "visual": { "image": "res://assets/props/town/elm.png", "scale": 0.5 }, "w": 150, "d": 70, "blocking": true },
+						{ "kind": "stall", "at": [400, 588], "w": 300, "d": 80, "roof": "#c9a24a", "visual": { "image": "res://assets/props/town/stall_gold.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [1100, 440], "glow": "#ffe6a3", "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 0.5 } },
+						{ "kind": "prop", "at": [1070, 590], "visual": { "image": "res://assets/props/town/basket.png", "scale": 0.5 }, "w": 200, "d": 100 },
+						{ "kind": "npc", "at": [750, 592], "label": "Guard", "tint": "#55607a", "npc": "guard" },
+						{ "kind": "npc", "at": [565, 588], "label": "Instructor", "tint": "#7a8a3c", "npc": "instructor" }
 					]
 				},
 				{
 					"id": "west_lane", "name": "West Lane", "cell": [-1, 0], "depth": 192,
+					"bg": "res://assets/backgrounds/town/west_lane.png",
 					"exits": ["right"],
 					"portals": ["sylvana"],
-					"blocks": [
-						{ "rect": [790, 480, 100, 40], "height": 40, "top": "#4a4f60", "front": "#2c2f3a" }
-					],
 					"props": [
-						{ "kind": "house", "at": [280, 500], "w": 400, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32", "visual": { "image": "res://assets/props/town/house_red.png", "scale": 1.37 } },
-						{ "kind": "npc", "at": [720, 530], "label": "Blacksmith", "tint": "#a4453c", "npc": "blacksmith", "shop": "forge" },
-						{ "kind": "barrel", "at": [870, 545] },
-						{ "kind": "barrel", "at": [930, 520] },
-						{ "kind": "lamp", "at": [960, 440] },
-						{ "kind": "tree", "at": [1050, 520] }
+						{ "kind": "house", "at": [240, 585], "w": 440, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32", "visual": { "image": "res://assets/props/town/house_red.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [900, 560], "label": "Blacksmith", "tint": "#a4453c", "npc": "blacksmith", "shop": "forge" },
+						{ "kind": "prop", "at": [800, 588], "visual": { "image": "res://assets/props/town/forge_tools.png", "scale": 0.5 }, "w": 220, "d": 80, "blocking": true },
+						{ "kind": "lamp", "at": [1130, 440], "glow": "#ffe6a3", "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 0.5 } },
+						{ "kind": "barrel", "at": [1000, 570], "visual": { "image": "res://assets/props/town/barrel.png", "scale": 0.5 } },
+						{ "kind": "prop", "at": [1070, 590], "visual": { "image": "res://assets/props/town/sack.png", "scale": 0.5 }, "w": 170, "d": 90 }
 					]
 				},
 				{
 					"id": "east_gate", "name": "East Gate", "cell": [1, 0], "depth": 256,
+					"bg": "res://assets/backgrounds/town/east_gate.png",
 					"exits": ["left"],
 					"portals": ["absus"],
 					"props": [
-						{ "kind": "house", "at": [980, 520], "w": 400, "d": 100, "h": 330, "wall": "#a89a88", "roof": "#3f5a86" },
-						{ "kind": "pillar", "at": [280, 470], "h": 296 },
-						{ "kind": "lamp", "at": [440, 440] },
-						{ "kind": "lamp", "at": [720, 460] },
+						{ "kind": "lamp", "at": [430, 440], "glow": "#ffe6a3", "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [860, 440], "glow": "#ffe6a3", "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 0.5 } },
+						{ "kind": "pillar", "at": [1000, 565], "h": 296, "visual": { "image": "res://assets/props/town/pillar.png", "scale": 0.5 } },
 						{ "kind": "npc", "at": [780, 560], "label": "Guard", "tint": "#55607a", "npc": "gatekeeper" },
-						{ "kind": "barrel", "at": [520, 540] },
-						{ "kind": "barrel", "at": [580, 565] }
+						{ "kind": "prop", "at": [330, 588], "visual": { "image": "res://assets/props/town/crate.png", "scale": 0.5 }, "w": 150, "d": 90, "blocking": true },
+						{ "kind": "barrel", "at": [560, 570], "visual": { "image": "res://assets/props/town/barrel.png", "scale": 0.5 } },
+						{ "kind": "prop", "at": [480, 450], "visual": { "image": "res://assets/props/town/pots.png", "scale": 0.5 }, "w": 150, "d": 80 }
 					]
 				},
 				{
 					"id": "north_quarter", "name": "North Quarter", "cell": [0, -1], "depth": 256,
-					"bg": "res://assets/backgrounds/town_test.png",
+					"bg": "res://assets/backgrounds/town/north_quarter.png",
 					"exits": ["down", "left", "right"],
 					"portals": ["strum"],
 					"props": [
-						{ "kind": "house", "at": [900, 520], "w": 400, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#3f5a86" },
-						{ "kind": "tree", "at": [230, 480] },
-						{ "kind": "lamp", "at": [440, 440], "glow": "#b48cff" },
-						{ "kind": "lamp", "at": [700, 460], "glow": "#b48cff" },
-						{ "kind": "npc", "at": [780, 560], "label": "Guard", "tint": "#55607a", "npc": "north_guard" },
-						{ "kind": "prop", "at": [420, 560], "visual": { "image": "res://assets/props/town/signboard.png", "scale": 1.37 }, "w": 110, "d": 55 }
+						{ "kind": "lamp", "at": [440, 440], "glow": "#b48cff", "visual": { "image": "res://assets/props/town/lamp_violet.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [840, 440], "glow": "#b48cff", "visual": { "image": "res://assets/props/town/lamp_violet.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [560, 592], "label": "Guard", "tint": "#55607a", "npc": "north_guard" },
+						{ "kind": "prop", "at": [400, 588], "visual": { "image": "res://assets/props/town/signboard.png", "scale": 0.5 }, "w": 140, "d": 60, "blocking": true },
+						{ "kind": "prop", "at": [1040, 592], "visual": { "image": "res://assets/props/town/bucket.png", "scale": 0.5 }, "w": 160, "d": 90 }
 					]
 				},
 				{
 					"id": "south_street", "name": "South Street", "cell": [0, 1], "depth": 224,
+					"bg": "res://assets/backgrounds/town/south_street.png",
 					"exits": ["up", "left", "right"],
 					"props": [
-						{ "kind": "stall", "at": [320, 440], "w": 220, "d": 64, "roof": "#c9a24a" },
-						{ "kind": "stall", "at": [960, 440], "w": 220, "d": 64, "roof": "#4a8fc9" },
-						{ "kind": "npc", "at": [900, 520], "label": "Merchant", "tint": "#3c6aa4", "npc": "merchant", "shop": "general_store" },
-						{ "kind": "barrel", "at": [220, 480] },
-						{ "kind": "barrel", "at": [280, 460] },
-						{ "kind": "tree", "at": [240, 560] },
-						{ "kind": "tree", "at": [1040, 560] },
-						{ "kind": "lamp", "at": [720, 440] }
+						{ "kind": "stall", "at": [360, 588], "w": 300, "d": 80, "roof": "#c9a24a", "visual": { "image": "res://assets/props/town/stall_gold.png", "scale": 0.5 } },
+						{ "kind": "stall", "at": [930, 588], "w": 300, "d": 80, "roof": "#c9a24a", "visual": { "image": "res://assets/props/town/stall_blue.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [735, 592], "label": "Merchant", "tint": "#3c6aa4", "npc": "merchant", "shop": "general_store" },
+						{ "kind": "lamp", "at": [170, 588], "glow": "#ffe6a3", "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [1110, 588], "glow": "#ffe6a3", "visual": { "image": "res://assets/props/town/lamp_warm.png", "scale": 0.5 } },
+						{ "kind": "prop", "at": [1120, 450], "visual": { "image": "res://assets/props/town/sack.png", "scale": 0.5 }, "w": 170, "d": 90 }
 					]
 				},
 				{
 					"id": "frost_gate", "name": "Frost Gate", "cell": [-1, -1], "depth": 224,
+					"bg": "res://assets/backgrounds/town/frost_gate.png",
 					"exits": ["right"],
 					"portals": ["nordheim"],
 					"props": [
-						{ "kind": "house", "at": [300, 500], "w": 400, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#4f6a8a" },
-						{ "kind": "lamp", "at": [380, 440], "glow": "#9ad8ff" },
-						{ "kind": "lamp", "at": [760, 440], "glow": "#9ad8ff" },
-						{ "kind": "rock", "at": [470, 550] },
-						{ "kind": "barrel", "at": [900, 500] },
-						{ "kind": "barrel", "at": [950, 540] },
-						{ "kind": "stall", "at": [990, 440], "w": 220, "d": 64, "roof": "#7f9ab0" },
-						{ "kind": "npc", "at": [800, 530], "label": "Guard", "tint": "#55607a" }
+						{ "kind": "house", "at": [255, 585], "w": 440, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32", "visual": { "image": "res://assets/props/town/house_frost.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [150, 592], "glow": "#9ad8ff", "visual": { "image": "res://assets/props/town/lamp_ice.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [700, 590], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "rock", "at": [540, 555], "visual": { "image": "res://assets/props/town/rock.png", "scale": 0.5 } },
+						{ "kind": "prop", "at": [880, 592], "visual": { "image": "res://assets/props/town/frost_hides.png", "scale": 0.5 }, "w": 170, "d": 80, "blocking": true },
+						{ "kind": "prop", "at": [1060, 592], "visual": { "image": "res://assets/props/town/fire_basin.png", "scale": 0.5 }, "w": 150, "d": 80, "blocking": true },
+						{ "kind": "prop", "at": [835, 460], "visual": { "image": "res://assets/props/town/regulator.png", "scale": 0.5 }, "w": 100, "d": 60, "blocking": true },
+						{ "kind": "prop", "at": [1000, 462], "visual": { "image": "res://assets/props/town/boiler.png", "scale": 0.5 }, "w": 200, "d": 90, "blocking": true }
 					]
 				},
 				{
 					"id": "sky_gate", "name": "Sky Gate", "cell": [1, -1], "depth": 224,
+					"bg": "res://assets/backgrounds/town/sky_gate.png",
 					"exits": ["left"],
 					"portals": ["zephyr"],
 					"props": [
-						{ "kind": "house", "at": [980, 500], "w": 400, "d": 100, "h": 330, "wall": "#a89a88", "roof": "#6fb6e8" },
-						{ "kind": "lamp", "at": [360, 440], "glow": "#bfe6ff" },
-						{ "kind": "lamp", "at": [720, 440], "glow": "#bfe6ff" },
-						{ "kind": "pillar", "at": [810, 550], "h": 296 },
-						{ "kind": "barrel", "at": [380, 500] },
-						{ "kind": "barrel", "at": [330, 540] },
-						{ "kind": "stall", "at": [300, 440], "w": 220, "d": 64, "roof": "#cfe6f6" },
-						{ "kind": "npc", "at": [500, 530], "label": "Guard", "tint": "#55607a" }
+						{ "kind": "house", "at": [1025, 585], "w": 440, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32", "visual": { "image": "res://assets/props/town/house_sky.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [800, 592], "glow": "#bfe6ff", "visual": { "image": "res://assets/props/town/lamp_sky.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [700, 590], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "prop", "at": [250, 590], "visual": { "image": "res://assets/props/town/boiler.png", "scale": 0.5 }, "w": 200, "d": 90, "blocking": true },
+						{ "kind": "prop", "at": [460, 590], "visual": { "image": "res://assets/props/town/regulator.png", "scale": 0.5 }, "w": 100, "d": 60, "blocking": true },
+						{ "kind": "prop", "at": [310, 452], "visual": { "image": "res://assets/props/town/sky_balloon.png", "scale": 0.5 }, "w": 300, "d": 120 }
 					]
 				},
 				{
 					"id": "ember_gate", "name": "Ember Gate", "cell": [-1, 1], "depth": 224,
+					"bg": "res://assets/backgrounds/town/ember_gate.png",
 					"exits": ["right"],
 					"portals": ["ignis"],
 					"props": [
-						{ "kind": "house", "at": [300, 500], "w": 400, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32" },
-						{ "kind": "lamp", "at": [380, 440], "glow": "#ffb060" },
-						{ "kind": "lamp", "at": [760, 440], "glow": "#ffb060" },
-						{ "kind": "dead_tree", "at": [470, 550] },
-						{ "kind": "barrel", "at": [900, 500] },
-						{ "kind": "barrel", "at": [950, 540] },
-						{ "kind": "stall", "at": [990, 440], "w": 220, "d": 64, "roof": "#c7703a" },
-						{ "kind": "npc", "at": [800, 530], "label": "Guard", "tint": "#55607a" }
+						{ "kind": "house", "at": [255, 585], "w": 440, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32", "visual": { "image": "res://assets/props/town/house_ember.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [150, 592], "glow": "#ffb060", "visual": { "image": "res://assets/props/town/lamp_ember.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [700, 590], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "prop", "at": [870, 592], "visual": { "image": "res://assets/props/town/ember_jars.png", "scale": 0.5 }, "w": 150, "d": 70, "blocking": true },
+						{ "kind": "prop", "at": [1060, 592], "visual": { "image": "res://assets/props/town/charcoal_pile.png", "scale": 0.5 }, "w": 170, "d": 90 },
+						{ "kind": "prop", "at": [835, 460], "visual": { "image": "res://assets/props/town/regulator.png", "scale": 0.5 }, "w": 100, "d": 60, "blocking": true },
+						{ "kind": "prop", "at": [1000, 462], "visual": { "image": "res://assets/props/town/boiler.png", "scale": 0.5 }, "w": 200, "d": 90, "blocking": true }
 					]
 				},
 				{
 					"id": "barren_gate", "name": "Barren Gate", "cell": [1, 1], "depth": 224,
+					"bg": "res://assets/backgrounds/town/barren_gate.png",
 					"exits": ["left"],
 					"portals": ["terra"],
 					"props": [
-						{ "kind": "house", "at": [980, 500], "w": 400, "d": 100, "h": 330, "wall": "#a89a88", "roof": "#b89a5c" },
-						{ "kind": "lamp", "at": [360, 440], "glow": "#e8d6a0" },
-						{ "kind": "lamp", "at": [720, 440], "glow": "#e8d6a0" },
-						{ "kind": "dead_tree", "at": [810, 550] },
-						{ "kind": "barrel", "at": [380, 500] },
-						{ "kind": "barrel", "at": [330, 540] },
-						{ "kind": "stall", "at": [300, 440], "w": 220, "d": 64, "roof": "#d9b56a" },
-						{ "kind": "npc", "at": [500, 530], "label": "Guard", "tint": "#55607a" }
+						{ "kind": "house", "at": [1025, 585], "w": 440, "d": 100, "h": 330, "wall": "#b5a48a", "roof": "#8a3b32", "visual": { "image": "res://assets/props/town/house_barren.png", "scale": 0.5 } },
+						{ "kind": "lamp", "at": [800, 592], "glow": "#e8d6a0", "visual": { "image": "res://assets/props/town/lamp_pale.png", "scale": 0.5 } },
+						{ "kind": "npc", "at": [700, 590], "label": "Guard", "tint": "#55607a" },
+						{ "kind": "prop", "at": [250, 592], "visual": { "image": "res://assets/props/town/dead_tree_small.png", "scale": 0.5 }, "w": 110, "d": 50, "blocking": true },
+						{ "kind": "prop", "at": [470, 592], "visual": { "image": "res://assets/props/town/sandbags.png", "scale": 0.5 }, "w": 200, "d": 80, "blocking": true },
+						{ "kind": "prop", "at": [270, 462], "visual": { "image": "res://assets/props/town/regulator.png", "scale": 0.5 }, "w": 100, "d": 60, "blocking": true },
+						{ "kind": "prop", "at": [420, 468], "visual": { "image": "res://assets/props/town/boiler.png", "scale": 0.5 }, "w": 200, "d": 90, "blocking": true }
 					]
 				}			]
 		}

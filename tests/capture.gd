@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -99,8 +99,8 @@ extends Node
 ## 奇遇房正中的宝箱(62c)、两招打碎之后掉一地的东西和金币(62d)、治疗之泉用了一次之后(头顶飘 +N HP / +N MP, 泉暗下去; 62e)、
 ## 赌一把的幸运罐(横幅 + X 键帽, 62f)和它的三种结果(赢: 东西和金币撒在罐子脚边、头顶飘花掉的 -N G, 62g; 输: -N G 和上面的 -N HP, 62h;
 ## 什么都没有: -N G 和上面一句 Nothing happened..., 62i)、中文的商人和治疗之泉(62j / 62k)。
-## 63 ~ 63v 是资源接入(只拍这一段: 命令后面加 -- --part=resources)。前半是配置里真的写着的: 城镇北区的背景图和只有画面的木牌(三块面板收起来; 63)、
-## 东门通往 Absus 的门(区域自己配的画面, 头顶悬停的名字; 63b)、毒沼泽的背景图(普通房间 63c / Boss 房 63d)、女巫实验室里带画面的石柱(63e)、
+## 63 ~ 63v 是资源接入(只拍这一段: 命令后面加 -- --part=resources)。前半是配置里真的写着的: 城镇北区的背景图(任务 57 生成的)和一块带画面的木牌(三块面板收起来; 63)、
+## 东门通往 Absus 的门(区域自己配的画面——任务 57 起七个大陆都配了生成的图; 人物站在门跟前; 63b)、毒沼泽的背景图(普通房间 63c / Boss 房 63d)、女巫实验室里带画面的石柱(63e)、
 ## 补给箱(没挨过 63f / 挨了一下换成裂开的图 63g)、尖刺陷阱(待机 63h, 旁边是没有画面的针陷阱 / 弹着的时候人物站在上面挨了一下 63i)、
 ## 特效表里的五种(打中 63j / 暴击 63k / 落空 63l / 死了 63m / 升级 63n)、地上的掉落图和金币堆(63o)、从掉落图上裁出来的图标和提示框(63p)、
 ## 选项窗口里的三条音量(63q, 中文 63r)。后半是真的配置里没写、探针临时塞进去拍完读回的: 特效表里的 swing(挥砍换成表里那一段, 63s)、
@@ -112,7 +112,7 @@ extends Node
 ## 点了 World map 回到世界地图(选中的大陆还选着, 七个大陆都开着; 64d)、从霜门坊的霜门进来(直接开在凛冬大陆的大陆地图上; 64e)、
 ## 探针临时塞进去的图(大陆地图的底图 64f, 地牢的图片 64g——拿道具的图标顶替; 拍完读回真的)、城镇小地图(九个方块, 鼠标停在霜门坊上; 64h)、
 ## 东门(通往 Absus 的晶门; 64i)、四座门坊(霜门 64j / 天门 64k / 烬门 64l / 荒门 64m)、中文的城镇小地图(64n)。
-## 晶门现在是程序画的拱门: 门洞里的光和门牌的边是通向的那个大陆的颜色; 人物 288 高之后连最浅的西巷的门牌也探进左上角的说明面板, 所以四扇都整块往右挪到面板外面(Portal.sign_rect 按压没压到现算)。
+## 九个街区都是任务 57 生成的背景和摆设(和 73 那一组是同一套画面, 这里三块面板开着、人物站在开局的落点上); 晶门的画面是生成的拱门(2 倍的图写 scale 0.5), 画面的底下是程序画的门洞: 门洞里的光和门牌的边是通向的那个大陆的颜色; 人物 288 高之后连最浅的西巷的门牌也探进左上角的说明面板, 所以四扇都整块往右挪到面板外面(Portal.sign_rect 按压没压到现算)。
 ## / 64 / 64b / 64c / 64d / 64e / 64f / 64g / 64h / 64i / 64j / 64k / 64l / 64m / 64n
 ## 65 ~ 65k 是护盾(只拍这一段: 命令后面加 -- --part=shields; 任务 54 起是盾值固定的吸收盾——挨打先从盾值里扣, 扣完就碎; 拍场面的那几张把三块面板收起来——人物 288 高之后头顶的飘字和怪物头顶的图标都在右上面板的后面)。前半的护盾是直接挂上去的:
 ## 人物带着物理护盾挨食人魔的狼牙棒(不硬直不击飞、闪霸体的黄、身上泛黄光, 伤害全被盾吸收——HP 不掉、头顶飘护盾颜色的 -N, 状态条上的护盾图标被吃掉一截、角上是剩下的盾值; 65)、
@@ -140,15 +140,15 @@ extends Node
 ## (攻击速度 / 移动速度两行多出渴战的加成, 绿字; 68d)、渴战结束进虚弱(那条换成灰蓝、从满往空退, 左边写 Weakened, 头顶飘 Weakened, 姿势 (weakened); 68e)、
 ## 虚弱中砍一下(×0.5 的伤害数字, 那条退了一截; 68f)、虚弱结束(头顶飘 Recovered, 那条换回 Battle Will 0 / 100; 68g)、选人界面的创建角色
 ## (五个基础职业, 卡片变窄了、一排还是那么宽, 选中的是女战士; 68h)和中文的它(68i)、中文的渴战 / 虚弱(68j / 68k)。
-## 69 ~ 69k 是生成的美术(任务 52 的试验, 只拍这一段: 命令后面加 -- --part=art; 配置里真的写着的): 集市广场的背景图和带着生成画面的摊位 / 榆树 / 路灯
-## (三块面板收起来; 69)、西巷那间带着生成画面的民房(69b)、满级人物看翠郁大陆的大陆地图(通关过的边框是那一档难度的颜色, 鼠标停在静谧之湖上; 69c)和中文的它(69d)、
+## 69 ~ 69k 是生成的美术(任务 52 的试验, 只拍这一段: 命令后面加 -- --part=art; 配置里真的写着的): 集市广场(69)和西巷的民房(69b)——
+## 这两张的城镇画面任务 57 重出过了(和 73 那一组是同一套, 九个街区挨个看用 --part=town), 69 ~ 69k 留着是为了后面那几张地牢里的: 孢子温室 / 毒沼泽的背景和三种可破坏物(三块面板收起来; 69 ~ 69b 也收起来)、满级人物看翠郁大陆的大陆地图(通关过的边框是那一档难度的颜色, 鼠标停在静谧之湖上; 69c)和中文的它(69d)、
 ## 孢子温室一屏大的房间(生成的背景图, 地上摆着这个大陆的三种可破坏物: 陶花盆 / 玻璃培养罐 / 缠藤的木箱; 面板开着 69e、收起来 69f)、
 ## 镜头放大 3 倍近看木箱(面板收起来; 左边一个没挨过打的作对照, 人物右边那个挨两下: 都还没挨过 69g、挨了一下换成挨过打的图 69h、第二下打碎——碎的特效 69i)、
 ## 毒沼泽一屏大的房间(生成的背景图; 69j)、
 ## 孢子温室两屏宽的房间(这种大小还没有背景图, 仍是程序画的; 69k)。
 ## 是后来加的, 跟在编号相近的那张后面, 原有截图的编号不变。
 ## 70 ~ 70d 是人物占画面高度的 40%(只拍这一段: 命令后面加 -- --part=look): 拿 assets/sprites/magic_girl/magic_main.png 这张立绘顶替人物(高 288, 画面高度的 40%), 看它和房间 / 城镇 / 怪的比例——
-## 70 是集市广场(生成的背景和榆树 / 路灯 / 摊位, 人物站在导师和守卫中间)、70b 是收起全部面板和说明面板的同一个画面(真正玩的时候的样子)、
+## 70 是集市广场(任务 57 生成的背景和摆设, 人物站在开局的落点上、导师和守卫中间)、70b 是收起全部面板和说明面板的同一个画面(真正玩的时候的样子)、
 ## 70c 是孢子温室一屏大的房间(生成的背景; 左边培养罐 / 木箱两个可破坏物, 右前方一只史莱姆, 右边食人魔首领)、70d 是开着调试绘制的同一个房间(格线 / 包围盒 / 门洞)。
 ## 71 ~ 71l 是人物 / 怪物的画面换成 Spine 骨骼动画(任务 53; 只拍这一段: 命令后面加 -- --part=spine; 要装着 Spine 的运行库, 没装时这一组跳过)。
 ## 真的配置里没有写 Spine(占位精灵图照旧): 这里临时把剑士和史莱姆换成 tools/gen_placeholder_spine.py 生成的两份占位骨架(人物是 288 高的方块小人、
@@ -164,6 +164,12 @@ extends Node
 ## 72b 是中文的它(单位是 击)、72c 是三位数(探针: 直接把连击数记成 128, 看它往左长);
 ## 72d / 72e 是同一个机位(三块面板收起来)的普通一下(20 号黄字)和暴击(32 号红字, 上面一行 CRITICAL; 挨打的白光退了一大半、数字还浓的时候拍);
 ## 72f 是城镇里(探针: 城镇里没有战斗, 直接记一下)——挂在城镇小地图面板的底下。
+## 73 ~ 73k 是榆渡城的九个街区都换上生成的图(任务 57 的试验; 只拍这一段: 命令后面加 -- --part=town; 拿立绘顶替人物看比例, 三块面板和说明面板都收起来, 人物站在 (640, 560)):
+## 73 是集市广场(老榆树 / 金顶的摊位 / 带飘带的水池 / 路灯 / 菜篮子, 守卫和导师在中线两旁)、73b 是西巷(民房 / 翠门 / 铁匠和他的铁砧 / 木桶 / 麻袋 / 路灯)、73c 是东门(城墙和城门楼, 渊门两旁的路灯 / 断柱 / 陶罐 / 木箱 / 木桶)、
+## 73d 是北区(带避雷针的城墙, 雷门两旁是蓝紫的路灯, 木牌 / 卫兵 / 水槽)、73e 是南街(带雨棚的小店, 金篷 / 蓝篷两个摊位, 商人站在蓝篷摊位旁边, 两头的路灯)、
+## 73f ~ 73i 是四座门坊(霜门 73f: 雪顶的民房 / 冰蓝的路灯 / 岩石 / 兽皮 / 火盆; 天门 73g: 蓝顶的民房 / 飞艇 / 锅炉 / 调节塔; 烬门 73h: 红顶的民房 / 暖橙的路灯 / 火罐 / 炭堆; 荒门 73i: 枯树 / 沙袋 / 锅炉 / 灰白的路灯),
+## 73j 是集市广场开发时的样子(三块面板和左上角的说明面板都开着, 人物站在开局的落点上), 73k 是中文的霜门坊。
+## 这一组的九个街区里, 没有出口的左右边不再画程序画的矮墙(背景图换掉了天空, Arena.draws_edge_wall); 上下门洞 / 晶门的门牌 / 开放边缘的箭头照旧是程序画的。
 ## 老镜头里打中之后 3 秒内拍的、面板开着的, 面板底下现在也挂着连击数(哪几张见 AGENTS.md 的截图说明)。
 
 ## 固定布局种子, 这样每次截图的地城都一样
@@ -768,7 +774,7 @@ func _capture_events() -> void:
 ## 每张说的是什么见文件开头
 func _capture_resources() -> void:
 	var quiet := func(_m: String) -> void: pass
-	# 63 ~ 63d. 这四张把三块面板收起来, 好看清背景图。63. 北区: 这条街自己的背景图(铺满, 不再画程序画的地面和分格)和一块只有画面的木牌(不挡路), 人物站在旁边
+	# 63 ~ 63d. 这四张把三块面板收起来, 好看清背景图。63. 北区: 这条街自己的背景图(任务 57 生成的; 铺满, 不再画程序画的地面和分格)和一块带画面的木牌(挡路), 人物站在街上
 	var main: Node2D = await _spawn()
 	var game := _game(main)
 	var player: Player = game.player
@@ -781,18 +787,18 @@ func _capture_resources() -> void:
 	town.jump_to(north.cell)
 	await _step(130)   # 等镜头滑过去、街区名的横幅淡掉
 	var place: Place = town.current
-	player.global_position = place.to_global(Vector2(520.0, 505.0))
+	player.global_position = place.to_global(Vector2(640.0, 560.0))   # 开局那一排: 木牌在左前(400, 588), 卫兵在它右边(560, 592)
 	player.velocity = Vector2.ZERO
-	player.facing = 1
+	player.facing = -1
 	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
 	await _step(4)
 	await _shot("63_town_backdrop")
-	# 63b. 东门通往 Absus 的门: 区域自己配的画面(配置里给区域写了画面的只有这一个)
+	# 63b. 东门通往 Absus 的门: 区域自己配的画面(任务 57 起七个大陆都配了生成的图)
 	var east := town.def.place_of_portal("absus")
 	town.jump_to(east.cell)
 	await _step(130)   # 等镜头滑过去、街区名的横幅淡掉
 	place = town.current
-	player.global_position = place.arrival_at_portal("absus") + Vector2(-88.0, 14.0)   # 站在门旁边, 不挡着那块木牌
+	player.global_position = place.arrival_at_portal("absus") + Vector2(60.0, -40.0)   # 站在门跟前偏右一点, 不挡着门洞; 左边是陶罐 / 木桶, 右边是卫兵
 	player.facing = 1
 	await _step(4)
 	await _shot("63b_gate_picture")
@@ -1163,7 +1169,7 @@ func _capture_world() -> void:
 	await _step(4)
 	await _shot("64h_town_map_nine")
 	Input.warp_mouse(_to_window(Vector2(640.0, 660.0)))   # 鼠标别停在小地图上
-	# 64i. 东门(和广场一样深): 通向 Absus 的晶门——七个大陆里只有它配了自己的画面(一块木牌), 别的都是程序画的拱门, 门洞里的光是大陆的颜色; 门牌往右挪开说明面板
+	# 64i. 东门(和广场一样深): 通向 Absus 的晶门(生成的画面, 任务 57), 门洞里的光是大陆的颜色; 门牌往右挪开说明面板
 	await _shoot_district(main, town.def.place_of_portal("absus").cell, "64i_town_east_gate")
 	# 64j ~ 64m. 四个角上的门坊(纵深 224): 霜门(蓝)/ 天门(浅蓝)/ 烬门(红)/ 荒门(黄), 门洞里的光和门牌的边是通向的那个大陆的颜色; 门牌往右挪开说明面板
 	for ward: Array in [["nordheim", "64j_town_frost_gate"], ["zephyr", "64k_town_sky_gate"], ["ignis", "64l_town_ember_gate"], ["terra", "64m_town_barren_gate"]]:
@@ -1183,8 +1189,8 @@ func _capture_world() -> void:
 
 ## 69 ~ 69k. 生成的美术(任务 52 的试验)。只重拍这一组的时候在命令后面加 -- --part=art。都是配置里真的写着的。每张说的是什么见文件开头
 func _capture_art() -> void:
-	# 69. 集市广场: 生成的背景图(墙脚线在 47% 那条线上、前立面在 82%; 门洞 / 台阶 / 人物 / 大方块照旧画在上面)和带着生成画面的两个摊位 / 两棵榆树 / 两盏路灯。
-	#     三块面板收起来, 好看清背景图
+	# 69. 集市广场: 任务 57 重出的背景图(墙脚线在 47% 那条线上、前立面在 82%; 门洞 / 台阶 / 人物 / 水池照旧画在上面)和带着生成画面的榆树 / 摊位 / 水池 / 路灯 / 菜篮子。
+	#     三块面板收起来, 好看清背景图(任务 52 那一版是两个摊位 / 两棵榆树 / 两盏路灯)
 	var main: Node2D = await _spawn()
 	var game := _game(main)
 	var player: Player = game.player
@@ -1198,13 +1204,13 @@ func _capture_art() -> void:
 	player.facing = 1
 	await _step(4)
 	await _shot("69_town_square_art")
-	# 69b. 西巷: 这条街的第一间民房带着生成的画面(占地 / 挡路不变), 别的摆设和这条街的地面还是程序画的
+	# 69b. 西巷: 这条街的第一间民房带着生成的画面(任务 57 重出的; 占地 / 挡路不变); 人物站在民房和翠门之间
 	var town: PlaceMap = game.place
 	town.jump_to(Vector2i(-1, 0))
 	await _step(130)
 	(main.get_node("Battle") as BattleSpace).debug_draw = false
 	var lane: Place = town.current
-	player.global_position = lane.to_global(Vector2(330.0, 500.0))
+	player.global_position = lane.to_global(Vector2(500.0, 500.0))   # 民房的占地到 x 460, 翠门的触发区从 x 540 起: 站在两者之间
 	player.velocity = Vector2.ZERO
 	player.facing = -1
 	await _step(4)
@@ -1463,7 +1469,7 @@ static func _look_apply(sprite: AnimatedSprite2D, look: Dictionary) -> void:
 func _capture_look() -> void:
 	if _look_source().is_empty():
 		return
-	# 70 / 70b. 集市广场: 人物站在导师和金顶的摊位前面(说明面板是开发时才有的, 这里不开; 70b 把右上的面板也收起来)
+	# 70 / 70b. 集市广场: 人物站在开局的落点上, 导师和守卫在两旁(说明面板是开发时才有的, 这里不开; 70b 把右上的面板也收起来)
 	Game.dev_mode = false
 	var main: Node2D = await _spawn()
 	var game := _game(main)
@@ -1472,7 +1478,7 @@ func _capture_look() -> void:
 	Input.warp_mouse(_to_window(Vector2(640.0, 40.0)))
 	await _step(170)   # 等地名横幅淡掉
 	_wear_look(game.player)
-	game.player.global_position = game.place.current.to_global(Vector2(560.0, 480.0))
+	game.player.global_position = game.place.current.to_global(game.place.current.def.spawn)
 	game.player.velocity = Vector2.ZERO
 	game.player.facing = 1
 	await _step(4)
@@ -2523,6 +2529,69 @@ func _capture_combo() -> void:
 	await _shot("72f_combo_town")
 	await _drop(main)
 
+## 73 ~ 73k. 榆渡城的九个街区都换上生成的图(任务 57 的试验; 只拍这一段: 命令后面加 -- --part=town)。
+## 73 ~ 73i 是九个街区各一张: 拿立绘顶替人物(高 288, 画面高度的 40%)站在街心, 三块面板和说明面板都收起来(真正玩的时候的样子)——
+## 73 集市广场(背景 + 老榆树 / 摊位 / 告示板 / 路灯 / 静晶喷泉)、73b 西巷(民房 + 铁匠铺门口的家什 + 翠门)、73c 东门(城墙和城门楼 + 渊门)、
+## 73d 北区(雷云 + 雷门)、73e 南街(一排小店 + 两个摊位)、73f 霜门坊(雪后 + 霜门 + 锅炉 / 稳压管 / 皮货 / 火盆)、73g 天门坊(系留气囊 + 天门)、
+## 73h 烬门坊(烬门 + 隔热陶罐 / 炭堆)、73i 荒门坊(日蚀 + 荒门 + 枯树 / 沙袋);
+## 73j 是开发时的集市广场(三块面板和说明面板都开着, 人物站在开局的落点上), 73k 是中文的霜门坊(晶门的门牌、守卫的名字)。
+func _capture_town() -> void:
+	if _look_source().is_empty():
+		return
+	Game.dev_mode = false
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 40.0)))
+	var town := game.place as PlaceMap
+	var hud: CanvasLayer = main.get_node("HUD")
+	hud.set_panels_hidden(true)
+	var shots := [
+		[Vector2i(0, 0), "73_town_art_market_square"], [Vector2i(-1, 0), "73b_town_art_west_lane"], [Vector2i(1, 0), "73c_town_art_east_gate"],
+		[Vector2i(0, -1), "73d_town_art_north_quarter"], [Vector2i(0, 1), "73e_town_art_south_street"],
+		[Vector2i(-1, -1), "73f_town_art_frost_gate"], [Vector2i(1, -1), "73g_town_art_sky_gate"],
+		[Vector2i(-1, 1), "73h_town_art_ember_gate"], [Vector2i(1, 1), "73i_town_art_barren_gate"]]
+	for s: Array in shots:
+		town.jump_to(s[0])
+		await _step(170)   # 等地名横幅淡掉
+		_wear_look(game.player)
+		game.player.global_position = town.current.to_global(Vector2(640.0, 560.0))
+		game.player.velocity = Vector2.ZERO
+		game.player.facing = 1
+		await _step(4)
+		_wear_look(game.player)
+		await _shot(s[1])
+	# 73j. 集市广场, 面板都开着(开发时的样子): 人物站在开局的落点上, 导师和守卫在两旁
+	town.jump_to(Vector2i.ZERO)
+	await _step(130)
+	Game.dev_mode = true
+	hud.set_panels_hidden(false)
+	_wear_look(game.player)
+	game.player.global_position = town.current.to_global(town.current.def.spawn)
+	game.player.velocity = Vector2.ZERO
+	game.player.facing = 1
+	await _step(4)
+	_wear_look(game.player)
+	await _step(170)   # 等地名横幅淡掉
+	await _shot("73j_town_art_market_square_hud")
+	# 73k. 中文的霜门坊
+	hud.set_panels_hidden(true)
+	town.jump_to(Vector2i(-1, -1))
+	await _step(130)
+	I18n.set_locale("zh_CN")
+	_wear_look(game.player)
+	game.player.global_position = town.current.to_global(Vector2(640.0, 570.0))
+	game.player.velocity = Vector2.ZERO
+	await _step(4)
+	_wear_look(game.player)
+	await _step(170)
+	await _shot("73k_town_art_frost_gate_zh")
+	I18n.set_locale("en")
+	await _step(4)
+	await _drop(main)
+	Game.dev_mode = true
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -2547,7 +2616,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -2585,8 +2654,10 @@ func _run_part() -> void:
 			await _capture_spine()
 		"combo":
 			await _capture_combo()
+		"town":
+			await _capture_town()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -5757,3 +5828,4 @@ func _capture_zh() -> void:
 	await _capture_look()
 	await _capture_spine()   # 71 ~ 71l(要装着 Spine 的运行库, 没装时跳过)
 	await _capture_combo()   # 72 ~ 72f
+	await _capture_town()    # 73 ~ 73k
