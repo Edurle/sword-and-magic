@@ -5,8 +5,9 @@ extends Node
 ##
 ##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits); 死了 / 无敌的(起身期间)目标打不到
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
-##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起
-##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 暴击再乘暴击伤害(Hitbox.damage / Entity.damage_taken);
+##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起(物理 / 魔法伤害都会暴击)
+##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 带属性的再乘属强, 暴击最后乘暴击伤害(暴击的乘数是最后一步;
+##             Hitbox.damage / Entity.damage_taken);
 ##             目标带着对得上的护盾时先从盾值里扣、扣完的部分才掉 HP(Entity._absorb, 任务 54), hit_landed 的 damage 是实际掉的 HP
 ##   护盾: 结算一下之前先记下它被哪种护盾挡着(Entity.shield_against)——把护盾打碎的那一下也算它挡着的: 没有受击反应, 它带的减益 / 控制类异常状态也上不了
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 被魔法护盾挡着的魔法那一下带的减益上不了

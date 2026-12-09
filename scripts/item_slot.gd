@@ -34,7 +34,9 @@ var held := false:
 ## 还要冷却多久(秒), > 0 时盖一层暗色并显示秒数
 var cooldown := 0.0:
 	set(value):
-		if not is_equal_approx(value, cooldown):
+		# 差一点点不重画; 但"还有没有冷却"变了一定要跟上: 冷却到点的那一帧 end - now 会剩一个 1e-13 那样的浮点残差(按施放那一帧的帧数算, 约两成),
+		# 下一帧才是真正的 0——0 和残差约等于相等, 只看约等的话这一格就一直画着"1 秒"、直到下次再用(任务 55 查出来的)
+		if not is_equal_approx(value, cooldown) or (value > 0.0) != (cooldown > 0.0):
 			cooldown = value
 			queue_redraw()
 ## 冷却一共多久(秒), 决定暗色盖住多大一块

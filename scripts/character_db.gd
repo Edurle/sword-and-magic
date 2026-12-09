@@ -19,12 +19,13 @@ extends RefCounted
 ##   combat                 可选, 暴击和命中的规则, 不写的项取默认值:
 ##                          crit: {"physical": 物理暴击率的基础值(%), "magic": 魔法暴击率的基础值(%), "damage": 暴击伤害的基数(%, > 0; 150 = 1.5 倍)}
 ##                                人物的暴击率 = 基础值 + 加成(crit / mcrit, 见 ItemDB.STAT_INFO), 物理和魔法分开;
-##                                暴击伤害 = 减完防御的伤害 x (基数 + 加成 crit_dmg) / 100(怪物的暴击也用这个基数)
+##                                暴击伤害 = 减完防御(带属性的再乘完属强)的伤害 x (基数 + 加成 crit_dmg) / 100, 物理 / 魔法的暴击都乘它、
+##                                乘在伤害的最后一步(怪物的暴击也用这个基数; 怪物没有加成)
 ##                          accuracy.gap: 等级压制(和 DNF 一样, 越级打怪容易 Miss): {"free": 怪物高出这么多级以内不扣命中,
 ##                                "per_level": 再每高一级扣几点命中(%), "max": 最多扣几点}
 ##                                只算在人物打怪上; 命中率的整个算法见 Entity.hit_chance
 ##                          element: 属性强化 / 属性抗性的规则(和 DNF 的属强 / 属抗一样): {"divisor": (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%;
-##                                220 = 22 点 10%}。带属性的攻击减完防御、乘完暴击之后再乘 (1 + 差值 / divisor), 见 Entity.damage_taken
+##                                220 = 22 点 10%}。带属性的攻击减完防御之后、乘暴击之前再乘 (1 + 差值 / divisor), 见 Entity.damage_taken
 ##                          ailment: 异常状态的规则(和 DNF 一样, 见 AilmentDB): {"immune": 异常抗性到了它就免疫(> 0),
 ##                                "level_chance": 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(>= 0),
 ##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
@@ -772,7 +773,8 @@ static func base_crit(magic := false) -> float:
 	ensure_loaded()
 	return _crit_magic if magic else _crit_physical
 
-## 暴击伤害的基数(%): 150 = 暴击是普通伤害的 1.5 倍。加成(crit_dmg)加在它上面; 怪物打出的暴击也用这个基数(见 Entity.crit_multiplier)
+## 暴击伤害的基数(%): 150 = 暴击是普通伤害的 1.5 倍。加成(crit_dmg)加在它上面; 物理 / 魔法的暴击都用它, 乘在伤害的最后一步;
+## 怪物打出的暴击也用这个基数(见 Entity.crit_multiplier)
 static func crit_damage() -> float:
 	ensure_loaded()
 	return _crit_damage

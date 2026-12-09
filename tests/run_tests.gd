@@ -4,12 +4,13 @@ extends Node
 ## + 生命值 / 法力值 / 特殊能力条的 HUD 和特殊能力条的规则 / 配置 + 怪物头顶的等级 / 名字 / 分层血条、精英 / Boss 的大血条和出场提示
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
+## + 暴击伤害(基数 150% + 属性 crit_dmg 的加成, 物理 / 魔法都乘它, 乘数是伤害的最后一步: 防御 -> 属强 -> 暴击)
 ## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
 ## + 窗口的位置(拖动、贴角记进设置文件、提到最前; 面板按行让位; 技能树的视口滚动)
 ## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
 ## + 刷怪的进阶(权重 / 一个房间里的上限、精英房 = 固定几只精英 + 小怪、写坏的配置和放不下的刷怪表、大房间按单元分堆、远程怪的站位、HUD 上的怪物值)
 ## + 属性强化 / 抗性、异常状态(属强进伤害; 异常状态的发动几率 / 异常抗性 / 持续伤害 / 眩晕 / 冰冻 / 束缚, 状态图标; 配置、规则、界面)
-## + 护盾(物理护盾 = 霸体 + 物理伤害按配置减 / 魔法护盾 = 魔法伤害按配置减 + 魔法那一下的控制 / 减益无效 + 魔法的持续伤害不掉血; 数值、增益技能 / 增益药水 / 怪物表里的写法、规则、状态图标 / 光 / 提示框)
+## + 护盾(盾值固定的吸收盾: 物理护盾 = 霸体 + 吸收物理伤害 / 魔法护盾 = 吸收魔法伤害 + 魔法那一下的受击反应 / 控制类异常 / 减益无效 + 魔法的持续伤害不掉血; 默认盾值、增益技能 / 增益药水 / 怪物表里的写法、规则、状态图标 / 光 / 提示框)
 ## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
@@ -1578,6 +1579,8 @@ func _run() -> void:
 	await _test_knockdown()
 	print("=== crit / accuracy / evasion / casting speed: Miss, critical hits, level suppression, motions following attack speed or casting speed ===")
 	await _test_crit_accuracy()
+	print("=== critical damage: the base is 150% plus the crit_dmg stat for physical and magic alike, and the critical multiplier is the last step of the damage ===")
+	await _test_crit_damage()
 	print("=== skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips) ===")
 	await _test_objects_config()
 	await _test_strike()
@@ -3838,8 +3841,8 @@ func _test_ailments_config() -> void:
 		"ELEMENT / AILMENT VALIDATION: the real configs load again after the broken ones  %s %s" % [str(SkillDB.errors), str(MonsterDB.errors)])
 
 # ---------------------------------------------------------------- 属性强化 / 抗性的规则
-## 属强 / 属抗从装备并进人物的能力、从怪物表并进怪物的(减抗的减益加在上面); 带属性的攻击在伤害的最后一步按(攻方属强 - 目标属抗)放大 / 减免, 无属性的不动;
-## 先减防御、再乘暴击、最后乘属强; 人物的技能和怪物的招带着配置里的属性
+## 属强 / 属抗从装备并进人物的能力、从怪物表并进怪物的(减抗的减益加在上面); 带属性的攻击按(攻方属强 - 目标属抗)放大 / 减免, 无属性的不动;
+## 先减防御、再乘属强、最后乘暴击(任务 55: 暴击的乘数最后算, 专门考它的在 _test_crit_damage); 人物的技能和怪物的招带着配置里的属性
 func _test_elements() -> void:
 	var main := await _spawn_main()
 	var player := _player(main)
@@ -3872,7 +3875,7 @@ func _test_elements() -> void:
 	target.defense = 200
 	var fire_hit := Hitbox.new(dummy, fire)
 	_check(_damage(dummy, target, plain) == 50 and _damage(dummy, target, fire) == 60 and target.damage_taken(fire_hit, true) == 90 and target.damage_taken(Hitbox.new(dummy, plain), true) == 75,
-		"ELEMENT: defense comes first (200: 100 -> 50), the critical multiplier next (75), Strengthening last (50 -> 60, a critical 75 -> 90)")
+		"ELEMENT: defense comes first (200: 100 -> 50), Strengthening next (50 -> 60), the critical multiplier last (75 on a plain hit, 60 -> 90 on the elemental one)")
 	target.magic_defense = 200
 	var frost := AttackDef.make({"damage": 100, "magic": true, "element": AttackDef.Element.ICE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
 	dummy.element_power["ice"] = 22.0
@@ -19926,10 +19929,193 @@ func _test_crit_accuracy() -> void:
 	I18n.set_locale("zh_CN")
 	await _step(2)
 	var zh := _hud_label(main, "dodge") == "打空  3      回避  1" and ItemDB.stat_name("crit") == "物理暴击率" and ItemDB.stat_name("cast_speed") == "施放速度"
+	zh = zh and ItemDB.stat_name("mcrit") == "魔法暴击率" and ItemDB.stat_name("crit_dmg") == "暴击伤害"
 	zh = zh and I18n.t("Speed") == "速度" and I18n.t("Casting Speed") == "施放速度" and I18n.t("Hit Rate") == "命中率"
 	I18n.set_locale("en")
 	await _step(2)
 	_check(counted_ok and zh and _hud_label(main, "dodge") == "Missed  3      dodged  1", "HUD: the status panel counts the player's misses and dodges in the dungeon, in both languages")
+	await _drop(main)
+
+# ---------------------------------------------------------------- 暴击伤害(任务 55)
+## 暴击的乘数最后算: 伤害 = 攻击力 -> 防御 -> 属强 -> 暴击(基数 150% + 属性 crit_dmg 的加成), 每一步各自四舍五入、各有下限; 物理 / 魔法的暴击都乘它。
+## 挑的数是"先后顺序不同、四舍五入之后的结果也不同"的(任务 25 的老顺序是先暴击后属强): 换回老顺序这几条就对不上。
+## 实战里掷出来的、护盾吸收的、怪物打人物的、召唤物打怪的都是这个数; 减益 / 增益给的 crit_dmg 加减基数(人物窗口里看得到); 持续伤害不暴击
+func _test_crit_damage() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	await _clear_field(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var dummy := _spawn_monster(main, "ogre", Vector2(700.0, lane))
+	var target := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	target.max_hp = 5000
+	target.hp = 5000
+	var fire := AttackDef.make({"damage": 102, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var frost := AttackDef.make({"damage": 102, "magic": true, "element": AttackDef.Element.ICE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var plain := AttackDef.make({"damage": 102, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire50 := AttackDef.make({"damage": 50, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire46 := AttackDef.make({"damage": 46, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+
+	# ---- 基数 150%: 怪物没有加成, 人物什么都不穿、什么都不带也是 150%
+	_check(CharacterDB.crit_damage() == 150.0 and is_equal_approx(dummy.crit_multiplier(), 1.5) and is_equal_approx(player.crit_multiplier(), 1.5)
+		and player.crit_damage == 0.0 and dummy.crit_damage == 0.0, "CRIT DAMAGE: the base is 150% - a monster and a character with nothing on both deal 1.5x on a critical hit")
+
+	# ---- 乘数最后算: 减完防御 -> 属强 -> 暴击。每一条括号里是老顺序(先暴击后属强)会算出来的数
+	target.defense = 200
+	dummy.element_power["fire"] = 22.0
+	_check(dummy.attack_power == 100 and _damage(dummy, target, plain) == 51 and _damage(dummy, target, fire) == 56 and target.damage_taken(Hitbox.new(dummy, plain), true) == 77
+		and target.damage_taken(Hitbox.new(dummy, fire), true) == 84,
+		"CRIT ORDER: defense (102 -> 51), Strengthening (51 -> 56), the critical multiplier last (56 -> 84; the crit first would give 85) - a plain hit has only the critical step on top (51 -> 77)")
+	dummy.crit_damage = 10.0
+	_check(_damage(dummy, target, fire50) == 28 and target.damage_taken(Hitbox.new(dummy, fire50), true) == 45,
+		"CRIT ORDER: a crit_dmg bonus is in the last multiplier too - +10 makes it x1.6 (25 -> 28 -> 45; the crit first would give 44)")
+	dummy.crit_damage = -30.0
+	_check(_damage(dummy, target, fire46) == 25 and target.damage_taken(Hitbox.new(dummy, fire46), true) == 30,
+		"CRIT ORDER: a crit_dmg penalty is in the last multiplier as well - -30 makes it x1.2 (23 -> 25 -> 30; the crit first would give 31)")
+	dummy.crit_damage = 0.0
+	dummy.element_power["fire"] = 0.0
+	target.element_resist["fire"] = 22.0
+	_check(_damage(dummy, target, fire50) == 23 and target.damage_taken(Hitbox.new(dummy, fire50), true) == 35,
+		"CRIT ORDER: Resistance softens the hit before the crit (25 -> 23 -> 35; the crit first would give 34)")
+	target.defense = 0
+	target.magic_defense = 200
+	target.element_resist["fire"] = 0.0
+	dummy.element_power["ice"] = 22.0
+	_check(dummy.magic_power == 100 and _damage(dummy, target, frost) == 56 and target.damage_taken(Hitbox.new(dummy, frost), true) == 84,
+		"CRIT ORDER: a magic critical hit walks the same steps by Magic Defense, with the one multiplier both kinds of damage share (102 -> 51 -> 56 -> 84)")
+	# 下限: 伤害是 0 的一下暴击也是 0; 属强把它压到 1 的, 暴击是 2
+	dummy.element_power["fire"] = -1000.0
+	_check(_damage(dummy, target, fire50) == 1 and target.damage_taken(Hitbox.new(dummy, fire50), true) == 2
+		and target.damage_taken(Hitbox.new(dummy, AttackDef.make({"damage": 0})), true) == 0,
+		"CRIT ORDER: the floors hold with the crit last - a hit that Strengthening presses down to 1 still crits for 2, a hit that deals 0 crits for 0")
+
+	# ---- 实战: 人物真打出去的一下(掷出来的暴击), hit_landed 带的就是这个数
+	target.defense = 200
+	target.magic_defense = 0
+	dummy.element_power["fire"] = 0.0
+	target.global_position = _at(main, Vector2(440.0, lane))
+	dummy.global_position = _at(main, Vector2(900.0, lane))   # 食人魔的身位很宽: 挪出这一刀的判定框, 不然它也挨上、两刀就死了
+	var lands := []
+	battle.hit_landed.connect(func(a: Entity, t: Entity, h: Hitbox, damage: int) -> void: lands.append([a, t, h, damage]))
+	var absorbed := []
+	battle.shield_absorbed.connect(func(e: Entity, kind: int, amount: int) -> void: absorbed.append([e, kind, amount]))
+	player.crit_rate = 100.0
+	player.crit_damage = 0.0
+	player.attack_power = 100.0
+	player.element_power["fire"] = 22.0
+	await _cast_now(main, fire)
+	await _until(func() -> bool: return not lands.is_empty(), 30)
+	var first: Hitbox = lands[0][2] if lands.size() == 1 else null
+	var big := _floating_node(main, "-84")
+	_check(lands.size() == 1 and lands[0][0] == player and lands[0][1] == target and lands[0][3] == 84 and target.hp == 5000 - 84 and first != null and first.is_crit(target)
+		and big != null and big.font_size == 28 and _floating_node(main, "CRITICAL") != null and player.attack_power == 100.0,
+		"CRIT ORDER: in battle the rolled critical hit lands that same number (84) - hit_landed carries it, the hit box remembers the crit, the big number floats  [hp %d]" % target.hp)
+	await _step(40)
+	# 护盾吸收的也是乘完暴击的那个数(暴击之后才是减法)
+	target.hp = 5000
+	target.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER, 100)
+	lands.clear()
+	absorbed.clear()
+	await _cast_now(main, fire)
+	await _until(func() -> bool: return not lands.is_empty(), 30)
+	_check(lands.size() == 1 and lands[0][3] == 0 and target.hp == 5000 and int(_shield_stat(target, CharacterDB.Shield.PHYSICAL, "amount")) == 16
+		and absorbed.size() == 1 and absorbed[0][0] == target and absorbed[0][2] == 84,
+		"CRIT ORDER: a shield absorbs the number after the critical multiplier - 100 of shield takes the 84 of a critical elemental hit, nothing reaches HP and hit_landed carries 0")
+	await _step(40)
+	target.shields.clear()
+
+	# ---- 怪物打人物: 同一条公式、同一个基数(怪的暴击伤害没有加成); 魔法的招和物理的一样会暴击
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	player.element_power["fire"] = 0.0
+	player.hp = player.max_hp
+	player.magic_defense = 200
+	player.element_resist["ice"] = 0.0
+	dummy.global_position = _at(main, Vector2(560.0, lane))
+	dummy.facing = -1
+	dummy.crit_damage = 0.0
+	dummy.element_power["ice"] = 22.0
+	var expected := player.damage_taken(Hitbox.new(dummy, frost), true)
+	var php := player.hp
+	lands.clear()
+	dummy.crit_rate = 100.0
+	dummy.magic_crit_rate = 100.0
+	dummy.start_attack(frost)
+	await _until(func() -> bool: return not lands.is_empty(), 30)
+	var on_player: Hitbox = lands[0][2] if lands.size() == 1 else null
+	_check(expected == 84 and lands.size() == 1 and lands[0][0] == dummy and lands[0][1] == player and lands[0][3] == 84 and player.hp == php - 84
+		and on_player != null and on_player.is_crit(player),
+		"CRIT ORDER: a monster's magic critical hit on the character is the same steps again (102 -> 51 by Magic Defense -> 56 -> 84)  [hp %d, want %d]" % [player.hp, php - 84])
+	await _step(60)
+
+	# ---- 减益 / 增益给的 crit_dmg 加减基数(物理 / 魔法的暴击共用); 人物窗口里那一行跟着变
+	player.apply_debuff({"name": "Test Dull Edge", "time": 5.0, "stats": {"crit_dmg": -30.0}}, dummy)
+	var tuned := is_equal_approx(player.crit_multiplier(), 1.2)
+	var ui: CanvasLayer = main.get_node("CharacterUI")
+	await _press("toggle_character")
+	await _step(2)
+	var rows: Dictionary = ui._rows
+	tuned = tuned and rows["crit_dmg"]["value"] == "120%" and rows["crit_dmg"]["bonus"] == "(-30%)" and rows["crit_dmg"]["color"] == UiKit.BAD
+	await _press("ui_cancel")
+	player._tick_debuffs(6.0)
+	tuned = tuned and is_equal_approx(player.crit_multiplier(), 1.5)
+	var focus := SkillDef.new()
+	focus.id = "test_edge"
+	focus.display_name = "Test Edge"
+	focus.type = SkillDef.Type.BUFF
+	focus.buff_time.base = 10.0
+	var edge := SkillDef.Scaled.new()
+	edge.base = 25.0
+	focus.stats = {"crit_dmg": edge}
+	player._apply_buff(focus, 1)
+	tuned = tuned and is_equal_approx(player.crit_multiplier(), 1.75)
+	player._tick_buffs(11.0)
+	_check(tuned and is_equal_approx(player.crit_multiplier(), 1.5),
+		"CRIT DAMAGE: a debuff's crit_dmg (-30) lowers the base and a buff's (+25) raises it; the character window's Critical Damage row follows (120% (-30%) in red); each goes with it")
+	# 暴击伤害的加成被减得很低的时候(减益 -100: 乘数 0.5)才看得出"暴击至少 2 点": 伤害压到 1 的一下, 暴击还是 2
+	player.apply_debuff({"name": "Test Broken Edge", "time": 5.0, "stats": {"crit_dmg": -100.0}}, dummy)
+	target.defense = 1000000
+	var floored := is_equal_approx(player.crit_multiplier(), 0.5) and _damage(player, target, plain) == 1 and target.damage_taken(Hitbox.new(player, plain), true) == 2
+	target.defense = 0
+	floored = floored and target.damage_taken(Hitbox.new(player, plain), true) == maxi(2, roundi(float(_damage(player, target, plain)) * 0.5))
+	player._tick_debuffs(6.0)
+	_check(floored and is_equal_approx(player.crit_multiplier(), 1.5),
+		"CRIT ORDER: with the bonus driven down to x0.5 a critical hit still never drops under 2 - 1 becomes 2, a larger hit is halved")
+
+	# ---- 召唤物: 照抄人物的暴击率 / 暴击伤害, 它打出的暴击也是这个数(刷新过能力, 这里重新给人物设一遍)
+	player.attack_power = 100.0
+	player.crit_damage = 10.0
+	player.crit_rate = 25.0
+	player.magic_crit_rate = 75.0
+	target.defense = 200
+	var clone := MonsterDB.spawn("shadow_clone") as Summon
+	var copied := clone != null
+	if copied:
+		clone.inherit(player)
+		clone.element_power["fire"] = 22.0
+		copied = clone.crit_rate == 25.0 and clone.magic_crit_rate == 75.0 and clone.crit_damage == 10.0 and clone.attack_power == 100.0 \
+			and target.damage_taken(Hitbox.new(clone, fire50), true) == 45
+		clone.free()
+	_check(copied, "CRIT ORDER: a summon copies the character's critical rates and critical damage, and its critical hit has the multiplier last too (x1.6: 25 -> 28 -> 45)")
+
+	# ---- 持续伤害不暴击: 暴击率拉到 100, 灼烧的一跳还是它自己的数, 也不算打中
+	player.crit_rate = 100.0
+	player.magic_crit_rate = 100.0
+	player.magic_power = 100.0
+	target.defense = 200
+	target.magic_defense = 0
+	var ticks := []
+	battle.ailment_ticked.connect(func(t: Entity, kind: String, s: Entity, damage: int) -> void: ticks.append(damage))
+	var applied := target.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player)
+	var per_tick: int = int(target.ailments.get("burn", {}).get("per_tick", -1))
+	lands.clear()
+	var before := target.hp
+	await _until(func() -> bool: return not ticks.is_empty(), 70)
+	_check(applied and per_tick == 13 and ticks.size() == 1 and ticks[0] == 13 and target.hp == before - 13 and lands.is_empty(),
+		"CRIT: damage over time never crits - with a 100%% critical rate a burn (40%% of 100 magic attack a second) still ticks for 13 and is not a hit  [tick %d, hp %d]" % [per_tick, target.hp])
 	await _drop(main)
 
 # ---------------------------------------------------------------- 通关结算画面
@@ -20288,6 +20474,38 @@ func _test_cooldown_reset() -> void:
 	await _step(1)
 	_check(skills_ui.bar_slot(0).cooldown == 0.0 and skills_ui.bar_slot(1).cooldown == 0.0 and items.slot_view(Inventory.Ref.quick(0)).cooldown > 4.0,
 		"COOLDOWN RESET: the bars follow - the covers on the two skill slots are gone, the potion's slot on the quick bar is still covered")
+
+	# --- 冷却到点那一帧的浮点残差不能把格子卡在"还剩 1 秒"(任务 55 查出来的老问题): 冷却按物理帧数算(SkillBook._now), 到点那一帧
+	#     "什么时候能再用 - 现在"会剩一个 1e-13 那样的正数, 下一帧才是真正的 0; 格子的 cooldown 拿 is_equal_approx 当"没变就不重画"的守卫,
+	#     0 和残差约等于相等——只看约等的话这一格就一直画着 1 秒(没有遮罩), 直到下次再用这个技能
+	var probe := ItemSlot.new()
+	probe.cooldown = 1.0 / 60.0
+	probe.cooldown = 1e-13   # 到点那一帧读到的
+	var took_residue: bool = probe.cooldown == 1e-13
+	probe.cooldown = 0.0     # 下一帧: 和残差约等于相等
+	var took_zero: bool = probe.cooldown == 0.0
+	probe.cooldown = 2.0     # 对照: 差得多的照旧换掉
+	var probe_ok := took_residue and took_zero and probe.cooldown == 2.0
+	probe.free()
+	_check(probe_ok, "COOLDOWN: a slot takes the 0 that follows the float residue at the end of a cooldown - with only the about-equal guard the seconds would stay at 1 on it until the skill is used again")
+	# 技能栏跟着技能书每帧读冷却的那条路: 人造一个 6 帧之后到点、到点那一帧剩残差的冷却, 一帧一帧看格子上的数
+	var residue: float = maxf(1e-13, book._now() * 2.5e-15)   # 十来个最小精度单位: 比"到点那一帧的舍入误差"大, 又远在约等的范围里
+	book._cooldowns["rising_slash"] = book._now() + 0.1 + residue
+	var saw_cover := false
+	var saw_residue := false
+	var residue_slot: SkillSlot = skills_ui.bar_slot(0)
+	for i in 12:
+		await _step(1)
+		var shown: float = residue_slot.cooldown
+		if shown > 1e-9:
+			saw_cover = true      # 还在冷却
+		elif shown > 0.0:
+			saw_residue = true    # 到点那一帧的残差(取整是 1 秒)
+	var slot_clear: bool = residue_slot.cooldown == 0.0
+	book._cooldowns.erase("rising_slash")
+	_check(saw_cover and saw_residue and slot_clear,
+		"COOLDOWN: on the hot bar the residue shows for the one frame it exists and the slot is clear again on the next frames - it no longer keeps showing 1 second on a skill that is ready  [covered %s / residue %s]" % [str(saw_cover), str(saw_residue)])
+
 	_check(player.try_cast(0) and player.state == Entity.State.ATTACK and book.cooldown_left("rising_slash") > 3.0 and player.mp < float(player.max_mp),
 		"COOLDOWN RESET: the skill goes off again right after the clear")
 	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)

@@ -19,14 +19,15 @@ extends Node2D
 ##    + 魔法的持续伤害不掉血(见 has_shield / take_hit / _unmoved_by / try_ailment / _dot_tick)
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
-##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起(见 hit_chance / crit_chance; 掷骰在 BattleSpace)
+##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起、物理和魔法都乘它, 乘数是伤害的最后一步
+##    (基数 150% + 属性 crit_dmg 的加成, 见 hit_chance / crit_chance / crit_multiplier / damage_taken; 掷骰在 BattleSpace)
 ##   - 一次攻击的好几段里, 每一段有判定窗口的到了时刻由 _release 放出去一个东西(人物和怪物都会放): 近身判定(AttackDef.Kind.MELEE,
 ##     普攻 / 技能的普通判定段)是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走);
 ##     飞行物 / 持续区域 / 召唤物是另外几种。实体自己身上不挂判定框
 ##   - 空中技能(和 DNF 一样, 配置里的 air): hover 的动作期间停在空中, land 的动作一开始就快速下落(见 start_attack / _tick_vertical)
 ##   - 减益(和 DNF 的减速 / 减防类技能一样): 打中了挂一段时间, 时间在这里往下走; 属性减成怎么并进能力由人物 / 怪物自己决定
 ##     (Player / Monster 的 _on_debuffs_changed)
-##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.element)在伤害的最后一步乘 (1 + (攻方属强 - 目标属抗) / 220),
+##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.element)减完防御之后、乘暴击之前乘 (1 + (攻方属强 - 目标属抗) / 220),
 ##     属强 / 属抗在 element_power / element_resist(见 damage_taken)
 ##   - 伤害倍率(damage_scale): 打出去的伤害乘它。怪物 / 召唤物一直是 1; 人物的是特殊能力条按档位给的那一个(蒸汽师的温度, 见 Player.damage_scale)
 ##   - 异常状态(和 DNF 的灼烧 / 眩晕一样, 见 apply_ailment): 打中了掷发动几率, 上了挂在身上一段时间——持续伤害每隔 0.5 秒掉一跳,
@@ -817,15 +818,15 @@ func _suppression_against(_target: Entity) -> float:
 func crit_chance(hitbox: Hitbox) -> float:
 	return magic_crit_rate if hitbox.def.magic else crit_rate
 
-## 自己打出去的暴击伤害是普通伤害的百分之多少: 配置里的基数(CharacterDB.crit_damage, 150 = 1.5 倍)加上自己的暴击伤害加成
-## (打中别人时按这个放大, 见 damage_taken)
+## 自己打出去的暴击伤害是普通伤害的百分之多少: 配置里的基数(CharacterDB.crit_damage, 150 = 1.5 倍)加上自己的暴击伤害加成(crit_dmg)。
+## 物理 / 魔法的暴击都乘它, 乘在伤害的最后一步(打中别人时按这个放大, 见 damage_taken)
 func crit_multiplier() -> float:
 	return (CharacterDB.crit_damage() + crit_damage) / 100.0
 
 # ---------------------------------------------------------------- 受击
-## hitbox 这一下实际打在自己身上的伤害: 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
-## 再按自己的防御力减免(魔法伤害按魔法防御力); 是暴击(crit)的话再乘攻击者的暴击伤害(见 crit_multiplier)。
-## 带属性的攻击(和 DNF 的属强 / 属抗一样)在最后一步再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale;
+## hitbox 这一下实际打在自己身上的伤害, 一步一个数(每一步各自四舍五入): 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
+## 再按自己的防御力减免(魔法伤害按魔法防御力); 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale;
+## 是暴击(crit)的话最后乘攻击者的暴击伤害(见 crit_multiplier)——暴击的乘数是最后一个乘数, 之后不再乘任何东西(任务 55)。
 ## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb)
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
@@ -834,13 +835,13 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 		return 0
 	var guard := magic_defense if hitbox.def.magic else defense
 	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
-	# 暴击伤害按打的人的算(它的暴击伤害加成), 不是自己的
-	if crit:
-		damage = maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier()))
-	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击在最后一步乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动
+	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动
 	var e := hitbox.def.element
 	if e != AttackDef.Element.NONE:
 		damage = maxi(1, roundi(float(damage) * CharacterDB.element_scale(hitbox.attacker.element_stat(e), element_stat(e, true))))
+	# 暴击: 最后一步乘暴击伤害, 按打的人的算(它的暴击伤害加成), 不是自己的
+	if crit:
+		damage = maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier()))
 	return damage
 
 ## 被打中一下。返回实际掉了多少 HP(护盾吸收掉的不算, 全被吸收是 0)。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,

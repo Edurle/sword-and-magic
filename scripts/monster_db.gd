@@ -39,7 +39,7 @@ extends RefCounted
 ##       armor            可选, true = 出这一招的时候霸体(挥到一半挨打不丢动作); 不写是 false
 ##       magic            可选, true = 这一招是魔法伤害(魔法型的怪): 伤害按魔法攻击力算, 目标按魔法防御力减免; 不写是物理伤害
 ##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性。这一招的每一段都是这个属性,
-##                        伤害的最后一步乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
+##                        伤害减完防御之后、乘暴击之前乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
 ##       sound            可选(任务 44): 出这一招的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写不放(人物的招才有 audio.json 的默认)
 ##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1。
 ##                        还能写两段特效(任务 44; 一段特效 = 一个 visual, 写法见 Art 的文件头, 再能写 time / facing, 见 ArtFx):
@@ -78,7 +78,8 @@ extends RefCounted
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
 ##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
 ##                    不写是 0(贴身打)
-##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用, 暴击伤害是配置里的基数
+##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用(物理 / 魔法的招都会暴击),
+##                    暴击伤害是配置里的基数(150%, 乘在伤害的最后一步), 怪物没有暴击伤害的加成
 ##                    (character.json 的 combat.crit.damage)。命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
 ##   scale            可选: 画面放大几倍(> 0)
 ##   tint             可选: 画面染成什么颜色(#rrggbb)。同一种怪的大号变色版(比如 Boss)不用另做场景

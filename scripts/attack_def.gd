@@ -30,7 +30,7 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 这一段是不是魔法伤害: 伤害按攻击者的魔法攻击力放大, 目标按魔法防御力减免(见 Hitbox.damage / Entity.damage_taken)
 @export var magic := false
 ## 这一段的伤害是什么属性(和 DNF 的火 / 冰 / 光 / 暗一样, 配置里技能 / 怪物的一招的 element): 攻方的属强、目标的属抗按它算,
-## 伤害的最后一步再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken)。无属性的攻击(普攻 / 没写 element 的)不吃属强
+## 伤害减完防御之后、乘暴击之前再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken)。无属性的攻击(普攻 / 没写 element 的)不吃属强
 @export var element := Element.NONE
 @export var knockback := 658.0
 ## > 0 时把目标击飞到空中

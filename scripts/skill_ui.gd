@@ -472,7 +472,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
-		# 属性(配置里的 element): 带属性的技能在最后一步按属强放大, 写一行属性的名字(用属性的颜色)
+		# 属性(配置里的 element): 带属性的技能按属强放大(减完防御之后、乘暴击之前), 写一行属性的名字(用属性的颜色)
 		if def.element != AttackDef.Element.NONE:
 			_row(I18n.t("Element"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
 		if def.type != SkillDef.Type.PASSIVE:

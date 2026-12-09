@@ -3842,18 +3842,29 @@ func _run() -> void:
 	# 30b. 怪物掉的金币: 地上是一小堆金币, 写着多少; 走过去(不用按键)自动捡
 	# 30c. 捡起来的那一刻金币堆的位置飘 "+N G"
 	await _step(90)   # 上一张站在掉落物旁边时顺手捡过一堆, 等那声 "+N G" 飘走
+	var gold_room: Room = _dungeon(main).room
 	var piles := _piles(main)
-	player.global_position = piles[0].landing_point() + Vector2(-80.0, 0.0)
+	if piles.is_empty():
+		# 怪掉的金币在这几张里还是全局随机数(30d 拍完、30e 之前才固定种子): 一朵都不掉、或者仅有的那一堆又被上一张站在掉落物旁边的人物顺手捡了的时候补摆一堆。
+		# 不补的话下面 piles[0] 越界, 协程就地断掉、进程也不退出(要等到超时)
+		GroundGold.place(gold_room.world, gold_room.arena, player.global_position + Vector2(80.0, 0.0), 25)
+		piles = _piles(main)
+	# 站在离堆 240 的地方(堆在哪半边就站它的另一边): 金币是走进拾取范围(Player.PICKUP_RANGE, 192 x 110)自动捡的, 站 80 处的话这 4 帧里就顺手捡了,
+	# 30b 拍不到"地上是一小堆金币"(范围是按人物 288 高放大过的, 以前站 80 还在外面——那之后这张一直是捡起来的样子)
+	var pile_at: Vector2 = piles[0].landing_point()
+	var from_left := pile_at.x >= gold_room.to_global(Vector2(640.0, 0.0)).x
+	var step_key := "move_right" if from_left else "move_left"
+	player.global_position = pile_at + Vector2(-240.0 if from_left else 240.0, 0.0)
 	player.velocity = Vector2.ZERO
-	player.facing = 1
+	player.facing = 1 if from_left else -1
 	await _step(4)
 	await _shot("30b_gold_ground")
-	Input.action_press("move_right")
+	Input.action_press(step_key)
 	for i in 60:
 		await _step(1)
 		if not is_instance_valid(piles[0]) or piles[0].is_queued_for_deletion():
 			break
-	Input.action_release("move_right")
+	Input.action_release(step_key)
 	await _step(3)
 	await _shot("30c_gold_pickup")
 	await _drop(main)
