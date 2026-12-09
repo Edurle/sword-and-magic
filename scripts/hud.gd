@@ -3,6 +3,7 @@ extends CanvasLayer
 ## 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
 ## 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
 ## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
+## 那块面板的正下方贴着右边缘是连击数(ComboReadout, 和 DNF 右上角的 hit 计数一样: 人物这一边打中了几下, 数在 BattleSpace.combo; 没有连击时不显示);
 ## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
 ## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
 ## 地牢里底部那一排的上面是精英 / Boss 的大血条(BigBar): 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
@@ -10,6 +11,7 @@ extends CanvasLayer
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 ## 开着的窗口压到面板里的哪一行, 那一行先收起来(让位, 见 _yield_to_windows); 窗口的位置在 UiWindow。
+## 连击数也一样: 面板整个收起来的时候跟着收, 开着的窗口压到它也收, 位置每帧跟着显示着的那块面板的底边(见 _place_combo)。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label, 换语言的时候 retranslate() 重写一遍;
 ## 每帧重写的那几行(_process)每次都翻译, 自己跟着换; 状态条和大血条里的字是画出来的, 画的时候翻译(I18n 换了语言会让它重画)。
 
@@ -64,7 +66,7 @@ var _status: PanelContainer
 ## 两块面板按地点该不该显示(没被窗口压掉的话): 实际显不显示 = 这个 and 还有没被压掉的行, 见 _yield_to_windows
 var _status_wanted := false
 var _town_wanted := false
-## 上面这几块面板整个收起来(截图用: 缩小镜头拍整个房间的时候不让面板盖着)。见 set_panels_hidden
+## 上面这几块面板和连击数整个收起来(截图用: 缩小镜头拍整个房间的时候不让面板盖着)。见 set_panels_hidden
 var panels_hidden := false
 ## 任务追踪栏(说明面板的下面): 追踪着的任务(QuestLog.tracked)一个一段——名字 + 每个目标一行进度。没有追踪的任务时整块不显示
 var _track: PanelContainer
@@ -78,6 +80,8 @@ var _town_map: TownMap
 var _town_info: VBoxContainer
 ## 上一次写那几行的时候焦点街区里 NPC 的任务记号(见 _sync_town_info): 变了就重写
 var _town_marks := ""
+## 右上角的连击数(挂在状态面板 / 城镇小地图面板的底下, 见 ComboReadout)
+var _combo: ComboReadout
 ## 精英 / Boss 的大血条, 和它现在跟着的: 房间里活着的 Boss(_focus), 或者最近打中的一只精英(_elite)
 var _big_bar: BigBar
 var _focus: Monster = null
@@ -113,6 +117,7 @@ func _ready() -> void:
 	_build_vitals()
 	_build_big_bar()
 	_build_banner()
+	_build_combo()
 
 func _process(_delta: float) -> void:
 	_yield_to_windows()
@@ -186,8 +191,9 @@ func _yield_to_windows() -> void:
 	_track.visible = not panels_hidden and _hide_covered(_track_rows, covers)
 	_status.visible = not panels_hidden and _status_wanted and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
+	_place_combo(covers)
 
-## 把上面这几块面板整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
+## 把上面这几块面板和连击数整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
 ## 所以不能从外面直接改它们的 visible
 func set_panels_hidden(on: bool) -> void:
 	panels_hidden = on
@@ -737,6 +743,32 @@ func _build_big_bar() -> void:
 	_big_bar = BigBar.new()
 	_root.add_child(_big_bar)
 
+## 连击数: 位置每帧在 _place_combo 里摆。不学那两块面板把锚点放在右边——贴着右边缘、靠 GROW_DIRECTION_BEGIN 往左长的控件,
+## 改 size 的时候其实还是往右长(4.7.2 实测: offset_right 跟着挪, 右边缘跑出屏幕); 锚点留在左上, 按现在的宽度直接摆 position
+func _build_combo() -> void:
+	_combo = ComboReadout.new()
+	_root.add_child(_combo)
+
+## 连击数的右边离屏幕右边多远(和那两块面板一样); 它那块面板离上面那块面板(地牢里的状态面板 / 城镇里的小地图)多远
+const COMBO_MARGIN := 16.0
+const COMBO_GAP := 8.0
+
+## 连击数挂在显示着的右上角面板的底下、贴着右边缘(两块面板都没显示的时候回到右上角 16 起——那时压着面板的窗口多半也压着它, 见下), 定它显不显示。
+## 每帧跟着面板的让位一起算: 有连击才显示; 面板整个收起来(panels_hidden)、开着的窗口压到它的时候收起来
+func _place_combo(covers: Array[Rect2]) -> void:
+	_combo.counter = battle.combo if battle != null else null
+	_combo.sync()   # 宽度先定下来, 再按它摆
+	var top := COMBO_MARGIN
+	for panel: Control in [_status, _town_panel]:
+		if panel.visible:
+			top = panel.get_global_rect().end.y + COMBO_GAP
+	_combo.position = Vector2(_root.size.x - COMBO_MARGIN - _combo.size.x, top)
+	var covered := false
+	for r in covers:
+		if _combo.get_global_rect().intersects(r):
+			covered = true
+	_combo.visible = not panels_hidden and _combo.has_combo() and not covered
+
 ## 底部正中那一块(面板), 测试 / 截图用
 func vitals_panel() -> Control:
 	return _vitals
@@ -754,6 +786,10 @@ func special_bar() -> Control:
 ## 精英 / Boss 的大血条, 测试 / 截图用
 func big_bar() -> Control:
 	return _big_bar
+
+## 右上角的连击数(挂着的时候才看得见), 测试 / 截图用
+func combo_readout() -> Control:
+	return _combo
 
 # ---------------------------------------------------------------- 大血条 / 出场提示
 ## 大血条跟着谁: 房间里有活着的 Boss 就一直跟着 Boss; 没有就跟着最近打中的一只还活着的精英(_on_hit_landed)。
@@ -1117,3 +1153,85 @@ class BigBar extends Control:
 	func _text(font: Font, at: Vector2, text: String, color: Color) -> void:
 		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, 3, Color(0, 0, 0, 0.9))
 		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, color)
+
+
+## 右上角的连击数(和 DNF 的 hit 计数一样, 数在 counter = BattleSpace.combo): 一块小面板, 里面一行——连击数是大号的白字黑边,
+## 单位(英文 hit / 中文 击, 见 I18n)是小一号的金字, 贴在数字的右边; 整块贴着屏幕右边缘, 挂在右上角那块面板的底下(位置由 HUD 每帧摆, 见 HUD._place_combo)。
+## 有连击才有大小(没有连击是 0 x 0): HUD 按 has_combo() 定显不显示、按宽度摆位置。底板是界面的面板样式(UiKit.panel_style, 换了皮肤跟着换), 留白也按它的来;
+## 它是不透明的(别的面板是 0.86): 连击数挂的位置正好压着地面右边第一格的格号 Y0, 半透明的话格号会透出来。
+## 文字是画的: 单位画的时候才翻译, 数字不过翻译; 数字换了位数 / 换了语言, 宽度跟着重摆(sync)。画出来的字测试 / 截图从 count_text / unit_text 读。不接鼠标
+class ComboReadout extends Control:
+	## 连击数的字号 / 单位的字号 / 数字和单位之间隔多宽 / 描边多粗(数字 / 单位)
+	const NUMBER_SIZE := 44
+	const UNIT_SIZE := 18
+	## 数字看着有多高(字号的几成; 一般字体的数字是 0.7 上下): 面板按它的高留上下空白, 不按字体自己的行高(那样数字头上空出一大截)。
+	## 皮肤换了字体、数字比这更高的, 多出来的先吃上留白, 再往外才是描边的那 6 像素
+	const DIGIT_HEIGHT := 0.72
+	const GAP := 10.0
+	const OUTLINE := 6
+	const UNIT_OUTLINE := 4
+	## 连击数的颜色: 怪物头顶的名字那种白(背景什么颜色都看得清, 靠黑边和底板)
+	const NUMBER_COLOR := MonsterTag.WHITE
+
+	static var _style: StyleBox = null
+
+	## 数在谁身上(null = 还没上战斗空间; 没有连击的时候这块是 0 x 0)
+	var counter: ComboCounter = null
+	## 上一次摆的时候用的字(数字 + 单位): 变了才重摆
+	var _laid := ""
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	## 现在有没有连击可画(接上了数、连击数 > 0)
+	func has_combo() -> bool:
+		return counter != null and counter.active()
+
+	## 画出来的连击数(没有连击是空串)。不过翻译
+	func count_text() -> String:
+		return str(counter.count) if has_combo() else ""
+
+	## 数字后面跟着的单位(已翻译: 英文 hit / 中文 击)
+	func unit_text() -> String:
+		return I18n.t("hit")
+
+	## 连击数 / 单位变了(打中了、归零了、换了语言)才重摆(大小按现在的字和面板样式的留白)、重画。返回有没有变
+	func sync() -> bool:
+		var text := count_text() + unit_text()
+		if text == _laid:
+			return false
+		_laid = text
+		if _style == null:
+			_style = UiKit.panel_style(Color.TRANSPARENT, true)   # 不透明: 盖住底下的格号(半透明的话 Y0 会透出来)
+		if not has_combo():
+			size = Vector2.ZERO
+		else:
+			size = Vector2(_style.content_margin_left + _number_width() + GAP + _unit_width() + _style.content_margin_right,
+				_style.content_margin_top + NUMBER_SIZE * DIGIT_HEIGHT + _style.content_margin_bottom)
+		queue_redraw()
+		return true
+
+	## 数字这一段多宽 / 单位这一段多宽
+	func _number_width() -> float:
+		return UiKit.font().get_string_size(count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE).x
+
+	func _unit_width() -> float:
+		return UiKit.font().get_string_size(unit_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, UNIT_SIZE).x
+
+	## 字的基线(上留白 + 数字的高): 数字坐在它上面, 单位和数字同一条基线; 单位从数字的右沿 + GAP 起画
+	func _baseline() -> Vector2:
+		return Vector2(_style.content_margin_left, _style.content_margin_top + NUMBER_SIZE * DIGIT_HEIGHT)
+
+	func _draw() -> void:
+		if not has_combo() or _style == null:
+			return
+		draw_style_box(_style, Rect2(Vector2.ZERO, size))
+		var font := UiKit.font()
+		var baseline := _baseline()
+		var edge := Color(0, 0, 0, 0.9)
+		var unit_at := baseline + Vector2(_number_width() + GAP, 0.0)
+		draw_string_outline(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, OUTLINE, edge)
+		draw_string(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, NUMBER_COLOR)
+		draw_string_outline(font, unit_at, unit_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, UNIT_SIZE, UNIT_OUTLINE, edge)
+		draw_string(font, unit_at, unit_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, UNIT_SIZE, UiKit.KEY)

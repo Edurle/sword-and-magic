@@ -5,6 +5,7 @@ extends Node
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
 ## + 暴击伤害(基数 150% + 属性 crit_dmg 的加成, 物理 / 魔法都乘它, 乘数是伤害的最后一步: 防御 -> 属强 -> 暴击)
+## + 连击数(和 DNF 右上角的 hit 计数一样: 人物这一边打中一下加一, 几秒不打 / 换地点归零; 配置、规则、右上角地图底下的那一块)和暴击的伤害数字(变红、放大)
 ## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
 ## + 窗口的位置(拖动、贴角记进设置文件、提到最前; 面板按行让位; 技能树的视口滚动)
 ## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
@@ -1581,6 +1582,8 @@ func _run() -> void:
 	await _test_crit_accuracy()
 	print("=== critical damage: the base is 150% plus the crit_dmg stat for physical and magic alike, and the critical multiplier is the last step of the damage ===")
 	await _test_crit_damage()
+	print("=== combo counter & damage numbers: hits the player's side lands add up under the top-right map and time out (config, rules, UI, Chinese / English); a critical hit's number is red and bigger ===")
+	await _test_combo_counter()
 	print("=== skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips) ===")
 	await _test_objects_config()
 	await _test_strike()
@@ -19758,7 +19761,7 @@ func _test_crit_accuracy() -> void:
 	var big := _floating_node(main, "-%d" % dealt)
 	var tag := _floating_node(main, "CRITICAL")
 	_check(lands.size() == 1 and slime.hp == hp0 - dealt and hitbox != null and hitbox.is_crit(slime) and tag != null and tag.font_size == 13
-		and big != null and big.color == Color("ff9f2e") and big.font_size == 28, "CRIT: in battle a critical hit deals x1.5, the hit box remembers that target was crit, and the damage number is bigger and orange with CRITICAL above it  [hp %d, want %d]" % [slime.hp, hp0 - dealt])
+		and big != null and big.color == Color("ff3b30") and big.font_size == 32, "CRIT: in battle a critical hit deals x1.5, the hit box remembers that target was crit, and the damage number turns red and is enlarged (32 pt against the usual 20) with CRITICAL above it  [hp %d, want %d]" % [slime.hp, hp0 - dealt])
 	await _step(40)
 	# 霸体的目标挨暴击一样算
 	slime.global_position = _at(main, Vector2(980, 464))
@@ -19786,7 +19789,7 @@ func _test_crit_accuracy() -> void:
 	await _step(8)
 	var red := _floating_node(main, "-%d" % taken)
 	_check(from_table and lands.size() == 1 and player.hp == player.max_hp - taken and lands[0][2].is_crit(player) and _floating(main, "CRITICAL")
-		and red != null and red.color == Color("ff5a4a") and red.font_size == 28, "CRIT: a monster's crit comes from its entry (the mirage slime's 20%) and hits physical and magic alike; a critical hit on the character is a bigger, brighter red number")
+		and red != null and red.color == Color("ff5a4a") and red.font_size == 32, "CRIT: a monster's crit comes from its entry (the mirage slime's 20%) and hits physical and magic alike; a critical hit on the character is a bigger (32 pt), brighter red number")
 	var keep := player.defense
 	player.defense = 1000000
 	var never_zero := player.damage_taken(Hitbox.new(wisp, wisp.attack)) == 1 and player.damage_taken(Hitbox.new(wisp, wisp.attack), true) == 2
@@ -20011,7 +20014,7 @@ func _test_crit_damage() -> void:
 	var first: Hitbox = lands[0][2] if lands.size() == 1 else null
 	var big := _floating_node(main, "-84")
 	_check(lands.size() == 1 and lands[0][0] == player and lands[0][1] == target and lands[0][3] == 84 and target.hp == 5000 - 84 and first != null and first.is_crit(target)
-		and big != null and big.font_size == 28 and _floating_node(main, "CRITICAL") != null and player.attack_power == 100.0,
+		and big != null and big.font_size == 32 and _floating_node(main, "CRITICAL") != null and player.attack_power == 100.0,
 		"CRIT ORDER: in battle the rolled critical hit lands that same number (84) - hit_landed carries it, the hit box remembers the crit, the big number floats  [hp %d]" % target.hp)
 	await _step(40)
 	# 护盾吸收的也是乘完暴击的那个数(暴击之后才是减法)
@@ -20117,6 +20120,358 @@ func _test_crit_damage() -> void:
 	_check(applied and per_tick == 13 and ticks.size() == 1 and ticks[0] == 13 and target.hp == before - 13 and lands.is_empty(),
 		"CRIT: damage over time never crits - with a 100%% critical rate a burn (40%% of 100 magic attack a second) still ticks for 13 and is not a hit  [tick %d, hp %d]" % [per_tick, target.hp])
 	await _drop(main)
+
+# ---------------------------------------------------------------- 连击数 / 伤害数字
+## 连击数(和 DNF 右上角的 hit 计数一样, 任务 56): 配置(combat.combo.timeout)、规则(ComboCounter)、打起来的时候什么算一下 / 什么不算、
+## 到了时间归零 / 换地点归零(换房间不归零)、右上角地图底下的那一块(位置 / 让位 / 收起来 / 中英文); 暴击的伤害数字变红、放大
+func _test_combo_counter() -> void:
+	# ---- 配置: character.json 的 combat.combo
+	CharacterDB.ensure_loaded()
+	_check(CharacterDB.errors.is_empty() and CharacterDB.combo_timeout() == 3.0, "COMBO CONFIG: combat.combo.timeout in character.json is 3 seconds  %s" % str(CharacterDB.errors))
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	var fallbacks := true
+	for bad: Variant in [0, -1.5, "soon", true]:
+		(data["combat"] as Dictionary)["combo"] = {"timeout": bad}
+		CharacterDB._reset()
+		CharacterDB._parse(data)
+		CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+		fallbacks = fallbacks and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.combo.timeout") and CharacterDB.combo_timeout() == 3.0
+	_check(fallbacks, "COMBO VALIDATION: a zero / negative / non-numeric / boolean timeout is each reported once and falls back to 3 seconds")
+	(data["combat"] as Dictionary)["combo"] = {"timeout": 1.5, "luck": 1}
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	var unknown := CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.combo 里有不认识的字段 'luck'") and CharacterDB.combo_timeout() == 1.5
+	# 下面几步接着上一份读、中间不清空: 读一遍就该是这一份的样子(_parse 开头自己把每一项清回兜底值, 不靠 _reset), 上一份的 1.5 秒不能带过来。
+	# "整块不写"要直接从 1.5 秒的那一份接着读: 中间先读一份写坏的(它自己会把窗口换成兜底值)就分不出"开头清没清"了(变异检查里是绿的)
+	(data["combat"] as Dictionary).erase("combo")
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	var left_out := CharacterDB.errors.size() == 1 and CharacterDB.combo_timeout() == 3.0
+	(data["combat"] as Dictionary)["combo"] = 5
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	var not_object := CharacterDB.errors.size() == 2 and _reports(CharacterDB.errors, "缺少 combo") and CharacterDB.combo_timeout() == 3.0
+	(data["combat"] as Dictionary)["combo"] = {"timeout": 1.5}
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	var again := CharacterDB.errors.size() == 2 and CharacterDB.combo_timeout() == 1.5
+	var combat: Variant = data["combat"]
+	data.erase("combat")
+	CharacterDB._parse(data)
+	data["combat"] = combat
+	CharacterDB._loaded = true
+	var no_combat := CharacterDB.errors.size() == 2 and CharacterDB.combo_timeout() == 3.0
+	_check(unknown and left_out and not_object and again and no_combat,
+		"COMBO VALIDATION: an unknown field in combat.combo and a block that is not an object are each reported; leaving the block out - or the whole combat block - is fine and reads as 3 seconds again, each right after a 1.5 second one  [%s %s %s %s]" % [unknown, left_out, not_object, no_combat])
+
+	# ---- 规则(不进场景): 加数、窗口从打中的那一下重新算、到了时间 / reset 归零
+	var counter := ComboCounter.new()
+	counter.add()
+	var rule := counter.count == 1 and counter.active() and is_equal_approx(counter.left(), 3.0)
+	counter.add(4)
+	counter.tick(2.5)
+	rule = rule and counter.count == 5 and counter.active() and is_equal_approx(counter.left(), 0.5)
+	counter.add()   # 归零之前又打中: 连击接着数, 窗口重新算
+	counter.tick(2.9)
+	rule = rule and counter.count == 6 and counter.active()
+	counter.tick(0.2)
+	rule = rule and counter.count == 0 and not counter.active() and counter.left() == 0.0
+	counter.tick(10.0)   # 没有连击的时候走表不出事
+	counter.add()
+	counter.reset()
+	rule = rule and counter.count == 0 and not counter.active() and counter.left() == 0.0
+	_check(rule, "COMBO RULE: every hit adds, a hit before the window runs out keeps the count and restarts the window, the window running out or reset() takes it back to 0, ticking with no combo does nothing")
+	(data["combat"] as Dictionary)["combo"] = {"timeout": 1.0}
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	counter.add()
+	var from_config := CharacterDB.errors.is_empty() and counter.left() == 1.0
+	_check(from_config, "COMBO RULE: the window is read from the config the moment a hit lands (combat.combo.timeout 1.0 -> 1 s left)")
+
+	# ---- 打起来的时候: 窗口先放宽到 60 秒——这一段考"什么算一下、什么不算", 别让 3 秒到期搅进来
+	(data["combat"] as Dictionary)["combo"] = {"timeout": 60.0}
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	var main := await _spawn_main()
+	var player := _player(main)
+	var game := _game(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var readout: Control = hud.combo_readout()
+	var combo: ComboCounter = battle.combo
+	var lane := 464.0
+	await _step(2)
+	_check(combo.count == 0 and not combo.active() and not readout.visible and readout.size.x == 0.0, "COMBO: a battle starts with no combo - nothing is shown under the map")
+	var dealt0 := battle.hits_dealt
+	var slime := _spawn_monster(main, "slime", Vector2(720.0, lane))
+	var slime2 := _spawn_monster(main, "slime", Vector2(980.0, lane))   # 站远一点: 普攻的判定框够不着, 下面那一扫(420 宽)够得着
+	for m in [slime, slime2]:
+		m.max_hp = 5000
+		m.hp = 5000
+	var lands: Array = []   # [谁打的, 打的谁, 掉了多少 HP]
+	battle.hit_landed.connect(func(a: Entity, t: Entity, _h: Hitbox, n: int) -> void: lands.append([a, t, n]))
+	# 每一招之前人物和两只怪站回原位(普攻有前冲, 怪挨了会退); 人物手里没有动作
+	var line_up := func() -> void:
+		player.global_position = _at(main, Vector2(620.0, lane))
+		player.velocity = Vector2.ZERO
+		player.facing = 1
+		slime.global_position = _at(main, Vector2(720.0, lane))
+		slime2.global_position = _at(main, Vector2(980.0, lane))
+	var calm := func() -> bool:
+		return player.state == Entity.State.IDLE
+	await _step(2)
+	line_up.call()
+	await _step(2)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)   # 判定 0.1 秒后生效: 第 6 帧命中
+	var number := _floating_node(main, "-%d" % (5000 - slime.hp))
+	var box: Rect2 = readout.get_global_rect()
+	var panel: Rect2 = hud.status_panel().get_global_rect()
+	_check(combo.count == 1 and combo.active() and combo.left() > 59.0 and combo.left() <= 60.0 and battle.hits_dealt == dealt0 + 1 and lands.size() == 1
+		and readout.visible and readout.count_text() == "1" and readout.unit_text() == "hit",
+		"COMBO: the first hit the character lands makes it 1 hit - the same hit the status panel counts; the readout under the map shows it  [%d, '%s' %s]" % [combo.count, readout.count_text(), readout.unit_text()])
+	_check(number != null and number.color == Color("ffd96a") and number.font_size == 20, "DAMAGE NUMBER: an ordinary hit the character deals is the usual 20 pt yellow number")
+	_check(is_equal_approx(box.end.x, 1264.0) and is_equal_approx(box.position.y, panel.end.y + 8.0) and box.position.x > panel.position.x and box.size.x > 0.0,
+		"COMBO UI: the readout hugs the right edge like the panels (16 px) and hangs 8 px under the dungeon status panel  [%s, panel ends %.0f]" % [str(box), panel.end.y])
+	var want := UiKit.font().get_string_size("1", HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + UiKit.font().get_string_size("hit", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE * 2.0
+	var want_h := UiKit.PANEL_TOP + 44.0 * 0.72 + UiKit.PANEL_BOTTOM   # 上留白 + 数字看着的高(字号的 0.72) + 下留白
+	_check(is_equal_approx(box.size.x, want) and is_equal_approx(box.size.y, want_h), "COMBO UI: the plate is as wide as its text plus the panel margins (44 pt number, 18 pt unit) and as high as the margins plus the digits  [%.1f x %.1f, want %.1f x %.1f]" % [box.size.x, box.size.y, want, want_h])
+	await _until(calm, 90)
+	line_up.call()
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	_check(combo.count == 2 and readout.count_text() == "2", "COMBO: a second hit before the window runs out takes it to 2 - the combo goes on instead of starting over")
+	await _until(calm, 90)
+	line_up.call()
+	var wide := AttackDef.make({"duration": 0.4, "active_from": 0.05, "active_to": 0.12, "box": Rect2(4, 0, 420, 124), "damage": 5, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	player.start_attack(wide)
+	await _step(8)
+	_check(combo.count == 4 and battle.hits_dealt == dealt0 + 4 and lands.size() == 4, "COMBO: one hit box touching two monsters is two hits - a sweep across two slimes takes 2 to 4")
+	await _until(calm, 90)
+	line_up.call()
+	var two := AttackDef.make({"duration": 0.5, "active_from": 0.05, "active_to": 0.1, "box": Rect2(4, 0, 420, 124), "damage": 5, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	two.segments.append(AttackDef.make({"active_from": 0.25, "active_to": 0.3, "box": Rect2(4, 0, 420, 124), "damage": 5, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0}))
+	player.start_attack(two)
+	await _step(24)
+	_check(combo.count == 8 and battle.hits_dealt == dealt0 + 8 and lands.size() == 8, "COMBO: every segment of a multi-hit attack counts on its own - two segments across two slimes add 4 (4 -> 8)")
+
+	# 召唤物打中的也算人物的连击(影子分身朝右砍一刀, 够得着的只有第二只史莱姆)
+	await _until(calm, 90)
+	var clone: Monster = MonsterDB.spawn("shadow_clone")
+	clone.team = Entity.Team.PLAYER
+	clone.master = player
+	clone.life = 600.0
+	clone.ai_enabled = false
+	clone.position = _at(main, Vector2(780.0, lane))
+	clone.facing = 1
+	_room(main).world.add_child(clone)
+	await _step(2)
+	clone.start_attack(clone.attack)
+	var struck := await _until(func() -> bool: return lands.size() == 9, 30)   # 分身的判定框(脚前 16 ~ 235)够得着的只有它
+	_check(struck and lands[8][0] == clone and lands[8][1] == slime2 and combo.count == 9 and battle.hits_dealt == dealt0 + 9,
+		"COMBO: a summon's hit counts like the character's own (a shadow clone strikes the second slime: 8 -> 9)")
+
+	# 被护盾全吸收的那一下照样是打中了
+	line_up.call()
+	var hp_before := slime.hp
+	slime.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER, 100)
+	await _step(2)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	_check(combo.count == 10 and battle.hits_dealt == dealt0 + 10 and lands.size() == 10 and lands[9][1] == slime and lands[9][2] == 0 and slime.hp == hp_before,
+		"COMBO: a hit a shield swallows whole is still a hit (hit_landed carries 0, the slime keeps its HP): 9 -> 10")
+	slime.shields.clear()
+
+	# ---- 不算的: 直接调 take_hit、Miss、怪打人物、持续伤害、可破坏物
+	var kept := combo.count
+	var dealt_before := battle.hits_dealt
+	slime.take_hit(player, Hitbox.new(player, wide))
+	_check(combo.count == kept and battle.hits_dealt == dealt_before and slime.hp < hp_before, "COMBO: take_hit called directly never goes through the battle space - it hurts the slime but is no hit for the combo")
+	await _until(calm, 90)
+	line_up.call()
+	slime.evasion = 1000.0
+	var left_before := combo.left()
+	var misses0 := battle.misses_dealt
+	player.start_attack(player.basic_combo[0])
+	await _step(10)
+	_check(battle.misses_dealt == misses0 + 1 and combo.count == kept and combo.left() < left_before, "COMBO: a Miss is no hit and does not restart the window either")
+	slime.evasion = 0.0
+	await _until(calm, 90)
+	var taken0 := battle.hits_taken
+	player.global_position = _at(main, Vector2(slime.global_position.x - 100.0, lane))
+	player.velocity = Vector2.ZERO
+	slime.facing = -1
+	slime.start_attack(slime.attack)
+	var hurt := await _until(func() -> bool: return battle.hits_taken > taken0, 40)
+	_check(hurt and battle.hits_taken == taken0 + 1 and combo.count == kept, "COMBO: a monster hitting the character leaves the combo alone (that one is a hit taken, not dealt)")
+	var ticks := [0]
+	battle.ailment_ticked.connect(func(_t: Entity, _k: String, _s: Entity, _n: int) -> void: ticks[0] += 1)
+	slime2.apply_ailment({"kind": "burn", "chance": 100.0, "time": 2.0, "damage": 50.0}, player)
+	await _step(70)   # 持续伤害每 0.5 秒一跳
+	_check(ticks[0] >= 2 and combo.count == kept and battle.hits_dealt == dealt_before, "COMBO: damage over time ticking away on a monster is no hit either (two burn ticks)")
+	for m in [slime, slime2, clone]:
+		m.free()
+	var smashed := [0]
+	battle.breakable_hit.connect(func(_a: Entity, _h: Hitbox, _b: Breakable) -> void: smashed[0] += 1)
+	var barrel := _spawn_breakable(main, "barrel", _at(main, Vector2(760.0, lane)))
+	await _until(calm, 90)
+	player.global_position = _at(main, Vector2(640.0, lane))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	player.start_attack(player.basic_combo[0])
+	await _step(10)
+	_check(smashed[0] == 1 and combo.count == kept and battle.hits_dealt == dealt_before, "COMBO: smashing a barrel is not a hit on a fighter - the combo does not move")
+	await _clear_breakables(main)
+
+	# ---- 暴击的伤害数字: 变红、放大
+	await _until(calm, 90)
+	var dummy := _spawn_monster(main, "slime", Vector2(760.0, lane))
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	player.crit_rate = 100.0
+	player.global_position = _at(main, Vector2(620.0, lane))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(2)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	var big := _floating_node(main, "-%d" % (5000 - dummy.hp))
+	_check(big != null and big.color == Color("ff3b30") and big.font_size == 32 and _floating_node(main, "CRITICAL") != null and combo.count == kept + 1,
+		"DAMAGE NUMBER / COMBO: a critical hit the character deals is a red 32 pt number with CRITICAL above it (an ordinary hit: yellow 20), and it counts like any hit")
+	player.crit_rate = 0.0
+
+	# ---- 界面: 面板整个收起来的时候跟着收; 开着的窗口压到它也收; 换了语言单位跟着换、宽度跟着重摆
+	hud.set_panels_hidden(true)
+	_check(not readout.visible and combo.count == kept + 1, "COMBO UI: hiding the panels for a zoomed-out shot takes the readout with them (the combo itself is untouched)")
+	hud.set_panels_hidden(false)
+	await _step(2)
+	await _press("toggle_inventory")
+	await _step(4)
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var inventory: Rect2 = items._window.get_global_rect()
+	var gave_way: bool = items.is_open() and inventory.position.y < 340.0 and inventory.end.x > 1200.0 and not readout.visible
+	await _press("toggle_inventory")
+	await _step(2)
+	_check(gave_way and not items.is_open() and readout.visible, "COMBO UI: with the inventory window open over that corner the readout gives way like a panel row, and is back when it closes  [inventory %s]" % str(inventory))
+	var shown := combo.count
+	var want_en := UiKit.font().get_string_size(str(shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + UiKit.font().get_string_size("hit", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE * 2.0
+	var want_zh := UiKit.font().get_string_size(str(shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + UiKit.font().get_string_size("击", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE * 2.0
+	var in_english: bool = readout.unit_text() == "hit" and is_equal_approx(readout.size.x, want_en)
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var in_chinese: bool = readout.unit_text() == "击" and readout.count_text() == str(shown) and readout.visible and is_equal_approx(readout.size.x, want_zh) \
+		and is_equal_approx(readout.get_global_rect().end.x, 1264.0)
+	I18n.set_locale("en")
+	await _step(2)
+	_check(in_english and in_chinese and readout.unit_text() == "hit" and is_equal_approx(readout.size.x, want_en) \
+		and is_equal_approx(readout.get_global_rect().end.x, 1264.0) and I18n.t("hit") == "hit",
+		"COMBO UI: the unit follows the language (English hit / Chinese 击), the number is not translated, and the plate is laid out again - still hugging the right edge  [en %.0f, zh %.0f]" % [want_en, want_zh])
+
+	# ---- 到了时间归零(读回真正的配置: 窗口 3 秒, 打中的那一刻读)
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	await _until(calm, 90)
+	player.global_position = _at(main, Vector2(620.0, lane))
+	player.facing = 1
+	await _step(2)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	var fresh := combo.count == shown + 1 and combo.left() > 2.8 and combo.left() <= 3.0
+	await _step(120)
+	var left_mid := combo.left()
+	var still := combo.count == shown + 1 and readout.visible and left_mid > 0.8
+	await _step(70)
+	_check(fresh and still, "COMBO: the window is the config's again once it is read back (3 s from the hit), and the combo is still there 2 seconds on  [%.2f s left]" % left_mid)
+	_check(combo.count == 0 and not combo.active() and combo.left() == 0.0 and not readout.visible and readout.count_text() == "" and readout.size.x == Vector2.ZERO.x,
+		"COMBO: 3 seconds after the last hit the count is gone and the readout with it")
+
+	# 归零和打中撞在同一帧上: 走表排在结算之后——窗口的最后那一帧又打中, 连击接着数(先走表再结算的话那一帧先归零、再从 1 数起)。
+	# 先量两个数(都是定死的; 量出来再用, 不凭印象写"第几帧"): 没人打的时候记一下之后第几帧归零、普攻从 start_attack 起第几帧命中;
+	# 再让命中落在那一帧的前一帧 / 那一帧 / 后一帧。挨打的是上面那只 dummy(最早的两只和影子分身在持续伤害那一步就收走了)
+	var park := func() -> void:
+		player.global_position = _at(main, Vector2(620.0, lane))
+		player.velocity = Vector2.ZERO
+		player.facing = 1
+		dummy.global_position = _at(main, Vector2(760.0, lane))
+	await _until(calm, 90)
+	var expire_at := 0
+	for f: int in 240:
+		if f == 0:
+			combo.reset()
+			combo.add()
+		await _step(1)
+		if combo.count == 0:
+			expire_at = f + 1
+			break
+	park.call()
+	await _step(2)
+	var lands0 := lands.size()
+	var hit_at := 0
+	player.start_attack(player.basic_combo[0])
+	for f: int in 20:
+		await _step(1)
+		if lands.size() > lands0:
+			hit_at = f + 1
+			break
+	var edge: Array[int] = []
+	var landed := expire_at > 0 and hit_at > 0
+	for lead: int in [expire_at - hit_at - 1, expire_at - hit_at, expire_at - hit_at + 1]:
+		await _until(calm, 90)
+		park.call()
+		combo.reset()
+		combo.add()
+		lands0 = lands.size()
+		await _step(lead)
+		player.start_attack(player.basic_combo[0])
+		await _step(hit_at + 2)
+		landed = landed and lands.size() == lands0 + 1
+		edge.append(combo.count)
+	combo.reset()
+	_check(landed and edge == [2, 2, 1], "COMBO: the window is ticked after the hits are resolved, so a hit on the very frame the window runs out keeps the combo going - one frame earlier it survives as well, one frame later it starts over from 1  [expires on frame %d, the hit lands on frame %d after start_attack: %s]" % [expire_at, hit_at, str(edge)])
+
+	# ---- 换房间不归零、换地点归零(窗口又放宽, 别让到期搅进来); 城镇里挂在城镇小地图面板的底下
+	(data["combat"] as Dictionary)["combo"] = {"timeout": 60.0}
+	CharacterDB._reset()
+	CharacterDB._parse(data)
+	CharacterDB._loaded = true
+	await _until(calm, 90)
+	player.start_attack(player.basic_combo[0])
+	await _step(8)
+	var held := combo.count == 1 and combo.active()
+	await game.enter_dungeon(_make_dungeon("combo_rooms", "Combo Rooms", 1, 5, Vector2i(5, 5)), DungeonLayout.from_cells(CROSS, START, BOSS))
+	await _settle(main)
+	_check(held and combo.count == 0 and not readout.visible, "COMBO: changing place (entering a dungeon) takes the combo away")
+	battle.combo.add()   # 探针: 起点房里没有怪, 直接记一下, 换个房间看它还在不在
+	await _step(2)
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(1216.0 - 120.0, 464), 60)
+	await _settle(main)
+	_check(went and _dungeon(main).cell != START and combo.count == 1 and combo.active() and readout.visible, "COMBO: changing rooms inside a dungeon keeps the combo - only time ends it there")
+	await game.enter_town()
+	await _settle(main)
+	_check(game.place is PlaceMap and combo.count == 0 and not combo.active() and not readout.visible, "COMBO: going back to town takes the combo away")
+	battle.combo.add()   # 探针: 城镇里没有战斗, 看它挂在哪一块面板的底下
+	await _step(2)
+	box = readout.get_global_rect()
+	var town_panel: Rect2 = hud.town_panel().get_global_rect()
+	var in_town: bool = readout.visible and readout.count_text() == "1" and is_equal_approx(box.end.x, 1264.0) \
+		and is_equal_approx(box.position.y, town_panel.end.y + 8.0) and not hud.status_panel().visible
+	await _press("toggle_inventory")
+	await _step(4)
+	in_town = in_town and not readout.visible
+	await _press("toggle_inventory")
+	await _step(2)
+	_check(in_town and readout.visible, "COMBO UI: in town the readout hangs under the town map panel instead (same corner, same margin), and gives way to the inventory window above it  [panel ends %.0f]" % town_panel.end.y)
+	battle.combo.reset()
+	await _step(2)
+	_check(combo.count == 0 and not readout.visible, "COMBO: reset() clears it (what changing place does)")
+	await _drop(main)
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(CharacterDB.errors.is_empty() and CharacterDB.combo_timeout() == 3.0, "COMBO CONFIG: the real table loads again after the probes (3 seconds)")
 
 # ---------------------------------------------------------------- 通关结算画面
 ## 这一趟的记录(RunLog)和通关结算画面: 进地牢开一份, 记经验和捡起来的怪物掉落; 通关时弹出来(不锁人物, 之后接着捡的也记进去);

@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -18,7 +18,7 @@ extends Node
 ## 17e 是霸体: 挑飞打在一直霸体的 Boss 身上, 它不飞、闪黄、身上泛黄光),
 ## 17f 是倒地: 连击第三段把食人魔挑飞, 落地之后它躺在地上; 17g 是人物被食人魔打倒(状态面板写着 downed),
 ## 17h 是起身无敌: 人物躺着起来的时候半透明地闪、棒子从身上穿过去(调试绘制: 包围盒外套着白框),
-## 17i 是暴击(数字更大更橙、上面一行 CRITICAL), 17j 是 Miss(剑扫过回避率拉满的幻影史莱姆却落空, 调试绘制里有灰色的叉; 状态面板记着 Missed 1),
+## 17i 是暴击(数字变红、放大——32 号, 任务 56 之前是更橙的 28 号; 上面一行 CRITICAL), 17j 是 Miss(剑扫过回避率拉满的幻影史莱姆却落空, 调试绘制里有灰色的叉; 状态面板记着 Missed 1),
 ## 17k 是人物的回避(史莱姆咬了个空, 绿色的 Miss, dodged 1),
 ## 17l 是冲刺(双击并按住方向键: 冲刺的循环动画, 状态面板写着 dashing), 17m 是跑攻(冲刺中按 J: 往前一记斩), 17n 是前冲跳跃(冲刺中按空格, 人还在空中),
 ## 17o ~ 17t 是近身判定 = 放出去的一个不动的判定区(Strike): 人物的普攻打在食人魔身上(清版 / 开着调试绘制: 青色的包围盒是出招那一刻冻住的身体, 剑伸到框外, 红色 = 判定区)、
@@ -91,7 +91,7 @@ extends Node
 ## 中文的选人界面和创建角色(60d / 60e)、人物窗口(标题是人物的名字, 第一行是职业; 60f)、任务手册里转职任务的奖励(多一段"转职为 ...", 标题旁多了 Traits; 60j)、
 ## 特性窗口(点一行学一级: 名字 / 等级 / 效果 / 这一级要几点; 60h)和它的重置确认框(60i)、交了转职任务之后头顶的飘字(60k)、觉醒的横幅(60l)、
 ## 觉醒之后的技能树(天生具备的技能 1 级、指令锁着的小锁和提示框里多出来的一行; 60g)、升级带的 TP(60m); 60n / 60o 是中文的特性窗口和技能提示框里的那一行。
-## / 61 / 61b
+## / 61 / 61b / 72 / 72b / 72c / 72d / 72e / 72f
 ## 61 / 61b 是通关重置技能冷却: Boss 房里刚放了两个技能(技能栏的两格盖着冷却的遮罩和秒数、法力值条少了一截; 61),
 ## 清空之后(通关横幅 + 结算画面, 遮罩没了、法力值条满了; 61b)。
 ## 62 ~ 62k 是奇遇房的事件(只拍这一段: 命令后面加 -- --part=events; 用的是只允许一种事件的测试地牢, 每间奇遇房抽到的一定是那一件; 清版):
@@ -158,6 +158,13 @@ extends Node
 ## 71g 是调试绘制(画出骨架和量出来的受击框; 运行库只在场景树开着"显示碰撞形状"时才画骨架, F1 一起开关)、71h 是倒地(人物躺在 down 的末尾, 史莱姆被挑飞后躺成一片; 受击框不比倒下之前矮)、71i 是冰冻(停在这一帧、染冰蓝色, 状态条上有图标)、
 ## 71j 是不用做场景的怪(带着场景的 / 不做场景的 / 不做场景的召唤物, 和人物站一排)、71k 是物品栏窗口(人物是 Spine 时纸娃娃不画: 装备格子中间空着)、
 ## 71l 是转职换骨架(那一档写了自己的骨架就当场换: 探针给剑神配了史莱姆的骨架)。
+## 72 ~ 72f 是连击数和暴击的伤害数字(任务 56; 只拍这一段: 命令后面加 -- --part=combo)。72 是单房间、面板都开着: 人物朝右对最前面一格里的史莱姆连按三下 J,
+## 第三下打中之后右上角状态面板的底下贴着右边缘挂着 "3 hit"(数字是 44 号白字、单位 hit 是 18 号金字, 垫着一块不透明的面板样式的底板——正好盖住地面右边第一格的格号 Y0;
+## 史莱姆身上升着伤害数字, 它被最后一下打倒在地)、
+## 72b 是中文的它(单位是 击)、72c 是三位数(探针: 直接把连击数记成 128, 看它往左长);
+## 72d / 72e 是同一个机位(三块面板收起来)的普通一下(20 号黄字)和暴击(32 号红字, 上面一行 CRITICAL; 挨打的白光退了一大半、数字还浓的时候拍);
+## 72f 是城镇里(探针: 城镇里没有战斗, 直接记一下)——挂在城镇小地图面板的底下。
+## 老镜头里打中之后 3 秒内拍的、面板开着的, 面板底下现在也挂着连击数(哪几张见 AGENTS.md 的截图说明)。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -589,8 +596,11 @@ func _capture_cooldown() -> void:
 	player.level = 10   # 清完这一房不升级: 通关做的事里不掺着升级
 	var d := await _enter_dungeon(main, WorldDB.dungeon("thunder_ruins"), _layout(WorldDB.dungeon("thunder_ruins")))
 	d.jump_to(d.layout.boss_cell)
-	await _step(40)
+	# 进房就先关 AI 再等: 等 40 帧的这段时间里怪在游走(方向是没设种子的随机数), 等完再关它们停在哪每遍不一样——
+	# 房里那只史莱姆有的那一遍游走到升龙斩够得着的地方(Hits dealt 1、连击数那块挂着 1 hit)、有的那一遍够不着(Hits dealt 0), 61 两遍拍出来不一样。
+	# 现在它停在刷出来的位置, 这一刀够不着: Hits dealt 0, 连击数那块不显示
 	_pacify(main)
+	await _step(40)
 	# 和 15c 一样的站位: Boss 在人物斜前方的一格(不同格, 升龙斩够不着它), 它头顶的信息不被右上的面板挡住
 	var boss_mon: Monster = d.room.monsters[0]
 	var mid: Vector2 = d.room.center
@@ -2437,6 +2447,82 @@ func _capture_spine() -> void:
 	_real_tables()
 	Game.new_class = ""
 
+## 72 ~ 72f. 连击数和暴击的伤害数字(任务 56)。只重拍这一组的时候在命令后面加 -- --part=combo
+func _capture_combo() -> void:
+	# 72 ~ 72c. 单房间, 面板都开着: 人物朝右对着史莱姆(站在最前面一格里、面板的下面, 伤害数字落得到看得见的地方)连按三下 J(普攻的三段),
+	#      第三下打中之后右上角状态面板的底下贴着右边缘挂着 "3 hit"
+	var main: Node2D = await _spawn_single()
+	var game := _game(main)
+	var player: Player = game.player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	var hud: CanvasLayer = main.get_node("HUD")
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(停在快捷栏上会画出悬停的框)
+	var slime := _spawn_monster_at(main, "slime", Vector2(715.0, 528.0), 5000)
+	player.global_position = Vector2(625.0, 528.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(20)
+	for gap in [4, 18]:   # 同 17b / 17c: 第二下缓冲着接到第二段, 第三下接挑击
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		await _step(gap)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _until(func() -> bool: return battle.combo.count >= 3, 90)   # 第三段的判定打中了
+	await _step(10)   # 伤害数字升起来一点: 第三下的还浓, 第一下的已经淡上去了
+	await _shot("72_combo_counter")
+
+	# 72b. 中文: 单位是 击
+	I18n.set_locale("zh_CN")
+	await _step(3)
+	await _shot("72b_combo_counter_zh")
+	I18n.set_locale("en")
+	await _step(2)
+
+	# 72c. 三位数(探针: 直接把连击数记成 128), 看它往左长
+	battle.combo.reset()
+	battle.combo.add(128)
+	await _step(4)
+	await _shot("72c_combo_counter_128")
+	battle.combo.reset()
+
+	# 72d / 72e. 同一个机位(三块面板收起来, 好看见数字): 普通的一下是 20 号黄字; 暴击变红、放大(32 号), 上面一行 CRITICAL
+	hud.set_panels_hidden(true)
+	slime.queue_free()   # 被打倒的那只先收走, 这两张里只有食人魔
+	await _step(20)
+	# 食人魔个子高, 名字和血条在头顶上(离数字远): 数字落在它胸口; 挨打的白光退了一大半、数字还浓的时候拍
+	var ogre := _spawn_monster_at(main, "ogre", Vector2(640.0, 528.0), 4000)
+	for crit in [false, true]:
+		ogre.global_position = Vector2(640.0, 528.0)
+		ogre.hp = ogre.max_hp
+		player.global_position = Vector2(560.0, 528.0)
+		player.velocity = Vector2.ZERO
+		player.facing = 1
+		player.crit_rate = 100.0 if crit else 0.0
+		await _step(10)
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		await _step(16)   # 第 7 帧命中, 顿帧 4 帧; 再过几帧白光退了一大半、数字升起来还浓(八成)
+		await _shot("72e_critical_red" if crit else "72d_hit_normal")
+		await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+		await _step(60)
+	await _drop(main)
+
+	# 72f. 城镇里(探针: 城镇里没有战斗, 直接记一下): 挂在城镇小地图面板的底下
+	main = await _spawn()
+	battle = main.get_node("Battle")
+	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	await _step(170)   # 等地名横幅淡掉
+	battle.combo.add(3)
+	await _step(4)
+	await _shot("72f_combo_town")
+	await _drop(main)
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -2461,7 +2547,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -2497,8 +2583,10 @@ func _run_part() -> void:
 			await _capture_look()
 		"spine":
 			await _capture_spine()
+		"combo":
+			await _capture_combo()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -5668,3 +5756,4 @@ func _capture_zh() -> void:
 	await _capture_art()
 	await _capture_look()
 	await _capture_spine()   # 71 ~ 71l(要装着 Spine 的运行库, 没装时跳过)
+	await _capture_combo()   # 72 ~ 72f

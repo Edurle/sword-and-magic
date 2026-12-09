@@ -19,6 +19,8 @@ extends Node
 ##             一个判定框先碰可破坏物、再碰实体: 不穿透的飞行物碰上它就到此为止
 ##   陷阱(和 DNF 的地刺一样, 见 Trap): 房间里的东西, 到时候 / 被人物踩上去弹出来伤人。计时在这里走(_tick_traps, 排在实体和判定框之后):
 ##             只伤人物这一边的实体、脚底在范围里就算; 不掷命中、不暴击、不算"打中"(没有 hit_landed / hit_taken), 发 trap_triggered / trap_hit
+##   连击数(和 DNF 右上角的 hit 计数一样): 人物这一边每打中一下(就是下面记进 hits_dealt 的那一下)加一, 最后一下之后 combat.combo.timeout 秒
+##             不再打中就归零(规则在 ComboCounter, 数在 combo; 走表在 _physics_process, 排在结算之后; 换地点由 main.gd 归零)
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
 ##   持续区域不看格: 脚底在它的椭圆里的目标都算(Hitbox.area)。
@@ -89,6 +91,8 @@ var hits_taken := 0
 ## 人物打空的次数 / 怪打人物落空的次数(人物躲开的)
 var misses_dealt := 0
 var misses_dodged := 0
+## 连击数(见 ComboCounter): 人物这一边打中了几下、还有多久归零
+var combo := ComboCounter.new()
 
 ## 在 _enter_tree 而不是 _ready 里加入分组: 所有实体的 _ready 都晚于整棵树的 enter_tree,
 ## 这样 Entity._ready() 里一定能通过 "battle_space" 分组找到这个节点
@@ -109,6 +113,7 @@ func _sync_debug_draw() -> void:
 func _physics_process(delta: float) -> void:
 	_resolve_hits()
 	_tick_traps(delta)
+	combo.tick(delta)   # 排在结算之后: 打中的那一帧窗口是满的
 
 func _process(delta: float) -> void:
 	for i in range(lane_misses.size() - 1, -1, -1):
@@ -259,6 +264,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				continue
 			if attacker.team == Entity.Team.PLAYER:
 				hits_dealt += 1
+				combo.add()
 			else:
 				hits_taken += 1
 			# 暴击: 物理伤害看攻方的物理暴击率, 魔法伤害看魔法暴击率。记在判定框上, 听 hit_landed / hit_taken 的人自己查

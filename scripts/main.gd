@@ -36,9 +36,12 @@ extends Node2D
 @onready var system_ui: SystemUI = $SystemUI
 @onready var game: Game = $Game
 
-## 暴击的数字和它上面那行 CRITICAL 的颜色(比普通的数字更橙); 打在人物身上的暴击是更亮的红
-const CRIT_COLOR := Color("ff9f2e")
+## 暴击的数字的颜色(和 DNF 不一样, 按这边的规矩: 暴击变红、放大): 人物打出的暴击是红字(普通的是黄字); 打在人物身上的暴击是更亮的红(普通的已经是红)
+const CRIT_COLOR := Color("ff3b30")
 const CRIT_TAKEN := Color("ff5a4a")
+## 暴击 / 普通的伤害数字的字号(暴击是普通的 1.6 倍)
+const HIT_SIZE := 20
+const CRIT_SIZE := 32
 ## 没打中(和 DNF 的 Miss 一样): 人物打空的是灰白色, 人物躲开的是绿色
 const MISS_COLOR := Color("c8d0e0")
 const DODGE_COLOR := Color("9fe36a")
@@ -218,8 +221,10 @@ func _on_breakable_hit(_attacker: Entity, _hitbox: Hitbox, breakable: Breakable)
 	if is_instance_valid(breakable):
 		Sound.play("breakable_hit", breakable.foot())
 
-## 换了地点: 进地牢的时候一声(audio.json 的 door); 地牢里的清空房间 / 通关的声音接在它自己的信号上
+## 换了地点: 进地牢的时候一声(audio.json 的 door); 地牢里的清空房间 / 通关的声音接在它自己的信号上;
+## 连击数归零(上一趟 / 刚才在地牢里的连击不带到新的地点去, 见 ComboCounter)
 func _on_place_changed(place: Node) -> void:
+	battle.combo.reset()
 	if place is Dungeon:
 		Sound.play("door")
 		var d := place as Dungeon
@@ -242,7 +247,8 @@ func _on_entity_died(entity: Entity) -> void:
 	else:
 		Sound.play("die", entity.global_position)
 
-## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(和 DNF 一样)数字更大、更亮, 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译。
+## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(任务 56): 数字变红、放大(打出的从黄变红, 挨到的本来是红、只放大),
+## 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译。连击数不在这里加(它数的是 BattleSpace._resolve 里那一下, Miss 了就没有飘字)。
 ## damage 是目标实际掉的 HP(任务 54): 被护盾全吸收的那一下是 0, 不飘 "-0"——吸收了多少由 _on_shield_absorbed 另外飘
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	var overlap := hitbox.world_rect().intersection(target.bounds)
@@ -252,9 +258,9 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		FloatingText.spawn(fx_layer, pos + Vector2(0, -22), "CRITICAL", UiKit.KEY, 13)
 	if damage > 0:
 		if attacker.team == Entity.Team.PLAYER:
-			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), 28 if crit else 20)
+			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), CRIT_SIZE if crit else HIT_SIZE)
 		else:
-			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), 28 if crit else 20)
+			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), CRIT_SIZE if crit else HIT_SIZE)
 	if target.arena != null:
 		FloatingText.spawn(fx_layer, pos + Vector2(0, 20), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
 	# 声音: 人物挨打是 hurt(挨打 / 倒下的配音一次只放一句), 别的是暴击 / 普通的一下

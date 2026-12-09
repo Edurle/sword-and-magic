@@ -31,6 +31,8 @@ extends RefCounted
 ##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
 ##                          shield: 没写盾值的护盾默认吸收多少伤害(任务 54): {"physical": 物理护盾的盾值, "magic": 魔法护盾的盾值}(> 0, 不写 100)。
 ##                                盾值 = 护盾一共能吸收多少对得上的伤害, 扣完就碎。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
+##                          combo: {"timeout": 连击数的窗口(秒, > 0; 不写 3)}——最后一下打中之后这么多秒不再打中, 连击数就归零(和 DNF 右上角的
+##                                hit 计数一样, 规则在 ComboCounter / BattleSpace, 界面在 HUD)
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -160,6 +162,8 @@ const DEFAULT_AILMENT_GAP := 50
 const DEFAULT_AILMENT_TIME := 1.0
 ## 护盾默认盾值的兜底值: 配置里缺了 / 写坏了用它。只写了种类、没写盾值的护盾, 物理 / 魔法的盾值各是这么多
 const DEFAULT_SHIELD_AMOUNT := 100.0
+## 连击数的窗口的兜底值(秒): 配置里缺了 / 写坏了用它。最后一下打中之后 3 秒不再打中, 连击数就归零
+const DEFAULT_COMBO_TIMEOUT := 3.0
 const PATH := "res://data/character.json"
 ## 特殊能力条靠什么涨(职业表里 special.gain 的键)。hit 是任何一下打中(普攻和技能都算); basic 只有普通攻击打中才另涨这一项(地面连击 / 空中攻击 / 跑攻,
 ## 女战士的战意靠它), 技能打中的不算
@@ -205,6 +209,8 @@ static var _ailment_gap := DEFAULT_AILMENT_GAP
 static var _ailment_time := DEFAULT_AILMENT_TIME
 ## 护盾的默认盾值: SHIELD_IDS 里的键 -> 没写盾值的这种护盾一共能吸收多少对得上的伤害
 static var _shield_amount: Dictionary = {}
+## 连击数的窗口(秒): 最后一下打中之后这么久不再打中就归零
+static var _combo_timeout := DEFAULT_COMBO_TIMEOUT
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -256,6 +262,7 @@ static func _reset() -> void:
 	_ailment_gap = DEFAULT_AILMENT_GAP
 	_ailment_time = DEFAULT_AILMENT_TIME
 	_shield_amount.clear()
+	_combo_timeout = DEFAULT_COMBO_TIMEOUT
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -395,8 +402,8 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
-## 属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100; 里面的值写坏了换成能用的
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
+## 属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100、连击数 3 秒归零; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -409,12 +416,13 @@ static func _parse_combat(v) -> void:
 	_ailment_chance = DEFAULT_AILMENT_CHANCE
 	_ailment_gap = DEFAULT_AILMENT_GAP
 	_ailment_time = DEFAULT_AILMENT_TIME
+	_combo_timeout = DEFAULT_COMBO_TIMEOUT
 	if v == null:
 		return
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -454,6 +462,12 @@ static func _parse_combat(v) -> void:
 			_fail("combat.shield.%s 要 > 0(没写盾值的这种护盾一共能吸收多少伤害): '%s'" % [id, str(shield.get(id))])
 			amount = DEFAULT_SHIELD_AMOUNT
 		_shield_amount[id] = amount
+	var combo := _block(v, "combo")
+	_check_keys(combo, ["timeout"], "combat.combo")
+	_combo_timeout = _number(combo.get("timeout", DEFAULT_COMBO_TIMEOUT), "combat.combo.timeout", -INF, DEFAULT_COMBO_TIMEOUT)
+	if _combo_timeout <= 0.0:
+		_fail("combat.combo.timeout 要 > 0(最后一下打中之后这么多秒不再打中, 连击数就归零): '%s'" % str(combo.get("timeout")))
+		_combo_timeout = DEFAULT_COMBO_TIMEOUT
 
 ## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield), 读成 ShieldSpec 的列表(按配置里的顺序、种类不重复):
 ##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield)
@@ -824,6 +838,12 @@ static func ailment_time_per_level() -> float:
 static func shield_amount(kind: int) -> float:
 	ensure_loaded()
 	return float(_shield_amount.get(SHIELD_IDS[kind], DEFAULT_SHIELD_AMOUNT))
+
+# ---------------------------------------------------------------- 连击数
+## 连击数的窗口(秒): 最后一下打中之后这么久不再打中, 连击数就归零(和 DNF 右上角的 hit 计数一样)。数在 BattleSpace.combo(ComboCounter)
+static func combo_timeout() -> float:
+	ensure_loaded()
+	return _combo_timeout
 
 ## kind 这种护盾在提示框里的一句(已翻译): 吸收多少伤害(amount 是已经按语言写好的数, 见 I18n.num)、还做什么
 static func shield_text(kind: int, amount: String) -> String:
