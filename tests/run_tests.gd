@@ -19,6 +19,7 @@ extends Node
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
 ## + 可破坏物(breakables.json 和地牢配置里的 breakables: 木桶 / 罐子挨人物这边的打会碎、碎了掉东西; 配置、房间里的摆放、同格 / 一下算一下 / 飞行物 / 区域 / 召唤物、碎了之后)
 ## + 设置(开关和按键: 能改键的动作、冲突交换、至少留一个键、设置文件)、系统菜单 / 选项窗口(Esc、两页、改键的流程、键帽跟着换、返回角色选择 / 退出游戏)、指令的奖励和开关
+## + 状态面板的开关(地牢里右上角那块调试面板: 默认开着, 热键 F3 / 选项窗口里的开关把它收起来, 记进设置文件; 城镇小地图不受影响)
 ## + 多语言的细节(可数的话按数量挑形式: 英文单 / 复数、中文一种、按语言的复数规则; 数字的写法: 千分位 / 小数点配在语言列表里、数字的字形由引擎换、金币 / 经验 / 小数跟着走)
 ## + 区域 / 地牢的解锁(到了等级、通关了前面的地牢才开: 配置的读取和校验、成了一圈的条件、开没开的查询、升级 / 通关之后开了的报一声、大地图上锁着的样子、锁着的进不去)
 ## + 自然回复(HP / MP 每秒回多少: 配置按等级、乘体力 / 精神、乘回复量的加成(装备 / 增益 / 减益); 死了 / 满了不回、HP 的小数先攒着、通关 / 复活 / 读档回满; 人物窗口的两行)
@@ -1687,9 +1688,10 @@ func _run() -> void:
 	await _test_save_slots()
 	print("=== jobs & traits: the UI - the character window's class row, the skill tree by class and the command lock, the trait window, advancement and TP announced, a language switch ===")
 	await _test_jobs_ui()
-	print("=== settings: the switches and the key bindings (what can be rebound, swapping keys, every action keeps a key, the settings file); the system menu (Esc) and the options window ===")
+	print("=== settings: the switches and the key bindings (what can be rebound, swapping keys, every action keeps a key, the settings file); the system menu (Esc) and the options window; the dungeon status panel's switch and hotkey ===")
 	await _test_settings()
 	await _test_system_menu()
+	await _test_status_panel()
 	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
 	await _test_i18n_tables()
 	await _test_i18n_switch()
@@ -22205,7 +22207,7 @@ func _test_windows() -> void:
 	await _press("toggle_skills")
 	await _step(4)
 	vis = _help_visible(hud)
-	_check(vis.size() == 10 and not vis.has("R  play again (new layout)        B  back to town        F1  debug draw      F2  language") and vis.has("1 2 3 4 5 6  quick items      Q E F G H C  cast skills")
+	_check(vis.size() == 10 and not vis.has("R  play again (new layout)        B  back to town        F1  debug draw      F2  language") and vis.has("1 2 3 4 5 6  quick items      Q E F G H C  cast skills      F3  status panel")
 		and _rows_uncovered(hud._help) and skills.is_home(), "WINDOWS: the skill window (top 277) still reaches over the dungeon help panel's last line - that one line hides, the other ten stay on show")
 	await _press("toggle_inventory")
 	await _step(4)
@@ -24968,9 +24970,9 @@ func _test_settings() -> void:
 	Settings.set_option("no_such", true)
 	var cfg := ConfigFile.new()
 	cfg.load(Settings.save_path)
-	_check(Settings.option("commands") and Settings.option("confirm_sell") and not Settings.option("no_such") and Settings.keys_of("no_such").is_empty()
+	_check(Settings.option("commands") and Settings.option("confirm_sell") and Settings.option("status_panel") and not Settings.option("no_such") and Settings.keys_of("no_such").is_empty()
 		and Settings.primary_key("no_such") == KEY_NONE and Settings.primary_key("ui_cancel") == KEY_ESCAPE and not cfg.has_section_key(Settings.SECTION_OPTIONS, "no_such"),
-		"SETTINGS: both switches are on by default; an unknown option / action is off / empty, and writing to it changes nothing")
+		"SETTINGS: all three switches (skill commands, confirming rare sales, the dungeon status panel) are on by default; an unknown option / action is off / empty, and writing to it changes nothing")
 
 	# 键的显示名
 	var names: Array = [Settings.key_text(KEY_SPACE), Settings.key_text(KEY_ENTER), Settings.key_text(KEY_ESCAPE), Settings.key_text(KEY_UP), Settings.key_text(KEY_LEFT),
@@ -25020,12 +25022,13 @@ func _test_settings() -> void:
 
 	# ---- 记进设置文件: 重新读一遍还在(开关也是); 默认的那一套只记一次, 不会被改过的键换掉
 	Settings.set_option("commands", false)
+	Settings.set_option("status_panel", false)
 	Settings._reset()
 	Settings.ensure_loaded()
 	cfg = ConfigFile.new()
 	var kept_file: bool = (cfg.load(Settings.save_path) == OK and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_S])
-		and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B]) and not Settings.option("commands") and Settings.option("confirm_sell")
-		and cfg.get_value("keys", "attack") == [KEY_K, 0] and cfg.get_value("options", "commands") == false and _map_keys("attack") == PackedInt32Array([KEY_K])
+		and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B]) and not Settings.option("commands") and Settings.option("confirm_sell") and not Settings.option("status_panel")
+		and cfg.get_value("keys", "attack") == [KEY_K, 0] and cfg.get_value("options", "commands") == false and cfg.get_value("options", "status_panel") == false and _map_keys("attack") == PackedInt32Array([KEY_K])
 		and Settings._defaults["attack"] == PackedInt32Array([KEY_J, KEY_NONE]) and Settings._defaults["move_up"] == PackedInt32Array([KEY_W, KEY_UP]))
 	_check(kept_file, "SETTINGS: the keys and switches are written to the settings file and read back after a restart; the remembered defaults stay project.godot's")
 	Settings.reset_keys()
@@ -25037,7 +25040,8 @@ func _test_settings() -> void:
 		"SETTINGS: reset_keys puts every key back to project.godot's set, and that is what is saved")
 	Settings.reset_options()
 	cfg = ConfigFile.new()
-	_check(Settings.option("commands") and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "commands") == true, "SETTINGS: reset_options puts the switches back to their defaults, in the file too")
+	_check(Settings.option("commands") and Settings.option("status_panel") and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "commands") == true
+		and cfg.get_value("options", "status_panel") == true, "SETTINGS: reset_options puts the switches back to their defaults (the status panel's too), in the file as well")
 
 	# ---- 和语言 / 窗口位置是同一个文件: 各写各的段, 互不覆盖
 	var shared := "user://tests_shared.cfg"
@@ -25064,6 +25068,7 @@ func _test_settings() -> void:
 	cfg = ConfigFile.new()
 	cfg.set_value("options", "commands", 0)
 	cfg.set_value("options", "confirm_sell", false)
+	cfg.set_value("options", "status_panel", 1)
 	cfg.set_value("options", "no_such", true)
 	cfg.set_value("keys", "attack", [KEY_K])
 	cfg.set_value("keys", "jump", [KEY_G, "x"])
@@ -25076,7 +25081,7 @@ func _test_settings() -> void:
 	cfg.save(Settings.save_path)
 	Settings._reset()
 	Settings.ensure_loaded()
-	var broken: bool = (Settings.option("commands") and not Settings.option("confirm_sell") and Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("jump") == PackedInt32Array([KEY_SPACE, KEY_NONE])
+	var broken: bool = (Settings.option("commands") and not Settings.option("confirm_sell") and Settings.option("status_panel") and Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("jump") == PackedInt32Array([KEY_SPACE, KEY_NONE])
 		and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_NONE]) and Settings.keys_of("pick_up") == PackedInt32Array([KEY_X, KEY_NONE]) and Settings.keys_of("toggle_debug") == PackedInt32Array([KEY_F1, KEY_NONE])
 		and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_B, KEY_NONE]) and Settings.keys_of("toggle_skills") == PackedInt32Array([KEY_L, KEY_NONE]) and Settings.keys_of("no_such_action").is_empty()
 		and _map_keys("toggle_skills") == PackedInt32Array([KEY_L]))
@@ -25208,12 +25213,15 @@ func _test_system_menu() -> void:
 	for i in I18n.locales().size():
 		langs.append(sys.language_button(i).text)
 	_check(langs == ["English", "简体中文"] and sys.switch_button("commands").text == "ON" and sys.switch_button("confirm_sell").text == "ON"
+		and sys.switch_button("status_panel").text == "ON"
 		and sys.description_text("commands") == "Tap a skill's command to cast it: 20% of its MP cost comes back."
-		and sys.description_text("confirm_sell") == "The shop asks before selling rare, epic or legendary gear.",
-		"OPTIONS: the Game page - a button per language and the two switches (skill commands, confirming rare sales), both ON, each with a line of explanation")
+		and sys.description_text("confirm_sell") == "The shop asks before selling rare, epic or legendary gear."
+		and sys.description_text("status_panel") == "The top-right panel in dungeons. F3 hides it too.",
+		"OPTIONS: the Game page - a button per language and the three switches (skill commands, confirming rare sales, the dungeon status panel), all ON, each with a line of explanation")
 	await _mouse_click(at.call(sys.language_button(1)))
 	var zh_page: bool = (I18n.current() == "zh_CN" and sys.options_title_text() == "选项" and sys.back_button().text == "返回" and sys.reset_button().text == "恢复默认"
-		and sys.tab_button(1).text == "按键" and sys.switch_button("commands").text == "开" and sys.description_text("confirm_sell") == "商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。")
+		and sys.tab_button(1).text == "按键" and sys.switch_button("commands").text == "开" and sys.switch_button("status_panel").text == "开" and sys.description_text("confirm_sell") == "商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。"
+		and sys.description_text("status_panel") == "地牢里右上角的面板, 按 F3 也能开关。")
 	await _mouse_click(at.call(sys.language_button(0)))
 	_check(zh_page and I18n.current() == "en" and sys.options_title_text() == "Options", "OPTIONS: the language buttons switch the language and the whole window follows (back to English afterwards)")
 	# 开关: 点一下关、再点一下开, 立刻生效、写进设置文件; 说明面板里讲指令的那一行跟着变
@@ -25229,7 +25237,8 @@ func _test_system_menu() -> void:
 	# ---- Keys 页: 每个动作两格键位, 一排三个
 	await _mouse_click(at.call(sys.tab_button(1)))
 	var caps: bool = (sys.key_button("attack", 0).text == "J" and sys.key_button("attack", 1).text == "—" and sys.key_button("move_up", 0).text == "W" and sys.key_button("move_up", 1).text == "↑"
-		and sys.key_button("switch_language", 0).text == "F2" and sys.key_button("jump", 0).text == "Space" and sys.key_label_text("attack") == "Attack" and sys.key_label_text("quick_1") == "Quick item 1")
+		and sys.key_button("switch_language", 0).text == "F2" and sys.key_button("jump", 0).text == "Space" and sys.key_label_text("attack") == "Attack" and sys.key_label_text("quick_1") == "Quick item 1"
+			and sys.key_button("toggle_status_panel", 0).text == "F3" and sys.key_button("toggle_status_panel", 1).text == "—" and sys.key_label_text("toggle_status_panel") == "Status panel")
 	var r_up: Rect2 = sys.key_button("move_up", 0).get_global_rect()
 	var r_down: Rect2 = sys.key_button("move_down", 0).get_global_rect()
 	var r_right: Rect2 = sys.key_button("move_right", 0).get_global_rect()
@@ -25239,7 +25248,7 @@ func _test_system_menu() -> void:
 		"KEYS: the Keys page lists every action by name with its keys (two slots, an empty one shows a dash), three per row in Settings.ACTIONS' order, and says how to change them")
 	# 这一页跟着语言换: 动作的名字、空格 / Esc 的键名
 	await _press("switch_language")
-	var zh_keys: bool = I18n.current() == "zh_CN" and sys.key_label_text("attack") == "攻击" and sys.key_label_text("quick_1") == "快捷栏道具 1" and sys.key_button("move_up", 1).text == "↑" \
+	var zh_keys: bool = I18n.current() == "zh_CN" and sys.key_label_text("attack") == "攻击" and sys.key_label_text("quick_1") == "快捷栏道具 1" and sys.key_label_text("toggle_status_panel") == "状态面板" and sys.key_button("move_up", 1).text == "↑" \
 		and sys.key_button("jump", 0).text == "空格" and sys.keys_hint_text() == "点一下键位 = 改  ·  右键 = 清掉  ·  Esc = 取消"
 	await _press("switch_language")
 	_check(zh_keys and sys.key_label_text("attack") == "Attack" and sys.keys_hint_text() == "Click a key to change it  ·  right-click: clear  ·  Escape: cancel",
@@ -25482,7 +25491,7 @@ func _test_system_menu() -> void:
 	# ---- 地牢里: B / F1 也截住; 返回角色选择多说一句"这一趟不要了"
 	# 按键先改好再进游戏: 界面建的时候读的键帽就是改过之后的(快捷栏 / 技能栏的格子、地牢里的说明面板)
 	Settings.bind("reset", 0, KEY_T)
-	Settings.bind("toggle_debug", 0, KEY_F3)
+	Settings.bind("toggle_debug", 0, KEY_F4)     # F3 从任务 60 起是状态面板的热键, 这里拿 F4 当没人用的键
 	Settings.bind("quick_1", 0, KEY_8)
 	Settings.bind("skill_1", 0, KEY_Z)
 	Settings.bind("toggle_world_map", 0, KEY_M)
@@ -25499,11 +25508,12 @@ func _test_system_menu() -> void:
 	battle = main.get_node("Battle")
 	debug0 = battle.debug_draw
 	var lines := _help_texts(main.get_node("HUD"))
+	var hud_now: CanvasLayer = main.get_node("HUD")
 	var items_now = main.get_node("ItemUI")     # 没有类型(ItemUI / SkillUI 没有 class_name)
 	var skills_now = main.get_node("SkillUI")
-	var built_caps: bool = (lines.has("T  play again (new layout)        B  back to town        F3  debug draw      F2  language")
+	var built_caps: bool = (lines.has("T  play again (new layout)        B  back to town        F4  debug draw      F2  language")
 		and lines.has("Jump         Space        Attack     J        (air attack: J while jumping)")
-		and lines.has("I  inventory      K  skills      P  character      L  quests      X  pick up      Escape  menu") and lines.has("8 2 3 4 5 6  quick items      Z E F G H C  cast skills")
+		and lines.has("I  inventory      K  skills      P  character      L  quests      X  pick up      Escape  menu") and lines.has("8 2 3 4 5 6  quick items      Z E F G H C  cast skills      F3  status panel")
 		and items_now.slot_view(Inventory.Ref.quick(0)).key_label == "8" and skills_now.bar_slot(0).key_label == "Z"
 		and SkillDB.slot_key(0) == "Z" and _world_map(main)._hint.text == "M / Esc  close      click a continent for its map, then a dungeon, then a difficulty")
 	Settings.reset_keys()
@@ -25511,13 +25521,14 @@ func _test_system_menu() -> void:
 	await _press("ui_cancel")
 	await _press("back_to_town")
 	await _press("toggle_debug")
-	var kept_in: bool = sys.is_open() and game.place is Dungeon and battle.debug_draw == debug0
+	await _press("toggle_status_panel")
+	var kept_in: bool = sys.is_open() and game.place is Dungeon and battle.debug_draw == debug0 and Settings.option("status_panel") and hud_now.status_panel().visible
 	await _mouse_click(at.call(sys.menu_button(1)))
 	var run_note: bool = sys.confirm_visible() and sys.confirm_note_texts() == PackedStringArray(["Your progress is saved first.", "The current dungeon run is left behind."])
 	await _mouse_click(at.call(sys.confirm_no()))
 	await _mouse_click(at.call(sys.menu_button(2)))
 	var quit_note: bool = sys.confirm_visible() and sys.confirm_note_texts() == PackedStringArray(["Your progress is saved first."])
-	_check(kept_in and run_note and quit_note, "LEAVE: in a dungeon B and F1 are swallowed too; leaving for the character select adds that the current run is left behind, quitting does not")
+	_check(kept_in and run_note and quit_note, "LEAVE: in a dungeon B, F1 and F3 (the status panel's hotkey) are swallowed too; leaving for the character select adds that the current run is left behind, quitting does not")
 	await _drop(main)
 	# 选人界面的提示也读改过的键
 	Settings.bind("move_up", 0, KEY_T)
@@ -25527,6 +25538,215 @@ func _test_system_menu() -> void:
 	await get_tree().process_frame
 	Settings.reset_keys()
 	_check(title_caps, "KEYS: the character select's hint line reads the rebound keys as well")
+# ---------------------------------------------------------------- 状态面板的开关
+## 地牢里右上角的状态面板(分格 / 命中统计 / 命中规则 / 小地图——玩家说的"调试面板")可以收起来(任务 60): 设置里的 status_panel 默认开着;
+## 热键 toggle_status_panel(默认 F3)只在地牢里有用——翻它、写进设置文件, 下一次开局还是这样; 城镇小地图不归它管;
+## 选项窗口 Game 页的开关 / Keys 页的那一行; 收起来的时候连击数挪到右上角; 系统菜单开着时热键被截住; 改键之后说明面板里的键帽跟着换
+func _test_status_panel() -> void:
+	# ---- 数据层: 默认开着; 热键是能改键的动作之一, 默认 F3
+	Settings.ensure_loaded()
+	var listed := false
+	for entry: Array in Settings.ACTIONS:
+		listed = listed or entry == ["toggle_status_panel", "Status panel"]
+	_check(Settings.option("status_panel") and Settings.OPTIONS.get("status_panel") == true and listed and Settings.keys_of("toggle_status_panel") == PackedInt32Array([KEY_F3, KEY_NONE])
+		and _map_keys("toggle_status_panel") == PackedInt32Array([KEY_F3]) and SkillDB.action_key("toggle_status_panel") == "F3" and InputMap.has_action("toggle_status_panel"),
+		"STATUS PANEL: the switch status_panel is on by default, and toggle_status_panel is one of the rebindable actions, bound to F3")
+	var cfg := ConfigFile.new()
+	_check(cfg.load(Settings.save_path) != OK or not cfg.has_section_key(Settings.SECTION_OPTIONS, "status_panel"),
+		"STATUS PANEL: nothing is written to the settings file while the switch keeps its default")
+
+	# ---- 地牢里: 面板开着; 说明面板的快捷栏那一行写着热键, 面板不变宽(最宽的还是 R / B / F1 / F2 那一行)
+	var main := await _spawn_main()
+	_pacify(main)
+	var game := _game(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var sys: SystemUI = main.get_node("SystemUI")
+	var battle: BattleSpace = main.get_node("Battle")
+	var panel: Control = hud.status_panel()
+	var combo: Control = hud.combo_readout()
+	var help_rect: Rect2 = hud._help.get_parent().get_global_rect()
+	var bars := "1 2 3 4 5 6  quick items      Q E F G H C  cast skills      F3  status panel"
+	await _step(2)
+	var shown: bool = panel.visible and hud.status_panel_wanted() and panel.get_global_rect().position.is_equal_approx(Vector2(664.0, 16.0)) and is_equal_approx(panel.get_global_rect().size.x, 600.0)
+	_check(shown and _help_texts(hud).has(bars) and _help_texts(hud).size() == 11 and is_equal_approx(help_rect.size.x, 572.0),
+		"STATUS PANEL: in a dungeon the status panel shows in the top-right corner (600 wide) and the help panel's quick-bar line names the hotkey - the help panel is no wider than before (572)")
+
+	# ---- 热键(动作事件): 收起来、记进设置文件; 说明面板 / 追踪栏不动; 连击数挪到右上角(两块角上的面板都没显示时从 16 起)
+	await _press("toggle_status_panel")
+	cfg = ConfigFile.new()
+	battle.combo.add(3)
+	await _step(2)
+	var corner: Rect2 = combo.get_global_rect()
+	_check(not panel.visible and not hud.status_panel_wanted() and not Settings.option("status_panel") and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "status_panel") == false
+		and hud._help.get_parent().visible and _help_visible(hud) == _help_texts(hud) and combo.visible and is_equal_approx(corner.position.y, 16.0) and is_equal_approx(corner.end.x, 1264.0),
+		"STATUS PANEL: the hotkey takes the status panel away, writes status_panel = false to the settings file and leaves the help panel whole; the combo count now hangs from the corner itself (16 px from the top and from the right edge)  [%s]" % str(corner))
+	battle.combo.reset()
+
+	# ---- 真的按 F3: 回来, 连击数跟着面板回到底下; 热键是"翻", 不是只会关
+	await _key_tap(KEY_F3)
+	var back: bool = panel.visible and Settings.option("status_panel")
+	battle.combo.add(2)
+	await _step(2)
+	var under: Rect2 = combo.get_global_rect()
+	await _key_tap(KEY_F3)
+	var gone_again: bool = not panel.visible and not Settings.option("status_panel")
+	await _key_tap(KEY_F3)
+	cfg = ConfigFile.new()
+	_check(back and gone_again and panel.visible and is_equal_approx(under.position.y, panel.get_global_rect().end.y + 8.0) and cfg.load(Settings.save_path) == OK
+		and cfg.get_value("options", "status_panel") == true and SkillDB.action_key("toggle_status_panel") == "F3",
+		"STATUS PANEL: a real F3 brings the panel back (the combo count hangs under it again); F3 toggles - once more takes it away, once more brings it back, and the file says so")
+	battle.combo.reset()
+
+	# ---- 开着物品栏窗口(压着面板底下几行, 面板让位)的时候热键照样管用; 放回来还是让位
+	await _press("toggle_inventory")
+	await _step(4)
+	var yielded: bool = panel.visible and not hud._labels["points"].is_visible_in_tree() and hud._labels["lane"].is_visible_in_tree()
+	await _key_tap(KEY_F3)
+	var away_under_window: bool = not panel.visible
+	await _key_tap(KEY_F3)
+	await _step(2)
+	_check(yielded and away_under_window and panel.visible and not hud._labels["points"].is_visible_in_tree() and hud._labels["lane"].is_visible_in_tree(),
+		"STATUS PANEL: with the inventory window covering the panel's lower rows the hotkey still works - the whole panel goes, and comes back yielding to the window as before")
+	await _press("toggle_inventory")
+	await _step(3)
+
+	# ---- 城镇里(开关开着进来): 那个角上是城镇小地图, 状态面板不显示; 热键不做事。只按一下就看开关变没变(按两下翻了又翻回去, 看不出它做没做事)
+	await game.enter_town()
+	await _settle(main)
+	var town_on: bool = hud.town_panel().visible and not panel.visible and not hud.status_panel_wanted() and Settings.option("status_panel")
+	await _press("toggle_status_panel")
+	var on_unchanged: bool = Settings.option("status_panel") and hud.town_panel().visible and not panel.visible
+	await _key_tap(KEY_F3)
+	_check(town_on and on_unchanged and Settings.option("status_panel") and hud.town_panel().visible and not panel.visible,
+		"STATUS PANEL: in town the corner holds the town map, not the status panel (even with its switch on), and the hotkey does nothing there - one press, then a real F3: the switch stays on, the town map keeps showing")
+
+	# ---- 开关关着的时候进城: 城镇小地图照样显示(它不归这个开关管), 热键照样不做事
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _settle(main)
+	await _press("toggle_status_panel")   # 回地牢里按才关得掉
+	await game.enter_town()
+	await _settle(main)
+	var town_off: bool = hud.town_panel().visible and not Settings.option("status_panel")
+	await _press("toggle_status_panel")
+	var off_unchanged: bool = not Settings.option("status_panel") and hud.town_panel().visible
+	await _key_tap(KEY_F3)
+	cfg = ConfigFile.new()
+	_check(town_off and off_unchanged and not Settings.option("status_panel") and hud.town_panel().visible and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "status_panel") == false,
+		"STATUS PANEL: with the switch off the town map still shows in that corner (the switch is not about the town map), and the hotkey still does nothing in town (the file keeps false)")
+
+	# ---- 关着的进地牢: 一开始就没有面板(重读设置文件也是关着的); 热键开回来
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	await _settle(main)
+	_pacify(main)
+	Settings._reset()
+	Settings.ensure_loaded()
+	var starts_hidden: bool = not panel.visible and not Settings.option("status_panel") and not hud.status_panel_wanted() and not hud.town_panel().visible
+	await _key_tap(KEY_F3)
+	_check(starts_hidden and panel.visible and hud.status_panel_wanted(),
+		"STATUS PANEL: entering a dungeon with the switch off starts without the panel (the file is read back and still says off); the hotkey brings it up")
+
+	# ---- 选项窗口: Game 页的开关 ON 和它的说明(带着热键); 菜单开着的时候热键被截住; 开关点一下 = 关, 当场生效(面板在压暗层后面收起来)、写盘
+	await _press("ui_cancel")
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _step(2)
+	var sw: Button = sys.switch_button("status_panel")
+	var on_page: bool = sys.page() == 0 and sw.text == "ON" and sys.description_text("status_panel") == "The top-right panel in dungeons. F3 hides it too." and Settings.option("status_panel")
+	var panel_rect: Rect2 = sys.options_rect()
+	await _press("toggle_status_panel")
+	await _key_tap(KEY_F3)
+	var swallowed: bool = Settings.option("status_panel") and sys.is_open() and sys.page() == 0
+	await _mouse_click(sw.get_global_rect().get_center())
+	await _step(2)
+	cfg = ConfigFile.new()
+	_check(on_page and swallowed and not Settings.option("status_panel") and sw.text == "OFF" and not panel.visible and cfg.load(Settings.save_path) == OK
+		and cfg.get_value("options", "status_panel") == false and panel_rect.size.is_equal_approx(SystemUI.OPTIONS_SIZE) and panel_rect.size.y > 450.0,
+		"OPTIONS: the Game page has the third switch (ON, its line names the hotkey); while the menu is open the hotkey is swallowed, a click on the switch turns the panel off at once and is written to the settings file (the window grew for the third switch: %s)" % str(panel_rect.size))
+
+	# ---- 中文(菜单开着的时候按 F2 换的, 不是在中文下新开的场景): 开关 / 说明 / Keys 页的那一行 / 说明面板里的键帽,
+	#      还有 Game 页里选项的名字(以前换语言不重写它们: Language / 音量那几行留着英文, 任务 60 顺手修了)
+	var en_labels: Array = [sys.option_label_text("Language"), sys.option_label_text("Skill command input"), sys.option_label_text("Confirm selling rare or better"), sys.option_label_text("Status panel"),
+		sys.option_label_text("BGM Volume"), sys.option_label_text("SFX Volume"), sys.option_label_text("Voice Volume"), sys.option_label_text("no such")]
+	await _press("switch_language")
+	await _step(2)
+	var zh_labels: Array = [sys.option_label_text("Language"), sys.option_label_text("Skill command input"), sys.option_label_text("Confirm selling rare or better"), sys.option_label_text("Status panel"),
+		sys.option_label_text("BGM Volume"), sys.option_label_text("SFX Volume"), sys.option_label_text("Voice Volume")]
+	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
+	await _step(3)
+	var r_lang: Rect2 = sys.key_button("switch_language", 0).get_global_rect()
+	var r_new: Rect2 = sys.key_button("toggle_status_panel", 0).get_global_rect()
+	var zh: bool = (I18n.current() == "zh_CN" and sys.switch_button("status_panel").text == "关" and sys.description_text("status_panel") == "地牢里右上角的面板, 按 F3 也能开关。"
+		and sys.key_label_text("toggle_status_panel") == "状态面板" and sys.key_label_text("switch_language") == "语言"
+		and _help_texts(hud).has("1 2 3 4 5 6  快捷栏道具      Q E F G H C  放技能      F3  状态面板"))
+	var keys_page: bool = (sys.page() == 1 and sys.key_button("toggle_status_panel", 0).text == "F3" and sys.key_button("toggle_status_panel", 1).text == "—"
+		and is_equal_approx(r_new.position.y, r_lang.position.y) and r_new.position.x > r_lang.end.x and r_new.end.x <= 1280.0)
+	await _press("switch_language")
+	await _step(2)
+	var en_again: bool = I18n.current() == "en" and sys.switch_button("status_panel").text == "OFF" and sys.key_label_text("toggle_status_panel") == "Status panel"
+	_check(zh and keys_page and en_again and sys.key_button("toggle_status_panel", 0).text == "F3",
+		"STATUS PANEL / KEYS: the switch, its line, the action's name and the help panel's line all follow the language (状态面板, 关); the Keys page lists it next to Language (the tenth row, two slots, F3 and a dash)")
+	var zh_label_list: Array = ["语言", "技能指令输入", "出售稀有及以上装备时确认", "状态面板", "背景音乐音量", "音效音量", "配音音量"]
+	var en_label_list: Array = ["Language", "Skill command input", "Confirm selling rare or better", "Status panel", "BGM Volume", "SFX Volume", "Voice Volume"]
+	_check(en_labels == en_label_list + [""] and zh_labels == zh_label_list and en_labels.size() == 8
+		and [sys.option_label_text("Language"), sys.option_label_text("Status panel"), sys.option_label_text("Voice Volume")] == ["Language", "Status panel", "Voice Volume"],
+		"OPTIONS: switching the language while the options are open rewrites the Game page's option names too - language, the three switches, the three volumes (they used to stay in the language the scene was built in)")
+
+	# ---- 改键: 点这一格按 T -> 绑上 T(没人用); 关了菜单, 说明面板里 / 选项窗口的说明里的键帽是 T, 按 T 真的开关面板
+	await _mouse_click(r_new.get_center())
+	await _key_tap(KEY_T)
+	await _step(2)
+	var rebound: bool = Settings.keys_of("toggle_status_panel") == PackedInt32Array([KEY_T, KEY_NONE]) and sys.status_text() == "" and sys.key_button("toggle_status_panel", 0).text == "T"
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _step(3)
+	var help_t: bool = _help_texts(hud).has("1 2 3 4 5 6  quick items      Q E F G H C  cast skills      T  status panel") and not panel.visible
+	await _key_tap(KEY_T)
+	var t_works: bool = panel.visible and Settings.option("status_panel")
+	await _key_tap(KEY_F3)
+	_check(rebound and help_t and t_works and panel.visible and Settings.option("status_panel") and SkillDB.action_key("toggle_status_panel") == "T",
+		"KEYS: rebinding the hotkey to T works - the help panel's line names T, T toggles the panel and F3 no longer does")
+
+	# ---- 截图脚本临时收起(set_panels_hidden)和这个开关各管各的
+	await _key_tap(KEY_T)   # 开关关着
+	hud.set_panels_hidden(true)
+	hud.set_panels_hidden(false)
+	var still_off: bool = not panel.visible and not hud.status_panel_wanted()
+	await _key_tap(KEY_T)   # 开关开着
+	hud.set_panels_hidden(true)
+	var stashed: bool = not panel.visible and not hud.status_panel_wanted()
+	hud.set_panels_hidden(false)
+	await _step(1)
+	_check(still_off and stashed and panel.visible and hud.status_panel_wanted(),
+		"STATUS PANEL: the capture script's set_panels_hidden and the switch are independent - putting the panels back does not turn a switched-off panel on, and a switched-on panel goes with the others while they are stashed and comes back with them")
+
+	# ---- 恢复默认: 开关回到开、热键回到 F3
+	Settings.set_option("status_panel", false)
+	await _press("ui_cancel")
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _step(2)
+	var desc_t: bool = sys.description_text("status_panel") == "The top-right panel in dungeons. T hides it too."   # 说明里的键帽也从输入映射读(这时热键还是 T)
+	await _mouse_click(sys.reset_button().get_global_rect().get_center())
+	await _step(2)
+	var restored: bool = (desc_t and Settings.option("status_panel") and sys.switch_button("status_panel").text == "ON" and Settings.keys_of("toggle_status_panel") == PackedInt32Array([KEY_F3, KEY_NONE])
+		and sys.description_text("status_panel") == "The top-right panel in dungeons. F3 hides it too.")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _step(3)
+	_check(restored and panel.visible and SkillDB.action_key("toggle_status_panel") == "F3" and _help_texts(hud).has(bars),
+		"OPTIONS: the switch's line names the rebound hotkey (T); Reset to defaults turns the switch back on and gives the hotkey F3 back (the help panel's line and the switch's line follow); the panel shows again once the menu is closed")
+	await _drop(main)
+
+	# ---- 关了游戏再开: 新开的地牢里一开始就没有面板
+	Settings.set_option("status_panel", false)
+	main = await _spawn_main()
+	hud = main.get_node("HUD")
+	await _step(2)
+	var fresh: bool = not hud.status_panel().visible and not hud.status_panel_wanted() and not Settings.option("status_panel")
+	await _drop(main)
+	Settings.set_option("status_panel", true)
+	cfg = ConfigFile.new()
+	_check(fresh and Settings.option("status_panel") and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "status_panel") == true,
+		"STATUS PANEL: a new game in a dungeon starts with the panel switched off (the setting is remembered) - and back on writes true to the file")
+
 # ---------------------------------------------------------------- 职业: 配置
 ## 把一份改过的职业表喂给 JobDB 重读一遍(不走 ensure_loaded: 不读文件)。之后要 JobDB._reset() + ensure_loaded() 换回真表
 func _use_classes(data: Dictionary) -> void:

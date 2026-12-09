@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -61,7 +61,7 @@ extends Node
 ## 检查中文能显示、没有漏翻的地方。
 ## 54 ~ 54e 是选人界面(游戏的主场景): 有一个角色(一排四个角色栏里选中的那一栏写着名字 / 职业 / 等级 / 经验 / 通关过几个地牢, 选中的按钮是 GAME START)、
 ## 删除角色的确认框、没有角色(一排空的角色栏, 选中的那一栏写着怎么开始), 和中文的这两张(54d / 54e)。
-## 55 ~ 55k 是系统菜单(Esc)和选项窗口: 菜单(选项 / 返回角色选择 / 退出游戏)、选项的 Game 页(语言、技能指令输入、卖稀有及以上先确认)、Keys 页(每个动作两格键位)、
+## 55 ~ 55k 是系统菜单(Esc)和选项窗口: 菜单(选项 / 返回角色选择 / 退出游戏)、选项的 Game 页(语言、技能指令输入、卖稀有及以上先确认、状态面板——任务 60 起的第三个开关, 窗口也为了它从 450 高加到 512)、Keys 页(每个动作两格键位)、
 ## 点一格键位等着按键、把 I 绑到攻击之后(和物品栏的键交换, 状态行写着)、地牢里返回角色选择的确认框(多一句"这一趟不要了")、用指令放技能时头上飘的 +N MP、
 ## 改了键之后说明面板里的键帽; 中文的是 55i ~ 55k(菜单、两页)。
 ## 55l 是选人界面只通关过一个地牢(单数: 1 dungeon cleared; 20 级的经验上了四位数, 带千分位),
@@ -113,7 +113,7 @@ extends Node
 ## 探针临时塞进去的图(大陆地图的底图 64f, 地牢的图片 64g——拿道具的图标顶替; 拍完读回真的)、城镇小地图(九个方块, 鼠标停在霜门坊上; 64h)、
 ## 东门(通往 Absus 的晶门; 64i)、四座门坊(霜门 64j / 天门 64k / 烬门 64l / 荒门 64m)、中文的城镇小地图(64n)。
 ## 九个街区都是任务 57 生成的背景和摆设(和 73 那一组是同一套画面, 这里三块面板开着、人物站在开局的落点上); 晶门的画面是生成的拱门(2 倍的图写 scale 0.5), 画面的底下是程序画的门洞: 门洞里的光和门牌的边是通向的那个大陆的颜色; 人物 288 高之后连最浅的西巷的门牌也探进左上角的说明面板, 所以四扇都整块往右挪到面板外面(Portal.sign_rect 按压没压到现算)。
-## / 64 / 64b / 64c / 64d / 64e / 64f / 64g / 64h / 64i / 64j / 64k / 64l / 64m / 64n
+## / 64 / 64b / 64c / 64d / 64e / 64f / 64g / 64h / 64i / 64j / 64k / 64l / 64m / 64n / 75 / 75b / 75c / 75d / 75e / 75f / 75g / 75h
 ## 65 ~ 65k 是护盾(只拍这一段: 命令后面加 -- --part=shields; 任务 54 起是盾值固定的吸收盾——挨打先从盾值里扣, 扣完就碎; 拍场面的那几张把三块面板收起来——人物 288 高之后头顶的飘字和怪物头顶的图标都在右上面板的后面)。前半的护盾是直接挂上去的:
 ## 人物带着物理护盾挨食人魔的狼牙棒(不硬直不击飞、闪霸体的黄、身上泛黄光, 伤害全被盾吸收——HP 不掉、头顶飘护盾颜色的 -N, 状态条上的护盾图标被吃掉一截、角上是剩下的盾值; 65)、
 ## 带着魔法护盾挨诅咒史莱姆的魔法攻击(人物并没有霸体, 这一下照样不硬直, 身上泛魔法护盾那种颜色的光, 同样全被吸收; 65b)、
@@ -169,6 +169,11 @@ extends Node
 ## 73d 是北区(带避雷针的城墙, 雷门两旁是蓝紫的路灯, 木牌 / 卫兵 / 水槽)、73e 是南街(带雨棚的小店, 金篷 / 蓝篷两个摊位, 商人站在蓝篷摊位旁边, 两头的路灯)、
 ## 73f ~ 73i 是四座门坊(霜门 73f: 雪顶的民房 / 冰蓝的路灯 / 岩石 / 兽皮 / 火盆; 天门 73g: 蓝顶的民房 / 飞艇 / 锅炉 / 调节塔; 烬门 73h: 红顶的民房 / 暖橙的路灯 / 火罐 / 炭堆; 荒门 73i: 枯树 / 沙袋 / 锅炉 / 灰白的路灯),
 ## 73j 是集市广场开发时的样子(三块面板和左上角的说明面板都开着, 人物站在开局的落点上), 73k 是中文的霜门坊。
+## 75 ~ 75h 是右上角状态面板的开关(任务 60; 只拍这一段: 命令后面加 -- --part=panel; 单房间): 地牢里右上角那块面板(分格 / 命中统计 / 命中规则 / 小地图)默认开着,
+## 按 F3 整块收起来、再按放回来(设置里的 status_panel, 记进设置文件), 连击数跟着挪: 75 是默认开着(开发时的样子: 说明面板的快捷栏那一行写着 F3 status panel, 人物对史莱姆连按三下 J,
+## 连击数挂在状态面板的底下)、75b 是按了 F3(面板没了, 连击数挪到右上角)、75c / 75d 是真正玩的时候的样子(没有说明面板)面板开着 / 关着、
+## 75e 是选项窗口 Game 页的第三个开关 Status panel(OFF, 另两个 ON; 下面一行说明写着热键)、75f 是 Keys 页的最后一行(Language | Status panel, F3)、75g / 75h 是中文的(面板关着的地牢、选项窗口的开关"关")。
+## 选项窗口加高之后, 拍菜单那几张时鼠标的落脚点从 (640, 200) 挪到 MENU_IDLE(页签那一行的右边): 原来那一点现在落在第一行的按钮上, 会拍出悬停的样子。
 ## 这一组的九个街区里, 没有出口的左右边不再画程序画的矮墙(背景图换掉了天空, Arena.draws_edge_wall); 上下门洞 / 晶门的门牌 / 开放边缘的箭头照旧是程序画的。
 ## 老镜头里打中之后 3 秒内拍的、面板开着的, 面板底下现在也挂着连击数(哪几张见 AGENTS.md 的截图说明)。
 
@@ -182,6 +187,9 @@ const DIR_ACTION := {
 }
 ## 物品栏窗口(右下角)外面的一个点
 const OUTSIDE := Vector2(400.0, 250.0)
+## 拍系统菜单 / 选项窗口的时候鼠标放的地方: 窗口里不在任何按钮上的一点(页签那一行的右边)。
+## 以前用的是 (640, 200): 选项窗口加高到 512 之后(任务 60 多了一个开关)那一点落在 Game 页第一行的语言按钮上, 会拍出悬停的样子
+const MENU_IDLE := Vector2(640.0, 163.0)
 
 var _out := "/tmp/sam_shots"
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
@@ -971,11 +979,11 @@ func _capture_resources() -> void:
 	sys.volume_slider("bgm").value = 40.0
 	sys.volume_slider("sfx").value = 75.0
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("63q_options_volume")
 	I18n.set_locale("zh_CN")
 	await _step(4)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("63r_options_volume_zh")
 	I18n.set_locale("en")
 	await _step(4)
@@ -1029,7 +1037,7 @@ func _capture_resources() -> void:
 	await _step(2)
 	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("63u_skin_options")
 	await _drop(main)
 	SkinDB._reset()
@@ -2624,6 +2632,85 @@ func _capture_digits() -> void:
 	DigitDB.ensure_loaded()
 	await _drop(main)
 
+## 75 ~ 75h. 右上角状态面板的开关(任务 60): 地牢里那块面板(分格 / 命中统计 / 命中规则 / 小地图)按 F3 收起来 / 放回来(设置里的 status_panel,
+## 记进设置文件), 连击数跟着挪; 选项窗口 Game 页的第三个开关和 Keys 页的那一行。只重拍这一组的时候在命令后面加 -- --part=panel
+func _capture_panel() -> void:
+	# 75. 默认开着(开发时的样子): 说明面板的快捷栏那一行写着 F3 status panel; 人物朝右对史莱姆连按三下 J(同 72), 连击数挂在状态面板的底下
+	var main: Node2D = await _spawn_single()
+	var game := _game(main)
+	var player: Player = game.player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(停在快捷栏上会画出悬停的框)
+	_spawn_monster_at(main, "slime", Vector2(715.0, 528.0), 5000)
+	player.global_position = Vector2(625.0, 528.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(20)
+	for gap in [4, 18]:   # 同 72: 第二下缓冲着接到第二段, 第三下接挑击
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		await _step(gap)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _until(func() -> bool: return battle.combo.count >= 3, 90)   # 第三段的判定打中了
+	await _step(10)
+	await _shot("75_status_panel_on")
+
+	# 75b. 按 F3: 面板整块收起来, 连击数挪到右上角(两块角上的面板都没显示时从 16 起)
+	await _press("toggle_status_panel")
+	await _step(4)
+	await _shot("75b_status_panel_off")
+
+	# 75c / 75d. 真正玩的时候的样子(没有说明面板): 面板开着 / 关着。等伤害数字飘完、连击数归零
+	battle.combo.reset()
+	await _step(80)
+	Game.dev_mode = false
+	await _press("toggle_status_panel")   # 开回来
+	await _step(4)
+	await _shot("75c_status_panel_on_play")
+	await _press("toggle_status_panel")
+	await _step(4)
+	await _shot("75d_status_panel_off_play")
+	Game.dev_mode = true
+	await _step(2)
+
+	# 75e. 选项窗口的 Game 页: 第三个开关 Status panel 是 OFF(另两个 ON), 下面一行说明写着热键
+	var sys: SystemUI = main.get_node("SystemUI")
+	await _press("ui_cancel")
+	await _step(2)
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(MENU_IDLE)
+	await _shot("75e_options_status_panel_off")
+	# 75f. Keys 页: 最后一行是 Language | Status panel(F3, 第二格空着)
+	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(MENU_IDLE)
+	await _shot("75f_options_keys_status_panel")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _step(4)
+
+	# 75g. 中文: 面板关着, 说明面板的快捷栏那一行写的是 F3 状态面板
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	await _shot("75g_status_panel_off_zh")
+	# 75h. 中文的选项窗口: Game 页(上一次停在 Keys 页, 先点回 Game), 开关是"关"
+	await _press("ui_cancel")
+	await _step(2)
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_click(sys.tab_button(0).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(MENU_IDLE)
+	await _shot("75h_options_status_panel_zh")
+	I18n.set_locale("en")
+	Settings.set_option("status_panel", true)   # 开关回到默认(整套拍到这里也就完了)
+	await _drop(main)
+
 ## 73 ~ 73k. 榆渡城的九个街区都换上生成的图(任务 57 的试验; 只拍这一段: 命令后面加 -- --part=town)。
 ## 73 ~ 73i 是九个街区各一张: 拿立绘顶替人物(高 288, 画面高度的 40%)站在街心, 三块面板和说明面板都收起来(真正玩的时候的样子)——
 ## 73 集市广场(背景 + 老榆树 / 摊位 / 告示板 / 路灯 / 静晶喷泉)、73b 西巷(民房 + 铁匠铺门口的家什 + 翠门)、73c 东门(城墙和城门楼 + 渊门)、
@@ -2753,8 +2840,10 @@ func _run_part() -> void:
 			await _capture_town()
 		"digits":
 			await _capture_digits()
+		"panel":
+			await _capture_panel()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -5302,21 +5391,21 @@ func _capture_menu() -> void:
 	var sys: SystemUI = main.get_node("SystemUI")
 	await _press("ui_cancel")
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))   # 别停在按钮上
+	await _mouse_move(MENU_IDLE)   # 别停在按钮上
 	await _shot("55_system_menu")
 	# 55b. 选项的 Game 页: 语言(当前的金字)、两个开关和它们下面的说明
 	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55b_options_game")
 	# 55c. Keys 页: 每个动作两格键位, 空格位是 —
 	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55c_options_keys")
 	# 55d. 点了攻击的第一格: 等着按键(那一格写 ..., 状态行写着按哪个键取消)
 	await _mouse_click(sys.key_button("attack", 0).get_global_rect().get_center())
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55d_key_capture")
 	# 55e. 按 I: 攻击和物品栏的键交换(物品栏那一格换成 J), 状态行写着和谁交换了
 	await _key_tap(KEY_I)
@@ -5340,7 +5429,7 @@ func _capture_menu() -> void:
 	await _step(2)
 	await _mouse_click(sys.menu_button(1).get_global_rect().get_center())
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55f_leave_dungeon")
 	await _drop(main)
 	# 55g. 用指令放技能(点一下 ↑ 再按 J = 升龙斩): 头上飘 +2 MP(3 级的升龙斩要 10 MP, 回 20%)
@@ -5532,13 +5621,13 @@ func _capture_zh() -> void:
 	var sys: SystemUI = main.get_node("SystemUI")
 	await _press("ui_cancel")
 	await _step(2)
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55i_zh_system_menu")
 	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55j_zh_options_game")
 	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
-	await _mouse_move(Vector2(640.0, 200.0))
+	await _mouse_move(MENU_IDLE)
 	await _shot("55k_zh_options_keys")
 	await _drop(main)
 	I18n.set_locale("en")
@@ -5927,3 +6016,4 @@ func _capture_zh() -> void:
 	await _capture_combo()   # 72 ~ 72f
 	await _capture_town()    # 73 ~ 73k
 	await _capture_digits()   # 74 ~ 74h
+	await _capture_panel()   # 75 ~ 75h

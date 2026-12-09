@@ -3,6 +3,7 @@ extends CanvasLayer
 ## 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
 ## 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
 ## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
+## 状态面板玩家可以关掉(设置里的 status_panel, 默认开着: 地牢里按 toggle_status_panel 翻它, 选项窗口的 Game 页也有一个开关), 关着的时候整块不画、连击数挪到右上角; 城镇小地图不归它管;
 ## 那块面板的正下方贴着右边缘是连击数(ComboReadout, 和 DNF 右上角的 hit 计数一样: 人物这一边打中了几下, 数在 BattleSpace.combo; 没有连击时不显示;
 ## 数字和单位 hit / 击 是数字字库的图, 每多打中一下弹一下);
 ## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
@@ -64,7 +65,8 @@ var _special_bar: VitalsBar
 var _vitals_box: VBoxContainer
 ## 右上角那块面板: 地牢里的状态(分格 / 命中统计 / 命中规则 / 小地图), 城镇里藏着
 var _status: PanelContainer
-## 两块面板按地点该不该显示(没被窗口压掉的话): 实际显不显示 = 这个 and 还有没被压掉的行, 见 _yield_to_windows
+## 两块面板按地点该不该显示(没被窗口压掉的话): 实际显不显示 = 这个 and 还有没被压掉的行, 见 _yield_to_windows。
+## 状态面板还多一条: 设置里的 status_panel 开着(玩家可以用热键 / 选项窗口里的开关把它收起来, 默认开着)
 var _status_wanted := false
 var _town_wanted := false
 ## 上面这几块面板和连击数整个收起来(截图用: 缩小镜头拍整个房间的时候不让面板盖着)。见 set_panels_hidden
@@ -180,22 +182,27 @@ func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
 		_labels[key].text = text
 
+## 地牢里右上角的状态面板这一帧该不该显示: 在地牢里、设置里没把它关掉(status_panel)、没被截图脚本整个收起来。开着窗口压到哪一行另算(_yield_to_windows)。测试用
+func status_panel_wanted() -> bool:
+	return _status_wanted and Settings.option("status_panel") and not panels_hidden
+
 ## 让位: 开着的窗口压到了面板里的哪一行, 那一行就先收起来; 窗口关掉 / 挪开, 再出来。
 ## 四块面板(左上角的说明、它下面的任务追踪栏、地牢里右上角的状态、城镇里右上角的小地图)里的每一行都算, 嵌着的一列(状态面板左列里的那几行统计)也一行一行看;
 ## 面板自己跟着变矮, 不会出现半行字被窗口压着; 一行都不剩的时候整块面板(连底板)收起来。人物属性窗口(480 高, 摆在窗口带的哪儿都压进说明面板)、
-## 地牢里的物品栏窗口压着状态面板的底下三行、玩家把窗口拖到面板上, 都靠它。开着的窗口的矩形问 UiWindow。每帧都算一遍
+## 地牢里的物品栏窗口压着状态面板的底下三行、玩家把窗口拖到面板上, 都靠它。开着的窗口的矩形问 UiWindow。每帧都算一遍。
+## 状态面板在设置里关掉了(status_panel)也是整块收起来, 连击数跟着挪到角上(见 _place_combo)
 func _yield_to_windows() -> void:
 	var covers := UiWindow.open_rects()
 	var help: Control = _help.get_parent()
 	help.visible = Game.dev_mode and not panels_hidden and _hide_covered(_help, covers)   # 说明面板只在开发时有(Game.dev_mode)
 	UiKit.help_rect = help.get_global_rect() if help.visible else Rect2()   # 世界里的门牌躲开它(Portal.sign_rect)
 	_track.visible = not panels_hidden and _hide_covered(_track_rows, covers)
-	_status.visible = not panels_hidden and _status_wanted and _hide_covered(_status.get_child(0), covers)
+	_status.visible = status_panel_wanted() and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
 	_place_combo(covers)
 
 ## 把上面这几块面板和连击数整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
-## 所以不能从外面直接改它们的 visible
+## 所以不能从外面直接改它们的 visible。和设置里的 status_panel 各管各的: 这里是拍某一张的临时收起, 那一个是玩家关掉了调试面板
 func set_panels_hidden(on: bool) -> void:
 	panels_hidden = on
 	_yield_to_windows()
@@ -354,7 +361,8 @@ func _windows_line(in_town: bool) -> String:
 	return I18n.f("%s  inventory      %s  skills      %s  character      %s  quests      %s  pick up      %s  menu",
 		[keys[0], keys[1], keys[2], keys[3], SkillDB.action_key("pick_up"), keys[4]])
 
-## 说明面板里讲快捷栏 / 技能栏的那一行(已翻译): 快捷栏和技能栏各列出每一格的键, 键与键之间空一格。with_system = 再带上调试绘制和语言(地牢里这两样在最后一行)
+## 说明面板里讲快捷栏 / 技能栏的那一行(已翻译): 快捷栏和技能栏各列出每一格的键, 键与键之间空一格。with_system = 再带上调试绘制和语言(城镇里这两样在这一行);
+## 不带 = 地牢里(调试绘制和语言在最后一行): 后面接右上角状态面板的热键——接在 R / B / F1 / F2 那一行后面会把面板撑宽 100 px(探针量过: 671 对 544), 这一行接了才 447
 func _bars_line(with_system: bool) -> String:
 	var items: PackedStringArray = []
 	for i in Inventory.QUICK_SIZE:
@@ -365,7 +373,7 @@ func _bars_line(with_system: bool) -> String:
 	if with_system:
 		return I18n.f("%s  quick items      %s  cast skills      %s  debug draw      %s  language",
 			[" ".join(items), " ".join(casts), SkillDB.action_key("toggle_debug"), SkillDB.action_key("switch_language")])
-	return I18n.f("%s  quick items      %s  cast skills", [" ".join(items), " ".join(casts)])
+	return I18n.f("%s  quick items      %s  cast skills      %s  status panel", [" ".join(items), " ".join(casts), SkillDB.action_key("toggle_status_panel")])
 
 ## 说明里名字下面的一行: 城镇里写当前街区的名字
 func _district_text(place: Place) -> String:

@@ -4,7 +4,8 @@ extends RefCounted
 ## 按安装记在设置文件 save_path 里(和语言选择 [locale]、窗口位置 [windows] 是同一个文件), 懒加载: 第一次用到的时候读文件、把按键套上去。
 ##
 ## 设置文件的三段:
-##   [options]  开关, 一项一个键: commands(技能指令输入, 关了指令对不上号、那几个键退回原本的功能) / confirm_sell(卖稀有及以上的东西先确认);
+##   [options]  开关, 一项一个键: commands(技能指令输入, 关了指令对不上号、那几个键退回原本的功能) / confirm_sell(卖稀有及以上的东西先确认) /
+##              status_panel(地牢里右上角的状态面板——分格 / 命中统计 / 命中规则 / 小地图那一块, 关了整块收起来; 热键 toggle_status_panel 翻它, 默认 F3);
 ##              不写 = 默认(OPTIONS, 都是开)
 ##   [volume]   音量(任务 44), 一条总线一个键: bgm(背景音乐)/ sfx(音效)/ voice(配音), 0 ~ 100; 不写 = 100。
 ##              套到总线上是 Sound 的事(Settings.set_volume 之后调 Sound.apply_volumes)
@@ -19,7 +20,8 @@ extends RefCounted
 ##     同一个动作的两格对调
 ##   - 写坏的当没写(设置文件是玩家的, 尺度同存档: 修到能玩, 不往日志里打警告): 不是布尔的开关、不是两个合法键码的 / 两格都空的 / 表里没有的动作
 ##   - 改了任何一项都写盘, 并让界面把文字重写一遍(键帽写在文字里, 走 I18n 换语言的那套 retranslate)
-##   - 开关和按键怎么用见各自的说明: commands 在 Player._command_skill, confirm_sell 在 ShopUI._sell, 按键全在 InputMap 里
+##   - 开关和按键怎么用见各自的说明: commands 在 Player._command_skill, confirm_sell 在 ShopUI._sell, status_panel 在 HUD._yield_to_windows
+##     (翻它的热键在 main.gd 的 _unhandled_input, 只在地牢里有用), 按键全在 InputMap 里
 ##
 ## 想加一个能改键的按键: project.godot 的 [input] 里加动作, ACTIONS 里加一行(顺序就是设置窗口里按键那一页的顺序), 界面里用 Input.is_action_...。
 ## 引擎内置的动作(ui_*: Esc / Enter / 上下)不在这里: Esc 一直是系统菜单
@@ -46,10 +48,10 @@ const ACTIONS := [
 	["quick_3", "Quick item 3"], ["quick_4", "Quick item 4"], ["quick_5", "Quick item 5"],
 	["quick_6", "Quick item 6"], ["toggle_inventory", "Inventory"], ["toggle_skills", "Skills"],
 	["toggle_character", "Character"], ["toggle_quests", "Quests"], ["toggle_world_map", "World map"], ["back_to_town", "Back to town"],
-	["reset", "Play again"], ["toggle_debug", "Debug draw"], ["switch_language", "Language"],
+	["reset", "Play again"], ["toggle_debug", "Debug draw"], ["switch_language", "Language"], ["toggle_status_panel", "Status panel"],
 ]
-## 开关和它们的默认值
-const OPTIONS := {"commands": true, "confirm_sell": true}
+## 开关和它们的默认值。status_panel = 地牢里右上角的状态面板开不开(任务 60: 默认开着, 玩家嫌它挡画面可以用热键 / 选项窗口里的开关收起来)
+const OPTIONS := {"commands": true, "confirm_sell": true, "status_panel": true}
 static var _loaded := false
 ## 默认的按键(动作 -> 每一格的键码), 第一次加载时记下, 之后不变
 static var _defaults: Dictionary = {}

@@ -8,8 +8,8 @@ extends CanvasLayer
 ##                    改键等着按键的时候连它也截住(那时按键在 _input 里就收下了, 到不了 _unhandled_input)
 ##   系统菜单         三个按钮, 鼠标点: Options(换成设置窗口)/ Character Select(确认之后 Game.return_to_title: 先存盘再换回选人界面)/
 ##                    Quit Game(确认之后 Game.quit_game: 先存盘再退出)
-##   设置窗口         两页: Game(语言、技能指令输入、卖稀有及以上先确认、三条音量)/ Keys(每个动作两格键位: 点一格 = 等着按键, 右键 = 清掉, 改键的规则见 Settings)。
-##                    改了立刻生效、记进设置文件。Back = 回到系统菜单(和 Esc 一样)
+##   设置窗口         两页: Game(语言、三个开关: 技能指令输入 / 卖稀有及以上先确认 / 地牢里右上角的状态面板、三条音量)/
+##                    Keys(每个动作两格键位: 点一格 = 等着按键, 右键 = 清掉, 改键的规则见 Settings)。改了立刻生效、记进设置文件。Back = 回到系统菜单(和 Esc 一样)
 ##   音量(任务 44)   背景音乐 / 音效 / 配音各一条滑块(0 ~ 100): 记在 Settings 的 [volume] 里, 拖的时候当场套到总线上(Sound.set_volume)
 ##   模态             铺满屏幕的一层压暗并挡住鼠标; 别的窗口不关, 开在它后面。打开的时候把物品栏 / 技能界面的提示框收起来(on_open)
 ## 图层 15(main.tscn): 窗口提到最前(4)、横幅(5)、各处的提示框(10 / 11)和技能的重置确认框(12)的上面, 大地图(20)、黑屏过渡(100)的下面。
@@ -17,8 +17,11 @@ extends CanvasLayer
 
 ## 系统菜单的按钮多大(和选人界面的按钮一样)
 const MENU_BUTTON := Vector2(240.0, 36.0)
-## 设置窗口多大(两页一样大, 换页只换显示)
-const OPTIONS_SIZE := Vector2(680.0, 450.0)
+## 设置窗口多大(两页一样大, 换页只换显示)。高 512 = 语言一行 + 三个开关(各带一行说明)+ 三条音量排下来(探针量过: 450 的时候 Game 页底下只剩 26,
+## 一个开关连说明要 62); Keys 页 29 个动作 10 行, 比这矮
+const OPTIONS_SIZE := Vector2(680.0, 512.0)
+## Game 页的开关, 从上到下: 设置里的名字(Settings.OPTIONS 的键)-> 这里的名字(英文原文, 翻译键)。下面的说明在 _paint_game_page 里写
+const SWITCHES := [["commands", "Skill command input"], ["confirm_sell", "Confirm selling rare or better"], ["status_panel", "Status panel"]]
 ## 设置窗口里选项的名字多宽(一列对齐) / 开关的按钮多宽 / 一个语言的按钮多宽
 const LABEL_WIDTH := 250.0
 const SWITCH_WIDTH := 72.0
@@ -58,12 +61,15 @@ var _game_page: Control
 var _keys_page: Control
 ## 每种语言一个按钮(顺序同 I18n.locales)
 var _lang_buttons: Array[Button] = []
-## 开关的键(commands / confirm_sell)-> 它的按钮 / 它下面那行说明
+## 开关的键(SWITCHES: commands / confirm_sell / status_panel)-> 它的按钮 / 它下面那行说明
 var _switch_buttons: Dictionary = {}
 var _descriptions: Dictionary = {}
 ## 音量: 总线的名字 -> 滑块 / 写着数的标签
 var _sliders: Dictionary = {}
 var _slider_values: Dictionary = {}
+## Game 页里选项的名字: [Label, 英文原文]。建的时候写的是当时的语言, 换了语言在 _paint_game_page 里重写一遍
+## (以前漏了这一步: 游戏里按 F2 换语言, 这些名字还是英文——任务 60 加第三个开关的那张中文截图里看出来的)
+var _option_labels: Array = []
 ## 动作 -> [第 1 格的按钮, 第 2 格的按钮] / 动作 -> 它的名字那一行
 var _key_buttons: Dictionary = {}
 var _key_labels: Dictionary = {}
@@ -323,8 +329,10 @@ func _paint_tabs() -> void:
 		_tab_buttons[i].text = I18n.t("Keys") if i == 1 else I18n.t("Game")
 		_tab_buttons[i].add_theme_color_override("font_color", UiKit.KEY if (i == 1) == keys_page else UiKit.TEXT)
 
-## Game 页: 语言按钮(当前的金字)、开关的 ON / OFF 和它们下面的说明
+## Game 页: 语言按钮(当前的金字)、开关的 ON / OFF 和它们下面的说明(状态面板那一句带着它的热键, 键帽从输入映射读)
 func _paint_game_page() -> void:
+	for pair: Array in _option_labels:
+		(pair[0] as Label).text = I18n.t(pair[1])
 	var locales := I18n.locales()
 	for i in _lang_buttons.size():
 		_lang_buttons[i].text = I18n.locale_name(locales[i])
@@ -336,6 +344,7 @@ func _paint_game_page() -> void:
 	else:
 		(_descriptions["commands"] as Label).text = I18n.t("Tap a skill's command to cast it without using the skill bar.")
 	(_descriptions["confirm_sell"] as Label).text = I18n.t("The shop asks before selling rare, epic or legendary gear.")
+	(_descriptions["status_panel"] as Label).text = I18n.f("The top-right panel in dungeons. %s hides it too.", [SkillDB.action_key("toggle_status_panel")])
 	_paint_volumes()
 
 ## 音量的三条滑块和右边的数(不触发 value_changed)
@@ -420,7 +429,14 @@ func key_label_text(action: String) -> String:
 func language_button(index: int) -> Button:
 	return _lang_buttons[index]
 
-## 开关 option(commands / confirm_sell)的那个按钮(ON / OFF)
+## Game 页里选项 key 的名字那一行现在写的什么(已翻译; 没有这个名字时是 "")
+func option_label_text(key: String) -> String:
+	for pair: Array in _option_labels:
+		if pair[1] == key:
+			return (pair[0] as Label).text
+	return ""
+
+## 开关 option(SWITCHES 里的一个)的那个按钮(ON / OFF)
 func switch_button(option: String) -> Button:
 	return _switch_buttons[option]
 
@@ -586,12 +602,12 @@ func _page(parent: Container) -> VBoxContainer:
 	parent.add_child(page)
 	return page
 
-## Game 页: 语言(每种语言一个按钮)、两个开关, 开关下面各一行说明
+## Game 页: 语言(每种语言一个按钮)、三个开关(SWITCHES), 开关下面各一行说明, 再下面三条音量
 func _build_game_page() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	_game_page.add_child(row)
-	_option_label(row, I18n.t("Language"))
+	_option_label(row, "Language")
 	for id in I18n.locales():
 		var b := UiKit.button(I18n.locale_name(id))
 		b.custom_minimum_size = Vector2(LANGUAGE_WIDTH, 0.0)
@@ -599,11 +615,12 @@ func _build_game_page() -> void:
 		row.add_child(b)
 		_lang_buttons.append(b)
 	_gap(_game_page, 8.0)
-	for option: String in ["commands", "confirm_sell"]:
+	for entry: Array in SWITCHES:
+		var option: String = entry[0]
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 6)
 		_game_page.add_child(line)
-		_option_label(line, I18n.t("Skill command input") if option == "commands" else I18n.t("Confirm selling rare or better"))
+		_option_label(line, entry[1])
 		var sw := UiKit.button("")
 		sw.custom_minimum_size = Vector2(SWITCH_WIDTH, 0.0)
 		sw.pressed.connect(_on_switch.bind(option))
@@ -624,7 +641,7 @@ func _build_game_page() -> void:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 6)
 		_game_page.add_child(line)
-		_option_label(line, I18n.t(VOLUME_NAMES[bus]))
+		_option_label(line, VOLUME_NAMES[bus])
 		var slider := HSlider.new()
 		slider.min_value = 0.0
 		slider.max_value = 100.0
@@ -640,9 +657,11 @@ func _build_game_page() -> void:
 		_slider_values[bus] = value
 		_gap(_game_page, 6.0)
 
-func _option_label(parent: Container, text: String) -> Label:
-	var label := UiKit.label(text, UiKit.TEXT, 14, parent)
+## Game 页里一个选项的名字(先空着)和它的英文原文(翻译键), 记进 _option_labels: 文字由 _paint_game_page 按现在的语言写(_ready 的末尾、换语言、改设置的时候各写一遍)
+func _option_label(parent: Container, key: String) -> Label:
+	var label := UiKit.label("", UiKit.TEXT, 14, parent)
 	label.custom_minimum_size.x = LABEL_WIDTH
+	_option_labels.append([label, key])
 	return label
 
 ## Keys 页: 能改键的动作排成几列, 每个动作是名字 + 两格键位; 最下面一行写怎么操作

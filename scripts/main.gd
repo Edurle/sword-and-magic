@@ -18,7 +18,7 @@ extends Node2D
 ## ShopUI 排在 ItemUI 后面: Esc 先关商店, 再轮到物品栏窗口。
 ## TraitUI 排在 CharacterUI 前面、QuestUI 后面: Esc 先关人物窗口, 再关特性窗口, 再轮到任务手册 / 说话的面板, 最后才轮到结算画面。
 ## ClearUI 排在 HUD 的前面: Esc 最后才轮到它(别的窗口开着时先关那些)。
-## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言。
+## 文字: 进树的时候关掉引擎对 Label 的自动翻译, 界面里的文字都显式过 I18n.t / f(见 i18n.gd); F2 换下一种语言; F3 开 / 关地牢里右上角的状态面板(设置里的 status_panel)。
 ## FX 层的 z_index(main.tscn)比怪物头顶的信息(MonsterTag)高: 伤害数字和特效画在名字 / 血条的上面。
 
 @onready var battle: BattleSpace = $Battle
@@ -158,6 +158,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("switch_language"):
 		# 换成下一种语言: 各界面的文字自己跟着换(I18n 换了语言之后会在场景树里调它们的 retranslate), 屏幕中央报一下现在是什么语言
 		hud.show_banner(I18n.f("Language: %s", [I18n.locale_name(I18n.next_locale())]), UiKit.KEY, 1.5)
+	elif event.is_action_pressed("toggle_status_panel"):
+		# 地牢里右上角的状态面板开着 / 关掉(设置里的 status_panel, 记进设置文件: 下一次开局还是这样)。HUD 每帧读它, 面板当场收起来 / 出来。
+		# 只在地牢里有用, 和 R / B 一样: 城镇里那个角上是城镇小地图, 不是这一块, 这个键不动它
+		if game.place is Dungeon:
+			Settings.set_option("status_panel", not Settings.option("status_panel"))
 
 ## 一个实体(人物 / 怪 / 召唤物)的近身判定放出去了(BattleSpace.attack_active 汇总的)。声音: 这一段自己写了 sound 的用它
 ## (普攻的段 / 怪物一招的 sound), 不然人物的用 audio.json 的 swing, 怪的没有自己的就不出声。
