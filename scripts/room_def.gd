@@ -6,6 +6,9 @@ extends RefCounted
 ##   cell   房间的 id: 左上角那个单元的格子(地牢的 visited / cleared 也按它记)
 ##   size   几个单元宽 x 几个单元深。1 ~ 9 个单元, 每边最多 3 个, 都是矩形(不是 L 形, 中间也不掏空)
 ##   kind   类型: 普通房 / 起点房 / 精英房 / 奇遇房 / Boss 房
+##   anchor 锚格: 这个房间在小地图上的那一格(相对左上角的偏移), 也是它和别的房间连接的地方——门只开在锚格相邻的两个房间之间
+##          (DungeonLayout._link), 所以小地图上相通的房间边对着边、连线横平竖直。生成的地城里房间是从锚格长出来的, 房间有多大
+##          小地图上都是这一格(DungeonLayout.map_bounds / Minimap)
 ## 一个单元 = 一屏(DungeonLayout.UNIT)。Boss 房固定 3 x 2, 奇遇房固定 1 x 1(见 DungeonLayout)。
 ## 起点 / Boss 房同时也是起点房或 Boss 房这件事看 DungeonLayout.start_cell / boss_cell: 只有一个房间的地城里两个是同一个。
 
@@ -16,11 +19,22 @@ const KIND_NAMES := ["normal", "start", "elite", "event", "boss"]
 var cell := Vector2i.ZERO
 var size := Vector2i.ONE
 var kind := Kind.NORMAL
+var anchor := Vector2i.ZERO
 
-func _init(p_cell := Vector2i.ZERO, p_size := Vector2i.ONE, p_kind := Kind.NORMAL) -> void:
+## p_anchor 不写(-1, -1)= 房间里最居中的那个单元(手摆的布局用: 一格的房间就是它自己)
+func _init(p_cell := Vector2i.ZERO, p_size := Vector2i.ONE, p_kind := Kind.NORMAL, p_anchor := Vector2i(-1, -1)) -> void:
 	cell = p_cell
 	size = p_size.max(Vector2i.ONE)
 	kind = p_kind
+	anchor = p_anchor if p_anchor.x >= 0 and p_anchor.y >= 0 else centre_offset(size)
+
+## 房间里最居中的那个单元相对左上角的偏移(偶数的长短取靠左 / 靠上的那个)
+static func centre_offset(p_size: Vector2i) -> Vector2i:
+	return (p_size.max(Vector2i.ONE) - Vector2i.ONE) / 2
+
+## 锚格在网格上的格子
+func anchor_cell() -> Vector2i:
+	return cell + anchor
 
 ## 房间占的那几个单元(含端点)
 func rect() -> Rect2i:
@@ -34,7 +48,7 @@ func units() -> int:
 func contains(c: Vector2i) -> bool:
 	return rect().has_point(c)
 
-## 小地图 / 字符图上的记号
+## 字符图(to_ascii)上的记号。小地图上只用颜色, 不写它
 func marker() -> String:
 	match kind:
 		Kind.START: return "S"

@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -661,9 +661,9 @@ func _capture_events() -> void:
 	var main: Node2D = await _spawn()
 	var player: Player = _game(main).player
 	main.get_node("Battle").debug_draw = false   # 这一组拍的是事件和飘字, 不要调试绘制
-	# 起点房在原点, Boss 房在它上面, 左 / 右 / 下各一个奇遇房(都只挨着起点房); 拍的都是右边那一间
+	# 起点房在原点, Boss 房在它上面(锚格在左下角, 挨着起点房), 左 / 右 / 下各一个奇遇房(都只挨着起点房); 拍的都是右边那一间
 	var layout := DungeonLayout.from_rooms([
-		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(0, -1), Vector2i(3, 2), RoomDef.Kind.BOSS),
+		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(0, -1), Vector2i(3, 2), RoomDef.Kind.BOSS, Vector2i.ZERO),
 		RoomDef.new(Vector2i(-1, 0), Vector2i.ONE, RoomDef.Kind.EVENT), RoomDef.new(Vector2i(1, 0), Vector2i.ONE, RoomDef.Kind.EVENT),
 		RoomDef.new(Vector2i(0, 1), Vector2i.ONE, RoomDef.Kind.EVENT)], Vector2i.ZERO, Vector2i(0, -1))
 	var trail := WorldDB.dungeon("forest_trail")
@@ -1364,10 +1364,11 @@ func _capture_art() -> void:
 	await _shot("69k_greenhouse_wide_room")
 	await _drop(main)
 
-## 69 那一组用的布局(手摆的): 起点房 (0, 0) 一屏大, 普通房 (1, 0) 一屏大, 普通房 (2, 0) 两屏宽, Boss 房 (0, 1) 起 3 x 2
+## 69 那一组用的布局(手摆的): 起点房 (0, 0) 一屏大, 普通房 (1, 0) 一屏大, 普通房 (2, 0) 两屏宽, Boss 房 (0, 1) 起 3 x 2。
+## 门按锚格算: 起点 → (1, 0) → (2, 0) → Boss 房(Boss 房的锚格写在左上角, 挨着两屏宽的那间的锚格)
 func _art_layout() -> DungeonLayout:
 	return DungeonLayout.from_rooms([RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0)), RoomDef.new(Vector2i(2, 0), Vector2i(2, 1)),
-		RoomDef.new(Vector2i(0, 1), Vector2i(3, 2), RoomDef.Kind.BOSS)], Vector2i.ZERO, Vector2i(0, 1))
+		RoomDef.new(Vector2i(0, 1), Vector2i(3, 2), RoomDef.Kind.BOSS, Vector2i.ZERO)], Vector2i.ZERO, Vector2i(0, 1))
 
 ## ---------------------------------------------------------------- 主角的立绘顶替人物(70 ~ 70d)
 ## 用户给的立绘: 1584 x 2816 的透明底图(人物 1027 x 2775, 约九头身)。这一组让它顶替人物, 看人物(画面高度的 40%)和街区 / 房间 / 怪的比例
@@ -2727,6 +2728,10 @@ func _capture_panel() -> void:
 ## 76b 是人物往右下走了 200 / 150: 还在框里, 画面和 76 一模一样, 只有人物挪了、
 ## 76c 是接着往右走出了框: 镜头跟过来, 人物骑在框的右边上; 76d 是关掉调试绘制的同一个画面(真正玩的时候的样子: 人物在屏幕 x = 880)、
 ## 76e 是人物往下走出了框的下沿: 镜头往下跟, 脚底落在屏幕 y = 576(上沿只有 40: 再高人物的头就出屏幕了)
+## 77 ~ 77g 是地城小地图(任务 62; 只拍这一段: 命令后面加 -- --part=minimap; 用的都是 thunder_ruins, 9 个房间): 一个房间一个一样大的方块, 按格子紧挨着排,
+## 相通的房间边对着边(连线横平竖直, 不出斜线), Boss 房红、精英房橙、奇遇房紫, 走过的白、相通但没去过的暗、没发现的不画, 当前房间描金边, 方块里不写字——
+## 77 是刚进地牢(地图上只有起点房、走得通的几间和 Boss 房)、77b 是走了一半、77c 是全都走过、77d 是近看 77c 的小地图(放大 3 倍)、
+## 77e 是人物站在 Boss 房里(红底金边, 近看)、77f 是 25 个房间的 ancient_ruins 全都走过(方块缩小才装得下, 近看)、77g 是真正玩的时候的样子(没有说明面板; 走了一半)
 func _capture_camera() -> void:
 	Game.dev_mode = false
 	var main: Node2D = await _spawn()
@@ -2735,12 +2740,13 @@ func _capture_camera() -> void:
 	var hud: CanvasLayer = main.get_node("HUD")
 	hud.set_panels_hidden(true)
 	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
-	# 3 x 2 的起点房 + 右边 1 x 2 的 Boss 房 + 下面 2 x 1 的房间(和测试的 _wide_layout 一样); 起点房不刷怪
+	# 3 x 2 的起点房 + 右边 1 x 2 的房间 + 下面 2 x 1 的房间(和测试的 _wide_layout 一样: 门按锚格算, 下面那间的右门是手工加的); 起点房不刷怪
 	var layout := DungeonLayout.from_rooms([
-		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2)),
-		RoomDef.new(Vector2i(3, 1), Vector2i(1, 2)),
-		RoomDef.new(Vector2i(1, 2), Vector2i(2, 1)),
+		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2), RoomDef.Kind.NORMAL, Vector2i(2, 1)),
+		RoomDef.new(Vector2i(3, 1), Vector2i(1, 2), RoomDef.Kind.NORMAL),
+		RoomDef.new(Vector2i(1, 2), Vector2i(2, 1), RoomDef.Kind.NORMAL, Vector2i(1, 0)),
 	], Vector2i(0, 0), Vector2i(3, 1))
+	layout.add_door(Vector2i(1, 2), DungeonLayout.Dir.RIGHT, Vector2i(3, 1), 2.0 + 464.0 / 720.0)
 	var def := GameData.DungeonDef.new("capture_dz", "Camera", 1, 3, Vector2i(5, 5))
 	var d := await _enter_dungeon(main, def, layout)
 	var player := game.player
@@ -2771,6 +2777,112 @@ func _capture_camera() -> void:
 	await _shot("76e_dead_zone_down")
 	await _drop(main)
 	Game.dev_mode = true
+
+## 77 ~ 77g. 地城小地图(任务 62; 只拍这一段: 命令后面加 -- --part=minimap)。一个房间一个一样大的方块, 按格子紧挨着排,
+## 相通的房间边对着边(连线横平竖直, 不出斜线); Boss 房红、精英房橙、奇遇房紫, 走过的白、相通但没去过的暗、没发现的不画,
+## 当前房间描金边(普通房当前时涂金); 方块里不写字。用的都是 thunder_ruins(9 个房间, 种子 2024):
+## 77 是刚进地牢(地图上只有起点房、走得通的几间和 Boss 房)、77b 是走了一半(从起点数深度到一半的房间都走过)、
+## 77c 是全都走过、77d 是近看 77c 的小地图(放大 3 倍)、77e 是人物站在 Boss 房里(红底金边, 近看)、
+## 77f 是 25 个房间的 ancient_ruins 全都走过(方块缩小才装得下, 近看)、77g 是真正玩的时候的样子(没有说明面板; 走了一半)
+func _capture_minimap() -> void:
+	var thunder := WorldDB.dungeon("thunder_ruins")
+	var main: Node2D = await _spawn()
+	var hud: CanvasLayer = main.get_node("HUD")
+	main.get_node("Battle").debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
+	var d := await _enter_dungeon(main, thunder, _layout(thunder))
+	await _step(170)   # 等地牢名的横幅淡掉
+	_pacify(main)
+	await _shot("77_minimap_start")
+	# 走了一半: 从起点房数, 深度不超过一半的房间都走过(每个房间都进去一趟), 人物最后站在半道上的那间里
+	var depth: Dictionary = d.layout.distances_from(d.layout.start_cell)
+	var deepest := 0
+	for c in d.layout.cells:
+		deepest = maxi(deepest, int(depth.get(c, 0)))
+	var order: Array[Vector2i] = []
+	order.assign(d.layout.cells)
+	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return int(depth.get(a, 0)) < int(depth.get(b, 0)))
+	var halfway: Array[Vector2i] = []
+	for c in order:
+		if int(depth.get(c, 0)) <= deepest / 2:
+			halfway.append(c)
+	for c in halfway:
+		d.jump_to(c)
+		await _step(2)
+		_pacify(main)
+	d.jump_to(halfway[halfway.size() - 1])
+	await _step(170)   # 等进房间的横幅淡掉
+	_pacify(main)
+	await _shot("77b_minimap_halfway")
+	for c in order:
+		d.jump_to(c)
+		await _step(2)
+		_pacify(main)
+	d.jump_to(d.layout.start_cell)
+	await _step(170)
+	_pacify(main)
+	await _shot("77c_minimap_explored")
+	await _shot_zoom("77d_minimap_zoom", (hud._dungeon_column.get_global_rect() as Rect2).grow(12.0), 3)
+	# 人物在 Boss 房里: 红底金边
+	d.jump_to(d.layout.boss_cell)
+	await _step(170)
+	_pacify(main)
+	await _shot_zoom("77e_minimap_boss_room", (hud._dungeon_column.get_global_rect() as Rect2).grow(12.0), 3)
+	await _drop(main)
+
+	# 25 个房间的地牢: 方块缩小才装得下
+	var ruins := WorldDB.dungeon("ancient_ruins")
+	main = await _spawn()
+	hud = main.get_node("HUD")
+	main.get_node("Battle").debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	d = await _enter_dungeon(main, ruins, _layout(ruins))
+	await _step(170)
+	for c in d.layout.cells:
+		d.jump_to(c)
+		await _step(2)
+		_pacify(main)
+	d.jump_to(d.layout.start_cell)
+	await _step(170)
+	_pacify(main)
+	await _shot_zoom("77f_minimap_big_dungeon", (hud._dungeon_column.get_global_rect() as Rect2).grow(12.0), 3)
+	await _drop(main)
+
+	# 真正玩的时候的样子: 没有说明面板; 走了一半
+	Game.dev_mode = false
+	main = await _spawn()
+	hud = main.get_node("HUD")
+	main.get_node("Battle").debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	d = await _enter_dungeon(main, thunder, _layout(thunder))
+	await _step(170)
+	depth = d.layout.distances_from(d.layout.start_cell)
+	deepest = 0
+	for c in d.layout.cells:
+		deepest = maxi(deepest, int(depth.get(c, 0)))
+	for c in order:
+		if int(depth.get(c, 0)) <= deepest / 2:
+			d.jump_to(c)
+			await _step(2)
+			_pacify(main)
+	d.jump_to(d.layout.start_cell)
+	await _step(170)
+	_pacify(main)
+	await _shot("77g_minimap_play")
+	await _drop(main)
+	Game.dev_mode = true
+
+## 近看界面上的某一块: 把这一帧画面里 rect(界面的坐标)那一块裁出来, 放大 times 倍另存(最近邻, 看得出像素)。记得 await 它
+func _shot_zoom(shot_name: String, rect: Rect2, times: int) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var k := float(img.get_width()) / get_viewport().get_visible_rect().size.x
+	var region := Rect2i((rect.position * k).floor(), (rect.size * k).ceil())
+	region = region.intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+	var crop := img.get_region(region)
+	crop.resize(crop.get_width() * times, crop.get_height() * times, Image.INTERPOLATE_NEAREST)
+	crop.save_png("%s/%s.png" % [_out, shot_name])
+	print("saved ", shot_name)
 
 ## 按住 action 走 frames 帧, 松开再走一帧(76 那一组量着走多远用的)
 func _walk_held(action: String, frames: int) -> void:
@@ -2860,7 +2972,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -2906,8 +3018,10 @@ func _run_part() -> void:
 			await _capture_panel()
 		"camera":
 			await _capture_camera()
+		"minimap":
+			await _capture_minimap()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -3604,7 +3718,8 @@ func _run() -> void:
 	await _drop(main)
 
 	# 11b~11d. 大小不一的房间: 最大的那个房间里镜头跟着人走(清版 / 调试绘制, 调试图里看得出格数按房间深度变多),
-	# 走过几个房间之后的小地图(一格一个房间, 精英房 E / 奇遇房 !), HUD 上写着房间的大小和类型
+	# 走过所有房间之后回到起点房的小地图(任务 62: 一格一个房间, 方块紧挨着、相通的直角相连, Boss 房红 / 精英房橙 / 奇遇房紫, 不写字;
+	# 近看用 --part=minimap 的 77 那一组), HUD 上写着房间的大小和类型
 	main = await _spawn()
 	game = _game(main)
 	player = game.player
@@ -5294,7 +5409,8 @@ func _land_on_player(battle: BattleSpace, player: Player, monster: Monster, move
 	player.knockback = Vector2.ZERO
 
 
-## 11g ~ 11i / 15e. 刷怪的进阶: 一个测试用的地牢(起点(0, 0), 右边是 3 x 2 的大房间、上面是一格的精英房、再往右是 3 x 2 的 Boss 房),
+## 11g ~ 11i / 15e. 刷怪的进阶: 一个测试用的地牢(起点(0, 0), 右边是 3 x 2 的大房间、上面是一格的精英房、左边是 3 x 2 的 Boss 房——
+## 门按锚格算(任务 62), 3 x 2 的大房间挨着两头的门长不宽, 所以 Boss 房挨着起点房: 起点 ↔ 大房间、起点 ↔ 精英房、起点 ↔ Boss 房),
 ## 每个单元 200 怪物值。大房间里怪按单元分堆(一个单元一堆; 11g / 11h 缩小了拍整个房间, 两个面板先藏起来);
 ## 远程怪站在自己那一堆的后半边(11i 近看下面一排的一堆, 开着调试绘制); 精英房固定 2 只精英 + 照普通房间取的小怪(15e)
 func _capture_spawn_layout() -> void:
@@ -5311,9 +5427,10 @@ func _capture_spawn_layout() -> void:
 	def.boss = "ogre_boss"
 	def.boss_minions = [allow.call("slime")]
 	var layout := DungeonLayout.from_rooms([
-		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0), Vector2i(3, 2)), RoomDef.new(Vector2i(4, 0), Vector2i(3, 2), RoomDef.Kind.BOSS),
+		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0), Vector2i(3, 2), RoomDef.Kind.NORMAL, Vector2i.ZERO),
+		RoomDef.new(Vector2i(-3, -1), Vector2i(3, 2), RoomDef.Kind.BOSS, Vector2i(2, 0)),
 		RoomDef.new(Vector2i(0, -1), Vector2i.ONE, RoomDef.Kind.ELITE),
-	], Vector2i.ZERO, Vector2i(4, 0))
+	], Vector2i.ZERO, Vector2i(-3, -1))
 	layout.rng_seed = 3
 	var main := await _spawn()
 	var game := _game(main)
@@ -5405,10 +5522,10 @@ func _capture_dungeon_generation() -> void:
 	await _drop(main)
 
 	#   S333.    起点(0, 0), 右边是 3 x 3 的大房间(上下都挨着一格的房间), 再往右一格是去 Boss 房的过道
-	#    333
+	#    333      门按锚格算(任务 62): 大房间的锚格在左上角, 门是起点房那一扇和上面那一排的中间一扇(过道 / Boss 房 / 精英房是另拍的, 这儿只拍大房间)
 	#   E333BBB
 	var layout := DungeonLayout.from_rooms([
-		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0), Vector2i(3, 3)), RoomDef.new(Vector2i(5, 2), Vector2i(3, 2), RoomDef.Kind.BOSS),
+		RoomDef.new(Vector2i.ZERO), RoomDef.new(Vector2i(1, 0), Vector2i(3, 3), RoomDef.Kind.NORMAL, Vector2i.ZERO), RoomDef.new(Vector2i(5, 2), Vector2i(3, 2), RoomDef.Kind.BOSS),
 		RoomDef.new(Vector2i(0, 2), Vector2i.ONE, RoomDef.Kind.ELITE), RoomDef.new(Vector2i(4, 1)), RoomDef.new(Vector2i(4, 2)),
 	], Vector2i.ZERO, Vector2i(5, 2))
 	for x in range(1, 4):
@@ -6090,3 +6207,4 @@ func _capture_zh() -> void:
 	await _capture_digits()   # 74 ~ 74h
 	await _capture_panel()   # 75 ~ 75h
 	await _capture_camera()   # 76 ~ 76e
+	await _capture_minimap()   # 77 ~ 77g

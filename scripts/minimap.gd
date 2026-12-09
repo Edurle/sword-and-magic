@@ -1,14 +1,28 @@
 class_name Minimap
 extends Control
-## 地城小地图: 不管房间多大, 都画成一个格子, 画在房间占的那几格的正中(位置和真实布局对得上);
-## 相通的房间之间连一条线。走过的房间亮起, 当前房间高亮; 和走过的房间相通、但还没去过的显示 "?"。
-## 起点房(S)和 Boss 房(B)从一开始就标出来, 和 DNF 一样; 精英房(E)/ 奇遇房(!)发现了(和走过的房间相通)才标出来。
+## 地城小地图(画在地牢里右上角状态面板的右列, 见 HUD._build_status_panel): 一个房间一个方块, 方块一样大,
+## 按格子紧挨着排(方块之间只留一条缝)。排的是每个房间的锚格(RoomDef.anchor_cell: 房间在小地图上的那一格),
+## 和房间真实的大小无关; 门只开在锚格相邻的房间之间, 所以相通的房间边对着边, 连线横平竖直(任务 62: 不出斜线),
+## 和城镇小地图(TownMap)一个样子。
+## 走过的房间亮起, 当前房间描金边(普通房当前时涂金); 和走过的房间相通、但还没去过的画成暗的; 更远的没发现的不画。
+## Boss 房红色(从一开始就标出来, 和 DNF 一样)、精英房橙色、奇遇房紫色(后两种找到了才标)——只用颜色, 方块里不写字。
 
-## 一个房间格子在地图上最多画多大(像素)
+## 一个房间的方块最多画多大(像素), 和城镇小地图一样大(TownMap.CELL_MAX)
 const CELL_MAX := 36.0
-## 没走过的精英房 / 奇遇房: 格子画得暗一些, 字也暗一些
-const ELITE_COLOR := Color("4f9c6a")
+## 方块之间的缝是方块的几成(紧挨着, 只留一点距离; 城镇小地图是 8 / 36): 连线只在这一段里露出来
+const GAP_K := 0.15
+## 走过的普通房 / 起点房
+const VISITED := Color("e2e6f0")
+## 和走过的房间相通、但还没去过的
+const UNVISITED := Color("4a5164")
+const BOSS_COLOR := Color("d9443c")
+const ELITE_COLOR := Color("f0922e")
 const EVENT_COLOR := Color("a07cc8")
+const CURRENT := Color("ffd96a")
+const CURRENT_EDGE := Color("fff2c2")
+const LINK := Color("4c5570")
+## 连线多粗(同城镇小地图的门洞)
+const LINK_WIDTH := 2.5
 
 var dungeon: Dungeon = null
 
@@ -16,72 +30,78 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 ## 这个房间在地图上是否已经"被发现"(走过 / 是 Boss 房 / 和走过的房间相通)
-func _known(layout: DungeonLayout, c: Vector2i) -> bool:
-	if dungeon.visited.has(c) or c == layout.boss_cell:
+func known(c: Vector2i) -> bool:
+	if dungeon.visited.has(c) or c == dungeon.layout.boss_cell:
 		return true
-	for n in layout.neighbors(c):
+	for n in dungeon.layout.neighbors(c):
 		if dungeon.visited.has(n):
 			return true
 	return false
 
-## 房间的格子中心在单元坐标里的位置(地图按它排)
-static func room_center(def: RoomDef) -> Vector2:
-	return Vector2(def.cell) + Vector2(def.size) * 0.5
+## 方块多大、从哪里画起: {"cell": 方块的边长, "gap": 缝, "pitch": 方块 + 缝, "origin": 左上角那一格的方块的位置, "bounds": 锚格占的格子}。
+## 装不下的时候方块跟着缩小; 不用缩的时候(方块最大 CELL_MAX)整个地牢在控件里居中
+func layout() -> Dictionary:
+	var b: Rect2i = dungeon.layout.map_bounds() if dungeon != null and dungeon.layout != null else Rect2i(0, 0, 1, 1)
+	var cols := float(maxi(b.size.x, 1))
+	var rows := float(maxi(b.size.y, 1))
+	var cs := minf(CELL_MAX, minf(size.x / (cols + (cols - 1.0) * GAP_K), size.y / (rows + (rows - 1.0) * GAP_K)))
+	cs = maxf(cs, 1.0)
+	var gap := cs * GAP_K
+	var origin := (size - Vector2(cols, rows) * cs - Vector2(cols - 1.0, rows - 1.0) * gap) * 0.5
+	return {"cell": cs, "gap": gap, "pitch": cs + gap, "origin": origin, "bounds": b}
+
+## 房间 c 的方块(这个控件的坐标): 摆在它的锚格上
+func cell_rect(c: Vector2i) -> Rect2:
+	var l := layout()
+	var b: Rect2i = l["bounds"]
+	var at: Vector2 = l["origin"] + (Vector2(dungeon.layout.room(c).anchor_cell()) - Vector2(b.position)) * float(l["pitch"])
+	return Rect2(at, Vector2(l["cell"], l["cell"]))
+
+## 房间 c 的方块怎么画(见文件头): {"fill": 涂的颜色, "edge": 描边的颜色(透明的 = 不描)}。
+## 当前房间描金边; 普通房当前时涂金, 有自己颜色的(Boss / 精英 / 奇遇)留着不变。没发现的房间不在地图上, 问它是空的
+func style_of(c: Vector2i) -> Dictionary:
+	if not known(c):
+		return {}
+	var def := dungeon.layout.room(c)
+	var visited: bool = dungeon.visited.has(c)
+	var current := c == dungeon.cell
+	var fill := VISITED if visited else UNVISITED
+	match def.kind:
+		RoomDef.Kind.BOSS:
+			fill = BOSS_COLOR
+		RoomDef.Kind.ELITE:
+			fill = ELITE_COLOR if visited else ELITE_COLOR.darkened(0.5)
+		RoomDef.Kind.EVENT:
+			fill = EVENT_COLOR if visited else EVENT_COLOR.darkened(0.5)
+		_:
+			if current:
+				fill = CURRENT
+	return {"fill": fill, "edge": CURRENT_EDGE if current else Color(0.0, 0.0, 0.0, 0.0)}
+
+## 画出来的连线, 每一对房间只算一次: [{"from": 这边的房间, "to": 那头的房间}]。两头都发现了才连。
+## 只连锚格相邻的房间(小地图上这两个方块边对着边); 手摆的固定关卡里手工加的门(DungeonLayout.add_door)连的是锚格不相邻的
+## 两个房间, 小地图上没有一条 straight 的线可画, 不连
+func links() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if dungeon == null or dungeon.layout == null:
+		return result
+	for c in dungeon.layout.cells:
+		for door in dungeon.layout.doors_from(c):
+			if c < door.to and dungeon.layout.anchors_touch(c, door.to) and known(c) and known(door.to):
+				result.append({"from": c, "to": door.to})
+	return result
 
 func _draw() -> void:
 	if dungeon == null or dungeon.layout == null:
 		return
-	var layout := dungeon.layout
-	var b := layout.bounds()
-	var cs := minf(CELL_MAX, minf(size.x / float(b.size.x), size.y / float(b.size.y)))
-	# 整个布局居中
-	var origin := (size - Vector2(b.size) * cs) * 0.5 - Vector2(b.position) * cs
-	var font := UiKit.font()
-
-	# 门: 相通的房间之间连一条线。每扇门只画一次(从 id 小的那边画)
-	for c in layout.cells:
-		for door in layout.doors_from(c):
-			if c < door.to and _known(layout, c) and _known(layout, door.to):
-				draw_line(_at(layout.room(c), origin, cs), _at(layout.room(door.to), origin, cs), Color("4c5570"), maxf(3.0, cs * 0.22))
-
-	# 房间: 一个房间一个格子
-	for c in layout.cells:
-		if not _known(layout, c):
+	# 连线先画, 被方块盖住, 只在方块之间的缝里露出来(相通的房间边对着边, 露出来的是横平竖直的一小段)
+	for link in links():
+		draw_line(cell_rect(link["from"]).get_center(), cell_rect(link["to"]).get_center(), LINK, LINK_WIDTH)
+	for c in dungeon.layout.cells:
+		if not known(c):
 			continue   # 还没发现的房间不画
-		var def := layout.room(c)
-		var visited: bool = dungeon.visited.has(c)
-		var is_current := c == dungeon.cell
-		var found := visited or is_current
-		var r := Rect2(_at(def, origin, cs) - Vector2(cs, cs) * 0.5, Vector2(cs, cs)).grow(-2.0)
-		var fill := Color("262a36")
-		var text := ""
-		var text_color := Color("c8d0e0")
-		match def.kind:
-			RoomDef.Kind.BOSS:
-				fill = Color("8a3038")
-			RoomDef.Kind.ELITE:
-				fill = ELITE_COLOR if found else ELITE_COLOR.darkened(0.5)
-			RoomDef.Kind.EVENT:
-				fill = EVENT_COLOR if found else EVENT_COLOR.darkened(0.5)
-			RoomDef.Kind.START, RoomDef.Kind.NORMAL:
-				if visited:
-					fill = Color("6f7b9c")
-		if def.kind != RoomDef.Kind.NORMAL and def.kind != RoomDef.Kind.START:
-			text = def.marker()
-		elif not visited:
-			text = "?"
-			text_color = Color("8a93a8")
-		elif def.kind == RoomDef.Kind.START:
-			text = "S"
-		if is_current:
-			fill = Color("ffd96a")
-			text_color = Color("1b1d26")
-		draw_rect(r, fill)
-		if is_current:
-			draw_rect(r.grow(2.0), Color("fff2c2"), false, 2.0)
-		if text != "":
-			draw_string(font, r.position + Vector2(0.0, r.size.y * 0.5 + 6.0), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 15, text_color)
-
-## 房间的格子在地图上的位置(像素)
-func _at(def: RoomDef, origin: Vector2, cs: float) -> Vector2:
-	return origin + room_center(def) * cs
+		var r := cell_rect(c)
+		var style := style_of(c)
+		draw_rect(r, style["fill"])
+		if (style["edge"] as Color).a > 0.0:
+			draw_rect(r.grow(1.5), style["edge"], false, 2.0)

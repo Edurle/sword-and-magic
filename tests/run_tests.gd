@@ -1512,6 +1512,8 @@ func _run() -> void:
 		return
 	print("=== dungeon layout generation ===")
 	await _test_layout()
+	print("=== rooms connect by their anchor cells (task 62) ===")
+	_test_map_layout()
 	print("=== lanes config ===")
 	await _test_lanes()
 	print("=== sprite bbox ===")
@@ -1526,6 +1528,8 @@ func _run() -> void:
 	await _test_death_respawn()
 	print("=== dungeon: doors, room change, locked doors, clear ===")
 	await _test_dungeon()
+	print("=== dungeon minimap (task 62): one box per room side by side, flat links, boss red / elite orange ===")
+	await _test_minimap()
 	print("=== rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms ===")
 	await _test_room_sizes()
 	print("=== camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows ===")
@@ -4493,6 +4497,7 @@ func _test_layout() -> void:
 	var no_fallback := true
 	var edges_ok := true
 	var deepest_ok := true
+	var map_ok := true
 	var ties := 0
 	var dir_seen := {}
 	var total := 0
@@ -4539,6 +4544,18 @@ func _test_layout() -> void:
 							back = other
 					if back == null or not _door_on_ground(L, door):
 						doors_ok = false
+					# 任务 62: 锚格在自己房间里; 一个方向最多一扇门; 门只连锚格相邻的房间、开在两间的边上和公共边的正中; 锚格相邻的一定有门
+					if L.room_at(r.anchor_cell()) != r:
+						map_ok = false
+					for dir: int in DungeonLayout.DIRS:
+						if L.door_count(c, dir) > 1:
+							map_ok = false
+					for gate in L.doors_from(c):
+						if not L.anchors_touch(c, gate.to) or not _door_on_rim(L, gate) or not _door_centred(L, gate):
+							map_ok = false
+					for o in L.cells:
+						if o != c and L.anchors_touch(c, o) and not L.neighbors(c).has(o):
+							map_ok = false
 			# 单元不重叠: 各个房间的单元数加起来 = 占掉的单元数
 			if units != L.unit_count():
 				cells_ok = false
@@ -4596,6 +4613,7 @@ func _test_layout() -> void:
 	_check(ends_ok and boss_ok, "LAYOUT: the start room and the boss room are both dead ends (one door each); the boss room is 3 x 2")
 	_check(kinds_ok, "LAYOUT: as many elite / event rooms as requested are marked")
 	_check(doors_ok, "LAYOUT: every door has its counterpart on the other side, at the same spot, over both rooms' ground")
+	_check(map_ok, "LAYOUT: rooms connect by their anchor cells - at most one door per side, only between rooms whose anchors are adjacent (and every such pair has its door), each door on the rim of both rooms and in the middle of their shared edge")
 	_check(edges_ok, "LAYOUT: the start room sits on one edge of the grid and the boss room on the opposite edge")
 	_check(deepest_ok, "LAYOUT: the boss room is deeper than every other room in every layout (side branches never run past it)")
 	_check(dir_seen.size() == 4, "LAYOUT: random layouts leave the start room in all four directions (%d seen)" % dir_seen.size())
@@ -4634,14 +4652,198 @@ func _test_layout() -> void:
 	var pa := big.room(Vector2i(0, 0))
 	_check(pa.size == Vector2i(3, 1) and pa.units() == 3 and pa.marker() == "S" and pa.kind_name() == "START" and big.room_at(Vector2i(2, 0)) == pa and big.room_at(Vector2i(1, 2)) == null, "LAYOUT: from_rooms keeps each room's size; room_at finds the room from any of its units")
 	_check(big.unit_count() == 7 and big.room_count() == 4 and big.bounds() == Rect2i(0, 0, 4, 2) and big.to_ascii() == "SSS1\n.2BB", "LAYOUT: unit_count / room_count / bounds / to_ascii for rooms of different sizes  [%s]" % big.to_ascii().replace("\n", " / "))
-	# 一条边上好几扇门: A 的下边一扇通 B(x = 1.5)、一扇通 D(x = 3); 门开在地面上: 左右门在 y = 464
-	_check(big.door_count(Vector2i(0, 0), DungeonLayout.Dir.DOWN) == 2 and big.door_count(Vector2i(2, 1), DungeonLayout.Dir.UP) == 2 and big.neighbor_count(Vector2i(0, 0)) == 3, "LAYOUT: one side of a room can carry several doors, one per shared edge segment")
-	_check(big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 1.6) != null and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 1.6).to == Vector2i(1, 1) and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 3.2).to == Vector2i(2, 1) and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.UP, 0.5) == null, "LAYOUT: door_through picks the door on that side nearest to a position")
-	var right: DungeonLayout.Door = big.door_through(Vector2i(0, 0), DungeonLayout.Dir.RIGHT, 0.5)
+	# 门按锚格算(任务 62): 每个房间的锚格是它最居中的那个单元——起点房 (1, 0)、右上那一格 (3, 0)、下面那格 (1, 1)、Boss 房 (2, 1)。
+	# 起点房的锚格下面是那格 1 x 1: 一扇门(x = 1.5); 那格的右边是 Boss 房的锚格: 一扇门; 别的都贴着但锚格不相邻: 中间是墙, 没有门
+	# (右上那一格挨着起点房的右上角和 Boss 房的右边, Boss 房挨着起点房的下边——都走不通)
+	_check(big.door_count(Vector2i(0, 0), DungeonLayout.Dir.DOWN) == 1 and big.door_count(Vector2i(0, 0), DungeonLayout.Dir.RIGHT) == 0
+		and big.door_count(Vector2i(3, 0), DungeonLayout.Dir.LEFT) == 0 and big.door_count(Vector2i(2, 1), DungeonLayout.Dir.UP) == 0 and big.neighbor_count(Vector2i(0, 0)) == 1,
+		"LAYOUT: doors follow the anchor cells - the 3 x 1 room's anchor sits above the 1 x 1 room (one door), while the rooms merely touching its corner and its front get no door at all")
+	_check(big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 1.6) != null and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.DOWN, 1.6).to == Vector2i(1, 1)
+		and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.UP, 0.5) == null and big.door_through(Vector2i(0, 0), DungeonLayout.Dir.RIGHT, 0.5) == null,
+		"LAYOUT: door_through picks the door on that side nearest to a position; a side with no door gives null")
 	var side: DungeonLayout.Door = big.door_through(Vector2i(1, 1), DungeonLayout.Dir.RIGHT, 1.5)
-	_check(is_equal_approx(right.at, 464.0 / 720.0) and is_equal_approx(side.at, 1.0 + 464.0 / 720.0), "LAYOUT: doors on the left / right sides sit at the ground's middle (y = 464 within a unit row)  [%.4f / %.4f]" % [right.at, side.at])
-	_check(big.is_fully_connected() and big.depth_of(Vector2i(3, 0)) > big.depth_of(Vector2i(0, 0)), "LAYOUT: distances and depth work through doors between rooms of different sizes")
+	var down: DungeonLayout.Door = big.door_through(Vector2i(3, 0), DungeonLayout.Dir.DOWN, 3.0)
+	_check(side != null and is_equal_approx(side.at, 1.0 + 464.0 / 720.0) and side.to == Vector2i(2, 1) and down == null,
+		"LAYOUT: a door sits in the middle of the two rooms' shared edge (y = 464 within a unit row on a left / right side); a room touching another one's side without its anchor there gets no door")
+	var before: Dictionary = big.distances_from(Vector2i(0, 0))
+	_check(not big.is_fully_connected() and big.neighbors(Vector2i(1, 1)).has(Vector2i(2, 1)) and before.size() == 3 and before[Vector2i(2, 1)] == 2,
+		"LAYOUT: before the hand-made door the top-right room is cut off - touching is not enough, only anchor neighbours connect")
+	# 手工加的门(固定关卡用): 右上那一格和起点房贴着但走不通, 加一扇右门就通了; 两边各记一扇、位置相同
+	big.add_door(Vector2i(0, 0), DungeonLayout.Dir.RIGHT, Vector2i(3, 0), 464.0 / 720.0)
+	var right: DungeonLayout.Door = big.door_through(Vector2i(0, 0), DungeonLayout.Dir.RIGHT, 0.5)
+	var back: DungeonLayout.Door = big.door_through(Vector2i(3, 0), DungeonLayout.Dir.LEFT, 0.5)
+	_check(big.door_count(Vector2i(0, 0), DungeonLayout.Dir.RIGHT) == 1 and big.door_count(Vector2i(0, 0), DungeonLayout.Dir.DOWN) == 1 and right != null and back != null
+		and right.to == Vector2i(3, 0) and back.to == Vector2i(0, 0) and is_equal_approx(right.at, back.at) and is_equal_approx(right.at, 464.0 / 720.0)
+		and big.neighbor_count(Vector2i(0, 0)) == 2 and big.is_fully_connected() and int(big.distances_from(Vector2i(0, 0))[Vector2i(3, 0)]) == 1,
+		"LAYOUT: add_door puts in a hand-made door between two rooms whose anchors are not neighbours - both rooms record it at the same spot, it counts as a way through and the dungeon is connected")
 	print("seed 42:\n", DungeonLayout.generate(9, Vector2i(8, 6), 42, 1, 1).to_ascii())
+
+## 任务 62: 房间怎么连——按锚格。门只开在锚格相邻的两个房间之间(小地图上一格一个房间, 相通的边对着边), 房间从锚格长成矩形。
+## 纯数据, 不开场景。考的是: 锚格(不写时取居中的单元 / 第四个参数 / anchor_cell)、Boss 房的锚格(_anchor_toward)、anchors_touch、
+## map_bounds、贴着但走不通的房间; 生成出来的布局(度数限制房间能长多大、主路拐弯、大房间、贴着走不通的确实有);
+## 网格太小时兜底的布局守同样的规矩; world.json 里每个地牢按自己的房间数和网格生成都健全
+func _test_map_layout() -> void:
+	# --- 锚格
+	_check(RoomDef.centre_offset(Vector2i.ONE) == Vector2i.ZERO and RoomDef.centre_offset(Vector2i(3, 2)) == Vector2i(1, 0)
+		and RoomDef.centre_offset(Vector2i(2, 1)) == Vector2i.ZERO and RoomDef.centre_offset(Vector2i(3, 3)) == Vector2i(1, 1),
+		"MAP LAYOUT: a room without an anchor takes its most central unit (on an even side the left / top one)")
+	var room := RoomDef.new(Vector2i(4, 7), Vector2i(3, 2))
+	var pinned := RoomDef.new(Vector2i(4, 7), Vector2i(3, 2), RoomDef.Kind.NORMAL, Vector2i(2, 1))
+	_check(room.anchor == Vector2i(1, 0) and room.anchor_cell() == Vector2i(5, 7) and pinned.anchor == Vector2i(2, 1) and pinned.anchor_cell() == Vector2i(6, 8),
+		"MAP LAYOUT: anchor_cell is the room's corner plus its anchor - the middle by default, or wherever the fourth argument puts it")
+	var spot := Rect2i(Vector2i(1, 3), Vector2i(3, 2))
+	_check(DungeonLayout._anchor_toward(spot, Vector2i(0, 4)) == Vector2i(0, 1) and DungeonLayout._anchor_toward(spot, Vector2i(2, 2)) == Vector2i(1, 0)
+		and DungeonLayout._anchor_toward(spot, Vector2i(2, 5)) == Vector2i(1, 1) and DungeonLayout._anchor_toward(spot, Vector2i(4, 3)) == Vector2i(2, 0),
+		"MAP LAYOUT: the boss room's anchor is the unit of its reserved block that faces the main road's last cell - on the left, top, bottom or right of the block")
+
+	# --- 贴着但走不通(手摆):   AAA B      起点 3 x 3, 锚格在右上角; B、C 各一格, 排在它的右边
+	#                          AAA        起点 ↔ B、B ↔ C 相通; C 贴着起点的右边, 但起点的锚格不在那儿: 中间是墙
+	#                          AAA C      小地图(一格一个房间):   S B
+	#                                                           C
+	var corner := DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i(0, 0), Vector2i(3, 3), RoomDef.Kind.START, Vector2i(2, 0)),
+		RoomDef.new(Vector2i(3, 0), Vector2i.ONE, RoomDef.Kind.NORMAL),
+		RoomDef.new(Vector2i(3, 1), Vector2i.ONE, RoomDef.Kind.BOSS),
+	], Vector2i(0, 0), Vector2i(3, 1))
+	var out: Array[DungeonLayout.Door] = corner.doors_from(Vector2i(0, 0))
+	_check(corner.neighbors(Vector2i(0, 0)) == [Vector2i(3, 0)] and corner.neighbors(Vector2i(3, 1)) == [Vector2i(3, 0)] and out.size() == 1
+		and out[0].dir == DungeonLayout.Dir.RIGHT and out[0].to == Vector2i(3, 0) and is_equal_approx(out[0].at, 464.0 / 720.0),
+		"MAP LAYOUT: a 3 x 3 room with its anchor in the top-right corner connects to the one-cell room beside that corner (one door, y = 464) and not to the room touching its right side further down")
+	_check(corner.is_fully_connected() and not corner.anchors_touch(Vector2i(0, 0), Vector2i(3, 1)) and corner.anchors_touch(Vector2i(0, 0), Vector2i(3, 0))
+		and corner.map_bounds() == Rect2i(2, 0, 2, 2),
+		"MAP LAYOUT: anchors_touch tells connected rooms apart from rooms that merely touch; map_bounds is the box of the anchors whatever the rooms' sizes")
+	_check(DungeonLayout.from_rooms([RoomDef.new(Vector2i.ZERO)], Vector2i.ZERO, Vector2i.ZERO).map_bounds() == Rect2i(0, 0, 1, 1) and DungeonLayout.new().map_bounds() == Rect2i(),
+		"MAP LAYOUT: one room makes a 1 x 1 map, no rooms an empty one")
+
+	# --- 生成出来的布局: 度数限制房间能长多大(四面都有门的只能是一格, 左右都有门的宽 1, 上下都有门的高 1); 主路拐弯(拐角的房间:
+	#    一个邻居横着、一个竖着); 4 个单元以上的大房间(不算 Boss 房); 贴着但走不通的房间对确实有
+	var size_ok := true
+	var rim_ok := true
+	var centred_ok := true
+	var touching := 0
+	var corners := 0
+	var big := 0
+	var grown := 0
+	var shapes := {}
+	for seed_value in range(1, 101):
+		for spec in [[9, Vector2i(8, 6)], [16, Vector2i(10, 8)], [25, Vector2i(14, 10)]]:
+			var L := DungeonLayout.generate(spec[0], spec[1], seed_value, 1, 1)
+			for c in L.cells:
+				var r := L.room(c)
+				var left := L.has_door(c, DungeonLayout.Dir.LEFT)
+				var right := L.has_door(c, DungeonLayout.Dir.RIGHT)
+				var up := L.has_door(c, DungeonLayout.Dir.UP)
+				var down := L.has_door(c, DungeonLayout.Dir.DOWN)
+				if (left and right and r.size.x != 1) or (up and down and r.size.y != 1) or (left and right and up and down and r.size != Vector2i.ONE):
+					size_ok = false
+				for door in L.doors_from(c):
+					rim_ok = rim_ok and _door_on_rim(L, door)
+					centred_ok = centred_ok and _door_centred(L, door)
+				for o in L.cells:
+					if o > c and DungeonLayout._shares_edge(r.rect(), L.room(o).rect()) and not L.neighbors(c).has(o):
+						touching += 1
+				if r.kind == RoomDef.Kind.NORMAL or r.kind == RoomDef.Kind.ELITE:
+					grown += 1
+					shapes[r.size] = true
+					if r.units() >= 4:
+						big += 1
+					if L.neighbor_count(c) == 2 and ((left or right) and (up or down)):
+						corners += 1
+	_check(size_ok, "MAP LAYOUT: a room can only grow away from its doors - rooms with doors on both sides are one unit wide / deep, a room with doors on all four sides is 1 x 1")
+	_check(rim_ok and centred_ok, "MAP LAYOUT: every door lies on the rim of both rooms (neither room grows past its neighbour's anchor) and in the middle of the edge they share")
+	_check(touching > 0 and corners > 0 and big > 0 and shapes.size() == DungeonLayout.SHAPES.size(),
+		"MAP LAYOUT: generated dungeons have rooms that touch without connecting (%d pairs), corner rooms where the main road turns (%d) and big rooms of 4+ units (%d of %d ordinary rooms), in all nine shapes" % [touching, corners, big, grown])
+
+	# --- 手工加的门按方向、位置排好: 同一条边上先加位置大的、后加位置小的, 从两头的房间读出来都是从小到大
+	var sorted := _wide_layout()
+	sorted.add_door(Vector2i(1, 2), DungeonLayout.Dir.RIGHT, Vector2i(3, 1), 2.9)
+	sorted.add_door(Vector2i(1, 2), DungeonLayout.Dir.RIGHT, Vector2i(3, 1), 2.1)
+	var order_ok := true
+	var order_text := ""
+	for c in [Vector2i(1, 2), Vector2i(3, 1)]:
+		var sorted_doors := sorted.doors_from(c)
+		order_ok = order_ok and sorted_doors.size() == 4
+		order_text += "%s: " % c
+		for i in sorted_doors.size():
+			if i > 0:
+				order_ok = order_ok and (sorted_doors[i - 1].dir < sorted_doors[i].dir or (sorted_doors[i - 1].dir == sorted_doors[i].dir and sorted_doors[i - 1].at <= sorted_doors[i].at))
+			order_text += "%d@%.2f " % [sorted_doors[i].dir, sorted_doors[i].at]
+	_check(order_ok, "MAP LAYOUT: hand-made doors stay sorted by direction and position on both sides  [%s]" % order_text)
+
+	# --- 网格太小的时候兜底长出来的布局守同样的规矩; 起点 / Boss 房 / 精英房也都有一份(房间的个数不够就少放)
+	var free_ok := true
+	var free_n := 0
+	for g in [[2, 2], [3, 3], [4, 3], [5, 4]]:
+		for seed_value in range(1, 21):
+			var L := DungeonLayout.generate(9, Vector2i(g[0], g[1]), seed_value, 1, 1)
+			if L.fell_back:
+				free_n += 1
+			if L.room_count() >= 2 and (L.room(L.boss_cell) == null or L.room(L.boss_cell).kind != RoomDef.Kind.BOSS or L.room(L.start_cell).kind != RoomDef.Kind.START \
+					or not L.is_fully_connected()):
+				free_ok = false
+			var kinds := {}
+			for c in L.cells:
+				kinds[L.room(c).kind] = int(kinds.get(L.room(c).kind, 0)) + 1
+			if int(kinds.get(RoomDef.Kind.BOSS, 0)) != 1 or int(kinds.get(RoomDef.Kind.START, 0)) != 1 \
+					or int(kinds.get(RoomDef.Kind.ELITE, 0)) != mini(1, L.room_count() - 2 - int(kinds.get(RoomDef.Kind.EVENT, 0))):
+				free_ok = false
+			for c in L.cells:
+				if L.room_at(L.room(c).anchor_cell()) != L.room(c):
+					free_ok = false
+				for door in L.doors_from(c):
+					if not L.anchors_touch(c, door.to) or not _door_on_ground(L, door) or not _door_on_rim(L, door) or not _door_centred(L, door):
+						free_ok = false
+				for dir: int in DungeonLayout.DIRS:
+					if L.door_count(c, dir) > 1:
+						free_ok = false
+				for o in L.cells:
+					if o != c and L.anchors_touch(c, o) and not L.neighbors(c).has(o):
+						free_ok = false
+	_check(free_n > 0 and free_ok, "MAP LAYOUT: layouts grown without a reserved boss room (%d of 80, grids of 2 x 2 ~ 5 x 4) follow the same rules - doors only between anchor neighbours, at most one per side, on the rim, in the middle of the shared edge - and still have one start room, one boss room and as many elite rooms as fit" % free_n)
+
+	# --- 配置里每个地牢按自己的房间数 / 网格 / 精英房数 / 奇遇房数生成: 都是健全的(不兜底)
+	WorldDB.ensure_loaded()
+	var config_ok := true
+	var why := ""
+	var config_n := 0
+	for a in WorldDB.areas():
+		for d in a.dungeons:
+			config_n += 1
+			for seed_value in range(1, 11):
+				var L := DungeonLayout.generate(d.room_count, d.grid_size, seed_value, d.elite_rooms, d.event_rooms)
+				if L.fell_back or not _layout_is_sound(L, d.room_count, d.elite_rooms, d.event_rooms):
+					config_ok = false
+					why += "%s(seed %d) " % [d.id, seed_value]
+	_check(config_n >= 50 and config_ok, "MAP LAYOUT: every dungeon in world.json (%d) generates soundly from its own room count, grid and elite / event rooms, 10 seeds each  [%s]" % [config_n, why])
+
+## 这扇门是不是开在两边的房间的边上: 两个房间谁也没越过对方的锚格(越过去就得压到它)——所以从一间走进门洞就是另一间
+func _door_on_rim(L: DungeonLayout, door: DungeonLayout.Door) -> bool:
+	var a: Rect2i = L.room(door.from).rect()
+	var b: Rect2i = L.room(door.to).rect()
+	var from: Vector2i = L.room(door.from).anchor_cell()
+	var to: Vector2i = L.room(door.to).anchor_cell()
+	match door.dir:
+		DungeonLayout.Dir.RIGHT:
+			return a.end.x == to.x and b.position.x == to.x and to == from + Vector2i.RIGHT
+		DungeonLayout.Dir.LEFT:
+			return a.position.x == to.x + 1 and b.end.x == to.x + 1 and to == from + Vector2i.LEFT
+		DungeonLayout.Dir.DOWN:
+			return a.end.y == to.y and b.position.y == to.y and to == from + Vector2i.DOWN
+		DungeonLayout.Dir.UP:
+			return a.position.y == to.y + 1 and b.end.y == to.y + 1 and to == from + Vector2i.UP
+	return false
+
+## 这扇门是不是开在两个房间公共边的正中间(左右门在地面上, 所以往下挪后墙和前立面差的一半)
+func _door_centred(L: DungeonLayout, door: DungeonLayout.Door) -> bool:
+	var a: Rect2i = L.room(door.from).rect()
+	var b: Rect2i = L.room(door.to).rect()
+	if DungeonLayout.is_horizontal(door.dir):
+		var lo := maxi(a.position.y, b.position.y)
+		var hi := mini(a.end.y, b.end.y)
+		return lo < hi and is_equal_approx(door.at, float(lo + hi) * 0.5 + (DungeonLayout.WALL_DEPTH - DungeonLayout.FRONT_DEPTH) * 0.5 / DungeonLayout.UNIT.y)
+	var lo := maxi(a.position.x, b.position.x)
+	var hi := mini(a.end.x, b.end.x)
+	return lo < hi and is_equal_approx(door.at, float(lo + hi) * 0.5)
 
 ## 生成的布局是不是一个"正常"的地城(没兜底的时候每次都得是): 房间数够、连通、起点房和 Boss 房各只有一扇门、
 ## Boss 房是网格放得下的形状、Boss 房比别的每一间都深、奇遇房都是一格、精英房 / 奇遇房有多少放多少
@@ -4760,27 +4962,26 @@ func _test_layout_search() -> void:
 		if not order.is_empty() and order[0] == a:
 			first += 1
 	_check(once_ok and first >= 650 and first <= 850, "LAYOUT SEARCH: _order shuffles the frontier by weight - each cell once, a cell repeated three times against one leads the order about three times in four  [%d of 1000]" % first)
-	# 够得着的距离(_reach: 从挨着已有房间的一格出发, 剩下的名额最多够得着多远; x = 两个方向加起来的间隔, y = 沿一条轴的)。
-	# 普通房间(最大 3 x 3)在链的中间一步最多让间隔缩短 5 个单元、沿一条轴 3 个; 轮到它接目标的时候只有 3 / 2(目标得贴着它
-	# 的一整条边)。奇遇房(1 x 1): 中间 1 / 1, 接目标 0 / 0
-	var reach_ok := DungeonLayout._reach({}, 0, 1) == Vector2i(3, 2) and DungeonLayout._reach({}, 0, 2) == Vector2i(8, 5) and DungeonLayout._reach({}, 0, 3) == Vector2i(13, 8) \
-		and DungeonLayout._reach({}, 1, 2) == Vector2i(8, 5) and DungeonLayout._reach({ 1: true }, 0, 2) == Vector2i(5, 3) \
-		and DungeonLayout._reach({ 0: true }, 0, 3) == Vector2i(9, 6) and DungeonLayout._reach({ 0: true, 1: true }, 0, 2) == Vector2i(1, 1)
-	_check(reach_ok, "LAYOUT REACH: how far the remaining rooms can reach - a normal room closes 5 units of gap in the middle of the chain and 3 as the last one (2 along one axis), an event room 1 and none  [%s / %s / %s]" % [
-		DungeonLayout._reach({}, 0, 1), DungeonLayout._reach({}, 0, 2), DungeonLayout._reach({ 0: true }, 0, 3)])
-	# _in_reach 按它判: 从 (0, 0) 出发, 一间普通房间够得着斜着隔 (2, 1) 的目标, 够不着正对着隔 3 个的、也够不着斜着隔 (2, 2) 的
-	# (两个方向加起来 4 个); 两间沿着一条轴最远 5 个, 斜着隔 (4, 2) 的够得着、隔 (6, 3) 的够不着。间隔在四个方向上都一样算
+	# 够得着的距离(_reach: 从挨着已有房间的一格出发, 剩下的名额最多够得着多远 = 隔着几个空单元)。
+	# 长格子的时候每个房间都是一格(任务 62): 中间的格子让间隔缩短 1, 最后那一格得紧挨着目标——count 个名额最多跨过 count - 1 个空单元
+	var reach_ok := DungeonLayout._reach(0) == 0 and DungeonLayout._reach(1) == 0 and DungeonLayout._reach(2) == 1 \
+		and DungeonLayout._reach(3) == 2 and DungeonLayout._reach(8) == 7
+	_check(reach_ok, "LAYOUT REACH: how far the remaining cells can reach - every cell closes one unit of gap and the last one has to land beside the target, so n cells cross n - 1 empty units at most  [%s / %s / %s]" % [
+		DungeonLayout._reach(1), DungeonLayout._reach(3), DungeonLayout._reach(8)])
+	# _in_reach 按它判(下面写的都是目标和 (0, 0) 之间隔着的空单元数): 一个名额只够得着紧挨着自己的目标(间隔 (0, 0)), 隔着一个空单元的够不着;
+	# 两个名额够得着间隔 (1, 0) / (0, 1) 的, 够不着 (1, 1) 的(两个方向加起来 2 个)、(3, 0) 的; 四个名额够得着 (2, 1)、(3, 0),
+	# 够不着 (2, 2)、(4, 0)。间隔在四个方向上都一样算
 	var from := Vector2i.ZERO
-	var one := Vector2i(3, 2)
-	var two := Vector2i(8, 5)
-	var corner := Rect2i(Vector2i.ZERO, Vector2i(3, 2))
-	_check(DungeonLayout._in_reach(from, Rect2i(Vector2i(3, 2), Vector2i(3, 2)), one) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(4, 0), Vector2i(3, 2)), one) \
-		and not DungeonLayout._in_reach(from, Rect2i(Vector2i(4, 2), Vector2i(3, 2)), one) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(3, 3), Vector2i(3, 2)), one) \
-		and not DungeonLayout._in_reach(Vector2i(6, 0), corner, one) and not DungeonLayout._in_reach(Vector2i(0, 5), corner, one) and not DungeonLayout._in_reach(Vector2i(0, -4), corner, one) \
-		and DungeonLayout._in_reach(Vector2i(5, 0), corner, one) and DungeonLayout._in_reach(Vector2i(0, -3), corner, one) \
-		and DungeonLayout._in_reach(from, Rect2i(Vector2i(6, 0), Vector2i(3, 2)), two) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(7, 0), Vector2i(3, 2)), two) \
-		and DungeonLayout._in_reach(from, Rect2i(Vector2i(5, 3), Vector2i(3, 2)), two) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(7, 3), Vector2i(3, 2)), two),
-		"LAYOUT REACH: _in_reach bounds the gap along each axis as well as in total, the same way in all four directions (one room reaches (2, 1) but not (3, 0) or (2, 2); two rooms reach 5 along an axis, or (4, 2) but not (6, 3))")
+	var one := DungeonLayout._reach(1)
+	var two := DungeonLayout._reach(2)
+	var four := DungeonLayout._reach(4)
+	_check(DungeonLayout._in_reach(from, Rect2i(Vector2i(-1, 0), Vector2i.ONE), one) and DungeonLayout._in_reach(from, Rect2i(Vector2i(0, -1), Vector2i.ONE), one) \
+		and not DungeonLayout._in_reach(from, Rect2i(Vector2i(0, 2), Vector2i.ONE), one) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(-2, 0), Vector2i.ONE), one) \
+		and DungeonLayout._in_reach(from, Rect2i(Vector2i(2, 0), Vector2i.ONE), two) and DungeonLayout._in_reach(from, Rect2i(Vector2i(0, -2), Vector2i.ONE), two) \
+		and not DungeonLayout._in_reach(from, Rect2i(Vector2i(2, 2), Vector2i.ONE), two) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(4, 0), Vector2i.ONE), two) \
+		and DungeonLayout._in_reach(from, Rect2i(Vector2i(3, 2), Vector2i.ONE), four) and DungeonLayout._in_reach(from, Rect2i(Vector2i(-4, 0), Vector2i.ONE), four) \
+		and not DungeonLayout._in_reach(from, Rect2i(Vector2i(3, 3), Vector2i.ONE), four) and not DungeonLayout._in_reach(from, Rect2i(Vector2i(5, 0), Vector2i.ONE), four),
+		"LAYOUT REACH: _in_reach bounds the total gap, the same way in all four directions (one cell only lands beside the target; two reach a gap of (1, 0) or (0, 1) but not (1, 1) or (3, 0); four reach (2, 1) and (3, 0) but not (2, 2) or (4, 0))")
 	# 网格连地城都装不下: 照旧兜底(连 3 x 2 的 Boss 房都留不出位置来)
 	var stuck := 0
 	for g in [[2, 2], [3, 3], [2, 5]]:
@@ -5239,6 +5440,224 @@ func _test_dungeon() -> void:
 	_check(not d.transitioning and d.cell == START and slime.bounds.position.x >= d.room.arena.ground_rect().position.x - 0.01, "DOOR: monsters cannot pass through an open door (x=%.1f)" % slime.global_position.x)
 	await _drop(main)
 
+# ---------------------------------------------------------------- 地城小地图(任务 62)
+## 任务 62: 地城小地图。一个房间一个一样大的方块, 按锚格紧挨着排(只留一条缝), 相通的房间边对着边, 连线横平竖直;
+## Boss 房红、精英房橙、奇遇房紫, 走过的亮、相通但没去过的暗、没发现的不画, 当前房间描金边(普通房当前时涂金); 方块里不写字。
+## 无头考不到真画出来的像素, 考的是小地图交出来的数据: 怎么排(layout / cell_rect)、连线(links)、每个方块怎么画(style_of)、谁在地图上(known)
+func _test_minimap() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var hud := main.get_node("HUD")
+	var mm: Minimap = hud._minimap
+	var def := _make_dungeon("mm", "Minimap", 1, 9)
+	def.elites = [_allow("ogre")]
+	var layout := DungeonLayout.generate(9, Vector2i(8, 6), 2024, 1, 1)
+	await game.enter_dungeon(def, layout)
+	await _settle(main)
+	var d := _dungeon(main)
+	var start := d.cell
+	var boss := layout.boss_cell
+
+	# --- 怎么排: 范围是锚格的外接矩形; 方块一样大、不超过 CELL_MAX, 装不下的缩小; 缝是方块的 GAP_K; 整个地牢在控件里居中
+	var l: Dictionary = mm.layout()
+	var b: Rect2i = l["bounds"]
+	var cs: float = l["cell"]
+	var gap: float = l["gap"]
+	var pitch: float = l["pitch"]
+	var width := float(b.size.x) * cs + float(b.size.x - 1) * gap
+	var height := float(b.size.y) * cs + float(b.size.y - 1) * gap
+	var origin: Vector2 = l["origin"]
+	_check(b == layout.map_bounds() and mm.size == Vector2(220.0, 150.0) and cs > 1.0 and cs <= Minimap.CELL_MAX and is_equal_approx(gap, cs * Minimap.GAP_K)
+		and is_equal_approx(pitch, cs + gap) and width <= mm.size.x + 0.01 and height <= mm.size.y + 0.01
+		and (is_equal_approx(cs, Minimap.CELL_MAX) or (cs * 1.01 > Minimap.CELL_MAX or width * 1.01 > mm.size.x or height * 1.01 > mm.size.y)),
+		"MINIMAP: the map covers the anchors' box; boxes are equal squares as large as CELL_MAX or as large as the control allows, with a gap of GAP_K of a box between neighbours  [box %.1f, gap %.1f, map %.1f x %.1f in %s]" % [cs, gap, width, height, str(mm.size)])
+	_check(is_equal_approx(origin.x, (mm.size.x - width) * 0.5) and is_equal_approx(origin.y, (mm.size.y - height) * 0.5),
+		"MINIMAP: the whole dungeon sits centred in the control  [origin %s]" % str(origin))
+	# 方块 = 锚格上的那一格: 按房间在网格上的真实位置排, 大房间小房间一样大
+	var rects_ok := true
+	for c in layout.cells:
+		var r: Rect2 = mm.cell_rect(c)
+		var want: Vector2 = origin + (Vector2(layout.room(c).anchor_cell()) - Vector2(b.position)) * pitch
+		rects_ok = rects_ok and r.position.distance_to(want) < 0.01 and is_equal_approx(r.size.x, cs) and is_equal_approx(r.size.y, cs)
+	_check(rects_ok, "MINIMAP: every room's box is the square on its own anchor cell - a 3 x 3 room and a 1 x 1 room get the same box")
+
+	# --- 连通: 相通的房间边对着边、只隔一条缝, 连线横平竖直; 不相通的房间方块绝不边对边
+	var linked_ok := true
+	var apart_ok := true
+	for c in layout.cells:
+		for o in layout.cells:
+			if c >= o:
+				continue
+			var p: Rect2 = mm.cell_rect(c)
+			var q: Rect2 = mm.cell_rect(o)
+			var side_by_side := (is_equal_approx(p.position.y, q.position.y) and is_equal_approx(absf(q.position.x - p.position.x), pitch)) \
+				or (is_equal_approx(p.position.x, q.position.x) and is_equal_approx(absf(q.position.y - p.position.y), pitch))
+			if layout.neighbors(c).has(o):
+				linked_ok = linked_ok and side_by_side
+			else:
+				apart_ok = apart_ok and not side_by_side
+	_check(linked_ok and apart_ok, "MINIMAP: connected rooms lie side by side with exactly one gap between them - never corner to corner, never diagonally - and rooms that are not connected never do")
+	var links: Array[Dictionary] = mm.links()
+	var straight := true
+	for link in links:
+		var p: Rect2 = mm.cell_rect(link["from"])
+		var q: Rect2 = mm.cell_rect(link["to"])
+		straight = straight and ((is_equal_approx(p.get_center().y, q.get_center().y)) or is_equal_approx(p.get_center().x, q.get_center().x))
+	_check(straight and not links.is_empty(), "MINIMAP: every link runs flat along a row or down a column - box to box, never a slanted line")
+
+	# --- 刚进来: 地图上只有起点房、走得通的几间、Boss 房; 别的没发现
+	var seen := {}
+	for c in layout.cells:
+		if mm.known(c):
+			seen[c] = true
+	var near_start: Array[Vector2i] = layout.neighbors(start)
+	var expected := 1 + near_start.size() + (0 if near_start.has(boss) else 1)
+	_check(seen.size() == expected and seen.has(start) and seen.has(boss) and mm.known(boss),
+		"MINIMAP: on entering, the map shows the start room, the rooms it connects to and the boss room - %d rooms, nothing further" % expected)
+	_check(mm.style_of(start)["fill"] == Minimap.CURRENT and (mm.style_of(start)["edge"] as Color) == Minimap.CURRENT_EDGE,
+		"MINIMAP: the room the player is in is gold with a gold rim")
+	var hidden_ok := true
+	var dark_ok := true
+	var boss_ok := false
+	var elite_seen := false
+	for c in layout.cells:
+		if not mm.known(c):
+			hidden_ok = hidden_ok and mm.style_of(c).is_empty()
+		elif c == boss:
+			boss_ok = mm.style_of(c)["fill"] == Minimap.BOSS_COLOR and (mm.style_of(c)["edge"] as Color).a == 0.0
+		elif c != start and not d.visited.has(c):
+			var want: Color = Minimap.ELITE_COLOR.darkened(0.5) if layout.room(c).kind == RoomDef.Kind.ELITE else Minimap.UNVISITED
+			if layout.room(c).kind == RoomDef.Kind.ELITE:
+				elite_seen = true
+			dark_ok = dark_ok and mm.style_of(c)["fill"] == want and (mm.style_of(c)["edge"] as Color).a == 0.0
+	_check(hidden_ok and dark_ok and boss_ok, "MINIMAP: the boss room is red from the start; rooms reached but not entered are dark (a dim orange for an elite room), undiscovered rooms have no style at all")
+	var start_links := links.size()
+	_check(start_links == near_start.size(), "MINIMAP: on entering only the start room's own connections are drawn  [%d links for %d neighbours]" % [start_links, near_start.size()])
+
+	# --- 走遍: 走过的亮白、精英房橙、奇遇房紫、Boss 房红; 相通的每一对都连上了; 没发现的没有了
+	var visited_ok := true
+	var doors := 0
+	for c in layout.cells:
+		doors += layout.doors_from(c).size()
+	for c in layout.cells:
+		d.jump_to(c)
+		await _step(2)
+		_pacify(main)
+	for c in layout.cells:
+		if not mm.known(c):
+			visited_ok = false
+			continue
+		var fill: Color = mm.style_of(c)["fill"]
+		match layout.room(c).kind:
+			RoomDef.Kind.BOSS:
+				visited_ok = visited_ok and fill == Minimap.BOSS_COLOR
+			RoomDef.Kind.ELITE:
+				visited_ok = visited_ok and fill == Minimap.ELITE_COLOR
+			RoomDef.Kind.EVENT:
+				visited_ok = visited_ok and fill == Minimap.EVENT_COLOR
+			_:
+				if c != d.cell:
+					visited_ok = visited_ok and fill == Minimap.VISITED
+	_check(visited_ok and mm.links().size() * 2 == doors, "MINIMAP: having walked through every room, ordinary rooms are white, the elite room orange, the event room purple, the boss room red, and every connection is drawn")
+
+	# --- 人物在 Boss 房 / 精英房里: 留着自己的颜色, 只加金边; 回到普通房: 涂金
+	d.jump_to(boss)
+	await _step(2)
+	_pacify(main)
+	_check(mm.style_of(boss)["fill"] == Minimap.BOSS_COLOR and (mm.style_of(boss)["edge"] as Color) == Minimap.CURRENT_EDGE,
+		"MINIMAP: standing in the boss room keeps it red and adds the gold rim - the boss room is never not red")
+	var other := start
+	for c in layout.cells:
+		if layout.room(c).kind == RoomDef.Kind.ELITE:
+			other = c
+	d.jump_to(other)
+	await _step(2)
+	_pacify(main)
+	_check(mm.style_of(other)["fill"] == Minimap.ELITE_COLOR and (mm.style_of(other)["edge"] as Color) == Minimap.CURRENT_EDGE, "MINIMAP: ...and standing in the elite room keeps it orange")
+	d.jump_to(start)
+	await _step(2)
+	_check(mm.style_of(start)["fill"] == Minimap.CURRENT and (mm.style_of(start)["edge"] as Color) == Minimap.CURRENT_EDGE, "MINIMAP: back in an ordinary room that room is gold")
+
+	# --- 方块里不写字: 只用颜色(Boss 红 / 精英橙 / 奇遇紫), 没有起点 / Boss / 精英 / 奇遇的字母, 没有问号
+	var source: String = mm.get_script().source_code
+	_check(source.find("draw_string") < 0 and source.find("draw_char") < 0 and source.find("marker()") < 0,
+		"MINIMAP: the minimap draws no text - no letters for the start / boss / elite / event rooms, no question marks, colours only")
+	# 没发现的房间不画: 无头里量不到画没画, 看 _draw 的源码——每个房间先问 known, 不认识的跳过
+	var draw_src := source.substr(source.find("func _draw()"))
+	_check(source.find("func _draw()") >= 0 and draw_src.find("if not known(c):") >= 0,
+		"MINIMAP: _draw skips the rooms that are not discovered yet (they are asked with known() first)")
+
+	# --- 相通但还没去过的精英房 / 奇遇房: 暗一档的同色, 走进了才亮。手摆的布局: 起点房的右边是精英房、下面是奇遇房, 一进来就看得见
+	var near := DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i(0, 0), Vector2i.ONE, RoomDef.Kind.START),
+		RoomDef.new(Vector2i(1, 0), Vector2i.ONE, RoomDef.Kind.ELITE),
+		RoomDef.new(Vector2i(0, 1), Vector2i.ONE, RoomDef.Kind.EVENT),
+		RoomDef.new(Vector2i(1, 1), DungeonLayout.BOSS_SIZE, RoomDef.Kind.BOSS, Vector2i(0, 1)),
+	], Vector2i(0, 0), Vector2i(1, 1))
+	d.build(near)
+	await _step(2)
+	var dim_ok: bool = mm.known(Vector2i(1, 0)) and not d.visited.has(Vector2i(1, 0)) and mm.style_of(Vector2i(1, 0))["fill"] == Minimap.ELITE_COLOR.darkened(0.5) \
+		and mm.known(Vector2i(0, 1)) and mm.style_of(Vector2i(0, 1))["fill"] == Minimap.EVENT_COLOR.darkened(0.5)
+	_check(dim_ok, "MINIMAP: an elite / event room you can reach from a visited room but have not entered is dimmed in its own colour  [%s / %s]" % [
+		str(mm.style_of(Vector2i(1, 0)).get("fill")), str(mm.style_of(Vector2i(0, 1)).get("fill"))])
+	d.jump_to(Vector2i(1, 0))
+	await _step(2)
+	_check(d.visited.has(Vector2i(1, 0)) and mm.style_of(Vector2i(1, 0))["fill"] == Minimap.ELITE_COLOR and (mm.style_of(Vector2i(1, 0))["edge"] as Color) == Minimap.CURRENT_EDGE,
+		"MINIMAP: entering the elite room lights it up to full orange, with the gold rim of the current room  [%s]" % str(mm.style_of(Vector2i(1, 0)).get("fill")))
+
+	# --- 最大的地牢: 装不下, 方块缩小, 还是紧挨着、居中
+	var small_box := cs
+	d.build(DungeonLayout.generate(25, Vector2i(14, 10), 7, 1, 1))
+	await _step(2)
+	l = mm.layout()
+	b = l["bounds"]
+	cs = l["cell"]
+	gap = l["gap"]
+	width = float(b.size.x) * cs + float(b.size.x - 1) * gap
+	height = float(b.size.y) * cs + float(b.size.y - 1) * gap
+	origin = l["origin"]
+	var tight_ok := cs < small_box and width <= mm.size.x + 0.01 and height <= mm.size.y + 0.01 and is_equal_approx(gap, cs * Minimap.GAP_K) \
+		and is_equal_approx(origin.x, (mm.size.x - width) * 0.5) and is_equal_approx(origin.y, (mm.size.y - height) * 0.5)
+	var big_ok := true
+	for c in d.layout.cells:
+		for o in d.layout.cells:
+			if c < o and d.layout.neighbors(c).has(o):
+				var p: Rect2 = mm.cell_rect(c)
+				var q: Rect2 = mm.cell_rect(o)
+				big_ok = big_ok and ((is_equal_approx(p.position.y, q.position.y) and is_equal_approx(absf(q.position.x - p.position.x), cs + gap))
+					or (is_equal_approx(p.position.x, q.position.x) and is_equal_approx(absf(q.position.y - p.position.y), cs + gap)))
+	_check(tight_ok and big_ok, "MINIMAP: a 25-room dungeon shrinks its boxes to fit  [box %.1f instead of %.1f, map %.1f x %.1f]  and connected rooms still lie side by side" % [cs, small_box, width, height])
+
+	# --- 只有一个房间的地牢: 一个方块, 取最大, 正中
+	d.build(DungeonLayout.from_cells([Vector2i.ZERO], Vector2i.ZERO, Vector2i.ZERO))
+	await _step(2)
+	l = mm.layout()
+	var one: Rect2 = mm.cell_rect(Vector2i.ZERO)
+	_check(l["bounds"] == Rect2i(0, 0, 1, 1) and is_equal_approx(float(l["cell"]), Minimap.CELL_MAX) and one.get_center().distance_to(mm.size * 0.5) < 0.01,
+		"MINIMAP: a one-room dungeon is one full-size box in the middle  [%s in %s]" % [str(one), str(mm.size)])
+
+	# --- 手摆的固定关卡里手工加的门(_wide_layout: 下面那间 ↔ 右边那间, 两间的锚格是对角): 走得通, 但两个方块不是边对着边, 小地图上不连这条线
+	d.build(_wide_layout())
+	await _step(2)
+	for c in d.layout.cells:
+		d.jump_to(c)
+		await _step(2)
+		_pacify(main)
+	var hand := 0
+	var handmade := false
+	for link in mm.links():
+		hand += 1
+		if (link["from"] == Vector2i(1, 2) and link["to"] == Vector2i(3, 1)) or (link["from"] == Vector2i(3, 1) and link["to"] == Vector2i(1, 2)):
+			handmade = true
+	_check(d.layout.neighbors(Vector2i(1, 2)).has(Vector2i(3, 1)) and not handmade and hand == 2,
+		"MINIMAP: a hand-made door between two rooms whose anchors are not neighbours is a way through but gets no link on the map - the map only draws box-to-box connections  [%d links]" % hand)
+
+	# --- 颜色和缝(任务 62 的原文: Boss 房红色、精英房橙色; 方块之间紧挨, 只留一点距离): 颜色按色相钉住, 缝不到方块的四分之一
+	_check(Minimap.BOSS_COLOR.h < 0.04 and Minimap.ELITE_COLOR.h > 0.04 and Minimap.ELITE_COLOR.h < 0.13 and Minimap.ELITE_COLOR.s > 0.5,
+		"MINIMAP: the boss room is red and elite rooms are orange  [boss hue %.3f, elite hue %.3f]" % [Minimap.BOSS_COLOR.h, Minimap.ELITE_COLOR.h])
+	_check(Minimap.GAP_K > 0.0 and Minimap.GAP_K <= 0.25, "MINIMAP: boxes sit close together - the gap is a small fraction of a box  [%.2f]" % Minimap.GAP_K)
+	await _drop(main)
+
 # ---------------------------------------------------------------- 大小不一的房间
 ## 手工摆的不同大小的房间(纯数据的测试用):
 ##   SSS 1     起点 3 x 1, 右边一格, 下面一格 + 2 x 1 的 Boss 房
@@ -5251,16 +5670,19 @@ func _patch_layout() -> DungeonLayout:
 		RoomDef.new(Vector2i(2, 1), Vector2i(2, 1)),
 	], Vector2i(0, 0), Vector2i(2, 1))
 
-## 手工摆的三个大房间(场景里的测试 / 截图用):
-##   SSS.      起点 3 x 2; 右边一格宽、两格深的 Boss 房(左边上两扇门); 起点房下面一个 2 x 1 的房间
-##   SSSB      起点房的右门在 y = 1184, 下门在 x = 2560; Boss 房通向下面那个房间的门在 y = 1904
+## 手工摆的三个大房间(场景里的测试 / 截图用)。门按锚格算: 起点 3 x 2 的锚格在右下角, 右边一格宽、两格深的房间的锚格是它自己,
+## 下面 2 x 1 的房间的锚格在右上角——
+##   SSS.      起点 ↔ 右边的房间(右门 y = 1184)、起点 ↔ 下面的房间(下门 x = 2560); 下面那间的右门是手工加的(add_door, y = 1904),
+##   SSSB      通右边的房间——所以右边的房间左边有两扇门, 一扇通起点房、一扇通下面的房间(生成的布局每个方向最多一扇, 固定关卡才这样摆)
 ##   .CCB
 func _wide_layout() -> DungeonLayout:
-	return DungeonLayout.from_rooms([
-		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2)),
-		RoomDef.new(Vector2i(3, 1), Vector2i(1, 2)),
-		RoomDef.new(Vector2i(1, 2), Vector2i(2, 1)),
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2), RoomDef.Kind.NORMAL, Vector2i(2, 1)),
+		RoomDef.new(Vector2i(3, 1), Vector2i(1, 2), RoomDef.Kind.NORMAL),
+		RoomDef.new(Vector2i(1, 2), Vector2i(2, 1), RoomDef.Kind.NORMAL, Vector2i(1, 0)),
 	], Vector2i(0, 0), Vector2i(3, 1))
+	layout.add_door(Vector2i(1, 2), DungeonLayout.Dir.RIGHT, Vector2i(3, 1), 2.0 + 464.0 / 720.0)
+	return layout
 
 ## 大小不一的房间: 地面按单元数拼起来、格高不变、镜头跟着人走但画面不出房间、一条边上的好几扇门各自通向不同的房间;
 ## 精英房 / 奇遇房在场景里的样子(HUD 上的类型、刷不刷怪、门锁不锁)
@@ -19847,9 +20269,10 @@ func _test_monster_tags() -> void:
 	var hud: CanvasLayer = main.get_node("HUD")
 	var def := _make_dungeon("tags", "Tags", 1)
 	def.elites = [_allow("ogre")]
+	# Boss 房的锚格写在左上角(RoomDef 的第四个参数): 门只开在锚格相邻的房间之间, 精英房在它左边, 锚格得挨着精英房
 	var layout := DungeonLayout.from_rooms([
 		RoomDef.new(START), RoomDef.new(Vector2i(1, 0)), RoomDef.new(Vector2i(2, 0), Vector2i.ONE, RoomDef.Kind.ELITE),
-		RoomDef.new(Vector2i(3, 0), Vector2i(3, 2), RoomDef.Kind.BOSS)], START, Vector2i(3, 0))
+		RoomDef.new(Vector2i(3, 0), Vector2i(3, 2), RoomDef.Kind.BOSS, Vector2i.ZERO)], START, Vector2i(3, 0))
 	await game.enter_dungeon(def, layout)
 	await _settle(main)
 	var d := _dungeon(main)
