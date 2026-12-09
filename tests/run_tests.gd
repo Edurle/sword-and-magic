@@ -5,7 +5,8 @@ extends Node
 ## + 世界地图的配置 / 难度 / 在大地图上选地牢 + 怪物表 / 地牢刷什么怪 + 倒地 / 起身(击飞落地倒地、起身无敌)
 ## + 暴击 / 命中 / 回避(等级压制) / 施放速度 + 金币 / 商店(掉在地上的金币、买 / 卖 / 回购、商店窗口)
 ## + 暴击伤害(基数 150% + 属性 crit_dmg 的加成, 物理 / 魔法都乘它, 乘数是伤害的最后一步: 防御 -> 属强 -> 暴击)
-## + 连击数(和 DNF 右上角的 hit 计数一样: 人物这一边打中一下加一, 几秒不打 / 换地点归零; 配置、规则、右上角地图底下的那一块)和暴击的伤害数字(变红、放大)
+## + 连击数(和 DNF 右上角的 hit 计数一样: 人物这一边打中一下加一, 几秒不打 / 换地点归零; 配置、规则、右上角地图底下的那一块)和暴击的伤害数字(放大)
+## + 数字字库(伤害数字 / 连击数用 0 ~ 9 的图拼: digits.json 的读取和校验、量宽 / 画、物理红 / 魔法橙 / 被盾吸收的白、连击数每加一下弹一下、单位 hit / 击 的图; 没配图退回字体画)
 ## + 存档(存档文件和它的校验、改动自动存、开局读档、选人界面)
 ## + 窗口的位置(拖动、贴角记进设置文件、提到最前; 面板按行让位; 技能树的视口滚动)
 ## + 怪物的招(多段普攻、按冷却 / 距离 / 权重出的技能、飞行物 / 持续区域 / 减益打人物、远程怪、魔法型怪、经验写在怪物表里)
@@ -45,6 +46,13 @@ var _failures := 0
 var _test_def: GameData.DungeonDef = null
 ## 物品栏窗口(右下角)外面的一个点: 左上角说明面板的下面
 const OUTSIDE := Vector2(400.0, 250.0)
+## 占位的数字图每张多宽(0 ~ 9, 高都是 128; 负号 66; 单位 hit 59 x 47、击 55 x 59; tools/gen_placeholder_digits.py 生成的)。
+## 考"数字字库的图拼出来的数字多宽"的时候拿它当预期值(不从 DigitDB / 贴图上读: 那样是拿它自己比自己)
+const DIGIT_WIDTHS := [98, 70, 94, 97, 100, 96, 97, 97, 97, 97]
+const DIGIT_HEIGHT := 128.0
+const MINUS_WIDTH := 66
+const UNIT_EN_SIZE := Vector2(59.0, 47.0)
+const UNIT_ZH_SIZE := Vector2(55.0, 59.0)
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -56,6 +64,16 @@ func _check(cond: bool, what: String) -> void:
 	else:
 		_failures += 1
 		print("  FAIL  ", what)
+
+## 一串数字用占位的数字字库的图画出来多高 h 的时候多宽: 每张图按 h 等比缩、之间隔 gap x h(开头的负号按负号的图算)
+func _digits_width(text: String, h: float, gap: float) -> float:
+	var w := 0.0
+	for i in text.length():
+		var c := text[i]
+		w += (float(MINUS_WIDTH) if c == "-" else float(DIGIT_WIDTHS[int(c)])) * h / DIGIT_HEIGHT
+		if i > 0:
+			w += gap * h
+	return w
 
 ## 一个画面比例是不是"老的值 x k"(配置里的像素值放大之后写成两位小数, 所以留 0.01 的余量)
 func _about_k(value: Vector2, old: float) -> bool:
@@ -1584,6 +1602,10 @@ func _run() -> void:
 	await _test_crit_damage()
 	print("=== combo counter & damage numbers: hits the player's side lands add up under the top-right map and time out (config, rules, UI, Chinese / English); a critical hit's number is red and bigger ===")
 	await _test_combo_counter()
+	print("=== digit images: damage numbers and the combo count are built from pictures of the digits (data/digits.json) - physical red / magic orange / swallowed by a shield white, critical hits bigger, the combo count pops on every hit, the unit hit / 击 as pictures, whatever is not configured falls back to the font ===")
+	await _test_digits_config()
+	await _test_digits_rules()
+	await _test_digits_ui()
 	print("=== skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips) ===")
 	await _test_objects_config()
 	await _test_strike()
@@ -16615,12 +16637,12 @@ func _test_summons() -> void:
 		and s.global_position.x < player.global_position.x and is_equal_approx(s.global_position.y, player.global_position.y + 33.0),
 		"SUMMON: at 0.2 s a Shadow Clone appears behind the player, on the player's team, registered like any fighter - with the player's level / attack / crit / accuracy and 12 s of life")
 
-	# 它自己找怪打: 走过去、同格了出手, 伤害按人物的攻击力算(12%); 打中了是人物这边打的(黄字), 不涨人物的特殊能力条
+	# 它自己找怪打: 走过去、同格了出手, 伤害按人物的攻击力算(12%); 打中了是人物这边打的(物理的那一套数字), 不涨人物的特殊能力条
 	var aura0 := player.special
 	var fought := await _until(func() -> bool: return taken[0] > 0, 150)
 	var number := _floating_node(main, "-%d" % dmg)
-	_check(fought and slime.hp == 5000 - dmg and hits == [s] and is_equal_approx(player.special, aura0) and number != null and number.color == Color("ffd96a"),
-		"SUMMON: the clone walks up to the monster, lines up with its lane and strikes it for 12%% of the player's attack power (%d); the number is the player side's yellow, the gauge does not move" % dmg)
+	_check(fought and slime.hp == 5000 - dmg and hits == [s] and is_equal_approx(player.special, aura0) and number != null and number.digits == DigitDB.PHYSICAL,
+		"SUMMON: the clone walks up to the monster, lines up with its lane and strikes it for 12%% of the player's attack power (%d); the number is the physical digit set like the character's own hits, the gauge does not move" % dmg)
 	var power0 := s.attack_power
 	player.attack_power += 100
 	_check(s.attack_power == power0, "SUMMON: the clone keeps the attack it was called with - the player's stats changing later do not reach it")
@@ -19882,8 +19904,8 @@ func _test_crit_accuracy() -> void:
 	var hitbox: Hitbox = lands[0][2] if lands.size() == 1 else null
 	var big := _floating_node(main, "-%d" % dealt)
 	var tag := _floating_node(main, "CRITICAL")
-	_check(lands.size() == 1 and slime.hp == hp0 - dealt and hitbox != null and hitbox.is_crit(slime) and tag != null and tag.font_size == 13
-		and big != null and big.color == Color("ff3b30") and big.font_size == 32, "CRIT: in battle a critical hit deals x1.5, the hit box remembers that target was crit, and the damage number turns red and is enlarged (32 pt against the usual 20) with CRITICAL above it  [hp %d, want %d]" % [slime.hp, hp0 - dealt])
+	_check(lands.size() == 1 and slime.hp == hp0 - dealt and hitbox != null and hitbox.is_crit(slime) and tag != null and tag.font_size == 22
+		and big != null and big.digits == DigitDB.PHYSICAL and big.font_size == 72, "CRIT: in battle a critical hit deals x1.5, the hit box remembers that target was crit, and the damage number is enlarged (72 px digits against the usual 48, the physical set) with CRITICAL above it  [hp %d, want %d]" % [slime.hp, hp0 - dealt])
 	await _step(40)
 	# 霸体的目标挨暴击一样算
 	slime.global_position = _at(main, Vector2(980, 464))
@@ -19911,7 +19933,7 @@ func _test_crit_accuracy() -> void:
 	await _step(8)
 	var red := _floating_node(main, "-%d" % taken)
 	_check(from_table and lands.size() == 1 and player.hp == player.max_hp - taken and lands[0][2].is_crit(player) and _floating(main, "CRITICAL")
-		and red != null and red.color == Color("ff5a4a") and red.font_size == 32, "CRIT: a monster's crit comes from its entry (the mirage slime's 20%) and hits physical and magic alike; a critical hit on the character is a bigger (32 pt), brighter red number")
+		and red != null and red.digits == DigitDB.PHYSICAL and red.font_size == 72, "CRIT: a monster's crit comes from its entry (the mirage slime's 20%) and hits physical and magic alike; a critical hit on the character is a bigger (72 px) number of the physical set")
 	var keep := player.defense
 	player.defense = 1000000
 	var never_zero := player.damage_taken(Hitbox.new(wisp, wisp.attack)) == 1 and player.damage_taken(Hitbox.new(wisp, wisp.attack), true) == 2
@@ -20136,7 +20158,7 @@ func _test_crit_damage() -> void:
 	var first: Hitbox = lands[0][2] if lands.size() == 1 else null
 	var big := _floating_node(main, "-84")
 	_check(lands.size() == 1 and lands[0][0] == player and lands[0][1] == target and lands[0][3] == 84 and target.hp == 5000 - 84 and first != null and first.is_crit(target)
-		and big != null and big.font_size == 32 and _floating_node(main, "CRITICAL") != null and player.attack_power == 100.0,
+		and big != null and big.font_size == 72 and _floating_node(main, "CRITICAL") != null and player.attack_power == 100.0,
 		"CRIT ORDER: in battle the rolled critical hit lands that same number (84) - hit_landed carries it, the hit box remembers the crit, the big number floats  [hp %d]" % target.hp)
 	await _step(40)
 	# 护盾吸收的也是乘完暴击的那个数(暴击之后才是减法)
@@ -20355,12 +20377,14 @@ func _test_combo_counter() -> void:
 	_check(combo.count == 1 and combo.active() and combo.left() > 59.0 and combo.left() <= 60.0 and battle.hits_dealt == dealt0 + 1 and lands.size() == 1
 		and readout.visible and readout.count_text() == "1" and readout.unit_text() == "hit",
 		"COMBO: the first hit the character lands makes it 1 hit - the same hit the status panel counts; the readout under the map shows it  [%d, '%s' %s]" % [combo.count, readout.count_text(), readout.unit_text()])
-	_check(number != null and number.color == Color("ffd96a") and number.font_size == 20, "DAMAGE NUMBER: an ordinary hit the character deals is the usual 20 pt yellow number")
+	_check(number != null and number.digits == DigitDB.PHYSICAL and number.font_size == 48 and number.color == DigitDB.color(DigitDB.PHYSICAL),
+		"DAMAGE NUMBER: an ordinary hit the character deals is the physical digit set, 48 px tall")
 	_check(is_equal_approx(box.end.x, 1264.0) and is_equal_approx(box.position.y, panel.end.y + 8.0) and box.position.x > panel.position.x and box.size.x > 0.0,
 		"COMBO UI: the readout hugs the right edge like the panels (16 px) and hangs 8 px under the dungeon status panel  [%s, panel ends %.0f]" % [str(box), panel.end.y])
-	var want := UiKit.font().get_string_size("1", HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + UiKit.font().get_string_size("hit", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE * 2.0
-	var want_h := UiKit.PANEL_TOP + 44.0 * 0.72 + UiKit.PANEL_BOTTOM   # 上留白 + 数字看着的高(字号的 0.72) + 下留白
-	_check(is_equal_approx(box.size.x, want) and is_equal_approx(box.size.y, want_h), "COMBO UI: the plate is as wide as its text plus the panel margins (44 pt number, 18 pt unit) and as high as the margins plus the digits  [%.1f x %.1f, want %.1f x %.1f]" % [box.size.x, box.size.y, want, want_h])
+	# 那块面板: 数字和单位都是数字字库的图(占位的图见 DIGIT_WIDTHS)——数字显示 60 高、之间隔数字高的 4%, 单位 28 高
+	var want := UiKit.PANEL_SIDE + _digits_width("1", 60.0, 0.04) + 10.0 + UNIT_EN_SIZE.x * 28.0 / UNIT_EN_SIZE.y + UiKit.PANEL_SIDE
+	var want_h := UiKit.PANEL_TOP + 60.0 + UiKit.PANEL_BOTTOM   # 上留白 + 数字的高 + 下留白
+	_check(readout.number_is_art() and readout.unit_is_art() and is_equal_approx(box.size.x, want) and is_equal_approx(box.size.y, want_h), "COMBO UI: the plate is as wide as the digit images (a 60 px '1' and a 28 px 'hit') plus the gap and the panel margins, and as high as the margins plus the digits  [%.1f x %.1f, want %.2f x %.1f]" % [box.size.x, box.size.y, want, want_h])
 	await _until(calm, 90)
 	line_up.call()
 	player.start_attack(player.basic_combo[0])
@@ -20462,8 +20486,8 @@ func _test_combo_counter() -> void:
 	player.start_attack(player.basic_combo[0])
 	await _step(8)
 	var big := _floating_node(main, "-%d" % (5000 - dummy.hp))
-	_check(big != null and big.color == Color("ff3b30") and big.font_size == 32 and _floating_node(main, "CRITICAL") != null and combo.count == kept + 1,
-		"DAMAGE NUMBER / COMBO: a critical hit the character deals is a red 32 pt number with CRITICAL above it (an ordinary hit: yellow 20), and it counts like any hit")
+	_check(big != null and big.digits == DigitDB.PHYSICAL and big.font_size == 72 and _floating_node(main, "CRITICAL") != null and combo.count == kept + 1,
+		"DAMAGE NUMBER / COMBO: a critical hit the character deals is an enlarged number of the physical set (72 px; an ordinary hit: 48) with CRITICAL above it, and it counts like any hit")
 	player.crit_rate = 0.0
 
 	# ---- 界面: 面板整个收起来的时候跟着收; 开着的窗口压到它也收; 换了语言单位跟着换、宽度跟着重摆
@@ -20480,8 +20504,9 @@ func _test_combo_counter() -> void:
 	await _step(2)
 	_check(gave_way and not items.is_open() and readout.visible, "COMBO UI: with the inventory window open over that corner the readout gives way like a panel row, and is back when it closes  [inventory %s]" % str(inventory))
 	var shown := combo.count
-	var want_en := UiKit.font().get_string_size(str(shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + UiKit.font().get_string_size("hit", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE * 2.0
-	var want_zh := UiKit.font().get_string_size(str(shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + UiKit.font().get_string_size("击", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE * 2.0
+	# 宽度按数字字库的图算(占位的图见 DIGIT_WIDTHS): 数字显示 60 高、之间隔数字高的 4%, 单位 28 高
+	var want_en := UiKit.PANEL_SIDE + _digits_width(str(shown), 60.0, 0.04) + 10.0 + UNIT_EN_SIZE.x * 28.0 / UNIT_EN_SIZE.y + UiKit.PANEL_SIDE
+	var want_zh := UiKit.PANEL_SIDE + _digits_width(str(shown), 60.0, 0.04) + 10.0 + UNIT_ZH_SIZE.x * 28.0 / UNIT_ZH_SIZE.y + UiKit.PANEL_SIDE
 	var in_english: bool = readout.unit_text() == "hit" and is_equal_approx(readout.size.x, want_en)
 	I18n.set_locale("zh_CN")
 	await _step(2)
@@ -20594,6 +20619,398 @@ func _test_combo_counter() -> void:
 	CharacterDB._reset()
 	CharacterDB.ensure_loaded()
 	_check(CharacterDB.errors.is_empty() and CharacterDB.combo_timeout() == 3.0, "COMBO CONFIG: the real table loads again after the probes (3 seconds)")
+
+# ---------------------------------------------------------------- 数字字库(伤害数字 / 连击数用 0 ~ 9 的图拼)
+## 数字字库的表(data/digits.json)和占位的图读进来是什么样; 写坏了每一样各报一条、当没写 / 先按默认值算。
+## 图读不读得出来的那几条用塞进 Art 缓存的假贴图考(不用真有文件), 用完拿掉
+func _test_digits_config() -> void:
+	# ---- 真的配置
+	var files := true
+	var sizes := true
+	for id in DigitDB.SETS:
+		for n in 10:
+			var tex := DigitDB.glyph(id, n)
+			files = files and tex != null and tex.resource_path == "res://assets/ui/digits/%s/%d.png" % [id, n]
+			sizes = sizes and tex != null and tex.get_height() == int(DIGIT_HEIGHT) and tex.get_width() == int(DIGIT_WIDTHS[n])
+		var sign_tex := DigitDB.minus(id)
+		files = files and sign_tex != null and sign_tex.resource_path == "res://assets/ui/digits/%s/minus.png" % id
+	var real := DigitDB.errors.is_empty() and DigitDB.ids().size() == 4
+	for id in DigitDB.SETS:
+		real = real and DigitDB.ready(id)
+	_check(real and files and sizes and DigitDB.color(DigitDB.PHYSICAL) == Color("ff3b30") and DigitDB.color(DigitDB.MAGIC) == Color("ff9a3c")
+		and DigitDB.color(DigitDB.SHIELD) == Color.WHITE and DigitDB.color(DigitDB.COMBO) == Color.WHITE
+		and DigitDB.height(DigitDB.PHYSICAL) == 48.0 and DigitDB.height(DigitDB.MAGIC) == 48.0 and DigitDB.height(DigitDB.SHIELD) == 48.0 and DigitDB.height(DigitDB.COMBO) == 60.0
+		and DigitDB.gap(DigitDB.PHYSICAL) == 0.04 and DigitDB.gap(DigitDB.COMBO) == 0.04,
+		"DIGITS CONFIG: the real table has four sets - physical red / magic orange / shield white at 48 px, the combo count at 60 px - each a folder of 0.png ~ 9.png (128 px tall) plus minus.png")
+	_check(DigitDB.crit_scale() == 1.5 and DigitDB.crit_height(DigitDB.PHYSICAL) == 72.0 and DigitDB.crit_height(DigitDB.COMBO) == 90.0 and DigitDB.unit_height() == 28.0
+		and is_equal_approx(DigitDB.pop_time(), 0.22) and DigitDB.pop_from() == 0.5 and DigitDB.pop_peak() == 1.2,
+		"DIGITS CONFIG: a critical number is 1.5x the ordinary one (48 -> 72), the unit picture is 28 px tall, the combo count pops from 0.5x up to 1.2x in 0.22 s")
+	# 单位的图跟着语言: 英文 hit / 中文 击
+	var unit_en := DigitDB.unit_image()
+	I18n.set_locale("zh_CN")
+	var unit_zh := DigitDB.unit_image()
+	I18n.set_locale("en")
+	_check(unit_en != null and unit_en.resource_path == "res://assets/ui/digits/unit_hit_en.png" and unit_zh != null and unit_zh.resource_path == "res://assets/ui/digits/unit_hit_zh.png"
+		and DigitDB.unit_image() == unit_en, "DIGITS CONFIG: the unit picture follows the language (en -> hit, zh_CN -> 击)")
+	# 没写的那一套: 没有图, 别的都按默认值
+	_check(not DigitDB.ready("nope") and DigitDB.glyph("nope", 1) == null and DigitDB.minus("nope") == null and DigitDB.color("nope") == Color.WHITE
+		and DigitDB.height("nope") == 48.0 and DigitDB.gap("nope") == 0.04, "DIGITS CONFIG: a set that is not in the table has no pictures and goes by the defaults")
+	# 第一次用到的时候才读配置
+	DigitDB._reset()
+	_check(DigitDB.height(DigitDB.PHYSICAL) == 48.0 and DigitDB.errors.is_empty() and DigitDB.ready(DigitDB.COMBO), "DIGITS CONFIG: the table is read the first time something asks for it")
+	# 读过了就不再读: 查询不重读配置(探针: 直接改一个读进来的值, 查两遍还是改过的——每次查询都重读的话就被真文件盖回去了)
+	DigitDB._pop_time = 0.99
+	_check(DigitDB.pop_time() == 0.99 and DigitDB.pop_time() == 0.99, "DIGITS CONFIG: once the table has been read, a query does not read it again")
+	DigitDB._reset()
+	DigitDB.ensure_loaded()
+
+	# ---- 写坏了: 每一样各报一条。even / bare 的十张图一样高(40 x 50), uneven 里 5 那张高一点(40 x 60); even 里有负号的图(20 x 50)
+	var even := "res://probe_digits/even/"
+	var bare := "res://probe_digits/bare/"
+	var uneven := "res://probe_digits/uneven/"
+	var fakes: Array = []
+	for n in 10:
+		for dir in [even, bare]:
+			Art._textures[dir + "%d.png" % n] = ImageTexture.create_from_image(Image.create(40, 50, false, Image.FORMAT_RGBA8))
+			fakes.append(dir + "%d.png" % n)
+		var tall := 60 if n == 5 else 50
+		Art._textures[uneven + "%d.png" % n] = ImageTexture.create_from_image(Image.create(40, tall, false, Image.FORMAT_RGBA8))
+		fakes.append(uneven + "%d.png" % n)
+	Art._textures[even + "minus.png"] = ImageTexture.create_from_image(Image.create(20, 50, false, Image.FORMAT_RGBA8))
+	fakes.append(even + "minus.png")
+	DigitDB._reset()
+	DigitDB._parse({"sets": {"": {"dir": even}, "a_junk": "junk", "a_key": {"dir": even, "extra": 1}, "a_color": {"color": "red"},
+		"a_height": {"height": 0}, "a_height2": {"height": -3}, "a_height3": {"height": "48"}, "a_height4": {"height": true},
+		"a_ok": {"height": 33, "color": "#123456", "gap": 0}, "a_gap": {"gap": -0.1},
+		"a_missing": {"dir": "res://probe_digits/missing/", "color": "#123456", "height": 77}, "a_uneven": {"dir": uneven},
+		"a_minus_junk": {"dir": even, "minus": "res://probe_digits/missing/minus.png"}, "a_minus_empty": {"dir": even, "minus": ""},
+		"a_minus_tall": {"dir": even, "minus": uneven + "5.png"}, "a_minus_ok": {"dir": even, "minus": even + "minus.png"}, "a_none": {"dir": bare}},
+		"damage": {"crit_scale": 0, "extra": 1}, "combo": {"unit_height": 0, "pop_time": 0, "pop_from": 0, "pop_peak": 1.0, "extra": 1},
+		"units": {"en": "res://assets/ui/digits/unit_hit_en.png", "zh_CN": "res://probe_digits/missing/unit.png", "fr": 5}, "extra": 1})
+	DigitDB._loaded = true
+	var errs := DigitDB.errors
+	var said := func(part: String) -> bool:
+		for e in errs:
+			if str(e).contains(part):
+				return true
+		return false
+	_check(errs.size() == 33 and said.call("sets 里的一项要有名字") and said.call("数字 'a_junk' 要是一个对象") and said.call("数字 'a_key' 里有不认识的字段 'extra'")
+		and said.call("数字 'a_color' 的 color 写的不像颜色") and said.call("数字 'a_height' 的 height 要是一个 > 0 的数") and said.call("数字 'a_height4' 的 height 要是一个 > 0 的数")
+		and said.call("数字 'a_gap' 的 gap 要是一个 >= 0 的数") and said.call("数字 'a_missing' 的 7.png 读不出图") and said.call("数字 'a_uneven' 的十张图要一样高")
+		and said.call("数字 'a_minus_junk' 的 minus 读不出图") and said.call("数字 'a_minus_empty' 的 minus 要是负号的图的路径") and said.call("数字 'a_minus_tall' 的 minus 要和数字的图一样高")
+		and said.call("配置文件 里有不认识的字段 'extra'") and said.call("配置文件的 damage 里有不认识的字段 'extra'") and said.call("damage 的 crit_scale 要是一个 > 0 的数")
+		and said.call("配置文件的 combo 里有不认识的字段 'extra'") and said.call("combo 的 unit_height 要是一个 > 0") and said.call("combo 的 pop_time 要是一个 > 0")
+		and said.call("combo 的 pop_from 要是一个 > 0") and said.call("combo 的 pop_peak 要是一个 > 1 的数") and said.call("units 的 zh_CN 读不出图") and said.call("units 的 fr 读不出图"),
+		"DIGITS CONFIG: a nameless set, junk, unknown keys, a colour / height / gap / crit scale / unit height / pop figure written wrong, ten missing pictures, pictures of different heights, a minus sign that cannot be read / is empty / is not as tall as the digits and unit pictures that cannot be read are each reported  [%d messages, first: '%s']" % [errs.size(), _first_err(errs)])
+	var kept := (DigitDB.color("a_color") == Color.WHITE and DigitDB.height("a_height") == 48.0 and DigitDB.height("a_height2") == 48.0
+		and DigitDB.height("a_height3") == 48.0 and DigitDB.height("a_height4") == 48.0 and DigitDB.gap("a_gap") == 0.04
+		and DigitDB.color("a_ok") == Color("123456") and DigitDB.height("a_ok") == 33.0 and DigitDB.gap("a_ok") == 0.0 and DigitDB.crit_height("a_ok") == 50.0
+		and DigitDB.crit_scale() == 1.5 and DigitDB.unit_height() == 26.0 and is_equal_approx(DigitDB.pop_time(), 0.22)
+		and DigitDB.pop_from() == 0.5 and DigitDB.pop_peak() == 1.2)
+	_check(kept, "DIGITS CONFIG: what was written wrong goes by its default (a zero / negative / textual / boolean height, a negative gap, a zero crit scale, bad pop figures), what was written right is kept (33 px rounds its critical number to 50, a gap of 0, the colour)")
+	var pictures := (DigitDB.ready("a_key") and DigitDB.ready("a_ok") == false and DigitDB.ready("a_missing") == false and DigitDB.ready("a_uneven") == false
+		and DigitDB.color("a_missing") == Color("123456") and DigitDB.height("a_missing") == 77.0 and DigitDB.glyph("a_missing", 0) == null
+		and DigitDB.ready("a_minus_junk") and DigitDB.minus("a_minus_junk") == null and DigitDB.ready("a_minus_empty") and DigitDB.minus("a_minus_empty") == null
+		and DigitDB.ready("a_minus_tall") and DigitDB.minus("a_minus_tall") == null and DigitDB.ready("a_minus_ok") and DigitDB.minus("a_minus_ok") != null
+		and DigitDB.ready("a_none") and DigitDB.minus("a_none") == null and DigitDB.glyph("a_key", 3) != null and DigitDB.glyph("a_key", 10) == null and DigitDB.glyph("a_key", -1) == null)
+	_check(pictures, "DIGITS CONFIG: a set with a missing picture or pictures of different heights has no pictures of its own but keeps its colour and height; a set with no usable minus sign still has its digits (the bar is drawn instead); an unknown key does not stop the set from being read")
+	I18n.set_locale("zh_CN")
+	var fell_back := DigitDB.unit_image()
+	I18n.set_locale("en")
+	_check(fell_back != null and fell_back.resource_path == "res://assets/ui/digits/unit_hit_en.png", "DIGITS CONFIG: a language whose unit picture cannot be read takes the English one")
+	# 不清空接着读(不 _reset、连着 _parse): 写对了的都读进来, 上一份(写坏的那一份)不带过来; errors 是 _reset 才清的, 还是那 33 条
+	DigitDB._parse({"sets": {"a": {"dir": even, "minus": even + "minus.png", "gap": 0.2, "height": 40}}, "damage": {"crit_scale": 2.0}, "combo": {"unit_height": 40, "pop_time": 0.5, "pop_from": 0.8, "pop_peak": 1.5}, "units": {}})
+	DigitDB._loaded = true
+	var fresh := (DigitDB.errors.size() == 33 and DigitDB.ready("a") and DigitDB.minus("a") == Art.texture(even + "minus.png") and DigitDB.gap("a") == 0.2 and DigitDB.height("a") == 40.0 and DigitDB.crit_scale() == 2.0
+		and DigitDB.crit_height("a") == 80.0 and DigitDB.unit_height() == 40.0 and DigitDB.pop_time() == 0.5 and DigitDB.pop_from() == 0.8 and DigitDB.pop_peak() == 1.5
+		and DigitDB.unit_image() == null and DigitDB.height("a_height") == 48.0 and DigitDB.ready("a_missing") == false)
+	_check(fresh, "DIGITS CONFIG: read again with everything written right the new values are in place and nothing of the table read before remains (a set that is gone, the unit pictures); the old messages stay until _reset")
+	# 再读一份什么都不写的: 全部回到默认值(上一份的 40 / 2.0 / 0.2 ... 不带过来)
+	DigitDB._parse({"sets": {"a": {"dir": even}}})
+	var cleared := (DigitDB.errors.size() == 33 and DigitDB.crit_scale() == 1.5 and DigitDB.unit_height() == 26.0 and DigitDB.pop_time() == 0.22
+		and DigitDB.pop_from() == 0.5 and DigitDB.pop_peak() == 1.2 and DigitDB.gap("a") == 0.04 and DigitDB.height("a") == 48.0 and DigitDB.minus("a") == null
+		and DigitDB.ids() == ["a"] and DigitDB.ready("a_key") == false and DigitDB.minus("a_minus_ok") == null and DigitDB.unit_image() == null)
+	_check(cleared, "DIGITS CONFIG: reading again without those keys puts the defaults back (nothing is carried over from the table read before - not the values, not a set, its pictures or its minus sign, not the unit pictures)")
+	DigitDB._parse({"sets": [], "damage": 5, "combo": "x", "units": 7})
+	_check(DigitDB.errors.size() == 37 and DigitDB.ids().is_empty() and DigitDB.unit_image() == null and DigitDB.crit_scale() == 1.5 and DigitDB.ready("a") == false,
+		"DIGITS CONFIG: sets / damage / combo / units that are not objects are reported and leave the defaults")
+	# 不是有限的数也不收(JSON 里写 1e999 读进来就是无穷大): 报一条、先按默认值算
+	DigitDB._parse({"damage": {"crit_scale": INF}, "sets": {"a": {"height": -INF}}})
+	_check(DigitDB.errors.size() == 39 and DigitDB.crit_scale() == 1.5 and DigitDB.height("a") == 48.0, "DIGITS CONFIG: a number that is not finite (Infinity) counts as written wrong")
+	for key in fakes:
+		Art._textures.erase(key)
+	DigitDB._reset()
+	DigitDB.ensure_loaded()
+	_check(DigitDB.errors.is_empty() and DigitDB.ready(DigitDB.PHYSICAL) and DigitDB.ready(DigitDB.COMBO) and DigitDB.height(DigitDB.PHYSICAL) == 48.0 and DigitDB.pop_time() == 0.22,
+		"DIGITS CONFIG: the real table loads again after the probes")
+
+## 量宽 / 每个字符画在哪 / 画不画(不进场景)
+func _test_digits_rules() -> void:
+	var drawable := DigitDB.drawable("123", DigitDB.PHYSICAL) and DigitDB.drawable("-12", DigitDB.MAGIC) and DigitDB.drawable("0", DigitDB.SHIELD) and DigitDB.drawable("9", DigitDB.COMBO)
+	var refused := true
+	for text in ["", "-", "1-2", "a1", "1.5", "12a", "+5", " 1", "1 "]:
+		refused = refused and not DigitDB.drawable(text, DigitDB.PHYSICAL)
+	_check(drawable and refused and not DigitDB.drawable("12", "nope") and not DigitDB.drawable("12", ""),
+		"DIGITS RULE: a set with pictures draws strings of digits with an optional leading minus - nothing else (other characters, a bare minus, or a set without pictures fall back to the font)")
+	# 负号 66 x 128 -> 24.75 宽, 1 是 70 x 128 -> 26.25, 2 是 94 x 128 -> 35.25; 之间各隔 48 x 0.04 = 1.92
+	var w := DigitDB.width("-12", DigitDB.PHYSICAL, 48.0)
+	_check(is_equal_approx(w, _digits_width("-12", 48.0, 0.04)) and absf(w - 90.09) < 0.001 and absf(DigitDB.width("12", DigitDB.PHYSICAL, 72.0) - 95.13) < 0.001
+		and is_equal_approx(DigitDB.width("7", DigitDB.SHIELD, 48.0), 36.375) and DigitDB.width("x", DigitDB.PHYSICAL, 48.0) == -1.0 and DigitDB.width("12", "nope", 48.0) == -1.0,
+		"DIGITS RULE: the width of a digit string is its pictures scaled to the height asked for plus the gaps - '-12' at 48 px is 90.09, '12' at 72 px is 95.13; anything that cannot be drawn is -1")
+	# 居中在 x = 100: 整串 90.09 宽, 左沿 54.955; 竖直方向以 y = 200 为中线(上沿 176)
+	var want := [Rect2(54.955, 176.0, 24.75, 48.0), Rect2(81.625, 176.0, 26.25, 48.0), Rect2(109.795, 176.0, 35.25, 48.0)]
+	var boxes := DigitDB.rects("-12", DigitDB.PHYSICAL, 48.0, Vector2(100.0, 200.0), 0)
+	var laid := boxes.size() == 3
+	for i in mini(boxes.size(), want.size()):
+		laid = laid and _rect_close(boxes[i], want[i])
+	# 右对齐(右沿对着 100)/ 左对齐(左沿对着 100): "12" 是 63.42 宽
+	var right := DigitDB.rects("12", DigitDB.PHYSICAL, 48.0, Vector2(100.0, 200.0), -1)
+	var left := DigitDB.rects("12", DigitDB.PHYSICAL, 48.0, Vector2(100.0, 200.0), 1)
+	_check(laid and right.size() == 2 and _rect_close(right[0], Rect2(36.58, 176.0, 26.25, 48.0)) and absf(right[1].end.x - 100.0) < 0.01
+		and left.size() == 2 and absf(left[0].position.x - 100.0) < 0.01 and absf(left[1].end.x - 163.42) < 0.01,
+		"DIGITS RULE: each character gets a box of the height asked for, centred on the line asked for and laid out left to right with the gap; the whole string is centred / right-aligned / left-aligned on the point given")
+	_check(DigitDB.rects("a1", DigitDB.PHYSICAL, 48.0, Vector2.ZERO, 0).is_empty() and DigitDB.rects("12", "nope", 48.0, Vector2.ZERO, 0).is_empty(), "DIGITS RULE: nothing that cannot be drawn gets a box")
+	# 画: 画得了的返回 true, 画不了的 false
+	var layer := CanvasLayer.new()
+	get_tree().root.add_child(layer)
+	var canvas := Control.new()
+	canvas.size = Vector2(400, 300)
+	layer.add_child(canvas)
+	var drew := [0]
+	var painter := func() -> void:
+		var ok: bool = DigitDB.draw(canvas, "12", DigitDB.PHYSICAL, 48.0, Vector2(200.0, 100.0), 0) and DigitDB.draw(canvas, "-7", DigitDB.SHIELD, 48.0, Vector2(200.0, 100.0), -1, 0.5)
+		ok = ok and DigitDB.draw(canvas, "307", DigitDB.COMBO, 60.0, Vector2(20.0, 150.0), 1)
+		var refused_draw: bool = DigitDB.draw(canvas, "x", DigitDB.PHYSICAL, 48.0, Vector2.ZERO, 0) or DigitDB.draw(canvas, "12", "nope", 48.0, Vector2.ZERO, 0)
+		drew[0] = 1 if ok and not refused_draw else -1
+	canvas.draw.connect(painter)
+	canvas.queue_redraw()
+	await _step(3)
+	_check(drew[0] == 1, "DIGITS RULE: drawing a digit string of a set with pictures works (centred, right-aligned, left-aligned, half transparent) and drawing anything else refuses")
+	layer.queue_free()
+	await _step(1)
+	# 间隔按配置: 写 0 就挨着
+	var even := "res://probe_digits/even/"
+	var fakes: Array = []
+	for n in 10:
+		Art._textures[even + "%d.png" % n] = ImageTexture.create_from_image(Image.create(40, 50, false, Image.FORMAT_RGBA8))
+		fakes.append(even + "%d.png" % n)
+	DigitDB._reset()
+	DigitDB._parse({"sets": {"a": {"dir": even, "gap": 0.0}}})
+	DigitDB._loaded = true
+	var tight := DigitDB.errors.is_empty() and DigitDB.ready("a") and is_equal_approx(DigitDB.width("12", "a", 50.0), 80.0)
+	var tight_boxes := DigitDB.rects("-1", "a", 50.0, Vector2.ZERO, 1)
+	# 没有负号的图: 负号那一格是横杠的长度(50 x 0.36 = 18), 数字紧跟着它
+	tight = tight and tight_boxes.size() == 2 and _rect_close(tight_boxes[0], Rect2(0.0, -25.0, 18.0, 50.0)) and _rect_close(tight_boxes[1], Rect2(18.0, -25.0, 40.0, 50.0))
+	_check(tight, "DIGITS RULE: the gap is the set's own (0.04 of the height unless written; 0 puts the digits side by side); without a minus picture the leading minus gets a slot as wide as the bar that is drawn there")
+	for key in fakes:
+		Art._textures.erase(key)
+	DigitDB._reset()
+	DigitDB.ensure_loaded()
+	_check(DigitDB.errors.is_empty() and DigitDB.ready(DigitDB.PHYSICAL), "DIGITS RULE: the real table is back after the probes")
+
+## 两个矩形差不太多(1 / 100 像素以内)
+func _rect_close(a: Rect2, b: Rect2) -> bool:
+	return absf(a.position.x - b.position.x) < 0.01 and absf(a.position.y - b.position.y) < 0.01 and absf(a.size.x - b.size.x) < 0.01 and absf(a.size.y - b.size.y) < 0.01
+
+## 打起来的时候: 物理的红 / 魔法的橙(打出的和挨到的一样)、暴击放大、被护盾吸收的白; 持续伤害的跳数还是字体画的;
+## 连击数每多一下弹一下(从半倍升到 1.2 倍再落回 1); 没配图的时候都退回字体画
+func _test_digits_ui() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var readout: Control = hud.combo_readout()
+	var lane := 464.0
+	await _step(2)
+	# ---- 连击数弹一下的两条边上的(探针: 直接记数; 还没打过, 连击数是干净的 0): 归零的同一帧又打中——界面还没看到归零, 数看着没变(1 -> 1)——也要弹
+	battle.combo.add()
+	await _step(2)
+	var first_pop: bool = readout.visible and readout.pop_left() > 0.0 and readout.pop_scale() < 0.7
+	await _step(16)
+	battle.combo.reset()
+	battle.combo.add()
+	await _step(2)
+	_check(first_pop and readout.visible and readout.pop_left() > 0.0 and readout.pop_scale() < 0.7 and readout.count_text() == "1",
+		"DIGITS UI: a hit landing on the very frame the count goes back to 0 still pops - the readout goes by how many hits were added, not by the count (which looks unchanged: 1 -> 1)  [%.2f]" % readout.pop_scale())
+	battle.combo.reset()
+	await _step(20)
+	var calm := func() -> bool:
+		return player.state == Entity.State.IDLE
+	var slime := _spawn_monster(main, "slime", Vector2(720.0, lane))
+	slime.max_hp = 5000
+	slime.hp = 5000
+	var line_up := func() -> void:
+		player.global_position = _at(main, Vector2(620.0, lane))
+		player.velocity = Vector2.ZERO
+		player.facing = 1
+		slime.global_position = _at(main, Vector2(720.0, lane))
+		slime.velocity = Vector2.ZERO
+	await _step(2)
+	line_up.call()
+	await _step(2)
+	var hit := func(def: AttackDef) -> int:
+		line_up.call()
+		var before := slime.hp
+		player.start_attack(def)
+		return before
+	var plain := AttackDef.make({"duration": 0.4, "active_from": 0.1, "active_to": 0.2, "box": Rect2(4, 0, 220, 124), "damage": 5, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var spell := AttackDef.make({"duration": 0.4, "active_from": 0.1, "active_to": 0.2, "box": Rect2(4, 0, 220, 124), "damage": 9, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	# 物理的一下: 红的那一套
+	var hp0: int = hit.call(plain)
+	await _step(8)
+	var red := _floating_node(main, "-%d" % (hp0 - slime.hp))
+	var lane_line := _floating_node(main, "L%d" % slime.arena.lane_of(slime.global_position.y))
+	_check(slime.hp < hp0 and red != null and red.digits == DigitDB.PHYSICAL and red.font_size == 48 and red.color == DigitDB.color(DigitDB.PHYSICAL)
+		and DigitDB.drawable(red.text, red.digits) and lane_line != null and absf(lane_line.position.y - red.position.y - 40.0) < 0.5,
+		"DIGITS UI: a physical hit the character deals floats as the red (physical) set, 48 px tall; the lane line under it keeps 16 px below the number")
+	await _until(calm, 90)
+	# 魔法的一下: 橙的那一套
+	var hp1: int = hit.call(spell)
+	await _step(8)
+	var orange := _floating_node(main, "-%d" % (hp1 - slime.hp))
+	_check(slime.hp < hp1 and orange != null and orange.digits == DigitDB.MAGIC and orange.font_size == 48 and DigitDB.drawable(orange.text, orange.digits),
+		"DIGITS UI: a magic hit (the segment is magic) floats as the orange (magic) set")
+	await _until(calm, 90)
+	# 暴击: 同一套放大到 72, 上面一行 CRITICAL(22 号, 底边离数字上沿 8)
+	player.crit_rate = 100.0
+	var hp2: int = hit.call(plain)
+	await _step(8)
+	var big := _floating_newest(main, "-%d" % (hp2 - slime.hp))   # 最新的那一个: 数值碰巧和前一下一样的时候, 前面那个可能还没飘没
+	var tag := _floating_node(main, "CRITICAL")
+	player.crit_rate = 0.0
+	_check(big != null and big.digits == DigitDB.PHYSICAL and big.font_size == 72 and tag != null and tag.font_size == 22 and tag.color == UiKit.KEY
+		and absf(tag.position.y - big.position.y + 44.0) < 0.5, "DIGITS UI: a critical hit is the same set 1.5x as tall (72 px) with CRITICAL above it  [%s %s %s | %s %s %s %s]" % [str(big), big.digits if big != null else "-", big.font_size if big != null else -1, str(tag), tag.font_size if tag != null else -1, tag.color if tag != null else Color.BLACK, (tag.position.y - big.position.y) if tag != null and big != null else 0.0])
+	await _until(calm, 90)
+	await _step(50)   # 等前面几个数字飘没(它们的字和下面的不重样, 这里只是别让它们堆着)
+	# 挨到的: 和打出的一个样(物理红、魔法橙)
+	player.evasion = 0.0   # 猎鹰之戒给了 2% 回避: 这两下都要挨实
+	var taken_numbers: Array = []
+	for def in [plain, spell]:
+		await _until(calm, 90)
+		player.global_position = _at(main, Vector2(620.0, lane))
+		player.velocity = Vector2.ZERO
+		slime.global_position = _at(main, Vector2(720.0, lane))
+		slime.velocity = Vector2.ZERO
+		slime.facing = -1
+		await _step(2)
+		var before: int = player.hp
+		var taken0: int = battle.hits_taken
+		slime.start_attack(def)
+		await _until(func() -> bool: return battle.hits_taken > taken0, 40)
+		var taken_float := _floating_node(main, "-%d" % (before - int(player.hp)))   # 飘字 0.75 秒就没: 当场记下是哪一套、多高
+		taken_numbers.append([taken_float.digits, taken_float.font_size] if taken_float != null else ["none", 0])
+		await _until(func() -> bool: return slime.state != Entity.State.ATTACK, 90)
+	var hurt: Array = taken_numbers[0] if taken_numbers.size() == 2 else []
+	var hurt_magic: Array = taken_numbers[1] if taken_numbers.size() == 2 else []
+	_check(not hurt.is_empty() and hurt[0] == DigitDB.PHYSICAL and hurt[1] == 48 and not hurt_magic.is_empty() and hurt_magic[0] == DigitDB.MAGIC and hurt_magic[1] == 48,
+		"DIGITS UI: damage the character takes is coloured the same way as what they deal - a physical hit red, a magic hit orange")
+	await _until(calm, 90)
+	player.hp = player.max_hp
+	await _step(50)
+	# 被护盾吸收的: 白的一套(哪种护盾都一样), 在头顶上
+	slime.facing = 1
+	line_up.call()
+	var absorbed := []
+	var hook := func(e: Entity, kind: int, amount: int) -> void: absorbed.append([e, kind, amount])
+	battle.shield_absorbed.connect(hook)
+	slime.gain_shield(CharacterDB.Shield.MAGIC, Entity.SHIELD_FOREVER, 100)
+	await _step(2)
+	var hp3: int = hit.call(spell)
+	await _until(func() -> bool: return not absorbed.is_empty(), 20)   # 吸收的那一下: 数字刚飘出来(还没往上走)的时候量它在哪
+	var first_absorbed: Array = absorbed[0] if not absorbed.is_empty() else []
+	var white := _floating_newest(main, "-%d" % int(first_absorbed[2])) if first_absorbed.size() == 3 else null   # 白的数字写的是吸收了多少
+	_check(absorbed.size() == 1 and first_absorbed.size() == 3 and first_absorbed[1] == CharacterDB.Shield.MAGIC and slime.hp == hp3 and white != null and white.digits == DigitDB.SHIELD and white.font_size == 48
+		and white.color == Color.WHITE and absf(white.position.y - (slime.global_position.y - slime.bounds.size.y - 26.0)) < 0.5 and DigitDB.drawable(white.text, white.digits),
+		"DIGITS UI: the part a shield swallows floats above the shielded one's head as the white set (48 px), whatever kind of shield it was  [%s | hp %d -> %d | %s]" % [str(absorbed), hp3, slime.hp, ("%.1f vs %.1f, %s %d" % [white.position.y, slime.global_position.y - slime.bounds.size.y - 26.0, white.digits, white.font_size]) if white != null else "no white number"])
+	await _until(calm, 90)
+	slime.shields.clear()
+	battle.shield_absorbed.disconnect(hook)
+	# 持续伤害的一跳: 还是字体画的小数字(按异常状态自己的颜色), 不是数字字库
+	var ticks := []
+	var tick_hook := func(_t: Entity, _k: String, _s: Entity, n: int) -> void: ticks.append(n)
+	battle.ailment_ticked.connect(tick_hook)
+	slime.apply_ailment({"kind": "burn", "chance": 100.0, "time": 2.0, "damage": 50.0}, player)
+	await _until(func() -> bool: return not ticks.is_empty(), 40)   # 持续伤害每 0.5 秒一跳
+	var ticked := _floating_newest(main, "-%d" % int(ticks[0])) if not ticks.is_empty() else null
+	_check(ticked != null and ticked.digits == "" and ticked.font_size == 14 and ticked.color == AilmentDB.ailment("burn").color,
+		"DIGITS UI: a damage-over-time tick is still the small number in the ailment's own colour, drawn with the font")
+	battle.ailment_ticked.disconnect(tick_hook)
+	# ---- 连击数: 每多打中一下弹一下(探针: 直接记一下)。0.22 秒 = 13.2 帧: 从 0.5 倍升到 1.2 倍(第 8 帧最高), 再落回 1 倍(第 14 帧起)。
+	# 逐帧采样(记下连击数之后第 k 次采样 = 弹钟走了 k 帧; 先量过, 数和算的一样): 0.53 0.61 0.73 0.86 0.98 1.10 1.17 1.20 1.18 1.13 1.08 1.03 1.00 1 ...
+	battle.combo.reset()
+	await _step(20)
+	battle.combo.add()
+	var scales: Array[float] = []
+	for f: int in 18:
+		await _step(1)
+		scales.append(readout.pop_scale())
+	var up := scales[0] >= 0.5 and scales[0] < 0.6 and absf(scales[1] - 0.6114) < 0.02 and absf(scales[3] - 0.8553) < 0.02
+	for i in range(1, 8):
+		up = up and scales[i] > scales[i - 1]
+	var down := absf(scales[7] - 1.2) < 0.01 and absf(scales[8] - 1.1783) < 0.01
+	for i in range(8, 13):
+		down = down and scales[i] < scales[i - 1]
+	var settled := scales[12] > 1.0 and scales[12] < 1.01
+	for i in range(13, scales.size()):
+		settled = settled and scales[i] == 1.0
+	_check(readout.visible and readout.count_text() == "1" and up and down and settled and readout.pop_left() == 0.0,
+		"DIGITS UI: the first hit makes the combo count pop - it starts at half size, rises smoothly past its size to 1.2x on the 8th frame, comes back down and is exactly 1x from the 14th frame on  [%s]" % str(scales))
+	# 不再打中: 不弹
+	await _step(4)
+	var idle: float = readout.pop_left()
+	battle.combo.add()
+	await _step(2)
+	var again: bool = readout.pop_left() > 0.0 and readout.pop_scale() < 0.7 and readout.count_text() == "2"
+	_check(idle == 0.0 and again, "DIGITS UI: every further hit pops it again (nothing pops while no hit lands)")
+	# 弹到一半又打中: 从头弹
+	await _step(3)
+	var mid: float = readout.pop_scale()
+	battle.combo.add()
+	await _step(2)
+	var restarted: bool = readout.pop_scale() < mid and readout.count_text() == "3"
+	_check(mid > 0.7 and restarted, "DIGITS UI: a hit in the middle of a pop starts it over  [%.2f -> %.2f]" % [mid, readout.pop_scale()])
+	# 弹到一半归零: 连击数收走, 弹的钟也收掉
+	battle.combo.reset()
+	await _step(2)
+	_check(not readout.visible and readout.pop_scale() == 1.0 and readout.pop_left() == 0.0, "DIGITS UI: the count going back to 0 hides the readout, also in the middle of a pop (nothing keeps scaling unseen)")
+	battle.combo.add()
+	await _step(2)
+	_check(readout.visible and readout.pop_left() > 0.0, "DIGITS UI: the first hit of a new combo pops again")
+	await _step(16)
+	# 单位的图跟着语言(数字不变)
+	var wide_en: float = readout.size.x
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var in_zh: bool = readout.unit_is_art() and readout.number_is_art() and DigitDB.unit_image() != null and DigitDB.unit_image().resource_path.ends_with("unit_hit_zh.png") and readout.size.x < wide_en
+	I18n.set_locale("en")
+	await _step(2)
+	_check(in_zh and readout.size.x == wide_en and readout.unit_is_art(), "DIGITS UI: the unit picture follows the language (击 is narrower than hit), the number's pictures do not change")
+	# ---- 没配图: 数字用字体画(那一套的 color)、连击数的数字和单位都用字体画, 面板按字体的量
+	DigitDB._reset()
+	DigitDB._parse({})
+	DigitDB._loaded = true
+	battle.combo.add()
+	await _step(2)
+	var font := UiKit.font()
+	var want := UiKit.PANEL_SIDE + font.get_string_size("2", HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x + 10.0 + font.get_string_size("hit", HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + UiKit.PANEL_SIDE
+	var want_h := UiKit.PANEL_TOP + 44.0 * 0.72 + UiKit.PANEL_BOTTOM
+	var fell_back: bool = readout.visible and readout.count_text() == "2" and not readout.number_is_art() and not readout.unit_is_art() and is_equal_approx(readout.size.x, want) and is_equal_approx(readout.size.y, want_h)
+	await _until(calm, 90)
+	line_up.call()
+	await _step(50)
+	var hp4: int = hit.call(plain)
+	await _step(8)
+	var as_text := _floating_newest(main, "-%d" % (hp4 - slime.hp))
+	fell_back = fell_back and as_text != null and as_text.digits == DigitDB.PHYSICAL and as_text.color == Color.WHITE and not DigitDB.drawable(as_text.text, as_text.digits)
+	_check(fell_back, "DIGITS UI: with no pictures configured the damage number falls back to the font in the set's colour (white when it has none) and the combo count is text again, laid out by the font")
+	DigitDB._reset()
+	DigitDB.ensure_loaded()
+	battle.combo.add()
+	await _step(2)
+	_check(DigitDB.errors.is_empty() and readout.number_is_art() and readout.unit_is_art(), "DIGITS UI: the real table is back after the probe")
+	battle.combo.reset()
+	await _step(2)
+	await _drop(main)
 
 # ---------------------------------------------------------------- 通关结算画面
 ## 这一趟的记录(RunLog)和通关结算画面: 进地牢开一份, 记经验和捡起来的怪物掉落; 通关时弹出来(不锁人物, 之后接着捡的也记进去);
@@ -28388,8 +28805,8 @@ func _test_shields_ui() -> void:
 		and StatusIcons.corner_text(_status_row(listed, 0)) == str(300 - p_hit) and int(_status_at(listed, 1, "amount")) == 300 and player.hp == player.max_hp,
 		"SHIELD UI: after a hit the shield's amount on the strip is smaller, the icon is filled to match and the corner shows what is left; the other shield is untouched and no HP was lost")
 	var taken_float := _floating_node(main, "-%d" % p_hit)
-	_check(taken_float != null and taken_float.color == CharacterDB.SHIELD_COLORS[PHYSICAL] and not _floating(main, "-0"),
-		"SHIELD UI: the part the shield took floats above the head in the shield's color; there is no '-0' damage number for HP that was not lost")
+	_check(taken_float != null and taken_float.digits == DigitDB.SHIELD and taken_float.font_size == 48 and not _floating(main, "-0"),
+		"SHIELD UI: the part the shield took floats above the head as the white digit set (48 px, whatever kind of shield it was); there is no '-0' damage number for HP that was not lost")
 	if player.has_shield(PHYSICAL):
 		player.shields[PHYSICAL]["amount"] = 1   # 盾已经没了(规则被改坏时)就不动它, 让下面那条断言红——直接赋值是脚本错误, 这个测试函数就地断掉
 	dummy.hitstop = 0.0

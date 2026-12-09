@@ -36,12 +36,11 @@ extends Node2D
 @onready var system_ui: SystemUI = $SystemUI
 @onready var game: Game = $Game
 
-## 暴击的数字的颜色(和 DNF 不一样, 按这边的规矩: 暴击变红、放大): 人物打出的暴击是红字(普通的是黄字); 打在人物身上的暴击是更亮的红(普通的已经是红)
-const CRIT_COLOR := Color("ff3b30")
-const CRIT_TAKEN := Color("ff5a4a")
-## 暴击 / 普通的伤害数字的字号(暴击是普通的 1.6 倍)
-const HIT_SIZE := 20
-const CRIT_SIZE := 32
+## 伤害数字是数字字库的图拼的(data/digits.json, 见 DigitDB): 物理的红、魔法的橙、被护盾吸收的白, 暴击的放大(crit_scale); 数字多高在配置里。
+## 这里只有数字上下的两行: 暴击的数字上面那一行 CRITICAL 的字号、它的底边离数字上沿多远; 数字下面那一行 L几 的底边离数字下沿多远
+const CRITICAL_SIZE := 22
+const CRITICAL_ABOVE := 8.0
+const LANE_BELOW := 16.0
 ## 没打中(和 DNF 的 Miss 一样): 人物打空的是灰白色, 人物躲开的是绿色
 const MISS_COLOR := Color("c8d0e0")
 const DODGE_COLOR := Color("9fe36a")
@@ -247,22 +246,22 @@ func _on_entity_died(entity: Entity) -> void:
 	else:
 		Sound.play("die", entity.global_position)
 
-## 打中了: 伤害数字(人物这边打出去的黄、挨到的红——召唤物打中的也算人物打的)。暴击(任务 56): 数字变红、放大(打出的从黄变红, 挨到的本来是红、只放大),
-## 上面多一行 CRITICAL; "CRITICAL" 和伤害数字一样不用翻译。连击数不在这里加(它数的是 BattleSpace._resolve 里那一下, Miss 了就没有飘字)。
-## damage 是目标实际掉的 HP(任务 54): 被护盾全吸收的那一下是 0, 不飘 "-0"——吸收了多少由 _on_shield_absorbed 另外飘
+## 打中了: 伤害数字(任务 59 起是数字字库的图拼的, 见 DigitDB): 魔法伤害(这一段写了 magic)用橙的一套, 别的用红的一套——打出的和挨到的一样
+## (召唤物打中的也算人物打的); 暴击的数字放大(暴击上面多一行 CRITICAL)。"CRITICAL" 和伤害数字一样不用翻译。
+## 连击数不在这里加(它数的是 BattleSpace._resolve 里那一下, Miss 了就没有飘字)。
+## damage 是目标实际掉的 HP(任务 54): 被护盾全吸收的那一下是 0, 不飘 "-0"——吸收了多少由 _on_shield_absorbed 另外飘(白的一套)
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	var overlap := hitbox.world_rect().intersection(target.bounds)
 	var pos := overlap.get_center() + Vector2(0, -18)
 	var crit := hitbox.is_crit(target)
+	var set := DigitDB.MAGIC if hitbox.def.magic else DigitDB.PHYSICAL
+	var height := DigitDB.crit_height(set) if crit else DigitDB.height(set)
 	if crit:
-		FloatingText.spawn(fx_layer, pos + Vector2(0, -22), "CRITICAL", UiKit.KEY, 13)
+		FloatingText.spawn(fx_layer, pos + Vector2(0, -height * 0.5 - CRITICAL_ABOVE), "CRITICAL", UiKit.KEY, CRITICAL_SIZE)
 	if damage > 0:
-		if attacker.team == Entity.Team.PLAYER:
-			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_COLOR if crit else Color("ffd96a"), CRIT_SIZE if crit else HIT_SIZE)
-		else:
-			FloatingText.spawn(fx_layer, pos, "-%d" % damage, CRIT_TAKEN if crit else Color("ff6b6b"), CRIT_SIZE if crit else HIT_SIZE)
+		FloatingText.spawn_number(fx_layer, pos, "-%d" % damage, set, height)
 	if target.arena != null:
-		FloatingText.spawn(fx_layer, pos + Vector2(0, 20), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
+		FloatingText.spawn(fx_layer, pos + Vector2(0, height * 0.5 + LANE_BELOW), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
 	# 声音: 人物挨打是 hurt(挨打 / 倒下的配音一次只放一句), 别的是暴击 / 普通的一下
 	if target is Player:
 		Sound.play("hurt", target.global_position)
@@ -276,13 +275,14 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 	if not spec.is_empty():
 		ArtFx.spawn(fx_layer, pos, spec, attacker.facing)
 
-## 护盾吸收了一下伤害的一部分 / 全部(见 Entity._absorb, 任务 54): 头顶飘一个护盾颜色的 "-吸收了多少"(和持续伤害的跳数一样小一号)。
-## 人物和怪身上的都报——人物看得见自己的盾被打掉了多少, 打怪的时候也看得出它有盾
-func _on_shield_absorbed(entity: Entity, kind: int, amount: int) -> void:
+## 护盾吸收了一下伤害的一部分 / 全部(见 Entity._absorb, 任务 54): 头顶飘一个 "-吸收了多少", 白的一套数字字库的图(打在盾上的数字是白字, 任务 59;
+## 两种护盾一个颜色, 溢出去掉了 HP 的那一下由 _on_hit_landed 另外飘红的 / 橙的)。人物和怪身上的都报——人物看得见自己的盾被打掉了多少, 打怪的时候也看得出它有盾
+func _on_shield_absorbed(entity: Entity, _kind: int, amount: int) -> void:
 	if not is_instance_valid(entity):
 		return
-	var top := entity.global_position.y - entity.bounds.size.y - 20.0
-	FloatingText.spawn(fx_layer, Vector2(entity.global_position.x, top), "-%d" % amount, CharacterDB.SHIELD_COLORS[kind], 14)
+	var height := DigitDB.height(DigitDB.SHIELD)
+	var top := entity.global_position.y - entity.bounds.size.y - height * 0.5 - 2.0
+	FloatingText.spawn_number(fx_layer, Vector2(entity.global_position.x, top), "-%d" % amount, DigitDB.SHIELD, height)
 
 ## 一个护盾碎了(盾值扣完了, 见 Entity._absorb): 头顶报一句哪种护盾碎了(比吸收的数字高一行, 字大一号)
 func _on_shield_broken(entity: Entity, kind: int) -> void:

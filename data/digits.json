@@ -1,0 +1,11 @@
+{
+	"sets": {
+		"physical": { "dir": "res://assets/ui/digits/physical", "color": "#ff3b30", "height": 48 },
+		"magic": { "dir": "res://assets/ui/digits/magic", "color": "#ff9a3c", "height": 48 },
+		"shield": { "dir": "res://assets/ui/digits/shield", "color": "#ffffff", "height": 48 },
+		"combo": { "dir": "res://assets/ui/digits/combo", "color": "#ffffff", "height": 60 }
+	},
+	"damage": { "crit_scale": 1.5 },
+	"combo": { "unit_height": 28, "pop_time": 0.22, "pop_from": 0.5, "pop_peak": 1.2 },
+	"units": { "en": "res://assets/ui/digits/unit_hit_en.png", "zh_CN": "res://assets/ui/digits/unit_hit_zh.png" }
+}

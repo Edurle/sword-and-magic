@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -159,10 +159,10 @@ extends Node
 ## 71j 是不用做场景的怪(带着场景的 / 不做场景的 / 不做场景的召唤物, 和人物站一排)、71k 是物品栏窗口(人物是 Spine 时纸娃娃不画: 装备格子中间空着)、
 ## 71l 是转职换骨架(那一档写了自己的骨架就当场换: 探针给剑神配了史莱姆的骨架)。
 ## 72 ~ 72f 是连击数和暴击的伤害数字(任务 56; 只拍这一段: 命令后面加 -- --part=combo)。72 是单房间、面板都开着: 人物朝右对最前面一格里的史莱姆连按三下 J,
-## 第三下打中之后右上角状态面板的底下贴着右边缘挂着 "3 hit"(数字是 44 号白字、单位 hit 是 18 号金字, 垫着一块不透明的面板样式的底板——正好盖住地面右边第一格的格号 Y0;
+## 第三下打中之后右上角状态面板的底下贴着右边缘挂着 "3 hit"(任务 59 起数字和单位都是数字字库的图: 数字 60 px、单位 hit 28 px, 垫着一块不透明的面板样式的底板——正好盖住地面右边第一格的格号 Y0;
 ## 史莱姆身上升着伤害数字, 它被最后一下打倒在地)、
 ## 72b 是中文的它(单位是 击)、72c 是三位数(探针: 直接把连击数记成 128, 看它往左长);
-## 72d / 72e 是同一个机位(三块面板收起来)的普通一下(20 号黄字)和暴击(32 号红字, 上面一行 CRITICAL; 挨打的白光退了一大半、数字还浓的时候拍);
+## 72d / 72e 是同一个机位(三块面板收起来)的普通一下(任务 59 起是红的一套数字图, 48 px)和暴击(同一套 72 px, 上面一行 CRITICAL; 挨打的白光退了一大半、数字还浓的时候拍);
 ## 72f 是城镇里(探针: 城镇里没有战斗, 直接记一下)——挂在城镇小地图面板的底下。
 ## 73 ~ 73k 是榆渡城的九个街区都换上生成的图(任务 57 的试验; 只拍这一段: 命令后面加 -- --part=town; 拿立绘顶替人物看比例, 三块面板和说明面板都收起来, 人物站在 (640, 560)):
 ## 73 是集市广场(老榆树 / 金顶的摊位 / 带飘带的水池 / 路灯 / 菜篮子, 守卫和导师在中线两旁)、73b 是西巷(民房 / 翠门 / 铁匠和他的铁砧 / 木桶 / 麻袋 / 路灯)、73c 是东门(城墙和城门楼, 渊门两旁的路灯 / 断柱 / 陶罐 / 木箱 / 木桶)、
@@ -2529,6 +2529,101 @@ func _capture_combo() -> void:
 	await _shot("72f_combo_town")
 	await _drop(main)
 
+## 74 ~ 74h. 数字字库(任务 59): 伤害数字和连击数用 0 ~ 9 的图拼(data/digits.json, 占位的图是 tools/gen_placeholder_digits.py 生成的)。
+## 只重拍这一组的时候在命令后面加 -- --part=digits
+func _capture_digits() -> void:
+	# 74 ~ 74c. 单房间, 三块面板收起来; 食人魔个子高、名字和血条在头顶上(离数字远): 数字落在它胸口(同 72d / 72e)。
+	#     74 物理的一下(红的一套, 48 px)、74b 魔法的一下(橙的一套)、74c 人物带着护盾挨食人魔的一下(被盾吸收的在人物头顶上飘白的一套)
+	var main: Node2D = await _spawn_single()
+	var game := _game(main)
+	var player: Player = game.player
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.debug_draw = false
+	var hud: CanvasLayer = main.get_node("HUD")
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(停在快捷栏上会画出悬停的框)
+	hud.set_panels_hidden(true)
+	var ogre := _spawn_monster_at(main, "ogre", Vector2(660.0, 528.0), 4000)
+	await _step(20)
+	var plain := AttackDef.make({"duration": 0.4, "active_from": 0.1, "active_to": 0.2, "box": Rect2(4, 0, 300, 400), "damage": 12, "hitstop": 0.05, "stun": 0.3, "knockback": 0.0})
+	var spell := AttackDef.make({"duration": 0.4, "active_from": 0.1, "active_to": 0.2, "box": Rect2(4, 0, 300, 400), "damage": 40, "magic": true, "hitstop": 0.05, "stun": 0.3, "knockback": 0.0})
+	for pair in [[plain, "74_hit_physical"], [spell, "74b_hit_magic"]]:
+		var def: AttackDef = pair[0]
+		var shot_name: String = pair[1]
+		ogre.global_position = Vector2(660.0, 528.0)
+		ogre.hp = ogre.max_hp
+		player.global_position = Vector2(560.0, 528.0)
+		player.velocity = Vector2.ZERO
+		player.facing = 1
+		await _step(60)   # 等上一个数字飘没
+		player.start_attack(def)
+		await _step(16)   # 第 7 帧命中, 顿帧 4 帧; 再过几帧白光退了一大半、数字升起来还浓
+		await _shot(shot_name)
+		await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+
+	# 74c. 人物带着护盾(100 点)挨食人魔一下: 被盾吸收的在人物头顶上飘白的一套; 人物不掉血、不硬直(物理护盾 = 霸体), 身上泛黄光
+	player.global_position = Vector2(880.0, 528.0)
+	player.velocity = Vector2.ZERO
+	player.hp = player.max_hp
+	player.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER, 100)
+	ogre.global_position = Vector2(600.0, 528.0)   # 食人魔站左边朝右打, 隔开一点(举着狼牙棒的那一边名字条更宽): 人物头顶的白字不压它头顶的名字条
+	ogre.facing = 1
+	await _step(60)
+	ogre.start_attack(plain)
+	await _step(16)
+	await _shot("74c_shield_white")
+	await _until(func() -> bool: return ogre.state != Entity.State.ATTACK, 90)
+	player.shields.clear()
+
+	# 74d ~ 74f. 连击数每多打中一下弹一下(探针: 直接记一下): 面板开着, 镜头不动。弹一下 0.22 秒 = 13 帧多一点——
+	#     74d 刚弹起(约六成大)、74e 弹到最大(1.2 倍)、74f 落回原大
+	hud.set_panels_hidden(false)
+	battle.combo.reset()
+	await _step(70)   # 等头顶的白字和前面的数字都飘没
+	battle.combo.add()
+	await _step(2)
+	await _shot("74d_combo_pop_start")
+	await _step(5)
+	await _shot("74e_combo_pop_peak")
+	await _step(12)
+	await _shot("74f_combo_pop_settled")
+
+	# 74g. 镜头放大 2 倍近看暴击的数字(红的一套 72 px + 上面一行 CRITICAL); 面板收起来。一屏大的房间镜头对着正中, 放大后看得见的是正中的 640 x 360
+	hud.set_panels_hidden(true)
+	var d: Dungeon = _dungeon(main)
+	d.camera.zoom = Vector2(2.0, 2.0)
+	ogre.global_position = Vector2(660.0, 528.0)
+	ogre.hp = ogre.max_hp
+	player.global_position = Vector2(560.0, 528.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	player.crit_rate = 100.0
+	await _step(10)
+	player.start_attack(plain)
+	await _step(16)
+	await _shot("74g_critical_zoom")
+	player.crit_rate = 0.0
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	d.camera.zoom = Vector2.ONE
+
+	# 74h. 没配数字的图的时候(探针: 把数字字库换成空的): 伤害数字退回字体画(没写 color 的那一套是白字)、连击数的数字和单位也用字体画。
+	#     面板开着; 拍完读回真的
+	DigitDB._reset()
+	DigitDB._parse({})
+	DigitDB._loaded = true
+	hud.set_panels_hidden(false)
+	ogre.global_position = Vector2(660.0, 528.0)
+	ogre.hp = ogre.max_hp
+	player.global_position = Vector2(560.0, 528.0)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(70)
+	player.start_attack(plain)
+	await _step(16)
+	await _shot("74h_no_pictures_font")
+	DigitDB._reset()
+	DigitDB.ensure_loaded()
+	await _drop(main)
+
 ## 73 ~ 73k. 榆渡城的九个街区都换上生成的图(任务 57 的试验; 只拍这一段: 命令后面加 -- --part=town)。
 ## 73 ~ 73i 是九个街区各一张: 拿立绘顶替人物(高 288, 画面高度的 40%)站在街心, 三块面板和说明面板都收起来(真正玩的时候的样子)——
 ## 73 集市广场(背景 + 老榆树 / 摊位 / 告示板 / 路灯 / 静晶喷泉)、73b 西巷(民房 + 铁匠铺门口的家什 + 翠门)、73c 东门(城墙和城门楼 + 渊门)、
@@ -2616,7 +2711,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -2656,8 +2751,10 @@ func _run_part() -> void:
 			await _capture_combo()
 		"town":
 			await _capture_town()
+		"digits":
+			await _capture_digits()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -5829,3 +5926,4 @@ func _capture_zh() -> void:
 	await _capture_spine()   # 71 ~ 71l(要装着 Spine 的运行库, 没装时跳过)
 	await _capture_combo()   # 72 ~ 72f
 	await _capture_town()    # 73 ~ 73k
+	await _capture_digits()   # 74 ~ 74h
