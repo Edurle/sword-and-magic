@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -176,6 +176,10 @@ extends Node
 ## 选项窗口加高之后, 拍菜单那几张时鼠标的落脚点从 (640, 200) 挪到 MENU_IDLE(页签那一行的右边): 原来那一点现在落在第一行的按钮上, 会拍出悬停的样子。
 ## 这一组的九个街区里, 没有出口的左右边不再画程序画的矮墙(背景图换掉了天空, Arena.draws_edge_wall); 上下门洞 / 晶门的门牌 / 开放边缘的箭头照旧是程序画的。
 ## 老镜头里打中之后 3 秒内拍的、面板开着的, 面板底下现在也挂着连击数(哪几张见 AGENTS.md 的截图说明)。
+## 76 ~ 76e 是镜头的死区(任务 61; 只拍这一段: 命令后面加 -- --part=camera; 3 x 2 的大房间, 三块面板和说明面板都收起来): 地牢里比一屏大的房间镜头跟着人走,
+## 但人物在镜头中心周围的死区里(横向 ±240、竖向上 40 下 216, dungeon.tscn 的 dead_zone)走动时镜头不动, 走出了才跟。76 是人物站在房间正中(开着调试绘制: 洋红色的框 = 死区)、
+## 76b 是往右下走了 200 / 150: 还在框里, 画面没挪、76c 是接着往右走出了框: 镜头跟过来, 人物骑在框的右边上、76d 是它的清版(人物在屏幕 x = 880)、
+## 76e 是往下走出了框的下沿: 镜头往下跟, 脚底落在屏幕 y = 576。F1 的调试绘制里, 一屏以上的房间里都画着这个框。
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -259,7 +263,7 @@ func _capture_quests() -> void:
 	c_quests.note_all(["break:", "break:barrel"], 2, player)
 	await _step(150)   # 等"清空房间"的横幅和经验 / 升级的飘字淡掉
 	c_hud.hide_banner()
-	player.global_position = d.room.center + Vector2(0.0, 30.0)
+	_move_to(d, d.room.center + Vector2(0.0, 30.0))
 	player.velocity = Vector2.ZERO
 	await _step(10)
 	await _shot("59g_dungeon_tracker")
@@ -619,7 +623,7 @@ func _capture_cooldown() -> void:
 	var boss_mon: Monster = d.room.monsters[0]
 	var mid: Vector2 = d.room.center
 	boss_mon.global_position = mid + Vector2(-80.0, 165.0)
-	player.global_position = mid + Vector2(-290.0, 0.0)
+	_move_to(d, mid + Vector2(-290.0, 0.0))
 	player.facing = 1
 	player.skills.learn("war_cry", 1)
 	player.skills.set_slot(0, "war_cry")
@@ -824,14 +828,14 @@ func _capture_resources() -> void:
 	d.jump_to(_monster_room(d))
 	await _step(170)
 	_pacify(main)
-	player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	player.velocity = Vector2.ZERO
 	await _step(10)
 	await _shot("63c_dungeon_backdrop")
 	d.jump_to(d.layout.boss_cell)
 	await _step(170)   # 等 Boss 房的出场横幅淡掉
 	_pacify(main)
-	player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	player.velocity = Vector2.ZERO
 	await _step(10)
 	await _shot("63d_boss_backdrop")
@@ -862,7 +866,7 @@ func _capture_resources() -> void:
 		_dungeon(main).room.world.add_child(pillar)
 	await _step(40)
 	_pacify(main)
-	player.global_position = pillar.to_global(Vector2(pillar.size.x * 0.5, pillar.size.y)) + Vector2(-96.0, 24.0)
+	_move_to(d, pillar.to_global(Vector2(pillar.size.x * 0.5, pillar.size.y)) + Vector2(-96.0, 24.0))
 	player.velocity = Vector2.ZERO
 	player.facing = 1
 	await _step(10)
@@ -1354,7 +1358,7 @@ func _capture_art() -> void:
 	_pacify(main)
 	_hold_still(main)
 	await _step(170)
-	player.global_position = d.room.to_global(Vector2(1280.0, 480.0))
+	_move_to(d, d.room.to_global(Vector2(1280.0, 480.0)))
 	player.velocity = Vector2.ZERO
 	await _step(10)
 	await _shot("69k_greenhouse_wide_room")
@@ -2717,6 +2721,64 @@ func _capture_panel() -> void:
 ## 73d 北区(雷云 + 雷门)、73e 南街(一排小店 + 两个摊位)、73f 霜门坊(雪后 + 霜门 + 锅炉 / 稳压管 / 皮货 / 火盆)、73g 天门坊(系留气囊 + 天门)、
 ## 73h 烬门坊(烬门 + 隔热陶罐 / 炭堆)、73i 荒门坊(日蚀 + 荒门 + 枯树 / 沙袋);
 ## 73j 是开发时的集市广场(三块面板和说明面板都开着, 人物站在开局的落点上), 73k 是中文的霜门坊(晶门的门牌、守卫的名字)。
+## 76 ~ 76e. 镜头的死区(任务 61; 只拍这一段: 命令后面加 -- --part=camera; 3 x 2 的大房间, 三块面板和说明面板都收起来)。
+## 地牢里比一屏大的房间镜头跟着人走, 但人物在镜头中心周围的死区(dungeon.tscn 的 dead_zone: 横向 ±240、竖向上 40 下 216)里走动时镜头不动:
+## 76 是人物站在房间正中、镜头对着他(开着调试绘制: 洋红色的框 = 死区——人物的脚底在框里走, 画面不挪)、
+## 76b 是人物往右下走了 200 / 150: 还在框里, 画面和 76 一模一样, 只有人物挪了、
+## 76c 是接着往右走出了框: 镜头跟过来, 人物骑在框的右边上; 76d 是关掉调试绘制的同一个画面(真正玩的时候的样子: 人物在屏幕 x = 880)、
+## 76e 是人物往下走出了框的下沿: 镜头往下跟, 脚底落在屏幕 y = 576(上沿只有 40: 再高人物的头就出屏幕了)
+func _capture_camera() -> void:
+	Game.dev_mode = false
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var hud: CanvasLayer = main.get_node("HUD")
+	hud.set_panels_hidden(true)
+	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
+	# 3 x 2 的起点房 + 右边 1 x 2 的 Boss 房 + 下面 2 x 1 的房间(和测试的 _wide_layout 一样); 起点房不刷怪
+	var layout := DungeonLayout.from_rooms([
+		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2)),
+		RoomDef.new(Vector2i(3, 1), Vector2i(1, 2)),
+		RoomDef.new(Vector2i(1, 2), Vector2i(2, 1)),
+	], Vector2i(0, 0), Vector2i(3, 1))
+	var def := GameData.DungeonDef.new("capture_dz", "Camera", 1, 3, Vector2i(5, 5))
+	var d := await _enter_dungeon(main, def, layout)
+	var player := game.player
+	await _step(170)   # 等地牢名的横幅淡掉
+	_move_to(d, d.room.center)
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+	await _step(4)
+	await _shot("76_dead_zone_centre")
+	# 往右下走 200 / 150: 还在死区里, 镜头不动(帧数 = 距离 / 每帧走的路)
+	var px: float = player.move_speed / 60.0
+	await _walk_held("move_right", int(round(200.0 / px)))
+	await _walk_held("move_down", int(round(150.0 / px)))
+	player.facing = 1
+	await _step(2)
+	await _shot("76b_dead_zone_inside")
+	# 接着往右走出死区: 镜头跟过来, 人物在框的右边上
+	await _walk_held("move_right", int(round(200.0 / px)))
+	await _step(2)
+	await _shot("76c_dead_zone_follow")
+	battle.debug_draw = false
+	await _step(2)
+	await _shot("76d_dead_zone_follow_clean")
+	battle.debug_draw = true
+	# 往下走出死区: 镜头往下跟, 人物的脚底在框的下沿上
+	await _walk_held("move_down", int(round(300.0 / px)))
+	await _step(2)
+	await _shot("76e_dead_zone_down")
+	await _drop(main)
+	Game.dev_mode = true
+
+## 按住 action 走 frames 帧, 松开再走一帧(76 那一组量着走多远用的)
+func _walk_held(action: String, frames: int) -> void:
+	Input.action_press(action)
+	await _step(frames)
+	Input.action_release(action)
+	await _step(1)
+
 func _capture_town() -> void:
 	if _look_source().is_empty():
 		return
@@ -2842,8 +2904,10 @@ func _run_part() -> void:
 			await _capture_digits()
 		"panel":
 			await _capture_panel()
+		"camera":
+			await _capture_camera()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -3192,15 +3256,23 @@ func _pick_up_loot(main: Node2D) -> void:
 			continue
 		player.global_position = pile.landing_point()
 		player.velocity = Vector2.ZERO
+		_dungeon(main).focus_on(player.global_position)   # 镜头跟过来(同 _move_to)
 		await _step(2)
 	for item in _ground(main):
 		if not is_instance_valid(item) or not item.settled:
 			continue
 		player.global_position = item.landing_point() + Vector2(-30.0, 0.0)
 		player.velocity = Vector2.ZERO
+		_dungeon(main).focus_on(player.global_position)   # 镜头跟过来(同 _move_to)
 		await _step(2)
 		await _press("pick_up")
 	await _step(2)
+
+## 把人物直接挪到房间里的 at, 镜头跟着对过去(截图脚本自己挪人物的地方用)。任务 61 起人物被挪到近处的时候镜头只挪到把他框回死区的边上
+## (Dungeon.follow_target), 不一定对着他——这些镜头原来都是按"镜头对着人物"拍的。一屏大的房间 / 城镇的街区里镜头固定在正中, 调不调一样
+func _move_to(d: Dungeon, at: Vector2) -> void:
+	d.player.global_position = at
+	d.focus_on(at)
 
 ## 按文字找一个按钮
 func _find_button(node: Node, text: String) -> Button:
@@ -3547,7 +3619,7 @@ func _run() -> void:
 	_pacify(main)
 	# 人物站到房间靠前、靠右的地方: 镜头跟过来, 停在房间的边上
 	var ground: Rect2 = d.room.arena.ground_rect()
-	player.global_position = ground.position + Vector2(ground.size.x - 200.0, ground.size.y - 60.0)
+	_move_to(d, ground.position + Vector2(ground.size.x - 200.0, ground.size.y - 60.0))
 	battle.debug_draw = false
 	await _step(4)
 	await _shot("11b_big_room")
@@ -3575,7 +3647,7 @@ func _run() -> void:
 	await _step(70)
 	_pacify(main)
 	# 房间比一屏大: 人物站到房间正中, 镜头缩到正好装下整个房间, 怪一起拍全
-	game.player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	d.camera.zoom = Vector2.ONE / float(maxi(d.room.plan.size.x, d.room.plan.size.y))
 	battle.debug_draw = false
 	await _step(4)
@@ -3617,7 +3689,7 @@ func _run() -> void:
 	await _shot("15_boss_room")
 	# Boss 房 3 x 2(3840 x 1440), 一屏看不全: 镜头缩到一半, 人物站在房间正中
 	d.camera.zoom = Vector2(0.5, 0.5)
-	_game(main).player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	await _step(4)
 	await _shot("15b_boss_room_whole")
 	d.camera.zoom = Vector2.ONE
@@ -3629,7 +3701,7 @@ func _run() -> void:
 	# 人物站在房间正中, Boss 在人物斜前方的一格: Boss 个子高, 和人物同格的话它的头顶的信息会被右上的面板挡住
 	var mid: Vector2 = d.room.center
 	boss_mon.global_position = mid + Vector2(-80.0, 165.0)
-	_game(main).player.global_position = mid + Vector2(-290.0, 0.0)
+	_move_to(d, mid + Vector2(-290.0, 0.0))
 	_game(main).player.facing = 1
 	main.get_node("Battle").debug_draw = false
 	await _step(170)   # 等出场横幅淡掉
@@ -3667,7 +3739,7 @@ func _run() -> void:
 	var elite_mon: Monster = d.room.monsters[0]
 	# 两个并排站在靠近后墙的一格上(同 15c): 头顶的名字落在横幅的下面
 	var e_top: float = d.room.frame().position.y
-	_game(main).player.global_position = Vector2(d.room.center.x - 110.0, e_top + 560.0)
+	_move_to(d, Vector2(d.room.center.x - 110.0, e_top + 560.0))
 	_game(main).player.facing = 1
 	elite_mon.global_position = Vector2(d.room.center.x + 10.0, e_top + 560.0)
 	main.get_node("Battle").debug_draw = false
@@ -4180,7 +4252,7 @@ func _run() -> void:
 	await _shot("30_loot_scatter")
 	await _step(45)
 	var lying := _ground(main)
-	player.global_position = lying[0].global_position + Vector2(-30.0, 0.0)
+	_move_to(d, lying[0].global_position + Vector2(-30.0, 0.0))
 	player.facing = 1
 	await _step(4)
 	await _shot("31_loot_highlight")
@@ -4199,7 +4271,7 @@ func _run() -> void:
 	var pile_at: Vector2 = piles[0].landing_point()
 	var from_left := pile_at.x >= gold_room.to_global(Vector2(640.0, 0.0)).x
 	var step_key := "move_right" if from_left else "move_left"
-	player.global_position = pile_at + Vector2(-240.0 if from_left else 240.0, 0.0)
+	_move_to(d, pile_at + Vector2(-240.0 if from_left else 240.0, 0.0))
 	player.velocity = Vector2.ZERO
 	player.facing = 1 if from_left else -1
 	await _step(4)
@@ -4273,7 +4345,7 @@ func _run() -> void:
 	_pacify(main)
 	# 房间可能比一屏大: 人物站到房间正中, 镜头缩到正好装下整个房间(和 11e 一样)
 	player = game.player
-	player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	d.camera.zoom = Vector2.ONE / float(maxi(d.room.plan.size.x, d.room.plan.size.y))
 	battle.debug_draw = false
 	await _step(4)
@@ -5253,7 +5325,7 @@ func _capture_spawn_layout() -> void:
 	d.jump_to(Vector2i(2, 0))
 	_pacify(main)   # 先定住再推帧: 怪要站在刷出来的那一刻的位置上(推过帧它们已经按随机方向逛开几像素了)
 	await _step(2)
-	game.player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	d.camera.zoom = Vector2.ONE / 3.0
 	battle.debug_draw = false
 	hud.set_panels_hidden(true)   # 三块面板整个收起来(显不显示 HUD 每帧都在定, 不能从这儿直接改 visible)
@@ -5289,7 +5361,7 @@ func _capture_spawn_layout() -> void:
 	var stand := Vector2(pack.end.x + 90.0, pack.get_center().y + 40.0)
 	stand.x = clampf(stand.x, ground.position.x + 80.0, ground.end.x - 80.0)
 	stand.y = clampf(stand.y, ground.position.y + 40.0, ground.end.y - 40.0)
-	game.player.global_position = d.room.to_global(stand)
+	_move_to(d, d.room.to_global(stand))
 	game.player.facing = -1
 	await _step(4)
 	await _shot("11i_pack_ranged")
@@ -5358,7 +5430,7 @@ func _capture_dungeon_generation() -> void:
 	d.jump_to(Vector2i(2, 0))
 	_pacify(main)   # 先定住再推帧: 怪要站在刷出来的那一刻的位置上
 	await _step(2)
-	game.player.global_position = d.room.center
+	_move_to(d, d.room.center)
 	d.camera.zoom = Vector2.ONE / 3.0
 	battle.debug_draw = false
 	hud.set_panels_hidden(true)   # 三块面板整个收起来(显不显示 HUD 每帧都在定, 不能从这儿直接改 visible)
@@ -5507,7 +5579,7 @@ func _capture_zh() -> void:
 	# Boss 站在人物斜前方的一格(同 15c)
 	d.room.monsters[0].global_position = d.room.center + Vector2(-80.0, 165.0)
 	game = _game(main)
-	game.player.global_position = d.room.center + Vector2(-290.0, 0.0)
+	_move_to(d, d.room.center + Vector2(-290.0, 0.0))
 	game.player.facing = 1
 	for m in d.room.monsters.slice(1):
 		m.tag.poke()
@@ -6017,3 +6089,4 @@ func _capture_zh() -> void:
 	await _capture_town()    # 73 ~ 73k
 	await _capture_digits()   # 74 ~ 74h
 	await _capture_panel()   # 75 ~ 75h
+	await _capture_camera()   # 76 ~ 76e

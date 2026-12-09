@@ -4,6 +4,8 @@ extends RefCounted
 ##
 ## 配置文件的结构:
 ##   max_level              等级上限(>= 1)
+##   move_speed             人物的基础移动速度(像素 / 秒, > 0)。装备 / 被动 / 增益 / 减益的 move_speed(百分之几)加在它上面(见 Player._refresh_stats),
+##                          冲刺的速度 = 它 x basic.dash.speed; 怪物的移速在怪物表里(data/monsters.json 每种怪的 move_speed)
 ##   exp.to_next            经验表: 第 i 项是从 i+1 级升到 i+2 级要的经验(>= 1), 一共 max_level - 1 项
 ##   exp.gap                怪物等级比人物低多少开始少给经验: {"free": 低这么多级以内给全额,
 ##                          "per_level": 再每低一级少几成(0 ~ 1), "floor": 最低给几成(0 ~ 1)}
@@ -42,6 +44,7 @@ extends RefCounted
 ##   HP 每秒回复 = regen.hp(按等级) x (1 + 体力 / 除数) x (1 + hp_regen / 100)    MP 每秒回复 = regen.mp(按等级) x (1 + 精神 / 除数) x (1 + mp_regen / 100)
 ##                          (和 DNF 一样: 体力 / 精神既放大上限也放大恢复量, 用同一个除数; hp_regen / mp_regen 是回复量的百分比加成, 见 ItemDB.STAT_INFO)
 ##   攻击速度 / 施放速度 = 1 + 加成 / 100: 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度(见 Player._cast_skill)
+##   移动速度 = move_speed x (1 + move_speed 加成 / 100) x 渴战 / 虚弱的倍率
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -164,6 +167,8 @@ const DEFAULT_AILMENT_TIME := 1.0
 const DEFAULT_SHIELD_AMOUNT := 100.0
 ## 连击数的窗口的兜底值(秒): 配置里缺了 / 写坏了用它。最后一下打中之后 3 秒不再打中, 连击数就归零
 const DEFAULT_COMBO_TIMEOUT := 3.0
+## 人物基础移动速度的兜底值(像素 / 秒): 配置里缺了 / 写坏了用它(任务 61 起移速减半: 905 -> 452.5)
+const DEFAULT_MOVE_SPEED := 452.5
 const PATH := "res://data/character.json"
 ## 特殊能力条靠什么涨(职业表里 special.gain 的键)。hit 是任何一下打中(普攻和技能都算); basic 只有普通攻击打中才另涨这一项(地面连击 / 空中攻击 / 跑攻,
 ## 女战士的战意靠它), 技能打中的不算
@@ -211,6 +216,8 @@ static var _ailment_time := DEFAULT_AILMENT_TIME
 static var _shield_amount: Dictionary = {}
 ## 连击数的窗口(秒): 最后一下打中之后这么久不再打中就归零
 static var _combo_timeout := DEFAULT_COMBO_TIMEOUT
+## 人物的基础移动速度(像素 / 秒)
+static var _move_speed := DEFAULT_MOVE_SPEED
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -263,6 +270,7 @@ static func _reset() -> void:
 	_ailment_time = DEFAULT_AILMENT_TIME
 	_shield_amount.clear()
 	_combo_timeout = DEFAULT_COMBO_TIMEOUT
+	_move_speed = DEFAULT_MOVE_SPEED
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -307,10 +315,14 @@ static func _block(data: Dictionary, key: String) -> Dictionary:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["max_level", "exp", "level_up", "stats", "regen", "divisors", "monster_exp_per_level", "combat", "special"], "配置文件")   # special 有它自己的一条
+	_check_keys(data, ["max_level", "move_speed", "exp", "level_up", "stats", "regen", "divisors", "monster_exp_per_level", "combat", "special"], "配置文件")   # special 有它自己的一条
 	if data.has("special"):
 		_fail("special(特殊能力条)不写在人物表里了: 它是职业的东西, 写在职业表 classes.json 的每一档职业上(见 JobDB)")
 	_max_level = _whole(data.get("max_level", 1), "max_level", 1, 1)
+	_move_speed = _number(data.get("move_speed", DEFAULT_MOVE_SPEED), "move_speed", -INF, DEFAULT_MOVE_SPEED)
+	if _move_speed <= 0.0:
+		_fail("move_speed 要 > 0(人物的基础移动速度, 像素 / 秒): '%s'" % str(data.get("move_speed")))
+		_move_speed = DEFAULT_MOVE_SPEED
 
 	var exp := _block(data, "exp")
 	_check_keys(exp, ["to_next", "gap"], "exp")
@@ -844,6 +856,11 @@ static func shield_amount(kind: int) -> float:
 static func combo_timeout() -> float:
 	ensure_loaded()
 	return _combo_timeout
+
+## 人物的基础移动速度(像素 / 秒): 装备 / 被动 / 增益 / 减益的百分比加成叠在它上面(Player._refresh_stats)
+static func move_speed() -> float:
+	ensure_loaded()
+	return _move_speed
 
 ## kind 这种护盾在提示框里的一句(已翻译): 吸收多少伤害(amount 是已经按语言写好的数, 见 I18n.num)、还做什么
 static func shield_text(kind: int, amount: String) -> String:

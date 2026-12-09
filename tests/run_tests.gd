@@ -20,6 +20,8 @@ extends Node
 ## + 可破坏物(breakables.json 和地牢配置里的 breakables: 木桶 / 罐子挨人物这边的打会碎、碎了掉东西; 配置、房间里的摆放、同格 / 一下算一下 / 飞行物 / 区域 / 召唤物、碎了之后)
 ## + 设置(开关和按键: 能改键的动作、冲突交换、至少留一个键、设置文件)、系统菜单 / 选项窗口(Esc、两页、改键的流程、键帽跟着换、返回角色选择 / 退出游戏)、指令的奖励和开关
 ## + 状态面板的开关(地牢里右上角那块调试面板: 默认开着, 热键 F3 / 选项窗口里的开关把它收起来, 记进设置文件; 城镇小地图不受影响)
+## + 移动速度(任务 61: 人物的基础移速在人物表 character.json 的 move_speed, 怪物的在怪物表里, 都减了半; 读配置 / 校验、人物和怪实际走多快、减益 / 冲刺叠在上面)
+## + 镜头的死区(任务 61: 地牢里比一屏大的房间里, 人物在镜头中心周围的 dead_zone 里走动时镜头不动, 走出了才跟; 算式、横竖两头、头不出屏幕、夹在房间里、换房间 / jump_to / 重新生成、空的死区、一屏的房间 / 城镇里不动)
 ## + 多语言的细节(可数的话按数量挑形式: 英文单 / 复数、中文一种、按语言的复数规则; 数字的写法: 千分位 / 小数点配在语言列表里、数字的字形由引擎换、金币 / 经验 / 小数跟着走)
 ## + 区域 / 地牢的解锁(到了等级、通关了前面的地牢才开: 配置的读取和校验、成了一圈的条件、开没开的查询、升级 / 通关之后开了的报一声、大地图上锁着的样子、锁着的进不去)
 ## + 自然回复(HP / MP 每秒回多少: 配置按等级、乘体力 / 精神、乘回复量的加成(装备 / 增益 / 减益); 死了 / 满了不回、HP 的小数先攒着、通关 / 复活 / 读档回满; 人物窗口的两行)
@@ -1526,6 +1528,8 @@ func _run() -> void:
 	await _test_dungeon()
 	print("=== rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms ===")
 	await _test_room_sizes()
+	print("=== camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows ===")
+	await _test_camera_dead_zone()
 	print("=== battle registry: a freed room leaves no stale entries ===")
 	await _test_registry()
 	print("=== game flow: town -> area -> dungeon -> back to town ===")
@@ -1536,6 +1540,8 @@ func _run() -> void:
 	await _test_town_map()
 	await _test_town_gates()
 	await _test_scale_layout()
+	print("=== move speed: the character table's move_speed, every monster's halved speed, how fast the player and monsters really walk ===")
+	await _test_move_speed()
 	print("=== dungeon level: monsters get stronger with the dungeon's level ===")
 	await _test_monster_level()
 	print("=== leaving a dungeon while dead ===")
@@ -4939,14 +4945,15 @@ func _test_terrain() -> void:
 	var clean := true
 	Input.action_press("move_right")
 	Input.action_press("move_down")
-	for i in 8:
+	# 帧数是按移速 905 量的(8 帧 / 32 帧); 任务 61 移速减半之后翻倍, 走过的路和原来一样
+	for i in 16:
 		await _step(1)
 		if player.footprint_at(player.global_position).intersects(obstacle.footprint()):
 			clean = false
 	# 纵深那一轴已经贴在障碍后边缘停住, 横向那一轴还在继续走
 	_check(clean and absf(player.global_position.y - 367.0) <= 1.0 and player.global_position.x > 695.0 and player.global_position.x < 852.5,
 		"TERRAIN: slides along the obstacle's back edge (x=%.1f y=%.1f)" % [player.global_position.x, player.global_position.y])
-	for i in 32:
+	for i in 64:
 		await _step(1)
 		if player.footprint_at(player.global_position).intersects(obstacle.footprint()):
 			clean = false
@@ -5285,9 +5292,9 @@ func _test_room_sizes() -> void:
 		and is_equal_approx(arena.door_arrival(DungeonLayout.Dir.RIGHT).distance_to(Vector2(unit.x * 3.0 - Room.MARGIN_X - inset, 1184.0)), 0.0),
 		"ROOM SIZE: the doors sit where the shared edge segments are (y = 1184, x = 2560), not at the unit's middle")
 	_check(not arena.doors_locked, "ROOM SIZE: the start room's doors are open")
-	# 镜头: 一屏大的房间固定在正中; 大房间里跟着人走, 画面不出房间
+	# 镜头: 一屏大的房间固定在正中; 大房间里跟着人走(隔着死区: 镜头只挪到把人物框回死区的边上, 任务 61), 画面不出房间
 	var camera: Camera2D = d.camera
-	_check(camera.global_position.distance_to(a.center) < 0.01, "CAMERA: the camera starts on the player in the middle of the big room")
+	_check(camera.global_position.distance_to(a.center) < 0.01 and d._focus.distance_to(player.global_position) < 0.01, "CAMERA: the camera starts on the player in the middle of the big room")
 	var inside := true
 	var follows := true
 	for p in [Vector2(100.0, 400.0), Vector2(900.0, 700.0), Vector2(3700.0, 1250.0), Vector2(2000.0, 1290.0)]:
@@ -5296,8 +5303,9 @@ func _test_room_sizes() -> void:
 		var view := Rect2(camera.global_position - Dungeon.ROOM_SIZE * 0.5, Dungeon.ROOM_SIZE)
 		inside = inside and view.position.x >= a.frame().position.x - 0.01 and view.position.y >= a.frame().position.y - 0.01 \
 			and view.end.x <= a.frame().end.x + 0.01 and view.end.y <= a.frame().end.y + 0.01
-		follows = follows and camera.global_position.distance_to(Dungeon.camera_target(a.frame(), player.global_position)) < 0.01
-	_check(follows and camera.global_position == Vector2(2000.0, 1080.0), "CAMERA: in a big room the camera follows the player, but stops at the room's front (%.1f, %.1f)" % [camera.global_position.x, camera.global_position.y])
+		# 镜头中心 = 它跟着的那个点(夹在房间的范围里), 人物被框在死区里
+		follows = follows and camera.global_position.distance_to(Dungeon.camera_target(a.frame(), d._focus)) < 0.01 and d.dead_zone.grow(0.01).has_point(player.global_position - d._focus)
+	_check(follows and camera.global_position == Vector2(2240.0, 1074.0), "CAMERA: in a big room the camera follows the player through its dead zone - stopped here with the player 240 px to the left of and 216 px below its centre - but never leaves the room's frame (%.1f, %.1f)" % [camera.global_position.x, camera.global_position.y])
 	_check(inside, "CAMERA: the view never leaves the room (the camera is clamped to the room's frame)")
 	_check(Dungeon.camera_target(Rect2(Vector2.ZERO, unit), Vector2(900.0, 100.0)) == unit * 0.5, "CAMERA: a one-screen room keeps the camera fixed at its centre")
 	_check(is_equal_approx(Dungeon.camera_target(a.frame(), Vector2(10.0, 10.0)).x, unit.x * 0.5), "CAMERA: clamped to the room's edge, the camera sits half a screen inside it")
@@ -5400,6 +5408,189 @@ func _test_room_sizes() -> void:
 	_check(obstacle_ok and polite_ok, "ROOM SIZE: no room holds more obstacles than its ground's budget (the one-screen room's density), and every obstacle keeps clear of the door keep-outs and of the monster packs")
 	await _drop(main)
 
+# ---------------------------------------------------------------- 镜头的死区(任务 61)
+## 地牢里比一屏大的房间里镜头跟着人走, 但隔着一块死区(Dungeon.dead_zone): 人物的脚底在以"镜头跟着的点"为中心的这块里走动时镜头不动,
+## 走出了才跟——只挪到把人物框回死区的边上。考的是跟法的算式、游戏里横竖两头、头不出屏幕 / 画面不出房间、镜头被房间夹住的时候、
+## 换房间 / jump_to / 重新生成之后对到落点、focus_on、死区是空的 / 换了大小、一屏大的房间和城镇里不动。
+## 死区画不画(F1)无头考不到, 只靠截图
+func _test_camera_dead_zone() -> void:
+	var zone := Rect2(-240.0, -40.0, 480.0, 256.0)
+	var half := Dungeon.ROOM_SIZE * 0.5
+	# --- 算式(不依赖场景): focus 是镜头跟着的点, zone 是人物的脚底相对它的活动范围, 第三个参数是脚底的位置
+	var f0 := Vector2(100.0, 100.0)
+	_check(Dungeon.follow_target(f0, Vector2(300.0, 200.0), zone) == f0, "DEAD ZONE: inside the zone (the player's feet 200 px right of and 100 px below the focus) the focus stays put")
+	_check(Dungeon.follow_target(f0, Vector2(340.0, 140.0), zone) == f0, "DEAD ZONE: standing right on the edge still counts as inside")
+	_check(Dungeon.follow_target(f0, Vector2(500.0, 100.0), zone) == Vector2(260.0, 100.0), "DEAD ZONE: walking out on the right, the focus follows until it is 240 px left of the player")
+	_check(Dungeon.follow_target(f0, Vector2(-200.0, 100.0), zone) == Vector2(40.0, 100.0), "DEAD ZONE: ...on the left, until it is 240 px right of him")
+	_check(Dungeon.follow_target(f0, Vector2(100.0, 400.0), zone) == Vector2(100.0, 184.0), "DEAD ZONE: ...downwards, until it is 216 px above his feet")
+	_check(Dungeon.follow_target(f0, Vector2(100.0, 40.0), zone) == Vector2(100.0, 80.0), "DEAD ZONE: ...upwards only 40 px below his feet - a 288-tall character's head has to stay on screen")
+	_check(Dungeon.follow_target(f0, Vector2(600.0, 500.0), zone) == Vector2(360.0, 284.0), "DEAD ZONE: ...and out on both axes at once, each axis on its own")
+	_check(Dungeon.follow_target(f0, Vector2(900.0, 900.0), Rect2()) == Vector2(900.0, 900.0), "DEAD ZONE: an empty zone is no dead zone - the focus sits on the player, as before task 61")
+	_check(Dungeon.follow_target(f0, Vector2(100.0, 316.0), zone) == f0, "DEAD ZONE: ...216 px below the focus is the zone's bottom edge (still inside)")
+	_check(Dungeon.follow_target(f0, Vector2(900.0, 900.0), Rect2(-240.0, -40.0, -480.0, -256.0)) == Vector2(1140.0, 940.0), "DEAD ZONE: a zone whose size is written negative is the same box, read from its far corner (the focus 240 px right of and 40 px below the player)")
+	_check(Dungeon.follow_target(f0, Vector2(300.0, 200.0), Rect2(-100.0, -50.0, 200.0, 100.0)) == Vector2(200.0, 150.0), "DEAD ZONE: another zone size is honoured (200 x 100 here)")
+	_check(Dungeon.camera_target(Rect2(Vector2.ZERO, Dungeon.ROOM_SIZE * Vector2(3, 2)), f0) == half
+		and Dungeon.camera_target(Rect2(Vector2.ZERO, Dungeon.ROOM_SIZE), Vector2(900.0, 100.0)) == half,
+		"DEAD ZONE: the view itself is still clamped to the room - the focus cannot pull it within half a screen of the frame's edge")
+
+	# --- 游戏里: 3 x 2 的起点房(横竖都比一屏大)
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	await game.enter_dungeon(_make_dungeon("dz", "Dead Zone", 1, 3), _wide_layout())
+	await _step(2)
+	var d := _dungeon(main)
+	var a := d.room
+	var camera: Camera2D = d.camera
+	_check(d.dead_zone == zone and camera.global_position == a.center and d._focus == player.global_position and player.global_position == a.center,
+		"DEAD ZONE: setup - the scene carries the 480 x 256 zone, and in a 3 x 2 room the camera and its focus start on the player in the middle")
+	_check(int(floor(200.0 / (player.move_speed / 60.0))) > 10 and player.move_speed < 600.0, "DEAD ZONE: setup - walking 200 px takes more than ten frames, so the steps below are measured over real movement")
+	var c0 := camera.global_position
+	var px := player.move_speed / 60.0   # 每帧走多远
+	# 横向: 死区里走 200, 镜头一点不动
+	await _walk(main, "move_right", int(floor(200.0 / px)))
+	_check(camera.global_position.distance_to(c0) < 0.01 and d._focus.distance_to(c0) < 0.01 and player.global_position.x > c0.x + 190.0,
+		"DEAD ZONE: walking 200 px to the right - inside the zone - the camera does not move at all (the player is now %.0f px right of its centre)" % (player.global_position.x - c0.x))
+	# 再走 300, 出了死区的右边: 镜头跟着, 镜头中心一直在人物左边 240
+	await _walk(main, "move_right", int(ceil(300.0 / px)))
+	_check(absf(camera.global_position.x - (player.global_position.x - 240.0)) <= 0.01 and camera.global_position.y == c0.y and camera.global_position.x > c0.x + 200.0,
+		"DEAD ZONE: walking on past the zone's edge the camera follows, keeping exactly 240 px between its centre and the player (%.0f px walked, the camera moved %.0f)" % [player.global_position.x - c0.x, camera.global_position.x - c0.x])
+	# 掉头: 往回 150 还在死区里, 镜头不动; 再往回 400 出了左边, 镜头在人物右边 240
+	var c2 := camera.global_position
+	await _walk(main, "move_left", int(floor(150.0 / px)))
+	_check(camera.global_position.distance_to(c2) < 0.01 and player.global_position.x < c2.x + 140.0, "DEAD ZONE: turning round, the camera stays put while the player is back inside the zone")
+	await _walk(main, "move_left", int(ceil(400.0 / px)))
+	_check(absf(camera.global_position.x - (player.global_position.x + 240.0)) <= 0.01 and camera.global_position.x < c2.x - 50.0 and camera.global_position.y == c0.y,
+		"DEAD ZONE: ...and follows again once he crosses the zone's other edge, now 240 px behind him (%.0f px walked back in all)" % (c2.x + 240.0 - player.global_position.x))
+	# 竖向: 往下 200(同一排格子里上下换格)镜头不动; 再往下 150 才跟, 镜头中心在脚底上方 216
+	var c3 := camera.global_position
+	await _walk(main, "move_down", int(floor(200.0 / px)))
+	_check(camera.global_position.distance_to(c3) < 0.01 and player.global_position.y > c3.y + 190.0, "DEAD ZONE: walking 200 px down - changing lanes within the band - the camera does not move either")
+	await _walk(main, "move_down", int(ceil(150.0 / px)))
+	_check(absf(camera.global_position.y - (player.global_position.y - 216.0)) <= 0.01 and camera.global_position.x == c3.x,
+		"DEAD ZONE: further down than that it follows, 216 px above the player's feet (his feet sit 576 px down the screen)")
+	# 往回走: 从死区的下沿走回上沿(256 = 死区的高, 一个单元的地面纵深)之前镜头不动; 过了上沿才跟, 镜头中心在脚底下方最多 40
+	var c4 := camera.global_position
+	await _walk(main, "move_up", int(floor(240.0 / px)))
+	_check(camera.global_position.distance_to(c4) < 0.01, "DEAD ZONE: walking back up 240 px the camera still does not move - the zone is a whole unit's ground deep")
+	await _walk(main, "move_up", int(ceil(60.0 / px)))
+	_check(absf(camera.global_position.y - (player.global_position.y + 40.0)) <= 0.01 and camera.global_position.x == c4.x,
+		"DEAD ZONE: past the zone's top edge it follows, never more than 40 px below the feet")
+	# 什么样的人物位置头都不出屏幕, 画面不出房间: 把人物直接挪到房间地面的一圈位置上(镜头只挪到把他框回死区的边上)
+	var heads_ok := true
+	var views_ok := true
+	var framed_ok := true
+	var highest := INF
+	var lowest := -INF
+	for gy in [336.0, 500.0, 700.0, 900.0, 1100.0, 1312.0]:
+		for gx in [200.0, 800.0, 1400.0, 1920.0, 2500.0, 3100.0, 3640.0]:
+			player.global_position = Vector2(gx, gy)
+			await _step(1)
+			# 头顶 / 脚底在屏幕上的 y(镜头不放大: 屏幕坐标 = 世界坐标 - 画面的左上角)
+			var top := player.global_position.y - GameData.CHAR_TALL - (camera.global_position.y - half.y)
+			var feet := player.global_position.y - (camera.global_position.y - half.y)
+			heads_ok = heads_ok and top >= 0.0 and feet <= Dungeon.ROOM_SIZE.y
+			highest = minf(highest, top)
+			lowest = maxf(lowest, feet)
+			views_ok = views_ok and a.frame().grow(0.01).encloses(Rect2(camera.global_position - half, Dungeon.ROOM_SIZE))
+			framed_ok = framed_ok and zone.grow(0.01).has_point(player.global_position - d._focus)
+	_check(heads_ok and views_ok and framed_ok,
+		"DEAD ZONE: wherever the player is put in a 3 x 2 room, the camera keeps his whole 288 px on screen (his head at best %.0f px below the top, his feet at lowest %.0f px down), keeps him inside the zone and the view inside the room" % [highest, lowest])
+	# 人物被直接挪走: 没有 focus_on 的话镜头只挪到把他框回死区的边上(镜头原来在 (2500, 900): 人物到了它的右上, 落在死区的右上角)
+	d.focus_on(Vector2(2500.0, 900.0))
+	player.global_position = Vector2(3000.0, 700.0)
+	await _step(1)
+	_check(d._focus.distance_to(Vector2(2760.0, 740.0)) < 0.01 and camera.global_position.distance_to(Vector2(2760.0, 740.0)) < 0.01,
+		"DEAD ZONE: moving the player somewhere else by hand only drags the camera to the zone's edge nearest him (he lands on the zone's corner: 240 left / 40 above)  %s" % str(d._focus))
+	# 镜头被房间的范围夹住的时候(人物贴着房间的右边): 跟着的点照样是人物左边 240, 往回走先不动、过了才接着跟, 不跳
+	player.global_position = Vector2(3700.0, 824.0)
+	await _step(1)
+	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d._focus.x - 3460.0) < 0.01,
+		"DEAD ZONE: the player at the room's far right - the view is pinned half a screen inside the room's edge while the focus is still 240 px behind him")
+	await _walk(main, "move_left", int(ceil(300.0 / px)))
+	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d._focus.x - 3460.0) < 0.01, "DEAD ZONE: walking back 300 px moves nothing yet (he is inside the zone again)")
+	await _walk(main, "move_left", int(ceil(260.0 / px)))
+	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d._focus.x - (player.global_position.x + 240.0)) <= 0.01 and d._focus.x > 3200.0,
+		"DEAD ZONE: past the zone's far edge the focus follows him while the view stays pinned to the room")
+	await _walk(main, "move_left", int(ceil(200.0 / px)))
+	_check(absf(camera.global_position.x - (player.global_position.x + 240.0)) <= 0.01 and camera.global_position.x < 3200.0,
+		"DEAD ZONE: ...and once the focus is back inside the clamp the view moves with it - it never jumps")
+	# focus_on: 截图 / 测试直接把镜头对到某一点
+	d.focus_on(Vector2(1000.0, 900.0))
+	_check(d._focus == Vector2(1000.0, 900.0) and camera.global_position == Vector2(1000.0, 900.0), "DEAD ZONE: focus_on snaps the camera and its focus to a point at once")
+	# 死区写成空的 = 没有死区, 一步不差地跟着; 换了大小下一帧就管用
+	d.dead_zone = Rect2()
+	player.global_position = Vector2(1200.0, 700.0)
+	await _step(1)
+	_check(camera.global_position.distance_to(player.global_position) < 0.01 and d._focus.distance_to(player.global_position) < 0.01, "DEAD ZONE: with an empty zone the camera sits on the player again, as before task 61")
+	d.dead_zone = Rect2(-100.0, -50.0, 200.0, 100.0)
+	player.global_position = Vector2(1200.0, 1200.0)
+	await _step(1)
+	_check(d._focus.distance_to(Vector2(1200.0, 1150.0)) < 0.01 and camera.global_position.distance_to(Vector2(1200.0, 1080.0)) < 0.01,
+		"DEAD ZONE: another zone size takes effect on the very next frame (100 x 50: the focus 50 px above the feet, the view stopped at the room's front)  %s" % str(d._focus))
+	d.dead_zone = zone
+
+	# --- 换房间: 跟着的点对到落点, 镜头落在它夹在房间范围里的位置(和原来一样)
+	player.global_position = Vector2(2000.0, 824.0)
+	d.focus_on(player.global_position)
+	var unit := DungeonLayout.UNIT
+	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(unit.x * 3.0 - Room.MARGIN_X - 120.0, 1197.0))
+	_pacify(main)
+	await _step(30)
+	_check(went and d.cell == Vector2i(3, 1) and not d.transitioning and d._focus == player.global_position
+		and camera.global_position == Dungeon.camera_target(d.room.frame(), player.global_position) and camera.global_position == Vector2(unit.x * 3.5, 1197.0),
+		"DEAD ZONE: after a room change the focus sits on the player's landing spot and the camera where it always landed  %s" % str(camera.global_position))
+	# 这个房间一屏宽: 横向照旧不动(死区的横向用不上), 竖向隔着死区
+	var boss_cam := camera.global_position
+	await _walk(main, "move_right", int(floor(200.0 / px)))
+	_check(camera.global_position == boss_cam, "DEAD ZONE: in a room one screen wide walking 200 px sideways still moves nothing - the view is pinned there")
+	d.jump_to(Vector2i(2, 1))
+	await _step(2)
+	_check(d.cell == Vector2i(0, 0) and d._focus == player.global_position and camera.global_position == Vector2(unit.x * 3.0 - unit.x * 0.5, unit.y * 2.0 - unit.y * 0.5),
+		"DEAD ZONE: jump_to puts the focus on the landing spot as well, the camera on the clamp of it")
+	# jump_to 之后死区照旧管用
+	player.global_position = d.room.center
+	d.focus_on(d.room.center)
+	await _step(1)
+	var back := camera.global_position
+	await _walk(main, "move_left", int(floor(200.0 / px)))
+	_check(camera.global_position == back and back == d.room.center, "DEAD ZONE: after jump_to the zone is still in force - walking 200 px does not move the camera")
+	# 重新生成布局: 跟着的点回到起点房的正中
+	d.build(_wide_layout())
+	await _step(2)
+	_check(d.cell == Vector2i(0, 0) and d._focus == d.room.center and camera.global_position == d.room.center, "DEAD ZONE: rebuilding the dungeon starts the focus over on the start room's centre")
+	await _drop(main)
+
+	# --- 一屏大的房间: 镜头固定在正中, 死区用不上
+	main = await _spawn_main()
+	d = _dungeon(main)
+	camera = d.camera
+	player = _player(main)
+	var centre := camera.global_position
+	var still := true
+	for p in [Vector2(150.0, 350.0), Vector2(1100.0, 580.0), Vector2(640.0, 464.0)]:
+		player.global_position = _at(main, p)
+		await _step(1)
+		still = still and camera.global_position == centre
+	_check(still and centre == Dungeon.ROOM_SIZE * 0.5, "DEAD ZONE: a one-screen room keeps its camera fixed in the middle of the screen whatever the player does  %s" % str(centre))
+	await _drop(main)
+
+	# --- 城镇: 每个街区正好一屏, 镜头固定在街区正中(死区是地牢的)
+	main = await _spawn()
+	var town := _game(main).place as PlaceMap
+	_mouse_move(Vector2(-200.0, -200.0))
+	centre = _game(main).camera.global_position
+	await _walk(main, "move_right", 20)
+	_check(_game(main).camera.global_position == centre and centre == town.current.center and not town.transitioning, "DEAD ZONE: in town the camera stays on the district's centre while the player walks")
+	await _drop(main)
+
+## 按住 action 走 frames 帧, 松开再走一帧(镜头在每个物理帧里跟, 量"走多远 / 镜头动没动")
+func _walk(main: Node2D, action: String, frames: int) -> void:
+	Input.action_press(action)
+	await _step(frames)
+	Input.action_release(action)
+	await _step(1)
+
 # ---------------------------------------------------------------- 人物占画面高度的 40%: 布局和比例
 ## 2026-12-08 人物看得见的高从 105 改成 288(画面高度的 40%), 街区 / 房间还是一屏、镜头不放大。世界上所有的长度 / 速度 / 距离都按 k = 288 / 105 放大了;
 ## 重新定的只有格 / 门 / 落点 / 晶门 / 城镇九个街区的摆设。这一段考的是"这一整套数还对得上": 人物真是 40% 高、代码和配置里的尺寸是老的 x k、
@@ -5459,7 +5650,7 @@ func _test_scale_layout() -> void:
 		node.free()
 	_check(sprites_ok, "SCALE: the placeholder sprites were drawn again for a 288-tall character - the player's idle frame shows exactly 288 rows from head to toe, the slime's and the ogre's frames are their new sizes, and every frame's bottom edge sits on the feet  [%s]" % " | ".join(report))
 
-	# --- 代码里的默认尺寸 / 速度 / 距离 = 老的值 x k
+	# --- 代码里的默认尺寸 / 速度 / 距离 = 老的值 x k(人物的移速不在这里了: 它从场景挪进了人物表, 任务 61 减半, 见 _test_move_speed)
 	var house := Prop.make({"kind": "house", "at": Vector2.ZERO})
 	var pillar := Prop.make({"kind": "pillar", "at": Vector2.ZERO})
 	var ring := RingFx.new()
@@ -5468,7 +5659,7 @@ func _test_scale_layout() -> void:
 	var att := AttackDef.new()
 	same.call("SCALE: every default size / speed / distance in the scripts is its old value times k", [
 		["Entity.GRAVITY", Entity.GRAVITY, 1700.0], ["Entity.KNOCKBACK_DECAY", Entity.KNOCKBACK_DECAY, 1400.0],
-		["player.tscn move_speed", hero.move_speed, 330.0], ["player.tscn jump_vz", hero.jump_vz, 620.0],
+		["player.tscn jump_vz", hero.jump_vz, 620.0],
 		["AttackDef.box", att.box, Rect2(8, 16, 72, 88)], ["AttackDef.knockback", att.knockback, 240.0],
 		["AttackDef.radius", att.radius, Vector2(80, 32)], ["AttackDef.LAND_SPEED", AttackDef.LAND_SPEED, 1500.0],
 		["MonsterDef.attack_range", MonsterDef.new().attack_range, 60.0], ["MonsterDef.aggro_range", MonsterDef.new().aggro_range, 420.0],
@@ -5523,7 +5714,8 @@ func _test_scale_layout() -> void:
 		and Portal.SIGN_SIZE == Vector2(300, 52) and Prop.BADGE.size == Vector2(16, 16),
 		"LAYOUT: the town's gates sit 40 inside the ground with margins 48 / 24, and a portal gate is 200 wide and as tall as the character, with a 300 x 52 sign")
 
-	# --- 配置里的尺寸 = 老的值 x k(抽样: 两种怪、召唤物、三个技能、可破坏物 / 障碍物 / 陷阱)
+	# --- 配置里的尺寸 = 老的值 x k(抽样: 两种怪、召唤物、三个技能、可破坏物 / 障碍物 / 陷阱);
+	#     移速是例外: 任务 61 人物和怪物的移速减了半, 这里按"老的值的一半 x k"比(110 / 75 / 260 的一半)
 	var slime := MonsterDB.monster("slime")
 	var ogre := MonsterDB.monster("ogre")
 	var clone := MonsterDB.monster("shadow_clone")
@@ -5531,13 +5723,13 @@ func _test_scale_layout() -> void:
 	var searing := SkillDB.attack(SkillDB.skill("searing_ground"), 1)
 	var rising := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
 	same.call("SCALE: the sizes / speeds / distances in the config are their old values times k", [
-		["slime.move_speed", slime.move_speed, 110.0], ["slime.footprint", slime.footprint, Vector2(28, 12)],
+		["slime.move_speed (halved)", slime.move_speed, 55.0], ["slime.footprint", slime.footprint, Vector2(28, 12)],
 		["slime.attack.box", slime.attack.box, Rect2(2, 0, 46, 26)], ["slime.attack.knockback", slime.attack.knockback, 160.0], ["slime.attack.lunge", slime.attack.lunge, 90.0],
 		["slime.attack_range", slime.attack_range, 66.0], ["slime.aggro_range", slime.aggro_range, 420.0],
-		["ogre.move_speed", ogre.move_speed, 75.0], ["ogre.footprint", ogre.footprint, Vector2(44, 20)],
+		["ogre.move_speed (halved)", ogre.move_speed, 37.5], ["ogre.footprint", ogre.footprint, Vector2(44, 20)],
 		["ogre.attack.box", ogre.attack.box, Rect2(10, 0, 92, 150)], ["ogre.attack.knockback", ogre.attack.knockback, 340.0], ["ogre.attack.launch", ogre.attack.launch, 380.0],
 		["ogre.attack_range", ogre.attack_range, 120.0], ["ogre.aggro_range", ogre.aggro_range, 380.0],
-		["shadow_clone.move_speed", clone.move_speed, 260.0], ["shadow_clone.attack.box", clone.attack.box, Rect2(6, 14, 80, 92)],
+		["shadow_clone.move_speed (halved)", clone.move_speed, 130.0], ["shadow_clone.attack.box", clone.attack.box, Rect2(6, 14, 80, 92)],
 		["shadow_clone.attack.knockback", clone.attack.knockback, 120.0], ["shadow_clone.attack.lunge", clone.attack.lunge, 50.0], ["shadow_clone.attack_range", clone.attack_range, 70.0],
 		["flying_blade.shot_speed", blade.shot_speed, 560.0], ["flying_blade.range", blade.range, 480.0], ["flying_blade.box", blade.box, Rect2(-22, 8, 44, 52)],
 		["flying_blade.knockback", blade.knockback, 200.0],
@@ -5690,6 +5882,151 @@ func _test_scale_layout() -> void:
 		"DEV MODE: the help panel in the top-left corner is a development aid only - shown while Game.dev_mode is on, gone (and portal signs stop dodging it) the frame it is off - and see-through (alpha %.2f), so the 288-tall characters standing behind it stay visible" % help_alpha)
 	await _drop(main)
 
+
+# ---------------------------------------------------------------- 移动速度(任务 61: 减半, 人物的基础值在人物表里)
+## 人物的基础移速从场景(player.tscn 的 905)挪进了人物表 data/character.json 的 move_speed, 和怪物的移速(monsters.json 每种怪的 move_speed)
+## 一起减半。考的是: 人物表读出来是多少、不写 / 写坏了怎么收; 场景里不再写它; 人物实际走多快、减益 / 冲刺叠在减半之后的数上;
+## 怪物表里每一种怪的移速、生成的怪按它走
+func _test_move_speed() -> void:
+	var k := 288.0 / 105.0
+	# --- 人物表: 先对着文件(不拿 DB 自己比自己)
+	var raw = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	var file_speed: Variant = raw.get("move_speed") if raw is Dictionary else null
+	_check(not (file_speed is bool) and (file_speed is float or file_speed is int) and absf(float(file_speed) - 452.5) < 0.001
+		and is_equal_approx(CharacterDB.move_speed(), 452.5) and CharacterDB.errors.is_empty(),
+		"MOVE SPEED CONFIG: the character table carries move_speed 452.5 at its top level - half of the 905 the player's scene used to have set (330 x k / 2) - and CharacterDB hands it out  [%s, %.1f]" % [str(file_speed), CharacterDB.move_speed()])
+	# 校验: 不写 = 兜底值, 不报错; 写坏了 = 兜底值 + 报一条
+	CharacterDB._reset()
+	CharacterDB._parse({"move_speed": 300.0})
+	CharacterDB._loaded = true
+	_check(is_equal_approx(CharacterDB.move_speed(), 300.0) and not _reports(CharacterDB.errors, "move_speed "), "MOVE SPEED CONFIG: a move_speed of its own is read as it is (300)")
+	CharacterDB._reset()
+	CharacterDB._parse({})
+	CharacterDB._loaded = true
+	_check(is_equal_approx(CharacterDB.move_speed(), 452.5) and CharacterDB.DEFAULT_MOVE_SPEED == 452.5 and not _reports(CharacterDB.errors, "move_speed "),
+		"MOVE SPEED CONFIG: not written = the default 452.5, and nothing to complain about")
+	var bad_ok := true
+	var bad_detail := PackedStringArray()
+	for bad in [0, -100.0, "fast", true, [452.5]]:
+		CharacterDB._reset()
+		CharacterDB._parse({"move_speed": bad})
+		CharacterDB._loaded = true
+		var one := is_equal_approx(CharacterDB.move_speed(), CharacterDB.DEFAULT_MOVE_SPEED) and _reports(CharacterDB.errors, "move_speed ")
+		bad_ok = bad_ok and one
+		bad_detail.append("%s -> %.1f" % [str(bad), CharacterDB.move_speed()])
+	_check(bad_ok, "MOVE SPEED CONFIG: written wrong (0 / negative / a string / a bool / a list) = the default 452.5 and one complaint each  %s" % " | ".join(bad_detail))
+	CharacterDB._reset()
+	CharacterDB._parse({"speed": 300.0})
+	CharacterDB._loaded = true
+	_check(_reports(CharacterDB.errors, "'speed'"), "MOVE SPEED CONFIG: a misspelt key next to it is still reported")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.move_speed(), 452.5), "MOVE SPEED CONFIG: the real table loads again, without errors")
+
+	# --- 怪物表: 每一种怪的移速 = 老的值(人物 105 高的时候)的一半 x k, 逐种对着写死的数
+	var table := [["slime", 110.0, 151.0], ["mirage_slime", 130.0, 178.5], ["ogre", 75.0, 103.0], ["ogre_boss", 85.0, 116.5], ["shadow_clone", 260.0, 356.5],
+		["blade_slime", 120.0, 164.5], ["hex_slime", 100.0, 137.0], ["spore_slime", 125.0, 171.5], ["ogre_warlord", 80.0, 109.5], ["ember_slime", 105.0, 144.0],
+		["frost_slime", 95.0, 130.5]]
+	var raw_monsters: Variant = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH)).get("monsters")
+	var table_ok: bool = MonsterDB.ids().size() == table.size() and MonsterDB.errors.is_empty() and raw_monsters is Array and raw_monsters.size() == table.size()
+	var table_detail := PackedStringArray()
+	for row: Array in table:
+		var def := MonsterDB.monster(row[0])
+		var v := def.move_speed if def != null else -1.0
+		var in_file := false
+		if raw_monsters is Array:
+			for entry: Dictionary in raw_monsters:
+				in_file = in_file or (entry.get("id") == row[0] and not (entry.get("move_speed") is bool) and absf(float(entry.get("move_speed", -1.0)) - float(row[2])) < 0.001)
+		var one := absf(v - float(row[2])) < 0.001 and absf(v - float(row[1]) * k * 0.5) <= 1.0 and in_file
+		table_ok = table_ok and one
+		table_detail.append("%s %.1f%s" % [row[0], v, "" if one else " (!)"])
+	_check(table_ok, "MOVE SPEED CONFIG: every monster in monsters.json walks at half what it did - its old speed (before the character grew to 288) x k / 2, read from the file  %s" % " | ".join(table_detail))
+
+	# --- 人物: 场景里不再写移速, 进场景树的时候读人物表
+	var hero: Player = load("res://scenes/player.tscn").instantiate()
+	var stock := Entity.new()
+	var scene_speed: float = hero.move_speed
+	var stock_speed: float = stock.move_speed
+	hero.free()
+	stock.free()
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	# 新人物穿着开局礼包里的皮靴(+3% 移速): 加成照旧叠在人物表的数上
+	var with_boots := player.move_speed
+	_check(scene_speed == stock_speed and absf(scene_speed - 452.5) > 1.0 and is_equal_approx(player._base_move_speed, 452.5) and is_equal_approx(with_boots, 452.5 * 1.03),
+		"MOVE SPEED: the player's scene no longer carries a speed (a fresh node comes with the stock %.0f) - the table's 452.5 is the base, with the starter kit's boots (+3%%) on top of it  [base %.1f, speed %.1f]" % [stock_speed, player._base_move_speed, with_boots])
+	_check(player.inventory.unequip("shoes") and is_equal_approx(player.move_speed, 452.5), "MOVE SPEED: ...and with the boots off the player walks at exactly the table's 452.5  [%.1f]" % player.move_speed)
+	# 走半秒: 走过 226 px(452.5 的一半; 原来 905 的时候是 452)
+	player.global_position = _at(main, Vector2(400.0, 464.0))
+	await _step(2)
+	var x0 := player.global_position.x
+	Input.action_press("move_right")
+	await _step(30)
+	var walked := player.global_position.x - x0
+	var v_walk := player.velocity.x
+	Input.action_release("move_right")
+	await _step(2)
+	_check(absf(walked - 452.5 * 0.5) <= 0.5 and absf(v_walk - 452.5) <= 0.01 and player.velocity == Vector2.ZERO,
+		"MOVE SPEED: half a second of walking covers 226 px - half a second of 452.5 (it used to cover 452)  [%.1f px, velocity %.1f]" % [walked, v_walk])
+	# 冲刺 = 移速 x basic.dash.speed(1.6) = 724(原来 1448)
+	player.global_position = _at(main, Vector2(400.0, 464.0))
+	await _step(2)
+	await _double_tap("move_right")
+	_check(player.is_dashing() and is_equal_approx(player.velocity.x, 724.0) and is_equal_approx(player.velocity.x, player.move_speed * SkillDB.dash_speed()),
+		"MOVE SPEED: dashing runs at move_speed x basic.dash.speed = 724 px/s (it used to be 1448)  [%.1f]" % player.velocity.x)
+	Input.action_release("move_right")
+	await _step(2)
+	# 减益叠在人物表的数上: -50% 是 226.25
+	_check(player.apply_debuff({"name": "Test Slow", "time": 2.0, "stats": {"move_speed": -50.0}}, null) and is_equal_approx(player.move_speed, 226.25),
+		"MOVE SPEED: a 50%% slow on the player leaves 226.25 - half of the halved 452.5  [%.2f]" % player.move_speed)
+	player.debuffs.clear()
+	player._on_debuffs_changed()
+
+	# --- 召唤物(怪物表里 ally 的那一种)没有要打的目标时跟着人物走: 速度是它在怪物表里的(356.5, 原来 713)。
+	#     走真的召出来的那条路(player._release -> Summon.call_: 它站在人物这一边), 先清场——场上 AI 关着的怪也是它"最近的怪"。
+	#     (第一版直接 MonsterDB.spawn 了一只、也没清场: 那只是怪物那一边的, 把人物当成要打的, 走的是追怪那一条——速度碰巧也是表里的移速,
+	#     "跟着人物走"那一句改坏了也量不出: 变异检查里唯一的一处绿)
+	await _clear_field(main)
+	player._release(SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	var clone: Summon = null
+	if not player.summons_of("phantom_double").is_empty():
+		clone = player.summons_of("phantom_double")[0]
+		clone.global_position = _at(main, Vector2(300.0, 464.0))
+		clone.velocity = Vector2.ZERO
+	player.global_position = _at(main, Vector2(640.0, 464.0))
+	player.velocity = Vector2.ZERO
+	await _step(2)
+	var follows: bool = clone != null and clone.team == Entity.Team.PLAYER and clone._foe() == null and is_equal_approx(clone.velocity.length(), 356.5) \
+		and clone.global_position.x > 300.0 and clone.global_position.x < 330.0 and clone.velocity.x > 0.0
+	_check(follows, "MOVE SPEED: a summoned clone with nothing to fight walks after its master at its table speed - 356.5 px/s (it used to be 713)  [velocity %s, x %s]" %
+		["%.1f" % clone.velocity.length() if clone != null else "-", "%.1f" % clone.global_position.x if clone != null else "-"])
+	if clone != null:
+		clone.queue_free()
+	await _step(2)
+	# 游走(没有目标 / 目标太远的时候): 速度是表里的移速 x wander_speed_scale(0.6)
+	var loner := _spawn_monster(main, "slime", Vector2(300.0, 464.0))
+	loner._wander_timer = 10.0
+	loner._wander_dir = Vector2.RIGHT
+	loner._wander(1.0 / 60.0)
+	_check(is_equal_approx(loner.velocity.length(), 151.0 * 0.6), "MOVE SPEED: wandering runs at the table's speed x wander_speed_scale - 90.6 px/s for a slime  [velocity %.1f]" % loner.velocity.length())
+	loner.queue_free()
+	await _step(2)
+
+	# --- 生成的怪按表里的数走: 史莱姆追人物的速度是 151(原来 302), 减益叠在这上面
+	var slime := _spawn_monster(main, "slime", Vector2(300.0, 464.0))
+	player.global_position = _at(main, Vector2(640.0, 464.0))
+	player.velocity = Vector2.ZERO
+	await _step(2)
+	slime.ai_enabled = true
+	var sx := slime.global_position.x
+	await _step(10)
+	slime.ai_enabled = false
+	_check(is_equal_approx(slime.velocity.length(), 151.0) and absf(slime.global_position.x - sx - 151.0 * 10.0 / 60.0) <= 0.5 and slime.global_position.x < player.global_position.x - 150.0,
+		"MOVE SPEED: a slime closing in on the player walks at its table speed - 151 px/s, 25 px in ten frames (it used to be 302 / 50)  [%.1f px, velocity %.1f]" % [slime.global_position.x - sx, slime.velocity.length()])
+	_check(slime.apply_debuff({"name": "Test Slow", "time": 2.0, "stats": {"move_speed": -50.0}}, player) and is_equal_approx(slime.move_speed, 75.5),
+		"MOVE SPEED: a 50%% slow leaves the slime 75.5 - half of the halved 151  [%.2f]" % slime.move_speed)
+	await _drop(main)
 
 ## 一段画面(配置里的 visual 读进来之后的样子)是不是一张 2 倍的图、写的是 scale 0.5(横竖都是); 没有图 / 写的不是 0.5 = false
 func _half(v: Dictionary) -> bool:
@@ -10949,7 +11286,7 @@ func _test_items_player() -> void:
 	var t := inv.stat_totals()
 	_check(player.max_hp == 100 + int(t.get("hp", 0)) and player.hp == player.max_hp, "GEAR: HP MAX = base + gear (%d)" % player.max_hp)
 	_check(player.attack_power == 100 + int(t.get("atk", 0)) and player.defense == int(t.get("def", 0)), "GEAR: attack power / defense come from the gear (%d / %d)" % [player.attack_power, player.defense])
-	_check(is_equal_approx(player.move_speed, 905.0 * (1.0 + float(t.get("move_speed", 0.0)) / 100.0)), "GEAR: move speed = base x (1 + bonus %%) (%.1f)" % player.move_speed)
+	_check(is_equal_approx(player.move_speed, CharacterDB.move_speed() * (1.0 + float(t.get("move_speed", 0.0)) / 100.0)), "GEAR: move speed = base x (1 + bonus %%) (%.1f)" % player.move_speed)
 	_check(is_equal_approx(player.attack_speed, 1.0 + float(t.get("attack_speed", 0.0)) / 100.0) and is_equal_approx(player.basic_combo[0].duration, 0.42 / player.attack_speed),
 		"GEAR: attack speed scales the attack's timeline")
 
@@ -10967,7 +11304,7 @@ func _test_items_player() -> void:
 		"GEAR: every hit of the combo and the air attack follow the new speed (cancel_from included)")
 	for slot in inv.equipped.keys().duplicate():
 		inv.unequip(slot)
-	_check(player.max_hp == 100 and player.attack_power == 100 and player.defense == 0 and is_equal_approx(player.move_speed, 905.0) and is_equal_approx(player.attack_speed, 1.0),
+	_check(player.max_hp == 100 and player.attack_power == 100 and player.defense == 0 and is_equal_approx(player.move_speed, CharacterDB.move_speed()) and is_equal_approx(player.attack_speed, 1.0),
 		"GEAR: with nothing equipped the player is back to base stats")
 	_check(player.hp == 100, "GEAR: current HP is clamped to the new maximum")
 
@@ -13627,7 +13964,7 @@ func _test_skills_player() -> void:
 	book.learn("swift_step", 30)
 	book.learn("swift_step", 30)
 	var gear_speed := float(player.inventory.stat_totals().get("move_speed", 0.0))
-	_check(book.rank("swift_step") == 2 and is_equal_approx(player.move_speed, 905.0 * (1.0 + (gear_speed + 1.0) / 100.0)), "PASSIVE: Swift Step adds its move speed bonus on top of the gear's")
+	_check(book.rank("swift_step") == 2 and is_equal_approx(player.move_speed, CharacterDB.move_speed() * (1.0 + (gear_speed + 1.0) / 100.0)), "PASSIVE: Swift Step adds its move speed bonus on top of the gear's")
 	book.learn("clear_mind", 30)
 	_check(player.max_mp == roundi(264.0 * spi30) and player.max_mp > mp_max0 and is_equal_approx(player.mp, float(player.max_mp)), "PASSIVE: Clear Mind raises MP MAX (scaled by Spirit), and MP fills the new part")
 	_check(player.stat_bonuses.get("basic") == 5.0 and player.stat_bonuses.get("mp") == 10.0 and player.stat_bonuses.get("hp", 0.0) >= 58.0, "PASSIVE: passives are summed into the stat bonuses together with the gear")
@@ -15923,7 +16260,7 @@ func _test_objects_config() -> void:
 		"OBJECT CONFIG: a summon segment names the creature, its life span, how many may be out and the HP multiplier; it has no damage of its own")
 	var clone := MonsterDB.monster("shadow_clone")
 	_check(clone != null and clone.ally and clone.cost == 1 and clone.scene == "res://scenes/summon.tscn" and clone.drop_table == "" and clone.exp == 0
-		and not MonsterDB.monster("slime").ally and clone.hp == 80 and clone.move_speed == 713.0,
+		and not MonsterDB.monster("slime").ally and clone.hp == 80 and clone.move_speed == 356.5,   # 怪物表的移速任务 61 减半了
 		"OBJECT CONFIG: the summoned creature is an ally in the monster table (no cost needed, no drops or exp of its own, a scene of its own); ordinary monsters are not allies")
 
 	# 按等级拼出来的数据
@@ -16454,9 +16791,9 @@ func _test_projectile_field() -> void:
 		and taken[0] == 1 and dummy.hp == 5000 - tick,
 		"FIELD: at 0.2 s a patch opens 329 px in front of the player (under the arena, above the ground drawing) and strikes at once (14%% of the attack power = %d); its per-beat hitbox is spent in that same frame" % tick)
 	var slow: Dictionary = dummy.debuffs.get("Searing Slow", {})
-	_check(dummy.debuffs.size() == 1 and is_equal_approx(float(slow.get("left", 0.0)), 2.0) and is_equal_approx(dummy.move_speed, 181.2) and dummy.attack_power == 90
+	_check(dummy.debuffs.size() == 1 and is_equal_approx(float(slow.get("left", 0.0)), 2.0) and is_equal_approx(dummy.move_speed, 90.6) and dummy.attack_power == 90
 		and slows[0] == 1 and _floating(main, "Searing Slow"),
-		"FIELD DEBUFF: the strike leaves the monster slowed by 40%% (302 -> 181.2) with 10 less attack for 2 s; the name floats over it")
+		"FIELD DEBUFF: the strike leaves the monster slowed by 40%% (151 -> 90.6) with 10 less attack for 2 s; the name floats over it")
 	await _step(26)
 	_check(taken[0] == 1, "FIELD: the patch strikes on a beat (0.5 s), not every frame")
 	await _step(6)
@@ -16469,7 +16806,7 @@ func _test_projectile_field() -> void:
 		"FIELD: 3 s on a 0.5 s beat is six strikes (the first at once), then the patch is gone")
 	_check(dummy.debuffs.size() == 1, "FIELD DEBUFF: the slow outlasts the patch (2 s from its last strike)")
 	await _step(125)
-	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 302.0) and dummy.attack_power == 100,
+	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 151.0) and dummy.attack_power == 100,
 		"FIELD DEBUFF: ...and when its time is up the monster is back to its own speed and attack")
 
 	# 不看格: 脚底落在椭圆里的都算, 哪怕和人物不在同一格; 出了椭圆的不打
@@ -16516,8 +16853,8 @@ func _test_projectile_field() -> void:
 	boss.hp = 5000
 	await _cast_now(main, SkillDB.attack(ground, 1))
 	await _step(20)
-	_check(boss.debuffs.has("Searing Slow") and is_equal_approx(boss.move_speed, 139.8) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
-		"FIELD DEBUFF: a super-armored monster takes the debuff too (233 -> 139.8) without ever flinching")
+	_check(boss.debuffs.has("Searing Slow") and is_equal_approx(boss.move_speed, 69.9) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
+		"FIELD DEBUFF: a super-armored monster takes the debuff too (116.5 -> 69.9) without ever flinching")
 	await _drop(main)
 
 	# 换房间: 飞行物 / 持续区域挂在旧房间的 World 里, 跟着旧房间一起没了
@@ -16553,21 +16890,21 @@ func _test_debuffs() -> void:
 	dummy.hp = 5000
 	var slow := {"name": "Test Slow", "time": 1.0, "stats": {"move_speed": -50.0}}
 	var weak := {"name": "Test Weak", "time": 3.0, "stats": {"atk": -20.0}}
-	_check(dummy.apply_debuff(slow, player) and dummy.apply_debuff(weak, player) and dummy.debuffs.size() == 2 and is_equal_approx(dummy.move_speed, 103.0)
+	_check(dummy.apply_debuff(slow, player) and dummy.apply_debuff(weak, player) and dummy.debuffs.size() == 2 and is_equal_approx(dummy.move_speed, 51.5)
 		and dummy.attack_power == 80 and dummy.debuffs["Test Slow"]["source"] == player,
-		"DEBUFF: two differently named debuffs stack (an ogre at 206 speed goes to 103, attack 100 goes to 80)")
+		"DEBUFF: two differently named debuffs stack (an ogre at 103 speed goes to 51.5, attack 100 goes to 80)")
 	var again := {"name": "Test Slow", "time": 5.0, "stats": {"move_speed": -10.0}}
-	_check(dummy.apply_debuff(again, player) and dummy.debuffs.size() == 2 and is_equal_approx(float(dummy.debuffs["Test Slow"]["left"]), 5.0) and is_equal_approx(dummy.move_speed, 185.4),
+	_check(dummy.apply_debuff(again, player) and dummy.debuffs.size() == 2 and is_equal_approx(float(dummy.debuffs["Test Slow"]["left"]), 5.0) and is_equal_approx(dummy.move_speed, 92.7),
 		"DEBUFF: the same debuff applied again does not stack - its clock starts over and the new numbers replace the old (5 s, slowed 10%)")
 	await _step(70)
 	var left0 := float(dummy.debuffs["Test Slow"]["left"])
-	_check(dummy.apply_debuff(slow, player) and absf(float(dummy.debuffs["Test Slow"]["left"]) - left0) < 0.001 and is_equal_approx(dummy.move_speed, 103.0),
+	_check(dummy.apply_debuff(slow, player) and absf(float(dummy.debuffs["Test Slow"]["left"]) - left0) < 0.001 and is_equal_approx(dummy.move_speed, 51.5),
 		"DEBUFF: a shorter reapplication does not cut the time left, but its numbers do replace the old ones (slowed 50% again)")
 	await _step(130)
-	_check(dummy.debuffs.size() == 1 and dummy.debuffs.has("Test Slow") and dummy.attack_power == 100 and is_equal_approx(dummy.move_speed, 103.0),
+	_check(dummy.debuffs.size() == 1 and dummy.debuffs.has("Test Slow") and dummy.attack_power == 100 and is_equal_approx(dummy.move_speed, 51.5),
 		"DEBUFF: each debuff keeps its own clock - the 3 s one is gone, the longer one is still on")
 	await _step(140)
-	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 206.0), "DEBUFF: ...and the last one comes off by itself")
+	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 103.0), "DEBUFF: ...and the last one comes off by itself")
 
 	# 无敌的(起身期间)上不了; 死了的上不了、身上的也清掉
 	dummy._enter_state(Entity.State.GET_UP)

@@ -4,6 +4,10 @@ extends Node2D
 ## 房间占整数个单元(一个单元 = 一屏), 按单元格子排在世界里(左上角 = cell * ROOM_SIZE); 房间有大有小,
 ## 镜头在大房间里跟着人物走, 换房间时滑过去。布局见 DungeonLayout。
 ##
+## 镜头(任务 61): 镜头跟着一个点(focus), 画面不出房间(camera_target); 一屏大的房间固定在正中。
+## 人物的脚底落在以 focus 为原点的 dead_zone(死区)里时镜头不动, 走出了才跟——focus 挪到刚好把人物框回死区的边上(follow_target),
+## 所以换格 / 小范围的走动、击退都不带着背景一起晃; 进房间 / 换房间之后 focus 对到落点。
+##
 ## 规则(和 DNF 一样):
 ##   - 房间里刷了怪时门上锁, 清空后开门
 ##   - 走进门洞(脚底越过地面边缘 Arena.door_trigger)后切换到门那边的房间, 玩家出现在对面那扇门的门里
@@ -31,6 +35,14 @@ const ROOM_SIZE := DungeonLayout.UNIT
 @export var rng_seed := 0
 ## 镜头在两个房间之间滑动的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var slide_time := 0.3
+## 镜头的死区(写在 dungeon.tscn): 以镜头中心为原点(y 向下为正)的一块, 人物的脚底落在这块里的时候镜头不动, 走出了才跟(见 follow_target)。
+## 只在比一屏大的房间里有用(一屏大的房间镜头固定在正中, 城镇的街区也是)。F1 的调试绘制把它画出来。
+##   横向 -240 ~ 240:  人物在屏幕 x = 400 ~ 880 之间走, 画面不横着挪, 离左右两边各留 400
+##   竖向 -40 ~ 216:   不对称——人物 288 高、镜头对着脚底: 脚底最多到镜头中心上方 40, 再高头就出屏幕上沿了(没有死区的时候头在屏幕 y = 72,
+##                     72 - 40 = 32); 最多到中心下方 216, 脚底落在屏幕 y = 576, 压不着底部那一排界面。
+##                     高 256 = 一个单元的地面纵深: 在同一排格子里上下换格, 镜头一点不上下动
+## 写成空的(全是 0)= 死区没有了, 一步不差地跟着(任务 61 之前的样子)
+@export var dead_zone := Rect2(-240.0, -40.0, 480.0, 256.0)
 @export var room_scene: PackedScene
 
 ## 以下几项在进入场景树之前由 Game 设置
@@ -57,6 +69,8 @@ var cleared: Dictionary = {}
 var player_entry := Vector2.ZERO
 ## 正在切换房间
 var transitioning := false
+## 镜头跟着的那个点(没夹在房间范围里的镜头中心): 人物在死区里走它不动, 走出了才追(见 follow_target); 进房间 / 换房间之后对到落点
+var _focus := Vector2.ZERO
 ## 离开的房间里没捡的东西, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点, "dropped": 是不是怪物掉的}]
 ## 金币堆记成 {"gold": 多少, "at": 落点}
 var _leftovers: Dictionary = {}
@@ -77,8 +91,9 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if room == null or transitioning:
 		return
-	# 镜头跟着人物, 画面不出房间(一屏大的房间 = 固定在房间正中)
-	camera.global_position = camera_target(room.frame(), player.global_position)
+	# 镜头跟着人物, 画面不出房间(一屏大的房间 = 固定在房间正中); 人物在死区里走动的时候镜头不动
+	_focus = follow_target(_focus, player.global_position, dead_zone)
+	camera.global_position = camera_target(room.frame(), _focus)
 	# 房间清空 -> 开门
 	if not cleared.has(cell) and room.live_monster_count() == 0:
 		_clear_room()
@@ -87,7 +102,21 @@ func _physics_process(_delta: float) -> void:
 	if dir >= 0:
 		_travel(dir)
 
-## 镜头该对准的位置: 跟着 focus(人物的脚底), 但一屏的画面(ROOM_SIZE)不出 frame(房间占的那一块)。
+## 让镜头立刻对准 pos(不滑动), 跟着的那个点也挪过去(截图 / 测试用)。平时人物被直接挪到别处的时候镜头不会跟过去——
+## 只挪到把他框回死区的边上(见 _physics_process / follow_target); 换房间的滑动不走这里
+func focus_on(pos: Vector2) -> void:
+	_focus = pos
+	camera.global_position = camera_target(room.frame(), _focus)
+
+## 死区的跟法: focus 是镜头现在跟着的点(没夹在房间范围里的镜头中心), 人物的脚底在 pos。脚底相对 focus 只待在 zone 这一块里——
+## 人物还在里面 focus 不动; 走出了哪一边, focus 就沿着那一边挪到刚好把他框回边上(另一边不动)。zone 是空的 = 一步不差地跟着(pos)
+static func follow_target(focus: Vector2, pos: Vector2, zone: Rect2) -> Vector2:
+	var box := zone.abs()   # 宽 / 高写成了负的 = 同一块, 从对面那个角读
+	var off := pos - focus   # 人物的脚底相对镜头中心
+	var caught := Vector2(clampf(off.x, box.position.x, box.end.x), clampf(off.y, box.position.y, box.end.y))
+	return focus + (off - caught)   # 还在死区里的时候差是 0, focus 原样不动
+
+## 镜头该对准的位置: 跟着 focus(镜头跟着的点), 但一屏的画面(ROOM_SIZE)不出 frame(房间占的那一块)。
 ## frame 某一边不到一屏时, 那一边就取正中
 static func camera_target(frame: Rect2, focus: Vector2) -> Vector2:
 	var half := ROOM_SIZE * 0.5
@@ -117,7 +146,7 @@ func build(p_layout: DungeonLayout) -> void:
 	visited[cell] = true
 	room = _build_room(cell)
 	_place_player(room, room.center)
-	camera.global_position = camera_target(room.frame(), room.center)
+	focus_on(room.center)   # 镜头对着人物(起点房的正中)
 	print("dungeon layout (seed %d):\n%s" % [layout.rng_seed, layout.to_ascii()])
 	room_entered.emit(cell, room)
 	rebuilt.emit()
@@ -142,7 +171,7 @@ func jump_to(unit: Vector2i) -> void:
 	if not doors.is_empty():
 		arrival = room.arena.door_arrival(doors[0].dir, room.door_along(doors[0]))
 	_place_player(room, arrival)
-	camera.global_position = camera_target(room.frame(), arrival)
+	focus_on(arrival)
 	_stash(old)
 	old.queue_free()
 	room_entered.emit(cell, room)
@@ -183,7 +212,8 @@ func _travel(dir: int) -> void:
 	else:
 		arrival.x += offset
 	_place_player(room, arrival)
-	await _slide_to(camera_target(room.frame(), arrival))
+	_focus = arrival   # 滑动结束的时候镜头正好对着这个点
+	await _slide_to(camera_target(room.frame(), _focus))
 	if run != _run_id:
 		return   # 滑动途中重新生成了布局
 	_stash(old)

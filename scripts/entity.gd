@@ -74,6 +74,7 @@ const INVINCIBLE_ALPHA := 0.55
 @export var team: Team = Team.MONSTER
 @export var display_name := "Entity"
 @export var max_hp := 100
+## 移动速度(像素 / 秒)。场景里的值只在没套表的时候用得上: 人物的基础值在人物表里(Player._ready 读 character.json 的 move_speed), 怪物的在怪物表里(Monster.apply_def)
 @export var move_speed := 549.0
 @export var jump_vz := 1646.0
 @export var auto_free_on_death := true

@@ -4,6 +4,7 @@ extends Entity
 ##
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
 ## 攻速 / 施放速度(和 DNF 一样): 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度——动作的时间轴按它压缩、动画跟着快;
+## 移动速度(和 DNF 一样) = 人物表的基础值(character.json 的 move_speed, 场景里不写) x (1 + 装备 / 被动 / 增益 / 减益的 move_speed %) x 渴战 / 虚弱的倍率(见 _refresh_stats)
 ## 暴击率(物理 / 魔法分开)、暴击伤害、命中率、回避率也是装备 / 被动 / 增益给的(规则在 Entity, 人物打等级比自己高的怪会被等级压制)。
 ## 物品栏 / 技能书任何改动、升级都会刷新一遍; 消耗品用 use_consumable(); 技能用 try_cast(技能栏的第几格);
 ## 经验用 gain_exp()(怪物死的时候调), 攒够了自动升级。
@@ -166,8 +167,8 @@ var _talk_target: Prop = null
 ## 现在高亮着的那个奇遇房里的事件(能用的、在互动范围内、脚边没有可捡的东西、旁边也没有 NPC 时): 它头顶显示 X 键帽
 var _event_target: RoomEvent = null
 
-## 场景里设置的移速, 装备的加成叠在这上面
-var _base_move_speed := 549.0
+## 人物表里的基础移速(character.json 的 move_speed, 进场景树的时候读, 在那之前是 0), 装备 / 被动 / 增益 / 减益的加成叠在这上面(见 _refresh_stats)
+var _base_move_speed := 0.0
 var max_mp := 0
 var mp := 0.0
 ## 每秒自然回复多少 HP / MP: 按等级的基础值 x (1 + 体力 / 精神 / 除数) x (1 + 回复量的加成 / 100), 见 _refresh_stats
@@ -235,7 +236,8 @@ func _ready() -> void:
 	add_to_group("player")
 	SkillDB.ensure_loaded()
 	CharacterDB.ensure_loaded()
-	_base_move_speed = move_speed
+	# 基础移速读人物表, 场景里不写它(要调快慢改 data/character.json 的 move_speed)
+	_base_move_speed = CharacterDB.move_speed()
 	_basic_base = SkillDB.basic_steps()
 	_air_base = SkillDB.basic_air()
 	_dash_base = SkillDB.basic_dash()

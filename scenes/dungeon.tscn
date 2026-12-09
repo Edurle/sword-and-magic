@@ -6,3 +6,4 @@
 [node name="Dungeon" type="Node2D"]
 script = ExtResource("1_dungeon")
 room_scene = ExtResource("2_room")
+dead_zone = Rect2(-240, -40, 480, 256)

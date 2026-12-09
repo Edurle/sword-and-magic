@@ -12,6 +12,7 @@ extends Node2D
 ##   玩家脚边的黄色细框 = 拾取范围(站在框里的地上的物品按 X 捡起来)
 ##   玩家所在房间里怪物的堆(两个单元以上的房间一个单元一堆): 淡蓝色的框 = 这堆怪出生时站的范围(见 Room._make_packs)
 ##   玩家所在房间里每扇门内侧的留空: 淡紫色的框 = 不准放障碍的地方, 大房间里按房间的大小放大(见 Room._door_keep_out)
+##   玩家所在房间比一屏大的时候: 洋红色的虚线框 = 镜头的死区, 以镜头中心为原点的一块——人物的脚底在里面走动时镜头不动(见 Dungeon.dead_zone)
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
 const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
@@ -23,6 +24,7 @@ const PACK_COLOR := Color(0.55, 0.8, 1.0)
 const KEEP_OUT_COLOR := Color(0.9, 0.6, 0.95)
 const BREAK_COLOR := Color(1.0, 0.5, 0.78)
 const TRAP_COLOR := Color(1.0, 0.36, 0.16)
+const DEAD_ZONE_COLOR := Color(1.0, 0.25, 0.85)
 
 var battle: BattleSpace = null
 var game: Game = null
@@ -116,6 +118,16 @@ func _draw() -> void:
 			for area in dungeon.room.door_keep_outs():
 				draw_rect(Rect2(origin + area.position, area.size), Color(KEEP_OUT_COLOR, 0.08), true)
 				draw_rect(Rect2(origin + area.position, area.size), KEEP_OUT_COLOR, false, 1.0)
+			# 镜头的死区(只在一屏以上的房间里镜头才跟着人走): 以镜头中心为原点的一块, 人物的脚底在里面走动时镜头不动(见 Dungeon.dead_zone / follow_target)
+			if dungeon.room.frame().size != Dungeon.ROOM_SIZE:
+				# 四条边画成虚线(实线的细框是门内侧的留空那些, 颜色也挨得近)
+				var dead: Rect2 = Rect2(dungeon.camera.global_position + dungeon.dead_zone.position, dungeon.dead_zone.size)
+				draw_rect(dead, Color(DEAD_ZONE_COLOR, 0.05), true)
+				draw_dashed_line(dead.position, dead.position + Vector2(dead.size.x, 0.0), DEAD_ZONE_COLOR, 2.0, 10.0)
+				draw_dashed_line(dead.position + Vector2(0.0, dead.size.y), dead.end, DEAD_ZONE_COLOR, 2.0, 10.0)
+				draw_dashed_line(dead.position, dead.position + Vector2(0.0, dead.size.y), DEAD_ZONE_COLOR, 2.0, 10.0)
+				draw_dashed_line(dead.position + Vector2(dead.size.x, 0.0), dead.end, DEAD_ZONE_COLOR, 2.0, 10.0)
+				draw_string(font, dead.position + Vector2(6.0, 16.0), "DEAD ZONE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DEAD_ZONE_COLOR)
 		var arena: Arena = p.arena
 		if arena != null:
 			for dir: int in DungeonLayout.DIRS:
