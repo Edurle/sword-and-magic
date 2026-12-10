@@ -6,8 +6,9 @@ extends Node2D
 ##
 ## 坐标约定:
 ##   x       横向(屏幕 x)
-##   y       纵深(屏幕 y, 越小越靠里)。整条 y 轴被均分为若干格, 只有处在同一格的实体才会互相命中。
-##   height  离地高度(跳跃)。只影响精灵的显示位置与包围盒, 不改变实体所在的格。
+##   y       纵深(屏幕 y, 越小越靠里)。整条 y 轴被均分为若干格(分格线 / 格号是给人和调试绘制看的参照; 任务 64 起打不打得着不看格子,
+##           看攻击在地上的范围和目标的受击圆碰没碰到, 见 HitArea)
+##   height  离地高度(跳跃)。只影响精灵的显示位置与包围盒, 不改变实体脚底的位置
 ##
 ## 本节点的 position = 地面区域左上角, size = (宽度, 纵深)。不要对它做旋转 / 缩放。
 ##
@@ -246,10 +247,6 @@ func lane_bottom(lane: int) -> float:
 ## 世界坐标下某一格覆盖的区域
 func lane_rect(lane: int) -> Rect2:
 	return Rect2(global_position.x, lane_top(lane), size.x, lane_bottom(lane) - lane_top(lane))
-
-## 核心规则: 两个实体的脚底处在同一个 y 轴格内, 才会进行碰撞检测。
-func same_lane(a: Node2D, b: Node2D) -> bool:
-	return lane_of(a.global_position.y) == lane_of(b.global_position.y)
 
 ## 给 HUD 用的描述(已翻译)
 func describe_lanes() -> String:

@@ -3,7 +3,8 @@ extends Node
 ## 碰撞管理器: 汇总所有实体与地形, 执行碰撞规则。
 ## 没有使用 Godot 物理引擎, 规则全部在这里显式实现, 方便调试和以后扩展。
 ##
-##   攻击命中: 同格 且 判定框与目标包围盒相交          (_resolve_hits); 死了 / 无敌的(起身期间)目标打不到
+##   攻击命中: 这一段在地上的范围(矩形 / 圆 / 椭圆, HitArea)碰到目标的受击圆(圆心 = 脚底), 并且判定的高度和目标身体的高度重合(_resolve_hits, Hitbox.reaches;
+##             任务 64: 老规则"同一个纵深格 + 判定框和包围盒相交"是它的简化); 死了 / 无敌的(起身期间)目标打不到
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
 ##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起(物理 / 魔法伤害都会暴击)
 ##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 带属性的再乘属强, 暴击最后乘暴击伤害(暴击的乘数是最后一步;
@@ -15,17 +16,17 @@ extends Node
 ##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血
 ##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
 ##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
-##             判定框要碰到它的受击框并且同格(持续区域 = 它的落脚点在椭圆里), 一个判定框对它只算一下 (_resolve_breakable);
+##             判定框要碰到它的受击圆并且高度够得着(持续区域 = 它的受击圆碰到区域), 一个判定框对它只算一下 (_resolve_breakable);
 ##             一个判定框先碰可破坏物、再碰实体: 不穿透的飞行物碰上它就到此为止
 ##   陷阱(和 DNF 的地刺一样, 见 Trap): 房间里的东西, 到时候 / 被人物踩上去弹出来伤人。计时在这里走(_tick_traps, 排在实体和判定框之后):
 ##             只伤人物这一边的实体、脚底在范围里就算; 不掷命中、不暴击、不算"打中"(没有 hit_landed / hit_taken), 发 trap_triggered / trap_hit
 ##   连击数(和 DNF 右上角的 hit 计数一样): 人物这一边每打中一下(就是下面记进 hits_dealt 的那一下)加一, 最后一下之后 combat.combo.timeout 秒
 ##             不再打中就归零(规则在 ComboCounter, 数在 combo; 走表在 _physics_process, 排在结算之后; 换地点由 main.gd 归零)
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
-##   人物 / 怪物之间不卡位; 异格的实体即使在屏幕上重叠, 攻击也不会命中。
-##   持续区域不看格: 脚底在它的椭圆里的目标都算(Hitbox.area)。
+##   人物 / 怪物之间不卡位; 攻击只在纵向 / 横向 / 高度都够得着的时候命中(见上面"攻击命中"), 隔得远的即使在屏幕上重叠也不打。
+##   持续区域不看高度: 受击圆碰到它的椭圆的目标都算(Hitbox.area)。
 ##   判定框都挂在放出去的东西身上(Hazard: 近身判定的 Strike / 飞行物 / 持续区域), 实体自己身上没有: 一段判定到了时刻由
-##     Entity._release 放一个出来, 按放出来的先后结算(_resolve_hits)。近身判定放出去之后不动(静止的弹幕), 格是放出它那一刻施放者的那一格
+##     Entity._release 放一个出来, 按放出来的先后结算(_resolve_hits)。近身判定放出去之后不动(静止的弹幕), 地上的范围是放出它那一刻施放者脚底上的那一块
 ##
 ## entities / obstacles / hazards / breakables / traps 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销;
 ## 技能放出去的东西(Hazard)也一样; 可破坏物碎了的那一刻就从登记表里注销(它立刻不挡路了, 见 Breakable._break)。它们的判定挂在它们自己身上, 攻击者还是施放的那个人。
@@ -83,9 +84,9 @@ var breakables: Array[Breakable] = []
 ## 房间里的陷阱(不挡路、不计入清房; 计时在这里走)
 var traps: Array[Trap] = []
 var fx_layer: Node2D = null
-## 调试: "判定框碰到了却没有命中"的标记 {pos, ttl, text}: 异格穿透的画 "L2 != L4", 命中率没掷过的画 "MISS"
-var lane_misses: Array[Dictionary] = []
-var lane_miss_count := 0
+## 调试: "判定框够不着却没有命中"的标记 {pos, ttl, text}: 横向和高度都够得着、只是纵深上没碰到受击圆的画 "Y MISS", 命中率没掷过的画 "MISS"
+var depth_misses: Array[Dictionary] = []
+var depth_miss_count := 0
 var hits_dealt := 0
 var hits_taken := 0
 ## 人物打空的次数 / 怪打人物落空的次数(人物躲开的)
@@ -116,10 +117,10 @@ func _physics_process(delta: float) -> void:
 	combo.tick(delta)   # 排在结算之后: 打中的那一帧窗口是满的
 
 func _process(delta: float) -> void:
-	for i in range(lane_misses.size() - 1, -1, -1):
-		lane_misses[i]["ttl"] -= delta
-		if lane_misses[i]["ttl"] <= 0.0:
-			lane_misses.remove_at(i)
+	for i in range(depth_misses.size() - 1, -1, -1):
+		depth_misses[i]["ttl"] -= delta
+		if depth_misses[i]["ttl"] <= 0.0:
+			depth_misses.remove_at(i)
 
 func register_entity(e: Entity) -> void:
 	if not entities.has(e):
@@ -218,7 +219,6 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 	for i in range(boxes.size() - 1, -1, -1):
 		var hitbox := boxes[i]
 		var attacker := hitbox.attacker
-		var rect := hitbox.world_rect()
 		if attacker.team == Entity.Team.PLAYER:
 			_resolve_breakable(hitbox, arena)
 			if not boxes.has(hitbox):
@@ -231,25 +231,15 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				continue   # 不在同一个房间
 			if hitbox.victims.has(target):
 				continue
-			if hitbox.area:
-				# 持续区域: 脚底在椭圆里就算, 不看同不同格
-				if not hitbox.in_area(target.global_position):
-					continue
-			else:
-				if not rect.intersects(target.bounds):
-					continue
-				if not arena.same_lane(hitbox.carrier, target):
-					# 精灵在屏幕上被砍中了, 但不在同一格 -> 不命中
-					if debug_draw and not hitbox.lane_miss_noted.has(target):
-						hitbox.lane_miss_noted[target] = true
-						lane_miss_count += 1
-						var overlap := rect.intersection(target.bounds)
-						lane_misses.append({
-							"pos": overlap.get_center(),
-							"ttl": 0.7,
-							"text": "L%d != L%d" % [arena.lane_of(hitbox.carrier.global_position.y), arena.lane_of(target.global_position.y)],
-						})
-					continue
+			# 地上的范围要碰到目标的受击圆, 高度要够得着它的身体(任务 64, 见 Hitbox.reaches)。
+			# 持续区域只看地上: 它的椭圆碰到受击圆就算, 不看高度
+			if not hitbox.reaches(target):
+				# 横向和高度都够得着, 只是纵深上没碰到受击圆 -> 不命中, 记一个标记
+				if debug_draw and hitbox.missed_in_depth(target) and not hitbox.depth_miss_noted.has(target):
+					hitbox.depth_miss_noted[target] = true
+					depth_miss_count += 1
+					depth_misses.append({"pos": hitbox.hit_point(target), "ttl": 0.7, "text": "Y MISS"})
+				continue
 			# 先记下"这个判定框对这个目标结算过了"再掷: 判定框生效好几帧, 同一个目标只掷一次(多段技能每段是新判定框, 各掷各的)
 			hitbox.victims[target] = true
 			# 命中判定(和 DNF 一样): 判定框碰到了还要掷命中率。没掷过就穿过去——不掉血、不顿帧、不发 hit_landed / hit_taken
@@ -259,7 +249,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				else:
 					misses_dodged += 1
 				if debug_draw:
-					lane_misses.append({"pos": rect.intersection(target.bounds).get_center(), "ttl": 0.7, "text": "MISS"})
+					depth_misses.append({"pos": hitbox.hit_point(target), "ttl": 0.7, "text": "MISS"})
 				hit_missed.emit(attacker, target, hitbox)
 				continue
 			if attacker.team == Entity.Team.PLAYER:
@@ -291,19 +281,16 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				boxes.erase(hitbox)   # 持续区域的一个节拍: 结算一次就撤
 
 ## 一个判定框对这块场地上还没碎的可破坏物(只有人物这一边的攻击打得碎, 怪物的招穿过去; 调用的一方看 attacker.team)。
-## 这个判定框没碰过它(victims: 一个判定框对它只算一下, 多段的每一段各算), 碰得到: 持续区域 = 它的落脚点在椭圆里,
-## 别的 = 判定框和受击框相交并且同格(它的格按落脚点算, 和实体一个规矩)。不掷命中、不暴击、不顿帧、不计进命中统计。
+## 这个判定框没碰过它(victims: 一个判定框对它只算一下, 多段的每一段各算), 碰得到: 持续区域 = 它的受击圆碰到椭圆,
+## 别的 = 地上的范围碰到它的受击圆(圆心 = 落脚点)并且高度够得着它的身体(和实体一个规矩, 见 Hitbox.reaches)。
+## 不掷命中、不暴击、不顿帧、不计进命中统计。
 ## 倒着按序号走: 碎了的那一下当场从登记表里注销(它立刻不挡路了), 正着走会跳过挨着它的下一个
 func _resolve_breakable(hitbox: Hitbox, arena: Arena) -> void:
-	var rect := hitbox.world_rect()
 	for i in range(breakables.size() - 1, -1, -1):
 		var b := breakables[i]
 		if b.arena != arena or hitbox.victims.has(b):
 			continue
-		if hitbox.area:
-			if not hitbox.in_area(b.foot()):
-				continue
-		elif not rect.intersects(b.hurt_box()) or arena.lane_of(b.foot().y) != arena.lane_of(hitbox.carrier.global_position.y):
+		if not hitbox.reaches_at(b.foot(), b.circle_radius(), b.body_band()):
 			continue
 		hitbox.victims[b] = true
 		breakable_hit.emit(hitbox.attacker, hitbox, b)

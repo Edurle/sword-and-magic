@@ -25,6 +25,8 @@ extends RefCounted
 ##     hits        可选: 打几下碎(>= 1 的整数), 不写 1。和伤害的大小无关
 ##     size        可选: 脚底占地 [宽, 纵深](都要 > 0, 像素), 挡路和受击框都用它; 不写 [71, 49]
 ##     height      可选: 身体离地多高(像素, > 0), 不写 110。受击框 = 占地区域往上长这么高
+##     hurt_radius 可选(任务 64): 受击圆的半径(像素, > 0), 圆心 = 占地区域的中心(落脚点)。人物的攻击 / 技能在地上的范围(HitArea)碰到它、
+##                 高度够得着才打得碎(见 Hitbox.reaches); 不写 = 占地宽度的一半
 ##     blocking    可选: true = 没碎的时候挡路(不写就是 true), false = 只参与画面、人走得过去
 ##     body / accent   可选: 两个颜色(#rrggbb): 主体的颜色 / 描边和配件的颜色
 ##     drop_table  可选: 掉落表的 id(data/drops.json 里 monsters 的 id, 和怪物共用那套表); 不写 = 不掉东西。
@@ -125,7 +127,7 @@ static func _parse_breakable(raw: Dictionary) -> BreakableDef:
 		_fail("可破坏物 '%s': id 重复了, 这一种不要了" % id)
 		return null
 	var where := "可破坏物 '%s'" % id
-	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name", "visual"], where)
+	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name", "visual", "hurt_radius"], where)
 	var d := BreakableDef.new()
 	d.id = id
 	d.display_name = id
@@ -156,6 +158,12 @@ static func _parse_breakable(raw: Dictionary) -> BreakableDef:
 		d.height = float(height)
 	else:
 		_fail("%s 的 height 要是一个大于 0 的数(身体离地多高, 像素): '%s', 先按 %d 算" % [where, str(height), int(d.height)])
+	if raw.has("hurt_radius"):
+		var radius = raw["hurt_radius"]
+		if _is_number(radius) and float(radius) > 0.0:
+			d.hurt_radius = float(radius)
+		else:
+			_fail("%s 的 hurt_radius 要是一个大于 0 的数(受击圆的半径, 像素): '%s', 先按占地宽度的一半算" % [where, str(radius)])
 	var blocking = raw.get("blocking", true)
 	if blocking is bool:
 		d.blocking = blocking

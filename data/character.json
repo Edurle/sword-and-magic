@@ -35,6 +35,7 @@
 		"element": { "divisor": 220 },
 		"ailment": { "immune": 200, "level_chance": 2, "immune_gap": 50, "level_time": 1 },
 		"shield": { "physical": 100, "magic": 100 },
-		"combo": { "timeout": 3.0 }
+		"combo": { "timeout": 3.0 },
+		"area": { "hurt_radius": 32, "depth": 64 }
 	}
 }

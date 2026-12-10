@@ -17,6 +17,9 @@ var hits := 1
 var size := Vector2(71, 49)
 ## 身体离地多高(像素): 画面的高度, 也是受击框的高度
 var height := 110.0
+## 受击圆的半径(像素, 任务 64; 配置里的 hurt_radius): 圆心 = 占地区域的中心(落脚点), 别人的攻击 / 技能在地上的范围(HitArea)碰到它、
+## 高度够得着才打得碎(见 Hitbox.reaches)。<= 0 = 没写, 取占地宽度的一半
+var hurt_radius := -1.0
 ## 挡不挡路: true = 没碎的时候和障碍一样卡脚底(登记方式同 Obstacle); false = 只参与画面。碎了都不挡
 var blocking := true
 ## 两个颜色(占位画法的主体 / 描边和配件)

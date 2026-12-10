@@ -2,7 +2,7 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)/ area(纵轴判定: 攻击 / 技能在地上的范围碰到人物 / 怪物脚底的受击圆才打得着)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -180,6 +180,8 @@ extends Node
 ## 但人物在镜头中心周围的死区里(横向 ±240、竖向上 40 下 216, dungeon.tscn 的 dead_zone)走动时镜头不动, 走出了才跟。76 是人物站在房间正中(开着调试绘制: 洋红色的框 = 死区)、
 ## 76b 是往右下走了 200 / 150: 还在框里, 画面没挪、76c 是接着往右走出了框: 镜头跟过来, 人物骑在框的右边上、76d 是它的清版(人物在屏幕 x = 880)、
 ## 76e 是往下走出了框的下沿: 镜头往下跟, 脚底落在屏幕 y = 576。F1 的调试绘制里, 一屏以上的房间里都画着这个框。
+## 78 ~ 78i 是纵轴判定(任务 64; 只拍这一段: 命令后面加 -- --part=area; 单房间): 打不打得着 = 攻击 / 技能在地上的范围(矩形 / 圆 / 椭圆)碰到目标脚底的受击圆 + 高度重合,
+## 原来按纵深格判是它的简化。开着调试绘制: 白色的圆 = 受击圆, 橙色的轮廓 = 判定在地上的范围。每张说的是什么见 _capture_area 的文件头。F1 的调试绘制里处处都是这两个
 
 ## 固定布局种子, 这样每次截图的地城都一样
 const SEED := 2024
@@ -2872,6 +2874,165 @@ func _capture_minimap() -> void:
 	await _drop(main)
 	Game.dev_mode = true
 
+## 78 ~ 78i. 纵轴判定(任务 64; 只拍这一段: 命令后面加 -- --part=area; 单房间)。打不打得着 = 攻击 / 技能在地上的范围(HitArea: 矩形 / 圆 / 椭圆)碰到目标脚底的受击圆 + 高度重合,
+## 原来按纵深格判是它的简化。开着调试绘制: 白色的圆 = 受击圆(圆心 = 脚底), 橙色的轮廓 = 判定在地上的范围(铺在地上), 灰色的叉 + Y MISS = 横向和高度都够得着、只差纵深。
+## 78 是第一刀砍在同一行的史莱姆身上(刀的范围: 横向照判定框、纵深半格, 以人物那一行为中点)、78b 是它的近看(放大 2 倍)、
+## 78c 是食人魔隔着格线 54 像素(老规则不同格打不着; 现在它的受击圆碰到刀的范围: 打中了)、78d 是关掉调试绘制的同一个画面(白光退了大半);
+## 78e / 78f / 78g 是探针技能的三种范围(真的配置里还没有写了 area 的技能——只做机制; 拍完读回真的): 圆(圆心在前面一点, 斜前方 156 像素外的也够得到)、
+## 扁矩形(纵深只有 +-8: 隔 64 像素的标 Y MISS)、椭圆(隔着格线的够得到, 出了椭圆够不着);
+## 78h 是持续区域(灼烧地面, 三块面板收起来): 脚底出了椭圆、受击圆还碰到一点的也挨打; 78i 是可破坏物的受击圆(木箱隔 70 像素, 刀够得着)
+func _capture_area() -> void:
+	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
+	var lane := 416.0
+	# 78 / 78b. 第一刀砍在同一行的史莱姆身上
+	var main: Node2D = await _spawn_single()
+	var player: Player = _game(main).player
+	var battle: BattleSpace = main.get_node("Battle")
+	player.global_position = Vector2(400.0, lane)
+	player.facing = 1
+	var slime: Monster = _spawn_monster_at(main, "slime", Vector2(470.0, lane), 5000)
+	slime.facing = -1
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(10)   # 剑伸出去的那一帧, 判定生效中, 已经命中
+	await _shot("78_range_and_circles")
+	await _shot_zoom("78b_range_zoom", Rect2(300.0, 200.0, 480.0, 330.0), 2)
+	await _drop(main)
+
+	# 78c / 78d. 食人魔隔着格线 54 像素(人物在 Y1, 它的脚在 Y2): 它的受击圆(半径 60.5)碰到刀在地上的范围(半格 32) -> 打中了。78d 是关掉调试绘制的同一个画面
+	for clean: bool in [false, true]:
+		main = await _spawn_single()
+		player = _game(main).player
+		battle = main.get_node("Battle")
+		battle.debug_draw = not clean
+		player.global_position = Vector2(400.0, lane)
+		player.facing = 1
+		var ogre: Monster = _spawn_monster_at(main, "ogre", Vector2(560.0, lane + 54.0), 5000)
+		ogre.facing = -1
+		await _step(4)
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		if clean:
+			await _step(22)   # 判定框已经没了; 挨打的白光退了一大半、数字还浓
+		else:
+			await _step(10)
+		await _shot("78d_across_line_hit_clean" if clean else "78c_across_line_hit")
+		await _drop(main)
+
+	# 78e ~ 78g. 探针技能的三种地上的范围(占三个真的技能的格子, 见 _area_skill_table)
+	var probe := _area_skill_table()
+	SkillDB._reset()
+	SkillDB._parse(probe)
+	SkillDB._loaded = true
+	# 78e. 圆: 圆心在人物前面 220、半径 200——同一行的和斜前方 156 像素外的都够得到(老规则要同格), 圆心外 280 像素的不挨打
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	player.global_position = Vector2(400.0, lane)
+	player.facing = 1
+	for spot: Vector2 in [Vector2(560.0, lane), Vector2(560.0, 560.0), Vector2(900.0, lane)]:
+		_spawn_monster_at(main, "slime", spot, 5000).facing = -1
+	await _cast_probe(player, "p_burst")
+	await _shot("78e_circle_skill")
+	await _drop(main)
+	# 78f. 扁矩形: 纵深只有 +-8, 隔 64 像素的那只横向和高度都够得着、只差纵深 -> Y MISS
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	player.global_position = Vector2(400.0, lane)
+	player.facing = 1
+	for spot: Vector2 in [Vector2(560.0, lane), Vector2(640.0, lane + 64.0)]:
+		_spawn_monster_at(main, "slime", spot, 5000).facing = -1
+	await _cast_probe(player, "p_line")
+	await _shot("78f_flat_skill")
+	await _drop(main)
+	# 78g. 椭圆: 中心在前面 200, 横 220 纵 60——同一行的、斜前方(中心左 80 下 74)的够得到, 斜着出了椭圆的(中心右 200 下 84)够不着 -> Y MISS
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	player.global_position = Vector2(400.0, lane)
+	player.facing = 1
+	for spot: Vector2 in [Vector2(560.0, lane), Vector2(520.0, lane + 74.0), Vector2(800.0, lane + 84.0)]:
+		_spawn_monster_at(main, "slime", spot, 5000).facing = -1
+	await _cast_probe(player, "p_wave")
+	await _shot("78g_ellipse_skill")
+	await _drop(main)
+	# 78h. 持续区域(灼烧地面: 横 274 纵 110 的椭圆, 中心在前面 329): 正中的食人魔、脚底出了椭圆 12 像素的史莱姆(受击圆还碰到一点)都挨打, 出了 55 像素的没事
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	main.get_node("HUD").set_panels_hidden(true)   # 右上角的面板正好盖着食人魔的上半身
+	player.level = 20   # 这个技能要 15 级才学得了
+	player.global_position = Vector2(400.0, lane)
+	player.facing = 1
+	_spawn_monster_at(main, "ogre", Vector2(729.0, lane), 5000).facing = -1
+	_spawn_monster_at(main, "slime", Vector2(700.0, lane + 122.0), 5000).facing = -1
+	_spawn_monster_at(main, "slime", Vector2(620.0, lane + 156.0), 5000).facing = -1
+	await _cast_probe(player, "searing_ground", 16)
+	await _shot("78h_field_circles")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# 78i. 可破坏物一个规矩: 木箱(占地 110 x 71)的受击圆半径是占地宽度的一半 55, 隔 70 像素也挨得到这一刀(半格 32 + 55 = 87 以内)
+	main = await _spawn_single()
+	player = _game(main).player
+	battle = main.get_node("Battle")
+	player.global_position = Vector2(400.0, lane)
+	player.facing = 1
+	_put_breakable(main, "crate", Vector2(600.0, lane + 70.0))
+	await _step(4)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(10)
+	await _shot("78i_breakable_circle")
+	await _drop(main)
+
+
+## 78e ~ 78g 用的探针技能(真的配置里还没有写了 area 的技能——只做机制; 拍完读回真的): 圆 / 扁矩形 / 椭圆三种地上的范围, 各是一个近身判定。
+## 占三个真的技能的格子(没有别的技能要求它们): second_wind / frenzy / blade_master
+func _area_skill_table() -> Dictionary:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var probes := {
+		"second_wind": {"id": "p_burst", "name": "Nova", "desc": "A burst around a point ahead.", "icon": "res://assets/icons/skills/aura_burst.png",
+			"hits": [{"from": 0.1, "to": 0.2, "box": [20, 0, 400, 300], "area": {"circle": [220, 0, 200]}, "damage": 20, "knockback": 0, "hitstop": 0.0, "stun": 0.2}]},
+		"frenzy": {"id": "p_line", "name": "Needle", "desc": "A thrust that only reaches its own row.", "icon": "res://assets/icons/skills/charge_strike.png",
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 60, 400, 200], "area": {"rect": [0, -8, 400, 16]}, "damage": 20, "knockback": 0, "hitstop": 0.0, "stun": 0.2}]},
+		"blade_master": {"id": "p_wave", "name": "Crescent", "desc": "A crescent ahead.", "icon": "res://assets/icons/skills/wave_slash.png",
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 420, 300], "area": {"ellipse": [200, 0, 220, 60]}, "damage": 20, "knockback": 0, "hitstop": 0.0, "stun": 0.2}]},
+	}
+	var list: Array = []
+	for s: Dictionary in data["skills"]:
+		var id := str(s["id"])
+		if probes.has(id):
+			var probe: Dictionary = probes[id]
+			probe["type"] = "attack"
+			probe["pos"] = s["pos"]
+			probe["mp"] = 5
+			probe["cooldown"] = 1.0
+			probe["cast"] = {"anim": "attack_2", "duration": 0.5}
+			list.append(probe)
+		else:
+			list.append(s)
+	data["skills"] = list
+	return data
+
+
+## 学一个技能、放进技能栏的第一格、按一下 1 放出来, 再走 frames 帧(判定从 0.1 秒起生效: 默认走到打中了、判定还画着的那几帧)
+func _cast_probe(player: Player, id: String, frames := 9) -> void:
+	player.skills.learn(id, player.level)
+	player.skills.set_slot(0, id)
+	player.mp = float(player.max_mp)
+	await _step(2)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	await _step(frames)
+
 ## 近看界面上的某一块: 把这一帧画面里 rect(界面的坐标)那一块裁出来, 放大 times 倍另存(最近邻, 看得出像素)。记得 await 它
 func _shot_zoom(shot_name: String, rect: Rect2, times: int) -> void:
 	await RenderingServer.frame_post_draw
@@ -2972,7 +3133,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "":
 		_run.call_deferred()
@@ -3020,8 +3181,10 @@ func _run_part() -> void:
 			await _capture_camera()
 		"minimap":
 			await _capture_minimap()
+		"area":
+			await _capture_area()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -3867,7 +4030,7 @@ func _run() -> void:
 	await _step(60)
 	await _drop(main)
 
-	# 17. 同格攻击命中: 判定框 + 包围盒 + 伤害飘字
+	# 17. 地上的范围碰到受击圆(任务 64 之前是"同格"): 判定框 + 包围盒 + 伤害飘字
 	main = await _spawn_single()
 	player = _game(main).player
 	slime = _spawn_monster(main, "slime", Vector2(470, 416))
@@ -4109,10 +4272,11 @@ func _run() -> void:
 	await _shot("18_jump_over_low_attack")
 	await _drop(main)
 
-	# 19. 异格穿透: 剑扫过食人魔的精灵, 但不在同一格 -> 不命中(灰色标记)
+	# 19. 纵深上够不着: 剑扫过食人魔的精灵, 但它的受击圆(半径 60.5)没碰到刀在地上的范围(半格 32) -> 不命中(灰色标记 Y MISS)。
+	#     任务 64 之前是"异格穿透"(隔一格就不打); 现在隔着格线 54 像素也打得着(78c), 要隔到 92.5 以外(这里 96)
 	main = await _spawn_single()
 	player = _game(main).player
-	ogre = _spawn_monster(main, "ogre", Vector2(470, 480))   # 隔一格: 格高 64, 448 和 416 现在是同一格
+	ogre = _spawn_monster(main, "ogre", Vector2(470, 512))   # 隔 96 像素
 	player.global_position = Vector2(400, 416)
 	player.facing = 1
 	ogre.facing = -1
@@ -6208,3 +6372,4 @@ func _capture_zh() -> void:
 	await _capture_panel()   # 75 ~ 75h
 	await _capture_camera()   # 76 ~ 76e
 	await _capture_minimap()   # 77 ~ 77g
+	await _capture_area()   # 78 ~ 78i

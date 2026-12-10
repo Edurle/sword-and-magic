@@ -2,9 +2,11 @@ class_name Entity
 extends Node2D
 ## 人物 / 怪物的基类。
 ##
-##  - 节点原点 = 脚底落点(地面平面上的位置), 纵深分格按这里的 y 计算
+##  - 节点原点 = 脚底落点(地面平面上的位置), 受击圆的圆心在这里(见下一条); 调试绘制里的格号也按这里的 y 算
+##  - 受击圆(任务 64): 圆心 = 脚底、半径 hurt_radius 的一个圆。别人的攻击 / 技能在地上的范围(HitArea)碰到它、并且高度够得着自己的身体,
+##    才打得着(见 Hitbox.reaches / body_band)——老的"同一个纵深格才打得着"是它的简化
 ##  - Visual 子节点向上偏移 height 来表现跳跃; 碰撞体(包围盒)跟着实际显示的精灵(出招中冻在出招那一刻, 见下一条),
-##    所以跳起来后低处的攻击会打空, 而所处分格保持不变
+##    所以跳起来后低处的攻击会打空, 而受击圆的圆心(脚底)不动
 ##  - 画面不直接认识精灵图还是 Spine 骨骼动画: 都经 EntityAnim(anim)——播什么 / 快慢 / 停不停 / 朝向 / 闪白的材质, 见 EntityAnim 的文件头。
 ##    场景里的精灵图是 SpriteAnim, 配置里的 spine(monsters.json 的一行 / classes.json 的一档职业)是 SpineAnim(任务 53, 见 set_spine)
 ##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于受击判定, 碰撞逻辑不关心具体来源。
@@ -18,7 +20,7 @@ extends Node2D
 ##    物理护盾 = 霸体 + 吸收物理伤害; 魔法护盾 = 吸收魔法伤害 + 魔法那一下的受击反应 / 控制类异常状态 / 减益都无效
 ##    + 魔法的持续伤害不掉血(见 has_shield / take_hit / _unmoved_by / try_ailment / _dot_tick)
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
-##  - 命中 / 暴击(和 DNF 一样): 判定框碰到了还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
+##  - 命中 / 暴击(和 DNF 一样): 地上的范围碰到了受击圆、高度也重合, 还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起、物理和魔法都乘它, 乘数是伤害的最后一步
 ##    (基数 150% + 属性 crit_dmg 的加成, 见 hit_chance / crit_chance / crit_multiplier / damage_taken; 掷骰在 BattleSpace)
 ##   - 一次攻击的好几段里, 每一段有判定窗口的到了时刻由 _release 放出去一个东西(人物和怪物都会放): 近身判定(AttackDef.Kind.MELEE,
@@ -80,8 +82,11 @@ const INVINCIBLE_ALPHA := 0.55
 @export var auto_free_on_death := true
 @export var idle_animation := "idle"
 @export var move_animation := "move"
-## 脚底占地区域(宽 × 纵深), 只用于地形卡位
+## 脚底占地区域(宽 × 纵深), 只用于地形卡位(没写受击圆半径的, 受击圆的半径取它的宽度的一半, 见 circle_radius)
 @export var footprint := Vector2(66, 33)
+## 受击圆的半径(像素, 任务 64): 圆心 = 脚底。> 0 = 自己写的(怪物表的 hurt_radius; 人物读的是人物表的 combat.area.hurt_radius, 见 Player._ready);
+## <= 0 = 没写, 取占地宽度的一半(Monster.apply_def 套怪物表的占地)。够不够得着看 circle_radius, 规则在 Hitbox.reaches
+var hurt_radius := -1.0
 ## 能否走进开着的门洞(穿过场地边缘)。只有玩家打开; 怪物始终被边缘挡住。
 @export var can_use_doors := false
 
@@ -1150,6 +1155,17 @@ func _clamp_x(x: float, y: float) -> float:
 		if arena.door_passes(DungeonLayout.Dir.RIGHT, y, half):
 			max_x = r.end.x + arena.door_recess
 	return clampf(x, min_x, max_x)
+
+# ---------------------------------------------------------------- 受击圆 / 身体的高度(任务 64)
+## 受击圆的半径(像素): 圆心 = 脚底。自己写了(怪物表的 hurt_radius / 人物表的 combat.area.hurt_radius)用它;
+## 没写的是占地宽度的一半——站在哪儿, 哪儿就是它的身子(怪物表的占地 footprint, 大个子的圆跟着大)
+func circle_radius() -> float:
+	return hurt_radius if hurt_radius > 0.0 else footprint.x * 0.5
+
+## 身体的高度范围(相对自己的脚底, 向上为正): [下沿, 上沿], 按包围盒算。判定的高度范围(Hitbox.height_band)和它重合才打得着——
+## 跳起来整段往上挪(Visual 抬高、包围盒跟着), 低处的攻击就打空; 倒地的不会比倒下之前矮(见 _update_bounds)
+func body_band() -> Vector2:
+	return Vector2(global_position.y - bounds.end.y, global_position.y - bounds.position.y)
 
 ## 纵深: 脚底留在地面内。脚底落在开着的上 / 下门洞范围里时, 允许走进门洞。
 ## x = 这一帧已经移动过的横向位置; global_position 还是移动前的位置

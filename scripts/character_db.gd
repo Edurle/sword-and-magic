@@ -35,6 +35,12 @@ extends RefCounted
 ##                                盾值 = 护盾一共能吸收多少对得上的伤害, 扣完就碎。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
 ##                          combo: {"timeout": 连击数的窗口(秒, > 0; 不写 3)}——最后一下打中之后这么多秒不再打中, 连击数就归零(和 DNF 右上角的
 ##                                hit 计数一样, 规则在 ComboCounter / BattleSpace, 界面在 HUD)
+##                          area(任务 64, 纵轴判定的两个数): {"hurt_radius": 人物的受击圆的半径(像素, > 0, 不写 32),
+##                                "depth": 判定段没写自己的范围时在地上的纵深(像素, > 0, 不写 64 = 一格)}
+##                                人物 / 怪物的攻击和技能在地面上有一块范围(HitArea: 矩形 / 圆 / 椭圆, 技能表 / 怪物表的判定段写 area), 目标有一个
+##                                受击圆(圆心 = 脚底): 两者重合、并且高度上也重合, 才打得着(规则在 Hitbox.reaches / BattleSpace._resolve)。
+##                                受击圆的半径: 人物用这里的 hurt_radius; 怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(见 Entity.circle_radius)。
+##                                depth 是近身判定 / 飞行物不写 area 时的纵深(横向照 box, 以脚底为中点)——不写就是一格, 和老规则"同格才打得着"一样宽
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -167,6 +173,10 @@ const DEFAULT_AILMENT_TIME := 1.0
 const DEFAULT_SHIELD_AMOUNT := 100.0
 ## 连击数的窗口的兜底值(秒): 配置里缺了 / 写坏了用它。最后一下打中之后 3 秒不再打中, 连击数就归零
 const DEFAULT_COMBO_TIMEOUT := 3.0
+## 受击圆的默认半径(像素)和判定段在地上的默认纵深(像素)的兜底值(任务 64): 配置里缺了 / 写坏了用它。
+## 半径是半格, 纵深是一格: 加起来正好一格——以前同格打得着的现在都还打得着
+const DEFAULT_HURT_RADIUS := 32.0
+const DEFAULT_HIT_DEPTH := 64.0
 ## 人物基础移动速度的兜底值(像素 / 秒): 配置里缺了 / 写坏了用它(任务 61 起移速减半: 905 -> 452.5)
 const DEFAULT_MOVE_SPEED := 452.5
 const PATH := "res://data/character.json"
@@ -216,6 +226,9 @@ static var _ailment_time := DEFAULT_AILMENT_TIME
 static var _shield_amount: Dictionary = {}
 ## 连击数的窗口(秒): 最后一下打中之后这么久不再打中就归零
 static var _combo_timeout := DEFAULT_COMBO_TIMEOUT
+## 受击圆的半径(像素, 任务 64): 人物用的(怪物 / 可破坏物用自己表里的 hurt_radius, 不写取占地宽度的一半, 不看这里); 判定段不写 area 时在地上的默认纵深(像素)
+static var _hurt_radius := DEFAULT_HURT_RADIUS
+static var _hit_depth := DEFAULT_HIT_DEPTH
 ## 人物的基础移动速度(像素 / 秒)
 static var _move_speed := DEFAULT_MOVE_SPEED
 ## 读取时发现的配置错误
@@ -270,6 +283,8 @@ static func _reset() -> void:
 	_ailment_time = DEFAULT_AILMENT_TIME
 	_shield_amount.clear()
 	_combo_timeout = DEFAULT_COMBO_TIMEOUT
+	_hurt_radius = DEFAULT_HURT_RADIUS
+	_hit_depth = DEFAULT_HIT_DEPTH
 	_move_speed = DEFAULT_MOVE_SPEED
 	errors = PackedStringArray()
 	_loaded = false
@@ -414,8 +429,9 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、
-## 属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100、连击数 3 秒归零; 里面的值写坏了换成能用的
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口、纵轴判定的默认值(任务 64)。
+## 整个不写 = 基础暴击 0、暴击伤害 150%、不压制、属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100、连击数 3 秒归零、
+## 受击圆的半径 32 / 判定段的默认纵深 64; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -429,12 +445,14 @@ static func _parse_combat(v) -> void:
 	_ailment_gap = DEFAULT_AILMENT_GAP
 	_ailment_time = DEFAULT_AILMENT_TIME
 	_combo_timeout = DEFAULT_COMBO_TIMEOUT
+	_hurt_radius = DEFAULT_HURT_RADIUS
+	_hit_depth = DEFAULT_HIT_DEPTH
 	if v == null:
 		return
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -480,6 +498,16 @@ static func _parse_combat(v) -> void:
 	if _combo_timeout <= 0.0:
 		_fail("combat.combo.timeout 要 > 0(最后一下打中之后这么多秒不再打中, 连击数就归零): '%s'" % str(combo.get("timeout")))
 		_combo_timeout = DEFAULT_COMBO_TIMEOUT
+	var area := _block(v, "area")
+	_check_keys(area, ["hurt_radius", "depth"], "combat.area")
+	_hurt_radius = _number(area.get("hurt_radius", DEFAULT_HURT_RADIUS), "combat.area.hurt_radius", -INF, DEFAULT_HURT_RADIUS)
+	if _hurt_radius <= 0.0:
+		_fail("combat.area.hurt_radius 要 > 0(受击圆的半径, 像素): '%s'" % str(area.get("hurt_radius")))
+		_hurt_radius = DEFAULT_HURT_RADIUS
+	_hit_depth = _number(area.get("depth", DEFAULT_HIT_DEPTH), "combat.area.depth", -INF, DEFAULT_HIT_DEPTH)
+	if _hit_depth <= 0.0:
+		_fail("combat.area.depth 要 > 0(判定段在地上的默认纵深, 像素): '%s'" % str(area.get("depth")))
+		_hit_depth = DEFAULT_HIT_DEPTH
 
 ## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield), 读成 ShieldSpec 的列表(按配置里的顺序、种类不重复):
 ##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield)
@@ -850,6 +878,19 @@ static func ailment_time_per_level() -> float:
 static func shield_amount(kind: int) -> float:
 	ensure_loaded()
 	return float(_shield_amount.get(SHIELD_IDS[kind], DEFAULT_SHIELD_AMOUNT))
+
+# ---------------------------------------------------------------- 纵轴判定(任务 64)
+## 人物的受击圆的半径(像素, 任务 64): 圆心 = 脚底, 别人的攻击 / 技能在地上的范围(HitArea)和它重合才打得着。
+## 人物用它(Player._ready 读进来); 怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(Entity.circle_radius / Breakable.circle_radius)。
+## 规则在 Hitbox.reaches
+static func hurt_radius() -> float:
+	ensure_loaded()
+	return _hurt_radius
+
+## 判定段没写自己的范围(area)时在地上的纵深(像素): 横向照 box, 以脚底为中点(AttackDef.ground_area)。不写是 64 = 一格
+static func hit_depth() -> float:
+	ensure_loaded()
+	return _hit_depth
 
 # ---------------------------------------------------------------- 连击数
 ## 连击数的窗口(秒): 最后一下打中之后这么久不再打中, 连击数就归零(和 DNF 右上角的 hit 计数一样)。数在 BattleSpace.combo(ComboCounter)

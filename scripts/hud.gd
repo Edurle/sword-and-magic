@@ -145,7 +145,7 @@ func _process(_delta: float) -> void:
 	_set_label("height", I18n.f("Height above ground   %d px %s", [roundi(player.height), _stance()]))
 	_set_label("hits", I18n.f("Hits dealt  %d      taken  %d", [battle.hits_dealt, battle.hits_taken]))
 	_set_label("dodge", I18n.f("Missed  %d      dodged  %d", [battle.misses_dealt, battle.misses_dodged]))
-	_set_label("miss", I18n.f("Attacks passed through other lanes  %d", [battle.lane_miss_count]))
+	_set_label("miss", I18n.f("Attacks out of depth range  %d", [battle.depth_miss_count]))
 	_set_label("toggles", I18n.f("Debug draw %s", [I18n.t("ON") if battle.debug_draw else I18n.t("OFF")]))
 	if dungeon.layout != null and dungeon.room != null:
 		_set_label("room", I18n.f("Room  (%d, %d)      seed  %d", [dungeon.cell.x, dungeon.cell.y, dungeon.layout.rng_seed]))
@@ -566,7 +566,7 @@ func _build_status() -> void:
 	row.add_child(left)
 	row.add_child(right)
 
-	# 左列: 分格 / 命中的统计(只有在地城里才有意义: 命中 / 没打中 / 异格穿透), 最下面是它们的规则。
+	# 左列: 所在的格 / 命中的统计(只有在地城里才有意义: 命中 / 没打中 / 纵深够不着), 最下面是它们的规则。
 	# 这几行的字每帧由 _process 重写(按当前语言), 建的时候先空着
 	_player_title = _title(left, player_name())
 	_stats = VBoxContainer.new()
@@ -604,10 +604,10 @@ func _build_status() -> void:
 	# 这个房间刷怪用的怪物值 / 房间的怪物值
 	_label(right, "points", "")
 
-## 命中规则的三行说明
+## 命中规则的三行说明(任务 64: 攻击在地上的范围碰到受击圆 + 高度重合)
 func _rule_text() -> String:
 	return "\n".join([
-		I18n.t("Hit rule:   SAME Y-LANE   AND   sprite bbox overlap"),
+		I18n.t("Hit rule:   range meets hurt circle  +  heights overlap"),
 		I18n.t("jumping raises the bbox, so low attacks miss"),
 		I18n.t("characters never block each other, only terrain does"),
 	])

@@ -21,8 +21,13 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 这一段判定生效的时间窗口(秒, 从攻击开始算)
 @export var active_from := 0.1
 @export var active_to := 0.2
-## 判定框, 相对脚底原点: position.x = 向前距离, position.y = 离地高度(向上为正), size = (向前长度, 高度)
+## 判定框, 相对脚底原点: position.x = 向前距离, position.y = 离地高度(向上为正), size = (向前长度, 高度)。
+## 高度(离地多高 ~ 多高)管打多高(见 Hitbox.height_band); 横向和纵深能不能打到看地上的范围 area(任务 64, 见下一条)——不写 area 时横向照这里
 @export var box := Rect2(22, 44, 197, 241)
+## 这一段在地上的范围(任务 64, 见 HitArea): 矩形 / 圆 / 椭圆, 人物技能的判定段 / 基本攻击的段、怪物的一招在配置里写 area。
+## 目标有自己的受击圆(圆心 = 脚底), 这一块和它重合才打得着。null = 没写: 横向照 box 的 [向前距离, 向前长度], 纵深是人物表的
+## combat.area.depth、以脚底为中点(见 ground_area)。持续区域(field)不用它: 它的范围就是自己的椭圆(radius / reach), 写了报错; 召唤物没有判定
+@export var area: HitArea = null
 ## 跳跃时判定框是否跟随身体高度(空中攻击为 true, 地面冲击类为 false)
 @export var follow_height := true
 ## 这一段的伤害: 100 攻击力时的数值(见 Hitbox.damage)
@@ -115,6 +120,17 @@ func down_time() -> float:
 	if down > 0.0:
 		return down
 	return DEFAULT_DOWN if launch > 0.0 else 0.0
+
+## 这一段在地上的范围(任务 64, 见 HitArea): 配置里写了 area 用它; 持续区域 = 它自己的椭圆(中心就在它身上, 见 Field);
+## 近身判定 / 飞行物没写 = 矩形, 横向照 box 的 [向前距离, 向前长度], 纵深是人物表的 combat.area.depth、以脚底为中点。
+## 没写的那块每次新拼, 所以判定框第一次问到的时候取一次留着(Hitbox.ground)
+func ground_area() -> HitArea:
+	if area != null:
+		return area
+	if kind == Kind.FIELD:
+		return HitArea.ellipse(0.0, 0.0, radius.x, radius.y)
+	var depth := CharacterDB.hit_depth()
+	return HitArea.rect(box.position.x, -depth * 0.5, box.size.x, depth)
 
 static func make(props: Dictionary) -> AttackDef:
 	var def := AttackDef.new()

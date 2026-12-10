@@ -238,6 +238,8 @@ func _ready() -> void:
 	CharacterDB.ensure_loaded()
 	# 基础移速读人物表, 场景里不写它(要调快慢改 data/character.json 的 move_speed)
 	_base_move_speed = CharacterDB.move_speed()
+	# 受击圆的半径(任务 64)也读人物表: combat.area.hurt_radius, 圆心 = 脚底
+	hurt_radius = CharacterDB.hurt_radius()
 	_basic_base = SkillDB.basic_steps()
 	_air_base = SkillDB.basic_air()
 	_dash_base = SkillDB.basic_dash()

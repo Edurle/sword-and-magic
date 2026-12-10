@@ -31,6 +31,8 @@ extends RefCounted
 ##                    (和 DNF 一样, 见 AilmentDB.chance)
 ##   immune            可选: ["freeze", "stun", ...] 对这几种异常状态绝对免疫(data/ailments.json 里的 id; 和 DNF 的某些怪物免疫冰冻一样)
 ##   footprint        可选: 脚底占地 [宽, 纵深](都要 > 0), 只用于地形卡位; 不写是 [66, 33]
+##   hurt_radius      可选(任务 64): 受击圆的半径(像素, > 0), 圆心 = 脚底。别人的攻击 / 技能在地上的范围(下面判定段的 area)碰到它才打得着
+##                    (见 HitArea / Hitbox.reaches); 不写是占地(footprint)宽度的一半
 ##   attack           可选: 普攻。不写 = 没有普攻, 只靠技能打架(两个都没有 = 这种怪不会攻击)。
 ##   skills           可选: 技能, 每个一份字典, 按配置里的顺序。普攻和技能是同一种东西(一招 = 动作 + 若干判定段), 下面的字段两边都能写:
 ##       anim             可选: 用哪个动画, 不写是 attack(场景里要有它, 还有 idle / move / hurt / dead / down / get_up)
@@ -46,13 +48,18 @@ extends RefCounted
 ##                        cast: 这一招的第一段判定放出去的时候在怪物身上放一次; hit: 这一招的每一段打中了, 在打中的地方放一次
 ##     普攻的判定段有两种写法(二选一):
 ##       单段(和原来一样): active_from / active_to(判定的起止时间, 秒, 0 <= from < to <= duration; 不写是 0.1 / 0.2)和下面 hits 里的
-##                         box / damage / knockback / launch / down / hitstop / stun(意思一样, 就一段近身判定)
+##                         box / area / damage / knockback / launch / down / hitstop / stun(意思一样, 就一段近身判定)
 ##       多段: hits         判定段的数组, 写法同人物的技能(data/skills.json 的 hits), 数值是普通的数(怪物的招没有等级)。
 ##                         写了 hits 就不能再写单段的那几个键(报错)
 ##     技能的判定段只能写 hits, 至少一段。判定段在时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西":
 ##       kind             可选: "melee"(不写)不动的近身判定区(放出去就不跟着怪物走) / "shot" 飞行物 / "field" 持续区域。怪物的招不能放召唤物(报错)
 ##       from / to        from: 这一段什么时候生效(秒, 从动作开始算, <= duration); to: 近身判定没了的时刻(> from, <= duration), 别的只写 from
-##       box              近身判定 / 飞行物的判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对怪物的脚底(飞行物的相对它自己)
+##       box              近身判定 / 飞行物的判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对怪物的脚底(飞行物的相对它自己)。
+##                        高度那两个管打多高(要和目标身体的高度重合); 横向那两个在不写 area 时也是地上的范围的横向
+##       area             可选(近身判定 / 飞行物; 任务 64): 这一段在地上的范围, 目标的受击圆(圆心 = 脚底)碰到它才打得着。三种写法挑一种:
+##                        {"rect": [向前距离, 纵深偏移, 向前长度, 纵深]} 矩形 / {"circle": [向前距离, 纵深偏移, 半径]} 圆 /
+##                        {"ellipse": [向前距离, 纵深偏移, 横向半径, 纵深半径]} 椭圆(相对脚底, x 向前、y 向屏幕下方为正; 长度 / 纵深 / 半径 > 0)。
+##                        不写 = 矩形: 横向照 box, 纵深是人物表的 combat.area.depth(一格)、以脚底为中点。持续区域的范围就是它自己的 radius / reach(不能再写 area)
 ##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
 ##       knockback / launch / down / hitstop / stun   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,
 ##                                    不击飞只写 down = 当场放倒, 见 AttackDef.down_time)
@@ -72,8 +79,9 @@ extends RefCounted
 ##       cooldown         可选: 冷却(秒, >= 0), 出了这一招之后至少过这么久才能再出; 不写是 5
 ##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]
 ##       weight           可选: 和别的能出的招(普攻的权重是 1)一起抽签时的权重(> 0), 不写是 1
-##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 和目标同格、冷却好了、距离合适的招里按权重抽一个
-##   attack_range     可选: 与玩家同格且横向距离小于它时出普攻, 不写是 165
+##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 目标的受击圆在自己的纵深范围里(Monster._depth_reaches)、冷却好了、
+##     横向距离合适的招里按权重抽一个; 不在纵深范围里先凑纵深(见 Monster._tick_behavior)
+##   attack_range     可选: 目标的受击圆在自己的纵深范围里、横向距离小于它时出普攻, 不写是 165
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 1152
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
 ##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
@@ -92,21 +100,21 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "attack", "skills",
+const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine"]
 ## 一招(普攻 / 技能)共有的字段
 const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
-const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
+const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
 ## 技能里可以写的字段
 const SKILL_KEYS := ["name", "cooldown", "range", "weight"] + MOVE_KEYS
 ## 单段简写的键(写了 hits 就不能再写它们)
-const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
+const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段。怪物的招没有召唤物(见 MonsterDef.Skill)
 const HIT_KINDS := ["melee", "shot", "field"]
-## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
-const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
+## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
+const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
 ## 减益(debuff)里可以写的字段 / fx(一招的特效)里可以写的字段: color / size 是程序画的那几个用的, cast / hit 是配了资源的特效(任务 44)
@@ -284,6 +292,12 @@ static func _parse_monster(raw: Dictionary) -> void:
 	if raw.has("shield"):
 		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount)
 	def.footprint = _size(raw.get("footprint", [DEFAULT_FOOTPRINT.x, DEFAULT_FOOTPRINT.y]), "%s 的 footprint" % where, DEFAULT_FOOTPRINT)
+	# 受击圆的半径(任务 64): 不写 / 写坏了 = -1, 用占地宽度的一半(见 Entity.circle_radius)。写坏了只报一条
+	def.hurt_radius = -1.0
+	if raw.has("hurt_radius") and _is_number(raw["hurt_radius"]) and float(raw["hurt_radius"]) > 0.0:
+		def.hurt_radius = float(raw["hurt_radius"])
+	elif raw.has("hurt_radius"):
+		_fail("%s 的 hurt_radius 要是一个大于 0 的数(受击圆的半径, 像素): '%s', 先按占地宽度的一半算" % [where, str(raw["hurt_radius"])])
 	# 攻击距离先读: 技能不写 range 时的默认值要用它
 	def.attack_range = _number(raw.get("attack_range", def.attack_range), "%s 的 attack_range" % where, 0.0, def.attack_range)
 	if raw.has("attack"):
@@ -415,6 +429,9 @@ static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictio
 	}
 	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
 		hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
+	var area := HitArea.parse(e.get("area", null), "%s 的 area" % label, _fail)
+	if area != null:
+		hit["area"] = area
 	_check_window(hit, "%s 的 active_to" % label, "active_from", duration)
 	var ailment := _parse_ailment(e.get("ailment", null), label)
 	if not ailment.is_empty():
@@ -454,8 +471,13 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 	match kind:
 		AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 			hit["box"] = _parse_box(e.get("box", null), "%s 的 box" % label)
+			var area := HitArea.parse(e.get("area", null), "%s 的 area" % label, _fail)
+			if area != null:
+				hit["area"] = area
 		AttackDef.Kind.FIELD:
 			_parse_field(e, hit, label)
+			if e.has("area"):
+				_fail("%s: 持续区域的范围就是它自己的 radius / reach(地上的一个椭圆), 不用再写 area" % label)
 	var d := AttackDef.new()
 	hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
 	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
@@ -644,6 +666,8 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.kind = hit["kind"] as AttackDef.Kind
 	a.active_from = float(hit["from"])
 	a.active_to = float(hit["to"])
+	if hit.has("area"):
+		a.area = hit["area"]   # 地上的范围(任务 64): 没写的是 null, 用的时候按 box 和默认纵深拼(见 AttackDef.ground_area)
 	match a.kind:
 		AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 			a.box = hit["box"]

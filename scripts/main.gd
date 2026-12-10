@@ -256,8 +256,7 @@ func _on_entity_died(entity: Entity) -> void:
 ## 连击数不在这里加(它数的是 BattleSpace._resolve 里那一下, Miss 了就没有飘字)。
 ## damage 是目标实际掉的 HP(任务 54): 被护盾全吸收的那一下是 0, 不飘 "-0"——吸收了多少由 _on_shield_absorbed 另外飘(白的一套)
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
-	var overlap := hitbox.world_rect().intersection(target.bounds)
-	var pos := overlap.get_center() + Vector2(0, -18)
+	var pos := hitbox.hit_point(target) + Vector2(0, -18)
 	var crit := hitbox.is_crit(target)
 	var set := DigitDB.MAGIC if hitbox.def.magic else DigitDB.PHYSICAL
 	var height := DigitDB.crit_height(set) if crit else DigitDB.height(set)
@@ -298,7 +297,7 @@ func _on_shield_broken(entity: Entity, kind: int) -> void:
 
 ## 没打中(和 DNF 的 Miss 一样): 目标身上飘一个 Miss——人物打空的灰白色, 人物躲开的绿色
 func _on_hit_missed(_attacker: Entity, target: Entity, hitbox: Hitbox) -> void:
-	var pos := hitbox.world_rect().intersection(target.bounds).get_center() + Vector2(0, -18)
+	var pos := hitbox.hit_point(target) + Vector2(0, -18)
 	FloatingText.spawn(fx_layer, pos, "Miss", DODGE_COLOR if target.team == Entity.Team.PLAYER else MISS_COLOR, 20)
 	FxDB.spawn(fx_layer, pos, "miss", target.facing)
 	Sound.play("miss", target.global_position)

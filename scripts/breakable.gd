@@ -4,8 +4,9 @@ extends Obstacle
 ## 同时是一块地形(继承 Obstacle): 没碎的时候挡路, 登记方式和 Obstacle 一样(BattleSpace.obstacles);
 ## 另外登记在 BattleSpace.breakables 里, 判定框按它结算(见 BattleSpace._resolve_breakable)。
 ##
-##   - 节点原点 = 占地区域的左上角(和 Obstacle 一样); 所在的格按占地区域的中心算(foot)
-##   - 受击框 = 占地区域往上长 def.height 那么高(hurt_box): 由 size / height 算出来, 不依赖画法
+##   - 节点原点 = 占地区域的左上角(和 Obstacle 一样)
+##   - 受击圆(任务 64): 圆心 = 占地区域的中心(foot)、半径 hurt_radius 的一个圆; 身体的高度 = 占地区域往上长 def.height 那么高(body_band)。
+##     人物这一边的判定框在地上的范围碰到圆、高度够得着, 才算打中(见 Hitbox.reaches / BattleSpace._resolve_breakable)
 ##   - 打几下碎(def.hits): 挨一下 left 减 1、闪一下白, 没碎的身上留一道裂纹;
 ##     碎了当场不挡路、掷掉落、发信号(界面放碎片, 排在最后)、到帧末释放(见 _break)
 ##   - 只有人才打得碎(人物这一边的攻击: 人物 / 召唤物 / 他们的飞行物 / 持续区域), 怪物的招穿过去;
@@ -89,14 +90,26 @@ func _exit_tree() -> void:
 	super()
 
 # ---------------------------------------------------------------- 受击
-## 落脚点(占地区域的中心, 世界坐标): 所在的格按它算, 持续区域看它在不在椭圆里
+## 落脚点(占地区域的中心, 世界坐标): 受击圆的圆心在这里(见 circle_radius)
 func foot() -> Vector2:
 	return footprint().get_center()
 
-## 受击框(世界坐标): 占地区域往上长 def.height 那么高。和人物 / 怪物的包围盒一样, 判定框要碰到它才算
+## 受击框(世界坐标): 占地区域往上长 def.height 那么高。只给调试绘制用; 命不命中看下面的受击圆和身体的高度(Hitbox.reaches)
 func hurt_box() -> Rect2:
 	var fp := footprint()
 	return Rect2(fp.position.x, fp.position.y - def.height, fp.size.x, fp.size.y + def.height)
+
+## 受击圆的半径(像素, 任务 64): 圆心 = 落脚点。表里写了 hurt_radius 用它, 没写是占地宽度的一半(它站在哪儿, 哪儿就是它的身子)
+func circle_radius() -> float:
+	if def != null and def.hurt_radius > 0.0:
+		return def.hurt_radius
+	return size.x * 0.5
+
+## 身体的高度范围(相对落脚点, 向上为正): 占地区域的下沿 ~ 占地区域往上长 def.height(和受击框是同一块)。
+## 判定的高度范围(Hitbox.height_band)和它重合才打得碎
+func body_band() -> Vector2:
+	var fp := footprint()
+	return Vector2(foot().y - fp.end.y, foot().y - fp.position.y + (def.height if def != null else 0.0))
 
 ## 碎了没有
 func is_broken() -> bool:

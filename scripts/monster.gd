@@ -1,10 +1,10 @@
 class_name Monster
 extends Entity
-## 怪物 AI: 追踪玩家 -> 先在纵深上对齐到玩家所在的格 -> 横向靠近 -> 同格之后出招(见 _pick_move)。
+## 怪物 AI: 追踪玩家 -> 先在纵深上凑近(走到自己的招够得着玩家的受击圆为止, 见 _depth_reaches) -> 横向靠近 -> 出招(见 _pick_move)。
 ## 玩家不在附近时随机游走。
 ##
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
-## 和目标同格时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
+## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
 ## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就往后退(见 _tick_behavior)。
 ## 技能的判定段可以是近身判定 / 飞行物 / 持续区域(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则。
 ##
@@ -47,7 +47,7 @@ var attack: AttackDef = null
 ## 技能的动作和判定: 每只怪自己的一份(进了地牢按难度改伤害, 见 scale_damage), 和 def.skills 一一对应;
 ## 冷却 / 使用距离 / 权重 / 名字看 def.skills[i]。没有技能的怪是空的
 var skills: Array[AttackDef] = []
-## 与玩家同格且横向距离小于此值时出普攻
+## 玩家的受击圆在自己的纵深范围里、横向距离小于此值时出普攻
 var attack_range := 165.0
 ## 玩家横向距离小于此值时追击
 var aggro_range := 1152.0
@@ -88,6 +88,7 @@ func apply_def(p_def: MonsterDef) -> void:
 	display_name = def.display_name
 	max_hp = def.hp
 	footprint = def.footprint
+	hurt_radius = def.hurt_radius
 	attack = def.attack.copy_all() if def.attack != null else null
 	skills.clear()
 	for s in def.skills:
@@ -252,19 +253,20 @@ func _tick_behavior(delta: float) -> void:
 		_apply_velocity()
 		return
 
-	# 站位: 走到离目标 hold 这么远就停下。普通怪是攻击距离的 7 成半(实体之间不卡位, 站太近了堆在一起), 远程怪是 keep_distance
+	# 站位: 走到离目标 hold 这么远就停下(下面第一条: 没有招够得着的除外)。普通怪是攻击距离的 7 成半(实体之间不卡位, 站太近了堆在一起), 远程怪是 keep_distance
 	var hold := keep_distance if keep_distance > 0.0 else attack_range * 0.75
-	var same_lane := arena.same_lane(self, foe)
-	if same_lane and _use_move(foe):
+	var aligned := _depth_reaches(foe)
+	if aligned and _use_move(foe):
 		return
 	var want := Vector2.ZERO
-	if same_lane:
-		if dist_x > hold:
+	if aligned:
+		# 够近了(进了 hold), 可是没有一招够得着它的受击圆(招短、attack_range 配得长): 接着走近, 别站在那儿干等
+		if dist_x > hold or not _any_move_reaches(foe):
 			want.x = signf(to_foe.x)
 		elif keep_distance > 0.0 and dist_x < keep_distance * KEEP_AWAY:
 			want.x = -signf(to_foe.x)   # 远程怪被逼得太近: 往后拉开
 	else:
-		want.y = signf(to_foe.y)          # 先在纵深上对齐到目标所在的格
+		want.y = signf(to_foe.y)          # 先在纵深上凑近: 走到自己的招够得着目标的受击圆为止
 		if dist_x > hold:
 			want.x = signf(to_foe.x)
 	velocity = want.normalized() * move_speed if want != Vector2.ZERO else Vector2.ZERO
@@ -272,11 +274,41 @@ func _tick_behavior(delta: float) -> void:
 	if keep_distance > 0.0:
 		facing = 1 if to_foe.x >= 0.0 else -1   # 远程怪退着走的时候也朝着目标
 
+## 目标的受击圆在不在自己的招的纵深范围里(任务 64, "和目标同不同格"的换代): 普攻 / 技能里有一招的地上的范围在纵深上够得着它就是。
+## 只看纵深——横向够不够得到, 走近了再说(见 _pick_move)。什么招都没有的怪看自己站没站进它的受击圆
+func _depth_reaches(foe: Entity) -> bool:
+	var gap := foe.global_position.y - global_position.y
+	var r := foe.circle_radius()
+	if attack != null and attack.ground_area().depth_reaches(gap, r):
+		return true
+	for s in skills:
+		if s.ground_area().depth_reaches(gap, r):
+			return true
+	return attack == null and skills.is_empty() and absf(gap) <= r
+
+## 这一招现在够不够得着 foe(给了目标才问, 出招条件的一半): 近身判定是放在自己脚底上的一块, 出手的那一刻够不着就是够不着——
+## 所以横向和纵深一起看(地上的范围碰没碰到它的受击圆, 朝向按"朝着它"); 飞行物 / 持续区域放出去之后还在飞 / 开在前面,
+## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)
+func _move_reaches(move: AttackDef, foe: Entity) -> bool:
+	if move.kind == AttackDef.Kind.MELEE:
+		var dir := 1 if foe.global_position.x >= global_position.x else -1
+		return move.ground_area().meets_circle(global_position, dir, foe.global_position, foe.circle_radius())
+	return move.ground_area().depth_reaches(foe.global_position.y - global_position.y, foe.circle_radius())
+
+## 自己有没有哪一招(不看冷却)现在够得着 foe 的受击圆。什么招都没有的怪算够得着(站进它的受击圆就行了, 同 _depth_reaches)
+func _any_move_reaches(foe: Entity) -> bool:
+	if attack != null and _move_reaches(attack, foe):
+		return true
+	for s in skills:
+		if _move_reaches(s, foe):
+			return true
+	return attack == null and skills.is_empty()
+
 ## 出招: 在能出的招里抽一个(_pick_move), 朝着目标出。返回出没出(没有能出的招 = false, 接着走位)。
 ## attack_cooldown 是两次出手之间的间隔, 普攻和技能都算; 技能另有自己的冷却。冷却都从出招算起、加上动作的时长
 ## (出招的过程中 _tick_behavior 不跑, 冷却不走)
 func _use_move(foe: Entity) -> bool:
-	var pick := _pick_move(absf(foe.global_position.x - global_position.x))
+	var pick := _pick_move(absf(foe.global_position.x - global_position.x), foe)
 	if pick == NO_MOVE:
 		return false
 	var move := attack if pick == BASIC else skills[pick]
@@ -290,19 +322,20 @@ func _use_move(foe: Entity) -> bool:
 			battle.monster_skill.emit(self, def.skills[pick])   # 出的是技能: 界面在它头顶报技能名
 	return true
 
-## 现在出哪一招(和 DNF 的怪物一样, 按冷却和距离决定): 目标在横向 dist_x 处、和自己在同一格时,
-## 先看两次出手之间的间隔过了没有(_cooldown, 没过什么招都不出), 再在"冷却好了、距离合适"的招里按权重抽一个——
-## 普攻(权重 1, 距离 0 ~ attack_range)和每个技能(自己的冷却和 range, 见 MonsterDef.Skill)。
+## 现在出哪一招(和 DNF 的怪物一样, 按冷却和距离决定): 目标在横向 dist_x 处, 先看两次出手之间的间隔过了没有(_cooldown, 没过什么招都不出),
+## 再在"冷却好了、距离合适"的招里按权重抽一个——普攻(权重 1, 距离 0 ~ attack_range)和每个技能(自己的冷却和 range, 见 MonsterDef.Skill)。
+## 给了 foe 的, 还要这一招现在够得着它的受击圆(_move_reaches: 近身的横向和纵深都看, 飞行物 / 持续区域只看纵深); 不给 foe 只看横向(离线查用)
 ## 一个都没有返回 NO_MOVE; 出普攻返回 BASIC; 不然返回 skills 里的序号
-func _pick_move(dist_x: float) -> int:
+func _pick_move(dist_x: float, foe: Entity = null) -> int:
 	if _cooldown > 0.0:
 		return NO_MOVE   # 两次出手之间的间隔还没到: 普攻和技能都不出
 	var pool: Array[int] = []
-	if attack != null and dist_x <= attack_range:
+	if attack != null and dist_x <= attack_range and (foe == null or _move_reaches(attack, foe)):
 		pool.append(BASIC)
 	for i in skills.size():
 		var s: MonsterDef.Skill = def.skills[i]
-		if _skill_cooldowns[i] <= 0.0 and dist_x >= s.range.x and dist_x <= s.range.y:
+		if _skill_cooldowns[i] <= 0.0 and dist_x >= s.range.x and dist_x <= s.range.y \
+				and (foe == null or _move_reaches(skills[i], foe)):
 			pool.append(i)
 	if pool.is_empty():
 		return NO_MOVE

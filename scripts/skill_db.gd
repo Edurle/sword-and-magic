@@ -16,6 +16,7 @@ extends RefCounted
 ##                         duration      整个动作多长(秒, > 0)
 ##                         from / to     判定生效的起止时间(秒, 0 <= from < to <= duration)
 ##                         box           可选: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 和技能判定段的 box 一个意思
+##                         area          可选(任务 64): 这一段在地上的范围, 写法同技能判定段的 area(见下面); 不写 = 矩形, 横向照 box、纵深一格
 ##                         damage        可选: 攻击力的百分比(>= 0 的数, 取整)
 ##                         knockback / launch / down / hitstop / stun / lunge   可选(>= 0)
 ##                         down          可选: 这一段把目标放倒多久(秒); 不击飞只写 down = 当场放倒, 击飞的不写 = 落地后按默认时间倒地(见 AttackDef.down_time)
@@ -88,8 +89,15 @@ extends RefCounted
 ##             melee / shot / field 共有: damage(value, 100 攻击力的百分比), knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值),
 ##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff / ailment(可选, 见下面)
 ##   melee(不写 kind): 近身判定, 到了 from 放出去一个不动的判定区(Strike, 静止的弹幕)。to = 它没了的时刻(秒, > from, <= cast.duration);
-##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底
-##   shot:    飞行物(投射物, DNF 的子弹 / 剑气那种): from 那一刻飞出去, 朝人物的朝向直线飞(格 = 起飞时人物的那一格),
+##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底。高度那两个管打多高(要和目标身体的高度重合);
+##             横向那两个在不写 area 时也是地上的范围的横向
+##   area(写在近身判定 / 飞行物的判定段上; 可选, 任务 64): 这一段在地上的范围——目标(怪物 / 人物)有一个受击圆(圆心 = 脚底, 半径 hurt_radius),
+##             它碰到这个范围才打得着(规则见 HitArea / Hitbox.reaches)。三种写法挑一种:
+##             {"rect": [向前距离, 纵深偏移, 向前长度, 纵深]} 矩形     {"circle": [向前距离, 纵深偏移, 半径]} 圆
+##             {"ellipse": [向前距离, 纵深偏移, 横向半径, 纵深半径]} 椭圆
+##             都相对人物的脚底(飞行物的相对它自己): x 向前, y 纵深(向屏幕下方 = 靠前为正), 可以是负的; 长度 / 纵深 / 半径 > 0。
+##             不写 = 矩形: 横向照 box, 纵深是人物表的 combat.area.depth(一格)、以脚底为中点。持续区域的范围就是它自己的 radius / reach(不能再写 area)
+##   shot:    飞行物(投射物, DNF 的子弹 / 剑气那种): from 那一刻飞出去, 朝人物的朝向直线飞(地上的范围跟着它走),
 ##            伤害 / 命中 / 暴击 / 等级压制都按施放者算(见 Projectile)
 ##            speed    飞多快(像素 / 秒, > 0)
 ##            range    最多飞多远(像素, > 0): 飞到头 / 出了地面就没
@@ -99,7 +107,7 @@ extends RefCounted
 ##            (每一下是一个新的判定, 各掷各的命中 / 暴击; 见 Field)
 ##            time     持续几秒(value, 每一级都要 > 0)
 ##            interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5
-##            radius   [横向半径, 纵深半径](像素, 都 > 0): 地面上的一个椭圆, 脚底在椭圆里的目标都算(不看同不同格)
+##            radius   [横向半径, 纵深半径](像素, 都 > 0): 地面上的一个椭圆, 受击圆碰到它的目标都算(不看高度)
 ##            reach    可选: 椭圆的中心在人物前面多远(像素, >= 0), 不写是 0(就在人物脚下)
 ##            follow   可选, true = 跟着人物走; 不写 = 出现之后不动
 ##   summon:  召唤物(DNF 的召唤兽 / 分身那种): from 那一刻在人物身边召出怪物表里的一种怪, 替人物打(见 Summon)。
@@ -167,8 +175,8 @@ const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_lev
 const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
-## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)
-const HIT_COMMON_KEYS := ["kind", "from", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
+## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
+const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段
@@ -183,7 +191,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
-const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from", "fx", "sound"]
+const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
 const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
@@ -780,6 +788,7 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 		_fail("%s 的 box: 向前长度和高度要 > 0: %s" % [where, str(b)])
 	elif b != null:
 		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
+	a.area = HitArea.parse(raw.get("area", null), "%s 的 area" % where, _fail)
 	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
 	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge"]:
 		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
@@ -854,8 +863,13 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		match kind:
 			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 				hit["box"] = _parse_box(e.get("box", []), label)
+				var area := HitArea.parse(e.get("area", null), "%s 的 area" % label, _fail)
+				if area != null:
+					hit["area"] = area
 			AttackDef.Kind.FIELD:
 				_parse_field(e, def, hit, label)
+				if e.has("area"):
+					_fail("%s: 持续区域的范围就是它自己的 radius / reach(地上的一个椭圆), 不用再写 area" % label)
 			AttackDef.Kind.SUMMON:
 				_parse_summon(e, def, hit, label)
 		if kind != AttackDef.Kind.SUMMON:
@@ -1376,6 +1390,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 			_:
 				if a.kind != AttackDef.Kind.FIELD:
 					a.box = hit["box"]
+					a.area = hit.get("area")   # 地上的范围(任务 64): 没写的是 null, 用的时候按 box 和默认纵深拼(见 AttackDef.ground_area)
 				else:
 					a.field_time = (hit["time"] as SkillDef.Scaled).at(rank)
 					a.interval = float(hit["interval"])

@@ -14,6 +14,7 @@ extends Node
 ## + 属性强化 / 抗性、异常状态(属强进伤害; 异常状态的发动几率 / 异常抗性 / 持续伤害 / 眩晕 / 冰冻 / 束缚, 状态图标; 配置、规则、界面)
 ## + 护盾(盾值固定的吸收盾: 物理护盾 = 霸体 + 吸收物理伤害 / 魔法护盾 = 吸收魔法伤害 + 魔法那一下的受击反应 / 控制类异常 / 减益无效 + 魔法的持续伤害不掉血; 默认盾值、增益技能 / 增益药水 / 怪物表里的写法、规则、状态图标 / 光 / 提示框)
 ## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
+## + 纵轴判定(任务 64: 打不打得着 = 这一段在地上的范围[矩形 / 圆 / 椭圆, 技能表 / 怪物表的 area]碰到目标脚底的受击圆[hurt_radius] + 高度重合; 原来按纵深格判是它的简化; 几何、配置和校验、规则、怪物 AI 按每一招的范围出手、状态面板的文案)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
@@ -1522,6 +1523,13 @@ func _run() -> void:
 	await _test_terrain()
 	print("=== hit rule ===")
 	await _test_hit_rule()
+	print("=== ground range: shapes, config (task 64) ===")
+	_test_hit_area_math()
+	_test_hit_area_config()
+	print("=== ground range: rules, monster AI, HUD (task 64) ===")
+	await _test_hit_area_rules()
+	await _test_monster_depth()
+	await _test_hit_area_ui()
 	print("=== jump vs low / tall attacks ===")
 	await _test_jump()
 	print("=== death & respawn ===")
@@ -5019,9 +5027,9 @@ func _test_lanes() -> void:
 	_check(arena.lane_of(336.0) == 0 and arena.lane_of(399.9) == 0 and arena.lane_of(400.0) == 1 and arena.lane_of(591.9) == 3, "FIXED_COUNT 4: lane boundaries follow")
 	player.global_position = _at(main, Vector2(240, 396.0))
 	slime.global_position = _at(main, Vector2(520, 404.0))
-	_check(not arena.same_lane(player, slime), "same_lane uses the configured lanes (different)")
+	_check(arena.lane_of(player.global_position.y) != arena.lane_of(slime.global_position.y), "lane_of uses the configured lanes (different lanes on either side of the y 400 boundary)")
 	slime.global_position = _at(main, Vector2(520, 398.0))
-	_check(arena.same_lane(player, slime), "same_lane uses the configured lanes (same)")
+	_check(arena.lane_of(player.global_position.y) == arena.lane_of(slime.global_position.y), "lane_of uses the configured lanes (same lane)")
 	# 按固定格高
 	arena.lane_mode = Arena.LaneMode.FIXED_HEIGHT
 	arena.lane_height = 40.0
@@ -5177,7 +5185,7 @@ func _test_terrain() -> void:
 	_check(player.global_position.y <= 336.01, "TERRAIN: can walk out when starting inside an obstacle (y=%.1f)" % player.global_position.y)
 	await _drop(main)
 
-# ---------------------------------------------------------------- 命中规则
+# ---------------------------------------------------------------- 命中规则(任务 64: 地上的范围 + 受击圆 + 高度)
 func _test_hit_rule() -> void:
 	var main := await _spawn_main()
 	var player := _player(main)
@@ -5188,27 +5196,841 @@ func _test_hit_rule() -> void:
 	player.facing = 1
 	await _step(2)
 	var hp0: int = slime.hp
-	Input.action_press("attack")
-	await _step(1)
-	Input.action_release("attack")
-	await _step(30)
-	_check(slime.hp == hp0 - _damage(player, slime, player.basic_combo[0]), "SAME LANE: slash hits the slime (hp %d -> %d)" % [hp0, slime.hp])
+	await _tap_attack()
+	_check(slime.hp == hp0 - _damage(player, slime, player.basic_combo[0]), "SAME SPOT: slash hits the slime (hp %d -> %d)" % [hp0, slime.hp])
 	_check(battle.hits_dealt == 1, "hit counted once")
 	await _step(30)
 	slime.hp = hp0
-	# 食人魔放到相邻格: 身体很高, 屏幕上仍然会被剑扫到
-	var ogre_hp: int = ogre.hp
-	var misses0: int = battle.lane_miss_count
 	slime.global_position = _at(main, Vector2(1200, 416))   # 史莱姆挪开
-	ogre.global_position = _at(main, Vector2(470, 480))
+	# 食人魔隔着格线、但只隔 54 像素(人物在 Y1, 它的脚在 Y2): 老规则不同格打不着, 现在看受击圆——人物的纵深范围够得着它
+	var ogre_hp: int = ogre.hp
+	ogre.global_position = _at(main, Vector2(470, 470))
 	ogre.facing = -1
 	await _step(2)
+	await _tap_attack()
+	_check(ogre.hp == ogre_hp - _damage(player, ogre, player.basic_combo[0]) and slime.hp == hp0,
+		"ACROSS THE LANE LINE: the ogre 54 px nearer, in the next lane, is still inside the slash's depth range (ogre %d->%d, slime %d->%d)" % [ogre_hp, ogre.hp, hp0, slime.hp])
+	await _step(30)
+	ogre_hp = ogre.hp
+	# 再往下挪到纵深范围之外(96 像素: 它的受击圆 60.5 + 刀的半格 32 = 92.5 以内都够得着): 身体很高, 横向和高度都够得着, 只有纵深够不着 -> 从它身上穿过去, 记一个标记
+	var misses0: int = battle.depth_miss_count
+	ogre.global_position = _at(main, Vector2(470, 512))
+	await _step(2)
+	await _tap_attack()
+	_check(ogre.hp == ogre_hp and slime.hp == hp0, "OUT OF DEPTH: the slash passes through the ogre's sprite without hitting (ogre %d->%d, slime %d->%d)" % [ogre_hp, ogre.hp, hp0, slime.hp])
+	_check(battle.depth_miss_count == misses0 + 1, "the depth miss was recorded for debugging (%d -> %d)" % [misses0, battle.depth_miss_count])
+	_check(battle.depth_misses.size() == 1 and battle.depth_misses[0]["text"] == "Y MISS" and battle.misses_dealt == 0,
+		"...and it is not an accuracy miss: the marker says Y MISS and nothing was rolled")
+	await _drop(main)
+
+## 按一下攻击键, 走 frames 帧(第一段判定的窗口开着的那几帧)
+func _tap_attack(frames := 30) -> void:
 	Input.action_press("attack")
 	await _step(1)
 	Input.action_release("attack")
-	await _step(30)
-	_check(ogre.hp == ogre_hp and slime.hp == hp0, "OTHER LANE: slash passes through the sprite without hitting (ogre %d->%d, slime %d->%d)" % [ogre_hp, ogre.hp, hp0, slime.hp])
-	_check(battle.lane_miss_count == misses0 + 1, "lane-miss was recorded for debugging (%d -> %d)" % [misses0, battle.lane_miss_count])
+	await _step(frames)
+
+
+## 两块地上的范围是不是同一块。左边那块没读进来(规则被改坏时解析返回 null)算 false: 直接写 .same_as 是空引用, 测试会就地断掉
+func _same_area(a: HitArea, b: HitArea) -> bool:
+	return a != null and a.same_as(b)
+
+
+# ---------------------------------------------------------------- 地上的范围(HitArea): 几何、配置里的写法和校验(任务 64)
+## 不进场景: 矩形 / 圆 / 椭圆和一个圆碰没碰到(碰到就算)、按朝向镜像、纵深 / 横向的范围、轮廓; 点到椭圆的最短距离和"在椭圆上取点找最近的"比
+func _test_hit_area_math() -> void:
+	var o := Vector2(1000.0, 2000.0)
+	var rect := HitArea.rect(20.0, -32.0, 200.0, 64.0)   # 向前 20 ~ 220, 纵深 -32 ~ 32(以脚底为中点)
+	_check(rect.meets_circle(o, 1, o + Vector2(120.0, 0.0), 32.0) and rect.meets_circle(o, 1, o + Vector2(240.0, 0.0), 20.0) and rect.meets_circle(o, 1, o + Vector2(252.0, 0.0), 32.0)
+		and not rect.meets_circle(o, 1, o + Vector2(252.5, 0.0), 32.0) and not rect.meets_circle(o, 1, o + Vector2(260.0, 0.0), 32.0) and not rect.meets_circle(o, 1, o + Vector2(10.0, 0.0), 5.0),
+		"AREA RECT: a circle centred inside the rectangle, one reaching its far edge and one exactly touching it (gap = radius) meet; one half a pixel further out, or one stopping short of the near edge, does not")
+	_check(rect.meets_circle(o, 1, o + Vector2(120.0, 64.0), 32.0) and not rect.meets_circle(o, 1, o + Vector2(120.0, 64.5), 32.0)
+		and rect.meets_circle(o, 1, o + Vector2(120.0, -64.0), 32.0) and not rect.meets_circle(o, 1, o + Vector2(120.0, -64.5), 32.0),
+		"AREA RECT: the same along depth - the rectangle reaches 32 px either side of the caster's line, so a circle 64 px down or up touches it and one at 64.5 does not")
+	_check(rect.meets_circle(o, 1, o + Vector2(240.0, 50.0), 32.0) and not rect.meets_circle(o, 1, o + Vector2(260.0, 60.0), 32.0),
+		"AREA RECT: off a corner it is the distance to the corner that counts - 27 px away meets, 49 px away does not")
+	_check(rect.meets_circle(o, -1, o + Vector2(-120.0, 0.0), 32.0) and not rect.meets_circle(o, -1, o + Vector2(120.0, 0.0), 32.0)
+		and rect.x_span(1) == Vector2(20.0, 220.0) and rect.x_span(-1) == Vector2(-220.0, -20.0) and rect.depth_span() == Vector2(-32.0, 32.0)
+		and rect.world_rect(o, 1) == Rect2(o + Vector2(20.0, -32.0), Vector2(200.0, 64.0)) and rect.world_rect(o, -1) == Rect2(o + Vector2(-220.0, -32.0), Vector2(200.0, 64.0)),
+		"AREA RECT: facing left the rectangle is mirrored - it lies to the caster's left; x_span and world_rect hand back the mirrored side")
+	var corners := rect.outline(o, 1)
+	_check(corners.size() == 4 and corners[0] == o + Vector2(20.0, -32.0) and corners[2] == o + Vector2(220.0, 32.0) and rect.outline(o, -1)[2] == o + Vector2(-220.0, 32.0),
+		"AREA RECT: the outline is the four corners, mirrored with the facing")
+
+	var circ := HitArea.circle(100.0, 10.0, 60.0)
+	_check(circ.meets_circle(o, 1, o + Vector2(100.0, 10.0), 1.0) and circ.meets_circle(o, 1, o + Vector2(100.0, 100.0), 30.0) and not circ.meets_circle(o, 1, o + Vector2(100.0, 100.5), 30.0)
+		and circ.meets_circle(o, 1, o + Vector2(20.0, 10.0), 20.0) and not circ.meets_circle(o, 1, o + Vector2(20.0, 10.0), 19.5) and not circ.meets_circle(o, -1, o + Vector2(100.0, 10.0), 32.0),
+		"AREA CIRCLE: centre to centre against the sum of the radii - exactly the sum meets, half a pixel more does not; facing the other way the circle lies behind")
+	_check(circ.x_span(1) == Vector2(40.0, 160.0) and circ.x_span(-1) == Vector2(-160.0, -40.0) and circ.depth_span() == Vector2(-50.0, 70.0)
+		and circ.world_rect(o, 1) == Rect2(o + Vector2(40.0, -50.0), Vector2(120.0, 120.0)) and circ.outline(o, 1).size() == HitArea.OUTLINE_STEPS
+		and circ.outline(o, 1)[0] == o + Vector2(160.0, 10.0) and circ.outline(o, -1)[0] == o + Vector2(-160.0, 10.0),
+		"AREA CIRCLE: spans, bounding rect and outline (a ring of segments starting at the widest point, mirrored with the facing)")
+
+	var oval := HitArea.ellipse(0.0, 0.0, 300.0, 100.0)
+	_check(oval.meets_circle(o, 1, o, 1.0) and oval.meets_circle(o, 1, o + Vector2(330.0, 0.0), 30.05) and not oval.meets_circle(o, 1, o + Vector2(330.0, 0.0), 29.95)
+		and oval.meets_circle(o, 1, o + Vector2(0.0, 130.0), 30.05) and not oval.meets_circle(o, 1, o + Vector2(0.0, 130.0), 29.95)
+		and oval.meets_circle(o, 1, o + Vector2(0.0, -130.0), 30.05) and oval.meets_circle(o, 1, o + Vector2(250.0, 100.0), 43.0) and not oval.meets_circle(o, 1, o + Vector2(250.0, 100.0), 38.0),
+		"AREA ELLIPSE: 300 wide and 100 deep - a circle within 30 px of its wide end or of either deep end meets, one just short of 30 does not; a point inside the ellipse is 0 from it")
+	_check(oval.depth_span() == Vector2(-100.0, 100.0) and oval.x_span(1) == Vector2(-300.0, 300.0) and oval.x_span(-1) == Vector2(-300.0, 300.0)
+		and oval.world_rect(o, -1) == Rect2(o + Vector2(-300.0, -100.0), Vector2(600.0, 200.0)) and oval.outline(o, 1).size() == HitArea.OUTLINE_STEPS
+		and oval.outline(o, 1)[10] == o + Vector2(0.0, 100.0),
+		"AREA ELLIPSE: spans, bounding rect and outline (a quarter of the way round is its deep end; a centred ellipse is the same either way round)")
+
+	# 中心不在脚底上的椭圆(圆心在前面 100、纵深 +20, 横 50 纵 30): 范围跟着中心走
+	var off := HitArea.ellipse(100.0, 20.0, 50.0, 30.0)
+	_check(off.meets_circle(o, 1, o + Vector2(100.0, 20.0), 1.0) and off.meets_circle(o, 1, o + Vector2(180.0, 20.0), 30.0) and not off.meets_circle(o, 1, o + Vector2(180.5, 20.0), 30.0)
+		and off.meets_circle(o, 1, o + Vector2(20.0, 20.0), 30.0) and not off.meets_circle(o, 1, o + Vector2(20.0, 20.0), 29.5) and off.meets_circle(o, -1, o + Vector2(-100.0, 20.0), 1.0)
+		and off.depth_span() == Vector2(-10.0, 50.0) and off.x_span(1) == Vector2(50.0, 150.0) and off.x_span(-1) == Vector2(-150.0, -50.0),
+		"AREA OFFSET: a shape need not sit on the caster's feet - an ellipse centred 100 ahead and 20 px nearer follows its centre (a circle 30 from either wide end meets it, one 30.5 away does not; mirrored when facing left)")
+
+	# 点到椭圆的最短距离: 和"在椭圆上取四千个点、找最近的"对得上。取的点在椭圆上, 量出来的只会比真的多一点(离椭圆 1 像素以外的点差不到 0.03);
+	# 横着的 / 竖着的(半径对调) / 正圆的都试
+	var ring := PackedVector2Array()
+	for i in 4000:
+		var a := TAU * float(i) / 4000.0
+		ring.append(Vector2(cos(a), sin(a)))
+	var worst := 0.0
+	var sane := true
+	var inside := 0
+	var outside := 0
+	var compared := 0
+	for rx: float in [300.0, 80.0, 120.0]:
+		for ry: float in [100.0, 250.0, 120.0]:
+			var on_rim := PackedVector2Array()
+			for u in ring:
+				on_rim.append(u * Vector2(rx, ry))
+			for k in 30:
+				var q := Vector2(cos(float(k) * 1.7) * (rx + 160.0) * (0.25 + float(k % 7) * 0.15), sin(float(k) * 2.3) * (ry + 160.0) * (0.3 + float(k % 5) * 0.17))
+				var got := HitArea.ellipse_distance(q, rx, ry)
+				if q.x * q.x / (rx * rx) + q.y * q.y / (ry * ry) <= 1.0:
+					inside += 1
+					sane = sane and got == 0.0
+					continue
+				outside += 1
+				sane = sane and got > 0.0
+				if got < 1.0:
+					continue   # 紧挨着椭圆的点: 取样的误差在这里偏大, 不比
+				var best := INF
+				for u in on_rim:
+					best = minf(best, q.distance_to(u))
+				compared += 1
+				sane = sane and got - best < 0.001   # 单精度量 200 多长的距离, 末尾差得开几万分之一
+				worst = maxf(worst, best - got)
+	_check(sane and worst < 0.05 and inside > 0 and outside > 0 and compared > 150,
+		"ELLIPSE DISTANCE: never more than the nearest of 4000 points taken on the ellipse and never more than %.3f less (wider than tall, taller than wide, a circle; %d points inside read 0, %d outside, %d compared)" % [worst, inside, outside, compared])
+	_check(is_equal_approx(HitArea.ellipse_distance(Vector2(330.0, 0.0), 300.0, 100.0), 30.0) and is_equal_approx(HitArea.ellipse_distance(Vector2(400.0, 0.0), 300.0, 100.0), 100.0)
+		and HitArea.ellipse_distance(Vector2(5.0, -3.0), 300.0, 100.0) == 0.0 and is_equal_approx(HitArea.ellipse_distance(Vector2(0.0, 130.0), 300.0, 100.0), 30.0)
+		and is_equal_approx(HitArea.ellipse_distance(Vector2(300.0, 400.0), 50.0, 50.0), 450.0) and is_equal_approx(HitArea.ellipse_distance(Vector2(0.0, 330.0), 100.0, 300.0), 30.0)
+		and HitArea.ellipse_distance(Vector2(-30.0, 140.0), 300.0, 100.0) == HitArea.ellipse_distance(Vector2(30.0, 140.0), 300.0, 100.0)
+		and HitArea.ellipse_distance(Vector2(140.0, -30.0), 100.0, 300.0) == HitArea.ellipse_distance(Vector2(-30.0, 140.0), 300.0, 100.0),
+		"ELLIPSE DISTANCE: out along the long axis the nearest point is the wide end (30 away at 330, 100 at 400); a point inside reads 0; off the end of the short axis it is the deep end (30 away at 130); a circle is plain; a tall ellipse and a negative coordinate give the same by symmetry")
+	_check(rect.depth_reaches(60.0, 32.0) and not rect.depth_reaches(64.5, 32.0) and rect.depth_reaches(-60.0, 32.0) and circ.depth_reaches(90.0, 20.0) and not circ.depth_reaches(90.5, 20.0)
+		and oval.depth_reaches(129.0, 30.0) and not oval.depth_reaches(130.5, 30.0) and HitArea.rect(0.0, 20.0, 100.0, 40.0).depth_span() == Vector2(20.0, 60.0),
+		"DEPTH: depth_reaches asks only whether a hurt circle so many px down the depth axis lies within the shape's depth span (a rectangle -32..32, a circle its radius either side of its centre, an ellipse its deep radius)")
+
+	# 配置里的写法
+	var errs: Array = []
+	var r2 := HitArea.parse({"rect": [20, -32, 200, 64]}, "probe", _collect(errs))
+	var c2 := HitArea.parse({"circle": [100, 10, 60]}, "probe", _collect(errs))
+	var e2 := HitArea.parse({"ellipse": [0, 0, 300, 100]}, "probe", _collect(errs))
+	var f2 := HitArea.parse({"rect": [1.5, -2.25, 10, 0.5]}, "probe", _collect(errs))
+	_check(HitArea.parse(null, "probe", _collect(errs)) == null and _same_area(r2, rect) and _same_area(c2, circ) and _same_area(e2, oval)
+		and _same_area(f2, HitArea.rect(1.5, -2.25, 10.0, 0.5)) and errs.is_empty(),
+		"AREA PARSE: nothing written is null (the default applies); a rect / circle / ellipse array reads as that shape, offsets may be fractions or negative")
+	var bad: Array = [5, "rect", [], {"rect": [1, 2, 3]}, {"rect": [1, 2, 3, 4, 5]}, {"circle": [1, 2]}, {"ellipse": [1, 2, 3]}, {"rect": [1, "2", 3, 4]}, {"circle": [1, true, 10]},
+		{"rect": [1, 2, 0, 4]}, {"rect": [1, 2, 3, -4]}, {"circle": [1, 2, 0]}, {"ellipse": [1, 2, 3, 0]}, {"hexagon": [1, 2, 3]}, {"rect": [1, 2, 3, 4], "circle": [1, 2, 3]}, {}, {"rect": [1, 2, 3, INF]}]
+	errs.clear()
+	var dropped := true
+	for raw: Variant in bad:
+		dropped = dropped and HitArea.parse(raw, "probe", _collect(errs)) == null
+	var msgs := PackedStringArray(errs)
+	_check(dropped and errs.size() == bad.size() and _reports(msgs, "probe 要写成") and _reports(msgs, "probe 的 rect 要是 4 个数") and _reports(msgs, "probe 的 circle 要是 3 个数")
+		and _reports(msgs, "probe 的 rect: 长度 / 纵深 / 半径要 > 0") and _reports(msgs, "probe 的 ellipse: 长度 / 纵深 / 半径要 > 0"),
+		"AREA VALIDATION: a number, a string, an array, the wrong count of numbers, a string or a boolean among them, a length / depth / radius of 0 or less, an unknown shape, two shapes at once, an empty object and a non-finite number are each reported once and read as not written (%d messages)" % errs.size())
+	_check(not rect.same_as(circ) and not circ.same_as(oval) and not rect.same_as(HitArea.rect(20.0, -32.0, 200.0, 63.0)) and not rect.same_as(null)
+		and HitArea.circle(100.0, 10.0, 60.0).same_as(circ) and HitArea.ellipse(0.0, 0.0, 300.0, 100.0).same_as(oval)
+		and not HitArea.rect(0.0, 0.0, 100.0, 100.0).same_as(HitArea.circle(0.0, 0.0, 100.0)) and not HitArea.ellipse(0.0, 0.0, 100.0, 100.0).same_as(HitArea.circle(0.0, 0.0, 100.0)),
+		"AREA: same_as needs the same shape, offset and size (a square-cornered rect, a circle and a round ellipse of the same extent are three different shapes)")
+
+
+# ---------------------------------------------------------------- 地上的范围的配置(任务 64): 人物表 combat.area, 技能表 / 怪物表 / 可破坏物表里的写法和校验
+func _test_hit_area_config() -> void:
+	CharacterDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	BreakableDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	var combat: Dictionary = data["combat"]
+	var area: Dictionary = combat["area"]
+	_check(CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.hurt_radius(), 32.0) and is_equal_approx(CharacterDB.hit_depth(), 64.0)
+		and area.size() == 2 and is_equal_approx(float(area["hurt_radius"]), 32.0) and is_equal_approx(float(area["depth"]), 64.0),
+		"AREA CONFIG: combat.area in character.json is hurt radius 32 and default depth 64 - half a lane of body plus a lane of reach is exactly the old same-lane rule  %s" % str(CharacterDB.errors))
+	# 把人物表喂给 CharacterDB: 先清掉、标上"读过了"(解析中途的查询不会把真表读回来), 再解析
+	var feed := func() -> void:
+		CharacterDB._reset()
+		CharacterDB._loaded = true
+		CharacterDB._parse(data)
+	var radius_ok := true
+	for bad: Variant in [0, -5, "wide", true]:
+		combat["area"] = {"hurt_radius": bad, "depth": 64}
+		feed.call()
+		radius_ok = radius_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.area.hurt_radius") and CharacterDB.hurt_radius() == 32.0 and CharacterDB.hit_depth() == 64.0
+	var depth_ok := true
+	for bad: Variant in [0, -1, "deep", false]:
+		combat["area"] = {"hurt_radius": 40.0, "depth": bad}
+		feed.call()
+		depth_ok = depth_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.area.depth") and CharacterDB.hurt_radius() == 40.0 and CharacterDB.hit_depth() == 64.0
+	_check(radius_ok and depth_ok, "AREA VALIDATION (character): a zero / negative / non-numeric / boolean hurt radius or depth is each reported once and falls back to 32 / 64, the other number keeping what was written")
+	combat["area"] = {"hurt_radius": 40.5, "depth": 100.0, "luck": 1}
+	feed.call()
+	var unknown := CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.area 里有不认识的字段 'luck'") and CharacterDB.hurt_radius() == 40.5 and CharacterDB.hit_depth() == 100.0
+	var plain := AttackDef.make({"box": Rect2(16.0, 38.0, 219.0, 252.0)})
+	var deeper := plain.ground_area().same_as(HitArea.rect(16.0, -50.0, 219.0, 100.0))
+	# 不先清空、直接再读一遍(解析自己会把两个数换回默认的; 报错列表是手清的——_parse 不清它)
+	combat.erase("area")
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._parse(data)
+	var left_out := CharacterDB.errors.is_empty() and CharacterDB.hurt_radius() == 32.0 and CharacterDB.hit_depth() == 64.0
+	# 清空(_reset)也换回去
+	combat["area"] = {"hurt_radius": 40.5, "depth": 100.0}
+	CharacterDB._parse(data)
+	CharacterDB._reset()
+	CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+	var reset_ok := CharacterDB.hurt_radius() == 32.0 and CharacterDB.hit_depth() == 64.0
+	combat["area"] = 64
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._parse(data)
+	var not_object := CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "缺少 area(应该是一个对象)") and CharacterDB.hurt_radius() == 32.0 and CharacterDB.hit_depth() == 64.0
+	var whole: Variant = data["combat"]
+	# 整个 combat 不是一个对象 / 干脆不写: 后面没有再赋值的地方, 两个数靠 _parse_combat 开头那两句换回默认的——
+	# 先让它们是别的数(40.5 / 100)再去掉, 才看得出那两句在不在
+	combat["area"] = {"hurt_radius": 40.5, "depth": 100.0}
+	CharacterDB._parse(data)
+	data["combat"] = 64
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._parse(data)
+	var combat_number := CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat 不是一个对象") and CharacterDB.hurt_radius() == 32.0 and CharacterDB.hit_depth() == 64.0
+	data.erase("combat")
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._parse(data)
+	var no_combat := CharacterDB.errors.is_empty() and CharacterDB.hurt_radius() == 32.0 and CharacterDB.hit_depth() == 64.0
+	data["combat"] = whole
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(unknown and deeper and left_out and reset_ok and not_object and combat_number and no_combat,
+		"AREA VALIDATION (character): an unknown field in combat.area is reported and the two numbers kept; the default depth is read when a hitbox asks (100 in the file makes the default rectangle 100 deep); leaving the block out - right after other values - reads as 32 / 64 again, and so does the whole combat block being a bare number or missing altogether (nothing later in the parser hands the two numbers back, so it has to happen at the top), or clearing the tables outright; a bare number in the area's place is reported  [%s %s %s %s %s %s %s]" % [str(unknown), str(deeper), str(left_out), str(reset_ok), str(not_object), str(combat_number), str(no_combat)])
+
+	_check(plain.area == null and plain.ground_area().same_as(HitArea.rect(16.0, -32.0, 219.0, 64.0)) and AttackDef.new().ground_area().same_as(HitArea.rect(22.0, -32.0, 197.0, 64.0))
+		and SkillDB.attack(SkillDB.skill("rising_slash"), 1).area == null and SkillDB.attack(SkillDB.skill("rising_slash"), 1).ground_area().same_as(HitArea.rect(11.0, -32.0, 285.0, 64.0))
+		and SkillDB.attack(SkillDB.skill("searing_ground"), 1).ground_area().same_as(HitArea.ellipse(0.0, 0.0, 274.0, 110.0)) and SkillDB.attack(SkillDB.skill("searing_ground"), 1).reach == 329.0,
+		"AREA DEFAULT: a hit segment with no area of its own takes a rectangle as wide as its box, one default-depth lane deep and centred on the caster's line; a field's area is its own ellipse, centred on the field, which stands reach ahead")
+
+	# ---- 技能表: 基本攻击的段 / 判定段(近身 / 飞行物)都能写 area; 写坏了的当没写; 持续区域不能再写
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{"box": [0, 0, 50, 60], "area": {"circle": [50, 0, 60]}}], "air": {"box": [0, 0, 50, 60], "area": {"rect": [0, -20, 200, 40]}},
+		"dash": {"attack": {"box": [0, 0, 50, 60], "area": {"ellipse": [0, 0, 80, 30]}}}}, "skills": [
+		{"id": "a_rect", "name": "A Rect", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "max_rank": 2,
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "area": {"rect": [-10, -24, 120, 48]}, "damage": 10}]},
+		{"id": "a_circle", "name": "A Circle", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "max_rank": 2,
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "area": {"circle": [0, 0, 150]}, "damage": 10}]},
+		{"id": "a_shot", "name": "A Shot", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0],
+			"hits": [{"kind": "shot", "from": 0.1, "speed": 300, "range": 300, "box": [0, 0, 50, 60], "area": {"circle": [0, 0, 25]}, "damage": 10}]},
+		{"id": "a_none", "name": "A None", "type": "attack", "icon": "res://icon.svg", "pos": [3, 0],
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]},
+		{"id": "a_bad", "name": "A Bad", "type": "attack", "icon": "res://icon.svg", "pos": [4, 0],
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "area": "big", "damage": 10},
+				{"kind": "field", "from": 0.3, "time": 2, "radius": [100, 40], "area": {"circle": [0, 0, 50]}, "damage": 10}]}]})
+	SkillDB._loaded = true
+	var sbad := SkillDB.errors
+	_check(sbad.size() == 2 and _reports(sbad, "a_bad' 的 hits[0] 的 area 要写成") and _reports(sbad, "a_bad' 的 hits[1]: 持续区域的范围就是它自己的 radius / reach"),
+		"AREA VALIDATION (skills): an area that is not one shape and an area written on a field are each reported once  %s" % str(sbad))
+	var s_steps := SkillDB.basic_steps()
+	var s_air := SkillDB.basic_air()
+	var s_dash := SkillDB.basic_dash()
+	var s_rect := SkillDB.attack(SkillDB.skill("a_rect"), 1)
+	var s_rect2 := SkillDB.attack(SkillDB.skill("a_rect"), 2)
+	var s_circle := SkillDB.attack(SkillDB.skill("a_circle"), 1)
+	var s_shot := SkillDB.attack(SkillDB.skill("a_shot"), 1)
+	var s_none := SkillDB.attack(SkillDB.skill("a_none"), 1)
+	var s_bad := SkillDB.attack(SkillDB.skill("a_bad"), 1)
+	_check(_same_area(s_steps[0].area, HitArea.circle(50.0, 0.0, 60.0)) and _same_area(s_air.area, HitArea.rect(0.0, -20.0, 200.0, 40.0))
+		and _same_area(s_dash.area, HitArea.ellipse(0.0, 0.0, 80.0, 30.0)) and _same_area(s_rect.area, HitArea.rect(-10.0, -24.0, 120.0, 48.0))
+		and _same_area(s_rect2.area, HitArea.rect(-10.0, -24.0, 120.0, 48.0)) and _same_area(s_circle.area, HitArea.circle(0.0, 0.0, 150.0))
+		and _same_area(s_shot.area, HitArea.circle(0.0, 0.0, 25.0)) and s_none.area == null and _same_area(s_none.ground_area(), HitArea.rect(0.0, -32.0, 50.0, 64.0))
+		and s_bad.area == null and s_bad.box == Rect2(0, 0, 50, 60),
+		"AREA PARSE (skills): basic steps (ground / air / dash) and hit segments (melee / shot) read a rect, a circle or an ellipse, the same at every rank; one left out or written wrong is null - the default rectangle - and the box is still read")
+
+	# ---- 怪物表: hurt_radius 和判定段的 area(普攻的单段简写 / hits 里都行); 写坏了的当没写
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "t_fat", "scene": "res://scenes/slime.tscn", "name": "T Fat", "hp": 10, "cost": 10, "hurt_radius": 120, "footprint": [90, 40],
+			"attack": {"box": [0, 0, 50, 60], "area": {"circle": [60, 0, 40]}},
+			"skills": [{"name": "T Skill", "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "area": {"rect": [10, -12, 150, 24]}},
+				{"kind": "shot", "from": 0.3, "speed": 300, "range": 300, "box": [0, 0, 50, 60], "area": {"ellipse": [0, 0, 30, 10]}}]}]},
+		{"id": "t_zero", "scene": "res://scenes/slime.tscn", "name": "T Zero", "hp": 10, "cost": 10, "hurt_radius": 0},
+		{"id": "t_text", "scene": "res://scenes/slime.tscn", "name": "T Text", "hp": 10, "cost": 10, "hurt_radius": "wide"},
+		{"id": "t_bad", "scene": "res://scenes/slime.tscn", "name": "T Bad", "hp": 10, "cost": 10,
+			"attack": {"box": [0, 0, 50, 60], "area": {"rect": [1, 2, 3]}},
+			"skills": [{"name": "T Field", "hits": [{"kind": "field", "from": 0.1, "time": 2, "radius": [100, 40], "area": {"circle": [0, 0, 50]}}]}]},
+		{"id": "t_both", "scene": "res://scenes/slime.tscn", "name": "T Both", "hp": 10, "cost": 10,
+			"attack": {"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60]}], "area": {"circle": [0, 0, 30]}}}]})
+	MonsterDB._loaded = true
+	var mbad := MonsterDB.errors
+	var fat := MonsterDB.monster("t_fat")
+	var fat_copy := fat.attack.copy_all()
+	var fat_one: Monster = MonsterDB.spawn("t_fat")
+	var zero_one: Monster = MonsterDB.spawn("t_zero")
+	_check(mbad.size() == 5 and _reports(mbad, "t_zero' 的 hurt_radius 要是一个大于 0 的数") and _reports(mbad, "t_text' 的 hurt_radius 要是一个大于 0 的数") and _reports(mbad, "t_bad' 的 attack 的 area 的 rect 要是 4 个数")
+		and _reports(mbad, "t_bad' 的 skills[0] 的 hits[0]: 持续区域的范围就是它自己的 radius / reach") and _reports(mbad, "t_both' 的 attack: 写了 hits(多段判定)就不能再写单段的 area"),
+		"AREA VALIDATION (monsters): a zero and a non-numeric hurt_radius, a rect with three numbers, an area on a field and an area written next to hits on one move are each reported once (a bad radius gets no second message for then being below zero)  %s" % str(mbad))
+	var spawned_ok := is_equal_approx(fat_one.circle_radius(), 120.0) and is_equal_approx(zero_one.circle_radius(), 33.0)
+	fat_one.free()
+	zero_one.free()
+	var f_skill := fat.skills[0].attack
+	var f_zero := MonsterDB.monster("t_zero")
+	var f_bad := MonsterDB.monster("t_bad")
+	_check(fat.hurt_radius == 120.0 and _same_area(fat.attack.area, HitArea.circle(60.0, 0.0, 40.0)) and _same_area(fat_copy.area, HitArea.circle(60.0, 0.0, 40.0))
+		and _same_area(f_skill.area, HitArea.rect(10.0, -12.0, 150.0, 24.0)) and _same_area(f_skill.segments[0].area, HitArea.ellipse(0.0, 0.0, 30.0, 10.0))
+		and f_zero.hurt_radius == -1.0 and f_bad.attack.area == null and f_bad.skills[0].attack.area == null and f_bad.attack.box == Rect2(0, 0, 50, 60) and spawned_ok,
+		"AREA PARSE (monsters): hurt_radius and an area on a basic attack (single-step shorthand) or on hit segments (melee / shot) are read, and survive the copy every spawn makes; a broken one reads as not written; a spawned monster carries its radius - the written one, else half its footprint's width")
+
+	# ---- 可破坏物表: hurt_radius 可选
+	BreakableDB._reset()
+	BreakableDB._parse({"breakables": [{"id": "t_barrel", "shape": "barrel", "hits": 1, "hurt_radius": 20}, {"id": "t_pot", "shape": "pot", "hits": 1},
+		{"id": "t_zero", "shape": "pot", "hits": 1, "hurt_radius": 0}, {"id": "t_text", "shape": "pot", "hits": 1, "hurt_radius": "wide"}]})
+	BreakableDB._loaded = true
+	var barrel: Breakable = BreakableDB.spawn("t_barrel")
+	var pot: Breakable = BreakableDB.spawn("t_pot")
+	var radii_ok := is_equal_approx(barrel.circle_radius(), 20.0) and is_equal_approx(pot.circle_radius(), 35.5) and barrel.body_band() == Vector2(-24.5, 134.5)
+	barrel.free()
+	pot.free()
+	_check(BreakableDB.errors.size() == 2 and _reports(BreakableDB.errors, "t_zero' 的 hurt_radius 要是一个大于 0 的数") and _reports(BreakableDB.errors, "t_text' 的 hurt_radius 要是一个大于 0 的数")
+		and radii_ok, "HURT RADIUS (breakables): a written hurt_radius is used, one left out is half the footprint's width (the default 71 -> 35.5); zero and non-numeric ones are each reported once")
+
+	# 重新读真正的配置(怪物表先读: 技能表读完要查召唤物在不在怪物表里)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	BreakableDB._reset()
+	BreakableDB.ensure_loaded()
+	var crate: Breakable = BreakableDB.spawn("crate")
+	var boulder: Breakable = BreakableDB.spawn("boulder")
+	var real_ok := is_equal_approx(crate.circle_radius(), 55.0) and is_equal_approx(boulder.circle_radius(), 77.0) and MonsterDB.monster("slime").hurt_radius == -1.0
+	crate.free()
+	boulder.free()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and BreakableDB.errors.is_empty() and CharacterDB.errors.is_empty() and real_ok,
+		"AREA CONFIG: the real tables load again after the test ones - no monster or breakable writes a hurt_radius yet, so they go by their footprints (crate 110 -> 55, boulder 154 -> 77)  %s %s" % [str(SkillDB.errors), str(MonsterDB.errors)])
+
+
+# ---------------------------------------------------------------- 纵轴判定的规则(任务 64): 地上的范围碰到受击圆 + 高度重合
+## 在地牢里: 受击圆的半径从哪儿来; 不写的范围和写了的(圆 / 矩形 / 椭圆)打起来的差别、按朝向镜像; 高度各算各的脚底(老规则拿屏幕上的矩形直接相交,
+## 纵深差混在了高度里); 持续区域碰到圆就算、不看高度; 可破坏物; "纵深够不着"的标记(只在开着调试绘制的时候记); 飘字的位置
+func _test_hit_area_rules() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var arena: Arena = _room(main).arena
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var slime := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	var ogre := _spawn_monster(main, "ogre", Vector2(1150.0, lane))
+	for m: Monster in [slime, ogre]:
+		m.max_hp = 5000
+		m.hp = 5000
+	await _step(2)
+	battle.debug_draw = true
+	## 把一只怪挪到离人物 (dx, dy) 的地方, 包围盒当场跟着挪
+	var place := func(m: Entity, dx: float, dy: float) -> void:
+		m.global_position = player.global_position + Vector2(dx, dy)
+		m.knockback = Vector2.ZERO
+		m.velocity = Vector2.ZERO
+		m._sync_visual()
+		m._update_bounds()
+	## 替人物拿 def 结算一下, 返回 target 掉没掉血
+	var lands := func(def: AttackDef, target: Entity) -> bool:
+		var before: int = target.hp
+		battle._resolve([Hitbox.new(player, def)], arena, false)
+		return target.hp < before
+
+	# ---- 受击圆: 圆心 = 脚底。半径: 人物读人物表的 combat.area.hurt_radius; 怪物写了 hurt_radius 的用它, 没写取占地宽度的一半; 召唤物跟着自己那一行
+	_check(is_equal_approx(player.circle_radius(), CharacterDB.hurt_radius()) and is_equal_approx(player.circle_radius(), 32.0)
+		and slime.hurt_radius == -1.0 and is_equal_approx(slime.circle_radius(), 38.5) and is_equal_approx(ogre.circle_radius(), 60.5),
+		"HURT CIRCLE: the player takes combat.area.hurt_radius (32); a monster that writes no hurt_radius takes half its footprint's width - slime 77 -> 38.5, ogre 121 -> 60.5")
+	slime.hurt_radius = 90.0
+	_check(is_equal_approx(slime.circle_radius(), 90.0), "HURT CIRCLE: a hurt_radius of its own is used as written")
+	slime.hurt_radius = -1.0
+	var clone: Summon = Summon.call_(_room(main).world, arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	_check(clone != null and is_equal_approx(clone.circle_radius(), 33.0) and clone.hurt_radius == MonsterDB.monster("shadow_clone").hurt_radius and MonsterDB.monster("shadow_clone").hurt_radius == -1.0,
+		"HURT CIRCLE: a summon goes by its own row like any monster - the shadow clone writes neither, so half the default footprint (66 -> 33)")
+	if clone != null:
+		clone.free()
+
+	# ---- 不写 area: 矩形, 横向照 box(这里 0 ~ 600), 纵深一格、以人物的那一行为中点。加上受击圆: 史莱姆够到 70.5, 食人魔够到 92.5
+	var wide := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 600.0, 400.0)})
+	place.call(slime, 300.0, 0.0)
+	var a1: bool = lands.call(wide, slime)
+	place.call(slime, 300.0, 70.0)
+	var a2: bool = lands.call(wide, slime)
+	var r1: bool = Hitbox.new(player, wide).reaches(slime)
+	place.call(slime, 300.0, 71.5)
+	var a3: bool = lands.call(wide, slime)
+	var r3: bool = Hitbox.new(player, wide).reaches(slime)
+	place.call(slime, 300.0, -71.5)
+	var a4: bool = lands.call(wide, slime)
+	place.call(ogre, 300.0, 92.0)
+	var a5: bool = lands.call(wide, ogre)
+	var r2: bool = Hitbox.new(player, wide).reaches(ogre)
+	place.call(ogre, 300.0, 93.5)
+	var a6: bool = lands.call(wide, ogre)
+	var r4: bool = Hitbox.new(player, wide).reaches(ogre)
+	place.call(ogre, 659.0, 0.0)
+	var a7: bool = lands.call(wide, ogre)
+	place.call(ogre, 663.0, 0.0)
+	var a8: bool = lands.call(wide, ogre)
+	place.call(ogre, -70.0, 0.0)
+	var a9: bool = lands.call(wide, ogre)
+	_check(a1 and a2 and not a3 and not a4 and a5 and not a6 and a7 and not a8 and not a9 and r1 and not r3 and r2 and not r4,
+		"DEFAULT RANGE: Hitbox.reaches goes by each target's own circle (the slime 70 px off yes, 71.5 no; the ogre 92 yes, 93.5 no); a box 600 wide with no area is a rectangle 600 ahead and one lane deep - it reaches a slime up to 70.5 px off in depth and an ogre up to 92.5 (half a lane each way plus their own circles), and sideways only up to the circle's rim; nothing behind the caster  [%s %s %s %s %s %s %s %s %s %s %s %s %s]" % [a1, a2, a3, a4, a5, a6, a7, a8, a9, r1, r3, r2, r4])
+
+	# ---- 圆: 圆心在前面 200、半径 100(近的那一沿伸到人物前面 100, 所以站在人物侧前方的也够得到); 矩形: 扁的, 纵深只有 +-8; 椭圆: 中心在前面 200, 横 250 纵 50
+	var round := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 600.0, 400.0), "area": HitArea.circle(200.0, 0.0, 100.0)})
+	var flat := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 600.0, 400.0), "area": HitArea.rect(0.0, -8.0, 600.0, 16.0)})
+	var oval := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 600.0, 400.0), "area": HitArea.ellipse(200.0, 0.0, 250.0, 50.0)})
+	place.call(slime, 300.0, 0.0)
+	var b1: bool = lands.call(round, slime)
+	place.call(slime, 338.0, 0.0)
+	var b2: bool = lands.call(round, slime)
+	place.call(slime, 339.5, 0.0)
+	var b3: bool = lands.call(round, slime)
+	place.call(slime, 200.0, 138.0)
+	var b4: bool = lands.call(round, slime)
+	place.call(slime, 200.0, 139.5)
+	var b5: bool = lands.call(round, slime)
+	place.call(slime, 90.0, 0.0)
+	var b6: bool = lands.call(round, slime)
+	place.call(slime, -70.0, 0.0)
+	var b7: bool = lands.call(round, slime)
+	_check(b1 and b2 and not b3 and b4 and not b5 and b6 and not b7,
+		"CIRCLE AREA: a circle 200 ahead with radius 100 meets the slime's circle up to 138.5 from its centre (100 + 38.5) on every side, so it reaches back to 61.5 ahead of the caster but not 70 behind him  [%s %s %s %s %s %s %s]" % [b1, b2, b3, b4, b5, b6, b7])
+	place.call(slime, 300.0, 46.0)
+	var c1: bool = lands.call(flat, slime)
+	place.call(slime, 300.0, 47.5)
+	var c2: bool = lands.call(flat, slime)
+	_check(c1 and not c2, "RECT AREA: a rectangle only 16 deep (8 either side of the caster's line) reaches a slime up to 46.5 px off in depth and no further  [%s %s]" % [c1, c2])
+	place.call(slime, 220.0, 0.0)
+	var d1: bool = lands.call(oval, slime)
+	place.call(slime, 450.0, 0.0)
+	var d2: bool = lands.call(oval, slime)
+	place.call(slime, 490.0, 0.0)
+	var d3: bool = lands.call(oval, slime)
+	place.call(slime, 250.0, 80.0)
+	var d4: bool = lands.call(oval, slime)
+	place.call(slime, 250.0, 96.0)
+	var d5: bool = lands.call(oval, slime)
+	_check(d1 and d2 and not d3 and d4 and not d5,
+		"ELLIPSE AREA: an ellipse 250 wide and 50 deep centred 200 ahead reaches its wide end, not 40 beyond it, and beside its centre some 30 px below the rim, not 46  [%s %s %s %s %s]" % [d1, d2, d3, d4, d5])
+	player.facing = -1
+	place.call(slime, -200.0, 0.0)
+	var e1: bool = lands.call(round, slime)
+	place.call(slime, 200.0, 0.0)
+	var e2: bool = lands.call(round, slime)
+	player.facing = 1
+	_check(e1 and not e2, "FACING: facing left the circle lies 200 to the caster's left  [%s %s]" % [e1, e2])
+
+	# ---- 高度各算各的脚底: 判定的 [离地高度, 高度] 要和目标身体的高度(相对它自己的脚底)重合。
+	# 老规则拿屏幕上的两个矩形直接相交, 纵深差混在了高度里: 靠前 50 像素(画在下面 50 像素)的史莱姆出的矮刀, 够不到站在地上的这个人
+	await _step(3)
+	place.call(slime, 300.0, 50.0)
+	place.call(ogre, 500.0, 0.0)
+	var sb := slime.body_band()
+	var low := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 600.0, 40.0)})
+	var high := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, sb.y + 20.0, 600.0, 150.0)})
+	var f1: bool = lands.call(low, slime)
+	var f2: bool = lands.call(high, slime)
+	var f3: bool = lands.call(low, ogre)
+	var f4: bool = lands.call(high, ogre)
+	var slime_low := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(-600.0, 0.0, 1200.0, 40.0)})
+	var hp0 := player.hp
+	var ogre_hp0 := ogre.hp
+	battle._resolve([Hitbox.new(slime, slime_low)], arena, false)
+	var cut_lands: bool = player.hp < hp0
+	var ogre_safe := ogre.hp == ogre_hp0   # 食人魔也在这一刀的范围里: 怪物的招不打怪
+	player.hp = hp0
+	_check(absf(sb.x) < 0.01 and absf(sb.y - slime.bounds.size.y) < 0.01 and f1 and not f2 and f3 and f4 and cut_lands and ogre_safe,
+		"HEIGHT: a body's band is its bounding box, feet at the bottom (the slime: 0 ~ 81); heights count from each one's own feet - a cut 0 ~ 40 above the caster's feet reaches the slime 50 px nearer in depth, and the slime's own low cut reaches the player standing there (the old screen-space overlap missed both); a blow starting 20 px above the slime's head reaches only the tall ogre; the slime's own strike, wide enough to cover the ogre too, never touches it  [band %s %s %s %s %s %s %s]" % [str(sb), f1, f2, f3, f4, cut_lands, ogre_safe])
+	# 人物跳到 80 以上, 这一刀就够不着他了(身体从离地 80 起算)
+	player.height = 80.0
+	player._sync_visual()
+	player._update_bounds()
+	var band := player.body_band()
+	battle._resolve([Hitbox.new(slime, slime_low)], arena, false)
+	var airborne := player.hp == hp0 and band.x >= 79.0
+	player.height = 0.0
+	player.vz = 0.0
+	player._sync_visual()
+	player._update_bounds()
+	_check(airborne, "HEIGHT: with the player lifted 80 px off the ground the same cut passes under him  [band %s]" % str(band))
+	await _step(3)
+	# 贴着就算重合: 判定的高度范围的下沿正好和史莱姆的头顶平齐; 人物离地 40 的时候, 0 ~ 40 的那一刀正好够到他的脚底
+	place.call(slime, 300.0, 50.0)
+	place.call(ogre, 700.0, 0.0)
+	var at_head := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, sb.y, 600.0, 60.0)})
+	var j1: bool = lands.call(at_head, slime)
+	player.height = 40.0
+	player._sync_visual()
+	player._update_bounds()
+	battle._resolve([Hitbox.new(slime, slime_low)], arena, false)
+	var j2 := player.hp < hp0
+	player.hp = hp0
+	player.height = 0.0
+	player.vz = 0.0
+	player._sync_visual()
+	player._update_bounds()
+	_check(j1 and j2, "HEIGHT: touching counts as overlapping - a blow whose bottom edge is level with the slime's head reaches it, and the low cut reaches the player lifted exactly 40 px  [%s %s]" % [j1, j2])
+	# 出招的人自己跳起来, 判定跟着抬高(follow_height): 人物离地 140 的时候, 0 ~ 40 的那一刀(离地 140 ~ 180)从史莱姆(高 81)的头顶上过去; 站在地上就够得到
+	place.call(slime, 300.0, 50.0)
+	player.height = 140.0
+	player._sync_visual()
+	player._update_bounds()
+	var k1: bool = not lands.call(low, slime)
+	player.height = 0.0
+	player.vz = 0.0
+	player._sync_visual()
+	player._update_bounds()
+	var k2: bool = lands.call(low, slime)
+	_check(k1 and k2, "HEIGHT: a strike follows its owner off the ground (follow_height) - lifted 140 px the player's low cut passes over the slime's head; standing, it connects  [%s %s]" % [k1, k2])
+	await _step(3)
+
+	# ---- 持续区域只看地上: 受击圆碰到椭圆就挨打, 不看高度(飞在半空照样); 脚底出了椭圆、圆还碰到一点的也挨打; 圆整个在外面的不挨打
+	var patch := AttackDef.make({"kind": AttackDef.Kind.FIELD, "damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "field_time": 2.0, "interval": 0.5,
+		"radius": Vector2(200.0, 60.0), "reach": 300.0})
+	var far := _spawn_monster(main, "slime", Vector2(900.0, lane + 130.0))
+	far.max_hp = 5000
+	far.hp = 5000
+	place.call(ogre, 300.0, 0.0)
+	place.call(slime, 300.0, 90.0)
+	place.call(far, 300.0, 130.0)
+	ogre.height = 500.0
+	ogre._sync_visual()
+	ogre._update_bounds()
+	var o_hp := ogre.hp
+	var s_hp := slime.hp
+	var f_hp := far.hp
+	Field.open(arena, player, patch)   # 中心在人物前面 300, 横 200 纵 60
+	await _step(1)
+	_check(ogre.hp < o_hp and ogre.height > 480.0 and slime.hp < s_hp and far.hp == f_hp,
+		"FIELD: a patch 200 x 60 ticks the ogre flying 500 px up and the slime whose feet are 30 px outside its deep rim (its circle still touches), and not one 70 px outside it  [%d %d %d]" % [o_hp - ogre.hp, s_hp - slime.hp, f_hp - far.hp])
+	for h in battle.hazards:
+		h.queue_free()
+	ogre.height = 0.0
+	ogre.vz = 0.0
+	far.free()
+	await _step(2)
+
+	# ---- 可破坏物一个规矩: 圆心 = 占地区域的中心, 半径 = 占地宽度的一半; 身体的高度 = 占地区域往上长 def.height
+	var crate := _spawn_breakable(main, "crate", _at(main, Vector2(600.0, lane + 70.0)))   # 占地 110 x 71, 高 104, 能挨 2 下
+	var sweep := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(-300.0, 0.0, 600.0, 60.0)})   # 纵深 +-32: 加上圆的 55 够到 87
+	_check(is_equal_approx(crate.circle_radius(), 55.0) and crate.body_band() == Vector2(-35.5, 139.5) and crate.hurt_box().size == Vector2(110.0, 175.0)
+		and crate.foot().distance_to(_at(main, Vector2(600.0, lane + 70.0))) < 0.01 and crate.foot().distance_to(crate.footprint().get_center()) < 0.01,
+		"BREAKABLE: a crate's hurt circle is centred on its landing spot, the middle of its footprint, and is 55 in radius; its body spans 35.5 below its centre to 139.5 above (setup)")
+	var twice := Hitbox.new(player, sweep)
+	battle._resolve([twice], arena, false)
+	var g1 := _left_is(crate, 1)
+	battle._resolve([twice], arena, false)   # 同一个判定框再结算一遍: 对同一个可破坏物只算一下
+	var g3 := _left_is(crate, 1)
+	var over := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(-300.0, 150.0, 600.0, 60.0)})
+	battle._resolve([Hitbox.new(player, over)], arena, false)
+	var g2 := _left_is(crate, 1)
+	var clip := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(-300.0, 100.0, 600.0, 60.0)})
+	battle._resolve([Hitbox.new(player, clip)], arena, false)
+	_check(g1 and g3 and g2 and _is_smashed(crate),
+		"BREAKABLE: the crate 70 px off in depth takes the low sweep (87 within reach) once however often that hitbox is resolved again; a blow 150 ~ 210 up passes over the 139.5-tall crate; one 100 ~ 160 up clips its top and breaks it  [%s %s %s]" % [g1, g3, g2])
+	await _step(2)
+	# 隔 100 像素的罐子: 默认的范围够不着(100 - 35.5 = 64.5, 超出半格 32); 圆的范围(圆心在脚底、半径 120)碰得到它的受击圆
+	var pot := _spawn_breakable(main, "pot", _at(main, Vector2(400.0, lane + 100.0)))   # 正前方偏下 100
+	var burst := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(-300.0, 0.0, 600.0, 400.0), "area": HitArea.circle(0.0, 0.0, 120.0)})
+	battle._resolve([Hitbox.new(player, sweep)], arena, false)
+	var p1 := _left_is(pot, 1)
+	battle._resolve([Hitbox.new(player, burst)], arena, false)
+	_check(p1 and _is_smashed(pot), "BREAKABLE: a pot 100 px off in depth is out of the default range but inside a circular one (radius 120): the sweep misses it, the burst breaks it  [%s]" % p1)
+	await _step(2)
+
+	# ---- "纵深够不着": 横向和高度都够得着、只差纵深的才记标记(开着调试绘制的时候; 命中率没掷过是另一回事); 一个判定框对一个目标只记一次
+	var jab := AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 300.0, 300.0)})
+	place.call(slime, 100.0, 112.0)
+	var misses0 := battle.depth_miss_count
+	var marks0 := battle.depth_misses.size()
+	var dealt0 := battle.misses_dealt
+	var s_hp2 := slime.hp
+	var box := Hitbox.new(player, jab)
+	var h1 := not box.reaches(slime) and box.missed_in_depth(slime) and not box.depth_miss_noted.has(slime)
+	battle._resolve([box], arena, false)
+	var h2: bool = (battle.depth_miss_count == misses0 + 1 and battle.depth_misses.size() == marks0 + 1 and str(battle.depth_misses[marks0]["text"]) == "Y MISS" and battle.misses_dealt == dealt0 and slime.hp == s_hp2
+			and (battle.depth_misses[marks0]["pos"] as Vector2).distance_to(box.hit_point(slime)) < 0.01)
+	battle._resolve([box], arena, false)
+	var h3 := battle.depth_miss_count == misses0 + 1
+	battle.debug_draw = false
+	battle._resolve([Hitbox.new(player, jab)], arena, false)
+	var h6 := battle.depth_miss_count == misses0 + 1 and battle.depth_misses.size() == marks0 + 1
+	battle.debug_draw = true
+	place.call(slime, 500.0, 112.0)
+	var far_box := Hitbox.new(player, jab)
+	var h4 := not far_box.reaches(slime) and not far_box.missed_in_depth(slime)
+	place.call(slime, 100.0, 60.0)
+	var h5 := Hitbox.new(player, jab).reaches(slime) and not Hitbox.new(player, jab).missed_in_depth(slime)
+	place.call(slime, 300.0, 50.0)
+	var over_head := Hitbox.new(player, high)
+	var h7 := not over_head.reaches(slime) and not over_head.missed_in_depth(slime)
+	await _step(1)   # 状态面板那一行是每帧重写的
+	var h8 := _hud_label(main, "miss") == "Attacks out of depth range  %d" % (misses0 + 1)
+	_check(h1 and h2 and h3 and h6 and h7 and h8, "DEPTH MISS: a box whose width and height both reach the slime, 112 px down the depth axis, misses in depth; with debug drawing on, resolving it records one Y MISS marker at the hit point, rolls nothing for accuracy, and marks that target once; with it off nothing is recorded; one that falls short in height only is not a depth miss; the status panel counts it  [%s %s %s %s %s %s]" % [h1, h2, h3, h6, h7, h8])
+	_check(h4 and h5, "DEPTH MISS: out of reach sideways as well it is not a depth miss, and a slime within reach is not one either  [%s %s]" % [h4, h5])
+
+	# ---- 飘字的位置: 判定框和包围盒相交时是它们交集的中心(和以前一样); 不相交(判定在它头顶上面)时隔着那一段的中点
+	place.call(slime, 100.0, 0.0)
+	var meet := Hitbox.new(player, jab)
+	var overlap := meet.world_rect().intersection(slime.bounds)
+	var top := Hitbox.new(player, AttackDef.make({"damage": 7, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 400.0, 300.0, 100.0)}))
+	var i1: bool = meet.world_rect().intersects(slime.bounds) and meet.hit_point(slime).distance_to(overlap.get_center()) < 0.01
+	var i2: bool = (not top.world_rect().intersects(slime.bounds) and absf(top.hit_point(slime).y - (top.world_rect().end.y + slime.bounds.position.y) * 0.5) < 0.01
+		and absf(top.hit_point(slime).x - overlap.get_center().x) < 0.01)
+	_check(i1 and i2, "HIT POINT: the number lands at the centre of the box / bbox overlap as before; when the box floats clear above the sprite it lands halfway across the gap  [%s %s]" % [i1, i2])
+	# ---- 伤害数字 / Miss 落在 hit_point 往上 18 的地方(食人魔挪开: 这一刀只打史莱姆, 数字只有那一个)
+	place.call(ogre, 900.0, 0.0)
+	slime.hp = 5000
+	var want := _damage(player, slime, jab)
+	var spot := Hitbox.new(player, jab).hit_point(slime) + Vector2(0, -18)
+	battle._resolve([Hitbox.new(player, jab)], arena, false)
+	var number := _floating_newest(main, "-%d" % want)
+	var evasion := slime.evasion
+	slime.evasion = 1.0e9
+	battle._resolve([Hitbox.new(player, jab)], arena, false)
+	var miss := _floating_newest(main, "Miss")
+	slime.evasion = evasion
+	var marks := battle.depth_misses
+	var miss_mark := marks.size() > 0 and str(marks[marks.size() - 1]["text"]) == "MISS" and (marks[marks.size() - 1]["pos"] as Vector2).distance_to(spot + Vector2(0, 18)) < 0.01
+	_check(number != null and miss != null and number.position.distance_to(spot) < 0.01 and miss.position.distance_to(spot) < 0.01 and miss_mark,
+			"FLOATING TEXT: the damage number and the Miss land at the hit point, 18 px up, and so does the grey MISS marker  [%s %s %s]" % [str(number.position if number != null else Vector2.INF), str(miss.position if miss != null else Vector2.INF), miss_mark])
+	await _drop(main)
+
+
+# ---------------------------------------------------------------- 怪物 AI 的纵深(任务 64): 目标的受击圆在自己的招的纵深范围里才出手, 不在就先凑纵深(原来是"同格"); 每一招按自己的范围算
+func _test_monster_depth() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var world: Node2D = _room(main).world
+	var arena: Arena = _room(main).arena
+	var lane := 416.0
+	## 人物挪回 (400, lane) 站好: 挨过打会被击退, 下面几段都按它站在这儿算
+	var park := func() -> void:
+		player.global_position = _at(main, Vector2(400.0, lane))
+		player.knockback = Vector2.ZERO
+		player.velocity = Vector2.ZERO
+		player._enter_state(Entity.State.IDLE)
+	park.call()
+	player.facing = 1
+	await _step(2)
+
+	# ---- 普攻不写 area: 半格 32 + 人物的受击圆 32 够到 64。隔着格线 54 像素的史莱姆纵深上一步都不用挪(老规则要先走进人物的格):
+	#      横向走到这一招真够得着(判定段向前 5 + 126, 加人物的受击圆 32 = 163 以内)就出招。起点 170 在 attack_range 181 里, 可这一招的判定段够不到那儿
+	var slime := _spawn_monster(main, "slime", Vector2(570.0, lane + 54.0))
+	var y0 := slime.global_position.y
+	slime.ai_enabled = true
+	var struck := await _until(func() -> bool: return slime.state == Entity.State.ATTACK, 40)
+	var reach_x := slime.attack.box.position.x + slime.attack.box.size.x + player.circle_radius()
+	var dx_struck: float = absf(slime.global_position.x - player.global_position.x)
+	_check(struck and absf(slime.global_position.y - y0) < 0.01 and slime.facing == -1 and dx_struck <= reach_x + 0.5,
+		"MONSTER DEPTH: a slime 54 px off the player's line - across the lane line - does not line up in depth at all: it closes the last few px sideways, until its basic attack's range (131 ahead + the player's hurt circle 32) touches the player, and swings (%.1f px away; it set out 170 px off, inside attack_range but out of the move's reach)  [%s]" % [dx_struck, struck])
+	await _until(func() -> bool: return slime.state != Entity.State.ATTACK, 90)
+
+	# ---- 差 80(超出 64): 先凑纵深, 走到够得着的那一帧就出招——离人物的那一行还差 60 来像素, 不必走到同一格
+	slime.global_position = _at(main, Vector2(570.0, lane + 80.0))
+	slime._cooldown = 0.0
+	slime.velocity = Vector2.ZERO
+	var step := slime.move_speed / 60.0 * 0.7071   # 斜着走, 每帧纵深上走这么多
+	var lined := true
+	for i in 60:
+		await _step(1)
+		if slime.state == Entity.State.ATTACK:
+			break
+		lined = lined and slime.global_position.y >= lane + 64.0 - step - 0.5
+	_check(slime.state == Entity.State.ATTACK and lined and slime.global_position.y <= lane + 64.0 + 0.5 and slime.global_position.y >= lane + 64.0 - step - 0.5,
+		"MONSTER DEPTH: 80 px off it closes in depth first and swings the moment the circle is within reach - about 62 px short of the player's line, not on it (%.1f)" % (slime.global_position.y - lane))
+
+	# ---- 每一招按自己的范围算: 隔 70 像素、横向 100。扁的那一招(纵深 +-8)和普攻(半格 32)够不着, 圆的那一招(圆心在前 100、半径 40)碰得到人物的受击圆——只剩它能出
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "t_picker", "scene": "res://scenes/slime.tscn", "name": "T Picker", "hp": 30, "cost": 10, "attack_range": 300, "move_speed": 200,   # 给了移速才考得出"该站着等的时候不往前挤"(不写是站着不动)
+		"attack": {"box": [0, 0, 200, 80]},
+		"skills": [{"name": "Flat", "cooldown": 0, "range": [0, 400], "weight": 5, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 200, 80], "area": {"rect": [0, -8, 200, 16]}, "damage": 3}]},
+			{"name": "Round", "cooldown": 0, "range": [0, 400], "weight": 5, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 200, 80], "area": {"circle": [100, 0, 40]}, "damage": 3}]}]},
+		{"id": "t_basic", "scene": "res://scenes/slime.tscn", "name": "T Basic", "hp": 30, "cost": 10, "attack_range": 181, "move_speed": 75, "attack": {"box": [5, 0, 126, 71]}}]})
+	MonsterDB._loaded = true
+	slime.queue_free()
+	park.call()
+	await _step(1)
+	var picker := MonsterDB.spawn("t_picker") as Monster
+	picker.position = _at(main, Vector2(500.0, lane + 70.0))
+	picker.ai_enabled = false
+	world.add_child(picker)
+	await _step(2)
+	var r := player.circle_radius()
+	var k1 := (MonsterDB.errors.is_empty() and picker._depth_reaches(player) and not picker.attack.ground_area().depth_reaches(70.0, r) and not picker.skills[0].ground_area().depth_reaches(70.0, r)
+		and picker.skills[1].ground_area().depth_reaches(70.0, r))
+	var only_round := true
+	var seen: Dictionary = {}
+	for i in 200:
+		only_round = only_round and picker._pick_move(100.0, player) == 1
+		seen[picker._pick_move(100.0)] = true
+	var k2 := only_round and seen.size() == 3 and seen.has(Monster.BASIC) and seen.has(0) and seen.has(1)
+	var moves: Array = []
+	battle.monster_skill.connect(func(m: Monster, s: MonsterDef.Skill) -> void: moves.append([m, s]))
+	picker.ai_enabled = true
+	await _step(4)
+	var k3: bool = moves.size() == 1 and moves[0][0] == picker and (moves[0][1] as MonsterDef.Skill).display_name == "Round" and absf(picker.global_position.y - (lane + 70.0)) < 0.01
+	_check(k1 and k2 and k3,
+		"MONSTER DEPTH: each move goes by its own area - 70 px off and 100 ahead, the basic attack (32 deep) and the flat skill (8 deep) cannot reach the player and are left out, the round one (a circle 100 ahead, 40 in radius) can, so that is the one it uses without moving in depth; asked without a target every move stays in the pool  [%s %s %s]" % [k1, k2, k3])
+
+	# ---- 某一招够得着它的受击圆、横向也进了站位的距离(attack_range 300 的 7 成半 = 225), 但两次出手之间的间隔还没到: 站着等, 不往人物身上挤。
+	#      一只靠技能(圆的那一招: 站在 (500, +70) 圆碰得到, 普攻在这儿够不着), 一只只有普攻(和史莱姆同一个普攻: 向前 131 + 32 = 163, 站在 120 远)
+	await _until(func() -> bool: return picker.state != Entity.State.ATTACK, 90)
+	park.call()
+	picker._cooldown = 5.0
+	picker.global_position = _at(main, Vector2(500.0, lane + 70.0))
+	picker.velocity = Vector2.ZERO
+	var waiter := MonsterDB.spawn("t_basic") as Monster   # 和真的史莱姆同一个普攻: 向前 5 + 126
+	waiter.position = _at(main, Vector2(520.0, lane))
+	waiter._cooldown = 5.0
+	world.add_child(waiter)
+	await _step(12)
+	var k4 := picker.global_position.distance_to(_at(main, Vector2(500.0, lane + 70.0))) < 0.01 and picker.state != Entity.State.ATTACK
+	var k5 := waiter.global_position.distance_to(_at(main, Vector2(520.0, lane))) < 0.01 and waiter.state != Entity.State.ATTACK
+	_check(k4 and k5, "MONSTER DEPTH: lined up, sideways inside its standing distance and its move able to reach, with the pause between moves still running, it stands and waits instead of crowding the player - the same for a monster whose only move is its basic attack  [%s %s]" % [k4, k5])
+	waiter.queue_free()
+	await _step(1)
+
+	# ---- 出招的时候把目标交给 _pick_move(够不着的招进不了候选): 连着出 24 回。候选里要是混进了别的招(权重 1 / 5 / 5),
+	# 24 回都抽到圆的那一招的可能不到千万分之一——只出一回的话有 5 / 11 是它, 考不出这一条
+	park.call()   # 还站在只有圆的那一招够得着的地方
+	var only_round_used := true
+	for i in 24:
+		picker._cooldown = 0.0
+		picker._skill_cooldowns.fill(0.0)
+		picker.cancel_attack()
+		picker._enter_state(Entity.State.IDLE)
+		moves.clear()
+		only_round_used = only_round_used and picker._use_move(player) and moves.size() == 1 and (moves[0][1] as MonsterDef.Skill).display_name == "Round"
+	picker.cancel_attack()
+	picker._enter_state(Entity.State.IDLE)
+	moves.clear()
+	_check(only_round_used, "MONSTER DEPTH: attacking hands the target to the pick - 24 attacks in a row are all the one move that reaches the player  [%s]" % only_round_used)
+
+	# ---- 什么招都没有的怪: 纵深上走到人物的受击圆碰到自己的就算凑齐了(32 以内); 站在那儿之后也是站着不动
+	var meek := MonsterDB.spawn("t_picker") as Monster
+	meek.attack = null
+	meek.skills.clear()
+	meek.position = _at(main, Vector2(570.0, lane + 40.0))
+	meek.ai_enabled = false
+	world.add_child(meek)
+	await _step(2)
+	var m1 := not meek._depth_reaches(player)
+	meek.global_position = _at(main, Vector2(570.0, lane + 30.0))
+	var m2 := meek._depth_reaches(player)
+	meek.ai_enabled = true
+	await _step(8)
+	var m3 := meek.global_position.distance_to(_at(main, Vector2(570.0, lane + 30.0))) < 0.01
+	_check(m1 and m2 and m3, "MONSTER DEPTH: a monster with no move at all is 'lined up' once it stands within the player's hurt circle (40 px off no, 30 px off yes), and then it just stands there  [%s %s %s]" % [m1, m2, m3])
+	picker.queue_free()
+	meek.queue_free()
+
+	# ---- 近身的招横向也要真够得着才出: 判定段向前 100 + 人物的受击圆 32 = 132 以内。attack_range 配的是 300(站位的距离是它的 7 成半 = 225)——
+	#      起点横向 200: 在 attack_range 里、也在站位的距离里, 可这一招够不着, 所以接着走近, 到 132 以内才出招; 左右两边各一只(范围按"朝着它"摆)。
+	#      反过来: 招够得着、人还在站位的距离之外(attack_range 150 的 7 成半 = 112.5, 招向前 200 + 32 = 232 够得着 130 远的)——照样马上出, 不先走近
+	#      飞行物不看横向: 放出去之后自己会飞, 横向由 range 管——判定段只有 50 长的飞行物, 隔 200 照样出; 纵深还是要够得着, 而且按它自己的范围算:
+	#      普攻(纵深 +-32)够得着隔 50 的, 判定段写成了 +-8 的飞行物(够到 40)够不着——这时只出普攻; 隔 30 两样都够得着。
+	#      隔 110(超出 64)的远程怪(不写移速 = 站着不动, 永远凑不齐)一直不放
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "t_short", "scene": "res://scenes/slime.tscn", "name": "T Short", "hp": 30, "cost": 10, "attack_range": 300, "move_speed": 240, "attack": {"box": [0, 0, 100, 80]}},
+		{"id": "t_long", "scene": "res://scenes/slime.tscn", "name": "T Long", "hp": 30, "cost": 10, "attack_range": 150, "move_speed": 240, "attack": {"box": [0, 0, 200, 80]}},
+		{"id": "t_archer", "scene": "res://scenes/slime.tscn", "name": "T Archer", "hp": 30, "cost": 10, "attack_range": 300, "keep_distance": 600,
+			"skills": [{"name": "Far Bolt", "cooldown": 0, "range": [0, 500], "weight": 5, "hits": [{"kind": "shot", "from": 0.1, "speed": 600, "range": 600, "box": [0, 0, 50, 60], "damage": 3}]}]},
+		{"id": "t_mixed", "scene": "res://scenes/slime.tscn", "name": "T Mixed", "hp": 30, "cost": 10, "attack_range": 300,
+			"attack": {"box": [0, 0, 200, 80]},
+			"skills": [{"name": "Narrow Bolt", "cooldown": 0, "range": [0, 500], "weight": 5, "hits": [{"kind": "shot", "from": 0.1, "speed": 600, "range": 600, "box": [0, 0, 50, 60], "area": {"rect": [0, -8, 50, 16]}, "damage": 3}]}]}]})
+	MonsterDB._loaded = true
+	park.call()
+	await _step(1)
+	var long_arm := MonsterDB.spawn("t_long") as Monster
+	long_arm.position = _at(main, Vector2(530.0, lane))
+	world.add_child(long_arm)
+	await _step(2)
+	var l1 := long_arm.state == Entity.State.ATTACK and long_arm.global_position.distance_to(_at(main, Vector2(530.0, lane))) < 0.01
+	long_arm.queue_free()
+	var mixed := MonsterDB.spawn("t_mixed") as Monster
+	mixed.position = _at(main, Vector2(600.0, lane + 50.0))
+	mixed.ai_enabled = false
+	world.add_child(mixed)
+	await _step(2)
+	var only_basic := true
+	var pool_far: Dictionary = {}
+	var pool_near: Dictionary = {}
+	for i in 200:
+		only_basic = only_basic and mixed._pick_move(200.0, player) == Monster.BASIC
+		pool_far[mixed._pick_move(200.0)] = true
+	mixed.global_position = _at(main, Vector2(600.0, lane + 30.0))
+	for i in 200:
+		pool_near[mixed._pick_move(200.0, player)] = true
+	var l2 := only_basic and pool_far.size() == 2 and pool_near.size() == 2
+	_check(l1, "MONSTER REACH: a move that reaches past the standing distance is used at once - 130 px off, outside hold (112) but inside the move's reach (232), the monster swings without taking a step  [%s]" % l1)
+	_check(l2, "MONSTER REACH: a shot's depth is judged by its own area - a bolt only 16 deep reaches 40 px of depth, so 50 px off only the basic attack (64) is picked; 30 px off both are; asked without a target both stay in the pool  [%s]" % l2)
+	mixed.queue_free()
+	park.call()
+	await _step(1)
+	var right := MonsterDB.spawn("t_short") as Monster
+	var left := MonsterDB.spawn("t_short") as Monster
+	var archer := MonsterDB.spawn("t_archer") as Monster
+	var far := MonsterDB.spawn("t_archer") as Monster
+	for pair: Array in [[right, Vector2(600.0, lane)], [left, Vector2(200.0, lane)], [archer, Vector2(600.0, lane + 40.0)], [far, Vector2(600.0, lane + 110.0)]]:
+		(pair[0] as Monster).position = _at(main, pair[1])
+		world.add_child(pair[0])
+	await _step(1)
+	var n0 := right.state != Entity.State.ATTACK and left.state != Entity.State.ATTACK and right.velocity.x != 0.0 and left.velocity.x != 0.0
+	var first_dx := {}
+	for i in 90:
+		await _step(1)
+		for m: Monster in [right, left]:
+			if m.state == Entity.State.ATTACK and not first_dx.has(m):
+				first_dx[m] = absf(m.global_position.x - player.global_position.x)
+	var n1 := first_dx.has(right) and first_dx.has(left) and (first_dx[right] as float) <= 132.5 and (first_dx[left] as float) <= 132.5
+	var n2 := right.facing == -1 and left.facing == 1
+	var n3 := archer.global_position.distance_to(_at(main, Vector2(600.0, lane + 40.0))) < 0.01 and (archer.state == Entity.State.ATTACK or archer._cooldown > 0.0)
+	_check(n0 and n1 and n2, "MONSTER REACH: a melee move is used only once its range touches the target's hurt circle - 200 px off, inside attack_range (300) and inside the standing distance (225), the monsters keep closing in and swing at 132 or less, from either side (range laid out towards the target)  [%s %s %s]" % [n0, n1, n2])
+	var n4 := far.state != Entity.State.ATTACK and far._cooldown <= 0.0
+	_check(n3 and n4, "MONSTER REACH: a shot is not held back by that - it flies on its own, so sideways only its range counts: a 50-long bolt is fired from 200 px off; in depth it still has to reach - an archer 110 px off the player's line, unable to walk, never fires  [%s %s]" % [n3, n4])
+	for m: Monster in [right, left, archer, far]:
+		m.queue_free()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("slime") != null, "MONSTER DEPTH: the real monster table loads again after the test one  %s" % str(MonsterDB.errors))
+	await _drop(main)
+
+
+# ---------------------------------------------------------------- 纵轴判定的界面(任务 64): 状态面板的命中规则那一行、纵深够不着的计数, 中英文
+func _test_hit_area_ui() -> void:
+	var main := await _spawn_main()
+	var hud: CanvasLayer = main.get_node("HUD")
+	_check(hud._rule_label.text == "Hit rule:   range meets hurt circle  +  heights overlap\njumping raises the bbox, so low attacks miss\ncharacters never block each other, only terrain does"
+		and _hud_label(main, "miss") == "Attacks out of depth range  0" and _hud_label(main, "lane").begins_with("Lane   Y"),
+		"HIT RULE UI: the status panel states the rule - a range meeting the hurt circle plus overlapping heights - and counts the attacks that fell short in depth; the lane readout stays as a reference")
+	I18n.set_locale("zh_CN")
+	await _step(2)   # 那一行计数是每帧重写的
+	_check(hud._rule_label.text == "命中规则:   地面上的范围碰到受击圆  +  高度重合\n跳跃会抬高包围盒, 低位攻击因此落空\n角色之间不卡位, 只有地形卡位" and _hud_label(main, "miss").begins_with("纵深够不着"),
+		"HIT RULE UI: the same in Chinese")
+	I18n.set_locale("en")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 跳跃
@@ -12835,7 +13657,7 @@ func _test_breakables() -> void:
 	_check(cracked and at_hit == 0.0 and player.state != Entity.State.ATTACK and _left_is(crate, 1) and _left_is(beyond, 2)
 		and battle.breakables.has(crate) and battle.obstacles.has(crate) and hit_by == [player] and smashed.is_empty(),
 		"BREAKABLE: one swing counts as one hit - a crate that takes 2 is only cracked and still blocks; a box that stays out for several frames does not hit it twice, and the player does not freeze for it; one on the same lane but beyond the box is not touched")
-	_check(landed[0] == 0 and battle.hits_dealt == 0 and battle.misses_dealt == misses0 and battle.lane_miss_count == 0,
+	_check(landed[0] == 0 and battle.hits_dealt == 0 and battle.misses_dealt == misses0 and battle.depth_miss_count == 0,
 		"BREAKABLE: hitting it is not a hit on a fighter - no hit_landed, nothing in the hit / miss statistics, and 0% accuracy does not matter")
 
 	# ---- 再挨一下就碎了: 当场不挡路、从两份登记表里注销、发信号、放一滩碎片、到帧末释放; 人物能从它站的地方走过去
@@ -12853,11 +13675,11 @@ func _test_breakables() -> void:
 	Input.action_release("move_right")
 	_check(player.global_position.x > foot.x + 55.0 + 33.0, "BREAKABLE: ...and the player now walks straight through where it stood (%.0f)" % player.global_position.x)
 
-	# ---- 同格才打得中(分格照旧): 判定框碰到了受击框、但人物在另一格 -> 从它身上穿过去。
-	# 它的格按占地区域的中心算: 一个跨在格线上的木箱(上沿在第 1 格、中心在第 2 格)算第 2 格的
+	# ---- 纵深够不着的不打(任务 64): 判定在地上的范围(纵深半格 32)碰到木箱的受击圆才算——圆心 = 占地区域的中心, 半径是占地宽度 110 的一半 55,
+	# 一共够到 87 像素。人物站在下面那一行: 中心离它 112 像素的木箱够不着, 16 像素的那只够得着
 	crate = _spawn_breakable(main, "crate", Vector2(540.0, lane))
-	var straddle := _spawn_breakable(main, "crate", Vector2(700.0, lane + 50.0))
-	var other := lane + 96.0
+	var straddle := _spawn_breakable(main, "crate", Vector2(700.0, lane + 96.0))
+	var other := lane + 112.0
 	player.global_position = _at(main, Vector2(400.0, other))
 	player.velocity = Vector2.ZERO
 	player.facing = 1
@@ -12865,9 +13687,9 @@ func _test_breakables() -> void:
 	var hits0 := hit_by.size()
 	player.start_attack(_smash_def())
 	await _step(45)
-	_check(arena.lane_of(lane) != arena.lane_of(other) and arena.lane_of(straddle.global_position.y) == arena.lane_of(lane)
-		and arena.lane_of(straddle.foot().y) == arena.lane_of(other) and _left_is(crate, 2) and _left_is(straddle, 1) and hit_by.size() == hits0 + 1,
-		"BREAKABLE: a box that overlaps it but comes from the next lane passes through - lanes count for breakables as for fighters; one straddling the lane line (top edge in lane 1, centre in lane 2) belongs to the lane of its footprint's centre and takes the hit from there")
+	_check(is_equal_approx(crate.circle_radius(), 55.0) and crate.foot().y - other == -112.0 and straddle.foot().y - other == -16.0
+		and _left_is(crate, 2) and _left_is(straddle, 1) and hit_by.size() == hits0 + 1,
+		"BREAKABLE: a box whose hurt circle is clear of the swing's depth range passes through - depth counts for breakables as for fighters (the swing's half lane 32 + the box's own radius 55 reach 87 px); one whose centre is 16 px from the player's line takes the hit")
 	player.global_position = _at(main, Vector2(400.0, lane))
 	player.velocity = Vector2.ZERO
 	await _step(2)
@@ -12875,7 +13697,7 @@ func _test_breakables() -> void:
 	var same := await _until(func() -> bool: return _left_is(crate, 1), 12)
 	await _step(40)
 	_check(same and _left_is(straddle, 1) and hit_by.size() == hits0 + 2,
-		"BREAKABLE: ...the same swing from the crate's own lane cracks that one and leaves the straddling one alone")
+		"BREAKABLE: ...the same swing from the crate's own line cracks that one and leaves the other alone - 96 px away, 9 px out of the swing's depth range")
 	await _idle_field(main, player)   # 这一下的判定框还在场上(活 3 帧), 等它没
 	await _clear_breakables(main)
 
@@ -13003,17 +13825,17 @@ func _test_breakables() -> void:
 		"BREAKABLE: ...a strike is never spent - the same swing breaks the crate and lands on the monster crowding it")
 	await _clear_field(main)
 
-	# ---- 持续区域: 每个节拍各算一下, 不看格; 脚在椭圆里的才算
+	# ---- 持续区域: 每个节拍各算一下, 不看高度也不看格; 受击圆碰到椭圆的才算(石头的圆是占地 154 的一半 77: 中心离椭圆 137 像素的那只碰不到)
 	player.global_position = _at(main, Vector2(400.0, lane))
 	player.velocity = Vector2.ZERO
 	player.facing = 1
 	crate = _spawn_breakable(main, "boulder", Vector2(729.0, lane - 20.0))   # 中心跟前 20 像素, 在另一格里: 区域不看格
-	var far := _spawn_breakable(main, "boulder", Vector2(729.0, lane + 130.0))   # 同一列, 但在椭圆外面
+	var far := _spawn_breakable(main, "boulder", Vector2(1140.0, lane - 20.0))   # 同一行, 但在椭圆外面(横向差 411, 椭圆的横向半径 274)
 	hits0 = hit_by.size()
 	Field.open(arena, player, SkillDB.attack(SkillDB.skill("searing_ground"), 1))   # 中心在人物前面 329: (729, lane), 横向 274 / 纵深 110
 	var ticked := await _until(func() -> bool: return hit_by.size() >= hits0 + 3, 80)
 	_check(ticked and hit_by.size() == hits0 + 3 and _is_smashed(crate) and _left_is(far, 3),
-		"BREAKABLE: a field ticks a boulder inside its ellipse once per beat until it breaks (3 beats), whatever lane it is in; one 130 px deeper is outside and never touched")
+		"BREAKABLE: a field ticks a boulder whose hurt circle touches the ellipse once per beat until it breaks (3 beats), whatever lane it is in; one 137 px clear of it is never touched")
 	await _clear_field(main)
 	await _clear_breakables(main)
 
@@ -13037,9 +13859,9 @@ func _test_breakables() -> void:
 	for i in 6:
 		_spawn_breakable(main, "t_box", Vector2(880.0 + 44.0 * float(i), lane), 1)                      # 1 级、没有难度
 		_spawn_breakable(main, "t_box", Vector2(880.0 + 44.0 * float(i), lane + 80.0), 5, hard)   # 5 级、金币 x2 掉落率 x4
-	# 3 级、必掉装备的三个箱子摆在更深的一格(下面两招都在第 1 / 第 2 格, 够不着它): 最后直接打碎, 看掉出来的装备是哪一档
+	# 3 级、必掉装备的三个箱子摆在更深的地方(下面两招够不着它: 第二招从 lane + 80 打, 纵深半格 32 + 这种箱子的受击圆 35.5 只到 67.5): 最后直接打碎, 看掉出来的装备是哪一档
 	for i in 3:
-		_spawn_breakable(main, "t_gear", Vector2(880.0 + 50.0 * float(i), lane + 136.0), 3)
+		_spawn_breakable(main, "t_gear", Vector2(880.0 + 50.0 * float(i), lane + 160.0), 3)
 	var items0 := _ground(world).size()
 	var piles0 := _piles(world).size()
 	var gold0 := run.gold
@@ -15004,6 +15826,9 @@ func _test_combo() -> void:
 
 	# 攻击中按下的键缓冲着: 到了 cancel_from 就接下一段, 中间不回到站立(先等上一段播完、连击也过了期)
 	await _step(60)
+	# 前面几下的前冲把人物带到了 450 开外: 人物和靶子都摆回去(任务 64 起按脚底上的受击圆算, 人物跑到了靶子右边、还朝右砍是够不着它的)
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.velocity = Vector2.ZERO
 	ogre.global_position = _at(main, Vector2(440.0, 416.0))
 	ogre.knockback = Vector2.ZERO
 	hp0 = ogre.hp
@@ -16913,8 +17738,9 @@ func _test_strike() -> void:
 	_check(slime.hp == hp0 - dmg and battle.hits_dealt == dealt0 + 1 and _strikes_of(player).is_empty(), "STRIKE: ...and no more than once: the same box does not strike the same target twice")
 	slime.global_position = Vector2(1000.0, lane)
 
-	# ---- 格和朝向都是放出去那一刻的: 判定区放出来的时候前面没有目标; 人接着换了格、转了身, 它还在原来那一格、还朝原来那边——
-	# 这时摆进去的: 原来那一格里的挨打, 人换过去的那一格里的不挨打(哪怕个子高、够得着判定框)
+	# ---- 地上的范围和朝向都是放出去那一刻的: 判定区放出来的时候前面没有目标; 人接着往下换了格、转了身, 它还在原来的位置、还朝原来那边——
+	# 这时摆进去的: 原来那一行里的挨打, 人换过去的那一行里的不挨打(哪怕个子高、够得着判定框; 食人魔的受击圆是占地 121 的一半 60.5,
+	# 加上判定的半格 32 够到 92.5, 所以要隔 112 才在纵深范围之外)
 	var long := AttackDef.make({"duration": 1.0, "active_from": 0.1, "active_to": 0.5, "box": Rect2(4, 0, 120, 120), "damage": 10, "knockback": 0.0,
 		"hitstop": 0.0, "stun": 0.0, "lunge": 0.0})
 	var x_long := player.global_position.x
@@ -16922,19 +17748,20 @@ func _test_strike() -> void:
 	var out := await _until(func() -> bool: return not _strikes_of(player).is_empty(), 12)
 	var wall: Strike = _strikes_of(player)[0] if not _strikes_of(player).is_empty() else null
 	var wall_rect: Rect2 = wall.hitboxes[0].world_rect() if wall != null else Rect2()
-	player.global_position = _at(main, Vector2(400.0, lane + 64.0))
+	var gone := lane + 112.0   # 人物待会儿换到的那一行: 出了判定的纵深范围
+	player.global_position = _at(main, Vector2(400.0, gone))
 	player.facing = -1
-	var near := _spawn_monster(main, "slime", Vector2(460.0, lane))        # 判定区所在的那一格
-	var tall := _spawn_monster(main, "ogre", Vector2(460.0, lane + 64.0))  # 人物换到的那一格(隔两格): 个子高, 身子够进了判定框
+	var near := _spawn_monster(main, "slime", Vector2(460.0, lane))      # 判定区所在的那一行
+	var tall := _spawn_monster(main, "ogre", Vector2(460.0, gone))       # 人物换到的那一行: 个子高, 身子够进了判定框的高度
 	for m in [near, tall]:
 		m.max_hp = 5000
 		m.hp = 5000
 	await _step(2)
 	_check(out and wall != null and wall.hitboxes[0].world_rect() == wall_rect and wall.global_position == Vector2(x_long, lane) and wall.facing == 1,
-		"STRIKE: after its owner moves two lanes down and turns around, the strike is still in the old lane, still facing the old way")
+		"STRIKE: after its owner moves 112 px down and turns around, the strike is still on its old line, still facing the old way")
 	var struck := await _until(func() -> bool: return near.hp < 5000, 10)
 	_check(struck and near.hp == 5000 - _damage(player, near, long) and tall.hp == 5000,
-		"STRIKE: ...so it strikes what now stands in the lane (and the box) it was let out in, and not the tall monster in the lane its owner went to, though that one reaches into the box")
+		"STRIKE: ...so it strikes what now stands on the line (and in the box) it was let out on, and not the tall monster on the line its owner went to, 112 px out of its depth range though that one reaches into the box")
 	await _until_freed(wall, 60)
 	near.free()
 	tall.free()
@@ -17112,8 +17939,9 @@ func _test_projectile_field() -> void:
 		m.max_hp = 5000
 		m.hp = 5000
 		row.append(m)
-	# 隔一格的高个子: 判定框够得着它, 挡住它的只有"不同格"(矮的史莱姆本来就从刀底下过, 考不到分格)
-	var off := _spawn_monster(main, "ogre", Vector2(600.0, 480.0))
+	# 隔 112 像素的高个子: 横向和高度都够得着它, 挡住它的只有纵深——飞行物的范围在它自己脚下那一格(半格 32), 够不到 32 + 食人魔的受击圆 60.5 之外
+	# (矮的史莱姆本来就从刀底下过, 考不到纵深)
+	var off := _spawn_monster(main, "ogre", Vector2(600.0, lane + 112.0))
 	off.max_hp = 5000
 	off.hp = 5000
 	carriers.clear()
@@ -17123,7 +17951,7 @@ func _test_projectile_field() -> void:
 	for m in row:
 		row_ok = row_ok and m.hp == 5000 - dmg
 	_check(row_ok and off.hp == 5000 and carriers.size() == 3 and battle.hazards.is_empty(),
-		"SHOT: one blade passes through a row of three monsters and hits each of them once; a tall monster one lane over is untouched (lanes still rule for shots)")
+		"SHOT: one blade passes through a row of three monsters and hits each of them once; a tall monster 112 px off in depth is untouched (the shot's depth range rules for shots)")
 
 	# 朝左
 	await _clear_field(main)
@@ -17231,20 +18059,23 @@ func _test_projectile_field() -> void:
 	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 151.0) and dummy.attack_power == 100,
 		"FIELD DEBUFF: ...and when its time is up the monster is back to its own speed and attack")
 
-	# 不看格: 脚底落在椭圆里的都算, 哪怕和人物不在同一格; 出了椭圆的不打
-	# (椭圆: 横 274 纵 110, 开在人物前面 329; 近处的隔一格在椭圆里, 远处的隔两格 / 右边的出了椭圆)
+	# 不看高度, 也不看格: 受击圆碰到椭圆的都算, 哪怕和人物不在同一格(任务 64: 脚底出了一点椭圆、圆还搭在椭圆上的也挨打); 圆整个出了椭圆的不打
+	# (椭圆: 横 274 纵 110, 开在人物前面 329; 近处的隔一格在椭圆里, 再下去 28 像素的那只脚底在椭圆外、受击圆(半径 38.5)还碰得到,
+	#  隔 154 的那只 / 右边的那只碰不到)
 	await _clear_field(main)
 	var near := _spawn_monster(main, "slime", Vector2(729.0, 480.0))
-	var far := _spawn_monster(main, "slime", Vector2(729.0, 544.0))
+	var edge := _spawn_monster(main, "slime", Vector2(729.0, 538.0))
+	var far := _spawn_monster(main, "slime", Vector2(729.0, 570.0))
 	var side := _spawn_monster(main, "slime", Vector2(1060.0, lane))
-	for m in [near, far, side]:
+	for m in [near, edge, far, side]:
 		m.max_hp = 5000
 		m.hp = 5000
 	slows[0] = 0
 	await _cast_now(main, SkillDB.attack(ground, 1))
 	var wide := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
-	_check(wide and near.hp == 5000 - tick and far.hp == 5000 and side.hp == 5000 and near.debuffs.has("Searing Slow") and slows[0] == 1,
-		"FIELD: a patch ignores lanes - anything whose feet are inside the ellipse is struck, one lane over or not; outside the ellipse nothing is touched")
+	_check(wide and near.hp == 5000 - tick and edge.hp == 5000 - tick and far.hp == 5000 and side.hp == 5000
+		and near.debuffs.has("Searing Slow") and edge.debuffs.has("Searing Slow") and slows[0] == 2,
+		"FIELD: a patch ignores lanes and height - anything whose hurt circle touches the ellipse is struck, one lane over or not, feet just outside it or not; a circle clear of the ellipse is never touched")
 
 	# 跟着人物走的
 	await _clear_field(main)

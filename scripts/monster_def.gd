@@ -53,6 +53,9 @@ var ailment_resist := 0.0
 var immune: PackedStringArray = []
 ## 脚底占地(宽 × 纵深), 只用于地形卡位
 var footprint := Vector2(66, 33)
+## 受击圆的半径(像素, 任务 64; 配置里的 hurt_radius): 圆心 = 脚底, 别人的攻击 / 技能在地上的范围(HitArea)碰到它才打得着(见 Hitbox.reaches)。
+## <= 0 = 没写, 取占地(footprint)宽度的一半
+var hurt_radius := -1.0
 ## 普攻; null = 这种怪没有普攻(只靠技能打架, 见 skills)
 var attack: AttackDef = null
 ## 技能, 按配置里的顺序; 空 = 只有普攻(或者不会攻击)
@@ -62,7 +65,7 @@ var skills: Array[Skill] = []
 var crit := 0.0
 var accuracy := 0.0
 var evasion := 0.0
-## 与玩家同格且横向距离小于它时出普攻
+## 人物的受击圆在某一招的纵深范围里、横向距离不超过它时, 那一招出得了(任务 64, 见 Monster._pick_move)
 var attack_range := 165.0
 ## 玩家横向距离小于它时追击
 var aggro_range := 1152.0
