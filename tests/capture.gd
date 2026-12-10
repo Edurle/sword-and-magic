@@ -193,11 +193,45 @@ const DIR_ACTION := {
 }
 ## 物品栏窗口(右下角)外面的一个点
 const OUTSIDE := Vector2(400.0, 250.0)
+## 任务 65 起翠郁大陆的八个地牢刷的是生成的怪物(怪物表的 picture, 见 _capture_monsters)。78 之前的老镜头是按史莱姆 / 食人魔那一套摆的
+## (站位 / 几刀打死 / 出手的时刻), 所以开局先把八个地牢的刷怪表换回老的(_classic_rosters: 只在内存里, 不写盘; 房间是走进去才刷怪的, 进地牢之前换好就行),
+## --part=monsters 那一组拍之前读回真的(_real_spawns)。写法同 data/world.json 的 monsters / elites / boss / boss_minions(任务 65 之前的样子)
+const OLD_ROSTERS := {
+	"forest_trail": [[{"id": "slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+	"bloomway": [[{"id": "spore_slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+	"elder_canopy": [[{"id": "spore_slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+	"thunder_ruins": [[{"id": "slime", "weight": 2}, {"id": "ogre", "from": 0.35, "max": 2}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+	"crystal_roots": [[{"id": "spore_slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+	"still_lake": [[{"id": "spore_slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+	"root_labyrinth": [[{"id": "spore_slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_warlord", [{"id": "slime"}]],
+	"poison_marsh": [[{"id": "slime"}, {"id": "ogre", "from": 0.35}], [{"id": "ogre"}], "ogre_boss", [{"id": "slime"}]],
+}
+## 换回老的之前记下的真刷怪表: 地牢 id -> [monsters, elites, boss, boss_minions]
+var _saved_rosters := {}
+## 希尔瓦娜八个地牢各自的三种普通怪(79b ~ 79i 的图鉴, 从小到大)和那几张 / Boss 房那几张的文件名
+const SYLVANA_KINDS := [["forest_trail", "spore_moth", "sporeling", "snare_vine"], ["bloomway", "pollen_wisp", "petal_assassin", "bloom_maw"],
+	["elder_canopy", "orchid_drake", "wind_hawk", "canopy_ape"], ["thunder_ruins", "blast_beetle", "web_weaver", "scythe_mantis"],
+	["crystal_roots", "crystal_mite", "crystal_scorpion", "root_lurker"], ["still_lake", "marsh_toad", "lily_snake", "lake_wraith"],
+	["root_labyrinth", "glow_beetle", "myconid", "root_guard"], ["poison_marsh", "mud_eel", "mud_sludge", "marsh_croc"]]
+const KIND_SHOTS := ["79b_greenhouse_kinds", "79c_bloomway_kinds", "79d_canopy_kinds", "79e_hive_kinds", "79f_crystal_kinds", "79g_lake_kinds", "79h_labyrinth_kinds", "79i_marsh_kinds"]
+const BOSS_SHOTS := ["79j_greenhouse_boss", "79k_bloomway_boss", "79l_canopy_boss", "79m_hive_boss", "79n_crystal_boss", "79o_lake_boss", "79p_labyrinth_boss", "79q_marsh_boss"]
+## 图鉴那一行: 怪站在地面的最前排(最高的 380 也不出屏幕上沿, 头顶的名字还放得下)
+const LINEUP_Y := 584.0
+
 ## 拍系统菜单 / 选项窗口的时候鼠标放的地方: 窗口里不在任何按钮上的一点(页签那一行的右边)。
 ## 以前用的是 (640, 200): 选项窗口加高到 512 之后(任务 60 多了一个开关)那一点落在 Game 页第一行的语言按钮上, 会拍出悬停的样子
 const MENU_IDLE := Vector2(640.0, 163.0)
 
 var _out := "/tmp/sam_shots"
+## 79 ~ 79s 是希尔瓦娜的怪物(任务 65; 只拍这一段: 命令后面加 -- --part=monsters): 生成的 32 张图接成了怪物表的 picture——一张图当画面, 不用做场景、
+## 不用切序列帧, 站 / 走 / 出招 / 受击 / 倒地 / 起身 / 死亡都是程序动的(见 PictureAnim)。这一组用的是真的刷怪表(别处的老镜头都换回了史莱姆 / 食人魔, 见 _classic_rosters):
+## 79 是孢子温室的第一个普通房间(游戏自己刷出来的: 这一遍刷到的是四只毒粉蝶, 面板都开着——新人物进游戏看到的第一间)、
+## 79b ~ 79i 是八个地牢各一张图鉴(每个地牢的三种普通怪站成一排, 朝右 = 图本来的朝向, 人物站在最右边; 头顶写着等级和名字; 三块面板和说明面板都收起来;
+## 有生成背景的那两个地牢——孢子温室 / 毒沼泽——用自己的背景, 别的是程序画的地面)、79j ~ 79q 是八个地牢的 Boss 房(各自的头目和跟班, 游戏自己刷出来的,
+## 一进房就关掉 AI——都站在刷出来的地方; 镜头缩到一半、对着头目, 同 15b; 人物挪到头目的右下角、进 Boss 房的横幅收起来, 不挡着看头目)、
+## 79r 是姿势和调试绘制(单房间, 三块面板和说明面板都收起来, 人物站到最右边): 悬空的毒粉蝶(受击框抬起来了、受击圆(白)和影子还在脚底)、
+## 出招往前扑的孢子小妖(橙色的框 = 它这一招在地上的范围), 先往后甩再往前抽的捕人藤、被打倒躺在地上的花灵刺客(受击框还是站着的那一块); 79s 是中文的一张图鉴。
+
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
 var _lethal: AttackDef = null
@@ -804,7 +838,8 @@ func _capture_resources() -> void:
 	player.global_position = place.to_global(Vector2(640.0, 560.0))   # 开局那一排: 木牌在左前(400, 588), 卫兵在它右边(560, 592)
 	player.velocity = Vector2.ZERO
 	player.facing = -1
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着。别挪到 (200, 640): 那是快捷栏第 2 格的角上, 这一下移动系统送回来了就在那一格画出悬停的白框、
+	# 没送到就不画——同一份代码两遍拍出来不一样(任务 65 查出来的: 63 ~ 63i 有一遍多了框; 基线自己两遍里 76 ~ 78 那 10 张不稳, 也只差它)
 	await _step(4)
 	await _shot("63_town_backdrop")
 	# 63b. 东门通往 Absus 的门: 区域自己配的画面(任务 57 起七个大陆都配了生成的图)
@@ -888,7 +923,7 @@ func _capture_resources() -> void:
 	var crate := _put_breakable(main, "supply_crate", Vector2(640.0, 500.0))
 	player.global_position = Vector2(560.0, 500.0)
 	player.facing = 1
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	await _step(4)
 	await _shot("63f_crate_idle")
 	var jab := AttackDef.make({"damage": 1, "duration": 0.4, "active_from": 0.05, "active_to": 0.1, "box": Rect2(10.0, -50.0, 150.0, 90.0), \
@@ -909,7 +944,7 @@ func _capture_resources() -> void:
 	_put_trap(main, "needle_trap", Vector2(820.0, 464.0))
 	player.global_position = Vector2(520.0, 480.0)
 	player.facing = 1
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	await _step(4)
 	await _shot("63h_trap_armed")
 	player.global_position = spikes.area().get_center() + Vector2(0.0, 6.0)
@@ -2741,7 +2776,7 @@ func _capture_camera() -> void:
 	var battle: BattleSpace = main.get_node("Battle")
 	var hud: CanvasLayer = main.get_node("HUD")
 	hud.set_panels_hidden(true)
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	# 3 x 2 的起点房 + 右边 1 x 2 的房间 + 下面 2 x 1 的房间(和测试的 _wide_layout 一样: 门按锚格算, 下面那间的右门是手工加的); 起点房不刷怪
 	var layout := DungeonLayout.from_rooms([
 		RoomDef.new(Vector2i(0, 0), Vector2i(3, 2), RoomDef.Kind.NORMAL, Vector2i(2, 1)),
@@ -2791,7 +2826,7 @@ func _capture_minimap() -> void:
 	var main: Node2D = await _spawn()
 	var hud: CanvasLayer = main.get_node("HUD")
 	main.get_node("Battle").debug_draw = false
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	var d := await _enter_dungeon(main, thunder, _layout(thunder))
 	await _step(170)   # 等地牢名的横幅淡掉
 	_pacify(main)
@@ -2837,7 +2872,7 @@ func _capture_minimap() -> void:
 	main = await _spawn()
 	hud = main.get_node("HUD")
 	main.get_node("Battle").debug_draw = false
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	d = await _enter_dungeon(main, ruins, _layout(ruins))
 	await _step(170)
 	for c in d.layout.cells:
@@ -2855,7 +2890,7 @@ func _capture_minimap() -> void:
 	main = await _spawn()
 	hud = main.get_node("HUD")
 	main.get_node("Battle").debug_draw = false
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	d = await _enter_dungeon(main, thunder, _layout(thunder))
 	await _step(170)
 	depth = d.layout.distances_from(d.layout.start_cell)
@@ -2874,6 +2909,152 @@ func _capture_minimap() -> void:
 	await _drop(main)
 	Game.dev_mode = true
 
+## 79 ~ 79s. 希尔瓦娜的怪物(任务 65: 生成的 32 张图, 怪物表的 picture——一张图当画面, 站 / 走 / 出招 / 受击 / 倒地 / 起身 / 死亡都是程序动的)。
+## 只重拍这一组的时候在命令后面加 -- --part=monsters(这一组用的是真的刷怪表, 别的老镜头都换回了史莱姆 / 食人魔, 见 _classic_rosters)。每张说的是什么见文件开头
+func _capture_monsters() -> void:
+	_real_spawns()
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
+	# 79. 孢子温室的第一个普通房间: 游戏自己刷出来的
+	var trail := WorldDB.dungeon("forest_trail")
+	var main: Node2D = await _spawn()
+	var d := await _enter_dungeon(main, trail, _layout(trail))
+	main.get_node("HUD").hide_banner()
+	d.jump_to(_monster_room(d))
+	_pacify(main)   # 一进房就关 AI: 怪站在刷出来的那一刻的位置上(推过帧它们就各走各的了)
+	await _step(6)
+	_hold_still(main)
+	for m in d.room.monsters:
+		m.tag.poke()   # 普通怪的名字平时不显示(打了才出来几秒): 这里都叫出来
+	await _step(1)
+	await _shot("79_greenhouse_room")
+	await _drop(main)
+
+	# 79b ~ 79i. 八个地牢各一张图鉴: 三种普通怪从左往右站成一排(朝右 = 图本来的朝向), 人物站在最右边。
+	# 用地牢自己的配置、只留一间起点房(不刷怪), 有生成背景的那两个地牢就用自己的背景; 怪是手摆的
+	var hud: CanvasLayer
+	var player: Player
+	for i in SYLVANA_KINDS.size():
+		var row: Array = SYLVANA_KINDS[i]
+		main = await _spawn()
+		var def := WorldDB.dungeon(row[0])
+		d = await _enter_dungeon(main, def, DungeonLayout.from_cells([Vector2i.ZERO], Vector2i.ZERO, Vector2i.ZERO))
+		hud = main.get_node("HUD")
+		hud.hide_banner()
+		hud.set_panels_hidden(true)
+		Game.dev_mode = false
+		main.get_node("Battle").debug_draw = false
+		var x := 150.0
+		for j in range(1, row.size()):
+			var m := _spawn_monster_at(main, row[j], Vector2.ZERO)
+			var w := (m.anim as PictureAnim).rest_bounds().size.x
+			m.position = d.to_global(Vector2(x + w * 0.5, LINEUP_Y))
+			m.facing = 1
+			m.tag.poke()
+			x += w + 60.0
+		player = _game(main).player
+		player.global_position = d.to_global(Vector2(1110.0, LINEUP_Y))
+		player.facing = -1
+		player.velocity = Vector2.ZERO
+		await _step(6)
+		_hold_still(main)
+		for m in d.room.monsters:
+			m.tag.poke()
+		await _step(1)
+		await _shot(KIND_SHOTS[i])
+		await _drop(main)
+	Game.dev_mode = true
+
+	# 79j ~ 79q. 八个地牢的 Boss 房: 各自的头目和跟班(游戏自己刷出来的, 一进房就关 AI——都站在刷出来的地方)。3 x 2 的房间一屏看不全, 镜头缩到一半、对着头目(同 15b)
+	for i in SYLVANA_KINDS.size():
+		var def := WorldDB.dungeon(SYLVANA_KINDS[i][0])
+		main = await _spawn()
+		d = await _enter_dungeon(main, def, _layout(def))
+		hud = main.get_node("HUD")
+		hud.hide_banner()
+		hud.set_panels_hidden(true)
+		Game.dev_mode = false
+		main.get_node("Battle").debug_draw = false
+		d.jump_to(d.layout.boss_cell)
+		_pacify(main)   # 一进房就关 AI: 怪站定在刷出来的地方(头目见人就出手、跟班会乱走, 那是随机的——两遍拍出来就不一样了)
+		await _step(6)
+		var boss: Monster = null
+		for m in d.room.monsters:
+			if is_instance_valid(m) and m.rank == Monster.Rank.BOSS:
+				boss = m
+		d.camera.zoom = Vector2(0.5, 0.5)
+		# 镜头对着头目(它站在房间的哪儿都看得全); 人物挪到头目的右下方, 不挡着它; 进 Boss 房的横幅再收一次(跳过来的时候又出来了)
+		_move_to(d, boss.global_position if boss != null else d.room.center)
+		_game(main).player.global_position += Vector2(340.0, 130.0)
+		hud.hide_banner()
+		await _step(4)
+		_hold_still(main)
+		for m in d.room.monsters:
+			m.tag.poke()
+		await _step(1)
+		await _shot(BOSS_SHOTS[i])
+		await _drop(main)
+	Game.dev_mode = true
+
+	# 79r. 姿势和调试绘制(单房间, 三块面板和说明面板都收起来——不然挡着怪; 调试绘制开着): 悬空的毒粉蝶 / 出招往前扑的孢子小妖 /
+	# 先往后甩、再往前抽的捕人藤 / 被打倒躺在地上的花灵刺客。
+	# 调试绘制: 白色的圆 = 受击圆(圆心 = 脚底), 描出来的框 = 包围盒——毒粉蝶的受击框悬在半空, 受击圆和影子还在脚底
+	main = await _spawn_single()
+	main.get_node("HUD").set_panels_hidden(true)
+	Game.dev_mode = false
+	player = _game(main).player
+	player.global_position = Vector2(1180.0, LINEUP_Y)   # 人物站到最右边, 不挡着怪
+	player.facing = -1
+	var moth: Monster = _spawn_monster_at(main, "spore_moth", Vector2(120.0, LINEUP_Y))
+	var sporeling: Monster = _spawn_monster_at(main, "sporeling", Vector2(370.0, LINEUP_Y))
+	var vine: Monster = _spawn_monster_at(main, "snare_vine", Vector2(620.0, LINEUP_Y))
+	var assassin: Monster = _spawn_monster_at(main, "petal_assassin", Vector2(1000.0, LINEUP_Y))
+	var four: Array = [moth, sporeling, vine, assassin]
+	for m: Monster in four:
+		m.facing = 1
+	assassin._pending_down = 2.0                # 当场被打倒(倒地 2 秒): 先让它躺完(倒地的动作 0.5 秒)
+	assassin._enter_down(false)
+	await _step(34)
+	sporeling.start_attack(sporeling.attack)   # 往前一扑(ground: 向前 + 前倾, 中间最猛)
+	vine.start_attack(vine.attack)              # plant: 起手先往后甩
+	await _step(9)
+	for m: Monster in four:
+		m.tag.poke()
+	await _step(1)
+	await _shot("79r_poses_debug")
+	await _drop(main)   # 不散场的话这四只的名字牌(画在界面层上)会留到下一张里
+	Game.dev_mode = true
+
+	# 79s. 中文的图鉴
+	I18n.set_locale("zh_CN")
+	main = await _spawn()
+	var first: Array = SYLVANA_KINDS[0]
+	d = await _enter_dungeon(main, WorldDB.dungeon(first[0]), DungeonLayout.from_cells([Vector2i.ZERO], Vector2i.ZERO, Vector2i.ZERO))
+	hud = main.get_node("HUD")
+	hud.hide_banner()
+	hud.set_panels_hidden(true)
+	Game.dev_mode = false
+	main.get_node("Battle").debug_draw = false
+	var x := 150.0
+	for j in range(1, first.size()):
+		var m := _spawn_monster_at(main, first[j], Vector2.ZERO)
+		var w := (m.anim as PictureAnim).rest_bounds().size.x
+		m.position = d.to_global(Vector2(x + w * 0.5, LINEUP_Y))
+		m.facing = 1
+		m.tag.poke()
+		x += w + 60.0
+	player = _game(main).player
+	player.global_position = d.to_global(Vector2(1110.0, LINEUP_Y))
+	player.facing = -1
+	await _step(6)
+	_hold_still(main)
+	for m in d.room.monsters:
+		m.tag.poke()
+	await _step(1)
+	await _shot("79s_kinds_zh")
+	await _drop(main)
+	I18n.set_locale("en")
+	Game.dev_mode = true
+
 ## 78 ~ 78i. 纵轴判定(任务 64; 只拍这一段: 命令后面加 -- --part=area; 单房间)。打不打得着 = 攻击 / 技能在地上的范围(HitArea: 矩形 / 圆 / 椭圆)碰到目标脚底的受击圆 + 高度重合,
 ## 原来按纵深格判是它的简化。开着调试绘制: 白色的圆 = 受击圆(圆心 = 脚底), 橙色的轮廓 = 判定在地上的范围(铺在地上), 灰色的叉 + Y MISS = 横向和高度都够得着、只差纵深。
 ## 78 是第一刀砍在同一行的史莱姆身上(刀的范围: 横向照判定框、纵深半格, 以人物那一行为中点)、78b 是它的近看(放大 2 倍)、
@@ -2882,7 +3063,7 @@ func _capture_minimap() -> void:
 ## 扁矩形(纵深只有 +-8: 隔 64 像素的标 Y MISS)、椭圆(隔着格线的够得到, 出了椭圆够不着);
 ## 78h 是持续区域(灼烧地面, 三块面板收起来): 脚底出了椭圆、受击圆还碰到一点的也挨打; 78i 是可破坏物的受击圆(木箱隔 70 像素, 刀够得着)
 func _capture_area() -> void:
-	Input.warp_mouse(_to_window(Vector2(200.0, 640.0)))   # 底下什么都没有的地方(左下角, 底部那一排的左边)
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))   # 底下哪个格子也没停着(同 63: 别停在快捷栏的格子上)
 	var lane := 416.0
 	# 78 / 78b. 第一刀砍在同一行的史莱姆身上
 	var main: Node2D = await _spawn_single()
@@ -3135,10 +3316,41 @@ func _ready() -> void:
 		elif arg.begins_with("--part="):
 			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area
 	DirAccess.make_dir_recursive_absolute(_out)
+	if _part == "monsters":
+		_real_spawns()   # 只有这一组用真的刷怪表(拍的是生成的怪物)
+	else:
+		_classic_rosters()   # 老镜头是按史莱姆 / 食人魔摆的
 	if _part == "":
 		_run.call_deferred()
 	else:
 		_run_part.call_deferred()
+
+## 翠郁大陆的八个地牢换回任务 65 之前的刷怪表(史莱姆 / 食人魔; OLD_ROSTERS), 只在内存里。真的先记在 _saved_rosters 里(只在内存里: 进程退出就没了)
+func _classic_rosters() -> void:
+	WorldDB.ensure_loaded()
+	if _saved_rosters.is_empty():
+		for id in OLD_ROSTERS:
+			var def := WorldDB.dungeon(id)
+			_saved_rosters[id] = [def.monsters, def.elites, def.boss, def.boss_minions]
+	for id in OLD_ROSTERS:
+		var old: Array = OLD_ROSTERS[id]
+		var def := WorldDB.dungeon(id)
+		def.monsters = WorldDB._parse_spawns(old[0], "截图用的老阵容")
+		def.elites = WorldDB._parse_spawns(old[1], "截图用的老阵容")
+		def.boss = str(old[2])
+		def.boss_minions = WorldDB._parse_spawns(old[3], "截图用的老阵容")
+
+## 八个地牢读回真的刷怪表(_classic_rosters 之前记下的; 没换过就什么都不动)
+func _real_spawns() -> void:
+	WorldDB.ensure_loaded()
+	for id in _saved_rosters:
+		var def := WorldDB.dungeon(id)
+		var real: Array = _saved_rosters[id]
+		def.monsters = real[0]
+		def.elites = real[1]
+		def.boss = str(real[2])
+		def.boss_minions = real[3]
+	_saved_rosters.clear()
 
 ## 只拍一组(-- --part=...): 拍完退出
 func _run_part() -> void:
@@ -3183,8 +3395,10 @@ func _run_part() -> void:
 			await _capture_minimap()
 		"area":
 			await _capture_area()
+		"monsters":
+			await _capture_monsters()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -3513,6 +3727,11 @@ func _pacify(main: Node2D) -> void:
 ## 当前房间里的怪待机的动画停在第一帧(动画按真实时间走, 不停住两遍拍出来不一样)。要先用 _pacify 关掉 AI: 它们一换状态动画就重新播了
 func _hold_still(main: Node2D) -> void:
 	for m in _dungeon(main).room.monsters:
+		if m.anim.is_picture():
+			# 一张图的画面(PictureAnim, 任务 65): 姿势是按动作的进度算的——从这个动作的开头播起、马上停住, 两遍拍出来一样
+			m.anim.play(m.anim.animation, true)
+			m.anim.pause()
+			continue
 		var anim: AnimatedSprite2D = m.anim.sprite
 		anim.pause()
 		anim.frame = 0
@@ -6373,3 +6592,4 @@ func _capture_zh() -> void:
 	await _capture_camera()   # 76 ~ 76e
 	await _capture_minimap()   # 77 ~ 77g
 	await _capture_area()   # 78 ~ 78i
+	await _capture_monsters()   # 79 ~ 79s

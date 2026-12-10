@@ -24,12 +24,12 @@
 					"breakables": [{ "id": "syl_flowerpot", "weight": 2 }, { "id": "syl_jar" }, { "id": "syl_crate" }],
 					"breakable_count": [0, 3],
 					"bg": { "1x1": "res://assets/backgrounds/sylvana/forest_trail.png" },
-					"monsters": [{ "id": "slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "spore_moth" }, { "id": "sporeling" }, { "id": "slime" }, { "id": "snare_vine", "from": 0.35 }, { "id": "ogre", "from": 0.35 }],
+					"boss": "strangler",
+					"boss_minions": [{ "id": "spore_moth" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "snare_vine" }]
 				},
 				{
 					"id": "bloomway", "name": "Whispering Bloomway", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.27],
@@ -38,12 +38,12 @@
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
 					"breakable_count": [0, 3],
-					"monsters": [{ "id": "spore_slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "pollen_wisp" }, { "id": "petal_assassin" }, { "id": "bloom_maw", "from": 0.3 }],
+					"boss": "crimson_jaw",
+					"boss_minions": [{ "id": "pollen_wisp" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "bloom_maw" }]
 				},
 				{
 					"id": "elder_canopy", "name": "Elder Canopy", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.77],
@@ -52,24 +52,24 @@
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
 					"breakable_count": [0, 3],
-					"monsters": [{ "id": "spore_slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "orchid_drake" }, { "id": "wind_hawk" }, { "id": "canopy_ape", "from": 0.3 }],
+					"boss": "longcry",
+					"boss_minions": [{ "id": "wind_hawk" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "canopy_ape" }]
 				},
 				{
 					"id": "thunder_ruins", "name": "Hive Ruins", "level": 3, "rooms": 9, "map_at": [0.625, 0.52],
 					"picture": "res://assets/world/sylvana/thunder_ruins.png",
 					"desc": "A logging town plastered in egg sacs and slime, its sawmill still dripping.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }],
-					"monsters": [{ "id": "slime", "weight": 2 }, { "id": "ogre", "from": 0.35, "max": 2 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "blast_beetle", "weight": 2 }, { "id": "web_weaver", "max": 2 }, { "id": "scythe_mantis", "from": 0.35 }],
+					"boss": "steelrender",
+					"boss_minions": [{ "id": "blast_beetle" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "scythe_mantis" }]
 				},
 				{
 					"id": "crystal_roots", "name": "Crystal Root Caves", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.27],
@@ -79,12 +79,12 @@
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
 					"breakable_count": [0, 3],
-					"monsters": [{ "id": "spore_slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "crystal_mite" }, { "id": "crystal_scorpion" }, { "id": "root_lurker", "from": 0.35 }],
+					"boss": "prism_sting",
+					"boss_minions": [{ "id": "crystal_mite" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "root_lurker" }]
 				},
 				{
 					"id": "still_lake", "name": "Still Lake", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.77],
@@ -94,12 +94,12 @@
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
 					"breakable_count": [0, 3],
-					"monsters": [{ "id": "spore_slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "marsh_toad" }, { "id": "lily_snake" }, { "id": "lake_wraith", "from": 0.3 }],
+					"boss": "sunken_song",
+					"boss_minions": [{ "id": "lily_snake" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "lake_wraith" }]
 				},
 				{
 					"id": "root_labyrinth", "name": "Root Labyrinth", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.88, 0.27],
@@ -109,12 +109,12 @@
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel" }, { "id": "pot", "weight": 2 }],
 					"breakable_count": [0, 3],
-					"monsters": [{ "id": "spore_slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_warlord",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "glow_beetle" }, { "id": "myconid" }, { "id": "root_guard", "from": 0.3 }],
+					"boss": "coilroot",
+					"boss_minions": [{ "id": "myconid" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "root_guard" }]
 				},
 				{
 					"id": "poison_marsh", "name": "Venom Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "map_at": [0.88, 0.77],
@@ -126,12 +126,12 @@
 					"breakable_count": [1, 2],
 					"bg": { "boss": "res://assets/backgrounds/marsh_boss.png", "1x1": "res://assets/backgrounds/sylvana/poison_marsh.png", "default": "res://assets/backgrounds/marsh_hall.png" },
 					"bgm": "res://assets/audio/bgm/dungeon.ogg",
-					"monsters": [{ "id": "slime" }, { "id": "ogre", "from": 0.35 }],
-					"boss": "ogre_boss",
-					"boss_minions": [{ "id": "slime" }],
+					"monsters": [{ "id": "mud_eel" }, { "id": "mud_sludge" }, { "id": "marsh_croc", "from": 0.3 }],
+					"boss": "mud_king",
+					"boss_minions": [{ "id": "mud_sludge" }],
 					"elite_rooms": 1,
 					"event_rooms": 1,
-					"elites": [{ "id": "ogre" }]
+					"elites": [{ "id": "marsh_croc" }]
 				}
 			]
 		},

@@ -23,11 +23,14 @@ var id := ""
 var display_name := ""
 ## 这种怪是召唤物(配置里的 ally): 站在人物这边替人物打, 技能的 summon 段召出来的(见 Summon); 不刷在地牢里
 var ally := false
-## 画面用的场景(根节点带 Monster 脚本; 召唤物的是 Summon 脚本); "" = 不用做场景(写了 Spine 的怪, 见 spine)
+## 画面用的场景(根节点带 Monster 脚本; 召唤物的是 Summon 脚本); "" = 不用做场景(写了 Spine / picture 的怪, 见 spine / picture)
 var scene := ""
 ## Spine 骨骼动画(怪物表的 spine, 任务 53; Art.parse_body 整理过的, 写法见 Art 的文件头): 空 = 画面是场景里的占位精灵图。
 ## 写了它的怪可以不做场景(生成一个光杆节点, 见 MonsterDB.spawn); 做了场景的是退回去用的那一份
 var spine: Dictionary = {}
+## 一张图当画面(怪物表的 picture, 任务 65; PictureAnim.parse 整理过的, 写法见 MonsterDB 的文件头): 空 = 画面是场景里的占位精灵图。
+## 和 Spine 一样可以不做场景; 两种都写了只用 Spine(读配置时报一条)
+var picture: Dictionary = {}
 ## 1 级时的生命
 var hp := 1
 ## 怪物值: 这种怪占房间多少怪物值(>= 1)。房间里刷几只按它算(见 GameData.DungeonDef.roll_room), 越强的怪占得越多

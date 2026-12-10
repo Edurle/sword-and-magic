@@ -78,6 +78,10 @@ func preview_texture() -> Texture2D:
 func is_spine() -> bool:
 	return false
 
+## 是不是一张图当画面(PictureAnim, 任务 65): 别的都不是
+func is_picture() -> bool:
+	return false
+
 func _animation_name() -> StringName:
 	return _current
 

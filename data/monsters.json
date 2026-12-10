@@ -486,6 +486,947 @@
 			"tint": "#bfe9ff",
 			"drop_table": "slime",
 			"exp": 9
+		},
+		{
+			"id": "spore_moth",
+			"name": "Spore Moth",
+			"picture": {"image": "res://assets/monsters/sylvana/spore_moth.png", "scale": 0.5, "motion": "fly", "lift": 110},
+			"hp": 24,
+			"cost": 15,
+			"move_speed": 185,
+			"footprint": [110, 47],
+			"attack": {"duration": 0.5, "active_from": 0.18, "active_to": 0.3, "box": [22, 110, 198, 165], "damage": 5, "knockback": 220, "hitstop": 0.04, "stun": 0.2, "magic": true, "lunge": 160, "ailment": {"kind": "poison", "chance": 35, "time": 4, "damage": 3}, "fx": {"color": "#c9e05a"}},
+			"skills": [
+				{
+					"name": "Poison Dust",
+					"duration": 0.6,
+					"cooldown": 7,
+					"range": [0, 260],
+					"hits": [
+						{"kind": "field", "from": 0.24, "time": 3, "interval": 0.8, "radius": [230, 92], "damage": 3, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 45, "time": 4, "damage": 3}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#c9e05a"}
+				}
+			],
+			"attack_range": 270,
+			"attack_cooldown": 1.3,
+			"drop_table": "slime",
+			"exp": 5
+		},
+		{
+			"id": "snare_vine",
+			"name": "Snare Vine",
+			"picture": {"image": "res://assets/monsters/sylvana/snare_vine.png", "scale": 0.5, "motion": "plant"},
+			"hp": 95,
+			"cost": 45,
+			"move_speed": 60,
+			"footprint": [124, 53],
+			"attack": {"duration": 0.6, "active_from": 0.24, "active_to": 0.36, "box": [26, 0, 280, 240], "damage": 14, "knockback": 440, "hitstop": 0.06, "stun": 0.3, "fx": {"color": "#c9e05a"}},
+			"skills": [
+				{
+					"name": "Snare",
+					"duration": 0.8,
+					"cooldown": 6,
+					"range": [0, 300],
+					"hits": [
+						{"from": 0.3, "to": 0.45, "box": [26, 0, 300, 260], "damage": 8, "knockback": 0, "hitstop": 0.05, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
+					],
+					"fx": {"color": "#9fe36a"}
+				}
+			],
+			"attack_range": 376,
+			"attack_cooldown": 1.6,
+			"drop_table": "slime",
+			"exp": 12
+		},
+		{
+			"id": "strangler",
+			"name": "Strangler",
+			"picture": {"image": "res://assets/monsters/sylvana/strangler.png", "scale": 0.5, "motion": "plant"},
+			"hp": 340,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 55,
+			"footprint": [208, 89],
+			"attack": {"duration": 0.8, "active_from": 0.3, "active_to": 0.46, "box": [42, 0, 400, 520], "damage": 22, "knockback": 700, "hitstop": 0.08, "stun": 0.35, "fx": {"color": "#c9e05a"}},
+			"skills": [
+				{
+					"name": "Strangling Vines",
+					"duration": 0.9,
+					"cooldown": 9,
+					"range": [0, 400],
+					"hits": [
+						{"kind": "field", "from": 0.35, "time": 3, "interval": 0.7, "radius": [400, 160], "damage": 8, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 30, "time": 1.5}}
+					],
+					"armor": true,
+					"fx": {"color": "#9fe36a"}
+				},
+				{
+					"name": "Spore Rain",
+					"duration": 0.7,
+					"cooldown": 5,
+					"range": [300, 1000],
+					"hits": [
+						{"kind": "shot", "from": 0.4, "box": [0, 300, 110, 165], "damage": 10, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": true, "speed": 520, "range": 1000, "ailment": {"kind": "poison", "chance": 50, "time": 4, "damage": 6}}
+					],
+					"magic": true,
+					"fx": {"color": "#c9e05a"}
+				}
+			],
+			"attack_range": 492,
+			"attack_cooldown": 2.2,
+			"drop_table": "ogre_boss",
+			"exp": 75
+		},
+		{
+			"id": "sporeling",
+			"name": "Sporeling",
+			"picture": {"image": "res://assets/monsters/sylvana/sporeling.png", "scale": 0.5},
+			"hp": 30,
+			"cost": 20,
+			"move_speed": 160,
+			"footprint": [85, 37],
+			"attack": {"duration": 0.4, "active_from": 0.12, "active_to": 0.24, "box": [17, 0, 153, 120], "damage": 6, "knockback": 330, "hitstop": 0.05, "stun": 0.25, "lunge": 220},
+			"attack_range": 220,
+			"drop_table": "slime",
+			"exp": 5
+		},
+		{
+			"id": "bloom_maw",
+			"name": "Bloom Maw",
+			"picture": {"image": "res://assets/monsters/sylvana/bloom_maw.png", "scale": 0.5, "motion": "plant"},
+			"hp": 110,
+			"cost": 50,
+			"move_speed": 45,
+			"footprint": [125, 54],
+			"attack": {"duration": 0.55, "active_from": 0.22, "active_to": 0.34, "box": [25, 0, 250, 280], "damage": 16, "knockback": 500, "hitstop": 0.06, "stun": 0.3, "launch": 700, "fx": {"color": "#f08bd0"}},
+			"skills": [
+				{
+					"name": "Pollen Cloud",
+					"duration": 0.7,
+					"cooldown": 8,
+					"range": [100, 420],
+					"hits": [
+						{"kind": "field", "from": 0.3, "reach": 200, "time": 3, "interval": 0.8, "radius": [240, 100], "damage": 5, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+					],
+					"fx": {"color": "#f08bd0"}
+				}
+			],
+			"attack_range": 325,
+			"attack_cooldown": 1.8,
+			"drop_table": "slime",
+			"exp": 13
+		},
+		{
+			"id": "petal_assassin",
+			"name": "Petal Assassin",
+			"picture": {"image": "res://assets/monsters/sylvana/petal_assassin.png", "scale": 0.5},
+			"hp": 60,
+			"cost": 30,
+			"move_speed": 215,
+			"footprint": [104, 45],
+			"attack": 			{
+				"duration": 0.42,
+				"lunge": 300,
+				"hits": [
+					{"from": 0.12, "to": 0.18, "box": [26, 0, 234, 220], "damage": 7, "knockback": 165, "hitstop": 0.04, "stun": 0.2},
+					{"from": 0.26, "to": 0.34, "box": [26, 0, 260, 240], "damage": 9, "knockback": 440, "hitstop": 0.05, "stun": 0.25}
+				]
+			},
+			"attack_range": 336,
+			"attack_cooldown": 1.1,
+			"crit": 15,
+			"drop_table": "ogre",
+			"exp": 8
+		},
+		{
+			"id": "crimson_jaw",
+			"name": "Crimson Jaw",
+			"picture": {"image": "res://assets/monsters/sylvana/crimson_jaw.png", "scale": 0.5, "motion": "plant"},
+			"hp": 400,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 40,
+			"footprint": [213, 92],
+			"attack": {"duration": 0.8, "active_from": 0.3, "active_to": 0.46, "box": [43, 0, 420, 400], "damage": 24, "knockback": 800, "hitstop": 0.08, "stun": 0.35, "launch": 1042, "down": 1.0, "fx": {"color": "#f08bd0"}},
+			"skills": [
+				{
+					"name": "Petal Storm",
+					"duration": 1.0,
+					"cooldown": 10,
+					"range": [0, 420],
+					"hits": [
+						{"kind": "field", "from": 0.4, "time": 3.5, "interval": 0.6, "radius": [460, 184], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#f08bd0", "size": 1.2}
+				},
+				{
+					"name": "Pollen Barrage",
+					"duration": 0.7,
+					"cooldown": 5,
+					"range": [350, 1200],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 150, 137, 137], "damage": 12, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": true, "speed": 800, "range": 1300, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+					],
+					"magic": true,
+					"fx": {"color": "#f08bd0"}
+				}
+			],
+			"attack_range": 513,
+			"attack_cooldown": 2.2,
+			"drop_table": "ogre_boss",
+			"exp": 80
+		},
+		{
+			"id": "pollen_wisp",
+			"name": "Pollen Wisp",
+			"picture": {"image": "res://assets/monsters/sylvana/pollen_wisp.png", "scale": 0.5, "motion": "fly", "lift": 110},
+			"hp": 26,
+			"cost": 20,
+			"move_speed": 170,
+			"footprint": [75, 32],
+			"skills": [
+				{
+					"name": "Pollen Bolt",
+					"duration": 0.5,
+					"cooldown": 3.5,
+					"range": [250, 1000],
+					"hits": [
+						{"kind": "shot", "from": 0.25, "box": [0, 110, 110, 137], "damage": 7, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": false, "speed": 740, "range": 1100, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+					],
+					"magic": true,
+					"fx": {"color": "#f08bd0", "size": 0.8}
+				},
+				{
+					"name": "Bloom Burst",
+					"duration": 0.7,
+					"cooldown": 8,
+					"range": [0, 250],
+					"hits": [
+						{"kind": "field", "from": 0.3, "time": 2.5, "interval": 0.7, "radius": [274, 110], "damage": 4, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#f08bd0"}
+				}
+			],
+			"attack_range": 165,
+			"attack_cooldown": 1.4,
+			"keep_distance": 400,
+			"drop_table": "slime",
+			"exp": 6
+		},
+		{
+			"id": "wind_hawk",
+			"name": "Wind Hawk",
+			"picture": {"image": "res://assets/monsters/sylvana/wind_hawk.png", "scale": 0.5, "motion": "fly", "lift": 130},
+			"hp": 70,
+			"cost": 35,
+			"move_speed": 205,
+			"footprint": [165, 71],
+			"attack": {"duration": 0.5, "active_from": 0.16, "active_to": 0.28, "box": [33, 130, 300, 168], "damage": 12, "knockback": 440, "hitstop": 0.05, "stun": 0.25, "lunge": 450, "fx": {"color": "#9fe8f0"}},
+			"skills": [
+				{
+					"name": "Wind Blade",
+					"duration": 0.55,
+					"cooldown": 4,
+					"range": [200, 1000],
+					"hits": [
+						{"kind": "shot", "from": 0.3, "box": [0, 130, 137, 168], "damage": 10, "knockback": 330, "hitstop": 0.0, "stun": 0.25, "pierce": false, "speed": 900, "range": 1200}
+					],
+					"magic": true,
+					"fx": {"color": "#9fe8f0", "size": 0.9}
+				}
+			],
+			"attack_range": 383,
+			"attack_cooldown": 1.5,
+			"drop_table": "ogre",
+			"exp": 9
+		},
+		{
+			"id": "canopy_ape",
+			"name": "Canopy Ape",
+			"picture": {"image": "res://assets/monsters/sylvana/canopy_ape.png", "scale": 0.5},
+			"hp": 115,
+			"cost": 50,
+			"move_speed": 120,
+			"footprint": [155, 67],
+			"attack": {"duration": 0.65, "active_from": 0.26, "active_to": 0.38, "box": [31, 0, 290, 209], "damage": 18, "knockback": 700, "hitstop": 0.07, "stun": 0.3, "launch": 500, "armor": true},
+			"skills": [
+				{
+					"name": "Branch Throw",
+					"duration": 0.7,
+					"cooldown": 6,
+					"range": [300, 1000],
+					"hits": [
+						{"kind": "shot", "from": 0.4, "box": [0, 150, 110, 110], "damage": 12, "knockback": 494, "hitstop": 0.0, "stun": 0.3, "pierce": false, "speed": 700, "range": 1100}
+					],
+					"fx": {"color": "#e8e0c0", "size": 1.2}
+				}
+			],
+			"attack_range": 371,
+			"attack_cooldown": 1.8,
+			"drop_table": "ogre",
+			"exp": 13
+		},
+		{
+			"id": "longcry",
+			"name": "Longcry",
+			"picture": {"image": "res://assets/monsters/sylvana/longcry.png", "scale": 0.5, "motion": "fly", "lift": 150},
+			"hp": 380,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 150,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.75, "active_from": 0.3, "active_to": 0.42, "box": [52, 150, 520, 390], "damage": 22, "knockback": 800, "hitstop": 0.08, "stun": 0.3, "lunge": 600, "fx": {"color": "#9fe8f0"}},
+			"skills": [
+				{
+					"name": "Gale Feathers",
+					"duration": 0.6,
+					"cooldown": 5,
+					"range": [400, 1300],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 150, 165, 274], "damage": 12, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": true, "speed": 1000, "range": 1400}
+					],
+					"magic": true,
+					"fx": {"color": "#9fe8f0"}
+				},
+				{
+					"name": "Wind Cage",
+					"duration": 0.9,
+					"cooldown": 9,
+					"range": [150, 700],
+					"hits": [
+						{"kind": "field", "from": 0.4, "reach": 300, "time": 3, "interval": 0.6, "radius": [420, 168], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -40}}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#9fe8f0", "size": 1.2}
+				}
+			],
+			"attack_range": 622,
+			"attack_cooldown": 2,
+			"drop_table": "ogre_boss",
+			"exp": 80
+		},
+		{
+			"id": "orchid_drake",
+			"name": "Orchid Drake",
+			"picture": {"image": "res://assets/monsters/sylvana/orchid_drake.png", "scale": 0.5, "motion": "fly", "lift": 90},
+			"hp": 34,
+			"cost": 20,
+			"move_speed": 195,
+			"footprint": [100, 43],
+			"attack": {"duration": 0.45, "active_from": 0.14, "active_to": 0.24, "box": [20, 90, 190, 152], "damage": 7, "knockback": 274, "hitstop": 0.04, "stun": 0.2, "lunge": 380, "fx": {"color": "#d98cf0"}},
+			"attack_range": 260,
+			"attack_cooldown": 1.2,
+			"drop_table": "slime",
+			"exp": 6
+		},
+		{
+			"id": "scythe_mantis",
+			"name": "Scythe Mantis",
+			"picture": {"image": "res://assets/monsters/sylvana/scythe_mantis.png", "scale": 0.5},
+			"hp": 120,
+			"cost": 50,
+			"move_speed": 150,
+			"footprint": [158, 68],
+			"attack": 			{
+				"duration": 0.7,
+				"hits": [
+					{"from": 0.16, "to": 0.24, "box": [32, 0, 290, 263], "damage": 10, "knockback": 274, "hitstop": 0.05, "stun": 0.2},
+					{"from": 0.36, "to": 0.46, "box": [32, 0, 316, 263], "damage": 14, "knockback": 550, "hitstop": 0.06, "stun": 0.25}
+				]
+			},
+			"attack_range": 398,
+			"attack_cooldown": 1.6,
+			"drop_table": "ogre",
+			"exp": 14
+		},
+		{
+			"id": "blast_beetle",
+			"name": "Blast Beetle",
+			"picture": {"image": "res://assets/monsters/sylvana/blast_beetle.png", "scale": 0.5},
+			"hp": 40,
+			"cost": 20,
+			"move_speed": 190,
+			"footprint": [98, 42],
+			"attack": {"duration": 0.6, "active_from": 0.3, "active_to": 0.4, "box": [20, 0, 175, 165], "damage": 14, "knockback": 600, "hitstop": 0.06, "stun": 0.3, "magic": true, "element": "fire", "armor": true, "area": {"circle": [110, 0, 150]}, "fx": {"color": "#ff9a3d"}},
+			"attack_range": 200,
+			"attack_cooldown": 2.5,
+			"drop_table": "slime",
+			"exp": 6
+		},
+		{
+			"id": "steelrender",
+			"name": "Steelrender",
+			"picture": {"image": "res://assets/monsters/sylvana/steelrender.png", "scale": 0.5},
+			"hp": 420,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 135,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.7, "active_from": 0.26, "active_to": 0.4, "box": [50, 0, 470, 353], "damage": 26, "knockback": 900, "hitstop": 0.08, "stun": 0.35, "launch": 1042, "down": 1.0},
+			"skills": [
+				{
+					"name": "Scythe Cross",
+					"duration": 0.9,
+					"cooldown": 7,
+					"range": [0, 450],
+					"hits": [
+						{"from": 0.3, "to": 0.4, "box": [50, 0, 498, 353], "damage": 18, "knockback": 494, "hitstop": 0.06, "stun": 0.3},
+						{"from": 0.55, "to": 0.65, "box": [50, 0, 498, 353], "damage": 18, "knockback": 1042, "hitstop": 0.08, "stun": 0.25, "launch": 1042}
+					],
+					"armor": true,
+					"fx": {"color": "#e8e0c0", "size": 1.1}
+				},
+				{
+					"name": "Saw Blade",
+					"duration": 0.7,
+					"cooldown": 5,
+					"range": [300, 1200],
+					"hits": [
+						{"kind": "shot", "from": 0.4, "box": [0, 110, 150, 150], "damage": 14, "knockback": 603, "hitstop": 0.0, "stun": 0.3, "pierce": true, "speed": 850, "range": 1300}
+					],
+					"fx": {"color": "#e8e0c0", "size": 1.2}
+				}
+			],
+			"attack_range": 598,
+			"attack_cooldown": 2,
+			"drop_table": "ogre_boss",
+			"exp": 90
+		},
+		{
+			"id": "web_weaver",
+			"name": "Web Weaver",
+			"picture": {"image": "res://assets/monsters/sylvana/web_weaver.png", "scale": 0.5},
+			"hp": 45,
+			"cost": 22,
+			"move_speed": 200,
+			"footprint": [125, 54],
+			"attack": {"duration": 0.4, "active_from": 0.14, "active_to": 0.24, "box": [25, 0, 225, 122], "damage": 8, "knockback": 274, "hitstop": 0.04, "stun": 0.2, "lunge": 200},
+			"skills": [
+				{
+					"name": "Web Shot",
+					"duration": 0.5,
+					"cooldown": 5,
+					"range": [200, 850],
+					"hits": [
+						{"kind": "shot", "from": 0.25, "box": [0, 20, 96, 96], "damage": 5, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": false, "speed": 650, "range": 900, "ailment": {"kind": "root", "chance": 50, "time": 1.5}}
+					],
+					"fx": {"color": "#e8e0c0", "size": 0.8}
+				}
+			],
+			"attack_range": 300,
+			"attack_cooldown": 1.2,
+			"drop_table": "slime",
+			"exp": 7
+		},
+		{
+			"id": "crystal_scorpion",
+			"name": "Crystal Scorpion",
+			"picture": {"image": "res://assets/monsters/sylvana/crystal_scorpion.png", "scale": 0.5},
+			"hp": 105,
+			"cost": 45,
+			"move_speed": 125,
+			"def": 30,
+			"footprint": [164, 71],
+			"attack": {"duration": 0.6, "active_from": 0.26, "active_to": 0.36, "box": [33, 0, 320, 176], "damage": 16, "knockback": 440, "hitstop": 0.06, "stun": 0.25, "ailment": {"kind": "poison", "chance": 40, "time": 4, "damage": 5}, "fx": {"color": "#5fd0c0"}},
+			"skills": [
+				{
+					"name": "Crystal Shard",
+					"duration": 0.6,
+					"cooldown": 5,
+					"range": [250, 1000],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 60, 110, 110], "damage": 10, "knockback": 384, "hitstop": 0.0, "stun": 0.25, "pierce": false, "speed": 800, "range": 1100}
+					],
+					"fx": {"color": "#5fd0c0", "size": 0.9}
+				}
+			],
+			"attack_range": 403,
+			"attack_cooldown": 1.6,
+			"drop_table": "ogre",
+			"exp": 14
+		},
+		{
+			"id": "root_lurker",
+			"name": "Root Lurker",
+			"picture": {"image": "res://assets/monsters/sylvana/root_lurker.png", "scale": 0.5},
+			"hp": 130,
+			"cost": 55,
+			"move_speed": 95,
+			"footprint": [145, 62],
+			"attack": {"duration": 0.6, "active_from": 0.24, "active_to": 0.36, "box": [29, 0, 300, 186], "damage": 17, "knockback": 550, "hitstop": 0.06, "stun": 0.3},
+			"skills": [
+				{
+					"name": "Root Snare",
+					"duration": 0.8,
+					"cooldown": 8,
+					"range": [0, 350],
+					"hits": [
+						{"kind": "field", "from": 0.35, "reach": 150, "time": 2, "interval": 0.7, "radius": [300, 120], "damage": 6, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 40, "time": 1.5}}
+					],
+					"fx": {"color": "#9fe36a"}
+				}
+			],
+			"attack_range": 379,
+			"attack_cooldown": 1.7,
+			"drop_table": "ogre",
+			"exp": 16
+		},
+		{
+			"id": "prism_sting",
+			"name": "Prism Sting",
+			"picture": {"image": "res://assets/monsters/sylvana/prism_sting.png", "scale": 0.5},
+			"hp": 450,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 120,
+			"def": 40,
+			"mdef": 40,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.75, "active_from": 0.3, "active_to": 0.44, "box": [52, 0, 519, 287], "damage": 26, "knockback": 800, "hitstop": 0.08, "stun": 0.35, "launch": 1262, "down": 1.0, "magic": true, "element": "ice", "ailment": {"kind": "poison", "chance": 60, "time": 4, "damage": 6}, "fx": {"color": "#5fd0c0"}},
+			"skills": [
+				{
+					"name": "Prism Burst",
+					"duration": 1.0,
+					"cooldown": 9,
+					"range": [0, 480],
+					"hits": [
+						{"kind": "field", "from": 0.4, "time": 3, "interval": 0.6, "radius": [520, 208], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2}
+					],
+					"magic": true,
+					"element": "ice",
+					"armor": true,
+					"fx": {"color": "#5fd0c0", "size": 1.2}
+				},
+				{
+					"name": "Shard Volley",
+					"duration": 0.7,
+					"cooldown": 5,
+					"range": [350, 1200],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 80, 137, 137], "damage": 13, "knockback": 439, "hitstop": 0.0, "stun": 0.25, "pierce": true, "speed": 900, "range": 1300}
+					],
+					"magic": true,
+					"element": "ice",
+					"fx": {"color": "#5fd0c0"}
+				}
+			],
+			"attack_range": 621,
+			"attack_cooldown": 2,
+			"drop_table": "ogre_boss",
+			"exp": 95
+		},
+		{
+			"id": "crystal_mite",
+			"name": "Crystal Mite",
+			"picture": {"image": "res://assets/monsters/sylvana/crystal_mite.png", "scale": 0.5},
+			"hp": 38,
+			"cost": 18,
+			"move_speed": 190,
+			"def": 20,
+			"footprint": [86, 37],
+			"attack": {"duration": 0.36, "active_from": 0.1, "active_to": 0.22, "box": [17, 0, 155, 112], "damage": 8, "knockback": 330, "hitstop": 0.05, "stun": 0.25, "lunge": 200},
+			"attack_range": 222,
+			"attack_cooldown": 1.1,
+			"drop_table": "slime",
+			"exp": 7
+		},
+		{
+			"id": "lake_wraith",
+			"name": "Lake Wraith",
+			"picture": {"image": "res://assets/monsters/sylvana/lake_wraith.png", "scale": 0.5},
+			"hp": 110,
+			"cost": 50,
+			"move_speed": 130,
+			"mdef": 40,
+			"footprint": [116, 50],
+			"attack": 			{
+				"duration": 0.5,
+				"magic": true,
+				"fx": {"color": "#8fd9e8"},
+				"hits": [
+					{"from": 0.2, "to": 0.3, "box": [23, 0, 210, 248], "damage": 15, "knockback": 440, "hitstop": 0.05, "stun": 0.3, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+				]
+			},
+			"skills": [
+				{
+					"name": "Water Bolt",
+					"duration": 0.6,
+					"cooldown": 4.5,
+					"range": [250, 1000],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 60, 137, 137], "damage": 12, "knockback": 329, "hitstop": 0.0, "stun": 0.25, "pierce": false, "speed": 760, "range": 1100, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+					],
+					"magic": true,
+					"element": "ice",
+					"fx": {"color": "#8fd9e8", "size": 0.9}
+				}
+			],
+			"attack_range": 283,
+			"attack_cooldown": 1.5,
+			"drop_table": "ogre",
+			"exp": 15
+		},
+		{
+			"id": "lily_snake",
+			"name": "Lily Snake",
+			"picture": {"image": "res://assets/monsters/sylvana/lily_snake.png", "scale": 0.5},
+			"hp": 80,
+			"cost": 35,
+			"move_speed": 165,
+			"footprint": [135, 58],
+			"attack": {"duration": 0.4, "active_from": 0.16, "active_to": 0.26, "box": [27, 0, 242, 200], "damage": 11, "knockback": 274, "hitstop": 0.04, "stun": 0.2, "ailment": {"kind": "poison", "chance": 50, "time": 4, "damage": 5}, "lunge": 180},
+			"skills": [
+				{
+					"name": "Coil",
+					"duration": 0.6,
+					"cooldown": 5,
+					"range": [0, 250],
+					"hits": [
+						{"from": 0.25, "to": 0.4, "box": [27, 0, 242, 282], "damage": 10, "knockback": 0, "hitstop": 0.05, "stun": 0.25, "launch": 1042}
+					],
+					"fx": {"color": "#f08bd0"}
+				}
+			],
+			"attack_range": 319,
+			"attack_cooldown": 1.2,
+			"drop_table": "slime",
+			"exp": 12
+		},
+		{
+			"id": "sunken_song",
+			"name": "Sunken Song",
+			"picture": {"image": "res://assets/monsters/sylvana/sunken_song.png", "scale": 0.5},
+			"hp": 460,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 105,
+			"def": 30,
+			"mdef": 60,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.8, "active_from": 0.34, "active_to": 0.48, "box": [45, 0, 450, 416], "damage": 27, "knockback": 900, "hitstop": 0.08, "stun": 0.35, "launch": 1262, "down": 1.0, "magic": true, "element": "ice", "fx": {"color": "#8fd9e8"}},
+			"skills": [
+				{
+					"name": "Sunken Bell",
+					"duration": 1.1,
+					"cooldown": 10,
+					"range": [0, 500],
+					"hits": [
+						{"kind": "field", "from": 0.45, "time": 3.5, "interval": 0.7, "radius": [560, 224], "damage": 11, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+					],
+					"magic": true,
+					"element": "ice",
+					"armor": true,
+					"fx": {"color": "#8fd9e8", "size": 1.3}
+				},
+				{
+					"name": "Drowning Grasp",
+					"duration": 0.9,
+					"cooldown": 8,
+					"range": [0, 520],
+					"hits": [
+						{"from": 0.4, "to": 0.55, "box": [45, 0, 560, 416], "damage": 18, "knockback": 0, "hitstop": 0.06, "stun": 0.3, "ailment": {"kind": "root", "chance": 70, "time": 2}}
+					],
+					"armor": true,
+					"fx": {"color": "#8fd9e8", "size": 1.2}
+				}
+			],
+			"attack_range": 655,
+			"attack_cooldown": 2.2,
+			"drop_table": "ogre_boss",
+			"exp": 100
+		},
+		{
+			"id": "marsh_toad",
+			"name": "Marsh Toad",
+			"picture": {"image": "res://assets/monsters/sylvana/marsh_toad.png", "scale": 0.5},
+			"hp": 90,
+			"cost": 35,
+			"move_speed": 105,
+			"footprint": [135, 58],
+			"attack": {"duration": 0.5, "active_from": 0.2, "active_to": 0.3, "box": [27, 0, 330, 150], "damage": 14, "knockback": 440, "hitstop": 0.05, "stun": 0.25, "fx": {"color": "#8fd9e8"}},
+			"skills": [
+				{
+					"name": "Toad Leap",
+					"duration": 0.7,
+					"cooldown": 6,
+					"range": [150, 500],
+					"hits": [
+						{"from": 0.3, "to": 0.45, "box": [27, 0, 243, 150], "damage": 16, "knockback": 550, "hitstop": 0.06, "stun": 0.3, "launch": 700}
+					],
+					"lunge": 500,
+					"armor": true
+				}
+			],
+			"attack_range": 407,
+			"attack_cooldown": 1.6,
+			"drop_table": "slime",
+			"exp": 12
+		},
+		{
+			"id": "root_guard",
+			"name": "Root Guard",
+			"picture": {"image": "res://assets/monsters/sylvana/root_guard.png", "scale": 0.5},
+			"hp": 190,
+			"cost": 70,
+			"move_speed": 90,
+			"def": 40,
+			"footprint": [158, 68],
+			"attack": {"duration": 0.75, "active_from": 0.32, "active_to": 0.46, "box": [32, 0, 315, 285], "damage": 22, "knockback": 800, "hitstop": 0.08, "stun": 0.3, "launch": 700, "armor": true},
+			"skills": [
+				{
+					"name": "Root Spikes",
+					"duration": 0.9,
+					"cooldown": 8,
+					"range": [0, 420],
+					"hits": [
+						{"kind": "field", "from": 0.4, "reach": 200, "time": 2, "interval": 0.6, "radius": [360, 144], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 35, "time": 1.5}}
+					],
+					"armor": true,
+					"fx": {"color": "#9fe36a", "size": 1.1}
+				}
+			],
+			"attack_range": 397,
+			"attack_cooldown": 1.9,
+			"drop_table": "ogre",
+			"exp": 20
+		},
+		{
+			"id": "glow_beetle",
+			"name": "Glow Beetle",
+			"picture": {"image": "res://assets/monsters/sylvana/glow_beetle.png", "scale": 0.5, "motion": "fly", "lift": 90},
+			"hp": 50,
+			"cost": 20,
+			"move_speed": 200,
+			"footprint": [82, 35],
+			"attack": {"duration": 0.45, "active_from": 0.16, "active_to": 0.26, "box": [17, 90, 220, 128], "damage": 10, "knockback": 330, "hitstop": 0.04, "stun": 0.2, "magic": true, "element": "light", "fx": {"color": "#d8f070"}},
+			"skills": [
+				{
+					"name": "Glow Dart",
+					"duration": 0.5,
+					"cooldown": 5,
+					"range": [220, 950],
+					"hits": [
+						{"kind": "shot", "from": 0.25, "box": [0, 90, 96, 96], "damage": 8, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": false, "speed": 850, "range": 1000, "ailment": {"kind": "stun", "chance": 25, "time": 1.2}}
+					],
+					"magic": true,
+					"element": "light",
+					"fx": {"color": "#d8f070", "size": 0.8}
+				}
+			],
+			"attack_range": 287,
+			"attack_cooldown": 1.3,
+			"drop_table": "slime",
+			"exp": 8
+		},
+		{
+			"id": "coilroot",
+			"name": "Coilroot",
+			"picture": {"image": "res://assets/monsters/sylvana/coilroot.png", "scale": 0.5, "motion": "plant"},
+			"hp": 520,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 70,
+			"def": 40,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.9, "active_from": 0.4, "active_to": 0.55, "box": [52, 0, 520, 365], "damage": 28, "knockback": 1000, "hitstop": 0.09, "stun": 0.35, "launch": 1042, "down": 1.0},
+			"skills": [
+				{
+					"name": "Life Bloom",
+					"duration": 1.2,
+					"cooldown": 11,
+					"range": [0, 550],
+					"hits": [
+						{"kind": "field", "from": 0.5, "time": 4, "interval": 0.8, "radius": [600, 240], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#9fe36a", "size": 1.3}
+				},
+				{
+					"name": "Seeking Roots",
+					"duration": 0.9,
+					"cooldown": 7,
+					"range": [200, 800],
+					"hits": [
+						{"kind": "field", "from": 0.4, "reach": 350, "time": 2.5, "interval": 0.7, "radius": [330, 132], "damage": 12, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
+					],
+					"armor": true,
+					"fx": {"color": "#9fe36a", "size": 1.1}
+				}
+			],
+			"attack_range": 622,
+			"attack_cooldown": 2.2,
+			"drop_table": "ogre_boss",
+			"exp": 110
+		},
+		{
+			"id": "myconid",
+			"name": "Myconid",
+			"picture": {"image": "res://assets/monsters/sylvana/myconid.png", "scale": 0.5},
+			"hp": 95,
+			"cost": 40,
+			"move_speed": 110,
+			"footprint": [115, 49],
+			"attack": {"duration": 0.5, "active_from": 0.2, "active_to": 0.3, "box": [23, 0, 207, 209], "damage": 14, "knockback": 440, "hitstop": 0.05, "stun": 0.25, "fx": {"color": "#c9e05a"}},
+			"skills": [
+				{
+					"name": "Spore Cloud",
+					"duration": 0.8,
+					"cooldown": 8,
+					"range": [0, 300],
+					"hits": [
+						{"kind": "field", "from": 0.35, "time": 3, "interval": 0.8, "radius": [330, 132], "damage": 6, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 60, "time": 4, "damage": 6}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#c9e05a", "size": 1.1}
+				}
+			],
+			"attack_range": 280,
+			"attack_cooldown": 1.5,
+			"drop_table": "slime",
+			"exp": 14
+		},
+		{
+			"id": "marsh_croc",
+			"name": "Marsh Croc",
+			"picture": {"image": "res://assets/monsters/sylvana/marsh_croc.png", "scale": 0.5},
+			"hp": 200,
+			"cost": 75,
+			"move_speed": 125,
+			"def": 30,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.6, "active_from": 0.26, "active_to": 0.38, "box": [45, 0, 450, 131], "damage": 24, "knockback": 800, "hitstop": 0.08, "stun": 0.3, "launch": 600, "lunge": 250, "armor": true},
+			"skills": [
+				{
+					"name": "Death Roll",
+					"duration": 1.0,
+					"cooldown": 7,
+					"range": [0, 450],
+					"hits": [
+						{"from": 0.25, "to": 0.33, "box": [45, 0, 450, 131], "damage": 10, "knockback": 274, "hitstop": 0.05, "stun": 0.25},
+						{"from": 0.45, "to": 0.53, "box": [45, 0, 450, 131], "damage": 10, "knockback": 274, "hitstop": 0.05, "stun": 0.25},
+						{"from": 0.65, "to": 0.75, "box": [45, 0, 450, 131], "damage": 14, "knockback": 1042, "hitstop": 0.08, "stun": 0.25, "launch": 1042}
+					],
+					"lunge": 200,
+					"armor": true
+				}
+			],
+			"attack_range": 545,
+			"attack_cooldown": 1.9,
+			"drop_table": "ogre",
+			"exp": 22
+		},
+		{
+			"id": "mud_sludge",
+			"name": "Mud Sludge",
+			"picture": {"image": "res://assets/monsters/sylvana/mud_sludge.png", "scale": 0.5},
+			"hp": 140,
+			"cost": 55,
+			"move_speed": 80,
+			"def": 20,
+			"footprint": [129, 55],
+			"attack": {"duration": 0.65, "active_from": 0.3, "active_to": 0.42, "box": [26, 0, 280, 158], "damage": 18, "knockback": 550, "hitstop": 0.06, "stun": 0.3, "magic": true, "fx": {"color": "#b08a5a"}},
+			"skills": [
+				{
+					"name": "Mud Spray",
+					"duration": 0.6,
+					"cooldown": 5,
+					"range": [200, 950],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 40, 137, 110], "damage": 10, "knockback": 274, "hitstop": 0.0, "stun": 0.2, "pierce": false, "speed": 650, "range": 1000, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+					],
+					"magic": true,
+					"fx": {"color": "#b08a5a"}
+				},
+				{
+					"name": "Mud Pool",
+					"duration": 0.8,
+					"cooldown": 9,
+					"range": [0, 300],
+					"hits": [
+						{"kind": "field", "from": 0.35, "time": 3, "interval": 0.8, "radius": [330, 132], "damage": 5, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#b08a5a"}
+				}
+			],
+			"attack_range": 356,
+			"attack_cooldown": 1.8,
+			"drop_table": "slime",
+			"exp": 16
+		},
+		{
+			"id": "mud_king",
+			"name": "Mud King",
+			"picture": {"image": "res://assets/monsters/sylvana/mud_king.png", "scale": 0.5},
+			"hp": 540,
+			"cost": 500,
+			"hp_bars": 3,
+			"armor": true,
+			"move_speed": 115,
+			"def": 40,
+			"footprint": [220, 95],
+			"attack": {"duration": 0.75, "active_from": 0.32, "active_to": 0.46, "box": [56, 0, 560, 248], "damage": 30, "knockback": 1000, "hitstop": 0.09, "stun": 0.35, "launch": 1262, "down": 1.0, "lunge": 300},
+			"skills": [
+				{
+					"name": "Bog Belch",
+					"duration": 1.0,
+					"cooldown": 9,
+					"range": [100, 650],
+					"hits": [
+						{"kind": "field", "from": 0.45, "reach": 300, "time": 3.5, "interval": 0.7, "radius": [500, 200], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 70, "time": 4, "damage": 8}}
+					],
+					"magic": true,
+					"armor": true,
+					"fx": {"color": "#b7e04a", "size": 1.3}
+				},
+				{
+					"name": "Tidal Mud",
+					"duration": 0.7,
+					"cooldown": 5,
+					"range": [350, 1300],
+					"hits": [
+						{"kind": "shot", "from": 0.35, "box": [0, 20, 220, 220], "damage": 15, "knockback": 550, "hitstop": 0.0, "stun": 0.3, "pierce": true, "speed": 750, "range": 1400}
+					],
+					"magic": true,
+					"fx": {"color": "#b08a5a", "size": 1.3}
+				}
+			],
+			"attack_range": 666,
+			"attack_cooldown": 2.2,
+			"drop_table": "ogre_boss",
+			"exp": 120
+		},
+		{
+			"id": "mud_eel",
+			"name": "Mud Eel",
+			"picture": {"image": "res://assets/monsters/sylvana/mud_eel.png", "scale": 0.5},
+			"hp": 85,
+			"cost": 30,
+			"move_speed": 150,
+			"footprint": [108, 46],
+			"attack": {"duration": 0.5, "active_from": 0.18, "active_to": 0.28, "box": [22, 0, 240, 197], "damage": 13, "knockback": 440, "hitstop": 0.05, "stun": 0.25, "lunge": 420, "ailment": {"kind": "poison", "chance": 40, "time": 4, "damage": 4}, "fx": {"color": "#b08a5a"}},
+			"attack_range": 312,
+			"attack_cooldown": 1.3,
+			"drop_table": "slime",
+			"exp": 12
 		}
 	]
 }

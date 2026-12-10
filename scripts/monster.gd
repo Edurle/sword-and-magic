@@ -168,6 +168,10 @@ func is_immune_to(kind: String) -> bool:
 func _spine_spec() -> Dictionary:
 	return def.spine if def != null else {}
 
+## 画面是不是一张图看怪物表(见 MonsterDef.picture; 没有 Spine 的时候 Entity 进场景树时问)
+func _picture_spec() -> Dictionary:
+	return def.picture if def != null else {}
+
 func _ready() -> void:
 	super()
 	# 头顶的等级 / 名字 / 生命条是自己画的, 所以不在场景里(场景里只有画面); 被打中之后显示一会儿(召唤物没有)

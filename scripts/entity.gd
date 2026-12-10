@@ -8,8 +8,9 @@ extends Node2D
 ##  - Visual 子节点向上偏移 height 来表现跳跃; 碰撞体(包围盒)跟着实际显示的精灵(出招中冻在出招那一刻, 见下一条),
 ##    所以跳起来后低处的攻击会打空, 而受击圆的圆心(脚底)不动
 ##  - 画面不直接认识精灵图还是 Spine 骨骼动画: 都经 EntityAnim(anim)——播什么 / 快慢 / 停不停 / 朝向 / 闪白的材质, 见 EntityAnim 的文件头。
-##    场景里的精灵图是 SpriteAnim, 配置里的 spine(monsters.json 的一行 / classes.json 的一档职业)是 SpineAnim(任务 53, 见 set_spine)
-##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine 都可以), 用于受击判定, 碰撞逻辑不关心具体来源。
+##    场景里的精灵图是 SpriteAnim, 配置里的 spine(monsters.json 的一行 / classes.json 的一档职业)是 SpineAnim(任务 53, 见 set_spine),
+##    配置里的 picture(monsters.json 的一行, 一张图)是 PictureAnim(任务 65, 见 set_picture)
+##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine / 一张图都可以), 用于受击判定, 碰撞逻辑不关心具体来源。
 ##    出招中(攻击状态)包围盒不变: 冻在出招那一刻的身体, 攻击动作里挥出去的武器不算身体(见 _freeze_body / _update_bounds)——
 ##    攻击的判定区是另外放出去的一个东西, 不是包围盒的一部分
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
@@ -133,14 +134,16 @@ const SHIELD_FOREVER := -1.0
 
 ## 画面(Visual 子节点: 精灵图 Anim 或者 Spine 的节点, 外加量包围盒的节点)。进场景树的时候找, 场景里没带的自己建(见 _make_anim)
 var visual: Node2D = null
-## 画面: 精灵图(SpriteAnim)或者 Spine 骨骼动画(SpineAnim), 规矩见 EntityAnim。进场景树的时候建(_make_anim), 人物换职业时换(set_spine)
+## 画面: 精灵图(SpriteAnim)/ Spine 骨骼动画(SpineAnim)/ 一张图(PictureAnim), 规矩见 EntityAnim。进场景树的时候建(_make_anim), 人物换职业时换(set_spine)
 var anim: EntityAnim = null
 ## 包围盒从哪儿量(精灵图的 SpriteBoundsProvider / Spine 的 SpineBoundsProvider): 进场景树的时候定, 换画面时跟着换
 var bounds_provider: BoundsProvider = null
-## 场景里那份精灵图 / 它的包围盒(Spine 顶替的时候留着, 换回来还用)和 Spine 那一份(null = 现在是精灵图)
+## 场景里那份精灵图 / 它的包围盒(Spine / 一张图顶替的时候留着, 换回来还用)和 Spine 那一份(null = 现在不是 Spine)
 var _sprite_anim: SpriteAnim = null
 var _sprite_bounds: BoundsProvider = null
 var _spine: SpineAnim = null
+## 一张图的那一份(PictureAnim, 任务 65); null = 现在不是
+var _picture: PictureAnim = null
 
 var hp := 100
 var facing := 1                      ## 1 朝右, -1 朝左
@@ -1014,13 +1017,19 @@ func _apply_look() -> void:
 	visual.modulate = tint
 
 # ---------------------------------------------------------------- 画面: 精灵图 / Spine
-## 这个人物 / 怪物的 Spine 骨架(配置里的 spine, Art.parse_body 整理过的); {} = 占位精灵图。
+## 这个人物 / 怪物的 Spine 骨架(配置里的 spine, Art.parse_body 整理过的); {} = 不用骨架。
 ## 人物按职业(JobDB.body)、怪物按怪物表(MonsterDef.spine), 各自说
 func _spine_spec() -> Dictionary:
 	return {}
 
+## 这个人物 / 怪物当画面的那一张图(配置里的 picture, PictureAnim.parse 整理过的); {} = 不用。
+## 怪物按怪物表(MonsterDef.picture); 人物没有(职业的画面是精灵图 / 骨架)
+func _picture_spec() -> Dictionary:
+	return {}
+
 ## 进场景树的时候搭画面(规矩见 EntityAnim 的文件头): 场景里没带 Visual / 精灵图 / 包围盒 / 影子的自己建
-## (写了 Spine 的怪物不用做场景, 见 MonsterDB.spawn); 精灵图那一层是 SpriteAnim, 配置里有 Spine 的换成 SpineAnim(换不成退回精灵图)
+## (写了 Spine / picture 的怪物不用做场景, 见 MonsterDB.spawn); 精灵图那一层是 SpriteAnim, 配置里有 Spine 的换成 SpineAnim、
+## 有 picture 的换成 PictureAnim(换不成退回精灵图)
 func _make_anim() -> void:
 	visual = get_node_or_null("Visual") as Node2D
 	if visual == null:
@@ -1046,7 +1055,7 @@ func _make_anim() -> void:
 		visual.add_child(_sprite_bounds)
 	anim = _sprite_anim
 	bounds_provider = _sprite_bounds
-	if not set_spine(_spine_spec()):
+	if not set_spine(_spine_spec()) and not set_picture(_picture_spec()):
 		sprite.visible = true
 	_sprite_anim.set_flash_material(_flash_mat)   # 精灵图那一层自己带着(生下来就是 Spine 的以后退回精灵图, 闪白 / 染色照旧); Spine 那一幅是 set_spine 里给的
 
@@ -1060,6 +1069,9 @@ func set_spine(spec: Dictionary) -> bool:
 	if _spine != null:
 		_spine.dispose()
 		_spine = null
+	if _picture != null and not spec.is_empty():
+		_picture.dispose()   # 换成骨架: 那一张图让位
+		_picture = null
 	anim = _sprite_anim
 	bounds_provider = _sprite_bounds
 	_sprite_anim.sprite.visible = true
@@ -1080,6 +1092,39 @@ func set_spine(spec: Dictionary) -> bool:
 	_play_state()
 	anim.set_facing(facing)
 	return _spine != null
+
+## 换成这一张图当画面(picture, PictureAnim.parse 整理过的; 空 = 换回精灵图): Monster 在进场景树时按怪物表定(见 _make_anim)。
+## 和现在用的是同一张就什么都不动; 图读不出来退回精灵图、记一条警告; 现在是 Spine 的不换(骨架优先)。
+## 返回现在是不是一张图的画面
+func set_picture(p_spec: Dictionary) -> bool:
+	if _picture != null and _picture.spec == p_spec:
+		return true   # 同一张图: 什么都不动
+	if _picture == null and p_spec.is_empty():
+		return false  # 本来就不是
+	if _spine != null:
+		return false
+	if _picture != null:
+		_picture.dispose()
+		_picture = null
+	anim = _sprite_anim
+	bounds_provider = _sprite_bounds
+	_sprite_anim.sprite.visible = true
+	if not p_spec.is_empty():
+		var made := PictureAnim.create(visual, p_spec)
+		if made == null:
+			push_warning("%s: 画面 '%s' 这张图建不出来, 退回占位精灵图" % [name, str(p_spec.get("path", ""))])
+		else:
+			_picture = made
+			made.owner_entity = self
+			anim = made
+			bounds_provider = made.bounds
+			_sprite_anim.sprite.visible = false
+			made.set_flash_material(_flash_mat)
+	# 画面换了: 现在的状态从头播
+	anim.speed_scale = attack_def.speed if state == State.ATTACK and attack_def != null else 1.0
+	_play_state()
+	anim.set_facing(facing)
+	return _picture != null
 
 func _on_anim_event(name: String) -> void:
 	anim_event.emit(self, name)
