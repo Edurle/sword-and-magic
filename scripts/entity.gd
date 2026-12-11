@@ -326,17 +326,18 @@ func has_shield(kind: int) -> bool:
 	return shields.has(kind)
 
 ## 这一下(magic = 魔法伤害)要对得上的那种护盾在不在身上: 在 = 它的种类(CharacterDB.Shield), 不在 = -1。
-## 物理护盾只管物理那一下, 魔法护盾只管魔法那一下
-func shield_against(magic: bool) -> int:
+## 物理护盾只管物理那一下, 魔法护盾只管魔法那一下。pierce = 这一下无视魔法护盾(暗属性的附加效果, 任务 66): 魔法的那一下当作没有魔法护盾
+func shield_against(magic: bool, pierce := false) -> int:
 	var kind := CharacterDB.Shield.MAGIC if magic else CharacterDB.Shield.PHYSICAL
-	return kind if shields.has(kind) else -1
+	return kind if shields.has(kind) and not (pierce and magic) else -1
 
 ## 这一下(magic = 魔法伤害)的伤害 damage 先让对得上的护盾吸收(任务 54): 吸收 = 伤害和剩余盾值里小的那个, 盾值扣掉它、
 ## 溢出去的部分才掉血; 盾值扣到 0 护盾当场碎(霸体 / 免控 / 身上的光跟着没, 不等时间到)。
 ## 吸收了一点就发 shield_absorbed, 碎了再发 shield_broken。返回实际要掉多少 HP(全被吸收是 0); 没有对得上的护盾原样返回。
+## pierce = 无视魔法护盾(见 shield_against): 伤害不扣盾值直接掉血。
 ## 持续伤害不走这里(魔法护盾下魔法的持续伤害不掉血、也不扣盾值, 见 _dot_tick)
-func _absorb(magic: bool, damage: int) -> int:
-	var kind := shield_against(magic)
+func _absorb(magic: bool, damage: int, pierce := false) -> int:
+	var kind := shield_against(magic, pierce)
 	if kind < 0 or damage <= 0:
 		return damage
 	var s: Dictionary = shields[kind]
@@ -635,12 +636,12 @@ func can_take_ailment(def: AilmentDef) -> bool:
 
 ## 掷一次发动几率(见 AilmentDB.chance), 掷过了才 apply_ailment。BattleSpace 结算"打中了一下"之后调它, 返回有没有上。
 ## 死了 / 起身无敌的、这一种现在上不了的(见 can_take_ailment)不掷; warded = 这一下被对得上的护盾挡着(BattleSpace 在打之前记下, 把护盾打碎的那一下也算)——
-## 它带的控制类也不掷(物理护盾 = 霸体不上控制, 魔法护盾下魔法伤害的控制效果无效)
+## 它带的控制类也不掷(物理护盾 = 霸体不上控制, 魔法护盾下魔法伤害的控制效果无效), 减速类的(霜冻那种减属性的)也一样(见 AilmentDef.warded_blocks)
 func try_ailment(spec: Dictionary, source: Entity, warded := false) -> bool:
 	var def := AilmentDB.ailment(str(spec["kind"]))
 	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
 		return false
-	if warded and def.controls():
+	if warded and def.warded_blocks():
 		return false
 	var level := AilmentDB.level_of(spec, source.combat_level())
 	if not AilmentDB.roll(spec, level, ailment_resist, combat_level(), is_immune_to(def.id)):
@@ -752,16 +753,31 @@ func _drop_control() -> void:
 		_on_ailments_changed()
 
 ## 身上的异常状态变了(上了 / 到点了 / 清掉了): 重新认挂在身上的那一种控制, 染色 / 星星跟着换;
-## 化冻了把按住的动画放开。异常状态不改属性, 不用重新算能力
+## 化冻了把按住的动画放开。持续伤害 / 控制不改属性; 减速类的(霜冻, 任务 66)改——那几种上了 / 没了要重新算能力(和减益变了同一处, 见 _on_debuffs_changed)
 func _on_ailments_changed() -> void:
+	# 冻结看的是 _control(它只在这个函数里重认, 函数开头还是上一回的那种); 减速类身上没有这样记着的地方, 是上一回记在 _slowed 里的
 	var was_frozen := is_frozen()
+	var had_slow := _slowed
 	_control = ""
 	for kind in ailments:
 		if (ailments[kind]["def"] as AilmentDef).controls():
 			_control = str(kind)
+	_slowed = _has_slow()
 	_sync_ailment_look()
 	if was_frozen and not is_frozen() and hitstop <= 0.0:
 		anim.resume()
+	if had_slow != _slowed:
+		_on_debuffs_changed()
+
+## 上一回认的时候身上有没有减速类的异常状态(霜冻那种, 见 ailment_stats): 它上了 / 没了要重算能力, 见 _on_ailments_changed
+var _slowed := false
+
+## 身上有没有减速类的异常状态(霜冻那种, 见 ailment_stats)
+func _has_slow() -> bool:
+	for a in ailments.values():
+		if (a["def"] as AilmentDef).type == AilmentDef.Type.SLOW:
+			return true
+	return false
 
 ## 身上的异常状态在画面上的样子(占位的, 以后换成真正的特效): 冰冻染冰蓝色, 眩晕在头顶转星星, 束缚和持续伤害染一层它的颜色。
 ## 身上有好几种时控制类的优先, 不然取最早上的那一种
@@ -860,15 +876,17 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 ## 魔法护盾在身上、这一下又是魔法伤害的也一样(魔法伤害的控制效果无效, 见 _unmoved_by)。闪的是黄色。
 ## 无敌的时候(起身期间)什么都不发生。
 ## 击倒(和 DNF 一样): 这一下让目标倒地 def.down_time() 秒——被挑飞的落地之后倒, 在地上的当场倒;
-## 已经倒地的再挨一下不挑飞的, 照样掉血、在地上滑一段, 还躺着(见 _enter_down)
-func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
+## 已经倒地的再挨一下不挑飞的, 照样掉血、在地上滑一段, 还躺着(见 _enter_down)。
+## pierce = 这一下无视身上的魔法护盾(暗属性的附加效果掷中了, 见 BattleSpace._resolve): 伤害不扣盾值, 魔法护盾的"没有受击反应"也不算;
+## 物理护盾(= 霸体)不归它管
+func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) -> int:
 	if is_dead() or is_invincible():
 		return 0
 	var def := hitbox.def
 	var damage := damage_taken(hitbox, crit)
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
-	var shielded := _unmoved_by(def)
-	var lost := _absorb(def.magic, damage)
+	var shielded := _unmoved_by(def, pierce)
+	var lost := _absorb(def.magic, damage, pierce)
 	hp -= lost
 	if shielded:
 		_flash_hit(ARMOR_COLOR)
@@ -887,9 +905,34 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false) -> int:
 	return lost
 
 ## 这一下会不会不给自己受击反应(只掉血): 霸体的不会(见 has_super_armor); 魔法护盾在身上时魔法的那一下也不会——
-## 魔法伤害的控制效果无效(顿帧 / 硬直 / 击退 / 击飞 / 倒地都没有), 物理的那一下照常。take_hit 在扣盾之前调它: 把护盾打碎的那一下也没有受击反应
-func _unmoved_by(def: AttackDef) -> bool:
-	return has_super_armor() or (def.magic and has_shield(CharacterDB.Shield.MAGIC))
+## 魔法伤害的控制效果无效(顿帧 / 硬直 / 击退 / 击飞 / 倒地都没有), 物理的那一下照常。take_hit 在扣盾之前调它: 把护盾打碎的那一下也没有受击反应。
+## pierce = 无视魔法护盾的那一下(见 take_hit)
+func _unmoved_by(def: AttackDef, pierce := false) -> bool:
+	return has_super_armor() or (def.magic and not pierce and has_shield(CharacterDB.Shield.MAGIC))
+
+## 现在身上挂没挂着 kind 这一种异常状态(任务 66: 打灼烧中的目标加暴击率, 见 BattleSpace._resolve)
+func has_ailment(kind: String) -> bool:
+	return ailments.has(kind)
+
+## 身上减速类的异常状态(霜冻那种, AilmentDef.Type.SLOW)给的属性减成合计: 键 -> 数值(和减益 / 增益是同一套键, 见 ItemDB.STAT_INFO)。
+## 别的类型(持续伤害 / 控制)不改属性, 不在里面
+func ailment_stats() -> Dictionary:
+	var totals := {}
+	for a in ailments.values():
+		for key in (a["def"] as AilmentDef).stats:
+			totals[key] = float(totals.get(key, 0.0)) + float((a["def"] as AilmentDef).stats[key])
+	return totals
+
+## 被往 to 的方向吸过去(持续区域的 pull, 任务 66: 空间裂缝): 活着、不霸体、不在空中的才挪。
+## 走的是击退那条路(knockback 的速度, 自己衰减、卡地形, 见 _move), 不进受击状态、不打断手里的动作。返回挪没挪
+func drag(to: Vector2, speed: float) -> bool:
+	if is_dead() or is_airborne() or has_super_armor():
+		return false
+	var away := to - global_position
+	if away.length() < 1.0:
+		return false
+	knockback = away.normalized() * speed
+	return true
 
 ## 被陷阱伤了一下(见 Trap): 不掷命中、不暴击, 伤害按陷阱的算(Trap.damage_on: 按物理防御减免); 死了 / 起身无敌的不算。
 ## 陷阱伤的是物理伤害: 物理护盾先吸收(见 _absorb), 魔法护盾不管它。击飞 / 倒地 / 硬直同挨了一下(用陷阱自己的那份动作数据),

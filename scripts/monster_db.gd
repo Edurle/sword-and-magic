@@ -82,8 +82,11 @@ extends RefCounted
 ##     shot(飞行物, 见 Projectile): speed 飞多快(像素 / 秒, > 0) / range 最多飞多远(像素, > 0) / pierce 可选(false = 打中第一个目标就没; 不写 = 穿过去)
 ##     field(持续区域, 见 Field): time 持续几秒(> 0) / interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5 /
 ##                  radius [横向半径, 纵深半径](像素, 都 > 0) / reach 可选: 椭圆的中心在怪物前面多远(>= 0), 不写是 0(就在它脚下) / follow 可选: true = 跟着怪物走
+##                  pull 可选(任务 66): 每一下打中了把目标往区域的中心吸多快(像素 / 秒, >= 0; 霸体 / 浮空的不吸, 倒在地上的照吸, 见 Entity.drag)
 ##       fx               可选(写在 hits 的判定段上; 任务 44): 这一段放出去的那一刻在怪物身上放一次的特效(一段特效, 写法同上面 fx 的 cast)。
 ##                        普攻的单段写法里 fx 是一招的那个对象, 判定段的特效写在它的 cast 里
+##       visual           可选(任务 66): 这一段放出去的东西(近身判定 / 飞行物 / 持续区域)自己的画面, 写法同人物的技能(data/skills.json 判定段的 visual,
+##                        见 SkillDB 的文件头); 写了它那个东西不再画程序画的占位。普攻的单段写法里也能写(近身判定的画面正中对在地上的范围的中心、地面上)
 ##   技能另外有:
 ##       name             可选: 英文名(翻译键), 出招的时候头顶飘一下; 不写不飘
 ##       cooldown         可选: 冷却(秒, >= 0), 出了这一招之后至少过这么久才能再出; 不写是 5
@@ -116,17 +119,17 @@ const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_spe
 ## 一招(普攻 / 技能)共有的字段
 const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
-const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
+const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
 ## 技能里可以写的字段
 const SKILL_KEYS := ["name", "cooldown", "range", "weight"] + MOVE_KEYS
 ## 单段简写的键(写了 hits 就不能再写它们)
-const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment"]
+const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段。怪物的招没有召唤物(见 MonsterDef.Skill)
 const HIT_KINDS := ["melee", "shot", "field"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
-const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
+const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx", "visual"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
-const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
+const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
 ## 减益(debuff)里可以写的字段 / fx(一招的特效)里可以写的字段: color / size 是程序画的那几个用的, cast / hit 是配了资源的特效(任务 44)
 const DEBUFF_KEYS := ["name", "time", "stats"]
 const FX_KEYS := ["color", "size", "cast", "hit"]
@@ -454,6 +457,8 @@ static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictio
 	var ailment := _parse_ailment(e.get("ailment", null), label)
 	if not ailment.is_empty():
 		hit["ailment"] = ailment
+	if e.has("visual"):
+		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "center")
 	return hit
 
 ## hits 里的判定段。写坏了的值换成能用的; 整段都不是一个对象 / 是召唤物的是空字典(跳过这一段)。
@@ -519,6 +524,9 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 		hit["ailment"] = ailment
 	if e.has("fx"):
 		hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
+	# 这一段放出去的东西自己的画面(任务 66): 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上
+	if e.has("visual"):
+		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")
 	return hit
 
 ## 近身判定的窗口(写法的坑): to 要大于 from; 动作播完这一招就结束了, to 不能比动作还长。
@@ -559,6 +567,8 @@ static func _parse_field(e: Dictionary, hit: Dictionary, label: String) -> void:
 	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0, 0.0)
 	hit["reach"] = reach if reach > 0.0 else 0.0
 	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
+	# 吸引(任务 66): 每一下打中了把目标往区域的中心吸多快
+	hit["pull"] = _number(e.get("pull", 0.0), "%s 的 pull" % label, 0.0, 0.0)
 
 ## 怪物的属性抗性(配置里的 res, 可选): {属性 id: 点数}。不是一个对象时是空的; 不认识的属性、不是数的值各报一条、不收
 static func _parse_res(v, where: String) -> Dictionary:
@@ -695,10 +705,12 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 			a.radius = hit["radius"]
 			a.reach = float(hit["reach"])
 			a.follow = bool(hit["follow"])
+			a.pull = float(hit["pull"])
 	if a.kind == AttackDef.Kind.SHOT:
 		a.shot_speed = float(hit["speed"])
 		a.range = float(hit["range"])
 		a.pierce = bool(hit["pierce"])
+	a.visual = hit.get("visual", {})   # 放出去的东西自己的画面(任务 66): 没写是空的, 用程序画的占位
 	a.damage = int(hit["damage"])
 	a.knockback = float(hit["knockback"])
 	a.launch = float(hit["launch"])

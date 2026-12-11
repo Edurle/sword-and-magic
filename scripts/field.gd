@@ -1,13 +1,16 @@
 class_name Field
 extends Hazard
-## 持续区域(技能判定段的 kind = field, 和 DNF 的阵 / 火海一样): 地面上的一个椭圆。
+## 持续区域(技能判定段的 kind = field, 和 DNF 的阵 / 火海一样): 地面上的一个椭圆。写了 pull 的(任务 66)还把打中的目标往中心吸。
 ##
 ##   - 出现的那一下先结算一次, 之后每隔 interval 秒一下: 受击圆碰到椭圆的目标都算(任务 64: 圆心 = 脚底, 脚底出了一点椭圆也挨打), 不看高度;
 ##     每一下是一个新的判定(各掷各的命中 / 暴击), 结算一次就撤(Hitbox.once)——新进来的目标到下一个节拍才挨打
 ##   - 伤害 / 命中率 / 暴击 / 等级压制按施放者算(Hitbox.attacker); 段上的减益每一下打中了都重新上
 ##   - follow = true 的中心跟着施放者走(在他前面 reach 像素), 不写的出现之后不动
 ##   - 持续 field_time 秒, 最后 FADE 秒淡出
-## 画面是占位的: 地上一块按技能特效颜色画的椭圆, 一明一暗地跳。挂在场地(Arena)下面: 画在地面的上面、实体和障碍的下面
+## 画面是占位的: 地上一块按技能特效颜色画的椭圆, 一明一暗地跳。挂在场地(Arena)下面: 画在地面的上面、实体和障碍的下面。
+## 判定段写了自己的画面(AttackDef.visual, 任务 66)就换上它: 摆在椭圆的中心、地面上(画面立在这个原点上); 到时间了它留在原地自己收尾
+## (SkillFx 的收尾——淡出也是它自己的事, 这里不再压一层透明度)。
+## pull(任务 66 的吸引)在 BattleSpace._resolve: 每一下打中了把目标往这个节点的原点吸
 
 ## 最后这么久淡出(秒)
 const FADE := 0.4
@@ -24,6 +27,7 @@ static func open(arena: Arena, caster: Entity, def: AttackDef) -> Field:
 	f._left = def.field_time
 	f._until_tick = def.interval
 	f._tick()
+	f.mount_visual(Vector2.ZERO)
 	return f
 
 func _physics_process(delta: float) -> void:
@@ -34,6 +38,7 @@ func _physics_process(delta: float) -> void:
 	_time += delta
 	if _left <= delta * 0.5:
 		# 到时间了(剩下的不足半帧): 最后那一下不再结算, 免得正好赶在结束的那一帧多打一下
+		release_visual()
 		queue_free()
 		return
 	queue_redraw()
@@ -49,6 +54,8 @@ func _tick() -> void:
 	hitboxes.append(box)
 
 func _draw() -> void:
+	if not draws_placeholder():
+		return
 	var fade := clampf(_left / FADE, 0.0, 1.0)
 	var c := def.fx_color
 	var pulse := 0.5 + 0.5 * sin(_time * 10.0)

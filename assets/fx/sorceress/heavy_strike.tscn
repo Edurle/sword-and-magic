@@ -1,0 +1,42 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
+[ext_resource type="Texture2D" path="res://assets/fx/glow.png" id="2_glow"]
+
+[sub_resource type="Curve" id="Curve_down"]
+_data = [Vector2(0, 1), 0.0, -2.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
+point_count = 2
+[sub_resource type="Gradient" id="Gradient_tint"]
+offsets = PackedFloat32Array(0.0, 0.45, 1.0)
+colors = PackedColorArray(1, 1, 1, 1, 0.71, 0.55, 1, 1, 0.42, 0.2, 0.9, 0)
+[node name="HeavyStrike" type="Node2D"]
+script = ExtResource("1_fx")
+look = "impact"
+
+[node name="Sparks" type="CPUParticles2D" parent="."]
+emitting = true
+amount = 16
+lifetime = 0.38
+texture = ExtResource("2_glow")
+one_shot = true
+explosiveness = 1.0
+randomness = 0.35
+local_coords = true
+direction = Vector2(0, -1)
+spread = 180.0
+gravity = Vector2(0.0, 240.0)
+initial_velocity_min = 200.0
+initial_velocity_max = 460.0
+angular_velocity_min = -180.0
+angular_velocity_max = 180.0
+linear_accel_min = 0.0
+linear_accel_max = 0.0
+damping_min = 300.0
+damping_max = 520.0
+scale_amount_min = 0.12
+scale_amount_max = 0.24
+scale_amount_curve = SubResource("Curve_down")
+color = Color(1, 1, 1, 1)
+color_ramp = SubResource("Gradient_tint")
+use_fixed_seed = true
+seed = 11

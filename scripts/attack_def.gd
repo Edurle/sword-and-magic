@@ -87,6 +87,12 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var radius := Vector2(219.0, 88.0)
 @export var reach := 0.0
 @export var follow := false
+## 持续区域(field)的吸引(任务 66, 空间裂缝那一种): 每一下打中了把目标往区域的中心吸——给他一个朝着中心的击退速度(像素 / 秒), 按击退的规矩衰减;
+## 霸体 / 浮空的不吸(倒在地上的照吸, 见 Entity.drag)。0 = 不吸
+@export var pull := 0.0
+## 这一段放出去的东西(近身判定 / 飞行物 / 持续区域)自己的画面(任务 66; Art.parse 整理过的: 图 / 序列帧 / 场景): 放出去的时候挂在它身上、跟着它走、
+## 和它一起没, 近身判定的画面摆在它地上的范围的中心。空 = 各自程序画的占位(Hazard 子类的 _draw)。见 Hazard.mount_visual
+@export var visual: Dictionary = {}
 ## 召唤物(summon): 怪物表里 ally 的那一种、存在几秒、同时最多几只、生命是怪物表里的几倍
 @export var monster := ""
 @export var summon_time := 0.0

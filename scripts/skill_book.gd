@@ -140,6 +140,19 @@ func set_class(target: String) -> void:
 		grant(id)
 	changed.emit()
 
+## 人物的基础职业换了(建角色的时候选的, 见 Player.set_base_class): 记下来; 原来那一档天生具备、这一档的人却学不了的技能收回去,
+## 这一档天生具备的学到 1 级(同 set_class: 不花 SP)。一定发 changed
+func set_base(target: String) -> void:
+	var mine := SkillDB.granted_skills(target)
+	for id in ranks.keys():
+		if SkillDB.skill(id) != null and SkillDB.skill(id).granted and not mine.has(id):
+			ranks.erase(id)
+			locked.erase(id)
+	class_id = target
+	for id in mine:
+		grant(id)
+	changed.emit()
+
 ## 天生具备: 进到这个技能那一档职业的时候学到 1 级(不花 SP、不看等级和前置)。已经学过的不动。返回有没有学
 func grant(id: String) -> bool:
 	if SkillDB.skill(id) == null or rank(id) > 0:

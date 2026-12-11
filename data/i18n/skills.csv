@@ -77,3 +77,14 @@ Shadow Bolt,暗影弹
 "Placeholder spell of dark: a dart of shadow shot straight ahead. Casting it leaves a Dark sigil on the caster.","暗属性的占位法术：朝正前方射出一束暗影。放完身上留一枚暗纹章。"
 Sigil Burst,纹章爆发
 "Placeholder for the powerful spell: it spends a lot of MP and every sigil held on one blast around the caster, and takes at least 2 sigils to go off. What each mix of sigils does is designed later.","强力法术的占位：花大量 MP 和身上所有的魔法纹章，在脚下炸开一片。至少要 2 枚纹章才放得出。不同组合各有什么效果另行设计。"
+Heavy Strike,重击
+A heavy blow with the staff that knocks the target down; armored targets keep their feet. It comes out on the heavy attack key by itself and cancels the basic combo.,用法杖重重一击，把目标击倒；霸体的不倒。按重击键直接出，也能取消普攻。
+Fireball,火球术
+"Two basic hits into the heavy attack key: a fireball thrown straight ahead. Small range, Fire damage - Fire attacks may set the target burning.",两下普攻接重击键：朝正前方扔出一颗火球。小范围火属性伤害——火属性攻击有几率让目标灼烧。
+Ice Blades,冰刃
+"A basic hit into two taps of the heavy attack key: three ice pillars burst from the ground, each farther out and larger than the last. Medium range, Ice damage - Ice attacks may chill the target (slower movement and attacks) and rarely freeze it.",一下普攻接两下重击键：地面由近及远、由小及大依次刺出三根冰柱。中等范围冰属性伤害——冰属性攻击有几率让目标霜冻（移动和攻击变慢），小几率冻结。
+Thunder Strike,雷击
+"Tap forward, then skill key 1: lightning falls from the sky onto the ground ahead. Medium range, Light damage - Light attacks may stun.",前 + 技能键1：雷电从天而降，打在前方的地面上。中等范围光属性伤害——光属性攻击有几率眩晕。
+Void Rift,空间裂缝
+"Back, forward, forward, then skill key 1: a rift torn open ahead. Enemies around it are dragged in and cut again and again. Medium-large range, Dark damage - Dark attacks may pierce through a magic shield.",后 + 前 + 前 + 技能键1：在前方撕开一道空间裂缝，附近的敌人被吸进去、不断受到斩击。中大范围暗属性伤害——暗属性攻击有几率穿透魔法护盾。
+"Down, up, then skill key 2: a barrier of magic power. For a while it absorbs magic damage, and the control and debuffs carried by magic hits do not land.",下 + 上 + 技能键2：张开魔法屏障。一段时间内吸收魔法伤害，魔法攻击附带的控制和减益无效。

@@ -41,8 +41,8 @@ const SLOTS := 2
 ## 从左到右、从上到下就是按键那一页的顺序(设置窗口一排三个)
 const ACTIONS := [
 	["move_up", "Move up"], ["move_down", "Move down"], ["move_left", "Move left"],
-	["move_right", "Move right"], ["jump", "Jump"], ["attack", "Attack"],
-	["skill_1", "Skill 1"], ["skill_2", "Skill 2"], ["skill_3", "Skill 3"],
+	["move_right", "Move right"], ["attack", "Attack"], ["heavy_attack", "Heavy attack"],
+	["jump", "Jump"], ["skill_1", "Skill 1"], ["skill_2", "Skill 2"], ["skill_3", "Skill 3"],
 	["skill_4", "Skill 4"], ["skill_5", "Skill 5"], ["skill_6", "Skill 6"],
 	["pick_up", "Pick up"], ["quick_1", "Quick item 1"], ["quick_2", "Quick item 2"],
 	["quick_3", "Quick item 3"], ["quick_4", "Quick item 4"], ["quick_5", "Quick item 5"],

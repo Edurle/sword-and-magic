@@ -341,11 +341,14 @@ func _combo_line() -> String:
 	return I18n.f("Combo      %s x%d: the last hit knocks down", [SkillDB.action_key("attack"), steps])
 
 ## 说明面板里讲指令的那一行(已翻译): 攻击 / 跳跃 / 技能栏前两格的键帽从输入映射里读。用指令放技能回 MP 的话写上回百分之几(skills.json 的 commands.refund);
-## 设置里关了指令输入的时候写"关着"和去哪儿打开(Settings 的 commands)
+## 设置里关了指令输入的时候写"关着"和去哪儿打开(Settings 的 commands)。
+## 重击键(heavy_attack, 任务 66)只有这个人物学了的技能里有用到它的指令才写上(别的职业按它什么都不发生, 写上去反而费解); 面板的宽度别因此变——这一行比最宽的那一行短
 func _command_line() -> String:
 	if not Settings.option("commands"):
 		return I18n.f("Command    commands are off  ·  %s > Options turns them on", [SkillDB.action_key("ui_cancel")])
 	var keys := "%s / %s / %s / %s" % [SkillDB.action_key("attack"), SkillDB.action_key("jump"), SkillDB.slot_key(0), SkillDB.slot_key(1)]
+	if is_instance_valid(player) and SkillDB.command_uses(player.skills, "heavy_attack"):
+		keys += " / %s" % SkillDB.action_key("heavy_attack")
 	if SkillDB.command_refund() > 0.0:
 		return I18n.f("Command    tap a direction, then %s: casts the skill, %s%% MP back", [keys, SkillDB.command_refund_text()])
 	return I18n.f("Command    tap a direction, then %s: casts the skill with that command", [keys])

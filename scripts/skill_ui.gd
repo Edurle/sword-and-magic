@@ -450,6 +450,15 @@ func retranslate() -> void:
 		_bar_views[i].queue_redraw()
 	_refresh()
 
+## 这个技能的判定段上有没有自己写着 kind 这一种异常状态(写了的, 属性自带的同一种不再列出来、也不掷)
+static func _carries_ailment(def: SkillDef, kind: String) -> bool:
+	if kind == "":
+		return false
+	for hit in def.hits:
+		if str((hit.get("ailment", {}) as Dictionary).get("kind", "")) == kind:
+			return true
+	return false
+
 ## 鼠标停在 view 上: 这个技能的说明。空的技能栏格子不显示
 func _show_tooltip(view: SkillSlot) -> void:
 	_hovered = view
@@ -475,6 +484,15 @@ func _show_tooltip(view: SkillSlot) -> void:
 		# 属性(配置里的 element): 带属性的技能按属强放大(减完防御之后、乘暴击之前), 写一行属性的名字(用属性的颜色)
 		if def.element != AttackDef.Element.NONE:
 			_row(I18n.t("Element"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
+			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 灼烧 / 霜冻 / 冰冻 / 眩晕 / 穿透魔法护盾 / 打灼烧中的目标加暴击率
+			for line in CharacterDB.element_effect_lines(def.element):
+				# 判定段上已经写了同一种异常状态的(比如烈焰斩自带灼烧), 属性自带的同一种不再列——规则上它也不掷(BattleSpace._resolve)
+				if _carries_ailment(def, line["kind"]):
+					continue
+				_row(line["label"], line["text"], UiKit.GOOD if line["tone"] == "good" else UiKit.TEXT)
+		# 范围的档位(配置里的 range, 任务 66): 读的时候拿判定段量出来的距离核对过(见 SkillDB._check_ranges)
+		if def.range_tier != "" and SkillDB.range_name(def.range_tier) != "":
+			_row(I18n.t("Range"), I18n.t(SkillDB.range_name(def.range_tier)), UiKit.TEXT)
 		if def.type != SkillDef.Type.PASSIVE:
 			if def.mp.at(now) > 0.0:
 				# MP 的消耗: 身上有魔法纹章的(见 Player.mp_cost), 每一枚让它贵一点——写现在要多少, 加价了多少写在括号里(红字)
@@ -495,12 +513,6 @@ func _show_tooltip(view: SkillSlot) -> void:
 				_row(I18n.t("Sigil"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
 		if def.cooldown > 0.0:
 			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
-		# 指令(搓招): 照着按就放这个技能, 不用放上技能栏
-		if def.has_command():
-			_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
-			# 指令锁着(树里右键锁的): 搓招放不出它, 只能用技能栏的键放
-			if book.is_locked(def.id):
-				_row(I18n.t("Command"), I18n.t("Locked  ·  right-click the skill to unlock"), UiKit.BAD)
 	# 动作跟攻速还是施放速度(配置里的 speed): 主动技能都有施放动作
 	if def.type == SkillDef.Type.ATTACK or def.type == SkillDef.Type.BUFF:
 		_row(I18n.t("Speed"), I18n.t("Casting Speed") if def.speed == SkillDef.SPEED_CAST else I18n.t("Attack Speed"), UiKit.TEXT)
@@ -514,6 +526,12 @@ func _show_tooltip(view: SkillSlot) -> void:
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
 	if def.super_armor:
 		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)
+	# 指令(搓招): 照着按就放这个技能, 不用放上技能栏。攻击技能 / 增益都可能有(任务 66: 魔法护盾是增益, 搓 ↓ ↑ + 技能键2)
+	if def.has_command():
+		_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
+		# 指令锁着(树里右键锁的): 搓招放不出它, 只能用技能栏的键放
+		if book.is_locked(def.id):
+			_row(I18n.t("Command"), I18n.t("Locked  ·  right-click the skill to unlock"), UiKit.BAD)
 	# 强制(取消普攻): 强制技能写着它强制的是谁; 被强制的技能写着强制学了没有
 	if def.type == SkillDef.Type.FORCE:
 		var target := SkillDB.skill(def.force_skill)
@@ -524,6 +542,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 		if force != null:
 			var learned := book.is_learned(force.id)
 			_row(I18n.t("Force Cancel"), I18n.t("Learned") if learned else I18n.t("Not learned"), UiKit.GOOD if learned else UiKit.HINT)
+		elif def.free_cancel:
+			# 不用学强制就能取消普攻(配置里的 cancel, 任务 66: 收招用的指令)
+			_row(I18n.t("Force Cancel"), I18n.t("cancels basic attacks without the Force skill"), UiKit.GOOD)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0
 	if rank >= def.max_rank:
 		_row("SP", "MAX", UiKit.KEY)

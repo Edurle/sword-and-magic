@@ -27,7 +27,14 @@ extends RefCounted
 ##                                "per_level": 再每高一级扣几点命中(%), "max": 最多扣几点}
 ##                                只算在人物打怪上; 命中率的整个算法见 Entity.hit_chance
 ##                          element: 属性强化 / 属性抗性的规则(和 DNF 的属强 / 属抗一样): {"divisor": (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%;
-##                                220 = 22 点 10%}。带属性的攻击减完防御之后、乘暴击之前再乘 (1 + 差值 / divisor), 见 Entity.damage_taken
+##                                220 = 22 点 10%}。带属性的攻击减完防御之后、乘暴击之前再乘 (1 + 差值 / divisor), 见 Entity.damage_taken。
+##                                effects(任务 66): 属性自带的附加效果, 每种属性一块, 只管人物这一边打出去的带属性攻击(怪物的招不自带):
+##                                  fire  {"ailment": "burn", "chance", "time", "damage"(每秒掉攻击力的百分之几), "burn_crit"(打灼烧中的目标暴击率加几点)}
+##                                  ice   {"ailment": "frost", "chance", "time", "also": {"ailment": "freeze", "chance", "time"}}(also = 小几率再上的一种)
+##                                  light {"ailment": "stun", "chance", "time"}
+##                                  dark  {"pierce": 有百分之几的几率无视目标的魔法护盾}
+##                                ailment / also 的写法同判定段上的 ailment(kind / chance / time / damage, 见 AilmentDB); 几率照异常状态的规则(看抗性和等级)。
+##                                规则在 BattleSpace._resolve, 提示框的行见 element_effect_lines
 ##                          ailment: 异常状态的规则(和 DNF 一样, 见 AilmentDB): {"immune": 异常抗性到了它就免疫(> 0),
 ##                                "level_chance": 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(>= 0),
 ##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
@@ -74,6 +81,10 @@ class ShieldSpec:
 
 ## 护盾写成对象时里面能写的字段(见 parse_shields)
 const SHIELD_SPEC_KEYS := ["kind", "amount"]
+
+## 属性自带的附加效果(combat.element.effects)里一块能写的字段 / also(小几率再上的一种异常)里能写的
+const ELEMENT_EFFECT_KEYS := ["ailment", "chance", "time", "damage", "also", "pierce", "burn_crit"]
+const ELEMENT_ALSO_KEYS := ["ailment", "chance", "time", "damage"]
 
 ## 特殊能力条(职业表 classes.json 里每一档职业的 special 那一块, 见 JobDB)。和 DNF 的职业专属能量一样是一槽资源:
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨, 一段时间不涨就衰减, 要消耗它的技能放的时候花。规则在 Player, 这里只有数据。
@@ -217,6 +228,9 @@ static var _supp_per_level := 0.0
 static var _supp_max := 0.0
 ## (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%
 static var _element_divisor := DEFAULT_ELEMENT_DIVISOR
+## 属性自带的附加效果(任务 66): 属性的 id(fire / ice / light / dark)-> {"ails": [要掷的异常状态, 写法同判定段上的 ailment], "pierce": 几率, "burn_crit": 加几点暴击率};
+## 没写的属性不在里面(见 element_effect)
+static var _element_effects: Dictionary = {}
 ## 异常状态: 抗性到了它就免疫 / 异常等级每差一级, 发动几率差几个百分点 / 目标比异常等级高出这么多级就免疫 / 控制类的持续时间每差一级差几个百分点
 static var _ailment_immune := DEFAULT_AILMENT_IMMUNE
 static var _ailment_chance := DEFAULT_AILMENT_CHANCE
@@ -277,6 +291,7 @@ static func _reset() -> void:
 	_supp_per_level = 0.0
 	_supp_max = 0.0
 	_element_divisor = DEFAULT_ELEMENT_DIVISOR
+	_element_effects.clear()
 	_ailment_immune = DEFAULT_AILMENT_IMMUNE
 	_ailment_chance = DEFAULT_AILMENT_CHANCE
 	_ailment_gap = DEFAULT_AILMENT_GAP
@@ -469,11 +484,12 @@ static func _parse_combat(v) -> void:
 	_supp_per_level = _number(gap.get("per_level", 0.0), "combat.accuracy.gap.per_level", 0.0, 0.0)
 	_supp_max = _number(gap.get("max", 0.0), "combat.accuracy.gap.max", 0.0, 0.0)
 	var element := _block(v, "element")
-	_check_keys(element, ["divisor"], "combat.element")
+	_check_keys(element, ["divisor", "effects"], "combat.element")
 	_element_divisor = _number(element.get("divisor", DEFAULT_ELEMENT_DIVISOR), "combat.element.divisor", -INF, DEFAULT_ELEMENT_DIVISOR)
 	if _element_divisor <= 0.0:
 		_fail("combat.element.divisor 要 > 0(属强 - 属抗每多少点伤害 ±100%%, 220 = 22 点 10%%): '%s'" % str(element.get("divisor")))
 		_element_divisor = DEFAULT_ELEMENT_DIVISOR
+	_parse_element_effects(element.get("effects", null))
 	var ailment := _block(v, "ailment")
 	_check_keys(ailment, ["immune", "level_chance", "immune_gap", "level_time"], "combat.ailment")
 	_ailment_immune = _number(ailment.get("immune", DEFAULT_AILMENT_IMMUNE), "combat.ailment.immune", -INF, DEFAULT_AILMENT_IMMUNE)
@@ -851,6 +867,106 @@ static func element_divisor() -> float:
 ## 带属性的攻击的伤害倍率: (攻方这一种属性的属强 - 目标这一种属性的属抗)每 divisor 点 ±100%(DNF 的 22 点属强 10%)
 static func element_scale(power: float, resist: float) -> float:
 	return 1.0 + (power - resist) / element_divisor()
+
+# ---------------------------------------------------------------- 属性自带的附加效果(任务 66)
+## combat.element.effects: 每种属性一块(写法见文件头)。一块里 ails = 要掷的异常状态(写法同判定段上的 ailment, 值是普通的数), pierce = 有百分之几的几率
+## 无视目标的魔法护盾, burn_crit = 打灼烧中的目标暴击率加几点。一块里什么都没写 / 写坏了的当没写
+static func _parse_element_effects(v) -> void:
+	_element_effects.clear()
+	if v == null:
+		return
+	if not (v is Dictionary):
+		_fail("combat.element.effects 不是一个对象(每种属性一块): '%s'" % str(v))
+		return
+	_check_keys(v, ItemDB.ELEMENTS, "combat.element.effects")
+	for id in ItemDB.ELEMENTS:
+		if not v.has(id):
+			continue
+		var raw = v[id]
+		var where := "combat.element.effects.%s" % id
+		if not (raw is Dictionary):
+			_fail("%s 不是一个对象: '%s'" % [where, str(raw)])
+			continue
+		_check_keys(raw, ELEMENT_EFFECT_KEYS, where)
+		var effect := {"ails": [], "pierce": 0.0, "burn_crit": 0.0}
+		var broken: bool = raw.has("ailment") and not _add_element_ailment(raw, where, effect)   # 有写坏了的: 原因已经报过了
+		if raw.has("also"):
+			var also = raw["also"]
+			if not (also is Dictionary):
+				_fail("%s.also 不是一个对象(小几率再上的一种异常, 写法同 ailment): '%s'" % [where, str(also)])
+				broken = true
+			else:
+				_check_keys(also, ELEMENT_ALSO_KEYS, where + ".also")
+				broken = not _add_element_ailment(also, where + ".also", effect) or broken
+		effect["pierce"] = _number(raw.get("pierce", 0.0), where + ".pierce", 0.0, 0.0)
+		if float(effect["pierce"]) > 100.0:
+			_fail("%s.pierce 要 <= 100(有百分之几的几率无视魔法护盾): '%s'" % [where, str(raw.get("pierce"))])
+			effect["pierce"] = 0.0
+			broken = true
+		effect["burn_crit"] = _number(raw.get("burn_crit", 0.0), where + ".burn_crit", 0.0, 0.0)
+		# 一样都没有的(写了、全写坏了的也算)当没写; 写坏了的原因上面已经报过, 不再多报一句"什么都没写"
+		var empty: bool = (effect["ails"] as Array).is_empty() and float(effect["pierce"]) <= 0.0 and float(effect["burn_crit"]) <= 0.0
+		if empty and not broken:
+			_fail("%s 什么都没写(ailment / also / pierce / burn_crit 至少写一样), 当没写" % where)
+		if empty:
+			continue
+		_element_effects[id] = effect
+
+## raw 里的一块异常状态(ailment 那几个字段)读成判定段上的 ailment 的样子({"kind", "chance", "time", "damage"}), 查过表(AilmentDB.check_spec)才收。
+## 返回收没收到(没收到的原因已经记进 errors)
+static func _add_element_ailment(raw: Dictionary, where: String, effect: Dictionary) -> bool:
+	var spec := {
+		"kind": str(raw.get("ailment", "")),
+		"chance": _number(raw.get("chance", 100.0), where + ".chance", 0.0, 100.0),
+		"time": _number(raw.get("time", 0.0), where + ".time", -INF, 0.0),
+	}
+	if raw.has("damage"):
+		spec["damage"] = _number(raw["damage"], where + ".damage", -INF, 0.0)
+	var problems: Array = []
+	if float(spec["time"]) <= 0.0:
+		problems.append("%s.time 要 > 0(持续几秒): '%s'" % [where, str(raw.get("time"))])
+	if AilmentDB.check_spec(spec, 1, where, problems) and problems.is_empty():
+		(effect["ails"] as Array).append(spec)
+		return true
+	for p in problems:
+		_fail(str(p))
+	return false
+
+## e 这种属性自带的附加效果(见 _parse_element_effects): {"ails", "pierce", "burn_crit"}; 没有的是 {}
+static func element_effect(e: AttackDef.Element) -> Dictionary:
+	ensure_loaded()
+	return _element_effects.get(AttackDef.element_id(e), {})
+
+## "目标是灼烧状态的时候"看的是哪一种异常(异常表的 id)
+const BURN_ID := "burn"
+
+## 火的附加效果: 打灼烧中的目标, 人物的任何一下暴击率加几点(这条效果原文就归火, 只看火那一块); 没写是 0
+static func burn_crit() -> float:
+	ensure_loaded()
+	return float(_element_effects.get(ItemDB.ELEMENTS[AttackDef.Element.FIRE - 1], {}).get("burn_crit", 0.0))
+
+## 提示框里属性的附加效果那几行(已翻译): 每种要掷的异常状态一行(名字  ·  几率  ·  持续几秒  ·  每秒百分之几), 火的再一行打灼烧中的目标加多少暴击率,
+## 暗的一行有百分之几的几率穿透魔法护盾。每一项 {"label", "text", "kind"(这一行是哪一种异常状态, 别的两行是 ""), "tone"}:
+## tone 是 "good" 的用 UiKit.GOOD 画, 别的用 UiKit.TEXT(见 SkillUI._show_tooltip)
+static func element_effect_lines(e: AttackDef.Element) -> Array:
+	var effect := element_effect(e)
+	var lines: Array = []
+	for spec: Dictionary in effect.get("ails", []):
+		var def := AilmentDB.ailment(str(spec["kind"]))
+		if def == null:
+			continue
+		var parts: PackedStringArray = []
+		if float(spec["chance"]) < 100.0:
+			parts.append(I18n.f("%d%%", [float(spec["chance"])]))
+		parts.append(I18n.f("%s s", [I18n.num(float(spec["time"]), 0 if float(spec["time"]) == floorf(float(spec["time"])) else 1)]))
+		if spec.has("damage"):
+			parts.append(I18n.f("%d%% / s", [float(spec["damage"])]))
+		lines.append({"label": I18n.t(def.display_name), "text": "  ·  ".join(parts), "kind": str(spec["kind"]), "tone": ""})
+	if float(effect.get("burn_crit", 0.0)) > 0.0:
+		lines.append({"label": I18n.t("Critical vs. burning"), "text": "+%d%%" % roundi(float(effect["burn_crit"])), "kind": "", "tone": "good"})
+	if float(effect.get("pierce", 0.0)) > 0.0:
+		lines.append({"label": I18n.t(SHIELD_NAMES[Shield.MAGIC]), "text": I18n.f("%d%% chance to pierce", [roundi(float(effect["pierce"]))]), "kind": "", "tone": ""})
+	return lines
 
 ## 异常抗性到了它就免疫(和 DNF 一样是 200)
 static func ailment_immune_resist() -> float:

@@ -32,7 +32,15 @@
 	"combat": {
 		"crit": { "physical": 0, "magic": 0, "damage": 150 },
 		"accuracy": { "gap": { "free": 5, "per_level": 1, "max": 30 } },
-		"element": { "divisor": 220 },
+		"element": {
+			"divisor": 220,
+			"effects": {
+				"fire": { "ailment": "burn", "chance": 20, "time": 3, "damage": 6, "burn_crit": 10 },
+				"ice": { "ailment": "frost", "chance": 30, "time": 4, "also": { "ailment": "freeze", "chance": 5, "time": 1.5 } },
+				"light": { "ailment": "stun", "chance": 10, "time": 1.0 },
+				"dark": { "pierce": 10 }
+			}
+		},
 		"ailment": { "immune": 200, "level_chance": 2, "immune_gap": 50, "level_time": 1 },
 		"shield": { "physical": 100, "magic": 100 },
 		"combo": { "timeout": 3.0 },

@@ -9,9 +9,10 @@ extends RefCounted
 ##   ailments    每种异常状态一份字典(字段见 AilmentDef):
 ##     id        种类的 id(技能 / 怪物表判定段的 ailment.kind 指过来)
 ##     name      英文名(翻译键)
-##     type      dot(持续伤害)/ stun(眩晕)/ freeze(冰冻)/ root(束缚)
+##     type      dot(持续伤害)/ stun(眩晕)/ freeze(冰冻)/ root(束缚)/ slow(减速类, 任务 66: 挂着的时候按 stats 减属性——霜冻)
 ##     magic     可选, true = 持续伤害的每秒伤害按施放者的魔法攻击力算; 不写 = 物理攻击力
 ##     color     可选, #rrggbb: 状态图标 / 飘字 / 身上染色的颜色; 不写是白色
+##     stats     slow 必填(别的类型不能写): {属性键(ItemDB.STAT_INFO): 数值}, 一般是负数(-30 的 move_speed = 慢 30%)
 ##
 ## 判定段上写的那一块(技能的 hits 里、怪物表的 hits 里和普攻的单段简写; 字段见 SPEC_KEYS):
 ##   {"kind": "burn", "chance": 50, "time": 3, "damage": 6, "level": 1}
@@ -31,8 +32,8 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 类型的写法(AilmentDef.Type 的顺序) / 一种异常里可以写的字段
-const TYPE_IDS := ["dot", "stun", "freeze", "root"]
-const KEYS := ["id", "name", "type", "magic", "color"]
+const TYPE_IDS := ["dot", "stun", "freeze", "root", "slow"]
+const KEYS := ["id", "name", "type", "magic", "color", "stats"]
 ## 判定段上的 ailment 那一块里可以写的字段
 const SPEC_KEYS := ["kind", "chance", "time", "damage", "level"]
 ## 减益(属性减成, Entity.debuffs)自己的状态图标 / 飘字用的颜色: 减益没有自己的颜色, 都是这一种紫
@@ -144,6 +145,22 @@ static func _parse_ailment(raw: Dictionary) -> void:
 		def.color = Color(hex)
 	else:
 		_fail("%s 的 color 不是 #rrggbb: '%s'" % [where, hex])
+	# 减速类(任务 66)挂着的时候减属性: stats 必写、键要是属性键; 别的类型写了报一条、不算
+	if def.type == AilmentDef.Type.SLOW:
+		var stats = raw.get("stats", null)
+		if not (stats is Dictionary) or (stats as Dictionary).is_empty():
+			_fail("%s: 减速类(type slow)的异常要写 stats(挂着的时候减哪些属性, 键见 ItemDB.STAT_INFO): '%s'" % [where, str(stats)])
+		else:
+			for key in stats:
+				var v = stats[key]
+				if not ItemDB.STAT_INFO.has(key):
+					_fail("%s 的 stats 里有不认识的属性 '%s'(可以用的是 %s)" % [where, str(key), str(ItemDB.STAT_INFO.keys())])
+				elif v is bool or not (v is int or v is float) or not is_finite(float(v)):
+					_fail("%s 的 stats.%s 要是一个数: '%s'" % [where, str(key), str(v)])
+				else:
+					def.stats[str(key)] = float(v)
+	elif raw.has("stats"):
+		_fail("%s: 只有减速类(type slow)的异常才写 stats: '%s'" % [where, str(raw["stats"])])
 	_ailments[def.id] = def
 
 ## 判定段上的 ailment 那一块(SkillDB / MonsterDB 各自把数值读进来之后)的共同检查, 毛病一条一条记进 problems(它是个数组, 调用方再记进自己

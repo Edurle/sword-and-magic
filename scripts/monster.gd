@@ -79,6 +79,9 @@ var _last_pos := Vector2.ZERO
 var _stuck := 0.0
 ## 没有减益时的各项(apply_def 设, 见 _refresh_stats): 键同 ItemDB.STAT_INFO
 var _base: Dictionary = {}
+## 攻击速度(倍率): 身上减速类的异常状态(霜冻, 任务 66)按属性 attack_speed 减它——别的减益怪物不吃(见 _refresh_stats)。
+## 出招的时候按它把这一招的时间轴压一遍(见 _timed)
+var attack_speed := 1.0
 
 ## 套上怪物表里的一种怪(MonsterDB.spawn 用): 名字、数值、普攻、技能、掉落表、经验都来自 def。
 ## 普攻和每个技能的动作数据都复制一份(每一段都是新的), 每只怪各改各的(地牢里按难度加强, 见 scale_damage)互不影响、不碰怪物表。
@@ -137,11 +140,16 @@ func scale_shields(k: float) -> void:
 ## 按没有减益时的各项(_base)和身上减益的属性减成重算能力: 移速按百分比, 攻击力 / 防御是加减点数, 命中 / 回避是加百分点。
 ## 防御不写的怪 def、mdef 是 0, 减防对它没有用; 别的属性减成(四维 / 攻速那些)怪物不吃。
 ## 属抗 / 异常抗性 = 怪物表的 res / ailment_resist + 减益的 res_* / ailment_resist(降抗的减益对怪有用, 和 DNF 的挑衅 / 绿阵一样);
-## 属强只有减益能给(怪物表里没有属强, 它的伤害是每一招自己的百分比)
+## 属强只有减益能给(怪物表里没有属强, 它的伤害是每一招自己的百分比)。
+## 身上减速类的异常状态(霜冻那种, 任务 66, 见 Entity.ailment_stats)的属性减成和减益并在一起算; 攻速也认了(attack_speed, 减益的和霜冻的都算):
+## 人物的霜冻打到怪身上, 怪出招就慢下来(见 _timed)
 func _refresh_stats() -> void:
 	if _base.is_empty():
 		return
 	var s := debuff_stats()
+	for key in ailment_stats():
+		s[key] = float(s.get(key, 0.0)) + float(ailment_stats()[key])
+	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
 	move_speed = maxf(0.0, float(_base["move_speed"]) * (1.0 + float(s.get("move_speed", 0.0)) / 100.0))
 	attack_power = maxi(1, roundi(float(_base["atk"]) + float(s.get("atk", 0.0))))
 	magic_power = maxi(1, roundi(float(_base["matk"]) + float(s.get("matk", 0.0))))
@@ -315,7 +323,7 @@ func _use_move(foe: Entity) -> bool:
 	var pick := _pick_move(absf(foe.global_position.x - global_position.x), foe)
 	if pick == NO_MOVE:
 		return false
-	var move := attack if pick == BASIC else skills[pick]
+	var move := _timed(attack if pick == BASIC else skills[pick])
 	facing = 1 if foe.global_position.x >= global_position.x else -1
 	if not start_attack(move):
 		return false
@@ -325,6 +333,25 @@ func _use_move(foe: Entity) -> bool:
 		if battle != null:
 			battle.monster_skill.emit(self, def.skills[pick])   # 出的是技能: 界面在它头顶报技能名
 	return true
+
+## 按这一只现在的攻速把一招的时间轴压一遍(同 Player._timed): 每一段的时长、判定的起止都除以攻速, 前冲速度乘攻速(冲的距离不变),
+## 动画按攻速播(AttackDef.speed)。攻速是 1 的时候就是原来那一份; 压过的是自己复制的一份, 不碰 MonsterDB 里那一招
+func _timed(move: AttackDef) -> AttackDef:
+	if is_equal_approx(attack_speed, 1.0):
+		return move
+	var def := move.copy_all()
+	_compress(def)
+	for seg in def.segments:
+		_compress(seg)
+	return def
+
+func _compress(def: AttackDef) -> void:
+	def.duration = def.duration / attack_speed
+	def.active_from = def.active_from / attack_speed
+	def.active_to = def.active_to / attack_speed
+	def.cancel_from = def.cancel_from / attack_speed
+	def.lunge = def.lunge * attack_speed
+	def.speed = attack_speed
 
 ## 现在出哪一招(和 DNF 的怪物一样, 按冷却和距离决定): 目标在横向 dist_x 处, 先看两次出手之间的间隔过了没有(_cooldown, 没过什么招都不出),
 ## 再在"冷却好了、距离合适"的招里按权重抽一个——普攻(权重 1, 距离 0 ~ attack_range)和每个技能(自己的冷却和 range, 见 MonsterDef.Skill)。

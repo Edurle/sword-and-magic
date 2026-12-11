@@ -8,6 +8,8 @@ extends Node2D
 ##     打中了让不让施放者顿帧看 freezes_caster
 ##   - 进场景树时登记进 BattleSpace.hazards, 离开时注销, 按登记的先后结算(BattleSpace._resolve_hits)
 ##   - 放出它的实体离开场景树(被释放 / 被挪进别的房间)时它跟着没了(Entity._exit_tree): 判定要按攻击者算, 攻击者不在了就没法结算
+##   - 这一段自己的画面(AttackDef.visual, 任务 66): 放出去的时候挂在自己身上(mount_visual), 写了就不再画程序画的占位(shows_visual);
+##     宿主没了的时候, 根节点带 SkillFx 的场景留在原地自己收尾(release_visual), 别的跟着宿主一起没
 
 var caster: Entity = null
 var arena: Arena = null
@@ -20,6 +22,8 @@ var freezes_caster := false
 ## 放出它的那一段技能数据: 伤害 / 判定框 / 减益 / 特效的颜色和大小
 var def: AttackDef = null
 var battle: BattleSpace = null
+## 这一段自己的画面(AttackDef.visual): 没写 / 还没挂是 null
+var _visual: ArtNode = null
 
 func _enter_tree() -> void:
 	battle = get_tree().get_first_node_in_group("battle_space") as BattleSpace
@@ -47,4 +51,36 @@ func _enter(parent: Node, p_arena: Arena, p_caster: Entity, p_def: AttackDef) ->
 ## 放出它的实体没了, 都走这里
 func vanish() -> void:
 	hitboxes.clear()
+	release_visual()
 	queue_free()
+
+## 把这一段自己的画面(AttackDef.visual)挂在 at 上(节点的坐标), 跟着朝向翻。没写 visual 的什么都不做。
+## 子类放进了场景树之后调(节点的 ready 在进场景树的时候建画面), 画不画占位看 shows_visual
+func mount_visual(at: Vector2) -> void:
+	if def == null or def.visual.is_empty():
+		return
+	var node := ArtNode.one(def.visual)
+	node.position = at
+	add_child(node)
+	node.set_facing(facing)
+	_visual = node
+
+## 现在是不是画着自己配置的画面(写了 visual、节点也建出来了): 是的就不画程序画的占位
+func shows_visual() -> bool:
+	return _visual != null and _visual.is_showing()
+
+## 程序画的占位画不画: 这一段自己的画面正在播就不画(Strike / Projectile / Field 的 _draw 开头都问它)——不然占位的框 / 光点 / 圈压在特效底下
+func draws_placeholder() -> bool:
+	return not shows_visual()
+
+## 宿主要没了: 画面是场景、根节点带 SkillFx 的放开它——留在原地自己收尾(播完的自己没, 一直播的收一下再没, 见 SkillFx.release);
+## 别的画面跟着宿主一起没。宿主已经不在场景树里(房间整个没了)的时候不放开
+func release_visual() -> void:
+	if _visual == null:
+		return
+	var node := _visual.get_child(0) if _visual.get_child_count() > 0 else null
+	var host := get_parent()
+	if node is SkillFx and is_inside_tree() and host != null and host.is_inside_tree():
+		_visual.reparent(host)
+		(node as SkillFx).release()
+	_visual = null

@@ -8,7 +8,8 @@ extends Hazard
 ##   - 人物放的飞行物也打得碎可破坏物(BattleSpace._resolve_breakable): 不穿透的打中一个就没了, 和打中人一样
 ##   - 飞满 range(像素), 或者脚底出了场地, 就没了; 放出它的实体被释放 / 挪走了也跟着没(Hazard)
 ##   - 在空中放出来的飞在空中(离地高度 = 起飞时施放者的), 所以能越过矮的怪、够得着高的
-## 画面是占位的: 一个按技能特效颜色画的光点拖着一条尾迹
+## 画面是占位的: 一个按技能特效颜色画的光点拖着一条尾迹。判定段写了自己的画面(AttackDef.visual, 任务 66)就换上它: 摆在判定框的中心、跟着它飞,
+## 没了的时候留在原地自己收尾(SkillFx 的收尾)
 
 var travelled := 0.0
 var _box: Hitbox = null
@@ -22,6 +23,7 @@ static func launch(world: Node, arena: Arena, caster: Entity, def: AttackDef) ->
 func _ready() -> void:
 	_box = Hitbox.new(caster, def, self)
 	hitboxes.append(_box)
+	mount_visual(Vector2(0.0, _draw_y()))
 	if battle != null:
 		battle.hit_landed.connect(_on_hit_landed)
 		battle.breakable_hit.connect(_on_breakable_hit)
@@ -46,6 +48,7 @@ func _on_breakable_hit(_attacker: Entity, hitbox: Hitbox, _breakable: Breakable)
 func _consume(hitbox: Hitbox) -> void:
 	if hitbox == _box and not def.pierce:
 		hitboxes.erase(hitbox)
+		release_visual()
 		queue_free()
 
 ## 光点画在离节点原点多高(y 向上为负): 判定框的中心。节点原点是脚底, 在空中放出来的要再往上 height——
@@ -54,6 +57,8 @@ func _draw_y() -> float:
 	return -height - (def.box.position.y + def.box.size.y * 0.5)
 
 func _draw() -> void:
+	if not draws_placeholder():
+		return
 	var c := def.fx_color
 	draw_line(Vector2(-float(facing) * 46.0, _draw_y()), Vector2(0.0, _draw_y()), Color(c, 0.45), 5.0)
 	draw_set_transform(Vector2(0.0, _draw_y()), 0.0, Vector2(1.7, 0.8))

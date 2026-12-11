@@ -50,6 +50,15 @@ func has_state(name: String) -> bool:
 func current() -> String:
 	return _state
 
+## 现在有没有画面画出来(配置里写了、节点也建出来了的)。宿主拿它决定还要不要画自己程序画的占位:
+## 写了 visual 但建不出节点的(场景的根节点不是 Node2D 那种)是 false
+func is_showing() -> bool:
+	# 只有一个画面的(ArtNode.one)状态名就是 "": 只看这个状态的节点建没建出来、还在不在画
+	# (挂着的女巫师特效播完会把自己藏起来, 见 SkillFx: 藏起来了宿主就回去画程序画的占位)
+	if not _nodes.has(_state):
+		return false
+	return (_nodes[_state] as CanvasItem).is_visible_in_tree()
+
 ## 切到 name 这个状态。没写的返回 false、什么都不变; 只播一遍的从头播(序列帧 / Spine; 场景的重新实例化)
 func show_state(name: String) -> bool:
 	if not _specs.has(name):

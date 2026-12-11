@@ -73,10 +73,21 @@ extends RefCounted
 ##              hit    这个技能的每一段打中了, 在打中的地方放一次
 ##   armor      可选, true = 霸体: 攻击技能是施放的期间, 增益技能是增益生效的期间(所以要有 stats 和 time)。
 ##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
-##   command    可选, 指令: "↓→+attack" = 依次点按箭头(← ↑ → ↓, 1 ~ 4 个, 屏幕上的绝对方向), 最后按加号后面的键
-##              (attack / jump / skill_1 ~ skill_6)。学了之后照着按就放这个技能, 不用放上技能栏(见 Player._try_command);
-##              同一条指令不能配给两个技能; 被动 / 强制技能不能写。最后两下是同一个左 / 右方向、按键又是 attack 的(→→+attack)也不行:
-##              地面上那是跑攻(和 DNF 一样), 这条指令永远放不出来
+##   command    可选, 指令(搓招, 任务 66 起是一串步骤): 用 + 隔开的每一步是 1 ~ 4 个箭头(← ↑ → ↓, 屏幕上的绝对方向), 或者一个键
+##              (attack / jump / heavy_attack / skill_1 ~ skill_6), 最后一步必须是键。"↓→+attack" = 点按 ↓、→, 再按攻击键;
+##              键也能出现在中间、开头就是键也行: "attack+attack+heavy_attack"(两下普攻接重击键 = 收招)/ "heavy_attack"(只有重击键)。
+##              学了之后照着按就放这个技能, 不用放上技能栏(见 Player._try_command); 同一条指令不能配给两个技能; 被动 / 强制技能不能写。
+##              最后两下是同一个左 / 右方向、按键又是 attack 的(→→+attack)也不行: 地面上那是跑攻(和 DNF 一样), 这条指令永远放不出来。
+##              整条最多 6 步。按下的键对上了一条、同时还是另一条更长的指令的开头的时候: 只有 heavy_attack 会等一步(它自己没有别的功能,
+##              见 Player._pending), 别的键照旧立刻出最长的那条
+##   cancel     可选, true = 不用学强制就能取消普攻: 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill)。
+##              给收招用的指令写的(两下普攻接火球术那种); 别的技能照旧要学强制。不写 false
+##   range      可选, 范围的档位: ranges(见下面)里一档的 id。写了提示框多一行 Range; 读的时候拿判定段量出来的最远距离核对——
+##              近身判定 = 地上的范围横向伸到最远的地方, 飞行物 = 射程 + 它的判定框伸到前面的那一段, 持续区域 = reach + 横向半径, 召唤物不算——
+##              和写的档对不上报错、这一行不写(见 _check_ranges)。增益 / 被动 / 强制技能不能写
+##   ranges     可选, 范围的分档(任务 66), 从小到大一个数组, 每档 {id, name(英文, 翻译键), up_to: 最远是普通攻击范围的几倍以内}
+##              或者 {id, name, "screen": true}(全屏 = 超大范围, 不看距离)。普通攻击的范围 = 地面连击第一段的判定伸到脚底前面多远。
+##              不写 ranges = 技能写了 range 也报错(对不上档)。数值是暂定的, 以后在配置里调
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   element    可选, 这个技能的伤害是什么属性(和 DNF 的属性攻击一样): fire(火)/ ice(冰)/ light(光)/ dark(暗), 不写 = 无属性。
@@ -119,6 +130,12 @@ extends RefCounted
 ##            这一段没有伤害 / 判定框 / 减益(它拿自己的攻击打)
 ##   fx(写在任何一种判定段上, 可选; 任务 44): 这一段放出去的那一刻在出招的人身上放一次的特效(一段特效: 写法同上面 fx 的 cast),
 ##            放完自己没; 召唤物那一段也能写(召出来的时候放)。近身判定那一段不写 fx、技能也没写 fx.cast 的, 放特效表(data/fx.json)里的 swing
+##   visual(写在 melee / shot / field 段上, 可选; 任务 66): 这一段放出去的东西自己的画面(一段 visual: 图 / 序列帧 / 场景, 写法见 Art 的文件头),
+##            挂在放出去的东西上、跟着它走、和它一起没; 写了它那个东西不再画程序画的占位。近身判定的在它地上的范围的中心(地面上; 要抬高 / 挪动在 visual 里写 offset),
+##            飞行物的在判定框的中心, 这两种锚点是 center; 持续区域的在椭圆的中心, 锚点 bottom(画面立在它的原点上)。
+##            场景那种的根节点带 SkillFx 的话, 宿主没了它自己收尾(见 SkillFx.release)。召唤物那一段不能写
+##   pull(写在 field 段上, 可选; 任务 66): 每一下打中了把目标往区域的中心吸多快(像素 / 秒, value, >= 0): 给目标一个朝着中心的击退速度, 按击退的规矩衰减
+##            (Entity.drag)。霸体 / 浮空的不吸(倒在地上的照吸)。别的段不能写
 ##   debuff(写在 melee / shot / field 段上, 可选): 打中了(命中率掷过了)再给目标上的减益, 和 DNF 的减速 / 减防类技能一样持续一段时间。
 ##            目标无敌 / 没打中 / 被这一下打死了的不上。人物的减益并进能力(和增益一个算法, 见 Player._refresh_stats), 怪物的见 Monster._refresh_stats
 ##            name   英文名(翻译键): 落在目标身上时头顶飘一下, 提示框里也写。同名的减益算一种: 再上一次重新计时, 不叠加
@@ -156,9 +173,9 @@ const TYPE_COLORS := [Color("ffb347"), Color("8ee6a0"), Color("8ecbff"), Color("
 const PATH := "res://data/skills.json"
 const ICON_DIR := "res://assets/icons/skills"
 ## 技能树窗口最多几列 x 几行(界面按它留位置; 配置里的 pos 不能超出)。宽度顶到了人物属性窗口, 要再放技能只能加行:
-## 6 行里第 6 行现在只有女巫师自己的占位技能(别的人物看得到的那一棵树还是 5 行, 见 tree_size)
+## 6 行里第 6 行只有女巫师自己的占位技能(别的人物看得到的那一棵树还是 5 行, 见 tree_size), 第 7 / 8 行是女巫师的技能(任务 66)
 const TREE_COLS := 5
-const TREE_ROWS := 6
+const TREE_ROWS := 8
 ## 施放动作 / 挥砍特效的默认值
 const DEFAULT_ANIM := "attack"
 const DEFAULT_DURATION := 0.4
@@ -172,17 +189,18 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst", "cancel"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
-## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
-const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx"]
+## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
+## visual = 这一段放出去的东西自己的画面(任务 66)
+const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx", "visual"]
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
-## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段
+## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
 const MELEE_KEYS := ["to"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
-const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow"]
+const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp"]
 const KIND_KEYS := [MELEE_KEYS, SHOT_KEYS, FIELD_KEYS, SUMMON_KEYS]
 ## 减益(debuff)里可以写的字段
@@ -208,6 +226,13 @@ const DIR_ARROWS := {"←": "move_left", "↑": "move_up", "→": "move_right", 
 const MAX_COMMAND_STEPS := 4
 ## 指令里相邻两步(最后一个方向到按键也算)最多隔几秒
 const DEFAULT_COMMAND_WINDOW := 0.3
+## 指令里能当步骤的键(技能栏的 skill_N 也行, 另算): 攻击 / 跳跃 / 重击。重击是任务 66 加的第二个攻击键(手柄的习惯: x 轻攻击、y 重攻击),
+## 它自己没有别的功能——只用来对指令, 所以对上了一半的时候能等一步(见 Player._pending)
+const COMMAND_KEYS := ["attack", "jump", "heavy_attack"]
+## 一条指令一共最多几步(方向一步算一个)
+const MAX_COMMAND_SEQUENCE := 6
+## 范围分档里每一档可以写的字段
+const RANGE_KEYS := ["id", "name", "up_to", "screen"]
 
 static var _skills: Dictionary = {}   ## id -> SkillDef(顺序 = 配置里的顺序)
 static var _start_sp := 0
@@ -224,6 +249,8 @@ static var _basic_dash: AttackDef = null
 static var _command_window := DEFAULT_COMMAND_WINDOW
 ## 用指令放技能回 MP 消耗的百分之几(和 DNF 一样, 指令放的有奖励); 0 = 不回
 static var _command_refund := 0.0
+## 范围分档(配置里的 ranges), 从小到大: 每一档 {"id", "name"(英文, 翻译键), "up_to"(最远是普通攻击范围的几倍以内), "screen"(全屏的不看距离)}; 空 = 没写
+static var _ranges: Array[Dictionary] = []
 ## 重置技能的花费 {"base", "step", "cap"}(cap 不写 = 不封顶); 空 = 重置不要钱
 static var _reset_rule: Dictionary = {}
 ## 读取时发现的配置错误
@@ -271,6 +298,7 @@ static func _reset() -> void:
 	_basic_dash = null
 	_command_window = DEFAULT_COMMAND_WINDOW
 	_command_refund = 0.0
+	_ranges.clear()
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -372,7 +400,7 @@ static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["sp", "skills", "basic", "commands", "reset"], "配置文件")
+	_check_keys(data, ["sp", "skills", "basic", "commands", "reset", "ranges"], "配置文件")
 	var sp = data.get("sp", {})
 	if not (sp is Dictionary):
 		_fail("缺少 sp(SP 的规则, 应该是一个对象)")
@@ -384,6 +412,7 @@ static func _parse(data: Dictionary) -> void:
 	var frames: SpriteFrames = load(PLAYER_FRAMES)
 	_parse_commands(data.get("commands", null))
 	_parse_basic(data.get("basic", null), frames)
+	_parse_ranges(data.get("ranges", null))
 	var list = data.get("skills", [])
 	if not (list is Array):
 		_fail("缺少 skills(技能, 应该是一个数组)")
@@ -405,6 +434,7 @@ static func _parse(data: Dictionary) -> void:
 		_skills[def.id] = def
 	_check_links()
 	_check_commands()
+	_check_ranges()
 	_check_special_costs()
 	_check_sigil_bursts()
 	_check_force()
@@ -472,7 +502,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["magic", "lunge", "element", "hits"]
+			keys += ["magic", "lunge", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield"]
 		SkillDef.Type.PASSIVE:
@@ -513,6 +543,8 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			_parse_active(raw, def, where, frames)
 			def.element = _parse_element(raw, where)
 			_parse_attack(raw, def, where)
+			# 范围的档位(任务 66): 先记下, 全部读完再拿判定段量出来的距离核对(_check_ranges)
+			def.range_tier = str(raw["range"]) if raw.has("range") else ""
 		SkillDef.Type.BUFF:
 			_parse_active(raw, def, where, frames)
 			_parse_buff(raw, def, where)
@@ -593,6 +625,7 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		_fail("%s 的 air 只能是 cast / hover / land / only(不写 = 只能在地面上放): '%s'" % [where, str(raw.get("air"))])
 		def.air = SkillDef.AIR_NONE
 	_parse_command(raw.get("command", null), def, where)
+	def.free_cancel = _flag(raw.get("cancel", false), "%s 的 cancel" % where)
 
 ## 强制技能: 强制哪个技能。它自己放不出来, 所以不能配指令。
 ## 指向的技能存不存在、是不是主动技能、有没有写进前置, 等全部读完再看(_check_force)
@@ -619,15 +652,20 @@ static func _parse_commands(v) -> void:
 		_command_window = DEFAULT_COMMAND_WINDOW
 	_command_refund = _number(v.get("refund", 0.0), "commands.refund", 0.0)
 
-## 这个键能不能当指令的最后一键: 攻击 / 跳跃 / 技能栏的键, 而且输入映射里要有这个动作
+## 这个键能不能当指令的一步: 攻击 / 跳跃 / 重击 / 技能栏的键, 而且输入映射里要有这个动作
 static func _is_command_key(key: String) -> bool:
-	if key == "attack" or key == "jump":
+	if COMMAND_KEYS.has(key):
 		return InputMap.has_action(key)
 	if key.begins_with("skill_") and key.substr(6).is_valid_int() and int(key.substr(6)) >= 1 and int(key.substr(6)) <= SkillBook.SLOT_COUNT:
 		return InputMap.has_action(key)
 	return false
 
-## 技能的指令 "↓→+attack": 拆成方向和键记在 def 上。写错了(没有加号、不认识的箭头 / 按键)就不给这个技能指令, 错误已经记下了
+## 一个步骤是不是方向(指令里的箭头)
+static func _is_command_dir(step: String) -> bool:
+	return DIR_ARROWS.values().has(step)
+
+## 技能的指令 "↓→+attack" / "attack+attack+heavy_attack" / "heavy_attack": 拆成一串步骤记在 def 上(command_steps), 最后一键和它前面那一串方向
+## 另记在 command_key / command_dirs。写错了(空的步骤、不认识的箭头 / 按键、最后一步不是键、太长)就不给这个技能指令, 错误已经记下了
 static func _parse_command(v, def: SkillDef, where: String) -> void:
 	if v == null:
 		return
@@ -636,51 +674,221 @@ static func _parse_command(v, def: SkillDef, where: String) -> void:
 		_fail("%s 不是一个字符串: '%s'" % [label, str(v)])
 		return
 	def.command = v
-	var parts := (v as String).split("+")
-	if parts.size() != 2:
-		_fail("%s 要写成 方向+按键, 比如 \"↓→+attack\": '%s'" % [label, v])
-		def.command = ""
+	var steps := PackedStringArray()
+	var broken := false
+	for part in String(v).split("+"):
+		if part.is_empty():
+			_fail("%s 至少要有一个方向: '%s'(用 + 隔开的每一步不能是空的)" % [label, v])
+			broken = true
+			break
+		var arrows := true
+		for c in part:
+			if not DIR_ARROWS.has(c):
+				arrows = false
+				break
+		if arrows:
+			if part.length() > MAX_COMMAND_STEPS:
+				_fail("%s 的方向最多 %d 个: '%s'" % [label, MAX_COMMAND_STEPS, v])
+				broken = true
+				break
+			for c in part:
+				steps.append(DIR_ARROWS[c])
+		elif _is_command_key(part):
+			steps.append(part)
+		else:
+			if part.contains("←") or part.contains("↑") or part.contains("→") or part.contains("↓"):
+				_fail("%s 要写成 方向+按键, 比如 \"↓→+attack\": '%s'" % [label, v])
+			else:
+				_fail("%s 的方向只能是 ← ↑ → ↓, 按键只能是 %s / skill_1 ~ skill_%d(输入映射里要有这个动作): '%s'" % [label, str(COMMAND_KEYS), SkillBook.SLOT_COUNT, v])
+			broken = true
+			break
+	if broken or steps.is_empty():
+		_drop_command(def)
 		return
-	var dirs := PackedStringArray()
-	for arrow in parts[0]:
-		if not DIR_ARROWS.has(arrow):
-			_fail("%s 的方向只能是 ← ↑ → ↓: '%s'" % [label, v])
-			def.command = ""
-			return
-		dirs.append(DIR_ARROWS[arrow])
-	if dirs.is_empty():
-		_fail("%s 至少要有一个方向: '%s'" % [label, v])
-		def.command = ""
+	var key := steps[steps.size() - 1]
+	if _is_command_dir(key):
+		_fail("%s 的最后一步要是按键(%s / skill_1 ~ skill_%d): '%s'" % [label, str(COMMAND_KEYS), SkillBook.SLOT_COUNT, v])
+		return   # 步骤没记上去(command_key 还是空的): 这条指令等于没有
+	if steps.size() > MAX_COMMAND_SEQUENCE:
+		_fail("%s 一共最多 %d 步: '%s'" % [label, MAX_COMMAND_SEQUENCE, v])
+		_drop_command(def)
 		return
-	if dirs.size() > MAX_COMMAND_STEPS:
-		_fail("%s 的方向最多 %d 个: '%s'" % [label, MAX_COMMAND_STEPS, v])
-		def.command = ""
-		return
-	var key := parts[1]
-	if not _is_command_key(key):
-		_fail("%s 的按键只能是 attack / jump / skill_1 ~ skill_%d(输入映射里要有这个动作): '%s'" % [label, SkillBook.SLOT_COUNT, key])
-		def.command = ""
-		return
-	def.command_dirs = dirs
+	def.command_steps = steps
 	def.command_key = key
+	var dirs := PackedStringArray()
+	for i in range(steps.size() - 2, -1, -1):
+		if not _is_command_dir(steps[i]):
+			break
+		dirs.append(steps[i])
+	dirs.reverse()
+	def.command_dirs = dirs
 	# →→+attack 在地面上是跑攻(和 DNF 一样, 冲刺中按攻击键不看指令): 这样配的指令永远轮不到, 读了就报
 	if key == "attack" and dirs.size() >= 2 and dirs[-1] == dirs[-2] and DASH_ACTIONS.has(dirs[-1]):
 		_fail("%s: 最后两下是同一个左 / 右方向的时候攻击键是跑攻(和 DNF 一样), 这条指令在地面上永远放不出来: '%s'" % [label, v])
-		def.command = ""
-		def.command_dirs = PackedStringArray()
-		def.command_key = ""
+		_drop_command(def)
 
-## 读完之后: 同一条指令不能配给两个技能(按下按键的时候不知道该放哪个)
+## 指令写坏了: 这个技能当没有指令
+static func _drop_command(def: SkillDef) -> void:
+	def.command = ""
+	def.command_steps = PackedStringArray()
+	def.command_dirs = PackedStringArray()
+	def.command_key = ""
+
+## 读完之后: 同一条指令(拆开之后一模一样的步骤)不能配给两个技能(按下按键的时候不知道该放哪个)
 static func _check_commands() -> void:
 	var seen := {}
 	for id in _skills:
 		var def: SkillDef = _skills[id]
 		if not def.has_command():
 			continue
-		if seen.has(def.command):
-			_fail("技能 '%s' 的指令 '%s' 和技能 '%s' 的重复了" % [id, def.command, seen[def.command]])
+		var steps := " + ".join(def.command_steps)
+		if seen.has(steps):
+			_fail("技能 '%s' 的指令 '%s' 和技能 '%s' 的重复了" % [id, def.command, seen[steps]])
 		else:
-			seen[def.command] = id
+			seen[steps] = id
+
+# ---------------------------------------------------------------- 范围的分档
+## 范围的分档(ranges 段, 可以不写; 任务 66): 从小到大, 每档 {id, name, up_to} 或者 {id, name, "screen": true}。写坏了的那一档不收
+static func _parse_ranges(v) -> void:
+	_ranges.clear()
+	if v == null:
+		return
+	if not (v is Array):
+		_fail("ranges 不是一个数组(范围的分档, 从小到大): '%s'" % str(v))
+		return
+	for item in v:
+		if not (item is Dictionary):
+			_fail("ranges 里的一项不是一个对象: %s" % str(item))
+			continue
+		_check_keys(item, RANGE_KEYS, "ranges 里的一项")
+		var tier := {"id": str(item.get("id", "")), "name": str(item.get("name", "")), "up_to": 0.0, "screen": false}
+		if tier.id == "" or tier.name == "":
+			_fail("ranges 里的一档要有 id 和 name: %s" % str(item))
+			continue
+		var screen = item.get("screen", false)
+		if not (screen is bool):
+			_fail("ranges 里 '%s' 的 screen 只能是 true / false(全屏的那一档): '%s'" % [tier.id, str(screen)])
+			continue
+		elif screen:
+			tier.screen = true
+		else:
+			tier.up_to = _number(item.get("up_to", 0.0), "ranges 里 '%s' 的 up_to" % tier.id, 0.0)
+			if tier.up_to <= 0.0:
+				_fail("ranges 里 '%s' 的 up_to 要是 > 0 的数(最远是普通攻击范围的几倍以内), 要不就写 \"screen\": true" % tier.id)
+				continue
+		for other in _ranges:
+			if other.id == tier.id:
+				_fail("ranges 里的 id '%s' 重复了" % tier.id)
+			elif not tier.screen and not other.screen and float(other.up_to) >= float(tier.up_to):
+				_fail("ranges 要从小到大: '%s' 的 up_to(%s) 不比 '%s' 的(%s)大" % [tier.id, _pretty(float(tier.up_to)), other.id, _pretty(float(other.up_to))])
+		_ranges.append(tier)
+
+## 普通攻击的范围(像素): 地面连击第一段的判定横向伸到脚底前面多远(写了地上的范围 area 按它算)
+static func basic_reach() -> float:
+	ensure_loaded()
+	return _basic_reach()
+
+## 同上, 给读配置的时候用: 那时还没读完, 不能走 ensure_loaded(会在读到一半时把配置重读一遍)
+static func _basic_reach() -> float:
+	if _basic_ground.is_empty():
+		return 0.0
+	return hit_reach(_basic_ground[0].kind, _basic_ground[0].ground_area(), 0.0)
+
+## 一个判定段最远伸到出招的人前面多远(像素): 近身判定 / 飞行物按地上的范围横向靠前的那一头(飞行物再加上射程),
+## 持续区域 = 中心在前面多远(travel)+ 横向半径; 召唤物和没有判定的段是 0
+static func hit_reach(kind: AttackDef.Kind, ground: HitArea, travel := 0.0) -> float:
+	if kind == AttackDef.Kind.SUMMON:
+		return 0.0
+	if kind == AttackDef.Kind.FIELD:
+		return travel + ground.size.x
+	return travel + maxf(ground.x_span(1).y, 0.0)
+
+## 配置里一个判定段在地上的范围: 写了 area 用它; 没写的按 AttackDef.ground_area 的规矩现拼(近身判定 / 飞行物 = 照 box 的矩形, 持续区域 = 它的椭圆)
+static func _hit_ground(hit: Dictionary) -> HitArea:
+	if hit.has("area"):
+		return hit["area"]
+	if hit["kind"] == AttackDef.Kind.FIELD:
+		var r: Vector2 = hit["radius"]
+		return HitArea.ellipse(0.0, 0.0, r.x, r.y)
+	var box: Rect2 = hit["box"]
+	var depth := CharacterDB.hit_depth()
+	return HitArea.rect(box.position.x, -depth * 0.5, box.size.x, depth)
+
+## 一个主动攻击技能最远打得到前面多远(像素): 它的判定段里最远的那个(飞行物 = 射程 + 判定伸到前面的那一段, 持续区域 = reach + 横向半径)
+static func skill_reach(def: SkillDef) -> float:
+	ensure_loaded()
+	return _skill_reach(def)
+
+## 同上, 读配置的时候用(不走 ensure_loaded, 见 _basic_reach)
+static func _skill_reach(def: SkillDef) -> float:
+	var most := 0.0
+	for hit in def.hits:
+		var kind: AttackDef.Kind = hit["kind"]
+		var travel := float(hit["range"]) if kind == AttackDef.Kind.SHOT else (float(hit["reach"]) if kind == AttackDef.Kind.FIELD else 0.0)
+		most = maxf(most, hit_reach(kind, _hit_ground(hit), travel))
+	return most
+
+## 一个距离(出招的人前面多远, 像素)落在哪一档(范围的分档里 id 的一档); 哪档都不是(比分档里最大的还远、又没写全屏那档)返回 ""
+static func range_tier_of(reach: float) -> String:
+	ensure_loaded()
+	return _range_tier_of(reach)
+
+## 同上, 读配置的时候用(不走 ensure_loaded, 见 _basic_reach)
+static func _range_tier_of(reach: float) -> String:
+	var unit := _basic_reach()
+	if unit <= 0.0:
+		return ""
+	for tier in _ranges:
+		if tier.screen:
+			continue
+		if reach <= float(tier.up_to) * unit:
+			return str(tier.id)
+	return ""
+
+## 读完之后: 技能写了范围的档位(range)的, 拿它的判定段量出来的最远距离核对——对不上(没写分档 / 不认识的档 / 和量的不是一档)报错, 这个技能当没写。
+## 全屏的那档(screen)不看距离。这样"小范围 = 普通攻击的范围"是量出来的, 不是写着的(任务 66)
+static func _check_ranges() -> void:
+	for id in _skills:
+		var def: SkillDef = _skills[id]
+		if def.range_tier == "":
+			continue
+		var tier := {}
+		for t in _ranges:
+			if str(t.id) == def.range_tier:
+				tier = t
+		var reason := ""
+		if _ranges.is_empty():
+			reason = "配置里没有写 ranges(范围的分档)"
+		elif tier.is_empty():
+			reason = "不是 ranges 里的一档(可以用的是 %s)" % str(_range_ids())
+		elif not bool(tier.screen):
+			var reach := _skill_reach(def)
+			var measured := _range_tier_of(reach)
+			if measured != def.range_tier:
+				reason = "判定段量出来是 %s(最远 %d 像素 = 普通攻击范围的 %.1f 倍)" % [("'%s'" % measured) if measured != "" else "哪一档都不是", roundi(reach),
+					reach / _basic_reach()]
+		if reason != "":
+			_fail("技能 '%s' 的 range '%s' %s, 当没写" % [id, def.range_tier, reason])
+			def.range_tier = ""
+
+static func _range_ids() -> Array:
+	var ids: Array = []
+	for tier in _ranges:
+		ids.append(str(tier.id))
+	return ids
+
+## 范围分档里每一档的 id(从小到大; 配置里没写是空的)
+static func range_tiers() -> Array:
+	ensure_loaded()
+	return _range_ids()
+
+## 一档的名字(英文原文, 没有这一档 / 没写分档是 "")
+static func range_name(tier_id: String) -> String:
+	ensure_loaded()
+	for tier in _ranges:
+		if str(tier.id) == tier_id:
+			return str(tier.name)
+	return ""
 
 ## 人物的基本攻击: 地面连击(至少一段)和空中攻击(一段)。缺了 / 写坏了的换成能用的(AttackDef 的默认值), 游戏还能跑
 static func _parse_basic(v, frames: SpriteFrames) -> void:
@@ -860,6 +1068,9 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		var hit := {"kind": kind as AttackDef.Kind, "from": from, "to": to}
 		if e.has("fx"):
 			hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
+		if e.has("visual"):
+			# 这一段放出去的东西自己的画面: 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上
+			hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")
 		match kind:
 			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 				hit["box"] = _parse_box(e.get("box", []), label)
@@ -931,6 +1142,8 @@ static func _parse_field(e: Dictionary, def: SkillDef, hit: Dictionary, label: S
 	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0)
 	hit["reach"] = reach if reach > 0.0 else 0.0
 	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
+	# 吸引(任务 66): 每一下打中了把目标往区域的中心吸多快
+	hit["pull"] = _scaled(e.get("pull", 0.0), "%s 的 pull" % label, def.max_rank, 0.0)
 
 ## 召唤物那一段(summon)自己的字段: monster / time / max / hp。写坏了的换成能用的
 static func _parse_summon(e: Dictionary, def: SkillDef, hit: Dictionary, label: String) -> void:
@@ -1332,14 +1545,25 @@ static func knockdown_text(def: SkillDef) -> String:
 		fells = fells or maxf(down.at(1), down.at(def.max_rank)) > 0.0
 	return I18n.t("Knocks down") if fells else ""
 
-## 指令写在提示框里的样子: "↓→ + J"(箭头照配置里的写法, 按键换成输入映射里的键帽)。没有指令的是 ""
+## 指令写在提示框里的样子: 箭头照配置里的写法、按键换成输入映射里的键帽, 段和段之间是 " + "(任务 66):
+## "↓→ + J"、"J + J + U"(attack+attack+heavy_attack)、"U"(heavy_attack)。没有指令的是 ""
 static func command_text(def: SkillDef) -> String:
 	if not def.has_command():
 		return ""
-	var text := ""
-	for dir in def.command_dirs:
-		text += _arrow_of(dir)
-	return "%s + %s" % [text, action_key(def.command_key)]
+	# 照配置里的分段(连着写的几个箭头是一段, "←+→+→" 是三段), 段里的按键换成键帽, 段和段之间是 " + "
+	var parts: PackedStringArray = []
+	for part in String(def.command).split("+"):
+		parts.append(part if _is_command_arrows(part) else action_key(part))
+	return " + ".join(parts)
+
+## 指令里的一段是不是全是方向箭头
+static func _is_command_arrows(part: String) -> bool:
+	if part == "":
+		return false
+	for c in part:
+		if not DIR_ARROWS.has(c):
+			return false
+	return true
 
 static func _arrow_of(action: String) -> String:
 	for arrow in DIR_ARROWS:
@@ -1351,6 +1575,15 @@ static func _arrow_of(action: String) -> String:
 ## 能改键的动作问 Settings(玩家改过的按键在那儿, 见 Settings.key_text), 引擎内置的动作(ui_cancel 的 Esc)现问 InputMap
 static func action_key(action: String) -> String:
 	return Settings.key_text(Settings.primary_key(action))
+
+## 学了的技能里有没有哪一条指令用到了 action 这个键(说明面板里要不要写它: 重击键只有用到它的职业才提, 见 HUD._command_line)
+static func command_uses(book: SkillBook, action: String) -> bool:
+	ensure_loaded()
+	for id in book.ranks:
+		var def := skill(id)
+		if def != null and def.has_command() and def.command_steps.has(action):
+			return true
+	return false
 
 ## 技能栏第 index 格的键帽(输入映射里的 skill_N); 没有这个动作时是空串
 static func slot_key(index: int) -> String:
@@ -1397,10 +1630,12 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 					a.radius = hit["radius"]
 					a.reach = float(hit["reach"])
 					a.follow = bool(hit["follow"])
+					a.pull = (hit["pull"] as SkillDef.Scaled).at(rank)
 				if a.kind == AttackDef.Kind.SHOT:
 					a.shot_speed = float(hit["speed"])
 					a.range = float(hit["range"])
 					a.pierce = bool(hit["pierce"])
+				a.visual = hit.get("visual", {})   # 放出去的东西自己的画面(任务 66): 没写是空的, 用程序画的占位
 				a.damage = roundi((hit["damage"] as SkillDef.Scaled).at(rank) * damage_scale)
 				a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)
 				a.launch = (hit["launch"] as SkillDef.Scaled).at(rank)

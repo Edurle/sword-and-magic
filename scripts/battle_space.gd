@@ -257,16 +257,24 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				combo.add()
 			else:
 				hits_taken += 1
-			# 暴击: 物理伤害看攻方的物理暴击率, 魔法伤害看魔法暴击率。记在判定框上, 听 hit_landed / hit_taken 的人自己查
-			var crit := randf() * 100.0 < attacker.crit_chance(hitbox)
+			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 只管人物这一边打出去的带属性攻击; 怪物的招不自带
+			var effect := CharacterDB.element_effect(hitbox.def.element) if attacker.team == Entity.Team.PLAYER else {}
+			# 暴击: 物理伤害看攻方的物理暴击率, 魔法伤害看魔法暴击率。记在判定框上, 听 hit_landed / hit_taken 的人自己查。
+			# 火的附加效果: 目标是灼烧状态的时候, 人物的任何一下(任何伤害类型、带不带属性)暴击率再加几点
+			var crit_chance := attacker.crit_chance(hitbox)
+			if attacker.team == Entity.Team.PLAYER and target.has_ailment(CharacterDB.BURN_ID):
+				crit_chance += CharacterDB.burn_crit()
+			var crit := randf() * 100.0 < crit_chance
 			if crit:
 				hitbox.crits[target] = true
 			if freeze:
 				attacker.apply_hitstop(hitbox.def.hitstop)
+			# 暗的附加效果: 这一下有百分之几的几率无视目标的魔法护盾(掷中了: 伤害不扣盾值、护盾的免控 / 免减益 / 没有受击反应都不算); 没写的不掷
+			var pierce := float(effect.get("pierce", 0.0)) > 0.0 and randf() * 100.0 < float(effect["pierce"])
 			# 打之前记下这一下被哪种护盾挡着(物理护盾只挡物理那一下、魔法护盾只挡魔法那一下): 护盾还在的那一下——包括把它打碎的那一下——
-			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面两条)
-			var shield := target.shield_against(hitbox.def.magic)
-			var damage := target.take_hit(attacker, hitbox, crit)
+			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面这几条)
+			var shield := target.shield_against(hitbox.def.magic, pierce)
+			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			hit_landed.emit(attacker, target, hitbox, damage)
 			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 被魔法护盾挡着的魔法那一下带的也不上)
 			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, shield == CharacterDB.Shield.MAGIC):
@@ -275,6 +283,15 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 被护盾挡着的那一下带的控制类也不上)
 			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, shield >= 0):
 				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
+			# 属性自带的异常状态(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕): 段上已经写了同一种的不再掷(按它自己写的几率)
+			for spec: Dictionary in effect.get("ails", []):
+				if str(hitbox.def.ailment.get("kind", "")) == str(spec["kind"]):
+					continue
+				if target.try_ailment(spec, attacker, shield >= 0):
+					ailment_applied.emit(target, str(spec["kind"]), attacker)
+			# 持续区域的 pull(任务 66: 空间裂缝): 打中了把目标往区域的中心吸一段(霸体、浮空的不挪, 见 Entity.drag)
+			if hitbox.def.pull > 0.0 and hitbox.carrier != null:
+				target.drag(hitbox.carrier.global_position, hitbox.def.pull)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人
 			if hitbox.once and boxes.has(hitbox):

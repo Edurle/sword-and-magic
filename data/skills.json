@@ -2,6 +2,13 @@
 	"sp": { "start": 35 },
 	"reset": { "base": 200, "step": 200, "cap": 2000 },
 	"commands": { "window": 0.3, "refund": 20 },
+	"ranges": [
+		{ "id": "small", "name": "Small", "up_to": 1.5 },
+		{ "id": "medium", "name": "Medium", "up_to": 2.5 },
+		{ "id": "medium_large", "name": "Medium-Large", "up_to": 4 },
+		{ "id": "large", "name": "Large", "up_to": 7 },
+		{ "id": "huge", "name": "Huge", "screen": true }
+	],
 	"basic": {
 		"combo_hold": 0.4,
 		"ground": [
@@ -610,6 +617,117 @@
 				{ "kind": "field", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [411, 165], "damage": [150, 25], "knockback": 823, "launch": 549 }
 			],
 			"fx": { "color": "#ffffff", "size": 1.6 }
+		}
+			,
+		{
+			"id": "heavy_strike", "name": "Heavy Strike", "type": "attack", "class": "sorceress", "granted": true, "magic": true, "command": "heavy_attack", "cancel": true, "range": "small",
+			"desc": "A heavy blow with the staff that knocks the target down; armored targets keep their feet. It comes out on the heavy attack key by itself and cancels the basic combo.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [],
+			"pos": [0, 6],
+			"icon": "res://assets/icons/skills/wave_slash.png",
+			"mp": 6,
+			"cooldown": 2.0,
+			"cast": { "anim": "attack_3", "duration": 0.5 },
+			"hits": [
+				{ "from": 0.18, "to": 0.28, "area": { "circle": [131, 0, 131] }, "box": [0, 0, 262, 288], "damage": [140, 20], "knockback": 329, "down": 1.2, "hitstop": 0.08, "stun": 0.5,
+					"visual": { "scene": "res://assets/fx/sorceress/heavy_strike.tscn", "offset": [0, -120] } }
+			],
+			"fx": { "color": "#b48cff", "size": 1.2 }
+		},
+		{
+			"id": "fire_ball", "name": "Fireball", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast", "command": "attack+attack+heavy_attack", "cancel": true, "range": "small",
+			"desc": "Two basic hits into the heavy attack key: a fireball thrown straight ahead. Small range, Fire damage - Fire attacks may set the target burning.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [ { "id": "heavy_strike", "rank": 1 } ],
+			"pos": [1, 6],
+			"icon": "res://assets/icons/skills/flame_slash.png",
+			"mp": 10,
+			"cooldown": 2.5,
+			"cast": { "anim": "attack_air", "duration": 0.45 },
+			"hits": [
+				{ "kind": "shot", "from": 0.15, "speed": 1373, "range": 274, "pierce": false, "box": [0, 22, 55, 110], "damage": [180, 30], "knockback": 549, "hitstop": 0.05, "stun": 0.35,
+					"visual": { "scene": "res://assets/fx/sorceress/fireball.tscn" } }
+			],
+			"fx": { "color": "#ff7a2a", "size": 1.2, "hit": { "scene": "res://assets/fx/sorceress/fireball_hit.tscn" } }
+		},
+		{
+			"id": "ice_blades", "name": "Ice Blades", "type": "attack", "class": "sorceress", "magic": true, "element": "ice", "speed": "cast", "command": "attack+heavy_attack+heavy_attack", "cancel": true, "range": "medium",
+			"desc": "A basic hit into two taps of the heavy attack key: three ice pillars burst from the ground, each farther out and larger than the last. Medium range, Ice damage - Ice attacks may chill the target (slower movement and attacks) and rarely freeze it.",
+			"max_rank": 5,
+			"req_level": 1,
+			"req_sp": 5,
+			"requires": [ { "id": "fire_ball", "rank": 1 } ],
+			"pos": [2, 6],
+			"icon": "res://assets/icons/skills/frost_sting.png",
+			"mp": 16,
+			"cooldown": 4.0,
+			"cast": { "anim": "attack_air", "duration": 0.6 },
+			"hits": [
+				{ "from": 0.12, "to": 0.2, "area": { "circle": [110, 0, 66] }, "box": [0, 0, 220, 288], "damage": [70, 12], "knockback": 165, "hitstop": 0.03, "stun": 0.25,
+					"visual": { "scene": "res://assets/fx/sorceress/ice_pillar.tscn", "scale": 0.7 } },
+				{ "from": 0.26, "to": 0.34, "area": { "circle": [240, 0, 88] }, "box": [0, 0, 360, 320], "damage": [90, 15], "knockback": 165, "hitstop": 0.03, "stun": 0.25,
+					"visual": { "scene": "res://assets/fx/sorceress/ice_pillar.tscn", "scale": 0.95 } },
+				{ "from": 0.4, "to": 0.48, "area": { "circle": [400, 0, 110] }, "box": [0, 0, 540, 350], "damage": [120, 20], "knockback": 329, "hitstop": 0.04, "stun": 0.3,
+					"visual": { "scene": "res://assets/fx/sorceress/ice_pillar.tscn", "scale": 1.2 } }
+			],
+			"fx": { "color": "#8ee6ff", "size": 1.1 }
+		},
+		{
+			"id": "thunder_strike", "name": "Thunder Strike", "type": "attack", "class": "sorceress", "magic": true, "element": "light", "speed": "cast", "command": "→+skill_1", "range": "medium",
+			"desc": "Tap forward, then skill key 1: lightning falls from the sky onto the ground ahead. Medium range, Light damage - Light attacks may stun.",
+			"max_rank": 5,
+			"req_level": 5,
+			"req_sp": 10,
+			"requires": [ { "id": "heavy_strike", "rank": 1 } ],
+			"pos": [0, 7],
+			"icon": "res://assets/icons/skills/shockwave.png",
+			"mp": 20,
+			"cooldown": 6.0,
+			"cast": { "anim": "attack_air", "duration": 0.55 },
+			"hits": [
+				{ "from": 0.2, "to": 0.28, "area": { "circle": [330, 0, 176] }, "box": [0, 0, 512, 720], "damage": [200, 35], "knockback": 329, "hitstop": 0.06, "stun": 0.4,
+					"visual": { "scene": "res://assets/fx/sorceress/thunder.tscn", "scale": 1.45 } }
+			],
+			"fx": { "color": "#ffe066", "size": 1.2 }
+		},
+		{
+			"id": "void_rift", "name": "Void Rift", "type": "attack", "class": "sorceress", "magic": true, "element": "dark", "speed": "cast", "command": "←+→+→+skill_1", "range": "medium_large",
+			"desc": "Back, forward, forward, then skill key 1: a rift torn open ahead. Enemies around it are dragged in and cut again and again. Medium-large range, Dark damage - Dark attacks may pierce through a magic shield.",
+			"max_rank": 5,
+			"req_level": 10,
+			"req_sp": 10,
+			"requires": [ { "id": "thunder_strike", "rank": 1 } ],
+			"pos": [1, 7],
+			"icon": "res://assets/icons/skills/aura_burst.png",
+			"mp": 30,
+			"cooldown": 12.0,
+			"cast": { "anim": "attack_2", "duration": 0.5 },
+			"hits": [
+				{ "kind": "field", "from": 0.18, "time": 3.0, "interval": 0.5, "radius": [280, 112], "reach": 384, "pull": 1100, "damage": [45, 8], "knockback": 0, "hitstop": 0.0, "stun": 0.3,
+					"visual": { "scene": "res://assets/fx/sorceress/void_rift.tscn", "scale": 1.27 } }
+			],
+			"fx": { "color": "#7a2ee6", "size": 1.3 }
+		},
+		{
+			"id": "magic_shield", "name": "Magic Shield", "type": "buff", "class": "sorceress", "command": "↓+↑+skill_2", "speed": "cast",
+			"desc": "Down, up, then skill key 2: a barrier of magic power. For a while it absorbs magic damage, and the control and debuffs carried by magic hits do not land.",
+			"max_rank": 5,
+			"req_level": 5,
+			"req_sp": 5,
+			"requires": [],
+			"pos": [2, 7],
+			"icon": "res://assets/icons/skills/iron_body.png",
+			"mp": 20,
+			"cooldown": 15.0,
+			"cast": { "anim": "attack", "duration": 0.4 },
+			"time": [10, 1],
+			"shield": { "kind": "magic", "amount": [200, 40] },
+			"fx": { "cast": { "scene": "res://assets/fx/sorceress/magic_shield.tscn" } }
 		}
 		]
 	}

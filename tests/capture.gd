@@ -218,6 +218,9 @@ const BOSS_SHOTS := ["79j_greenhouse_boss", "79k_bloomway_boss", "79l_canopy_bos
 ## 图鉴那一行: 怪站在地面的最前排(最高的 380 也不出屏幕上沿, 头顶的名字还放得下)
 const LINEUP_Y := 584.0
 
+## 80 那一组的六个技能(任务 66, 女巫师搓招放的): 顺序 = 技能栏上的格子
+const SORCERESS_SKILLS := ["heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"]
+
 ## 拍系统菜单 / 选项窗口的时候鼠标放的地方: 窗口里不在任何按钮上的一点(页签那一行的右边)。
 ## 以前用的是 (640, 200): 选项窗口加高到 512 之后(任务 60 多了一个开关)那一点落在 Game 页第一行的语言按钮上, 会拍出悬停的样子
 const MENU_IDLE := Vector2(640.0, 163.0)
@@ -231,10 +234,19 @@ var _out := "/tmp/sam_shots"
 ## 一进房就关掉 AI——都站在刷出来的地方; 镜头缩到一半、对着头目, 同 15b; 人物挪到头目的右下角、进 Boss 房的横幅收起来, 不挡着看头目)、
 ## 79r 是姿势和调试绘制(单房间, 三块面板和说明面板都收起来, 人物站到最右边): 悬空的毒粉蝶(受击框抬起来了、受击圆(白)和影子还在脚底)、
 ## 出招往前扑的孢子小妖(橙色的框 = 它这一招在地上的范围), 先往后甩再往前抽的捕人藤、被打倒躺在地上的花灵刺客(受击框还是站着的那一块); 79s 是中文的一张图鉴。
+## 80 ~ 80q 是女巫师的技能(任务 66; 只拍这一段: 命令后面加 -- --part=sorceress; 单房间, 人物是女巫师——20 级、六个技能都学了、技能栏就是这六个; 人物还是占位的精灵图, 女巫师没有自己的图):
+## 80 / 80b 是技能窗口里火球术 / 空间裂缝的提示框(属性和属性自带的附加效果: 灼烧的三样、打灼烧中的目标加暴击率是绿字、暗的穿透魔法护盾; 范围的档位; 按键那一栏写的是指令——J + J + U / ← + → + → + Q, 不用学强制的取消),
+## 80c 是技能树多出来的第 7 / 8 行(滚到底: 六个新技能都学了、亮着), 80d 是魔法护盾的提示框(增益的提示框里也有指令: ↓ + ↑ + E; 从技能栏那一格看, 左边的技能树还看得见), 80e 是选项窗口的 Keys 页(Heavy attack U 挨着 Attack, 多了这一行),
+## 80f 是重击(按重击键 U; 面板都收起来): 人物前面一个圆, 打中的怪当场倒地, 命中处炸开一圈冲击环 + 法力碎屑, 80g / 80h 是火球术(普攻里接出来 J J U): 火球带着自己的画面在飞 / 打中第一只怪就炸开、怪被灼烧(头顶的状态图标; 这几张的几率定成必中, 拍完读回去),
+## 80i / 80j 是冰刃(J U U): 三根冰柱由近及远、由小及大, 各自罩着的怪挨一下(80j 是近看), 80k 是雷击(→ + 技能键1): 一道闪电劈在前面、落点一圈光环, 80l 是空间裂缝(← → → + 技能键1): 前方一道发紫光的裂缝持续砍、把怪往中心吸,
+## 80m 是魔法护盾(↓ ↑ + 技能键2): 脚下一圈光环、人物泛着护盾颜色的光、状态条上多了护盾的图标, 80n 是打灼烧中的目标出暴击(火属性的打灼烧暴击率定成 100: 物理的普通攻击也是暴击, 上面一行 CRITICAL), 80o 是霜冻(冰属性的冰霜弹打中了: 怪染上霜蓝色、头顶霜冻的图标),
+## 80p / 80q 是中文的火球术提示框 / 面板都开着放冰刃(说明面板里指令那一行多了重击键 U)。特效是 assets/fx/sorceress/ 里的场景(任务 66: 程序画的 Godot 特效, 见 SkillFx), 没有配画的招式照旧是程序画的圈 / 线。
 
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
 var _lethal: AttackDef = null
+## 80 那一组拍过几个场景了(每换一个场景随机数换一个定死的种子)
+var _sorceress_scenes := 0
 
 ## 59 ~ 59t. 任务和成就。只重拍这一组的时候在命令后面加 -- --part=quests(调新加的镜头不用等前面的都拍完)。每张说的是什么见文件开头
 func _capture_quests() -> void:
@@ -1997,6 +2009,7 @@ func _capture_sigils() -> void:
 	var main := await _witch_scene()
 	var player := _game(main).player
 	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	_pin_random(6700)   # 冰霜弹(冰)打中史莱姆要掷霜冻 / 冰冻, 见 _pin_random
 
 	# 67. 带着两枚纹章(火 / 光)放冰霜弹: 飞行物在飞, 物品栏上方那一排多了一枚冰的(三个图标: 属性的颜色、名字的第一个字、还剩几秒);
 	#     底部只有生命值 / 法力值两条(她没有特殊能力条), 技能栏是她自己的五个占位技能 + 升龙斩
@@ -3138,10 +3151,14 @@ func _capture_area() -> void:
 	player.facing = 1
 	for spot: Vector2 in [Vector2(560.0, lane), Vector2(520.0, lane + 74.0), Vector2(800.0, lane + 84.0)]:
 		_spawn_monster_at(main, "slime", spot, 5000).facing = -1
+	_pin_random(7807)
 	await _cast_probe(player, "p_wave")
 	await _shot("78g_ellipse_skill")
 	await _drop(main)
 	# 78h. 持续区域(灼烧地面: 横 274 纵 110 的椭圆, 中心在前面 329): 正中的食人魔、脚底出了椭圆 12 像素的史莱姆(受击圆还碰到一点)都挨打, 出了 55 像素的没事
+	#      任务 66 起火属性的攻击有几率灼烧: 这一张只拍判定, 灼烧的几率先定成 0(这个场景的随机数没定住, 掷中掷不中两遍拍出来不一样), 拍完读回去
+	var burn_chance := float((CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0] as Dictionary)["chance"])
+	_force_effect(AttackDef.Element.FIRE, "burn", 0.0)
 	main = await _spawn_single()
 	player = _game(main).player
 	battle = main.get_node("Battle")
@@ -3155,6 +3172,7 @@ func _capture_area() -> void:
 	await _cast_probe(player, "searing_ground", 16)
 	await _shot("78h_field_circles")
 	await _drop(main)
+	_force_effect(AttackDef.Element.FIRE, "burn", burn_chance)
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 
@@ -3232,6 +3250,288 @@ func _walk_held(action: String, frames: int) -> void:
 	await _step(frames)
 	Input.action_release(action)
 	await _step(1)
+
+## node 底下挂着的特效场景(SkillFx)里样子是 look 的有几个
+func _fx_count(node: Node, look: String) -> int:
+	var n := 1 if node is SkillFx and (node as SkillFx).look == look else 0
+	for c in node.get_children():
+		n += _fx_count(c, look)
+	return n
+
+## 80 那一组用的女巫师(单房间): 人物 20 级、六个技能都学了、技能栏就是这六个, 站在 at 朝右。三块面板 / 说明面板 / 调试绘制先都开着, 要收的镜头自己收(见 _clear_view)。
+## 每换一个场景把随机数重新定住: 伤害数字的浮动 / 暴击这些两遍拍出来一样(粒子之外; 粒子的种子写死在场景里)。
+## 学技能花的是加进来的 SP, 头上会飘一句 SP +200: 等它淡掉
+func _sorceress_scene(at: Vector2) -> Node2D:
+	Game.new_name = "Ada"
+	Game.new_class = "sorceress"
+	Game.dev_mode = true
+	var main := await _spawn_single()
+	seed(6600 + _sorceress_scenes)
+	_sorceress_scenes += 1
+	var player := _game(main).player
+	player.level = 20
+	player.skills.add_sp(200)
+	for id in SORCERESS_SKILLS:
+		_learn(player, id, 1)
+	for i in SORCERESS_SKILLS.size():
+		player.skills.set_slot(i, SORCERESS_SKILLS[i])
+	player.mp = float(player.max_mp)
+	main.get_node("Battle").debug_draw = false
+	Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+	player.global_position = (_game(main).place as Node2D).to_global(at)
+	player.facing = 1
+	await _step(100)
+	return main
+
+## 收掉右上角的三块面板和左上角的说明面板(真正玩的时候的样子), 调试绘制关着; 多走几帧让说明面板收干净
+func _clear_view(main: Node2D) -> void:
+	main.get_node("HUD").set_panels_hidden(true)
+	Game.dev_mode = false
+	main.get_node("Battle").debug_draw = false
+	await _step(4)
+
+## 点一下动作键(按下走一帧, 松开再走一帧): 搓招用
+func _tap_action(action: String) -> void:
+	Input.action_press(action)
+	await _step(1)
+	Input.action_release(action)
+	await _step(1)
+
+## 定住全局的随机数(任务 66): 人物带着属性的攻击打中怪, 结算时要掷属性自带的附加效果(火有几率灼烧、冰有几率霜冻……)。前面的场景受真实时间影响,
+## 两遍消耗的随机数不一样多, 这几个老场景里掷中掷不中会变——场景建好、马上要出手之前定一下, 这一张才两遍拍得一样。别处的老镜头要么没有这一掷,
+## 要么本来就不稳(有会走的怪 / 掉落的位置 / 世界地图的呼吸框), 不用管
+func _pin_random(tag: int) -> void:
+	seed(tag)
+
+## 一种属性的附加效果里叫 kind 的那种异常状态, 发动几率改成 chance(80 那一组要结果一定: 拍完把 _capture_sorceress 开头记下的那份读回去)
+func _force_effect(element: AttackDef.Element, kind: String, chance: float) -> void:
+	for spec: Dictionary in CharacterDB.element_effect(element).get("ails", []):
+		if str(spec["kind"]) == kind:
+			spec["chance"] = chance
+
+## 80 ~ 80q. 女巫师的技能(任务 66; 只拍这一段: 命令后面加 -- --part=sorceress; 单房间, 人物是女巫师、六个技能都学了)。每张说的是什么见文件开头
+func _capture_sorceress() -> void:
+	CharacterDB.ensure_loaded()   # 只拍这一段的时候人物表还没读过: 记下的要是真的那一份, 不是空的
+	var kept: Dictionary = CharacterDB._element_effects.duplicate(true)
+	var lane := 432.0
+	var hud: CanvasLayer
+	var player: Player
+	var battle: BattleSpace
+	var slime: Monster
+
+	# 80 / 80b. 技能窗口里火球术 / 空间裂缝的提示框: 属性和属性自带的附加效果(灼烧三样、打灼烧中的目标加暴击率是绿字; 暗的穿透魔法护盾)、范围的档位、
+	#      按键写的指令(J + J + U / ← + → + → + Q)、不用学强制的取消
+	var main := await _sorceress_scene(Vector2(380.0, lane))
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(skills_ui.bar_slot(1).get_global_rect().get_center())
+	await _step(2)
+	await _shot("80_fireball_tooltip")
+	await _mouse_move(skills_ui.bar_slot(4).get_global_rect().get_center())
+	await _step(2)
+	await _shot("80b_void_rift_tooltip")
+	# 80c. 技能树多出来的第 7 / 8 行(滚到底: 六个新技能都学了、亮着)
+	skills_ui.reveal("magic_shield")
+	await _mouse_move(Vector2(640.0, 640.0))
+	await _step(3)
+	await _shot("80c_skill_tree_new_rows")
+	# 80d. 魔法护盾的提示框(从技能栏那一格看: 不挡着左边的技能树): 增益的提示框里也有指令(↓ + ↑ + E)
+	await _mouse_move(skills_ui.bar_slot(5).get_global_rect().get_center())
+	await _step(2)
+	await _shot("80d_magic_shield_tooltip")
+	await _mouse_move(Vector2(640.0, 640.0))
+	await _press("toggle_skills")
+	await _step(2)
+	# 80e. 选项窗口的 Keys 页: Heavy attack 挨着 Attack(U), 换键点它
+	var sys: CanvasLayer = main.get_node("SystemUI")
+	await _press("ui_cancel")
+	await _mouse_click(sys.menu_button(0).get_global_rect().get_center())
+	await _mouse_click(sys.tab_button(1).get_global_rect().get_center())
+	await _shot("80e_keys_page_heavy_attack")
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _drop(main)
+
+	# 80f. 重击(按重击键 U): 人物前面一个圆, 打中的怪当场倒地(不击飞), 命中处炸开一圈冲击环 + 法力碎屑(特效场景 heavy_strike)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	slime = _spawn_monster_at(main, "slime", Vector2(500.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return _fx_count(main, "impact") > 0, 40)
+	await _step(8)
+	await _shot("80f_heavy_strike")
+	await _drop(main)
+
+	# 80g / 80h. 火球术(两下普攻接重击键 J J U): 从普攻里接出来, 火球带着自己的画面飞(特效场景 fireball);
+	#      打中第一只怪就没, 打中的地方炸开(fireball_hit), 怪被灼烧(这里把几率定成必中): 头顶的状态图标
+	_force_effect(AttackDef.Element.FIRE, "burn", 100.0)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	slime = _spawn_monster_at(main, "slime", Vector2(650.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	await _tap_action("attack")
+	await _tap_action("attack")
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Projectile, 40)
+	await _step(9)
+	await _shot("80g_fireball_command")
+	await _until(func() -> bool: return battle.hazards.is_empty(), 60)
+	await _step(4)
+	await _shot("80h_fireball_hit_burn")
+	await _drop(main)
+
+	# 80i / 80j. 冰刃(普攻接两下重击键 J U U): 三根冰柱由近及远、由小及大(110 / 240 / 400 像素处, 半径 66 / 88 / 110), 各自罩着的怪挨一下; 80j 是近看
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	for x: float in [490.0, 620.0, 780.0, 980.0]:
+		var mark := _spawn_monster_at(main, "slime", Vector2(x, lane + 96.0), 5000)
+		mark.facing = -1
+		mark.tag.poke()
+	await _step(3)
+	await _tap_action("attack")
+	await _tap_action("heavy_attack")
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return _fx_count(main, "pillar") >= 3, 90)
+	await _step(8)
+	await _shot("80i_ice_blades")
+	await _shot_zoom("80j_ice_blades_zoom", Rect2(330.0, 100.0, 700.0, 430.0), 2)
+	await _drop(main)
+
+	# 80k. 雷击(→ + 技能键1): 一道闪电从天上劈在前面 330 像素处(半径 176 的圆里), 落点一圈光环(特效场景 thunder)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	slime = _spawn_monster_at(main, "slime", Vector2(710.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	await _tap_action("move_right")
+	await _tap_action("skill_1")
+	await _until(func() -> bool: return _fx_count(main, "thunder") > 0, 40)
+	await _step(3)
+	await _shot("80k_thunder_strike")
+	await _drop(main)
+
+	# 80l. 空间裂缝(← → → + 技能键1): 前方开一块持续区域(特效场景 void_rift: 地上一道发紫光的裂缝), 每半秒一下、把不霸体的怪往中心吸
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	for spot: Vector2 in [Vector2(620.0, lane - 50.0), Vector2(880.0, lane + 70.0)]:
+		var pulled := _spawn_monster_at(main, "slime", spot, 5000)
+		pulled.facing = -1
+		pulled.tag.poke()
+	await _step(3)
+	await _tap_action("move_left")
+	await _tap_action("move_right")
+	await _tap_action("move_right")
+	await _tap_action("skill_1")
+	await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Field, 40)
+	await _step(42)
+	await _shot("80l_void_rift")
+	await _drop(main)
+
+	# 80m. 魔法护盾(↓ ↑ + 技能键2): 放的时候脚下一圈光环(特效场景 magic_shield), 人物泛着护盾颜色的光, 底部状态条上多了护盾的图标
+	main = await _sorceress_scene(Vector2(640.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	await _step(3)
+	await _tap_action("move_down")
+	await _tap_action("move_up")
+	await _tap_action("skill_2")
+	await _until(func() -> bool: return _fx_count(main, "shield_ring") > 0, 40)
+	await _step(9)
+	await _shot("80m_magic_shield")
+	await _drop(main)
+
+	# 80n. 打灼烧中的目标: 人物的任何一下暴击率 + 火属性的 burn_crit(这里定成 100, 人物自己的暴击率是 0)——普通攻击(物理)打在灼烧的史莱姆身上也是暴击
+	CharacterDB._element_effects[ItemDB.ELEMENTS[AttackDef.Element.FIRE - 1]]["burn_crit"] = 100.0
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	player = _game(main).player
+	slime = _spawn_monster_at(main, "slime", Vector2(560.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	await _step(2)
+	slime.apply_ailment({"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 6.0}, player)
+	await _step(14)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	await _step(10)
+	await _shot("80n_burn_critical_hit")
+	await _drop(main)
+
+	# 80o. 霜冻: 冰属性的攻击打中了, 怪染上霜蓝色、移速 / 攻速 -30%(头顶的状态图标)。用的是冰霜弹(冰属性的占位技能), 几率定成必中
+	_force_effect(AttackDef.Element.ICE, "frost", 100.0)
+	_force_effect(AttackDef.Element.ICE, "freeze", 0.0)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	hud = main.get_node("HUD")
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	player = _game(main).player
+	_learn(player, "frost_bolt", 1)
+	player.skills.set_slot(0, "frost_bolt")
+	slime = _spawn_monster_at(main, "slime", Vector2(560.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	await _press("skill_1")
+	await _until(func() -> bool: return slime.has_ailment("frost"), 90)
+	await _step(8)
+	await _shot("80o_frost")
+	await _drop(main)
+	# 前面为了结果一定改过的几率(灼烧 / 霜冻必中、打灼烧的暴击率 100)读回去: 80p 的提示框写的是真的数
+	CharacterDB._element_effects = kept.duplicate(true)
+
+	# 80p / 80q. 中文: 火球术的提示框(属性效果 / 范围 / 指令 / 强制那几行); 面板都开着放冰刃(说明面板里指令那一行多了重击键 U)
+	I18n.set_locale("zh_CN")
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	skills_ui = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(skills_ui.bar_slot(1).get_global_rect().get_center())
+	await _step(2)
+	await _shot("80p_zh_fireball_tooltip")
+	await _mouse_move(Vector2(640.0, 640.0))
+	await _press("toggle_skills")
+	await _step(2)
+	await _drop(main)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	battle = main.get_node("Battle")
+	slime = _spawn_monster_at(main, "slime", Vector2(620.0, lane + 96.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	await _tap_action("attack")
+	await _tap_action("heavy_attack")
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return _fx_count(main, "pillar") >= 3, 90)
+	await _step(8)
+	await _shot("80q_zh_ice_blades")
+	await _drop(main)
+	I18n.set_locale("en")
+	CharacterDB._element_effects = kept
+	Game.dev_mode = true
+	await _step(2)
 
 func _capture_town() -> void:
 	if _look_source().is_empty():
@@ -3314,7 +3614,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "monsters":
 		_real_spawns()   # 只有这一组用真的刷怪表(拍的是生成的怪物)
@@ -3397,8 +3697,10 @@ func _run_part() -> void:
 			await _capture_area()
 		"monsters":
 			await _capture_monsters()
+		"sorceress":
+			await _capture_sorceress()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -5417,6 +5719,7 @@ func _capture_objects() -> void:
 	player.global_position = Vector2(420, 464)
 	player.facing = 1
 	await _step(76)   # 等 "SP +100" 飘走
+	_pin_random(4002)
 	Input.action_press("skill_1")
 	await _step(1)
 	Input.action_release("skill_1")
@@ -5440,6 +5743,7 @@ func _capture_objects() -> void:
 	player.global_position = Vector2(400, 464)
 	player.facing = 1
 	await _step(76)   # 等 "SP +100" 飘走
+	_pin_random(4003)
 	Input.action_press("skill_1")
 	await _step(1)
 	Input.action_release("skill_1")
@@ -5485,6 +5789,7 @@ func _capture_objects() -> void:
 	player.global_position = Vector2(420, 464)
 	player.facing = 1
 	await _step(76)   # 等 "SP +100" 飘走
+	_pin_random(4005)
 	Input.action_press("jump")
 	await _step(1)
 	Input.action_release("jump")
@@ -5507,6 +5812,7 @@ func _capture_objects() -> void:
 	player.global_position = Vector2(400, 464)
 	player.facing = 1
 	await _step(4)
+	_pin_random(4006)
 	player._release(SkillDB.attack(SkillDB.skill("flying_blade"), 1))
 	player._release(SkillDB.attack(SkillDB.skill("searing_ground"), 1))
 	await _step(5)
@@ -6593,3 +6899,4 @@ func _capture_zh() -> void:
 	await _capture_minimap()   # 77 ~ 77g
 	await _capture_area()   # 78 ~ 78i
 	await _capture_monsters()   # 79 ~ 79s
+	await _capture_sorceress()   # 80 ~ 80q

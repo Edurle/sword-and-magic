@@ -7,6 +7,7 @@
 		{ "id": "shock", "name": "Shock", "type": "dot", "magic": true, "color": "#ffe066" },
 		{ "id": "stun", "name": "Stun", "type": "stun", "color": "#ffd24a" },
 		{ "id": "freeze", "name": "Freeze", "type": "freeze", "color": "#8ee6ff" },
-		{ "id": "root", "name": "Root", "type": "root", "color": "#5ad0b8" }
+		{ "id": "root", "name": "Root", "type": "root", "color": "#5ad0b8" },
+		{ "id": "frost", "name": "Frost", "type": "slow", "color": "#bfe9ff", "stats": { "move_speed": -30, "attack_speed": -30 } }
 	]
 }

@@ -1664,6 +1664,12 @@ func _run() -> void:
 	await _test_picture_config()
 	await _test_picture_anim()
 	await _test_picture_world()
+	print("=== sorceress: the sorceress's task-66 spells - commands as key sequences (heavy key, wait a step, cancel without Force), range tiers, element effects (burn / frost / pierce), the six skills, their looks and UI ===")
+	await _test_sorceress_config()
+	await _test_sorceress_commands()
+	await _test_sorceress_elements()
+	await _test_sorceress_skills()
+	await _test_sorceress_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -3678,7 +3684,7 @@ func _test_elements_config() -> void:
 	var stun := AilmentDB.ailment("stun")
 	var freeze := AilmentDB.ailment("freeze")
 	var root := AilmentDB.ailment("root")
-	_check(AilmentDB.ids() == ["bleed", "poison", "burn", "shock", "stun", "freeze", "root"] and burn != null and burn.display_name == "Burn" and burn.type == AilmentDef.Type.DOT and burn.magic
+	_check(AilmentDB.ids() == ["bleed", "poison", "burn", "shock", "stun", "freeze", "root", "frost"] and burn != null and burn.display_name == "Burn" and burn.type == AilmentDef.Type.DOT and burn.magic
 		and burn.color == Color("ff9a3d") and not burn.controls() and not burn.stops(),
 		"AILMENT CONFIG: the table lists its ailments in order; Burn is a magic damage-over-time ailment with a color of its own")
 	_check(AilmentDB.ailment("bleed").type == AilmentDef.Type.DOT and not AilmentDB.ailment("bleed").magic and AilmentDB.ailment("poison").magic and AilmentDB.ailment("shock").magic
@@ -3709,7 +3715,7 @@ func _test_elements_config() -> void:
 		"AILMENT VALIDATION: an entry without a name is dropped - a table left without a single ailment is reported")
 	AilmentDB._reset()
 	AilmentDB.ensure_loaded()
-	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 7, "AILMENT VALIDATION: the real table loads again after the broken one")
+	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 8, "AILMENT VALIDATION: the real table loads again after the broken one")
 
 	# 判定段上那一块的共同检查(SkillDB / MonsterDB 都走它): 种类要在表里, 持续伤害要写伤害(1 级和最高级都 > 0), 控制类的不带伤害
 	var problems: Array = []
@@ -14928,7 +14934,7 @@ func _test_skills_config() -> void:
 					var last: SkillDef.Scaled = strikes[strikes.size() - 1]["damage"]
 					growth_ok = growth_ok and last.at(1) >= first.at(1) and last.at(def.max_rank) > last.at(1)
 			SkillDef.Type.BUFF:
-				fields_ok = fields_ok and (not def.stats.is_empty() or def.heals)
+				fields_ok = fields_ok and (not def.stats.is_empty() or def.heals or not def.shields.is_empty())
 			SkillDef.Type.PASSIVE:
 				fields_ok = fields_ok and not def.stats.is_empty() and not def.heals
 		types_used[def.type] = true
@@ -15961,7 +15967,7 @@ func _test_combo() -> void:
 	player.input_locked = false
 	await _tap("attack")
 	player.reset(player.global_position)
-	_check(player._combo_step == -1 and not player._attack_queued and player._dir_presses.is_empty(), "COMBO: respawning clears the chain and the buffered inputs")
+	_check(player._combo_step == -1 and not player._attack_queued and player._presses.is_empty(), "COMBO: respawning clears the chain and the buffered inputs")
 	await _drop(main)
 
 # ---------------------------------------------------------------- 指令(搓招)
@@ -16132,7 +16138,7 @@ func _test_commands() -> void:
 	# 锁输入(切换房间): 什么都不记
 	player.input_locked = true
 	await _command(["move_up"], "attack")
-	_check(casts.is_empty() and player.state != Entity.State.ATTACK and not player._attack_queued and player._dir_presses.is_empty(), "COMMAND: locked input (changing room) takes no commands and buffers nothing")
+	_check(casts.is_empty() and player.state != Entity.State.ATTACK and not player._attack_queued and player._presses.is_empty(), "COMMAND: locked input (changing room) takes no commands and buffers nothing")
 	player.input_locked = false
 	await _drop(main)
 
@@ -18041,8 +18047,12 @@ func _test_projectile_field() -> void:
 	await _step(20)
 	_check(player.state != Entity.State.ATTACK and battle.hazards.is_empty(), "SHOT: getting hit before the release moment cancels the cast - nothing is thrown")
 
-	# 持续区域(Searing Ground): 0.2 秒那一下在人物前面 120 像素开出来, 开出来先结算一次
+	# 持续区域(Searing Ground): 0.2 秒那一下在人物前面 120 像素开出来, 开出来先结算一次。
+	# 它是火属性的: 任务 66 起每一击还可能按火的附加效果给目标上灼烧(见 _test_sorceress_elements); 这一段只看区域自己的节拍, 拍之前把火的附加效果拿掉
 	await _clear_field(main)
+	var fire_ails: Array = CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"]
+	var kept_ails: Array = fire_ails.duplicate()
+	fire_ails.clear()
 	var tick := roundi(14.0 * float(player.attack_power) / 100.0)
 	var slows := [0]
 	battle.debuff_applied.connect(func(_t: Entity, _d: Dictionary, _s: Entity) -> void: slows[0] += 1)
@@ -18073,6 +18083,7 @@ func _test_projectile_field() -> void:
 	_check(closed and taken[0] == 6 and dummy.hp == 5000 - tick * 6 and not is_instance_valid(field) and slows[0] == 6,
 		"FIELD: 3 s on a 0.5 s beat is six strikes (the first at once), then the patch is gone")
 	_check(dummy.debuffs.size() == 1, "FIELD DEBUFF: the slow outlasts the patch (2 s from its last strike)")
+	fire_ails.append_array(kept_ails)
 	await _step(125)
 	_check(dummy.debuffs.is_empty() and is_equal_approx(dummy.move_speed, 151.0) and dummy.attack_power == 100,
 		"FIELD DEBUFF: ...and when its time is up the monster is back to its own speed and attack")
@@ -20499,11 +20510,11 @@ func _test_sigils_config() -> void:
 			and not def.bursts_sigils and not def.costs_special() and def.pos.y == 5 and def.req_level == 1 and def.requires.is_empty()
 	var burst := SkillDB.skill("sigil_burst")
 	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.element == AttackDef.Element.NONE and not burst.costs_special() and int(burst.mp.at(1)) == 60
-		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 27
+		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 33
 		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", true, "aura_burst", false, "saint_edge", false])
 		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
 		and SkillDB.skills_for("swordsman").size() == 23 and SkillDB.skills_for("archer").size() == 23 and SkillDB.skills_for("steamwright").size() == 25,
-		"SIGIL CONFIG: the sorceress's five placeholder spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
+		"SIGIL CONFIG: the sorceress's five placeholder spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five and her six task-66 spells on rows 7 / 8, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
 
 	# --- 要消耗职业专属资源的技能只对有那种资源的职业开: 女巫师没有特殊能力条, 看不到、学不了要消耗它的通用技能 Aura Burst; 别人也学不了强力法术
 	var aura := SkillDB.skill("aura_burst")
@@ -20520,9 +20531,9 @@ func _test_sigils_config() -> void:
 		and witch_book.why_not_learn("ember_bolt", 1) == "" and witch_book.learn("ember_bolt", 1) and sword_book.why_not_learn("sigil_burst", 1) == "Requires Sorceress" and not sword_book.learn("sigil_burst", 1)
 		and sword_book.why_not_learn("aura_burst", 1) == "Requires Lv.15",
 		"SIGIL CONFIG: ...so such a skill cannot be learnt either way - the sorceress is told a special gauge is needed (not by SP, not by a skill book) while her own spells learn fine; a swordsman learns Aura Burst as before (only the usual level requirement stands - the gauge is not what stops him)  [%s / %s / %s]" % [witch_book.why_not_learn("aura_burst", 1), sword_book.why_not_learn("sigil_burst", 1), sword_book.why_not_learn("aura_burst", 1)])
-	_check(SkillDB.TREE_ROWS == 6 and SkillDB.tree_size() == Vector2i(5, 6) and SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 6)
+	_check(SkillDB.TREE_ROWS == 8 and SkillDB.tree_size() == Vector2i(5, 8) and SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8)
 		and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5) and SkillDB.tree_size(SkillDB.skills_for("steamwright")) == Vector2i(5, 5),
-		"SIGIL CONFIG: the tree has a sixth row and only the sorceress's own five skills sit on it - her tree is 5 x 6, everyone else's stays 5 x 5")
+		"SIGIL CONFIG: the sixth row holds only the sorceress's own five skills and rows 7 / 8 her task-66 spells - her tree is 5 x 8, everyone else's stays 5 x 5")
 
 	# --- 沿职业链继承: 自己没写的沿用上一档的, 自己写了的用自己的; 只写 time 也行(不加价、不限数、强力法术要 1 枚)
 	_use_classes({"classes": [
@@ -20601,10 +20612,10 @@ func _test_sigils_config() -> void:
 		and plain_book.why_not_learn("finale", 1) == "Needs sigils" and not plain_book.learn("finale", 1) and not plain_book.learn_free("finale", 1) and not plain_book.is_learned("finale")
 		and plain_book.why_not_learn("root", 1) == "" and plain_book.learn("root", 1) and sigil_book.why_not_learn("finale", 1) == "" and sigil_book.learn("finale", 1),
 		"SIGIL VALIDATION: burst on a buff that is not true / false is reported and counts as no; on a passive it is ignored like every other active-only field (a passive is never cast) and nothing is reported; a common powerful spell is open to the sorceress alone and that is no error, and so is a spell that costs no special at rank 1 but does later (Later: not open to the sorceress, open to the archer) - so the swordsman is told sigils are needed (neither SP nor a skill book gets it) while she learns it and he learns the plain spell next to it  [%s / %s / %s]" % [str(SkillDB.errors), plain_book.why_not_learn("finale", 1), sigil_book.why_not_learn("finale", 1)])
-	# 第 6 行是底: 第 7 行报出来
-	data["skills"].append({"id": "too_low", "name": "Too Low", "type": "attack", "icon": "res://icon.svg", "pos": [0, 6], "hits": [hit]})
+	# 第 8 行是底(第 6 ~ 8 行是女巫师自己的): 第 9 行报出来
+	data["skills"].append({"id": "too_low", "name": "Too Low", "type": "attack", "icon": "res://icon.svg", "pos": [0, 8], "hits": [hit]})
 	_use_skills(data)
-	_check(SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "技能 'too_low' 的 pos (0, 6) 超出了技能树窗口(5 列 x 6 行)"), "SIGIL VALIDATION: the sixth row is as far as the tree goes - a seventh is reported  [%s]" % str(SkillDB.errors))
+	_check(SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "技能 'too_low' 的 pos (0, 8) 超出了技能树窗口(5 列 x 8 行)"), "SIGIL VALIDATION: the eighth row is as far as the tree goes - a ninth is reported  [%s]" % str(SkillDB.errors))
 	# 天生具备的强力法术挂在一个没有魔法纹章的职业上: 进到那一档就学会了, 却永远放不出来
 	data["skills"] = [
 		{"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "burst": true, "hits": [hit]},
@@ -20954,7 +20965,7 @@ func _test_sigils_ui() -> void:
 	await _press("toggle_skills")
 	await _step(2)
 	_check(skills_ui.tree_ids().has("sigil_burst") and skills_ui.tree_ids().has("spark_bolt") and skills_ui.tree_slot("aura_burst") == null and skills_ui.tree_slot("ember_bolt") != null
-		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 368.0), "SIGIL UI: her skill tree holds the five placeholder spells on a sixth row (304 x 368) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
+		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 496.0), "SIGIL UI: her skill tree holds the five placeholder spells on a sixth row and her six task-66 spells on rows 7 / 8 (304 x 496) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
 	skills_ui.reveal("sigil_burst")
 	await _step(2)
 	_check(skills_ui._tree_scroll.scroll_vertical > 0, "SIGIL UI: the sixth row is below the window's viewport - revealing the powerful spell scrolls down to it")
@@ -23879,9 +23890,9 @@ func _test_skill_tree_scroll() -> void:
 	var phantom: SkillSlot = skills_ui.tree_slot("phantom_double")
 	var flame: SkillSlot = skills_ui.tree_slot("flame_slash")
 	var focus: SkillSlot = skills_ui.tree_slot("focus")
-	_check(SkillDB.tree_size() == Vector2i(5, 6) and scroll.get_global_rect().size.is_equal_approx(skills_ui.TREE_VIEW) and tree.size.is_equal_approx(Vector2(304.0, 304.0))
+	_check(SkillDB.tree_size() == Vector2i(5, 8) and scroll.get_global_rect().size.is_equal_approx(skills_ui.TREE_VIEW) and tree.size.is_equal_approx(Vector2(304.0, 304.0))
 		and scroll.get_v_scroll_bar().visible and not scroll.get_h_scroll_bar().visible,
-		"SKILL TREE: the 5 x 5 tree the character sees (304 x 304, 16 px between slots; the table as a whole has a 6th row for the sorceress's own skills alone) is taller than the window's 320 x 240 viewport - a vertical scrollbar shows, no horizontal one")
+		"SKILL TREE: the 5 x 5 tree the character sees (304 x 304, 16 px between slots; the table as a whole has three more rows for the sorceress's own skills alone - rows 6 to 8) is taller than the window's 320 x 240 viewport - a vertical scrollbar shows, no horizontal one")
 	_check(is_equal_approx(win.size.x, 348.0) and win.position.is_equal_approx(Vector2(16.0, 277.0)) and is_equal_approx(win.end.y, 720.0 - UiKit.WINDOW_BOTTOM)
 		and is_equal_approx(win.size.y, 339.0), "SKILL TREE: the window stays 348 wide with the scrollbar on show, and 80 px shorter than with all five rows on show  [%s]" % str(win))
 	_check(scroll.scroll_vertical == 0 and skills_ui._shown(focus) and not skills_ui._shown(phantom) and phantom.get_global_rect().position.y >= scroll.get_global_rect().end.y
@@ -32310,3 +32321,1027 @@ func _test_picture_world() -> void:
 		"PICTURE WORLD: … the boss room spawns the Greenhouse's boss on its picture (%s)" % (boss.def.id if boss != null else "none"))
 	_check(trail.monsters == real and trail.monsters.size() == 5 and trail.boss == "strangler", "PICTURE WORLD: … the dungeon's real table is back afterwards (5 kinds in the Greenhouse)")
 	await _drop(main)
+
+# ---------------------------------------------------------------- 女巫师的技能(任务 66)
+## 任务 66 给女巫师的六个技能(都是 class: sorceress): 重击 / 火球术 / 冰刃 / 雷击 / 空间裂缝 / 魔法护盾
+const SORCERESS_SKILLS := ["heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"]
+const SORCERESS_FX := "res://assets/fx/sorceress/"
+
+## 女巫师把任务 66 的六个技能都学了(重击天生 1 级, 别的学到 1 级): 技能栏空着, 技能栏的键只能靠指令放。MP 回满、关掉自然回复
+func _learn_sorceress(player: Player) -> void:
+	player.level = 30
+	player._refresh_stats()
+	player.skills.add_sp(200)
+	for id in SORCERESS_SKILLS:
+		player.skills.learn(id, player.level)
+	player.mp = float(player.max_mp)
+	player.mp_regen = 0.0
+
+## 属性自带的附加效果(combat.element.effects)读进来的那一块; 测试里把几率改成 0 / 100 好下断言, 用完 _restore_element_effects 放回去
+func _element_effects() -> Dictionary:
+	CharacterDB.ensure_loaded()
+	return CharacterDB._element_effects
+
+func _restore_element_effects(kept: Dictionary) -> void:
+	CharacterDB._element_effects = kept.duplicate(true)
+
+## 一种属性的附加效果里叫 kind 的那种异常状态的发动几率改成 chance(没有这一种返回 false)
+func _set_effect_chance(element: AttackDef.Element, kind: String, chance: float) -> bool:
+	for spec: Dictionary in CharacterDB.element_effect(element).get("ails", []):
+		if str(spec["kind"]) == kind:
+			spec["chance"] = chance
+			return true
+	return false
+
+## 一个只罩得住一个人多的判定段: 地上的范围是出招的人前面 away 像素处、宽 60 纵深 40 的一小块——同一纵深处离它 140 像素以外的怪碰不到。
+## 伤害 10、不击退不顿帧、硬直 0.2 秒; props 里的字段盖在上面。_land_hit 用它
+func _aim(away: float, props: Dictionary) -> AttackDef:
+	var d := {"damage": 10, "knockback": 0.0, "hitstop": 0.0, "stun": 0.2, "box": Rect2(0.0, 0.0, 900.0, 400.0),
+		"area": HitArea.rect(away - 30.0, -20.0, 60.0, 40.0)}
+	for key in props:
+		d[key] = props[key]
+	return AttackDef.make(d)
+
+## attacker 用 def 打一下(走真的结算 BattleSpace._resolve): 在 attacker 脚下开一个近身判定, 走几帧。
+## 返回打中 target 的那个判定框(没打中是 null)
+func _land_hit(main: Node2D, attacker: Entity, target: Entity, def: AttackDef) -> Hitbox:
+	var battle: BattleSpace = main.get_node("Battle")
+	var got: Array = []
+	var listen := func(_a: Entity, t: Entity, box: Hitbox, _d: int) -> void:
+		if t == target:
+			got.append(box)
+	battle.hit_landed.connect(listen)
+	var room := _room(main)
+	Strike.open(room.world, room.arena, attacker, def)
+	await _step(4)
+	battle.hit_landed.disconnect(listen)
+	return got[0] if not got.is_empty() else null
+
+## node 底下挂着的 SkillFx(任务 66 的特效场景)各自是哪一种样子, 按挂上去的先后
+func _fx_looks(node: Node) -> PackedStringArray:
+	var out: PackedStringArray = []
+	if node is SkillFx:
+		out.append((node as SkillFx).look)
+	for c in node.get_children():
+		out.append_array(_fx_looks(c))
+	return out
+
+## 一个放技能用的女巫师: 站在 (300, 416) 朝右, 六个技能都学了。返回 [main, player]
+func _spawn_witch() -> Array:
+	var main := await _spawn_sorceress()
+	_pacify(main)
+	var player := _player(main)
+	_learn_sorceress(player)
+	player.global_position = _at(main, Vector2(300.0, 416.0))
+	player.facing = 1
+	await _step(3)
+	return [main, player]
+
+## 一只挨得住的史莱姆(AI 关着, 5000 血), 放在房间坐标 (300 + away, 416)
+func _dummy(main: Node2D, away: float) -> Monster:
+	var m := _spawn_monster(main, "slime", Vector2(300.0 + away, 416.0))
+	m.max_hp = 5000
+	m.hp = 5000
+	return m
+
+## node 底下挂着的 SkillFx 里第一处 look 这种样子的(没有是 null)
+func _fx_of(node: Node, look: String) -> SkillFx:
+	if node is SkillFx:
+		return node if (node as SkillFx).look == look else null
+	for c in node.get_children():
+		var found := _fx_of(c, look)
+		if found != null:
+			return found
+	return null
+
+## 搓招写成按键序列、重击键、范围的分档、属性自带的附加效果、霜冻(新的异常状态种类)、判定段上的 pull / visual——配置和校验(任务 66)
+func _test_sorceress_config() -> void:
+	SkillDB.ensure_loaded()
+	CharacterDB.ensure_loaded()
+	AilmentDB.ensure_loaded()
+	var real_ids := SkillDB.ids()
+	var heavy := SkillDB.skill("heavy_strike")
+	var fire := SkillDB.skill("fire_ball")
+	var ice := SkillDB.skill("ice_blades")
+	var thunder := SkillDB.skill("thunder_strike")
+	var rift := SkillDB.skill("void_rift")
+	var shield := SkillDB.skill("magic_shield")
+	var mine := true
+	for id in SORCERESS_SKILLS:
+		mine = mine and SkillDB.has(id) and SkillDB.skill(id).owner_class == "sorceress" and SkillDB.skill(id).open_to("sorceress") and not SkillDB.skill(id).open_to("swordsman")
+	_check(SkillDB.errors.is_empty() and real_ids.size() == 40 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
+
+	# ---- 搓招: 一串步骤(command_steps), 最后一步是键(command_key), 紧挨着它的那串方向另记在 command_dirs(老的提示框 / 测试用它)
+	var steps_ok := heavy.command_steps == PackedStringArray(["heavy_attack"]) and heavy.command_key == "heavy_attack" and heavy.command_dirs.is_empty()
+	steps_ok = steps_ok and fire.command_steps == PackedStringArray(["attack", "attack", "heavy_attack"]) and fire.command_key == "heavy_attack" and fire.command_dirs.is_empty()
+	steps_ok = steps_ok and ice.command_steps == PackedStringArray(["attack", "heavy_attack", "heavy_attack"]) and ice.command_key == "heavy_attack" and ice.command_dirs.is_empty()
+	steps_ok = steps_ok and thunder.command_steps == PackedStringArray(["move_right", "skill_1"]) and thunder.command_key == "skill_1" and thunder.command_dirs == PackedStringArray(["move_right"])
+	steps_ok = steps_ok and rift.command_steps == PackedStringArray(["move_left", "move_right", "move_right", "skill_1"]) and rift.command_dirs == PackedStringArray(["move_left", "move_right", "move_right"])
+	steps_ok = steps_ok and shield.command_steps == PackedStringArray(["move_down", "move_up", "skill_2"]) and shield.command_dirs == PackedStringArray(["move_down", "move_up"])
+	_check(steps_ok and SkillDB.skill("rising_slash").command_steps == PackedStringArray(["move_up", "attack"]) and not SkillDB.skill("triple_slash").has_command(),
+		"SORCERESS CONFIG: a command is a sequence of steps - y / x x y / x y y / → + skill 1 / ← → → + skill 1 / ↓ ↑ + skill 2 - with the last key kept on its own (and the arrows right before it); an arrow + key command reads as before")
+	_check(SkillDB.command_text(heavy) == "U" and SkillDB.command_text(fire) == "J + J + U" and SkillDB.command_text(ice) == "J + U + U" and SkillDB.command_text(thunder) == "→ + Q"
+		and SkillDB.command_text(rift) == "← + → + → + Q" and SkillDB.command_text(shield) == "↓ + ↑ + E" and SkillDB.command_text(SkillDB.skill("execution")) == "↓→ + E",
+		"SORCERESS CONFIG: a command is shown as its arrows and key caps, the parts joined by + (consecutive arrows are one part)")
+	_check(InputMap.has_action("heavy_attack") and Settings.ACTIONS.has(["heavy_attack", "Heavy attack"]) and Settings.primary_key("heavy_attack") == KEY_U
+		and SkillDB.action_key("heavy_attack") == "U" and SkillDB.COMMAND_KEYS == ["attack", "jump", "heavy_attack"] and Player.WAIT_COMMAND_KEYS == ["heavy_attack"],
+		"SORCERESS CONFIG: the heavy attack is a key action of its own (U by default) among the rebindable ones, counts as a command key, and is the only key that waits a step")
+	_check(heavy.free_cancel and fire.free_cancel and ice.free_cancel and not thunder.free_cancel and not rift.free_cancel and not shield.free_cancel
+		and not SkillDB.skill("rising_slash").free_cancel, "SORCERESS CONFIG: Heavy Strike / Fireball / Ice Blades carry \"cancel\": true - they cancel the basic combo without a Force skill")
+
+	# ---- 写坏了的指令: 每一种各报一条, 那个技能就没有指令(重复的两条都留着)
+	var probe := func(id: String, pos: Array, extra: Dictionary, kind := "attack") -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": kind, "icon": "res://icon.svg", "pos": pos}
+		if kind == "attack":
+			raw["hits"] = [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]
+		else:
+			raw["stats"] = {"atk": 1}
+		for key in extra:
+			raw[key] = extra[key]
+		return raw
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	data["skills"] = [
+		probe.call("k_jump", [0, 0], {"command": "jump"}),
+		probe.call("k_mixed", [1, 0], {"command": "heavy_attack+→+attack"}),
+		probe.call("k_six", [2, 0], {"command": "attack+jump+attack+jump+attack+heavy_attack"}),
+		probe.call("k_seven", [3, 0], {"command": "attack+jump+attack+jump+attack+jump+heavy_attack"}),
+		probe.call("k_arrows", [4, 0], {"command": "←↑→↓←+attack"}),
+		probe.call("k_end_dir", [0, 1], {"command": "heavy_attack+→"}),
+		probe.call("k_only_dir", [1, 1], {"command": "→"}),
+		probe.call("k_unknown", [2, 1], {"command": "↓+kick"}),
+		probe.call("k_empty", [3, 1], {"command": "+heavy_attack"}),
+		probe.call("k_dup_a", [4, 1], {"command": "heavy_attack"}),
+		probe.call("k_passive", [0, 2], {"command": "heavy_attack"}, "passive"),
+		probe.call("k_dup_b", [1, 2], {"command": "heavy_attack"}),
+		probe.call("k_cancel_passive", [2, 2], {"cancel": true}, "passive"),
+		probe.call("k_cancel_buff", [3, 2], {"cancel": true, "shield": "magic", "time": 5}, "buff"),
+	]
+	_use_skills(data)
+	var errs := SkillDB.errors
+	var broken_ok := true
+	for id in ["k_seven", "k_arrows", "k_end_dir", "k_only_dir", "k_unknown", "k_empty", "k_passive"]:
+		broken_ok = broken_ok and SkillDB.has(id) and not SkillDB.skill(id).has_command()
+	_check(errs.size() == 8 and _reports(errs, "技能 'k_seven' 的 command 一共最多 6 步") and _reports(errs, "技能 'k_arrows' 的 command 的方向最多 4 个")
+		and _reports(errs, "技能 'k_end_dir' 的 command 的最后一步要是按键") and _reports(errs, "技能 'k_only_dir' 的 command 的最后一步要是按键")
+		and _reports(errs, "技能 'k_unknown' 的 command 的方向只能是 ← ↑ → ↓, 按键只能是 [\"attack\", \"jump\", \"heavy_attack\"] / skill_1 ~ skill_6")
+		and _reports(errs, "技能 'k_empty' 的 command 至少要有一个方向") and _reports(errs, "技能 'k_dup_b' 的指令 'heavy_attack' 和技能 'k_dup_a' 的重复了")
+		and _reports(errs, "技能 'k_passive': 被动技能放不出来, 不能配指令") and broken_ok and not SkillDB.skill("k_cancel_passive").free_cancel,
+		"SORCERESS CONFIG: a broken key sequence is reported like a broken arrow command - over 6 steps, over 4 arrows in one part, ending in a direction, an unknown key, an empty step, a duplicate, one on a passive - and leaves the skill without one; \"cancel\" on a passive is ignored like every active-only field  [%s]" % str(errs))
+	_check(SkillDB.skill("k_jump").command_steps == PackedStringArray(["jump"]) and SkillDB.skill("k_mixed").command_steps == PackedStringArray(["heavy_attack", "move_right", "attack"])
+		and SkillDB.skill("k_mixed").command_dirs == PackedStringArray(["move_right"]) and SkillDB.skill("k_mixed").command_key == "attack"
+		and SkillDB.skill("k_six").command_steps == PackedStringArray(["attack", "jump", "attack", "jump", "attack", "heavy_attack"])
+		and SkillDB.skill("k_dup_a").has_command() and SkillDB.skill("k_dup_b").command_key == "heavy_attack" and SkillDB.skill("k_cancel_buff").free_cancel,
+		"SORCERESS CONFIG: ...while a bare key, a key followed by arrows and a key, a six-step sequence and both of a duplicate pair are kept; \"cancel\" on a buff is kept")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# ---- 范围的分档: 普通攻击的范围是量出来的(地面连击第一段的判定伸到脚底前面多远), 一档是它的几倍以内
+	_check(SkillDB.range_tiers() == ["small", "medium", "medium_large", "large", "huge"] and SkillDB.range_name("medium_large") == "Medium-Large" and SkillDB.range_name("huge") == "Huge"
+		and SkillDB.range_name("nope") == "" and is_equal_approx(SkillDB.basic_reach(), 235.0),
+		"SORCERESS CONFIG: ranges lists its tiers from small to huge (huge = the whole screen); the basic attack's reach is measured - 16 + 219 = 235 px")
+	_check(SkillDB.range_tier_of(235.0) == "small" and SkillDB.range_tier_of(352.5) == "small" and SkillDB.range_tier_of(352.6) == "medium" and SkillDB.range_tier_of(587.5) == "medium"
+		and SkillDB.range_tier_of(700.0) == "medium_large" and SkillDB.range_tier_of(940.0) == "medium_large" and SkillDB.range_tier_of(1645.0) == "large" and SkillDB.range_tier_of(1646.0) == "",
+		"SORCERESS CONFIG: a reach falls in the first tier whose cap (1.5 / 2.5 / 4 / 7 times the basic reach) takes it; beyond the last cap it is in none (huge is not a distance)")
+	_check(is_equal_approx(SkillDB.skill_reach(heavy), 262.0) and is_equal_approx(SkillDB.skill_reach(fire), 329.0) and is_equal_approx(SkillDB.skill_reach(ice), 510.0)
+		and is_equal_approx(SkillDB.skill_reach(thunder), 506.0) and is_equal_approx(SkillDB.skill_reach(rift), 664.0) and SkillDB.skill_reach(shield) == 0.0,
+		"SORCERESS CONFIG: a skill's reach is its farthest hit - a strike's ground area (Heavy Strike 262, Thunder Strike 330 + 176), a shot's range plus its box (Fireball 274 + 55), a field's reach plus its radius (Void Rift 384 + 280), the farthest of three pillars (Ice Blades 400 + 110)")
+	_check(heavy.range_tier == "small" and fire.range_tier == "small" and ice.range_tier == "medium" and thunder.range_tier == "medium" and rift.range_tier == "medium_large"
+		and shield.range_tier == "" and SkillDB.skill("rising_slash").range_tier == "" and SkillDB.errors.is_empty(),
+		"SORCERESS CONFIG: the six spells declare Small / Small / Medium / Medium / Medium-Large / none for the buff, and the measured reaches agree")
+
+	# ---- 档位写错了: 量出来不是这一档 / 不是表里的一档 / 增益写了 / 配置没写 ranges; 分档自己写坏了
+	data = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	data["skills"] = [
+		probe.call("r_short", [0, 0], {"command": "jump", "range": "medium"}),
+		probe.call("r_unknown", [1, 0], {"range": "vast"}),
+		probe.call("r_buff", [2, 0], {"range": "small", "shield": "magic", "time": 5}, "buff"),
+		probe.call("r_huge", [3, 0], {"range": "huge"}),
+	]
+	_use_skills(data)
+	errs = SkillDB.errors
+	_check(errs.size() == 3 and _reports(errs, "技能 'r_short' 的 range 'medium' 判定段量出来是 'small'(最远 50 像素 = 普通攻击范围的 0.2 倍), 当没写")
+		and _reports(errs, "技能 'r_unknown' 的 range 'vast' 不是 ranges 里的一档(可以用的是 [\"small\", \"medium\", \"medium_large\", \"large\", \"huge\"]), 当没写")
+		and _reports(errs, "技能 'r_buff' 里有不认识的字段 'range'") and SkillDB.skill("r_short").range_tier == "" and SkillDB.skill("r_unknown").range_tier == ""
+		and SkillDB.skill("r_huge").range_tier == "huge",
+		"SORCERESS CONFIG: a tier that is not the one measured, an unknown tier id and a tier on a buff are each reported and dropped; the huge tier is not measured  [%s]" % str(errs))
+	_use_skills({"basic": {"ground": [{}], "air": {}}, "skills": [probe.call("r_no_table", [0, 0], {"range": "small"})]})
+	var no_table := SkillDB.errors
+	_use_skills({"ranges": [{"id": "a", "name": "A", "up_to": 3}, {"id": "b", "name": "B", "up_to": 2}], "basic": {"ground": [{}], "air": {}}, "skills": [probe.call("r_any", [0, 0], {})]})
+	var unsorted := SkillDB.errors
+	_use_skills({"ranges": [{"id": "a", "name": "A", "up_to": 3}, {"id": "a", "name": "Again", "up_to": 5}, {"id": "c", "name": "C"}, {"id": "d", "name": "D", "screen": "yes"}, 5], "basic": {"ground": [{}], "air": {}}, "skills": [probe.call("r_any", [0, 0], {})]})
+	var junk := SkillDB.errors
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(no_table.size() == 1 and _reports(no_table, "技能 'r_no_table' 的 range 'small' 配置里没有写 ranges(范围的分档), 当没写")
+		and _reports(unsorted, "ranges 要从小到大: 'b' 的 up_to(2) 不比 'a' 的(3)大")
+		and _reports(junk, "ranges 里的 id 'a' 重复了") and _reports(junk, "ranges 里 'c' 的 up_to 要是 > 0 的数(最远是普通攻击范围的几倍以内), 要不就写 \"screen\": true")
+		and _reports(junk, "ranges 里 'd' 的 screen 只能是 true / false(全屏的那一档): 'yes'") and _reports(junk, "ranges 里的一项不是一个对象: 5"),
+		"SORCERESS CONFIG: a tier on a skill when the table has no ranges, a table out of order, a duplicate id, a tier with neither a cap nor \"screen\": true, a screen flag that is no flag and junk in the table are all reported  [%s / %s / %s]" % [str(no_table), str(unsorted), str(junk)])
+
+	# ---- 属性自带的附加效果(character.json 的 combat.element.effects)
+	var fire_effect := CharacterDB.element_effect(AttackDef.Element.FIRE)
+	var ice_effect := CharacterDB.element_effect(AttackDef.Element.ICE)
+	_check(fire_effect.get("ails", []) == [{"kind": "burn", "chance": 20.0, "time": 3.0, "damage": 6.0}] and is_equal_approx(float(fire_effect.get("pierce", -1.0)), 0.0)
+		and is_equal_approx(float(fire_effect.get("burn_crit", -1.0)), 10.0) and is_equal_approx(CharacterDB.burn_crit(), 10.0),
+		"SORCERESS CONFIG: Fire - 20% Burn for 3 s at 6% of the attack a second, and +10 critical against a burning target")
+	_check(ice_effect.get("ails", []).size() == 2 and str(ice_effect["ails"][0]["kind"]) == "frost" and float(ice_effect["ails"][0]["chance"]) == 30.0
+		and float(ice_effect["ails"][0]["time"]) == 4.0 and not ice_effect["ails"][0].has("damage")
+		and str(ice_effect["ails"][1]["kind"]) == "freeze" and float(ice_effect["ails"][1]["chance"]) == 5.0 and float(ice_effect["ails"][1]["time"]) == 1.5,
+		"SORCERESS CONFIG: Ice - 30% Frost for 4 s, and besides (\"also\") a small 5% chance to be Frozen for 1.5 s")
+	var light_effect := CharacterDB.element_effect(AttackDef.Element.LIGHT)
+	var dark_effect := CharacterDB.element_effect(AttackDef.Element.DARK)
+	_check(light_effect.get("ails", []) == [{"kind": "stun", "chance": 10.0, "time": 1.0}] and float(light_effect.get("pierce", -1.0)) == 0.0
+		and dark_effect.get("ails", [{}]).is_empty() and is_equal_approx(float(dark_effect.get("pierce", -1.0)), 10.0) and CharacterDB.element_effect(AttackDef.Element.NONE).is_empty(),
+		"SORCERESS CONFIG: Light - 10% Stun for 1 s; Dark - a 10% chance to pierce a magic shield; an attack without an element has nothing")
+	CharacterDB._reset()
+	CharacterDB._parse({"combat": {"element": {"divisor": 220, "effects": {
+		"fire": {"ailment": "nope", "chance": 50, "time": 3, "damage": 6},
+		"ice": {"ailment": "burn", "chance": 50, "time": 0, "damage": 6},
+		"light": {"ailment": "burn", "chance": 50, "time": 3},
+		"dark": {"pierce": 150},
+		"wind": {"pierce": 10},
+	}}}})
+	CharacterDB._loaded = true
+	var bad := CharacterDB.errors
+	var none := CharacterDB.element_effect(AttackDef.Element.DARK).is_empty() and CharacterDB.element_effect(AttackDef.Element.ICE).is_empty()
+	CharacterDB._reset()
+	CharacterDB._parse({"combat": {"element": {"effects": {"fire": {}, "ice": {"also": 5}}}}})
+	CharacterDB._loaded = true
+	var bare := CharacterDB.errors
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(str(bad).count("combat.element.effects") == 5 and _reports(bad, "combat.element.effects.fire 的 ailment: 异常状态 'nope' 在 ailments.json 里不存在")
+		and _reports(bad, "combat.element.effects.ice.time 要 > 0") and _reports(bad, "combat.element.effects.light 的 ailment: 持续伤害类('burn')的异常要写 damage")
+		and _reports(bad, "combat.element.effects.dark.pierce 要 <= 100") and _reports(bad, "combat.element.effects 里有不认识的字段 'wind'") and none,
+		"SORCERESS CONFIG: an element effect is checked against the ailment table - an unknown ailment, a time of 0, a damage-over-time ailment without its damage, a pierce over 100, an element that does not exist: each reported, none kept  [%s]" % str(bad))
+	_check(str(bare).count("combat.element.effects") == 2 and _reports(bare, "combat.element.effects.fire 什么都没写") and _reports(bare, "combat.element.effects.ice.also 不是一个对象")
+		and CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.burn_crit(), 10.0),
+		"SORCERESS CONFIG: a block that says nothing and a broken \"also\" are reported; the real table loads again  [%s]" % str(bare))
+
+	# ---- 霜冻: 新的一种异常状态(减速类), 挂着的时候按 stats 减属性; 不是控制, 被魔法护盾挡着的那一下上不了
+	var frost := AilmentDB.ailment("frost")
+	_check(AilmentDB.TYPE_IDS == ["dot", "stun", "freeze", "root", "slow"] and AilmentDef.Type.SLOW == 4 and frost.type == AilmentDef.Type.SLOW
+		and frost.stats == {"move_speed": -30.0, "attack_speed": -30.0} and not frost.controls() and not frost.stops() and frost.warded_blocks() and frost.color == Color("bfe9ff")
+		and AilmentDB.ailment("burn").stats.is_empty(),
+		"SORCERESS CONFIG: slow is a fifth ailment type - Frost slows movement and attacks by 30; it is no control (no stun; super armor and airborne targets take it) but a magic shield wards it off like one")
+	_check(AilmentDB.ailment("stun").warded_blocks() and AilmentDB.ailment("freeze").warded_blocks() and AilmentDB.ailment("root").warded_blocks()
+		and not AilmentDB.ailment("burn").warded_blocks() and not AilmentDB.ailment("poison").warded_blocks(),
+		"SORCERESS CONFIG: ...the three control ailments are warded off too, damage over time never is")
+	AilmentDB._reset()
+	AilmentDB._parse({"ailments": [
+		{"id": "bare", "name": "Bare", "type": "slow"},
+		{"id": "luck", "name": "Luck", "type": "slow", "stats": {"luck": -5, "move_speed": "fast", "atk": -2}},
+		{"id": "hot", "name": "Hot", "type": "dot", "stats": {"move_speed": -5}},
+	]})
+	AilmentDB._loaded = true
+	var slow_bad := AilmentDB.errors
+	var kept_stats: Dictionary = AilmentDB.ailment("luck").stats
+	AilmentDB._reset()
+	AilmentDB.ensure_loaded()
+	_check(slow_bad.size() == 4 and _reports(slow_bad, "异常状态 'bare': 减速类(type slow)的异常要写 stats") and _reports(slow_bad, "异常状态 'luck' 的 stats 里有不认识的属性 'luck'")
+		and _reports(slow_bad, "异常状态 'luck' 的 stats.move_speed 要是一个数") and _reports(slow_bad, "异常状态 'hot': 只有减速类(type slow)的异常才写 stats")
+		and kept_stats == {"atk": -2.0} and AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 8,
+		"SORCERESS CONFIG: a slow without stats, an unknown stat key, a value that is no number, stats on another type: each reported; the good keys are kept  [%s]" % str(slow_bad))
+
+	# ---- 判定段上的 pull / visual
+	var h := SkillDB.attack(heavy, 1)
+	var f := SkillDB.attack(fire, 1)
+	var r := SkillDB.attack(rift, 3)
+	var first := SkillDB.attack(ice, 1)
+	_check(h.visual.get("kind", "") == "scene" and h.visual.get("path", "") == SORCERESS_FX + "heavy_strike.tscn" and h.visual.get("offset") == Vector2(0.0, -120.0)
+		and h.visual.get("anchor") == "center" and f.visual.get("path", "") == SORCERESS_FX + "fireball.tscn" and f.visual.get("anchor") == "center"
+		and r.visual.get("path", "") == SORCERESS_FX + "void_rift.tscn" and r.visual.get("anchor") == "bottom" and r.visual.get("scale") == Vector2(1.27, 1.27),
+		"SORCERESS CONFIG: a hit segment may carry its own look - a scene here, with an offset (the heavy strike's burst) or a scale (the rift's); strikes and shots anchor it at the centre, a field at the ground")
+	_check(is_equal_approx(r.pull, 1100.0) and is_equal_approx(h.pull, 0.0) and is_equal_approx(f.pull, 0.0) and SkillDB.attack(SkillDB.skill("rising_slash"), 1).visual.is_empty()
+		and first.visual.get("path", "") == SORCERESS_FX + "ice_pillar.tscn" and is_equal_approx(first.visual.get("scale", Vector2.ZERO).x, 0.7)
+		and is_equal_approx(first.segments[1].visual.get("scale", Vector2.ZERO).x, 1.2) and first.segments[0].pull == 0.0,
+		"SORCERESS CONFIG: a field's pull reaches the attack it builds (Void Rift 1100 px/s); other segments carry no pull and other skills carry no look; Ice Blades' three pillars carry the same scene at 0.7 / 0.95 / 1.2")
+	_check(SkillDB.errors.is_empty() and CharacterDB.errors.is_empty() and AilmentDB.errors.is_empty() and SkillDB.ids() == real_ids,
+		"SORCERESS CONFIG: the real tables are back after the broken ones, without errors")
+	# 七个场景各是哪一种样子(SkillFx.look): 场景文件名 -> 样子
+	var looks := {"heavy_strike": "impact", "fireball": "fireball", "fireball_hit": "explosion", "ice_pillar": "pillar", "thunder": "thunder", "void_rift": "rift", "magic_shield": "shield_ring"}
+	var scenes_ok := true
+	for file: String in looks:
+		var path := SORCERESS_FX + file + ".tscn"
+		var made: Node = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else null
+		scenes_ok = scenes_ok and made is SkillFx and (made as SkillFx).look == looks[file] and made.get_child_count() == 1 and made.get_child(0) is CPUParticles2D
+		if made != null:
+			made.free()
+	_check(scenes_ok, "SORCERESS CONFIG: the seven effect scenes exist and each one's root is a SkillFx")
+
+## 搓招的规则(任务 66): 重击键、x x y / x y y 这种按键序列、对上了一半先等一步、不用学强制就能取消普攻、取最长的、没学 / 锁了 / 冷却中的、改键
+func _test_sorceress_commands() -> void:
+	var main := await _spawn_sorceress()
+	_pacify(main)
+	var player := _player(main)
+	var book := player.skills
+	player.mp_regen = 0.0
+	var casts: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+	var idle := func() -> bool: return player.state != Entity.State.ATTACK
+	var fresh := func() -> void:
+		casts.clear()
+		book._cooldowns.clear()
+		player._sigils.clear()   # 带着纹章技能要多花 MP: 每一段都从没有纹章开始
+		player.mp = float(player.max_mp)
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	_check(player.class_id == "sorceress" and book.rank("heavy_strike") == 1 and not book.is_learned("fire_ball") and not book.is_learned("ice_blades")
+		and Settings.primary_key("heavy_attack") == KEY_U, "COMMAND KEY: a new sorceress starts with Heavy Strike at rank 1 (granted) and the heavy attack on U")
+	await _command(["move_right"], "skill_1")
+	await _tap("heavy_attack")
+	_check(casts == ["heavy_strike"] and player.state == Entity.State.ATTACK and player._segments[0].skill == "heavy_strike" and player.mp == float(player.max_mp - 5),
+		"COMMAND KEY: a command not learned casts nothing; the heavy key tapped on its own casts Heavy Strike as a command (6 MP, 1 back)  [mp %s / %s]" % [player.mp, player.max_mp])
+	await _until(idle, 60)
+	_learn_sorceress(player)
+	player.mp_regen = 0.0
+
+	# ---- x x y: 两下普攻接重击键 = 火球术, 从普攻里接出来(不用学强制)
+	await fresh.call()
+	await _tap("attack")
+	await _tap("attack")
+	await _tap("heavy_attack")
+	var came := await _until(func() -> bool: return not casts.is_empty(), 40)
+	_check(came and casts == ["fire_ball"] and not book.is_forced("fire_ball") and player._combo_step == -1 and player._segments.size() == 1
+		and player._segments[0].kind == AttackDef.Kind.SHOT and player.mp == float(player.max_mp - 8),
+		"COMMAND KEY: x x y - two attack taps and the heavy key cast Fireball out of the basic combo with no Force skill learned (\"cancel\": true; 10 MP, 2 back)")
+	await _until(idle, 60)
+	await _clear_field(main)
+
+	# ---- x y y: 普攻、重击 = 重击对上了一半(也是冰刃的开头), 先等一步; 接着再按一下重击 = 冰刃
+	await fresh.call()
+	await _tap("attack")
+	await _tap("heavy_attack")
+	await _step(1)
+	var waiting: bool = casts.is_empty() and not player._pending.is_empty() and (player._pending["def"] as SkillDef).id == "heavy_strike"
+	await _tap("heavy_attack")
+	came = await _until(func() -> bool: return not casts.is_empty(), 40)
+	_check(waiting and came and casts == ["ice_blades"], "COMMAND KEY: x y - the heavy key matches Heavy Strike but is also the start of Ice Blades, so it waits one step; a second heavy tap casts Ice Blades, not Heavy Strike")
+	await _until(idle, 90)
+	await _clear_field(main)
+
+	# ---- x y 之后不再按: 过了 window(0.3 秒)重击放出来(那一刻还在普攻的一段里 = 到 cancel_from 接出来)
+	await fresh.call()
+	await _tap("attack")
+	await _tap("heavy_attack")
+	await _step(12)
+	var held: bool = casts.is_empty()
+	came = await _until(func() -> bool: return not casts.is_empty(), 30)
+	_check(held and came and casts == ["heavy_strike"] and player._combo_step == -1 and player._segments[0].skill == "heavy_strike" and player.mp == float(player.max_mp - 5),
+		"COMMAND KEY: x y and then nothing - once the 0.3 s window is over the waiting Heavy Strike comes out (cancelled out of the basic hit like a fresh heavy tap would be)")
+	await _until(idle, 60)
+	await _clear_field(main)
+
+	# ---- x y 之后按了别的: 攻击键有自己的功能(接着打下一段普攻), 等着的作废; 点一下方向, 到时间时最近按的已经不是它, 也不放
+	await fresh.call()
+	await _tap("attack")
+	await _tap("heavy_attack")
+	await _tap("attack")
+	await _step(40)
+	_check(casts.is_empty() and player._pending.is_empty() and player._combo_step == 1, "COMMAND KEY: x y x - the attack key has a job of its own (the next basic hit) and drops the wait: no Heavy Strike")
+	await _until(idle, 60)
+	await _clear_field(main)
+	await fresh.call()
+	await _tap("attack")
+	await _tap("heavy_attack")
+	await _tap("move_right")
+	await _step(40)
+	_check(casts.is_empty() and player._pending.is_empty(), "COMMAND KEY: x y and then a direction - at the end of the window the last inputs no longer read as the command, so nothing comes out")
+	await _until(idle, 60)
+	await _clear_field(main)
+
+	# ---- 冰刃冷却中: x y 的重击不必等(长的放不出来), 直接出重击(按下那一帧就放, 不等 window)
+	await fresh.call()
+	book.start_cooldown(SkillDB.skill("ice_blades"))
+	await _tap("attack")
+	await _tap("heavy_attack")
+	# 普攻的一段里: 不等 window, 当场就当强制取消缓冲下来(到了 cancel_from 接出来——按下之后 13 帧左右, 等一步的话要 19 帧以后)
+	var queued_now: bool = casts.is_empty() and player._pending.is_empty() and player._queued_skill != null and player._queued_skill.id == "heavy_strike"
+	await _step(11)
+	_check(queued_now and casts == ["heavy_strike"], "COMMAND KEY: x y while Ice Blades cools down - there is no longer command to wait for, the heavy key is Heavy Strike at once (queued as a cancel, not held for the window)")
+	await _until(idle, 60)
+	await _clear_field(main)
+
+	# ---- 取最长的; 最长的那条放不出来时也不退而求其次
+	await fresh.call()
+	await _command(["move_right"], "skill_1")
+	_check(casts == ["thunder_strike"], "COMMAND KEY: → + skill key 1 casts Thunder Strike")
+	await _until(idle, 60)
+	await _clear_field(main)
+	await fresh.call()
+	await _command(["move_left", "move_right", "move_right"], "skill_1")
+	_check(casts == ["void_rift"], "COMMAND KEY: ← → → + skill key 1 casts Void Rift - of the commands that match, the longest wins")
+	await _until(idle, 60)
+	await _clear_field(main)
+	await fresh.call()
+	book.start_cooldown(SkillDB.skill("void_rift"))
+	await _command(["move_left", "move_right", "move_right"], "skill_1")
+	await _step(10)
+	_check(casts.is_empty(), "COMMAND KEY: ...and when the longest one cannot come out (cooling down) the key does not fall back to the shorter one")
+	await _until(idle, 30)
+	await _clear_field(main)
+
+	# ---- ↓ ↑ + 技能键2 = 魔法护盾
+	await fresh.call()
+	await _command(["move_down", "move_up"], "skill_2")
+	_check(casts == ["magic_shield"] and player.has_shield(MAGIC) and int(player.shields[MAGIC]["amount"]) == 200,
+		"COMMAND KEY: ↓ ↑ + skill key 2 casts Magic Shield - the player wears a magic shield of 200")
+	await _until(idle, 60)
+
+	# ---- 锁了指令的: 搓不出来, 重击键没有别的功能, 就是什么都不出
+	await fresh.call()
+	book.toggle_lock("heavy_strike")
+	await _tap("heavy_attack")
+	await _step(4)
+	_check(casts.is_empty() and player.state != Entity.State.ATTACK and book.is_locked("heavy_strike") and book.is_learned("heavy_strike"), "COMMAND KEY: a skill whose command is locked (right-clicked in the skill window) cannot be tapped - the heavy key then does nothing at all (not even a basic attack)")
+	book.toggle_lock("heavy_strike")
+
+	# ---- 改键: 重击键换成 Z, 提示里的键帽和真的按键都跟着换
+	await fresh.call()
+	var swap: Dictionary = Settings.bind("heavy_attack", 0, KEY_Z)
+	var caps: bool = swap == {"ok": true, "taken": ""} and SkillDB.action_key("heavy_attack") == "Z" and SkillDB.command_text(SkillDB.skill("fire_ball")) == "J + J + Z"
+	await _tap_key(KEY_U, "u")
+	await _step(4)
+	var stale: bool = casts.is_empty()
+	await _tap_key(KEY_Z, "z")
+	came = await _until(func() -> bool: return not casts.is_empty(), 20)
+	_check(caps and stale and came and casts == ["heavy_strike"], "COMMAND KEY: rebinding the heavy key (U -> Z) changes the key caps the tooltips show - and the command follows the new key: U casts nothing now, Z casts Heavy Strike")
+	Settings.reset_keys()
+
+	# ---- 等着的这一下到时间时放不出来了(MP 不够了): 不放
+	await _until(idle, 60)
+	await fresh.call()
+	await _tap("attack")
+	await _tap("heavy_attack")
+	player.mp = 0.0
+	var refused: Array = []
+	player.skill_failed.connect(func(_def: SkillDef, why: String) -> void: refused.append(why))
+	await _step(24)
+	_check(casts.is_empty() and player._pending.is_empty() and refused == ["Not enough MP"], "COMMAND KEY: x y and the MP runs dry before the window is over - the waiting Heavy Strike comes out like a press that cannot pay: refused with Not enough MP, not cast")
+	await _until(idle, 60)
+
+	# ---- 换基础职业(SkillBook.set_base: 建角色选职业 / 读档的时候走): 原来那一档天生给的收回去, 新的那一档天生给的发下来
+	var other := SkillBook.new()
+	other.set_base("swordsman")
+	other.set_class("blade_god")
+	var godly: bool = other.rank("god_blade") == 1
+	other.set_base("sorceress")
+	_check(godly and other.class_id == "sorceress" and other.rank("heavy_strike") == 1 and not other.is_learned("god_blade"),
+		"COMMAND KEY: switching the base class hands out the new class's granted skill (Heavy Strike) and takes back the old class's (God Blade is the Blade God's own)")
+	await _drop(main)
+
+## 属性自带的附加效果(任务 66): 火 = 灼烧 + 打灼烧中的目标加暴击率, 冰 = 霜冻(减速) + 小几率冻结, 光 = 眩晕, 暗 = 穿透魔法护盾;
+## 只管人物这一边打出去的; 段上自己写了同一种异常状态的不再掷; 霜冻并进人物和怪物的能力(怪物的攻速也认)
+func _test_sorceress_elements() -> void:
+	var kept := _element_effects().duplicate(true)
+	var main := await _spawn_sorceress()
+	_pacify(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	player.global_position = _at(main, Vector2(300.0, 416.0))
+	player.facing = 1
+	player.mp_regen = 0.0
+	await _step(3)
+	var applied: Array = []
+	battle.ailment_applied.connect(func(t: Entity, kind: String, _s: Entity) -> void: applied.append([t, kind]))
+	# 一段用过的木桩和还开着的判定都清掉(放出去的近身判定在施放者顿帧的时候不走, 烈焰斩那一块的窗口还在: 后面放进去的木桩会被它打中), 下一段的判定只罩着它自己的那几只
+	var sweep := func() -> void:
+		applied.clear()
+		for h in battle.hazards:
+			h.queue_free()
+		for e in battle.entities:
+			if e is Monster:
+				e.queue_free()
+		await _step(2)
+	# 几率改成 0 / 100, 结果是定的(真表里的几率不靠运气测)
+	var forced := _set_effect_chance(AttackDef.Element.FIRE, "burn", 100.0) and _set_effect_chance(AttackDef.Element.ICE, "frost", 100.0)
+	forced = forced and _set_effect_chance(AttackDef.Element.ICE, "freeze", 0.0) and _set_effect_chance(AttackDef.Element.LIGHT, "stun", 100.0)
+	_element_effects()["dark"]["pierce"] = 0.0
+	_element_effects()["fire"]["burn_crit"] = 100.0
+	_check(forced, "ELEMENT EFFECT: setup - every ailment the four elements roll is in the config (their chances are set to 0 / 100 for this test)")
+
+	# ---- 火: 人物的火属性攻击打中了, 掷火的附加效果: 灼烧(每秒掉施放者魔法攻击力的 6%: 100 的攻击力是 6, 半秒一跳 3), 报一声
+	var fire := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE})
+	var burned := _dummy(main, 100.0)
+	var box := await _land_hit(main, player, burned, fire)
+	var burn: Dictionary = burned.ailments.get("burn", {})
+	_check(box != null and burned.has_ailment("burn") and applied == [[burned, "burn"]] and int(burn.get("per_tick", -1)) == 3
+		and float(burn.get("left", 0.0)) > 2.8 and float(burn.get("left", 0.0)) <= 3.0 and burned.hp == 5000 - _damage(player, burned, fire),
+		"ELEMENT EFFECT: a Fire hit by the player rolls the element's own effect - Burn for 3 s (6%% of 100 magic attack a second = 3 a tick), announced once  [%s]" % str(applied))
+	var plain_target := _dummy(main, 240.0)
+	var plain_hit := _aim(240.0, {})
+	var plain_hurt := _damage(player, plain_target, plain_hit)
+	await _land_hit(main, player, plain_target, plain_hit)
+	var proof := _dummy(main, 380.0)
+	proof._base["ailment_resist"] = 200.0
+	proof._refresh_stats()
+	await _land_hit(main, player, proof, _aim(380.0, {"magic": true, "element": AttackDef.Element.FIRE}))
+	_check(plain_target.hp == 5000 - plain_hurt and not plain_target.has_ailment("burn") and proof.hp < 5000 and not proof.has_ailment("burn") and applied.size() == 1,
+		"ELEMENT EFFECT: a hit without an element rolls nothing; the usual ailment rules still hold - a monster with 200 ailment resistance never burns, be the chance 100")
+	var slash := SkillDB.skill("flame_slash")
+	var own: Dictionary = slash.hits[0]["ailment"]
+	var own_chance: SkillDef.Scaled = own["chance"]
+	var zero := SkillDef.Scaled.new()
+	own["chance"] = zero
+	var cut := _dummy(main, 150.0)   # 烈焰斩够得着的地方
+	box = await _land_hit(main, player, cut, SkillDB.attack(slash, 1))
+	own["chance"] = own_chance
+	_check(box != null and cut.hp < 5000 and not cut.has_ailment("burn"), "ELEMENT EFFECT: Flame Slash carries a Burn of its own - the element does not roll a second Burn of that kind (with the skill's own chance at 0 it never burns, the element's being 100)")
+	await sweep.call()
+
+	# ---- 打灼烧中的目标: 人物的任何一下(物理的普攻也算)暴击率 + burn_crit
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	var plain := _aim(100.0, {})
+	var marked := _dummy(main, 100.0)
+	marked.apply_ailment({"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}, player)
+	var full := marked.damage_taken(Hitbox.new(player, plain))
+	var crit_full := marked.damage_taken(Hitbox.new(player, plain), true)
+	box = await _land_hit(main, player, marked, plain)
+	_check(box != null and crit_full > full and box.crits.has(marked) and marked.hp == 5000 - crit_full and not box.def.magic,
+		"BURN CRIT: a physical hit of the player's on a burning target adds the element's burn_crit to its critical rate (100 here) - it crits for %d instead of %d" % [crit_full, full])
+	var clean := _dummy(main, 240.0)
+	box = await _land_hit(main, player, clean, _aim(240.0, {}))
+	_check(box != null and not box.crits.has(clean) and clean.hp == 5000 - full, "BURN CRIT: the same hit on a target that is not burning does not crit (the player's rates are 0)")
+	await sweep.call()
+
+	# ---- 冰: 霜冻(移速 / 攻速 -30%), 不是控制; 冻结另有小几率; 到点了速度回来
+	var ice := _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE})
+	var chilled := _dummy(main, 100.0)
+	var speed := chilled.move_speed
+	box = await _land_hit(main, player, chilled, ice)
+	_check(box != null and chilled.has_ailment("frost") and not chilled.has_ailment("freeze") and is_equal_approx(chilled.move_speed, speed * 0.7) and is_equal_approx(chilled.attack_speed, 0.7)
+		and chilled._control == "" and not chilled.is_stunned() and applied == [[chilled, "frost"]] and float(chilled.ailments["frost"]["left"]) > 3.8,
+		"ELEMENT EFFECT: an Ice hit chills - Frost for 4 s: the monster moves and attacks 30% slower; it is no control (nothing is stunned: only the hit's own flinch is on)")
+	_set_effect_chance(AttackDef.Element.ICE, "freeze", 100.0)
+	var frozen := _dummy(main, 240.0)
+	box = await _land_hit(main, player, frozen, _aim(240.0, {"magic": true, "element": AttackDef.Element.ICE}))
+	_set_effect_chance(AttackDef.Element.ICE, "freeze", 0.0)
+	_check(box != null and frozen._control == "freeze" and frozen.is_frozen() and frozen.has_ailment("frost"), "ELEMENT EFFECT: ...and when Freeze's small chance is met the target is frozen solid as well")
+	var thawed := await _until(func() -> bool: return not chilled.has_ailment("frost"), 300)
+	_check(thawed and is_equal_approx(chilled.move_speed, speed) and is_equal_approx(chilled.attack_speed, 1.0), "ELEMENT EFFECT: when the Frost is over the monster is back to its own speed")
+	await sweep.call()
+	# 出手用的那份动作: 没中霜冻的怪用的就是它自己那一份(表里的拷贝, 不另外再拷); 中了的按攻速压出一份新的——两段普攻的怪两段都压
+	var spawn := func(id: String) -> Monster:
+		var m := _spawn_monster(main, id, Vector2(300.0, 416.0))
+		m.max_hp = 5000
+		m.hp = 5000
+		return m
+	var plain_fighter: Monster = spawn.call("blade_slime")
+	plain_fighter.ai_enabled = true
+	var plain_swung := await _until(func() -> bool: return plain_fighter.state == Entity.State.ATTACK, 150)
+	var own_move: bool = plain_swung and plain_fighter.attack_def == plain_fighter.attack and is_equal_approx(plain_fighter.attack_def.speed, 1.0)
+	plain_fighter.ai_enabled = false
+	await sweep.call()
+	var fighter: Monster = spawn.call("blade_slime")
+	fighter.apply_ailment({"kind": "frost", "chance": 100.0, "time": 8.0}, player)
+	fighter.ai_enabled = true
+	var swung := await _until(func() -> bool: return fighter.state == Entity.State.ATTACK, 150)
+	var mine: AttackDef = fighter.attack_def if swung else null
+	var squeezed: bool = mine != null and mine != fighter.attack and is_equal_approx(fighter.attack.duration, 0.7) and is_equal_approx(mine.duration, 0.7 / 0.7)
+	squeezed = squeezed and is_equal_approx(mine.active_from, fighter.attack.active_from / 0.7) and is_equal_approx(mine.active_to, fighter.attack.active_to / 0.7)
+	squeezed = squeezed and is_equal_approx(mine.speed, 0.7) and is_equal_approx(mine.lunge, fighter.attack.lunge * 0.7) and mine.segments.size() == fighter.attack.segments.size() and fighter.attack.segments.size() == 1
+	for i in (mine.segments.size() if mine != null else 0):
+		var was: AttackDef = fighter.attack.segments[i]
+		var now: AttackDef = mine.segments[i]
+		squeezed = squeezed and is_equal_approx(now.active_from, was.active_from / 0.7) and is_equal_approx(now.active_to, was.active_to / 0.7) and is_equal_approx(now.speed, 0.7)
+	_check(own_move, "ELEMENT EFFECT: a monster that is not slowed swings its own move as it is - no copy, speed 1")
+	_check(squeezed and is_equal_approx(fighter.attack.speed, 1.0) and is_equal_approx(fighter.attack.duration, 0.7) and is_equal_approx(fighter.attack.segments[0].active_to, 0.44),
+		"ELEMENT EFFECT: a chilled monster swings slower - its two-hit basic attack goes out as a copy stretched by attack speed 0.7 (0.70 s to 1.00 s: both strike windows with it, the lunge shorter); its own move is untouched")
+	fighter.ai_enabled = false
+	await sweep.call()
+	player.hp = player.max_hp
+
+	# 人物中了霜冻(怪的冰属性招上写的): 移速 x 0.7、攻速少 30 个点, 普攻的动作跟着拉长; 霸体挡不住它(不是控制); 身上的状态里列出来
+	var walk := player.move_speed
+	var quick := player.attack_speed
+	player.super_armor = true
+	var took := player.apply_ailment({"kind": "frost", "chance": 100.0, "time": 5.0}, player)
+	var names: Array = player.statuses().map(func(s: Dictionary) -> String: return str(s["name"]))
+	_check(took and player.has_ailment("frost") and is_equal_approx(player.move_speed, walk - CharacterDB.move_speed() * 0.3) and is_equal_approx(player.attack_speed, quick - 0.3)
+		and is_equal_approx(player.basic_combo[0].duration, SkillDB.basic_steps()[0].duration / (quick - 0.3)) and not player.is_disabled() and names.has("Frost"),
+		"ELEMENT EFFECT: Frost on the player - 30% slower, 30 points less attack speed, the basic attacks stretch with it; super armor does not keep it out, and it is listed among the statuses")
+	player.super_armor = false
+	player.cure_ailments("frost")
+	_check(is_equal_approx(player.move_speed, walk) and is_equal_approx(player.attack_speed, quick), "ELEMENT EFFECT: ...curing it puts the player's speeds back")
+
+	# ---- 光: 眩晕; 霸体的不上控制, 霜冻照样上
+	var light := _aim(100.0, {"magic": true, "element": AttackDef.Element.LIGHT})
+	var zapped := _dummy(main, 100.0)
+	box = await _land_hit(main, player, zapped, light)
+	_check(box != null and zapped._control == "stun" and zapped.is_stunned() and applied == [[zapped, "stun"]], "ELEMENT EFFECT: a Light hit may stun - here it does")
+	var armored := _dummy(main, 240.0)
+	armored.super_armor = true
+	box = await _land_hit(main, player, armored, _aim(240.0, {"magic": true, "element": AttackDef.Element.LIGHT}))
+	var stunned: bool = armored._control == "stun"
+	box = await _land_hit(main, player, armored, _aim(240.0, {"magic": true, "element": AttackDef.Element.ICE}))
+	_check(box != null and not stunned and armored.hp < 5000 and armored.has_ailment("frost") and applied == [[zapped, "stun"], [armored, "frost"]],
+		"ELEMENT EFFECT: a super-armored monster cannot be stunned (a control) but takes the Frost - it is no control")
+	await sweep.call()
+
+	# ---- 暗: 掷中了穿透, 这一下整个无视魔法护盾——不掉盾值、照常有受击反应、它带的减益照上; 没掷中和普通魔法那一下一样被盾吸收
+	var stab := _aim(100.0, {"magic": true, "element": AttackDef.Element.DARK, "stun": 0.3, "debuff": {"name": "Probe Slow", "time": 3.0, "stats": {"move_speed": -50.0}}})
+	var warded := _dummy(main, 100.0)
+	warded.gain_shield(CharacterDB.Shield.MAGIC, 30.0, 1000)
+	var through := warded.damage_taken(Hitbox.new(player, stab))
+	box = await _land_hit(main, player, warded, stab)
+	_check(box != null and through > 0 and warded.hp == 5000 and int(_shield_stat(warded, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through
+		and warded.state == Entity.State.IDLE and not warded.debuffs.has("Probe Slow"), "PIERCE: without the roll a Dark hit is absorbed by a magic shield like any magic hit - no HP lost, no flinch, no debuff")
+	_element_effects()["dark"]["pierce"] = 100.0
+	box = await _land_hit(main, player, warded, stab)
+	_check(box != null and warded.hp == 5000 - through and int(_shield_stat(warded, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through
+		and warded.state == Entity.State.HURT and warded.debuffs.has("Probe Slow") and warded.has_shield(CharacterDB.Shield.MAGIC),
+		"PIERCE: with the roll made the hit goes straight through the magic shield - full HP damage, the shield's amount untouched, the target flinches and takes the debuff; the shield itself stays")
+	box = await _land_hit(main, player, warded, _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE}))
+	_check(box != null and not warded.has_ailment("frost"), "ELEMENT EFFECT: a hit a magic shield is holding off cannot chill either (Frost is warded off like a control)")
+	await sweep.call()
+
+	# ---- 只管人物这一边: 怪的火属性攻击不掷附加效果; 怪打灼烧中的人物, 暴击率不加
+	var bully := _spawn_monster(main, "slime", Vector2(200.0, 416.0))   # 人物左边 100 像素, 朝右打: 判定正好罩着人物
+	bully.max_hp = 5000
+	bully.hp = 5000
+	bully.crit_rate = 0.0
+	bully.magic_crit_rate = 0.0
+	bully.facing = 1
+	player.apply_ailment({"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}, player)
+	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE}))
+	_check(box != null and not box.crits.has(player) and applied.is_empty() and player.has_ailment("burn"),
+		"ELEMENT EFFECT: ...only the player's side rolls element effects - a monster's Fire hit sets nobody burning by the element, and a monster hitting a burning player gets no critical bonus")
+	_restore_element_effects(kept)
+	_check(is_equal_approx(CharacterDB.burn_crit(), 10.0) and float(CharacterDB.element_effect(AttackDef.Element.DARK)["pierce"]) == 10.0
+		and float(CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0]["chance"]) == 20.0, "ELEMENT EFFECT: the real element effects are back afterwards")
+	await _drop(main)
+
+## 六个技能各自的规则(任务 66): 重击击倒(霸体的不倒)、火球是打中就没的飞行物、冰刃三根由近及远由小及大、雷击打前方的圆、空间裂缝吸人、魔法护盾;
+## 判定段自己的画面挂在放出去的东西上; 怪物表里的判定段也能写 pull / visual
+func _test_sorceress_skills() -> void:
+	var pair := await _spawn_witch()
+	var main: Node2D = pair[0]
+	var player: Player = pair[1]
+	var battle: BattleSpace = main.get_node("Battle")
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	var idle := func() -> bool: return player.state != Entity.State.ATTACK
+	var heavy := SkillDB.skill("heavy_strike")
+	var h := SkillDB.attack(heavy, 1)
+
+	# ---- 重击: 魔法伤害的一下, 当场击倒(不击飞); 霸体的只掉血
+	_check(h.magic and h.element == AttackDef.Element.NONE and h.kind == AttackDef.Kind.MELEE and h.area != null and h.area.shape == HitArea.Shape.CIRCLE
+		and h.area.offset == Vector2(131.0, 0.0) and h.area.size == Vector2(131.0, 131.0) and is_equal_approx(h.down, 1.2) and is_equal_approx(h.launch, 0.0) and h.damage == 140,
+		"HEAVY STRIKE: one magic strike without an element - a circle of radius 131 about a point 131 px ahead, 140% damage, it knocks down (down 1.2 s, no launch)")
+	var fallen := _dummy(main, 150.0)
+	var hurt := _damage(player, fallen, h)
+	await _cast_now(main, h)
+	var went_down := await _until(func() -> bool: return fallen.state == Entity.State.DOWN, 40)
+	_check(went_down and fallen.hp == 5000 - hurt and fallen.height == 0.0, "HEAVY STRIKE: a monster in the circle loses %d HP and is knocked down on the spot (it is not launched)" % hurt)
+	var tough := _dummy(main, 150.0)
+	tough.super_armor = true
+	await _until(idle, 90)
+	var tough_hurt := _damage(player, tough, h)
+	await _cast_now(main, SkillDB.attack(heavy, 1))
+	_check(tough.hp == 5000 - tough_hurt and tough.state == Entity.State.IDLE and tough.hurt_timer == 0.0, "HEAVY STRIKE: a super-armored monster loses the HP but keeps its feet")
+	await _until(idle, 90)
+	await _clear_field(main)
+
+	# ---- 火球术: 飞行物带着自己的画面飞, 不穿透(打中一个就没), 打中的地方炸一下; 前面什么都没有时飞满射程就没
+	var fire := SkillDB.skill("fire_ball")
+	var side_a := _dummy(main, 200.0)
+	var side_b := _dummy(main, 210.0)
+	await _cast_now(main, SkillDB.attack(fire, 1))
+	var flying := await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Projectile, 20)
+	var shot: Projectile = battle.hazards[0] if flying else null
+	_check(flying and shot.def.pierce == false and shot.shows_visual() and _fx_looks(shot) == PackedStringArray(["fireball"]) and shot.get_parent() == _room(main).world
+		and shot._visual.position.is_equal_approx(Vector2(0.0, -77.0)) and not shot.draws_placeholder(),
+		"FIREBALL: the shot wears its own look - the fireball scene at the centre of its hit box - instead of the drawn dot (the placeholder is not drawn under the look), flying in the room's World")
+	var gone := false
+	var fading := false
+	if shot != null:
+		gone = await _until_freed(shot, 60)
+		fading = _fx_looks(main).has("fireball")   # 飞行物没了的那一刻: 它的画面被放开在原地, 正收尾
+	var hurt_count := int(side_a.hp < 5000) + int(side_b.hp < 5000)
+	_check(gone and fading and hurt_count == 1 and _fx_looks(main.get_node("FX")).has("explosion"),
+		"FIREBALL: it is spent on the first monster it hits (one of two standing together), the blast effect plays where it hit, and the shot's own look is left behind to fade instead of vanishing with it")
+	await _until(idle, 60)
+	await _clear_field(main)
+	var quiet := await _until(func() -> bool: return not _fx_looks(main).has("explosion") and not _fx_looks(main).has("fireball"), 90)
+	var hits := [0]
+	var count := func(_a: Entity, _t: Entity, _b: Hitbox, _d: int) -> void: hits[0] += 1
+	battle.hit_landed.connect(count)
+	await _cast_now(main, SkillDB.attack(fire, 1))
+	var spent := await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Projectile, 20)
+	if spent:
+		spent = await _until(func() -> bool: return battle.hazards.is_empty(), 60)
+	battle.hit_landed.disconnect(count)
+	var look_gone := await _until(func() -> bool: return not _fx_looks(main).has("fireball"), 60)
+	_check(quiet and spent and look_gone and hits[0] == 0 and not _fx_looks(main).has("explosion"),
+		"FIREBALL: with the way clear it flies its 274 px range and is gone - no blast, nothing hit, and the look it dropped fades out")
+
+	# ---- 冰刃: 三根冰柱由近及远、由小及大, 一根接一根(110 / 240 / 400 像素处, 半径 66 / 88 / 110), 各自罩着的那只怪挨一下, 外面的不挨
+	var pillars: Array = []
+	# 近身判定放下之后窗口很短(还让施放者顿帧), 等三根都出来的时候头两根的节点已经没了: 放出来的那一刻就把它记下来
+	var seen := func(a: Entity, box: Hitbox) -> void:
+		if a == player:
+			var s: Strike = box.carrier
+			pillars.append({"ahead": s.def.area.offset.x, "radius": s.def.area.size.x, "at": s._visual.position.x if s._visual != null else -1.0,
+				"shows": s.shows_visual(), "looks": _fx_looks(s),
+				"scale": (s._visual.get_child(0) as Node2D).scale.x if s._visual != null and s._visual.get_child_count() > 0 else -1.0})
+	battle.attack_active.connect(seen)
+	var near := _dummy(main, 110.0)
+	var middle := _dummy(main, 240.0)
+	var far := _dummy(main, 400.0)
+	var outside := _dummy(main, 600.0)
+	await _cast_now(main, SkillDB.attack(SkillDB.skill("ice_blades"), 1))
+	var all_out := await _until(func() -> bool: return pillars.size() == 3, 90)
+	battle.attack_active.disconnect(seen)
+	var spots := [110.0, 240.0, 400.0]
+	var radii := [66.0, 88.0, 110.0]
+	var scales := [0.7, 0.95, 1.2]
+	var laid := all_out
+	for i in mini(3, pillars.size()):
+		var s: Dictionary = pillars[i]
+		# 判定的节点在施放者脚下, 地上的范围带着向前的偏移; 画面挂在这一块范围的正中
+		laid = laid and is_equal_approx(float(s["ahead"]), spots[i]) and is_equal_approx(float(s["radius"]), radii[i]) and is_equal_approx(float(s["at"]), spots[i])
+		laid = laid and bool(s["shows"]) and s["looks"] == PackedStringArray(["pillar"]) and is_equal_approx(float(s["scale"]), scales[i])
+	_check(laid and near.hp < 5000 and middle.hp < 5000 and far.hp < 5000 and outside.hp == 5000,
+		"ICE BLADES: three strikes come out one after another, each farther out and larger (110 / 240 / 400 px ahead, radii 66 / 88 / 110), each wearing the ice pillar scene scaled to its circle; the monster inside each circle is hit, the one beyond the last is not")
+	# 判定都过去了, 冰柱还立在地上: 三根都还在, 立着化一阵才没
+	var struck := await _until(func() -> bool: return battle.hazards.is_empty(), 90)
+	var standing := _fx_looks(main).count("pillar")
+	var melted := await _until(func() -> bool: return not _fx_looks(main).has("pillar"), 150)
+	var rested := await _until(idle, 90)
+	_check(struck and standing == 3 and melted and rested, "ICE BLADES: the three pillars outlive their strikes (still standing when the last strike window is over) and melt away on their own soon after")
+	await _clear_field(main)
+
+	# ---- 雷击: 一道闪电打在前面 330 像素处、半径 176 的圆里(判定框从天上到地上); 圆外的、横向差得远的不挨
+	var close := _dummy(main, 100.0)
+	var centre := _dummy(main, 330.0)
+	var rim := _dummy(main, 500.0)
+	var away := _dummy(main, 620.0)
+	var bolts: Array = []
+	var seen_bolt := func(a: Entity, box: Hitbox) -> void:
+		if a == player:
+			var s: Strike = box.carrier
+			bolts.append({"offset": s.def.area.offset, "radius": s.def.area.size.x, "box": s.def.box.size, "shows": s.shows_visual(), "looks": _fx_looks(s),
+				"scale": (s._visual.get_child(0) as Node2D).scale.x if s._visual != null and s._visual.get_child_count() > 0 else -1.0})
+	battle.attack_active.connect(seen_bolt)
+	await _cast_now(main, SkillDB.attack(SkillDB.skill("thunder_strike"), 1))
+	var bolted := await _until(func() -> bool: return not bolts.is_empty(), 60)
+	await _step(8)
+	battle.attack_active.disconnect(seen_bolt)
+	var bolt: Dictionary = bolts[0] if bolted else {}
+	_check(bolted and bolts.size() == 1 and bolt["offset"] == Vector2(330.0, 0.0) and bolt["radius"] == 176.0 and (bolt["box"] as Vector2).y >= 700.0
+		and bool(bolt["shows"]) and bolt["looks"] == PackedStringArray(["thunder"]) and float(bolt["scale"]) > 1.0,
+		"THUNDER STRIKE: one strike - a circle of radius 176 about a point 330 px ahead, with a hit box reaching from the sky to the ground - wearing the lightning scene, enlarged")
+	_check(centre.hp < 5000 and rim.hp < 5000 and close.hp == 5000 and away.hp == 5000, "THUNDER STRIKE: the monsters 330 and 500 px ahead are struck, the one 100 px ahead and the one 620 px ahead are not")
+	await _until(idle, 90)
+	await _clear_field(main)
+
+	# ---- 空间裂缝: 前方 384 像素开一块持续 3 秒的区域, 每半秒一下; 每一下把不霸体、不浮空的怪往中心吸; 画面是裂缝场景, 区域没了它自己收走
+	var rift := SkillDB.skill("void_rift")
+	var dragged := _dummy(main, 584.0)
+	var steady := _dummy(main, 184.0)
+	steady.super_armor = true
+	var from := dragged.global_position.x
+	var taken := [0]
+	dragged.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	await _cast_now(main, SkillDB.attack(rift, 1))
+	var opened := await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Field, 30)
+	var field: Field = battle.hazards[0] if opened else null
+	var crack: SkillFx = _fx_of(field, "rift") if field != null else null
+	_check(opened and field.def.pull == 1100.0 and field.def.radius == Vector2(280.0, 112.0) and is_equal_approx(field.def.reach, 384.0) and is_equal_approx(field.def.field_time, 3.0) and is_equal_approx(field.def.interval, 0.5)
+		and field.global_position == player.global_position + Vector2(384.0, 0.0) and field.get_parent() == _room(main).arena and field.shows_visual() and crack != null,
+		"VOID RIFT: a field opens 384 px ahead - an ellipse 280 by 112, 3 s on a 0.5 s beat, pulling at 1100 px/s - under the arena, wearing the rift scene")
+	await _step(20)
+	_check(dragged.global_position.x < from - 100.0 and dragged.global_position.x > field.global_position.x and is_equal_approx(steady.global_position.x, player.global_position.x + 184.0),
+		"VOID RIFT: a monster 200 px off the rift's centre is dragged towards it by the beat (it does not overshoot); a super-armored one is left alone")
+	var lifted := _dummy(main, 300.0)
+	lifted.height = 60.0
+	_check(not lifted.drag(lifted.global_position + Vector2(50.0, 0.0), 500.0) and not steady.drag(steady.global_position + Vector2(50.0, 0.0), 500.0)
+		and lifted.knockback == Vector2.ZERO and steady.knockback == Vector2.ZERO, "VOID RIFT: pull uses Entity.drag - an airborne or a super-armored target is not moved")
+	lifted.queue_free()
+	var closed := await _until(func() -> bool: return battle.hazards.is_empty(), 240)
+	var faded := false
+	if crack != null:
+		faded = await _until_freed(crack, 40)
+	_check(closed and taken[0] == 6 and faded, "VOID RIFT: 3 s on the beat is six strikes, then the field is gone - and the rift it left behind closes by itself  [%d strikes]" % taken[0])
+	await _until(idle, 90)
+
+	# ---- 魔法护盾: 放了身上挂魔法护盾(1 级 200、2 级 240), 怪的魔法攻击被它吸收; 放的时候脚下一圈光环
+	var book := player.skills
+	book.set_slot(0, "magic_shield")
+	var casted := player.try_cast(0)
+	var ring := _fx_looks(main.get_node("FX")).has("shield_ring")
+	_check(casted and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 200 and is_equal_approx(_shield_stat(player, MAGIC, "left"), 10.0) and ring,
+		"MAGIC SHIELD: casting it at rank 1 puts up a magic shield worth 200 for 10 s, and the ring effect plays under the player")
+	var hp0 := player.hp
+	var bully := _dummy(main, 700.0)
+	var spell := AttackDef.make({"damage": 20, "magic": true, "knockback": 100.0, "hitstop": 0.0, "stun": 0.3})
+	var lost := player.take_hit(bully, Hitbox.new(bully, spell))
+	_check(lost == 0 and player.hp == hp0 and int(_shield_stat(player, MAGIC, "amount")) == 200 - int(_damage(bully, player, spell)), "MAGIC SHIELD: a monster's magic hit is absorbed by it")
+	book.learn("magic_shield", player.level)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	await _until(idle, 60)
+	_check(player.try_cast(0) and int(_shield_stat(player, MAGIC, "amount")) == 240, "MAGIC SHIELD: at rank 2 the shield is worth 240 (200 + 40 a rank)")
+	await _until(idle, 60)
+	await _clear_field(main)
+
+	# ---- 特效场景自己(不挂在判定上): 一次性的(雷击 0.5 秒)播完就藏起来、不再走时间; 一直播的(冰柱)自己不结束, 等宿主放开
+	var bolt_fx: Node = (load(SORCERESS_FX + "thunder.tscn") as PackedScene).instantiate()
+	var pillar_fx: Node = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
+	main.add_child(bolt_fx)
+	main.add_child(pillar_fx)
+	await _step(45)
+	_check((bolt_fx as SkillFx).visible == false and not bolt_fx.is_physics_processing() and (pillar_fx as SkillFx).visible and pillar_fx.is_physics_processing()
+		and (bolt_fx as SkillFx).look == "thunder" and (pillar_fx as SkillFx).look == "pillar",
+		"SKILL FX: a one-shot look (the bolt) hides and stops once its 0.5 s are over; a looping one (the pillar) keeps going until its host lets go")
+	bolt_fx.queue_free()
+	pillar_fx.queue_free()
+	# 放开之后特效自己会没: 不挂在 ArtNode 下面的(没人替它放)留完自己那一段就自己放掉
+	var lone_fx: Node = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
+	main.add_child(lone_fx)
+	await _step(2)
+	(lone_fx as SkillFx).release()
+	await _step(2)
+	var lingering: bool = is_instance_valid(lone_fx) and not lone_fx.is_queued_for_deletion()
+	await _step(41)
+	_check(lingering and not is_instance_valid(lone_fx), "SKILL FX: a released effect that hangs under no ArtNode (nothing else would free it) lingers its 0.6 s, then frees itself")
+	# 没写 visual 的判定不挂画面(一个 ArtNode 都不建), 照旧画程序画的占位
+	var bare := Strike.open(_room(main).world, _room(main).arena, player, AttackDef.make({"duration": 0.3, "active_from": 0.1, "active_to": 0.2,
+		"box": Rect2(0.0, 0.0, 50.0, 50.0), "damage": 1}))
+	await _step(1)
+	_check(bare._visual == null and bare.get_child_count() == 0 and bare.draws_placeholder(), "VISUAL: a hit with no look of its own mounts nothing (no empty ArtNode) and goes on drawing the placeholder")
+	bare.queue_free()
+	await _step(1)
+	# 一次性的画面播完了、判定还没完(重击那一下的冲击环 0.34 秒, 窗口 0.6 秒): 占位回来
+	var late := Strike.open(_room(main).world, _room(main).arena, player, AttackDef.make({"duration": 0.6, "active_from": 0.0, "active_to": 0.6,
+		"box": Rect2(0.0, 0.0, 50.0, 50.0), "damage": 1, "visual": Art.parse({"scene": SORCERESS_FX + "heavy_strike.tscn"}, "probe visual", func(_m: String) -> void: pass, [], "center")}))
+	await _step(2)
+	var looked: bool = late.shows_visual() and not late.draws_placeholder()
+	await _step(22)
+	_check(looked and late.is_inside_tree() and not late.shows_visual() and late.draws_placeholder(), "VISUAL: a one-shot look that has played out while its hit is still up hands the drawing back - the placeholder shows again")
+	late.queue_free()
+	await _step(1)
+
+	# ---- 怪物表里的判定段也能写 pull / visual(写法同技能的 hits); 写错了报出来、当没写
+	var mdata: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	var slime_row: Dictionary = {}
+	for row in mdata["monsters"]:
+		if str((row as Dictionary).get("id", "")) == "slime":
+			slime_row = (row as Dictionary).duplicate(true)
+	var probe_monster: Dictionary = slime_row.duplicate(true)
+	probe_monster["id"] = "probe_rift"
+	probe_monster["name"] = "Probe Rift"
+	(probe_monster["attack"] as Dictionary)["visual"] = "res://assets/fx/glow.png"
+	probe_monster["skills"] = [
+		{"name": "Probe Pull", "duration": 0.5, "hits": [{"kind": "field", "from": 0.1, "time": 2, "radius": [100, 40], "reach": 50, "pull": 300, "damage": 5,
+			"visual": {"scene": SORCERESS_FX + "void_rift.tscn", "scale": 0.5}}]},
+		{"name": "Probe Bad", "duration": 0.5, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 5, "pull": 300, "visual": {"scene": "res://no_such.tscn"}}]},
+	]
+	mdata["monsters"] = [probe_monster]
+	MonsterDB._reset()
+	MonsterDB._loaded = true
+	MonsterDB._parse(mdata)
+	var merrs := MonsterDB.errors
+	var md := MonsterDB.monster("probe_rift")
+	var md_ok: bool = md != null and md.attack.visual.get("kind", "") == "image" and md.attack.visual.get("anchor", "") == "center"
+	if md != null and md.skills.size() == 2:
+		md_ok = md_ok and md.skills[0].attack.pull == 300.0 and md.skills[0].attack.visual.get("path", "") == SORCERESS_FX + "void_rift.tscn"
+		md_ok = md_ok and md.skills[0].attack.visual.get("anchor", "") == "bottom" and md.skills[0].attack.visual.get("scale") == Vector2(0.5, 0.5)
+		md_ok = md_ok and md.skills[1].attack.pull == 0.0 and md.skills[1].attack.visual.is_empty()
+	else:
+		md_ok = false
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(merrs.size() == 2 and _reports(merrs, "怪物 'probe_rift' 的 skills[1] 的 hits[0] 里有不认识的字段 'pull'")
+		and _reports(merrs, "怪物 'probe_rift' 的 skills[1] 的 hits[0] 的 visual 的 scene 要是一段存在的路径: 'res://no_such.tscn'") and md_ok
+		and MonsterDB.errors.is_empty() and not MonsterDB.has("probe_rift"),
+		"MONSTER HITS: a monster's hits take the same pull / visual - a field pulls, its look anchored at the ground; pull on a strike is an unknown field and a look whose file is missing is reported and dropped; the real table loads again  [%s]" % str(merrs))
+	await _drop(main)
+
+## 女巫师技能的界面(任务 66): 提示框里的属性效果 / 范围 / 指令文字 / 不用学强制, 技能树多了两行, 说明面板里的重击键, 改键页里的重击键, 中文
+func _test_sorceress_ui() -> void:
+	var pair := await _spawn_witch()
+	var main: Node2D = pair[0]
+	var player: Player = pair[1]
+	var book := player.skills
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var bar := ["fire_ball", "void_rift", "thunder_strike", "heavy_strike", "ice_blades", "magic_shield"]
+	for i in bar.size():
+		book.set_slot(i, bar[i])
+	# 说明面板讲指令的那一行: 学了用重击键的指令才多出重击键
+	var line := ""
+	for text in _help_texts(hud):
+		if text.begins_with("Command"):
+			line = text
+	_check(line == "Command    tap a direction, then J / Space / Q / E / U: casts the skill, 20% MP back", "SORCERESS UI: the help panel's command line names the heavy key (U) once a learned command uses it  [%s]" % line)
+	await _press("toggle_skills")
+	await _step(4)
+	var center := func(i: int) -> Vector2: return skills_ui.bar_slot(i).get_global_rect().get_center()
+	await _mouse_move(center.call(0))
+	var rows := _tooltip_rows(skills_ui)
+	_check(rows.get("Element") == "Fire" and rows.get("Burn") == "20%  ·  3 s  ·  6% / s" and rows.get("Critical vs. burning") == "+10%" and rows.get("Range") == "Small"
+		and rows.get("Command") == "J + J + U" and rows.get("Force Cancel") == "cancels basic attacks without the Force skill" and str(rows.get("Damage", "")).begins_with("180%")
+		and _tooltip_color(skills_ui, "Critical vs. burning") == UiKit.GOOD and _tooltip_color(skills_ui, "Burn") == UiKit.TEXT,
+		"SORCERESS UI: Fireball's tooltip - its element with the element's own effects (Burn 20% / 3 s / 6% a second, and +10% critical against a burning target in green), its range tier, its key command, and that it cancels the basic combo without a Force skill")
+	await _mouse_move(center.call(1))
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Element") == "Dark" and rows.get("Magic Shield") == "10% chance to pierce" and rows.get("Range") == "Medium-Large" and rows.get("Command") == "← + → + → + Q"
+		and not rows.has("Burn") and not rows.has("Force Cancel"), "SORCERESS UI: Void Rift's tooltip - Dark with its chance to pierce a magic shield, Medium-Large, ← → → + Q; no Force Cancel line (it has no \"cancel\")")
+	await _mouse_move(center.call(2))
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Element") == "Light" and rows.get("Stun") == "10%  ·  1 s" and rows.get("Range") == "Medium" and rows.get("Command") == "→ + Q", "SORCERESS UI: Thunder Strike's tooltip - Light with its 10% Stun, Medium, → + Q")
+	await _mouse_move(center.call(3))
+	rows = _tooltip_rows(skills_ui)
+	_check(not rows.has("Element") and not rows.has("Burn") and rows.get("Range") == "Small" and rows.get("Command") == "U" and rows.has("Knockdown"),
+		"SORCERESS UI: Heavy Strike's tooltip - no element (so no element effects), Small, U, and its knockdown line")
+	await _mouse_move(center.call(4))
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Frost") == "30%  ·  4 s" and rows.get("Freeze") == "5%  ·  1.5 s" and rows.get("Range") == "Medium" and rows.get("Command") == "J + U + U", "SORCERESS UI: Ice Blades' tooltip - Frost 30% / 4 s, Freeze 5% / 1.5 s, Medium, J + U + U")
+	await _mouse_move(center.call(5))
+	rows = _tooltip_rows(skills_ui)
+	_check(not rows.has("Range") and not rows.has("Element") and rows.get("Command") == "↓ + ↑ + E", "SORCERESS UI: Magic Shield's tooltip - the buff has no range tier or element, its command is ↓ + ↑ + E")
+
+	# ---- 烈焰斩(占位的老技能)自己带灼烧: 提示框里只有它那一行灼烧(50%), 属性自带的同一种(20%)不再列一行
+	skills_ui.reveal("flame_slash")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _step(2)
+	var burn_rows := 0
+	var burn_text := ""
+	var cells: Array = skills_ui._tt_rows.get_children()
+	for i in range(0, cells.size() - 1, 2):
+		if not cells[i].is_queued_for_deletion() and cells[i].text == "Burn":
+			burn_rows += 1
+			burn_text = cells[i + 1].text
+	_check(_tooltip_rows(skills_ui).get("Element") == "Fire" and burn_rows == 1 and burn_text.begins_with("50%") and _tooltip_rows(skills_ui).get("Critical vs. burning") == "+10%",
+		"SORCERESS UI: Flame Slash carries a Burn of its own - its tooltip lists that one line (50%%), not a second Burn from the element; the +10%% against burning is still there  [%d / %s]" % [burn_rows, burn_text])
+	await _mouse_move(Vector2(640.0, 640.0))
+
+	# ---- 技能树: 女巫师的那一棵是 5 x 8, 六个技能都在, 学了的亮着
+	var drawn: PackedStringArray = skills_ui.tree_ids()
+	var learned: bool = SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8) and skills_ui._tree.custom_minimum_size == Vector2(304.0, 496.0) and drawn.size() == 33
+	for id in SORCERESS_SKILLS:
+		var slot: SkillSlot = skills_ui.tree_slot(id)
+		learned = learned and drawn.has(id) and slot != null and slot.look == SkillSlot.Look.LEARNED
+	_check(learned, "SORCERESS UI: the sorceress's skill tree is 5 x 8 now - the five old placeholder spells on row 6, the six new ones on rows 7 / 8 (33 skills in all), the new ones lit as learned  [%s]" % str(drawn.size()))
+
+	# ---- 改键页: 多了 Heavy attack 一行(挨着 Attack), 点一下换成别的键, 提示里的键帽跟着换; 这一页还装得下
+	var sys: CanvasLayer = main.get_node("SystemUI")
+	var at := func(c: Control) -> Vector2: return c.get_global_rect().get_center()
+	await _press("ui_cancel")
+	await _press("ui_cancel")
+	await _mouse_click(at.call(sys.menu_button(0)))
+	await _mouse_click(at.call(sys.tab_button(1)))
+	var listed: bool = Settings.ACTIONS.any(func(a: Array) -> bool: return a[0] == "heavy_attack")   # 不在表里就没有这一行: 后面不碰它的按钮
+	var kb: Button = sys.key_button("heavy_attack", 0) if listed else null
+	var fits: bool = kb != null and sys.key_button("attack", 0).get_global_rect().position.y == kb.get_global_rect().position.y \
+		and kb.get_global_rect().position.x > sys.key_button("attack", 0).get_global_rect().end.x \
+		and sys.options_rect().encloses(sys.key_button("toggle_status_panel", 1).get_global_rect())
+	_check(sys.page() == 1 and fits and sys.key_label_text("heavy_attack") == "Heavy attack" and kb.text == "U",
+		"SORCERESS UI: the Keys page lists the heavy attack next to Attack (U), and the page still fits its window")
+	if kb != null:
+		await _mouse_click(at.call(kb))
+		await _key_tap(KEY_Z)
+		await _step(2)
+	_check(listed and Settings.primary_key("heavy_attack") == KEY_Z and kb.text == "Z" and SkillDB.command_text(SkillDB.skill("heavy_strike")) == "Z",
+		"SORCERESS UI: clicking it and pressing another key rebinds the heavy attack (U -> Z) - the tooltip's command follows")
+	await _mouse_click(at.call(sys.back_button()))
+	Settings.reset_keys()
+	await _press("ui_cancel")
+	await _step(2)
+
+	# ---- 中文
+	I18n.set_locale("zh_CN")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(center.call(0))
+	rows = _tooltip_rows(skills_ui)
+	var zh: bool = rows.get("属性") == "火" and rows.get("灼烧") == "20%  ·  3 秒  ·  6% / 秒" and rows.get("打灼烧中的目标") == "+10%" and rows.get("范围") == "小范围" \
+		and rows.get("指令") == "J + J + U" and rows.get("强制") == "不用学强制就能取消普攻"
+	await _mouse_move(center.call(1))
+	rows = _tooltip_rows(skills_ui)
+	zh = zh and rows.get("魔法护盾") == "有 10% 的几率穿透" and rows.get("范围") == "中大范围" and rows.get("指令") == "← + → + → + Q"
+	for text in _help_texts(hud):
+		if text.begins_with("指令"):
+			line = text
+	_check(zh and line.begins_with("指令") and line.contains("Q / E / U:"), "SORCERESS UI: ...and in Chinese - the element effect lines, the range tier, the commands, the cancel line and the help panel's key cap  [%s]" % line)
+	I18n.set_locale("en")
+	await _drop(main)
+
+	# ---- 别的职业: 说明面板不提重击键, 技能树里没有这六个
+	main = await _spawn_main()
+	_pacify(main)
+	line = ""
+	for text in _help_texts(main.get_node("HUD")):
+		if text.begins_with("Command"):
+			line = text
+	await _press("toggle_skills")
+	await _step(4)
+	var sword_skills: CanvasLayer = main.get_node("SkillUI")
+	var others: PackedStringArray = sword_skills.tree_ids()
+	var clean := line == "Command    tap a direction, then J / Space / Q / E: casts the skill, 20% MP back" and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5)
+	for id in SORCERESS_SKILLS:
+		clean = clean and not others.has(id)
+	_check(clean, "SORCERESS UI: a swordsman's help panel names no heavy key and his skill tree shows none of the six (his tree is still 5 x 5)")
+	await _drop(main)
+

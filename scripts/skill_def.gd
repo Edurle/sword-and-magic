@@ -90,9 +90,18 @@ var air := AIR_NONE
 var super_armor := false
 ## 指令(搓招): 配置里写的原文, 比如 "↓→+attack"; "" = 这个技能没有指令
 var command := ""
-## 指令拆开: 依次点按的方向(move_left / move_up / move_right / move_down)和最后按的键(attack / jump / skill_N)
+## 指令拆开的一串步骤(任务 66: 用 + 隔开的每一步——方向动作 move_left / move_up / move_right / move_down, 或者键 attack / jump / heavy_attack / skill_N),
+## 按点按的先后。老写法 "↓→+attack" 是 方向 + 方向 + 键; 新写法里键可以出现在中间(attack+attack+heavy_attack), 也可以整条只有一个键(heavy_attack)
+var command_steps: PackedStringArray = PackedStringArray()
+## 指令里紧挨着最后一键的那一串方向(move_left / move_up / move_right / move_down)和最后一步(键)。
+## 老写法(只有方向 + 最后一键)里 command_dirs 就是前面全部的方向; 键的前面还有键的(attack+attack+heavy_attack)是空的
 var command_dirs: PackedStringArray = PackedStringArray()
 var command_key := ""
+## 不用学强制就能取消普攻(配置里的 cancel): 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill / _cast_skill)
+var free_cancel := false
+## 范围的档位(配置里的 range: skills.json 的 ranges 里一档的 id, 比如 "small"); "" = 没写(提示框里不写这一行)。
+## 读的时候拿判定段量出来的最远距离核对过(见 SkillDB._check_ranges)
+var range_tier := ""
 
 ## 这个技能有没有配指令
 func has_command() -> bool:
