@@ -88,6 +88,8 @@ extends RefCounted
 ##   ranges     可选, 范围的分档(任务 66), 从小到大一个数组, 每档 {id, name(英文, 翻译键), up_to: 最远是普通攻击范围的几倍以内}
 ##              或者 {id, name, "screen": true}(全屏 = 超大范围, 不看距离)。普通攻击的范围 = 地面连击第一段的判定伸到脚底前面多远。
 ##              不写 ranges = 技能写了 range 也报错(对不上档)。数值是暂定的, 以后在配置里调
+##   reset     可选, true = 重置冷却的技能(任务 67): 放成了把别的技能的冷却全部重置, 自己的冷却照常开始(见 Player._cast_skill)。
+##              冷却缩减 / 冷却恢复速度是人物的属性(装备 / 被动 / 增益的 cdr / cd_recovery, 见 ItemDB.STAT_INFO), 不写在技能上
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   element    可选, 这个技能的伤害是什么属性(和 DNF 的属性攻击一样): fire(火)/ ice(冰)/ light(光)/ dark(暗), 不写 = 无属性。
@@ -189,7 +191,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst", "cancel"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst", "cancel", "reset"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
@@ -626,6 +628,7 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		def.air = SkillDef.AIR_NONE
 	_parse_command(raw.get("command", null), def, where)
 	def.free_cancel = _flag(raw.get("cancel", false), "%s 的 cancel" % where)
+	def.resets_cooldowns = _flag(raw.get("reset", false), "%s 的 reset" % where)
 
 ## 强制技能: 强制哪个技能。它自己放不出来, 所以不能配指令。
 ## 指向的技能存不存在、是不是主动技能、有没有写进前置, 等全部读完再看(_check_force)

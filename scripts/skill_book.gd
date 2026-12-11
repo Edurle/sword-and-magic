@@ -16,6 +16,9 @@ extends RefCounted
 ##   - 技能书能让人不花 SP 学一级(learn_free: 只教还没学的, 等级 / 前置照查)
 ##   - 冷却(和 DNF 一样): 放出去了就开始冷却; 通关的时候全部重置(reset_cooldowns, Game._on_dungeon_cleared 调),
 ##     别的时候——换房间、回城、进地牢、没通关就重打、复活——都带着走
+##   - 冷却缩减 / 冷却恢复速度(任务 67, 和 DNF 一样): 技能表里的冷却乘一个倍率(cooldown_scale, 人物的属性合出来的, 见 cooldown_scale_of)——
+##     冷却缩减乘 (1 - 缩减%), 冷却恢复速度再除以 (1 + 速度%), 两种算在同一个上限里(配置里 70%)。出手那一刻取一次: 冷却中换了装备 / 增益到期,
+##     正在走的冷却不变。重置冷却的道具 / 技能也走这里(reset_cooldowns / reset_cooldowns_except)
 ##   - 任何改动都发 changed
 ## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次 / 锁了指令的技能拼成一段数据, apply_save 套回来。冷却不存
 
@@ -32,8 +35,11 @@ var sp_total := 0
 var ranks: Dictionary = {}
 ## 技能栏: 每一格放的技能 id, "" = 空着
 var hotbar: PackedStringArray = []
-## 技能 id -> 什么时候可以再用(游戏时间, 秒; 见 _now)
+## 技能 id -> 这一下的冷却 {"end": 什么时候可以再用(游戏时间, 秒; 见 _now), "total": 一共多长(秒, 冷却缩减算进来的; 技能栏的遮罩按它算)}。
+## 走完了的条目留着(读到 0 就是好了), 清空 / 重置 / 读档的时候才整个没了
 var _cooldowns: Dictionary = {}
+## 冷却时间的倍率: 1 = 技能表里的冷却。人物的属性变了的时候 Player._refresh_stats 设(见 cooldown_scale_of); 出手那一刻取一次
+var cooldown_scale := 1.0
 ## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
 var resets := 0
 ## 人物现在是哪一档职业(Player 设的): 技能表里写了 class 的技能, 职业链上有那一档才学得了(JobDB.owns)
@@ -304,15 +310,55 @@ func passive_stats() -> Dictionary:
 
 ## 这个技能还要等多久才能再用(秒)
 func cooldown_left(id: String) -> float:
-	return maxf(0.0, float(_cooldowns.get(id, 0.0)) - _now())
+	if not _cooldowns.has(id):
+		return 0.0
+	return maxf(0.0, float(_cooldowns[id]["end"]) - _now())
+
+## 这个技能现在这一下冷却一共多长(秒): 没放过的 / 重置过的是 0。冷却中人物的冷却缩减变了它也不变(出手那一刻定下来的)
+func cooldown_total(id: String) -> float:
+	if not _cooldowns.has(id):
+		return 0.0
+	return float(_cooldowns[id]["total"])
+
+## 按现在的倍率, 这个技能放出去冷却会是多长(秒): 技能表里的冷却 x cooldown_scale
+func cooldown_time(def: SkillDef) -> float:
+	return def.cooldown * cooldown_scale
 
 func start_cooldown(def: SkillDef) -> void:
-	_cooldowns[def.id] = _now() + def.cooldown
+	var total := cooldown_time(def)
+	_cooldowns[def.id] = {"end": _now() + total, "total": total}
 
-## 冷却全部重置(和 DNF 一样: 通关地下城之后技能冷却重置, 见 Game._on_dungeon_cleared)。只动冷却: 等级、技能栏、SP 都不变;
-## 不发 changed——冷却不进存档, 技能栏每帧自己读 cooldown_left
-func reset_cooldowns() -> void:
+## 冷却缩减 / 冷却恢复速度(都是百分比: 装备 + 被动 + 增益 - 减益的合计)合出来的冷却倍率(任务 67, 和 DNF 一样)。
+## 冷却缩减: 冷却乘 (1 - 缩减 / 100)。冷却恢复速度: 冷却走得更快, 再除以 (1 + 速度 / 100)(+25% 相当于缩减 20%)。
+## 两种算在同一个上限里: 缩得再多, 冷却也短不过技能表的 (1 - 上限%)(character.json 的 combat.cooldown.max_reduction, DNF 是 70%)。
+## 减益(负的缩减 / 速度)让冷却变长, 没有上限; 速度低过 -80% 的按 -80% 算(除数不小于 0.2, 同攻速的下限)
+static func cooldown_scale_of(reduce: float, speed: float) -> float:
+	var scale := (1.0 - reduce / 100.0) / maxf(0.2, 1.0 + speed / 100.0)
+	return maxf(scale, 1.0 - CharacterDB.cooldown_cap() / 100.0)
+
+## 还在冷却中的技能有几个(走完了的不算)
+func _cooling_count() -> int:
+	var n := 0
+	for id in _cooldowns:
+		if cooldown_left(str(id)) > 0.0:
+			n += 1
+	return n
+
+## 冷却全部重置(和 DNF 一样: 通关地下城之后技能冷却重置, 见 Game._on_dungeon_cleared; 重置冷却的道具也走这里)。只动冷却: 等级、技能栏、SP 都不变;
+## 不发 changed——冷却不进存档, 技能栏每帧自己读 cooldown_left。返回刚才还有几个技能在冷却
+func reset_cooldowns() -> int:
+	var n := _cooling_count()
 	_cooldowns.clear()
+	return n
+
+## 重置别的技能的冷却, keep 这个技能自己的不动(写了 reset 的技能放成了走这里: 它自己的冷却照常开始)。返回刚才还有几个别的技能在冷却
+func reset_cooldowns_except(keep: String) -> int:
+	var n := 0
+	for id in _cooldowns.keys():
+		if str(id) != keep and cooldown_left(str(id)) > 0.0:
+			_cooldowns.erase(id)
+			n += 1
+	return n
 
 ## 游戏时间(秒): 按物理帧数算, 无头运行和固定帧率下结果也一样
 func _now() -> float:

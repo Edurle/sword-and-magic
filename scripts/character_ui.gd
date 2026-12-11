@@ -132,6 +132,9 @@ func _refresh_window() -> void:
 	# 百分比类的只有加成, 没有基础值: 加成那一格写 +12%。攻速 / 移速两行算上渴战 / 虚弱给的那一截(见 Player.speed_bonus), 不然窗口里的数和实际的速度对不上
 	for key in ["attack_speed", "cast_speed", "move_speed", "basic", "skill"]:
 		_set_row(key, "", int(roundf(float(b.get(key, 0.0)) + player.speed_bonus(key))))
+	# 最终冷却缩减(任务 67): 冷却缩减 + 冷却恢复速度合起来、算过 70% 上限的数——技能的冷却短了百分之几(负的 = 减益让它长了)。
+	# 窗口只放得下这一行(再高就压着说明面板的街区那一行了), 冷却恢复速度单独的数在道具 / 增益的提示框里看
+	_set_row("cdr", "", int(roundf(player.cooldown_reduction())))
 	_table.queue_redraw()
 	_elements.queue_redraw()
 
@@ -233,7 +236,8 @@ func _build_window() -> void:
 	box.add_child(_exp_mini)
 
 	# 属性表: 第一行是职业; 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
-	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率、异常状态抗性是总数 + 括号里的加成; HP / MP 的恢复量也是(数值是每分钟的)
+	# 暴击率(物理 / 魔法)、暴击伤害、命中率、回避率、异常状态抗性是总数 + 括号里的加成; HP / MP 的恢复量也是(数值是每分钟的);
+	# 最终冷却缩减(任务 67)只有加成
 	_table = StatTable.new([
 		["class", "Class", true, false],
 		["str", "Strength", true, true],
@@ -258,6 +262,7 @@ func _build_window() -> void:
 		["crit_dmg", "Critical Damage", true, true],
 		["hit", "Hit Rate", true, true],
 		["evasion", "Evasion Rate", true, true],
+		["cdr", "Final Cooldown Reduction", false, true],
 		["ailment_resist", "Status Ailment Resistance", true, true],
 	])
 	box.add_child(_table)

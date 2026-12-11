@@ -107,6 +107,8 @@ signal weakened(time: float)
 signal weakness_ended
 ## 渴战中打中一下、吸回了 amount 点 HP(飘字用)
 signal lifestealed(amount: int)
+## 技能的冷却被重置了(写了 reset 的技能放成了, 任务 67; 飘字用): count = 刚才还有几个别的技能在冷却。重置冷却的道具走 item_used 的 result
+signal cooldowns_reset(count: int)
 
 ## 拾取范围: 物品的落点离脚底横向 / 纵深各不超过多少(和 DNF 一样不要求严格同格)
 const PICKUP_RANGE := Vector2(192.0, 110.0)
@@ -390,6 +392,9 @@ func _refresh_stats() -> void:
 	crit_damage = float(s.get("crit_dmg", 0.0))
 	accuracy = float(s.get("hit", 0.0))
 	evasion = float(s.get("evasion", 0.0))
+	# 冷却缩减 / 冷却恢复速度(任务 67): 合成技能冷却的倍率记在技能书上, 出手那一刻用(见 SkillBook.cooldown_scale_of)
+	if skills != null:
+		skills.cooldown_scale = SkillBook.cooldown_scale_of(float(s.get("cdr", 0.0)), float(s.get("cd_recovery", 0.0)))
 	# 属性强化 / 抗性、异常抗性: 属性的合计(装备 + 被动 + 增益 - 减益), 带属性的技能和怪物的招按它放大 / 减免(Entity.damage_taken)
 	ailment_resist = float(s.get("ailment_resist", 0.0))
 	element_power.clear()
@@ -430,6 +435,15 @@ func restore() -> void:
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 	for key in add:
 		totals[key] = float(totals.get(key, 0.0)) + float(add[key])
+
+## 这个技能现在放出去冷却会是多长(秒): 技能表里的冷却 x 身上此刻的冷却缩减 / 冷却恢复速度合出来的倍率(见 SkillBook.cooldown_scale_of)。
+## 技能提示框里写它; 真放出去的那一下记在技能书上(cooldown_total), 之后属性变了它也不变
+func cooldown_time(def: SkillDef) -> float:
+	return def.cooldown * skills.cooldown_scale
+
+## 最终冷却缩减(%): 冷却缩减 + 冷却恢复速度合起来、算过上限的数——技能的冷却比技能表短了百分之几(正的); 减益让它长了是负的。人物窗口里写它
+func cooldown_reduction() -> float:
+	return (1.0 - skills.cooldown_scale) * 100.0
 
 ## 按现在的攻速 / 普攻加成重算一段基本攻击: 时长、判定的起止时间和可以接下一段的时刻都除以攻速, 前冲速度乘攻速(冲的距离不变),
 ## 动画按攻速播(AttackDef.speed), 伤害乘上普攻加成, 其余不变
@@ -586,6 +600,7 @@ func try_cast(index: int) -> bool:
 ## (hover 的动作期间停在空中, land 的一放就很快落地, 见 Entity.start_attack); "only" 的反过来, 只能在空中放。
 ## force = 强制取消: 普攻 / 跑攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 这一下剩下的动作作废、同一帧换成技能(见 _use_queued)
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态(飞行物 / 持续区域 / 召唤物那几段到了时刻在 _release 放出去), 增益技能给自己上增益。
+## 冷却 = 技能表里的冷却 x 身上此刻的冷却缩减 / 冷却恢复速度的倍率(任务 67, 见 cooldown_time); 写了 reset 的技能放成了把别的技能的冷却全部重置(自己的照常开始)
 ## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快
 func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var canceling := force and _in_basic_step() and _can_cancel_into(def)
@@ -619,6 +634,11 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	mp -= float(cost)
 	spend_special(float(special_cost))
 	skills.start_cooldown(def)
+	if def.resets_cooldowns:
+		# 重置冷却的技能(配置里的 reset): 别的技能的冷却全没了, 自己的开始走。真有技能被重置了才发信号(飘字)
+		var reset := skills.reset_cooldowns_except(def.id)
+		if reset > 0:
+			cooldowns_reset.emit(reset)
 	_combo_step = -1
 	_dash_hit = false
 	_attack_queued = false
@@ -1442,7 +1462,7 @@ func reset(pos: Vector2) -> void:
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。
 ## 要有效果、不在冷却中、人活着且能操作(切换地点 / 房间的时候不行); 不满足就什么都不改, 返回 false。
 ## 效果有哪几种、写法见 ItemDB 的文件头。"没效果" = 一样都没做成(HP / MP 满了、增益 / 免疫还剩的时间不比新的短(带护盾的增益还要盾值没被打掉过)、身上没有能解的异常状态、
-## 物品栏的行都开满了、技能书学不了), 和 DNF 一样不白白消耗。被控制着(眩晕 / 冰冻 / 束缚)照样能用: 解异常状态的药就是留着这时候用的
+## 物品栏的行都开满了、技能书学不了、没有技能在冷却), 和 DNF 一样不白白消耗。被控制着(眩晕 / 冰冻 / 束缚)照样能用: 解异常状态的药就是留着这时候用的
 func use_consumable(ref: Inventory.Ref) -> bool:
 	if is_dead() or input_locked:
 		return false
@@ -1499,6 +1519,11 @@ func _use_effect(def: ItemDef) -> Dictionary:
 		result["sp"] = int(e["sp"])
 	if e.has("learn") and skills.learn_free(str(e["learn"]), level):
 		result["learn"] = str(e["learn"])
+	if e.get("reset_cooldowns", false):
+		# 重置冷却的道具(任务 67): 技能的冷却全部重置(同通关那一下); 一个都没在冷却的不算效果, 不白白消耗
+		var reset := skills.reset_cooldowns()
+		if reset > 0:
+			result["reset_cooldowns"] = reset
 	return result
 
 ## 这一瓶的增益 b 里带着的护盾, 身上的盾值是不是已经比它给的少了(被打掉过, 或者身上根本没有): 是 = 这一瓶喝下去有用(把盾补回来)。

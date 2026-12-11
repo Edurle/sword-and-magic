@@ -146,6 +146,8 @@ func _ready() -> void:
 	game.player.weakened.connect(_on_weakened)
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
+	# 放了重置冷却的技能(技能表里的 reset, 任务 67): 头顶报一声
+	game.player.cooldowns_reset.connect(_on_cooldowns_reset)
 	# 放了强力法术(身上的魔法纹章全消耗掉了): 头顶报一句消耗掉的是哪几种
 	game.player.sigils_burst.connect(_on_sigils_burst)
 	# 身上的装备磨到 0 了: 头顶报一句(数据在人物的 Inventory 里)
@@ -358,6 +360,8 @@ func _on_item_used(def: ItemDef, result: Dictionary) -> void:
 		lines.append(["+%d MP" % int(result["mp"]), UiKit.MP_COLOR])
 	if result.get("expand", false):
 		lines.append([I18n.t("Inventory expanded"), UiKit.KEY])
+	if int(result.get("reset_cooldowns", 0)) > 0:
+		lines.append([I18n.t("Cooldowns reset"), UiKit.KEY])   # 重置冷却的道具(任务 67)
 	if str(result.get("learn", "")) != "":
 		lines.append([I18n.f("Learned %s", [I18n.t(SkillDB.skill(str(result["learn"])).display_name)]), UiKit.KEY])
 	_float_lines(lines)
@@ -527,6 +531,10 @@ func _on_weakness_ended() -> void:
 ## "+N HP" 和消耗品的一样不用翻译
 func _on_lifestealed(amount: int) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -84), "+%d HP" % amount, RESTORED_HP, 16)
+
+## 放了重置冷却的技能(见 Player._cast_skill): 头顶报一声别的技能的冷却都回来了, 金色
+func _on_cooldowns_reset(_count: int) -> void:
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Cooldowns reset"), UiKit.KEY, 20)
 
 ## 放了强力法术(见 Player._cast_skill): 头顶报一句消耗掉的魔法纹章是哪几种、各几枚("Sigil burst  ·  Fire x2  ·  Ice"), 金色。
 ## 几种属性按属性表的顺序; 只有一枚的光写名字

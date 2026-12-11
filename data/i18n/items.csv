@@ -44,6 +44,8 @@ Magic Critical Rate,魔法暴击率
 Critical Damage,暴击伤害
 Hit Rate,命中率
 Evasion Rate,回避率
+Cooldown Reduction,冷却时间缩减
+Cooldown Recovery Speed,冷却恢复速度
 Restores %d HP,回复 %d HP
 Restores %d%% of HP MAX,回复最大HP的 %d%%
 Training Sword,训练剑
@@ -193,6 +195,7 @@ Removes %s,解除%s
 Immune to ailments for %d s,%d 秒内免疫异常状态
 Grants %d SP,获得 %d SP
 Learn %s Lv.1,学会%s 1 级
+Resets all skill cooldowns,重置所有技能的冷却
 Small MP Potion,小型MP药水
 A sharp blue draught. Tastes of cold mint and copper.,尝起来像冷薄荷和铜的辛辣蓝色药剂。
 Large MP Potion,大型MP药水

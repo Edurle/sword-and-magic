@@ -1687,6 +1687,10 @@ func _run() -> void:
 	print("=== clear results: the run log (exp / loot / time), the results window, its three ways out, the world map after a clear ===")
 	await _test_clear_screen()
 	await _test_cooldown_reset()
+	print("=== cooldown reduction (task 67): Cooldown Reduction / Cooldown Recovery Speed stats and the cap in the config, the cooldown scale (multiplicative / divisive, 70% cap, debuffs stretch), reset-cooldown items and skills, the skill slot cover / tooltip / character window / item tooltip ===")
+	await _test_cooldown_reduction_config()
+	await _test_cooldown_reduction_rules()
+	await _test_cooldown_reduction_ui()
 	print("=== gold & shops: the config, the wallet, buying / selling / buying back, gold on the ground, the shop window ===")
 	await _test_shop_data()
 	await _test_gold_ground()
@@ -23006,7 +23010,7 @@ func _test_cooldown_reset() -> void:
 	_check(probe_ok, "COOLDOWN: a slot takes the 0 that follows the float residue at the end of a cooldown - with only the about-equal guard the seconds would stay at 1 on it until the skill is used again")
 	# 技能栏跟着技能书每帧读冷却的那条路: 人造一个 6 帧之后到点、到点那一帧剩残差的冷却, 一帧一帧看格子上的数
 	var residue: float = maxf(1e-13, book._now() * 2.5e-15)   # 十来个最小精度单位: 比"到点那一帧的舍入误差"大, 又远在约等的范围里
-	book._cooldowns["rising_slash"] = book._now() + 0.1 + residue
+	book._cooldowns["rising_slash"] = {"end": book._now() + 0.1 + residue, "total": SkillDB.skill("rising_slash").cooldown}
 	var saw_cover := false
 	var saw_residue := false
 	var residue_slot: SkillSlot = skills_ui.bar_slot(0)
@@ -23072,6 +23076,458 @@ func _test_cooldown_reset() -> void:
 	_check(casted and before_death > 19.0 and not player.is_dead() and after_respawn > 16.5 and after_respawn < before_death,
 		"COOLDOWN RESET: coming back from death is not a clear - the cooldown keeps running through the respawn  [%.1f -> %.1f]" % [before_death, after_respawn])
 	await _drop(main)
+
+# ---------------------------------------------------------------- 冷却缩减 / 冷却恢复速度 / 重置冷却(任务 67)
+## 一份改过的技能表(重置冷却的规则 / 界面测试用, 真表里没有写了 reset 的技能): 只回血的 Second Wind 换成一个写了 reset 的增益 v_reset
+## (冷却 12 秒, 放成了别的技能的冷却全部重置; 它的格子空出来给它)。用完 SkillDB._reset() 再 ensure_loaded() 读回真的
+func _reset_skills() -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_reset", "name": "V Reset", "type": "buff", "icon": "res://icon.svg", "pos": [4, 1], "mp": 5, "time": 5, "stats": {"atk": 5}, "cooldown": 12, "reset": true})
+			continue
+		list.append(s)
+	sd["skills"] = list
+	return sd
+
+## 一个带属性加成的增益技能(测试用): stats 是 {属性的键: Scaled}
+func _test_buff(id: String, stats: Dictionary) -> SkillDef:
+	var def := SkillDef.new()
+	def.id = id
+	def.display_name = id.capitalize()
+	def.type = SkillDef.Type.BUFF
+	def.buff_time.base = 10.0
+	def.stats = stats
+	return def
+
+## 冷却缩减 / 冷却恢复速度的属性键和翻译、配置里的上限(character.json 的 combat.cooldown.max_reduction)、倍率的算法
+## (缩减乘 (1 - 缩减%)、恢复速度除以 (1 + 速度%)、两种合起来最多缩 70%、减益让冷却变长)、道具的 reset_cooldowns 和技能的 reset 的写法和校验
+func _test_cooldown_reduction_config() -> void:
+	CharacterDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	# 属性的两个键: 都是百分比, 和别的属性一样有翻译、能写在装备 / 被动 / 增益 / 减益的 stats 里。
+	# 表先赋给一个变量再取: 直接写 ItemDB.STAT_INFO["cdr"] 解析脚本的时候就取好了, 键没了这一份测试自己读不出来(只剩一个解析错误)
+	var stats: Dictionary = ItemDB.STAT_INFO
+	_check(stats.has("cdr") and stats.has("cd_recovery") and str(stats["cdr"]["kind"]) == "pct" and str(stats["cd_recovery"]["kind"]) == "pct"
+		and ItemDB.stat_name("cdr") == "Cooldown Reduction" and ItemDB.stat_name("cd_recovery") == "Cooldown Recovery Speed" and ItemDB.format_stat("cdr", 12.0) == "+12%",
+		"CDR CONFIG: cdr / cd_recovery are percent stats like the others (+12%% reads as written)  [%s]" % str(stats.keys()))
+	_check(ItemDB.stat_name("cdr") == "Cooldown Reduction" and ItemDB.format_stat("cd_recovery", 25.0) == "+25%",
+		"CDR CONFIG: the recovery speed reads as a percent too")
+	I18n.set_locale("zh_CN")
+	var zh := "%s / %s / %s / %s / %s / %s / %s" % [ItemDB.stat_name("cdr"), ItemDB.stat_name("cd_recovery"), ItemDB.describe_effect({"reset_cooldowns": true}),
+		I18n.f("%.1f s  (%.0f s)", [3.2, 4.0]), I18n.t("Cooldowns reset"), I18n.t("Cooldown Reset"), I18n.t("All other skills")]
+	I18n.set_locale("en")
+	_check(zh == "冷却时间缩减 / 冷却恢复速度 / 重置所有技能的冷却 / 3.2 秒（4 秒） / 冷却已重置 / 冷却重置 / 其它所有技能",
+		"CDR CONFIG: the two stat names, the reset item's sentence, the tooltip's cooldown line, the floating line and the reset row are translated (Chinese here)  [%s]" % zh)
+	_check(ItemDB.describe_effect({"reset_cooldowns": true}) == "Resets all skill cooldowns" and ItemDB.describe_effect({"reset_cooldowns": true, "hp_pct": 30.0}) == "Restores 30% of HP MAX · Resets all skill cooldowns"
+		and not ItemDB.describe_effect({}).contains("cooldowns") and not ItemDB.describe_effect({"reset_cooldowns": false}).contains("cooldowns"),
+		"CDR CONFIG: the reset item's sentence says what it does and joins its other effects with a dot; nothing written (or a false) says nothing")
+
+	# 配置里的上限: character.json 的 combat.cooldown.max_reduction = 70(和 DNF 一样); 不写 / 写坏了用 70
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	var combat: Dictionary = data["combat"]
+	_check(CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.cooldown_cap(), 70.0) and combat.has("cooldown")
+		and combat["cooldown"].size() == 1 and is_equal_approx(float(combat["cooldown"]["max_reduction"]), 70.0),
+		"CDR CONFIG: combat.cooldown.max_reduction in character.json is 70 - like DNF, a cooldown never shrinks under 30%% of the table  %s" % str(CharacterDB.errors))
+	# 把人物表喂给 CharacterDB: 先清掉、标上"读过了"(解析中途的查询不会把真表读回来), 再解析
+	var feed := func() -> void:
+		CharacterDB._reset()
+		CharacterDB._loaded = true
+		CharacterDB._parse(data)
+	# 报的都是同一句解释(负的 / 100 以上: 0 ~ 100 之间; 不是数的: 和别的数值字段同一句), 各报一次、换回 70
+	var cap_ok := true
+	for bad: Variant in [-5, 100, 150, "lots", true]:
+		combat["cooldown"] = {"max_reduction": bad}
+		feed.call()
+		var line_ok: bool = CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.cooldown.max_reduction") \
+			and _reports(CharacterDB.errors, "0 ~ 100" if (bad is float or bad is int) else "要是一个数")
+		cap_ok = cap_ok and line_ok and CharacterDB.cooldown_cap() == 70.0
+	_check(cap_ok, "CDR VALIDATION (character): a negative / 100 or more / non-numeric cap is each reported once (one explanation for the range) and falls back to 70")
+	combat["cooldown"] = {"max_reduction": 50, "luck": 1}
+	feed.call()
+	var kept: bool = CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.cooldown 里有不认识的字段 'luck'") and CharacterDB.cooldown_cap() == 50.0
+	# 标成"没读过"再问上限: 它自己把真的配置读回来(和别的查询函数一样), 不留着手里这份 50(读的时候报错列表里已有的那一条会被当成警告再报一遍, 先清掉)
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._loaded = false
+	var reread: bool = is_equal_approx(CharacterDB.cooldown_cap(), 70.0) and CharacterDB._loaded
+	# 不先清空、直接再读一遍(解析自己会把数换回默认的; 报错列表是手清的——_parse 不清它)
+	combat["cooldown"] = 50
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._parse(data)
+	var not_block: bool = CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "缺少 cooldown") and CharacterDB.cooldown_cap() == 70.0
+	combat["cooldown"] = {"max_reduction": 0}   # 上限 0 = 一点也缩不了, 合法
+	feed.call()
+	var zero_ok: bool = CharacterDB.errors.is_empty() and CharacterDB.cooldown_cap() == 0.0 and is_equal_approx(SkillBook.cooldown_scale_of(50.0, 50.0), 1.0)
+	# 整块 combat 都没了、不先清空再读一遍: 上限回到 70, 不留着上一份的 0
+	var bare: Dictionary = data.duplicate(true)
+	bare.erase("combat")
+	CharacterDB.errors = PackedStringArray()
+	CharacterDB._parse(bare)
+	var back_to_default: bool = CharacterDB.cooldown_cap() == 70.0
+	combat.erase("cooldown")
+	feed.call()
+	var left_out: bool = CharacterDB.errors.is_empty() and CharacterDB.cooldown_cap() == 70.0
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(kept and reread and not_block and zero_ok and back_to_default and left_out and CharacterDB.errors.is_empty() and CharacterDB.cooldown_cap() == 70.0,
+		"CDR VALIDATION (character): an unknown key next to the cap is reported and the cap kept; asked while unloaded it reads the file again; a block that is not an object falls back to 70; 0 is a legal cap (then nothing shrinks at all); a table without combat / without the block is back at 70")
+
+	# 倍率: 冷却缩减乘 (1 - 缩减%), 冷却恢复速度除以 (1 + 速度%), 两种合起来最多缩到 30%; 减益让冷却变长, 没有上限
+	var f := func(r: float, s: float) -> float: return SkillBook.cooldown_scale_of(r, s)
+	var sc: Array = [f.call(0.0, 0.0), f.call(20.0, 0.0), f.call(0.0, 25.0), f.call(20.0, 25.0), f.call(70.0, 0.0), f.call(0.0, 233.3333333)]
+	_check(is_equal_approx(float(sc[0]), 1.0) and is_equal_approx(float(sc[1]), 0.8) and is_equal_approx(float(sc[2]), 0.8)
+		and is_equal_approx(float(sc[3]), 0.64) and is_equal_approx(float(sc[4]), 0.3) and is_equal_approx(float(sc[5]), 0.3),
+		"CDR SCALE: reduction multiplies by (1 - x): 20%% -> 0.8; recovery speed divides by (1 + x): +25%% -> 0.8 (the same as a 20%% reduction, as in DNF); both together 0.64; 70%% sits exactly on the cap  %s" % str(sc))
+	var sc2: Array = [f.call(80.0, 0.0), f.call(60.0, 50.0), f.call(100.0, 1000.0)]
+	_check(is_equal_approx(float(sc2[0]), 0.3) and is_equal_approx(float(sc2[1]), 0.3) and is_equal_approx(float(sc2[2]), 0.3),
+		"CDR SCALE: both kinds share one cap - past 70%% of shrinking together the cooldown stays at 30%% of the table  %s" % str(sc2))
+	var sc3: Array = [f.call(-20.0, 0.0), f.call(0.0, -20.0), f.call(-50.0, -50.0), f.call(0.0, -95.0)]
+	_check(is_equal_approx(float(sc3[0]), 1.2) and is_equal_approx(float(sc3[1]), 1.25) and is_equal_approx(float(sc3[2]), 3.0) and is_equal_approx(float(sc3[3]), 5.0),
+		"CDR SCALE: a debuff (negative reduction / recovery speed) stretches the cooldown with no cap (x1.2 / x1.25 / x3); recovery speed stops at -80%% (the divisor never under 0.2)  %s" % str(sc3))
+
+	# 道具: 重置冷却写成 reset_cooldowns: true(false = 当没写); 写错了报一条、当没写; cdr / cd_recovery 在装备上是普通的属性
+	ItemDB._parse_item({"id": "r_reset", "name": "R Reset", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"reset_cooldowns": true}})
+	ItemDB._parse_item({"id": "r_off", "name": "R Off", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"hp": 10, "reset_cooldowns": false}})
+	ItemDB._parse_item({"id": "r_text", "name": "R Text", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"reset_cooldowns": "yes"}})
+	ItemDB._parse_item({"id": "r_ring", "name": "R Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"cdr": 10, "cd_recovery": 25}})
+	ItemDB._parse_item({"id": "r_unknown", "name": "R Unknown", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"nope": 1}})
+	var bad := ItemDB.errors
+	var read_ok := (ItemDB.item("r_reset").effect == {"reset_cooldowns": true} and ItemDB.item("r_off").effect == {"hp": 10.0}
+		and ItemDB.item("r_text").effect == {} and ItemDB.item("r_ring").stats == {"cdr": 10.0, "cd_recovery": 25.0})
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(bad.size() == 2 and _reports(bad, "道具 'r_text' 的 effect.reset_cooldowns 只能是 true") and read_ok and ItemDB.errors.is_empty(),
+		"CDR VALIDATION (items): reset_cooldowns is read as written and a false counts as not written; text is reported once and left out; cdr / cd_recovery are ordinary stats on gear  %s" % str(bad))
+	_check(bad.size() == 2 and _reports(bad, "道具 'r_unknown' 的 effect 里有不认识的效果 'nope'(可以用的是 [\"hp\", \"hp_pct\", \"mp\", \"mp_pct\", \"expand\", \"buff\", \"cure\", \"immunity\", \"sp\", \"learn\", \"reset_cooldowns\"])"),
+		"CDR VALIDATION (items): an unknown effect is reported with the list of the usable ones, reset_cooldowns among them  %s" % str(bad))
+
+	# 技能: 主动技能写 reset: true = 放成了重置别的技能的冷却(增益 / 攻击技能都行); 写错了报一条、当没写; 被动的 stats 里也能写 cdr
+	_use_skills({"basic": {"ground": [{}], "air": {}}, "skills": [
+		{"id": "s_reset_buff", "name": "S Reset Buff", "type": "buff", "icon": "res://icon.svg", "pos": [0, 0], "mp": 5, "time": 5, "stats": {"atk": 5}, "cooldown": 12, "reset": true},
+		{"id": "s_reset_hit", "name": "S Reset Hit", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "mp": 5, "cooldown": 6, "reset": true,
+			"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 100, 50], "damage": 100}]},
+		{"id": "s_reset_bad", "name": "S Reset Bad", "type": "buff", "icon": "res://icon.svg", "pos": [2, 0], "time": 5, "stats": {"atk": 5}, "reset": "yes"},
+		{"id": "s_hasty", "name": "S Hasty", "type": "passive", "icon": "res://icon.svg", "pos": [3, 0], "stats": {"cdr": 10}},
+	]})
+	var sbad := SkillDB.errors
+	var s_ok: bool = (SkillDB.skill("s_reset_buff").resets_cooldowns and SkillDB.skill("s_reset_hit").resets_cooldowns and not SkillDB.skill("s_reset_bad").resets_cooldowns
+		and SkillDB.skill("s_hasty").stats.has("cdr") and SkillDB.skill("s_reset_buff").cooldown == 12.0)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(sbad.size() == 1 and _reports(sbad, "技能 's_reset_bad' 的 reset 只能是 true / false: 'yes'") and s_ok and SkillDB.errors.is_empty(),
+		"CDR VALIDATION (skills): reset: true reads on a buff and on an attack skill alike; text is reported once and reads as not written; a passive may carry cdr  %s" % str(sbad))
+	# 现在只做机制: 真的技能表 / 道具表里还没有写了 reset / cdr / cd_recovery 的条目
+	var none := true
+	for def in SkillDB.skills():
+		none = none and not def.resets_cooldowns
+	for id in ItemDB.ids():
+		var d := ItemDB.item(id)
+		none = none and not d.effect.has("reset_cooldowns") and not d.stats.has("cdr") and not d.stats.has("cd_recovery")
+	_check(none, "CDR CONFIG: mechanism only so far - no skill or item in the real tables uses reset / cdr / cd_recovery yet")
+
+
+## 人物身上的冷却缩减 / 冷却恢复速度(装备 / 增益 / 减益 / 药水的 buff)合成技能书的倍率, 出手那一刻取一次; 两种合起来最多缩 70%;
+## 消耗品自己的冷却不吃它; 重置冷却的道具(没技能在冷却 = 没效果、不白白消耗)和写了 reset 的技能(自己的冷却照常开始, 真重置了才报一声)
+func _test_cooldown_reduction_rules() -> void:
+	# ---- 技能书自己: 倍率、这一下的总长、重置的计数(纯数据, 不依赖人物)
+	var book := SkillBook.new()
+	var slash := SkillDB.skill("rising_slash")   # 冷却 4 秒
+	var cry := SkillDB.skill("war_cry")   # 冷却 20 秒
+	_check(book.cooldown_scale == 1.0 and is_equal_approx(book.cooldown_time(slash), 4.0) and book.cooldown_total("rising_slash") == 0.0,
+		"CDR RULES: a book on its own cools as the table says (scale 1); a skill that never went off has no cooldown total")
+	book.cooldown_scale = 0.5
+	book.start_cooldown(slash)
+	var left: float = book.cooldown_left("rising_slash")
+	_check(left > 1.9 and left <= 2.0 and is_equal_approx(book.cooldown_total("rising_slash"), 2.0),
+		"CDR RULES: the cooldown starts at the table's time x the scale (4 s x 0.5 = 2 s), and the total the slot shades by is that same 2 s")
+	book.cooldown_scale = 1.0   # 冷却中倍率变了: 走着的这一下不变
+	await _step(30)
+	_check(book.cooldown_left("rising_slash") < left and book.cooldown_left("rising_slash") > 1.4 and is_equal_approx(book.cooldown_total("rising_slash"), 2.0),
+		"CDR RULES: the scale is taken when the skill goes off - changing it mid-cooldown leaves the running cooldown and its total alone")
+	book.cooldown_scale = 0.5
+	book.start_cooldown(cry)
+	book._cooldowns["frost_sting"] = {"end": book._now() - 1.0, "total": 8.0}   # 走完了、还没被清掉的
+	_check(book.reset_cooldowns_except("rising_slash") == 1 and book.cooldown_left("rising_slash") > 0.0 and book.cooldown_left("war_cry") == 0.0
+		and book.cooldown_total("war_cry") == 0.0 and book.cooldown_left("frost_sting") == 0.0,
+		"CDR RULES: reset_cooldowns_except keeps its own skill's cooldown, clears every other running one and does not count one that already ran out")
+	_check(book.reset_cooldowns_except("rising_slash") == 0 and book.cooldown_left("rising_slash") > 0.0 and book.reset_cooldowns() == 1 and book._cooldowns.is_empty()
+		and book.reset_cooldowns() == 0,
+		"CDR RULES: with nothing else cooling it reports 0 and touches nothing; reset_cooldowns reports how many were cooling (1) and empties the table")
+
+	# ---- 人物: 装备 / 增益 / 减益 / 药水的 cdr、cd_recovery 合成倍率; 出手那一刻取一次; 消耗品自己的冷却不吃
+	var main := await _spawn_main()
+	var player := _player(main)
+	await _clear_field(main)
+	book = player.skills
+	var inv := player.inventory
+	var source := _spawn_monster(main, "slime", Vector2(1100.0, 380.0))   # 减益的来源(AI 关着, 不参战)
+	book.learn("rising_slash", 1)
+	book.set_slot(0, "rising_slash")
+	book.learn("war_cry", 1)
+	book.set_slot(1, "war_cry")
+	_check(is_equal_approx(book.cooldown_scale, 1.0) and is_equal_approx(player.cooldown_time(slash), 4.0),
+		"CDR RULES: a new character with the starter kit on has no cooldown reduction (scale 1)")
+	var ring := ItemDef.new()
+	ring.id = "t_cdr_ring"
+	ring.display_name = "T Cdr Ring"
+	ring.type = ItemDef.Type.EQUIPMENT
+	ring.slot = "ring"
+	ring.level = 1
+	ring.rarity = "common"
+	ring.stats = {"cdr": 10.0, "cd_recovery": 25.0}
+	inv.add(ring)
+	_check(inv.equip_from(_ref_of(inv, "t_cdr_ring")) and is_equal_approx(book.cooldown_scale, 0.72) and is_equal_approx(player.cooldown_time(slash), 2.88)
+		and is_equal_approx(player.cooldown_reduction(), 28.0),
+		"CDR RULES: gear with cdr 10 and cd_recovery 25 makes the scale (1 - 0.10) / (1 + 0.25) = 0.72, so Rising Slash's 4 s become 2.88 s and the final reduction reads 28%")
+	inv.unequip("ring")
+	var twenty := SkillDef.Scaled.new()
+	twenty.base = 20.0
+	player._apply_buff(_test_buff("test_haste", {"cdr": twenty}), 1)
+	var with_buff := is_equal_approx(book.cooldown_scale, 0.8)
+	player.apply_debuff({"name": "Test Dragging Time", "time": 5.0, "stats": {"cdr": -20.0}}, source)
+	var with_debuff := is_equal_approx(book.cooldown_scale, 1.0)   # 20 - 20 = 0
+	player._tick_buffs(11.0)   # 增益到点: 只剩减益的 -20
+	var after_buff := is_equal_approx(book.cooldown_scale, 1.2) and is_equal_approx(player.cooldown_reduction(), -20.0)   # 减益让冷却长了 20%: 最终冷却缩减是负的
+	player._tick_debuffs(6.0)
+	_check(with_buff and with_debuff and after_buff and is_equal_approx(book.cooldown_scale, 1.0) and is_equal_approx(player.cooldown_reduction(), 0.0),
+		"CDR RULES: a buff's cdr (+20) makes the scale 0.8, a debuff's (-20) on top cancels it (1.0), the buff running out leaves cooldowns 20% longer, the debuff running out is back to 1")
+	var potion := _make_potion("t_cdr_potion", {"buff": {"name": "T Cdr Potion", "time": 30.0, "stats": {"cdr": 15.0}, "armor": false}})
+	inv.add(potion, 2)
+	_check(player.use_consumable(_ref_of(inv, "t_cdr_potion")) and is_equal_approx(book.cooldown_scale, 0.85) and is_equal_approx(player.cooldown_reduction(), 15.0),
+		"CDR RULES: a potion's buff with cdr 15 makes the scale 0.85 while it lasts, so the final reduction reads 15%")
+	# 出手: 这一下的总长按出手那一刻的倍率
+	player.mp = float(player.max_mp)
+	var casted := player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	left = book.cooldown_left("rising_slash")
+	_check(casted and is_equal_approx(book.cooldown_total("rising_slash"), 3.4) and left < 3.4 and left > 2.8,
+		"CDR RULES: a skill goes off with the cooldown of that moment - 4 s x 0.85 = 3.4 s, already running while the cast plays  [%.2f / %.2f]" % [book.cooldown_total("rising_slash"), left])
+	# 消耗品自己的冷却不吃冷却缩减
+	player.hp = 10
+	var hp_before := player.hp
+	_check(player.use_consumable(Inventory.Ref.quick(0)) and player.hp > hp_before and inv.cooldown_left("potion_hp_small") > 4.9,
+		"CDR RULES: the reduction is for skills only - a potion's own cooldown (5 s) is as long as ever")
+	player._tick_buffs(31.0)   # 药水的增益到点: 倍率回到 1
+	await _step(30)
+	_check(is_equal_approx(book.cooldown_scale, 1.0) and is_equal_approx(book.cooldown_total("rising_slash"), 3.4) and book.cooldown_left("rising_slash") < left and book.cooldown_left("rising_slash") > 2.0,
+		"CDR RULES: the reduction running out does not stretch a cooldown already going - it keeps its 3.4 s")
+	# 两种合起来最多缩 70%: 缩减 90 + 恢复速度 100 -> 0.1 / 2 = 0.05, 还是 30%
+	var ninety := SkillDef.Scaled.new()
+	ninety.base = 90.0
+	player._apply_buff(_test_buff("test_all_out", {"cdr": ninety}), 1)
+	var hundred := SkillDef.Scaled.new()
+	hundred.base = 100.0
+	player._apply_buff(_test_buff("test_rush", {"cd_recovery": hundred}), 1)
+	_check(is_equal_approx(book.cooldown_scale, 0.3) and is_equal_approx(player.cooldown_reduction(), 70.0),
+		"CDR RULES: cdr 90 with cd_recovery 100 would be 5% - the cap holds it at 30% of the table, like DNF, so the final reduction reads 70%")
+	book.reset_cooldowns()
+	player.mp = float(player.max_mp)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	_check(is_equal_approx(book.cooldown_total("rising_slash"), 1.2), "CDR RULES: at the cap Rising Slash's 4 s come down to 1.2 s")
+	player._tick_buffs(11.0)
+
+	# ---- 重置冷却的道具: 技能的冷却全没(同通关那一下); 一个都没在冷却 = 没效果、不白白消耗
+	book.reset_cooldowns()
+	player.mp = float(player.max_mp)
+	player.try_cast(1)   # 战吼: 20 秒
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	_check(book.cooldown_left("war_cry") > 0.0 and book.cooldown_left("rising_slash") > 0.0, "CDR RESET ITEM: setup - two skills are cooling down")
+	var reset_potion := _make_potion("t_reset_potion", {"reset_cooldowns": true})
+	inv.add(reset_potion, 2)
+	var used := []
+	player.item_used.connect(func(def: ItemDef, result: Dictionary) -> void: used.append([def.id, result]))
+	var used_ok := player.use_consumable(_ref_of(inv, "t_reset_potion"))
+	_check(used_ok and used.back() == ["t_reset_potion", {"reset_cooldowns": 2}] and inv.count_of("t_reset_potion") == 1 and book.cooldown_left("rising_slash") == 0.0
+		and book.cooldown_left("war_cry") == 0.0 and book.cooldown_total("rising_slash") == 0.0 and _floating(main, "Cooldowns reset"),
+		"CDR RESET ITEM: a reset potion clears every skill's cooldown like a clear does, is used up, reports how many it reset through item_used and says so over the character")
+	var used_n := used.size()
+	_check(not player.use_consumable(_ref_of(inv, "t_reset_potion")) and inv.count_of("t_reset_potion") == 1 and used.size() == used_n,
+		"CDR RESET ITEM: with no skill cooling down it does nothing - not used up, nothing reported")
+	book._cooldowns["frost_sting"] = {"end": book._now() - 1.0, "total": 8.0}   # 走完了、还没被清掉的一条: 不算在冷却
+	var stale_ok := not player.use_consumable(_ref_of(inv, "t_reset_potion")) and inv.count_of("t_reset_potion") == 1 and used.size() == used_n
+	book._cooldowns.erase("frost_sting")
+	_check(stale_ok, "CDR RESET ITEM: a cooldown that already ran out does not count as cooling - still nothing to reset, not used up")
+	# 和别的效果写在一起: 别的做得成照样算(回了血), 没有冷却在走的就不报重置; 一样都做不成 = 没效果
+	var mixed := _make_potion("t_reset_mix", {"hp": 30, "reset_cooldowns": true})
+	inv.add(mixed, 2)
+	player.hp = 10
+	var had := player.hp
+	_check(player.use_consumable(_ref_of(inv, "t_reset_mix")) and used.back() == ["t_reset_mix", {"hp": player.hp - had}] and inv.count_of("t_reset_mix") == 1,
+		"CDR RESET ITEM: written next to another effect it resets what is cooling and the rest still counts - HP was restored, only that is reported")
+	player.hp = player.max_hp
+	_check(not player.use_consumable(_ref_of(inv, "t_reset_mix")) and inv.count_of("t_reset_mix") == 1 and used.size() == used_n + 1,
+		"CDR RESET ITEM: HP full and nothing cooling - nothing to do, so it is not used up")
+
+	# ---- 写了 reset 的技能(探针: 换掉只回血的 Second Wind): 放成了别的技能的冷却全没了, 自己的照常开始; 真重置了才报一声
+	await _drop(main)
+	_use_skills(_reset_skills())
+	_check(SkillDB.errors.is_empty(), "CDR RESET SKILL: setup - the skill table with a reset skill reads without complaints  %s" % str(SkillDB.errors))
+	main = await _spawn_main()
+	player = _player(main)
+	await _clear_field(main)
+	book = player.skills
+	book.add_sp(1000)
+	book.learn("rising_slash", 1)
+	book.set_slot(0, "rising_slash")
+	book.learn("war_cry", 1)
+	book.set_slot(1, "war_cry")
+	book.learn("v_reset", 1)
+	book.set_slot(2, "v_reset")
+	var heard := []
+	player.cooldowns_reset.connect(func(count: int) -> void: heard.append(count))
+	player.mp = float(player.max_mp)
+	player.try_cast(1)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	_check(book.cooldown_left("war_cry") > 0.0 and book.cooldown_left("rising_slash") > 0.0,
+		"CDR RESET SKILL: setup - two skills are cooling down (an ordinary skill cast after another does not reset it)")
+	_check(player.try_cast(2) and heard == [2] and book.cooldown_left("rising_slash") == 0.0 and book.cooldown_left("war_cry") == 0.0 and book.cooldown_left("v_reset") > 11.5
+		and _floating(main, "Cooldowns reset"),
+		"CDR RESET SKILL: casting the reset skill clears every other skill's cooldown, starts its own as usual and says so over the character")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	book._cooldowns.erase("v_reset")
+	heard.clear()
+	_check(player.try_cast(2) and heard.is_empty() and book.cooldown_left("v_reset") > 11.5,
+		"CDR RESET SKILL: with no other skill cooling it still goes off and stays quiet - nothing was reset")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+
+## 技能栏的遮罩按这一下冷却的总长从满往空退(原来不知道总长, 最后一秒之前一直是满的); 技能提示框的冷却一行写实际的冷却、括号里是技能表的数
+## (短了绿、长了红), 重置冷却的技能多一行; 人物窗口多两行(冷却缩减 / 冷却恢复速度); 重置冷却的道具在物品栏的提示框里写出来; 中文
+func _test_cooldown_reduction_ui() -> void:
+	_use_skills(_reset_skills())
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	var book := player.skills
+	var inv := player.inventory
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var char_ui: CanvasLayer = main.get_node("CharacterUI")
+	book.add_sp(1000)
+	book.learn("rising_slash", 1)
+	book.set_slot(0, "rising_slash")
+	book.learn("v_reset", 1)
+	book.set_slot(2, "v_reset")
+	player.mp = float(player.max_mp)
+	await _mouse_move(Vector2(-200.0, -200.0))
+
+	# ---- 技能栏的遮罩: 按这一下冷却的总长退(升龙斩 4 秒)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	await _step(20)
+	var slot: SkillSlot = skills_ui.bar_slot(0)
+	_check(is_equal_approx(slot.cooldown_total, 4.0) and slot.cooldown > 2.0 and slot.cooldown < 3.5 and slot.cooldown / slot.cooldown_total < 0.9,
+		"CDR UI: the skill slot knows its cooldown's full length - with more than 2 s of the 4 s left the cover is already under 90%% (it used to stay full until the last second)  [%.2f / %.2f]" % [slot.cooldown, slot.cooldown_total])
+	var twenty := SkillDef.Scaled.new()
+	twenty.base = 20.0
+	player._apply_buff(_test_buff("test_haste", {"cdr": twenty}), 1)
+	book.reset_cooldowns()
+	player.mp = float(player.max_mp)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	await _step(2)
+	slot = skills_ui.bar_slot(0)
+	_check(is_equal_approx(slot.cooldown_total, 3.2) and slot.cooldown < 3.2 and slot.cooldown > 2.6 and slot.cooldown / slot.cooldown_total > 0.8,
+		"CDR UI: with cdr 20 the same slot counts down from 3.2 s - the cover follows the shortened cooldown  [%.2f / %.2f]" % [slot.cooldown, slot.cooldown_total])
+
+	# ---- 技能提示框的冷却一行: 实际的冷却 + 括号里技能表的数(短了绿、长了红); 都没有就是原来的一行
+	await _press("toggle_skills")
+	await _step(4)
+	var center := func(i: int) -> Vector2: return skills_ui.bar_slot(i).get_global_rect().get_center()
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("Cooldown") == "3.2 s  (4 s)" and _tooltip_color(skills_ui, "Cooldown") == UiKit.GOOD,
+		"CDR UI: the tooltip's cooldown line shows the real cooldown with the table's number in brackets, in green (3.2 s from 4 s at cdr 20)")
+	var source := _spawn_monster(main, "slime", Vector2(1100.0, 380.0))   # 减益的来源(AI 关着, 不参战)
+	player._tick_buffs(11.0)
+	player.apply_debuff({"name": "Test Dragging Time", "time": 5.0, "stats": {"cdr": -20.0}}, source)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("Cooldown") == "4.8 s  (4 s)" and _tooltip_color(skills_ui, "Cooldown") == UiKit.BAD,
+		"CDR UI: a debuff stretches it - 4.8 s (4 s) in red")
+	player._tick_debuffs(6.0)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("Cooldown") == "4 s" and _tooltip_color(skills_ui, "Cooldown") == UiKit.TEXT,
+		"CDR UI: with neither on, the line is the plain 4 s")
+	await _mouse_move(center.call(2))
+	_check(_tooltip_rows(skills_ui).get("Cooldown") == "12 s" and _tooltip_rows(skills_ui).get("Cooldown Reset") == "All other skills",
+		"CDR UI: a reset skill's tooltip has its own cooldown (buffs show their cooldown line too since task 67) and a line saying it resets every other skill's")
+
+	# ---- 人物窗口: 冷却缩减 / 冷却恢复速度两行(只有加成), 括号里的数和颜色跟着装备 / 减益走
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("ui_cancel")
+	await _press("toggle_character")
+	await _step(2)
+	var rows: Dictionary = char_ui._rows
+	_check(rows.has("cdr") and not rows.has("cd_recovery") and rows["cdr"]["bonus"] == "+0%" and is_equal_approx(_win_rect("character").size.y, 540.0),
+		"CDR UI: the character window has one more row, Final Cooldown Reduction - +0% with nothing on (one row: the window has no room for a second)")
+	player.apply_debuff({"name": "Test Dragging Time", "time": 5.0, "stats": {"cdr": -40.0}}, source)
+	await _step(2)   # 窗口每帧自己刷新
+	rows = char_ui._rows
+	var slowed: bool = rows["cdr"]["bonus"] == "-40%" and rows["cdr"]["color"] == UiKit.BAD
+	var ring := ItemDef.new()
+	ring.id = "t_cdr_ring"
+	ring.display_name = "T Cdr Ring"
+	ring.type = ItemDef.Type.EQUIPMENT
+	ring.slot = "ring"
+	ring.level = 1
+	ring.rarity = "common"
+	ring.stats = {"cdr": 10.0, "cd_recovery": 25.0}
+	inv.add(ring)
+	inv.equip_from(_ref_of(inv, "t_cdr_ring"))
+	await _step(2)
+	rows = char_ui._rows
+	_check(slowed and rows["cdr"]["bonus"] == "-4%" and rows["cdr"]["color"] == UiKit.BAD,
+		"CDR UI: a -40 debuff shows as -40% in red; with a ring of cdr 10 / cd_recovery 25 on top the final value is -4% in red (1.30 / 1.25)")
+	player._tick_debuffs(6.0)
+	await _step(2)
+	rows = char_ui._rows
+	_check(rows["cdr"]["bonus"] == "+28%" and rows["cdr"]["color"] == UiKit.GOOD,
+		"CDR UI: the debuff gone, the ring alone reads +28% in green - cdr 10 and recovery speed 25 folded together (0.90 / 1.25), not the ring's +10% alone")
+
+	# ---- 物品栏: 重置冷却的道具, 提示框里写出来
+	inv.add(_make_potion("t_reset_potion", {"reset_cooldowns": true}))
+	await _press("ui_cancel")
+	await _press("toggle_inventory")
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页: 格子只在自己这一页显示着的时候才有
+	await _mouse_move(items.slot_view(_ref_of(inv, "t_reset_potion")).get_global_rect().get_center())
+	_check(items._tooltip.visible and items._tt_effect.text == "Use: Resets all skill cooldowns",
+		"CDR UI: hovering a reset potion in the inventory says what it does")
+
+	# ---- 中文: 技能提示框的冷却一行和重置那一行、道具提示框的那一句
+	I18n.set_locale("zh_CN")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _step(2)
+	await _mouse_move(items.slot_view(_ref_of(inv, "t_reset_potion")).get_global_rect().get_center())
+	var zh_item: String = items._tt_effect.text
+	await _mouse_move(Vector2(-200.0, -200.0))
+	player._apply_buff(_test_buff("test_haste", {"cdr": twenty}), 1)   # 冷却那一行要看缩短后的数: 增益再挂上
+	await _press("toggle_inventory")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(center.call(0))
+	var zrows := _tooltip_rows(skills_ui)
+	var zh_skill: bool = zrows.get("冷却") == "2.2 秒（4 秒）"   # 戒指(cdr 10 / cd_recovery 25) + 增益 20: 4 x 0.56 = 2.24
+	await _mouse_move(center.call(2))
+	zrows = _tooltip_rows(skills_ui)
+	I18n.set_locale("en")
+	await _step(2)
+	_check(zh_item == "使用: 重置所有技能的冷却" and zh_skill and zrows.get("冷却重置") == "其它所有技能",
+		"CDR UI: in Chinese the potion's line, the tooltip's cooldown line and the reset row are translated  [%s / %s / %s]" % [zh_item, str(zrows.get("冷却")), str(zrows.get("冷却重置"))])
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("ui_cancel")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 金币与商店: 配置和规则(纯数据)
 ## shops.json / 掉落表的金币 / 难度的金币倍率能读出来而且每一项都写得对; 掷金币; Inventory 的钱包(上限)和买 / 卖 / 回购;
@@ -23528,8 +23984,8 @@ func _test_windows() -> void:
 			% [str(home), str(help_full)])
 	await _press("toggle_character")
 	await _step(4)
-	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 91.0)) and is_equal_approx(_win_rect("character").size.y, 525.0) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
-		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 91 (one row taller since it lists the class)  [%s]" % str(_win_rect("character")))
+	_check(_win_rect("character").position.is_equal_approx(Vector2(372.0, 76.0)) and is_equal_approx(_win_rect("character").size.y, 540.0) and is_equal_approx(_win_rect("character").end.x, 620.0) and charac.corner() == Vector2i(0, 1)
+		and not _win_rect("character").intersects(home), "WINDOWS: ...the character window between it and the inventory window, top at 76 (one row taller since it lists the class, one more since task 67 lists the final cooldown reduction)  [%s]" % str(_win_rect("character")))
 	await _press("toggle_character")
 	await _press("toggle_inventory")
 	await _step(4)
@@ -23975,7 +24431,7 @@ func _test_window_settings() -> void:
 	shop._select_tab(ShopUI.Tab.BUYBACK)   # 同一帧里换到空的回购页: 窗口还没排过版, 开出来是矮的, 先看它待没待在记下的地方
 	clear_ui.show_results(RunLog.new(_test_dungeon_def(), null, 1))
 	await _step(6)
-	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 525.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
+	_check(_win_rect("character").is_equal_approx(Rect2(880.0, 16.0, 248.0, 540.0)) and UiWindow.find("character").corner() == Vector2i(1, 0) and not UiWindow.find("character").is_home()
 		and ch.is_open(), "WINDOW SETTINGS: a window with a remembered placement opens where it was left - here the character window anchored to the top right  [%s]" % str(_win_rect("character")))
 	_check(skills_ui.is_open() and UiWindow.find("skills").is_home() and _win_rect("skills").position.is_equal_approx(Vector2(16.0, 277.0)) and items.is_open()
 		and UiWindow.find("inventory").is_home() and _win_rect("inventory").position.is_equal_approx(Vector2(622.0, 294.0)),
@@ -24035,7 +24491,7 @@ func _test_window_settings() -> void:
 	await _step(4)
 	var cfg4 := ConfigFile.new()
 	cfg4.load(UiWindow.save_path)
-	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 91.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
+	_check(back and _win_rect("character").position.is_equal_approx(Vector2(372.0, 76.0)) and UiWindow.find("character").is_home() and not cfg4.has_section_key(UiWindow.SECTION, "character"),
 		"WINDOW SETTINGS: ...the other remembered window is back where it was left too - and right-clicking its title takes it to the default place even then")
 	UiWindow.forget("character")
 	UiWindow.forget("shop")

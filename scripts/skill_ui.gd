@@ -183,11 +183,12 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
-	# 技能栏: 冷却; 没学 / 过热中 / MP 不够(按身上的魔法纹章加过价) / 特殊能力不够 / 强力法术的纹章不够的变暗
+	# 技能栏: 冷却(遮罩按这一下冷却的总长算, 冷却缩减算进来的——见 SkillBook.cooldown_total); 没学 / 过热中 / MP 不够(按身上的魔法纹章加过价) / 特殊能力不够 / 强力法术的纹章不够的变暗
 	for view in _bar_views:
 		if view.skill == null:
 			continue
 		view.cooldown = book.cooldown_left(view.skill.id)
+		view.cooldown_total = book.cooldown_total(view.skill.id)
 		var now := maxi(view.rank, 1)
 		view.dimmed = (view.rank <= 0 or player.is_overheated() or player.mp < float(player.mp_cost(view.skill))
 			or player.special < float(int(view.skill.special.at(now))) or (view.skill.bursts_sigils and not player.burst_ready()))
@@ -511,8 +512,17 @@ func _show_tooltip(view: SkillSlot) -> void:
 					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
 			elif def.element != AttackDef.Element.NONE and player.sigil_rules() != null:
 				_row(I18n.t("Sigil"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
-		if def.cooldown > 0.0:
+	# 冷却: 攻击 / 增益技能都写(任务 67 之前只有攻击技能写——增益的冷却在技能栏上看得到, 提示框里没有)。写身上的冷却缩减 / 冷却恢复速度算出来的实际冷却
+	# (见 Player.cooldown_time); 和技能表里的不一样时括号里写原来的, 短了绿字、长了红字
+	if def.cooldown > 0.0:
+		var actual := player.cooldown_time(def)
+		if is_equal_approx(actual, def.cooldown):
 			_row(I18n.t("Cooldown"), I18n.f("%.0f s", [def.cooldown]), UiKit.TEXT)
+		else:
+			_row(I18n.t("Cooldown"), I18n.f("%.1f s  (%.0f s)", [actual, def.cooldown]), UiKit.GOOD if actual < def.cooldown else UiKit.BAD)
+	# 重置冷却的技能(配置里的 reset): 放成了别的技能的冷却全没了
+	if def.resets_cooldowns:
+		_row(I18n.t("Cooldown Reset"), I18n.t("All other skills"), UiKit.TEXT)
 	# 动作跟攻速还是施放速度(配置里的 speed): 主动技能都有施放动作
 	if def.type == SkillDef.Type.ATTACK or def.type == SkillDef.Type.BUFF:
 		_row(I18n.t("Speed"), I18n.t("Casting Speed") if def.speed == SkillDef.SPEED_CAST else I18n.t("Attack Speed"), UiKit.TEXT)

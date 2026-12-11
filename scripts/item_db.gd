@@ -41,6 +41,7 @@ extends RefCounted
 ##   {"immunity": 这之后的几秒里异常状态上不了}
 ##   {"sp": 得多少 SP}                                    技能书: 加 SP
 ##   {"learn": skills.json 里的技能 id}                    技能书: 只教还没学的(学到一级, 不花 SP, 等级 / 前置照查, 已经学了的不算效果; 要教的技能在不在由 SkillDB 读完了查, 见它的 book_errors)
+##   {"reset_cooldowns": true}                            重置冷却的道具(任务 67): 技能的冷却全部重置(同通关那一下, 见 SkillBook.reset_cooldowns); 一个都没在冷却的不算效果
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
 ## 配置里的 name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/items.csv(见 I18n), 显示的时候才翻译。
 ##   这里返回的文字分两种: display_name / rarity_name / slot_name 这些是配置里的原文(键), 界面显示时过 I18n.t;
@@ -48,7 +49,7 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 消耗品的 effect 里能写的几种效果(格式见文件头)
-const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn"]
+const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn", "reset_cooldowns"]
 ## 增益药水的那一块能写的键
 const BUFF_KEYS := ["name", "time", "stats", "armor", "shield"]
 ## 装备的 spine(穿在人物身上时骨架换的图 / 皮肤, 任务 53)里能写的键
@@ -63,6 +64,8 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## res_fire / res_ice / res_light / res_dark 是属性抗性: 挨的那一种属性的攻击按它减免(见 Entity.damage_taken);
 ## ailment_resist 是异常状态抗性(别人给自己上异常状态的几率、持续伤害每一跳的伤害按它减免, 见 AilmentDB.chance)
 ## hp_regen / mp_regen 是 HP / MP 恢复量的加成(%, 和 DNF 的 HP恢复量 +15% 一样): 每秒的自然回复按它放大(见 Player._refresh_stats)
+## cdr / cd_recovery 是冷却缩减 / 冷却恢复速度(任务 67, 和 DNF 一样的两种词条, %): 技能的冷却 x (1 - cdr / 100) / (1 + cd_recovery / 100),
+## 两种合起来最多缩掉 combat.cooldown.max_reduction%(配置里 70); 减益写负的让冷却变长(见 SkillBook.cooldown_scale_of)。只管技能, 消耗品自己的冷却不吃
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"matk": {"name": "Magic Attack", "kind": "int"},
@@ -84,6 +87,8 @@ const STAT_INFO := {
 	"crit_dmg": {"name": "Critical Damage", "kind": "pct"},
 	"hit": {"name": "Hit Rate", "kind": "pct"},
 	"evasion": {"name": "Evasion Rate", "kind": "pct"},
+	"cdr": {"name": "Cooldown Reduction", "kind": "pct"},
+	"cd_recovery": {"name": "Cooldown Recovery Speed", "kind": "pct"},
 	"el_fire": {"name": "Fire Strengthening", "kind": "int"},
 	"el_ice": {"name": "Ice Strengthening", "kind": "int"},
 	"el_light": {"name": "Light Strengthening", "kind": "int"},
@@ -654,6 +659,13 @@ static func _parse_effect(effect: Dictionary, where: String, def: ItemDef) -> vo
 					out[k] = v
 				else:
 					_fail("%s 要是一个技能的 id: '%s'" % [what, str(v)])
+			"reset_cooldowns":
+				# 重置冷却的道具(任务 67): 写 true 才有这一项(false = 当没写, 同别的开关)
+				if v is bool:
+					if v:
+						out[k] = true
+				else:
+					_fail("%s 只能是 true(用了它技能的冷却全部重置): '%s'" % [what, str(v)])
 			_:
 				_fail("%s 的 effect 里有不认识的效果 '%s'(可以用的是 %s)" % [where, str(k), str(EFFECT_KEYS)])
 
@@ -757,6 +769,8 @@ static func describe_effect(effect: Dictionary) -> String:
 		parts.append(I18n.f("Grants %d SP", [roundi(effect["sp"])]))
 	if effect.has("learn") and SkillDB.skill(str(effect["learn"])) != null:
 		parts.append(I18n.f("Learn %s Lv.1", [I18n.t(SkillDB.skill(str(effect["learn"])).display_name)]))
+	if effect.get("reset_cooldowns", false):
+		parts.append(I18n.t("Resets all skill cooldowns"))
 	return " · ".join(parts)
 
 

@@ -48,6 +48,9 @@ extends RefCounted
 ##                                受击圆(圆心 = 脚底): 两者重合、并且高度上也重合, 才打得着(规则在 Hitbox.reaches / BattleSpace._resolve)。
 ##                                受击圆的半径: 人物用这里的 hurt_radius; 怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(见 Entity.circle_radius)。
 ##                                depth 是近身判定 / 飞行物不写 area 时的纵深(横向照 box, 以脚底为中点)——不写就是一格, 和老规则"同格才打得着"一样宽
+##                          cooldown(任务 67): {"max_reduction": 冷却缩减的上限(%, 0 ~ 100 之间; 不写 70)}——冷却缩减(cdr)和冷却恢复速度(cd_recovery, 都是
+##                                ItemDB.STAT_INFO 里的属性)合起来, 技能的冷却最短缩到技能表的 (1 - 它%), 和 DNF 一样(出处记在任务 67 的记录里)。
+##                                倍率在 SkillBook.cooldown_scale_of 算: 冷却 x (1 - cdr / 100) / (1 + cd_recovery / 100), 出手那一刻取一次
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -58,6 +61,7 @@ extends RefCounted
 ##                          (和 DNF 一样: 体力 / 精神既放大上限也放大恢复量, 用同一个除数; hp_regen / mp_regen 是回复量的百分比加成, 见 ItemDB.STAT_INFO)
 ##   攻击速度 / 施放速度 = 1 + 加成 / 100: 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度(见 Player._cast_skill)
 ##   移动速度 = move_speed x (1 + move_speed 加成 / 100) x 渴战 / 虚弱的倍率
+##   技能的冷却 = 技能表里的冷却 x (1 - cdr / 100) / (1 + cd_recovery / 100), 最短是技能表的 (1 - combat.cooldown.max_reduction / 100)(见 SkillBook.cooldown_scale_of)
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -188,6 +192,8 @@ const DEFAULT_COMBO_TIMEOUT := 3.0
 ## 半径是半格, 纵深是一格: 加起来正好一格——以前同格打得着的现在都还打得着
 const DEFAULT_HURT_RADIUS := 32.0
 const DEFAULT_HIT_DEPTH := 64.0
+## 冷却缩减的上限的兜底值(%): 配置里缺了 / 写坏了用它。冷却缩减 + 冷却恢复速度合起来, 冷却最短缩到技能表的 30%(和 DNF 一样, 见 SkillBook.cooldown_scale_of)
+const DEFAULT_COOLDOWN_CAP := 70.0
 ## 人物基础移动速度的兜底值(像素 / 秒): 配置里缺了 / 写坏了用它(任务 61 起移速减半: 905 -> 452.5)
 const DEFAULT_MOVE_SPEED := 452.5
 const PATH := "res://data/character.json"
@@ -243,6 +249,8 @@ static var _combo_timeout := DEFAULT_COMBO_TIMEOUT
 ## 受击圆的半径(像素, 任务 64): 人物用的(怪物 / 可破坏物用自己表里的 hurt_radius, 不写取占地宽度的一半, 不看这里); 判定段不写 area 时在地上的默认纵深(像素)
 static var _hurt_radius := DEFAULT_HURT_RADIUS
 static var _hit_depth := DEFAULT_HIT_DEPTH
+## 冷却缩减的上限(%): 冷却缩减 + 冷却恢复速度合起来最多缩掉这么多(任务 67)
+static var _cooldown_cap := DEFAULT_COOLDOWN_CAP
 ## 人物的基础移动速度(像素 / 秒)
 static var _move_speed := DEFAULT_MOVE_SPEED
 ## 读取时发现的配置错误
@@ -444,9 +452,9 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口、纵轴判定的默认值(任务 64)。
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口、纵轴判定的默认值(任务 64)、冷却缩减的上限(任务 67)。
 ## 整个不写 = 基础暴击 0、暴击伤害 150%、不压制、属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100、连击数 3 秒归零、
-## 受击圆的半径 32 / 判定段的默认纵深 64; 里面的值写坏了换成能用的
+## 受击圆的半径 32 / 判定段的默认纵深 64、冷却最多缩减 70%; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -462,12 +470,13 @@ static func _parse_combat(v) -> void:
 	_combo_timeout = DEFAULT_COMBO_TIMEOUT
 	_hurt_radius = DEFAULT_HURT_RADIUS
 	_hit_depth = DEFAULT_HIT_DEPTH
+	_cooldown_cap = DEFAULT_COOLDOWN_CAP
 	if v == null:
 		return
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area", "cooldown"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -524,6 +533,12 @@ static func _parse_combat(v) -> void:
 	if _hit_depth <= 0.0:
 		_fail("combat.area.depth 要 > 0(判定段在地上的默认纵深, 像素): '%s'" % str(area.get("depth")))
 		_hit_depth = DEFAULT_HIT_DEPTH
+	var cooldown := _block(v, "cooldown")
+	_check_keys(cooldown, ["max_reduction"], "combat.cooldown")
+	_cooldown_cap = _number(cooldown.get("max_reduction", DEFAULT_COOLDOWN_CAP), "combat.cooldown.max_reduction", -INF, DEFAULT_COOLDOWN_CAP)
+	if _cooldown_cap < 0.0 or _cooldown_cap >= 100.0:
+		_fail("combat.cooldown.max_reduction 要在 0 ~ 100 之间(冷却缩减 + 冷却恢复速度合起来最多缩掉百分之几, DNF 是 70): '%s'" % str(cooldown.get("max_reduction")))
+		_cooldown_cap = DEFAULT_COOLDOWN_CAP
 
 ## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield), 读成 ShieldSpec 的列表(按配置里的顺序、种类不重复):
 ##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield)
@@ -848,6 +863,11 @@ static func base_crit(magic := false) -> float:
 static func crit_damage() -> float:
 	ensure_loaded()
 	return _crit_damage
+
+## 冷却缩减的上限(%): 冷却缩减 + 冷却恢复速度合起来, 冷却最短缩到技能表的 (1 - 它%)(任务 67; 倍率在 SkillBook.cooldown_scale_of 算)
+static func cooldown_cap() -> float:
+	ensure_loaded()
+	return _cooldown_cap
 
 ## 等级压制: 人物打的怪比人物高 gap 级时, 命中率要扣几点(%)。高出 free 级以内不扣, 再每高一级扣 per_level, 最多扣 max。
 ## 怪不比人物高时是 0

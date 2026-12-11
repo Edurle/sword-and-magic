@@ -99,6 +99,9 @@ var command_dirs: PackedStringArray = PackedStringArray()
 var command_key := ""
 ## 不用学强制就能取消普攻(配置里的 cancel): 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill / _cast_skill)
 var free_cancel := false
+## 放成了把别的技能的冷却全部重置(配置里的 reset, 任务 67): 自己的冷却照常开始(见 Player._cast_skill / SkillBook.reset_cooldowns_except)。
+## 冷却缩减 / 冷却恢复速度不写在技能上, 是人物的属性(ItemDB.STAT_INFO 的 cdr / cd_recovery)
+var resets_cooldowns := false
 ## 范围的档位(配置里的 range: skills.json 的 ranges 里一档的 id, 比如 "small"); "" = 没写(提示框里不写这一行)。
 ## 读的时候拿判定段量出来的最远距离核对过(见 SkillDB._check_ranges)
 var range_tier := ""
