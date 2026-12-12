@@ -7,6 +7,8 @@ extends Entity
 ## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
 ## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就往后退(见 _tick_behavior)。
 ## 技能的判定段可以是近身判定 / 飞行物 / 持续区域(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则。
+## 读条(和 DNF 的读条技能一样, 任务 70): 一招写了 cast_time 的先站着读条(不动), 读完动作才开始; 读条期间挨了有受击反应的一下 / 被上了控制类异常状态就断
+## (规则在 Entity, 冷却照走)。出的是技能就在读条开始的那一刻报 monster_skill; 精英 / Boss 读条时 HUD 顶上挂一条施法条(hud.gd), 普通怪只有姿势。
 ##
 ## 一种怪物是什么样(名字、数值、普攻、技能、掉落表、经验)在怪物表里(data/monsters.json, 见 MonsterDB)。
 ## 生成怪物用 MonsterDB.spawn(id): 实例化画面用的场景, 再用 apply_def 把表里的数据套上来;
@@ -318,7 +320,8 @@ func _any_move_reaches(foe: Entity) -> bool:
 
 ## 出招: 在能出的招里抽一个(_pick_move), 朝着目标出。返回出没出(没有能出的招 = false, 接着走位)。
 ## attack_cooldown 是两次出手之间的间隔, 普攻和技能都算; 技能另有自己的冷却。冷却都从出招算起、加上动作的时长
-## (出招的过程中 _tick_behavior 不跑, 冷却不走)
+## (出招的过程中 _tick_behavior 不跑, 冷却不走); 这一招有读条(AttackDef.cast_time, 任务 70)的读条那一段时间也算在里头。
+## 出的是技能就报 monster_skill: 头顶飘技能名; 读条的招在读条开始的那一刻就报(精英 / Boss 的施法条也从这时挂出来)
 func _use_move(foe: Entity) -> bool:
 	var pick := _pick_move(absf(foe.global_position.x - global_position.x), foe)
 	if pick == NO_MOVE:
@@ -327,15 +330,34 @@ func _use_move(foe: Entity) -> bool:
 	facing = 1 if foe.global_position.x >= global_position.x else -1
 	if not start_attack(move):
 		return false
-	_cooldown = attack_cooldown + move.duration
+	if move.cast_time > 0.0 and pick != BASIC:
+		_cast_move = move   # 读条的招: 施法条靠这一对写技能的名字(见 casting_skill)
+		_cast_skill = def.skills[pick]
+	_cooldown = attack_cooldown + move.duration + move.cast_time
 	if pick != BASIC:
-		_skill_cooldowns[pick] = def.skills[pick].cooldown + move.duration
+		_skill_cooldowns[pick] = def.skills[pick].cooldown + move.duration + move.cast_time
 		if battle != null:
 			battle.monster_skill.emit(self, def.skills[pick])   # 出的是技能: 界面在它头顶报技能名
 	return true
 
+## _use_move 出的读条的招和它是哪个技能(按攻速压过的一份和表里那一招不是同一个对象, 所以记下来)
+var _cast_move: AttackDef = null
+var _cast_skill: MonsterDef.Skill = null
+
+## 这一招现在读条的时候顶上该写的技能(怪物表 skills 里的那一个), HUD 的施法条拿它写技能的名字。
+## _use_move 出的招有记; 别的地方直接 start_attack 的, 看手上的这一招是不是表里的哪个技能。出的是普攻、没在读条 = null
+func casting_skill() -> MonsterDef.Skill:
+	if not is_casting() or attack_def == null:
+		return null
+	if attack_def == _cast_move and _cast_skill != null:
+		return _cast_skill
+	for i in skills.size():
+		if skills[i] == attack_def:
+			return def.skills[i]
+	return null
+
 ## 按这一只现在的攻速把一招的时间轴压一遍(同 Player._timed): 每一段的时长、判定的起止都除以攻速, 前冲速度乘攻速(冲的距离不变),
-## 动画按攻速播(AttackDef.speed)。攻速是 1 的时候就是原来那一份; 压过的是自己复制的一份, 不碰 MonsterDB 里那一招
+## 读条时间也除以攻速(中了霜冻读得慢, 任务 70), 动画按攻速播(AttackDef.speed)。攻速是 1 的时候就是原来那一份; 压过的是自己复制的一份, 不碰 MonsterDB 里那一招
 func _timed(move: AttackDef) -> AttackDef:
 	if is_equal_approx(attack_speed, 1.0):
 		return move
@@ -350,6 +372,7 @@ func _compress(def: AttackDef) -> void:
 	def.active_from = def.active_from / attack_speed
 	def.active_to = def.active_to / attack_speed
 	def.cancel_from = def.cancel_from / attack_speed
+	def.cast_time = def.cast_time / attack_speed
 	def.lunge = def.lunge * attack_speed
 	def.speed = attack_speed
 

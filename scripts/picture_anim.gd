@@ -6,7 +6,8 @@ extends EntityAnim
 ##        -> Sprite2D(图的底边中点对在脚底上; motion 是 fly 的整幅抬高 lift, 悬在半空)
 ##   step(delta)   每个物理帧推一次(顿帧 / 冰冻 = 不推); speed_scale 是攻速时每一步多推一点, 一招的动作和它的判定段是同一条时间轴
 ##   play(动作)    动作名和精灵图 / Spine 一样(见 Entity._play_state): 循环的只有 idle / move / jump / fall / dash, 别的播一遍停在末尾。
-##                 length(动作): 一招按那一招自己的时长(实体的 attack_def), 受击 / 倒地 / 起身 / 死亡是固定的几秒(LENGTHS)
+##                 length(动作): 一招按那一招自己的时长(实体的 attack_def), 受击 / 倒地 / 起身 / 死亡是固定的几秒(LENGTHS);
+##                 cast(读条, 任务 70)按那一招的读条时间——往后仰着蓄力, 越到后头越厉害(见 _apply)
 ##   motion        这只怪怎么动(怪物表 picture 的 motion): ground 在地上走(呼吸 / 蹦跳着走 / 向前一扑)、fly 悬在半空(上下浮 / 前倾着飞 / 俯冲)、
 ##                 plant 扎在地上(摇摆 / 蜿蜒 / 先往后甩再抽过去)。距离按图的大小算(见 create)
 ## 配置的校验在 parse; 包围盒在 PictureBoundsProvider(不跟着姿势走: 站直时那一块——画面晃动不影响打得着打不着)
@@ -48,6 +49,7 @@ const RECOIL := 10.0             # 受击往后退
 const RECOIL_LEAN := 7.0         # 受击往后仰
 const FALL_ANGLE := 85.0         # 倒地 / 死亡: 转到快躺平
 const FALL_ANGLE_PLANT := 70.0
+const CAST_LEAN := 16.0          # 读条: 往后仰着蓄力, 读完了仰到这么多(读条时间走完)
 
 ## 整理过的配置(parse 的返回; 和 SpineAnim 的 spec 一样按值比较, 同一份就什么都不换)
 var spec: Dictionary = {}
@@ -279,6 +281,9 @@ func rest_bounds() -> Rect2:
 func _length_of(action: String) -> float:
 	if LENGTHS.has(action):
 		return float(LENGTHS[action])
+	if action == "cast":
+		# 读条(任务 70): 姿势走完正好是读完的那一刻。这里的时间是乘 speed_scale 之前的(step 里每帧乘它), 读条时间是已经按速度算过的秒数
+		return owner_entity.cast_total() * speed_scale if owner_entity != null and owner_entity.is_casting() else ATTACK_LENGTH
 	var attack: AttackDef = owner_entity.attack_def if owner_entity != null else null
 	if owner_entity != null and owner_entity.state == Entity.State.ATTACK and attack != null and attack.anim == StringName(action):
 		return maxf(attack.duration, 0.01)
@@ -327,6 +332,11 @@ func _apply() -> void:
 			rot = -deg_to_rad(_fall_angle()) * (1.0 - (1.0 - p) * (1.0 - p))   # 越倒越慢, 最后一顿
 		&"get_up":
 			rot = -deg_to_rad(_fall_angle()) * (1.0 - p) * (1.0 - p)
+		&"cast":
+			# 读条(任务 70): 站着不动, 往后仰着蓄力(和出招的前倾反过来), 身子压低一点; 读条时间走完仰到头
+			rot = -deg_to_rad(CAST_LEAN) * p
+			sx = 1.0 + SQUASH * 0.8 * p
+			sy = 1.0 - SQUASH * 0.6 * p
 		&"move":
 			match motion:
 				"fly":

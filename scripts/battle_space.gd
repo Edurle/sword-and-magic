@@ -22,6 +22,8 @@ extends Node
 ##             只伤人物这一边的实体、脚底在范围里就算; 不掷命中、不暴击、不算"打中"(没有 hit_landed / hit_taken), 发 trap_triggered / trap_hit
 ##   连击数(和 DNF 右上角的 hit 计数一样): 人物这一边每打中一下(就是下面记进 hits_dealt 的那一下)加一, 最后一下之后 combat.combo.timeout 秒
 ##             不再打中就归零(规则在 ComboCounter, 数在 combo; 走表在 _physics_process, 排在结算之后; 换地点由 main.gd 归零)
+##   读条(和 DNF 的读条技能一样, 任务 70): 一招写了读条时间的先站着读条, 读完动作才开始(规则在 Entity)。读条期间被控制——挨了有受击反应的一下、
+##             被上了控制类异常状态——就断: 发 cast_broken, 界面在施法条上报一声(霸体的不断); MP / 冷却照扣
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 攻击只在纵向 / 横向 / 高度都够得着的时候命中(见上面"攻击命中"), 隔得远的即使在屏幕上重叠也不打。
 ##   持续区域不看高度: 受击圆碰到它的椭圆的目标都算(Hitbox.area)。
@@ -50,6 +52,9 @@ signal shield_absorbed(entity: Entity, kind: int, amount: int)
 signal shield_broken(entity: Entity, kind: int)
 ## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
 signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
+## 一个实体的读条被打断了(任务 70: 读条期间挨了有受击反应的一下 / 被上了控制类异常状态, 见 Entity._break_cast): 界面在施法条上报一声。
+## 人物和怪的都有, 由 BattleSpace 汇总
+signal cast_broken(entity: Entity, def: AttackDef)
 ## 可破坏物被人物这一边的判定框打了一下(每一下都发, 在 Breakable.take_hit 之前; 不算"打中": 没有 hit_landed)。
 ## 不穿透的飞行物听它: 和打中人一样, 到此为止(见 Projectile)
 signal breakable_hit(attacker: Entity, hitbox: Hitbox, breakable: Breakable)
@@ -137,9 +142,14 @@ func register_entity(e: Entity) -> void:
 			e.shield_absorbed.connect(_on_shield_absorbed)
 		if not e.shield_broken.is_connected(_on_shield_broken):
 			e.shield_broken.connect(_on_shield_broken)
+		if not e.cast_broken.is_connected(_on_cast_broken):
+			e.cast_broken.connect(_on_cast_broken)
 
 func _on_entity_died(entity: Entity) -> void:
 	entity_died.emit(entity)
+
+func _on_cast_broken(entity: Entity, def: AttackDef) -> void:
+	cast_broken.emit(entity, def)
 
 func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 	fx_released.emit(entity, def)

@@ -247,6 +247,12 @@ var _dash_tap: Dictionary = {}
 var _recover_press := false
 ## 上一次套在人物的 Spine 骨架上的装备外观(穿在身上的装备的 spine, 见 _sync_spine_look): 一样就不重套
 var _spine_looks: Array = []
+## 读着条还没放出去的技能(任务 70): MP 和冷却在出手那一刻就扣了 / 开始走了, 读完才真的放出去(发 skill_cast、上增益, 见 _on_cast_finished);
+## 读条被打断了就什么都不发(走不到 _on_cast_finished), 不退。_cast_rank 是出手那一刻的技能等级, _cast_mix 是强力法术已经拿走的纹章(读完才报组合)。
+## 只在读条期间有意义: 下一次读条开始的时候重新记, 作废的不用清
+var _cast_pending: SkillDef = null
+var _cast_rank := 1
+var _cast_mix: Dictionary = {}
 
 func _ready() -> void:
 	add_to_group("player")
@@ -291,6 +297,8 @@ func _ready() -> void:
 	if battle != null:
 		battle.hit_landed.connect(_on_hit_landed)
 		battle.ailment_ticked.connect(_on_ailment_ticked)
+	# 读条的技能(任务 70): 读完了才真的放出去, 被打断了就不放(见 _cast_skill)
+	cast_finished.connect(_on_cast_finished)   # 读条的技能读完才放出去(任务 70)
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
@@ -614,7 +622,10 @@ func try_cast(index: int) -> bool:
 ## force = 强制取消: 普攻 / 跑攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 这一下剩下的动作作废、同一帧换成技能(见 _use_queued)
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态(飞行物 / 持续区域 / 召唤物那几段到了时刻在 _release 放出去), 增益技能给自己上增益。
 ## 冷却 = 技能表里的冷却 x 身上此刻的冷却缩减 / 冷却恢复速度的倍率(任务 67, 见 cooldown_time); 写了 reset 的技能放成了把别的技能的冷却全部重置(自己的照常开始)
-## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快
+## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快。
+## 读条(任务 70, 配置里的 cast_time): 写了的技能按下之后先站着读条 cast_time ÷ 那个速度 这么久, 读完动作才开始。读条期间动不了, 挨了有受击反应的一下 /
+## 被上了控制类异常状态就断: 技能没放出来, MP 和冷却照扣(和 DNF 的读条技能一样); 霸体的读条不断(见 has_super_armor)。读条期间 HUD 顶上报一条施法条。
+## 读条的技能读完了才真的放出去(发 skill_cast、上增益, 见 _on_cast_finished)
 func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var canceling := force and _in_basic_step() and _can_cancel_into(def)
 	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
@@ -661,15 +672,17 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 			mp += float(back)
 			mp_refunded.emit(back)
 	# 动作跟哪个速度(和 DNF 一样): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速
-	var speed := cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
+	var speed := _speed_of(def)
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
 		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed)
 	else:
-		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery)
+		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
+		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
 		motion = AttackDef.make({
 			"anim": def.anim, "duration": def.duration / speed, "active_from": 0.0, "active_to": 0.0, "speed": speed,
 			"hover": def.air == SkillDef.AIR_HOVER, "land": def.air == SkillDef.AIR_LAND, "cancel_from": def.cancel_from / speed,
+			"cast_time": def.cast_time / speed, "cast_armor": def.cast_armor,
 		})
 	if canceling:
 		# 强制: 普攻剩下的动作不要了(按着的左右方向决定技能朝哪边), 这一帧就换成技能的动作
@@ -677,6 +690,27 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		chain_attack(motion)
 	else:
 		start_attack(motion)
+	if def.cast_time > 0.0:
+		# 读条的技能(任务 70): 现在只是在读条。读完了才真的放出去(_on_cast_finished -> _skill_goes_off), 被打断了就什么都不发——
+		# MP 和冷却出手的那一刻就已经扣了 / 开始走了(上面), 和 DNF 一样不退
+		_cast_pending = def
+		_cast_rank = rank
+		_cast_mix = mix
+		return true
+	_skill_goes_off(def, rank, mix)
+	return true
+
+## 这个技能的动作跟哪个速度(倍率): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速(见 _cast_skill / cast_time)
+func _speed_of(def: SkillDef) -> float:
+	return cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
+
+## 这个技能现在放出去要读多久的条(秒): 技能表的读条时间 ÷ 它跟的那个速度。技能提示框里写它; 没有读条的技能是 0
+func cast_time(def: SkillDef) -> float:
+	return def.cast_time / _speed_of(def)
+
+## 技能真的放出去了(没有读条的: 出手那一刻; 读条的: 读完那一刻): 增益给自己上增益、发 skill_cast(声音 / 脚下的光环 / 回血的飘字, 见 main.gd)、
+## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的得一枚纹章。读条被打断的技能走不到这里
+func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 	var healed := 0
 	if def.type != SkillDef.Type.ATTACK:
 		healed = _apply_buff(def, rank)
@@ -686,7 +720,16 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	gain_special(float(_special_gain.get("cast", 0.0)))
 	if def.element != AttackDef.Element.NONE:
 		gain_sigil(def.element - 1)
-	return true
+
+## 读条读完了(任务 70): 读着条的那个技能这时才真的放出去
+func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
+	if _cast_pending == null:
+		return
+	var def := _cast_pending
+	var rank := _cast_rank
+	var mix := _cast_mix
+	_cast_pending = null
+	_skill_goes_off(def, rank, mix)
 
 # ---------------------------------------------------------------- 技能放出去的东西
 ## 技能的一段是放出去的东西(AttackDef.kind 不是 MELEE): 到了时刻 Entity 把它交给这里放出来(见 Entity._tick_attack)。
@@ -940,8 +983,11 @@ func _drink(damage: int) -> void:
 		hp += healed
 		lifestealed.emit(healed)
 
-## 这个角色现在是不是霸体: 出着带霸体的技能(Entity 那边算), 或者身上挂着带霸体的增益(配置里的 armor)
+## 这个角色现在是不是霸体: 出着带霸体的技能(Entity 那边算), 或者身上挂着带霸体的增益(配置里的 armor)。
+## 读条的技能写了 cast_armor: false(读条期间不霸体, 任务 70)的, 增益给的霸体也罩不住它——和怪物那边一个规矩, 读条期间霸不霸体由这一招说了算
 func has_super_armor() -> bool:
+	if is_casting() and attack_def != null and attack_def.cast_armor == 0:
+		return false
 	if super():
 		return true
 	for b in _buffs.values():
@@ -1468,8 +1514,8 @@ func _tick_recovery() -> void:
 			_recover_press = true
 	if not _recover_press or not SkillDB.recovery_cancel() or input_locked or is_rooted():
 		return
-	if attack_def == null or attack_time < attack_def.cancel_from or not _dir_held():
-		return
+	if attack_def == null or is_casting() or attack_time < attack_def.cancel_from or not _dir_held():
+		return   # 读条中(任务 70)动作还没开始: 更谈不上取消点
 	var run := ""
 	if not is_airborne() and dash_attack != null:
 		# 双击就跑(同 _tick_dash 的起跑条件: 地上、人物会冲刺)

@@ -35,6 +35,11 @@ extends Node2D
 ##   - 伤害倍率(damage_scale): 打出去的伤害乘它。怪物 / 召唤物一直是 1; 人物的是特殊能力条按档位给的那一个(蒸汽师的温度, 见 Player.damage_scale)
 ##   - 异常状态(和 DNF 的灼烧 / 眩晕一样, 见 apply_ailment): 打中了掷发动几率, 上了挂在身上一段时间——持续伤害每隔 0.5 秒掉一跳,
 ##     眩晕 / 冰冻动不了(is_disabled)、束缚走不了; 霸体、浮空 / 倒地的不上控制, 被挑飞 / 击倒会解掉控制; 死了 / 重生清掉
+##   - 读条(和 DNF 的读条技能一样, 任务 70): 一招写了读条时间(AttackDef.cast_time)的, 出招先站着读条这么久——动作还没开始、一段判定都没放、
+##     不动不前冲, 读完了动作才从头开始(见 _tick_cast)。读条期间挨了一下有受击反应的(硬直 / 击飞 / 倒地)、或者被上了控制类异常状态, 读条就断了:
+##     后面的动作和判定都没有了(发 cast_broken; 束缚也算——它本来就让手里的攻击作废); 霸体的不断(读条期间霸不霸体见 has_super_armor)。
+##     死了 / 重生 / 被挑飞落地那种作废不算打断(不发)。人物的 MP / 冷却在出手那一刻就扣了 / 开始走了, 被打断不退(和 DNF 一样)。
+##     界面: 人物和精英 / Boss 读条时 HUD 顶上报一条(hud.gd)
 ##
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击(只在站立 / 跑动 / 跳跃的时候跑)。
 
@@ -52,6 +57,11 @@ signal anim_event(entity: Entity, name: String)
 signal shield_absorbed(entity: Entity, kind: int, amount: int)
 ## 一个护盾碎了: 盾值扣完了(见 _absorb; 时间到了自己没的不发)。由 BattleSpace 汇总(BattleSpace.shield_broken)
 signal shield_broken(entity: Entity, kind: int)
+## 读条读完了, 动作从这一帧开始(任务 70, 见 _tick_cast)。人物的读条技能在这时才真的放出去(Player._on_cast_finished)
+signal cast_finished(entity: Entity, def: AttackDef)
+## 读条被打断了(读条期间挨了有受击反应的一下 / 被上了控制类异常状态, 见 _break_cast): 这一招后面的动作和判定都没有了。
+## 死了 / 重生 / 被挑飞落地那种作废不算(不发)。由 BattleSpace 汇总(BattleSpace.cast_broken), 界面在施法条上报一声
+signal cast_broken(entity: Entity, def: AttackDef)
 
 enum Team { PLAYER, MONSTER }
 ## 状态: 受击(HURT)= 硬直(被挑飞的在空中); 倒地(DOWN)= 躺在地上; 起身(GET_UP)= 正在起来, 期间无敌
@@ -73,6 +83,11 @@ const DOWN_ANIM := "down"
 const GET_UP_ANIM := "get_up"
 ## 起身无敌时闪烁的透明度在它上下(见 _process)
 const INVINCIBLE_ALPHA := 0.55
+## 读条期间播的动作(任务 70): 场景里的精灵图 / 骨架做了它的播它, 一张图的怪物是程序动出来的(见 PictureAnim);
+## 没做的定格在这一招动作的第一帧(起手的样子, 见 _play_cast)
+const CAST_ANIM := &"cast"
+## 读条剩下的不足这么多就算读完了: 每帧减 delta 的浮点误差会让正好落在帧边界上的读条多拖一帧
+const CAST_EPS := 0.0001
 
 @export var team: Team = Team.MONSTER
 @export var display_name := "Entity"
@@ -192,6 +207,12 @@ var _down_height := 0.0
 var _blink_time := 0.0
 var attack_def: AttackDef = null
 var attack_time := 0.0
+## 读条还剩多久(秒; > 0 = 正在读条, 见 is_casting)、这一招的读条一共多久(按速度算过的 AttackDef.cast_time)。
+## 两个数只在 start_attack 里定: 作废了的话 is_casting 先看 attack_def(已经是空的), 不用另外清
+var _cast_left := 0.0
+var _cast_total := 0.0
+## 读条的姿势是"定格在这一招动作的第一帧"(画面里没有 cast 这个动作的那种, 见 _play_cast): 读条期间别处让动画接着播了(顿帧完了), 每帧按住(见 _tick_cast)
+var _hold_cast := false
 ## true 时忽略行为输入(切换房间的过程中由 Dungeon 设置)
 var input_locked := false
 
@@ -296,8 +317,11 @@ func is_disabled() -> bool:
 	return state == State.HURT or state == State.DOWN or state == State.GET_UP or is_stunned()
 
 ## 现在是不是霸体: 一直霸体的(怪物表的 armor), 正在出一招带霸体的攻击 / 技能(AttackDef.super_armor), 或者身上带着物理护盾(盾值还没扣完的)。
-## 人物的增益也能给霸体, Player 在这上面加。霸体 = 挨打照样掉血, 但动作不停(见 take_hit); 控制类的异常状态也上不了(见 can_take_ailment)
+## 人物的增益也能给霸体, Player 在这上面加。霸体 = 挨打照样掉血, 但动作不停(见 take_hit); 控制类的异常状态也上不了(见 can_take_ailment)。
+## 读条期间(任务 70)这一招写了 cast_armor 的听它的: 读条期间不霸体的, 常驻霸体的怪 / 带物理护盾的也打得断; 读条期间霸体的, 这一招自己不霸体也不断
 func has_super_armor() -> bool:
+	if is_casting() and attack_def.cast_armor >= 0:
+		return attack_def.cast_armor == 1
 	return super_armor or has_shield(CharacterDB.Shield.PHYSICAL) or (state == State.ATTACK and attack_def != null and attack_def.super_armor)
 
 # ---------------------------------------------------------------- 护盾
@@ -465,12 +489,15 @@ func _tick_vertical(delta: float) -> void:
 
 # ---------------------------------------------------------------- 攻击
 ## 开始一次攻击。def 是第一段判定(带着动画 / 时长), 多段技能的后面几段在 def.segments 里。
-## 空中技能(配置里的 air): 在空中放的时候, hover 的这段时间停在空中(见 _tick_vertical), land 的一开始就很快往下掉(落了地动作接着播)
+## 空中技能(配置里的 air): 在空中放的时候, hover 的这段时间停在空中(见 _tick_vertical), land 的一开始就很快往下掉(落了地动作接着播)。
+## 这一招写了读条时间(AttackDef.cast_time, 任务 70)的先读条: 站着不动摆读条的姿势, 读完了动作才开始(见 _tick_cast)
 func start_attack(def: AttackDef) -> bool:
 	if state == State.ATTACK or is_dead() or is_disabled():
 		return false
 	attack_def = def
 	attack_time = 0.0
+	_cast_left = maxf(def.cast_time, 0.0)
+	_cast_total = _cast_left
 	_segments.clear()
 	_segments.append(def)
 	for seg in def.segments:
@@ -480,8 +507,54 @@ func start_attack(def: AttackDef) -> bool:
 	if def.land and is_airborne():
 		vz = -AttackDef.LAND_SPEED
 	_enter_state(State.ATTACK)
+	if is_casting():
+		velocity = Vector2.ZERO   # 读条: 站着不动(出手前还带着走路的速度; 读条期间没有谁再给它速度)
+		_play_cast()
 	attack_started.emit(self, def)
 	return true
+
+## 现在是不是在读条(出了带读条时间的一招、还没读完): 动作没开始、站着不动, 挨控制就断(见 cast_broken)
+func is_casting() -> bool:
+	return state == State.ATTACK and attack_def != null and _cast_left > 0.0
+
+## 读条还剩多久(秒); 没在读条是 0
+func cast_left() -> float:
+	return _cast_left if is_casting() else 0.0
+
+## 这一招的读条一共多久(秒, 按速度算过的); 没在读条是 0
+func cast_total() -> float:
+	return _cast_total if is_casting() else 0.0
+
+## 读条读了几成: 0.0 ~ 1.0(没在读条是 0)
+func cast_progress() -> float:
+	return clampf(1.0 - _cast_left / _cast_total, 0.0, 1.0) if is_casting() and _cast_total > 0.0 else 0.0
+
+## 读条的姿势(任务 70): 画面里有 cast 这个动作的播它(场景里的精灵图 / 骨架里做了的; 一张图的怪物是程序动出来的, 见 PictureAnim);
+## 没做的定格在这一招动作的第一帧(起手的样子), 读条期间每帧按住(见 _tick_cast)
+func _play_cast() -> void:
+	_hold_cast = not anim.has_animation(CAST_ANIM)
+	if _hold_cast:
+		anim.play(attack_def.anim, true)
+		anim.pause()
+	else:
+		anim.play(CAST_ANIM, true)
+
+## 读条的一帧: 读条的时间往下走; 读完了动作从头开始(发 cast_finished)。返回之后还在读(is_casting)= 这一帧只有读条
+func _tick_cast(delta: float) -> void:
+	_cast_left -= delta
+	if _hold_cast and anim.is_playing():
+		anim.pause()   # 定格在起手的那一帧: 顿帧完了 / 别处让动画接着播的时候这里按住
+	if _cast_left > CAST_EPS:
+		return
+	_cast_left = 0.0   # 读完了: 动作从这一帧开始(attack_time 本来就还是 0)
+	anim.play(attack_def.anim, true)
+	cast_finished.emit(self, attack_def)
+
+## 读条被打断了(读条期间挨了有受击反应的一下 / 被上了控制类异常状态): 发 cast_broken。调用的一方接着作废这一招(cancel_attack)。
+## 死了 / 重生 / 读条之外的作废不发
+func _break_cast() -> void:
+	if is_casting():
+		cast_broken.emit(self, attack_def)
 
 ## 作废现在的攻击: 还没放出去的判定段不要了, 已经放出去的近身判定当场没(飞行物 / 持续区域留着: 放出去就不归这一招管了)。
 ## 不换状态, 调用它的人自己拨状态(受击 / 倒地 / 死亡 / 重生)或者接着打下一段(chain_attack)
@@ -504,10 +577,15 @@ func chain_attack(def: AttackDef) -> void:
 	# start_attack 只在站着 / 跑动 / 跳跃的时候放行; 它马上就把状态换成攻击, 中间不会画出站立的那一帧
 	state = State.IDLE
 	start_attack(def)
-	# 同一个动作接着播同一个动作时 play 不会从头播(普攻和技能多半都用 attack): 这里统一从头播
-	anim.play(attack_def.anim, true)
+	# 同一个动作接着播同一个动作时 play 不会从头播(普攻和技能多半都用 attack): 这里统一从头播。读条的那一招摆的是读条的姿势, 不动它
+	if not is_casting():
+		anim.play(attack_def.anim, true)
 
 func _tick_attack(delta: float) -> void:
+	if _cast_left > 0.0:
+		_tick_cast(delta)
+		if _cast_left > 0.0:
+			return
 	attack_time += delta
 	if _lunging and attack_time >= attack_def.active_to:
 		_lunging = false
@@ -677,7 +755,8 @@ func apply_ailment(spec: Dictionary, source: Entity) -> bool:
 				ailments.erase(other)
 	ailments[def.id] = a
 	if def.controls() and state == State.ATTACK:
-		# 手里的攻击作废: cancel_attack 不换状态, 这里当场拨回站立(浮空的不上控制, 所以一定站着)
+		# 手里的攻击作废: cancel_attack 不换状态, 这里当场拨回站立(浮空的不上控制, 所以一定站着)。读条中招就是读条被打断(任务 70)
+		_break_cast()
 		cancel_attack()
 		_enter_state(State.IDLE)
 	_on_ailments_changed()
@@ -975,6 +1054,7 @@ func _being_struck(def: AttackDef, dir: float) -> void:
 		# 半空中又挨了一下不击倒的: 之前那一下把它挑飞时记下的倒地时间还在
 		_pending_down = maxf(_pending_down if is_airborne() else 0.0, down)
 	if state == State.ATTACK:
+		_break_cast()   # 读条中挨的: 读条被打断(任务 70)
 		cancel_attack()
 	hurt_timer = def.stun
 	_enter_state(State.HURT)

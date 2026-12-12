@@ -34,6 +34,7 @@ extends Node
 ## + 奇遇房的事件(events.json 和地牢配置里的 events: 宝箱 / 商人(地牢里的商店)/ 治疗 / 赌一把; 配置、房间里的摆放、用没用过记在地牢里、按 X 的次序、横幅 / 飘字)
 ## + 魔法纹章(女巫师: 放带属性的技能得一枚纹章、每枚让后面的技能多花 MP、强力法术把纹章全消耗掉; 职业表的 sigils、技能的 burst、只对有那种资源的职业开的技能; 配置、规则、界面)
 ## + 战意(女战士: 普攻打中才涨、满了进渴战(伤害 / 攻速 / 移速放大、吸血)、完了虚弱; 职业表的 bloodthirst / weaken 和 gain.basic; 配置、规则、界面)
+## + 读条 / 施法条(任务 70: 技能 / 怪物的招写了 cast_time 的先站着读条、读完动作才开始; 挨了有受击反应的一下 / 控制类异常状态就断, 霸体的不断, cast_armor 定读条期间霸不霸体; 怪物出招时报技能名、冷却加上读条; 人物 MP / 冷却照扣、读完才放出去; HUD 顶上的施法条、技能提示框的施放时间、状态面板的姿势; 配置、规则、界面)
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ##   调试的时候只跑其中一个(开头的准备和结尾的收拾照旧): 在后面加 -- --only=_test_xxx
@@ -1673,6 +1674,10 @@ func _run() -> void:
 	print("=== recovery cancel (task 68): once an attack / skill is past its cancel point a direction pressed since it began ends the rest of the motion - walking, dashing out of it, chaining / forced skills still first, buffs and cancel_from: false skills excepted; the config and its validation")
 	await _test_recovery_cancel_config()
 	await _test_recovery_cancel()
+	print("=== cast bars (task 70): moves and skills written with cast_time stand and cast first - the motion starts when the bar is full, hits with a hurt reaction and control ailments break it, armour holds it; monsters announce at the start of the cast; the HUD's cast bar, the tooltip's cast time, the stance line; the config and its validation")
+	await _test_cast_config()
+	await _test_cast_rules()
+	await _test_cast_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -34632,3 +34637,899 @@ func _test_recovery_cancel() -> void:
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and SkillDB.recovery_cancel(), "RECOVERY: the real config is back")
 
+
+
+# ---------------------------------------------------------------- 读条: 探针
+## 读条的规则 / 界面测试用的怪物(探针, 加在真的怪物表后面, 只在内存里): 普攻带读条的食人魔——三种带读条的技能: 普通的 / 这一招自己霸体的 / 写了读条期间霸体的;
+## 常驻霸体的大块头——普通的读条 / 写了 cast_armor: false 的读条; 一张图的怪(读条的姿势是程序动出来的)。都不掉东西、不给经验
+func _cast_probes() -> Array:
+	var hit := {"from": 0.21, "to": 0.3, "box": [0, 0, 220, 240], "damage": 10}
+	var scene := "res://scenes/ogre.tscn"
+	return [
+		{"id": "t_chanter", "name": "T Chanter", "scene": scene, "hp": 300, "cost": 10, "attack_range": 300,
+			"attack": {"box": [0, 0, 220, 240], "cast_time": 0.6},
+			"skills": [
+				{"name": "T Wind-Up", "duration": 0.6, "cast_time": 1.0, "cooldown": 5, "hits": [hit]},
+				{"name": "T Plate Wind-Up", "duration": 0.6, "cast_time": 1.0, "armor": true, "hits": [hit]},
+				{"name": "T Guarded Wind-Up", "duration": 0.6, "cast_time": 1.0, "cast_armor": true, "hits": [hit]}]},
+		{"id": "t_chant_lord", "name": "T Chant Lord", "scene": scene, "hp": 600, "cost": 10, "armor": true, "attack_range": 300,
+			"skills": [
+				{"name": "T Hard Wind-Up", "duration": 0.6, "cast_time": 1.0, "hits": [hit]},
+				{"name": "T Cracking Wind-Up", "duration": 0.6, "cast_time": 1.0, "cast_armor": false, "hits": [hit]}]},
+		{"id": "t_pic_chanter", "name": "T Pic Chanter", "hp": 100, "cost": 10,
+			"picture": {"image": "res://assets/monsters/sylvana/spore_moth.png", "scale": 0.5},
+			"skills": [{"name": "T Moth Wind-Up", "duration": 0.6, "cast_time": 1.0, "hits": [hit]}]},
+	]
+
+## 真的怪物表 + 读条的探针(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_cast_probes() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_cast_probes())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+## 读条的规则 / 界面测试用的技能(探针, 加在真的技能表后面, 只占技能树空着的四格: 第 7 行和第 6 行的右两格):
+## 带读条的攻击技能(跟施放速度; 火属性)、带读条的增益(回血 + 属性)、自己霸体的带读条的攻击技能、自己霸体但写了读条期间不霸体的增益
+func _cast_skill_probes() -> Array:
+	var hit := {"from": 0.21, "to": 0.3, "box": [0, 0, 220, 240], "damage": 40}
+	return [
+		{"id": "v_chant", "name": "V Chant", "type": "attack", "icon": "res://icon.svg", "pos": [3, 7], "mp": 10, "cooldown": 6, "speed": "cast", "cast_time": 1.0,
+			"element": "fire", "cast": {"anim": "attack", "duration": 0.5}, "hits": [hit, {"from": 0.31, "to": 0.4, "box": [0, 0, 220, 240], "damage": 40}]},
+		{"id": "v_hymn", "name": "V Hymn", "type": "buff", "icon": "res://icon.svg", "pos": [4, 7], "mp": 5, "cooldown": 10, "cast_time": 1.0, "time": 5, "heal": 20, "stats": {"atk": 5}},
+		{"id": "v_plate_chant", "name": "V Plate Chant", "type": "attack", "icon": "res://icon.svg", "pos": [4, 6], "mp": 10, "cooldown": 6, "cast_time": 1.0, "armor": true,
+			"cast": {"anim": "attack", "duration": 0.5}, "hits": [hit]},
+		{"id": "v_soft_hymn", "name": "V Soft Hymn", "type": "buff", "icon": "res://icon.svg", "pos": [3, 6], "mp": 5, "cooldown": 10, "cast_time": 1.0, "armor": true, "cast_armor": false, "cancel_from": 0,
+			"time": 5, "stats": {"atk": 3}},
+	]
+
+## 真的技能表 + 读条的探针(只在内存里, 不写盘)。用完 SkillDB._reset() 再 ensure_loaded()
+func _use_cast_skills() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	data["skills"].append_array(_cast_skill_probes())
+	_use_skills(data)
+
+
+# ---------------------------------------------------------------- 读条: 配置
+## 读条的配置(任务 70): 技能表 / 怪物表的 cast_time(读条几秒)和 cast_armor(读条期间霸不霸体)的读法和校验——不写 = 没有读条;
+## 写坏了每一处报一条、当没写; cast_armor 要和 cast_time 一起写; 被动技能上的不用、不报; 两个字段跟着每一段判定走(SkillDB.attack 里除上速度)
+func _test_cast_config() -> void:
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty(), "CAST CONFIG: the real tables load clean")
+	# 真的两张表里还没有带读条的(只做机制: 测试和截图用探针)。字段读出来是 0 / -1 = 没有读条 / 读条期间霸不霸体照旧
+	var cast_skills := 0
+	for id: String in SkillDB._skills:
+		var d: SkillDef = SkillDB._skills[id]
+		if d.cast_time > 0.0 or d.cast_armor >= 0:
+			cast_skills += 1
+	var cast_moves := 0
+	for id: String in MonsterDB.ids():
+		for move in _moves_of(MonsterDB.monster(id)):
+			if move.cast_time > 0.0 or move.cast_armor >= 0:
+				cast_moves += 1
+	var cry: SkillDef = SkillDB.skill("war_cry")
+	var slash_motion := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
+	var bare := AttackDef.make({"damage": 10})
+	_check(cast_skills == 0 and cast_moves == 0 and cry != null and cry.cast_time == 0.0 and cry.cast_armor == -1
+		and slash_motion.cast_time == 0.0 and slash_motion.cast_armor == -1 and bare.cast_time == 0.0 and bare.cast_armor == -1,
+		"CAST CONFIG: nothing in the real tables casts yet - a skill reads cast_time 0 / cast_armor -1 (no cast, armour as usual), and so does its motion and a plain AttackDef")
+
+	# ---- 技能表: 读了; SkillDB.attack 把读条时间除上这个技能跟的速度, 每一段判定上都带着
+	_use_cast_skills()
+	var chant: SkillDef = SkillDB.skill("v_chant")
+	var hymn: SkillDef = SkillDB.skill("v_hymn")
+	var soft: SkillDef = SkillDB.skill("v_soft_hymn")
+	_check(SkillDB.errors.is_empty() and chant != null and is_equal_approx(chant.cast_time, 1.0) and chant.cast_armor == -1 and chant.speed == SkillDef.SPEED_CAST
+		and hymn != null and is_equal_approx(hymn.cast_time, 1.0) and hymn.cast_armor == -1 and hymn.speed == SkillDef.SPEED_ATTACK
+		and soft != null and is_equal_approx(soft.cast_time, 1.0) and soft.cast_armor == 0 and soft.super_armor,
+		"CAST CONFIG: a skill's cast_time / cast_armor read in - a 1 s cast following the cast speed with armour as usual, a buff's cast following the attack speed, and one that says cast_armor: false although the skill itself is armoured  %s" % str(SkillDB.errors))
+	var plain := SkillDB.attack(chant, 1)
+	var quick := SkillDB.attack(chant, 1, 1.0, 1.25)
+	_check(plain.cast_time == 1.0 and plain.segments.size() == 1 and plain.segments[0].cast_time == 1.0 and plain.cast_armor == -1 and plain.segments[0].cast_armor == -1
+		and is_equal_approx(quick.cast_time, 0.8) and is_equal_approx(quick.segments[0].cast_time, 0.8),
+		"CAST CONFIG: the motion carries the cast on every hit segment, divided by the speed it is played at (1 s at 1.25x speed = 0.8 s)")
+
+	# ---- 技能表: 写坏了的每一处报一条、当没写; cast_armor 要和 cast_time 一起写; 被动技能上的不用也不报
+	var tap := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}
+	SkillDB._reset()
+	SkillDB._loaded = true
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [
+		{"id": "v_minus", "name": "V Minus", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "cast_time": -1, "hits": [tap]},
+		{"id": "v_word", "name": "V Word", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "cast_time": "soon", "hits": [tap]},
+		{"id": "v_zero", "name": "V Zero", "type": "buff", "icon": "res://icon.svg", "pos": [2, 0], "cast_time": 0, "time": 5, "stats": {"atk": 3}},
+		{"id": "v_lonely", "name": "V Lonely", "type": "buff", "icon": "res://icon.svg", "pos": [3, 0], "cast_armor": true, "time": 5, "stats": {"atk": 3}},
+		{"id": "v_maybe", "name": "V Maybe", "type": "buff", "icon": "res://icon.svg", "pos": [4, 0], "cast_time": 1, "cast_armor": "yes", "time": 5, "stats": {"atk": 3}},
+		{"id": "v_passive", "name": "V Passive", "type": "passive", "icon": "res://icon.svg", "pos": [0, 1], "cast_time": 3, "stats": {"atk": 1}},
+		{"id": "v_walled", "name": "V Walled", "type": "attack", "icon": "res://icon.svg", "pos": [1, 1], "cast_time": 1, "cast_armor": true, "hits": [tap]},
+	]})
+	_check(SkillDB.errors.size() == 5 and _reports(SkillDB.errors, "技能 'v_minus' 的 cast_time 要是一个 > 0 的数(读条几秒): '-1'")
+		and _reports(SkillDB.errors, "技能 'v_word' 的 cast_time 要是一个 > 0 的数(读条几秒): 'soon'")
+		and _reports(SkillDB.errors, "技能 'v_zero' 的 cast_time 要是一个 > 0 的数(读条几秒): '0'")
+		and _reports(SkillDB.errors, "技能 'v_lonely' 的 cast_armor 要和 cast_time 一起写(没有读条的技能没有读条期间)")
+		and _reports(SkillDB.errors, "技能 'v_maybe' 的 cast_armor 只能是 true / false(读条期间霸不霸体): 'yes'"),
+		"CAST CONFIG: a cast_time that is not a positive number is one report per skill and reads as no cast; cast_armor without a cast_time, or not a true / false, is reported too  %s" % str(SkillDB.errors))
+	var walled := SkillDB.attack(SkillDB.skill("v_walled"), 1)
+	_check(walled != null and walled.cast_time == 1.0 and walled.cast_armor == 1,
+		"CAST CONFIG: an attack skill's cast_armor: true reaches its motion too (armoured while casting although the move itself is not)")
+	_check(SkillDB.skill("v_minus").cast_time == 0.0 and SkillDB.skill("v_word").cast_time == 0.0 and SkillDB.skill("v_zero").cast_time == 0.0
+		and SkillDB.skill("v_lonely").cast_armor == -1 and SkillDB.skill("v_maybe").cast_armor == -1 and is_equal_approx(SkillDB.skill("v_maybe").cast_time, 1.0)
+		and SkillDB.skill("v_passive").cast_time == 0.0,
+		"CAST CONFIG: the broken values fall back to no cast / armour as usual (the good half of a pair is kept), and a passive ignores cast_time without a word")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty(), "CAST CONFIG: the real skill table is back")
+
+	# ---- 怪物表: 普攻和技能的招上都能写(同 _parse_move); 读出来的数照写, 不在这里除速度(怪物出手的时候按自己的攻速压, 见 Monster._timed)
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": _cast_probes()})
+	MonsterDB._loaded = true
+	var chanter := MonsterDB.monster("t_chanter")
+	var lord := MonsterDB.monster("t_chant_lord")
+	_check(MonsterDB.errors.is_empty() and chanter != null and is_equal_approx(chanter.attack.cast_time, 0.6) and chanter.attack.cast_armor == -1
+		and is_equal_approx(chanter.skills[0].attack.cast_time, 1.0) and chanter.skills[0].attack.cast_armor == -1
+		and is_equal_approx(chanter.skills[1].attack.cast_time, 1.0) and chanter.skills[1].attack.cast_armor == -1 and chanter.skills[1].attack.super_armor
+		and is_equal_approx(chanter.skills[2].attack.cast_time, 1.0) and chanter.skills[2].attack.cast_armor == 1 and not chanter.skills[2].attack.super_armor
+		and is_equal_approx(lord.skills[0].attack.cast_time, 1.0) and lord.skills[0].attack.cast_armor == -1
+		and is_equal_approx(lord.skills[1].attack.cast_time, 1.0) and lord.skills[1].attack.cast_armor == 0,
+		"CAST CONFIG: a monster's basic attack and its skills take cast_time / cast_armor the same way - a 0.6 s cast on the basic, 1 s on the skills: plain, armoured by the move itself, or armoured only while casting  %s" % str(MonsterDB.errors))
+	var spawned := MonsterDB.spawn("t_chanter")
+	_check(spawned.skills[0].cast_time == 1.0 and spawned.skills[2].cast_armor == 1 and spawned.attack.cast_time == 0.6,
+		"CAST CONFIG: a spawned monster's own copy of the moves carries them too")
+	spawned.free()
+
+	# ---- 怪物表: 写坏了的每一处报一条、当没写
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "c_minus", "name": "C Minus", "scene": "res://scenes/slime.tscn", "hp": 10, "cost": 10, "attack": {"box": [0, 0, 50, 60], "cast_time": -1}},
+		{"id": "c_word", "name": "C Word", "scene": "res://scenes/slime.tscn", "hp": 10, "cost": 10, "skills": [{"name": "C W", "cast_time": "soon", "hits": [tap]}]},
+		{"id": "c_lonely", "name": "C Lonely", "scene": "res://scenes/slime.tscn", "hp": 10, "cost": 10, "skills": [{"name": "C L", "cast_armor": true, "hits": [tap]}]},
+		{"id": "c_maybe", "name": "C Maybe", "scene": "res://scenes/slime.tscn", "hp": 10, "cost": 10, "skills": [{"name": "C M", "cast_time": 1, "cast_armor": 1, "hits": [tap]}]},
+	]})
+	MonsterDB._loaded = true
+	_check(MonsterDB.errors.size() == 4 and _reports(MonsterDB.errors, "怪物 'c_minus' 的 attack 的 cast_time 要是一个 > 0 的数(读条几秒): '-1'")
+		and _reports(MonsterDB.errors, "怪物 'c_word' 的 skills[0] 的 cast_time 要是一个 > 0 的数(读条几秒): 'soon'")
+		and _reports(MonsterDB.errors, "怪物 'c_lonely' 的 skills[0] 的 cast_armor 要和 cast_time 一起写(没有读条的招没有读条期间)")
+		and _reports(MonsterDB.errors, "怪物 'c_maybe' 的 skills[0] 的 cast_armor 只能是 true / false(读条期间霸不霸体): '1'"),
+		"CAST CONFIG: a monster move's broken cast_time / cast_armor is reported the same way, one line each  %s" % str(MonsterDB.errors))
+	_check(MonsterDB.monster("c_minus").attack.cast_time == 0.0 and MonsterDB.monster("c_word").skills[0].attack.cast_time == 0.0
+		and MonsterDB.monster("c_lonely").skills[0].attack.cast_armor == -1 and MonsterDB.monster("c_maybe").skills[0].attack.cast_armor == -1,
+		"CAST CONFIG: the monster's broken values fall back the same way")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "CAST CONFIG: the real monster table is back")
+
+
+# ---------------------------------------------------------------- 读条: 规则
+## 读条的规则(任务 70, 和 DNF 的读条技能一样)。帧数都从出招那一帧的后一帧数起(同后摇取消):
+## 出招先站着读条——动作没开始、一段判定都没放; 读完了动作从头开始(发 cast_finished), 判定的起止从那一刻算;
+## 读条期间挨了有受击反应的一下 / 被上了控制类异常状态(束缚也算, 它本来就让手里的攻击作废)就断(发 cast_broken, 后面的动作和判定都没有了); 死了 / 重生不算打断;
+## 霸体的读条不断(这一招自己霸体 / cast_armor: true / 常驻霸体), 写了 cast_armor: false 的常驻霸体 / 物理护盾也罩不住; 顿帧里读条的钟也停;
+## 怪物: 出招那一刻就报技能名, 冷却和出手的间隔都加上读条的时间, 攻速压读条, 一张图的怪物读条时往后仰;
+## 人物: 按下就开始读条(动不了), MP / 冷却出手那一刻就扣, 读完才真的放出去(发 skill_cast、上增益、得纹章), 读条时间跟着技能跟的那个速度
+func _test_cast_rules() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_use_cast_probes()
+	_check(MonsterDB.errors.is_empty(), "CAST RULES: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var lane := 416.0
+	var broken: Array = []
+	var finished: Array = []
+	battle.cast_broken.connect(func(e: Entity, d: AttackDef) -> void: broken.append([e, d]))
+	var hit_def := AttackDef.make({"damage": 5, "hitstop": 0.0, "stun": 0.3, "knockback": 0.0, "launch": 0.0})
+	var stun_spec := {"kind": "stun", "time": 1.0}
+	var root_spec := {"kind": "root", "time": 1.0}
+
+	# ---- 没写读条的招照旧: 出招就是动作; 这种招被打断不算读条被打断(不发 cast_broken)
+	var plain_m := _spawn_monster(main, "slime", Vector2(300.0, 300.0))
+	_check(plain_m.start_attack(plain_m.attack) and not plain_m.is_casting() and plain_m.cast_total() == 0.0 and plain_m.cast_left() == 0.0
+		and plain_m.cast_progress() == 0.0 and plain_m.state == Entity.State.ATTACK,
+		"CAST: a move without cast_time starts its motion at once - no cast, no bar")
+	await _step(3)
+	_check(plain_m.attack_time > 0.0, "CAST: ...its clock is already running")
+	plain_m.take_hit(player, Hitbox.new(player, hit_def))
+	_check(broken.is_empty() and plain_m.state == Entity.State.HURT, "CAST: a plain move broken by a hit is not a broken cast - nothing is reported")
+	await _step(30)
+	plain_m.reset(plain_m.global_position)
+	plain_m.start_attack(plain_m.attack)
+	await _step(3)
+	plain_m.apply_ailment(stun_spec, player)
+	_check(broken.is_empty() and plain_m.is_stunned(), "CAST: ...nor is a plain move cancelled by a control ailment")
+	plain_m.reset(plain_m.global_position)
+	plain_m.queue_free()
+	await _step(1)
+
+	# ---- 读条: 站着不动、动作还没开始、一段判定都没放; 读完动作才开始
+	var ogre := _spawn_monster(main, "t_chanter", Vector2(700.0, lane))
+	var wind: AttackDef = ogre.skills[0]
+	var at := ogre.global_position
+	ogre.facing = -1
+	ogre.cast_finished.connect(func(e: Entity, d: AttackDef) -> void: finished.append([e, d]))
+	_check(ogre.start_attack(wind) and ogre.is_casting() and ogre.state == Entity.State.ATTACK and is_equal_approx(ogre.cast_left(), 1.0)
+		and is_equal_approx(ogre.cast_total(), 1.0) and ogre.cast_progress() == 0.0 and ogre.attack_time == 0.0 and _strikes_of(ogre).is_empty(),
+		"CAST: a move written with cast_time starts as a cast - the attack state with the bar at 0, the motion not begun (its clock reads 0), nothing released")
+	var pose := ogre.anim as SpriteAnim
+	_check(pose.animation == &"attack" and not pose.is_playing() and pose.sprite.frame == 0,
+		"CAST: a visual without a cast action holds the first frame of the move's animation")
+	await _step(20)
+	_check(ogre.is_casting() and absf(ogre.cast_left() - 2.0 / 3.0) < 0.02 and absf(ogre.cast_progress() - 1.0 / 3.0) < 0.02 and ogre.global_position.distance_to(at) < 0.5
+		and ogre.velocity == Vector2.ZERO and ogre.attack_time == 0.0 and _strikes_of(ogre).is_empty() and pose.sprite.frame == 0,
+		"CAST: 20 frames into a 1 s cast the monster has not moved, the bar is a third full, the motion has still not begun and the pose is the held first frame")
+	var ticks := 0
+	while ogre.is_casting() and ticks < 90:
+		await _step(1)
+		ticks += 1
+	_check(ticks >= 37 and ticks <= 42 and not ogre.is_casting() and ogre.state == Entity.State.ATTACK and ogre.attack_time < 0.05 and pose.is_playing()
+		and finished == [[ogre, wind]] and broken.is_empty(),
+		"CAST: the cast ends after its second - the motion starts from its first frame, the pose plays again, and cast_finished is reported once  [%d more frames]" % ticks)
+	var opened := await _until(func() -> bool: return not _strikes_of(ogre).is_empty(), 30)
+	_check(opened and ogre.attack_time >= wind.active_from, "CAST: the hit window opens 0.21 s after the motion began - 0.21 s after the cast, not after the move started")
+	await _until(func() -> bool: return ogre.state != Entity.State.ATTACK, 90)
+
+	# ---- 读条被打断: 挨了有受击反应的一下 / 被上了控制类异常状态 -> 断, 后面的动作和判定都没有
+	finished.clear()
+	ogre.start_attack(wind)
+	await _step(10)
+	var hp0 := ogre.hp
+	ogre.take_hit(player, Hitbox.new(player, hit_def))
+	_check(broken == [[ogre, wind]] and not ogre.is_casting() and ogre.cast_left() == 0.0 and ogre.cast_progress() == 0.0 and ogre.state == Entity.State.HURT
+		and ogre.attack_def == null and ogre.hp < hp0,
+		"CAST: a hit with a hurt reaction during the cast breaks it - cast_broken is reported, the move is gone, the hit still hurts")
+	await _step(90)
+	_check(finished.is_empty() and _strikes_of(ogre).is_empty() and ogre.state == Entity.State.IDLE,
+		"CAST: nothing more comes of a broken move - no cast_finished and no hit, ever")
+	ogre.start_attack(wind)
+	await _step(10)
+	_check(ogre.apply_ailment(stun_spec, player) and broken.size() == 2 and not ogre.is_casting() and ogre.is_stunned() and ogre.attack_def == null,
+		"CAST: a control ailment landing during the cast stuns the caster and breaks the cast on the spot")
+	await _until(func() -> bool: return not ogre.is_stunned(), 120)
+	await _step(90)
+	_check(finished.is_empty(), "CAST: the stunned caster's move is gone too")
+	finished.clear()
+	broken.clear()
+	ogre.start_attack(wind)
+	await _step(10)
+	_check(ogre.apply_ailment(root_spec, player) and ogre.is_rooted() and broken == [[ogre, wind]] and not ogre.is_casting() and ogre.state == Entity.State.IDLE,
+		"CAST: being rooted during the cast breaks it as well - a root has always cancelled the attack in hand")
+	ogre.cure_ailments("root")
+
+	# ---- 死了 / 重生作废的不算打断
+	broken.clear()
+	ogre.start_attack(wind)
+	await _step(5)
+	ogre.reset(at)
+	_check(broken.is_empty() and not ogre.is_casting() and ogre.state == Entity.State.IDLE, "CAST: a respawn cancels the cast without reporting it as broken")
+	ogre.start_attack(wind)
+	await _step(5)
+	ogre.die()
+	_check(broken.is_empty() and ogre.is_dead() and not ogre.is_casting(), "CAST: dying mid-cast is not a broken cast either")
+
+	# ---- 霸体的读条打不断: 这一招自己霸体 / 写了 cast_armor: true / 常驻霸体的怪。顿帧里读条的钟也停、定格的姿势还按着
+	await _clear_field(main)
+	var plate := _spawn_monster(main, "t_chanter", Vector2(700.0, lane))
+	var plate_wind: AttackDef = plate.skills[1]
+	plate.cast_finished.connect(func(e: Entity, d: AttackDef) -> void: finished.append([e, d]))
+	finished.clear()
+	broken.clear()
+	plate.start_attack(plate_wind)
+	await _step(10)
+	plate.take_hit(player, Hitbox.new(player, hit_def))
+	_check(plate.is_casting() and plate.state == Entity.State.ATTACK and plate.has_super_armor() and plate.hitstop == 0.0 and broken.is_empty(),
+		"CAST: a hit does not break the cast of an armoured move - super armour holds through the bar, and as ever an armoured hit only costs HP")
+	# 顿帧: 打出这一下的人挨的(它先前放出去的持续区域 / 召唤物这时候打中了谁, 见 BattleSpace)。读条的钟跟着停, 定格的姿势顿帧完了还按着
+	plate.apply_hitstop(0.1)
+	var left := plate.cast_left()
+	await _step(3)
+	_check(absf(plate.cast_left() - left) < 0.001 and plate.hitstop > 0.0, "CAST: the cast's clock stands still during the hitstop")
+	var stopped := await _until(func() -> bool: return plate.hitstop <= 0.0, 20)
+	await _step(3)
+	var pose2 := plate.anim as SpriteAnim
+	_check(stopped and plate.is_casting() and plate.cast_left() < left and not pose2.is_playing() and pose2.sprite.frame == 0,
+		"CAST: once the hitstop is over the bar goes on from where it stood, the pose still held")
+	await _until(func() -> bool: return not plate.is_casting(), 120)
+	_check(finished == [[plate, plate_wind]] and broken.is_empty(), "CAST: ...and the armoured move still goes off when the bar is full")
+	plate.reset(plate.global_position)
+	finished.clear()
+	plate.start_attack(plate_wind)
+	await _step(5)
+	_check(not plate.apply_ailment(stun_spec, player) and plate.is_casting() and not plate.is_stunned(), "CAST: a control ailment cannot land on an armoured cast")
+	plate.reset(plate.global_position)
+	var guarded: AttackDef = plate.skills[2]
+	finished.clear()
+	broken.clear()
+	plate.start_attack(guarded)
+	await _step(10)
+	_check(plate.has_super_armor() and not guarded.super_armor, "CAST: cast_armor: true makes the bar armoured although the move itself is not")
+	plate.take_hit(player, Hitbox.new(player, hit_def))
+	_check(plate.is_casting() and plate.state == Entity.State.ATTACK and broken.is_empty(), "CAST: ...so the hit does not break it")
+	plate.reset(plate.global_position)
+
+	# ---- 常驻霸体的怪: 普通的读条打不断; 写了 cast_armor: false 的读条打得断(挨打 / 被上控制), 物理护盾的霸体也罩不住它
+	var lord := _spawn_monster(main, "t_chant_lord", Vector2(700.0, lane))
+	var hard: AttackDef = lord.skills[0]
+	var crack: AttackDef = lord.skills[1]
+	lord.start_attack(hard)
+	await _step(10)
+	lord.take_hit(player, Hitbox.new(player, hit_def))
+	_check(lord.is_casting() and lord.state == Entity.State.ATTACK and broken.is_empty(), "CAST: a monster in permanent super armour casts through hits")
+	lord.reset(lord.global_position)
+	lord.start_attack(crack)
+	await _step(10)
+	_check(not lord.has_super_armor() and lord.apply_ailment(stun_spec, player) and broken == [[lord, crack]] and lord.is_stunned() and not lord.is_casting(),
+		"CAST: cast_armor: false opens the bar of even a permanently armoured boss - a stun lands and breaks the cast")
+	await _until(func() -> bool: return not lord.is_stunned(), 120)
+	lord.reset(lord.global_position)
+	broken.clear()
+	lord.start_attack(crack)
+	await _step(10)
+	lord.take_hit(player, Hitbox.new(player, hit_def))
+	_check(broken == [[lord, crack]] and lord.state == Entity.State.HURT and not lord.is_casting(), "CAST: ...and a hit with a hurt reaction breaks it too")
+	lord.reset(lord.global_position)
+	lord.gain_shield(CharacterDB.Shield.PHYSICAL, -1.0, 100)
+	broken.clear()
+	lord.start_attack(crack)
+	await _step(10)
+	var lord_hp := lord.hp
+	lord.take_hit(player, Hitbox.new(player, hit_def))
+	_check(lord.hp == lord_hp and broken == [[lord, crack]] and not lord.is_casting(),
+		"CAST: a physical shield's armour does not cover a cast that says cast_armor: false - the hit is swallowed by the shield, the cast still breaks")
+	lord.shields.clear()
+	lord.reset(lord.global_position)
+
+	# ---- 攻速: 怪物的读条时间跟着攻速压(中了霜冻读得慢); 压的是自己的一份, 表里那份不动
+	lord.attack_speed = 0.5
+	var slow: AttackDef = lord._timed(hard)
+	_check(hard.cast_time == 1.0 and is_equal_approx(slow.cast_time, 2.0) and is_equal_approx(slow.duration, 1.2) and slow.cast_armor == -1,
+		"CAST: the monster's attack speed squeezes the cast with the rest of the timeline (half speed: 1 s of casting takes 2 s) without touching the table's copy")
+	lord.attack_speed = 1.0
+
+	# ---- 怪物真的出招(AI): 读条开始的那一刻就报技能名(头顶飘)、冷却和两次出手的间隔都加上读条的时间; 普攻的读条不算技能
+	await _clear_field(main)
+	var chanter := _spawn_monster(main, "t_chanter", Vector2(640.0, lane))
+	var casts: Array = []
+	battle.monster_skill.connect(func(m: Monster, s: MonsterDef.Skill) -> void: casts.append([m, s.display_name]))
+	player.reset(_at(main, Vector2(600.0, lane)))
+	chanter.attack_range = 0.0   # 普攻够不着了: 能出的只有技能
+	chanter._skill_cooldowns = PackedFloat32Array([0.0, 99.0, 99.0, 99.0])
+	chanter.velocity = Vector2(200.0, 0.0)   # 出手前还带着走路的速度
+	var cx := chanter.global_position
+	chanter.ai_enabled = true
+	await _step(1)
+	_check(chanter.is_casting() and chanter.velocity == Vector2.ZERO and chanter.global_position == cx and chanter.casting_skill() == chanter.def.skills[0]
+		and casts == [[chanter, "T Wind-Up"]] and _floating(main, "T Wind-Up")
+		and absf(chanter._skill_cooldowns[0] - 6.6) < 0.02 and absf(chanter._cooldown - (chanter.attack_cooldown + 1.6)) < 0.02,
+		"MONSTER CAST: the AI starts a cast-time skill - the name floats at the moment the cast begins, and both the skill's cooldown and the gap between moves start with the cast's second added")
+	chanter.ai_enabled = false
+	await _until(func() -> bool: return not chanter.is_casting(), 120)
+	_check(chanter.state == Entity.State.ATTACK and chanter.casting_skill() == null, "MONSTER CAST: once the cast is over the move itself is on, and nothing is called a cast any more")
+	await _until(func() -> bool: return chanter.state != Entity.State.ATTACK, 120)
+	chanter._cooldown = 0.0
+	chanter._skill_cooldowns.fill(99.0)
+	chanter.attack_range = 300.0
+	casts.clear()
+	chanter.ai_enabled = true
+	await _step(1)
+	_check(chanter.is_casting() and is_equal_approx(chanter.attack_def.cast_time, 0.6) and chanter.casting_skill() == null and casts.is_empty(),
+		"MONSTER CAST: a basic attack written with cast_time casts too - 0.6 s - but it is not a skill: nothing is announced")
+	chanter.ai_enabled = false
+	await _until(func() -> bool: return chanter.state != Entity.State.ATTACK, 120)
+	chanter.attack_speed = 0.5
+	chanter._cooldown = 0.0
+	chanter.ai_enabled = true
+	await _step(1)
+	_check(chanter.is_casting() and is_equal_approx(chanter.attack_def.cast_time, 1.2), "MONSTER CAST: at half attack speed the AI's cast is twice as long")
+	chanter.ai_enabled = false
+	await _until(func() -> bool: return chanter.state != Entity.State.ATTACK, 150)
+	chanter._cooldown = 0.0
+	chanter._skill_cooldowns = PackedFloat32Array([0.0, 99.0, 99.0, 99.0])
+	chanter.attack_range = 0.0
+	chanter.ai_enabled = true
+	await _step(1)
+	_check(chanter.is_casting() and is_equal_approx(chanter.attack_def.cast_time, 2.0) and chanter.casting_skill() == chanter.def.skills[0],
+		"MONSTER CAST: a skill cast at half speed (the move on hand is a squeezed copy) is still named on the bar")
+	chanter.ai_enabled = false
+	await _until(func() -> bool: return chanter.state != Entity.State.ATTACK, 200)
+
+	# ---- 读条的姿势: 一张图的怪物是程序动出来的(往后仰着蓄力, 走完正好是读完的那一刻; 攻速慢的时候条长了、动画也慢, 还是正好走完)
+	await _clear_field(main)
+	var moth := _spawn_monster(main, "t_pic_chanter", Vector2(700.0, lane))
+	var moth_wind: AttackDef = moth.skills[0]
+	moth.start_attack(moth_wind)
+	var pic := moth.anim as PictureAnim
+	_check(pic.animation == &"cast" and pic.is_playing() and is_equal_approx(pic.length("cast"), 1.0) and pic.progress() == 0.0 and pic.pose.rotation == 0.0,
+		"CAST POSE: a picture's monster plays a cast action while the bar runs - as long as the cast")
+	await _until(func() -> bool: return pic.progress() >= 0.5, 90)
+	_check(moth.is_casting() and pic.pose.rotation < -deg_to_rad(7.0) and pic.pose.scale.x > 1.0 and pic.pose.scale.y < 1.0,
+		"CAST POSE: half-way the picture leans back and crouches a little, charging")
+	var late := await _until(func() -> bool: return pic.progress() >= 0.9, 90)
+	_check(late and moth.is_casting() and pic.pose.rotation < -deg_to_rad(13.5) and absf(pic.progress() - moth.cast_progress()) < 0.02,
+		"CAST POSE: the pose and the bar run together - nine tenths of the way it leans almost all the way back")
+	await _until(func() -> bool: return not moth.is_casting(), 30)
+	_check(pic.animation == &"attack", "CAST POSE: the move's animation starts when the cast ends")
+	await _until(func() -> bool: return moth.state != Entity.State.ATTACK, 120)
+	moth.attack_speed = 0.5
+	moth.start_attack(moth._timed(moth_wind))
+	_check(is_equal_approx(moth.cast_total(), 2.0) and is_equal_approx(pic.length("cast"), 1.0),
+		"CAST POSE: at half attack speed the cast is 2 s and the cast action plays at half speed - it still ends with the bar")
+	var waited := 0
+	while pic.progress() < 0.5 and waited < 120:
+		await _step(1)
+		waited += 1
+	_check(moth.is_casting() and waited > 50 and absf(moth.cast_progress() - 0.5) < 0.04 and pic.pose.rotation < -deg_to_rad(7.0),
+		"CAST POSE: ...half-way through the slowed cast (after a whole second) the pose is half-way too  [%d frames]" % waited)
+	await _until(func() -> bool: return not moth.is_casting(), 90)
+
+	# ---- 画面里有 cast 这个动作的(骨架 / 精灵图里做了的)播它, 读完了动作才从头播
+	var ghost := Entity.new()
+	_room(main).world.add_child(ghost)
+	var fake := CastAnim.new()
+	ghost.anim = fake
+	ghost.start_attack(AttackDef.make({"cast_time": 0.25, "duration": 0.3}))
+	_check(fake.animation == &"cast" and fake.is_playing() and fake.restarted and not ghost.anim.is_paused() and is_equal_approx(ghost.cast_total(), 0.25),
+		"CAST POSE: a visual that has a cast action plays it during the bar - a short cast stays short (0.25 s)")
+	await _until(func() -> bool: return not ghost.is_casting(), 60)
+	_check(fake.animation == &"attack" and fake.restarted, "CAST POSE: ...and the move itself starts from its head once the cast is over")
+	ghost.queue_free()
+
+	# ---- 人物的读条技能: 按下去就开始读条(动不了、后摇取消管不着、再按技能没反应), MP 和冷却出手那一刻就扣; 读完才真的放出去(发 skill_cast)
+	await _clear_field(main)
+	_use_cast_skills()
+	_check(SkillDB.errors.is_empty(), "CAST RULES: the probe skills load clean  %s" % str(SkillDB.errors))
+	player.reset(_at(main, Vector2(400.0, lane)))
+	var book := player.skills
+	book.add_sp(1000)
+	var slots := ["v_chant", "v_hymn", "v_plate_chant", "v_soft_hymn", "war_cry", "rising_slash"]
+	for i in slots.size():
+		book.learn(slots[i], player.level)
+		book.set_slot(i, slots[i])
+	player.mp_regen = 0.0   # 学技能会刷新能力(回复量算回来): 关自然回复放在它后面
+	var went: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: went.append(def.id))
+	player.cast_finished.connect(func(_e: Entity, d: AttackDef) -> void: finished.append(d))
+	finished.clear()
+	broken.clear()
+	var chant_def := SkillDB.skill("v_chant")
+	var hymn_def := SkillDB.skill("v_hymn")
+	var pp := player.anim as SpriteAnim
+	var mp0 := float(player.max_mp)
+	player.mp = mp0
+	_check(player.try_cast(0) and player.is_casting() and is_equal_approx(player.cast_left(), 1.0) and is_equal_approx(player.mp, mp0 - 10.0)
+		and book.cooldown_left("v_chant") > 5.9 and went.is_empty() and player.state == Entity.State.ATTACK and not pp.is_playing() and pp.animation == &"attack",
+		"PLAYER CAST: pressing a cast-time skill starts the bar at once - MP is paid and the cooldown starts, but the skill has not gone off; the pose is the held first frame of its motion")
+	var px := player.global_position.x
+	Input.action_press("move_right")
+	await _step(20)
+	_check(player.is_casting() and absf(player.global_position.x - px) < 0.5 and went.is_empty() and is_equal_approx(player.mp, mp0 - 10.0)
+		and not player.try_cast(1) and book.cooldown_left("v_hymn") == 0.0,
+		"PLAYER CAST: holding a direction neither moves the caster nor cuts the cast short, and another skill key does nothing while the bar runs")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	_check(went == ["v_chant"] and finished.size() == 1 and player.state == Entity.State.ATTACK and pp.is_playing(),
+		"PLAYER CAST: when the bar is full the skill goes off - skill_cast fires once and the motion plays")
+	Input.action_release("move_right")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+
+	# ---- 被打断了: 技能不放出来, MP 和冷却照扣
+	var foe := _spawn_monster(main, "t_chanter", Vector2(1000.0, 380.0))   # 挨的那一下的来源(AI 关着, 不参战)
+	player.reset(_at(main, Vector2(400.0, lane)))
+	player.mp_regen = 0.0
+	book.reset_cooldowns()
+	player.mp = mp0
+	went.clear()
+	finished.clear()
+	broken.clear()
+	player.try_cast(0)
+	await _step(10)
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	_check(broken.size() == 1 and broken[0][0] == player and not player.is_casting() and player.state == Entity.State.HURT and went.is_empty()
+		and is_equal_approx(player.mp, mp0 - 10.0) and book.cooldown_left("v_chant") > 3.0,
+		"PLAYER CAST: a hit during the bar breaks the cast - cast_broken is reported for the player, the skill never goes off, and the MP and the cooldown stay spent")
+	await _step(120)
+	_check(went.is_empty() and finished.is_empty(), "PLAYER CAST: nothing comes of the broken skill afterwards")
+
+	# ---- 增益技能: 读条期间还没上、没回血; 读完才上; 打断了就永远不上
+	var half := player.max_hp * 0.5
+	player.reset(_at(main, Vector2(400.0, lane)))
+	player.mp_regen = 0.0
+	book.reset_cooldowns()
+	player.hp = half
+	player.mp = mp0
+	went.clear()
+	finished.clear()
+	broken.clear()
+	_check(player.try_cast(1) and player.is_casting() and player.buffs().is_empty() and player.hp == half,
+		"PLAYER CAST: a cast-time buff is not on and has not healed while the bar runs")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	_check(went == ["v_hymn"] and player.buffs().has("v_hymn") and is_equal_approx(player.hp - half, roundf(player.max_hp * 0.2)),
+		"PLAYER CAST: the buff lands and heals when the bar is full")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	player._tick_buffs(11.0)   # 重生不丢增益: 让上一首到期
+	player.reset(_at(main, Vector2(400.0, lane)))
+	player.mp_regen = 0.0
+	book.reset_cooldowns()
+	player.hp = half
+	player.mp = mp0
+	went.clear()
+	broken.clear()
+	player.try_cast(1)
+	await _step(10)
+	var hp_b := player.hp
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	_check(not player.is_casting() and player.buffs().is_empty() and player.hp < hp_b and player.hp >= hp_b - 10.0 and went.is_empty() and broken.size() == 1,
+		"PLAYER CAST: a buff whose cast is broken never lands and never heals - only the hit is felt")
+	await _step(120)
+	_check(went.is_empty() and player.buffs().is_empty() and player.hp <= hp_b, "PLAYER CAST: ...and it does not land later either")
+
+	# ---- 霸体的读条技能: 挨打不断; 写了 cast_armor: false 的读条期间不霸体——哪怕技能自己霸体、身上还挂着霸体的增益
+	player.reset(_at(main, Vector2(400.0, lane)))
+	player.mp_regen = 0.0
+	book.reset_cooldowns()
+	player.mp = mp0
+	broken.clear()
+	player.try_cast(2)
+	await _step(10)
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	_check(player.is_casting() and player.state == Entity.State.ATTACK and broken.is_empty() and player.has_super_armor(),
+		"PLAYER CAST: an armoured cast-time skill casts through hits - super armour holds for the whole bar")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	player.reset(_at(main, Vector2(400.0, lane)))
+	player.mp_regen = 0.0
+	book.reset_cooldowns()
+	player.mp = mp0
+	player.try_cast(4)   # 战吼: 带霸体的增益
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	_check(player.has_super_armor() and not player.is_casting(), "PLAYER CAST: for a start the player is armoured by a buff")
+	book.reset_cooldowns()
+	player.mp = mp0
+	broken.clear()
+	var sx := player.global_position.x
+	_check(player.try_cast(3) and player.is_casting() and not player.has_super_armor(),
+		"PLAYER CAST: cast_armor: false takes the armour off the bar even though the skill says armor and an armour buff is on")
+	await _step(5)
+	Input.action_press("move_right")   # 这个技能的取消点是 0: 读条没完, 按着方向也取消不了
+	await _step(20)
+	_check(player.is_casting() and absf(player.global_position.x - sx) < 0.5 and not player.has_super_armor(),
+		"PLAYER CAST: a cast-time skill whose cancel point is 0 cannot be cut short by a direction while the bar runs - its motion has not begun")
+	Input.action_release("move_right")
+	await _step(5)
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	_check(not player.is_casting() and broken.size() == 1 and player.state == Entity.State.HURT and player.has_super_armor(),
+		"PLAYER CAST: ...so the hit breaks it; once the cast is over the buff's armour is back")
+	player._tick_buffs(11.0)   # 战吼到期
+
+	# ---- 速度: 读条时间跟着这个技能跟的那个速度(写了 speed: cast 的跟施放速度, 别的跟攻速), 条按这个长走
+	player.reset(_at(main, Vector2(400.0, lane)))
+	player.mp_regen = 0.0
+	book.reset_cooldowns()
+	player.mp = mp0
+	player.cast_speed = 1.6
+	player.attack_speed = 1.25
+	var rising := SkillDB.skill("rising_slash")
+	_check(is_equal_approx(player.cast_time(chant_def), 0.625) and is_equal_approx(player.cast_time(hymn_def), 0.8) and player.cast_time(rising) == 0.0,
+		"PLAYER CAST: the bar's length is the table's cast_time divided by the speed the skill follows - the cast speed for one written speed: cast, the attack speed for the rest")
+	went.clear()
+	player.try_cast(0)
+	_check(player.is_casting() and is_equal_approx(player.cast_total(), 0.625) and is_equal_approx(player.mp, mp0 - 10.0), "PLAYER CAST: the bar that runs is that long")
+	var short_left := player.cast_left()
+	await _step(10)
+	_check(absf(player.cast_left() - (short_left - 10.0 / 60.0)) < 0.02, "PLAYER CAST: ...and it runs down in real time")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	_check(went == ["v_chant"], "PLAYER CAST: the skill goes off at the end of the shortened bar")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	book.reset_cooldowns()
+	player.mp = mp0
+	player.try_cast(1)
+	_check(player.is_casting() and is_equal_approx(player.cast_total(), 0.8), "PLAYER CAST: a buff's bar follows the attack speed (1 s at 1.25x = 0.8 s)")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	_check(went == ["v_chant", "v_hymn"], "PLAYER CAST: ...and the buff goes off at its end")
+	player.cast_speed = 1.0
+	player.attack_speed = 1.0
+	await _drop(main)
+
+	# ---- 带属性的读条技能: 纹章也是读完才得(女巫师)
+	var witch_main := await _spawn_sorceress()
+	var witch := _player(witch_main)
+	_pacify(witch_main)
+	witch.skills.add_sp(200)
+	witch.skills.learn("v_chant", witch.level)
+	witch.skills.set_slot(0, "v_chant")
+	witch.mp = float(witch.max_mp)
+	witch.mp_regen = 0.0
+	_check(witch.try_cast(0) and witch.is_casting() and witch.sigil_count() == 0,
+		"PLAYER CAST: a cast-time spell with an element earns its sigil when it goes off - none while the bar runs")
+	await _until(func() -> bool: return not witch.is_casting(), 90)
+	_check(witch.sigil_count() == 1, "PLAYER CAST: ...and one Fire sigil once it has gone off")
+	await _drop(witch_main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty(), "CAST RULES: the real tables are back")
+
+
+# ---------------------------------------------------------------- 读条: 界面
+## 施法条(和 DNF 顶上的"某某 正在施放 某技能"一样): 人物在读条、这个房间里有精英 / Boss 在读条时挂在屏幕上方——名字 / is casting / 技能名 + 进度;
+## 人物优先、再 Boss、再精英; 普通怪的不报; 被打断的报一声(Cast interrupted, 停在断的那一刻, 留 1.2 秒); 读条期间霸体的描金边;
+## 摆的位置不压面板; 被开着的窗口压到 / 面板收起来的时候不显示; 技能提示框的施放时间一行; 状态面板的姿势一行; 中文
+func _test_cast_ui() -> void:
+	_use_cast_skills()
+	_use_cast_probes()
+	var main := await _spawn_main()
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var battle: BattleSpace = main.get_node("Battle")
+	var bar: Control = hud.cast_bar()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and bar != null and not bar.visible and bar.caster == null and bar.text() == "" and bar.phrase() == "is casting",
+		"CAST UI: there is one cast bar, hidden while nobody is casting")
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var lane := 416.0
+	var hit_def := AttackDef.make({"damage": 5, "hitstop": 0.0, "stun": 0.3, "knockback": 0.0, "launch": 0.0})
+	var book := player.skills
+	book.add_sp(1000)
+	var slots := ["v_chant", "v_hymn", "v_plate_chant", "v_soft_hymn", "war_cry", "rising_slash"]
+	for i in slots.size():
+		book.learn(slots[i], player.level)
+		book.set_slot(i, slots[i])
+	player.mp_regen = 0.0
+	var clear_of_panels := func() -> bool:
+		var r: Rect2 = bar.get_global_rect()
+		if bar.get_global_rect().intersects(hud._help.get_global_rect()):
+			return false
+		for panel in [hud._status, hud._town_panel]:
+			if panel.visible and r.intersects(panel.get_global_rect()):
+				return false
+		if hud._banner.modulate.a > 0.0 and r.intersects(hud._banner.get_global_rect()):
+			return false
+		return r.position.x >= 0.0 and r.position.y >= 0.0 and r.end.x <= 1280.0 and r.end.y <= 720.0
+	await _mouse_move(Vector2(-200.0, -200.0))
+
+	# ---- 人物在读条: 名字(不翻译) + is casting + 技能名, 条按读的进度走; 摆在屏幕里、不压着两边的面板
+	var who: String = hud.player_name()
+	player.mp = float(player.max_mp)
+	hud.show_banner("Test Room", Color.WHITE, 8.0)   # 横幅挂着的时候也不压它
+	player.try_cast(0)
+	await _step(12)
+	var mid: float = bar.progress
+	_check(bar.visible and bar.caster == player and bar.text() == "%s  is casting  V Chant" % who and bar.skill == "V Chant" and bar.color == UiKit.MP_COLOR
+		and not bar.broken and not bar.armored and mid > 0.1 and mid < 0.3 and absf(mid - player.cast_progress()) < 0.03 and clear_of_panels.call() and not bar.get_global_rect().intersects(hud._combo.get_global_rect()),
+		"CAST UI: the player casting shows the bar - name, is casting, the skill's name - a quarter full a moment into the cast, placed inside the screen over neither panel nor the combo readout  [%.2f]" % mid)
+	await _step(30)
+	_check(bar.progress > mid + 0.3 and bar.progress <= 1.0 and absf(bar.progress - player.cast_progress()) < 0.03, "CAST UI: the bar fills as the cast goes on")
+	_check(_hud_label(main, "height").ends_with("(casting)"), "CAST UI: the status panel's stance line says (casting) while the bar runs")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	await _step(2)
+	_check(not bar.visible and not _hud_label(main, "height").ends_with("(casting)"), "CAST UI: the cast over, the bar goes and the stance line is back to normal")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+
+	# ---- 被打断了: 同一条位置上报一声——名字 + Cast interrupted(红字), 条停在断的那一刻(灰的), 留 1.2 秒; 这期间又有谁读条就换成那一条
+	var foe := _spawn_monster(main, "t_chanter", Vector2(1000.0, 380.0))   # 挨的那一下的来源(AI 关着)
+	player.mp = float(player.max_mp)
+	book.reset_cooldowns()
+	player.try_cast(0)
+	await _step(30)
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	await _step(2)
+	var froze: float = bar.progress
+	_check(bar.visible and bar.broken and bar.caster == player and bar.text() == "%s  Cast interrupted" % who and bar.phrase() == "Cast interrupted" and froze > 0.3 and froze < 0.6,
+		"CAST UI: a broken cast is reported in the same place - the name and Cast interrupted, the bar stopped where it broke  [%.2f]" % froze)
+	await _step(40)
+	_check(bar.visible and bar.broken and bar.progress == froze, "CAST UI: the report stays a while with the bar frozen")
+	await _step(50)
+	_check(not bar.visible and bar.caster == null, "CAST UI: ...for 1.2 s, then the bar goes")
+	player.mp = float(player.max_mp)
+	book.reset_cooldowns()
+	player.try_cast(0)
+	await _step(30)
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	await _step(2)
+	var was_broken: bool = bar.broken
+	await _until(func() -> bool: return player.state == Entity.State.IDLE, 60)   # 硬直过了(报信还留着)
+	player.mp = float(player.max_mp)
+	book.reset_cooldowns()
+	player.try_cast(0)
+	await _step(12)
+	_check(was_broken and not bar.broken and bar.caster == player and bar.text() == "%s  is casting  V Chant" % who and bar.progress < 0.3,
+		"CAST UI: a new cast takes the bar back from the report at once")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	await _step(2)
+	_check(not bar.visible, "CAST UI: ...and when that cast is over the old report does not come back")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+
+	# ---- 怪物: 精英 / Boss 的读条挂在条上(名字 = 头顶的那个, 精英绿 / Boss 橙), 出的是普攻写"普通攻击"; 普通怪的读条只有姿势
+	var elite := _spawn_monster(main, "t_chanter", Vector2(900.0, lane))
+	elite.rank = Monster.Rank.ELITE
+	var wind: AttackDef = elite.skills[0]
+	elite.start_attack(wind)
+	await _step(6)
+	_check(bar.visible and bar.caster == elite and bar.text() == "T Chanter  is casting  T Wind-Up" and bar.skill == "T Wind-Up"
+		and bar.color == MonsterTag.rank_color(Monster.Rank.ELITE) and not bar.armored and absf(bar.progress - elite.cast_progress()) < 0.03,
+		"CAST UI: an elite's cast is on the bar - its name, is casting and the move's name, in the elite colour")
+	elite.reset(elite.global_position)
+	elite.start_attack(elite.attack)
+	await _step(6)
+	_check(bar.caster == elite and bar.text() == "T Chanter  is casting  its attack", "CAST UI: a basic attack with a cast names no skill - the bar says its attack")
+	elite.reset(elite.global_position)
+	var normal := _spawn_monster(main, "t_chanter", Vector2(1000.0, 300.0))
+	normal.start_attack(normal.skills[0])
+	await _step(6)
+	_check(normal.is_casting() and not bar.visible and bar.caster == null, "CAST UI: a normal monster's cast gets no bar - only the pose")
+	normal.reset(normal.global_position)
+	var plate_m := _spawn_monster(main, "t_chanter", Vector2(700.0, 300.0))
+	plate_m.rank = Monster.Rank.ELITE
+	plate_m.start_attack(plate_m.skills[1])
+	await _step(6)
+	_check(bar.caster == plate_m and bar.armored, "CAST UI: an armoured cast is marked - gold edge on the bar")
+	plate_m.reset(plate_m.global_position)
+	var boss := _spawn_monster(main, "t_chant_lord", Vector2(800.0, 360.0))
+	boss.rank = Monster.Rank.BOSS
+	var elite2 := _spawn_monster(main, "t_chanter", Vector2(950.0, 480.0))
+	elite2.rank = Monster.Rank.ELITE
+	elite.reset(elite.global_position)
+	elite.start_attack(wind)   # 先登记的那只精英
+	elite2.start_attack(elite2.skills[0])
+	boss.start_attack(boss.skills[0])
+	await _step(6)
+	_check(bar.caster == boss and bar.text() == "T Chant Lord  is casting  T Hard Wind-Up" and bar.color == MonsterTag.rank_color(Monster.Rank.BOSS) and bar.armored
+		and elite.is_casting() and elite2.is_casting(),
+		"CAST UI: with elites and a boss all casting the bar follows the boss, registered before them or after")
+	boss.reset(boss.global_position)
+	await _step(2)
+	_check(bar.caster != boss and bar.caster != null and bar.color == MonsterTag.rank_color(Monster.Rank.ELITE), "CAST UI: the boss done, an elite that is still casting gets the bar")
+	elite.reset(elite.global_position)
+	elite2.reset(elite2.global_position)
+	player.cast_speed = 2.0   # 人物的读条缩成 0.5 秒
+	player.mp = float(player.max_mp)
+	book.reset_cooldowns()
+	player.try_cast(0)
+	await _step(6)
+	boss.start_attack(boss.skills[0])   # 人物读到一半时 Boss 开始读条
+	await _step(6)
+	_check(bar.caster == player and boss.is_casting(), "CAST UI: ...but the player's own cast comes first")
+	await _until(func() -> bool: return not player.is_casting(), 90)
+	await _step(1)
+	_check(bar.caster == boss and boss.is_casting(), "CAST UI: the player's cast over, the bar goes to the boss that is still casting")
+	player.cast_speed = 1.0
+	boss.reset(boss.global_position)
+	boss.start_attack(boss.skills[1])
+	await _step(6)
+	_check(bar.caster == boss and not bar.armored, "CAST UI: the boss's cast written cast_armor: false is not marked armoured")
+	boss.reset(boss.global_position)
+	elite2.reset(elite2.global_position)
+	elite2.start_attack(elite2.skills[0])
+	await _step(6)
+	var shown2 := bar.visible
+	elite2.arena = null   # 不在人物这个房间里的
+	await _step(2)
+	_check(shown2 and elite2.is_casting() and not bar.visible, "CAST UI: a caster that is not in the player's room is not on the bar")
+	elite2.arena = player.arena
+	elite2.reset(elite2.global_position)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	# 精英的读条被打断: 也报一声(普通怪的不报)
+	elite.start_attack(wind)
+	await _step(30)
+	elite.take_hit(player, Hitbox.new(player, hit_def))
+	await _step(2)
+	_check(bar.visible and bar.broken and bar.caster == elite and bar.text() == "T Chanter  Cast interrupted" and bar.color == MonsterTag.rank_color(Monster.Rank.ELITE),
+		"CAST UI: an elite's broken cast is reported too - its name and the colour")
+	await _step(80)
+	normal.start_attack(normal.skills[0])
+	await _step(10)
+	normal.take_hit(player, Hitbox.new(player, hit_def))
+	await _step(2)
+	_check(not bar.visible, "CAST UI: a normal monster's broken cast is not reported")
+	normal.reset(normal.global_position)
+
+	# ---- 面板收起来(截图 / 真正玩的时候关着) / 被开着的窗口压到: 不显示
+	elite.start_attack(wind)
+	await _step(6)
+	var shown := bar.visible
+	hud.set_panels_hidden(true)
+	await _step(2)
+	_check(shown and bar.visible and elite.is_casting() and bar.get_global_rect().position.is_equal_approx(Vector2(440.0, 16.0)),
+		"CAST UI: with every panel stowed (as the capture script does for the real-play look) the cast bar stays - dead centre at the top")
+	hud.set_panels_hidden(false)
+	await _step(2)
+	_check(bar.visible and not bar.get_global_rect().position.is_equal_approx(Vector2(440.0, 16.0)), "CAST UI: ...and back under the panels with them")
+	# ---- 两边的面板都没有的时候(真正玩的时候: 没有说明面板、状态面板关着、没有追踪的任务): 正中, 顶在屏幕上沿(和 DNF 一样)
+	Game.dev_mode = false
+	hud._status_wanted = false
+	await _step(2)
+	_check(bar.visible and not hud._help.is_visible_in_tree() and not hud._status.is_visible_in_tree()
+		and bar.get_global_rect().position.is_equal_approx(Vector2(440.0, 16.0)),
+		"CAST UI: with neither panel on the bar sits centred at the very top of the screen, as in DNF  [%s]" % str(bar.get_global_rect()))
+	Game.dev_mode = true
+	hud._status_wanted = true
+	await _step(2)
+	_check(bar.visible and not bar.get_global_rect().position.is_equal_approx(Vector2(440.0, 16.0)), "CAST UI: the panels back, the bar goes back below the help panel")
+	var rect: Rect2 = bar.get_global_rect()
+	await _press("toggle_skills")
+	await _step(6)
+	var covers := false
+	for r in UiWindow.open_rects():
+		covers = covers or rect.intersects(r)
+	_check(bar.visible == (not covers), "CAST UI: a window over the bar hides it (the skill window %s)" % ("covers it here" if covers else "misses it here"))
+	await _press("ui_cancel")
+	await _step(6)
+	_check(bar.visible, "CAST UI: the window closed, the bar is back")
+
+	# ---- 技能提示框的施放时间: 读条时间(跟着速度变了的话括号里是技能表的数——短了绿、长了红); 没有读条的技能没有这一行
+	await _press("toggle_skills")
+	await _step(6)
+	var center := func(i: int) -> Vector2: return skills_ui.bar_slot(i).get_global_rect().get_center()
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("Cast Time") == "1.0 s", "CAST UI: the tooltip of a cast-time skill has a Cast Time line")
+	await _mouse_move(center.call(5))
+	_check(not _tooltip_rows(skills_ui).has("Cast Time"), "CAST UI: a skill without a cast has no such line")
+	player.cast_speed = 2.0
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("Cast Time") == "0.5 s  (1.0 s)" and _tooltip_color(skills_ui, "Cast Time") == UiKit.GOOD,
+		"CAST UI: with cast speed 20 the line reads 0.5 s with the table's 1.0 s in brackets, in green")
+	await _mouse_move(center.call(1))
+	_check(_tooltip_rows(skills_ui).get("Cast Time") == "1.0 s", "CAST UI: a skill that follows the attack speed is not moved by the cast speed")
+	player.cast_speed = 0.5
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("Cast Time") == "2.0 s  (1.0 s)" and _tooltip_color(skills_ui, "Cast Time") == UiKit.BAD,
+		"CAST UI: cast speed halved - 2.0 s (1.0 s) in red")
+	player.cast_speed = 1.0
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("ui_cancel")
+	await _step(6)
+
+	# ---- 中文
+	TranslationServer.set_locale("zh_CN")
+	await _step(2)
+	player.mp = float(player.max_mp)
+	book.reset_cooldowns()
+	player.try_cast(0)
+	await _step(12)
+	_check(bar.text() == "%s  正在施放  V Chant" % who and bar.phrase() == "正在施放" and _hud_label(main, "height").ends_with("(读条)"),
+		"CAST UI: in Chinese the bar reads 名字 正在施放 技能名, and the stance line (读条)")
+	player.take_hit(foe, Hitbox.new(foe, hit_def))
+	await _step(2)
+	_check(bar.text() == "%s  施放被打断" % who, "CAST UI: the broken report says 施放被打断")
+	elite.reset(elite.global_position)
+	elite.start_attack(elite.attack)
+	await _step(6)
+	_check(bar.text() == "T Chanter  正在施放  普通攻击", "CAST UI: an unnamed move reads 普通攻击")
+	elite.reset(elite.global_position)
+	await _press("toggle_skills")
+	await _step(6)
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("施放时间") == "1.0 秒", "CAST UI: the tooltip line is 施放时间 / 秒")
+	player.cast_speed = 2.0
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_move(center.call(0))
+	_check(_tooltip_rows(skills_ui).get("施放时间") == "0.5 秒（1.0 秒）", "CAST UI: ...with the brackets in the Chinese way")
+	player.cast_speed = 1.0
+	await _mouse_move(Vector2(-200.0, -200.0))
+	TranslationServer.set_locale("en")
+	await _press("ui_cancel")
+	await _step(2)
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and I18n.t("is casting") == "is casting", "CAST UI: the real tables and the language are back")
+
+
+## 测试用的画面: 有 cast 这个动作的(场景里的精灵图 / 骨架里做了读条动作的那种)。记下最后一次 play 的动作和是不是从头播
+class CastAnim extends EntityAnim:
+	var restarted := false
+
+	func play(action: StringName, restart := false) -> void:
+		restarted = restart
+		super(action, restart)
+
+	func has_animation(action: StringName) -> bool:
+		return action == &"cast"

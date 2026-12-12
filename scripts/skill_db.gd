@@ -64,6 +64,11 @@ extends RefCounted
 ##   cast       {anim: 用哪个动画, duration: 整个动作多长(秒)}; 不写、或者只写一项时, 另一项是 attack / 0.4 秒
 ##   speed      可选, 施放动作跟哪个速度: "attack"(攻击速度, 不写时的默认) / "cast"(施放速度, 读条 / 法术类的技能)。
 ##              整个动作的时间轴按那个速度压缩(判定跟着提前), 动画也跟着快(见 attack / Player._cast_skill); 普攻一直是攻击速度
+##   cast_time  可选(任务 70), 读条时间(秒, > 0): 放它先站着读条这么久, 读完动作才开始; 不写 = 没有读条。读条时间跟着这个技能的速度算(speed)。
+##              读条期间动不了, 挨了有受击反应的一下 / 被上了控制类异常状态就断: 技能没放出来, MP 和冷却照扣(和 DNF 的读条技能一样, 见 Entity)。
+##              读条的技能读完了才真的放出去(发 Player.skill_cast、上增益); 人物读条时 HUD 顶上报一条"某某 正在施放 某技能"
+##   cast_armor 可选(任务 70), 读条期间霸不霸体, 要和 cast_time 一起写: true = 读条期间霸体(挨打不断)/ false = 读条期间不霸体
+##              (哪怕这一招自己写了 armor、身上挂着带霸体的增益)。不写 = 照这一招的 armor
 ##   air        可选, 空中技能(和 DNF 一样逐个技能配; 不写 = 只能在地面上放, 见 Player._cast_skill):
 ##              "cast"   空中也能放, 施放期间照常往下落
 ##              "hover"  空中也能放, 施放期间停在空中(滞空, DNF 的空中射击那种), 动作播完接着落
@@ -198,7 +203,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst", "cancel", "reset", "cancel_from"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time", "cast_armor", "sound", "fx", "armor", "command", "air", "burst", "cancel", "reset", "cancel_from"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
@@ -635,6 +640,21 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		_fail("%s 的 speed 只能是 attack(跟攻击速度) / cast(跟施放速度): '%s'" % [where, str(raw.get("speed"))])
 		speed = SkillDef.SPEED_ATTACK
 	def.speed = speed
+	# 读条(任务 70): cast_time 读条几秒(不写 / 写坏了 = 没有读条); cast_armor 读条期间霸不霸体, 要和 cast_time 一起写才有意义(不然报错、当没写)
+	def.cast_time = 0.0
+	if raw.has("cast_time"):
+		var t = raw["cast_time"]
+		if t is bool or not (t is int or t is float) or not is_finite(float(t)) or float(t) <= 0.0:
+			_fail("%s 的 cast_time 要是一个 > 0 的数(读条几秒): '%s'" % [where, str(t)])
+		else:
+			def.cast_time = float(t)
+	if raw.has("cast_armor"):
+		if not (raw["cast_armor"] is bool):
+			_fail("%s 的 cast_armor 只能是 true / false(读条期间霸不霸体): '%s'" % [where, str(raw["cast_armor"])])
+		elif def.cast_time <= 0.0:
+			_fail("%s 的 cast_armor 要和 cast_time 一起写(没有读条的技能没有读条期间)" % where)
+		else:
+			def.cast_armor = 1 if raw["cast_armor"] else 0
 	# 空中技能: 写错了按"只能在地面上放"算
 	def.air = str(raw.get("air", SkillDef.AIR_NONE))
 	if def.air != SkillDef.AIR_NONE and not SkillDef.AIR_MODES.has(def.air):
@@ -1656,7 +1676,8 @@ static func slot_key(index: int) -> String:
 ## 段上的异常状态按这一级算好(AttackDef.ailment)。
 ## speed 是这个技能跟的那个速度的倍率(攻速 / 施放速度, 见 Player._cast_skill): 整个动作的时间轴除以它(判定跟着提前),
 ## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速。
-## 取消点(任务 68, 后摇取消)每一段都带着(SkillDef.cancel_from / speed, INF = 不能取消): 出招中 attack_def 是当前那一段, Player._tick_recovery 直接读它的
+## 取消点(任务 68, 后摇取消)每一段都带着(SkillDef.cancel_from / speed, INF = 不能取消): 出招中 attack_def 是当前那一段, Player._tick_recovery 直接读它的。
+## 读条(任务 70)也一样带着(SkillDef.cast_time / speed、cast_armor): 出招的时候读的是第一段上的
 static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) -> AttackDef:
 	# 时间轴要除以它, 不能是 0(人物的速度夹在 0.2 以上, 这里只是兜底)
 	speed = maxf(speed, 0.01)
@@ -1667,6 +1688,8 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 		a.anim = def.anim
 		a.duration = def.duration / speed
 		a.cancel_from = def.cancel_from / speed
+		a.cast_time = def.cast_time / speed
+		a.cast_armor = def.cast_armor
 		a.lunge = def.lunge * speed
 		a.speed = speed
 		a.active_from = float(hit["from"]) / speed

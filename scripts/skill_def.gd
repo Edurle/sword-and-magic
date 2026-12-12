@@ -84,6 +84,13 @@ var anim := "attack"
 var duration := 0.4
 ## 施放动作跟哪个速度: SPEED_ATTACK(攻击速度, 不写时的默认) / SPEED_CAST(施放速度)。见 Player._cast_skill
 var speed := SPEED_ATTACK
+## 读条时间(配置里的 cast_time, 任务 70; 没按速度算的秒数): > 0 = 放它先站着读条这么久, 读完动作才开始; 读条期间挨了有受击反应的一下 /
+## 被上了控制类异常状态就断(MP 和冷却照扣, 和 DNF 一样, 见 Entity.is_casting)。跟着这个技能的那个速度算(SkillDB.attack / Player._cast_skill)。
+## 不写是 0 = 没有读条
+var cast_time := 0.0
+## 读条期间霸不霸体(配置里的 cast_armor): -1 = 没写, 照这一招的 super_armor; 0 = 读条期间不霸体(身上的增益给的霸体也罩不住);
+## 1 = 读条期间霸体(见 AttackDef.cast_armor)。要写了 cast_time 才有意义
+var cast_armor := -1
 ## 空中技能的写法(AIR_ 里的一个); 主动技能之外的都是 AIR_NONE
 var air := AIR_NONE
 ## 带不带霸体(配置里的 armor): 攻击技能是施放期间霸体, 增益是增益生效期间霸体

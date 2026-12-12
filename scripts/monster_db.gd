@@ -50,6 +50,11 @@ extends RefCounted
 ##       lunge            可选: 判定生效期间的前冲速度(像素 / 秒, >= 0), 不写是 0
 ##       armor            可选, true = 出这一招的时候霸体(挥到一半挨打不丢动作); 不写是 false
 ##       magic            可选, true = 这一招是魔法伤害(魔法型的怪): 伤害按魔法攻击力算, 目标按魔法防御力减免; 不写是物理伤害
+##       cast_time        可选(任务 70), 读条时间(秒, > 0): 出这一招先站着读条这么久, 读完动作才开始(判定的起止照旧从动作开始算); 不写 = 没有读条。
+##                        按攻速算(中了霜冻读得慢, 见 Monster._compress)。读条期间挨了有受击反应的一下 / 被上了控制类异常状态就断: 这一招没出来, 冷却照走。
+##                        精英 / Boss 读条的时候 HUD 顶上报一条"某某 正在施放 某技能"(普通怪只有姿势)
+##       cast_armor       可选(任务 70), 读条期间霸不霸体, 要和 cast_time 一起写: true = 读条期间霸体(挨打不断)/ false = 读条期间不霸体
+##                        (常驻霸体(armor)的 Boss 读条时也打得断)。不写 = 照这一招的 armor 和怪自己的 armor
 ##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性。这一招的每一段都是这个属性,
 ##                        伤害减完防御之后、乘暴击之前乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
 ##       sound            可选(任务 44): 出这一招的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写不放(人物的招才有 audio.json 的默认)
@@ -117,7 +122,7 @@ const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_spe
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture"]
 ## 一招(普攻 / 技能)共有的字段
-const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits"]
+const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits", "cast_time", "cast_armor"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
 const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
 ## 技能里可以写的字段
@@ -381,6 +386,20 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 		move.duration = 0.4
 	move.lunge = _number(e.get("lunge", 0.0), "%s 的 lunge" % label, 0.0, 0.0)
 	move.super_armor = _flag(e.get("armor", false), "%s 的 armor" % label)
+	# 读条(任务 70): cast_time 读条几秒(不写 / 写坏了 = 没有读条); cast_armor 读条期间霸不霸体, 要和 cast_time 一起写才有意义(不然报错、当没写)
+	move.cast_time = 0.0
+	if e.has("cast_time"):
+		if not _is_number(e["cast_time"]) or float(e["cast_time"]) <= 0.0:
+			_fail("%s 的 cast_time 要是一个 > 0 的数(读条几秒): '%s'" % [label, str(e["cast_time"])])
+		else:
+			move.cast_time = float(e["cast_time"])
+	if e.has("cast_armor"):
+		if not (e["cast_armor"] is bool):
+			_fail("%s 的 cast_armor 只能是 true / false(读条期间霸不霸体): '%s'" % [label, str(e["cast_armor"])])
+		elif move.cast_time <= 0.0:
+			_fail("%s 的 cast_armor 要和 cast_time 一起写(没有读条的招没有读条期间)" % label)
+		else:
+			move.cast_armor = 1 if e["cast_armor"] else 0
 	move.magic = _flag(e.get("magic", false), "%s 的 magic" % label)
 	move.element = _parse_element(e, label)
 	move.sound = AudioDB.parse_sound(e["sound"], "%s 的 sound" % label, _fail) if e.has("sound") else {}
@@ -687,6 +706,8 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.super_armor = move.super_armor
 	a.magic = move.magic
 	a.element = move.element
+	a.cast_time = move.cast_time   # 读条(任务 70): 出招的时候读的是第一段上的
+	a.cast_armor = move.cast_armor
 	a.fx_color = move.fx_color
 	a.fx_size = move.fx_size
 	a.fx = hit.get("fx", {})   # 这一段自己的特效; 一招的 cast 在 _parse_move 里只给了第一段

@@ -523,6 +523,13 @@ func _show_tooltip(view: SkillSlot) -> void:
 	# 重置冷却的技能(配置里的 reset): 放成了别的技能的冷却全没了
 	if def.resets_cooldowns:
 		_row(I18n.t("Cooldown Reset"), I18n.t("All other skills"), UiKit.TEXT)
+	# 读条(配置里的 cast_time, 任务 70): 写身上的速度算出来的实际读条(见 Player.cast_time); 和技能表里的不一样时括号里写原来的, 短了绿字、长了红字
+	if def.cast_time > 0.0:
+		var cast := player.cast_time(def)
+		if is_equal_approx(cast, def.cast_time):
+			_row(I18n.t("Cast Time"), I18n.f("%.1f s", [def.cast_time]), UiKit.TEXT)
+		else:
+			_row(I18n.t("Cast Time"), I18n.f("%.1f s  (%.1f s)", [cast, def.cast_time]), UiKit.GOOD if cast < def.cast_time else UiKit.BAD)
 	# 动作跟攻速还是施放速度(配置里的 speed): 主动技能都有施放动作
 	if def.type == SkillDef.Type.ATTACK or def.type == SkillDef.Type.BUFF:
 		_row(I18n.t("Speed"), I18n.t("Casting Speed") if def.speed == SkillDef.SPEED_CAST else I18n.t("Attack Speed"), UiKit.TEXT)

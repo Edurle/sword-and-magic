@@ -10,6 +10,8 @@ extends CanvasLayer
 ## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
 ## 地牢里底部那一排的上面是精英 / Boss 的大血条(BigBar): 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
 ## 进了有 Boss / 精英的房间在屏幕中央报一下它们的名字(出场提示);
+## 屏幕上方是施法条(CastBar, 任务 70, 和 DNF 顶上的"某某 正在施放 某技能"一样): 人物在读条、或者这个房间里有精英 / Boss 的怪在读条时挂着——
+## 名字 + is casting + 技能名, 下面是读条的进度; 读条被打断的报一声(见 _update_cast_bar);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 ## 开着的窗口压到面板里的哪一行, 那一行先收起来(让位, 见 _yield_to_windows); 窗口的位置在 UiWindow。
@@ -30,14 +32,17 @@ const BANNER_HEIGHT := 56.0
 ## 横幅的图层: 提到最前的窗口(UiWindow.TOP_LAYER)的上面, 提示框(10 / 11)的下面
 const BANNER_LAYER := UiWindow.TOP_LAYER + 1
 
-## 战斗空间: 打中了一只精英 / Boss 时大血条换成跟着它(hit_landed)
+## 战斗空间: 打中了一只精英 / Boss 时大血条换成跟着它(hit_landed); 读条被打断的时候施法条报一声(cast_broken)
 var battle: BattleSpace = null:
 	set(value):
 		if battle != null and is_instance_valid(battle) and battle.hit_landed.is_connected(_on_hit_landed):
 			battle.hit_landed.disconnect(_on_hit_landed)
+		if battle != null and is_instance_valid(battle) and battle.cast_broken.is_connected(_on_cast_broken):
+			battle.cast_broken.disconnect(_on_cast_broken)
 		battle = value
 		if battle != null:
 			battle.hit_landed.connect(_on_hit_landed)
+			battle.cast_broken.connect(_on_cast_broken)
 var game: Game = null
 var player: Player = null
 var dungeon: Dungeon = null:
@@ -91,6 +96,12 @@ var _focus: Monster = null
 var _elite: Monster = null
 ## 大血条是跟着哪个房间的怪(换房间就重新挑)
 var _focus_room: Room = null
+## 施法条(任务 70)和"被打断的那一条"的报信: 谁的读条被打断了、还留多久(秒)、它的名字和颜色
+var _cast_bar: CastBar
+var _broken: Entity = null
+var _broken_left := 0.0
+var _broken_name := ""
+var _broken_color := Color.WHITE
 var _banner: Label
 var _banner_tween: Tween
 var _banner_layer: CanvasLayer
@@ -119,10 +130,11 @@ func _ready() -> void:
 	_build_tracker()
 	_build_vitals()
 	_build_big_bar()
+	_build_cast_bar()
 	_build_banner()
 	_build_combo()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_yield_to_windows()
 	_sync_town_info()
 	if battle == null or player == null or not is_instance_valid(player):
@@ -136,6 +148,7 @@ func _process(_delta: float) -> void:
 		_special_bar.weak_left = player.weakened_left()
 		_special_bar.weak_total = player.weakened_total()
 	_update_big_bar()
+	_update_cast_bar(delta)
 	# 分格 / 命中的信息只有在地城里才有意义
 	if dungeon == null or player.arena == null:
 		return
@@ -174,6 +187,8 @@ func _stance() -> String:
 				return I18n.t("(bloodthirsty)")
 			if player.is_weakened():
 				return I18n.t("(weakened)")
+			if player.is_casting():
+				return I18n.t("(casting)")
 			if player.is_airborne():
 				return I18n.t("(airborne)")
 			return I18n.t("(dashing)") if player.is_dashing() else I18n.t("(grounded)")
@@ -755,6 +770,11 @@ func _build_big_bar() -> void:
 	_big_bar = BigBar.new()
 	_root.add_child(_big_bar)
 
+## 施法条(任务 70): 位置每帧在 _update_cast_bar 里摆
+func _build_cast_bar() -> void:
+	_cast_bar = CastBar.new()
+	_root.add_child(_cast_bar)
+
 ## 连击数: 位置每帧在 _place_combo 里摆。不学那两块面板把锚点放在右边——贴着右边缘、靠 GROW_DIRECTION_BEGIN 往左长的控件,
 ## 改 size 的时候其实还是往右长(4.7.2 实测: offset_right 跟着挪, 右边缘跑出屏幕); 锚点留在左上, 按现在的宽度直接摆 position
 func _build_combo() -> void:
@@ -798,6 +818,113 @@ func special_bar() -> Control:
 ## 精英 / Boss 的大血条, 测试 / 截图用
 func big_bar() -> Control:
 	return _big_bar
+
+## 施法条(人物 / 精英 / Boss 读条的时候才看得见), 测试 / 截图用
+func cast_bar() -> Control:
+	return _cast_bar
+
+# ---------------------------------------------------------------- 施法条
+## 读条被打断的那一条在施法条上留多久(秒), 之后收起来
+const BROKEN_HOLD := 1.2
+
+## 现在该跟谁在读条(施法条一次只跟一条): 人物优先, 再 Boss, 再精英; 普通怪读条不报(只有姿势); 不在人物这个房间里的怪不算。没有 = null
+func _casting_now() -> Entity:
+	if battle == null or player == null or not is_instance_valid(player):
+		return null
+	if player.is_casting():
+		return player
+	var pick: Monster = null
+	for e in battle.entities:
+		var m := e as Monster
+		if m == null or m.rank == Monster.Rank.NORMAL or m.arena != player.arena or not m.is_casting():
+			continue
+		if pick == null or (pick.rank != Monster.Rank.BOSS and m.rank == Monster.Rank.BOSS):
+			pick = m
+	return pick
+
+## 读条的人 / 怪的名字(已翻译; 人物的名字是玩家起的, 不翻译)和它在施法条上的颜色: 人物蓝, 精英绿, Boss 橙(同头顶的名字)
+func _cast_who(e: Entity) -> Array:
+	if e is Player:
+		return [player_name(), UiKit.MP_COLOR]
+	var m := e as Monster
+	return [I18n.t(m.display_name), MonsterTag.rank_color(m.rank)]
+
+## 施法条上写的三样(已翻译): 读条的叫什么、它的颜色(见 _cast_who)、放的这一招叫什么。
+## 怪物出的是普攻的读条、技能没起名字的写"普通攻击"; 人物的技能一定有名字
+func _cast_label(e: Entity) -> Array:
+	var who := _cast_who(e)
+	var skill := ""
+	if e is Player:
+		var def := SkillDB.skill(e.attack_def.skill) if e.attack_def != null else null
+		skill = I18n.t(def.display_name) if def != null else ""
+	else:
+		var s := (e as Monster).casting_skill()
+		skill = I18n.t(s.display_name) if s != null and s.display_name != "" else I18n.t("its attack")
+	return [who[0], who[1], skill]
+
+## 施法条每帧: 有人在读条就跟它(名字 / 技能 / 进度 / 读条期间霸不霸体); 没有人、刚才有一条被打断的, 报那一条(字换成 Cast interrupted,
+## 留 BROKEN_HOLD 秒); 都没有就收起来。位置在 _cast_bar_at 里挑; 被开着的窗口压到的时候收(面板整个收起来了也照常显示: 它就是给玩家看的)
+func _update_cast_bar(delta: float) -> void:
+	var now := _casting_now()
+	if now != null:
+		var what: Array = _cast_label(now)
+		_broken_left = 0.0   # 有人在读条: 刚才被打断的那一条不报了
+		_cast_bar.show_cast(now, what[0], what[1], what[2], now.cast_progress(), now.has_super_armor())
+	elif is_instance_valid(_broken) and _broken_left > 0.0:
+		_broken_left = maxf(_broken_left - delta, 0.0)
+		_cast_bar.show_broken(_broken, _broken_name, _broken_color)
+	else:
+		_cast_bar.hide_cast()
+		return
+	_cast_bar.position = _cast_bar_at()
+	var covered := false
+	for r in UiWindow.open_rects():
+		if _cast_bar.get_global_rect().intersects(r):
+			covered = true
+	_cast_bar.visible = not covered   # 面板整个收起来的时候照常显示(截图 / 真正玩的时候它就是给玩家看的), 位置自己挑(见 _cast_bar_at)
+
+## 一个实体的读条被打断了(BattleSpace.cast_broken): 人物 / 精英 / Boss 的才报(普通怪的读条本来就不挂在施法条上)。
+## 它已经不在读条了, 名字和颜色现在记下; 报不报、报多久见 _update_cast_bar
+func _on_cast_broken(entity: Entity, _def: AttackDef) -> void:
+	if not (entity is Player or (entity is Monster and (entity as Monster).rank != Monster.Rank.NORMAL)):
+		return
+	var who := _cast_who(entity)
+	_broken = entity
+	_broken_name = who[0]
+	_broken_color = who[1]
+	_broken_left = BROKEN_HOLD
+
+## 施法条摆在哪儿(返回它左上角的位置)。三个位置挨个试, 取第一个不压着面板的:
+##   1. 屏幕正中, 顶在屏幕上沿(和 DNF 一样);
+##   2. 左边那一列(说明面板 / 任务追踪栏)和右上角那块面板(状态面板 / 城镇小地图)之间那一带的正中, 也顶在上沿——右上角的面板默认开着、有 600 宽,
+##      正中放不下的时候多半是这儿;
+##   3. 左边那一列的正下方(没有左边那一列就是上沿), 横向在页边距和右上角面板之间居中——开发时的说明面板有 580 宽, 前两个位置都放不下。
+##      顶边落进横幅(地点 / 出场提示那一行, BANNER_TOP 起)里的话挪到横幅的下面, 不压横幅。
+## 压没压着按面板这一帧的矩形算(被窗口压掉了的行不算)
+func _cast_bar_at() -> Vector2:
+	var size := _cast_bar.size
+	var right_panel: Control = _status if _status.visible else _town_panel
+	var right_rect := right_panel.get_global_rect() if right_panel.visible else Rect2()
+	var column := _left.get_global_rect()   # 左边那一列(两块面板上下挨着); 都收起来的时候是 0 x 0
+	var has_column := column.size.x > 0.0 and column.size.y > 0.0
+	var fits := func(at: Vector2) -> bool:
+		var r := Rect2(at, size)
+		return not (has_column and r.intersects(column)) and not (right_panel.visible and r.intersects(right_rect))
+	var center := Vector2((_root.size.x - size.x) * 0.5, COMBO_MARGIN)
+	if fits.call(center):
+		return center
+	if right_panel.visible:
+		var from := (column.end.x + COMBO_MARGIN) if has_column else COMBO_MARGIN
+		var to := right_rect.position.x - COMBO_MARGIN
+		if to - from >= size.x:
+			var between := Vector2((from + to - size.x) * 0.5, COMBO_MARGIN)
+			if fits.call(between):
+				return between
+	var top := (column.end.y + COMBO_GAP) if has_column else COMBO_MARGIN
+	if top < BANNER_TOP + BANNER_HEIGHT and top + size.y > BANNER_TOP:
+		top = BANNER_TOP + BANNER_HEIGHT + 4.0
+	var edge := right_rect.position.x if right_panel.visible else _root.size.x
+	return Vector2((COMBO_MARGIN + edge - size.x) * 0.5, top)
 
 ## 右上角的连击数(挂着的时候才看得见), 测试 / 截图用
 func combo_readout() -> Control:
@@ -1314,3 +1441,112 @@ class ComboReadout extends Control:
 		if not DigitDB.draw(self, count_text(), DigitDB.COMBO, art_h, Vector2(baseline.x, baseline.y - art_h * 0.5), 1, 1.0):
 			draw_string_outline(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, OUTLINE, edge)
 			draw_string(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, NUMBER_COLOR)
+
+
+## 施法条(和 DNF 顶上的"某某 正在施放 某技能"一样, 任务 70): 人物在读条、或者这个房间里有精英 / Boss 的怪在读条时挂在屏幕上方——
+## 上面一行: 名字(人物蓝 / 精英绿 / Boss 橙)、is casting、技能名, 整行居中; 下面是读条的进度(填充是名字的颜色)。
+## 一次只跟一条(谁优先见 HUD._casting_now)。读条被打断的那一条留一会儿(见 HUD._update_cast_bar): 字换成 Cast interrupted(红字)、条换成灰的、停在断的那一刻。
+## 读条期间霸体的(打不断)进度条外描一圈霸体的黄。文字和条都是画的, 画的时候才翻译: 换了语言 I18n 让它重画。不接鼠标。
+## 显示不显示、摆在哪儿都由 HUD 每帧定(HUD._update_cast_bar)
+class CastBar extends Control:
+	const WIDTH := 400.0
+	## 上面文字那一行多高 / 进度条多高; 字和条离面板的边多远
+	const TEXT_ROW := 20.0
+	const BAR_HEIGHT := 10.0
+	const PAD := 12.0
+	const TEXT_SIZE := 14
+	## 名字 / 中间那一句 / 技能名之间隔多宽
+	const GAP := 8.0
+	## 被打断的那一条的条换成这个灰
+	const BROKEN_COLOR := Color("9aa3b8")
+
+	static var _style: StyleBox = null
+
+	## 现在跟着的(在读条的那一个, 或者读条刚被打断的那一个); null = 收起来
+	var caster: Entity = null
+	## 读条的叫什么(已翻译)、它在条上的颜色、放的这一招叫什么(已翻译; 被打断的那一条不带技能名)
+	var name_text := ""
+	var color := Color.WHITE
+	var skill := ""
+	## 读了几成: 0.0 ~ 1.0(被打断的那一条停在断的那一刻)
+	var progress := 0.0
+	## 读条期间是不是霸体(打不断): 进度条外描一圈霸体的黄
+	var armored := false
+	## 这一条是不是"被打断了"的报信
+	var broken := false
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size = Vector2(WIDTH, UiKit.PANEL_TOP + TEXT_ROW + 4.0 + BAR_HEIGHT + UiKit.PANEL_BOTTOM)
+		visible = false
+
+	## 跟着 p_caster 的读条: p_name 是它叫什么(已翻译)、p_color 它的颜色、p_skill 这一招叫什么(已翻译)、p_progress 读了几成、p_armored 读条期间霸体
+	func show_cast(p_caster: Entity, p_name: String, p_color: Color, p_skill: String, p_progress: float, p_armored: bool) -> void:
+		caster = p_caster
+		name_text = p_name
+		color = p_color
+		skill = p_skill
+		progress = clampf(p_progress, 0.0, 1.0)
+		armored = p_armored
+		broken = false
+		visible = true
+		queue_redraw()
+
+	## 被打断的那一条: 名字还是它, 中间那一句换成 Cast interrupted, 条停在 progress 这里、换成灰的(见 BROKEN_COLOR)
+	func show_broken(p_caster: Entity, p_name: String, p_color: Color) -> void:
+		caster = p_caster
+		name_text = p_name
+		color = p_color
+		broken = true
+		visible = true
+		queue_redraw()
+
+	## 收起来
+	func hide_cast() -> void:
+		caster = null
+		visible = false
+
+	## 中间那一句(已翻译): 读条的时候是 is casting, 被打断的那一条是 Cast interrupted
+	func phrase() -> String:
+		return I18n.t("Cast interrupted") if broken else I18n.t("is casting")
+
+	## 这一行画出来的字(已翻译): "名字  is casting  技能名" / "名字  Cast interrupted"(技能没起名字的只有前两段)。收起来的时候是空串
+	func text() -> String:
+		if caster == null:
+			return ""
+		if broken or skill == "":
+			return "%s  %s" % [name_text, phrase()]
+		return "%s  %s  %s" % [name_text, phrase(), skill]
+
+	func _draw() -> void:
+		if _style == null:
+			_style = UiKit.panel_style()
+		draw_style_box(_style, Rect2(Vector2.ZERO, size))
+		if caster == null:
+			return
+		var font := UiKit.font()
+		var parts: Array = [[name_text, color], [phrase(), UiKit.BAD if broken else UiKit.HINT]]
+		if not broken and skill != "":
+			parts.append([skill, MonsterTag.WHITE])
+		var widths: Array[float] = []
+		var total := GAP * float(parts.size() - 1)
+		for part: Array in parts:
+			widths.append(font.get_string_size(part[0], HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x)
+			total += widths[widths.size() - 1]
+		# 整行居中; 基线: 14 号字的大写高约 10 像素, 让它在 20 像素高的那一行里上下居中
+		var x := (size.x - total) * 0.5
+		for i in parts.size():
+			_text(font, Vector2(x, UiKit.PANEL_TOP + 15.0), parts[i][0], parts[i][1])
+			x += widths[i] + GAP
+		var r := Rect2(PAD, UiKit.PANEL_TOP + TEXT_ROW + 4.0, size.x - PAD * 2.0, BAR_HEIGHT)
+		draw_rect(r, Color(0.10, 0.11, 0.16, 0.95))
+		if progress > 0.0:
+			var fill := Rect2(r.position + Vector2(1.0, 1.0), Vector2(maxf((r.size.x - 2.0) * progress, 2.0), r.size.y - 2.0))
+			draw_rect(fill, BROKEN_COLOR if broken else color)
+		if armored:
+			draw_rect(r.grow(-0.5), Entity.ARMOR_COLOR, false, 1.0)
+
+	## 带黑边的一行字
+	func _text(font: Font, at: Vector2, text: String, color: Color) -> void:
+		draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, 3, Color(0, 0, 0, 0.9))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, color)
