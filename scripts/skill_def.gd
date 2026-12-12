@@ -102,6 +102,10 @@ var free_cancel := false
 ## 放成了把别的技能的冷却全部重置(配置里的 reset, 任务 67): 自己的冷却照常开始(见 Player._cast_skill / SkillBook.reset_cooldowns_except)。
 ## 冷却缩减 / 冷却恢复速度不写在技能上, 是人物的属性(ItemDB.STAT_INFO 的 cdr / cd_recovery)
 var resets_cooldowns := false
+## 后摇取消的取消点(任务 68): 动作开始多少秒之后按方向就走、双击就跑(见 Player._tick_recovery), 没按速度算过的秒数(按速度算在 SkillDB.attack / Player._cast_skill)。
+## 主动技能才用: 攻击技能不写 cancel_from = 最后一段判定结束的时候; 增益技能没有判定, 不写 = 不能取消; 写了 false = 不能取消。
+## INF = 这个技能的后摇不能用移动取消(见 SkillDB._parse_cancel_from)。被动 / 强制技能是 INF(放不出来)
+var cancel_from := INF
 ## 范围的档位(配置里的 range: skills.json 的 ranges 里一档的 id, 比如 "small"); "" = 没写(提示框里不写这一行)。
 ## 读的时候拿判定段量出来的最远距离核对过(见 SkillDB._check_ranges)
 var range_tier := ""

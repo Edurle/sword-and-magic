@@ -1670,6 +1670,9 @@ func _run() -> void:
 	await _test_sorceress_elements()
 	await _test_sorceress_skills()
 	await _test_sorceress_ui()
+	print("=== recovery cancel (task 68): once an attack / skill is past its cancel point a direction pressed since it began ends the rest of the motion - walking, dashing out of it, chaining / forced skills still first, buffs and cancel_from: false skills excepted; the config and its validation")
+	await _test_recovery_cancel_config()
+	await _test_recovery_cancel()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -16532,7 +16535,7 @@ func _test_dash() -> void:
 	player.input_locked = false
 	Input.action_release("move_right")
 	await _step(2)
-	# 攻击动作里双击的不算: 动作完了还按着也只是走路
+	# 攻击动作里双击的也算(任务 68 的后摇取消): 到了取消点动作就完、当场起跑; 单按一下的只是走(细则见 _test_recovery_cancel)
 	await _tap("attack")                 # 第一段开始
 	await _step(2)
 	Input.action_press("move_right")     # 动作里的第一下
@@ -16540,9 +16543,10 @@ func _test_dash() -> void:
 	Input.action_release("move_right")
 	await _step(1)
 	Input.action_press("move_right")     # 第二下, 按住
-	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
+	var cut := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
 	await _step(2)
-	_check(player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move", "DASH: a double-tap made during an attack motion does not count - once the motion is over the held key is just walking")
+	_check(cut and player.state == Entity.State.MOVE and player.is_dashing() and player.anim.animation == "dash",
+		"DASH: a double-tap made during an attack motion counts (the recovery cancel of task 68) - at the cancel point the rest of the motion is dropped and the dash is under way")
 	Input.action_release("move_right")
 	await _step(2)
 	# 重生把冲刺清掉
@@ -33800,4 +33804,831 @@ func _test_sorceress_ui() -> void:
 		clean = clean and not others.has(id)
 	_check(clean, "SORCERESS UI: a swordsman's help panel names no heavy key and his skill tree shows none of the six (his tree is still 5 x 5)")
 	await _drop(main)
+
+
+# ================================================================================ 后摇取消(任务 68)
+## 后摇取消规则用的探针技能, 加在真的技能表后面(占技能树空着的四个格子: 第 7 / 8 行的右两列):
+##   v_slow   攻击技能: 动作 0.8 秒、判定 0.1 ~ 0.2 秒、cancel_from 0.6——后摇很长、很晚才能取消(考"双击隔了太久就不算")
+##   v_lock   攻击技能: cancel_from 写了 false(后摇不能用移动取消)
+##   v_shout  增益技能: 没写 cancel_from(没有判定, 默认不能取消)
+##   v_haste  增益技能: cancel_from 0.21
+func _recovery_skills() -> Array:
+	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
+	return [
+		{"id": "v_slow", "name": "Slow", "type": "attack", "icon": "res://icon.svg", "pos": [3, 6], "req_sp": 10, "mp": 1, "cast": {"anim": "attack_3", "duration": 0.8}, "hits": [hit], "cancel_from": 0.6},
+		{"id": "v_lock", "name": "Lock", "type": "attack", "icon": "res://icon.svg", "pos": [4, 6], "req_sp": 10, "mp": 1, "cast": {"anim": "attack", "duration": 0.5}, "hits": [hit], "cancel_from": false},
+		{"id": "v_shout", "name": "Shout", "type": "buff", "icon": "res://icon.svg", "pos": [3, 7], "req_sp": 10, "mp": 1, "cast": {"anim": "attack", "duration": 0.4}, "time": 5, "stats": {"atk": 3}},
+		{"id": "v_haste", "name": "Haste", "type": "buff", "icon": "res://icon.svg", "pos": [4, 7], "req_sp": 10, "mp": 1, "cast": {"anim": "attack", "duration": 0.4}, "time": 5, "stats": {"atk": 3}, "cancel_from": 0.21},
+	]
+
+## 一份带探针技能的技能表(真的表 + _recovery_skills()): switch = 后摇取消的开关(basic.recovery_cancel), dash = 人物会不会冲刺(写不写 basic.dash)。
+## 喂给 _use_skills 之后要重新生成主场景(人物的基本攻击 / 跑攻是 _ready 的时候读的)
+func _recovery_table(switch := true, dash := true) -> Dictionary:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var basic: Dictionary = data["basic"]
+	basic["recovery_cancel"] = switch
+	if not dash:
+		basic.erase("dash")
+	data["skills"] = data["skills"] + _recovery_skills()
+	return data
+
+# ---------------------------------------------------------------- 后摇取消: 配置
+## 取消点的读法(skills.json 的 cancel_from): 普攻的段 / 跑攻 / 空中攻击 = 判定窗口的结束, 攻击技能 = 最后一段判定结束的时候, 增益技能默认不能取消;
+## 写 false = 不能取消; 写坏了的报错和兜底; SkillDB.attack 把取消点带到每一段上并按速度压; 全局的开关 basic.recovery_cancel
+func _test_recovery_cancel_config() -> void:
+	SkillDB.ensure_loaded()
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var written: Dictionary = raw["basic"]
+	_check(SkillDB.errors.is_empty() and SkillDB.recovery_cancel() and written.get("recovery_cancel") == true,
+		"RECOVERY CONFIG: skills.json switches recovery cancel on in so many words (basic.recovery_cancel: true) and loads clean")
+	var steps := SkillDB.basic_steps()
+	var air := SkillDB.basic_air()
+	var dash := SkillDB.basic_dash()
+	_check(steps.size() == 3 and air != null and dash != null and is_equal_approx(steps[0].cancel_from, steps[0].active_to) and is_equal_approx(steps[1].cancel_from, steps[1].active_to)
+		and is_equal_approx(steps[2].cancel_from, 0.28) and is_equal_approx(air.cancel_from, air.active_to) and is_equal_approx(air.active_to, 0.22) and is_equal_approx(dash.cancel_from, dash.active_to),
+		"RECOVERY CONFIG: every basic attack has a cancel point - the ground steps and the dash attack where they may chain (the end of the hit window, the last ground step at 0.28 s), and the air attack at the end of its window too")
+	# 攻击技能: 不写 cancel_from = 最后一段判定结束的时候(近身判定到 to, 飞行物 / 持续区域 / 召唤物到 from)
+	var ends := {"rising_slash": 0.24, "triple_slash": 0.48, "blade_storm": 0.72, "execution": 0.42, "steam_vent": 0.38, "ice_blades": 0.48,
+		"flying_blade": 0.14, "searing_ground": 0.2, "phantom_double": 0.2, "void_rift": 0.18}
+	var points_ok := true
+	for id: String in ends:
+		var def := SkillDB.skill(id)
+		points_ok = points_ok and def != null and is_equal_approx(def.cancel_from, float(ends[id]))
+	var rest_ok := true
+	var attacks := 0
+	var others := 0
+	for def in SkillDB.skills():
+		if def.type == SkillDef.Type.ATTACK:
+			attacks += 1
+			rest_ok = rest_ok and def.cancel_from >= 0.0 and def.cancel_from < def.duration
+		else:
+			others += 1
+			rest_ok = rest_ok and def.cancel_from == INF
+	_check(points_ok and attacks == 29 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
+	_check(rest_ok, "RECOVERY CONFIG: no attack skill's cancel point is negative or past its own motion, and buffs, passives and force skills cannot be cancelled at all (INF) unless a buff says so (%d of them)" % others)
+	# SkillDB.attack: 取消点带在第一段和后面每一段上, 按速度压
+	var triple := SkillDB.skill("triple_slash")
+	var motion := SkillDB.attack(triple, 1)
+	var fast := SkillDB.attack(triple, 1, 1.0, 1.25)
+	var carried := is_equal_approx(motion.cancel_from, 0.48) and is_equal_approx(fast.cancel_from, 0.48 / 1.25) and motion.segments.size() == 2 and fast.segments.size() == 2
+	for seg in motion.segments:
+		carried = carried and is_equal_approx((seg as AttackDef).cancel_from, 0.48)
+	for seg in fast.segments:
+		carried = carried and is_equal_approx((seg as AttackDef).cancel_from, 0.48 / 1.25)
+	_check(carried and is_equal_approx(triple.cancel_from, 0.48), "RECOVERY CONFIG: attack() puts the cancel point on the first segment and on every later one (the current segment is what the player reads while casting) and squeezes it with the rest of the timeline")
+
+	# 写坏了的报出来、换成能用的(直接喂数据, 不动真的配置文件)
+	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
+	var late_hit := {"from": 0.3, "to": 0.4, "box": [0, 0, 50, 60], "damage": 30}
+	_use_skills({"basic": {"ground": [{}], "air": {"to": 0.3, "cancel_from": 0.1}, "recovery_cancel": "yes"}, "skills": [
+		{"id": "early", "name": "Early", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "hits": [hit, late_hit], "cancel_from": 0.25},
+		{"id": "late", "name": "Late", "type": "attack", "icon": "res://icon.svg", "pos": [1, 0], "cast": {"duration": 0.5}, "hits": [hit], "cancel_from": 0.6},
+		{"id": "locked", "name": "Locked", "type": "attack", "icon": "res://icon.svg", "pos": [2, 0], "hits": [hit], "cancel_from": false},
+		{"id": "yes", "name": "Yes", "type": "attack", "icon": "res://icon.svg", "pos": [3, 0], "hits": [hit], "cancel_from": true},
+		{"id": "soon", "name": "Soon", "type": "attack", "icon": "res://icon.svg", "pos": [4, 0], "hits": [hit], "cancel_from": "soon"},
+		{"id": "under", "name": "Under", "type": "attack", "icon": "res://icon.svg", "pos": [0, 1], "hits": [hit], "cancel_from": -1},
+		# 最后一段是飞行物(它的 from = to): 取消点是它放出去的时刻, 不是前面近身判定的 to
+		{"id": "mixed", "name": "Mixed", "type": "attack", "icon": "res://icon.svg", "pos": [1, 1], "cast": {"duration": 0.8},
+			"hits": [hit, {"kind": "shot", "from": 0.4, "box": [0, 0, 50, 60], "damage": 30, "speed": 900, "range": 500}]},
+	]})
+	var bad := SkillDB.errors
+	var shape := "的 cancel_from 要是一个 >= 0 的数(动作开始多少秒之后), 或者 false(后摇不能用移动取消): "
+	_check(bad.size() == 7 and _reports(bad, "basic.recovery_cancel 只能是 true / false: 'yes'")
+		and _reports(bad, "basic.air 的 cancel_from(0.10) 不能早于 to(0.30): 接下一段 / 取消后摇会掐掉这一下的判定")
+		and _reports(bad, "技能 'early' 的 cancel_from(0.25) 不能早于最后一段判定结束的时刻(0.40): 取消了会掐掉判定")
+		and _reports(bad, "技能 'late' 的 cancel_from(0.60) 超过了动作的时长 cast.duration(0.50): 动作播完之前都取消不了")
+		and _reports(bad, "技能 'yes' " + shape + "'true'(不写就是默认的取消点)") and _reports(bad, "技能 'soon' " + shape + "'soon'") and _reports(bad, "技能 'under' " + shape + "'-1'")
+		and not _reports(bad, "'locked'"),
+		"RECOVERY VALIDATION: every broken way to write it is reported once - a switch that is not true / false, an air attack that could be cancelled before its hit window closed, a skill's cancel point before its last hit is over or past its motion, true / a word / a negative number instead of a moment - while cancel_from: false is a legal way to say \"no\"  (%d)  %s" % [bad.size(), str(bad)])
+	var early := SkillDB.skill("early")
+	var late := SkillDB.skill("late")
+	var locked := SkillDB.skill("locked")
+	var yes := SkillDB.skill("yes")
+	var soon := SkillDB.skill("soon")
+	var under := SkillDB.skill("under")
+	var mixed := SkillDB.skill("mixed")
+	_check(SkillDB.recovery_cancel() and SkillDB.basic_air() != null and is_equal_approx(SkillDB.basic_air().cancel_from, 0.3)
+		and early != null and is_equal_approx(early.cancel_from, 0.4) and late != null and is_equal_approx(late.cancel_from, 0.5)
+		and locked != null and locked.cancel_from == INF and yes != null and yes.cancel_from == INF and soon != null and is_equal_approx(soon.cancel_from, 0.2) and under != null and is_equal_approx(under.cancel_from, 0.2)
+		and mixed != null and is_equal_approx(mixed.cancel_from, 0.4),
+		"RECOVERY VALIDATION: broken values fall back to usable ones - the switch stays on, the air attack's cancel point follows its hit window, a skill's cancel point is clamped to its last hit / to the length of its motion, junk means the default; false and a mistaken true both mean \"cannot be cancelled\"")
+	# 增益技能: 没有判定, 不写 = 不能取消; 写了数就能; 写在被动上不用、不报
+	_use_skills({"basic": {"ground": [{}], "air": {}, "recovery_cancel": false}, "skills": [
+		{"id": "shout", "name": "Shout", "type": "buff", "icon": "res://icon.svg", "pos": [0, 0], "heal": 10},
+		{"id": "haste", "name": "Haste", "type": "buff", "icon": "res://icon.svg", "pos": [1, 0], "heal": 10, "cancel_from": 0.2},
+		{"id": "shout_lock", "name": "Shout Lock", "type": "buff", "icon": "res://icon.svg", "pos": [2, 0], "heal": 10, "cancel_from": false},
+		{"id": "haste_late", "name": "Haste Late", "type": "buff", "icon": "res://icon.svg", "pos": [3, 0], "heal": 10, "cancel_from": 0.6},
+		{"id": "on_passive", "name": "On Passive", "type": "passive", "icon": "res://icon.svg", "pos": [4, 0], "stats": {"atk": 1}, "cancel_from": 0.1},
+	]})
+	bad = SkillDB.errors
+	var shout := SkillDB.skill("shout")
+	var haste := SkillDB.skill("haste")
+	var shout_lock := SkillDB.skill("shout_lock")
+	var haste_late := SkillDB.skill("haste_late")
+	var on_passive := SkillDB.skill("on_passive")
+	_check(bad.size() == 1 and _reports(bad, "技能 'haste_late' 的 cancel_from(0.60) 超过了动作的时长 cast.duration(0.40): 动作播完之前都取消不了")
+		and not SkillDB.recovery_cancel() and shout != null and shout.cancel_from == INF and haste != null and is_equal_approx(haste.cancel_from, 0.2)
+		and shout_lock != null and shout_lock.cancel_from == INF and haste_late != null and is_equal_approx(haste_late.cancel_from, 0.4) and on_passive != null and on_passive.cancel_from == INF,
+		"RECOVERY VALIDATION: a buff has no hit, so without cancel_from its recovery cannot be cancelled and false says the same; a number makes it cancellable (clamped to the motion's length if it is past it); on a passive the field is ignored without a report, like every other active-only field; recovery_cancel: false switches the whole thing off  [%s]" % str(bad))
+	# 配置里连 basic 都没有: 兜底的那几段的取消点跟着判定窗口的结束(是 0 的话, 缓冲的按键会立刻接出去、把判定掐掉)
+	_use_skills({"skills": [{"id": "root", "name": "Root", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "hits": [hit]}]})
+	bad = SkillDB.errors
+	var fallback := SkillDB.basic_steps()
+	_check(bad.size() == 1 and _reports(bad, "缺少 basic") and SkillDB.recovery_cancel() and fallback.size() == 1 and is_equal_approx(fallback[0].cancel_from, fallback[0].active_to)
+		and SkillDB.basic_air() != null and is_equal_approx(SkillDB.basic_air().cancel_from, SkillDB.basic_air().active_to),
+		"RECOVERY VALIDATION: with no basic block at all the fallback attacks get a cancel point at the end of their hit window, and the switch is back on  [%s]" % str(bad))
+	# basic 里一个字不提 recovery_cancel(任务 68 之前的写法): 开着的
+	_use_skills({"basic": {"ground": [{}], "air": {}}, "skills": [{"id": "root", "name": "Root", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "hits": [hit]}]})
+	_check(SkillDB.errors.is_empty() and SkillDB.recovery_cancel(), "RECOVERY VALIDATION: a basic block that does not mention recovery_cancel at all leaves the switch on (the way tables were written before task 68)")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.recovery_cancel(), "RECOVERY VALIDATION: the real config loads again after the broken ones")
+
+## 后摇取消的规则测试里用的: 键都松开, 等上一下播完 / 落地、连击过期(combo_hold 0.4 秒)
+func _rest() -> void:
+	_release_all()
+	await _step(50)
+
+## 把人物摆回 (400, 416) 朝右、站着
+func _park(main: Node2D, player: Player) -> void:
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.velocity = Vector2.ZERO
+	player.facing = 1
+
+# ---------------------------------------------------------------- 后摇取消: 规则
+## 普攻 / 技能的动作过了取消点、这次攻击开始之后按过方向键、现在还按着 -> 剩下的动作不要了(按方向就走), 后摇里双击就跑;
+## 一直按着的不算、接下一段 / 强制接技能优先、连击不归零、束缚 / 锁输入 / 关着的时候不取消、增益技能和写了 false 的不能取消、受击 / 束缚 / 锁输入里点的不算双击的前一半。
+## 帧数都从出手那一帧的后一帧数起(第 k 帧 = 出手之后走了 k 帧: 攻击时间 k / 60 秒; 取消点到了之后的下一帧开头取消)
+func _test_recovery_cancel() -> void:
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	var book := player.skills
+	var walk: float = player.move_speed
+	var run: float = walk * SkillDB.dash_speed()
+	var casts: Array = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+	_park(main, player)
+	await _step(2)
+
+	# ---- 没按方向: 照旧播完
+	await _tap("attack")                                        # 第 1 帧: 第一段在播
+	await _step(13)                                             # 第 14 帧: 取消点(0.22 秒)到了
+	var reached: bool = player.state == Entity.State.ATTACK and player._combo_step == 0 and player.attack_time >= player.basic_combo[0].cancel_from
+	await _step(11)                                             # 第 25 帧: 0.4167 秒
+	var playing: bool = player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 26 帧: 0.42 秒, 播完
+	_check(reached and playing and player.state != Entity.State.ATTACK and player.anim.animation == "idle",
+		"RECOVERY: with no direction held nothing changes - the first hit swings past its cancel point (0.22 s) and plays out to its full 0.42 s")
+	await _rest()
+
+	# ---- 攻击开始之后按住方向: 过了取消点的下一帧就走, 连击不归零
+	await _tap("attack")                                        # 第 1 帧
+	Input.action_press("move_right")                            # 攻击开始之后才按的
+	await _step(13)                                             # 第 14 帧: 还在播
+	var before: bool = player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 15 帧: 开头取消
+	var x1 := player.global_position.x
+	var now: bool = (player.state == Entity.State.MOVE and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk) and player.velocity.y == 0.0
+		and not player.is_dashing() and player.facing == 1 and player._combo_step == 0 and not player._combo_live and player.attack_def == null and not player._body_frozen)
+	await _step(1)
+	_check(before and now and is_equal_approx(player.global_position.x - x1, walk / 60.0),
+		"RECOVERY: hold a direction pressed after the hit began and the rest of the motion is dropped on the frame after the cancel point - walking right away, at walking speed (%.0f px/s), the chain still alive" % player.velocity.x)
+	await _tap("attack")
+	_check(player.state == Entity.State.ATTACK and player._combo_step == 1 and player.anim.animation == "attack_2",
+		"RECOVERY: the cancelled hit counts as played, not as dropped - a press within combo_hold carries the combo on with hit 2")
+	Input.action_release("move_right")
+	await _rest()
+
+	# ---- 面前有靶子: 这一下先打中(顿帧 4 帧, 取消点跟着往后挪), 然后才走
+	var ogre := _spawn_monster(main, "ogre", Vector2(450.0, 416.0))
+	ogre.max_hp = 5000
+	ogre.hp = 5000
+	_park(main, player)
+	await _step(2)
+	var hp0: int = ogre.hp
+	var dmg0 := _damage(player, ogre, player.basic_combo[0])
+	await _tap("attack")
+	Input.action_press("move_right")
+	await _step(9)                                              # 第 10 帧: 打中了, 顿帧里(第 8 ~ 11 帧计时不走), 攻击时间才 0.1 秒
+	var landed: bool = player.state == Entity.State.ATTACK and player.hitstop > 0.0 and ogre.hp == hp0 - dmg0 and player.attack_time < player.basic_combo[0].cancel_from
+	await _step(8)                                              # 第 18 帧: 0.2333 秒, 取消点到了
+	var thawed: bool = player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 19 帧: 取消
+	_check(landed and thawed and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk),
+		"RECOVERY: with a target in reach the hit lands first (hp %d -> %d); the hitstop freezes the motion for 4 frames and the cancel point moves back with it - no walking until it is really over" % [hp0, ogre.hp])
+	Input.action_release("move_right")
+	await _rest()
+	ogre.global_position = _at(main, Vector2(1150.0, 560.0))    # 靶子挪远: 下面不要它挨打
+	ogre.knockback = Vector2.ZERO
+	_park(main, player)
+	await _step(2)
+
+	# ---- 从攻击开始之前就一直按着的方向不算
+	Input.action_press("move_right")
+	await _step(3)                                              # 先走着
+	Input.action_press("attack")                                # 按着方向出的手
+	await _step(1)
+	Input.action_release("attack")
+	await _step(25)                                             # 第 25 帧: 0.4167 秒
+	var held_all: bool = player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 26 帧: 播完
+	var over: bool = player.state != Entity.State.ATTACK and not player.is_dashing()
+	await _step(1)
+	_check(held_all and over and player.state == Entity.State.MOVE and not player.is_dashing(),
+		"RECOVERY: a direction held since before the attack started cancels nothing - the hit plays out in full and only then does the walking go on (press the key again to cancel)")
+	Input.action_release("move_right")
+	await _rest()
+
+	# ---- 按了、但取消点之前就松开的不算
+	await _tap("attack")
+	Input.action_press("move_up")
+	await _step(3)
+	Input.action_release("move_up")
+	await _step(11)                                             # 第 15 帧: 取消点过了, 手里没有按着的方向
+	var kept: bool = player.state == Entity.State.ATTACK
+	await _step(10)                                             # 第 25 帧
+	kept = kept and player.state == Entity.State.ATTACK
+	await _step(1)
+	_check(kept and player.state != Entity.State.ATTACK and player.anim.animation == "idle",
+		"RECOVERY: a direction tapped during the swing but let go before the cancel point does not cancel - nothing is held when the point is reached")
+	await _rest()
+	_park(main, player)
+	await _step(2)
+
+	# ---- 上下也算; 按反方向是转身走
+	await _tap("attack")
+	Input.action_press("move_down")
+	await _step(14)                                             # 第 15 帧
+	_check(player.state == Entity.State.MOVE and is_equal_approx(player.velocity.y, walk) and is_equal_approx(player.velocity.x, 0.0) and player.facing == 1,
+		"RECOVERY: any direction does - holding down ends the hit into walking in depth, still facing right")
+	Input.action_release("move_down")
+	await _rest()
+	_park(main, player)
+	await _step(2)
+	await _tap("attack")
+	Input.action_press("move_left")
+	await _step(14)
+	_check(player.state == Entity.State.MOVE and player.facing == -1 and is_equal_approx(player.velocity.x, -walk),
+		"RECOVERY: holding the other way turns the player around as it ends the hit")
+	Input.action_release("move_left")
+	await _rest()
+	_park(main, player)
+	await _step(2)
+
+	# ---- 取消的那一帧按的键不丢: 攻击键当场打下一段; 接下一段不算新的攻击(按过的方向还管用)
+	await _tap("attack")
+	Input.action_press("move_right")
+	await _step(13)                                             # 第 14 帧: 取消点到了
+	Input.action_press("attack")                                # 第 15 帧(取消的那一帧)按攻击键
+	await _step(1)
+	Input.action_release("attack")
+	var at_once: bool = player.state == Entity.State.ATTACK and player._combo_step == 1 and player.anim.animation == "attack_2" and is_equal_approx(player.attack_time, 0.0)
+	await _step(11)                                             # 第 2 段的第 11 帧: 它的取消点(0.18 秒)到了
+	var second: bool = player.state == Entity.State.ATTACK and player._combo_step == 1
+	await _step(1)                                              # 第 2 段的第 12 帧: 后摇取消
+	_check(at_once and second and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk) and player._combo_step == 1,
+		"RECOVERY: a key pressed on the very frame of the cancel is not lost - the attack key starts hit 2 at once; chaining into the next hit is not a new attack, so the direction still held ends hit 2's recovery too")
+	Input.action_release("move_right")
+	await _rest()
+
+	# ---- 接下一段优先: 攻击键先缓冲了, 到了取消点照旧接第二段(中间没有一帧在走), 然后从第二段的后摇里走掉
+	await _tap("attack")
+	Input.action_press("move_right")
+	Input.action_press("attack")                                # 还在挥就又按了一下: 缓冲
+	await _step(1)
+	Input.action_release("attack")
+	var always: bool = true
+	var waited := 0
+	while waited < 40 and player._combo_step == 0:
+		await _step(1)
+		waited += 1
+		always = always and player.state == Entity.State.ATTACK
+	_check(player._combo_step == 1 and always and waited == 12 and player.anim.animation == "attack_2",
+		"RECOVERY: chaining still has priority - with the attack key buffered, hit 2 comes out at cancel_from exactly as before, never a frame of walking (after %d frames)" % waited)
+	await _step(13)                                             # 第 2 段的第 13 帧: 后摇取消过一帧了
+	_check(player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk) and player._combo_step == 1,
+		"RECOVERY: ...and once hit 2's own hit is over, the direction still held ends its recovery")
+	Input.action_release("move_right")
+	await _rest()
+
+	# ---- 强制接技能优先: 缓冲的震地波照旧接出来, 它的后摇一样能取消
+	player.level = 30
+	book.add_sp(600)
+	var learned := true
+	for id in ["rising_slash", "rising_slash", "rising_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash", "triple_slash",
+			"shockwave", "shockwave", "shockwave", "force_shockwave", "flying_blade", "war_cry"]:
+		learned = learned and book.learn(id, player.level)
+	book.set_slot(0, "shockwave")
+	book.set_slot(1, "triple_slash")
+	book.set_slot(2, "flying_blade")
+	book.set_slot(3, "war_cry")
+	_check(learned and book.is_forced("shockwave"), "RECOVERY: setup - Shockwave with its Force skill, Triple Slash, Flying Blade and War Cry are learned (bar slots 1 ~ 4)")
+	await _rest()
+	_park(main, player)
+	await _step(2)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	var n0 := casts.size()
+	await _tap("attack")
+	Input.action_press("move_right")
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	always = true
+	waited = 0
+	while waited < 40 and casts.size() == n0:
+		await _step(1)
+		waited += 1
+		always = always and player.state == Entity.State.ATTACK
+	var waved: bool = casts.size() == n0 + 1 and casts.back() == "shockwave" and always and waited == 12 and player._segments[0].skill == "shockwave" and not player.is_dashing()
+	await _step(20)                                             # 震地波的第 20 帧: 0.3333 秒, 最后一段判定刚结束
+	var casting: bool = player.state == Entity.State.ATTACK and player._segments[0].skill == "shockwave"
+	await _step(1)                                              # 第 21 帧: 后摇取消
+	_check(waved and casting and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk),
+		"RECOVERY: a forced skill still has priority - buffered during hit 1, Shockwave comes out at cancel_from instead of the walking (after %d frames); the skill it chained into follows the same rule: its 0.55 s motion is dropped once its hit (0.32 s) is over" % waited)
+	Input.action_release("move_right")
+	await _rest()
+
+	# ---- 技能栏放的技能: 判定放完了就能走
+	_park(main, player)
+	await _step(2)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	_check(player.try_cast(0) and casts.size() == n0 + 1 and is_equal_approx(player.attack_def.cancel_from, SkillDB.skill("shockwave").cancel_from),
+		"RECOVERY: setup - Shockwave cast from the bar; its motion carries the skill's cancel point")
+	Input.action_press("move_right")
+	await _step(19)                                             # 第 19 帧: 0.3167 秒, 最后一段判定(0.32 秒)还没完
+	var mid: bool = player.state == Entity.State.ATTACK and player.attack_time < 0.32
+	await _step(2)                                              # 第 20 帧判定完了(0.3333 秒), 第 21 帧开头后摇取消
+	_check(mid and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk) and player.attack_def == null and not player.is_dashing(),
+		"RECOVERY: a skill's recovery is cancelled the same way - Shockwave's motion is 0.55 s long, the player walks again right after its hit (0.32 s)")
+	Input.action_release("move_right")
+	await _rest()
+
+	# ---- 多段的技能要等最后一段判定结束: 三段都打中了才走
+	_park(main, player)
+	ogre.global_position = _at(main, Vector2(450.0, 416.0))
+	ogre.knockback = Vector2.ZERO
+	await _step(2)
+	var order: Array = []
+	var on_hit := func(_t: Entity, _a: Entity, h: Hitbox) -> void: order.append(h.def.skill)
+	ogre.hit_taken.connect(on_hit)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	_check(player.try_cast(1) and casts.size() == n0 + 1, "RECOVERY: setup - Triple Slash cast at a target (three hits, the last one over at 0.48 s)")
+	Input.action_press("move_right")
+	var all_three := await _until(func() -> bool: return order.size() == 3, 90)
+	var still: bool = player.state == Entity.State.ATTACK
+	var out := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
+	ogre.hit_taken.disconnect(on_hit)
+	_check(all_three and still and out and player.state == Entity.State.MOVE and order == ["triple_slash", "triple_slash", "triple_slash"],
+		"RECOVERY: a multi-hit skill cannot be cancelled between its hits - all three land while the direction is held, and only after the last one is over does the player walk (%d hits)" % order.size())
+	Input.action_release("move_right")
+	await _rest()
+	ogre.global_position = _at(main, Vector2(1150.0, 560.0))    # 靶子挪远: 下面不要它挨打
+	ogre.knockback = Vector2.ZERO
+	_park(main, player)
+	await _step(2)
+
+	# ---- 飞行物: 放出去那一刻就能走, 飞行物自己接着飞
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	_check(player.try_cast(2) and casts.size() == n0 + 1, "RECOVERY: setup - Flying Blade cast")
+	var battle: BattleSpace = main.get_node("Battle")
+	Input.action_press("move_right")
+	await _step(9)                                              # 第 9 帧: 刀刚放出去(0.14 秒), 人还在放
+	var flying: bool = player.state == Entity.State.ATTACK and not battle.hazards.is_empty()
+	await _step(1)                                              # 第 10 帧: 下一帧后摇取消, 人走了
+	var gone: bool = player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk) and not battle.hazards.is_empty()
+	await _step(3)
+	_check(flying and gone and not battle.hazards.is_empty(),
+		"RECOVERY: a projectile is released at 0.14 s and the caster can walk from the next frame - the blade itself keeps flying")
+	Input.action_release("move_right")
+	await _until(func() -> bool: return battle.hazards.is_empty(), 90)
+	await _rest()
+	_park(main, player)
+	await _step(2)
+
+	# ---- 增益技能(没有判定): 后摇不能取消
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	_check(player.try_cast(3) and casts.size() == n0 + 1 and player.attack_def.cancel_from == INF, "RECOVERY: setup - War Cry cast; its motion cannot be cancelled")
+	Input.action_press("move_right")
+	await _step(22)                                             # 第 22 帧: 0.3667 秒, 还在放
+	var shouting: bool = player.state == Entity.State.ATTACK
+	var f0 := Engine.get_physics_frames()
+	var cried_out := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 6)   # 0.4 秒到了自己播完(正好落在帧边界上, 不数死帧数)
+	var took := Engine.get_physics_frames() - f0
+	var played: bool = cried_out and took >= 3 and took <= 4 and player.state == Entity.State.IDLE and player.buffs().has("war_cry")
+	await _step(1)
+	_check(shouting and played and player.state == Entity.State.MOVE,
+		"RECOVERY: a buff has no hit to wait for, so its cast motion is not cancelled by a direction - it plays out (0.4 s), the buff is up, and only then does the player walk")
+	Input.action_release("move_right")
+	await _rest()
+	await _drop(main)
+
+	# ---- 探针: 写了 cancel_from 的技能(后摇很长 / 很晚才能取消)、写了 false 的、写了 cancel_from 的增益
+	_use_skills(_recovery_table())
+	_check(SkillDB.errors.is_empty() and SkillDB.skill("v_slow").cancel_from == 0.6, "RECOVERY: setup - the real table plus four probe skills loads clean")
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	book = player.skills
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+	book.add_sp(200)
+	var probes := true
+	var probe_ids := ["v_slow", "v_lock", "v_shout", "v_haste"]
+	for i in probe_ids.size():
+		probes = probes and book.learn(probe_ids[i], 1)
+		book.set_slot(i, probe_ids[i])
+	_check(probes and book.is_learned("v_haste"), "RECOVERY: setup - a fresh character with the four probe skills on the bar")
+	_park(main, player)
+	await _step(2)
+	player.mp = float(player.max_mp)
+
+	# 双击就跑: 两下都在取消点之前——到了取消点, 动作一完当场起跑
+	await _tap("attack")                                        # 第 1 帧
+	await _step(6)                                              # 第 7 帧
+	Input.action_press("move_right")                            # 第 8 帧: 双击的第一下
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(3)                                              # 第 12 帧
+	Input.action_press("move_right")                            # 第二下, 按住
+	await _step(3)                                              # 第 14 帧: 取消点刚到
+	var not_yet: bool = player.state == Entity.State.ATTACK and not player.is_dashing()
+	await _step(1)                                              # 第 15 帧: 取消 + 起跑
+	_check(not_yet and player.state == Entity.State.MOVE and player.is_dashing() and player.anim.animation == "dash" and is_equal_approx(player.velocity.x, run) and player.facing == 1,
+		"RECOVERY: double-tap during the recovery and the player runs off - both taps before the cancel point still count: on the frame after it the rest of the hit is dropped and the dash is under way (%.0f px/s)" % player.velocity.x)
+	Input.action_release("move_right")
+	await _rest()
+
+	# 两下都在取消点之后: 第一下取消成走, 第二下起跑
+	_park(main, player)
+	await _step(2)
+	await _tap("attack")
+	await _step(14)                                             # 第 15 帧: 还没按方向, 照旧在播
+	Input.action_press("move_right")                            # 第 16 帧: 点一下 -> 取消, 走
+	await _step(1)
+	var stepped: bool = player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move"
+	Input.action_release("move_right")
+	await _step(1)                                              # 第 18 帧
+	Input.action_press("move_right")                            # 第二下
+	await _step(1)                                              # 第 19 帧
+	_check(stepped and player.state == Entity.State.MOVE and player.is_dashing() and player.anim.animation == "dash" and is_equal_approx(player.velocity.x, run),
+		"RECOVERY: ...with both taps after the cancel point the first one ends the hit into walking and the second starts the dash")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 隔得太久的双击不算: 后摇很长的探针技能(动作 0.8 秒、取消点 0.6 秒), 开头双击的到了取消点只是走
+	_park(main, player)
+	await _step(2)
+	n0 = casts.size()
+	_check(player.try_cast(0) and casts.size() == n0 + 1 and player._segments[0].skill == "v_slow", "RECOVERY: setup - the long-recovery probe skill is cast (cancel point at 0.6 s)")
+	Input.action_press("move_right")                            # 第 1 帧: 双击的第一下
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(2)                                              # 第 4 帧
+	Input.action_press("move_right")                            # 一直按着
+	await _step(31)                                             # 第 35 帧: 0.5667 秒, 快到取消点了
+	var waiting: bool = player.state == Entity.State.ATTACK and not player.is_dashing()
+	var cut := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 6)   # 取消点(第 37 / 38 帧)一到就完
+	_check(waiting and cut and player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk),
+		"RECOVERY: a double-tap made 0.55 s before the cancel point is stale (more than the 0.3 s tap window) - the recovery still ends into walking, not into a dash")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 隔得近的算: 同一个技能, 0.4 秒处双击 -> 取消点(0.6 秒)上起跑
+	_park(main, player)
+	await _step(2)
+	_check(player.try_cast(0), "RECOVERY: setup - cast again")
+	await _step(20)                                             # 第 21 帧
+	Input.action_press("move_right")                            # 第 22 帧: 双击
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(2)                                              # 第 25 帧
+	Input.action_press("move_right")
+	await _step(8)                                              # 第 34 帧: 0.55 秒
+	waiting = player.state == Entity.State.ATTACK and not player.is_dashing()
+	cut = await _until(func() -> bool: return player.state != Entity.State.ATTACK, 6)
+	_check(waiting and cut and player.state == Entity.State.MOVE and player.is_dashing() and player.anim.animation == "dash" and is_equal_approx(player.velocity.x, run),
+		"RECOVERY: ...but one made 0.18 s before the cancel point is still fresh - the long recovery ends straight into a dash")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 双击完在取消点之前松手: 没有按着的方向, 什么都不取消
+	_park(main, player)
+	await _step(2)
+	await _tap("attack")
+	await _double_tap("move_right")
+	Input.action_release("move_right")
+	await _step(11)                                             # 第 15 帧: 取消点过了, 手里没有方向
+	var uncut: bool = player.state == Entity.State.ATTACK
+	await _step(10)
+	uncut = uncut and player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 26 帧: 播完
+	_check(uncut and player.state == Entity.State.IDLE and not player.is_dashing(),
+		"RECOVERY: a double-tap whose key is let go before the cancel point cancels nothing - the hit plays out in full and the player is left standing")
+	await _rest()
+
+	# 双击的是 ←, 松开之后手里只剩攻击开始之前就按着的 →(它自己不算"按过"): 到了取消点往右走, 不起跑——
+	# 起跑只认"刚双击了的、现在还按着的那个方向", 别的按着的方向不算
+	_park(main, player)
+	await _step(2)
+	Input.action_press("move_right")                            # 攻击开始之前就按着
+	await _tap("attack")
+	await _double_tap("move_left")                              # 攻击开始之后双击 ←
+	Input.action_release("move_left")                           # 手里只剩 →
+	await _step(11)                                             # 第 16 帧: 取消点过了
+	_check(player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move" and is_equal_approx(player.velocity.x, walk) and player.facing == 1,
+		"RECOVERY: a double-tap on the other side is nobody's dash - double-tap ←, let go of it, and the → held since before the attack only walks right at the cancel point")
+	Input.action_release("move_right")
+	await _rest()
+	# 双击 ← 并按住: 往左跑
+	_park(main, player)
+	await _step(2)
+	await _tap("attack")
+	await _double_tap("move_left")
+	await _step(11)                                             # 第 16 帧
+	_check(player.state == Entity.State.MOVE and player.is_dashing() and player.anim.animation == "dash" and is_equal_approx(player.velocity.x, -run) and player.facing == -1,
+		"RECOVERY: ...while a double-tap on ← that is still held runs off to the left at the cancel point")
+	Input.action_release("move_left")
+	await _rest()
+
+	# 跑攻的后摇里再双击: 到了取消点(0.2 秒)接着跑, 不用等动作播完
+	_park(main, player)
+	await _step(2)
+	await _double_tap("move_right")                             # 冲刺
+	await _tap("attack")                                        # 第 1 帧: 跑攻
+	_check(player.state == Entity.State.ATTACK and player._dash_hit and not player.is_dashing(), "RECOVERY: setup - the dash attack is swinging")
+	Input.action_release("move_right")
+	await _step(2)                                              # 第 3 帧
+	Input.action_press("move_right")                            # 第 4 帧: 跑攻开始之后双击的第一下
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(1)                                              # 第 6 帧
+	Input.action_press("move_right")                            # 第 7 帧: 第二下, 按住
+	await _step(4)                                              # 第 11 帧: 0.15 秒, 还没到取消点(0.2 秒)
+	var lunging: bool = player.state == Entity.State.ATTACK and not player.is_dashing()
+	await _step(5)                                              # 第 16 帧: 取消点(0.2 秒)过了(0.2 秒落在帧边界上, 晚一帧), 起跑
+	_check(lunging and player.state == Entity.State.MOVE and player.is_dashing() and player.anim.animation == "dash" and not player._dash_hit and is_equal_approx(player.velocity.x, run),
+		"RECOVERY: the dash attack can be run out of the same way - a fresh double-tap during it starts the dash again at its cancel point instead of waiting for the whole motion")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 空中攻击: 判定完了按方向就接着在空中挪(空中不能起跑)
+	_park(main, player)
+	await _step(2)
+	Input.action_press("jump")
+	await _step(1)
+	Input.action_release("jump")
+	await _step(3)
+	await _tap("attack")                                        # 空中攻击
+	_check(player.state == Entity.State.ATTACK and player.anim.animation == "attack_air" and player.is_airborne(), "RECOVERY: setup - the air attack is swinging")
+	await _double_tap("move_left")
+	await _step(11)                                             # 第 15 帧: 取消点(0.22 秒)过了
+	_check(player.state == Entity.State.JUMP and player.is_airborne() and not player.is_dashing() and is_equal_approx(player.velocity.x, -walk),
+		"RECOVERY: in the air the attack's recovery gives air control back - holding a direction after its hit steers the jump; no dash can start up there")
+	Input.action_release("move_left")
+	await _until(func() -> bool: return not player.is_airborne(), 90)
+	await _rest()
+
+	# 写了 cancel_from: false 的技能: 后摇不能用移动取消(判定 0.2 秒就完了, 按着方向也要播满 0.5 秒)
+	_park(main, player)
+	await _step(2)
+	_check(player.try_cast(1) and player.attack_def.cancel_from == INF, "RECOVERY: setup - the skill that says cancel_from: false is cast")
+	Input.action_press("move_right")
+	await _step(29)                                             # 第 30 帧: 0.4833 秒
+	var locked: bool = player.state == Entity.State.ATTACK
+	var played_out := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 5)   # 0.5 秒到了, 自己播完
+	var ended: bool = played_out and not player.is_dashing()
+	await _step(1)
+	_check(locked and ended and player.state == Entity.State.MOVE and not player.is_dashing(),
+		"RECOVERY: a skill with cancel_from: false keeps its whole motion although a direction is held - it ends by itself at 0.5 s, then the player walks")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 增益技能写了 cancel_from 的能取消
+	_park(main, player)
+	await _step(2)
+	n0 = casts.size()
+	_check(player.try_cast(3) and casts.size() == n0 + 1 and player.buffs().has("v_haste") and is_equal_approx(player.attack_def.cancel_from, 0.21), "RECOVERY: setup - the buff with cancel_from: 0.21 is cast and its buff is up")
+	Input.action_press("move_right")
+	await _step(12)                                             # 第 12 帧: 0.2 秒, 还没到取消点(0.21 秒)
+	var buffing: bool = player.state == Entity.State.ATTACK
+	await _step(2)                                              # 第 14 帧: 0.2167 秒过了取消点, 开头后摇取消
+	_check(buffing and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk) and player.buffs().has("v_haste"),
+		"RECOVERY: a buff that names a cancel point can be moved out of - the cast motion (0.4 s) ends at 0.21 s, the buff stays")
+	Input.action_release("move_right")
+	await _rest()
+	# ...没写的不能
+	_park(main, player)
+	await _step(2)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	_check(player.try_cast(2) and player.attack_def.cancel_from == INF, "RECOVERY: setup - the buff without cancel_from is cast")
+	Input.action_press("move_right")
+	await _step(22)                                             # 第 22 帧: 0.3667 秒, 还在放
+	var plain: bool = player.state == Entity.State.ATTACK
+	f0 = Engine.get_physics_frames()
+	var shout_over := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 6)   # 0.4 秒到了自己播完
+	took = Engine.get_physics_frames() - f0
+	await _step(1)
+	_check(plain and shout_over and took >= 3 and took <= 4 and player.state == Entity.State.MOVE and player.buffs().has("v_shout"), "RECOVERY: ...while the buff without one plays its whole cast motion")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 受击硬直里点的还不算(同以前): 硬直过了还按着也只是走路; 它也不是双击的前一半
+	var weak := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0})
+	player.take_hit(player, Hitbox.new(player, weak))
+	Input.action_press("move_right")
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(1)
+	Input.action_press("move_right")
+	_check(player.state == Entity.State.HURT, "RECOVERY: setup - the player is stunned by a hit")
+	await _until(func() -> bool: return player.state != Entity.State.HURT, 60)
+	await _step(1)
+	_check(player.state == Entity.State.MOVE and not player.is_dashing(),
+		"RECOVERY: taps made while stunned still count for nothing - once the stun is over the held key is merely walking, as before")
+	Input.action_release("move_right")
+	await _rest()
+	player.take_hit(player, Hitbox.new(player, weak))
+	Input.action_press("move_right")                            # 硬直里点一下
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(1)
+	var stunned: bool = player.state == Entity.State.HURT
+	await _until(func() -> bool: return player.state != Entity.State.HURT, 60)
+	Input.action_press("move_right")                            # 硬直刚过(0.2 秒, 不到双击的 0.3 秒)再点一下, 按住
+	await _step(1)
+	_check(stunned and player.state == Entity.State.MOVE and not player.is_dashing(),
+		"RECOVERY: a tap made while stunned is not the first half of a double-tap - tapping again the moment the stun is over merely walks")
+	Input.action_release("move_right")
+	await _rest()
+	# 束缚: 照样能出手, 走不了, 后摇也取消不了
+	_check(player.apply_ailment({"kind": "root", "time": 3.0}, player) and player.is_rooted(), "RECOVERY: setup - the player is rooted")
+	await _tap("attack")
+	Input.action_press("move_right")
+	await _step(24)                                             # 第 25 帧
+	var rooted: bool = player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 26 帧: 播完
+	_check(rooted and player.state != Entity.State.ATTACK and not player.is_dashing() and is_equal_approx(player.velocity.x, 0.0),
+		"RECOVERY: rooted the player can still attack but cannot walk, so the recovery is not cancelled either - the hit plays out and the player stays put")
+	Input.action_release("move_right")
+	player.cure_ailments()
+	await _rest()
+	# 束缚着点的那一下也不是双击的前一半
+	_check(player.apply_ailment({"kind": "root", "time": 3.0}, player) and player.is_rooted(), "RECOVERY: setup - the player is rooted again")
+	Input.action_press("move_right")
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(1)
+	player.cure_ailments()
+	Input.action_press("move_right")
+	await _step(1)
+	_check(not player.is_rooted() and player.state == Entity.State.MOVE and not player.is_dashing(),
+		"RECOVERY: ...nor is a tap made while rooted - the tap right after the root is gone merely walks")
+	Input.action_release("move_right")
+	await _rest()
+	# 锁输入(换房间)
+	await _tap("attack")
+	Input.action_press("move_right")
+	player.input_locked = true
+	await _step(24)                                             # 第 25 帧
+	var sealed: bool = player.state == Entity.State.ATTACK
+	await _step(1)                                              # 第 26 帧: 播完
+	player.input_locked = false
+	_check(sealed and player.state != Entity.State.ATTACK and not player.is_dashing(), "RECOVERY: while the input is locked (changing room) a held direction cancels nothing - the hit plays out")
+	Input.action_release("move_right")
+	await _rest()
+	# 锁输入里点的那一下也不是双击的前一半
+	_park(main, player)
+	player.input_locked = true
+	Input.action_press("move_right")
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(1)
+	player.input_locked = false
+	Input.action_press("move_right")
+	await _step(1)
+	_check(player.state == Entity.State.MOVE and not player.is_dashing(),
+		"RECOVERY: ...nor is a tap made while the input was locked")
+	Input.action_release("move_right")
+	await _rest()
+
+	# 同一帧按的别的键也照常: 跳跃 / 技能
+	await _tap("attack")
+	Input.action_press("move_right")
+	await _step(13)                                             # 第 14 帧
+	Input.action_press("jump")                                  # 第 15 帧(取消的那一帧)按跳跃
+	await _step(1)
+	Input.action_release("jump")
+	var jumped: bool = player.is_airborne() and player.state == Entity.State.JUMP
+	await _until(func() -> bool: return not player.is_airborne(), 90)
+	Input.action_release("move_right")
+	await _rest()
+	_park(main, player)
+	await _step(2)
+	book._cooldowns.clear()
+	player.mp = float(player.max_mp)
+	n0 = casts.size()
+	await _tap("attack")
+	Input.action_press("move_right")
+	await _step(13)                                             # 第 14 帧
+	Input.action_press("skill_1")                               # 第 15 帧(取消的那一帧)按技能键
+	await _step(1)
+	Input.action_release("skill_1")
+	var casted: bool = casts.size() == n0 + 1 and casts.back() == "v_slow" and player.state == Entity.State.ATTACK and player._segments[0].skill == "v_slow"
+	Input.action_release("move_right")
+	_check(jumped and casted, "RECOVERY: on the frame of the cancel the player can act again - the jump key jumps and a skill key casts right then, without waiting another frame")
+	await _rest()
+
+	# 重生把"这次攻击里按过方向"的记号清掉
+	await _tap("attack")
+	Input.action_press("move_right")
+	await _step(2)
+	player.reset(player.global_position)
+	_check(player.state != Entity.State.ATTACK and not player._recover_press and player._dash_tap.is_empty(), "RECOVERY: respawning clears the note that a direction was pressed during the attack")
+	Input.action_release("move_right")
+	await _rest()
+	await _drop(main)
+
+	# ---- 人物不会冲刺(配置里没有 basic.dash): 后摇里双击也只是走
+	_use_skills(_recovery_table(true, false))
+	_check(SkillDB.errors.is_empty() and not SkillDB.has_dash(), "RECOVERY: setup - the same table without basic.dash")
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	_park(main, player)
+	await _step(2)
+	_check(player.dash_attack == null, "RECOVERY: setup - this player cannot dash")
+	await _tap("attack")
+	await _step(6)                                              # 第 7 帧
+	Input.action_press("move_right")                            # 双击
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(3)
+	Input.action_press("move_right")
+	await _step(5)                                              # 第 17 帧: 取消点(第 15 帧)过了
+	_check(player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move" and is_equal_approx(player.velocity.x, player.move_speed),
+		"RECOVERY: for a character without a dash a double-tap in the recovery is just the direction - the hit ends into walking")
+	Input.action_release("move_right")
+	await _rest()
+	await _drop(main)
+
+	# ---- 开关关着(basic.recovery_cancel: false): 和以前一样, 动作必须播完
+	_use_skills(_recovery_table(false))
+	_check(SkillDB.errors.is_empty() and not SkillDB.recovery_cancel() and SkillDB.has_dash(), "RECOVERY: setup - the same table with recovery cancel switched off")
+	main = await _spawn_main()
+	_pacify(main)
+	player = _player(main)
+	book = player.skills
+	casts = []
+	player.skill_cast.connect(func(def: SkillDef, _rank: int, _healed: int) -> void: casts.append(def.id))
+	book.add_sp(200)
+	book.learn("v_slow", 1)
+	book.set_slot(0, "v_slow")
+	_park(main, player)
+	await _step(2)
+	player.mp = float(player.max_mp)
+	await _tap("attack")                                        # 普攻: 双击 + 按着
+	await _step(6)                                              # 第 7 帧
+	Input.action_press("move_right")
+	await _step(1)
+	Input.action_release("move_right")
+	await _step(3)
+	Input.action_press("move_right")
+	await _step(10)                                             # 第 22 帧: 取消点早过了
+	var off: bool = player.state == Entity.State.ATTACK
+	await _step(3)                                              # 第 25 帧: 0.4 秒
+	off = off and player.state == Entity.State.ATTACK
+	await _step(2)                                              # 第 27 帧: 0.42 秒到了, 播完
+	off = off and player.state == Entity.State.IDLE and not player.is_dashing()
+	await _step(1)
+	_check(off and player.state == Entity.State.MOVE and not player.is_dashing() and player.anim.animation == "move",
+		"RECOVERY: with the switch off a direction pressed during the hit (double-tapped even) changes nothing - the motion plays out in full and the held key is just walking afterwards, exactly as before task 68")
+	Input.action_release("move_right")
+	await _rest()
+	n0 = casts.size()
+	_check(player.try_cast(0) and casts.size() == n0 + 1, "RECOVERY: setup - a skill with the switch off")
+	Input.action_press("move_right")
+	await _step(35)                                             # 第 36 帧: 0.5833 秒
+	var off_skill: bool = player.state == Entity.State.ATTACK
+	await _step(11)                                             # 第 47 帧: 0.7667 秒, 本来该在 0.6 秒取消的
+	off_skill = off_skill and player.state == Entity.State.ATTACK
+	var played_all := await _until(func() -> bool: return player.state != Entity.State.ATTACK, 6)   # 0.8 秒播完
+	await _step(1)
+	_check(off_skill and played_all and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk),
+		"RECOVERY: ...and neither is a skill's recovery cut (the probe skill runs to its full 0.8 s)")
+	Input.action_release("move_right")
+	await _rest()
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.recovery_cancel(), "RECOVERY: the real config is back")
 

@@ -11,6 +11,8 @@ extends RefCounted
 ##                                   "refund": 用指令放技能回这个技能 MP 消耗的百分之几(>= 0, 向下取整), 不写是 0 = 不回}
 ##   basic     人物的基本攻击(普攻), 必填: {"combo_hold", "ground", "air"}
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
+##             recovery_cancel  可选(任务 68): 后摇取消的开关。true(不写时的默认)= 普攻 / 技能的动作过了取消点(cancel_from)之后按方向就走、双击就跑
+##                                   (见 Player._tick_recovery); false = 和以前一样, 动作必须播完
 ##             ground      地面连击的段, 按顺序, 至少一段。每一段的字段都可以不写(用 AttackDef 的默认值):
 ##                         anim          用哪个动画, 不写是 attack
 ##                         duration      整个动作多长(秒, > 0)
@@ -20,16 +22,17 @@ extends RefCounted
 ##                         damage        可选: 攻击力的百分比(>= 0 的数, 取整)
 ##                         knockback / launch / down / hitstop / stun / lunge   可选(>= 0)
 ##                         down          可选: 这一段把目标放倒多久(秒); 不击飞只写 down = 当场放倒, 击飞的不写 = 落地后按默认时间倒地(见 AttackDef.down_time)
-##                         cancel_from   可选: 最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to
+##                         cancel_from   可选: 取消点——最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to。
+##                                       也是后摇能用移动取消的最早时刻(任务 68)
 ##                         fx            可选(任务 44): 这一段的近身判定放出去的那一刻在人物身上放一次的特效(一段特效, 写法见下面"判定段的 fx")
-##                         sound          可选(任务 44): 这一段放出去的时候放的音效(一段 sound); 不写 = audio.json 里 swing 那一段
-##             air         空中攻击的一段, 字段同上(不用 cancel_from; anim 不写是 attack_air)
+##                         sound         可选(任务 44): 这一段放出去的时候放的音效(一段 sound); 不写 = audio.json 里 swing 那一段
+##             air         空中攻击的一段, 字段同上(接不了下一段; cancel_from 只管后摇取消, 不写是 to; anim 不写是 attack_air)
 ##             dash        可选, 冲刺 / 跑攻(和 DNF 一样: 地面上双击并按住左 / 右方向键 = 冲刺, 冲刺中按攻击键 = 跑攻, 见 Player);
 ##                         不写 = 人物不会冲刺。字段:
 ##                         speed         冲刺的速度是移速的几倍(> 0), 不写是 1.5
 ##                         window        双击的两下最多隔几秒(> 0), 不写是 0.3
 ##                         anim          冲刺的时候循环播的动画, 不写是 dash
-##                         attack        跑攻的一段, 字段同 air(anim 不写是 attack_dash), cancel_from = 最早什么时候能接着打(接连击的第一段 / 强制接技能)。
+##                         attack        跑攻的一段, 字段同 air(anim 不写是 attack_dash), cancel_from = 最早什么时候能接着打(接连击的第一段 / 强制接技能) / 后摇能用移动取消。
 ##                                       可以整个不写 = 用 AttackDef 的默认值
 ##   skills    技能, 每个一份字典(字段见下)。想加一个技能: 往 skills 里加一份, 图标放进 assets/icons/skills/
 ##             (MP MAX 的基础值和回复在 character.json 里: MP MAX 随等级长)
@@ -82,6 +85,10 @@ extends RefCounted
 ##              见 Player._pending), 别的键照旧立刻出最长的那条
 ##   cancel     可选, true = 不用学强制就能取消普攻: 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill)。
 ##              给收招用的指令写的(两下普攻接火球术那种); 别的技能照旧要学强制。不写 false
+##   cancel_from  可选(任务 68): 后摇取消的取消点——动作开始多少秒之后, 按方向就走、双击就跑(见 Player._tick_recovery; 普攻的段有同名字段, 见上面 basic)。
+##              主动技能能写。攻击技能: 不写 = 最后一段判定结束的时候(近身判定到 to、飞行物 / 持续区域 / 召唤物到 from 就放出去了); 写了不能早于它
+##              (早了会掐掉判定: 报错并夹回去)、不能超过 cast.duration(动作播完之前都取消不了)。增益技能没有判定: 不写 = 后摇不能取消, 想能取消就写。
+##              写 false = 这个技能的后摇不能用移动取消。动作跟攻速 / 施放速度走的时候它也除以速度
 ##   range      可选, 范围的档位: ranges(见下面)里一档的 id。写了提示框多一行 Range; 读的时候拿判定段量出来的最远距离核对——
 ##              近身判定 = 地上的范围横向伸到最远的地方, 飞行物 = 射程 + 它的判定框伸到前面的那一段, 持续区域 = reach + 横向半径, 召唤物不算——
 ##              和写的档对不上报错、这一行不写(见 _check_ranges)。增益 / 被动 / 强制技能不能写
@@ -191,7 +198,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst", "cancel", "reset"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "sound", "fx", "armor", "command", "air", "burst", "cancel", "reset", "cancel_from"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
@@ -210,7 +217,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 ## 持续区域不写 interval / radius 时的值
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
-## 基本攻击的一段里可以写的字段(cancel_from 只有地面的段用)
+## 基本攻击的一段里可以写的字段(cancel_from 接下一段 / 强制接技能 / 后摇取消共用; 空中攻击只有后摇取消用得上)
 const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
@@ -242,6 +249,8 @@ static var _start_sp := 0
 static var _basic_ground: Array[AttackDef] = []
 static var _basic_air: AttackDef = null
 static var _combo_hold := 0.0
+## 后摇取消(任务 68)开不开: 开着 = 普攻 / 技能的动作过了取消点之后按方向就走、双击就跑(见 Player._tick_recovery)
+static var _recovery_cancel := true
 ## 冲刺 / 跑攻(basic.dash): 有没有、速度是移速的几倍、双击的两下最多隔几秒、冲刺时循环的动画、跑攻的一段(没有按攻速 / 普攻加成算过)
 static var _has_dash := false
 static var _dash_speed := DEFAULT_DASH_SPEED
@@ -296,6 +305,7 @@ static func _reset() -> void:
 	_basic_ground.clear()
 	_basic_air = null
 	_combo_hold = 0.0
+	_recovery_cancel = true
 	_has_dash = false
 	_basic_dash = null
 	_command_window = DEFAULT_COMMAND_WINDOW
@@ -545,11 +555,15 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			_parse_active(raw, def, where, frames)
 			def.element = _parse_element(raw, where)
 			_parse_attack(raw, def, where)
+			# 后摇取消的取消点(任务 68): 默认是最后一段判定结束的时候
+			_parse_cancel_from(raw, def, where, _last_hit_end(def))
 			# 范围的档位(任务 66): 先记下, 全部读完再拿判定段量出来的距离核对(_check_ranges)
 			def.range_tier = str(raw["range"]) if raw.has("range") else ""
 		SkillDef.Type.BUFF:
 			_parse_active(raw, def, where, frames)
 			_parse_buff(raw, def, where)
+			# 增益技能没有判定, 没有默认的取消点: 不写 cancel_from = 后摇不能取消
+			_parse_cancel_from(raw, def, where, -1.0)
 		SkillDef.Type.PASSIVE:
 			def.stats = _parse_stats(raw.get("stats", {}), def.max_rank, where)
 		SkillDef.Type.FORCE:
@@ -902,10 +916,16 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air", "dash"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
+	# 后摇取消的开关(任务 68): 不写是开着的
+	var flag = v.get("recovery_cancel", true)
+	if flag is bool:
+		_recovery_cancel = flag
+	else:
+		_fail("basic.recovery_cancel 只能是 true / false: '%s'" % str(flag))
 	var ground = v.get("ground", [])
 	if not (ground is Array):
 		_fail("basic.ground 不是一个数组: '%s'" % str(ground))
@@ -915,14 +935,14 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 	for i in (ground as Array).size():
 		var where := "basic.ground[%d]" % i
 		if ground[i] is Dictionary:
-			_basic_ground.append(_parse_step(ground[i], where, DEFAULT_ANIM, frames, true))
+			_basic_ground.append(_parse_step(ground[i], where, DEFAULT_ANIM, frames))
 		else:
 			_fail("%s 不是一个对象: %s" % [where, str(ground[i])])
 	if _basic_ground.is_empty():
 		_basic_ground.append(_default_step(DEFAULT_ANIM))
 	var air = v.get("air", null)
 	if air is Dictionary:
-		_basic_air = _parse_step(air, "basic.air", DEFAULT_AIR_ANIM, frames, false)
+		_basic_air = _parse_step(air, "basic.air", DEFAULT_AIR_ANIM, frames)
 	else:
 		if air == null:
 			_fail("缺少 basic.air(空中攻击, 应该是一个对象)")
@@ -959,16 +979,17 @@ static func _parse_dash(v, frames: SpriteFrames) -> void:
 		_fail("basic.dash 的 anim: 人物没有 '%s' 这个动画" % _dash_anim)
 	var attack = v.get("attack", null)
 	if attack is Dictionary:
-		_basic_dash = _parse_step(attack, "basic.dash 的 attack", DEFAULT_DASH_ATTACK_ANIM, frames, true)
+		_basic_dash = _parse_step(attack, "basic.dash 的 attack", DEFAULT_DASH_ATTACK_ANIM, frames)
 	elif attack != null:
 		_fail("basic.dash 的 attack 不是一个对象: '%s'" % str(attack))
 	else:
 		# 没写: AttackDef 的默认值(和写了一个空对象一样, cancel_from 跟着判定窗口的结束)
-		_basic_dash = _parse_step({}, "basic.dash 的 attack", DEFAULT_DASH_ATTACK_ANIM, frames, true)
+		_basic_dash = _parse_step({}, "basic.dash 的 attack", DEFAULT_DASH_ATTACK_ANIM, frames)
 
-## 一段基本攻击。默认值都取 AttackDef 自己的, 不在这里另抄一份。
-## chained = true 是能接着打下一段 / 接技能的段(地面连击的一段、跑攻, 可以写 cancel_from); 写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
-static func _parse_step(raw: Dictionary, where: String, default_anim: String, frames: SpriteFrames, chained: bool) -> AttackDef:
+## 一段基本攻击(地面连击的一段 / 空中攻击 / 跑攻)。默认值都取 AttackDef 自己的, 不在这里另抄一份。
+## cancel_from = 取消点, 不写 = to(判定窗口关了的时刻): 地面的段 / 跑攻到了它才能接下一段 / 强制接技能, 三种都是后摇能用移动取消的最早时刻(任务 68)。
+## 写坏了的值换成能用的: 判定窗口空了就只播动作、不出判定
+static func _parse_step(raw: Dictionary, where: String, default_anim: String, frames: SpriteFrames) -> AttackDef:
 	_check_keys(raw, BASIC_KEYS, where)
 	var a := AttackDef.new()
 	a.anim = str(raw.get("anim", default_anim))
@@ -1007,12 +1028,11 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 		a.fx = ArtFx.parse(raw["fx"], "%s 的 fx" % where, _fail)
 	if raw.has("sound"):
 		a.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail)
-	if chained:
-		a.cancel_from = _non_negative(raw.get("cancel_from", a.active_to), "%s 的 cancel_from" % where, a.active_to)
-		# 接下一段会掐掉这一段的判定: 不能比判定窗口关得早
-		if a.cancel_from < a.active_to:
-			_fail("%s 的 cancel_from(%.2f) 不能早于 to(%.2f): 接下一段会掐掉这一下的判定" % [where, a.cancel_from, a.active_to])
-			a.cancel_from = a.active_to
+	# 取消点: 不能比判定窗口关得早(接下一段 / 取消后摇都会掐掉这一段的判定)
+	a.cancel_from = _non_negative(raw.get("cancel_from", a.active_to), "%s 的 cancel_from" % where, a.active_to)
+	if a.cancel_from < a.active_to:
+		_fail("%s 的 cancel_from(%.2f) 不能早于 to(%.2f): 接下一段 / 取消后摇会掐掉这一下的判定" % [where, a.cancel_from, a.active_to])
+		a.cancel_from = a.active_to
 	return a
 
 ## v 是不是一个 >= 0 的数(bool 不算); 不是就记一条错误并返回 fallback
@@ -1022,10 +1042,11 @@ static func _non_negative(v, where: String, fallback: float) -> float:
 	_fail("%s 要是一个 >= 0 的数: '%s'" % [where, str(v)])
 	return fallback
 
-## 什么都没写的一段基本攻击(配置缺了的时候兜底): AttackDef 的默认值 + 指定的动画
+## 什么都没写的一段基本攻击(配置缺了的时候兜底): AttackDef 的默认值 + 指定的动画 + 取消点跟着判定窗口的结束(不设的话是 0, 缓冲的按键会立刻接出去、把判定掐掉)
 static func _default_step(anim: String) -> AttackDef:
 	var a := AttackDef.new()
 	a.anim = anim
+	a.cancel_from = a.active_to
 	return a
 
 ## 攻击技能的判定段。每段先看 kind 是哪一种(不写 = melee), 再按那一种能写的字段校验。
@@ -1112,6 +1133,39 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 				_fail("%s 的 pierce 只能是 true / false: '%s'" % [label, str(hit["pierce"])])
 				hit["pierce"] = true
 		def.hits.append(hit)
+
+## 一个攻击技能最后一段判定什么时候结束(秒): 近身判定到 to 才关, 别的(飞行物 / 持续区域 / 召唤物)到 from 就放出去了、之后不归动作管——
+## 读配置的时候它们的 to 就是 from(_parse_attack), 所以取最后一段的 to; 判定段不许在时间上重叠, 最后一段的结束最晚。
+## 这是后摇取消默认的取消点(任务 68, 见 _parse_cancel_from)。一段判定都没读出来的(已经报过错)是 0
+static func _last_hit_end(def: SkillDef) -> float:
+	return float(def.hits.back()["to"]) if not def.hits.is_empty() else 0.0
+
+## 后摇取消的取消点(配置里主动技能的 cancel_from, 任务 68)。floor >= 0 是默认的取消点(攻击技能最后一段判定结束的时刻, 见 _last_hit_end);
+## floor < 0 = 没有默认的(增益技能没有判定)。
+## 不写 = 默认的取消点, 没有默认的就是不能取消(INF); 写 false = 不能取消; 写了数: 不能早于默认的取消点(早了会掐掉判定: 报错并夹回去)、
+## 不能超过 cast.duration(动作播完之前都取消不了: 报错并夹到 duration = 取消不了); 别的写法报错, 用默认的取消点
+static func _parse_cancel_from(raw: Dictionary, def: SkillDef, where: String, floor: float) -> void:
+	def.cancel_from = floor if floor >= 0.0 else INF
+	if not raw.has("cancel_from"):
+		return
+	var v = raw["cancel_from"]
+	var shape := "%s 的 cancel_from 要是一个 >= 0 的数(动作开始多少秒之后), 或者 false(后摇不能用移动取消): " % where
+	if v is bool:
+		if v:
+			_fail("%s'true'(不写就是默认的取消点)" % shape)
+		def.cancel_from = INF   # false = 不能取消; true 写坏了也当不能取消
+		return
+	if not (v is int or v is float) or not is_finite(float(v)) or float(v) < 0.0:
+		_fail("%s'%s'" % [shape, str(v)])
+		return
+	var t := float(v)
+	if t < floor:
+		_fail("%s 的 cancel_from(%.2f) 不能早于最后一段判定结束的时刻(%.2f): 取消了会掐掉判定" % [where, t, floor])
+		t = floor
+	elif t > def.duration:
+		_fail("%s 的 cancel_from(%.2f) 超过了动作的时长 cast.duration(%.2f): 动作播完之前都取消不了" % [where, t, def.duration])
+		t = def.duration
+	def.cancel_from = t
 
 ## 判定框 [向前距离, 离地高度, 向前长度, 高度]: 必须写, 后两个 > 0。写错了报出来, 换成 AttackDef 的默认值
 static func _parse_box(v, label: String) -> Rect2:
@@ -1519,6 +1573,11 @@ static func combo_hold() -> float:
 	ensure_loaded()
 	return _combo_hold
 
+## 后摇取消开不开(配置里 basic.recovery_cancel, 任务 68): 开着 = 普攻 / 技能的动作过了取消点之后按方向就走、双击就跑(见 Player._tick_recovery)
+static func recovery_cancel() -> bool:
+	ensure_loaded()
+	return _recovery_cancel
+
 ## 一条指令里相邻两步最多隔几秒
 static func command_window() -> float:
 	ensure_loaded()
@@ -1596,7 +1655,8 @@ static func slot_key(index: int) -> String:
 ## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic), 带属性的标上属性(AttackDef.element),
 ## 段上的异常状态按这一级算好(AttackDef.ailment)。
 ## speed 是这个技能跟的那个速度的倍率(攻速 / 施放速度, 见 Player._cast_skill): 整个动作的时间轴除以它(判定跟着提前),
-## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速
+## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速。
+## 取消点(任务 68, 后摇取消)每一段都带着(SkillDef.cancel_from / speed, INF = 不能取消): 出招中 attack_def 是当前那一段, Player._tick_recovery 直接读它的
 static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) -> AttackDef:
 	# 时间轴要除以它, 不能是 0(人物的速度夹在 0.2 以上, 这里只是兜底)
 	speed = maxf(speed, 0.01)
@@ -1606,6 +1666,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 		a.kind = hit["kind"] as AttackDef.Kind
 		a.anim = def.anim
 		a.duration = def.duration / speed
+		a.cancel_from = def.cancel_from / speed
 		a.lunge = def.lunge * speed
 		a.speed = speed
 		a.active_from = float(hit["from"]) / speed

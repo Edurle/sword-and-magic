@@ -11,6 +11,7 @@
 	],
 	"basic": {
 		"combo_hold": 0.4,
+		"recovery_cancel": true,
 		"ground": [
 			{ "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [16, 38, 219, 252], "damage": 12, "knockback": 713, "hitstop": 0.06, "stun": 0.3, "lunge": 165 },
 			{ "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [16, 38, 230, 252], "damage": 14, "knockback": 329, "hitstop": 0.06, "stun": 0.3, "lunge": 137 },

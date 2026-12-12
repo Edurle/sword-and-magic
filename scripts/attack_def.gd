@@ -50,7 +50,9 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 出这一下的时候是不是霸体(配置里的 armor): 打到一半挨打不丢动作、不硬直、不击退(见 Entity.has_super_armor / take_hit)。
 ## 技能的每一段都带着, 怪物的攻击也可以带
 @export var super_armor := false
-## 基本攻击连击: 这一段开始后最早什么时候可以接下一段(秒, >= active_to)。只对地面连击的段有意义, 技能和怪物的攻击不用它
+## 取消点: 这一段开始后最早什么时候可以被取消(秒)。地面连击的段 / 跑攻(>= active_to, 不写 = active_to, 见 SkillDB._parse_step): 到了它才能接下一段 / 强制接技能,
+## 也是后摇能用移动取消的最早时刻; 空中攻击 / 技能的动作只有后一种(SkillDB.attack: 技能不写 = 最后一段判定结束的时候)。
+## INF = 这个动作的后摇不能取消(增益技能没写 cancel_from 的、写了 false 的技能, 见 SkillDef.cancel_from)。怪物的攻击不用它(0)。见 Player._tick_recovery
 @export var cancel_from := 0.0
 ## 后面几段判定(多段技能)。每一段只看它自己的 active_from / active_to / box / damage ..., 动画和时长沿用第一段的。
 ## 故意不写成 Array[AttackDef]: 脚本里拿"自己这个类型的数组"当默认值, 脚本和这个数组就互相引用了, 4.7 退出时会报泄漏(4.3 不报)

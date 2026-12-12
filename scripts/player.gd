@@ -46,6 +46,9 @@ extends Entity
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了能取消普攻的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced);
 ## 技能自己写了 cancel 的不用学强制就能取消(_can_cancel_into)。
+## 后摇取消(和 DNF 一样, 任务 68): 普攻 / 技能的动作过了取消点(AttackDef.cancel_from: 地面连击的段 / 跑攻 = 可以接下一段的时刻, 空中攻击 / 技能 = 判定放完了的时刻,
+## 见 SkillDB)之后按方向就走、双击就跑(见 _tick_recovery)。这次攻击开始之后按过方向键、到点了还按着才取消(一直按着的不算);
+## 接下一段 / 强制接技能优先; 连击不归零(combo_hold 之内再按攻击键接着打下一段)。开关在 skills.json 的 basic.recovery_cancel
 ## 空中技能(和 DNF 一样逐个技能配, skills.json 的 air): 没配的只能在地面放; 配了 hover 的在空中放的时候停在空中, land 的很快落地,
 ## only 的只能在空中放(见 _cast_skill / Entity._tick_vertical)。
 ## 技能放出去的东西(飞行物 / 持续区域 / 召唤物, 判定段的 kind)到了时刻在这里放出去(见 _release): 飞行物和持续区域和怪物的一样
@@ -236,8 +239,12 @@ var _pending: Dictionary = {}
 var _dash_key := ""
 ## 正在打的是跑攻(它和连击的一段一样能强制接技能、接下一段, 见 _in_basic_step)
 var _dash_hit := false
-## 上一次点按的左 / 右方向键(起跑要双击): {"dir": 动作名, "time": 按下的时刻}
+## 上一次点按的左 / 右方向键(起跑要双击): {"dir": 动作名, "time": 按下的时刻, "again": 这一下是不是双击的第二下}(见 _note_dash_taps / _tick_dash)。
+## 能动手的时候和攻击动作里都记(任务 68: 后摇里双击要能直接跑), 受击 / 硬直里按的不算
 var _dash_tap: Dictionary = {}
+## 这次攻击开始之后按过方向键(后摇取消用, 任务 68; 顿帧里按的也算): 到了取消点还按着方向, 剩下的动作就不要了(见 _tick_recovery)。
+## 中间接下一段 / 强制接技能不算新的攻击; 一离开攻击状态就清掉
+var _recover_press := false
 ## 上一次套在人物的 Spine 骨架上的装备外观(穿在身上的装备的 spine, 见 _sync_spine_look): 一样就不重套
 var _spine_looks: Array = []
 
@@ -288,6 +295,12 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
 	_queue_inputs()
+	# 起跑的点按(双击)也是每帧开头记: 攻击动作里 _tick_behavior 不跑, 那里按的要在这儿记下来, 后摇里双击才跑得起来(任务 68)
+	_note_dash_taps()
+	if state == State.ATTACK:
+		_tick_recovery()   # 后摇取消(任务 68): 过了取消点、按着方向, 这一帧就把剩下的动作不要了
+	else:
+		_recover_press = false
 	super(delta)
 	# 冲刺只存在于能动手的状态里(站立 / 跑动 / 跳跃, 见 _tick_dash): 出手、受击、倒地、死了、锁输入都会让它结束——
 	# 跑攻打完不会自己接着跑, 要跑得重新双击。落地的那一帧状态先变成站立, 所以站立不算(下一帧还按着就接着跑)
@@ -653,10 +666,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if def.type == SkillDef.Type.ATTACK:
 		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed)
 	else:
-		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用
+		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery)
 		motion = AttackDef.make({
 			"anim": def.anim, "duration": def.duration / speed, "active_from": 0.0, "active_to": 0.0, "speed": speed,
-			"hover": def.air == SkillDef.AIR_HOVER, "land": def.air == SkillDef.AIR_LAND,
+			"hover": def.air == SkillDef.AIR_HOVER, "land": def.air == SkillDef.AIR_LAND, "cancel_from": def.cancel_from / speed,
 		})
 	if canceling:
 		# 强制: 普攻剩下的动作不要了(按着的左右方向决定技能朝哪边), 这一帧就换成技能的动作
@@ -1408,19 +1421,15 @@ func _dash_dir() -> int:
 
 ## 冲刺(和 DNF 一样): 站在地上、dash_window 秒之内同一个左 / 右方向键按下两次(第二次按着)就起跑; 按住才跑,
 ## 松开那个键 / 按了反方向就结束(还按着方向就是走路)。只认左 / 右, 上下双击不算; 空中不能起跑; 冲刺中按上下不改纵深。
-## 每帧在这里看点按的键, 所以攻击动作里、硬直里双击的不算(那几样里 _tick_behavior 不跑)。
+## 点按是 _note_dash_taps 每帧开头记的(攻击动作里也记, 任务 68), 这里只管起跑: 这一帧刚点按、又是双击的第二下才起跑。
 ## 冲刺什么时候被别的事打断见 _physics_process(出手 / 受击 / 锁输入)
 func _tick_dash() -> void:
-	var t := _now()
 	if is_rooted():
 		_dash_key = ""   # 束缚着: 冲刺起不了, 正在冲的也断了
 		return
 	for action: String in SkillDB.DASH_ACTIONS:
-		if not Input.is_action_just_pressed(action):
-			continue
-		var again: bool = str(_dash_tap.get("dir", "")) == action and t - float(_dash_tap.get("time", -INF)) <= SkillDB.dash_window()
-		_dash_tap = {"dir": action, "time": t}
-		if again and dash_attack != null and not is_airborne():
+		if Input.is_action_just_pressed(action) and str(_dash_tap.get("dir", "")) == action and bool(_dash_tap.get("again", false)) \
+				and dash_attack != null and not is_airborne():
 			_dash_key = action
 	if not is_dashing():
 		return
@@ -1428,6 +1437,64 @@ func _tick_dash() -> void:
 	var other := Input.is_action_pressed("move_left" if _dash_key == "move_right" else "move_right")
 	if not held or other:
 		_dash_key = ""
+
+## 每帧开头记下左右方向键的点按(起跑要双击, 见 _tick_dash; 后摇取消里"双击就跑"也看它, 见 _tick_recovery):
+## 能动手的时候和攻击动作里都记——攻击动作里 _tick_behavior 不跑, 任务 68 之前那里双击的不算, 后摇里双击跑不起来。
+## 受击 / 倒地 / 眩晕 / 束缚 / 锁输入的时候按的不算(死了按的无所谓: 重生的时候 reset 会把它清掉)
+func _note_dash_taps() -> void:
+	if input_locked or is_disabled() or is_rooted():
+		return
+	var t := _now()
+	for action: String in SkillDB.DASH_ACTIONS:
+		if not Input.is_action_just_pressed(action):
+			continue
+		var again: bool = str(_dash_tap.get("dir", "")) == action and t - float(_dash_tap.get("time", -INF)) <= SkillDB.dash_window()
+		_dash_tap = {"dir": action, "time": t, "again": again}
+
+## 后摇取消(和 DNF 一样, 任务 68): 攻击动作里每帧开头看一眼(_tick_behavior 在攻击状态里不跑, 动作本来只能播完)——
+##   1. 这次攻击开始之后按过方向键吗(顿帧里按的也算; 从攻击开始之前就一直按着的不算, 见 _recover_press)
+##   2. 过了取消点吗(attack_def.cancel_from: 这一下的判定都放完了; INF = 这个动作的后摇不能取消)
+##   3. 现在还按着方向吗
+## 三样都对了: 剩下的动作不要了, 回到站立 / 跳跃; 这一帧接下来的行为函数照常跑——按着的方向就走, 同一帧按的攻击 / 跳跃 / 技能键照常。
+## 接下一段 / 强制接技能优先(不是另写的规则, 是先后顺序): 它们在 super 之后看这一帧走完的攻击时间(_use_queued), 这里在 super 之前看这一帧开头的——
+## 同一个取消点它们早一帧到, 这里从下一帧开头才轮得到。
+## 双击就跑: 点按是 _dash_tap 记的——刚双击了现在按着的那个方向(两下相隔不超过 dash.window, 取消点前后都行)、在地上、人物会冲刺, 取消的这一刻直接起跑。
+## 不取消的: 束缚(走不了; 束缚着照样能出手, 见 _tick_behavior)、锁输入(换房间); 配置里关着(basic.recovery_cancel)。
+## 顿帧不用单独挡: 顿帧里攻击计时不走, 自己的近身判定打中的那一刻又总在取消点之前(from < to <= cancel_from), 顿帧里到不了取消点
+## 连击不归零: 算这一段播完了(combo_hold 之内再按攻击键接着打下一段)
+func _tick_recovery() -> void:
+	for action in DIR_ACTIONS:
+		if Input.is_action_just_pressed(action):
+			_recover_press = true
+	if not _recover_press or not SkillDB.recovery_cancel() or input_locked or is_rooted():
+		return
+	if attack_def == null or attack_time < attack_def.cancel_from or not _dir_held():
+		return
+	var run := ""
+	if not is_airborne() and dash_attack != null:
+		# 双击就跑(同 _tick_dash 的起跑条件: 地上、人物会冲刺)
+		for action: String in SkillDB.DASH_ACTIONS:
+			if Input.is_action_pressed(action) and _fresh_double(action):
+				run = action
+	if _combo_live:
+		# 算这一段播完了。_attack_over 是 super 之后才看的, 这里先记下: 同一帧就按了攻击键的话 _basic_attack 靠它认出"接着打下一段"
+		_combo_live = false
+		_combo_ended_at = _now()
+	cancel_attack()
+	_enter_state(State.JUMP if is_airborne() else State.IDLE)
+	_dash_key = run
+
+## 现在有没有按着方向键(四个里任何一个)
+func _dir_held() -> bool:
+	for action in DIR_ACTIONS:
+		if Input.is_action_pressed(action):
+			return true
+	return false
+
+## 刚才是不是双击了 action: _dash_tap 记的最新一下是同一个方向、是双击的第二下、距现在不超过 dash.window(后摇取消的那一刻起跑用, 见 _tick_recovery)
+func _fresh_double(action: String) -> bool:
+	return bool(_dash_tap.get("again", false)) and str(_dash_tap.get("dir", "")) == action \
+		and _now() - float(_dash_tap.get("time", -INF)) <= SkillDB.dash_window()
 
 ## 冲刺的时候(在地上)播冲刺的循环: 状态还是跑动, Entity._enter_state 播的是跑动的动画, 这里换掉;
 ## 冲刺一结束、人还在跑 / 站着的话换回原来的(状态没变, Entity 不会自己重播)
@@ -1439,8 +1506,8 @@ func _sync_dash_anim() -> void:
 	elif anim.animation == SkillDB.dash_anim():
 		anim.play(move_animation if state == State.MOVE else idle_animation)
 
-## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录和冲刺一并清掉, 特殊能力条也空了; 身上的减益清掉、能力跟着回去
-## (召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
+## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
+## 身上的减益清掉、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
@@ -1451,6 +1518,7 @@ func reset(pos: Vector2) -> void:
 	_dash_key = ""
 	_dash_tap = {}
 	_dash_hit = false
+	_recover_press = false
 	_empty_special()
 	debuffs.clear()
 	if _stats_ready:
