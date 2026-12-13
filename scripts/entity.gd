@@ -610,7 +610,8 @@ func _tick_attack(delta: float) -> void:
 ## 攻击的一段到了时刻, 在这里放出去(人物和怪物共用)。近身判定 / 飞行物挂在所在的 World 里(和实体一起按纵深排序),
 ## 持续区域挂在那块场地(Arena)下面——换房间都跟着旧房间一起没了; 攻击者是放它的这个实体, 伤害 / 命中 / 暴击按它算。
 ## 近身判定(Strike)打中了让它顿帧, 别的不让(见 Hazard)。
-## 召唤物只有人物会放(替人物打的, 见 Player._release)。这个实体离开场景树时, 它放出去的东西跟着没了(见 _exit_tree)
+## 召唤物那一段(kind = summon)不在这里放: 人物的技能在 Player._release 里放替人物打的召唤物, 怪物的招在 Monster._release 里放小弟(Underling)。
+## 这个实体离开场景树时, 它放出去的东西跟着没了(见 _exit_tree)
 func _release(seg: AttackDef) -> void:
 	var world := get_parent()
 	if world == null:

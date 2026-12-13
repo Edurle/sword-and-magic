@@ -6,7 +6,8 @@ extends Entity
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
 ## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
 ## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就往后退(见 _tick_behavior)。
-## 技能的判定段可以是近身判定 / 飞行物 / 持续区域(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则。
+## 技能的判定段可以是近身判定 / 飞行物 / 持续区域 / 召小弟(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则;
+## 召小弟那一段在 Monster._release 里放(队伍 = 怪的 Underling, 任务 72)。
 ## 读条(和 DNF 的读条技能一样, 任务 70): 一招写了 cast_time 的先站着读条(不动), 读完动作才开始; 读条期间挨了有受击反应的一下 / 被上了控制类异常状态就断
 ## (规则在 Entity, 冷却照走)。出的是技能就在读条开始的那一刻报 monster_skill; 精英 / Boss 读条时 HUD 顶上挂一条施法条(hud.gd), 普通怪只有姿势。
 ##
@@ -23,7 +24,9 @@ extends Entity
 ## 怪物表的 shield 是一直带着的护盾(apply_def 里挂上, 没有时间限制; 规则在 Entity, 任务 54: 每个护盾有一份盾值, 对得上的伤害先从盾值里扣,
 ## 扣完护盾就碎; 物理护盾 = 霸体 + 吸收物理伤害, 魔法护盾 = 吸收魔法伤害 + 魔法那一下的控制 / 减益无效 + 魔法的持续伤害不掉血;
 ## 盾值是 1 级时的, 进了地牢跟着生命放大, 见 scale_shields)
-## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)
+## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)。
+## 怪物这边召出来的小弟(Underling)也是: 一样的追人、一样的按自己那一行给经验和掉落, 多了"主人 / 期限 / 算房间里的怪"(见 Summoned / Underling)。
+## 会召小弟的怪(它的招里有 summon 段)把它们记在 _underlings 里: 同时最多带几只、死了带着一起走, 都从这份名单上数
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
 ## 精英房里刷出来的都是精英, Boss 房里排最前面的那只是 Boss, 别的都是普通怪。
@@ -81,6 +84,9 @@ var _last_pos := Vector2.ZERO
 var _stuck := 0.0
 ## 没有减益时的各项(apply_def 设, 见 _refresh_stats): 键同 ItemDB.STAT_INFO
 var _base: Dictionary = {}
+## 它的招召出来的小弟(Underling), 按召出来的先后。死了 / 没了的还留在里面, 用的时候跳过(见 underlings_of); 没召过的是空的
+var _underlings: Array[Underling] = []
+
 ## 攻击速度(倍率): 身上减速类的异常状态(霜冻, 任务 66)按属性 attack_speed 减它——别的减益怪物不吃(见 _refresh_stats)。
 ## 出招的时候按它把这一招的时间轴压一遍(见 _timed)
 var attack_speed := 1.0
@@ -289,25 +295,45 @@ func _tick_behavior(delta: float) -> void:
 		facing = 1 if to_foe.x >= 0.0 else -1   # 远程怪退着走的时候也朝着目标
 
 ## 目标的受击圆在不在自己的招的纵深范围里(任务 64, "和目标同不同格"的换代): 普攻 / 技能里有一招的地上的范围在纵深上够得着它就是。
-## 只看纵深——横向够不够得到, 走近了再说(见 _pick_move)。什么招都没有的怪看自己站没站进它的受击圆
+## 只看纵深——横向够不够得到, 走近了再说(见 _pick_move)。
+## 按打人的那几招看: 只有召小弟的段的招不打人、不参与(_blow_of 是 null 的跳过)——不然混着召小弟的怪永远算对着了, 不会去凑人物的纵深(任务 72)。
+## 什么招都没有的怪看自己站没站进它的受击圆; 只会召小弟的怪不打人, 站在哪儿都算对着(它用不着追人物的纵深)
 func _depth_reaches(foe: Entity) -> bool:
 	var gap := foe.global_position.y - global_position.y
 	var r := foe.circle_radius()
-	if attack != null and attack.ground_area().depth_reaches(gap, r):
-		return true
-	for s in skills:
-		if s.ground_area().depth_reaches(gap, r):
+	var has_blow := false
+	for move in [attack] + skills:
+		if move == null:
+			continue
+		var blow := _blow_of(move)
+		if blow == null:
+			continue
+		has_blow = true
+		if blow.ground_area().depth_reaches(gap, r):
 			return true
-	return attack == null and skills.is_empty() and absf(gap) <= r
+	if attack == null and skills.is_empty():
+		return absf(gap) <= r
+	return not has_blow
+
+## 这一招里打人的那一段(近身判定 / 飞行物 / 持续区域里排最前面的那段): 够不够得着人物按它看。
+## 只有召小弟的段(kind = summon, 任务 72)的招是 null——那种招不打人, 站在哪儿都出得了
+static func _blow_of(move: AttackDef) -> AttackDef:
+	for seg: AttackDef in [move] + move.segments:
+		if seg.kind != AttackDef.Kind.SUMMON:
+			return seg
+	return null
 
 ## 这一招现在够不够得着 foe(给了目标才问, 出招条件的一半): 近身判定是放在自己脚底上的一块, 出手的那一刻够不着就是够不着——
 ## 所以横向和纵深一起看(地上的范围碰没碰到它的受击圆, 朝向按"朝着它"); 飞行物 / 持续区域放出去之后还在飞 / 开在前面,
-## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)
+## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)。只有召小弟的段的招不打人, 算够得着(距离只看技能自己的 range)
 func _move_reaches(move: AttackDef, foe: Entity) -> bool:
-	if move.kind == AttackDef.Kind.MELEE:
+	var blow := _blow_of(move)
+	if blow == null:
+		return true
+	if blow.kind == AttackDef.Kind.MELEE:
 		var dir := 1 if foe.global_position.x >= global_position.x else -1
-		return move.ground_area().meets_circle(global_position, dir, foe.global_position, foe.circle_radius())
-	return move.ground_area().depth_reaches(foe.global_position.y - global_position.y, foe.circle_radius())
+		return blow.ground_area().meets_circle(global_position, dir, foe.global_position, foe.circle_radius())
+	return blow.ground_area().depth_reaches(foe.global_position.y - global_position.y, foe.circle_radius())
 
 ## 自己有没有哪一招(不看冷却)现在够得着 foe 的受击圆。什么招都没有的怪算够得着(站进它的受击圆就行了, 同 _depth_reaches)
 func _any_move_reaches(foe: Entity) -> bool:
@@ -414,12 +440,60 @@ func _apply_velocity() -> void:
 ## 经验 = 怪物表里自己的经验(exp)按怪物等级算, 再按和人物的等级差打折(见 CharacterDB.monster_exp), 给玩家(玩家升级在那边)。
 ## 经验和掉落率再乘上地牢难度的倍率(见 GameData.DifficultyDef)。
 ## 金币(和 DNF 一样): 按掉落表的金币规则和自己的等级掷一堆(见 DropDB.roll_gold), 精英 / Boss 乘身份的倍率、难度再乘它的 gold;
-## 撒在地上走过去自动捡(见 GroundGold)。召唤物什么都不留(Summon 把 _drop_rewards 换成空的)
+## 撒在地上走过去自动捡(见 GroundGold)。召唤物什么都不留(Summon 把 _drop_rewards 换成空的)。
+## 它召的小弟里不留下的先跟着消失(_dismiss_underlings, 任务 72): 发 died 之前就办, 那一刻数这个房间还剩几只怪就是对的
 func die() -> void:
 	if is_dead():
 		return
+	_dismiss_underlings()
 	_drop_rewards()
 	super()
+
+# ---------------------------------------------------------------- 小弟(任务 72)
+## 正在消失(召出来的那两种——召唤物 / 小弟——到了时间 / 主人没了, 见 Summoned.expire): 已经不出手、不算活着的了, 但不是死。
+## 刷出来的怪永远是 false
+func is_gone() -> bool:
+	return false
+
+## 一段判定到了时刻(人物和怪物共用的那一份在 Entity._release: 近身判定 / 飞行物 / 持续区域)。怪物的招里 kind 是 summon 的那一段
+## 是召小弟: 在自己身边召出一只(Underling.call_), 记进 _underlings。同一个主人同时最多带 summon_max 只这一种小弟——
+## 已经带满了这一段就什么都不召(死了一只才补, 不把活着的换掉; 人物的召唤物是超了最早的消失, 见 Player._release)
+func _release(seg: AttackDef) -> void:
+	if seg.kind != AttackDef.Kind.SUMMON:
+		super(seg)
+		return
+	var world := get_parent()
+	if world == null:
+		return
+	fx_released.emit(self, seg)   # 召出来的时候放这一段自己配的特效 / 声音(别的段在 Entity._release 里发)
+	if underlings_of(seg.monster).size() >= seg.summon_max:
+		return
+	var u := Underling.call_(world, arena, self, seg)
+	if u != null:
+		_underlings.append(u)
+
+## 它现在还带着的小弟(不分哪一种), 按召出来的先后; 正在消失的 / 死了的不算。顺手把 _underlings 里已经没了的清掉
+func living_underlings() -> Array[Underling]:
+	var living: Array[Underling] = []
+	var kept: Array[Underling] = []
+	for u in _underlings:
+		if not is_instance_valid(u) or u.is_queued_for_deletion():
+			continue
+		kept.append(u)
+		if not u.is_gone() and not u.is_dead():
+			living.append(u)
+	_underlings = kept
+	return living
+
+## 其中某一种的(kind = 怪物表里的 id)
+func underlings_of(kind: String) -> Array[Underling]:
+	return living_underlings().filter(func(u: Underling) -> bool: return u.kind == kind)
+
+## 它死了: 带着的小弟里招没写 stay 的跟着消失(不算被打死, 什么都不留, 见 Underling.expire); 写了 stay 的留下来, 已经死了的不碰
+func _dismiss_underlings() -> void:
+	for u in _underlings:
+		if is_instance_valid(u) and not u.is_dead() and not u.stay:
+			u.expire()
 
 ## 死了留下什么(见 die): 掉落、经验、金币
 func _drop_rewards() -> void:

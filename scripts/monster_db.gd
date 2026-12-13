@@ -22,10 +22,12 @@ extends RefCounted
 ##                    图不存在 / 写坏了: 报一条、当没写(退回占位精灵图); 和 spine 都写了只用 spine
 ##   ally             可选, true = 这种怪是召唤物: 站在人物这边替人物打, 由技能的 summon 段召出来(data/skills.json, 见 SkillDB / Summon)。
 ##                    这样的怪不刷在地牢里(地牢的刷怪表里写了报错), 不用写 cost, 场景的根节点带 Summon 脚本
+##   underling        可选(任务 72), true = 这种怪是小弟: 站在怪物这边, 由别的怪的招里的 summon 段召出来(见下面 kind 的 summon 和 Underling)。
+##                    和召唤物一样不刷在地牢里(刷怪表里写了报错, 也不能当 Boss), 不用写 cost, 场景的根节点带 Underling 脚本; ally 和 underling 只能写一个
 ##   hp               1 级时的生命(>= 1)。进了地牢再按地牢的等级和难度加强(见 Room._scale_monster)
 ##   cost             怪物值(>= 1 的整数): 这种怪占房间多少怪物值。房间的怪物值 = 每个单元的怪物值(地牢的 monster_budget, 不写 100)
 ##                    x 房间的单元数, 一个房间里刷几只按它算(见 GameData.DungeonDef.roll_room); 越强的怪占得越多。
-##                    召唤物(ally)用不上, 可以不写
+##                    召唤物(ally)/ 小弟(underling)用不上, 可以不写
 ##   hp_bars          可选: 生命条分几层(>= 1 的整数), 不写是 1。生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉
 ##                    (画法见 MonsterTag / HUD 的大血条, 每一层填了多少见 Monster.hp_row_fill)
 ##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
@@ -67,7 +69,7 @@ extends RefCounted
 ##       多段: hits         判定段的数组, 写法同人物的技能(data/skills.json 的 hits), 数值是普通的数(怪物的招没有等级)。
 ##                         写了 hits 就不能再写单段的那几个键(报错)
 ##     技能的判定段只能写 hits, 至少一段。判定段在时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西":
-##       kind             可选: "melee"(不写)不动的近身判定区(放出去就不跟着怪物走) / "shot" 飞行物 / "field" 持续区域。怪物的招不能放召唤物(报错)
+##       kind             可选: "melee"(不写)不动的近身判定区(放出去就不跟着怪物走) / "shot" 飞行物 / "field" 持续区域 / "summon" 召小弟(任务 72, 字段见下面 summon)
 ##       from / to        from: 这一段什么时候生效(秒, 从动作开始算, <= duration); to: 近身判定没了的时刻(> from, <= duration), 别的只写 from
 ##       box              近身判定 / 飞行物的判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对怪物的脚底(飞行物的相对它自己)。
 ##                        高度那两个管打多高(要和目标身体的高度重合); 横向那两个在不写 area 时也是地上的范围的横向
@@ -88,6 +90,15 @@ extends RefCounted
 ##     field(持续区域, 见 Field): time 持续几秒(> 0) / interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5 /
 ##                  radius [横向半径, 纵深半径](像素, 都 > 0) / reach 可选: 椭圆的中心在怪物前面多远(>= 0), 不写是 0(就在它脚下) / follow 可选: true = 跟着怪物走
 ##                  pull 可选(任务 66): 每一下打中了把目标往区域的中心吸多快(像素 / 秒, >= 0; 霸体 / 浮空的不吸, 倒在地上的照吸, 见 Entity.drag)
+##     summon(小弟, 任务 72, 见 Underling): from 那一刻在怪物身边召出一只小弟, 替它打(队伍 = 怪: 打人物和人物的召唤物, 别的怪的招从它身上穿过去)。
+##                  小弟的等级 / 难度跟主人, 按房间的规矩加强生命和攻击(Room.scale_monster); 算这个房间里的怪, 门要等它也没了才开;
+##                  被打死按它自己在怪物表里的那一行给经验和掉落(多半写成不给: 会被反复召出来的东西不该是刷经验的地方, 和 DNF 一样)
+##       monster         小弟的 id(怪物表里写了 "underling": true 的那一种), 必填
+##       time            可选: 存在几秒(> 0), 不写 = 没有期限(到死 / 主人死了为止)
+##       max             可选: 这个主人同时最多带几只这一种小弟(>= 1 的整数), 不写是 1; 满了这一段就什么都不召(死了一只才补, 不会把活着的换掉)
+##       hp              可选: 生命是小弟在怪物表里的几倍(> 0), 不写是 1
+##       stay            可选: true = 主人死了它留着(要打死它房间才算清); 不写 = 跟着主人一起消失(不算被打死, 什么都不留)
+##       这一段没有伤害 / 判定框 / 减益 / 异常状态(小弟拿自己的攻击打), 也不用够得着人物(_move_reaches): 横向距离只看技能自己的 range
 ##       fx               可选(写在 hits 的判定段上; 任务 44): 这一段放出去的那一刻在怪物身上放一次的特效(一段特效, 写法同上面 fx 的 cast)。
 ##                        普攻的单段写法里 fx 是一招的那个对象, 判定段的特效写在它的 cast 里
 ##       visual           可选(任务 66): 这一段放出去的东西(近身判定 / 飞行物 / 持续区域)自己的画面, 写法同人物的技能(data/skills.json 判定段的 visual,
@@ -118,7 +129,7 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 怪物条目里可以写的字段
-const KEYS := ["id", "name", "scene", "ally", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
+const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture"]
 ## 一招(普攻 / 技能)共有的字段
@@ -129,12 +140,15 @@ const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "da
 const SKILL_KEYS := ["name", "cooldown", "range", "weight"] + MOVE_KEYS
 ## 单段简写的键(写了 hits 就不能再写它们)
 const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
-## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段。怪物的招没有召唤物(见 MonsterDef.Skill)
-const HIT_KINDS := ["melee", "shot", "field"]
+## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee)。最后一种是召小弟(任务 72), 字段见 SUMMON_KEYS
+const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
 const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx", "visual"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
+## 小弟那一段只有这几个 + SUMMON_KEYS(小弟拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错, 同人物的技能)
+const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
+const SUMMON_KEYS := ["monster", "time", "max", "hp", "stay"]
 ## 减益(debuff)里可以写的字段 / fx(一招的特效)里可以写的字段: color / size 是程序画的那几个用的, cast / hit 是配了资源的特效(任务 44)
 const DEBUFF_KEYS := ["name", "time", "stats"]
 const FX_KEYS := ["color", "size", "cast", "hit"]
@@ -272,6 +286,26 @@ static func _parse(data: Dictionary) -> void:
 			_fail("monsters 里的一项不是一个对象: %s" % str(v))
 	if _monsters.is_empty():
 		_fail("monsters 里一种怪物都没有")
+	_check_summons()
+
+## 读完之后检查小弟: 普攻 / 技能里 kind 是 summon 的判定段指向怪物表里写了 underling 的那一种(读完再查: 召小弟的那一种可以排在被召的那一种后面)
+static func _check_summons() -> void:
+	for id in _monsters:
+		var def: MonsterDef = _monsters[id]
+		var moves: Array[AttackDef] = []
+		if def.attack != null:
+			moves.append(def.attack)
+		for s in def.skills:
+			moves.append(s.attack)
+		for move in moves:
+			for seg: AttackDef in [move] + move.segments:
+				if seg.kind != AttackDef.Kind.SUMMON or seg.monster == "":
+					continue   # 没写 monster 的读那一段的时候已经报过了
+				var target: MonsterDef = _monsters.get(seg.monster)
+				if target == null:
+					_fail("怪物 '%s' 的招里召的小弟 '%s' 在怪物表里不存在" % [id, seg.monster])
+				elif not target.underling:
+					_fail("怪物 '%s' 的招里召的 '%s' 在怪物表里没有写 \"underling\": true(小弟站在怪物这边, 不刷在地牢里)" % [id, seg.monster])
 
 ## 读完一种怪物; 没有 id / name、id 重复时不收(后面的字段没法校验)。
 ## 别的写坏的值换成能用的, 这一种怪物照样收下(游戏还能跑; 错误已经记下了)
@@ -290,6 +324,10 @@ static func _parse_monster(raw: Dictionary) -> void:
 	var has_scene := raw.has("scene")
 	def.scene = str(raw.get("scene", "res://scenes/%s.tscn" % def.id))
 	def.ally = _flag(raw.get("ally", false), "%s 的 ally" % where)
+	def.underling = _flag(raw.get("underling", false), "%s 的 underling" % where)
+	if def.ally and def.underling:
+		_fail("%s: ally 和 underling 只能写一个(替人物打的是召唤物, 替怪物打的是小弟)" % where)
+		def.underling = false
 	if ItemDB.whole_number(raw.get("hp"), 1):
 		def.hp = int(raw["hp"])
 	else:
@@ -297,8 +335,8 @@ static func _parse_monster(raw: Dictionary) -> void:
 		def.hp = 1
 	if ItemDB.whole_number(raw.get("cost"), 1):
 		def.cost = int(raw["cost"])
-	elif def.ally:
-		def.cost = 1   # 召唤物不刷在房间里, 怪物值用不上
+	elif def.ally or def.underling:
+		def.cost = 1   # 召唤物 / 小弟不刷在房间里, 怪物值用不上
 	else:
 		_fail("%s: 怪物要有 cost(怪物值, 至少是 1 的整数): '%s'" % [where, str(raw.get("cost"))])
 		def.cost = 1
@@ -480,7 +518,7 @@ static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictio
 		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "center")
 	return hit
 
-## hits 里的判定段。写坏了的值换成能用的; 整段都不是一个对象 / 是召唤物的是空字典(跳过这一段)。
+## hits 里的判定段。写坏了的值换成能用的; 整段都不是一个对象的是空字典(跳过这一段)。
 ## last_to = 上一段占到什么时候(近身判定占着 from ~ to, 别的只占 from 那一瞬间), 和它在时间上重叠了报错
 static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dictionary:
 	if not (v is Dictionary):
@@ -489,13 +527,14 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 	var e: Dictionary = v
 	var kind := HIT_KINDS.find(str(e.get("kind", "melee")))
 	if kind < 0:
-		if str(e.get("kind")) == "summon":
-			_fail("%s: 怪物的招里不能放召唤物(kind = summon): 召唤物是替人物打的(Summon), 怪物召小弟以后再做" % label)
-		else:
-			_fail("%s 的 kind 只能是 %s(不写是 melee): '%s'" % [label, str(HIT_KINDS), str(e.get("kind"))])
+		_fail("%s 的 kind 只能是 %s(不写是 melee): '%s'" % [label, str(HIT_KINDS), str(e.get("kind"))])
 		return {}
-	var extra: Array = [] if kind == AttackDef.Kind.MELEE else [SHOT_KEYS, FIELD_KEYS][kind - 1]   # melee 没有多出来的字段
-	_check_keys(e, HIT_COMMON_KEYS + extra, label)
+	if kind == AttackDef.Kind.SUMMON:
+		# 召小弟的那一段(任务 72): 小弟拿自己的攻击打, 这一段只有 kind / from / fx 和它自己的几个字段
+		_check_keys(e, HIT_SUMMON_KEYS + SUMMON_KEYS, label)
+	else:
+		var extra: Array = [] if kind == AttackDef.Kind.MELEE else [SHOT_KEYS, FIELD_KEYS][kind - 1]   # melee 没有多出来的字段
+		_check_keys(e, HIT_COMMON_KEYS + extra, label)
 	var from := _number(e.get("from", 0.0), "%s 的 from" % label, 0.0, 0.0)
 	var to := from
 	if kind == AttackDef.Kind.MELEE:
@@ -520,10 +559,13 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 			_parse_field(e, hit, label)
 			if e.has("area"):
 				_fail("%s: 持续区域的范围就是它自己的 radius / reach(地上的一个椭圆), 不用再写 area" % label)
-	var d := AttackDef.new()
-	hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
-	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
-		hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
+		AttackDef.Kind.SUMMON:
+			_parse_summon(e, hit, label)
+	if kind != AttackDef.Kind.SUMMON:
+		var d := AttackDef.new()
+		hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
+		for key in ["knockback", "launch", "down", "hitstop", "stun"]:
+			hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
 	if kind == AttackDef.Kind.SHOT:
 		var speed := _number(e.get("speed", 0.0), "%s 的 speed" % label, 0.0, 0.0)
 		_positive(speed, "%s 的 speed" % label)
@@ -543,8 +585,8 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 		hit["ailment"] = ailment
 	if e.has("fx"):
 		hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
-	# 这一段放出去的东西自己的画面(任务 66): 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上
-	if e.has("visual"):
+	# 这一段放出去的东西自己的画面(任务 66): 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上; 召小弟的那一段不能写
+	if e.has("visual") and kind != AttackDef.Kind.SUMMON:
 		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")
 	return hit
 
@@ -588,6 +630,24 @@ static func _parse_field(e: Dictionary, hit: Dictionary, label: String) -> void:
 	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
 	# 吸引(任务 66): 每一下打中了把目标往区域的中心吸多快
 	hit["pull"] = _number(e.get("pull", 0.0), "%s 的 pull" % label, 0.0, 0.0)
+
+## 召小弟的那一段(summon, 任务 72)自己的字段: monster / time / max / hp / stay。写坏了的换成能用的;
+## 召的是哪一种要读完整个表才查得了(见 _check_summons)
+static func _parse_summon(e: Dictionary, hit: Dictionary, label: String) -> void:
+	hit["monster"] = str(e.get("monster", ""))
+	if hit["monster"] == "":
+		_fail("%s: 召小弟的那一段要有 monster(怪物表里的 id, 那一种要写 \"underling\": true)" % label)
+	# 不写 time = 没有期限(到死 / 主人死了为止); 写了要是 > 0 的数, 写坏了报一条、也当没有期限
+	hit["time"] = 0.0
+	if e.has("time"):
+		var time := _number(e.get("time"), "%s 的 time" % label, -INF, 0.0)
+		_positive(time, "%s 的 time" % label)
+		hit["time"] = time if time > 0.0 else 0.0
+	hit["max"] = _whole(e.get("max", 1), "%s 的 max" % label, 1, 1)
+	var hp := _number(e.get("hp", 1.0), "%s 的 hp" % label, -INF, 1.0)
+	_positive(hp, "%s 的 hp" % label)
+	hit["hp"] = hp if hp > 0.0 else 1.0
+	hit["stay"] = _flag(e.get("stay", false), "%s 的 stay" % label)
 
 ## 怪物的属性抗性(配置里的 res, 可选): {属性 id: 点数}。不是一个对象时是空的; 不认识的属性、不是数的值各报一条、不收
 static func _parse_res(v, where: String) -> Dictionary:
@@ -727,21 +787,36 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 			a.reach = float(hit["reach"])
 			a.follow = bool(hit["follow"])
 			a.pull = float(hit["pull"])
+		AttackDef.Kind.SUMMON:
+			# 召小弟的那一段(任务 72): 召的是哪一种、存在几秒(0 = 没有期限)、同时最多几只、生命是几倍、主人死了留不留
+			a.monster = str(hit["monster"])
+			a.summon_time = float(hit["time"])
+			a.summon_max = int(hit["max"])
+			a.summon_hp = float(hit["hp"])
+			a.summon_stay = bool(hit["stay"])
 	if a.kind == AttackDef.Kind.SHOT:
 		a.shot_speed = float(hit["speed"])
 		a.range = float(hit["range"])
 		a.pierce = bool(hit["pierce"])
 	a.visual = hit.get("visual", {})   # 放出去的东西自己的画面(任务 66): 没写是空的, 用程序画的占位
-	a.damage = int(hit["damage"])
-	a.knockback = float(hit["knockback"])
-	a.launch = float(hit["launch"])
-	a.down = float(hit["down"])
-	a.hitstop = float(hit["hitstop"])
-	a.stun = float(hit["stun"])
-	if hit.has("debuff"):
-		a.debuff = hit["debuff"]
-	if hit.has("ailment"):
-		a.ailment = hit["ailment"]
+	if a.kind == AttackDef.Kind.SUMMON:
+		a.damage = 0   # 小弟拿自己的攻击打: 这一段没有伤害和判定框上的其它数值
+		a.knockback = 0.0
+		a.launch = 0.0
+		a.down = 0.0
+		a.hitstop = 0.0
+		a.stun = 0.0
+	else:
+		a.damage = int(hit["damage"])
+		a.knockback = float(hit["knockback"])
+		a.launch = float(hit["launch"])
+		a.down = float(hit["down"])
+		a.hitstop = float(hit["hitstop"])
+		a.stun = float(hit["stun"])
+		if hit.has("debuff"):
+			a.debuff = hit["debuff"]
+		if hit.has("ailment"):
+			a.ailment = hit["ailment"]
 	return a
 
 # ---------------------------------------------------------------- 技能
@@ -803,6 +878,8 @@ static func _check_scene(def: MonsterDef) -> void:
 		_fail("怪物 '%s': 场景 %s 的根节点要带 Monster 脚本" % [def.id, def.scene])
 	elif def.ally and not (node is Summon):
 		_fail("怪物 '%s': 召唤物(ally)的场景 %s 的根节点要带 Summon 脚本(替人物打的才是召唤物)" % [def.id, def.scene])
+	elif def.underling and not (node is Underling):
+		_fail("怪物 '%s': 小弟(underling)的场景 %s 的根节点要带 Underling 脚本(替怪物打的才是小弟)" % [def.id, def.scene])
 	else:
 		var anim := node.get_node_or_null("Visual/Anim") as AnimatedSprite2D
 		if anim != null and anim.sprite_frames != null:
@@ -834,7 +911,7 @@ static func ids() -> Array:
 	return _monsters.keys()
 
 ## 生成一只 id 这种怪: 按 scene 实例化, 再把表里的数据套上去(Monster.apply_def)。写了 Spine / picture、没做场景的(scene 是空的)建一个光杆节点
-## (画面 / 影子 / 包围盒由 Entity 进场景树时自己建, 见 Entity._make_anim)。
+## (画面 / 影子 / 包围盒由 Entity 进场景树时自己建, 见 Entity._make_anim); 召唤物(ally)带 Summon 脚本、小弟(underling)带 Underling 脚本。
 ## 是 1 级的数值, 地牢里由 Room 按等级和难度加强。没有这种怪、场景不对时记一条警告并返回 null
 static func spawn(id: String) -> Monster:
 	ensure_loaded()
@@ -844,7 +921,7 @@ static func spawn(id: String) -> Monster:
 		return null
 	var node: Node = null
 	if def.scene == "":
-		node = Summon.new() if def.ally else Monster.new()
+		node = Summon.new() if def.ally else (Underling.new() if def.underling else Monster.new())
 	else:
 		if not ResourceLoader.exists(def.scene):
 			push_warning("MonsterDB: 怪物 '%s' 的场景不存在: %s" % [id, def.scene])

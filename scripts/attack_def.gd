@@ -9,8 +9,9 @@ extends Resource
 ##
 ## 每一段到了时刻由 Entity._release 放出去一个东西, 实体自己身上不挂判定框: 近身判定(Kind.MELEE, 普攻 / 技能的普通判定段)
 ## 是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走, 活 to - from 秒);
-## 飞行物(Kind.SHOT)/ 持续区域(Kind.FIELD)/ 召唤物(Kind.SUMMON)的字段见下面"放出去的东西"(飞行物 / 持续区域人物和怪物都会放,
-## 召唤物只有人物放, 见 Player._release); 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
+## 飞行物(Kind.SHOT)/ 持续区域(Kind.FIELD)/ 召唤物(Kind.SUMMON)的字段见下面"放出去的东西"(飞行物 / 持续区域人物和怪物都会放;
+## 召唤物: 人物的技能放的是替人物打的召唤物 Summon, 见 Player._release, 怪物的招放的是替怪物打的小弟 Underling, 见 Monster._release);
+## 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
 
 ## 伤害的属性: 无 / 火 / 冰 / 光 / 暗。顺序和 ItemDB.ELEMENTS 一致(配置里的写法是那边的 id)
 enum Element { NONE, FIRE, ICE, LIGHT, DARK }
@@ -85,7 +86,7 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 
 # ---------------------------------------------------------------- 放出去的东西(技能的判定段 kind, 见 SkillDB)
 ## 这一段放出去的是什么: 不动的近身判定 Strike(普攻 / 技能的普通判定段), 飞行物, 持续区域, 还是召唤物。
-## 都到了时刻交给 _release 放出去(Entity._release; 召唤物只有人物的技能有)
+## 都到了时刻交给 _release 放出去(Entity._release; 召唤物那一种人物在 Player._release 里放、怪物在 Monster._release 里放)
 enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var kind := Kind.MELEE
 ## 飞行物(shot): 飞多快(像素 / 秒)、最多飞多远(像素)、打中了穿不穿透(不穿 = 第一次命中之后就没)
@@ -104,11 +105,15 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON }
 ## 这一段放出去的东西(近身判定 / 飞行物 / 持续区域)自己的画面(任务 66; Art.parse 整理过的: 图 / 序列帧 / 场景): 放出去的时候挂在它身上、跟着它走、
 ## 和它一起没, 近身判定的画面摆在它地上的范围的中心。空 = 各自程序画的占位(Hazard 子类的 _draw)。见 Hazard.mount_visual
 @export var visual: Dictionary = {}
-## 召唤物(summon): 怪物表里 ally 的那一种、存在几秒、同时最多几只、生命是怪物表里的几倍
+## 召唤物(summon): 召出来的是怪物表里的哪一种(人物的技能: 写了 ally 的召唤物; 怪物的招: 写了 underling 的小弟)、存在几秒
+## (人物的那一种一定有期限; 小弟的 0 = 没有期限)、同时最多几只(人物的按技能算、超了最早的消失; 小弟按主人 + 这一种小弟算, 满了不补)、
+## 生命是怪物表里的几倍
 @export var monster := ""
 @export var summon_time := 0.0
 @export var summon_max := 1
 @export var summon_hp := 1.0
+## 小弟(怪物的招的 summon 段, 任务 72)主人死了留不留下: false = 跟着主人消失(不写), true = 留着, 要打死它房间才算清。人物的召唤物不看它
+@export var summon_stay := false
 ## 打中了再给目标上的减益(几级的技能就是几级的值): {"name", "time", "stats": {键: 数值}}; 空的 = 这一段没有减益
 @export var debuff: Dictionary = {}
 ## 打中了再掷发动几率、上了就挂在目标身上的异常状态(几级的技能就是几级的值): {"kind", "chance"(百分数), "time"(秒), "damage"(每秒掉攻击力的百分之几, 持续伤害才有),

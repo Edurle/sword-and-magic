@@ -1678,6 +1678,10 @@ func _run() -> void:
 	await _test_cast_config()
 	await _test_cast_rules()
 	await _test_cast_ui()
+	print("=== underlings (task 72): monsters that call underlings of their own - a summon segment in a monster's move and the underling row (underling: true); team = monsters, strengthened like a spawned monster at its master's level, counted for clearing the room, its own exp / drops, life span / the master's death / stay, a cap per master that is only topped up, spots around the master, tag / status count; the config and its validation")
+	await _test_underling_config()
+	await _test_underling_rules()
+	await _test_underling_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -18626,7 +18630,7 @@ func _test_monster_moves_config() -> void:
 		and _reports(bad, "hits[0] 里有不认识的字段 'lunge'") and _reports(bad, "写了 hits(多段判定)就不能再写单段的 damage") and _reports(bad, "就不能再写单段的 active_to")
 		and _reports(bad, "的 magic 只能是 true / false") and _reports(bad, "fx.color 要是一个颜色") and _reports(bad, "fx.size 要 > 0")
 		and _reports(bad, "exp(1 级时的经验) 要是一个 >= 0 的整数") and _reports(bad, "的 def(物理防御) 要是一个 >= 0 的数")
-		and _reports(bad, "怪物的招里不能放召唤物") and _reports(bad, "技能的判定段要写在 hits 里") and _reports(bad, "from(0.90) 超过了动作的时长 duration(0.40)") and _reports(bad, "skills[3] 不是一个对象")
+		and _reports(bad, "怪物 'm_summon' 的招里召的小弟 'shadow_clone' 在怪物表里不存在") and _reports(bad, "技能的判定段要写在 hits 里") and _reports(bad, "from(0.90) 超过了动作的时长 duration(0.40)") and _reports(bad, "skills[3] 不是一个对象")
 		and _reports(bad, "skills[2] 的 hits[0] 的 speed 要 > 0") and str(bad).count("的 range 要 > 0") == 2 and str(bad).count("extra") == 1
 		and _reports(bad, "range 要是 [最近, 最远]") and _reports(bad, "skills[0] 的 cooldown 要是一个 >= 0 的数") and _reports(bad, "skills[0] 的 weight 要 > 0") and _reports(bad, "skills[0] 里有不认识的字段 'extra'")
 		and str(bad).count("和上一段判定在时间上重叠了") == 2 and _reports(bad, "to(0.60) 超过了动作的时长 duration(0.50)")
@@ -18634,17 +18638,18 @@ func _test_monster_moves_config() -> void:
 		and _reports(bad, "减益要有 name") and _reports(bad, "里有不认识的属性 'luck'") and _reports(bad, "debuff 的 time 要 > 0") and _reports(bad, "stats.atk 要是一个数")
 		and _reports(bad, "的 time 要 > 0") and _reports(bad, "的 interval 要 > 0") and _reports(bad, "radius 要是 [x, y]") and _reports(bad, "的 reach 要是一个 >= 0 的数") and _reports(bad, "follow 只能是 true / false")
 		and _reports(bad, "里有不认识的字段 'exp_table'"),
-		"MONSTER MOVE VALIDATION: all %d problems in the broken moves are reported (expected 36, each once): single-segment keys next to hits, a summon, a late release, a bad range / cooldown / weight, overlapping hits and a window past the motion, bad boxes / speeds / debuffs / fields, the old exp_table  %s" % [bad.size(), str(bad)])
+		"MONSTER MOVE VALIDATION: all %d problems in the broken moves are reported (expected 36, each once): single-segment keys next to hits, a summon naming a creature that is not in the table, a late release, a bad range / cooldown / weight, overlapping hits and a window past the motion, bad boxes / speeds / debuffs / fields, the old exp_table  %s" % [bad.size(), str(bad)])
 	var both := MonsterDB.monster("m_both")
 	var summoner := MonsterDB.monster("m_summon")
 	var badskill := MonsterDB.monster("m_badskill")
 	_check(both != null and both.attack != null and both.attack.segments.is_empty() and both.attack.damage == 10 and not both.attack.magic and both.attack.fx_size == 1.0
 		and both.attack.fx_color == AttackDef.new().fx_color,
 		"MONSTER MOVE VALIDATION: an attack that mixes both writings keeps only its hits with the default numbers (damage 10, physical, plain fx)")
-	_check(summoner != null and summoner.skills.size() == 1 and summoner.skills[0].display_name == "Late" and is_equal_approx(summoner.skills[0].attack.active_from, 0.4)
-		and summoner.skills[0].attack.active_to == summoner.skills[0].attack.active_from and summoner.skills[0].attack.shot_speed == MonsterDB.DEFAULT_SHOT_SPEED
+	_check(summoner != null and summoner.skills.size() == 2 and summoner.skills[0].display_name == "Pet" and summoner.skills[1].display_name == "Late"
+		and is_equal_approx(summoner.skills[1].attack.active_from, 0.4)
+		and summoner.skills[1].attack.active_to == summoner.skills[1].attack.active_from and summoner.skills[1].attack.shot_speed == MonsterDB.DEFAULT_SHOT_SPEED
 		and summoner.exp == 0 and summoner.defense == 0.0,
-		"MONSTER MOVE VALIDATION: a skill with no usable hit is dropped (the summoner keeps one skill); a release later than the motion is pulled back to its end; a fractional exp and a negative defense become 0")
+		"MONSTER MOVE VALIDATION: a skill with no usable hit is dropped, a summon naming a missing creature is kept and reported (the summoner keeps both skills); a release later than the motion is pulled back to its end; a fractional exp and a negative defense become 0")
 	_check(badskill != null and badskill.skills.size() == 4 and badskill.skills[0].range == Vector2(0.0, 165.0) and badskill.skills[0].cooldown == 5.0 and badskill.skills[0].weight == 1.0
 		and badskill.skills[0].attack.segments.size() == 2,
 		"MONSTER MOVE VALIDATION: a broken skill range / cooldown / weight fall back to the attack range, 5 s and a weight of 1; overlapping hits are still all read")
@@ -35533,3 +35538,758 @@ class CastAnim extends EntityAnim:
 
 	func has_animation(action: StringName) -> bool:
 		return action == &"cast"
+
+
+# ---------------------------------------------------------------- 小弟: 探针
+## 小弟的规则 / 界面测试用的怪物(探针, 加在真的怪物表后面, 只在内存里, 不写盘; 配置测试另喂一份只有它们的表)。
+## 会召的两种(都用食人魔的画面): t_summoner 有普攻、四个技能——T Call Slimes(召 t_slimeling: 6 秒、最多 3 只、生命减半)/ T Call Stayer(召 t_stayer:
+## 没有期限, 主人死了留着)/ T Call And Cut(先召一只、隔 0.1 秒再砍一下近身判定)/ T Slow Call(读条 1 秒才召); t_caller 没有普攻, 只会召(技能的 range 到 1200)。
+## 小弟两种, 都用占位的 underling.tscn(史莱姆的画面缩小、染色): t_slimeling 有经验、有掉落表; t_stayer 都没有。咬人那一下 4 点伤害
+func _underling_probes() -> Array:
+	var ogre := "res://scenes/ogre.tscn"
+	var pet := "res://scenes/underling.tscn"
+	var bite := {"active_from": 0.1, "active_to": 0.2, "box": [5, 0, 126, 71], "damage": 4, "knockback": 200}
+	var slimes := {"kind": "summon", "from": 0.2, "monster": "t_slimeling", "time": 6, "max": 3, "hp": 0.5}
+	return [
+		{"id": "t_summoner", "name": "T Summoner", "scene": ogre, "hp": 400, "cost": 10, "attack_range": 300,
+			"attack": {"box": [0, 0, 220, 240], "damage": 8},
+			"skills": [
+				{"name": "T Call Slimes", "duration": 0.5, "cooldown": 0.5, "range": [0, 1200], "hits": [slimes]},
+				{"name": "T Call Stayer", "duration": 0.5, "cooldown": 0.5, "range": [0, 1200], "hits": [{"kind": "summon", "from": 0.2, "monster": "t_stayer", "stay": true}]},
+				{"name": "T Call And Cut", "duration": 0.6, "cooldown": 0.5, "range": [0, 1200], "hits": [slimes, {"from": 0.3, "to": 0.4, "box": [0, 0, 220, 240], "damage": 6}]},
+				{"name": "T Slow Call", "duration": 0.5, "cast_time": 1.0, "cooldown": 0.5, "range": [0, 1200], "hits": [slimes]},
+				{"name": "T Call Brood", "duration": 0.5, "cooldown": 0.5, "range": [0, 1200], "hits": [{"kind": "summon", "from": 0.2, "monster": "t_brood"}]},
+			]},
+		{"id": "t_caller", "name": "T Caller", "scene": ogre, "hp": 300, "cost": 10,
+			"skills": [{"name": "T Call From Afar", "duration": 0.5, "cooldown": 0.5, "range": [0, 1200], "hits": [{"kind": "summon", "from": 0.2, "monster": "t_slimeling", "time": 6}]}]},
+		{"id": "t_slimeling", "name": "T Slimeling", "underling": true, "scene": pet, "hp": 40, "scale": 0.7, "tint": "#c9a0ff",
+			"move_speed": 220, "attack_range": 170, "attack": bite, "exp": 7, "drop_table": "slime"},
+		{"id": "t_stayer", "name": "T Stayer", "underling": true, "scene": pet, "hp": 40, "scale": 0.7, "tint": "#a0ffd4",
+			"move_speed": 220, "attack_range": 170, "attack": bite},
+		{"id": "t_brood", "name": "T Brood", "underling": true, "scene": pet, "hp": 40, "scale": 0.7, "tint": "#ffe2a8",
+			"move_speed": 220, "attack_range": 170, "attack": bite,   # 自己也会召的小弟(套娃): 召两只史莱姆仔 + 一只留下来的
+			"skills": [
+				{"name": "T Call Spawn", "duration": 0.5, "cooldown": 0.5, "range": [0, 1200], "hits": [slimes]},
+				{"name": "T Call Spawn To Stay", "duration": 0.5, "cooldown": 0.5, "range": [0, 1200],
+					"hits": [{"kind": "summon", "from": 0.2, "monster": "t_stayer", "stay": true}]},
+			]},
+	]
+
+## 真的怪物表 + 小弟的探针(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_underling_probes() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_underling_probes())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+# ---------------------------------------------------------------- 小弟: 配置
+## 怪物召小弟的配置(任务 72): 怪物表的 underling(小弟, 不刷在地牢里)、普攻 / 技能里的 summon 段(monster / time / max / hp / stay)的读法和校验;
+## 召的要是写了 underling 的那一种(排在前后面都行; 人物的技能仍然只能召 ally 的); 小弟不能写进刷怪表、不能当 Boss; 写坏了的每一处报一条、换成能用的
+func _test_underling_config() -> void:
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "UNDERLING CONFIG: the real monster table loads clean")
+	# 真的表里还没有小弟、没有召小弟的招(只做机制: 测试和截图用探针)
+	var underlings := 0
+	var calls := 0
+	for id: String in MonsterDB.ids():
+		var d: MonsterDef = MonsterDB.monster(id)
+		underlings += 1 if d.underling else 0
+		for move in _moves_of(d):
+			for seg: AttackDef in [move] + move.segments:
+				calls += 1 if seg.kind == AttackDef.Kind.SUMMON else 0
+	_check(underlings == 0 and calls == 0 and not MonsterDB.monster("slime").underling and not MonsterDB.monster("shadow_clone").underling
+		and MonsterDB.HIT_KINDS == ["melee", "shot", "field", "summon"] and AttackDef.new().summon_stay == false,
+		"UNDERLING CONFIG: nothing in the real table is an underling or calls one yet; summon is the fourth kind of hit segment and a plain AttackDef says its creature does not stay")
+
+	# ---- 读了: 普攻 / 技能里都能写 summon 段; 数值照写; 这一段没有伤害和判定框上的其它数值
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": _underling_probes() + [
+		{"id": "u_basic_caller", "name": "U Basic Caller", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10,
+			"attack": {"duration": 0.5, "hits": [{"kind": "summon", "from": 0.1, "monster": "u_pic_pet", "fx": "res://assets/fx/glow.png"}]}},
+		{"id": "u_pic_pet", "name": "U Pic Pet", "underling": true, "hp": 30,
+			"picture": {"image": "res://assets/monsters/sylvana/sporeling.png", "scale": 0.5}},
+	]})
+	MonsterDB._loaded = true
+	var lord := MonsterDB.monster("t_summoner")
+	var caller := MonsterDB.monster("t_caller")
+	var brood := MonsterDB.monster("t_brood")
+	_check(MonsterDB.errors.is_empty() and lord != null and lord.skills.size() == 5 and not lord.underling and lord.cost == 10
+		and caller != null and caller.attack == null and caller.skills.size() == 1
+		and brood != null and brood.underling and brood.skills.size() == 2 and lord.skills[4].attack.monster == "t_brood",
+		"UNDERLING CONFIG: the probe monsters load clean - the underling may be listed after the monster that calls it, and one underling may call underlings of its own  %s" % str(MonsterDB.errors))
+	var call: AttackDef = lord.skills[0].attack
+	var keeper: AttackDef = lord.skills[1].attack
+	var both: AttackDef = lord.skills[2].attack
+	_check(call.kind == AttackDef.Kind.SUMMON and call.monster == "t_slimeling" and is_equal_approx(call.summon_time, 6.0) and call.summon_max == 3
+		and is_equal_approx(call.summon_hp, 0.5) and not call.summon_stay and is_equal_approx(call.active_from, 0.2) and call.active_to == call.active_from
+		and call.damage == 0 and call.knockback == 0.0 and call.launch == 0.0 and call.down == 0.0 and call.hitstop == 0.0 and call.stun == 0.0
+		and is_equal_approx(call.duration, 0.5) and call.anim == "attack",
+		"UNDERLING CONFIG: a skill's summon segment reads its creature, life span, cap and HP multiplier - 6 s, at most 3, half HP, not staying - as one instant (to = from) that carries no damage or hit reactions")
+	_check(keeper.kind == AttackDef.Kind.SUMMON and keeper.monster == "t_stayer" and keeper.summon_stay and keeper.summon_time == 0.0 and keeper.summon_max == 1 and keeper.summon_hp == 1.0,
+		"UNDERLING CONFIG: time, max and hp left out read as no limit, one and x1; stay: true reads in")
+	_check(both.kind == AttackDef.Kind.SUMMON and both.segments.size() == 1 and both.segments[0].kind == AttackDef.Kind.MELEE
+		and is_equal_approx(both.segments[0].active_from, 0.3) and both.segments[0].damage == 6 and is_equal_approx(both.duration, 0.6),
+		"UNDERLING CONFIG: a summon can lead a move that strikes afterwards - the cut keeps its own numbers as the second segment")
+	_check(is_equal_approx(lord.skills[3].attack.cast_time, 1.0) and lord.skills[3].attack.kind == AttackDef.Kind.SUMMON, "UNDERLING CONFIG: a summon move may be written with a cast time like any move")
+	var basic := MonsterDB.monster("u_basic_caller").attack
+	_check(basic != null and basic.kind == AttackDef.Kind.SUMMON and basic.monster == "u_pic_pet" and basic.summon_time == 0.0 and not basic.fx.is_empty(),
+		"UNDERLING CONFIG: a basic attack's hit list takes a summon segment too, with its own effect")
+	var pet := MonsterDB.monster("t_slimeling")
+	var stayer := MonsterDB.monster("t_stayer")
+	_check(pet != null and pet.underling and not pet.ally and pet.cost == 1 and pet.exp == 7 and pet.drop_table == "slime" and stayer != null and stayer.underling
+		and stayer.cost == 1 and stayer.exp == 0 and stayer.drop_table == "",
+		"UNDERLING CONFIG: an underling row reads its flag, needs no cost and keeps its own exp / drop table")
+
+	# ---- spawn: 场景的根节点带 Underling 脚本; 不做场景的(写了 picture)生成一个带 Underling 脚本的光杆节点; 会召的怪自己还是普通的怪
+	var s_pet := MonsterDB.spawn("t_slimeling")
+	var s_pic := MonsterDB.spawn("u_pic_pet")
+	var s_lord := MonsterDB.spawn("t_summoner")
+	_check(s_pet != null and s_pet is Underling and s_pet is Monster and s_pet.get_node_or_null("Visual/Anim") != null
+		and s_pet.team == Entity.Team.MONSTER and s_pet.master == null and s_pet.life == INF and not s_pet.is_gone()
+		and s_pic != null and s_pic is Underling and s_pic.get_node_or_null("Visual") == null
+		and s_lord != null and not (s_lord is Summoned) and s_lord._underlings.is_empty() and s_lord.skills[0] != call,
+		"UNDERLING CONFIG: spawning an underling gives an Underling built from its scene (or a bare node with the Underling script when it only has a picture), on the monsters' team with no master and no time limit; the summoner itself is an ordinary monster holding its own copy of the move")
+	if s_lord != null:
+		s_lord.skills[0].summon_max = 9
+	_check(s_lord != null and call.summon_max == 3 and s_lord.skills[0].summon_max == 9, "UNDERLING CONFIG: a spawned summoner's copy can be changed without touching the table")
+	for s in [s_pet, s_pic, s_lord]:
+		if s != null:
+			s.free()
+
+	# ---- 写坏了的每一处报一条、换成能用的(主人排在它的前面, 召的却排在后面: 读完整个表才查)
+	var bite := {"active_from": 0.1, "active_to": 0.2, "box": [5, 0, 126, 71], "damage": 4}
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "u_lord", "name": "U Lord", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10, "skills": [
+			{"name": "U Bad Call", "duration": 0.5, "hits": [{"kind": "summon", "from": 0.1, "monster": "u_pet", "time": -2, "max": 0, "hp": 0, "stay": "yes", "damage": 10, "to": 0.4, "visual": {"image": "res://icon.svg"}}]},
+			{"name": "U No Name", "duration": 0.5, "hits": [{"kind": "summon", "from": 0.1, "time": 5}]},
+			{"name": "U Wrong Kind", "duration": 0.5, "hits": [{"kind": "summon", "from": 0.1, "monster": "u_lord"}]},
+			{"name": "U No Monster", "duration": 0.5, "hits": [{"kind": "summon", "from": 0.1, "monster": "nope"}]},
+			{"name": "U Late", "duration": 0.4, "hits": [{"kind": "summon", "from": 0.9, "monster": "u_pet"}]},
+			{"name": "U Overlap", "duration": 0.5, "hits": [{"kind": "summon", "from": 0.1, "monster": "u_pet"}, {"kind": "summon", "from": 0.05, "monster": "u_pet"}]},
+			{"name": "U Kind", "duration": 0.5, "hits": [{"kind": "portal", "from": 0.1}]},
+		]},
+		{"id": "u_pet", "name": "U Pet", "underling": true, "scene": "res://scenes/underling.tscn", "hp": 30, "attack": bite},
+		{"id": "u_both", "name": "U Both", "ally": true, "underling": true, "scene": "res://scenes/summon.tscn", "hp": 30},
+		{"id": "u_maybe", "name": "U Maybe", "underling": "yes", "scene": "res://scenes/slime.tscn", "hp": 30, "cost": 5},
+		{"id": "u_wrong_scene", "name": "U Wrong Scene", "underling": true, "scene": "res://scenes/slime.tscn", "hp": 30},
+		{"id": "u_ally_scene", "name": "U Ally Scene", "underling": true, "scene": "res://scenes/summon.tscn", "hp": 30},
+		{"id": "u_no_scene", "name": "U No Scene", "underling": true, "hp": 30},
+	]})
+	MonsterDB._loaded = true
+	var bad := MonsterDB.errors
+	_check(bad.size() == 18
+		and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 里有不认识的字段 'damage'(可以用的是 [\"kind\", \"from\", \"fx\", \"monster\", \"time\", \"max\", \"hp\", \"stay\"])")
+		and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 里有不认识的字段 'visual'(可以用的是 [\"kind\", \"from\", \"fx\", \"monster\", \"time\", \"max\", \"hp\", \"stay\"])")
+		and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 里有不认识的字段 'to'(可以用的是 [\"kind\", \"from\", \"fx\", \"monster\", \"time\", \"max\", \"hp\", \"stay\"])")
+		and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 的 time 要 > 0: '-2'") and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 的 max 要是一个 >= 1 的整数: '0'")
+		and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 的 hp 要 > 0: '0'") and _reports(bad, "怪物 'u_lord' 的 skills[0] 的 hits[0] 的 stay 只能是 true / false: 'yes'")
+		and _reports(bad, "怪物 'u_lord' 的 skills[1] 的 hits[0]: 召小弟的那一段要有 monster(怪物表里的 id, 那一种要写 \"underling\": true)")
+		and _reports(bad, "怪物 'u_lord' 的招里召的 'u_lord' 在怪物表里没有写 \"underling\": true(小弟站在怪物这边, 不刷在地牢里)")
+		and _reports(bad, "怪物 'u_lord' 的招里召的小弟 'nope' 在怪物表里不存在")
+		and _reports(bad, "怪物 'u_lord' 的 skills[4] 的 hits[0]: from(0.90) 超过了动作的时长 duration(0.40), 这一段永远放不出来")
+		and _reports(bad, "怪物 'u_lord' 的 skills[5] 的 hits[1]: 和上一段判定在时间上重叠了(上一段到 0.10 才结束)")
+		and _reports(bad, "怪物 'u_lord' 的 skills[6] 的 hits[0] 的 kind 只能是 [\"melee\", \"shot\", \"field\", \"summon\"](不写是 melee): 'portal'")
+		and _reports(bad, "怪物 'u_both': ally 和 underling 只能写一个(替人物打的是召唤物, 替怪物打的是小弟)")
+		and _reports(bad, "怪物 'u_maybe' 的 underling 只能是 true / false: 'yes'")
+		and _reports(bad, "怪物 'u_wrong_scene': 小弟(underling)的场景 res://scenes/slime.tscn 的根节点要带 Underling 脚本(替怪物打的才是小弟)")
+		and _reports(bad, "怪物 'u_ally_scene': 小弟(underling)的场景 res://scenes/summon.tscn 的根节点要带 Underling 脚本(替怪物打的才是小弟)")
+		and _reports(bad, "怪物 'u_no_scene': 场景不存在: 'res://scenes/u_no_scene.tscn'"),
+		"UNDERLING VALIDATION: every broken spot is reported once (%d, expected 18) - a summon segment with stray keys or bad numbers, no creature, a creature that is not an underling or not in the table, a late release, overlapping segments, a bad kind; both flags on one row, a bad flag, a scene without the Underling script or none at all  %s" % [bad.size(), str(bad)])
+	var broken := MonsterDB.monster("u_lord")
+	var both_row := MonsterDB.monster("u_both")
+	var maybe := MonsterDB.monster("u_maybe")
+	var bad_call: AttackDef = broken.skills[0].attack if broken != null and not broken.skills.is_empty() else null
+	_check(broken != null and broken.skills.size() == 6 and bad_call != null and bad_call.kind == AttackDef.Kind.SUMMON and bad_call.monster == "u_pet"
+		and bad_call.summon_time == 0.0 and bad_call.summon_max == 1 and bad_call.summon_hp == 1.0 and not bad_call.summon_stay and bad_call.damage == 0 and bad_call.visual.is_empty()
+		and is_equal_approx(broken.skills[4].attack.active_from, 0.4) and broken.skills[4].attack.active_to == broken.skills[4].attack.active_from
+		and broken.skills[5].attack.segments.size() == 1 and both_row != null and both_row.ally and not both_row.underling and both_row.cost == 1
+		and maybe != null and not maybe.underling and maybe.cost == 5 and MonsterDB.ids() == ["u_lord", "u_pet", "u_both", "u_maybe", "u_wrong_scene", "u_ally_scene", "u_no_scene"]
+		and not _reports(bad, "u_pet"),
+		"UNDERLING VALIDATION: the broken values fall back - no time limit, one, x1, not staying, no damage, no picture of its own; a late release is pulled to the end of the motion; overlapping segments are still both read; a skill with no usable hit is dropped; both flags keep ally; a bad flag reads as no underling; the good row listed after its summoner draws no word")
+
+	# ---- 人物的技能召不了小弟(它要的是 ally 的); 小弟写不进地牢的刷怪表、当不了 Boss(同召唤物)
+	_use_underling_probes()
+	_check(MonsterDB.errors.is_empty(), "UNDERLING CONFIG: the real table plus the probes loads clean  %s" % str(MonsterDB.errors))
+	SkillDB._reset()
+	SkillDB._loaded = true
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [
+		{"id": "u_call_from_skill", "name": "U Call From Skill", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0],
+			"hits": [{"kind": "summon", "from": 0.1, "monster": "t_slimeling", "time": 5}]}]})
+	_check(SkillDB.errors.size() == 1 and _reports(SkillDB.errors, "技能 'u_call_from_skill': 召唤的怪物 't_slimeling' 在怪物表里没有写 \"ally\": true(召唤物站在人物这边, 不刷在地牢里)"),
+		"UNDERLING CONFIG: a character's skill may not call an underling - it still asks for an ally  %s" % str(SkillDB.errors))
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	WorldDB._reset()
+	WorldDB._parse({
+		"difficulties": [{"id": "normal", "name": "Normal", "color": "#ffffff", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0}],
+		"regions": [{"id": "woods", "name": "Woods", "at": [0.5, 0.5], "color": "#00ff00", "terrain": "woods", "dungeons": [
+			{"id": "trail", "name": "Trail", "level": 1, "rooms": 3, "monsters": [{"id": "t_slimeling"}, {"id": "slime"}], "boss": "t_slimeling", "boss_minions": [{"id": "t_stayer"}],
+				"elites": [{"id": "t_slimeling"}]},
+		]}],
+	})
+	WorldDB._loaded = true
+	var wbad := WorldDB.errors
+	_check(wbad.size() == 4 and str(wbad).count("是小弟(怪物表里的 underling), 是别的怪召出来的, 不能刷在地牢里") == 3
+		and _reports(wbad, "'t_slimeling' 是小弟(怪物表里的 underling), 是别的怪召出来的, 不能当 Boss")
+		and WorldDB.dungeon("trail").monsters.size() == 1 and WorldDB.dungeon("trail").monsters[0].id == "slime" and WorldDB.dungeon("trail").boss == "",
+		"UNDERLING CONFIG: a dungeon may not list an underling among its monsters, elites or boss minions, nor make it the boss (%d)  %s" % [wbad.size(), str(wbad)])
+	WorldDB._reset()
+	WorldDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(WorldDB.errors.is_empty() and MonsterDB.errors.is_empty() and SkillDB.errors.is_empty() and not MonsterDB.has("t_slimeling"), "UNDERLING CONFIG: the real configs are back")
+
+
+# ---------------------------------------------------------------- 小弟: 规则
+## 怪物召小弟的规则(任务 72, 和 DNF 里怪物召出来的小怪一样)。帧数都从出招那一帧的后一帧数起:
+## 招到了 summon 段的 from 那一刻在主人身边召出小弟——队伍 = 怪(追人物和人物的召唤物里最近的一个, 别的怪的招从它身上穿过去), 等级 / 难度跟主人、
+## 按房间的规矩加强, 算房间里的怪(门要等它也没了才开); 被打死照自己那一行给经验和掉落、算人物击杀, 被人物的打中涨连击数;
+## 到时间 / 主人死了跟着消失(不算被打死, 什么都不留), 写了 stay 的留下来游走; 同时最多 max 只, 满了不补; 出手前 / 读条里被打断就不召;
+## 不用够得着人物(只看技能的 range); 没有要打的守在主人身边; 不换房间
+func _test_underling_rules() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_use_underling_probes()
+	_check(MonsterDB.errors.is_empty(), "UNDERLING: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	player.hp_regen = 0.0   # 关掉自然回复: 下面按"人物掉了多少"对数
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.facing = 1
+	var room := _room(main)
+	var died: Array = []
+	var landed: Array = []
+	var gains: Array = []
+	var released: Array = []   # [放出者, 那一段]
+	battle.entity_died.connect(func(e: Entity) -> void: died.append(e))
+	battle.hit_landed.connect(func(a: Entity, t: Entity, _h: Hitbox, _n: int) -> void: landed.append([a, t]))
+	battle.fx_released.connect(func(a: Entity, seg: AttackDef) -> void: released.append([a, seg]))
+	player.exp_gained.connect(func(n: int) -> void: gains.append(n))
+	var hurt := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.3, "knockback": 0.0})
+
+	# ---- 召出来: 0.2 秒那一下, 主人身后多出一个队伍 = 怪的小弟
+	var lord := _spawn_monster(main, "t_summoner", Vector2(700.0, lane))
+	room.monsters.append(lord)   # 当它是这个房间刷出来的
+	room.pack_of.append(-1)
+	lord.facing = 1
+	var call: AttackDef = lord.skills[0]
+	_check(lord.start_attack(call) and lord.underlings_of("t_slimeling").is_empty() and room.live_monster_count() == 1 and lord.attack_def == call and call.kind == AttackDef.Kind.SUMMON,
+		"UNDERLING: a summon move starts like any move; nothing is called before its segment's moment")
+	await _step(10)
+	_check(lord.underlings_of("t_slimeling").is_empty() and room.live_monster_count() == 1, "UNDERLING: ...and nothing is out 10 frames in (the segment waits for 0.2 s)")
+	var called := await _until(func() -> bool: return lord.underlings_of("t_slimeling").size() == 1, 20)
+	var pack := lord.underlings_of("t_slimeling")
+	var u: Underling = pack[0] if not pack.is_empty() else null
+	# 小弟一出来 AI 就在跑: 站位(离主人多远)/ 朝向 / 这一刻还剩的时间在它出来的那一帧记下, 然后把它的 AI 关掉
+	var born_off := u.global_position - lord.global_position if u != null else Vector2.INF
+	var born_facing := u.facing if u != null else 0
+	var born_life := u.life if u != null else -1.0
+	if u != null:
+		u.ai_enabled = false
+	await _step(2)   # 状态面板的数字晚一帧
+	_check(called and u != null and u is Underling and u is Monster and u.get_parent() == lord.get_parent() and u.arena == lord.arena
+		and u.team == Entity.Team.MONSTER and u.master == lord and u.kind == "t_slimeling" and u.def.id == "t_slimeling" and u.rank == Monster.Rank.NORMAL
+		and u.level == lord.level and u.difficulty == lord.difficulty and u.max_hp == 20 and u.hp == 20 and born_life <= 6.0 and born_life > 5.9
+		and born_off.distance_to(Vector2(-110.0, 50.0)) < 0.01 and born_facing == 1 and not u.stay
+		and battle.entities.has(u) and released == [[lord, call]] and room.monsters.has(u) and room.pack_of.size() == room.monsters.size() and room.pack_of.back() == -1
+		and room.live_monster_count() == 2 and _hud_label(main, "monsters").begins_with("Monsters  2"),
+		"UNDERLING: at 0.2 s a Slimeling appears behind its master, on the monsters' team with the master's level / difficulty and half the table's HP, 6 s of life; it is registered like any fighter and counts as a monster of the room (the status panel says 2); the segment announces itself like any other")
+
+	# ---- 打谁: 追人物和人物的召唤物里最近的一个; 别的怪的招从它身上穿过去; 人物的打中它涨连击数
+	u.ai_enabled = false
+	var clone := Summon.call_(room.world, lord.arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	clone.ai_enabled = false
+	clone.global_position = u.global_position + Vector2(90.0, 0.0)
+	_check(clone != null and clone.team == Entity.Team.PLAYER and u._foe() == clone,
+		"UNDERLING: it goes for the nearest one on the player's side - the character's clone standing closer than the character")
+	clone.global_position = player.global_position + Vector2(-50.0, 0.0)
+	_check(u._foe() == player, "UNDERLING: ...and for the character when the clone stands farther off")
+	var other_field := Arena.new()   # 一块没挂在树上的场地(别的房间的那种)
+	var elsewhere := Summon.call_(room.world, other_field, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	elsewhere.global_position = u.global_position + Vector2(5.0, 0.0)
+	_check(u._foe() == player, "UNDERLING: ...and it ignores enemies that belong to another field, however close they stand")
+	elsewhere.queue_free()
+	other_field.free()
+	clone.take_hit(player, Hitbox.new(player, _lethal_def()))
+	clone.global_position = u.global_position + Vector2(5.0, 0.0)
+	_check(clone.is_dead() and u._foe() == player, "UNDERLING: ...and the dead")
+	var other := _spawn_monster(main, "slime", u.global_position + Vector2(-60.0, 0.0))
+	other.facing = 1
+	var hp0 := u.hp
+	_check(other._move_reaches(other.attack, u), "UNDERLING: setup - the slime's swing would reach the underling")
+	other.start_attack(other.attack)
+	await _step(30)
+	_check(u.hp == hp0 and landed.filter(func(h: Array) -> bool: return h[1] == u).is_empty(), "UNDERLING: another monster's attack passes through it - no hit, no damage")
+	other.queue_free()
+	clone.queue_free()
+	await _step(1)
+	player.global_position = u.global_position + Vector2(-120.0, 0.0)
+	player.facing = 1
+	var combo0 := battle.combo.count
+	var poke := AttackDef.make({"box": Rect2(0, 0, 180, 300), "damage": 3, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})   # 够不到 230 像素外的主人, 只打小弟
+	player.start_attack(poke)
+	var poked := await _until(func() -> bool: return u.hp < hp0, 30)
+	_check(poked and u.hp == hp0 - _damage(player, u, poke) and battle.combo.count == combo0 + 1
+		and landed.any(func(h: Array) -> bool: return h[0] == player and h[1] == u), "UNDERLING: the character's hit lands on it like on any monster and adds to the combo")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 40)
+
+	# ---- 小弟打人物: 追上去、同格了出手, 伤害按自己的攻击力算(4), 是怪打人物的那一下
+	player.global_position = _at(main, Vector2(300.0, lane))
+	await _step(2)
+	u.ai_enabled = true
+	var php0 := player.hp
+	var bit := await _until(func() -> bool: return player.hp < php0, 240)
+	_check(bit and player.hp == php0 - _damage(u, player, u.attack) and landed.any(func(h: Array) -> bool: return h[0] == u and h[1] == player),
+		"UNDERLING: it walks up to the character, lines up and bites - a monster's hit on the player like any other")
+	u.ai_enabled = false
+	player.global_position = _at(main, Vector2(130.0, 560.0))   # 挪远: 下面打死小弟掉的金币走近了会自动捡
+
+	# ---- 同时最多 3 只: 再放这一段不补; 死了一只才补; 另一个主人各算各的; 另一种小弟另算
+	lord._release(call)
+	lord._release(call)
+	pack = lord.underlings_of("t_slimeling")
+	var second: Underling = pack[1] if pack.size() > 1 else null
+	var third: Underling = pack[2] if pack.size() > 2 else null
+	_check(pack.size() == 3 and room.live_monster_count() == 4 and second != null and third != null
+		and second.global_position.distance_to(lord.global_position + Vector2(110.0, 50.0)) < 0.01 and third.global_position.distance_to(lord.global_position + Vector2(-110.0, -60.0)) < 0.01,
+		"UNDERLING: two more releases fill the pack to the cap of 3, each new one standing on the next free spot")
+	var calls0 := released.count([lord, call])
+	lord._release(call)
+	_check(lord.underlings_of("t_slimeling").size() == 3 and room.live_monster_count() == 4 and is_instance_valid(third) and not third.is_gone()
+		and released.count([lord, call]) == calls0 + 1,
+		"UNDERLING: a fourth release calls nothing while three are out - the living ones are not traded in (the move still plays and announces itself)")
+	var other_lord := _spawn_monster(main, "t_caller", Vector2(1000.0, 300.0))
+	room.monsters.append(other_lord)
+	room.pack_of.append(-1)
+	other_lord._release(other_lord.skills[0])
+	var other_pet: Underling = other_lord.underlings_of("t_slimeling")[0] if not other_lord.underlings_of("t_slimeling").is_empty() else null
+	lord._release(lord.skills[1])
+	var stayer: Underling = lord.underlings_of("t_stayer")[0] if not lord.underlings_of("t_stayer").is_empty() else null
+	_check(other_pet != null and other_pet.master == other_lord and lord.underlings_of("t_slimeling").size() == 3
+		and stayer != null and stayer.life == INF and stayer.stay and lord.underlings_of("t_stayer").size() == 1 and room.live_monster_count() == 7
+		and stayer.global_position.distance_to(lord.global_position + Vector2(110.0, -60.0)) < 0.01 and lord.living_underlings() == [u, second, third, stayer],
+		"UNDERLING: the cap is counted per master and per kind - another lord gets its own, and a segment without time calls one that never times out; the newcomer takes the next free spot counting every underling its master holds, whatever the kind")
+	third.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(1)
+	_check(third.is_dead() and lord.underlings_of("t_slimeling").size() == 2, "UNDERLING: a dead one leaves the pack")
+	lord._release(call)
+	var fourth: Underling = lord.underlings_of("t_slimeling")[2] if lord.underlings_of("t_slimeling").size() > 2 else null
+	_check(lord.underlings_of("t_slimeling").size() == 3 and not lord.underlings_of("t_slimeling").has(third) and fourth != null and fourth != third,
+		"UNDERLING: ...and the next release tops the pack back up to 3 with a new one")
+
+	# ---- 期限: 到时间淡出消失——不算被打死(不发 died、不给经验、不掉东西), 不再算主人带着的 / 房间里的, 头顶的信息跟着收
+	u.take_hit(player, Hitbox.new(player, hurt))
+	await _step(2)
+	var shown: bool = u.tag.visible
+	for pile in _piles(room.world):
+		pile.queue_free()   # 先收掉之前打死的那只掉的金币: 下面人物要站到小弟跟前, 会踩到金币(走过去自动捡), 数就不对了
+	await _step(1)
+	var items0 := _ground(room.world).size()
+	var piles0 := _piles(room.world).size()
+	var died0 := died.size()
+	var g0 := gains.size()
+	u.life = 5.0   # 别在等硬直的时候就到时间
+	await _step(25)   # 等那一下的硬直过了, 让它正在咬人物的时候到时间
+	player.global_position = u.global_position + Vector2(-110.0, 0.0)   # 就站在它跟前: 淡出的时候它要是还动手, 这几帧里就咬得到
+	var biting := u.start_attack(u.attack) and u.attack_def == u.attack
+	var landed0 := landed.size()
+	u._cooldown = 0.0
+	u.life = 0.05
+	u.ai_enabled = true   # 淡出的时候 AI 开着(出手的间隔也过了): 也不该再动手
+	await _step(4)
+	# 先看它还在不在: 淡出的时间改坏了的话它这一刻已经被释放了(直接去读是脚本报错, 不是一条红的断言)
+	var expiring: bool = is_instance_valid(u) and u.is_gone() and u.life <= 0.0 and not u.is_dead()
+	var dropped: bool = biting and is_instance_valid(u) and u.attack_def == null and u.state != Entity.State.ATTACK
+	await _step(1)   # 头顶的信息在下一帧的 process 里跟着收
+	# 这一刻它还在、淡到一半(淡出的时间改坏了的话这一刻已经释放了 / 还是完全不透明)
+	var fading: bool = is_instance_valid(u) and u.visual.modulate.a < 0.99 and u.visual.modulate.a > 0.8
+	var tag_gone: bool = fading and not u.tag.visible
+	_check(shown and expiring and dropped and tag_gone and fading and died.size() == died0 and gains.size() == g0
+		and lord.underlings_of("t_slimeling").size() == 2 and room.live_monster_count() == 6,
+		"UNDERLING: when its time is up an underling fades out on its own - the attack in its hands is dropped, it is not dead, its tag goes with it, nothing is reported, and it no longer counts as out or as a monster of the room")
+	var vanished := await _until_freed(u, 60) if fading else false
+	var struck := false   # 这段时间里出的手有没有它出的(旁边另外两只 AI 开着, 照样在咬人物): 它已经没了——出手的人已经释放了的只可能是它
+	for i in range(landed0, landed.size()):
+		struck = struck or not is_instance_valid(landed[i][0])
+	_check(vanished and not struck and died.size() == died0 and gains.size() == g0 and _ground(room.world).size() == items0 and _piles(room.world).size() == piles0,
+		"UNDERLING: ...and is freed without ever striking, reporting a death, exp or loot")
+	player.global_position = _at(main, Vector2(130.0, 560.0))   # 挪回去(下面打死小弟掉的金币走近了会自动捡)
+	await _step(1)
+
+	# ---- 被打死: 照自己那一行给经验、按自己的掉落表掉东西, 算人物击杀(任务日志记三笔); 什么都不写的什么都不留、也照样算击杀
+	var victim := second
+	var lv := player.level
+	items0 = _ground(room.world).size()
+	piles0 = _piles(room.world).size()
+	var gold0 := 0
+	for pile in _piles(room.world):
+		gold0 += pile.amount
+	var k0 := [player.quests.count("kill:"), player.quests.count("kill:t_slimeling"), player.quests.count("kill_rank:normal")]
+	seed(72)
+	var want_loot := DropDB.roll("slime", victim.level, null, 1.0)
+	var want_gold := DropDB.roll_gold("slime", victim.level, DropDB.gold_scale(victim.rank), null, 1.0)
+	seed(72)
+	died0 = died.size()
+	g0 = gains.size()
+	victim.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	var gold_now := 0
+	for pile in _piles(room.world):
+		gold_now += pile.amount
+	_check(victim.is_dead() and died.size() == died0 + 1 and died.back() == victim and gains.slice(g0) == [CharacterDB.monster_exp(7, victim.level, lv)]
+		and _ground(room.world).size() == items0 + want_loot.size() and _piles(room.world).size() == piles0 + (1 if want_gold > 0 else 0) and gold_now == gold0 + want_gold
+		and [player.quests.count("kill:"), player.quests.count("kill:t_slimeling"), player.quests.count("kill_rank:normal")] == [k0[0] + 1, k0[1] + 1, k0[2] + 1],
+		"UNDERLING: killed by the character an underling gives what its own row says - 7 exp at its level and the rolls of its own drop table (%d gold) - and counts as a kill of its kind and rank" % want_gold)
+	died0 = died.size()
+	items0 = _ground(room.world).size()
+	piles0 = _piles(room.world).size()
+	g0 = gains.size()
+	stayer.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(stayer.is_dead() and died.size() == died0 + 1 and gains.size() == g0 and _ground(room.world).size() == items0 and _piles(room.world).size() == piles0,
+		"UNDERLING: one whose row offers nothing gives nothing when killed - but it is a kill all the same")
+
+	# ---- 主人死了: 没写 stay 的跟着消失(不算被打死、什么都不留、不算击杀), 写了 stay 的留下来; 各自只管自己的
+	lord._release(call)          # 补到两只(上一个死了)
+	lord._release(lord.skills[1])   # 再召一只留下的(上一只被打死了)
+	var keeper: Underling = lord.underlings_of("t_stayer")[0] if not lord.underlings_of("t_stayer").is_empty() else null
+	pack = lord.underlings_of("t_slimeling")
+	var fallen: Underling = pack[0] if not pack.is_empty() else null
+	fallen.take_hit(player, Hitbox.new(player, _lethal_def()))   # 先打死一只: 它已经在死了, 主人死了不该再碰它
+	await _step(2)
+	pack = lord.underlings_of("t_slimeling")
+	var pk0 := player.quests.count("kill:")
+	died0 = died.size()
+	g0 = gains.size()
+	var at_death: Array = []   # 主人发 died 的那一刻房间里还活着几只(lambda 里改不了捕获的局部变量, 用数组)
+	var on_death := func(e: Entity) -> void:
+		if e == lord:
+			at_death.append(room.live_monster_count())
+	battle.entity_died.connect(on_death)
+	lord.take_hit(player, Hitbox.new(player, _lethal_def()))
+	battle.entity_died.disconnect(on_death)
+	_check(lord.is_dead() and fallen.is_dead() and not fallen.is_gone() and pack.size() == 1 and pack.all(func(s: Underling) -> bool: return s.is_gone() and s.life == 0.0 and not s.is_dead())
+		and keeper != null and not keeper.is_gone() and not keeper.is_dead() and keeper.master == lord and keeper.team == Entity.Team.MONSTER
+		and died.size() == died0 + 1 and died.back() == lord and at_death == [3] and gains.size() == g0 and player.quests.count("kill:") == pk0 + 1,
+		"UNDERLING: when the master dies the underlings that were not told to stay go with it on the spot - faded, not killed, nothing left behind and no kill counted - while one written stay: true remains and one already dying is left alone; by the time the master's death is reported the room counts three")
+	await _step(40)
+	_check(is_instance_valid(keeper) and not keeper.is_gone() and room.live_monster_count() == 3,
+		"UNDERLING: ...the room is still not empty: the one that stays is left, with the other lord and its own")
+	keeper.ai_enabled = true
+	keeper.global_position = _at(main, Vector2(900.0, lane))
+	keeper.aggro_range = 0.0   # 人物在追击范围之外: 没有要打的
+	keeper._idle_about(1.0 / 60.0)
+	_check(keeper._wander_timer > 0.0, "UNDERLING: one left behind by a dead master idles like a spawned monster - it wanders instead of keeping by the body")
+	other_lord.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(other_pet.is_gone() and not other_pet.is_dead() and other_lord.underlings_of("t_slimeling").is_empty() and not keeper.is_gone(),
+		"UNDERLING: each master takes its own - the other lord's underling goes with that lord, the one that stays is left alone")
+
+	# ---- 套娃: 小弟自己也会召小弟。最上头的主人死了, 中间那一层和它召的、没写 stay 的一层一层当场跟着走(数房间就是对的); 写了 stay 的留下
+	var brood_lord := _spawn_monster(main, "t_summoner", Vector2(700.0, 560.0))
+	room.monsters.append(brood_lord)
+	room.pack_of.append(-1)
+	brood_lord._release(brood_lord.skills[4])
+	var brood: Underling = brood_lord.underlings_of("t_brood")[0] if not brood_lord.underlings_of("t_brood").is_empty() else null
+	if brood != null:
+		brood._release(brood.skills[0])
+		brood._release(brood.skills[0])
+		brood._release(brood.skills[1])
+		brood.ai_enabled = false
+	var brood_pack: Array = brood.underlings_of("t_slimeling") if brood != null else []
+	var grand: Underling = brood.underlings_of("t_stayer")[0] if brood != null and not brood.underlings_of("t_stayer").is_empty() else null
+	for s: Underling in brood_pack:
+		s.ai_enabled = false
+	if grand != null:
+		grand.ai_enabled = false
+	var n0 := room.live_monster_count()
+	died0 = died.size()
+	brood_lord.take_hit(player, Hitbox.new(player, _lethal_def()))
+	_check(brood != null and brood_pack.size() == 2 and grand != null and brood.master == brood_lord and brood_pack[0].master == brood
+		and brood.is_gone() and not brood.is_dead() and brood_pack.all(func(s: Underling) -> bool: return s.is_gone() and not s.is_dead()) and not grand.is_gone()
+		and room.live_monster_count() == n0 - 4 and died.size() == died0 + 1 and died.back() == brood_lord,
+		"UNDERLING: an underling may call underlings of its own - when the top master dies, the middle one and all it called without stay go in the same instant (none of it a kill) and the room count is right at once; a grandchild written stay is left")
+	# 中间那一层到时间没了(不走 die): 它召的没写 stay 的跟着走
+	var brood_lord2 := _spawn_monster(main, "t_summoner", Vector2(700.0, 560.0))
+	room.monsters.append(brood_lord2)
+	room.pack_of.append(-1)
+	brood_lord2._release(brood_lord2.skills[4])
+	var brood2: Underling = brood_lord2.underlings_of("t_brood")[0] if not brood_lord2.underlings_of("t_brood").is_empty() else null
+	if brood2 != null:
+		brood2._release(brood2.skills[0])
+		brood2._release(brood2.skills[0])
+		brood2.life = 0.05
+	var pack2: Array = brood2.underlings_of("t_slimeling") if brood2 != null else []
+	n0 = room.live_monster_count()
+	died0 = died.size()
+	await _step(4)
+	_check(pack2.size() == 2 and brood2.is_gone() and not brood2.is_dead() and pack2.all(func(s: Underling) -> bool: return s.is_gone() and not s.is_dead())
+		and room.live_monster_count() == n0 - 3 and died.size() == died0 and not grand.is_gone(),
+		"UNDERLING: ...and when the middle one runs out of time instead, the ones it called without stay fade with it on the spot - nothing among them reported as a death")
+	await _clear_field(main)
+
+	# ---- 主人没死、直接被释放了(不走 die): 小弟下一帧跟着没(不算被打死)
+	var vanishing := _spawn_monster(main, "t_summoner", Vector2(900.0, lane))
+	vanishing._release(vanishing.skills[0])
+	var orphan: Underling = vanishing.underlings_of("t_slimeling")[0] if not vanishing.underlings_of("t_slimeling").is_empty() else null
+	vanishing.queue_free()
+	await _step(2)
+	_check(orphan != null and not is_instance_valid(vanishing) and orphan.is_gone() and not orphan.is_dead(),
+		"UNDERLING: a master that is removed outright - neither killed nor timed out - takes its underlings with it as well")
+
+	# ---- 没有要打的: 守在主人身边——离远了跟上去, 近了就站着(人物在追击范围之外)
+	var lord2 := _spawn_monster(main, "t_caller", Vector2(900.0, lane))
+	room.monsters.append(lord2)
+	room.pack_of.append(-1)
+	lord2.facing = 1
+	lord2._release(lord2.skills[0])
+	var pet2: Underling = lord2.underlings_of("t_slimeling")[0] if not lord2.underlings_of("t_slimeling").is_empty() else null
+	pet2.ai_enabled = true
+	pet2.aggro_range = 0.0
+	pet2._idle_about(1.0 / 60.0)
+	_check(pet2.velocity == Vector2.ZERO and pet2._wander_timer == 0.0 and pet2.global_position.distance_to(lord2.global_position) <= Summoned.FOLLOW_GAP,
+		"UNDERLING: with nobody to fight it keeps by its master - standing still within reach, not wandering")
+	lord2.global_position = _at(main, Vector2(400.0, lane))
+	await _step(2)
+	_check(pet2.state == Entity.State.MOVE and pet2.velocity.x < 0.0, "UNDERLING: ...and walks after the master when it moves off")
+	var close := await _until(func() -> bool: return pet2.velocity == Vector2.ZERO, 200)
+	_check(close and pet2.global_position.distance_to(lord2.global_position) <= Summoned.FOLLOW_GAP + 1.0, "UNDERLING: ...until it is back within reach")
+	pet2.ai_enabled = false
+
+	# ---- 出手前被打断 / 读条里被打断: summon 段还没到, 这一招作废了就什么都不召
+	lord2.start_attack(lord2.skills[0])
+	await _step(3)
+	lord2.take_hit(player, Hitbox.new(player, hurt))
+	await _step(30)
+	_check(lord2.underlings_of("t_slimeling").size() == 1 and lord2.state != Entity.State.ATTACK, "UNDERLING: a summon move broken before its segment's moment calls nothing")
+	await _step(30)
+	var slow := _spawn_monster(main, "t_summoner", Vector2(900.0, 560.0))
+	slow.start_attack(slow.skills[3])
+	await _step(10)
+	_check(slow.is_casting(), "UNDERLING: setup - the slow call stands in its cast")
+	slow.take_hit(player, Hitbox.new(player, hurt))
+	await _step(80)
+	_check(slow.underlings_of("t_slimeling").is_empty(), "UNDERLING: ...and so does a summon move whose cast is broken - nothing comes of the rest of the move")
+	slow.queue_free()
+	await _step(1)
+
+	# ---- 真的出招(AI): 只会召的怪隔着老远就地召——第一帧就出手, 不用先走到人物跟前; 出的是技能就报技能名
+	var names: Array = []
+	battle.monster_skill.connect(func(m: Monster, s: MonsterDef.Skill) -> void: names.append([m, s.display_name]))
+	var shout := _spawn_monster(main, "t_caller", Vector2(900.0, 480.0))
+	var at := shout.global_position
+	shout.ai_enabled = true
+	var ai_called := await _until(func() -> bool: return shout.underlings_of("t_slimeling").size() == 1, 60)
+	_check(ai_called and names == [[shout, "T Call From Afar"]] and shout.global_position.distance_to(at) < 0.5 and shout.state == Entity.State.ATTACK
+		and shout.facing == -1 and shout.underlings_of("t_slimeling")[0].global_position.distance_to(at + Vector2(110.0, 50.0)) < 0.01,
+		"UNDERLING: a monster that only summons calls from where it stands - the skill is announced, the move plays on the spot and the underling comes out behind it")
+	shout.ai_enabled = false
+
+	# ---- 够不够得着: 只有召小弟的招不打人, 站在哪儿都出得了(横向距离只看技能的 range); 有普攻 / 混着砍的照旧按打人的那一段看
+	var far := _spawn_monster(main, "t_caller", Vector2(900.0, 560.0))
+	player.global_position = _at(main, Vector2(200.0, 360.0))
+	var far_call: AttackDef = far.skills[0]
+	_check(far._depth_reaches(player) and far._move_reaches(far_call, player) and far._any_move_reaches(player) and far._pick_move(800.0, player) == 0,
+		"UNDERLING: a move that only summons needs no reach - lined up and ready from any depth, 800 px off inside its range")
+	far._skill_cooldowns = PackedFloat32Array([99.0])
+	_check(far._pick_move(800.0, player) == Monster.NO_MOVE and far._depth_reaches(player),
+		"UNDERLING: ...with the skill cooling nothing is picked, yet a pure summoner still counts as lined up - it waits instead of chasing the character's lane")
+	var mix := _spawn_monster(main, "t_summoner", Vector2(700.0, 560.0))
+	var cut_move: AttackDef = mix.skills[2]
+	var cut: AttackDef = cut_move.segments[0]
+	_check(not mix._depth_reaches(player) and not mix._move_reaches(cut_move, player) and not mix._move_reaches(cut, player) and mix._move_reaches(mix.skills[0], player)
+		and Monster._blow_of(cut_move) == cut and Monster._blow_of(mix.skills[0]) == null and Monster._blow_of(mix.attack) == mix.attack,
+		"UNDERLING: a monster that also strikes is still judged by its blows - 200 px off its lane it is not lined up and its cut does not reach, while its pure summon does; the first striking segment is the one asked")
+	player.global_position = _at(main, Vector2(200.0, 560.0))
+	_check(mix._depth_reaches(player) and not mix._move_reaches(cut_move, player) and not mix._move_reaches(cut, player),
+		"UNDERLING: ...on its lane but 500 px off it is lined up, yet the cut is still short of the character - a striking segment is judged in both directions like any blow")
+	player.global_position = _at(main, Vector2(560.0, 560.0))
+	_check(mix._move_reaches(cut, player) and mix._move_reaches(cut_move, player) and mix._depth_reaches(player), "UNDERLING: ...and up close, on its lane, the same cut reaches")
+
+	# ---- 按等级 / 难度加强: 跟主人(Room.scale_monster: 每级生命 +25% / 攻击 +15%, 再乘难度的倍率), 生命再乘招里写的倍率; 死了经验也乘难度的
+	mix.level = 3
+	mix._release(mix.skills[0])
+	var grown: Underling = mix.underlings_of("t_slimeling")[0] if not mix.underlings_of("t_slimeling").is_empty() else null
+	_check(grown != null and grown.level == 3 and grown.difficulty == null and grown.max_hp == 30 and grown.hp == 30 and grown.attack.damage == 5,
+		"UNDERLING: an underling is strengthened like a spawned monster at its master's level - at level 3 x1.5 HP (halved by the segment: 30) and x1.3 damage (4 -> 5)")
+	var hard := GameData.DifficultyDef.new()
+	hard.hp = 1.5
+	hard.damage = 1.2
+	hard.exp = 2.0
+	mix.difficulty = hard
+	mix._release(mix.skills[0])
+	var hard_pet: Underling = mix.underlings_of("t_slimeling")[1] if mix.underlings_of("t_slimeling").size() > 1 else null
+	_check(hard_pet != null and hard_pet.difficulty == hard and hard_pet.max_hp == 45 and hard_pet.attack.damage == 6,
+		"UNDERLING: ...and by the master's difficulty on top - x1.5 HP and x1.2 damage (45 HP, 6 a bite)")
+	lv = player.level
+	g0 = gains.size()
+	grown.take_hit(player, Hitbox.new(player, _lethal_def()))
+	hard_pet.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(1)
+	var base_exp := CharacterDB.monster_exp(7, 3, lv)
+	_check(grown.is_dead() and hard_pet.is_dead() and gains.slice(g0) == [base_exp, roundi(base_exp * 2.0)],
+		"UNDERLING: ...and its exp follows - the table's 7 at level 3, doubled by the difficulty")
+	await _clear_field(main)
+
+	# ---- 站位: 站的位置按主人的朝向翻; 主人身后的位置站不下(出了地面 / 压着障碍)就换下一个; 都不行站在主人脚下
+	var flipped := _spawn_monster(main, "t_summoner", Vector2(1000.0, lane))
+	flipped.facing = -1
+	flipped._release(flipped.skills[0])
+	var behind: Underling = flipped.underlings_of("t_slimeling")[0] if not flipped.underlings_of("t_slimeling").is_empty() else null
+	_check(behind != null and behind.facing == -1 and behind.global_position.distance_to(flipped.global_position + Vector2(110.0, 50.0)) < 0.01,
+		"UNDERLING: the spots are laid out towards the master's facing - one facing left calls its underling on its right")
+	var edge := _spawn_monster(main, "t_summoner", Vector2(130.0, lane))
+	edge._release(edge.skills[0])
+	var rim: Underling = edge.underlings_of("t_slimeling")[0] if not edge.underlings_of("t_slimeling").is_empty() else null
+	_check(rim != null and rim.global_position.distance_to(edge.global_position + Vector2(110.0, 50.0)) < 0.01,
+		"UNDERLING: a spot that would be off the ground is skipped - hard against the left rim the underling comes out in front instead of behind")
+	var walled := _spawn_monster(main, "t_summoner", Vector2(700.0, 480.0))
+	room.world.add_child(_block(main, Rect2(540.0, 500.0, 100.0, 70.0)))   # 压着它身后那一个位置(590, 530)
+	await _step(1)
+	walled._release(walled.skills[0])
+	var walled_pet: Underling = walled.underlings_of("t_slimeling")[0] if not walled.underlings_of("t_slimeling").is_empty() else null
+	_check(walled_pet != null and walled_pet.global_position.distance_to(walled.global_position + Vector2(110.0, 50.0)) < 0.01,
+		"UNDERLING: a spot lying under an obstacle is skipped too - it comes out on the other side of the master")
+	# 四个位置各压一块障碍, 另两个出了地面: 都站不下, 站在主人脚下
+	var boxed := _spawn_monster(main, "t_summoner", Vector2(130.0, 460.0))
+	for r: Rect2 in [Rect2(200.0, 480.0, 100.0, 70.0), Rect2(200.0, 370.0, 100.0, 70.0), Rect2(90.0, 530.0, 100.0, 62.0), Rect2(90.0, 337.0, 100.0, 43.0)]:
+		room.world.add_child(_block(main, r))
+	await _step(1)
+	boxed._release(boxed.skills[0])
+	var cornered: Underling = boxed.underlings_of("t_slimeling")[0] if not boxed.underlings_of("t_slimeling").is_empty() else null
+	_check(cornered != null and cornered.global_position.distance_to(boxed.global_position) < 0.01,
+		"UNDERLING: with every spot taken - off the ground or under an obstacle - the underling stands on the master's own spot (characters never block one another)")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+
+	# ---- 换房间 / 清房(两间房的地牢): 小弟不跟着主人换房间(怪本来就不换), 房间没了跟着没; 它算房间里的怪——原来的怪都死了它还活着, 门照样锁着;
+	#      没写 stay 的主人死了就没了, 写了 stay 的主人死了还留着, 要打死它房间才算清
+	main = await _spawn()
+	await _game(main).enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells([Vector2i.ZERO, Vector2i.RIGHT], START, Vector2i.RIGHT))
+	await _step(2)
+	player = _player(main)
+	battle = main.get_node("Battle")
+	_use_underling_probes()
+	player.hp_regen = 0.0
+	died = []
+	gains = []
+	battle.entity_died.connect(func(e: Entity) -> void: died.append(e))
+	player.exp_gained.connect(func(n: int) -> void: gains.append(n))
+	var d := _dungeon(main)
+	d.jump_to(Vector2i.RIGHT)
+	await _step(2)
+	_pacify(main)
+	room = _room(main)
+	var mover := _spawn_monster(main, "t_summoner", Vector2(700.0, lane))
+	mover._release(mover.skills[1])
+	var moved: Underling = mover.underlings_of("t_stayer")[0] if not mover.underlings_of("t_stayer").is_empty() else null
+	var had_one := moved != null and not moved.is_gone()   # 换了房间原来那间就没了, 对象跟着没了: 这一刻先记下
+	# 人物的召唤物是跟着人物换房间的(Summoned._follow_master): 站到它身后、场地换成新房间的
+	player._release(SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	var follower: Summon = player.summons_of("phantom_double")[0] if not player.summons_of("phantom_double").is_empty() else null
+	d.jump_to(START)
+	await _step(3)
+	_check(had_one and d.cell == START and not is_instance_valid(moved) and not is_instance_valid(mover) and battle.entities.size() == 2,
+		"UNDERLING: an underling does not follow its master into another room - monsters never change rooms, and it goes when its room does (the start room holds the character and nothing else)")
+	_check(follower != null and is_instance_valid(follower) and follower.get_parent() == player.get_parent() and follower.arena == player.arena
+		and follower.global_position.distance_to(player.global_position + Vector2(-float(player.facing) * Summoned.STAND_BACK.x, Summoned.STAND_BACK.y)) < 0.01,
+		"UNDERLING: ...while the character's own summon does follow the character across - moved into the new room behind it, on the new room's field")
+	if follower != null and is_instance_valid(follower):
+		follower.queue_free()
+	await _step(1)
+	d.jump_to(Vector2i.RIGHT)
+	await _step(2)
+	_pacify(main)
+	room = _room(main)
+	_kill_all(main)   # 原来的怪(Boss 和跟班)都死在这一帧里; 赶在房间数怪之前把会召的两只摆进去
+	var lord_a := _spawn_monster(main, "t_summoner", Vector2(500.0, lane))
+	var lord_b := _spawn_monster(main, "t_summoner", Vector2(800.0, lane))
+	room.monsters.append(lord_a)
+	room.pack_of.append(-1)
+	room.monsters.append(lord_b)
+	room.pack_of.append(-1)
+	lord_a._release(lord_a.skills[0])
+	lord_b._release(lord_b.skills[1])
+	var a_pet: Underling = lord_a.underlings_of("t_slimeling")[0] if not lord_a.underlings_of("t_slimeling").is_empty() else null
+	var b_pet: Underling = lord_b.underlings_of("t_stayer")[0] if not lord_b.underlings_of("t_stayer").is_empty() else null
+	await _step(3)
+	_check(a_pet != null and b_pet != null and not d.cleared.has(d.cell) and d.room.arena.doors_locked and d.room.live_monster_count() == 4
+		and _hud_label(main, "monsters").begins_with("Monsters  4"),
+		"UNDERLING: with the room's own monsters all dead the doors stay locked while the summoned ones live - the count says 4")
+	lord_a.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(lord_a.is_dead() and a_pet.is_gone() and d.room.live_monster_count() == 2 and d.room.arena.doors_locked and not d.cleared.has(d.cell),
+		"UNDERLING: the lord that did not say stay takes its underling with it - two are left and the doors stay shut")
+	lord_b.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(2)
+	_check(lord_b.is_dead() and not b_pet.is_gone() and not b_pet.is_dead() and d.room.live_monster_count() == 1 and d.room.arena.doors_locked and not d.cleared.has(d.cell),
+		"UNDERLING: the lord that said stay leaves its underling behind - one is left, so the room is still not cleared")
+	b_pet.take_hit(player, Hitbox.new(player, _lethal_def()))
+	await _step(3)
+	_check(d.cleared.has(d.cell) and not d.room.arena.doors_locked and d.room.live_monster_count() == 0,
+		"UNDERLING: only when that one dies too does the room clear and the doors open")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.has("t_slimeling"), "UNDERLING: the real monster table is back")
+
+## 一块障碍(截图 / 规则测试里量站位用的): position 是左上角, size 是占地
+func _block(main: Node2D, r: Rect2) -> Obstacle:
+	var ob := Obstacle.new()
+	ob.position = _at(main, r.position)
+	ob.size = r.size
+	return ob
+
+# ---------------------------------------------------------------- 小弟: 界面
+## 小弟在界面上的样子(任务 72): 头顶的信息和普通怪一样(平时不显示, 被打中 / 鼠标停在身上才显示, 写着等级和名字), 精英 / Boss 的大血条不跟它,
+## 右上角状态面板的怪物数数它, 到时间消失的那一刻头顶的信息跟着收
+func _test_underling_ui() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var hud: CanvasLayer = main.get_node("HUD")
+	_use_underling_probes()
+	_check(MonsterDB.errors.is_empty(), "UNDERLING UI: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	await _mouse_move(Vector2(640.0, 650.0))
+	var lord := _spawn_monster(main, "t_summoner", Vector2(700.0, lane))
+	_room(main).monsters.append(lord)   # 当它是这个房间刷出来的(手摆的不登记, 面板就只数得到小弟那 1 只)
+	_room(main).pack_of.append(-1)
+	lord._release(lord.skills[0])
+	var u: Underling = lord.underlings_of("t_slimeling")[0] if not lord.underlings_of("t_slimeling").is_empty() else null
+	if u != null:
+		u.ai_enabled = false   # 下面鼠标要停在它身上: 它别走开
+	await _step(3)
+	_check(u != null and u.tag != null and u.tag.get_parent() == u and not u.tag.visible and not hud.big_bar().visible
+		and _hud_label(main, "monsters").begins_with("Monsters  2"),
+		"UNDERLING UI: an underling carries a tag like any monster, hidden until wanted; no big bar follows it and the status panel counts it")
+	# 鼠标停在它身上: 显示等级和名字
+	var head: Vector2 = get_viewport().get_canvas_transform() * (u.global_position + Vector2(0.0, -20.0)) if u != null else Vector2.ZERO
+	await _mouse_move(head)
+	_check(u != null and u.tag.visible and u.tag.text() == "Lv.1  T Slimeling",
+		"UNDERLING UI: hovering it shows its tag - level and name  [%s]" % (u.tag.text() if u != null else ""))
+	await _mouse_move(Vector2(640.0, 650.0))
+	await _step(2)
+	_check(u != null and not u.tag.visible, "UNDERLING UI: ...and off again once the mouse leaves")
+	# 被打中: 显示一阵子; 大血条还是不跟它(它是普通怪, 不是精英 / Boss)
+	u.take_hit(player, Hitbox.new(player, AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})))
+	await _step(2)
+	_check(u.tag.visible and u.tag.text() == "Lv.1  T Slimeling" and not hud.big_bar().visible,
+		"UNDERLING UI: struck, it shows its tag for a while - and the big bar still does not follow an ordinary underling")
+	# 到时间消失: 头顶的信息跟着收(淡出的时候不挂着一个空条)
+	u.life = 0.05
+	await _step(5)
+	_check(u.is_gone() and not u.tag.visible and not hud.big_bar().visible, "UNDERLING UI: the moment it starts fading away its tag goes too")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "UNDERLING UI: the real monster table is back")

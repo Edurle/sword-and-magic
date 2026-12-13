@@ -5,7 +5,7 @@ extends Node2D
 ## 什么时候显示:
 ##   - 精英 / Boss: 活着就一直显示
 ##   - 普通怪: 被打中之后显示 LINGER 秒(再被打到重新计时); 鼠标停在怪物身上时也显示(先看一眼等级和名字再打)
-##   - 死了立刻消失
+##   - 死了立刻消失; 怪召出来的小弟跟着主人 / 到时间消失的那一刻(还没淡完)也不显示了
 ## 名字: 过 I18n.t(怪物表的 name 是原文)。普通怪按和人物的等级差上色(name_color), 精英绿名, Boss 橙名
 ## 生命条: 怪物表的 hp_bars 分几层就画几层, 一层一种颜色(LAYER_COLORS), 上面几层先掉(见 Monster.hp_row_fill)。
 ## 精英 / Boss 的条更大; 它们在 HUD 上另外还有一条大血条(hud.gd)
@@ -62,7 +62,7 @@ func _process(delta: float) -> void:
 	var m := get_parent() as Monster
 	if m == null:
 		return
-	var shown := not m.is_dead() and (m.rank != Monster.Rank.NORMAL or _linger > 0.0 or hovered(m, m.get_global_mouse_position()) or not m.statuses().is_empty())
+	var shown := not m.is_dead() and not m.is_gone() and (m.rank != Monster.Rank.NORMAL or _linger > 0.0 or hovered(m, m.get_global_mouse_position()) or not m.statuses().is_empty())
 	visible = shown
 	# 跟着包围盒的顶边走(被打飞时跟着精灵一起升高); 位置取整, 条的边不糊
 	global_position = (Vector2(m.bounds.get_center().x, m.bounds.position.y) - Vector2(0.0, MARGIN)).round()

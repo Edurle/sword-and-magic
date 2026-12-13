@@ -459,6 +459,10 @@ static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameD
 		# 召唤物是技能召出来替人物打的, 不能当成地牢里的 Boss
 		_fail("%s: '%s' 是召唤物(怪物表里的 ally), 不能当 Boss" % [where, d.boss])
 		d.boss = ""
+	elif MonsterDB.monster(d.boss).underling:
+		# 小弟是别的怪的招召出来的(任务 72), 也不能
+		_fail("%s: '%s' 是小弟(怪物表里的 underling), 是别的怪召出来的, 不能当 Boss" % [where, d.boss])
+		d.boss = ""
 	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
 	d.breakables = _parse_entries(raw.get("breakables", []), "%s 的 breakables" % where, BreakableDB.has, "可破坏物")
 	d.events = _parse_entries(raw.get("events", []), "%s 的 events" % where, EventDB.has, "事件")
@@ -558,6 +562,10 @@ static func _parse_spawns(v, where: String) -> Array[GameData.SpawnDef]:
 		if MonsterDB.monster(s.id).ally:
 			# 召唤物是技能召出来替人物打的, 不能当成地牢里的怪
 			_fail("%s: '%s' 是召唤物(怪物表里的 ally), 不能刷在地牢里" % [where, s.id])
+			continue
+		if MonsterDB.monster(s.id).underling:
+			# 小弟是别的怪的招召出来的(任务 72), 也不能
+			_fail("%s: '%s' 是小弟(怪物表里的 underling), 是别的怪召出来的, 不能刷在地牢里" % [where, s.id])
 			continue
 		var f = e.get("from", 0.0)
 		if not (f is bool) and (f is int or f is float) and is_finite(float(f)):

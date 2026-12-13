@@ -29,6 +29,8 @@ extends Node2D
 ##     奇遇房不刷怪: 里面只放一件事件(见下)。哪种怪物是什么样在怪物表里(MonsterDB), 这里不认识任何具体的怪物。
 ##     怪物的身份(Monster.rank)在这里定: Boss 房排最前面的是 Boss, 精英房里排在前面的那几只是精英,
 ##     决定头顶的名字 / 血条和 HUD 的大血条。这个房间用了多少怪物值记在 points_used(HUD 上显示)
+##     怪召出来的小弟(任务 72, 见 Underling)不在这里刷: 主人出招的时候召, 召出来记进 monsters(take_underling)——也算这个房间里的怪,
+##     门要等它也没了才开; 不占怪物值
 ##   - 大房间(两个单元以上的)里怪按单元分堆站(和 DNF 的大房间一样, 怪成堆、堆和堆之间是空的): 一个单元一堆,
 ##     怪按取出来的顺序轮流分给各堆, 站在自己那一堆里; 一个单元的房间不分堆, 整个房间均匀散开。
 ##     远程怪(怪物表的 keep_distance)站在堆的后半边(靠后墙), 而且不刷在门边上
@@ -178,13 +180,20 @@ func door_along(door: DungeonLayout.Door) -> float:
 		return global_position.y + (door.at - float(cell.y)) * UNIT.y
 	return global_position.x + (door.at - float(cell.x)) * UNIT.x
 
-## 还活着的怪物数(已经死掉的、已经释放的不算)
+## 还活着的怪物数(已经死掉的、已经释放的不算; 召出来的小弟正在消失的也不算——它们已经不出手了, 见 Summoned.expire)。
+## 刷出来的怪和怪召出来的小弟都记在 monsters 里, 所以门要等小弟也没了才开
 func live_monster_count() -> int:
 	var n := 0
 	for m in monsters:
-		if is_instance_valid(m) and not m.is_dead():
+		if is_instance_valid(m) and not m.is_dead() and not m.is_gone():
 			n += 1
 	return n
+
+## 一只小弟被召进了这个房间(怪物的招召的, 见 Underling.call_): 记进 monsters——它算这个房间里的怪, 清空房间要等它也没了,
+## 状态面板上的怪物数也数它。它不属于哪一堆(pack_of 记 -1)
+func take_underling(u: Underling) -> void:
+	monsters.append(u)
+	pack_of.append(-1)
 
 ## 地上的物品(怪物掉的 / 扔出来的), 不分落没落地
 func ground_items() -> Array[GroundItem]:
@@ -414,14 +423,17 @@ func _place_event(rng: RandomNumberGenerator) -> void:
 func points_budget() -> int:
 	return def.budget(units()) if def != null else 0
 
-## 按这个地牢的难度加强怪物: 先按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL), 再乘难度给的倍率。
-## 两个倍率乘在一起之后才取整。普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表),
-## 怪物表里的护盾盾值乘生命的那个倍率(Monster.scale_shields)。
-## 难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)
+## 按这个地牢的难度加强怪物(Room.scale_monster, 传这个房间的等级和难度)
 func _scale_monster(m: Monster) -> void:
-	var d := difficulty
-	var hp_scale := 1.0 + HP_PER_LEVEL * float(level - 1)
-	var damage_scale := 1.0 + DAMAGE_PER_LEVEL * float(level - 1)
+	scale_monster(m, level, difficulty)
+
+## 按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL)再乘难度给的倍率加强一只怪, 两个倍率乘在一起之后才取整。
+## 普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表),
+## 怪物表里的护盾盾值乘生命的那个倍率(Monster.scale_shields)。难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)。
+## 房间刷出来的怪走 _scale_monster(这个房间的等级 / 难度); 怪召出来的小弟拿主人的等级 / 难度走这一条(Underling.call_)
+static func scale_monster(m: Monster, p_level: int, d: GameData.DifficultyDef) -> void:
+	var hp_scale := 1.0 + HP_PER_LEVEL * float(p_level - 1)
+	var damage_scale := 1.0 + DAMAGE_PER_LEVEL * float(p_level - 1)
 	if d != null:
 		hp_scale *= d.hp
 		damage_scale *= d.damage
