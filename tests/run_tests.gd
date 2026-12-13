@@ -1682,6 +1682,14 @@ func _run() -> void:
 	await _test_underling_config()
 	await _test_underling_rules()
 	await _test_underling_ui()
+	print("=== skill triggers, buffs and levels (task 73): monster skills with a trigger - own HP under a line, a mate short of HP, the target airborne / down, after being struck, after the player casts - support segments that buff / heal the caster's side, and per-move levels with [level-1 value, per level] numbers; config, rules, UI ===")
+	await _test_trigger_config()
+	await _test_trigger_rules()
+	await _test_support_config()
+	await _test_support_rules()
+	await _test_support_ui()
+	await _test_move_level_config()
+	await _test_move_level_rules()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -35600,8 +35608,8 @@ func _test_underling_config() -> void:
 			for seg: AttackDef in [move] + move.segments:
 				calls += 1 if seg.kind == AttackDef.Kind.SUMMON else 0
 	_check(underlings == 0 and calls == 0 and not MonsterDB.monster("slime").underling and not MonsterDB.monster("shadow_clone").underling
-		and MonsterDB.HIT_KINDS == ["melee", "shot", "field", "summon"] and AttackDef.new().summon_stay == false,
-		"UNDERLING CONFIG: nothing in the real table is an underling or calls one yet; summon is the fourth kind of hit segment and a plain AttackDef says its creature does not stay")
+		and MonsterDB.HIT_KINDS == ["melee", "shot", "field", "summon", "buff"] and AttackDef.new().summon_stay == false,
+		"UNDERLING CONFIG: nothing in the real table is an underling or calls one yet; summon is the fourth kind of hit segment (buff, task 73, the fifth) and a plain AttackDef says its creature does not stay")
 
 	# ---- 读了: 普攻 / 技能里都能写 summon 段; 数值照写; 这一段没有伤害和判定框上的其它数值
 	MonsterDB._reset()
@@ -35691,7 +35699,7 @@ func _test_underling_config() -> void:
 		and _reports(bad, "怪物 'u_lord' 的招里召的小弟 'nope' 在怪物表里不存在")
 		and _reports(bad, "怪物 'u_lord' 的 skills[4] 的 hits[0]: from(0.90) 超过了动作的时长 duration(0.40), 这一段永远放不出来")
 		and _reports(bad, "怪物 'u_lord' 的 skills[5] 的 hits[1]: 和上一段判定在时间上重叠了(上一段到 0.10 才结束)")
-		and _reports(bad, "怪物 'u_lord' 的 skills[6] 的 hits[0] 的 kind 只能是 [\"melee\", \"shot\", \"field\", \"summon\"](不写是 melee): 'portal'")
+		and _reports(bad, "怪物 'u_lord' 的 skills[6] 的 hits[0] 的 kind 只能是 [\"melee\", \"shot\", \"field\", \"summon\", \"buff\"](不写是 melee): 'portal'")
 		and _reports(bad, "怪物 'u_both': ally 和 underling 只能写一个(替人物打的是召唤物, 替怪物打的是小弟)")
 		and _reports(bad, "怪物 'u_maybe' 的 underling 只能是 true / false: 'yes'")
 		and _reports(bad, "怪物 'u_wrong_scene': 小弟(underling)的场景 res://scenes/slime.tscn 的根节点要带 Underling 脚本(替怪物打的才是小弟)")
@@ -36293,3 +36301,877 @@ func _test_underling_ui() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 	_check(MonsterDB.errors.is_empty(), "UNDERLING UI: the real monster table is back")
+
+# ================================================================================ 技能的触发条件 / 怪物的增益技能 / 技能等级(任务 73)
+## 触发条件 / 增益的探针(只在内存里, 不写盘)。t_berserker 八个带 trigger 的技能(0 狂暴 / 1 反击 / 2 追打浮空 / 3 追打倒地 / 4 人物放技能才出 /
+## 5 带几率的反击 / 6 带几率的状态触发 / 7 没写 priority 的反击 / 8 带几率的状态触发 / 9 一定出的狂暴 / 10 带几率的人物放技能才出),
+## t_shaman 三个增益技能(0 给同伴回血 / 1 给周围的同队上增益 / 2 给自己回血), t_grunt 一只挨打的同队(暴击率 12.5),
+## t_pet 人物的一只召唤物(另一队的怪)、t_imp 一只小弟(同队的怪, 直接摆进去的没有主人, 头两个物理帧就开始消失)
+func _trigger_probes() -> Array:
+	var cut := {"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 6}
+	var reach := {"from": 0.1, "to": 0.2, "box": [0, 0, 220, 420], "damage": 12, "launch": 900.0}
+	return [
+		{"id": "t_berserker", "name": "T Berserker", "scene": "res://scenes/ogre.tscn", "hp": 2000, "cost": 10, "move_speed": 0.0, "attack_cooldown": 0.5,
+			"attack": {"duration": 0.3, "active_from": 0.05, "active_to": 0.1, "box": [0, 0, 220, 240], "damage": 2},
+			"skills": [
+				{"name": "T Rage", "duration": 0.5, "cooldown": 4, "trigger": {"hp_below": 30}, "hits": [{"kind": "buff", "from": 0.2,
+					"buff": {"name": "T Fury", "time": 5.0, "stats": {"atk": 50.0, "attack_speed": 20.0}}}]},
+				{"name": "T Counter", "duration": 0.3, "cooldown": 0, "trigger": {"on_hit": 0.8}, "hits": [cut]},
+				{"name": "T Anti-Air", "duration": 0.3, "cooldown": 0, "trigger": {"foe_airborne": true}, "hits": [reach]},
+				{"name": "T Pummel", "duration": 0.3, "cooldown": 0, "trigger": {"foe_down": true}, "hits": [cut]},
+				{"name": "T Cube Sense", "duration": 0.3, "cooldown": 0, "trigger": {"foe_cast": 1.0}, "hits": [cut]},
+				{"name": "T Coin Counter", "duration": 0.3, "cooldown": 0, "trigger": {"on_hit": 2.0, "chance": 50}, "hits": [cut]},
+				{"name": "T Slow Rage", "duration": 0.3, "cooldown": 0, "trigger": {"hp_below": 60, "chance": 1}, "hits": [cut]},
+				{"name": "T Polite Counter", "duration": 0.3, "cooldown": 0, "trigger": {"on_hit": 1.0, "priority": false}, "weight": 1000, "hits": [cut]},
+				{"name": "T Coin Rage", "duration": 0.3, "cooldown": 0, "trigger": {"hp_below": 60, "chance": 50}, "hits": [cut]},
+				{"name": "T Sure Rage", "duration": 0.3, "cooldown": 0, "trigger": {"hp_below": 70}, "hits": [cut]},
+				{"name": "T Cube Coin", "duration": 0.3, "cooldown": 0, "trigger": {"foe_cast": 1.0, "chance": 50}, "hits": [cut]},
+			]},
+		{"id": "t_shaman", "name": "T Shaman", "scene": "res://scenes/ogre.tscn", "hp": 600, "cost": 10, "move_speed": 0.0,
+			"skills": [
+				{"name": "T Mending", "duration": 0.4, "cooldown": 1, "trigger": {"ally_hp_below": 80}, "hits": [{"kind": "buff", "from": 0.2, "target": "allies", "radius": [300, 120], "heal": 20}]},
+				{"name": "T War Cry", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "target": "allies", "radius": [120, 40],
+					"buff": {"name": "T War Cry", "time": 3.0, "stats": {"atk": 10.0}, "armor": true}}]},
+				{"name": "T Self Care", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "heal": 30}]},
+			]},
+		{"id": "t_grunt", "name": "T Grunt", "scene": "res://scenes/slime.tscn", "hp": 200, "cost": 5, "move_speed": 0.0, "crit": 12.5,
+			"attack": {"box": [5, 0, 126, 71], "damage": 10}},
+		{"id": "t_pet", "name": "T Pet", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 100, "attack": {"box": [5, 0, 126, 71], "damage": 4}},
+		{"id": "t_imp", "name": "T Imp", "underling": true, "scene": "res://scenes/underling.tscn", "hp": 100, "attack": {"box": [5, 0, 126, 71], "damage": 4}},
+	]
+
+## 真的怪物表 + 触发条件 / 增益的探针(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_trigger_probes() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_trigger_probes())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+# ---------------------------------------------------------------- 触发条件: 配置
+## 技能的触发条件(任务 73)的读法和校验: trigger 里的 hp_below / ally_hp_below / foe_airborne / foe_down / on_hit / foe_cast / chance / priority;
+## 不打人的招不写 range = 不限距离; 写坏了的每一处报一条、那一条当没写
+func _test_trigger_config() -> void:
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "TRIGGER CONFIG: the real monster table loads clean  %s" % str(MonsterDB.errors))
+	# 真的表里还没有写了触发条件 / 等级的招、没有增益段(只做机制: 测试和截图用探针)
+	var triggers := 0
+	var levels := 0
+	var supports := 0
+	for id: String in MonsterDB.ids():
+		var d: MonsterDef = MonsterDB.monster(id)
+		for s in d.skills:
+			triggers += 1 if s.trigger != null else 0
+		for move in _moves_of(d):
+			levels += 1 if move.skill_level > 0 else 0
+			for seg: AttackDef in [move] + move.segments:
+				supports += 1 if seg.kind == AttackDef.Kind.BUFF else 0
+	_check(triggers == 0 and levels == 0 and supports == 0 and AttackDef.Kind.BUFF == 4 and MonsterDB.HIT_KINDS == ["melee", "shot", "field", "summon", "buff"]
+		and MonsterDB.TRIGGER_KEYS == ["hp_below", "ally_hp_below", "foe_airborne", "foe_down", "on_hit", "foe_cast", "chance", "priority"]
+		and MonsterDB.DEFAULT_REACTION == 1.0 and AttackDef.new().skill_level == 0 and MonsterDef.Skill.new().trigger == null,
+		"TRIGGER CONFIG: nothing in the real table has a trigger, a level or a support segment yet; buff is the fifth kind of hit segment and a plain skill has no trigger")
+
+	# ---- 读了: 每一条条件、默认值、不打人的招不限距离
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": _trigger_probes()})
+	MonsterDB._loaded = true
+	var lord := MonsterDB.monster("t_berserker")
+	var shaman := MonsterDB.monster("t_shaman")
+	_check(MonsterDB.errors.is_empty() and lord != null and lord.skills.size() == 11 and shaman != null and shaman.skills.size() == 3,
+		"TRIGGER CONFIG: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	var rage: MonsterDef.Trigger = lord.skills[0].trigger if lord != null else null
+	_check(rage != null and rage.hp_below == 30.0 and rage.ally_hp_below == 100.0 and not rage.foe_airborne and not rage.foe_down
+		and rage.on_hit == 0.0 and rage.foe_cast == 0.0 and rage.chance == 100.0 and rage.priority and not rage.by_event()
+		and lord.skills[0].cooldown == 4.0 and lord.skills[0].weight == 1.0 and lord.skills[0].display_name == "T Rage",
+		"TRIGGER CONFIG: hp_below: 30 reads as one condition - own HP under 30% - with everything else left out; the skill keeps its cooldown / weight / name")
+	_check(lord.skills[1].trigger.on_hit == 0.8 and lord.skills[1].trigger.by_event() and lord.skills[2].trigger.foe_airborne and not lord.skills[2].trigger.by_event()
+		and lord.skills[3].trigger.foe_down and lord.skills[4].trigger.foe_cast == 1.0 and lord.skills[4].trigger.by_event()
+		and lord.skills[5].trigger.chance == 50.0 and lord.skills[5].trigger.on_hit == 2.0 and not lord.skills[7].trigger.priority and lord.skills[7].weight == 1000.0
+		and lord.skills[10].trigger.chance == 50.0 and lord.skills[10].trigger.foe_cast == 1.0 and lord.skills[10].trigger.by_event(),
+		"TRIGGER CONFIG: on_hit / foe_cast read seconds, the two pursuit flags read in, chance reads a percentage and priority may be turned off")
+	_check(lord.skills[0].range == Vector2(0.0, INF) and shaman.skills[0].range == Vector2(0.0, INF) and shaman.skills[1].range == Vector2(0.0, INF)
+		and shaman.skills[2].range == Vector2(0.0, INF) and lord.skills[1].range == Vector2(0.0, 165.0) and lord.skills[9].range == Vector2(0.0, 165.0),
+		"TRIGGER CONFIG: a move that strikes nobody (a support segment only) reads an unlimited range when none is written; a striking one still defaults to the attack range")
+	var copy := MonsterDB.spawn("t_berserker")
+	_check(copy != null and copy.skills.size() == 11 and copy._lucky.size() == 11 and copy._was_on.size() == 11 and copy._hit_at == -INF and copy._cast_at == -INF
+		and copy._buffs.is_empty() and not copy._buff_armor and copy.def.skills[0].trigger == rage,
+		"TRIGGER CONFIG: a spawned monster carries its trigger bookkeeping - no roll yet, never struck, no skill seen cast, no buffs")
+	if copy != null:
+		copy.free()
+
+	# ---- 写坏了的每一处报一条、那一条当没写(全坏了的 = 没写)
+	var cut := {"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 6}
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "x_lord", "name": "X Lord", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10, "skills": [
+		{"name": "X Junk", "duration": 0.3, "trigger": "always", "hits": [cut]},
+		{"name": "X Extra", "duration": 0.3, "trigger": {"hp_below": 50, "rage": 1}, "hits": [cut]},
+		{"name": "X Bounds", "duration": 0.3, "trigger": {"hp_below": 0, "ally_hp_below": 150}, "hits": [cut]},
+		{"name": "X Types", "duration": 0.3, "trigger": {"hp_below": "half", "foe_airborne": "yes", "foe_down": 1}, "hits": [cut]},
+		{"name": "X Windows", "duration": 0.3, "trigger": {"on_hit": 0, "foe_cast": -1}, "hits": [cut]},
+		{"name": "X Soon", "duration": 0.3, "trigger": {"on_hit": "soon"}, "hits": [cut]},
+		{"name": "X Odds", "duration": 0.3, "trigger": {"hp_below": 50, "chance": 0}, "hits": [cut]},
+		{"name": "X Nothing", "duration": 0.3, "trigger": {}, "hits": [cut]},
+		{"name": "X Only Priority", "duration": 0.3, "trigger": {"priority": "no"}, "hits": [cut]},
+		{"name": "X True Windows", "duration": 0.3, "trigger": {"on_hit": true, "foe_cast": true, "priority": false}, "hits": [cut]},
+	]}]})
+	MonsterDB._loaded = true
+	var bad := MonsterDB.errors
+	_check(bad.size() == 14
+		and _reports(bad, "怪物 'x_lord' 的 skills[0] 的 trigger 不是一个对象: 'always'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[1] 的 trigger 里有不认识的字段 'rage'(可以用的是 [\"hp_below\", \"ally_hp_below\", \"foe_airborne\", \"foe_down\", \"on_hit\", \"foe_cast\", \"chance\", \"priority\"])")
+		and _reports(bad, "怪物 'x_lord' 的 skills[2] 的 trigger 的 hp_below 要是一个 > 0 且不超过 100 的数(百分之几): '0'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[2] 的 trigger 的 ally_hp_below 要是一个 > 0 且不超过 100 的数(百分之几): '150'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[3] 的 trigger 的 hp_below 要是一个数: 'half'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[3] 的 trigger 的 foe_airborne 只能是 true / false: 'yes'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[3] 的 trigger 的 foe_down 只能是 true / false: '1'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[4] 的 trigger 的 on_hit 要是一个 > 0 的数(秒), 或者 true(= 1 秒): '0'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[4] 的 trigger 的 foe_cast 要是一个 > 0 的数(秒), 或者 true(= 1 秒): '-1'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[6] 的 trigger 的 chance 要是一个 > 0 且不超过 100 的数(条件满足的时候出的几率, 百分数): '0'")
+		and _reports(bad, "怪物 'x_lord' 的 skills[7] 的 trigger 里一条触发条件都没写(可以用的是 [\"hp_below\", \"ally_hp_below\", \"foe_airborne\", \"foe_down\", \"on_hit\", \"foe_cast\", \"chance\", \"priority\"])")
+		and _reports(bad, "怪物 'x_lord' 的 skills[8] 的 trigger 的 priority 只能是 true / false: 'no'")
+		and str(bad).count("skills[4]") == 2 and str(bad).count("skills[5]") == 1 and str(bad).count("skills[7]") == 1 and str(bad).count("skills[8]") == 2,
+		"TRIGGER VALIDATION: every broken spot is reported once (%d, expected 14) - a trigger that is not an object, a stray key, percentages out of bounds, wrong types, windows that are not seconds, a chance out of range, nothing written at all  %s" % [bad.size(), str(bad)])
+	var broken := MonsterDB.monster("x_lord")
+	_check(broken != null and broken.skills.size() == 10 and broken.skills[0].trigger == null and broken.skills[1].trigger != null and broken.skills[1].trigger.hp_below == 50.0
+		and broken.skills[2].trigger == null and broken.skills[3].trigger == null and broken.skills[4].trigger == null and broken.skills[5].trigger == null
+		and broken.skills[6].trigger != null and broken.skills[6].trigger.hp_below == 50.0 and broken.skills[6].trigger.chance == 100.0
+		and broken.skills[7].trigger == null and broken.skills[8].trigger == null
+		and broken.skills[9].trigger != null and broken.skills[9].trigger.on_hit == 1.0 and broken.skills[9].trigger.foe_cast == 1.0 and not broken.skills[9].trigger.priority,
+		"TRIGGER VALIDATION: a broken value drops its own condition and the rest stand; a trigger left with no condition at all reads as none; true takes the 1 s window and priority: false reads in")
+
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.has("t_berserker"), "TRIGGER CONFIG: the real monster table is back")
+
+# ---------------------------------------------------------------- 触发条件: 规则
+## 触发条件的规则(任务 73, 和 DNF 的狂暴 / 反击 / 追打 / 无色感应一样): 写了条件的招条件满足了才出得了; 条件一满足、写了 priority(不写就是)的就先出——不和普攻 / 别的招抽签、
+## 不等两次出手之间的间隔; 自己的冷却照旧要等。反击的窗口从挨打那一刻算(同队打的 / 陷阱不算), 无色感应从人物的技能真放出去那一刻算(普攻不算);
+## 几率按机会掷一次: 带事件的每来一次事件掷一次, 不带的在条件从不满足变成满足的那一刻掷一次; 不打人的招不用先凑到人物的纵深
+func _test_trigger_rules() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_use_trigger_probes()
+	_check(MonsterDB.errors.is_empty(), "TRIGGER: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	player.hp_regen = 0.0
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.facing = 1
+	var names: Array = []
+	battle.monster_skill.connect(func(_m: Monster, s: MonsterDef.Skill) -> void: names.append(s.display_name))
+	var tap := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.05, "knockback": 0.0})
+	var lord := _spawn_monster(main, "t_berserker", Vector2(430.0, lane))   # 离人物 130 像素: 在普攻 / 技能的默认距离 165 以内
+	for i in 10:
+		if i != 1:
+			lord._skill_cooldowns[i] = 999.0   # 这一段只让反击(1)出得了
+
+	# ---- 满血的时候狂暴出不了; 掉到线以下才出得了——而且不等两次出手之间的间隔
+	_check(not lord._trigger_met(0, null) and lord._pick_move(130, null) == Monster.BASIC and not lord._trigger_met(1, player)
+		and lord._pick_move(130, player) == Monster.BASIC,
+		"TRIGGER: at full HP, never struck and with nobody casting, none of the triggered moves can come out - only the basic attack")
+	lord._skill_cooldowns[0] = 0.0
+	lord.hp = int(float(lord.max_hp) * 0.29)
+	_check(lord._trigger_met(0, null) and lord._pick_move(130, null) == 0, "TRIGGER: own HP under the line lets the rage move out")
+	lord._skill_cooldowns[0] = 5.0
+	_check(lord._pick_move(130, null) == Monster.BASIC, "TRIGGER: a triggered move still waits for its own cooldown")
+	lord._skill_cooldowns[0] = 0.0
+	lord._cooldown = 9.0
+	_check(lord._pick_move(130, null) == 0, "TRIGGER: ...but not for the gap between two moves - a satisfied trigger cuts ahead of it")
+	lord._cooldown = 0.0
+	lord._skill_cooldowns[0] = 999.0
+	lord._skill_cooldowns[9] = 0.0
+	lord.hp = 1400   # 2000 的 70%: 线上, 不算低
+	_check(not lord._trigger_met(9, null) and lord._pick_move(130, null) == Monster.BASIC, "TRIGGER: at exactly 70% of 2000 HP the line at 70% is not under yet")
+	lord.hp = 1390
+	_check(lord._trigger_met(9, null), "TRIGGER: one HP under the line is under")
+	lord.hp = lord.max_hp
+	lord._skill_cooldowns[9] = 999.0
+
+	# ---- 反击: 挨了人物一下之后的一段窗口里出得了; 窗口从挨打那一刻算; 同队打的、自己发出去的都不算
+	lord.take_hit(player, Hitbox.new(player, tap))
+	_check(lord._trigger_met(1, null) and lord.state == Entity.State.HURT and not lord._trigger_met(4, null), "TRIGGER: struck by the player, the counter's window opens at once - the cast-sense window does not")
+	await _step(50)   # 0.8 秒 = 48 帧, 从挨那一帧算
+	_check(not lord._trigger_met(1, null) and lord.state != Entity.State.HURT, "TRIGGER: ...and shuts after its 0.8 s, counted from the blow")
+	var mate := _spawn_monster(main, "t_grunt", Vector2(900.0, lane + 200.0))
+	lord.take_hit(mate, Hitbox.new(mate, tap))
+	_check(not lord._trigger_met(1, null), "TRIGGER: a blow from its own side opens no counter window")
+
+	# ---- 条件满足了、写了 priority 的先出: 不等间隔、不和普攻 / 没写 priority 的招抽签; 没写 priority 的照旧抽签、照旧等间隔
+	lord._cooldown = 9.0
+	lord.take_hit(player, Hitbox.new(player, tap))
+	_check(lord._pick_move(130, player) == 1 and lord._trigger_met(7, player), "TRIGGER: with the interval still running only the triggered counter is offered - the polite one (priority off) is satisfied but waits")
+	lord._skill_cooldowns[1] = 999.0
+	_check(lord._pick_move(130, player) == Monster.NO_MOVE, "TRIGGER: with the triggered one on cooldown and the interval running nothing comes out")
+	lord._cooldown = 0.0
+	lord._skill_cooldowns[7] = 0.0
+	seed(73)
+	_check(lord._pick_move(130, player) == 7, "TRIGGER: once the interval is over the polite one joins the draw like any move (weight 1000 against the basic attack's 1)")
+	lord._skill_cooldowns[1] = 0.0
+	seed(73)
+	_check(lord._pick_move(130, player) == 1, "TRIGGER: a satisfied trigger with priority on is drawn among triggered moves only - the polite one's weight does not compete")
+	# 真出: 进了硬直的, 硬直完了才出得了手; 出的是反击(不等间隔)
+	lord._cooldown = 9.0
+	lord.take_hit(player, Hitbox.new(player, tap))
+	lord.ai_enabled = true
+	var countered := await _until(func() -> bool: return lord.state == Entity.State.ATTACK and lord.attack_def == lord.skills[1], 12)
+	_check(countered and names == ["T Counter"], "TRIGGER: AI on - struck, it counters as soon as the hit stun is over, although the gap between two moves had 9 s to run  %s" % str(names))
+	lord.ai_enabled = false
+	await _step(25)
+	lord._skill_cooldowns[1] = 999.0
+	lord._cooldown = 0.0
+	# 没写 priority 的那个: 挨了打、间隔没到就不出
+	lord._skill_cooldowns[7] = 0.0
+	lord._cooldown = 9.0
+	lord.take_hit(player, Hitbox.new(player, tap))
+	lord.ai_enabled = true
+	await _step(12)
+	_check(lord.state != Entity.State.ATTACK and names == ["T Counter"], "TRIGGER: the polite counter (priority off) does not cut ahead of the gap - struck, it only stands there")
+	lord.ai_enabled = false
+	lord._cooldown = 0.0
+	lord._skill_cooldowns[7] = 999.0
+
+	# ---- 追打: 目标在空中 / 倒在地上才出得了; 离线查(不给目标)不看这两条
+	_check(not player.is_airborne() and not lord._trigger_met(2, player) and not lord._trigger_met(3, player) and lord._trigger_met(2, null) and lord._trigger_met(3, null),
+		"TRIGGER: a player standing on the ground is neither airborne nor down; asked without a target the two pursuit conditions are not looked at")
+	player.jump()
+	await _step(3)
+	_check(player.is_airborne() and lord._trigger_met(2, player) and not lord._trigger_met(3, player), "TRIGGER: a jumping player is airborne - the anti-air move may come out, the ground pursuit may not")
+	var landed := await _until(func() -> bool: return not player.is_airborne() and player.state != Entity.State.HURT, 120)
+	var launch := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0, "launch": 900.0, "down": 1.0})
+	player.take_hit(lord, Hitbox.new(lord, launch))
+	await _step(2)
+	_check(player.is_airborne() and player.state != Entity.State.JUMP and lord._trigger_met(2, player) and not lord._trigger_met(3, player),
+		"TRIGGER: knocked into the air the player is airborne all the same - no jump state needed: the anti-air move may come out, the ground pursuit may not")
+	var downed := await _until(func() -> bool: return player.state == Entity.State.DOWN, 120)
+	_check(landed and downed and not lord._trigger_met(2, player) and lord._trigger_met(3, player), "TRIGGER: knocked down, the player is down - the ground pursuit may come out, the anti-air move may not")
+	await _until(func() -> bool: return player.state == Entity.State.IDLE, 150)
+	_check(not lord._trigger_met(2, player) and not lord._trigger_met(3, player), "TRIGGER: back on its feet neither pursuit condition holds")
+
+	# ---- 无色感应: 人物的技能真放出去的那一刻开窗(普攻不算); 窗口 1 秒; 怪物自己这边放技能的不算
+	await _until(func() -> bool: return player.state == Entity.State.IDLE, 150)
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.skills.add_sp(50)
+	var learned := player.skills.learn("flame_slash", player.level)
+	player.skills.set_slot(0, "flame_slash")
+	player.mp = float(player.max_mp)
+	_check(learned and not lord._trigger_met(4, null) and player.try_cast(0) and lord._trigger_met(4, null),
+		"TRIGGER: the moment the player's skill goes off the cast-sense window opens")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	await _step(70)
+	_check(not lord._trigger_met(4, null), "TRIGGER: ...and shuts after 1 s")
+	# 普攻不开窗
+	lord._cast_at = -INF
+	_press("attack")
+	await _step(6)
+	_release_all()
+	_check(not lord._trigger_met(4, null) and lord._cast_at == -INF, "TRIGGER: a basic attack opens no window")
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
+	lord._cast_at = -INF
+	lord.start_attack(lord.skills[4])
+	await _step(2)
+	_check(not lord._trigger_met(4, null) and lord._cast_at == -INF, "TRIGGER: a skill let fly on the monsters' side opens no window")
+	lord.cancel_attack()
+	lord._enter_state(Entity.State.IDLE)
+	await _step(2)
+
+	# ---- 几率: 带事件的每来一次事件掷一次(挨一下掷一次); 掷过的那一次才出得了
+	seed(7301)
+	var lucky := 0
+	var always_matched := true
+	for k in 40:
+		lord._skill_cooldowns[5] = 0.0
+		lord.take_hit(player, Hitbox.new(player, tap))
+		var roll := int(lord._lucky[5]) == 1
+		lucky += 1 if roll else 0
+		always_matched = always_matched and lord._trigger_met(5, null) == roll and (lord._pick_move(130, null) == 5) == roll
+		await _step(4)
+	_check(lucky >= 10 and lucky <= 30 and always_matched,
+		"TRIGGER: a 50%% counter is rolled once per blow - %d of 40 blows let it out, and each time the move is offered exactly when that roll passed" % lucky)
+
+	# ---- 几率: 不带事件的在条件从不满足变成满足的那一刻掷一次, 一直满足着不重复掷; 退出再进来是新的机会
+	lord.hp = int(float(lord.max_hp) * 0.5)
+	await _step(1)
+	var slow := int(lord._lucky[6])
+	_check(lord._was_on[6] == 1 and lord._trigger_met(6, null) == (slow == 1), "TRIGGER: own HP dropping under the line is one opportunity - the 1% rage is rolled right then")
+	await _step(120)
+	_check(int(lord._lucky[6]) == slow and lord._was_on[6] == 1 and lord._trigger_met(6, null) == (slow == 1),
+		"TRIGGER: HP staying under the line is the same opportunity - 2 s later the roll has not been taken again")
+	var coin := 0
+	for k in 20:
+		lord.hp = lord.max_hp
+		await _step(2)
+		lord.hp = int(float(lord.max_hp) * 0.5)
+		await _step(2)
+		coin += 1 if int(lord._lucky[8]) == 1 else 0
+	_check(coin >= 4 and coin <= 16 and lord._was_on[8] == 1,
+		"TRIGGER: HP leaving the line and coming back under it is a new opportunity each time - %d of 20 let the 50%% rage out" % coin)
+
+	# ---- 同队缺血: 自己或者同一个房间里的同队实体里有一只低于线以下才出得了
+	lord.hp = lord.max_hp
+	mate.hp = mate.max_hp
+	var shaman := _spawn_monster(main, "t_shaman", Vector2(640.0, lane))
+	var hurt_mate := _spawn_monster(main, "t_grunt", Vector2(900.0, lane))
+	_check(not shaman._trigger_met(0, null) and not shaman._ally_hurt(80.0), "TRIGGER: nobody on the side short of HP - the mending move cannot come out")
+	hurt_mate.hp = 100
+	_check(shaman._trigger_met(0, null) and shaman._ally_hurt(80.0), "TRIGGER: a mate at half HP opens it")
+	hurt_mate.hp = hurt_mate.max_hp
+	shaman.hp = 300
+	_check(shaman._trigger_met(0, null), "TRIGGER: the caster itself being short counts too")
+	shaman.hp = shaman.max_hp
+	_check(not shaman._trigger_met(0, null), "TRIGGER: everyone back over the line shuts it again")
+	player.hp = 10
+	_check(not shaman._ally_hurt(80.0) and not shaman._trigger_met(0, null), "TRIGGER: the player being short of HP opens nothing - only its own side counts")
+	player.hp = player.max_hp
+	hurt_mate.hp = 1
+	hurt_mate.die()
+	_check(hurt_mate.is_dead() and not shaman._ally_hurt(80.0) and not shaman._trigger_met(0, null), "TRIGGER: a dead mate lying there does not count as short of HP")
+	# 人物的召唤物也是 Monster, 站在另一队: 它缺不缺血不算(顺手看一眼它照抄人物的暴击率)
+	var pc := player.crit_rate
+	var pm := player.magic_crit_rate
+	player.crit_rate = 17.0
+	player.magic_crit_rate = 23.0
+	var pet: Summon = Summon.call_(_room(main).world, _room(main).arena, player, AttackDef.make({"kind": AttackDef.Kind.SUMMON, "monster": "t_pet", "summon_time": 20.0}))
+	player.crit_rate = pc
+	player.magic_crit_rate = pm
+	pet.hp = 10
+	_check(pet != null and pet.team != shaman.team and is_equal_approx(pet.crit_rate, 17.0) and is_equal_approx(pet.magic_crit_rate, 23.0)
+		and not shaman._ally_hurt(80.0) and not shaman._trigger_met(0, null),
+		"TRIGGER: a summon on the player's side is no mate of theirs although it is short of HP - the mending move stays shut; the summon copies the player's crit rates as it is called (17 / 23)")
+	pet.queue_free()
+	await _step(1)
+	# 正在消失的同队(到时间的小弟)也不算
+	var imp := MonsterDB.spawn("t_imp")
+	_room(main).world.add_child(imp)
+	imp.team = shaman.team
+	imp.hp = 10
+	await _step(2)
+	_check(imp.is_gone() and not imp.is_dead() and not shaman._ally_hurt(80.0), "TRIGGER: a mate that is on its way out - expiring, not dead - does not count as short of HP")
+	imp.queue_free()
+	await _step(1)
+	hurt_mate = _spawn_monster(main, "t_grunt", Vector2(900.0, lane))
+	hurt_mate.hp = 100
+	_check(shaman._ally_hurt(80.0), "TRIGGER: a living mate at half HP counts")
+
+	# ---- 那一掷认死理(种子定死的一掷, 不看统计): 挨打的那一下只掷"挨打触发的"那几招——没写 on_hit 的(只按血量的)不因为挨了一下重掷;
+	#      挨打触发的几率按这一次掷出来的算, 掷不过就是不过; 对方放技能触发的几率也是每来一次事件掷一次, 走的是人物放技能的那条路;
+	#      不带事件的几率在"从不满足变成满足"的那一刻掷一次, 掷不过就不过, 一直满足着也不重掷
+	lord.ai_enabled = false
+	lord.hp = lord.max_hp
+	await _step(2)
+	for i in lord.skills.size():   # 先都当成掷过了的: 谁被重掷了谁就翻过来
+		lord._lucky[i] = 1
+	var seed_hit := -1   # 第一个数 >= 0.5(第 5 招的那一掷不过), 第二个数 >= 0.01、第三个数 >= 0.5(两招狂暴要是被重掷, 掷出来的都是不过)
+	for k in range(1, 400):
+		seed(k)
+		if randf() >= 0.5 and randf() >= 0.01 and randf() >= 0.5:
+			seed_hit = k
+			break
+	var seed_cast := -1   # 第一个数 < 0.5(第 10 招的那一掷过)
+	for k in range(1, 400):
+		seed(k)
+		if randf() < 0.5:
+			seed_cast = k
+			break
+	var seed_edge := -1   # 第一个数 >= 0.01(1% 的狂暴不过), 第二个数 >= 0.5(50% 的狂暴不过)
+	for k in range(1, 400):
+		seed(k)
+		if randf() >= 0.01 and randf() >= 0.5:
+			seed_edge = k
+			break
+	_check(seed_hit > 0 and seed_cast > 0 and seed_edge > 0, "TRIGGER: setup - a seed was found for each roll")
+	seed(seed_hit)
+	lord._note_event("on_hit")
+	_check(int(lord._lucky[5]) == 0 and not lord._trigger_met(5, null) and int(lord._lucky[6]) == 1 and int(lord._lucky[8]) == 1 and int(lord._lucky[10]) == 1,
+		"TRIGGER: one blow is one roll for the 50% counter - failed, it stays in; the triggers that are not about blows keep the rolls they already had")
+	lord._lucky[10] = 0
+	seed(seed_cast)
+	lord.battle.foe_skill_cast.emit(player)   # 和人物放技能走的是同一条路(BattleSpace.note_skill_cast)
+	_check(int(lord._lucky[10]) == 1 and lord._trigger_met(10, null) and int(lord._lucky[5]) == 0,
+		"TRIGGER: the player casting a skill is one roll for a cast-sensed 50% move - passed, it may come out while its window is open; the blow counter is not touched")
+	lord._lucky[10] = 1
+	seed(seed_hit)   # 第一个数 >= 0.5: 这一掷不过
+	lord.battle.foe_skill_cast.emit(player)
+	_check(int(lord._lucky[10]) == 0 and not lord._trigger_met(10, null), "TRIGGER: ...and a roll that fails keeps a cast-sensed move in although its window is open")
+	lord.hp = lord.max_hp
+	await _step(2)
+	seed(seed_edge)
+	lord.hp = int(float(lord.max_hp) * 0.5)
+	await _step(3)
+	_check(int(lord._lucky[6]) == 0 and int(lord._lucky[8]) == 0 and lord._was_on[6] == 1 and lord._was_on[8] == 1
+		and not lord._trigger_met(6, null) and not lord._trigger_met(8, null), "TRIGGER: crossing the HP line is one roll for each chance rage - failed, they stay in")
+	await _step(200)
+	_check(int(lord._lucky[6]) == 0 and int(lord._lucky[8]) == 0 and lord._was_on[6] == 1 and lord._was_on[8] == 1
+		and not lord._trigger_met(6, null) and not lord._trigger_met(8, null), "TRIGGER: ...and neither is rolled again while the HP stays under the line")
+	lord.hp = lord.max_hp
+	await _step(2)
+
+	# ---- 不打人的招不用先凑到人物的纵深: 狂暴是增益段, 人物在别的行上照样当场出
+	var far_lord := _spawn_monster(main, "t_berserker", Vector2(480.0, lane + 300.0))
+	far_lord.hp = int(float(far_lord.max_hp) * 0.29)
+	far_lord.ai_enabled = true
+	_check(not far_lord._depth_reaches(player), "TRIGGER: setup - this one is not lined up with the player")
+	var raged := await _until(func() -> bool: return far_lord.has_buff("T Fury"), 40)
+	_check(raged and far_lord._skill_cooldowns[0] > 0.0 and not far_lord._depth_reaches(player) and names.has("T Rage")
+		and far_lord.attack_power == 150 and is_equal_approx(far_lord.attack_speed, 1.2) and far_lord.has_buff("T Fury"),
+		"TRIGGER: ...and still rages at once - a move that strikes nobody is not held back by the depth check; the fury it gains is +50 attack and +20% attack speed")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "TRIGGER: the real monster table is back")
+
+# ---------------------------------------------------------------- 增益技能: 配置
+## 怪物的增益技能(任务 73): 判定段的 kind 写 buff——target(self / allies)/ radius / buff(名字、时间、属性、霸体)/ heal 的读法和校验;
+## 这一段没有伤害和判定框; 既不增益也不回血的 / 写坏了的每一处报一条
+func _test_support_config() -> void:
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "SUPPORT CONFIG: the real monster table loads clean  %s" % str(MonsterDB.errors))
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": _trigger_probes()})
+	MonsterDB._loaded = true
+	var lord := MonsterDB.monster("t_berserker")
+	var shaman := MonsterDB.monster("t_shaman")
+	_check(MonsterDB.errors.is_empty() and lord != null and shaman != null, "SUPPORT CONFIG: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	var rage: AttackDef = lord.skills[0].attack if lord != null else null
+	var mending: AttackDef = shaman.skills[0].attack if shaman != null else null
+	var cry: AttackDef = shaman.skills[1].attack if shaman != null else null
+	var care: AttackDef = shaman.skills[2].attack if shaman != null else null
+	_check(rage != null and rage.kind == AttackDef.Kind.BUFF and not rage.buff_allies and rage.buff_radius == MonsterDB.DEFAULT_BUFF_RADIUS
+		and rage.buff == {"name": "T Fury", "time": 5.0, "stats": {"atk": 50.0, "attack_speed": 20.0}, "armor": false} and rage.heal == 0.0
+		and is_equal_approx(rage.active_from, 0.2) and rage.active_to == rage.active_from and is_equal_approx(rage.duration, 0.5)
+		and rage.damage == 0 and rage.knockback == 0.0 and rage.launch == 0.0 and rage.down == 0.0 and rage.hitstop == 0.0 and rage.stun == 0.0
+		and rage.debuff.is_empty() and rage.ailment.is_empty() and rage.visual.is_empty() and rage.box == AttackDef.new().box and Monster._blow_of(rage) == null,
+		"SUPPORT CONFIG: a buff segment reads its buff - name, seconds, stats, armour off - as one instant (to = from) that strikes nobody and carries no hit reactions")
+	_check(cry != null and cry.kind == AttackDef.Kind.BUFF and cry.buff_allies and cry.buff_radius == Vector2(120.0, 40.0) and cry.heal == 0.0
+		and cry.buff == {"name": "T War Cry", "time": 3.0, "stats": {"atk": 10.0}, "armor": true} and not cry.buff.is_empty(),
+		"SUPPORT CONFIG: target: allies reads in with its radius, and armour: true inside the buff")
+	_check(mending != null and mending.kind == AttackDef.Kind.BUFF and mending.buff_allies and mending.buff_radius == Vector2(300.0, 120.0)
+		and is_equal_approx(mending.heal, 20.0) and mending.buff.is_empty() and mending.buff_steps.is_empty()
+		and care != null and care.kind == AttackDef.Kind.BUFF and not care.buff_allies and care.buff_radius == MonsterDB.DEFAULT_BUFF_RADIUS
+		and is_equal_approx(care.heal, 30.0) and care.buff.is_empty(),
+		"SUPPORT CONFIG: a heal-only segment reads heal as a percentage of the target's max HP; allies take the written radius and self alone the default one")
+	_check(Monster._blow_of(lord.skills[1].attack) != null and Monster._blow_of(lord.skills[1].attack).kind == AttackDef.Kind.MELEE,
+		"SUPPORT CONFIG: a striking move still has its striking segment (only support-only moves are nobody-striking)")
+
+	# ---- 写坏了的每一处报一条; 什么都不做的那一段不收(只剩它的技能跟着不要)
+	var cut := {"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 6}
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "x_preacher", "name": "X Preacher", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10, "skills": [
+		{"name": "X Empty Help", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.2}]},
+		{"name": "X Bad Help", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.2, "target": "foes", "radius": [0, 30], "damage": 5, "to": 0.3,
+			"buff": {"time": 0, "stats": {"luck": 1, "atk": "low", "def": -5}}, "visual": {"image": "res://icon.svg"}}]},
+		{"name": "X Bad Heal", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.2, "heal": -5}]},
+		{"name": "X Late Help", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.9, "heal": 5}]},
+		{"name": "X Armor", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.2, "heal": 5, "buff": {"name": "X Skin", "armor": "yes"}}]},
+		{"name": "X Stray", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.2, "heal": 5, "visual": {"image": "res://icon.svg"}, "debuff": {"name": "X Slow", "time": 2, "stats": {"move_speed": -30}}}]},
+		{"name": "X Then Cut", "duration": 0.6, "hits": [{"kind": "buff", "from": 0.2, "heal": 5}, {"from": 0.3, "to": 0.4, "box": [0, 0, 220, 240], "damage": 6}]},
+	]}]})
+	MonsterDB._loaded = true
+	var bad := MonsterDB.errors
+	_check(bad.size() == 16
+		and _reports(bad, "怪物 'x_preacher' 的 skills[0] 的 hits[0]: 增益的那一段要写 buff(给目标上的增益)或者 heal(回目标最大生命的百分之几), 不然什么都不做")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 里有不认识的字段 'damage'(可以用的是 [\"kind\", \"from\", \"fx\", \"target\", \"radius\", \"buff\", \"heal\"])")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 里有不认识的字段 'to'(可以用的是 [\"kind\", \"from\", \"fx\", \"target\", \"radius\", \"buff\", \"heal\"])")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 里有不认识的字段 'visual'(可以用的是 [\"kind\", \"from\", \"fx\", \"target\", \"radius\", \"buff\", \"heal\"])")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 的 target 只能是 self(不写: 只给自己)/ allies(自己 + 周围的同队): 'foes'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 的 radius 要是 [x, y], 两个都是 > 0 的数: '[0, 30]'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 的 buff: 增益要有 name(英文名, 显示在目标头顶)")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 的 buff 的 stats 里有不认识的属性 'luck'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 的 buff 的 stats.atk 要是一个数, 或者 [1 级的值, 每级加多少] 两个数: 'low'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[1] 的 hits[0] 的 target 只能是 self(不写: 只给自己)/ allies(自己 + 周围的同队): 'foes'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[2] 的 hits[0] 的 heal 要 > 0: '-5'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[3] 的 hits[0]: from(0.90) 超过了动作的时长 duration(0.30), 这一段永远放不出来")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[4] 的 hits[0] 的 buff 的 armor 只能是 true / false: 'yes'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[5] 的 hits[0] 里有不认识的字段 'debuff'")
+		and _reports(bad, "怪物 'x_preacher' 的 skills[5] 的 hits[0] 里有不认识的字段 'visual'"),
+		"SUPPORT VALIDATION: every broken spot is reported once (%d, expected 16) - stray keys on a support segment, a bad target / radius, a buff without a name / seconds / good stats, a bad heal, a late release, a bad armour flag; a segment that would do nothing at all  %s" % [bad.size(), str(bad)])
+	var preacher := MonsterDB.monster("x_preacher")
+	var kept: Array = []
+	for s in (preacher.skills if preacher != null else []):
+		kept.append(s.display_name)
+	_check(preacher != null and kept == ["X Late Help", "X Armor", "X Stray", "X Then Cut"] and is_equal_approx(preacher.skills[0].attack.active_from, 0.3)
+		and preacher.skills[0].attack.active_to == preacher.skills[0].attack.active_from and is_equal_approx(preacher.skills[0].attack.heal, 5.0)
+		and preacher.skills[1].attack.buff.is_empty() and is_equal_approx(preacher.skills[1].attack.heal, 5.0) and not preacher.skills[1].attack.buff_allies
+		and preacher.skills[2].attack.debuff.is_empty() and preacher.skills[2].attack.visual.is_empty() and is_equal_approx(preacher.skills[2].attack.heal, 5.0)
+		and preacher.skills[3].attack.kind == AttackDef.Kind.BUFF and preacher.skills[3].attack.segments.size() == 1
+		and preacher.skills[3].attack.segments[0].kind == AttackDef.Kind.MELEE and preacher.skills[3].attack.segments[0].damage == 6,
+		"SUPPORT VALIDATION: the three do-nothing segments are dropped along with their skills; a late release is pulled to the end; a buff without stats is dropped and its heal kept; a stray debuff on a support segment is not read; a buff segment may lead a move that strikes afterwards")
+
+	# ---- 不到 1 秒的时间是合法的: 增益 / 减益都照写的读(只有没写 / 写坏了的才换成 1 秒)
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "x_quick", "name": "X Quick", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10, "skills": [
+		{"name": "X Quick Cry", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "X Haste", "time": 0.5, "stats": {"atk": 5}}}]},
+		{"name": "X Quick Hex", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 6, "debuff": {"name": "X Daze", "time": 0.25, "stats": {"def": -5}}}]},
+	]}]})
+	MonsterDB._loaded = true
+	var quick := MonsterDB.monster("x_quick")
+	_check(MonsterDB.errors.is_empty() and quick != null and is_equal_approx(float(quick.skills[0].attack.buff.get("time", 0.0)), 0.5)
+		and is_equal_approx(float(quick.skills[1].attack.debuff.get("time", 0.0)), 0.25),
+		"SUPPORT CONFIG: a buff / a debuff written to last less than a second keeps its seconds - only a missing or a broken time becomes 1  %s" % str(MonsterDB.errors))
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "SUPPORT CONFIG: the real monster table is back")
+
+# ---------------------------------------------------------------- 增益技能: 规则
+## 怪物的增益技能的规则(任务 73): 增益段到了时刻给自己 / 地上椭圆里的同队上增益(属性并进能力、带 armor 的霸体)、回最大生命的百分之几;
+## 同名的不叠加(时间取长的、属性换新的), 到时间回去, 死了清掉; 满血的不回、死了的不回; 回了血 / 上了增益各发一个信号;
+## 怪物不白放: 没人回得了血、身上都带着这个增益的招不出; 同队缺血的时候才回血的触发条件在 AI 上管用
+func _test_support_rules() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_use_trigger_probes()
+	_check(MonsterDB.errors.is_empty(), "SUPPORT: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	var buffed: Array = []   # [目标, 增益, 谁放的]
+	var healed: Array = []   # [目标, 回了多少, 谁放的]
+	var released: Array = []   # [放出者, 那一段]
+	battle.buff_applied.connect(func(t: Entity, b: Dictionary, src: Entity) -> void: buffed.append([t, b, src]))
+	battle.entity_healed.connect(func(e: Entity, n: int, src: Entity) -> void: healed.append([e, n, src]))
+	battle.fx_released.connect(func(a: Entity, seg: AttackDef) -> void: released.append([a, seg]))
+	var shaman := _spawn_monster(main, "t_shaman", Vector2(640.0, lane))
+	var near := _spawn_monster(main, "t_grunt", Vector2(680.0, lane))
+	var far := _spawn_monster(main, "t_grunt", Vector2(680.0, lane + 200.0))
+	var cut_before := _damage(near, player, near.attack)
+	var guard := float(player.defense)   # 人物的防御: 一下打在人物身上的伤害 = 写的数 x 200 / (200 + 防御), 四舍五入
+	_check(shaman._buffs.is_empty() and near._buffs.is_empty() and far._buffs.is_empty() and near.attack_power == 100 and not near.has_super_armor()
+		and cut_before == roundi(10.0 * 200.0 / (200.0 + guard)) and shaman._worth_it(shaman.skills[1]) and not shaman._worth_it(shaman.skills[0]) and not shaman._worth_it(shaman.skills[2]),
+		"SUPPORT: setup - three monsters, nobody buffed; the war cry is worth casting (nobody has it) while nobody is short of HP, so a heal would do nothing - not worth casting")
+
+	# ---- 给周围的同队上增益: 自己 + 椭圆里的同队; 椭圆外的 / 对方没有
+	_check(shaman.start_attack(shaman.skills[1]) and near._buffs.is_empty(), "SUPPORT: a support move starts like any move; nothing lands before its segment's moment")
+	var landed := await _until(func() -> bool: return near.has_buff("T War Cry"), 20)
+	_check(landed and shaman.has_buff("T War Cry") and not far.has_buff("T War Cry") and player.statuses().is_empty()
+		and buffed.size() == 2 and buffed[0][0] == shaman and buffed[1][0] == near and buffed[0][2] == shaman and buffed[1][2] == shaman
+		and buffed[1][1] == {"name": "T War Cry", "time": 3.0, "stats": {"atk": 10.0}, "armor": true} and released.size() == 1 and released[0][0] == shaman
+		and released[0][1] == shaman.skills[1],
+		"SUPPORT: at 0.2 s the buff lands on the caster and the mate whose feet are inside the ellipse - not on the mate outside it nor on the other side; one report per target and the segment's own effect is released")
+	var cut_after := _damage(near, player, near.attack)
+	_check(near.attack_power == 110 and shaman.attack_power == 110 and far.attack_power == 100 and cut_after == roundi(11.0 * 200.0 / (200.0 + guard)) and cut_after > cut_before
+		and near.has_super_armor() and shaman.has_super_armor() and not far.has_super_armor(),
+		"SUPPORT: the buff's stats join the monster's own - +10 attack is +10% damage (10 -> 11) - and armour: true makes it armoured while it lasts")
+	var hp0 := near.hp
+	near.take_hit(player, Hitbox.new(player, AttackDef.make({"damage": 4, "hitstop": 0.0, "stun": 0.3, "knockback": 300.0})))
+	_check(near.hp == hp0 - 4 and near.state != Entity.State.HURT and near.knockback == Vector2.ZERO,
+		"SUPPORT: struck while armoured by the buff it only loses HP - no hit stun, no knockback")
+	var st: Array = near.statuses()
+	_check(st.size() == 1 and st[0]["name"] == "T War Cry" and st[0]["color"] == Monster.BUFF_COLOR and st[0]["left"] > 2.5 and st[0]["left"] <= 3.0
+		and st[0]["total"] == 3.0 and not st[0]["control"],
+		"SUPPORT: the buff shows up among the monster's statuses in the buff colour with its seconds left")
+	_check(not shaman._worth_it(shaman.skills[1]), "SUPPORT: while everyone in reach wears the war cry it is not worth casting again")
+	near._buffs.erase("T War Cry")
+	near._on_buffs_changed()
+	_check(shaman._worth_it(shaman.skills[1]) and not near.has_super_armor(), "SUPPORT: a mate that lost it makes it worth casting again (and the armour went with it)")
+
+	# ---- 再上一次: 时间取长的、属性换新的; 不同名的各走各的钟; 到时间回去
+	near.apply_buff({"name": "T War Cry", "time": 3.0, "stats": {"atk": 10.0}, "armor": true}, shaman)
+	await _step(60)
+	var left := near.buff_left("T War Cry")
+	near.apply_buff({"name": "T War Cry", "time": 1.0, "stats": {"atk": 5.0}}, shaman)
+	_check(left < 2.1 and left > 1.9 and is_equal_approx(near.buff_left("T War Cry"), left) and near._buffs["T War Cry"]["total"] == 3.0
+		and near.attack_power == 105 and not near.has_super_armor() and buffed.size() == 2,
+		"SUPPORT: the same buff applied again keeps the longer time left and takes the new stats; applying it by hand reports nothing")
+	near.apply_buff({"name": "T Other", "time": 4.0, "stats": {"atk": 20.0}}, shaman)
+	_check(near.attack_power == 125 and near._buffs.size() == 2, "SUPPORT: buffs of different names stack")
+	await _step(130)
+	_check(not near.has_buff("T War Cry") and near.has_buff("T Other") and near.attack_power == 120, "SUPPORT: each buff runs on its own clock; the first is gone, the second still on")
+	await _step(150)
+	_check(near._buffs.is_empty() and near.attack_power == 100 and not near.has_super_armor() and not shaman.has_buff("T War Cry")
+		and shaman.attack_power == 100 and not shaman.has_super_armor() and shaman._worth_it(shaman.skills[1]),
+		"SUPPORT: when a buff runs out the stats go back where they were - on the mate and on the caster - and the war cry is worth casting again")
+	_check(near.apply_buff({"name": "T War Cry", "time": 3.0, "stats": {"atk": 10.0}}, shaman), "SUPPORT: a living monster takes a buff applied by hand")
+	# 暴击: 怪物表的 crit 物理 / 魔法共用(探针的这只写了 12.5), 增益 / 减益的 crit 两个都加, mcrit 只加魔法; 不低于 0
+	_check(far.crit_rate == 12.5 and far.magic_crit_rate == 12.5, "SUPPORT: a monster's crit from the table serves both the physical and the magic crit rate")
+	far.apply_buff({"name": "T Keen", "time": 5.0, "stats": {"crit": 20.0}}, shaman)
+	far.apply_buff({"name": "T Keen Magic", "time": 5.0, "stats": {"mcrit": 5.0}}, shaman)
+	_check(far.crit_rate == 32.5 and far.magic_crit_rate == 37.5, "SUPPORT: crit in a buff raises both of a monster's crit rates - it has but one, here 12.5 - and mcrit only the magic one")
+	far.apply_debuff({"name": "T Hexed", "time": 5.0, "stats": {"crit": -60.0}}, player)
+	_check(far.crit_rate == 0.0 and far.magic_crit_rate == 0.0 and far._buffs.size() == 2, "SUPPORT: a crit debuff lowers them the same way, never under 0, and leaves the buffs alone")
+	far.debuffs.clear()
+	far._on_debuffs_changed()
+	_check(far.crit_rate == 32.5 and far.magic_crit_rate == 37.5, "SUPPORT: ...and back once the debuff is gone")
+	near.die()
+	_check(near.is_dead() and near._buffs.is_empty() and not near.has_super_armor() and near.statuses().is_empty()
+		and not near.apply_buff({"name": "T Late", "time": 3.0, "stats": {"atk": 10.0}}, shaman) and not near._buffs.has("T Late"),
+		"SUPPORT: a dead monster loses its buffs and takes no new one")
+	near.queue_free()
+	await _step(1)
+
+	# ---- 回血: 目标最大生命的百分之几; 满血的不回、死了的不回; 回了多少发 entity_healed; 只给自己的只回自己
+	far.hp = 100
+	shaman.hp = 300
+	_check(shaman.start_attack(shaman.skills[0]) and healed.is_empty(), "SUPPORT: the mending move starts; nothing is healed before its moment")
+	await _step(26)
+	_check(far.hp == 100 and shaman.hp == 420 and healed.size() == 1 and healed[0][0] == shaman and healed[0][1] == 120 and healed[0][2] == shaman,
+		"SUPPORT: allies within 300 x 120 - the caster itself is healed 20% of 600, the mate 200 px deeper is out of reach and stays at 100")
+	shaman.hp = 595
+	shaman.start_attack(shaman.skills[2])
+	await _step(26)
+	_check(shaman.hp == 600 and healed.size() == 2 and healed[1][0] == shaman and healed[1][1] == 5 and far.hp == 100,
+		"SUPPORT: a heal never goes past max HP - 595 + 30% of 600 reports +5; a self-only segment leaves the mate alone")
+	healed.clear()
+	shaman.hp = shaman.max_hp
+	shaman.start_attack(shaman.skills[2])
+	await _step(26)
+	_check(healed.is_empty() and shaman.hp == shaman.max_hp, "SUPPORT: a monster at full HP gets nothing out of a heal segment and nothing is reported for it")
+	far.take_hit(player, Hitbox.new(player, _lethal_def()))
+	far.hp = -50
+	shaman.hp = 100
+	shaman.start_attack(shaman.skills[0])
+	await _step(26)
+	_check(far.is_dead() and far.hp == -50 and far.restore_hp(10) == 0 and far.hp == -50 and shaman.hp == 220 and healed.size() == 1 and healed[0][0] == shaman,
+		"SUPPORT: a dead body in the ellipse is not healed (it only takes the caster's own heal) - and restore_hp by hand gives a dead body nothing")
+	far.queue_free()
+	await _step(1)
+
+	# ---- AI: 满血的时候不白放回血的; 同队里有人缺血了才放(触发条件 ally_hp_below), 放了就把他补回来
+	var mate := _spawn_monster(main, "t_grunt", Vector2(680.0, lane))
+	shaman.hp = shaman.max_hp
+	shaman._cooldown = 0.0
+	shaman._skill_cooldowns.fill(0.0)
+	shaman.ai_enabled = true
+	await _step(90)
+	_check(shaman._skill_cooldowns[2] == 0.0 and shaman._skill_cooldowns[0] == 0.0 and shaman._skill_cooldowns[1] > 0.0
+		and shaman.has_buff("T War Cry") and mate.has_buff("T War Cry"),
+		"SUPPORT: AI on with everyone at full HP - the shaman cries war (nobody had it) and never wastes the two heals  [%s]" % str(shaman._skill_cooldowns))
+
+	# 出招的时候也过"放了有效果"这一道门(离线查 _pick_move): 谁都满血、身上都带着增益, 几招增益都不该被抽到——抽得到普攻就只有普攻
+	var picks: Array = []
+	for k in 20:
+		shaman._cooldown = 0.0
+		shaman._skill_cooldowns.fill(0.0)
+		seed(k)
+		picks.append(shaman._pick_move(130.0, player))
+	_check(not picks.has(0) and not picks.has(1) and not picks.has(2), "SUPPORT: asked what it would cast with everyone at full HP and all buffed - never the mending, never the war cry again, never the self heal  %s" % str(picks))
+	mate.hp = 100
+	var topped := await _until(func() -> bool: return mate.hp == 180, 150)
+	_check(topped and shaman._skill_cooldowns[0] > 0.0, "SUPPORT: a mate dropping to half HP is the mending move's moment - within a few seconds the mate is back up by 20% of its max")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "SUPPORT: the real monster table is back")
+
+# ---------------------------------------------------------------- 增益技能: 界面
+## 怪物的增益在界面上的样子(任务 73): 带着增益的普通怪一直挂着头顶的信息(那一列字里写着增益的名字和还剩几秒), 增益落在谁身上就在谁头顶飘它的名字(绿色),
+## 回了血在头顶报 +N HP; 增益到点了头顶的信息跟着收
+func _test_support_ui() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	_use_trigger_probes()
+	_check(MonsterDB.errors.is_empty(), "SUPPORT UI: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	await _mouse_move(Vector2(640.0, 650.0))
+	var shaman := _spawn_monster(main, "t_shaman", Vector2(640.0, lane))
+	var near := _spawn_monster(main, "t_grunt", Vector2(680.0, lane))
+	await _step(2)
+	_check(near.tag != null and not near.tag.visible and near.tag.status_text() == "", "SUPPORT UI: an ordinary monster carrying nothing keeps its tag hidden")
+	shaman.start_attack(shaman.skills[1])
+	var got := await _until(func() -> bool: return near.has_buff("T War Cry"), 20)
+	await _step(2)
+	var cry := _floating_node(main, "T War Cry")
+	_check(got and near.tag.visible and near.tag.status_text() == "T War Cry 3" and cry != null and cry.color == Monster.BUFF_COLOR and cry.font_size == 15
+		and cry.global_position.y < shaman.global_position.y - shaman.bounds.size.y
+		and _floating(main, "T War Cry") and shaman.tag.visible,
+		"SUPPORT UI: a buffed ordinary monster keeps its tag up - the status line names the buff and its seconds left - and the buff's name floats over each target in the buff colour  [%s]" % near.tag.status_text())
+	var head: Vector2 = get_viewport().get_canvas_transform() * (near.global_position + Vector2(0.0, -20.0))
+	await _mouse_move(head)
+	_check(near.tag.visible and near.tag.text() == "Lv.1  T Grunt", "SUPPORT UI: hovering it still shows its tag - level and name")
+	await _mouse_move(Vector2(640.0, 650.0))
+	await _until(func() -> bool: return shaman.state == Entity.State.IDLE, 40)
+	near.hp = 100
+	shaman.start_attack(shaman.skills[0])
+	await _step(26)
+	var mend := _floating_node(main, "+40 HP")
+	_check(near.hp == 140 and mend != null and mend.color == Color("7cf29a") and mend.font_size == 20
+		and mend.global_position.y < near.global_position.y - near.bounds.size.y,
+		"SUPPORT UI: a healed monster gets +N HP over its head, in the colour of the player's own healing")
+	await _step(190)
+	_check(not near.has_buff("T War Cry") and not near.tag.visible, "SUPPORT UI: once the buff runs out the tag of an unbuffed ordinary monster goes again")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "SUPPORT UI: the real monster table is back")
+
+# ---------------------------------------------------------------- 技能等级: 配置
+## 怪物技能的等级(任务 73): 一招写 level(几级就是几级, 不写跟怪物的等级); damage / 持续伤害的 damage / 减益 / 增益的属性值能写成 [1 级的值, 每级加多少];
+## 普攻的单段简写和召唤物(ally)的招不认这种写法; 写坏了的每一处报一条
+func _level_probes() -> Array:
+	return [{"id": "x_vet", "name": "X Vet", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10,
+		"attack": {"duration": 0.4, "level": 3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": [100, 7.5],
+			"debuff": {"name": "X Weak", "time": 2, "stats": {"def": [-20, -2], "mdef": -10}},
+			"ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": [6, 1]}}]},
+		"skills": [
+			{"name": "X Plain And Paired", "duration": 0.4, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 100},
+				{"from": 0.2, "to": 0.3, "box": [0, 0, 220, 240], "damage": [100, 10]}]},
+			{"name": "X Helping", "duration": 0.4, "hits": [{"kind": "buff", "from": 0.1, "buff": {"name": "X Bless", "time": 5, "stats": {"atk": [10, 2.5]}}}]},
+		]}]
+
+func _test_move_level_config() -> void:
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "LEVEL CONFIG: the real monster table loads clean  %s" % str(MonsterDB.errors))
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": _level_probes()})
+	MonsterDB._loaded = true
+	var vet := MonsterDB.monster("x_vet")
+	_check(MonsterDB.errors.is_empty() and vet != null and vet.skills.size() == 2, "LEVEL CONFIG: the probe monster loads clean  %s" % str(MonsterDB.errors))
+	var a: AttackDef = vet.attack if vet != null else null
+	_check(a != null and a.skill_level == 3 and a.damage == 100 and a.damage_step == 7.5
+		and a.debuff == {"name": "X Weak", "time": 2.0, "stats": {"def": -20.0, "mdef": -10.0}} and a.debuff_steps == {"def": -2.0}
+		and a.ailment == {"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 6.0} and a.ailment_step == 1.0 and not a.ailment.has("damage_step"),
+		"LEVEL CONFIG: a move's level and its paired values read in - damage [100, +7.5], a debuff's def [-20, -2] beside a plain mdef, a burn's damage [6, +1] - the steps kept apart from the numbers themselves")
+	var both: AttackDef = vet.skills[0].attack if vet != null else null
+	var help: AttackDef = vet.skills[1].attack if vet != null else null
+	_check(both != null and both.skill_level == 0 and both.damage == 100 and both.damage_step == -1.0 and both.segments.size() == 1
+		and both.segments[0].damage == 100 and both.segments[0].damage_step == 10.0 and both.segments[0].skill_level == 0
+		and help != null and help.skill_level == 0 and help.buff == {"name": "X Bless", "time": 5.0, "stats": {"atk": 10.0}, "armor": false} and help.buff_steps == {"atk": 2.5},
+		"LEVEL CONFIG: a level belongs to the whole move (first segment only); in one move a plain 100 and a paired [100, +10] sit side by side; a buff's stat may be paired too")
+	var spawned := MonsterDB.spawn("x_vet")
+	_check(spawned != null and spawned.attack.skill_level == 3 and spawned.attack.damage_step == 7.5 and spawned.attack.debuff_steps == {"def": -2.0}
+		and spawned.skills[1].buff_steps == {"atk": 2.5} and spawned.attack != a,
+		"LEVEL CONFIG: spawn copies the level and the paired bookkeeping into the monster's own copy of every move")
+	if spawned != null:
+		spawned.free()
+
+	# ---- 写坏了的每一处报一条、换成能用的
+	var cut := {"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 6}
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "y_bad", "name": "Y Bad", "scene": "res://scenes/ogre.tscn", "hp": 100, "cost": 10,
+			"attack": {"box": [5, 0, 126, 71], "damage": [10, 1]},
+			"skills": [
+				{"name": "Y Level", "level": 0, "duration": 0.3, "hits": [cut]},
+				{"name": "Y Neg", "level": -2, "duration": 0.3, "hits": [cut]},
+				{"name": "Y Frac", "level": 1.5, "duration": 0.3, "hits": [cut]},
+				{"name": "Y Word", "level": "high", "duration": 0.3, "hits": [cut]},
+				{"name": "Y Short", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": [10]}]},
+				{"name": "Y Neg Step", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": [10, -1]}]},
+				{"name": "Y Neg Base", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": [-5, 1]}]},
+				{"name": "Y Junk", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": [10, "x"]}]},
+				{"name": "Y Dot", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 5, "ailment": {"kind": "burn", "time": 3, "damage": [6, -1]}}]},
+				{"name": "Y Zero Dot", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 5, "ailment": {"kind": "burn", "time": 3, "damage": [0, 1]}}]},
+				{"name": "Y Stat", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 220, 240], "damage": 5,
+					"debuff": {"name": "Y Weaken", "time": 2, "stats": {"def": [-20], "mdef": [-10, -1]}}}]},
+			]},
+		{"id": "y_pet", "name": "Y Pet", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 30, "skills": [{"name": "Y Pet Level", "level": 2, "duration": 0.3, "hits": [cut]}]},
+		{"id": "y_pair_pet", "name": "Y Pair Pet", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 30,
+			"attack": {"duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [5, 0, 126, 71], "damage": [10, 2]}]}},
+		{"id": "y_plain_pet", "name": "Y Plain Pet", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 30, "attack": {"box": [5, 0, 126, 71], "damage": 4}},
+		{"id": "y_dot_pet", "name": "Y Dot Pet", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 30,
+			"skills": [{"name": "Y Pet Dot", "duration": 0.3, "hits": [{"from": 0.1, "to": 0.2, "box": [5, 0, 126, 71], "damage": 4, "ailment": {"kind": "burn", "time": 3, "damage": [6, 1]}}]}]},
+		{"id": "y_buff_pet", "name": "Y Buff Pet", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 30,
+			"skills": [{"name": "Y Pet Bless", "duration": 0.3, "hits": [{"kind": "buff", "from": 0.1, "buff": {"name": "Y Pet Ward", "time": 5, "stats": {"atk": [10, 2]}}}]}]},
+	]})
+	MonsterDB._loaded = true
+	var bad := MonsterDB.errors
+	_check(bad.size() == 17
+		and _reports(bad, "怪物 'y_bad' 的 attack 的 damage 要是一个 >= 0 的整数: '[10, 1]'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[0] 的 level(这一招的等级) 要是一个 >= 1 的整数: '0'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[1] 的 level(这一招的等级) 要是一个 >= 1 的整数: '-2'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[2] 的 level(这一招的等级) 要是一个 >= 1 的整数: '1.5'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[3] 的 level(这一招的等级) 要是一个 >= 1 的整数: 'high'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[4] 的 hits[0] 的 damage 要是一个数, 或者 [1 级的值, 每级加多少] 两个数: '[10]'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[5] 的 hits[0] 的 damage: 1 级的值要 >= 0、每级加多少要 >= 0: '[10, -1]'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[6] 的 hits[0] 的 damage: 1 级的值要 >= 0、每级加多少要 >= 0: '[-5, 1]'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[7] 的 hits[0] 的 damage 要是一个数, 或者 [1 级的值, 每级加多少] 两个数: '[10, \"x\"]'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[8] 的 hits[0] 的 ailment 的 damage: 1 级的值要 >= 0、每级加多少要 >= 0: '[6, -1]'")
+		and _reports(bad, "怪物 'y_bad' 的 skills[8] 的 hits[0] 的 ailment: 持续伤害类('burn')的异常要写 damage(每秒掉施放者攻击力的百分之几, 每一级都要 > 0)")
+		and _reports(bad, "怪物 'y_bad' 的 skills[9] 的 hits[0] 的 ailment: 持续伤害类('burn')的异常要写 damage(每秒掉施放者攻击力的百分之几, 每一级都要 > 0)")
+		and _reports(bad, "怪物 'y_bad' 的 skills[10] 的 hits[0] 的 debuff 的 stats.def 要是一个数, 或者 [1 级的值, 每级加多少] 两个数: '[-20]'")
+		and _reports(bad, "怪物 'y_pet': 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力), 不能写 level、数值也不能写成 [1 级的值, 每级加多少]")
+		and _reports(bad, "怪物 'y_pair_pet': 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力), 不能写 level、数值也不能写成 [1 级的值, 每级加多少]")
+		and _reports(bad, "怪物 'y_dot_pet': 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力), 不能写 level、数值也不能写成 [1 级的值, 每级加多少]")
+		and _reports(bad, "怪物 'y_buff_pet': 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力), 不能写 level、数值也不能写成 [1 级的值, 每级加多少]")
+		and not _reports(bad, "y_plain_pet"),
+		"LEVEL VALIDATION: every broken spot is reported once (%d, expected 17) - a level that is not a whole number >= 1, pairs that are not two numbers / have a negative side, a paired value in the old single-segment shorthand, a burn that ends up without damage, a pair on an ally's move (a damage, a burn's damage, a buff's stat)  %s" % [bad.size(), str(bad)])
+	var poor := MonsterDB.monster("y_bad")
+	_check(poor != null and poor.skills.size() == 11 and poor.attack.damage == 10 and poor.attack.damage_step == -1.0
+		and poor.skills[0].attack.skill_level == 0 and poor.skills[1].attack.skill_level == 0 and poor.skills[2].attack.skill_level == 0 and poor.skills[3].attack.skill_level == 0
+		and poor.skills[4].attack.damage == 10 and poor.skills[4].attack.damage_step == -1.0 and poor.skills[5].attack.damage == 10 and poor.skills[6].attack.damage == 10
+		and poor.skills[7].attack.damage == 10 and poor.skills[8].attack.ailment.is_empty() and poor.skills[8].attack.ailment_step == -1.0
+		and poor.skills[9].attack.ailment.is_empty() and poor.skills[10].attack.debuff == {"name": "Y Weaken", "time": 2.0, "stats": {"mdef": -10.0}}
+		and poor.skills[10].attack.debuff_steps == {"mdef": -1.0} and MonsterDB.monster("y_pet").skills[0].attack.skill_level == 2,
+		"LEVEL VALIDATION: a broken level reads as none; a broken pair falls back to the plain default 10; a burn with a broken / zero damage is dropped; a broken stat keeps its good neighbour; an ally's written level is reported but kept")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "LEVEL CONFIG: the real monster table is back")
+
+# ---------------------------------------------------------------- 技能等级: 规则
+## 技能等级的规则(任务 73): 进了地牢(Room.scale_monster)写成了对的数值按这一招的等级算(写了 level 用它, 没写用怪物的等级)——1 级的值 + 每级加多少 x (等级 - 1);
+## 伤害类的只乘难度的倍率(不乘按等级加强的那一份), 属性值什么倍率都不乘; 普通的数照旧乘整体的倍率; 算过的不叠第二次; 写了等级的招, 它的异常状态没写 level 的按这一招的等级
+func _test_move_level_rules() -> void:
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": _level_probes()})
+	MonsterDB._loaded = true
+	_check(MonsterDB.errors.is_empty(), "LEVEL: the probe monster loads clean  %s" % str(MonsterDB.errors))
+	# 没进地牢的: 写成了对的还是 1 级的值; 地牢的整体倍率(scale_damage)只动普通的数
+	var fresh := MonsterDB.spawn("x_vet")
+	_check(fresh != null and fresh.attack.damage == 100 and fresh.skills[0].damage == 100 and fresh.skills[1].buff["stats"] == {"atk": 10.0},
+		"LEVEL: a monster that never entered a dungeon holds the level-1 values")
+	if fresh != null:
+		fresh.scale_damage(2.0)
+	_check(fresh != null and fresh.attack.damage == 100 and fresh.attack.ailment["damage"] == 6.0 and fresh.skills[0].damage == 200
+		and fresh.skills[0].segments[0].damage == 100 and fresh.skills[0].segments[0].damage_step == 10.0,
+		"LEVEL: the dungeon's plain multiplier (scale_damage) leaves paired values alone and doubles the plain ones")
+	if fresh != null:
+		fresh.free()
+
+	var hard := GameData.DifficultyDef.new()
+	hard.damage = 1.5
+	var m := MonsterDB.spawn("x_vet")
+	Room.scale_monster(m, 5, null)
+	var k := 1.0 + Room.DAMAGE_PER_LEVEL * 4.0
+	_check(m != null and m.max_hp == roundi(100.0 * (1.0 + Room.HP_PER_LEVEL * 4.0))
+		and m.attack.skill_level == 3 and m.attack.damage == 115 and m.attack.damage_step == -1.0
+		and m.attack.debuff["stats"] == {"def": -24.0, "mdef": -10.0} and m.attack.debuff_steps.is_empty()
+		and m.attack.ailment["damage"] == 8.0 and m.attack.ailment_step == -1.0 and m.attack.ailment["level"] == 3,
+		"LEVEL: scaled at dungeon level 5, a move written as level 3 counts two levels up - damage 100 + 7.5 x 2 = 115, the debuff's def -20 - 2 x 2, the burn 6 + 1 x 2 - with no plain level multiplier on them; the burn becomes level 3 like its move")
+	_check(m != null and m.skills[0].skill_level == 0 and m.skills[0].damage == roundi(100.0 * k) and m.skills[0].damage_step == -1.0
+		and m.skills[0].segments[0].damage == 140 and m.skills[0].segments[0].damage_step == -1.0
+		and m.skills[1].buff["stats"] == {"atk": 20.0} and m.skills[1].buff_steps.is_empty() and not m.skills[1].buff.has("level"),
+		"LEVEL: a move without a level follows the monster - its plain 100 becomes 100 x 1.6 = 160, its paired one 100 + 10 x 4 = 140; a paired buff stat grows the same way (10 + 2.5 x 4) and the pairing is spent")
+	_check(MonsterDB.monster("x_vet").attack.damage == 100 and MonsterDB.monster("x_vet").attack.damage_step == 7.5 and MonsterDB.monster("x_vet").skills[1].attack.buff_steps == {"atk": 2.5},
+		"LEVEL: the table itself is never touched")
+	var hard_m := MonsterDB.spawn("x_vet")
+	Room.scale_monster(hard_m, 5, hard)
+	_check(hard_m != null and hard_m.attack.damage == 173 and hard_m.skills[0].damage == 240 and hard_m.skills[0].segments[0].damage == 210
+		and hard_m.attack.ailment["damage"] == 12.0 and hard_m.attack.debuff["stats"] == {"def": -24.0, "mdef": -10.0} and hard_m.skills[1].buff["stats"] == {"atk": 20.0},
+		"LEVEL: difficulty still multiplies damage - plain 100 x 1.6 x 1.5 = 240, paired 100 + 40 then x 1.5 = 210, the level-3 move 115 x 1.5; stats take no multiplier at all")
+	for stale in [hard_m, m]:
+		if stale != null:
+			stale.free()
+	var high := MonsterDB.spawn("x_vet")
+	Room.scale_monster(high, 20, null)
+	_check(high != null and high.attack.damage == 115 and high.skills[0].segments[0].damage == roundi(100.0 + 10.0 * 19.0) and high.skills[0].damage == roundi(100.0 * (1.0 + Room.DAMAGE_PER_LEVEL * 19.0)),
+		"LEVEL: at dungeon level 20 the level-3 move stays at 115 while a move without a level follows the monster up to level 20")
+	if high != null:
+		high.free()
+	# 真打出来: 这一只的招已经是算过的数(伤害按攻击力 100 放大)
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	var in_room := _spawn_monster(main, "x_vet", Vector2(600.0, 416.0))
+	Room.scale_monster(in_room, 5, null)
+	player.global_position = _at(main, Vector2(300.0, 416.0))
+	var plain_clone := AttackDef.make({"damage": 160, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var paired_clone := AttackDef.make({"damage": 140, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	_check(_damage(in_room, player, in_room.skills[0]) == _damage(in_room, player, plain_clone)
+		and _damage(in_room, player, in_room.skills[0].segments[0]) == _damage(in_room, player, paired_clone)
+		and _damage(in_room, player, in_room.skills[0]) > _damage(in_room, player, in_room.skills[0].segments[0]),
+		"LEVEL: what the monster actually deals follows - its plain first hit lands like a 160, the paired second hit like a 140")
+	in_room.apply_buff({"name": "X Bless", "time": 5.0, "stats": (in_room.skills[1].buff["stats"] as Dictionary)}, in_room)
+	_check(in_room.attack_power == 120, "LEVEL: the paired buff, scaled, gives +20 attack")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "LEVEL: the real monster table is back")

@@ -1035,6 +1035,15 @@ func take_trap_hit(trap: Trap) -> int:
 		die()
 	return lost
 
+## 回 amount 点 HP, 不超过上限。死了的不回。返回实际回了多少(满血的是 0)。怪物的增益段用(任务 73, 见 Monster._support);
+## 人物吃药 / 增益技能回血在 Player 那边(顺带记飘字用的数)
+func restore_hp(amount: int) -> int:
+	if is_dead() or amount <= 0:
+		return 0
+	var restored := mini(amount, max_hp - hp)
+	hp += restored
+	return restored
+
 ## 挨了一下的反应(take_hit / take_trap_hit 共用): 击退、击飞、倒地、硬直、进受击状态; 霸体的不进这里(只掉血)。
 ## dir = 被推开的方向(1 右 / -1 左, 0 = 不推); def = 这一下的动作数据。发 hit_taken / 判死由调用的一方做
 func _being_struck(def: AttackDef, dir: float) -> void:

@@ -38,8 +38,9 @@ func inherit(from: Player) -> void:
 	_base["atk"] = float(from.attack_power)
 	_base["matk"] = float(from.magic_power)
 	_base["hit"] = from.accuracy
-	crit_rate = from.crit_rate
-	magic_crit_rate = from.magic_crit_rate
+	# 暴击率也从 _base 里算(Monster._refresh_stats), 所以记在那儿: 物理的照抄人物的物理暴击率, 魔法的照抄人物的魔法暴击率
+	_base["crit"] = from.crit_rate
+	_base["mcrit"] = from.magic_crit_rate
 	crit_damage = from.crit_damage
 	_refresh_stats()
 

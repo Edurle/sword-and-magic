@@ -715,6 +715,8 @@ func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 	if def.type != SkillDef.Type.ATTACK:
 		healed = _apply_buff(def, rank)
 	skill_cast.emit(def, rank, healed)
+	if battle != null:
+		battle.note_skill_cast(self)   # 怪物听着反应: 触发条件里写了 foe_cast 的招在这之后的一段窗口里出得了(无色感应那种, 任务 73)
 	if def.bursts_sigils:
 		sigils_burst.emit(def, mix)
 	gain_special(float(_special_gain.get("cast", 0.0)))

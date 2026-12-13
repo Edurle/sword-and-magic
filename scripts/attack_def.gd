@@ -9,8 +9,9 @@ extends Resource
 ##
 ## 每一段到了时刻由 Entity._release 放出去一个东西, 实体自己身上不挂判定框: 近身判定(Kind.MELEE, 普攻 / 技能的普通判定段)
 ## 是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走, 活 to - from 秒);
-## 飞行物(Kind.SHOT)/ 持续区域(Kind.FIELD)/ 召唤物(Kind.SUMMON)的字段见下面"放出去的东西"(飞行物 / 持续区域人物和怪物都会放;
-## 召唤物: 人物的技能放的是替人物打的召唤物 Summon, 见 Player._release, 怪物的招放的是替怪物打的小弟 Underling, 见 Monster._release);
+## 飞行物(Kind.SHOT)/ 持续区域(Kind.FIELD)/ 召唤物(Kind.SUMMON)/ 增益(Kind.BUFF)的字段见下面"放出去的东西"(飞行物 / 持续区域人物和怪物都会放;
+## 召唤物: 人物的技能放的是替人物打的召唤物 Summon, 见 Player._release, 怪物的招放的是替怪物打的小弟 Underling, 见 Monster._release;
+## 增益段(任务 73)只有怪物的招有: 到了时刻给自己 / 周围的同队上增益、回血, 见 Monster._support);
 ## 放出它的实体离开场景树时它们跟着没了(Entity._exit_tree)
 
 ## 伤害的属性: 无 / 火 / 冰 / 光 / 暗。顺序和 ItemDB.ELEMENTS 一致(配置里的写法是那边的 id)
@@ -85,9 +86,9 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var cast_armor := -1
 
 # ---------------------------------------------------------------- 放出去的东西(技能的判定段 kind, 见 SkillDB)
-## 这一段放出去的是什么: 不动的近身判定 Strike(普攻 / 技能的普通判定段), 飞行物, 持续区域, 还是召唤物。
-## 都到了时刻交给 _release 放出去(Entity._release; 召唤物那一种人物在 Player._release 里放、怪物在 Monster._release 里放)
-enum Kind { MELEE, SHOT, FIELD, SUMMON }
+## 这一段放出去的是什么: 不动的近身判定 Strike(普攻 / 技能的普通判定段), 飞行物, 持续区域, 召唤物, 还是增益(任务 73, 只有怪物的招有)。
+## 都到了时刻交给 _release 放出去(Entity._release; 召唤物那一种人物在 Player._release 里放、怪物在 Monster._release 里放; 增益在 Monster._release 里放)
+enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var kind := Kind.MELEE
 ## 飞行物(shot): 飞多快(像素 / 秒)、最多飞多远(像素)、打中了穿不穿透(不穿 = 第一次命中之后就没)
 @export var shot_speed := 0.0
@@ -114,6 +115,27 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON }
 @export var summon_hp := 1.0
 ## 小弟(怪物的招的 summon 段, 任务 72)主人死了留不留下: false = 跟着主人消失(不写), true = 留着, 要打死它房间才算清。人物的召唤物不看它
 @export var summon_stay := false
+
+# ---------------------------------------------------------------- 增益段(任务 73)
+## 这一段放出去的是增益(kind = buff): 不打人, 到了时刻给自己(target 不写 / "self")或者脚底在自己周围这个地上的椭圆里的同队实体("allies", 自己也算)上增益 / 回血。
+## 半径是 [横向, 纵深](像素), 椭圆的中心在自己的脚底
+@export var buff_allies := false
+@export var buff_radius := Vector2(438.0, 176.0)
+## 给目标上的增益 {"name", "time": 持续几秒, "stats": {属性键: 数值}(键同减益 / 人物的增益, 见 ItemDB.STAT_INFO), "armor": 这段时间霸不霸体}; 空的 = 这一段只回血
+@export var buff: Dictionary = {}
+## 回目标最大生命的百分之几(> 0); 0 = 不回血
+@export var heal := 0.0
+
+# ---------------------------------------------------------------- 技能等级(任务 73)
+## 这一招的等级(配置里的 level): > 0 = 写了几级就是几级, 0 = 不写, 跟怪物的等级。只记在第一段上(anim / duration 那些一样是整招的)
+@export var skill_level := 0
+## 按等级写的数值(配置里写成 [1 级的值, 每级加多少]): 没写成对的 damage / 持续伤害的每秒百分之几记 -1, 写了的记"每级加多少"(>= 0);
+## 减益 / 增益的 stats 里写成了对的键记在 *_steps 里(键 -> 每级加多少, 可以是负数: 减益越高级越狠)。
+## 进了地牢由 Monster.scale_level 按这一招的等级算出来、算完清掉(那以后就是普通的数); 没算之前 scale_damage 不动它们(它们不乘地牢的整体倍率)
+@export var damage_step := -1.0
+@export var ailment_step := -1.0
+@export var debuff_steps: Dictionary = {}
+@export var buff_steps: Dictionary = {}
 ## 打中了再给目标上的减益(几级的技能就是几级的值): {"name", "time", "stats": {键: 数值}}; 空的 = 这一段没有减益
 @export var debuff: Dictionary = {}
 ## 打中了再掷发动几率、上了就挂在目标身上的异常状态(几级的技能就是几级的值): {"kind", "chance"(百分数), "time"(秒), "damage"(每秒掉攻击力的百分之几, 持续伤害才有),
@@ -170,11 +192,41 @@ func copy_all() -> AttackDef:
 	return first
 
 ## 这一段和后面几段的伤害都乘 k(四舍五入): 地牢按等级 / 难度加强怪物用(Room._scale_monster)。
-## 段上持续伤害的每秒百分之几也乘 k(百分数不取整, 取整会把小数值抹成 0)
+## 段上持续伤害的每秒百分之几也乘 k(百分数不取整, 取整会把小数值抹成 0)。
+## 写成了对的数值(任务 73)不动: 它们按自己这一招的等级算(apply_level), 不乘这个整体的倍率
 func scale_damage(k: float) -> void:
-	damage = roundi(damage * k)
-	if not ailment.is_empty() and ailment.has("damage"):
+	if damage_step < 0.0:
+		damage = roundi(damage * k)
+	if ailment_step < 0.0 and not ailment.is_empty() and ailment.has("damage"):
 		ailment = ailment.duplicate()
 		ailment["damage"] = float(ailment["damage"]) * k
 	for seg in segments:
 		(seg as AttackDef).scale_damage(k)
+
+## 按等级 lv 把写成了对的数值算出来(任务 73, Room.scale_monster 调): 1 级的值 + 每级加多少 x (lv - 1)。
+## 伤害 / 持续伤害的每秒百分之几算出来再乘 k(难度的倍率——地牢按等级加强的那一份它们不吃, 见 scale_damage); 减益 / 增益的属性值不乘。
+## 算完就清掉"写成了对的"的记号: 再算一遍不会叠上去
+func apply_level(lv: int, k := 1.0) -> void:
+	var n := float(maxi(lv, 1) - 1)
+	if damage_step >= 0.0:
+		damage = maxi(0, roundi((float(damage) + damage_step * n) * k))
+		damage_step = -1.0
+	if ailment_step >= 0.0 and not ailment.is_empty() and ailment.has("damage"):
+		ailment = ailment.duplicate()
+		ailment["damage"] = (float(ailment["damage"]) + ailment_step * n) * k
+		ailment_step = -1.0
+	if not debuff.is_empty() and not debuff_steps.is_empty():
+		debuff = _at_level(debuff, debuff_steps, n)
+		debuff_steps = {}
+	if not buff.is_empty() and not buff_steps.is_empty():
+		buff = _at_level(buff, buff_steps, n)
+		buff_steps = {}
+
+## 减益 / 增益的那一块在 n 级之后的样式(apply_level 用): stats 里写成了对的键加上 每级加多少 x n, 别的照抄
+static func _at_level(block: Dictionary, steps: Dictionary, n: float) -> Dictionary:
+	var grown := block.duplicate()
+	var stats: Dictionary = (block["stats"] as Dictionary).duplicate()
+	for key in steps:
+		stats[key] = float(stats.get(key, 0.0)) + float(steps[key]) * n
+	grown["stats"] = stats
+	return grown

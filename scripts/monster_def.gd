@@ -18,6 +18,32 @@ class Skill:
 	var range := Vector2.ZERO
 	## 和别的能出的招一起抽签时的权重(> 0): 越大越常出
 	var weight := 1.0
+	## 触发条件(配置里的 trigger, 任务 73): 写了它的招要条件满足才出得了。null = 没写, 照旧只看冷却 / 距离 / 够不够得着
+	var trigger: Trigger = null
+
+## 技能的触发条件(怪物表 skills 里的 trigger, 任务 73; 和 DNF 的狂暴 / 反击 / 追打 / 无色感应一个意思)。
+## 写了的几条要同时满足(都是"不写 = 不看这一条")
+class Trigger:
+	## 自己的生命低于百分之几才出(狂暴); 100 = 不看
+	var hp_below := 100.0
+	## 自己或者同一个房间里的同队实体里有一只的生命低于百分之几才出(给同伴回血那种); 100 = 不看
+	var ally_hp_below := 100.0
+	## 目标在空中(跳起来 / 被挑飞)才出(追打)
+	var foe_airborne := false
+	## 目标倒在地上才出(追打); 起身无敌的不算
+	var foe_down := false
+	## 挨了对方一下之后这么多秒内才出(反击); 0 = 不看
+	var on_hit := 0.0
+	## 对方放了技能之后这么多秒内才出(无色感应那种); 0 = 不看
+	var foe_cast := 0.0
+	## 条件满足的时候出的几率(%): 带事件的(写了 on_hit / foe_cast)每来一次事件掷一次, 不带的在条件从不满足变成满足的那一刻掷一次; 一直满足着不重复掷
+	var chance := 100.0
+	## 条件满足的时候先出它: 不和普攻 / 别的招抽签, 也不等两次出手之间的间隔(见 Monster._pick_move); false = 只是多一个条件, 照旧抽签
+	var priority := true
+
+	## 是不是按事件触发的(挨打 / 对方放技能): 这种的几率每来一次事件掷一次, 不是按"从不满足变成满足"掷
+	func by_event() -> bool:
+		return on_hit > 0.0 or foe_cast > 0.0
 
 var id := ""
 var display_name := ""

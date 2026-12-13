@@ -71,6 +71,8 @@ func _ready() -> void:
 	battle.ailment_applied.connect(_on_ailment_applied)
 	battle.ailment_ticked.connect(_on_ailment_ticked)
 	battle.monster_skill.connect(_on_monster_skill)
+	battle.buff_applied.connect(_on_buff_applied)
+	battle.entity_healed.connect(_on_entity_healed)
 	battle.breakable_broken.connect(_on_breakable_broken)
 	battle.fx_released.connect(_on_fx_released)
 	battle.anim_event.connect(_on_anim_event)
@@ -332,6 +334,17 @@ func _on_monster_skill(monster: Monster, skill: MonsterDef.Skill) -> void:
 		return
 	var top := monster.global_position.y - monster.bounds.size.y - 36.0
 	FloatingText.spawn(fx_layer, Vector2(monster.global_position.x, top), I18n.t(skill.display_name), SKILL_COLOR, 15)
+
+## 怪物的增益段落在一只怪身上了(任务 73): 头顶(名字的上面)飘这个增益的名字(配置里的英文原文过 I18n), 绿色(减益是紫色)
+func _on_buff_applied(target: Entity, buff: Dictionary, _source: Entity) -> void:
+	var top := target.global_position.y - target.bounds.size.y - 36.0
+	FloatingText.spawn(fx_layer, Vector2(target.global_position.x, top), I18n.t(str(buff["name"])), Monster.BUFF_COLOR, 15)
+
+## 一只怪回了血(怪物的增益段, 任务 73): 头顶报 +N HP(同人物吃药 / 增益回血的样子和颜色)
+func _on_entity_healed(entity: Entity, amount: int, _source: Entity) -> void:
+	Sound.play("healed")
+	var top := entity.global_position.y - entity.bounds.size.y - 20.0
+	FloatingText.spawn(fx_layer, Vector2(entity.global_position.x, top), "+%d HP" % amount, RESTORED_HP, 20)
 
 ## 可破坏物碎了(和 DNF 的木桶碎裂一样): 它站的地方炸开一圈碎片, 颜色取它自己的。
 ## 表里给它配了碎的特效(def.visual 的 break, 任务 44)就放它: 序列帧 / Spine 播完自己没, 图 / 粒子场景活 time 秒(ArtFx)

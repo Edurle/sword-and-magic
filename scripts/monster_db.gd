@@ -69,7 +69,8 @@ extends RefCounted
 ##       多段: hits         判定段的数组, 写法同人物的技能(data/skills.json 的 hits), 数值是普通的数(怪物的招没有等级)。
 ##                         写了 hits 就不能再写单段的那几个键(报错)
 ##     技能的判定段只能写 hits, 至少一段。判定段在时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西":
-##       kind             可选: "melee"(不写)不动的近身判定区(放出去就不跟着怪物走) / "shot" 飞行物 / "field" 持续区域 / "summon" 召小弟(任务 72, 字段见下面 summon)
+##       kind             可选: "melee"(不写)不动的近身判定区(放出去就不跟着怪物走) / "shot" 飞行物 / "field" 持续区域 / "summon" 召小弟(任务 72, 字段见下面 summon) /
+##                        "buff" 增益(任务 73, 字段见下面 buff)
 ##       from / to        from: 这一段什么时候生效(秒, 从动作开始算, <= duration); to: 近身判定没了的时刻(> from, <= duration), 别的只写 from
 ##       box              近身判定 / 飞行物的判定框, 必填: [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对怪物的脚底(飞行物的相对它自己)。
 ##                        高度那两个管打多高(要和目标身体的高度重合); 横向那两个在不写 area 时也是地上的范围的横向
@@ -77,7 +78,7 @@ extends RefCounted
 ##                        {"rect": [向前距离, 纵深偏移, 向前长度, 纵深]} 矩形 / {"circle": [向前距离, 纵深偏移, 半径]} 圆 /
 ##                        {"ellipse": [向前距离, 纵深偏移, 横向半径, 纵深半径]} 椭圆(相对脚底, x 向前、y 向屏幕下方为正; 长度 / 纵深 / 半径 > 0)。
 ##                        不写 = 矩形: 横向照 box, 纵深是人物表的 combat.area.depth(一格)、以脚底为中点。持续区域的范围就是它自己的 radius / reach(不能再写 area)
-##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10
+##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10; 也能写成 [1 级的值, 每级加多少](任务 73, 见下面"按等级写的数值")
 ##       knockback / launch / down / hitstop / stun   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,
 ##                                    不击飞只写 down = 当场放倒, 见 AttackDef.down_time)
 ##       debuff           可选(近身 / 飞行物 / 持续区域都行): 打中了给目标上的减益 {"name": 英文名(翻译键), "time": 持续几秒(> 0),
@@ -99,6 +100,19 @@ extends RefCounted
 ##       hp              可选: 生命是小弟在怪物表里的几倍(> 0), 不写是 1
 ##       stay            可选: true = 主人死了它留着(要打死它房间才算清); 不写 = 跟着主人一起消失(不算被打死, 什么都不留)
 ##       这一段没有伤害 / 判定框 / 减益 / 异常状态(小弟拿自己的攻击打), 也不用够得着人物(_move_reaches): 横向距离只看技能自己的 range
+##     buff(增益, 任务 73, 见 Monster._support): from 那一刻给自己 / 周围的同队上增益、回血。这一段不打人, 不用够得着人物; 和别的段一样到了时刻放
+##       target         可选: "self"(不写)只给自己 / "allies" 自己 + 脚底在自己周围那个地上的椭圆里的同队实体(同一个房间的、活着的; 别的怪和它们的小弟都算)
+##       radius         可选(只有 allies 用得上): [横向半径, 纵深半径](像素, 都 > 0), 椭圆的中心在自己的脚底; 不写是 [438, 176]
+##       buff           可选: 给目标上的增益 {"name": 英文名(翻译键, 落到目标身上时头顶飘一下), "time": 持续几秒(> 0),
+##                                    "stats": {属性: 数值}, "armor": true = 这段时间霸体}。属性键同减益(ItemDB.STAT_INFO), 一般是正数:
+##                                    攻击力 atk / matk(怪物是加减点数: +20 = 多打两成)、防御 def / mdef、移速 / 攻速 move_speed / attack_speed(百分比)、
+##                                    命中 / 回避 hit / evasion、暴击 crit(物理 / 魔法都加)、属抗 / 异常抗性。同名的增益不叠加(再上一次时间取长的、属性换成新的)
+##       heal           可选: 回目标最大生命的百分之几(> 0); 满血的不回
+##       buff 和 heal 至少写一个。这一段没有伤害 / 判定框 / 减益 / 异常状态 / visual(写了报错), 可以带 fx。
+##       怪物不会白放: 范围里没有一个目标回得了血 / 身上还没有这个增益, 这一招就不出(带着的不再刷新, 到时间没了才再上; 见 Monster._worth_it)
+##       按等级写的数值(任务 73): damage、ailment 的 damage、debuff / buff 的 stats 里的值可以不写普通的数, 写成 [1 级的值, 每级加多少]——
+##                        进了地牢按这一招的等级算(1 级的值 + 每级加多少 x (等级 - 1)), 伤害类的不再乘地牢按等级加强的那个倍率(难度的倍率照乘),
+##                        属性值不乘任何倍率。召唤物(ally)的招不能这么写(它的伤害照抄人物的攻击力, 报错)
 ##       fx               可选(写在 hits 的判定段上; 任务 44): 这一段放出去的那一刻在怪物身上放一次的特效(一段特效, 写法同上面 fx 的 cast)。
 ##                        普攻的单段写法里 fx 是一招的那个对象, 判定段的特效写在它的 cast 里
 ##       visual           可选(任务 66): 这一段放出去的东西(近身判定 / 飞行物 / 持续区域)自己的画面, 写法同人物的技能(data/skills.json 判定段的 visual,
@@ -106,10 +120,26 @@ extends RefCounted
 ##   技能另外有:
 ##       name             可选: 英文名(翻译键), 出招的时候头顶飘一下; 不写不飘
 ##       cooldown         可选: 冷却(秒, >= 0), 出了这一招之后至少过这么久才能再出; 不写是 5
-##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]
+##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]——
+##                        不打人的招(只有召小弟 / 增益段的)不写 = 不限距离
 ##       weight           可选: 和别的能出的招(普攻的权重是 1)一起抽签时的权重(> 0), 不写是 1
+##       level            可选(任务 73): 这一招的等级(>= 1 的整数)。不写 = 跟怪物的等级(进了地牢就是地牢的等级); 写了几级就是几级。
+##                        只对写成了对的数值有用(见上面"按等级写的数值"): 这一招写了等级的, 它的判定段上不写 level 的异常状态也按这一招的等级算。
+##                        普攻也能写
+##       trigger          可选(任务 73): 触发条件, 写了的招要条件满足才出得了(写了的几条要同时满足; 和 DNF 的狂暴 / 反击 / 追打 / 无色感应一个意思):
+##          hp_below        自己的生命低于百分之几才出(狂暴): > 0 且不超过 100
+##          ally_hp_below   自己或者同一个房间里的同队实体里有一只的生命低于百分之几才出(给同伴回血那种)
+##          foe_airborne    true = 目标在空中才出(跳起来 / 被挑飞的都算; 追打)
+##          foe_down        true = 目标倒在地上才出(追打; 起身无敌的不算)
+##          on_hit          挨了对方一下之后这么多秒内才出(反击): 秒数(> 0)或者 true(= 1 秒)。进了硬直的, 硬直完了才出得了手——窗口要从挨打那一刻算够长
+##          foe_cast        对方放了技能之后这么多秒内才出(无色感应那种: 人物的技能真放出去的那一刻算, 普攻不算): 秒数(> 0)或者 true(= 1 秒)
+##          chance          条件满足的时候出的几率(%): > 0 且不超过 100, 不写 100。带事件的(写了 on_hit / foe_cast)每来一次事件掷一次,
+##                          不带的在条件从不满足变成满足的那一刻掷一次(一直满足着不重复掷)
+##          priority        true(不写)/ false: 条件满足的时候先出它——不和普攻 / 别的招抽签(几个都满足的按权重抽), 也不等两次出手之间的间隔
+##                          (attack_cooldown); false = 只是多一个条件, 照旧抽签、照旧等间隔
+##          触发的招照旧要冷却好了、横向距离合适; 打人的还照旧要够得着人物的受击圆。至少写一条
 ##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 目标的受击圆在自己的纵深范围里(Monster._depth_reaches)、冷却好了、
-##     横向距离合适的招里按权重抽一个; 不在纵深范围里先凑纵深(见 Monster._tick_behavior)
+##     横向距离合适的招里按权重抽一个; 不在纵深范围里先凑纵深(见 Monster._tick_behavior)。写了触发条件的招另看 trigger(条件满足又写了 priority 的先出)
 ##   attack_range     可选: 目标的受击圆在自己的纵深范围里、横向距离小于它时出普攻, 不写是 165
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 1152
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
@@ -132,16 +162,16 @@ extends RefCounted
 const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture"]
-## 一招(普攻 / 技能)共有的字段
-const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits", "cast_time", "cast_armor"]
+## 一招(普攻 / 技能)共有的字段(level: 这一招的等级, 任务 73)
+const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
 const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
-## 技能里可以写的字段
-const SKILL_KEYS := ["name", "cooldown", "range", "weight"] + MOVE_KEYS
+## 技能里可以写的字段(trigger: 触发条件, 任务 73)
+const SKILL_KEYS := ["name", "cooldown", "range", "weight", "trigger"] + MOVE_KEYS
 ## 单段简写的键(写了 hits 就不能再写它们)
 const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
-## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee)。最后一种是召小弟(任务 72), 字段见 SUMMON_KEYS
-const HIT_KINDS := ["melee", "shot", "field", "summon"]
+## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee)。召小弟(任务 72)的字段见 SUMMON_KEYS, 增益(任务 73)的见 HIT_BUFF_KEYS / BUFF_KEYS
+const HIT_KINDS := ["melee", "shot", "field", "summon", "buff"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
 const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx", "visual"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
@@ -149,6 +179,15 @@ const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
 ## 小弟那一段只有这几个 + SUMMON_KEYS(小弟拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错, 同人物的技能)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp", "stay"]
+## 增益那一段(任务 73)只有这几个: 它不打人, 没有伤害 / 判定框 / 减益 / 异常状态(写了报错); 要做的事写在 buff 里(键见 BUFF_KEYS)和 heal 里
+const HIT_BUFF_KEYS := ["kind", "from", "fx", "target", "radius", "buff", "heal"]
+const BUFF_KEYS := ["name", "time", "stats", "armor"]
+## 技能的触发条件(trigger, 任务 73)里可以写的字段
+const TRIGGER_KEYS := ["hp_below", "ally_hp_below", "foe_airborne", "foe_down", "on_hit", "foe_cast", "chance", "priority"]
+## 触发条件里的 on_hit / foe_cast 写 true 时的窗口(秒)
+const DEFAULT_REACTION := 1.0
+## 增益段写了 allies、不写 radius 时的范围(地上的椭圆: 横向半径, 纵深半径)
+const DEFAULT_BUFF_RADIUS := Vector2(438.0, 176.0)
 ## 减益(debuff)里可以写的字段 / fx(一招的特效)里可以写的字段: color / size 是程序画的那几个用的, cast / hit 是配了资源的特效(任务 44)
 const DEBUFF_KEYS := ["name", "time", "stats"]
 const FX_KEYS := ["color", "size", "cast", "hit"]
@@ -268,6 +307,30 @@ static func _is_positive(v) -> bool:
 static func _is_number(v) -> bool:
 	return not (v is bool) and (v is int or v is float) and is_finite(float(v))
 
+## 按等级写的数值(任务 73): 一个数(每级一样的)或者 [1 级的值, 每级加多少]。返回它的 Scaled(base = 1 级的值, step = 每级加多少, 普通的数是 0);
+## 不是这两种、或者 1 级的值 < min_base、每级加多少 < min_step 的记一条错误、返回 null(调用的一方当没写)
+static func _scaled(v, where: String, min_base := -INF, min_step := -INF) -> SkillDef.Scaled:
+	var s := SkillDef.Scaled.new()
+	if _is_number(v):
+		s.base = float(v)
+	elif v is Array and (v as Array).size() == 2 and _is_number(v[0]) and _is_number(v[1]):
+		s.base = float(v[0])
+		s.step = float(v[1])
+	else:
+		_fail("%s 要是一个数, 或者 [1 级的值, 每级加多少] 两个数: '%s'" % [where, str(v)])
+		return null
+	if s.base < min_base or s.step < min_step:
+		_fail("%s: 1 级的值要 >= %s、每级加多少要 >= %s: '%s'" % [where, _pretty(min_base), _pretty(min_step), str(v)])
+		return null
+	return s
+
+## 这一招里有没有按等级写的数值(任务 73): 召唤物(ally)的招不许这么写(它的伤害照抄人物的攻击力, 不走 Room.scale_monster)
+static func _is_leveled(move: AttackDef) -> bool:
+	for seg: AttackDef in [move] + move.segments:
+		if seg.damage_step >= 0.0 or seg.ailment_step >= 0.0 or not seg.debuff_steps.is_empty() or not seg.buff_steps.is_empty():
+			return true
+	return false
+
 ## "#rrggbb" -> Color; 写的不像颜色就记一条错误并返回 fallback
 static func _color(v, where: String, fallback: Color) -> Color:
 	if v is String and Color.html_is_valid(v):
@@ -362,6 +425,17 @@ static func _parse_monster(raw: Dictionary) -> void:
 		else:
 			_fail("%s 的 attack 不是一个对象: '%s'" % [where, str(raw["attack"])])
 	def.skills = _parse_skills(raw.get("skills", null), where, def.attack_range)
+	# 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力, 不走 Room.scale_monster, 任务 73): level 和写成了对的数值都不许写
+	if def.ally:
+		var moves: Array[AttackDef] = []
+		if def.attack != null:
+			moves.append(def.attack)
+		for s in def.skills:
+			moves.append(s.attack)
+		for move in moves:
+			if move.skill_level > 0 or _is_leveled(move):
+				_fail("%s: 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力), 不能写 level、数值也不能写成 [1 级的值, 每级加多少]" % where)
+				break
 	def.aggro_range = _number(raw.get("aggro_range", def.aggro_range), "%s 的 aggro_range" % where, 0.0, def.aggro_range)
 	def.attack_cooldown = _number(raw.get("attack_cooldown", def.attack_cooldown), "%s 的 attack_cooldown" % where, 0.0, def.attack_cooldown)
 	def.keep_distance = _number(raw.get("keep_distance", 0.0), "%s 的 keep_distance" % where, 0.0, 0.0)
@@ -415,6 +489,10 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 	var e: Dictionary = v
 	if not checked:
 		_check_keys(e, keys, label)
+	# 这一招的等级(任务 73): 不写 / 写坏了 = 0(跟怪物的等级)
+	var level := 0
+	if e.has("level"):
+		level = _whole(e["level"], "%s 的 level(这一招的等级)" % label, 1, 0)
 	# 默认值都取 AttackDef 自己的, 不在这里另抄一份
 	var move := AttackDef.new()
 	move.anim = str(e.get("anim", DEFAULT_ATTACK_ANIM))
@@ -483,6 +561,7 @@ static func _parse_move(v, label: String, keys: Array, attack_range: float, chec
 		var seg := _segment(hit, move)
 		if first == null:
 			first = seg
+			first.skill_level = level   # 等级是整招的, 只记在第一段上
 			# 一招的 fx.cast / sound 只跟着第一段放(第一段自己写了 fx 的用它的)
 			if first.fx.is_empty():
 				first.fx = move.fx
@@ -532,6 +611,9 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 	if kind == AttackDef.Kind.SUMMON:
 		# 召小弟的那一段(任务 72): 小弟拿自己的攻击打, 这一段只有 kind / from / fx 和它自己的几个字段
 		_check_keys(e, HIT_SUMMON_KEYS + SUMMON_KEYS, label)
+	elif kind == AttackDef.Kind.BUFF:
+		# 增益那一段(任务 73): 不打人, 只有 kind / from / fx 和它自己的几个字段(要做的事写在 buff / heal 里)
+		_check_keys(e, HIT_BUFF_KEYS, label)
 	else:
 		var extra: Array = [] if kind == AttackDef.Kind.MELEE else [SHOT_KEYS, FIELD_KEYS][kind - 1]   # melee 没有多出来的字段
 		_check_keys(e, HIT_COMMON_KEYS + extra, label)
@@ -561,9 +643,18 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 				_fail("%s: 持续区域的范围就是它自己的 radius / reach(地上的一个椭圆), 不用再写 area" % label)
 		AttackDef.Kind.SUMMON:
 			_parse_summon(e, hit, label)
-	if kind != AttackDef.Kind.SUMMON:
+		AttackDef.Kind.BUFF:
+			if not _parse_support(e, hit, label):
+				return {}   # 什么都不做的一段(既没有增益也不回血): 不收
+	if kind != AttackDef.Kind.SUMMON and kind != AttackDef.Kind.BUFF:
 		var d := AttackDef.new()
-		hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
+		if e.get("damage", null) is Array:
+			# 按等级写的伤害(任务 73): [1 级的值, 每级加多少]; 1 级的值取整(每级加多少可以是小数, 算的时候一起取整)
+			var dmg := _scaled(e["damage"], "%s 的 damage" % label, 0.0, 0.0)
+			hit["damage"] = int(dmg.base) if dmg != null else d.damage
+			hit["damage_step"] = dmg.step if dmg != null else -1.0
+		else:
+			hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
 		for key in ["knockback", "launch", "down", "hitstop", "stun"]:
 			hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
 	if kind == AttackDef.Kind.SHOT:
@@ -577,18 +668,55 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 		if not (hit["pierce"] is bool):
 			_fail("%s 的 pierce 只能是 true / false: '%s'" % [label, str(hit["pierce"])])
 			hit["pierce"] = true
-	var debuff := _parse_debuff(e.get("debuff", null), label)
-	if not debuff.is_empty():
-		hit["debuff"] = debuff
-	var ailment := _parse_ailment(e.get("ailment", null), label)
-	if not ailment.is_empty():
-		hit["ailment"] = ailment
+	if kind != AttackDef.Kind.BUFF:
+		var mod := _parse_modifier(e.get("debuff", null), "%s 的 debuff" % label, "debuff", DEBUFF_KEYS)
+		if not (mod[0] as Dictionary).is_empty():
+			hit["debuff"] = mod[0]
+			hit["debuff_steps"] = mod[1]
+		var ailment := _parse_ailment(e.get("ailment", null), label, true)
+		var ailment_step := -1.0   # 持续伤害的每秒百分之几写成了对的: 每级加多少(-1 = 普通的数)
+		if not ailment.is_empty():
+			ailment_step = float(ailment.get("damage_step", -1.0))
+			ailment.erase("damage_step")
+			hit["ailment"] = ailment
+			hit["ailment_step"] = ailment_step
 	if e.has("fx"):
 		hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
-	# 这一段放出去的东西自己的画面(任务 66): 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上; 召小弟的那一段不能写
-	if e.has("visual") and kind != AttackDef.Kind.SUMMON:
+	# 这一段放出去的东西自己的画面(任务 66): 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上; 召小弟 / 增益那一段不能写
+	if e.has("visual") and kind != AttackDef.Kind.SUMMON and kind != AttackDef.Kind.BUFF:
 		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")
 	return hit
+
+## 增益那一段(buff, 任务 73)自己的字段: target / radius / buff / heal。写坏了的换成能用的;
+## 既没有增益也不回血的(什么都不做)返回 false, 这一段不收(错误已经记下了)
+static func _parse_support(e: Dictionary, hit: Dictionary, label: String) -> bool:
+	var target := str(e.get("target", "self"))
+	if target != "self" and target != "allies":
+		_fail("%s 的 target 只能是 self(不写: 只给自己)/ allies(自己 + 周围的同队): '%s'" % [label, str(e.get("target"))])
+		target = "self"
+	hit["allies"] = target == "allies"
+	var radius := DEFAULT_BUFF_RADIUS
+	if e.has("radius"):
+		radius = _size(e.get("radius"), "%s 的 radius" % label, DEFAULT_BUFF_RADIUS)
+	hit["radius"] = radius
+	var buff := {}
+	var steps := {}
+	if e.has("buff"):
+		var mod := _parse_modifier(e["buff"], "%s 的 buff" % label, "buff", BUFF_KEYS)
+		buff = mod[0]
+		steps = mod[1]
+	hit["buff"] = buff
+	hit["buff_steps"] = steps
+	var heal := 0.0
+	if e.has("heal"):
+		var h := _number(e.get("heal"), "%s 的 heal" % label, -INF, 0.0)
+		_positive(h, "%s 的 heal" % label)
+		heal = h if h > 0.0 else 0.0
+	hit["heal"] = heal
+	if (buff as Dictionary).is_empty() and heal <= 0.0:
+		_fail("%s: 增益的那一段要写 buff(给目标上的增益)或者 heal(回目标最大生命的百分之几), 不然什么都不做" % label)
+		return false
+	return true
 
 ## 近身判定的窗口(写法的坑): to 要大于 from; 动作播完这一招就结束了, to 不能比动作还长。
 ## where_to / where_from 是报错时这两个键的名字(普攻的单段简写叫 active_to / active_from, hits 里叫 to / from)
@@ -693,8 +821,10 @@ static func _parse_element(e: Dictionary, label: String) -> AttackDef.Element:
 
 ## 判定段上的异常状态(ailment): {kind, chance: 发动几率(%), time: 持续几秒, damage: 每秒掉攻击力的百分之几(持续伤害才有), level: 异常等级(不写就没有)}。
 ## 数值是普通的数(怪物的招没有等级), 字段的意思和规则见 AilmentDB 的文件头。没写、读不出来的(kind 不是表里的一种 / 持续伤害没写伤害)是空字典;
-## 写坏了的值换成能用的(几率 100、持续 1 秒、超过 100 的几率夹到 100)
-static func _parse_ailment(v, label: String) -> Dictionary:
+## 写坏了的值换成能用的(几率 100、持续 1 秒、超过 100 的几率夹到 100)。
+## leveled = 这一段在 hits 里(任务 73): 持续伤害的 damage 可以写成 [1 级的值, 每级加多少], 读出来的字典里多一个 "damage_step"(调用的一方取走);
+## 普攻的单段简写不认这种写法
+static func _parse_ailment(v, label: String, leveled := false) -> Dictionary:
 	if v == null:
 		return {}
 	var where := "%s 的 ailment" % label
@@ -715,7 +845,14 @@ static func _parse_ailment(v, label: String) -> Dictionary:
 	# damage 只在写了的时候记上: 控制类的写了要报出来(见 AilmentDB.check_spec), 持续伤害的必须写
 	var spec := {"kind": kind, "chance": chance, "time": time if time > 0.0 else 1.0}
 	if v.has("damage"):
-		spec["damage"] = _number(v.get("damage"), "%s 的 damage" % where, 0.0, 0.0)
+		if leveled and v.get("damage") is Array:
+			# 按等级写的(任务 73): [1 级的值, 每级加多少]; 读不出来的不记 damage, 下面 check_spec 会报"持续伤害要写 damage"
+			var dmg := _scaled(v["damage"], "%s 的 damage" % where, 0.0, 0.0)
+			if dmg != null:
+				spec["damage"] = dmg.base
+				spec["damage_step"] = dmg.step
+		else:
+			spec["damage"] = _number(v.get("damage"), "%s 的 damage" % where, 0.0, 0.0)
 	if v.has("level"):
 		spec["level"] = _number(v.get("level"), "%s 的 level" % where, 0.0, 0.0)
 	var problems: Array = []
@@ -724,37 +861,49 @@ static func _parse_ailment(v, label: String) -> Dictionary:
 		_fail(str(problem))
 	return spec if ok else {}
 
-## 打中了给目标上的减益(判定段的 debuff): {name, time: 秒, stats: {属性: 数值}}。
-## 没写、或者名字 / 属性没读出来的是空字典(时间写坏了换成能用的 1 秒)
-static func _parse_debuff(v, label: String) -> Dictionary:
+## 打中了给目标上的减益(判定段的 debuff)/ 增益段给目标上的增益(buff, 任务 73): {name, time: 秒, stats: {属性: 数值}}。
+## 属性的值是普通的数, 也能写成 [1 级的值, 每级加多少](任务 73, 按这一招的等级算; 减益的每级加多少可以是负数——越高级越狠)。
+## 返回 [那一块, 写成了对的键 -> 每级加多少]; 没写、名字 / 属性没读出来的是 [{}, {}](时间写坏了换成能用的 1 秒)。
+## key 是配置里这个字段的名字(debuff / buff), 报错的时候用; keys 是这一块里可以写的字段
+static func _parse_modifier(v, where: String, key: String, keys: Array) -> Array:
 	if v == null:
-		return {}
-	var where := "%s 的 debuff" % label
+		return [{}, {}]
 	if not (v is Dictionary):
 		_fail("%s 不是一个对象: '%s'" % [where, str(v)])
-		return {}
-	_check_keys(v, DEBUFF_KEYS, where)
+		return [{}, {}]
+	_check_keys(v, keys, where)
 	var name := str(v.get("name", ""))
 	if name == "":
-		_fail("%s: 减益要有 name(英文名, 显示在目标头顶)" % where)
+		_fail("%s: %s要有 name(英文名, 显示在目标头顶)" % [where, "增益" if key == "buff" else "减益"])
 	var raw = v.get("stats", {})
 	if not (raw is Dictionary):
 		_fail("%s 的 stats 不是一个对象: '%s'" % [where, str(raw)])
 		raw = {}
 	var stats := {}
+	var steps := {}
 	for k in raw:
-		var key := str(k)
-		if not ItemDB.STAT_INFO.has(key):
-			_fail("%s 的 stats 里有不认识的属性 '%s'(可以用的是 %s)" % [where, key, str(ItemDB.STAT_INFO.keys())])
-		elif _is_number(raw[k]):
-			stats[key] = float(raw[k])
-		else:
-			_fail("%s 的 stats.%s 要是一个数: '%s'" % [where, key, str(raw[k])])
+		var skey := str(k)
+		if not ItemDB.STAT_INFO.has(skey):
+			_fail("%s 的 stats 里有不认识的属性 '%s'(可以用的是 %s)" % [where, skey, str(ItemDB.STAT_INFO.keys())])
+			continue
+		var value := _scaled(raw[k], "%s 的 stats.%s" % [where, skey])
+		if value == null:
+			continue
+		stats[skey] = value.base
+		if value.step != 0.0:
+			steps[skey] = value.step
+	# 增益还能写 armor(这段时间霸不霸体): 先读它, 写坏了报一条——哪怕这一块因为没名字 / 没属性被丢掉
+	var armor := _flag(v.get("armor", false), "%s 的 armor" % where) if key == "buff" else false
 	if name == "" or stats.is_empty():
-		return {}
+		return [{}, {}]
+	var block := {"name": name}
 	var time := _number(v.get("time", 0.0), "%s 的 time" % where, -INF, 0.0)
 	_positive(time, "%s 的 time" % where)
-	return {"name": name, "time": time if time > 0.0 else 1.0, "stats": stats}
+	block["time"] = time if time > 0.0 else 1.0
+	block["stats"] = stats
+	if key == "buff":
+		block["armor"] = armor
+	return [block, steps]
 
 ## 一段判定(上面读出来的字典)拼成 AttackDef: 动作的那些字段(anim / duration / lunge / armor / magic / fx)每一份都带着,
 ## Entity 出招的时候当前是哪一段就用哪一段的
@@ -794,13 +943,20 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 			a.summon_max = int(hit["max"])
 			a.summon_hp = float(hit["hp"])
 			a.summon_stay = bool(hit["stay"])
+		AttackDef.Kind.BUFF:
+			# 增益的那一段(任务 73): 给自己还是周围的同队、地上的椭圆多大、上什么增益(写成了对的属性值记在 buff_steps 里)、回百分之几的血
+			a.buff_allies = bool(hit["allies"])
+			a.buff_radius = hit["radius"]
+			a.buff = hit.get("buff", {})
+			a.buff_steps = hit.get("buff_steps", {})
+			a.heal = float(hit["heal"])
 	if a.kind == AttackDef.Kind.SHOT:
 		a.shot_speed = float(hit["speed"])
 		a.range = float(hit["range"])
 		a.pierce = bool(hit["pierce"])
 	a.visual = hit.get("visual", {})   # 放出去的东西自己的画面(任务 66): 没写是空的, 用程序画的占位
-	if a.kind == AttackDef.Kind.SUMMON:
-		a.damage = 0   # 小弟拿自己的攻击打: 这一段没有伤害和判定框上的其它数值
+	if a.kind == AttackDef.Kind.SUMMON or a.kind == AttackDef.Kind.BUFF:
+		a.damage = 0   # 小弟拿自己的攻击打 / 增益不打人: 这一段没有伤害和判定框上的其它数值
 		a.knockback = 0.0
 		a.launch = 0.0
 		a.down = 0.0
@@ -808,6 +964,7 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 		a.stun = 0.0
 	else:
 		a.damage = int(hit["damage"])
+		a.damage_step = float(hit.get("damage_step", -1.0))   # 按等级写的伤害(任务 73): 每级加多少; -1 = 普通的数
 		a.knockback = float(hit["knockback"])
 		a.launch = float(hit["launch"])
 		a.down = float(hit["down"])
@@ -815,8 +972,10 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 		a.stun = float(hit["stun"])
 		if hit.has("debuff"):
 			a.debuff = hit["debuff"]
+			a.debuff_steps = hit.get("debuff_steps", {})
 		if hit.has("ailment"):
 			a.ailment = hit["ailment"]
+			a.ailment_step = float(hit.get("ailment_step", -1.0))
 	return a
 
 # ---------------------------------------------------------------- 技能
@@ -843,10 +1002,68 @@ static func _parse_skills(v, where: String, attack_range: float) -> Array[Monste
 		_positive(s.weight, "%s 的 weight" % label)
 		if s.weight <= 0.0:
 			s.weight = 1.0
+		s.trigger = _parse_trigger(e.get("trigger", null), label)
 		s.attack = _parse_move(e, label, SKILL_KEYS, attack_range, true)
 		if s.attack != null:
+			# 不打人的招(只有召小弟 / 增益段的, 任务 72 / 73)不写 range = 不限距离: 它们不朝人物打, 站在哪儿都出得了
+			if not e.has("range") and Monster._blow_of(s.attack) == null:
+				s.range = Vector2(0.0, INF)
 			result.append(s)
 	return result
+
+## 技能的触发条件(trigger, 任务 73): 见文件头。写坏了的值换成能用的(那一条当没写); 一条条件都没写 / 不是一个对象 / 写了的几条全都坏了的是 null
+## (当没写)。一个条件键都没写时记一条错误; 写了但全坏了的不重复报(每一处已经各报了一条)
+static func _parse_trigger(v, label: String) -> MonsterDef.Trigger:
+	if v == null:
+		return null
+	var where := "%s 的 trigger" % label
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象: '%s'" % [where, str(v)])
+		return null
+	_check_keys(v, TRIGGER_KEYS, where)
+	var t := MonsterDef.Trigger.new()
+	var any := false       # 有没有一条条件是真的写上了的(写成了 false / 100 / 0 的等于没写)
+	var written := false   # 有没有写过条件键(HP / 目标的状态 / 两个窗口)
+	for key in ["hp_below", "ally_hp_below"]:
+		if v.has(key):
+			written = true
+			var pct := _number(v[key], "%s 的 %s" % [where, key], -INF, 100.0)
+			if pct <= 0.0 or pct > 100.0:
+				_fail("%s 的 %s 要是一个 > 0 且不超过 100 的数(百分之几): '%s'" % [where, key, str(v[key])])
+				pct = 100.0
+			t.set(key, pct)
+			any = any or pct < 100.0
+	for key in ["foe_airborne", "foe_down", "priority"]:
+		if v.has(key):
+			var flag := _flag(v[key], "%s 的 %s" % [where, key])
+			t.set(key, flag)
+			if key != "priority":
+				written = true
+				any = any or flag   # priority 不算条件
+	for key in ["on_hit", "foe_cast"]:
+		if v.has(key):
+			written = true
+			var w = v[key]
+			if w is bool:
+				if w:
+					t.set(key, DEFAULT_REACTION)   # true = 用默认的窗口; false = 这一条不要
+					any = true
+			elif _is_number(w) and float(w) > 0.0:
+				t.set(key, float(w))
+				any = true
+			else:
+				_fail("%s 的 %s 要是一个 > 0 的数(秒), 或者 true(= %s 秒): '%s'" % [where, key, _pretty(DEFAULT_REACTION), str(w)])
+	if v.has("chance"):
+		var chance := _number(v["chance"], "%s 的 chance" % where, -INF, 100.0)
+		if chance <= 0.0 or chance > 100.0:
+			_fail("%s 的 chance 要是一个 > 0 且不超过 100 的数(条件满足的时候出的几率, 百分数): '%s'" % [where, str(v["chance"])])
+			chance = 100.0
+		t.chance = chance
+	if not any:
+		if not written:
+			_fail("%s 里一条触发条件都没写(可以用的是 %s)" % [where, str(TRIGGER_KEYS)])
+		return null
+	return t
 
 ## 技能的使用距离 [最近, 最远]: 两个都是 >= 0 的数、最近 < 最远。不写、写坏了的是 [0, attack_range](贴身才会用)
 static func _parse_range(v, label: String, attack_range: float) -> Vector2:

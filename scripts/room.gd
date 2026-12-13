@@ -428,7 +428,8 @@ func _scale_monster(m: Monster) -> void:
 	scale_monster(m, level, difficulty)
 
 ## 按等级(每级 生命 +HP_PER_LEVEL, 攻击 +DAMAGE_PER_LEVEL)再乘难度给的倍率加强一只怪, 两个倍率乘在一起之后才取整。
-## 普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表),
+## 普攻和每个技能的每一段伤害都乘(Monster.scale_damage: 动作数据是每只怪自己的一份, 不碰怪物表); 写成了对的数值([1 级的值, 每级加多少])不乘这一份,
+## 按这一招自己的等级算、只乘难度的倍率(Monster.scale_level, 任务 73),
 ## 怪物表里的护盾盾值乘生命的那个倍率(Monster.scale_shields)。难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)。
 ## 房间刷出来的怪走 _scale_monster(这个房间的等级 / 难度); 怪召出来的小弟拿主人的等级 / 难度走这一条(Underling.call_)
 static func scale_monster(m: Monster, p_level: int, d: GameData.DifficultyDef) -> void:
@@ -439,6 +440,7 @@ static func scale_monster(m: Monster, p_level: int, d: GameData.DifficultyDef) -
 		damage_scale *= d.damage
 	m.max_hp = roundi(m.max_hp * hp_scale)
 	m.scale_damage(damage_scale)
+	m.scale_level(p_level, 1.0 if d == null else d.damage)   # 写成了对的数值按这一招的等级算(任务 73): 难度的倍率照乘, 按等级加强的那一份它们不吃
 	m.scale_shields(hp_scale)
 	m.difficulty = d
 

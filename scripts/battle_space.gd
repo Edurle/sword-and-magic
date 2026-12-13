@@ -52,6 +52,13 @@ signal shield_absorbed(entity: Entity, kind: int, amount: int)
 signal shield_broken(entity: Entity, kind: int)
 ## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
 signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
+## 人物这一边的一个实体放出了一个技能(人物自己的 skill_cast, 见 Player._skill_goes_off; 读条的读完才算): 怪物听着它反应——
+## 触发条件里写了 foe_cast 的招在这之后的一段窗口里出得了(无色感应那种, 任务 73, 见 Monster._on_foe_cast)
+signal foe_skill_cast(caster: Entity)
+## 怪物的增益段落在同队的实体身上了(任务 73, 见 Monster._support): buff = {"name", "time", "stats"}(见 MonsterDB), source = 谁放的。界面在目标头顶飘它的名字
+signal buff_applied(target: Entity, buff: Dictionary, source: Entity)
+## 一个怪回了血(怪物的增益段, 任务 73): amount = 实际回了多少。界面在它头顶报 +N HP
+signal entity_healed(entity: Entity, amount: int, source: Entity)
 ## 一个实体的读条被打断了(任务 70: 读条期间挨了有受击反应的一下 / 被上了控制类异常状态, 见 Entity._break_cast): 界面在施法条上报一声。
 ## 人物和怪的都有, 由 BattleSpace 汇总
 signal cast_broken(entity: Entity, def: AttackDef)
@@ -150,6 +157,10 @@ func _on_entity_died(entity: Entity) -> void:
 
 func _on_cast_broken(entity: Entity, def: AttackDef) -> void:
 	cast_broken.emit(entity, def)
+
+## 人物放出了一个技能(Player._skill_goes_off 调): 转发 foe_skill_cast(怪物不直接连人物的——人物换房间 / 换地点, 这一个节点一直在)
+func note_skill_cast(caster: Entity) -> void:
+	foe_skill_cast.emit(caster)
 
 func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 	fx_released.emit(entity, def)

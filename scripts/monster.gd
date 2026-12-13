@@ -27,6 +27,12 @@ extends Entity
 ## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)。
 ## 怪物这边召出来的小弟(Underling)也是: 一样的追人、一样的按自己那一行给经验和掉落, 多了"主人 / 期限 / 算房间里的怪"(见 Summoned / Underling)。
 ## 会召小弟的怪(它的招里有 summon 段)把它们记在 _underlings 里: 同时最多带几只、死了带着一起走, 都从这份名单上数
+## 触发条件(任务 73, 怪物表技能的 trigger): 写了的招要条件满足才出得了——自己的生命低于百分之几(狂暴)、同队里有谁缺血、目标在空中 / 倒在地上(追打)、
+## 挨了对方一下之后(反击)、对方放了技能之后(无色感应那种)。条件满足又写了 priority(不写就是)的先出: 不和普攻 / 别的招抽签, 也不等两次出手之间的间隔(见 _pick_move)。
+## 挨打的时刻记在 _hit_at、对方放技能的时刻记在 _cast_at(听 BattleSpace.foe_skill_cast), 都按自己的一只钟(_clock)算; 写了 chance 的按机会掷一次(见 _note_event / _roll_triggers)
+## 增益段(kind = buff, 任务 73): 到了时刻给自己 / 周围的同队上增益(Monster._buffs, 属性并进 _refresh_stats)、回血(见 _release / _support)。
+## 没有效果的(范围里没人回得了血、身上都带着这个增益了)这一招不出(见 _worth_it)
+## 技能等级(任务 73): 一招写了 level 的按它算写成了对的数值, 没写按怪物的等级(Room.scale_monster 调 scale_level)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
 ## 精英房里刷出来的都是精英, Boss 房里排最前面的那只是 Boss, 别的都是普通怪。
@@ -86,6 +92,21 @@ var _stuck := 0.0
 var _base: Dictionary = {}
 ## 它的招召出来的小弟(Underling), 按召出来的先后。死了 / 没了的还留在里面, 用的时候跳过(见 underlings_of); 没召过的是空的
 var _underlings: Array[Underling] = []
+## 身上的增益(任务 73, 自己 / 别的怪的增益段给的): 名字 -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性加成(键 -> 数值), "armor": 霸不霸体, "source": 谁放的"}
+var _buffs: Dictionary = {}
+## 身上的增益里有没有带着霸体的(见 has_super_armor)
+var _buff_armor := false
+## 自己的一只钟(秒, 每个物理帧走, 顿帧 / 受击里也走): 挨打 / 对方放技能的时刻按它记
+var _clock := 0.0
+## 最近一次挨了对方一下 / 对方放了技能是在钟上的什么时候; -INF = 还没有过
+var _hit_at := -INF
+var _cast_at := -INF
+## 每个技能一条(和 skills 一一对应): 写了 chance 的那一次掷过了没(_lucky, 1 = 过了);
+## 上一次看的时候条件满足没(_was_on, 不带事件的触发: 从不满足变成满足的那一刻掷一次)
+var _lucky := PackedByteArray()
+var _was_on := PackedByteArray()
+## 增益的名字 / 头顶状态图标用的颜色(任务 73; 减益是 AilmentDB.DEBUFF_COLOR 的紫)
+const BUFF_COLOR := Color("a5ef7a")
 
 ## 攻击速度(倍率): 身上减速类的异常状态(霜冻, 任务 66)按属性 attack_speed 减它——别的减益怪物不吃(见 _refresh_stats)。
 ## 出招的时候按它把这一招的时间轴压一遍(见 _timed)
@@ -114,9 +135,10 @@ func apply_def(p_def: MonsterDef) -> void:
 	aggro_range = def.aggro_range
 	attack_cooldown = def.attack_cooldown
 	keep_distance = def.keep_distance
-	# 怪物的暴击率物理 / 魔法共用
-	crit_rate = def.crit
-	magic_crit_rate = def.crit
+	_lucky.resize(skills.size())
+	_lucky.fill(0)
+	_was_on.resize(skills.size())
+	_was_on.fill(0)
 	visual_scale = def.scale
 	tint = def.tint
 	drop_table = def.drop_table
@@ -124,7 +146,7 @@ func apply_def(p_def: MonsterDef) -> void:
 	# 没有减益时的各项: 怪物是怪物表里的值(防御不写是 0), 攻击力固定 100(召唤物的换成人物的, 见 Summon.inherit);
 	# 异常抗性是怪物表的 ailment_resist, 属抗是怪物表的 res(没有的属性是 0)
 	_base = {"move_speed": def.move_speed, "hit": def.accuracy, "evasion": def.evasion, "atk": 100.0, "matk": 100.0, "def": def.defense, "mdef": def.magic_defense,
-		"ailment_resist": def.ailment_resist}
+		"ailment_resist": def.ailment_resist, "crit": def.crit, "mcrit": def.crit}
 	for id in ItemDB.ELEMENTS:
 		_base["res_" + id] = float(def.res.get(id, 0.0))
 	_refresh_stats()
@@ -145,7 +167,21 @@ func scale_shields(k: float) -> void:
 		s["amount"] = maxi(1, roundi(float(int(s["amount"])) * k))
 		s["amount_total"] = maxi(1, roundi(float(int(s["amount_total"])) * k))
 
-## 按没有减益时的各项(_base)和身上减益的属性减成重算能力: 移速按百分比, 攻击力 / 防御是加减点数, 命中 / 回避是加百分点。
+## 按地牢的等级把这一只的招按等级算一遍(任务 73): 写成了对的数值(AttackDef.damage_step / ailment_step / debuff_steps / buff_steps)按这一招的等级算出来——
+## 一招写了 level 的用它, 没写用怪物的等级 p_level; 伤害类的再乘 k(难度的倍率; 地牢按等级加强的那一份它们不吃, 见 Room.scale_monster)。
+## 这一招写了等级的, 它的异常状态没写 level 的也按这一招的等级算(写了自己 level 的不动)。算过的再算一遍不会叠上去(见 AttackDef.apply_level)
+func scale_level(p_level: int, k := 1.0) -> void:
+	for move in [attack] + skills:
+		if move == null:
+			continue
+		var lv: int = move.skill_level if move.skill_level > 0 else p_level
+		for seg: AttackDef in [move] + move.segments:
+			seg.apply_level(lv, k)
+			if move.skill_level > 0 and not seg.ailment.is_empty() and not seg.ailment.has("level"):
+				seg.ailment = seg.ailment.duplicate()
+				seg.ailment["level"] = lv
+
+## 按没有减益时的各项(_base)和身上减益 / 增益的属性加成重算能力: 移速 / 攻速按百分比, 攻击力 / 防御是加减点数, 命中 / 回避 / 暴击是加百分点。
 ## 防御不写的怪 def、mdef 是 0, 减防对它没有用; 别的属性减成(四维 / 攻速那些)怪物不吃。
 ## 属抗 / 异常抗性 = 怪物表的 res / ailment_resist + 减益的 res_* / ailment_resist(降抗的减益对怪有用, 和 DNF 的挑衅 / 绿阵一样);
 ## 属强只有减益能给(怪物表里没有属强, 它的伤害是每一招自己的百分比)。
@@ -155,6 +191,9 @@ func _refresh_stats() -> void:
 	if _base.is_empty():
 		return
 	var s := debuff_stats()
+	var gains := buff_stats()
+	for key in gains:
+		s[key] = float(s.get(key, 0.0)) + float(gains[key])
 	for key in ailment_stats():
 		s[key] = float(s.get(key, 0.0)) + float(ailment_stats()[key])
 	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
@@ -166,6 +205,9 @@ func _refresh_stats() -> void:
 	accuracy = float(_base["hit"]) + float(s.get("hit", 0.0))
 	evasion = maxf(0.0, float(_base["evasion"]) + float(s.get("evasion", 0.0)))
 	ailment_resist = float(_base.get("ailment_resist", 0.0)) + float(s.get("ailment_resist", 0.0))
+	# 暴击(任务 73): 怪物的暴击率物理 / 魔法共用, 所以 crit 两个都加; mcrit 只加魔法的那一个。夹在 0 以上
+	crit_rate = maxf(0.0, float(_base["crit"]) + float(s.get("crit", 0.0)))
+	magic_crit_rate = maxf(0.0, float(_base["mcrit"]) + float(s.get("crit", 0.0)) + float(s.get("mcrit", 0.0)))
 	element_power.clear()
 	element_resist.clear()
 	for i in ItemDB.ELEMENTS.size():
@@ -175,6 +217,85 @@ func _refresh_stats() -> void:
 
 func _on_debuffs_changed() -> void:
 	_refresh_stats()
+
+# ---------------------------------------------------------------- 增益(任务 73)
+## 给自己上增益 b({"name", "time", "stats", "armor"}, 见 MonsterDB 的文件头), source = 谁放的(自己的增益段 / 别的怪的)。和减益一个规矩:
+## 同名的算一种、不叠加——再上一次剩下的时间取长的、属性换成新的。死了 / 正在消失的(召唤物 / 小弟到时间了)不上。返回上没上
+func apply_buff(b: Dictionary, source: Entity) -> bool:
+	if is_dead() or is_gone():
+		return false
+	var name := str(b["name"])
+	var old: Dictionary = _buffs.get(name, {})
+	_buffs[name] = {
+		"left": maxf(float(b["time"]), float(old.get("left", 0.0))),
+		"total": maxf(float(b["time"]), float(old.get("total", 0.0))),
+		"stats": b["stats"], "armor": bool(b.get("armor", false)), "source": source,
+	}
+	_on_buffs_changed()
+	return true
+
+## 增益的时间往下走, 到点的去掉。每帧都走(顿帧 / 受击里也走)
+func _tick_buffs(delta: float) -> void:
+	if _buffs.is_empty():
+		return
+	var expired := false
+	for name in _buffs:
+		_buffs[name]["left"] = float(_buffs[name]["left"]) - delta
+		expired = expired or float(_buffs[name]["left"]) <= 0.0
+	if not expired:
+		return
+	for name in _buffs.keys():
+		if float(_buffs[name]["left"]) <= 0.0:
+			_buffs.erase(name)
+	_on_buffs_changed()
+
+## 身上增益的属性合计: 键 -> 数值(和减益 / 人物的增益是同一套键, 见 ItemDB.STAT_INFO)
+func buff_stats() -> Dictionary:
+	var totals := {}
+	for b in _buffs.values():
+		for key in b["stats"]:
+			totals[key] = float(totals.get(key, 0.0)) + float(b["stats"][key])
+	return totals
+
+## 身上挂没挂着叫这个名字的增益
+func has_buff(name: String) -> bool:
+	return _buffs.has(name)
+
+## 这个增益还剩几秒(没有的是 0)
+func buff_left(name: String) -> float:
+	return float((_buffs[name] as Dictionary).get("left", 0.0)) if _buffs.has(name) else 0.0
+
+## 身上的增益变了(上了 / 到点了 / 死了清掉): 有没有带霸体的重认, 能力重算
+func _on_buffs_changed() -> void:
+	_buff_armor = false
+	for b in _buffs.values():
+		if bool(b["armor"]):
+			_buff_armor = true
+	_refresh_stats()
+
+## 增益里带了 armor 的, 这段时间霸体(人物 buff 的 armor 一样, 见 Player.has_super_armor)
+func has_super_armor() -> bool:
+	return super() or _buff_armor
+
+## 身上的状态多出增益那一截(排在减益后面; 头顶的状态图标 / 悬停时写的那一列字都读它, 见 MonsterTag)
+func statuses() -> Array[Dictionary]:
+	var result := super()
+	for name in _buffs:
+		var b: Dictionary = _buffs[name]
+		result.append({"name": str(name), "color": BUFF_COLOR, "left": float(b["left"]), "total": float(b["total"]), "control": false})
+	return result
+
+## 同一个房间里、同队的、活着的怪(召唤物 / 小弟也看队伍), 不含自己; 正在消失的不算
+func _teammates() -> Array[Monster]:
+	var result: Array[Monster] = []
+	if battle == null:
+		return result
+	for e in battle.entities:
+		var m := e as Monster
+		if m == null or m == self or m.team != team or m.arena != arena or m.is_dead() or m.is_gone():
+			continue
+		result.append(m)
+	return result
 
 ## 怪物表里写了对哪几种异常状态绝对免疫(immune); 召唤物也是怪物表里的一种, 一样看
 func is_immune_to(kind: String) -> bool:
@@ -195,6 +316,16 @@ func _ready() -> void:
 	if tag != null:
 		add_child(tag)
 	hit_taken.connect(_on_hit_taken)
+	# 对方(人物这一边)放了技能: 触发条件里写了 foe_cast 的招听它(任务 73)。这个节点没了连接自己断
+	if battle != null and not battle.foe_skill_cast.is_connected(_on_foe_cast):
+		battle.foe_skill_cast.connect(_on_foe_cast)
+
+## 每个物理帧: 自己的钟走一步, 身上增益的时间往下走(顿帧 / 受击里也走), 再走 Entity 的; 最后看一眼不带事件的触发条件有没有"从不满足变成满足"(写了 chance 的在这一刻掷)
+func _physics_process(delta: float) -> void:
+	_clock += delta
+	_tick_buffs(delta)
+	super(delta)
+	_roll_triggers()
 
 ## 头顶的信息: 普通怪有一个, 召唤物没有(返回 null)
 func _make_tag() -> MonsterTag:
@@ -202,9 +333,77 @@ func _make_tag() -> MonsterTag:
 	t.z_index = TAG_Z_INDEX
 	return t
 
-func _on_hit_taken(_target: Entity, _attacker: Entity, _hitbox: Hitbox) -> void:
+## 挨了一下(人物这一边打的才算, 陷阱 / 自己这边的不发 hit_taken): 记下挨打的时刻——触发条件里写了 on_hit 的招在这之后的一段窗口里出得了(反击, 任务 73)
+func _on_hit_taken(_target: Entity, attacker: Entity, _hitbox: Hitbox) -> void:
 	if tag != null:
 		tag.poke()
+	if attacker.team != team:
+		_hit_at = _clock
+		_note_event("on_hit")
+
+## 对方放了一个技能(人物的 skill_cast, 见 BattleSpace.foe_skill_cast): 记下时刻——写了 foe_cast 的招在这之后的一段窗口里出得了(任务 73)
+func _on_foe_cast(caster: Entity) -> void:
+	if caster.team != team:
+		_cast_at = _clock
+		_note_event("foe_cast")
+
+## 一次事件来了(挨了一下 / 对方放了技能): 触发条件里写了这一条、又写了 chance 的技能, 每一次事件掷一次几率(窗口按"距这一次事件多久"看, 见 _trigger_met)
+func _note_event(key: String) -> void:
+	for i in skills.size():
+		var t: MonsterDef.Trigger = def.skills[i].trigger
+		if t == null or t.chance >= 100.0 or float(t.get(key)) <= 0.0:
+			continue
+		_lucky[i] = 1 if randf() * 100.0 < t.chance else 0
+
+## 每帧看一眼不带事件的触发条件(狂暴 / 追打 / 同队缺血那种): 写了 chance 的, 条件从不满足变成满足的那一刻掷一次, 一直满足着不重复掷
+func _roll_triggers() -> void:
+	var foe := _foe()
+	for i in skills.size():
+		var t: MonsterDef.Trigger = def.skills[i].trigger
+		if t == null or t.by_event() or t.chance >= 100.0:
+			continue
+		var met := _state_met(t, foe)
+		if met and not bool(_was_on[i]):
+			_lucky[i] = 1 if randf() * 100.0 < t.chance else 0
+		_was_on[i] = 1 if met else 0
+
+## 触发条件里跟事件无关的那几条现在满足没: 自己的生命 / 同队里有没有谁缺血、目标在不在空中 / 倒没倒在地上。没写的几条不看
+func _state_met(t: MonsterDef.Trigger, foe: Entity) -> bool:
+	if t.hp_below < 100.0 and float(hp) * 100.0 >= float(max_hp) * t.hp_below:
+		return false
+	if t.ally_hp_below < 100.0 and not _ally_hurt(t.ally_hp_below):
+		return false
+	if foe != null:
+		if t.foe_airborne and not foe.is_airborne():
+			return false
+		if t.foe_down and foe.state != State.DOWN:
+			return false
+	return true
+
+## 自己或者同一个房间里的同队实体里, 有没有一只的生命低于百分之几
+func _ally_hurt(pct: float) -> bool:
+	if float(hp) * 100.0 < float(max_hp) * pct:
+		return true
+	for m in _teammates():
+		if float(m.hp) * 100.0 < float(m.max_hp) * pct:
+			return true
+	return false
+
+## 技能 i 的触发条件现在满足没(没写 trigger 的恒满足; 出招条件之外的另一道门, 见 _pick_move)。
+## 写了的几条要同时满足: 跟事件无关的那几条看现在(_state_met); on_hit / foe_cast 看距上一次事件过了多久(窗口内才算);
+## 写了 chance 的还要那一次掷过了(带事件的每来一次事件掷一次, 见 _note_event; 不带的在条件从不满足变成满足的那一刻掷一次, 见 _roll_triggers)。
+## 没给目标(离线查 _pick_move 的距离)时, 跟目标有关的那几条不算
+func _trigger_met(i: int, foe: Entity) -> bool:
+	var t: MonsterDef.Trigger = def.skills[i].trigger
+	if t == null:
+		return true
+	if not _state_met(t, foe):
+		return false
+	if t.on_hit > 0.0 and _clock - _hit_at > t.on_hit:
+		return false
+	if t.foe_cast > 0.0 and _clock - _cast_at > t.foe_cast:
+		return false
+	return t.chance >= 100.0 or bool(_lucky[i])
 
 ## 等级压制按自己的等级算(见 Entity.hit_chance)
 func combat_level() -> int:
@@ -276,7 +475,9 @@ func _tick_behavior(delta: float) -> void:
 	# 站位: 走到离目标 hold 这么远就停下(下面第一条: 没有招够得着的除外)。普通怪是攻击距离的 7 成半(实体之间不卡位, 站太近了堆在一起), 远程怪是 keep_distance
 	var hold := keep_distance if keep_distance > 0.0 else attack_range * 0.75
 	var aligned := _depth_reaches(foe)
-	if aligned and _use_move(foe):
+	# 出招不先问"纵深对没对上": 打人的招够不够得着按每一招自己看(_pick_move 里的 _move_reaches, 横向和纵深都在里头);
+	# 不打人的招(召小弟 / 增益, 任务 72 / 73)站在哪儿都出得了——狂暴 / 反击那种不该因为它还没凑到人物的纵深就憋着(任务 73)
+	if _use_move(foe):
 		return
 	var want := Vector2.ZERO
 	if aligned:
@@ -316,16 +517,16 @@ func _depth_reaches(foe: Entity) -> bool:
 	return not has_blow
 
 ## 这一招里打人的那一段(近身判定 / 飞行物 / 持续区域里排最前面的那段): 够不够得着人物按它看。
-## 只有召小弟的段(kind = summon, 任务 72)的招是 null——那种招不打人, 站在哪儿都出得了
+## 只有召小弟的段(kind = summon, 任务 72)/ 增益段的(kind = buff, 任务 73)的招是 null——那种招不打人, 站在哪儿都出得了
 static func _blow_of(move: AttackDef) -> AttackDef:
 	for seg: AttackDef in [move] + move.segments:
-		if seg.kind != AttackDef.Kind.SUMMON:
+		if seg.kind != AttackDef.Kind.SUMMON and seg.kind != AttackDef.Kind.BUFF:
 			return seg
 	return null
 
 ## 这一招现在够不够得着 foe(给了目标才问, 出招条件的一半): 近身判定是放在自己脚底上的一块, 出手的那一刻够不着就是够不着——
 ## 所以横向和纵深一起看(地上的范围碰没碰到它的受击圆, 朝向按"朝着它"); 飞行物 / 持续区域放出去之后还在飞 / 开在前面,
-## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)。只有召小弟的段的招不打人, 算够得着(距离只看技能自己的 range)
+## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)。只有召小弟 / 增益段的招不打人, 算够得着(距离只看技能自己的 range)
 func _move_reaches(move: AttackDef, foe: Entity) -> bool:
 	var blow := _blow_of(move)
 	if blow == null:
@@ -402,21 +603,36 @@ func _compress(def: AttackDef) -> void:
 	def.lunge = def.lunge * attack_speed
 	def.speed = attack_speed
 
-## 现在出哪一招(和 DNF 的怪物一样, 按冷却和距离决定): 目标在横向 dist_x 处, 先看两次出手之间的间隔过了没有(_cooldown, 没过什么招都不出),
-## 再在"冷却好了、距离合适"的招里按权重抽一个——普攻(权重 1, 距离 0 ~ attack_range)和每个技能(自己的冷却和 range, 见 MonsterDef.Skill)。
-## 给了 foe 的, 还要这一招现在够得着它的受击圆(_move_reaches: 近身的横向和纵深都看, 飞行物 / 持续区域只看纵深); 不给 foe 只看横向(离线查用)
-## 一个都没有返回 NO_MOVE; 出普攻返回 BASIC; 不然返回 skills 里的序号
+## 现在出哪一招(和 DNF 的怪物一样, 按冷却和距离决定): 目标在横向 dist_x 处。能出的招 = 冷却好了、距离合适、触发条件满足(任务 73)、放了有效果的招里,
+## 普攻(权重 1, 距离 0 ~ attack_range)和每个技能(自己的冷却和 range, 见 MonsterDef.Skill)按权重抽一个。
+## 两次出手之间的间隔(_cooldown)没到的时候, 普攻和普通的招都不出; 触发条件满足、又写了 priority 的招(不写就是)不等它——
+## 也不和别的抽签: 有这样的就只在它们里头按权重抽(反击 / 狂暴那种"条件一到马上出", 任务 73)。
+## 给了 foe 的, 打人的招还要现在够得着它的受击圆(_move_reaches: 近身的横向和纵深都看, 飞行物 / 持续区域只看纵深); 不给 foe 只看横向(离线查用, 跟目标有关的触发条件也不看)
+## 一个都出不了返回 NO_MOVE; 出普攻返回 BASIC; 不然返回 skills 里的序号
 func _pick_move(dist_x: float, foe: Entity = null) -> int:
-	if _cooldown > 0.0:
-		return NO_MOVE   # 两次出手之间的间隔还没到: 普攻和技能都不出
-	var pool: Array[int] = []
-	if attack != null and dist_x <= attack_range and (foe == null or _move_reaches(attack, foe)):
+	var pool: Array[int] = []   # 间隔到了才出的: 普攻 + 普通的招(和没写 priority 的触发的招)
+	var hot: Array[int] = []    # 触发条件满足了、写了 priority 的招: 先出
+	if _cooldown <= 0.0 and attack != null and dist_x <= attack_range and (foe == null or _move_reaches(attack, foe)):
 		pool.append(BASIC)
 	for i in skills.size():
 		var s: MonsterDef.Skill = def.skills[i]
-		if _skill_cooldowns[i] <= 0.0 and dist_x >= s.range.x and dist_x <= s.range.y \
-				and (foe == null or _move_reaches(skills[i], foe)):
-			pool.append(i)
+		if _skill_cooldowns[i] > 0.0 or dist_x < s.range.x or dist_x > s.range.y:
+			continue
+		if foe != null and not _move_reaches(skills[i], foe):
+			continue
+		if not _trigger_met(i, foe) or not _worth_it(skills[i]):
+			continue
+		if s.trigger != null and s.trigger.priority:
+			hot.append(i)
+			if _cooldown > 0.0:
+				continue
+		if _cooldown > 0.0:
+			continue
+		pool.append(i)
+	return _weighted_pick(hot if not hot.is_empty() else pool)
+
+## 在 pool(普攻 BASIC / 技能的序号)里按权重抽一个; 空的是 NO_MOVE。(不叫 _draw: 那是 CanvasItem 画画的那一个, 签名对不上是解析错)
+func _weighted_pick(pool: Array[int]) -> int:
 	if pool.is_empty():
 		return NO_MOVE
 	var total := 0.0
@@ -428,6 +644,35 @@ func _pick_move(dist_x: float, foe: Entity = null) -> int:
 		if roll <= 0.0:
 			return i
 	return pool[pool.size() - 1]
+
+## 这一招现在放了有没有效果(出招条件的另一道门, 任务 73): 带打人的段(近身判定 / 飞行物 / 持续区域)或者召小弟的段的照旧算有——
+## 只带增益段的招(给自己 / 同队上增益、回血)要看范围里有没有目标回得了血、或者身上还没有这个增益(带着的不再刷新, 到时间没了才再上)。怪物不白放
+func _worth_it(move: AttackDef) -> bool:
+	for seg: AttackDef in [move] + move.segments:
+		if seg.kind != AttackDef.Kind.BUFF:
+			return true
+	for seg: AttackDef in [move] + move.segments:
+		for m in _support_targets(seg):
+			if _support_works(seg, m):
+				return true
+	return false
+
+## 增益段 seg 放在 m 身上有没有效果: 回得了血(没满血), 或者这个增益 m 身上还没有
+func _support_works(seg: AttackDef, m: Monster) -> bool:
+	if seg.heal > 0.0 and m.hp < m.max_hp:
+		return true
+	return not seg.buff.is_empty() and not m.has_buff(str(seg.buff["name"]))
+
+## 增益段 seg 的目标: 只给自己的就是自己; allies 的是自己 + 脚底的受击圆落在它周围那个地上的椭圆里的同队实体
+func _support_targets(seg: AttackDef) -> Array[Monster]:
+	var result: Array[Monster] = [self]
+	if not seg.buff_allies:
+		return result
+	var area := HitArea.ellipse(0.0, 0.0, seg.buff_radius.x, seg.buff_radius.y)
+	for m in _teammates():
+		if area.meets_circle(global_position, 1, m.global_position, m.circle_radius()):
+			result.append(m)
+	return result
 
 func _apply_velocity() -> void:
 	if is_rooted():
@@ -445,6 +690,8 @@ func _apply_velocity() -> void:
 func die() -> void:
 	if is_dead():
 		return
+	_buffs.clear()   # 死了身上的增益也不要了(同减益; 头顶的状态 / 霸体跟着没了)
+	_buff_armor = false
 	_dismiss_underlings()
 	_drop_rewards()
 	super()
@@ -457,8 +704,13 @@ func is_gone() -> bool:
 
 ## 一段判定到了时刻(人物和怪物共用的那一份在 Entity._release: 近身判定 / 飞行物 / 持续区域)。怪物的招里 kind 是 summon 的那一段
 ## 是召小弟: 在自己身边召出一只(Underling.call_), 记进 _underlings。同一个主人同时最多带 summon_max 只这一种小弟——
-## 已经带满了这一段就什么都不召(死了一只才补, 不把活着的换掉; 人物的召唤物是超了最早的消失, 见 Player._release)
+## 已经带满了这一段就什么都不召(死了一只才补, 不把活着的换掉; 人物的召唤物是超了最早的消失, 见 Player._release)。
+## kind 是 buff 的那一段是增益(任务 73): 给目标上增益 / 回血(_support)
 func _release(seg: AttackDef) -> void:
+	if seg.kind == AttackDef.Kind.BUFF:
+		fx_released.emit(self, seg)   # 这一段自己配的特效 / 声音照放(别的段在 Entity._release 里发)
+		_support(seg)
+		return
 	if seg.kind != AttackDef.Kind.SUMMON:
 		super(seg)
 		return
@@ -471,6 +723,17 @@ func _release(seg: AttackDef) -> void:
 	var u := Underling.call_(world, arena, self, seg)
 	if u != null:
 		_underlings.append(u)
+
+## 增益段到了时刻(任务 73): 每个目标回 seg.heal 百分比的最大生命(满了的不回, 回了多少发 entity_healed——界面在它头顶报 +N HP)、
+## 上 seg.buff 这个增益(Monster.apply_buff: 同名的不叠加、时间取长的; 发 buff_applied——界面飘它的名字)。目标见 _support_targets
+func _support(seg: AttackDef) -> void:
+	for m in _support_targets(seg):
+		if seg.heal > 0.0:
+			var restored := m.restore_hp(roundi(seg.heal * float(m.max_hp) / 100.0))
+			if restored > 0 and battle != null:
+				battle.entity_healed.emit(m, restored, self)
+		if not seg.buff.is_empty() and m.apply_buff(seg.buff, self) and battle != null:
+			battle.buff_applied.emit(m, seg.buff, self)
 
 ## 它现在还带着的小弟(不分哪一种), 按召出来的先后; 正在消失的 / 死了的不算。顺手把 _underlings 里已经没了的清掉
 func living_underlings() -> Array[Underling]:
