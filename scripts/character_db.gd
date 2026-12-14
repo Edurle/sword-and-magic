@@ -42,11 +42,13 @@ extends RefCounted
 ##                                盾值 = 护盾一共能吸收多少对得上的伤害, 扣完就碎。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
 ##                          combo: {"timeout": 连击数的窗口(秒, > 0; 不写 3)}——最后一下打中之后这么多秒不再打中, 连击数就归零(和 DNF 右上角的
 ##                                hit 计数一样, 规则在 ComboCounter / BattleSpace, 界面在 HUD)
-##                          area(任务 64, 纵轴判定的两个数): {"hurt_radius": 人物的受击圆的半径(像素, > 0, 不写 32),
+##                          area(任务 64, 纵轴判定的两个数): {"hurt_radius": 人物的受击圆的半径的默认值(像素, > 0, 不写 32; 职业表里职业链上写了 hurt_radius 的职业用职业表的,
+##                                任务 75, 见 JobDB.hurt_radius; 怪物表里不写 attack_range 的怪按最长的一招算距离时加的也是它),
 ##                                "depth": 判定段没写自己的范围时在地上的纵深(像素, > 0, 不写 64 = 一格)}
 ##                                人物 / 怪物的攻击和技能在地面上有一块范围(HitArea: 矩形 / 圆 / 椭圆, 技能表 / 怪物表的判定段写 area), 目标有一个
 ##                                受击圆(圆心 = 脚底): 两者重合、并且高度上也重合, 才打得着(规则在 Hitbox.reaches / BattleSpace._resolve)。
-##                                受击圆的半径: 人物用这里的 hurt_radius; 怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(见 Entity.circle_radius)。
+##                                受击圆的半径: 人物用职业表的(职业链上最近的一档写的, 见 JobDB.hurt_radius), 职业链上一直没写才是这里的 hurt_radius;
+##                                怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(见 Entity.circle_radius / Breakable.circle_radius)。
 ##                                depth 是近身判定 / 飞行物不写 area 时的纵深(横向照 box, 以脚底为中点)——不写就是一格, 和老规则"同格才打得着"一样宽
 ##                          cooldown(任务 67): {"max_reduction": 冷却缩减的上限(%, 0 ~ 100 之间; 不写 70)}——冷却缩减(cdr)和冷却恢复速度(cd_recovery, 都是
 ##                                ItemDB.STAT_INFO 里的属性)合起来, 技能的冷却最短缩到技能表的 (1 - 它%), 和 DNF 一样(出处记在任务 67 的记录里)。
@@ -246,7 +248,8 @@ static var _ailment_time := DEFAULT_AILMENT_TIME
 static var _shield_amount: Dictionary = {}
 ## 连击数的窗口(秒): 最后一下打中之后这么久不再打中就归零
 static var _combo_timeout := DEFAULT_COMBO_TIMEOUT
-## 受击圆的半径(像素, 任务 64): 人物用的(怪物 / 可破坏物用自己表里的 hurt_radius, 不写取占地宽度的一半, 不看这里); 判定段不写 area 时在地上的默认纵深(像素)
+## 受击圆的半径的默认值(像素, 任务 64): 职业链上没写 hurt_radius 的职业的人物用的(任务 75, 见 JobDB.hurt_radius; 怪物 / 可破坏物用自己表里的 hurt_radius,
+## 不写取占地宽度的一半, 不看这里; 怪物表不写 attack_range 的怪算最长的一招时加的也是它, 见 MonsterDB._longest_reach); 判定段不写 area 时在地上的默认纵深(像素)
 static var _hurt_radius := DEFAULT_HURT_RADIUS
 static var _hit_depth := DEFAULT_HIT_DEPTH
 ## 冷却缩减的上限(%): 冷却缩减 + 冷却恢复速度合起来最多缩掉这么多(任务 67)
@@ -1016,9 +1019,10 @@ static func shield_amount(kind: int) -> float:
 	return float(_shield_amount.get(SHIELD_IDS[kind], DEFAULT_SHIELD_AMOUNT))
 
 # ---------------------------------------------------------------- 纵轴判定(任务 64)
-## 人物的受击圆的半径(像素, 任务 64): 圆心 = 脚底, 别人的攻击 / 技能在地上的范围(HitArea)和它重合才打得着。
-## 人物用它(Player._ready 读进来); 怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(Entity.circle_radius / Breakable.circle_radius)。
-## 规则在 Hitbox.reaches
+## 人物的受击圆的半径的默认值(像素, 任务 64): 圆心 = 脚底, 别人的攻击 / 技能在地上的范围(HitArea)和它重合才打得着。
+## 职业链上一直没写 hurt_radius 的职业的人物用它(职业表写了的用职业表的: 人物读的是 JobDB.hurt_radius, 见 Player._sync_hurt_radius, 任务 75;
+## 这里给的是它兜底的那一个); 怪物 / 可破坏物用自己表里的 hurt_radius, 不写 = 占地宽度的一半(Entity.circle_radius / Breakable.circle_radius);
+## 怪物表不写 attack_range 的怪算最长的一招时加的也是它(MonsterDB._longest_reach)。规则在 Hitbox.reaches
 static func hurt_radius() -> float:
 	ensure_loaded()
 	return _hurt_radius

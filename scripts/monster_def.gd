@@ -97,7 +97,9 @@ var skills: Array[Skill] = []
 var crit := 0.0
 var accuracy := 0.0
 var evasion := 0.0
-## 人物的受击圆在某一招的纵深范围里、横向距离不超过它时, 那一招出得了(任务 64, 见 Monster._pick_move)
+## 普攻出的条件之一(任务 64, 见 Monster._pick_move): 目标离自己的横向距离不超过它(另外还要招够得着目标的受击圆, 见 Monster._move_reaches);
+## 站位的横向距离按它的 7 成半算, 技能不写 range 时的默认值也是它。怪物表里写了 attack_range 用写的; 不写 / 写坏了的读表的时候按自己最长的那一招算
+## (MonsterDB._longest_reach, 任务 75)。这里的 165 是一招近身的都没有时的值
 var attack_range := 165.0
 ## 玩家横向距离小于它时追击
 var aggro_range := 1152.0

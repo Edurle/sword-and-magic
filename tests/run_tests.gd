@@ -16,6 +16,8 @@ extends Node
 ## + 近身判定 = 放出去的一个不动的判定区(静止的弹幕: 判定窗口一到出现在施放者脚边、之后不跟着人走, 自己会没, 打断了跟着没; 出招中身体的包围盒不变)
 ## + 一张图当怪物的画面(任务 65: 怪物表的 picture——生成的怪物图, 不用做场景 / 不用切序列帧, 站 / 走 / 出招 / 受击 / 倒地 / 起身 / 死亡都是程序动的; picture 的写法和校验、动作 / 姿势 / 朝向 / 包围盒的规则、希尔瓦娜八个地牢的刷怪表)
 ## + 纵轴判定(任务 64: 打不打得着 = 这一段在地上的范围[矩形 / 圆 / 椭圆, 技能表 / 怪物表的 area]碰到目标脚底的受击圆[hurt_radius] + 高度重合; 原来按纵深格判是它的简化; 几何、配置和校验、规则、怪物 AI 按每一招的范围出手、状态面板的文案)
+## + 纵轴判定的收尾(任务 75: 怪物表不写 attack_range 的按自己最长的那一招算、技能不写 range 的默认值跟着走; 职业表每一档的 hurt_radius——人物的受击圆按职业来、沿链继承、换职业跟着换; 陷阱碰到受击圆就算踩上 / 挨打;
+##   前冲不算进出招条件——近身判定放出去就不动, 多段招按头一段够得着才出手)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
@@ -1695,6 +1697,9 @@ func _run() -> void:
 	await _test_ai_posts()
 	await _test_ai_retreat()
 	await _test_ai_ui()
+	print("=== ground range wrap-up (task 75): attack_range derived from the longest move, a class's hurt radius, traps meeting the hurt circle; lunge left out of the strike condition (config, rules) ===")
+	_test_reach_config()
+	await _test_reach_rules()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -18668,9 +18673,9 @@ func _test_monster_moves_config() -> void:
 		and summoner.skills[1].attack.active_to == summoner.skills[1].attack.active_from and summoner.skills[1].attack.shot_speed == MonsterDB.DEFAULT_SHOT_SPEED
 		and summoner.exp == 0 and summoner.defense == 0.0,
 		"MONSTER MOVE VALIDATION: a skill with no usable hit is dropped, a summon naming a missing creature is kept and reported (the summoner keeps both skills); a release later than the motion is pulled back to its end; a fractional exp and a negative defense become 0")
-	_check(badskill != null and badskill.skills.size() == 4 and badskill.skills[0].range == Vector2(0.0, 165.0) and badskill.skills[0].cooldown == 5.0 and badskill.skills[0].weight == 1.0
+	_check(badskill != null and badskill.skills.size() == 4 and badskill.skills[0].range == Vector2(0.0, 53.0) and badskill.skills[0].cooldown == 5.0 and badskill.skills[0].weight == 1.0
 		and badskill.skills[0].attack.segments.size() == 2,
-		"MONSTER MOVE VALIDATION: a broken skill range / cooldown / weight fall back to the attack range, 5 s and a weight of 1; overlapping hits are still all read")
+		"MONSTER MOVE VALIDATION: a broken skill range / cooldown / weight fall back to the attack range (this monster writes none, so it is derived from its longest move: 21 + the hurt circle 32 = 53, task 75), 5 s and a weight of 1; overlapping hits are still all read")
 	var poor: AttackDef = badskill.skills[1].attack if badskill != null and badskill.skills.size() > 1 else null
 	var swamp: AttackDef = badskill.skills[2].attack if badskill != null and badskill.skills.size() > 2 else null
 	var weak: AttackDef = badskill.skills[3].attack if badskill != null and badskill.skills.size() > 3 else null
@@ -36401,8 +36406,8 @@ func _test_trigger_config() -> void:
 		and lord.skills[10].trigger.chance == 50.0 and lord.skills[10].trigger.foe_cast == 1.0 and lord.skills[10].trigger.by_event(),
 		"TRIGGER CONFIG: on_hit / foe_cast read seconds, the two pursuit flags read in, chance reads a percentage and priority may be turned off")
 	_check(lord.skills[0].range == Vector2(0.0, INF) and shaman.skills[0].range == Vector2(0.0, INF) and shaman.skills[1].range == Vector2(0.0, INF)
-		and shaman.skills[2].range == Vector2(0.0, INF) and lord.skills[1].range == Vector2(0.0, 165.0) and lord.skills[9].range == Vector2(0.0, 165.0),
-		"TRIGGER CONFIG: a move that strikes nobody (a support segment only) reads an unlimited range when none is written; a striking one still defaults to the attack range")
+		and shaman.skills[2].range == Vector2(0.0, INF) and lord.skills[1].range == Vector2(0.0, 252.0) and lord.skills[9].range == Vector2(0.0, 252.0),
+		"TRIGGER CONFIG: a move that strikes nobody (a support segment only) reads an unlimited range when none is written; a striking one still defaults to the attack range (the berserker writes none, so it is derived from its longest move: 220 + the hurt circle 32 = 252, task 75)")
 	var copy := MonsterDB.spawn("t_berserker")
 	_check(copy != null and copy.skills.size() == 11 and copy._lucky.size() == 11 and copy._was_on.size() == 11 and copy._hit_at == -INF and copy._cast_at == -INF
 		and copy._buffs.is_empty() and not copy._buff_armor and copy.def.skills[0].trigger == rage,
@@ -38053,3 +38058,451 @@ func _test_ai_ui() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 	_check(MonsterDB.errors.is_empty(), "AI UI: the real monster table is back")
+
+
+# ---------------------------------------------------------------- 纵轴判定的收尾(任务 75): 配置和校验
+## 怪物表: 不写 attack_range 的怪按自己最长的近身那一招算(打人的头一段在地上的范围的远端 + 人物表的受击圆; 矩形 / 圆 / 椭圆都认), 写了的用写的;
+## 飞行物 / 持续区域不算, 一招近身的都没有是 165; 技能不写 range 的默认值 [0, attack_range] 跟着算出来的走, 不打人的照旧不限距离; 写坏了的各报一条。
+## 职业表: 每一档的 hurt_radius(受击圆的半径)——沿链继承、最近的管用、一直没写 = 人物表的 combat.area.hurt_radius; 写坏了报一条、当没写
+func _test_reach_config() -> void:
+	MonsterDB.ensure_loaded()
+	# 只跑这几个测试的时候别的表还没读过: 先让会对着怪物表读的那几份对着真的读一遍(同 _test_ai_config)
+	WorldDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	QuestDB.ensure_loaded()
+	AchievementDB.ensure_loaded()
+	CharacterDB.ensure_loaded()
+	JobDB.ensure_loaded()
+	var r := CharacterDB.hurt_radius()
+	_check(is_equal_approx(r, 32.0) and is_equal_approx(MonsterDef.new().attack_range, 165.0) and MonsterDB.RANGE_UNSET.x < 0.0,
+		"REACH CONFIG: the character table's hurt circle is 32 px and a monster definition outside any table keeps the old default attack_range 165  [%.0f]" % r)
+
+	# 一份探针的怪物表。返回报了几条
+	var feed := func(rows: Array) -> int:
+		MonsterDB._reset()
+		MonsterDB._parse({"monsters": rows})
+		MonsterDB._loaded = true
+		return MonsterDB.errors.size()
+	var scene := "res://scenes/slime.tscn"
+	var cut := {"box": [5, 0, 126, 71]}   # 单段的近身判定: 向前 5 + 126, 远端 131
+	var short := {"box": [0, 0, 100, 80]}   # 远端 100
+	var n0: int = feed.call([
+		{"id": "t_plain", "name": "T Plain", "scene": scene, "hp": 30, "cost": 10, "attack": cut.duplicate(true)},
+		{"id": "t_written", "name": "T Written", "scene": scene, "hp": 30, "cost": 10, "attack_range": 181, "attack": cut.duplicate(true)},
+		{"id": "t_round", "name": "T Round", "scene": scene, "hp": 30, "cost": 10, "attack": {"box": [0, 0, 200, 80], "area": {"circle": [100, 0, 40]}}},
+		{"id": "t_oval", "name": "T Oval", "scene": scene, "hp": 30, "cost": 10, "attack": {"box": [0, 0, 420, 300], "area": {"ellipse": [120, 0, 220, 60]}}},
+		{"id": "t_back", "name": "T Back", "scene": scene, "hp": 30, "cost": 10, "attack": {"box": [-137, 0, 357, 516]}},
+		{"id": "t_far", "name": "T Far", "scene": scene, "hp": 30, "cost": 10, "attack": short.duplicate(true),
+			"skills": [{"name": "Far Cut", "hits": [{"from": 0.1, "to": 0.2, "box": [26, 0, 300, 260], "damage": 3}]},
+				{"name": "Far Bolt", "hits": [{"kind": "shot", "from": 0.1, "speed": 600, "range": 600, "box": [0, 0, 50, 60], "damage": 3}]},
+				{"name": "Call", "hits": [{"kind": "summon", "from": 0.2, "monster": "t_minion", "time": 6}]},
+				{"name": "Drums", "hits": [{"kind": "buff", "from": 0.1, "buff": {"name": "T Drums", "time": 5, "stats": {"atk": 10}}}]}]},
+		{"id": "t_archer", "name": "T Archer", "scene": scene, "hp": 30, "cost": 10,
+			"skills": [{"name": "Bolt", "hits": [{"kind": "shot", "from": 0.1, "speed": 600, "range": 600, "box": [0, 0, 50, 60], "damage": 3}]}]},
+		{"id": "t_meek", "name": "T Meek", "scene": scene, "hp": 30, "cost": 10},
+		{"id": "t_minion", "name": "T Minion", "scene": "res://scenes/underling.tscn", "underling": true, "hp": 40, "attack": cut.duplicate(true)},
+		{"id": "t_zero", "name": "T Zero", "scene": scene, "hp": 30, "cost": 10, "attack_range": 0, "attack": short.duplicate(true)},
+	])
+	var plain := MonsterDB.monster("t_plain")
+	var zero := MonsterDB.monster("t_zero")
+	var written := MonsterDB.monster("t_written")
+	var round := MonsterDB.monster("t_round")
+	var oval := MonsterDB.monster("t_oval")
+	var back := MonsterDB.monster("t_back")
+	var far := MonsterDB.monster("t_far")
+	var archer := MonsterDB.monster("t_archer")
+	var meek := MonsterDB.monster("t_meek")
+	var minion := MonsterDB.monster("t_minion")
+	var ok := n0 == 0 and plain != null and written != null and round != null and oval != null and back != null and far != null and archer != null and meek != null and minion != null and zero != null
+	if not ok:
+		_check(false, "REACH CONFIG: the probe monsters parse (setup)  [%d errors: %s]" % [n0, str(MonsterDB.errors)])
+		MonsterDB._reset()
+		MonsterDB.ensure_loaded()
+		return
+	_check(is_equal_approx(plain.attack_range, 163.0) and written.attack_range == 181.0 and is_equal_approx(minion.attack_range, 163.0) and zero.attack_range == 0.0,
+		"REACH CONFIG: a monster that does not write attack_range gets the reach of its longest move - 131 ahead + the hurt circle 32 = 163 (an underling likewise); a written one is kept as written (181, or 0 - never the basic attack by distance)  [%.0f %.0f %.0f]" % [plain.attack_range, minion.attack_range, zero.attack_range])
+	_check(is_equal_approx(round.attack_range, 172.0) and is_equal_approx(oval.attack_range, 372.0) and is_equal_approx(back.attack_range, 252.0),
+		"REACH CONFIG: the far end is that of the move's area on the ground, whatever its shape - a circle 100 ahead with radius 40 gives 172 (not the 232 of its box), an ellipse 120 ahead 220 wide gives 372 (not 452), a box reaching back (-137 + 357) gives 252  [%.0f %.0f %.0f]"
+		% [round.attack_range, oval.attack_range, back.attack_range])
+	var ranges: Array = []
+	for s in far.skills:
+		ranges.append(s.range)
+	var far_ok: bool = (is_equal_approx(far.attack_range, 358.0) and ranges.size() == 4 and ranges[0] == Vector2(0.0, 358.0) and ranges[1] == Vector2(0.0, 358.0)
+		and ranges[2] == Vector2(0.0, INF) and ranges[3] == Vector2(0.0, INF))
+	_check(far_ok, "REACH CONFIG: the longest move may be a skill - the basic reaches 132, the skill 326 + 32, so attack_range is 358; skills without a range take [0, attack_range] once it is settled (the cut and the bolt), the ones that hit nobody stay unlimited (the summon, the buff)  [%.0f %s]" % [far.attack_range, ranges])
+	_check(archer.attack_range == 165.0 and meek.attack_range == 165.0 and archer.skills[0].range == Vector2(0.0, 165.0),
+		"REACH CONFIG: nothing melee to go by - a monster with only a shot, or no move at all - keeps 165, and its shot's default range is [0, 165]  [%.0f %.0f %s]" % [archer.attack_range, meek.attack_range, archer.skills[0].range])
+	var spawned := MonsterDB.spawn("t_far")
+	var spawned_ok: bool = spawned != null and is_equal_approx(spawned.attack_range, 358.0)
+	if spawned != null:
+		spawned.free()
+	_check(spawned_ok, "REACH CONFIG: a spawned monster carries the derived distance (Monster.apply_def)")
+
+	# 写坏了的: 每处只报一条, 当没写——按最长的一招算 / 用默认的 range
+	var n1: int = feed.call([
+		{"id": "t_minus", "name": "T Minus", "scene": scene, "hp": 30, "cost": 10, "attack_range": -5, "attack": cut.duplicate(true)},
+		{"id": "t_text", "name": "T Text", "scene": scene, "hp": 30, "cost": 10, "attack_range": "far", "attack": cut.duplicate(true)},
+		{"id": "t_bare", "name": "T Bare", "scene": scene, "hp": 30, "cost": 10, "attack_range": -1},
+		{"id": "t_bad_range", "name": "T Bad Range", "scene": scene, "hp": 30, "cost": 10, "attack": short.duplicate(true),
+			"skills": [{"name": "Cut", "range": [300, 100], "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 100, 80], "damage": 3}]}]},
+	])
+	var minus := MonsterDB.monster("t_minus")
+	var text := MonsterDB.monster("t_text")
+	var bare := MonsterDB.monster("t_bare")
+	var bad_range := MonsterDB.monster("t_bad_range")
+	var notes := "%s" % str(MonsterDB.errors)
+	_check(n1 == 4 and _reports(MonsterDB.errors, "attack_range 要是一个 >= 0 的数") and MonsterDB.errors.size() > 0
+		and str(MonsterDB.errors).count("attack_range") == 3 and str(MonsterDB.errors).count("的 range 要是 [最近, 最远]") == 1
+		and minus != null and text != null and bare != null and bad_range != null
+		and is_equal_approx(minus.attack_range, 163.0) and is_equal_approx(text.attack_range, 163.0) and bare.attack_range == 165.0
+		and is_equal_approx(bad_range.attack_range, 132.0) and bad_range.skills.size() == 1 and bad_range.skills[0].range == Vector2(0.0, 132.0),
+		"REACH CONFIG: a broken attack_range reports one line and counts as not written - derived like above (163), or 165 with no melee move; a skill's broken range reports one line and gets the default [0, the derived distance]  [%d errors: %s]" % [n1, notes])
+
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	var real: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	var kept := true
+	var written_rows := 0
+	for row: Dictionary in real["monsters"]:
+		var d := MonsterDB.monster(str(row["id"]))
+		if row.has("attack_range"):
+			written_rows += 1
+			kept = kept and d != null and d.attack_range == float(row["attack_range"])
+	_check(MonsterDB.errors.is_empty() and real["monsters"].size() == 43 and written_rows == 43 and kept,
+		"REACH CONFIG: the real monster table is back - all 43 rows write attack_range by hand and every one is kept exactly as written (none is derived yet)  %s" % str(MonsterDB.errors))
+
+	# --- 职业表: 每一档的受击圆。沿链继承, 最近的管用, 一直没写 = 人物表的
+	_use_classes({"classes": [{"id": "base", "name": "Base"}, {"id": "mid", "name": "Mid", "from": "base", "hurt_radius": 64}, {"id": "top", "name": "Top", "from": "mid"},
+		{"id": "side", "name": "Side", "from": "base"}]})
+	_check(JobDB.errors.is_empty() and JobDB.def("mid").hurt_radius == 64.0 and JobDB.def("top").hurt_radius == -1.0 and JobDB.hurt_radius("base") == r and JobDB.hurt_radius("mid") == 64.0
+		and JobDB.hurt_radius("top") == 64.0 and JobDB.hurt_radius("side") == r and JobDB.hurt_radius("nope") == r,
+		"JOBS CONFIG: a class's hurt_radius is read and handed down the line - Base writes nothing and gets the character table's %.0f, Mid writes 64, Top (below Mid) inherits 64, Side (off Base) does not  [%.0f %.0f %.0f]"
+		% [r, JobDB.hurt_radius("base"), JobDB.hurt_radius("top"), JobDB.hurt_radius("side")])
+	_use_classes({"classes": [{"id": "base", "name": "Base", "hurt_radius": 40}, {"id": "mid", "name": "Mid", "from": "base"}, {"id": "top", "name": "Top", "from": "mid", "hurt_radius": 24.5}]})
+	_check(JobDB.errors.is_empty() and JobDB.hurt_radius("base") == 40.0 and JobDB.hurt_radius("mid") == 40.0 and JobDB.hurt_radius("top") == 24.5,
+		"JOBS CONFIG: the nearest class on the line that writes it wins - 40 from Base, 40 for Mid (nothing written), 24.5 once Top writes its own  [%.0f %.0f %.1f]"
+		% [JobDB.hurt_radius("base"), JobDB.hurt_radius("mid"), JobDB.hurt_radius("top")])
+	_use_classes({"classes": [{"id": "b1", "name": "B1", "hurt_radius": 0}, {"id": "b2", "name": "B2", "hurt_radius": -3}, {"id": "b3", "name": "B3", "hurt_radius": "64"},
+		{"id": "b4", "name": "B4", "hurt_radius": true}, {"id": "b5", "name": "B5", "hurt_radius": [64]}]})
+	var unset := true
+	var falls := true
+	for id in ["b1", "b2", "b3", "b4", "b5"]:
+		unset = unset and JobDB.def(id) != null and JobDB.def(id).hurt_radius == -1.0 and JobDB.hurt_radius(id) == r
+		falls = falls and _reports(JobDB.errors, "'%s' 的 hurt_radius 要是一个大于 0 的数(受击圆的半径, 像素)" % id)
+	_check(JobDB.errors.size() == 5 and unset and falls, "JOBS VALIDATION: a hurt_radius of 0 / negative / text / true / a list is reported once each and counts as not written (the character table's %.0f)  [%d errors: %s]" % [r, JobDB.errors.size(), str(JobDB.errors)])
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	var nobody := JobDB.errors.is_empty() and JobDB.classes().size() == 10
+	for c in JobDB.classes():
+		nobody = nobody and c.hurt_radius == -1.0 and JobDB.hurt_radius(c.id) == r
+	_check(nobody, "REACH CONFIG: the real class table is back - none of the ten test classes writes hurt_radius, so every class gets the character table's %.0f" % r)
+
+
+# ---------------------------------------------------------------- 纵轴判定的收尾(任务 75): 规则
+## 前冲不算进出招条件(近身判定放出去就不动: 单段带前冲的招、带前冲的两段招都是头一段够得着才出手; 后几段确实是在冲了一段之后放出去的、够得更远, 头一段够得着的地方起手两下都打得中)、
+## 按最长的一招算出来的 attack_range 管用(站位的距离、出普攻的上限、技能不写 range 的默认值; 人物的职业圆大一点不改它)、
+## 人物的受击圆按职业来(选基础职业 / 转职沿链继承 / 读档), 怪按它出手; 陷阱碰到受击圆就算(边上、角上、召唤物自己的圆、怪不踩)
+func _test_reach_rules() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var world: Node2D = _room(main).world
+	var arena: Arena = _room(main).arena
+	var lane := 416.0
+	## 人物挪回 (400, lane) 站好: 这一段里它只挨打不还手(招写了不击退), 挨了也不挪窝
+	var park := func() -> void:
+		player.global_position = _at(main, Vector2(400.0, lane))
+		player.knockback = Vector2.ZERO
+		player.velocity = Vector2.ZERO
+		player._enter_state(Entity.State.IDLE)
+	park.call()
+	player.facing = 1
+	player.max_hp = 5000
+	player.hp = 5000
+	await _step(2)
+	var scene := "res://scenes/slime.tscn"
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "t_lunger", "name": "T Lunger", "scene": scene, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 300,
+			"attack": {"box": [0, 0, 100, 80], "lunge": 600, "damage": 4, "knockback": 0, "stun": 0.0, "hitstop": 0.0}},
+		{"id": "t_twocut", "name": "T Two Cut", "scene": scene, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 300,
+			"attack": {"duration": 0.6, "lunge": 600, "hits": [{"from": 0.12, "to": 0.2, "box": [0, 0, 100, 80], "damage": 4, "knockback": 0, "stun": 0.0, "hitstop": 0.0},
+				{"from": 0.34, "to": 0.44, "box": [0, 0, 130, 80], "damage": 4, "knockback": 0, "stun": 0.0, "hitstop": 0.0}]}},
+		{"id": "t_auto", "name": "T Auto", "scene": scene, "hp": 300, "cost": 10, "move_speed": 240,
+			"attack": {"box": [0, 0, 100, 80], "damage": 4, "knockback": 0, "stun": 0.0, "hitstop": 0.0}},
+		{"id": "t_auto_far", "name": "T Auto Far", "scene": scene, "hp": 300, "cost": 10, "move_speed": 240,
+			"attack": {"box": [0, 0, 100, 80], "damage": 4, "knockback": 0, "stun": 0.0, "hitstop": 0.0},
+			"skills": [{"name": "Far Cut", "weight": 5, "hits": [{"from": 0.1, "to": 0.2, "box": [26, 0, 300, 260], "damage": 4, "knockback": 0, "stun": 0.0, "hitstop": 0.0}]}]},
+	]})
+	MonsterDB._loaded = true
+	var errors_ok := MonsterDB.errors.is_empty()
+
+	# ---- 前冲不算: 单段的招(判定段向前 100 + 受击圆 32 = 132 够得着; 窗口 0.1 s、前冲 600 = 冲 60 像素)。站在 144 远: 在 attack_range 300 里,
+	#      前冲要是算进去这儿就该出手了——它接着走近, 到 132 以内才出。出手之后判定落在出手那一刻的站位上, 冲的是后面的身子(60 像素), 判定一动不动
+	var lunger := MonsterDB.spawn("t_lunger") as Monster
+	lunger.position = _at(main, Vector2(544.0, lane))
+	world.add_child(lunger)
+	var strikes: Array = []
+	var let_out: Array = []   # 每一段放出去的那一刻: [判定落在哪儿, 出招的这时候站在哪儿]
+	var watch := func(m: Monster) -> void:
+		m.attack_active.connect(func(_e: Entity, box: Hitbox) -> void:
+			strikes.append(box.carrier)
+			let_out.append([box.carrier.global_position.x, m.global_position.x]))
+	watch.call(lunger)
+	await _step(2)
+	var a1 := lunger.state != Entity.State.ATTACK and lunger.velocity.x < 0.0
+	var lunged_dx := await _reach_first_dx(lunger, player, 60)
+	var got := await _until(func() -> bool: return let_out.size() == 1, 20)
+	var a2: bool = got and absf(let_out[0][0] - let_out[0][1]) < 0.01
+	await _step(5)
+	var a3: bool = (got and lunger.state == Entity.State.ATTACK and lunger.global_position.x < let_out[0][1] - 40.0 and is_instance_valid(strikes[0])
+		and absf((strikes[0] as Node2D).global_position.x - let_out[0][0]) < 0.01 and player.hp == 5000 - 4)
+	_check(errors_ok and a1 and lunged_dx <= 132.5 and lunged_dx > 120.0 and a2 and a3,
+		"LUNGE: a single lunge move is not started any further out - 144 px off, inside attack_range, the monster keeps closing and swings at 132 or less (%.1f); the strike is let out where it stood at that moment and stays there while the body lunges on 40+ px (60 = 600 x 0.1 s); the strike, not the body, is what hits  [%s %s %s]"
+		% [lunged_dx, a1, a2, a3])
+	await _until(func() -> bool: return lunger.state != Entity.State.ATTACK, 90)
+	lunger.queue_free()
+	await _step(1)
+
+	# ---- 带前冲的两段招: 头一段够得着 132, 第二段是在冲了 600 x 0.08 = 48 之后放出去的、够得着 130 + 48 + 32 = 210。
+	#      站在 144 / 200 远(头一段够不着、第二段够得着): 照样不出手——头一下会空挥; 走近到 132 以内才出, 这时候起手两下都打得中(第二段落在头一段前面 40 ~ 50 处)
+	park.call()
+	player.hp = 5000
+	var two := MonsterDB.spawn("t_twocut") as Monster
+	two.position = _at(main, Vector2(544.0, lane))
+	world.add_child(two)
+	watch.call(two)
+	await _step(2)
+	var b1 := two.state != Entity.State.ATTACK and not two._move_reaches(two.attack, player) and two._pick_move(144.0, player) == Monster.NO_MOVE
+	two.global_position = _at(main, Vector2(600.0, lane))
+	await _step(1)
+	var b2 := two.state != Entity.State.ATTACK and two._pick_move(200.0, player) == Monster.NO_MOVE
+	two.global_position = _at(main, Vector2(544.0, lane))
+	await _step(1)
+	let_out.clear()
+	strikes.clear()
+	var taken0: int = battle.hits_taken
+	var two_dx := await _reach_first_dx(two, player, 60)
+	got = await _until(func() -> bool: return let_out.size() == 2, 60)
+	await _step(6)
+	var lead: float = let_out[1][0] - let_out[0][0] if got else 0.0
+	_check(b1 and b2 and two_dx <= 132.5 and two_dx > 120.0 and got and lead <= -36.0 and lead >= -50.0 and battle.hits_taken - taken0 == 2,
+		"LUNGE: a two-hit move with a lunge is used only once its first hit reaches too - 144 and 200 px off (the second hit, let out after the lunge, would reach from 200) it does not start; it closes to 132 or less (%.1f), then both hits land - the second strike is let out %.0f px ahead of the first  [%s %s %s %d hits]"
+		% [two_dx, lead, b1, b2, got, battle.hits_taken - taken0])
+	await _until(func() -> bool: return two.state != Entity.State.ATTACK, 90)
+	two.queue_free()
+	await _step(1)
+
+	# ---- 不写 attack_range 的怪(普攻向前 100 + 32 = 132): 站位的距离是算出来的 132 的 7 成半 = 99(老默认 165 的是 123.75);
+	#      间隔没到的走到 99 就站着等; 间隔到了、站在 120(够得着, 也在上限 132 里)马上出、一步不走; 站在 140(够不着, 也出了上限)不出, 走到 132 以内才出
+	park.call()
+	player.hp = 5000
+	var auto := MonsterDB.spawn("t_auto") as Monster
+	auto.position = _at(main, Vector2(570.0, lane))
+	auto._cooldown = 5.0
+	world.add_child(auto)
+	await _step(2)
+	var held := await _until(func() -> bool: return auto.velocity == Vector2.ZERO, 120)
+	var hold_dx := absf(auto.global_position.x - player.global_position.x)
+	_check(is_equal_approx(auto.attack_range, 132.0) and held and hold_dx >= 95.0 and hold_dx <= 103.0 and auto.state != Entity.State.ATTACK,
+		"REACH RULES: a monster without attack_range stands off by three quarters of the derived 132 - it walks up to 99 and waits there with the pause between moves still running (the old default 165 would have had it stop at 124)  [%.0f %.1f %s]" % [auto.attack_range, hold_dx, held])
+	auto.global_position = _at(main, Vector2(520.0, lane))
+	auto._cooldown = 0.0
+	await _step(2)
+	var c1 := auto.state == Entity.State.ATTACK and absf(auto.global_position.x - player.global_position.x) < 0.01 + 120.0
+	await _until(func() -> bool: return auto.state != Entity.State.ATTACK, 90)
+	park.call()
+	auto._cooldown = 0.0
+	auto.global_position = _at(main, Vector2(540.0, lane))
+	auto.velocity = Vector2.ZERO
+	await _step(2)
+	var c2 := auto.state != Entity.State.ATTACK
+	var auto_dx := await _reach_first_dx(auto, player, 60)
+	_check(c1 and c2 and auto_dx <= 132.5 and auto_dx > 120.0, "REACH RULES: the derived distance is the basic attack's ceiling as well - 120 px off it swings on the spot, 140 px off (out of reach and past 132) it closes in first and swings at 132 or less (%.1f)  [%s %s]" % [auto_dx, c1, c2])
+	await _until(func() -> bool: return auto.state != Entity.State.ATTACK, 90)
+	auto.queue_free()
+
+	# ---- 技能不写 range: 默认值 [0, 算出来的 attack_range]。这一只普攻够到 132、技能够到 358, 所以 attack_range 是 358: 站在 340 远(普攻够不着)当场出技能, 一步不走
+	park.call()
+	var far := MonsterDB.spawn("t_auto_far") as Monster
+	far.position = _at(main, Vector2(740.0, lane))
+	world.add_child(far)
+	var used: Array = []
+	battle.monster_skill.connect(func(m: Monster, s: MonsterDef.Skill) -> void: used.append([m, s.display_name]))
+	await _step(3)
+	var d1: bool = used.size() == 1 and used[0][0] == far and used[0][1] == "Far Cut" and far.global_position.distance_to(_at(main, Vector2(740.0, lane))) < 0.01
+	_check(is_equal_approx(far.attack_range, 358.0) and far.def.skills[0].range == Vector2(0.0, 358.0) and d1,
+		"REACH RULES: a skill without a range can be used up to the derived attack_range - 340 px off, past its basic attack's reach, it uses Far Cut at once where it stands  [%.0f %s %s]" % [far.attack_range, far.def.skills[0].range, d1])
+	await _until(func() -> bool: return far.state != Entity.State.ATTACK, 90)
+	far.queue_free()
+	await _step(1)
+
+	# --- 人物的受击圆按职业来: 在真的职业表上加四档探针——基础职业 Bulwark(圆 64)、它的下一档 Bastion(自己写 48)、基础职业 Dart(圆 16)、它的下一档 Keeper(不写, 沿用 16)
+	var jd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
+	jd["classes"].append_array([{"id": "v_bulwark", "name": "V Bulwark", "hurt_radius": 64}, {"id": "v_bastion", "name": "V Bastion", "from": "v_bulwark", "level": 5, "hurt_radius": 48},
+		{"id": "v_dart", "name": "V Dart", "hurt_radius": 16}, {"id": "v_keeper", "name": "V Keeper", "from": "v_dart", "level": 5}])
+	_use_classes(jd)
+	var class_errors := JobDB.errors.is_empty()
+	var e1 := player.class_id == "swordsman" and player.hurt_radius == 32.0 and player.circle_radius() == 32.0
+	player.level = 6
+	var e2 := player.set_base_class("v_bulwark") and player.class_id == "v_bulwark" and player.circle_radius() == 64.0
+	var e3 := player.advance_to("v_bastion") == "" and player.class_id == "v_bastion" and player.circle_radius() == 48.0
+	var saved := player.to_save()
+	var e4 := str(saved["class"]) == "v_bastion"
+	player.apply_save(saved.duplicate(true))
+	var e5 := player.class_id == "v_bastion" and player.circle_radius() == 48.0
+	saved["class"] = "swordsman"
+	player.apply_save(saved)
+	var e6 := player.class_id == "swordsman" and player.circle_radius() == 32.0
+	var e7 := player.set_base_class("v_dart") and player.circle_radius() == 16.0
+	var e7b := player.advance_to("v_keeper") == "" and player.class_id == "v_keeper" and player.circle_radius() == 16.0
+	player.apply_save(saved)   # 回到剑士(基础职业), 下面才好再选别的
+	_check(class_errors and e1 and e2 and e3 and e4 and e5 and e6 and e7 and e7b,
+		"JOB CIRCLE: the player's hurt circle follows the class - 32 as a Swordsman (nothing written), 64 as the Bulwark, 48 after advancing to the Bastion (its own), 48 again from a save of that class, 32 from a save of a Swordsman, 16 as the Dart, 16 after advancing to the Keeper (inherited)  [%s %s %s %s %s %s %s %s]"
+		% [class_errors, e1, e2, e3, e5, e6, e7, e7b])
+
+	# 怪按人物现在的圆出手: 隔着纵深 90、横向 100——普攻的纵深 +-32 够到 32 + 32 = 64, 够不着; Bulwark 的圆 64: 够到 96, 当场出手, 纵深一步不挪。
+	# 换回剑士: 同一个位置先凑纵深
+	var to_bulwark := player.set_base_class("v_bulwark")
+	park.call()
+	player.hp = 5000
+	var deep := MonsterDB.spawn("t_auto") as Monster
+	deep.position = _at(main, Vector2(500.0, lane + 90.0))
+	world.add_child(deep)
+	await _step(3)
+	var f1 := deep.state == Entity.State.ATTACK and absf(deep.global_position.y - (lane + 90.0)) < 0.01 and deep._move_reaches(deep.attack, player) and deep._depth_reaches(player)
+	await _until(func() -> bool: return deep.state != Entity.State.ATTACK, 90)
+	deep.queue_free()
+	await _step(1)
+	park.call()
+	var e8 := player.set_base_class("swordsman") and player.circle_radius() == 32.0
+	var shy := MonsterDB.spawn("t_auto") as Monster
+	shy.position = _at(main, Vector2(500.0, lane + 90.0))
+	shy._cooldown = 5.0
+	world.add_child(shy)
+	await _step(6)
+	var f2 := shy.state != Entity.State.ATTACK and shy.velocity.y < 0.0 and not shy._depth_reaches(player) and not shy._move_reaches(shy.attack, player)
+	# 职业的圆大, 怪的距离不跟着变: attack_range 是按人物表的圆算的(132)。人物是 Bulwark、怪站在 150 远: 判定段碰得到(100 + 64 = 164), 可上限还是 132——照样走近到 132 以内才出
+	player.set_base_class("v_bulwark")
+	park.call()
+	shy._cooldown = 0.0
+	shy.global_position = _at(main, Vector2(550.0, lane))
+	shy.velocity = Vector2.ZERO
+	await _step(2)
+	var f3 := shy.state != Entity.State.ATTACK and shy._move_reaches(shy.attack, player)
+	var shy_dx := await _reach_first_dx(shy, player, 60)
+	_check(to_bulwark and e8 and f1 and f2 and f3 and shy_dx <= 132.5 and shy_dx > 120.0,
+		"JOB CIRCLE: monsters go by the circle the player has now - 90 px off the player's line a monster with a 32-deep swing strikes the Bulwark at once (its 64 px circle reaches 96), while it first closes in depth against a Swordsman; the derived distance does not grow with the class's circle - 150 px off it still closes to 132 or less first (%.1f)  [%s %s %s %s %s]"
+		% [shy_dx, to_bulwark, e8, f1, f2, f3])
+	await _until(func() -> bool: return shy.state != Entity.State.ATTACK, 90)
+	shy.queue_free()
+	await _step(1)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+
+	# --- 陷阱碰到受击圆就算: 人物的圆 32, 脚底在范围的边外 30 像素——圆压着边。踩上去才弹的: 弹了、伤了一下; 挪到边外 34(圆够不着): 待机不动
+	WorldDB.ensure_loaded()   # 先让世界地图对着真的陷阱表读一遍(同 _test_traps)
+	TrapDB._reset()
+	TrapDB._parse({"traps": [
+		{"id": "t_edge", "trigger": "pressure", "interval": 0.4, "warn": 0.1, "active": 0.1, "size": [329, 165], "damage": 20, "stun": 0.0},
+		{"id": "t_tick", "interval": 0.3, "warn": 0.1, "active": 0.1, "size": [329, 165], "damage": 20, "stun": 0.0}]})
+	TrapDB._loaded = true
+	var tables_ok: bool = TrapDB.errors.is_empty() and JobDB.errors.is_empty() and MonsterDB.errors.is_empty()
+	player.set_base_class("swordsman")
+	player._regen_carry = -1000.0
+	park.call()
+	var hurts: Array = []
+	battle.trap_hit.connect(func(target: Entity, t: Trap, damage: int) -> void: hurts.append([target, t, damage]))
+	player.hp = 5000
+	var trap := _spawn_trap(main, "t_edge", Vector2(329.0 * 0.5 + 30.0, 0.0))
+	var expected := trap.damage_on(player)
+	var g1 := (not trap.area().has_point(player.global_position)) and trap._touches(player) and trap.area().grow(40.0).has_point(player.global_position) and trap.ground().same_as(HitArea.rect(-164.5, 0.0, 329.0, 165.0))
+	var fired := await _until(func() -> bool: return hurts.size() > 0, 60)
+	var g2: bool = fired and hurts.size() == 1 and hurts[0][0] == player and hurts[0][1] == trap and hurts[0][2] == expected and player.hp == 5000 - expected
+	trap.position += Vector2(4.0, 0.0)   # 脚底在边外 34: 圆够不着
+	var g3 := not trap._touches(player)
+	var back_to_armed := await _until(func() -> bool: return trap.state == Trap.State.ARMED, 120)
+	await _step(90)
+	_check(tables_ok and g1 and g2 and g3 and back_to_armed and trap.state == Trap.State.ARMED and hurts.size() == 1,
+		"TRAP CIRCLE: a trap goes off once the hurt circle touches its ground - the foot 30 px outside the edge (the 32 px circle overlaps it) sets a pressure trap off and takes the damage; 4 px further out the circle no longer reaches and the trap, back to armed, stays armed  [%s %s %s %s %s]"
+		% [tables_ok, g1, g2, g3, back_to_armed])
+	trap.queue_free()
+	await _step(2)
+	hurts.clear()
+	# 前沿也一样; 角上按圆和矩形算(脚底离两个边各 20: 圆心到角 28 < 32 碰得到; 各 30: 42 > 32 碰不到)——同一个陷阱挪一挪直接问它
+	var front := _spawn_trap(main, "t_edge", Vector2(0.0, 165.0 * 0.5 + 30.0))
+	var h1 := (not front.area().has_point(player.global_position)) and front._touches(player)
+	front.position = player.global_position - _room(main).world.global_position + Vector2(-329.0 * 0.5 - 20.0, -165.0 - 20.0)   # 范围的右下角离脚底 (20, 20)
+	var h2 := (not front.area().has_point(player.global_position)) and front._touches(player)
+	front.position += Vector2(-10.0, -10.0)
+	var h3 := not front.area().has_point(player.global_position) and not front._touches(player)
+	_check(h1 and h2 and h3, "TRAP CIRCLE: any edge will do - the foot 30 px behind the front edge touches; at a corner it is circle against rectangle: 20 px off both edges still touches (28 to the corner), 30 px off both does not (42)  [%s %s %s]" % [h1, h2, h3])
+	front.queue_free()
+	await _step(2)
+	# 弹着的时候伤人走同一条: 到时候就弹的摆在人物脚底边外 30 处, 弹着伤了一下; 人物挪开 100(圆够不着)之后再弹就不伤
+	var tick := _spawn_trap(main, "t_tick", Vector2(329.0 * 0.5 + 30.0, 0.0))
+	# 伤人只认同一块场地: 再摆一个到时候就弹的, 它记着的场地换成一块谁也不在的(Arena.new(), 和谁的都比不上)——人物的圆照样压着它, 弹归弹, 一下也伤不着
+	var tick2 := _spawn_trap(main, "t_tick", Vector2(329.0 * 0.5 + 30.0, 0.0))
+	tick2.arena = Arena.new()
+	var i0 := tick2._touches(player)
+	var bursts: Array = []
+	battle.trap_triggered.connect(func(t: Trap) -> void: bursts.append(t))
+	var hp_before: int = player.hp
+	var burst := await _until(func() -> bool: return hurts.size() > 0, 120)
+	var i1: bool = burst and hurts.size() == 1 and hurts[0][0] == player and hurts[0][1] == tick and player.hp == hp_before - expected
+	park.call()
+	player.global_position = _at(main, Vector2(400.0 - 100.0, lane))
+	await _until(func() -> bool: return tick.state == Trap.State.ARMED, 120)
+	var fired0 := battle.traps.size() > 0
+	await _step(70)
+	var i2: bool = i0 and bursts.count(tick2) >= 2 and hurts.all(func(h) -> bool: return h[1] != tick2)
+	_check(i1 and hurts.size() == 1 and player.hp == hp_before - expected and fired0 and i2,
+		"TRAP CIRCLE: a periodic trap hurts by the same rule while it is out - standing 30 px off its edge the character is caught once; 100 px away the next bursts catch nobody; a trap whose arena is another one bursts all the same but hurts nobody  [%s %d %s %d]"
+		% [i1, hurts.size(), i2, bursts.count(tick2)])
+	tick2.arena.free()   # 手动 new 出来的场地不在场景树里, 得自己放掉
+	tick.queue_free()
+	tick2.queue_free()
+	await _step(2)
+	hurts.clear()
+	park.call()
+	# 召唤物按它自己的圆(怪物表那一行写了 60): 脚底在边外 50 也算踩上, 弹着伤的是它; 人物的圆够不着, 不伤
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [{"id": "t_fat_ally", "name": "T Fat Ally", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 500, "hurt_radius": 60}]})
+	MonsterDB._loaded = true
+	var ally_ok := MonsterDB.errors.is_empty()
+	var ally := MonsterDB.spawn("t_fat_ally") as Summon
+	ally.master = player
+	ally.team = Entity.Team.PLAYER
+	ally.arena = arena
+	ally.ai_enabled = false
+	world.add_child(ally)
+	ally.global_position = player.global_position
+	await _step(1)
+	var press := _spawn_trap(main, "t_edge", Vector2(329.0 * 0.5 + 50.0, 0.0))   # 以人物脚下摆: 中心在人物右边 164.5 + 50, 左沿离人物(和召唤物)的脚底 50
+	# 别的场地里的不算踩: 同一个地方再摆一个压力陷阱, 它记着的场地换成一块谁也不在的(Arena.new(), 和谁的都比不上)——召唤物的圆照样压着它, 可它一直待机
+	var elsewhere := _spawn_trap(main, "t_edge", Vector2(329.0 * 0.5 + 50.0, 0.0))
+	elsewhere.arena = Arena.new()
+	var j1 := not press._touches(player) and press._touches(ally) and ally.circle_radius() == 60.0
+	var jfired := await _until(func() -> bool: return hurts.size() > 0, 60)
+	var j1b: bool = hurts.size() == 1 and hurts[0][0] == ally and hurts[0][1] == press and player.hp == hp_before - expected
+	await _step(40)   # 要是算踩, 这一个早弹过了(踩上 0.1 秒要弹了 + 0.1 秒弹着); 这会儿 press 自己隔了 0.4 秒又弹了一回
+	var j2: bool = elsewhere._touches(ally) and not elsewhere._pressed() and elsewhere.state == Trap.State.ARMED and hurts.all(func(h) -> bool: return h[1] != elsewhere)
+	_check(ally_ok and j1 and jfired and j1b and j2,
+		"TRAP CIRCLE: a summon is judged by its own circle - one written with a 60 px radius, its foot 50 px outside the edge, sets the trap off and takes the hit while the player (32 px, out of reach) does not; a trap lying in another arena is not set off by it  [%s %s %s %s]" % [ally_ok, j1, jfired, j2])
+	elsewhere.arena.free()   # 手动 new 出来的场地不在场景树里, 得自己放掉
+	elsewhere.queue_free()
+	await _drop(main)
+	TrapDB._reset()
+	TrapDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(TrapDB.errors.is_empty() and MonsterDB.errors.is_empty() and JobDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap"] and MonsterDB.monster("slime") != null,
+		"REACH RULES: the real trap / monster / class tables load again after the probes  %s" % str(TrapDB.errors))
+
+
+## 等怪物 m 出手(最多 max_frames 帧), 返回它出手那一刻离人物多远(没出手 = -1)
+func _reach_first_dx(m: Monster, player: Player, max_frames: int) -> float:
+	var struck := await _until(func() -> bool: return m.state == Entity.State.ATTACK, max_frames)
+	return absf(m.global_position.x - player.global_position.x) if struck else -1.0

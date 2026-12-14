@@ -121,8 +121,8 @@ extends RefCounted
 ##   技能另外有:
 ##       name             可选: 英文名(翻译键), 出招的时候头顶飘一下; 不写不飘
 ##       cooldown         可选: 冷却(秒, >= 0), 出了这一招之后至少过这么久才能再出; 不写是 5
-##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]——
-##                        不打人的招(只有召小弟 / 增益段的)不写 = 不限距离
+##       range            可选: [最近, 最远](像素, 0 <= 最近 < 最远): 目标(人物)的横向距离在这个范围里才会用它; 不写是 [0, attack_range]
+##                        (这种怪不写 attack_range 的, 按它最长的那一招算, 见下面 attack_range)——不打人的招(只有召小弟 / 增益段的)不写 = 不限距离
 ##       weight           可选: 和别的能出的招(普攻的权重是 1)一起抽签时的权重(> 0), 不写是 1
 ##       level            可选(任务 73): 这一招的等级(>= 1 的整数)。不写 = 跟怪物的等级(进了地牢就是地牢的等级); 写了几级就是几级。
 ##                        只对写成了对的数值有用(见上面"按等级写的数值"): 这一招写了等级的, 它的判定段上不写 level 的异常状态也按这一招的等级算。
@@ -142,7 +142,10 @@ extends RefCounted
 ##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 目标的受击圆在自己的纵深范围里(Monster._depth_reaches)、冷却好了、
 ##     横向距离合适的招里按权重抽一个; 不在纵深范围里先凑纵深(见 Monster._tick_behavior)。写了触发条件的招另看 trigger(条件满足又写了 priority 的先出)。
 ##     出不了手的空当怎么站(站位)见下面 ai 的"站位"
-##   attack_range     可选: 目标的受击圆在自己的纵深范围里、横向距离小于它时出普攻, 不写是 165
+##   attack_range     可选: 普攻出的条件之一——目标离自己的横向距离不超过它(另外还要招够得着目标的受击圆, 见 Monster._move_reaches);
+##                    站位的横向距离按它的 7 成半算, 技能不写 range 时的默认值也是它。不写 / 写坏了的(报一条)按自己最长的一招算(任务 75, 见 _longest_reach):
+##                    每一招打人的头一段是近身判定的, 取它地上的范围的远端(矩形 / 圆 / 椭圆都认)里最大的, 加人物表的 combat.area.hurt_radius——
+##                    也就是招够得着的最远脚距; 一招近身的都没有是 165(老的默认值)。写了的用写的
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 1152
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
 ##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
@@ -224,6 +227,8 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const FX_KEYS := ["color", "size", "cast", "hit"]
 ## 技能不写 cooldown 时的值
 const DEFAULT_SKILL_COOLDOWN := 5.0
+## 技能的 range 还没定(不写 / 写坏了的): 默认值 [0, attack_range] 要看这种怪的 attack_range——它可能要等招都读完才定得了, 所以在 _parse_monster 里回头填(见 _parse_range)
+const RANGE_UNSET := Vector2(-1.0, -1.0)
 ## 飞行物 / 持续区域不写 speed / range / interval / radius 时的值
 const DEFAULT_SHOT_SPEED := 823.0
 const DEFAULT_SHOT_RANGE := 823.0
@@ -525,14 +530,21 @@ static func _parse_monster(raw: Dictionary) -> void:
 		def.hurt_radius = float(raw["hurt_radius"])
 	elif raw.has("hurt_radius"):
 		_fail("%s 的 hurt_radius 要是一个大于 0 的数(受击圆的半径, 像素): '%s', 先按占地宽度的一半算" % [where, str(raw["hurt_radius"])])
-	# 攻击距离先读: 技能不写 range 时的默认值要用它
-	def.attack_range = _number(raw.get("attack_range", def.attack_range), "%s 的 attack_range" % where, 0.0, def.attack_range)
+	# 攻击距离(任务 75): 写了的用写的; 不写 / 写坏了的(报一条)按自己最长的那一招算——要等普攻和技能都读完,
+	# 技能不写 range 时的默认值 [0, attack_range] 又要用它, 所以那儿先记成 RANGE_UNSET, 这一段的末尾一起算、一起填
+	var own_range := -1.0
+	if raw.has("attack_range"):
+		own_range = _number(raw["attack_range"], "%s 的 attack_range" % where, 0.0, -1.0)
 	if raw.has("attack"):
 		if raw["attack"] is Dictionary:
-			def.attack = _parse_move(raw["attack"], "%s 的 attack" % where, ATTACK_KEYS, def.attack_range)
+			def.attack = _parse_move(raw["attack"], "%s 的 attack" % where, ATTACK_KEYS)
 		else:
 			_fail("%s 的 attack 不是一个对象: '%s'" % [where, str(raw["attack"])])
-	def.skills = _parse_skills(raw.get("skills", null), where, def.attack_range)
+	def.skills = _parse_skills(raw.get("skills", null), where)
+	def.attack_range = own_range if own_range >= 0.0 else _longest_reach(def)
+	for s in def.skills:
+		if s.range.x < 0.0:   # 没写 range / 写坏了的: 打人的招 = [0, attack_range], 不打人的招 = 不限距离
+			s.range = Vector2(0.0, INF) if Monster._blow_of(s.attack) == null else Vector2(0.0, def.attack_range)
 	# 召唤物(ally)的招不按等级算(它的伤害照抄人物的攻击力, 不走 Room.scale_monster, 任务 73): level 和写成了对的数值都不许写
 	if def.ally:
 		var moves: Array[AttackDef] = []
@@ -592,7 +604,7 @@ static func _parse_monster(raw: Dictionary) -> void:
 ## 返回第一段(带着动画 / 时长, 后面几段在 segments 里, 每一段都带着 anim / duration / lunge / armor / magic / fx);
 ## 一段判定都没读出来返回 null(这一招不算, 错误已经记下了)。
 ## checked = true 时这一招的字段已经查过了(技能在 _parse_skills 里查), 不再查一遍
-static func _parse_move(v, label: String, keys: Array, attack_range: float, checked := false) -> AttackDef:
+static func _parse_move(v, label: String, keys: Array, checked := false) -> AttackDef:
 	if not (v is Dictionary):
 		_fail("%s 不是一个对象: '%s'" % [label, str(v)])
 		return null
@@ -1089,8 +1101,10 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	return a
 
 # ---------------------------------------------------------------- 技能
-## 怪物的技能(skills): 每个一份字典, 见文件头。不是对象 / 没有判定段的技能不收(错误已经记下了)
-static func _parse_skills(v, where: String, attack_range: float) -> Array[MonsterDef.Skill]:
+## 怪物的技能(skills): 每个一份字典, 见文件头。不是对象 / 没有判定段的技能不收(错误已经记下了)。
+## 不写 range / range 写坏了的先记成 RANGE_UNSET: 默认值要看 attack_range, 它可能要等普攻和技能都读完才定得了(不写 attack_range 的怪按最长的一招算),
+## 由 _parse_monster 回头填
+static func _parse_skills(v, where: String) -> Array[MonsterDef.Skill]:
 	var result: Array[MonsterDef.Skill] = []
 	if v == null:
 		return result
@@ -1107,17 +1121,16 @@ static func _parse_skills(v, where: String, attack_range: float) -> Array[Monste
 		var s := MonsterDef.Skill.new()
 		s.display_name = str(e.get("name", ""))
 		s.cooldown = _number(e.get("cooldown", DEFAULT_SKILL_COOLDOWN), "%s 的 cooldown" % label, 0.0, DEFAULT_SKILL_COOLDOWN)
-		s.range = _parse_range(e.get("range", null), label, attack_range)
+		s.range = _parse_range(e.get("range", null), label)
 		s.weight = _number(e.get("weight", 1.0), "%s 的 weight" % label, -INF, 1.0)
 		_positive(s.weight, "%s 的 weight" % label)
 		if s.weight <= 0.0:
 			s.weight = 1.0
 		s.trigger = _parse_trigger(e.get("trigger", null), label)
-		s.attack = _parse_move(e, label, SKILL_KEYS, attack_range, true)
+		s.attack = _parse_move(e, label, SKILL_KEYS, true)
 		if s.attack != null:
-			# 不打人的招(只有召小弟 / 增益段的, 任务 72 / 73)不写 range = 不限距离: 它们不朝人物打, 站在哪儿都出得了
-			if not e.has("range") and Monster._blow_of(s.attack) == null:
-				s.range = Vector2(0.0, INF)
+			# 不写 range 的默认值在 _parse_monster 里填: 打人的招 = [0, attack_range]; 不打人的招(只有召小弟 / 增益段的, 任务 72 / 73) = 不限距离
+			# (它们不朝人物打, 站在哪儿都出得了)
 			result.append(s)
 	return result
 
@@ -1175,18 +1188,36 @@ static func _parse_trigger(v, label: String) -> MonsterDef.Trigger:
 		return null
 	return t
 
-## 技能的使用距离 [最近, 最远]: 两个都是 >= 0 的数、最近 < 最远。不写、写坏了的是 [0, attack_range](贴身才会用)
-static func _parse_range(v, label: String, attack_range: float) -> Vector2:
+## 技能的使用距离 [最近, 最远]: 两个都是 >= 0 的数、最近 < 最远。不写、写坏了的(报一条)是 RANGE_UNSET——用默认的 [0, attack_range](贴身才会用),
+## 打人的和不打人的招各是哪一种在 _parse_monster 里定
+static func _parse_range(v, label: String) -> Vector2:
 	if v == null:
-		return Vector2(0.0, attack_range)
+		return RANGE_UNSET
 	var r = v
 	var ok: bool = r is Array and (r as Array).size() == 2
 	if ok:
 		ok = _is_number(r[0]) and _is_number(r[1]) and float(r[0]) >= 0.0 and float(r[0]) < float(r[1])
 	if not ok:
 		_fail("%s 的 range 要是 [最近, 最远] 两个数(0 <= 最近 < 最远): '%s'" % [label, str(v)])
-		return Vector2(0.0, attack_range)
+		return RANGE_UNSET
 	return Vector2(float(r[0]), float(r[1]))
+
+## 不写 attack_range 的怪按自己最长的那一招算(任务 75): 每一招打人的头一段(Monster._blow_of)是近身判定的, 取它地上的范围的远端(HitArea.x_span——
+## 矩形 / 圆 / 椭圆都认; 判定框往后伸的——box 的向前距离是负的——远端照样是离脚底最远的那一头)里最大的, 加人物表的受击圆的半径(CharacterDB.hurt_radius):
+## 也就是这一招够得着目标的最远脚距(和目标对着纵深的时候)。近身判定放出去就不动(Strike), 所以前冲不用管(出招按头一段够不够得着, 见 Monster._move_reaches)。
+## 飞行物 / 持续区域 / 只有召小弟 / 增益段的招不算(前两种的横向由它们自己的 range 管, 后两种不打人); 一招近身的都没有 = MonsterDef 的默认值(165)
+static func _longest_reach(def: MonsterDef) -> float:
+	var moves: Array[AttackDef] = []
+	if def.attack != null:
+		moves.append(def.attack)
+	for s in def.skills:
+		moves.append(s.attack)
+	var far := -INF
+	for move in moves:
+		var blow := Monster._blow_of(move)
+		if blow != null and blow.kind == AttackDef.Kind.MELEE:   # 只有召小弟 / 增益段的招不打人(blow 是 null)
+			far = maxf(far, blow.ground_area().x_span(1).y)
+	return MonsterDef.new().attack_range if far == -INF else far + CharacterDB.hurt_radius()
 
 ## 场景读得出来、根节点带 Monster 脚本, 并且有 idle / move、受击 / 死亡 / 倒地 / 起身 和每一招用的动画。
 ## 读一次场景而已: 实例化一个看一眼就释放, 不加进场景树。没有场景的(写了 Spine 的怪, scene 是空的)不用查

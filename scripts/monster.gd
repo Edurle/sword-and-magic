@@ -77,7 +77,8 @@ var attack: AttackDef = null
 ## 技能的动作和判定: 每只怪自己的一份(进了地牢按难度改伤害, 见 scale_damage), 和 def.skills 一一对应;
 ## 冷却 / 使用距离 / 权重 / 名字看 def.skills[i]。没有技能的怪是空的
 var skills: Array[AttackDef] = []
-## 玩家的受击圆在自己的纵深范围里、横向距离小于此值时出普攻
+## 普攻出的条件之一: 目标的横向距离不超过它(另外还要招够得着目标的受击圆, 见 _pick_move / _move_reaches); 站位的横向距离按它的 7 成半算。
+## 怪物表里写了 attack_range 用写的, 不写的按自己最长的那一招算(MonsterDB._longest_reach, 任务 75)
 var attack_range := 165.0
 ## 玩家横向距离小于此值时追击
 var aggro_range := 1152.0
@@ -791,7 +792,9 @@ static func _blow_of(move: AttackDef) -> AttackDef:
 
 ## 这一招现在够不够得着 foe(给了目标才问, 出招条件的一半): 近身判定是放在自己脚底上的一块, 出手的那一刻够不着就是够不着——
 ## 所以横向和纵深一起看(地上的范围碰没碰到它的受击圆, 朝向按"朝着它"); 飞行物 / 持续区域放出去之后还在飞 / 开在前面,
-## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)。只有召小弟 / 增益段的招不打人, 算够得着(距离只看技能自己的 range)
+## 横向够不够由它们自己的 range 管, 这里只看纵深(_depth_reaches 的同一条)。只有召小弟 / 增益段的招不打人, 算够得着(距离只看技能自己的 range)。
+## 前冲(AttackDef.lunge)不算进去(任务 75): 近身判定放出去之后就不动(Strike), 头一段永远落在出手那一刻的站位上, 冲的是后面的身子;
+## 多段招的后几段是冲了一段之后才放出去的、够得更远——按头一段够得着才出手, 头一下不空挥, 后几下只会更够得着
 func _move_reaches(move: AttackDef, foe: Entity) -> bool:
 	var blow := _blow_of(move)
 	if blow == null:

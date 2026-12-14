@@ -23,6 +23,9 @@ var special: CharacterDB.Special = null
 var sigils: JobDB.Sigils = null
 ## 这一档自己写的人物的 Spine 骨架(配置里的 spine, 任务 53; Art.parse_body 整理过的); 空 = 沿用上一档的(见 JobDB.body), 一直没有 = 占位精灵图
 var spine: Dictionary = {}
+## 这一档自己写的受击圆的半径(像素, 任务 75, 配置里的 hurt_radius): 圆心 = 脚底, 别人的攻击 / 技能在地上的范围(HitArea)碰到它才打得着(见 Hitbox.reaches),
+## 陷阱也是碰它才算踩上(Trap)。体型不同的职业写不同的数; <= 0 = 没写 / 写坏了, 沿用上一档的(见 JobDB.hurt_radius)
+var hurt_radius := -1.0
 
 ## 基础职业(创建角色时选的那种): 上面没有别的档了
 func is_base() -> bool:

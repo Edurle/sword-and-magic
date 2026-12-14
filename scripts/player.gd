@@ -260,8 +260,6 @@ func _ready() -> void:
 	CharacterDB.ensure_loaded()
 	# 基础移速读人物表, 场景里不写它(要调快慢改 data/character.json 的 move_speed)
 	_base_move_speed = CharacterDB.move_speed()
-	# 受击圆的半径(任务 64)也读人物表: combat.area.hurt_radius, 圆心 = 脚底
-	hurt_radius = CharacterDB.hurt_radius()
 	_basic_base = SkillDB.basic_steps()
 	_air_base = SkillDB.basic_air()
 	_dash_base = SkillDB.basic_dash()
@@ -288,6 +286,7 @@ func _ready() -> void:
 	if class_id == "":
 		class_id = JobDB.default_class()
 	skills.class_id = class_id
+	_sync_hurt_radius()   # 受击圆的半径按职业来(任务 75): 下面 Entity._ready 之前就定好
 	_sync_gauge()
 	_stats_ready = true
 	# 先发开局礼包再交给 Entity._ready: 那里按(已经加了装备的)最大 HP 满血
@@ -581,6 +580,7 @@ func apply_save(data: Dictionary) -> void:
 	class_id = JobDB.default_class() if not JobDB.has(str(data.get("class", ""))) else str(data["class"])
 	skills.class_id = class_id
 	set_spine(JobDB.body(class_id))
+	_sync_hurt_radius()   # 存档里的职业带着自己的受击圆(任务 75)
 	skills.apply_save(data.get("skills", {}))
 	inventory.apply_save(data.get("inventory", {}))
 	quests.apply_save(data.get("quests", {}))
@@ -795,6 +795,12 @@ func set_spine(spec: Dictionary) -> bool:
 		_sync_spine_look()
 	return now
 
+## 受击圆的半径(圆心 = 脚底, 任务 64)按现在的职业来(任务 75): 职业链上最近的一档写了 hurt_radius 的用它, 一直没有 = 人物表的 combat.area.hurt_radius
+## (JobDB.hurt_radius)。职业一换就得跟着换, 所以和特殊能力条(_sync_gauge)/ 骨架(set_spine)在同样四处同步: _ready(职业定下之后)、
+## 读档(apply_save)、选基础职业(set_base_class)、转职 / 觉醒(advance_to)。别的都读 Entity.circle_radius, 不用知道职业
+func _sync_hurt_radius() -> void:
+	hurt_radius = JobDB.hurt_radius(class_id)
+
 ## 人物的 Spine 跟着穿在身上的装备换图 / 换皮肤(装备的 spine, 见 ItemDB 的文件头): 物品栏一变就看一下, 和上一次套上去的一样就不动。
 ## 骨架里没有这个槽位 / 图 / 皮肤的什么都不换(见 SpineAnim.pin / set_skin); 人物是精灵图的时候什么都不做
 func _sync_spine_look() -> void:
@@ -828,6 +834,7 @@ func set_base_class(id: String) -> bool:
 	class_id = id
 	skills.set_base(id)   # 这一档天生具备的技能(技能表的 granted, 任务 66 起基础职业也有)一进来就有, 原来那一档给的收回去
 	set_spine(JobDB.body(class_id))   # 这一档有自己的人物的骨架时就换上
+	_sync_hurt_radius()   # 这一档的受击圆(任务 75)
 	if _stats_ready:
 		_refresh_stats()
 	_sync_gauge()
@@ -849,6 +856,7 @@ func advance_to(target: String) -> String:
 	class_id = target
 	skills.set_class(target)   # 它一定发 changed: 人物的能力跟着按新职业的成长重算一遍(见 _ready 里的连线)
 	set_spine(JobDB.body(class_id))   # 转职 / 觉醒换了一副身板的(那一档写了 spine)在这里换骨架
+	_sync_hurt_radius()   # 转职 / 觉醒换了受击圆的(那一档写了 hurt_radius, 任务 75)
 	_sync_gauge()
 	_empty_special()
 	class_changed.emit(target, awakened)

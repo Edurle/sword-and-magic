@@ -9,7 +9,8 @@ extends Node2D
 ##     (Room 给每个陷阱一个随机的起始相位 phase, 同一个房间里的不会一起弹)
 ##   - 状态: ARMED 待机 -> WARN 要弹了(先亮 def.warn 秒, 给人物一个信号)-> FIRE 弹着(def.active 秒, 伤人)-> 待机。
 ##     periodic 的一个周期是 def.interval 秒(待机 = interval - warn - active); pressure 的待机到有人踩上来为止, 弹完之后隔 interval 秒才重新待机
-##   - 只伤人物这一边的实体(人物 / 召唤物), 脚底在范围里就算、不看格; 怪不踩陷阱(和 DNF 一样)。
+##   - 只伤人物这一边的实体(人物 / 召唤物), 脚底的受击圆碰到范围里就算(任务 75: 圆心 = 脚底、半径 Entity.circle_radius, 踩到一点点边也算;
+##     规则和攻击的判定是同一处——范围拼成一块 HitArea, 见 ground / _touches)、不看格、不看高度(陷阱是地上的东西); 怪不踩陷阱(和 DNF 一样)。
 ##     伤人的那一下是 Entity.take_trap_hit: 不掷命中、不暴击, 伤害按地牢的等级 / 难度算、按目标的物理防御减免, 物理护盾先从盾值里吸收(任务 54);
 ##     死了 / 起身无敌的不算, 霸体的只掉血。一次弹出里每个目标只伤一下
 ##   - 不算"打中": 不发 hit_taken / hit_landed、不进命中统计、特殊能力条不涨; 发 BattleSpace.trap_triggered / trap_hit
@@ -76,6 +77,16 @@ func area() -> Rect2:
 		return Rect2()
 	return Rect2(global_position + Vector2(-def.size.x * 0.5, 0.0), def.size)
 
+## 伤人的范围当成地上的范围(HitArea, 任务 75; 和攻击 / 技能在地上的范围是同一种东西): 以原点(范围的后沿中点)为脚底、朝右摆的一块矩形。
+## 碰不碰到谁的受击圆用 HitArea.meets_circle 判(见 _touches)——"地上的范围碰到受击圆才算"这条规矩和攻击的判定共用一处(Hitbox.reaches 也走它)
+func ground() -> HitArea:
+	return HitArea.rect(-def.size.x * 0.5, 0.0, def.size.x, def.size.y)
+
+## 实体 e 站在陷阱上没: 不看脚底那一点在不在范围里, 看它脚底的受击圆(圆心 = 脚底, 半径 Entity.circle_radius)碰没碰到这一块地——
+## 脚底落在范围外、圆还压着范围的边也算踩上了(任务 75; 以前要脚底那一点落在范围里)。人物这一边的实体各有各的圆: 人物是职业表的, 召唤物是自己怪物表那一行的
+func _touches(e: Entity) -> bool:
+	return def != null and ground().meets_circle(global_position, 1, e.global_position, e.circle_radius())
+
 ## 伤了 target 这一下它该掉多少血(护盾之前的): 减免之前按地牢的等级 / 难度算(TrapDef.base_damage), 再按它的物理防御走 200 / (200 + 防御)
 ## (同怪打人, 见 Entity.damage_taken); 至少 1。damage 配成 0 的是 0(不伤人)。物理护盾的吸收不在这里算, 扣 HP 之前先从盾值里扣(Entity.take_trap_hit)
 func damage_on(target: Entity) -> int:
@@ -121,25 +132,23 @@ func _enter(next: State) -> void:
 	_show()
 	queue_redraw()
 
-## 有没有人物这一边的实体踩在范围里(pressure 的触发)
+## 有没有人物这一边的实体踩在范围上(pressure 的触发): 受击圆碰到范围的就算(见 _touches)
 func _pressed() -> bool:
 	if _battle == null:
 		return false
-	var r := area()
 	for e in _battle.entities:
-		if e.team == Entity.Team.PLAYER and not e.is_dead() and e.arena == arena and r.has_point(e.global_position):
+		if e.team == Entity.Team.PLAYER and not e.is_dead() and e.arena == arena and _touches(e):
 			return true
 	return false
 
-## 弹着的时候伤人: 同一块场地上、脚底在范围里的人物这一边的实体, 一次弹出里每个只伤一下(死了 / 起身无敌的伤不到, 见 Entity.take_trap_hit)
+## 弹着的时候伤人: 同一块场地上、受击圆碰到范围的人物这一边的实体, 一次弹出里每个只伤一下(死了 / 起身无敌的伤不到, 见 Entity.take_trap_hit)
 func _strike() -> void:
 	if _battle == null:
 		return
-	var r := area()
 	for e in _battle.entities:
 		if _struck.has(e) or e.team != Entity.Team.PLAYER or e.is_dead() or e.arena != arena:
 			continue
-		if not r.has_point(e.global_position):
+		if not _touches(e):
 			continue
 		_struck[e] = true
 		var damage := e.take_trap_hit(self)

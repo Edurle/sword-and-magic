@@ -100,8 +100,9 @@ const CAST_EPS := 0.0001
 @export var move_animation := "move"
 ## 脚底占地区域(宽 × 纵深), 只用于地形卡位(没写受击圆半径的, 受击圆的半径取它的宽度的一半, 见 circle_radius)
 @export var footprint := Vector2(66, 33)
-## 受击圆的半径(像素, 任务 64): 圆心 = 脚底。> 0 = 自己写的(怪物表的 hurt_radius; 人物读的是人物表的 combat.area.hurt_radius, 见 Player._ready);
-## <= 0 = 没写, 取占地宽度的一半(Monster.apply_def 套怪物表的占地)。够不够得着看 circle_radius, 规则在 Hitbox.reaches
+## 受击圆的半径(像素, 任务 64): 圆心 = 脚底。> 0 = 自己写的(怪物表的 hurt_radius; 人物读的是职业表的——职业链上一直没写才是人物表的 combat.area.hurt_radius,
+## 见 Player._sync_hurt_radius); <= 0 = 没写, 取占地宽度的一半(Monster.apply_def 套怪物表的占地)。够不够得着看 circle_radius, 规则在 Hitbox.reaches
+## (陷阱碰没碰到它也算踩上, 见 Trap)
 var hurt_radius := -1.0
 ## 能否走进开着的门洞(穿过场地边缘)。只有玩家打开; 怪物始终被边缘挡住。
 @export var can_use_doors := false
@@ -1335,7 +1336,7 @@ func _clamp_x(x: float, y: float) -> float:
 	return clampf(x, min_x, max_x)
 
 # ---------------------------------------------------------------- 受击圆 / 身体的高度(任务 64)
-## 受击圆的半径(像素): 圆心 = 脚底。自己写了(怪物表的 hurt_radius / 人物表的 combat.area.hurt_radius)用它;
+## 受击圆的半径(像素): 圆心 = 脚底。自己写了(怪物表的 hurt_radius / 职业表的 hurt_radius, 没写才是人物表的 combat.area.hurt_radius)用它;
 ## 没写的是占地宽度的一半——站在哪儿, 哪儿就是它的身子(怪物表的占地 footprint, 大个子的圆跟着大)
 func circle_radius() -> float:
 	return hurt_radius if hurt_radius > 0.0 else footprint.x * 0.5

@@ -26,6 +26,10 @@ extends RefCounted
 ##     spine      可选(任务 53): 这一档的人物的 Spine 骨骼动画, 一份骨架上切动作(写法见 Art 的文件头: file / atlas / anims / loop / ...)。
 ##                 不写沿用上一档的(转职 / 觉醒换了一副身板就在那一档写); 职业链上一直没有 = 占位精灵图。
 ##                 骨架里要有 idle / move / jump / fall、受击 / 死亡 / 倒地 / 起身, 和这个职业的人物用得上的攻击动作(基本攻击 + 学得了的技能的施放动作, SkillDB 查)
+##     hurt_radius 可选(任务 75): 这一档的人物的受击圆的半径(像素, > 0), 圆心 = 脚底——别人的攻击 / 技能在地上的范围(技能表 / 怪物表的 area)碰到它才打得着,
+##                 陷阱也是碰到它才算踩上(规则在 Hitbox.reaches / Trap)。体型不同的职业写不同的数(人高马大的圆大一点、容易被扫到)。
+##                 不写沿用上一档的; 职业链上一直没有 = 人物表的 combat.area.hurt_radius(CharacterDB)。写坏了报一条、当没写。
+##                 转职 / 觉醒换了圆的当场换(Player._sync_hurt_radius)
 ##
 ## 想加一档职业: 往 classes 里加一份(是它的下一档的那些职业各用 from 指过来)。表里现有的职业是测试数据, 不是正式内容。
 ## 校验时的依赖: 这里 -> CharacterDB(属性的键、特殊能力条那一块的规则)/ Art + AudioDB(骨架里的事件 sfx:<音效名>)。技能表 / 任务表指向这里(技能的 class / granted / burst、任务的 advance), 这里不反过来认识它们。
@@ -188,7 +192,7 @@ static func _parse(data: Dictionary) -> void:
 
 ## 一档职业(raw 是配置里的那一份)。id / name 不合格、from / level / stats 写坏了的报出来; 整份不合格的返回 null
 static func _parse_class(raw: Dictionary, where: String) -> JobDef:
-	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "sigils", "portrait", "spine"], where)
+	_check_keys(raw, ["id", "name", "desc", "from", "level", "awaken", "stats", "special", "sigils", "portrait", "spine", "hurt_radius"], where)
 	var d := JobDef.new()
 	var id = raw.get("id", "")
 	if id is String and id != "":
@@ -241,6 +245,13 @@ static func _parse_class(raw: Dictionary, where: String) -> JobDef:
 		d.sigils = parse_sigils(raw["sigils"], "%s '%s' 的 sigils" % [where, d.id], _fail)
 	if raw.has("spine"):
 		d.spine = Art.parse_body(raw["spine"], "%s '%s' 的 spine" % [where, d.id], _fail, BODY_ACTIONS, AudioDB.has_sound)
+	if raw.has("hurt_radius"):
+		# 受击圆的半径(任务 75): 写坏了的当没写(沿用上一档的), 只报一条
+		var radius = raw["hurt_radius"]
+		if _num(radius) and float(radius) > 0.0:
+			d.hurt_radius = float(radius)
+		else:
+			_fail("%s '%s' 的 hurt_radius 要是一个大于 0 的数(受击圆的半径, 像素): '%s', 当没写" % [where, d.id, str(radius)])
 	if raw.has("portrait"):
 		var path := str(raw["portrait"])
 		if path != "" and Art.exists(path) and load(path) is Texture2D:
@@ -395,6 +406,15 @@ static func body(class_id: String) -> Dictionary:
 		if not d.spine.is_empty():
 			found = d.spine
 	return found
+
+## class_id 的人物的受击圆的半径(像素, 任务 75): 职业链上最近的一档写的那一个; 一直没有 = 人物表的 combat.area.hurt_radius。
+## 人物在 _ready / 换职业的时候读进来(Player._sync_hurt_radius); 怪物的出招条件、陷阱、别人的攻击碰不碰得到都读人物的 circle_radius()
+static func hurt_radius(class_id: String) -> float:
+	var found := -1.0
+	for d in line(class_id):
+		if d.hurt_radius > 0.0:
+			found = d.hurt_radius
+	return found if found > 0.0 else CharacterDB.hurt_radius()
 
 ## class_id 的人物现在能不能转成 target: "" = 能, 否则是原因(已翻译)
 static func can_advance(class_id: String, level: int, target: String) -> String:
