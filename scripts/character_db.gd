@@ -28,7 +28,7 @@ extends RefCounted
 ##                                只算在人物打怪上; 命中率的整个算法见 Entity.hit_chance
 ##                          element: 属性强化 / 属性抗性的规则(和 DNF 的属强 / 属抗一样): {"divisor": (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%;
 ##                                220 = 22 点 10%}。带属性的攻击减完防御之后、乘暴击之前再乘 (1 + 差值 / divisor), 见 Entity.damage_taken。
-##                                effects(任务 66): 属性自带的附加效果, 每种属性一块, 只管人物这一边打出去的带属性攻击(怪物的招不自带):
+##                                effects(任务 66): 属性自带的附加效果, 每种属性一块, 管人物这一边打出去的带属性攻击(怪物的招写了 element_effects 的才自带, 任务 77):
 ##                                  fire  {"ailment": "burn", "chance", "time", "damage"(每秒掉攻击力的百分之几), "burn_crit"(打灼烧中的目标暴击率加几点)}
 ##                                  ice   {"ailment": "frost", "chance", "time", "also": {"ailment": "freeze", "chance", "time"}}(also = 小几率再上的一种)
 ##                                  light {"ailment": "stun", "chance", "time"}
@@ -237,7 +237,7 @@ static var _supp_max := 0.0
 ## (属强 - 属抗) 每多少点, 带属性的攻击伤害 ±100%
 static var _element_divisor := DEFAULT_ELEMENT_DIVISOR
 ## 属性自带的附加效果(任务 66): 属性的 id(fire / ice / light / dark)-> {"ails": [要掷的异常状态, 写法同判定段上的 ailment], "pierce": 几率, "burn_crit": 加几点暴击率};
-## 没写的属性不在里面(见 element_effect)
+## 没写的属性不在里面(见 element_effect)。人物这一边带属性的攻击都自带; 怪物这一边的招写了 element_effects 的才自带(任务 77)
 static var _element_effects: Dictionary = {}
 ## 异常状态: 抗性到了它就免疫 / 异常等级每差一级, 发动几率差几个百分点 / 目标比异常等级高出这么多级就免疫 / 控制类的持续时间每差一级差几个百分点
 static var _ailment_immune := DEFAULT_AILMENT_IMMUNE

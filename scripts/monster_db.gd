@@ -61,6 +61,10 @@ extends RefCounted
 ##                        (常驻霸体(armor)的 Boss 读条时也打得断)。不写 = 照这一招的 armor 和怪自己的 armor
 ##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性。这一招的每一段都是这个属性,
 ##                        伤害减完防御之后、乘暴击之前乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
+##       element_effects  可选(任务 77), true = 这一招自带它的属性的附加效果(character.json 的 combat.element.effects: 火有几率灼烧 / 冰有几率霜冻、小几率冻结 / 光有几率眩晕 /
+##                        暗有几率穿透魔法护盾; 打灼烧中的目标暴击率也加火的那几点): 和人物这一边的带属性攻击一个规矩, 每一段都带, 判定段上自己写了同一种异常状态的不再掷
+##                        (见 BattleSpace._resolve)。不写 = 不自带, 异常状态照旧写在下面判定段的 ailment 上(真表里的招都是这样)。
+##                        要和 element 一起写: 写了 true 却没有属性(没写 element / 写坏了)报一条、当没写。召唤物(ally)站在人物这边, 它的招本来就自带, 写不写都一样
 ##       sound            可选(任务 44): 出这一招的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写不放(人物的招才有 audio.json 的默认)
 ##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1。
 ##                        还能写两段特效(任务 44; 一段特效 = 一个 visual, 写法见 Art 的文件头, 再能写 time / facing, 见 ArtFx):
@@ -203,7 +207,7 @@ const MONSTER_AI_KEYS := ["posts", "flank", "walk"]
 const DEFAULT_AI_ROW_GAP := 56.0
 const DEFAULT_AI_ROWS := 2
 ## 一招(普攻 / 技能)共有的字段(level: 这一招的等级, 任务 73)
-const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
+const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "element_effects", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
 const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
 ## 技能里可以写的字段(trigger: 触发条件, 任务 73)
@@ -651,6 +655,12 @@ static func _parse_move(v, label: String, keys: Array, checked := false) -> Atta
 			move.cast_armor = 1 if e["cast_armor"] else 0
 	move.magic = _flag(e.get("magic", false), "%s 的 magic" % label)
 	move.element = _parse_element(e, label)
+	# 自带属性的附加效果(任务 77): 写了 element_effects: true 的招才掷 combat.element.effects(人物这一边的招不用写、都自带)。
+	# 写了 true 却没有属性可带的(没写 element / 写坏了): 报一条、当没写
+	move.element_effects = _flag(e.get("element_effects", false), "%s 的 element_effects(自带属性的附加效果)" % label)
+	if move.element_effects and move.element == AttackDef.Element.NONE:
+		_fail("%s 写了 element_effects: true(自带属性的附加效果)却没写 element(属性): 没有属性可带, 当没写" % label)
+		move.element_effects = false
 	move.sound = AudioDB.parse_sound(e["sound"], "%s 的 sound" % label, _fail) if e.has("sound") else {}
 	var fx = e.get("fx", null)
 	if fx != null:
@@ -1048,6 +1058,7 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.super_armor = move.super_armor
 	a.magic = move.magic
 	a.element = move.element
+	a.element_effects = move.element_effects   # 自带属性的附加效果(任务 77): 和属性一样是整招的, 每一段都带
 	a.cast_time = move.cast_time   # 读条(任务 70): 出招的时候读的是第一段上的
 	a.cast_armor = move.cast_armor
 	a.fx_color = move.fx_color

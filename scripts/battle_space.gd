@@ -14,6 +14,8 @@ extends Node
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 被魔法护盾挡着的魔法那一下带的减益上不了
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
 ##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血
+##   属性自带的附加效果(任务 66 / 77, character.json 的 combat.element.effects): 人物这一边带属性的攻击、怪物这一边写了 element_effects 的招(AttackDef), 打中了再掷
+##     这种属性的那一块——火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷; 火的"打灼烧中的目标加暴击率"照同一条分人物 / 怪
 ##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
 ##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
 ##             判定框要碰到它的受击圆并且高度够得着(持续区域 = 它的受击圆碰到区域), 一个判定框对它只算一下 (_resolve_breakable);
@@ -278,12 +280,14 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				combo.add()
 			else:
 				hits_taken += 1
-			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 只管人物这一边打出去的带属性攻击; 怪物的招不自带
-			var effect := CharacterDB.element_effect(hitbox.def.element) if attacker.team == Entity.Team.PLAYER else {}
+			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 人物这一边打出去的带属性攻击都自带; 怪物这一边(怪 / 小弟)的招写了
+			# element_effects 的才自带(任务 77)——真表里的招没写, 异常状态照旧写在判定段上
+			var innate := attacker.team == Entity.Team.PLAYER or hitbox.def.element_effects
+			var effect := CharacterDB.element_effect(hitbox.def.element) if innate else {}
 			# 暴击: 物理伤害看攻方的物理暴击率, 魔法伤害看魔法暴击率。记在判定框上, 听 hit_landed / hit_taken 的人自己查。
-			# 火的附加效果: 目标是灼烧状态的时候, 人物的任何一下(任何伤害类型、带不带属性)暴击率再加几点
+			# 火的附加效果: 目标是灼烧状态的时候, 人物的任何一下(任何伤害类型、带不带属性)暴击率再加几点; 怪物这一边只有自带附加效果的那一招也加
 			var crit_chance := attacker.crit_chance(hitbox)
-			if attacker.team == Entity.Team.PLAYER and target.has_ailment(CharacterDB.BURN_ID):
+			if innate and target.has_ailment(CharacterDB.BURN_ID):
 				crit_chance += CharacterDB.burn_crit()
 			var crit := randf() * 100.0 < crit_chance
 			if crit:

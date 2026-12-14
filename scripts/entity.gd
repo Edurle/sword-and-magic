@@ -815,7 +815,8 @@ func _dot_tick(kind: String, a: Dictionary) -> void:
 	# 魔法护盾: 魔法的持续伤害(ailments.json 里 magic 的那几种: 中毒 / 灼烧 / 感电)不掉血——这一跳什么都不发生, 护盾没了接着跳
 	if (a["def"] as AilmentDef).magic and has_shield(CharacterDB.Shield.MAGIC):
 		return
-	var source: Entity = a["source"]
+	# 上它的那个可能已经没了(烧着人物的怪死了、节点放掉了): 先看还在不在——被放掉的实例赋给有类型的变量会报错, 这一跳就哑了(任务 77 顺手修的)
+	var source: Entity = a["source"] if is_instance_valid(a["source"]) else null
 	var space := battle
 	hp -= damage
 	if hp <= 0:

@@ -20,6 +20,7 @@ extends Node
 ##   前冲不算进出招条件——近身判定放出去就不动, 多段招按头一段够得着才出手)
 ## + 不走的怪(任务 76: 怪物表一种怪自己的 ai.walk = false——不追 / 不游走 / 不占站位 / 不退, 站在原地朝着目标出招, 召出来的也一样; 配置、规则)
 ##   和悬空的一张图的怪被打倒 / 死了掉到地上(画面现在悬多高跟着动作变、受击框跟着挪, 倒地期间从地面盖到悬空时的上沿; 不悬空的照旧)
+## + 怪物的招自带属性的附加效果(任务 77: 怪物表一招的 element_effects——写了才掷 combat.element.effects 里这一属性的那一块, 每一段都带; 没写的照旧什么都不掷; 写坏了的 / 没有属性可带的报一条当没写; 配置、规则、界面)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
@@ -2278,6 +2279,10 @@ func _run() -> void:
 	_test_still_config()
 	await _test_still_rules()
 	await _test_hover_rules()
+	print("=== monster moves carrying the element's effects (task 77): element_effects on a monster's move - a hit on the player / the player's summons rolls the element's own effects (Burn / Frost and Freeze / Stun / piercing a magic shield, a better crit on a burning player), no second roll of an ailment the segment names, moves without it roll nothing; shots, underlings, real moves flagged in memory, a summon's own moves as before; the config and its validation, the UI ===")
+	_test_move_effects_config()
+	await _test_move_effects_rules()
+	await _test_move_effects_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -33861,7 +33866,7 @@ func _test_sorceress_commands() -> void:
 	await _drop(main)
 
 ## 属性自带的附加效果(任务 66): 火 = 灼烧 + 打灼烧中的目标加暴击率, 冰 = 霜冻(减速) + 小几率冻结, 光 = 眩晕, 暗 = 穿透魔法护盾;
-## 只管人物这一边打出去的; 段上自己写了同一种异常状态的不再掷; 霜冻并进人物和怪物的能力(怪物的攻速也认)
+## 人物这一边打出去的都自带(怪物的招写了 element_effects 的才自带, 任务 77, 见 _test_move_effects_rules); 段上自己写了同一种异常状态的不再掷; 霜冻并进人物和怪物的能力(怪物的攻速也认)
 func _test_sorceress_elements() -> void:
 	var kept := _element_effects().duplicate(true)
 	var main := await _spawn_sorceress()
@@ -34026,7 +34031,7 @@ func _test_sorceress_elements() -> void:
 	_check(box != null and not warded.has_ailment("frost"), "ELEMENT EFFECT: a hit a magic shield is holding off cannot chill either (Frost is warded off like a control)")
 	await sweep.call()
 
-	# ---- 只管人物这一边: 怪的火属性攻击不掷附加效果; 怪打灼烧中的人物, 暴击率不加
+	# ---- 没写开关的招照旧只管人物这一边(任务 77: 怪的招写了 element_effects 才自带, 见 _test_move_effects_rules): 怪的火属性攻击不掷附加效果; 怪打灼烧中的人物, 暴击率不加
 	var bully := _spawn_monster(main, "slime", Vector2(200.0, 416.0))   # 人物左边 100 像素, 朝右打: 判定正好罩着人物
 	bully.max_hp = 5000
 	bully.hp = 5000
@@ -34036,11 +34041,474 @@ func _test_sorceress_elements() -> void:
 	player.apply_ailment({"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}, player)
 	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE}))
 	_check(box != null and not box.crits.has(player) and applied.is_empty() and player.has_ailment("burn"),
-		"ELEMENT EFFECT: ...only the player's side rolls element effects - a monster's Fire hit sets nobody burning by the element, and a monster hitting a burning player gets no critical bonus")
+		"ELEMENT EFFECT: ...the player's side rolls element effects on its own - a monster's Fire hit carries none unless its move says so (task 77): nobody burns by the element here, and a monster hitting a burning player gets no critical bonus")
 	_restore_element_effects(kept)
 	_check(is_equal_approx(CharacterDB.burn_crit(), 10.0) and float(CharacterDB.element_effect(AttackDef.Element.DARK)["pierce"]) == 10.0
 		and float(CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0]["chance"]) == 20.0, "ELEMENT EFFECT: the real element effects are back afterwards")
 	await _drop(main)
+
+# ---------------------------------------------------------------- 怪物的招自带属性的附加效果(任务 77): 探针
+## 任务 77 用的怪物(探针, 加在真的怪物表后面, 只在内存里; 测完 MonsterDB._reset() 再 ensure_loaded() 读回真的)。都拿史莱姆的画面、生命 300。
+## 一招魔法伤害的飞行物(0.1 秒放出去、速度 900 / 射程 900 / 伤害 3, 不击退不顿帧不硬直): tag 是技能名里的字, element 是它的属性, flagged = 招上写不写 element_effects:
+##   t_cinder        只有一招火属性的飞行物, 写了 element_effects
+##   t_cinder_plain  同 t_cinder, 没写(对照)
+##   t_lumen         同 t_cinder, 光属性
+##   t_lord          没有普攻, 只有一招召小弟的 T Call(0.2 秒后召一只 t_cinderling)
+##   t_cinderling    小弟(underling): 普攻是火属性的、写了 element_effects, 向前 126
+##   t_emberling     召唤物(ally, 站在人物这边): 两招火属性的飞行物, 一招写了 element_effects、一招没写
+func _effect_probes() -> Array:
+	var slime := "res://scenes/slime.tscn"
+	var bolt := func(tag: String, element: String, flagged: bool) -> Dictionary:
+		var skill := {"name": "T %s Bolt" % tag, "cooldown": 1, "range": [0, 900], "duration": 0.4, "magic": true, "element": element,
+			"hits": [{"kind": "shot", "from": 0.1, "speed": 900, "range": 900, "box": [0, 0, 60, 80], "damage": 3, "knockback": 0, "hitstop": 0, "stun": 0}]}
+		if flagged:
+			skill["element_effects"] = true
+		return skill
+	return [
+		{"id": "t_cinder", "name": "T Cinder", "scene": slime, "hp": 300, "cost": 10, "skills": [bolt.call("Cinder", "fire", true)]},
+		{"id": "t_cinder_plain", "name": "T Cinder Plain", "scene": slime, "hp": 300, "cost": 10, "skills": [bolt.call("Plain", "fire", false)]},
+		{"id": "t_lumen", "name": "T Lumen", "scene": slime, "hp": 300, "cost": 10, "skills": [bolt.call("Lumen", "light", true)]},
+		{"id": "t_lord", "name": "T Lord", "scene": slime, "hp": 300, "cost": 10,
+			"skills": [{"name": "T Call", "duration": 0.5, "cooldown": 1, "range": [0, 1200], "hits": [{"kind": "summon", "from": 0.2, "monster": "t_cinderling"}]}]},
+		{"id": "t_cinderling", "name": "T Cinderling", "underling": true, "scene": "res://scenes/underling.tscn", "hp": 40, "scale": 0.7, "move_speed": 220, "attack_range": 170,
+			"attack": {"element": "fire", "element_effects": true, "active_from": 0.1, "active_to": 0.2, "box": [5, 0, 126, 71], "damage": 3, "knockback": 0}},
+		{"id": "t_emberling", "name": "T Emberling", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 40,
+			"skills": [bolt.call("Flagged", "fire", true), bolt.call("Plain", "fire", false)]},
+	]
+
+
+## 真的怪物表 + 任务 77 的探针(只在内存里, 不写盘), 再给真的两招写上开关: ember_slime 的 Blazing Bump(火, 段上写着眩晕)、lake_wraith 的 Water Bolt(冰, 段上没写异常状态)。
+## 用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_effect_probes() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	for m in data["monsters"]:
+		if m["id"] == "ember_slime":
+			m["skills"][1]["element_effects"] = true
+		elif m["id"] == "lake_wraith":
+			m["skills"][0]["element_effects"] = true
+	data["monsters"].append_array(_effect_probes())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+# ---------------------------------------------------------------- 怪物的招自带属性的附加效果: 配置
+## 怪物表一招的 element_effects(任务 77): 读法 / 默认 / 校验——和 element 一样是整招的, 每一段都带; 写坏了的报一条当没写; 写了却没有属性可带的报一条当没写;
+## 召唤物(ally)的招写了不报错(它站在人物这边, 本来就自带); 真的怪物表里没有一招写了它
+func _test_move_effects_config() -> void:
+	MonsterDB.ensure_loaded()
+	WorldDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	# 真表: 一招都没写——带属性的招照旧只在判定段上写异常状态(哪些招自带是内容的事, 真表不动)
+	var elemental := 0
+	var flagged := 0
+	for id in MonsterDB.ids():
+		var d: MonsterDef = MonsterDB.monster(id)
+		var moves: Array = []
+		if d.attack != null:
+			moves.append(d.attack)
+		for s in d.skills:
+			moves.append(s.attack)
+		for m: AttackDef in moves:
+			elemental += 1 if m.element != AttackDef.Element.NONE else 0
+			var all: Array = [m]
+			all.append_array(m.segments)
+			for seg: AttackDef in all:
+				flagged += 1 if seg.element_effects else 0
+	_check(MonsterDB.errors.is_empty() and elemental == 15 and flagged == 0,
+		"MOVE EFFECTS CONFIG: the real table is clean and no move carries element effects - the %d elemental moves of the real table keep their ailments on the hit segments only (which moves carry the element's own effects is content, not done here)" % elemental)
+
+	# 一份只有一种怪的表: attack / skills 原样塞进去, row 是那一行别的字段(召唤物那一条用)。返回报了几条
+	var feed := func(attack, skills, row: Dictionary = {}) -> int:
+		var one := {"id": "t_one", "name": "T One", "scene": "res://scenes/slime.tscn", "hp": 30, "cost": 10}
+		for key in row:
+			one[key] = row[key]
+		if attack != null:
+			one["attack"] = attack
+		if skills != null:
+			one["skills"] = skills
+		MonsterDB._reset()
+		MonsterDB._parse({"monsters": [one]})
+		MonsterDB._loaded = true
+		return MonsterDB.errors.size()
+	var merge := func(base: Dictionary, extra: Dictionary) -> Dictionary:
+		var out := base.duplicate(true)
+		for key in extra:
+			out[key] = extra[key]
+		return out
+	var chop := {"box": [0, 0, 100, 80], "damage": 3}
+	var pair := {"name": "T Pair", "duration": 0.4, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 100, 80], "damage": 3}, {"from": 0.25, "to": 0.3, "box": [0, 0, 100, 80], "damage": 4}]}
+	var n: int = feed.call(merge.call(chop, {"element": "fire"}), [merge.call(pair, {"element": "ice"})])
+	var one: MonsterDef = MonsterDB.monster("t_one")
+	var plain: bool = n == 0 and one.attack.element == AttackDef.Element.FIRE and not one.attack.element_effects and not one.skills[0].attack.element_effects and not one.skills[0].attack.segments[0].element_effects
+	n = feed.call(merge.call(chop, {"element": "fire", "element_effects": false}), [merge.call(pair, {"element": "ice", "element_effects": false})])
+	one = MonsterDB.monster("t_one")
+	plain = plain and n == 0 and not one.attack.element_effects and not one.skills[0].attack.element_effects and not one.skills[0].attack.segments[0].element_effects
+	_check(plain, "MOVE EFFECTS CONFIG: a move without element_effects does not carry the element's effects - neither do its segments; written as false is the same as not writing it  [%d errors]" % n)
+	n = feed.call(merge.call(chop, {"element": "fire", "element_effects": true}), [merge.call(pair, {"element": "ice", "element_effects": true}), merge.call(pair, {"name": "T Unflagged", "element": "ice"})])
+	one = MonsterDB.monster("t_one")
+	var first: AttackDef = one.skills[0].attack
+	var second: AttackDef = first.segments[0]
+	_check(n == 0 and one.attack.element == AttackDef.Element.FIRE and one.attack.element_effects and first.element == AttackDef.Element.ICE and first.element_effects and second.element == AttackDef.Element.ICE
+		and second.element_effects and not one.skills[1].attack.element_effects and not one.skills[1].attack.segments[0].element_effects,
+		"MOVE EFFECTS CONFIG: element_effects = true reads in - on a basic attack (the single-hit form) and on a skill, where every segment carries it like the element itself; another skill of the same monster left without it carries nothing  [%d errors]" % n)
+	# 写坏了的: 报一条、当没写
+	n = feed.call(merge.call(chop, {"element": "fire", "element_effects": "yes"}), null)
+	one = MonsterDB.monster("t_one")
+	var broken: bool = n == 1 and _reports(MonsterDB.errors, "attack 的 element_effects(自带属性的附加效果) 只能是 true / false") and not one.attack.element_effects
+	n = feed.call(merge.call(chop, {"element": "fire", "element_effects": 1}), null)
+	one = MonsterDB.monster("t_one")
+	broken = broken and n == 1 and _reports(MonsterDB.errors, "attack 的 element_effects(自带属性的附加效果) 只能是 true / false") and not one.attack.element_effects
+	_check(broken, "MOVE EFFECTS CONFIG: element_effects written as anything but true / false is reported once and reads as not written (text, a number)  [%d errors]" % n)
+	# 写了 true 却没有属性可带: 报一条、当没写; 属性写坏了的另外报它自己那一条
+	n = feed.call(merge.call(chop, {"element_effects": true}), null)
+	one = MonsterDB.monster("t_one")
+	var orphan: bool = n == 1 and _reports(MonsterDB.errors, "attack 写了 element_effects: true(自带属性的附加效果)却没写 element(属性)") and not one.attack.element_effects
+	n = feed.call(merge.call(chop, {"element": "wind", "element_effects": true}), null)
+	one = MonsterDB.monster("t_one")
+	orphan = orphan and n == 2 and _reports(MonsterDB.errors, "attack 的 element 只能是") and _reports(MonsterDB.errors, "attack 写了 element_effects: true(自带属性的附加效果)却没写 element(属性)")
+	orphan = orphan and one.attack.element == AttackDef.Element.NONE and not one.attack.element_effects
+	_check(orphan, "MOVE EFFECTS CONFIG: element_effects = true needs an element to work with - without one (not written, or broken and read as none) it is reported once and reads as not written; a broken element reports its own line as before  [%d errors]" % n)
+	# 召唤物(ally): 站在人物这边, 写了不报错
+	n = feed.call(null, [merge.call(pair, {"element": "fire", "element_effects": true})], {"ally": true, "scene": "res://scenes/summon.tscn"})
+	one = MonsterDB.monster("t_one")
+	_check(n == 0 and one.skills[0].attack.element_effects, "MOVE EFFECTS CONFIG: a summon's (ally) move may carry it without a word - the player's side rolls the element's effects anyway, flag or no flag  [%d errors]" % n)
+	# 生成出来的怪带着它; 复制一份(地牢按难度改每一段) / 按攻速压过的一份都还在
+	feed.call(merge.call(chop, {"element": "fire", "element_effects": true}), [merge.call(pair, {"element": "ice", "element_effects": true})])
+	var m: Monster = MonsterDB.spawn("t_one")
+	var carried: bool = m != null and m.attack.element_effects and m.skills[0].element_effects and m.skills[0].segments[0].element_effects
+	if m != null:
+		var copy := m.attack.copy_all()
+		m.attack_speed = 0.7
+		var timed := m._timed(m.skills[0])
+		carried = carried and copy.element_effects and timed != m.skills[0] and timed.element_effects and timed.segments[0].element_effects and is_equal_approx(timed.duration, 0.4 / 0.7)
+		m.free()
+	_check(carried, "MOVE EFFECTS CONFIG: a spawned monster carries it on its move; copying a move and squeezing one by attack speed keep it on every segment")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.monster("ember_slime").skills[1].attack.element_effects and not MonsterDB.has("t_one"), "MOVE EFFECTS CONFIG: the real monster table is back - Blazing Bump carries nothing")
+
+# ---------------------------------------------------------------- 怪物的招自带属性的附加效果: 规则
+## 怪物的招写了 element_effects 的自带属性的附加效果(任务 77): 打中了人物 / 人物的召唤物掷这种属性的那一块(火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾),
+## 段上自己写了同一种异常状态的不再掷、别的种类照旧各上各的; 打灼烧中的目标暴击率加几点; 没写的招照旧什么都不掷; 几率 / 抗性 / 免疫 / 护盾挡着的规矩同别的异常状态;
+## 飞行物 / 小弟 / 真的招(探针给写的开关)都一样; 召唤物(ally)站在人物这边, 写不写都自带
+func _test_move_effects_rules() -> void:
+	var kept := _element_effects().duplicate(true)
+	_use_effect_probes()
+	_check(MonsterDB.errors.is_empty(), "MOVE EFFECTS: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	var main := await _spawn_main()
+	_pacify(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.facing = 1
+	player.max_hp = 5000
+	player.hp = 5000
+	player.hp_regen = 0.0
+	await _step(3)
+	var applied: Array = []   # [谁中了, 哪一种, 谁上的]
+	var ticked: Array = []    # [谁掉了血, 哪一种, 谁上的, 这一跳多少]
+	battle.ailment_applied.connect(func(t: Entity, kind: String, s: Entity) -> void: applied.append([t, kind, s]))
+	battle.ailment_ticked.connect(func(t: Entity, kind: String, s: Entity, n: int) -> void: ticked.append([t, kind, s, n]))
+	# 每一段开头: 解掉人物身上的、血重新给满(人物中了霜冻 / 减益会重算能力, 强写的 5000 被算回它自己的——所以每段开头再给一遍, 段里不碰能力的才按血对数)、清掉还开着的判定
+	var sweep := func() -> void:
+		player.cure_ailments()
+		for e in battle.entities:
+			if e is Monster:
+				e.cure_ailments()   # 前一段里挨了带异常状态的打的怪: 它们的持续伤害别滴到后面的段里来
+		player.max_hp = 5000
+		player.hp = 5000
+		applied.clear()
+		ticked.clear()
+		for h in battle.hazards:
+			h.queue_free()
+		await _step(2)
+	# 几率改成 0 / 100, 结果是定的(真表里的几率不靠运气测)
+	var forced := _set_effect_chance(AttackDef.Element.FIRE, "burn", 100.0)
+	forced = forced and _set_effect_chance(AttackDef.Element.ICE, "frost", 100.0) and _set_effect_chance(AttackDef.Element.ICE, "freeze", 0.0)
+	forced = forced and _set_effect_chance(AttackDef.Element.LIGHT, "stun", 100.0)
+	_element_effects()["dark"]["pierce"] = 100.0
+	_check(forced, "MOVE EFFECTS: setup - every ailment the elements roll is in the config (their chances are set to 0 / 100 for this test)")
+	var bully := _spawn_monster(main, "slime", Vector2(200.0, lane))   # 人物左边 100 像素, 朝右打: _aim 的判定正好罩着人物
+	bully.max_hp = 5000
+	bully.hp = 5000
+	bully.crit_rate = 0.0
+	bully.magic_crit_rate = 0.0
+	bully.facing = 1
+
+	# ---- 没写的招: 和任务 66 以来一样, 怪的火属性攻击不掷附加效果
+	var fire := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE})
+	var box := await _land_hit(main, bully, player, fire)
+	_check(box != null and player.hp == 5000 - _damage(bully, player, fire) and applied.is_empty() and not player.has_ailment("burn"),
+		"MOVE EFFECTS: a monster's elemental hit without the switch rolls nothing, as before - the player loses HP and nothing else")
+	await sweep.call()
+	# ---- 写了: 火 = 灼烧(怪的那一块: 每秒掉怪物魔法攻击力的百分之几, 半秒一跳), 报一声; 伤害照常掉血
+	var hot := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true})
+	box = await _land_hit(main, bully, player, hot)
+	var burn: Dictionary = player.ailments.get("burn", {})
+	var per_tick := AilmentDB.tick_damage(float(CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0]["damage"]), bully.magic_power, (float(player.defense) + float(player.magic_defense)) * 0.5, player.ailment_resist)
+	var hp0: int = player.hp
+	_check(box != null and box.def.element_effects and player.hp == 5000 - _damage(bully, player, hot) and player.has_ailment("burn") and applied == [[player, "burn", bully]]
+		and burn.get("source") == bully and float(burn.get("left", 0.0)) > 2.8 and int(burn.get("per_tick", -1)) == per_tick and per_tick > 0,
+		"MOVE EFFECTS: a Fire hit of a move that carries the effects rolls Fire's own - the player Burns for 3 s (so much a tick, counted off the monster's magic attack and the player's defence), announced once with the monster as the source")
+	var tock := await _until(func() -> bool: return ticked.size() > 0, 45)
+	_check(tock and ticked == [[player, "burn", bully, per_tick]] and player.hp == hp0 - per_tick, "MOVE EFFECTS: ...half a second on the Burn ticks - the player loses that much HP, announced as a tick (not a hit)")
+	# 异常状态的规矩照旧: 异常抗性到了 200 的、免疫着的人物不中
+	await sweep.call()
+	var resist: float = player.ailment_resist
+	player.ailment_resist = 200.0
+	box = await _land_hit(main, bully, player, hot)
+	var walled: bool = box != null and player.hp < 5000 and not player.has_ailment("burn") and applied.is_empty()
+	player.ailment_resist = resist
+	player.gain_ailment_immunity(5.0)
+	box = await _land_hit(main, bully, player, hot)
+	var safe: bool = box != null and player.hp < 5000 and not player.has_ailment("burn") and applied.is_empty()
+	player.ailment_immunity = 0.0
+	_check(walled and safe, "MOVE EFFECTS: the usual ailment rules still hold on the player - 200 ailment resistance keeps the Burn out, so does an immunity")
+	await sweep.call()
+	# ---- 段上自己写了同一种的: 不再掷(照段上写的几率); 写了别的种类的: 各上各的
+	var own := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true, "ailment": {"kind": "burn", "chance": 0.0, "time": 3.0, "damage": 6.0}})
+	box = await _land_hit(main, bully, player, own)
+	var skipped: bool = box != null and player.hp < 5000 and not player.has_ailment("burn") and applied.is_empty()
+	own.ailment = own.ailment.duplicate()
+	own.ailment["chance"] = 100.0
+	box = await _land_hit(main, bully, player, own)
+	_check(skipped and box != null and player.has_ailment("burn") and applied == [[player, "burn", bully]],
+		"MOVE EFFECTS: an ailment of the same kind written on the segment is the only roll of that kind - the element does not roll a second Burn (at a written chance of 0 nobody burns, the element's being 100); at 100 the player burns once")
+	await sweep.call()
+	var both := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true, "stun": 0.0, "ailment": {"kind": "stun", "chance": 100.0, "time": 1.2}})
+	box = await _land_hit(main, bully, player, both)
+	_check(box != null and applied == [[player, "stun", bully], [player, "burn", bully]] and player._control == "stun" and player.has_ailment("burn"),
+		"MOVE EFFECTS: ...an ailment of another kind written on the segment lands as before, and the element's Burn lands beside it")
+	await sweep.call()
+	# ---- 冰: 霜冻(移速 / 攻速 -30%, 不是控制), 冻结另有小几率(这里定成必中)
+	var cold := _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE, "element_effects": true, "stun": 0.0})
+	var walk := player.move_speed
+	var quick := player.attack_speed
+	box = await _land_hit(main, bully, player, cold)
+	var chilled: bool = (box != null and player.has_ailment("frost") and not player.has_ailment("freeze") and player._control == "" and not player.is_stunned()
+		and is_equal_approx(player.move_speed, walk - CharacterDB.move_speed() * 0.3) and is_equal_approx(player.attack_speed, quick - 0.3) and applied == [[player, "frost", bully]])
+	_set_effect_chance(AttackDef.Element.ICE, "freeze", 100.0)
+	box = await _land_hit(main, bully, player, cold)
+	_set_effect_chance(AttackDef.Element.ICE, "freeze", 0.0)
+	_check(chilled and box != null and player._control == "freeze" and player.is_frozen() and player.has_ailment("frost"),
+		"MOVE EFFECTS: an Ice hit chills the player - Frost for 4 s, 30% slower with 30 points less attack speed, no control; when Freeze's small chance is met the player is frozen solid as well")
+	await sweep.call()
+	# ---- 光: 眩晕(控制): 人物手里的攻击作废
+	var zap := _aim(100.0, {"magic": true, "element": AttackDef.Element.LIGHT, "element_effects": true, "stun": 0.0})
+	player.start_attack(AttackDef.make({"duration": 2.0, "active_from": 1.0, "active_to": 1.1, "damage": 1}))
+	var swinging: bool = player.state == Entity.State.ATTACK
+	box = await _land_hit(main, bully, player, zap)
+	_check(swinging and box != null and player._control == "stun" and player.is_stunned() and player.state != Entity.State.ATTACK and applied == [[player, "stun", bully]],
+		"MOVE EFFECTS: a Light hit may stun the player - here it does, and the attack the player was in the middle of is dropped")
+	await sweep.call()
+	# ---- 暗: 掷中了穿透——这一下整个无视魔法护盾(不掉盾值、照常有受击反应、它带的减益照上); 没写开关的招不掷
+	var stab := _aim(100.0, {"magic": true, "element": AttackDef.Element.DARK, "stun": 0.3})
+	var through := _damage(bully, player, stab)
+	player.gain_shield(CharacterDB.Shield.MAGIC, 30.0, 1000)
+	box = await _land_hit(main, bully, player, stab)
+	var held: bool = box != null and player.hp == 5000 and player.state != Entity.State.HURT and int(_shield_stat(player, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through
+	await _step(16)   # 硬直 0.3 秒走完(穿透的那一下要拿"有没有受击反应"当凭据)
+	player.hp = 5000
+	player.velocity = Vector2.ZERO
+	stab.element_effects = true
+	box = await _land_hit(main, bully, player, stab)
+	var cut: bool = box != null and player.hp == 5000 - through and player.state == Entity.State.HURT and int(_shield_stat(player, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through
+	cut = cut and player.has_shield(CharacterDB.Shield.MAGIC)
+	_check(held and cut, "MOVE EFFECTS: Dark - a hit without the switch is absorbed by the player's magic shield like any magic hit (the pierce chance notwithstanding: no HP lost, no flinch); with it the pierce is rolled and the hit goes straight through the shield - HP lost, the player flinches, the shield's amount untouched; the shield itself stays")
+	await _step(20)
+	player.hp = 5000
+	# 被魔法护盾挡着的那一下: 附加效果的控制类照样上不了
+	var warded := _aim(100.0, {"magic": true, "element": AttackDef.Element.LIGHT, "element_effects": true, "stun": 0.0})
+	var full := _damage(bully, player, warded)
+	box = await _land_hit(main, bully, player, warded)
+	_check(box != null and player.hp == 5000 and int(_shield_stat(player, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through - full and applied.is_empty() and player._control == "" and player.has_shield(CharacterDB.Shield.MAGIC),
+		"MOVE EFFECTS: ...a magic hit a magic shield is holding off cannot stun by the element either (the shield pays for it: no HP lost, the stun is warded off)")
+	player._tick_shields(60.0)   # 护盾到点了
+	await sweep.call()
+	# ---- 打灼烧中的目标: 自带附加效果的那一招暴击率加火的那几点(这里定成 100); 没写的招不加; 目标没灼烧的不加
+	# (拿冰的那一招打: 这一段里冰的霜冻也定成 0——中了霜冻人物会重算能力, 强写的血就乱了; 这几下只看暴击)
+	_set_effect_chance(AttackDef.Element.ICE, "frost", 0.0)
+	_element_effects()["fire"]["burn_crit"] = 100.0
+	var mark := {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}
+	var crit_full := player.damage_taken(Hitbox.new(bully, cold), true)
+	var plain_full := player.damage_taken(Hitbox.new(bully, cold), false)
+	player.apply_ailment(mark, player)
+	box = await _land_hit(main, bully, player, cold)
+	var keen: bool = box != null and crit_full > plain_full and box.crits.has(player) and player.hp == 5000 - crit_full
+	await sweep.call()
+	player.apply_ailment(mark, player)
+	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE, "stun": 0.0}))
+	var dull: bool = box != null and not box.crits.has(player) and player.hp == 5000 - plain_full
+	await sweep.call()
+	box = await _land_hit(main, bully, player, cold)
+	_set_effect_chance(AttackDef.Element.ICE, "frost", 100.0)
+	_check(keen and dull and box != null and not box.crits.has(player) and player.hp == 5000 - plain_full,
+		"MOVE EFFECTS: a move that carries the effects crits more often on a burning player (the element's burn_crit, 100 here - %d instead of %d); a move without the switch gets no bonus, nor does a hit on a player that is not burning" % [crit_full, plain_full])
+	await sweep.call()
+	# 人物的召唤物也挨得到: 同一个规矩
+	var mate := Summon.call_(_room(main).world, _room(main).arena, player, AttackDef.make({"kind": AttackDef.Kind.SUMMON, "monster": "t_emberling", "summon_time": 60.0, "summon_max": 1, "summon_hp": 1.0}))
+	_check(mate != null and mate.team == Entity.Team.PLAYER, "MOVE EFFECTS: setup - the player's summon (a probe ally) is on the player's side")
+	if mate != null:
+		mate.ai_enabled = false
+		mate.max_hp = 5000
+		mate.hp = 5000
+		mate.global_position = _at(main, Vector2(600.0, lane))
+		mate.facing = 1
+		var foe := _spawn_monster(main, "slime", Vector2(500.0, lane))
+		foe.max_hp = 5000
+		foe.hp = 5000
+		foe.facing = 1
+		box = await _land_hit(main, foe, mate, _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true}))
+		var seared: bool = box != null and mate.has_ailment("burn") and applied == [[mate, "burn", foe]]
+		# 召唤物自己的招(人物这一边): 写不写开关都自带
+		var dummy := _spawn_monster(main, "slime", Vector2(664.0, lane))
+		dummy.max_hp = 5000
+		dummy.hp = 5000
+		var either: bool = mate.skills.size() == 2 and mate.skills[0].element_effects and not mate.skills[1].element_effects
+		for i in mate.skills.size():
+			mate.cure_ailments()
+			applied.clear()
+			# (飞行物那一段当近身判定放出去判定窗口是 0: 拿 _aim 摆位置, 开关照抄它那一招读进来的)
+			box = await _land_hit(main, mate, dummy, _aim(64.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": mate.skills[i].element_effects}))
+			either = either and box != null and dummy.has_ailment("burn") and applied == [[dummy, "burn", mate]]
+		_check(seared, "MOVE EFFECTS: ...the player's summon is on the receiving end like the player - a monster's flagged Fire hit sets it burning")
+		_check(either, "MOVE EFFECTS: ...a summon's own moves are the player's side as before - both its Fire shots burn the monster, the flagged one and the unflagged one alike")
+		mate.queue_free()
+	await sweep.call()
+
+	# ---- 真的走一遍: 怪自己出招(按攻速压过的一份拷贝)-> 飞行物 -> 打中人物
+	var got: Array = []   # 打中人物的那一下: [谁打的, 判定框]
+	var on_hit := func(a: Entity, t: Entity, h: Hitbox, _n: int) -> void:
+		if t == player:
+			got.append([a, h])
+	battle.hit_landed.connect(on_hit)
+	var shoot := func(id: String, move := 0) -> bool:
+		got.clear()
+		var shooter := _spawn_monster(main, id, Vector2(60.0, lane))
+		shooter.facing = 1
+		shooter.start_attack(shooter.skills[move])
+		var landed := await _until(func() -> bool: return got.size() > 0, 90)
+		shooter.queue_free()
+		return landed
+	var shot: bool = await shoot.call("t_cinder")
+	var shooter: Entity = got[0][0] if not got.is_empty() else null
+	var ember_tick: int = player.ailments["burn"]["per_tick"] if player.has_ailment("burn") else -1
+	var hp1: int = player.hp
+	_check(shot and got.size() == 1 and got[0][1].def.kind == AttackDef.Kind.SHOT and got[0][1].def.element_effects and player.has_ailment("burn") and applied == [[player, "burn", shooter]],
+		"MOVE EFFECTS: a shot of a flagged move (the monster swinging it itself: the copy squeezed by its attack speed, released as a projectile) carries the switch - the player Burns")
+	# 出这一下的怪已经没了(放它的时候顺手放掉的): 灼烧还在人物身上, 下一跳照掉, 只是报不出是谁上的
+	await _until_freed(shooter, 10)
+	var late := await _until(func() -> bool: return ticked.size() > 0, 45)
+	_check(late and ticked == [[player, "burn", null, ember_tick]] and player.hp == hp1 - ember_tick, "MOVE EFFECTS: ...the Burn outlives the monster that caused it - once that one is gone the next tick still lands, only nobody is named as the source")
+	await sweep.call()
+	shot = await shoot.call("t_cinder_plain")
+	_check(shot and got.size() == 1 and not got[0][1].def.element_effects and not player.has_ailment("burn") and applied.is_empty(), "MOVE EFFECTS: ...the same shot of a move without the switch carries nothing - the player is hit and that is all")
+	await sweep.call()
+	# 小弟: 队伍 = 怪, 它写了开关的招一样自带
+	var lord := _spawn_monster(main, "t_lord", Vector2(900.0, lane))
+	lord.facing = 1
+	lord.start_attack(lord.skills[0])
+	var called := await _until(func() -> bool: return lord.underlings_of("t_cinderling").size() == 1, 30)
+	var pack := lord.underlings_of("t_cinderling")
+	var imp: Underling = pack[0] if not pack.is_empty() else null
+	var born: bool = imp != null and imp.team == Entity.Team.MONSTER and imp.attack.element_effects
+	if imp != null:
+		imp.ai_enabled = false
+		imp.global_position = _at(main, Vector2(200.0, lane))
+		imp.facing = 1
+		got.clear()
+		imp.start_attack(imp.attack)
+	var nipped := await _until(func() -> bool: return got.size() > 0, 40)
+	_check(called and born and nipped and got.size() == 1 and got[0][0] == imp and got[0][1].def.element_effects and player.has_ailment("burn") and applied == [[player, "burn", imp]],
+		"MOVE EFFECTS: an underling (team = monsters) swings a flagged move of its own - the player Burns with the underling as the source")
+	await sweep.call()
+	# 湖泊幽魂的 Water Bolt(冰, 段上没写异常状态): 飞行物真的飞过去——自己的减速照上, 冰的霜冻跟着上
+	shot = await shoot.call("lake_wraith", 0)
+	_check(shot and got.size() == 1 and got[0][1].def.element_effects and player.has_ailment("frost") and applied == [[player, "frost", got[0][0]]] and player.debuffs.has("Slowed"),
+		"MOVE EFFECTS: the real Lake Wraith's Water Bolt (flagged in memory) flies over as a shot - its own Slow lands on the player and the element adds its Frost")
+	await sweep.call()
+	# 真的招(探针在内存里给写了开关): 烈焰史莱姆的 Blazing Bump(火 + 段上写着眩晕)——自己的眩晕照上, 火的灼烧跟着上
+	var ember := _spawn_monster(main, "ember_slime", Vector2(200.0, lane))
+	ember.max_hp = 5000
+	ember.hp = 5000
+	ember.facing = 1
+	var blazing: AttackDef = ember.skills[1]
+	box = await _land_hit(main, ember, player, blazing)
+	_check(box != null and blazing.element_effects and applied == [[player, "stun", ember], [player, "burn", ember]] and player._control == "stun" and player.has_ailment("burn"),
+		"MOVE EFFECTS: the real Ember Slime's Blazing Bump (flagged in memory): its own Stun lands and the element adds its Burn beside it")
+	player.cure_ailments()
+	_restore_element_effects(kept)
+	_check(is_equal_approx(CharacterDB.burn_crit(), 10.0) and float(CharacterDB.element_effect(AttackDef.Element.ICE)["ails"][0]["chance"]) == 30.0, "MOVE EFFECTS: the real element effects are back afterwards")
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.monster("ember_slime").skills[1].attack.element_effects and not MonsterDB.monster("lake_wraith").skills[0].attack.element_effects and not MonsterDB.has("t_cinder"),
+		"MOVE EFFECTS: the real monster table is back - Blazing Bump and Water Bolt carry nothing, the probes are gone")
+
+# ---------------------------------------------------------------- 怪物的招自带属性的附加效果: 界面
+## 怪物的招自带的附加效果落在人物身上的样子(任务 77): 和别的异常状态一个样子——头顶飘这种异常的名字(控制类的字更大)、物品栏上面的状态条列出它、
+## 状态面板的姿势一行写出来; 换了语言跟着换。没有新的界面(怪物没有列招式的地方)
+func _test_move_effects_ui() -> void:
+	var main := await _spawn_main()
+	var player := _player(main)
+	var kept := _element_effects().duplicate(true)
+	var forced := _set_effect_chance(AttackDef.Element.FIRE, "burn", 100.0)
+	forced = forced and _set_effect_chance(AttackDef.Element.LIGHT, "stun", 100.0)
+	_use_effect_probes()
+	_check(forced and MonsterDB.errors.is_empty(), "MOVE EFFECTS UI: setup - the probe monsters load clean and the two chances are forced  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	player.hp_regen = 0.0
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	await _mouse_move(Vector2(640.0, 650.0))
+	await _step(3)
+
+	# ---- 火: 飞行物打中人物, 灼烧落在人物身上——头顶飘 Burn(灼烧的颜色、15 号), 状态条上列出 Burn 和还剩几秒
+	var cinder := _spawn_monster(main, "t_cinder", Vector2(60.0, lane))
+	cinder.facing = 1
+	cinder.start_attack(cinder.skills[0])
+	var burned := await _until(func() -> bool: return player.has_ailment("burn"), 90)
+	await _step(1)
+	var shout := _floating_node(main, "Burn")
+	var strip: Array = skills_ui._buff_strip.statuses
+	_check(burned and shout != null and shout.color == AilmentDB.ailment("burn").color and shout.font_size == 15
+		and shout.global_position.y < player.global_position.y - player.bounds.size.y
+		and strip.size() == 1 and str(strip[0]["name"]) == "Burn" and float(strip[0]["left"]) > 2.5 and float(strip[0]["total"]) == 3.0,
+		"MOVE EFFECTS UI: a Burn the element put on the player shows like any ailment - its name floats over the player in the ailment's colour and the status strip lists it with its seconds  [%s]" % str(strip))
+	player.cure_ailments()
+	await _step(2)
+
+	# ---- 光: 眩晕落在人物身上——名字的字更大, 状态面板写 (stunned), 状态条上是 Stun; 换了语言跟着换
+	player.cure_ailments()
+	var lumen := _spawn_monster(main, "t_lumen", Vector2(60.0, lane))
+	lumen.facing = 1
+	lumen.start_attack(lumen.skills[0])
+	var zapped := await _until(func() -> bool: return player.is_stunned(), 90)
+	await _step(1)
+	shout = _floating_node(main, "Stun")
+	strip = skills_ui._buff_strip.statuses
+	_check(zapped and shout != null and shout.font_size == 20 and shout.color == AilmentDB.ailment("stun").color and hud._stance() == "(stunned)"
+		and strip.size() == 1 and str(strip[0]["name"]) == "Stun",
+		"MOVE EFFECTS UI: a Stun the element put on the player is a control like any - its name floats in big letters, the status panel says (stunned) and the strip lists it  [%s]" % hud._stance())
+	await _press("switch_language")
+	await _step(2)
+	_check(I18n.current() == "zh_CN" and hud._stance() == "(眩晕)" and skills_ui._buff_strip.statuses.size() == 1, "MOVE EFFECTS UI: after F2 the status panel says it in Chinese")
+	await _press("switch_language")
+	await _step(2)
+	_check(I18n.current() == "en" and hud._stance() == "(stunned)", "MOVE EFFECTS UI: ...and back in English it says (stunned) again")
+	player.cure_ailments()
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_restore_element_effects(kept)
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.monster("ember_slime").skills[1].attack.element_effects and float(CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0]["chance"]) == 20.0,
+		"MOVE EFFECTS UI: the real monster table and the real element effects are back")
 
 ## 六个技能各自的规则(任务 66): 重击击倒(霸体的不倒)、火球是打中就没的飞行物、冰刃三根由近及远由小及大、雷击打前方的圆、空间裂缝吸人、魔法护盾;
 ## 判定段自己的画面挂在放出去的东西上; 怪物表里的判定段也能写 pull / visual

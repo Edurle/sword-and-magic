@@ -39,6 +39,10 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 这一段的伤害是什么属性(和 DNF 的火 / 冰 / 光 / 暗一样, 配置里技能 / 怪物的一招的 element): 攻方的属强、目标的属抗按它算,
 ## 伤害减完防御之后、乘暴击之前再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken)。无属性的攻击(普攻 / 没写 element 的)不吃属强
 @export var element := Element.NONE
+## 这一招自不自带它那个属性的附加效果(任务 77; 配置里怪物的一招的 element_effects, 普攻 / 技能都能写, 每一段都带着): 人物这一边的攻击不用写、带属性就自带;
+## 怪物这一边(怪 / 小弟)的招写了才自带——打中了掷 combat.element.effects 里这种属性的那一块(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕 / 暗的穿透魔法护盾,
+## 段上自己写了同一种异常状态的不再掷, 见 BattleSpace._resolve)。不写 = 不自带, 异常状态照旧写在判定段的 ailment 上
+@export var element_effects := false
 @export var knockback := 658.0
 ## > 0 时把目标击飞到空中
 @export var launch := 0.0
