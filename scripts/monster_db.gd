@@ -31,7 +31,8 @@ extends RefCounted
 ##                    召唤物(ally)/ 小弟(underling)用不上, 可以不写
 ##   hp_bars          可选: 生命条分几层(>= 1 的整数), 不写是 1。生命很多的大怪一条画不下, 分成几层、一层一种颜色, 上面几层先掉
 ##                    (画法见 MonsterTag / HUD 的大血条, 每一层填了多少见 Monster.hp_row_fill)
-##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(站着不动)
+##   move_speed       可选: 移动速度(像素 / 秒, >= 0), 不写是 0(挪不动)。要一种怪真的不走(扎在地上的植物那种: 不追 / 不游走 / 不占站位 / 不退)写下面 ai 的
+##                    "walk": false, 别只把移速写成 0——那样的怪照样占着站位不去、远程的照样想退
 ##   def / mdef       可选: 物理防御 / 魔法防御(>= 0), 不写是 0。受到的物理 / 魔法伤害按它减免(见 Entity.damage_taken), 减防的减益加在这上面
 ##   armor            可选, true = 一直霸体: 被打中照样掉血, 但动作不停(不硬直、不击退、不击飞, 见 Entity.has_super_armor)。不写是 false
 ##   shield           可选, 这种怪一直带着的护盾(任务 48 / 54): "physical"(物理护盾: 吸收物理伤害、霸体)/ "magic"(魔法护盾: 吸收魔法伤害,
@@ -152,9 +153,14 @@ extends RefCounted
 ##                    不写是 0(贴身打)。往后退是斜着退(横向 + 纵深一起让, 任务 74): 先往场地里纵深空得多的一边让, 让到自己的招够不着目标了(再让就打不着了)
 ##                    就只横向退; 贴到地面的边了也只横向退, 横向也退不了(被逼到角上)就顺着边往另一头让; 退开了再凑回目标的纵深上出手。
 ##                    只横向退(老的样子)把顶层的 ai.dodge 写成 false
-##   ai               可选(任务 74): 这种怪的走位, 一个对象, 只能写下面两个开关(true / false), 不写的跟怪物表顶层的 ai 块:
+##   ai               可选(任务 74): 这种怪的走位, 一个对象, 只能写下面三个开关(true / false)。前两个不写的跟怪物表顶层的 ai 块; 第三个不写 = 走:
 ##          posts     占不占站位(见下面顶层的 ai 和 Monster._claim_post): false = 不占, 照老样子直着冲到目标的行上(也不算进两侧的人数)
 ##          flank     去不去另一侧(绕到目标背后): false = 只站自己这一侧的站位, 这一站满了才过去
+##          walk      可选(任务 76): false = 这种怪不走(扎在地上的植物那种, 和 DNF 里固定在地上出招的怪一个意思): 不追人、不游走、不占站位
+##                    (也不算进两侧的人数)、远程的(keep_distance)也不往后退, 站在刷出来的地方朝着目标, 有一招够得着才出(见 Monster._tick_behavior)。
+##                    出招的条件不变(冷却 / 距离 / 招够不够得着人物的受击圆), 所以它的招得自己够得着: 近身的写宽一点 / 深一点的 area, 要么带飞行物 / 持续区域。
+##                    挨打的击退 / 击飞照旧(要它推不动的另写 armor); 招里写了 lunge 的出招时照旧往前冲。召唤物 / 小弟写了它的也不跟着主人 / 不追人。
+##                    顶层的 ai 块没有这一项(全是默认会走的怪)
 ##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用(物理 / 魔法的招都会暴击),
 ##                    暴击伤害是配置里的基数(150%, 乘在伤害的最后一步), 怪物没有暴击伤害的加成
 ##                    (character.json 的 combat.crit.damage)。命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
@@ -190,9 +196,9 @@ extends RefCounted
 const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture", "ai"]
-## 怪物表顶层的 ai 块里可以写的字段(走位的全局规矩, 任务 74) / 一种怪自己的 ai 块里可以写的(只有两个开关)
+## 怪物表顶层的 ai 块里可以写的字段(走位的全局规矩, 任务 74) / 一种怪自己的 ai 块里可以写的(两个跟顶层的开关 + 任务 76 的 walk: 不走的怪)
 const AI_KEYS := ["posts", "flank", "row_gap", "rows", "dodge"]
-const MONSTER_AI_KEYS := ["posts", "flank"]
+const MONSTER_AI_KEYS := ["posts", "flank", "walk"]
 ## ai 块不写时的值: 站位的一排离目标的行多远(像素)、上下各几排
 const DEFAULT_AI_ROW_GAP := 56.0
 const DEFAULT_AI_ROWS := 2
@@ -446,8 +452,8 @@ static func _ai_flag(v: Dictionary, key: String) -> bool:
 	_fail("ai 的 %s 只能是 true / false: '%s'" % [key, str(v[key])])
 	return true
 
-## 一种怪自己的走位(怪物条目的 ai 块, 任务 74): 两个开关各自 -1(不写, 跟顶层的 ai)/ 0(关)/ 1(开), 记在 def.posts / def.flank 上。
-## 不是对象的报一条、两个都当没写; 写坏了的那个报一条、当没写; 不认识的键报一条
+## 一种怪自己的走位(怪物条目的 ai 块, 任务 74 / 76): 三个开关各自 -1(不写, 跟顶层的 ai; walk 的 -1 和 1 都是走)/ 0(关)/ 1(开), 记在 def.posts / def.flank / def.walk 上。
+## 不是对象的报一条、三个都当没写; 写坏了的那个报一条、当没写; 不认识的键报一条
 static func _parse_monster_ai(v, where: String, def: MonsterDef) -> void:
 	if not (v is Dictionary):
 		_fail("%s 的 ai 不是一个对象: '%s'" % [where, str(v)])
@@ -463,6 +469,11 @@ static func _parse_monster_ai(v, where: String, def: MonsterDef) -> void:
 			def.flank = 1 if v["flank"] else 0
 		else:
 			_fail("%s 的 ai.flank 只能是 true / false: '%s'" % [where, str(v["flank"])])
+	if v.has("walk"):
+		if v["walk"] is bool:
+			def.walk = 1 if v["walk"] else 0
+		else:
+			_fail("%s 的 ai.walk 只能是 true / false: '%s'" % [where, str(v["walk"])])
 
 ## 读完之后检查小弟: 普攻 / 技能里 kind 是 summon 的判定段指向怪物表里写了 underling 的那一种(读完再查: 召小弟的那一种可以排在被召的那一种后面)
 static func _check_summons() -> void:

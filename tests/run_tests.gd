@@ -18,6 +18,8 @@ extends Node
 ## + 纵轴判定(任务 64: 打不打得着 = 这一段在地上的范围[矩形 / 圆 / 椭圆, 技能表 / 怪物表的 area]碰到目标脚底的受击圆[hurt_radius] + 高度重合; 原来按纵深格判是它的简化; 几何、配置和校验、规则、怪物 AI 按每一招的范围出手、状态面板的文案)
 ## + 纵轴判定的收尾(任务 75: 怪物表不写 attack_range 的按自己最长的那一招算、技能不写 range 的默认值跟着走; 职业表每一档的 hurt_radius——人物的受击圆按职业来、沿链继承、换职业跟着换; 陷阱碰到受击圆就算踩上 / 挨打;
 ##   前冲不算进出招条件——近身判定放出去就不动, 多段招按头一段够得着才出手)
+## + 不走的怪(任务 76: 怪物表一种怪自己的 ai.walk = false——不追 / 不游走 / 不占站位 / 不退, 站在原地朝着目标出招, 召出来的也一样; 配置、规则)
+##   和悬空的一张图的怪被打倒 / 死了掉到地上(画面现在悬多高跟着动作变、受击框跟着挪, 倒地期间从地面盖到悬空时的上沿; 不悬空的照旧)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
@@ -457,6 +459,578 @@ func _double_tap(action: String) -> void:
 	await _step(1)
 	Input.action_press(action)
 	await _step(1)
+
+# ---------------------------------------------------------------- 不走的怪(任务 76): 探针
+## 任务 76 用的怪物(探针, 加在真的怪物表后面, 只在内存里; 测完 MonsterDB._reset() 再 ensure_loaded() 读回真的)。
+## 都拿史莱姆的画面(小弟 / 召唤物是它们自己的占位场景)、生命 300; 普攻向前 160 + 受击圆 32 = 192 够得着, 纵深是默认的一格(+-32, 加受击圆 32 = 64):
+##   t_rooted     不走的(ai.walk = false): 移速 240, 攻击距离 200
+##   t_strider    同 t_rooted, 没有 ai 块(会走: 对照)
+##   t_slowpoke   同 t_rooted, 没有 ai 块、移速 0(光把移速写成 0: 挪不动, 但照老规矩占着站位不去)
+##   t_shy        不走的, 追击范围只有 120(人物离远了 = 没有要追的): 这时候也不游走
+##   t_rover      同 t_shy, 没有 ai 块(人物离远了随机游走: 对照)
+##   t_poker      不走、没有普攻, 只有一招纵深 +-4 的近身技能 Poke(range [0, 200]): 够得着才放
+##   t_turret     不走 + keep_distance 300, 只有飞行物 Bolt: 被逼得再近也不退
+##   t_archer     同 t_turret, 没有 ai 块(被逼近了往后退: 对照)
+##   t_herder     不走、没有普攻, 只有一招召小弟的 Brood(不打人, 不用够得着): 人物离多远都出得了
+##   t_sprout     不走的小弟(underling): 召出来站在哪儿就守在哪儿, 不追人物
+##   t_veggie     不走的召唤物(ally): 不追怪、不跟着人物走
+##   t_gopher     同 t_veggie, 没有 ai 块(追得到处的怪 / 跟着人物走: 对照)
+func _still_probes() -> Array:
+	var slime := "res://scenes/slime.tscn"
+	var chop := {"box": [0, 0, 160, 80], "damage": 3, "knockback": 0}
+	var bolt := {"name": "Bolt", "cooldown": 5, "range": [0, 900], "weight": 5, "hits": [{"kind": "shot", "from": 0.1, "speed": 600, "range": 900, "box": [0, 0, 50, 60], "damage": 3}]}
+	return [
+		{"id": "t_rooted", "name": "T Rooted", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "ai": {"walk": false}, "attack": chop},
+		{"id": "t_strider", "name": "T Strider", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "attack": chop},
+		{"id": "t_slowpoke", "name": "T Slowpoke", "scene": slime, "hp": 300, "cost": 10, "attack_range": 200, "attack": chop},
+		{"id": "t_shy", "name": "T Shy", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "aggro_range": 120, "ai": {"walk": false}, "attack": chop},
+		{"id": "t_rover", "name": "T Rover", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "aggro_range": 120, "attack": chop},
+		{"id": "t_poker", "name": "T Poker", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "ai": {"walk": false},
+			"skills": [{"name": "Poke", "cooldown": 5, "range": [0, 200], "weight": 1, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 160, 80], "area": {"rect": [0, -4, 160, 8]}, "damage": 3, "knockback": 0}]}]},
+		{"id": "t_turret", "name": "T Turret", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 300, "keep_distance": 300, "ai": {"walk": false}, "skills": [bolt]},
+		{"id": "t_archer", "name": "T Archer", "scene": slime, "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 300, "keep_distance": 300, "skills": [bolt]},
+		{"id": "t_herder", "name": "T Herder", "scene": slime, "hp": 300, "cost": 10, "ai": {"walk": false},
+			"skills": [{"name": "Brood", "cooldown": 5, "duration": 0.5, "hits": [{"kind": "summon", "from": 0.2, "monster": "t_sprout"}]}]},
+		{"id": "t_sprout", "name": "T Sprout", "underling": true, "scene": "res://scenes/underling.tscn", "hp": 40, "scale": 0.7, "move_speed": 220, "attack_range": 170, "ai": {"walk": false}, "attack": chop},
+		{"id": "t_veggie", "name": "T Veggie", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 40, "move_speed": 220, "attack_range": 170, "ai": {"walk": false}, "attack": chop},
+		{"id": "t_gopher", "name": "T Gopher", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 40, "move_speed": 220, "attack_range": 170, "attack": chop},
+	]
+
+
+## 真的怪物表 + 不走的怪的探针(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_still_probes() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_still_probes())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+
+# ---------------------------------------------------------------- 不走的怪: 配置
+## 不走的怪的配置(任务 76): 怪物表一种怪自己的 ai 块里的 walk——读法 / 默认 / 校验; 顶层的 ai 块没有这一项; 真的怪物表里没有一种写了它
+func _test_still_config() -> void:
+	MonsterDB.ensure_loaded()
+	WorldDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	QuestDB.ensure_loaded()
+	AchievementDB.ensure_loaded()
+	# 真表: 一种都没写——都会走, 画面是 plant 的那几种也是(走不走是 ai 的事, 不看画面; 这里只做机制, 真表不动)
+	var unset := 0
+	var plants: Array = []
+	for id in MonsterDB.ids():
+		var d: MonsterDef = MonsterDB.monster(id)
+		unset += 1 if d.walk == -1 else 0
+		if str(d.picture.get("motion", "ground")) == "plant":
+			plants.append(id)
+	var walking_plants := 0
+	for id in plants:
+		walking_plants += 1 if MonsterDB.monster(id).move_speed > 0.0 else 0
+	_check(MonsterDB.errors.is_empty() and not plants.is_empty() and unset == MonsterDB.ids().size() and walking_plants == plants.size(),
+		"STILL CONFIG: the real table is clean and no kind writes ai.walk - every one of the %d kinds walks, the %d drawn as rooted plants included (they still carry a move speed; whether they stop walking is content, not done here)  %s" % [MonsterDB.ids().size(), plants.size(), str(MonsterDB.errors)])
+
+	# 一份只有一种怪(T One)的表: own = 那一种怪自己的 ai 块(不写传 null), top = 顶层的 ai 块。返回报了几条
+	var feed := func(own, top) -> int:
+		var md := {"monsters": [{"id": "t_one", "name": "T One", "scene": "res://scenes/slime.tscn", "hp": 30, "cost": 10, "attack": {"box": [0, 0, 100, 80]}}]}
+		if own != null:
+			md["monsters"][0]["ai"] = own
+		if top != null:
+			md["ai"] = top
+		MonsterDB._reset()
+		MonsterDB._parse(md)
+		MonsterDB._loaded = true
+		return MonsterDB.errors.size()
+	# 生成一只问它走不走(不在场景树里, 问完放掉)
+	var walker_of := func(id: String) -> bool:
+		var m: Monster = MonsterDB.spawn(id)
+		var w := m.walks()
+		m.free()
+		return w
+	var n0: int = feed.call({}, null)
+	var one := MonsterDB.monster("t_one")
+	var n0_walk: bool = bool(walker_of.call("t_one"))
+	_check(n0 == 0 and one.walk == -1 and n0_walk, "STILL CONFIG: an ai block without walk (or no ai block at all) leaves it unset - the monster walks  [%d errors]" % n0)
+	var n1: int = feed.call({"walk": false, "posts": false, "flank": false}, null)
+	one = MonsterDB.monster("t_one")
+	var n1_walk: bool = bool(walker_of.call("t_one"))
+	_check(n1 == 0 and one.walk == 0 and not n1_walk and one.posts == 0 and one.flank == 0,
+		"STILL CONFIG: ai.walk = false reads in - a monster that does not walk; posts / flank in the same block still read  [%d errors]" % n1)
+	var n2: int = feed.call({"walk": true}, null)
+	var n2_walk: bool = bool(walker_of.call("t_one"))
+	_check(n2 == 0 and MonsterDB.monster("t_one").walk == 1 and n2_walk, "STILL CONFIG: … and walk: true is written down as walking, the same as not writing it  [%d errors]" % n2)
+
+	# 写坏了的: 每处只报一条、当没写(还是走), 同一块里写对了的不受影响
+	var bad := [
+		[{"walk": "no"}, -1, "walk written as text"],
+		[{"walk": 0}, -1, "walk written as 0"],
+		[{"walk": 1}, -1, "walk written as 1"],
+		[{"walk": "false", "posts": false}, 0, "a bad walk next to a good posts"],
+	]
+	var all_bad := true
+	var notes: Array = []
+	for c: Array in bad:
+		var n: int = feed.call(c[0], null)
+		var o := MonsterDB.monster("t_one")
+		var still_walks: bool = bool(walker_of.call("t_one"))
+		var ok: bool = n == 1 and _reports(MonsterDB.errors, "ai.walk 只能是 true / false") and o.walk == -1 and still_walks and o.posts == c[1]
+		all_bad = all_bad and ok
+		if not ok:
+			notes.append("%s: %d errors, walk %d posts %d" % [c[2], n, o.walk, o.posts])
+	_check(all_bad, "STILL CONFIG: each mistake reports exactly one line and leaves walk unset - the monster walks; a good switch beside it is kept (%d cases)  %s" % [bad.size(), str(notes)])
+	var n3: int = feed.call(5, null)
+	var n3_ok: bool = n3 == 1 and _reports(MonsterDB.errors, "的 ai 不是一个对象") and MonsterDB.monster("t_one").walk == -1
+	var n4: int = feed.call({"stride": false}, null)
+	var n4_ok: bool = n4 == 1 and _reports(MonsterDB.errors, "里有不认识的字段 'stride'") and MonsterDB.monster("t_one").walk == -1 and bool(walker_of.call("t_one"))
+	_check(n3_ok and n4_ok, "STILL CONFIG: a monster's ai block that is not an object, or that holds an unknown key, is reported as before and nothing is written  [%d %d]" % [n3, n4])
+	# 顶层的 ai 块没有这一项(它是每一种怪自己的事): 写在那儿的是不认识的字段(报一条), 怪照旧走、别的全局规矩照旧读
+	var n5: int = feed.call(null, {"walk": false, "posts": false})
+	var n5_ok: bool = n5 == 1 and _reports(MonsterDB.errors, "ai 里有不认识的字段 'walk'") and not MonsterDB.ai_posts() and bool(walker_of.call("t_one"))
+	_check(n5_ok, "STILL CONFIG: the top-level ai block takes no walk - written there it is an unknown key (one line), the monsters still walk and the rest of the block reads  [%d errors]" % n5)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("slime").walk == -1 and not MonsterDB.has("t_one"), "STILL CONFIG: the real monster table is back")
+
+
+# ---------------------------------------------------------------- 不走的怪: 规则
+## 不走的怪的规则(任务 76, 怪物表自己的 ai.walk = false): 不追、不游走、不占站位(也不挡别的怪占)、远程的不退; 目标在追击范围里就朝着它, 有一招够得着才出——
+## 出手的那一刻一步没挪, 出招的条件同别的怪; 挨打的击退照旧; 只会召小弟的站在哪儿都出得了; 不走的小弟 / 召唤物不追人、不跟着主人。
+## 人物站在 (640, 464) = 场地纵深的正中
+func _test_still_rules() -> void:
+	var p := Vector2(640.0, 464.0)
+	var main := await _spawn_main()
+	var player := _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_use_still_probes()
+	var bare := Monster.new()   # 没套表里数据的(测试里手搭的): 当它会走
+	var bare_walks: bool = bare.walks()
+	bare.free()
+	_check(MonsterDB.errors.is_empty() and bare_walks, "STILL RULES: the probe monsters load clean; a monster with no table row behind it counts as walking  %s" % str(MonsterDB.errors))
+	_pacify(main)
+	_ai_park(player, p)
+	await _step(1)
+	var room := _room(main)
+	var world := room.world
+	var knock := AttackDef.make({"damage": 3, "launch": 0.0, "down": 0.0, "stun": 0.2, "knockback": 0.0, "hitstop": 0.0})
+
+	# ---- 不追: 人物在它左上(横向 300、纵深 100), 普攻够不着——站在刷出来的地方不动, 不占站位, 朝着人物站着(不是走路的动作)
+	var rooted := _ai_spawn(main, "t_rooted", p + Vector2(300.0, 100.0))
+	await _step(2)
+	var born: Vector2 = rooted.global_position
+	var drift := 0.0
+	for i in 60:
+		await _step(1)
+		drift = maxf(drift, rooted.global_position.distance_to(born))
+	_check(drift == 0.0 and rooted.velocity == Vector2.ZERO and rooted.state == Entity.State.IDLE and rooted._post == Monster.NO_POST and rooted.facing == -1
+		and rooted.anim.animation == &"idle" and not rooted.walks(),
+		"STILL RULES: a monster that does not walk stays exactly where it was put while the player is out of its moves' reach - no post taken, standing idle, turned towards the player  [drift %.2f, post %d]" % [drift, rooted._post])
+
+	# ---- 不挡别的怪占站位: 会走的从另一边来, 照旧占"人物的行"(它没占); 光把移速写成 0 的那种会占着一个偏掉的站位不去(所以要有这个开关)
+	var strider := _ai_spawn(main, "t_strider", p + Vector2(300.0, -100.0))
+	var settled := await _ai_settled(strider)
+	var slowpoke := _ai_spawn(main, "t_slowpoke", p + Vector2(-300.0, 100.0))
+	await _step(4)
+	var slow_born: Vector2 = slowpoke.global_position
+	await _step(30)
+	_check(settled and strider._post == Monster.ON_ROW and strider.global_position.distance_to(p + Vector2(300.0, -100.0)) > 100.0
+		and rooted.global_position == born and rooted._post == Monster.NO_POST and slowpoke._post > Monster.ON_ROW and slowpoke.global_position == slow_born and slowpoke.velocity == Vector2.ZERO,
+		"STILL RULES: it does not take a post, so it does not keep others from them - a walker arriving after it still gets the target's line; a monster with only its move speed at 0 does hold a post without ever going there  [walker's post %d, speed-0 monster's post %d]" % [strider._post, slowpoke._post])
+
+	# ---- 够得着就出: 人物站到它的左下(横向 150、纵深 60)——普攻(向前 192、纵深 64)够得着了, 当场出手, 出手的那一刻一步没挪; 出完还站在原地
+	strider.queue_free()
+	slowpoke.queue_free()
+	await _step(1)
+	_ai_park(player, born + Vector2(-150.0, -60.0))
+	rooted._cooldown = 0.0
+	var struck_at := Vector2.INF
+	var struck := false
+	for i in 30:
+		await _step(1)
+		if rooted.state == Entity.State.ATTACK:
+			struck = true
+			struck_at = rooted.global_position
+			break
+	_check(struck and struck_at == born and rooted.facing == -1 and rooted.attack_def == rooted.attack,
+		"STILL RULES: the player stepping into its reach makes it strike at once - its own basic attack, launched from the very spot it stands on  [struck %s]" % str(struck))
+	await _step(40)
+	_check(rooted.global_position == born and rooted.state == Entity.State.IDLE and rooted._post == Monster.NO_POST and rooted.facing == -1,
+		"STILL RULES: … the move over, it is still on its own spot, turned towards the player, waiting for the next opening")
+	# 人物换了边(右上: 横向 220、纵深 100, 够不着): 朝着人物转过去, 还是不挪
+	_ai_park(player, born + Vector2(220.0, -100.0))
+	await _step(3)
+	_check(rooted.facing == 1 and rooted.global_position == born and rooted.state == Entity.State.IDLE and rooted.velocity == Vector2.ZERO,
+		"STILL RULES: … the player going round to its other side only turns it - it faces that way and still does not budge")
+
+	# ---- 没有要追的(人物离得比它的追击范围远)也不游走; 会走的同一种这时候随机逛
+	rooted.queue_free()
+	await _step(1)
+	_ai_park(player, p)
+	seed(760176)
+	#      (两种都摆进场地的里边: 贴着墙摆的会被"包围盒留在地面内"夹一下——史莱姆的动画一压扁一弹起, 框一帧宽一帧窄)
+	var shy := _ai_spawn(main, "t_shy", p + Vector2(430.0, 100.0))
+	var rover := _ai_spawn(main, "t_rover", p + Vector2(-430.0, 60.0))
+	await _step(2)
+	var shy_born: Vector2 = shy.global_position
+	var rover_born: Vector2 = rover.global_position
+	var shy_drift := 0.0
+	var rover_drift := 0.0
+	for i in 150:
+		await _step(1)
+		shy_drift = maxf(shy_drift, shy.global_position.distance_to(shy_born))
+		rover_drift = maxf(rover_drift, rover.global_position.distance_to(rover_born))
+	_check(shy_drift == 0.0 and shy.velocity == Vector2.ZERO and shy.state == Entity.State.IDLE and shy._post == Monster.NO_POST and shy.facing == 1 and rover_drift > 50.0,
+		"STILL RULES: with the player farther off than its aggro range it has nobody to hunt - and it does not wander or even turn that way: rooted to the spot, idle, still facing where it was put; the same monster that walks roams about meanwhile (it drifted %.0f)  [drift %.2f]" % [rover_drift, shy_drift])
+
+	# ---- 远程的不退: 被逼到 keep_distance 的一成(80 < 300)也站在原地放飞行物; 会走的同一种这时候往后退
+	shy.queue_free()
+	rover.queue_free()
+	await _step(1)
+	_ai_park(player, p)
+	var turret := _ai_spawn(main, "t_turret", p + Vector2(80.0, 0.0))
+	turret._cooldown = 0.0
+	await _step(2)
+	var turret_born: Vector2 = turret.global_position
+	var turret_drift := 0.0
+	var fired := false
+	for i in 90:
+		await _step(1)
+		turret_drift = maxf(turret_drift, turret.global_position.distance_to(turret_born))
+		fired = fired or turret.state == Entity.State.ATTACK
+	_check(turret_drift == 0.0 and fired and turret._post == Monster.NO_POST and turret.global_position == turret_born,
+		"STILL RULES: a ranged monster that does not walk stands its ground even with the player a quarter of its keep_distance away - no backing off, no post; it fires where it stands  [drift %.2f, fired %s]" % [turret_drift, str(fired)])
+	turret.queue_free()
+	await _step(1)
+	_ai_park(player, p)
+	var archer := _ai_spawn(main, "t_archer", p + Vector2(80.0, 0.0))
+	archer._cooldown = 99.0
+	var backed := false
+	for i in 60:
+		await _step(1)
+		backed = backed or (archer.velocity != Vector2.ZERO and archer.global_position.x > p.x + 100.0)
+	_check(backed, "STILL RULES: … while the same ranged monster that walks backs out of it, as before")
+
+	# ---- 只靠技能的: 够得着(横向 150、纵深 20, 技能的纵深够到 36)当场放; 纵深拉开到 100 就放不了, 也不凑过去
+	archer.queue_free()
+	await _step(1)
+	_ai_park(player, p + Vector2(150.0, 20.0))
+	var poker := _ai_spawn(main, "t_poker", p)
+	poker._cooldown = 0.0
+	await _step(2)
+	var poke_born: Vector2 = poker.global_position
+	var casted := false
+	for i in 30:
+		await _step(1)
+		casted = casted or (poker.state == Entity.State.ATTACK and poker.attack_def == poker.skills[0])
+	_check(casted and poker.global_position == poke_born and poker.facing == 1 and poker.attack == null,
+		"STILL RULES: one that fights with a skill alone casts it where it stands as soon as the skill's narrow depth reaches the player  [casted %s]" % str(casted))
+	await _until(func() -> bool: return poker.state != Entity.State.ATTACK, 60)
+	_ai_park(player, p + Vector2(150.0, 100.0))
+	poker._skill_cooldowns[0] = 0.0
+	poker._cooldown = 0.0
+	var again := false
+	for i in 60:
+		await _step(1)
+		again = again or poker.state == Entity.State.ATTACK
+	_check(not again and poker.global_position == poke_born and poker.velocity == Vector2.ZERO and poker.state == Entity.State.IDLE,
+		"STILL RULES: … a hundred pixels off its line the skill cannot reach, and it does not step over to line up - it waits on the spot")
+
+	# ---- 只会召小弟的: 不用够得着, 人物离 400 多远也当场出, 出完站在原地; 召出来的小弟也是不走的——站在召出来的地方, 不去追那么远的人物
+	poker.queue_free()
+	await _step(1)
+	_ai_park(player, p)
+	var herder := _ai_spawn(main, "t_herder", p + Vector2(420.0, 100.0))
+	herder._cooldown = 0.0
+	await _step(2)
+	var herder_born: Vector2 = herder.global_position
+	var called := await _until(func() -> bool: return herder.living_underlings().size() == 1, 40)
+	var sprout: Underling = herder.living_underlings()[0] if called else null
+	var sprout_born: Vector2 = sprout.global_position if sprout != null else Vector2.INF
+	var sprout_drift := 0.0
+	for i in 60:
+		await _step(1)
+		if sprout != null:
+			sprout_drift = maxf(sprout_drift, sprout.global_position.distance_to(sprout_born))
+	_check(called and sprout != null and herder.global_position == herder_born and herder.state != Entity.State.ATTACK and herder._post == Monster.NO_POST and not sprout.walks()
+		and sprout_drift == 0.0 and sprout.velocity == Vector2.ZERO and sprout._post == Monster.NO_POST and sprout.state != Entity.State.ATTACK
+		and sprout.global_position.distance_to(herder_born) < 200.0,
+		"STILL RULES: a monster whose only move summons needs no reach - 430 px off it calls at once where it stands, and the underling it calls does not walk either: it keeps the spot it was called to (within 200 of its master) instead of setting off after the player  [drift %.2f]" % sprout_drift)
+
+	# ---- 不走的召唤物不追怪、不跟着主人走: 房间里的怪先挪到场地另一头(离它 900 多), Veggie 站在离人物 470 的地方(会走的召唤物离主人超过 247 就跟上来, 或者去追最近的怪)
+	herder.queue_free()
+	if sprout != null:
+		sprout.queue_free()
+	await _step(1)
+	_ai_park(player, p)
+	for m in room.monsters:
+		if is_instance_valid(m) and not m.is_dead():
+			m.global_position = _at(main, Vector2(150.0, 360.0))
+	await _step(1)
+	var far := _at(main, Vector2(1100.0, 560.0))
+	var veggie := MonsterDB.spawn("t_veggie") as Summon
+	veggie.master = player
+	veggie.team = Entity.Team.PLAYER
+	veggie.arena = room.arena
+	world.add_child(veggie)
+	veggie.global_position = far
+	await _step(2)
+	var veggie_born: Vector2 = veggie.global_position
+	var veggie_drift := 0.0
+	for i in 60:
+		await _step(1)
+		veggie_drift = maxf(veggie_drift, veggie.global_position.distance_to(veggie_born))
+	var veggie_far: bool = veggie.global_position.distance_to(player.global_position) > 400.0
+	var veggie_ok: bool = veggie != null and not veggie.walks() and veggie_drift == 0.0 and veggie_far   # 放掉之前问: 释放了的节点不能再摸
+	veggie.queue_free()
+	var gopher := MonsterDB.spawn("t_gopher") as Summon
+	gopher.master = player
+	gopher.team = Entity.Team.PLAYER
+	gopher.arena = room.arena
+	world.add_child(gopher)
+	gopher.global_position = far
+	var gopher_drift := 0.0
+	for i in 60:
+		await _step(1)
+		gopher_drift = maxf(gopher_drift, gopher.global_position.distance_to(far))
+	_check(veggie_ok and gopher_drift > 50.0,
+		"STILL RULES: a character's summon written not to walk keeps its ground too - 470 from its master and with monsters across the room it neither follows nor hunts; the same summon that walks is off at once (it drifted %.0f)  [drift %.2f]" % [gopher_drift, veggie_drift])
+
+	# ---- 挨打的击退照旧: 被人物的一下推开四十多像素, 站定之后就停在新地方(不走回去)
+	gopher.queue_free()
+	await _step(1)
+	_ai_park(player, p)
+	var shoved := _ai_spawn(main, "t_rooted", p + Vector2(200.0, 0.0))
+	await _step(2)
+	var shove_born: Vector2 = shoved.global_position
+	shoved.take_hit(player, Hitbox.new(player, AttackDef.make({"damage": 1, "knockback": 600.0, "hitstop": 0.0, "stun": 0.2, "launch": 0.0, "down": 0.0})))
+	var farthest := 0.0
+	for i in 40:
+		await _step(1)
+		farthest = maxf(farthest, shoved.global_position.x - shove_born.x)
+	var rest: Vector2 = shoved.global_position
+	await _step(30)
+	_check(farthest > 30.0 and shoved.global_position == rest and rest.x > shove_born.x + 20.0 and shoved.velocity == Vector2.ZERO and shoved.state == Entity.State.IDLE,
+		"STILL RULES: hits still shove it - knocked away from the player (%.0f px), then it stands where it came to rest instead of walking back" % farthest)
+
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.has("t_rooted"), "STILL RULES: the real monster table is back after the probes")
+
+
+# ---------------------------------------------------------------- 悬空的怪掉到地上(任务 76)
+## 悬空的怪掉到地上(任务 76): 一张图的 fly 悬着的怪被打倒 / 死了, 画面掉到地上再躺下(被挑飞在半空的时候就不悬了), 起身升回去——画面和受击框一起挪,
+## 高度有自己的钟(动作直接跳到末尾的——被挑飞落地的——画面照样用 0.5 秒掉下去); 倒地期间受击框从地面一直盖到悬空时的上沿: 悬着时够得着它的照旧,
+## 只扫脚边的矮招现在也够得着。写了 bounds 的框照旧、不悬空的(地上的一张图 / 精灵图)一切照旧
+func _test_hover_rules() -> void:
+	MonsterDB.ensure_loaded()
+	# --- 手搭的一个(不在场景里, 同 _test_picture_anim 的 fly): 整幅 300 x 200, 不透明的一块 150 x 200, 悬 110
+	var img := Image.create(600, 400, false, Image.FORMAT_RGBA8)
+	img.fill_rect(Rect2i(0, 0, 300, 400), Color(1.0, 1.0, 1.0, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	var host := Node2D.new()
+	add_child(host)
+	var spec := {"path": "probe", "texture": tex, "scale": Vector2(0.5, 0.5), "offset": Vector2.ZERO, "flip": false, "motion": "fly", "lift": 110.0}
+	var fly := PictureAnim.create(host, spec)
+	var walk_spec: Dictionary = spec.duplicate(true)
+	walk_spec["motion"] = "ground"
+	walk_spec["lift"] = 0.0
+	var walker := PictureAnim.create(host, walk_spec)
+	if fly == null or walker == null:
+		_check(false, "HOVER: the hand-built pictures build - the rest of this test needs them")
+		host.free()
+		return
+	var in_air := Rect2(-150, -310, 150, 200)
+	var on_ground := Rect2(-150, -200, 150, 200)
+	_check(fly.hover_height() == 110.0 and fly.lift_now() == 110.0 and walker.hover_height() == 0.0 and walker.lift_now() == 0.0 and EntityAnim.new().hover_height() == 0.0,
+		"HOVER: a flyer's box hovers its lift, a walker's - and any other picture's - 0")
+	# 打倒: 姿势走到哪儿不管画面的高度——它自己的钟走 0.5 秒掉到地上(先快后慢), 受击框跟着
+	fly.play(&"down")
+	fly.set_progress(0.5)
+	var half_pose: bool = is_equal_approx(fly.pose.rotation, -deg_to_rad(63.75)) and fly.lift_now() == 110.0 and fly.mirror.position == Vector2(0.0, -110.0) and fly.rest_bounds() == in_air
+	fly.step(0.25)
+	var quarter: bool = is_equal_approx(fly.lift_now(), 27.5) and is_equal_approx(fly.mirror.position.y, -27.5) and is_equal_approx(fly.rest_bounds().position.y, -227.5) and fly.rest_bounds().size == Vector2(150.0, 200.0)
+	fly.step(0.25)
+	var landed: bool = fly.lift_now() == 0.0 and fly.mirror.position == Vector2.ZERO and fly.rest_bounds() == on_ground
+	fly.step(1.0)
+	var corner: bool = is_equal_approx(fly.pose.rotation, -deg_to_rad(85.0)) and absf(fly.pose.position.y + 150.0 * sin(deg_to_rad(85.0))) < 0.001
+	_check(half_pose and quarter and landed and corner and fly.lift_now() == 0.0 and fly.rest_bounds() == on_ground,
+		"HOVER: knocked down, the picture sinks to the ground on its own clock - still up while the pose is half way over, a quarter of its lift left after 0.25 s (fast first), on the ground with its box at 0.5 s, lying flat with its low corner kept on the ground like any walker's; stepping on changes nothing")
+	# 底角不沉到地面以下: 姿势转到 63.75 度、自己还悬着 110 的那一刻——垫不够的那一截(150 x sin 63.75 度 - 110)才抬; 悬着的时候出招(前倾 12 度)一点都不用抬
+	fly.play(&"get_up")
+	fly.step(0.45)
+	fly.play(&"down")
+	fly.set_progress(0.5)
+	var padded: bool = absf(fly.pose.position.y + (150.0 * sin(deg_to_rad(63.75)) - 110.0)) < 0.001
+	fly.play(&"get_up")
+	fly.step(0.45)
+	fly.play(&"attack")
+	fly.set_progress(0.5)
+	_check(padded and fly.pose.position.y == 0.0, "HOVER: … a tipped picture is lifted only by what its own hover does not cover - half way over while still up in the air that is 24.5 here, and a move's 12-degree lean while hovering needs nothing")
+	# 被挑飞落地的(动作直接跳到末尾): 躺平是一瞬间, 掉下来还是要 0.5 秒——动作播完了钟也接着走
+	fly.play(&"get_up")
+	fly.step(0.45)
+	var risen: bool = fly.lift_now() == 110.0 and fly.rest_bounds() == in_air and is_equal_approx(fly.pose.rotation, 0.0)
+	fly.play(&"down")
+	fly.set_progress(1.0)
+	var flat_at_once: bool = is_equal_approx(fly.pose.rotation, -deg_to_rad(85.0)) and is_equal_approx(fly.progress(), 1.0) and fly.lift_now() == 110.0
+	fly.step(0.25)
+	var sinking: bool = is_equal_approx(fly.lift_now(), 27.5)
+	fly.step(0.25)
+	_check(risen and flat_at_once and sinking and fly.lift_now() == 0.0 and fly.rest_bounds() == on_ground,
+		"HOVER: … a body thrown to the ground is laid flat at once but still takes its 0.5 s to come down - the picture's clock runs on after the action has ended (getting up before that had lifted it and its box back to 110)")
+	# 起身: 0.45 秒升回 110(同起身的动作一样长), 受击框跟着回去
+	fly.play(&"get_up")
+	var still_down: bool = fly.lift_now() == 0.0
+	fly.step(0.225)
+	var half_up: bool = absf(fly.lift_now() - 82.5) < 0.001
+	fly.step(0.225)
+	_check(still_down and half_up and fly.lift_now() == 110.0 and fly.mirror.position == Vector2(0.0, -110.0) and fly.rest_bounds() == in_air,
+		"HOVER: getting up lifts the picture back over the 0.45 s of the get-up action - three quarters of the way up half way through - and the box hangs 110 above the foot again")
+	# 半路换了主意不跳: 掉到一半改成起身, 从停下的地方接着升
+	fly.play(&"down")
+	fly.step(0.125)
+	var part: float = fly.lift_now()
+	fly.play(&"get_up")
+	var no_jump: bool = fly.lift_now() == part
+	fly.step(0.45)
+	_check(absf(part - 61.875) < 0.001 and no_jump and fly.lift_now() == 110.0, "HOVER: … changing its mind half way down does not jump - it rises from where it stopped (%.3f) to 110" % part)
+	# 顿帧: step 不进来, 钟也停
+	fly.play(&"down")
+	fly.pause()
+	fly.step(0.5)
+	var held: bool = fly.lift_now() == 110.0
+	fly.resume()
+	fly.step(0.5)
+	_check(held and fly.lift_now() == 0.0, "HOVER: … hitstop holds that clock too - paused it stays up, resumed it comes down")
+	# 死了: 一样掉到地上(用 0.5 秒, 比 0.6 秒的死亡动作短), 播完了停在地上
+	fly.play(&"get_up")
+	fly.step(0.45)
+	fly.play(&"dead")
+	fly.step(0.25)
+	var dying: bool = is_equal_approx(fly.lift_now(), 27.5)
+	fly.step(0.6)
+	_check(dying and fly.lift_now() == 0.0 and fly.rest_bounds() == on_ground and is_equal_approx(fly.progress(), 1.0), "HOVER: … a dead one comes down the same way while its last action plays, and lies on the ground")
+	# 地上的: 高度一直是 0
+	walker.play(&"down")
+	walker.set_progress(1.0)
+	walker.step(1.0)
+	var walk_down: bool = walker.lift_now() == 0.0 and walker.mirror.position == Vector2.ZERO and walker.rest_bounds() == on_ground
+	walker.play(&"get_up")
+	walker.step(0.5)
+	_check(walk_down and walker.lift_now() == 0.0 and walker.mirror.position == Vector2.ZERO, "HOVER: … a picture that never hovered never moves in height")
+	host.free()
+
+	# --- 真的怪(毒粉蝶: 悬 110, 不透明的一块 220 x 135): 打倒 -> 掉到地上 -> 起身升回去; 倒地期间受击框从地面盖到悬空时的上沿
+	var main := await _spawn_main()
+	var battle: BattleSpace = main.get_node("Battle")
+	var player := _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_pacify(main)
+	var moth := _spawn_monster(main, "spore_moth", Vector2(560.0, 464.0))
+	player.global_position = _at(main, Vector2(400.0, 464.0))
+	player.facing = 1
+	await _step(3)
+	if not moth.anim.is_picture():
+		_check(false, "HOVER RULES: the moth wears its picture - the rest of this test needs it")
+		await _drop(main)
+		return
+	var m: PictureAnim = moth.anim
+	var foot: Vector2 = moth.global_position
+	var h: float = moth.bounds.size.y
+	var low := Hitbox.new(player, AttackDef.make({"box": Rect2(0.0, 0.0, 340.0, 60.0), "hitstop": 0.0, "knockback": 0.0, "stun": 0.0}))
+	var high := Hitbox.new(player, AttackDef.make({"box": Rect2(0.0, 150.0, 340.0, 150.0), "hitstop": 0.0, "knockback": 0.0, "stun": 0.0}))
+	var knock := AttackDef.make({"damage": 3, "launch": 0.0, "down": 2.0, "stun": 0.2, "knockback": 0.0, "hitstop": 0.0})
+	_check(m.lift_now() == 110.0 and m.hover_height() == 110.0 and moth.body_band().is_equal_approx(Vector2(110.0, 110.0 + h)) and not low.reaches(moth) and high.reaches(moth) and absf(h - 135.0) < 2.0,
+		"HOVER RULES: hovering, the moth's body is 110 ~ %.0f - a low sweep (0 ~ 60) passes under it, a high one (150 ~ 300) reaches it" % (110.0 + h))
+	# 打倒(不挑飞): 当场倒下。框从第一帧起就从地面盖到悬空时的上沿(画面才开始往下掉): 矮招够得着了, 高的照旧
+	moth.hp = 500
+	moth.take_hit(player, Hitbox.new(player, knock))
+	await _step(1)
+	_check(moth.state == Entity.State.DOWN and m.animation == &"down" and m.lift_now() > 0.0 and is_equal_approx(moth._down_height, h + 110.0)
+		and moth.body_band().is_equal_approx(Vector2(0.0, 110.0 + h)) and low.reaches(moth) and high.reaches(moth),
+		"HOVER RULES: knocked down on the spot its box at once runs from the ground to where it hovered (0 ~ %.0f) while the picture is still coming down - the low sweep reaches it now, the high one still does  [lift %.1f]" % [110.0 + h, m.lift_now()])
+	await _step(40)
+	_check(m.lift_now() == 0.0 and absf(moth.bounds.end.y - foot.y) < 0.5 and absf(moth.bounds.position.y - (foot.y - h - 110.0)) < 0.5
+		and moth.body_band().is_equal_approx(Vector2(0.0, 110.0 + h)) and absf(moth.visual.global_position.y - foot.y) < 0.01 and moth.state == Entity.State.DOWN,
+		"HOVER RULES: … half a second later the picture lies on the ground - the bottom of its box on the foot, the top still where it hovered")
+	# 只扫脚边的矮招真的从战斗里打过去: 躺着挨得到, 还躺着
+	var hits: Array = []
+	battle.hit_landed.connect(func(_a: Entity, t: Entity, _h: Hitbox, _n: int) -> void: hits.append(t))
+	var hp_before: int = moth.hp
+	player.start_attack(AttackDef.make({"box": Rect2(0.0, 0.0, 340.0, 60.0), "active_from": 0.05, "active_to": 0.15, "duration": 0.3, "damage": 7, "knockback": 0.0, "launch": 0.0, "down": 0.0, "hitstop": 0.0, "stun": 0.0}))
+	var swept := await _until(func() -> bool: return hits.size() > 0, 30)
+	_check(swept and hits == [moth] and moth.hp < hp_before and moth.state == Entity.State.DOWN and m.animation == &"down",
+		"HOVER RULES: the player's low sweep, which passed under the hovering moth, now lands on it where it lies - it loses HP and stays down")
+	# 躺够了起来: 起身的 0.45 秒里升回去, 站定之后又是 110 ~ 245, 矮招又够不着了
+	var got_up := await _until(func() -> bool: return moth.state == Entity.State.GET_UP, 150)
+	var mid: float = m.lift_now()
+	await _until(func() -> bool: return moth.state == Entity.State.IDLE, 60)
+	await _step(2)
+	_check(got_up and mid < 10.0 and m.lift_now() == 110.0 and moth.body_band().is_equal_approx(Vector2(110.0, 110.0 + h)) and not low.reaches(moth) and absf(moth.visual.global_position.y - foot.y) < 0.01,
+		"HOVER RULES: it gets up and the picture rises with it - on its feet the body hangs 110 ~ %.0f again and the low sweep passes under it once more (the lift was %.1f as getting up began)" % [110.0 + h, mid])
+	# 光挨一下硬直的(不挑飞也不倒): 悬在原处挨打, 不掉
+	moth.hp = 500
+	moth.take_hit(player, Hitbox.new(player, AttackDef.make({"damage": 3, "launch": 0.0, "down": 0.0, "stun": 0.2, "knockback": 0.0, "hitstop": 0.0})))
+	await _step(20)
+	_check(m.lift_now() == 110.0 and moth.body_band().is_equal_approx(Vector2(110.0, 110.0 + h)),
+		"HOVER RULES: a plain hit that only staggers it leaves it hovering where it was - 20 frames after the blow (the stagger is over by then) its lift is still 110")
+	# 被挑飞: 在半空翻滚着就不悬了(落地之前就落回 0), 落地躺下时画面已经在地上——框从地面盖到悬空时的上沿
+	moth.hp = 500
+	moth.take_hit(player, Hitbox.new(player, AttackDef.make({"damage": 3, "launch": 1646.0, "down": 0.8, "stun": 0.3, "knockback": 0.0, "hitstop": 0.0})))
+	await _step(24)
+	var tumbling: bool = moth.state == Entity.State.HURT and moth.is_airborne() and absf(m.lift_now() - 4.4) < 0.01
+	var thrown_down := await _until(func() -> bool: return moth.state == Entity.State.DOWN, 60)
+	await _step(2)
+	_check(tumbling and thrown_down and m.lift_now() == 0.0 and absf(moth.bounds.end.y - foot.y) < 0.5 and moth.body_band().is_equal_approx(Vector2(0.0, 110.0 + h)),
+		"HOVER RULES: thrown into the air it stops hovering as it tumbles - 24 frames in (still up there) its lift is down to 4.4 - so when it lands and lies flat the picture is on the ground already, its box from the ground up to where it used to hover")
+	# 死了: 掉在地上(死了也不悬在半空)
+	await _until(func() -> bool: return moth.state == Entity.State.IDLE, 90)
+	moth.die()
+	await _step(1)
+	var dying_now: bool = moth.state == Entity.State.DEAD and m.animation == &"dead" and m.lift_now() > 0.0
+	await _step(40)
+	_check(dying_now and m.lift_now() == 0.0 and absf(moth.bounds.end.y - foot.y) < 0.5, "HOVER RULES: a dead flyer comes down too - half a second in its picture lies on the ground")
+	await _drop(main)
+
+	# --- 写了 bounds 的: 框一直是写的那一块(悬空的 lift 本来就不加在它上面, 任务 65 的规矩), 画面照常悬、照常掉; 倒地时框从地面并到它的上沿
+	_use_monster_picture("spore_moth", {"image": MOTH_PNG, "scale": 0.5, "motion": "fly", "lift": 110, "bounds": [-110, -245, 220, 135]})
+	main = await _spawn_main()
+	player = _player(main)
+	_pacify(main)
+	var pinned := _spawn_monster(main, "spore_moth", Vector2(560.0, 464.0))
+	await _step(3)
+	var pm: PictureAnim = pinned.anim
+	var fixed_hover: bool = pm.hover_height() == 0.0 and pm.lift_now() == 110.0 and pinned.bounds_provider.get_local_rect() == Rect2(-110.0, -245.0, 220.0, 135.0)
+	pinned.hp = 500
+	pinned.take_hit(player, Hitbox.new(player, knock))
+	await _step(40)
+	_check(fixed_hover and pm.lift_now() == 0.0 and pinned.state == Entity.State.DOWN and pinned.body_band().is_equal_approx(Vector2(0.0, 245.0)),
+		"HOVER RULES: with bounds written the box stays the written one - the lift is not added to it - while the picture hovers and comes down as usual; knocked down, the box runs from the ground to the written top")
+	await _drop(main)
+
+	# --- 不悬空的一切照旧: 地上的一张图 / 精灵图的怪, 倒地时框的高度还是倒下之前的身高; 人物也是 0
+	main = await _spawn_main()
+	player = _player(main)
+	_pacify(main)
+	var sporeling := _spawn_monster(main, "sporeling", Vector2(560.0, 464.0))
+	var slime := _spawn_monster(main, "slime", Vector2(760.0, 464.0))
+	await _step(3)
+	var sp: float = sporeling.bounds.size.y
+	var sl: float = slime.bounds.size.y
+	var plain: bool = sporeling.anim.hover_height() == 0.0 and slime.anim.hover_height() == 0.0 and player.anim.hover_height() == 0.0 and (sporeling.anim as PictureAnim).lift_now() == 0.0
+	sporeling.hp = 500
+	slime.hp = 500
+	sporeling.take_hit(player, Hitbox.new(player, knock))
+	slime.take_hit(player, Hitbox.new(player, knock))
+	await _step(30)
+	_check(plain and is_equal_approx(sporeling._down_height, sp) and is_equal_approx(slime._down_height, sl) and absf(sporeling.bounds.end.y - sporeling.global_position.y) < 0.5
+		and (sporeling.anim as PictureAnim).mirror.position.y == 0.0 and sporeling.state == Entity.State.DOWN and slime.state == Entity.State.DOWN,
+		"HOVER RULES: a picture on the ground, a sprite monster and the player hover 0 - knocked down, their box is as tall as it was before, as it always was")
+	await _drop(main)
+	_real_monsters()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.monster("spore_moth").picture.has("bounds"), "HOVER RULES: the real monster table is back after the probe")
+
 
 ## 一帧一帧地走, 直到 cond 为真(最多 max_frames 帧)。返回有没有等到
 func _until(cond: Callable, max_frames: int) -> bool:
@@ -1700,6 +2274,10 @@ func _run() -> void:
 	print("=== ground range wrap-up (task 75): attack_range derived from the longest move, a class's hurt radius, traps meeting the hurt circle; lunge left out of the strike condition (config, rules) ===")
 	_test_reach_config()
 	await _test_reach_rules()
+	print("=== monsters that do not walk (task 76): ai.walk in the monster table (config, rules - no chasing / wandering / posts / backing off, striking in place, summoned ones too) and a hovering picture monster dropping to the ground when knocked down or dead, its box with it ===")
+	_test_still_config()
+	await _test_still_rules()
+	await _test_hover_rules()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()

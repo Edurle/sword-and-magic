@@ -10,6 +10,8 @@ extends EntityAnim
 ##                 cast(读条, 任务 70)按那一招的读条时间——往后仰着蓄力, 越到后头越厉害(见 _apply)
 ##   motion        这只怪怎么动(怪物表 picture 的 motion): ground 在地上走(呼吸 / 蹦跳着走 / 向前一扑)、fly 悬在半空(上下浮 / 前倾着飞 / 俯冲)、
 ##                 plant 扎在地上(摇摆 / 蜿蜒 / 先往后甩再抽过去)。距离按图的大小算(见 create)
+##   lift           悬空的怪现在悬多高(lift_now, 任务 76): 站着 / 走 / 出招是配置的 lift, 被打倒 / 死了的动作里、被挑飞在半空的时候掉到地上(0), 起身升回去——
+##                 画面和受击框一起挪(rest_bounds 读的是现在这个数)。掉 / 升各用 DROP_TIME / RISE_TIME 秒, 先快后慢(见 _tick_lift)
 ## 配置的校验在 parse; 包围盒在 PictureBoundsProvider(不跟着姿势走: 站直时那一块——画面晃动不影响打得着打不着)
 
 ## picture 里能写的键
@@ -50,6 +52,8 @@ const RECOIL_LEAN := 7.0         # 受击往后仰
 const FALL_ANGLE := 85.0         # 倒地 / 死亡: 转到快躺平
 const FALL_ANGLE_PLANT := 70.0
 const CAST_LEAN := 16.0          # 读条: 往后仰着蓄力, 读完了仰到这么多(读条时间走完)
+const DROP_TIME := 0.5           # 悬空的掉到地上用多久(秒) = 倒地动作的时长: 转到躺平和落到地上一起走完
+const RISE_TIME := 0.45          # 升回原高度用多久(秒) = 起身动作的时长
 
 ## 整理过的配置(parse 的返回; 和 SpineAnim 的 spec 一样按值比较, 同一份就什么都不换)
 var spec: Dictionary = {}
@@ -74,6 +78,13 @@ var _finished := false
 var _hop := HOP_MIN
 var _lunge := LUNGE_MIN
 var _half_width := 0.0
+## 画面现在悬多高(像素, 任务 76): 配置的 lift ~ 0 之间。从 _lift_from 挪到要去的那一头, 已经挪了 _lift_time 秒(一共 _lift_total 秒);
+## _lift_grounded = 现在要去的是地上(倒地 / 死亡 / 被挑飞), 不然是原高度。见 _tick_lift
+var _lift := 0.0
+var _lift_from := 0.0
+var _lift_time := 0.0
+var _lift_total := RISE_TIME
+var _lift_grounded := false
 
 ## 配置里的 picture 整理成 spec。raw 是一段路径, 或者一个对象(键见 KEYS, 只有 image 必写):
 ##   {"image": "res://assets/monsters/sylvana/spore_moth.png", "scale": 0.5, "motion": "fly", "lift": 110}
@@ -169,6 +180,8 @@ static func create(host: Node2D, p_spec: Dictionary) -> PictureAnim:
 	made._hop = clampf(size.y * scale.y * HOP_OF_HEIGHT, HOP_MIN, HOP_MAX)
 	made._lunge = clampf(size.x * scale.x * LUNGE_OF_WIDTH, LUNGE_MIN, LUNGE_MAX)
 	made._half_width = size.x * scale.x * 0.5
+	made._lift = float(p_spec.get("lift", 0.0))   # 生下来悬在原高度
+	made._lift_from = made._lift
 	var bounds_node := PictureBoundsProvider.new()
 	bounds_node.name = "PictureBounds"
 	bounds_node.picture = made
@@ -200,12 +213,15 @@ func play(action: StringName, restart := false) -> void:
 	_paused = false
 
 func step(delta: float) -> void:
-	if _paused or _finished or pose == null or not is_instance_valid(pose):
+	if _paused or pose == null or not is_instance_valid(pose):
 		return
-	_time += delta * speed_scale
-	if not _is_loop(str(_current)) and _duration > 0.0 and _time >= _duration:
-		_time = _duration
-		_finished = true   # 播一遍的停在末尾, 不再推
+	# 画面悬多高有自己的钟(任务 76, 见 _tick_lift): 不乘 speed_scale, 动作播完了(被挑飞落地的直接躺在末尾)也接着挪
+	_tick_lift(delta)
+	if not _finished:
+		_time += delta * speed_scale
+		if not _is_loop(str(_current)) and _duration > 0.0 and _time >= _duration:
+			_time = _duration
+			_finished = true   # 播一遍的停在末尾, 不再推
 	_apply()
 
 func pause() -> void:
@@ -262,7 +278,16 @@ func is_spine() -> bool:
 func is_picture() -> bool:
 	return true
 
-## 站直时的包围盒, 在实体的 Visual 里(原点 = 脚底): 图里非透明的那一块, 底边中点在原点上; 图的放大 / 挪动、转身镜像、悬空抬高 lift 都算上。
+## 配置的悬空高度(怪物表 picture 的 lift, 像素): EntityAnim.hover_height。倒地时包围盒从地面盖到悬空时的上沿(Entity._enter_down)。
+## 写了 bounds 的框不跟着悬(一直是写的那一块, 见 PictureBoundsProvider), 所以是 0
+func hover_height() -> float:
+	return 0.0 if spec.has("bounds") else float(spec.get("lift", 0.0))
+
+## 画面现在悬多高(像素, 任务 76): 悬着的 = 配置的 lift, 躺在地上 / 被挑飞在半空 = 0, 挪到一半的在两者之间(见 _tick_lift)
+func lift_now() -> float:
+	return _lift
+
+## 站直时的包围盒, 在实体的 Visual 里(原点 = 脚底): 图里非透明的那一块, 底边中点在原点上; 图的放大 / 挪动、转身镜像、悬空抬高都算上。
 ## 姿势的挪动和转动不算(见 PictureBoundsProvider)
 func rest_bounds() -> Rect2:
 	var tex: Texture2D = spec.get("texture")
@@ -274,8 +299,8 @@ func rest_bounds() -> Rect2:
 	var r := Rect2((Vector2(-size.x * 0.5, -size.y) + used.position) * s, used.size * s)
 	if is_flipped():
 		r.position.x = -(r.position.x + r.size.x)   # 以底边中点为轴镜像
-	# 悬空抬高 lift 也算上: 受击框跟着图悬在半空([lift, lift + 高]), 矮的招够不着; 受击圆 / 影子还在脚底
-	return Rect2(r.position + _offset() + Vector2(0.0, -float(spec.get("lift", 0.0))), r.size)
+	# 悬空的高度也算上: 受击框跟着图悬在半空([lift, lift + 高]), 矮的招够不着; 掉到地上之后就是 [0, 高]。受击圆 / 影子还在脚底
+	return Rect2(r.position + _offset() + Vector2(0.0, -_lift), r.size)
 
 ## 这个动作多长(秒, 没乘 speed_scale): 一招按实体身上那一招的时长
 func _length_of(action: String) -> float:
@@ -304,10 +329,35 @@ func _offset() -> Vector2:
 	var at: Vector2 = spec.get("offset", Vector2.ZERO)
 	return Vector2(-at.x, at.y) if is_flipped() else at
 
-## 图的挪动: 悬空抬高 + 配置的 offset
+## 图的挪动: 悬空的高度(现在是多少见 lift_now, 任务 76)+ 配置的 offset
 func _place() -> void:
 	if mirror != null:
-		mirror.position = Vector2(0.0, -float(spec.get("lift", 0.0))) + _offset()
+		mirror.position = Vector2(0.0, -_lift) + _offset()
+
+## 现在画面该不该在地上(任务 76): 倒地 / 死亡的动作里, 或者被挑飞在半空翻滚着(受击的动作 + 实体不在地上)。别的时候悬回配置的高度
+func _wants_ground() -> bool:
+	if _current == &"down" or _current == &"dead":
+		return true
+	return _current == &"hurt" and owner_entity != null and owner_entity.is_airborne()
+
+## 画面悬多高往前挪一步(任务 76): 要去的那一头换了(悬着 <-> 地上)就从现在这个数重新起头, 在 DROP_TIME / RISE_TIME 里挪到头——先快后慢(同倒地的角度:
+## 1 - (1 - t)^2), 到头了记成正好那一个数。半路换了主意的不跳: 从停下的地方接着挪。顿帧 / 冰冻的时候 step 不进来, 钟跟着停
+func _tick_lift(delta: float) -> void:
+	var grounded := _wants_ground()
+	if grounded != _lift_grounded:
+		_lift_grounded = grounded
+		_lift_from = _lift
+		_lift_time = 0.0
+		_lift_total = DROP_TIME if grounded else RISE_TIME
+	var want := 0.0 if grounded else float(spec.get("lift", 0.0))   # 画面要悬多高: 配置的 lift(写了 bounds 的框不跟着悬是框的事, 见 hover_height)
+	if _lift == want:
+		return
+	_lift_time = minf(_lift_time + delta, _lift_total)
+	if _lift_time >= _lift_total:
+		_lift = want
+	else:
+		var t := _lift_time / _lift_total
+		_lift = lerpf(_lift_from, want, 1.0 - (1.0 - t) * (1.0 - t))
 
 func _fall_angle() -> float:
 	return FALL_ANGLE_PLANT if str(spec.get("motion", "ground")) == "plant" else FALL_ANGLE
@@ -377,12 +427,16 @@ func _apply() -> void:
 				if motion == "ground":
 					sx = 1.0 + SQUASH * 0.8 * bump
 					sy = 1.0 - SQUASH * 0.6 * bump
-	# 图是绕着底边的中点转的: 转开之后靠前的那只底角会沉到地面以下, 把它抬回地面上(悬空的不用)
-	if motion != "fly":
+	# 图是绕着底边的中点转的: 转开之后靠前的那只底角会沉到地面以下, 把它抬回地面上。悬空的先拿自己悬着的那一截垫着, 垫不够的才抬——
+	# 掉到地上之后(任务 76, lift_now 到了 0)同别的怪一样, 躺平了底角也在地面上
+	if motion == "fly":
+		pos.y -= maxf(0.0, _half_width * absf(sin(rot)) - _lift)
+	else:
 		pos.y -= _half_width * absf(sin(rot))
 	pose.position = pos
 	pose.rotation = rot
 	pose.scale = Vector2(sx, sy)
+	_place()   # 悬空的高度(任务 76): 每一步都摆一遍, 动作播完了、只剩画面在挪的时候也跟着
 
 func _animation_name() -> StringName:
 	return _current

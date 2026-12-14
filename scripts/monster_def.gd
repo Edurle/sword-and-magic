@@ -112,6 +112,9 @@ var keep_distance := 0.0
 ## 查的时候用 Monster.uses_posts / uses_flank
 var posts := -1
 var flank := -1
+## 走不走(任务 76, 配置里这种怪的 ai 块的 walk): 0 = 不走(扎在地上的植物那种: 不追 / 不游走 / 不占站位 / 不退, 只在原地出招, 见 Monster.walks);
+## -1 / 1 = 走。没有顶层的默认值可跟(全游戏的怪默认都会走)
+var walk := -1
 ## 画面放大几倍 / 染成什么颜色
 var scale := 1.0
 var tint := Color.WHITE

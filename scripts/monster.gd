@@ -13,6 +13,7 @@ extends Entity
 ## 开了包抄的后来的人去人少的一侧——都从一边来的, 后来的一半绕到目标的背后。
 ## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就斜着往后退(横向 + 纵深一起让, 见 _tick_behavior / _dodge_dir):
 ## 纵深只让到自己的招还够得着目标为止, 之后只横向退; 贴到地面的边就只横向退, 被逼到角上顺着墙往另一头让。
+## 不走的怪(任务 76, 怪物表自己的 ai.walk = false: 扎在地上的植物那种): 不追、不游走、不占站位、不退, 站在刷出来的地方朝着目标, 有一招够得着才出(见 walks / _tick_behavior)。
 ## 技能的判定段可以是近身判定 / 飞行物 / 持续区域 / 召小弟(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则;
 ## 召小弟那一段在 Monster._release 里放(队伍 = 怪的 Underling, 任务 72)。
 ## 读条(和 DNF 的读条技能一样, 任务 70): 一招写了 cast_time 的先站着读条(不动), 读完动作才开始; 读条期间挨了有受击反应的一下 / 被上了控制类异常状态就断
@@ -478,6 +479,17 @@ func _tick_behavior(delta: float) -> void:
 
 	var foe := _foe()
 	var chasing := foe != null and not foe.is_dead()
+	if not walks():
+		# 不走的(任务 76, 怪物表自己的 ai.walk = false: 扎在地上的植物那种): 不追、不游走、不占站位、不退。目标在追击范围里就朝着它,
+		# 有一招够得着才出(出招的条件同别的怪: 冷却 / 距离 / 招碰得到它的受击圆, 见 _pick_move), 出不了手就站着
+		velocity = Vector2.ZERO
+		_drop_post()
+		if chasing and absf(foe.global_position.x - global_position.x) <= aggro_range:
+			if _use_move(foe):
+				return
+			facing = 1 if foe.global_position.x >= global_position.x else -1
+		_apply_velocity()
+		return
 
 	# 被地形挡住(想动却没动)时先换个方向绕一下
 	var moved := global_position - _last_pos
@@ -569,13 +581,18 @@ func _ready_to_strike() -> bool:
 			return true
 	return false
 
-## 这种怪占不占站位(自己的 ai.posts, 不写看怪物表顶层的 ai.posts, 见 MonsterDB 的文件头)
+## 这一种怪占不占站位(自己的 ai.posts, 不写看怪物表顶层的 ai.posts, 见 MonsterDB 的文件头)
 func uses_posts() -> bool:
 	return MonsterDB.ai_posts() if def == null or def.posts < 0 else def.posts == 1
 
-## 这种怪去不去另一侧(自己的 ai.flank, 不写看顶层的): 包抄 / 绕后
+## 这一种怪去不去另一侧(自己的 ai.flank, 不写看顶层的): 包抄 / 绕后
 func uses_flank() -> bool:
 	return MonsterDB.ai_flank() if def == null or def.flank < 0 else def.flank == 1
+
+## 这一种怪走不走(任务 76, 自己的 ai.walk; 不写 / true = 走): 不走的(扎在地上的植物那种)不追人、不游走、不占站位、不退, 站在原地朝着目标出招
+## (见 _tick_behavior)。挨打的击退 / 击飞照旧
+func walks() -> bool:
+	return def == null or def.walk != 0
 
 ## 偏掉的站位一共几个(不含"目标的行"那一个): 目标的行上 / 下各 ai.rows 排, 每一排左右两侧各一个
 static func post_count() -> int:

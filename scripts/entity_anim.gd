@@ -82,6 +82,11 @@ func is_spine() -> bool:
 func is_picture() -> bool:
 	return false
 
+## 受击框的底悬在脚底之上多高(像素; 一张图的 fly 悬空的 lift, 见 PictureAnim): 倒地时包围盒要从地面盖到它的上沿(Entity._enter_down)。
+## 站在地上的画面(精灵图 / Spine / 不悬空的一张图)是 0; 一张图写了 bounds 的框不跟着悬, 也是 0
+func hover_height() -> float:
+	return 0.0
+
 func _animation_name() -> StringName:
 	return _current
 

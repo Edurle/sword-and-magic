@@ -1,7 +1,8 @@
 class_name PictureBoundsProvider
 extends BoundsProvider
 ## 一张图的画面的包围盒(任务 65): PictureAnim.rest_bounds——图里非透明的那一块, 按图的放大 / 挪动算到实体的 Visual 里, 转身跟着镜像、
-## 悬空的(fly)抬高 lift。不跟着姿势走(呼吸 / 蹦跳 / 挥击 / 倒下的挪动和转动都不算): 受击框不因为画面在晃而抖。
+## 悬空的(fly)抬高它现在悬的高度(任务 76: 被打倒 / 死了掉到地上之后就是 0, 见 PictureAnim.lift_now)。
+## 不跟着姿势走(呼吸 / 蹦跳 / 挥击 / 倒下的挪动和转动都不算): 受击框不因为画面在晃而抖。
 ## 图读不出来时退回 fallback_rect。配置里写了 bounds 的一直用那一块(fixed_rect): 不变的受击框。
 ## 出招中冻在出招那一刻、倒地时不比倒下之前矮, 这两条老规矩在 Entity._update_bounds, 这里不管
 

@@ -202,7 +202,7 @@ var ailment_immunity := 0.0
 var ailment_immunity_total := 0.0
 ## 身上挂着的那一种控制类异常(眩晕 / 冰冻 / 束缚的种类 id); "" = 没有。同时只挂一种(见 apply_ailment)
 var _control := ""
-## 倒地期间包围盒至少这么高 = 倒下之前的身高(躺着的身体太矮, 见 _update_bounds)
+## 倒地期间包围盒从脚底(地面)起至少这么高 = 倒下之前的身高 + 画面悬空的高度(见 _update_bounds / EntityAnim.hover_height)
 var _down_height := 0.0
 ## 起身的无敌闪了多久(秒); 0 = 现在没有在闪
 var _blink_time := 0.0
@@ -1075,12 +1075,13 @@ func _being_struck(def: AttackDef, dir: float) -> void:
 
 ## 倒地(见 take_hit)。landed = true 是被挑飞之后落地的: 身体已经摔下来过了, 直接从躺着的那一帧开始; 不然播倒下的动作。
 ## 倒了控制就解了(倒地顶替了控制), 持续伤害留着
-## 倒地期间包围盒的高度不低于倒下之前的(见 _update_bounds)
+## 倒地期间包围盒从地面起、高度不低于倒下之前的(见 _update_bounds): 身高 + 画面悬空的高度(一张图的 fly 悬着的那些, 任务 76——
+## 它们的画面掉到地上去了, 受击框从地面盖到悬空时的上沿, 站着够得着的躺着照样够得着)
 func _enter_down(landed: bool) -> void:
 	_drop_control()   # 倒地顶替了控制
 	hurt_timer = _pending_down
 	_pending_down = 0.0
-	_down_height = bounds.size.y
+	_down_height = bounds.size.y + anim.hover_height()
 	_enter_state(State.DOWN)
 	if landed:
 		anim.set_progress(1.0)   # 直接躺在地上(动作的末尾)
@@ -1377,8 +1378,9 @@ func _update_bounds() -> void:
 		if _body_frozen:
 			var offset := _body.position if facing > 0 else Vector2(-_body.end.x, _body.position.y)
 			bounds = Rect2(global_position + offset, _body.size)
-		# 倒地: 躺着的身体又矮又宽。包围盒的高度不比倒下之前矮(宽度还是按躺着的身体): 站着能打到的, 躺着也打得到。
-		# 起身是无敌的, 不用管
+		# 倒地: 躺着的身体又矮又宽。包围盒从地面起、高度不比倒下之前矮(宽度还是按躺着的身体): 站着能打到的, 躺着也打得到。
+		# 悬空的怪(一张图的 fly, 任务 76)倒下之后掉到了地上, 它的那一块从地面一直盖到悬空时的上沿(_down_height 里带着悬空的高度):
+		# 悬着的时候够得着它的照旧够得着, 只扫脚边的矮招现在也够得着了。起身是无敌的, 不用管
 		if state == State.DOWN and _down_height > 0.0:
 			bounds = bounds.merge(Rect2(bounds.position.x, global_position.y - _down_height, bounds.size.x, _down_height))
 	_bounds_feet = global_position
