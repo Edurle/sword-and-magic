@@ -5,7 +5,14 @@ extends Entity
 ##
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
 ## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
-## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就往后退(见 _tick_behavior)。
+##
+## 走位 / 站位(任务 74, 数值在怪物表顶层的 ai 块, 写法见 MonsterDB 的文件头): 追同一个目标(人物 / 最近的敌人)的怪一只一个站位, 不叠在一起——
+## 第一个到的照老样子贴着目标的行打; 从第二个起站到目标左右两侧、离目标的行上下几排的位置上(_claim_post), 去的时候先换到那一排再沿着排凑过去
+## (和目标拉开纵深再接近, _toward_post), 到了站位够得着就出手(招窄 / 招短够不着的, 出得了手才凑过去, 出完手回站位, _closing)。
+## 挑站位: 离目标的行近的一排优先, 离这一侧已经站着的怪太近(纵深上不到 POST_SEPARATION)的算挤、排在不挤的后面(_free_post)。
+## 开了包抄的后来的人去人少的一侧——都从一边来的, 后来的一半绕到目标的背后。
+## 远程怪(怪物表的 keep_distance)追击的时候和目标保持距离, 被逼得太近就斜着往后退(横向 + 纵深一起让, 见 _tick_behavior / _dodge_dir):
+## 纵深只让到自己的招还够得着目标为止, 之后只横向退; 贴到地面的边就只横向退, 被逼到角上顺着墙往另一头让。
 ## 技能的判定段可以是近身判定 / 飞行物 / 持续区域 / 召小弟(kind), 到了时刻都由 Entity._release 放出去(近身判定放出去之后不动), 和人物的同一套规则;
 ## 召小弟那一段在 Monster._release 里放(队伍 = 怪的 Underling, 任务 72)。
 ## 读条(和 DNF 的读条技能一样, 任务 70): 一招写了 cast_time 的先站着读条(不动), 读完动作才开始; 读条期间挨了有受击反应的一下 / 被上了控制类异常状态就断
@@ -44,6 +51,18 @@ const NO_MOVE := -2
 const BASIC := -1
 ## 远程怪被逼到 keep_distance 的这么多倍以内就往后退(站在 0.6 ~ 1 倍之间不动, 免得一来一回地抖)
 const KEEP_AWAY := 0.6
+
+## 站位(任务 74): 没占站位 / 占了"目标的行"那一个(第一个追上来的, 照老样子贴着目标的行打)。偏掉的站位从 1 起编号, 在哪儿见 post_offset
+const NO_POST := -1
+const ON_ROW := 0
+## 去站位的时候离站位点不到这么多像素(横 / 纵深各算各的)算走到了
+const POST_SLACK := 2.0
+## 站位离这一侧已经站着的怪(纵深上)不到这么多像素就算挤(见 _free_post): 贴着目标那一行的怪多半停在离目标的行 60 上下(它的招够得着就不往前凑了),
+## 和头一排同一边的站位(离目标的行 row_gap = 56)只差几像素——这种站位排在不挤的后面, 这一侧实在没有别的了才给它
+const POST_SEPARATION := 40.0
+## 贴着目标那一行的怪离目标的行最多停这么远(它往目标的行凑, 招够得着就不往前凑了: 普通的招纵深是一格 +-32, 人物的受击圆 32)。算别人挤不挤的时候
+## 还在路上的那种按这个算, 不按它此刻站的地方(见 _post_depth)
+const LINE_REACH := 64.0
 
 ## 头顶的信息画在别的实体 / 摆设的上面, 但在特效(FX 层, 见 main.tscn)的下面
 const TAG_Z_INDEX := 5
@@ -88,6 +107,22 @@ var _sidestep := Vector2.ZERO
 var _sidestep_timer := 0.0
 var _last_pos := Vector2.ZERO
 var _stuck := 0.0
+## 占着的站位(任务 74): NO_POST = 没占, ON_ROW = 目标的行, >= 1 = 偏掉的站位(见 post_offset)。追着目标的时候才有(_update_post), 不追了就让出来
+var _post := NO_POST
+## 这个站位是对着谁占的(换了追的目标——召唤物 / 小弟找的是最近的敌人——原来的站位就不算了, 见 _update_post)
+var _post_foe: Entity = null
+## 这个站位走到过没有(任务 74): 走到过之后人物朝它走过来 / 从它身边跑过去了, 近身的怪不往后退到站位上去(见 _toward_post); 占新站位的时候清掉
+var _post_reached := false
+## 占着偏掉的站位、正在往目标的行上凑(任务 74): 站到站位上了、出得了手, 却没有一招够得着(招窄 / 招短), 就离开站位按老规矩凑过去, 一直凑到出得了手;
+## 出完手(冷却来了)或者有一招够得着了就结束, 回站位上去(见 _tick_behavior)。不记着这一条的话, 凑过去的头一步还没走完, 下一帧"回站位"又把它拉回去, 一来一回地抖;
+## 让站位 / 重新占的时候一起清掉(见 _drop_post / _claim_post)
+var _closing := false
+## 远程怪往后退的时候往纵深哪边让(任务 74): -1 上 / 1 下, 退开的头一帧挑定、一段退让里不变(见 _dodge_dir); 0 = 还没挑过。_backing = 上一帧正在退
+var _dodge := 0
+var _backing := false
+## 这一段退让里已经被逼进角落了(纵深让不了、横向也被墙挡住, 正顺着墙往另一头让, 见 _dodge_dir)。记下来, 退完这一段才清:
+## 包围盒一帧宽一帧窄(占位精灵图的动画会压扁 / 弹起), 贴着墙的那一步走出去之后"横向被挡住"下一帧可能又不成立了, 不记的话它在角落里一步上一笔地下, 原地踏步
+var _cornered := false
 ## 没有减益时的各项(apply_def 设, 见 _refresh_stats): 键同 ItemDB.STAT_INFO
 var _base: Dictionary = {}
 ## 它的招召出来的小弟(Underling), 按召出来的先后。死了 / 没了的还留在里面, 用的时候跳过(见 underlings_of); 没召过的是空的
@@ -436,6 +471,7 @@ func _tick_behavior(delta: float) -> void:
 			_skill_cooldowns[i] -= delta
 	if not ai_enabled:
 		velocity = Vector2.ZERO
+		_drop_post()   # AI 关着的(测试 / 截图里摆着不动的)不占站位
 		_set_state_if_changed(State.IDLE)
 		return
 
@@ -461,6 +497,7 @@ func _tick_behavior(delta: float) -> void:
 		return
 
 	if not chasing:
+		_drop_post()   # 没有要追的: 站位让出来
 		_idle_about(delta)
 		_apply_velocity()
 		return
@@ -468,32 +505,260 @@ func _tick_behavior(delta: float) -> void:
 	var to_foe := foe.global_position - global_position
 	var dist_x := absf(to_foe.x)
 	if dist_x > aggro_range:
+		_drop_post()   # 出了追击的范围: 站位也让出来, 回头来追的时候重新占
 		_idle_about(delta)
 		_apply_velocity()
 		return
 
 	# 站位: 走到离目标 hold 这么远就停下(下面第一条: 没有招够得着的除外)。普通怪是攻击距离的 7 成半(实体之间不卡位, 站太近了堆在一起), 远程怪是 keep_distance
 	var hold := keep_distance if keep_distance > 0.0 else attack_range * 0.75
+	_update_post(foe, hold)
 	var aligned := _depth_reaches(foe)
 	# 出招不先问"纵深对没对上": 打人的招够不够得着按每一招自己看(_pick_move 里的 _move_reaches, 横向和纵深都在里头);
 	# 不打人的招(召小弟 / 增益, 任务 72 / 73)站在哪儿都出得了——狂暴 / 反击那种不该因为它还没凑到人物的纵深就憋着(任务 73)
 	if _use_move(foe):
 		return
+	# 远程怪被逼得太近(离目标的横向不到 keep_distance 的 6 成): 斜着往后拉开。开头要站着有招够得着(reaching, 那也就是和目标对着纵深);
+	# 退开了之后(纵深上让得自己的招够不着了)这一段还没完, 接着只横向退到 6 成以外(_backing)——不然让出了够得着的范围就停, 凑回来够得着了又退, 在纵深上一下一下地抖
+	var reaching := _any_move_reaches(foe)
+	var crowded := keep_distance > 0.0 and dist_x < keep_distance * KEEP_AWAY and (reaching or _backing)
 	var want := Vector2.ZERO
-	if aligned:
-		# 够近了(进了 hold), 可是没有一招够得着它的受击圆(招短、attack_range 配得长): 接着走近, 别站在那儿干等
-		if dist_x > hold or not _any_move_reaches(foe):
-			want.x = signf(to_foe.x)
-		elif keep_distance > 0.0 and dist_x < keep_distance * KEEP_AWAY:
-			want.x = -signf(to_foe.x)   # 远程怪被逼得太近: 往后拉开
+	var to_post := _post > ON_ROW and arena != null
+	if _closing and not _ready_to_strike():
+		_closing = false   # 出完手了(冷却来了): 凑到头了, 回站位上去
+	if to_post:
+		# 占着偏掉的站位: 先去站位(和目标拉开纵深再接近, 任务 74)。正在往目标的行上凑的那一会儿(_closing)算出来的不算数, 下面按老规矩走
+		want = _toward_post(post_spot(foe), foe)
+		if want == Vector2.ZERO:
+			_post_reached = true
+			# 走到站位了(或者横 / 纵深都被场地的边夹住了): 站在站位的排上等出手。招短 / 招窄、站在排上没有一招够得着目标的受击圆的, 出得了手的时候
+			# 才离开站位凑过去(下面按老规矩走, 出完手再退回排上, 见 _closing)——冷却没好就凑过去, 出不了手干站着, 不像话
+			if _ready_to_strike() and not reaching:
+				_closing = true
+	if not to_post or _closing:
+		if aligned:
+			# 够近了(进了 hold), 可是没有一招够得着它的受击圆(招短、attack_range 配得长): 接着走近, 别站在那儿干等
+			if dist_x > hold or not reaching:
+				want.x = signf(to_foe.x)
+		else:
+			want.y = signf(to_foe.y)          # 先在纵深上凑近: 走到自己的招够得着目标的受击圆为止
+			if dist_x > hold:
+				want.x = signf(to_foe.x)
+	if crowded:
+		var away := -signf(to_foe.x)   # 横向往哪边退
+		# 横向 + 纵深一起让(任务 74, 见 _dodge_dir); 还和目标对着纵深才让纵深——再让自己的招就够不着它了, 那之后只横向退
+		want = Vector2(away, _dodge_dir(away) if aligned else 0.0)
+		_backing = true
 	else:
-		want.y = signf(to_foe.y)          # 先在纵深上凑近: 走到自己的招够得着目标的受击圆为止
-		if dist_x > hold:
-			want.x = signf(to_foe.x)
+		_backing = false   # 没在退的时候清掉: 下一段退让开头重新挑往哪边让(见 _dodge_dir)
 	velocity = want.normalized() * move_speed if want != Vector2.ZERO else Vector2.ZERO
 	_apply_velocity()
-	if keep_distance > 0.0:
-		facing = 1 if to_foe.x >= 0.0 else -1   # 远程怪退着走的时候也朝着目标
+	if keep_distance > 0.0 or (to_post and absf(velocity.x) <= 1.0):
+		facing = 1 if to_foe.x >= 0.0 else -1   # 远程怪退着走的时候也朝着目标; 换排 / 站在偏掉的站位上不出手的时候也朝着目标
+
+# ---------------------------------------------------------------- 站位(任务 74)
+## 现在出得了手没: 两次出手之间的间隔到了, 普攻 / 有的技能的冷却也好了(两个都没有 = 出不了)。站在偏掉的站位上的怪靠它决定要不要为了够得着凑回目标的行上
+func _ready_to_strike() -> bool:
+	if _cooldown > 0.0:
+		return false
+	if attack != null:
+		return true
+	for c in _skill_cooldowns:
+		if c <= 0.0:
+			return true
+	return false
+
+## 这种怪占不占站位(自己的 ai.posts, 不写看怪物表顶层的 ai.posts, 见 MonsterDB 的文件头)
+func uses_posts() -> bool:
+	return MonsterDB.ai_posts() if def == null or def.posts < 0 else def.posts == 1
+
+## 这种怪去不去另一侧(自己的 ai.flank, 不写看顶层的): 包抄 / 绕后
+func uses_flank() -> bool:
+	return MonsterDB.ai_flank() if def == null or def.flank < 0 else def.flank == 1
+
+## 偏掉的站位一共几个(不含"目标的行"那一个): 目标的行上 / 下各 ai.rows 排, 每一排左右两侧各一个
+static func post_count() -> int:
+	return 4 * MonsterDB.ai_rows()
+
+## 站位 id(>= 1)在哪儿: x = 目标的哪一侧(+1 右 / -1 左), y = 离目标脚底的纵深(屏幕下方为正, 单位是 ai.row_gap)。
+## 头四个是第一排(右下 / 右上 / 左下 / 左上), 再往下是第二排……同距离的时候序号小的在屏幕下方
+static func post_offset(id: int) -> Vector2:
+	var n := id - 1
+	return Vector2(1.0 if (n & 2) == 0 else -1.0, MonsterDB.ai_row_gap() * float((n >> 2) + 1) * (1.0 if (n & 1) == 0 else -1.0))
+
+## 自己占着的偏掉的站位在地上的哪一点: 目标 foe 的脚底 + 站位的偏移(横向是自己站位的距离——近身的是 attack_range 的 7 成半、远程的是 keep_distance,
+## 纵深是 post_offset 的 y)。走位(_toward_post)和调试绘制(debug_overlay.gd)都从这里取; 没占偏掉的站位(NO_POST / 贴着目标的行)是 Vector2.INF
+func post_spot(foe: Entity) -> Vector2:
+	if _post <= ON_ROW:
+		return Vector2.INF
+	var off := post_offset(_post)
+	return foe.global_position + Vector2(off.x * (keep_distance if keep_distance > 0.0 else attack_range * 0.75), off.y)
+
+## 每帧看一眼自己的站位(追着 foe 的时候, 见 _tick_behavior): 不占站位的怪、换了追的目标的先把原来的放掉, 没占的现在占一个(_claim_post);
+## 占着的偏掉的站位的地方出了地面 / 压上了障碍(目标走到边上去了)就换一个站得下的空位——不然同一侧的几个站位会被地面的边夹到同一个点上
+func _update_post(foe: Entity, hold: float) -> void:
+	if _post != NO_POST and _post_foe != foe:
+		_drop_post()
+	if not uses_posts():
+		_drop_post()
+	elif _post == NO_POST:
+		_claim_post(foe, hold)
+	elif _post != ON_ROW and not _post_fits(foe, post_offset(_post), hold):
+		_claim_post(foe, hold)
+
+## 把站位让出来(不追了 / 换了追的目标 / 不占站位的 / 死了, 见 _tick_behavior / die): 正在往目标的行上凑的也一起停
+func _drop_post() -> void:
+	_post = NO_POST
+	_closing = false
+
+## 占一个站位: "目标的行"那一个空着就占它(第一个追上来的, 照老样子贴着目标的行打); 不然在自己要去的这一侧的空位里挑一个(_free_post:
+## 离目标的行近的一排优先, 同一排挑离这一侧已经占着位的怪远的; 站的地方要还在地面上、不压障碍, 见 _post_fits), 这一侧没有了才去另一侧;
+## 都没有 = 不占(NO_POST, 照老样子冲)。
+## 去哪一侧: 开了包抄(uses_flank)的去人少的那一侧(一样多站自己来的这一侧)——都从一边来的怪, 后来的一半绕到目标的另一侧(背后);
+## 没开的站自己来的这一侧。两侧的人数按现在占着站位、追的是同一个目标的同队实体算(_post_rivals), 贴着目标那一行的按它此刻站在哪一侧算
+func _claim_post(foe: Entity, hold: float) -> void:
+	_post = NO_POST
+	_closing = false
+	_post_reached = false
+	_post_foe = foe
+	if arena == null:
+		return
+	var taken := PackedByteArray()
+	taken.resize(post_count() + 1)
+	var right := 0
+	var left := 0
+	var rivals := _post_rivals(foe)
+	for m in rivals:
+		taken[m._post] = 1
+		if m._post_side(foe) > 0.0:
+			right += 1
+		else:
+			left += 1
+	if not taken[ON_ROW]:
+		_post = ON_ROW
+		return
+	var near := 1.0 if global_position.x >= foe.global_position.x else -1.0   # 自己在目标的哪一侧
+	var mine := right if near > 0.0 else left
+	var theirs := left if near > 0.0 else right
+	var first := -near if uses_flank() and theirs < mine else near
+	_post = _free_post(taken, first, foe, hold, rivals)
+	if _post == NO_POST:
+		_post = _free_post(taken, -first, foe, hold, rivals)
+
+## 占着站位、追的也是 foe 的实体(同一个场地里、还活着的; 不含自己)。死了的不用看——die 里已经把站位让了; 正在消失的(Summoned.expire)不走行为函数、
+## 站位还挂在身上, 所以要把它们筛掉。不用看队伍: 追同一个目标的必然是同一边的(人物这边的召唤物只打怪, 怪和小弟只打人物这边)
+func _post_rivals(foe: Entity) -> Array[Monster]:
+	var result: Array[Monster] = []
+	if battle == null:
+		return result
+	for e in battle.entities:
+		var m := e as Monster
+		if m == null or m == self or m.arena != arena or m.is_gone() or m._post == NO_POST or m._post > post_count() or m._post_foe != foe:
+			continue
+		result.append(m)
+	return result
+
+## 它占的站位在目标 foe 的哪一侧(+1 右 / -1 左): 偏掉的站位看站位自己, 贴着目标那一行的看它此刻站在哪一侧
+func _post_side(foe: Entity) -> float:
+	if _post > ON_ROW:
+		return post_offset(_post).x
+	return 1.0 if global_position.x >= foe.global_position.x else -1.0
+
+## 它占的站位在纵深上的哪儿(离目标 foe 的脚底多远, 屏幕下方为正): 偏掉的站位看站位自己; 贴着目标那一行的看它会停在哪一行——
+## 已经在够得着的范围里(离目标的行不到 LINE_REACH)的就是它此刻这一行, 还在路上的按 LINE_REACH 算(它走到招够得着就不往前凑了)。
+## 不这样算的话, 后来的怪在它还没走到的时候挑站位, 会把它当成站在半路上的那一点
+func _post_depth(foe: Entity) -> float:
+	if _post > ON_ROW:
+		return post_offset(_post).y
+	return clampf(global_position.y - foe.global_position.y, -LINE_REACH, LINE_REACH)
+
+## side 这一侧空着的、站得下的站位里挑一个(没有返回 NO_POST)。先挑不挤的(离这一侧已经站着的怪至少 POST_SEPARATION), 再挑离目标的行近的一排;
+## 同一排的上 / 下两个挑离这一侧已经占着位的怪远的——贴着目标那一行的怪要是停在目标行的下边, 同一侧头一个偏掉的站位就站到上边去;
+## 一样远的挑离自己近的(按纵深), 再一样取序号小的。已经占着位的、站着的都算"这一侧的": rivals 里站在这一侧的, 纵深按它们的站位算(见 _post_depth)
+func _free_post(taken: PackedByteArray, side: float, foe: Entity, hold: float, rivals: Array[Monster]) -> int:
+	var best := NO_POST
+	var best_rank: Array = []   # 挤不挤(0 不挤 / 1 挤), 排在第几排(0 起), 离这一侧占着位的怪多近(取负: 远的在前), 离自己多远; 逐项比
+	for id in range(1, taken.size()):
+		var off := post_offset(id)
+		if taken[id] != 0 or off.x != side or not _post_fits(foe, off, hold):
+			continue
+		var crowd := INF
+		for m in rivals:
+			if m._post_side(foe) == side:
+				crowd = minf(crowd, absf(off.y - m._post_depth(foe)))
+		var rank := [1 if crowd < POST_SEPARATION else 0, (id - 1) >> 2, -crowd, absf(off.y - (global_position.y - foe.global_position.y))]
+		if best == NO_POST or rank < best_rank:
+			best = id
+			best_rank = rank
+	return best
+
+## 站在这个站位上站不站得下: 脚底还在地面的纵深里(横向出了地面没关系, 会被夹在边上, 左右两侧的站位靠纵深分得开)、脚底的占地不压障碍。
+## "目标的行"那一个不用问(目标自己就站在那儿)
+func _post_fits(foe: Entity, off: Vector2, hold: float) -> bool:
+	if arena == null:
+		return false
+	var at := foe.global_position + Vector2(off.x * hold, off.y)
+	var ground := arena.ground_rect()
+	if at.y < ground.position.y or at.y > ground.end.y:
+		return false
+	return battle == null or battle.first_obstacle(footprint_at(at)) == null
+
+## 去站位 spot 的这一帧往哪走(任务 74): 每一帧只走一轴。离目标比站位近的(在凑过去, 包括绕到目标的另一侧)先换到站位那一排(纵深),
+## 换到了再沿着这一排横向凑——和目标拉开纵深再接近, 从目标身边绕过去的时候不踩在目标那一行上; 离目标比站位远的(远程怪被逼退了、
+## 要退回自己的站位)反过来: 先横向退够, 再换排。某一轴离 spot 不到 POST_SLACK、或者再走一步就被场地的边夹回原地(走不动了,
+## 见 Entity._clamp_x / _clamp_y)算走到了。近身的怪到过站位之后, 目标朝它走过来 / 从它身边跑了过去(它离目标已经不比站位远)就不往后
+## 退到站位上去, 只管换排——老规矩是站在原地等出手, 不该人物一走近它就退。两轴都走到了返回零向量(调用的一方换成在站位的排上等 /
+## 凑回目标的行上出手)
+func _toward_post(spot: Vector2, foe: Entity) -> Vector2:
+	var dx := spot.x - global_position.x
+	var dy := spot.y - global_position.y
+	var x_done := _leg_done(global_position.x, spot.x, _clamp_x(global_position.x + signf(dx), global_position.y))
+	if _post_reached and keep_distance <= 0.0 and absf(global_position.x - foe.global_position.x) <= absf(spot.x - foe.global_position.x) + POST_SLACK:
+		x_done = true
+	var y_done := _leg_done(global_position.y, spot.y, _clamp_y(global_position.x, global_position.y + signf(dy)))
+	var v := Vector2.ZERO
+	if absf(spot.x - foe.global_position.x) < absf(global_position.x - foe.global_position.x):
+		if not y_done:
+			v.y = signf(dy)
+		elif not x_done:
+			v.x = signf(dx)
+	elif not x_done:
+		v.x = signf(dx)
+	elif not y_done:
+		v.y = signf(dy)
+	return v
+
+## 去站位的一轴走完了没: 离站位点不到 POST_SLACK, 或者 next(再走一步会被夹到哪儿)就是原地——这一轴走不动了
+static func _leg_done(at: float, to: float, next: float) -> bool:
+	return absf(to - at) <= POST_SLACK or _pinned(at, next)
+
+## 再走一步会被夹回到原地(这一步走不动了)。按容差比、不比相等: 坐标是 32 位浮点(591.99 存下来是 591.99000549), 场地的边算出来是双精度的 591.99——
+## 比相等永远不等, 贴着边的怪会一直以为这一步走得动(任务 74: 远程怪贴着地面的下沿还在往纵深里挤, 挤不动又触发了"卡住就绕一下")
+static func _pinned(at: float, next: float) -> bool:
+	return absf(next - at) < 0.001
+
+## 远程怪往后退的时候往纵深哪边让(任务 74): -1 上 / 1 下 / 0 不让(只横向退)。away_x = 横向往哪边退(+1 / -1)。
+## 一段退让里挑的方向不变: 退开的头一帧(_backing 还是 false)挑场地里纵深空得多的一边(_dodge); 这一边让得了就往这边让;
+## 贴到地面的边了(再走一步就被夹回原地)横向还退得了就只横向退——贴着边退; 横向也退不了(被逼到角上)就顺着边往另一头让,
+## 进了角落这一段退让里就顺着墙走(见 _cornered)。开关在怪物表顶层的 ai.dodge(关着 = 老的样子, 只横向退)
+func _dodge_dir(away_x: float) -> float:
+	if not MonsterDB.ai_dodge() or arena == null:
+		return 0.0
+	if not _backing:
+		var ground := arena.ground_rect()
+		_dodge = 1 if ground.end.y - global_position.y >= global_position.y - ground.position.y else -1
+		_cornered = false
+	if not _cornered:
+		if _depth_free(float(_dodge)):
+			return float(_dodge)
+		if not _pinned(global_position.x, _clamp_x(global_position.x + away_x, global_position.y)):
+			return 0.0
+		_cornered = true
+	return float(-_dodge) if _depth_free(float(-_dodge)) else 0.0
+
+## 往纵深 dir(-1 / 1)这一边让得了么(再走一步不会被场地的边夹回原地, 见 Entity._clamp_y)
+func _depth_free(dir: float) -> bool:
+	return not _pinned(global_position.y, _clamp_y(global_position.x, global_position.y + dir))
 
 ## 目标的受击圆在不在自己的招的纵深范围里(任务 64, "和目标同不同格"的换代): 普攻 / 技能里有一招的地上的范围在纵深上够得着它就是。
 ## 只看纵深——横向够不够得到, 走近了再说(见 _pick_move)。
@@ -690,6 +955,7 @@ func _apply_velocity() -> void:
 func die() -> void:
 	if is_dead():
 		return
+	_drop_post()   # 站位让出来(别的怪接着占; 死了的本来也不算进人数里, 见 _post_rivals)
 	_buffs.clear()   # 死了身上的增益也不要了(同减益; 头顶的状态 / 霸体跟着没了)
 	_buff_armor = false
 	_dismiss_underlings()

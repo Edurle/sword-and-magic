@@ -1428,5 +1428,12 @@
 			"drop_table": "slime",
 			"exp": 12
 		}
-	]
+	],
+	"ai": {
+		"posts": true,
+		"flank": true,
+		"row_gap": 56,
+		"rows": 2,
+		"dodge": true
+	}
 }

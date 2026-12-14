@@ -5,6 +5,7 @@ extends RefCounted
 ## 配置文件的结构:
 ##   monsters  每种怪物一份字典(字段见下)。想加一种怪物: 往 monsters 里加一份;
 ##             画面另做一个场景(根节点带 Monster 脚本, 里面是影子 / 动画 / 包围盒), scene 不写时用 res://scenes/<id>.tscn
+##   ai        可选(任务 74): 怪物走位的全局规矩(站位的排数 / 间隔、包抄、远程怪斜着退的开关), 写法见下面字段列表的末尾
 ##
 ##   id, name         name 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/monsters.csv(见 I18n), 显示的时候才翻译
 ##   scene            可选: 画面用的场景; 不写是 res://scenes/<id>.tscn
@@ -139,12 +140,18 @@ extends RefCounted
 ##                          (attack_cooldown); false = 只是多一个条件, 照旧抽签、照旧等间隔
 ##          触发的招照旧要冷却好了、横向距离合适; 打人的还照旧要够得着人物的受击圆。至少写一条
 ##     出招的规则(和 DNF 一样, 怪物按冷却和距离决定出哪一招)见 Monster._pick_move: 目标的受击圆在自己的纵深范围里(Monster._depth_reaches)、冷却好了、
-##     横向距离合适的招里按权重抽一个; 不在纵深范围里先凑纵深(见 Monster._tick_behavior)。写了触发条件的招另看 trigger(条件满足又写了 priority 的先出)
+##     横向距离合适的招里按权重抽一个; 不在纵深范围里先凑纵深(见 Monster._tick_behavior)。写了触发条件的招另看 trigger(条件满足又写了 priority 的先出)。
+##     出不了手的空当怎么站(站位)见下面 ai 的"站位"
 ##   attack_range     可选: 目标的受击圆在自己的纵深范围里、横向距离小于它时出普攻, 不写是 165
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 1152
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
 ##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
-##                    不写是 0(贴身打)
+##                    不写是 0(贴身打)。往后退是斜着退(横向 + 纵深一起让, 任务 74): 先往场地里纵深空得多的一边让, 让到自己的招够不着目标了(再让就打不着了)
+##                    就只横向退; 贴到地面的边了也只横向退, 横向也退不了(被逼到角上)就顺着边往另一头让; 退开了再凑回目标的纵深上出手。
+##                    只横向退(老的样子)把顶层的 ai.dodge 写成 false
+##   ai               可选(任务 74): 这种怪的走位, 一个对象, 只能写下面两个开关(true / false), 不写的跟怪物表顶层的 ai 块:
+##          posts     占不占站位(见下面顶层的 ai 和 Monster._claim_post): false = 不占, 照老样子直着冲到目标的行上(也不算进两侧的人数)
+##          flank     去不去另一侧(绕到目标背后): false = 只站自己这一侧的站位, 这一站满了才过去
 ##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用(物理 / 魔法的招都会暴击),
 ##                    暴击伤害是配置里的基数(150%, 乘在伤害的最后一步), 怪物没有暴击伤害的加成
 ##                    (character.json 的 combat.crit.damage)。命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
@@ -154,14 +161,38 @@ extends RefCounted
 ##   exp              可选: 1 级时的经验(>= 0 的整数), 不写是 0 = 不给经验。每高一级涨几成(character.json 的 monster_exp_per_level)、
 ##                    按和人物的等级差打折(exp.gap)是全游戏的规则, 见 CharacterDB.monster_exp
 ##
+## ai   可选(任务 74): 怪物走位的全局规矩, 一个对象, 所有的怪共用(某种怪自己的 ai 块能改掉前两个开关)。不写 = 全是默认值。键:
+##          posts     true(不写)/ false: 怪物占不占站位。开着 = 追同一个目标的怪一只一个站位, 互相不重叠(见下面"站位")
+##          flank     true(不写)/ false: 后来的是不是去另一侧(包抄 / 绕后), 见下面"站位"的第 3 条
+##          row_gap   站位的一排离目标的行(和上一排)多远(像素, > 0), 不写是 56
+##          rows      目标的行上 / 下各几排站位(>= 1 的整数, 每一排左右两侧各一个), 不写是 2
+##          dodge     true(不写)/ false: 远程怪被逼得太近的时候斜着退(见 keep_distance); false = 只横向退
+##   站位(任务 74, 规则在 Monster._claim_post / _tick_behavior):
+##     1. 第一个追上来的照老样子贴着目标的行打(算它占了"目标的行"这一个站位);
+##     2. 从第二个起一只怪一个站位: 目标左右两侧、离目标的行上下各 1 ~ rows 排(每排隔 row_gap 像素)、横向站在自己的攻击距离上
+##        (近身的 attack_range 的 7 成半 / 远程的 keep_distance)。去的时候先换到那一排、再沿着这一排凑过去(和目标拉开纵深再接近),
+##        到了站位出得了手就出手; 招窄 / 招短、站在站位上没有一招够得着目标的, 出得了手的时候才离开站位凑过去, 出完手回站位;
+##        同一排的上 / 下两个挑离这一侧已经站着的怪远的那个; 离这一侧已经站着的怪纵深上不到 40 像素的站位算挤(贴着目标那一行的怪多半停在
+##        离目标的行 60 多的地方, 和头一排同一边的站位只差几像素), 排在所有不挤的后面——宁可站到远一排去(见 Monster._free_post);
+##     3. 站哪一侧: 没开 flank 的站自己来的那一侧(这一侧满了才去另一侧); 开了的去人少的那一侧(一样多站自己这一侧)——
+##        都从一边来的怪, 后来的一半就绕到目标的另一侧(背后) = 包抄 / 绕后;
+##     4. 站的地方出了地面 / 压上了障碍就换一个站得下的空位; 没有空位了照老样子冲。不追了(死了 / 出了追击范围 / AI 关了)站位就让出来
+##     没开的(posts = false)不占站位, 也不算进两侧的人数里
+##
 ## 哪个地牢刷哪种怪不在这里: 在地牢自己的配置里(data/world.json 的 monsters / boss / boss_minions, 见 WorldDB)。
 ## 生成怪物用 spawn(id); 不要直接实例化场景, 场景里只有画面, 没有数值。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## 怪物条目里可以写的字段
+## 怪物条目里可以写的字段(ai: 这种怪的走位, 任务 74)
 const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
 	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
-	"res", "ailment_resist", "immune", "shield", "spine", "picture"]
+	"res", "ailment_resist", "immune", "shield", "spine", "picture", "ai"]
+## 怪物表顶层的 ai 块里可以写的字段(走位的全局规矩, 任务 74) / 一种怪自己的 ai 块里可以写的(只有两个开关)
+const AI_KEYS := ["posts", "flank", "row_gap", "rows", "dodge"]
+const MONSTER_AI_KEYS := ["posts", "flank"]
+## ai 块不写时的值: 站位的一排离目标的行多远(像素)、上下各几排
+const DEFAULT_AI_ROW_GAP := 56.0
+const DEFAULT_AI_ROWS := 2
 ## 一招(普攻 / 技能)共有的字段(level: 这一招的等级, 任务 73)
 const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
@@ -211,6 +242,32 @@ static var _monsters: Dictionary = {}   ## id -> MonsterDef(顺序 = 配置里�
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
+## 怪物走位的全局规矩(配置文件顶层的 ai 块, 任务 74; 每次 _parse 开头换回默认值再读)
+static var _ai_posts := true
+static var _ai_flank := true
+static var _ai_row_gap := DEFAULT_AI_ROW_GAP
+static var _ai_rows := DEFAULT_AI_ROWS
+static var _ai_dodge := true
+
+## 怪物占不占站位(ai.posts; 某种怪自己的 ai 块里写了的用它, 见 Monster.uses_posts)
+static func ai_posts() -> bool:
+	return _ai_posts
+
+## 后来的怪去不去另一侧(ai.flank, 包抄 / 绕后)
+static func ai_flank() -> bool:
+	return _ai_flank
+
+## 站位的一排离目标的行(和上一排)多远(像素, ai.row_gap)
+static func ai_row_gap() -> float:
+	return _ai_row_gap
+
+## 目标的行上 / 下各几排站位(ai.rows)
+static func ai_rows() -> int:
+	return _ai_rows
+
+## 远程怪被逼得太近的时候斜不斜着退(ai.dodge)
+static func ai_dodge() -> bool:
+	return _ai_dodge
 
 ## 第一次用到的时候读配置; 读过了就什么都不做
 static func ensure_loaded() -> void:
@@ -340,7 +397,8 @@ static func _color(v, where: String, fallback: Color) -> Color:
 
 # ---------------------------------------------------------------- 读取
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["monsters"], "配置文件")
+	_check_keys(data, ["monsters", "ai"], "配置文件")
+	_parse_ai(data.get("ai", null))
 	_monsters.clear()
 	for v in _list(data, "monsters"):
 		if v is Dictionary:
@@ -350,6 +408,56 @@ static func _parse(data: Dictionary) -> void:
 	if _monsters.is_empty():
 		_fail("monsters 里一种怪物都没有")
 	_check_summons()
+
+## 怪物走位的全局规矩(配置文件顶层的 ai 块, 任务 74): 先全换回默认值(上一次读的那份不带进来——测试里喂过一份带 ai 的再读真的就是这样),
+## 再一项一项读。写坏了的每处报一条、那一项用默认值; 不是对象的报一条、全用默认值
+static func _parse_ai(v) -> void:
+	_ai_posts = true
+	_ai_flank = true
+	_ai_row_gap = DEFAULT_AI_ROW_GAP
+	_ai_rows = DEFAULT_AI_ROWS
+	_ai_dodge = true
+	if v == null:
+		return
+	if not (v is Dictionary):
+		_fail("ai 不是一个对象: '%s'" % str(v))
+		return
+	_check_keys(v, AI_KEYS, "ai")
+	_ai_posts = _ai_flag(v, "posts")
+	_ai_flank = _ai_flag(v, "flank")
+	_ai_dodge = _ai_flag(v, "dodge")
+	_ai_row_gap = _number(v.get("row_gap", DEFAULT_AI_ROW_GAP), "ai 的 row_gap", 0.0, DEFAULT_AI_ROW_GAP)
+	_positive(_ai_row_gap, "ai 的 row_gap")
+	if _ai_row_gap <= 0.0:
+		_ai_row_gap = DEFAULT_AI_ROW_GAP
+	_ai_rows = _whole(v.get("rows", DEFAULT_AI_ROWS), "ai 的 rows", 1, DEFAULT_AI_ROWS)
+
+## ai 块里的一个开关(posts / flank / dodge): 不写是开; 只能是 true / false, 写坏了报一条、当没写(还是开)
+static func _ai_flag(v: Dictionary, key: String) -> bool:
+	if not v.has(key):
+		return true
+	if v[key] is bool:
+		return v[key]
+	_fail("ai 的 %s 只能是 true / false: '%s'" % [key, str(v[key])])
+	return true
+
+## 一种怪自己的走位(怪物条目的 ai 块, 任务 74): 两个开关各自 -1(不写, 跟顶层的 ai)/ 0(关)/ 1(开), 记在 def.posts / def.flank 上。
+## 不是对象的报一条、两个都当没写; 写坏了的那个报一条、当没写; 不认识的键报一条
+static func _parse_monster_ai(v, where: String, def: MonsterDef) -> void:
+	if not (v is Dictionary):
+		_fail("%s 的 ai 不是一个对象: '%s'" % [where, str(v)])
+		return
+	_check_keys(v, MONSTER_AI_KEYS, "%s 的 ai" % where)
+	if v.has("posts"):
+		if v["posts"] is bool:
+			def.posts = 1 if v["posts"] else 0
+		else:
+			_fail("%s 的 ai.posts 只能是 true / false: '%s'" % [where, str(v["posts"])])
+	if v.has("flank"):
+		if v["flank"] is bool:
+			def.flank = 1 if v["flank"] else 0
+		else:
+			_fail("%s 的 ai.flank 只能是 true / false: '%s'" % [where, str(v["flank"])])
 
 ## 读完之后检查小弟: 普攻 / 技能里 kind 是 summon 的判定段指向怪物表里写了 underling 的那一种(读完再查: 召小弟的那一种可以排在被召的那一种后面)
 static func _check_summons() -> void:
@@ -439,6 +547,8 @@ static func _parse_monster(raw: Dictionary) -> void:
 	def.aggro_range = _number(raw.get("aggro_range", def.aggro_range), "%s 的 aggro_range" % where, 0.0, def.aggro_range)
 	def.attack_cooldown = _number(raw.get("attack_cooldown", def.attack_cooldown), "%s 的 attack_cooldown" % where, 0.0, def.attack_cooldown)
 	def.keep_distance = _number(raw.get("keep_distance", 0.0), "%s 的 keep_distance" % where, 0.0, 0.0)
+	if raw.has("ai"):
+		_parse_monster_ai(raw["ai"], where, def)   # 这种怪自己的走位(任务 74): 不写的两个开关都是 -1(跟顶层的 ai)
 	def.crit = _number(raw.get("crit", 0.0), "%s 的 crit(暴击率)" % where, 0.0, 0.0)
 	def.accuracy = _number(raw.get("hit", 0.0), "%s 的 hit(命中率)" % where, 0.0, 0.0)
 	def.evasion = _number(raw.get("evasion", 0.0), "%s 的 evasion(回避率)" % where, 0.0, 0.0)

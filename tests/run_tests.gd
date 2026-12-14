@@ -1690,6 +1690,11 @@ func _run() -> void:
 	await _test_support_ui()
 	await _test_move_level_config()
 	await _test_move_level_rules()
+	print("=== monster positioning (task 74): one post per monster hunting the same target - the first on the target's line, later ones one row off on either side with the sides kept even (flanking / circling behind), switching to the post's row first and closing along it; posts that fit, given up and swapped; striking from a post, narrow / short moves, walls, no post left, obstacles, a changed target; ranged monsters backing off diagonally; the debug overlay's marks; the config and its validation ===")
+	await _test_ai_config()
+	await _test_ai_posts()
+	await _test_ai_retreat()
+	await _test_ai_ui()
 	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
 	await _test_monster_moves_config()
 	await _test_monster_moves()
@@ -5930,7 +5935,8 @@ func _test_monster_depth() -> void:
 		"MONSTER DEPTH: each move goes by its own area - 70 px off and 100 ahead, the basic attack (32 deep) and the flat skill (8 deep) cannot reach the player and are left out, the round one (a circle 100 ahead, 40 in radius) can, so that is the one it uses without moving in depth; asked without a target every move stays in the pool  [%s %s %s]" % [k1, k2, k3])
 
 	# ---- 某一招够得着它的受击圆、横向也进了站位的距离(attack_range 300 的 7 成半 = 225), 但两次出手之间的间隔还没到: 站着等, 不往人物身上挤。
-	#      一只靠技能(圆的那一招: 站在 (500, +70) 圆碰得到, 普攻在这儿够不着), 一只只有普攻(和史莱姆同一个普攻: 向前 131 + 32 = 163, 站在 120 远)
+	#      一只靠技能(圆的那一招: 站在 (500, +70) 圆碰得到, 普攻在这儿够不着), 一只只有普攻(和史莱姆同一个普攻: 向前 131 + 32 = 163, 站在 120 远)。
+	#      任务 74 起两只一起追的时候后来的一只去偏掉的站位、不贴着人物的行(见 _test_ai_posts), 所以这里一只一只地考: 考谁的时候只有它在追
 	await _until(func() -> bool: return picker.state != Entity.State.ATTACK, 90)
 	park.call()
 	picker._cooldown = 5.0
@@ -5938,10 +5944,14 @@ func _test_monster_depth() -> void:
 	picker.velocity = Vector2.ZERO
 	var waiter := MonsterDB.spawn("t_basic") as Monster   # 和真的史莱姆同一个普攻: 向前 5 + 126
 	waiter.position = _at(main, Vector2(520.0, lane))
-	waiter._cooldown = 5.0
+	waiter.ai_enabled = false
 	world.add_child(waiter)
 	await _step(12)
 	var k4 := picker.global_position.distance_to(_at(main, Vector2(500.0, lane + 70.0))) < 0.01 and picker.state != Entity.State.ATTACK
+	picker.ai_enabled = false
+	waiter._cooldown = 5.0
+	waiter.ai_enabled = true
+	await _step(12)
 	var k5 := waiter.global_position.distance_to(_at(main, Vector2(520.0, lane))) < 0.01 and waiter.state != Entity.State.ATTACK
 	_check(k4 and k5, "MONSTER DEPTH: lined up, sideways inside its standing distance and its move able to reach, with the pause between moves still running, it stands and waits instead of crowding the player - the same for a monster whose only move is its basic attack  [%s %s]" % [k4, k5])
 	waiter.queue_free()
@@ -18862,14 +18872,14 @@ func _test_monster_moves() -> void:
 		"MONSTER SKILLS: the field ticks every 0.6 s for 3 s (five hits in all, no sixth one at the end), never touches a monster on its own side, then disappears")
 
 	# 远程怪保持距离: 招都在冷却时, 逼到 658 的 6 成(约 395)以内它往后退(朝着人物), 395 ~ 658 之间站着, 再远了跟上来
-	# (三档距离按新布局拉宽了, 房间左半边站不下 878 px: 把它挪到场地右边再考)
+	# (三档距离按新布局拉宽了, 房间左半边站不下 878 px: 把它挪到场地右边再考)。任务 74 起往后退是斜着退: 横向 + 纵深一起让(细节见 _test_ai_retreat)
 	spore._skill_cooldowns = PackedFloat32Array([99.0, 99.0])
 	spore._cooldown = 0.0
 	spore.global_position = _at(main, Vector2(1080.0, lane))
 	spore.ai_enabled = true
 	player.global_position = _at(main, Vector2(spore.global_position.x - 274.0, lane))
 	await _step(1)
-	var backs: bool = spore.state == Entity.State.MOVE and spore.velocity.x > 0.0 and spore.velocity.y == 0.0 and spore.facing == -1
+	var backs: bool = spore.state == Entity.State.MOVE and spore.velocity.x > 0.0 and absf(spore.velocity.y) > 1.0 and spore.facing == -1
 	player.global_position = _at(main, Vector2(spore.global_position.x - 549.0, lane))
 	await _step(1)
 	var stands: bool = spore.state == Entity.State.IDLE and spore.velocity == Vector2.ZERO
@@ -37175,3 +37185,871 @@ func _test_move_level_rules() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 	_check(MonsterDB.errors.is_empty(), "LEVEL: the real monster table is back")
+
+
+# ---------------------------------------------------------------- 怪物的走位 / 站位(任务 74)
+## 任务 74 用的怪物表(探针, 只在内存里; 测完读回真的)。ai = 顶层的 ai 块(不写 = 传 null, 没有这一块、全是默认值)。
+## 都拿史莱姆的画面、移速 240(一帧走 4 像素):
+##   T Poster     近身: 攻击距离 200(站位的横向距离 = 7 成半 = 150), 普攻向前 160 + 受击圆 32 = 192 够得着, 纵深是默认的一格(+-32, 加受击圆 32 = 64)
+##   T Narrow     同 Poster, 普攻的纵深只有 +-4(+ 受击圆 32 = 36): 站在离人物的行 56 的一排上够不着, 要凑回人物的行上才出得了手
+##   T Short      同 Poster, 普攻只向前 50(+ 32 = 82): 站在 150 远横向够不着, 要走近; 自己不去另一侧(ai.flank = false)
+##   T Loner      同 Poster, 不占站位(ai.posts = false)
+##   T Homebody   同 Poster, 不去另一侧(ai.flank = false)
+##   T Eager      同 Poster, 占站位、也去另一侧都自己写了 true(顶层关着的时候考"自己的写法管用")
+##   T Sniper     没有普攻, 只有一招纵深 +-4 的近身技能 Poke: 站在排上够不着, 技能的冷却好了才凑回人物的行上放
+##   T Ranger     远程: keep_distance 300, 只有飞行物 Bolt(纵深 +-32)
+func _ai_tables(ai = null) -> void:
+	var md := {"monsters": [
+		{"id": "t_poster", "name": "T Poster", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200,
+			"attack": {"box": [0, 0, 160, 80], "damage": 3, "knockback": 0}},
+		{"id": "t_narrow", "name": "T Narrow", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200,
+			"attack": {"box": [0, 0, 160, 80], "area": {"rect": [0, -4, 160, 8]}, "damage": 3, "knockback": 0}},
+		{"id": "t_short", "name": "T Short", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "ai": {"flank": false},
+			"attack": {"box": [0, 0, 50, 80], "damage": 3, "knockback": 0}},
+		{"id": "t_loner", "name": "T Loner", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "ai": {"posts": false},
+			"attack": {"box": [0, 0, 160, 80], "damage": 3, "knockback": 0}},
+		{"id": "t_homebody", "name": "T Homebody", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "ai": {"flank": false},
+			"attack": {"box": [0, 0, 160, 80], "damage": 3, "knockback": 0}},
+		{"id": "t_eager", "name": "T Eager", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200, "ai": {"posts": true, "flank": true},
+			"attack": {"box": [0, 0, 160, 80], "damage": 3, "knockback": 0}},
+		{"id": "t_ranger", "name": "T Ranger", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 300, "keep_distance": 300,
+			"skills": [{"name": "Bolt", "cooldown": 5, "range": [0, 900], "weight": 5, "hits": [{"kind": "shot", "from": 0.1, "speed": 600, "range": 900, "box": [0, 0, 50, 60], "damage": 3}]}]},
+		{"id": "t_sniper", "name": "T Sniper", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "move_speed": 240, "attack_range": 200,
+			"skills": [{"name": "Poke", "cooldown": 5, "range": [0, 200], "weight": 1, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 160, 80], "area": {"rect": [0, -4, 160, 8]}, "damage": 3, "knockback": 0}]}]}]}
+	if ai != null:
+		md["ai"] = ai
+	MonsterDB._reset()
+	MonsterDB._parse(md)
+	MonsterDB._loaded = true
+
+## 任务 74 的测试里放一只怪: AI 开着, 两次出手之间的间隔先拉满(考的是走位, 不让它出手; 要它出手的那些段自己把间隔归零)
+func _ai_spawn(main: Node2D, id: String, at: Vector2) -> Monster:
+	var m: Monster = MonsterDB.spawn(id)
+	m.ai_enabled = true
+	m.position = _at(main, at)
+	m._cooldown = 99.0
+	_room(main).world.add_child(m)
+	return m
+
+## 把人物摆到 at 站好(挨过打会硬直 / 击退, 每次都拨回站立)
+func _ai_park(player: Player, at: Vector2) -> void:
+	player.global_position = at
+	player.knockback = Vector2.ZERO
+	player.velocity = Vector2.ZERO
+	player._enter_state(Entity.State.IDLE)
+
+## 等到 m 站定(速度是零)。放下去的头两帧它可能还没动, 先走两帧再等。返回有没有等到
+func _ai_settled(m: Monster, max_frames := 320) -> bool:
+	await _step(2)
+	return await _until(func() -> bool: return m.velocity == Vector2.ZERO, max_frames)
+
+## 怪物走位的配置(任务 74): 怪物表顶层的 ai 块和一种怪自己的 ai 块——读法、默认值、校验。单房间地面纵深的范围是 336 ~ 592(人物站在 464 = 正中)
+func _test_ai_config() -> void:
+	MonsterDB.ensure_loaded()
+	# 只跑这几个测试的时候别的表还没读过: 先让会对着怪物表读的那几份(WorldDB 的刷怪表 / SkillDB 的召唤段 / QuestDB 和 AchievementDB 的讨伐目标)对着真的读一遍,
+	# 不然换成了探针的表它们才头一回读, 报一串"怪物表里没有这种怪物"
+	WorldDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	QuestDB.ensure_loaded()
+	AchievementDB.ensure_loaded()
+	var k1 := MonsterDB.errors.is_empty() and MonsterDB.ai_posts() and MonsterDB.ai_flank() and MonsterDB.ai_row_gap() == 56.0 and MonsterDB.ai_rows() == 2 and MonsterDB.ai_dodge()
+	_check(k1, "AI CONFIG: the real monster table carries a top-level ai block - posts and flanking on, post rows 56 px off the target's line, two rows above and below, ranged monsters back off diagonally  [%s]" % str(MonsterDB.errors))
+	var offsets: Array = []
+	for id in range(1, Monster.post_count() + 1):
+		offsets.append(Monster.post_offset(id))
+	_check(Monster.post_count() == 8 and offsets == [Vector2(1, 56), Vector2(1, -56), Vector2(-1, 56), Vector2(-1, -56), Vector2(1, 112), Vector2(1, -112), Vector2(-1, 112), Vector2(-1, -112)],
+		"AI CONFIG: with two rows there are eight posts - right below / right above / left below / left above on the first row, the same four on the second  [%d %s]" % [Monster.post_count(), offsets])
+
+	# 一份只带一种怪(T One)的表: ai = 顶层的 ai 块, own = 那一种怪自己的 ai 块(不写传 null)。返回报了几条
+	var feed := func(ai, own) -> int:
+		var row := {"id": "t_one", "name": "T One", "scene": "res://scenes/slime.tscn", "hp": 30, "cost": 10, "attack": {"box": [0, 0, 100, 80]}}
+		if own != null:
+			row["ai"] = own
+		var md := {"monsters": [row]}
+		if ai != null:
+			md["ai"] = ai
+		MonsterDB._reset()
+		MonsterDB._parse(md)
+		MonsterDB._loaded = true
+		return MonsterDB.errors.size()
+	var defaults := func() -> bool:
+		return MonsterDB.ai_posts() and MonsterDB.ai_flank() and MonsterDB.ai_row_gap() == 56.0 and MonsterDB.ai_rows() == 2 and MonsterDB.ai_dodge()
+	var n0: int = feed.call({}, {})
+	_check(n0 == 0 and defaults.call() and MonsterDB.monster("t_one").posts == -1 and MonsterDB.monster("t_one").flank == -1,
+		"AI CONFIG: empty ai blocks are fine and everything is at its default - the global block as well as a monster's own (both switches unset, i.e. follow the global one)  [%d errors]" % n0)
+	var n1: int = feed.call({"posts": false, "flank": false, "row_gap": 40, "rows": 3, "dodge": false}, {"posts": true, "flank": false})
+	var one := MonsterDB.monster("t_one")
+	_check(n1 == 0 and not MonsterDB.ai_posts() and not MonsterDB.ai_flank() and MonsterDB.ai_row_gap() == 40.0 and MonsterDB.ai_rows() == 3 and not MonsterDB.ai_dodge()
+		and one.posts == 1 and one.flank == 0 and Monster.post_count() == 12 and Monster.post_offset(9) == Vector2(1, 120) and Monster.post_offset(12) == Vector2(-1, -120),
+		"AI CONFIG: written values are read - the global switches off, a 40 px row gap, three rows (twelve posts, the third one 120 px off the line), and a monster's own ai block overriding posts / flank for that monster  [%d errors]" % n1)
+	_ai_tables()
+	_check(MonsterDB.errors.is_empty() and defaults.call() and Monster.post_count() == 8, "AI CONFIG: a table without an ai block is back to the defaults - the previous table's values do not carry over")
+
+	# 写坏了的: 每一处只报一条, 那一项用默认值 / 当没写, 别的不受影响
+	var bad := [
+		[5, {}, "the top-level ai block is not an object"],
+		[{"foo": 1}, {}, "an unknown key in the top-level ai block"],
+		[{"posts": "yes"}, {}, "posts is not true / false"],
+		[{"flank": 1}, {}, "flank is not true / false"],
+		[{"row_gap": 0}, {}, "row_gap 0"],
+		[{"row_gap": -5.0}, {}, "a negative row_gap"],
+		[{"row_gap": "56"}, {}, "row_gap written as text"],
+		[{"row_gap": true}, {}, "row_gap written as true"],
+		[{"rows": 0}, {}, "rows 0"],
+		[{"rows": 2.5}, {}, "a fractional rows"],
+		[{"rows": "2"}, {}, "rows written as text"],
+		[{"dodge": "no"}, {}, "dodge is not true / false"],
+		[{}, 5, "a monster's ai block is not an object"],
+		[{}, {"posts": "no"}, "a monster's posts is not true / false"],
+		[{}, {"flank": 0}, "a monster's flank is not true / false"],
+		[{}, {"bar": true}, "an unknown key in a monster's ai block"],
+	]
+	var all_bad := true
+	var notes: Array = []
+	for c: Array in bad:
+		var n: int = feed.call(c[0], c[1])
+		var o := MonsterDB.monster("t_one")
+		var ok := n == 1 and bool(defaults.call()) and o.posts == -1 and o.flank == -1
+		all_bad = all_bad and ok
+		if not ok:
+			notes.append("%s: %d errors, posts %d flank %d" % [c[2], n, o.posts, o.flank])
+	_check(all_bad, "AI CONFIG: each mistake reports exactly one line and falls back - the faulty item to its default, a monster's faulty switch to 'unset', everything else untouched (%d cases)  %s" % [bad.size(), str(notes)])
+	var n2: int = feed.call({"posts": false, "row_gap": 0, "flank": true}, {"flank": true, "posts": "x"})
+	one = MonsterDB.monster("t_one")
+	_check(n2 == 2 and not MonsterDB.ai_posts() and MonsterDB.ai_flank() and MonsterDB.ai_row_gap() == 56.0 and one.posts == -1 and one.flank == 1,
+		"AI CONFIG: one bad item does not take its good neighbours down with it - posts off and flank on are kept while row_gap 0 falls back to 56; the monster keeps flank on  [%d errors]" % n2)
+
+	# 怎么查: 自己写了的管用, 没写的跟顶层的
+	_ai_tables({"posts": false, "flank": false})
+	var loner := MonsterDB.spawn("t_loner") as Monster
+	var homebody := MonsterDB.spawn("t_homebody") as Monster
+	var eager := MonsterDB.spawn("t_eager") as Monster
+	var poster := MonsterDB.spawn("t_poster") as Monster
+	var off := not loner.uses_posts() and not homebody.uses_posts() and not homebody.uses_flank() and not loner.uses_flank() and not poster.uses_posts() and not poster.uses_flank()
+	_check(off and eager.uses_posts() and eager.uses_flank(),
+		"AI CONFIG: with both global switches off a monster follows them unless its own ai block says otherwise - only T Eager (posts / flank: true written on the monster) takes posts and crosses over  [%s %s %s]" % [off, eager.uses_posts(), eager.uses_flank()])
+	_ai_tables()
+	_check(loner.uses_flank() and homebody.uses_posts() and poster.uses_posts() and poster.uses_flank() and not loner.uses_posts() and not homebody.uses_flank() and eager.uses_posts() and eager.uses_flank(),
+		"AI CONFIG: with the global switches back on a monster's own 'false' still holds - T Loner never takes a post, T Homebody never crosses over, the rest do")
+	for stale: Monster in [loner, homebody, eager, poster]:
+		stale.free()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and defaults.call(), "AI CONFIG: the real monster table is back")
+
+## 站位(任务 74): 第一个贴着人物的行, 后面的一只一个站位——两侧均衡(包抄 / 绕后)、先换排再沿着排过去、同排挑不挤的那一个、不占站位的不算人数、
+## 自己不去另一侧的、站得下才占 / 让位 / 换位、站在排上出手 / 招窄的凑回去 / 招短的走近 / 只靠技能的、靠墙、没有空位、压上障碍、换了追的目标;
+## 算人数的只有同一个场地里、追同一个目标、还没在消失的(还在路上的按它的站位算), 换了站位就按新站位来, 排数改少了超出范围的编号不算。
+## 人物站在 (640, 464) = 场地纵深的正中(地面 336 ~ 592: 上下两排站位 520 / 408 / 576 / 352 都还在地面里)
+func _test_ai_posts() -> void:
+	var p := Vector2(640.0, 464.0)
+	_ai_tables()
+	var main := await _spawn_main()
+	var player := _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+
+	# ---- 只有一只在追: 占"人物的行", 照老样子走——纵深上凑到自己的招够得着(64)就不再挪, 横向走到站位的距离(150)
+	var a := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	var rested := await _ai_settled(a)
+	var gap_a := a.global_position.y - p.y
+	_check(rested and a._post == Monster.ON_ROW and absf(a.global_position.x - (p.x + 150.0)) <= 4.01 and gap_a > 60.0 and gap_a <= 64.0,
+		"AI POSTS: the first monster to close in takes the target's line and walks the old way - it stops lining up in depth once its move reaches (about 64 px short of the line) and stops sideways at its standing distance of 150  [rested %s, post %d, dx %.1f, %.1f px off the line]" % [rested, a._post, a.global_position.x - p.x, gap_a])
+
+	# ---- 第二只从同一侧来: 去人少的另一侧(包抄 / 绕后)。走法是先换到离人物的行 56 的那一排、再沿着这一排过去——从人物身边绕的时候不踩在人物的那一行上
+	var b := _ai_spawn(main, "t_poster", Vector2(1050.0, 480.0))
+	await _step(1)
+	var post_b := b._post
+	var start_x := b.global_position.x
+	var last_x := start_x
+	var last_y := b.global_position.y
+	var leg_y := -1.0
+	var only_y := true
+	var only_x := true
+	var crossed := false
+	var faced := true
+	for i in 320:
+		await _step(1)
+		var at := b.global_position
+		if leg_y < 0.0:
+			if at.x == start_x:
+				only_y = only_y and at.y >= last_y - 0.001   # 换排: 只往下走(往 +56 的那一排), 横向一步不动
+				faced = faced and b.facing == -1             # 横向一步没动的时候也朝着人物(人物在左边), 不掉头
+			else:
+				leg_y = last_y                               # 横向开始动的前一帧: 已经站在排上了
+				only_x = absf(leg_y - (p.y + 56.0)) <= 2.01
+		else:
+			only_x = only_x and absf(at.y - leg_y) < 0.001 and at.x <= last_x + 0.001   # 沿着排: 纵深一步不动, 只往左
+		crossed = crossed or (absf(at.x - p.x) < 4.01 and absf(at.y - p.y) > 54.0 and absf(at.y - p.y) < 58.0)
+		last_x = at.x
+		last_y = at.y
+		if b.velocity == Vector2.ZERO:
+			break
+	_check(post_b == 3 and only_y and faced and only_x and crossed and leg_y > 0.0 and b.velocity == Vector2.ZERO and absf(b.global_position.x - (p.x - 150.0)) <= 2.01 and b.global_position.x < p.x
+		and a.global_position.x > p.x and a._post == Monster.ON_ROW,
+		"AI POSTS: the second one, arriving from the same side, goes round to the other side - first it steps down onto the row 56 px below the player's line (sideways not moved), then it runs along that row past the player (4 px either side of the player's x, 54 ~ 58 px off the line) and stops 150 px out on the left, facing the player all the while it steps down; the first one keeps the line on the right  [post %d, y-leg %s, facing %s, x-leg %s, crossed %s]" % [post_b, only_y, faced, only_x, crossed])
+
+	# ---- 一只一只地来(都从右边来, 每一只等上一只站定了再放): 两侧人数保持均衡——右 1 左 1 之后回右边, 再左、再右;
+	#      同一排的上 / 下两个挑离这一侧已经占着位的怪远的: 贴着人物行的那只(停在人物行下边 64)右边的头一个偏掉的站位站到上边(-56)去, 不跟它叠在一起;
+	#      右边第一排满了才用第二排, 第二排也是挑远的那个
+	var posts: Array = [a._post, b._post]
+	var late: Array = []
+	for at: Vector2 in [Vector2(1000.0, 480.0), Vector2(1060.0, 480.0), Vector2(1120.0, 480.0), Vector2(1180.0, 480.0)]:
+		var m := _ai_spawn(main, "t_poster", at)
+		await _step(1)
+		posts.append(m._post)
+		late.append(m)
+		await _ai_settled(m)
+	_check(posts == [Monster.ON_ROW, 3, 2, 4, 6, 7],
+		"AI POSTS: coming one after another from the right the sides stay even - on-row right, left below, right above (far from the on-row one that stopped below the line), left above; the right side's last post on the first row lies within 8 px of where the on-row one stands, so it is crowded and the next one goes to the second row above instead (farther from the two standing there than the lower one); then - the left side being one short - the left side's second row, the lower one being as far from the two already standing there as the upper one and nearer to where it came from  [%s]" % str(posts))
+	var at_rest := b.global_position
+	var e: Monster = late[2]
+
+	# ---- 站在排上出手: 左边那只站在离人物的行 56 的一排上, 招够得着(纵深 64、横向 192), 间隔到了就在排上出手——纵深上一步不挪
+	b._cooldown = 0.0
+	var swung := await _until(func() -> bool: return b.state == Entity.State.ATTACK, 4)
+	_check(swung and absf(b.global_position.y - (p.y + 56.0)) <= 2.01 and absf(b.global_position.x - (p.x - 150.0)) <= 2.01 and b.facing == 1,
+		"AI POSTS: from its post, 56 px off the player's line, a monster whose move reaches in depth swings right where it stands - sideways 150 out, not a step in depth, facing the player  [%s]" % swung)
+	await _until(func() -> bool: return b.state != Entity.State.ATTACK, 40)
+
+	# ---- 到过站位之后人物朝它走过来: 不往后退到站位上去(老规矩是站在原地等出手), 只管自己那一排
+	var rest_x := b.global_position.x
+	_ai_park(player, b.global_position + Vector2(100.0, -56.0))
+	await _step(30)
+	_check(b.velocity == Vector2.ZERO and absf(b.global_position.x - rest_x) < 0.01 and absf(b.global_position.y - (p.y + 56.0)) <= 2.01,
+		"AI POSTS: once a melee monster has reached its post it holds its ground - the player walking up to 100 px away does not push it back out to the 150 px post while its moves cool  [x %.1f vs %.1f]" % [b.global_position.x, rest_x])
+	_ai_park(player, p)
+	await _step(2)
+
+	# ---- 让出来: AI 关了 / 出了追击的范围就不占了; 回来重新占(还是它刚才那一个: 右边第二排上面)
+	e.ai_enabled = false
+	await _step(1)
+	var r1 := e._post == Monster.NO_POST
+	e.ai_enabled = true
+	await _step(1)
+	var r2 := e._post == 6
+	e.aggro_range = 100.0
+	e.global_position = _at(main, Vector2(p.x + 400.0, 480.0))
+	await _step(1)
+	var r3 := e._post == Monster.NO_POST
+	e.aggro_range = 1152.0
+	await _step(1)
+	var r4 := e._post == 6
+	_check(r1 and r2 and r3 and r4, "AI POSTS: a post is given up when the monster stops hunting - its AI switched off, or the player out of its aggro range - and taken again when it comes back  [%s %s %s %s]" % [r1, r2, r3, r4])
+
+	# ---- 死了的让出来; 别的怪照旧占着自己那一个(不顶上去); 新来的占"人物的行"
+	a.take_hit(player, Hitbox.new(player, _lethal_def()))
+	var d1 := a.is_dead() and a._post == Monster.NO_POST and b._post == 3
+	var g := _ai_spawn(main, "t_poster", Vector2(1050.0, 480.0))
+	await _step(1)
+	_check(d1 and g._post == Monster.ON_ROW, "AI POSTS: a killed monster gives its post up at once, the others keep theirs (nobody moves up to the freed line), and the next one to arrive takes the line  [%s, new post %d]" % [d1, g._post])
+	await _drop(main)
+
+	# ---- 关了包抄(顶层的 ai.flank = false): 都站自己来的这一侧, 这一侧满了才去另一侧。
+	#      挑哪一排: 近的一排优先; 同排的上 / 下两个挑离这一侧已占位的怪远的; 一样远挑离自己近的
+	_ai_tables({"flank": false})
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var posts2: Array = []
+	for at: Vector2 in [Vector2(1000.0, 564.0), Vector2(1050.0, 480.0), Vector2(1060.0, 540.0), Vector2(1070.0, 480.0), Vector2(1080.0, 540.0), Vector2(1090.0, 410.0)]:
+		var m := _ai_spawn(main, "t_poster", at)
+		await _step(1)
+		posts2.append(m._post)
+		await _ai_settled(m)
+	_check(posts2 == [Monster.ON_ROW, 2, 6, 5, 1, 4],
+		"AI POSTS: with flanking off nobody crosses over while their own side has room - all five stay on the right: above (far from the on-row one below the line); the post below on that row is within 8 px of the on-row one, so it is left for the second row above and below (the upper one farther from the two standing there); only then, nothing else being free on the right, that crowded one is taken; the sixth finds the right side full and only then goes left, taking the row nearer to where it stands  [%s]" % str(posts2))
+	await _drop(main)
+
+	# ---- 不占站位的怪(T Loner): 自己照老样子冲到人物的行上, 也不算进两侧的人数里;
+	#      自己不去另一侧的(T Homebody): 顶层的包抄开着, 它那一侧人多了也照旧站自己这一侧
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a3 := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a3)
+	var b3 := _ai_spawn(main, "t_poster", Vector2(1050.0, 480.0))
+	await _ai_settled(b3)
+	var loner := _ai_spawn(main, "t_loner", Vector2(1050.0, 470.0))
+	await _step(1)
+	var l0 := loner._post == Monster.NO_POST
+	var c3 := _ai_spawn(main, "t_poster", Vector2(1050.0, 480.0))
+	await _step(1)
+	var home := _ai_spawn(main, "t_homebody", Vector2(1050.0, 540.0))
+	await _step(1)
+	var settled_l := await _ai_settled(loner)
+	_check(l0 and settled_l and loner._post == Monster.NO_POST and absf(loner.global_position.x - (p.x + 150.0)) <= 4.01 and absf(loner.global_position.y - 470.0) < 0.01,
+		"AI POSTS: a monster written with ai.posts false never takes a post and walks the old way - straight to its standing distance on the row it was already able to hit from  [%s]" % l0)
+	_check(c3._post == 2 and home._post == 6,
+		"AI POSTS: the postless monster does not count towards either side - the right still has one, so the next one from the right stays there (above, away from the on-row one); and a monster written with ai.flank false stays on its own side even though that side now has the more - it takes the right side's second row above, the first-row post below being crowded against the on-row one  [%d %d]" % [c3._post, home._post])
+	await _drop(main)
+
+	# ---- 站得下才占: 人物站在贴着地面下沿的地方, 人物行下面的两排出了地面——右边只剩上面的两排, 离自己近的那一排出了地面就不算;
+	#      站的地方后来出了地面就换一个站得下的空位; "人物的行"空出来了就换到它上面去
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var ground: Rect2 = _room(main).arena.ground_rect()
+	var low := Vector2(640.0, ground.end.y - 10.0)
+	_ai_park(player, low)
+	await _step(1)
+	var a4 := _ai_spawn(main, "t_poster", Vector2(1000.0, 540.0))
+	await _step(1)
+	var h := _ai_spawn(main, "t_homebody", Vector2(1050.0, low.y + 4.0))
+	await _step(1)
+	var s1 := a4._post == Monster.ON_ROW and h._post == 6
+	_ai_park(player, Vector2(640.0, ground.position.y + 4.0))
+	await _step(1)
+	var s2 := h._post == 5
+	a4.ai_enabled = false
+	_ai_park(player, low)
+	await _step(1)
+	var s3 := h._post == Monster.ON_ROW
+	_check(s1 and s2 and s3, "AI POSTS: only posts that are still on the ground are taken - the player by the bottom edge leaves the two rows below off the ground; the on-row monster stands 42 px above the line, so the first row above is too crowded (14 px) and the next one takes the second row above, the only post left that fits; when the player walks to the top edge and its post leaves the ground it swaps for the second row below (the first row below is where the on-row one, still down there, will stop: 8 px off); once the line itself is free it takes that  [%s %s %s]" % [s1, s2, s3])
+	await _drop(main)
+
+	# ---- 招窄的(T Narrow: 纵深只有 +-4, 加受击圆 32 = 36): 站在排上(56)够不着人物, 凑回人物的行上才出手, 出完手退回自己那一排等着
+	#      招短的(T Short: 横向只有 50, 加受击圆 32 = 82): 站在排上纵深够得着、横向够不着, 沿着自己的排走近才出手
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a5 := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a5)
+	var n := _ai_spawn(main, "t_narrow", Vector2(1050.0, 480.0))
+	var settled_n := await _ai_settled(n)
+	var n0 := n.global_position
+	n._cooldown = 0.0
+	n._cooldown = 0.0
+	var closed := await _until(func() -> bool: return n.state == Entity.State.ATTACK, 20)
+	var gap_n := n.global_position.y - p.y
+	# 出手的那一刻差 36(4 + 受击圆 32, 刚刚碰上); 出招的头一帧还带着走路的速度(Entity._tick_attack 下一帧才把它清掉), 所以拍到的时候又近了一步(4 像素)
+	_check(settled_n and n._post == 3 and closed and gap_n >= 32.0 - 0.01 and gap_n <= 36.0 + 0.01 and absf(n.global_position.x - n0.x) < 0.001,
+		"AI POSTS: a move only 36 px deep cannot reach from a post 56 px off the line - the monster steps back towards the line (in depth only) and swings the moment it is within reach, 36 px short of the line  [settled %s, %.1f px off]" % [settled_n, gap_n])
+	await _until(func() -> bool: return n.state != Entity.State.ATTACK, 40)
+	var back := await _until(func() -> bool: return absf(n.global_position.y - (p.y + 56.0)) <= 2.01, 20)
+	_check(back and n.state != Entity.State.ATTACK and absf(n.global_position.x - n0.x) < 0.001,
+		"AI POSTS: after the swing it steps back out to its own row while its moves cool - back to 56 px off the line  [%s]" % back)
+	var s := _ai_spawn(main, "t_short", Vector2(1050.0, 540.0))
+	var settled_s := await _ai_settled(s)
+	var s0 := s.global_position
+	s._cooldown = 0.0
+	var swung_s := await _until(func() -> bool: return s.state == Entity.State.ATTACK, 30)
+	_check(settled_s and s._post == 2 and swung_s and s.global_position.y == s0.y and p.x + 66.0 - 0.01 < s.global_position.x and s.global_position.x <= p.x + 70.0 + 0.01,
+		"AI POSTS: a move only 82 px long cannot reach from a post 150 px out - the monster closes in along its own row (in depth not a step) and swings once the corner of its range touches the player's hurt circle, 70 px out (the 56 px depth offset costs part of the 82)  [settled %s, dx %.1f, y %.1f vs %.1f]" % [settled_s, s.global_position.x - p.x, s.global_position.y, s0.y])
+	await _drop(main)
+
+	# ---- 只靠技能打的、招又窄的(T Sniper: 没有普攻, 只有纵深 +-4 的一招): 站在排上够不着人物; 两次出手的间隔到了、技能的冷却也好了才凑回人物的行上,
+	#      出完这一招(技能的冷却走起来了)又退回自己那一排
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a9 := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a9)
+	var k := _ai_spawn(main, "t_sniper", Vector2(1050.0, 480.0))
+	var settled_k := await _ai_settled(k)
+	k._cooldown = 0.0               # 间隔到了, 技能还在冷却: 还是不凑
+	k._skill_cooldowns[0] = 3.0
+	await _step(30)
+	var held := k.velocity == Vector2.ZERO and absf(k.global_position.y - (p.y + 56.0)) <= 2.01 and k.state != Entity.State.ATTACK
+	k._skill_cooldowns[0] = 0.0
+	var poked := await _until(func() -> bool: return k.state == Entity.State.ATTACK, 20)
+	var gap_k := k.global_position.y - p.y
+	await _until(func() -> bool: return k.state != Entity.State.ATTACK, 90)
+	var back_k := await _until(func() -> bool: return absf(k.global_position.y - (p.y + 56.0)) <= 2.01, 30)
+	_check(settled_k and k._post == 3 and held and poked and gap_k >= 32.0 - 0.01 and gap_k <= 36.0 + 0.01 and back_k and k._skill_cooldowns[0] > 0.0,
+		"AI POSTS: a monster with no basic attack and one narrow skill waits on its row while the skill cools even with the between-attacks interval over, steps back towards the line once the skill is ready, casts it from within reach and returns to its row while the skill cools again  [settled %s, post %d, held %s, poked %s, %.1f px off, back %s]" % [settled_k, k._post, held, poked, gap_k, back_k])
+	await _drop(main)
+
+	# ---- 别的场地里的不算人数(隔壁房间里的怪隔着墙也追着人物, 可它不在这块场地上): 这边新来的只看同一个场地里的
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a10 := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a10)
+	var away := _ai_spawn(main, "t_homebody", Vector2(1052.0, 482.0))   # 落点和站位点的差不是一步(4 像素)的整数倍: 最后差 1 ~ 3 像素, 离站位点不到 2 像素就算走到了, 不该在点位旁边一来一回地蹭
+	var settled_away := await _ai_settled(away)
+	away.set_physics_process(false)   # 定住它: 不走了, 站位还在身上
+	var home_arena = away.arena
+	away.arena = null                 # 只在下一个物理帧里当成"别的场地里的"
+	var c4 := _ai_spawn(main, "t_homebody", Vector2(1062.0, 482.0))
+	await _step(1)
+	var took := c4._post
+	var drawn_here: Array = main.get_node("DebugOverlay").post_marks()
+	away.arena = home_arena
+	_check(settled_away and away._post == 2 and absf(away.global_position.x - (p.x + 150.0)) <= 2.01 and absf(away.global_position.y - (p.y - 56.0)) <= 2.01 and took == 2
+		and drawn_here.size() == 1 and drawn_here[0][0] == c4,
+		"AI POSTS: a rival counted towards the two sides must be in the same arena - the monster holding the post above on the right is taken for one from another arena for a frame, so the next arrival from the right is given that very post instead of the one below; nor is a monster outside the arena drawn a mark. Meanwhile the first one, dropped 2 px off the grid, walks up to its post and stands still within 2 px of it  [settled %s, at %s vs %s, held %d, taken %d, marks %d]" % [settled_away, away.global_position, Vector2(p.x + 150.0, p.y - 56.0), away._post, took, drawn_here.size()])
+	await _drop(main)
+
+	# ---- 还在路上的按它的站位算纵深, 不按它此刻站的地方: 右边上头第二排(站位的纵深 -112)已经有一只, 人却还在下面(+80)没换上去;
+	#      这时右边又来一只, 第一排的上 / 下两个空位里挑离那只的站位远的 = 下面那个(按它此刻站的地方算就是上面那个近了)
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a11 := _ai_spawn(main, "t_poster", Vector2(1000.0, 434.0))   # 贴着人物的行, 停在人物的行上面 30(纵横都够得着, 不再挪)
+	await _ai_settled(a11)
+	var enroute := _ai_spawn(main, "t_homebody", Vector2(1050.0, 544.0))
+	enroute.set_physics_process(false)   # 定住它, 站位直接给它写上: 它还没换到那一排
+	enroute._post = 6
+	enroute._post_foe = player
+	var c5 := _ai_spawn(main, "t_homebody", Vector2(1060.0, 480.0))
+	await _step(1)
+	_check(a11._post == Monster.ON_ROW and absf(a11.global_position.y - 434.0) < 0.01 and c5._post == 1,
+		"AI POSTS: a rival still on its way to its post is judged by where that post is, not by where it stands - with one holding the second row above (its monster still 80 px below the line) and the on-row one 30 px above it, the next arrival from the right takes the post below, the one far from both  [on row %d at %.1f, taken %d]" % [a11._post, a11.global_position.y - p.y, c5._post])
+	await _drop(main)
+
+	# ---- 换了站位就按新站位来: 第二只到过自己的站位(左边、人物的行下面那一排、离人物 150), 人物朝它走到 100 它不退;
+	#      人物再往下走到贴着地面的下沿——它那个站位出了地面, 换成左边上面那一排, 新的站位点离人物 150, 它退回 150 去(到过的是老站位)
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a12 := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a12)
+	var b6 := _ai_spawn(main, "t_poster", Vector2(1050.0, 480.0))
+	await _ai_settled(b6)
+	_ai_park(player, Vector2(590.0, 464.0))   # 离它 100(它站在 490)
+	await _step(30)
+	var held6 := b6.velocity == Vector2.ZERO and absf(b6.global_position.x - 490.0) < 0.01
+	_ai_park(player, Vector2(590.0, 540.0))
+	var swapped6 := await _until(func() -> bool: return b6._post == 4, 6)
+	var settled6 := await _ai_settled(b6)
+	_check(held6 and swapped6 and settled6 and absf(b6.global_position.x - 440.0) <= 2.01 and absf(b6.global_position.y - 484.0) <= 2.01,
+		"AI POSTS: reaching a post counts for that post only - the monster holds its ground when the player walks up to 100 px, but once its post leaves the ground and it is given the one above the line (150 px out again) it backs away from the player to that new post  [held %s, post %d, at %s vs %s]" % [held6, b6._post, b6.global_position, Vector2(440.0, 484.0)])
+	await _drop(main)
+
+	# ---- 排数改少了(测试里换了一份表; 游戏里配置不会中途变): 手里的站位编号已经超出范围的怪不算进人数里(不然下标出界), 新来的照旧找空位
+	_ai_tables({"flank": false})
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var old: Array = []
+	for at: Vector2 in [Vector2(1000.0, 564.0), Vector2(1050.0, 480.0), Vector2(1060.0, 540.0), Vector2(1070.0, 480.0), Vector2(1080.0, 540.0)]:
+		var m := _ai_spawn(main, "t_homebody", at)
+		await _step(1)
+		old.append(m)
+	var old_posts: Array = []
+	for m: Monster in old:
+		old_posts.append(m._post)
+	_ai_tables({"rows": 1, "flank": false})   # 偏掉的站位从 8 个变成 4 个: 站着 5 / 6 的那两只超出了范围
+	var stale := Monster.post_count() == 4 and old_posts == [Monster.ON_ROW, 2, 6, 5, 1]
+	var late2 := _ai_spawn(main, "t_homebody", Vector2(1090.0, 480.0))
+	await _step(1)
+	_check(stale and late2._post == 3,
+		"AI POSTS: a monster whose post number lies beyond the post range is left alone and left out of the count - the next arrival is placed as usual: its own side is full, so it crosses over to the lower post on the other side  [%s %s, post %d]" % [stale, str(old_posts), late2._post])
+	await _drop(main)
+
+	# ---- 靠墙: 人物站在贴着右墙的地方, 右边那个站位的横向(人物 + 150)出了地面——走到墙边就算走到了(被场地的边夹住了), 在墙边的排上照旧出手
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var wall := Vector2(_room(main).arena.ground_rect().end.x - 40.0, p.y)
+	_ai_park(player, wall)
+	await _step(1)
+	var a6 := _ai_spawn(main, "t_poster", Vector2(wall.x - 300.0, 500.0))
+	await _ai_settled(a6)
+	var w := _ai_spawn(main, "t_homebody", Vector2(wall.x + 5.0, 540.0))
+	await _step(1)
+	var post_w := w._post
+	var settled_w := await _ai_settled(w, 120)
+	# 贴到墙边了: 再往前 200 也走不出 60(包围盒一帧宽一帧窄, 能走的余地在一个包络盒的宽度之内; 走到头是 0 ~ 19)
+	var room_left := w._clamp_x(w.global_position.x + 200.0, w.global_position.y) - w.global_position.x
+	var pinned := room_left >= 0.0 and room_left < 60.0
+	var row_w := absf(w.global_position.y - (wall.y + 56.0)) <= 2.01
+	var wall_x := w.global_position.x
+	w._cooldown = 0.0
+	var hit_wall := await _until(func() -> bool: return w.state == Entity.State.ATTACK, 4)
+	_check(post_w == 1 and settled_w and pinned and row_w and w.post_spot(player).x > _room(main).arena.ground_rect().end.x and hit_wall and absf(w.global_position.x - wall_x) < 0.01,
+		"AI POSTS: a post that lies beyond the room's side wall is not given up - the monster walks up to the wall, which pins it (that counts as arrived sideways), gets onto its row 56 below the line and, once its moves are ready, swings from there  [post %d, spot x %.1f, x %.1f, y %.1f]" % [post_w, w.post_spot(player).x, wall_x, w.global_position.y])
+	await _drop(main)
+
+	# ---- 没有空位了(顶层的 ai.rows = 1: 偏掉的站位一共 4 个): 后来的不占站位, 照老样子冲到人物的行上
+	_ai_tables({"rows": 1})
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var few := Monster.post_count() == 4
+	var fews: Array = []
+	for at: Vector2 in [Vector2(1000.0, 564.0), Vector2(1050.0, 480.0), Vector2(1000.0, 480.0), Vector2(1060.0, 480.0), Vector2(1120.0, 480.0), Vector2(1180.0, 480.0)]:
+		var m := _ai_spawn(main, "t_poster", at)
+		await _step(1)
+		fews.append(m)
+	var taken := {}
+	for m: Monster in fews:
+		if m._post != Monster.NO_POST:
+			taken[m._post] = true
+	var last: Monster = fews[5]
+	var settled_last := await _ai_settled(last)
+	var posts_few: Array = []
+	for m: Monster in fews:
+		posts_few.append(m._post)
+	_check(few and taken.size() == 5 and posts_few == [Monster.ON_ROW, 3, 2, 4, 1, Monster.NO_POST] and settled_last and absf(last.global_position.x - (p.x + 150.0)) <= 4.01
+		and absf(last.global_position.y - 480.0) < 0.01,
+		"AI POSTS: with a single row there are four offset posts for the line and the next four monsters (the fifth one gets the last free post, above on the right); the sixth finds none and charges the old way - straight to its standing distance on the row it could already hit from  [%s]" % str(posts_few))
+	await _drop(main)
+
+	# ---- 压上障碍的不占: 站位的地方被地形占着就跳过它; 站着的地方后来被障碍压上了就换一个
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a8 := _ai_spawn(main, "t_poster", Vector2(788.0, 528.0))   # 已经站在它该站的地方: 不动
+	var block := Obstacle.new()
+	block.size = Vector2(120, 70)
+	block.position = Vector2(730.0, 488.0)   # 右边下头那一排的站位 (790, 520) 在它里面
+	_room(main).world.add_child(block)
+	var h8 := _ai_spawn(main, "t_homebody", Vector2(1050.0, 480.0))
+	await _step(1)
+	var o1 := a8._post == Monster.ON_ROW and h8._post == 2
+	var settled_h := await _ai_settled(h8)
+	var block2 := Obstacle.new()
+	block2.size = Vector2(120, 64)
+	block2.position = Vector2(730.0, 376.0)   # 它现在站的 (790, 408) 被压上了
+	_room(main).world.add_child(block2)
+	await _step(1)
+	var o2 := h8._post == 6
+	_check(o1 and settled_h and o2, "AI POSTS: a post lying on an obstacle is skipped - the monster takes the row above instead of the one below that is blocked; when an obstacle later appears on the post it stands on it swaps for a free one that fits  [%s %s, post %d]" % [o1, settled_h, h8._post])
+	await _drop(main)
+
+	# ---- 换了追的目标(人物的召唤物找的是最近的敌人): 原来的站位是对着旧的目标的, 让出来对着新的重新占; 没有要打的就不占了
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	main = await _spawn_main()
+	player = _player(main)
+	_ai_park(player, p)
+	var m1 := _spawn_monster(main, "slime", Vector2(800.0, 520.0))
+	var m2 := _spawn_monster(main, "slime", Vector2(400.0, 520.0))
+	var m3 := _spawn_monster(main, "slime", Vector2(300.0, 520.0))
+	for m: Monster in [m1, m2, m3]:
+		m.max_hp = 5000
+		m.hp = 5000
+	var clone: Summon = Summon.call_(_room(main).world, _room(main).arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	await _step(1)
+	var q1 := clone != null and clone._post == Monster.ON_ROW and clone._post_foe == m2
+	# 正在消失的不算人数: 第二只(绕到另一侧)到时间了, 还在淡出(0.3 秒)、站位还挂在身上, 第三只照旧拿得到它那一个站位
+	var twin: Summon = Summon.call_(_room(main).world, _room(main).arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	var twin_at := twin.global_position
+	await _step(1)
+	var twin_post := twin._post
+	twin.expire()
+	var third: Summon = Summon.call_(_room(main).world, _room(main).arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	third.global_position = twin_at
+	await _step(1)
+	var q0 := twin_post > Monster.ON_ROW and twin.is_gone() and twin._post == twin_post and third._post_foe == twin._post_foe and third._post == twin_post
+	# 追的不是同一个目标的不算人数: 又来一只召唤物, 落在 m1 旁边——它追的是 m1(前几只追的是 m2), m1 这边还没有人占"目标的行", 它就占它
+	var fourth: Summon = Summon.call_(_room(main).world, _room(main).arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	fourth.global_position = m1.global_position + Vector2(-20.0, -56.0)
+	await _step(1)
+	var q4 := fourth._post_foe == m1 and fourth._post == Monster.ON_ROW
+	m2.take_hit(player, Hitbox.new(player, _lethal_def()))
+	var retargeted := await _until(func() -> bool: return clone._post_foe == m3, 90)   # 它多半正出着招(出招时不走行为函数), 等它出完
+	var q2 := retargeted and clone._post == Monster.ON_ROW
+	m3.take_hit(player, Hitbox.new(player, _lethal_def()))
+	m1.take_hit(player, Hitbox.new(player, _lethal_def()))
+	var dropped := await _until(func() -> bool: return clone._post == Monster.NO_POST, 90)
+	var q3 := dropped
+	_check(q1 and q2 and q3, "AI POSTS: a summoned monster's post belongs to the enemy it hunts - taken against the nearest one, taken anew against the next one when that dies (the old post is dropped first), given up when there is nothing left to fight  [%s %s %s]" % [q1, q2, q3])
+	_check(q0, "AI POSTS: a monster that is on its way out (a summon past its time, still fading) does not hold others off its post - the next summon landing where the fading one did is given the same post  [post %d, gone %s, third %d]" % [twin_post, twin.is_gone() if is_instance_valid(twin) else false, third._post if is_instance_valid(third) else -99])
+	_check(q4, "AI POSTS: rivals are only those hunting the same target - a summon landing next to another enemy, one no summon hunts yet, is given that enemy's line although other summons hold the line and a post against a different one  [%s, post %d]" % [q4, fourth._post if is_instance_valid(fourth) else -99])
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "AI POSTS: the real monster table is back")
+
+## 远程怪斜着退(任务 74): 被逼得太近(不到 keep_distance 的 6 成)横向 + 纵深一起让, 往场地里纵深空得多的一边让, 一段退让里方向不变;
+## 贴到地面的边了只横向退, 横向也退不了(被逼到角上)就顺着边往另一头让; 退开了凑回人物的行上站着; 关了(ai.dodge = false)只横向退;
+## 站在偏掉的站位上的远程怪照样斜着退, 人物停在 6 成 ~ 1 倍之间它先横向退够、再回自己那一排; 人物只在横向上贴着追时纵深只让到自己的招够得着为止
+func _test_ai_retreat() -> void:
+	var p := Vector2(640.0, 464.0)
+	_ai_tables()
+	var main := await _spawn_main()
+	var player := _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	var ground: Rect2 = _room(main).arena.ground_rect()
+	var mid := (ground.position.y + ground.end.y) * 0.5   # 464
+	_ai_park(player, p)
+	await _step(1)
+
+	# ---- 往哪边让: 在场地上半边的往下让, 下半边的往上让, 正中往下; 退的速度是斜 45 度(横 / 纵深各 240 x 0.707), 退着也朝着人物
+	var diag := func(v: Vector2, way: float) -> bool:
+		return v.x > 0.0 and absf(absf(v.x) - absf(v.y)) < 0.01 and signf(v.y) == way and absf(v.length() - 240.0) < 0.5
+	var seen: Array = []
+	for y: float in [mid - 100.0, mid + 100.0, mid]:
+		var r := _ai_spawn(main, "t_ranger", Vector2(800.0, y))
+		r._skill_cooldowns[0] = 99.0
+		_ai_park(player, Vector2(700.0, y))   # 离它 100: 不到 300 的 6 成(180)
+		await _step(1)
+		seen.append([r.velocity, r.facing, r.state, r._post])
+		r.queue_free()
+		await _step(1)
+	var s0: Array = seen[0]
+	var s1: Array = seen[1]
+	var s2: Array = seen[2]
+	_check(diag.call(s0[0], 1.0) and diag.call(s1[0], -1.0) and diag.call(s2[0], 1.0) and s0[1] == -1 and s0[2] == Entity.State.MOVE and s0[3] == Monster.ON_ROW,
+		"AI RETREAT: a ranged monster crowded to under 60%% of its keep_distance backs off diagonally, sideways and in depth at once at its full speed, towards the side of the room that has more room in depth - down from the upper half, up from the lower half, down from the middle - and keeps facing the player  [%s / %s / %s]" % [s0[0], s1[0], s2[0]])
+
+	# ---- 一段退让里方向不变: 从上半边退开(往下让)的, 越过场地的正中以后还是往下让, 不折回去
+	var r := _ai_spawn(main, "t_ranger", Vector2(800.0, mid - 100.0))
+	r._skill_cooldowns[0] = 99.0
+	var steady := true
+	for i in 50:
+		_ai_park(player, r.global_position + Vector2(-100.0, 0.0))   # 人物一路贴着它: 一直在"太近"里
+		await _step(1)
+		steady = steady and r.velocity.y > 0.0 and r.velocity.x > 0.0
+	_check(steady and r.global_position.y > mid, "AI RETREAT: the side it gives ground to is picked when the retreat starts and kept - it keeps giving ground downwards past the middle of the room instead of turning back  [%s, y %.1f vs mid %.1f]" % [steady, r.global_position.y, mid])
+	r.queue_free()
+	await _step(1)
+
+	# ---- 贴到地面的下沿了: 纵深让不了, 只横向退(贴着边退); 横向也退不了(右边是墙, 被逼到角上): 顺着边往上让
+	var r2 := _ai_spawn(main, "t_ranger", Vector2(700.0, mid - 100.0))
+	r2._skill_cooldowns[0] = 99.0
+	var saw := [false, false, false]   # 斜着退 / 贴着下沿只横向退 / 贴着右墙往上让
+	var in_order := true
+	var last_phase := -1
+	var corner_y := -1.0     # 进角落那一刻的纵深; 之后 20 帧里往上走了多少
+	var corner_frames := 0
+	var climbed := 0.0
+	var wall_y := -1.0       # 头一回被右墙挡住那一刻的纵深; 之后 24 帧里往上走了多少
+	var wall_frames := 0
+	var climbed_early := 0.0
+	var last_x := r2.global_position.x
+	for i in 200:
+		_ai_park(player, r2.global_position + Vector2(-100.0, 0.0))
+		await _step(1)
+		var v := r2.velocity
+		var phase := -1
+		if v.y > 1.0:
+			phase = 0
+		elif absf(v.y) < 0.01 and v.x > 1.0 and r2.global_position.y >= ground.end.y - 1.0:
+			phase = 1
+		elif v.y < -1.0 and Monster._pinned(r2.global_position.x, r2._clamp_x(r2.global_position.x + 1.0, r2.global_position.y)):
+			phase = 2
+		if phase >= 0:
+			in_order = in_order and phase >= last_phase
+			last_phase = phase
+			saw[phase] = true
+		if phase == 2 and corner_y < 0.0:
+			corner_y = r2.global_position.y
+		elif corner_y >= 0.0 and corner_frames < 20:
+			corner_frames += 1
+			climbed = corner_y - r2.global_position.y
+		if wall_y < 0.0 and r2.velocity.x > 1.0 and r2.global_position.x - last_x < 3.0 and r2.global_position.x > ground.end.x - 80.0:
+			wall_y = r2.global_position.y   # 还在往右使劲、横向却走不动了(被右墙挡住; 包围盒一帧宽一帧窄, 哪一帧挡住的都算)
+		elif wall_y >= 0.0 and wall_frames < 24:
+			wall_frames += 1
+			climbed_early = wall_y - r2.global_position.y
+		last_x = r2.global_position.x
+	_check(saw[0] and saw[1] and saw[2] and in_order, "AI RETREAT: crowded all the way it backs off diagonally to the bottom edge, then straight along that edge (no longer any depth to give), and once the side wall stops it too it slips back up along the wall - the only way still open  [%s]" % str(saw))
+
+	# ---- 进了角落就顺着墙一直走(不在原地一步上一笔下地抖); 退完了(人物退开 240)它站着不动; 人物再逼上来是一段新的退让——
+	#      重新挑方向(它已经在场地的上半边了: 往下让), 不接着顺着刚才那条墙往上走
+	_ai_park(player, r2.global_position + Vector2(-240.0, 0.0))
+	var calm := true
+	for i in 20:
+		await _step(1)
+		calm = calm and r2.velocity == Vector2.ZERO
+	for i in 4:
+		_ai_park(player, r2.global_position + Vector2(-100.0, 0.0))
+		await _step(1)
+	var again := r2.velocity.x > 1.0 and r2.velocity.y > 1.0 and r2.global_position.y < mid
+	_check(climbed >= 40.0 and wall_frames == 24 and climbed_early >= 8.0 and calm and again, "AI RETREAT: once in the corner it keeps slipping along the wall - it is already 8 px higher up within 24 frames of first being stopped by the wall (no standing still there first) and 20 frames on it at least 40 px, not jittering on the spot; with the player backing off 240 it stands still, and the next time the player crowds it, it is a fresh retreat: the side is picked anew (down now, being in the upper half) instead of carrying on up the wall  [early %.1f, climbed %.1f, calm %s, again %s, velocity %s]" % [climbed_early, climbed, calm, again, r2.velocity])
+	await _drop(main)
+
+	# ---- 关了(顶层的 ai.dodge = false): 老的样子, 只横向退
+	_ai_tables({"dodge": false})
+	main = await _spawn_main()
+	player = _player(main)
+	_ai_park(player, Vector2(700.0, mid - 100.0))
+	await _step(1)
+	var r3 := _ai_spawn(main, "t_ranger", Vector2(800.0, mid - 100.0))
+	r3._skill_cooldowns[0] = 99.0
+	var straight := true
+	for i in 5:
+		await _step(1)
+		straight = straight and r3.velocity.x > 1.0 and r3.velocity.y == 0.0
+	_check(straight and r3.facing == -1, "AI RETREAT: with ai.dodge off a crowded ranged monster backs straight off sideways, the way it used to  [%s]" % straight)
+	await _drop(main)
+
+	# ---- 退开了(人物停在 6 成 ~ 1 倍之间): 不再退, 纵深上凑回够得着人物的行(离人物的行 64 以内)就站着
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	_ai_park(player, p)
+	await _step(1)
+	var r4 := _ai_spawn(main, "t_ranger", Vector2(800.0, mid - 100.0))
+	r4._skill_cooldowns[0] = 99.0
+	for i in 30:
+		_ai_park(player, r4.global_position + Vector2(-100.0, 0.0))
+		await _step(1)
+	var dodged := r4.global_position.y - (mid - 100.0)
+	_ai_park(player, Vector2(r4.global_position.x - 240.0, mid - 100.0))   # 人物回到原来那一行, 离它 240
+	var x4 := r4.global_position.x
+	var settled4 := await _ai_settled(r4, 60)
+	var gap4 := r4.global_position.y - player.global_position.y
+	_check(dodged > 80.0 and settled4 and r4.velocity == Vector2.ZERO and gap4 > 60.0 and gap4 <= 64.0 and absf(r4.global_position.x - x4) < 0.01,
+		"AI RETREAT: with the player stopping 240 px off (between 60%% and 100%% of keep_distance) the retreat is over - the monster, now %.1f px below the player's row after dodging, walks back in depth only until its shot reaches again (64 px) and stands  [dodged %.1f, %.1f px off]" % [dodged, dodged, gap4])
+	await _drop(main)
+
+	# ---- 人物只在横向上贴着追(一直在原来那一行上): 纵深只让到自己的招还够得着人物为止(离人物的行 64 以内), 之后只横向退——
+	#      不让出了够得着的范围就停、凑回来又退, 在纵深上一下一下地抖; 人物退开 240 它凑回够得着的地方站着
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	_ai_park(player, p)
+	await _step(1)
+	var r6 := _ai_spawn(main, "t_ranger", Vector2(p.x + 300.0, p.y))
+	r6._skill_cooldowns[0] = 99.0
+	await _ai_settled(r6)
+	var diag_frames := 0
+	var side_frames := 0
+	var relapse := false
+	for i in 60:
+		_ai_park(player, Vector2(r6.global_position.x - 100.0, p.y))   # 人物贴在它左边 100, 一直在原来那一行上
+		await _step(1)
+		if absf(r6.velocity.y) < 0.01:
+			side_frames += 1
+		else:
+			diag_frames += 1
+			relapse = relapse or side_frames > 0
+	var gap6 := r6.global_position.y - p.y
+	var side_only := side_frames > 20 and r6.velocity.y == 0.0 and r6.velocity.x > 1.0
+	_ai_park(player, Vector2(r6.global_position.x - 240.0, p.y))
+	var settled6b := await _ai_settled(r6, 60)
+	var gap6b := r6.global_position.y - p.y
+	_check(diag_frames >= 21 and diag_frames <= 25 and side_only and not relapse and gap6 > 60.0 and gap6 <= 66.0 and settled6b and gap6b > 60.0 and gap6b <= 64.0,
+		"AI RETREAT: with the player crowding it in x only (staying on the row it started from) the ranged monster gives ground in depth no further than its shot reaches - about 23 diagonal frames, 65 px off the player's row - and then backs off sideways alone for as long as the player keeps within 60%%, never jittering in depth; once the player stops 240 short it steps back within reach and stands  [diag %d, sideways only %s, relapse %s, %.1f px off, then %.1f]" % [diag_frames, side_only, relapse, gap6, gap6b])
+	await _drop(main)
+
+	# ---- 站在偏掉的站位上的远程怪(第二只: 人物的行下面 56 那一排、离人物 300): 人物逼近了照样斜着退;
+	#      人物停在 6 成 ~ 1 倍之间(和它同一行): 先横向退回 300(只走横向), 退够了再回自己那一排
+	_ai_tables()
+	main = await _spawn_main()
+	player = _player(main)
+	player.max_hp = 5000
+	player.hp = 5000
+	_ai_park(player, p)
+	await _step(1)
+	var a := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a)
+	var r5 := _ai_spawn(main, "t_ranger", Vector2(300.0, 464.0))
+	await _step(1)
+	var post5 := r5._post
+	r5._skill_cooldowns[0] = 99.0
+	var settled5 := await _ai_settled(r5, 120)
+	var at5 := r5.global_position
+	_ai_park(player, at5 + Vector2(100.0, -56.0))
+	await _step(1)
+	var v5 := r5.velocity
+	_check(post5 == 3 and settled5 and absf(at5.x - (p.x - 300.0)) <= 2.01 and absf(at5.y - (p.y + 56.0)) <= 2.01 and v5.x < -1.0 and absf(v5.y) > 1.0,
+		"AI RETREAT: a ranged monster on an offset post (300 out on the left, one row below the line) backs off diagonally too when the player comes within 60%%  [post %d, at %s, velocity %s]" % [post5, at5, v5])
+	_ai_park(player, r5.global_position + Vector2(240.0, 0.0))
+	await _step(1)
+	var straight5 := r5.velocity.y == 0.0 and r5.velocity.x < -1.0
+	var settled5b := await _ai_settled(r5, 120)
+	_check(straight5 and settled5b and absf(r5.global_position.x - (player.global_position.x - 300.0)) <= 2.01 and absf(r5.global_position.y - (player.global_position.y + 56.0)) <= 2.01,
+		"AI RETREAT: with the player stopping at 240 on its own row it first backs straight out to its 300 again (sideways only), then drops back onto its row 56 below the player's  [%s %s, at %s vs player %s]" % [straight5, settled5b, r5.global_position, player.global_position])
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "AI RETREAT: the real monster table is back")
+
+## 调试绘制(F1)里的站位(任务 74): 只有占了偏掉的站位的怪画(一个蓝圈 + 一条从它连过去的线)。画哪些由 DebugOverlay.post_marks 定——
+## 无头模式跑不到 _draw, 规则要从 _draw 里拿出来考
+func _test_ai_ui() -> void:
+	var p := Vector2(640.0, 464.0)
+	_ai_tables()
+	var main := await _spawn_main()
+	var player := _player(main)
+	_ai_park(player, p)
+	var overlay: Node = main.get_node("DebugOverlay")
+	await _step(1)
+	var none: Array = overlay.post_marks()
+	var a := _ai_spawn(main, "t_poster", Vector2(1000.0, 564.0))
+	await _ai_settled(a)
+	var line_only: Array = overlay.post_marks()
+	var b := _ai_spawn(main, "t_poster", Vector2(1050.0, 480.0))
+	await _ai_settled(b)
+	var marks: Array = overlay.post_marks()
+	var mark: Array = marks[0] if marks.size() == 1 else [null, Vector2.ZERO]
+	_ai_park(player, p + Vector2(30.0, -20.0))
+	await _step(1)
+	var moved: Array = overlay.post_marks()
+	var moved_mark: Array = moved[0] if moved.size() == 1 else [null, Vector2.ZERO]
+	_check(none.is_empty() and line_only.is_empty(), "AI UI: the debug overlay draws no post for a monster on the target's line - and nothing at all before any monster is there")
+	_check(marks.size() == 1 and mark[0] == b and mark[1] == p + Vector2(-150.0, 56.0) and moved.size() == 1 and moved_mark[0] == b and moved_mark[1] == p + Vector2(-120.0, 36.0),
+		"AI UI: a monster on an offset post is drawn with a mark at that post - 150 out on its side and one row below the player's line - and the mark follows the player  [%s / %s]" % [mark[1], moved_mark[1]])
+	b.ai_enabled = false
+	await _step(1)
+	var gone: Array = overlay.post_marks()
+	_check(gone.is_empty(), "AI UI: the mark goes with the post - nothing is drawn once the monster gives it up")
+	await _drop(main)
+
+	# 目标已经没了的(释放了)也不画: 召唤物的站位是对着它追的怪占的; 怪被释放了, 召唤物定着不走(站位还挂在身上), 也不给它画
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	main = await _spawn_main()
+	player = _player(main)
+	_ai_park(player, p)
+	var prey := _spawn_monster(main, "slime", Vector2(400.0, 520.0))
+	prey.max_hp = 5000
+	prey.hp = 5000
+	var hunter: Summon = Summon.call_(_room(main).world, _room(main).arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	var mate: Summon = Summon.call_(_room(main).world, _room(main).arena, player, SkillDB.attack(SkillDB.skill("phantom_double"), 1))
+	for one: Summon in [hunter, mate]:
+		one.global_position = Vector2(520.0, 464.0)
+	await _step(1)
+	overlay = main.get_node("DebugOverlay")
+	var held_ui := mate._post > Monster.ON_ROW and mate._post_foe == prey
+	var drawn: Array = overlay.post_marks()
+	mate.set_physics_process(false)
+	prey.queue_free()
+	var freed := await _until_freed(prey, 30)
+	var after: Array = overlay.post_marks()
+	_check(held_ui and drawn.size() == 1 and drawn[0][0] == mate and freed and after.is_empty(),
+		"AI UI: nothing is drawn for a monster whose target is gone - a summon holding an offset post against a monster that is then freed  [%s, marks %d -> %d]" % [held_ui, drawn.size(), after.size()])
+	await _drop(main)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty(), "AI UI: the real monster table is back")

@@ -15,6 +15,7 @@ extends Node2D
 ##   玩家所在房间里怪物的堆(两个单元以上的房间一个单元一堆): 淡蓝色的框 = 这堆怪出生时站的范围(见 Room._make_packs)
 ##   玩家所在房间里每扇门内侧的留空: 淡紫色的框 = 不准放障碍的地方, 大房间里按房间的大小放大(见 Room._door_keep_out)
 ##   玩家所在房间比一屏大的时候: 洋红色的虚线框 = 镜头的死区, 以镜头中心为原点的一块——人物的脚底在里面走动时镜头不动(见 Dungeon.dead_zone)
+##   追着目标的怪占着的偏掉的站位(任务 74): 蓝色的小圆 = 它要去的那一点, 一条蓝色的细线从它的脚底连过去(见 Monster._claim_post / post_marks)
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
 const MONSTER_COLOR := Color(0.75, 1.0, 0.35)
@@ -27,6 +28,8 @@ const KEEP_OUT_COLOR := Color(0.9, 0.6, 0.95)
 const BREAK_COLOR := Color(1.0, 0.5, 0.78)
 const TRAP_COLOR := Color(1.0, 0.36, 0.16)
 const DEAD_ZONE_COLOR := Color(1.0, 0.25, 0.85)
+## 怪物的站位(任务 74)的圆和线
+const POST_COLOR := Color(0.35, 0.6, 1.0)
 ## 判定在地上的范围(HitArea)的轮廓 / 受击圆的轮廓
 const GROUND_COLOR := Color(1.0, 0.52, 0.0)
 const HURT_COLOR := Color(1.0, 1.0, 1.0)
@@ -38,10 +41,29 @@ var game: Game = null
 func _process(_delta: float) -> void:
 	queue_redraw()
 
+## 追着目标的怪占着的偏掉的站位(任务 74): 每一项是 [怪 Monster, 它的站位在地上的那一点 Vector2]。调试绘制画的就是这一份——
+## 画哪些不在这里的 _draw 里另算(无头模式跑不到 _draw, 规则要从 _draw 里拿出来, 见 AGENTS.md「已知的坑」)。
+## 只列偏掉的站位: 贴着目标那一行的 / 没占的不画(它们没有要去的点; 死了的在 die 里已经把站位让了); 目标已经没了的(释放了)也跳过
+func post_marks() -> Array:
+	var result: Array = []
+	if battle == null:
+		return result
+	for e in battle.entities:
+		var m := e as Monster
+		if m == null or m._post <= Monster.ON_ROW or m.arena == null or not is_instance_valid(m._post_foe):
+			continue
+		result.append([m, m.post_spot(m._post_foe)])
+	return result
+
 func _draw() -> void:
 	if battle == null or not battle.debug_draw:
 		return
 	var font := ThemeDB.fallback_font
+	# 怪物占着的偏掉的站位(任务 74): 小圆 = 要去的那一点, 细线从怪的脚底连过去
+	for mark in post_marks():
+		var spot: Vector2 = mark[1]
+		draw_line((mark[0] as Node2D).global_position, spot, POST_COLOR, 1.0)
+		_ring(spot, 5.0, POST_COLOR)
 	# 地形障碍的占地区域
 	for obstacle in battle.obstacles:
 		var r := obstacle.footprint()
