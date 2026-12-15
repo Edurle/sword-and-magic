@@ -10,6 +10,8 @@ extends Hazard
 ## 画面是占位的: 地上一块按技能特效颜色画的椭圆, 一明一暗地跳。挂在场地(Arena)下面: 画在地面的上面、实体和障碍的下面。
 ## 判定段写了自己的画面(AttackDef.visual, 任务 66)就换上它: 摆在椭圆的中心、地面上(画面立在这个原点上); 到时间了它留在原地自己收尾
 ## (SkillFx 的收尾——淡出也是它自己的事, 这里不再压一层透明度)。
+## 每换一个节拍(出现之后, 每隔 interval 秒的那一下)叫画面的 SkillFx.beat() 一下(任务 113): 空间裂缝每一拍亮一下、当中斩出一道横闪;
+## 出现的那一下不算(它正在裂开)
 ## pull(任务 66 的吸引)在 BattleSpace._resolve: 每一下打中了把目标往这个节点的原点吸
 
 ## 最后这么久淡出(秒)
@@ -45,6 +47,7 @@ func _physics_process(delta: float) -> void:
 	if _until_tick <= 0.0:
 		_until_tick += def.interval
 		_tick()
+		beat_visual()
 
 ## 换一个新的节拍: 一个只结算一次的判定
 func _tick() -> void:

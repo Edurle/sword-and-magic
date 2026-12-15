@@ -1,42 +1,58 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
-[ext_resource type="Texture2D" path="res://assets/fx/glow.png" id="2_glow"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/shield_dome.gdshader" id="2_sh"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_particle.gdshader" id="3_p"]
 
-[sub_resource type="Curve" id="Curve_down"]
-_data = [Vector2(0, 1), 0.0, -2.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
-point_count = 2
-[sub_resource type="Gradient" id="Gradient_tint"]
-offsets = PackedFloat32Array(0.0, 0.5, 1.0)
-colors = PackedColorArray(1, 1, 1, 1, 0.56, 0.9, 1, 1, 0.25, 0.66, 0.9, 0)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_body"]
+shader = ExtResource("2_sh")
+shader_parameter/center = Vector2(0, 150)
+
+[sub_resource type="QuadMesh" id="QuadMesh_body"]
+size = Vector2(340, 360)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_glints"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 1
+
+[sub_resource type="Gradient" id="Gradient_glints"]
+offsets = PackedFloat32Array(0.0, 0.0, 0.5, 1.0)
+colors = PackedColorArray(0.95, 0.99, 1, 1, 0.95, 0.99, 1, 1, 0.66, 0.86, 1, 1, 0.55, 0.4, 0.95, 0)
+
+[sub_resource type="Curve" id="Curve_glints"]
+_data = [Vector2(0, 0.5), 0.0, 0.0, 0, 0, Vector2(0.2, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.3), 0.0, 0.0, 0, 0]
+point_count = 3
+
 [node name="MagicShield" type="Node2D"]
 script = ExtResource("1_fx")
 look = "shield_ring"
 
-[node name="Sparks" type="CPUParticles2D" parent="."]
+[node name="Body" type="MeshInstance2D" parent="."]
+position = Vector2(0, -150)
+mesh = SubResource("QuadMesh_body")
+material = SubResource("ShaderMaterial_body")
+
+[node name="Glints" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_glints")
 emitting = true
-amount = 24
-lifetime = 0.55
-texture = ExtResource("2_glow")
+amount = 10
+lifetime = 0.5
 one_shot = true
 explosiveness = 1.0
-randomness = 0.35
+randomness = 0.4
 local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(96, 12)
 direction = Vector2(0, -1)
-spread = 22.0
-gravity = Vector2(0.0, -140.0)
+spread = 20.0
+gravity = Vector2(0, -160)
 initial_velocity_min = 150.0
 initial_velocity_max = 330.0
-angular_velocity_min = -180.0
-angular_velocity_max = 180.0
-linear_accel_min = 0.0
-linear_accel_max = 0.0
-damping_min = 0.0
-damping_max = 0.0
-scale_amount_min = 0.08
-scale_amount_max = 0.18
-scale_amount_curve = SubResource("Curve_down")
-color = Color(1, 1, 1, 1)
-color_ramp = SubResource("Gradient_tint")
+damping_min = 60.0
+damping_max = 120.0
+scale_amount_min = 4.0
+scale_amount_max = 8.0
+scale_amount_curve = SubResource("Curve_glints")
+color_ramp = SubResource("Gradient_glints")
 use_fixed_seed = true
 seed = 79

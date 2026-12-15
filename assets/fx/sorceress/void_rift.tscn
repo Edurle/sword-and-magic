@@ -1,44 +1,56 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
-[ext_resource type="Texture2D" path="res://assets/fx/glow.png" id="2_glow"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/void_rift.gdshader" id="2_sh"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_particle.gdshader" id="3_p"]
 
-[sub_resource type="Curve" id="Curve_down"]
-_data = [Vector2(0, 1), 0.0, -2.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
-point_count = 2
-[sub_resource type="Gradient" id="Gradient_tint"]
-offsets = PackedFloat32Array(0.0, 0.3, 1.0)
-colors = PackedColorArray(0.95, 0.85, 1, 0.0, 0.78, 0.5, 1, 0.8, 0.48, 0.18, 0.9, 0)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_body"]
+shader = ExtResource("2_sh")
+shader_parameter/center = Vector2(0, 110)
+
+[sub_resource type="QuadMesh" id="QuadMesh_body"]
+size = Vector2(600, 460)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dust"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 0
+
+[sub_resource type="Gradient" id="Gradient_dust"]
+offsets = PackedFloat32Array(0.0, 0.4, 1.0)
+colors = PackedColorArray(0.78, 0.62, 1, 0.0, 0.69, 0.42, 1, 0.6, 0.4, 0.2, 0.8, 0)
+
+[sub_resource type="Curve" id="Curve_dust"]
+_data = [Vector2(0, 0.5), 0.0, 1.0, 0, 0, Vector2(0.3, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.5), 0.0, 0.0, 0, 0]
+point_count = 3
+
 [node name="VoidRift" type="Node2D"]
 script = ExtResource("1_fx")
 look = "rift"
 
-[node name="Sparks" type="CPUParticles2D" parent="."]
+[node name="Dust" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_dust")
 emitting = true
-amount = 24
+amount = 16
 lifetime = 1.2
-texture = ExtResource("2_glow")
-one_shot = false
-explosiveness = 0.0
-randomness = 0.35
+randomness = 0.4
 local_coords = true
 emission_shape = 3
-emission_rect_extents = Vector2(120, 40)
+emission_rect_extents = Vector2(240, 90)
 direction = Vector2(0, -1)
-spread = 14.0
-gravity = Vector2(0.0, -24.0)
-initial_velocity_min = 18.0
-initial_velocity_max = 54.0
-angular_velocity_min = -180.0
-angular_velocity_max = 180.0
-linear_accel_min = 0.0
-linear_accel_max = 0.0
-damping_min = 0.0
-damping_max = 0.0
-scale_amount_min = 0.08
-scale_amount_max = 0.2
-scale_amount_curve = SubResource("Curve_down")
-color = Color(1, 1, 1, 1)
-color_ramp = SubResource("Gradient_tint")
+spread = 30.0
+gravity = Vector2(0, -14)
+initial_velocity_min = 10.0
+initial_velocity_max = 30.0
+damping_min = 4.0
+damping_max = 12.0
+scale_amount_min = 3.0
+scale_amount_max = 7.0
+scale_amount_curve = SubResource("Curve_dust")
+color_ramp = SubResource("Gradient_dust")
 use_fixed_seed = true
 seed = 67
+
+[node name="Body" type="MeshInstance2D" parent="."]
+position = Vector2(0, -110)
+mesh = SubResource("QuadMesh_body")
+material = SubResource("ShaderMaterial_body")

@@ -222,6 +222,8 @@ const LINEUP_Y := 584.0
 
 ## 80 那一组的六个技能(任务 66, 女巫师搓招放的): 顺序 = 技能栏上的格子
 const SORCERESS_SKILLS := ["heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"]
+## 女巫师特效的场景在哪儿(93 那一组的全家福直接摆它们)
+const SORCERESS_FX := "res://assets/fx/sorceress/"
 
 ## 拍系统菜单 / 选项窗口的时候鼠标放的地方: 窗口里不在任何按钮上的一点(页签那一行的右边)。
 ## 以前用的是 (640, 200): 选项窗口加高到 512 之后(任务 60 多了一个开关)那一点落在 Game 页第一行的语言按钮上, 会拍出悬停的样子
@@ -239,10 +241,10 @@ var _out := "/tmp/sam_shots"
 ## 80 ~ 80q 是女巫师的技能(任务 66; 只拍这一段: 命令后面加 -- --part=sorceress; 单房间, 人物是女巫师——20 级、六个技能都学了、技能栏就是这六个; 人物还是占位的精灵图, 女巫师没有自己的图):
 ## 80 / 80b 是技能窗口里火球术 / 空间裂缝的提示框(属性和属性自带的附加效果: 灼烧的三样、打灼烧中的目标加暴击率是绿字、暗的穿透魔法护盾; 范围的档位; 按键那一栏写的是指令——J + J + U / ← + → + → + Q, 不用学强制的取消),
 ## 80c 是技能树多出来的第 7 / 8 行(滚到底: 六个新技能都学了、亮着), 80d 是魔法护盾的提示框(增益的提示框里也有指令: ↓ + ↑ + E; 从技能栏那一格看, 左边的技能树还看得见), 80e 是选项窗口的 Keys 页(Heavy attack U 挨着 Attack, 多了这一行),
-## 80f 是重击(按重击键 U; 面板都收起来): 人物前面一个圆, 打中的怪当场倒地, 命中处炸开一圈冲击环 + 法力碎屑, 80g / 80h 是火球术(普攻里接出来 J J U): 火球带着自己的画面在飞 / 打中第一只怪就炸开、怪被灼烧(头顶的状态图标; 这几张的几率定成必中, 拍完读回去),
+## 80f 是重击(按重击键 U; 面板都收起来): 人物前面一个圆, 打中的怪当场倒地, 命中处炸开一圈冲击(往外扩的光环 + 法力碎屑), 80g / 80h 是火球术(普攻里接出来 J J U): 火球带着自己的画面在飞 / 打中第一只怪就炸开、怪被灼烧(头顶的状态图标; 这几张的几率定成必中, 拍完读回去),
 ## 80i / 80j 是冰刃(J U U): 三根冰柱由近及远、由小及大, 各自罩着的怪挨一下(80j 是近看), 80k 是雷击(→ + 技能键1): 一道闪电劈在前面、落点一圈光环, 80l 是空间裂缝(← → → + 技能键1): 前方一道发紫光的裂缝持续砍、把怪往中心吸,
-## 80m 是魔法护盾(↓ ↑ + 技能键2): 脚下一圈光环、人物泛着护盾颜色的光、状态条上多了护盾的图标, 80n 是打灼烧中的目标出暴击(火属性的打灼烧暴击率定成 100: 物理的普通攻击也是暴击, 上面一行 CRITICAL), 80o 是霜冻(冰属性的冰霜弹打中了: 怪染上霜蓝色、头顶霜冻的图标),
-## 80p / 80q 是中文的火球术提示框 / 面板都开着放冰刃(说明面板里指令那一行多了重击键 U)。特效是 assets/fx/sorceress/ 里的场景(任务 66: 程序画的 Godot 特效, 见 SkillFx), 没有配画的招式照旧是程序画的圈 / 线。
+## 80m 是魔法护盾(↓ ↑ + 技能键2): 脚下一圈光环、罩在人物身上的青色光罩、人物泛着护盾颜色的光、状态条上多了护盾的图标, 80n 是打灼烧中的目标出暴击(火属性的打灼烧暴击率定成 100: 物理的普通攻击也是暴击, 上面一行 CRITICAL), 80o 是霜冻(冰属性的冰霜弹打中了: 怪染上霜蓝色、头顶霜冻的图标),
+## 80p / 80q 是中文的火球术提示框 / 面板都开着放冰刃(说明面板里指令那一行多了重击键 U)。特效是 assets/fx/sorceress/ 里的场景(任务 66 搭的架子; 任务 113 起画面是 V3 画风的着色器特效, 在 assets/shaders/fx/, 近看在 93 那一组), 没有配画的招式照旧是程序画的圈 / 线。
 ## 81 ~ 81k 是冷却缩减 / 冷却恢复速度 / 重置冷却的道具和技能(任务 67; 只拍这一段: 命令后面加 -- --part=cooldown; 单房间, 人物是剑士, 升龙斩 / 战吼 / Time Recall 放在技能栏的前三格;
 ## 用的都是探针——真的配置里还没有带这些的装备 / 药水 / 技能, 只做机制):
 ## 81 是刚放完战吼和升龙斩一秒钟(技能栏的两格盖着冷却的遮罩: 按这一下冷却的总长从满往空退——任务 67 之前最后一秒之前一直是满的)、
@@ -334,6 +336,11 @@ var _out := "/tmp/sam_shots"
 ## 91e 是物品栏消耗品那一页里 Guard Potion(增益药水: 伤害减免 15, 30 秒)的提示框: Use: Damage Reduction +15% for 30 s;
 ## 91f / 91g 是同一刀(第一段普攻; 真正玩的时候的样子, 近看放大 2 倍): 91f 砍在普通食人魔身上是 -13、91g 砍在 Plated(探针: 食人魔的画面, 怪物表写了伤害减免 30)身上是 -9(七成)。
 ##      用食人魔同 74 那一组——个子高, 数字落在胸口、名字条在头顶上不压着数字(史莱姆太矮: 数字升起来正压在名字条上)。这一组的表在 _reduction_tables 里。
+## 93 ~ 93k 是女巫师特效的 V3 着色器(任务 113; 只拍这一段: 命令后面加 -- --part=fx; 单房间, 人物是女巫师——同 80 那一组; 面板都收起来):
+## 93 是全家福——七个场景直接摆在一屏里(左一道闪电占满高度, 上排冲击 / 火球 / 炸开, 下排裂缝 / 冰柱 / 光罩, 人物站在裂缝和冰柱之间比大小), 一次性的四种按各自的高光时刻错开挂上去(护罩 0.15 秒 / 冲击 0.12 秒 / 炸开 0.1 秒 / 闪电 0.07 秒);
+## 其余是放技能的时候近看(放大 2 倍裁一块): 93b 重击的冲击(一圈光环、法力碎屑)、93c 火球在飞(奶黄的核、身后的火舌和尾焰)、93d / 93e 火球炸开(头一下的核 / 后半程暖褐紫的烟)、
+## 93f 冰刃的三根冰柱立着(近看最远的那根: 有棱面、根上一堆碎雪霜)、93g 判定没了之后冰柱化掉(它留 0.6 秒)、93h 雷击的闪电(头一下最亮的那一帧)、
+## 93i 空间裂缝的一拍(每一下打的时候裂缝亮一下、当中斩出一道横闪)、93j 区域没了之后裂缝合上、93k 魔法护盾的光罩罩在人物身上。
 
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
@@ -5679,6 +5686,157 @@ func _capture_town() -> void:
 	await _drop(main)
 	Game.dev_mode = true
 
+## node 底下挂着的特效场景(SkillFx)里第一处样子是 look 的(没有是 null)
+func _fx_find(node: Node, look: String) -> SkillFx:
+	if node is SkillFx:
+		return node if (node as SkillFx).look == look else null
+	for c in node.get_children():
+		var found := _fx_find(c, look)
+		if found != null:
+			return found
+	return null
+
+## 93 ~ 93k. 女巫师特效的 V3 着色器(任务 113; 只拍这一段: 命令后面加 -- --part=fx)。每张说的是什么见文件开头
+func _capture_skill_fx() -> void:
+	var lane := 432.0
+	var battle: BattleSpace
+	var slime: Monster
+
+	# 93. 全家福: 七个场景直接摆在一屏里(左一道闪电占满高度, 上排冲击 / 火球 / 炸开, 下排裂缝 / 冰柱 / 光罩, 人物站在裂缝和冰柱之间比大小)。
+	#      一直播的三种先挂上(长好), 一次性的四种按各自的高光时刻错开挂: 拍的那一帧护罩 0.15 秒、冲击 0.12 秒、炸开 0.1 秒、闪电 0.07 秒
+	var main := await _sorceress_scene(Vector2(710.0, lane + 128.0))
+	await _clear_view(main)
+	var place := _game(main).place as Node2D
+	var spots := {"thunder": Vector2(130.0, 560.0), "heavy_strike": Vector2(420.0, 150.0), "fireball": Vector2(760.0, 150.0), "fireball_hit": Vector2(1100.0, 150.0),
+		"void_rift": Vector2(540.0, 560.0), "ice_pillar": Vector2(890.0, 560.0), "magic_shield": Vector2(1110.0, 560.0)}
+	var put := func(file: String) -> void:
+		var made: Node2D = (load(SORCERESS_FX + file + ".tscn") as PackedScene).instantiate()
+		made.position = spots[file]
+		place.add_child(made)
+	for file in ["fireball", "ice_pillar", "void_rift"]:
+		put.call(file)
+	await _step(12)
+	put.call("magic_shield")
+	await _step(2)
+	put.call("heavy_strike")
+	await _step(1)
+	put.call("fireball_hit")
+	await _step(1)
+	put.call("thunder")
+	await _step(4)
+	await _shot("93_fx_lineup")
+	await _drop(main)
+	# 93b. 重击(重击键 U): 打中的地方炸开一圈冲击(近看)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	slime = _spawn_monster_at(main, "slime", Vector2(500.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	_pin_random(9301)
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return _fx_count(main, "impact") > 0, 40)
+	await _step(6)
+	await _shot_zoom("93b_impact_zoom", Rect2(250.0, 110.0, 520.0, 400.0), 2)
+	await _drop(main)
+
+	# 93c / 93d / 93e. 火球术(两下普攻接重击键 J J U): 火球在飞; 打中第一只怪炸开——头一下的核 / 后半程的烟
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	slime = _spawn_monster_at(main, "slime", Vector2(650.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	_pin_random(9302)
+	await _tap_action("attack")
+	await _tap_action("attack")
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Projectile, 40)
+	await _step(9)
+	await _shot_zoom("93c_fireball_zoom", Rect2(330.0, 230.0, 480.0, 260.0), 2)
+	await _until(func() -> bool: return _fx_count(main, "explosion") > 0, 60)
+	await _step(5)
+	await _shot_zoom("93d_explosion_zoom", Rect2(390.0, 150.0, 520.0, 440.0), 2)
+	await _step(12)
+	await _shot_zoom("93e_explosion_smoke", Rect2(390.0, 150.0, 520.0, 440.0), 2)
+	await _drop(main)
+
+	# 93f / 93g. 冰刃(普攻接两下重击键 J U U): 三根冰柱立着(近看最远的那根); 判定都没了之后冰柱还在化(它留 0.6 秒)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	for x: float in [490.0, 620.0, 780.0, 980.0]:
+		var mark := _spawn_monster_at(main, "slime", Vector2(x, lane + 96.0), 5000)
+		mark.facing = -1
+		mark.tag.poke()
+	await _step(3)
+	_pin_random(9303)
+	await _tap_action("attack")
+	await _tap_action("heavy_attack")
+	await _tap_action("heavy_attack")
+	await _until(func() -> bool: return _fx_count(main, "pillar") >= 3, 90)
+	await _step(10)
+	await _shot_zoom("93f_pillar_zoom", Rect2(590.0, 110.0, 430.0, 450.0), 2)
+	await _until(func() -> bool: return battle.hazards.is_empty(), 120)
+	await _step(24)
+	await _shot_zoom("93g_pillar_melting", Rect2(590.0, 110.0, 430.0, 450.0), 2)
+	await _drop(main)
+
+	# 93h. 雷击(→ + 技能键1): 头一下最亮的那一帧(近看)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	slime = _spawn_monster_at(main, "slime", Vector2(710.0, lane + 20.0), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(3)
+	_pin_random(9304)
+	await _tap_action("move_right")
+	await _tap_action("skill_1")
+	await _until(func() -> bool: return _fx_count(main, "thunder") > 0, 40)
+	await _step(3)
+	await _shot_zoom("93h_thunder_zoom", Rect2(450.0, 0.0, 520.0, 560.0), 2)
+	await _drop(main)
+
+	# 93i / 93j. 空间裂缝(← → → + 技能键1): 每一下打的时候裂缝亮一下、当中斩出一道横闪(等一拍刚落下的那一帧); 区域没了之后它合上
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	for spot: Vector2 in [Vector2(620.0, lane - 50.0), Vector2(880.0, lane + 70.0)]:
+		var pulled := _spawn_monster_at(main, "slime", spot, 5000)
+		pulled.facing = -1
+		pulled.tag.poke()
+	await _step(3)
+	_pin_random(9305)
+	await _tap_action("move_left")
+	await _tap_action("move_right")
+	await _tap_action("move_right")
+	await _tap_action("skill_1")
+	var opened := await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Field, 40)
+	var crack := _fx_find(battle.hazards[0], "rift") if opened else null
+	await _until(func() -> bool: return crack != null and crack.since_beat() >= 0.0 and crack.since_beat() < 0.07, 45)
+	await _shot_zoom("93i_rift_beat", Rect2(520.0, 0.0, 490.0, 500.0), 2)
+	await _until(func() -> bool: return battle.hazards.is_empty(), 240)
+	await _step(7)
+	await _shot_zoom("93j_rift_closing", Rect2(520.0, 0.0, 490.0, 500.0), 2)
+	await _drop(main)
+
+	# 93k. 魔法护盾(↓ ↑ + 技能键2): 光罩罩在人物身上(近看)
+	main = await _sorceress_scene(Vector2(640.0, lane))
+	battle = main.get_node("Battle")
+	await _clear_view(main)
+	await _step(3)
+	_pin_random(9306)
+	await _tap_action("move_down")
+	await _tap_action("move_up")
+	await _tap_action("skill_2")
+	await _until(func() -> bool: return _fx_count(main, "shield_ring") > 0, 40)
+	await _step(5)
+	await _shot_zoom("93k_shield_zoom", Rect2(440.0, 110.0, 400.0, 400.0), 2)
+	await _drop(main)
+
 func _ready() -> void:
 	# 语言定成英文, 存档换成截图脚本自己的文件(不动玩家真正的设置); 中文的那几张在最后。
 	# 游戏的存档同理: 截图里升级 / 捡东西都会存盘, 不能写进玩家真正的存档
@@ -5703,7 +5861,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / fx
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "monsters" or _part == "ai":
 		_real_spawns()   # 这两组用真的刷怪表(monsters 拍的是生成的怪物; ai 的 86k 拍的是游戏自己刷出来的怪怎么站位)
@@ -5810,8 +5968,10 @@ func _run_part() -> void:
 			await _capture_crit_final()
 		"reduction":
 			await _capture_reduction()
+		"fx":
+			await _capture_skill_fx()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / fx)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -9023,3 +9183,4 @@ func _capture_zh() -> void:
 	await _capture_effects()     # 89 ~ 89i
 	await _capture_crit_final()   # 90 ~ 90f
 	await _capture_reduction()    # 91 ~ 91g
+	await _capture_skill_fx()     # 93 ~ 93k

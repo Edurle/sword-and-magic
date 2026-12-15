@@ -84,3 +84,12 @@ func release_visual() -> void:
 		_visual.reparent(host)
 		(node as SkillFx).release()
 	_visual = null
+
+## 宿主换了一个节拍(持续区域每一下结算的时候, 见 Field): 画面是根节点带 SkillFx 的场景, 叫它的 beat()——画面里跟着节拍闪的东西
+## (空间裂缝每打一下亮一下、斩出一道横闪)从那以后的 since_beat 读。没挂画面 / 没写 visual 的什么都不做
+func beat_visual() -> void:
+	if _visual == null or _visual.get_child_count() == 0:
+		return
+	var node := _visual.get_child(0)
+	if node is SkillFx:
+		(node as SkillFx).beat()

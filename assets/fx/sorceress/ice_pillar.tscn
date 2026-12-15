@@ -1,42 +1,93 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
-[ext_resource type="Texture2D" path="res://assets/fx/glow.png" id="2_glow"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/ice_crystals.gdshader" id="2_sh"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_particle.gdshader" id="3_p"]
 
-[sub_resource type="Curve" id="Curve_down"]
-_data = [Vector2(0, 1), 0.0, -2.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
-point_count = 2
-[sub_resource type="Gradient" id="Gradient_tint"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_body"]
+shader = ExtResource("2_sh")
+shader_parameter/center = Vector2(0, 170)
+
+[sub_resource type="QuadMesh" id="QuadMesh_body"]
+size = Vector2(400, 400)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_bits"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 3
+
+[sub_resource type="Gradient" id="Gradient_bits"]
 offsets = PackedFloat32Array(0.0, 0.5, 1.0)
-colors = PackedColorArray(1, 1, 1, 1, 0.56, 0.9, 1, 1, 0.25, 0.66, 0.9, 0)
+colors = PackedColorArray(0.95, 0.99, 1, 1, 0.62, 0.86, 0.98, 1, 0.4, 0.7, 0.92, 0)
+
+[sub_resource type="Curve" id="Curve_bits"]
+_data = [Vector2(0, 1), 0.0, -0.8, 0, 0, Vector2(1, 0.5), -0.4, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_frost"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 0
+
+[sub_resource type="Gradient" id="Gradient_frost"]
+offsets = PackedFloat32Array(0.0, 0.4, 1.0)
+colors = PackedColorArray(0.95, 0.99, 1, 0.0, 0.9, 0.97, 1, 0.6, 0.8, 0.92, 1, 0)
+
+[sub_resource type="Curve" id="Curve_frost"]
+_data = [Vector2(0, 0.4), 0.0, 1.2, 0, 0, Vector2(0.3, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.6), 0.0, 0.0, 0, 0]
+point_count = 3
+
 [node name="IcePillar" type="Node2D"]
 script = ExtResource("1_fx")
 look = "pillar"
 
-[node name="Sparks" type="CPUParticles2D" parent="."]
+[node name="Body" type="MeshInstance2D" parent="."]
+position = Vector2(0, -170)
+mesh = SubResource("QuadMesh_body")
+material = SubResource("ShaderMaterial_body")
+
+[node name="Bits" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_bits")
 emitting = true
-amount = 18
-lifetime = 0.75
-texture = ExtResource("2_glow")
+amount = 16
+lifetime = 0.7
 one_shot = true
 explosiveness = 1.0
 randomness = 0.35
 local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(70, 6)
 direction = Vector2(0, -1)
-spread = 34.0
-gravity = Vector2(0.0, 820.0)
-initial_velocity_min = 140.0
-initial_velocity_max = 360.0
-angular_velocity_min = -180.0
-angular_velocity_max = 180.0
-linear_accel_min = 0.0
-linear_accel_max = 0.0
-damping_min = 0.0
-damping_max = 0.0
-scale_amount_min = 0.08
-scale_amount_max = 0.2
-scale_amount_curve = SubResource("Curve_down")
-color = Color(1, 1, 1, 1)
-color_ramp = SubResource("Gradient_tint")
+spread = 36.0
+gravity = Vector2(0, 820)
+initial_velocity_min = 150.0
+initial_velocity_max = 380.0
+angular_velocity_min = -260.0
+angular_velocity_max = 260.0
+scale_amount_min = 5.0
+scale_amount_max = 9.0
+scale_amount_curve = SubResource("Curve_bits")
+color_ramp = SubResource("Gradient_bits")
 use_fixed_seed = true
 seed = 41
+
+[node name="Frost" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_frost")
+emitting = true
+amount = 12
+lifetime = 1.1
+randomness = 0.4
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(100, 14)
+direction = Vector2(0, -1)
+spread = 24.0
+gravity = Vector2(0, -26)
+initial_velocity_min = 14.0
+initial_velocity_max = 40.0
+damping_min = 6.0
+damping_max = 16.0
+scale_amount_min = 3.0
+scale_amount_max = 8.0
+scale_amount_curve = SubResource("Curve_frost")
+color_ramp = SubResource("Gradient_frost")
+use_fixed_seed = true
+seed = 42

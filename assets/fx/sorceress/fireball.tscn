@@ -1,42 +1,55 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
-[ext_resource type="Texture2D" path="res://assets/fx/glow.png" id="2_glow"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fire_orb.gdshader" id="2_sh"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_particle.gdshader" id="3_p"]
 
-[sub_resource type="Curve" id="Curve_down"]
-_data = [Vector2(0, 1), 0.0, -2.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
-point_count = 2
-[sub_resource type="Gradient" id="Gradient_tint"]
-offsets = PackedFloat32Array(0.0, 0.35, 0.7, 1.0)
-colors = PackedColorArray(1, 0.98, 0.85, 1, 1, 0.84, 0.42, 1, 1, 0.48, 0.16, 1, 0.6, 0.1, 0.05, 0)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_body"]
+shader = ExtResource("2_sh")
+shader_parameter/center = Vector2(75, 0)
+
+[sub_resource type="QuadMesh" id="QuadMesh_body"]
+size = Vector2(340, 200)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_embers"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 0
+
+[sub_resource type="Gradient" id="Gradient_embers"]
+offsets = PackedFloat32Array(0.0, 0.4, 1.0)
+colors = PackedColorArray(1, 0.86, 0.5, 1, 1, 0.52, 0.18, 1, 0.85, 0.25, 0.1, 0)
+
+[sub_resource type="Curve" id="Curve_embers"]
+_data = [Vector2(0, 0.7), 0.0, 0.6, 0, 0, Vector2(0.2, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.1), 0.0, 0.0, 0, 0]
+point_count = 3
+
 [node name="Fireball" type="Node2D"]
 script = ExtResource("1_fx")
 look = "fireball"
 
-[node name="Sparks" type="CPUParticles2D" parent="."]
+[node name="Body" type="MeshInstance2D" parent="."]
+position = Vector2(-75, 0)
+mesh = SubResource("QuadMesh_body")
+material = SubResource("ShaderMaterial_body")
+
+[node name="Embers" type="CPUParticles2D" parent="."]
+position = Vector2(-40, 0)
+material = SubResource("ShaderMaterial_embers")
 emitting = true
-amount = 30
-lifetime = 0.45
-texture = ExtResource("2_glow")
-one_shot = false
-explosiveness = 0.0
+amount = 34
+lifetime = 0.42
 randomness = 0.35
 local_coords = false
-direction = Vector2(1, 0)
-spread = 22.0
-gravity = Vector2(0.0, -70.0)
-initial_velocity_min = 20.0
-initial_velocity_max = 70.0
-angular_velocity_min = -180.0
-angular_velocity_max = 180.0
-linear_accel_min = 0.0
-linear_accel_max = 0.0
-damping_min = 0.0
-damping_max = 0.0
-scale_amount_min = 0.08
-scale_amount_max = 0.2
-scale_amount_curve = SubResource("Curve_down")
-color = Color(1, 1, 1, 1)
-color_ramp = SubResource("Gradient_tint")
+direction = Vector2(-1, 0)
+spread = 32.0
+gravity = Vector2(0, -70)
+initial_velocity_min = 50.0
+initial_velocity_max = 150.0
+damping_min = 60.0
+damping_max = 150.0
+scale_amount_min = 3.0
+scale_amount_max = 7.0
+scale_amount_curve = SubResource("Curve_embers")
+color_ramp = SubResource("Gradient_embers")
 use_fixed_seed = true
 seed = 23

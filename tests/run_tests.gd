@@ -2255,6 +2255,9 @@ func _run() -> void:
 	await _test_sorceress_elements()
 	await _test_sorceress_skills()
 	await _test_sorceress_ui()
+	print("=== skill fx (task 113): the sorceress's effect scenes as shader effects - the seven scenes and their shaders (shared include, which uniforms they take, lifetimes, no pure white), and SkillFx's clock: a material per instance, t / k / since_beat pushed each physics frame, beat, letting go (looping emitters stop, k falls, frees itself), a field's beats ===")
+	await _test_skill_fx_config()
+	await _test_skill_fx_rules()
 	print("=== recovery cancel (task 68): once an attack / skill is past its cancel point a direction pressed since it began ends the rest of the motion - walking, dashing out of it, chaining / forced skills still first, buffs and cancel_from: false skills excepted; the config and its validation")
 	await _test_recovery_cancel_config()
 	await _test_recovery_cancel()
@@ -34554,6 +34557,8 @@ func _test_picture_world() -> void:
 ## 任务 66 给女巫师的六个技能(都是 class: sorceress): 重击 / 火球术 / 冰刃 / 雷击 / 空间裂缝 / 魔法护盾
 const SORCERESS_SKILLS := ["heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"]
 const SORCERESS_FX := "res://assets/fx/sorceress/"
+## 七个特效场景各是哪一种样子(SkillFx.look): 场景文件名(不带 .tscn)-> 样子
+const SORCERESS_LOOKS := {"heavy_strike": "impact", "fireball": "fireball", "fireball_hit": "explosion", "ice_pillar": "pillar", "thunder": "thunder", "void_rift": "rift", "magic_shield": "shield_ring"}
 
 ## 女巫师把任务 66 的六个技能都学了(重击天生 1 级, 别的学到 1 级): 技能栏空着, 技能栏的键只能靠指令放。MP 回满、关掉自然回复
 func _learn_sorceress(player: Player) -> void:
@@ -34846,16 +34851,15 @@ func _test_sorceress_config() -> void:
 		"SORCERESS CONFIG: a field's pull reaches the attack it builds (Void Rift 1100 px/s); other segments carry no pull and other skills carry no look; Ice Blades' three pillars carry the same scene at 0.7 / 0.95 / 1.2")
 	_check(SkillDB.errors.is_empty() and CharacterDB.errors.is_empty() and AilmentDB.errors.is_empty() and SkillDB.ids() == real_ids,
 		"SORCERESS CONFIG: the real tables are back after the broken ones, without errors")
-	# 七个场景各是哪一种样子(SkillFx.look): 场景文件名 -> 样子
-	var looks := {"heavy_strike": "impact", "fireball": "fireball", "fireball_hit": "explosion", "ice_pillar": "pillar", "thunder": "thunder", "void_rift": "rift", "magic_shield": "shield_ring"}
+	# 七个场景各是哪一种样子(SkillFx.look): 场景文件名 -> 样子(场景里挂着什么见 _test_skill_fx_config)
 	var scenes_ok := true
-	for file: String in looks:
+	for file: String in SORCERESS_LOOKS:
 		var path := SORCERESS_FX + file + ".tscn"
 		var made: Node = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else null
-		scenes_ok = scenes_ok and made is SkillFx and (made as SkillFx).look == looks[file] and made.get_child_count() == 1 and made.get_child(0) is CPUParticles2D
+		scenes_ok = scenes_ok and made is SkillFx and (made as SkillFx).look == SORCERESS_LOOKS[file]
 		if made != null:
 			made.free()
-	_check(scenes_ok, "SORCERESS CONFIG: the seven effect scenes exist and each one's root is a SkillFx")
+	_check(scenes_ok, "SORCERESS CONFIG: the seven effect scenes exist and each one's root is a SkillFx of its look")
 
 ## 搓招的规则(任务 66): 重击键、x x y / x y y 这种按键序列、对上了一半先等一步、不用学强制就能取消普攻、取最长的、没学 / 锁了 / 冷却中的、改键
 func _test_sorceress_commands() -> void:
@@ -36036,6 +36040,187 @@ func _test_sorceress_ui() -> void:
 	_check(clean, "SORCERESS UI: a swordsman's help panel names no heavy key and his skill tree shows none of the six (his tree is still 5 x 5)")
 	await _drop(main)
 
+
+# ================================================================================ 女巫师特效的着色器(任务 113)
+## 每一种样子的画面着色器在 assets/shaders/fx/ 里的文件名(不带 .gdshader)
+const FX_SHADERS := {"impact": "impact", "fireball": "fire_orb", "explosion": "fire_burst", "pillar": "ice_crystals", "thunder": "thunder_bolt", "rift": "void_rift", "shield_ring": "shield_dome"}
+const FX_SHADER_DIR := "res://assets/shaders/fx/"
+## 粒子着色器画的形状一共几种(shape 0 ~ 5: 光点 / 星芒 / 细针 / 冰屑 / 珠子 / 烟团)
+const FX_PARTICLE_SHAPES := 6
+
+## 着色器的代码里一个 float 的 uniform 写的默认值(没声明是 NAN; 引擎不把默认值报出来, 只能从代码里读)
+func _uniform_float(code: String, name: String) -> float:
+	var re := RegEx.new()
+	re.compile("uniform\\s+float\\s+" + name + "\\s*=\\s*([0-9.]+)")
+	var m := re.search(code)
+	return float(m.get_string(1)) if m != null else NAN
+
+## 着色器的代码里 source_color 的颜色写成纯白的那几个(RGB 都在 0.995 以上): V3 的画风防过曝光, 最亮的地方也留着颜色
+func _pure_whites(code: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var re := RegEx.new()
+	re.compile("uniform\\s+vec4\\s+(\\w+)\\s*:\\s*source_color\\s*=\\s*vec4\\(\\s*([0-9.]+)\\s*,\\s*([0-9.]+)\\s*,\\s*([0-9.]+)")
+	for m in re.search_all(code):
+		if float(m.get_string(2)) >= 0.995 and float(m.get_string(3)) >= 0.995 and float(m.get_string(4)) >= 0.995:
+			out.append(m.get_string(1))
+	return out
+
+## 材质里一个 float 参数现在的值(还没写进去过是 NAN——变异了之后红在断言上, 不是红在 float(null) 的脚本报错上)
+func _uniform_now(mat: ShaderMaterial, name: String) -> float:
+	var v: Variant = mat.get_shader_parameter(name)
+	return float(v) if v is float else NAN
+
+## 一份特效里那块四边形的画面(MeshInstance2D + ShaderMaterial)的材质; 没有是 null
+func _body_material(fx: Node) -> ShaderMaterial:
+	for c in fx.get_children():
+		if c is MeshInstance2D and (c as MeshInstance2D).material is ShaderMaterial:
+			return (c as MeshInstance2D).material as ShaderMaterial
+	return null
+
+## 七个场景和七个着色器(任务 113): 每个场景 = SkillFx 的根 + 一块四边形(这种样子的着色器, 共用的 common.gdshaderinc)+ 几路粒子
+## (小图画在 fx_particle.gdshader 里、种子写死); 着色器认 SkillFx.UNIFORMS 里的哪几个(只有空间裂缝认 since_beat)、
+## 活几秒和 LIFETIMES 是同一个数(一直播的没有 life); 颜色都不写纯白(着色器里的、粒子的渐变里的)
+func _test_skill_fx_config() -> void:
+	var structure := true
+	var shaders_ok := true
+	var whites: Array = []
+	for file: String in SORCERESS_LOOKS:
+		var look := str(SORCERESS_LOOKS[file])
+		var made: Node = (load(SORCERESS_FX + file + ".tscn") as PackedScene).instantiate()
+		if made is SkillFx:
+			var fx := made as SkillFx
+			var bodies := 0
+			var emitters := 0
+			var shaped := 0
+			for c in fx.get_children():
+				if c is MeshInstance2D:
+					var mat := (c as MeshInstance2D).material as ShaderMaterial
+					bodies += 1 if (c as MeshInstance2D).mesh is QuadMesh and mat != null and mat.shader != null and mat.shader.resource_path == FX_SHADER_DIR + str(FX_SHADERS[look]) + ".gdshader" else 0
+				elif c is CPUParticles2D:
+					var p := c as CPUParticles2D
+					var pm := p.material as ShaderMaterial
+					emitters += 1
+					shaped += 1 if p.use_fixed_seed and pm != null and pm.shader != null and pm.shader.resource_path == FX_SHADER_DIR + "fx_particle.gdshader" else 0
+					var shape: Variant = pm.get_shader_parameter("shape") if pm != null else null
+					structure = structure and shape is int and int(shape) >= 0 and int(shape) < FX_PARTICLE_SHAPES
+					for col: Color in (p.color_ramp as Gradient).colors:
+						if col.r >= 0.995 and col.g >= 0.995 and col.b >= 0.995:
+							whites.append("%s/%s" % [file, c.name])
+			structure = structure and fx.look == look and bodies == 1 and emitters >= 1 and shaped == emitters
+		else:
+			structure = false
+		made.free()
+		var sh: Shader = load(FX_SHADER_DIR + str(FX_SHADERS[look]) + ".gdshader")
+		var names: Array = SkillFx._taken(sh)
+		var life := float(SkillFx.LIFETIMES.get(look, 0.0))
+		var life_u := _uniform_float(sh.code, "life")
+		var one_shot := life > 0.0
+		shaders_ok = shaders_ok and (names.has("t") and names.has("k") and names.has("since_beat") == (look == "rift")
+			and sh.code.contains("#include \"common.gdshaderinc\"")
+			and ((one_shot and is_equal_approx(life_u, life)) or (not one_shot and is_nan(life_u))))
+		for w in _pure_whites(sh.code):
+			whites.append("%s:%s" % [str(FX_SHADERS[look]), w])
+	var shared: ShaderInclude = load(FX_SHADER_DIR + "common.gdshaderinc")
+	var helpers := true
+	for h in ["hash11", "vnoise", "fbm", "tri", "ease_out", "ease_back", "ramp4", "grain", "over", "soft_dot", "ellipse_d"]:
+		helpers = helpers and shared.code.contains(h + "(")
+	var particle: Shader = load(FX_SHADER_DIR + "fx_particle.gdshader")
+	_check(structure, "SKILL FX CONFIG: each of the seven scenes is a SkillFx of its look holding one quad mesh with its look's shader and one or more fixed-seed emitters whose material is the particle shader (shape 0 ~ %d)" % (FX_PARTICLE_SHAPES - 1))
+	_check(shaders_ok and helpers and SkillFx._taken(particle) == ["t"], "SKILL FX CONFIG: every look's shader includes common.gdshaderinc and takes t and k from SkillFx (the rift alone takes since_beat too); a one-shot look's life uniform equals SkillFx.LIFETIMES and a looping look declares none; the particle shader takes t alone")
+	_check(whites.is_empty(), "SKILL FX CONFIG: no colour is pure white - neither a shader's source_color defaults nor an emitter's gradient (the V3 look keeps colour in its brightest spots)  [%s]" % str(whites))
+
+## SkillFx 的时间(任务 113): 每份材质每个实例各一份(三根冰柱各走各的岁数)、每个物理帧把 t / k / since_beat 写进材质; beat() 记下节拍、放开之后不再记;
+## release() 停掉一直喷的粒子、k 从 1 退到 0(先慢后快)、收完自己没; 没贴图的粒子拿那张 2 x 2 的白图;
+## 持续区域每换一个节拍叫它 beat() 一下——出现的哪一下不算, 之后和每一下打在同一帧
+func _test_skill_fx_rules() -> void:
+	var got := await _spawn_witch()
+	var main: Node2D = got[0]
+	var player: Player = got[1]
+	var battle: BattleSpace = main.get_node("Battle")
+
+	# ---- 每份材质每个实例各一份, 岁数各走各的
+	var scene: PackedScene = load(SORCERESS_FX + "void_rift.tscn")
+	var a: SkillFx = scene.instantiate()
+	var b: SkillFx = scene.instantiate()
+	var raw: SkillFx = scene.instantiate()
+	var mr := _body_material(raw)
+	raw.free()
+	main.add_child(a)
+	await _step(6)
+	main.add_child(b)
+	await _step(6)
+	var ma := _body_material(a)
+	var mb := _body_material(b)
+	var ta := _uniform_now(ma, "t")
+	var tb := _uniform_now(mb, "t")
+	_check(ma != mb and ma != mr and mb != mr and absf(ta - 0.2) < 0.02 and absf(tb - 0.1) < 0.02 and ta - tb > 0.08
+		and _uniform_now(ma, "k") == 1.0 and _uniform_now(ma, "since_beat") == -1.0 and a.since_beat() == -1.0,
+		"SKILL FX: each effect owns its materials - three rifts never share one, so each keeps its own age (0.20 s and 0.10 s after 12 and 6 frames); k is 1 and since_beat -1 while nobody has let go or struck")
+	var dust := a.get_node("Dust") as CPUParticles2D
+	_check(dust.texture == SkillFx.white() and SkillFx.white().get_width() == 2 and SkillFx.white().get_height() == 2 and dust.emitting,
+		"SKILL FX: an emitter without a picture gets the shared 2 x 2 white one (the particle shader draws the sprite); a looping one emits while its host holds it")
+
+	# ---- 节拍: beat() 记下这一刻, since_beat 从那儿往上数、写进材质; 没叫过的是 -1; 放开之后叫了不算
+	a.beat()
+	await _step(3)
+	var sa := a.since_beat()
+	_check(sa > 0.03 and sa < 0.07 and is_equal_approx(_uniform_now(ma, "since_beat"), sa) and b.since_beat() == -1.0,
+		"SKILL FX: a beat marks the moment - since_beat counts up from it (0.05 s after 3 frames) and reaches the shader; an effect never beaten keeps -1")
+	b.release()
+	b.beat()
+	await _step(2)
+	var kb := _uniform_now(mb, "k")
+	_check(b.since_beat() == -1.0 and not (b.get_node("Dust") as CPUParticles2D).emitting and kb < 1.0 and kb > 0.9,
+		"SKILL FX: letting go stops the looping emitters and starts the shrink (k just under 1 after 2 frames of the rift's 0.35 s); a beat after that is ignored")
+	a.release()
+	var gone_a := await _until_freed(a, 30)
+	var gone_b := (not is_instance_valid(b)) or (await _until_freed(b, 30))   # 它先放开两帧, 多半已经没了
+	_check(gone_a and gone_b, "SKILL FX: a rift that was let go closes and frees itself within its 0.35 s")
+
+	# ---- 冰柱收尾: 留 0.6 秒, k 按平方曲线退(一半的时候 0.75), 退完自己没
+	var pillar: SkillFx = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
+	main.add_child(pillar)
+	await _step(2)
+	var mp := _body_material(pillar)
+	pillar.release()
+	await _step(18)
+	var half := _uniform_now(mp, "k") if is_instance_valid(pillar) else -1.0
+	await _step(12)
+	var holds := is_instance_valid(pillar)
+	var gone_pillar := (not holds) or (await _until_freed(pillar, 10))
+	_check(absf(half - 0.75) < 0.07 and holds and gone_pillar,
+		"SKILL FX: a pillar that was let go melts for its 0.6 s - k falls on a square curve (0.75 at half way), it is still there at 0.5 s and gone by 0.6 s")
+
+	# ---- 持续区域每换一个节拍叫画面 beat() 一下: 空间裂缝每半秒打一下, 第二、第三下的那一帧 since_beat 归零(出现的那一下不算)
+	var rift := SkillDB.skill("void_rift")
+	var target := _dummy(main, 584.0)
+	var taken := [0]
+	target.hit_taken.connect(func(_t: Entity, _atk: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	await _cast_now(main, SkillDB.attack(rift, 1))
+	var opened := await _until(func() -> bool: return not battle.hazards.is_empty() and battle.hazards[0] is Field, 30)
+	var field: Field = battle.hazards[0] if opened else null
+	var crack: SkillFx = _fx_of(field, "rift") if field != null else null
+	var at_open := crack.since_beat() if crack != null else -2.0
+	var first_at := -1
+	var wraps := 0
+	var hits_at_beats: Array = []
+	var last := -1.0
+	for i in 75:
+		await _step(1)
+		if crack == null or not is_instance_valid(crack):
+			break
+		var s := crack.since_beat()
+		if last < 0.0 and s >= 0.0:
+			first_at = i
+			hits_at_beats.append(taken[0])
+		elif last >= 0.0 and s < last:
+			wraps += 1
+			hits_at_beats.append(taken[0])
+		last = s
+	_check(opened and crack != null and at_open == -1.0 and first_at >= 27 and first_at <= 33 and wraps == 1 and hits_at_beats == [2, 3] and taken[0] == 3,
+		"FIELD BEAT: the rift's field beats its effect on every strike but the first - since_beat is -1 when it opens, first reads 0 on the frame of the 2nd strike (half a second in) and drops back on the 3rd;  [first at %d, wraps %d, hits %s]" % [first_at, wraps, str(hits_at_beats)])
+	await _clear_field(main)
+	await _drop(main)
 
 # ================================================================================ 后摇取消(任务 68)
 ## 后摇取消规则用的探针技能, 加在真的技能表后面(占技能树空着的四个格子: 第 7 / 8 行的右两列):

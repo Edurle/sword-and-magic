@@ -1,42 +1,127 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
-[ext_resource type="Texture2D" path="res://assets/fx/glow.png" id="2_glow"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fire_burst.gdshader" id="2_sh"]
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_particle.gdshader" id="3_p"]
 
-[sub_resource type="Curve" id="Curve_down"]
-_data = [Vector2(0, 1), 0.0, -2.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_body"]
+shader = ExtResource("2_sh")
+
+[sub_resource type="QuadMesh" id="QuadMesh_body"]
+size = Vector2(640, 640)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sparks"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 2
+
+[sub_resource type="Gradient" id="Gradient_sparks"]
+offsets = PackedFloat32Array(0.0, 0.45, 1.0)
+colors = PackedColorArray(1, 0.93, 0.7, 1, 1, 0.6, 0.2, 1, 0.9, 0.3, 0.1, 0)
+
+[sub_resource type="Curve" id="Curve_sparks"]
+_data = [Vector2(0, 1), 0.0, -1.6, 0, 0, Vector2(1, 0.3), -0.8, 0.0, 0, 0]
 point_count = 2
-[sub_resource type="Gradient" id="Gradient_tint"]
-offsets = PackedFloat32Array(0.0, 0.35, 0.7, 1.0)
-colors = PackedColorArray(1, 0.98, 0.85, 1, 1, 0.84, 0.42, 1, 1, 0.48, 0.16, 1, 0.6, 0.1, 0.05, 0)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_smoke"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 5
+
+[sub_resource type="Gradient" id="Gradient_smoke"]
+offsets = PackedFloat32Array(0.0, 0.45, 1.0)
+colors = PackedColorArray(0.66, 0.46, 0.42, 0.0, 0.6, 0.4, 0.38, 0.34, 0.5, 0.36, 0.38, 0.0)
+
+[sub_resource type="Curve" id="Curve_smoke"]
+_data = [Vector2(0, 0.6), 0.0, 0.6, 0, 0, Vector2(1, 1), 0.4, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_embers"]
+shader = ExtResource("3_p")
+shader_parameter/shape = 0
+
+[sub_resource type="Gradient" id="Gradient_embers"]
+offsets = PackedFloat32Array(0.0, 0.5, 1.0)
+colors = PackedColorArray(1, 0.9, 0.6, 1, 1, 0.55, 0.2, 1, 0.85, 0.25, 0.1, 0)
+
+[sub_resource type="Curve" id="Curve_embers"]
+_data = [Vector2(0, 1), 0.0, -0.6, 0, 0, Vector2(1, 0.2), -0.3, 0.0, 0, 0]
+point_count = 2
+
 [node name="FireballHit" type="Node2D"]
 script = ExtResource("1_fx")
 look = "explosion"
 
-[node name="Sparks" type="CPUParticles2D" parent="."]
+[node name="Body" type="MeshInstance2D" parent="."]
+mesh = SubResource("QuadMesh_body")
+material = SubResource("ShaderMaterial_body")
+
+[node name="Smoke" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_smoke")
 emitting = true
-amount = 30
-lifetime = 0.55
-texture = ExtResource("2_glow")
+amount = 10
+lifetime = 0.5
+one_shot = true
+explosiveness = 0.3
+randomness = 0.4
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(80, 46)
+direction = Vector2(0, -1)
+spread = 180.0
+gravity = Vector2(0, -50)
+initial_velocity_min = 30.0
+initial_velocity_max = 90.0
+damping_min = 20.0
+damping_max = 50.0
+scale_amount_min = 44.0
+scale_amount_max = 74.0
+scale_amount_curve = SubResource("Curve_smoke")
+color_ramp = SubResource("Gradient_smoke")
+use_fixed_seed = true
+seed = 31
+
+[node name="Sparks" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_sparks")
+emitting = true
+amount = 18
+lifetime = 0.5
 one_shot = true
 explosiveness = 1.0
 randomness = 0.35
 local_coords = true
+particle_flag_align_y = true
 direction = Vector2(0, -1)
 spread = 180.0
-gravity = Vector2(0.0, 420.0)
-initial_velocity_min = 160.0
-initial_velocity_max = 560.0
-angular_velocity_min = -180.0
-angular_velocity_max = 180.0
-linear_accel_min = 0.0
-linear_accel_max = 0.0
+gravity = Vector2(0, 420)
+initial_velocity_min = 260.0
+initial_velocity_max = 640.0
 damping_min = 200.0
-damping_max = 420.0
-scale_amount_min = 0.1
-scale_amount_max = 0.26
-scale_amount_curve = SubResource("Curve_down")
-color = Color(1, 1, 1, 1)
-color_ramp = SubResource("Gradient_tint")
+damping_max = 400.0
+scale_amount_min = 10.0
+scale_amount_max = 18.0
+scale_amount_curve = SubResource("Curve_sparks")
+color_ramp = SubResource("Gradient_sparks")
 use_fixed_seed = true
-seed = 31
+seed = 33
+
+[node name="Embers" type="CPUParticles2D" parent="."]
+material = SubResource("ShaderMaterial_embers")
+emitting = true
+amount = 12
+lifetime = 0.6
+one_shot = true
+explosiveness = 1.0
+randomness = 0.4
+local_coords = true
+direction = Vector2(0, -1)
+spread = 180.0
+gravity = Vector2(0, 220)
+initial_velocity_min = 120.0
+initial_velocity_max = 360.0
+damping_min = 120.0
+damping_max = 240.0
+scale_amount_min = 3.0
+scale_amount_max = 6.0
+scale_amount_curve = SubResource("Curve_embers")
+color_ramp = SubResource("Gradient_embers")
+use_fixed_seed = true
+seed = 34
