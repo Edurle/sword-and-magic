@@ -92,9 +92,14 @@ var hurt_radius := -1.0
 var attack: AttackDef = null
 ## 技能, 按配置里的顺序; 空 = 只有普攻(或者不会攻击)
 var skills: Array[Skill] = []
-## 暴击率 / 命中率 / 回避率(%), 怪物表里的 crit / hit / evasion, 不写是 0。怪物的暴击率物理 / 魔法共用, 暴击伤害是配置里的基数;
-## 命中率怎么算见 Entity.hit_chance
+## 暴击率 / 命中率 / 回避率(%), 怪物表里的 crit / hit / evasion, 不写是 0。怪物的暴击率物理 / 魔法共用; 命中率怎么算见 Entity.hit_chance
 var crit := 0.0
+## 暴击伤害的加成(%, 怪物表里的 crit_dmg, 不写是 0; 任务 78): 加在配置的基数上(CharacterDB.crit_damage, 150%);
+## 减益 / 增益的 crit_dmg 加在这上面(Monster._refresh_stats → Entity.crit_damage)
+var crit_damage := 0.0
+## 暴击抗性(%, 怪物表里的 crit_resist, 不写是 0, 可以是负的; 任务 78): 别人打自己的时候暴击率减这么多(见 BattleSpace._resolve);
+## 减益 / 增益的 crit_resist 加在这上面(→ Entity.crit_resist)
+var crit_resist := 0.0
 var accuracy := 0.0
 var evasion := 0.0
 ## 普攻出的条件之一(任务 64, 见 Monster._pick_move): 目标离自己的横向距离不超过它(另外还要招够得着目标的受击圆, 见 Monster._move_reaches);

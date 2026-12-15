@@ -126,8 +126,11 @@ var evasion := 0.0
 ## 暴击率(%): 打出的物理 / 魔法伤害有多大概率是暴击(见 crit_chance)。怪物的两个是同一个值(怪物表的 crit), 人物 = 配置的基础值 + 加成
 var crit_rate := 0.0
 var magic_crit_rate := 0.0
-## 暴击伤害的加成(%): 加在配置的基数上(见 crit_multiplier)。怪物是 0
+## 暴击伤害的加成(%): 加在配置的基数上(见 crit_multiplier)。人物 = 属性 crit_dmg 的合计, 怪物 = 怪物表的 crit_dmg + 减益 / 增益的(任务 78)
 var crit_damage := 0.0
+## 暴击抗性(%): 别人打自己的时候, 掷暴击用的暴击率减这么多(见 BattleSpace._resolve; 持续伤害的暴击那一掷也扣, 见 _dot_tick)。
+## 人物 = 属性 crit_resist 的合计, 怪物 = 怪物表的 crit_resist + 减益 / 增益的(任务 78); 可以是负的(更容易被暴击)
+var crit_resist := 0.0
 ## 属性强化 / 属性抗性(键 = ItemDB.ELEMENTS 的 id; 没有这一项 = 0): 自己打出去的、挨的那一种属性的攻击按它放大 / 减免(见 damage_taken)。
 ## 怪物是怪物表的 res(见 Monster.apply_def), 人物按装备和被动 / 增益 / 减益算(Player._refresh_stats)
 var element_power: Dictionary = {}
@@ -717,7 +720,7 @@ func can_take_ailment(def: AilmentDef) -> bool:
 ## 掷一次发动几率(见 AilmentDB.chance), 掷过了才 apply_ailment。BattleSpace 结算"打中了一下"之后调它, 返回有没有上。
 ## 死了 / 起身无敌的、这一种现在上不了的(见 can_take_ailment)不掷; warded = 这一下被对得上的护盾挡着(BattleSpace 在打之前记下, 把护盾打碎的那一下也算)——
 ## 它带的控制类也不掷(物理护盾 = 霸体不上控制, 魔法护盾下魔法伤害的控制效果无效), 减速类的(霜冻那种减属性的)也一样(见 AilmentDef.warded_blocks)
-func try_ailment(spec: Dictionary, source: Entity, warded := false) -> bool:
+func try_ailment(spec: Dictionary, source: Entity, warded := false, can_crit := false) -> bool:
 	var def := AilmentDB.ailment(str(spec["kind"]))
 	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
 		return false
@@ -726,15 +729,17 @@ func try_ailment(spec: Dictionary, source: Entity, warded := false) -> bool:
 	var level := AilmentDB.level_of(spec, source.combat_level())
 	if not AilmentDB.roll(spec, level, ailment_resist, combat_level(), is_immune_to(def.id)):
 		return false
-	return apply_ailment(spec, source)
+	return apply_ailment(spec, source, can_crit)
 
 ## 给自己上 spec 这一种异常状态(不掷几率: BattleSpace 掷过了才调它, 直接调是必中的), source = 谁上的。返回上没上。
 ## 和 DNF 的灼烧 / 眩晕一样持续 spec.time 秒(控制类的按异常等级和自己等级的差放大 / 缩小, 见 AilmentDB.duration)。
 ## 同一种的不叠加: 再上一次剩下的时间取长的、这一种的数值换成这一次的; 不同种的各走各的钟。
 ## 控制类的同时只挂一种, 再上一种就换掉原来的; 上上去的这一下手里的攻击作废、当场定住(受击硬直里的照旧走完它, 控制的钟已经在走了)。
 ## 持续伤害每一跳的伤害按 source 此刻的攻击力、自己此刻的防御和异常抗性算好, 之后不变(source 变强 / 死了都不回头改)。
+## can_crit(任务 78, 判定段的 dot_crit): 这一种持续伤害会暴击——把 source 此刻的暴击率(物理 / 魔法按这种异常状态的 magic)和暴击伤害也记下来, 每一跳按它掷(见 _dot_tick);
+## 不写 = 不暴击。再上一次换成这一次这一段写的。
 ## 死了 / 无敌的(起身期间)不上, 控制类的还有 can_take_ailment 那几条
-func apply_ailment(spec: Dictionary, source: Entity) -> bool:
+func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 	var def := AilmentDB.ailment(str(spec["kind"]))
 	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
 		return false
@@ -751,6 +756,8 @@ func apply_ailment(spec: Dictionary, source: Entity) -> bool:
 		a["per_tick"] = AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (float(defense) + float(magic_defense)) * 0.5, ailment_resist)
 		# 再上一次不重新等第一跳: 原来的节拍照走
 		a["tick"] = float(old.get("tick", AilmentDB.interval()))
+		if can_crit:
+			a["crit"] = {"chance": source.magic_crit_rate if def.magic else source.crit_rate, "mult": source.crit_multiplier()}
 	if def.controls():
 		for other in ailments.keys():
 			if other != def.id and (ailments[other]["def"] as AilmentDef).controls():
@@ -815,6 +822,10 @@ func _dot_tick(kind: String, a: Dictionary) -> void:
 	# 魔法护盾: 魔法的持续伤害(ailments.json 里 magic 的那几种: 中毒 / 灼烧 / 感电)不掉血——这一跳什么都不发生, 护盾没了接着跳
 	if (a["def"] as AilmentDef).magic and has_shield(CharacterDB.Shield.MAGIC):
 		return
+	# 会暴击的持续伤害(任务 78: 判定段写了 dot_crit, 上的时候记下了攻方的暴击率和暴击伤害, 见 apply_ailment): 每一跳掷一次, 暴击率里扣掉自己此刻的暴击抗性;
+	# 暴击的一跳 = 每跳的伤害 x 记下的暴击伤害(至少 2)。没写开关的段没有这一块, 照旧每跳一样多、不暴击
+	if a.has("crit") and randf() * 100.0 < crit_roll_chance(float((a["crit"] as Dictionary)["chance"]), crit_resist):
+		damage = maxi(2, roundi(float(damage) * float((a["crit"] as Dictionary)["mult"])))
 	# 上它的那个可能已经没了(烧着人物的怪死了、节点放掉了): 先看还在不在——被放掉的实例赋给有类型的变量会报错, 这一跳就哑了(任务 77 顺手修的)
 	var source: Entity = a["source"] if is_instance_valid(a["source"]) else null
 	var space := battle
@@ -925,6 +936,11 @@ func _suppression_against(_target: Entity) -> float:
 func crit_chance(hitbox: Hitbox) -> float:
 	return magic_crit_rate if hitbox.def.magic else crit_rate
 
+## 掷暴击用的暴击率(%): 攻方的暴击率(加上火的附加效果那几点之后)减去目标的暴击抗性, 夹在 0 以上(任务 78)。
+## 打中一下的(BattleSpace._resolve)和会暴击的持续伤害的一跳(_dot_tick)都走它
+static func crit_roll_chance(chance: float, resist: float) -> float:
+	return maxf(0.0, chance - resist)
+
 ## 自己打出去的暴击伤害是普通伤害的百分之多少: 配置里的基数(CharacterDB.crit_damage, 150 = 1.5 倍)加上自己的暴击伤害加成(crit_dmg)。
 ## 物理 / 魔法的暴击都乘它, 乘在伤害的最后一步(打中别人时按这个放大, 见 damage_taken)
 func crit_multiplier() -> float:
@@ -933,6 +949,7 @@ func crit_multiplier() -> float:
 # ---------------------------------------------------------------- 受击
 ## hitbox 这一下实际打在自己身上的伤害, 一步一个数(每一步各自四舍五入): 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
 ## 再按自己的防御力减免(魔法伤害按魔法防御力); 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale;
+## 打中的是自己的背面 / 自己在空中的, 再各乘背击 / 浮空的加成(任务 78, 见 Hitbox.back_mult / aerial_mult);
 ## 是暴击(crit)的话最后乘攻击者的暴击伤害(见 crit_multiplier)——暴击的乘数是最后一个乘数, 之后不再乘任何东西(任务 55)。
 ## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb)
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点)
@@ -946,6 +963,9 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var e := hitbox.def.element
 	if e != AttackDef.Element.NONE:
 		damage = maxi(1, roundi(float(damage) * CharacterDB.element_scale(hitbox.attacker.element_stat(e), element_stat(e, true))))
+	# 背击 / 浮空的加成(任务 78): 成立的才乘(乘数是 1 的那一步不动伤害), 各自四舍五入、至少 1; 在属强的后面、暴击的前面
+	damage = maxi(1, roundi(float(damage) * hitbox.back_mult(self)))
+	damage = maxi(1, roundi(float(damage) * hitbox.aerial_mult(self)))
 	# 暴击: 最后一步乘暴击伤害, 按打的人的算(它的暴击伤害加成), 不是自己的
 	if crit:
 		damage = maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier()))

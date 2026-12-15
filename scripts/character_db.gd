@@ -21,8 +21,11 @@ extends RefCounted
 ##   combat                 可选, 暴击和命中的规则, 不写的项取默认值:
 ##                          crit: {"physical": 物理暴击率的基础值(%), "magic": 魔法暴击率的基础值(%), "damage": 暴击伤害的基数(%, > 0; 150 = 1.5 倍)}
 ##                                人物的暴击率 = 基础值 + 加成(crit / mcrit, 见 ItemDB.STAT_INFO), 物理和魔法分开;
-##                                暴击伤害 = 减完防御(带属性的再乘完属强)的伤害 x (基数 + 加成 crit_dmg) / 100, 物理 / 魔法的暴击都乘它、
-##                                乘在伤害的最后一步(怪物的暴击也用这个基数; 怪物没有加成)
+##                                暴击伤害 = 减完防御(带属性的再乘完属强、背击 / 浮空的加成)的伤害 x (基数 + 加成 crit_dmg) / 100, 物理 / 魔法的暴击都乘它、
+##                                乘在伤害的最后一步(怪物打出的暴击也是基数 + 怪物表的 crit_dmg + 它身上减益 / 增益的 crit_dmg, 任务 78)
+##                          bonus: 背击 / 浮空的加成(任务 78, DNF 手游公式里的"背击伤害 1.1 / 浮空伤害 1.1"; 端游没有自带的加成, 所以不写是 0):
+##                                {"back": 打中背对着自己的目标时伤害 +%, "aerial": 打中空中的目标时伤害 +%}。判定段自己写的 back / aerial 加在这上面(AttackDef.back / aerial),
+##                                乘在属强的后面、暴击的前面(见 Hitbox.back_mult / aerial_mult、Entity.damage_taken)
 ##                          accuracy.gap: 等级压制(和 DNF 一样, 越级打怪容易 Miss): {"free": 怪物高出这么多级以内不扣命中,
 ##                                "per_level": 再每高一级扣几点命中(%), "max": 最多扣几点}
 ##                                只算在人物打怪上; 命中率的整个算法见 Entity.hit_chance
@@ -179,6 +182,9 @@ const DERIVED := {
 const DEFAULT_DIVISOR := 250.0
 ## 暴击伤害的基数的兜底值(%): 配置里缺了 / 写坏了用它。150 = 暴击是普通伤害的 1.5 倍
 const DEFAULT_CRIT_DAMAGE := 150.0
+## 背击 / 浮空的全局加成的兜底值(%): 配置里缺了 / 写坏了用它。0 = 和 DNF 端游一样没有自带的加成(任务 78)
+const DEFAULT_BACK_BONUS := 0.0
+const DEFAULT_AERIAL_BONUS := 0.0
 ## 属强的除数的兜底值: 配置里缺了 / 写坏了用它。220 = 22 点属强 10%
 const DEFAULT_ELEMENT_DIVISOR := 220.0
 ## 异常状态的几条规则的兜底值: 配置里缺了 / 写坏了用它们(和 DNF 一样: 200 抗性免疫、每级 2%、高 50 级免疫、控制时间每级 1%)
@@ -230,6 +236,9 @@ static var _monster_exp_per_level := 0.0
 static var _crit_physical := 0.0
 static var _crit_magic := 0.0
 static var _crit_damage := DEFAULT_CRIT_DAMAGE
+## 背击 / 浮空的全局加成(%): 打中背对着自己的 / 空中的目标时伤害加这么多, 判定段自己写的加在这上面(见 back_bonus / aerial_bonus; 任务 78)
+static var _back_bonus := DEFAULT_BACK_BONUS
+static var _aerial_bonus := DEFAULT_AERIAL_BONUS
 ## 等级压制: 高出 _supp_free 级以内不扣命中, 再每级扣 _supp_per_level, 最多扣 _supp_max(经验表的等级差是另一组, 见 exp.gap)
 static var _supp_free := 0
 static var _supp_per_level := 0.0
@@ -298,6 +307,8 @@ static func _reset() -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
 	_crit_damage = DEFAULT_CRIT_DAMAGE
+	_back_bonus = DEFAULT_BACK_BONUS
+	_aerial_bonus = DEFAULT_AERIAL_BONUS
 	_supp_free = 0
 	_supp_per_level = 0.0
 	_supp_max = 0.0
@@ -462,6 +473,8 @@ static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
 	_crit_damage = DEFAULT_CRIT_DAMAGE
+	_back_bonus = DEFAULT_BACK_BONUS
+	_aerial_bonus = DEFAULT_AERIAL_BONUS
 	_supp_free = 0
 	_supp_per_level = 0.0
 	_supp_max = 0.0
@@ -479,7 +492,7 @@ static func _parse_combat(v) -> void:
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area", "cooldown"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area", "cooldown", "bonus"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -488,6 +501,11 @@ static func _parse_combat(v) -> void:
 	if _crit_damage <= 0.0:
 		_fail("combat.crit.damage 要 > 0(暴击伤害的基数, 150 = 1.5 倍): '%s'" % str(crit.get("damage")))
 		_crit_damage = DEFAULT_CRIT_DAMAGE
+	# 背击 / 浮空的全局加成(任务 78): 不写 / 写坏了是 0(端游那样没有自带的加成); 写负的也当没写
+	var bonus := _block(v, "bonus")
+	_check_keys(bonus, ["back", "aerial"], "combat.bonus")
+	_back_bonus = _number(bonus.get("back", DEFAULT_BACK_BONUS), "combat.bonus.back", 0.0, DEFAULT_BACK_BONUS)
+	_aerial_bonus = _number(bonus.get("aerial", DEFAULT_AERIAL_BONUS), "combat.bonus.aerial", 0.0, DEFAULT_AERIAL_BONUS)
 	var accuracy := _block(v, "accuracy")
 	_check_keys(accuracy, ["gap"], "combat.accuracy")
 	var gap := _block(accuracy, "gap")
@@ -862,10 +880,20 @@ static func base_crit(magic := false) -> float:
 	return _crit_magic if magic else _crit_physical
 
 ## 暴击伤害的基数(%): 150 = 暴击是普通伤害的 1.5 倍。加成(crit_dmg)加在它上面; 物理 / 魔法的暴击都用它, 乘在伤害的最后一步;
-## 怪物打出的暴击也用这个基数(见 Entity.crit_multiplier)
+## 怪物打出的暴击也是基数 + 自己的加成(怪物表的 crit_dmg + 减益 / 增益的, 任务 78; 见 Entity.crit_multiplier)
 static func crit_damage() -> float:
 	ensure_loaded()
 	return _crit_damage
+
+## 背击 / 浮空的全局加成(%): 打中背对着自己的 / 空中的目标时伤害加这么多(任务 78; 判定段自己写的 back / aerial 加在这上面, 见 Hitbox.back_mult / aerial_mult)。
+## 不写是 0 = 和 DNF 端游一样没有自带的加成; DNF 手游的公式里是背击 1.1 / 浮空 1.1(配 10 / 10)
+static func back_bonus() -> float:
+	ensure_loaded()
+	return _back_bonus
+
+static func aerial_bonus() -> float:
+	ensure_loaded()
+	return _aerial_bonus
 
 ## 冷却缩减的上限(%): 冷却缩减 + 冷却恢复速度合起来, 冷却最短缩到技能表的 (1 - 它%)(任务 67; 倍率在 SkillBook.cooldown_scale_of 算)
 static func cooldown_cap() -> float:

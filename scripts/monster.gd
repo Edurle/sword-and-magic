@@ -183,7 +183,7 @@ func apply_def(p_def: MonsterDef) -> void:
 	# 没有减益时的各项: 怪物是怪物表里的值(防御不写是 0), 攻击力固定 100(召唤物的换成人物的, 见 Summon.inherit);
 	# 异常抗性是怪物表的 ailment_resist, 属抗是怪物表的 res(没有的属性是 0)
 	_base = {"move_speed": def.move_speed, "hit": def.accuracy, "evasion": def.evasion, "atk": 100.0, "matk": 100.0, "def": def.defense, "mdef": def.magic_defense,
-		"ailment_resist": def.ailment_resist, "crit": def.crit, "mcrit": def.crit}
+		"ailment_resist": def.ailment_resist, "crit": def.crit, "mcrit": def.crit, "crit_dmg": def.crit_damage, "crit_resist": def.crit_resist}
 	for id in ItemDB.ELEMENTS:
 		_base["res_" + id] = float(def.res.get(id, 0.0))
 	_refresh_stats()
@@ -245,6 +245,10 @@ func _refresh_stats() -> void:
 	# 暴击(任务 73): 怪物的暴击率物理 / 魔法共用, 所以 crit 两个都加; mcrit 只加魔法的那一个。夹在 0 以上
 	crit_rate = maxf(0.0, float(_base["crit"]) + float(s.get("crit", 0.0)))
 	magic_crit_rate = maxf(0.0, float(_base["mcrit"]) + float(s.get("crit", 0.0)) + float(s.get("mcrit", 0.0)))
+	# 暴击伤害的加成 / 暴击抗性(任务 78): 怪物表的 + 减益 / 增益 / 减速类异常状态的合计(暴击伤害 = 配置的基数 + 这个加成, 见 Entity.crit_multiplier;
+	# 抗性在掷暴击的地方扣, 见 BattleSpace._resolve)。召唤物的 crit_dmg 是照抄人物的(Summon.inherit 记在 _base 里)
+	crit_damage = float(_base.get("crit_dmg", 0.0)) + float(s.get("crit_dmg", 0.0))
+	crit_resist = float(_base.get("crit_resist", 0.0)) + float(s.get("crit_resist", 0.0))
 	element_power.clear()
 	element_resist.clear()
 	for i in ItemDB.ELEMENTS.size():

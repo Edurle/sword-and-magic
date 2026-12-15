@@ -43,6 +43,13 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 怪物这一边(怪 / 小弟)的招写了才自带——打中了掷 combat.element.effects 里这种属性的那一块(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕 / 暗的穿透魔法护盾,
 ## 段上自己写了同一种异常状态的不再掷, 见 BattleSpace._resolve)。不写 = 不自带, 异常状态照旧写在判定段的 ailment 上
 @export var element_effects := false
+## 背击 / 浮空的加成(%, 任务 78; 配置里判定段的 back / aerial, 技能和怪物的招的判定段都能写): 这一段打中了背对着攻击来的方向的目标(Hitbox.is_back_attack)/
+## 空中的目标时, 伤害再乘 (1 + (character.json 的 combat.bonus + 这个) / 100)——在属强的后面、暴击的前面(见 Entity.damage_taken)。0 = 这一段自己不加
+@export var back := 0.0
+@export var aerial := 0.0
+## 这一段带的持续伤害会暴击(任务 78; 配置里判定段的 dot_crit): 上了之后每一跳按上它的那一刻记下的暴击率 / 暴击伤害掷(见 Entity.apply_ailment / _dot_tick)。
+## 不写 = 不暴击(和 DNF 老版本的异常状态一样)。只有持续伤害类的异常状态看它
+@export var dot_crit := false
 @export var knockback := 658.0
 ## > 0 时把目标击飞到空中
 @export var launch := 0.0

@@ -43,6 +43,23 @@ var ground: HitArea:
 func is_crit(target: Entity) -> bool:
 	return crits.has(target)
 
+## 这一下打在 target 身上算不算背击(任务 78): 判定框挂着的那个(carrier: 放出去的近身判定 / 飞行物 / 持续区域; 直接拿来算伤害的时候就是攻击者自己)的朝向
+## 和 target 的朝向相同——target 背对着攻击来的方向。只看朝向, 不看站在哪一边
+func is_back_attack(target: Entity) -> bool:
+	return carrier.facing == target.facing
+
+## 背击的乘数: 是背击的话 1 + (character.json 的 combat.bonus.back + 这一段自己写的 back) / 100, 不是的话 1(Entity.damage_taken 乘在属强的后面、暴击的前面)
+func back_mult(target: Entity) -> float:
+	if not is_back_attack(target):
+		return 1.0
+	return 1.0 + (CharacterDB.back_bonus() + def.back) / 100.0
+
+## 浮空的乘数: target 在空中(被挑飞 / 跳起来的, 见 Entity.is_airborne; 倒地躺着的算在地上)的话 1 + (combat.bonus.aerial + 这一段的 aerial) / 100, 不在的话 1
+func aerial_mult(target: Entity) -> float:
+	if not target.is_airborne():
+		return 1.0
+	return 1.0 + (CharacterDB.aerial_bonus() + def.aerial) / 100.0
+
 ## 这一下攻击的伤害: AttackDef.damage 是 100 攻击力时的数值, 按攻击者的攻击力放大(魔法伤害按魔法攻击力), 再乘攻击者的伤害倍率
 ## (Entity.damage_scale: 人物的特殊能力条按档位给的, 按打中那一刻的温度算; 怪物是 1)。目标的防御不在这里算(见 Entity.damage_taken)。
 ## 飞行物 / 持续区域的攻击者也是施放的那个人

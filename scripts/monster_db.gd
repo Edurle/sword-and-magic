@@ -87,6 +87,11 @@ extends RefCounted
 ##       damage           可选: 伤害(100 攻击力时的整数, >= 0), 不写是 10; 也能写成 [1 级的值, 每级加多少](任务 73, 见下面"按等级写的数值")
 ##       knockback / launch / down / hitstop / stun   可选(>= 0), 不写取 AttackDef 的默认值(down 不写是 0: 击飞的落地后按默认时间倒地,
 ##                                    不击飞只写 down = 当场放倒, 见 AttackDef.down_time)
+##       back / aerial    可选(任务 78, >= 0 的百分数): 背击 / 浮空的加成——这一段打中了背对着攻击来的方向的目标(判定框挂着的那个和目标的朝向相同)/
+##                                    空中的目标时, 伤害再乘 (1 + (character.json 的 combat.bonus + 这个) / 100): 在属强的后面、暴击的前面(见 Hitbox.back_mult / aerial_mult)。
+##                                    不写是 0。近身 / 飞行物 / 持续区域的段能写, 召小弟 / 增益的段不能
+##       dot_crit         可选(任务 78): true = 这一段带的持续伤害会暴击——每一跳按上它的那一刻记下的暴击率 / 暴击伤害掷(见 Entity.apply_ailment / _dot_tick)。
+##                                    不写 = 不暴击(陷阱 / 可破坏物没有这个开关, 永远不暴击)
 ##       debuff           可选(近身 / 飞行物 / 持续区域都行): 打中了给目标上的减益 {"name": 英文名(翻译键), "time": 持续几秒(> 0),
 ##                                    "stats": {属性: 数值}}, 属性键同增益(ItemDB.STAT_INFO), 一般是负数(-30 的移速 = 慢 30%);
 ##                                    同名的减益不叠加, 规则见 Entity.apply_debuff。人物的 _refresh_stats 会把它并进能力
@@ -166,8 +171,11 @@ extends RefCounted
 ##                    挨打的击退 / 击飞照旧(要它推不动的另写 armor); 招里写了 lunge 的出招时照旧往前冲。召唤物 / 小弟写了它的也不跟着主人 / 不追人。
 ##                    顶层的 ai 块没有这一项(全是默认会走的怪)
 ##   crit / hit / evasion   可选: 暴击率 / 命中率 / 回避率(%), 都不写是 0。怪物的暴击率物理 / 魔法共用(物理 / 魔法的招都会暴击),
-##                    暴击伤害是配置里的基数(150%, 乘在伤害的最后一步), 怪物没有暴击伤害的加成
-##                    (character.json 的 combat.crit.damage)。命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
+##                    暴击伤害 = 配置的基数(150%, 乘在伤害的最后一步, character.json 的 combat.crit.damage)+ 下面的 crit_dmg。
+##                    命中 / 回避怎么算见 Entity.hit_chance; 怪打人物不吃等级压制
+##   crit_dmg         可选(任务 78): 暴击伤害的加成(%), 加在基数上(50 = 暴击是 2 倍)。不写是 0。减益 / 增益的 crit_dmg 加在这上面(Monster._refresh_stats)
+##   crit_resist      可选(任务 78): 暴击抗性(%): 别人打自己的时候暴击率减这么多(掷暴击的地方扣, 见 BattleSpace._resolve), 可以是负的。
+##                    不写是 0; 减益 / 增益的 crit_resist 加在这上面
 ##   scale            可选: 画面放大几倍(> 0)
 ##   tint             可选: 画面染成什么颜色(#rrggbb)。同一种怪的大号变色版(比如 Boss)不用另做场景
 ##   drop_table       可选: 掉落表的 id(data/drops.json 里 monsters 的 id); 不写 = 不掉东西
@@ -198,7 +206,7 @@ extends RefCounted
 
 ## 怪物条目里可以写的字段(ai: 这种怪的走位, 任务 74)
 const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
-	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "hit", "evasion", "scale", "tint", "drop_table", "exp",
+	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "crit_dmg", "crit_resist", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture", "ai"]
 ## 怪物表顶层的 ai 块里可以写的字段(走位的全局规矩, 任务 74) / 一种怪自己的 ai 块里可以写的(两个跟顶层的开关 + 任务 76 的 walk: 不走的怪)
 const AI_KEYS := ["posts", "flank", "row_gap", "rows", "dodge"]
@@ -209,15 +217,16 @@ const DEFAULT_AI_ROWS := 2
 ## 一招(普攻 / 技能)共有的字段(level: 这一招的等级, 任务 73)
 const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "element_effects", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
-const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
+const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "ailment", "visual"]
 ## 技能里可以写的字段(trigger: 触发条件, 任务 73)
 const SKILL_KEYS := ["name", "cooldown", "range", "weight", "trigger"] + MOVE_KEYS
 ## 单段简写的键(写了 hits 就不能再写它们)
-const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "ailment", "visual"]
+const SINGLE_HIT_KEYS := ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "ailment", "visual"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee)。召小弟(任务 72)的字段见 SUMMON_KEYS, 增益(任务 73)的见 HIT_BUFF_KEYS / BUFF_KEYS
 const HIT_KINDS := ["melee", "shot", "field", "summon", "buff"]
-## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆
-const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx", "visual"]
+## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
+## back / aerial / dot_crit = 背击 / 浮空的加成(%)和"这一段带的持续伤害会暴击"(任务 78)
+const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
 ## 小弟那一段只有这几个 + SUMMON_KEYS(小弟拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错, 同人物的技能)
@@ -577,6 +586,9 @@ static func _parse_monster(raw: Dictionary) -> void:
 	if raw.has("ai"):
 		_parse_monster_ai(raw["ai"], where, def)   # 这种怪自己的走位(任务 74): 不写的两个开关都是 -1(跟顶层的 ai)
 	def.crit = _number(raw.get("crit", 0.0), "%s 的 crit(暴击率)" % where, 0.0, 0.0)
+	# 暴击伤害的加成 / 暴击抗性(任务 78): 加成写得比 -100 还小的(暴击的乘数要压到 0 以下)当没写; 抗性可以是负的
+	def.crit_damage = _number(raw.get("crit_dmg", 0.0), "%s 的 crit_dmg(暴击伤害的加成)" % where, -100.0, 0.0)
+	def.crit_resist = _number(raw.get("crit_resist", 0.0), "%s 的 crit_resist(暴击抗性)" % where, -INF, 0.0)
 	def.accuracy = _number(raw.get("hit", 0.0), "%s 的 hit(命中率)" % where, 0.0, 0.0)
 	def.evasion = _number(raw.get("evasion", 0.0), "%s 的 evasion(回避率)" % where, 0.0, 0.0)
 	def.scale = _number(raw.get("scale", 1.0), "%s 的 scale" % where, -INF, 1.0)
@@ -729,6 +741,7 @@ static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictio
 	}
 	for key in ["knockback", "launch", "down", "hitstop", "stun"]:
 		hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
+	_parse_bonuses(e, hit, label)
 	var area := HitArea.parse(e.get("area", null), "%s 的 area" % label, _fail)
 	if area != null:
 		hit["area"] = area
@@ -739,6 +752,13 @@ static func _single_hit(e: Dictionary, label: String, duration: float) -> Dictio
 	if e.has("visual"):
 		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "center")
 	return hit
+
+## 判定段的背击 / 浮空的加成(%, 任务 78)和"这一段带的持续伤害会暴击"的开关(dot_crit): 不写是 0 / 不暴击, 写坏了的报一条、当没写。
+## 普攻的单段简写和 hits 里的每一段都走它
+static func _parse_bonuses(e: Dictionary, hit: Dictionary, label: String) -> void:
+	for pair: Array in [["back", "背击的加成"], ["aerial", "浮空的加成"]]:
+		hit[pair[0]] = _number(e.get(pair[0], 0.0), "%s 的 %s(%s)" % [label, pair[0], pair[1]], 0.0, 0.0)
+	hit["dot_crit"] = _flag(e.get("dot_crit", false), "%s 的 dot_crit(持续伤害会暴击)" % label)
 
 ## hits 里的判定段。写坏了的值换成能用的; 整段都不是一个对象的是空字典(跳过这一段)。
 ## last_to = 上一段占到什么时候(近身判定占着 from ~ to, 别的只占 from 那一瞬间), 和它在时间上重叠了报错
@@ -800,6 +820,7 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 			hit["damage"] = _whole(e.get("damage", d.damage), "%s 的 damage" % label, 0, d.damage)
 		for key in ["knockback", "launch", "down", "hitstop", "stun"]:
 			hit[key] = _number(e.get(key, d.get(key)), "%s 的 %s" % [label, key], 0.0, float(d.get(key)))
+		_parse_bonuses(e, hit, label)
 	if kind == AttackDef.Kind.SHOT:
 		var speed := _number(e.get("speed", 0.0), "%s 的 speed" % label, 0.0, 0.0)
 		_positive(speed, "%s 的 speed" % label)
@@ -1059,6 +1080,9 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.magic = move.magic
 	a.element = move.element
 	a.element_effects = move.element_effects   # 自带属性的附加效果(任务 77): 和属性一样是整招的, 每一段都带
+	a.back = float(hit.get("back", 0.0))   # 背击 / 浮空的加成、这一段带的持续伤害会暴击(任务 78): 召小弟 / 增益的段没有这三样
+	a.aerial = float(hit.get("aerial", 0.0))
+	a.dot_crit = bool(hit.get("dot_crit", false))
 	a.cast_time = move.cast_time   # 读条(任务 70): 出招的时候读的是第一段上的
 	a.cast_armor = move.cast_armor
 	a.fx_color = move.fx_color

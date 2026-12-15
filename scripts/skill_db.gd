@@ -21,6 +21,7 @@ extends RefCounted
 ##                         area          可选(任务 64): 这一段在地上的范围, 写法同技能判定段的 area(见下面); 不写 = 矩形, 横向照 box、纵深一格
 ##                         damage        可选: 攻击力的百分比(>= 0 的数, 取整)
 ##                         knockback / launch / down / hitstop / stun / lunge   可选(>= 0)
+##                         back / aerial 可选(任务 78, >= 0 的百分数): 背击 / 浮空的加成——这一段打中背对着自己的 / 空中的目标时伤害加这么多(同技能的判定段)
 ##                         down          可选: 这一段把目标放倒多久(秒); 不击飞只写 down = 当场放倒, 击飞的不写 = 落地后按默认时间倒地(见 AttackDef.down_time)
 ##                         cancel_from   可选: 取消点——最早什么时候可以接着打下一段(秒, >= to; 接早了会掐掉这一下的判定); 不写是 to。
 ##                                       也是后摇能用移动取消的最早时刻(任务 68)
@@ -112,7 +113,10 @@ extends RefCounted
 ##   hits     判定段, 至少一段, 时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西",
 ##             kind 决定是哪一种(见下面), 不写是 melee。下面几段的 from 都是从动作开始算的秒数
 ##             melee / shot / field 共有: damage(value, 100 攻击力的百分比), knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值),
-##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff / ailment(可选, 见下面)
+##                                  down(value, 不写是 0: 击飞的落地后按默认时间倒地), debuff / ailment(可选, 见下面),
+##                                  back / aerial(可选, 任务 78: 背击 / 浮空的加成 %, 能按级写成 value; 打中背对着自己的 / 空中的目标时伤害加这么多, 加在 character.json 的 combat.bonus 上,
+##                                  在属强的后面、暴击的前面, 见 Hitbox.back_mult / aerial_mult), dot_crit(可选, 任务 78: true = 这一段带的持续伤害会暴击, 每一跳按上它的那一刻记下的暴击率 / 暴击伤害掷;
+##                                  不写不暴击)。召唤物那一段这几个都不能写
 ##   melee(不写 kind): 近身判定, 到了 from 放出去一个不动的判定区(Strike, 静止的弹幕)。to = 它没了的时刻(秒, > from, <= cast.duration);
 ##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底。高度那两个管打多高(要和目标身体的高度重合);
 ##             横向那两个在不写 area 时也是地上的范围的横向
@@ -207,8 +211,8 @@ const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time",
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
-## visual = 这一段放出去的东西自己的画面(任务 66)
-const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "debuff", "ailment", "fx", "visual"]
+## visual = 这一段放出去的东西自己的画面(任务 66); back / aerial / dot_crit = 背击 / 浮空的加成(% 能按级写成成对的)和"这一段带的持续伤害会暴击"(任务 78)
+const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
@@ -223,7 +227,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 接下一段 / 强制接技能 / 后摇取消共用; 空中攻击只有后摇取消用得上)
-const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "lunge", "cancel_from", "fx", "sound"]
+const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
 const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
@@ -407,6 +411,14 @@ static func _scaled(v, where: String, max_rank: int, min_value: float, strictly 
 		_number(s.base, first, min_value)
 		if max_rank > 1:
 			_number(top, last, min_value)
+	return s
+
+## 判定段的背击 / 浮空的加成(任务 78): 同 _scaled(数, 或者 [1 级的值, 每级加多少]), 但写坏了的(负的 / 不是数: _scaled 已经报了)当没写——加成不当负的用
+static func _bonus(v, where: String, max_rank: int) -> SkillDef.Scaled:
+	var before := errors.size()
+	var s := _scaled(v, where, max_rank, 0.0)
+	if errors.size() > before:
+		s = SkillDef.Scaled.new()
 	return s
 
 ## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
@@ -1042,7 +1054,7 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
 	a.area = HitArea.parse(raw.get("area", null), "%s 的 area" % where, _fail)
 	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
-	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge"]:
+	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge", "back", "aerial"]:
 		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
 	if raw.has("fx"):
 		a.fx = ArtFx.parse(raw["fx"], "%s 的 fx" % where, _fail)
@@ -1135,6 +1147,10 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			hit["down"] = _scaled(e.get("down", 0.0), "%s 的 down" % label, def.max_rank, 0.0)
 			hit["hitstop"] = _scaled(e.get("hitstop", DEFAULT_HITSTOP), "%s 的 hitstop" % label, def.max_rank, 0.0)
 			hit["stun"] = _scaled(e.get("stun", DEFAULT_STUN), "%s 的 stun" % label, def.max_rank, 0.0)
+			# 背击 / 浮空的加成(任务 78, >= 0, 能按级写成成对的)和"这一段带的持续伤害会暴击"(不写 = 不暴击)
+			hit["back"] = _bonus(e.get("back", 0), "%s 的 back(背击的加成)" % label, def.max_rank)
+			hit["aerial"] = _bonus(e.get("aerial", 0), "%s 的 aerial(浮空的加成)" % label, def.max_rank)
+			hit["dot_crit"] = _flag(e.get("dot_crit", false), "%s 的 dot_crit(持续伤害会暴击)" % label)
 			var debuff := _parse_debuff(e.get("debuff", null), def.max_rank, label)
 			if not debuff.is_empty():
 				hit["debuff"] = debuff
@@ -1729,6 +1745,9 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 				a.down = (hit["down"] as SkillDef.Scaled).at(rank)
 				a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
 				a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
+				a.back = (hit["back"] as SkillDef.Scaled).at(rank)   # 背击 / 浮空的加成、这一段带的持续伤害会暴击(任务 78)
+				a.aerial = (hit["aerial"] as SkillDef.Scaled).at(rank)
+				a.dot_crit = bool(hit["dot_crit"])
 				a.debuff = debuff(hit, rank)
 				a.ailment = ailment(hit, rank)
 		a.skill = def.id
@@ -1818,7 +1837,15 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			if hit.has("debuff"):
 				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, def.max_rank)})
 			if hit.has("ailment"):
-				lines.append({"label": I18n.t(AilmentDB.ailment(str(hit["ailment"]["kind"])).display_name), "text": _ailment_text(hit["ailment"], now, def.max_rank)})
+				var text := _ailment_text(hit["ailment"], now, def.max_rank)
+				if bool(hit["dot_crit"]):   # 这一段带的持续伤害会暴击(任务 78): 那一行末尾写上
+					text += "  ·  " + I18n.t("can crit")
+				lines.append({"label": I18n.t(AilmentDB.ailment(str(hit["ailment"]["kind"])).display_name), "text": text})
+			# 背击 / 浮空的加成(任务 78): 写了的(这一级或者下一级不是 0)各列一行
+			for pair: Array in [["back", "Back attack"], ["aerial", "Aerial"]]:
+				var bonus: SkillDef.Scaled = hit[pair[0]]
+				if bonus.at(now) != 0.0 or (now < def.max_rank and bonus.at(now + 1) != 0.0):
+					lines.append({"label": I18n.t(pair[1]), "text": _pair(bonus, now, def.max_rank, "+%d%%")})
 	elif def.type == SkillDef.Type.BUFF:
 		# 持续时间: 有属性加成 / 护盾的才有时限(只回血的放完就完了)
 		if not def.stats.is_empty() or not def.shields.is_empty():

@@ -6,9 +6,10 @@ extends Node
 ##   攻击命中: 这一段在地上的范围(矩形 / 圆 / 椭圆, HitArea)碰到目标的受击圆(圆心 = 脚底), 并且判定的高度和目标身体的高度重合(_resolve_hits, Hitbox.reaches;
 ##             任务 64: 老规则"同一个纵深格 + 判定框和包围盒相交"是它的简化); 死了 / 无敌的(起身期间)目标打不到
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
-##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起(物理 / 魔法伤害都会暴击)
-##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 带属性的再乘属强, 暴击最后乘暴击伤害(暴击的乘数是最后一步;
-##             Hitbox.damage / Entity.damage_taken);
+##             什么都不发生, 发 hit_missed; 掷过了再掷暴击(物理 / 魔法分开, 见 Entity.crit_chance), 暴击的伤害 x 1.5 起(物理 / 魔法伤害都会暴击);
+##             目标的暴击抗性从暴击率里扣(任务 78, Entity.crit_roll_chance)
+##   伤害: 判定框的伤害按攻击者的攻击力放大, 再按目标的防御力减免, 带属性的再乘属强, 打中了背对着自己的 / 空中的目标再乘背击 / 浮空的加成(任务 78, Hitbox.bonus_mult),
+##             暴击最后乘暴击伤害(暴击的乘数是最后一步; Hitbox.damage / Entity.damage_taken);
 ##             目标带着对得上的护盾时先从盾值里扣、扣完的部分才掉 HP(Entity._absorb, 任务 54), hit_landed 的 damage 是实际掉的 HP
 ##   护盾: 结算一下之前先记下它被哪种护盾挡着(Entity.shield_against)——把护盾打碎的那一下也算它挡着的: 没有受击反应, 它带的减益 / 控制类异常状态也上不了
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 被魔法护盾挡着的魔法那一下带的减益上不了
@@ -285,10 +286,12 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var innate := attacker.team == Entity.Team.PLAYER or hitbox.def.element_effects
 			var effect := CharacterDB.element_effect(hitbox.def.element) if innate else {}
 			# 暴击: 物理伤害看攻方的物理暴击率, 魔法伤害看魔法暴击率。记在判定框上, 听 hit_landed / hit_taken 的人自己查。
-			# 火的附加效果: 目标是灼烧状态的时候, 人物的任何一下(任何伤害类型、带不带属性)暴击率再加几点; 怪物这一边只有自带附加效果的那一招也加
+			# 火的附加效果: 目标是灼烧状态的时候, 人物的任何一下(任何伤害类型、带不带属性)暴击率再加几点; 怪物这一边只有自带附加效果的那一招也加。
+			# 目标的暴击抗性(任务 78, Entity.crit_resist)最后从里面扣掉, 夹在 0 以上(同 Entity.crit_roll_chance)
 			var crit_chance := attacker.crit_chance(hitbox)
 			if innate and target.has_ailment(CharacterDB.BURN_ID):
 				crit_chance += CharacterDB.burn_crit()
+			crit_chance = Entity.crit_roll_chance(crit_chance, target.crit_resist)
 			var crit := randf() * 100.0 < crit_chance
 			if crit:
 				hitbox.crits[target] = true
@@ -306,7 +309,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				debuff_applied.emit(target, hitbox.def.debuff, attacker)
 			# 打中了, 判定段上带着异常状态的: 掷发动几率, 上了就挂在目标身上(目标被这一下打死了 / 是起身无敌的不上; 霸体、浮空 / 倒地的不上控制,
 			# 被护盾挡着的那一下带的控制类也不上)
-			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, shield >= 0):
+			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, shield >= 0, hitbox.def.dot_crit):
 				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
 			# 属性自带的异常状态(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕): 段上已经写了同一种的不再掷(按它自己写的几率)
 			for spec: Dictionary in effect.get("ails", []):

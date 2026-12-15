@@ -2198,6 +2198,9 @@ func _run() -> void:
 	await _test_crit_accuracy()
 	print("=== critical damage: the base is 150% plus the crit_dmg stat for physical and magic alike, and the critical multiplier is the last step of the damage ===")
 	await _test_crit_damage()
+	await _test_crit_final_config()
+	await _test_crit_final_rules()
+	await _test_crit_final_ui()
 	print("=== combo counter & damage numbers: hits the player's side lands add up under the top-right map and time out (config, rules, UI, Chinese / English); a critical hit's number is red and bigger ===")
 	await _test_combo_counter()
 	print("=== digit images: damage numbers and the combo count are built from pictures of the digits (data/digits.json) - physical red / magic orange / swallowed by a shield white, critical hits bigger, the combo count pops on every hit, the unit hit / 击 as pictures, whatever is not configured falls back to the font ===")
@@ -21941,7 +21944,7 @@ func _test_crit_accuracy() -> void:
 	data["combat"] = {
 		"crit": {"physical": -1, "magic": "lots", "damage": 0, "luck": 1},
 		"accuracy": {"gap": {"free": -2, "per_level": -1, "max": "lots"}, "extra": 1},
-		"bonus": 1,
+		"luck": 1,
 	}
 	CharacterDB._reset()
 	CharacterDB._parse(data)
@@ -21949,7 +21952,7 @@ func _test_crit_accuracy() -> void:
 	var bad := CharacterDB.errors
 	_check(bad.size() == 9 and _reports(bad, "combat.crit.physical") and _reports(bad, "combat.crit.magic") and _reports(bad, "combat.crit.damage 要 > 0")
 		and _reports(bad, "combat.crit 里有不认识的字段 'luck'") and _reports(bad, "combat.accuracy.gap.free") and _reports(bad, "combat.accuracy.gap.per_level")
-		and _reports(bad, "combat.accuracy.gap.max") and _reports(bad, "combat.accuracy 里有不认识的字段 'extra'") and _reports(bad, "里有不认识的字段 'bonus'"),
+		and _reports(bad, "combat.accuracy.gap.max") and _reports(bad, "combat.accuracy 里有不认识的字段 'extra'") and _reports(bad, "里有不认识的字段 'luck'"),
 		"COMBAT VALIDATION: every problem in a broken combat block is reported (negative / non-numeric rates, a zero damage base, unknown fields; expected 9)  %s" % str(bad))
 	_check(CharacterDB.base_crit() == 0.0 and CharacterDB.base_crit(true) == 0.0 and CharacterDB.crit_damage() == 150.0 and CharacterDB.hit_suppression(40) == 0.0,
 		"COMBAT VALIDATION: broken values fall back to usable ones (no base crit, 150% critical damage, no level suppression)")
@@ -22510,6 +22513,633 @@ func _test_crit_damage() -> void:
 	_check(applied and per_tick == 13 and ticks.size() == 1 and ticks[0] == 13 and target.hp == before - 13 and lands.is_empty(),
 		"CRIT: damage over time never crits - with a 100%% critical rate a burn (40%% of 100 magic attack a second) still ticks for 13 and is not a hit  [tick %d, hp %d]" % [per_tick, target.hp])
 	await _drop(main)
+
+# ---------------------------------------------------------------- 暴击的收尾(任务 78)
+## 任务 78 用的怪物(探针, 只在内存里; 测完 MonsterDB._reset() 再 ensure_loaded() 读回真的)。都拿史莱姆 / 召唤物的画面、生命 300,
+## 普攻是一下 20 的近身判定(不击退不顿帧):
+##   t_savage     暴击伤害的加成 crit_dmg 50、暴击抗性 crit_resist 30
+##   t_ambusher   普攻的判定段写了 back 100(打中背对着自己的目标伤害翻倍)
+##   t_rear       一个技能: 第一段写了 back 25 / aerial 50 / dot_crit(带着灼烧), 第二段什么都不写
+##   t_crit_mate  召唤物(ally): 一招不带任何加成的飞行物
+func _crit_final_monsters() -> Array:
+	var chop := func(extra: Dictionary) -> Dictionary:
+		var hit := {"active_from": 0.1, "active_to": 0.2, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0}
+		for key in extra:
+			hit[key] = extra[key]
+		return hit
+	return [
+		{"id": "t_savage", "name": "T Savage", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "crit_dmg": 50.0, "crit_resist": 30.0, "attack": chop.call({})},
+		{"id": "t_ambusher", "name": "T Ambusher", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10, "attack": chop.call({"back": 100.0})},
+		{"id": "t_rear", "name": "T Rear", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10,
+			"skills": [{"name": "T Rear Strike", "cooldown": 1, "range": [0, 900], "duration": 0.5, "hits": [
+				{"from": 0.1, "to": 0.2, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0, "back": 25.0, "aerial": 50.0, "dot_crit": true,
+					"ailment": {"kind": "burn", "chance": 100, "time": 3.0, "damage": 40.0}},
+				{"from": 0.25, "to": 0.35, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0}]}]},
+		{"id": "t_crit_mate", "name": "T Crit Mate", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 40,
+			"skills": [{"name": "T Mate Bolt", "cooldown": 1, "range": [0, 900], "duration": 0.4,
+				"hits": [{"kind": "shot", "from": 0.1, "speed": 900, "range": 900, "box": [0, 0, 60, 80], "damage": 3, "knockback": 0, "hitstop": 0, "stun": 0}]}]},
+	]
+
+
+## 真的怪物表 + 任务 78 的探针(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_crit_final_monsters() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_crit_final_monsters())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+
+## 任务 78 用的技能(探针; 界面测试用): 把只回血的 Second Wind 换成一个写了 back(按级 20 / +5)/ aerial 10 / dot_crit 的攻击技能 v_crit。
+## 用完 SkillDB._reset() 再 ensure_loaded() 读回真的
+func _crit_final_skills() -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_crit", "name": "V Crit", "type": "attack", "icon": "res://icon.svg", "desc": "Probe.", "max_rank": 5, "req_level": 1, "req_sp": 1, "requires": [], "pos": [4, 1], "mp": 5,
+				"cooldown": 3.0, "cast": {"anim": "attack", "duration": 0.5},
+				"hits": [{"from": 0.1, "to": 0.2, "box": [5, 0, 241, 137], "damage": [100, 10], "knockback": 0, "hitstop": 0, "stun": 0,
+					"back": [20, 5], "aerial": 10, "dot_crit": true, "ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": 40}}]})
+			continue
+		list.append(s)
+	sd["skills"] = list
+	return sd
+
+
+## 暴击的收尾(任务 78)的配置和校验: 属性键 crit_resist; character.json 的 combat.bonus; 怪物表的 crit_dmg / crit_resist 和判定段的 back / aerial / dot_crit
+## (普攻的单段简写和 hits 里的段); 技能表的判定段(能按级写成成对的)和人物的连击; 召小弟 / 增益 / 召唤物的段不能写; 真表里一样都没写
+func _test_crit_final_config() -> void:
+	# ---- 属性键
+	var stat_info: Dictionary = ItemDB.STAT_INFO   # 先接出来再查: 直接写 ItemDB.STAT_INFO["crit_resist"] 是编译期求值的常量表达式, 键没了整份测试脚本都读不上(变异检查里那一处成了解析错的红)
+	_check(stat_info.has("crit_resist") and stat_info["crit_resist"]["kind"] == "pct" and ItemDB.format_stat("crit_resist", 5.0) == "+5%"
+		and ItemDB.format_stat("crit_resist", -2.0) == "-2%", "CRIT FINAL CONFIG: crit_resist is a stat key (a percentage, printed like the other percentage stats)")
+
+	# ---- character.json 的 combat.bonus: 真表里是 0 / 0(端游那样没有自带的加成); 写坏了的报一条、当没写
+	CharacterDB.ensure_loaded()
+	var cdata: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	_check(CharacterDB.errors.is_empty() and CharacterDB.back_bonus() == 0.0 and CharacterDB.aerial_bonus() == 0.0 and (cdata["combat"] as Dictionary).has("bonus"),
+		"CRIT FINAL CONFIG: combat.bonus in character.json is back 0 / aerial 0 - no built-in back-attack or aerial bonus, like the PC game (the mobile formula's 1.1 / 1.1 would be 10 / 10)  %s"
+		% str(CharacterDB.errors))
+	var bonus_ok := true
+	for bad: Variant in [-5, "lots", true]:
+		(cdata["combat"] as Dictionary)["bonus"] = {"back": bad, "aerial": 10}
+		CharacterDB._reset()
+		CharacterDB._parse(cdata)
+		CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真的配置文件
+		bonus_ok = bonus_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.bonus.back") and CharacterDB.back_bonus() == 0.0 and CharacterDB.aerial_bonus() == 10.0
+	(cdata["combat"] as Dictionary)["bonus"] = {"back": 10, "aerial": -5}
+	CharacterDB._reset()
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	bonus_ok = bonus_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.bonus.aerial") and CharacterDB.back_bonus() == 10.0 and CharacterDB.aerial_bonus() == 0.0
+	(cdata["combat"] as Dictionary)["bonus"] = "lots"
+	CharacterDB._reset()
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	bonus_ok = bonus_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "缺少 bonus") and CharacterDB.back_bonus() == 0.0 and CharacterDB.aerial_bonus() == 0.0
+	(cdata["combat"] as Dictionary)["bonus"] = {"back": 10, "luck": 1}
+	CharacterDB._reset()
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	bonus_ok = bonus_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.bonus 里有不认识的字段 'luck'") and CharacterDB.back_bonus() == 10.0
+	_check(bonus_ok, "CRIT FINAL VALIDATION: a negative (either one) / non-numeric / boolean bonus, a block that is not an object and an unknown key are each reported once and read as not written")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+
+	# ---- 怪物表: 真表里一样都没写(哪些怪 / 哪些招写是内容的事, 真表不动)
+	MonsterDB.ensure_loaded()
+	var flagged := 0
+	for id in MonsterDB.ids():
+		var d: MonsterDef = MonsterDB.monster(id)
+		if d.crit_damage != 0.0 or d.crit_resist != 0.0:
+			flagged += 1
+		var moves: Array = []
+		if d.attack != null:
+			moves.append(d.attack)
+		for s in d.skills:
+			moves.append(s.attack)
+		for m: AttackDef in moves:
+			for seg: AttackDef in [m] + m.segments:
+				flagged += 1 if (seg.back != 0.0 or seg.aerial != 0.0 or seg.dot_crit) else 0
+	_check(MonsterDB.errors.is_empty() and flagged == 0,
+		"CRIT FINAL CONFIG: the real monster table writes none of it - no crit_dmg / crit_resist on a monster, no back / aerial / dot_crit on a move  %s" % str(MonsterDB.errors))
+
+	# 一份只有几种怪的表: rows 是那几行。返回报了几条
+	var feed := func(rows: Array) -> int:
+		MonsterDB._reset()
+		MonsterDB._parse({"monsters": rows})
+		MonsterDB._loaded = true
+		return MonsterDB.errors.size()
+	var row := func(extra: Dictionary) -> Dictionary:
+		var one := {"id": "t_one", "name": "T One", "scene": "res://scenes/slime.tscn", "hp": 30, "cost": 10}
+		for key in extra:
+			one[key] = extra[key]
+		return one
+	var lad: Dictionary = {"id": "t_lad", "name": "T Lad", "underling": true, "scene": "res://scenes/underling.tscn", "hp": 40, "cost": 10,
+		"attack": {"active_from": 0.1, "active_to": 0.2, "box": [5, 0, 126, 71], "damage": 3, "knockback": 0}}
+	# crit_dmg / crit_resist: 不写是 0; 抗性可以是负的; 生成出来的怪带着
+	var n: int = feed.call([row.call({})])
+	var one: MonsterDef = MonsterDB.monster("t_one")
+	var stats: bool = n == 0 and one.crit_damage == 0.0 and one.crit_resist == 0.0
+	n = feed.call([row.call({"crit_dmg": 50, "crit_resist": -10})])
+	one = MonsterDB.monster("t_one")
+	stats = stats and n == 0 and one.crit_damage == 50.0 and one.crit_resist == -10.0
+	var spawned: Monster = MonsterDB.spawn("t_one")
+	stats = stats and spawned != null and spawned.crit_damage == 50.0 and spawned.crit_resist == -10.0 and is_equal_approx(spawned.crit_multiplier(), 2.0)
+	if spawned != null:
+		spawned.free()
+	_check(stats, "CRIT FINAL CONFIG: a monster's crit_dmg / crit_resist read in (not written = 0; the resistance may be negative = easier to crit) and a spawned monster carries them  [%d errors]" % n)
+	# 写坏了的: crit_dmg 写成文字 / 不到 -100(乘数要压到 0 以下)、crit_resist 写成文字: 各报一条、当没写
+	n = feed.call([row.call({"crit_dmg": "lots", "crit_resist": -150.0})])
+	one = MonsterDB.monster("t_one")
+	var broken: bool = n == 1 and _reports(MonsterDB.errors, "crit_dmg(暴击伤害的加成)") and one.crit_damage == 0.0 and one.crit_resist == -150.0
+	n = feed.call([row.call({"crit_dmg": -150.0, "crit_resist": "lots"})])
+	one = MonsterDB.monster("t_one")
+	broken = broken and n == 2 and _reports(MonsterDB.errors, "crit_dmg(暴击伤害的加成)") and _reports(MonsterDB.errors, "crit_resist(暴击抗性)") and one.crit_damage == 0.0 and one.crit_resist == 0.0
+	_check(broken, "CRIT FINAL VALIDATION: a text crit_dmg / crit_resist, or an added critical damage under -100 (it would push the multiplier below zero), is reported once and reads as not written")
+	# 判定段的 back / aerial / dot_crit: 普攻的单段简写和 hits 里的每一段都能写; 不写是 0 / 不暴击; 生成出来的怪、按攻速压过的一份都带着
+	var hit := {"active_from": 0.1, "active_to": 0.2, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0}
+	var flat: Dictionary = hit.duplicate(true)
+	var lit: Dictionary = hit.duplicate(true)
+	lit["back"] = 20
+	lit["aerial"] = 30
+	lit["dot_crit"] = true
+	var part := {"from": 0.1, "to": 0.2, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0}
+	var lit_part: Dictionary = part.duplicate(true)
+	lit_part["back"] = 20
+	lit_part["aerial"] = 30
+	lit_part["dot_crit"] = true
+	n = feed.call([row.call({"attack": flat})])
+	one = MonsterDB.monster("t_one")
+	var segs: bool = n == 0 and one.attack.back == 0.0 and one.attack.aerial == 0.0 and not one.attack.dot_crit
+	var multi := {"name": "T Pair", "duration": 0.5, "hits": [lit_part, {"from": 0.3, "to": 0.4, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0}]}
+	n = feed.call([row.call({"attack": lit, "skills": [multi]})])
+	one = MonsterDB.monster("t_one")
+	var first: AttackDef = one.skills[0].attack
+	segs = (segs and n == 0 and one.attack.back == 20.0 and one.attack.aerial == 30.0 and one.attack.dot_crit and first.back == 20.0 and first.aerial == 30.0
+		and first.dot_crit and first.segments[0].back == 0.0 and first.segments[0].aerial == 0.0 and not first.segments[0].dot_crit)
+	var m: Monster = MonsterDB.spawn("t_one")
+	if m != null:
+		m.attack_speed = 0.7
+		var timed := m._timed(m.skills[0])
+		segs = segs and m.attack.dot_crit and m.attack.aerial == 30.0 and timed != m.skills[0] and timed.dot_crit and is_equal_approx(timed.back, 20.0)
+		m.free()
+	else:
+		segs = false
+	_check(segs, "CRIT FINAL CONFIG: a hit segment's back / aerial / dot_crit read in - the single-hit short form of a basic attack and every segment in hits alike; not written = 0 / no crits; a spawned monster and the copy squeezed by its attack speed keep them")
+	# 写坏了的: 负的加成 / 文字、不是 true / false 的开关: 各报一条、当没写
+	var bad_back: Dictionary = hit.duplicate(true)
+	bad_back["back"] = -5
+	var bad_air: Dictionary = hit.duplicate(true)
+	bad_air["aerial"] = "lots"
+	var bad_dot: Dictionary = hit.duplicate(true)
+	bad_dot["dot_crit"] = "yes"
+	n = feed.call([row.call({"attack": bad_back})])
+	one = MonsterDB.monster("t_one")
+	segs = n == 1 and _reports(MonsterDB.errors, "back(背击的加成)") and one.attack.back == 0.0
+	n = feed.call([row.call({"attack": bad_air})])
+	one = MonsterDB.monster("t_one")
+	segs = segs and n == 1 and _reports(MonsterDB.errors, "aerial(浮空的加成)") and one.attack.aerial == 0.0
+	n = feed.call([row.call({"attack": bad_dot})])
+	one = MonsterDB.monster("t_one")
+	segs = segs and n == 1 and _reports(MonsterDB.errors, "dot_crit(持续伤害会暴击)") and not one.attack.dot_crit
+	_check(segs, "CRIT FINAL VALIDATION: a negative back / aerial, a textual one and a dot_crit that is not true / false are each reported once and read as not written")
+	# 召小弟 / 增益 / 召唤物的段不能写
+	n = feed.call([row.call({"skills": [{"name": "T Call", "duration": 0.5, "hits": [{"kind": "summon", "from": 0.2, "monster": "t_lad", "back": 10}]}]}), lad])
+	one = MonsterDB.monster("t_one")
+	var outside: bool = n == 1 and _reports(MonsterDB.errors, "不认识的字段 'back'") and one.skills[0].attack.back == 0.0
+	n = feed.call([row.call({"skills": [{"name": "T Drums", "duration": 0.5, "hits": [{"kind": "buff", "from": 0.1, "buff": {"name": "T Drums", "time": 3, "stats": {"atk": 5}}, "aerial": 10}]}]})])
+	outside = outside and n == 1 and _reports(MonsterDB.errors, "不认识的字段 'aerial'")
+	_check(outside, "CRIT FINAL VALIDATION: a summoning segment and a buff segment take none of them (reported as an unknown field)")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+
+	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial; 真表里都没写
+	SkillDB.ensure_loaded()
+	var sflagged := 0
+	for sid in SkillDB.ids():
+		var def := SkillDB.skill(sid)
+		for hit2: Dictionary in def.hits:
+			if not hit2.has("back"):   # 召唤物那一段没有这三个(下面单独考)
+				sflagged += 0 if (hit2["kind"] as AttackDef.Kind) == AttackDef.Kind.SUMMON else 1
+				continue
+			if (hit2["back"] as SkillDef.Scaled).at(1) != 0.0 or (hit2["back"] as SkillDef.Scaled).at(def.max_rank) != 0.0:
+				sflagged += 1
+			if (hit2["aerial"] as SkillDef.Scaled).at(1) != 0.0 or (hit2["aerial"] as SkillDef.Scaled).at(def.max_rank) != 0.0:
+				sflagged += 1
+			if bool(hit2["dot_crit"]):
+				sflagged += 1
+	for step in SkillDB.basic_steps():
+		sflagged += 1 if (step.back != 0.0 or step.aerial != 0.0) else 0
+	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the real skill table writes none of it - no hit segment and no basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
+	var sd := _crit_final_skills()
+	_use_skills(sd)
+	var probe := SkillDB.skill("v_crit")
+	var a := SkillDB.attack(probe, 1)
+	var top := SkillDB.attack(probe, 5)
+	var plain_skill := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
+	var skill_ok: bool = (SkillDB.errors.is_empty() and probe != null and a.back == 20.0 and a.aerial == 10.0 and a.dot_crit and top.back == 40.0 and top.aerial == 10.0
+		and top.dot_crit == a.dot_crit and plain_skill.back == 0.0 and plain_skill.aerial == 0.0 and not plain_skill.dot_crit)
+	(sd["basic"] as Dictionary)["ground"][0]["back"] = 15
+	_use_skills(sd)
+	skill_ok = skill_ok and SkillDB.errors.is_empty() and SkillDB.basic_steps()[0].back == 15.0 and SkillDB.basic_steps()[1].back == 0.0
+	_check(skill_ok, "CRIT FINAL CONFIG: a skill's hit segment reads back / aerial (plain or [rank 1, per rank]) and dot_crit - 20 at rank 1, 40 at rank 5; a basic-attack step may carry back / aerial too")
+	# 写坏了的: 负的加成 / 不是 true / false 的开关 / 召唤物的段写了: 各报一条
+	var bad_skill := func(hit3: Dictionary, extra_hits: Array = []) -> int:
+		var data := _crit_final_skills()
+		for s: Dictionary in data["skills"]:
+			if str(s["id"]) == "v_crit":
+				s["hits"] = [hit3] + extra_hits
+		_use_skills(data)
+		return SkillDB.errors.size()
+	var base_hit := {"from": 0.1, "to": 0.2, "box": [5, 0, 241, 137], "damage": 100, "knockback": 0, "hitstop": 0, "stun": 0}
+	var sb: Dictionary = base_hit.duplicate(true)
+	sb["back"] = -5
+	var sa: Dictionary = base_hit.duplicate(true)
+	sa["aerial"] = "lots"
+	var sc: Dictionary = base_hit.duplicate(true)
+	sc["dot_crit"] = "yes"
+	var ns: int = bad_skill.call(sb)
+	skill_ok = ns == 2 and _reports(SkillDB.errors, "back(背击的加成)") and SkillDB.attack(SkillDB.skill("v_crit"), 1).back == 0.0   # 负的数 1 级 / 最高级各报一条(按级的数值都这样)
+	ns = bad_skill.call(sa)
+	skill_ok = skill_ok and ns == 1 and _reports(SkillDB.errors, "aerial(浮空的加成)") and SkillDB.attack(SkillDB.skill("v_crit"), 1).aerial == 0.0
+	ns = bad_skill.call(sc)
+	skill_ok = skill_ok and ns == 1 and _reports(SkillDB.errors, "dot_crit(持续伤害会暴击)") and not SkillDB.attack(SkillDB.skill("v_crit"), 1).dot_crit
+	ns = bad_skill.call(base_hit, [{"kind": "summon", "from": 0.3, "monster": "shadow_clone", "time": 10, "back": 10}])
+	skill_ok = skill_ok and ns == 1 and _reports(SkillDB.errors, "不认识的字段 'back'")
+	_check(skill_ok, "CRIT FINAL VALIDATION: a negative back (reported at rank 1 and at the top rank, the way every scaled value is), a textual aerial, a dot_crit that is not true / false and one written on a summoning segment are reported and read as not written")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+## 暴击的收尾(任务 78)的规则: 怪物自己的暴击伤害(怪物表的 crit_dmg + 减益 / 增益的, 召唤物照抄人物的); 暴击抗性(从攻方的暴击率里扣, 人物和怪都有);
+## 持续伤害的暴击(判定段写了 dot_crit 的才掷: 按上的时候记下的暴击率 / 暴击伤害, 再扣目标此刻的暴击抗性; 陷阱 / 可破坏物照旧不暴击);
+## 背击 / 浮空的加成(判定框挂着的那个和目标朝向相同 = 背击, 目标在空中 = 浮空; 属强之后、暴击之前, 暴击还是最后一个乘数)
+func _test_crit_final_rules() -> void:
+	_use_crit_final_monsters()
+	_check(MonsterDB.errors.is_empty(), "CRIT FINAL: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	var main := await _spawn_main()
+	await _clear_field(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	player.hp_regen = 0.0
+	await _step(3)
+	var foe := _spawn_monster(main, "slime", Vector2(500.0, lane))   # 人物右边 100 像素, 朝左(对着人物)
+	foe.max_hp = 5000
+	foe.hp = 5000
+	foe.facing = -1
+	foe.defense = 0
+	foe.magic_defense = 0
+	await _step(2)
+	# attacker 用 def 打 target 一下, 返回 [打中的那个判定框, target 掉了多少 HP]
+	var dealt := func(attacker: Entity, target: Entity, def: AttackDef) -> Array:
+		var got: Array = []
+		var listen := func(_a: Entity, t: Entity, box: Hitbox, dmg: int) -> void:
+			if t == target:
+				got.append([box, dmg])
+		battle.hit_landed.connect(listen)
+		var box := await _land_hit(main, attacker, target, def)
+		battle.hit_landed.disconnect(listen)
+		return got[0] if not got.is_empty() else [box, 0]
+
+	# ---- 怪物自己的暴击伤害: 怪物表的 crit_dmg 加在基数上(怪打人物的暴击真的更疼); 减益 / 增益的 crit_dmg 也并进去
+	var savage := _spawn_monster(main, "t_savage", Vector2(1000.0, lane))
+	savage.facing = -1
+	var bite := _aim(100.0, {"damage": 20, "stun": 0.0, "hitstop": 0.0})
+	var plain_s: int = player.damage_taken(Hitbox.new(savage, bite), false)
+	var crit_s: int = player.damage_taken(Hitbox.new(savage, bite), true)
+	_check(savage.crit_damage == 50.0 and is_equal_approx(savage.crit_multiplier(), 2.0) and crit_s == 2 * plain_s and plain_s > 0
+		and foe.crit_damage == 0.0 and is_equal_approx(foe.crit_multiplier(), 1.5),
+		"CRIT FINAL: a monster's crit_dmg adds to the base - the probe (50) crits for 2x (plain %d, critical %d); a monster without one still crits for 1.5x" % [plain_s, crit_s])
+	savage.apply_debuff({"name": "Test Dull Claws", "time": 5.0, "stats": {"crit_dmg": -150.0}}, player)
+	var dulled: bool = (savage.crit_damage == -100.0 and is_equal_approx(savage.crit_multiplier(), 0.5)
+		and player.damage_taken(Hitbox.new(savage, bite), true) == maxi(2, roundi(float(plain_s) * 0.5)))
+	savage.apply_buff({"name": "T Fury", "time": 5.0, "stats": {"crit_dmg": 150.0}}, savage)
+	_check(dulled and savage.crit_damage == 50.0, "CRIT FINAL: a debuff's and a buff's crit_dmg count on a monster too (50 - 150 = -100, then + 150 = 50 again)")
+	savage._tick_debuffs(6.0)
+	savage._tick_buffs(6.0)
+	player.crit_damage = 30.0
+	var mate := Summon.call_(_room(main).world, _room(main).arena, player, AttackDef.make({"kind": AttackDef.Kind.SUMMON, "monster": "t_crit_mate", "summon_time": 60.0, "summon_max": 1, "summon_hp": 1.0}))
+	var inherited: bool = mate != null and mate.crit_damage == 30.0 and is_equal_approx(mate.crit_multiplier(), 1.8)
+	if mate != null:
+		mate.apply_debuff({"name": "Test Dull Claws", "time": 5.0, "stats": {"crit_dmg": -10.0}}, savage)
+		inherited = inherited and mate.crit_damage == 20.0
+		mate.queue_free()
+	_check(inherited, "CRIT FINAL: a summon copies the character's crit_dmg at the moment it is called (its own debuffs still add on top)")
+	player.crit_damage = 0.0
+
+	# ---- 暴击抗性: 从攻方的暴击率里扣, 夹在 0 以上; 人物和怪都有, 怪物表的和减益给的都算; 火的加成先加、再扣
+	var poke := _aim(100.0, {"damage": 10, "stun": 0.0, "hitstop": 0.0})
+	player.crit_rate = 100.0
+	player.magic_crit_rate = 100.0
+	var box: Hitbox = await _land_hit(main, player, foe, poke)
+	var roll: bool = (box != null and box.is_crit(foe) and is_equal_approx(Entity.crit_roll_chance(100.0, 30.0), 70.0) and Entity.crit_roll_chance(10.0, 50.0) == 0.0
+		and is_equal_approx(Entity.crit_roll_chance(50.0, -20.0), 70.0))
+	foe.crit_resist = 100.0
+	var never := roll
+	for i in 4:
+		box = await _land_hit(main, player, foe, poke)
+		foe.crit_resist = 100.0
+		never = never and box != null and not box.is_crit(foe)
+	_check(never, "CRIT FINAL: critical resistance comes off the attacker's rate (100 - 30 = 70; 10 - 50 stops at 0; 50 - (-20) = 70) - with 100 of it on the target a 100% critical rate never crits")
+	foe.crit_resist = -50.0
+	player.crit_rate = 50.0
+	var always := true
+	for i in 4:
+		box = await _land_hit(main, player, foe, poke)
+		foe.crit_resist = -50.0
+		always = always and box != null and box.is_crit(foe)
+	foe.crit_resist = 0.0
+	player.crit_rate = 100.0
+	foe.apply_debuff({"name": "Test Tough Hide", "time": 5.0, "stats": {"crit_resist": 100.0}}, player)
+	var held: bool = foe.crit_resist == 100.0
+	box = await _land_hit(main, player, foe, poke)
+	held = held and box != null and not box.is_crit(foe)
+	foe._tick_debuffs(6.0)
+	_check(always and held and foe.crit_resist == 0.0, "CRIT FINAL: ...a negative resistance on the target makes it easier to crit (50 + 50 = 100, four hits four crits); a debuff's crit_resist counts on a monster and goes when the debuff does")
+	var kept_burn_crit: float = float(_element_effects()["fire"]["burn_crit"])
+	_element_effects()["fire"]["burn_crit"] = 100.0
+	player.crit_rate = 0.0
+	foe.apply_ailment({"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}, player)
+	foe.crit_resist = 100.0
+	box = await _land_hit(main, player, foe, poke)
+	var after: bool = box != null and not box.is_crit(foe)
+	foe.crit_resist = 0.0
+	box = await _land_hit(main, player, foe, poke)
+	after = after and box != null and box.is_crit(foe)
+	foe.cure_ailments()
+	_element_effects()["fire"]["burn_crit"] = kept_burn_crit
+	_check(after, "CRIT FINAL: ...the bonus against a burning target is added first and the resistance taken off the sum (0 + 100 - 100 never crits; the same hit with no resistance on the target always does)")
+	# 人物这一边: 人物身上的减益给 crit_resist, 怪的暴击率再高也暴击不了
+	var src := _spawn_monster(main, "slime", Vector2(1100.0, 380.0))
+	player.crit_rate = 100.0
+	savage.crit_rate = 100.0
+	savage.magic_crit_rate = 100.0
+	savage.crit_resist = 0.0
+	savage.global_position = _at(main, Vector2(300.0, lane))
+	savage.facing = 1
+	player.facing = 1
+	player.apply_debuff({"name": "Test Guarded", "time": 5.0, "stats": {"crit_resist": 100.0}}, src)
+	var guarded: bool = player.crit_resist == 100.0
+	player.hp = player.max_hp
+	var landed: Array = await dealt.call(savage, player, bite)
+	guarded = guarded and int(landed[1]) == player.damage_taken(Hitbox.new(savage, bite), false)
+	player._tick_debuffs(6.0)
+	player.hp = player.max_hp
+	landed = await dealt.call(savage, player, bite)
+	_check(guarded and player.crit_resist == 0.0 and int(landed[1]) == 2 * player.damage_taken(Hitbox.new(savage, bite), false),
+		"CRIT FINAL: ...the character's side too - a debuff giving crit_resist keeps a monster's 100% critical rate from critting; with the debuff gone the same bite crits for 2x")
+	savage.crit_rate = 0.0
+	savage.magic_crit_rate = 0.0
+
+	# ---- 持续伤害的暴击: 判定段写了 dot_crit 的才掷, 按上的时候记下的暴击率 / 暴击伤害; 再扣目标此刻的暴击抗性
+	player.crit_rate = 100.0
+	player.magic_crit_rate = 100.0
+	player.crit_damage = 0.0
+	player.magic_power = 100.0
+	var ticks: Array = []
+	var on_tick := func(_t: Entity, _k: String, _s: Entity, dmg: int) -> void: ticks.append(dmg)
+	battle.ailment_ticked.connect(on_tick)
+	var burn := {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 40.0}
+	var quiet := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn})
+	var loud := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn, "dot_crit": true})
+	box = await _land_hit(main, player, foe, quiet)
+	var per_tick: int = int(foe.ailments.get("burn", {}).get("per_tick", -1))
+	for i in 3:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	_check(box != null and per_tick == 20 and ticks == [20, 20, 20] and not foe.ailments["burn"].has("crit"),
+		"CRIT FINAL: damage over time without the switch never crits - a burn ticks for 20 three times running at a 100%% critical rate, and nothing about crits is recorded on it  [tick %d]" % per_tick)
+	foe.cure_ailments()
+	ticks.clear()
+	box = await _land_hit(main, player, foe, loud)
+	var recorded: Dictionary = foe.ailments.get("burn", {}).get("crit", {})
+	for i in 3:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	var loud_ok: bool = box != null and float(recorded.get("chance", -1.0)) == 100.0 and is_equal_approx(float(recorded.get("mult", 0.0)), 1.5) and ticks == [30, 30, 30]
+	# 记下的: 之后人物的暴击率变了不回头改; 目标此刻的暴击抗性照扣
+	player.magic_crit_rate = 0.0
+	ticks.clear()
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	loud_ok = loud_ok and ticks == [30, 30]
+	foe.crit_resist = 100.0
+	ticks.clear()
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	loud_ok = loud_ok and ticks == [20, 20]
+	foe.crit_resist = 0.0
+	_check(loud_ok, "CRIT FINAL: ...with dot_crit every tick rolls against the chance and multiplier recorded when it landed (100 / 1.5 here: 20 -> 30, three times; the character's rate dropping afterwards changes nothing) - and the target's critical resistance at that moment is taken off (100 of it: back to 20)")
+	# 上的时候暴击率是 0 的不暴击; 灼烧是魔法的持续伤害, 只看魔法暴击率; 暴击伤害也记下; 至少 2
+	ticks.clear()
+	foe.cure_ailments()
+	player.crit_rate = 100.0
+	player.magic_crit_rate = 0.0
+	box = await _land_hit(main, player, foe, loud)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	var kinds: bool = box != null and ticks == [20, 20]
+	foe.cure_ailments()
+	ticks.clear()
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 100.0
+	player.crit_damage = 40.0
+	box = await _land_hit(main, player, foe, loud)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	kinds = kinds and box != null and ticks == [38, 38]
+	player.crit_damage = 0.0
+	foe.cure_ailments()
+	ticks.clear()
+	var tiny := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 1.0}, "dot_crit": true})
+	box = await _land_hit(main, player, foe, tiny)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	kinds = kinds and box != null and int(foe.ailments.get("burn", {}).get("per_tick", -1)) == 1 and ticks == [2, 2]
+	# 下限不靠四舍五入凑出来的: 记下的暴击伤害是 0(加成 -150)的时候暴击的一跳也还是 2
+	player.crit_damage = -150.0
+	foe.cure_ailments()
+	ticks.clear()
+	box = await _land_hit(main, player, foe, tiny)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	kinds = kinds and box != null and ticks == [2, 2]
+	player.crit_damage = 0.0
+	# 再上一次不带开关的: 换成不暴击
+	foe.cure_ailments()
+	ticks.clear()
+	box = await _land_hit(main, player, foe, quiet)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	kinds = kinds and box != null and ticks == [20, 20]
+	# 流血是物理的持续伤害: 只看记下的物理暴击率(魔法的那个是 0 照样暴击)
+	foe.cure_ailments()
+	ticks.clear()
+	player.crit_rate = 100.0
+	player.magic_crit_rate = 0.0
+	player.crit_damage = 0.0
+	var bleed := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "bleed", "chance": 100.0, "time": 30.0, "damage": 40.0}, "dot_crit": true})
+	box = await _land_hit(main, player, foe, bleed)
+	var bleed_tick: int = int(foe.ailments.get("bleed", {}).get("per_tick", -1))
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	var bleed_crit: int = maxi(2, roundi(float(bleed_tick) * 1.5))
+	kinds = kinds and box != null and bleed_tick > 0 and ticks == [bleed_crit, bleed_crit]
+	foe.cure_ailments()
+	_check(kinds, "CRIT FINAL: ...a burn is magic damage, so it looks at the recorded magic critical rate alone (a 100%% physical one changes nothing) and a bleed, physical, at the physical one alone (tick %d -> %d); the recorded critical damage is used too (+40: 20 -> 38); a critical tick is at least 2 (a 1-point tick - and still 2 when the recorded critical damage is zero); applied again by a segment without the switch it stops critting"
+		% [bleed_tick, bleed_crit])
+	battle.ailment_ticked.disconnect(on_tick)
+
+	# ---- 陷阱 / 可破坏物照旧不暴击: 陷阱的那一下就是它自己的数(和暴击率 / 暴击抗性都无关); 可破坏物只数挨了几下
+	var trap := _spawn_trap(main, "spike_trap")
+	player.crit_resist = -999.0
+	player.hp = player.max_hp
+	var trap_lost: int = player.take_trap_hit(trap)
+	var trap_own: int = trap.damage_on(player)
+	player.crit_resist = 0.0
+	player.hp = player.max_hp
+	trap.queue_free()
+	await _step(30)   # 前面几下的判定散掉(它们还罩着这一块地方, 可破坏物一放下来就会被它们打碎)
+	var crate := _spawn_breakable(main, "crate", Vector2(500.0, lane))
+	var crate_left: int = crate.left
+	player.crit_rate = 100.0
+	box = await _land_hit(main, player, foe, poke)
+	_check(trap_lost == trap_own and trap_lost > 0 and box != null and box.is_crit(foe) and crate.left == crate_left - 1 and not crate.is_broken(),
+		"CRIT FINAL: ...a trap's damage is exactly its own number (whatever the critical rate or resistance around) and a breakable only counts the hits - a critical hit takes one of the crate's two")
+	player.crit_rate = 0.0
+
+	# ---- 背击 / 浮空的加成: 判定框挂着的那个和目标朝向相同 = 背击; 目标在空中 = 浮空; 属强之后、暴击之前(暴击还是最后一个乘数)
+	# (打的人用攻击力 100 的探针怪 t_savage, 数取得整; 它自己的暴击伤害加成先拨回 0)
+	foe.cure_ailments()
+	var real_back := float(CharacterDB._back_bonus)
+	var real_air := float(CharacterDB._aerial_bonus)
+	CharacterDB._back_bonus = 0.0
+	CharacterDB._aerial_bonus = 0.0
+	savage.crit_damage = 0.0
+	var cut := _aim(100.0, {"damage": 33, "stun": 0.0, "hitstop": 0.0})
+	savage.facing = 1
+	foe.facing = -1                     # 面对面
+	var front: int = _damage(savage, foe, cut)
+	var front_crit: int = foe.damage_taken(Hitbox.new(savage, cut), true)
+	foe.facing = 1                      # 背对着打它的人
+	var bare: int = _damage(savage, foe, cut)
+	cut.back = 10.0
+	var back: int = _damage(savage, foe, cut)
+	var back_crit: int = foe.damage_taken(Hitbox.new(savage, cut), true)
+	_check(front == 33 and front_crit == 50 and bare == 33 and back == 36 and back_crit == 54,
+		"CRIT FINAL: a back attack (the hitbox's carrier and the target facing the same way) multiplies by 1 + back% before the critical multiplier - 33 -> 36 -> 54 (the critical first would give 55); head-on it is 33 (50 on a crit); a back attack by a segment with no bonus gains nothing")
+	CharacterDB._back_bonus = 10.0
+	back = _damage(savage, foe, cut)
+	foe.facing = -1
+	var plain_front: int = _damage(savage, foe, cut)
+	foe.facing = 1
+	CharacterDB._back_bonus = 0.0
+	cut.back = 0.0
+	cut.aerial = 20.0
+	foe.height = 100.0
+	var air: int = _damage(savage, foe, cut)
+	foe.height = 0.0
+	var ground: int = _damage(savage, foe, cut)
+	cut.back = 10.0
+	foe.height = 100.0
+	var both: int = _damage(savage, foe, cut)
+	foe.height = 0.0
+	_check(back == 40 and plain_front == 33 and air == 40 and ground == 33 and both == 43,
+		"CRIT FINAL: ...the global combat.bonus.back adds to the segment's (10 + 10: 33 -> 40), only on a back attack; an airborne target (height 100) takes the aerial bonus (33 -> 40), one on the ground none; back attack on an airborne target: both (36 -> 43)")
+	cut.back = 0.0
+	cut.aerial = 0.0
+	CharacterDB._aerial_bonus = 10.0   # 只写全局的、这一段自己没写: 一样管用
+	foe.height = 100.0
+	var air_global: int = _damage(savage, foe, cut)
+	foe.height = 0.0
+	CharacterDB._aerial_bonus = 0.0
+	foe._enter_state(Entity.State.DOWN)
+	var lying: int = _damage(savage, foe, cut)
+	var lying_air: bool = foe.is_airborne()
+	foe._enter_state(Entity.State.IDLE)
+	_check(not lying_air and lying == 33 and air_global == 36, "CRIT FINAL: ...lying on the ground is not airborne - no aerial bonus; the global combat.bonus.aerial on its own (10, on a segment carrying none) lifts 33 to 36 on an airborne target")
+	# 判定框挂着的那个的朝向是放出去那一刻的: 放出去之后打的人转身, 那个判定框算不算背击还按放出去的时候
+	savage.facing = 1
+	foe.facing = 1
+	var strike := Strike.open(_room(main).world, _room(main).arena, savage, cut)
+	var frozen := Hitbox.new(savage, cut, strike)
+	savage.facing = -1
+	strike.queue_free()
+	_check(frozen.is_back_attack(foe) and not Hitbox.new(savage, cut).is_back_attack(foe),
+		"CRIT FINAL: ...a strike keeps the facing it was released with (the carrier's); a hitbox carried by the attacker itself follows the attacker")
+	# 真的走一遍: 怪的招写了 back 100, 从人物背后打来(和人物朝向相同)伤害翻倍, 面对面不变; 招里写了 back 25 的是 1.25 倍
+	player.facing = 1
+	var ambusher := _spawn_monster(main, "t_ambusher", Vector2(300.0, lane))
+	ambusher.facing = 1
+	player.hp = player.max_hp
+	landed = await dealt.call(ambusher, player, ambusher.attack)
+	var from_behind: int = int(landed[1])
+	player.facing = -1
+	player.hp = player.max_hp
+	landed = await dealt.call(ambusher, player, ambusher.attack)
+	var from_front: int = int(landed[1])
+	ambusher.queue_free()
+	var rear := _spawn_monster(main, "t_rear", Vector2(300.0, lane))
+	rear.facing = 1
+	player.facing = 1
+	player.hp = player.max_hp
+	landed = await dealt.call(rear, player, rear.skills[0])
+	var rear_back: int = int(landed[1])
+	player.cure_ailments()
+	player.facing = -1
+	player.hp = player.max_hp
+	landed = await dealt.call(rear, player, rear.skills[0])
+	var rear_front: int = int(landed[1])
+	player.cure_ailments()
+	_check(from_front > 0 and from_behind == 2 * from_front and rear_front > 0 and rear_back == roundi(float(rear_front) * 1.25),
+		"CRIT FINAL: ...through the real resolution: a monster whose move carries back 100 hits for double from behind the character (%d) and for the plain number head-on (%d); a move carrying back 25 hits for x1.25 (%d / %d)"
+		% [from_behind, from_front, rear_back, rear_front])
+	CharacterDB._back_bonus = real_back
+	CharacterDB._aerial_bonus = real_air
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	await _drop(main)
+
+## 暴击的收尾(任务 78)的界面: 技能提示框里写了 back / aerial 的判定段各多一行(括号里是下一级)、写了 dot_crit 的那一段异常状态那一行末尾写 can crit;
+## 没写的一样不多; 属性键 crit_resist 的名字有中文。人物窗口没有加行(任务 67 量过: 再高一行就压到说明面板的街区那一行)
+func _test_crit_final_ui() -> void:
+	_use_skills(_crit_final_skills())
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	var book := player.skills
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	book.add_sp(1000)
+	book.learn("v_crit", 1)
+	book.set_slot(0, "v_crit")
+	book.learn("rising_slash", 1)
+	book.set_slot(1, "rising_slash")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("toggle_skills")
+	await _step(4)
+	var center := func(i: int) -> Vector2: return skills_ui.bar_slot(i).get_global_rect().get_center()
+	await _mouse_move(center.call(0))
+	var rows: Dictionary = _tooltip_rows(skills_ui)
+	var burn_line: String = str(rows.get("Burn", ""))
+	await _mouse_move(center.call(1))
+	var plain: Dictionary = _tooltip_rows(skills_ui)
+	_check(rows.get("Back attack") == "+20%  (+25%)" and rows.get("Aerial") == "+10%  (+10%)" and burn_line.ends_with("can crit") and not plain.has("Back attack") and not plain.has("Aerial"),
+		"CRIT FINAL UI: a hit segment carrying back / aerial gets a line of its own in the tooltip (the next rank in brackets) and its ailment line ends with \"can crit\" - a skill without them has neither  [%s / %s]" % [str(rows.get("Back attack")), burn_line])
+	I18n.set_locale("zh_CN")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_move(center.call(0))
+	var zh: Dictionary = _tooltip_rows(skills_ui)
+	var zh_burn: String = str(zh.get("灼烧", ""))
+	_check(zh.get("背击") == "+20%  (+25%)" and zh.get("浮空") == "+10%  (+10%)" and zh_burn.ends_with("可暴击") and I18n.t(ItemDB.stat_name("crit_resist")) == "暴击抗性",
+		"CRIT FINAL UI: ...in Chinese (背击 / 浮空 / 可暴击; the stat's name too)  [%s]" % zh_burn)
+	I18n.set_locale("en")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 连击数 / 伤害数字
 ## 连击数(和 DNF 右上角的 hit 计数一样, 任务 56): 配置(combat.combo.timeout)、规则(ComboCounter)、打起来的时候什么算一下 / 什么不算、

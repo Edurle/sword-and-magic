@@ -59,6 +59,7 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
 ## 再按配置里的公式换算成攻防和 HP MAX / MP MAX。算法见 Player._refresh_stats
 ## crit / mcrit 是暴击率的加成(物理 / 魔法分开), crit_dmg 加在暴击伤害的基数上(配置的 150%; 物理 / 魔法的暴击都乘它, 乘在伤害的最后一步);
+## crit_resist 是暴击抗性(任务 78, %): 别人打自己的时候掷暴击用的暴击率减这么多(怪物也有, 怪物表的 crit_resist; 减益写负的 = 更容易被暴击);
 ## hit 加在自己的命中率上, evasion 是回避率; cast_speed 是施放速度(跟 "speed": "cast" 的技能, 见 SkillDB)
 ## el_fire / el_ice / el_light / el_dark 是属性强化(火 / 冰 / 光 / 暗, DNF 的属强): 自己打出去的那一种属性的攻击按它放大;
 ## res_fire / res_ice / res_light / res_dark 是属性抗性: 挨的那一种属性的攻击按它减免(见 Entity.damage_taken);
@@ -85,6 +86,7 @@ const STAT_INFO := {
 	"crit": {"name": "Physical Critical Rate", "kind": "pct"},
 	"mcrit": {"name": "Magic Critical Rate", "kind": "pct"},
 	"crit_dmg": {"name": "Critical Damage", "kind": "pct"},
+	"crit_resist": {"name": "Critical Resistance", "kind": "pct"},
 	"hit": {"name": "Hit Rate", "kind": "pct"},
 	"evasion": {"name": "Evasion Rate", "kind": "pct"},
 	"cdr": {"name": "Cooldown Reduction", "kind": "pct"},

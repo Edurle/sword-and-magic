@@ -41,7 +41,7 @@ func inherit(from: Player) -> void:
 	# 暴击率也从 _base 里算(Monster._refresh_stats), 所以记在那儿: 物理的照抄人物的物理暴击率, 魔法的照抄人物的魔法暴击率
 	_base["crit"] = from.crit_rate
 	_base["mcrit"] = from.magic_crit_rate
-	crit_damage = from.crit_damage
+	_base["crit_dmg"] = from.crit_damage   # 暴击伤害也是从 _base 里算的(任务 78): 自己身上的减益照常叠在这份底子上
 	_refresh_stats()
 
 ## 和人物一样吃等级压制(打等级比自己高的怪容易 Miss, 见 Entity.hit_chance)
