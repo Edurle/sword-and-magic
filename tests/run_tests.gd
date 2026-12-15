@@ -2229,6 +2229,10 @@ func _run() -> void:
 	await _test_shields_config()
 	await _test_shields_rules()
 	await _test_shields_ui()
+	print("=== shields by hits & layers (task 80): a shield that blocks N hits whatever their damage, shields in layers (the outer layer first, the next one starts full) - hits / layers in the config and their validation, rules, status icons / floating text / tooltips")
+	await _test_shield_hits_config()
+	await _test_shield_hits_rules()
+	await _test_shield_hits_ui()
 	print("=== heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI) ===")
 	await _test_heat_config()
 	await _test_heat_rules()
@@ -31948,15 +31952,20 @@ func _test_quests_save() -> void:
 	await _drop(main)
 
 # ================================================================================ 护盾(任务 48 / 54)
-## 一串护盾(ShieldSpec 的列表)写成一串字(比较用): "0:300/1:100" = 物理护盾盾值 300、魔法护盾盾值 100(整数的盾值不带小数点)
+## 一串护盾(ShieldSpec 的列表)写成一串字(比较用): "0:300/1:100" = 物理护盾盾值 300、魔法护盾盾值 100(整数的盾值不带小数点);
+## 按次数的(任务 80)写 "1:3 hits"(每层挡 3 下), 多层的末尾带 x 几层("0:200x3" / "1:3 hitsx2")
 func _shields_text(list: Array) -> String:
 	var parts: PackedStringArray = []
 	for s in list:
-		if s.amount == null:
+		var many := "" if s.layers_at(1) <= 1 else "x%d" % s.layers_at(1)
+		if s.by_hits():
+			parts.append("%d:%d hits%s" % [s.kind, s.size_at(1), many])
+			continue
+		elif s.amount == null:
 			parts.append("%d:-" % s.kind)   # 盾值没读进来(规则被改坏时才会这样)
 			continue
 		var amount: float = s.amount.at(1)
-		parts.append("%d:%s" % [s.kind, str(int(amount)) if amount == floorf(amount) else str(amount)])
+		parts.append("%d:%s%s" % [s.kind, str(int(amount)) if amount == floorf(amount) else str(amount), many])
 	return "/".join(parts)
 
 ## 报错列表的第一条(一条都没有是空串): 断言里直接写 errs[0] 的话, 规则被改坏得一条都不报时就是脚本错误, 这个测试函数就地断掉、后面的检查全没了
@@ -31976,10 +31985,10 @@ func _status_at(list: Array, i: int, key: String, nothing: Variant = -1) -> Vari
 	var row: Dictionary = list[i]
 	return row[key] if row.has(key) else nothing
 
-## 一列状态里第 i 项的整份; 越界时是一项"什么都不是"的(各键都齐、数都是 -1), 拿去画图标(StatusIcons)不会出脚本错误
+## 一列状态里第 i 项的整份; 越界时是一项"什么都不是"的(各键都齐、数都是 -1: 护盾的 amount / hits / layers 也在), 拿去画图标(StatusIcons)不会出脚本错误
 func _status_row(list: Array, i: int) -> Dictionary:
 	if i < 0 or i >= list.size():
-		return {"name": "", "color": Color.BLACK, "left": -1.0, "total": -1.0, "control": false, "amount": -1, "amount_total": -1}
+		return {"name": "", "color": Color.BLACK, "left": -1.0, "total": -1.0, "control": false, "amount": -1, "amount_total": -1, "hits": -1, "hits_total": -1, "layers": -1, "layers_total": -1}
 	return list[i]
 
 ## 提示框里 value_lines 的那几行拼成 标签 -> 内容
@@ -32091,9 +32100,10 @@ func _test_shields_config() -> void:
 		var s := SkillDef.Scaled.new()
 		s.base = float(v)
 		return s
+	var count_of := CharacterDB.count_value.bind(_collect(errs))
 	var parse := func(v) -> String:
 		errs.clear()
-		return "%s|%d" % [_shields_text(CharacterDB.parse_shields(v, "X 的 shield", _collect(errs), amount_of)), errs.size()]
+		return "%s|%d" % [_shields_text(CharacterDB.parse_shields(v, "X 的 shield", _collect(errs), amount_of, count_of)), errs.size()]
 	_check(parse.call("physical") == "0:100|0" and parse.call("magic") == "1:100|0" and parse.call(["magic", "physical"]) == "1:100/0:100|0"
 		and parse.call(["magic", "magic"]) == "1:100|0" and parse.call([]) == "|0" and parse.call("nope") == "|1" and parse.call(7) == "|1"
 		and parse.call(["magic", 7]) == "1:100|1" and parse.call("Physical") == "|1",
@@ -32112,7 +32122,7 @@ func _test_shields_config() -> void:
 	parse.call({"kind": "magic", "bonus": 1})
 	var bonus := _first_err(errs)
 	_check(no_kind == "X 的 shield 要有 kind(护盾的种类)" and bad_kind == "X 的 shield 的 kind 只能是 physical / magic 里的一个(护盾的种类, 也可以写成数组): 'nope'"
-		and bonus == "X 的 shield 里有不认识的字段 'bonus'(可以用的是 [kind, amount])",
+		and bonus == "X 的 shield 里有不认识的字段 'bonus'(可以用的是 [kind, amount, hits, layers])",
 		"SHIELD OBJECT: the messages name the field that is wrong  [%s / %s / %s]" % [no_kind, bad_kind, bonus])
 
 	# ---- 技能表: 只有增益能带 shield; 带了就要有 time; 只带护盾的增益也行; 盾值按等级线性(每一级都要 > 0); 写坏了只报 shield 那一条
@@ -32195,7 +32205,7 @@ func _test_shields_config() -> void:
 	_check(ItemDB.ids().size() == 8 and ibad.size() == 5 and _reports(ibad, "道具 'p_bad'" + potion_what + "nope'") and _reports(ibad, "道具 'p_bad_only'" + potion_what + "nope'")
 		and _reports(ibad, "道具 'p_num'" + potion_what + "3'")
 		and _reports(ibad, "道具 'p_bad_amount' 的 effect.buff 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '0'")
-		and _reports(ibad, "道具 'p_junk' 的 effect.buff 的 shield 里有不认识的字段 'bonus'(可以用的是 [kind, amount])") and not _reports(ibad, "不然喝了什么也不发生"),
+		and _reports(ibad, "道具 'p_junk' 的 effect.buff 的 shield 里有不认识的字段 'bonus'(可以用的是 [kind, amount, hits, layers])") and not _reports(ibad, "不然喝了什么也不发生"),
 		"SHIELD POTION VALIDATION: a misspelled / numeric kind and a zero amount are reported once per potion, an unknown field once; a broken shield alone is not also called an empty buff (5 in all)")
 	# 读一瓶药水的增益里的护盾: 取不到(效果没了 / 没存护盾)是空的一串, 断言干净地红
 	var potion_shields := func(id: String) -> String:
@@ -32954,6 +32964,752 @@ func _test_shields_ui() -> void:
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and not SkillDB.has("v_ward"), "SHIELD UI: the real skill table is back after the test one")
 
+# ---------------------------------------------------------------- 按次数的盾 / 多层盾(任务 80): 配置
+## 测试里现搭的一个按次数的护盾(配置里写的那种, 见 CharacterDB.ShieldSpec): kind 是 CharacterDB.Shield, 每一层挡 hits 下, layers 层
+func _ward_hits(kind: int, hits: int, layers := 1) -> CharacterDB.ShieldSpec:
+	var s := CharacterDB.ShieldSpec.new()
+	s.kind = kind
+	s.hits = CharacterDB._fixed(float(hits))
+	s.layers = CharacterDB._fixed(float(layers))
+	return s
+
+## 一份改过的技能表(按次数 / 多层的规则 / 界面测试用, 真表里没有带护盾的技能): War Cry 带 cry(配置里的写法),
+## 只回血的 Second Wind 换成一个带 ward 的增益 v_ward(它的格子空出来给它)。用完 SkillDB._reset() 再 ensure_loaded() 读回真的
+func _shield_hits_skills(cry: Variant, ward: Variant) -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_ward", "name": "V Ward", "type": "buff", "icon": "res://icon.svg", "pos": [4, 1], "mp": 5, "max_rank": 5, "time": 8, "shield": ward})
+			continue
+		if str(s["id"]) == "war_cry":
+			s["shield"] = cry
+		list.append(s)
+	sd["skills"] = list
+	return sd
+
+## 次数 / 层数的读法和校验(CharacterDB.count_value: >= 1 的整数; 技能的能写成 [1 级的值, 每级加多少], 药水 / 怪物表的只收一个数)、
+## 配置里写护盾的新写法(按次数的 hits / 多层的 layers; amount 和 hits 只能写一个)、增益技能 / 增益药水 / 怪物表里的、提示框里的那几句(英文 / 中文)
+func _test_shield_hits_config() -> void:
+	var PHYSICAL: int = CharacterDB.Shield.PHYSICAL
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	CharacterDB.ensure_loaded()
+
+	# ---- 次数 / 层数的读法: >= 1 的整数; 技能的(最高等级 > 1)可以是 [1 级的值, 每级加多少], 每一级都要是 >= 1 的整数、每级加的是 >= 0 的整数
+	var errs: Array = []
+	var plain := func(v) -> String:
+		errs.clear()
+		var s: SkillDef.Scaled = CharacterDB.count_value(v, "X 的 hits", _collect(errs))
+		return "-|%d" % errs.size() if s == null else "%s|0" % str(int(s.at(1)))
+	var paired := func(v) -> String:
+		errs.clear()
+		var s: SkillDef.Scaled = CharacterDB.count_value(v, "X 的 layers", _collect(errs), 5)
+		return "-|%d" % errs.size() if s == null else "%d  %d|0" % [int(s.at(1)), int(s.at(5))]
+	_check(plain.call(3) == "3|0" and plain.call(1) == "1|0" and plain.call(3.0) == "3|0" and plain.call(2.5) == "-|1" and plain.call(0) == "-|1" and plain.call(-2) == "-|1"
+		and plain.call("3") == "-|1" and plain.call(true) == "-|1" and plain.call([3, 1]) == "-|1",
+		"HIT COUNT: a hit count / layer count is a whole number >= 1 (3.0 as JSON reads it counts); a fraction, 0, a negative, a string, a boolean or a pair are each reported once and not taken")
+	plain.call(2.5)
+	var m_base := _first_err(errs)
+	plain.call([3, 1])
+	var m_pair := _first_err(errs)
+	paired.call([3, 0.5])
+	var m_step := _first_err(errs)
+	paired.call([3, 1, 2])
+	var m_three := _first_err(errs)
+	paired.call([4, -1])
+	var m_minus := _first_err(errs)
+	var bad_first: String = paired.call([2.5, 1])
+	_check(m_base == "X 的 hits 在 1 级的值 要是一个 >= 1 的整数: '2.5'" and m_pair == "X 的 hits 要是一个 >= 1 的整数: '[3, 1]'"
+		and m_step == "X 的 layers 的每级增量 要是一个 >= 0 的整数: '0.5'" and m_three == "X 的 layers 要是一个数, 或者 [1 级的值, 每级加多少]: '[3, 1, 2]'"
+		and m_minus == "X 的 layers 的每级增量 要是一个 >= 0 的整数: '-1'" and bad_first == "-|1",
+		"HIT COUNT: the messages name the field and what was written  [%s / %s / %s / %s / %s]" % [m_base, m_pair, m_step, m_three, m_minus])
+	_check(paired.call([3, 1]) == "3  7|0" and paired.call([3, 0]) == "3  3|0" and paired.call(2) == "2  2|0",
+		"HIT COUNT: a skill's count may grow per rank - [3, 1] is 3 at rank 1 and 7 at rank 5, a step of 0 keeps it, a plain number is the same at every rank")
+
+	# ---- 配置里写护盾: 按次数的(hits)/ 多层的(layers); amount 和 hits 只能写一个; 写坏了的那一种不收并报出来
+	var amount_of := func(v, _where: String) -> SkillDef.Scaled:
+		if not (v is int or v is float) or float(v) <= 0.0:
+			return null
+		return CharacterDB._fixed(float(v))
+	var count_of := CharacterDB.count_value.bind(_collect(errs))
+	var parse := func(v) -> String:
+		errs.clear()
+		return "%s|%d" % [_shields_text(CharacterDB.parse_shields(v, "X 的 shield", _collect(errs), amount_of, count_of)), errs.size()]
+	_check(parse.call({"kind": "magic", "hits": 3}) == "1:3 hits|0" and parse.call({"kind": "magic", "hits": 3, "layers": 2}) == "1:3 hitsx2|0"
+		and parse.call({"kind": "physical", "amount": 200, "layers": 3}) == "0:200x3|0" and parse.call({"kind": "physical", "layers": 2}) == "0:100x2|0"
+		and parse.call({"kind": ["magic", "physical"], "hits": 2, "layers": 2}) == "1:2 hitsx2/0:2 hitsx2|0",
+		"SHIELD HITS / LAYERS: hits makes a shield that blocks that many hits a layer, layers makes several (each kind of an array gets both); an amount shield may have layers too, one without an amount uses the default")
+	var both: String = parse.call({"kind": "magic", "amount": 200, "hits": 3})
+	_check(both == "|1" and _first_err(errs) == "X 的 shield 的 amount(盾值)和 hits(次数)只能写一个: 按盾值的盾写 amount, 按次数的盾写 hits",
+		"SHIELD HITS / LAYERS: amount and hits cannot both be written - reported once, the shield is left out  [%s / %s]" % [both, _first_err(errs)])
+	_check(parse.call({"kind": "magic", "hits": 0}) == "|1" and parse.call({"kind": "magic", "hits": 2.5}) == "|1" and parse.call({"kind": "magic", "hits": [3, 1]}) == "|1"
+		and parse.call({"kind": "magic", "layers": 0}) == "|1" and parse.call({"kind": "physical", "amount": 200, "layers": 1.5}) == "|1",
+		"SHIELD HITS / LAYERS: a broken count (0, a fraction, a pair where only a number is allowed) or a fraction for layers is reported once and the shield is left out")
+	var specs: Array[CharacterDB.ShieldSpec] = CharacterDB.parse_shields({"kind": "magic", "hits": 3, "layers": 2}, "X", _quiet(), amount_of, count_of)
+	_check(specs.size() == 1 and specs[0].by_hits() and specs[0].amount == null and specs[0].size_at(1) == 3 and specs[0].layers_at(1) == 2,
+		"SHIELD HITS / LAYERS: a parsed hit shield carries its hits and its layers and no amount")
+	# 测试里现搭的 ShieldSpec 可能没写层数 / 写了不到 1 的: 都当成 1 层(提示框读的层数也是); 报错里的整数不带 ".0"(JSON 读出来的 3 是 3.0)
+	var bare := CharacterDB.ShieldSpec.new()
+	bare.kind = MAGIC
+	var bare_count: SkillDef.Scaled = bare.layer_count()
+	_check(bare.layers_at(1) == 1 and bare_count != null and bare_count.at(1) == 1.0 and bare_count.step == 0.0 and _ward_hits(MAGIC, 2, 0).layers_at(1) == 1,
+		"SHIELD LAYERS: a spec built in code with no layer count is a single layer (what its tooltip rows read too), one written below 1 reads as 1")
+	_check(CharacterDB._shown(3.0) == "3" and CharacterDB._shown(-1.0) == "-1" and CharacterDB._shown(0.0) == "0" and CharacterDB._shown(2.5) == "2.5"
+		and CharacterDB._shown(7) == "7" and CharacterDB._shown("three") == "three",
+		"HIT COUNT: a report shows a whole number without '.0' (JSON reads 3 as 3.0) and anything else as written")
+
+	# ---- 技能表: 增益的 hits / layers 按等级线性(每一级都要是 >= 1 的整数); 写坏了只报那一条
+	var icon := "res://icon.svg"
+	var buff := func(id: String, pos: Array, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": "buff", "icon": icon, "pos": pos}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [
+		buff.call("v_hits", [1, 0], {"max_rank": 5, "time": 10, "shield": {"kind": "magic", "hits": [3, 1], "layers": 2}}),
+		buff.call("v_layers", [2, 0], {"max_rank": 3, "time": 8, "shield": {"kind": "physical", "amount": [300, 40], "layers": [2, 1]}}),
+		buff.call("v_hits_plain", [3, 0], {"time": 8, "shield": {"kind": "physical", "hits": 2}}),
+		buff.call("v_both", [0, 1], {"time": 8, "shield": {"kind": "magic", "amount": 100, "hits": 3}}),
+		buff.call("v_bad_hits", [1, 1], {"time": 8, "shield": {"kind": "magic", "hits": 2.5}}),
+		buff.call("v_frac_hits", [2, 1], {"max_rank": 5, "time": 8, "shield": {"kind": "magic", "hits": [3, 0.5]}}),
+		buff.call("v_bad_layers", [3, 1], {"max_rank": 5, "time": 8, "shield": {"kind": "magic", "layers": [4, -1]}}),
+		buff.call("v_zero_hits", [4, 1], {"max_rank": 5, "time": 8, "shield": {"kind": "magic", "hits": [0, 1]}}),
+	]})
+	SkillDB._loaded = true
+	var bad := SkillDB.errors
+	_check(bad.size() == 5 and _reports(bad, "技能 'v_both' 的 shield 的 amount(盾值)和 hits(次数)只能写一个")
+		and _reports(bad, "技能 'v_bad_hits' 的 shield 的 hits 在 1 级的值 要是一个 >= 1 的整数: '2.5'")
+		and _reports(bad, "技能 'v_frac_hits' 的 shield 的 hits 的每级增量 要是一个 >= 0 的整数: '0.5'")
+		and _reports(bad, "技能 'v_bad_layers' 的 shield 的 layers 的每级增量 要是一个 >= 0 的整数: '-1'")
+		and _reports(bad, "技能 'v_zero_hits' 的 shield 的 hits 在 1 级的值 要是一个 >= 1 的整数: '0'") and not _reports(bad, "至少要一样"),
+		"SHIELD HITS SKILL VALIDATION: amount written with hits, a fractional count, a fractional per-rank step, a negative step and a count of 0 at rank 1 that grows are each reported once; a broken shield alone is not also called an empty buff (5 in all)  %s" % str(bad))
+	var at := func(id: String, rank: int) -> Array:
+		var d: SkillDef = SkillDB.skill(id)
+		return [d.shields[0].size_at(rank), d.shields[0].layers_at(rank)] if d != null and not d.shields.is_empty() else [-1, -1]
+	_check(at.call("v_hits", 1) == [3, 2] and at.call("v_hits", 5) == [7, 2] and at.call("v_layers", 1) == [300, 2] and at.call("v_layers", 3) == [380, 4] and at.call("v_zero_hits", 5) == [-1, -1]
+		and _shields_text(SkillDB.skill("v_hits_plain").shields) == "0:2 hits" and _shields_text(SkillDB.skill("v_both").shields) == ""
+		and _shields_text(SkillDB.skill("v_bad_hits").shields) == "" and _shields_text(SkillDB.skill("v_frac_hits").shields) == "" and _shields_text(SkillDB.skill("v_bad_layers").shields) == ""
+		and _shields_text(SkillDB.skill("v_zero_hits").shields) == "",
+		"SHIELD HITS SKILL CONFIG: a buff's hit count and layer count reach the skill per rank ([3, 1] hits is 3 at rank 1 and 7 at rank 5; [2, 1] layers is 4 at rank 3); broken ones carry none")
+	var lines_of := func(id: String, rank: int) -> Dictionary:
+		var d: SkillDef = SkillDB.skill(id)
+		return _rows_of(SkillDB.value_lines(d, rank)) if d != null else {}
+	_check(lines_of.call("v_hits", 2).get("Magic Shield") == "Blocks 4  (5) magic hits  ·  2 layers  ·  no control / debuff from magic hits  ·  no magic damage over time"
+		and lines_of.call("v_hits", 5).get("Magic Shield") == "Blocks 7 magic hits  ·  2 layers  ·  no control / debuff from magic hits  ·  no magic damage over time"
+		and lines_of.call("v_hits_plain", 1).get("Physical Shield") == "Blocks 2 physical hits  ·  Super Armor",
+		"SHIELD HITS SKILL TEXT: a hit shield's row says how many hits it blocks at this rank (the next rank in brackets) and how many layers; a plain count has no brackets")
+	_check(lines_of.call("v_layers", 1).get("Physical Shield") == "Absorbs 300  (340) physical damage  ·  2  (3) layers  ·  Super Armor"
+		and lines_of.call("v_layers", 3).get("Physical Shield") == "Absorbs 380 physical damage  ·  4 layers  ·  Super Armor",
+		"SHIELD LAYERS SKILL TEXT: an amount shield with layers says its amount and its layer count, each with the next rank in brackets")
+	I18n.set_locale("zh_CN")
+	var zh_hits := str(lines_of.call("v_hits", 2).get("魔法护盾"))
+	var zh_layers := str(lines_of.call("v_layers", 1).get("物理护盾"))
+	var zh_plain := str(lines_of.call("v_hits_plain", 1).get("物理护盾"))
+	var zh_label := CharacterDB.shield_label(MAGIC, "", "3", "2")
+	I18n.set_locale("en")
+	_check(zh_hits == "抵挡 4  (5) 次魔法攻击  ·  2 层  ·  魔法攻击的控制 / 减益无效  ·  魔法持续伤害无效"
+		and zh_layers == "吸收 300  (340) 点物理伤害  ·  2  (3) 层  ·  霸体" and zh_plain == "抵挡 2 次物理攻击  ·  霸体" and zh_label == "魔法护盾 3 次 ×2",
+		"SHIELD HITS TEXT: translated (Chinese here) - the tooltip sentences and the short label")
+	_check(CharacterDB.shield_label(MAGIC, "", "3", "2") == "Magic Shield 3 hits x2" and CharacterDB.shield_label(PHYSICAL, "300", "", "3") == "Physical Shield 300 x3"
+		and CharacterDB.shield_label(MAGIC, "80", "", "1") == "Magic Shield 80" and CharacterDB.shield_text(PHYSICAL, "200", "", "3") == "Absorbs 200 physical damage  ·  3 layers  ·  Super Armor",
+		"SHIELD LABEL: name + hits or amount + layers; a single layer is not written")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+	# ---- 药水: effect.buff 里的 hits / layers(只收一个数, 不能写成对)
+	var potion := func(id: String, effect: Dictionary) -> Dictionary:
+		return {"id": id, "name": id.capitalize(), "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": effect}
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			potion.call("p_hits", {"buff": {"time": 30, "shield": {"kind": "magic", "hits": 3, "layers": 2}}}),
+			potion.call("p_layers", {"buff": {"time": 30, "armor": true, "shield": {"kind": "physical", "amount": 80, "layers": 3}}}),
+			potion.call("p_both", {"buff": {"time": 30, "shield": {"kind": "magic", "amount": 100, "hits": 3}}}),
+			potion.call("p_bad_hits", {"buff": {"time": 30, "shield": {"kind": "magic", "hits": 0}}}),
+			potion.call("p_pair", {"buff": {"time": 30, "shield": {"kind": "magic", "hits": [3, 1]}}}),
+			potion.call("p_bad_layers", {"buff": {"time": 30, "shield": {"kind": "magic", "layers": -2}}}),
+		],
+	})
+	ItemDB._loaded = true
+	var ibad := ItemDB.errors
+	_check(ItemDB.ids().size() == 6 and ibad.size() == 4 and _reports(ibad, "道具 'p_both' 的 effect.buff 的 shield 的 amount(盾值)和 hits(次数)只能写一个")
+		and _reports(ibad, "道具 'p_bad_hits' 的 effect.buff 的 shield 的 hits 在 1 级的值 要是一个 >= 1 的整数: '0'")
+		and _reports(ibad, "道具 'p_pair' 的 effect.buff 的 shield 的 hits 要是一个 >= 1 的整数: '[3, 1]'")
+		and _reports(ibad, "道具 'p_bad_layers' 的 effect.buff 的 shield 的 layers 在 1 级的值 要是一个 >= 1 的整数: '-2'") and not _reports(ibad, "不然喝了什么也不发生"),
+		"SHIELD HITS POTION VALIDATION: amount written with hits, a zero count, a pair (potions take a plain number) and a negative layer count are each reported once; a broken shield alone is not also called an empty buff (4 in all)")
+	var potion_shields := func(id: String) -> String:
+		var item: ItemDef = ItemDB.item(id)
+		var effect: Dictionary = item.effect if item != null else {}
+		var drink: Dictionary = effect.get("buff", {})
+		return _shields_text(drink.get("shield", []))
+	_check(potion_shields.call("p_hits") == "1:3 hitsx2" and potion_shields.call("p_layers") == "0:80x3" and potion_shields.call("p_both") == ""
+		and potion_shields.call("p_bad_hits") == "" and potion_shields.call("p_pair") == "" and potion_shields.call("p_bad_layers") == "",
+		"SHIELD HITS POTION CONFIG: a potion's shield reaches its buff with its hits / layers; broken ones are left without their effect")
+	_check(ItemDB.item("p_hits") != null and ItemDB.describe_effect(ItemDB.item("p_hits").effect) == "Magic Shield 3 hits x2 for 30 s"
+		and ItemDB.describe_effect(ItemDB.item("p_layers").effect) == "Super Armor · Physical Shield 80 x3 for 30 s",
+		"SHIELD HITS POTION TEXT: the tooltip's Use line names the shield with its hits or amount and its layers")
+	I18n.set_locale("zh_CN")
+	var zh_potion := ItemDB.describe_effect(ItemDB.item("p_hits").effect) if ItemDB.item("p_hits") != null else "(no potion)"
+	I18n.set_locale("en")
+	_check(zh_potion == "魔法护盾 3 次 ×2, 持续 30 秒", "SHIELD HITS POTION TEXT: translated (Chinese here)")
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 80, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (80 items)")
+
+	# ---- 怪物表: 条目里的 hits / layers
+	var mon := func(id: String, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "hp": 30, "cost": 20, "scene": "res://scenes/slime.tscn"}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	DropDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		mon.call("s_hits", {"shield": {"kind": "magic", "hits": 3}}), mon.call("s_layers", {"shield": {"kind": "physical", "amount": 400, "layers": 3}}),
+		mon.call("s_both", {"shield": {"kind": "magic", "amount": 10, "hits": 3}}), mon.call("s_bad", {"shield": {"kind": "magic", "hits": 0}}),
+		mon.call("s_pair", {"shield": {"kind": "magic", "hits": [3, 1]}}),
+	]})
+	MonsterDB._loaded = true
+	var mbad := MonsterDB.errors
+	_check(MonsterDB.ids().size() == 5 and mbad.size() == 3 and _reports(mbad, "怪物 's_both' 的 shield 的 amount(盾值)和 hits(次数)只能写一个")
+		and _reports(mbad, "怪物 's_bad' 的 shield 的 hits 在 1 级的值 要是一个 >= 1 的整数: '0'")
+		and _reports(mbad, "怪物 's_pair' 的 shield 的 hits 要是一个 >= 1 的整数: '[3, 1]'"),
+		"SHIELD HITS MONSTER VALIDATION: amount written with hits, a zero count on a monster and a pair (a monster takes a plain number) are each reported once  %s" % str(mbad))
+	_check(_shields_text(MonsterDB.monster("s_hits").shields) == "1:3 hits" and _shields_text(MonsterDB.monster("s_layers").shields) == "0:400x3"
+		and _shields_text(MonsterDB.monster("s_both").shields) == "" and _shields_text(MonsterDB.monster("s_bad").shields) == "" and _shields_text(MonsterDB.monster("s_pair").shields) == "",
+		"SHIELD HITS MONSTER CONFIG: a monster's hit shield / layered shield reaches it; broken ones carry none")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("ogre_boss") != null and MonsterDB.monster("ogre_boss").shields.is_empty(), "SHIELD HITS MONSTER VALIDATION: the real monster table loads again after the test one")
+
+	# ---- 真的表里没有按次数 / 多层的护盾(只做机制): 三处来源的护盾都是按盾值的、一层
+	var layered := 0
+	for id in SkillDB.ids():
+		for s in SkillDB.skill(id).shields:
+			layered += 1 if s.by_hits() or s.layers_at(1) != 1 else 0
+	for id in ItemDB.ids():
+		var effect: Dictionary = ItemDB.item(id).effect
+		for s in (effect.get("buff", {}) as Dictionary).get("shield", []):
+			layered += 1 if s.by_hits() or s.layers_at(1) != 1 else 0
+	for id in MonsterDB.ids():
+		for s in MonsterDB.monster(id).shields:
+			layered += 1 if s.by_hits() or s.layers_at(1) != 1 else 0
+	_check(layered == 0, "SHIELD HITS / LAYERS: nothing in the real skill / item / monster tables uses a hit shield or layers yet (mechanism only)")
+
+# ---------------------------------------------------------------- 按次数的盾 / 多层盾(任务 80): 规则
+## 按次数的盾(挡 N 下, 每一下整个挡下)、多层(外层先用、下一层从满的开始、最后一层碎了才没; 按盾值的层多出来的伤害落到下一层)、物理那一下不耗魔法护盾的次数、
+## 伤害 0 / 持续伤害不耗、暗属性的无视、走结算的那条路、时间到点、再挂(取大的 / 换种类)、药水补盾、陷阱、增益技能 / 怪物表两个来源、放大只乘盾值、死了不丢
+func _test_shield_hits_rules() -> void:
+	var PHYSICAL: int = CharacterDB.Shield.PHYSICAL
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_pacify(main)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var dummy := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	var phys := AttackDef.make({"damage": 20, "hitstop": 0.05, "stun": 0.3, "knockback": 200.0})
+	var magic := AttackDef.make({"damage": 20, "magic": true, "hitstop": 0.05, "stun": 0.3, "knockback": 200.0})
+	var huge := AttackDef.make({"damage": 1000, "magic": true})
+	var huge_phys := AttackDef.make({"damage": 1000})
+	var mid := AttackDef.make({"damage": 150})
+	var flat := AttackDef.make({"damage": 100})
+	var ten := AttackDef.make({"damage": 10})
+	# 攻防都拨到 0 / 100: 这一段里的伤害就是 AttackDef 写的数(挨几刀、掉几点都算得出来)
+	player.max_hp = 5000
+	var exact := func() -> void:
+		player.max_hp = 5000
+		player.hp = 5000
+		player.defense = 0
+		player.magic_defense = 0
+		player.attack_power = 100.0
+		player.magic_power = 100.0
+	exact.call()
+	var calm := func() -> void:
+		player.hitstop = 0.0
+		player._enter_state(Entity.State.IDLE)
+		player.knockback = Vector2.ZERO
+		player.hurt_timer = 0.0
+	var log: Array = []
+	var taken := [0]
+	player.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
+	battle.shield_absorbed.connect(func(_e: Entity, kind: int, amount: int) -> void: log.append("absorbed %d %d" % [kind, amount]))
+	battle.shield_layer_broken.connect(func(_e: Entity, kind: int, left: int) -> void: log.append("layer %d %d" % [kind, left]))
+	battle.shield_broken.connect(func(_e: Entity, kind: int) -> void: log.append("broken %d" % kind))
+	var hit_m := func() -> int:
+		return player.take_hit(dummy, Hitbox.new(dummy, magic))
+	var hit_p := func() -> int:
+		return player.take_hit(dummy, Hitbox.new(dummy, phys))
+	var took := _damage(dummy, player, magic)
+	_check(took == 20 and _damage(dummy, player, huge) == 1000 and _damage(dummy, player, mid) == 150, "HIT SHIELD: setup - with defense and attack power zeroed a hit does exactly its written damage (%d)" % took)
+
+	# ---- 按次数的盾: 对得上的那一下整个挡下(伤害多大都一样), 这一层还剩的次数减 1; 挡够 N 下才碎; 物理的那一下不耗魔法护盾的次数
+	player.gain_shield(MAGIC, 10.0, -1.0, 3)
+	log.clear()
+	var lost := player.take_hit(dummy, Hitbox.new(dummy, huge))
+	_check(lost == 0 and player.hp == 5000 and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 2 and int(_shield_stat(player, MAGIC, "hits_total")) == 3
+		and _shield_stat(player, MAGIC, "amount") == -1.0 and int(_shield_stat(player, MAGIC, "layers")) == 1 and int(_shield_stat(player, MAGIC, "layers_total")) == 1
+		and is_equal_approx(_shield_stat(player, MAGIC, "left"), 10.0) and taken[0] == 1 and player.state == Entity.State.IDLE and player.hitstop == 0.0
+		and player.knockback == Vector2.ZERO and log == ["absorbed %d 1000" % MAGIC],
+		"HIT SHIELD: a magic shield with 3 hits blocks a 1000-damage magic hit whole - no HP lost, still a hit, no flinch - one hit comes off; the entry carries hits / hits_total and layers, no amount")
+	lost = hit_m.call()
+	_check(lost == 0 and player.hp == 5000 and int(_shield_stat(player, MAGIC, "hits")) == 1 and log.size() == 2, "HIT SHIELD: the next magic hit takes the second hit off, whatever its damage")
+	lost = hit_p.call()
+	_check(lost == 20 and player.hp == 4980 and int(_shield_stat(player, MAGIC, "hits")) == 1 and log.size() == 2 and player.state == Entity.State.HURT,
+		"HIT SHIELD: a physical hit is none of the magic shield's business - full damage and a flinch as usual, no hit comes off")
+	calm.call()
+	lost = hit_m.call()
+	_check(lost == 0 and player.hp == 4980 and not player.has_shield(MAGIC) and player.shields.is_empty() and log == ["absorbed %d 1000" % MAGIC, "absorbed %d 20" % MAGIC, "absorbed %d 20" % MAGIC, "broken %d" % MAGIC]
+		and player.state == Entity.State.IDLE and player.hitstop == 0.0,
+		"HIT SHIELD: the third hit uses the shield up - it still gives no flinch; the absorb is reported before the break")
+	lost = hit_m.call()
+	_check(lost == 20 and player.hp == 4960 and player.state == Entity.State.HURT and log.size() == 4, "HIT SHIELD: the next hit is an ordinary one - damage and a flinch, nothing more absorbed")
+	calm.call()
+	exact.call()
+
+	# ---- 伤害是 0 的一下不耗次数、不发信号; 魔法的持续伤害不掉血也不耗次数; 暗属性的无视魔法护盾(pierce): 伤害照掉、不耗次数
+	player.gain_shield(MAGIC, 5.0, -1.0, 2)
+	log.clear()
+	lost = player.take_hit(dummy, Hitbox.new(dummy, AttackDef.make({"damage": 0, "magic": true})))
+	_check(lost == 0 and player.hp == 5000 and int(_shield_stat(player, MAGIC, "hits")) == 2 and log.is_empty(), "HIT SHIELD: a hit that does no damage takes no hit off the shield and reports nothing")
+	player.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 20.0}, dummy)
+	player._tick_ailments(0.5)
+	_check(player.ailments.has("burn") and player.hp == 5000 and int(_shield_stat(player, MAGIC, "hits")) == 2,
+		"HIT SHIELD: a magic damage-over-time tick does nothing under a magic hit shield - no HP lost, no hit comes off")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	lost = player.take_hit(dummy, Hitbox.new(dummy, magic), false, true)
+	_check(lost == 20 and player.hp == 4980 and int(_shield_stat(player, MAGIC, "hits")) == 2 and player.shield_against(true, true) == -1,
+		"HIT SHIELD: a piercing hit (the Dark effect) ignores a hit shield - full damage, no hit comes off")
+	calm.call()
+	exact.call()
+	player.shields.clear()
+
+	# ---- 接口上的小规则: 层数写 0 的当成 1 层; "是不是比给的少"不写盾值 = 按默认盾值(combat.shield, 100)比
+	player.gain_shield(MAGIC, 5.0, -1.0, 2, 0)
+	_check(int(_shield_stat(player, MAGIC, "layers")) == 1 and int(_shield_stat(player, MAGIC, "layers_total")) == 1 and int(_shield_stat(player, MAGIC, "hits")) == 2,
+		"LAYERS AT LEAST ONE: a layer count below 1 put up through the interface is one layer")
+	player.shields.clear()
+	player.gain_shield(MAGIC, 5.0)
+	_check(not player.shield_run_down(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100, "SHIELD RUN DOWN: a fresh shield with the default amount (100) is not below the default")
+	hit_m.call()
+	_check(player.shield_run_down(MAGIC) and not player.shield_run_down(MAGIC, 60.0) and int(_shield_stat(player, MAGIC, "amount")) == 80,
+		"SHIELD RUN DOWN: with 20 off it is below the default amount but not below 60 - asked without an amount it compares with the default one")
+	player.shields.clear()
+
+	# ---- 走 BattleSpace 结算: 把按次数的盾用掉的那一下整个算挡着的(减益 / 控制上不了), 下一下才是普通的一下
+	var debuffed: Array = []
+	var ailed: Array = []
+	battle.debuff_applied.connect(func(target: Entity, _d: Dictionary, _s: Entity) -> void: debuffed.append(target))
+	battle.ailment_applied.connect(func(target: Entity, kind: String, _s: Entity) -> void: ailed.append([target, kind]))
+	dummy.facing = -1
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	await _step(1)
+	player.gain_shield(MAGIC, 10.0, -1.0, 1)
+	log.clear()
+	dummy.hitstop = 0.0
+	battle._resolve([Hitbox.new(dummy, _tagged_hit(true))], player.arena, true)
+	_check(player.hp == player.max_hp and not player.has_shield(MAGIC) and debuffed.is_empty() and ailed.is_empty() and player.debuffs.is_empty() and player.ailments.is_empty()
+		and player.state == Entity.State.IDLE and player.hitstop == 0.0 and log == ["absorbed %d 20" % MAGIC, "broken %d" % MAGIC],
+		"HIT SHIELD: through BattleSpace the hit that uses a hit shield up is still warded - no HP lost, no flinch, its debuff / control ailment do not land")
+	dummy.hitstop = 0.0
+	battle._resolve([Hitbox.new(dummy, _tagged_hit(true))], player.arena, true)
+	_check(player.hp == player.max_hp - 20 and debuffed == [player] and ailed == [[player, "stun"]] and player.is_stunned(), "HIT SHIELD: the next magic hit, with the shield gone, lands its debuff and its stun")
+	player.hitstop = 0.0
+	player.debuffs.clear()
+	player.ailments.clear()
+	player._on_ailments_changed()
+	player._refresh_stats()
+	player.reset(player.global_position)
+	exact.call()   # 减益上了之后人物的生命上限被重算回自己的了: 这一段开头再拨一次
+
+	# ---- 多层(按次数): 3 层 x 2 下 = 6 下; 每 2 下碎一层(报一声还剩几层), 下一层从满的开始; 第 6 下护盾才没
+	player.gain_shield(MAGIC, 10.0, -1.0, 2, 3)
+	log.clear()
+	hit_m.call()
+	hit_m.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 2 and int(_shield_stat(player, MAGIC, "hits_total")) == 2
+		and int(_shield_stat(player, MAGIC, "layers")) == 2 and int(_shield_stat(player, MAGIC, "layers_total")) == 3 and player.hp == 5000
+		and log == ["absorbed %d 20" % MAGIC, "absorbed %d 20" % MAGIC, "layer %d 2" % MAGIC],
+		"LAYERED HIT SHIELD: 3 layers of 2 hits - two magic hits use the outer layer up: shield_layer_broken says 2 are left and the next layer starts with its full 2 hits")
+	var listed := player.statuses()
+	_check(listed.size() == 1 and str(_status_at(listed, 0, "name", "")) == "Magic Shield" and int(_status_at(listed, 0, "hits")) == 2 and int(_status_at(listed, 0, "hits_total")) == 2
+		and int(_status_at(listed, 0, "layers")) == 2 and int(_status_at(listed, 0, "layers_total")) == 3 and _status_at(listed, 0, "amount") == -1
+		and is_equal_approx(float(_status_at(listed, 0, "left")), 10.0) and _status_at(listed, 0, "color", Color.BLACK) == CharacterDB.SHIELD_COLORS[MAGIC],
+		"HIT SHIELD STATUS: statuses() lists a hit shield with the hits left on this layer out of the layer's count, the layers left out of the total, its time and color - and no amount")
+	hit_m.call()
+	_check(int(_shield_stat(player, MAGIC, "hits")) == 1 and int(_shield_stat(player, MAGIC, "layers")) == 2 and log.size() == 4, "LAYERED HIT SHIELD: the third hit only eats into the second layer")
+	hit_m.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 2 and int(_shield_stat(player, MAGIC, "layers")) == 1 and log.size() == 6 and str(log[5]) == "layer %d 1" % MAGIC,
+		"LAYERED HIT SHIELD: the fourth hit breaks the second layer - one left, again starting full")
+	hit_m.call()
+	hit_m.call()
+	_check(not player.has_shield(MAGIC) and player.shields.is_empty() and log.size() == 9 and str(log[8]) == "broken %d" % MAGIC and player.hp == 5000,
+		"LAYERED HIT SHIELD: the sixth hit breaks the last layer - shield_broken, the shield is gone")
+	hit_m.call()
+	_check(player.hp == 4980 and log.size() == 9, "LAYERED HIT SHIELD: the seventh hit is an ordinary one")
+	calm.call()
+	exact.call()
+
+	# ---- 时间: 到点整个护盾没(不管还剩几层), 自己没的不发信号
+	player.gain_shield(MAGIC, 1.0, -1.0, 2, 3)
+	log.clear()
+	player._tick_shields(2.0)
+	_check(not player.has_shield(MAGIC) and log.is_empty(), "LAYERED SHIELD TIME: when the time is up the whole shield is gone, layers and all - by itself, nothing reported")
+
+	# ---- 再挂(同一种按次数的): 时间和层数取大的, 这一层剩的次数取大的(补回满的); 小的不改; 层数被吃掉一层之后再挂补回来
+	player.gain_shield(MAGIC, 5.0, -1.0, 3, 2)
+	hit_m.call()
+	player.gain_shield(MAGIC, 12.0, -1.0, 3, 2)
+	_check(int(_shield_stat(player, MAGIC, "hits")) == 3 and int(_shield_stat(player, MAGIC, "layers")) == 2 and is_equal_approx(_shield_stat(player, MAGIC, "left"), 12.0)
+		and is_equal_approx(_shield_stat(player, MAGIC, "total"), 12.0), "SHIELD AGAIN: the same hit shield put up again fills the hits back to what it gives and stretches the time")
+	player.gain_shield(MAGIC, 3.0, -1.0, 1, 1)
+	_check(int(_shield_stat(player, MAGIC, "hits")) == 3 and int(_shield_stat(player, MAGIC, "hits_total")) == 3 and int(_shield_stat(player, MAGIC, "layers")) == 2
+		and is_equal_approx(_shield_stat(player, MAGIC, "left"), 12.0), "SHIELD AGAIN: a smaller one (1 hit, 1 layer, shorter) changes nothing")
+	hit_m.call()
+	player.gain_shield(MAGIC, 5.0, -1.0, 1, 1)
+	_check(int(_shield_stat(player, MAGIC, "layers")) == 2 and int(_shield_stat(player, MAGIC, "hits")) == 2 and int(_shield_stat(player, MAGIC, "hits_total")) == 3,
+		"SHIELD AGAIN: one hit off the outer layer, then a smaller one put up again - the two hits left stay two, the total is not cut")
+	hit_m.call()
+	hit_m.call()
+	_check(int(_shield_stat(player, MAGIC, "layers")) == 1 and int(_shield_stat(player, MAGIC, "hits")) == 3, "SHIELD AGAIN: setup - two more hits broke the outer layer, one is left, starting full")
+	player.gain_shield(MAGIC, 5.0, -1.0, 1, 2)
+	_check(int(_shield_stat(player, MAGIC, "layers")) == 2 and int(_shield_stat(player, MAGIC, "hits")) == 3 and int(_shield_stat(player, MAGIC, "hits_total")) == 3
+		and int(_shield_stat(player, MAGIC, "layers_total")) == 2 and is_equal_approx(_shield_stat(player, MAGIC, "left"), 12.0),
+		"SHIELD AGAIN: the layers come back (the bigger count wins); what is left on the layer is not cut down to the smaller count")
+	player.gain_shield(MAGIC, 5.0, -1.0, 5, 1)
+	_check(int(_shield_stat(player, MAGIC, "layers")) == 2 and int(_shield_stat(player, MAGIC, "hits")) == 5 and int(_shield_stat(player, MAGIC, "hits_total")) == 5,
+		"SHIELD AGAIN: more hits a layer win, the layers stay at the bigger count")
+
+	# ---- 换了种类(按盾值 <-> 按次数): 上限整份换成新给的那一种, 层数照旧取大的
+	player.shields.clear()
+	player.gain_shield(PHYSICAL, 10.0, 10, -1, 3)
+	player.take_hit(dummy, Hitbox.new(dummy, ten))
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "layers")) == 2 and int(_shield_stat(player, PHYSICAL, "amount")) == 10, "SHIELD SWITCH: setup - a 3-layer amount shield of 10 lost one layer to a 10-damage hit")
+	player.gain_shield(PHYSICAL, 10.0, -1.0, 2, 1)
+	_check(player.has_shield(PHYSICAL) and _shield_stat(player, PHYSICAL, "amount") == -1.0 and int(_shield_stat(player, PHYSICAL, "hits")) == 2
+		and int(_shield_stat(player, PHYSICAL, "hits_total")) == 2 and int(_shield_stat(player, PHYSICAL, "layers")) == 2 and int(_shield_stat(player, PHYSICAL, "layers_total")) == 3,
+		"SHIELD SWITCH: an amount shield put up again as a hit shield turns into one - the hits are the new ones, the layers stay")
+	hit_p.call()
+	_check(int(_shield_stat(player, PHYSICAL, "hits")) == 1, "SHIELD SWITCH: it works as a hit shield now")
+	player.gain_shield(PHYSICAL, 10.0, 50, -1, 1)
+	_check(_shield_stat(player, PHYSICAL, "amount") == 50 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 50 and _shield_stat(player, PHYSICAL, "hits") == -1.0
+		and int(_shield_stat(player, PHYSICAL, "layers")) == 2, "SHIELD SWITCH: and back - an amount put up over a hit shield makes it an amount shield again, the layers still there")
+
+	# ---- 多层(按盾值): 每一层自己一份盾值; 这一层扣完就碎, 多出来的伤害落到下一层上接着扣(最后一层多出来的才掉血); 一下打穿好几层的只报最后的结果
+	exact.call()
+	player.shields.clear()
+	player.gain_shield(PHYSICAL, 10.0, 100, -1, 3)
+	log.clear()
+	lost = player.take_hit(dummy, Hitbox.new(dummy, mid))
+	_check(lost == 0 and player.hp == 5000 and player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 50 and int(_shield_stat(player, PHYSICAL, "layers")) == 2
+		and log == ["absorbed %d 150" % PHYSICAL, "layer %d 2" % PHYSICAL] and player.state == Entity.State.IDLE,
+		"LAYERED AMOUNT SHIELD: 3 layers of 100 - a 150 hit uses the outer layer up and 50 lands on the next one: no HP lost, one absorb of 150 reported, then the layer break")
+	lost = hit_p.call()
+	_check(lost == 0 and int(_shield_stat(player, PHYSICAL, "amount")) == 30 and int(_shield_stat(player, PHYSICAL, "layers")) == 2 and log.size() == 3, "LAYERED AMOUNT SHIELD: the next hit only eats into the second layer")
+	lost = player.take_hit(dummy, Hitbox.new(dummy, mid))
+	_check(lost == 20 and player.hp == 4980 and not player.has_shield(PHYSICAL) and log.size() == 5 and str(log[3]) == "absorbed %d 130" % PHYSICAL and str(log[4]) == "broken %d" % PHYSICAL
+		and player.state == Entity.State.IDLE,
+		"LAYERED AMOUNT SHIELD: a hit that gets through two layers at once - 30 of the second, 100 of the third, 20 cost HP - reports one absorb and only the final result: the shield is broken")
+	exact.call()
+	player.shields.clear()
+	player.gain_shield(PHYSICAL, 10.0, 100, -1, 3)
+	log.clear()
+	lost = player.take_hit(dummy, Hitbox.new(dummy, huge_phys))
+	_check(lost == 700 and player.hp == 4300 and not player.has_shield(PHYSICAL) and log == ["absorbed %d 300" % PHYSICAL, "broken %d" % PHYSICAL]
+		and player.state == Entity.State.IDLE and player.hitstop == 0.0,
+		"LAYERED AMOUNT SHIELD: a 1000 hit goes through all three layers - 300 absorbed, 700 cost HP, shield_broken alone (no layer report), and no flinch on the way")
+	player.shields.clear()
+	player.gain_shield(PHYSICAL, 10.0, 100, -1, 2)
+	log.clear()
+	lost = player.take_hit(dummy, Hitbox.new(dummy, flat))
+	_check(lost == 0 and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and int(_shield_stat(player, PHYSICAL, "layers")) == 1
+		and log == ["absorbed %d 100" % PHYSICAL, "layer %d 1" % PHYSICAL], "LAYERED AMOUNT SHIELD: a hit exactly the layer's amount uses the layer up and the next one starts full")
+	lost = player.take_hit(dummy, Hitbox.new(dummy, flat))
+	_check(lost == 0 and not player.has_shield(PHYSICAL) and log.size() == 4 and str(log[3]) == "broken %d" % PHYSICAL, "LAYERED AMOUNT SHIELD: ...and the same again on the last layer breaks the shield")
+	var amount_status := {"name": "Physical Shield", "color": Color.WHITE, "left": -1.0, "total": -1.0, "control": false, "amount": 30, "amount_total": 100, "layers": 2, "layers_total": 3}
+	_check(_shield_stat(player, PHYSICAL, "amount") == -1.0 and StatusIcons.corner_text(amount_status) == "30" and StatusIcons.layers_text(amount_status) == "2",
+		"LAYERED AMOUNT SHIELD: nothing left on the player; a layered amount status shows the amount left on this layer and the layers left")
+	exact.call()
+
+	# ---- 陷阱算物理伤害: 物理的按次数护盾挡下它、耗一次; 魔法的不耗
+	TrapDB.ensure_loaded()
+	var trap: Trap = TrapDB.spawn("spike_trap")
+	player.shields.clear()
+	player.gain_shield(PHYSICAL, 5.0, -1.0, 2)
+	var trap_full := trap.damage_on(player)
+	var trap_lost := player.take_trap_hit(trap)
+	_check(trap_full == 10 and trap_lost == 0 and player.hp == 5000 and int(_shield_stat(player, PHYSICAL, "hits")) == 1 and player.state == Entity.State.IDLE,
+		"TRAP vs HIT SHIELD: a spike trap's hit (10) is physical damage - a physical hit shield blocks it and loses one hit, no flinch")
+	trap_lost = player.take_trap_hit(trap)
+	_check(trap_lost == 0 and not player.has_shield(PHYSICAL) and player.state == Entity.State.IDLE, "TRAP vs HIT SHIELD: the second trap hit uses it up")
+	player.gain_shield(MAGIC, 5.0, -1.0, 2)
+	trap_lost = player.take_trap_hit(trap)
+	_check(trap_lost == 10 and player.hp == 4990 and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 2, "TRAP vs HIT SHIELD: a magic hit shield leaves a trap alone - full damage, no hit comes off")
+	calm.call()
+	trap.free()
+	exact.call()
+
+	# ---- 来源: 增益药水(effect.buff 里按次数的盾, 2 层 x 3 下): 全满的时候再喝一瓶没效果; 次数被打掉过 / 层被打掉过再喝补回来; 换了一种盾的药水不白喝
+	player.shields.clear()
+	var tonic := _make_potion("t_hit_tonic", {"buff": {"name": "Hit Tonic", "time": 30.0, "stats": {}, "armor": false, "shield": [_ward_hits(MAGIC, 3, 2)]}})
+	player.inventory.add(tonic, 3)
+	var drink := func() -> bool:
+		return player.use_consumable(_ref_of(player.inventory, "t_hit_tonic"))
+	_check(not player.has_shield(MAGIC) and drink.call() and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 3 and int(_shield_stat(player, MAGIC, "layers")) == 2
+		and player.inventory.count_of("t_hit_tonic") == 2 and player.buffs().has("t_hit_tonic"),
+		"SHIELD POTION: a tonic whose buff carries a 2-layer, 3-hit shield puts it up and uses up one bottle")
+	_check(not drink.call() and player.inventory.count_of("t_hit_tonic") == 2 and int(_shield_stat(player, MAGIC, "hits")) == 3, "SHIELD POTION: another while the shield is full does nothing and is not used up")
+	hit_m.call()
+	_check(drink.call() and int(_shield_stat(player, MAGIC, "hits")) == 3 and int(_shield_stat(player, MAGIC, "layers")) == 2 and player.inventory.count_of("t_hit_tonic") == 1,
+		"SHIELD POTION: once a hit came off, a bottle fills it back and is used up")
+	for i in 4:
+		hit_m.call()
+	_check(int(_shield_stat(player, MAGIC, "layers")) == 1 and int(_shield_stat(player, MAGIC, "hits")) == 2 and drink.call()
+		and int(_shield_stat(player, MAGIC, "layers")) == 2 and int(_shield_stat(player, MAGIC, "hits")) == 3 and player.inventory.count_of("t_hit_tonic") == 0,
+		"SHIELD POTION: with a layer gone, a bottle is not wasted either - the layers come back")
+	var amount_tonic := _make_potion("t_amount_tonic", {"buff": {"name": "Amount Tonic", "time": 30.0, "stats": {}, "armor": false, "shield": [_ward(MAGIC, 50.0)]}})
+	player.inventory.add(amount_tonic, 2)
+	var drink_amount := func() -> bool:
+		return player.use_consumable(_ref_of(player.inventory, "t_amount_tonic"))
+	_check(drink_amount.call() and _shield_stat(player, MAGIC, "amount") == 50 and _shield_stat(player, MAGIC, "hits") == -1.0 and int(_shield_stat(player, MAGIC, "layers")) == 2
+		and player.inventory.count_of("t_amount_tonic") == 1,
+		"SHIELD POTION: a bottle of the other kind of shield is never wasted over a full one - the shield turns into its kind (the layers stay)")
+	_check(not drink_amount.call() and player.inventory.count_of("t_amount_tonic") == 1, "SHIELD POTION: another of the same kind over the full shield does nothing")
+	_check(not player.shield_run_down(MAGIC, 50.0) and player.shield_run_down(MAGIC, 60.0) and player.shield_run_down(MAGIC, -1.0, 3)
+		and player.shield_run_down(PHYSICAL, 50.0) and player.shield_run_down(MAGIC, 50.0, -1, 3),
+		"SHIELD RUN DOWN: a shield is below what is given only when it is of the other kind, has fewer layers, or has less on its current layer - or is not there")
+	player.shields.clear()
+
+	# ---- 来源: 怪物表里的一直带着的(apply_def): 没有时间; 放大只乘盾值, 次数 / 层数不动; 怪那一侧是同一个算法(人物打它)
+	var md := MonsterDef.new()
+	md.hp = 5000
+	md.shields.assign([_ward_hits(PHYSICAL, 2, 3), _ward(MAGIC, 150.0)])
+	dummy.apply_def(md)
+	_check(dummy.has_shield(PHYSICAL) and dummy.has_shield(MAGIC) and int(_shield_stat(dummy, PHYSICAL, "hits")) == 2 and int(_shield_stat(dummy, PHYSICAL, "hits_total")) == 2
+		and int(_shield_stat(dummy, PHYSICAL, "layers")) == 3 and int(_shield_stat(dummy, PHYSICAL, "layers_total")) == 3 and _shield_stat(dummy, PHYSICAL, "left") < 0.0
+		and _shield_stat(dummy, PHYSICAL, "amount") == -1.0 and int(_shield_stat(dummy, MAGIC, "amount")) == 150 and int(_shield_stat(dummy, MAGIC, "layers")) == 1,
+		"SHIELD FROM THE TABLE: a monster entry's 3-layer, 2-hit shield is on for good when its entry is applied, next to an ordinary amount one")
+	dummy.scale_shields(2.0)
+	_check(int(_shield_stat(dummy, MAGIC, "amount")) == 300 and int(_shield_stat(dummy, MAGIC, "amount_total")) == 300
+		and int(_shield_stat(dummy, PHYSICAL, "hits")) == 2 and int(_shield_stat(dummy, PHYSICAL, "hits_total")) == 2 and int(_shield_stat(dummy, PHYSICAL, "layers")) == 3,
+		"SHIELD FROM THE TABLE: scaling a monster's shields multiplies the amounts only - hits and layers are counts, they stay")
+	dummy._tick_shields(100000.0)
+	_check(dummy.has_shield(PHYSICAL) and dummy.has_shield(MAGIC), "SHIELD FROM THE TABLE: ...and they never run out by time")
+	log.clear()
+	player.facing = 1
+	player.global_position = _at(main, Vector2(400.0, lane))
+	await _step(1)
+	exact.call()
+	var d_lost := dummy.take_hit(player, Hitbox.new(player, phys))
+	d_lost = dummy.take_hit(player, Hitbox.new(player, phys))
+	_check(d_lost == 0 and dummy.hp == 5000 and dummy.has_shield(PHYSICAL) and int(_shield_stat(dummy, PHYSICAL, "layers")) == 2 and int(_shield_stat(dummy, PHYSICAL, "hits")) == 2
+		and log.size() == 3 and str(log[2]) == "layer %d 2" % PHYSICAL and dummy.state == Entity.State.IDLE,
+		"LAYERED HIT SHIELD (monster): the player's two physical hits use the outer layer of the monster's shield - reported with 2 layers left, the next one full, no flinch (super armor)")
+	var dlisted := dummy.statuses()
+	_check(dlisted.size() == 2 and int(_status_at(dlisted, 0, "hits")) == 2 and int(_status_at(dlisted, 0, "hits_total")) == 2 and int(_status_at(dlisted, 0, "layers")) == 2
+		and int(_status_at(dlisted, 0, "layers_total")) == 3 and _status_at(dlisted, 0, "amount") == -1 and float(_status_at(dlisted, 0, "left")) < 0.0
+		and int(_status_at(dlisted, 1, "amount")) == 300 and int(_status_at(dlisted, 1, "layers")) == 1 and _status_at(dlisted, 1, "hits") == -1,
+		"SHIELD FROM THE TABLE: statuses() lists the hit shield with its hits and layers (no time, no amount) and the amount shield with its amount and one layer")
+	player.hitstop = 0.0
+	var plain := MonsterDef.new()
+	plain.hp = 5000
+	dummy.apply_def(plain)
+	_check(dummy.shields.is_empty(), "SHIELD FROM THE TABLE: applying an entry without shields leaves the monster without any")
+	var room := _room(main)
+	var scaled: Monster = MonsterDB.spawn("slime")
+	scaled.gain_shield(MAGIC, Entity.SHIELD_FOREVER, -1.0, 2, 2)
+	var saved_level: int = room.level
+	var saved_diff: GameData.DifficultyDef = room.difficulty
+	room.level = 5
+	var hard := GameData.DifficultyDef.new()
+	hard.hp = 2.0
+	hard.damage = 1.5
+	room.difficulty = hard
+	room._scale_monster(scaled)
+	_check(scaled.has_shield(MAGIC) and int(_shield_stat(scaled, MAGIC, "hits")) == 2 and int(_shield_stat(scaled, MAGIC, "layers")) == 2,
+		"SHIELD FROM THE TABLE: a dungeon scaling the monster leaves a hit shield's counts alone")
+	room.level = saved_level
+	room.difficulty = saved_diff
+	scaled.free()
+
+	# ---- 来源: 增益技能(hits 按等级涨 [2, 1]、层数按等级涨 [2, 1]): 2 级是 3 下 x 3 层; 被打碎的再放一次补回来; 增益到点护盾跟着没
+	_use_skills(_shield_hits_skills({"kind": "physical", "hits": [2, 1], "layers": [2, 1]}, "magic"))
+	_check(SkillDB.errors.is_empty() and _shields_text(SkillDB.skill("war_cry").shields) == "0:2 hitsx2" and _shields_text(SkillDB.skill("v_ward").shields) == "1:100",
+		"SHIELD SKILL: setup - War Cry with a hit shield whose hit count and layer count grow per rank, and a shield-only buff, read without complaints")
+	var book := player.skills
+	book.add_sp(1000)
+	book.learn("war_cry", 1)
+	book.learn("war_cry", 1)
+	book.set_slot(0, "war_cry")
+	player.mp = float(player.max_mp)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	await _step(2)
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "hits")) == 3 and int(_shield_stat(player, PHYSICAL, "hits_total")) == 3
+		and int(_shield_stat(player, PHYSICAL, "layers")) == 3 and int(_shield_stat(player, PHYSICAL, "layers_total")) == 3 and _shield_stat(player, PHYSICAL, "left") > 10.0
+		and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), float(player.buffs()["war_cry"]["left"])),
+		"SHIELD SKILL: casting War Cry at rank 2 puts up its shield - 3 hits on each of 3 layers, both counts as they read at rank 2 - for as long as the buff")
+	for i in 9:
+		if player.has_shield(PHYSICAL):
+			player.take_hit(dummy, Hitbox.new(dummy, phys))
+	_check(not player.has_shield(PHYSICAL) and player.buffs().has("war_cry"), "SHIELD SKILL: nine hits use the shield up while the buff itself is still on")
+	player._tick_buffs(1.0)
+	player._tick_shields(1.0)
+	book.reset_cooldowns()
+	player.mp = float(player.max_mp)
+	player.try_cast(0)
+	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+	await _step(2)
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "hits")) == 3 and int(_shield_stat(player, PHYSICAL, "layers")) == 3 and _shield_stat(player, PHYSICAL, "left") > 10.0,
+		"SHIELD SKILL: casting it again brings the used-up shield back, full, and refreshes its time with the buff")
+	player._tick_buffs(11.0)
+	player._tick_shields(11.0)
+	_check(not player.has_shield(PHYSICAL) and not player.buffs().has("war_cry"), "SHIELD SKILL: when the buff runs out its shield goes with it")
+	player.gain_shield(MAGIC, 5.0, -1.0, 2, 2)
+	player.die()
+	_check(player.is_dead() and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "layers")) == 2, "HIT SHIELD: dying does not drop a shield - it goes with the buff")
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and not SkillDB.has("v_ward") and SkillDB.skill("war_cry").shields.is_empty(), "SHIELD SKILL: the real skill table is back after the test one")
+
+# ---------------------------------------------------------------- 按次数的盾 / 多层盾(任务 80): 界面
+## 人物的状态条(按次数的图标按还剩几下填、角上写它, 多层的左上角写层数)、飘字(挡下的那一下 / 碎了一层 / 碎了)、怪物头顶悬停(次数 / 层数 / 秒数)、
+## 增益技能提示框里护盾的那几行(按等级带括号)、中文
+func _test_shield_hits_ui() -> void:
+	var PHYSICAL: int = CharacterDB.Shield.PHYSICAL
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	_use_skills(_shield_hits_skills({"kind": "physical", "amount": [300, 40], "layers": [2, 1]}, {"kind": "magic", "hits": [3, 1], "layers": 2}))
+	_check(SkillDB.errors.is_empty(), "SHIELD HITS UI: setup - the skill table with a layered amount shield and a layered hit shield reads without complaints")
+	var main := await _spawn_main()
+	var player := _player(main)
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var battle: BattleSpace = main.get_node("Battle")
+	_pacify(main)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	player.max_hp = 5000
+	player.hp = 5000
+	var book := player.skills
+	book.add_sp(1000)
+	var strip = skills_ui._buff_strip
+	var cast := func(slot: int) -> void:
+		player.mp = float(player.max_mp)
+		player.try_cast(slot)
+		await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+		await _step(2)
+
+	# ---- 状态条: 增益图标的后面两种护盾; 按次数的图标按这一层还剩几下填、角上写它; 多层的层数在(layers / layers_total)
+	book.learn("war_cry", 1)
+	book.set_slot(0, "war_cry")
+	await cast.call(0)
+	book.learn("v_ward", 1)
+	book.set_slot(1, "v_ward")
+	await cast.call(1)
+	var hp0: int = player.hp
+	var listed: Array = strip.statuses
+	_check(listed.size() == 2 and str(_status_at(listed, 0, "name", "")) == "Physical Shield" and str(_status_at(listed, 1, "name", "")) == "Magic Shield"
+		and int(_status_at(listed, 0, "amount")) == 300 and int(_status_at(listed, 0, "layers")) == 2 and int(_status_at(listed, 0, "layers_total")) == 2 and _status_at(listed, 0, "hits") == -1
+		and int(_status_at(listed, 1, "hits")) == 3 and int(_status_at(listed, 1, "hits_total")) == 3 and int(_status_at(listed, 1, "layers")) == 2 and int(_status_at(listed, 1, "layers_total")) == 2
+		and _status_at(listed, 1, "amount") == -1 and _status_at(listed, 1, "color", Color.BLACK) == CharacterDB.SHIELD_COLORS[MAGIC],
+		"SHIELD HITS UI: the status strip above the inventory lists the layered amount shield (amount, layers, no hits) and the layered hit shield (hits, layers, no amount)")
+	_check(StatusIcons.fill_of(_status_row(listed, 1)) == 1.0 and StatusIcons.corner_text(_status_row(listed, 1)) == "3" and StatusIcons.layers_text(_status_row(listed, 1)) == "2"
+		and StatusIcons.corner_text(_status_row(listed, 0)) == "300" and StatusIcons.layers_text(_status_row(listed, 0)) == "2" and StatusIcons.time_text(_status_row(listed, 1)) != "",
+		"SHIELD HITS UI: each shield's icon is filled and its corner shows what is left on the layer (hits or amount); a layered shield shows the layers left (the seconds are on the buff's own icon)")
+	var single := {"name": "Magic Shield", "color": Color.WHITE, "left": 5.0, "total": 10.0, "control": false, "hits": 1, "hits_total": 4, "layers": 1, "layers_total": 1}
+	_check(StatusIcons.fill_of(single) == 0.25 and StatusIcons.corner_text(single) == "1" and StatusIcons.layers_text(single) == "" and StatusIcons.layers_text({"left": 1.0, "total": 2.0}) == ""
+		and not StatusIcons.is_shield({"left": 1.0, "total": 2.0}) and StatusIcons.is_shield(single),
+		"SHIELD HITS UI: a single-layer hit shield fills by the hits left out of the layer's count and writes no layer count; other statuses are not shields")
+
+	# ---- 挨一下: 次数少了、图标跟着短、角上写 2, 头顶飘白的 -伤害, HP 不掉, 物理护盾不动; 第二下碎了一层: 飘一句还剩几层, 下一层从满的开始
+	var dummy := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	dummy.max_hp = 50000
+	dummy.hp = 50000
+	dummy.facing = -1
+	await _step(2)
+	var magic_hit := AttackDef.make({"damage": 500, "magic": true, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 400.0, 80.0)})
+	var zap := func() -> void:
+		dummy.hitstop = 0.0
+		battle._resolve([Hitbox.new(dummy, magic_hit)], player.arena, true)
+		await _step(1)
+	var zap_damage := _damage(dummy, player, magic_hit)
+	await zap.call()
+	listed = strip.statuses
+	var taken_float := _floating_node(main, "-%d" % zap_damage)
+	_check(player.hp == hp0 and int(_status_at(listed, 1, "hits")) == 2 and int(_status_at(listed, 1, "layers")) == 2 and is_equal_approx(StatusIcons.fill_of(_status_row(listed, 1)), 2.0 / 3.0)
+		and StatusIcons.corner_text(_status_row(listed, 1)) == "2" and int(_status_at(listed, 0, "amount")) == 300 and taken_float != null and taken_float.digits == DigitDB.SHIELD,
+		"SHIELD HITS UI: a magic hit comes off the hit shield's count - the icon is filled to match, the corner shows 2, the absorbed damage floats as the white digit set; HP and the physical shield are untouched")
+	await zap.call()
+	listed = strip.statuses
+	_check(player.hp == hp0 and not _floating(main, "Magic Shield: a layer broke  ·  1 left") and int(_status_at(listed, 1, "hits")) == 1 and int(_status_at(listed, 1, "layers")) == 2
+		and is_equal_approx(StatusIcons.fill_of(_status_row(listed, 1)), 1.0 / 3.0) and StatusIcons.corner_text(_status_row(listed, 1)) == "1",
+		"SHIELD HITS UI: a second hit only eats into the layer - one hit left, the icon a third full")
+	await zap.call()
+	listed = strip.statuses
+	_check(player.hp == hp0 and _floating(main, "Magic Shield: a layer broke  ·  1 left") and not _floating(main, "Magic Shield broken")
+		and int(_status_at(listed, 1, "hits")) == 3 and int(_status_at(listed, 1, "layers")) == 1 and StatusIcons.fill_of(_status_row(listed, 1)) == 1.0
+		and StatusIcons.corner_text(_status_row(listed, 1)) == "3" and StatusIcons.layers_text(_status_row(listed, 1)) == "1",
+		"SHIELD HITS UI: the third hit uses the layer up - 'a layer broke · 1 left' floats above the head; the next layer starts full - the icon fills again, the corner shows 3, one layer left")
+	for i in 3:
+		await zap.call()
+	_check(_floating(main, "Magic Shield: a layer broke  ·  1 left") and _floating(main, "Magic Shield broken") and strip.statuses.size() == 1
+		and str(_status_at(strip.statuses, 0, "name", "")) == "Physical Shield" and player.hp == hp0 and player.has_shield(PHYSICAL),
+		"SHIELD HITS UI: three more hits break the last layer - 'Magic Shield broken' floats and the hit shield's icon leaves the strip; the physical shield stays")
+	dummy.hitstop = 0.0
+
+	# ---- 怪物头顶: 一直带着的按次数的盾写次数 + 层数(没有秒数), 从没挨过打的怪也显示; 定时的按盾值的多层盾带秒数; 中文
+	dummy.gain_shield(MAGIC, Entity.SHIELD_FOREVER, -1.0, 2, 2)
+	await _step(2)
+	_check(dummy.tag.visible and dummy.tag.status_text() == "Magic Shield 2 hits x2", "SHIELD HITS UI: a monster with a 2-layer hit shield for good shows its name, hits and layers, no seconds")
+	dummy.gain_shield(PHYSICAL, 5.0, 400, -1, 3)
+	await _step(2)
+	_check(dummy.tag.status_text() == "Magic Shield 2 hits x2  ·  Physical Shield 400 x3 (5 s)", "SHIELD HITS UI: a timed layered amount shield shows its amount, its layers and the seconds, after the one for good")
+
+	# ---- 提示框: 按次数的 / 多层的那几行(括号里是下一级)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("toggle_skills")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_ward").get_global_rect().get_center())
+	await _step(2)
+	var rows := _tooltip_rows(skills_ui)
+	_check(rows.get("Magic Shield") == "Blocks 3  (4) magic hits  ·  2 layers  ·  no control / debuff from magic hits  ·  no magic damage over time" and rows.get("Duration") == "8 s  (8 s)",
+		"SHIELD HITS UI: the tooltip of a hit-shield buff says how many hits it blocks at this rank (the next in brackets) and how many layers  %s" % str(rows))
+	await _mouse_move(skills_ui.tree_slot("war_cry").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Physical Shield") == "Absorbs 300  (340) physical damage  ·  2  (3) layers  ·  Super Armor", "SHIELD LAYERS UI: the tooltip of a layered amount shield says amount and layers, each with the next rank in brackets  %s" % str(rows))
+	await _press("switch_language")
+	await _step(3)
+	rows = _tooltip_rows(skills_ui)
+	_check(I18n.current() == "zh_CN" and rows.get("物理护盾") == "吸收 300  (340) 点物理伤害  ·  2  (3) 层  ·  霸体"
+		and dummy.tag.status_text() == "魔法护盾 2 次 ×2  ·  物理护盾 400 ×3 (5 秒)" and not rows.has("Physical Shield"),
+		"SHIELD HITS UI: after F2 the names above the monster and the tooltip's shield row are in Chinese  %s" % str(rows))
+	await _press("switch_language")
+	await _step(3)
+	_check(I18n.current() == "en" and dummy.tag.status_text() == "Magic Shield 2 hits x2  ·  Physical Shield 400 x3 (5 s)", "SHIELD HITS UI: ...and back in English")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and not SkillDB.has("v_ward"), "SHIELD HITS UI: the real skill table is back after the test one")
+
+	# ---- 截图脚本要能编译: 整套测试只有这一份读它——合并两个任务的改动时它被手解坏过(默认的那一支丢了 `_:` 和右括号), 整套测试照样全绿、截图一张都拍不了
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
 
 # ---------------------------------------------------------------- Spine 骨骼动画(任务 53)
 ## 校验的测试收报错用(Art.parse_body 的 fail)

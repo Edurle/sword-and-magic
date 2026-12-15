@@ -16,9 +16,10 @@ extends Node2D
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
-##  - 护盾(任务 48 / 54): 物理护盾 / 魔法护盾各一份(shields), 每个有一份盾值(一共能吸收多少对得上的伤害)和一段持续时间(怪物表里的没有时间限制)。
-##    对得上的那一下先从盾值里扣, 扣完的部分才掉血; 盾值扣完护盾当场碎, 时间到了自己没(见 gain_shield / _absorb)。
-##    物理护盾 = 霸体 + 吸收物理伤害; 魔法护盾 = 吸收魔法伤害 + 魔法那一下的受击反应 / 控制类异常状态 / 减益都无效
+##  - 护盾(任务 48 / 54 / 80): 物理护盾 / 魔法护盾各一份(shields), 每个有一段持续时间(怪物表里的没有时间限制), 可以分成几层(任务 80, 外层先用),
+##    每一层有一份上限: 盾值(一共能吸收多少对得上的伤害)或者次数(挡几下, 每一下整个挡下)。对得上的那一下先让这一层挡, 这一层用完就碎、下一层从满的开始,
+##    最后一层碎了护盾才没, 时间到了自己没(见 gain_shield / _absorb)。
+##    物理护盾 = 霸体 + 挡物理伤害; 魔法护盾 = 挡魔法伤害 + 魔法那一下的受击反应 / 控制类异常状态 / 减益都无效
 ##    + 魔法的持续伤害不掉血(见 has_shield / take_hit / _unmoved_by / try_ailment / _dot_tick)
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##  - 命中 / 暴击(和 DNF 一样): 地上的范围碰到了受击圆、高度也重合, 还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
@@ -58,8 +59,10 @@ signal fx_released(entity: Entity, def: AttackDef)
 signal anim_event(entity: Entity, name: String)
 ## 护盾吸收了一下伤害的一部分 / 全部(见 _absorb): amount = 这一下吸收了多少。人物和怪物的都有, 由 BattleSpace 汇总(BattleSpace.shield_absorbed)
 signal shield_absorbed(entity: Entity, kind: int, amount: int)
-## 一个护盾碎了: 盾值扣完了(见 _absorb; 时间到了自己没的不发)。由 BattleSpace 汇总(BattleSpace.shield_broken)
+## 一个护盾碎了: 最后一层用完了(见 _absorb; 时间到了自己没的不发)。由 BattleSpace 汇总(BattleSpace.shield_broken)
 signal shield_broken(entity: Entity, kind: int)
+## 一个护盾的一层碎了、还有层在(任务 80, 见 _absorb): left = 还剩几层。最后一层碎了发的是 shield_broken。由 BattleSpace 汇总(BattleSpace.shield_layer_broken)
+signal shield_layer_broken(entity: Entity, kind: int, left: int)
 ## 读条读完了, 动作从这一帧开始(任务 70, 见 _tick_cast)。人物的读条技能在这时才真的放出去(Player._on_cast_finished)
 signal cast_finished(entity: Entity, def: AttackDef)
 ## 读条被打断了(读条期间挨了有受击反应的一下 / 被上了控制类异常状态, 见 _break_cast): 这一招后面的动作和判定都没有了。
@@ -151,9 +154,10 @@ var tint := Color.WHITE
 ## 一直霸体(怪物表的 armor, 见 Monster.apply_def)。出招时的霸体在 AttackDef.super_armor, 人物的增益也能给(见 Player.has_super_armor);
 ## 带着物理护盾的时候也是霸体(见 has_super_armor)
 var super_armor := false
-## 身上的护盾: 种类(CharacterDB.Shield)-> {"left": 还剩几秒, "total": 一共几秒, "amount": 还剩多少盾值, "amount_total": 一共多少盾值};
-## left / total < 0 = 没有时间限制(怪物表里的那种, 见 SHIELD_FOREVER)。盾值 = 一共能吸收多少对得上的伤害, 挨打时扣、扣完护盾就碎(任务 54)。
-## 同一种只有一份, 再挂一次盾值和时间都取大的(见 gain_shield); 增益技能 / 增益药水 / 怪物表给(看那三处), 定时的过段时间自己没(_tick_shields)
+## 身上的护盾: 种类(CharacterDB.Shield)-> {"left": 还剩几秒, "total": 一共几秒, "layers": 还剩几层, "layers_total": 一共几层, 再加上这一层的上限——
+## 按盾值的 {"amount": 这一层还剩多少盾值, "amount_total": 每一层多少}; 按次数的 {"hits": 这一层还挡几下, "hits_total": 每一层几下}(任务 80), 两样只能有一样}。
+## left / total < 0 = 没有时间限制(怪物表里的那种, 见 SHIELD_FOREVER)。对得上的那一下先让这一层挡, 用完就碎、下一层从满的开始, 最后一层碎了护盾才没(任务 54 / 80)。
+## 同一种只有一份, 再挂一次时间 / 层数 / 每一层的上限都取大的(见 gain_shield); 增益技能 / 增益药水 / 怪物表给(看那三处), 定时的过段时间自己没(_tick_shields)
 var shields: Dictionary = {}
 ## 护盾没有时间限制时 left / total 记的数
 const SHIELD_FOREVER := -1.0
@@ -336,16 +340,18 @@ func has_super_armor() -> bool:
 	return super_armor or has_shield(CharacterDB.Shield.PHYSICAL) or (state == State.ATTACK and attack_def != null and attack_def.super_armor)
 
 # ---------------------------------------------------------------- 护盾
-## 挂上 kind 这种护盾(CharacterDB.Shield), 持续 seconds 秒, 一共能吸收 amount 点对得上的伤害(任务 54)。
-## seconds 负数 = 没有时间限制(怪物表里的一直带着, 见 Monster.apply_def); amount 负数 / 不写 = 用配置里的默认盾值(combat.shield)。
-## 盾值取整之后 <= 0 的挂不上(吸收不了伤害的护盾不算护盾)。
-## 同一种护盾只有一份、不叠加: 再挂一次剩下的时间和剩下的盾值各取"原来的"和"新给的"里大的(一直有的不会被定时的改掉)——
-## 被吃掉一部分之后再挂 = 补回满的。人物的来源是增益技能 / 增益药水(Player._apply_buff / _use_effect: 跟着增益的持续时间),
-## 死了 / 重生不丢(增益现在就是带着走的)
-func gain_shield(kind: int, seconds: float, amount := -1.0) -> void:
-	var size := roundi(CharacterDB.shield_amount(kind) if amount < 0.0 else amount)
+## 挂上 kind 这种护盾(CharacterDB.Shield), 持续 seconds 秒, 一共 layers 层(至少 1, 不写 = 1), 每一层的上限是 amount 点盾值(任务 54)或者 hits 下(任务 80:
+## 不问伤害多大, 每一下整个挡下)。hits > 0 = 按次数的盾(这时候不看 amount); 不然是按盾值的, amount 负数 / 不写 = 用配置里的默认盾值(combat.shield)。
+## seconds 负数 = 没有时间限制(怪物表里一直带着, 见 Monster.apply_def)。盾值取整之后 <= 0 的挂不上(吸收不了伤害的护盾不算护盾)。
+## 同一种护盾只有一份、不叠加: 再挂一次剩下的时间和剩下的层数各取"原来的"和"新给的"里大的(一直有的不会被定时的改掉); 每一层的上限同一种类的
+## (都是按盾值 / 都是按次数)也取大的——被吃掉一部分之后再挂 = 补回满的; 换了种类的(一个按盾值一个按次数)上限整份换成新给的那一种(层数照旧取大的)。
+## 人物的来源是增益技能 / 增益药水(Player._apply_buff / _use_effect: 跟着增益的持续时间), 死了 / 重生不丢(增益现在就是带着走的)
+func gain_shield(kind: int, seconds: float, amount := -1.0, hits := -1, layers := 1) -> void:
+	var by_hits := hits > 0
+	var size := maxi(hits, 1) if by_hits else roundi(CharacterDB.shield_amount(kind) if amount < 0.0 else amount)
 	if size <= 0:
 		return
+	layers = maxi(layers, 1)
 	var old: Dictionary = shields.get(kind, {})
 	var was := float(old.get("left", 0.0))
 	if seconds < 0.0 or was < 0.0:
@@ -353,8 +359,32 @@ func gain_shield(kind: int, seconds: float, amount := -1.0) -> void:
 	else:
 		shields[kind] = {"left": maxf(seconds, was), "total": maxf(seconds, float(old.get("total", 0.0)))}
 	var s: Dictionary = shields[kind]
-	s["amount"] = maxi(size, int(old.get("amount", 0)))
-	s["amount_total"] = maxi(size, int(old.get("amount_total", 0)))
+	s["layers"] = layers if old.is_empty() else maxi(layers, int(old.get("layers", 1)))
+	s["layers_total"] = layers if old.is_empty() else maxi(layers, int(old.get("layers_total", 1)))
+	# 每一层的上限取大的。第一次挂、换了种类(按盾值 <-> 按次数)的时候老的那份里没有这一个键, 取出来是 0——上限整份就是新给的, 不用另外判
+	var key := "hits" if by_hits else "amount"
+	s[key] = maxi(size, int(old.get(key, 0)))
+	s[key + "_total"] = maxi(size, int(old.get(key + "_total", 0)))
+
+## 挂上配置里的一个护盾(ShieldSpec, 读法见 CharacterDB.parse_shields): 每一层的上限按 rank 级算, 持续 seconds 秒。三处来源(增益技能 / 增益药水 / 怪物表)都用它
+func gain_shield_spec(spec: CharacterDB.ShieldSpec, seconds: float, rank := 1) -> void:
+	var size := spec.size_at(rank)
+	gain_shield(spec.kind, seconds, -1.0 if spec.by_hits() else float(size), size if spec.by_hits() else -1, spec.layers_at(rank))
+
+## 身上 kind 这种护盾比"layers 层、每一层 amount 盾值 / hits 下"(参数同 gain_shield: hits > 0 是按次数的, 不然 amount 负数 = 默认盾值)给的少:
+## 身上没有这种护盾 / 种类不一样(一个按盾值一个按次数)/ 剩的层数少 / 这一层剩的上限少——都是"再挂一次有用"。增益药水"没效果不消耗"看它(Player._use_effect)
+func shield_run_down(kind: int, amount := -1.0, hits := -1, layers := 1) -> bool:
+	var s: Dictionary = shields.get(kind, {})
+	if s.is_empty() or int(s.get("layers", 1)) < layers:
+		return true
+	# 换了种类(一个按盾值一个按次数)的身上没有问的那一个键, 取出来是 0、一定比给的少——不用另外判
+	var size := maxi(hits, 1) if hits > 0 else roundi(CharacterDB.shield_amount(kind) if amount < 0.0 else amount)
+	return int(s.get("hits" if hits > 0 else "amount", 0)) < size
+
+## 身上的护盾比配置里这一个(ShieldSpec, 按 rank 级)给的少(见 shield_run_down)
+func shield_spec_run_down(spec: CharacterDB.ShieldSpec, rank := 1) -> bool:
+	var size := spec.size_at(rank)
+	return shield_run_down(spec.kind, -1.0 if spec.by_hits() else float(size), size if spec.by_hits() else -1, spec.layers_at(rank))
 
 ## 身上有没有 kind 这种护盾
 func has_shield(kind: int) -> bool:
@@ -366,23 +396,57 @@ func shield_against(magic: bool, pierce := false) -> int:
 	var kind := CharacterDB.Shield.MAGIC if magic else CharacterDB.Shield.PHYSICAL
 	return kind if shields.has(kind) and not (pierce and magic) else -1
 
-## 这一下(magic = 魔法伤害)的伤害 damage 先让对得上的护盾吸收(任务 54): 吸收 = 伤害和剩余盾值里小的那个, 盾值扣掉它、
-## 溢出去的部分才掉血; 盾值扣到 0 护盾当场碎(霸体 / 免控 / 身上的光跟着没, 不等时间到)。
-## 吸收了一点就发 shield_absorbed, 碎了再发 shield_broken。返回实际要掉多少 HP(全被吸收是 0); 没有对得上的护盾原样返回。
+## 这一下(magic = 魔法伤害)的伤害 damage 先让对得上的护盾挡(任务 54 / 80), 返回实际要掉多少 HP(全被挡下是 0); 没有对得上的护盾原样返回。
+## 按次数的盾: 这一下整个挡下, 这一层还剩的次数减 1, 次数到 0 这一层碎。
+## 按盾值的盾: 吸收 = 伤害和这一层剩余盾值里小的那个, 盾值扣掉它; 这一层扣完就碎, 多出来的伤害落到下一层上接着扣——最后一层多出来的部分才掉血。
+## 一层碎了下一层从满的开始(见 _spend_layer); 最后一层碎了护盾当场拿掉(霸体 / 免控 / 身上的光跟着没, 不等时间到)。
+## 吸收了一点就发 shield_absorbed(按次数的发这一下的伤害); 碎了一层还有层在的发 shield_layer_broken, 最后一层碎了发 shield_broken——一下打穿好几层的只报最后的结果。
 ## pierce = 无视魔法护盾(见 shield_against): 伤害不扣盾值直接掉血。
-## 持续伤害不走这里(魔法护盾下魔法的持续伤害不掉血、也不扣盾值, 见 _dot_tick)
+## 持续伤害不走这里(魔法护盾下魔法的持续伤害不掉血、也不扣盾值 / 次数, 见 _dot_tick)
 func _absorb(magic: bool, damage: int, pierce := false) -> int:
 	var kind := shield_against(magic, pierce)
 	if kind < 0 or damage <= 0:
 		return damage
 	var s: Dictionary = shields[kind]
-	var taken := mini(damage, int(s["amount"]))
-	s["amount"] = int(s["amount"]) - taken
+	var taken := 0
+	var rest := damage
+	var left := -1   # 这一下碎了一层之后还剩几层(-1 = 没碎)
+	if s.has("hits"):
+		s["hits"] = int(s["hits"]) - 1
+		taken = damage
+		if int(s["hits"]) <= 0:
+			left = _spend_layer(kind, s)
+	else:
+		while true:
+			var bite := mini(rest, int(s["amount"]))
+			s["amount"] = int(s["amount"]) - bite
+			rest -= bite
+			taken += bite
+			if int(s["amount"]) > 0:
+				break
+			left = _spend_layer(kind, s)
+			if left <= 0 or rest <= 0:
+				break
 	shield_absorbed.emit(self, kind, taken)
-	if int(s["amount"]) <= 0:
-		shields.erase(kind)
+	if left > 0:
+		shield_layer_broken.emit(self, kind, left)
+	elif left == 0:
 		shield_broken.emit(self, kind)
 	return damage - taken
+
+## 护盾的这一层用完了(盾值扣完 / 次数用完): 还有层在 = 去掉这一层, 下一层从满的开始(盾值 / 次数回到每一层的数), 返回还剩几层;
+## 最后一层 = 护盾当场拿掉, 返回 0。报信由调用的一方做(_absorb)
+func _spend_layer(kind: int, s: Dictionary) -> int:
+	var left := int(s.get("layers", 1)) - 1
+	if left <= 0:
+		shields.erase(kind)
+		return 0
+	s["layers"] = left
+	if s.has("hits"):
+		s["hits"] = int(s.get("hits_total", 1))
+	else:
+		s["amount"] = int(s.get("amount_total", 0))
+	return left
 
 ## 护盾的时间往下走(顿帧里也走), 到点的去掉。一直有的(怪物表里的)不走
 func _tick_shields(delta: float) -> void:
@@ -906,7 +970,8 @@ func _sync_ailment_look() -> void:
 
 ## 身上的状态, 界面画状态图标 / 列表用: 异常状态在前、免疫和护盾接着、减益在后, 各按挂上去的先后。
 ## 每一项 {"name": 英文原名(翻译键), "color", "left": 还剩几秒, "total": 一共几秒, "control": 是不是控制类};
-## 护盾再多 "amount": 还剩多少盾值, "amount_total": 一共多少盾值(图标按它填、角上写它, 见 StatusIcons)。
+## 护盾再多 "layers": 还剩几层, "layers_total": 一共几层, 和这一层的上限——按盾值的 "amount": 还剩多少盾值, "amount_total": 每一层多少;
+## 按次数的(任务 80) "hits": 这一层还挡几下, "hits_total": 每一层几下(图标按它填、角上写它, 多层的角上再写层数, 见 StatusIcons)。
 ## 一直有的护盾(怪物表里的)left / total 是负数
 func statuses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -918,8 +983,15 @@ func statuses() -> Array[Dictionary]:
 		result.append({"name": IMMUNITY_NAME, "color": IMMUNITY_COLOR, "left": ailment_immunity, "total": ailment_immunity_total, "control": false})
 	for kind in shields:
 		var s: Dictionary = shields[kind]
-		result.append({"name": CharacterDB.SHIELD_NAMES[kind], "color": CharacterDB.SHIELD_COLORS[kind], "left": float(s["left"]), "total": float(s["total"]), "control": false,
-			"amount": int(s["amount"]), "amount_total": int(s["amount_total"])})
+		var row := {"name": CharacterDB.SHIELD_NAMES[kind], "color": CharacterDB.SHIELD_COLORS[kind], "left": float(s["left"]), "total": float(s["total"]), "control": false,
+			"layers": int(s.get("layers", 1)), "layers_total": int(s.get("layers_total", 1))}
+		if s.has("hits"):
+			row["hits"] = int(s["hits"])
+			row["hits_total"] = int(s["hits_total"])
+		else:
+			row["amount"] = int(s["amount"])
+			row["amount_total"] = int(s["amount_total"])
+		result.append(row)
 	for name in debuffs:
 		var d: Dictionary = debuffs[name]
 		result.append({"name": str(name), "color": AilmentDB.DEBUFF_COLOR, "left": float(d["left"]), "total": float(d["total"]), "control": false})
@@ -996,7 +1068,7 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 
 ## 被打中一下。返回实际掉了多少 HP(护盾吸收掉的不算, 全被吸收是 0)。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,
 ## 其余的和普通的一下一样。命中率的掷骰不在这里: 直接调它是必中的
-## 护盾(任务 54): 对得上的护盾先吸收(见 _absorb), 溢出去的才掉血; 盾值扣完护盾当场碎。
+## 护盾(任务 54 / 80): 对得上的护盾先挡(见 _absorb; 按次数的整个挡下), 多出来的才掉血; 最后一层用完护盾当场碎。
 ## 护盾还在的那一下(包括把它打碎的那一下)整个都算护盾挡着的: 霸体的时候(见 has_super_armor)只掉血: 不顿帧、不击退、不击飞、不进受击状态, 手里的攻击照常;
 ## 魔法护盾在身上、这一下又是魔法伤害的也一样(魔法伤害的控制效果无效, 见 _unmoved_by)。闪的是黄色。
 ## 无敌的时候(起身期间)什么都不发生。
@@ -1060,7 +1132,7 @@ func drag(to: Vector2, speed: float) -> bool:
 	return true
 
 ## 被陷阱伤了一下(见 Trap): 不掷命中、不暴击, 伤害按陷阱的算(Trap.damage_on: 按物理防御减免); 死了 / 起身无敌的不算。
-## 陷阱伤的是物理伤害: 物理护盾先吸收(见 _absorb), 魔法护盾不管它。击飞 / 倒地 / 硬直同挨了一下(用陷阱自己的那份动作数据),
+## 陷阱伤的是物理伤害: 物理护盾先挡它(见 _absorb: 按盾值的扣盾值, 按次数的耗一次), 魔法护盾不管它。击飞 / 倒地 / 硬直同挨了一下(用陷阱自己的那份动作数据),
 ## 霸体的只掉血(带物理护盾的也算霸体, 见 has_super_armor)。
 ## 不算"打中": 不发 hit_taken(特殊能力条的 hurt 不涨), 发信号的是 Trap 那边(BattleSpace.trap_hit)。返回掉了多少 HP(0 = 没伤到, 全被护盾吸收的也是 0)
 func take_trap_hit(trap: Trap) -> int:

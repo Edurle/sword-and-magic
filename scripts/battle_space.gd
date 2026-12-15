@@ -50,9 +50,11 @@ signal ailment_applied(target: Entity, kind: String, source: Entity)
 ## 持续伤害掉了一跳(见 Entity._dot_tick): damage = 这一跳掉了多少 HP。不算"打中": 没有 hit_landed / hit_taken
 signal ailment_ticked(target: Entity, kind: String, source: Entity, damage: int)
 ## 一个护盾吸收了一下伤害的一部分 / 全部(见 Entity._absorb): kind = 哪种护盾(CharacterDB.Shield), amount = 这一下吸收了多少。
-## 一个实体的护盾碎了: 盾值扣完了(时间到了自己没的不发)。两个都是每个实体自己的信号汇总出来的(人物 / 怪 / 召唤物都有), 界面只连这一处
+## 一个实体的护盾碎了: 最后一层用完了(时间到了自己没的不发); 一层碎了还有层在的是下面那一个。都是每个实体自己的信号汇总出来的(人物 / 怪 / 召唤物都有), 界面只连这一处
 signal shield_absorbed(entity: Entity, kind: int, amount: int)
 signal shield_broken(entity: Entity, kind: int)
+## 一个护盾的一层碎了、还有层在(任务 80, 见 Entity._absorb): left = 还剩几层。界面在挨打的那位头顶报一声
+signal shield_layer_broken(entity: Entity, kind: int, left: int)
 ## 一只怪出了一个技能(不是普攻, 见 Monster._use_move): 界面在它头顶报技能名
 signal monster_skill(monster: Monster, skill: MonsterDef.Skill)
 ## 人物这一边的一个实体放出了一个技能(人物自己的 skill_cast, 见 Player._skill_goes_off; 读条的读完才算): 怪物听着它反应——
@@ -152,6 +154,8 @@ func register_entity(e: Entity) -> void:
 			e.shield_absorbed.connect(_on_shield_absorbed)
 		if not e.shield_broken.is_connected(_on_shield_broken):
 			e.shield_broken.connect(_on_shield_broken)
+		if not e.shield_layer_broken.is_connected(_on_shield_layer_broken):
+			e.shield_layer_broken.connect(_on_shield_layer_broken)
 		if not e.cast_broken.is_connected(_on_cast_broken):
 			e.cast_broken.connect(_on_cast_broken)
 
@@ -179,6 +183,9 @@ func _on_shield_absorbed(entity: Entity, kind: int, amount: int) -> void:
 
 func _on_shield_broken(entity: Entity, kind: int) -> void:
 	shield_broken.emit(entity, kind)
+
+func _on_shield_layer_broken(entity: Entity, kind: int, left: int) -> void:
+	shield_layer_broken.emit(entity, kind, left)
 
 func unregister_entity(e: Entity) -> void:
 	entities.erase(e)

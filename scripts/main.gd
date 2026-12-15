@@ -82,6 +82,7 @@ func _ready() -> void:
 	battle.trap_hit.connect(_on_trap_hit)
 	battle.shield_absorbed.connect(_on_shield_absorbed)
 	battle.shield_broken.connect(_on_shield_broken)
+	battle.shield_layer_broken.connect(_on_shield_layer_broken)
 	game.place_changed.connect(_on_place_changed)
 	overlay.battle = battle
 	overlay.game = game
@@ -292,7 +293,14 @@ func _on_shield_absorbed(entity: Entity, _kind: int, amount: int) -> void:
 	var top := entity.global_position.y - entity.bounds.size.y - height * 0.5 - 2.0
 	FloatingText.spawn_number(fx_layer, Vector2(entity.global_position.x, top), "-%d" % amount, DigitDB.SHIELD, height)
 
-## 一个护盾碎了(盾值扣完了, 见 Entity._absorb): 头顶报一句哪种护盾碎了(比吸收的数字高一行, 字大一号)
+## 一个护盾的一层碎了、还有层在(任务 80, 见 Entity._absorb): 头顶报一句哪种护盾碎了一层、还剩几层(位置同下一句)
+func _on_shield_layer_broken(entity: Entity, kind: int, left: int) -> void:
+	if not is_instance_valid(entity):
+		return
+	var top := entity.global_position.y - entity.bounds.size.y - 56.0
+	FloatingText.spawn(fx_layer, Vector2(entity.global_position.x, top), I18n.f("%s: a layer broke  ·  %s left", [I18n.t(CharacterDB.SHIELD_NAMES[kind]), I18n.num(float(left))]), CharacterDB.SHIELD_COLORS[kind], 20)
+
+## 一个护盾碎了(最后一层用完了, 见 Entity._absorb): 头顶报一句哪种护盾碎了(比吸收的数字高一行, 字大一号)
 func _on_shield_broken(entity: Entity, kind: int) -> void:
 	if not is_instance_valid(entity):
 		return

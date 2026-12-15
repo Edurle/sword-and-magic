@@ -1153,7 +1153,7 @@ func mp_cost(def: SkillDef) -> int:
 
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。
-## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间、盾值按这一级算(被吃掉过的再放一次补回满的, 见 Entity.gain_shield)
+## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间、每一层的上限和层数按这一级算(被吃掉过的再放一次补回满的, 见 Entity.gain_shield_spec)
 func _apply_buff(def: SkillDef, rank: int) -> int:
 	var b := SkillDB.buff(def, rank)
 	var restored := 0
@@ -1167,7 +1167,7 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 			"icon": def.icon, "name": def.display_name, "armor": def.super_armor,
 		}
 		for s in def.shields:
-			gain_shield(s.kind, float(b["time"]), s.amount.at(rank))
+			gain_shield_spec(s, float(b["time"]), rank)
 	_refresh_stats()
 	return restored
 
@@ -1627,11 +1627,11 @@ func _use_effect(def: ItemDef) -> Dictionary:
 	if e.has("buff"):
 		# 和技能的增益同一本账, 键是道具的 id: 再喝一瓶, 剩下的时间比这一瓶短才刷新; 别的药水各挂各的
 		var b: Dictionary = e["buff"]
-		# 增益还在、剩下的时间不比这一瓶短, 而且它带的护盾的盾值也不比这一瓶少(盾被打掉过再喝一瓶会把盾补回来)——都满足才是"没效果"
+		# 增益还在、剩下的时间不比这一瓶短, 而且它带的护盾(层数 / 这一层剩的盾值或次数)也不比这一瓶少(盾被打掉过再喝一瓶会把盾补回来)——都满足才是"没效果"
 		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]) or _shield_run_down(b):
 			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"])}
 			for s in b.get("shield", []):
-				gain_shield(s.kind, float(b["time"]), s.amount.at(1))   # 带护盾的药水: 护盾跟着增益的时间
+				gain_shield_spec(s, float(b["time"]))   # 带护盾的药水: 护盾跟着增益的时间
 			_refresh_stats()
 			result["buff"] = true
 	if e.has("cure"):
@@ -1653,11 +1653,11 @@ func _use_effect(def: ItemDef) -> Dictionary:
 			result["reset_cooldowns"] = reset
 	return result
 
-## 这一瓶的增益 b 里带着的护盾, 身上的盾值是不是已经比它给的少了(被打掉过, 或者身上根本没有): 是 = 这一瓶喝下去有用(把盾补回来)。
-## 不带护盾的增益是 false(只看时间)
+## 这一瓶的增益 b 里带着的护盾, 身上的是不是已经比它给的少了(层数 / 这一层剩的盾值或次数被打掉过, 或者身上根本没有, 见 Entity.shield_spec_run_down):
+## 是 = 这一瓶喝下去有用(把盾补回来)。不带护盾的增益是 false(只看时间)
 func _shield_run_down(b: Dictionary) -> bool:
 	for s in b.get("shield", []):
-		if float((shields.get(s.kind, {}) as Dictionary).get("amount", 0)) < s.amount.at(1):
+		if shield_spec_run_down(s):
 			return true
 	return false
 

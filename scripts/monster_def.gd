@@ -73,9 +73,9 @@ var magic_defense := 0.0
 ## 一直霸体(配置里的 armor): 被打中不掉动作、不硬直、不击退、不击飞, 照样掉血(见 Entity.has_super_armor)。
 ## 只在出招的时候霸体写在 attack 里(AttackDef.super_armor)
 var super_armor := false
-## 一直带着的护盾(怪物表的 shield, 见 CharacterDB.ShieldSpec / Entity.gain_shield): 种类 + 盾值; 空 = 没有护盾。
+## 一直带着的护盾(怪物表的 shield, 见 CharacterDB.ShieldSpec / Entity.gain_shield): 种类 + 每一层的上限(盾值, 或者挡几下——任务 80)+ 层数; 空 = 没有护盾。
 ## 物理护盾 = 霸体 + 吸收物理伤害; 魔法护盾 = 吸收魔法伤害, 魔法那一下的控制 / 减益和魔法的持续伤害对它无效。
-## 盾值是 1 级时的: 进了地牢跟着生命一起放大(Monster.scale_shields), 被扣完就碎
+## 盾值是 1 级时的: 进了地牢跟着生命一起放大(Monster.scale_shields; 次数 / 层数不放大), 最后一层被用完就碎
 var shields: Array[CharacterDB.ShieldSpec] = []
 ## 属性抗性(怪物表的 res: {属性 id: 点数}): 挨的这一种属性的攻击按它减免(见 Entity.damage_taken)。减抗的减益加在这上面(Monster._refresh_stats)
 var res: Dictionary = {}

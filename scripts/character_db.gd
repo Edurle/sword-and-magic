@@ -42,7 +42,8 @@ extends RefCounted
 ##                                "level_chance": 异常等级每比目标高 / 低一级, 发动几率加 / 减几个百分点(>= 0),
 ##                                "immune_gap": 目标比异常等级高出这么多级及以上就免疫(>= 1 的整数), "level_time": 控制类的持续时间每差一级 ±几个百分点(>= 0)}
 ##                          shield: 没写盾值的护盾默认吸收多少伤害(任务 54): {"physical": 物理护盾的盾值, "magic": 魔法护盾的盾值}(> 0, 不写 100)。
-##                                盾值 = 护盾一共能吸收多少对得上的伤害, 扣完就碎。护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
+##                                盾值 = 这一层一共能吸收多少对得上的伤害, 扣完这一层就碎。只写了种类的 / 没写盾值的走这里; 按次数的盾(写了 hits 的)不用它(任务 80)。
+##                                护盾是什么、从哪儿来、还管什么见下面的 Shield 和 Entity.has_shield
 ##                          combo: {"timeout": 连击数的窗口(秒, > 0; 不写 3)}——最后一下打中之后这么多秒不再打中, 连击数就归零(和 DNF 右上角的
 ##                                hit 计数一样, 规则在 ComboCounter / BattleSpace, 界面在 HUD)
 ##                          area(任务 64, 纵轴判定的两个数): {"hurt_radius": 人物的受击圆的半径的默认值(像素, > 0, 不写 32; 职业表里职业链上写了 hurt_radius 的职业用职业表的,
@@ -74,9 +75,9 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 护盾的种类(配置里的写法见 SHIELD_IDS / parse_shields)。人物和怪物都能带, 规则在 Entity(gain_shield / _absorb / take_hit / _dot_tick), 这里只有种类、
-## 默认的盾值和显示的文字。每个护盾有一份盾值(一共能吸收多少伤害): 对得上的那一下先从盾值里扣, 扣完的部分才掉血; 盾值扣完护盾就碎(任务 54):
-##   PHYSICAL  物理护盾: 物理伤害先从盾值里扣, 并且霸体(挨打只掉血, 控制类的异常状态上不了)
-##   MAGIC     魔法护盾: 魔法伤害先从盾值里扣; 魔法那一下的受击反应、它带的控制类异常状态 / 减益都无效, 魔法的持续伤害不掉血
+## 默认的盾值和显示的文字。每个护盾有一份上限: 盾值(一共能吸收多少伤害, 任务 54)或者次数(挡几下, 任务 80), 用完护盾就碎; 可以分成几层(任务 80, 外层先用):
+##   PHYSICAL  物理护盾: 物理伤害先从盾值里扣 / 挡下物理的那几下, 并且霸体(挨打只掉血, 控制类的异常状态上不了)
+##   MAGIC     魔法护盾: 魔法伤害先从盾值里扣 / 挡下魔法的那几下; 魔法那一下的受击反应、它带的控制类异常状态 / 减益都无效, 魔法的持续伤害不掉血
 ## 来源: 增益技能 / 增益药水的 shield(跟着增益的持续时间)、怪物表的 shield(一直带着), 见 Entity.gain_shield
 enum Shield { PHYSICAL, MAGIC }
 ## 配置里写护盾种类的写法 / 名字(英文原文, 翻译键: 状态图标、提示框) / 状态图标和身上的光的颜色, 和 Shield 一一对应。
@@ -85,14 +86,39 @@ const SHIELD_IDS := ["physical", "magic"]
 const SHIELD_NAMES := ["Physical Shield", "Magic Shield"]
 const SHIELD_COLORS := [Color("ffb347"), Color("ff7ad9")]
 
-## 配置里写的一个护盾(增益技能 / 增益药水的 buff / 怪物条目的 shield, 读法见 parse_shields): 种类 + 盾值(一共能吸收多少对得上的伤害, 任务 54)。
-## 盾值是 Scaled: 技能的可以按等级线性(配置里写 [base, step]), 药水 / 怪物的每一级都一样(只有 base)
+## 配置里写的一个护盾(增益技能 / 增益药水的 buff / 怪物条目的 shield, 读法见 parse_shields): 种类 + 每一层的上限 + 层数。
+## 每一层的上限是盾值 amount(一共能吸收多少对得上的伤害, 任务 54)或者次数 hits(挡几下, 任务 80), 两样只能有一样;
+## 都是 Scaled: 技能的可以按等级线性(配置里写 [base, step]), 药水 / 怪物的每一级都一样(只有 base)。
+## 层数 layers(任务 80)读进来总有: 不写 = 1 层
 class ShieldSpec:
 	var kind: int = Shield.PHYSICAL
+	## 每一层的盾值; 按次数的盾是 null
 	var amount: SkillDef.Scaled = null
+	## 每一层挡几下; 按盾值的盾是 null
+	var hits: SkillDef.Scaled = null
+	## 层数; 测试里现搭的没写就是 null = 1 层
+	var layers: SkillDef.Scaled = null
+
+	## 是不是按次数的盾(挡 N 下的那种)
+	func by_hits() -> bool:
+		return hits != null
+
+	## 每一层的上限在 rank 级是多少点(盾值 / 次数), 取整
+	func size_at(rank: int) -> int:
+		if hits != null:
+			return maxi(1, roundi(hits.at(rank)))
+		return maxi(1, roundi(amount.at(rank))) if amount != null else 0
+
+	## rank 级有几层(至少 1)
+	func layers_at(rank: int) -> int:
+		return maxi(1, roundi(layers.at(rank))) if layers != null else 1
+
+	## 层数的 Scaled: 现搭的没写 = 固定的 1 层(提示框按等级写括号里的下一级用)
+	func layer_count() -> SkillDef.Scaled:
+		return layers if layers != null else CharacterDB._fixed(1.0)
 
 ## 护盾写成对象时里面能写的字段(见 parse_shields)
-const SHIELD_SPEC_KEYS := ["kind", "amount"]
+const SHIELD_SPEC_KEYS := ["kind", "amount", "hits", "layers"]
 
 ## 属性自带的附加效果(combat.element.effects)里一块能写的字段 / also(小几率再上的一种异常)里能写的
 const ELEMENT_EFFECT_KEYS := ["ailment", "chance", "time", "damage", "also", "pierce", "burn_crit"]
@@ -580,22 +606,33 @@ static func _parse_combat(v) -> void:
 		_reduction_cap = DEFAULT_REDUCTION_CAP
 
 ## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield), 读成 ShieldSpec 的列表(按配置里的顺序、种类不重复):
-##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield)
+##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield), 1 层
 ##   ["magic", "physical"]                      两种都有, 盾值都是默认值
 ##   {"kind": "physical", "amount": 200}        带盾值; kind 也可以是数组, amount 不写用默认值
+##   {"kind": "magic", "hits": 3}               按次数的盾(任务 80): 挡 3 下, 每一下整个挡下
+##   {"kind": "physical", "layers": 3, "amount": 200} / {"kind": "magic", "layers": 2, "hits": 3}   多层(任务 80): 每一层一份上限, 外层先用
 ## 盾值交给 amount_of(raw, where) 去读(返回 Scaled): 技能的按等级线性、药水 / 怪物的是固定的数, 规则各在各自的表里(SkillDB / ItemDB / MonsterDB)。
+## 次数 / 层数交给 count_of(raw, where) 去读(返回 Scaled, 写坏了是 null): 各表拿 count_value 绑上自己的最高等级(技能的能按级写, 别的不能), 见下面。
+## amount 和 hits 只能写一个(两种护盾: 按盾值的 / 按次数的), 写了两个报错、这一个不收。
 ## 种类写错了 / 对象里少了 kind 交给 fail 报, 那一种不收。发现的配置问题交给 fail 去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的
-static func parse_shields(v, where: String, fail: Callable, amount_of: Callable) -> Array[ShieldSpec]:
+static func parse_shields(v, where: String, fail: Callable, amount_of: Callable, count_of: Callable) -> Array[ShieldSpec]:
 	var raw = v
 	var raw_amount = null
+	var raw_hits = null
+	var raw_layers = null
 	if v is Dictionary:
 		for k in v:
 			if not SHIELD_SPEC_KEYS.has(k):
 				fail.call("%s 里有不认识的字段 '%s'(可以用的是 [%s])" % [where, str(k), ", ".join(SHIELD_SPEC_KEYS)])
 		raw = v.get("kind", null)
 		raw_amount = v.get("amount", null)
+		raw_hits = v.get("hits", null)
+		raw_layers = v.get("layers", null)
 		if raw == null:
 			fail.call("%s 要有 kind(护盾的种类)" % where)
+			return []
+		if raw_amount != null and raw_hits != null:
+			fail.call("%s 的 amount(盾值)和 hits(次数)只能写一个: 按盾值的盾写 amount, 按次数的盾写 hits" % where)
 			return []
 	var list: Array = raw if raw is Array else [raw]
 	var out: Array[ShieldSpec] = []
@@ -606,14 +643,58 @@ static func parse_shields(v, where: String, fail: Callable, amount_of: Callable)
 		var kind := SHIELD_IDS.find(e)
 		if _has_shield_kind(out, kind):
 			continue   # 同一种护盾只有一份
-		var amount: SkillDef.Scaled = amount_of.call(raw_amount if raw_amount != null else shield_amount(kind), where)
-		if amount == null:
-			continue   # 盾值写坏了(amount_of 已经报过): 这个护盾不收
+		var by_hits := raw_hits != null
+		var hits: SkillDef.Scaled = count_of.call(raw_hits, "%s 的 hits" % where) if by_hits else null
+		var amount: SkillDef.Scaled = null if by_hits else amount_of.call(raw_amount if raw_amount != null else shield_amount(kind), where)
+		var layers: SkillDef.Scaled = count_of.call(raw_layers, "%s 的 layers" % where) if raw_layers != null else _fixed(1.0)
+		if (hits == null and amount == null) or layers == null:
+			continue   # 盾值 / 次数 / 层数写坏了(读的那一方已经报过): 这个护盾不收
 		var spec := ShieldSpec.new()
 		spec.kind = kind
 		spec.amount = amount
+		spec.hits = hits
+		spec.layers = layers
 		out.append(spec)
 	return out
+
+## 一个每一级都一样的数(药水 / 怪物表的盾值、没写 layers 时的 1 层)
+static func _fixed(value: float) -> SkillDef.Scaled:
+	var s := SkillDef.Scaled.new()
+	s.base = value
+	return s
+
+## 护盾的次数 / 层数(配置里的 hits / layers, 读法见 parse_shields): >= 1 的整数。max_rank > 1 的是技能的 value——数, 或者 [1 级的值, 每级加多少],
+## 每一级都要是 >= 1 的整数, 每级加的是 >= 0 的整数(挡的下数 / 层数只增不减)。写坏了交给 fail 报(记进那个表的 errors), 返回 null = 这个数不收。
+## 技能表拿它 bind 上技能的最高等级, 药水 / 怪物表直接用(max_rank 是 1: 只收一个数)
+static func count_value(v, where: String, fail: Callable, max_rank := 1) -> SkillDef.Scaled:
+	var base = v
+	var step = 0
+	if v is Array:
+		if max_rank <= 1:
+			fail.call("%s 要是一个 >= 1 的整数: '%s'" % [where, str(v)])
+			return null   # 只有技能的能写成对(最高等级 > 1), 药水 / 怪物表的只收一个数
+		if v.size() != 2:
+			fail.call("%s 要是一个数, 或者 [1 级的值, 每级加多少]: '%s'" % [where, str(v)])
+			return null
+		base = v[0]
+		step = v[1]
+	if not ItemDB.whole_number(base, 1):
+		fail.call("%s 在 1 级的值 要是一个 >= 1 的整数: '%s'" % [where, _shown(base)])
+		return null
+	if not ItemDB.whole_number(step, 0):
+		fail.call("%s 的每级增量 要是一个 >= 0 的整数: '%s'" % [where, _shown(step)])
+		return null
+	# 1 级的值 >= 1、每级加的是 >= 0 的整数, 每一级就都是 >= 1 的整数(最高级那一级不用再查)
+	var s := SkillDef.Scaled.new()
+	s.base = float(base)
+	s.step = float(step)
+	return s
+
+## 报错里印一个数(写坏了的可能是别的类型): 整数不带 ".0"(JSON 读出来的 3 是 3.0), 别的类型照 str
+static func _shown(x) -> String:
+	if not (x is int or x is float) or not is_finite(float(x)):
+		return str(x)
+	return str(int(x)) if float(x) == floorf(float(x)) else str(x)
 
 static func _has_shield_kind(list: Array[ShieldSpec], kind: int) -> bool:
 	for s in list:
@@ -1095,9 +1176,34 @@ static func move_speed() -> float:
 	ensure_loaded()
 	return _move_speed
 
-## kind 这种护盾在提示框里的一句(已翻译): 吸收多少伤害(amount 是已经按语言写好的数, 见 I18n.num)、还做什么
-static func shield_text(kind: int, amount: String) -> String:
+## kind 这种护盾在提示框里的一句(已翻译)。amount / hits 是已经按语言写好的每一层的数(I18n.num; 技能的带括号里的下一级), 按盾值的给 amount、按次数的给 hits;
+## layers 是层数(同上), "1" = 只有一层, 不写层数。按盾值的写吸收多少伤害, 按次数的写挡几下; 多层的再写一段层数; 最后是它还做什么
+static func shield_text(kind: int, amount: String = "", hits: String = "", layers: String = "1") -> String:
 	ensure_loaded()
+	var parts: PackedStringArray = []
+	if hits != "":
+		if kind == Shield.MAGIC:
+			parts.append(I18n.f("Blocks %s magic hits", [hits]))
+		else:
+			parts.append(I18n.f("Blocks %s physical hits", [hits]))
+	elif kind == Shield.MAGIC:
+		parts.append(I18n.f("Absorbs %s magic damage", [amount]))
+	else:
+		parts.append(I18n.f("Absorbs %s physical damage", [amount]))
+	if layers != "1":
+		parts.append(I18n.f("%s layers", [layers]))
 	if kind == Shield.MAGIC:
-		return I18n.f("Absorbs %s magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time", [amount])
-	return I18n.f("Absorbs %s physical damage  ·  Super Armor", [amount])
+		parts.append(I18n.t("no control / debuff from magic hits  ·  no magic damage over time"))
+	else:
+		parts.append(I18n.t("Super Armor"))
+	return "  ·  ".join(parts)
+
+## kind 这种护盾的短写(已翻译): 名字 + 每一层的数 + 层数——"Magic Shield 300" / "Magic Shield 3 hits x2"(中文: 魔法护盾 3 次 ×2)。
+## amount / hits / layers 同 shield_text(给的是按语言写好的数; layers 是 "1" 时不写层数)。药水的提示框、怪物头顶悬停共用
+static func shield_label(kind: int, amount: String, hits: String, layers: String) -> String:
+	ensure_loaded()
+	var what := I18n.f("%s hits", [hits]) if hits != "" else amount
+	var text := I18n.f("%s %s", [I18n.t(SHIELD_NAMES[kind]), what])
+	if layers != "1":
+		text += " " + I18n.f("x%s", [layers])
+	return text

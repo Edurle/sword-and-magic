@@ -174,7 +174,9 @@ extends RefCounted
 ##   shield     可选, 增益期间挂着的护盾(任务 48 / 54): "physical"(物理护盾: 吸收物理伤害、霸体)/ "magic"(魔法护盾: 吸收魔法伤害,
 ##              魔法那一下的控制 / 减益无效、魔法的持续伤害不掉血)/ 写成数组两种都有——这几种写法盾值用默认值(character.json 的 combat.shield);
 ##              带盾值的写成 {"kind": "physical", "amount": value}(盾值: 一共能吸收多少伤害, 每一级都要 > 0; 不写 amount 用默认值)。
-##              盾值扣完护盾就碎, 规则见 Entity.gain_shield
+##              按次数的盾(任务 80)写成 {"kind": "magic", "hits": value}: 挡几下, 每一下整个挡下(value 是 >= 1 的整数, 或者 [1 级的下数, 每级加几], 每一级都要是 >= 1 的整数);
+##              amount 和 hits 只能写一个。多层的再加 "layers": value(层数, >= 1 的整数, 写法同 hits; 不写 = 1 层): 每一层一份上限, 外层先用。
+##              最后一层用完护盾才碎, 规则见 Entity.gain_shield
 ## passive:
 ##   stats      属性加成 {键: value}
 ## force(强制, 和 DNF 的"强制-XX"一样是技能树里单独的一个技能):
@@ -1354,7 +1356,7 @@ static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 		def.heals = true
 		def.heal = _scaled(raw.get("heal"), "%s 的 heal" % where, def.max_rank, 0.0)
 	if raw.has("shield"):
-		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(def.max_rank))
+		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(def.max_rank), CharacterDB.count_value.bind(_fail, def.max_rank))
 	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()) and not raw.has("shield"):
 		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)、heal(回血)或者 shield(护盾), 至少要一样" % where)
 	# 有持续时间的东西(属性加成 / 护盾)跟着 time 计时; 只回血的放完就完了
@@ -1367,7 +1369,8 @@ static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 		def.buff_time = _scaled(raw.get("time", 0), "%s 的 time" % where, def.max_rank, 0.0, true)
 
 ## 护盾的盾值(增益技能 shield 里的 amount, 读法见 CharacterDB.parse_shields): 一个 value(数, 或者 [1 级的值, 每级加多少]), 每一级都要 > 0。
-## 写坏了报错(见 _scaled), 返回 null = 这个护盾不收。max_rank 在最后: 它是用 bind 接上去的(见 _parse_buff)
+## 写坏了报错(见 _scaled), 返回 null = 这个护盾不收。max_rank 在最后: 它是用 bind 接上去的(见 _parse_buff)。
+## 次数 / 层数(hits / layers, 任务 80)走 CharacterDB.count_value(同样的 value, 每一级都要是 >= 1 的整数), 那里报错
 static func _shield_amount(v, where: String, max_rank: int) -> SkillDef.Scaled:
 	var s := _scaled(v, "%s 的 amount" % where, max_rank, 0.0, true)
 	if s.at(1) <= 0.0 or s.at(max_rank) <= 0.0:
@@ -1853,7 +1856,16 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 		if def.heals:
 			lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
 		for s in def.shields:
-			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), "text": CharacterDB.shield_text(s.kind, _pair_num(s.amount, now, def.max_rank))})
+			# 按盾值的写吸收多少, 按次数的(任务 80)写挡几下; 多层的再写层数(括号里都是下一级的)
+			var size := _pair_num(s.hits, now, def.max_rank) if s.by_hits() else _pair_num(s.amount, now, def.max_rank)
+			# 层数每一级都是 1 的不写(和原来一样); 每级都一样的写那个数; 按级涨的写 "现在 (下一级)"
+			var count := s.layer_count()
+			var layer_text := "1"
+			if count.step != 0.0:
+				layer_text = _pair_num(count, now, def.max_rank)
+			elif count.base != 1.0:
+				layer_text = I18n.num(count.base)
+			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), "text": CharacterDB.shield_text(s.kind, "" if s.by_hits() else size, size if s.by_hits() else "", layer_text)})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
 			lines.append({"label": ItemDB.stat_name(key), "text": pair_stat(def.stats[key], now, def.max_rank, key)})

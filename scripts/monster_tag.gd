@@ -80,7 +80,8 @@ func text() -> String:
 	return "Lv.%d  %s" % [m.level, I18n.t(m.display_name)]
 
 ## 身上的状态写成一列字(已翻译, 画的时候现拼): "灼烧 2  ·  被缠住 1"(名字 + 还剩几秒, 向上取整)。没有状态的是空串。
-## 护盾(任务 54)写还剩多少盾值, 定时的再在括号里写还剩几秒: "Magic Shield 80 (5 s)"
+## 护盾(任务 54 / 80)写这一层剩的盾值 / 还挡几下、多层的再写层数(StatusIcons.shield_text: "Magic Shield 80" / "Magic Shield 3 hits x2"),
+## 定时的再在括号里写还剩几秒: "Magic Shield 80 (5 s)"
 func status_text() -> String:
 	var m := get_parent() as Monster
 	if m == null or m.def == null:
@@ -89,9 +90,9 @@ func status_text() -> String:
 	for s in m.statuses():
 		var name := I18n.t(str(s["name"]))
 		var left := StatusIcons.time_text(s)
-		if s.has("amount"):
-			# 护盾: 写还剩多少盾值; 定时的再在括号里写还剩几秒(一直有的——怪物表里的——没有秒数)
-			var text := "%s %s" % [name, StatusIcons.corner_text(s)]
+		if StatusIcons.is_shield(s):
+			# 护盾: 写这一层剩的盾值 / 还挡几下、层数; 定时的再在括号里写还剩几秒(一直有的——怪物表里的——没有秒数)
+			var text := StatusIcons.shield_text(s)
 			if left != "":
 				text += " (%s)" % I18n.f("%d s", [int(left)])
 			names.append(text)

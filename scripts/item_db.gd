@@ -35,8 +35,9 @@ extends RefCounted
 ##   {"hp": 回固定值} / {"hp_pct": 回最大 HP 的百分比} / {"mp": 回固定值} / {"mp_pct": 回最大 MP 的百分比}
 ##   {"expand": 物品栏每一页多开几行}
 ##   {"buff": {"time": 持续几秒, "stats": {属性: 数值}, "armor": true 可选, "name": 增益的名字(英文原文, 翻译键, 不写 = 道具自己的名字),
-##             "shield": "physical" / "magic" 可选(任务 48 / 54, 也可以写成数组两种都有; 这几种写法盾值用默认值, character.json 的 combat.shield)}}
-##             一段时间里的属性加成 / 霸体 / 护盾。带盾值的护盾写成 {"kind": "physical", "amount": 盾值}(盾值 > 0: 一共能吸收多少对得上的伤害, 扣完就碎, 规则见 Entity.gain_shield)
+##            "shield": "physical" / "magic" 可选(任务 48 / 54, 也可以写成数组两种都有; 这几种写法盾值用默认值, character.json 的 combat.shield)}
+##            一段时间里的属性加成 / 霸体 / 护盾。带盾值的护盾写成 {"kind": "physical", "amount": 盾值}(盾值 > 0: 一共能吸收多少对得上的伤害, 扣完就碎, 规则见 Entity.gain_shield);
+##            按次数的盾(任务 80)写成 {"kind": "magic", "hits": 次数}(>= 1 的整数: 挡几下, 每一下整个挡下; amount 和 hits 只能写一个); 多层的再加 "layers": 层数(>= 1 的整数, 不写 = 1)
 ##   {"cure": "all" 或者 ailments.json 里的一种}        解掉身上所有的 / 这一种异常状态
 ##   {"immunity": 这之后的几秒里异常状态上不了}
 ##   {"sp": 得多少 SP}                                    技能书: 加 SP
@@ -711,7 +712,7 @@ static func _parse_buff(v, where: String, fallback_name: String) -> Dictionary:
 	var shield_given: bool = v.has("shield")
 	var shields: Array[CharacterDB.ShieldSpec] = []
 	if shield_given:
-		shields = CharacterDB.parse_shields(v["shield"], "%s 的 shield" % where, _fail, _shield_amount)
+		shields = CharacterDB.parse_shields(v["shield"], "%s 的 shield" % where, _fail, _shield_amount, CharacterDB.count_value.bind(_fail))
 		if shields.is_empty():
 			ok = false
 	# 属性写了、一条都不合格的, 上面已经一条一条报过: 这里只报"什么都没给"
@@ -726,7 +727,7 @@ static func _parse_buff(v, where: String, fallback_name: String) -> Dictionary:
 	return out
 
 ## 护盾的盾值(增益药水 buff 里的 shield 的 amount, 读法见 CharacterDB.parse_shields): > 0 的数, 每一级都一样。
-## 写坏了报错、返回 null = 这个护盾不收
+## 写坏了报错、返回 null = 这个护盾不收。次数 / 层数(hits / layers, 任务 80)走 CharacterDB.count_value(>= 1 的整数), 那里报错
 static func _shield_amount(v, where: String) -> SkillDef.Scaled:
 	if not _positive(v):
 		_fail("%s 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '%s'" % [where, str(v)])
@@ -762,7 +763,9 @@ static func describe_effect(effect: Dictionary) -> String:
 		if b["armor"]:
 			what.append(I18n.t("Super Armor"))
 		for s in b.get("shield", []):
-			what.append(I18n.f("%s %s", [I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), I18n.num(s.amount.at(1))]))
+			# 护盾的名字 + 盾值 / 挡几下(任务 80) + 层数: "Magic Shield 300" / "Magic Shield 3 hits x2"
+			var size := I18n.num(s.size_at(1))
+			what.append(CharacterDB.shield_label(s.kind, "" if s.by_hits() else size, size if s.by_hits() else "", I18n.num(s.layer_count().at(1))))
 		parts.append(I18n.f("%s for %d s", [" · ".join(what), roundi(b["time"])]))
 	if effect.has("cure"):
 		if str(effect["cure"]) == "all":
