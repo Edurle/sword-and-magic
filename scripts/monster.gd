@@ -183,7 +183,8 @@ func apply_def(p_def: MonsterDef) -> void:
 	# 没有减益时的各项: 怪物是怪物表里的值(防御不写是 0), 攻击力固定 100(召唤物的换成人物的, 见 Summon.inherit);
 	# 异常抗性是怪物表的 ailment_resist, 属抗是怪物表的 res(没有的属性是 0)
 	_base = {"move_speed": def.move_speed, "hit": def.accuracy, "evasion": def.evasion, "atk": 100.0, "matk": 100.0, "def": def.defense, "mdef": def.magic_defense,
-		"ailment_resist": def.ailment_resist, "crit": def.crit, "mcrit": def.crit, "crit_dmg": def.crit_damage, "crit_resist": def.crit_resist}
+		"ailment_resist": def.ailment_resist, "crit": def.crit, "mcrit": def.crit, "crit_dmg": def.crit_damage, "crit_resist": def.crit_resist,
+		"dmg_reduce": def.damage_reduction}
 	for id in ItemDB.ELEMENTS:
 		_base["res_" + id] = float(def.res.get(id, 0.0))
 	_refresh_stats()
@@ -223,7 +224,8 @@ func scale_level(p_level: int, k := 1.0) -> void:
 ## 属抗 / 异常抗性 = 怪物表的 res / ailment_resist + 减益的 res_* / ailment_resist(降抗的减益对怪有用, 和 DNF 的挑衅 / 绿阵一样);
 ## 属强只有减益能给(怪物表里没有属强, 它的伤害是每一招自己的百分比)。
 ## 身上减速类的异常状态(霜冻那种, 任务 66, 见 Entity.ailment_stats)的属性减成和减益并在一起算; 攻速也认了(attack_speed, 减益的和霜冻的都算):
-## 人物的霜冻打到怪身上, 怪出招就慢下来(见 _timed)
+## 人物的霜冻打到怪身上, 怪出招就慢下来(见 _timed)。
+## 伤害减免(任务 79)= 怪物表的 dmg_reduce + 减益 / 增益 / 减速类异常状态的 dmg_reduce(可以是负的 = 受到的伤害增加); 暴击伤害 / 暴击抗性同理(任务 78)
 func _refresh_stats() -> void:
 	if _base.is_empty():
 		return
@@ -249,6 +251,9 @@ func _refresh_stats() -> void:
 	# 抗性在掷暴击的地方扣, 见 BattleSpace._resolve)。召唤物的 crit_dmg 是照抄人物的(Summon.inherit 记在 _base 里)
 	crit_damage = float(_base.get("crit_dmg", 0.0)) + float(s.get("crit_dmg", 0.0))
 	crit_resist = float(_base.get("crit_resist", 0.0)) + float(s.get("crit_resist", 0.0))
+	# 伤害减免(任务 79): 怪物表的 + 减益 / 增益 / 减速类异常状态的合计, 可以是负的(受到的伤害增加); 上限在 Entity.taken_scale 里夹。
+	# 召唤物不照抄人物的(和暴击抗性一样): 它是自己怪物表那一行的 + 身上的减益 / 增益
+	damage_reduction = float(_base.get("dmg_reduce", 0.0)) + float(s.get("dmg_reduce", 0.0))
 	element_power.clear()
 	element_resist.clear()
 	for i in ItemDB.ELEMENTS.size():

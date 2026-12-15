@@ -411,6 +411,8 @@ func retranslate() -> void:
 	_confirm_hint.text = _confirm_hint_text()
 	_confirm_yes.text = I18n.t("Drop")
 	_confirm_cancel.text = I18n.t("Cancel")
+	# 提示框里属性的名字那一块是按道具拼过一回就留着的(_tt_def): 换了语言要清掉, 鼠标还停在这一格上的时候下一次填提示框重拼成新的语言
+	_tt_def = null
 	if _confirm.visible and _confirm_ref != null and inventory != null:
 		var stack := inventory.stack_at(_confirm_ref)
 		_confirm_name.text = I18n.t(stack.def.display_name) if stack != null else ""

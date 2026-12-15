@@ -100,6 +100,9 @@ var crit_damage := 0.0
 ## 暴击抗性(%, 怪物表里的 crit_resist, 不写是 0, 可以是负的; 任务 78): 别人打自己的时候暴击率减这么多(见 BattleSpace._resolve);
 ## 减益 / 增益的 crit_resist 加在这上面(→ Entity.crit_resist)
 var crit_resist := 0.0
+## 伤害减免(%, 怪物表里的 dmg_reduce, 不写是 0, 可以是负的 = 受到的伤害增加; 任务 79): 受到的伤害按百分比少掉(见 Entity.damage_reduction);
+## 减益 / 增益的 dmg_reduce 加在这上面(Monster._refresh_stats)。正的那一头最多减到 combat.damage_reduction.max
+var damage_reduction := 0.0
 var accuracy := 0.0
 var evasion := 0.0
 ## 普攻出的条件之一(任务 64, 见 Monster._pick_move): 目标离自己的横向距离不超过它(另外还要招够得着目标的受击圆, 见 Monster._move_reaches);

@@ -60,7 +60,10 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## 再按配置里的公式换算成攻防和 HP MAX / MP MAX。算法见 Player._refresh_stats
 ## crit / mcrit 是暴击率的加成(物理 / 魔法分开), crit_dmg 加在暴击伤害的基数上(配置的 150%; 物理 / 魔法的暴击都乘它, 乘在伤害的最后一步);
 ## crit_resist 是暴击抗性(任务 78, %): 别人打自己的时候掷暴击用的暴击率减这么多(怪物也有, 怪物表的 crit_resist; 减益写负的 = 更容易被暴击);
-## hit 加在自己的命中率上, evasion 是回避率; cast_speed 是施放速度(跟 "speed": "cast" 的技能, 见 SkillDB)
+## hit 加在自己的命中率上, evasion 是回避率; cast_speed 是施放速度(跟 "speed": "cast" 的技能, 见 SkillDB);
+## dmg_reduce 是伤害减免(任务 79, %): 受到的伤害按百分比减少——打中的一下(背击 / 浮空的后面、暴击的前面)、陷阱、持续伤害(上的时候算进每一跳)都乘 (1 - 它 / 100),
+## 各处加起来正的那一头最多减到 combat.damage_reduction.max(配置里 75, 和 DNF 一样; 见 CharacterDB.reduction_cap); 减益写负的 / 怪物表写负的 = 受到的伤害增加。
+## 人物是各处的合计(Player._refresh_stats), 怪物是怪物表的 dmg_reduce + 减益 / 增益的(Monster._refresh_stats); 召唤物不照抄人物的
 ## el_fire / el_ice / el_light / el_dark 是属性强化(火 / 冰 / 光 / 暗, DNF 的属强): 自己打出去的那一种属性的攻击按它放大;
 ## res_fire / res_ice / res_light / res_dark 是属性抗性: 挨的那一种属性的攻击按它减免(见 Entity.damage_taken);
 ## ailment_resist 是异常状态抗性(别人给自己上异常状态的几率、持续伤害每一跳的伤害按它减免, 见 AilmentDB.chance)
@@ -89,6 +92,7 @@ const STAT_INFO := {
 	"crit_resist": {"name": "Critical Resistance", "kind": "pct"},
 	"hit": {"name": "Hit Rate", "kind": "pct"},
 	"evasion": {"name": "Evasion Rate", "kind": "pct"},
+	"dmg_reduce": {"name": "Damage Reduction", "kind": "pct"},
 	"cdr": {"name": "Cooldown Reduction", "kind": "pct"},
 	"cd_recovery": {"name": "Cooldown Recovery Speed", "kind": "pct"},
 	"el_fire": {"name": "Fire Strengthening", "kind": "int"},

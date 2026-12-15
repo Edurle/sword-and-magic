@@ -2201,6 +2201,10 @@ func _run() -> void:
 	await _test_crit_final_config()
 	await _test_crit_final_rules()
 	await _test_crit_final_ui()
+	print("=== damage reduction (task 79): the dmg_reduce stat cuts damage taken by a percentage - after the back-attack / aerial bonuses, before the critical multiplier; capped at combat.damage_reduction.max (75, like DNF); gear / buffs / debuffs / the monster table ===")
+	await _test_reduction_config()
+	await _test_reduction_rules()
+	await _test_reduction_ui()
 	print("=== combo counter & damage numbers: hits the player's side lands add up under the top-right map and time out (config, rules, UI, Chinese / English); a critical hit's number is red and bigger ===")
 	await _test_combo_counter()
 	print("=== digit images: damage numbers and the combo count are built from pictures of the digits (data/digits.json) - physical red / magic orange / swallowed by a shield white, critical hits bigger, the combo count pops on every hit, the unit hit / 击 as pictures, whatever is not configured falls back to the font ===")
@@ -23135,6 +23139,524 @@ func _test_crit_final_ui() -> void:
 	var zh_burn: String = str(zh.get("灼烧", ""))
 	_check(zh.get("背击") == "+20%  (+25%)" and zh.get("浮空") == "+10%  (+10%)" and zh_burn.ends_with("可暴击") and I18n.t(ItemDB.stat_name("crit_resist")) == "暴击抗性",
 		"CRIT FINAL UI: ...in Chinese (背击 / 浮空 / 可暴击; the stat's name too)  [%s]" % zh_burn)
+	I18n.set_locale("en")
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+
+# ---------------------------------------------------------------- 伤害减免(任务 79)
+## 伤害减免用的探针怪(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+##   t_plated      怪物表的伤害减免 dmg_reduce 30
+##   t_frail       dmg_reduce -25(受到的伤害增加)
+##   t_curser      一个技能: 打中了给目标上减益 dmg_reduce -50
+##   t_guard_mate  召唤物(ally): 自己的 dmg_reduce 15(不照抄人物的), 一招不带任何加成的飞行物
+func _reduction_monsters() -> Array:
+	var chop := func() -> Dictionary:
+		return {"active_from": 0.1, "active_to": 0.2, "box": [0, 0, 300, 200], "damage": 20, "knockback": 0, "hitstop": 0, "stun": 0}
+	return [
+		{"id": "t_plated", "name": "T Plated", "scene": "res://scenes/slime.tscn", "hp": 600, "cost": 10, "dmg_reduce": 30.0, "attack": chop.call()},
+		{"id": "t_frail", "name": "T Frail", "scene": "res://scenes/slime.tscn", "hp": 600, "cost": 10, "dmg_reduce": -25.0, "attack": chop.call()},
+		{"id": "t_curser", "name": "T Curser", "scene": "res://scenes/slime.tscn", "hp": 300, "cost": 10,
+			"skills": [{"name": "T Curse", "cooldown": 1, "range": [0, 900], "duration": 0.5, "hits": [
+				{"from": 0.1, "to": 0.2, "box": [0, 0, 300, 200], "damage": 1, "knockback": 0, "hitstop": 0, "stun": 0,
+					"debuff": {"name": "Test Exposed", "time": 5, "stats": {"dmg_reduce": -50.0}}}]}]},
+		{"id": "t_guard_mate", "name": "T Guard Mate", "ally": true, "scene": "res://scenes/summon.tscn", "hp": 40, "dmg_reduce": 15.0,
+			"skills": [{"name": "T Mate Bolt", "cooldown": 1, "range": [0, 900], "duration": 0.4,
+				"hits": [{"kind": "shot", "from": 0.1, "speed": 900, "range": 900, "box": [0, 0, 60, 80], "damage": 3, "knockback": 0, "hitstop": 0, "stun": 0}]}]},
+	]
+
+
+## 真的怪物表 + 伤害减免的探针(只在内存里, 不写盘)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_reduction_monsters() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_reduction_monsters())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+
+## 伤害减免用的技能(探针; 界面测试用): 把只回血的 Second Wind 换成一个增益里写了 dmg_reduce(按级 20 / +5)的增益技能 v_guard。
+## 用完 SkillDB._reset() 再 ensure_loaded() 读回真的
+func _reduction_skills() -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_guard", "name": "V Guard", "type": "buff", "icon": "res://icon.svg", "desc": "Probe.", "max_rank": 5, "req_level": 1, "req_sp": 1, "requires": [], "pos": [4, 1], "mp": 5,
+				"time": 5, "stats": {"dmg_reduce": [20, 5]}, "cooldown": 12})
+			continue
+		list.append(s)
+	sd["skills"] = list
+	return sd
+
+
+## 伤害减免(任务 79)的配置和校验: 属性键 dmg_reduce; character.json 的 combat.damage_reduction(上限)和倍率的算法; 怪物表的 dmg_reduce; 真的表里哪个都没写
+func _test_reduction_config() -> void:
+	# ---- 属性键
+	var stat_info: Dictionary = ItemDB.STAT_INFO   # 先接出来再查: 直接写 ItemDB.STAT_INFO["dmg_reduce"] 是编译期求值的常量表达式, 键没了整份测试脚本都读不上(变异检查里那一处成了解析错的红)
+	_check(stat_info.has("dmg_reduce") and str(stat_info["dmg_reduce"]["kind"]) == "pct" and ItemDB.stat_name("dmg_reduce") == "Damage Reduction"
+		and ItemDB.format_stat("dmg_reduce", 12.0) == "+12%" and ItemDB.format_stat("dmg_reduce", -3.0) == "-3%",
+		"REDUCTION CONFIG: dmg_reduce is a stat key (a percentage, printed like the other percentage stats)  [%s]" % str(stat_info.keys()))
+	# 真的表里没有一处写它: 装备 / 技能 / 特性 / 异常状态 / 怪物表(哪些装备 / 技能 / 怪带它是内容的事, 真表不动)
+	var untouched := true
+	for path in [ItemDB.PATH, SkillDB.PATH, TraitDB.PATH, AilmentDB.PATH, MonsterDB.PATH]:
+		untouched = untouched and not FileAccess.get_file_as_string(path).contains("dmg_reduce")
+	_check(untouched, "REDUCTION CONFIG: nothing in the real tables writes dmg_reduce yet")
+
+	# ---- character.json 的 combat.damage_reduction: 真表里是 75(和 DNF 一样); 写坏了的报一条、换成 75
+	CharacterDB.ensure_loaded()
+	var cdata: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CharacterDB.PATH))
+	_check(CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.reduction_cap(), 75.0) and (cdata["combat"] as Dictionary).get("damage_reduction") == {"max": 75.0},
+		"REDUCTION CONFIG: combat.damage_reduction in character.json is max 75 - damage taken can drop by at most three quarters, like DNF  %s" % str(CharacterDB.errors))
+	var cap_ok := true
+	for bad: Variant in [-5, 100, "lots", true]:
+		(cdata["combat"] as Dictionary)["damage_reduction"] = {"max": bad}
+		CharacterDB._reset()
+		CharacterDB._parse(cdata)
+		CharacterDB._loaded = true   # 不然下面第一次查询会去重新读真的配置文件
+		cap_ok = cap_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.damage_reduction.max") and is_equal_approx(CharacterDB.reduction_cap(), 75.0)
+	(cdata["combat"] as Dictionary)["damage_reduction"] = {"max": 60, "luck": 1}
+	CharacterDB._reset()
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	cap_ok = cap_ok and CharacterDB.errors.size() == 1 and _reports(CharacterDB.errors, "combat.damage_reduction 里有不认识的字段 'luck'") and is_equal_approx(CharacterDB.reduction_cap(), 60.0)
+	# 接着上一份读、中间不清空(_parse 开头自己把这一项清回兜底值, 不靠 _reset): 写坏的块回到 75, 整块不写也是 75
+	(cdata["combat"] as Dictionary)["damage_reduction"] = "lots"
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	cap_ok = cap_ok and CharacterDB.errors.size() == 2 and _reports(CharacterDB.errors, "缺少 damage_reduction") and is_equal_approx(CharacterDB.reduction_cap(), 75.0)
+	(cdata["combat"] as Dictionary).erase("damage_reduction")
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	cap_ok = cap_ok and CharacterDB.errors.size() == 2 and is_equal_approx(CharacterDB.reduction_cap(), 75.0)
+	# 整个 combat 都不写: 一样回到 75(combat 是可选的)
+	cdata.erase("combat")
+	CharacterDB._parse(cdata)
+	CharacterDB._loaded = true
+	cap_ok = cap_ok and CharacterDB.errors.size() == 2 and is_equal_approx(CharacterDB.reduction_cap(), 75.0)
+	_check(cap_ok, "REDUCTION VALIDATION: a cap under 0 / at 100 / non-numeric / boolean, a block that is not an object and an unknown key are each reported once and fall back to 75; a written cap of 60 reads as 60; the block not written - or no combat block at all - is 75")
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+
+	# ---- 倍率: 1 - 减免 / 100; 正的那一头夹到上限, 负的不夹; 上限跟着配置走
+	var scale: bool = (is_equal_approx(Entity.taken_scale(0.0), 1.0) and is_equal_approx(Entity.taken_scale(30.0), 0.7) and is_equal_approx(Entity.taken_scale(75.0), 0.25)
+		and is_equal_approx(Entity.taken_scale(80.0), 0.25) and is_equal_approx(Entity.taken_scale(500.0), 0.25) and is_equal_approx(Entity.taken_scale(-25.0), 1.25)
+		and is_equal_approx(Entity.taken_scale(-400.0), 5.0) and is_equal_approx(Entity.taken_scale(-0.5), 1.005))
+	CharacterDB._reduction_cap = 50.0
+	scale = scale and is_equal_approx(Entity.taken_scale(80.0), 0.5) and is_equal_approx(Entity.taken_scale(-25.0), 1.25)
+	CharacterDB._reduction_cap = 0.0
+	scale = scale and is_equal_approx(Entity.taken_scale(80.0), 1.0) and is_equal_approx(Entity.taken_scale(-25.0), 1.25)
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(scale and is_equal_approx(CharacterDB.reduction_cap(), 75.0),
+		"REDUCTION CONFIG: the multiplier is 1 - reduction / 100 with the reduction capped at combat.damage_reduction.max on the positive side only (30 -> 0.7; 75 / 80 / 500 -> 0.25; -25 -> 1.25, -400 -> 5; a cap of 50 -> 0.5, of 0 -> 1.0)")
+
+	# ---- 怪物表: 真的 43 行没有一行写 dmg_reduce
+	MonsterDB.ensure_loaded()
+	var plated := 0
+	for id in MonsterDB.ids():
+		plated += 1 if MonsterDB.monster(id).damage_reduction != 0.0 else 0
+	_check(MonsterDB.errors.is_empty() and plated == 0, "REDUCTION CONFIG: the real monster table writes no dmg_reduce  %s" % str(MonsterDB.errors))
+	# 一份只有一种怪的表。返回报了几条
+	var feed := func(rows: Array) -> int:
+		MonsterDB._reset()
+		MonsterDB._parse({"monsters": rows})
+		MonsterDB._loaded = true
+		return MonsterDB.errors.size()
+	var row := func(extra: Dictionary) -> Dictionary:
+		var one := {"id": "t_one", "name": "T One", "scene": "res://scenes/slime.tscn", "hp": 30, "cost": 10}
+		for key in extra:
+			one[key] = extra[key]
+		return one
+	# 不写是 0; 可以是负的(受到的伤害增加); 生成出来的怪带着
+	var n: int = feed.call([row.call({})])
+	var one: MonsterDef = MonsterDB.monster("t_one")
+	var stats: bool = n == 0 and one.damage_reduction == 0.0
+	n = feed.call([row.call({"dmg_reduce": 30})])
+	one = MonsterDB.monster("t_one")
+	stats = stats and n == 0 and is_equal_approx(one.damage_reduction, 30.0)
+	n = feed.call([row.call({"dmg_reduce": -25.5})])
+	one = MonsterDB.monster("t_one")
+	stats = stats and n == 0 and is_equal_approx(one.damage_reduction, -25.5)
+	var spawned: Monster = MonsterDB.spawn("t_one")
+	stats = stats and spawned != null and is_equal_approx(spawned.damage_reduction, -25.5)
+	if spawned != null:
+		spawned.free()
+	_check(stats, "REDUCTION CONFIG: a monster's dmg_reduce reads in (not written = 0; negative = takes more) and a spawned monster carries it  [%d errors]" % n)
+	# 写坏了的: 写成文字: 报一条、当没写
+	n = feed.call([row.call({"dmg_reduce": "lots"})])
+	one = MonsterDB.monster("t_one")
+	_check(n == 1 and _reports(MonsterDB.errors, "dmg_reduce(伤害减免)") and one.damage_reduction == 0.0, "REDUCTION VALIDATION: a textual dmg_reduce is reported once and reads as not written")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+
+
+## 伤害减免(任务 79)的规则: 乘在伤害公式的哪一步(属强 / 背击的后面、暴击的前面, 暴击还是最后一个乘数)、上限(正的夹到 combat.damage_reduction.max, 负的不夹)、至少 1;
+## 人物(装备 / 增益 / 减益——怪的招真的打上来)和怪(怪物表 / 减益 / 增益)、召唤物不照抄人物的; 护盾吸收的是减免之后的数; 陷阱; 持续伤害(上的时候算进每一跳)
+func _test_reduction_rules() -> void:
+	_use_reduction_monsters()
+	_check(MonsterDB.errors.is_empty(), "REDUCTION: the probe monsters load clean  %s" % str(MonsterDB.errors))
+	var main := await _spawn_main()
+	await _clear_field(main)
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	player.hp_regen = 0.0
+	await _step(3)
+	var real_back := float(CharacterDB._back_bonus)
+	var real_air := float(CharacterDB._aerial_bonus)
+	CharacterDB._back_bonus = 0.0
+	CharacterDB._aerial_bonus = 0.0
+	# 挨打的: 怪物表写了 dmg_reduce 30 的探针(怪物表的 → Entity.damage_reduction), 公式这一段先拨成 0 量
+	var foe := _spawn_monster(main, "t_plated", Vector2(500.0, lane))   # 人物右边 100 像素
+	foe.max_hp = 5000
+	foe.hp = 5000
+	var tabled: bool = is_equal_approx(foe.damage_reduction, 30.0)
+	foe.facing = -1
+	foe.defense = 0
+	foe.magic_defense = 0
+	foe.element_resist["fire"] = 0.0
+	foe.damage_reduction = 0.0
+	await _step(2)
+	# 打人的用攻击力 100 的探针怪(数取得整): 站在挨打的那个的位置上、朝左对着人物; 它自己的减免 / 暴击先拨回 0
+	var striker := _spawn_monster(main, "t_plated", Vector2(500.0, lane))
+	striker.facing = -1
+	striker.damage_reduction = 0.0
+	striker.crit_damage = 0.0
+	striker.crit_rate = 0.0
+	striker.magic_crit_rate = 0.0
+	# attacker 用 def 打 target 一下(走真的结算), 返回 [打中的那个判定框, target 掉了多少 HP]
+	var dealt := func(attacker: Entity, target: Entity, def: AttackDef) -> Array:
+		var got: Array = []
+		var listen := func(_a: Entity, t: Entity, box: Hitbox, dmg: int) -> void:
+			if t == target:
+				got.append([box, dmg])
+		battle.hit_landed.connect(listen)
+		var box := await _land_hit(main, attacker, target, def)
+		battle.hit_landed.disconnect(listen)
+		return got[0] if not got.is_empty() else [box, 0]
+	# 这一下不管减免的伤害(减免暂时拨成 0 量, 量完拨回去)
+	var gross := func(target: Entity, attacker: Entity, def: AttackDef) -> int:
+		var kept: float = target.damage_reduction
+		target.damage_reduction = 0.0
+		var value: int = target.damage_taken(Hitbox.new(attacker, def))
+		target.damage_reduction = kept
+		return value
+
+	# ---- 公式里的位置: 属强 / 背击的后面、暴击的前面(暴击还是最后一个乘数)
+	var cut := _aim(100.0, {"damage": 48, "stun": 0.0, "hitstop": 0.0})
+	var ordered: bool = tabled and _damage(striker, foe, cut) == 48 and foe.damage_taken(Hitbox.new(striker, cut), true) == 72
+	foe.damage_reduction = 30.0
+	ordered = ordered and _damage(striker, foe, cut) == 34 and foe.damage_taken(Hitbox.new(striker, cut), true) == 51
+	_check(ordered, "REDUCTION: with 30 on the target a 48 blow takes 34 and the critical 51 - the reduction is multiplied in before the critical multiplier (the critical first would give 50); with nothing on the target the numbers are what they were (48 / 72)")
+	# 背击在减免的前面: 39、段上写了 back 20, 背对着打它的人 47 -> 33(先减免是 27 -> 32); 面对面 27
+	var thirty_nine := _aim(100.0, {"damage": 39, "stun": 0.0, "hitstop": 0.0, "back": 20.0})
+	foe.facing = -1
+	var back_first := _damage(striker, foe, thirty_nine)
+	foe.facing = 1
+	ordered = back_first == 33 and _damage(striker, foe, thirty_nine) == 27
+	# 属强也在减免的前面: 62、火、攻方属强 22(= +10%) 68 -> 48(先减免是 43 -> 47)
+	striker.element_power["fire"] = 22.0
+	var fiery := _aim(100.0, {"damage": 62, "stun": 0.0, "hitstop": 0.0, "element": AttackDef.Element.FIRE})
+	var after_el := _damage(striker, foe, fiery)
+	striker.element_power["fire"] = 0.0
+	_check(ordered and after_el == 48, "REDUCTION: ...and after the bonuses that depend on the hit: a back attack (39 with back 20, the hitbox's carrier and the target facing the same way) is 47 -> 33, not 27 -> 32, head-on 27; an elemental blow (62, fire against 22 strengthening) is 68 -> 48, not 43 -> 47")
+
+	# ---- 上限 / 负的 / 至少 1: 正的最多减到 75(再多也留着四分之一), 负的不夹; 免不了的伤害至少 1(暴击至少 2)
+	var plain33 := _aim(100.0, {"damage": 33, "stun": 0.0, "hitstop": 0.0})
+	foe.facing = -1
+	var caps := true
+	for pair: Array in [[0.0, 33], [30.0, 23], [74.0, 9], [75.0, 8], [80.0, 8], [300.0, 8], [-25.0, 41], [-100.0, 66], [-0.5, 33]]:
+		foe.damage_reduction = float(pair[0])
+		caps = caps and _damage(striker, foe, plain33) == int(pair[1])
+	var tiny := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0})
+	foe.damage_reduction = 74.9
+	caps = caps and _damage(striker, foe, tiny) == 1 and foe.damage_taken(Hitbox.new(striker, tiny), true) == 2
+	# 上限跟着配置走: 85 的减免在 75 的上限下是 8, 上限 90 才放它到 5; 上限 40 的时候 30 的减免不受影响、40 以上都是 20
+	foe.damage_reduction = 85.0
+	caps = caps and _damage(striker, foe, plain33) == 8
+	CharacterDB._reduction_cap = 90.0
+	caps = caps and _damage(striker, foe, plain33) == 5
+	CharacterDB._reduction_cap = 40.0
+	foe.damage_reduction = 30.0
+	caps = caps and _damage(striker, foe, plain33) == 23
+	foe.damage_reduction = 95.0
+	caps = caps and _damage(striker, foe, plain33) == 20
+	CharacterDB._reset()
+	CharacterDB.ensure_loaded()
+	_check(caps and is_equal_approx(CharacterDB.reduction_cap(), 75.0),
+		"REDUCTION: 33 goes 23 at 30, 9 at 74, 8 at 75 and at anything above (the cap), 41 at -25 and 66 at -100 (more damage taken, not capped), 33 at -0.5; a 1-point blow stays 1 (2 on a critical); the cap follows combat.damage_reduction.max (85 -> 8 under 75, 5 under 90; under a cap of 40: 23 at 30, 20 from 40 up)")
+
+	# ---- 人物: 装备 / 增益 / 减益(怪的招真的打上来)都并进 Entity.damage_reduction; 真的挨一下按它少掉 / 多掉
+	var inv := player.inventory
+	var ring := ItemDef.new()
+	ring.id = "t_guard_ring"
+	ring.display_name = "T Guard Ring"
+	ring.type = ItemDef.Type.EQUIPMENT
+	ring.slot = "ring"
+	ring.level = 1
+	ring.rarity = "common"
+	ring.stats = {"dmg_reduce": 12.0}
+	var from_gear: bool = player.damage_reduction == 0.0
+	inv.add(ring)
+	inv.equip_from(_ref_of(inv, "t_guard_ring"))
+	var twenty := SkillDef.Scaled.new()
+	twenty.base = 20.0
+	player._apply_buff(_test_buff("test_guard", {"dmg_reduce": twenty}), 1)
+	from_gear = from_gear and is_equal_approx(player.damage_reduction, 32.0)
+	player.hp = player.max_hp
+	var bite := _aim(100.0, {"damage": 20, "stun": 0.0, "hitstop": 0.0})
+	player.defense = 0
+	var landed: Array = await dealt.call(striker, player, bite)
+	var cut_down: int = int(landed[1])
+	from_gear = from_gear and landed[0] != null and cut_down == 14      # 20 x (1 - 32 / 100) = 13.6 -> 14(人物的防御拨成 0, 数取得整)
+	player._tick_buffs(11.0)
+	await _step(1)
+	from_gear = from_gear and is_equal_approx(player.damage_reduction, 12.0)
+	_check(from_gear, "REDUCTION: on the character a ring's dmg_reduce 12 and a buff's 20 add up (32) and a real bite is cut by it (20 -> 14); the buff gone leaves the ring's 12  [bite %d]" % cut_down)
+	# 减益: 怪的招写着 debuff dmg_reduce -50, 真的打上来: 12 - 50 = -38(受到的伤害增加), 同一下 bite 更疼
+	var curser := _spawn_monster(main, "t_curser", Vector2(300.0, lane))
+	curser.facing = 1
+	player.hp = player.max_hp
+	landed = await dealt.call(curser, player, curser.skills[0])
+	var exposed: bool = landed[0] != null and player.debuffs.has("Test Exposed") and is_equal_approx(player.damage_reduction, -38.0)
+	player.hp = player.max_hp
+	player.defense = 0
+	landed = await dealt.call(striker, player, bite)
+	exposed = exposed and int(landed[1]) == 28      # 20 x (1 + 38 / 100) = 27.6 -> 28
+	player._tick_debuffs(6.0)
+	await _step(1)
+	exposed = exposed and is_equal_approx(player.damage_reduction, 12.0)
+	_check(exposed, "REDUCTION: ...a debuff's dmg_reduce counts too, negative = more damage taken: a monster's move carrying dmg_reduce -50 lands through the real resolution and leaves the character at -38, so the same 20 bite now takes 28; the debuff gone it is back to 12  [bite %d]" % int(landed[1]))
+	curser.queue_free()
+	await _step(2)
+
+	# ---- 怪: 怪物表的 + 减益 / 增益的; 真的挨人物一下按它少掉 / 多掉
+	foe.facing = -1
+	foe.hp = foe.max_hp
+	foe.defense = 0
+	foe.magic_defense = 0
+	var monster_ok := true
+	foe.apply_debuff({"name": "Test Cracked", "time": 5.0, "stats": {"dmg_reduce": -40.0}}, player)
+	monster_ok = is_equal_approx(foe.damage_reduction, -10.0)
+	foe.apply_buff({"name": "T Hardened", "time": 5.0, "stats": {"dmg_reduce": 60.0}}, foe)
+	monster_ok = monster_ok and is_equal_approx(foe.damage_reduction, 50.0)
+	foe._tick_debuffs(6.0)
+	monster_ok = monster_ok and is_equal_approx(foe.damage_reduction, 90.0) and is_equal_approx(Entity.taken_scale(foe.damage_reduction), 0.25)
+	foe._tick_buffs(6.0)
+	monster_ok = monster_ok and is_equal_approx(foe.damage_reduction, 30.0)
+	# 真的挨一下(人物的攻击力拨成 100, 33 的一下): 30 的减免 -> 23; 召唤物那一头不照抄人物的
+	player.facing = 1
+	player.attack_power = 100.0
+	player.magic_power = 100.0
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	var poke := _aim(100.0, {"damage": 33, "stun": 0.0, "hitstop": 0.0})
+	foe.hp = foe.max_hp
+	landed = await dealt.call(player, foe, poke)
+	monster_ok = monster_ok and landed[0] != null and int(landed[1]) == 23
+	striker.global_position = _at(main, Vector2(1100.0, 560.0))   # 挪开: 下面 frail 站到挨打的位置上
+	foe.global_position = _at(main, Vector2(900.0, 560.0))
+	var frail := _spawn_monster(main, "t_frail", Vector2(500.0, lane))
+	frail.facing = -1
+	frail.defense = 0
+	frail.hp = frail.max_hp
+	await _step(2)
+	landed = await dealt.call(player, frail, poke)
+	monster_ok = monster_ok and landed[0] != null and is_equal_approx(frail.damage_reduction, -25.0) and int(landed[1]) == 41
+	frail.global_position = _at(main, Vector2(900.0, 300.0))   # 挪开: 下面只有 foe 挨人物的持续伤害
+	_check(monster_ok, "REDUCTION: on a monster the table's 30 takes a debuff's -40 (-> -10), a buff's +60 (-> 50), the debuff gone (-> 90, still capped at a quarter) and the buff gone (-> 30) - and a real 33 hit from the character takes 23; a monster written with -25 takes 41")
+	player.damage_reduction = 33.0
+	var mate := Summon.call_(_room(main).world, _room(main).arena, player, AttackDef.make({"kind": AttackDef.Kind.SUMMON, "monster": "t_guard_mate", "summon_time": 60.0, "summon_max": 1, "summon_hp": 1.0}))
+	var own: bool = mate != null and is_equal_approx(mate.damage_reduction, 15.0)
+	if mate != null:
+		mate.apply_debuff({"name": "Test Exposed", "time": 5.0, "stats": {"dmg_reduce": -20.0}}, striker)
+		own = own and is_equal_approx(mate.damage_reduction, -5.0)
+		mate.queue_free()
+	player.damage_reduction = 12.0
+	_check(own, "REDUCTION: a summon does not copy the character's damage reduction (33 here) - it keeps its own table's 15, and its own debuffs add on top (-20 -> -5)")
+
+	# ---- 护盾吸收的是减免之后的数
+	foe.damage_reduction = 30.0
+	foe.shields.clear()
+	foe.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER, 50.0)
+	var lost: int = foe.take_hit(striker, Hitbox.new(striker, plain33))
+	var shielded: bool = lost == 0 and is_equal_approx(_shield_stat(foe, CharacterDB.Shield.PHYSICAL, "amount"), 27.0)
+	foe.shields.clear()
+	foe.gain_shield(CharacterDB.Shield.PHYSICAL, Entity.SHIELD_FOREVER, 10.0)
+	lost = foe.take_hit(striker, Hitbox.new(striker, plain33))
+	shielded = shielded and lost == 13 and not foe.has_shield(CharacterDB.Shield.PHYSICAL)
+	_check(shielded, "REDUCTION: a shield absorbs what is left after the reduction - a 33 blow cut to 23 by 30 takes 23 off a 50 shield (27 left, no HP lost); a 10 shield breaks and 13 goes to HP")
+
+	# ---- 陷阱: 同挨了一下(防御那一步之后乘)
+	var trap := _spawn_trap(main, "spike_trap")
+	var kept: float = player.damage_reduction
+	player.damage_reduction = 0.0
+	var trap_gross: int = trap.damage_on(player)
+	player.damage_reduction = 50.0
+	var trap_wanted := maxi(1, roundi(float(trap_gross) * 0.5))
+	var trap_ok: bool = trap_gross > 1 and trap.damage_on(player) == trap_wanted
+	player.hp = player.max_hp
+	trap_ok = trap_ok and player.take_trap_hit(trap) == trap_wanted
+	player.damage_reduction = kept
+	player.hp = player.max_hp
+	trap.queue_free()
+	_check(trap_ok, "REDUCTION: a trap's damage is cut the same way, after the defence step (%d -> %d at 50; take_trap_hit takes that off HP)" % [trap_gross, trap_wanted])
+	await _step(30)   # 前面几下的判定散掉, 受击 / 硬直也走完
+
+	# ---- 持续伤害: 上的时候按目标那一刻的减免算进每一跳, 之后不变; 会暴击的按减免后的数乘暴击伤害; 至少 1; 每秒算出来是 0 的还是不跳
+	foe.global_position = _at(main, Vector2(500.0, lane))
+	foe.hp = foe.max_hp
+	foe.defense = 0
+	foe.magic_defense = 0
+	foe.damage_reduction = 50.0
+	player.attack_power = 100.0
+	player.magic_power = 100.0
+	player.crit_rate = 100.0
+	player.magic_crit_rate = 100.0
+	player.crit_damage = 0.0
+	var ticks: Array = []
+	var on_tick := func(_t: Entity, _k: String, _s: Entity, dmg: int) -> void: ticks.append(dmg)
+	battle.ailment_ticked.connect(on_tick)
+	var burn := {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 40.0}
+	var quiet := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn})
+	var loud := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn, "dot_crit": true})
+	var box: Hitbox = await _land_hit(main, player, foe, quiet)
+	var per_tick: int = int(foe.ailments.get("burn", {}).get("per_tick", -1))
+	for i in 3:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	var dots: bool = box != null and per_tick == 10 and ticks == [10, 10, 10]
+	# 之后目标的减免变了不回头改: 这一跳还是 10
+	foe.damage_reduction = 0.0
+	ticks.clear()
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	dots = dots and ticks == [10, 10]
+	# 会暴击的: 暴击的一跳 = 减免后的每一跳 x 记下的暴击伤害(10 x 1.5 = 15); 负的减免让每一跳更疼(20 x 1.25 = 25)
+	foe.damage_reduction = 50.0
+	foe.cure_ailments()
+	ticks.clear()
+	box = await _land_hit(main, player, foe, loud)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	dots = dots and box != null and ticks == [15, 15]
+	foe.damage_reduction = -25.0
+	foe.cure_ailments()
+	ticks.clear()
+	box = await _land_hit(main, player, foe, quiet)
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	dots = dots and box != null and ticks == [25, 25]
+	# 至少 1: 每秒 1 的持续伤害在减免 75 的目标身上一跳还是 1; 每秒算出来是 0 的不跳
+	foe.cure_ailments()
+	ticks.clear()
+	foe.damage_reduction = 75.0
+	box = await _land_hit(main, player, foe, _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 1.0}}))
+	per_tick = int(foe.ailments.get("burn", {}).get("per_tick", -1))
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	dots = dots and box != null and per_tick == 1 and ticks == [1, 1]
+	foe.cure_ailments()
+	ticks.clear()
+	box = await _land_hit(main, player, foe, _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}}))
+	for i in 2:
+		foe._tick_ailments(AilmentDB.interval() + 0.01)
+	dots = dots and box != null and int(foe.ailments.get("burn", {}).get("per_tick", -1)) == 0 and ticks.is_empty()
+	battle.ailment_ticked.disconnect(on_tick)
+	_check(dots, "REDUCTION: damage over time is cut by the reduction the target has when it lands (a burn ticking 20 ticks 10 on a target at 50, and keeps ticking 10 after the target's reduction drops to 0); a tick that crits is the cut number times the recorded critical damage (10 -> 15); a negative reduction makes it hurt more (20 -> 25); a tick is at least 1 (a 1-point burn on a target at 75), and one that comes out at 0 per second still does not tick")
+	foe.cure_ailments()
+	CharacterDB._back_bonus = real_back
+	CharacterDB._aerial_bonus = real_air
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	await _drop(main)
+
+
+## 伤害减免(任务 79)的界面: 装备 / 增益技能 / 增益药水的提示框里多一行(和别的属性一样, 自动列出来)、中文;
+## 人物窗口没有加行(任务 67 量过: 再高一行就压到说明面板的街区那一行)
+func _test_reduction_ui() -> void:
+	_use_skills(_reduction_skills())
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	var book := player.skills
+	var inv := player.inventory
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var char_ui: CanvasLayer = main.get_node("CharacterUI")
+	book.add_sp(1000)
+	book.learn("v_guard", 1)
+	book.set_slot(0, "v_guard")
+	await _mouse_move(Vector2(-200.0, -200.0))
+
+	# ---- 增益技能的提示框: stats 里写了 dmg_reduce(按级 20 / +5)的一行, 括号里是下一级
+	await _press("toggle_skills")
+	await _step(4)
+	var slot_center: Vector2 = skills_ui.bar_slot(0).get_global_rect().get_center()
+	await _mouse_move(slot_center)
+	var rows: Dictionary = _tooltip_rows(skills_ui)
+	_check(rows.get("Damage Reduction") == "+20%  (+25%)", "REDUCTION UI: a buff skill carrying dmg_reduce lists it in its tooltip like any other stat, the next rank in brackets  [%s]" % str(rows.get("Damage Reduction")))
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _press("ui_cancel")
+
+	# ---- 人物窗口没有多出行, 窗口还是那么高(窗口放不下, 等重排的时候和冷却恢复速度 / 暴击抗性一起补)
+	await _press("toggle_character")
+	await _step(2)
+	var grown: bool = char_ui._rows.has("dmg_reduce")
+	var height: float = _win_rect("character").size.y
+	await _press("ui_cancel")
+	_check(not grown and is_equal_approx(height, 540.0), "REDUCTION UI: the character window gains no row for it (no room - the number is read off the tooltips), still 540 tall  [%s]" % str(height))
+
+	# ---- 物品栏: 装备的提示框列出这一条(绿字); 增益药水的 Use: 那一句里有它
+	var ring := ItemDef.new()
+	ring.id = "t_guard_ring"
+	ring.display_name = "T Guard Ring"
+	ring.type = ItemDef.Type.EQUIPMENT
+	ring.slot = "ring"
+	ring.level = 1
+	ring.rarity = "common"
+	ring.stats = {"dmg_reduce": 12.0}
+	inv.add(ring)
+	inv.add(_make_potion("t_guard_potion", {"buff": {"name": "T Guard Potion", "time": 30.0, "stats": {"dmg_reduce": 15.0}, "armor": false}}))
+	await _press("toggle_inventory")
+	await _mouse_move(items.slot_view(_ref_of(inv, "t_guard_ring")).get_global_rect().get_center())
+	var texts: PackedStringArray = []
+	for label in items._tt_stats.get_children():
+		texts.append(label.text)
+	var gear_ok: bool = items._tooltip.visible and texts == PackedStringArray(["Damage Reduction", "+12%"])
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页: 格子只在自己这一页显示着的时候才有
+	var potion_center: Vector2 = items.slot_view(_ref_of(inv, "t_guard_potion")).get_global_rect().get_center()
+	await _mouse_move(potion_center)
+	var listed: bool = items._tooltip.visible and items._tt_effect.text == "Use: Damage Reduction +15% for 30 s"
+	_check(gear_ok and listed, "REDUCTION UI: a ring's tooltip lists its Damage Reduction +12%% and a buff potion's Use line says \"Damage Reduction +15%% for 30 s\"  [%s / %s]" % [str(texts), items._tt_effect.text])
+
+	# ---- 中文: 鼠标还停在这一格上的时候换语言, 提示框里属性的名字跟着换(属性那一块是拼过一回就留着的, 换语言要清掉重拼, 见 ItemUI.retranslate)
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())   # 装备那一页
+	var ring_center: Vector2 = items.slot_view(_ref_of(inv, "t_guard_ring")).get_global_rect().get_center()
+	await _mouse_move(ring_center)
+	I18n.set_locale("zh_CN")
+	await _step(2)
+	var zh_texts: PackedStringArray = []
+	for label in items._tt_stats.get_children():
+		zh_texts.append(label.text)
+	var zh_ring: bool = items._tooltip.visible and zh_texts == PackedStringArray(["伤害减免", "+12%"])
+	await _mouse_move(Vector2(-200.0, -200.0))
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页
+	await _mouse_move(potion_center)
+	var zh_potion: String = items._tt_effect.text
+	await _press("ui_cancel")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
+	var zh: Dictionary = _tooltip_rows(skills_ui)
+	_check(zh_ring and zh_potion.contains("伤害减免 +15%") and zh.get("伤害减免") == "+20%  (+25%)",
+		"REDUCTION UI: ...in Chinese (伤害减免): the ring's tooltip re-labelled while the mouse still rests on it, the potion's line, the skill's tooltip  [%s / %s / %s]" % [str(zh_texts), zh_potion, str(zh.get("伤害减免"))])
 	I18n.set_locale("en")
 	await _mouse_move(Vector2(-200.0, -200.0))
 	await _drop(main)

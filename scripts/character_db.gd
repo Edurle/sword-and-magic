@@ -56,6 +56,9 @@ extends RefCounted
 ##                          cooldown(任务 67): {"max_reduction": 冷却缩减的上限(%, 0 ~ 100 之间; 不写 70)}——冷却缩减(cdr)和冷却恢复速度(cd_recovery, 都是
 ##                                ItemDB.STAT_INFO 里的属性)合起来, 技能的冷却最短缩到技能表的 (1 - 它%), 和 DNF 一样(出处记在任务 67 的记录里)。
 ##                                倍率在 SkillBook.cooldown_scale_of 算: 冷却 x (1 - cdr / 100) / (1 + cd_recovery / 100), 出手那一刻取一次
+##                          damage_reduction(任务 79): {"max": 伤害减免的上限(%, 0 ~ 100 之间; 不写 75)}——受到的伤害按百分比减少的属性(ItemDB.STAT_INFO 的 dmg_reduce:
+##                                装备 / 被动 / 特性 / 增益 / 减益的 stats, 怪物表的 dmg_reduce; 各处加起来算, 和 DNF 一样)正的那一头最多减到这么多, 负的(受到的伤害增加)不夹。
+##                                规则在 Entity.taken_scale / reduce_damage: 打中的一下(背击 / 浮空的后面、暴击的前面)、陷阱、持续伤害(上的时候算进每一跳)都乘 (1 - 减免 / 100)
 ##
 ## 能力的算法(见 Player._refresh_stats):
 ##   四维 = 基础属性(按等级) + 装备 / 被动 / 增益的加成
@@ -202,6 +205,10 @@ const DEFAULT_HURT_RADIUS := 32.0
 const DEFAULT_HIT_DEPTH := 64.0
 ## 冷却缩减的上限的兜底值(%): 配置里缺了 / 写坏了用它。冷却缩减 + 冷却恢复速度合起来, 冷却最短缩到技能表的 30%(和 DNF 一样, 见 SkillBook.cooldown_scale_of)
 const DEFAULT_COOLDOWN_CAP := 70.0
+## 伤害减免的上限的兜底值(%): 配置里缺了 / 写坏了用它。受到的伤害最多减少 75%(和 DNF 一样, 出处记在任务 79 的记录里; 任务 79)
+const DEFAULT_REDUCTION_CAP := 75.0
+## combat.damage_reduction 里可以写的字段
+const REDUCTION_KEYS := ["max"]
 ## 人物基础移动速度的兜底值(像素 / 秒): 配置里缺了 / 写坏了用它(任务 61 起移速减半: 905 -> 452.5)
 const DEFAULT_MOVE_SPEED := 452.5
 const PATH := "res://data/character.json"
@@ -263,6 +270,8 @@ static var _hurt_radius := DEFAULT_HURT_RADIUS
 static var _hit_depth := DEFAULT_HIT_DEPTH
 ## 冷却缩减的上限(%): 冷却缩减 + 冷却恢复速度合起来最多缩掉这么多(任务 67)
 static var _cooldown_cap := DEFAULT_COOLDOWN_CAP
+## 伤害减免的上限(%): 各处的 dmg_reduce 加起来最多减掉这么多(负的不夹; 任务 79)
+static var _reduction_cap := DEFAULT_REDUCTION_CAP
 ## 人物的基础移动速度(像素 / 秒)
 static var _move_speed := DEFAULT_MOVE_SPEED
 ## 读取时发现的配置错误
@@ -323,6 +332,7 @@ static func _reset() -> void:
 	_hurt_radius = DEFAULT_HURT_RADIUS
 	_hit_depth = DEFAULT_HIT_DEPTH
 	_move_speed = DEFAULT_MOVE_SPEED
+	_reduction_cap = DEFAULT_REDUCTION_CAP
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -466,9 +476,9 @@ static func _parse(data: Dictionary) -> void:
 	_monster_exp_per_level = _number(data.get("monster_exp_per_level", 0.0), "monster_exp_per_level", 0.0, 0.0)
 	_parse_combat(data.get("combat", null))
 
-## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口、纵轴判定的默认值(任务 64)、冷却缩减的上限(任务 67)。
-## 整个不写 = 基础暴击 0、暴击伤害 150%、不压制、属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100、连击数 3 秒归零、
-## 受击圆的半径 32 / 判定段的默认纵深 64、冷却最多缩减 70%; 里面的值写坏了换成能用的
+## combat 那一块(可选): 基础暴击率、暴击伤害的基数、等级压制、属强、异常状态、护盾的默认盾值、连击数的窗口、纵轴判定的默认值(任务 64)、冷却缩减的上限(任务 67)、
+## 伤害减免的上限(任务 79)。整个不写 = 基础暴击 0、暴击伤害 150%、不压制、属强 22 点 10%、异常状态用 DNF 的默认值、两种护盾的默认盾值都是 100、连击数 3 秒归零、
+## 受击圆的半径 32 / 判定段的默认纵深 64、冷却最多缩减 70%、伤害最多减免 75%; 里面的值写坏了换成能用的
 static func _parse_combat(v) -> void:
 	_crit_physical = 0.0
 	_crit_magic = 0.0
@@ -487,12 +497,13 @@ static func _parse_combat(v) -> void:
 	_hurt_radius = DEFAULT_HURT_RADIUS
 	_hit_depth = DEFAULT_HIT_DEPTH
 	_cooldown_cap = DEFAULT_COOLDOWN_CAP
+	_reduction_cap = DEFAULT_REDUCTION_CAP
 	if v == null:
 		return
 	if not (v is Dictionary):
 		_fail("combat 不是一个对象: '%s'" % str(v))
 		return
-	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area", "cooldown", "bonus"], "combat")
+	_check_keys(v, ["crit", "accuracy", "element", "ailment", "shield", "combo", "area", "cooldown", "bonus", "damage_reduction"], "combat")
 	var crit := _block(v, "crit")
 	_check_keys(crit, ["physical", "magic", "damage"], "combat.crit")
 	_crit_physical = _number(crit.get("physical", 0.0), "combat.crit.physical", 0.0, 0.0)
@@ -560,6 +571,13 @@ static func _parse_combat(v) -> void:
 	if _cooldown_cap < 0.0 or _cooldown_cap >= 100.0:
 		_fail("combat.cooldown.max_reduction 要在 0 ~ 100 之间(冷却缩减 + 冷却恢复速度合起来最多缩掉百分之几, DNF 是 70): '%s'" % str(cooldown.get("max_reduction")))
 		_cooldown_cap = DEFAULT_COOLDOWN_CAP
+	# 伤害减免的上限(任务 79): 不写 75(和 DNF 一样); 写坏了(不是数 / 不在 0 ~ 100 之间)换成 75
+	var reduction := _block(v, "damage_reduction")
+	_check_keys(reduction, REDUCTION_KEYS, "combat.damage_reduction")
+	_reduction_cap = _number(reduction.get("max", DEFAULT_REDUCTION_CAP), "combat.damage_reduction.max", -INF, DEFAULT_REDUCTION_CAP)
+	if _reduction_cap < 0.0 or _reduction_cap >= 100.0:
+		_fail("combat.damage_reduction.max 要在 0 ~ 100 之间(伤害减免合起来最多减掉百分之几, DNF 是 75): '%s'" % str(reduction.get("max")))
+		_reduction_cap = DEFAULT_REDUCTION_CAP
 
 ## 配置里写的护盾(技能 / 药水的 buff 里的 shield、怪物条目的 shield), 读成 ShieldSpec 的列表(按配置里的顺序、种类不重复):
 ##   "physical" / "magic"                       只写种类: 盾值用默认值(combat.shield)
@@ -899,6 +917,12 @@ static func aerial_bonus() -> float:
 static func cooldown_cap() -> float:
 	ensure_loaded()
 	return _cooldown_cap
+
+## 伤害减免的上限(%): 各处的伤害减免(属性 dmg_reduce / 怪物表的 dmg_reduce)合起来, 受到的伤害最多减掉这么多——负的(受到的伤害增加)不夹(任务 79; 倍率在 Entity.taken_scale 算)。
+## 不写 75 = 和 DNF 一样
+static func reduction_cap() -> float:
+	ensure_loaded()
+	return _reduction_cap
 
 ## 等级压制: 人物打的怪比人物高 gap 级时, 命中率要扣几点(%)。高出 free 级以内不扣, 再每高一级扣 per_level, 最多扣 max。
 ## 怪不比人物高时是 0

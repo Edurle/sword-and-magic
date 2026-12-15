@@ -406,11 +406,13 @@ func _refresh_stats() -> void:
 	attack_speed = maxf(0.2, (1.0 + float(s.get("attack_speed", 0.0)) / 100.0) * _speed_scale(true))
 	cast_speed = maxf(0.2, 1.0 + float(s.get("cast_speed", 0.0)) / 100.0)
 	_basic_scale = 1.0 + float(s.get("basic", 0.0)) / 100.0
-	# 暴击率 = 配置的基础值 + 加成(物理 / 魔法分开); 暴击伤害的加成加在配置的基数上; 暴击抗性(任务 78)只有加成; 命中率 / 回避率只有加成
+	# 暴击率 = 配置的基础值 + 加成(物理 / 魔法分开); 暴击伤害的加成加在配置的基数上; 暴击抗性(任务 78)只有加成; 命中率 / 回避率只有加成;
+	# 伤害减免(任务 79)也只有加成: 各处的 dmg_reduce 合起来, 可以是负的(受到的伤害增加), 上限在 Entity.taken_scale 里夹
 	crit_rate = CharacterDB.base_crit() + float(s.get("crit", 0.0))
 	magic_crit_rate = CharacterDB.base_crit(true) + float(s.get("mcrit", 0.0))
 	crit_damage = float(s.get("crit_dmg", 0.0))
 	crit_resist = float(s.get("crit_resist", 0.0))
+	damage_reduction = float(s.get("dmg_reduce", 0.0))
 	accuracy = float(s.get("hit", 0.0))
 	evasion = float(s.get("evasion", 0.0))
 	# 冷却缩减 / 冷却恢复速度(任务 67): 合成技能冷却的倍率记在技能书上, 出手那一刻用(见 SkillBook.cooldown_scale_of)

@@ -32,6 +32,9 @@ extends Node2D
 ##     (Player / Monster 的 _on_debuffs_changed)
 ##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.element)减完防御之后、乘暴击之前乘 (1 + (攻方属强 - 目标属抗) / 220),
 ##     属强 / 属抗在 element_power / element_resist(见 damage_taken)
+##   - 伤害减免(任务 79, 和 DNF 的"所受伤害减少"一样): 受到的伤害按百分比少掉——打中的一下(背击 / 浮空的后面、暴击的前面)、陷阱、持续伤害(上的时候算进每一跳)都乘
+##     (1 - 减免 / 100), 各处加起来正的那一头最多减到 combat.damage_reduction.max(DNF 是 75), 负的 = 受到的伤害增加(见 damage_reduction / taken_scale / reduce_damage);
+##     护盾吸收的是减免之后的数
 ##   - 伤害倍率(damage_scale): 打出去的伤害乘它。怪物 / 召唤物一直是 1; 人物的是特殊能力条按档位给的那一个(蒸汽师的温度, 见 Player.damage_scale)
 ##   - 异常状态(和 DNF 的灼烧 / 眩晕一样, 见 apply_ailment): 打中了掷发动几率, 上了挂在身上一段时间——持续伤害每隔 0.5 秒掉一跳,
 ##     眩晕 / 冰冻动不了(is_disabled)、束缚走不了; 霸体、浮空 / 倒地的不上控制, 被挑飞 / 击倒会解掉控制; 死了 / 重生清掉
@@ -131,6 +134,10 @@ var crit_damage := 0.0
 ## 暴击抗性(%): 别人打自己的时候, 掷暴击用的暴击率减这么多(见 BattleSpace._resolve; 持续伤害的暴击那一掷也扣, 见 _dot_tick)。
 ## 人物 = 属性 crit_resist 的合计, 怪物 = 怪物表的 crit_resist + 减益 / 增益的(任务 78); 可以是负的(更容易被暴击)
 var crit_resist := 0.0
+## 伤害减免(%, 任务 79): 受到的伤害按百分比减少——打中的一下(背击 / 浮空的后面、暴击的前面, 见 damage_taken)、陷阱(Trap.damage_on)、持续伤害(上的时候算进每一跳, 见 apply_ailment)
+## 都乘 (1 - 减免 / 100), 正的那一头最多减到 combat.damage_reduction.max(见 taken_scale); 负的 = 受到的伤害增加。
+## 人物 = 属性 dmg_reduce 的合计, 怪物 = 怪物表的 dmg_reduce + 减益 / 增益 / 减速类异常状态的(Player / Monster 的 _refresh_stats); 召唤物不照抄人物的
+var damage_reduction := 0.0
 ## 属性强化 / 属性抗性(键 = ItemDB.ELEMENTS 的 id; 没有这一项 = 0): 自己打出去的、挨的那一种属性的攻击按它放大 / 减免(见 damage_taken)。
 ## 怪物是怪物表的 res(见 Monster.apply_def), 人物按装备和被动 / 增益 / 减益算(Player._refresh_stats)
 var element_power: Dictionary = {}
@@ -735,7 +742,7 @@ func try_ailment(spec: Dictionary, source: Entity, warded := false, can_crit := 
 ## 和 DNF 的灼烧 / 眩晕一样持续 spec.time 秒(控制类的按异常等级和自己等级的差放大 / 缩小, 见 AilmentDB.duration)。
 ## 同一种的不叠加: 再上一次剩下的时间取长的、这一种的数值换成这一次的; 不同种的各走各的钟。
 ## 控制类的同时只挂一种, 再上一种就换掉原来的; 上上去的这一下手里的攻击作废、当场定住(受击硬直里的照旧走完它, 控制的钟已经在走了)。
-## 持续伤害每一跳的伤害按 source 此刻的攻击力、自己此刻的防御和异常抗性算好, 之后不变(source 变强 / 死了都不回头改)。
+## 持续伤害每一跳的伤害按 source 此刻的攻击力、自己此刻的防御、异常抗性和伤害减免算好, 之后不变(source 变强 / 死了 / 自己换了装备都不回头改)。
 ## can_crit(任务 78, 判定段的 dot_crit): 这一种持续伤害会暴击——把 source 此刻的暴击率(物理 / 魔法按这种异常状态的 magic)和暴击伤害也记下来, 每一跳按它掷(见 _dot_tick);
 ## 不写 = 不暴击。再上一次换成这一次这一段写的。
 ## 死了 / 无敌的(起身期间)不上, 控制类的还有 can_take_ailment 那几条
@@ -753,7 +760,8 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 	}
 	if def.type == AilmentDef.Type.DOT:
 		var power := float(source.magic_power if def.magic else source.attack_power)
-		a["per_tick"] = AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (float(defense) + float(magic_defense)) * 0.5, ailment_resist)
+		# 伤害减免也算进去(任务 79): 和防御同一个规矩, 上的时候按自己此刻的减免算好, 之后不变
+		a["per_tick"] = reduce_damage(AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (float(defense) + float(magic_defense)) * 0.5, ailment_resist))
 		# 再上一次不重新等第一跳: 原来的节拍照走
 		a["tick"] = float(old.get("tick", AilmentDB.interval()))
 		if can_crit:
@@ -947,12 +955,25 @@ func crit_multiplier() -> float:
 	return (CharacterDB.crit_damage() + crit_damage) / 100.0
 
 # ---------------------------------------------------------------- 受击
+## 受到的伤害是原来的几倍(任务 79): 1 - 伤害减免 / 100。减免是各处加起来的数(见 damage_reduction), 正的那一头最多减到 combat.damage_reduction.max
+## (DNF 是 75: 再多也留着两成半), 负的(受到的伤害增加)不夹。static: 传进来一个减免就算, 人物 / 怪 / 陷阱 / 持续伤害都走它
+static func taken_scale(reduction: float) -> float:
+	return 1.0 - minf(reduction, CharacterDB.reduction_cap()) / 100.0
+
+## damage 这一下按自己的伤害减免少掉百分之几(任务 79, 见 taken_scale): 四舍五入, 至少 1(免不了的伤害总是有一点)。
+## 进来是 0 的出来还是 0(持续伤害"每秒算出来是 0 的不跳"那一条不动)。打中的一下在 damage_taken 里、陷阱在 Trap.damage_on 里、持续伤害在 apply_ailment 里乘
+func reduce_damage(damage: int) -> int:
+	if damage <= 0:
+		return 0
+	return maxi(1, roundi(float(damage) * taken_scale(damage_reduction)))
+
 ## hitbox 这一下实际打在自己身上的伤害, 一步一个数(每一步各自四舍五入): 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
 ## 再按自己的防御力减免(魔法伤害按魔法防御力); 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale;
 ## 打中的是自己的背面 / 自己在空中的, 再各乘背击 / 浮空的加成(任务 78, 见 Hitbox.back_mult / aerial_mult);
+## 再按自己的伤害减免乘 (1 - 减免 / 100)(任务 79, 见 reduce_damage);
 ## 是暴击(crit)的话最后乘攻击者的暴击伤害(见 crit_multiplier)——暴击的乘数是最后一个乘数, 之后不再乘任何东西(任务 55)。
-## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb)
-## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点)
+## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb; 盾吸收的是减免之后的数)
+## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 伤害减免也一样(最多减到配置的上限, 不到 100%)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
@@ -966,6 +987,8 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	# 背击 / 浮空的加成(任务 78): 成立的才乘(乘数是 1 的那一步不动伤害), 各自四舍五入、至少 1; 在属强的后面、暴击的前面
 	damage = maxi(1, roundi(float(damage) * hitbox.back_mult(self)))
 	damage = maxi(1, roundi(float(damage) * hitbox.aerial_mult(self)))
+	# 伤害减免(任务 79): 自己的减免乘上去, 在背击 / 浮空的后面、暴击的前面(减免 0 的时候乘数是 1, 数不变)
+	damage = reduce_damage(damage)
 	# 暴击: 最后一步乘暴击伤害, 按打的人的算(它的暴击伤害加成), 不是自己的
 	if crit:
 		damage = maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier()))

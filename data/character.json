@@ -46,6 +46,7 @@
 		"shield": { "physical": 100, "magic": 100 },
 		"combo": { "timeout": 3.0 },
 		"area": { "hurt_radius": 32, "depth": 64 },
-		"cooldown": { "max_reduction": 70 }
+		"cooldown": { "max_reduction": 70 },
+		"damage_reduction": { "max": 75 }
 	}
 }

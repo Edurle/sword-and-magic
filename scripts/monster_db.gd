@@ -176,6 +176,10 @@ extends RefCounted
 ##   crit_dmg         可选(任务 78): 暴击伤害的加成(%), 加在基数上(50 = 暴击是 2 倍)。不写是 0。减益 / 增益的 crit_dmg 加在这上面(Monster._refresh_stats)
 ##   crit_resist      可选(任务 78): 暴击抗性(%): 别人打自己的时候暴击率减这么多(掷暴击的地方扣, 见 BattleSpace._resolve), 可以是负的。
 ##                    不写是 0; 减益 / 增益的 crit_resist 加在这上面
+##   dmg_reduce       可选(任务 79): 伤害减免(%): 受到的伤害按百分比少掉——打中它的那一下(背击 / 浮空的后面、暴击的前面, 见 Entity.damage_taken)、
+##                    陷阱、人物给上的持续伤害(上的时候算进每一跳)都乘 (1 - 减免 / 100)。不写是 0, 可以是负的 = 受到的伤害增加; 减益 / 增益 / 减速类
+##                    异常状态的 dmg_reduce(属性键同人物)加在这上面(Monster._refresh_stats)。各处合起来正的那一头最多减到
+##                    character.json 的 combat.damage_reduction.max(和 DNF 一样是 75)。召唤物(ally)写的是它自己的, 不照抄人物的
 ##   scale            可选: 画面放大几倍(> 0)
 ##   tint             可选: 画面染成什么颜色(#rrggbb)。同一种怪的大号变色版(比如 Boss)不用另做场景
 ##   drop_table       可选: 掉落表的 id(data/drops.json 里 monsters 的 id); 不写 = 不掉东西
@@ -206,7 +210,7 @@ extends RefCounted
 
 ## 怪物条目里可以写的字段(ai: 这种怪的走位, 任务 74)
 const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
-	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "crit_dmg", "crit_resist", "hit", "evasion", "scale", "tint", "drop_table", "exp",
+	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "crit_dmg", "crit_resist", "dmg_reduce", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture", "ai"]
 ## 怪物表顶层的 ai 块里可以写的字段(走位的全局规矩, 任务 74) / 一种怪自己的 ai 块里可以写的(两个跟顶层的开关 + 任务 76 的 walk: 不走的怪)
 const AI_KEYS := ["posts", "flank", "row_gap", "rows", "dodge"]
@@ -589,6 +593,8 @@ static func _parse_monster(raw: Dictionary) -> void:
 	# 暴击伤害的加成 / 暴击抗性(任务 78): 加成写得比 -100 还小的(暴击的乘数要压到 0 以下)当没写; 抗性可以是负的
 	def.crit_damage = _number(raw.get("crit_dmg", 0.0), "%s 的 crit_dmg(暴击伤害的加成)" % where, -100.0, 0.0)
 	def.crit_resist = _number(raw.get("crit_resist", 0.0), "%s 的 crit_resist(暴击抗性)" % where, -INF, 0.0)
+	# 伤害减免(任务 79): 可以是负的(受到的伤害增加); 上限在 Entity.taken_scale 里夹
+	def.damage_reduction = _number(raw.get("dmg_reduce", 0.0), "%s 的 dmg_reduce(伤害减免)" % where, -INF, 0.0)
 	def.accuracy = _number(raw.get("hit", 0.0), "%s 的 hit(命中率)" % where, 0.0, 0.0)
 	def.evasion = _number(raw.get("evasion", 0.0), "%s 的 evasion(回避率)" % where, 0.0, 0.0)
 	def.scale = _number(raw.get("scale", 1.0), "%s 的 scale" % where, -INF, 1.0)

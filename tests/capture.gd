@@ -328,6 +328,12 @@ var _out := "/tmp/sam_shots"
 ## 灼烧那一行的末尾多一个 can crit)、90b 是中文的它(背击 / 浮空 / 可暴击);
 ## 90c / 90d 是戴在身上的 Warding Charm(暴击抗性 12)的提示框(人物窗口没有加行: 再高一行就压到说明面板的街区那一行了, 同任务 67 那一回——暴击抗性的数在装备 / 增益的提示框里看): Critical Resistance  +12% / 中文(暴击抗性);
 ## 90e / 90f 是背击(真正玩的时候的样子, 近看放大 2 倍): Ambusher(探针: 普攻的判定段写了 back 100)从正面咬一口是 -18、人物背对着它的时候(和它朝向相同)是 -36。这一组的表在 _crit_final_tables 里。
+## 91 ~ 91g 是伤害减免(任务 79; 只拍这一段: 命令后面加 -- --part=reduction; 真的配置里没有带伤害减免的装备 / 技能 / 药水 / 怪——只做机制, 这一组用的都是探针, 拍完读回真的):
+## 91 是技能窗口里 V Guard(把只回血的 Second Wind 换成的增益技能: 增益里写了伤害减免 dmg_reduce 按级 20 / +5)的提示框——多出 Damage Reduction  +20%  (+25%) 一行、91b 是中文的它(伤害减免);
+## 91c / 91d 是戴在身上的 Guard Charm(伤害减免 12)的提示框(人物窗口没有加行: 再高一行就压到说明面板的街区那一行了, 同任务 67 / 78——数在装备 / 增益的提示框里看): Damage Reduction  +12% / 中文(伤害减免);
+## 91e 是物品栏消耗品那一页里 Guard Potion(增益药水: 伤害减免 15, 30 秒)的提示框: Use: Damage Reduction +15% for 30 s;
+## 91f / 91g 是同一刀(第一段普攻; 真正玩的时候的样子, 近看放大 2 倍): 91f 砍在普通食人魔身上是 -13、91g 砍在 Plated(探针: 食人魔的画面, 怪物表写了伤害减免 30)身上是 -9(七成)。
+##      用食人魔同 74 那一组——个子高, 数字落在胸口、名字条在头顶上不压着数字(史莱姆太矮: 数字升起来正压在名字条上)。这一组的表在 _reduction_tables 里。
 
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
@@ -5456,6 +5462,166 @@ func _capture_crit_final() -> void:
 	Game.dev_mode = true
 	await _step(2)
 
+## 91 那一组的表(任务 79; 只在内存里, 拍完读回真的): 技能表里的 Second Wind(只回血)换成增益技能 V Guard(增益里写了伤害减免 dmg_reduce 按级 20 / +5), 占它的格子;
+## 怪物表加一种探针 Plated(食人魔的画面; 怪物表写了伤害减免 dmg_reduce 30); 道具表加一件 Guard Charm(伤害减免 12, 辅助栏)和一瓶 Guard Potion(增益药水: 伤害减免 15, 30 秒)。
+## 返回给中文那几张用的翻译(拍完摘掉)
+func _reduction_tables() -> Translation:
+	SkillDB.ensure_loaded()   # 只拍这一段的时候表还没读过: 下面换进去的探针是在真的那一份上改的
+	MonsterDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_guard", "name": "V Guard", "type": "buff", "icon": "res://assets/icons/skills/second_wind.png", "desc": "A probe: a buff that carries damage reduction.",
+				"max_rank": 5, "req_level": 1, "req_sp": 1, "requires": [], "pos": [4, 1], "mp": 5, "cooldown": 12, "time": 5, "stats": {"dmg_reduce": [20, 5]}})
+			continue
+		list.append(s)
+	sd["skills"] = list
+	SkillDB._reset()
+	SkillDB._parse(sd)
+	SkillDB._loaded = true
+	var md: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	md["monsters"].append({"id": "v_plated", "name": "Plated", "scene": "res://scenes/ogre.tscn", "hp": 300, "cost": 10, "dmg_reduce": 30})   # 食人魔的画面: 个子高, 数字落在胸口、名字条在头顶上(同 74 那一组)
+	MonsterDB._reset()
+	MonsterDB._parse(md)
+	MonsterDB._loaded = true
+	var items: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	items["items"].append({"id": "v_guard_charm", "name": "Guard Charm", "type": "equipment", "slot": "support", "level": 1, "rarity": "rare",
+		"icon": "res://assets/icons/scout_badge.png", "monster_drop": false, "stats": {"dmg_reduce": 12}, "desc": "Blows land a little softer.", "price": 600})
+	items["items"].append({"id": "v_guard_potion", "name": "Guard Potion", "type": "consumable", "rarity": "rare", "icon": "res://assets/icons/tonic_ironhide.png",
+		"effect": {"buff": {"time": 30, "stats": {"dmg_reduce": 15}, "armor": false}}, "cooldown": 30, "desc": "For thirty seconds you take less damage.", "price": 300})
+	ItemDB._reset()
+	ItemDB._parse(items)
+	ItemDB._loaded = true
+	var zh := Translation.new()
+	zh.locale = "zh_CN"
+	for pair in [["V Guard", "守护"], ["Guard Charm", "庇护符"], ["Guard Potion", "庇护药水"], ["Plated", "披甲食人魔"],
+		["A probe: a buff that carries damage reduction.", "探针: 带伤害减免的增益。"], ["Blows land a little softer.", "打在身上的都轻了一些。"],
+		["For thirty seconds you take less damage.", "三十秒里受到的伤害少一些。"]]:
+		zh.add_message(pair[0], pair[1])
+	TranslationServer.add_translation(zh)
+	return zh
+
+## 91 那一组的一个场景: 单房间、剑士站在 CRIT_P(同 90 那一组)、5000 血。learn = 10 级、学了 V Guard 放在技能栏第一格(拍提示框的那几张);
+## play = 真正玩的时候的样子(没有说明面板; 右上角的状态面板照旧); bare = 三块面板整个收起来(近看的那两张)。不开调试绘制(这一组拍的不是一个范围)
+func _reduction_scene(learn: bool, play: bool, bare: bool) -> Node2D:
+	Game.dev_mode = not play
+	var main := await _spawn_single()
+	var player := _game(main).player
+	await _cast_park(player, CRIT_P)
+	player.max_hp = 5000
+	player.hp = 5000
+	player.hp_regen = 0.0
+	if learn:
+		player.level = 10
+		player.skills.add_sp(200)
+		player.skills.learn("v_guard", player.level)
+		player.skills.set_slot(0, "v_guard")
+		player.mp = float(player.max_mp)
+		Input.warp_mouse(_to_window(Vector2(640.0, 640.0)))
+		await _step(100)   # 加 SP 的飘字落掉
+	main.get_node("Battle").debug_draw = false
+	if bare:
+		main.get_node("HUD").set_panels_hidden(true)
+	_pin_random(7912)   # 定住随机数: 这几张几遍拍得一样
+	await _step(2)
+	return main
+
+## 91 ~ 91g. 伤害减免(任务 79): 属性 dmg_reduce 在提示框里的三处(增益技能 / 装备 / 增益药水)、真的打出来(同一刀砍在写了伤害减免的怪身上数字是七成)。
+## 只重拍这一组的时候在命令后面加 -- --part=reduction。每张说的是什么见文件开头
+func _capture_reduction() -> void:
+	var zh := _reduction_tables()
+	# 鼠标挪到屏幕最底下(同 86 ~ 90 那几组): 鼠标停在怪的包围盒里它的名字会冒出来, 看运气
+	Input.warp_mouse(_to_window(Vector2(640.0, 700.0)))
+	await _step(4)
+	var main: Node2D
+	var player: Player
+	var skills_ui: CanvasLayer
+	var items: CanvasLayer
+
+	# 91. 技能窗口里 V Guard 的提示框: Damage Reduction  +20%  (+25%)
+	main = await _reduction_scene(true, false, false)
+	skills_ui = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("91_reduction_skill_tooltip")
+	await _drop(main)
+	# 91b. 中文的它
+	I18n.set_locale("zh_CN")
+	main = await _reduction_scene(true, false, false)
+	skills_ui = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
+	await _step(2)
+	await _shot("91b_reduction_skill_tooltip_zh")
+	I18n.set_locale("en")
+	await _drop(main)
+
+	# 91c / 91d. 戴在身上的 Guard Charm(伤害减免 12)的提示框: Damage Reduction  +12%; 中文的它(人物窗口没有加这一行, 数在这儿看)
+	for pair: Array in [["91c_reduction_charm_tooltip", "en"], ["91d_reduction_charm_tooltip_zh", "zh_CN"]]:
+		I18n.set_locale(pair[1])
+		main = await _reduction_scene(true, false, false)
+		player = _game(main).player
+		_wear(player, "v_guard_charm")
+		await _press("toggle_inventory")
+		await _step(4)
+		items = main.get_node("ItemUI")
+		await _mouse_move(items.slot_view(Inventory.Ref.equip("support")).get_global_rect().get_center())
+		await _step(2)
+		await _shot(pair[0])
+		await _drop(main)
+	I18n.set_locale("en")
+
+	# 91e. 物品栏消耗品那一页里 Guard Potion(增益药水: 伤害减免 15, 30 秒)的提示框: Use: Damage Reduction +15% for 30 s
+	main = await _reduction_scene(true, false, false)
+	player = _game(main).player
+	player.inventory.add(ItemDB.item("v_guard_potion"))
+	await _press("toggle_inventory")
+	await _step(4)
+	items = main.get_node("ItemUI")
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页
+	await _mouse_move(items.slot_view(_ref_of(player.inventory, "v_guard_potion")).get_global_rect().get_center())
+	await _step(2)
+	await _shot("91e_reduction_potion_tooltip")
+	await _drop(main)
+
+	# 91f / 91g. 同一刀(第一段普攻; 真正玩的时候的样子, 近看放大 2 倍): 91f 砍在普通食人魔身上 -13、91g 砍在 Plated(探针: 食人魔的画面, 怪物表写了伤害减免 30)身上 -9。
+	#      食人魔个子高, 数字落在胸口、名字条在头顶上(史莱姆太矮, 数字压在名字条上; 同 74 那一组的挑法)
+	var near := Rect2(CRIT_P.x - 200.0, CRIT_P.y - 424.0, 560.0, 464.0)   # 人物 + 右边 100 像素的怪整个身子(举着的那只胳膊也在)和它头顶整条名字(近看放大 2 倍)
+	var struck := [false]   # 这一场里"砍中怪了": 信号把它置起来
+	var on_hit := func(_a: Entity, t: Entity, _h: Hitbox, _n: int) -> void: struck[0] = struck[0] or (t is Monster)
+	for pair: Array in [["91f_hit_plain_ogre", "ogre"], ["91g_hit_plated_ogre", "v_plated"]]:
+		main = await _reduction_scene(false, true, true)
+		player = _game(main).player
+		player.facing = 1
+		struck[0] = false
+		main.get_node("Battle").hit_landed.connect(on_hit)
+		var foe := _spawn_monster_at(main, pair[1], CRIT_P + Vector2(100.0, 0.0), 5000)
+		foe.facing = -1
+		await _step(4)
+		Input.action_press("attack")
+		await _step(1)
+		Input.action_release("attack")
+		if not await _until(func() -> bool: return struck[0], 60):
+			print("%s: 没等到砍中" % pair[0])
+		await _step(20)   # 砍的那一圈特化和挨打的白光都退干净了、数字还浓
+		await _shot_zoom(pair[0], near, 2)
+		await _drop(main)
+
+	TranslationServer.remove_translation(zh)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	Game.dev_mode = true
+	await _step(2)
+
 func _capture_town() -> void:
 	if _look_source().is_empty():
 		return
@@ -5537,7 +5703,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "monsters" or _part == "ai":
 		_real_spawns()   # 这两组用真的刷怪表(monsters 拍的是生成的怪物; ai 的 86k 拍的是游戏自己刷出来的怪怎么站位)
@@ -5642,8 +5808,10 @@ func _run_part() -> void:
 			await _capture_effects()
 		"critfinal":
 			await _capture_crit_final()
+		"reduction":
+			await _capture_reduction()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -8854,3 +9022,4 @@ func _capture_zh() -> void:
 	await _capture_still()       # 88 ~ 88i
 	await _capture_effects()     # 89 ~ 89i
 	await _capture_crit_final()   # 90 ~ 90f
+	await _capture_reduction()    # 91 ~ 91g

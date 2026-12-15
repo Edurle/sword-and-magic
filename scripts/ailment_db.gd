@@ -243,7 +243,8 @@ static func tick_count(time: float) -> int:
 ## 持续伤害每一跳掉多少(上的时候算好, 见 Entity.apply_ailment)。damage_pct = 每秒掉攻击力的百分之几,
 ## power = 施放者当时的攻击力(物理还是魔法的由调用方按 AilmentDef.magic 挑好), guard = 目标的防御(物防和魔防的平均),
 ## resist = 目标的异常抗性。每秒 = damage% x 攻击力; 每一跳 = 每秒 x 间隔, 按防御走 200 / (200 + 防御) 的曲线,
-## 再 x (1 - 异抗 / 200); 至少 1, 每秒算出来是 0 的不跳(0)
+## 再 x (1 - 异抗 / 200); 至少 1, 每秒算出来是 0 的不跳(0)。
+## 目标的伤害减免(任务 79)不在这里乘: 调用的一方拿这个结果再过一遍 Entity.reduce_damage
 static func tick_damage(damage_pct: float, power: float, guard: float, resist: float) -> int:
 	var per_sec := roundi(damage_pct * power / 100.0)
 	if per_sec <= 0:
