@@ -244,7 +244,7 @@ var _out := "/tmp/sam_shots"
 ## 80f 是重击(按重击键 U; 面板都收起来): 人物前面一个圆, 打中的怪当场倒地, 命中处炸开一圈冲击(往外扩的光环 + 法力碎屑), 80g / 80h 是火球术(普攻里接出来 J J U): 火球带着自己的画面在飞 / 打中第一只怪就炸开、怪被灼烧(头顶的状态图标; 这几张的几率定成必中, 拍完读回去),
 ## 80i / 80j 是冰刃(J U U): 三根冰柱由近及远、由小及大, 各自罩着的怪挨一下(80j 是近看), 80k 是雷击(→ + 技能键1): 一道闪电劈在前面、落点一圈光环, 80l 是空间裂缝(← → → + 技能键1): 前方一道发紫光的裂缝持续砍、把怪往中心吸,
 ## 80m 是魔法护盾(↓ ↑ + 技能键2): 脚下一圈光环、罩在人物身上的青色光罩、人物泛着护盾颜色的光、状态条上多了护盾的图标, 80n 是打灼烧中的目标出暴击(火属性的打灼烧暴击率定成 100: 物理的普通攻击也是暴击, 上面一行 CRITICAL), 80o 是霜冻(冰属性的冰霜弹打中了: 怪染上霜蓝色、头顶霜冻的图标),
-## 80p / 80q 是中文的火球术提示框 / 面板都开着放冰刃(说明面板里指令那一行多了重击键 U)。特效是 assets/fx/sorceress/ 里的场景(任务 66 搭的架子; 任务 113 起画面是 V3 画风的着色器特效, 在 assets/shaders/fx/, 近看在 93 那一组), 没有配画的招式照旧是程序画的圈 / 线。
+## 80p / 80q 是中文的火球术提示框 / 面板都开着放冰刃(说明面板里指令那一行多了重击键 U)。特效是 assets/fx/sorceress/ 里的场景(任务 66 搭的架子; 任务 113 起是 V3 画风——第三轮起形状和关键帧是生成的图 assets/fx/sorceress/painted/, 动和线 / 光是 assets/shaders/fx/ 里的着色器, 近看在 93 那一组), 没有配画的招式照旧是程序画的圈 / 线。
 ## 81 ~ 81k 是冷却缩减 / 冷却恢复速度 / 重置冷却的道具和技能(任务 67; 只拍这一段: 命令后面加 -- --part=cooldown; 单房间, 人物是剑士, 升龙斩 / 战吼 / Time Recall 放在技能栏的前三格;
 ## 用的都是探针——真的配置里还没有带这些的装备 / 药水 / 技能, 只做机制):
 ## 81 是刚放完战吼和升龙斩一秒钟(技能栏的两格盖着冷却的遮罩: 按这一下冷却的总长从满往空退——任务 67 之前最后一秒之前一直是满的)、
@@ -345,11 +345,12 @@ var _out := "/tmp/sam_shots"
 ##      92f 第 4 下把外面一层用完——头顶飘 Magic Shield: a layer broke  ·  1 left, 图标填回满的、角上回到 4、左上角是 1; 92g 第 8 下用完最后一层——头顶飘 Magic Shield broken, 魔法护盾的图标没了(物理护盾的还在);
 ##      92h 是 92f 那一刻状态条的近看(裁出来放大 4 倍, _shot_zoom);
 ## 92i / 92j 是一排带盾的怪(同 65c, 鼠标停在最后一只上, 图标下面写出名字、还挡几下 / 盾值、层数和还剩几秒): 一直带着的按次数的魔法护盾 / 定时的多层物理护盾(先挨了人物一下, 盾值被吃掉一截)/ 两种都带着; 中文的后一张。这一组的表在 _shield_hits_tables 里。
-## 93 ~ 93k 是女巫师特效的 V3 着色器(任务 113; 只拍这一段: 命令后面加 -- --part=fx; 单房间, 人物是女巫师——同 80 那一组; 面板都收起来):
-## 93 是全家福——七个场景直接摆在一屏里(左一道闪电占满高度, 上排冲击 / 火球 / 炸开, 下排裂缝 / 冰柱 / 光罩, 人物站在裂缝和冰柱之间比大小), 一次性的四种按各自的高光时刻错开挂上去(护罩 0.15 秒 / 冲击 0.12 秒 / 炸开 0.1 秒 / 闪电 0.07 秒);
-## 其余是放技能的时候近看(放大 2 倍裁一块): 93b 重击的冲击(一圈光环、法力碎屑)、93c 火球在飞(奶黄的核、身后的火舌和尾焰)、93d / 93e 火球炸开(头一下的核 / 后半程暖褐紫的烟)、
-## 93f 冰刃的三根冰柱立着(近看最远的那根: 有棱面、根上一堆碎雪霜)、93g 判定没了之后冰柱化掉(它留 0.6 秒)、93h 雷击的闪电(头一下最亮的那一帧)、
-## 93i 空间裂缝的一拍(每一下打的时候裂缝亮一下、当中斩出一道横闪)、93j 区域没了之后裂缝合上、93k 魔法护盾的光罩罩在人物身上。
+## 93 ~ 93k 是女巫师技能的特效(任务 113 第三轮: 生图 + VFX——形状和关键帧是生成的图(Seedream 出的, 切好对齐放在 assets/fx/sorceress/painted/), 动是 Godot 做的: FxLayer 逐帧的节奏 / 抖动 / 放开时换一段、fx_marks 程序画的线和光、fx_haze 热浪、贴着生成的小图的粒子;
+## 只拍这一段: 命令后面加 -- --part=fx; 单房间, 人物是女巫师——同 80 那一组; 面板都收起来):
+## 93 是全家福——七个场景直接摆在一屏里(左一道闪电占满高度, 上排冲击 / 火球 / 炸开, 下排裂缝 / 冰柱 / 光罩, 人物站在裂缝和冰柱之间比大小), 一次性的四种按各自的高光时刻错开挂上去(护罩 0.18 秒 / 冲击 0.13 秒 / 炸开 0.1 秒 / 闪电 0.07 秒);
+## 其余是放技能的时候近看(放大 2 倍裁一块): 93b 重击打中的地方(生成的六格冲击序列 + 法杖带出来的弧光 + 集中线, 脚下一闪紫色的法阵)、93c 火球在飞(生成的四格火球循环, 身后两团残影、火星和烟, 周围的空气在晃——热浪)、
+## 93d / 93e 火球炸开(生成的六格爆炸序列: 亮核 -> 火团, 身后闪一下火纹的印 / 后半程是烟和火星)、93f 冰刃的三根冰柱立着(生成的三格升出来的冰晶簇, 升的时候在抖, 脚下冰的法阵)、93g 判定没了之后冰柱碎掉(换成另出的碎裂序列: 塌成残根 -> 炸开 -> 散开, 它留 0.6 秒)、
+## 93h 雷击的闪电(生成的四道闪电逐帧噼啪地跳, 落点紫色的法阵和集中线, 之后地上留一道劈痕 3 秒)、93i 空间裂缝的一拍(生成的四格裂缝循环, 脚下暗紫的法阵, 每一下打的时候亮一下、当中斩出一道横闪)、93j 区域没了之后裂缝横着合上、93k 魔法护盾(生成的三格光罩升起来罩在人物身上, 青色, 脚下一圈符文)。
 
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
@@ -5898,14 +5899,14 @@ func _fx_find(node: Node, look: String) -> SkillFx:
 			return found
 	return null
 
-## 93 ~ 93k. 女巫师特效的 V3 着色器(任务 113; 只拍这一段: 命令后面加 -- --part=fx)。每张说的是什么见文件开头
+## 93 ~ 93k. 女巫师技能的特效(任务 113 第三轮: 生图 + VFX; 只拍这一段: 命令后面加 -- --part=fx)。每张说的是什么见文件开头
 func _capture_skill_fx() -> void:
 	var lane := 432.0
 	var battle: BattleSpace
 	var slime: Monster
 
 	# 93. 全家福: 七个场景直接摆在一屏里(左一道闪电占满高度, 上排冲击 / 火球 / 炸开, 下排裂缝 / 冰柱 / 光罩, 人物站在裂缝和冰柱之间比大小)。
-	#      一直播的三种先挂上(长好), 一次性的四种按各自的高光时刻错开挂: 拍的那一帧护罩 0.15 秒、冲击 0.12 秒、炸开 0.1 秒、闪电 0.07 秒
+	#      一直播的三种先挂上(长好), 一次性的四种按各自的高光时刻错开挂: 拍的那一帧护罩 0.18 秒、冲击 0.13 秒、炸开 0.1 秒、闪电 0.07 秒
 	var main := await _sorceress_scene(Vector2(710.0, lane + 128.0))
 	await _clear_view(main)
 	var place := _game(main).place as Node2D
@@ -5919,16 +5920,16 @@ func _capture_skill_fx() -> void:
 		put.call(file)
 	await _step(12)
 	put.call("magic_shield")
-	await _step(2)
+	await _step(3)
 	put.call("heavy_strike")
-	await _step(1)
+	await _step(2)
 	put.call("fireball_hit")
-	await _step(1)
+	await _step(2)
 	put.call("thunder")
 	await _step(4)
 	await _shot("93_fx_lineup")
 	await _drop(main)
-	# 93b. 重击(重击键 U): 打中的地方炸开一圈冲击(近看)
+	# 93b. 重击(重击键 U): 打中的地方炸到最饱满的那一帧(冲击的序列 + 弧光扫过 + 地上的法阵 + 集中线; 近看)
 	main = await _sorceress_scene(Vector2(380.0, lane))
 	battle = main.get_node("Battle")
 	await _clear_view(main)
@@ -5939,7 +5940,7 @@ func _capture_skill_fx() -> void:
 	_pin_random(9301)
 	await _tap_action("heavy_attack")
 	await _until(func() -> bool: return _fx_count(main, "impact") > 0, 40)
-	await _step(6)
+	await _step(3)
 	await _shot_zoom("93b_impact_zoom", Rect2(250.0, 110.0, 520.0, 400.0), 2)
 	await _drop(main)
 
@@ -5965,7 +5966,7 @@ func _capture_skill_fx() -> void:
 	await _shot_zoom("93e_explosion_smoke", Rect2(390.0, 150.0, 520.0, 440.0), 2)
 	await _drop(main)
 
-	# 93f / 93g. 冰刃(普攻接两下重击键 J U U): 三根冰柱立着(近看最远的那根); 判定都没了之后冰柱还在化(它留 0.6 秒)
+	# 93f / 93g. 冰刃(普攻接两下重击键 J U U): 三根冰柱立着(近看最远的那根); 判定都没了之后冰柱碎掉(碎裂序列的第二格——炸开的那一帧; 它留 0.6 秒)
 	main = await _sorceress_scene(Vector2(380.0, lane))
 	battle = main.get_node("Battle")
 	await _clear_view(main)
@@ -5982,11 +5983,11 @@ func _capture_skill_fx() -> void:
 	await _step(10)
 	await _shot_zoom("93f_pillar_zoom", Rect2(590.0, 110.0, 430.0, 450.0), 2)
 	await _until(func() -> bool: return battle.hazards.is_empty(), 120)
-	await _step(24)
-	await _shot_zoom("93g_pillar_melting", Rect2(590.0, 110.0, 430.0, 450.0), 2)
+	await _step(4)
+	await _shot_zoom("93g_pillar_breaking", Rect2(590.0, 110.0, 430.0, 450.0), 2)
 	await _drop(main)
 
-	# 93h. 雷击(→ + 技能键1): 头一下最亮的那一帧(近看)
+	# 93h. 雷击(→ + 技能键1): 头一道闪电最亮的那一帧(近看; 四道是逐帧跳的, 第 4 个物理帧空一帧——要避开它)
 	main = await _sorceress_scene(Vector2(380.0, lane))
 	battle = main.get_node("Battle")
 	await _clear_view(main)
@@ -5998,7 +5999,7 @@ func _capture_skill_fx() -> void:
 	await _tap_action("move_right")
 	await _tap_action("skill_1")
 	await _until(func() -> bool: return _fx_count(main, "thunder") > 0, 40)
-	await _step(3)
+	await _step(1)
 	await _shot_zoom("93h_thunder_zoom", Rect2(450.0, 0.0, 520.0, 560.0), 2)
 	await _drop(main)
 
@@ -6021,7 +6022,7 @@ func _capture_skill_fx() -> void:
 	await _until(func() -> bool: return crack != null and crack.since_beat() >= 0.0 and crack.since_beat() < 0.07, 45)
 	await _shot_zoom("93i_rift_beat", Rect2(520.0, 0.0, 490.0, 500.0), 2)
 	await _until(func() -> bool: return battle.hazards.is_empty(), 240)
-	await _step(7)
+	await _step(12)
 	await _shot_zoom("93j_rift_closing", Rect2(520.0, 0.0, 490.0, 500.0), 2)
 	await _drop(main)
 
@@ -6035,7 +6036,7 @@ func _capture_skill_fx() -> void:
 	await _tap_action("move_up")
 	await _tap_action("skill_2")
 	await _until(func() -> bool: return _fx_count(main, "shield_ring") > 0, 40)
-	await _step(5)
+	await _step(10)
 	await _shot_zoom("93k_shield_zoom", Rect2(440.0, 110.0, 400.0, 400.0), 2)
 	await _drop(main)
 

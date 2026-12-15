@@ -2259,8 +2259,10 @@ func _run() -> void:
 	await _test_sorceress_elements()
 	await _test_sorceress_skills()
 	await _test_sorceress_ui()
-	print("=== skill fx (task 113): the sorceress's effect scenes as shader effects - the seven scenes and their shaders (shared include, which uniforms they take, lifetimes, no pure white), and SkillFx's clock: a material per instance, t / k / since_beat pushed each physics frame, beat, letting go (looping emitters stop, k falls, frees itself), a field's beats ===")
+	print("=== skill fx (task 113): the sorceress's effect scenes - painted shapes moved by Godot: the seven scenes and their three shaders (shared include, which uniforms they take, lifetimes, no pure white), SkillFx's clock (a material per instance, t / k / since_beat pushed each physics frame, beat, letting go) and the painted layers following it (flipping pictures, overshoot, late tint, flicker, squash)")
 	await _test_skill_fx_config()
+	await _test_skill_fx_timing()
+	await _test_skill_fx_layer()
 	await _test_skill_fx_rules()
 	print("=== recovery cancel (task 68): once an attack / skill is past its cancel point a direction pressed since it began ends the rest of the motion - walking, dashing out of it, chaining / forced skills still first, buffs and cancel_from: false skills excepted; the config and its validation")
 	await _test_recovery_cancel_config()
@@ -36595,16 +36597,16 @@ func _test_sorceress_skills() -> void:
 	await _until(idle, 60)
 	await _clear_field(main)
 
-	# ---- 特效场景自己(不挂在判定上): 一次性的(雷击 0.5 秒)播完就藏起来、不再走时间; 一直播的(冰柱)自己不结束, 等宿主放开
-	var bolt_fx: Node = (load(SORCERESS_FX + "thunder.tscn") as PackedScene).instantiate()
+	# ---- 特效场景自己(不挂在判定上): 一次性的(炸开 0.5 秒, 不留痕迹)播完就藏起来、不再走时间; 一直播的(冰柱)自己不结束, 等宿主放开
+	var boom_fx: Node = (load(SORCERESS_FX + "fireball_hit.tscn") as PackedScene).instantiate()
 	var pillar_fx: Node = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
-	main.add_child(bolt_fx)
+	main.add_child(boom_fx)
 	main.add_child(pillar_fx)
 	await _step(45)
-	_check((bolt_fx as SkillFx).visible == false and not bolt_fx.is_physics_processing() and (pillar_fx as SkillFx).visible and pillar_fx.is_physics_processing()
-		and (bolt_fx as SkillFx).look == "thunder" and (pillar_fx as SkillFx).look == "pillar",
-		"SKILL FX: a one-shot look (the bolt) hides and stops once its 0.5 s are over; a looping one (the pillar) keeps going until its host lets go")
-	bolt_fx.queue_free()
+	_check((boom_fx as SkillFx).visible == false and not boom_fx.is_physics_processing() and (pillar_fx as SkillFx).visible and pillar_fx.is_physics_processing()
+		and (boom_fx as SkillFx).look == "explosion" and (pillar_fx as SkillFx).look == "pillar",
+		"SKILL FX: a one-shot look (the explosion) hides and stops once its 0.5 s are over; a looping one (the pillar) keeps going until its host lets go")
+	boom_fx.queue_free()
 	pillar_fx.queue_free()
 	# 放开之后特效自己会没: 不挂在 ArtNode 下面的(没人替它放)留完自己那一段就自己放掉
 	var lone_fx: Node = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
@@ -36797,12 +36799,19 @@ func _test_sorceress_ui() -> void:
 	await _drop(main)
 
 
-# ================================================================================ 女巫师特效的着色器(任务 113)
-## 每一种样子的画面着色器在 assets/shaders/fx/ 里的文件名(不带 .gdshader)
-const FX_SHADERS := {"impact": "impact", "fireball": "fire_orb", "explosion": "fire_burst", "pillar": "ice_crystals", "thunder": "thunder_bolt", "rift": "void_rift", "shield_ring": "shield_dome"}
+# ================================================================================ 女巫师特效(任务 113; 第三轮: 生图 + VFX——形状和关键帧是生成的图, 动是 Godot 做的)
 const FX_SHADER_DIR := "res://assets/shaders/fx/"
-## 粒子着色器画的形状一共几种(shape 0 ~ 5: 光点 / 星芒 / 细针 / 冰屑 / 珠子 / 烟团)
-const FX_PARTICLE_SHAPES := 6
+## 生成的图切好、对齐之后放的地方(原图 / 提示词 / 切的脚本在 Obsidian 附件/任务113-女巫师技能特效的生成图/)
+const FX_PAINTED_DIR := "res://assets/fx/sorceress/painted/"
+## 四份着色器(不带 .gdshader): 画好的一层 / 程序画的线和光 / 热浪 / 拼图粒子
+const FX_SPRITE_SHADER := "fx_sprite"
+const FX_MARKS_SHADER := "fx_marks"
+const FX_HAZE_SHADER := "fx_haze"
+const FX_ATLAS_SHADER := "fx_atlas"
+## 程序画的线和光一共几种(kind 0 ~ 4: 光斑 / 冲击环 / 转着的弧 / 横闪 / 集中线)
+const FX_MARK_KINDS := 5
+## 粒子的拼图一格多高(火星 / 星 / 冰屑 / 碎片 72、暗紫光点 48、羽毛 96): 这么高的贴图一定挂着拼图粒子的材质; 别的(烟团 / 寒气 200)是单张
+const FX_ATLAS_HEIGHTS := [72, 48, 96]
 
 ## 着色器的代码里一个 float 的 uniform 写的默认值(没声明是 NAN; 引擎不把默认值报出来, 只能从代码里读)
 func _uniform_float(code: String, name: String) -> float:
@@ -36811,7 +36820,7 @@ func _uniform_float(code: String, name: String) -> float:
 	var m := re.search(code)
 	return float(m.get_string(1)) if m != null else NAN
 
-## 着色器的代码里 source_color 的颜色写成纯白的那几个(RGB 都在 0.995 以上): V3 的画风防过曝光, 最亮的地方也留着颜色
+## 着色器的代码里 source_color 的颜色写成纯白的那些(RGB 都在 0.995 以上): V3 的画风防过曝光, 最亮的地方也留着颜色
 func _pure_whites(code: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	var re := RegEx.new()
@@ -36826,75 +36835,333 @@ func _uniform_now(mat: ShaderMaterial, name: String) -> float:
 	var v: Variant = mat.get_shader_parameter(name)
 	return float(v) if v is float else NAN
 
-## 一份特效里那块四边形的画面(MeshInstance2D + ShaderMaterial)的材质; 没有是 null
+## 一份特效里第一块程序画的线和光(MeshInstance2D + ShaderMaterial)的材质; 没有是 null
 func _body_material(fx: Node) -> ShaderMaterial:
 	for c in fx.get_children():
 		if c is MeshInstance2D and (c as MeshInstance2D).material is ShaderMaterial:
 			return (c as MeshInstance2D).material as ShaderMaterial
 	return null
 
-## 七个场景和七个着色器(任务 113): 每个场景 = SkillFx 的根 + 一块四边形(这种样子的着色器, 共用的 common.gdshaderinc)+ 几路粒子
-## (小图画在 fx_particle.gdshader 里、种子写死); 着色器认 SkillFx.UNIFORMS 里的哪几个(只有空间裂缝认 since_beat)、
-## 活几秒和 LIFETIMES 是同一个数(一直播的没有 life); 颜色都不写纯白(着色器里的、粒子的渐变里的)
+## 这块材质是不是 named 那份特效着色器的
+func _is_fx_shader(material: Material, named: String) -> bool:
+	var sm := material as ShaderMaterial
+	return sm != null and sm.shader != null and sm.shader.resource_path == FX_SHADER_DIR + named + ".gdshader"
+
+## node 底下挂着的某一类东西(连着挂在空节点下面的也算——法阵压扁用的那个空节点下面): layer / marks / haze / quad / emitter
+func _fx_all(node: Node, kind: String) -> Array:
+	var out := []
+	if node is FxLayer and kind == "layer":
+		out.append(node)
+	elif node is MeshInstance2D and kind == "quad":
+		out.append(node)
+	elif node is MeshInstance2D and kind == "marks" and _is_fx_shader((node as MeshInstance2D).material, FX_MARKS_SHADER):
+		out.append(node)
+	elif node is MeshInstance2D and kind == "haze" and _is_fx_shader((node as MeshInstance2D).material, FX_HAZE_SHADER):
+		out.append(node)
+	elif node is CPUParticles2D and kind == "emitter":
+		out.append(node)
+	for c in node.get_children():
+		out += _fx_all(c, kind)
+	return out
+
+## 同一个节点下面的孩子不重名(重了的后加的那个会被引擎改名——退出的时候还泄漏); 一路往下都查
+func _fx_names_unique(node: Node) -> bool:
+	var seen := {}
+	for c in node.get_children():
+		if seen.has(c.name):
+			return false
+		seen[c.name] = true
+	for c in node.get_children():
+		if not _fx_names_unique(c):
+			return false
+	return true
+
+## 一个数组里的整数加起来
+func _sum_ints(items: Array) -> int:
+	var total := 0
+	for v in items:
+		total += int(v)
+	return total
+
+## 这张图是 painted/ 下的、和第一张一样大的(切的时候一段序列垫成了同一个画布); 记进 used
+func _fx_picture_ok(frame: Variant, first: Variant, used: Dictionary) -> bool:
+	if not (frame is Texture2D) or not (first is Texture2D):
+		return false
+	var tex := frame as Texture2D
+	used[tex.resource_path] = true
+	return str(tex.resource_path).begins_with(FX_PAINTED_DIR) and tex.get_size() == (first as Texture2D).get_size()
+
+## 七个场景和四份着色器(任务 113 第三轮): 每个场景 = SkillFx 的根 + 一层或多层画好的形状(FxLayer: 挂着 fx_sprite、几帧都是 painted/ 下一样大的图)
+## + 一块或多块程序画的线和光(MeshInstance2D + QuadMesh + fx_marks, kind 0 ~ 4)+ 热浪(fx_haze, 四边形是 size 的两倍)+ 一路或多路粒子(种子写死、贴 painted/ 的小图;
+## 拼图高度的贴图一定挂着 fx_atlas 的材质, 格数 x 格子 = 贴图的大小; 一次性的里只有喷一回的)。换帧的三种写法只挑一种; 留着的痕迹只在留了一会儿的一次性里;
+## 放开时换一段的只在一直播的里、那一段的帧也是 painted/ 下一样大的图。painted/ 里没有哪个场景都不用的图。
+## 四份着色器都带着共用的 common.gdshaderinc; 认 SkillFx.UNIFORMS 里的哪几个(层和线和光 t / k / since_beat, 热浪 t / k, 拼图粒子一个都不认);
+## 一次性的那几种里每一块线和光的 life 和 SkillFx.LIFETIMES 是同一个数、一直播的没有 life; 颜色都不写纯白(着色器里的、粒子的渐变里的)
 func _test_skill_fx_config() -> void:
 	var structure := true
 	var shaders_ok := true
 	var whites: Array = []
+	var used := {}
 	for file: String in SORCERESS_LOOKS:
 		var look := str(SORCERESS_LOOKS[file])
 		var made: Node = (load(SORCERESS_FX + file + ".tscn") as PackedScene).instantiate()
+		structure = structure and made is SkillFx
 		if made is SkillFx:
 			var fx := made as SkillFx
-			var bodies := 0
-			var emitters := 0
-			var shaped := 0
-			for c in fx.get_children():
-				if c is MeshInstance2D:
-					var mat := (c as MeshInstance2D).material as ShaderMaterial
-					bodies += 1 if (c as MeshInstance2D).mesh is QuadMesh and mat != null and mat.shader != null and mat.shader.resource_path == FX_SHADER_DIR + str(FX_SHADERS[look]) + ".gdshader" else 0
-				elif c is CPUParticles2D:
-					var p := c as CPUParticles2D
-					var pm := p.material as ShaderMaterial
-					emitters += 1
-					shaped += 1 if p.use_fixed_seed and pm != null and pm.shader != null and pm.shader.resource_path == FX_SHADER_DIR + "fx_particle.gdshader" else 0
-					var shape: Variant = pm.get_shader_parameter("shape") if pm != null else null
-					structure = structure and shape is int and int(shape) >= 0 and int(shape) < FX_PARTICLE_SHAPES
-					for col: Color in (p.color_ramp as Gradient).colors:
-						if col.r >= 0.995 and col.g >= 0.995 and col.b >= 0.995:
-							whites.append("%s/%s" % [file, c.name])
-			structure = structure and fx.look == look and bodies == 1 and emitters >= 1 and shaped == emitters
-		else:
-			structure = false
+			var life := float(SkillFx.LIFETIMES.get(look, 0.0))
+			var layers := _fx_all(fx, "layer")
+			var marks := _fx_all(fx, "marks")
+			var hazes := _fx_all(fx, "haze")
+			var quads := _fx_all(fx, "quad")
+			var emitters := _fx_all(fx, "emitter")
+			structure = structure and fx.look == look and layers.size() >= 1 and marks.size() >= 1 and emitters.size() >= 1
+			structure = structure and quads.size() == marks.size() + hazes.size() and _fx_names_unique(fx)
+			structure = structure and fx.linger >= 0.0 and (fx.linger == 0.0 or life > 0.0)
+			for c in layers:
+				var layer := c as FxLayer
+				structure = structure and _is_fx_shader(layer.material, FX_SPRITE_SHADER) and layer.texture != null
+				if layer.release_frames.is_empty() and layer.on_release == FxLayer.PLAY:
+					structure = false
+				# 没写 frames 的那一层就是 texture 这一张(进了场景树 FxLayer 才把它放进 frames, 这里还没进)
+				var pics: Array = layer.frames if not layer.frames.is_empty() else [layer.texture]
+				for frame in pics:
+					structure = structure and _fx_picture_ok(frame, pics[0], used)
+				structure = structure and (layer.holds.is_empty() or layer.steps == "") and layer.holds.size() <= pics.size()
+				for h in layer.holds:
+					structure = structure and h is int and int(h) >= 1
+				for i in layer.steps.length():
+					var ch := layer.steps[i]
+					structure = structure and (ch == "-" or (ch >= "0" and ch <= "9" and int(ch) < pics.size())
+						or (ch >= "a" and ch <= "z" and ch.unicode_at(0) - 97 < pics.size()))
+				structure = structure and layer.on_release >= FxLayer.KEEP and layer.on_release <= FxLayer.PLAY
+				structure = structure and (not layer.linger or fx.linger > 0.0)
+				if layer.on_release == FxLayer.PLAY:
+					structure = structure and life <= 0.0 and layer.release_frames.size() >= 1
+					for frame in layer.release_frames:
+						if not layer.release_frames.is_empty():
+							structure = structure and _fx_picture_ok(frame, layer.release_frames[0], used)
+					structure = structure and layer.holds_on_release.size() <= layer.release_frames.size()
+			for c in quads:
+				structure = structure and (c as MeshInstance2D).mesh is QuadMesh
+			for c in marks:
+				var mm := (c as MeshInstance2D).material as ShaderMaterial
+				var kind: Variant = mm.get_shader_parameter("kind")
+				structure = structure and kind is int and int(kind) >= 0 and int(kind) < FX_MARK_KINDS
+				# 一次性的: 每一块的 life 和 LIFETIMES 是同一个数; 一直播的: 没写(读出来是 null)
+				var ml: Variant = mm.get_shader_parameter("life")
+				shaders_ok = shaders_ok and ((life > 0.0 and ml is float and is_equal_approx(float(ml), life)) or (life <= 0.0 and ml == null))
+			for c in hazes:
+				var hm := (c as MeshInstance2D).material as ShaderMaterial
+				var size: Variant = hm.get_shader_parameter("size")
+				structure = structure and size is Vector2 and ((c as MeshInstance2D).mesh as QuadMesh).size == (size as Vector2) * 2.0
+			for c in emitters:
+				var p := c as CPUParticles2D
+				structure = structure and p.use_fixed_seed and p.texture != null and str(p.texture.resource_path).begins_with(FX_PAINTED_DIR)
+				if p.texture != null:
+					used[p.texture.resource_path] = true
+				for col: Color in p.color_ramp.colors:
+					if col.r >= 0.995 and col.g >= 0.995 and col.b >= 0.995:
+						whites.append("%s/%s" % [file, c.name])
+				var pm := p.material as ShaderMaterial
+				if FX_ATLAS_HEIGHTS.has(p.texture.get_height() if p.texture != null else 0):
+					var count: Variant = pm.get_shader_parameter("frames") if pm != null else null
+					var cell: Variant = pm.get_shader_parameter("cell") if pm != null else null
+					structure = structure and _is_fx_shader(pm, FX_ATLAS_SHADER) and count is int and int(count) >= 2 and cell is float
+					if count is int and cell is float and p.texture != null:
+						structure = structure and is_equal_approx(float(p.texture.get_width()), float(count) * float(cell)) and is_equal_approx(float(p.texture.get_height()), float(cell))
+				else:
+					structure = structure and pm == null
+				structure = structure and (life <= 0.0 or p.one_shot)
 		made.free()
-		var sh: Shader = load(FX_SHADER_DIR + str(FX_SHADERS[look]) + ".gdshader")
-		var names: Array = SkillFx._taken(sh)
-		var life := float(SkillFx.LIFETIMES.get(look, 0.0))
-		var life_u := _uniform_float(sh.code, "life")
-		var one_shot := life > 0.0
-		shaders_ok = shaders_ok and (names.has("t") and names.has("k") and names.has("since_beat") == (look == "rift")
-			and sh.code.contains("#include \"common.gdshaderinc\"")
-			and ((one_shot and is_equal_approx(life_u, life)) or (not one_shot and is_nan(life_u))))
+	# painted/ 里只有场景用着的图
+	var on_disk: Array = []
+	for f in DirAccess.get_files_at(FX_PAINTED_DIR):
+		if f.ends_with(".png"):
+			on_disk.append(FX_PAINTED_DIR + f)
+	structure = structure and on_disk.size() == used.size()
+	for path in on_disk:
+		structure = structure and used.has(path)
+	var sprite: Shader = load(FX_SHADER_DIR + FX_SPRITE_SHADER + ".gdshader")
+	var mark_sh: Shader = load(FX_SHADER_DIR + FX_MARKS_SHADER + ".gdshader")
+	var haze: Shader = load(FX_SHADER_DIR + FX_HAZE_SHADER + ".gdshader")
+	var atlas: Shader = load(FX_SHADER_DIR + FX_ATLAS_SHADER + ".gdshader")
+	var full := ["t", "k", "since_beat"]
+	shaders_ok = shaders_ok and SkillFx._taken(sprite) == full and SkillFx._taken(mark_sh) == full
+	shaders_ok = shaders_ok and SkillFx._taken(haze) == ["t", "k"] and SkillFx._taken(atlas).is_empty()
+	for sh: Shader in [sprite, mark_sh, haze, atlas]:
+		shaders_ok = shaders_ok and sh.code.contains("#include \"common.gdshaderinc\"")
 		for w in _pure_whites(sh.code):
-			whites.append("%s:%s" % [str(FX_SHADERS[look]), w])
+			whites.append("%s:%s" % [sh.resource_path.get_file(), w])
 	var shared: ShaderInclude = load(FX_SHADER_DIR + "common.gdshaderinc")
 	var helpers := true
-	for h in ["hash11", "vnoise", "fbm", "tri", "ease_out", "ease_back", "ramp4", "grain", "over", "soft_dot", "ellipse_d"]:
+	for h in ["hash11", "hash21", "vnoise", "fbm", "tri", "ease_out", "ease_back", "ramp4", "grain", "over", "soft_dot", "ellipse_d"]:
 		helpers = helpers and shared.code.contains(h + "(")
-	var particle: Shader = load(FX_SHADER_DIR + "fx_particle.gdshader")
-	_check(structure, "SKILL FX CONFIG: each of the seven scenes is a SkillFx of its look holding one quad mesh with its look's shader and one or more fixed-seed emitters whose material is the particle shader (shape 0 ~ %d)" % (FX_PARTICLE_SHAPES - 1))
-	_check(shaders_ok and helpers and SkillFx._taken(particle) == ["t"], "SKILL FX CONFIG: every look's shader includes common.gdshaderinc and takes t and k from SkillFx (the rift alone takes since_beat too); a one-shot look's life uniform equals SkillFx.LIFETIMES and a looping look declares none; the particle shader takes t alone")
+	_check(structure, "SKILL FX CONFIG: each of the seven scenes is a SkillFx of its look holding painted layers (FxLayer with the sprite shader; every frame a same-sized picture under painted/), one or more quads with the marks shader (kind 0 ~ %d), optional haze quads (fx_haze, the quad twice its size) and fixed-seed emitters on painted pictures (an atlas-height picture must carry the atlas material with frames x cell = its size; one-shot looks only have one-shot emitters); one frame-timing method per layer, a lingering layer only in a lingering one-shot, a release sequence only in a looping look; no two siblings alike in name; nothing under painted/ that no scene uses  [%d pictures]" % [FX_MARK_KINDS - 1, on_disk.size()])
+	_check(shaders_ok and helpers, "SKILL FX CONFIG: the four shaders include common.gdshaderinc; the sprite and marks shaders take t, k and since_beat from SkillFx, the haze t and k, the atlas none; every marks quad of a one-shot look has life equal to SkillFx.LIFETIMES and a looping look's quads declare none")
 	_check(whites.is_empty(), "SKILL FX CONFIG: no colour is pure white - neither a shader's source_color defaults nor an emitter's gradient (the V3 look keeps colour in its brightest spots)  [%s]" % str(whites))
 
-## SkillFx 的时间(任务 113): 每份材质每个实例各一份(三根冰柱各走各的岁数)、每个物理帧把 t / k / since_beat 写进材质; beat() 记下节拍、放开之后不再记;
-## release() 停掉一直喷的粒子、k 从 1 退到 0(先慢后快)、收完自己没; 没贴图的粒子拿那张 2 x 2 的白图;
-## 持续区域每换一个节拍叫它 beat() 一下——出现的哪一下不算, 之后和每一下打在同一帧
+## 一个数组里的数是不是都 >= 1 的整数、加起来正好是 total
+func _fx_holds_fill(items: Array, total: int) -> bool:
+	if items.is_empty():
+		return false
+	for v in items:
+		if not (v is int) or int(v) < 1:
+			return false
+	return _sum_ints(items) == total
+
+## 逐帧的节奏(任务 113 第三轮): 一次性的那几种里, 主形状那一段的 holds 正好填满它活的时间(物理帧), 落雷的 steps 也是; 冰柱碎掉的那一段正好填满收尾的 0.6 秒;
+## 剪影帧最多 3 个物理帧(重的那一下头一两帧整张压成一种颜色, 多了就成了贴纸); 集中线比它的 life 散得快
+func _test_skill_fx_timing() -> void:
+	var fps := int(Engine.physics_ticks_per_second)
+	var fills := true
+	# (场景, 层, 活几秒 / 收尾几秒)
+	for probe: Array in [["heavy_strike", "Burst", 0.34], ["fireball_hit", "Burst", 0.5], ["heavy_strike", "Arc", 0.34], ["heavy_strike", "Dust", 0.34]]:
+		var made: Node = (load(SORCERESS_FX + str(probe[0]) + ".tscn") as PackedScene).instantiate()
+		var layer := made.get_node_or_null(str(probe[1])) as FxLayer
+		fills = fills and layer != null and not layer.loop and _fx_holds_fill(layer.holds, int(round(float(probe[2]) * fps)))
+		made.free()
+	var made_boom: Node = (load(SORCERESS_FX + "fireball_hit.tscn") as PackedScene).instantiate()
+	var embers := made_boom.get_node_or_null("Embers") as CPUParticles2D
+	# 火星喷一回、活得比火团久(火团没了它还在飞)
+	fills = fills and embers != null and embers.one_shot and embers.lifetime > 0.5
+	made_boom.free()
+	var thunder: Node = (load(SORCERESS_FX + "thunder.tscn") as PackedScene).instantiate()
+	var bolt := thunder.get_node("Bolt") as FxLayer
+	fills = fills and bolt.steps.length() == int(round(0.5 * fps)) and bolt.holds.is_empty()
+	var lines := 0
+	for c in _fx_all(thunder, "marks"):
+		var mm := (c as MeshInstance2D).material as ShaderMaterial
+		if int(mm.get_shader_parameter("kind")) == 4:
+			lines += 1
+			fills = fills and float(mm.get_shader_parameter("span")) < float(mm.get_shader_parameter("life")) * 0.5
+	fills = fills and lines >= 1
+	for c in _fx_all(thunder, "layer"):
+		var sil: Variant = ((c as FxLayer).material as ShaderMaterial).get_shader_parameter("sil_time")
+		fills = fills and (not (sil is float) or float(sil) <= 3.0 / fps + 0.001)
+	thunder.free()
+	var pillar: Node = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
+	var body := pillar.get_node("Pillar") as FxLayer
+	fills = fills and body.on_release == FxLayer.PLAY and _fx_holds_fill(body.holds_on_release, int(round(float(SkillFx.RELEASE_TIMES.get("pillar", 0.0)) * fps)))
+	pillar.free()
+	_check(fills, "SKILL FX TIMING: a one-shot's main sequence fills its life in physics frames (heavy strike's burst and arc 20, its dust 20, the explosion's burst 30), its embers outlive the burst, the bolt's frame script is 30 long, every speed-line quad fades in under half its life, no silhouette flash lasts over 3 frames, and the pillar's shatter sequence fills its 0.6 s release")
+
+## 挂在 host 下的一层 FxLayer(贴 painted/ 的图; 摆在 (100, 200)、横向是 2 倍、染 (0.8, 0.6, 0.4, 0.5)), props 里的先设好再进场景树(进树的时候它记下摆的位置 / 大小 / 颜色)
+func _fx_layer(host: Node, props: Dictionary) -> FxLayer:
+	var layer := FxLayer.new()
+	layer.texture = load(FX_PAINTED_DIR + "fireball_0.png")
+	layer.position = Vector2(100.0, 200.0)
+	layer.scale = Vector2(2.0, 1.0)
+	layer.modulate = Color(0.8, 0.6, 0.4, 0.5)
+	for key: String in props:
+		layer.set(key, props[key])
+	host.add_child(layer)
+	return layer
+
+## FxLayer 自己的规则(任务 113 第三轮; 不挂在 SkillFx 下面, 直接叫 tick): 出场(头 appear 秒从 from_scale 长到原大、中途过了头再回来; 之后每秒长大 grow 倍)、
+## 呼吸 / 漂移 / 转圈、淡进 / 淡出 / 后半程往另一个颜色走、晚出来(delay)、闪一下就没了(flicker)、隔几帧左右翻(mirror)、按 fps 换帧(循环的 / 不循环的)、
+## 宿主放开之后的四种收法(缩没 / 压扁 / 横着合上 / 淡掉; 不收的照旧)、抖动按帧号算(同一帧永远挪到同一个地方, 过了时限回原位)
+func _test_skill_fx_layer() -> void:
+	var host := Node2D.new()
+	get_tree().root.add_child(host)
+	# ---- 出场: 头 0.2 秒从一半长到原大(0.14 秒的时候过了头: 1.05 倍), 长成之后每秒长大 0.6 倍(再过 0.5 秒是 1.3 倍)
+	var born := _fx_layer(host, {"appear": 0.2, "from_scale": 0.5, "overshoot": 0.12, "grow": 0.6})
+	born.tick(0.0, 1.0, -1.0)
+	var s0 := born.scale.x / 2.0
+	born.tick(0.14, 1.0, -1.0)
+	var s7 := born.scale.x / 2.0
+	born.tick(0.2, 1.0, -1.0)
+	var s1 := born.scale.x / 2.0
+	born.tick(0.7, 1.0, -1.0)
+	var s2 := born.scale.x / 2.0
+	_check(absf(s0 - 0.5) < 0.001 and s7 > 1.03 and s7 < 1.08 and absf(s1 - 1.0) < 0.001 and absf(s2 - 1.3) < 0.001 and absf(born.scale.y - s2) < 0.001,
+		"SKILL FX LAYER: a layer is born at from_scale (half size), overshoots on the way (1.05 at 70%% of its 0.2 s), lands on its full size and then grows 0.6 per second (1.3 after another 0.5 s)  [%.3f / %.3f / %.3f / %.3f]" % [s0, s7, s1, s2])
+	# ---- 呼吸(两个方向各浮多少、一秒几次)、漂移(每秒挪多少)、转圈(度 / 秒): 0.25 秒的时候
+	var moved := _fx_layer(host, {"breathe_x": 0.1, "breathe_y": 0.1, "breathe_hz": 1.0, "drift": Vector2(700.0, -40.0), "spin": 90.0})
+	moved.tick(0.25, 1.0, -1.0)
+	_check(absf(moved.scale.x - 2.0 * 1.1) < 0.001 and absf(moved.scale.y - 1.07648) < 0.001 and moved.position.distance_to(Vector2(275.0, 190.0)) < 0.001
+		and absf(moved.rotation - deg_to_rad(22.5)) < 0.0001,
+		"SKILL FX LAYER: breathing scales x by +10%% at the crest and y by the same wave 0.7 rad late, drift moves the picture 700 px right and 40 up per second, spin turns it 22.5 deg in a quarter of a second  [%s / %s / %.1f deg]" % [moved.scale, moved.position, rad_to_deg(moved.rotation)])
+	# ---- 淡进(头 0.2 秒)、后半程往另一个颜色走(0.2 ~ 0.6 秒)、淡出(0.4 ~ 0.8 秒); 染色的透明度 0.5 一直乘在上头
+	var tinted := _fx_layer(host, {"fade_in": 0.2, "fade_out": Vector2(0.4, 0.8), "late": Vector2(0.2, 0.6), "late_color": Color(0.2, 0.2, 0.2, 1.0)})
+	tinted.tick(0.1, 1.0, -1.0)
+	var young := tinted.modulate
+	tinted.tick(0.4, 1.0, -1.0)
+	var midway := tinted.modulate
+	tinted.tick(0.6, 1.0, -1.0)
+	var aged := tinted.modulate
+	_check(absf(young.a - 0.25) < 0.001 and young.r > 0.79 and absf(midway.a - 0.5) < 0.001 and absf(midway.r - 0.5) < 0.001 and absf(midway.g - 0.4) < 0.001
+		and absf(aged.a - 0.25) < 0.001 and aged.r < 0.21 and absf(aged.g - 0.2) < 0.001,
+		"SKILL FX LAYER: fade-in reaches half alpha at 0.1 s of 0.2, the late colour takes over halfway (0.5 / 0.4 / 0.3 at 0.4 s) and fully by 0.6 s, fade-out halves the alpha between 0.4 and 0.8 s - the tint's own 0.5 alpha multiplies all of it  [%s / %s / %s]" % [young, midway, aged])
+	# ---- 晚出来: delay 0.1 秒, 它自己的时间从出来那一刻数(0.2 秒的时候淡进了一半); 到了 hide_at 就藏(炸开的火团淡完了不再画)
+	var late_born := _fx_layer(host, {"delay": 0.1, "fade_in": 0.2, "hide_at": 0.3})
+	late_born.tick(0.05, 1.0, -1.0)
+	var hidden := late_born.visible
+	late_born.tick(0.2, 1.0, -1.0)
+	var half := late_born.visible and absf(late_born.modulate.a - 0.25) < 0.001
+	late_born.tick(0.4, 1.0, -1.0)
+	var gone := not late_born.visible
+	_check(hidden == false and half and gone,
+		"SKILL FX LAYER: a delayed layer stays hidden until its delay is over and then starts its own timeline (half faded-in 0.1 s after it appears); hide_at counts on that same timeline (hidden again from 0.3 s of it, 0.4 s after birth)")
+	# ---- 闪一下就没了(flicker 一帧一个字: 第 0 / 2 帧画、第 1 帧不画、写到期之后都不画)、隔几帧左右翻(mirror)、按 fps 换帧(循环的回到第一张、不循环的停在最后一张)
+	var pics: Array = [load(FX_PAINTED_DIR + "fireball_0.png"), load(FX_PAINTED_DIR + "fireball_1.png"), load(FX_PAINTED_DIR + "fireball_2.png")]
+	var flick := _fx_layer(host, {"flicker": "101"})
+	var shown := []
+	for n in 4:
+		flick.tick(float(n) / 60.0, 1.0, -1.0)
+		shown.append(flick.visible)
+	var flip := _fx_layer(host, {"mirror": 2})
+	var faces := []
+	for n in 5:
+		flip.tick(float(n) / 60.0, 1.0, -1.0)
+		faces.append(flip.flip_h)
+	var cyc := _fx_layer(host, {"frames": pics, "fps": 10.0})
+	var order := []
+	for t: float in [0.05, 0.15, 0.35]:
+		cyc.tick(t, 1.0, -1.0)
+		order.append(pics.find(cyc.texture))
+	var once := _fx_layer(host, {"frames": pics, "fps": 10.0, "loop": false})
+	once.tick(0.35, 1.0, -1.0)
+	_check(shown == [true, false, true, false] and faces == [false, false, true, true, false] and order == [0, 1, 0] and once.texture == pics[2],
+		"SKILL FX LAYER: flicker '101' shows on frames 0 and 2 and never after its last character; mirror = 2 flips every other pair of frames; a 3-picture list at 10 fps goes 0 / 1 / 0 when it loops and stops on its last picture when it does not  [%s / %s / %s]" % [shown, faces, order])
+	# ---- 宿主放开之后: 缩没(两个方向都乘 k)/ 压扁(只有纵向)/ 横着合上(只有横向)/ 淡掉 / 不收
+	var closed := _fx_layer(host, {"on_release": FxLayer.SHRINK})
+	closed.tick(0.3, 0.5, -1.0)
+	var flat := _fx_layer(host, {"on_release": FxLayer.SQUASH})
+	flat.tick(0.3, 0.5, -1.0)
+	var shut := _fx_layer(host, {"on_release": FxLayer.CLOSE})
+	shut.tick(0.3, 0.5, -1.0)
+	var paled := _fx_layer(host, {"on_release": FxLayer.FADE})
+	paled.tick(0.3, 0.5, -1.0)
+	var kept := _fx_layer(host, {})
+	kept.tick(0.3, 0.5, -1.0)
+	_check(closed.scale.is_equal_approx(Vector2(1.0, 0.5)) and flat.scale.is_equal_approx(Vector2(2.0, 0.5)) and shut.scale.is_equal_approx(Vector2(1.0, 1.0))
+		and absf(paled.modulate.a - 0.25) < 0.001 and paled.scale.is_equal_approx(Vector2(2.0, 1.0)) and kept.scale.is_equal_approx(Vector2(2.0, 1.0)) and absf(kept.modulate.a - 0.5) < 0.001,
+		"SKILL FX LAYER: with k at 0.5 a layer shrinks on both axes, squashes on y only, closes on x only, fades to half, or - left alone - keeps its size and alpha  [%s / %s / %s / %.2f / %s]" % [closed.scale, flat.scale, shut.scale, paled.modulate.a, kept.scale])
+	# ---- 抖: 头 0.2 秒里每个物理帧挪到一个按帧号算出来的地方(同一帧永远一样), 过了时限回原位
+	var shook := _fx_layer(host, {"shake": 5.0, "shake_until": 0.2})
+	var shakes := true
+	for n in 4:
+		shook.tick(float(n) / 60.0, 1.0, -1.0)
+		var want := Vector2(FxLayer._jitter(n, 1.7) - 0.5, FxLayer._jitter(n, 9.1) - 0.5) * 2.0 * 5.0
+		shakes = shakes and shook.position.distance_to(Vector2(100.0, 200.0) + want) < 0.001 and want.length() > 2.0
+	shook.tick(0.25, 1.0, -1.0)
+	var back_home := shook.position == Vector2(100.0, 200.0)
+	shook.tick(0.05, 1.0, -1.0)
+	var same_spot := shook.position.distance_to(Vector2(100.0, 200.0) + Vector2(FxLayer._jitter(3, 1.7) - 0.5, FxLayer._jitter(3, 9.1) - 0.5) * 2.0 * 5.0) < 0.001
+	_check(shakes and back_home and same_spot, "SKILL FX LAYER: while it shakes each physics frame sits at its own hash-derived offset (over 2 px away with shake 5), it is back home once the time limit passes, and the same frame always lands on the same spot")
+	host.queue_free()
+
+## SkillFx 的时间(任务 113): 每份材质每个实例各一份(两道裂缝各走各的岁数)、每个物理帧把 t / k / since_beat 写进材质(热浪那块也是); beat() 记下节拍、放开之后不再记;
+## release() 停掉一直喷的粒子、k 从 1 退到 0(先慢后快)、收完自己没。
+## FxLayer 跟着这三个数动: 逐帧的节奏(holds: 火球四帧一循环、炸开六格 2-3-4-5-7-9; steps: 落雷四道形状噼啪地跳、余辉压到四成再淡完)、播完了藏起来(留着的痕迹除外, 留完也藏)、
+## 剪影帧只是着色器的事、抖动按帧号算出来且过了时限就停、冰柱放开的那一刻换成碎掉的那一段(放大 1.3)、法阵压扁在空节点上(转的是图、压的是外层)、
+## 残影比本体晚两帧、ArtFx 放的一次性活到 total_time。持续区域每换一个节拍叫它 beat() 一下——出现的哪一下不算, 之后和每一下打在同一帧
 func _test_skill_fx_rules() -> void:
 	var got := await _spawn_witch()
 	var main: Node2D = got[0]
-	var player: Player = got[1]
 	var battle: BattleSpace = main.get_node("Battle")
 
-	# ---- 每份材质每个实例各一份, 岁数各走各的
+	# ---- 每份材质每个实例各一份, 岁数各走各的; 热浪的四边形也走岁数
 	var scene: PackedScene = load(SORCERESS_FX + "void_rift.tscn")
 	var a: SkillFx = scene.instantiate()
 	var b: SkillFx = scene.instantiate()
@@ -36911,10 +37178,21 @@ func _test_skill_fx_rules() -> void:
 	var tb := _uniform_now(mb, "t")
 	_check(ma != mb and ma != mr and mb != mr and absf(ta - 0.2) < 0.02 and absf(tb - 0.1) < 0.02 and ta - tb > 0.08
 		and _uniform_now(ma, "k") == 1.0 and _uniform_now(ma, "since_beat") == -1.0 and a.since_beat() == -1.0,
-		"SKILL FX: each effect owns its materials - three rifts never share one, so each keeps its own age (0.20 s and 0.10 s after 12 and 6 frames); k is 1 and since_beat -1 while nobody has let go or struck")
-	var dust := a.get_node("Dust") as CPUParticles2D
-	_check(dust.texture == SkillFx.white() and SkillFx.white().get_width() == 2 and SkillFx.white().get_height() == 2 and dust.emitting,
-		"SKILL FX: an emitter without a picture gets the shared 2 x 2 white one (the particle shader draws the sprite); a looping one emits while its host holds it")
+		"SKILL FX: each effect owns its materials - two rifts never share one, so each keeps its own age (0.20 s and 0.10 s after 12 and 6 frames); k is 1 and since_beat -1 while nobody has let go or struck")
+	# 热浪那块四边形也一样: 材质每个实例一份, 岁数和 k 写进去
+	var haze_scene: PackedScene = load(SORCERESS_FX + "fireball.tscn")
+	var haze_raw: SkillFx = haze_scene.instantiate()
+	var haze_shared := (haze_raw.get_node("Haze") as MeshInstance2D).material
+	haze_raw.free()
+	var haze_fx: SkillFx = haze_scene.instantiate()
+	main.add_child(haze_fx)
+	var haze := haze_fx.get_node("Haze") as MeshInstance2D
+	await _step(5)
+	var hm := haze.material as ShaderMaterial
+	_check(hm != haze_shared and absf(_uniform_now(hm, "t") - 5.0 / 60.0) < 0.02 and _uniform_now(hm, "k") == 1.0,
+		"SKILL FX: the fireball's haze quad gets its own copy of the material and is told the age (0.083 s after 5 frames) and k")
+	haze_fx.queue_free()
+	await _step(1)
 
 	# ---- 节拍: beat() 记下这一刻, since_beat 从那儿往上数、写进材质; 没叫过的是 -1; 放开之后叫了不算
 	a.beat()
@@ -36922,30 +37200,144 @@ func _test_skill_fx_rules() -> void:
 	var sa := a.since_beat()
 	_check(sa > 0.03 and sa < 0.07 and is_equal_approx(_uniform_now(ma, "since_beat"), sa) and b.since_beat() == -1.0,
 		"SKILL FX: a beat marks the moment - since_beat counts up from it (0.05 s after 3 frames) and reaches the shader; an effect never beaten keeps -1")
+	var motes := b.get_node("Motes0") as CPUParticles2D
 	b.release()
 	b.beat()
 	await _step(2)
 	var kb := _uniform_now(mb, "k")
-	_check(b.since_beat() == -1.0 and not (b.get_node("Dust") as CPUParticles2D).emitting and kb < 1.0 and kb > 0.9,
-		"SKILL FX: letting go stops the looping emitters and starts the shrink (k just under 1 after 2 frames of the rift's 0.35 s); a beat after that is ignored")
+	_check(b.since_beat() == -1.0 and not motes.emitting and absf(kb - 0.99093) < 0.002 and is_equal_approx(_uniform_now(mb, "since_beat"), -1.0),
+		"SKILL FX: letting go stops the looping emitters and starts the shrink (k 0.991 after 2 frames of the rift's 0.35 s - the square curve) and a beat after that is ignored")
 	a.release()
 	var gone_a := await _until_freed(a, 30)
 	var gone_b := (not is_instance_valid(b)) or (await _until_freed(b, 30))   # 它先放开两帧, 多半已经没了
 	_check(gone_a and gone_b, "SKILL FX: a rift that was let go closes and frees itself within its 0.35 s")
+	await _step(2)
 
-	# ---- 冰柱收尾: 留 0.6 秒, k 按平方曲线退(一半的时候 0.75), 退完自己没
+	# ---- 火球: 四帧一循环(每帧停 4 个物理帧, 第 16 帧回到第一张); 残影比本体晚 2 帧(第 1 帧还没出来、第 3 帧出来了, 画的是循环里晚两帧的那一张); 放开之后缩没
+	var fly: SkillFx = (load(SORCERESS_FX + "fireball.tscn") as PackedScene).instantiate()
+	main.add_child(fly)
+	var body := fly.get_node("Body") as FxLayer
+	var ghost := fly.get_node("Ghost2") as FxLayer
+	var seen := {}
+	for i in 20:
+		if [0, 3, 4, 5, 7, 8, 15, 16, 19].has(i):
+			seen[i] = body.frames.find(body.texture)
+		if i == 1:
+			seen["ghost1"] = ghost.visible
+		if i == 5:
+			# 本体第 5 帧画第 2 张, 残影才活了 3 帧: 还在第 1 张; 摆在后面、压暗
+			seen["ghost5"] = ghost.visible and ghost.texture == body.frames[0] and body.texture == body.frames[1] and ghost.position.x < body.position.x and ghost.modulate.a < 0.7
+		await _step(1)
+	fly.release()
+	await _step(9)
+	var k_fly := fly._shrink()
+	var breathe := 1.0 + body.breathe_x * sin(TAU * body.breathe_hz * fly._t)
+	_check(seen[0] == 0 and seen[3] == 0 and seen[4] == 1 and seen[7] == 1 and seen[8] == 2 and seen[15] == 3 and seen[16] == 0 and seen[19] == 0
+		and seen[5] == 1 and seen["ghost1"] == false and seen["ghost5"] == true and body.visible and k_fly < 0.7 and body.scale.x < body._scale0.x * 0.75
+		and absf(body.scale.x - body._scale0.x * breathe * k_fly) < 0.001,
+		"SKILL FX: the fireball's painted head cycles four pictures four physics frames each (0 / 0 / 1 / 1 / 2 / 3 / 0 / 0 at frames 0 ~ 19), its after-image sits two frames behind (not yet born at frame 1; at frame 5 the head is on its 2nd picture while the after-image is still on the 1st, drawn behind and dimmer) and, once let go, the head shrinks with k (a quarter gone 9 frames into its 0.25 s)  [%s]" % str(seen))
+	fly.queue_free()
+	await _step(1)
+
+	# ---- 炸开: 六格按 2-3-4-5-7-9 停(第 0 / 2 / 5 / 9 / 14 / 21 帧各换一格, 之间不换), 活满 0.5 秒(第 30 帧)就藏起来、不走时间了
+	var boom: SkillFx = (load(SORCERESS_FX + "fireball_hit.tscn") as PackedScene).instantiate()
+	main.add_child(boom)
+	var burst := boom.get_node("Burst") as FxLayer
+	var order := {}
+	for i in 33:
+		if [0, 1, 2, 4, 5, 8, 9, 13, 14, 20, 21, 29].has(i):
+			order[i] = burst.frames.find(burst.texture)
+		if i == 29:
+			order["shown"] = burst.visible and boom.visible
+		if i == 31:
+			order["hidden"] = (not burst.visible) and (not boom.visible) and not boom.is_physics_processing()
+		await _step(1)
+	_check(order[0] == 0 and order[1] == 0 and order[2] == 1 and order[4] == 1 and order[5] == 2 and order[8] == 2 and order[9] == 3 and order[13] == 3
+		and order[14] == 4 and order[20] == 4 and order[21] == 5 and order[29] == 5 and order["shown"] == true and order["hidden"] == true,
+		"SKILL FX: the explosion's painted burst steps through its six pictures on 2-3-4-5-7-9 physics frames and, its 0.5 s over, hides and stops ticking  [%s]" % str(order))
+	boom.queue_free()
+	await _step(1)
+
+	# ---- 落雷: 四道形状噼啪地跳(0 ~ 2 第 1 道、第 3 帧不画、4 ~ 7 第 2 道、8 ~ 11 第 3 道、13 起第 4 道、18 起第 4 道压到四成亮), 播完就藏;
+	#      地上的劈痕留着(linger 3 秒, 这段时间里根节点还在走时间), 留完也藏、停; 这之后再放开它, 一收尾的工夫就没了
+	var thunder: SkillFx = (load(SORCERESS_FX + "thunder.tscn") as PackedScene).instantiate()
+	main.add_child(thunder)
+	var bolt := thunder.get_node("Bolt") as FxLayer
+	var decal := thunder.get_node("Decal") as FxLayer
+	var thunder_rune := thunder.get_node("RuneFlat/Rune") as FxLayer
+	var forks := {}
+	for i in 200:
+		if [0, 2, 3, 4, 8, 13, 18, 29].has(i):
+			forks[i] = [bolt.frames.find(bolt.texture) if bolt.visible else -1, bolt.modulate.a]
+		if i == 31:
+			# 播完了: 留着的劈痕还在, 别的不留的层都藏了(法阵也是——它淡完了还得藏起来)
+			forks["after"] = thunder.visible and thunder.is_physics_processing() and decal.visible and not bolt.visible and not thunder_rune.visible and decal.modulate.a > 0.99
+		if i == 135:
+			# 2.25 秒: 劈痕从 1.7 秒起淡到 3 秒(这时候还剩六成上下), 别的早就没了
+			forks["lingered"] = decal.visible and decal.modulate.a > 0.4 and decal.modulate.a < 0.7 and thunder.visible and not bolt.visible
+		await _step(1)
+	_check(forks[0][0] == 0 and forks[2][0] == 0 and forks[3][0] == -1 and forks[4][0] == 1 and forks[8][0] == 2 and forks[13][0] == 3 and forks[18][0] == 3
+		and absf(forks[0][1] - 1.0) < 0.001 and absf(forks[18][1] - 0.4 * (1.0 - (0.3 - 0.27) / (0.49 - 0.27))) < 0.005 and forks[29][0] == 3 and forks[29][1] < 0.05
+		and forks["after"] == true and forks["lingered"] == true,
+		"SKILL FX: the bolt flickers frame by frame (picture 1 on frames 0 ~ 2, off on 3, picture 2 on 4, 3 on 8, 4 from 13, dimmed to 40%% from 18 - on top of the fade that starts at 0.27 s - and all but gone by 29); once its 0.5 s is over the bolt and the rune are hidden while the effect keeps ticking for the ground mark it leaves  [%s]" % str(forks))
+	await _step(20)
+	var done := (not thunder.visible) and (not thunder.is_physics_processing())
+	thunder.release()
+	var gone_thunder := (not is_instance_valid(thunder)) or (await _until_freed(thunder, 30))
+	_check(done and gone_thunder, "SKILL FX: when the 3 s of lingering is over the thunder hides and stops, and letting it go after that frees it within the usual 0.25 s")
+
+	# ---- ArtFx 放的(技能的 fx.hit / fx.cast 就是这么放的): 活到 total_time(播完 + 留着的 + 粒子的尾巴 0.45 秒)才没——痕迹还在的时候它不会先把场景放掉
+	var layer_node := Node2D.new()
+	main.add_child(layer_node)
+	var wrapped := ArtFx.spawn(layer_node, Vector2.ZERO, ArtFx.parse({"scene": SORCERESS_FX + "thunder.tscn"}, "probe", _quiet()))
+	var inner: SkillFx = _fx_of(wrapped, "thunder") if wrapped != null else null
+	var total_time := inner.total_time() if inner != null else -1.0
+	for i in 60:
+		await _step(1)
+	var still := is_instance_valid(wrapped) and inner != null and is_instance_valid(inner) and inner.visible
+	var gone := (not still) or (await _until_freed(wrapped, int(total_time * 60.0) + 30))
+	_check(total_time > 3.9 and total_time < 4.0 and still and gone,
+		"SKILL FX: a one-shot effect spawned by ArtFx lives its total time (0.5 + 3.0 lingering + 0.45 tail = 3.95 s), not the 1 s a plain scene gets - at 1 s the mark is still there, then the wrapper frees it")
+	if is_instance_valid(layer_node):
+		layer_node.queue_free()
+
+	# ---- 冰柱: 三个阶段按 3-4 帧升出来、长成就不换了; 头 0.2 秒画面在抖(同一帧永远挪到同一个地方, 过了时限回到原位); 法阵压在外层的空节点上
 	var pillar: SkillFx = (load(SORCERESS_FX + "ice_pillar.tscn") as PackedScene).instantiate()
 	main.add_child(pillar)
-	await _step(2)
-	var mp := _body_material(pillar)
+	var crystal := pillar.get_node("Pillar") as FxLayer
+	var rune_node := pillar.get_node("RuneFlat") as Node2D
+	var rune := pillar.get_node("RuneFlat/Rune") as FxLayer
+	var rise := {}
+	for i in 16:
+		if [0, 2, 3, 6, 7, 15].has(i):
+			rise[i] = crystal.frames.find(crystal.texture)
+		if i == 4:
+			var n := i
+			rise["shake"] = not crystal.position.is_equal_approx(crystal._home) and (crystal.position - crystal._home).distance_to(Vector2(FxLayer._jitter(n, 1.7) - 0.5, FxLayer._jitter(n, 9.1) - 0.5) * 2.0 * crystal.shake) < 0.001
+		if i == 15:
+			rise["still"] = crystal.position == crystal._home
+		await _step(1)
+	_check(rise[0] == 0 and rise[2] == 0 and rise[3] == 1 and rise[6] == 1 and rise[7] == 2 and rise[15] == 2 and rise["shake"] == true and rise["still"] == true
+		and rune.get_parent() == rune_node and rune_node.scale.y < 0.5 and rune_node.scale.x == 1.0 and absf(rune.scale.x - rune.scale.y) < 0.001,
+		"SKILL FX: the pillar rises in three stages (3 then 4 physics frames) and then holds; it shakes for its first 0.2 s by a per-frame offset and is back home after; its rune spins as a round picture inside a flattened parent")
+	# 放开: 下一帧就换成碎掉的那一段、放大 1.3(宽度跟 1.3 倍): 塌成残根停 2 帧、炸开停 3 帧、第 6 帧起是散开的那一格; 法阵跟着 k 淡(收 0.6 秒, k 按平方退);
+	# 0.33 秒的时候还在(散开的那一格、法阵淡了三成), 0.6 秒之后没
+	var rune_alpha := rune.modulate.a
+	var width := crystal.scale.x
 	pillar.release()
-	await _step(18)
-	var half := _uniform_now(mp, "k") if is_instance_valid(pillar) else -1.0
-	await _step(12)
-	var holds := is_instance_valid(pillar)
-	var gone_pillar := (not holds) or (await _until_freed(pillar, 10))
-	_check(absf(half - 0.75) < 0.07 and holds and gone_pillar,
-		"SKILL FX: a pillar that was let go melts for its 0.6 s - k falls on a square curve (0.75 at half way), it is still there at 0.5 s and gone by 0.6 s")
+	await _step(1)
+	var stump := crystal.release_frames.find(crystal.texture) == 0 and absf(crystal.scale.x / width - 1.3) < 0.01
+	await _step(2)
+	var blown := crystal.release_frames.find(crystal.texture) == 1
+	await _step(3)
+	var scattered := crystal.release_frames.find(crystal.texture) == 2
+	var k_p := pillar._shrink()
+	var faded := absf(rune.modulate.a / rune_alpha - k_p) < 0.001
+	await _step(14)
+	var kept := is_instance_valid(pillar) and pillar.visible and crystal.release_frames.find(crystal.texture) == 2 and pillar._shrink() < 0.75
+	var gone_pillar := (not is_instance_valid(pillar)) or (await _until_freed(pillar, 25))
+	_check(stump and blown and scattered and faded and kept and absf(k_p - 0.972) < 0.002 and gone_pillar,
+		"SKILL FX: a pillar that was let go swaps to its shatter sequence at once (1.3 times wide): the collapsed stump for 2 physics frames, the bursting picture for 3, the scattered one from the 6th; its rune fades with k (0.972 at 0.1 s, under 0.75 at 0.33 s - it takes the pillar's 0.6 s, not the usual 0.25 s) and the whole thing frees itself once that is over  [%s / %s / %s / %s / %s / %.3f / %s, texture %s, scale %.3f, rune %.3f]" % [stump, blown, scattered, faded, kept, k_p, gone_pillar, crystal.texture.resource_path.get_file() if is_instance_valid(crystal) else "-", crystal.scale.x / width if is_instance_valid(crystal) else -1.0, rune.modulate.a / rune_alpha if is_instance_valid(rune) else -1.0])
 
 	# ---- 持续区域每换一个节拍叫画面 beat() 一下: 空间裂缝每半秒打一下, 第二、第三下的那一帧 since_beat 归零(出现的那一下不算)
 	var rift := SkillDB.skill("void_rift")

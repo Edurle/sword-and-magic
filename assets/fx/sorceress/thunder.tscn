@@ -1,97 +1,215 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=29 format=3]
 
 [ext_resource type="Script" path="res://scripts/skill_fx.gd" id="1_fx"]
-[ext_resource type="Shader" path="res://assets/shaders/fx/thunder_bolt.gdshader" id="2_sh"]
-[ext_resource type="Shader" path="res://assets/shaders/fx/fx_particle.gdshader" id="3_p"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_body"]
-shader = ExtResource("2_sh")
-shader_parameter/center = Vector2(0, 400)
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_sprite.gdshader" id="2_spr"]
 
-[sub_resource type="QuadMesh" id="QuadMesh_body"]
-size = Vector2(520, 860)
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_marks.gdshader" id="5_mark"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_sparks"]
-shader = ExtResource("3_p")
-shader_parameter/shape = 2
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/decal_bolt.png" id="r4"]
+
+[ext_resource type="Script" path="res://scripts/fx_layer.gd" id="r5"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/rune_thunder.png" id="r6"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/dust_0.png" id="r7"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/dust_1.png" id="r8"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/dust_2.png" id="r9"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/bolt_0.png" id="r10"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/bolt_1.png" id="r11"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/bolt_2.png" id="r12"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/bolt_3.png" id="r13"]
+
+[ext_resource type="Texture2D" path="res://assets/fx/sorceress/painted/p_star.png" id="r14"]
+
+[ext_resource type="Shader" path="res://assets/shaders/fx/fx_atlas.gdshader" id="r15"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_decal"]
+shader = ExtResource("2_spr")
+shader_parameter/born_flash = 0.5
+shader_parameter/flash_color = Color(0.9, 0.85, 1.0, 1.0)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_rune"]
+shader = ExtResource("2_spr")
+shader_parameter/born_flash = 0.6
+shader_parameter/flash_color = Color(0.8, 0.58, 1.0, 1.0)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dust"]
+shader = ExtResource("2_spr")
+
+[sub_resource type="QuadMesh" id="QuadMesh_glow"]
+size = Vector2(620, 320)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_glow"]
+shader = ExtResource("5_mark")
+shader_parameter/kind = 0
+shader_parameter/center = Vector2(0, 70)
+shader_parameter/color = Color(0.62, 0.42, 1.0, 1.0)
+shader_parameter/color2 = Color(0.86, 0.66, 1.0, 1.0)
+shader_parameter/life = 0.5
+shader_parameter/size = Vector2(260, 150)
+shader_parameter/strength = 0.5
+shader_parameter/squash = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_lines"]
+size = Vector2(960, 720)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_lines"]
+shader = ExtResource("5_mark")
+shader_parameter/kind = 4
+shader_parameter/center = Vector2(0, 80)
+shader_parameter/color = Color(1.0, 0.88, 0.6, 1.0)
+shader_parameter/color2 = Color(0.94, 0.88, 1.0, 1.0)
+shader_parameter/life = 0.5
+shader_parameter/size = Vector2(80, 380)
+shader_parameter/strength = 0.6
+shader_parameter/span = 0.14
+shader_parameter/lines = 44.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_shock"]
+size = Vector2(760, 380)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_shock"]
+shader = ExtResource("5_mark")
+shader_parameter/kind = 1
+shader_parameter/center = Vector2(0, 0)
+shader_parameter/color = Color(0.55, 0.36, 1.0, 1.0)
+shader_parameter/color2 = Color(0.94, 0.86, 1.0, 1.0)
+shader_parameter/life = 0.5
+shader_parameter/size = Vector2(60, 350)
+shader_parameter/squash = 0.4
+shader_parameter/strength = 0.95
+shader_parameter/span = 0.28
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_bolt"]
+shader = ExtResource("2_spr")
+shader_parameter/silhouette = 1.0
+shader_parameter/sil_time = 0.034
+shader_parameter/sil_color = Color(0.96, 0.9, 1.0, 1.0)
+shader_parameter/born_flash = 0.8
+shader_parameter/flash_color = Color(0.95, 0.85, 1.0, 1.0)
+shader_parameter/slice = 0.05
+shader_parameter/slice_rows = 16.0
 
 [sub_resource type="Gradient" id="Gradient_sparks"]
-offsets = PackedFloat32Array(0.0, 0.4, 1.0)
-colors = PackedColorArray(1, 0.95, 0.75, 1, 0.85, 0.65, 1, 1, 0.55, 0.35, 0.95, 0)
+offsets = PackedFloat32Array(0.0, 0.5, 1.0)
+colors = PackedColorArray(1.0, 0.95, 1.0, 0.0, 0.92, 0.78, 1.0, 0.95, 0.6, 0.4, 1.0, 0.0)
 
 [sub_resource type="Curve" id="Curve_sparks"]
-_data = [Vector2(0, 1), 0.0, -1.4, 0, 0, Vector2(1, 0.35), -0.7, 0.0, 0, 0]
-point_count = 2
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_glints"]
-shader = ExtResource("3_p")
-shader_parameter/shape = 1
-
-[sub_resource type="Gradient" id="Gradient_glints"]
-offsets = PackedFloat32Array(0.0, 0.5, 1.0)
-colors = PackedColorArray(0.95, 0.9, 1, 1, 0.72, 0.55, 1, 1, 0.5, 0.3, 0.95, 0)
-
-[sub_resource type="Curve" id="Curve_glints"]
-_data = [Vector2(0, 0.5), 0.0, 0.0, 0, 0, Vector2(0.2, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.2), 0.0, 0.0, 0, 0]
+_data = [Vector2(0.0, 0.5), 0.0, 0.0, 0, 0, Vector2(0.2, 1.0), 0.0, 0.0, 0, 0, Vector2(1.0, 0.2), 0.0, 0.0, 0, 0]
 point_count = 3
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sparks"]
+shader = ExtResource("r15")
+shader_parameter/frames = 3
+shader_parameter/cell = 72.0
 
 [node name="Thunder" type="Node2D"]
 script = ExtResource("1_fx")
 look = "thunder"
+linger = 3.0
 
-[node name="Body" type="MeshInstance2D" parent="."]
-position = Vector2(0, -400)
-mesh = SubResource("QuadMesh_body")
-material = SubResource("ShaderMaterial_body")
+[node name="Decal" type="Sprite2D" parent="."]
+position = Vector2(0.0, 0.0)
+texture = ExtResource("r4")
+material = SubResource("ShaderMaterial_decal")
+centered = false
+offset = Vector2(-357.5, -215.0)
+scale = Vector2(0.56, 0.5)
+script = ExtResource("r5")
+appear = 0.06
+from_scale = 0.6
+overshoot = 0.05
+fade_in = 0.05
+fade_out = Vector2(1.7, 3.0)
+linger = true
+
+[node name="RuneFlat" type="Node2D" parent="."]
+position = Vector2(0.0, 0.0)
+scale = Vector2(1.0, 0.45)
+
+[node name="Rune" type="Sprite2D" parent="RuneFlat"]
+position = Vector2(0.0, 0.0)
+texture = ExtResource("r6")
+material = SubResource("ShaderMaterial_rune")
+centered = false
+offset = Vector2(-224.5, -226.0)
+scale = Vector2(0.668, 0.668)
+script = ExtResource("r5")
+appear = 0.04
+from_scale = 0.5
+overshoot = 0.1
+spin = 240.0
+fade_out = Vector2(0.1, 0.36)
+
+[node name="Dust" type="Sprite2D" parent="."]
+position = Vector2(0.0, 0.0)
+texture = ExtResource("r7")
+material = SubResource("ShaderMaterial_dust")
+centered = false
+offset = Vector2(-240, -140)
+scale = Vector2(0.75, 0.75)
+modulate = Color(1.0, 1.0, 1.0, 0.75)
+script = ExtResource("r5")
+frames = [ExtResource("r7"), ExtResource("r8"), ExtResource("r9")]
+loop = false
+holds = [3, 4, 26]
+fade_out = Vector2(0.12, 0.38)
+
+[node name="Glow" type="MeshInstance2D" parent="."]
+position = Vector2(0, -70)
+mesh = SubResource("QuadMesh_glow")
+material = SubResource("ShaderMaterial_glow")
+
+[node name="Lines" type="MeshInstance2D" parent="."]
+position = Vector2(0, -80)
+mesh = SubResource("QuadMesh_lines")
+material = SubResource("ShaderMaterial_lines")
+
+[node name="Shock" type="MeshInstance2D" parent="."]
+position = Vector2(0, 0)
+mesh = SubResource("QuadMesh_shock")
+material = SubResource("ShaderMaterial_shock")
+
+[node name="Bolt" type="Sprite2D" parent="."]
+position = Vector2(0.0, 0.0)
+texture = ExtResource("r10")
+material = SubResource("ShaderMaterial_bolt")
+centered = false
+offset = Vector2(-170, -979)
+scale = Vector2(0.56, 0.56)
+script = ExtResource("r5")
+frames = [ExtResource("r10"), ExtResource("r11"), ExtResource("r12"), ExtResource("r13")]
+steps = "000-111-2222-33333dddddddddddd"
+fade_out = Vector2(0.27, 0.49)
 
 [node name="Sparks" type="CPUParticles2D" parent="."]
+position = Vector2(0.0, -40.0)
+texture = ExtResource("r14")
 material = SubResource("ShaderMaterial_sparks")
 emitting = true
-amount = 18
-lifetime = 0.46
-one_shot = true
-explosiveness = 1.0
-randomness = 0.35
-local_coords = true
-emission_shape = 3
-emission_rect_extents = Vector2(70, 14)
-particle_flag_align_y = true
-direction = Vector2(0, -1)
-spread = 70.0
-gravity = Vector2(0, 520)
-initial_velocity_min = 160.0
-initial_velocity_max = 420.0
-damping_min = 60.0
-damping_max = 160.0
-scale_amount_min = 8.0
-scale_amount_max = 15.0
-scale_amount_curve = SubResource("Curve_sparks")
-color_ramp = SubResource("Gradient_sparks")
-use_fixed_seed = true
-seed = 53
-
-[node name="Glints" type="CPUParticles2D" parent="."]
-material = SubResource("ShaderMaterial_glints")
-emitting = true
-amount = 7
+amount = 10
 lifetime = 0.5
 one_shot = true
 explosiveness = 1.0
-randomness = 0.4
+randomness = 0.5
 local_coords = true
 emission_shape = 3
-emission_rect_extents = Vector2(150, 200)
-position = Vector2(0, -300)
-direction = Vector2(0, 1)
-spread = 60.0
-gravity = Vector2(0, 90)
-initial_velocity_min = 30.0
-initial_velocity_max = 110.0
-damping_min = 20.0
-damping_max = 60.0
-scale_amount_min = 4.0
-scale_amount_max = 9.0
-scale_amount_curve = SubResource("Curve_glints")
-color_ramp = SubResource("Gradient_glints")
+emission_rect_extents = Vector2(70.0, 30.0)
+direction = Vector2(0.0, -1.0)
+spread = 180.0
+gravity = Vector2(0.0, 500.0)
+initial_velocity_min = 200.0
+initial_velocity_max = 520.0
+scale_amount_min = 0.25
+scale_amount_max = 0.4722
+scale_amount_curve = SubResource("Curve_sparks")
+color_ramp = SubResource("Gradient_sparks")
 use_fixed_seed = true
-seed = 54
+seed = 55

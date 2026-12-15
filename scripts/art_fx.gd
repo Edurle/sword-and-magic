@@ -75,8 +75,10 @@ func _ready() -> void:
 		_fade = minf(0.25, time * 0.5)
 	_limit = time
 
-## 一次性的粒子喷完要多久; 不是粒子(或者循环喷的)是 SCENE_TIME
+## 一次性的粒子喷完要多久; 不是粒子(或者循环喷的)是 SCENE_TIME。根节点是 SkillFx 的场景(女巫师技能的特效)按它自己的: 播完 + 留下的痕迹 + 粒子的尾巴
 static func _particle_time(node: Node) -> float:
+	if node is SkillFx:
+		return (node as SkillFx).total_time()
 	if node is CPUParticles2D:
 		var p := (node as CPUParticles2D)
 		return p.lifetime + 0.5 if p.one_shot else SCENE_TIME
