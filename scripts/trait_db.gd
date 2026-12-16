@@ -17,7 +17,11 @@ extends RefCounted
 ##     max         可选: 最高几级(>= 1 的整数), 不写 1
 ##     req_level   可选: 学它要的人物等级(>= 1 的整数), 不写 1
 ##     cost        可选: 每学一级要几点(value: 一个数, 或者 [1 级的, 每级加多少], 写法同技能的 req_sp), 不写 1
-##     stats       属性加成 {键: value}: 键同被动技能的属性加成(ItemDB.STAT_INFO), 按等级线性。和 reinforce 二选一
+##     stats       属性加成 {键: value}: 键同被动技能的属性加成(ItemDB.STAT_INFO), 按等级线性。和 reinforce 二选一(和下面的 shield 都能一起写)
+##     shield      可选(任务 81): 学了就一直生效的护盾(常驻的), 写法同技能的 shield(种类 / 盾值或次数 / 层数, 都按等级线性, 写法同 value);
+##                 对象里还能多写三个——time 持续几秒(不写 = 没有时间限制, 直到被打碎)/ cooldown 没了之后几秒内不再挂(不写 = 0)/ "on": "hit" 挨了一下才挂上
+##                 (不写 = 学会就挂、冷却一完再挂)。不写 cooldown 的没了之后不自己回来(升一级 / 重置了再学才是新的), 见 Player._kept_shields。
+##                 stats / reinforce / shield 至少要有一样(只带护盾的特性也行)
 ##     reinforce   强化一个技能 {"skill": 技能表里的 id(攻击技能), "per": 每一级让那个技能的伤害多百分之几(>= 0)}。
 ##                 人物放那个技能的时候伤害乘 (1 + 百分之几 x 等级 / 100), 见 Player.skill_damage_scale
 ##
@@ -116,7 +120,7 @@ static func _parse_reset(v) -> void:
 
 ## 一项特性(raw 是配置里的那一份)。id / points 不合格、效果没写 / 写错了的整份不要(返回 null); 别的字段写坏了报出来、换成能用的值
 static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
-	_check_keys(raw, ["id", "name", "desc", "points", "max", "req_level", "cost", "stats", "reinforce"], where)
+	_check_keys(raw, ["id", "name", "desc", "points", "max", "req_level", "cost", "stats", "reinforce", "shield"], where)
 	var d := TraitDef.new()
 	var id = raw.get("id", "")
 	if id is String and id != "":
@@ -154,7 +158,8 @@ static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
 	d.cost = _scaled(raw.get("cost", 1), "%s 的 cost" % where, d.max_rank, 0.0)
 	var has_stats := raw.has("stats")
 	var has_reinforce := raw.has("reinforce")
-	if has_stats == has_reinforce:
+	var has_shield := raw.has("shield")
+	if has_stats == has_reinforce and (has_stats or not has_shield):
 		_fail("%s 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种%s, 这一项不要了" % [where, "(只能写一种)" if has_stats else ""])
 		return null
 	if has_stats:
@@ -169,7 +174,7 @@ static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
 		else:
 			_fail("%s 的 stats 要是一个对象 {键: 数值}: '%s', 当没有" % [where, str(stats)])
 			return null
-	else:
+	elif has_reinforce:
 		var reinforce = raw["reinforce"]
 		if not (reinforce is Dictionary):
 			_fail("%s 的 reinforce 要是一个对象 {skill, per}: '%s', 这一项不要了" % [where, str(reinforce)])
@@ -188,7 +193,22 @@ static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
 			_fail("%s 的 reinforce.per 要是一个 >= 0 的数(每一级让那个技能的伤害多百分之几): '%s', 当 0" % [where, str(per)])
 			per = 0.0
 		d.reinforce_per = float(per)
+	# 护盾(任务 81): 常驻的, 盾值 / 次数 / 层数按等级线性(同 stats 的 value); 对象里还能写 time / cooldown / on
+	if has_shield:
+		d.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(d.max_rank), CharacterDB.count_value.bind(_fail, d.max_rank), true)
 	return d
+
+## 护盾的盾值(特性 shield 里的 amount, 读法见 CharacterDB.parse_shields): 一个 value(数, 或者 [1 级的值, 每级加多少]), 每一级都要 > 0。
+## 写坏了报错(这里只补"每一级都要 > 0"那一句, 别的是 _scaled 报的)、返回 null = 这个护盾不收。max_rank 在最后: 它是用 bind 接上去的
+static func _shield_amount(v, where: String, max_rank: int) -> SkillDef.Scaled:
+	var before := errors.size()
+	var s := _scaled(v, "%s 的 amount" % where, max_rank, 0.0)
+	if errors.size() > before:
+		return null
+	if s.at(1) <= 0.0 or s.at(max_rank) <= 0.0:
+		_fail("%s 的 amount 在每一级都要 > 0(盾值: 护盾一共能吸收多少伤害): '%s'" % [where, str(v)])
+		return null
+	return s
 
 ## 一个 value(按等级变化的数值): 数, 或者 [1 级的值, 每级加多少], 写法同技能表。min_value 是每一级的值都要 >= 多少(cost 是 0)。
 ## 写坏了报出来、换成能用的值
@@ -253,19 +273,26 @@ static func traits_of(points: TraitDef.Points) -> Array[TraitDef]:
 	return out
 
 ## 一项特性 rank 级的时候的效果写成一句话(已翻译, 特性窗口的一行用): 属性加成是 "属性名 +20 (+25)", 几项用点隔开;
-## 强化技能的是 "<技能名> damage +8% (+16%)"。括号里是下一级的, 到顶了不写; 没学的(0 级)按 1 级写
+## 强化技能的是 "<技能名> damage +8% (+16%)"。括号里是下一级的, 到顶了不写; 没学的(0 级)按 1 级写。
+## 带护盾的(任务 81)每种接一段 "<护盾名>  Absorbs …"(括号里是下一级, 同 CharacterDB.shield_rank_text), 强化的那一种接在它后面
 static func effect_text(t: TraitDef, rank: int) -> String:
 	var now := maxi(rank, 1)
+	# 护盾(任务 81): 名字 + 那一行(括号里是下一级, 同属性的写法; 常驻的接着写怎么来、待多久)。强化的那一种也能带, 接在它的后面
+	var shields := PackedStringArray()
+	for s in t.shields:
+		shields.append("%s  %s" % [I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), CharacterDB.shield_rank_text(s, now, t.max_rank)])
+	var extra := "" if shields.is_empty() else "  ·  " + "  ·  ".join(shields)
 	if t.has_reinforce():
 		var skill := SkillDB.skill(t.reinforce_skill)
 		var text := I18n.f("%s damage  +%d%%", [I18n.t(skill.display_name) if skill != null else t.reinforce_skill, roundi(t.reinforce_per * float(now))])
 		if now < t.max_rank:
 			text += "  (+%d%%)" % roundi(t.reinforce_per * float(now + 1))
-		return text
+		return text + extra
 	var parts := PackedStringArray()
 	for key in ItemDB.STAT_INFO:
 		if t.stats.has(key):
 			parts.append("%s %s" % [ItemDB.stat_name(key), SkillDB.pair_stat(t.stats[key], now, t.max_rank, key)])
+	parts.append_array(shields)
 	return "  ·  ".join(parts)
 
 ## 已经重置过 done 次之后再重置一次要多少金币(规则同技能的重置, 见 SkillDB.reset_cost)。不写 reset = 不要钱

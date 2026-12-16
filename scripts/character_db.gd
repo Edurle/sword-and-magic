@@ -78,7 +78,8 @@ extends RefCounted
 ## 默认的盾值和显示的文字。每个护盾有一份上限: 盾值(一共能吸收多少伤害, 任务 54)或者次数(挡几下, 任务 80), 用完护盾就碎; 可以分成几层(任务 80, 外层先用):
 ##   PHYSICAL  物理护盾: 物理伤害先从盾值里扣 / 挡下物理的那几下, 并且霸体(挨打只掉血, 控制类的异常状态上不了)
 ##   MAGIC     魔法护盾: 魔法伤害先从盾值里扣 / 挡下魔法的那几下; 魔法那一下的受击反应、它带的控制类异常状态 / 减益都无效, 魔法的持续伤害不掉血
-## 来源: 增益技能 / 增益药水的 shield(跟着增益的持续时间)、怪物表的 shield(一直带着), 见 Entity.gain_shield
+## 来源: 增益技能 / 增益药水的 shield(跟着增益的持续时间)、怪物表的 shield(一直带着)、怪物招里增益段的 buff.shield(跟着增益的时间, 任务 81)、
+## 装备 / 被动技能 / 特性的 shield(常驻的: 来源生效就挂着, 任务 81, 见 ShieldSpec 的 time / cooldown / on_hit 和 Player._sync_kept_shields), 见 Entity.gain_shield
 enum Shield { PHYSICAL, MAGIC }
 ## 配置里写护盾种类的写法 / 名字(英文原文, 翻译键: 状态图标、提示框) / 状态图标和身上的光的颜色, 和 Shield 一一对应。
 ## 物理护盾是霸体那一种暖黄, 魔法护盾是粉色: 和异常状态 / 减益 / 免疫 / 特殊能力条的颜色都不重, 混进蓝灰色的人物、绿色和棕色的怪身上两成多也看得出来
@@ -86,10 +87,11 @@ const SHIELD_IDS := ["physical", "magic"]
 const SHIELD_NAMES := ["Physical Shield", "Magic Shield"]
 const SHIELD_COLORS := [Color("ffb347"), Color("ff7ad9")]
 
-## 配置里写的一个护盾(增益技能 / 增益药水的 buff / 怪物条目的 shield, 读法见 parse_shields): 种类 + 每一层的上限 + 层数。
-## 每一层的上限是盾值 amount(一共能吸收多少对得上的伤害, 任务 54)或者次数 hits(挡几下, 任务 80), 两样只能有一样;
-## 都是 Scaled: 技能的可以按等级线性(配置里写 [base, step]), 药水 / 怪物的每一级都一样(只有 base)。
-## 层数 layers(任务 80)读进来总有: 不写 = 1 层
+## 配置里写的一个护盾(增益技能 / 增益药水的 buff / 怪物条目 / 怪物招里增益段的 buff / 装备 / 被动技能 / 特性的 shield, 读法见 parse_shields):
+## 种类 + 每一层的上限 + 层数。每一层的上限是盾值 amount(一共能吸收多少对得上的伤害, 任务 54)或者次数 hits(挡几下, 任务 80), 两样只能有一样;
+## 都是 Scaled: 技能 / 特性的可以按等级线性(配置里写 [base, step]), 药水 / 怪物的每一级都一样(只有 base)。
+## 层数 layers(任务 80)读进来总有: 不写 = 1 层。
+## 常驻来源(装备 / 被动技能 / 特性, 任务 81)还能写 time / cooldown / on(别的来源是 0 / 0 / false: 时间跟着增益): 怎么来、待多久见下面三项和 Player._kept_shields
 class ShieldSpec:
 	var kind: int = Shield.PHYSICAL
 	## 每一层的盾值; 按次数的盾是 null
@@ -117,8 +119,38 @@ class ShieldSpec:
 	func layer_count() -> SkillDef.Scaled:
 		return layers if layers != null else CharacterDB._fixed(1.0)
 
+	## 挂上去持续几秒(常驻来源的护盾, 任务 81, 配置里的 time): 0 = 没有时间限制, 直到被打碎。
+	## 别的来源不用它(时间由挂它的人给: 增益技能 / 药水 / 怪物招里增益的时间, 怪物条目的一直有)
+	var time := 0.0
+	## 护盾没了之后(被打碎 / 到时间)几秒内不再挂(常驻来源的护盾, 任务 81, 配置里的 cooldown): 不写 = 0
+	var cooldown := 0.0
+	## 要挨了一下才挂(常驻来源的护盾, 任务 81, 配置里的 on: "hit"); false = 来源生效 / 冷却一完就挂
+	var on_hit := false
+
+	## 复制一份, 每一层的上限换成 new_amount(new_amount 是 null 的照抄原来的盾值): 怪物招里的盾值放大的时候换成新的一份, 不碰怪物表里的那一个(见 AttackDef.scale_shields)
+	func copy(new_amount: SkillDef.Scaled = null) -> ShieldSpec:
+		var s := ShieldSpec.new()
+		s.kind = kind
+		s.amount = new_amount if new_amount != null else _same(amount)
+		s.hits = _same(hits)
+		s.layers = _same(layers)
+		s.time = time
+		s.cooldown = cooldown
+		s.on_hit = on_hit
+		return s
+
+	static func _same(v: SkillDef.Scaled) -> SkillDef.Scaled:
+		if v == null:
+			return null
+		var c := SkillDef.Scaled.new()
+		c.base = v.base
+		c.step = v.step
+		return c
+
 ## 护盾写成对象时里面能写的字段(见 parse_shields)
 const SHIELD_SPEC_KEYS := ["kind", "amount", "hits", "layers"]
+## 常驻来源(装备 / 被动技能 / 特性, 任务 81)的护盾写成对象时还能写的三个(别的来源写了是"不认识的字段")
+const SHIELD_LASTING_KEYS := ["time", "cooldown", "on"]
 
 ## 属性自带的附加效果(combat.element.effects)里一块能写的字段 / also(小几率再上的一种异常)里能写的
 const ELEMENT_EFFECT_KEYS := ["ailment", "chance", "time", "damage", "also", "pierce", "burn_crit"]
@@ -611,19 +643,25 @@ static func _parse_combat(v) -> void:
 ##   {"kind": "physical", "amount": 200}        带盾值; kind 也可以是数组, amount 不写用默认值
 ##   {"kind": "magic", "hits": 3}               按次数的盾(任务 80): 挡 3 下, 每一下整个挡下
 ##   {"kind": "physical", "layers": 3, "amount": 200} / {"kind": "magic", "layers": 2, "hits": 3}   多层(任务 80): 每一层一份上限, 外层先用
-## 盾值交给 amount_of(raw, where) 去读(返回 Scaled): 技能的按等级线性、药水 / 怪物的是固定的数, 规则各在各自的表里(SkillDB / ItemDB / MonsterDB)。
-## 次数 / 层数交给 count_of(raw, where) 去读(返回 Scaled, 写坏了是 null): 各表拿 count_value 绑上自己的最高等级(技能的能按级写, 别的不能), 见下面。
+## 盾值交给 amount_of(raw, where) 去读(返回 Scaled): 技能 / 特性的按等级线性、药水 / 怪物的是固定的数, 规则各在各自的表里(SkillDB / ItemDB / MonsterDB / TraitDB)。
+## 次数 / 层数交给 count_of(raw, where) 去读(返回 Scaled, 写坏了是 null): 各表拿 count_value 绑上自己的最高等级(技能 / 特性能按级写, 别的不能), 见下面。
 ## amount 和 hits 只能写一个(两种护盾: 按盾值的 / 按次数的), 写了两个报错、这一个不收。
+## lasting = 常驻来源的护盾(装备 / 被动技能 / 特性, 任务 81): 对象里还能写 time / cooldown / on(见 _shield_life), 读进 ShieldSpec 的 time / cooldown / on_hit;
+## 别的来源传 false(不写), 写了这三个是"不认识的字段"。
 ## 种类写错了 / 对象里少了 kind 交给 fail 报, 那一种不收。发现的配置问题交给 fail 去报——这是哪个表的东西就记进哪个表的 errors, 这里不记 CharacterDB 的
-static func parse_shields(v, where: String, fail: Callable, amount_of: Callable, count_of: Callable) -> Array[ShieldSpec]:
+static func parse_shields(v, where: String, fail: Callable, amount_of: Callable, count_of: Callable, lasting := false) -> Array[ShieldSpec]:
 	var raw = v
 	var raw_amount = null
 	var raw_hits = null
 	var raw_layers = null
+	var life := {"time": 0.0, "cooldown": 0.0, "on_hit": false}
 	if v is Dictionary:
+		var keys: Array = SHIELD_SPEC_KEYS + SHIELD_LASTING_KEYS if lasting else SHIELD_SPEC_KEYS
 		for k in v:
-			if not SHIELD_SPEC_KEYS.has(k):
-				fail.call("%s 里有不认识的字段 '%s'(可以用的是 [%s])" % [where, str(k), ", ".join(SHIELD_SPEC_KEYS)])
+			if not keys.has(k):
+				fail.call("%s 里有不认识的字段 '%s'(可以用的是 [%s])" % [where, str(k), ", ".join(keys)])
+		if lasting:
+			life = _shield_life(v, where, fail)
 		raw = v.get("kind", null)
 		raw_amount = v.get("amount", null)
 		raw_hits = v.get("hits", null)
@@ -637,6 +675,12 @@ static func parse_shields(v, where: String, fail: Callable, amount_of: Callable,
 	var list: Array = raw if raw is Array else [raw]
 	var out: Array[ShieldSpec] = []
 	for e in list:
+		if e is Dictionary:
+			# 数组里也能混着写对象(任务 81): 每一个对象照上面的读法读, 同一种的还是只有一份
+			for one: ShieldSpec in parse_shields(e, where, fail, amount_of, count_of, lasting):
+				if not _has_shield_kind(out, one.kind):
+					out.append(one)
+			continue
 		if not SHIELD_IDS.has(e):
 			fail.call("%s 只能是 %s 里的一个(护盾的种类, 也可以写成数组): '%s'" % [where if not (v is Dictionary) else "%s 的 kind" % where, " / ".join(SHIELD_IDS), str(e)])
 			continue
@@ -654,8 +698,33 @@ static func parse_shields(v, where: String, fail: Callable, amount_of: Callable,
 		spec.amount = amount
 		spec.hits = hits
 		spec.layers = layers
+		spec.time = float(life["time"])
+		spec.cooldown = float(life["cooldown"])
+		spec.on_hit = bool(life["on_hit"])
 		out.append(spec)
 	return out
+
+## 常驻来源的护盾(任务 81)多写的三个数(对象里的 time / cooldown / on, 读法见 parse_shields): time 持续几秒(> 0; 不写 = 没有时间限制)、
+## cooldown 没了之后几秒内不再挂(>= 0; 不写 = 0)、on 写 "hit" = 挨了一下才挂(不写 = 来源生效 / 冷却一完就挂)。写坏了交给 fail 报、那一个当没写
+static func _shield_life(v: Dictionary, where: String, fail: Callable) -> Dictionary:
+	var life := {"time": 0.0, "cooldown": 0.0, "on_hit": false}
+	if v.has("time"):
+		if ItemDB._positive(v["time"]):
+			life["time"] = float(v["time"])
+		else:
+			fail.call("%s 的 time 要是一个大于 0 的数(护盾挂上之后持续几秒; 不写 = 没有时间限制): '%s'" % [where, _shown(v["time"])])
+	if v.has("cooldown"):
+		var c = v["cooldown"]
+		if not (c is bool) and (c is int or c is float) and is_finite(float(c)) and float(c) >= 0.0:
+			life["cooldown"] = float(c)
+		else:
+			fail.call("%s 的 cooldown 要是一个 >= 0 的数(护盾没了之后几秒内不再挂; 不写 = 0): '%s'" % [where, _shown(c)])
+	if v.has("on"):
+		if v["on"] is String and v["on"] == "hit":
+			life["on_hit"] = true
+		else:
+			fail.call("%s 的 on 只能是 hit(挨了一下才挂上; 不写 = 来源生效 / 冷却一完就挂): '%s'" % [where, str(v["on"])])
+	return life
 
 ## 一个每一级都一样的数(药水 / 怪物表的盾值、没写 layers 时的 1 层)
 static func _fixed(value: float) -> SkillDef.Scaled:
@@ -1206,4 +1275,36 @@ static func shield_label(kind: int, amount: String, hits: String, layers: String
 	var text := I18n.f("%s %s", [I18n.t(SHIELD_NAMES[kind]), what])
 	if layers != "1":
 		text += " " + I18n.f("x%s", [layers])
+	return text
+
+## 常驻来源的护盾(装备 / 被动技能 / 特性, 任务 81)怎么来、待多久, 接在 shield_text 的后面(已翻译): "  ·  3 s  ·  cooldown 30 s  ·  when hit"
+## (持续几秒 / 没了之后冷却几秒 / 挨了一下才挂); 三样都没写的是空串(来源生效就挂上、一直带着, 没了不自己回来)。三处的提示框共用
+static func shield_life_text(s: ShieldSpec) -> String:
+	var parts: PackedStringArray = []
+	if s.time > 0.0:
+		parts.append(I18n.f("%s s", [I18n.num(s.time, 0 if s.time == floorf(s.time) else 1)]))
+	if s.cooldown > 0.0:
+		parts.append(I18n.f("cooldown %s s", [I18n.num(s.cooldown, 0 if s.cooldown == floorf(s.cooldown) else 1)]))
+	if s.on_hit:
+		parts.append(I18n.t("when hit"))
+	return "" if parts.is_empty() else "  ·  " + "  ·  ".join(parts)
+
+## 提示框里一个护盾那一行的内容(已翻译): shield_text(每一层的上限和层数按 rank 级写, max_rank 比 rank 大的带括号里的下一级——盾值 / 次数 / 层数都是)
+## + shield_life_text(常驻的接着写怎么来、待多久; 增益的是空串)。增益 / 被动技能和特性的提示框共用(SkillDB.value_lines / TraitDB.effect_text)
+static func shield_rank_text(s: ShieldSpec, rank: int, max_rank: int) -> String:
+	var size := _pair_num(s.hits, rank, max_rank) if s.by_hits() else _pair_num(s.amount, rank, max_rank)
+	# 层数每一级都是 1 的不写(和原来一样); 每级都一样的写那个数; 按级涨的写 "现在 (下一级)"
+	var count := s.layer_count()
+	var layer_text := "1"
+	if count.step != 0.0:
+		layer_text = _pair_num(count, rank, max_rank)
+	elif count.base != 1.0:
+		layer_text = I18n.num(count.base)
+	return shield_text(s.kind, "" if s.by_hits() else size, size if s.by_hits() else "", layer_text) + shield_life_text(s)
+
+## 一个点数的 "现在 (下一级)"(盾值那种不带单位的数, 按语言写好小数点和千分位, 见 I18n.num)
+static func _pair_num(s: SkillDef.Scaled, now: int, max_rank: int) -> String:
+	var text := I18n.num(s.at(now))
+	if now < max_rank:
+		text += "  (%s)" % I18n.num(s.at(now + 1))
 	return text

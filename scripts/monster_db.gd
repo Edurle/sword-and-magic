@@ -119,9 +119,11 @@ extends RefCounted
 ##                                    "stats": {属性: 数值}, "armor": true = 这段时间霸体}。属性键同减益(ItemDB.STAT_INFO), 一般是正数:
 ##                                    攻击力 atk / matk(怪物是加减点数: +20 = 多打两成)、防御 def / mdef、移速 / 攻速 move_speed / attack_speed(百分比)、
 ##                                    命中 / 回避 hit / evasion、暴击 crit(物理 / 魔法都加)、属抗 / 异常抗性。同名的增益不叠加(再上一次时间取长的、属性换成新的)
+##                 还能带 "shield"(任务 81): 给目标挂上的护盾, 写法同怪物条目的 shield("physical" / "magic" / 数组 / {"kind", "amount" 或 "hits", "layers"},
+##                                    盾值是固定的数、进了地牢跟着生命放大), 持续 = 增益的 time; 只带护盾的增益也行(stats 可以不写)
 ##       heal           可选: 回目标最大生命的百分之几(> 0); 满血的不回
 ##       buff 和 heal 至少写一个。这一段没有伤害 / 判定框 / 减益 / 异常状态 / visual(写了报错), 可以带 fx。
-##       怪物不会白放: 范围里没有一个目标回得了血 / 身上还没有这个增益, 这一招就不出(带着的不再刷新, 到时间没了才再上; 见 Monster._worth_it)
+##       怪物不会白放: 范围里没有一个目标回得了血 / 身上还没有这个增益 / 增益带的护盾被打掉过, 这一招就不出(带着的不再刷新, 到时间没了才再上; 见 Monster._worth_it)
 ##       按等级写的数值(任务 73): damage、ailment 的 damage、debuff / buff 的 stats 里的值可以不写普通的数, 写成 [1 级的值, 每级加多少]——
 ##                        进了地牢按这一招的等级算(1 级的值 + 每级加多少 x (等级 - 1)), 伤害类的不再乘地牢按等级加强的那个倍率(难度的倍率照乘),
 ##                        属性值不乘任何倍率。召唤物(ally)的招不能这么写(它的伤害照抄人物的攻击力, 报错)
@@ -239,7 +241,7 @@ const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp", "stay"]
 ## 增益那一段(任务 73)只有这几个: 它不打人, 没有伤害 / 判定框 / 减益 / 异常状态(写了报错); 要做的事写在 buff 里(键见 BUFF_KEYS)和 heal 里
 const HIT_BUFF_KEYS := ["kind", "from", "fx", "target", "radius", "buff", "heal"]
-const BUFF_KEYS := ["name", "time", "stats", "armor"]
+const BUFF_KEYS := ["name", "time", "stats", "armor", "shield"]
 ## 技能的触发条件(trigger, 任务 73)里可以写的字段
 const TRIGGER_KEYS := ["hp_below", "ally_hp_below", "foe_airborne", "foe_down", "on_hit", "foe_cast", "chance", "priority"]
 ## 触发条件里的 on_hit / foe_cast 写 true 时的窗口(秒)
@@ -1065,7 +1067,11 @@ static func _parse_modifier(v, where: String, key: String, keys: Array) -> Array
 			steps[skey] = value.step
 	# 增益还能写 armor(这段时间霸不霸体): 先读它, 写坏了报一条——哪怕这一块因为没名字 / 没属性被丢掉
 	var armor := _flag(v.get("armor", false), "%s 的 armor" % where) if key == "buff" else false
-	if name == "" or stats.is_empty():
+	# 增益带的护盾(任务 81): 写法 / 盾值同怪物条目的 shield(固定的数, 盾值 > 0; 次数 / 层数是 >= 1 的整数), 挂上去跟着增益的时间
+	var shields: Array[CharacterDB.ShieldSpec] = []
+	if key == "buff" and v.has("shield"):
+		shields = CharacterDB.parse_shields(v["shield"], "%s 的 shield" % where, _fail, _shield_amount, CharacterDB.count_value.bind(_fail))
+	if name == "" or (stats.is_empty() and shields.is_empty()):
 		return [{}, {}]
 	var block := {"name": name}
 	var time := _number(v.get("time", 0.0), "%s 的 time" % where, -INF, 0.0)
@@ -1074,6 +1080,8 @@ static func _parse_modifier(v, where: String, key: String, keys: Array) -> Array
 	block["stats"] = stats
 	if key == "buff":
 		block["armor"] = armor
+		if not shields.is_empty():
+			block["shield"] = shields   # 带护盾的才有这一项
 	return [block, steps]
 
 ## 一段判定(上面读出来的字典)拼成 AttackDef: 动作的那些字段(anim / duration / lunge / armor / magic / fx)每一份都带着,

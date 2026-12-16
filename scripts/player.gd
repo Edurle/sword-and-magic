@@ -58,6 +58,8 @@ extends Entity
 ## 身上的异常状态(怪物的招上的: 灼烧 / 冰冻 / 束缚那种)在 Entity.ailments: 眩晕 / 冰冻的时候 is_disabled(连击归零、按键不缓冲),
 ## 束缚的时候走不了(见 _tick_behavior / _tick_dash); 自己上的持续伤害把怪打死算一次 kill(见 _on_ailment_ticked)
 ## 消耗品(和 DNF 一样): 药水回 HP / MP, 增益药水挂一段时间(和技能的增益同一本账, 见 _buffs; 带护盾的一并挂上, 见 Entity.gain_shield), 解异常状态 / 免疫的药(见 Entity.cure_ailments),
+## 常驻的护盾(任务 81): 穿着没磨损的装备 / 学了的被动技能 / 学了的特性配置里的 shield 也给护盾——来源生效就挂上, 规则在 _kept_shields 那一段(见 _sync_kept_shields);
+## 和增益带的同一种护盾合成一份, 哪一边没了身上那一份都按还撑着的重摆(见 _rebuild_shield / _buffs_gone)
 ## 技能书加 SP / 学技能; 没效果不消耗(见 use_consumable)。重置技能要花钱(见 reset_skills)
 ## 技能锁(和 DNF 一样): 已学的技能右键锁上, 指令(搓招)就放不出它, 只能用技能栏的键(SkillBook.locked, 见 _command_skill)
 ## QP / TP(和 DNF 一样): 任务 / 成就的奖励给 QP(qp_total), 从某一级起升级还给 TP(按等级现算); 都花在个性技能 / 特性技能上(traits, 见 TraitBook)
@@ -297,7 +299,10 @@ func _ready() -> void:
 		battle.hit_landed.connect(_on_hit_landed)
 		battle.ailment_ticked.connect(_on_ailment_ticked)
 	# 读条的技能(任务 70): 读完了才真的放出去, 被打断了就不放(见 _cast_skill)
-	cast_finished.connect(_on_cast_finished)   # 读条的技能读完才放出去(任务 70)
+	cast_finished.connect(_on_cast_finished)
+	# 常驻来源的护盾(任务 81, 见 _kept_shields): 挨了一下才挂的那种等 hit_taken, 碎了的那一下当场开始冷却
+	hit_taken.connect(_on_hurt_shields)
+	shield_broken.connect(_on_shield_gone)
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
@@ -320,6 +325,7 @@ func _physics_process(delta: float) -> void:
 	_update_talk_target()
 	_collect_gold()
 	_tick_buffs(delta)
+	_tick_kept_shields(delta)
 	_tick_regen(delta)
 	_tick_special(delta)
 	_tick_sigils(delta)
@@ -430,6 +436,8 @@ func _refresh_stats() -> void:
 		basic_combo.append(_timed(base))
 	air_slash = _timed(_air_base)
 	dash_attack = _timed(_dash_base) if _dash_base != null else null
+	# 常驻来源(装备 / 被动技能 / 特性)给的护盾(任务 81)对一遍: 穿上 / 脱下 / 磨损 / 学了都走这儿
+	_sync_kept_shields()
 
 ## 自然回复: 每秒回 hp_regen / mp_regen。死了不回; 回到上限为止。HP 是整数, 小数攒够 1 点再加(_regen_carry), 满了的时候攒着的清掉;
 ## MP 本来就是小数, 直接加。受击 / 倒地 / 顿帧里都照回, 不飘字
@@ -1164,7 +1172,7 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 	if float(b["time"]) > 0.0:
 		_buffs[def.id] = {
 			"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"],
-			"icon": def.icon, "name": def.display_name, "armor": def.super_armor,
+			"icon": def.icon, "name": def.display_name, "armor": def.super_armor, "shield": def.shields, "rank": rank,
 		}
 		for s in def.shields:
 			gain_shield_spec(s, float(b["time"]), rank)
@@ -1180,9 +1188,19 @@ func _tick_buffs(delta: float) -> void:
 			expired = true
 	if not expired:
 		return
+	# 到点的增益里带着护盾的(任务 81): 增益没了它挂的那一份跟着没, 身上同一种的护盾重摆(见 _buffs_gone)——先把种类记下来, 增益删了就查不到了
+	var gone: Array = []
+	for id in _buffs:
+		if float(_buffs[id]["left"]) > 0.0:
+			continue
+		for s: CharacterDB.ShieldSpec in _buffs[id].get("shield", []):
+			if not gone.has(s.kind):
+				gone.append(s.kind)
 	for id in _buffs.keys():
 		if float(_buffs[id]["left"]) <= 0.0:
 			_buffs.erase(id)
+	for kind in gone:
+		_buffs_gone(kind)
 	_refresh_stats()
 
 ## 生效中的增益: 技能 id -> {"left": 还剩几秒, "total": 一共几秒, "stats", "icon", "name"}
@@ -1629,7 +1647,7 @@ func _use_effect(def: ItemDef) -> Dictionary:
 		var b: Dictionary = e["buff"]
 		# 增益还在、剩下的时间不比这一瓶短, 而且它带的护盾(层数 / 这一层剩的盾值或次数)也不比这一瓶少(盾被打掉过再喝一瓶会把盾补回来)——都满足才是"没效果"
 		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]) or _shield_run_down(b):
-			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"])}
+			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"]), "shield": b.get("shield", [])}
 			for s in b.get("shield", []):
 				gain_shield_spec(s, float(b["time"]))   # 带护盾的药水: 护盾跟着增益的时间
 			_refresh_stats()
@@ -1660,6 +1678,233 @@ func _shield_run_down(b: Dictionary) -> bool:
 		if shield_spec_run_down(s):
 			return true
 	return false
+
+# ---------------------------------------------------------------- 常驻的护盾(任务 81)
+## 常驻来源(穿着没磨损的装备 / 学了的被动技能 / 学了的特性, 它们配置里的 shield)给的护盾。每个来源一份记号, 键是谁(见 _kept_wants): "物品:<道具 id>" / "技能:<技能 id>@<等级>" /
+## "特性:<特性 id>@<等级>"。同一个来源的盾是同一面盾: 被吃过的剩多少记着, 碎过的记着(冷却照走), 穿回来 / 修好 / 同一级重新学都不借机补一个满的;
+## 升了一级(等级在键里)/ 换了别的东西才是新的一面(退到 0 级再学也是, 那是重置)。记号里的项:
+##   kind 种类 / by_hits 按次数的还是按盾值的 / size 每一层的上限 / layers 层数 / time 持续几秒(0 = 没有时间限制)/ cooldown 没了之后几秒内不再挂 / on_hit 挨了一下才挂
+##   on 这个来源现在生效着 / up 它这一份现在挂在身上 / wait 还要等几秒才挂得上 / hold 这一份自己的时间还剩几秒(0 = 没有时间限制)
+##   left_amount / left_layers / left_layers_total / left_hold: 来源没了那一刻身上还剩多少(盾值或次数 / 层数 / 一共几层 / 时间), 来源回来的时候挂回去、不比这多
+## 同一种护盾几个来源都给的只出一个: 按次数的盖过按盾值的, 同一种里每一层的上限最大的那一个的(时间 / 冷却 / 挨打才挂也跟它; 一样大的先来的), 现在是谁在给见 _kept_giver。
+## 每次重算能力对一遍(见 _sync_kept_shields), 每帧走(见 _tick_kept_shields)。不存盘: 开局 / 读档都是新的一面
+var _kept_shields: Dictionary = {}
+## 每一种护盾现在是哪个来源在给(_kept_shields 里的键): 种类 -> 键
+var _kept_giver: Dictionary = {}
+
+## 常驻来源现在给的护盾: 种类 -> {who, kind, by_hits, size, layers, time, cooldown, on_hit}(前七项同 _kept_shields 的记号)。装备(穿着、没磨损的)+ 学了的被动技能 + 学了的特性, 每一层的上限 / 层数按等级算
+func _kept_wants() -> Dictionary:
+	var wants: Dictionary = {}
+	for stack: ItemStack in inventory.equipped.values():
+		if not stack.is_broken():
+			_take_want(wants, stack.def.shields, 1, "item:" + stack.def.id)
+	for id in skills.ranks:
+		var def := SkillDB.skill(str(id))
+		if def != null and def.type == SkillDef.Type.PASSIVE and int(skills.ranks[id]) > 0:
+			_take_want(wants, def.shields, int(skills.ranks[id]), "skill:%s@%d" % [str(id), int(skills.ranks[id])])
+	for id in traits.levels:
+		var def := TraitDB.def(str(id))
+		if def != null and int(traits.levels[id]) > 0:
+			_take_want(wants, def.shields, int(traits.levels[id]), "trait:%s@%d" % [str(id), int(traits.levels[id])])
+	return wants
+
+## 把一个来源(rank 级)的几个护盾记进 wants: 这一种还没有的记上; 已经有的, 按次数的盖过按盾值的(挡几下和吸收多少点没法比大小), 同一种的上限更大的换上(一样大的先来的留着)
+func _take_want(wants: Dictionary, specs: Array, rank: int, who: String) -> void:
+	for s: CharacterDB.ShieldSpec in specs:
+		var want := {"who": who, "kind": s.kind, "by_hits": s.by_hits(), "size": s.size_at(rank), "layers": s.layers_at(rank), "time": s.time, "cooldown": s.cooldown, "on_hit": s.on_hit}
+		var old: Dictionary = wants.get(s.kind, {})
+		if old.is_empty() or (bool(want["by_hits"]) and not bool(old["by_hits"])) or (bool(want["by_hits"]) == bool(old["by_hits"]) and int(want["size"]) > int(old["size"])):
+			wants[s.kind] = want
+
+## 常驻来源给的护盾对一遍(每次重算能力之后): 哪一种现在是谁在给变了(穿上 / 脱下 / 磨损 / 修好 / 学了 / 忘了 / 升了一级)就把那一种重摆——
+## 不再给的来源: 身上那一份擦掉, 还挂着的增益(技能的 / 药水的)带的同一种护盾按各自剩下的时间挂回去、不比擦掉之前剩的多(见 _kept_off / _rebuild_shield), 它剩多少记着;
+## 新来给的来源按 _resume_kept: 从没挂过的当场挂上满的(挨打才挂的等挨打), 挂过的还是原来那一面。在给的没变的不动
+func _sync_kept_shields() -> void:
+	var wants := _kept_wants()
+	for kind in CharacterDB.SHIELD_IDS.size():
+		var want: Dictionary = wants.get(kind, {})
+		var who := str(want.get("who", ""))
+		var was := str(_kept_giver.get(kind, ""))
+		if who == was:
+			continue
+		if not was.is_empty():
+			_kept_off(kind, _kept_shields[was])
+		_kept_giver.erase(kind)
+		if who.is_empty():
+			continue
+		var k: Dictionary = _kept_shields.get(who, {})
+		if k.is_empty():
+			k = want.duplicate(true)
+			k.merge({"on": false, "up": false, "wait": 0.0, "hold": 0.0, "broken": false})
+			_kept_shields[who] = k
+		k["on"] = true
+		_kept_giver[kind] = who
+		_resume_kept(k)
+	# 退到 0 级的被动技能 / 特性(重置掉了)的记号不要了: 重新学是新的一面(重置在城里做、花金币, 同 DNF); 脱下来的装备的记号留着。
+	# 放在对完来源之后: 一次忘光(3 级 → 0, 中间没重算)的时候老来源的记号还要留着给它下线用(上面 _kept_off), 清早了就找不着
+	for key in _kept_shields.keys():
+		var who := str(key)
+		var colon := who.find(":")
+		var at := who.find("@")
+		if colon < 0 or at < colon:
+			continue
+		var id := who.substr(colon + 1, at - colon - 1)
+		var gone := (who.begins_with("skill:") and int(skills.ranks.get(id, 0)) <= 0) or (who.begins_with("trait:") and int(traits.levels.get(id, 0)) <= 0)
+		if gone:
+			_kept_shields.erase(who)
+
+## 来源 k 不再给 kind 这一种了(脱了 / 磨损了 / 忘了 / 被更大的来源盖过): 身上这一份里它的部分擦掉(还挂着的增益带的同一种挂回去, 见 _rebuild_shield);
+## 挂在身上的那一刻还剩多少(盾值或次数 / 层数 / 自己的时间)记进 left_amount / left_layers / left_hold, 它回来的时候挂回去。
+## 身上已经没了的(别的代码擦掉的)同 _tick_kept_shields: 算它碎了, 开始冷却
+func _kept_off(kind: int, k: Dictionary) -> void:
+	var body: Dictionary = shields.get(kind, {})
+	if bool(k["up"]):
+		if body.is_empty():
+			_kept_down(k)   # 身上已经没了(别的代码擦掉的): 算它碎了
+		elif float(k["time"]) > 0.0 and float(k["hold"]) <= 0.0:
+			_kept_down(k, false)   # 它自己的时间到了
+		else:
+			k["left_amount"] = int(body["hits"]) if body.has("hits") else int(body.get("amount", 0))
+			k["left_layers"] = int(body.get("layers", 1))
+			k["left_layers_total"] = int(body.get("layers_total", 1))
+			k["left_hold"] = float(k["hold"])
+	k["on"] = false
+	k["up"] = false
+	_rebuild_shield(kind)
+
+## 来源 k 又成了 kind 这一种的来源(穿回来 / 修好 / 同一级重新学): 还是它原来那一面——碎过的等冷却走完(不写冷却的不回来, 要升一级 / 换一个来源)、
+## 被吃过的按剩下的挂回去(不白补); 从没挂过的(刚穿上 / 刚学的)挂上满的, 挨打才挂的等挨打
+func _resume_kept(k: Dictionary) -> void:
+	if float(k["wait"]) > 0.0:
+		return
+	if bool(k.get("broken", false)) and float(k["cooldown"]) <= 0.0:
+		return   # 被打碎过、又没写冷却的: 这个来源不再给(要升一级 / 换一个来源); 到时间没的 / 冷却走完了的不算
+	var kind := int(k["kind"])
+	if k.has("left_amount"):
+		var left := {"layers": int(k["left_layers"]), "layers_total": int(k["left_layers_total"])}
+		var key := "hits" if bool(k["by_hits"]) else "amount"
+		left[key] = int(k["left_amount"])
+		left[key + "_total"] = int(k["size"])
+		var hold := float(k["left_hold"])
+		k.erase("left_amount")
+		k.erase("left_layers")
+		k.erase("left_layers_total")
+		k.erase("left_hold")
+		if not bool(k["on_hit"]) or hold > 0.0:
+			_bring_up_shield(k)
+			k["hold"] = hold
+			var body: Dictionary = shields.get(kind, {})
+			if not body.is_empty() and float(body["left"]) >= 0.0:
+				body["left"] = minf(float(body["left"]), hold)   # 它自己的时间接着走(脱下来那会儿不重新计时)
+			_cap_shield(kind, left)
+	elif not bool(k["on_hit"]):
+		_bring_up_shield(k)
+
+## 这一种护盾现在在给的来源的记号(没有在给的 / 它不挂在身上的是空的)
+func _kept_up(kind: int) -> Dictionary:
+	var k: Dictionary = _kept_shields.get(str(_kept_giver.get(kind, "")), {})
+	return k if not k.is_empty() and bool(k["on"]) and bool(k["up"]) else {}
+
+## 身上 kind 这种护盾擦掉, 把还挂着的增益(技能的 / 药水的)带的同一种护盾按各自剩下的时间挂回去;
+## 挂回来的不比擦掉之前剩的多(层数 / 这一层剩的盾值或次数): 增益的盾被吃过之后再换一件带盾的装备, 不能借机把它补满
+## (算法在 Entity._rebuild_buff_shields)。返回擦掉之前的那一份
+func _rebuild_shield(kind: int) -> Dictionary:
+	return _rebuild_buff_shields(kind, _buffs)
+
+## 常驻来源 k 的那一份护盾挂上: 持续 = time(0 = 没有时间限制), 每一层的上限 / 层数按它给的。身上已经有这一种的(增益带的)取大的, 同 Entity.gain_shield
+func _bring_up_shield(k: Dictionary) -> void:
+	var kind := int(k["kind"])
+	k["up"] = true
+	k["wait"] = 0.0
+	k["broken"] = false
+	k["hold"] = float(k["time"])
+	var by_hits := bool(k["by_hits"])
+	var size := int(k["size"])
+	gain_shield(kind, float(k["time"]) if float(k["time"]) > 0.0 else SHIELD_FOREVER, -1.0 if by_hits else float(size), size if by_hits else -1, int(k["layers"]))
+
+## 常驻来源的那一份没了(被打碎 / 自己那份的时间到了, 见 _tick_kept_shields / _on_shield_gone): 不再挂在身上, 开始等 cooldown 秒;
+## 冷却 0 的——写了 on: "hit" 的下一次挨打就挂(见 _on_hurt_shields), 没写的不再自己回来(要等来源重新生效成新的一面, 见 _resume_kept)
+func _kept_down(k: Dictionary, broken := true) -> void:
+	k["up"] = false
+	k["wait"] = float(k["cooldown"])
+	k["broken"] = broken
+
+## 常驻来源给的护盾每帧走: 生效着、挂着的那份自己有时间限制的到时间就算没了(身上这一种只剩还挂着的增益带的, 没有就没了);
+## 等着的把冷却走完(来源不在身上也走), 冷却完了、生效着、不用挨打才挂的当场挂上。挂着却已经不在身上了(别的代码擦掉的)也算没了
+func _tick_kept_shields(delta: float) -> void:
+	for who in _kept_shields:
+		var k: Dictionary = _kept_shields[who]
+		if bool(k["up"]):
+			var kind := int(k["kind"])
+			var hold := float(k["hold"])
+			if hold > 0.0 and hold - delta <= 0.0:
+				# 先看它自己的时间到了没有: 身上那一份多半已经被 _tick_shields 收走了, 后看的话会被当成"身上没了"算它碎
+				k["hold"] = hold - delta
+				_kept_down(k, false)
+				_rebuild_shield(kind)   # 常驻的这一份到时间: 身上这一种只剩还挂着的增益带的(按它们剩下的时间; 没有就没了), 剩的不比之前多
+			elif not has_shield(kind):
+				_kept_down(k)
+			elif hold > 0.0:
+				k["hold"] = hold - delta
+		elif float(k["wait"]) > 0.0:
+			k["wait"] = maxf(0.0, float(k["wait"]) - delta)
+			if float(k["wait"]) <= 0.0 and bool(k["on"]) and not bool(k["on_hit"]):
+				_bring_up_shield(k)
+
+## 自己的一种护盾碎了(最后一层用完了, 见 Entity._absorb): 在给的来源挂着的那一份当场算没了、开始冷却——不等下一帧才看见,
+## 同一帧里增益药水再挂上同一种的也不会把它错当成"还挂着"
+func _on_shield_gone(entity: Entity, kind: int) -> void:
+	if entity != self:
+		return
+	var k := _kept_up(kind)
+	if not k.is_empty():
+		_kept_down(k)
+
+## 挨了一下(怪物的招 / 别的实体打中了: hit_taken, 被护盾挡着的也算; Miss 了 / 起身无敌的不发这个信号): 生效着的来源里写了 on: "hit" 的护盾、
+## 冷却好了的挂上(DNF 手游那一种"被攻击时生成护盾", 出处记在任务 81 的记录里)。这一下自己的伤害照常, 护盾从下一下起才挡; 死了不挂
+func _on_hurt_shields(_target: Entity, _attacker: Entity, _hitbox: Hitbox) -> void:
+	if is_dead() or hp <= 0:
+		return
+	for who in _kept_shields:
+		var k: Dictionary = _kept_shields[who]
+		if bool(k["on"]) and not bool(k["up"]) and bool(k["on_hit"]) and float(k["wait"]) <= 0.0:
+			_bring_up_shield(k)
+
+## 一个带着护盾的增益到点没了(_tick_buffs): 它挂的那一份跟着没——身上 kind 这种护盾按还挂着的别的增益重摆(见 _rebuild_shield, 不比之前剩的多);
+## 常驻来源挂着的再接上它那一份, 同样不比没之前剩的多(见 Entity._cap_shield): 增益的大盾不留给常驻的小盾, 常驻的小盾也不借增益到点补满。
+## 常驻的挂着、身上这一份却已经没了的(别的代码擦掉的), 同 _tick_kept_shields: 算它碎了(开始冷却), 不借机补一个满的
+func _buffs_gone(kind: int) -> void:
+	var k := _kept_up(kind)
+	if k.is_empty():
+		_rebuild_shield(kind)
+		return
+	if not has_shield(kind):
+		_kept_down(k)
+		return
+	var old := _rebuild_shield(kind)
+	var hold := float(k["hold"])
+	_bring_up_shield(k)
+	k["hold"] = hold   # 常驻的那一份自己还有多长时间照旧(不借增益到点重新算)
+	_cap_shield(kind, old)
+
+## 身上的状态(Entity.statuses)里, 常驻来源挂着、自己有时间限制、又没有哪个增益替它计时的那种护盾标上 "timed": 状态条在它的图标左上角写还剩几秒
+## (BuffStrip)。增益带的护盾秒数在增益自己的图标上, 没有时间限制的常驻护盾 / 怪物表里的没有秒数——都不标
+func statuses() -> Array[Dictionary]:
+	var result := super()
+	for row in result:
+		if not (row.has("amount") or row.has("hits")) or float(row["left"]) < 0.0:
+			continue
+		var kind := CharacterDB.SHIELD_NAMES.find(str(row["name"]))
+		var k := _kept_up(kind)
+		if k.is_empty() or float(k["time"]) <= 0.0:
+			continue
+		var carried := false   # 有增益带着同一种护盾的, 秒数看它的图标
+		for b: Dictionary in _buffs.values():
+			for s: CharacterDB.ShieldSpec in b.get("shield", []):
+				carried = carried or s.kind == kind
+		if not carried:
+			row["timed"] = true
+	return result
 
 # ---------------------------------------------------------------- 特性(个性技能 / 特性技能)
 ## 一共拿到了多少 TP(特性技能的点数): 按等级现算(character.json 的 level_up.tp: 从某一级起每升一级给几点), 不存。不给 TP 的配置里是 0

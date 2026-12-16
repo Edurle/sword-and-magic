@@ -448,6 +448,31 @@ func _spend_layer(kind: int, s: Dictionary) -> int:
 		s["amount"] = int(s.get("amount_total", 0))
 	return left
 
+## 身上 kind 这种护盾擦掉, 只按还挂着的增益(buffs: 人物的 Player._buffs / 怪物的 Monster._buffs, 带护盾的那几条里有 "shield" = CharacterDB.ShieldSpec 的列表,
+## 技能的还有 "rank")里带的同一种挂回去——每一条按它剩下的时间; 挂回来的不比擦掉之前剩的多(层数 / 这一层剩的盾值或次数, 见 _cap_shield)。
+## 一个带护盾的增益到点没了(它那一份跟着没)、人物的常驻来源换了的时候用(Player._rebuild_shield / Monster._tick_buffs): 增益的盾被吃过之后不能借机补满。
+## 返回擦掉之前的那一份(空的 = 身上本来没有)
+func _rebuild_buff_shields(kind: int, buffs: Dictionary) -> Dictionary:
+	var old: Dictionary = (shields.get(kind, {}) as Dictionary).duplicate()
+	shields.erase(kind)
+	for b: Dictionary in buffs.values():
+		for s: CharacterDB.ShieldSpec in b.get("shield", []):
+			if s.kind == kind:
+				gain_shield_spec(s, float(b["left"]), int(b.get("rank", 1)))
+	_cap_shield(kind, old)
+	return old
+
+## 身上 kind 这种护盾不比 old(擦掉 / 没之前的那一份)剩的多: 层数、这一层的盾值 / 次数(两份都有的才比; 身上已经没有了的什么都不做)
+func _cap_shield(kind: int, old: Dictionary) -> void:
+	var now: Dictionary = shields.get(kind, {})
+	if old.is_empty() or now.is_empty():
+		return
+	for key in ["layers", "layers_total"]:
+		now[key] = mini(int(now.get(key, 1)), int(old.get(key, 1)))
+	for key in ["amount", "amount_total", "hits", "hits_total"]:
+		if now.has(key) and old.has(key):
+			now[key] = mini(int(now[key]), int(old[key]))
+
 ## 护盾的时间往下走(顿帧里也走), 到点的去掉。一直有的(怪物表里的)不走
 func _tick_shields(delta: float) -> void:
 	if shields.is_empty():

@@ -16,7 +16,8 @@ extends CanvasLayer
 ## 物品栏的行(和 DNF 一样一开始没全开): 没扩充到的行画得暗一截、中间一把锁(ItemSlot.locked, 开了几行在 Inventory.open_rows),
 ## 鼠标停在锁着的格子上提示框只写一句怎么开; 锁着的格子不接鼠标。
 ## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
-## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set)。别的界面借提示框时可以带上自己的一块( extra: 商店里
+## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set); 带护盾的装备(任务 81)在属性那一块里每种护盾一行(见 _fill_stats)。
+## 别的界面借提示框时可以带上自己的一块( extra: 商店里
 ## 写修理的价钱 / 强化的成功率, 见 show_item_tooltip), 外面那一块变了把它再调一遍就是重写。
 ## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip): 跟着鼠标走、不去压窗口带的最下面的操作提示和底部那一排(UiKit.place_tooltip)。
 ## 窗口开着游戏不停: 键盘照常操作人物。
@@ -510,7 +511,7 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		_tt_name.text = (stack.prefix() if stack != null else "") + I18n.t(def.display_name)
 		_tt_kind.text = "%s · %s" % [I18n.t(ItemDB.rarity_name(def.rarity)), _kind_of(def)]
 	_tt_name.add_theme_color_override("font_color", tint)
-	_tt_stats.visible = def != null and not def.stats.is_empty()
+	_tt_stats.visible = def != null and (not def.stats.is_empty() or not def.shields.is_empty())
 	if _tt_stats.visible and _tt_def != def:
 		_tt_def = def
 		_fill_stats(def)
@@ -635,6 +636,10 @@ func _fill_stats(def: ItemDef) -> void:
 		var value: float = def.stats[key]
 		UiKit.label(ItemDB.stat_name(key), UiKit.TEXT, 14, _tt_stats)
 		UiKit.label(ItemDB.format_stat(key, value), UiKit.GOOD if value >= 0.0 else UiKit.BAD, 14, _tt_stats)
+	# 这一件带的护盾(任务 81): 一种一行, 同技能提示框的那一行——它做什么, 接着写怎么来、待多久(穿上就挂 / 冷却 / 挨打才挂)
+	for s: CharacterDB.ShieldSpec in def.shields:
+		UiKit.label(I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), UiKit.TEXT, 14, _tt_stats)
+		UiKit.label(CharacterDB.shield_rank_text(s, 1, 1), UiKit.GOOD, 14, _tt_stats)
 
 ## 丢弃确认框里的说明(已翻译): 捡东西的键从输入映射读(玩家改了按键跟着换)
 func _confirm_hint_text() -> String:

@@ -21,6 +21,9 @@ extends RefCounted
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
 ##     set / durability 可选(只有装备): 所属的套装(sets 里的 id)/ 最多多少耐久(盖掉部位的默认值)
+##     shield 可选(只有装备, 任务 81): 穿着(没磨损)就一直生效的护盾, 写法同增益药水的 shield(只写种类 / 数组 / {"kind", "amount" 或 "hits", "layers"}, 见下面 effect.buff);
+##            对象里还能多写三个——time 持续几秒(不写 = 没有时间限制, 直到被打碎)/ cooldown 没了之后几秒内不再挂(不写 = 0)/ "on": "hit" 挨了一下才挂上(不写 = 穿上就挂、
+##            冷却一完再挂)。穿上 / 修好的时候挂上; 不写 cooldown 的没了之后不自己回来——同一个来源的盾是同一面盾, 同一件重新穿也是碎过的那一个(换一件 / 重新进游戏才是新的), 见 Player._kept_shields
 ##     spine 可选(只有装备, 任务 53): 穿在身上时人物的 Spine 骨架换什么—— {"slot": "weapon", "attachment": "axe"} 把槽位 slot 上的图换成 attachment,
 ##            {"skin": "axe"} 换整套皮肤。人物是精灵图的用不上; 骨架里没有这个槽位 / 图 / 皮肤时穿上什么都不换(不报错: 骨架是按职业换的)
 ##     max_stack 可选: 不填时装备 1、其它 999; 装备只能是 1(一件一格, 强化等级 / 耐久记在这一格上, 见 ItemStack)
@@ -450,6 +453,9 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 						def.stats[k] = float(stats[k])
 					else:
 						_fail("%s: 不认识的属性 '%s'(可以用的是 %s)" % [where, str(k), str(STAT_INFO.keys())])
+			if raw.has("shield"):
+				# 装备带的护盾(任务 81): 常驻的(穿着就生效), 盾值是固定的数(同增益药水); 对象里还能写 time / cooldown / on
+				def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount, CharacterDB.count_value.bind(_fail), true)
 		ItemDef.Type.CONSUMABLE:
 			var effect = raw.get("effect", {})
 			if not (effect is Dictionary) or effect.is_empty():

@@ -2233,6 +2233,10 @@ func _run() -> void:
 	await _test_shield_hits_config()
 	await _test_shield_hits_rules()
 	await _test_shield_hits_ui()
+	print("=== shield sources (task 81): shields from lasting sources - worn gear / learned passives / traits (time, cooldown, when hit, one record per source) and shields carried by a monster's buff - the config and its validation, rules, status strip / tooltips / names above monsters ===")
+	await _test_shield_sources_config()
+	await _test_shield_sources_rules()
+	await _test_shield_sources_ui()
 	print("=== heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI) ===")
 	await _test_heat_config()
 	await _test_heat_rules()
@@ -32154,13 +32158,13 @@ func _test_shields_config() -> void:
 	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := SkillDB.errors
 	var shield_what := " 的 shield 只能是 physical / magic 里的一个(护盾的种类, 也可以写成数组): '"
-	_check(bad.size() == 9 and _reports(bad, "技能 'v_heal_shield' 的 time 在 1 级的值 要 > 0")
+	_check(bad.size() == 8 and _reports(bad, "技能 'v_heal_shield' 的 time 在 1 级的值 要 > 0")
 		and _reports(bad, "技能 'v_bad_shield'" + shield_what + "nope'") and _reports(bad, "技能 'v_bad_only'" + shield_what + "nope'") and _reports(bad, "技能 'v_num_shield'" + shield_what + "7'")
 		and _reports(bad, "技能 'v_no_kind' 的 shield 要有 kind(护盾的种类)")
 		and _reports(bad, "技能 'v_bad_amount' 的 shield 的 amount 在 1 级的值 要 > 0: '0'")
 		and _reports(bad, "技能 'v_drop_amount' 的 shield 的 amount 在 5 级的值 要 > 0: '-20'")
-		and str(bad).count("里有不认识的字段") == 2 and not _reports(bad, "至少要一样") and not _reports(bad, "v_slash'"),
-		"SHIELD SKILL VALIDATION: a shield on a heal-only buff that has no time, a misspelled / numeric kind, an object without kind, an amount that is 0 at rank 1 or drops below 0 by the top rank, and a shield written on an attack / a passive skill are each reported once (9 in all); a broken shield alone is not also called an empty buff  %s" % str(bad))
+		and str(bad).count("里有不认识的字段") == 1 and not _reports(bad, "至少要一样") and not _reports(bad, "v_slash'"),
+		"SHIELD SKILL VALIDATION: a shield on a heal-only buff that has no time, a misspelled / numeric kind, an object without kind, an amount that is 0 at rank 1 or drops below 0 by the top rank, and a shield written on an attack skill are each reported once (8 in all; a passive may carry one since task 81); a broken shield alone is not also called an empty buff  %s" % str(bad))
 	_check(_shields_text(SkillDB.skill("v_ward").shields) == "0:200" and is_equal_approx((SkillDB.skill("v_ward").shields[0] as CharacterDB.ShieldSpec).amount.at(3), 280.0)
 		and is_equal_approx(SkillDB.skill("v_ward").buff_time.at(1), 10.0)
 		and _shields_text(SkillDB.skill("v_only_shield").shields) == "1:100" and SkillDB.skill("v_only_shield").stats.is_empty() and not SkillDB.skill("v_only_shield").heals
@@ -32168,7 +32172,7 @@ func _test_shields_config() -> void:
 		and _shields_text(SkillDB.skill("v_both").shields) == "1:300/0:300" and _shields_text(SkillDB.skill("v_heal_shield").shields) == "0:100" and SkillDB.skill("v_heal_shield").heals
 		and SkillDB.skill("v_bad_shield").shields.is_empty() and SkillDB.skill("v_bad_only").shields.is_empty() and SkillDB.skill("v_no_kind").shields.is_empty()
 		and SkillDB.skill("v_bad_amount").shields.is_empty() and SkillDB.skill("v_drop_amount").shields.is_empty()
-		and SkillDB.skill("v_atk_shield").shields.is_empty() and SkillDB.skill("v_passive_shield").shields.is_empty(),
+		and SkillDB.skill("v_atk_shield").shields.is_empty() and _shields_text(SkillDB.skill("v_passive_shield").shields) == "1:100",
 		"SHIELD SKILL CONFIG: a buff's shield reaches the skill with its amount (one kind or both in the order written; a per-rank amount; the default when only the kind is written); broken ones carry none")
 	var rows := _rows_of(SkillDB.value_lines(SkillDB.skill("v_both"), 1))
 	_check(rows["Duration"] == "6 s" and rows["Magic Shield"] == "Absorbs 300 magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time"
@@ -33710,6 +33714,1181 @@ func _test_shield_hits_ui() -> void:
 	_check(SkillDB.errors.is_empty() and not SkillDB.has("v_ward"), "SHIELD HITS UI: the real skill table is back after the test one")
 
 	# ---- 截图脚本要能编译: 整套测试只有这一份读它——合并两个任务的改动时它被手解坏过(默认的那一支丢了 `_:` 和右括号), 整套测试照样全绿、截图一张都拍不了
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+# ================================================================================ 护盾的别的来源(任务 81)
+## 测试里现搭的一个常驻来源的护盾(装备 / 被动 / 特性的 shield, 任务 81): amount 是每一层的盾值(hits > 0 的改成按次数的: 每一层挡 hits 下)、layers 层数、
+## time 挂上之后持续几秒(0 = 没有时间限制)、cooldown 没了之后几秒内不再挂(0 = 不自己回来)、on_hit 挨了一下才挂; 每一级都一样
+func _kept(kind: int, amount: int, layers := 1, time := 0.0, cooldown := 0.0, on_hit := false, hits := 0) -> CharacterDB.ShieldSpec:
+	var s := CharacterDB.ShieldSpec.new()
+	s.kind = kind
+	s.amount = CharacterDB._fixed(float(amount))
+	s.hits = CharacterDB._fixed(float(hits)) if hits > 0 else null
+	s.layers = CharacterDB._fixed(float(layers))
+	s.time = time
+	s.cooldown = cooldown
+	s.on_hit = on_hit
+	return s
+
+## 一串护盾的 time / cooldown / on_hit 写成一串字(比较用): "0/0/0" = 没有时间限制、没有冷却、不是挨打才挂; 几个的用 ; 隔开
+func _life_text(list: Array) -> String:
+	var parts: PackedStringArray = []
+	for s in list:
+		parts.append("%s/%s/%d" % [CharacterDB._shown(s.time), CharacterDB._shown(s.cooldown), 1 if s.on_hit else 0])
+	return ";".join(parts)
+
+## 真的道具表 + 几件带护盾的探针装备(只在内存里, 不写盘)。读档按 id 从表里找道具, 所以规则 / 界面的测试都从这里拿:
+##   v_stone_coat  上衣  物理护盾 100(没有时间限制、没有冷却)      v_other_coat  上衣  同上(另一件: 另一个来源)
+##   v_big_coat    上衣  物理护盾 300 x 2 层                        v_worn_coat   上衣  魔法护盾 200, 会磨损(20 耐久)
+##   v_cool_ring   戒指  魔法护盾 100, 冷却 5 秒                    v_timed_ring  戒指  魔法护盾 100, 4 秒
+##   v_cycle_ring  戒指  魔法护盾 100, 4 秒、冷却 2 秒              v_small_ring  戒指  魔法护盾 60
+##   v_ward_ring   戒指  魔法护盾 120, 3 秒、冷却 30 秒、挨打才挂(DNF 手游那一种)
+##   v_plain_ring  戒指  魔法护盾 100(没有时间限制)                 v_ward_only   戒指  只有护盾、没有属性: 物理护盾 2 下 x 2 层
+##   v_plain_coat  上衣  物理护盾 100(重算 / 死了那一节用: 前面的大衣碎过了, 同一个来源穿回来不是新的)   v_fresh_coat  上衣  物理护盾 300 x 2 层(读档那一节用)
+## 用完 ItemDB._reset() 再 ensure_loaded() 读回真的
+func _shield_gear_items() -> Dictionary:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	d["items"].append_array([
+		{"id": "v_stone_coat", "name": "V Stone Coat", "type": "equipment", "slot": "top", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "physical", "amount": 100}},
+		{"id": "v_other_coat", "name": "V Other Coat", "type": "equipment", "slot": "top", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "physical", "amount": 100}},
+		{"id": "v_big_coat", "name": "V Big Coat", "type": "equipment", "slot": "top", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "physical", "amount": 300, "layers": 2}},
+		{"id": "v_worn_coat", "name": "V Worn Coat", "type": "equipment", "slot": "top", "level": 1, "rarity": "common", "icon": "res://icon.svg", "durability": 20, "shield": {"kind": "magic", "amount": 200}},
+		{"id": "v_cool_ring", "name": "V Cool Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "magic", "amount": 100, "cooldown": 5}},
+		{"id": "v_timed_ring", "name": "V Timed Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "magic", "amount": 100, "time": 4}},
+		{"id": "v_cycle_ring", "name": "V Cycle Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "magic", "amount": 100, "time": 4, "cooldown": 2}},
+		{"id": "v_small_ring", "name": "V Small Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "magic", "amount": 60}},
+		{"id": "v_ward_ring", "name": "V Ward Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "magic", "amount": 120, "time": 3, "cooldown": 30, "on": "hit"}},
+		{"id": "v_plain_ring", "name": "V Plain Ring", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "magic", "amount": 100}},
+		{"id": "v_ward_only", "name": "V Ward Only", "type": "equipment", "slot": "ring", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "physical", "hits": 2, "layers": 2}},
+		{"id": "v_plain_coat", "name": "V Plain Coat", "type": "equipment", "slot": "top", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "physical", "amount": 100}},
+		{"id": "v_fresh_coat", "name": "V Fresh Coat", "type": "equipment", "slot": "top", "level": 1, "rarity": "common", "icon": "res://icon.svg", "shield": {"kind": "physical", "amount": 300, "layers": 2}},
+	])
+	return d
+
+## 把上面那一份喂给 ItemDB 重读一遍(同 _use_skills)
+func _use_shield_gear() -> void:
+	ItemDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB._parse(_shield_gear_items())
+	ItemDB._loaded = true
+
+## 把道具表里的一件装备穿到人物身上(先放进物品栏)
+func _wear(player: Player, id: String) -> void:
+	var inv := player.inventory
+	if _ref_of(inv, id) == null:
+		inv.add(ItemDB.item(id))   # 物品栏里没有才新添一件: 每穿一次添一件的话装备页会塞满, 后面脱都脱不下来(脱下的没地方放)
+	inv.equip_from(_ref_of(inv, id))
+
+## 一份改过的技能表(常驻护盾的规则 / 界面测试用): Second Wind 的格子换成被动 v_skin(盾值 [100, 50], 8 秒、冷却 4 秒, 另带属性加成), 右下角空着的两个格子
+## 放只带魔法护盾的增益 v_ward(盾值 100, 8 秒)和被动 v_skin_hits([2, 1] 下 x 2 层, 冷却 6 秒, 没有属性加成)。用完 SkillDB._reset() 再 ensure_loaded()
+func _shield_source_skills() -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		if str(s["id"]) == "second_wind":
+			list.append({"id": "v_skin", "name": "V Stone Skin", "type": "passive", "desc": "Probe.", "max_rank": 3, "req_level": 1, "req_sp": 1, "requires": [], "pos": [4, 1], "icon": "res://icon.svg", "stats": {"def": 2},
+				"shield": {"kind": "physical", "amount": [100, 50], "time": 8, "cooldown": 4}})
+			continue
+		list.append(s)
+	list.append_array([
+		{"id": "v_ward", "name": "V Ward", "type": "buff", "icon": "res://icon.svg", "pos": [4, 6], "mp": 5, "time": 8, "shield": "magic"},
+		{"id": "v_skin_hits", "name": "V Ward Skin", "type": "passive", "desc": "Probe.", "max_rank": 3, "req_level": 1, "req_sp": 1, "requires": [], "pos": [4, 7], "icon": "res://icon.svg",
+			"shield": {"kind": "magic", "hits": [2, 1], "layers": 2, "cooldown": 6}},
+	])
+	sd["skills"] = list
+	return sd
+
+## 一份改过的特性表(同上): v_guard(盾值 [80, 40], 5 秒、冷却 3 秒, 另带力量)、v_ward_only(只带按次数的盾: 3 下 x 2 层, 没有冷却)、v_layers(层数按级: [1, 1])。用完 TraitDB._reset() 再 ensure_loaded()
+func _shield_source_traits() -> Dictionary:
+	var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TraitDB.PATH))
+	td["traits"].append_array([
+		{"id": "v_guard", "name": "V Guard", "desc": "Probe.", "points": "qp", "max": 3, "cost": 1, "stats": {"str": 2}, "shield": {"kind": "physical", "amount": [80, 40], "time": 5, "cooldown": 3}},
+		{"id": "v_ward_only", "name": "V Ward Only", "desc": "Probe.", "points": "tp", "max": 1, "cost": 1, "shield": {"kind": "magic", "hits": 3, "layers": 2}},
+		{"id": "v_layers", "name": "V Layers", "desc": "Probe.", "points": "qp", "max": 3, "cost": 1, "shield": {"kind": "magic", "amount": 30, "layers": [1, 1]}},
+	])
+	return td
+
+## 怪物招里增益段带护盾的探针(只在内存里, 不写盘): v_warden 三个增益技能(0 给自己上带 300 盾值 x 2 层物理护盾的增益, 6 秒, 霸体 / 1 给周围的同队上带 200 盾值
+## 魔法护盾的增益, 4 秒 / 2 给周围的同队上只带护盾的增益(物理护盾 2 下 x 2 层), 3 秒), v_grunt 一只挨打的同队
+func _shield_move_probes() -> Array:
+	return [
+		{"id": "v_warden", "name": "V Warden", "scene": "res://scenes/ogre.tscn", "hp": 600, "cost": 10, "move_speed": 0.0,
+			"skills": [
+				{"name": "V Stone Skin", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "V Stone Skin", "time": 6.0, "stats": {"def": 20.0}, "armor": true, "shield": {"kind": "physical", "amount": 300, "layers": 2}}}]},
+				{"name": "V Circle Ward", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "target": "allies", "radius": [120, 40], "buff": {"name": "V Circle Ward", "time": 4.0, "stats": {"atk": 10.0}, "shield": {"kind": "magic", "amount": 200}}}]},
+				{"name": "V Ward Word", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "target": "allies", "radius": [120, 40], "buff": {"name": "V Ward Word", "time": 3.0, "shield": {"kind": "physical", "hits": 2, "layers": 2}}}]},
+			]},
+		{"id": "v_grunt", "name": "V Grunt", "scene": "res://scenes/slime.tscn", "hp": 200, "cost": 5, "move_speed": 0.0, "attack": {"box": [5, 0, 126, 71], "damage": 10}},
+	]
+
+## 真的怪物表 + 上面那几个探针(同 _use_trigger_probes)。用完 MonsterDB._reset() 再 ensure_loaded()
+func _use_shield_move_probes() -> void:
+	MonsterDB.ensure_loaded()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	data["monsters"].append_array(_shield_move_probes())
+	MonsterDB._reset()
+	MonsterDB._parse(data)
+	MonsterDB._loaded = true
+
+
+# ---------------------------------------------------------------- 护盾的别的来源(任务 81): 配置
+## 常驻来源的护盾对象里多写的三个(time / cooldown / on)的读法和校验、装备 / 被动技能 / 特性 / 怪物招里增益段的 shield、提示框里的那几句(英文 / 中文)、
+## 怪物招里增益段的盾值放大(只乘盾值、不碰怪物表)、真的表里一处都没写
+func _test_shield_sources_config() -> void:
+	var PHYSICAL: int = CharacterDB.Shield.PHYSICAL
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	CharacterDB.ensure_loaded()
+
+	# ---- parse_shields 的 lasting: 常驻来源的护盾对象里能多写 time / cooldown / on; 别的来源写了是"不认识的字段"
+	var errs: Array = []
+	var amount_of := func(v, _where: String) -> SkillDef.Scaled:
+		if not (v is int or v is float) or float(v) <= 0.0:
+			return null
+		return CharacterDB._fixed(float(v))
+	var count_of := CharacterDB.count_value.bind(_collect(errs))
+	var parse := func(v, lasting: bool) -> String:
+		errs.clear()
+		var specs: Array[CharacterDB.ShieldSpec] = CharacterDB.parse_shields(v, "X 的 shield", _collect(errs), amount_of, count_of, lasting)
+		return "%s|%s|%d" % [_shields_text(specs), _life_text(specs), errs.size()]
+	var unknown := "X 的 shield 里有不认识的字段 '%s'(可以用的是 [kind, amount, hits, layers])"
+	_check(parse.call({"kind": "magic", "amount": 100, "time": 5}, false) == "1:100|0/0/0|1" and _first_err(errs) == unknown % "time"
+		and parse.call({"kind": "magic", "amount": 100, "time": 5}, true) == "1:100|5/0/0|0",
+		"LASTING KEYS: an ordinary shield (a buff's / a potion's / a monster's) may not carry time - an unknown field, reported once, the shield itself still reads; a lasting source's takes it (lasting = true)")
+	parse.call({"kind": "magic", "amount": 100, "cooldown": 30, "on": "hit"}, false)
+	var two_keys := str(errs)
+	_check(two_keys == str([unknown % "cooldown", unknown % "on"]) and parse.call({"kind": "magic", "amount": 100, "time": 5, "cooldown": 30, "on": "hit"}, true) == "1:100|5/30/1|0"
+		and parse.call({"kind": "physical", "hits": 2, "layers": 2, "time": 2.5, "cooldown": 0}, true) == "0:2 hitsx2|2.5/0/0|0"
+		and parse.call(["magic", {"kind": "physical", "amount": 80, "time": 6}], true) == "1:100/0:80|0/0/0;6/0/0|0",
+		"LASTING KEYS: ...nor cooldown or on - each its own report, the list of allowed keys being the four ordinary ones; a lasting shield reads all three (cooldown 0 is a value), a kind written as a bare string carries none")
+	_check(parse.call(["magic", {"kind": "magic", "amount": 500, "time": 6}], true) == "1:100|0/0/0|0",
+		"LASTING KEYS: a kind written twice in the array - a bare string and then an object - is kept once, the first as ever, and nothing is reported")
+	_check(parse.call({"kind": "magic", "time": 0}, true) == "1:100|0/0/0|1" and _first_err(errs) == "X 的 shield 的 time 要是一个大于 0 的数(护盾挂上之后持续几秒; 不写 = 没有时间限制): '0'"
+		and parse.call({"kind": "magic", "time": -2}, true) == "1:100|0/0/0|1" and parse.call({"kind": "magic", "time": "5"}, true) == "1:100|0/0/0|1" and parse.call({"kind": "magic", "time": true}, true) == "1:100|0/0/0|1",
+		"LASTING KEYS: a time of 0, a negative one, a string or a boolean is reported once (whole numbers without '.0') and reads as not written - no time limit")
+	_check(parse.call({"kind": "magic", "cooldown": -1}, true) == "1:100|0/0/0|1" and _first_err(errs) == "X 的 shield 的 cooldown 要是一个 >= 0 的数(护盾没了之后几秒内不再挂; 不写 = 0): '-1'"
+		and parse.call({"kind": "magic", "cooldown": true}, true) == "1:100|0/0/0|1" and parse.call({"kind": "magic", "cooldown": "30"}, true) == "1:100|0/0/0|1",
+		"LASTING KEYS: a negative, a boolean or a string for the cooldown is reported once and reads as 0")
+	_check(parse.call({"kind": "magic", "on": "attack"}, true) == "1:100|0/0/0|1" and _first_err(errs) == "X 的 shield 的 on 只能是 hit(挨了一下才挂上; 不写 = 来源生效 / 冷却一完就挂): 'attack'"
+		and parse.call({"kind": "magic", "on": true}, true) == "1:100|0/0/0|1" and parse.call({"kind": "magic", "on": "Hit"}, true) == "1:100|0/0/0|1",
+		"LASTING KEYS: on takes exactly the word hit - anything else is reported once and reads as not written")
+	var full: CharacterDB.ShieldSpec = CharacterDB.parse_shields({"kind": "magic", "amount": 100, "time": 5, "cooldown": 30, "on": "hit"}, "X", _quiet(), amount_of, count_of, true)[0]
+	var plain := _ward(PHYSICAL, 200.0)
+	var copy := full.copy()
+	var grown := plain.copy(CharacterDB._fixed(400.0))
+	_check(full.time == 5.0 and full.cooldown == 30.0 and full.on_hit and plain.time == 0.0 and plain.cooldown == 0.0 and not plain.on_hit
+		and copy.kind == MAGIC and copy.amount.at(1) == 100.0 and copy.time == 5.0 and copy.cooldown == 30.0 and copy.on_hit and copy.amount != full.amount
+		and grown.kind == PHYSICAL and grown.amount.at(1) == 400.0 and not grown.on_hit and plain.amount.at(1) == 200.0 and grown.amount != plain.amount,
+		"SHIELD COPY: a copy carries kind, amount and the three lasting keys and owns its own Scaled values; with a new amount it is a copy with that amount and the original is untouched")
+	_check(CharacterDB.shield_life_text(plain) == "" and CharacterDB.shield_life_text(full) == "  ·  5 s  ·  cooldown 30 s  ·  when hit"
+		and CharacterDB.shield_life_text(_kept(MAGIC, 100, 1, 2.5)) == "  ·  2.5 s" and CharacterDB.shield_life_text(_kept(MAGIC, 100, 1, 0.0, 1.5)) == "  ·  cooldown 1.5 s"
+		and CharacterDB.shield_life_text(_kept(MAGIC, 100, 1, 0.0, 0.0, true)) == "  ·  when hit",
+		"LASTING TEXT: time, cooldown and when hit are written after the shield's own line, in that order, only what was written (a fraction keeps its decimal)")
+	_check(CharacterDB.shield_rank_text(_kept(MAGIC, 100), 1, 1) == "Absorbs 100 magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time" and CharacterDB.shield_rank_text(_kept(PHYSICAL, 200, 1, 0.0, 0.0, true, 2), 1, 1) == "Blocks 2 physical hits  ·  Super Armor  ·  when hit",
+		"LASTING TEXT: shield_rank_text is the shield's line (as the buff tooltips always wrote it) plus the lasting part - nothing added for a plain one")
+
+	# ---- 装备: 穿着就生效的护盾(常驻的); 盾值是固定的数(不能写成对); 对象里多写的三个同上; 别的类型写了不算
+	var icon := "res://icon.svg"
+	var gear := func(id: String, slot: String, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "type": "equipment", "slot": slot, "level": 1, "rarity": "common", "icon": "res://icon.svg"}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}, {"id": "top", "name": "Coat", "durability": 32, "wear": "hit"}, {"id": "ring", "name": "Ring"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			gear.call("v_ring", "ring", {"stats": {"atk": 4}, "shield": {"kind": "magic", "amount": 120, "time": 3, "cooldown": 30, "on": "hit"}}),
+			gear.call("v_coat", "top", {"shield": ["physical", {"kind": "magic", "amount": 80}]}),
+			gear.call("v_pair", "ring", {"shield": {"kind": "magic", "amount": [100, 20]}}),
+			gear.call("v_bad", "ring", {"shield": {"kind": "magic", "amount": 100, "time": -1, "on": "attack"}}),
+			gear.call("v_broken", "ring", {"shield": {"kind": "magic", "amount": 0}}),
+			{"id": "v_potion", "name": "V Potion", "type": "consumable", "rarity": "common", "icon": icon, "shield": "magic", "effect": {"hp": 10}},
+		],
+	})
+	ItemDB._loaded = true
+	var ibad := ItemDB.errors
+	_check(ItemDB.ids().size() == 6 and ibad.size() == 4 and _reports(ibad, "道具 'v_pair' 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '[100, 20]'")
+		and _reports(ibad, "道具 'v_bad' 的 shield 的 time 要是一个大于 0 的数(护盾挂上之后持续几秒; 不写 = 没有时间限制): '-1'")
+		and _reports(ibad, "道具 'v_bad' 的 shield 的 on 只能是 hit(挨了一下才挂上; 不写 = 来源生效 / 冷却一完就挂): 'attack'")
+		and _reports(ibad, "道具 'v_broken' 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '0'"),
+		"GEAR SHIELD VALIDATION: a per-rank pair (gear takes a plain number), a negative time, a wrong trigger word and a zero amount are each reported once  %s" % str(ibad))
+	_check(ItemDB.item("v_ring") != null and _shields_text(ItemDB.item("v_ring").shields) == "1:120" and _life_text(ItemDB.item("v_ring").shields) == "3/30/1" and ItemDB.item("v_ring").stats.has("atk")
+		and _shields_text(ItemDB.item("v_coat").shields) == "0:100/1:80" and _life_text(ItemDB.item("v_coat").shields) == "0/0/0;0/0/0" and ItemDB.item("v_coat").stats.is_empty(),
+		"GEAR SHIELD CONFIG: an item's shield reaches its def with the three lasting keys, next to its stats; both kinds in the order written; a shield alone is a valid piece of gear")
+	_check(_shields_text(ItemDB.item("v_pair").shields) == "" and _shields_text(ItemDB.item("v_broken").shields) == ""
+		and _shields_text(ItemDB.item("v_bad").shields) == "1:100" and _life_text(ItemDB.item("v_bad").shields) == "0/0/0"
+		and ItemDB.item("v_potion") != null and ItemDB.item("v_potion").shields.is_empty(),
+		"GEAR SHIELD CONFIG: broken ones carry none; a bad time / trigger reads as not written; a shield written on a consumable is not a gear shield (nothing reported, nothing carried)")
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 80, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (80 items)")
+
+	# ---- 被动技能: 盾值 / 次数 / 层数按级线性, 对象里多写的三个同上; 只带护盾的也行(没有 stats); 写坏了只报那一条
+	var n := [0]
+	var passive := func(id: String, extra := {}) -> Dictionary:
+		n[0] += 1
+		var raw := {"id": id, "name": id.capitalize(), "type": "passive", "desc": "Probe.", "max_rank": 3, "req_level": 1, "req_sp": 1, "requires": [], "pos": [n[0] % 5, 6 + n[0] / 5], "icon": icon}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	SkillDB._reset()
+	SkillDB._parse({"basic": {"ground": [{}], "air": {}}, "skills": [
+		passive.call("v_skin", {"stats": {"def": 2}, "shield": {"kind": "physical", "amount": [100, 50], "time": 8, "cooldown": 4}}),
+		passive.call("v_only", {"shield": "magic"}),
+		passive.call("v_hits", {"shield": {"kind": "magic", "hits": [2, 1], "layers": [2, 1], "on": "hit"}}),
+		passive.call("v_bad_time", {"shield": {"kind": "magic", "time": 0}}),
+		passive.call("v_bad_shield", {"shield": {"kind": "magic", "amount": -5}}),
+		passive.call("v_nothing", {}),
+		{"id": "v_buff_life", "name": "V Buff Life", "type": "buff", "icon": icon, "pos": [0, 1], "time": 8, "shield": {"kind": "magic", "time": 5}},
+	]})
+	SkillDB._loaded = true
+	var sbad := SkillDB.errors
+	_check(sbad.size() == 5 and _reports(sbad, "技能 'v_bad_time' 的 shield 的 time 要是一个大于 0 的数(护盾挂上之后持续几秒; 不写 = 没有时间限制): '0'")
+		and _reports(sbad, "技能 'v_bad_shield' 的 shield 的 amount 在 1 级的值 要 > 0: '-5'") and _reports(sbad, "技能 'v_bad_shield' 的 shield 的 amount 在 3 级的值 要 > 0: '-5'")
+		and _reports(sbad, "技能 'v_nothing' 的 stats 是空的(至少要有一项属性加成)")
+		and _reports(sbad, "技能 'v_buff_life' 的 shield 里有不认识的字段 'time'(可以用的是 [kind, amount, hits, layers])"),
+		"PASSIVE SHIELD VALIDATION: a zero time on a passive's shield, a negative amount, a passive with neither stats nor a shield and time written on a buff's shield are each reported (a negative amount at both of the ranks it is wrong for); a passive whose shield is broken is not also called empty (5 in all)  %s" % str(sbad))
+	var v_skin: SkillDef = SkillDB.skill("v_skin")
+	var v_hits: SkillDef = SkillDB.skill("v_hits")
+	_check(v_skin != null and _shields_text(v_skin.shields) == "0:100" and _life_text(v_skin.shields) == "8/4/0" and v_skin.shields[0].amount.at(3) == 200.0 and v_skin.stats.has("def")
+		and _shields_text(SkillDB.skill("v_only").shields) == "1:100" and SkillDB.skill("v_only").stats.is_empty()
+		and v_hits != null and _shields_text(v_hits.shields) == "1:2 hitsx2" and _life_text(v_hits.shields) == "0/0/1" and v_hits.shields[0].hits.at(3) == 4.0 and v_hits.shields[0].layers_at(3) == 4,
+		"PASSIVE SHIELD CONFIG: a passive's shield reaches it with per-rank amount / hits / layers and the lasting keys; a passive may carry a shield and nothing else")
+	_check(_shields_text(SkillDB.skill("v_bad_shield").shields) == "" and SkillDB.skill("v_bad_shield").stats.is_empty()
+		and _shields_text(SkillDB.skill("v_bad_time").shields) == "1:100" and _life_text(SkillDB.skill("v_bad_time").shields) == "0/0/0",
+		"PASSIVE SHIELD CONFIG: a broken shield carries none (the passive itself is still there); a bad time reads as not written")
+	var lines_of := func(id: String, rank: int) -> Dictionary:
+		var d: SkillDef = SkillDB.skill(id)
+		return _rows_of(SkillDB.value_lines(d, rank)) if d != null else {}
+	_check(lines_of.call("v_skin", 1).get("Physical Shield") == "Absorbs 100  (150) physical damage  ·  Super Armor  ·  8 s  ·  cooldown 4 s"
+		and lines_of.call("v_skin", 3).get("Physical Shield") == "Absorbs 200 physical damage  ·  Super Armor  ·  8 s  ·  cooldown 4 s"
+		and lines_of.call("v_hits", 1).get("Magic Shield") == "Blocks 2  (3) magic hits  ·  2  (3) layers  ·  no control / debuff from magic hits  ·  no magic damage over time  ·  when hit"
+		and lines_of.call("v_only", 1).get("Magic Shield") == "Absorbs 100  (100) magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time",
+		"PASSIVE SHIELD TEXT: a passive's tooltip row says the shield as at this rank (the next rank in brackets), then how it comes and how long it stays")
+	I18n.set_locale("zh_CN")
+	var zh_skin := str(lines_of.call("v_skin", 1).get("物理护盾"))
+	var zh_hits := str(lines_of.call("v_hits", 1).get("魔法护盾"))
+	var zh_life := CharacterDB.shield_life_text(_kept(MAGIC, 100, 1, 3.0, 30.0, true))
+	I18n.set_locale("en")
+	_check(zh_skin == "吸收 100  (150) 点物理伤害  ·  霸体  ·  8 秒  ·  冷却 4 秒" and zh_hits == "抵挡 2  (3) 次魔法攻击  ·  2  (3) 层  ·  魔法攻击的控制 / 减益无效  ·  魔法持续伤害无效  ·  挨打时触发"
+		and zh_life == "  ·  3 秒  ·  冷却 30 秒  ·  挨打时触发",
+		"PASSIVE SHIELD TEXT: translated (Chinese here) - the tooltip rows and the lasting part")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and not SkillDB.has("v_skin"), "PASSIVE SHIELD VALIDATION: the real skill table is back after the test one")
+
+	# ---- 特性: 盾值 / 次数 / 层数按级线性, 对象里多写的三个同上; 和属性加成 / 强化技能都能一起写、只带护盾的也行; 三样都没有的照旧报
+	var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TraitDB.PATH))
+	td["traits"] = [
+		{"id": "v_guard", "name": "V Guard", "desc": "Probe.", "points": "qp", "max": 3, "cost": 1, "stats": {"str": 2}, "shield": {"kind": "magic", "amount": [50, 10], "layers": 2, "time": 6, "cooldown": 9, "on": "hit"}},
+		{"id": "v_only", "name": "V Only", "desc": "Probe.", "points": "qp", "max": 1, "shield": "physical"},
+		{"id": "v_edge", "name": "V Edge", "desc": "Probe.", "points": "tp", "max": 2, "reinforce": {"skill": "rising_slash", "per": 8}, "shield": {"kind": "physical", "amount": 80}},
+		{"id": "v_bad_time", "name": "V Bad Time", "desc": "Probe.", "points": "qp", "stats": {"str": 1}, "shield": {"kind": "magic", "time": "6"}},
+		{"id": "v_zero", "name": "V Zero", "desc": "Probe.", "points": "qp", "max": 3, "shield": {"kind": "magic", "amount": [0, 10]}},
+		{"id": "v_both", "name": "V Both", "desc": "Probe.", "points": "qp", "stats": {"str": 1}, "reinforce": {"skill": "rising_slash", "per": 8}, "shield": "magic"},
+		{"id": "v_nothing", "name": "V Nothing", "desc": "Probe.", "points": "qp"},
+	]
+	_use_traits(td)
+	var tbad := TraitDB.errors
+	_check(tbad.size() == 4 and _reports(tbad, "traits[3] 'v_bad_time' 的 shield 的 time 要是一个大于 0 的数(护盾挂上之后持续几秒; 不写 = 没有时间限制): '6'")
+		and _reports(tbad, "traits[4] 'v_zero' 的 shield 的 amount 在每一级都要 > 0(盾值: 护盾一共能吸收多少伤害): '[0, 10]'")
+		and _reports(tbad, "traits[5] 'v_both' 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种(只能写一种), 这一项不要了")
+		and _reports(tbad, "traits[6] 'v_nothing' 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种, 这一项不要了"),
+		"TRAIT SHIELD VALIDATION: a string for the time, an amount that is 0 at rank 1, stats together with reinforce (still one of the two, shield or no shield) and a trait with none of the three are each reported once  %s" % str(tbad))
+	var guard := TraitDB.def("v_guard")
+	_check(guard != null and _shields_text(guard.shields) == "1:50x2" and guard.shields[0].amount.at(3) == 70.0 and _life_text(guard.shields) == "6/9/1" and guard.stats.has("str")
+		and _shields_text(TraitDB.def("v_only").shields) == "0:100" and _shields_text(TraitDB.def("v_zero").shields) == "" and TraitDB.def("v_zero") != null
+		and _shields_text(TraitDB.def("v_bad_time").shields) == "1:100" and _life_text(TraitDB.def("v_bad_time").shields) == "0/0/0",
+		"TRAIT SHIELD CONFIG: a trait's shield reaches it per rank with the lasting keys, next to its stats; a trait may carry a shield alone; broken ones carry none")
+	_check(TraitDB.effect_text(guard, 1) == "Strength +2  (+2)  ·  Magic Shield  Absorbs 50  (60) magic damage  ·  2 layers  ·  no control / debuff from magic hits  ·  no magic damage over time  ·  6 s  ·  cooldown 9 s  ·  when hit"
+		and TraitDB.effect_text(TraitDB.def("v_only"), 0) == "Physical Shield  Absorbs 100 physical damage  ·  Super Armor"
+		and TraitDB.effect_text(TraitDB.def("v_edge"), 1) == "Rising Slash damage  +8%  (+16%)  ·  Physical Shield  Absorbs 80  (80) physical damage  ·  Super Armor"
+		and TraitDB.effect_text(guard, 2) == "Strength +2  (+2)  ·  Magic Shield  Absorbs 60  (70) magic damage  ·  2 layers  ·  no control / debuff from magic hits  ·  no magic damage over time  ·  6 s  ·  cooldown 9 s  ·  when hit"
+		and TraitDB.effect_text(TraitDB.def("v_edge"), 2) == "Rising Slash damage  +16%  ·  Physical Shield  Absorbs 80 physical damage  ·  Super Armor",
+		"TRAIT SHIELD TEXT: the trait window's line appends the shield's row after the stats / the reinforcement as at the shown rank (the next rank in brackets); an unlearned trait reads rank 1; at rank 2 the shield reads rank 2 (60, 70 next) while a flat stat bonus stays what it is, a fixed amount at the top rank has no brackets")
+	I18n.set_locale("zh_CN")
+	var zh_guard := TraitDB.effect_text(guard, 1)
+	I18n.set_locale("en")
+	_check(zh_guard == "力量 +2  (+2)  ·  魔法护盾  吸收 50  (60) 点魔法伤害  ·  2 层  ·  魔法攻击的控制 / 减益无效  ·  魔法持续伤害无效  ·  6 秒  ·  冷却 9 秒  ·  挨打时触发", "TRAIT SHIELD TEXT: translated (Chinese here)")
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	_check(TraitDB.errors.is_empty() and not TraitDB.has("v_guard"), "TRAIT SHIELD VALIDATION: the real trait table is back after the test one")
+
+	# ---- 怪物招里的增益段: buff 里能带 shield(写法 / 盾值同怪物条目的: 固定的数), 持续 = 增益的 time(不写 = 1 秒); 只带护盾的增益也行(名字还是要的)
+	var mon := func(id: String, extra := {}) -> Dictionary:
+		var raw := {"id": id, "name": id.capitalize(), "hp": 600, "cost": 20, "scene": "res://scenes/ogre.tscn"}
+		for k in extra:
+			raw[k] = extra[k]
+		return raw
+	DropDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		mon.call("v_warden", {"skills": [
+			{"name": "V Ward", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "V Ward", "time": 6, "stats": {"def": 20}, "armor": true, "shield": {"kind": "physical", "amount": 300, "layers": 2}}}]},
+			{"name": "V Only", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "V Only", "time": 3, "shield": ["magic", {"kind": "physical", "hits": 2}]}}]},
+			{"name": "V Bad Pair", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "V Bad Pair", "time": 3, "shield": {"kind": "magic", "amount": [100, 20]}}}]},
+			{"name": "V Bad Time", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "V Bad Time", "time": 3, "shield": {"kind": "magic", "time": 5}}}]},
+			{"name": "V No Name", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"shield": "magic"}}]},
+			{"name": "V Heal Only", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "heal": 10}]},
+			{"name": "V Bad Hit Pair", "duration": 0.4, "cooldown": 1, "hits": [{"kind": "buff", "from": 0.2, "buff": {"name": "V Bad Hit Pair", "time": 3, "shield": {"kind": "physical", "hits": [2, 1]}}}]},
+		]}),
+	]})
+	MonsterDB._loaded = true
+	var mbad := MonsterDB.errors
+	_check(MonsterDB.ids().size() == 1 and mbad.size() == 7 and _reports(mbad, "的 skills[2] 的 hits[0] 的 buff 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '[100, 20]'")
+		and _reports(mbad, "的 skills[2] 的 hits[0]: 增益的那一段要写 buff(给目标上的增益)或者 heal(回目标最大生命的百分之几), 不然什么都不做")
+		and _reports(mbad, "的 skills[3] 的 hits[0] 的 buff 的 shield 里有不认识的字段 'time'(可以用的是 [kind, amount, hits, layers])")
+		and _reports(mbad, "的 skills[4] 的 hits[0] 的 buff: 增益要有 name(英文名, 显示在目标头顶)")
+		and _reports(mbad, "的 skills[4] 的 hits[0]: 增益的那一段要写 buff(给目标上的增益)或者 heal(回目标最大生命的百分之几), 不然什么都不做")
+		and _reports(mbad, "的 skills[6] 的 hits[0] 的 buff 的 shield 的 hits 要是一个 >= 1 的整数: '[2, 1]'")
+		and _reports(mbad, "的 skills[6] 的 hits[0]: 增益的那一段要写 buff(给目标上的增益)或者 heal(回目标最大生命的百分之几), 不然什么都不做"),
+		"MONSTER BUFF SHIELD VALIDATION: a per-rank pair for the amount and one for the hit count (a monster's buff takes plain numbers) and time inside the shield object are each reported once; a buff whose only shield is broken and a nameless one are dropped as any empty buff is (their usual reports; 7 in all)  %s" % str(mbad))
+	var warden := MonsterDB.monster("v_warden")
+	_check(warden != null and warden.skills.size() == 4 and _shields_text(warden.skills[0].attack.buff["shield"]) == "0:300x2" and warden.skills[0].attack.buff["time"] == 6.0 and bool(warden.skills[0].attack.buff["armor"])
+		and _shields_text(warden.skills[1].attack.buff["shield"]) == "1:100/0:2 hits" and warden.skills[1].attack.buff["time"] == 3.0 and (warden.skills[1].attack.buff["stats"] as Dictionary).is_empty()
+		and not warden.skills[3].attack.buff.has("shield") and warden.skills[2].attack.buff["name"] == "V Bad Time" and _shields_text(warden.skills[2].attack.buff["shield"]) == "1:100",
+		"MONSTER BUFF SHIELD CONFIG: a buff segment's shield reaches its buff - fixed numbers, both kinds, hit shields - lasting the buff's time as written; a buff that carries only a shield is kept, the skills whose buff is gone (its only shield broken / no name) are gone with it, a wrong key inside a shield is reported but the shield itself still reads, a heal-only segment carries no shield key")
+	# 盾值放大: 只乘盾值(四舍五入, 至少 1), 次数 / 层数不动; 换成新的一份, 怪物表里的那一个不碰
+	var table_amount: float = warden.skills[0].attack.buff["shield"][0].amount.at(1) if warden != null else -1.0
+	var scaled: Monster = MonsterDB.spawn("v_warden")
+	scaled.scale_shields(2.5)
+	var ward: AttackDef = scaled.skills[0]
+	var only: AttackDef = scaled.skills[1]
+	_check(scaled.skills.size() == 4 and _shields_text(ward.buff["shield"]) == "0:750x2" and _shields_text(only.buff["shield"]) == "1:250/0:2 hits"
+		and warden.skills[0].attack.buff["shield"][0].amount.at(1) == table_amount and table_amount == 300.0 and warden.skills[1].attack.buff["shield"][1].hits.at(1) == 2.0,
+		"MONSTER BUFF SHIELD SCALING: scaling a spawned monster multiplies the amounts its buffs carry (300 -> 750, 100 -> 250) and leaves hit counts and layers alone - on the instance's own copy, the table's shield is untouched")
+	scaled.free()
+	var multi := AttackDef.new()
+	multi.kind = AttackDef.Kind.BUFF
+	multi.buff = {"name": "V Multi", "time": 2.0, "stats": {}, "armor": false, "shield": [_ward(MAGIC, 10.0)]}
+	var later := AttackDef.new()
+	later.kind = AttackDef.Kind.BUFF
+	later.buff = {"name": "V Multi 2", "time": 2.0, "stats": {}, "armor": false, "shield": [_ward(MAGIC, 30.0)]}
+	multi.segments.append(later)
+	multi.scale_shields(1.5)
+	_check(int(multi.buff["shield"][0].amount.at(1)) == 15 and int(multi.segments[0].buff["shield"][0].amount.at(1)) == 45, "MONSTER BUFF SHIELD SCALING: a move with later segments has those scaled too (rounding: 10 -> 15, 30 -> 45)")
+	var tiny := AttackDef.new()
+	tiny.kind = AttackDef.Kind.BUFF
+	tiny.buff = {"name": "V Tiny", "time": 2.0, "stats": {}, "armor": false, "shield": [_ward(MAGIC, 3.0)]}
+	tiny.scale_shields(0.1)
+	_check(int(tiny.buff["shield"][0].amount.at(1)) == 1, "MONSTER BUFF SHIELD SCALING: an amount never drops under 1")
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(MonsterDB.errors.is_empty() and not MonsterDB.has("v_warden"), "MONSTER BUFF SHIELD VALIDATION: the real monster table is back after the test one")
+
+	# ---- 真的表里没有这些(只做机制): 装备 / 被动技能 / 特性的 shield、怪物招里增益段的 shield 都还没写
+	var written := 0
+	for id in ItemDB.ids():
+		var def := ItemDB.item(id)
+		written += def.shields.size()
+	for id in SkillDB.ids():
+		written += SkillDB.skill(id).shields.size() if SkillDB.skill(id).type == SkillDef.Type.PASSIVE else 0
+	for t in TraitDB.traits():
+		written += t.shields.size()
+	for id in MonsterDB.ids():
+		var md := MonsterDB.monster(id)
+		for move in [md.attack] + md.skills.map(func(s) -> AttackDef: return s.attack):
+			if move != null and move.kind == AttackDef.Kind.BUFF:
+				written += (move.buff.get("shield", []) as Array).size()
+	_check(written == 0, "KEPT SHIELDS / MONSTER BUFF SHIELDS: nothing in the real item / skill / trait / monster tables uses them yet (mechanism only)")
+
+# ---------------------------------------------------------------- 护盾的别的来源(任务 81): 规则
+## 常驻来源的护盾(装备 / 被动技能 / 特性): 来源生效就挂上、来源没了就没、同一个来源是同一面盾(剩多少 / 碎过都记着, 不白补)、冷却 / 时间 / 挨打才挂、按等级、
+## 几个来源出一个(按次数的先、上限大的先)、磨损、和增益带的同一种合成一份(哪一边没了都按还撑着的重摆)、重算不改变 / 死了 / 重生 / 读档;
+## 怪物的招里增益段带的护盾(落在谁身上、跟着增益的时间、盾碎过才再放、放大、到点 / 同种的别的增益)
+func _test_shield_sources_rules() -> void:
+	var PHYSICAL: int = CharacterDB.Shield.PHYSICAL
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	_use_skills(_shield_source_skills())
+	_use_shield_gear()
+	_use_shield_move_probes()
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.item("v_stone_coat") != null and MonsterDB.monster("v_warden") != null,
+		"KEPT SHIELD: setup - the probe tables (a passive with a shield, gear with shields, a monster whose buffs carry shields) read clean  %s" % str(ItemDB.errors))
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var inv := player.inventory
+	var book := player.skills
+	_pacify(main)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var dummy := _spawn_monster(main, "slime", Vector2(700.0, lane))
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	await _step(2)
+	var hit_p := func(dmg: int) -> int:
+		return player.take_hit(dummy, Hitbox.new(dummy, AttackDef.make({"damage": dmg, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})))
+	var hit_m := func(dmg: int) -> int:
+		return player.take_hit(dummy, Hitbox.new(dummy, AttackDef.make({"damage": dmg, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})))
+	# 攻防都拨到 0 / 5000: 挨一下就是 AttackDef 写的数。穿装备 / 学技能 / 上增益都会重算能力, 之后要再拨一次
+	var exact := func() -> void:
+		player.max_hp = 5000
+		player.hp = 5000
+		player.defense = 0
+		player.magic_defense = 0
+	var calm := func() -> void:
+		player.hitstop = 0.0
+		player._enter_state(Entity.State.IDLE)
+		player.knockback = Vector2.ZERO
+		player.hurt_timer = 0.0
+	var log: Array = []
+	battle.shield_absorbed.connect(func(_e: Entity, kind: int, amount: int) -> void: log.append("absorbed %d %d" % [kind, amount]))
+	battle.shield_broken.connect(func(_e: Entity, kind: int) -> void: log.append("broken %d" % kind))
+	# 某个来源的记号里的一项(没有这个来源 / 这一项时是 nothing, 断言干净地红)
+	var has := func(who: String) -> bool:
+		return player._kept_shields.has(who)
+	var up := func(who: String) -> bool:
+		var k: Dictionary = player._kept_shields.get(who, {})
+		return bool(k.get("on", false)) and bool(k.get("up", false))
+	var wait := func(who: String) -> float:
+		var k: Dictionary = player._kept_shields.get(who, {})
+		return float(k["wait"]) if k.has("wait") else -1.0
+	var giver := func(kind: int) -> String:
+		return str(player._kept_giver.get(kind, ""))
+	exact.call()
+
+	# ---- 穿上就挂上(没有时间限制的直到被打碎), 脱下就没, 再穿上还是原来那一面
+	_check(player.shields.is_empty() and player._kept_shields.is_empty() and player._kept_giver.is_empty(), "KEPT SHIELD: setup - the starter gear carries no shield: nothing on, no source noted")
+	_wear(player, "v_stone_coat")
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and not player.has_shield(MAGIC) and player.has_super_armor() and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 100
+		and int(_shield_stat(player, PHYSICAL, "layers")) == 1 and _shield_stat(player, PHYSICAL, "left") < 0.0 and giver.call(PHYSICAL) == "item:v_stone_coat" and up.call("item:v_stone_coat"),
+		"KEPT SHIELD: putting on a coat whose entry carries a 100-point physical shield puts the shield up at once, for good (no time limit) - and it is super armour, as any physical shield")
+	inv.unequip("top")
+	_check(not player.has_shield(PHYSICAL) and player.shields.is_empty() and giver.call(PHYSICAL) == "" and not up.call("item:v_stone_coat"), "KEPT SHIELD: taking the coat off takes its shield off with it")
+	_wear(player, "v_stone_coat")
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 100, "KEPT SHIELD: ...and putting it back on brings back what it was - untouched, so all 100")
+
+	# ---- 碎了不回来(没写冷却): 自己不回来, 同一件脱了再穿也不回来(同一个来源的盾是同一面盾); 换一件是新的; 被吃过的穿回来还是剩的
+	log.clear()
+	var lost: int = hit_p.call(150)
+	_check(lost == 50 and player.hp == 4950 and not player.has_shield(PHYSICAL) and player.shields.is_empty() and not player.has_super_armor() and player.state == Entity.State.IDLE and player.hitstop == 0.0
+		and log == ["absorbed %d 100" % PHYSICAL, "broken %d" % PHYSICAL] and not up.call("item:v_stone_coat") and is_zero_approx(wait.call("item:v_stone_coat")),
+		"KEPT SHIELD: a 150 hit uses the 100-point shield up - 100 absorbed, 50 cost HP, no flinch on the way - the coat's shield counts as broken, with no cooldown written to wait out")
+	calm.call()
+	await _step(30)
+	player._tick_kept_shields(60.0)
+	_check(not player.has_shield(PHYSICAL), "KEPT SHIELD: a kept shield written without a cooldown does not come back by itself - not in half a second of play, not after a minute more")
+	inv.unequip("top")
+	_wear(player, "v_stone_coat")
+	exact.call()
+	_check(not player.has_shield(PHYSICAL) and giver.call(PHYSICAL) == "item:v_stone_coat", "KEPT SHIELD: nor by taking the coat off and putting the same coat on again - the same source keeps the same shield, a broken one stays broken")
+	hit_p.call(10)
+	calm.call()
+	_check(not player.has_shield(PHYSICAL) and player.hp == 4990, "KEPT SHIELD: ...nor does a hit while it is worn bring it back - only a shield written to come up when hit waits for a hit")
+	exact.call()
+	inv.unequip("top")
+	_wear(player, "v_other_coat")
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and giver.call(PHYSICAL) == "item:v_other_coat", "KEPT SHIELD: a different coat with a shield is a new shield - full")
+	hit_p.call(40)
+	calm.call()
+	inv.unequip("top")
+	_check(not player.has_shield(PHYSICAL) and player.shields.is_empty(), "KEPT SHIELD: ...40 taken off it, the coat comes off")
+	_wear(player, "v_other_coat")
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 60 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 100,
+		"KEPT SHIELD: ...and goes back on as the shield it was - 60 of its 100, not refilled (swapping gear cannot refill a shield)")
+
+	# ---- 冷却: 碎了开始等, 冷却完了自己回来(满的); 脱下来冷却照走, 冷却过了再穿上当场挂上
+	inv.unequip("top")
+	_wear(player, "v_cool_ring")
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100 and _shield_stat(player, MAGIC, "left") < 0.0, "KEPT SHIELD COOLDOWN: setup - a ring with a 100-point magic shield and a 5-second cooldown puts it up, for good")
+	log.clear()
+	lost = hit_m.call(150)
+	_check(lost == 50 and not player.has_shield(MAGIC) and is_equal_approx(wait.call("item:v_cool_ring"), 5.0) and log == ["absorbed %d 100" % MAGIC, "broken %d" % MAGIC],
+		"KEPT SHIELD COOLDOWN: when it breaks the ring's cooldown starts - 5 seconds")
+	inv.unequip("ring")
+	_wear(player, "v_cool_ring")
+	exact.call()
+	_check(not player.has_shield(MAGIC) and is_equal_approx(wait.call("item:v_cool_ring"), 5.0), "KEPT SHIELD COOLDOWN: taken off and put straight back on inside the cooldown - still down, the cooldown where it was")
+	calm.call()
+	exact.call()
+	player._tick_kept_shields(4.0)
+	_check(not player.has_shield(MAGIC) and is_equal_approx(wait.call("item:v_cool_ring"), 1.0), "KEPT SHIELD COOLDOWN: ...still down with a second to go")
+	player._tick_kept_shields(1.5)
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100 and int(_shield_stat(player, MAGIC, "amount_total")) == 100 and is_zero_approx(wait.call("item:v_cool_ring"))
+		and up.call("item:v_cool_ring"),
+		"KEPT SHIELD COOLDOWN: ...and it comes back by itself once the cooldown is over - full")
+	hit_m.call(150)
+	calm.call()
+	exact.call()
+	inv.unequip("ring")
+	player._tick_kept_shields(5.5)
+	_check(not player.has_shield(MAGIC) and not up.call("item:v_cool_ring") and is_zero_approx(wait.call("item:v_cool_ring")), "KEPT SHIELD COOLDOWN: broken again and taken off: nothing is on while the ring is off - its cooldown runs all the same")
+	_wear(player, "v_cool_ring")
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100, "KEPT SHIELD COOLDOWN: put back on after its cooldown ran out - the shield is up at once")
+
+	# ---- 时间: 到时间就没; 没写冷却的不回来, 脱了再穿是新的 4 秒; 时间没走完的时候脱了再穿, 剩下的时间照旧
+	inv.unequip("ring")
+	_wear(player, "v_timed_ring")
+	exact.call()
+	_check(player.has_shield(MAGIC) and is_equal_approx(_shield_stat(player, MAGIC, "left"), 4.0) and is_equal_approx(_shield_stat(player, MAGIC, "total"), 4.0),
+		"KEPT SHIELD TIME: a ring whose shield lasts 4 seconds puts it up with those 4 seconds on it")
+	player._tick_shields(3.0)
+	player._tick_kept_shields(3.0)
+	_check(player.has_shield(MAGIC) and is_equal_approx(_shield_stat(player, MAGIC, "left"), 1.0) and up.call("item:v_timed_ring"), "KEPT SHIELD TIME: three seconds on it is still there with one left")
+	player._tick_shields(1.5)
+	player._tick_kept_shields(1.5)
+	_check(not player.has_shield(MAGIC) and player.shields.is_empty() and not up.call("item:v_timed_ring") and is_zero_approx(wait.call("item:v_timed_ring")),
+		"KEPT SHIELD TIME: when the time is up the shield is gone and the ring's shield counts as down - with no cooldown written")
+	player._tick_kept_shields(60.0)
+	_check(not player.has_shield(MAGIC), "KEPT SHIELD TIME: ...and it does not come back while the ring stays on")
+	inv.unequip("ring")
+	_wear(player, "v_timed_ring")
+	exact.call()
+	_check(player.has_shield(MAGIC) and is_equal_approx(_shield_stat(player, MAGIC, "left"), 4.0), "KEPT SHIELD TIME: taken off and put on again after its time ran out - the shield comes up anew, 4 seconds")
+	player._tick_shields(2.5)
+	player._tick_kept_shields(2.5)
+	inv.unequip("ring")
+	_wear(player, "v_timed_ring")
+	exact.call()
+	_check(player.has_shield(MAGIC) and is_equal_approx(_shield_stat(player, MAGIC, "left"), 1.5), "KEPT SHIELD TIME: taken off and put back on while its time is still running - 1.5 of its 4 seconds left, the clock is not reset")
+	inv.unequip("ring")
+	_wear(player, "v_cycle_ring")
+	exact.call()
+	player._tick_shields(4.5)
+	player._tick_kept_shields(4.5)
+	_check(not player.has_shield(MAGIC) and is_equal_approx(wait.call("item:v_cycle_ring"), 2.0), "KEPT SHIELD CYCLE: a ring with a 4-second shield and a 2-second cooldown - the time runs out, the cooldown starts")
+	player._tick_kept_shields(1.5)
+	_check(not player.has_shield(MAGIC), "KEPT SHIELD CYCLE: ...a second and a half on, still down")
+	player._tick_kept_shields(0.6)
+	_check(player.has_shield(MAGIC) and is_equal_approx(_shield_stat(player, MAGIC, "left"), 4.0), "KEPT SHIELD CYCLE: ...then it is up again for 4 new seconds, and so on")
+
+	# ---- 挨打才挂(DNF 手游那一种): 头一下照常挨、挨完才挂上; 碎了等冷却, 冷却完了还得再挨一下; 自己的时间到了也算没了; 打死人的那一下不挂; 重生不挂
+	inv.unequip("ring")
+	_wear(player, "v_ward_ring")
+	exact.call()
+	_check(not player.has_shield(MAGIC) and giver.call(MAGIC) == "item:v_ward_ring" and has.call("item:v_ward_ring"), "KEPT SHIELD ON HIT: a ring whose shield comes up when its wearer is hit puts nothing up while unhurt")
+	var hp0: int = player.hp
+	log.clear()
+	lost = hit_p.call(20)
+	_check(lost == 20 and player.hp == hp0 - 20 and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 120 and is_equal_approx(_shield_stat(player, MAGIC, "left"), 3.0) and log.is_empty(),
+		"KEPT SHIELD ON HIT: the first hit lands normally (HP lost) - and puts the 120-point shield up for its 3 seconds; it wards from the next hit on")
+	calm.call()
+	lost = hit_m.call(50)
+	_check(lost == 0 and player.hp == hp0 - 20 and int(_shield_stat(player, MAGIC, "amount")) == 70 and log == ["absorbed %d 50" % MAGIC], "KEPT SHIELD ON HIT: ...a magic hit is absorbed by it")
+	calm.call()
+	exact.call()
+	lost = hit_m.call(200)
+	_check(lost == 130 and player.hp == 5000 - 130 and not player.has_shield(MAGIC) and is_equal_approx(wait.call("item:v_ward_ring"), 30.0), "KEPT SHIELD ON HIT: ...a hit that gets through it breaks it and starts the 30-second cooldown")
+	calm.call()
+	exact.call()
+	lost = hit_p.call(20)
+	_check(lost == 20 and not player.has_shield(MAGIC), "KEPT SHIELD ON HIT: ...a hit during the cooldown does not bring it back")
+	player._tick_kept_shields(29.0)
+	lost = hit_p.call(20)
+	_check(lost == 20 and not player.has_shield(MAGIC), "KEPT SHIELD ON HIT: ...nor one at 29 of the 30 seconds")
+	player._tick_kept_shields(1.5)
+	_check(not player.has_shield(MAGIC), "KEPT SHIELD ON HIT: the cooldown over, it still waits - nothing comes up by itself")
+	calm.call()
+	exact.call()
+	lost = hit_p.call(20)
+	_check(lost == 20 and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 120 and is_equal_approx(_shield_stat(player, MAGIC, "left"), 3.0),
+		"KEPT SHIELD ON HIT: ...the first hit after the cooldown puts it up again, full (that hit itself lands)")
+	player._tick_shields(3.5)
+	player._tick_kept_shields(3.5)
+	_check(not player.has_shield(MAGIC) and is_equal_approx(wait.call("item:v_ward_ring"), 30.0), "KEPT SHIELD ON HIT: when its own 3 seconds run out the shield goes and the cooldown starts")
+	player._tick_kept_shields(31.0)
+	calm.call()
+	exact.call()
+	player.hp = 10
+	hit_p.call(20)
+	_check(player.is_dead() and player.shields.is_empty() and not up.call("item:v_ward_ring"), "KEPT SHIELD ON HIT: a hit that kills does not put it up - the dead carry no shield from the ring")
+	player.hitstop = 0.0
+	player.reset(player.global_position)
+	exact.call()
+	_check(not player.is_dead() and not player.has_shield(MAGIC), "KEPT SHIELD ON HIT: ...nor does coming back to life by itself")
+	calm.call()
+	hit_p.call(20)
+	_check(player.has_shield(MAGIC), "KEPT SHIELD ON HIT: ...the next hit after that does")
+	inv.unequip("ring")
+
+	# ---- 被动技能: 学了就生效; 升一级是新的一面(按级的盾值 / 新的时间); 碎了按冷却回来; 忘了就没(记号也不要了), 重新学是新的
+	calm.call()
+	exact.call()
+	_check(player.shields.is_empty() and player._kept_giver.is_empty(), "KEPT SHIELD SKILL: setup - no gear with a shield on, nothing on")
+	book.ranks["v_skin"] = 0   # 书里挂着 0 级的(老存档带来的 / 手改的): 不算学了
+	player._refresh_stats()
+	exact.call()
+	_check(not player.has_shield(PHYSICAL) and player._kept_giver.is_empty() and not has.call("skill:v_skin@0"), "KEPT SHIELD SKILL: a rank-0 entry in the book is not a learned passive - it gives nothing and keeps no record")
+	book.ranks.erase("v_skin")
+	player._refresh_stats()
+	exact.call()
+	book.add_sp(1000)
+	book.learn("v_skin", 1)
+	exact.call()
+	_check(book.rank("v_skin") == 1 and player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 100
+		and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), 8.0) and giver.call(PHYSICAL) == "skill:v_skin@1",
+		"KEPT SHIELD SKILL: learning the passive V Stone Skin at rank 1 puts its shield up - 100 points for 8 seconds (a passive works from the moment it is learned)")
+	hit_p.call(60)
+	calm.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 40, "KEPT SHIELD SKILL: ...40 of it left after a 60 hit")
+	book.learn("v_skin", 1)
+	exact.call()
+	_check(book.rank("v_skin") == 2 and int(_shield_stat(player, PHYSICAL, "amount")) == 150 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 150 and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), 8.0)
+		and giver.call(PHYSICAL) == "skill:v_skin@2",
+		"KEPT SHIELD SKILL: learning rank 2 is a new shield - 150 ([100, 50] at rank 2) for 8 new seconds")
+	hit_p.call(300)
+	calm.call()
+	exact.call()
+	_check(not player.has_shield(PHYSICAL) and is_equal_approx(wait.call("skill:v_skin@2"), 4.0), "KEPT SHIELD SKILL: broken - its 4-second cooldown runs")
+	player._tick_kept_shields(4.5)
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 150 and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), 8.0),
+		"KEPT SHIELD SKILL: ...and it comes back by itself, the learned rank's size, for 8 seconds")
+	book.learn("v_skin", 1)
+	exact.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 200 and giver.call(PHYSICAL) == "skill:v_skin@3", "KEPT SHIELD SKILL: rank 3 is 200")
+	for i in 3:
+		book.forget("v_skin")
+	_check(book.rank("v_skin") == 0 and not player.has_shield(PHYSICAL) and player._kept_giver.is_empty() and not has.call("skill:v_skin@3"),
+		"KEPT SHIELD SKILL: forgetting the passive takes its shield off - and its record with it")
+	book.learn("v_skin", 1)
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and giver.call(PHYSICAL) == "skill:v_skin@1",
+		"KEPT SHIELD SKILL: ...learning it again (a reset in town, as in DNF) is a new shield - the rank-1 one, full")
+	for i in 3:
+		book.forget("v_skin")
+	book.learn("v_skin_hits", 1)
+	book.learn("v_skin_hits", 1)
+	book.learn("v_skin_hits", 1)
+	exact.call()
+	_check(book.rank("v_skin_hits") == 3 and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 4 and int(_shield_stat(player, MAGIC, "hits_total")) == 4
+		and int(_shield_stat(player, MAGIC, "layers")) == 2 and int(_shield_stat(player, MAGIC, "layers_total")) == 2 and _shield_stat(player, MAGIC, "amount") == -1.0 and giver.call(MAGIC) == "skill:v_skin_hits@3",
+		"KEPT SHIELD SKILL: a passive with a hit shield and nothing else - [2, 1] hits and 2 layers read at rank 3: 4 hits on each of 2 layers, no amount, for good")
+	for i in 8:
+		hit_m.call(10)
+		player.hitstop = 0.0
+	_check(player.hp == 5000 and not player.has_shield(MAGIC) and is_equal_approx(wait.call("skill:v_skin_hits@3"), 6.0), "KEPT SHIELD SKILL: eight magic hits use the 4 x 2 shield up; its 6-second cooldown starts")
+	calm.call()
+	exact.call()
+	player._tick_kept_shields(6.5)
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 4 and int(_shield_stat(player, MAGIC, "layers")) == 2, "KEPT SHIELD SKILL: ...and it is back: 4 on each of 2 layers")
+	for i in 3:
+		book.forget("v_skin_hits")
+
+	# ---- 特性: 同被动技能(和属性加成一起生效); 没写冷却的碎了就不回来, 重置了再学是新的
+	_check(not player.has_shield(MAGIC) and player._kept_giver.is_empty(), "KEPT SHIELD TRAIT: setup - nothing on")
+	_use_traits(_shield_source_traits())
+	_check(TraitDB.errors.is_empty() and SkillDB.has("v_skin"), "KEPT SHIELD TRAIT: setup - the trait table with the probe traits reads clean (the skill probes stay loaded)  %s" % str(TraitDB.errors))
+	player.traits.levels["v_guard"] = 0
+	player.traits.changed.emit()
+	exact.call()
+	_check(not player.has_shield(PHYSICAL) and player._kept_giver.is_empty() and not has.call("trait:v_guard@0"), "KEPT SHIELD TRAIT: a trait sitting at level 0 in the book is not learned - it gives nothing and keeps no record")
+	player.traits.levels.erase("v_guard")
+	player.traits.changed.emit()
+	var str0: float = player.strength
+	player.traits.levels["v_guard"] = 1
+	player.traits.changed.emit()
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 80 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 80 and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), 5.0)
+		and giver.call(PHYSICAL) == "trait:v_guard@1" and player.strength == str0 + 2.0,
+		"KEPT SHIELD TRAIT: learning the trait V Guard at rank 1 - next to its Strength bonus, which lands as usual - puts up its shield, 80 points for 5 seconds")
+	player.traits.levels["v_guard"] = 3
+	player.traits.changed.emit()
+	exact.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 160 and int(_shield_stat(player, PHYSICAL, "amount_total")) == 160 and giver.call(PHYSICAL) == "trait:v_guard@3",
+		"KEPT SHIELD TRAIT: rank 3 is a new shield: 160 ([80, 40] at rank 3)")
+	player.traits.levels.erase("v_guard")
+	player.traits.changed.emit()
+	exact.call()
+	_check(not player.has_shield(PHYSICAL) and player._kept_giver.is_empty(), "KEPT SHIELD TRAIT: resetting the trait takes it off")
+	player.traits.levels["v_ward_only"] = 1
+	player.traits.changed.emit()
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 3 and int(_shield_stat(player, MAGIC, "layers")) == 2 and _shield_stat(player, MAGIC, "left") < 0.0,
+		"KEPT SHIELD TRAIT: a trait that carries only a hit shield - 3 hits on each of 2 layers, for good")
+	for i in 6:
+		hit_m.call(10)
+		player.hitstop = 0.0
+	_check(not player.has_shield(MAGIC) and is_zero_approx(wait.call("trait:v_ward_only@1")), "KEPT SHIELD TRAIT: six magic hits use it up - and with no cooldown written it is gone for good")
+	player.traits.levels.erase("v_ward_only")
+	player.traits.changed.emit()
+	player.traits.levels["v_ward_only"] = 1
+	player.traits.changed.emit()
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "hits")) == 3, "KEPT SHIELD TRAIT: ...until the trait is reset and learned again (a new record): back, full")
+	player.traits.levels.erase("v_ward_only")
+	player.traits.changed.emit()
+	exact.call()
+	_check(not player.has_shield(MAGIC), "KEPT SHIELD TRAIT: setup - the hit-shield trait off again, nothing on")
+	player.traits.levels["v_layers"] = 1
+	player.traits.changed.emit()
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 30 and int(_shield_stat(player, MAGIC, "layers")) == 1 and int(_shield_stat(player, MAGIC, "layers_total")) == 1
+		and giver.call(MAGIC) == "trait:v_layers@1",
+		"KEPT SHIELD TRAIT: a trait whose shield's layers grow by rank ([1, 1]) - rank 1: one layer of 30")
+	player.traits.levels["v_layers"] = 3
+	player.traits.changed.emit()
+	exact.call()
+	_check(int(_shield_stat(player, MAGIC, "amount")) == 30 and int(_shield_stat(player, MAGIC, "layers")) == 3 and int(_shield_stat(player, MAGIC, "layers_total")) == 3
+		and giver.call(MAGIC) == "trait:v_layers@3",
+		"KEPT SHIELD TRAIT: ...rank 3 is a new shield: three layers, each as the rank says (not the rank-1 layer count)")
+	player.traits.levels.erase("v_layers")
+	player.traits.changed.emit()
+
+	# ---- 几个来源: 同一种只出一个——按盾值的比上限(大的那个的规矩), 按次数的盖过按盾值的; 被盖过的来源挂回来还是它自己那一面
+	exact.call()
+	book.learn("v_skin", 1)
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), 8.0), "KEPT SHIELD SOURCES: setup - the passive alone: its 100 for 8 seconds")
+	_wear(player, "v_big_coat")
+	exact.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 300 and int(_shield_stat(player, PHYSICAL, "layers")) == 2 and _shield_stat(player, PHYSICAL, "left") < 0.0 and giver.call(PHYSICAL) == "item:v_big_coat",
+		"KEPT SHIELD SOURCES: two sources of the same kind put out one shield - the coat's 300 x 2 layers beats the passive's 100: the coat's, under the coat's rules (no time limit)")
+	hit_p.call(350)
+	calm.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 250 and int(_shield_stat(player, PHYSICAL, "layers")) == 1 and int(_shield_stat(player, PHYSICAL, "layers_total")) == 2,
+		"KEPT SHIELD SOURCES: ...one layer used up by a 350 hit: 250 left on the second")
+	inv.unequip("top")
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 100 and int(_shield_stat(player, PHYSICAL, "layers")) == 1 and is_equal_approx(_shield_stat(player, PHYSICAL, "left"), 8.0)
+		and giver.call(PHYSICAL) == "skill:v_skin@1",
+		"KEPT SHIELD SOURCES: the coat off - the passive is what is left: its own shield, 100 for 8 seconds, one layer (it had not been on while the coat's was)")
+	_wear(player, "v_big_coat")
+	exact.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 250 and int(_shield_stat(player, PHYSICAL, "layers")) == 1 and int(_shield_stat(player, PHYSICAL, "layers_total")) == 2
+		and _shield_stat(player, PHYSICAL, "left") < 0.0 and giver.call(PHYSICAL) == "item:v_big_coat",
+		"KEPT SHIELD SOURCES: the coat back on - its shield is as it was left, 250 on its second layer: not a new 300 x 2 (swapping sources cannot refill a shield)")
+	_wear(player, "v_ward_only")
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and _shield_stat(player, PHYSICAL, "amount") == -1.0 and int(_shield_stat(player, PHYSICAL, "hits")) == 2 and int(_shield_stat(player, PHYSICAL, "layers")) == 2
+		and giver.call(PHYSICAL) == "item:v_ward_only",
+		"KEPT SHIELD SOURCES: a hit shield and an amount shield of the same kind cannot be sized up against each other - the hit shield is the one put out")
+	inv.unequip("ring")
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 250 and int(_shield_stat(player, PHYSICAL, "layers")) == 1 and giver.call(PHYSICAL) == "item:v_big_coat",
+		"KEPT SHIELD SOURCES: ...with the ring off the coat's is back, as it was left")
+
+	# ---- 磨损
+	inv.unequip("top")
+	book.forget("v_skin")
+	exact.call()
+	_check(player.shields.is_empty() and player._kept_giver.is_empty(), "KEPT SHIELD WEAR: setup - nothing on")
+	_wear(player, "v_worn_coat")
+	exact.call()
+	var stack: ItemStack = inv.equipped["top"]
+	_check(stack != null and not stack.is_broken() and stack.wears() and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 200, "KEPT SHIELD WEAR: a coat that can wear out gives its shield while it is intact")
+	stack.durability = 0.0
+	inv.changed.emit()
+	exact.call()
+	_check(not player.has_shield(MAGIC) and giver.call(MAGIC) == "" and not up.call("item:v_worn_coat"), "KEPT SHIELD WEAR: worn out it stops giving it - like its stats")
+	stack.durability = 20.0
+	inv.changed.emit()
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 200 and giver.call(MAGIC) == "item:v_worn_coat", "KEPT SHIELD WEAR: ...repaired, it is back")
+	inv.unequip("top")
+
+	# ---- 和增益带的同一种合成一份: 增益到期它那一份跟着没(缩回常驻的, 不白补); 常驻的到时间只剩增益的; 常驻的来源换了不补
+	book.learn("v_ward", 1)
+	book.set_slot(1, "v_ward")
+	var cast_ward := func() -> void:
+		player.mp = float(player.max_mp)
+		book.reset_cooldowns()
+		player.try_cast(1)
+		await _until(func() -> bool: return player.state != Entity.State.ATTACK, 90)
+		await _step(2)
+		exact.call()
+	await cast_ward.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100 and player.buffs().has("v_ward") and giver.call(MAGIC) == "" and float(player.buffs()["v_ward"]["left"]) > 7.0,
+		"KEPT SHIELD & BUFF: setup - the buff V Ward alone puts its 100-point magic shield up for 8 seconds")
+	hit_m.call(40)
+	calm.call()
+	exact.call()
+	_check(int(_shield_stat(player, MAGIC, "amount")) == 60, "KEPT SHIELD & BUFF: setup - 60 left on the buff's shield")
+	_wear(player, "v_small_ring")
+	exact.call()
+	_check(int(_shield_stat(player, MAGIC, "amount")) == 60 and int(_shield_stat(player, MAGIC, "amount_total")) == 100 and _shield_stat(player, MAGIC, "left") < 0.0
+		and player.buffs().has("v_ward") and giver.call(MAGIC) == "item:v_small_ring",
+		"KEPT SHIELD & BUFF: a ring whose kept shield is 60 goes on over it - one shield of that kind: still 60 (the smaller kept shield adds nothing), now with no time limit of its own")
+	player._tick_buffs(9.0)
+	_check(not player.buffs().has("v_ward") and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 60 and int(_shield_stat(player, MAGIC, "amount_total")) == 60
+		and up.call("item:v_small_ring"),
+		"KEPT SHIELD & BUFF: the buff runs out - its share goes with it: what is left is the ring's 60 (the buff's bigger shield is not left to the smaller kept one)")
+	inv.unequip("ring")
+	exact.call()
+	_wear(player, "v_plain_ring")
+	exact.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100, "KEPT SHIELD & BUFF: setup - the ring's 100 for good")
+	await cast_ward.call()
+	hit_m.call(50)
+	calm.call()
+	exact.call()
+	_check(int(_shield_stat(player, MAGIC, "amount")) == 50, "KEPT SHIELD & BUFF: setup - the buff on as well, 50 taken off the one shield")
+	player._tick_buffs(9.0)
+	_check(not player.buffs().has("v_ward") and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 50 and int(_shield_stat(player, MAGIC, "amount_total")) == 100,
+		"KEPT SHIELD & BUFF: the buff runs out with 50 left - the ring's shield is that 50, not refilled to 100 (and not dropped either)")
+	await cast_ward.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100 and up.call("item:v_plain_ring"), "KEPT SHIELD & BUFF: setup - the buff cast again over the ring's 50: the one shield is back to 100")
+	player.shields.erase(MAGIC)   # 别的代码擦掉的: 记号还挂着、身上已经没了
+	player._tick_buffs(9.0)
+	_check(not player.buffs().has("v_ward") and not player.has_shield(MAGIC) and not up.call("item:v_plain_ring") and bool(player._kept_shields["item:v_plain_ring"]["broken"]),
+		"KEPT SHIELD & BUFF: a kept shield still marked up while the buff of the same kind runs out - and the shield on the body is already gone, wiped by other code - counts as broken on the spot, not refilled")
+	inv.unequip("ring")
+	_wear(player, "v_plain_ring")
+	exact.call()
+	_check(not player.has_shield(MAGIC) and giver.call(MAGIC) == "item:v_plain_ring", "KEPT SHIELD & BUFF: ...and a broken one without a cooldown does not come back with the ring off and on")
+	# 同一种护盾的两个增益: 时间短的那个到点, 身上剩的是另一个的(按它自己的钟)
+	inv.unequip("ring")
+	exact.call()
+	await cast_ward.call()
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 100 and player.buffs().has("v_ward"), "KEPT SHIELD & BUFF: setup - the buff V Ward alone again, its 100")
+	player._buffs["v_big_ward"] = {"left": 2.0, "total": 2.0, "stats": {}, "icon": "", "name": "V Big Ward", "armor": false, "shield": [_ward(MAGIC, 500.0)], "rank": 1}
+	player.gain_shield_spec(_ward(MAGIC, 500.0), 2.0)
+	_check(player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 500 and float(player._buffs["v_big_ward"]["left"]) < float(player._buffs["v_ward"]["left"]),
+		"KEPT SHIELD & BUFF: setup - a second buff bringing the same kind of shield (500, 2 seconds) over V Ward's 100: one shield of 500")
+	hit_m.call(450)
+	calm.call()
+	exact.call()
+	_check(int(_shield_stat(player, MAGIC, "amount")) == 50, "KEPT SHIELD & BUFF: setup - 450 taken off the one shield: 50 left")
+	player._tick_buffs(2.5)
+	_check(not player.buffs().has("v_big_ward") and player.buffs().has("v_ward") and player.has_shield(MAGIC) and int(_shield_stat(player, MAGIC, "amount")) == 50
+		and int(_shield_stat(player, MAGIC, "amount_total")) == 100 and is_equal_approx(_shield_stat(player, MAGIC, "left"), float(player.buffs()["v_ward"]["left"])),
+		"KEPT SHIELD & BUFF: the short one runs out - its share goes with it: what is left is V Ward's, on V Ward's own clock (a 100-point shield) - and no more than the 50 that was left, not refilled")
+	_wear(player, "v_timed_ring")
+	exact.call()
+	await cast_ward.call()
+	player._tick_shields(4.5)
+	player._tick_buffs(4.5)
+	player._tick_kept_shields(4.5)
+	_check(player.has_shield(MAGIC) and player.buffs().has("v_ward") and not up.call("item:v_timed_ring") and int(_shield_stat(player, MAGIC, "amount")) == 100
+		and float(player.buffs()["v_ward"]["left"]) < 4.0 and is_equal_approx(_shield_stat(player, MAGIC, "left"), float(player.buffs()["v_ward"]["left"])),
+		"KEPT SHIELD & BUFF: the ring's 4 seconds run out under the buff - what stays is the buff's shield, on the buff's own clock")
+	player._tick_buffs(4.0)
+	_check(not player.has_shield(MAGIC) and player.shields.is_empty(), "KEPT SHIELD & BUFF: ...and when the buff runs out too, nothing is left")
+
+	# ---- 重算能力(来源没变)不动它; 死了 / 重生不丢也不补; 碎过的重生还是碎过的
+	inv.unequip("ring")
+	exact.call()
+	_check(player.shields.is_empty(), "KEPT SHIELD: setup - nothing on")
+	_wear(player, "v_plain_coat")   # 新的一件: 前面那件碎过了, 同一个来源穿回来不是新的
+	exact.call()
+	hit_p.call(30)
+	calm.call()
+	for i in 3:
+		player._refresh_stats()
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 70, "KEPT SHIELD: recomputing the stats (a buff ending, a potion, a level...) with the source unchanged leaves the shield as it is - 70, not refilled")
+	player.die()
+	_check(player.is_dead() and player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 70, "KEPT SHIELD: dying does not drop a kept shield")
+	player.hitstop = 0.0
+	player.reset(player.global_position)
+	exact.call()
+	_check(player.has_shield(PHYSICAL) and int(_shield_stat(player, PHYSICAL, "amount")) == 70, "KEPT SHIELD: ...nor does coming back to life - still the 70, not refilled")
+	hit_p.call(150)
+	calm.call()
+	exact.call()
+	player.die()
+	player.hitstop = 0.0
+	player.reset(player.global_position)
+	exact.call()
+	_check(not player.has_shield(PHYSICAL) and not up.call("item:v_stone_coat"), "KEPT SHIELD: a broken one is still broken after dying and coming back")
+
+	# ---- 读档: 常驻的护盾不存盘——开局 / 读档都是新的一面(被吃过的补满, 碎过的也回来)
+	inv.unequip("top")
+	_wear(player, "v_fresh_coat")
+	_wear(player, "v_cool_ring")
+	exact.call()
+	hit_p.call(350)
+	calm.call()
+	hit_m.call(150)
+	calm.call()
+	exact.call()
+	_check(int(_shield_stat(player, PHYSICAL, "amount")) == 250 and not player.has_shield(MAGIC), "KEPT SHIELD SAVE: setup - the coat's shield eaten to 250, the ring's broken")
+	var data := player.to_save()
+	await _drop(main)
+	var main2 := await _spawn_main()
+	var again := _player(main2)
+	again.apply_save(data)
+	_pacify(main2)
+	_check(again.has_shield(PHYSICAL) and int(_shield_stat(again, PHYSICAL, "amount")) == 300 and int(_shield_stat(again, PHYSICAL, "layers")) == 2 and again.has_shield(MAGIC)
+		and int(_shield_stat(again, MAGIC, "amount")) == 100 and again.inventory.equipped.has("ring") and again.inventory.equipped["ring"].def.id == "v_cool_ring",
+		"KEPT SHIELD SAVE: a kept shield is not saved - loading the character puts every worn source's shield up anew: the coat's 300 x 2, the ring's back from broken")
+
+	# ---- 怪物的招: 增益段带的护盾落在增益落在的人身上、跟着增益的时间; 盾还是满的不再放, 被打掉过才放; 到点跟着没; 死了的不给
+	var battle2: BattleSpace = main2.get_node("Battle")
+	again.global_position = _at(main2, Vector2(300.0, lane))
+	again.facing = 1
+	await _step(2)
+	var warden := _spawn_monster(main2, "v_warden", Vector2(640.0, lane))
+	var near := _spawn_monster(main2, "v_grunt", Vector2(680.0, lane))
+	var far := _spawn_monster(main2, "v_grunt", Vector2(900.0, lane))
+	await _step(2)
+	_check(warden.skills.size() == 3 and warden._worth_it(warden.skills[1]) and not near.has_shield(MAGIC) and not warden.has_shield(MAGIC) and not far.has_buff("V Circle Ward"),
+		"MONSTER BUFF SHIELD: setup - the warden, a mate inside the 120 x 40 ellipse, one outside; nobody carries anything; the circle move is worth casting")
+	var got: Array = []
+	battle2.buff_applied.connect(func(m: Entity, b: Dictionary, _s: Entity) -> void: got.append([m, str(b["name"])]))
+	var cast := func(i: int, what: Callable) -> bool:
+		warden.hitstop = 0.0
+		warden._skill_cooldowns.fill(0.0)
+		warden.start_attack(warden.skills[i])
+		var ok := await _until(what, 30)
+		await _until(func() -> bool: return warden.state != Entity.State.ATTACK, 60)
+		return ok
+	var warded: bool = await cast.call(1, func() -> bool: return near.has_buff("V Circle Ward"))
+	_check(warded and near.has_buff("V Circle Ward") and warden.has_buff("V Circle Ward") and not far.has_buff("V Circle Ward")
+		and near.has_shield(MAGIC) and int(_shield_stat(near, MAGIC, "amount")) == 200 and int(_shield_stat(near, MAGIC, "amount_total")) == 200 and int(_shield_stat(near, MAGIC, "layers")) == 1
+		and warden.has_shield(MAGIC) and int(_shield_stat(warden, MAGIC, "amount")) == 200 and not far.has_shield(MAGIC)
+		and is_equal_approx(_shield_stat(near, MAGIC, "left"), near.buff_left("V Circle Ward")) and got == [[warden, "V Circle Ward"], [near, "V Circle Ward"]],
+		"MONSTER BUFF SHIELD: the warden's circle move puts its buff on itself and the mate inside the ellipse, not the one outside - and each of them gets the buff's 200-point magic shield for the buff's 4 seconds; buff_applied names both")
+	_check(not warden._worth_it(warden.skills[1]), "MONSTER BUFF SHIELD: while they all carry the buff with its shield intact, the move is not worth casting again")
+	var magic_hit := AttackDef.make({"damage": 50, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var ate := near.take_hit(again, Hitbox.new(again, magic_hit))
+	_check(ate == 0 and near.hp == near.max_hp and int(_shield_stat(near, MAGIC, "amount")) == 150 and warden._worth_it(warden.skills[1]),
+		"MONSTER BUFF SHIELD: a magic hit on the mate is absorbed whole by the buff's shield (150 left) - and with the shield eaten into, the move is worth casting again")
+	warded = await cast.call(1, func() -> bool: return int(_shield_stat(near, MAGIC, "amount")) == 200)
+	_check(warded and int(_shield_stat(near, MAGIC, "amount")) == 200 and _shield_stat(near, MAGIC, "left") > 3.0, "MONSTER BUFF SHIELD: casting it again fills the shield back to 200 and its time to 4 seconds (the buff's own refresh)")
+	near._tick_buffs(4.5)
+	_check(not near.has_buff("V Circle Ward") and not near.has_shield(MAGIC), "MONSTER BUFF SHIELD: when the buff runs out its shield goes with it")
+	got.clear()
+	var skinned: bool = await cast.call(0, func() -> bool: return warden.has_buff("V Stone Skin"))
+	_check(skinned and warden.has_shield(PHYSICAL) and int(_shield_stat(warden, PHYSICAL, "amount")) == 300 and int(_shield_stat(warden, PHYSICAL, "layers")) == 2
+		and is_equal_approx(_shield_stat(warden, PHYSICAL, "left"), warden.buff_left("V Stone Skin")) and warden.has_super_armor() and not near.has_shield(PHYSICAL) and got == [[warden, "V Stone Skin"]],
+		"MONSTER BUFF SHIELD: the self move gives the warden a 300 x 2 physical shield for 6 seconds - super armour with it, as any physical shield - and nothing to the mates")
+	var skin_hit := AttackDef.make({"damage": 100, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var skin_damage := maxi(1, roundi(Hitbox.new(again, skin_hit).damage() * 200.0 / (200.0 + float(warden.defense))))   # 这一下按公式能打多少(攻方的攻击力、它的防御)
+	var through := warden.take_hit(again, Hitbox.new(again, skin_hit))
+	_check(through == 0 and warden.hp == warden.max_hp and int(_shield_stat(warden, PHYSICAL, "amount")) == 300 - skin_damage and warden.has_super_armor(), "MONSTER BUFF SHIELD: a physical hit on it is absorbed")
+
+	warden._tick_buffs(10.0)
+	_check(not warden.has_shield(PHYSICAL) and not warden.has_shield(MAGIC) and not warden.has_super_armor(), "MONSTER BUFF SHIELD: its buffs run out - both shields go with them, the super armour too")
+	far.die()
+	warden.hitstop = 0.0
+	warden._skill_cooldowns.fill(0.0)
+	warden.start_attack(warden.skills[1])
+	await _step(20)
+	_check(far.is_dead() and not far.has_buff("V Circle Ward") and not far.has_shield(MAGIC), "MONSTER BUFF SHIELD: a dead mate is given neither the buff nor its shield")
+	# 同一种护盾的两个增益: 时间短的那个到点, 身上剩的是另一个的(不多不少)
+	var big_ward := {"name": "V Big Ward", "time": 2.0, "stats": {}, "armor": false, "shield": [_ward(MAGIC, 500.0)]}
+	near.apply_buff(big_ward, warden)
+	near.gain_shield_spec(_ward(MAGIC, 500.0), 2.0)
+	_check(near.has_buff("V Big Ward") and near.has_buff("V Circle Ward") and int(_shield_stat(near, MAGIC, "amount")) == 500,
+		"MONSTER BUFF SHIELD: setup - a second buff of the same kind of shield (500, 2 seconds) over the circle ward's 200 (4 seconds): one shield of 500")
+	var bit: int = near.take_hit(again, Hitbox.new(again, AttackDef.make({"damage": 350, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})))
+	var bit_left := int(_shield_stat(near, MAGIC, "amount"))
+	_check(bit == 0 and bit_left == 150, "MONSTER BUFF SHIELD: setup - a 350 magic hit leaves 150 of the 500")
+	near._tick_buffs(2.5)
+	_check(not near.has_buff("V Big Ward") and near.has_buff("V Circle Ward") and near.has_shield(MAGIC) and int(_shield_stat(near, MAGIC, "amount")) == bit_left
+		and int(_shield_stat(near, MAGIC, "amount_total")) == 200 and is_equal_approx(_shield_stat(near, MAGIC, "left"), near.buff_left("V Circle Ward")),
+		"MONSTER BUFF SHIELD: the short one runs out - its share goes with it: what is left is the circle ward's (a 200-point shield) on its own clock - and no more than the 150 that was left, not refilled")
+	near._tick_buffs(2.0)
+	_check(not near.has_buff("V Circle Ward") and not near.has_shield(MAGIC), "MONSTER BUFF SHIELD: ...and when that runs out too, nothing is left")
+	# 地牢的难度: 盾值跟着生命放大(次数 / 层数不动), 怪物表里的不碰
+	var room := _room(main2)
+	var spawned: Monster = MonsterDB.spawn("v_warden")
+	var saved_level: int = room.level
+	var saved_diff: GameData.DifficultyDef = room.difficulty
+	room.level = 5
+	var hard := GameData.DifficultyDef.new()
+	hard.hp = 2.0
+	hard.damage = 1.5
+	room.difficulty = hard
+	room._scale_monster(spawned)
+	var hp_scale := (1.0 + Room.HP_PER_LEVEL * 4.0) * hard.hp   # 盾值跟着生命放大: 等级的 + 难度的
+	_check(spawned.skills.size() == 3 and _shields_text(spawned.skills[0].buff["shield"]) == "0:%dx2" % roundi(300.0 * hp_scale) and _shields_text(spawned.skills[1].buff["shield"]) == "1:%d" % roundi(200.0 * hp_scale)
+		and is_equal_approx(hp_scale, 4.0) and _shields_text(spawned.skills[2].buff["shield"]) == "0:2 hitsx2" and MonsterDB.monster("v_warden").skills[0].attack.buff["shield"][0].amount.at(1) == 300.0,
+		"MONSTER BUFF SHIELD SCALING: a dungeon scales the amounts in a spawned monster's buff shields as it scales its HP (level 5 on a x2 difficulty: x4, 300 -> 1200, 200 -> 800), not hit counts or layers; the table is untouched")
+
+	room.level = saved_level
+	room.difficulty = saved_diff
+	spawned.free()
+	await _drop(main2)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and MonsterDB.errors.is_empty() and not SkillDB.has("v_skin") and not ItemDB.has("v_ward_ring")
+		and not MonsterDB.has("v_warden"),
+		"KEPT SHIELD: the real skill / item / trait / monster tables are back after the test ones")
+
+# ---------------------------------------------------------------- 护盾的别的来源(任务 81): 界面
+## 装备提示框里的护盾行(怎么来、待多久)、被动技能的提示框、特性窗口的一行、人物状态条上的常驻护盾(没有时间的 / 带时间的)、
+## 怪物头顶的信息(增益 + 它带的护盾)、增益落在谁头上飘名字、中文
+func _test_shield_sources_ui() -> void:
+	var PHYSICAL: int = CharacterDB.Shield.PHYSICAL
+	var MAGIC: int = CharacterDB.Shield.MAGIC
+	_use_skills(_shield_source_skills())
+	_use_shield_gear()
+	_use_shield_move_probes()
+	_use_traits(_shield_source_traits())
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and MonsterDB.errors.is_empty() and TraitDB.errors.is_empty(), "KEPT SHIELD UI: setup - the probe tables read clean")
+	var main := await _spawn_main()
+	var player := _player(main)
+	var inv := player.inventory
+	var book := player.skills
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var traits_ui: CanvasLayer = main.get_node("TraitUI")
+	_pacify(main)
+	await _mouse_move(OUTSIDE)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.max_hp = 5000
+	player.hp = 5000
+	var strip = skills_ui._buff_strip
+	var pairs := func(box: Control) -> Dictionary:
+		var rows := {}
+		var labels: Array = box.get_children()
+		for i in range(0, labels.size() - 1, 2):
+			rows[labels[i].text] = labels[i + 1].text
+		return rows
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+
+	# ---- 状态条: 穿着带盾的装备, 物品栏上面那一排列着它的护盾(没有时间的没有秒数, 有时间的写着秒数)
+	_check(strip.statuses.is_empty(), "KEPT SHIELD UI: at first the status strip above the inventory is empty")
+	_wear(player, "v_stone_coat")
+	_wear(player, "v_timed_ring")
+	await _step(2)
+	var listed: Array = strip.statuses
+	_check(listed.size() == 2 and str(_status_at(listed, 0, "name", "")) == "Physical Shield" and int(_status_at(listed, 0, "amount")) == 100 and float(_status_at(listed, 0, "left", 0.0)) < 0.0
+		and str(_status_at(listed, 1, "name", "")) == "Magic Shield" and int(_status_at(listed, 1, "amount")) == 100 and float(_status_at(listed, 1, "left", 0.0)) > 3.0
+		and _status_at(listed, 0, "color", Color.BLACK) == CharacterDB.SHIELD_COLORS[PHYSICAL] and _status_at(listed, 1, "color", Color.BLACK) == CharacterDB.SHIELD_COLORS[MAGIC]
+		and bool(_status_at(listed, 1, "timed", false)) and not bool(_status_at(listed, 0, "timed", false)),
+		"KEPT SHIELD UI: the status strip lists a kept shield like any other - one per kind: name, colour, amount, time - with no buff icon of its own; one with a time limit of its own is marked timed (its seconds go on its icon), one without is not")
+	_check(StatusIcons.fill_of(_status_row(listed, 0)) == 1.0 and StatusIcons.corner_text(_status_row(listed, 0)) == "100" and StatusIcons.time_text(_status_row(listed, 0)) == ""
+		and StatusIcons.corner_text(_status_row(listed, 1)) == "100" and StatusIcons.time_text(_status_row(listed, 1)) == "4",
+		"KEPT SHIELD UI: a kept shield with no time shows no seconds, one with a time shows them counting down")
+	player._buffs["v_ward"] = {"left": 8.0, "total": 8.0, "stats": {}, "icon": "", "name": "V Ward", "armor": false, "shield": [_ward(MAGIC, 100.0)], "rank": 1}
+	player.gain_shield_spec(_ward(MAGIC, 100.0), 8.0)
+	await _step(2)
+	listed = strip.statuses
+	var magic_row := -1
+	for i in listed.size():
+		if str(_status_at(listed, i, "name", "")) == "Magic Shield":
+			magic_row = i
+	_check(player.buffs().has("v_ward") and strip.buffs.has("v_ward") and magic_row >= 0 and not bool(_status_at(listed, magic_row, "timed", false))
+		and float(_status_at(listed, magic_row, "left", 0.0)) > 7.0,
+		"KEPT SHIELD UI: while a buff carries a shield of the same kind the seconds are on the buff's own icon - the shield's icon is not marked timed, kept with a time limit or not")
+	player._tick_buffs(9.0)
+	await _step(2)
+
+	# ---- 装备的提示框: 属性那一块里每种护盾一行(它做什么 + 怎么来、待多久); 只带护盾的也显示这一块
+	await _press("toggle_inventory")
+	await _step(2)
+	_check(items.is_open(), "KEPT SHIELD UI: setup - the inventory window is open")
+	await _mouse_move(at.call(Inventory.Ref.equip("top")))
+	await _step(2)
+	var rows: Dictionary = pairs.call(items._tt_stats)
+	_check(items._tt_stats.visible and rows.get("Physical Shield", "") == "Absorbs 100 physical damage  ·  Super Armor", "KEPT SHIELD UI: the tooltip of the worn coat lists its shield in the stats block - what it does  %s" % str(rows))
+	await _mouse_move(at.call(Inventory.Ref.equip("ring")))
+	await _step(2)
+	rows = pairs.call(items._tt_stats)
+	_check(items._tt_stats.visible and rows.get("Magic Shield", "") == "Absorbs 100 magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time  ·  4 s", "KEPT SHIELD UI: ...one with a time limit says how long it stays  %s" % str(rows))
+	inv.add(ItemDB.item("v_ward_ring"))
+	inv.add(ItemDB.item("v_ward_only"))
+	await _step(2)
+	await _mouse_move(at.call(_ref_of(inv, "v_ward_ring")))
+	await _step(2)
+	rows = pairs.call(items._tt_stats)
+	_check(items._tt_stats.visible and rows == {"Magic Shield": "Absorbs 120 magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time  ·  3 s  ·  cooldown 30 s  ·  when hit"},
+		"KEPT SHIELD UI: the DNF-mobile style one in the bag - time, cooldown and the trigger, in that order  %s" % str(rows))
+	await _mouse_move(at.call(_ref_of(inv, "v_ward_only")))
+	await _step(2)
+	rows = pairs.call(items._tt_stats)
+	_check(items._tt_stats.visible and rows == {"Physical Shield": "Blocks 2 physical hits  ·  2 layers  ·  Super Armor"}, "KEPT SHIELD UI: a piece that carries nothing but a hit shield shows that line alone  %s" % str(rows))
+	await _press("toggle_inventory")
+
+	# ---- 被动技能的提示框: 护盾那一行按等级(括号里是下一级), 接着怎么来、待多久
+	book.add_sp(1000)
+	book.learn("v_skin", 1)
+	await _step(2)
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_skills")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_skin").get_global_rect().get_center())
+	await _step(2)
+	var skill_rows := _tooltip_rows(skills_ui)
+	_check(skill_rows.get("Physical Shield", "") == "Absorbs 100  (150) physical damage  ·  Super Armor  ·  8 s  ·  cooldown 4 s",
+		"KEPT SHIELD UI: a passive's tooltip has the shield's row with the next rank in brackets and how it comes and how long it stays  %s" % str(skill_rows))
+	await _press("toggle_skills")
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+
+	# ---- 特性窗口: 一项的效果那一行里接一段护盾
+	player.traits.levels["v_guard"] = 1
+	player.traits.changed.emit()
+	traits_ui.toggle_window()
+	await _step(2)
+	var row := -1
+	for i in traits_ui.row_count():
+		if traits_ui.row_id(i) == "v_guard":
+			row = i
+	var row_text: String = traits_ui.row_effect_text(row) if row >= 0 else "(no row)"
+	_check(traits_ui.is_open() and row >= 0 and row_text == "Strength +2  (+2)  ·  Physical Shield  Absorbs 80  (120) physical damage  ·  Super Armor  ·  5 s  ·  cooldown 3 s",
+		"KEPT SHIELD UI: the trait window's line for the trait appends its shield after the stat bonus  [%s]" % row_text)
+	traits_ui.toggle_window()
+	await _step(2)
+
+	# ---- 怪物: 增益段的护盾落在谁身上——头顶飘增益的名字, 头顶的信息写着增益和护盾(盾值 + 秒数), 盾被吃掉跟着变
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.facing = 1
+	await _step(2)
+	var warden := _spawn_monster(main, "v_warden", Vector2(640.0, lane))
+	var near := _spawn_monster(main, "v_grunt", Vector2(680.0, lane))
+	await _step(2)
+	_check(near.tag != null and not near.tag.visible and near.tag.status_text() == "", "MONSTER BUFF SHIELD UI: an ordinary monster carrying nothing keeps its tag hidden")
+	warden.start_attack(warden.skills[1])
+	var got := await _until(func() -> bool: return near.has_buff("V Circle Ward"), 20)
+	await _step(2)
+	var ward_float := _floating_node(main, "V Circle Ward")
+	_check(got and near.tag.visible and near.tag.status_text() == "Magic Shield 200 (4 s)  ·  V Circle Ward 4" and ward_float != null and ward_float.color == Monster.BUFF_COLOR
+		and warden.tag.visible and warden.tag.status_text() == "Magic Shield 200 (4 s)  ·  V Circle Ward 4",
+		"MONSTER BUFF SHIELD UI: the buff's name floats over each target in the buff colour, and the tag above each keeps its status line - the buff with its seconds, then the shield it brought with its amount and seconds  [%s / %s]"
+		% [near.tag.status_text(), warden.tag.status_text()])
+	await _until(func() -> bool: return warden.state == Entity.State.IDLE, 40)
+	var ate := near.take_hit(player, Hitbox.new(player, AttackDef.make({"damage": 50, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})))
+	await _step(2)
+	_check(ate == 0 and near.tag.visible and near.tag.status_text().begins_with("Magic Shield 150 (") and near.hp == near.max_hp, "MONSTER BUFF SHIELD UI: a hit eaten by the shield shows on the tag - 150 left  [%s]" % near.tag.status_text())
+
+	# ---- 中文
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	await _step(2)
+	await _mouse_move(at.call(Inventory.Ref.equip("top")))
+	await _step(2)
+	await _press("switch_language")
+	await _step(3)
+	var zh_coat := str(pairs.call(items._tt_stats))
+	await _mouse_move(at.call(Inventory.Ref.equip("ring")))
+	await _step(2)
+	var zh_ring := str(pairs.call(items._tt_stats))
+	await _mouse_move(at.call(_ref_of(inv, "v_ward_ring")))
+	await _step(2)
+	var zh_ward := str(pairs.call(items._tt_stats))
+	var zh_tag := near.tag.status_text()
+	_check(I18n.current() == "zh_CN" and zh_coat == '{ "物理护盾": "吸收 100 点物理伤害  ·  霸体" }' and zh_ring == '{ "魔法护盾": "吸收 100 点魔法伤害  ·  魔法攻击的控制 / 减益无效  ·  魔法持续伤害无效  ·  4 秒" }'
+		and zh_ward == '{ "魔法护盾": "吸收 120 点魔法伤害  ·  魔法攻击的控制 / 减益无效  ·  魔法持续伤害无效  ·  3 秒  ·  冷却 30 秒  ·  挨打时触发" }' and zh_tag == "魔法护盾 150 (4 秒)  ·  V Circle Ward 4",
+		"KEPT SHIELD UI: after F2 the gear tooltips' shield rows and the names above the monster are in Chinese  [%s / %s / %s / %s]" % [zh_coat, zh_ring, zh_ward, zh_tag])
+	await _press("switch_language")
+	await _step(3)
+	_check(I18n.current() == "en" and str(pairs.call(items._tt_stats)) == '{ "Magic Shield": "Absorbs 120 magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time  ·  3 s  ·  cooldown 30 s  ·  when hit" }' and near.tag.status_text().begins_with("Magic Shield 150 (4 s)"),
+		"KEPT SHIELD UI: ...and back in English")
+	await _mouse_move(OUTSIDE)
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and MonsterDB.errors.is_empty(),
+		"KEPT SHIELD UI: the real skill / item / trait / monster tables are back after the test ones")
+
+	# ---- 截图脚本要能编译(同任务 80: 合并两个任务的改动时它被手解坏过一次)
 	var capture: GDScript = load("res://tests/capture.gd")
 	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
 

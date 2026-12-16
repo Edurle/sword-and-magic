@@ -31,6 +31,9 @@ var sound: Dictionary = {}
 var spine: Dictionary = {}
 ## 装备的属性加成: 键见 ItemDB.STAT_INFO
 var stats: Dictionary = {}
+## 装备带的护盾(任务 81, 配置里装备的 shield; 读法见 CharacterDB.parse_shields, 对象里还能写 time / cooldown / on): 常驻的——穿着、没磨损就一直生效,
+## 规则在 Player._kept_shields。别的类型的道具是空的
+var shields: Array[CharacterDB.ShieldSpec] = []
 ## 所属的套装(ItemDB.sets() 里的 id); 不属于任何套装时为空
 var set_id := ""
 ## 最多多少耐久; 0 = 不会磨损(称号这种)。来自部位表的默认值, 道具可以自己写(见 ItemDB)

@@ -39,7 +39,8 @@ extends Entity
 ## 挨了对方一下之后(反击)、对方放了技能之后(无色感应那种)。条件满足又写了 priority(不写就是)的先出: 不和普攻 / 别的招抽签, 也不等两次出手之间的间隔(见 _pick_move)。
 ## 挨打的时刻记在 _hit_at、对方放技能的时刻记在 _cast_at(听 BattleSpace.foe_skill_cast), 都按自己的一只钟(_clock)算; 写了 chance 的按机会掷一次(见 _note_event / _roll_triggers)
 ## 增益段(kind = buff, 任务 73): 到了时刻给自己 / 周围的同队上增益(Monster._buffs, 属性并进 _refresh_stats)、回血(见 _release / _support)。
-## 没有效果的(范围里没人回得了血、身上都带着这个增益了)这一招不出(见 _worth_it)
+## 增益还能带护盾(buff 里的 shield, 任务 81): 跟着增益的时间挂到目标身上(见 _support), 盾值进了地牢跟着生命放大(见 scale_shields)
+## 没有效果的(范围里没人回得了血、身上都带着这个增益了 / 增益带的护盾都还是满的)这一招不出(见 _worth_it)
 ## 技能等级(任务 73): 一招写了 level 的按它算写成了对的数值, 没写按怪物的等级(Room.scale_monster 调 scale_level)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
@@ -206,6 +207,10 @@ func scale_shields(k: float) -> void:
 		if s.has("amount"):
 			s["amount"] = maxi(1, roundi(float(int(s["amount"])) * k))
 			s["amount_total"] = maxi(1, roundi(float(int(s["amount_total"])) * k))
+	# 招里增益段带的护盾(任务 81)也一样放大
+	for move: AttackDef in [attack] + skills:
+		if move != null:
+			move.scale_shields(k)
 
 ## 按地牢的等级把这一只的招按等级算一遍(任务 73): 写成了对的数值(AttackDef.damage_step / ailment_step / debuff_steps / buff_steps)按这一招的等级算出来——
 ## 一招写了 level 的用它, 没写用怪物的等级 p_level; 伤害类的再乘 k(难度的倍率; 地牢按等级加强的那一份它们不吃, 见 Room.scale_monster)。
@@ -278,6 +283,7 @@ func apply_buff(b: Dictionary, source: Entity) -> bool:
 		"left": maxf(float(b["time"]), float(old.get("left", 0.0))),
 		"total": maxf(float(b["time"]), float(old.get("total", 0.0))),
 		"stats": b["stats"], "armor": bool(b.get("armor", false)), "source": source,
+		"shield": b.get("shield", []),   # 它带的护盾(任务 81): 增益到点的时候按还挂着的重摆(见 _tick_buffs)
 	}
 	_on_buffs_changed()
 	return true
@@ -292,9 +298,19 @@ func _tick_buffs(delta: float) -> void:
 		expired = expired or float(_buffs[name]["left"]) <= 0.0
 	if not expired:
 		return
+	# 到点的增益里带着护盾的(任务 81): 增益没了它挂的那一份跟着没, 身上同一种的护盾按还挂着的别的增益重摆(见 Entity._rebuild_buff_shields)——先把种类记下来
+	var gone: Array = []
+	for b: Dictionary in _buffs.values():
+		if float(b["left"]) > 0.0:
+			continue
+		for s: CharacterDB.ShieldSpec in b.get("shield", []):
+			if not gone.has(s.kind):
+				gone.append(s.kind)
 	for name in _buffs.keys():
 		if float(_buffs[name]["left"]) <= 0.0:
 			_buffs.erase(name)
+	for kind in gone:
+		_rebuild_buff_shields(kind, _buffs)
 	_on_buffs_changed()
 
 ## 身上增益的属性合计: 键 -> 数值(和减益 / 人物的增益是同一套键, 见 ItemDB.STAT_INFO)
@@ -957,7 +973,16 @@ func _worth_it(move: AttackDef) -> bool:
 func _support_works(seg: AttackDef, m: Monster) -> bool:
 	if seg.heal > 0.0 and m.hp < m.max_hp:
 		return true
-	return not seg.buff.is_empty() and not m.has_buff(str(seg.buff["name"]))
+	if seg.buff.is_empty() or (m.has_buff(str(seg.buff["name"])) and not _shield_run_down(seg, m)):
+		return false   # 身上带着这个增益、它带的护盾也还是满的(或者本来就没带): 再放没用
+	return true
+
+## 增益段 seg 的 buff 里带着的护盾, m 身上的有没有一种比它给的少(层数 / 这一层剩的盾值或次数被打掉过, 或者身上根本没有, 见 Entity.shield_spec_run_down)
+func _shield_run_down(seg: AttackDef, m: Monster) -> bool:
+	for s: CharacterDB.ShieldSpec in seg.buff.get("shield", []):
+		if m.shield_spec_run_down(s):
+			return true
+	return false
 
 ## 增益段 seg 的目标: 只给自己的就是自己; allies 的是自己 + 脚底的受击圆落在它周围那个地上的椭圆里的同队实体
 func _support_targets(seg: AttackDef) -> Array[Monster]:
@@ -1022,15 +1047,19 @@ func _release(seg: AttackDef) -> void:
 		_underlings.append(u)
 
 ## 增益段到了时刻(任务 73): 每个目标回 seg.heal 百分比的最大生命(满了的不回, 回了多少发 entity_healed——界面在它头顶报 +N HP)、
-## 上 seg.buff 这个增益(Monster.apply_buff: 同名的不叠加、时间取长的; 发 buff_applied——界面飘它的名字)。目标见 _support_targets
+## 上 seg.buff 这个增益(Monster.apply_buff: 同名的不叠加、时间取长的; 发 buff_applied——界面飘它的名字), 增益带的护盾(任务 81)跟着它的时间挂上。
+## 目标见 _support_targets
 func _support(seg: AttackDef) -> void:
 	for m in _support_targets(seg):
 		if seg.heal > 0.0:
 			var restored := m.restore_hp(roundi(seg.heal * float(m.max_hp) / 100.0))
 			if restored > 0 and battle != null:
 				battle.entity_healed.emit(m, restored, self)
-		if not seg.buff.is_empty() and m.apply_buff(seg.buff, self) and battle != null:
-			battle.buff_applied.emit(m, seg.buff, self)
+		if not seg.buff.is_empty() and m.apply_buff(seg.buff, self):
+			for s: CharacterDB.ShieldSpec in seg.buff.get("shield", []):
+				m.gain_shield_spec(s, float(seg.buff["time"]))   # 增益带的护盾(任务 81): 跟着增益的时间
+			if battle != null:
+				battle.buff_applied.emit(m, seg.buff, self)
 
 ## 它现在还带着的小弟(不分哪一种), 按召出来的先后; 正在消失的 / 死了的不算。顺手把 _underlings 里已经没了的清掉
 func living_underlings() -> Array[Underling]:

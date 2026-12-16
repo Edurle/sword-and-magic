@@ -158,8 +158,9 @@ var heals := false
 var heal := Scaled.new()
 ## 属性加成(被动一直生效, 增益有时限): 键(ItemDB.STAT_INFO) -> Scaled
 var stats: Dictionary = {}
-## 增益带的护盾(配置里 buff 的 shield: 种类 + 每一层的上限(盾值 / 挡几下)+ 层数, 见 CharacterDB.ShieldSpec; 别的类型的技能是空的)。放的时候挂到人物身上,
-## 持续 = 增益的时间、每一层的上限和层数按技能等级算(见 Player._apply_buff / Entity.gain_shield_spec)
+## 增益 / 被动技能带的护盾(配置里 buff / passive 的 shield: 种类 + 每一层的上限(盾值 / 挡几下)+ 层数, 见 CharacterDB.ShieldSpec; 别的类型的技能是空的)。
+## 增益的放的时候挂到人物身上, 持续 = 增益的时间、每一层的上限和层数按技能等级算(见 Player._apply_buff / Entity.gain_shield_spec);
+## 被动的(任务 81)是常驻的: 学了就生效, 对象里还能写 time / cooldown / on(读进 ShieldSpec 的 time / cooldown / on_hit), 规则在 Player._kept_shields
 var shields: Array[CharacterDB.ShieldSpec] = []
 
 ## 等级的文字: 没学 "0/10", 学了 "3/10", 满级 "MAX"

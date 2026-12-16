@@ -132,7 +132,9 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 ## 半径是 [横向, 纵深](像素), 椭圆的中心在自己的脚底
 @export var buff_allies := false
 @export var buff_radius := Vector2(438.0, 176.0)
-## 给目标上的增益 {"name", "time": 持续几秒, "stats": {属性键: 数值}(键同减益 / 人物的增益, 见 ItemDB.STAT_INFO), "armor": 这段时间霸不霸体}; 空的 = 这一段只回血
+## 给目标上的增益 {"name", "time": 持续几秒, "stats": {属性键: 数值}(键同减益 / 人物的增益, 见 ItemDB.STAT_INFO), "armor": 这段时间霸不霸体,
+## "shield": 给目标挂上的护盾(任务 81, CharacterDB.ShieldSpec 的列表, 写法 / 盾值同怪物条目的 shield; 持续 = time, 盾值跟着生命放大见 scale_shields)};
+## 空的 = 这一段只回血
 @export var buff: Dictionary = {}
 ## 回目标最大生命的百分之几(> 0); 0 = 不回血
 @export var heal := 0.0
@@ -233,6 +235,22 @@ func apply_level(lv: int, k := 1.0) -> void:
 		buff = _at_level(buff, buff_steps, n)
 		buff_steps = {}
 
+## 这一段增益带的护盾(任务 81)的盾值乘 k(四舍五入, 至少 1): 和怪物条的盾值一样, 进了地牢跟着生命放大(Room.scale_monster → Monster.scale_shields)。
+## 按次数的盾没有盾值, 不动; 后面几段的也乘。换成新的一份(整块的副本 + 每个护盾的副本), 不碰怪物表里的那一个。
+## 会叠上去: 和 scale_damage 一样, 一只怪刷出来的时候只调一次
+func scale_shields(k: float) -> void:
+	for seg: AttackDef in [self] + segments:
+		if seg.kind != Kind.BUFF or seg.buff.is_empty() or not seg.buff.has("shield"):
+			continue
+		var grown: Dictionary = seg.buff.duplicate()
+		var copies: Array[CharacterDB.ShieldSpec] = []
+		for s: CharacterDB.ShieldSpec in seg.buff["shield"]:
+			var amount: SkillDef.Scaled = null
+			if s.amount != null:
+				amount = CharacterDB._fixed(float(maxi(1, roundi(s.amount.at(1) * k))))
+			copies.append(s.copy(amount))
+		grown["shield"] = copies
+		seg.buff = grown
 ## 减益 / 增益的那一块在 n 级之后的样式(apply_level 用): stats 里写成了对的键加上 每级加多少 x n, 别的照抄
 static func _at_level(block: Dictionary, steps: Dictionary, n: float) -> Dictionary:
 	var grown := block.duplicate()

@@ -179,6 +179,9 @@ extends RefCounted
 ##              最后一层用完护盾才碎, 规则见 Entity.gain_shield
 ## passive:
 ##   stats      属性加成 {键: value}
+##   shield     可选(任务 81): 学了就一直生效的护盾(常驻的), 写法同增益的 shield(种类 / 盾值或次数 / 层数, 盾值和技能的一样能按级写成对);
+##              对象里还能多写三个——time 持续几秒(不写 = 没有时间限制, 直到被打碎)/ cooldown 没了之后几秒内不再挂(不写 = 0)/ "on": "hit" 挨了一下才挂上
+##              (不写 = 学会就挂、冷却一完再挂)。不写 cooldown 的没了之后不自己回来(升一级 / 重置了再学才是新的), 见 Player._kept_shields。stats 和 shield 至少要有一样
 ## force(强制, 和 DNF 的"强制-XX"一样是技能树里单独的一个技能):
 ##   skill      被强制的主动技能(attack / buff)的 id: 学了这个技能, 那个技能就能在普攻的一段后面直接接出来, 取消普攻的动作
 ##              (见 SkillBook.is_forced / Player)。被强制的技能要写进 requires(至少 1 级), 一个技能只能有一个强制
@@ -537,7 +540,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield"]
 		SkillDef.Type.PASSIVE:
-			keys += ["stats"]
+			keys += ["stats", "shield"]
 			# 被动技能放不出来, 指令对它没有意义(别的主动技能字段写在被动上只是不用, 不报)
 			if raw.has("command"):
 				_fail("%s: 被动技能放不出来, 不能配指令 command" % where)
@@ -584,7 +587,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			# 增益技能没有判定, 没有默认的取消点: 不写 cancel_from = 后摇不能取消
 			_parse_cancel_from(raw, def, where, -1.0)
 		SkillDef.Type.PASSIVE:
-			def.stats = _parse_stats(raw.get("stats", {}), def.max_rank, where)
+			_parse_passive(raw, def, where)
 		SkillDef.Type.FORCE:
 			_parse_force(raw, def, where)
 	return def
@@ -1346,6 +1349,14 @@ static func _parse_stats(v, max_rank: int, where: String, may_be_empty := false)
 		result[key] = _scaled(v[k], "%s 的 stats.%s" % [where, key], max_rank, -INF)
 	return result
 
+## 被动技能: stats(一直生效的属性加成)和 shield(常驻的护盾, 任务 81)至少要有一样, 都写了也行。护盾的盾值按级(同增益的), 对象里还能写 time / cooldown / on
+## (CharacterDB._shield_life)。没写 shield 的, stats 空了由 _parse_stats 报; 写了 shield 的 stats 可以不写; 写坏了的护盾 parse_shields 已经报过——
+## 不再多报一句"一样都没有"
+static func _parse_passive(raw: Dictionary, def: SkillDef, where: String) -> void:
+	def.stats = _parse_stats(raw.get("stats", {}), def.max_rank, where, raw.has("shield"))
+	if raw.has("shield"):
+		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(def.max_rank), CharacterDB.count_value.bind(_fail, def.max_rank), true)
+
 ## 增益技能: stats(一段时间内生效的属性加成)、heal(立刻回血)、shield(护盾)至少要有一样。
 ## 有 stats / shield 就要写 time(持续几秒, 每一级都要 > 0); 只回血的没有持续时间
 static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
@@ -1849,23 +1860,17 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 				var bonus: SkillDef.Scaled = hit[pair[0]]
 				if bonus.at(now) != 0.0 or (now < def.max_rank and bonus.at(now + 1) != 0.0):
 					lines.append({"label": I18n.t(pair[1]), "text": _pair(bonus, now, def.max_rank, "+%d%%")})
-	elif def.type == SkillDef.Type.BUFF:
-		# 持续时间: 有属性加成 / 护盾的才有时限(只回血的放完就完了)
-		if not def.stats.is_empty() or not def.shields.is_empty():
-			lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
-		if def.heals:
-			lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
+	elif def.type == SkillDef.Type.BUFF or def.type == SkillDef.Type.PASSIVE:
+		if def.type == SkillDef.Type.BUFF:
+			# 持续时间: 有属性加成 / 护盾的才有时限(只回血的放完就完了)
+			if not def.stats.is_empty() or not def.shields.is_empty():
+				lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
+			if def.heals:
+				lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
+		# 护盾(增益的 / 被动的, 任务 81): 按盾值的写吸收多少, 按次数的(任务 80)写挡几下; 多层的再写层数(括号里都是下一级的);
+		# 那一行怎么拼在 CharacterDB.shield_rank_text(常驻的接着写怎么来、待多久)
 		for s in def.shields:
-			# 按盾值的写吸收多少, 按次数的(任务 80)写挡几下; 多层的再写层数(括号里都是下一级的)
-			var size := _pair_num(s.hits, now, def.max_rank) if s.by_hits() else _pair_num(s.amount, now, def.max_rank)
-			# 层数每一级都是 1 的不写(和原来一样); 每级都一样的写那个数; 按级涨的写 "现在 (下一级)"
-			var count := s.layer_count()
-			var layer_text := "1"
-			if count.step != 0.0:
-				layer_text = _pair_num(count, now, def.max_rank)
-			elif count.base != 1.0:
-				layer_text = I18n.num(count.base)
-			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), "text": CharacterDB.shield_text(s.kind, "" if s.by_hits() else size, size if s.by_hits() else "", layer_text)})
+			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), "text": CharacterDB.shield_rank_text(s, now, def.max_rank)})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
 			lines.append({"label": ItemDB.stat_name(key), "text": pair_stat(def.stats[key], now, def.max_rank, key)})
