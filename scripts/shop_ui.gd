@@ -15,6 +15,9 @@ extends CanvasLayer
 ##                   标题旁的 Protection tickets: ON / OFF 开着(身上有券的时候)= 会碎的那一步用着保护券(任务 84): 失败了归 0 不碎、用掉一张券, 成了不消耗;
 ##                   提示框里写这一步用不用券、身上有几张
 ##   分解(Disassemble): 物品栏装备页里能拆的装备, 一行一件, 右边写能拆出什么。左键拆成材料; 稀有及以上先弹确认框
+##   转换(Reroll):    身上和物品栏里带随机词条的装备(任务 85, 怪物掉的才有), 一行一件, 右边是变换的花费(金币 + 材料)。
+##                   点一件进入它的词条: 头一行是这一件(点它回到列表), 往下一条一行——点一下锁上 / 解开(锁着的变换的时候不换, 能锁几条有上限),
+##                   最后是 Reroll 一行: 点一下没锁的每条换一条新的属性(DNF 赛丽亚那儿的"变换封印属性"), 花费照扣
 ##   鼠标停在一行上: 物品栏界面的提示框显示这件东西的说明(强化过的带强化等级 / 耐久); 最下面一行是在这里怎么操作,
 ##   价钱那一行是它在这里的价钱(强化页是花费 + 成功率 + 失败的后果)。货单比窗口长的时候用鼠标滚轮滚; 换页回到顶上
 ##
@@ -28,14 +31,14 @@ extends CanvasLayer
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的(页名、提示、确认框)记着是哪几个控件, 换语言的时候 retranslate() 重写;
 ## 商店的名字、物品的名字显示时才翻译
 
-## 几个页: 买卖的三页每家商店都有, 后面三页是商店的服务(shops.json 的 services, 见 SERVICE_TABS)
-enum Tab { BUY, SELL, BUYBACK, REPAIR, ENHANCE, DISASSEMBLE }
+## 几个页: 买卖的三页每家商店都有, 后面几页是商店的服务(shops.json 的 services, 见 SERVICE_TABS)
+enum Tab { BUY, SELL, BUYBACK, REPAIR, ENHANCE, DISASSEMBLE, REROLL }
 ## 页名(英文原文, 翻译键), 顺序同 Tab
-const TAB_KEYS := ["Buy", "Sell", "Buy back", "Repair", "Reinforce", "Disassemble"]
+const TAB_KEYS := ["Buy", "Sell", "Buy back", "Repair", "Reinforce", "Disassemble", "Reroll"]
 ## 每家商店都有的三页
 const ALWAYS := [Tab.BUY, Tab.SELL, Tab.BUYBACK]
 ## 商店的服务(ShopDB.Shop.services 里的写法)是哪一页
-const SERVICE_TABS := {"repair": Tab.REPAIR, "enhance": Tab.ENHANCE, "disassemble": Tab.DISASSEMBLE}
+const SERVICE_TABS := {"repair": Tab.REPAIR, "enhance": Tab.ENHANCE, "disassemble": Tab.DISASSEMBLE, "reroll": Tab.REROLL}
 ## 确认框要办的几种事
 const ASK_SELL := "sell"
 const ASK_REINFORCE := "reinforce"
@@ -71,8 +74,11 @@ var _tab_group := ButtonGroup.new()
 var _scroll: ScrollContainer
 var _rows_box: VBoxContainer
 var _rows: Array[GoodsRow] = []
-## 每一行对应什么: 买的页里是第几件货, 卖 / 修理 / 强化 / 分解的页里是物品栏 / 快捷栏 / 部位上的哪一格, 回购的页里是第几条(和 _rows 一一对应)
+## 每一行对应什么: 买的页里是第几件货, 卖 / 修理 / 强化 / 分解的页里是物品栏 / 快捷栏 / 部位上的哪一格, 回购的页里是第几条(和 _rows 一一对应);
+## 转换页的列表里是哪一格, 进到某一件的词条里之后是 {"kind": "back" / "line" + "index" / "go"}
 var _targets: Array = []
+## 转换页(任务 85)里正看着哪一件的词条; null = 还在列表里。换页 / 关商店 / 这一件没了回到列表
+var _reroll_piece: Inventory.Ref = null
 var _status: Label
 var _status_time := 0.0
 var _hint: Label
@@ -207,7 +213,7 @@ func open(shop_id: String) -> void:
 	_tab = Tab.BUY
 	_scroll.scroll_vertical = 0
 	_pending = null
-	_confirm.visible = false
+	_confirm.visible = false   # 正看着的那一件不用在这儿清: 回到"买"的那一页, 再进转换页的时候 _select_tab 会清
 	_sync_pin()
 	_status.text = ""
 	_status_time = 0.0
@@ -225,6 +231,7 @@ func close() -> void:
 func closed_by_game() -> void:
 	shop = null
 	_pending = null
+	_reroll_piece = null
 	_confirm.visible = false
 	_sync_pin()
 	_window.visible = false
@@ -298,6 +305,10 @@ func repair_all_button() -> Button:
 func ticket_button() -> Button:
 	return _ticket
 
+## 转换页(任务 85)里正看着哪一件的词条; null = 在列表里
+func reroll_piece() -> Inventory.Ref:
+	return _reroll_piece
+
 func confirm_open() -> bool:
 	return _confirm.visible
 
@@ -344,6 +355,7 @@ func _select_tab(i: int) -> void:
 		return
 	_tab = i
 	_scroll.scroll_vertical = 0
+	_reroll_piece = null   # 离开转换页: 下次进来从列表开始
 	_hide_tooltip()
 	_refresh()
 
@@ -384,6 +396,8 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 			_reinforce(_targets[index])
 		Tab.DISASSEMBLE:
 			_disassemble(_targets[index])
+		Tab.REROLL:
+			_reroll_clicked(index)
 
 # ---------------------------------------------------------------- 卖
 ## 卖 ref 这一格: 稀有及以上先弹确认框(东西还在原来的格子里, 确认了才卖), 其余直接卖。
@@ -487,6 +501,82 @@ func _disassemble_now(ref: Inventory.Ref) -> void:
 		Inventory.Forge.NO_ROOM:
 			_flash(I18n.t("Not enough room in the inventory"), UiKit.BAD)
 
+# ---------------------------------------------------------------- 随机词条的转换(任务 85)
+## 转换页里点了一行: 列表里点一件 = 进入它的词条; 进到某一件之后点头一行 = 回到列表, 点某一条 = 锁上 / 解开, 点最后那一行 = 转换
+func _reroll_clicked(index: int) -> void:
+	var target = _targets[index]
+	if target is Inventory.Ref:
+		_reroll_piece = target
+		_scroll.scroll_vertical = 0
+		_refresh()
+		return
+	var inv := game.player.inventory
+	var stack: ItemStack = inv.stack_at(_reroll_piece)
+	if stack == null:
+		_reroll_piece = null   # 这一件没了: 回到列表
+		_refresh()
+		return
+	match str((target as Dictionary).get("kind", "")):
+		"back":
+			_reroll_piece = null
+			_refresh()
+		"line":
+			var i := int((target as Dictionary)["index"])
+			if i < stack.affixes.size():
+				inv.set_affix_lock(_reroll_piece, i, not bool(stack.affixes[i].get("locked", false)))
+		"go":
+			_reroll_now()
+
+## 转换正看着的这一件(Inventory.reroll_affixes): 没锁的每条换一条新的, 锁着的不动; 状态行写换了几条、花了多少 / 为什么没换成
+func _reroll_now() -> void:
+	var inv := game.player.inventory
+	var stack := inv.stack_at(_reroll_piece)
+	var cost := GearDB.affix_reroll_cost(stack.def) if stack != null else {"gold": 0, "materials": {}}
+	var r := inv.reroll_affixes(_reroll_piece)
+	match int(r["result"]):
+		Inventory.Forge.OK:
+			var n := int(r["changed"])
+			_flash(I18n.n("Rerolled  ·  %d line changed  ·  -%s G", "Rerolled  ·  %d lines changed  ·  -%s G", n, [n, I18n.num(int(cost["gold"]))]), UiKit.GOOD)
+		Inventory.Forge.NO_GOLD:
+			_flash(I18n.t("Not enough gold"), UiKit.BAD)
+		Inventory.Forge.NO_MATERIAL:
+			var lack := _lacking_of(cost["materials"])
+			_flash(I18n.f("Not enough %s", [I18n.t(lack.display_name if lack != null else "")]), UiKit.BAD)
+		_:
+			_flash(I18n.t("Nothing to reroll"), UiKit.BAD)
+
+## 一件装备的词条写成货单里名字后面的小字: "2 lines  ·  1 locked"(没锁着的不写后半句)
+func _lines_text(stack: ItemStack) -> String:
+	var text := I18n.n("%d line", "%d lines", stack.affixes.size(), [stack.affixes.size()])
+	if stack.locked_affixes() > 0:
+		text += "  ·  " + I18n.f("%d locked", [stack.locked_affixes()])
+	return text
+
+## 转换页的第二级——选中的这一件的词条: 头一行是这一件(点它回到列表), 往下一条一行(点一下锁上 / 解开; 能锁的条数满了, 还没锁的几行不写 Lock),
+## 最后是转换那一行(右边是花费; 付不起 / 没有能换的行是买不起的样子)
+func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
+	var top := _add_row(piece.def, 1, 0, {"kind": "back"}, piece)
+	top.note = _lines_text(piece)
+	top.right = I18n.t("Back")
+	var can_lock := piece.locked_affixes() < GearDB.affix_lock_limit(piece)
+	for i in piece.affixes.size():
+		var line: Dictionary = piece.affixes[i]
+		var row_view := _add_row(piece.def, 1, 0, {"kind": "line", "index": i}, piece)
+		row_view.icon = false
+		row_view.label = GearDB.affix_line_text(line)
+		row_view.name_tint = UiKit.AFFIX
+		var held := bool(line.get("locked", false))
+		row_view.note = I18n.t("locked") if held else ""
+		row_view.right = (I18n.t("Unlock") if held else I18n.t("Lock")) if held or can_lock else "—"
+	var free := piece.affixes.size() - piece.locked_affixes()
+	var cost := GearDB.affix_reroll_cost(piece.def)
+	var go := _add_row(piece.def, 1, 0, {"kind": "go"}, piece)
+	go.icon = false
+	go.label = I18n.t("Reroll the unlocked lines")
+	go.note = I18n.n("%d of %d line", "%d of %d lines", free, [free, piece.affixes.size()])
+	go.right = _cost_text(cost)
+	go.too_dear = free <= 0 or not inv.can_afford(cost)
+
 # ---------------------------------------------------------------- 确认框
 ## 弹确认框: kind 是要办的哪一种事(ASK_*), ref 是东西在哪一格, stack 是写着的那一件(还在格子里, 确认了才办)。
 ## 字按事的种类写(见 _write_confirm)
@@ -579,7 +669,8 @@ func _refresh() -> void:
 		var total: int = game.player.inventory.repair_costs()
 		_repair_all.text = I18n.f("Repair all  -%s G", [I18n.num(total)]) if total > 0 else I18n.t("Repair all")
 
-## 这一页的操作提示(已翻译)。卖的那一页: 设置里开着"卖稀有及以上先确认"才写这一句(Settings 的 confirm_sell)
+## 这一页的操作提示(已翻译)。卖的那一页: 设置里开着"卖稀有及以上先确认"才写这一句(Settings 的 confirm_sell);
+## 转换页(任务 85)看在哪一级: 列表里 / 某一件的词条里
 func _hint_for(tab: int) -> String:
 	match tab:
 		Tab.SELL:
@@ -594,6 +685,8 @@ func _hint_for(tab: int) -> String:
 			return I18n.t("Click: reinforce      gold and materials are spent whether it succeeds or fails")
 		Tab.DISASSEMBLE:
 			return I18n.t("Click: disassemble      rare or better asks first")
+		Tab.REROLL:
+			return I18n.t("Click a line: lock / unlock it      Reroll: the unlocked lines change at random") if _reroll_piece != null else I18n.t("Click: pick a piece of gear")
 	return I18n.f("Click: buy 1      Shift + click: buy %d", [BATCH])
 
 ## 货单为空时那一句
@@ -607,7 +700,9 @@ func _empty_text() -> String:
 			return I18n.t("Nothing to repair")
 		Tab.ENHANCE:
 			return I18n.t("Nothing to reinforce")
-	return I18n.t("Nothing to disassemble")
+		Tab.DISASSEMBLE:
+			return I18n.t("Nothing to disassemble")
+	return I18n.t("Nothing to reroll")
 
 func _clear_rows() -> void:
 	for child in _rows_box.get_children():
@@ -666,6 +761,24 @@ func _rebuild_rows() -> void:
 					continue
 				var row_view := _add_row(stack.def, 1, 0, ref, stack)
 				row_view.right = "→ " + _range_text(GearDB.disassemble_outputs(stack.def))
+		Tab.REROLL:
+			# 转换页(任务 85): 进到某一件的词条里了就是它那几行; 不然列出带随机词条的装备(这一件没了 / 词条没了也回到列表)
+			var piece: ItemStack = inv.stack_at(_reroll_piece) if _reroll_piece != null else null
+			if piece != null and piece.affixes.is_empty():
+				piece = null
+			if piece == null:
+				_reroll_piece = null
+				for ref in inv.equipment_refs():
+					var stack := inv.stack_at(ref)
+					if stack.affixes.is_empty():
+						continue
+					var cost := GearDB.affix_reroll_cost(stack.def)
+					var row_view := _add_row(stack.def, 1, 0, ref, stack)
+					row_view.note = _lines_text(stack)
+					row_view.right = _cost_text(cost)
+					row_view.too_dear = not inv.can_afford(cost)
+			else:
+				_add_reroll_rows(inv, piece)
 	# 列表按行数长高, 最多 ROWS_SHOWN 行
 	_scroll.custom_minimum_size.y = GoodsRow.HEIGHT * float(mini(ROWS_SHOWN, maxi(_rows.size(), 1))) + 3.0 * float(maxi(mini(_rows.size(), ROWS_SHOWN) - 1, 0))
 	if _rows.is_empty():
@@ -705,7 +818,7 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 	items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view), row_view.stack, extra)
 
 ## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱,
-## 修理 = 修好要多少, 强化 = 花费(金币 + 材料), 分解 = 能拆出什么
+## 修理 = 修好要多少, 强化 = 花费(金币 + 材料), 分解 = 能拆出什么, 转换 = 变换的花费
 func _price_text(row_view: GoodsRow) -> String:
 	if _tab == Tab.REPAIR:
 		return I18n.f("Repair cost  %s G", [I18n.num(row_view.price)])
@@ -714,6 +827,8 @@ func _price_text(row_view: GoodsRow) -> String:
 		return I18n.f("Cost  %s", [_cost_text(GearDB.enhance_cost(stack.def, stack.plus, GearDB.kind_of(stack)))]) if stack != null else ""
 	if _tab == Tab.DISASSEMBLE:
 		return I18n.f("Gives  %s", [_range_text(GearDB.disassemble_outputs(row_view.def))])
+	if _tab == Tab.REROLL and row_view.stack != null:
+		return I18n.f("Cost  %s", [_cost_text(GearDB.affix_reroll_cost(row_view.stack.def))])
 	if _tab == Tab.SELL and row_view.count > 1:
 		return I18n.f("Sell price  %s G each  (%s G for all)", [I18n.num(row_view.price / row_view.count), I18n.num(row_view.price)])
 	if _tab == Tab.SELL:
@@ -782,8 +897,12 @@ func _got_text(got: Dictionary) -> String:
 
 ## 强化到下一级缺的第一种材料(没有缺的是 null)
 func _lacking(stack: ItemStack) -> ItemDef:
-	var inv := game.player.inventory
 	var materials: Dictionary = GearDB.enhance_cost(stack.def, stack.plus, GearDB.kind_of(stack))["materials"]
+	return _lacking_of(materials)
+
+## 这几种材料里物品栏缺的第一种(没有缺的是 null): 强化 / 增幅的看 _lacking, 变换词条的看这里
+func _lacking_of(materials: Dictionary) -> ItemDef:
+	var inv := game.player.inventory
 	for id in materials:
 		if inv.count_of(str(id)) < int(materials[id]):
 			return ItemDB.item(str(id))
@@ -859,7 +978,8 @@ func retranslate() -> void:
 
 
 ## 货单里的一行: 图标、名字(稀有度的颜色, 强化过的前面带等级)、名字后面的小字、"x几个"(只有 1 个时不写)、右边是价钱或者自己写的字。
-## 点一下报上去(带没带 Shift), 鼠标停上去 / 离开也报上去
+## 点一下报上去(带没带 Shift), 鼠标停上去 / 离开也报上去。
+## 转换页的第二级(任务 85)借用它排几行字: label 把名字换成别的字(某一条词条 / Reroll), icon 关掉图标(都是同一件装备), name_tint 换名字的颜色
 class GoodsRow extends Control:
 	signal clicked(row: GoodsRow, shift: bool)
 	signal hover_changed(row: GoodsRow, over: bool)
@@ -877,6 +997,21 @@ class GoodsRow extends Control:
 			queue_redraw()
 	## 几个(只有 1 个时不写)
 	var count := 1
+	## 名字换成别的字(不写 = 这一件自己的名字)
+	var label := "":
+		set(value):
+			label = value
+			queue_redraw()
+	## 画不画图标
+	var icon := true:
+		set(value):
+			icon = value
+			queue_redraw()
+	## 名字的颜色(透明 = 稀有度的颜色)
+	var name_tint := Color.TRANSPARENT:
+		set(value):
+			name_tint = value
+			queue_redraw()
 	## 右边的价钱: 买的页里是单价, 卖的页里是这一堆一共能卖多少, 回购的页里是整条的价钱, 修理页是修好要多少
 	var price := 0
 	## 名字后面的小字(修理页是耐久, 强化页是"→ +4")
@@ -929,9 +1064,13 @@ class GoodsRow extends Control:
 		hovered = over
 		hover_changed.emit(self, over)
 
-	## 画出来的几段字(已翻译): 名字(强化过的前面带等级)、名字后面的小字、"x几个"(只有 1 个是空串)、右边的字。没有东西时都是空串
+	## 画出来的几段字(已翻译): 名字(强化过的前面带等级; 换成了别的字的就是那几个字)、名字后面的小字、"x几个"(只有 1 个是空串)、右边的字。没有东西时都是空串
 	func name_text() -> String:
-		return (stack.prefix() if stack != null else "") + I18n.t(def.display_name) if def != null else ""
+		if def == null:
+			return ""
+		if label != "":
+			return label
+		return (stack.prefix() if stack != null else "") + I18n.t(def.display_name)
 
 	func note_text() -> String:
 		return note if def != null else ""
@@ -955,11 +1094,12 @@ class GoodsRow extends Control:
 		draw_style_box(_frame, r.grow(-0.75))
 		if def == null:
 			return
-		var tex := UiKit.icon(def.icon)
-		if tex != null:
-			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
-			var icon_size := tex.get_size() * k
-			draw_texture_rect(tex, Rect2(Vector2(6.0, HEIGHT * 0.5) - icon_size * 0.5, icon_size), false)
+		if icon:
+			var tex := UiKit.icon(def.icon)
+			if tex != null:
+				var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
+				var icon_size := tex.get_size() * k
+				draw_texture_rect(tex, Rect2(Vector2(6.0, HEIGHT * 0.5) - icon_size * 0.5, icon_size), false)
 		var font := UiKit.font()
 		var text := right_text()
 		var pw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
@@ -968,7 +1108,7 @@ class GoodsRow extends Control:
 		var room := r.size.x - 12.0 - pw - 8.0 - 38.0
 		var name := name_text()
 		var w := font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		draw_string(font, Vector2(38.0, 20.0), name, HORIZONTAL_ALIGNMENT_LEFT, room, 14, ItemDB.rarity_color(def.rarity))
+		draw_string(font, Vector2(38.0, 20.0), name, HORIZONTAL_ALIGNMENT_LEFT, room, 14, name_tint if name_tint.a > 0.0 else ItemDB.rarity_color(def.rarity))
 		# 名字后面的小字(修理页的耐久 / 强化页的"→ +4"); 没有小字的写"x几个"(只有 1 个时不写)
 		var extra := note if note != "" else count_text()
 		if extra != "" and w + 8.0 < room:

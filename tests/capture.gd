@@ -8,6 +8,7 @@ extends Node
 ## effects(怪物的招自带属性的附加效果: 怪的招写了 element_effects 的, 打中人物掷火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷)/
 ## elattack(属性攻击 / 多属性的攻击: 装备 / 被动 / 特性 / 增益给的属性攻击、带几种属性的招按差值最高的那一种算属强)
 ## kinds(异常状态的更多种类和叠加层数: 睡眠 / 石化 / 混乱 / 失明 / 诅咒 / 破甲、灼烧 x 冰冻的解冻、持续伤害叠层)
+## forge(强化的进阶: 无视防御的攻击、保护券、增幅)/ affix(装备的随机词条: 怪物掉的装备带几条随机的属性、提示框里的词条、铁匠铺的转换页)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -391,6 +392,12 @@ var _out := "/tmp/sam_shots"
 ## 97j ~ 97m 是打了红字的铁剑在强化页上是增幅(小字 Amplify、增幅的花费、提示框里红字现在和下一级各加多少)、+10 -> +11 用着增幅保护券的提示框、确认框(Amplify this item?)、掷败了(回到 +0, 用掉一张增幅保护券);
 ## 97n / 97o 是真打的样子(三块面板收起来): 打一只防御 3000 的食人魔, 普通训练剑一下只掉 1 点, +10 的铁剑(强化加的 44 点攻击无视防御)是 44 + 一点;
 ## 97p ~ 97r 是中文的: 增幅装备的提示框、选装备的两行提示、强化页的开关和增幅的那一行。
+## 98 ~ 98m 是装备的随机词条(任务 85; 只拍这一段: 命令后面加 -- --part=affix; 用的是真表里的测试数据——gear.json 的 affix 一块、铁匠铺的 reroll 服务; 人物物品栏里带词条的几件装备、金币 / 碎片都是现摆的):
+## 98 是铁匠铺的转换页开着、身上一件带词条的装备都没有(空货单: Nothing to reroll; 页签是第七个 Reroll), 98b 是物品栏里那件史诗武器的提示框(固定属性的下面多一块薄荷绿的词条, 锁着的那条后面写着; 格子左上角一个小圆点, 旁边没带词条的装备没有),
+## 98c 是转换页的列表(三件带词条的装备各一行: 几条 / 锁着几条, 右边是花费), 98d 是点进那件史诗武器的词条(头一行 Back, 三条各一行——锁着的写 locked / Unlock, 最后 Reroll the unlocked lines  ·  2 of 3 lines  ·  花费),
+## 98e 是鼠标停在一条上(提示框是这一件的, 词条那一块照旧), 98f 是点了 Reroll 之后(没锁的两条各换成一条新的, 状态行 Rerolled  ·  2 lines changed  ·  -120 G),
+## 98g / 98h 是金币不够 / 元素碎片不够(Reroll 那一行是买不起的样子, 状态行说缺的是哪一样), 98i 是能锁的都锁着了(最后那条的右边是 —),
+## 98j / 98k 是中文的(某一件的词条页 / 物品栏里的提示框), 98l 是地牢里打死一只史莱姆掉的一件带词条的史诗(掉落表换成只掉史诗的探针; 地上带着词条), 98m 是捡起来以后(物品栏里带着)。
 
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
@@ -6776,6 +6783,190 @@ func _shop_row_of(shop_ui: ShopUI, id: String) -> int:
 	return -1
 
 
+# ---------------------------------------------------------------- 随机词条(任务 85)
+## 98 ~ 98m 是装备的随机词条: 怪物掉的随机装备按稀有度带几条(稀有 1 / 神器 2 / 史诗 3 / 传说 4), 铁匠铺多一页"转换"(DNF 的变换封印属性:
+## 锁住几条、没锁的随机换)。只拍这一段: 命令后面加 -- --part=affix。带词条的装备是现摆的(词条用固定的种子掷), 真表里只有怪物掉的才带:
+## 98 铁匠铺的转换页, 身上一件带词条的都没有(空货单那一句); 98b 物品栏里一件史诗武器(三条, 一条锁着)的提示框——词条的那一块、格子角上的小圆点;
+## 98c 转换页的列表(每件几条、锁着几条, 右边是花费); 98d 进到那一件的词条里(头一行回到列表、每条一行——锁着的写 Unlock、没锁的写 Lock、最后是 Reroll 那一行);
+## 98e 鼠标停在一条上(提示框); 98f 转换之后(状态行写换了几条、花了多少; 锁着的那条没变); 98g 钱不够(那一行是买不起的样子, 状态行);
+## 98h 材料不够; 98i 能锁的条数满了(第三条不写 Lock, 右边是 —); 98j / 98k 中文的转换页和提示框;
+## 98l / 98m 地牢里怪物掉的一件史诗(光柱)、捡起来以后物品栏里带着词条(掉落表是现摆的探针, 拍完换回真的)
+func _capture_affix() -> void:
+	Input.warp_mouse(_to_window(Vector2(640.0, 700.0)))
+	await _step(4)
+	var main: Node2D = await _spawn()
+	var game := _game(main)
+	var player := game.player
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	# 说明面板自己关(Game.dev_mode = false, _clear_view 两句里的这一句; 别用 set_panels_hidden——它把右上角的城镇小地图也收了):
+	# 整套里跑到这儿, 97n / 97o 的 _clear_view 关过它、后面的组换了场景也没放回来(静态的, 换场景不跟着回去), 单拍 --part=affix 的时候它还开着——
+	# 靠前面留下的状态, 单拍和整套拍出来就不是一张图(任务 85 头一批单拍的 13 张里 11 张和整套差了整个左上角)
+	Game.dev_mode = false
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	var inv := player.inventory
+	inv.add_gold(5000)
+	await _step(130)   # 等地名横幅淡掉
+	var town := game.place as PlaceMap
+	var west: Place = town.place_at(Vector2i(-1, 0))
+	town.jump_to(west.cell)
+	await _step(130)
+	var smith := _npc_of(west, "Blacksmith")
+	player.global_position = smith.global_position + Vector2(60.0, 45.0)
+	player.facing = -1
+	await _step(6)
+	# 98. 转换页: 身上一件带词条的都没有
+	game.open_shop("forge")
+	await _step(4)
+	await _click_shop_tab(shop_ui, 6)
+	await _step(2)
+	await _shot("98_affix_shop_empty")
+	await _press("ui_cancel")
+	await _step(4)
+	# 三件带词条的装备: 史诗的武器三条(第三条锁着)、稀有的戒指一条、神器的耳环两条(掷点用固定的种子); 转换要的材料
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8501
+	for id in ["ember_blade", "falcon_ring", "silver_earring"]:
+		inv.add(ItemDB.item(id))
+		var ref: Inventory.Ref = _ref_of(inv, id)
+		inv.stack_at(ref).affixes = GearDB.roll_affixes(ItemDB.item(id), rng)
+	var blade_ref: Inventory.Ref = _ref_of(inv, "ember_blade")
+	var blade: ItemStack = inv.stack_at(blade_ref)
+	blade.affixes[2]["locked"] = true
+	inv.add(ItemDB.item("element_shard"), 20)
+	inv.changed.emit()
+	await _step(2)
+	# 98b. 物品栏里那一件史诗武器: 提示框里词条的那一块(薄荷绿, 锁着的那条后面写一声), 格子左上角的小圆点(旁边没带词条的装备没有)
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(_slot_center(items, blade_ref))
+	await _shot("98b_affix_tooltip")
+	await _press("toggle_inventory")
+	await _step(4)
+	# 98c. 转换页的列表: 每件后面写几条、锁着几条, 右边是花费(金币 + 元素碎片; 史诗的贵)
+	game.open_shop("forge")
+	await _step(4)
+	await _click_shop_tab(shop_ui, 6)
+	await _step(2)
+	await _shot("98c_affix_shop_list")
+	# 98d. 点那一件史诗武器: 进到它的词条里——头一行是这一件(点它回到列表), 每条一行, 锁着的写 locked / Unlock, 最后是 Reroll 那一行(2 of 3 lines, 花费)
+	await _mouse_click(shop_ui.row(_shop_row_of(shop_ui, "ember_blade")).get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+	await _shot("98d_affix_shop_lines")
+	# 98e. 鼠标停在第一条上: 提示框是这一件的, 词条那一块里锁着的那条带着记号
+	await _mouse_move(shop_ui.row(1).get_global_rect().get_center())
+	await _shot("98e_affix_line_tooltip")
+	# 98f. 点 Reroll 那一行: 没锁的两条各换了一条新的(种子固定), 锁着的那条没变; 状态行写换了几条、花了多少
+	await _mouse_move(OUTSIDE)
+	seed(8502)
+	await _mouse_click(shop_ui.row(shop_ui.row_count() - 1).get_global_rect().get_center())   # 最后那一行 = Reroll
+	await _mouse_move(OUTSIDE)
+	await _step(4)
+	await _shot("98f_affix_rerolled")
+	await _until(func() -> bool: return shop_ui._status_time <= 0.0, 400)   # 等状态行没了(它留 2.5 秒)
+	# 98g. 钱不够: 金币剩 10——Reroll 那一行是买不起的样子(右边红), 点它: 状态行说金币不够
+	await _until(func() -> bool: return shop_ui._status_time <= 0.0, 400)
+	inv.gold = 10
+	inv.changed.emit()
+	await _step(2)   # 货单重画过、排完版, 行的位置才是对的
+	await _mouse_click(shop_ui.row(shop_ui.row_count() - 1).get_global_rect().get_center())   # 最后那一行 = Reroll
+	await _mouse_move(OUTSIDE)
+	await _step(4)
+	await _shot("98g_affix_no_gold")
+	# 98h. 钱够了、元素碎片一个都没有: 状态行说缺什么
+	await _until(func() -> bool: return shop_ui._status_time <= 0.0, 400)
+	inv.gold = 5000
+	inv.take_items("element_shard", 20)
+	inv.changed.emit()
+	await _step(2)
+	await _mouse_click(shop_ui.row(shop_ui.row_count() - 1).get_global_rect().get_center())
+	await _mouse_move(OUTSIDE)
+	await _step(4)
+	await _shot("98h_affix_no_material")
+	# 98i. 再锁一条: 能锁的条数满了(三条最多锁两条), 最后那条的右边是 —(锁不上)
+	await _until(func() -> bool: return shop_ui._status_time <= 0.0, 400)
+	inv.add(ItemDB.item("element_shard"), 20)
+	inv.changed.emit()
+	await _step(2)
+	await _mouse_click(shop_ui.row(1).get_global_rect().get_center())   # 第一条: 锁上
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+	await _shot("98i_affix_lock_full")
+	# 98j / 98k. 中文: 这一件的词条页、物品栏里的提示框
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	await _shot("98j_affix_shop_lines_zh")
+	await _press("ui_cancel")
+	await _step(4)
+	await _press("toggle_inventory")
+	await _step(4)
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+	await _step(2)
+	await _mouse_move(_slot_center(items, blade_ref))
+	await _shot("98k_affix_tooltip_zh")
+	I18n.set_locale("en")
+	await _step(4)
+	await _drop(main)
+
+	# 98l / 98m. 怪物掉的一件史诗: 掉落表换成只掉史诗的探针, 打死一只史莱姆——地上一件带三条词条的武器(史诗的光柱); 捡起来以后物品栏里带着词条
+	DropDB._reset()
+	DropDB._parse({
+		"gold": {"chance": 0.0},
+		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "epic", "weight": 1}]},
+		"monsters": [{"id": "slime", "gear_chance": 1.0, "drops": []}],
+	})
+	DropDB._loaded = true
+	main = await _spawn_single()
+	game = _game(main)
+	player = game.player
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	items = main.get_node("ItemUI")
+	inv = player.inventory
+	player.global_position = (game.place as Node2D).to_global(Vector2(420.0, 416.0))
+	player.facing = 1
+	var slime := _spawn_monster_at(main, "slime", Vector2(640.0, 416.0), 1)
+	await _step(10)
+	seed(8503)
+	await _clear_view(main)
+	slime.take_hit(player, Hitbox.new(player, _lethal_probe()))
+	await _step(60)   # 掉出来的东西落地
+	await _shot("98l_affix_drop")
+	var ground := _ground(main)
+	if ground.is_empty():
+		push_error("98l: 史诗没有掉出来")
+	else:
+		for piece in ground:
+			if not piece.settled:
+				continue
+			player.global_position = piece.global_position + Vector2(-40.0, 0.0)
+			await _step(6)
+			await _press("pick_up")
+			await _step(10)
+		# 98m. 捡起来的那一件: 物品栏的格子上有小圆点, 提示框里三条词条
+		await _press("toggle_inventory")
+		await _step(4)
+		await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+		await _step(2)
+		var picked: Inventory.Ref = _ref_of(inv, "ember_blade")
+		if picked != null:
+			await _mouse_move(_slot_center(items, picked))
+		await _shot("98m_affix_picked_up")
+	DropDB._reset()
+	DropDB.ensure_loaded()   # 换回真的掉落表
+	await _drop(main)
+
+
+## 98l 用的必杀的一下(同 _kill_all 的那一下)
+func _lethal_probe() -> AttackDef:
+	if _lethal == null:
+		_lethal = AttackDef.make({"damage": 9999, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	return _lethal
+
+
 func _capture_town() -> void:
 	if _look_source().is_empty():
 		return
@@ -7130,8 +7321,10 @@ func _run_part() -> void:
 			await _capture_ailment_kinds()
 		"forge":
 			await _capture_forge()
+		"affix":
+			await _capture_affix()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / shieldhits / shieldsrc / fx / elattack / kinds / forge)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / shieldhits / shieldsrc / fx / elattack / kinds / forge / affix)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -10349,3 +10542,4 @@ func _capture_zh() -> void:
 	await _capture_element_attack()   # 95 ~ 95l
 	await _capture_ailment_kinds()   # 96 ~ 96l
 	await _capture_forge()   # 97 ~ 97r
+	await _capture_affix()   # 98 ~ 98m

@@ -15,10 +15,11 @@ extends RefCounted
 ##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
-##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化过 / 磨损过 / 打了红字的装备再多 "plus" / "durability" / "amplify"}, ...]},
-##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?, "amplify"?}},
+##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化 / 磨损 / 红字 / 随机词条不是默认值的装备再多 "plus" / "durability" / "amplify" /
+##                                    "affixes": [{"id": 词条, "value": 数值, "locked": true 锁着的那条才有}], ...]},
+##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?, "amplify"?, "affixes"?}},
 ##                             "quick": [null | {"id", "count"}],
-##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?, "amplify"?}]},
+##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?, "amplify"?, "affixes"?}]},
 ##                             "expanded": 物品栏每一页开着几行}},                  # 版本 2 加的
 ##               "quests": {"active": {任务 id: {"since": [每个目标接的时候它看的计数是多少], "tracked": 追踪没}},
 ##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
@@ -33,7 +34,7 @@ extends RefCounted
 ##   - JSON 的数字读进来都是 float: 校验时都转回整数, 所以 apply_save 拿到的数都是 int(装备的耐久除外, 它本来就是小数)
 ##   - 版本 1 的存档(没有装备的强化等级 / 耐久, 物品栏也没扩充过)照读: 这些字段缺的就是默认值, 见 _upgrade;
 ##     版本 3 的存档(没有任务日志)也一样: 没接着任务、什么都没完成过、计数都是 0; 版本 4 的(没有名字 / 职业 / 特性 / 技能锁)
-##     是默认名、第一个基础职业、没学特性、没锁
+##     是默认名、第一个基础职业、没学特性、没锁; 版本 5 的(没有随机词条)照旧是不带词条
 ##   - 语言这些设置不在这里(I18n 的 settings.cfg)
 ##   - dir / slot 是存档在哪: 测试和截图脚本换成它们自己的, 不动玩家真正的存档
 
@@ -42,7 +43,8 @@ extends RefCounted
 ##   2 -> 3  技能多了"重置过几次": 2 版没写, 缺的就是 0(下一次重置还是第一次的价)
 ##   3 -> 4  人物多了任务日志(接着的任务 / 完成过几次 / 终身的计数 / 成就): 3 版没写, 缺的都是空的
 ##   4 -> 5  人物多了名字 / 职业 / 特性, 技能多了锁了指令的: 4 版没写, 缺的都是默认值
-const VERSION := 5
+##   5 -> 6  装备多了随机词条(任务 85): 5 版没写, 缺的就是不带词条(红字是任务 84 加的, 那时没升版本, 缺的同样是默认值)
+const VERSION := 6
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -191,8 +193,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	return out
 
 ## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)、
-## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
-## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁)
+## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
+## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, _from: int) -> void:
 	data["version"] = VERSION
 
@@ -469,10 +471,11 @@ static func _unlock(row: Array, page: String, open: int) -> void:
 			row[free] = stack
 		row[i] = null
 
-## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化过 / 磨损过的装备再多 "plus" / "durability", 和 ItemStack.to_save 一个样)。
+## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化 / 磨损 / 红字不是默认值的装备再多 "plus" / "durability" / "amplify", 和 ItemStack.to_save 一个样)。
 ## 不认识的道具当成空格; 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来;
 ## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算;
-## 红字(任务 84, "amplify")不是四维的一种 / 打在不能强化的装备上: 丢掉
+## 红字(任务 84, "amplify")不是四维的一种 / 打在不能强化的装备上: 丢掉;
+## 随机词条(任务 85, "affixes")不认识的 / 这一件用不上的丢掉, 数值越界的夹回来, 多出来的条数 / 锁丢掉(见 GearDB.fix_affixes), 整理完了还有的才写出来
 static func _stack(v, where: String) -> Variant:
 	if v == null:
 		return null
@@ -508,6 +511,11 @@ static func _stack(v, where: String) -> Variant:
 			_fail("%s: %s 的耐久('%s')不是一个 0 ~ %d 的数, 按满的算" % [where, def.id, str(d), def.durability])
 		elif float(d) < float(def.durability):
 			out["durability"] = float(d)
+	# 随机词条(任务 85): 每一条要是池子里、这一件用得上的词条, 数值在它这个等级的范围里; 坏的丢掉 / 夹回来, 都报出来
+	if v.has("affixes"):
+		var lines: Array[Dictionary] = GearDB.fix_affixes(def, v["affixes"], where, _fail)
+		if not lines.is_empty():
+			out["affixes"] = lines
 	return out
 
 ## v 要是一个数组(没写 = 空的): 是就返回它; 写错了记一条、返回空的

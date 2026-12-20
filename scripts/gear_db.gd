@@ -26,10 +26,23 @@ extends RefCounted
 ##               成了不消耗, 失败了才用掉一张(同 DNF: "只有强化失败时, 保护券才会消失")。某一步写了 ticket、这里没配保护券的报错
 ##   disassemble 分解: 按稀有度一份产物表 {"rare": [{"id": 材料, "count": [最少, 最多], "per_level": 每高一级两头各涨多少}]}, 每一条各掷一次;
 ##               没写的稀有度不能分解
+##   affix      随机词条(任务 85; DNF 的"魔法封印"——装备掉落时部分属性用魔法封印, 解开有 1 ~ 3 条随机的属性; 105 级以后的"自定义史诗"也是一路):
+##     count    稀有度 -> 这一档的装备带几条(>= 0 的整数; 不写的稀有度不带)
+##     pool     词条池 [{"id", "stat": 属性(ItemDB.STAT_INFO 的键), "min", "max", "per_level", "weight", "slots", "rarities"}]:
+##              数值 = min ~ max 里的一个整数(两头都 >= 1), 装备每高一级两头各加上 per_level(不写 0); weight 是抽中的权重(不写 1, 要 > 0);
+##              slots / rarities 可选: 只在这些部位 / 稀有度上出(一个 id 或者它们的数组; 不写 = 都行)
+##     repeat   可选, 不写 false: 一件装备上同一种属性不出两条(池子够挑的时候); true = 可以出几条
+##     reroll   变换封印属性(商店的服务 reroll, 见 SERVICES; DNF 是赛丽亚那儿的"变换封印属性"——没锁的几条随机换成新的):
+##              gold {"base", "per_level"} / materials [{"id", base, per_level}] / rarity {稀有度: 倍率}: 花费 = ceil((base + per_level x (装备等级 - 1)) x 稀有度倍率);
+##              locks 稀有度 -> 最多锁几条(不写的稀有度 = 条数 - 1: 至少留一条会变)
 ##
 ## 增幅(任务 84; DNF 的增幅 = 强化 + 红字属性): 装备打了红字(ItemStack.amplify, 增幅书给的)之后, 它的强化等级就是增幅等级——再强化走 amplify 的表
 ## (成功率 / 失败的后果 / 花费 / 保护券), 加成 = 强化的加成(同普通装备的 +n: "增幅时, 保留装备强化时增加的属性")+ 红字(amplify.stats 按等级算, 加在它那一种四维上)。
 ## 增幅书是消耗品(ItemDB 的 effect 里的 amplify), 用法见 Player.use_amplify_book
+##
+## 随机词条(任务 85): 只有怪物掉的随机装备掷词条(DropDB.roll_gear), 商店卖的 / 开局礼包 / 掉落表里写死的那种是"新的", 不带(DNF 手游: 自制装备不行);
+## 词条记在 ItemStack.affixes 上(每条 {"id", "value", "locked"}), 穿着(没磨损)的时候属性算进 Inventory.stat_totals;
+## 变换在 Inventory.reroll_affixes(锁着的不动), 界面是商店窗口的转换页(ShopUI.Tab.REROLL); 存档里坏了的由 fix_affixes 整理
 ##
 ## 数值都是测试数据, 以后再调。配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -41,8 +54,8 @@ const FAIL_NAMES := ["none", "drop", "reset", "break"]
 enum Kind { ENHANCE, AMPLIFY }
 ## 两套表在配置里的名字(错误信息里用), 顺序同 Kind
 const KIND_NAMES := ["enhance", "amplify"]
-## 商店里和装备有关的服务(shops.json 里一家商店的 services): 修理 / 强化 / 分解
-const SERVICES := ["repair", "enhance", "disassemble"]
+## 商店里和装备有关的服务(shops.json 里一家商店的 services): 修理 / 强化 / 分解 / 转换词条(任务 85)
+const SERVICES := ["repair", "enhance", "disassemble", "reroll"]
 ## 部位怎么磨损(items.json 的 slots 里的 wear): attack = 打中一下, hit = 被打中一下
 const WEAR_KINDS := ["attack", "hit"]
 ## 按稀有度的表里"别的稀有度"的键, 和它也没有时的数
@@ -66,6 +79,19 @@ static var _materials: Dictionary = {}
 static var _cost_rarity: Dictionary = {}
 static var _tickets: Dictionary = {}
 static var _disassemble: Dictionary = {}       ## 稀有度 id -> [{"id", "min", "max", "per_level"}]
+## 随机词条(任务 85):
+##   _affix_count      稀有度 id -> 这一档的装备带几条
+##   _affix_pool       词条池, 按配置里的顺序: [{"id", "stat", "min", "max", "per_level", "weight", "slots": Array(空 = 什么部位都行), "rarities": Array(空 = 什么稀有度都行)}]
+##   _affix_repeat     一件装备上同一种属性能不能出几条
+##   _affix_gold / _affix_materials / _affix_rarity   变换的花费(写法同强化的花费, 没有 per_plus)
+##   _affix_locks      稀有度 id -> 最多锁几条(没写的稀有度 = 条数 - 1)
+static var _affix_count: Dictionary = {}
+static var _affix_pool: Array[Dictionary] = []
+static var _affix_repeat := false
+static var _affix_gold: Dictionary = {}
+static var _affix_materials: Array[Dictionary] = []
+static var _affix_rarity: Dictionary = {}
+static var _affix_locks: Dictionary = {}
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -103,6 +129,13 @@ static func _reset() -> void:
 	_cost_rarity.clear()
 	_tickets.clear()
 	_disassemble.clear()
+	_affix_count.clear()
+	_affix_pool.clear()
+	_affix_repeat = false
+	_affix_gold.clear()
+	_affix_materials.clear()
+	_affix_rarity.clear()
+	_affix_locks.clear()
 	errors = PackedStringArray()
 	_loaded = false
 
@@ -140,7 +173,7 @@ static func _scale(table: Dictionary, rarity: String) -> float:
 	return float(table.get(rarity, table.get(DEFAULT_KEY, DEFAULT_SCALE)))
 
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["wear", "repair", "enhance", "amplify", "disassemble"], "配置文件")
+	_check_keys(data, ["wear", "repair", "enhance", "amplify", "disassemble", "affix"], "配置文件")
 	# 磨损
 	var wear = data.get("wear", {})
 	if not (wear is Dictionary):
@@ -171,6 +204,8 @@ static func _parse(data: Dictionary) -> void:
 		_fail("disassemble 不是一个对象")
 		dis = {}
 	_parse_disassemble(dis)
+	# 随机词条
+	_parse_affix(data.get("affix", {}))
 
 ## 一套强化 / 增幅的表(文件头的 enhance / amplify): levels / stats / cost / ticket。raw 不是对象时记一条错误, 这一套是空的(什么都不能强化)
 static func _parse_forge(raw, kind: int) -> void:
@@ -430,6 +465,153 @@ static func _parse_disassemble(raw) -> void:
 		if not entries.is_empty():
 			_disassemble[id] = entries
 
+## 随机词条那一块(文件头的 affix): count / pool / repeat / reroll。整块不写 = 没有装备带词条; raw 不是对象时记一条错误, 这一块是空的
+static func _parse_affix(raw) -> void:
+	if raw == null:
+		return
+	if not (raw is Dictionary):
+		_fail("affix 不是一个对象(随机词条: count / pool / repeat / reroll)")
+		return
+	_check_keys(raw, ["count", "pool", "repeat", "reroll"], "affix")
+	# 带几条: 稀有度 -> 条数
+	var count = raw.get("count", {})
+	if not (count is Dictionary):
+		_fail("affix.count 不是一个对象(稀有度 -> 这一档的装备带几条)")
+		count = {}
+	for r in count:
+		var id := str(r)
+		if not ItemDB.has_rarity(id):
+			_fail("affix.count 里没有稀有度 '%s'(可以用的是 %s)" % [id, str(ItemDB.rarities())])
+		elif ItemDB.whole_number(count[r], 0):
+			_affix_count[id] = int(count[r])
+		else:
+			_fail("affix.count.%s 要是一个 >= 0 的整数(这一档稀有度的装备带几条随机词条): '%s'" % [id, str(count[r])])
+	# 词条池
+	var pool = raw.get("pool", [])
+	if not (pool is Array):
+		_fail("affix.pool 不是一个数组(词条池)")
+		pool = []
+	for e in pool:
+		_parse_affix_entry(e)
+	# 一件上同一种属性能不能出几条
+	var repeat = raw.get("repeat", false)
+	if repeat is bool:
+		_affix_repeat = repeat
+	else:
+		_fail("affix.repeat 只能是 true / false(一件装备上同一种属性能不能出几条): '%s', 当 false" % str(repeat))
+	# 配了带几条、池子里却没有这一档能用的词条: 报出来(掷的时候一件也带不上)
+	for id in _affix_count:
+		if int(_affix_count[id]) > 0 and not _affix_pool.any(func(e: Dictionary) -> bool: return (e["rarities"] as Array).is_empty() or (e["rarities"] as Array).has(id)):
+			_fail("affix: %s 的装备带 %d 条随机词条, 词条池里却没有它能用的(哪一条的 rarities 都不含它)" % [str(id), int(_affix_count[id])])
+	# 变换
+	var reroll = raw.get("reroll", {})
+	if not (reroll is Dictionary):
+		_fail("affix.reroll 不是一个对象(变换词条的花费 / 最多锁几条)")
+		reroll = {}
+	else:
+		_check_keys(reroll, ["gold", "materials", "rarity", "locks"], "affix.reroll")
+	_affix_gold = _two(reroll.get("gold", {}), "affix.reroll.gold")
+	var list = reroll.get("materials", [])
+	if not (list is Array):
+		_fail("affix.reroll.materials 不是一个数组")
+		list = []
+	for m in list:
+		if not (m is Dictionary):
+			_fail("affix.reroll.materials 里的一项不是一个对象: %s" % str(m))
+			continue
+		var item_id := str(m.get("id", ""))
+		var where := "affix.reroll.materials[%s]" % item_id
+		_check_keys(m, ["id", "base", "per_level"], where)
+		var def := ItemDB.item(item_id) if ItemDB.has(item_id) else null
+		if def == null or def.type != ItemDef.Type.MATERIAL:
+			_fail("%s: 要是一种材料(items.json 里 type 是 material 的道具)" % where)
+			continue
+		var rule := _two(m, where, false)
+		rule["id"] = item_id
+		_affix_materials.append(rule)
+	_affix_rarity = _scales(reroll.get("rarity", {}), "affix.reroll.rarity")
+	var locks = reroll.get("locks", {})
+	if not (locks is Dictionary):
+		_fail("affix.reroll.locks 不是一个对象(稀有度 -> 最多锁几条)")
+		locks = {}
+	for r in locks:
+		var id := str(r)
+		if not ItemDB.has_rarity(id):
+			_fail("affix.reroll.locks 里没有稀有度 '%s'(可以用的是 %s)" % [id, str(ItemDB.rarities())])
+		elif ItemDB.whole_number(locks[r], 0):
+			_affix_locks[id] = int(locks[r])
+		else:
+			_fail("affix.reroll.locks.%s 要是一个 >= 0 的整数(这一档的装备最多锁几条): '%s'" % [id, str(locks[r])])
+
+## 词条池里的一条 {id, stat, min, max, per_level, weight, slots, rarities}。写坏了报一条、不收
+static func _parse_affix_entry(e) -> void:
+	if not (e is Dictionary):
+		_fail("affix.pool 里的一项不是一个对象: %s" % str(e))
+		return
+	var id := str(e.get("id", ""))
+	var where := "词条 '%s'" % (id if id != "" else str(e))
+	if id == "":
+		_fail("%s: 要有 id" % where)
+		return
+	for other in _affix_pool:
+		if str(other["id"]) == id:
+			_fail("%s: id 重复了" % where)
+			return
+	_check_keys(e, ["id", "stat", "min", "max", "per_level", "weight", "slots", "rarities"], where)
+	var stat := str(e.get("stat", ""))
+	if not ItemDB.STAT_INFO.has(stat):
+		_fail("%s 的 stat 要是属性键(ItemDB.STAT_INFO 里的一个): '%s'" % [where, stat])
+		return
+	if not (ItemDB.whole_number(e.get("min"), 1) and ItemDB.whole_number(e.get("max"), 1) and int(e["min"]) <= int(e["max"])):
+		_fail("%s 的 min / max 要是两个 >= 1 的整数、最少不大于最多(数值掷在它们之间): '%s' / '%s'" % [where, str(e.get("min")), str(e.get("max"))])
+		return
+	var per_level := 0
+	if e.has("per_level"):
+		if ItemDB.whole_number(e["per_level"], 0):
+			per_level = int(e["per_level"])
+		else:
+			_fail("%s 的 per_level 要是一个 >= 0 的整数(装备每高一级两头各涨多少): '%s'" % [where, str(e["per_level"])])
+			return
+	var weight := 1.0
+	if e.has("weight"):
+		var w = e["weight"]
+		if not (w is bool) and (w is int or w is float) and is_finite(float(w)) and float(w) > 0.0:
+			weight = float(w)
+		else:
+			_fail("%s 的 weight 要是一个大于 0 的数(抽中的权重, 相对值): '%s'" % [where, str(w)])
+			return
+	var slots := _affix_filter(e.get("slots", []), "slots", where, ItemDB.has_slot)
+	var rarities := _affix_filter(e.get("rarities", []), "rarities", where, ItemDB.has_rarity)
+	_affix_pool.append({"id": id, "stat": stat, "min": int(e["min"]), "max": int(e["max"]), "per_level": per_level, "weight": weight, "slots": slots, "rarities": rarities})
+
+## 词条的 slots / rarities 限定: 一个 id 或者它们的数组(不写 / 空的 = 不限)。不认识的 id 报出来、不收; 不是 id 也不是数组报一条、当不限
+static func _affix_filter(v, key: String, where: String, known: Callable) -> Array:
+	var out: Array = []
+	if not (v is Array) and not (v is String):
+		_fail("%s 的 %s 要是一个 id 或者它们的数组, 当不限: '%s'" % [where, key, str(v)])
+		return out
+	var list: Array = v if v is Array else [v]
+	for x in list:
+		var id := str(x)
+		if not known.call(id):
+			_fail("%s 的 %s 里没有 '%s', 这一个不收" % [where, key, id])
+		elif not out.has(id):
+			out.append(id)
+	return out
+
+## {"base", "per_level"} 两个数(不写的都是 0): 变换词条的花费。raw 不是对象时记一条错误、按全 0 算; check = 查不认识的键
+static func _two(raw, where: String, check := true) -> Dictionary:
+	var out := {"base": 0.0, "per_level": 0.0}
+	if not (raw is Dictionary):
+		if raw != null:
+			_fail("%s 不是一个对象" % where)
+		return out
+	if check:
+		_check_keys(raw, ["base", "per_level"], where)
+	for key in out:
+		out[key] = _number(raw.get(key, 0.0), "%s.%s" % [where, key], 0.0)
+	return out
+
 # ---------------------------------------------------------------- 查询
 ## 打中一下("attack")/ 被打中一下("hit")磨多少耐久; 没配是 0
 static func wear_amount(kind: String) -> float:
@@ -570,6 +752,207 @@ static func disassemble_roll(def: ItemDef, rng: RandomNumberGenerator = null) ->
 		if n > 0:
 			got[o["id"]] = n
 	return got
+
+# ---------------------------------------------------------------- 随机词条(任务 85)
+## 这一档稀有度的装备带几条随机词条; 没配是 0
+static func affix_count(rarity: String) -> int:
+	ensure_loaded()
+	return int(_affix_count.get(rarity, 0))
+
+## def 这一件带几条随机词条: 装备按它的稀有度算(count); 不是装备 / 没配是 0
+static func affix_lines(def: ItemDef) -> int:
+	ensure_loaded()
+	return affix_count(def.rarity) if def != null and def.type == ItemDef.Type.EQUIPMENT else 0
+
+## 词条 id 在池子里的那一条({id, stat, min, max, per_level, weight, slots, rarities}); 没有返回空字典
+static func affix_entry(id: String) -> Dictionary:
+	ensure_loaded()
+	for e in _affix_pool:
+		if str(e["id"]) == id:
+			return e
+	return {}
+
+## def 这一件能抽到的词条: 池子里部位、稀有度都对得上的那几条, 按配置里的顺序。不是装备的是空的
+static func affix_pool_for(def: ItemDef) -> Array[Dictionary]:
+	ensure_loaded()
+	var out: Array[Dictionary] = []
+	if def == null or def.type != ItemDef.Type.EQUIPMENT:
+		return out
+	for e in _affix_pool:
+		var slots: Array = e["slots"]
+		var rarities: Array = e["rarities"]
+		if (slots.is_empty() or slots.has(def.slot)) and (rarities.is_empty() or rarities.has(def.rarity)):
+			out.append(e)
+	return out
+
+## 词条 e 在装备等级 level 时的数值范围 [最少, 最多]: 配置的两头各加上 per_level x (等级 - 1)
+static func affix_range(e: Dictionary, level: int) -> Vector2i:
+	var extra := int(e["per_level"]) * maxi(level - 1, 0)
+	return Vector2i(int(e["min"]) + extra, int(e["max"]) + extra)
+
+## 给 def 掷它该带的随机词条: [{"id", "value", "locked": false}], 按先后顺序; 不带词条(没配 / 池子里没有它能用的)是空的。
+## 一件上同一种属性不出两条(repeat 开着才允许; 池子不够挑的时候顾不上), 数值是它这个等级的范围里的一个整数。
+## rng 不传就用全局的随机数
+static func roll_affixes(def: ItemDef, rng: RandomNumberGenerator = null) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var taken := {}
+	for i in affix_lines(def):
+		var line := _draw_affix(def, taken, "", rng)
+		if line.is_empty():
+			break
+		out.append(line)
+		taken[_stat_of(str(line["id"]))] = true
+	return out
+
+## 变换这一件没锁的词条(花钱在 Inventory.reroll_affixes): 锁着的行原样留着, 没锁的每行换一条新的——新的尽量不和别的行、
+## 也不和自己原来是同一种属性(池子够的时候)。返回 {"lines": 新的几条(和原来的次序一样), "changed": 换了几条}。
+## 换不动的行(这一件现在能用的词条一条都没有——配置改过)留着原来的, 不算换过
+static func reroll_affixes(stack: ItemStack, rng: RandomNumberGenerator = null) -> Dictionary:
+	var out: Array[Dictionary] = []
+	var changed := 0
+	var taken := {}
+	for line in stack.affixes:
+		if bool(line.get("locked", false)):
+			taken[_stat_of(str(line["id"]))] = true   # 锁着的行占着它的属性
+	for line in stack.affixes:
+		if bool(line.get("locked", false)):
+			out.append(line.duplicate())
+			continue
+		var fresh := _draw_affix(stack.def, taken, _stat_of(str(line["id"])), rng)
+		if fresh.is_empty():
+			out.append(line.duplicate())
+			continue
+		out.append(fresh)
+		changed += 1
+		taken[_stat_of(str(fresh["id"]))] = true
+	return {"lines": out, "changed": changed}
+
+## 这一件最多能锁几条(变换的时候锁着的不换): 配置的 locks 里它这一档写了的, 没写 = 条数 - 1(至少留一条会变); 夹到 0 ~ 它自己的条数 - 1
+static func affix_lock_limit(stack: ItemStack) -> int:
+	ensure_loaded()
+	var lines := stack.affixes.size()
+	if lines <= 1:
+		return 0
+	return clampi(int(_affix_locks.get(stack.def.rarity, lines - 1)), 0, lines - 1)
+
+## 变换 def 的词条要花多少: {"gold": 金币, "materials": {材料 id: 个数}} = ceil((base + per_level x (等级 - 1)) x 稀有度倍率)。不带词条的装备是 0
+static func affix_reroll_cost(def: ItemDef) -> Dictionary:
+	ensure_loaded()
+	var out := {"gold": 0, "materials": {}}
+	if affix_lines(def) <= 0:
+		return out
+	out["gold"] = _scaled(_affix_gold, def.level, 1, def.rarity, _affix_rarity)
+	for m in _affix_materials:
+		var n := _scaled(m, def.level, 1, def.rarity, _affix_rarity)
+		if n > 0:
+			out["materials"][str(m["id"])] = n
+	return out
+
+## 一条词条写成一行(已翻译): "Strength +8"; 词条不认识了是空串
+static func affix_line_text(line: Dictionary) -> String:
+	var e := affix_entry(str(line.get("id", "")))
+	if e.is_empty():
+		return ""
+	return "%s %s" % [ItemDB.stat_name(str(e["stat"])), ItemDB.format_stat(str(e["stat"]), float(line.get("value", 0)))]
+
+## 存档里一件装备的词条整理成信得过的(SaveDB 用), 返回 [{"id", "value", "locked"}]:
+##   每一条要是一个 {"id", "value"}; 词条要在池子里、这一件的部位 / 稀有度用得上(不认识的丢掉); 数值要是它这个等级范围里的整数
+##   (不是整数按最少的算, 越界的夹回来); 比这一档带的条数多的丢掉; 不重复的时候同一种属性留最先的一条; 锁着的比能锁的多, 多出来的解开。
+## 有问题的每一样报一条(fail 收), 没有问题的原样留着。raw 不是数组 = 当没有词条
+static func fix_affixes(def: ItemDef, raw: Variant, where: String, fail: Callable) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not (raw is Array):
+		fail.call("%s: %s 的词条不是一个列表, 当没有词条" % [where, def.id])
+		return out
+	var pool := affix_pool_for(def)
+	var keep := affix_lines(def)
+	var seen := {}
+	for i in raw.size():
+		var what := "%s: %s 的第 %d 条词条" % [where, def.id, i + 1]
+		if out.size() >= keep:
+			# 按留下了的条数算: 前面丢掉几条坏的不占名额
+			fail.call("%s这一档的装备只带 %d 条, 多出来的丢掉" % [what, keep])
+			break
+		var e = raw[i]
+		if not (e is Dictionary):
+			fail.call("%s不是一个对象('%s'), 丢掉" % [what, str(e)])
+			continue
+		var entry := affix_entry(str(e.get("id", "")))
+		if entry.is_empty() or not pool.has(entry):
+			fail.call("%s('%s')不认识了, 或者这一件的部位 / 稀有度用不上, 丢掉" % [what, str(e.get("id", ""))])
+			continue
+		var stat := str(entry["stat"])
+		if not _affix_repeat and seen.has(stat):
+			fail.call("%s和前面的一条是同一种属性('%s'), 丢掉" % [what, stat])
+			continue
+		var r := affix_range(entry, def.level)
+		var value := r.x
+		if ItemDB.whole_number(e.get("value"), 1):
+			value = int(e["value"])
+			if value < r.x or value > r.y:
+				fail.call("%s的数值(%d)不在 %d ~ %d 里, 夹回来" % [what, value, r.x, r.y])
+				value = clampi(value, r.x, r.y)
+		else:
+			fail.call("%s的数值('%s')不是一个 >= 1 的整数, 按最少的 %d 算" % [what, str(e.get("value")), r.x])
+		var locked: Variant = e.get("locked", false)
+		if not (locked is bool):
+			fail.call("%s的锁定('%s')不是 true / false, 当没锁" % [what, str(locked)])
+			locked = false
+		out.append({"id": str(entry["id"]), "value": value, "locked": locked})
+		seen[stat] = true
+	# 锁着的超过了能锁的条数(同 affix_lock_limit): 排在后面的解开
+	var probe := ItemStack.new(def)
+	probe.affixes = out
+	var limit := affix_lock_limit(probe)
+	var held := 0
+	for line in out:
+		if not bool(line["locked"]):
+			continue
+		held += 1
+		if held > limit:
+			line["locked"] = false
+			fail.call("%s: %s 锁着 %d 条, 这一档最多锁 %d 条, 多出来的解开" % [where, def.id, held, limit])
+	return out
+
+## 抽一条新词条: taken = 这一件上别的行已经是哪种属性(不重复的时候避开), avoid = 还要避开的一种(被换掉的那一条原来的)。
+## 避不开的时候让步: 先只避开别的行, 再什么都不避。这一件能用的词条一条都没有返回空字典
+static func _draw_affix(def: ItemDef, taken: Dictionary, avoid: String, rng: RandomNumberGenerator) -> Dictionary:
+	var pool := affix_pool_for(def)
+	if pool.is_empty():
+		return {}
+	var candidates: Array[Dictionary] = []
+	if not _affix_repeat:
+		for e in pool:
+			if not taken.has(str(e["stat"])) and str(e["stat"]) != avoid:
+				candidates.append(e)
+		if candidates.is_empty():
+			for e in pool:
+				if not taken.has(str(e["stat"])):
+					candidates.append(e)
+	if candidates.is_empty():
+		candidates = pool
+	var e := candidates[_weighted_pick(candidates, rng)]
+	var r := affix_range(e, def.level)
+	var value: int = rng.randi_range(r.x, r.y) if rng != null else randi_range(r.x, r.y)
+	return {"id": str(e["id"]), "value": value, "locked": false}
+
+## 按权重从几条候选里抽一条的下标(权重越大的越容易抽中)
+static func _weighted_pick(candidates: Array[Dictionary], rng: RandomNumberGenerator) -> int:
+	var total := 0.0
+	for e in candidates:
+		total += float(e["weight"])
+	var x := (rng.randf() if rng != null else randf()) * total
+	var upto := 0.0
+	for i in candidates.size():
+		upto += float(candidates[i]["weight"])
+		if x < upto:
+			return i
+	return candidates.size() - 1
+
+## 词条 id 是哪一种属性(池子里没有的是空串)
+static func _stat_of(id: String) -> String:
+	var e := affix_entry(id)
+	return "" if e.is_empty() else str(e["stat"])
 
 ## 这个部位的表(没有自己的用 default 的)
 static func _steps(slot: String, kind: int = Kind.ENHANCE) -> Array:

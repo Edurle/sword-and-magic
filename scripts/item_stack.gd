@@ -1,9 +1,9 @@
 class_name ItemStack
 extends RefCounted
-## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字)。
+## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字 / 随机词条)。
 ## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
-## 新建的一格是新的: 没强化、满耐久、没有红字(怪物掉的、商店买的、开局礼包都从这里出)。强化 / 磨损 / 打红字改的是这一格(规则在 Inventory / Player),
-## 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
+## 新建的一格是新的: 没强化、满耐久、没有红字、没有随机词条(商店卖的、开局礼包、掉落表里写死的那种都从这里出)。强化 / 磨损 / 打红字 / 掷词条改的是这一格
+## (规则在 Inventory / DropDB), 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
 
 var def: ItemDef
 var count := 1
@@ -14,6 +14,9 @@ var durability := 0.0
 ## 红字(任务 84, 增幅书打的): 四维的哪一种(ItemDB.AMPLIFY_KINDS 里的一个: str / int / vit / spi); "" = 没有红字。
 ## 打了红字的装备, 它的强化等级就是增幅等级: 再强化走增幅的表, 加成多一样红字(见 amplified / amplify_stats)
 var amplify := ""
+## 随机词条(任务 85, DNF 的魔法封印): 每条 {"id": 词条池里的 id(GearDB), "value": 数值, "locked": 变换的时候换不换}。只有怪物掉的随机装备带(DropDB.roll_gear);
+## 穿着(没磨损)的时候属性算进去(见 affix_stats / Inventory.stat_totals), 变换在 Inventory.reroll_affixes
+var affixes: Array[Dictionary] = []
 
 func _init(p_def: ItemDef, p_count := 1) -> void:
 	def = p_def
@@ -26,6 +29,7 @@ func split(n: int) -> ItemStack:
 	s.plus = plus
 	s.durability = durability
 	s.amplify = amplify
+	s.affixes = affixes.duplicate(true)
 	return s
 
 ## 这一件会不会磨损(配置了耐久)
@@ -60,7 +64,26 @@ func enhance_stats() -> Dictionary:
 func amplify_stats() -> Dictionary:
 	return GearDB.amplify_stats(def.slot, plus, amplify) if def != null and amplified() else {}
 
-## 存档 / 回购列表里的一格: {"id", "count"}, 强化过 / 磨损过 / 打了红字的再带上 "plus" / "durability" / "amplify"
+## 随机词条的属性加成(任务 85): 键 -> 数值(每条 {id, value, locked} 的属性和数值); 没有词条的是空的
+func affix_stats() -> Dictionary:
+	var out := {}
+	for line in affixes:
+		var e := GearDB.affix_entry(str(line.get("id", "")))
+		if not e.is_empty():
+			var key := str(e["stat"])
+			out[key] = float(out.get(key, 0.0)) + float(line.get("value", 0))
+	return out
+
+## 锁着几条词条(变换的时候换不换, 见 GearDB.reroll_affixes)
+func locked_affixes() -> int:
+	var n := 0
+	for line in affixes:
+		if bool(line.get("locked", false)):
+			n += 1
+	return n
+
+## 存档 / 回购列表里的一格: {"id", "count"}, 强化过 / 磨损过 / 打了红字的再带上 "plus" / "durability" / "amplify";
+## 带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
 func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": count}
 	if plus > 0:
@@ -69,6 +92,14 @@ func to_save() -> Dictionary:
 		out["durability"] = durability
 	if amplified():
 		out["amplify"] = amplify
+	if not affixes.is_empty():
+		var lines: Array = []
+		for line in affixes:
+			var saved := {"id": str(line["id"]), "value": int(line["value"])}
+			if bool(line.get("locked", false)):
+				saved["locked"] = true
+			lines.append(saved)
+		out["affixes"] = lines
 	return out
 
 ## 从存档的一格拼回来(SaveDB 已经校验过): 不是默认值的才写出来, 没写的就是默认
@@ -78,4 +109,12 @@ static func from_save(data: Dictionary) -> ItemStack:
 	if s.wears() and data.has("durability"):
 		s.durability = clampf(float(data["durability"]), 0.0, float(s.def.durability))
 	s.amplify = str(data.get("amplify", ""))
+	if data.get("affixes") is Array:
+		# 只管形状: 不是对象的、没有 id 的不收(数值 / 能不能用 SaveDB 已经查过), 免得往带类型的数组里塞进别的东西报错
+		for line in data["affixes"]:
+			if line is Dictionary and line.get("id") is String and str(line["id"]) != "":
+				var kept := {"id": str(line["id"]), "value": int(line.get("value", 0))}
+				if line.get("locked") is bool and bool(line["locked"]):
+					kept["locked"] = true
+				s.affixes.append(kept)
 	return s

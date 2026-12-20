@@ -17,6 +17,9 @@ const OVERHEAT_COLOR := Color("ff5a36")
 ## 渴战是比战意的玫瑰红更深的绯红(和过热的橙红、生命值的红分得开), 虚弱是灰蓝(一条没有力气的颜色)
 const BLOODTHIRST_COLOR := Color("ff1f5a")
 const WEAKENED_COLOR := Color("9aa3b8")
+## 随机词条(任务 85, DNF 的魔法封印 / 自定义词条): 提示框里词条的那几行、格子角上的小记号、商店转换页里每一条的字。
+## 薄荷绿: 和装备自带的属性值那个绿(GOOD)分得开——看得出这几行是随机出来的
+const AFFIX := Color("7be8d4")
 
 ## 面板四周的留白(见 panel_style)
 const PANEL_SIDE := 14.0

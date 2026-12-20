@@ -3,6 +3,7 @@ extends Control
 ## 物品栏 / 纸娃娃 / 快捷栏上的一格: 画图标、数量、稀有度边框, 鼠标悬停时高亮, 冷却中盖一层暗色。
 ## 只负责显示和把鼠标事件报上去; 格子里有什么、能不能放由 ItemUI 问 Inventory, 这里不决定。
 ## 角上的强化等级: 普通的 +3 是金色, 增幅的(打了红字的装备, 任务 84)是红色——DNF 的"红字装备"; 增幅书选装备的时候能打的格子描一圈红框(targetable)。
+## 带随机词条的装备(任务 85)左上角一个小圆点(shows_affixes); 磨损了的图标泛红
 
 ## 按下。mouse_button = 左键 / 右键, shift = 按着 Shift
 signal clicked(slot: ItemSlot, mouse_button: MouseButton, shift: bool)
@@ -127,6 +128,9 @@ func _draw() -> void:
 		if stack.amplified() and stack.plus <= 0:
 			# 刚打了红字还没增幅: 角上一个红点
 			draw_circle(Vector2(size.x - 7.0, 7.0), 3.0, RED_LETTER)
+		if shows_affixes():
+			# 带随机词条的装备(任务 85): 左上角一个小圆点
+			draw_circle(Vector2(7.0, 7.0), 3.0, UiKit.AFFIX)
 	elif caption != "":
 		_draw_caption(font)
 	if key_label != "":
@@ -147,6 +151,10 @@ func _draw() -> void:
 ## 右上角的强化等级("+3"); 没强化是空串(测试 / 截图用)
 func plus_text() -> String:
 	return "+%d" % stack.plus if stack != null and stack.plus > 0 else ""
+
+## 这一格的装备带随机词条吗(任务 85): 带的左上角画一个小圆点。测试靠它查"该不该画"
+func shows_affixes() -> bool:
+	return stack != null and not stack.affixes.is_empty()
 
 ## 空格里的灰字(按当前语言翻译)。一格放不下的(比如 "Magic Stone")在最后一个空格处拆成两行
 func _draw_caption(font: Font) -> void:

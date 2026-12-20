@@ -533,3 +533,15 @@ Esc / right-click: cancel,Esc / 右键: 取消,
 Right-click it then click a piece of gear,右键一下再左键点一件装备,
 Amplify this item?,增幅这件装备?,
 Amplify failed  ·  the item was destroyed,增幅失败  ·  装备被破坏了,
+Reroll,转换,
+Nothing to reroll,没有能转换的装备,
+Click: pick a piece of gear,左键: 选一件装备,
+Click a line: lock / unlock it      Reroll: the unlocked lines change at random,左键点一条: 锁定 / 解开      转换: 没锁的几条随机换掉,
+locked,已锁定,
+Lock,锁定,
+Unlock,解锁,
+%d line,%d 条,%d lines
+%d locked,%d 条锁着,
+Reroll the unlocked lines,转换没锁的几条,
+%d of %d line,%d / %d 条,%d of %d lines
+Rerolled  ·  %d line changed  ·  -%s G,转换了  ·  %d 条换了  ·  -%s G,Rerolled  ·  %d lines changed  ·  -%s G

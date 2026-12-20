@@ -19,7 +19,8 @@ extends CanvasLayer
 ## 鼠标停在锁着的格子上提示框只写一句怎么开; 锁着的格子不接鼠标。
 ## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text; 增幅的——打了红字的——是红字, 任务 84), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
 ## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set); 增幅的写"Amplify +n: 强化加的属性 · 红字"(刚打了红字还没增幅的写 Red letter: 哪一种四维);
-## 带护盾的装备(任务 81)在属性那一块里每种护盾一行、带属性攻击的(任务 82)多一行(见 _fill_stats)。
+## 带护盾的装备(任务 81)在属性那一块里每种护盾一行、带属性攻击的(任务 82)多一行(见 _fill_stats);
+## 带随机词条的装备(任务 85)在属性后面多一块、一条一行(自己的颜色, 锁着的后面写一声, 见 _fill_tooltip 里的 _tt_affix), 格子左上角一个小圆点(ItemSlot.shows_affixes)。
 ## 别的界面借提示框时可以带上自己的一块( extra: 商店里
 ## 写修理的价钱 / 强化的成功率, 见 show_item_tooltip), 外面那一块变了把它再调一遍就是重写。
 ## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip): 跟着鼠标走、不去压窗口带的最下面的操作提示和底部那一排(UiKit.place_tooltip)。
@@ -558,7 +559,7 @@ func _fill_locked() -> void:
 	_tt_name.text = I18n.t("Locked")
 	_tt_name.add_theme_color_override("font_color", Color(0.62, 0.66, 0.76))
 	_tt_kind.text = I18n.t("Use a Bag Expansion Ticket to open this row")
-	for widget in [_tt_stats, _tt_enhance, _tt_durability, _tt_set, _tt_effect, _tt_cooldown, _tt_req, _tt_desc, _tt_extra]:
+	for widget in [_tt_stats, _tt_affix, _tt_enhance, _tt_durability, _tt_set, _tt_effect, _tt_cooldown, _tt_req, _tt_desc, _tt_extra]:
 		(widget as Control).visible = false
 	_tt_hint.text = ""
 	_tt_price.text = ""
@@ -583,6 +584,17 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	if _tt_stats.visible and _tt_def != def:
 		_tt_def = def
 		_fill_stats(def)
+	# 随机词条(任务 85): 这一件带的每条一行, 自己的颜色; 锁着的(变换的时候不换)后面写一声。只有带词条的装备才有这一块
+	for child in _tt_affix.get_children():
+		_tt_affix.remove_child(child)
+		child.queue_free()
+	_tt_affix.visible = stack != null and not stack.affixes.is_empty()
+	if _tt_affix.visible:
+		for line in stack.affixes:
+			var text := GearDB.affix_line_text(line)
+			if bool(line.get("locked", false)):
+				text += "  ·  " + I18n.t("locked")
+			UiKit.label(text, UiKit.AFFIX, 14, _tt_affix)
 	# 强化的加成 / 耐久 / 套装: 装备才有。增幅的装备(打了红字, 任务 84)写 Amplify: 强化的加成 + 红字(这一行是红的, 同 DNF 的红字装备); 刚打了红字还没增幅的只写红字是哪一种
 	var bonus: Dictionary = stack.enhance_stats() if stack != null else {}
 	var red: Dictionary = stack.amplify_stats() if stack != null else {}
@@ -882,6 +894,8 @@ func _build_bag() -> VBoxContainer:
 var _tt_name: Label
 var _tt_kind: Label
 var _tt_stats: GridContainer
+## 随机词条(任务 85): 一条一行
+var _tt_affix: VBoxContainer
 var _tt_enhance: Label
 var _tt_durability: Label
 var _tt_set: VBoxContainer
@@ -914,7 +928,11 @@ func _build_tooltip() -> void:
 	_tt_stats.add_theme_constant_override("h_separation", 12)
 	_tt_stats.add_theme_constant_override("v_separation", 1)
 	box.add_child(_tt_stats)
-	# 强化的加成 / 耐久各一行, 套装一块(装备才有)
+	# 随机词条一块(一条一行, 带词条的装备才有)、强化的加成 / 耐久各一行, 套装一块(装备才有)
+	_tt_affix = VBoxContainer.new()
+	_tt_affix.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tt_affix.add_theme_constant_override("separation", 1)
+	box.add_child(_tt_affix)
 	_tt_enhance = UiKit.label("", UiKit.KEY, 14, box)
 	_tt_durability = UiKit.label("", UiKit.HINT, 13, box)
 	_tt_set = VBoxContainer.new()

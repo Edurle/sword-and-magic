@@ -23,6 +23,7 @@ extends Node
 ## + 怪物的招自带属性的附加效果(任务 77: 怪物表一招的 element_effects——写了才掷 combat.element.effects 里这一属性的那一块, 每一段都带; 没写的照旧什么都不掷; 写坏了的 / 没有属性可带的报一条当没写; 配置、规则、界面)
 ## + 属性攻击 / 多属性的攻击(任务 82: 技能和怪物的一招能写几种属性, 按"攻方属强 - 目标属抗"差值最高的那一种算(DNF 的多属性攻击吃最高的属强), 属性自带的附加效果几种都掷、每种得一枚纹章;
 ##   装备 / 被动技能 / 特性 / 增益(含药水)能写 attack_element——人物的每一个攻击都带上这些属性(普攻因此吃属强); 配置、规则、界面)
+## + 装备的随机词条(任务 85: DNF 的魔法封印——怪物掉的随机装备按稀有度带 1 ~ 4 条随机的属性, 同一种属性不出两条; 铁匠铺花金币和材料"变换"没锁的几条、锁着的留着; gear.json 的 affix、规则、提示框 / 转换页、存档的版本 6)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
@@ -1481,7 +1482,7 @@ func _test_i18n_tables() -> void:
 				plural_bad += "'%s' n=%d -> '%s'; " % [key, n, I18n.n(key, row["plural"], n, _fill(source, n))]
 	TranslationServer.set_locale(before)
 	_check(stored_ok, "I18N: the imported resources store a plural string's forms as the table lists them  [%s]" % plural_bad)
-	_check(picked_ok and plural_rows.size() == 12, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
+	_check(picked_ok and plural_rows.size() == 15, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
 
 	# 代码里每个 I18n.t("...") / I18n.f("...") / I18n.n("...") 的原文都在表里; I18n.n 的两份原文是表里的一对; 也没有哪句界面文字忘了过 I18n
 	var source := ""
@@ -1510,7 +1511,7 @@ func _test_i18n_tables() -> void:
 			for text in _scan_line(lines[n]):
 				leaked.append("%s:%d '%s'" % [file, n + 1, text])
 	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
-	_check(unpaired.is_empty() and pair_count == 12, "I18n: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
+	_check(unpaired.is_empty() and pair_count == 15, "I18n: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
 	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
 
 	# 扫描规则自己也要靠得住: 故意漏翻的几句都抓得到, 正常写法(包了 I18n、只有数字和缩写、键名)不会误报
@@ -2123,6 +2124,7 @@ const SUITE: Array = [
 	["attack elements (task 82): a hit that carries several elements goes by the best difference of Strengthening against Resistance; attack elements lent by gear / passives / traits / buffs put every attack of the player's on an element - the config and its validation, rules, tooltips / trait window", "_test_element_attack_config", "_test_element_attack_rules", "_test_element_attack_ui"],
 	["ailment kinds & stacks (task 83): more status ailments - sleep / petrify / confuse / blind / curse / armor break, the Burn x Freeze thaw, damage over time in layers (stack); the config and its validation, rules, UI", "_test_ailment_kinds_config", "_test_ailment_kinds_rules", "_test_ailment_kinds_ui"],
 	["forge advanced (task 84): attack that ignores defense in the damage formula (weapon reinforcement adds it), protection tickets, amplification (red letter, its own table, the amplify book); the config and its validation, rules, UI", "_test_forge_config", "_test_forge_rules", "_test_forge_ui"],
+	["affixes (task 85): random affixes on gear - monster drops carry lines by rarity (rare 1 / unique 2 / epic 3 / legendary 4), rerolling the unlocked lines at the forge (DNF's magic seal: lock all but one at most, the rest change at random, for gold and a material); the config and its validation, rules, tooltips / the Reroll page", "_test_affix_config", "_test_affix_rules", "_test_affix_ui"],
 	["heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI)", "_test_heat_config", "_test_heat_rules", "_test_heat_ui"],
 	["sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI)", "_test_sigils_config", "_test_sigils_rules", "_test_sigils_ui"],
 	["will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI)", "_test_will_config", "_test_will_rules", "_test_will_ui"],
@@ -11884,8 +11886,8 @@ func _test_gear_config() -> void:
 	# 商店的服务、套装、扩展券、物品栏一开始开几行
 	var store := ShopDB.shop("general_store")
 	var forge := ShopDB.shop("forge")
-	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble"] and ItemDB.open_rows() == 3,
-		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces and disassembles; three of the four inventory rows start open")
+	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble", "reroll"] and ItemDB.open_rows() == 3,
+		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces, disassembles and rerolls; three of the four inventory rows start open")
 	var set := ItemDB.item_set("scout")
 	_check(ItemDB.sets().size() == 1 and set != null and set.display_name == "Scout's Kit" and set.items.size() == 2 and set.items.has(jacket) and set.items.has(badge)
 		and jacket.set_id == "scout" and badge.set_id == "scout" and sword.set_id == "" and set.active(0).is_empty() and set.active(1).is_empty() and set.active(2).size() == 1 and set.active(9).size() == 1
@@ -12014,7 +12016,7 @@ func _test_gear_config() -> void:
 		"SHOP VALIDATION: an unknown or duplicated service is reported and left out  %s" % str(bad))
 	ShopDB._reset()
 	ShopDB.ensure_loaded()
-	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble"], "SHOP VALIDATION: the real shops load again after the broken one")
+	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble", "reroll"], "SHOP VALIDATION: the real shops load again after the broken one")
 
 # ---------------------------------------------------------------- 装备的进阶: 规则
 ## ItemStack 带着自己的强化等级 / 耐久; 物品栏的行一开始没全开、扩展券开; 打中 / 被打中磨损、磨到 0 属性失效、修理;
@@ -12811,9 +12813,9 @@ func _test_gear_ui() -> void:
 		return -1
 	var tab_button := func(i: int) -> Vector2:
 		return shop_ui.tab_button(i).get_global_rect().get_center()
-	_check(shop_ui.is_open() and shop_ui.tabs() == [ShopUI.Tab.BUY, ShopUI.Tab.SELL, ShopUI.Tab.BUYBACK, ShopUI.Tab.REPAIR, ShopUI.Tab.ENHANCE, ShopUI.Tab.DISASSEMBLE]
-		and shop_ui.tab_button(3).text == "Repair" and shop_ui.tab_button(4).text == "Reinforce" and shop_ui.tab_button(5).text == "Disassemble"
-		and not shop_ui.repair_all_button().is_visible_in_tree(), "SHOP UI: the forge has three pages more - Repair, Reinforce, Disassemble")
+	_check(shop_ui.is_open() and shop_ui.tabs() == [ShopUI.Tab.BUY, ShopUI.Tab.SELL, ShopUI.Tab.BUYBACK, ShopUI.Tab.REPAIR, ShopUI.Tab.ENHANCE, ShopUI.Tab.DISASSEMBLE, ShopUI.Tab.REROLL]
+		and shop_ui.tab_button(3).text == "Repair" and shop_ui.tab_button(4).text == "Reinforce" and shop_ui.tab_button(5).text == "Disassemble" and shop_ui.tab_button(6).text == "Reroll"
+		and not shop_ui.repair_all_button().is_visible_in_tree(), "SHOP UI: the forge has four pages more - Repair, Reinforce, Disassemble, Reroll")
 
 	# 修理页
 	inv.add_gold(1000)
@@ -13020,11 +13022,11 @@ func _test_gear_ui() -> void:
 	# 换语言
 	I18n.set_locale("zh_CN")
 	await _step(2)
-	var zh: bool = shop_ui.tab_button(3).text == "修理" and shop_ui.tab_button(4).text == "强化" and shop_ui.tab_button(5).text == "分解" and shop_ui.hint_text() == "点击: 分解      稀有及以上的会先确认"
+	var zh: bool = shop_ui.tab_button(3).text == "修理" and shop_ui.tab_button(4).text == "强化" and shop_ui.tab_button(5).text == "分解" and shop_ui.tab_button(6).text == "转换" and shop_ui.hint_text() == "点击: 分解      稀有及以上的会先确认"
 	I18n.set_locale("en")
 	await _step(2)
-	_check(zh and shop_ui.tab_button(5).text == "Disassemble" and shop_ui.hint_text() == "Click: disassemble      rare or better asks first",
-		"SHOP UI: the open shop follows a language switch - the three new pages too")
+	_check(zh and shop_ui.tab_button(5).text == "Disassemble" and shop_ui.tab_button(6).text == "Reroll" and shop_ui.hint_text() == "Click: disassemble      rare or better asks first",
+		"SHOP UI: the open shop follows a language switch - the four new pages too")
 
 	# 杂货铺只多修理一页
 	game.close_shop()
@@ -28953,7 +28955,7 @@ func _test_system_menu() -> void:
 		and sys.description_text("status_panel") == "The top-right panel in dungeons. F3 hides it too.",
 		"OPTIONS: the Game page - a button per language and the three switches (skill commands, confirming rare sales, the dungeon status panel), all ON, each with a line of explanation")
 	await _mouse_click(at.call(sys.language_button(1)))
-	var zh_page: bool = (I18n.current() == "zh_CN" and sys.options_title_text() == "选项" and sys.back_button().text == "返回" and sys.reset_button().text == "恢复默认"
+	var zh_page: bool = ((I18n.current() == "zh_CN" and sys.options_title_text() == "选项" and sys.back_button().text == "返回" and sys.reset_button().text == "恢复默认")
 		and sys.tab_button(1).text == "按键" and sys.switch_button("commands").text == "开" and sys.switch_button("status_panel").text == "开" and sys.description_text("confirm_sell") == "商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。"
 		and sys.description_text("status_panel") == "地牢里右上角的面板, 按 F3 也能开关。")
 	await _mouse_click(at.call(sys.language_button(0)))
@@ -31736,7 +31738,7 @@ func _test_quests_save() -> void:
 	quests.note("kill:", 4, player)
 	quests.note("kill_rank:boss", 1, player)
 	var raw: Dictionary = quests.to_save()
-	_check(SaveDB.VERSION == 5 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
+	_check(SaveDB.VERSION == 6 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
 		"counters": {"kill:slime": 6, "kill:": 10, "break:": 3, "kill_rank:boss": 1}, "achieved": ["slayer_1"]},
 		"QUEST SAVE: the quest log saves the quests taken (the count each goal started from, tracked or not), how often each quest was done, the reset day of dailies, the lifetime counters and the achievements unlocked")
 	# JSON 里数字都是 float, 和真读文件一样
@@ -37147,6 +37149,825 @@ func _test_forge_ui() -> void:
 	await _drop(main)
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 83)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+
+# ---------------------------------------------------------------- 装备的随机词条(任务 85): 配置
+## gear.json 的 affix(每一档稀有度带几条 / 词条池 / 同一种属性出不重复 / 变换的花费和能锁几条)怎么读、写坏了怎么报; 商店的 reroll 服务;
+## ItemStack 和存档里的词条(SaveDB 的版本 6)、坏了的怎么整理。真表里的数值都是测试数据
+func _test_affix_config() -> void:
+	GearDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	ShopDB.ensure_loaded()
+	var blade := ItemDB.item("ember_blade")
+	var ring := ItemDB.item("falcon_ring")
+	var boots := ItemDB.item("swift_boots")
+	var sword := ItemDB.item("iron_sword")
+	var earring := ItemDB.item("silver_earring")
+	var potion := ItemDB.item("potion_hp_small")
+	var forge := ShopDB.shop("forge")
+	_check(GearDB.errors.is_empty() and ItemDB.errors.is_empty() and ShopDB.errors.is_empty() and GearDB.SERVICES == ["repair", "enhance", "disassemble", "reroll"] and forge.offers("reroll"),
+		"AFFIX CONFIG: gear.json, items.json and shops.json load without errors; reroll is the fourth shop service and the forge offers it  %s %s %s" % [str(GearDB.errors), str(ItemDB.errors), str(ShopDB.errors)])
+	_check(GearDB.affix_count("rare") == 1 and GearDB.affix_count("unique") == 2 and GearDB.affix_count("epic") == 3 and GearDB.affix_count("legendary") == 4 and GearDB.affix_count("common") == 0 and GearDB.affix_count("nope") == 0
+		and GearDB.affix_lines(blade) == 3 and GearDB.affix_lines(earring) == 2 and GearDB.affix_lines(ring) == 1 and GearDB.affix_lines(ItemDB.item("moonlit_sabre")) == 4
+		and GearDB.affix_lines(sword) == 0 and GearDB.affix_lines(potion) == 0 and GearDB.affix_lines(null) == 0,
+		"AFFIX CONFIG: test data shaped on DNF's magic seal - a rare piece carries one line, a unique two, an epic three, a legendary four; common / uncommon gear, other items and nothing carry none")
+	var ids := func(def: ItemDef) -> PackedStringArray:
+		var out := PackedStringArray()
+		for e in GearDB.affix_pool_for(def):
+			out.append(str(e["id"]))
+		return out
+	var everywhere := PackedStringArray(["vigor", "mana", "might", "wisdom", "hawk_eye", "keen", "shadow"])
+	_check(GearDB._affix_pool.size() == 11 and GearDB.affix_entry("vigor") == {"id": "vigor", "stat": "hp", "min": 10, "max": 30, "per_level": 4, "weight": 10.0, "slots": [], "rarities": []}
+		and GearDB.affix_entry("gale")["slots"] == ["shoes", "belt", "title"] and GearDB.affix_entry("gale")["per_level"] == 0 and GearDB.affix_entry("ember")["slots"] == ["weapon", "necklace", "ring", "magic_stone"]
+		and GearDB.affix_entry("haste")["rarities"] == ["epic", "legendary"] and GearDB.affix_entry("haste")["weight"] == 5.0 and GearDB.affix_entry("nope").is_empty(),
+		"AFFIX CONFIG: the pool reads in order - an entry is its stat, its range, what each level adds, its weight and the slots / rarities it is limited to (nothing written = anywhere); what is not there is an empty entry")
+	_check(ids.call(blade) == everywhere + PackedStringArray(["ember", "haste"]) and ids.call(boots) == everywhere + PackedStringArray(["gale"]) and ids.call(ring) == everywhere + PackedStringArray(["ember"])
+		and ids.call(sword) == everywhere + PackedStringArray(["ember"]) and GearDB.affix_pool_for(potion).is_empty() and GearDB.affix_pool_for(null).is_empty(),
+		"AFFIX CONFIG: a piece draws from the entries whose slots and rarities take it - an epic weapon everything but the shoes-only speed and the armour-only ice resistance, rare boots get that speed but not the weapon's fire, an uncommon weapon not the epic-only attack speed; other items nothing")
+	_check(GearDB.affix_range(GearDB.affix_entry("vigor"), 1) == Vector2i(10, 30) and GearDB.affix_range(GearDB.affix_entry("vigor"), 6) == Vector2i(30, 50) and GearDB.affix_range(GearDB.affix_entry("vigor"), 0) == Vector2i(10, 30)
+		and GearDB.affix_range(GearDB.affix_entry("hawk_eye"), 26) == Vector2i(1, 3) and GearDB.affix_range(GearDB.affix_entry("ember"), 11) == Vector2i(13, 19),
+		"AFFIX CONFIG: the range is min ~ max plus what each level adds on both ends - HP 10 ~ 30 at Lv.1, 30 ~ 50 at Lv.6, fire 3 ~ 9 growing to 13 ~ 19 at Lv.11; an entry without per_level stays put")
+	_check(GearDB.affix_reroll_cost(blade) == {"gold": 120, "materials": {"element_shard": 3}} and GearDB.affix_reroll_cost(ring) == {"gold": 60, "materials": {"element_shard": 2}}
+		and GearDB.affix_reroll_cost(ItemDB.item("knight_blade")) == {"gold": 173, "materials": {"element_shard": 2}} and GearDB.affix_reroll_cost(ItemDB.item("moonlit_sabre")) == {"gold": 200, "materials": {"element_shard": 5}}
+		and GearDB.affix_reroll_cost(sword) == {"gold": 0, "materials": {}} and GearDB.affix_reroll_cost(potion) == {"gold": 0, "materials": {}} and GearDB.affix_reroll_cost(null) == {"gold": 0, "materials": {}},
+		"AFFIX CONFIG: rerolling costs ceil((40 + 15 x (level - 1)) x the rarity's scale) gold and as many Elemental Shards - the Lv.1 epic 120 G + 3, the Lv.1 rare 60 G + 2, the Lv.6 rare 173 G + 2, the legendary 200 G + 5; a piece without lines nothing")
+	_check(ItemDB.item("element_shard").type == ItemDef.Type.MATERIAL and GearDB.affix_line_text({"id": "vigor", "value": 12}) == "HP MAX +12" and GearDB.affix_line_text({"id": "hawk_eye", "value": 2}) == "Physical Critical Rate +2%"
+		and GearDB.affix_line_text({"id": "ember", "value": 3}) == "Fire Strengthening +3" and GearDB.affix_line_text({"id": "gale", "value": 1}) == "Move Speed +1%" and GearDB.affix_line_text({"id": "nope", "value": 3}) == "" and GearDB.affix_line_text({}) == "",
+		"AFFIX CONFIG: the reroll material is a material; a line reads as its stat and value in the stat's own format; an unknown line is blank")
+
+	# ---- ItemStack: 词条是这一件自己的数据
+	var piece := ItemStack.new(ring)
+	piece.affixes = [{"id": "vigor", "value": 12, "locked": false}, {"id": "might", "value": 3, "locked": true}]
+	var saved: Dictionary = piece.to_save()
+	var back := ItemStack.from_save(JSON.parse_string(JSON.stringify(saved)))
+	_check(saved == {"id": "falcon_ring", "count": 1, "affixes": [{"id": "vigor", "value": 12}, {"id": "might", "value": 3, "locked": true}]} and back.to_save() == saved and back.locked_affixes() == 1 and back.affix_stats() == {"hp": 12.0, "str": 3.0}
+		and piece.affix_stats() == {"hp": 12.0, "str": 3.0} and ItemStack.new(ring).to_save() == {"id": "falcon_ring", "count": 1} and ItemStack.new(ring).affix_stats().is_empty() and ItemStack.new(ring).locked_affixes() == 0,
+		"AFFIX CONFIG: a piece's lines are its own data - saved as id and value, the locked mark only when set - and what comes back through JSON saves the same; the stats are summed per stat, a piece without lines saves as before")
+	var same_stat := ItemStack.new(ring)
+	same_stat.affixes = [{"id": "vigor", "value": 12}, {"id": "vigor", "value": 5}]
+	var odd := ItemStack.new(ring)
+	odd.affixes = [{"id": "nope", "value": 5}, {"id": "vigor", "value": 7}]
+	var odd_stats: Variant = odd.affix_stats()
+	_check(odd_stats == {"hp": 7.0} and odd.locked_affixes() == 0, "AFFIX CONFIG: a line the pool no longer knows adds nothing - the other lines still do")
+	var copy := piece.split(1)
+	var copied: bool = copy.affixes.size() == piece.affixes.size()
+	if copied:
+		copy.affixes[0]["value"] = 99   # 改这一份不动那一份(深拷贝)
+	var copy_value: int = int(copy.affixes[0]["value"]) if copied else -1   # 先看形状再取下标: 取不着的时候是断言红, 不是脚本报错
+	var shaped: Variant = ItemStack.from_save({"id": "falcon_ring", "affixes": [1, "x", {"value": 3}, {"id": ""}, {"id": "vigor"}, {"id": "might", "value": "3", "locked": "yes"}]})
+	var junk_lines: Variant = ItemStack.from_save({"id": "falcon_ring", "affixes": "junk"})
+	_check(is_equal_approx(float(same_stat.affix_stats()["hp"]), 17.0) and piece.affixes[0]["value"] == 12 and copied and copy_value == 99 and copy.locked_affixes() == 1 and piece.locked_affixes() == 1
+		and junk_lines is ItemStack and (junk_lines as ItemStack).affixes.is_empty()
+		and shaped is ItemStack and (shaped as ItemStack).affixes == [{"id": "vigor", "value": 0}, {"id": "might", "value": 3}],
+		"AFFIX CONFIG: two lines of one stat add up; a split copies the lines deep (changing one side leaves the other); from_save takes only lines shaped right - anything that is not an object with an id is skipped, a value that is not whole becomes 0, locked counts only when it is true")
+	var three := ItemStack.new(blade)
+	three.affixes = [{"id": "vigor", "value": 1}, {"id": "mana", "value": 1}, {"id": "might", "value": 1}]
+	_check(GearDB.affix_lock_limit(three) == 2 and GearDB.affix_lock_limit(piece) == 1 and GearDB.affix_lock_limit(ItemStack.new(ring)) == 0 and GearDB._affix_locks.is_empty(),
+		"AFFIX CONFIG: with no locks written a piece may lock all but one of its lines - three lines two, two lines one, one line none")
+
+	# ---- 写法与校验(喂一份小的): 不认识的键、稀有度不认识 / 条数不是整数、池子里每一样写坏了各报一条、repeat 不是 true / false、
+	#      花费的金币不是对象 / 材料不是材料 / 倍率里的稀有度不认识 / 能锁几条不是整数; 能留下的照留
+	GearDB._reset()
+	GearDB._parse({
+		"affix": {
+			"junk": 1,
+			"count": {"rare": 2, "nope": 1, "epic": "many", "uncommon": -1},
+			"pool": [
+				"junk",
+				{"stat": "hp"},
+				{"id": "a", "stat": "luck", "min": 1, "max": 3},
+				{"id": "a", "stat": "hp", "min": 5, "max": 2},
+				{"id": "b", "stat": "hp", "min": 0, "max": 3},
+				{"id": "c", "stat": "hp", "min": 1, "max": 3, "per_level": -1},
+				{"id": "d", "stat": "hp", "min": 1, "max": 3, "weight": 0},
+				{"id": "e", "stat": "hp", "min": 1, "max": 3, "slots": "nope"},
+				{"id": "f", "stat": "hp", "min": 1, "max": 3, "slots": 5},
+				{"id": "g", "stat": "hp", "min": 1, "max": 3, "rarities": ["rare", "bogus"]},
+				{"id": "h", "stat": "hp", "min": 1, "max": 3, "luck": 1},
+				{"id": "i", "stat": "hp", "min": 1.5, "max": 3},
+				{"id": "h", "stat": "mp", "min": 1, "max": 3},
+			],
+			"repeat": "yes",
+			"reroll": {"gold": 5, "materials": [{"id": "iron_sword", "base": 1}, {"id": "nope", "base": 1}, "junk", {"id": "iron_scrap", "base": -1}], "rarity": {"nope": 2.0, "rare": 1.5}, "locks": {"rare": -1, "bogus": 1}},
+		},
+	})
+	GearDB._loaded = true
+	var bad := GearDB.errors
+	_check(bad.size() == 26 and _reports(bad, "affix 里有不认识的字段 'junk'") and _reports(bad, "affix.count 里没有稀有度 'nope'") and _reports(bad, "affix.count.epic 要是一个 >= 0 的整数")
+		and _reports(bad, "affix.count.uncommon 要是一个 >= 0 的整数") and _reports(bad, "affix.pool 里的一项不是一个对象: junk") and _reports(bad, "': 要有 id")
+		and _reports(bad, "词条 'a' 的 stat 要是属性键(ItemDB.STAT_INFO 里的一个): 'luck'") and _reports(bad, "词条 'a' 的 min / max 要是两个 >= 1 的整数、最少不大于最多(数值掷在它们之间): '5' / '2'")
+		and _reports(bad, "词条 'b' 的 min / max") and _reports(bad, "词条 'c' 的 per_level 要是一个 >= 0 的整数(装备每高一级两头各涨多少): '-1'") and _reports(bad, "词条 'd' 的 weight 要是一个大于 0 的数(抽中的权重, 相对值): '0'")
+		and _reports(bad, "词条 'e' 的 slots 里没有 'nope', 这一个不收") and _reports(bad, "词条 'f' 的 slots 要是一个 id 或者它们的数组, 当不限: '5'") and _reports(bad, "词条 'g' 的 rarities 里没有 'bogus', 这一个不收")
+		and _reports(bad, "词条 'h' 里有不认识的字段 'luck'") and _reports(bad, "词条 'i' 的 min / max 要是两个 >= 1 的整数、最少不大于最多(数值掷在它们之间): '1.5' / '3'") and _reports(bad, "词条 'h': id 重复了")
+		and _reports(bad, "affix.repeat 只能是 true / false(一件装备上同一种属性能不能出几条): 'yes', 当 false") and _reports(bad, "affix.reroll.gold 不是一个对象")
+		and _reports(bad, "affix.reroll.materials[iron_sword]: 要是一种材料(items.json 里 type 是 material 的道具)") and _reports(bad, "affix.reroll.materials[nope]: 要是一种材料")
+		and _reports(bad, "affix.reroll.materials 里的一项不是一个对象: junk") and _reports(bad, "affix.reroll.materials[iron_scrap].base 要是一个 >= 0.0 的数: '-1'")
+		and _reports(bad, "affix.reroll.rarity 里没有稀有度 'nope'") and _reports(bad, "affix.reroll.locks 里没有稀有度 'bogus'") and _reports(bad, "affix.reroll.locks.rare 要是一个 >= 0 的整数(这一档的装备最多锁几条): '-1'"),
+		"AFFIX VALIDATION: an unknown key, an unknown rarity or a non-integer count, each broken pool entry, a repeat that is not true / false, a gold cost that is not an object, a material that is not a material, an unknown rarity in the scales and a lock count that is not a whole number are each reported once  %s" % str(bad))
+	_check(GearDB.affix_count("rare") == 2 and GearDB.affix_count("epic") == 0 and not GearDB._affix_repeat and GearDB._affix_pool.size() == 4 and GearDB.affix_entry("a").is_empty() and GearDB.affix_entry("i").is_empty()
+		and GearDB.affix_entry("e")["slots"] == [] and GearDB.affix_entry("f")["slots"] == [] and GearDB.affix_entry("g")["rarities"] == ["rare"] and GearDB.affix_entry("h")["stat"] == "hp" and GearDB.affix_entry("h")["weight"] == 1.0
+		and GearDB._affix_gold == {"base": 0.0, "per_level": 0.0} and GearDB._affix_materials == [{"id": "iron_scrap", "base": 0.0, "per_level": 0.0}] and GearDB._affix_rarity == {"rare": 1.5} and GearDB._affix_locks.is_empty(),
+		"AFFIX VALIDATION: what can be kept is kept - an unknown slot / rarity id or an unknown key drops only itself, a bad number drops its entry, a bad cost counts as none; nothing here is left to reroll or lock")
+	# 整块不是对象 / count 不是对象 / pool 不是数组 / reroll 的几样不是该有的形状; count 配了、池子里却没有这一档能用的(报一条, 掷的时候一条也带不上);
+	# slots 里重复的只收一个; locks 配了的按它来(夹到 0 ~ 条数 - 1), 倍率里的 default 管没写的稀有度
+	GearDB._reset()
+	GearDB._parse({})
+	GearDB._loaded = true
+	var quiet: bool = GearDB.errors.is_empty() and GearDB.affix_lines(blade) == 0 and GearDB.affix_pool_for(blade).is_empty() and GearDB.affix_reroll_cost(blade) == {"gold": 0, "materials": {}}
+	GearDB._reset()
+	GearDB._parse({"affix": [1]})
+	GearDB._loaded = true
+	var whole := GearDB.errors
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": [], "pool": {}, "reroll": {"materials": {}, "locks": [], "rarity": []}}})
+	GearDB._loaded = true
+	var shapes := GearDB.errors
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": {"rare": 1}, "reroll": "later"}})
+	GearDB._loaded = true
+	var no_reroll := GearDB.errors
+	var no_reroll_count: int = GearDB.affix_count("rare")   # 这一份小表当值的时候读(下一份换上去就不是它了)
+	var no_reroll_cost: Dictionary = GearDB.affix_reroll_cost(ring)
+	GearDB._reset()
+	GearDB._parse({"affix": {
+		"count": {"legendary": 4, "rare": 3},
+		"pool": [{"id": "only", "stat": "hp", "min": 1, "max": 2, "slots": ["weapon", "weapon"], "rarities": ["rare"]}],
+		"reroll": {"gold": {"base": 10}, "locks": {"legendary": 5, "rare": 0}, "rarity": {"default": 2.0}},
+	}})
+	GearDB._loaded = true
+	var sabre := ItemDB.item("moonlit_sabre")
+	var four := ItemStack.new(sabre)
+	four.affixes = [{"id": "only", "value": 1}, {"id": "only", "value": 1}, {"id": "only", "value": 1}, {"id": "only", "value": 1}]
+	var rare_piece := ItemStack.new(ItemDB.item("knight_blade"))
+	rare_piece.affixes = [{"id": "only", "value": 1}, {"id": "only", "value": 1}, {"id": "only", "value": 1}]
+	_check(quiet and whole.size() == 1 and _reports(whole, "affix 不是一个对象(随机词条: count / pool / repeat / reroll)") and shapes.size() == 5 and _reports(shapes, "affix.count 不是一个对象(稀有度 -> 这一档的装备带几条)")
+		and _reports(shapes, "affix.pool 不是一个数组(词条池)") and _reports(shapes, "affix.reroll.materials 不是一个数组") and _reports(shapes, "affix.reroll.locks 不是一个对象(稀有度 -> 最多锁几条)") and _reports(shapes, "affix.reroll.rarity 不是一个对象")
+		and no_reroll.size() == 2 and _reports(no_reroll, "affix.reroll 不是一个对象(变换词条的花费 / 最多锁几条)") and _reports(no_reroll, "affix: rare 的装备带 1 条随机词条, 词条池里却没有它能用的") and no_reroll_count == 1 and no_reroll_cost == {"gold": 0, "materials": {}}
+		and GearDB.errors.size() == 1 and _reports(GearDB.errors, "affix: legendary 的装备带 4 条随机词条, 词条池里却没有它能用的(哪一条的 rarities 都不含它)")
+		and GearDB.roll_affixes(sabre).is_empty() and rare_piece.affixes.size() == 3 and GearDB.affix_entry("only")["slots"] == ["weapon"] and GearDB.affix_pool_for(blade).is_empty() and GearDB.affix_pool_for(rare_piece.def).size() == 1,
+		"AFFIX VALIDATION: no affix block at all is fine (nothing carries lines, nothing costs); the block, count, pool, the reroll itself and its parts of the wrong shape are each reported once; a count for a rarity no entry can serve is reported and such a piece rolls nothing; a slot written twice is kept once  %s %s %s %s" % [str(whole), str(shapes), str(no_reroll), str(GearDB.errors)])
+	_check(GearDB.affix_lock_limit(four) == 3 and GearDB.affix_lock_limit(three) == 2 and GearDB.affix_lock_limit(rare_piece) == 0 and GearDB.affix_lock_limit(ItemStack.new(ring)) == 0
+		and GearDB.affix_reroll_cost(ring) == {"gold": 20, "materials": {}} and GearDB.affix_reroll_cost(sabre) == {"gold": 20, "materials": {}} and GearDB.affix_reroll_cost(blade) == {"gold": 0, "materials": {}},
+		"AFFIX VALIDATION: locks written in the config win where they apply and are pulled into 0 ~ lines - 1 (a legendary may lock three of four whatever it says, a rare none here, an epic falls back to all but one); the default scale serves rarities with none of their own, a piece of a rarity without lines still costs nothing")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.affix_lines(blade) == 3 and GearDB._affix_pool.size() == 11 and GearDB.affix_lock_limit(three) == 2 and GearDB._affix_locks.is_empty() and GearDB.affix_reroll_cost(blade) == {"gold": 120, "materials": {"element_shard": 3}},
+		"AFFIX VALIDATION: the real rules load again after the small tables - and the locks written for the small ones are gone with them")
+	var sabre_locks := ItemStack.new(sabre)
+	sabre_locks.affixes = [{"id": "vigor", "value": 1}, {"id": "mana", "value": 1}, {"id": "might", "value": 1}, {"id": "wisdom", "value": 1}]
+	_check(GearDB.affix_lock_limit(sabre_locks) == 3 and GearDB.affix_lock_limit(rare_piece) == 2, "AFFIX VALIDATION: the real table has no locks of its own - a legendary weapon locks three of four again, the rare piece two of three (the small table's 'rare: none / legendary: all' did not stick)")
+
+
+	# ---- 存档里的词条整理(SaveDB 用): 不认识的 / 这一件用不上的丢掉, 数值夹回来, 比这一档带的条数多的丢掉(按留下了的条数算), 重复的属性留最先的一条,
+	#      锁定不是 true / false 的当没锁, 锁的比能锁的多, 多出来的解开; 每一样报一条
+	var got: Array = []   # lambda 捕获的是这一个数组: 中间只 clear, 不换成新的
+	var fail := func(msg: String) -> void:
+		got.append(msg)
+	var fixed: Array[Dictionary] = GearDB.fix_affixes(blade, [
+		"junk",
+		{"id": "nope", "value": 3},
+		{"id": "gale", "value": 1},
+		{"id": "hawk_eye", "value": 2},
+		{"id": "vigor", "value": 99.0},
+		{"id": "might", "value": "3"},
+		{"id": "mana", "value": 5},
+	], "x", fail)
+	_check(fixed == [{"id": "hawk_eye", "value": 2, "locked": false}, {"id": "vigor", "value": 30, "locked": false}, {"id": "might", "value": 2, "locked": false}] and got.size() == 6
+		and got[0] == "x: ember_blade 的第 1 条词条不是一个对象('junk'), 丢掉" and got[2] == "x: ember_blade 的第 3 条词条('gale')不认识了, 或者这一件的部位 / 稀有度用不上, 丢掉"
+		and got[3] == "x: ember_blade 的第 5 条词条的数值(99)不在 10 ~ 30 里, 夹回来" and got[4] == "x: ember_blade 的第 6 条词条的数值('3')不是一个 >= 1 的整数, 按最少的 2 算"
+		and got[5] == "x: ember_blade 的第 7 条词条这一档的装备只带 3 条, 多出来的丢掉",
+		"AFFIX SAVE: lines that are not objects, unknown or of no use to this piece are dropped; a value outside the range is pulled back and one that is not whole becomes the minimum; what a rarity's count does not hold is dropped - each reported once  %s" % str(got))
+	got.clear()
+	var sixth: Array[Dictionary] = GearDB.fix_affixes(blade, [{"id": "nope", "value": 1}, {"id": "hawk_eye", "value": 2}, {"id": "gale", "value": 1}, {"id": "vigor", "value": 10}, {"id": "might", "value": 2}], "x2", fail)
+	var sixth_reports: Array = got.duplicate()
+	got.clear()
+	var locked: Array[Dictionary] = GearDB.fix_affixes(blade, [
+		{"id": "vigor", "value": 10, "locked": true},
+		{"id": "vigor", "value": 11},
+		{"id": "might", "value": 2, "locked": true},
+		{"id": "mana", "value": 10, "locked": "yes"},
+	], "y", fail)
+	var locked_reports: Array = got.duplicate()
+	got.clear()
+	var all_locked: Array[Dictionary] = GearDB.fix_affixes(blade, [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "mana", "value": 10, "locked": true}], "z", fail)
+	var all_reports: Array = got.duplicate()
+	got.clear()
+	var too_many: Array[Dictionary] = GearDB.fix_affixes(ring, [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2}], "w", fail)
+	var too_reports: Array = got.duplicate()
+	got.clear()
+	var none_at_all: Array[Dictionary] = GearDB.fix_affixes(sword, [{"id": "vigor", "value": 10}], "v", fail)
+	var none_reports: Array = got.duplicate()
+	_check(sixth.size() == 3 and sixth[2] == {"id": "might", "value": 2, "locked": false} and sixth_reports.size() == 2,
+		"AFFIX SAVE: the count is taken over the lines that are kept - two bad ones among five leave room for all three good ones; the bad ones are what gets reported  %s" % str(sixth_reports))
+	_check(locked == [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "mana", "value": 10, "locked": false}] and locked_reports.size() == 2
+		and _reports(PackedStringArray(locked_reports), "y: ember_blade 的第 2 条词条和前面的一条是同一种属性('hp'), 丢掉") and _reports(PackedStringArray(locked_reports), "y: ember_blade 的第 4 条词条的锁定('yes')不是 true / false, 当没锁"),
+		"AFFIX SAVE: a second line of a stat already on the piece is dropped, a locked mark that is not true / false reads as unlocked - each reported once  %s" % str(locked_reports))
+	_check(all_locked == [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "mana", "value": 10, "locked": false}] and all_reports == ["z: ember_blade 锁着 3 条, 这一档最多锁 2 条, 多出来的解开"],
+		"AFFIX SAVE: more locks than the piece may hold - the ones at the back are released and it is said once  %s" % str(all_reports))
+	_check(too_many == [{"id": "vigor", "value": 10, "locked": false}] and too_reports.size() == 2 and _reports(PackedStringArray(too_reports), "w: falcon_ring 的第 2 条词条这一档的装备只带 1 条, 多出来的丢掉")
+		and _reports(PackedStringArray(too_reports), "w: falcon_ring 锁着 1 条, 这一档最多锁 0 条, 多出来的解开"),
+		"AFFIX SAVE: a rare piece keeps one line however many it comes with, and since one line can never be locked that lock is released too  %s" % str(too_reports))
+	_check(none_at_all.is_empty() and none_reports == ["v: iron_sword 的第 1 条词条这一档的装备只带 0 条, 多出来的丢掉"],
+		"AFFIX SAVE: a piece of a rarity without lines loses them all - said once")
+	got.clear()
+	var not_list: Array[Dictionary] = GearDB.fix_affixes(blade, {"id": "vigor"}, "u", fail)
+	_check(not_list.is_empty() and got == ["u: ember_blade 的词条不是一个列表, 当没有词条"], "AFFIX SAVE: a list that is not a list ends with none and says so once  %s" % str(got))
+	got.clear()
+	var low: Array[Dictionary] = GearDB.fix_affixes(ring, [{"id": "vigor", "value": 1}], "t", fail)
+	_check(low == [{"id": "vigor", "value": 10, "locked": false}] and got == ["t: falcon_ring 的第 1 条词条的数值(1)不在 10 ~ 30 里, 夹回来"], "AFFIX SAVE: a whole value under the minimum is pulled up to it - said once  %s" % str(got))
+	SaveDB.errors = PackedStringArray()
+	var kept: Dictionary = SaveDB._stack({"id": "ember_blade", "count": 1, "affixes": [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2}]}, "存档")   # 整理过的每一条都带着锁定true / false
+	var mended: Dictionary = SaveDB._stack({"id": "ember_blade", "count": 1, "plus": 2, "affixes": [{"id": "vigor", "value": 99, "locked": true}, {"id": "gale", "value": 1}, {"id": "mana", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "hawk_eye", "value": 1, "locked": true}]}, "存档")
+	var stripped: Dictionary = SaveDB._stack({"id": "iron_sword", "count": 1, "affixes": [{"id": "vigor", "value": 10}]}, "存档")
+	_check(kept == {"id": "ember_blade", "count": 1, "affixes": [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}]} and mended == {"id": "ember_blade", "count": 1, "plus": 2, "affixes": [{"id": "vigor", "value": 30, "locked": true}, {"id": "mana", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}]}
+		and stripped == {"id": "iron_sword", "count": 1} and SaveDB.errors.size() == 5 and _reports(SaveDB.errors, "存档: ember_blade 的第 5 条词条这一档的装备只带 3 条, 多出来的丢掉") and _reports(SaveDB.errors, "存档: ember_blade 的第 1 条词条的数值(99)不在 10 ~ 30 里, 夹回来")
+		and _reports(SaveDB.errors, "存档: ember_blade 的第 2 条词条('gale')不认识了") and _reports(SaveDB.errors, "存档: iron_sword 的第 1 条词条这一档的装备只带 0 条, 多出来的丢掉")
+		and _reports(SaveDB.errors, "存档: ember_blade 锁着 3 条, 这一档最多锁 2 条, 多出来的解开"),
+		"AFFIX SAVE: what a saved slot keeps goes through the same mending and every mending is reported once in the save's errors - a clean piece is untouched  %s" % str(SaveDB.errors))
+
+	# ---- 商店的服务里多一个 reroll(别的照旧不认识 / 写两遍报出来)
+	ShopDB._reset()
+	ShopDB._parse({"sell_ratio": 0.25, "shops": [{"id": "probe", "services": ["reroll", "reroll", "bogus"], "goods": [{"id": "iron_sword"}]}]})
+	ShopDB._loaded = true
+	var probe := ShopDB.shop("probe")
+	_check(ShopDB.errors.size() == 2 and _reports(ShopDB.errors, "商店 probe 的 services 里 'reroll' 写了两遍") and _reports(ShopDB.errors, "商店 probe 的 services 只能是 [\"repair\", \"enhance\", \"disassemble\", \"reroll\"] 里的: 'bogus'")
+		and probe != null and probe.services == ["reroll"] and probe.offers("reroll"),
+		"SHOP VALIDATION: reroll is a service a shop may offer; written twice or beside an unknown one it is the duplicates and the unknown that are reported  %s" % str(ShopDB.errors))
+	ShopDB._reset()
+	ShopDB.ensure_loaded()
+	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble", "reroll"] and not ShopDB.shop("general_store").offers("reroll"), "SHOP VALIDATION: the real shops load again after the probe")
+
+	# ---- 截图脚本要能编译(同任务 80 ~ 84)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+
+# ---------------------------------------------------------------- 装备的随机词条(任务 85): 规则
+## 掷词条(条数 / 同一种属性不重复 / 数值在范围里、两头都掷得到 / 权重 / 池子不够的时候 / repeat)、变换(锁着的不换、换上的避开同一种属性、
+## 换不动的不算换过)、锁的上限、穿着的装备词条算进属性(没穿的 / 磨损了的不算)、怪物掉的随机装备带词条(写死在掉落表里的不带)、存档(版本 6)
+func _test_affix_rules() -> void:
+	var blade := ItemDB.item("ember_blade")
+	var ring := ItemDB.item("falcon_ring")
+	var sword := ItemDB.item("iron_sword")
+	var shard := ItemDB.item("element_shard")
+	var sabre := ItemDB.item("moonlit_sabre")
+	var earring := ItemDB.item("silver_earring")
+	var rng := RandomNumberGenerator.new()
+	var stats_of := func(lines: Array[Dictionary]) -> PackedStringArray:
+		var out := PackedStringArray()
+		for line in lines:
+			out.append(GearDB._stat_of(str(line["id"])))
+		out.sort()
+		return out
+	# 每条都是这一件能用的、数值在它这个等级的范围里、没锁; 条数对、同一种属性不出两条
+	var sound := func(lines: Array[Dictionary], def: ItemDef) -> bool:
+		if lines.size() != GearDB.affix_lines(def):
+			return false
+		var seen := {}
+		for line in lines:
+			var e := GearDB.affix_entry(str(line["id"]))
+			if e.is_empty():
+				return false
+			var r := GearDB.affix_range(e, def.level)
+			if not GearDB.affix_pool_for(def).has(e) or int(line["value"]) < r.x or int(line["value"]) > r.y or bool(line["locked"]) or seen.has(str(e["stat"])):
+				return false
+			seen[str(e["stat"])] = true
+		return true
+
+	# ---- 掷词条: 条数跟着稀有度, 数值在范围里, 同一种属性不出两条; 固定种子掷出一样的
+	rng.seed = 8501
+	var lines: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
+	var one: Array[Dictionary] = GearDB.roll_affixes(ring, rng)
+	var two: Array[Dictionary] = GearDB.roll_affixes(earring, rng)
+	_check(lines == [{"id": "keen", "value": 3, "locked": false}, {"id": "vigor", "value": 27, "locked": false}, {"id": "wisdom", "value": 2, "locked": false}] and one.size() == 1 and two.size() == 2
+		and two[0]["id"] == "hawk_eye" and two[1]["id"] == "keen" and sound.call(lines, blade) and sound.call(one, ring) and sound.call(two, earring),
+		"AFFIX RULES: a seeded roll gives the same lines every time - the epic weapon Hit Rate +3, HP MAX +27, Intelligence +2; the rare ring one line, the unique earring two")
+	rng.seed = 8501
+	var again: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
+	GearDB.roll_affixes(ring, rng)
+	var earring_again: Array[Dictionary] = GearDB.roll_affixes(earring, rng)
+	var loose: Array[Dictionary] = GearDB.roll_affixes(blade)
+	_check(again == lines and earring_again == two and loose.size() == 3 and sound.call(loose, blade), "AFFIX RULES: the generator is drawn in order - the same seed and the same calls give the same lines; with no generator given the global one is used and the lines are just as sound")
+	_check(GearDB.roll_affixes(sword, rng).is_empty() and GearDB.roll_affixes(ItemDB.item("potion_hp_small"), rng).is_empty() and GearDB.roll_affixes(null, rng).is_empty(), "AFFIX RULES: a piece of a rarity without lines, something that is not gear and nothing roll nothing")
+	var all_sound := true
+	var ends := Vector2i(999, -999)
+	var ruby := ItemDB.item("ruby_ring")
+	for i in 400:
+		for line in GearDB.roll_affixes(blade, rng):
+			if str(line["id"]) == "vigor":
+				ends.x = mini(ends.x, int(line["value"]))
+				ends.y = maxi(ends.y, int(line["value"]))
+		all_sound = all_sound and sound.call(GearDB.roll_affixes(sabre, rng), sabre) and sound.call(GearDB.roll_affixes(ruby, rng), ruby)
+	_check(all_sound and ends == Vector2i(10, 30), "AFFIX RULES: 400 rolls of a legendary weapon (four lines) and a legendary ring never repeat a stat on one piece nor leave the range, and HP on the epic weapon does reach both 10 and 30")
+	var high := true
+	var lv6: Array[Dictionary] = GearDB.roll_affixes(ItemDB.item("knight_blade"), rng)
+	for i in 200:
+		for line in GearDB.roll_affixes(ItemDB.item("knight_blade"), rng):
+			if str(line["id"]) == "vigor" and (int(line["value"]) < 30 or int(line["value"]) > 50):
+				high = false
+	_check(lv6.size() == 1 and high, "AFFIX RULES: the range follows the piece's level - HP on a Lv.6 rare weapon is 30 ~ 50, 200 rolls never leave it")
+
+	# ---- 权重 / 池子不够 / repeat(探针小表)
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": {"epic": 2, "common": 2}, "pool": [
+		{"id": "heavy", "stat": "hp", "min": 1, "max": 2, "weight": 99}, {"id": "light", "stat": "mp", "min": 1, "max": 2, "weight": 1}, {"id": "strong", "stat": "str", "min": 1, "max": 2}]}})
+	GearDB._loaded = true
+	var potion := ItemDB.item("potion_hp_small")
+	var hunting := ItemDB.item("hunting_sword")
+	_check(GearDB.affix_lines(potion) == 0 and GearDB.affix_pool_for(potion).is_empty() and GearDB.roll_affixes(potion, rng).is_empty()
+		and GearDB.affix_lines(hunting) == 2 and GearDB.affix_lines(sword) == 0 and GearDB.affix_reroll_cost(potion) == {"gold": 0, "materials": {}} and GearDB.affix_reroll_cost(hunting) == {"gold": 0, "materials": {}},
+		"AFFIX RULES: only equipment carries lines - with commons given two, a common weapon gets them and a common potion does not (no pool, no price either)")
+	var heavy := 0
+	var repeated := 0
+	for i in 300:
+		var drawn: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
+		for line in drawn:
+			if str(line["id"]) == "heavy":
+				heavy += 1
+		if drawn.size() == 2 and GearDB._stat_of(str(drawn[0]["id"])) == GearDB._stat_of(str(drawn[1]["id"])):
+			repeated += 1
+	GearDB._affix_repeat = true
+	var repeats_now := 0
+	for i in 300:
+		var drawn: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
+		if drawn.size() == 2 and GearDB._stat_of(str(drawn[0]["id"])) == GearDB._stat_of(str(drawn[1]["id"])):
+			repeats_now += 1
+	_check(heavy >= 250 and repeated == 0 and repeats_now > 20,
+		"AFFIX RULES: the weight decides how often an entry is drawn (99 against 1 and 1: of 300 pieces the heavy one is on at least 250); with the default a piece never carries a stat twice, with repeat on it does  [%d / %d / %d]" % [heavy, repeated, repeats_now])
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": {"epic": 3}, "pool": [{"id": "only", "stat": "hp", "min": 1, "max": 2}]}})
+	GearDB._loaded = true
+	var short: Array[Dictionary] = GearDB.roll_affixes(blade, rng)
+	_check(short.size() == 3 and GearDB._stat_of(str(short[0]["id"])) == "hp" and GearDB._stat_of(str(short[2]["id"])) == "hp", "AFFIX RULES: when the pool is too small to keep stats apart, a piece still gets its count - three lines of the only entry there is")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB._affix_pool.size() == 11 and not GearDB._affix_repeat and GearDB._affix_locks.is_empty(), "AFFIX RULES: the real rules load again after the probes")
+
+	# ---- 变换: 锁着的不换, 没锁的每条换一条新的(避开自己原来的属性和别的行的), 换了几条照数
+	var piece := ItemStack.new(blade)
+	piece.affixes = [{"id": "keen", "value": 3}, {"id": "vigor", "value": 27}, {"id": "wisdom", "value": 2, "locked": true}]
+	rng.seed = 8502
+	var r: Dictionary = GearDB.reroll_affixes(piece, rng)
+	rng.seed = 8502
+	var same: Dictionary = GearDB.reroll_affixes(piece, rng)
+	var fresh: Array[Dictionary] = r["lines"]
+	_check(r["changed"] == 2 and fresh.size() == 3 and fresh[2] == {"id": "wisdom", "value": 2, "locked": true} and str(fresh[0]["id"]) != "keen" and str(fresh[1]["id"]) != "vigor"
+		and stats_of.call(fresh).size() == 3 and stats_of.call(fresh).has("int") and GearDB._stat_of(str(fresh[0]["id"])) != "hit" and GearDB._stat_of(str(fresh[1]["id"])) != "hp"
+		and int(fresh[0]["value"]) >= GearDB.affix_range(GearDB.affix_entry(str(fresh[0]["id"])), 1).x and int(fresh[0]["value"]) <= GearDB.affix_range(GearDB.affix_entry(str(fresh[0]["id"])), 1).y
+		and int(fresh[1]["value"]) >= GearDB.affix_range(GearDB.affix_entry(str(fresh[1]["id"])), 1).x and int(fresh[1]["value"]) <= GearDB.affix_range(GearDB.affix_entry(str(fresh[1]["id"])), 1).y
+		and same == r and piece.affixes[0]["id"] == "keen",
+		"AFFIX RULES: rerolling replaces the unlocked lines - each with another stat than its own and than the others' - and leaves the locked one as it was; it says how many changed, the same seed does the same, and the piece itself is not touched until the caller takes the lines")
+	var loops_ok := true
+	for i in 300:
+		var trial: Dictionary = GearDB.reroll_affixes(piece, rng)
+		var got_lines: Array[Dictionary] = trial["lines"]
+		var got_stats: PackedStringArray = stats_of.call(got_lines)
+		if int(trial["changed"]) != 2 or got_lines.size() != 3 or got_lines[2] != piece.affixes[2] or got_stats.size() != 3:
+			loops_ok = false
+		if GearDB._stat_of(str(got_lines[0]["id"])) in ["hit", "int"] or GearDB._stat_of(str(got_lines[1]["id"])) in ["hp", "int"]:
+			loops_ok = false
+	_check(loops_ok, "AFFIX RULES: 300 rerolls in a row - the locked line never moves, each new line is another stat than the one it replaces and than the locked one's, and the two new ones never clash")
+	var locked_all := ItemStack.new(blade)
+	locked_all.affixes = [{"id": "keen", "value": 3, "locked": true}, {"id": "vigor", "value": 27, "locked": true}]
+	_check(GearDB.reroll_affixes(locked_all, rng) == {"lines": locked_all.affixes, "changed": 0} and GearDB.reroll_affixes(ItemStack.new(blade), rng) == {"lines": [], "changed": 0}
+		and GearDB.reroll_affixes(ItemStack.new(sword), rng) == {"lines": [], "changed": 0} and locked_all.affixes[0]["id"] == "keen",
+		"AFFIX RULES: every line locked, or none to begin with: nothing changes")
+	# 这一件能用的词条一条都没有(配置改过): 换不动的留着原来的, 不算换过
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": {"epic": 3}, "pool": [{"id": "only", "stat": "hp", "min": 1, "max": 2, "slots": ["shoes"]}]}})
+	GearDB._loaded = true
+	var stuck: Dictionary = GearDB.reroll_affixes(piece, rng)
+	_check(stuck == {"lines": piece.affixes, "changed": 0} and piece.affixes[0]["id"] == "keen", "AFFIX RULES: with nothing this piece can draw (the pool holds an entry for shoes only), every line stays and none counts as changed")
+	# 池子里只有两条、锁着的那一条占了其中一种: 避不开自己原来的属性的时候让步——换上的可以还是那一种, 但不和锁着的撞
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": {"unique": 2}, "pool": [{"id": "a", "stat": "hp", "min": 1, "max": 2, "weight": 1}, {"id": "b", "stat": "mp", "min": 1, "max": 2, "weight": 99}]}})
+	GearDB._loaded = true
+	var tight := ItemStack.new(earring)
+	tight.affixes = [{"id": "a", "value": 1}, {"id": "b", "value": 1, "locked": true}]
+	var tight_ok := true
+	for i in 40:
+		var tight_trial: Dictionary = GearDB.reroll_affixes(tight, rng)
+		tight_ok = tight_ok and int(tight_trial["changed"]) == 1 and str(tight_trial["lines"][0]["id"]) == "a" and tight_trial["lines"][1] == {"id": "b", "value": 1, "locked": true}
+	_check(tight_ok, "AFFIX RULES: a pool of two with the other line locked - the one line cannot avoid its own stat, and still never doubles the locked one's (40 rerolls)")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+
+	# ---- 物品栏: 穿着的装备词条算进属性(没穿的、磨损了的不算)
+	var inv := Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	inv.add(blade)
+	var bagged := _ref_of(inv, "ember_blade")
+	var worn_at := Inventory.Ref.equip("weapon")
+	var grew := func(before: Dictionary, after: Dictionary, add: Dictionary) -> bool:
+		for key in after:
+			if not is_equal_approx(float(after[key]), float(before.get(key, 0.0)) + float(add.get(key, 0.0))):
+				return false
+		return before.keys().all(func(key) -> bool: return after.has(key))
+	var lines_worn: Array[Dictionary] = [{"id": "vigor", "value": 20}, {"id": "might", "value": 4}, {"id": "hawk_eye", "value": 2}]
+	var adds := {"hp": 20.0, "str": 4.0, "crit": 2.0}
+	inv.stack_at(bagged).affixes = lines_worn.duplicate(true)
+	var in_bag: Dictionary = inv.stat_totals()
+	inv.stack_at(bagged).affixes = []
+	var in_bag_plain: Dictionary = inv.stat_totals()
+	var worn := inv.equip_from(bagged)
+	var plain: Dictionary = inv.stat_totals()
+	inv.stack_at(worn_at).affixes = lines_worn.duplicate(true)
+	var dressed: Dictionary = inv.stat_totals()
+	var full: float = float(inv.stack_at(worn_at).durability)
+	inv.stack_at(worn_at).durability = 0.0
+	var broke: Dictionary = inv.stat_totals()
+	inv.stack_at(worn_at).durability = full
+	var broken_before: float = float(inv.stack_at(worn_at).durability)
+	_check(worn and in_bag == in_bag_plain and grew.call(plain, dressed, adds) and is_equal_approx(float(broke.get("hp", 0.0)), float(plain.get("hp", 0.0)) - float(blade.stats.get("hp", 0.0)))
+		and not broke.has("crit") and is_equal_approx(float(dressed.get("hp", 0.0)), float(plain.get("hp", 0.0)) + 20.0) and broken_before > 0.0,
+		"AFFIX RULES: lines count while the piece is worn and whole - HP +20, Strength +4, Physical Critical Rate +2 on top of the blade's own stats; in the bag or worn out they add nothing (nor do the blade's own stats when it is worn out)")
+
+	# ---- 变换花钱花材料、只报一次; 锁的上限; 什么都不动的那几种
+	var fired := [0]
+	var paid := [0]
+	inv.changed.connect(func() -> void: fired[0] += 1)
+	inv.gold_changed.connect(func(delta: int) -> void: paid[0] += delta)
+	inv.add_gold(500)
+	inv.add(shard, 5)
+	var gold0: int = inv.gold
+	fired[0] = 0
+	paid[0] = 0
+	rng.seed = 8503
+	var done: Dictionary = inv.reroll_affixes(worn_at, rng)
+	var now: Array[Dictionary] = inv.stack_at(worn_at).affixes
+	_check(done == {"result": Inventory.Forge.OK, "changed": 3} and inv.gold == gold0 - 120 and inv.count_of("element_shard") == 2 and fired[0] == 1 and paid[0] == -120 and sound.call(now, blade)
+		and now[0]["id"] != "vigor" and now[1]["id"] != "might" and now[2]["id"] != "hawk_eye",
+		"AFFIX RULES: rerolling through the inventory pays the gold and the shards, swaps every unlocked line for another stat and tells the UI once")
+	fired[0] = 0
+	var locked_first: bool = not inv.set_affix_lock(worn_at, 0, false) and inv.set_affix_lock(worn_at, 0, true) and bool(now[0]["locked"]) and fired[0] == 1
+	var locked_second: bool = inv.set_affix_lock(worn_at, 1, true) and inv.stack_at(worn_at).locked_affixes() == 2
+	var third_refused: bool = not inv.set_affix_lock(worn_at, 2, true) and not bool(now[2].get("locked", false)) and inv.stack_at(worn_at).locked_affixes() == 2
+	var unlocked: bool = inv.set_affix_lock(worn_at, 1, false) and inv.set_affix_lock(worn_at, 2, true) and inv.stack_at(worn_at).locked_affixes() == 2
+	fired[0] = 0
+	var out_of_range: bool = not inv.set_affix_lock(worn_at, -1, true) and not inv.set_affix_lock(worn_at, 3, true) and not inv.set_affix_lock(bagged, 0, true) and fired[0] == 0
+	_check(locked_first and locked_second and third_refused and unlocked and out_of_range,
+		"AFFIX RULES: a line is locked and unlocked by its index, each change told once; three lines hold two locks at most, so the third stays as it is; a line already in the state asked for, an index off the piece and a piece without lines change nothing")
+	fired[0] = 0
+	paid[0] = 0
+	var gold1: int = inv.gold
+	var refuse: Dictionary = inv.reroll_affixes(bagged)
+	inv.stack_at(worn_at).affixes = [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}]
+	var held: Array[Dictionary] = inv.stack_at(worn_at).affixes.duplicate(true)
+	var all_hold: Dictionary = inv.reroll_affixes(worn_at)
+	inv.gold = 0   # 钱不够也是 CANNOT: 没有能换的行不看钱
+	var refuse_poor: Dictionary = inv.reroll_affixes(bagged)
+	var all_hold_poor: Dictionary = inv.reroll_affixes(worn_at)
+	inv.gold = gold1
+	var after_hold: Array[Dictionary] = inv.stack_at(worn_at).affixes.duplicate(true)
+	inv.stack_at(worn_at).affixes = [{"id": "vigor", "value": 10}]
+	inv.gold = 0
+	var poor: Dictionary = inv.reroll_affixes(worn_at)
+	inv.gold = gold1
+	inv.take_items("element_shard", 9)
+	fired[0] = 0
+	paid[0] = 0
+	var short_of: Dictionary = inv.reroll_affixes(worn_at)
+	_check(refuse["result"] == Inventory.Forge.CANNOT and all_hold["result"] == Inventory.Forge.CANNOT and all_hold["changed"] == 0 and after_hold == held
+		and refuse_poor["result"] == Inventory.Forge.CANNOT and all_hold_poor["result"] == Inventory.Forge.CANNOT
+		and poor["result"] == Inventory.Forge.NO_GOLD and short_of["result"] == Inventory.Forge.NO_MATERIAL and inv.gold == gold1 and fired[0] == 0 and paid[0] == 0 and inv.stack_at(worn_at).affixes == [{"id": "vigor", "value": 10}],
+		"AFFIX RULES: a piece without lines, one with every line locked, not enough gold or not enough material: nothing is paid, changed or told")
+	# 这一件能用的词条一条都没有(配置改过): 物品栏也拒掉, 不收钱
+	GearDB._reset()
+	GearDB._parse({"affix": {"count": {"epic": 3}, "pool": [{"id": "only", "stat": "hp", "min": 1, "max": 2, "slots": ["shoes"]}], "reroll": {"gold": {"base": 10}, "materials": [{"id": "iron_scrap", "base": 1}]}}})
+	GearDB._loaded = true
+	inv.add_gold(100)
+	inv.add(ItemDB.item("iron_scrap"), 5)
+	fired[0] = 0
+	paid[0] = 0
+	var gold2: int = inv.gold
+	var stuck_inv: Dictionary = inv.reroll_affixes(worn_at, rng)
+	_check(stuck_inv == {"result": Inventory.Forge.CANNOT, "changed": 0} and inv.gold == gold2 and inv.count_of("iron_scrap") == 5 and inv.count_of("element_shard") == 0 and fired[0] == 0 and paid[0] == 0
+		and inv.stack_at(worn_at).affixes == [{"id": "vigor", "value": 10}],
+		"AFFIX RULES: when nothing can be drawn for the piece (the config changed under it) the inventory refuses too - CANNOT, nothing paid or told")
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty(), "AFFIX RULES: the real rules load again after that probe")
+	_check(inv.affix_reroll_cost(worn_at) == {"gold": 120, "materials": {"element_shard": 3}} and inv.affix_reroll_cost(bagged) == {"gold": 0, "materials": {}} and inv.affix_reroll_cost(Inventory.Ref.quick(5)) == {"gold": 0, "materials": {}},
+		"AFFIX RULES: the inventory names the price of a slot - the worn blade's, nothing for a piece without lines or an empty slot")
+
+	# ---- 怪物掉的随机装备带词条(稀有及以上的按稀有度带几条); 写死在掉落表里的那种是"新的", 不带
+	DropDB._reset()
+	DropDB._parse({
+		"gear": {"chance": 1.0, "level_window": 2, "rarities": [{"rarity": "epic", "weight": 1}, {"rarity": "common", "weight": 1}]},
+		"monsters": [{"id": "slime", "gear_chance": 1.0, "gear_rolls": 40, "drops": [{"item": "ember_blade", "chance": 1.0}]}],
+	})
+	DropDB._loaded = true
+	rng.seed = 8504
+	var loot: Array[ItemStack] = DropDB.roll("slime", 1, rng)
+	var rolled_epic := 0
+	var fixed_epic := 0
+	var commons_plain := true
+	var others_ok := true
+	for stack in loot:
+		if stack.def.id == "ember_blade" and stack.affixes.size() == 3:
+			rolled_epic += 1
+			others_ok = others_ok and sound.call(stack.affixes, blade)
+		elif stack.def.id == "ember_blade":
+			fixed_epic += 1
+		elif stack.def.rarity == "common":
+			commons_plain = commons_plain and stack.affixes.is_empty()
+		else:
+			others_ok = false
+	_check(loot.size() == 41 and rolled_epic > 10 and rolled_epic < 40 and fixed_epic == 1 and commons_plain and others_ok,
+		"AFFIX RULES: 40 random rolls at Lv.1 with epics as likely as commons - every epic comes with three sound lines, every common with none; the Ember Blade written into the drop table comes new, without lines  [%d epic rolled]" % rolled_epic)
+	rng.seed = 8505
+	rng.seed = 8504
+	var loot_again: Array[ItemStack] = DropDB.roll("slime", 1, rng)
+	var same_loot: bool = loot_again.size() == loot.size()
+	for i in mini(loot.size(), loot_again.size()):
+		var a: ItemStack = loot[i]
+		var b: ItemStack = loot_again[i]
+		same_loot = same_loot and a.def.id == b.def.id and a.count == b.count and a.affixes == b.affixes
+	_check(same_loot, "AFFIX RULES: the same seed rolls the same loot down to every line (the generator passed in is the one drawn from)")
+	rng.seed = 8505
+	var drawn_piece: ItemStack = DropDB.roll_gear(1, rng)
+	rng.seed = 8506
+	var far: ItemStack = DropDB.roll_gear(60, rng)
+	var far_ok := false
+	for i in 60:
+		var one_piece: ItemStack = DropDB.roll_gear(60, rng)
+		far_ok = far != null and one_piece != null and one_piece.affixes.size() == GearDB.affix_lines(one_piece.def) and sound.call(one_piece.affixes, one_piece.def)
+	_check(drawn_piece.def.id == "ember_blade" and sound.call(drawn_piece.affixes, blade) and far_ok,
+		"AFFIX RULES: roll_gear alone does the same (the seeded epic with three sound lines); far above every piece's level it falls back to the nearest ones, which carry their lines the same way")
+	DropDB._reset()
+	DropDB.ensure_loaded()
+	_check(DropDB.errors.is_empty(), "AFFIX RULES: the real drop tables load again after the probe")
+
+	# ---- 存档: 版本 6; 带词条的装备存进去读出来一样; 版本 5 的存档(没有词条)照读
+	var kit := Inventory.new()
+	kit.apply_starter(ItemDB.starter())
+	kit.add(earring)
+	kit.stack_at(_ref_of(kit, "silver_earring")).affixes = [{"id": "hawk_eye", "value": 2, "locked": true}, {"id": "mana", "value": 10}]
+	var kept_lines: Array[Dictionary] = [{"id": "hawk_eye", "value": 2, "locked": true}, {"id": "mana", "value": 10}]   # 读回来没锁的那条不带 locked(同 to_save)
+	var file := _sample_save()
+	file["player"]["inventory"] = kit.to_save()
+	SaveDB.errors = PackedStringArray()
+	var clean: Dictionary = SaveDB.sanitize(JSON.parse_string(JSON.stringify(file)))
+	var loaded := Inventory.new()
+	loaded.apply_save(clean["player"]["inventory"])
+	var old := _sample_save()
+	old["version"] = 5
+	SaveDB.errors = PackedStringArray()
+	var upgraded: Dictionary = SaveDB.sanitize(old)
+	_check(SaveDB.VERSION == 6 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
+		and int(clean["version"]) == 6 and int(upgraded["version"]) == 6 and upgraded["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
+		"AFFIX SAVE: the save is version 6 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
+
+	# ---- 截图脚本要能编译(同任务 80 ~ 84)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+
+# ---------------------------------------------------------------- 装备的随机词条(任务 85): 界面
+## 提示框里词条的那一块(薄荷绿; 锁着的后面写一声; 没带词条的装备没有这一块)、格子角上的小圆点、铁匠铺的转换页(列表 / 进到某一件的词条 / 锁和解锁 /
+## 变换和状态行 / 空货单 / 这一件没了回到列表 / 换页清掉)、中文
+func _test_affix_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var inv := player.inventory
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var tooltip: PanelContainer = items._tooltip
+	var texts := func(box: Control) -> PackedStringArray:
+		var out := PackedStringArray()
+		for l in box.get_children():
+			out.append((l as Label).text)
+		return out
+	var tinted := func(box: Control) -> bool:
+		for l in box.get_children():
+			if (l as Label).get_theme_color("font_color") != UiKit.AFFIX:
+				return false
+		return true
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+	var same := func(a: Inventory.Ref, b: Inventory.Ref) -> bool:
+		return a != null and b != null and a.key() == b.key()
+
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	# ---- 提示框: 带词条的那一块、格子角上的记号
+	var plain := Inventory.Ref.bag("equipment", 0)   # 开局礼包里的铁剑(不带词条)
+	inv.add(ItemDB.item("ember_blade"))
+	var blade := _ref_of(inv, "ember_blade")
+	var blade_lines: Array[Dictionary] = [{"id": "keen", "value": 2}, {"id": "vigor", "value": 27}, {"id": "wisdom", "value": 2, "locked": true}]
+	var shown: PackedStringArray = PackedStringArray(["Hit Rate +2%", "HP MAX +27", "Intelligence +2  ·  locked"])
+	inv.stack_at(blade).affixes = blade_lines.duplicate(true)
+	inv.changed.emit()
+	await _step(1)
+	await _mouse_move(at.call(plain))
+	var none: bool = tooltip.visible and not items._tt_affix.visible and items._tt_affix.get_child_count() == 0 and not items.slot_view(plain).shows_affixes()
+	await _mouse_move(at.call(blade))
+	_check(none and tooltip.visible and items._tt_affix.visible and texts.call(items._tt_affix) == shown and tinted.call(items._tt_affix) and items.slot_view(blade).shows_affixes(),
+		"AFFIX UI: a piece with lines lists them in its tooltip in the mint colour, the locked one marked; a piece without lines has no such block, and only the one with lines is marked in its slot")
+	await _press("switch_language")
+	await _mouse_move(OUTSIDE)
+	await _mouse_move(at.call(blade))
+	var zh_tip: PackedStringArray = texts.call(items._tt_affix)
+	await _press("switch_language")
+	await _mouse_move(OUTSIDE)
+	await _mouse_move(at.call(blade))
+	_check(I18n.current() == "en" and zh_tip == PackedStringArray(["命中率 +2%", "最大HP +27", "智力 +2  ·  已锁定"]) and texts.call(items._tt_affix) == shown,
+		"AFFIX UI (Chinese): the lines and the locked mark follow the language, in both directions")
+	# 物品栏第 4 行还锁着: 停上去是"怎么开"的提示框, 词条那一块跟着别的收起来; 回到那一件又出来
+	var locked_slot := Inventory.Ref.bag("equipment", inv.open_rows * int(Inventory.TAB_GRID.x))
+	await _mouse_move(at.call(locked_slot))
+	var locked_tip: bool = tooltip.visible and items._tt_name.text == "Locked" and not items._tt_affix.visible
+	await _mouse_move(at.call(blade))
+	_check(locked_tip and items._tt_affix.visible and texts.call(items._tt_affix) == shown, "AFFIX UI: hovering a locked slot swaps the tooltip for the 'how to open' one with no line block in it; back on the piece the block is back")
+
+	# ---- 铁匠铺的转换页
+	await _press("toggle_inventory")
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	var town := game.place as PlaceMap
+	var west := town.place_at(Vector2i(-1, 0))
+	town.jump_to(west.cell)
+	await _step(2)
+	var smith := _npc_of(west, "Blacksmith")
+	player.global_position = smith.global_position + Vector2(70.0, 50.0)
+	await _step(2)
+	game.open_shop("forge")
+	await _step(2)
+	var row_at := func(index: int) -> Vector2:
+		shop_ui._scroll.scroll_vertical = maxi(0, index * 33 - 66)
+		await _step(1)
+		return shop_ui.row(index).get_global_rect().get_center()
+	var hover_row := func(index: int) -> void:
+		await _mouse_move(OUTSIDE)
+		await _mouse_move(await row_at.call(index))
+	var click_row := func(index: int) -> void:
+		await _mouse_move(OUTSIDE)
+		await _mouse_click(await row_at.call(index))
+		await _step(1)
+	var row_of := func(id: String) -> int:
+		for i in shop_ui.row_count():
+			if shop_ui.row(i).def.id == id:
+				return i
+		return -1
+	# 空货单
+	inv.stack_at(blade).affixes = []
+	inv.changed.emit()
+	await _step(1)
+	await _mouse_click(shop_ui.tab_button(6).get_global_rect().get_center())
+	await _step(1)
+	_check(shop_ui.tab() == ShopUI.Tab.REROLL and shop_ui.tab_button(6).text == "Reroll" and shop_ui.reroll_piece() == null and shop_ui.row_count() == 0
+		and shop_ui.empty_text() == "Nothing to reroll" and shop_ui.hint_text() == "Click: pick a piece of gear" and not shop_ui.ticket_button().is_visible_in_tree(),
+		"AFFIX UI: the forge has a Reroll page; with no piece carrying lines the list is empty and says so")
+	# 列表
+	inv.stack_at(blade).affixes = blade_lines.duplicate(true)
+	inv.add(ItemDB.item("falcon_ring"))
+	var ring := _ref_of(inv, "falcon_ring")
+	inv.stack_at(ring).affixes = [{"id": "mana", "value": 12}]
+	inv.changed.emit()
+	await _step(1)
+	var bi: int = row_of.call("ember_blade")
+	var ri: int = row_of.call("falcon_ring")
+	_check(shop_ui.row_count() == 2 and bi == 0 and ri == 1 and shop_ui.row(0).name_text() == "Ember Blade" and shop_ui.row(0).note_text() == "3 lines  ·  1 locked"
+		and shop_ui.row(0).right_text() == "120 G + 3 Elemental Shard" and shop_ui.row(0).too_dear and shop_ui.row(1).name_text() == "Falcon Ring" and shop_ui.row(1).note_text() == "1 line"
+		and shop_ui.row(1).right_text() == "60 G + 2 Elemental Shard" and shop_ui.row(1).too_dear,
+		"AFFIX UI: the list names each piece with how many lines it carries and how many are locked, the price of a reroll on the right; with no shards in the bag every line is too dear")
+	inv.add(ItemDB.item("element_shard"), 9)
+	inv.changed.emit()
+	await _step(1)
+	var affordable: bool = not shop_ui.row(0).too_dear and not shop_ui.row(1).too_dear
+	await hover_row.call(bi)
+	_check(affordable and tooltip.visible and items._tt_affix.visible and texts.call(items._tt_affix) == shown and items._tt_price.text == "Cost  120 G + 3 Elemental Shard"
+		and items._tt_hint.text == "Click: pick a piece of gear", "AFFIX UI: with the shards in the bag the lines are affordable; hovering one shows the piece's tooltip with its lines and the reroll's price")
+	# 进到某一件的词条里
+	await click_row.call(bi)
+	_check(same.call(shop_ui.reroll_piece(), blade) and shop_ui.row_count() == 5 and shop_ui.row(0).name_text() == "Ember Blade" and shop_ui.row(0).note_text() == "3 lines  ·  1 locked" and shop_ui.row(0).right_text() == "Back"
+		and shop_ui.row(1).name_text() == "Hit Rate +2%" and shop_ui.row(1).note_text() == "" and shop_ui.row(1).right_text() == "Lock" and shop_ui.row(2).name_text() == "HP MAX +27" and shop_ui.row(2).right_text() == "Lock"
+		and shop_ui.row(3).name_text() == "Intelligence +2" and shop_ui.row(3).note_text() == "locked" and shop_ui.row(3).right_text() == "Unlock"
+		and shop_ui.row(4).name_text() == "Reroll the unlocked lines" and shop_ui.row(4).note_text() == "2 of 3 lines" and shop_ui.row(4).right_text() == "120 G + 3 Elemental Shard" and not shop_ui.row(4).too_dear
+		and shop_ui.hint_text() == "Click a line: lock / unlock it      Reroll: the unlocked lines change at random",
+		"AFFIX UI: clicking a piece opens its lines - the piece on top (Back), one line each with Lock, the locked one marked and offering Unlock, and the Reroll line with how many of the lines change and the price")
+	# 锁 / 解锁
+	await click_row.call(1)
+	var locked_one: bool = (inv.stack_at(blade).locked_affixes() == 2 and shop_ui.row(1).note_text() == "locked" and shop_ui.row(1).right_text() == "Unlock" and shop_ui.row(0).note_text() == "3 lines  ·  2 locked"
+		and shop_ui.row(2).right_text() == "—" and shop_ui.row(4).note_text() == "1 of 3 line")
+	await click_row.call(2)
+	var still_free: bool = inv.stack_at(blade).locked_affixes() == 2 and shop_ui.row(2).right_text() == "—" and not bool(inv.stack_at(blade).affixes[1].get("locked", false))
+	await click_row.call(1)
+	var unlocked_again: bool = inv.stack_at(blade).locked_affixes() == 1 and shop_ui.row(1).right_text() == "Lock" and shop_ui.row(2).right_text() == "Lock" and shop_ui.row(4).note_text() == "2 of 3 lines"
+	_check(locked_one and still_free and unlocked_again, "AFFIX UI: clicking a line locks it (the header counts it, and with the two locks taken the last free line offers a dash instead of Lock), clicking a locked one unlocks it")
+	await hover_row.call(3)
+	var line_tip: bool = tooltip.visible and texts.call(items._tt_affix) == shown and items._tt_price.text == "Cost  120 G + 3 Elemental Shard"
+	await _mouse_move(OUTSIDE)
+	_check(line_tip, "AFFIX UI: hovering a line shows the piece's tooltip the same way")
+	await click_row.call(0)
+	_check(shop_ui.reroll_piece() == null and shop_ui.row_count() == 2 and shop_ui.hint_text() == "Click: pick a piece of gear", "AFFIX UI: the top line goes back to the list")
+	# 变换
+	await click_row.call(bi)
+	var gold0: int = inv.gold
+	seed(8506)
+	await click_row.call(4)
+	var after: Array[Dictionary] = (inv.stack_at(blade).affixes as Array).duplicate(true)
+	_check(same.call(shop_ui.reroll_piece(), blade) and shop_ui.status_text() == "Rerolled  ·  2 lines changed  ·  -120 G" and inv.gold == gold0 - 120 and inv.count_of("element_shard") == 6
+		and after[2] == {"id": "wisdom", "value": 2, "locked": true} and after[0]["id"] != "hawk_eye" and after[1]["id"] != "vigor" and GearDB._stat_of(str(after[0]["id"])) != GearDB._stat_of(str(after[1]["id"]))
+		and shop_ui.row(4).note_text() == "2 of 3 lines",
+		"AFFIX UI: the Reroll line changes the unlocked lines for gold and shards - the status line says how many and what it cost - and the locked line is still there")
+	# 全锁着(别的规则留下的存档): 没有能换的——钱和碎片都给够, 灰掉只因为一条也换不了
+	inv.stack_at(blade).affixes = [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": true}, {"id": "mana", "value": 3, "locked": true}]
+	inv.gold = 10000
+	inv.changed.emit()
+	await _step(1)
+	var full_locks: bool = shop_ui.row(4).note_text() == "0 of 3 lines" and shop_ui.row(4).too_dear and inv.can_afford(inv.affix_reroll_cost(blade))
+	await click_row.call(4)
+	var nothing: bool = shop_ui.status_text() == "Nothing to reroll" and inv.stack_at(blade).locked_affixes() == 3 and inv.gold == 10000
+	# 钱不够 / 材料不够
+	inv.stack_at(blade).affixes[1]["locked"] = false
+	inv.gold = 0
+	inv.changed.emit()
+	await _step(1)
+	var broke_rows: bool = shop_ui.row(4).too_dear and shop_ui.row(4).right_text() == "120 G + 3 Elemental Shard"
+	await click_row.call(4)
+	var no_gold: bool = shop_ui.status_text() == "Not enough gold"
+	inv.gold = gold0
+	inv.take_items("element_shard", 9)
+	inv.changed.emit()
+	await _step(1)
+	await click_row.call(4)
+	_check(full_locks and nothing and broke_rows and no_gold and shop_ui.status_text() == "Not enough Elemental Shard" and inv.gold == gold0
+		and inv.stack_at(blade).affixes == [{"id": "vigor", "value": 10, "locked": true}, {"id": "might", "value": 2, "locked": false}, {"id": "mana", "value": 3, "locked": true}],
+		"AFFIX UI: a piece with every line locked (other rules' save) offers nothing - 0 of 3 lines, the line greyed, 'Nothing to reroll'; without the gold or without the shards the price turns red and the status line names what is missing; the lines are untouched")
+	# 一条的那一件: 锁不上; 换了一条(单数的那两句)
+	await click_row.call(0)
+	await click_row.call(ri)
+	# 碎片在上面那一轮全拿走了: 这一把买不起; 补上就能换
+	var one_line: bool = (same.call(shop_ui.reroll_piece(), ring) and shop_ui.row_count() == 3 and shop_ui.row(1).name_text() == "MP MAX +12" and shop_ui.row(1).right_text() == "—"
+		and shop_ui.row(2).name_text() == "Reroll the unlocked lines" and shop_ui.row(2).note_text() == "1 of 1 line" and shop_ui.row(2).right_text() == "60 G + 2 Elemental Shard" and shop_ui.row(2).too_dear)
+	inv.add(ItemDB.item("element_shard"), 9)
+	inv.changed.emit()
+	await _step(1)
+	var shards_back: bool = not shop_ui.row(2).too_dear
+	var ring_gold: int = inv.gold
+	seed(8507)
+	await click_row.call(2)
+	_check(one_line and shards_back and not bool(inv.stack_at(ring).affixes[0].get("locked", false)) and shop_ui.status_text() == "Rerolled  ·  1 line changed  ·  -60 G" and inv.gold == ring_gold - 60
+		and inv.stack_at(ring).affixes.size() == 1 and str(inv.stack_at(ring).affixes[0]["id"]) != "mana",
+		"AFFIX UI: a piece with one line cannot lock it (a dash; 1 of 1 line, the singular count); too dear without the shards and affordable once they are back, it rerolls for its own price - one line changed, the singular sentence")
+	# 这一件没了: 回到列表; 换页再回来: 从列表开始
+	inv.take(ring)
+	await _step(1)
+	var gone: bool = shop_ui.reroll_piece() == null and shop_ui.row_count() == 1 and shop_ui.hint_text() == "Click: pick a piece of gear"
+	await click_row.call(0)
+	await _mouse_click(shop_ui.tab_button(5).get_global_rect().get_center())
+	await _step(1)
+	await _mouse_click(shop_ui.tab_button(6).get_global_rect().get_center())
+	await _step(1)
+	_check(gone and shop_ui.tab() == ShopUI.Tab.REROLL and shop_ui.reroll_piece() == null and shop_ui.row_count() == 1, "AFFIX UI: the piece leaving the bag while its lines are open drops back to the list; leaving the page and coming back starts at the list again")
+
+	# ---- 中文
+	inv.add_gold(1000)
+	await click_row.call(bi)
+	await _press("switch_language")
+	await _step(2)
+	var bl: ItemStack = inv.stack_at(blade)
+	var zh_page: bool = (shop_ui.tab_button(6).text == "转换" and shop_ui.row(0).note_text() == "3 条  ·  2 条锁着" and shop_ui.row(0).right_text() == "返回"
+		and shop_ui.row(1).name_text() == GearDB.affix_line_text(bl.affixes[0]) and shop_ui.row(1).note_text() == "已锁定" and shop_ui.row(1).right_text() == "解锁"
+		and shop_ui.row(2).right_text() == "—" and shop_ui.row(4).name_text() == "转换没锁的几条" and shop_ui.row(4).note_text() == "1 / 3 条" and shop_ui.row(4).right_text() == "120 G + 3 元素碎片"
+		and shop_ui.hint_text() == "左键点一条: 锁定 / 解开      转换: 没锁的几条随机换掉")
+	var zh_gold: int = inv.gold
+	seed(8508)
+	await click_row.call(4)
+	var zh_done: bool = shop_ui.status_text() == "转换了  ·  1 条换了  ·  -120 G" and inv.gold == zh_gold - 120
+	await _mouse_click(shop_ui.tab_button(6).get_global_rect().get_center())   # 点着当前的页签: 不换页, 还在这一件的词条里
+	var zh_stays: bool = same.call(shop_ui.reroll_piece(), blade)
+	await click_row.call(0)
+	await _press("switch_language")
+	await _step(2)
+	var back_en: bool = shop_ui.tab_button(6).text == "Reroll" and shop_ui.row(0).note_text() == "3 lines  ·  2 locked" and I18n.current() == "en"
+	# 关了商店再开(界面的关闭 / Esc / 走出店员的范围 / 换地点, 都走 Game.close_shop → closed_by_game): 再进转换页从列表开始
+	await click_row.call(bi)
+	shop_ui.close()
+	await _step(1)
+	var shut: bool = not shop_ui.is_open() and game.shop == null and shop_ui.reroll_piece() == null   # 关了之后正看着的那一件也清掉
+	game.open_shop("forge")
+	await _step(2)
+	await _mouse_click(shop_ui.tab_button(6).get_global_rect().get_center())
+	await _step(1)
+	var reopened: bool = shut and shop_ui.reroll_piece() == null and shop_ui.row_count() == 1 and shop_ui.hint_text() == "Click: pick a piece of gear"
+	# 正看着的那一件词条没了(比如换了一件一样的进来): 回到列表, 列表里也没有它
+	await click_row.call(bi)
+	var kept_lines := (inv.stack_at(blade).affixes as Array).duplicate(true)
+	inv.stack_at(blade).affixes = []
+	inv.changed.emit()
+	await _step(1)
+	var emptied: bool = shop_ui.reroll_piece() == null and shop_ui.row_count() == 0 and row_of.call("ember_blade") == -1
+	inv.stack_at(blade).affixes.clear()
+	(inv.stack_at(blade).affixes as Array).assign(kept_lines)
+	_check(back_en and reopened and emptied, "AFFIX UI: back in English the page reads as before; a shop closed and opened again starts the page at the list; a piece whose lines are gone while open drops back to the list and is not listed")
+	_check(zh_page and zh_done and zh_stays,
+		"AFFIX UI (Chinese): the page, the counts, Lock / Unlock / locked, the Reroll line, the hint and the status sentence are all in Chinese; clicking the page's own tab stays where it is")
+	await _drop(main)
+
+	# ---- 截图脚本要能编译(同任务 80 ~ 84)
 	var capture: GDScript = load("res://tests/capture.gd")
 	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
 

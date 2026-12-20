@@ -26,7 +26,7 @@
 		{
 			"id": "forge",
 			"name": "Forge",
-			"services": [ "repair", "enhance", "disassemble" ],
+			"services": [ "repair", "enhance", "disassemble", "reroll" ],
 			"goods": [
 				{ "id": "training_sword" },
 				{ "id": "leather_coat" },

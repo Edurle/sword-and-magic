@@ -22,6 +22,8 @@ extends RefCounted
 ##   - 强化: enhance(成了 +1, 失败按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花); 可以用保护券(任务 84: 会碎的那一步用着券就按"用券"的写法算,
 ##     成了不消耗、失败了才用掉一张); 打了红字的装备(增幅书给的, 见 give_amplify / Player.use_amplify_book)走增幅的那一套表, 加成多一样红字
 ##   - 分解: disassemble(按稀有度拆成材料; 放不下最多次数就不拆)
+##   - 随机词条(任务 85, DNF 的魔法封印): 怪物掉的随机装备按稀有度带几条(DropDB.roll_gear), 属性并进 stat_totals;
+##     变换(reroll_affixes)把没锁的行换成新的、锁着的不动, 花金币 + 材料; 锁 / 解锁是 set_affix_lock(能锁几条有上限)
 ##   - 套装: 穿着同一个套装、没磨损的部件到了几件, 那一档的属性生效(累加)
 ## 存档(SaveDB): to_save 把这里的全部(金币 / 物品栏 / 装备 / 快捷栏 / 回购列表 / 开了几行)拼成一段数据, apply_save 套回来。冷却不存
 
@@ -110,7 +112,7 @@ var quick: Array[ItemStack] = []
 var _cooldowns: Dictionary = {}
 ## 身上有多少金币; 最多 ShopDB.gold_max()
 var gold := 0
-## 卖给商店的东西, 按商店记着能回购: 商店 id -> [{"id": 物品 id, "count": 个数, "total": 卖得了多少金币, "plus" / "durability": 装备自己的数据(不是默认值才有)}],
+## 卖给商店的东西, 按商店记着能回购: 商店 id -> [{"id": 物品 id, "count": 个数, "total": 卖得了多少金币, "plus" / "durability" / "amplify" / "affixes": 装备自己的数据(不是默认值才有)}],
 ## 最后卖的在前。一家最多留 ShopDB.buyback_max() 条, 超了最早卖的挤掉
 var buyback: Dictionary = {}
 
@@ -416,7 +418,7 @@ func apply_starter(kit: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 存档
 ## 存档里的那一段(SaveDB 的格式): 金币、物品栏的每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
-## 物品格只记道具的 id 和个数, 强化过 / 磨损过的装备再带上自己的数据(ItemStack.to_save), 空格是 null
+## 物品格只记道具的 id 和个数, 装备自己的数据(强化 / 磨损 / 红字 / 随机词条, 不是默认值的)再带着(ItemStack.to_save), 空格是 null
 func to_save() -> Dictionary:
 	var pages := {}
 	for tab in bag:
@@ -548,7 +550,7 @@ func sell(shop_id: String, ref: Ref) -> Trade:
 	add_gold(total)
 	return Trade.OK
 
-## 商店 shop_id 的回购列表(最后卖的在前): [{"id", "count", "total", "plus"?, "durability"?}]。没卖过是空的
+## 商店 shop_id 的回购列表(最后卖的在前): [{"id", "count", "total", "plus"?, "durability"?, "amplify"?, "affixes"?}]。没卖过是空的
 func buyback_of(shop_id: String) -> Array:
 	return buyback.get(shop_id, [])
 
@@ -572,8 +574,8 @@ func _since(t0: float) -> float:
 	return (_now() - t0) / float(Engine.physics_ticks_per_second)
 
 # ---------------------------------------------------------------- 合计 / 整理
-## 身上装备的属性合计: 键 -> 数值(没有加成的键不在里面)。装备自己的 + 强化的加成 + 生效的套装效果;
-## 磨损了(耐久 0)的装备三样都不算
+## 身上装备的属性合计: 键 -> 数值(没有加成的键不在里面)。装备自己的 + 强化的加成 + 红字 + 随机词条 + 生效的套装效果;
+## 磨损了(耐久 0)的装备几样都不算
 func stat_totals() -> Dictionary:
 	var totals := {}
 	var counts := set_counts()
@@ -588,6 +590,7 @@ func stat_totals() -> Dictionary:
 		_add_stats(totals, s.def.stats)
 		_add_stats(totals, s.enhance_stats())
 		_add_stats(totals, s.amplify_stats())   # 红字(任务 84): 增幅的装备多出来的那一样四维
+		_add_stats(totals, s.affix_stats())   # 随机词条(任务 85)
 	return totals
 
 ## 身上穿着的、没磨损的装备带的属性攻击(任务 82)并在一起, 去重、按属性的次序: 人物的攻击都带上这些属性(见 Player._collect_attack_elements)
@@ -829,6 +832,44 @@ func _pay(cost: Dictionary) -> void:
 		materials[s.def.id] = int(materials[s.def.id]) - n
 		_take(Ref.bag(tab, i), s, n)
 	spend_gold(int(cost["gold"]))
+
+# ---------------------------------------------------------------- 随机词条的变换(任务 85)
+## 变换 ref 那一格装备的随机词条(DNF 的"变换封印属性"): 没锁的行各换一条新的、锁着的不动(规则见 GearDB.reroll_affixes), 花费(金币 + 材料)照扣。
+## 不是装备 / 没有词条 / 全锁着 / 一条也换不动(CANNOT)、钱不够(NO_GOLD)、材料不够(NO_MATERIAL)什么都不改。rng 不传就用全局的随机数。
+## 返回 {"result": Forge, "changed": 换了几条}
+func reroll_affixes(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
+	var s := stack_at(ref)
+	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or s.affixes.is_empty() or s.locked_affixes() >= s.affixes.size():
+		return {"result": Forge.CANNOT, "changed": 0}
+	var cost := GearDB.affix_reroll_cost(s.def)
+	if gold < int(cost["gold"]):
+		return {"result": Forge.NO_GOLD, "changed": 0}
+	if not _has_materials(cost["materials"]):
+		return {"result": Forge.NO_MATERIAL, "changed": 0}
+	var rolled: Dictionary = GearDB.reroll_affixes(s, rng)
+	if int(rolled["changed"]) <= 0:
+		return {"result": Forge.CANNOT, "changed": 0}   # 池子里没有它能用的词条了: 一条也换不动, 不收钱
+	_pay(cost)
+	s.affixes.clear()
+	(s.affixes as Array).assign(rolled["lines"])
+	changed.emit()
+	return {"result": Forge.OK, "changed": int(rolled["changed"])}
+
+## 把 ref 那一格装备的第 index 条词条锁上(locked = true)/ 解开: 变换的时候锁着的行不换。能锁的条数有上限(GearDB.affix_lock_limit)。
+## 没有这一格 / 这一条 / 已经是要的那个状态 / 锁满了返回 false, 什么都不改
+func set_affix_lock(ref: Ref, index: int, locked: bool) -> bool:
+	var s := stack_at(ref)
+	if s == null or index < 0 or index >= s.affixes.size() or bool(s.affixes[index].get("locked", false)) == locked:
+		return false
+	if locked and s.locked_affixes() >= GearDB.affix_lock_limit(s):
+		return false
+	s.affixes[index]["locked"] = locked
+	changed.emit()
+	return true
+
+## 变换 ref 那一格装备的词条要花多少(见 GearDB.affix_reroll_cost); 没有这一格 / 不带词条是 0
+func affix_reroll_cost(ref: Ref) -> Dictionary:
+	return GearDB.affix_reroll_cost(stack_at(ref).def) if stack_at(ref) != null else {"gold": 0, "materials": {}}
 
 # ---------------------------------------------------------------- 物品栏扩充
 ## 物品栏还有锁着的行吗(扩展券还用得上)

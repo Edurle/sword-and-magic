@@ -13,6 +13,7 @@ extends RefCounted
 ##     id            怪物表(data/monsters.json)里怪物的 drop_table 填的就是它
 ##     gear_chance   可选, 掉一件随机装备的概率; 不写用 gear.chance
 ##     gear_rolls    可选, 掷几次随机装备(默认 1); Boss 可以多掷几次
+##     掷出来的随机装备按稀有度带几条随机词条(gear.json 的 affix, 任务 85; 见 roll_gear); 下面写死了道具的 drops 不带
 ##     drops         固定掉落, 每条各自独立掷一次:
 ##       item         物品的 id(items.json)
 ##       chance       概率, 0 ~ 1
@@ -386,7 +387,8 @@ static func roll(table_id: String, level: int, rng: RandomNumberGenerator = null
 	return result
 
 ## 掷一件随机装备: 先按权重掷稀有度(DNF 的手感: 普通 / 高级常见, 史诗罕见), 再在这个等级能掉的装备里挑一件。
-## 池里没有这一档的装备时往下找最近的有货的一档; 一件能掉的装备都没有返回 null
+## 池里没有这一档的装备时往下找最近的有货的一档; 一件能掉的装备都没有返回 null。
+## 挑中的这一件按稀有度带几条随机词条(任务 85, 见 GearDB 的 affix): 只有这里出的装备带——掉落表里写死的那种(drops)不带
 static func roll_gear(level: int, rng: RandomNumberGenerator = null) -> ItemStack:
 	ensure_loaded()
 	var pool := gear_pool(level)
@@ -399,7 +401,11 @@ static func roll_gear(level: int, rng: RandomNumberGenerator = null) -> ItemStac
 			if ItemDB.rarity_rank(def.rarity) == rank:
 				of_rank.append(def)
 		if not of_rank.is_empty():
-			return ItemStack.new(of_rank[_randi_range(rng, 0, of_rank.size() - 1)])
+			var def: ItemDef = of_rank[_randi_range(rng, 0, of_rank.size() - 1)]
+			var stack := ItemStack.new(def)
+			if GearDB.affix_lines(def) > 0:
+				stack.affixes = GearDB.roll_affixes(def, rng)
+			return stack
 		rank -= 1
 	return null
 
