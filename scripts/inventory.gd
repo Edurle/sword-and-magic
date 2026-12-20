@@ -19,7 +19,8 @@ extends RefCounted
 ## 装备的进阶(和 DNF 一样, 规则在 GearDB, 界面是商店窗口的三个页):
 ##   - 耐久: 打中一下武器磨、被打中一下防具磨(部位的 wear, 见 wear); 磨到 0 = 磨损, 属性、强化的加成、套装的件数都不算它(stat_totals);
 ##     修好要花钱(repair / repair_all)
-##   - 强化: enhance(成了 +1, 失败按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花)
+##   - 强化: enhance(成了 +1, 失败按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花); 可以用保护券(任务 84: 会碎的那一步用着券就按"用券"的写法算,
+##     成了不消耗、失败了才用掉一张); 打了红字的装备(增幅书给的, 见 give_amplify / Player.use_amplify_book)走增幅的那一套表, 加成多一样红字
 ##   - 分解: disassemble(按稀有度拆成材料; 放不下最多次数就不拆)
 ##   - 套装: 穿着同一个套装、没磨损的部件到了几件, 那一档的属性生效(累加)
 ## 存档(SaveDB): to_save 把这里的全部(金币 / 物品栏 / 装备 / 快捷栏 / 回购列表 / 开了几行)拼成一段数据, apply_save 套回来。冷却不存
@@ -37,8 +38,8 @@ signal gear_worn_out(stack: ItemStack)
 
 ## 买卖的结果(界面拿它写提示)
 enum Trade { OK, NO_GOLD, NO_ROOM, CANNOT_SELL, NO_SUCH_THING }
-## 强化 / 分解的结果
-enum Forge { OK, FAILED, BROKEN, NO_GOLD, NO_MATERIAL, NO_ROOM, CANNOT }
+## 强化 / 分解的结果(NO_TICKET: 要用保护券, 身上没有——任务 84)
+enum Forge { OK, FAILED, BROKEN, NO_GOLD, NO_MATERIAL, NO_ROOM, CANNOT, NO_TICKET }
 
 ## 物品栏每一页几列 x 几行(几行 = 最多几行; 一开始开着几行在配置里, 见 open_rows)
 const TAB_GRID := Vector2i(6, 4)
@@ -586,6 +587,7 @@ func stat_totals() -> Dictionary:
 			continue
 		_add_stats(totals, s.def.stats)
 		_add_stats(totals, s.enhance_stats())
+		_add_stats(totals, s.amplify_stats())   # 红字(任务 84): 增幅的装备多出来的那一样四维
 	return totals
 
 ## 身上穿着的、没磨损的装备带的属性攻击(任务 82)并在一起, 去重、按属性的次序: 人物的攻击都带上这些属性(见 Player._collect_attack_elements)
@@ -725,29 +727,39 @@ func repair_all() -> int:
 	changed.emit()
 	return total
 
-# ---------------------------------------------------------------- 强化 / 分解
+# ---------------------------------------------------------------- 强化 / 增幅 / 分解
 ## 把 ref 那一格的装备强化一级(规则见 GearDB): 花费(金币 + 材料)成了失败了都要花。花不起(NO_GOLD / NO_MATERIAL)、
 ## 不是装备 / 这个部位不能强化 / 已经到顶了(CANNOT)什么都不改。rng 不传就用全局的随机数。
-## 返回 {"result": Forge, "plus": 现在强化到几(碎了是 -1), "chance": 这一下的成功率(0 ~ 100)}
-func enhance(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
+## 打了红字的装备是增幅(任务 84): 走增幅的那一套表(成功率 / 失败的后果 / 花费), 成了也是等级 +1。
+## use_ticket = 用保护券(任务 84): 这一步有"用券"的写法(会碎的那几步)就按它算, 要身上有一张(NO_TICKET, 什么都不动);
+## **成了不消耗, 失败了才用掉一张**(同 DNF)。没有"用券"的写法的那一步券用不上(照不用券的算, 也不消耗)。
+## 返回 {"result": Forge, "plus": 现在强化到几(碎了是 -1), "chance": 这一下的成功率(0 ~ 100), "ticket": 这一次是不是用掉了一张保护券}
+func enhance(ref: Ref, rng: RandomNumberGenerator = null, use_ticket := false) -> Dictionary:
 	var s := stack_at(ref)
 	if s == null or s.def.type != ItemDef.Type.EQUIPMENT:
-		return {"result": Forge.CANNOT, "plus": -1, "chance": 0.0}
-	var step := GearDB.enhance_step(s.def.slot, s.plus)
+		return {"result": Forge.CANNOT, "plus": -1, "chance": 0.0, "ticket": false}
+	var kind := GearDB.kind_of(s)
+	var step := GearDB.enhance_step(s.def.slot, s.plus, use_ticket, kind)
 	if not GearDB.can_enhance(s.def) or step.is_empty():
-		return {"result": Forge.CANNOT, "plus": s.plus, "chance": 0.0}
-	var chance := GearDB.enhance_chance(s.def.slot, s.plus, s.def.rarity)
-	var cost := GearDB.enhance_cost(s.def, s.plus)
+		return {"result": Forge.CANNOT, "plus": s.plus, "chance": 0.0, "ticket": false}
+	var chance := GearDB.enhance_chance(s.def.slot, s.plus, s.def.rarity, kind)
+	var cost := GearDB.enhance_cost(s.def, s.plus, kind)
+	# 保护券(任务 84): 这一步有"用券"的写法、又要用, 身上得有一张——成败都先记下是哪一种, 失败了才拿走
+	var ticket := ""
+	if use_ticket and GearDB.step_ticket(s.def.slot, s.plus, kind):
+		ticket = GearDB.ticket_item(kind)
+		if ticket == "" or count_of(ticket) < 1:
+			return {"result": Forge.NO_TICKET, "plus": s.plus, "chance": chance, "ticket": false}
 	if gold < int(cost["gold"]):
-		return {"result": Forge.NO_GOLD, "plus": s.plus, "chance": chance}
+		return {"result": Forge.NO_GOLD, "plus": s.plus, "chance": chance, "ticket": false}
 	if not _has_materials(cost["materials"]):
-		return {"result": Forge.NO_MATERIAL, "plus": s.plus, "chance": chance}
+		return {"result": Forge.NO_MATERIAL, "plus": s.plus, "chance": chance, "ticket": false}
 	_pay(cost)
 	var roll := rng.randf() * 100.0 if rng != null else randf() * 100.0
 	if roll < chance:
 		s.plus += 1
 		changed.emit()
-		return {"result": Forge.OK, "plus": s.plus, "chance": chance}
+		return {"result": Forge.OK, "plus": s.plus, "chance": chance, "ticket": false}
 	var after := -1
 	if int(step["fail"]) == GearDB.Fail.BREAK:
 		_put(ref, null)   # 损坏了: 装备没了
@@ -757,8 +769,26 @@ func enhance(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 		elif int(step["fail"]) == GearDB.Fail.DROP:
 			s.plus = maxi(0, s.plus - int(step["by"]))
 		after = s.plus
+	if ticket != "":
+		take_items(ticket, 1)   # 失败了: 保护券用掉一张(它会发 changed, 界面重画的时候等级已经是降过的了)
 	changed.emit()
-	return {"result": Forge.BROKEN if after < 0 else Forge.FAILED, "plus": after, "chance": chance}
+	return {"result": Forge.BROKEN if after < 0 else Forge.FAILED, "plus": after, "chance": chance, "ticket": ticket != ""}
+
+## 给 ref 那一格的装备打上红字(任务 84; 增幅书的效果, 书的消耗在 Player.use_amplify_book): kind 是四维的哪一种(ItemDB.AMPLIFY_KINDS 里的一个)。
+## 要是装备、这个部位能增幅(能强化的都行)、它还没有红字或者红字是别的属性(同一种再打不算, 不白白用掉书); 不满足什么都不改, 返回 false。
+## 打上了发 changed: 穿在身上的话人物重算能力(红字的属性按增幅等级算, +0 的时候是 0)
+func give_amplify(ref: Ref, kind: String) -> bool:
+	var s := stack_at(ref)
+	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or not GearDB.can_amplify(s.def) or not ItemDB.AMPLIFY_KINDS.has(kind) or s.amplify == kind:
+		return false
+	s.amplify = kind
+	changed.emit()
+	return true
+
+## 这一套(强化 / 增幅)的保护券人物身上带着几张
+func ticket_count(kind: int) -> int:
+	var id := GearDB.ticket_item(kind)
+	return count_of(id) if id != "" else 0
 
 ## 把 ref 那一格物品栏里的装备拆成材料(按稀有度的产物表, 见 GearDB): 只收物品栏装备页里的(身上的先脱下来)、配了产物表的,
 ## 别的什么都不改(CANNOT)。物品栏放不下每一种产物"最多个数"时不拆(NO_ROOM)。返回 {"result": Forge, "got": {材料 id: 个数}}

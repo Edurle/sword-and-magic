@@ -26,6 +26,8 @@ Consumable,消耗品
 Material,材料
 Physical Attack,物理攻击力
 Magic Attack,魔法攻击力
+Physical Attack (Ignore Defense),无视防御的物理攻击力
+Magic Attack (Ignore Defense),无视防御的魔法攻击力
 Physical Defense,物理防御力
 Magic Defense,魔法防御力
 HP MAX,最大HP
@@ -221,3 +223,9 @@ Teaches Rising Slash Lv.1 without spending SP.,不花 SP 学会升龙斩 1 级�
 Forge Blade,炉火之刃
 A blade still warm from the forge. Its icon is cut out of the picture that lies on the ground.,还带着炉火的余温的刀。它的图标是从躺在地上的那张图上裁出来的。
 Supply Crate,补给箱
+Reinforce Protection Ticket,强化保护券
+"Kept while reinforcing: a failed step that would destroy the gear leaves it at +0 instead. Used up only when it fails.","强化时带在身上: 会碎的那一步失败了, 装备退回 +0、不会碎。只有失败了才用掉。"
+Amplify Protection Ticket,增幅保护券
+"Kept while amplifying: a failed step that would destroy the gear leaves it at +0 instead. Used up only when it fails.","增幅时带在身上: 会碎的那一步失败了, 装备退回 +0、不会碎。只有失败了才用掉。"
+Amplify Book,增幅书
+"Gives a piece of gear a red letter: Strength. Right-click, then click the gear.","给一件装备打上红字: 力量。右键一下, 再左键点那件装备。"

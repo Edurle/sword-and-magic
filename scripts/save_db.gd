@@ -15,10 +15,10 @@ extends RefCounted
 ##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
-##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化过 / 磨损过的装备再多 "plus" / "durability"}, ...]},
-##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?}},
+##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化过 / 磨损过 / 打了红字的装备再多 "plus" / "durability" / "amplify"}, ...]},
+##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?, "amplify"?}},
 ##                             "quick": [null | {"id", "count"}],
-##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?}]},
+##                             "buyback": {商店 id: [{"id", "count", "total", "plus"?, "durability"?, "amplify"?}]},
 ##                             "expanded": 物品栏每一页开着几行}},                  # 版本 2 加的
 ##               "quests": {"active": {任务 id: {"since": [每个目标接的时候它看的计数是多少], "tracked": 追踪没}},
 ##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
@@ -471,7 +471,8 @@ static func _unlock(row: Array, page: String, open: int) -> void:
 
 ## 物品栏 / 装备 / 快捷栏的一格: null(空格)或者 {"id", "count"}(强化过 / 磨损过的装备再多 "plus" / "durability", 和 ItemStack.to_save 一个样)。
 ## 不认识的道具当成空格; 个数没写 = 1 个, 不是整数按 1 算, 超出 [1, 堆叠上限] 的夹回来;
-## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算
+## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算;
+## 红字(任务 84, "amplify")不是四维的一种 / 打在不能强化的装备上: 丢掉
 static func _stack(v, where: String) -> Variant:
 	if v == null:
 		return null
@@ -486,9 +487,17 @@ static func _stack(v, where: String) -> Variant:
 	var out := {"id": def.id, "count": count}
 	if def.type != ItemDef.Type.EQUIPMENT:
 		return out
+	# 红字(任务 84): 只能是四维的哪一种、打在能强化的装备上; 写坏了 / 不能强化的部位带着它: 当没有红字
+	var amplify := str(v.get("amplify", ""))
+	if v.has("amplify"):
+		if ItemDB.AMPLIFY_KINDS.has(amplify) and GearDB.can_enhance(def):
+			out["amplify"] = amplify
+		else:
+			_fail("%s: %s 的红字('%s')不是四维的一种, 或者这个部位不能增幅, 当没有红字" % [where, def.id, amplify])
+			amplify = ""
 	if v.has("plus"):
-		# 不能强化的部位(称号)带着强化等级: 当 0
-		var top := GearDB.max_plus(def.slot) if GearDB.can_enhance(def) else 0
+		# 不能强化的部位(称号)带着强化等级: 当 0; 增幅的装备(打了红字)上限看增幅那张表
+		var top := GearDB.max_plus(def.slot, GearDB.Kind.AMPLIFY if amplify != "" else GearDB.Kind.ENHANCE) if GearDB.can_enhance(def) else 0
 		var plus := _whole(v["plus"], "%s: %s 的强化等级" % [where, def.id], 0, top, 0)
 		if plus > 0:
 			out["plus"] = plus

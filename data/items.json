@@ -866,6 +866,24 @@
 			"price": 180
 		},
 		{
+			"id": "forge_ticket",
+			"name": "Reinforce Protection Ticket",
+			"type": "material",
+			"rarity": "rare",
+			"icon": "res://assets/icons/forge_ticket.png",
+			"desc": "Kept while reinforcing: a failed step that would destroy the gear leaves it at +0 instead. Used up only when it fails.",
+			"price": 500
+		},
+		{
+			"id": "amp_ticket",
+			"name": "Amplify Protection Ticket",
+			"type": "material",
+			"rarity": "epic",
+			"icon": "res://assets/icons/amp_ticket.png",
+			"desc": "Kept while amplifying: a failed step that would destroy the gear leaves it at +0 instead. Used up only when it fails.",
+			"price": 800
+		},
+		{
 			"id": "bag_ticket",
 			"name": "Bag Expansion Ticket",
 			"type": "consumable",
@@ -980,6 +998,16 @@
 			"effect": {"learn": "rising_slash"},
 			"desc": "Teaches Rising Slash Lv.1 without spending SP.",
 			"price": 200
+		},
+		{
+			"id": "amp_book",
+			"name": "Amplify Book",
+			"type": "consumable",
+			"rarity": "rare",
+			"icon": "res://assets/icons/amp_book.png",
+			"effect": {"amplify": "str"},
+			"desc": "Gives a piece of gear a red letter: Strength. Right-click, then click the gear.",
+			"price": 600
 		}
 	]
 }

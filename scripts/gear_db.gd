@@ -1,25 +1,35 @@
 class_name GearDB
 extends RefCounted
-## 装备的进阶规则(data/gear.json)的读取、校验和查询: 耐久怎么磨、修理多少钱、强化(成功率 / 失败的后果 / 花费 / 加什么属性)、分解的产物。
+## 装备的进阶规则(data/gear.json)的读取、校验和查询: 耐久怎么磨、修理多少钱、强化(成功率 / 失败的后果 / 花费 / 加什么属性)、增幅(任务 84)、分解的产物。
 ## 只放数据, 不依赖场景节点。钱和物品的改动在 Inventory 里(enhance / disassemble / repair / wear), 界面在 ShopUI 里。
 ## 哪个部位会不会磨、最多多少耐久在 items.json 的部位表里(ItemDB.slots), 这里只管一下磨多少。
 ##
 ## 配置文件的结构:
 ##   wear        耐久怎么磨: {"attack": 0.2, "hit": 0.5}。attack = 人物打中一下, 武器磨多少; hit = 人物被打中一下, 身上每件吃这一种的装备磨多少
 ##   repair      修理: {"base": 2, "per_level": 1, "rarity": {...}}。每修 1 点耐久的单价 = ceil((base + per_level x (装备等级 - 1)) x 稀有度倍率)
-##   enhance     强化:
+##   enhance     强化 / amplify  增幅(任务 84): 写法一模一样, 是两套表(见 Kind)——有红字的装备再强化走增幅的那一套, 加成多一样红字
 ##     levels    每个部位一张表(没写的部位用 default), 第 n 项 = 从 +(n-1) 强化到 +n:
-##               {"chance": 成功率 %, "fail": none / drop / reset / break, "by": 降几级}
+##               {"chance": 成功率 %, "fail": none / drop / reset / break, "by": 降几级, "ticket": {"fail": ..., "by": ...}}
 ##               chance 是一个数, 或者按稀有度的表 {"default": 90, "legendary": 80}(没写的稀有度用 default, 连它也没有是 100);
 ##               fail: none(默认, 什么也不变)/ drop(强化等级降 by 级, 默认 1, 降到 0 为止)/ reset(归 0)/ break(装备损坏, 从物品栏里消失)。
+##               ticket 可选(任务 84, 保护券): 用着保护券的时候这一步按它算——fail / by 至少写一样, 没写的照这一步自己的(只写了 by 的 = 失败时降 by 级)。
+##               DNF 的保护券是"失败不碎、等级归零", 就是 {"fail": "reset"}; "不降级"是 {"fail": "none"}。没写 ticket 的那一步用不上保护券
 ##               表的长度 = 这个部位最多强化到几
-##     stats     强化加什么属性, 按部位: {"weapon": {"per_level": {"atk": 3, "matk": 3}, "ramp": 0.1}}
-##               +n 一共加 per_level x (n + ramp x n(n-1)/2), 四舍五入成整数; 没写的部位不能强化
+##     stats     加什么属性, 按部位: {"weapon": {"per_level": {"ignore_atk": 3, "ignore_matk": 3}, "ramp": 0.1}}
+##               +n 一共加 per_level x (n + ramp x n(n-1)/2), 四舍五入成整数; 没写的部位不能强化。
+##               和 DNF 一样(官网《装备强化》): 武器强化加的是无视防御的物理 / 魔法攻击(ItemDB 的 ignore_atk / ignore_matk), 防具加物防, 首饰加魔防。
+##               增幅的这一块只能写四维(str / int / vit / spi): 红字每一级涨多少, 加在装备自己那一种红字上(见 ItemStack.amplify_stats)
 ##     cost      花费(成了失败了都要花): gold {"base", "per_level", "per_plus"}, materials [{"id": 材料, "base", "per_level", "per_plus", "from"}]
 ##               每一项 = ceil((base + per_level x (装备等级 - 1)) x (1 + per_plus x (目标等级 - 1)) x 稀有度倍率); from = 从强化到几起才要这种材料
 ##               rarity  各稀有度的倍率(没写的稀有度是 1)
+##     ticket    可选(任务 84): 保护券是哪种道具(一种材料)。人物身上带着、强化的时候要用(Inventory.enhance 的 use_ticket), 这一步有用券的写法就按它算;
+##               成了不消耗, 失败了才用掉一张(同 DNF: "只有强化失败时, 保护券才会消失")。某一步写了 ticket、这里没配保护券的报错
 ##   disassemble 分解: 按稀有度一份产物表 {"rare": [{"id": 材料, "count": [最少, 最多], "per_level": 每高一级两头各涨多少}]}, 每一条各掷一次;
 ##               没写的稀有度不能分解
+##
+## 增幅(任务 84; DNF 的增幅 = 强化 + 红字属性): 装备打了红字(ItemStack.amplify, 增幅书给的)之后, 它的强化等级就是增幅等级——再强化走 amplify 的表
+## (成功率 / 失败的后果 / 花费 / 保护券), 加成 = 强化的加成(同普通装备的 +n: "增幅时, 保留装备强化时增加的属性")+ 红字(amplify.stats 按等级算, 加在它那一种四维上)。
+## 增幅书是消耗品(ItemDB 的 effect 里的 amplify), 用法见 Player.use_amplify_book
 ##
 ## 数值都是测试数据, 以后再调。配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -27,6 +37,10 @@ extends RefCounted
 enum Fail { NONE, DROP, RESET, BREAK }
 ## fail 的写法, 顺序同 Fail
 const FAIL_NAMES := ["none", "drop", "reset", "break"]
+## 两套表: 强化 / 增幅(任务 84)。有红字的装备走增幅的那一套(见 kind_of); 查询里带 kind 参数的都是它, 不写是强化
+enum Kind { ENHANCE, AMPLIFY }
+## 两套表在配置里的名字(错误信息里用), 顺序同 Kind
+const KIND_NAMES := ["enhance", "amplify"]
 ## 商店里和装备有关的服务(shops.json 里一家商店的 services): 修理 / 强化 / 分解
 const SERVICES := ["repair", "enhance", "disassemble"]
 ## 部位怎么磨损(items.json 的 slots 里的 wear): attack = 打中一下, hit = 被打中一下
@@ -38,12 +52,19 @@ const PATH := "res://data/gear.json"
 
 static var _wear: Dictionary = {}              ## "attack" / "hit" -> 每下磨多少
 static var _repair: Dictionary = {}            ## {"base", "per_level", "rarity": {稀有度 id: 倍率}}
-## 部位 id / "default" -> [{"chance": {稀有度 id / "default": 成功率}, "fail": Fail, "by": int}], 第 n 项 = 从 +(n-1) 到 +n
+## 下面六样都是 Kind -> ……(强化一套、增幅一套):
+##   _levels      {部位 id / "default": [{"chance": {稀有度 id / "default": 成功率}, "fail": Fail, "by": int, "ticket": {"fail", "by"}(空 = 这一步没有用券的写法)}]}, 第 n 项 = 从 +(n-1) 到 +n
+##   _stats       {部位 id -> {"per_level": {属性: 每级加多少}, "ramp": float}}
+##   _gold        强化的金币: {"base", "per_level", "per_plus"}
+##   _materials   强化的材料: [{"id", "base", "per_level", "per_plus", "from"}]
+##   _cost_rarity 强化的稀有度倍率: {稀有度 id: 倍率}
+##   _tickets     保护券的道具 id("" = 没有配)
 static var _levels: Dictionary = {}
-static var _stats: Dictionary = {}             ## 部位 id -> {"per_level": {属性: 每级加多少}, "ramp": float}
-static var _gold: Dictionary = {}              ## 强化的金币: {"base", "per_level", "per_plus"}
-static var _materials: Array[Dictionary] = []  ## 强化的材料: [{"id", "base", "per_level", "per_plus", "from"}]
-static var _cost_rarity: Dictionary = {}       ## 强化的稀有度倍率: 稀有度 id -> 倍率
+static var _stats: Dictionary = {}
+static var _gold: Dictionary = {}
+static var _materials: Dictionary = {}
+static var _cost_rarity: Dictionary = {}
+static var _tickets: Dictionary = {}
 static var _disassemble: Dictionary = {}       ## 稀有度 id -> [{"id", "min", "max", "per_level"}]
 ## 读取时发现的配置错误
 static var errors: PackedStringArray = []
@@ -77,9 +98,10 @@ static func _reset() -> void:
 	_repair = {}
 	_levels.clear()
 	_stats.clear()
-	_gold = {}
+	_gold.clear()
 	_materials.clear()
 	_cost_rarity.clear()
+	_tickets.clear()
 	_disassemble.clear()
 	errors = PackedStringArray()
 	_loaded = false
@@ -118,7 +140,7 @@ static func _scale(table: Dictionary, rarity: String) -> float:
 	return float(table.get(rarity, table.get(DEFAULT_KEY, DEFAULT_SCALE)))
 
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["wear", "repair", "enhance", "disassemble"], "配置文件")
+	_check_keys(data, ["wear", "repair", "enhance", "amplify", "disassemble"], "配置文件")
 	# 磨损
 	var wear = data.get("wear", {})
 	if not (wear is Dictionary):
@@ -140,22 +162,51 @@ static func _parse(data: Dictionary) -> void:
 		"per_level": _number(repair.get("per_level", 0.0), "repair.per_level", 0.0),
 		"rarity": _scales(repair.get("rarity", {}), "repair.rarity"),
 	}
-	# 强化
-	var enhance = data.get("enhance", {})
-	if not (enhance is Dictionary):
-		_fail("enhance 不是一个对象")
-		enhance = {}
-	else:
-		_check_keys(enhance, ["levels", "stats", "cost"], "enhance")
-	_parse_levels(enhance.get("levels", {}))
-	_parse_stats(enhance.get("stats", {}))
-	_parse_cost(enhance.get("cost", {}))
+	# 强化 / 增幅: 两套表, 读法一样
+	_parse_forge(data.get("enhance", {}), Kind.ENHANCE)
+	_parse_forge(data.get("amplify", {}), Kind.AMPLIFY)
 	# 分解
 	var dis = data.get("disassemble", {})
 	if not (dis is Dictionary):
 		_fail("disassemble 不是一个对象")
 		dis = {}
 	_parse_disassemble(dis)
+
+## 一套强化 / 增幅的表(文件头的 enhance / amplify): levels / stats / cost / ticket。raw 不是对象时记一条错误, 这一套是空的(什么都不能强化)
+static func _parse_forge(raw, kind: int) -> void:
+	var name: String = KIND_NAMES[kind]
+	_levels[kind] = {}
+	_stats[kind] = {}
+	_gold[kind] = {}
+	_materials[kind] = []
+	_cost_rarity[kind] = {}
+	_tickets[kind] = ""
+	if not (raw is Dictionary):
+		if raw != null:
+			_fail("%s 不是一个对象" % name)
+		return
+	_check_keys(raw, ["levels", "stats", "cost", "ticket"], name)
+	_parse_levels(raw.get("levels", {}), kind)
+	_parse_stats(raw.get("stats", {}), kind)
+	_parse_cost(raw.get("cost", {}), kind)
+	# 保护券: 一种材料
+	var ticket = raw.get("ticket", "")
+	if ticket is String:
+		if ticket != "":
+			var def := ItemDB.item(ticket) if ItemDB.has(ticket) else null
+			if def == null or def.type != ItemDef.Type.MATERIAL:
+				_fail("%s.ticket: 要是一种材料的道具 id(保护券): '%s'" % [name, ticket])
+			else:
+				_tickets[kind] = ticket
+	elif ticket != null:
+		_fail("%s.ticket 要是一个不为空的文字(保护券的道具 id): '%s'" % [name, str(ticket)])
+	# 写了"用券"的那一步, 得配了保护券才用得上
+	for slot in _levels[kind]:
+		var steps: Array = _levels[kind][slot]
+		for i in steps.size():
+			if not (steps[i]["ticket"] as Dictionary).is_empty() and _tickets[kind] == "":
+				_fail("%s.levels.%s 的第 %d 步写了 ticket(用保护券的那一步), 但 %s.ticket 没有配保护券是哪种道具, 这一步的 ticket 当没写" % [name, str(slot), i + 1, name])
+				steps[i]["ticket"] = {}
 
 ## 花费的一条规则 {base, per_level, per_plus}(不写的都是 0)。raw 不是对象时记一条错误、按全 0 算。
 ## check = 查不认识的键(材料那几条自己先查过一遍, 那里还有 id / from)
@@ -171,14 +222,15 @@ static func _rule(raw, where: String, check := true) -> Dictionary:
 		out[key] = _number(raw.get(key, 0.0), "%s.%s" % [where, key], 0.0)
 	return out
 
-## 一张强化的表: 部位 id -> 每一步。一步写坏了表到它前面为止(第 n 项必须是"强化到 +n")
-static func _parse_levels(raw) -> void:
+## 一张强化 / 增幅的表: 部位 id -> 每一步。一步写坏了表到它前面为止(第 n 项必须是"强化到 +n")
+static func _parse_levels(raw, kind: int) -> void:
+	var name: String = KIND_NAMES[kind]
 	if not (raw is Dictionary):
-		_fail("enhance.levels 不是一个对象")
+		_fail("%s.levels 不是一个对象" % name)
 		return
 	for slot in raw:
 		var id := str(slot)
-		var where := "enhance.levels.%s" % id
+		var where := "%s.levels.%s" % [name, id]
 		if id != DEFAULT_KEY and not ItemDB.has_slot(id):
 			_fail("%s: 没有这个部位(可以用的是 %s)" % [where, str(ItemDB.slots())])
 			continue
@@ -193,25 +245,11 @@ static func _parse_levels(raw) -> void:
 				break
 			steps.append(step)
 		if not steps.is_empty():
-			_levels[id] = steps
+			_levels[kind][id] = steps
 
-## 一步: {"chance": {稀有度 / default: 成功率}, "fail": Fail, "by": 降几级}; 写坏了返回空字典
-static func _parse_step(v, where: String) -> Dictionary:
-	if not (v is Dictionary):
-		_fail("%s 不是一个对象" % where)
-		return {}
-	_check_keys(v, ["chance", "fail", "by"], where)
-	var chance := {}
-	if v.get("chance") is Dictionary:
-		var raw: Dictionary = v["chance"]
-		for k in raw:
-			var id := str(k)
-			if id != DEFAULT_KEY and not ItemDB.has_rarity(id):
-				_fail("%s 的 chance 里没有稀有度 '%s'(可以用的是 %s)" % [where, id, str(ItemDB.rarities())])
-				continue
-			chance[id] = minf(100.0, _number(raw[k], "%s 的 chance.%s" % [where, id], 0.0))
-	else:
-		chance[DEFAULT_KEY] = minf(100.0, _number(v.get("chance", 100.0), "%s 的 chance" % where, 0.0))
+## fail / by 两个键: 返回 {"fail": Fail, "by": int}(都不写是 none / 1); 写坏了记一条错误、返回空字典。
+## 一步自己和它"用券"的那一步(任务 84, ticket)共用
+static func _parse_fail(v: Dictionary, where: String) -> Dictionary:
 	var fail := Fail.NONE
 	if v.has("fail"):
 		var index := FAIL_NAMES.find(str(v["fail"]))
@@ -226,16 +264,66 @@ static func _parse_step(v, where: String) -> Dictionary:
 		else:
 			_fail("%s 的 by 要是一个 >= 1 的整数(失败时降几级): '%s'" % [where, str(v["by"])])
 			return {}
-	return {"chance": chance, "fail": fail, "by": by}
+	return {"fail": fail, "by": by}
 
-## 强化的属性表: 部位 id -> {per_level: {属性: 每级加多少}, ramp}
-static func _parse_stats(raw) -> void:
+## 一步: {"chance": {稀有度 / default: 成功率}, "fail": Fail, "by": 降几级, "ticket": 用了保护券的那一步 {"fail", "by"}(空 = 没有写)};
+## 写坏了返回空字典。ticket 里 fail / by 至少要写一样(都没写等于没有"用券"的写法); 没写的照这一步自己的——
+## 只写了 by 的 = 用券失败时降 by 级(drop; "失败不碎、少降几级"), 只写了 fail 的降几级照这一步自己的
+static func _parse_step(v, where: String) -> Dictionary:
+	if not (v is Dictionary):
+		_fail("%s 不是一个对象" % where)
+		return {}
+	_check_keys(v, ["chance", "fail", "by", "ticket"], where)
+	var chance := {}
+	if v.get("chance") is Dictionary:
+		var raw: Dictionary = v["chance"]
+		for k in raw:
+			var id := str(k)
+			if id != DEFAULT_KEY and not ItemDB.has_rarity(id):
+				_fail("%s 的 chance 里没有稀有度 '%s'(可以用的是 %s)" % [where, id, str(ItemDB.rarities())])
+				continue
+			chance[id] = minf(100.0, _number(raw[k], "%s 的 chance.%s" % [where, id], 0.0))
+	else:
+		chance[DEFAULT_KEY] = minf(100.0, _number(v.get("chance", 100.0), "%s 的 chance" % where, 0.0))
+	var own := _parse_fail(v, where)
+	if own.is_empty():
+		return {}
+	var ticket := {}
+	if v.has("ticket"):
+		if not (v["ticket"] is Dictionary):
+			_fail("%s 的 ticket 不是一个对象(用保护券的那一步: 写 fail / by): '%s'" % [where, str(v["ticket"])])
+			return {}
+		# fail / by 至少要写一样; 只写了不认识的键的, 上面那几条报过就够了, 不再报"什么都没写"
+		var t: Dictionary = v["ticket"]
+		var unknown := false
+		for k in t:
+			if k != "fail" and k != "by":
+				_fail("%s 的 ticket 里有不认识的字段 '%s'(可以写的是 fail / by)" % [where, str(k)])
+				unknown = true
+		if unknown:
+			return {}
+		if not (t.has("fail") or t.has("by")):
+			_fail("%s 的 ticket 里 fail / by 至少要写一样(用保护券的那一步失败的后果; 不想要这一种写法的把 ticket 整个去掉)" % where)
+			return {}
+		ticket = _parse_fail(t, "%s 的 ticket" % where)
+		if ticket.is_empty():
+			return {}
+		# 没写的照这一步自己的: 只写了 by 的 = 用券失败时降 by 级(drop), 只写了 fail 的降几级照这一步自己的
+		if not t.has("fail"):
+			ticket["fail"] = Fail.DROP if t.has("by") else own["fail"]
+		if not t.has("by"):
+			ticket["by"] = own["by"]
+	return {"chance": chance, "fail": own["fail"], "by": own["by"], "ticket": ticket}
+
+## 强化 / 增幅的属性表: 部位 id -> {per_level: {属性: 每级加多少}, ramp}。增幅的只能写四维(红字, 任务 84)
+static func _parse_stats(raw, kind: int) -> void:
+	var name: String = KIND_NAMES[kind]
 	if not (raw is Dictionary):
-		_fail("enhance.stats 不是一个对象")
+		_fail("%s.stats 不是一个对象" % name)
 		return
 	for slot in raw:
 		var id := str(slot)
-		var where := "enhance.stats.%s" % id
+		var where := "%s.stats.%s" % [name, id]
 		if not ItemDB.has_slot(id):
 			_fail("%s: 没有这个部位(可以用的是 %s)" % [where, str(ItemDB.slots())])
 			continue
@@ -250,32 +338,35 @@ static func _parse_stats(raw) -> void:
 			continue
 		var per_level := {}
 		for k in per:
-			if ItemDB.STAT_INFO.has(k):
+			if kind == Kind.AMPLIFY and not ItemDB.AMPLIFY_KINDS.has(k):
+				_fail("%s 的 per_level 里只能写四维(红字: %s): '%s'" % [where, str(ItemDB.AMPLIFY_KINDS), str(k)])
+			elif ItemDB.STAT_INFO.has(k):
 				per_level[k] = _number(per[k], "%s 的 per_level.%s" % [where, str(k)], 0.0)
 			else:
 				_fail("%s 的 per_level 里不认识的属性 '%s'(可以用的是 %s)" % [where, str(k), str(ItemDB.STAT_INFO.keys())])
 		if per_level.is_empty():
 			continue
-		_stats[id] = {"per_level": per_level, "ramp": _number(v.get("ramp", 0.0), "%s 的 ramp" % where, 0.0)}
+		_stats[kind][id] = {"per_level": per_level, "ramp": _number(v.get("ramp", 0.0), "%s 的 ramp" % where, 0.0)}
 
-## 强化的花费: 金币、材料、稀有度倍率
-static func _parse_cost(raw) -> void:
+## 强化 / 增幅的花费: 金币、材料、稀有度倍率
+static func _parse_cost(raw, kind: int) -> void:
+	var name: String = KIND_NAMES[kind]
 	if not (raw is Dictionary):
 		if raw != null:
-			_fail("enhance.cost 不是一个对象")
+			_fail("%s.cost 不是一个对象" % name)
 		return
-	_check_keys(raw, ["gold", "materials", "rarity"], "enhance.cost")
-	_gold = _rule(raw.get("gold", {}), "enhance.cost.gold")
+	_check_keys(raw, ["gold", "materials", "rarity"], "%s.cost" % name)
+	_gold[kind] = _rule(raw.get("gold", {}), "%s.cost.gold" % name)
 	var list = raw.get("materials", [])
 	if not (list is Array):
-		_fail("enhance.cost.materials 不是一个数组")
+		_fail("%s.cost.materials 不是一个数组" % name)
 		list = []
 	for m in list:
 		if not (m is Dictionary):
-			_fail("enhance.cost.materials 里的一项不是一个对象: %s" % str(m))
+			_fail("%s.cost.materials 里的一项不是一个对象: %s" % [name, str(m)])
 			continue
 		var item_id := str(m.get("id", ""))
-		var where := "enhance.cost.materials[%s]" % item_id
+		var where := "%s.cost.materials[%s]" % [name, item_id]
 		_check_keys(m, ["id", "base", "per_level", "per_plus", "from"], where)
 		var def := ItemDB.item(item_id) if ItemDB.has(item_id) else null
 		if def == null or def.type != ItemDef.Type.MATERIAL:
@@ -290,8 +381,8 @@ static func _parse_cost(raw) -> void:
 				_fail("%s 的 from 要是一个 >= 1 的整数(从强化到几起才要它): '%s'" % [where, str(m["from"])])
 		rule["id"] = item_id
 		rule["from"] = from
-		_materials.append(rule)
-	_cost_rarity = _scales(raw.get("rarity", {}), "enhance.cost.rarity")
+		(_materials[kind] as Array).append(rule)
+	_cost_rarity[kind] = _scales(raw.get("rarity", {}), "%s.cost.rarity" % name)
 
 ## 分解的产物表: 稀有度 id -> [{"id", "min", "max", "per_level"}]
 static func _parse_disassemble(raw) -> void:
@@ -350,31 +441,60 @@ static func repair_cost(def: ItemDef, lost: int) -> int:
 	ensure_loaded()
 	if def == null or def.durability <= 0 or lost <= 0:
 		return 0
-	return _scaled(_repair, def.level, 1, def.rarity) * lost
+	return _scaled(_repair, def.level, 1, def.rarity, _repair["rarity"]) * lost
 
-## 这个部位最多强化到几(它那张表的长度; 没有自己的表用 default 的)
-static func max_plus(slot: String) -> int:
+## 这个部位最多强化到几(它那张表的长度; 没有自己的表用 default 的)。kind = 强化 / 增幅那一张
+static func max_plus(slot: String, kind: int = Kind.ENHANCE) -> int:
 	ensure_loaded()
-	return _steps(slot).size()
+	return _steps(slot, kind).size()
 
 ## 这件装备能不能强化: 是装备、部位配了强化的属性、那一步还在表里
 static func can_enhance(def: ItemDef) -> bool:
 	ensure_loaded()
-	return def != null and def.type == ItemDef.Type.EQUIPMENT and _stats.has(def.slot) and max_plus(def.slot) > 0
+	return def != null and def.type == ItemDef.Type.EQUIPMENT and _stats[Kind.ENHANCE].has(def.slot) and max_plus(def.slot) > 0
 
-## 从 plus 强化到 plus + 1 的那一步: {"to": 强化到几, "fail": Fail, "by": 降几级}; 到顶了 / 这个部位没有表是空字典
-static func enhance_step(slot: String, plus: int) -> Dictionary:
+## 这件装备能不能增幅(任务 84): 能强化的就行(增幅的加成里带着强化的加成), 增幅的那张表里也得有它这一步
+static func can_amplify(def: ItemDef) -> bool:
 	ensure_loaded()
-	var steps := _steps(slot)
+	return can_enhance(def) and max_plus(def.slot, Kind.AMPLIFY) > 0
+
+## 这一件走哪一套表(任务 84): 打了红字的是增幅, 别的是强化
+static func kind_of(stack: ItemStack) -> int:
+	return Kind.AMPLIFY if stack != null and stack.amplified() else Kind.ENHANCE
+
+## 从 plus 强化到 plus + 1 的那一步: {"to": 强化到几, "fail": Fail, "by": 降几级}; 到顶了 / 这个部位没有表是空字典。
+## ticket = 用着保护券(任务 84): 这一步有"用券"的写法就按它算, 没有就是它自己。kind = 强化 / 增幅那一张
+static func enhance_step(slot: String, plus: int, ticket := false, kind: int = Kind.ENHANCE) -> Dictionary:
+	ensure_loaded()
+	var steps := _steps(slot, kind)
 	if plus < 0 or plus >= steps.size():
 		return {}
 	var step: Dictionary = steps[plus]
-	return {"to": plus + 1, "fail": step["fail"], "by": step["by"]}
+	var fail: int = step["fail"]
+	var by: int = step["by"]
+	var alt: Dictionary = step["ticket"]
+	if ticket and not alt.is_empty():
+		fail = int(alt["fail"])
+		by = int(alt["by"])
+	return {"to": plus + 1, "fail": fail, "by": by}
 
-## 从 plus 强化到 plus + 1 的成功率(0 ~ 100): 按稀有度查那一步的表; 到顶了是 0
-static func enhance_chance(slot: String, plus: int, rarity: String) -> float:
+## 这一步有没有"用券"的写法(任务 84): 写了 ticket 的那一步才用得上保护券
+static func step_ticket(slot: String, plus: int, kind: int = Kind.ENHANCE) -> bool:
 	ensure_loaded()
-	var steps := _steps(slot)
+	var steps := _steps(slot, kind)
+	if plus < 0 or plus >= steps.size():
+		return false
+	return not (steps[plus]["ticket"] as Dictionary).is_empty()
+
+## 保护券是哪种道具(任务 84; "" = 这一套没有配保护券)
+static func ticket_item(kind: int = Kind.ENHANCE) -> String:
+	ensure_loaded()
+	return str(_tickets[kind])
+
+## 从 plus 强化到 plus + 1 的成功率(0 ~ 100): 按稀有度查那一步的表; 到顶了是 0(用不用保护券都一样)
+static func enhance_chance(slot: String, plus: int, rarity: String, kind: int = Kind.ENHANCE) -> float:
+	ensure_loaded()
+	var steps := _steps(slot, kind)
 	if plus < 0 or plus >= steps.size():
 		return 0.0
 	return _scale(steps[plus]["chance"], rarity)
@@ -382,28 +502,46 @@ static func enhance_chance(slot: String, plus: int, rarity: String) -> float:
 ## 强化到 +n 一共多加的属性(键 -> 整数); 没强化 / 这个部位没配是空的
 static func enhance_stats(slot: String, plus: int) -> Dictionary:
 	ensure_loaded()
+	return _level_stats(Kind.ENHANCE, slot, plus)
+
+## 增幅到 +n 的红字加多少(任务 84): {stat: 整数}, stat 是这一件的红字是哪一种四维(ItemDB.AMPLIFY_KINDS 里的一个);
+## 没增幅 / 这个部位没配红字的表 / 表里没写这一种是空的
+static func amplify_stats(slot: String, plus: int, stat: String) -> Dictionary:
 	var out := {}
-	if plus <= 0 or not _stats.has(slot):
+	if plus <= 0 or stat == "":
 		return out
-	var rule: Dictionary = _stats[slot]
+	var all := _level_stats(Kind.AMPLIFY, slot, plus)
+	if all.has(stat):
+		out[stat] = all[stat]
+	return out
+
+## 一套表里 +n 一共多加的属性: 键 -> 整数; +0 / 这个部位在这套表里没配是空的
+static func _level_stats(kind: int, slot: String, plus: int) -> Dictionary:
+	ensure_loaded()
+	var out := {}
+	var table: Dictionary = _stats[kind]
+	if plus <= 0 or not table.has(slot):
+		return out
+	var rule: Dictionary = table[slot]
 	# 每一级加 per_level x (1 + ramp x (那一级 - 1)): 加起来是 per_level x (n + ramp x n(n-1)/2)
 	var k := float(plus) + float(rule["ramp"]) * float(plus) * float(plus - 1) / 2.0
 	for key in rule["per_level"]:
 		out[key] = roundi(float(rule["per_level"][key]) * k)
 	return out
 
-## 把 def 从 plus 强化到 plus + 1 的花费: {"gold": 金币, "materials": {材料 id: 个数}}。到顶了 / 这件装备不能强化都是 0
-static func enhance_cost(def: ItemDef, plus: int) -> Dictionary:
+## 把 def 从 plus 强化到 plus + 1 的花费: {"gold": 金币, "materials": {材料 id: 个数}}。到顶了(按传进来的那一张表算)/ 这件装备不能强化都是 0。
+## kind = 强化 / 增幅那一张(增幅的花费是它自己的)
+static func enhance_cost(def: ItemDef, plus: int, kind: int = Kind.ENHANCE) -> Dictionary:
 	ensure_loaded()
 	var out := {"gold": 0, "materials": {}}
-	if not can_enhance(def) or enhance_step(def.slot, plus).is_empty():
+	if not can_enhance(def) or enhance_step(def.slot, plus, false, kind).is_empty():
 		return out
-	out["gold"] = _scaled(_gold, def.level, plus + 1, def.rarity)
-	for m in _materials:
+	out["gold"] = _scaled(_gold[kind], def.level, plus + 1, def.rarity, _cost_rarity[kind])
+	for m in _materials[kind]:
 		if plus + 1 >= int(m["from"]):
-			var n := _scaled(m, def.level, plus + 1, def.rarity)
+			var n := _scaled(m, def.level, plus + 1, def.rarity, _cost_rarity[kind])
 			if n > 0:
-				out["materials"][m["id"]] = n
+				out["materials"][str(m["id"])] = n
 	return out
 
 ## 这件装备能不能分解: 是装备、它的稀有度配了产物表
@@ -434,13 +572,13 @@ static func disassemble_roll(def: ItemDef, rng: RandomNumberGenerator = null) ->
 	return got
 
 ## 这个部位的表(没有自己的用 default 的)
-static func _steps(slot: String) -> Array:
-	return _levels.get(slot, _levels.get(DEFAULT_KEY, []))
+static func _steps(slot: String, kind: int = Kind.ENHANCE) -> Array:
+	var table: Dictionary = _levels[kind]
+	return table.get(slot, table.get(DEFAULT_KEY, []))
 
 ## 一条花费规则在装备等级 level、目标等级 target、稀有度 rarity 下是多少:
-## ceil((base + per_level x (等级 - 1)) x (1 + per_plus x (目标等级 - 1)) x 稀有度倍率); 修理的 rarity 是自己那张表, 强化的用 cost.rarity
-static func _scaled(rule: Dictionary, level: int, target: int, rarity: String) -> int:
-	var table: Dictionary = rule.get("rarity", _cost_rarity)
+## ceil((base + per_level x (等级 - 1)) x (1 + per_plus x (目标等级 - 1)) x 稀有度倍率); rarity 是自己那张表(修理的 / 强化或增幅的 cost.rarity)
+static func _scaled(rule: Dictionary, level: int, target: int, rarity: String, table: Dictionary) -> int:
 	var n := (float(rule.get("base", 0.0)) + float(rule.get("per_level", 0.0)) * float(maxi(level, 1) - 1)) \
 		* (1.0 + float(rule.get("per_plus", 0.0)) * float(maxi(target, 1) - 1)) * _scale(table, rarity)
 	# 本该是整数的数可能算成 6.000000000000001(浮点误差), 直接向上取整就成了 7: 先减掉一点点

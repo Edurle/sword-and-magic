@@ -121,6 +121,11 @@ var hurt_radius := -1.0
 var attack_power := 100
 ## 魔法攻击力: 魔法伤害(AttackDef.magic)按它放大, 100 = 原值。怪物固定 100, 玩家按装备和智力算
 var magic_power := 100
+## 无视防御的那一部分物理 / 魔法攻击力(任务 84, DNF 的"无视防御的物理 / 魔法攻击力"): 已经算在 attack_power / magic_power 里,
+## 伤害里出自这一部分的那一段不乘防御的减伤(见 Hitbox.ignore_damage / damage_taken; 持续伤害的每一跳见 _dot_layer)。
+## 怪物 0; 人物是各处 ignore_atk / ignore_matk 的合计(Player._refresh_stats); 召唤物照抄人物的(Summon.inherit)
+var ignore_attack := 0
+var ignore_magic := 0
 ## 打出去的伤害是原来的几倍(见 Hitbox.damage): 怪物 / 召唤物一直是 1; 人物的按特殊能力条的档位算(覆写, 见 Player.damage_scale)
 func damage_scale(_def: AttackDef) -> float:
 	return 1.0
@@ -970,12 +975,14 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 	return true
 
 ## 持续伤害的一层刚上上去的样子(见 apply_ailment): 每一跳掉多少按 source 此刻的攻击力、自己此刻的防御(物防和魔防的平均, 破甲减过)、异常抗性和伤害减免
-## (任务 79)算好, 之后不变; 第一跳从上上去起过一个节拍。写了 dot_crit 的把 source 此刻的暴击率和暴击伤害也记下来(每一跳按它掷, 见 _dot_tick)
+## (任务 79)算好, 之后不变; 第一跳从上上去起过一个节拍。写了 dot_crit 的把 source 此刻的暴击率和暴击伤害也记下来(每一跳按它掷, 见 _dot_tick)。
+## source 的攻击力里无视防御的那一部分(任务 84, 见 ignore_attack)在这一跳里也不乘防御的减伤(AilmentDB.tick_damage)
 func _dot_layer(def: AilmentDef, spec: Dictionary, source: Entity, time: float, can_crit: bool) -> Dictionary:
 	var power := float(source.magic_power if def.magic else source.attack_power)
 	var layer := {
 		"left": time, "total": time, "source": source,
-		"per_tick": reduce_damage(AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (guard_against(false) + guard_against(true)) * 0.5, ailment_resist)),
+		"per_tick": reduce_damage(AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (guard_against(false) + guard_against(true)) * 0.5, ailment_resist,
+			float(source.ignore_magic if def.magic else source.ignore_attack))),
 		"tick": AilmentDB.interval(),
 	}
 	if can_crit:
@@ -1254,7 +1261,9 @@ func reduce_damage(damage: int) -> int:
 	return maxi(1, roundi(float(damage) * taken_scale(damage_reduction)))
 
 ## hitbox 这一下实际打在自己身上的伤害, 一步一个数(每一步各自四舍五入): 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
-## 再按自己的防御力减免(魔法伤害按魔法防御力); 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale
+## 再按自己的防御力减免(魔法伤害按魔法防御力)——攻方攻击力里无视防御的那一部分(任务 84, 见 Hitbox.ignore_damage)出自的那一段不乘防御的减伤,
+## 两段加起来接着往下算(属强 / 背击 / 浮空 / 伤害减免 / 暴击都乘在整个数上);
+## 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale
 ## (带几种属性的按差值最高的那一种算, 任务 82; 出招的人有属性攻击的也并上, 见 Hitbox.elements / best_element_on);
 ## 打中的是自己的背面 / 自己在空中的, 再各乘背击 / 浮空的加成(任务 78, 见 Hitbox.back_mult / aerial_mult);
 ## 再按自己的伤害减免乘 (1 - 减免 / 100)(任务 79, 见 reduce_damage);
@@ -1266,7 +1275,9 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	if raw <= 0:
 		return 0
 	var guard := guard_against(hitbox.def.magic)   # 破甲按百分比减过(任务 83, 见 guard_against)
-	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + guard)))
+	# 无视防御的攻击(任务 84): 伤害里出自它的那一段(free)不乘防御的减伤, 其余的照旧减(那一段 > 0 的时候至少 1); free 是 0 就是原来的式子
+	var free := hitbox.ignore_damage()
+	var damage := (maxi(1, roundi(float(raw - free) * 200.0 / (200.0 + guard))) if raw > free else 0) + free
 	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动。
 	# 带几种属性的(技能自己的几种 / 并上了出招的人的属性攻击, 任务 82)按差值最高的那一种算(见 Hitbox.best_element_on)
 	var e := hitbox.best_element_on(self)

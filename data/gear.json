@@ -2,12 +2,13 @@
 	"wear": { "attack": 0.2, "hit": 0.5 },
 	"repair": { "base": 2, "per_level": 1, "rarity": { "common": 1.0, "uncommon": 1.2, "rare": 1.5, "unique": 2.0, "epic": 3.0, "legendary": 5.0 } },
 	"enhance": {
+		"ticket": "forge_ticket",
 		"levels": {
 			"default": [
 				{ "chance": 100 }, { "chance": 100 }, { "chance": 100 },
 				{ "chance": 95, "fail": "drop" }, { "chance": 90, "fail": "drop" }, { "chance": 80, "fail": "drop" }, { "chance": 70, "fail": "drop" },
 				{ "chance": 60, "fail": "drop" }, { "chance": 50, "fail": "drop" }, { "chance": 45, "fail": "drop" },
-				{ "chance": 35, "fail": "break" }
+				{ "chance": 35, "fail": "break", "ticket": { "fail": "reset" } }
 			],
 			"weapon": [
 				{ "chance": 100 }, { "chance": 100 }, { "chance": 100 },
@@ -15,11 +16,11 @@
 				{ "chance": 60, "fail": "drop" }, { "chance": 50, "fail": "drop" }, { "chance": 45, "fail": "drop" },
 				{ "chance": 35, "fail": "drop", "by": 3 },
 				{ "chance": 30, "fail": "drop", "by": 3 },
-				{ "chance": 25, "fail": "break" }
+				{ "chance": 25, "fail": "break", "ticket": { "fail": "reset" } }
 			]
 		},
 		"stats": {
-			"weapon": { "per_level": { "atk": 3, "matk": 3 }, "ramp": 0.1 },
+			"weapon": { "per_level": { "ignore_atk": 3, "ignore_matk": 3 }, "ramp": 0.1 },
 			"top": { "per_level": { "def": 6 } },
 			"bottom": { "per_level": { "def": 6 } },
 			"shoulder": { "per_level": { "def": 6 } },
@@ -35,6 +36,44 @@
 		"cost": {
 			"gold": { "base": 50, "per_level": 20, "per_plus": 0.2 },
 			"materials": [ { "id": "iron_scrap", "base": 1, "per_plus": 0.1, "from": 4 } ],
+			"rarity": { "common": 1.0, "uncommon": 1.2, "rare": 1.5, "unique": 2.0, "epic": 3.0, "legendary": 5.0 }
+		}
+	},
+	"amplify": {
+		"ticket": "amp_ticket",
+		"levels": {
+			"default": [
+				{ "chance": 100 }, { "chance": 100 }, { "chance": 100 }, { "chance": 100 },
+				{ "chance": 90, "fail": "drop" }, { "chance": 80, "fail": "drop" }, { "chance": 70, "fail": "drop" },
+				{ "chance": 60, "fail": "reset" }, { "chance": 50, "fail": "reset" }, { "chance": 45, "fail": "reset" },
+				{ "chance": 35, "fail": "break", "ticket": { "fail": "reset" } }
+			],
+			"weapon": [
+				{ "chance": 100 }, { "chance": 100 }, { "chance": 100 }, { "chance": 100 },
+				{ "chance": 90, "fail": "drop" }, { "chance": 80, "fail": "drop" }, { "chance": 70, "fail": "drop" },
+				{ "chance": 60, "fail": "reset" }, { "chance": 50, "fail": "reset" }, { "chance": 45, "fail": "reset" },
+				{ "chance": 40, "fail": "break", "ticket": { "fail": "reset" } },
+				{ "chance": 35, "fail": "break", "ticket": { "fail": "reset" } },
+				{ "chance": 30, "fail": "break", "ticket": { "fail": "reset" } }
+			]
+		},
+		"stats": {
+			"weapon": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"top": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"bottom": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"shoulder": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"belt": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"shoes": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"necklace": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"bracelet": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"ring": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"support": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"magic_stone": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 },
+			"earring": { "per_level": { "str": 2, "int": 2, "vit": 2, "spi": 2 }, "ramp": 0.1 }
+		},
+		"cost": {
+			"gold": { "base": 100, "per_level": 40, "per_plus": 0.2 },
+			"materials": [ { "id": "soul_essence", "base": 1 } ],
 			"rarity": { "common": 1.0, "uncommon": 1.2, "rare": 1.5, "unique": 2.0, "epic": 3.0, "legendary": 5.0 }
 		}
 	},

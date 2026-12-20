@@ -284,9 +284,13 @@ static func tick_count(time: float) -> int:
 ## resist = 目标的异常抗性。每秒 = damage% x 攻击力; 每一跳 = 每秒 x 间隔, 按防御走 200 / (200 + 防御) 的曲线,
 ## 再 x (1 - 异抗 / 200); 至少 1, 每秒算出来是 0 的不跳(0)。
 ## 目标的伤害减免(任务 79)不在这里乘: 调用的一方拿这个结果再过一遍 Entity.reduce_damage
-static func tick_damage(damage_pct: float, power: float, guard: float, resist: float) -> int:
+## ignore = 攻方攻击力里无视防御的那一部分(任务 84, 见 Entity.ignore_attack): 每秒伤害里出自它的那一段不乘防御的减伤, 其余的照旧减; 0 的时候式子不变
+static func tick_damage(damage_pct: float, power: float, guard: float, resist: float, ignore := 0.0) -> int:
 	var per_sec := roundi(damage_pct * power / 100.0)
 	if per_sec <= 0:
 		return 0
 	var k := maxf(0.0, 1.0 - resist / CharacterDB.ailment_immune_resist())
+	if ignore > 0.0:
+		var free := mini(per_sec, roundi(damage_pct * ignore / 100.0))
+		return maxi(1, roundi((float(per_sec - free) * 200.0 / (200.0 + guard) + float(free)) * interval() * k))
 	return maxi(1, roundi(float(per_sec) * interval() * 200.0 / (200.0 + guard) * k))

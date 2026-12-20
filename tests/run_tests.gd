@@ -2122,6 +2122,7 @@ const SUITE: Array = [
 	["shield sources (task 81): shields from lasting sources - worn gear / learned passives / traits (time, cooldown, when hit, one record per source) and shields carried by a monster's buff - the config and its validation, rules, status strip / tooltips / names above monsters", "_test_shield_sources_config", "_test_shield_sources_rules", "_test_shield_sources_ui"],
 	["attack elements (task 82): a hit that carries several elements goes by the best difference of Strengthening against Resistance; attack elements lent by gear / passives / traits / buffs put every attack of the player's on an element - the config and its validation, rules, tooltips / trait window", "_test_element_attack_config", "_test_element_attack_rules", "_test_element_attack_ui"],
 	["ailment kinds & stacks (task 83): more status ailments - sleep / petrify / confuse / blind / curse / armor break, the Burn x Freeze thaw, damage over time in layers (stack); the config and its validation, rules, UI", "_test_ailment_kinds_config", "_test_ailment_kinds_rules", "_test_ailment_kinds_ui"],
+	["forge advanced (task 84): attack that ignores defense in the damage formula (weapon reinforcement adds it), protection tickets, amplification (red letter, its own table, the amplify book); the config and its validation, rules, UI", "_test_forge_config", "_test_forge_rules", "_test_forge_ui"],
 	["heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI)", "_test_heat_config", "_test_heat_rules", "_test_heat_ui"],
 	["sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI)", "_test_sigils_config", "_test_sigils_rules", "_test_sigils_ui"],
 	["will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI)", "_test_will_config", "_test_will_rules", "_test_will_ui"],
@@ -11845,10 +11846,10 @@ func _test_gear_config() -> void:
 	_check(GearDB.enhance_chance("weapon", 0, "legendary") == 100.0 and GearDB.enhance_chance("weapon", 2, "common") == 100.0 and GearDB.enhance_chance("weapon", 8, "uncommon") == 50.0 and GearDB.enhance_chance("weapon", 9, "uncommon") == 45.0
 		and GearDB.enhance_chance("weapon", 12, "common") == 25.0 and GearDB.enhance_chance("ring", 10, "epic") == 35.0 and GearDB.enhance_chance("ring", 11, "epic") == 0.0,
 		"GEAR CONFIG: +1 to +3 never fail, then 95 / 90 / 80 / 70 / 60 / 50 / 45 up to +10 and 35 on the breaking step (weapons: 35 / 30 / 25); nothing beyond the top")
-	_check(GearDB.enhance_stats("weapon", 0).is_empty() and GearDB.enhance_stats("weapon", 1) == {"atk": 3, "matk": 3} and GearDB.enhance_stats("weapon", 2) == {"atk": 6, "matk": 6}
-		and GearDB.enhance_stats("weapon", 3) == {"atk": 10, "matk": 10} and GearDB.enhance_stats("weapon", 10) == {"atk": 44, "matk": 44} and GearDB.enhance_stats("weapon", 13) == {"atk": 62, "matk": 62}
+	_check(GearDB.enhance_stats("weapon", 0).is_empty() and GearDB.enhance_stats("weapon", 1) == {"ignore_atk": 3, "ignore_matk": 3} and GearDB.enhance_stats("weapon", 2) == {"ignore_atk": 6, "ignore_matk": 6}
+		and GearDB.enhance_stats("weapon", 3) == {"ignore_atk": 10, "ignore_matk": 10} and GearDB.enhance_stats("weapon", 10) == {"ignore_atk": 44, "ignore_matk": 44} and GearDB.enhance_stats("weapon", 13) == {"ignore_atk": 62, "ignore_matk": 62}
 		and GearDB.enhance_stats("top", 5) == {"def": 30} and GearDB.enhance_stats("ring", 2) == {"mdef": 8} and GearDB.enhance_stats("title", 3).is_empty(),
-		"GEAR CONFIG: what reinforcing adds - a weapon's +n is 3 x (n + 0.1 x n(n-1)/2) attack and magic attack (+2: 6, +3: 10, +10: 44, +13: 62), armour +6 defence a level, rings +4 magic defence; titles cannot be reinforced")
+		"GEAR CONFIG: what reinforcing adds - a weapon's +n is 3 x (n + 0.1 x n(n-1)/2) physical and magic attack that ignore defense (+2: 6, +3: 10, +10: 44, +13: 62; task 84, as on DNF's official page), armour +6 defence a level, rings +4 magic defence; titles cannot be reinforced")
 	_check(GearDB.can_enhance(sword) and GearDB.can_enhance(jacket) and GearDB.can_enhance(ring) and not GearDB.can_enhance(medal) and not GearDB.can_enhance(potion) and not GearDB.can_enhance(null),
 		"GEAR CONFIG: weapons, armour and accessories can be reinforced, titles and non-gear cannot")
 	_check(GearDB.enhance_cost(sword, 0) == {"gold": 60, "materials": {}} and GearDB.enhance_cost(sword, 3) == {"gold": 96, "materials": {"iron_scrap": 2}}
@@ -11944,7 +11945,7 @@ func _test_gear_config() -> void:
 		"GEAR VALIDATION: every problem in a broken gear.json is reported (unknown keys, slots, rarities, stats, a bad fail, a bad drop, non-materials, a reversed count; expected 19)  %s" % str(bad))
 	_check(GearDB.max_plus("weapon") == 11 and not GearDB.can_enhance(sword) and GearDB.max_plus("ring") == 11 and GearDB.disassemble_outputs(jacket).is_empty()
 		and GearDB.enhance_cost(sword, 0) == {"gold": 0, "materials": {}} and GearDB.wear_amount("hit") == 0.0
-		and not GearDB._levels.has("nose") and not GearDB._stats.has("nose"),
+		and not GearDB._levels[GearDB.Kind.ENHANCE].has("nose") and not GearDB._stats[GearDB.Kind.ENHANCE].has("nose"),
 		"GEAR VALIDATION: a table stops at its first broken step (the weapon falls back to the default table), a slot with no usable stat cannot be reinforced, a rarity with no usable line cannot be disassembled, a negative wear amount becomes 0")
 	GearDB._reset()
 	GearDB.ensure_loaded()
@@ -12039,7 +12040,7 @@ func _test_gear_rules() -> void:
 	fresh.plus = 3
 	fresh.durability = 20.5
 	var back := ItemStack.from_save(fresh.to_save())
-	_check(fresh.durability_shown() == 21 and fresh.durability_lost() == 3 and fresh.prefix() == "+3 " and fresh.enhance_stats() == {"atk": 10, "matk": 10}
+	_check(fresh.durability_shown() == 21 and fresh.durability_lost() == 3 and fresh.prefix() == "+3 " and fresh.enhance_stats() == {"ignore_atk": 10, "ignore_matk": 10}
 		and fresh.to_save() == {"id": "iron_sword", "count": 1, "plus": 3, "durability": 20.5} and back.plus == 3 and back.durability == 20.5,
 		"INSTANCE: a reinforced, worn piece carries +3 and 21/24 (3 points lost, as the repair bill counts them) and its reinforcement's stats; both go into the save and come back")
 	var part := fresh.split(1)
@@ -12170,7 +12171,7 @@ func _test_gear_rules() -> void:
 	inv.add(scrap, 2)
 	rng.seed = pass_seed
 	r = inv.enhance(sword_ref, rng)
-	_check(int(r["result"]) == Inventory.Forge.OK and sword_stack.plus == 4 and inv.count_of("iron_scrap") == 0 and inv.gold == 904 and sword_stack.enhance_stats() == {"atk": 14, "matk": 14},
+	_check(int(r["result"]) == Inventory.Forge.OK and sword_stack.plus == 4 and inv.count_of("iron_scrap") == 0 and inv.gold == 904 and sword_stack.enhance_stats() == {"ignore_atk": 14, "ignore_matk": 14},
 		"ENHANCE: a lucky roll at 95%% takes the sword to +4: 2 scrap and 96 G gone, its bonus is now +14")
 	inv.add(scrap, 2)
 	changes[0] = 0
@@ -12211,7 +12212,8 @@ func _test_gear_rules() -> void:
 	var w_stack: ItemStack = inv.stack_at(w_ref)
 	inv.add_gold(1000)
 	r = inv.enhance(w_ref)
-	_check(w_stack.plus == 1 and int(r["plus"]) == 1 and int(inv.stat_totals()["atk"]) == atk0 + 3, "ENHANCE: a worn piece can be reinforced too - the training sword's +1 adds 3 attack")
+	_check(w_stack.plus == 1 and int(r["plus"]) == 1 and int(inv.stat_totals().get("ignore_atk", 0)) == 3 and int(inv.stat_totals().get("atk", 0)) == atk0,
+		"ENHANCE: a worn piece can be reinforced too - the training sword's +1 adds 3 attack that ignores defense (task 84), plain attack stays")
 	w_stack.plus = GearDB.max_plus("weapon")
 	gold0 = inv.gold
 	r = inv.enhance(w_ref)
@@ -12735,8 +12737,8 @@ func _test_gear_ui() -> void:
 	inv.changed.emit()
 	_check(items.slot_view(sword).plus_text() == "+2" and items.slot_view(weapon).plus_text() == "", "UI: a reinforced piece shows its level in the corner of its slot (+2)")
 	await _mouse_move(at.call(sword))
-	_check(tooltip.visible and items._tt_name.text == "+2 Iron Sword" and items._tt_enhance.visible and items._tt_enhance.text == "Reinforce +2: Physical Attack +6 · Magic Attack +6"
-		and items._tt_durability.text == "Durability  20/24", "UI: its tooltip names it '+2 Iron Sword' and lists what the reinforcement adds and its durability")
+	_check(tooltip.visible and items._tt_name.text == "+2 Iron Sword" and items._tt_enhance.visible and items._tt_enhance.text == "Reinforce +2: Physical Attack (Ignore Defense) +6 · Magic Attack (Ignore Defense) +6"
+		and items._tt_durability.text == "Durability  20/24", "UI: its tooltip names it '+2 Iron Sword' and lists what the reinforcement adds (attack that ignores defense, task 84) and its durability")
 	s.durability = 0.0
 	inv.changed.emit()
 	_check(items._tt_durability.text == "Durability  0/24  ·  worn out, its stats are off" and items._tt_durability.get_theme_color("font_color") == UiKit.BAD,
@@ -12831,7 +12833,7 @@ func _test_gear_ui() -> void:
 		"SHOP UI: after two hits taken the five armour pieces join the list (31/32); Repair all names the total (17 G)")
 	await hover_row.call(0)
 	_check(tooltip.visible and items._tt_name.text == "+1 Training Sword" and items._tt_durability.text == "Durability  23/24"
-		and items._tt_enhance.text == "Reinforce +1: Physical Attack +3 · Magic Attack +3" and items._tt_price.text == "Repair cost  2 G"
+		and items._tt_enhance.text == "Reinforce +1: Physical Attack (Ignore Defense) +3 · Magic Attack (Ignore Defense) +3" and items._tt_price.text == "Repair cost  2 G"
 		and items._tt_hint.text == "Click: repair it      Repair all: every worn piece",
 		"SHOP UI: hovering a line shows the piece's tooltip - reinforcement, durability - with the repair bill as its price line")
 	await click_row.call(0)
@@ -12902,8 +12904,8 @@ func _test_gear_ui() -> void:
 	gold0 = inv.gold
 	await hover_row.call(wi)
 	_check(shop_ui.row(wi).note_text() == "→ +13" and shop_ui.row(wi).right_text() == "25%  ·  170 G + 3 Iron Scrap"
-		and texts.call(items._tt_extra) == PackedStringArray(["Success rate  25%", "On failure: the item is destroyed"]),
-		"SHOP UI: a +12 weapon's next step is the one that can destroy it - the line and its tooltip say so")
+		and texts.call(items._tt_extra) == PackedStringArray(["Success rate  25%", "On failure: the item is destroyed", "Protection ticket  ·  none in the bag"]),
+		"SHOP UI: a +12 weapon's next step is the one that can destroy it - the line and its tooltip say so (and that no protection ticket is in the bag, task 84)")
 	await click_row.call(wi)
 	_check(shop_ui.confirm_open() and shop_ui.confirm_title_text() == "Reinforce this item?" and shop_ui.confirm_name_text() == "+12 Training Sword"
 		and shop_ui.confirm_hint_text() == "Success rate 25%. If it fails, the item is destroyed." and shop_ui.confirm_yes().text == "Reinforce" and w.plus == 12
@@ -24852,7 +24854,7 @@ func _test_cooldown_reduction_config() -> void:
 	ItemDB.ensure_loaded()
 	_check(bad.size() == 2 and _reports(bad, "道具 'r_text' 的 effect.reset_cooldowns 只能是 true") and read_ok and ItemDB.errors.is_empty(),
 		"CDR VALIDATION (items): reset_cooldowns is read as written and a false counts as not written; text is reported once and left out; cdr / cd_recovery are ordinary stats on gear  %s" % str(bad))
-	_check(bad.size() == 2 and _reports(bad, "道具 'r_unknown' 的 effect 里有不认识的效果 'nope'(可以用的是 [\"hp\", \"hp_pct\", \"mp\", \"mp_pct\", \"expand\", \"buff\", \"cure\", \"immunity\", \"sp\", \"learn\", \"reset_cooldowns\"])"),
+	_check(bad.size() == 2 and _reports(bad, "道具 'r_unknown' 的 effect 里有不认识的效果 'nope'(可以用的是 [\"hp\", \"hp_pct\", \"mp\", \"mp_pct\", \"expand\", \"buff\", \"cure\", \"immunity\", \"sp\", \"learn\", \"reset_cooldowns\", \"amplify\"])"),
 		"CDR VALIDATION (items): an unknown effect is reported with the list of the usable ones, reset_cooldowns among them  %s" % str(bad))
 
 	# 技能: 主动技能写 reset: true = 放成了重置别的技能的冷却(增益 / 攻击技能都行); 写错了报一条、当没写; 被动的 stats 里也能写 cdr
@@ -26466,8 +26468,9 @@ func _test_shop_ui() -> void:
 	var smith := _npc_of(west, "Blacksmith")
 	player.global_position = smith.global_position + Vector2(70.0, 50.0)
 	await _step(2)
-	_check(smith.is_keeper() and game.open_shop("forge") and shop_ui.title_text() == "Forge" and shop_ui.row_count() == 7 and shop_ui.row(0).def.id == "training_sword",
-		"SHOP: the blacksmith of West Lane keeps the forge, which sells the blacksmith's gear")
+	_check(smith.is_keeper() and game.open_shop("forge") and shop_ui.title_text() == "Forge" and shop_ui.row_count() == 10 and shop_ui.row(0).def.id == "training_sword"
+		and shop_ui.row(9).def.id == "amp_book",
+		"SHOP: the blacksmith of West Lane keeps the forge, which sells the blacksmith's gear and, since task 84, the two protection tickets and the amplify book")
 	await _step(2)
 	_check(shop_ui.is_open() and game.shop != null and game.shop.id == "forge", "SHOP: it stays open next to its own shopkeeper")
 	await _mouse_click(shop_ui.tab_button(2).get_global_rect().get_center())
@@ -32106,8 +32109,8 @@ func _test_shields_config() -> void:
 	_check(zh_potion == "魔法护盾 100, 持续 30 秒" and ItemDB.describe_effect(ItemDB.item("p_only_shield").effect) == "Magic Shield 100 for 30 s", "SHIELD POTION TEXT: translated (Chinese here)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 80 and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}},
-		"SHIELD POTION VALIDATION: the real item table loads again after the test one (80 items); a potion without a shield reads exactly as before")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83 and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}},
+		"SHIELD POTION VALIDATION: the real item table loads again after the test one (83 items); a potion without a shield reads exactly as before")
 
 	# ---- 怪物表: 条目里的 shield(一直带着的), 一个 / 数组 / 带盾值 / 写坏了
 	var mon := func(id: String, extra := {}) -> Dictionary:
@@ -33034,7 +33037,7 @@ func _test_shield_hits_config() -> void:
 	_check(zh_potion == "魔法护盾 3 次 ×2, 持续 30 秒", "SHIELD HITS POTION TEXT: translated (Chinese here)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 80, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (80 items)")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (83 items)")
 
 	# ---- 怪物表: 条目里的 hits / layers
 	var mon := func(id: String, extra := {}) -> Dictionary:
@@ -33794,7 +33797,7 @@ func _test_shield_sources_config() -> void:
 		"GEAR SHIELD CONFIG: broken ones carry none; a bad time / trigger reads as not written; a shield written on a consumable is not a gear shield (nothing reported, nothing carried)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 80, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (80 items)")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (83 items)")
 
 	# ---- 被动技能: 盾值 / 次数 / 层数按级线性, 对象里多写的三个同上; 只带护盾的也行(没有 stats); 写坏了只报那一条
 	var n := [0]
@@ -36338,6 +36341,812 @@ func _test_ailment_kinds_ui() -> void:
 	_check(AilmentDB.errors.is_empty() and SkillDB.errors.is_empty() and AilmentDB.ids().size() == 14 and not SkillDB.ids().has("k_lullaby"), "AILMENT KINDS UI: the real ailment / skill tables are back after the probes")
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 82)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+
+# ---------------------------------------------------------------- 强化的进阶(任务 84): 配置
+## 无视防御的攻击的两个属性键、保护券(gear.json 的 enhance.ticket + 会碎的那几步的 ticket)、增幅那一套表(gear.json 的 amplify)和增幅书(道具 effect 的 amplify)怎么读、写坏了怎么报。
+## 真表里的数值都是测试数据(红字每级加多少、增幅的成功率 / 花费)
+func _test_forge_config() -> void:
+	GearDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	ShopDB.ensure_loaded()
+	var sword := ItemDB.item("iron_sword")
+	var ring := ItemDB.item("copper_ring")
+	var medal := ItemDB.item("novice_medal")
+	var amp := GearDB.Kind.AMPLIFY
+	var forge := ShopDB.shop("forge")
+	_check(GearDB.errors.is_empty() and ItemDB.errors.is_empty() and ShopDB.errors.is_empty(), "FORGE CONFIG: gear.json, items.json and shops.json load without errors  %s %s %s" % [str(GearDB.errors), str(ItemDB.errors), str(ShopDB.errors)])
+	_check(ItemDB.STAT_INFO.has("ignore_atk") and ItemDB.STAT_INFO["ignore_atk"]["kind"] == "int" and ItemDB.STAT_INFO.has("ignore_matk") and ItemDB.STAT_INFO["ignore_matk"]["kind"] == "int"
+		and ItemDB.stat_name("ignore_atk") == "Physical Attack (Ignore Defense)" and ItemDB.stat_name("ignore_matk") == "Magic Attack (Ignore Defense)" and ItemDB.format_stat("ignore_atk", 9.0) == "+9"
+		and ItemDB.EFFECT_KEYS.has("amplify") and ItemDB.AMPLIFY_KINDS == ["str", "int", "vit", "spi"],
+		"FORGE CONFIG: two stat keys for attack that ignores defence - ignore_atk / ignore_matk, whole numbers shown like plain attack (+9); the amplify book's effect key and the four attributes a red letter can be")
+	_check(GearDB.enhance_stats("weapon", 3) == {"ignore_atk": 10, "ignore_matk": 10} and not GearDB.enhance_stats("weapon", 3).has("atk") and GearDB.enhance_stats("weapon", 1) == {"ignore_atk": 3, "ignore_matk": 3}
+		and GearDB.enhance_stats("top", 3) == {"def": 18} and GearDB.enhance_stats("ring", 3) == {"mdef": 12} and GearDB.enhance_stats("earring", 2) == {"atk": 4, "matk": 4},
+		"FORGE CONFIG: reinforcing a weapon adds physical and magic attack that ignore defence (DNF's own page), by the same curve as before (+3: 10); armour still adds defence, jewellery magic defence, earrings plain attack")
+
+	# ---- 保护券: 强化的那一种是 forge_ticket; 只有会碎的那两步(武器的 12 -> 13、别的的 10 -> 11)有用券的写法, 用了券 = 归零
+	_check(GearDB.ticket_item() == "forge_ticket" and ItemDB.has("forge_ticket") and ItemDB.item("forge_ticket").type == ItemDef.Type.MATERIAL and ItemDB.item("forge_ticket").max_stack > 1
+		and GearDB.step_ticket("weapon", 12) and GearDB.step_ticket("ring", 10) and not GearDB.step_ticket("weapon", 11) and not GearDB.step_ticket("weapon", 13) and not GearDB.step_ticket("weapon", 9)
+		and not GearDB.step_ticket("nope", 0),
+		"FORGE CONFIG: the reinforce ticket is a stackable material (forge_ticket); only the two steps that can destroy a piece - a weapon's 12 -> 13, anything else's 10 -> 11 - have a 'with a ticket' line")
+	_check(GearDB.enhance_step("weapon", 12) == {"to": 13, "fail": GearDB.Fail.BREAK, "by": 1} and GearDB.enhance_step("weapon", 12, true) == {"to": 13, "fail": GearDB.Fail.RESET, "by": 1}
+		and GearDB.enhance_step("ring", 10, true) == {"to": 11, "fail": GearDB.Fail.RESET, "by": 1} and GearDB.enhance_step("weapon", 11, true) == {"to": 12, "fail": GearDB.Fail.DROP, "by": 3}
+		and GearDB.enhance_step("weapon", 11) == {"to": 12, "fail": GearDB.Fail.DROP, "by": 3} and GearDB.enhance_step("ring", 2) == {"to": 3, "fail": GearDB.Fail.NONE, "by": 1} and GearDB.enhance_step("ring", 3)["fail"] == GearDB.Fail.DROP
+		and GearDB.enhance_chance("weapon", 12, "common") == 25.0,
+		"FORGE CONFIG: with a ticket the destroying step becomes 'back to +0'; any other step reads the same with or without one (the first three never fail, the fourth drops one level), and the chance is the same either way")
+
+	# ---- 增幅: 另一套表
+	_check(GearDB.KIND_NAMES == ["enhance", "amplify"] and GearDB.ticket_item(amp) == "amp_ticket" and ItemDB.item("amp_ticket").type == ItemDef.Type.MATERIAL
+		and GearDB.max_plus("weapon", amp) == 13 and GearDB.max_plus("ring", amp) == 11 and GearDB.max_plus("weapon") == 13 and GearDB.max_plus("ring") == 11,
+		"FORGE CONFIG: the amplify table sits beside the reinforce table with a ticket of its own (amp_ticket); both are as long (weapons to +13, the rest to +11)")
+	_check(GearDB.enhance_step("ring", 3, false, amp) == {"to": 4, "fail": GearDB.Fail.NONE, "by": 1} and GearDB.enhance_step("ring", 4, false, amp)["fail"] == GearDB.Fail.DROP
+		and GearDB.enhance_step("ring", 6, false, amp)["fail"] == GearDB.Fail.DROP and GearDB.enhance_step("ring", 7, false, amp)["fail"] == GearDB.Fail.RESET
+		and GearDB.enhance_step("ring", 9, false, amp)["fail"] == GearDB.Fail.RESET and GearDB.enhance_step("ring", 10, false, amp) == {"to": 11, "fail": GearDB.Fail.BREAK, "by": 1}
+		and GearDB.enhance_step("ring", 10, true, amp) == {"to": 11, "fail": GearDB.Fail.RESET, "by": 1} and GearDB.enhance_step("ring", 11, true, amp).is_empty()
+		and GearDB.enhance_step("weapon", 12, false, amp) == {"to": 13, "fail": GearDB.Fail.BREAK, "by": 1} and GearDB.enhance_step("weapon", 12, true, amp)["fail"] == GearDB.Fail.RESET
+		and GearDB.enhance_step("weapon", 4, false, amp) == {"to": 5, "fail": GearDB.Fail.DROP, "by": 1} and GearDB.enhance_step("weapon", 7, false, amp) == {"to": 8, "fail": GearDB.Fail.RESET, "by": 1}
+		and GearDB.enhance_step("weapon", 10, true, amp) == {"to": 11, "fail": GearDB.Fail.RESET, "by": 1}
+		and GearDB.enhance_step("weapon", 10, false, amp)["fail"] == GearDB.Fail.BREAK and GearDB.step_ticket("weapon", 10, amp) and GearDB.step_ticket("weapon", 11, amp) and GearDB.step_ticket("weapon", 12, amp),
+		"FORGE CONFIG: amplifying fails as in DNF - +1 to +4 never fail, +5 to +7 drop one level, +8 to +10 go back to +0, beyond that the piece is destroyed unless a ticket makes it +0 (a weapon: +11 to +13)")
+	_check(GearDB.enhance_chance("ring", 3, "legendary", amp) == 100.0 and GearDB.enhance_chance("ring", 4, "common", amp) == 90.0 and GearDB.enhance_chance("ring", 9, "common", amp) == 45.0
+		and GearDB.enhance_chance("ring", 10, "epic", amp) == 35.0 and GearDB.enhance_chance("weapon", 10, "common", amp) == 40.0 and GearDB.enhance_chance("weapon", 12, "common", amp) == 30.0
+		and GearDB.enhance_chance("ring", 11, "common", amp) == 0.0 and GearDB.enhance_chance("weapon", 3, "common") == 95.0 and GearDB.enhance_chance("weapon", 10, "common") == 35.0,
+		"FORGE CONFIG: amplify's chances are test data shaped on the community's numbers - 100 four times, 90 / 80 / 70, 60 / 50 / 45, then 40 / 35 / 30 for a weapon's last three - and leave the reinforce table alone")
+	_check(GearDB.amplify_stats("weapon", 0, "str").is_empty() and GearDB.amplify_stats("weapon", 1, "str") == {"str": 2} and GearDB.amplify_stats("weapon", 3, "int") == {"int": 7}
+		and GearDB.amplify_stats("ring", 10, "spi") == {"spi": 29} and GearDB.amplify_stats("weapon", 13, "vit") == {"vit": 42} and GearDB.amplify_stats("weapon", 2, "atk").is_empty()
+		and GearDB.amplify_stats("title", 3, "str").is_empty() and GearDB.amplify_stats("weapon", 2, "").is_empty() and GearDB.amplify_stats("weapon", 13, "str") == {"str": 42},
+		"FORGE CONFIG: the red letter of an amplified piece grows with its level - 2 x (n + 0.1 x n(n-1)/2), the same curve as before - in whichever of the four attributes it carries (+3: 7, +10: 29, +13: 42)")
+	_check(GearDB.enhance_cost(sword, 0, amp) == {"gold": 120, "materials": {"soul_essence": 2}} and GearDB.enhance_cost(sword, 3, amp) == {"gold": 192, "materials": {"soul_essence": 2}}
+		and GearDB.enhance_cost(ring, 9, amp) == {"gold": 336, "materials": {"soul_essence": 2}} and GearDB.enhance_cost(ItemDB.item("worldbreaker"), 0, amp)["materials"] == {"soul_essence": 5}
+		and GearDB.enhance_cost(sword, 13, amp) == {"gold": 0, "materials": {}} and GearDB.enhance_cost(sword, 0) == {"gold": 60, "materials": {}} and GearDB.enhance_cost(medal, 0, amp) == {"gold": 0, "materials": {}},
+		"FORGE CONFIG: amplifying costs its own gold - ceil((100 + 40 x (level - 1)) x (1 + 0.2 x (n - 1)) x rarity) - and Soul Essences every step (ceil(1 x rarity): 2 for an uncommon piece, 5 for a legendary one): the Lv.1 uncommon sword 120 G for +1, 192 G for +4, the uncommon ring 336 G for +10; reinforcing still costs 60 G and no material for +1")
+	_check(GearDB.can_amplify(sword) and GearDB.can_amplify(ring) and not GearDB.can_amplify(medal) and not GearDB.can_amplify(ItemDB.item("potion_hp_small")) and not GearDB.can_amplify(null)
+		and GearDB.kind_of(null) == GearDB.Kind.ENHANCE and GearDB.kind_of(ItemStack.new(sword)) == GearDB.Kind.ENHANCE,
+		"FORGE CONFIG: whatever can be reinforced can be amplified - titles and non-gear cannot; a piece without a red letter goes by the reinforce table")
+
+	# ---- 测试道具: 两张保护券(材料)和增幅书(消耗品), 铁匠铺卖
+	var book := ItemDB.item("amp_book")
+	var goods: Array = forge.goods.map(func(g: Dictionary) -> String: return str(g["id"]))
+	_check(ItemDB.item("forge_ticket").type == ItemDef.Type.MATERIAL and ItemDB.item("amp_ticket").type == ItemDef.Type.MATERIAL and book.type == ItemDef.Type.CONSUMABLE
+		and book.effect == {"amplify": "str"} and ItemDB.describe_effect(book.effect) == "Red letter: Strength" and ItemDB.describe_effect({"amplify": "vit"}) == "Red letter: Vitality"
+		and book.display_name == "Amplify Book" and goods.size() == 10 and goods.slice(7) == ["forge_ticket", "amp_ticket", "amp_book"] and forge.offers("enhance"),
+		"FORGE CONFIG: three test items - a Reinforce Protection Ticket and an Amplify Protection Ticket (materials) and an Amplify Book (a consumable whose effect names the attribute) - are sold at the forge")
+
+	# ---- 写法与校验(喂一份小的): ticket 里没写的键照这一步自己的; ticket 只能写 fail / by、至少一样; 写了 ticket 的那一步要配了保护券才用得上;
+	#      保护券要是材料; 增幅的属性里只能写四维
+	GearDB._reset()
+	GearDB._parse({
+		"enhance": {
+			"ticket": "iron_scrap",
+			"levels": {"ring": [{"chance": 50, "ticket": {"fail": "none"}}, {"chance": 40, "fail": "drop", "by": 3, "ticket": {"fail": "reset"}}, {"chance": 30, "fail": "break", "ticket": {"by": 5}}, {"chance": 20, "ticket": {}}],
+				"weapon": [{"chance": 100}]},
+			"stats": {"ring": {"per_level": {"mdef": 4}}, "weapon": {"per_level": {"atk": 1}}},
+		},
+		"amplify": {
+			"ticket": "potion_hp_small",
+			"levels": {"ring": [{"chance": 50, "ticket": {"fail": "none"}}, {"chance": 50, "ticket": "junk"}]},
+			"stats": {"ring": {"per_level": {"str": 2, "atk": 3, "luck": 1}}},
+		},
+	})
+	GearDB._loaded = true
+	var bad := GearDB.errors
+	_check(bad.size() == 6 and _reports(bad, "enhance.levels.ring 的第 4 步 的 ticket 里 fail / by 至少要写一样") and _reports(bad, "amplify.levels.ring 的第 2 步 的 ticket 不是一个对象")
+		and _reports(bad, "amplify.stats.ring 的 per_level 里只能写四维(红字: [\"str\", \"int\", \"vit\", \"spi\"]): 'atk'") and _reports(bad, "amplify.stats.ring 的 per_level 里只能写四维(红字: [\"str\", \"int\", \"vit\", \"spi\"]): 'luck'")
+		and _reports(bad, "amplify.ticket: 要是一种材料的道具 id(保护券): 'potion_hp_small'")
+		and _reports(bad, "amplify.levels.ring 的第 1 步写了 ticket(用保护券的那一步), 但 amplify.ticket 没有配保护券是哪种道具"),
+		"FORGE VALIDATION: an empty ticket line, a ticket that is not an object, each attribute outside the four on a red letter, a ticket item that is not a material and a ticket line with no ticket item configured are each reported once  %s" % str(bad))
+	_check(GearDB.max_plus("ring") == 3 and GearDB.ticket_item() == "iron_scrap" and GearDB.enhance_step("ring", 0, true) == {"to": 1, "fail": GearDB.Fail.NONE, "by": 1}
+		and GearDB.enhance_step("ring", 1) == {"to": 2, "fail": GearDB.Fail.DROP, "by": 3} and GearDB.enhance_step("ring", 1, true) == {"to": 2, "fail": GearDB.Fail.RESET, "by": 3}
+		and GearDB.enhance_step("ring", 2) == {"to": 3, "fail": GearDB.Fail.BREAK, "by": 1} and GearDB.enhance_step("ring", 2, true) == {"to": 3, "fail": GearDB.Fail.DROP, "by": 5},
+		"FORGE VALIDATION: what can be kept is kept - a ticket line that writes fail alone keeps the step's own drop count, one that writes by alone means 'on failure drop that many levels', and 'none' means a failure costs nothing; a broken step still ends its table there")
+	_check(GearDB.max_plus("ring", amp) == 1 and GearDB.ticket_item(amp) == "" and not GearDB.step_ticket("ring", 0, amp) and GearDB.enhance_step("ring", 0, false, amp) == {"to": 1, "fail": GearDB.Fail.NONE, "by": 1}
+		and GearDB.amplify_stats("ring", 1, "str") == {"str": 2} and GearDB.enhance_cost(sword, 0, amp) == {"gold": 0, "materials": {}} and GearDB.can_amplify(ring),
+		"FORGE VALIDATION: on the amplify side the broken second step ends the table at one step, the red letter keeps its four-attribute entry, and the first step loses its ticket line because no amplify ticket is configured")
+	_check(GearDB.can_enhance(sword) and not GearDB.can_amplify(sword), "FORGE VALIDATION: a slot that can be reinforced here but has no amplify table at all (the weapon in this small table) cannot take a red letter")
+	# 存档里的强化等级按那一件自己那一套表的上限夹: 小表里强化的戒指到 +4、增幅的到 +1
+	SaveDB.errors = PackedStringArray()
+	var plain_saved: Dictionary = SaveDB._stack({"id": "copper_ring", "count": 1, "plus": 2}, "x")
+	var red_saved: Dictionary = SaveDB._stack({"id": "copper_ring", "count": 1, "plus": 2, "amplify": "str"}, "x")
+	_check(plain_saved == {"id": "copper_ring", "count": 1, "plus": 2} and red_saved == {"id": "copper_ring", "count": 1, "plus": 1, "amplify": "str"} and SaveDB.errors.size() == 1
+		and _reports(SaveDB.errors, "x: copper_ring 的强化等级(2)比 1 大, 夹到 1"),
+		"FORGE VALIDATION: a saved level is pulled back by the top of the table the piece goes by - +2 on a plain ring stays (the reinforce table here goes to +4), +2 on an amplified ring is pulled to the amplify table's +1  %s" % str(SaveDB.errors))
+	SaveDB.errors = PackedStringArray()
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.ticket_item() == "forge_ticket" and GearDB.max_plus("ring", amp) == 11, "FORGE VALIDATION: the real rules load again after the small table")
+	# ticket 不是文字(写成了数组 / 数): 报一条、当没有配保护券; ticket 里写了 fail / by 以外的键: 报一条、这一步不要; 空文字 = 没有保护券, 不报
+	GearDB._reset()
+	GearDB._parse({"enhance": {"ticket": ["iron_scrap"], "levels": {"ring": [{"chance": 100, "ticket": {"luck": 1}}]}, "stats": {"ring": {"per_level": {"mdef": 4}}}}})
+	GearDB._loaded = true
+	var not_word: PackedStringArray = GearDB.errors
+	var not_word_top: int = GearDB.max_plus("ring")
+	var not_word_ticket: String = GearDB.ticket_item()
+	GearDB._reset()
+	GearDB._parse({"enhance": {"ticket": "", "levels": {"ring": [{"chance": 100}]}, "stats": {"ring": {"per_level": {"mdef": 4}}}}})
+	GearDB._loaded = true
+	_check(not_word.size() == 2 and _reports(not_word, "enhance.ticket 要是一个不为空的文字(保护券的道具 id)") and _reports(not_word, "enhance.levels.ring 的第 1 步 的 ticket 里有不认识的字段 'luck'")
+		and not_word_top == 0 and not_word_ticket == "" and GearDB.errors.is_empty() and GearDB.ticket_item() == "" and GearDB.max_plus("ring") == 1,
+		"FORGE VALIDATION: a ticket that is not a word is reported once and counts as none; a ticket line with a key other than fail / by is reported once and that step is dropped; an empty word simply means there is no ticket  %s" % str(not_word))
+	GearDB._reset()
+	GearDB.ensure_loaded()
+	_check(GearDB.errors.is_empty() and GearDB.ticket_item() == "forge_ticket", "FORGE VALIDATION: the real rules load again after those")
+
+	# ---- 增幅书的 effect.amplify 只能是四维的一种
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			{"id": "b_ok", "name": "B Ok", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"amplify": "vit"}},
+			{"id": "b_luck", "name": "B Luck", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"amplify": "luck"}},
+			{"id": "b_num", "name": "B Num", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"amplify": 5}},
+		],
+	})
+	ItemDB._loaded = true
+	var ibad := ItemDB.errors
+	_check(ibad.size() == 2 and _reports(ibad, "道具 'b_luck' 的 effect.amplify 只能是") and _reports(ibad, "道具 'b_num' 的 effect.amplify 只能是")
+		and ItemDB.item("b_ok").effect == {"amplify": "vit"} and ItemDB.item("b_luck") != null and ItemDB.item("b_luck").effect.is_empty() and ItemDB.item("b_num").effect.is_empty(),
+		"ITEM VALIDATION: an amplify book names one of the four attributes; another name or a number is reported and leaves the book without its effect  %s" % str(ibad))
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83 and ItemDB.item("amp_book").effect == {"amplify": "str"}, "ITEM VALIDATION: the real items load again after the broken ones")
+
+	# ---- 截图脚本要能编译(同任务 80 ~ 83)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+
+# ---------------------------------------------------------------- 强化的进阶(任务 84): 规则
+## 无视防御的攻击: 伤害里出自它的那一段不乘防御(打中的一下 / 持续伤害的每一跳), 武器强化加的就是它(磨损了跟着没了, 召唤物照抄), 增幅书;
+## 保护券: 成了不消耗、失败了才用掉、用券失败归零、没有券 NO_TICKET、用不上券的那一步不消耗; 增幅: 红字、走增幅的表和花费、加成 = 强化的 + 红字、存档带着红字
+func _test_forge_rules() -> void:
+	var sword := ItemDB.item("iron_sword")
+	var ring := ItemDB.item("copper_ring")
+	var essence := ItemDB.item("soul_essence")
+	var amp := GearDB.Kind.AMPLIFY
+
+	# ---- 无视防御的攻击: 伤害怎么算(探针判定: 100 伤害、不硬直不击退; 人物攻击力 200, 其中 60 无视防御)
+	var main := await _spawn_main()
+	var player := _player(main)
+	_pacify(main)
+	var slime := _spawn_monster(main, "slime", Vector2(672.0, 416.0))
+	slime.max_hp = 100000
+	slime.hp = 100000
+	var probe := AttackDef.make({"damage": 100, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var spell := AttackDef.make({"damage": 100, "magic": true, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var hit := Hitbox.new(player, probe)
+	player.attack_power = 200
+	player.magic_power = 200
+	player.ignore_attack = 60
+	player.ignore_magic = 60
+	slime.defense = 0.0
+	slime.magic_defense = 0.0
+	slime.facing = -player.facing
+	_check(hit.damage() == 200 and hit.ignore_damage() == 60 and slime.damage_taken(hit) == 200 and slime.damage_taken(hit, true) == 300,
+		"IGNORE DEFENSE: 200 attack against no defence is 200 damage, whichever part of it ignores defence (a critical multiplies the whole of it: 300)")
+	slime.defense = 200.0
+	var kept := slime.damage_taken(hit)
+	player.ignore_attack = 0
+	var plain := slime.damage_taken(hit)
+	player.ignore_attack = 60
+	_check(kept == 130 and plain == 100, "IGNORE DEFENSE: 200 defence halves 200 damage to 100; with 60 of the attack ignoring defence only the other 140 is halved - 70 + 60 = 130")
+	var half := AttackDef.make({"damage": 50, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	_check(Hitbox.new(player, half).damage() == 100 and Hitbox.new(player, half).ignore_damage() == 30 and slime.damage_taken(Hitbox.new(player, half)) == 65,
+		"IGNORE DEFENSE: a smaller hit from the same attack (a 50% skill): 100 damage with 30 of it ignoring defence - halved to 35 + 30 = 65; the ignoring part is the same share of the hit")
+	slime.defense = 2000.0
+	_check(slime.damage_taken(hit) == 73, "IGNORE DEFENSE: against 2000 defence the 140 comes to 13 and the 60 stays 60 (73)")
+	player.attack_power = 60
+	_check(hit.damage() == 60 and hit.ignore_damage() == 60 and slime.damage_taken(hit) == 60, "IGNORE DEFENSE: an attack that ignores defence entirely is not reduced at all")
+	player.attack_power = 200
+	player.ignore_attack = 300
+	_check(hit.ignore_damage() == 200 and slime.damage_taken(hit) == 200, "IGNORE DEFENSE: the part that ignores defence is never more than the whole attack")
+	player.ignore_attack = 60
+	slime.defense = 200.0
+	slime.damage_reduction = 50.0
+	_check(slime.damage_taken(hit) == 65, "IGNORE DEFENSE: what comes out of the defence step is one number - damage reduction (and elements, back / aerial, the critical) multiply the whole of it: 130 halved is 65")
+	slime.damage_reduction = 0.0
+	slime.defense = 0.0
+	slime.magic_defense = 200.0
+	_check(Hitbox.new(player, spell).ignore_damage() == 60 and slime.damage_taken(Hitbox.new(player, spell)) == 130, "IGNORE DEFENSE: a magic hit works the same way, by the magic attack that ignores defence against magic defence")
+	player.ignore_magic = 0
+	_check(Hitbox.new(player, spell).ignore_damage() == 0 and slime.damage_taken(Hitbox.new(player, spell)) == 100, "IGNORE DEFENSE: without any of it the magic hit is back to 100")
+	player.magic_power = 100
+	_check(slime.damage_taken(Hitbox.new(player, spell)) == 50, "IGNORE DEFENSE: a weaker attacker (100 magic attack) is halved to 50")
+	player.magic_power = 200
+	player.ignore_magic = 60
+	_check(Hitbox.new(player, spell).ignore_damage() == 60 and slime.damage_taken(Hitbox.new(player, spell)) == 130, "IGNORE DEFENSE: with 200 magic attack, 60 of it ignoring defence: 50 + 60 = 130 (the hitbox reads what the attacker has at that moment)")
+	slime.attack_power = 200
+	_check(Hitbox.new(slime, probe).ignore_damage() == 0, "IGNORE DEFENSE: a monster normally has none - its hitbox's ignoring part is 0")
+	slime.ignore_attack = 60
+	_check(Hitbox.new(slime, probe).ignore_damage() == 60, "IGNORE DEFENSE: a monster that gains the stat (a buff on it) gets the same on its own hits")
+	slime.ignore_attack = 0
+	# 持续伤害的每一跳: 上的时候按来源的攻击力算, 其中无视防御的那一段不乘防御
+	_check(AilmentDB.tick_damage(40.0, 100.0, 200.0, 0.0) == 10 and AilmentDB.tick_damage(40.0, 100.0, 200.0, 0.0, 0.0) == 10 and AilmentDB.tick_damage(40.0, 100.0, 200.0, 0.0, 40.0) == 14
+		and AilmentDB.tick_damage(40.0, 100.0, 0.0, 0.0, 40.0) == 20 and AilmentDB.tick_damage(40.0, 100.0, 2000.0, 0.0, 100.0) == 20 and AilmentDB.tick_damage(40.0, 100.0, 2000.0, 0.0, 0.0) == 2,
+		"IGNORE DEFENSE: damage over time - 40 a second from 100 attack is 10 a tick against 200 defence; with 40 of the attack ignoring defence only the 60 that does not is halved (12) - 14 a tick; against 2000 defence 2, or the full 20 when all of it ignores defence")
+	slime.defense = 200.0
+	# 持续伤害按自己是不是魔法读物理 / 魔法的那一种: 先只给物理的
+	player.ignore_magic = 0
+	_check(slime.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(_layer(slime, "burn")["per_tick"]) == 20,
+		"IGNORE DEFENSE: a burn (magic) laid by the player (200 magic attack) while only the PHYSICAL attack has the part that ignores defence ticks 20 - magic damage over time does not read that one")
+	_check(slime.apply_ailment({"kind": "bleed", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(_layer(slime, "bleed")["per_tick"]) == 26,
+		"IGNORE DEFENSE: a bleed (physical) does - 40% of 200 is 80 a second, 24 of it gets through whole, the other 56 halved: 26")
+	player.ignore_attack = 0
+	player.ignore_magic = 60
+	_check(slime.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(_layer(slime, "burn")["per_tick"]) == 26
+		and slime.apply_ailment({"kind": "bleed", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(_layer(slime, "bleed")["per_tick"]) == 20,
+		"IGNORE DEFENSE: with only the MAGIC part it is the other way round - the burn ticks 26, the bleed 20")
+	player.ignore_magic = 0
+	_check(slime.apply_ailment({"kind": "poison", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(_layer(slime, "poison")["per_tick"]) == 20, "IGNORE DEFENSE: the same without the ignoring part ticks 20 - the old number")
+
+	# ---- 人物的属性: 武器强化加的是无视防御的攻击(固定值, 不乘力量); 磨损了跟着没了; 召唤物照抄
+	player._refresh_stats()
+	var inv := player.inventory
+	var scaled_attack := func(atk: int) -> int:
+		return CharacterDB.scaled(CharacterDB.base_stat("attack", player.level) + JobDB.growth(player.class_id, "attack", player.level) + atk, player.strength, "attack")
+	var p0: int = player.attack_power
+	var sword_ref := Inventory.Ref.bag("equipment", 0)
+	inv.stack_at(sword_ref).plus = 3
+	_check(p0 == int(scaled_attack.call(12)) and player.ignore_attack == 0 and inv.equip_from(sword_ref) and player.ignore_attack == 10 and player.ignore_magic == 10
+		and player.attack_power == int(scaled_attack.call(22)) + 10 and int(inv.stat_totals().get("atk", 0)) == 22,
+		"GEAR: a +3 iron sword worn: its 22 attack is still scaled by Strength, its reinforcement's 10 attack that ignores defence is added as it is")
+	var piece: ItemStack = inv.stack_at(Inventory.Ref.equip("weapon"))
+	piece.durability = 0.0
+	inv.changed.emit()
+	_check(player.ignore_attack == 0 and player.attack_power == int(scaled_attack.call(0)), "GEAR: worn out, the sword gives neither its attack nor the part that ignores defence")
+	piece.durability = 24.0
+	inv.changed.emit()
+	_check(player.ignore_attack == 10 and player.attack_power == int(scaled_attack.call(22)) + 10, "GEAR: repaired, both are back")
+	# 减益里写的也算: 只从攻击力里扣(负的也是), "无视的那一部分"不比 0 小; 物理 / 魔法各看各的
+	var magic0: int = player.magic_power
+	player.apply_debuff({"name": "probe_dull", "time": 30.0, "stats": {"ignore_atk": -15, "ignore_matk": 3}}, slime)
+	_check(player.ignore_attack == 0 and player.attack_power == int(scaled_attack.call(22)) - 5 and player.ignore_magic == 13 and player.magic_power == magic0 + 3,
+		"GEAR: a debuff's part that ignores defence counts too - taken off the attack itself (10 - 15 leaves 5 off) while the part that ignores defence never goes below 0; the physical and the magic one are read separately")
+	player.debuffs.erase("probe_dull")
+	player._on_debuffs_changed()
+	_check(player.ignore_attack == 10 and player.attack_power == int(scaled_attack.call(22)) + 10 and player.ignore_magic == 10 and player.magic_power == magic0, "GEAR: the debuff gone, the sword's numbers are back")
+	player.level = 20
+	player.skills.add_sp(1000)
+	player.skills.learn("phantom_double", 20)
+	player.skills.set_slot(0, "phantom_double")
+	player.global_position = _at(main, Vector2(400.0, 416.0))
+	player.facing = 1
+	await _step(3)
+	var cast: bool = player.try_cast(0)
+	await _until(func() -> bool: return not player.summons_of("phantom_double").is_empty(), 20)
+	var doubles: Array[Summon] = player.summons_of("phantom_double")
+	_check(cast and doubles.size() == 1 and doubles[0].ignore_attack == 10 and doubles[0].ignore_magic == 10 and doubles[0].attack_power == player.attack_power and doubles[0].magic_power == player.magic_power,
+		"GEAR: a summon copies the part that ignores defence along with the attack it was summoned with")
+
+	# ---- 增幅书: 用在一件装备上
+	inv.add(ItemDB.item("amp_book"), 2)
+	inv.add(ring)
+	var medal := _ref_of(inv, "novice_medal")
+	var title_worn: bool = medal != null and inv.equip_from(medal)   # 称号槽开局是空的: 先把开局礼包里的徽章戴上, "称号当目标"才不是一句空话
+	var potion := _ref_of(inv, "potion_hp_small")
+	var potions0: int = inv.count_of("potion_hp_small")
+	var book_ref := _ref_of(inv, "amp_book")
+	var target := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).def == ring:
+			target = ref
+	var uses: Array = []
+	player.item_used.connect(func(def: ItemDef, result: Dictionary) -> void: uses.append([def.id, result]))
+	_check(title_worn and potion != null and target.index >= 0 and not player.use_amplify_book(potion, target) and not player.use_amplify_book(book_ref, Inventory.Ref.equip("title"))
+		and not player.use_amplify_book(book_ref, Inventory.Ref.bag("equipment", 17)) and uses.is_empty() and inv.count_of("amp_book") == 2
+		and inv.count_of("potion_hp_small") == potions0 and inv.stack_at(Inventory.Ref.equip("title")).amplify == "",
+		"AMPLIFY BOOK: a tonic as the book, a worn title or an empty slot as the target - nothing happens and no book (or tonic) is spent")
+	_check(player.use_amplify_book(book_ref, target) and inv.stack_at(target).amplify == "str" and inv.count_of("amp_book") == 1 and uses == [["amp_book", {"amplify": "str"}]],
+		"AMPLIFY BOOK: used on a ring it writes the Strength red letter, spends one book and reports the use")
+	await _step(2)
+	_check(_floating(main, "Red letter: Strength"), "AMPLIFY BOOK: what it wrote floats over the player's head")
+	_check(not player.use_amplify_book(book_ref, target) and inv.count_of("amp_book") == 1 and not player.use_consumable(book_ref) and inv.count_of("amp_book") == 1 and uses.size() == 1,
+		"AMPLIFY BOOK: the same attribute again is no effect - the book stays; used like a tonic it does nothing either, it only works on a piece of gear")
+	inv.stack_at(target).amplify = ""
+	player.input_locked = true
+	var refused: bool = not player.use_amplify_book(book_ref, target)
+	player.input_locked = false
+	_check(refused and inv.stack_at(target).amplify == "" and inv.count_of("amp_book") == 1 and player.use_amplify_book(book_ref, target) and inv.count_of("amp_book") == 0 and uses.size() == 2,
+		"AMPLIFY BOOK: while the player's input is locked it cannot be used; unlocked it works and the last book is gone")
+	await _drop(main)
+
+	# ---- 人物带着伤害倍率的时候(渴战 150%): 无视防御的那一段跟着整一下一起乘
+	_use_class_special({"name": "Will", "max": 100, "color": "#ffffff", "gain": {"hit": 1}, "bloodthirst": {"time": 30, "damage": 150}})
+	main = await _spawn_main()
+	player = _player(main)
+	_pacify(main)
+	inv = player.inventory
+	var iron := _ref_of(inv, "iron_sword")
+	inv.stack_at(iron).plus = 3
+	player.gain_special(1000.0)
+	_check(inv.equip_from(iron) and player.is_bloodthirsty() and player.ignore_attack == 10 and player.ignore_magic == 10, "GEAR SCALING: setup - a +3 iron sword on a bloodthirsty character (its hits deal 150%)")
+	var big := Hitbox.new(player, probe)
+	_check(big.damage() == roundi(player.attack_power * 1.5) and big.ignore_damage() == 15, "GEAR SCALING: while the character's hits deal 150% the part of the hit that ignores defence is scaled the same way - 10 becomes 15")
+	slime = _spawn_monster(main, "slime", Vector2(672.0, 416.0))
+	slime.max_hp = 100000
+	slime.hp = 100000
+	slime.defense = 2000.0
+	slime.magic_defense = 2000.0
+	_check(slime.damage_taken(big) == roundi(float(big.damage() - 15) * 200.0 / 2200.0) + 15, "GEAR SCALING: against 2000 defence the rest of the hit is cut to a sixteenth and the 15 stays whole")
+	await _drop(main)
+	JobDB._reset()
+	JobDB.ensure_loaded()
+	_check(JobDB.errors.is_empty() and JobDB.special("warrioress").bloodthirst.time == 8.0, "GEAR SCALING: the real class table loads again afterwards")
+
+	# ---- 保护券。掷出来一定成 / 一定败的种子
+	var pass_seed := 0
+	var fail_seed := 0
+	var dice := RandomNumberGenerator.new()
+	for k in 2000:
+		dice.seed = k + 1
+		var roll := dice.randf()
+		if roll < 0.01 and pass_seed == 0:
+			pass_seed = k + 1
+		if roll > 0.999 and fail_seed == 0:
+			fail_seed = k + 1
+	inv = Inventory.new()
+	inv.apply_starter(ItemDB.starter())
+	inv.add_gold(20000)
+	sword_ref = Inventory.Ref.bag("equipment", 0)
+	var blade: ItemStack = inv.stack_at(sword_ref)
+	var rng := RandomNumberGenerator.new()
+	inv.add(ItemDB.item("forge_ticket"), 2)
+	rng.seed = fail_seed
+	var r := inv.enhance(sword_ref, rng, true)
+	_check(pass_seed != 0 and fail_seed != 0 and int(r["result"]) == Inventory.Forge.OK and int(r["plus"]) == 1 and blade.plus == 1 and not r["ticket"] and inv.count_of("forge_ticket") == 2,
+		"TICKET: +1 never fails, so the ticket stays (that step has no 'with a ticket' line at all)")
+	blade.plus = 3
+	inv.add(ItemDB.item("iron_scrap"), 50)
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng, true)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and blade.plus == 2 and r["chance"] == 95.0 and not r["ticket"] and inv.count_of("forge_ticket") == 2,
+		"TICKET: a failed 4 -> 5 drops one level as ever - that step cannot destroy the piece, so the ticket is neither needed nor used")
+	blade.plus = 12
+	var gold0: int = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng)
+	_check(int(r["result"]) == Inventory.Forge.BROKEN and inv.stack_at(sword_ref) == null and inv.count_of("forge_ticket") == 2,
+		"TICKET: not asking for the ticket, a failed 12 -> 13 destroys the weapon although two tickets sit in the bag")
+	_check(inv.add(sword) == 0 and inv.stack_at(sword_ref) != null, "TICKET: a new sword takes the empty slot")
+	blade = inv.stack_at(sword_ref)
+	blade.plus = 12
+	gold0 = inv.gold
+	var scrap0: int = inv.count_of("iron_scrap")
+	rng.seed = fail_seed
+	r = inv.enhance(sword_ref, rng, true)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and int(r["plus"]) == 0 and blade.plus == 0 and r["ticket"] and inv.count_of("forge_ticket") == 1
+		and inv.gold == gold0 - int(GearDB.enhance_cost(sword, 12)["gold"]) and inv.count_of("iron_scrap") == scrap0 - int(GearDB.enhance_cost(sword, 12)["materials"]["iron_scrap"]),
+		"TICKET: a failed 12 -> 13 with a ticket leaves the weapon at +0 instead of destroying it, uses up one ticket, and still costs the gold and scrap")
+	blade.plus = 12
+	gold0 = inv.gold
+	scrap0 = inv.count_of("iron_scrap")
+	rng.seed = pass_seed
+	r = inv.enhance(sword_ref, rng, true)
+	_check(int(r["result"]) == Inventory.Forge.OK and blade.plus == 13 and int(r["plus"]) == 13 and not r["ticket"] and inv.count_of("forge_ticket") == 1
+		and inv.gold == gold0 - int(GearDB.enhance_cost(sword, 12)["gold"]) and inv.count_of("iron_scrap") == scrap0 - int(GearDB.enhance_cost(sword, 12)["materials"]["iron_scrap"]),
+		"TICKET: a success at 12 -> 13 costs the gold and the scrap but no ticket - it is used up only by a failure")
+	inv.add(sword)
+	var spare := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).def == sword and inv.stack_at(ref).plus == 0:
+			spare = ref
+	var spare_blade: ItemStack = inv.stack_at(spare)
+	spare_blade.plus = 12
+	inv.take_items("forge_ticket", 9)
+	gold0 = inv.gold
+	scrap0 = inv.count_of("iron_scrap")
+	rng.seed = fail_seed
+	r = inv.enhance(spare, rng, true)
+	_check(spare.index >= 0 and int(r["result"]) == Inventory.Forge.NO_TICKET and int(r["plus"]) == 12 and spare_blade.plus == 12 and r["chance"] == 25.0 and inv.gold == gold0 and inv.count_of("iron_scrap") == scrap0,
+		"TICKET: asked for a ticket with none in the bag - nothing happens at all (NO_TICKET): no roll, no cost")
+	rng.seed = fail_seed
+	r = inv.enhance(spare, rng)
+	_check(int(r["result"]) == Inventory.Forge.BROKEN and inv.stack_at(spare) == null, "TICKET: the same step without a ticket is the old rule - destroyed")
+
+	# ---- 增幅: 红字(实例上的一个字段)、走增幅的表和花费
+	var red := ItemStack.new(sword)
+	_check(not red.amplified() and red.amplify_stats().is_empty() and red.to_save() == {"id": "iron_sword", "count": 1}, "AMPLIFY: a fresh piece has no red letter and saves as before")
+	red.amplify = "str"
+	_check(red.amplified() and red.amplify_stats().is_empty() and red.to_save() == {"id": "iron_sword", "count": 1, "amplify": "str"}, "AMPLIFY: the red letter alone is saved with the piece and gives nothing until it is amplified")
+	red.plus = 3
+	var back := ItemStack.from_save(red.to_save())
+	_check(red.amplify_stats() == {"str": 7} and red.enhance_stats() == {"ignore_atk": 10, "ignore_matk": 10} and back.amplify == "str" and back.plus == 3 and back.amplify_stats() == {"str": 7}
+		and red.split(1).amplify == "str" and GearDB.kind_of(red) == amp and GearDB.kind_of(ItemStack.new(sword)) == GearDB.Kind.ENHANCE,
+		"AMPLIFY: at +3 the red letter adds Strength 7 on top of what reinforcing gives; the save round trip and a split copy carry it; an amplified piece goes by the amplify table")
+	var changes := [0]
+	inv.changed.connect(func() -> void: changes[0] += 1)
+	var ring_ref := Inventory.Ref.bag("equipment", 2)
+	changes[0] = 0
+	_check(not inv.give_amplify(Inventory.Ref.equip("title"), "str") and not inv.give_amplify(Inventory.Ref.bag("consumable", 0), "str") and not inv.give_amplify(Inventory.Ref.bag("equipment", 17), "str")
+		and not inv.give_amplify(ring_ref, "luck") and changes[0] == 0, "AMPLIFY: a title, a consumable, an empty slot and an attribute that does not exist take no red letter - nothing changes")
+	_check(inv.give_amplify(ring_ref, "str") and inv.stack_at(ring_ref).amplify == "str" and changes[0] == 1 and not inv.give_amplify(ring_ref, "str") and changes[0] == 1
+		and inv.give_amplify(ring_ref, "int") and inv.stack_at(ring_ref).amplify == "int" and changes[0] == 2,
+		"AMPLIFY: the red letter goes on (one changed); the same attribute again changes nothing; another attribute replaces it")
+	inv.stack_at(ring_ref).plus = 3
+	var t0: Dictionary = inv.stat_totals()
+	var worn_ring := Inventory.Ref.equip("ring")
+	_check(inv.equip_from(ring_ref) and inv.stack_at(worn_ring).amplify == "int" and int(inv.stat_totals().get("int", 0)) - int(t0.get("int", 0)) == 7
+		and int(inv.stat_totals().get("ignore_atk", 0)) == int(t0.get("ignore_atk", 0)) and float(inv.stat_totals().get("mdef", 0.0)) - float(t0.get("mdef", 0.0)) == 12.0,
+		"AMPLIFY: worn, an amplified +3 ring adds its red letter's Intelligence 7 to the character's stats on top of its reinforcement's 12 magic defence")
+	var rp: ItemStack = inv.stack_at(worn_ring)
+	rp.plus = 7
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(worn_ring, rng)
+	_check(int(r["result"]) == Inventory.Forge.NO_MATERIAL and rp.plus == 7 and inv.gold == gold0 and r["chance"] == 60.0,
+		"AMPLIFY: amplifying a +7 ring to +8 needs a Soul Essence - without one nothing happens (NO_MATERIAL); the chance is the amplify table's 60%")
+	inv.add(essence, 3)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(worn_ring, rng)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and int(r["plus"]) == 0 and rp.plus == 0 and not r["ticket"] and inv.count_of("soul_essence") == 1
+		and inv.gold == gold0 - int(GearDB.enhance_cost(ring, 7, amp)["gold"]),
+		"AMPLIFY: a failed amplify 7 -> 8 takes the ring back to +0 (reinforcing would only drop it one level) and costs the amplify price and its two essences")
+	rp.plus = 10
+	inv.add(ItemDB.item("forge_ticket"), 1)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(worn_ring, rng, true)
+	_check(int(r["result"]) == Inventory.Forge.NO_TICKET and rp.plus == 10 and inv.gold == gold0,
+		"AMPLIFY: a reinforce ticket does not protect an amplified piece - asked for a ticket with no amplify ticket in the bag, nothing happens (NO_TICKET)")
+	inv.add(ItemDB.item("amp_ticket"), 1)
+	inv.add(essence, 5)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(worn_ring, rng, true)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and int(r["plus"]) == 0 and r["ticket"] and rp.plus == 0 and inv.count_of("amp_ticket") == 0 and inv.count_of("forge_ticket") == 1
+		and inv.gold == gold0 - int(GearDB.enhance_cost(ring, 10, amp)["gold"]),
+		"AMPLIFY: with an amplify ticket a failed 10 -> 11 leaves the ring at +0, uses up that ticket and costs the amplify price - the reinforce ticket is untouched")
+	inv.add(ring)
+	var bare := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).def == ring and inv.stack_at(ref).amplify == "":
+			bare = ref
+	# 两张表只有 +3 -> +4 这一步的成功率不一样(强化 95 / 增幅 100): 拿它分得出走的是哪一张
+	inv.stack_at(bare).plus = 3
+	inv.add(ItemDB.item("iron_scrap"), 10)
+	rng.seed = fail_seed
+	r = inv.enhance(bare, rng)
+	_check(int(r["result"]) == Inventory.Forge.FAILED and inv.stack_at(bare).plus == 2 and r["chance"] == 95.0,
+		"AMPLIFY: the same ring without a red letter is reinforced by the reinforce table - 3 -> 4 is the reinforce table's 95% and a failure only drops it to +2")
+	rp.plus = 3
+	inv.take_items("soul_essence", 99)
+	gold0 = inv.gold
+	rng.seed = fail_seed
+	r = inv.enhance(worn_ring, rng)
+	_check(int(r["result"]) == Inventory.Forge.NO_MATERIAL and rp.plus == 3 and inv.gold == gold0 and r["chance"] == 100.0,
+		"AMPLIFY: the same step on the amplified ring goes by the amplify table - 100% there, and it needs an essence, so without one nothing happens")
+	# 卖掉的增幅装备: 回购列表里带着红字和等级, 买回来还在
+	inv.add_stack(red)
+	var sold := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).amplify == "str":
+			sold = ref
+	_check(sold.index >= 0 and inv.sell("forge", sold) == Inventory.Trade.OK and str(inv.buyback_of("forge")[0].get("amplify", "")) == "str" and int(inv.buyback_of("forge")[0].get("plus", 0)) == 3
+		and inv.buy_back("forge", 0) == Inventory.Trade.OK, "AMPLIFY: selling an amplified piece keeps its red letter and level in the buy-back list, and it can be bought back")
+	var rebought := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).amplify == "str":
+			rebought = ref
+	_check(rebought.index >= 0 and inv.stack_at(rebought).plus == 3 and inv.stack_at(rebought).amplify_stats() == {"str": 7}, "AMPLIFY: bought back, it is the same +3 piece with its Strength red letter")
+
+	# ---- 存档: 红字跟着这一件; 写坏的丢掉、报出来; 增幅的装备上限看增幅那张表
+	var full := _sample_save()
+	var kept_inv := Inventory.new()
+	kept_inv.apply_starter(ItemDB.starter())
+	kept_inv.stack_at(Inventory.Ref.bag("equipment", 0)).amplify = "vit"
+	kept_inv.stack_at(Inventory.Ref.bag("equipment", 0)).plus = 3
+	(kept_inv.equipped["weapon"] as ItemStack).amplify = "str"
+	(kept_inv.equipped["weapon"] as ItemStack).plus = 13
+	full["player"]["inventory"] = kept_inv.to_save()
+	var fixed: Dictionary = SaveDB.sanitize(full)["player"]["inventory"]
+	var again := Inventory.new()
+	again.apply_save(fixed)
+	_check(SaveDB.errors.is_empty() and again.to_save() == kept_inv.to_save() and again.stack_at(Inventory.Ref.bag("equipment", 0)).amplify == "vit"
+		and again.stack_at(Inventory.Ref.bag("equipment", 0)).plus == 3 and (again.equipped["weapon"] as ItemStack).amplify == "str" and (again.equipped["weapon"] as ItemStack).plus == 13,
+		"GEAR SAVE: a red letter and its level go through the save and come back on the same pieces  %s" % str(SaveDB.errors))
+	var bad := _sample_save()
+	var bi: Dictionary = bad["player"]["inventory"]
+	(bi["bag"]["equipment"] as Array)[0] = {"id": "iron_sword", "count": 1, "plus": 3, "amplify": "luck"}
+	(bi["bag"]["equipment"] as Array)[1] = {"id": "iron_sword", "count": 1, "plus": 13, "amplify": "int"}
+	(bi["equipped"] as Dictionary)["title"] = {"id": "novice_medal", "count": 1, "amplify": "str"}
+	(bi["equipped"] as Dictionary)["ring"] = {"id": "copper_ring", "count": 1, "plus": 12, "amplify": "str"}
+	bi["buyback"] = {"forge": [{"id": "iron_sword", "count": 1, "plus": 5, "amplify": "spi", "total": 30}]}
+	var out: Dictionary = SaveDB.sanitize(bad)["player"]["inventory"]
+	_check(SaveDB.errors.size() == 3 and _reports(SaveDB.errors, "iron_sword 的红字('luck')不是四维的一种") and _reports(SaveDB.errors, "novice_medal 的红字('str')不是四维的一种")
+		and _reports(SaveDB.errors, "copper_ring 的强化等级(12)比 11 大, 夹到 11"),
+		"GEAR SAVE: a red letter that is not one of the four and one on a title are dropped with a report each, and a level above the top is pulled back  %s" % str(SaveDB.errors))
+	_check((out["bag"]["equipment"] as Array)[0] == {"id": "iron_sword", "count": 1, "plus": 3} and (out["bag"]["equipment"] as Array)[1] == {"id": "iron_sword", "count": 1, "plus": 13, "amplify": "int"}
+		and (out["equipped"] as Dictionary)["title"] == {"id": "novice_medal", "count": 1} and (out["equipped"] as Dictionary)["ring"] == {"id": "copper_ring", "count": 1, "plus": 11, "amplify": "str"}
+		and (out["buyback"] as Dictionary)["forge"] == [{"id": "iron_sword", "count": 1, "plus": 5, "amplify": "spi", "total": 30}],
+		"GEAR SAVE: the bad letters are dropped, the level is pulled back to the amplify table's top, and what was good (the +3, the int letter, the buy-back entry's spi letter) stays")
+
+
+# ---------------------------------------------------------------- 强化的进阶(任务 84): 界面
+## 提示框(强化加的是无视防御的攻击 / Amplify / 红字 / 增幅书)、增幅书选装备(红框 + 两行提示; 左键点一件 / Esc / 右键 / 关窗口取消)、
+## 铁匠铺强化页的保护券开关(提示框里用不用券、确认框、用券失败的那一句、没有券)、增幅的那一行和它的确认框、中文
+func _test_forge_ui() -> void:
+	var main := await _spawn()
+	var game := _game(main)
+	var player := _player(main)
+	var inv := player.inventory
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var tooltip: PanelContainer = items._tooltip
+	var texts := func(box: Control) -> PackedStringArray:
+		var out := PackedStringArray()
+		for l in box.get_children():
+			out.append((l as Label).text)
+		return out
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+	# 正在选装备的是不是这一格(Ref 是对象, 按格子比; lambda 捕获的是创建那一刻的值, 所以把格子传进去)
+	var picking := func(ref: Inventory.Ref) -> bool:
+		var now: Inventory.Ref = items.targeting()
+		return now != null and ref != null and now.key() == ref.key()
+
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	# ---- 提示框: 强化加的是无视防御的攻击
+	var sword := Inventory.Ref.bag("equipment", 0)
+	var s: ItemStack = inv.stack_at(sword)
+	s.plus = 3
+	inv.changed.emit()
+	await _mouse_move(at.call(sword))
+	_check(tooltip.visible and items._tt_name.text == "+3 Iron Sword" and items._tt_enhance.text == "Reinforce +3: Physical Attack (Ignore Defense) +10 · Magic Attack (Ignore Defense) +10"
+		and items._tt_enhance.get_theme_color("font_color") == UiKit.KEY, "FORGE UI: a reinforced weapon's tooltip lists the attack that ignores defence, in the reinforce colour")
+
+	# ---- 增幅书: 提示框、选装备
+	inv.add(ItemDB.item("amp_book"), 2)
+	var medal_worn: bool = inv.equip_from(_ref_of(inv, "novice_medal"))   # 称号槽开局是空的: 先把开局礼包里的徽章戴上, "称号不描红框"才不是一句空话
+	var book := _ref_of(inv, "amp_book")
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _mouse_move(at.call(book))
+	_check(tooltip.visible and items._tt_name.text == "Amplify Book" and items._tt_effect.text == "Use: Red letter: Strength" and items._tt_hint.text == "Right-click it then click a piece of gear  ·  drag out of the window to drop",
+		"FORGE UI: the amplify book's tooltip says what it writes and that a piece of gear has to be picked - not 'press a key to use'")
+	_check(medal_worn and items.targeting() == null and not items.slot_view(Inventory.Ref.equip("weapon")).targetable and not items.slot_view(Inventory.Ref.equip("title")).targetable
+		and items._hints[0].text == "Right-click: equip / use" and items._hints[1].text == "Shift + click: quick move", "FORGE UI: nothing is being picked: no red frame on the worn gear (the medal in the title slot included), the usual two hint lines")
+	var room0: Rect2 = items.slot_view(Inventory.Ref.equip("weapon")).get_global_rect()
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _step(1)
+	var room: Rect2 = items.slot_view(Inventory.Ref.equip("weapon")).get_global_rect()
+	_check(room == room0 and bool(picking.call(book)) and not tooltip.visible and items.slot_view(Inventory.Ref.equip("weapon")).targetable and not items.slot_view(Inventory.Ref.equip("title")).targetable
+		and not items.slot_view(book).targetable and items._hints[0].text == "Click gear: Strength" and items._hints[1].text == "Esc / right-click: cancel" and inv.count_of("amp_book") == 2 and items.hand() == null,
+		"FORGE UI: right-clicking the book starts picking - worn gear that can take the letter gets a red frame (the title and the book do not), the two hint lines say how to pick and how to cancel; no book is spent yet")
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+	await _step(1)
+	var framed: bool = bool(picking.call(book)) and items.slot_view(sword).targetable
+	s.amplify = "str"
+	inv.changed.emit()
+	_check(framed and not items.slot_view(sword).targetable, "FORGE UI: the picking survives changing page - a piece that already carries the same red letter gets no frame")
+	await _mouse_click(at.call(sword))
+	_check(items.targeting() == null and inv.count_of("amp_book") == 2 and items.hand() == null and items._hints[0].text == "Right-click: equip / use",
+		"FORGE UI: clicking a piece that cannot take it ends the picking - nothing goes into the hand, no book is spent")
+	s.amplify = ""
+	inv.changed.emit()
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _press("ui_cancel")
+	_check(items.targeting() == null and items.is_open() and inv.count_of("amp_book") == 2, "FORGE UI: Esc ends the picking and leaves the window open")
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _step(1)
+	await _mouse_move(OUTSIDE)
+	var takes_mouse: bool = bool(picking.call(book)) and items._backdrop.mouse_filter == Control.MOUSE_FILTER_STOP
+	await _mouse_down(OUTSIDE)
+	_check(takes_mouse, "FORGE UI: while picking, the full-screen layer takes the mouse (a click outside every window reaches it)")
+	await _mouse_up(OUTSIDE)
+	_check(items.targeting() == null and items.is_open() and inv.count_of("amp_book") == 2 and items._hints[0].text == "Right-click: equip / use",
+		"FORGE UI: a click outside every window ends the picking; the window stays open, no book is spent")
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+	await _mouse_click(at.call(sword), MOUSE_BUTTON_RIGHT)
+	var still_worn: bool = inv.stack_at(Inventory.Ref.equip("weapon")).def.id == "training_sword"
+	_check(items.targeting() == null and inv.count_of("amp_book") == 2 and still_worn and s.plus == 3, "FORGE UI: a right-click ends it too - and does not equip what was under the mouse")
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _press("toggle_inventory")
+	var closed: bool = items.targeting() == null and not items.is_open()
+	await _press("toggle_inventory")
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	inv.take_items("amp_book", 9)
+	_check(closed and items.targeting() == null and items._hints[0].text == "Right-click: equip / use", "FORGE UI: closing the window ends the picking; so does the book leaving its slot")
+	inv.add(ItemDB.item("amp_book"), 2)
+	book = _ref_of(inv, "amp_book")
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())
+	await _mouse_click(at.call(sword))
+	_check(items.targeting() == null and s.amplify == "str" and inv.count_of("amp_book") == 1 and items.hand() == null and not items.slot_view(sword).targetable
+		and items._hints[0].text == "Right-click: equip / use" and items.slot_view(sword).plus_text() == "+3",
+		"FORGE UI: left-clicking a framed piece uses the book on it: the red letter is written, one book is gone, the picking ends")
+	await _mouse_move(at.call(sword))
+	_check(tooltip.visible and items._tt_enhance.text == "Amplify +3: Physical Attack (Ignore Defense) +10 · Magic Attack (Ignore Defense) +10 · Strength +7" and items._tt_enhance.get_theme_color("font_color") == ItemSlot.RED_LETTER,
+		"FORGE UI: an amplified piece's tooltip says Amplify +3 with what reinforcing gives and the red letter's attribute, in red")
+	inv.add(ItemDB.item("copper_ring"))
+	var fresh := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).def.id == "copper_ring" and inv.stack_at(ref).plus == 0:
+			fresh = ref
+	inv.stack_at(fresh).amplify = "int"
+	inv.changed.emit()
+	await _mouse_move(at.call(fresh))
+	_check(tooltip.visible and items._tt_enhance.text == "Red letter: Intelligence" and items.slot_view(fresh).plus_text() == "",
+		"FORGE UI: a piece that has its red letter but no level yet says only which attribute the letter is; no level in its corner")
+
+	# ---- 铁匠铺: 保护券。掷出来一定成 / 一定败的种子(界面用的是全局的随机数)
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_inventory")
+	var shop_ui: ShopUI = main.get_node("ShopUI")
+	var town := game.place as PlaceMap
+	var west := town.place_at(Vector2i(-1, 0))
+	town.jump_to(west.cell)
+	await _step(2)
+	var smith := _npc_of(west, "Blacksmith")
+	player.global_position = smith.global_position + Vector2(70.0, 50.0)
+	await _step(2)
+	game.open_shop("forge")
+	await _step(2)
+	var row_at := func(index: int) -> Vector2:
+		shop_ui._scroll.scroll_vertical = maxi(0, index * 33 - 66)
+		await get_tree().process_frame
+		return shop_ui.row(index).get_global_rect().get_center()
+	var hover_row := func(index: int) -> void:
+		await _mouse_move(OUTSIDE)
+		await _mouse_move(await row_at.call(index))
+	var click_row := func(index: int) -> void:
+		await _mouse_move(OUTSIDE)
+		await _mouse_click(await row_at.call(index))
+		await _step(1)
+	var row_of := func(id: String) -> int:
+		for i in shop_ui.row_count():
+			if shop_ui.row(i).def.id == id:
+				return i
+		return -1
+	var pass_seed := 0
+	var fail_seed := 0
+	for k in range(1, 20000):
+		seed(k)
+		var roll := randf()
+		if roll > 0.999 and fail_seed == 0:
+			fail_seed = k
+		if roll < 0.001 and pass_seed == 0:
+			pass_seed = k
+		if pass_seed != 0 and fail_seed != 0:
+			break
+	await _mouse_click(shop_ui.tab_button(4).get_global_rect().get_center())
+	await _step(1)
+	var tb: Button = shop_ui.ticket_button()
+	_check(shop_ui.tab() == ShopUI.Tab.ENHANCE and tb.is_visible_in_tree() and tb.disabled and tb.text == "Protection tickets: ON",
+		"FORGE UI: the Reinforce page has the Protection tickets switch by the title - ON, greyed out while no ticket is in the bag")
+	await _mouse_click(shop_ui.tab_button(3).get_global_rect().get_center())
+	await _step(1)
+	var off_page: bool = not tb.is_visible_in_tree()
+	await _mouse_click(shop_ui.tab_button(4).get_global_rect().get_center())
+	await _step(1)
+	var w: ItemStack = inv.stack_at(Inventory.Ref.equip("weapon"))
+	w.plus = 12
+	inv.add(ItemDB.item("iron_scrap"), 9)
+	inv.add_gold(5000)
+	inv.changed.emit()
+	var wi: int = row_of.call("training_sword")
+	await hover_row.call(wi)
+	_check(off_page and pass_seed != 0 and fail_seed != 0 and texts.call(items._tt_extra) == PackedStringArray(["Success rate  25%", "On failure: the item is destroyed", "Protection ticket  ·  none in the bag"]),
+		"FORGE UI: other pages do not show the switch; back on Reinforce, a +12 weapon with no ticket in the bag reads as before, plus 'none in the bag'")
+	inv.add(ItemDB.item("forge_ticket"), 2)
+	inv.changed.emit()
+	await hover_row.call(wi)
+	_check(not tb.disabled and tb.text == "Protection tickets: ON" and texts.call(items._tt_extra) == PackedStringArray(["Success rate  25%", "On failure: back to +0", "Protection ticket  ·  used only if it fails  ·  2 in the bag"]),
+		"FORGE UI: with two tickets and the switch on, the step is 'back to +0' and the tooltip says a ticket is used only if it fails, and how many are in the bag")
+	await _mouse_click(tb.get_global_rect().get_center())
+	await _step(1)
+	await hover_row.call(wi)
+	_check(tb.text == "Protection tickets: OFF" and texts.call(items._tt_extra) == PackedStringArray(["Success rate  25%", "On failure: the item is destroyed", "Protection ticket  ·  not used  ·  2 in the bag"]),
+		"FORGE UI: switching it off: the step destroys again and the tooltip says the tickets are not used")
+	await click_row.call(wi)
+	var asked_plain: bool = shop_ui.confirm_open() and shop_ui.confirm_title_text() == "Reinforce this item?" and shop_ui.confirm_hint_text() == "Success rate 25%. If it fails, the item is destroyed."
+	await _mouse_click(shop_ui.confirm_cancel().get_global_rect().get_center())
+	var cancelled: bool = not shop_ui.confirm_open()
+	await _mouse_click(tb.get_global_rect().get_center())
+	await _step(1)
+	await click_row.call(wi)
+	_check(asked_plain and cancelled and shop_ui.confirm_open() and shop_ui.confirm_title_text() == "Reinforce this item?" and shop_ui.confirm_name_text() == "+12 Training Sword"
+		and shop_ui.confirm_hint_text() == "Success rate 25%. If it fails, the item drops to +0 and a protection ticket is used up." and shop_ui.confirm_yes().text == "Reinforce" and w.plus == 12,
+		"FORGE UI: off, the confirmation is the old one; on, it says a failure takes the piece to +0 and uses up a ticket")
+	var gold0: int = inv.gold
+	seed(fail_seed)
+	shop_ui._confirm_go()
+	_check(not shop_ui.confirm_open() and w.plus == 0 and inv.count_of("forge_ticket") == 1 and inv.gold == gold0 - 170
+		and shop_ui.status_text() == "Reinforce failed  +0  ·  protection ticket used", "FORGE UI: confirming a failing roll with a ticket: the weapon is back at +0, one ticket gone, the gold is paid and the status line says so")
+	w.plus = 12
+	inv.changed.emit()
+	await click_row.call(wi)
+	inv.take_items("forge_ticket", 9)
+	gold0 = inv.gold
+	seed(fail_seed)
+	shop_ui._confirm_go()
+	_check(w.plus == 12 and inv.gold == gold0 and shop_ui.status_text() == "No protection ticket",
+		"FORGE UI: the ticket gone while the confirmation was open (used elsewhere): nothing is reinforced or paid and the status line says there is no protection ticket")
+	w.plus = 0
+	inv.changed.emit()
+
+	# ---- 增幅的装备在强化页上
+	var ai: int = row_of.call("iron_sword")
+	await hover_row.call(ai)
+	_check(ai >= 0 and shop_ui.row(ai).name_text() == "+3 Iron Sword" and shop_ui.row(ai).note_text() == "→ +4  ·  Amplify" and shop_ui.row(ai).right_text() == "100%  ·  192 G + 2 Soul Essence"
+		and shop_ui.row(ai).too_dear and texts.call(items._tt_extra) == PackedStringArray(["Amplify  ·  Strength +7  →  +9", "Success rate  100%"])
+		and items._tt_enhance.text == "Amplify +3: Physical Attack (Ignore Defense) +10 · Magic Attack (Ignore Defense) +10 · Strength +7"
+		and items._tt_price.text == "Cost  192 G + 2 Soul Essence",
+		"FORGE UI: an amplified piece on the Reinforce page is marked Amplify and priced by the amplify table - Soul Essences it does not have yet, so the line counts as too dear; its tooltip shows the red letter now and after, the Amplify line in red, and its price line is the amplify price")
+	seed(pass_seed)
+	shop_ui._reinforce_now(sword, false)
+	_check(s.plus == 3 and shop_ui.status_text() == "Not enough Soul Essence",
+		"FORGE UI: trying it without the essences it needs: nothing is done, and the status line names the missing material of the amplify table")
+	inv.add(ItemDB.item("soul_essence"), 9)
+	inv.changed.emit()
+	var affordable: bool = not shop_ui.row(ai).too_dear
+	gold0 = inv.gold
+	seed(pass_seed)
+	shop_ui._reinforce_now(sword, false)
+	_check(affordable and s.plus == 4 and shop_ui.status_text() == "Amplified  +4" and inv.count_of("soul_essence") == 7 and inv.gold == gold0 - 192,
+		"FORGE UI: with the essences in the bag the line is affordable; reinforcing it amplifies - two essences and 192 G gone, the status line says Amplified")
+	s.plus = 10
+	inv.add(ItemDB.item("amp_ticket"), 1)
+	inv.changed.emit()
+	await hover_row.call(ai)
+	_check(shop_ui.row(ai).note_text() == "→ +11  ·  Amplify" and shop_ui.row(ai).right_text() == "40%  ·  360 G + 2 Soul Essence"
+		and texts.call(items._tt_extra) == PackedStringArray(["Amplify  ·  Strength +29  →  +33", "Success rate  40%", "On failure: back to +0", "Protection ticket  ·  used only if it fails  ·  1 in the bag"])
+		and inv.count_of("forge_ticket") == 0 and not tb.disabled,
+		"FORGE UI: an amplified piece at +10 is at the step that can destroy it - the tooltip shows the red letter now and next, the chance, what a failure does with the ticket, and how many amplify tickets are in the bag; with only an amplify ticket in the bag the switch stays lit")
+	await click_row.call(ai)
+	_check(shop_ui.confirm_open() and shop_ui.confirm_title_text() == "Amplify this item?" and shop_ui.confirm_name_text() == "+10 Iron Sword" and shop_ui.confirm_yes().text == "Amplify"
+		and shop_ui.confirm_hint_text() == "Success rate 40%. If it fails, the item drops to +0 and a protection ticket is used up.",
+		"FORGE UI: the step that can destroy an amplified piece asks 'Amplify this item?' - and says a failure takes it to +0 and uses up a ticket")
+	seed(fail_seed)
+	shop_ui._confirm_go()
+	_check(not shop_ui.confirm_open() and s.plus == 0 and inv.count_of("amp_ticket") == 0 and shop_ui.status_text() == "Amplify failed  +0  ·  protection ticket used",
+		"FORGE UI: confirming a failing roll with an amplify ticket: back to +0, the ticket is gone, the status line says so")
+	s.plus = 10
+	inv.add(ItemDB.item("forge_ticket"), 1)
+	inv.changed.emit()
+	await hover_row.call(ai)
+	var no_amplify_ticket: bool = texts.call(items._tt_extra) == PackedStringArray(["Amplify  ·  Strength +29  →  +33", "Success rate  40%", "On failure: the item is destroyed", "Protection ticket  ·  none in the bag"])
+	seed(fail_seed)
+	shop_ui._reinforce_now(sword, true)
+	var refused: bool = s.plus == 10 and shop_ui.status_text() == "No protection ticket"
+	seed(fail_seed)
+	shop_ui._reinforce_now(sword, false)
+	_check(no_amplify_ticket and refused and inv.stack_at(sword) == null and shop_ui.status_text() == "Amplify failed  ·  the item was destroyed",
+		"FORGE UI: a reinforce ticket in the bag does not protect an amplified piece - 'none in the bag'; asked for a ticket anyway nothing happens; without one a failing amplify destroys the piece")
+
+	# ---- 中文
+	inv.add(ItemDB.item("iron_sword"))
+	var zh_piece := Inventory.Ref.bag("equipment", -1)
+	for ref in inv.equipment_refs(true):
+		if inv.stack_at(ref).def.id == "iron_sword":
+			zh_piece = ref
+	inv.stack_at(zh_piece).plus = 3
+	inv.stack_at(zh_piece).amplify = "str"
+	inv.changed.emit()
+	await _press("switch_language")
+	await _press("toggle_inventory")
+	await _mouse_move(at.call(zh_piece))
+	var zh_tip: bool = I18n.current() == "zh_CN" and items._tt_enhance.text == "增幅 +3: 无视防御的物理攻击力 +10 · 无视防御的魔法攻击力 +10 · 力量 +7"
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())
+	await _mouse_move(at.call(book))
+	var zh_book: bool = items._tt_effect.text.ends_with("红字: 力量") and items._tt_hint.text.begins_with("右键一下再左键点一件装备")
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	var zh_hints: bool = items._hints[0].text == "左键点装备: 力量" and items._hints[1].text == "Esc / 右键: 取消"
+	await _mouse_click(at.call(book), MOUSE_BUTTON_RIGHT)
+	await _press("toggle_inventory")
+	_check(zh_tip and zh_book and zh_hints and tb.is_visible_in_tree() and tb.text == "保护券: 开",
+		"FORGE UI (Chinese): the Amplify line, the book's tooltip, the two picking hints and the switch by the title")
+	await _press("switch_language")
+	_check(I18n.current() == "en", "FORGE UI (Chinese): back to English")
+	await _drop(main)
+
+	# ---- 截图脚本要能编译(同任务 80 ~ 83)
 	var capture: GDScript = load("res://tests/capture.gd")
 	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
 

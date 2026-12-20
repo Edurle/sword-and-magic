@@ -8,15 +8,18 @@ extends CanvasLayer
 ##   左键             拿起 / 放下: 手里的物品跟着鼠标走; 再点一格, 空格就放下, 同种物品合并, 不同的话互换;
 ##                    手里拿着东西时点窗口外面, 或者按下后拖出窗口松开 = 扔到地上(脚前)。
 ##                    稀有及以上扔之前先弹确认框。拖到开着的商店窗口上松开 = 卖给商店(ItemUI.sell_target, 规则在 ShopUI)
-##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来; 手里拿着东西时点窗口外面 = 收回
+##   右键             物品栏里的装备穿上 / 消耗品用一个 / 装备槽里的脱下来; 手里拿着东西时点窗口外面 = 收回。
+##                    增幅书(任务 84)是选目标的: 右键一下进入"选一件装备", 再左键点物品栏装备页 / 纸娃娃上的一件(能打的格子描红框)——
+##                    Esc / 右键 / 点到别的格子取消(见 _targeting / _on_slot_clicked / _write_hints)
 ##   Shift + 左键     快速移动: 物品栏里的装备 -> 部位, 部位 -> 物品栏, 物品栏和快捷栏之间的消耗品
 ##   整理 Sort        把这一页排好
 ##   拖 EQUIPMENT 标题  把窗口拖走(位置记在设置文件里; 右键点标题回默认的地方, 见 UiWindow)
 ## 物品栏那一列最下面一行靠右是身上带着的金币(和 DNF 一样金币不是物品, 写在物品栏窗口里)。
 ## 物品栏的行(和 DNF 一样一开始没全开): 没扩充到的行画得暗一截、中间一把锁(ItemSlot.locked, 开了几行在 Inventory.open_rows),
 ## 鼠标停在锁着的格子上提示框只写一句怎么开; 锁着的格子不接鼠标。
-## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
-## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set); 带护盾的装备(任务 81)在属性那一块里每种护盾一行、带属性攻击的(任务 82)多一行(见 _fill_stats)。
+## 强化过的装备角上写强化等级(+3, ItemSlot.plus_text; 增幅的——打了红字的——是红字, 任务 84), 磨损了(耐久 0)的图标泛红; 提示框里装备多写: 强化加的属性、耐久、所属套装
+## (现在穿着几件 / 套装效果; 见 _tt_enhance / _tt_durability / _tt_set); 增幅的写"Amplify +n: 强化加的属性 · 红字"(刚打了红字还没增幅的写 Red letter: 哪一种四维);
+## 带护盾的装备(任务 81)在属性那一块里每种护盾一行、带属性攻击的(任务 82)多一行(见 _fill_stats)。
 ## 别的界面借提示框时可以带上自己的一块( extra: 商店里
 ## 写修理的价钱 / 强化的成功率, 见 show_item_tooltip), 外面那一块变了把它再调一遍就是重写。
 ## 提示框别的界面也借来用(商店的货单, 见 show_item_tooltip): 跟着鼠标走、不去压窗口带的最下面的操作提示和底部那一排(UiKit.place_tooltip)。
@@ -67,6 +70,9 @@ var _slots: Dictionary = {}
 var _quick_views: Array[ItemSlot] = []
 ## 拿在手里的物品的来源格; null = 手里没东西
 var _hand: Inventory.Ref = null
+## 增幅书"选一件装备"(任务 84): _targeting 是那本书在哪一格(右键了它); null = 没在选。
+## 选的时候左键点到一件装备 = 把书用在它身上(Player.use_amplify_book), 别的点击 / Esc / 关窗口 / 书没了 = 取消
+var _targeting: Inventory.Ref = null
 var _held_view: ItemSlot
 var _tooltip: PanelContainer
 var _hovered: ItemSlot = null
@@ -162,8 +168,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_inventory") or (event.is_action_pressed("ui_cancel") and _window.visible):
-		# Esc 一次只关一个窗口: 关掉了物品栏就不再传给别的界面(技能窗口再按一次 Esc 才关)
+		# Esc 一次只关一个窗口: 关掉了物品栏就不再传给别的界面(技能窗口再按一次 Esc 才关)。
+		# 增幅书正选着装备的时候 Esc 只是取消选(窗口留着; 任务 84)
 		var was_open := _window.visible
+		if event.is_action_pressed("ui_cancel") and _targeting != null:
+			cancel_targeting()
+			get_viewport().set_input_as_handled()
+			return
 		toggle_window()
 		if event.is_action_pressed("ui_cancel") and was_open:
 			get_viewport().set_input_as_handled()
@@ -171,12 +182,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("quick_%d" % (i + 1)):
 			player.use_consumable(Inventory.Ref.quick(i))
 
-## 开 / 关物品栏窗口。关的时候手里的物品收回原来的格子
+## 开 / 关物品栏窗口。关的时候手里的物品收回原来的格子、增幅书不选了(任务 84)
 func toggle_window() -> void:
 	if _window.visible:
 		_hand = null
 		_tooltip.visible = false
 		cancel_confirm()
+		cancel_targeting()
 	_window.visible = not _window.visible
 	_refresh()
 
@@ -190,6 +202,17 @@ func quick_bar() -> Control:
 ## 丢弃确认框是否开着
 func confirm_open() -> bool:
 	return _confirm.visible
+
+## 增幅书是不是正选着装备(任务 84); 是的话返回那本书在哪一格
+func targeting() -> Inventory.Ref:
+	return _targeting
+
+## 增幅书不选了(任务 84): 窗口最下面两行提示换回来
+func cancel_targeting() -> void:
+	if _targeting == null:
+		return
+	_targeting = null
+	_write_hints()
 
 ## 现在手里的物品的来源格, 没有返回 null
 func hand() -> Inventory.Ref:
@@ -213,10 +236,16 @@ func _inside_ui(pos: Vector2) -> bool:
 	return false
 
 ## 这一层铺满屏幕、压在别的界面(技能窗口 / 技能栏 / 人物属性窗口)上面, 所以点在那些面板上也是这里收到:
-## 它们算"窗口里面"(和拖动松开那条路一样, 见 _on_slot_released), 不扔
+## 它们算"窗口里面"(和拖动松开那条路一样, 见 _on_slot_released), 不扔。增幅书选装备的时候(任务 84)这一层也接着鼠标: 点到外面 = 不选了
 func _on_backdrop_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed or _hand == null:
+	if mb == null or not mb.pressed:
+		return
+	if _hand == null:
+		if _targeting != null:
+			if not _inside_ui(mb.position) or mb.button_index != MOUSE_BUTTON_LEFT:
+				cancel_targeting()   # 选装备的时候点到窗口外面 / 右键: 不选了(点到别的界面的面板上不管)
+				_refresh()
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		if _inside_ui(mb.position):
@@ -242,6 +271,14 @@ func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) ->
 	var ref: Inventory.Ref = view.get_meta("ref")
 	if view.locked:
 		return   # 物品栏里锁着的格子: 什么都不做(手里拿着的东西也还拿着)
+	if _targeting != null:
+		# 增幅书选装备(任务 84): 左键点到一件能打的装备 = 用在它身上; 点到别的格子 / 右键 = 不选了
+		var book := _targeting
+		cancel_targeting()
+		if mouse_button == MOUSE_BUTTON_LEFT and view.targetable:
+			player.use_amplify_book(book, ref)
+		_refresh()
+		return
 	if mouse_button == MOUSE_BUTTON_LEFT:
 		if _hand != null:
 			# 手里有东西: 点到哪就往哪放, 点回来源格是收回
@@ -313,7 +350,7 @@ func _confirm_drop() -> void:
 		player.drop_from_inventory(ref)
 	_refresh()
 
-## 右键: 物品栏 / 快捷栏里的装备穿上, 消耗品用一个; 装备槽里的脱下来
+## 右键: 物品栏 / 快捷栏里的装备穿上, 消耗品用一个; 装备槽里的脱下来。增幅书(任务 84)右键是开始选装备
 func _activate(ref: Inventory.Ref) -> void:
 	var stack := inventory.stack_at(ref)
 	if stack == null:
@@ -326,7 +363,12 @@ func _activate(ref: Inventory.Ref) -> void:
 				ItemDef.Type.EQUIPMENT:
 					inventory.equip_from(ref)
 				ItemDef.Type.CONSUMABLE:
-					player.use_consumable(ref)
+					if stack.def.effect.has("amplify"):
+						_targeting = ref   # 增幅书: 先选一件装备(快捷栏上按数字键用不了它)
+						_tooltip.visible = false
+						_write_hints()
+					else:
+						player.use_consumable(ref)
 
 ## Shift + 左键: 装备 <-> 部位, 消耗品 <-> 快捷栏
 func _quick_move(ref: Inventory.Ref) -> void:
@@ -367,9 +409,12 @@ func _refresh() -> void:
 		return
 	if _hand != null and inventory.stack_at(_hand) == null:
 		_hand = null   # 来源格空了(比如那个物品被用掉了)
-	# 手里拿着物品时铺满屏幕的那一层才接鼠标(扔手里的物品); 没拿着就不挡下面的界面
-	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP if _hand != null else Control.MOUSE_FILTER_IGNORE
+	if _targeting != null and inventory.stack_at(_targeting) == null:
+		cancel_targeting()   # 增幅书不在那一格了(任务 84): 不选了
+	# 手里拿着物品时铺满屏幕的那一层才接鼠标(扔手里的物品); 没拿着就不挡下面的界面。增幅书选装备的时候也要接(点到外面 = 不选了)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP if (_hand != null or _targeting != null) else Control.MOUSE_FILTER_IGNORE
 	_sync_pin()
+	var book: ItemStack = inventory.stack_at(_targeting) if _targeting != null else null
 	for key in _slots:
 		var view: ItemSlot = _slots[key]
 		var ref: Inventory.Ref = view.get_meta("ref")
@@ -377,6 +422,10 @@ func _refresh() -> void:
 		view.locked = ref.container == Inventory.Ref.BAG and ref.index >= inventory.open_rows * Inventory.TAB_GRID.x
 		view.stack = inventory.stack_at(ref)
 		view.held = _hand != null and _hand.key() == key
+		# 增幅书选装备(任务 84): 能打的格子描红框
+		view.targetable = book != null and view.stack != null and view.stack.def.type == ItemDef.Type.EQUIPMENT and GearDB.can_amplify(view.stack.def) \
+			and view.stack.amplify != str(book.def.effect.get("amplify", "")) \
+			and (ref.container == Inventory.Ref.EQUIP or ref.tab == ItemDB.TYPE_IDS[ItemDef.Type.EQUIPMENT])
 		if view.stack != null:
 			view.cooldown_total = view.stack.def.cooldown
 	var held := inventory.stack_at(_hand) if _hand != null else null
@@ -406,8 +455,7 @@ func retranslate() -> void:
 	for i in mini(_tab_buttons.size(), tabs.size()):
 		_tab_buttons[i].text = I18n.t(tabs[i]["name"])
 	_sort.text = I18n.t("Sort")
-	_hints[0].text = I18n.t("Right-click: equip / use")
-	_hints[1].text = I18n.t("Shift + click: quick move")
+	_write_hints()
 	_confirm_title.text = I18n.t("Drop this item?")
 	_confirm_hint.text = _confirm_hint_text()
 	_confirm_yes.text = I18n.t("Drop")
@@ -441,6 +489,26 @@ func _select_tab(i: int) -> void:
 
 func _on_sort() -> void:
 	inventory.sort_tab(ItemDB.tabs()[_tab]["id"])
+
+## 窗口最下面两行操作提示(已翻译): 平时是"右键: 穿上 / 使用""Shift + 左键: 快速移动"; 增幅书选装备的时候(任务 84)换成怎么选 / 怎么取消。
+## 换过去之后窗口不要跟着变窄(最下面这一行撑着窗口的宽, 一变格子就横着跳): 选装备的两行各至少占平时那一行的地方(按这一刻的字体量平时那两行, 见 _default_hint_width)
+func _write_hints() -> void:
+	if _targeting != null and inventory != null and inventory.stack_at(_targeting) != null:
+		var kind := str(inventory.stack_at(_targeting).def.effect.get("amplify", ""))
+		_hints[0].text = I18n.f("Click gear: %s", [ItemDB.stat_name(kind)]) if ItemDB.AMPLIFY_KINDS.has(kind) else I18n.t("Right-click: equip / use")
+		_hints[1].text = I18n.t("Esc / right-click: cancel")
+		for i in 2:
+			_hints[i].custom_minimum_size.x = _default_hint_width(i)
+	else:
+		for i in 2:
+			_hints[i].custom_minimum_size.x = 0.0
+		_hints[0].text = I18n.t("Right-click: equip / use")
+		_hints[1].text = I18n.t("Shift + click: quick move")
+
+## 平时那两行操作提示的第 i 行用现在的字体写出来多宽
+func _default_hint_width(i: int) -> float:
+	var text := I18n.t("Right-click: equip / use") if i == 0 else I18n.t("Shift + click: quick move")
+	return _hints[i].get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, _hints[i].get_theme_font_size("font_size")).x
 
 # ---------------------------------------------------------------- 提示框
 func _on_slot_hover(view: ItemSlot, over: bool) -> void:
@@ -515,11 +583,21 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	if _tt_stats.visible and _tt_def != def:
 		_tt_def = def
 		_fill_stats(def)
-	# 强化的加成 / 耐久 / 套装: 装备才有
+	# 强化的加成 / 耐久 / 套装: 装备才有。增幅的装备(打了红字, 任务 84)写 Amplify: 强化的加成 + 红字(这一行是红的, 同 DNF 的红字装备); 刚打了红字还没增幅的只写红字是哪一种
 	var bonus: Dictionary = stack.enhance_stats() if stack != null else {}
-	_tt_enhance.visible = not bonus.is_empty()
-	if _tt_enhance.visible:
-		_tt_enhance.text = I18n.f("Reinforce +%d: %s", [stack.plus, _stats_text(bonus)])
+	var red: Dictionary = stack.amplify_stats() if stack != null else {}
+	if stack != null and stack.amplified():
+		_tt_enhance.add_theme_color_override("font_color", ItemSlot.RED_LETTER)
+		if stack.plus > 0:
+			_tt_enhance.text = I18n.f("Amplify +%d: %s", [stack.plus, _stats_text(_merged(bonus, red))])
+			_tt_enhance.visible = true
+		else:
+			_tt_enhance.text = I18n.f("Red letter: %s", [ItemDB.stat_name(stack.amplify)])
+			_tt_enhance.visible = true
+	else:
+		_tt_enhance.add_theme_color_override("font_color", UiKit.KEY)
+		_tt_enhance.text = I18n.f("Reinforce +%d: %s", [stack.plus, _stats_text(bonus)]) if not bonus.is_empty() else ""
+		_tt_enhance.visible = not bonus.is_empty()
 	_tt_durability.visible = def != null and def.durability > 0
 	if _tt_durability.visible:
 		if stack != null and stack.is_broken():
@@ -553,6 +631,13 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
+
+## 两组属性并在一起(键相同的加起来)
+static func _merged(a: Dictionary, b: Dictionary) -> Dictionary:
+	var out := a.duplicate()
+	for key in b:
+		out[key] = float(out.get(key, 0.0)) + float(b[key])
+	return out
 
 ## 一组属性加成写成一行: "Physical Attack +9 · Magic Attack +9"(键的顺序同 ItemDB.STAT_INFO)
 func _stats_text(stats: Dictionary) -> String:
@@ -619,11 +704,14 @@ func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 			ItemDef.Type.EQUIPMENT:
 				use = I18n.t("Too high a level to equip yet") if _too_high(def) else I18n.t("Right-click to equip")
 			ItemDef.Type.CONSUMABLE:
-				var view: ItemSlot = _slots[ref.key()]
-				if view.key_label != "":
-					use = I18n.f("Press %s to use", [view.key_label])
+				if def.effect.has("amplify"):
+					use = I18n.t("Right-click it then click a piece of gear")   # 增幅书(任务 84): 要先选一件装备, 快捷栏上用不了
 				else:
-					use = I18n.t("Right-click to use")
+					var view: ItemSlot = _slots[ref.key()]
+					if view.key_label != "":
+						use = I18n.f("Press %s to use", [view.key_label])
+					else:
+						use = I18n.t("Right-click to use")
 	return I18n.f("%s  ·  drag out of the window to drop", [use])
 
 func _fill_stats(def: ItemDef) -> void:

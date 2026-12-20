@@ -38,6 +38,9 @@ static func call_(world: Node, arena: Arena, p_master: Player, def: AttackDef) -
 func inherit(from: Player) -> void:
 	_base["atk"] = float(from.attack_power)
 	_base["matk"] = float(from.magic_power)
+	# 无视防御的攻击(任务 84)也照抄: 召唤物打出的伤害里出自它的那一段同样不乘防御的减伤(它自己身上的减益不改这两个数, 不用记进 _base)
+	ignore_attack = from.ignore_attack
+	ignore_magic = from.ignore_magic
 	_base["hit"] = from.accuracy
 	# 暴击率也从 _base 里算(Monster._refresh_stats), 所以记在那儿: 物理的照抄人物的物理暴击率, 魔法的照抄人物的魔法暴击率
 	_base["crit"] = from.crit_rate

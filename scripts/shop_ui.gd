@@ -11,7 +11,9 @@ extends CanvasLayer
 ##   修理(Repair):   身上和物品栏里磨损了的装备, 一行一件: 现在的耐久 / 上限、修好要多少钱。左键修这一件, Repair all 一键全修
 ##   强化(Reinforce): 能强化的装备(到了顶的不列), 一行一件: 强化到几、成功率和花费(金币 + 材料)。
 ##                   左键强化一次: 成了 +1, 失败了按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花(和 DNF 一样)。
-##                   可能损坏的那一步先弹确认框
+##                   可能损坏的那一步先弹确认框。打了红字的装备是增幅(任务 84): 走增幅的那一套(成功率 / 花费 / 后果), 小字里写着 Amplify。
+##                   标题旁的 Protection tickets: ON / OFF 开着(身上有券的时候)= 会碎的那一步用着保护券(任务 84): 失败了归 0 不碎、用掉一张券, 成了不消耗;
+##                   提示框里写这一步用不用券、身上有几张
 ##   分解(Disassemble): 物品栏装备页里能拆的装备, 一行一件, 右边写能拆出什么。左键拆成材料; 稀有及以上先弹确认框
 ##   鼠标停在一行上: 物品栏界面的提示框显示这件东西的说明(强化过的带强化等级 / 耐久); 最下面一行是在这里怎么操作,
 ##   价钱那一行是它在这里的价钱(强化页是花费 + 成功率 + 失败的后果)。货单比窗口长的时候用鼠标滚轮滚; 换页回到顶上
@@ -76,6 +78,10 @@ var _status_time := 0.0
 var _hint: Label
 ## 修理页才有的一键全修
 var _repair_all: Button
+## 强化页才有的"用保护券"开关(任务 84): 按一下翻 use_ticket; 身上一张券都没有的时候是灰的
+var _ticket: Button
+## 强化的时候用不用保护券(任务 84): 开着 = 这一步有用券的写法、身上又有券就用。只记着这一会儿, 不存盘
+var use_ticket := true
 var _close: Button
 ## 确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板。开着的时候 _pending_kind 是要办的事, _pending 是东西在哪一格,
 ## _pending_stack 是写着的那一件(确认的时候格子里换了别的东西就不办)
@@ -88,6 +94,8 @@ var _confirm_cancel: Button
 var _pending_kind := ""
 var _pending: Inventory.Ref = null
 var _pending_stack: ItemStack = null
+## 确认的这一次强化用不用保护券(任务 84; 确认框开着的时候开关被点过也按记下来的这个办)
+var _pending_ticket := false
 
 ## 开着的商店; 没开是 null
 var shop: ShopDB.Shop = null
@@ -117,6 +125,11 @@ func _ready() -> void:
 	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(head)
 	_title = UiKit.label("", UiKit.KEY, 18, head)
+	# 用保护券的开关(任务 84): 只有强化页显示。放在标题这一行——最下面那行的操作提示已经很长, 再塞一个按钮窗口要撑宽
+	_ticket = UiKit.button("")
+	_ticket.visible = false
+	_ticket.pressed.connect(_on_ticket_pressed)
+	head.add_child(_ticket)
 	_spring(head)
 	_gold = UiKit.label("", ShopDB.gold_color(), 15, head)
 
@@ -281,6 +294,10 @@ func hint_text() -> String:
 func repair_all_button() -> Button:
 	return _repair_all
 
+## 强化页的"用保护券"开关(只有强化页显示; 任务 84): 文字里 ON / OFF 是现在的状态
+func ticket_button() -> Button:
+	return _ticket
+
 func confirm_open() -> bool:
 	return _confirm.visible
 
@@ -408,31 +425,47 @@ func _on_repair_all() -> void:
 	else:
 		_flash(I18n.t("Not enough gold"), UiKit.BAD)
 
-## 强化页: 强化 ref 那一格的装备。可能损坏的那一步先弹确认框
+## 这一格装备这一步用不用保护券(任务 84): 开关开着、这一步有用券的写法(会碎的那种)、身上有它这一套(强化 / 增幅)的券
+func _ticket_for(stack: ItemStack) -> bool:
+	var kind := GearDB.kind_of(stack)
+	return use_ticket and GearDB.step_ticket(stack.def.slot, stack.plus, kind) and game.player.inventory.ticket_count(kind) > 0
+
+## 开关按了一下: 翻过来, 货单的提示框按新的状态重写
+func _on_ticket_pressed() -> void:
+	use_ticket = not use_ticket
+	_refresh()
+
+## 强化页: 强化 ref 那一格的装备(增幅的装备是增幅, 任务 84)。按这一件自己那一张表、不用券会损坏的那一步先弹确认框——用着券的时候也问一声(失败了要用掉一张券)
 func _reinforce(ref: Inventory.Ref) -> void:
 	var stack: ItemStack = game.player.inventory.stack_at(ref)
 	if stack == null:
 		return
-	var step := GearDB.enhance_step(stack.def.slot, stack.plus)
-	if not step.is_empty() and int(step["fail"]) == GearDB.Fail.BREAK:
-		_ask(ASK_REINFORCE, ref, stack)
+	var ticket := _ticket_for(stack)
+	var plain := GearDB.enhance_step(stack.def.slot, stack.plus, false, GearDB.kind_of(stack))
+	if not plain.is_empty() and int(plain["fail"]) == GearDB.Fail.BREAK:
+		_ask(ASK_REINFORCE, ref, stack, ticket)
 		return
-	_reinforce_now(ref)
+	_reinforce_now(ref, ticket)
 
-func _reinforce_now(ref: Inventory.Ref) -> void:
+func _reinforce_now(ref: Inventory.Ref, ticket := false) -> void:
 	var inv := game.player.inventory
-	var r := inv.enhance(ref)
+	var stack: ItemStack = inv.stack_at(ref)
+	var amplified := stack != null and stack.amplified()
+	var r := inv.enhance(ref, null, ticket)
 	match int(r["result"]):
 		Inventory.Forge.OK:
-			_flash(I18n.f("Reinforced  +%d", [int(r["plus"])]), UiKit.GOOD)
+			_flash(I18n.f("Amplified  +%d", [int(r["plus"])]) if amplified else I18n.f("Reinforced  +%d", [int(r["plus"])]), UiKit.GOOD)
 		Inventory.Forge.FAILED:
-			_flash(I18n.f("Reinforce failed  +%d", [int(r["plus"])]), UiKit.BAD)
+			# 用掉了保护券的失败多写一句(任务 84)
+			_flash(I18n.f("Amplify failed  +%d  ·  protection ticket used" if amplified else "Reinforce failed  +%d  ·  protection ticket used", [int(r["plus"])]), UiKit.BAD) if bool(r.get("ticket", false)) \
+				else _flash(I18n.f("Amplify failed  +%d" if amplified else "Reinforce failed  +%d", [int(r["plus"])]), UiKit.BAD)
 		Inventory.Forge.BROKEN:
-			_flash(I18n.t("Reinforce failed  ·  the item was destroyed"), UiKit.BAD)
+			_flash(I18n.t("Amplify failed  ·  the item was destroyed" if amplified else "Reinforce failed  ·  the item was destroyed"), UiKit.BAD)
+		Inventory.Forge.NO_TICKET:
+			_flash(I18n.t("No protection ticket"), UiKit.BAD)
 		Inventory.Forge.NO_GOLD:
 			_flash(I18n.t("Not enough gold"), UiKit.BAD)
 		Inventory.Forge.NO_MATERIAL:
-			var stack: ItemStack = inv.stack_at(ref)
 			var lack := _lacking(stack) if stack != null else null
 			_flash(I18n.f("Not enough %s", [I18n.t(lack.display_name if lack != null else "")]), UiKit.BAD)
 
@@ -457,10 +490,11 @@ func _disassemble_now(ref: Inventory.Ref) -> void:
 # ---------------------------------------------------------------- 确认框
 ## 弹确认框: kind 是要办的哪一种事(ASK_*), ref 是东西在哪一格, stack 是写着的那一件(还在格子里, 确认了才办)。
 ## 字按事的种类写(见 _write_confirm)
-func _ask(kind: String, ref: Inventory.Ref, stack: ItemStack) -> void:
+func _ask(kind: String, ref: Inventory.Ref, stack: ItemStack, ticket := false) -> void:
 	_pending_kind = kind
 	_pending = ref
 	_pending_stack = stack
+	_pending_ticket = ticket
 	_write_confirm()
 	_confirm.visible = true
 	_sync_pin()   # 确认框开着: 这个界面钉在最前面(它的压暗在所有窗口上面)
@@ -475,9 +509,13 @@ func _write_confirm() -> void:
 	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(def.rarity))
 	match _pending_kind:
 		ASK_REINFORCE:
-			_confirm_title.text = I18n.t("Reinforce this item?")
-			_confirm_hint.text = I18n.f("Success rate %d%%. If it fails, the item is destroyed.", [roundi(GearDB.enhance_chance(def.slot, stack.plus, def.rarity))])
-			_confirm_yes.text = I18n.t("Reinforce")
+			# 增幅的装备问的是增幅(任务 84); 用着保护券的时候说明换成"失败了退回 +0、用掉一张券"
+			var amplified := stack.amplified()
+			_confirm_title.text = I18n.t("Amplify this item?" if amplified else "Reinforce this item?")
+			var rate := roundi(GearDB.enhance_chance(def.slot, stack.plus, def.rarity, GearDB.kind_of(stack)))
+			_confirm_hint.text = I18n.f("Success rate %d%%. If it fails, the item drops to +0 and a protection ticket is used up.", [rate]) if _pending_ticket \
+				else I18n.f("Success rate %d%%. If it fails, the item is destroyed.", [rate])
+			_confirm_yes.text = I18n.t("Amplify" if amplified else "Reinforce")
 		ASK_DISASSEMBLE:
 			_confirm_title.text = I18n.t("Disassemble this item?")
 			_confirm_hint.text = I18n.t("It is taken apart for materials. This cannot be undone.")
@@ -493,6 +531,7 @@ func cancel_confirm() -> void:
 	_pending = null
 	_pending_kind = ""
 	_pending_stack = null
+	_pending_ticket = false
 	_sync_pin()
 
 ## 确认框的确认: 真的办。确认的时候那一格里换了别的东西(比如按数字键把药水喝了、刚被强化过了)就不办
@@ -500,6 +539,7 @@ func _confirm_go() -> void:
 	var ref := _pending
 	var kind := _pending_kind
 	var stack := _pending_stack
+	var ticket := _pending_ticket   # 先记下来: cancel_confirm 会把它清掉
 	cancel_confirm()
 	if ref == null or game == null or shop == null or stack == null:
 		return
@@ -507,7 +547,7 @@ func _confirm_go() -> void:
 		return
 	match kind:
 		ASK_REINFORCE:
-			_reinforce_now(ref)
+			_reinforce_now(ref, ticket)
 		ASK_DISASSEMBLE:
 			_disassemble_now(ref)
 		ASK_SELL:
@@ -529,6 +569,12 @@ func _refresh() -> void:
 	_rebuild_rows()
 	_hint.text = _hint_for(_tab)
 	_repair_all.visible = _tab == Tab.REPAIR
+	# 用保护券的开关(强化页才有): 身上强化的 / 增幅的券一张都没有的时候是灰的
+	_ticket.visible = _tab == Tab.ENHANCE
+	if _ticket.visible:
+		var held: int = game.player.inventory.ticket_count(GearDB.Kind.ENHANCE) + game.player.inventory.ticket_count(GearDB.Kind.AMPLIFY)
+		_ticket.text = I18n.f("Protection tickets: %s", [I18n.t("ON") if use_ticket else I18n.t("OFF")])
+		_ticket.disabled = held <= 0
 	if _repair_all.visible:
 		var total: int = game.player.inventory.repair_costs()
 		_repair_all.text = I18n.f("Repair all  -%s G", [I18n.num(total)]) if total > 0 else I18n.t("Repair all")
@@ -604,12 +650,15 @@ func _rebuild_rows() -> void:
 		Tab.ENHANCE:
 			for ref in inv.equipment_refs():
 				var stack := inv.stack_at(ref)
-				if not GearDB.can_enhance(stack.def) or stack.plus >= GearDB.max_plus(stack.def.slot):
+				# 打了红字的是增幅(任务 84): 走增幅的那一套(上限 / 成功率 / 花费)
+				var kind := GearDB.kind_of(stack)
+				if not GearDB.can_enhance(stack.def) or stack.plus >= GearDB.max_plus(stack.def.slot, kind):
 					continue   # 不能强化的部位 / 到顶了
+				var cost := GearDB.enhance_cost(stack.def, stack.plus, kind)
 				var row_view := _add_row(stack.def, 1, 0, ref, stack)
-				row_view.note = "→ +%d" % (stack.plus + 1)
-				row_view.right = "%d%%  ·  %s" % [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity)), _cost_text(GearDB.enhance_cost(stack.def, stack.plus))]
-				row_view.too_dear = not inv.can_afford(GearDB.enhance_cost(stack.def, stack.plus))
+				row_view.note = "→ +%d" % (stack.plus + 1) if kind == GearDB.Kind.ENHANCE else "→ +%d  ·  %s" % [stack.plus + 1, I18n.t("Amplify")]
+				row_view.right = "%d%%  ·  %s" % [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity, kind)), _cost_text(cost)]
+				row_view.too_dear = not inv.can_afford(cost)
 		Tab.DISASSEMBLE:
 			for ref in inv.equipment_refs(true):
 				var stack := inv.stack_at(ref)
@@ -662,7 +711,7 @@ func _price_text(row_view: GoodsRow) -> String:
 		return I18n.f("Repair cost  %s G", [I18n.num(row_view.price)])
 	if _tab == Tab.ENHANCE:
 		var stack := row_view.stack
-		return I18n.f("Cost  %s", [_cost_text(GearDB.enhance_cost(stack.def, stack.plus))]) if stack != null else ""
+		return I18n.f("Cost  %s", [_cost_text(GearDB.enhance_cost(stack.def, stack.plus, GearDB.kind_of(stack)))]) if stack != null else ""
 	if _tab == Tab.DISASSEMBLE:
 		return I18n.f("Gives  %s", [_range_text(GearDB.disassemble_outputs(row_view.def))])
 	if _tab == Tab.SELL and row_view.count > 1:
@@ -671,15 +720,21 @@ func _price_text(row_view: GoodsRow) -> String:
 		return I18n.f("Sell price  %s G", [I18n.num(row_view.price)])
 	return I18n.f("Price  %s G", [I18n.num(row_view.price)])
 
-## 强化页的提示框里、说明下面的几行: 成功率和失败的后果(GearDB 那一步的 fail)
+## 强化页的提示框里、说明下面的几行: (增幅的: 红字现在加多少、这一步成了加多少)、成功率和失败的后果(按这一步用不用保护券写, 任务 84)、
+## 这一步用不用得上保护券、身上有几张
 func _reinforce_lines(stack: ItemStack) -> PackedStringArray:
 	var lines: PackedStringArray = []
 	if stack == null:
 		return lines
-	var step := GearDB.enhance_step(stack.def.slot, stack.plus)
+	var kind := GearDB.kind_of(stack)
+	var ticket := _ticket_for(stack)
+	var step := GearDB.enhance_step(stack.def.slot, stack.plus, ticket, kind)
 	if step.is_empty():
 		return lines
-	lines.append(I18n.f("Success rate  %d%%", [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity))]))
+	if kind == GearDB.Kind.AMPLIFY:
+		lines.append(I18n.f("Amplify  ·  %s +%d  →  +%d", [ItemDB.stat_name(stack.amplify), int(stack.amplify_stats().get(stack.amplify, 0)),
+			int(GearDB.amplify_stats(stack.def.slot, stack.plus + 1, stack.amplify).get(stack.amplify, 0))]))
+	lines.append(I18n.f("Success rate  %d%%", [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity, kind))]))
 	match int(step["fail"]):
 		GearDB.Fail.DROP:
 			var by := int(step["by"])
@@ -688,6 +743,14 @@ func _reinforce_lines(stack: ItemStack) -> PackedStringArray:
 			lines.append(I18n.t("On failure: back to +0"))
 		GearDB.Fail.BREAK:
 			lines.append(I18n.t("On failure: the item is destroyed"))
+	if GearDB.step_ticket(stack.def.slot, stack.plus, kind):
+		var held: int = game.player.inventory.ticket_count(kind)
+		if ticket:
+			lines.append(I18n.f("Protection ticket  ·  used only if it fails  ·  %d in the bag", [held]))
+		elif held > 0:
+			lines.append(I18n.f("Protection ticket  ·  not used  ·  %d in the bag", [held]))
+		else:
+			lines.append(I18n.t("Protection ticket  ·  none in the bag"))
 	return lines
 
 ## 花费写成一行: "120 G + 2 Iron Scrap"(金币按语言的写法, 材料的名字已翻译)
@@ -720,7 +783,7 @@ func _got_text(got: Dictionary) -> String:
 ## 强化到下一级缺的第一种材料(没有缺的是 null)
 func _lacking(stack: ItemStack) -> ItemDef:
 	var inv := game.player.inventory
-	var materials: Dictionary = GearDB.enhance_cost(stack.def, stack.plus)["materials"]
+	var materials: Dictionary = GearDB.enhance_cost(stack.def, stack.plus, GearDB.kind_of(stack))["materials"]
 	for id in materials:
 		if inv.count_of(str(id)) < int(materials[id]):
 			return ItemDB.item(str(id))

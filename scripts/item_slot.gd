@@ -2,6 +2,7 @@ class_name ItemSlot
 extends Control
 ## 物品栏 / 纸娃娃 / 快捷栏上的一格: 画图标、数量、稀有度边框, 鼠标悬停时高亮, 冷却中盖一层暗色。
 ## 只负责显示和把鼠标事件报上去; 格子里有什么、能不能放由 ItemUI 问 Inventory, 这里不决定。
+## 角上的强化等级: 普通的 +3 是金色, 增幅的(打了红字的装备, 任务 84)是红色——DNF 的"红字装备"; 增幅书选装备的时候能打的格子描一圈红框(targetable)。
 
 ## 按下。mouse_button = 左键 / 右键, shift = 按着 Shift
 signal clicked(slot: ItemSlot, mouse_button: MouseButton, shift: bool)
@@ -47,6 +48,14 @@ var locked := false:
 		if value != locked:
 			locked = value
 			queue_redraw()
+## 增幅书正选着装备、这一格能打上红字(任务 84): 描一圈红框
+var targetable := false:
+	set(value):
+		if value != targetable:
+			targetable = value
+			queue_redraw()
+## 增幅的装备角上的强化等级 / 选装备时的红框的颜色
+const RED_LETTER := Color("ff6a6a")
 
 var _over := false
 var _bg := StyleBoxFlat.new()
@@ -112,9 +121,12 @@ func _draw() -> void:
 			draw_string_outline(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, 4, Color(0, 0, 0, 0.9))
 			draw_string(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, UiKit.TEXT)
 		if stack.plus > 0:
-			# 强化等级(和 DNF 一样写在图标的角上)
+			# 强化等级(和 DNF 一样写在图标的角上); 增幅的装备是红字(任务 84)
 			draw_string_outline(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, 4, Color(0, 0, 0, 0.9))
-			draw_string(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, UiKit.KEY)
+			draw_string(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, RED_LETTER if stack.amplified() else UiKit.KEY)
+		if stack.amplified() and stack.plus <= 0:
+			# 刚打了红字还没增幅: 角上一个红点
+			draw_circle(Vector2(size.x - 7.0, 7.0), 3.0, RED_LETTER)
 	elif caption != "":
 		_draw_caption(font)
 	if key_label != "":
@@ -127,6 +139,8 @@ func _draw() -> void:
 		var text := "%d" % ceili(cooldown)
 		draw_string_outline(font, Vector2(0.0, size.y * 0.5 + 7.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, 4, Color(0, 0, 0, 0.9))
 		draw_string(font, Vector2(0.0, size.y * 0.5 + 7.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color.WHITE)
+	if targetable:
+		draw_rect(rect.grow(-1.25), RED_LETTER, false, 2.5)   # 增幅书选装备: 能打的格子(任务 84)
 	if _over:
 		draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.55), false, 1.5)
 

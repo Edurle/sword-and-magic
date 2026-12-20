@@ -34,7 +34,10 @@
 				{ "id": "leather_boots" },
 				{ "id": "leather_pauldron" },
 				{ "id": "cloth_belt" },
-				{ "id": "iron_bracer" }
+				{ "id": "iron_bracer" },
+				{ "id": "forge_ticket" },
+				{ "id": "amp_ticket" },
+				{ "id": "amp_book" }
 			]
 		},
 		{

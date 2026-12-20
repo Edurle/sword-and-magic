@@ -88,6 +88,12 @@ func damage() -> int:
 	var power := attacker.magic_power if def.magic else attacker.attack_power
 	return roundi(def.damage * power / 100.0 * attacker.damage_scale(def))
 
+## damage() 里出自攻击者"无视防御的攻击"(Entity.ignore_attack / ignore_magic, 任务 84)的那一段: 同一个式子, 只把攻击力换成无视防御的那一部分; 不超过 damage()。
+## 打在目标身上的时候这一段不乘防御的减伤(见 Entity.damage_taken)。攻方没有无视防御的攻击是 0
+func ignore_damage() -> int:
+	var ignore := attacker.ignore_magic if def.magic else attacker.ignore_attack
+	return mini(damage(), roundi(def.damage * ignore / 100.0 * attacker.damage_scale(def))) if ignore > 0 else 0
+
 ## 世界坐标判定框(def.box 的坐标: 原点 = 挂着它的那个的脚底, x 向前, y 向上(离地高度))——横向的范围和高度那一块, 画在挂它的人那一行纵深上。
 ## 只给调试绘制和定飘字的位置用(见 hit_point); 命不命中看 reaches。持续区域(area)是椭圆的外接矩形
 func world_rect() -> Rect2:

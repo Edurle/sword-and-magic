@@ -1,8 +1,8 @@
 class_name ItemStack
 extends RefCounted
-## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久)。
+## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字)。
 ## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
-## 新建的一格是新的: 没强化、满耐久(怪物掉的、商店买的、开局礼包都从这里出)。强化 / 磨损改的是这一格(规则在 Inventory),
+## 新建的一格是新的: 没强化、满耐久、没有红字(怪物掉的、商店买的、开局礼包都从这里出)。强化 / 磨损 / 打红字改的是这一格(规则在 Inventory / Player),
 ## 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
 
 var def: ItemDef
@@ -11,6 +11,9 @@ var count := 1
 var plus := 0
 ## 还剩多少耐久(小数, 显示的时候向上取整)。不会磨损的装备(ItemDef.durability 是 0)是 0
 var durability := 0.0
+## 红字(任务 84, 增幅书打的): 四维的哪一种(ItemDB.AMPLIFY_KINDS 里的一个: str / int / vit / spi); "" = 没有红字。
+## 打了红字的装备, 它的强化等级就是增幅等级: 再强化走增幅的表, 加成多一样红字(见 amplified / amplify_stats)
+var amplify := ""
 
 func _init(p_def: ItemDef, p_count := 1) -> void:
 	def = p_def
@@ -22,6 +25,7 @@ func split(n: int) -> ItemStack:
 	var s := ItemStack.new(def, n)
 	s.plus = plus
 	s.durability = durability
+	s.amplify = amplify
 	return s
 
 ## 这一件会不会磨损(配置了耐久)
@@ -44,17 +48,27 @@ func durability_lost() -> int:
 func prefix() -> String:
 	return "+%d " % plus if plus > 0 else ""
 
-## 强化的属性加成(键 -> 数值); 没强化是空的
+## 有没有红字(任务 84): 有的话这一件是增幅的
+func amplified() -> bool:
+	return amplify != ""
+
+## 强化的属性加成(键 -> 数值; 增幅的装备也带着这一份——"增幅时, 保留装备强化时增加的属性"); 没强化是空的
 func enhance_stats() -> Dictionary:
 	return GearDB.enhance_stats(def.slot, plus) if def != null and plus > 0 else {}
 
-## 存档 / 回购列表里的一格: {"id", "count"}, 强化过 / 磨损过的再带上 "plus" / "durability"
+## 红字的加成(任务 84): {它那一种四维: 数值}, 按增幅等级涨(GearDB.amplify_stats); 没有红字 / 还没增幅 / 这一种表里没写的是空的
+func amplify_stats() -> Dictionary:
+	return GearDB.amplify_stats(def.slot, plus, amplify) if def != null and amplified() else {}
+
+## 存档 / 回购列表里的一格: {"id", "count"}, 强化过 / 磨损过 / 打了红字的再带上 "plus" / "durability" / "amplify"
 func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": count}
 	if plus > 0:
 		out["plus"] = plus
 	if durability_lost() > 0:
 		out["durability"] = durability
+	if amplified():
+		out["amplify"] = amplify
 	return out
 
 ## 从存档的一格拼回来(SaveDB 已经校验过): 不是默认值的才写出来, 没写的就是默认
@@ -63,4 +77,5 @@ static func from_save(data: Dictionary) -> ItemStack:
 	s.plus = int(data.get("plus", 0))
 	if s.wears() and data.has("durability"):
 		s.durability = clampf(float(data["durability"]), 0.0, float(s.def.durability))
+	s.amplify = str(data.get("amplify", ""))
 	return s

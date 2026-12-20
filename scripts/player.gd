@@ -406,8 +406,12 @@ func _refresh_stats() -> void:
 	hp_regen = maxf(0.0, CharacterDB.regen("hp", level) * (1.0 + float(vitality) / CharacterDB.divisor("hp")) * (1.0 + float(s.get("hp_regen", 0.0)) / 100.0))
 	mp_regen = maxf(0.0, CharacterDB.regen("mp", level) * (1.0 + float(spirit) / CharacterDB.divisor("mp")) * (1.0 + float(s.get("mp_regen", 0.0)) / 100.0))
 	move_speed = _base_move_speed * (1.0 + float(s.get("move_speed", 0.0)) / 100.0) * _speed_scale(false)
-	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + JobDB.growth(class_id, "attack", level) + int(s.get("atk", 0)), strength, "attack")
-	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + JobDB.growth(class_id, "magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack")
+	# 无视防御的物理 / 魔法攻击(任务 84): 固定值, 不乘力量 / 智力, 直接加在攻击力上; 伤害里出自它的那一段不乘防御的减伤(见 Hitbox.ignore_damage)。
+	# 负的(减益)只从攻击力里扣, "无视的那一部分"不比 0 小
+	attack_power = CharacterDB.scaled(CharacterDB.base_stat("attack", level) + JobDB.growth(class_id, "attack", level) + int(s.get("atk", 0)), strength, "attack") + int(s.get("ignore_atk", 0))
+	magic_power = CharacterDB.scaled(CharacterDB.base_stat("magic_attack", level) + JobDB.growth(class_id, "magic_attack", level) + int(s.get("matk", 0)), intelligence, "magic_attack") + int(s.get("ignore_matk", 0))
+	ignore_attack = maxi(0, int(s.get("ignore_atk", 0)))
+	ignore_magic = maxi(0, int(s.get("ignore_matk", 0)))
 	defense = maxi(0, CharacterDB.scaled(int(s.get("def", 0)), vitality, "defense"))
 	magic_defense = maxi(0, CharacterDB.scaled(int(s.get("mdef", 0)), spirit, "magic_defense"))
 	# 攻速 / 施放速度加成: 动作的时间轴整体变快变慢, 动画播放速度跟着(见 _timed / _cast_skill);
@@ -1636,7 +1640,8 @@ func reset(pos: Vector2) -> void:
 ## 使用 ref(物品栏 / 快捷栏)里的一格消耗品, 用掉一个。
 ## 要有效果、不在冷却中、人活着且能操作(切换地点 / 房间的时候不行); 不满足就什么都不改, 返回 false。
 ## 效果有哪几种、写法见 ItemDB 的文件头。"没效果" = 一样都没做成(HP / MP 满了、增益 / 免疫还剩的时间不比新的短(带护盾的增益还要盾值没被打掉过)、身上没有能解的异常状态、
-## 物品栏的行都开满了、技能书学不了、没有技能在冷却), 和 DNF 一样不白白消耗。被控制着(眩晕 / 冰冻 / 束缚)照样能用: 解异常状态的药就是留着这时候用的
+## 物品栏的行都开满了、技能书学不了、没有技能在冷却), 和 DNF 一样不白白消耗。被控制着(眩晕 / 冰冻 / 束缚)照样能用: 解异常状态的药就是留着这时候用的。
+## 增幅书(任务 84)不在这里: 它要先选一件装备(见 use_amplify_book), 从这里用等于没效果、不消耗
 func use_consumable(ref: Inventory.Ref) -> bool:
 	if is_dead() or input_locked:
 		return false
@@ -1699,6 +1704,22 @@ func _use_effect(def: ItemDef) -> Dictionary:
 		if reset > 0:
 			result["reset_cooldowns"] = reset
 	return result
+
+## 增幅书(任务 84): 把 ref 那一格里的书用在 target 那一格的装备上, 给它打上红字(书的效果 amplify 写的是哪一种四维; 规则见 Inventory.give_amplify——
+## 是能强化的装备、还没有红字或者红字是别的属性才行)。书不对 / 目标不行 / 人死了 / 锁着输入, 什么都不改, 返回 false。
+## 打上了书用掉一本, 发 item_used(result 的 "amplify" = 红字的属性, 头顶飘一句见 main.gd)
+func use_amplify_book(ref: Inventory.Ref, target: Inventory.Ref) -> bool:
+	if is_dead() or input_locked:
+		return false
+	var book: ItemStack = inventory.stack_at(ref)
+	if book == null or book.def.type != ItemDef.Type.CONSUMABLE or not book.def.effect.has("amplify"):
+		return false
+	var kind := str(book.def.effect["amplify"])
+	if not inventory.give_amplify(target, kind):
+		return false
+	inventory.consume(ref)
+	item_used.emit(book.def, {"amplify": kind})
+	return true
 
 ## 这一瓶的增益 b 里带着的护盾, 身上的是不是已经比它给的少了(层数 / 这一层剩的盾值或次数被打掉过, 或者身上根本没有, 见 Entity.shield_spec_run_down):
 ## 是 = 这一瓶喝下去有用(把盾补回来)。不带护盾的增益是 false(只看时间)

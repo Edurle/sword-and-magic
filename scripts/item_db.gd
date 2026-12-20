@@ -50,6 +50,9 @@ extends RefCounted
 ##   {"sp": 得多少 SP}                                    技能书: 加 SP
 ##   {"learn": skills.json 里的技能 id}                    技能书: 只教还没学的(学到一级, 不花 SP, 等级 / 前置照查, 已经学了的不算效果; 要教的技能在不在由 SkillDB 读完了查, 见它的 book_errors)
 ##   {"reset_cooldowns": true}                            重置冷却的道具(任务 67): 技能的冷却全部重置(同通关那一下, 见 SkillBook.reset_cooldowns); 一个都没在冷却的不算效果
+##   {"amplify": "str"}                                   增幅书(任务 84): 给一件装备打上红字(四维的一种: str / int / vit / spi, 见 AMPLIFY_KINDS)。不是右键直接用的:
+##                                                        右键一下进入"选一件装备", 再点物品栏装备页 / 纸娃娃上的一件(规则见 Player.use_amplify_book); 快捷栏上按数字键用不了
+## 保护券(强化保护券 / 增幅保护券, 任务 84)是一种材料: 不"用", 人物身上带着、在商店强化的时候勾了才起作用(见 GearDB 的文件头)
 ## 想加一个道具: 往 items 里加一份字典, 图标放进 assets/icons/。
 ## 配置里的 name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/items.csv(见 I18n), 显示的时候才翻译。
 ##   这里返回的文字分两种: display_name / rarity_name / slot_name 这些是配置里的原文(键), 界面显示时过 I18n.t;
@@ -57,7 +60,9 @@ extends RefCounted
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 消耗品的 effect 里能写的几种效果(格式见文件头)
-const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn", "reset_cooldowns"]
+const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn", "reset_cooldowns", "amplify"]
+## 红字 / 增幅书能给的四维(任务 84): 也是属性键(STAT_INFO 里的 str / int / vit / spi), 顺序同 STAT_INFO
+const AMPLIFY_KINDS := ["str", "int", "vit", "spi"]
 ## 增益药水的那一块能写的键
 const BUFF_KEYS := ["name", "time", "stats", "armor", "shield", "attack_element"]
 ## 装备的 spine(穿在人物身上时骨架换的图 / 皮肤, 任务 53)里能写的键
@@ -66,6 +71,8 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## 属性的键(装备配置里 stats 的键; 技能的被动 / 增益也用同一套)和显示方式: "int" 显示成 +12, "pct" 显示成 +12%。
 ## atk / matk / def / mdef / hp / mp 是直接的加成; str / int / vit / spi 是四维的加成(力量 / 智力 / 体力 / 精神),
 ## 再按配置里的公式换算成攻防和 HP MAX / MP MAX。算法见 Player._refresh_stats
+## ignore_atk / ignore_matk 是无视防御的物理 / 魔法攻击(任务 84, DNF 的"无视防御的物理 / 魔法攻击力"; 武器强化加的就是它, 见 GearDB):
+## 加在攻击力上(固定值, 不乘力量 / 智力), 伤害里出自这一部分的那一段不乘防御的减伤(见 Hitbox.ignore_damage / Entity.damage_taken); 持续伤害的每一跳也一样
 ## crit / mcrit 是暴击率的加成(物理 / 魔法分开), crit_dmg 加在暴击伤害的基数上(配置的 150%; 物理 / 魔法的暴击都乘它, 乘在伤害的最后一步);
 ## crit_resist 是暴击抗性(任务 78, %): 别人打自己的时候掷暴击用的暴击率减这么多(怪物也有, 怪物表的 crit_resist; 减益写负的 = 更容易被暴击);
 ## hit 加在自己的命中率上, evasion 是回避率; cast_speed 是施放速度(跟 "speed": "cast" 的技能, 见 SkillDB);
@@ -81,6 +88,8 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 const STAT_INFO := {
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"matk": {"name": "Magic Attack", "kind": "int"},
+	"ignore_atk": {"name": "Physical Attack (Ignore Defense)", "kind": "int"},
+	"ignore_matk": {"name": "Magic Attack (Ignore Defense)", "kind": "int"},
 	"def": {"name": "Physical Defense", "kind": "int"},
 	"mdef": {"name": "Magic Defense", "kind": "int"},
 	"hp": {"name": "HP MAX", "kind": "int"},
@@ -694,6 +703,12 @@ static func _parse_effect(effect: Dictionary, where: String, def: ItemDef) -> vo
 						out[k] = true
 				else:
 					_fail("%s 只能是 true(用了它技能的冷却全部重置): '%s'" % [what, str(v)])
+			"amplify":
+				# 增幅书(任务 84): 红字是四维的哪一种
+				if v is String and AMPLIFY_KINDS.has(v):
+					out[k] = v
+				else:
+					_fail("%s 只能是 %s 的一种(增幅书: 给装备打的红字是哪一种属性): '%s'" % [what, str(AMPLIFY_KINDS), str(v)])
 			_:
 				_fail("%s 的 effect 里有不认识的效果 '%s'(可以用的是 %s)" % [where, str(k), str(EFFECT_KEYS)])
 
@@ -812,6 +827,8 @@ static func describe_effect(effect: Dictionary) -> String:
 		parts.append(I18n.f("Learn %s Lv.1", [I18n.t(SkillDB.skill(str(effect["learn"])).display_name)]))
 	if effect.get("reset_cooldowns", false):
 		parts.append(I18n.t("Resets all skill cooldowns"))
+	if effect.has("amplify"):
+		parts.append(I18n.f("Red letter: %s", [stat_name(str(effect["amplify"]))]))   # 增幅书(任务 84): Red letter: Strength
 	return " · ".join(parts)
 
 

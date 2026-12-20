@@ -48,6 +48,8 @@ const DODGE_COLOR := Color("9fe36a")
 const SKILL_COLOR := Color("ffb347")
 ## 回了多少 HP 的飘字的颜色(消耗品 / 奇遇房的治疗共用; 回 MP 的是法力条的蓝 UiKit.MP_COLOR)
 const RESTORED_HP := Color("7cf29a")
+## 增幅书打上去的红字(任务 84)飘在头顶的颜色: 红字
+const RED_LETTER := Color("ff6a6a")
 ## 头顶同时飘好几句(回了血又回了蓝 / 花了钱又掉了东西)时一句一句往上叠, 每句隔这么高(见 _float_lines)
 const LINE_GAP := 26.0
 
@@ -385,6 +387,8 @@ func _on_item_used(def: ItemDef, result: Dictionary) -> void:
 		lines.append([I18n.t("Cooldowns reset"), UiKit.KEY])   # 重置冷却的道具(任务 67)
 	if str(result.get("learn", "")) != "":
 		lines.append([I18n.f("Learned %s", [I18n.t(SkillDB.skill(str(result["learn"])).display_name)]), UiKit.KEY])
+	if str(result.get("amplify", "")) != "":
+		lines.append([I18n.f("Red letter: %s", [ItemDB.stat_name(str(result["amplify"]))]), RED_LETTER])   # 增幅书(任务 84): Red letter: Strength
 	_float_lines(lines)
 
 ## 用了一次奇遇房里的东西(治疗 / 赌一把, 见 RoomEvent.use): 回了的 HP / MP、花掉的 / 赢到的金币、挨的一下、什么都没有,
