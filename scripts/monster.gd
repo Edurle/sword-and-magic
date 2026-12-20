@@ -28,7 +28,7 @@ extends Entity
 ## 身上的减益(技能打的, 见 Entity.apply_debuff)在这里并进能力: 没有减益的时候各项是 _base 里的值(怪物表里的移速 / 命中 / 回避 / 防御,
 ## 攻击力 100), 减益的属性减成加在上面(_refresh_stats)。
 ## 属性抗性 / 异常抗性是怪物表的 res / ailment_resist(apply_def), 减益的 res_* / ailment_resist 加在上面(降抗的减益对怪有用);
-## 怪物表的 immune 是对哪几种异常状态绝对免疫(is_immune_to)。中了束缚走不了, 眩晕 / 冰冻动不了(规则在 Entity)
+## 怪物表的 immune 是对哪几种异常状态绝对免疫(is_immune_to)。中了束缚走不了, 眩晕 / 冰冻 / 睡眠 / 石化动不了, 混乱站着不出招(规则在 Entity)
 ## 怪物表的 shield 是一直带着的护盾(apply_def 里挂上, 没有时间限制; 规则在 Entity, 任务 54: 每个护盾有一份上限——盾值(对得上的伤害先从盾值里扣)
 ## 或者挡几下(任务 80, 每一下整个挡下), 可以分成几层, 最后一层用完护盾才碎; 物理护盾 = 霸体 + 吸收物理伤害, 魔法护盾 = 吸收魔法伤害 + 魔法那一下的控制 / 减益无效
 ## + 魔法的持续伤害不掉血; 盾值是 1 级时的, 进了地牢跟着生命放大, 见 scale_shields, 次数 / 层数不放大)
@@ -364,6 +364,10 @@ func _teammates() -> Array[Monster]:
 ## 怪物表里写了对哪几种异常状态绝对免疫(immune); 召唤物也是怪物表里的一种, 一样看
 func is_immune_to(kind: String) -> bool:
 	return def != null and def.immune.has(kind)
+
+## 混乱着站着不动、不出招(任务 83, 和 DNF 的怪物一样; 人物中了是方向颠倒, 见 Entity._confused_still)
+func _confused_still() -> bool:
+	return is_confused()
 
 ## 画面是 Spine 还是精灵图看怪物表(见 MonsterDef.spine; Entity 进场景树的时候问)
 func _spine_spec() -> Dictionary:

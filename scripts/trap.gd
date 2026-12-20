@@ -87,7 +87,7 @@ func ground() -> HitArea:
 func _touches(e: Entity) -> bool:
 	return def != null and ground().meets_circle(global_position, 1, e.global_position, e.circle_radius())
 
-## 伤了 target 这一下它该掉多少血(护盾之前的): 减免之前按地牢的等级 / 难度算(TrapDef.base_damage), 再按它的物理防御走 200 / (200 + 防御)
+## 伤了 target 这一下它该掉多少血(护盾之前的): 减免之前按地牢的等级 / 难度算(TrapDef.base_damage), 再按它的物理防御(破甲减过, 任务 83)走 200 / (200 + 防御)
 ## (同怪打人, 见 Entity.damage_taken), 再按它的伤害减免乘 (1 - 减免 / 100)(任务 79, 见 Entity.reduce_damage); 各自四舍五入、至少 1。
 ## damage 配成 0 的是 0(不伤人)。物理护盾的吸收不在这里算, 扣 HP 之前先从盾值里扣(Entity.take_trap_hit)
 func damage_on(target: Entity) -> int:
@@ -96,7 +96,7 @@ func damage_on(target: Entity) -> int:
 	var raw := def.base_damage(level, difficulty.damage if difficulty != null else 1.0)
 	if raw <= 0.0:
 		return 0
-	return target.reduce_damage(maxi(1, roundi(raw * 200.0 / (200.0 + float(maxi(target.defense, 0))))))
+	return target.reduce_damage(maxi(1, roundi(raw * 200.0 / (200.0 + maxf(target.guard_against(false), 0.0)))))
 
 ## 走一步(秒)。BattleSpace 每个物理帧调一次, 排在实体自己走完之后
 func tick(delta: float) -> void:

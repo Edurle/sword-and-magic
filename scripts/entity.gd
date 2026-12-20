@@ -39,7 +39,10 @@ extends Node2D
 ##     护盾吸收的是减免之后的数
 ##   - 伤害倍率(damage_scale): 打出去的伤害乘它。怪物 / 召唤物一直是 1; 人物的是特殊能力条按档位给的那一个(蒸汽师的温度, 见 Player.damage_scale)
 ##   - 异常状态(和 DNF 的灼烧 / 眩晕一样, 见 apply_ailment): 打中了掷发动几率, 上了挂在身上一段时间——持续伤害每隔 0.5 秒掉一跳,
-##     眩晕 / 冰冻动不了(is_disabled)、束缚走不了; 霸体、浮空 / 倒地的不上控制, 被挑飞 / 击倒会解掉控制; 死了 / 重生清掉
+##     眩晕 / 冰冻 / 睡眠 / 石化动不了(is_disabled)、束缚走不了、混乱颠倒人物的方向(怪物站着不出招); 霸体、浮空 / 倒地的不上控制,
+##     被挑飞 / 击倒会解掉控制; 死了 / 重生清掉
+##     任务 83: 写了 stack 的持续伤害一种叠几层(每一层自己的钟、自己的一跳多少); 写了 thaw 的持续伤害和冰冻不能共存——后上的那一种把先上的解掉、
+##     剩下的持续伤害一次性结算(见 _settle_thawed); 睡眠挨了一下就醒(见 wake_up); 破甲按百分比减防御(见 guard_against)
 ##   - 读条(和 DNF 的读条技能一样, 任务 70): 一招写了读条时间(AttackDef.cast_time)的, 出招先站着读条这么久——动作还没开始、一段判定都没放、
 ##     不动不前冲, 读完了动作才从头开始(见 _tick_cast)。读条期间挨了一下有受击反应的(硬直 / 击飞 / 倒地)、或者被上了控制类异常状态, 读条就断了:
 ##     后面的动作和判定都没有了(发 cast_broken; 束缚也算——它本来就让手里的攻击作废); 霸体的不断(读条期间霸不霸体见 has_super_armor)。
@@ -208,8 +211,9 @@ var _pending_down := 0.0
 var _hover := false
 ## 身上的减益: 名字 -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性减成(键 -> 数值), "source": 谁上的}
 var debuffs: Dictionary = {}
-## 身上的异常状态: 种类 id -> {"left": 还剩几秒, "total": 一共几秒, "source": 谁上的, "def": AilmentDef,
-## 持续伤害再多 "tick"(距下一跳几秒)和 "per_tick"(一跳掉多少, 上的时候算好的)}(见 apply_ailment)
+## 身上的异常状态: 种类 id -> {"def": AilmentDef, "layers": [一层 {"left": 还剩几秒, "total": 一共几秒, "source": 谁上的,
+## 持续伤害再多 "tick"(距下一跳几秒)和 "per_tick"(一跳掉多少, 上的时候算好的), 会暴击的多 "crit", 睡眠回血的多 "heal"(攒着的小数)}]}。
+## 一般只有一层; 写了 stack 的持续伤害可以叠几层(任务 83, 见 apply_ailment), 每一层各走各的钟
 var ailments: Dictionary = {}
 ## 免疫这一种"状态"的名字(英文原文, 翻译键)和颜色: 身上免疫着异常状态的时候 statuses() 里多出来的一项
 const IMMUNITY_NAME := "Ailment Immunity"
@@ -219,7 +223,7 @@ const IMMUNITY_COLOR := Color("bfe6ff")
 var ailment_immunity := 0.0
 ## 这一段免疫一共几秒(状态图标按剩下的比例画)
 var ailment_immunity_total := 0.0
-## 身上挂着的那一种控制类异常(眩晕 / 冰冻 / 束缚的种类 id); "" = 没有。同时只挂一种(见 apply_ailment)
+## 身上挂着的那一种控制类异常(眩晕 / 冰冻 / 束缚 / 睡眠 / 石化 / 混乱的种类 id); "" = 没有。同时只挂一种(见 apply_ailment)
 var _control := ""
 ## 倒地期间包围盒从脚底(地面)起至少这么高 = 倒下之前的身高 + 画面悬空的高度(见 _update_bounds / EntityAnim.hover_height)
 var _down_height := 0.0
@@ -242,6 +246,8 @@ var _flash_mat: ShaderMaterial
 var _glow_time := 0.0
 ## 眩晕的时候挂在头顶转星星的小节点; 中了眩晕才建, 眩晕过了藏起来(见 _sync_ailment_look)
 var _stars: StunStars = null
+## 睡眠的时候挂在头顶往上飘的三个小 z(任务 83); 中了睡眠才建, 睡眠过了藏起来(见 _sync_ailment_look)
+var _zzz: SleepMarks = null
 var arena: Arena = null
 var battle: BattleSpace = null
 
@@ -288,8 +294,8 @@ func _physics_process(delta: float) -> void:
 			anim.resume()
 		return
 	_tick_state(delta)
-	# 冻住(冰冻): 动画停在当前这一帧。状态一换 _enter_state 会重新播, 所以每帧都按住
-	if is_frozen() and anim.is_playing():
+	# 冻住(冰冻 / 石化): 动画停在当前这一帧。状态一换 _enter_state 会重新播, 所以每帧都按住
+	if _held_still() and anim.is_playing():
 		anim.pause()
 	_tick_vertical(delta)
 	_move(delta)
@@ -522,12 +528,16 @@ func _tick_state(delta: float) -> void:
 		State.DEAD:
 			velocity = Vector2.ZERO
 		_:
-			if is_stunned():
-				# 眩晕 / 冰冻: 原地什么都不做(在空中 / 受击硬直里的不走这里); 控制过了下一帧照旧
+			if is_stunned() or _confused_still():
+				# 眩晕 / 冰冻 / 睡眠 / 石化(和混乱着的怪物, 任务 83): 原地什么都不做(在空中 / 受击硬直里的不走这里); 控制过了下一帧照旧
 				velocity = Vector2.ZERO
 				_set_state_if_changed(State.IDLE)
 			else:
 				_tick_behavior(delta)
+
+## 混乱着要不要站着不动、不出招(任务 83): 基类不要——人物中了混乱照样能动手, 只是方向颠倒(见 Player._tick_behavior); 怪物要(见 Monster)
+func _confused_still() -> bool:
+	return false
 
 ## 子类实现: 此时处于 IDLE / MOVE / JUMP 状态(站着能动手的时候), 设置 velocity、调用 jump() / start_attack()
 func _tick_behavior(_delta: float) -> void:
@@ -790,19 +800,78 @@ func _on_debuffs_changed() -> void:
 func element_stat(e: AttackDef.Element, resist := false) -> float:
 	return float((element_resist if resist else element_power).get(AttackDef.element_id(e), 0.0))
 
-## 现在是不是动不了(眩晕 / 冰冻挂着): 和受击硬直 / 倒地 / 起身一样算 is_disabled
+## 身上挂着的那一种控制类的定义; 没有控制是 null
+func _control_def() -> AilmentDef:
+	return AilmentDB.ailment(_control) if _control != "" else null
+
+## 现在是不是动不了(眩晕 / 冰冻 / 睡眠 / 石化挂着): 和受击硬直 / 倒地 / 起身一样算 is_disabled
 func is_stunned() -> bool:
-	var def := AilmentDB.ailment(_control)
+	var def := _control_def()
 	return def != null and def.stops()
 
 ## 现在是不是走不了(束缚挂着): 能攻击 / 放技能, 不能移动 / 跳跃 / 冲刺
 func is_rooted() -> bool:
-	return _control != "" and not is_stunned()
+	var def := _control_def()
+	return def != null and def.type == AilmentDef.Type.ROOT
 
 ## 现在是不是冻住了(冰冻): 动画停在这一帧、染冰蓝色
 func is_frozen() -> bool:
-	var def := AilmentDB.ailment(_control)
+	var def := _control_def()
 	return def != null and def.type == AilmentDef.Type.FREEZE
+
+## 现在是不是睡着了(睡眠, 任务 83): 动不了, 挨了一下就醒(见 wake_up)
+func is_asleep() -> bool:
+	var def := _control_def()
+	return def != null and def.type == AilmentDef.Type.SLEEP
+
+## 现在是不是石化了(石化, 任务 83): 动不了, 动画停在这一帧
+func is_petrified() -> bool:
+	var def := _control_def()
+	return def != null and def.type == AilmentDef.Type.PETRIFY
+
+## 现在是不是混乱着(混乱, 任务 83): 人物方向颠倒(见 Player._tick_behavior), 怪物站着不出招(见 _confused_still)
+func is_confused() -> bool:
+	var def := _control_def()
+	return def != null and def.type == AilmentDef.Type.CONFUSE
+
+## 挂着的这一种控制要不要把动画按住(冰冻 / 石化): 停在当前这一帧、染得重
+func _held_still() -> bool:
+	var def := _control_def()
+	return def != null and def.holds_still()
+
+## 身上是不是挂着某一种类型的异常(任务 83: 解冻按类型找冰冻、失明的遮罩按类型找失明)
+func has_ailment_type(t: AilmentDef.Type) -> bool:
+	for a in ailments.values():
+		if (a["def"] as AilmentDef).type == t:
+			return true
+	return false
+
+## 现在是不是失明了(任务 83): 画面上只剩身边一圈看得见(见 Blindfold)
+func is_blind() -> bool:
+	return has_ailment_type(AilmentDef.Type.BLIND)
+
+## 睡醒(任务 83): 身上挂着睡眠就解掉, 返回解没解。挨了一下就调它——打中的(take_hit)和没打中的(结算里 Miss 的那一下, 见 BattleSpace._resolve)都醒;
+## 持续伤害的一跳 / 陷阱不算攻击, 不调它
+func wake_up() -> bool:
+	if not is_asleep():
+		return false
+	ailments.erase(_control)
+	_on_ailments_changed()
+	return true
+
+## 身上的破甲一共减掉百分之几的防御力(任务 83): 几种同时挂着的加起来, 最多 100
+func defense_cut() -> float:
+	var cut := 0.0
+	for a in ailments.values():
+		var def: AilmentDef = a["def"]
+		if def.type == AilmentDef.Type.ARMOR_BREAK:
+			cut += def.defense
+	return minf(cut, 100.0)
+
+## 自己现在的防御力(破甲按百分比减过, 任务 83; magic = false 是物理防御, true 是魔法防御)。打中的一下(damage_taken)、持续伤害的每一跳(apply_ailment)、
+## 陷阱(Trap.damage_on)三处都走它: 防御是加减点数的(defense / magic_defense), 破甲是它上面的百分比
+func guard_against(magic: bool) -> float:
+	return float(magic_defense if magic else defense) * (1.0 - defense_cut() / 100.0)
 
 ## 对 kind 这一种异常是不是绝对免疫: 怪物看怪物表的 immune(Monster), 别的实体都不免疫
 func is_immune_to(_kind: String) -> bool:
@@ -834,11 +903,13 @@ func try_ailment(spec: Dictionary, source: Entity, warded := false, can_crit := 
 
 ## 给自己上 spec 这一种异常状态(不掷几率: BattleSpace 掷过了才调它, 直接调是必中的), source = 谁上的。返回上没上。
 ## 和 DNF 的灼烧 / 眩晕一样持续 spec.time 秒(控制类的按异常等级和自己等级的差放大 / 缩小, 见 AilmentDB.duration)。
-## 同一种的不叠加: 再上一次剩下的时间取长的、这一种的数值换成这一次的; 不同种的各走各的钟。
-## 控制类的同时只挂一种, 再上一种就换掉原来的; 上上去的这一下手里的攻击作废、当场定住(受击硬直里的照旧走完它, 控制的钟已经在走了)。
-## 持续伤害每一跳的伤害按 source 此刻的攻击力、自己此刻的防御、异常抗性和伤害减免算好, 之后不变(source 变强 / 死了 / 自己换了装备都不回头改)。
+## 一般的同一种不叠加: 再上一次剩下的时间取长的、这一种的数值换成这一次的; 不同种的各走各的钟。
+## 叠层(任务 83, 写了 stack 的持续伤害): 每上一次多一层——每一层自己的钟、自己的一跳多少(第一跳从上上去起过一个节拍); 到了上限顶掉剩的时间最短的那一层, 0 = 不限。
+## 控制类的同时只挂一种, 再上一种就换掉原来的; 上上去的这一下手里的攻击作废、当场定住(混乱不算, 它不打断动作; 受击硬直里的照旧走完它, 控制的钟已经在走了)。
+## 持续伤害每一跳的伤害按 source 此刻的攻击力、自己此刻的防御(破甲减过)、异常抗性和伤害减免算好, 之后不变(source 变强 / 死了 / 自己换了装备都不回头改)。
 ## can_crit(任务 78, 判定段的 dot_crit): 这一种持续伤害会暴击——把 source 此刻的暴击率(物理 / 魔法按这种异常状态的 magic)和暴击伤害也记下来, 每一跳按它掷(见 _dot_tick);
 ## 不写 = 不暴击。再上一次换成这一次这一段写的。
+## 和冰冻的联动(任务 83, 写了 thaw 的持续伤害): 见 _settle_thawed——落在冰冻中的目标身上 / 冰冻落在带着它的目标身上, 冰冻解除、它还没跳的伤害一次性结算, 两种同时消失
 ## 死了 / 无敌的(起身期间)不上, 控制类的还有 can_take_ailment 那几条
 func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 	var def := AilmentDB.ailment(str(spec["kind"]))
@@ -846,32 +917,104 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 		return false
 	var level := AilmentDB.level_of(spec, source.combat_level())
 	var time := AilmentDB.duration(spec, level, combat_level())
-	var old: Dictionary = ailments.get(def.id, {})
-	var a := {
-		"left": maxf(time, float(old.get("left", 0.0))),
-		"total": maxf(time, float(old.get("total", 0.0))),
-		"source": source, "def": def,
-	}
+	# 和冰冻的联动(任务 83): 这一种(写了 thaw 的持续伤害)落在冰冻中的目标身上——这一次的和身上原有的一起结算, 冰冻解掉, 这一种不上
+	if def.type == AilmentDef.Type.DOT and def.thaw >= 0.0 and has_ailment_type(AilmentDef.Type.FREEZE):
+		_settle_thawed(def.id, _dot_layer(def, spec, source, time, can_crit), def.thaw)
+		_drop_ailment_type(AilmentDef.Type.FREEZE)
+		_on_ailments_changed()
+		return true
+	# 反过来: 冰冻落在带着写了 thaw 的持续伤害的目标身上——身上那几种先结算掉, 冰冻照常上
+	if def.type == AilmentDef.Type.FREEZE:
+		for kind in ailments.keys():
+			var other: AilmentDef = ailments[kind]["def"]
+			if other.thaw >= 0.0:
+				_settle_thawed(str(kind), {}, other.thaw)
+		if is_dead():
+			return false   # 一次性结算的那一下把目标打死了: 冰冻不用上了
+	if not ailments.has(def.id):
+		ailments[def.id] = {"def": def, "layers": []}
+	var layers: Array = ailments[def.id]["layers"]
+	var layer: Dictionary
 	if def.type == AilmentDef.Type.DOT:
-		var power := float(source.magic_power if def.magic else source.attack_power)
-		# 伤害减免也算进去(任务 79): 和防御同一个规矩, 上的时候按自己此刻的减免算好, 之后不变
-		a["per_tick"] = reduce_damage(AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (float(defense) + float(magic_defense)) * 0.5, ailment_resist))
-		# 再上一次不重新等第一跳: 原来的节拍照走
-		a["tick"] = float(old.get("tick", AilmentDB.interval()))
-		if can_crit:
-			a["crit"] = {"chance": source.magic_crit_rate if def.magic else source.crit_rate, "mult": source.crit_multiplier()}
+		layer = _dot_layer(def, spec, source, time, can_crit)
+	else:
+		layer = {"left": time, "total": time, "source": source}
+		if def.regen > 0.0:
+			layer["heal"] = 0.0   # 睡眠回血(任务 83): 这一帧该回的先攒在小数里(见 _regen)
+	if layers.is_empty():
+		layers.append(layer)
+	elif def.stacks():
+		# 叠层: 层数不到上限就再加一层; 到了上限顶掉剩的时间最短的那一层
+		if def.stack == 0 or layers.size() < def.stack:
+			layers.append(layer)
+		else:
+			layers[_least_left(layers)] = layer
+	else:
+		# 只有一份的: 不叠加——剩下的时间取长的, 数值换成这一次的; 再上一次不重新等第一跳(原来的节拍照走)
+		var old: Dictionary = layers[0]
+		layer["left"] = maxf(time, float(old["left"]))
+		layer["total"] = maxf(time, float(old["total"]))
+		if old.has("tick"):
+			layer["tick"] = old["tick"]
+		layers[0] = layer
 	if def.controls():
-		for other in ailments.keys():
-			if other != def.id and (ailments[other]["def"] as AilmentDef).controls():
-				ailments.erase(other)
-	ailments[def.id] = a
-	if def.controls() and state == State.ATTACK:
+		for other_kind in ailments.keys():
+			if other_kind != def.id and (ailments[other_kind]["def"] as AilmentDef).controls():
+				ailments.erase(other_kind)
+	if def.halts() and state == State.ATTACK:
 		# 手里的攻击作废: cancel_attack 不换状态, 这里当场拨回站立(浮空的不上控制, 所以一定站着)。读条中招就是读条被打断(任务 70)
 		_break_cast()
 		cancel_attack()
 		_enter_state(State.IDLE)
 	_on_ailments_changed()
 	return true
+
+## 持续伤害的一层刚上上去的样子(见 apply_ailment): 每一跳掉多少按 source 此刻的攻击力、自己此刻的防御(物防和魔防的平均, 破甲减过)、异常抗性和伤害减免
+## (任务 79)算好, 之后不变; 第一跳从上上去起过一个节拍。写了 dot_crit 的把 source 此刻的暴击率和暴击伤害也记下来(每一跳按它掷, 见 _dot_tick)
+func _dot_layer(def: AilmentDef, spec: Dictionary, source: Entity, time: float, can_crit: bool) -> Dictionary:
+	var power := float(source.magic_power if def.magic else source.attack_power)
+	var layer := {
+		"left": time, "total": time, "source": source,
+		"per_tick": reduce_damage(AilmentDB.tick_damage(float(spec.get("damage", 0.0)), power, (guard_against(false) + guard_against(true)) * 0.5, ailment_resist)),
+		"tick": AilmentDB.interval(),
+	}
+	if can_crit:
+		layer["crit"] = {"chance": source.magic_crit_rate if def.magic else source.crit_rate, "mult": source.crit_multiplier()}
+	return layer
+
+## 几层里剩的时间最短的是第几层(叠满了再上就顶掉它, 见 apply_ailment)
+func _least_left(layers: Array) -> int:
+	var best := 0
+	for i in range(1, layers.size()):
+		if float((layers[i] as Dictionary)["left"]) < float((layers[best] as Dictionary)["left"]):
+			best = i
+	return best
+
+## 和冰冻的联动(任务 83): 把 kind 这一种(写了 thaw 的持续伤害)身上原有的各层 + 刚上的 fresh 这一层(没有就传空的)还没跳的伤害一次性结算掉——
+## 每一层剩下的跳数 x 每跳, 加 thaw%(DNF 是 5%)。走持续伤害那条路(_take_ailment_damage: 不算打中、魔法护盾挡着的不掉血、打死了算上它的人的),
+## 不掷暴击。结算完这一种从身上拿掉(调用的一方再解冰冻、重认控制)
+func _settle_thawed(kind: String, fresh: Dictionary, thaw: float) -> void:
+	if not ailments.has(kind) and fresh.is_empty():
+		return
+	var def: AilmentDef = ailments[kind]["def"] if ailments.has(kind) else AilmentDB.ailment(kind)
+	var layers: Array = (ailments[kind]["layers"] as Array).duplicate() if ailments.has(kind) else []
+	if not fresh.is_empty():
+		layers.append(fresh)
+	for a in layers:
+		_take_ailment_damage(kind, def, a, roundi(float(_ticks_left(a as Dictionary)) * float((a as Dictionary)["per_tick"]) * (1.0 + thaw / 100.0)))
+		if is_dead():
+			break   # 这一层就把目标打死了: die() 已经把身上的都清掉了
+	ailments.erase(kind)
+
+## 一层持续伤害还剩几跳没跳(解冻的一次性结算按它算): 距下一跳 tick 秒、还能持续 left 秒——从下一跳起每 interval 一跳
+func _ticks_left(a: Dictionary) -> int:
+	return maxi(0, floori((float(a["left"]) - float(a["tick"])) / AilmentDB.interval() + 1.0 + AilmentDB.EPS))
+
+## 把身上某一种类型的异常全拿掉(解冻的时候拿掉冰冻; 调用的一方接着 _on_ailments_changed)
+func _drop_ailment_type(t: AilmentDef.Type) -> void:
+	for kind in ailments.keys():
+		if (ailments[kind]["def"] as AilmentDef).type == t:
+			ailments.erase(kind)
 
 ## 解掉身上的异常状态(消耗品的 cure, 见 Player.use_consumable): kind = "all" 是所有的, 不然只解这一种。
 ## 控制解了星星 / 染色 / 定住跟着变(_on_ailments_changed)。返回解掉几种
@@ -890,7 +1033,8 @@ func gain_ailment_immunity(seconds: float) -> void:
 	ailment_immunity = maxf(ailment_immunity, seconds)
 	ailment_immunity_total = ailment_immunity
 
-## 异常状态的钟, 每帧往下走(顿帧里也走): 免疫到时间结束, 持续伤害到了节拍掉一跳, 到点的去掉
+## 异常状态的钟, 每帧往下走(顿帧里也走): 免疫到时间结束, 持续伤害到了节拍掉一跳(叠了几层的各跳各的, 任务 83), 到点的那一层去掉、
+## 一种的层全没了这一种才没
 func _tick_ailments(delta: float) -> void:
 	if ailment_immunity > 0.0:
 		ailment_immunity = maxf(ailment_immunity - delta, 0.0)
@@ -898,36 +1042,62 @@ func _tick_ailments(delta: float) -> void:
 		return
 	var expired := false
 	for kind in ailments:
-		var a: Dictionary = ailments[kind]
-		a["left"] = float(a["left"]) - delta
-		if a.has("tick"):
-			a["tick"] = float(a["tick"]) - delta
-			if float(a["tick"]) <= AilmentDB.EPS:
-				a["tick"] = float(a["tick"]) + AilmentDB.interval()
-				_dot_tick(str(kind), a)
-				if is_dead():
-					return   # 这一跳打死了自己: die() 已经把身上的都清掉了
-		expired = expired or float(a["left"]) <= AilmentDB.EPS
+		var def: AilmentDef = ailments[kind]["def"]
+		var layers: Array = ailments[kind]["layers"]
+		for i in range(layers.size() - 1, -1, -1):
+			var a: Dictionary = layers[i]
+			a["left"] = float(a["left"]) - delta
+			if a.has("tick"):
+				a["tick"] = float(a["tick"]) - delta
+				if float(a["tick"]) <= AilmentDB.EPS:
+					a["tick"] = float(a["tick"]) + AilmentDB.interval()
+					_dot_tick(str(kind), def, a)
+					if is_dead():
+						return   # 这一跳打死了自己: die() 已经把身上的都清掉了
+			if a.has("heal"):
+				_regen(a, def.regen * delta)
+			if float(a["left"]) <= AilmentDB.EPS:
+				layers.remove_at(i)
+				expired = true
 	if not expired:
 		return
 	for kind in ailments.keys():
-		if float(ailments[kind]["left"]) <= AilmentDB.EPS:
+		if (ailments[kind]["layers"] as Array).is_empty():
 			ailments.erase(kind)
 	_on_ailments_changed()
 
+## 睡眠回血(任务 83, 种类表里的 regen): 这一帧该回多少(最大生命的百分之几 x 这一帧的秒数)先攒在小数里, 攒够 1 点加 1 点、不超过上限(满着的时候
+## 攒出来的点数不要了); 死了的不回。只怪物回——DNF 写的是"睡眠时每秒回复怪物 1% HP"
+func _regen(a: Dictionary, amount: float) -> void:
+	if team != Team.MONSTER or is_dead() or hp >= max_hp:
+		a["heal"] = 0.0
+		return
+	a["heal"] = float(a["heal"]) + float(max_hp) * amount / 100.0
+	var whole := floorf(float(a["heal"]))
+	if whole >= 1.0:
+		hp = mini(hp + int(whole), max_hp)
+		a["heal"] = float(a["heal"]) - whole
+
 ## 持续伤害的一跳: 掉 per_tick(上的时候算好的), 不掷命中、不顿帧、不击退, 不算"被打中"(发的是 BattleSpace.ailment_ticked, 不是 hit_taken)。
 ## 打死了就走 die(); 信号排在 die() 的后面发, 听的人看到的目标已经是死的(自己上的持续伤害把怪打死 = 一次 kill, 见 Player._on_ailment_ticked)
-func _dot_tick(kind: String, a: Dictionary) -> void:
+func _dot_tick(kind: String, def: AilmentDef, a: Dictionary) -> void:
 	var damage := int(a["per_tick"])
 	if damage <= 0:
-		return
-	# 魔法护盾: 魔法的持续伤害(ailments.json 里 magic 的那几种: 中毒 / 灼烧 / 感电)不掉血——这一跳什么都不发生, 护盾没了接着跳
-	if (a["def"] as AilmentDef).magic and has_shield(CharacterDB.Shield.MAGIC):
 		return
 	# 会暴击的持续伤害(任务 78: 判定段写了 dot_crit, 上的时候记下了攻方的暴击率和暴击伤害, 见 apply_ailment): 每一跳掷一次, 暴击率里扣掉自己此刻的暴击抗性;
 	# 暴击的一跳 = 每跳的伤害 x 记下的暴击伤害(至少 2)。没写开关的段没有这一块, 照旧每跳一样多、不暴击
 	if a.has("crit") and randf() * 100.0 < crit_roll_chance(float((a["crit"] as Dictionary)["chance"]), crit_resist):
 		damage = maxi(2, roundi(float(damage) * float((a["crit"] as Dictionary)["mult"])))
+	_take_ailment_damage(kind, def, a, damage)
+
+## 持续伤害掉血(一跳 / 解冻的一次性结算共用): 掉 damage, 不算"被打中"(发的是 BattleSpace.ailment_ticked, 不是 hit_taken)。
+## 魔法护盾: 魔法的持续伤害(ailments.json 里 magic 的那几种: 中毒 / 灼烧 / 感电)不掉血——这一次什么都不发生, 护盾没了接着跳。
+## 打死了就走 die(); 信号排在 die() 的后面发, 听的人看到的目标已经是死的(自己上的持续伤害把怪打死 = 一次 kill, 见 Player._on_ailment_ticked)
+func _take_ailment_damage(kind: String, def: AilmentDef, a: Dictionary, damage: int) -> void:
+	if damage <= 0:
+		return
+	if def.magic and has_shield(CharacterDB.Shield.MAGIC):
+		return
 	# 上它的那个可能已经没了(烧着人物的怪死了、节点放掉了): 先看还在不在——被放掉的实例赋给有类型的变量会报错, 这一跳就哑了(任务 77 顺手修的)
 	var source: Entity = a["source"] if is_instance_valid(a["source"]) else null
 	var space := battle
@@ -947,34 +1117,35 @@ func _drop_control() -> void:
 	if had:
 		_on_ailments_changed()
 
-## 身上的异常状态变了(上了 / 到点了 / 清掉了): 重新认挂在身上的那一种控制, 染色 / 星星跟着换;
-## 化冻了把按住的动画放开。持续伤害 / 控制不改属性; 减速类的(霜冻, 任务 66)改——那几种上了 / 没了要重新算能力(和减益变了同一处, 见 _on_debuffs_changed)
+## 身上的异常状态变了(上了 / 到点了 / 清掉了): 重新认挂在身上的那一种控制, 染色 / 星星 / zzz 跟着换;
+## 化冻 / 石化结束了把按住的动画放开。持续伤害 / 控制不改属性; 带着属性的(霜冻那种, 任务 66; 石化 / 失明 / 诅咒, 任务 83)改——它们上了 / 没了要重新算能力
+## (和减益变了同一处, 见 _on_debuffs_changed)
 func _on_ailments_changed() -> void:
-	# 冻结看的是 _control(它只在这个函数里重认, 函数开头还是上一回的那种); 减速类身上没有这样记着的地方, 是上一回记在 _slowed 里的
-	var was_frozen := is_frozen()
-	var had_slow := _slowed
+	# 停动画看的是 _control(它只在这个函数里重认, 函数开头还是上一回的那种); 带属性的异常身上没有这样记着的地方, 是上一回记在 _alters 里的
+	var was_still := _held_still()
+	var had_alter := _alters
 	_control = ""
 	for kind in ailments:
 		if (ailments[kind]["def"] as AilmentDef).controls():
 			_control = str(kind)
-	_slowed = _has_slow()
+	_alters = _has_altering()
 	_sync_ailment_look()
-	if was_frozen and not is_frozen() and hitstop <= 0.0:
+	if was_still and not _held_still() and hitstop <= 0.0:
 		anim.resume()
-	if had_slow != _slowed:
+	if had_alter != _alters:
 		_on_debuffs_changed()
 
-## 上一回认的时候身上有没有减速类的异常状态(霜冻那种, 见 ailment_stats): 它上了 / 没了要重算能力, 见 _on_ailments_changed
-var _slowed := false
+## 上一回认的时候身上有没有带着属性的异常状态(见 ailment_stats): 它上了 / 没了要重算能力, 见 _on_ailments_changed
+var _alters := false
 
-## 身上有没有减速类的异常状态(霜冻那种, 见 ailment_stats)
-func _has_slow() -> bool:
+## 身上有没有挂着的时候改属性的异常状态(写了 stats 的: 霜冻 / 石化 / 失明 / 诅咒那种, 见 ailment_stats)
+func _has_altering() -> bool:
 	for a in ailments.values():
-		if (a["def"] as AilmentDef).type == AilmentDef.Type.SLOW:
+		if (a["def"] as AilmentDef).alters_stats():
 			return true
 	return false
 
-## 身上的异常状态在画面上的样子(占位的, 以后换成真正的特效): 冰冻染冰蓝色, 眩晕在头顶转星星, 束缚和持续伤害染一层它的颜色。
+## 身上的异常状态在画面上的样子(占位的, 以后换成真正的特效): 冰冻 / 石化染得重, 眩晕在头顶转星星, 睡眠头顶飘 zzz(任务 83), 束缚和别的染一层它的颜色。
 ## 身上有好几种时控制类的优先, 不然取最早上的那一种
 func _sync_ailment_look() -> void:
 	var def: AilmentDef = null
@@ -986,7 +1157,7 @@ func _sync_ailment_look() -> void:
 	var mix := 0.0
 	if def != null:
 		color = def.color
-		mix = 0.6 if def.type == AilmentDef.Type.FREEZE else (0.2 if def.type == AilmentDef.Type.STUN else 0.3)
+		mix = 0.6 if def.holds_still() else (0.2 if def.type == AilmentDef.Type.STUN else 0.3)
 	if _flash_mat != null:
 		_flash_mat.set_shader_parameter("ailment_color", color)
 		_flash_mat.set_shader_parameter("ailment_mix", mix)
@@ -997,18 +1168,31 @@ func _sync_ailment_look() -> void:
 		_stars.visible = true
 	elif _stars != null:
 		_stars.visible = false
+	if def != null and def.type == AilmentDef.Type.SLEEP:
+		if _zzz == null:
+			_zzz = SleepMarks.new()
+			add_child(_zzz)
+		_zzz.visible = true
+	elif _zzz != null:
+		_zzz.visible = false
 
 ## 身上的状态, 界面画状态图标 / 列表用: 异常状态在前、免疫和护盾接着、减益在后, 各按挂上去的先后。
-## 每一项 {"name": 英文原名(翻译键), "color", "left": 还剩几秒, "total": 一共几秒, "control": 是不是控制类};
+## 每一项 {"name": 英文原名(翻译键), "color", "left": 还剩几秒, "total": 一共几秒, "control": 是不是控制类, "stack": 叠了几层(任务 83, 一般是 1;
+## 叠了几层的时候 left / total 是剩得最久的那一层的)};
 ## 护盾再多 "layers": 还剩几层, "layers_total": 一共几层, 和这一层的上限——按盾值的 "amount": 还剩多少盾值, "amount_total": 每一层多少;
 ## 按次数的(任务 80) "hits": 这一层还挡几下, "hits_total": 每一层几下(图标按它填、角上写它, 多层的角上再写层数, 见 StatusIcons)。
 ## 一直有的护盾(怪物表里的)left / total 是负数
 func statuses() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for kind in ailments:
-		var a: Dictionary = ailments[kind]
-		var def: AilmentDef = a["def"]
-		result.append({"name": def.display_name, "color": def.color, "left": float(a["left"]), "total": float(a["total"]), "control": def.controls()})
+		var entry: Dictionary = ailments[kind]
+		var def: AilmentDef = entry["def"]
+		var layers: Array = entry["layers"]
+		var longest: Dictionary = layers[0]
+		for a in layers:
+			if float((a as Dictionary)["left"]) > float(longest["left"]):
+				longest = a
+		result.append({"name": def.display_name, "color": def.color, "left": float(longest["left"]), "total": float(longest["total"]), "control": def.controls(), "stack": layers.size()})
 	if ailment_immunity > 0.0:
 		result.append({"name": IMMUNITY_NAME, "color": IMMUNITY_COLOR, "left": ailment_immunity, "total": ailment_immunity_total, "control": false})
 	for kind in shields:
@@ -1081,8 +1265,8 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
 		return 0
-	var guard := magic_defense if hitbox.def.magic else defense
-	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
+	var guard := guard_against(hitbox.def.magic)   # 破甲按百分比减过(任务 83, 见 guard_against)
+	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + guard)))
 	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动。
 	# 带几种属性的(技能自己的几种 / 并上了出招的人的属性攻击, 任务 82)按差值最高的那一种算(见 Hitbox.best_element_on)
 	var e := hitbox.best_element_on(self)
@@ -1111,6 +1295,7 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) -> int:
 	if is_dead() or is_invincible():
 		return 0
+	wake_up()   # 睡着的挨了一下就醒(任务 83, 见 wake_up)
 	var def := hitbox.def
 	var damage := damage_taken(hitbox, crit)
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
@@ -1143,8 +1328,8 @@ func _unmoved_by(def: AttackDef, pierce := false) -> bool:
 func has_ailment(kind: String) -> bool:
 	return ailments.has(kind)
 
-## 身上减速类的异常状态(霜冻那种, AilmentDef.Type.SLOW)给的属性减成合计: 键 -> 数值(和减益 / 增益是同一套键, 见 ItemDB.STAT_INFO)。
-## 别的类型(持续伤害 / 控制)不改属性, 不在里面
+## 身上带着属性的异常状态(霜冻 / 石化 / 失明 / 诅咒那种, 写了 stats 的, 见 AilmentDef.stats)给的属性减成合计: 键 -> 数值(和减益 / 增益是同一套键,
+## 见 ItemDB.STAT_INFO)。别的类型(持续伤害 / 控制 / 破甲)不改属性, 不在里面; 叠了几层的也只算一份(属性是这一种的, 不是每一层的)
 func ailment_stats() -> Dictionary:
 	var totals := {}
 	for a in ailments.values():

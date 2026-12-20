@@ -1901,6 +1901,13 @@ static func _ailment_text(a: Dictionary, now: int, max_rank: int) -> String:
 	parts.append(_pair_secs(a["time"], now, max_rank))
 	if a.has("damage"):   # 只有持续伤害带每秒伤害
 		parts.append(_pair(a["damage"], now, max_rank, "%d%% / s"))
+	# 这一种异常挂着的时候改什么(任务 83): 破甲的防御降低、霜冻 / 石化 / 失明 / 诅咒带着的属性(和减益那一行同一个写法)
+	var kind := AilmentDB.ailment(str(a["kind"]))
+	if kind.defense > 0.0:
+		parts.append(I18n.f("Defense -%d%%", [roundi(kind.defense)]))
+	for key in ItemDB.STAT_INFO:
+		if kind.stats.has(key):
+			parts.append("%s %s" % [ItemDB.stat_name(key), ItemDB.format_stat(key, float(kind.stats[key]))])
 	return "  ·  ".join(parts)
 
 ## 空中技能在提示框里的那一行(已翻译; 没有配 air 的技能是空数组): 地上放的技能和别的一样, 不写这一行

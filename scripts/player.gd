@@ -337,6 +337,9 @@ func _tick_behavior(_delta: float) -> void:
 		_set_state_if_changed(State.JUMP if is_airborne() else State.IDLE)
 		return
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if is_confused():
+		# 混乱(任务 83, 和 DNF 一样): 上下左右颠倒——照样能走能出手, 冲刺的方向跟着反(见 _dash_dir); 搓招读的是原始按键(_use_pending_command), 不受影响
+		dir = -dir
 	if is_rooted():
 		# 束缚(和 DNF 一样): 走不了、跳不了, 照样能出手
 		dir = Vector2.ZERO
@@ -1518,9 +1521,9 @@ static func _span(t0: float, t1: float) -> float:
 func is_dashing() -> bool:
 	return _dash_key != ""
 
-## 冲刺的方向: 1 朝右, -1 朝左
+## 冲刺的方向: 1 朝右, -1 朝左(混乱着的时候反着冲, 任务 83)
 func _dash_dir() -> int:
-	return 1 if _dash_key == "move_right" else -1
+	return (1 if _dash_key == "move_right" else -1) * (-1 if is_confused() else 1)
 
 ## 冲刺(和 DNF 一样): 站在地上、dash_window 秒之内同一个左 / 右方向键按下两次(第二次按着)就起跑; 按住才跑,
 ## 松开那个键 / 按了反方向就结束(还按着方向就是走路)。只认左 / 右, 上下双击不算; 空中不能起跑; 冲刺中按上下不改纵深。

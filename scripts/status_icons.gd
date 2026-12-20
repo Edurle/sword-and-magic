@@ -4,7 +4,8 @@ extends RefCounted
 ## 中间写着名字的第一个字(还没有图标美术, 以后换成真正的图标)。
 ## 怪物头顶(MonsterTag)和人物的状态条(SkillUI.BuffStrip)共用这一个画法。
 ## 填充和角上的数(见 fill_of / corner_text): 一般的状态按剩余时间缩短、写还剩几秒; 护盾(任务 54 / 80)按这一层剩余的上限缩短、写它——
-## 按盾值的看盾值、按次数的看还挡几下; 它的时间跟着增益走, 在增益自己的图标上。多层的护盾再写还剩几层(见 layers_text, 人物状态条的图标左上角 / 怪物头顶悬停)
+## 按盾值的看盾值、按次数的看还挡几下; 它的时间跟着增益走, 在增益自己的图标上。多层的护盾再写还剩几层(见 layers_text, 人物状态条的图标左上角 / 怪物头顶悬停);
+## 叠了几层的异常状态(任务 83, "stack")同一个角上写层数
 
 ## 在 r 里画一个状态 s({"name", "color", "left", "total", "control"}, 护盾再多 "amount" / "amount_total" 或 "hits" / "hits_total"}): 填充从下往上缩短(见 fill_of);
 ## 控制类的边框粗一点(一眼看得出动不了); 填几成按 fill_of(护盾看这一层的盾值 / 次数, 别的看时间; 没有时间的——left 是负数的——填满)
@@ -48,11 +49,12 @@ static func corner_text(s: Dictionary) -> String:
 		return str(int(s["amount"]))
 	return time_text(s)
 
-## 一种护盾还剩几层(一共不止一层才写; 一共一层的 / 别的状态是空串)。人物的状态条把它写在图标左上角
+## 一种护盾还剩几层 / 一种叠了几层的异常状态现在几层(任务 83): 一共不止一层才写, 一共一层的 / 别的状态是空串。
+## 人物的状态条把它写在图标左上角, 怪物头顶悬停接在名字后面(MonsterTag.status_text)
 static func layers_text(s: Dictionary) -> String:
-	if not is_shield(s) or int(s.get("layers_total", 1)) <= 1:
-		return ""
-	return str(int(s.get("layers", 1)))
+	if is_shield(s):
+		return "" if int(s.get("layers_total", 1)) <= 1 else str(int(s.get("layers", 1)))
+	return "" if int(s.get("stack", 1)) <= 1 else str(int(s["stack"]))
 
 ## 一种状态还剩几秒(向上取整); 一直有的护盾没有时间, 是空串
 static func time_text(s: Dictionary) -> String:

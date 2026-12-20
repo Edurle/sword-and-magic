@@ -201,6 +201,11 @@ func _spawn_monster(main: Node2D, id: String, local: Vector2) -> Monster:
 	_room(main).world.add_child(m)
 	return m
 
+## e 身上 kind 这一种异常状态的第 i 层(任务 83 起一种是一串层, 见 Entity.ailments): 没有这一种 / 没有这一层是空字典
+func _layer(e: Entity, kind: String, i := 0) -> Dictionary:
+	var layers: Array = e.ailments.get(kind, {}).get("layers", [])
+	return layers[i] if i < layers.size() else {}
+
 func _count_monsters(world: Node) -> int:
 	var n := 0
 	for node in world.get_children():
@@ -2116,6 +2121,7 @@ const SUITE: Array = [
 	["shields by hits & layers (task 80): a shield that blocks N hits whatever their damage, shields in layers (the outer layer first, the next one starts full) - hits / layers in the config and their validation, rules, status icons / floating text / tooltips", "_test_shield_hits_config", "_test_shield_hits_rules", "_test_shield_hits_ui"],
 	["shield sources (task 81): shields from lasting sources - worn gear / learned passives / traits (time, cooldown, when hit, one record per source) and shields carried by a monster's buff - the config and its validation, rules, status strip / tooltips / names above monsters", "_test_shield_sources_config", "_test_shield_sources_rules", "_test_shield_sources_ui"],
 	["attack elements (task 82): a hit that carries several elements goes by the best difference of Strengthening against Resistance; attack elements lent by gear / passives / traits / buffs put every attack of the player's on an element - the config and its validation, rules, tooltips / trait window", "_test_element_attack_config", "_test_element_attack_rules", "_test_element_attack_ui"],
+	["ailment kinds & stacks (task 83): more status ailments - sleep / petrify / confuse / blind / curse / armor break, the Burn x Freeze thaw, damage over time in layers (stack); the config and its validation, rules, UI", "_test_ailment_kinds_config", "_test_ailment_kinds_rules", "_test_ailment_kinds_ui"],
 	["heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI)", "_test_heat_config", "_test_heat_rules", "_test_heat_ui"],
 	["sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI)", "_test_sigils_config", "_test_sigils_rules", "_test_sigils_ui"],
 	["will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI)", "_test_will_config", "_test_will_rules", "_test_will_ui"],
@@ -4176,9 +4182,9 @@ func _test_elements_config() -> void:
 	var stun := AilmentDB.ailment("stun")
 	var freeze := AilmentDB.ailment("freeze")
 	var root := AilmentDB.ailment("root")
-	_check(AilmentDB.ids() == ["bleed", "poison", "burn", "shock", "stun", "freeze", "root", "frost"] and burn != null and burn.display_name == "Burn" and burn.type == AilmentDef.Type.DOT and burn.magic
+	_check(AilmentDB.ids() == ["bleed", "poison", "burn", "shock", "stun", "freeze", "root", "frost", "sleep", "petrify", "confuse", "blind", "curse", "armor_break"] and burn != null and burn.display_name == "Burn" and burn.type == AilmentDef.Type.DOT and burn.magic
 		and burn.color == Color("ff9a3d") and not burn.controls() and not burn.stops(),
-		"AILMENT CONFIG: the table lists its ailments in order; Burn is a magic damage-over-time ailment with a color of its own")
+		"AILMENT CONFIG: the table lists its ailments in order (the six kinds of task 83 come after Frost); Burn is a magic damage-over-time ailment with a color of its own")
 	_check(AilmentDB.ailment("bleed").type == AilmentDef.Type.DOT and not AilmentDB.ailment("bleed").magic and AilmentDB.ailment("poison").magic and AilmentDB.ailment("shock").magic
 		and stun != null and stun.type == AilmentDef.Type.STUN and stun.controls() and stun.stops() and not stun.magic
 		and freeze != null and freeze.type == AilmentDef.Type.FREEZE and freeze.controls() and freeze.stops()
@@ -4191,7 +4197,7 @@ func _test_elements_config() -> void:
 	# 写坏的表: 每一处各报一条, 能用的留下、坏值换成能用的
 	AilmentDB._reset()
 	AilmentDB._parse({"interval": 0, "ailments": ["junk", {"name": "No Id"}, {"id": "noid"}, {"id": "dup", "name": "Dup", "type": "stun"},
-		{"id": "dup", "name": "Dup", "type": "stun"}, {"id": "odd", "name": "Odd", "type": "sleep", "extra": 1}, {"id": "c", "name": "C", "magic": "yes", "color": "red"}]})
+		{"id": "dup", "name": "Dup", "type": "stun"}, {"id": "odd", "name": "Odd", "type": "nap", "extra": 1}, {"id": "c", "name": "C", "magic": "yes", "color": "red"}]})
 	AilmentDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := AilmentDB.errors
 	_check(bad.size() == 10 and _reports(bad, "interval 要 > 0") and _reports(bad, "不是一个对象") and _reports(bad, "要有 id 和 name") and _reports(bad, "id 重复")
@@ -4207,7 +4213,7 @@ func _test_elements_config() -> void:
 		"AILMENT VALIDATION: an entry without a name is dropped - a table left without a single ailment is reported")
 	AilmentDB._reset()
 	AilmentDB.ensure_loaded()
-	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 8, "AILMENT VALIDATION: the real table loads again after the broken one")
+	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 14, "AILMENT VALIDATION: the real table loads again after the broken one")
 
 	# 判定段上那一块的共同检查(SkillDB / MonsterDB 都走它): 种类要在表里, 持续伤害要写伤害(1 级和最高级都 > 0), 控制类的不带伤害
 	var problems: Array = []
@@ -4557,8 +4563,8 @@ func _test_ailments() -> void:
 	dummy.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
 
 	# ---- 持续伤害
-	_check(player.magic_power == 100 and dummy.apply_ailment(burn, player) and dummy.ailments.has("burn") and is_equal_approx(float(dummy.ailments["burn"]["left"]), 3.0)
-		and int(dummy.ailments["burn"]["per_tick"]) == 5 and is_equal_approx(float(dummy.ailments["burn"]["tick"]), 0.5) and dummy.ailments["burn"]["source"] == player
+	_check(player.magic_power == 100 and dummy.apply_ailment(burn, player) and dummy.ailments.has("burn") and is_equal_approx(float(_layer(dummy, "burn")["left"]), 3.0)
+		and int(_layer(dummy, "burn")["per_tick"]) == 5 and is_equal_approx(float(_layer(dummy, "burn")["tick"]), 0.5) and _layer(dummy, "burn")["source"] == player
 		and dummy.state == Entity.State.IDLE and dummy.hp == 5000 and not dummy.is_disabled(),
 		"AILMENT: a damage-over-time ailment goes on without any hit reaction (nothing off at once); its tick is fixed when it is applied - 10% of 100 magic attack a second is 5 a tick")
 	await _step(29)
@@ -4573,34 +4579,34 @@ func _test_ailments() -> void:
 	dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player)
 	var was := player.magic_power
 	player.magic_power = 999.0
-	_check(int(dummy.ailments["burn"]["per_tick"]) == 20, "AILMENT: the per-tick damage is settled when the ailment lands - the source growing stronger afterwards changes nothing (still 20)")
+	_check(int(_layer(dummy, "burn")["per_tick"]) == 20, "AILMENT: the per-tick damage is settled when the ailment lands - the source growing stronger afterwards changes nothing (still 20)")
 	player.magic_power = was
 	await _step(20)
-	var beat := float(dummy.ailments["burn"]["tick"])
-	var left := float(dummy.ailments["burn"]["left"])
-	_check(dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 1.0, "damage": 10.0}, player) and dummy.ailments.size() == 1 and is_equal_approx(float(dummy.ailments["burn"]["left"]), left)
-		and int(dummy.ailments["burn"]["per_tick"]) == 5 and float(dummy.ailments["burn"]["tick"]) == beat,
+	var beat := float(_layer(dummy, "burn")["tick"])
+	var left := float(_layer(dummy, "burn")["left"])
+	_check(dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 1.0, "damage": 10.0}, player) and dummy.ailments.size() == 1 and is_equal_approx(float(_layer(dummy, "burn")["left"]), left)
+		and int(_layer(dummy, "burn")["per_tick"]) == 5 and float(_layer(dummy, "burn")["tick"]) == beat,
 		"AILMENT: the same ailment applied again does not stack - a shorter time does not cut what is left, the new numbers replace the old, the beat goes on from where it was")
 	var hp0 := dummy.hp
 	await _step(10)
 	_check(dummy.hp == hp0 - 5 and ticks.size() == 7, "AILMENT: ...so the next tick lands on the old beat, for the new damage (5)")
 	dummy.ailments.clear()
 	dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 1.0, "damage": 10.0}, player)
-	_check(is_equal_approx(float(dummy.ailments["burn"]["left"]), 1.0) and dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 5.0, "damage": 10.0}, player)
-		and is_equal_approx(float(dummy.ailments["burn"]["left"]), 5.0) and dummy.ailments.size() == 1,
+	_check(is_equal_approx(float(_layer(dummy, "burn")["left"]), 1.0) and dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 5.0, "damage": 10.0}, player)
+		and is_equal_approx(float(_layer(dummy, "burn")["left"]), 5.0) and dummy.ailments.size() == 1,
 		"AILMENT: a longer reapplication does stretch the time (1 s -> 5 s); still only one Burn")
 	dummy.defense = 200
 	dummy.magic_defense = 200
 	dummy.ailment_resist = 100.0
 	dummy.ailments.clear()
-	_check(dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(dummy.ailments["burn"]["per_tick"]) == 5,
+	_check(dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player) and int(_layer(dummy, "burn")["per_tick"]) == 5,
 		"AILMENT: each tick is softened by the target's defenses (200: half) and its ailment resistance (100: half again) - 40 a second comes to 5 a tick")
 	dummy.defense = 0
-	_check(int(dummy.ailments["burn"]["per_tick"]) == 5, "AILMENT: the target's defense changing afterwards does not touch a tick that was already settled")
+	_check(int(_layer(dummy, "burn")["per_tick"]) == 5, "AILMENT: the target's defense changing afterwards does not touch a tick that was already settled")
 	dummy.ailments.clear()
 	dummy.magic_defense = 0
 	dummy.ailment_resist = 199.0
-	_check(dummy.apply_ailment(burn, player) and int(dummy.ailments["burn"]["per_tick"]) == 1, "AILMENT: a tick never drops under 1")
+	_check(dummy.apply_ailment(burn, player) and int(_layer(dummy, "burn")["per_tick"]) == 1, "AILMENT: a tick never drops under 1")
 	dummy.ailments.clear()
 
 	# ---- 发动几率: 异常抗性到了 200、目标比异常等级高 50 级及以上、免疫的, 不掷就是不上
@@ -4615,7 +4621,7 @@ func _test_ailments() -> void:
 
 	# ---- 控制类的持续时间按等级差放大 / 缩小
 	player.level = 11
-	_check(dummy.apply_ailment(stun, player) and is_equal_approx(float(dummy.ailments["stun"]["left"]), 2.2), "AILMENT DURATION: a control cast 10 levels above the target lasts 10% longer (2 s -> 2.2 s)")
+	_check(dummy.apply_ailment(stun, player) and is_equal_approx(float(_layer(dummy, "stun")["left"]), 2.2), "AILMENT DURATION: a control cast 10 levels above the target lasts 10% longer (2 s -> 2.2 s)")
 	player.level = 1
 	dummy.ailments.clear()
 	dummy._on_ailments_changed()
@@ -4735,7 +4741,7 @@ func _test_ailments() -> void:
 	_check(player.state == Entity.State.HURT and player.apply_ailment(stun, dummy) and player.is_stunned() and player.state == Entity.State.HURT,
 		"CONTROL: a control can land on a target in hit stun - the stun plays out first, the control's clock is already running")
 	await _until(func() -> bool: return player.state == Entity.State.IDLE, 60)
-	_check(player.is_stunned() and not player.is_frozen() and player.anim.is_playing() and float(player.ailments["stun"]["left"]) < 1.6, "CONTROL: ...and once the hit stun is over the target is held (a Stun is not a Freeze: its animation keeps playing)")
+	_check(player.is_stunned() and not player.is_frozen() and player.anim.is_playing() and float(_layer(player, "stun")["left"]) < 1.6, "CONTROL: ...and once the hit stun is over the target is held (a Stun is not a Freeze: its animation keeps playing)")
 
 	# ---- 被挑飞 / 击倒: 控制解了(倒地顶替了控制), 持续伤害留着
 	player.ailments.clear()
@@ -4771,7 +4777,7 @@ func _test_ailments() -> void:
 	var tagged := AttackDef.make({"damage": 10, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 120.0, 80.0), "ailment": burn})
 	var boxes: Array[Hitbox] = [Hitbox.new(player, tagged)]
 	battle._resolve(boxes, player.arena, true)
-	_check(slime.hp == 4989 and slime.ailments.has("burn") and int(slime.ailments["burn"]["per_tick"]) == 5 and applied == [[slime, "burn", player]],
+	_check(slime.hp == 4989 and slime.ailments.has("burn") and int(_layer(slime, "burn")["per_tick"]) == 5 and applied == [[slime, "burn", player]],
 		"AILMENT IN BATTLE: a landed hit with an ailment on it applies the ailment (a 100% one) and announces it - Burn from the starter gear: 10% of 100 magic attack against 28 defense is 5 a tick")
 	var missed: Array = []
 	battle.hit_missed.connect(func(_a: Entity, target: Entity, _h: Hitbox) -> void: missed.append(target))
@@ -4814,7 +4820,7 @@ func _test_ailments() -> void:
 	ember.facing = 1
 	var from_monster: Array[Hitbox] = [Hitbox.new(ember, ember.attack)]
 	battle._resolve(from_monster, ember.arena, true)
-	_check(player.ailments.has("burn") and int(player.ailments["burn"]["per_tick"]) == 2 and applied.size() == 2 and applied[1] == [player, "burn", ember] and player.hp < player.max_hp,
+	_check(player.ailments.has("burn") and int(_layer(player, "burn")["per_tick"]) == 2 and applied.size() == 2 and applied[1] == [player, "burn", ember] and player.hp < player.max_hp,
 		"AILMENT IN BATTLE: an Ember Slime's attack burns the player - 4% of its attack a second against 28 defense is 2 a tick")
 	player.knockback = Vector2.ZERO
 	player.ailments.clear()
@@ -4823,7 +4829,7 @@ func _test_ailments() -> void:
 	player.global_position = _at(main, Vector2(400.0, lane))
 	var bump: Array[Hitbox] = [Hitbox.new(ember, ember.skills[1])]
 	battle._resolve(bump, ember.arena, true)
-	_check(player.is_stunned() and is_equal_approx(float(player.ailments["stun"]["left"]), 1.2) and applied.size() == 3, "AILMENT IN BATTLE: its Blazing Bump stuns the player for 1.2 s")
+	_check(player.is_stunned() and is_equal_approx(float(_layer(player, "stun")["left"]), 1.2) and applied.size() == 3, "AILMENT IN BATTLE: its Blazing Bump stuns the player for 1.2 s")
 	player.knockback = Vector2.ZERO
 	player.ailments.clear()
 	player._on_ailments_changed()
@@ -22382,7 +22388,7 @@ func _test_crit_damage() -> void:
 	var ticks := []
 	battle.ailment_ticked.connect(func(t: Entity, kind: String, s: Entity, damage: int) -> void: ticks.append(damage))
 	var applied := target.apply_ailment({"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 40.0}, player)
-	var per_tick: int = int(target.ailments.get("burn", {}).get("per_tick", -1))
+	var per_tick: int = int(_layer(target, "burn").get("per_tick", -1))
 	lands.clear()
 	var before := target.hp
 	await _until(func() -> bool: return not ticks.is_empty(), 70)
@@ -22784,15 +22790,15 @@ func _test_crit_final_rules() -> void:
 	var quiet := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn})
 	var loud := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn, "dot_crit": true})
 	box = await _land_hit(main, player, foe, quiet)
-	var per_tick: int = int(foe.ailments.get("burn", {}).get("per_tick", -1))
+	var per_tick: int = int(_layer(foe, "burn").get("per_tick", -1))
 	for i in 3:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
-	_check(box != null and per_tick == 20 and ticks == [20, 20, 20] and not foe.ailments["burn"].has("crit"),
+	_check(box != null and per_tick == 20 and ticks == [20, 20, 20] and not _layer(foe, "burn").has("crit"),
 		"CRIT FINAL: damage over time without the switch never crits - a burn ticks for 20 three times running at a 100%% critical rate, and nothing about crits is recorded on it  [tick %d]" % per_tick)
 	foe.cure_ailments()
 	ticks.clear()
 	box = await _land_hit(main, player, foe, loud)
-	var recorded: Dictionary = foe.ailments.get("burn", {}).get("crit", {})
+	var recorded: Dictionary = _layer(foe, "burn").get("crit", {})
 	for i in 3:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
 	var loud_ok: bool = box != null and float(recorded.get("chance", -1.0)) == 100.0 and is_equal_approx(float(recorded.get("mult", 0.0)), 1.5) and ticks == [30, 30, 30]
@@ -22834,7 +22840,7 @@ func _test_crit_final_rules() -> void:
 	box = await _land_hit(main, player, foe, tiny)
 	for i in 2:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
-	kinds = kinds and box != null and int(foe.ailments.get("burn", {}).get("per_tick", -1)) == 1 and ticks == [2, 2]
+	kinds = kinds and box != null and int(_layer(foe, "burn").get("per_tick", -1)) == 1 and ticks == [2, 2]
 	# 下限不靠四舍五入凑出来的: 记下的暴击伤害是 0(加成 -150)的时候暴击的一跳也还是 2
 	player.crit_damage = -150.0
 	foe.cure_ailments()
@@ -22859,7 +22865,7 @@ func _test_crit_final_rules() -> void:
 	player.crit_damage = 0.0
 	var bleed := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "bleed", "chance": 100.0, "time": 30.0, "damage": 40.0}, "dot_crit": true})
 	box = await _land_hit(main, player, foe, bleed)
-	var bleed_tick: int = int(foe.ailments.get("bleed", {}).get("per_tick", -1))
+	var bleed_tick: int = int(_layer(foe, "bleed").get("per_tick", -1))
 	for i in 2:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
 	var bleed_crit: int = maxi(2, roundi(float(bleed_tick) * 1.5))
@@ -23065,17 +23071,19 @@ func _reduction_skills() -> Dictionary:
 
 
 ## 伤害减免(任务 79)的配置和校验: 属性键 dmg_reduce; character.json 的 combat.damage_reduction(上限)和倍率的算法; 怪物表的 dmg_reduce; 真的表里哪个都没写
+## (异常状态表里任务 83 起有石化那一行——它那一处归 _test_ailment_kinds_config 查)
 func _test_reduction_config() -> void:
 	# ---- 属性键
 	var stat_info: Dictionary = ItemDB.STAT_INFO   # 先接出来再查: 直接写 ItemDB.STAT_INFO["dmg_reduce"] 是编译期求值的常量表达式, 键没了整份测试脚本都读不上(变异检查里那一处成了解析错的红)
 	_check(stat_info.has("dmg_reduce") and str(stat_info["dmg_reduce"]["kind"]) == "pct" and ItemDB.stat_name("dmg_reduce") == "Damage Reduction"
 		and ItemDB.format_stat("dmg_reduce", 12.0) == "+12%" and ItemDB.format_stat("dmg_reduce", -3.0) == "-3%",
 		"REDUCTION CONFIG: dmg_reduce is a stat key (a percentage, printed like the other percentage stats)  [%s]" % str(stat_info.keys()))
-	# 真的表里没有一处写它: 装备 / 技能 / 特性 / 异常状态 / 怪物表(哪些装备 / 技能 / 怪带它是内容的事, 真表不动)
+	# 真的表里没有一处写它: 装备 / 技能 / 特性 / 怪物表(哪些装备 / 技能 / 怪带它是内容的事, 真表不动)。异常状态表里只有石化那一行写着(任务 83 的测试数据)
 	var untouched := true
-	for path in [ItemDB.PATH, SkillDB.PATH, TraitDB.PATH, AilmentDB.PATH, MonsterDB.PATH]:
+	for path in [ItemDB.PATH, SkillDB.PATH, TraitDB.PATH, MonsterDB.PATH]:
 		untouched = untouched and not FileAccess.get_file_as_string(path).contains("dmg_reduce")
-	_check(untouched, "REDUCTION CONFIG: nothing in the real tables writes dmg_reduce yet")
+	untouched = untouched and FileAccess.get_file_as_string(AilmentDB.PATH).count("dmg_reduce") == 1
+	_check(untouched, "REDUCTION CONFIG: nothing in the real tables writes dmg_reduce yet (the ailment table only on its Petrify row, task 83)")
 
 	# ---- character.json 的 combat.damage_reduction: 真表里是 75(和 DNF 一样); 写坏了的报一条、换成 75
 	CharacterDB.ensure_loaded()
@@ -23398,7 +23406,7 @@ func _test_reduction_rules() -> void:
 	var quiet := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn})
 	var loud := _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": burn, "dot_crit": true})
 	var box: Hitbox = await _land_hit(main, player, foe, quiet)
-	var per_tick: int = int(foe.ailments.get("burn", {}).get("per_tick", -1))
+	var per_tick: int = int(_layer(foe, "burn").get("per_tick", -1))
 	for i in 3:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
 	var dots: bool = box != null and per_tick == 10 and ticks == [10, 10, 10]
@@ -23428,7 +23436,7 @@ func _test_reduction_rules() -> void:
 	ticks.clear()
 	foe.damage_reduction = 75.0
 	box = await _land_hit(main, player, foe, _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 1.0}}))
-	per_tick = int(foe.ailments.get("burn", {}).get("per_tick", -1))
+	per_tick = int(_layer(foe, "burn").get("per_tick", -1))
 	for i in 2:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
 	dots = dots and box != null and per_tick == 1 and ticks == [1, 1]
@@ -23437,7 +23445,7 @@ func _test_reduction_rules() -> void:
 	box = await _land_hit(main, player, foe, _aim(100.0, {"damage": 1, "stun": 0.0, "hitstop": 0.0, "ailment": {"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}}))
 	for i in 2:
 		foe._tick_ailments(AilmentDB.interval() + 0.01)
-	dots = dots and box != null and int(foe.ailments.get("burn", {}).get("per_tick", -1)) == 0 and ticks.is_empty()
+	dots = dots and box != null and int(_layer(foe, "burn").get("per_tick", -1)) == 0 and ticks.is_empty()
 	battle.ailment_ticked.disconnect(on_tick)
 	_check(dots, "REDUCTION: damage over time is cut by the reduction the target has when it lands (a burn ticking 20 ticks 10 on a target at 50, and keeps ticking 10 after the target's reduction drops to 0); a tick that crits is the cut number times the recorded critical damage (10 -> 15); a negative reduction makes it hurt more (20 -> 25); a tick is at least 1 (a 1-point burn on a target at 75), and one that comes out at 0 per second still does not tick")
 	foe.cure_ailments()
@@ -32193,8 +32201,8 @@ func _test_shields_rules() -> void:
 		and player.apply_ailment(burn, dummy) and player.ailments.has("burn"),
 		"PHYSICAL SHIELD: super armor - a control ailment cannot land, be its hit physical or magic (warded); damage over time goes on all the same")
 	player.apply_ailment(bleed, dummy)
-	var bleed_tick := int(player.ailments.get("bleed", {}).get("per_tick", -1.0))
-	var burn_tick := int(player.ailments.get("burn", {}).get("per_tick", -1.0))
+	var bleed_tick := int(_layer(player, "bleed").get("per_tick", -1.0))
+	var burn_tick := int(_layer(player, "burn").get("per_tick", -1.0))
 	hp0 = player.hp
 	player._tick_ailments(0.5)
 	_check(bleed_tick > 0 and burn_tick > 0 and player.hp == hp0 - bleed_tick - burn_tick and int(_shield_stat(player, PHYSICAL, "amount")) == pool - p_full,
@@ -32382,8 +32390,8 @@ func _test_shields_rules() -> void:
 	player.gain_shield(MAGIC, 10.0, 500)
 	player.apply_ailment(burn, dummy)
 	player.apply_ailment(bleed, dummy)
-	bleed_tick = int(player.ailments.get("bleed", {}).get("per_tick", -1.0))
-	burn_tick = int(player.ailments.get("burn", {}).get("per_tick", -1.0))
+	bleed_tick = int(_layer(player, "bleed").get("per_tick", -1.0))
+	burn_tick = int(_layer(player, "burn").get("per_tick", -1.0))
 	_check(player.ailments.size() == 2 and bleed_tick > 0 and burn_tick > 0, "MAGIC SHIELD: Burn and Bleed go on a magic-shielded player all the same")
 	player.ailments.clear()
 	player._on_ailments_changed()
@@ -32440,7 +32448,7 @@ func _test_shields_rules() -> void:
 	var dot: Array = []
 	battle.ailment_ticked.connect(func(target: Entity, _k: String, _s: Entity, dmg: int) -> void: dot.append([target, dmg]))
 	dummy.apply_ailment(burn, player)
-	var dtick := int(dummy.ailments.get("burn", {}).get("per_tick", -1.0))
+	var dtick := int(_layer(dummy, "burn").get("per_tick", -1.0))
 	d_hp = dummy.hp
 	dummy._tick_ailments(0.5)
 	_check(dtick > 0 and dummy.hp == d_hp and dot.is_empty() and dummy.ailments.has("burn") and int(_shield_stat(dummy, MAGIC, "amount")) == 10 * d_mfull - 2 * d_mfull,
@@ -35467,6 +35475,873 @@ func _test_element_attack_ui() -> void:
 	var capture: GDScript = load("res://tests/capture.gd")
 	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
 
+# ---------------------------------------------------------------- 异常状态的更多种类和叠加层数(任务 83): 探针
+## 任务 83 用的异常状态(探针, 加在真的表后面, 只在内存里; 测完 AilmentDB._reset() 再 ensure_loaded() 读回真的)。数值都是探针:
+##   k_stk    持续伤害(魔法), 最多叠 3 层          k_pile   持续伤害(魔法), 不限层数(stack 0)
+##   k_melt   持续伤害(魔法), 写了 thaw 10、最多叠 2 层(解冻按层结算用)
+##   k_hush   睡眠, 不回血                         k_snooze 睡眠, 每秒回 2.5%
+##   k_dust   石化, 不带属性                       k_veil   失明, 不带属性
+##   k_hex    诅咒, 只减力量 3                     k_crack  破甲, 减防 50
+func _use_ailment_kinds() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(AilmentDB.PATH))
+	data["ailments"].append_array([
+		{"id": "k_stk", "name": "Kindle", "type": "dot", "magic": true, "stack": 3},
+		{"id": "k_pile", "name": "Pile", "type": "dot", "magic": true, "stack": 0},
+		{"id": "k_melt", "name": "Melt", "type": "dot", "magic": true, "stack": 2, "thaw": 10},
+		{"id": "k_hush", "name": "Hush", "type": "sleep"},
+		{"id": "k_snooze", "name": "Snooze", "type": "sleep", "regen": 2.5},
+		{"id": "k_dust", "name": "Dust", "type": "petrify"},
+		{"id": "k_veil", "name": "Veil", "type": "blind"},
+		{"id": "k_hex", "name": "Hex", "type": "curse", "stats": {"str": -3}},
+		{"id": "k_crack", "name": "Crack", "type": "armor_break", "defense": 50},
+	])
+	AilmentDB._reset()
+	AilmentDB._parse(data)
+	AilmentDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
+
+
+## 任务 83 的提示框用的探针技能(加在真的技能表后面): 催眠曲(睡眠 / 失明 / 石化三段)、诅咒箭(诅咒 + 破甲 + 霜冻三段)
+func _ailment_kinds_skills() -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		list.append(s)
+	list.append({"id": "k_lullaby", "name": "Lullaby", "type": "attack", "icon": "res://assets/icons/skills/flame_slash.png", "pos": [3, 6], "cast": {"anim": "attack", "duration": 1.0},
+		"desc": "A probe: sleep, blind and petrify.", "hits": [
+			{"from": 0.1, "to": 0.2, "box": [0, 0, 197, 241], "damage": 20, "ailment": {"kind": "sleep", "chance": 50, "time": 2}},
+			{"from": 0.3, "to": 0.4, "box": [0, 0, 197, 241], "damage": 10, "ailment": {"kind": "blind", "chance": 60, "time": 4}},
+			{"from": 0.5, "to": 0.6, "box": [0, 0, 197, 241], "damage": 10, "ailment": {"kind": "petrify", "chance": 30, "time": 1.5}}]})
+	list.append({"id": "k_hex_bolt", "name": "Hex Bolt", "type": "attack", "icon": "res://assets/icons/skills/basic_mastery.png", "pos": [4, 6], "cast": {"anim": "attack", "duration": 1.0},
+		"desc": "A probe: a curse, an armor break and a chill.", "hits": [
+			{"from": 0.1, "to": 0.2, "box": [0, 0, 197, 241], "damage": 80, "ailment": {"kind": "curse", "chance": 30, "time": 5}},
+			{"from": 0.3, "to": 0.4, "box": [0, 0, 197, 241], "damage": 40, "ailment": {"kind": "armor_break", "chance": 40, "time": 3}},
+			{"from": 0.5, "to": 0.6, "box": [0, 0, 197, 241], "damage": 40, "ailment": {"kind": "frost", "time": 3}}]})
+	sd["skills"] = list
+	return sd
+
+
+## 异常状态的更多种类和叠加层数(任务 83)的配置: 种类表里六个新的 type 和 stack / thaw / regen / defense 的读法与校验、stats 放宽到石化 / 失明;
+## 真的表里新的六种只是行(没有技能 / 怪物的招用它们, 没有哪种叠层); 提示框里异常状态那一行带着它改什么
+func _test_ailment_kinds_config() -> void:
+	AilmentDB.ensure_loaded()
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+
+	# ---- 真的表: 14 种, 任务 83 的六种接在后面(数值是测试数据)
+	var sleep: AilmentDef = AilmentDB.ailment("sleep")
+	var petrify: AilmentDef = AilmentDB.ailment("petrify")
+	var confuse: AilmentDef = AilmentDB.ailment("confuse")
+	var blind: AilmentDef = AilmentDB.ailment("blind")
+	var curse: AilmentDef = AilmentDB.ailment("curse")
+	var crack: AilmentDef = AilmentDB.ailment("armor_break")
+	var burn: AilmentDef = AilmentDB.ailment("burn")
+	_check(AilmentDB.errors.is_empty() and sleep.type == AilmentDef.Type.SLEEP and petrify.type == AilmentDef.Type.PETRIFY and confuse.type == AilmentDef.Type.CONFUSE
+		and blind.type == AilmentDef.Type.BLIND and curse.type == AilmentDef.Type.CURSE and crack.type == AilmentDef.Type.ARMOR_BREAK and AilmentDef.Type.size() == 11
+		and AilmentDB.ids().size() == 14,
+		"AILMENT KINDS CONFIG: the real table carries the six new kinds - sleep, petrify, confuse, blind, curse, armor break - one type each (11 types in all)  %s" % str(AilmentDB.errors))
+	_check(sleep.controls() and sleep.stops() and sleep.halts() and not sleep.holds_still() and is_equal_approx(sleep.regen, 1.0) and sleep.defense == 0.0 and sleep.thaw < 0.0
+		and sleep.stack == 1 and not sleep.stacks() and sleep.stack_cap() == 1 and sleep.stats.is_empty() and not sleep.alters_stats() and sleep.warded_blocks()
+		and sleep.display_name == "Sleep" and AilmentDB.controls("sleep"),
+		"AILMENT KINDS CONFIG: Sleep is a control that stops its target and halts what it was doing (its animation keeps going); the real row writes 1% HP a second of regeneration and nothing else")
+	_check(petrify.controls() and petrify.stops() and petrify.halts() and petrify.holds_still() and petrify.stats == {"dmg_reduce": 10.0} and petrify.alters_stats()
+		and not petrify.degrades() and not petrify.stacks() and petrify.regen == 0.0 and petrify.thaw < 0.0,
+		"AILMENT KINDS CONFIG: Petrify is a control that holds the animation still; its stats are optional and the real row has them (damage taken -10%)")
+	_check(confuse.controls() and not confuse.stops() and not confuse.halts() and not confuse.holds_still() and confuse.warded_blocks() and confuse.stats.is_empty()
+		and not confuse.alters_stats() and confuse.regen == 0.0 and confuse.defense == 0.0,
+		"AILMENT KINDS CONFIG: Confuse counts as a control (super armor and airborne targets shake it off, one control at a time, a magic shield wards it off) but stops nothing and halts no attack")
+	_check(blind.type == AilmentDef.Type.BLIND and not blind.controls() and not blind.stops() and blind.degrades() and blind.warded_blocks()
+		and blind.stats == {"hit": -50.0} and blind.alters_stats() and not blind.holds_still(),
+		"AILMENT KINDS CONFIG: Blind is no control but a degrading ailment like Frost - warded off by a magic shield, taken under super armor; its stats are optional and the real row has them (hit rate -50)")
+	_check(curse.degrades() and curse.warded_blocks() and not curse.controls() and not curse.stops() and curse.stats.size() == 6 and curse.alters_stats()
+		and curse.stats == {"str": -10.0, "int": -10.0, "vit": -10.0, "spi": -10.0, "atk": -5.0, "matk": -5.0},
+		"AILMENT KINDS CONFIG: Curse is a degrading ailment that must carry its stats - the real row lowers the four attributes and both attacks; no control")
+	_check(crack.type == AilmentDef.Type.ARMOR_BREAK and is_equal_approx(crack.defense, 70.0) and crack.degrades() and crack.warded_blocks() and not crack.controls()
+		and not crack.alters_stats() and crack.stats.is_empty(),
+		"AILMENT KINDS CONFIG: Armor Break carries its defense cut (70% on the real row) - a degrading ailment with no stats of its own, no control")
+	_check(is_equal_approx(burn.thaw, 5.0) and burn.stack == 1 and not burn.stacks() and AilmentDB.ailment("bleed").thaw < 0.0 and AilmentDB.ailment("poison").thaw < 0.0
+		and AilmentDB.ailment("shock").thaw < 0.0 and AilmentDB.ailment("frost").thaw < 0.0,
+		"AILMENT KINDS CONFIG: Burn is written with thaw 5 (the Burn x Freeze rule of DNF's 110 version); no damage-over-time ailment of the real table stacks (stack 1 = one copy, the old rule), the others have no thaw")
+	_check(AilmentDB.ailment("stun").stack_cap() == 1 and AilmentDB.ailment("frost").stack_cap() == 1 and AilmentDB.controls("petrify") and AilmentDB.controls("confuse")
+		and not AilmentDB.controls("blind") and not AilmentDB.controls("curse") and not AilmentDB.controls("armor_break"),
+		"AILMENT KINDS CONFIG: a kind that is not damage over time never stacks; AilmentDB.controls knows the three new controls and not the three degrading ones")
+	_check(sleep.warded_blocks() and petrify.warded_blocks() and blind.warded_blocks() and curse.warded_blocks() and crack.warded_blocks()
+		and not burn.warded_blocks() and not AilmentDB.ailment("poison").warded_blocks(),
+		"AILMENT KINDS CONFIG: every one of the six new kinds is warded off by the shield that blocks the hit it rode on; damage over time never is")
+
+	# ---- 写法: 探针表(真的表 + 九种探针)
+	_use_ailment_kinds()
+	var probe_ok := AilmentDB.errors.is_empty()
+	var stk: AilmentDef = AilmentDB.ailment("k_stk")
+	var pile: AilmentDef = AilmentDB.ailment("k_pile")
+	var melt: AilmentDef = AilmentDB.ailment("k_melt")
+	_check(probe_ok and AilmentDB.ids().size() == 23 and stk.stack == 3 and stk.stacks() and stk.stack_cap() == 3 and stk.thaw < 0.0
+		and pile.stack == 0 and pile.stacks() and pile.stack_cap() == 0 and melt.stack == 2 and is_equal_approx(melt.thaw, 10.0) and melt.stacks()
+		and AilmentDB.ailment("k_dot") == null and AilmentDB.ailment("poison").stack == 1 and not AilmentDB.ailment("poison").stacks()
+		and is_equal_approx(AilmentDB.ailment("k_snooze").regen, 2.5) and AilmentDB.ailment("k_snooze").stack_cap() == 1 and AilmentDB.ailment("k_hush").regen == 0.0
+		and AilmentDB.ailment("k_dust").stats.is_empty() and not AilmentDB.ailment("k_dust").alters_stats() and AilmentDB.ailment("k_dust").holds_still()
+		and AilmentDB.ailment("k_veil").stats.is_empty() and not AilmentDB.ailment("k_veil").alters_stats() and AilmentDB.ailment("k_veil").degrades()
+		and is_equal_approx(AilmentDB.ailment("k_crack").defense, 50.0) and AilmentDB.ailment("k_hex").stats == {"str": -3.0} and AilmentDB.ailment("k_hex").degrades(),
+		"AILMENT KINDS CONFIG: stack 3 / 0 (no cap) / 2 with thaw 10, a sleep's regeneration, petrify and blind without stats, armor break's defense and a curse's stats are read as written  %s" % str(AilmentDB.errors))
+
+	# ---- 写坏的: 每一处各报一条, 坏值换成能用的
+	AilmentDB._reset()
+	AilmentDB._parse({"ailments": [
+		{"id": "b_half", "name": "B1", "type": "dot", "stack": 2.5},
+		{"id": "b_neg", "name": "B2", "type": "dot", "stack": -1},
+		{"id": "b_word", "name": "B3", "type": "dot", "stack": "many"},
+		{"id": "b_onstun", "name": "B4", "type": "stun", "stack": 2},
+		{"id": "b_thawneg", "name": "B5", "type": "dot", "thaw": -5},
+		{"id": "b_thawword", "name": "B6", "type": "dot", "thaw": "soon"},
+		{"id": "b_thawonstun", "name": "B7", "type": "stun", "thaw": 5},
+		{"id": "b_regen", "name": "B8", "type": "dot", "regen": 1},
+		{"id": "b_regenneg", "name": "B9", "type": "sleep", "regen": -1},
+		{"id": "b_def", "name": "B10", "type": "stun", "defense": 10},
+		{"id": "b_defbig", "name": "B11", "type": "armor_break", "defense": 150},
+		{"id": "b_defword", "name": "B12", "type": "armor_break", "defense": "lots"},
+		{"id": "b_defnone", "name": "B13", "type": "armor_break"},
+		{"id": "b_nocurse", "name": "B14", "type": "curse"},
+		{"id": "b_stats", "name": "B15", "type": "confuse", "stats": {"atk": -5}},
+		{"id": "b_nostone", "name": "B16", "type": "petrify", "stats": {}},
+		{"id": "b_noveil", "name": "B17", "type": "blind", "stats": []},
+	]})
+	AilmentDB._loaded = true
+	var bad := AilmentDB.errors
+	_check(bad.size() == 17 and _reports(bad, "异常状态 'b_half' 的 stack 要是一个整数(最多叠几层): '2.5'") and _reports(bad, "异常状态 'b_neg' 的 stack 要是一个 >= 0 的数: '-1'")
+		and _reports(bad, "异常状态 'b_word' 的 stack 要是一个 >= 0 的数: 'many'") and _reports(bad, "异常状态 'b_onstun': 只有持续伤害(type dot)的异常才写 stack(最多叠几层): '2'")
+		and _reports(bad, "异常状态 'b_thawneg' 的 thaw 要是一个 >= 0 的数: '-5'") and _reports(bad, "异常状态 'b_thawword' 的 thaw 要是一个 >= 0 的数: 'soon'")
+		and _reports(bad, "异常状态 'b_thawonstun': 只有持续伤害(type dot)的异常才写 thaw(和冰冻的联动): '5'")
+		and _reports(bad, "异常状态 'b_regen': 只有睡眠(type sleep)的异常才写 regen(挂着的时候回血): '1'")
+		and _reports(bad, "异常状态 'b_regenneg' 的 regen 要是一个 >= 0 的数: '-1'")
+		and _reports(bad, "异常状态 'b_def': 只有破甲(type armor_break)的异常才写 defense(防御力降低百分之几): '10'")
+		and _reports(bad, "异常状态 'b_defbig' 的 defense 不能超过 100(防御力按百分比降低): '150'")
+		and _reports(bad, "异常状态 'b_defword' 的 defense 要是一个 >= 0 的数: 'lots'")
+		and _reports(bad, "异常状态 'b_defnone': 破甲(type armor_break)的异常要写 defense(防御力降低百分之几, 0 ~ 100)")
+		and _reports(bad, "异常状态 'b_nocurse': 诅咒(type curse)的异常要写 stats") and _reports(bad, "异常状态 'b_stats': 只有减速类(type slow) / 诅咒(type curse) / 失明(type blind) / 石化(type petrify)的异常才写 stats")
+		and _reports(bad, "异常状态 'b_nostone': 石化(type petrify)的异常要写 stats(挂着的时候减哪些属性, 键见 ItemDB.STAT_INFO): '{  }'")
+		and _reports(bad, "异常状态 'b_noveil': 失明(type blind)的异常要写 stats(挂着的时候减哪些属性, 键见 ItemDB.STAT_INFO): '[]'"),
+		"AILMENT KINDS VALIDATION: a stack that is not a whole number / negative / not a number, stack or thaw on a kind that is not damage over time, a negative thaw or one that is no number, regeneration on another kind or a negative one, defense on another kind / over 100 / not a number / missing on armor break, a curse without stats, stats on a control, an empty stats object or a non-object on petrify / blind: each reported once, each kind named in its own words  [%d] %s" % [bad.size(), str(bad)])
+	_check(AilmentDB.ids().size() == 17 and AilmentDB.ailment("b_half").stack == 1 and AilmentDB.ailment("b_neg").stack == 1 and AilmentDB.ailment("b_word").stack == 1
+		and AilmentDB.ailment("b_onstun").stack == 1 and AilmentDB.ailment("b_thawneg").thaw < 0.0 and AilmentDB.ailment("b_thawonstun").thaw < 0.0
+		and AilmentDB.ailment("b_regen").regen == 0.0 and AilmentDB.ailment("b_regenneg").regen == 0.0 and AilmentDB.ailment("b_def").defense == 0.0
+		and AilmentDB.ailment("b_defbig").defense == 0.0 and AilmentDB.ailment("b_defword").defense == 0.0 and AilmentDB.ailment("b_defnone").defense == 0.0
+		and AilmentDB.ailment("b_nocurse").stats.is_empty() and AilmentDB.ailment("b_stats").stats.is_empty() and AilmentDB.ailment("b_half").type == AilmentDef.Type.DOT,
+		"AILMENT KINDS VALIDATION: ...and the broken values are replaced by usable ones - stack 1, no thaw, no regeneration, no defense cut, no stats - the kinds themselves stay")
+	AilmentDB._reset()
+	AilmentDB.ensure_loaded()
+	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 14, "AILMENT KINDS VALIDATION: the real table loads again after the broken ones")
+
+	# ---- 只做机制: 真的技能表 / 怪物表 / 人物表里没有哪一招用新的六种; 真的异常表里只有灼烧写了 thaw, 没有谁写 stack
+	var new_kinds: Array[String] = ["sleep", "petrify", "confuse", "blind", "curse", "armor_break"]
+	var text := FileAccess.get_file_as_string(SkillDB.PATH) + FileAccess.get_file_as_string(MonsterDB.PATH) + FileAccess.get_file_as_string(CharacterDB.PATH)
+	var used := 0
+	for kind in new_kinds:
+		used += text.count("\"kind\": \"%s\"" % kind) + text.count("\"kind\":\"%s\"" % kind)
+	var raw := FileAccess.get_file_as_string(AilmentDB.PATH)
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and CharacterDB.errors.is_empty() and used == 0 and raw.count("\"thaw\"") == 1 and not raw.contains("\"stack\"")
+		and raw.contains("\"thaw\": 5") and AilmentDB.ailment("frost").type == AilmentDef.Type.SLOW and AilmentDB.ailment("frost").stats.size() == 2,
+		"AILMENT KINDS CONFIG: nothing in the real skill / monster / character tables uses one of the new kinds yet (which move carries them is content); Burn's thaw 5 is the only thaw written and nothing stacks - Frost is still the Frost of task 66")
+
+	# ---- 提示框: 异常状态那一行带着这一种挂着的时候改什么(破甲的防御降低、带属性的几种照减益的写法)
+	_use_skills(_ailment_kinds_skills())
+	_check(SkillDB.errors.is_empty(), "AILMENT KINDS CONFIG: the probe skill table reads clean  %s" % str(SkillDB.errors))
+	var lull := _rows_of(SkillDB.value_lines(SkillDB.skill("k_lullaby"), 1))
+	var bolt := _rows_of(SkillDB.value_lines(SkillDB.skill("k_hex_bolt"), 1))
+	var blades := _rows_of(SkillDB.value_lines(SkillDB.skill("ice_blades"), 1))
+	_check(lull.get("Sleep", "") == "50%  ·  2 s" and lull.get("Blind", "") == "60%  ·  4 s  ·  Hit Rate -50%" and lull.get("Petrify", "") == "30%  ·  1.5 s  ·  Damage Reduction +10%",
+		"AILMENT KINDS CONFIG: tooltip lines - a Sleep line as before (chance and time), Blind and Petrify add what they do while they last  [%s]" % str(lull))
+	_check(bolt.get("Curse", "") == "30%  ·  5 s  ·  Physical Attack -5  ·  Magic Attack -5  ·  Strength -10  ·  Intelligence -10  ·  Vitality -10  ·  Spirit -10"
+		and bolt.get("Armor Break", "") == "40%  ·  3 s  ·  Defense -70%",
+		"AILMENT KINDS CONFIG: ...a Curse lists every stat it lowers in the order of the stat table, Armor Break its defense cut  [%s]" % str(bolt))
+	_check(bolt.get("Frost", "") == "3 s  ·  Move Speed -30%  ·  Attack Speed -30%",
+		"AILMENT KINDS CONFIG: ...a Frost written on a segment shows the two slows it has carried since task 66 (its 100%% chance is left out as before)  [%s]" % str(bolt.get("Frost", "")))
+	_check(blades.size() == 3 and not blades.has("Frost") and not blades.has("Sleep") and not blades.has("Curse"),
+		"AILMENT KINDS CONFIG: the real Ice Blades lists no Frost line - its chill is the Ice element's own effect, listed elsewhere - and nothing of the new kinds  [%s]" % str(blades.keys()))
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and SkillDB.ids().has("flame_slash") and not SkillDB.ids().has("k_lullaby"), "AILMENT KINDS CONFIG: the real skill table is back after the probe one")
+
+
+## 异常状态的更多种类和叠加层数(任务 83)的规则: 叠层(每一层自己的钟 / 一跳多少, 满了顶掉剩的时间最短的; 不叠的照旧)、和冰冻的联动(两个方向、按层一次性结算、
+## 走持续伤害那条路——不算打中 / 魔法护盾挡着的不掉血 / 打死了算人物的)、睡眠(动不了 / 作废手里的招 / 挨了一下就醒——打中和 Miss 都醒, 持续伤害的一跳和陷阱不醒 /
+## 怪回血人物不回)、石化(动画停住、带着的减伤)、混乱(人物方向颠倒、冲刺反着冲、不作废手里的招; 怪物站着不出招)、失明(命中率减半)、诅咒(四维和攻击)、
+## 破甲(打中 / 持续伤害 / 陷阱三处减防); 新的六种上不上得了的老规矩(霸体 / 浮空 / 被护盾挡着的那一下 / 免疫 / 同时只挂一种控制 / 按等级差放大)
+func _test_ailment_kinds_rules() -> void:
+	_use_ailment_kinds()
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_pacify(main)
+	await _mouse_move(OUTSIDE)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var dummy := _dummy(main, 300.0)
+	await _step(2)
+	var ticks: Array = []
+	var applied: Array = []
+	battle.ailment_ticked.connect(func(target: Entity, kind: String, source: Entity, dmg: int) -> void: ticks.append([target, kind, source, dmg, target.is_dead()]))
+	battle.ailment_applied.connect(func(target: Entity, kind: String, source: Entity) -> void: applied.append([target, kind, source]))
+	var near := func(a: float, b: float) -> bool:
+		return absf(a - b) < 0.05
+	var lefts := func(kind: String) -> Array:
+		var out: Array = []
+		for a: Dictionary in (dummy.ailments.get(kind, {}) as Dictionary).get("layers", []):
+			out.append(snappedf(float(a["left"]), 0.01))
+		return out
+	var wipe := func() -> void:
+		dummy.ailments.clear()
+		dummy._on_ailments_changed()
+		ticks.clear()
+	var burn := {"kind": "burn", "chance": 100.0, "time": 3.0, "damage": 20.0}   # 魔法攻击力 100 → 每秒 20、一跳 10, 3 秒 6 跳
+	var frost := {"kind": "freeze", "chance": 100.0, "time": 2.0}
+	var poison := {"kind": "poison", "chance": 100.0, "time": 3.0, "damage": 20.0}
+
+	# ---- 叠层(探针 k_stk: 最多 3 层): 每上一次多一层, 各走各的钟、各跳各的
+	var kindle := {"kind": "k_stk", "chance": 100.0, "time": 3.0, "damage": 20.0}
+	_check(dummy.apply_ailment(kindle, player) and (dummy.ailments["k_stk"]["layers"] as Array).size() == 1 and int(_layer(dummy, "k_stk")["per_tick"]) == 10
+		and int(dummy.statuses()[0].get("stack", 0)) == 1,
+		"AILMENT STACKS: the first copy of a stacking ailment is its first layer - 10 a tick")
+	await _step(60)
+	dummy.apply_ailment(kindle, player)
+	await _step(30)
+	dummy.apply_ailment(kindle, player)
+	await _step(30)
+	var stacked: Array = lefts.call("k_stk")
+	_check(stacked.size() == 3 and near.call(float(stacked[0]), 1.0) and near.call(float(stacked[1]), 2.0) and near.call(float(stacked[2]), 2.5)
+		and near.call(float(dummy.statuses()[0]["left"]), 2.5),
+		"AILMENT STACKS: every time it lands again it adds a layer, each on its own clock - 2 s on: 1.0 / 2.0 / 2.5 s left; statuses() shows the longest clock, not the first layer's  [%s]" % str(stacked))
+	dummy.apply_ailment(kindle, player)
+	var topped: Array = lefts.call("k_stk")
+	_check(topped.size() == 3 and near.call(float(topped[0]), 3.0) and near.call(float(topped[1]), 2.0) and near.call(float(topped[2]), 2.5)
+		and int(dummy.statuses()[0]["stack"]) == 3 and near.call(float(dummy.statuses()[0]["left"]), 3.0),
+		"AILMENT STACKS: at the cap another copy replaces the layer with the least time left - 3.0 / 2.0 / 2.5; statuses() counts the layers and shows the longest clock  [%s]" % str(topped))
+	await _step(125)
+	var mid: int = (dummy.ailments["k_stk"]["layers"] as Array).size()
+	await _step(60)
+	_check(mid == 2 and not dummy.has_ailment("k_stk") and (dummy.ailments.get("k_stk", {}) as Dictionary).is_empty(),
+		"AILMENT STACKS: layers run out one by one - 2.1 s on only the two long ones are left, 3.1 s on the kind is gone")
+	wipe.call()
+	dummy.hp = 5000
+	dummy.apply_ailment(kindle, player)
+	await _step(30)
+	dummy.apply_ailment(kindle, player)
+	await _step(210)
+	var own: bool = ticks.size() == 12 and dummy.hp == 5000 - 120 and not dummy.has_ailment("k_stk")
+	for t: Array in ticks:
+		own = own and t[0] == dummy and str(t[1]) == "k_stk" and t[2] == player and int(t[3]) == 10
+	_check(own, "AILMENT STACKS: two layers tick on their own clocks - 6 + 6 ticks of 10 in 4 s, the kind gone with its last layer  [%d ticks / HP %d]" % [ticks.size(), dummy.hp])
+	# 每一层的数不一样, 看得出顶掉的是哪一层、每一层跳的是不是自己的数
+	var k20 := {"kind": "k_stk", "chance": 100.0, "time": 3.0, "damage": 40.0}   # 一跳 20
+	var k30 := {"kind": "k_stk", "chance": 100.0, "time": 3.0, "damage": 60.0}   # 一跳 30
+	var per := func() -> Array:
+		var out: Array = []
+		for a: Dictionary in (dummy.ailments.get("k_stk", {}) as Dictionary).get("layers", []):
+			out.append(int(a["per_tick"]))
+		return out
+	wipe.call()
+	dummy.hp = 5000
+	dummy.apply_ailment(kindle, player)
+	await _step(30)
+	dummy.apply_ailment(k20, player)
+	await _step(30)
+	dummy.apply_ailment(k30, player)
+	dummy.apply_ailment(k20, player)   # 满了: 顶掉剩 2.0 秒的那一层(一跳 10 的)
+	dummy.apply_ailment(k30, player)   # 又满了: 顶掉剩 2.5 秒的那一层——不是头一层(刚换上, 剩 3.0 秒)
+	var order: Array = per.call()
+	_check(order == [20, 30, 30], "AILMENT STACKS: at the cap the copy with the least time left gives way - not simply the first layer: a 10 / 20 / 30 stack takes a 20 over the 10, then a 30 over the old 20  [%s]" % str(order))
+	ticks.clear()   # 头两层在被顶掉之前已经跳过 3 下(10 + 10 + 20), 从这儿起只数换完之后的
+	var hp0: int = dummy.hp
+	await _step(185)
+	var own_ticks: bool = ticks.size() == 18 and dummy.hp == hp0 - 480 and not dummy.has_ailment("k_stk")
+	for i in range(0, ticks.size() - 2, 3):   # 每一跳的时刻三层各跳一下(层是从后往前数的, 不钉先后; 凑不满三下的那截不数, 条数另有断言)
+		var trio: Array = [int(ticks[i][3]), int(ticks[i + 1][3]), int(ticks[i + 2][3])]
+		trio.sort()
+		own_ticks = own_ticks and trio == [20, 30, 30]
+	_check(own_ticks, "AILMENT STACKS: every layer ticks on its own clock with the damage it wrote down - three layers of 20 / 30 / 30 tick together six times: 18 ticks, 480 HP in all  [%d ticks / HP %d -> %d]" % [ticks.size(), hp0, dummy.hp])
+	wipe.call()
+	for i in 6:
+		dummy.apply_ailment({"kind": "k_pile", "chance": 100.0, "time": 1.0, "damage": 20.0}, player)
+	_check((dummy.ailments["k_pile"]["layers"] as Array).size() == 6 and int(dummy.statuses()[0]["stack"]) == 6, "AILMENT STACKS: stack 0 is no cap - six copies are six layers")
+	wipe.call()
+	dummy.apply_ailment(poison, player)
+	await _step(20)
+	dummy.apply_ailment({"kind": "poison", "chance": 100.0, "time": 1.0, "damage": 40.0}, player)
+	var one: Dictionary = _layer(dummy, "poison")
+	_check((dummy.ailments["poison"]["layers"] as Array).size() == 1 and float(one["left"]) > 2.6 and int(one["per_tick"]) == 20 and int(dummy.statuses()[0].get("stack", 0)) == 1,
+		"AILMENT STACKS: an ailment without stack keeps the old rule - one copy: the longer time left stays, the numbers are the latest ones")
+
+	# ---- 和冰冻的联动(真的表: 灼烧写了 thaw 5)
+	wipe.call()
+	dummy.hp = 5000
+	_check(dummy.apply_ailment(frost, player) and dummy.is_frozen() and dummy.apply_ailment(burn, player) and not dummy.has_ailment("burn") and not dummy.is_frozen() and not dummy.is_stunned()
+		and dummy.ailments.is_empty() and dummy.anim.is_playing() and dummy.hp == 5000 - 63 and ticks == [[dummy, "burn", player, 63, false]],
+		"AILMENT THAW: Burn landing on a frozen target thaws it - the Freeze comes off, the Burn is not put on; its whole damage (6 ticks x 10) plus 5%% is settled at once: 63, announced as a tick, not as a hit  [%s / HP %d]" % [str(ticks), dummy.hp])
+	wipe.call()
+	dummy.hp = 5000
+	dummy.apply_ailment(frost, player)
+	applied.clear()
+	var thaw_hit := _aim(200.0, {"magic": true, "stun": 0.0, "ailment": burn})
+	player.magic_crit_rate = 0.0
+	var box := await _land_hit(main, player, dummy, thaw_hit)
+	_check(box != null and not dummy.is_frozen() and not dummy.has_ailment("freeze") and not dummy.has_ailment("burn") and applied == [[dummy, "burn", player]]
+		and dummy.hp == 5000 - _damage(player, dummy, thaw_hit) - 63,
+		"AILMENT THAW: ...through a real hit too - the hit's damage, then the thaw's 63 once, announced as the Burn landing  [%s / HP %d]" % [str(applied), dummy.hp])
+	wipe.call()
+	dummy.hp = 5000
+	dummy.apply_ailment(burn, player)
+	await _step(60)
+	var h0: int = dummy.hp
+	ticks.clear()
+	_check(h0 == 4980 and dummy.apply_ailment(frost, player) and dummy.is_frozen() and not dummy.has_ailment("burn") and dummy.hp == h0 - 42
+		and ticks == [[dummy, "burn", player, 42, false]],
+		"AILMENT THAW: Freeze landing on a burning target settles what is left of the Burn - two of its six ticks went by, the other four plus 5%% are 42 - then the Freeze goes on  [%s / HP %d]" % [str(ticks), dummy.hp])
+	wipe.call()
+	dummy.hp = 5000
+	var melt := {"kind": "k_melt", "chance": 100.0, "time": 2.0, "damage": 20.0}   # 一跳 10, thaw 10, 最多 2 层
+	dummy.apply_ailment(melt, player)
+	await _step(60)
+	dummy.apply_ailment(melt, player)
+	var h1: int = dummy.hp
+	ticks.clear()
+	_check(h1 == 4980 and dummy.apply_ailment(frost, player) and dummy.is_frozen() and not dummy.has_ailment("k_melt") and dummy.hp == h1 - 66
+		and ticks == [[dummy, "k_melt", player, 22, false], [dummy, "k_melt", player, 44, false]],
+		"AILMENT THAW: stacked layers are settled one by one - the older layer with two ticks left and the fresh one with four, at 10 each plus 10%%: 22 + 44 = 66, one tick announcement per layer  [%s / HP %d]" % [str(ticks), dummy.hp])
+	wipe.call()
+	dummy.hp = 5000
+	var dull: bool = dummy.apply_ailment(frost, player) and dummy.apply_ailment(poison, player) and dummy.is_frozen() and dummy.has_ailment("poison") and dummy.hp == 5000
+	wipe.call()
+	dull = dull and dummy.apply_ailment({"kind": "stun", "chance": 100.0, "time": 2.0}, player) and dummy.apply_ailment(burn, player) and dummy.is_stunned() \
+		and not dummy.is_frozen() and dummy.has_ailment("burn") and dummy.hp == 5000
+	wipe.call()
+	dummy.hp = 5000
+	ticks.clear()
+	dull = dull and dummy.apply_ailment(poison, player) and dummy.apply_ailment(frost, player) and dummy.is_frozen() and dummy.has_ailment("poison") and dummy.hp == 5000 and ticks.is_empty()
+	_check(dull, "AILMENT THAW: nothing thaws without the rule - a poison stays on a frozen target and is not settled when the Freeze lands on a poisoned one, and Burn stays on a stunned one (only the Freeze type and a written thaw are in on it)")
+	wipe.call()
+	dummy.hp = 5000
+	dummy.gain_shield(CharacterDB.Shield.MAGIC, 30.0, 1000)
+	var shod: bool = dummy.has_shield(CharacterDB.Shield.MAGIC) and dummy.apply_ailment(frost, player) and dummy.apply_ailment(burn, player)
+	_check(shod and not dummy.is_frozen() and dummy.ailments.is_empty() and dummy.hp == 5000 and ticks.is_empty() and dummy.has_shield(CharacterDB.Shield.MAGIC),
+		"AILMENT THAW: the settled damage is damage over time - a magic shield keeps it off (nothing lost, the shield untouched); the Freeze thaws all the same")
+
+	# ---- 结算的那一下把怪打死: 走的是持续伤害那条路, 算人物杀的(经验照给、特殊能力条涨 kill)
+	var weak := _spawn_monster(main, "slime", Vector2(500.0, lane))
+	weak.max_hp = 5
+	weak.hp = 5
+	var exp0 := player.exp
+	var gauge0: float = player.special
+	ticks.clear()
+	weak.apply_ailment(frost, player)
+	var burst := weak.apply_ailment(burn, player)
+	var killed: bool = weak.is_dead() and weak.ailments.is_empty() and ticks == [[weak, "burn", player, 63, true]]
+	await _step(2)
+	_check(burst and killed and player.exp == exp0 + CharacterDB.monster_exp(5, 1, 1) and is_equal_approx(player.special, gauge0 + float(player.special_gauge().gain["kill"])),
+		"AILMENT THAW KILL: the thaw's settled damage kills the way a damage-over-time tick does - the monster is dead before the tick is announced, the exp is the player's, the special gauge gets its kill share  [%s / exp +%d]" % [str(ticks), player.exp - exp0])
+	var weak2 := _spawn_monster(main, "slime", Vector2(540.0, lane))
+	weak2.max_hp = 5
+	weak2.hp = 5
+	ticks.clear()
+	weak2.apply_ailment(burn, player)
+	var late := weak2.apply_ailment(frost, player)
+	_check(not late and weak2.is_dead() and weak2.ailments.is_empty() and ticks.size() == 1 and int(ticks[0][3]) == 63 and bool(ticks[0][4]),
+		"AILMENT THAW KILL: the other way round too - when settling the Burn kills the target, the Freeze that was landing is not put on (nothing left to freeze)")
+
+	# ---- 睡眠(真的表: regen 1——挂着的怪每秒回 1%; 探针 k_hush 不回)
+	var snooze := {"kind": "sleep", "chance": 100.0, "time": 10.0}
+	wipe.call()
+	dummy.hp = 2500
+	_check(dummy.apply_ailment(snooze, player) and dummy.is_asleep() and dummy.is_stunned() and dummy.is_disabled() and dummy._control == "sleep" and not dummy.is_frozen()
+		and not dummy.is_rooted() and dummy.anim.is_playing() and dummy._zzz != null and dummy._zzz.visible and (dummy._stars == null or not dummy._stars.visible),
+		"AILMENT SLEEP: Sleep is a control that stops its target - stunned and disabled, its animation still playing, little z's above its head")
+	await _step(61)
+	var regen1: int = dummy.hp
+	await _step(120)
+	_check(regen1 == 2550 and dummy.hp == 2650 and dummy.is_asleep(),
+		"AILMENT SLEEP REGEN: a sleeping monster recovers - 1%% of its 5000 HP a second: +50 after a second, +150 after three (the odd fraction is kept between frames)  [%d / %d]" % [regen1, dummy.hp])
+	dummy.hp = 5000
+	await _step(61)
+	var capped: bool = dummy.hp == 5000
+	dummy.hp = 2500
+	wipe.call()
+	dummy.apply_ailment({"kind": "k_hush", "chance": 100.0, "time": 10.0}, player)
+	await _step(61)
+	_check(capped and dummy.hp == 2500, "AILMENT SLEEP REGEN: ...never over its maximum; a sleep written without regeneration heals nothing")
+	wipe.call()
+	dummy.cancel_attack()
+	dummy.start_attack(AttackDef.make({"duration": 2.0, "active_from": 1.0, "active_to": 1.1, "damage": 1}))
+	var swinging: bool = dummy.state == Entity.State.ATTACK
+	var slept: bool = dummy.apply_ailment({"kind": "sleep", "chance": 100.0, "time": 2.0}, player) and dummy.state == Entity.State.IDLE
+	dummy.cancel_attack()
+	dummy._enter_state(Entity.State.IDLE)
+	wipe.call()
+	dummy.start_attack(AttackDef.make({"duration": 2.0, "active_from": 1.0, "active_to": 1.1, "damage": 1}))
+	var keeps: bool = dummy.state == Entity.State.ATTACK and dummy.apply_ailment({"kind": "confuse", "chance": 100.0, "time": 2.0}, player) and dummy.state == Entity.State.ATTACK and dummy.is_confused()
+	dummy.cancel_attack()
+	dummy._enter_state(Entity.State.IDLE)
+	wipe.call()
+	dummy.start_attack(AttackDef.make({"duration": 2.0, "active_from": 1.0, "active_to": 1.1, "damage": 1}))
+	var turned: bool = dummy.state == Entity.State.ATTACK and dummy.apply_ailment({"kind": "petrify", "chance": 100.0, "time": 2.0}, player) and dummy.state == Entity.State.IDLE
+	dummy.cancel_attack()
+	dummy._enter_state(Entity.State.IDLE)
+	wipe.call()
+	_check(swinging and slept and keeps and turned, "AILMENT KINDS: a Sleep or a Petrify landing on a monster mid-swing drops the swing; a Confuse does not - it is a control that halts nothing")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	player.hp_regen = 0.0
+	var low: int = player.max_hp - 50
+	player.hp = low
+	var px := player.global_position.x
+	var py := player.global_position.y
+	_check(player.apply_ailment(snooze, dummy) and player.is_asleep() and player._zzz != null and player._zzz.visible, "AILMENT SLEEP: the player can be put to sleep the same way")
+	Input.action_press("move_right")
+	await _step(20)
+	Input.action_release("move_right")
+	await _step(52)   # 一共 72 帧, 一秒多: 人物要是也回血(150 的 1%% 一秒是 1.5 点), 这会儿已经回了 1 点
+	_check(player.hp == low and player.global_position.x == px and player.global_position.y == py and player.is_asleep(),
+		"AILMENT SLEEP: a sleeping player cannot walk (the right key held for 20 frames moves nothing) and regenerates nothing even after a second and a bit - the 1%% a second is for monsters, as DNF writes")
+	var waker := _spawn_monster(main, "slime", Vector2(380.0, lane))
+	waker.facing = 1
+	var poke := _aim(20.0, {"stun": 0.0})
+	var box2 := await _land_hit(main, waker, player, poke)
+	_check(box2 != null and not player.is_asleep() and not player.has_ailment("sleep") and (player._zzz == null or not player._zzz.visible),
+		"AILMENT SLEEP: ...a hit wakes the sleeper - even one without any hurt reaction")
+	player.apply_ailment(snooze, dummy)
+	player.evasion = 1000.0
+	var missed := await _land_hit(main, waker, player, poke)
+	player.evasion = 0.0
+	_check(missed == null and not player.is_asleep() and not player.has_ailment("sleep"),
+		"AILMENT SLEEP: ...a missed swing wakes the sleeper too - in DNF any attack on a sleeping target wakes it")
+	player.apply_ailment(snooze, waker)
+	player.hp = low
+	var php: int = player.hp
+	player.apply_ailment({"kind": "burn", "chance": 100.0, "time": 2.0, "damage": 20.0}, waker)
+	await _step(31)
+	_check(player.hp < php and player.is_asleep(), "AILMENT SLEEP: a damage-over-time tick does not wake - burned in its sleep, the sleeper sleeps on  [HP %d of %d]" % [player.hp, php])
+	php = player.hp
+	var trap := _spawn_trap(main, "needle_trap")
+	var tripped := await _until(func() -> bool: return player.hp < php, 150)
+	await _step(5)
+	_check(tripped and player.is_asleep() and player.has_ailment("sleep"), "AILMENT SLEEP: nor does a trap - the needle trap under the sleeper goes off, hurts it, and the sleep holds")
+	trap.queue_free()
+	player.apply_ailment({"kind": "stun", "chance": 100.0, "time": 2.0}, waker)
+	var swapped: bool = player._control == "stun" and not player.is_asleep() and (player._zzz == null or not player._zzz.visible) and player._stars != null and player._stars.visible
+	await _step(140)
+	_check(swapped and not player.is_stunned() and player.ailments.is_empty(), "AILMENT SLEEP: another control takes the sleeper's place - a Stun replaces the Sleep (z's off, stars on); when it has run out nothing is left")
+
+	# ---- 石化: 动画停在这一帧、受到的伤害少 10%(真的表里的 dmg_reduce); 不带属性的只定住
+	player.hp = player.max_hp
+	player.evasion = 0.0
+	var rock := {"kind": "petrify", "chance": 100.0, "time": 2.0}
+	var poke2 := AttackDef.make({"damage": 400, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var plain: int = _damage(dummy, player, poke2)
+	var stoned := player.anim.is_playing() and plain > 0 and player.apply_ailment(rock, dummy) and player.is_petrified() and player.is_stunned() and not player.is_frozen() \
+		and player.ailment_stats() == {"dmg_reduce": 10.0} and is_equal_approx(player.damage_reduction, 10.0) and _damage(dummy, player, poke2) == maxi(1, roundi(float(plain) * 0.9))
+	await _step(2)
+	_check(stoned and not player.anim.is_playing() and player._flash_mat != null and is_equal_approx(float(player._flash_mat.get_shader_parameter("ailment_mix")), 0.6)
+		and player._flash_mat.get_shader_parameter("ailment_color") == AilmentDB.ailment("petrify").color and player.is_petrified(),
+		"AILMENT PETRIFY: Petrify stops its target and holds its animation on the frame it was on (a Freeze in another colour, tinted as heavily); while it lasts the target takes 10%% less damage - %d -> %d  [playing %s / mix %s]" % [plain, maxi(1, roundi(float(plain) * 0.9)), player.anim.is_playing(), str(player._flash_mat.get_shader_parameter("ailment_mix")) if player._flash_mat != null else "no mat"])
+	player.ailments.clear()
+	player._on_ailments_changed()
+	var bare := player.apply_ailment({"kind": "k_dust", "chance": 100.0, "time": 2.0}, dummy) and player.is_petrified() and player.damage_reduction == 0.0
+	await _step(2)
+	_check(bare and not player.anim.is_playing() and _damage(dummy, player, poke2) == plain, "AILMENT PETRIFY: a petrify written without stats only holds - no change to the damage taken")
+	await _until(func() -> bool: return not player.is_petrified(), 150)
+	_check(player.anim.is_playing() and not player.is_stunned(), "AILMENT PETRIFY: ...and when it has ended the animation plays on")
+
+	# ---- 混乱: 人物上下左右颠倒(照样能走、能出手), 冲刺反着冲; 过了恢复
+	var daze := {"kind": "confuse", "chance": 100.0, "time": 4.0}
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	await _step(2)
+	var px0 := player.global_position.x
+	var py0 := player.global_position.y
+	var dazed: bool = player.apply_ailment(daze, dummy) and player.is_confused() and not player.is_stunned() and not player.is_rooted() and not player.is_disabled() \
+		and player._control == "confuse" and player.anim.is_playing() and (player._zzz == null or not player._zzz.visible)
+	Input.action_press("move_right")
+	await _step(20)
+	var leftwards: bool = player.global_position.x < px0 - 20.0 and player.facing == -1
+	Input.action_release("move_right")
+	await _step(2)
+	Input.action_press("move_up")
+	await _step(20)
+	var downwards: bool = player.global_position.y > py0 + 10.0
+	Input.action_release("move_up")
+	await _step(2)
+	var xd0 := player.global_position.x
+	await _double_tap("move_right")
+	await _step(10)
+	var dashing: bool = player.is_dashing() and player._dash_dir() == -1 and player.facing == -1
+	await _step(20)
+	dashing = dashing and player.global_position.x < xd0 - 20.0
+	Input.action_release("move_right")
+	await _step(2)
+	await _step(240)
+	var px1 := player.global_position.x
+	Input.action_press("move_right")
+	await _step(20)
+	var rightwards: bool = player.global_position.x > px1 + 20.0 and player.facing == 1
+	Input.action_release("move_right")
+	await _step(2)
+	_check(dazed and leftwards and downwards and dashing, "AILMENT CONFUSE: a confused player's directions are turned around - the right key walks left (and faces left), the up key walks down, a double tap on right dashes left; nothing else is stopped")
+	_check(not player.is_confused() and rightwards and player.ailments.is_empty(), "AILMENT CONFUSE: ...it wears off, and right is right again")
+
+	# ---- 失明: 命中率减半(真的表里的 hit -50); 不是控制; 按类型认
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	var sure: float = player.hit_chance(dummy)
+	_check(sure == 100.0 and player.apply_ailment({"kind": "blind", "chance": 100.0, "time": 2.0}, dummy) and player.is_blind() and not player.is_stunned() and not player.is_disabled()
+		and player.accuracy == -50.0 and player.hit_chance(dummy) == 50.0 and player.ailment_stats() == {"hit": -50.0},
+		"AILMENT BLIND: Blind halves the chance to hit - 100 -> 50 (hit rate -50 on the real row) - and is no control: the player still walks and fights")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	player.apply_ailment({"kind": "k_veil", "chance": 100.0, "time": 2.0}, dummy)
+	var veiled: bool = player.is_blind() and player.accuracy == 0.0
+	player.ailments.clear()
+	player._on_ailments_changed()
+	_check(veiled and player.accuracy == 0.0 and not player.is_blind(), "AILMENT BLIND: being blind goes by the type - any Blind-type ailment counts; one written without stats only blinds")
+
+	# ---- 诅咒: 四维和两种攻击都减(真的表的六个数), 过了回来; 怪物中了只减攻击(怪物没有四维)
+	var atk0: int = player.attack_power
+	var matk0: int = player.magic_power
+	var str0: int = player.strength
+	var hpmax0: int = player.max_hp
+	# 同样的六个数写成减益先量一遍(诅咒带着的属性和减益是同一套键、同一个算法), 再上诅咒: 数要一模一样
+	player.apply_debuff({"name": "Probe Hex", "time": 60.0, "stats": {"str": -10, "int": -10, "vit": -10, "spi": -10, "atk": -5, "matk": -5}}, dummy)
+	var debuff_atk: int = player.attack_power
+	var debuff_matk: int = player.magic_power
+	var debuff_max: int = player.max_hp
+	player.debuffs.clear()
+	player._on_debuffs_changed()
+	var undone: bool = player.attack_power == atk0 and player.strength == str0 and player.max_hp == hpmax0
+	var hexed := player.apply_ailment({"kind": "curse", "chance": 100.0, "time": 2.0}, dummy)
+	_check(undone and hexed and not player.is_stunned() and not player.is_disabled() and player.strength == str0 - 10 and player.attack_power == debuff_atk and player.magic_power == debuff_matk
+		and player.max_hp == debuff_max and player.attack_power < atk0 and player.magic_power < matk0 and player.max_hp < hpmax0,
+		"AILMENT CURSE: Curse lowers the four attributes by 10 and through them both attacks and the HP maximum - attack %d -> %d, magic attack %d -> %d, HP MAX %d -> %d - exactly what a debuff with the same six numbers does  [undone %s / hexed %s / stunned %s]" % [atk0, player.attack_power, matk0, player.magic_power, hpmax0, player.max_hp, undone, hexed, player.is_stunned()])
+	var matk_m: int = dummy.attack_power
+	wipe.call()
+	dummy.apply_ailment({"kind": "curse", "chance": 100.0, "time": 2.0}, player)
+	var hexed_monster: bool = dummy.attack_power < matk_m and not dummy.is_stunned()
+	wipe.call()
+	_check(hexed_monster and dummy.attack_power == matk_m, "AILMENT CURSE: a cursed monster loses attack too (it has no four attributes to lose); wiped off, everything is back")
+	await _step(130)
+	_check(player.attack_power == atk0 and player.strength == str0 and player.max_hp == hpmax0 and not player.has_ailment("curse"), "AILMENT CURSE: ...and when the curse has run out it all comes back")
+
+	# ---- 破甲: 打中的一下 / 持续伤害 / 陷阱三处的防御都按百分比减过
+	dummy._base["def"] = 200.0
+	dummy._refresh_stats()
+	var slab := AttackDef.make({"damage": 1000, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var raw: int = Hitbox.new(player, slab).damage()
+	var tough: int = _damage(player, dummy, slab)
+	var guard0: float = dummy.guard_against(false)
+	var mdef0: float = dummy.magic_defense
+	var broken := dummy.apply_ailment({"kind": "armor_break", "chance": 100.0, "time": 2.0}, player)
+	var after: int = _damage(player, dummy, slab)
+	_check(guard0 == 200.0 and tough == maxi(1, roundi(float(raw) * 200.0 / (200.0 + guard0))) and broken and not dummy.is_stunned() and is_equal_approx(dummy.defense_cut(), 70.0)
+		and is_equal_approx(dummy.defense, 200.0) and is_equal_approx(dummy.guard_against(false), 60.0) and is_equal_approx(dummy.guard_against(true), mdef0 * 0.3)
+		and after == maxi(1, roundi(float(raw) * 200.0 / 260.0)),
+		"AILMENT ARMOR BREAK: Armor Break cuts the defence by its 70%% - the stat itself is untouched (200), what every hit goes by is 60: %d -> %d damage  [raw %d / guard %s -> %s / %s -> %s]" % [tough, after, raw, guard0, dummy.guard_against(false), mdef0, dummy.guard_against(true)])
+	wipe.call()
+	dummy.apply_ailment(burn, player)
+	var tick_plain: int = int(_layer(dummy, "burn")["per_tick"])
+	dummy.apply_ailment({"kind": "armor_break", "chance": 100.0, "time": 2.0}, player)
+	dummy.ailments.erase("burn")
+	dummy._on_ailments_changed()
+	dummy.apply_ailment(burn, player)
+	var tick_soft: int = int(_layer(dummy, "burn")["per_tick"])
+	_check(tick_plain == 7 and tick_soft == 9, "AILMENT ARMOR BREAK: ...so does each tick of a damage-over-time ailment landed meanwhile - against 200 / %d defence Burn ticks 7, under Armor Break 9" % int(mdef0))
+	TrapDB._reset()
+	TrapDB._parse({"traps": [{"id": "k_trap", "size": [40, 20], "damage": 100}]})
+	TrapDB._loaded = true
+	var trap2: Trap = TrapDB.spawn("k_trap")
+	trap2.level = 1
+	var trap_one: int = trap2.damage_on(dummy)
+	dummy.apply_ailment({"kind": "k_crack", "chance": 100.0, "time": 2.0}, player)
+	var trap_both: int = trap2.damage_on(dummy)
+	var both: bool = is_equal_approx(dummy.defense_cut(), 100.0) and is_equal_approx(dummy.guard_against(false), 0.0) and is_equal_approx(dummy.guard_against(true), 0.0) and _damage(player, dummy, slab) == raw
+	wipe.call()
+	var trap_plain: int = trap2.damage_on(dummy)
+	trap2.free()
+	TrapDB._reset()
+	TrapDB.ensure_loaded()
+	_check(trap_plain == 50 and trap_one == 77 and trap_both == 100 and TrapDB.errors.is_empty(), "AILMENT ARMOR BREAK: traps strike by the cut defence too - 100 raw against 200 defence is 50, under Armor Break 77, under two of them (the cut capped at 100) 100")
+	_check(both, "AILMENT ARMOR BREAK: two armor breaks add up (70 + 50), capped at 100 - no defence left, the raw damage goes straight through")
+
+	# ---- 新的六种上不上得了: 控制类的(睡眠 / 石化 / 混乱)霸体、浮空的不上, 被护盾挡着的那一下不上; 减属性的三种(失明 / 诅咒 / 破甲)霸体、浮空的照上, 被魔法护盾挡着的那一下不上
+	wipe.call()
+	dummy._base["def"] = 0.0
+	dummy._refresh_stats()
+	dummy.cancel_attack()
+	dummy.start_attack(AttackDef.make({"duration": 1.0, "super_armor": true}))
+	var on_armor := true
+	for kind in ["sleep", "petrify", "confuse"]:
+		on_armor = on_armor and not dummy.can_take_ailment(AilmentDB.ailment(kind)) and not dummy.apply_ailment({"kind": kind, "chance": 100.0, "time": 2.0}, player)
+	for kind in ["blind", "curse", "armor_break"]:
+		on_armor = on_armor and dummy.can_take_ailment(AilmentDB.ailment(kind)) and dummy.apply_ailment({"kind": kind, "chance": 100.0, "time": 2.0}, player)
+	_check(on_armor and dummy.ailments.size() == 3 and dummy.state == Entity.State.ATTACK, "AILMENT KINDS: under super armor the three new controls cannot land, the three degrading ones can - and the swing goes on")
+	dummy.cancel_attack()
+	dummy._enter_state(Entity.State.IDLE)
+	wipe.call()
+	dummy.height = 50.0
+	var on_air := true
+	for kind in ["sleep", "petrify", "confuse"]:
+		on_air = on_air and not dummy.can_take_ailment(AilmentDB.ailment(kind)) and not dummy.apply_ailment({"kind": kind, "chance": 100.0, "time": 2.0}, player)
+	for kind in ["blind", "curse", "armor_break"]:
+		on_air = on_air and dummy.can_take_ailment(AilmentDB.ailment(kind))
+	dummy.height = 0.0
+	_check(on_air and dummy.ailments.is_empty(), "AILMENT KINDS: ...nor on a target in the air; the degrading ones land there all the same")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	var warded := true
+	for kind in ["sleep", "petrify", "confuse", "blind", "curse", "armor_break"]:
+		warded = warded and not player.try_ailment({"kind": kind, "chance": 100.0, "time": 2.0}, dummy, true)
+	warded = warded and player.ailments.is_empty() and player.try_ailment(poison, dummy, true) and player.has_ailment("poison")
+	_check(warded, "AILMENT KINDS: a hit kept off by a magic shield carries none of the six new kinds - damage over time always goes on")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	player.gain_ailment_immunity(5.0)
+	var immune := true
+	for kind in ["sleep", "petrify", "confuse", "blind", "curse", "armor_break"]:
+		immune = immune and not player.apply_ailment({"kind": kind, "chance": 100.0, "time": 2.0}, dummy)
+	player.ailment_immunity = 0.0
+	_check(immune and player.ailments.is_empty(), "AILMENT KINDS: ...nor under ailment immunity (the prism's)")
+	var slot := player.apply_ailment({"kind": "sleep", "chance": 100.0, "time": 2.0}, dummy) and player.apply_ailment({"kind": "petrify", "chance": 100.0, "time": 2.0}, dummy) \
+		and player.ailments.size() == 1 and player.is_petrified() and not player.is_asleep()
+	slot = slot and player.apply_ailment({"kind": "confuse", "chance": 100.0, "time": 2.0}, dummy) and player.ailments.size() == 1 and player.is_confused() \
+		and player.apply_ailment({"kind": "stun", "chance": 100.0, "time": 2.0}, dummy) and player.ailments.size() == 1 and player._control == "stun"
+	player.ailments.clear()
+	player._on_ailments_changed()
+	_check(slot, "AILMENT KINDS: the new controls share the one control slot with the old ones - Sleep gives way to Petrify, Petrify to Confuse, Confuse to Stun")
+	var typed := player.apply_ailment({"kind": "root", "chance": 100.0, "time": 2.0}, dummy) and player.is_rooted() and not player.is_confused() and not player.is_asleep() and not player.is_petrified()
+	player.apply_ailment({"kind": "stun", "chance": 100.0, "time": 2.0}, dummy)
+	typed = typed and player.is_stunned() and not player.is_confused() and not player.is_asleep() and not player.is_petrified() and not player.is_frozen()
+	player.ailments.clear()
+	player._on_ailments_changed()
+	_check(typed, "AILMENT KINDS: the old controls are none of the new ones - Rooted is not confused, Stunned is neither asleep, petrified nor confused")
+	wipe.call()
+	var scaled := dummy.apply_ailment({"kind": "sleep", "chance": 100.0, "time": 2.0, "level": 11}, player) and is_equal_approx(float(_layer(dummy, "sleep")["left"]), 2.2)
+	wipe.call()
+	scaled = scaled and dummy.apply_ailment({"kind": "blind", "chance": 100.0, "time": 2.0, "level": 11}, player) and is_equal_approx(float(_layer(dummy, "blind")["left"]), 2.0)
+	_check(scaled, "AILMENT KINDS: a new control lasts by the level gap like the old ones (10 levels up: 2 s -> 2.2 s); the degrading ones keep their time")
+
+	# ---- 混乱的怪物: 站在原地不出手, 过了照旧追
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.velocity = Vector2.ZERO
+	var chaser := _spawn_monster(main, "slime", Vector2(700.0, 600.0))
+	chaser.ai_enabled = true
+	await _step(30)
+	var cx: float = chaser.global_position.x
+	var walked: bool = cx < _at(main, Vector2(700.0, 600.0)).x - 5.0
+	chaser.apply_ailment({"kind": "confuse", "chance": 100.0, "time": 2.0}, player)
+	await _step(90)
+	var stood: bool = absf(chaser.global_position.x - cx) < 0.5 and chaser.state != Entity.State.ATTACK and chaser.is_confused()
+	await _step(60)
+	chaser.ai_enabled = false
+	_check(walked and stood and not chaser.is_confused() and chaser.global_position.x < cx - 5.0,
+		"AILMENT CONFUSE: a confused monster stands where it is - it neither walks nor strikes until the confusion has run out, then it hunts again")
+
+	await _drop(main)
+	AilmentDB._reset()
+	AilmentDB.ensure_loaded()
+	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 14 and TrapDB.ids() == ["spike_trap", "needle_trap"], "AILMENT KINDS RULES: the real ailment / trap tables are back after the probes")
+
+
+## 异常状态的更多种类和叠加层数(任务 83)的界面: 层数(怪物头顶的名字后面、人物状态条图标的角上、StatusIcons.layers_text)、人物的姿势一行多三种、中招飘名字、
+## 失明的遮罩(垫在 HUD 最底下、跟着人物走)、提示框里异常状态那一行带着它改什么、中文
+func _test_ailment_kinds_ui() -> void:
+	_use_skills(_ailment_kinds_skills())
+	_use_ailment_kinds()
+	_check(SkillDB.errors.is_empty() and AilmentDB.errors.is_empty(), "AILMENT KINDS UI: setup - the probe tables read clean  %s %s" % [str(SkillDB.errors), str(AilmentDB.errors)])
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	_pacify(main)
+	await _mouse_move(OUTSIDE)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(400.0, lane))
+	player.facing = 1
+	await _step(3)
+	var dummy := _spawn_monster(main, "slime", Vector2(600.0, lane))
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	await _step(2)
+
+	# ---- 层数: 怪物头顶的名字后面、人物状态条图标的左上角(StatusIcons.layers_text)
+	var kindle := {"kind": "k_stk", "chance": 100.0, "time": 10.0, "damage": 20.0}
+	dummy.apply_ailment(kindle, player)
+	await _step(2)
+	var one: Array = dummy.statuses()
+	_check(dummy.tag.visible and dummy.tag.status_text() == "Kindle 10" and StatusIcons.layers_text(one[0]) == "" and int((one[0] as Dictionary).get("stack", 0)) == 1,
+		"AILMENT KINDS UI: one layer of an ailment shows its name and seconds only - no layer count anywhere")
+	dummy.apply_ailment(kindle, player)
+	dummy.apply_ailment(kindle, player)
+	await _step(2)
+	var three: Array = dummy.statuses()
+	_check(dummy.tag.status_text() == "Kindle 10 x3" and StatusIcons.layers_text(three[0]) == "3"
+		and StatusIcons.layers_text({"name": "Magic Shield", "amount": 300, "amount_total": 300, "layers": 2, "layers_total": 2}) == "2"
+		and StatusIcons.layers_text({"name": "Magic Shield", "amount": 300, "amount_total": 300, "layers": 1, "layers_total": 1}) == ""
+		and StatusIcons.layers_text({"name": "Magic Shield", "amount": 300, "amount_total": 300, "layers": 2, "layers_total": 2, "stack": 5}) == "2"
+		and StatusIcons.layers_text({"name": "Stun"}) == "" and StatusIcons.layers_text({"name": "Stun", "stack": 1}) == "",
+		"AILMENT KINDS UI: three layers - the count follows the name above a monster ('Kindle 10 x3') and is what the player's status strip writes in an icon's top-left corner (StatusIcons.layers_text); shields keep their own count, anything with one layer shows none  [%s]" % dummy.tag.status_text())
+	player.apply_ailment(kindle, dummy)
+	player.apply_ailment(kindle, dummy)
+	await _step(2)
+	var strip: Array = skills_ui._buff_strip.statuses
+	var stacked_row: Dictionary = {}
+	for s: Dictionary in strip:
+		if str(s["name"]) == "Kindle":
+			stacked_row = s
+	_check(strip.size() == 1 and int(stacked_row.get("stack", 0)) == 2 and StatusIcons.layers_text(stacked_row) == "2" and StatusIcons.corner_text(stacked_row) == "10",
+		"AILMENT KINDS UI: the player's status strip carries the layer count in its rows - two layers: '2' in the corner, the longest clock as the seconds  [%s]" % str(stacked_row))
+
+	# ---- 姿势一行: 睡眠 / 石化 / 混乱
+	player.ailments.clear()
+	player._on_ailments_changed()
+	player.apply_ailment({"kind": "sleep", "chance": 100.0, "time": 30.0}, dummy)
+	await _step(2)
+	var asleep: bool = hud._stance() == "(asleep)" and str((hud._labels["height"] as Label).text).contains("(asleep)") and player._zzz != null and player._zzz.visible
+	player.apply_ailment({"kind": "petrify", "chance": 100.0, "time": 30.0}, dummy)
+	await _step(2)
+	var stone: bool = hud._stance() == "(petrified)" and not player.anim.is_playing() and (player._zzz == null or not player._zzz.visible)
+	player.apply_ailment({"kind": "confuse", "chance": 100.0, "time": 30.0}, dummy)
+	await _step(2)
+	var dazed: bool = hud._stance() == "(confused)" and player.anim.is_playing()
+	var shown: Array = skills_ui._buff_strip.statuses
+	_check(asleep and stone and dazed and shown.size() == 1 and str(shown[0]["name"]) == "Confuse" and bool(shown[0]["control"]),
+		"AILMENT KINDS UI: the status panel's stance line names the new controls - (asleep), (petrified), (confused); petrified holds the animation, confused lets it play on; the strip lists the control")
+
+	# ---- 中招飘名字: 这一种的颜色; 控制落在人物身上的字大、减属性的不大
+	var lull := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0, "box": Rect2(0.0, 0.0, 400.0, 80.0), "ailment": {"kind": "sleep", "chance": 100.0, "time": 2.0}})
+	player.ailments.clear()
+	player._on_ailments_changed()
+	await _step(2)
+	battle._resolve([Hitbox.new(player, lull)], player.arena, true)
+	await _step(1)
+	var name_text := _floating_node(main, "Sleep")
+	_check(name_text != null and name_text.color == AilmentDB.ailment("sleep").color and name_text.font_size == 15, "AILMENT KINDS UI: a Sleep landing on a monster floats its name above it, in the ailment's colour")
+	var waker := _spawn_monster(main, "slime", Vector2(380.0, lane))
+	waker.facing = 1
+	battle._resolve([Hitbox.new(waker, _aim(20.0, {"stun": 0.0, "ailment": {"kind": "petrify", "chance": 100.0, "time": 2.0}}))], waker.arena, true)
+	await _step(1)
+	var shout := _floating_node(main, "Petrify")
+	var big: bool = shout != null and shout.font_size == 20 and shout.color == AilmentDB.ailment("petrify").color
+	await _step(70)
+	player.ailments.clear()
+	player._on_ailments_changed()
+	battle._resolve([Hitbox.new(waker, _aim(20.0, {"stun": 0.0, "ailment": {"kind": "curse", "chance": 100.0, "time": 2.0}}))], waker.arena, true)
+	await _step(1)
+	var murmur := _floating_node(main, "Curse")
+	_check(big and murmur != null and murmur.font_size == 15 and murmur.color == AilmentDB.ailment("curse").color,
+		"AILMENT KINDS UI: a new control landing on the player floats its name in the big letters (Petrify, 20); a degrading one keeps the ordinary size (Curse, 15)")
+
+	# ---- 失明的遮罩: 垫在 HUD 的最底下, 人物失明才显示、圈心跟着人物; 怪失明不遮; 解了就收
+	player.ailments.clear()
+	player._on_ailments_changed()
+	player.hp = player.max_hp
+	var fold: Blindfold = hud._blindfold
+	# 四条边要真的铺满一屏(只设 anchors 的那一个在进了树之后用, 偏移量会算成抵消的——控件 0 宽, 什么都画不出来; 第一遍单拍就是这样的)
+	var bottom: bool = fold != null and fold.get_parent() == hud._root and fold.get_index() == 0 and hud._root.get_child_count() > 1 and not fold.visible \
+		and fold.get_global_rect() == Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size) and fold.size.x > 0.0 and fold.size.y > 0.0
+	dummy.ailments.clear()
+	dummy._on_ailments_changed()
+	dummy.apply_ailment({"kind": "blind", "chance": 100.0, "time": 30.0}, player)
+	await _step(2)
+	var monster_only: bool = not fold.visible
+	player.apply_ailment({"kind": "blind", "chance": 100.0, "time": 30.0}, dummy)
+	await _step(2)
+	var mat := fold.material as ShaderMaterial
+	# 圈心该在哪儿: 人物身子正中(包围盒的中心)过镜头变换、再换成这个控件里的坐标——自己算, 不拿被测的那个函数当答案
+	var to_fold := func() -> Vector2:
+		return fold.get_global_transform().affine_inverse() * (player.get_canvas_transform() * player.bounds.get_center())
+	var feet: Vector2 = fold.get_global_transform().affine_inverse() * (player.get_canvas_transform() * player.global_position)
+	# 圈心没设过的时候读出来是空的(遮罩没显示、或者显示了却没挪过圈心): 读成 -1, 让断言去红, 别在赋值那一行报错
+	var center_of := func() -> Vector2:
+		var v = mat.get_shader_parameter("center")
+		return v if v is Vector2 else Vector2(-1.0, -1.0)
+	var center: Vector2 = center_of.call()
+	var want: Vector2 = to_fold.call()
+	var blind: bool = fold.visible and center.is_equal_approx(want) and Rect2(0.0, 0.0, 1280.0, 720.0).has_point(center) and center.y < feet.y - 100.0 \
+		and is_equal_approx(float(mat.get_shader_parameter("radius")), Blindfold.RADIUS) and is_equal_approx(float(mat.get_shader_parameter("soft")), Blindfold.SOFT) \
+		and is_equal_approx(float(mat.get_shader_parameter("darkness")), Blindfold.DARKNESS)
+	player.global_position = _at(main, Vector2(760.0, lane))
+	await _step(40)
+	var center2: Vector2 = center_of.call()
+	var follows: bool = fold.visible and center2.is_equal_approx(to_fold.call())
+	player.cure_ailments("all")
+	await _step(2)
+	_check(bottom and monster_only and blind and follows and not fold.visible,
+		"AILMENT KINDS UI: a blinded player is covered by the blindfold - the lowest layer of the HUD, under every panel: a circle the size written in Blindfold, centred on the player and following him, gone when he is cured; a blinded monster covers nothing  [centre %s -> %s]" % [str(center), str(center2)])
+	player.global_position = _at(main, Vector2(400.0, lane))
+	await _step(2)
+
+	# ---- 提示框: 异常状态那一行带着它改什么
+	await _press("toggle_skills")
+	await _step(2)
+	skills_ui.reveal("k_lullaby")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("k_lullaby").get_global_rect().get_center())
+	await _step(2)
+	var rows := _tooltip_rows(skills_ui)
+	_check(rows.get("Sleep", "") == "50%  ·  2 s" and rows.get("Blind", "") == "60%  ·  4 s  ·  Hit Rate -50%" and rows.get("Petrify", "") == "30%  ·  1.5 s  ·  Damage Reduction +10%",
+		"AILMENT KINDS UI: the tooltip's ailment rows - Sleep as before (chance and time), Blind and Petrify with what they do while they last  [%s]" % str(rows))
+	skills_ui.reveal("k_hex_bolt")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("k_hex_bolt").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Curse", "") == "30%  ·  5 s  ·  Physical Attack -5  ·  Magic Attack -5  ·  Strength -10  ·  Intelligence -10  ·  Vitality -10  ·  Spirit -10"
+		and rows.get("Armor Break", "") == "40%  ·  3 s  ·  Defense -70%" and rows.get("Frost", "") == "3 s  ·  Move Speed -30%  ·  Attack Speed -30%",
+		"AILMENT KINDS UI: ...a Curse lists every stat it lowers, Armor Break its defence cut, a Frost its two slows  [%s]" % str(rows))
+
+	# ---- 中文: 名字、带着的属性、姿势一行、怪头顶
+	await _press("switch_language")
+	await _mouse_move(OUTSIDE)
+	await _step(3)
+	await _mouse_move(skills_ui.tree_slot("k_hex_bolt").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	var zh_hex: Dictionary = rows.duplicate()
+	skills_ui.reveal("k_lullaby")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("k_lullaby").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	var zh_lull: Dictionary = rows.duplicate()
+	await _press("toggle_skills")
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+	player.apply_ailment({"kind": "sleep", "chance": 100.0, "time": 30.0}, dummy)
+	dummy.ailments.clear()
+	dummy._on_ailments_changed()
+	dummy.apply_ailment({"kind": "burn", "chance": 100.0, "time": 10.0, "damage": 20.0}, player)
+	await _step(2)
+	var zh_stance: String = hud._stance()
+	var zh_tag: String = dummy.tag.status_text()
+	var names_zh: bool = I18n.t("Sleep") == "睡眠" and I18n.t("Petrify") == "石化" and I18n.t("Confuse") == "混乱" and I18n.t("Blind") == "失明" and I18n.t("Curse") == "诅咒" and I18n.t("Armor Break") == "破甲"
+	_check(I18n.current() == "zh_CN" and names_zh and zh_stance == "(睡眠)" and zh_tag == "灼烧 10"
+		and zh_hex.get("诅咒", "") == "30%  ·  5 秒  ·  物理攻击力 -5  ·  魔法攻击力 -5  ·  力量 -10  ·  智力 -10  ·  体力 -10  ·  精神 -10" and zh_hex.get("破甲", "") == "40%  ·  3 秒  ·  防御 -70%"
+		and zh_hex.get("霜冻", "") == "3 秒  ·  移动速度 -30%  ·  攻击速度 -30%" and zh_lull.get("睡眠", "") == "50%  ·  2 秒" and zh_lull.get("失明", "") == "60%  ·  4 秒  ·  命中率 -50%"
+		and zh_lull.get("石化", "") == "30%  ·  1.5 秒  ·  伤害减免 +10%",
+		"AILMENT KINDS UI: after F2 the six names, what they carry, the stance line and a monster's tag are in Chinese  [%s / %s / %s / %s]" % [zh_stance, zh_tag, str(zh_hex), str(zh_lull)])
+	await _press("switch_language")
+	await _step(3)
+	_check(I18n.current() == "en" and hud._stance() == "(asleep)" and dummy.tag.status_text() == "Burn 10", "AILMENT KINDS UI: ...and back in English")
+	player.ailments.clear()
+	player._on_ailments_changed()
+	await _drop(main)
+	AilmentDB._reset()
+	AilmentDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(AilmentDB.errors.is_empty() and SkillDB.errors.is_empty() and AilmentDB.ids().size() == 14 and not SkillDB.ids().has("k_lullaby"), "AILMENT KINDS UI: the real ailment / skill tables are back after the probes")
+
+	# ---- 截图脚本要能编译(同任务 80 ~ 82)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
+
 # ---------------------------------------------------------------- Spine 骨骼动画(任务 53)
 ## 校验的测试收报错用(Art.parse_body 的 fail)
 var _spine_errs: PackedStringArray = []
@@ -37325,10 +38200,11 @@ func _test_sorceress_config() -> void:
 
 	# ---- 霜冻: 新的一种异常状态(减速类), 挂着的时候按 stats 减属性; 不是控制, 被魔法护盾挡着的那一下上不了
 	var frost := AilmentDB.ailment("frost")
-	_check(AilmentDB.TYPE_IDS == ["dot", "stun", "freeze", "root", "slow"] and AilmentDef.Type.SLOW == 4 and frost.type == AilmentDef.Type.SLOW
+	_check(AilmentDB.TYPE_IDS == ["dot", "stun", "freeze", "root", "slow", "sleep", "petrify", "confuse", "blind", "curse", "armor_break"] and AilmentDef.Type.SLOW == 4
+		and frost.type == AilmentDef.Type.SLOW
 		and frost.stats == {"move_speed": -30.0, "attack_speed": -30.0} and not frost.controls() and not frost.stops() and frost.warded_blocks() and frost.color == Color("bfe9ff")
 		and AilmentDB.ailment("burn").stats.is_empty(),
-		"SORCERESS CONFIG: slow is a fifth ailment type - Frost slows movement and attacks by 30; it is no control (no stun; super armor and airborne targets take it) but a magic shield wards it off like one")
+		"SORCERESS CONFIG: slow is a fifth ailment type (six more came with task 83) - Frost slows movement and attacks by 30; it is no control (no stun; super armor and airborne targets take it) but a magic shield wards it off like one")
 	_check(AilmentDB.ailment("stun").warded_blocks() and AilmentDB.ailment("freeze").warded_blocks() and AilmentDB.ailment("root").warded_blocks()
 		and not AilmentDB.ailment("burn").warded_blocks() and not AilmentDB.ailment("poison").warded_blocks(),
 		"SORCERESS CONFIG: ...the three control ailments are warded off too, damage over time never is")
@@ -37344,8 +38220,8 @@ func _test_sorceress_config() -> void:
 	AilmentDB._reset()
 	AilmentDB.ensure_loaded()
 	_check(slow_bad.size() == 4 and _reports(slow_bad, "异常状态 'bare': 减速类(type slow)的异常要写 stats") and _reports(slow_bad, "异常状态 'luck' 的 stats 里有不认识的属性 'luck'")
-		and _reports(slow_bad, "异常状态 'luck' 的 stats.move_speed 要是一个数") and _reports(slow_bad, "异常状态 'hot': 只有减速类(type slow)的异常才写 stats")
-		and kept_stats == {"atk": -2.0} and AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 8,
+		and _reports(slow_bad, "异常状态 'luck' 的 stats.move_speed 要是一个数") and _reports(slow_bad, "异常状态 'hot': 只有减速类(type slow) / 诅咒(type curse) / 失明(type blind) / 石化(type petrify)的异常才写 stats")
+		and kept_stats == {"atk": -2.0} and AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 14,
 		"SORCERESS CONFIG: a slow without stats, an unknown stat key, a value that is no number, stats on another type: each reported; the good keys are kept  [%s]" % str(slow_bad))
 
 	# ---- 判定段上的 pull / visual
@@ -37567,7 +38443,7 @@ func _test_sorceress_elements() -> void:
 	var fire := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE]})
 	var burned := _dummy(main, 100.0)
 	var box := await _land_hit(main, player, burned, fire)
-	var burn: Dictionary = burned.ailments.get("burn", {})
+	var burn: Dictionary = _layer(burned, "burn")
 	_check(box != null and burned.has_ailment("burn") and applied == [[burned, "burn"]] and int(burn.get("per_tick", -1)) == 3
 		and float(burn.get("left", 0.0)) > 2.8 and float(burn.get("left", 0.0)) <= 3.0 and burned.hp == 5000 - _damage(player, burned, fire),
 		"ELEMENT EFFECT: a Fire hit by the player rolls the element's own effect - Burn for 3 s (6%% of 100 magic attack a second = 3 a tick), announced once  [%s]" % str(applied))
@@ -37614,7 +38490,7 @@ func _test_sorceress_elements() -> void:
 	var speed := chilled.move_speed
 	box = await _land_hit(main, player, chilled, ice)
 	_check(box != null and chilled.has_ailment("frost") and not chilled.has_ailment("freeze") and is_equal_approx(chilled.move_speed, speed * 0.7) and is_equal_approx(chilled.attack_speed, 0.7)
-		and chilled._control == "" and not chilled.is_stunned() and applied == [[chilled, "frost"]] and float(chilled.ailments["frost"]["left"]) > 3.8,
+		and chilled._control == "" and not chilled.is_stunned() and applied == [[chilled, "frost"]] and float(_layer(chilled, "frost")["left"]) > 3.8,
 		"ELEMENT EFFECT: an Ice hit chills - Frost for 4 s: the monster moves and attacks 30% slower; it is no control (nothing is stunned: only the hit's own flinch is on)")
 	_set_effect_chance(AttackDef.Element.ICE, "freeze", 100.0)
 	var frozen := _dummy(main, 240.0)
@@ -37914,7 +38790,7 @@ func _test_move_effects_rules() -> void:
 	# ---- 写了: 火 = 灼烧(怪的那一块: 每秒掉怪物魔法攻击力的百分之几, 半秒一跳), 报一声; 伤害照常掉血
 	var hot := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE], "element_effects": true})
 	box = await _land_hit(main, bully, player, hot)
-	var burn: Dictionary = player.ailments.get("burn", {})
+	var burn: Dictionary = _layer(player, "burn")
 	var per_tick := AilmentDB.tick_damage(float(CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0]["damage"]), bully.magic_power, (float(player.defense) + float(player.magic_defense)) * 0.5, player.ailment_resist)
 	var hp0: int = player.hp
 	_check(box != null and box.def.element_effects and player.hp == 5000 - _damage(bully, player, hot) and player.has_ailment("burn") and applied == [[player, "burn", bully]]
@@ -38062,7 +38938,7 @@ func _test_move_effects_rules() -> void:
 		return landed
 	var shot: bool = await shoot.call("t_cinder")
 	var shooter: Entity = got[0][0] if not got.is_empty() else null
-	var ember_tick: int = player.ailments["burn"]["per_tick"] if player.has_ailment("burn") else -1
+	var ember_tick: int = _layer(player, "burn")["per_tick"] if player.has_ailment("burn") else -1
 	var hp1: int = player.hp
 	_check(shot and got.size() == 1 and got[0][1].def.kind == AttackDef.Kind.SHOT and got[0][1].def.element_effects and player.has_ailment("burn") and applied == [[player, "burn", shooter]],
 		"MOVE EFFECTS: a shot of a flagged move (the monster swinging it itself: the copy squeezed by its attack speed, released as a projectile) carries the switch - the player Burns")

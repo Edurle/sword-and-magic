@@ -97,7 +97,10 @@ func status_text() -> String:
 				text += " (%s)" % I18n.f("%d s", [int(left)])
 			names.append(text)
 		else:
-			names.append(name if left == "" else "%s %s" % [name, left])
+			var text := name if left == "" else "%s %s" % [name, left]
+			# 叠了几层的异常状态(任务 83): 名字后面写层数——"Burn 3 x2"
+			var layers := StatusIcons.layers_text(s)
+			names.append(text if layers == "" else "%s %s" % [text, I18n.f("x%s", [int(layers)])])
 	return "  ·  ".join(names)
 
 func _draw() -> void:

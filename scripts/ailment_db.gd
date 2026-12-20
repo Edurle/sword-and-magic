@@ -9,10 +9,16 @@ extends RefCounted
 ##   ailments    每种异常状态一份字典(字段见 AilmentDef):
 ##     id        种类的 id(技能 / 怪物表判定段的 ailment.kind 指过来)
 ##     name      英文名(翻译键)
-##     type      dot(持续伤害)/ stun(眩晕)/ freeze(冰冻)/ root(束缚)/ slow(减速类, 任务 66: 挂着的时候按 stats 减属性——霜冻)
+##     type      dot(持续伤害)/ stun(眩晕)/ freeze(冰冻)/ root(束缚)/ slow(减速类, 任务 66: 挂着的时候按 stats 减属性——霜冻)/
+##               sleep(睡眠)/ petrify(石化)/ confuse(混乱)/ blind(失明)/ curse(诅咒)/ armor_break(破甲)(后六种是任务 83, 行为见 AilmentDef.Type)
 ##     magic     可选, true = 持续伤害的每秒伤害按施放者的魔法攻击力算; 不写 = 物理攻击力
 ##     color     可选, #rrggbb: 状态图标 / 飘字 / 身上染色的颜色; 不写是白色
-##     stats     slow 必填(别的类型不能写): {属性键(ItemDB.STAT_INFO): 数值}, 一般是负数(-30 的 move_speed = 慢 30%)
+##     stats     slow / curse 必填, petrify / blind 可选(别的类型不能写): {属性键(ItemDB.STAT_INFO): 数值}, 一般是负数(-30 的 move_speed = 慢 30%)
+##     stack     可选(只有 dot 能写): 最多叠几层(整数, >= 0), 不写 1 = 只有一份、不叠加, 0 = 不限(任务 83: 每一层自己的钟、自己的一跳多少)
+##     thaw      可选(只有 dot 能写): 和冰冻的联动——它落在冰冻中的目标身上 / 冰冻落在带着它的目标身上, 冰冻解除、它还没跳的伤害加百分之几
+##               一次性结算、两种同时消失(>= 0; 不写 = 没有这条联动; 规则见 Entity._settle_thawed
+##     regen     可选(只有 sleep 能写): 挂着的时候怪物每秒回最大生命的百分之几(>= 0; 不写 0)
+##     defense   armor_break 必填(别的类型不能写): 防御力(物防 / 魔防)降低百分之几(0 ~ 100)
 ##
 ## 判定段上写的那一块(技能的 hits 里、怪物表的 hits 里和普攻的单段简写; 字段见 SPEC_KEYS):
 ##   {"kind": "burn", "chance": 50, "time": 3, "damage": 6, "level": 1}
@@ -27,13 +33,19 @@ extends RefCounted
 ##   发动几率 = chance x (1 - 目标的异常抗性 / 200) x (1 + (异常等级 - 目标等级) x 2%), 夹在 0 ~ 100;
 ##   异抗 >= 200、目标比异常等级高 50 级及以上、怪物表里对这一种绝对免疫(immune)的几率是 0(见 chance)
 ##   控制类的持续时间 x (1 + 等级差 x 1%)(见 duration)
-##   持续伤害: 每秒 = damage% x 施放者当时的攻击力, 每一跳按目标的防御和异抗减免(见 tick_damage), 一共 tick_count 跳
+##   持续伤害: 每秒 = damage% x 施放者当时的攻击力, 每一跳按目标的防御和异抗减免(见 tick_damage), 一共 tick_count 跳;
+##   写了 stack 的每一种同时挂几层, 各跳各的(见 Entity.apply_ailment); 写了 thaw 的和冰冻不能共存(见 Entity._settle_thawed
 ##
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 ## 类型的写法(AilmentDef.Type 的顺序) / 一种异常里可以写的字段
-const TYPE_IDS := ["dot", "stun", "freeze", "root", "slow"]
-const KEYS := ["id", "name", "type", "magic", "color", "stats"]
+const TYPE_IDS := ["dot", "stun", "freeze", "root", "slow", "sleep", "petrify", "confuse", "blind", "curse", "armor_break"]
+const KEYS := ["id", "name", "type", "magic", "color", "stats", "stack", "thaw", "regen", "defense"]
+## 哪几种类型的异常挂着的时候减属性(stats): 这几种必写; 另外石化 / 失明可以写(不写也行); 别的类型写了报一条、不算
+const STATS_REQUIRED: Array[AilmentDef.Type] = [AilmentDef.Type.SLOW, AilmentDef.Type.CURSE]
+const STATS_OPTIONAL: Array[AilmentDef.Type] = [AilmentDef.Type.PETRIFY, AilmentDef.Type.BLIND]
+## 这几种在"要写 stats"的报错里叫什么
+const STATS_LABELS := {AilmentDef.Type.SLOW: "减速类", AilmentDef.Type.CURSE: "诅咒", AilmentDef.Type.PETRIFY: "石化", AilmentDef.Type.BLIND: "失明"}
 ## 判定段上的 ailment 那一块里可以写的字段
 const SPEC_KEYS := ["kind", "chance", "time", "damage", "level"]
 ## 减益(属性减成, Entity.debuffs)自己的状态图标 / 飘字用的颜色: 减益没有自己的颜色, 都是这一种紫
@@ -145,11 +157,11 @@ static func _parse_ailment(raw: Dictionary) -> void:
 		def.color = Color(hex)
 	else:
 		_fail("%s 的 color 不是 #rrggbb: '%s'" % [where, hex])
-	# 减速类(任务 66)挂着的时候减属性: stats 必写、键要是属性键; 别的类型写了报一条、不算
-	if def.type == AilmentDef.Type.SLOW:
+	# 挂着的时候减属性: 减速类(任务 66) / 诅咒必写 stats、石化 / 失明可选(任务 83), 键要是属性键; 别的类型写了报一条、不算
+	if STATS_REQUIRED.has(def.type) or (STATS_OPTIONAL.has(def.type) and raw.has("stats")):
 		var stats = raw.get("stats", null)
 		if not (stats is Dictionary) or (stats as Dictionary).is_empty():
-			_fail("%s: 减速类(type slow)的异常要写 stats(挂着的时候减哪些属性, 键见 ItemDB.STAT_INFO): '%s'" % [where, str(stats)])
+			_fail("%s: %s(type %s)的异常要写 stats(挂着的时候减哪些属性, 键见 ItemDB.STAT_INFO): '%s'" % [where, STATS_LABELS[def.type], TYPE_IDS[def.type], str(stats)])
 		else:
 			for key in stats:
 				var v = stats[key]
@@ -160,7 +172,34 @@ static func _parse_ailment(raw: Dictionary) -> void:
 				else:
 					def.stats[str(key)] = float(v)
 	elif raw.has("stats"):
-		_fail("%s: 只有减速类(type slow)的异常才写 stats: '%s'" % [where, str(raw["stats"])])
+		_fail("%s: 只有减速类(type slow) / 诅咒(type curse) / 失明(type blind) / 石化(type petrify)的异常才写 stats: '%s'" % [where, str(raw["stats"])])
+	# 任务 83: 叠层 / 和冰冻的联动(只有持续伤害能写)、睡眠回血(只有睡眠能写)、破甲减防(必写)。写错了的各报一条、换成能用的
+	var count := _number(raw.get("stack", 1), "%s 的 stack" % where, 0.0, 1.0)
+	def.stack = int(count)
+	if float(def.stack) != count:
+		_fail("%s 的 stack 要是一个整数(最多叠几层): '%s'" % [where, str(raw.get("stack"))])
+		def.stack = 1
+	if raw.has("stack") and def.type != AilmentDef.Type.DOT:
+		_fail("%s: 只有持续伤害(type dot)的异常才写 stack(最多叠几层): '%s'" % [where, str(raw["stack"])])
+		def.stack = 1
+	def.thaw = _number(raw["thaw"], "%s 的 thaw" % where, 0.0, -1.0) if raw.has("thaw") else -1.0
+	if raw.has("thaw") and def.type != AilmentDef.Type.DOT:
+		_fail("%s: 只有持续伤害(type dot)的异常才写 thaw(和冰冻的联动): '%s'" % [where, str(raw["thaw"])])
+		def.thaw = -1.0
+	def.regen = _number(raw.get("regen", 0.0), "%s 的 regen" % where, 0.0, 0.0)
+	if raw.has("regen") and def.type != AilmentDef.Type.SLEEP:
+		_fail("%s: 只有睡眠(type sleep)的异常才写 regen(挂着的时候回血): '%s'" % [where, str(raw["regen"])])
+		def.regen = 0.0
+	if raw.has("defense"):
+		def.defense = _number(raw["defense"], "%s 的 defense" % where, 0.0, 0.0)
+		if def.defense > 100.0:
+			_fail("%s 的 defense 不能超过 100(防御力按百分比降低): '%s'" % [where, str(raw["defense"])])
+			def.defense = 0.0
+		if def.type != AilmentDef.Type.ARMOR_BREAK:
+			_fail("%s: 只有破甲(type armor_break)的异常才写 defense(防御力降低百分之几): '%s'" % [where, str(raw["defense"])])
+			def.defense = 0.0
+	elif def.type == AilmentDef.Type.ARMOR_BREAK:
+		_fail("%s: 破甲(type armor_break)的异常要写 defense(防御力降低百分之几, 0 ~ 100)" % where)
 	_ailments[def.id] = def
 
 ## 判定段上的 ailment 那一块(SkillDB / MonsterDB 各自把数值读进来之后)的共同检查, 毛病一条一条记进 problems(它是个数组, 调用方再记进自己
@@ -205,7 +244,7 @@ static func interval() -> float:
 	ensure_loaded()
 	return _interval
 
-## 这一种是不是控制类(眩晕 / 冰冻 / 束缚); 表里没有的是 false
+## 这一种是不是控制类(眩晕 / 冰冻 / 束缚 / 睡眠 / 石化 / 混乱); 表里没有的是 false
 static func controls(kind: String) -> bool:
 	var def := ailment(kind)
 	return def != null and def.controls()
@@ -229,14 +268,14 @@ static func chance(spec: Dictionary, level: int, target_resist: float, target_le
 static func roll(spec: Dictionary, level: int, target_resist: float, target_level: int, immune: bool) -> bool:
 	return randf() * 100.0 < chance(spec, level, target_resist, target_level, immune)
 
-## 这一次上上去持续几秒: 控制类的按等级差放大 / 缩小(每差一级 level_time%), 持续伤害的不变
+## 这一次上上去持续几秒: 控制类的按等级差放大 / 缩小(每差一级 level_time%), 别的不变
 static func duration(spec: Dictionary, level: int, target_level: int) -> float:
 	var time := float(spec["time"])
 	if not controls(str(spec["kind"])):
 		return time
 	return maxf(0.0, time * (1.0 + float(level - target_level) * CharacterDB.ailment_time_per_level() / 100.0))
 
-## 持续 time 秒一共跳几下: floor(time / 间隔), 零头不算
+## 持续 time 秒一共跳几下: floor(time / 间隔), 零头不算。任务 83 起解冻的一次性结算按"还剩几跳"算, 也走它(见 Entity._settle_thawed
 static func tick_count(time: float) -> int:
 	return maxi(0, floori(time / interval() + EPS))
 

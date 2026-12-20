@@ -14,7 +14,8 @@ extends Node
 ##   护盾: 结算一下之前先记下它被哪种护盾挡着(Entity.shield_against)——把护盾打碎的那一下也算它挡着的: 没有受击反应, 它带的减益 / 控制类异常状态也上不了
 ##   减益: 打中了之后判定段上带减益的给目标上(Entity.apply_debuff), 发 debuff_applied; 被魔法护盾挡着的魔法那一下带的减益上不了
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
-##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血
+##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血;
+##     没打中(Miss)的那一下不算打中, 但睡着的照样醒(任务 83, Entity.wake_up)
 ##   属性自带的附加效果(任务 66 / 77, character.json 的 combat.element.effects): 人物这一边带属性的攻击、怪物这一边写了 element_effects 的招(AttackDef), 打中了再掷
 ##     这种属性的那一块——火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷; 火的"打灼烧中的目标加暴击率"照同一条分人物 / 怪。
 ##     带几种属性的(技能自己的几种 / 并上了属性攻击, 任务 82)每一种的那一块都掷(Hitbox.elements)
@@ -283,6 +284,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				if debug_draw:
 					depth_misses.append({"pos": hitbox.hit_point(target), "ttl": 0.7, "text": "MISS"})
 				hit_missed.emit(attacker, target, hitbox)
+				target.wake_up()   # 没打中也是挨了一下攻击: 睡着的照样醒(任务 83, 见 Entity.wake_up)
 				continue
 			if attacker.team == Entity.Team.PLAYER:
 				hits_dealt += 1

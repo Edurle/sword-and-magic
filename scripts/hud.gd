@@ -18,6 +18,7 @@ extends CanvasLayer
 ## 连击数也一样: 面板整个收起来的时候跟着收, 开着的窗口压到它也收, 位置每帧跟着显示着的那块面板的底边(见 _place_combo)。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label, 换语言的时候 retranslate() 重写一遍;
 ## 每帧重写的那几行(_process)每次都翻译, 自己跟着换; 状态条和大血条里的字是画出来的, 画的时候翻译(I18n 换了语言会让它重画)。
+## 人物失明的时候(任务 83)整个游戏画面上盖一层遮罩(Blindfold): 垫在所有面板的底下、圈跟着人物走(见 _process), 每帧 follow
 
 const HINT := UiKit.HINT
 const KEY := UiKit.KEY
@@ -58,6 +59,8 @@ var dungeon: Dungeon = null:
 			_minimap.dungeon = dungeon
 
 var _root: Control
+## 失明的遮罩(任务 83): _root 里最底下的一层, 人物失明才显示
+var _blindfold: Blindfold
 ## 左上角的一列: 说明面板, 和它下面的任务追踪栏(两块面板上下挨着, 中间隔 TRACK_GAP)
 var _left: VBoxContainer
 var _labels: Dictionary = {}
@@ -120,6 +123,8 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	_blindfold = Blindfold.new()   # 最先加: 垫在所有面板的底下
+	_root.add_child(_blindfold)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", TRACK_GAP)
 	_left.position = Vector2(16.0, 16.0)
@@ -139,6 +144,7 @@ func _process(delta: float) -> void:
 	_sync_town_info()
 	if battle == null or player == null or not is_instance_valid(player):
 		return
+	_blindfold.follow(player)   # 失明的遮罩(任务 83): 没失明就藏着
 	_hp_bar.set_stats(maxi(player.hp, 0), player.max_hp)
 	_mp_bar.set_stats(floori(player.mp), player.max_mp)
 	if _special_bar != null:
@@ -169,7 +175,7 @@ func _process(delta: float) -> void:
 		# 怪物值: 刷这个房间用了多少 / 这个房间有多少(调数值的时候看; 精英和 Boss 的怪物值算在用了的里面, 所以精英房会比房间的还多)
 		_set_label("points", I18n.f("Points  %d / %d", [dungeon.room.points_used, dungeon.room.points_budget()]))
 
-## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) / 中了眩晕 / 冰冻 / 束缚 / 冲刺中的时候写出来, 不然按在不在空中写
+## 状态面板里人物现在是什么姿势(已翻译): 倒地 / 起身(无敌) / 中了睡眠 / 石化 / 眩晕 / 冰冻 / 束缚 / 混乱 / 冲刺中的时候写出来, 不然按在不在空中写
 func _stance() -> String:
 	match player.state:
 		Entity.State.DOWN:
@@ -178,9 +184,15 @@ func _stance() -> String:
 			return I18n.t("(getting up · invincible)")
 		_:
 			if player.is_stunned():
+				if player.is_asleep():
+					return I18n.t("(asleep)")
+				if player.is_petrified():
+					return I18n.t("(petrified)")
 				return I18n.t("(frozen)") if player.is_frozen() else I18n.t("(stunned)")
 			if player.is_rooted():
 				return I18n.t("(rooted)")
+			if player.is_confused():
+				return I18n.t("(confused)")
 			if player.is_overheated():
 				return I18n.t("(overheated)")
 			if player.is_bloodthirsty():
