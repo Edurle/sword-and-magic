@@ -431,6 +431,8 @@ func _refresh_stats() -> void:
 	for i in ItemDB.ELEMENTS.size():
 		element_power[ItemDB.ELEMENTS[i]] = ItemDB.element_stat(s, i)
 		element_resist[ItemDB.ELEMENTS[i]] = ItemDB.element_stat(s, i, true)
+	# 属性攻击(任务 82): 装备 / 被动 / 特性 / 增益给的, 打出去的攻击都带上它们(Hitbox.elements)
+	attack_elements = _collect_attack_elements()
 	basic_combo.clear()
 	for base in _basic_base:
 		basic_combo.append(_timed(base))
@@ -438,6 +440,20 @@ func _refresh_stats() -> void:
 	dash_attack = _timed(_dash_base) if _dash_base != null else null
 	# 常驻来源(装备 / 被动技能 / 特性)给的护盾(任务 81)对一遍: 穿上 / 脱下 / 磨损 / 学了都走这儿
 	_sync_kept_shields()
+
+## 属性攻击的来源(任务 82): 穿着的装备(磨损了的不算)、学了的被动技能、学了的特性、身上的增益(技能的 / 药水的), 各处给的属性并在一起, 去重、按属性的次序。
+## 召唤物不照抄(它拿自己的攻击打); 怪物没有来源
+func _collect_attack_elements() -> Array[AttackDef.Element]:
+	var out: Array[AttackDef.Element] = []
+	AttackDef.add_elements(out, inventory.attack_elements())
+	if skills != null:
+		AttackDef.add_elements(out, skills.passive_attack_elements())
+	if traits != null:
+		AttackDef.add_elements(out, traits.attack_elements())
+	for b in _buffs.values():
+		AttackDef.add_elements(out, b.get("elements", []))
+	out.sort()
+	return out
 
 ## 自然回复: 每秒回 hp_regen / mp_regen。死了不回; 回到上限为止。HP 是整数, 小数攒够 1 点再加(_regen_carry), 满了的时候攒着的清掉;
 ## MP 本来就是小数, 直接加。受击 / 倒地 / 顿帧里都照回, 不飘字
@@ -731,8 +747,8 @@ func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 	if def.bursts_sigils:
 		sigils_burst.emit(def, mix)
 	gain_special(float(_special_gain.get("cast", 0.0)))
-	if def.element != AttackDef.Element.NONE:
-		gain_sigil(def.element - 1)
+	for e in def.elements:
+		gain_sigil(e - 1)
 
 ## 读条读完了(任务 70): 读着条的那个技能这时才真的放出去
 func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
@@ -1173,6 +1189,7 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 		_buffs[def.id] = {
 			"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"],
 			"icon": def.icon, "name": def.display_name, "armor": def.super_armor, "shield": def.shields, "rank": rank,
+			"elements": b.get("elements", []),   # 属性攻击(任务 82)
 		}
 		for s in def.shields:
 			gain_shield_spec(s, float(b["time"]), rank)
@@ -1656,7 +1673,7 @@ func _use_effect(def: ItemDef) -> Dictionary:
 		var b: Dictionary = e["buff"]
 		# 增益还在、剩下的时间不比这一瓶短, 而且它带的护盾(层数 / 这一层剩的盾值或次数)也不比这一瓶少(盾被打掉过再喝一瓶会把盾补回来)——都满足才是"没效果"
 		if not _buffs.has(def.id) or float(_buffs[def.id]["left"]) < float(b["time"]) or _shield_run_down(b):
-			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"]), "shield": b.get("shield", [])}
+			_buffs[def.id] = {"left": float(b["time"]), "total": float(b["time"]), "stats": b["stats"], "icon": def.icon, "name": b["name"], "armor": bool(b["armor"]), "shield": b.get("shield", []), "elements": b.get("elements", [])}
 			for s in b.get("shield", []):
 				gain_shield_spec(s, float(b["time"]))   # 带护盾的药水: 护盾跟着增益的时间
 			_refresh_stats()

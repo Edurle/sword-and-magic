@@ -482,15 +482,18 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
-		# 属性(配置里的 element): 带属性的技能按属强放大(减完防御之后、乘暴击之前), 写一行属性的名字(用属性的颜色)
-		if def.element != AttackDef.Element.NONE:
-			_row(I18n.t("Element"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
-			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 灼烧 / 霜冻 / 冰冻 / 眩晕 / 穿透魔法护盾 / 打灼烧中的目标加暴击率
-			for line in CharacterDB.element_effect_lines(def.element):
-				# 判定段上已经写了同一种异常状态的(比如烈焰斩自带灼烧), 属性自带的同一种不再列——规则上它也不掷(BattleSpace._resolve)
-				if _carries_ailment(def, line["kind"]):
-					continue
-				_row(line["label"], line["text"], UiKit.GOOD if line["tone"] == "good" else UiKit.TEXT)
+		# 属性(配置里的 element; 任务 82 起能写几种): 带属性的技能按属强放大(减完防御之后、乘暴击之前, 几种的取差值最高的那一种), 写一行属性的名字
+		# (只带一种的时候用属性的颜色, 几种的时候是普通的字色)
+		if not def.elements.is_empty():
+			_row(I18n.t("Element"), ItemDB.element_names(def.elements), ItemDB.ELEMENT_COLORS[def.elements[0] - 1] if def.elements.size() == 1 else UiKit.TEXT)
+			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 灼烧 / 霜冻 / 冰冻 / 眩晕 / 穿透魔法护盾 / 打灼烧中的目标加暴击率;
+			# 带几种属性的每一种都列(任务 82)
+			for e in def.elements:
+				for line in CharacterDB.element_effect_lines(e):
+					# 判定段上已经写了同一种异常状态的(比如烈焰斩自带灼烧), 属性自带的同一种不再列——规则上它也不掷(BattleSpace._resolve)
+					if _carries_ailment(def, line["kind"]):
+						continue
+					_row(line["label"], line["text"], UiKit.GOOD if line["tone"] == "good" else UiKit.TEXT)
 		# 范围的档位(配置里的 range, 任务 66): 读的时候拿判定段量出来的距离核对过(见 SkillDB._check_ranges)
 		if def.range_tier != "" and SkillDB.range_name(def.range_tier) != "":
 			_row(I18n.t("Range"), I18n.t(SkillDB.range_name(def.range_tier)), UiKit.TEXT)
@@ -510,8 +513,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 					_row(I18n.t("Sigils"), I18n.f("All sigils  ·  %d held", [player.sigil_count()]), UiKit.GOOD)
 				else:
 					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
-			elif def.element != AttackDef.Element.NONE and player.sigil_rules() != null:
-				_row(I18n.t("Sigil"), ItemDB.element_name(def.element - 1), ItemDB.ELEMENT_COLORS[def.element - 1])
+			elif not def.elements.is_empty() and player.sigil_rules() != null:
+				# 带几种属性的(任务 82)每种得一枚: 一行里都写出来
+				_row(I18n.t("Sigil"), ItemDB.element_names(def.elements), ItemDB.ELEMENT_COLORS[def.elements[0] - 1] if def.elements.size() == 1 else UiKit.TEXT)
 	# 冷却: 攻击 / 增益技能都写(任务 67 之前只有攻击技能写——增益的冷却在技能栏上看得到, 提示框里没有)。写身上的冷却缩减 / 冷却恢复速度算出来的实际冷却
 	# (见 Player.cooldown_time); 和技能表里的不一样时括号里写原来的, 短了绿字、长了红字
 	if def.cooldown > 0.0:

@@ -36,9 +36,11 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var damage := 10
 ## 这一段是不是魔法伤害: 伤害按攻击者的魔法攻击力放大, 目标按魔法防御力减免(见 Hitbox.damage / Entity.damage_taken)
 @export var magic := false
-## 这一段的伤害是什么属性(和 DNF 的火 / 冰 / 光 / 暗一样, 配置里技能 / 怪物的一招的 element): 攻方的属强、目标的属抗按它算,
-## 伤害减完防御之后、乘暴击之前再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken)。无属性的攻击(普攻 / 没写 element 的)不吃属强
-@export var element := Element.NONE
+## 这一段的伤害是什么属性(和 DNF 的火 / 冰 / 光 / 暗一样, 配置里技能 / 怪物的一招的 element; 任务 82 起可以写几种): 按属性的次序(火 / 冰 / 光 / 暗)去重存着。
+## 攻方的属强、目标的属抗按它算, 伤害减完防御之后、乘暴击之前再乘 (1 + (属强 - 属抗) / 220)(见 Entity.damage_taken); 带几种属性的取差值最高的那一种
+## (DNF 的多属性攻击吃最高的属强, 见 Hitbox.best_element_on)。无属性的攻击(没写 element 的)不吃属强;
+## 出招的人有属性攻击的(见 Entity.attack_elements), 打出去的时候并上它(见 Hitbox.elements)
+@export var elements: Array[Element] = []
 ## 这一招自不自带它那个属性的附加效果(任务 77; 配置里怪物的一招的 element_effects, 普攻 / 技能都能写, 每一段都带着): 人物这一边的攻击不用写、带属性就自带;
 ## 怪物这一边(怪 / 小弟)的招写了才自带——打中了掷 combat.element.effects 里这种属性的那一块(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕 / 暗的穿透魔法护盾,
 ## 段上自己写了同一种异常状态的不再掷, 见 BattleSpace._resolve)。不写 = 不自带, 异常状态照旧写在判定段的 ailment 上
@@ -169,6 +171,32 @@ static func element_of(id: String) -> Element:
 static func element_id(e: Element) -> String:
 	return "" if e == Element.NONE else str(ItemDB.ELEMENTS[e - 1])
 
+## 几种属性并进 out(已经在里面的不重复加)。out 和 more 都是 Element 的数组; 并完各自再 sort() 一次才是属性的次序(见 Hitbox.elements / Player._collect_attack_elements)
+static func add_elements(out: Array[Element], more: Array) -> void:
+	for e in more:
+		if not out.has(e):
+			out.append(e)
+
+## 配置里的 element(技能 / 怪物的一招: 这一招是什么属性)/ attack_element(属性攻击的来源——装备 / 被动技能 / 特性 / 增益, 任务 82), 都是可选的:
+## 一种写成 "fire", 几种写成 ["fire", "ice"](ItemDB.ELEMENTS 里的 id)。不写(v 是 null)= 没有; 写错了的各报一条(fail)、不收——不认识的属性、
+## 不是文字的项、空的数组(至少要写一种)。不是数组 / 文字的也当成一种报(写错了的招照老话报)。收到的去重、按属性的次序排。
+## none 是"不写的时候是什么"的说法, 报错里带着(招的属性不写是"无属性", 来源不写是"没有")
+static func parse_elements(v, where: String, fail: Callable, key := "element", none := "不写 = 无属性") -> Array[Element]:
+	var out: Array[Element] = []
+	if v == null:
+		return out
+	var list: Array = v if v is Array else [v]
+	if list.is_empty():
+		fail.call("%s 的 %s 至少要写一种属性(%s): '[]'" % [where, key, none])
+	for item in list:
+		var e := element_of(str(item)) if item is String else Element.NONE
+		if e == Element.NONE:
+			fail.call("%s 的 %s 只能是 %s(%s): '%s'" % [where, key, str(ItemDB.ELEMENTS), none, str(item)])
+		elif not out.has(e):
+			out.append(e)
+	out.sort()
+	return out
+
 ## 被挑飞(launch > 0)、又没写 down 的一下: 目标落地之后倒地这么久(秒)。被挑飞的总要落地躺一会儿(和 DNF 一样)
 const DEFAULT_DOWN := 0.8
 
@@ -189,10 +217,15 @@ func ground_area() -> HitArea:
 	var depth := CharacterDB.hit_depth()
 	return HitArea.rect(box.position.x, -depth * 0.5, box.size.x, depth)
 
+## 按一份属性表新建一段(测试 / 普攻的动作 / 陷阱用): 键 -> 值。数组类型的字段(elements 这些有类型的数组)要往它自己那份里并——set() 塞一个普通数组进有类型的数组是塞不进去的
 static func make(props: Dictionary) -> AttackDef:
 	var def := AttackDef.new()
 	for key in props:
-		def.set(key, props[key])
+		var own = def.get(key)
+		if own is Array and props[key] is Array:
+			own.assign(props[key])
+		else:
+			def.set(key, props[key])
 	return def
 
 ## 这一段和后面几段一起复制一份(每一段都是新的对象): 改这一份不碰原数据。

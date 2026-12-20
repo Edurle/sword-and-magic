@@ -106,7 +106,9 @@ extends RefCounted
 ## attack:
 ##   magic      可选, true = 魔法伤害: 伤害按魔法攻击力的百分比算(跟着智力), 目标按魔法防御力减免; 不写是物理伤害
 ##   element    可选, 这个技能的伤害是什么属性(和 DNF 的属性攻击一样): fire(火)/ ice(冰)/ light(光)/ dark(暗), 不写 = 无属性。
-##              整个技能的每一段都是这个属性(召唤物拿自己的攻击打, 不算): 伤害减完防御之后、乘暴击之前乘 (1 + (攻方属强 - 目标属抗) / 220),
+##              任务 82 起能写几种(数组, 比如写两三种 ["fire", "ice"]): 每一段都带着这几种属性, 伤害按"攻方属强 - 目标属抗"最高的那一种算(DNF 的多属性攻击
+##              吃最高的属强), 属性自带的附加效果几种都掷, 放出去每种属性得一枚纹章。
+##              整个技能的每一段都是这些属性(召唤物拿自己的攻击打, 不算): 伤害减完防御之后、乘暴击之前乘 (1 + (攻方属强 - 目标属抗) / 220),
 ##              属强 / 属抗是属性键 el_fire ... / res_fire ...(ItemDB.STAT_INFO, 规则见 CharacterDB 的 combat.element)。写错了报错并按无属性算。
 ##              有魔法纹章的职业(职业表的 sigils)放出带属性的技能还得一枚这种属性的纹章(见 Player.gain_sigil)
 ##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
@@ -169,8 +171,10 @@ extends RefCounted
 ##            level   可选: 异常等级(value), 不写 = 施放者当时的等级。每比目标高 / 低一级, 发动几率 + / - 2%
 ## buff:
 ##   stats      属性加成 {键: value}, 键见 ItemDB.STAT_INFO; 可以是负的(有代价的增益)
-##   time       stats / shield 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
-##   heal       可选, 立刻回 HP MAX 的百分之几(value)。stats / heal / shield 至少要有一样
+##   time       stats / shield / attack_element 生效几秒(value, 每一级都要 > 0); 只回血的增益不写
+##   heal       可选, 立刻回 HP MAX 的百分之几(value)。stats / heal / shield / attack_element 至少要有一样
+##   attack_element 可选(任务 82, 和 DNF 的属性契约 / 属性药水 / 别人给的"光之兵刃"一个意思): 属性攻击——"fire" 或者几种的数组(ItemDB.ELEMENTS 里的 id)。
+##              增益在身上的时候人物的攻击都带上这些属性: 普攻和没写属性的技能因此吃属强, 自带属性的技能和它并在一起(见 Entity.attack_elements); 跟着 time 计时, 只带它的增益也行
 ##   shield     可选, 增益期间挂着的护盾(任务 48 / 54): "physical"(物理护盾: 吸收物理伤害、霸体)/ "magic"(魔法护盾: 吸收魔法伤害,
 ##              魔法那一下的控制 / 减益无效、魔法的持续伤害不掉血)/ 写成数组两种都有——这几种写法盾值用默认值(character.json 的 combat.shield);
 ##              带盾值的写成 {"kind": "physical", "amount": value}(盾值: 一共能吸收多少伤害, 每一级都要 > 0; 不写 amount 用默认值)。
@@ -181,7 +185,9 @@ extends RefCounted
 ##   stats      属性加成 {键: value}
 ##   shield     可选(任务 81): 学了就一直生效的护盾(常驻的), 写法同增益的 shield(种类 / 盾值或次数 / 层数, 盾值和技能的一样能按级写成对);
 ##              对象里还能多写三个——time 持续几秒(不写 = 没有时间限制, 直到被打碎)/ cooldown 没了之后几秒内不再挂(不写 = 0)/ "on": "hit" 挨了一下才挂上
-##              (不写 = 学会就挂、冷却一完再挂)。不写 cooldown 的没了之后不自己回来(升一级 / 重置了再学才是新的), 见 Player._kept_shields。stats 和 shield 至少要有一样
+##              (不写 = 学会就挂、冷却一完再挂)。不写 cooldown 的没了之后不自己回来(升一级 / 重置了再学才是新的), 见 Player._kept_shields。
+##   attack_element 可选(任务 82): 属性攻击, 写法同增益的——学了它, 人物的攻击都带上这些属性(职业天生的属性攻击用天生具备的被动技能给, 见 granted)。
+##              stats / shield / attack_element 至少要有一样
 ## force(强制, 和 DNF 的"强制-XX"一样是技能树里单独的一个技能):
 ##   skill      被强制的主动技能(attack / buff)的 id: 学了这个技能, 那个技能就能在普攻的一段后面直接接出来, 取消普攻的动作
 ##              (见 SkillBook.is_forced / Player)。被强制的技能要写进 requires(至少 1 级), 一个技能只能有一个强制
@@ -538,9 +544,9 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 		SkillDef.Type.ATTACK:
 			keys += ["magic", "lunge", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
-			keys += ["time", "stats", "heal", "shield"]
+			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
-			keys += ["stats", "shield"]
+			keys += ["stats", "shield", "attack_element"]
 			# 被动技能放不出来, 指令对它没有意义(别的主动技能字段写在被动上只是不用, 不报)
 			if raw.has("command"):
 				_fail("%s: 被动技能放不出来, 不能配指令 command" % where)
@@ -575,7 +581,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	match def.type:
 		SkillDef.Type.ATTACK:
 			_parse_active(raw, def, where, frames)
-			def.element = _parse_element(raw, where)
+			def.elements = AttackDef.parse_elements(raw.get("element"), where, _fail)
 			_parse_attack(raw, def, where)
 			# 后摇取消的取消点(任务 68): 默认是最后一段判定结束的时候
 			_parse_cancel_from(raw, def, where, _last_hit_end(def))
@@ -1274,16 +1280,6 @@ static func _parse_debuff(v, max_rank: int, label: String) -> Dictionary:
 		time.base = 1.0
 	return {"name": name, "time": time, "stats": stats}
 
-## 攻击技能的属性(配置里的 element, 可选): fire / ice / light / dark(ItemDB.ELEMENTS)。不写、写错了按无属性算(写错了报错)
-static func _parse_element(raw: Dictionary, where: String) -> AttackDef.Element:
-	if not raw.has("element"):
-		return AttackDef.Element.NONE
-	var id := str(raw["element"])
-	if ItemDB.element_index(id) < 0:
-		_fail("%s 的 element 只能是 %s(不写 = 无属性): '%s'" % [where, str(ItemDB.ELEMENTS), id])
-		return AttackDef.Element.NONE
-	return AttackDef.element_of(id)
-
 ## 判定段上的异常状态(ailment): {kind, chance: Scaled, time: Scaled, damage: Scaled, level: Scaled(不写就没有这一项)}, 见 AilmentDB 的文件头。
 ## 没写、读不出来的(kind 不是表里的一种 / 持续伤害没写伤害)是空字典。写坏了的值换成能用的: 几率 100%、持续 1 秒
 static func _parse_ailment(v, max_rank: int, label: String) -> Dictionary:
@@ -1349,16 +1345,19 @@ static func _parse_stats(v, max_rank: int, where: String, may_be_empty := false)
 		result[key] = _scaled(v[k], "%s 的 stats.%s" % [where, key], max_rank, -INF)
 	return result
 
-## 被动技能: stats(一直生效的属性加成)和 shield(常驻的护盾, 任务 81)至少要有一样, 都写了也行。护盾的盾值按级(同增益的), 对象里还能写 time / cooldown / on
-## (CharacterDB._shield_life)。没写 shield 的, stats 空了由 _parse_stats 报; 写了 shield 的 stats 可以不写; 写坏了的护盾 parse_shields 已经报过——
-## 不再多报一句"一样都没有"
+## 被动技能: stats(一直生效的属性加成)、shield(常驻的护盾, 任务 81)、attack_element(属性攻击, 任务 82)至少要有一样, 都写了也行。护盾的盾值按级(同增益的),
+## 对象里还能写 time / cooldown / on(CharacterDB._shield_life)。没写 shield / attack_element 的, stats 空了由 _parse_stats 报; 写了的 stats 可以不写;
+## 写坏了的护盾 / 属性 parse_shields / parse_elements 已经报过——不再多报一句"一样都没有"
 static func _parse_passive(raw: Dictionary, def: SkillDef, where: String) -> void:
-	def.stats = _parse_stats(raw.get("stats", {}), def.max_rank, where, raw.has("shield"))
+	def.stats = _parse_stats(raw.get("stats", {}), def.max_rank, where, raw.has("shield") or raw.has("attack_element"))
 	if raw.has("shield"):
 		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(def.max_rank), CharacterDB.count_value.bind(_fail, def.max_rank), true)
+	# 属性攻击(任务 82): 学了就一直生效(见 Player._collect_attack_elements)
+	if raw.has("attack_element"):
+		def.attack_elements = AttackDef.parse_elements(raw["attack_element"], where, _fail, "attack_element", "不写 = 没有")
 
-## 增益技能: stats(一段时间内生效的属性加成)、heal(立刻回血)、shield(护盾)至少要有一样。
-## 有 stats / shield 就要写 time(持续几秒, 每一级都要 > 0); 只回血的没有持续时间
+## 增益技能: stats(一段时间内生效的属性加成)、heal(立刻回血)、shield(护盾)、attack_element(属性攻击, 任务 82)至少要有一样。
+## 有 stats / shield / attack_element 就要写 time(持续几秒, 每一级都要 > 0); 只回血的没有持续时间
 static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 	var raw_stats = raw.get("stats", {})
 	# 写了 stats / shield(哪怕里面全是写错的)就只报它们里面的错; 没写又是空的才报"一样都没有"
@@ -1368,10 +1367,14 @@ static func _parse_buff(raw: Dictionary, def: SkillDef, where: String) -> void:
 		def.heal = _scaled(raw.get("heal"), "%s 的 heal" % where, def.max_rank, 0.0)
 	if raw.has("shield"):
 		def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(def.max_rank), CharacterDB.count_value.bind(_fail, def.max_rank))
-	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()) and not raw.has("shield"):
-		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)、heal(回血)或者 shield(护盾), 至少要一样" % where)
-	# 有持续时间的东西(属性加成 / 护盾)跟着 time 计时; 只回血的放完就完了
-	if def.stats.is_empty() and def.shields.is_empty():
+	# 属性攻击(任务 82, DNF 的属性契约 / 属性药水那种): 增益在身上的时候人物的攻击带上这些属性, 跟着 time 计时;
+	# 写了它(哪怕写坏了, 错上面已经报过)就不再说"一样都没有"
+	if raw.has("attack_element"):
+		def.attack_elements = AttackDef.parse_elements(raw["attack_element"], where, _fail, "attack_element", "不写 = 没有")
+	if def.stats.is_empty() and not def.heals and not (raw_stats is Dictionary and not raw_stats.is_empty()) and not raw.has("shield") and not raw.has("attack_element"):
+		_fail("%s: 增益技能要有 stats(一段时间内的属性加成)、heal(回血)、shield(护盾)或者 attack_element(属性攻击), 至少要一样" % where)
+	# 有持续时间的东西(属性加成 / 护盾 / 属性攻击)跟着 time 计时; 只回血的放完就完了
+	if def.stats.is_empty() and def.shields.is_empty() and def.attack_elements.is_empty():
 		if def.heals and def.super_armor:
 			# 霸体跟着增益的持续时间: 只回血的增益没有时间, 没得跟
 			_fail("%s: 带 armor(霸体)的增益要有 stats 和 time(霸体跟着增益的持续时间)" % where)
@@ -1702,7 +1705,7 @@ static func slot_key(index: int) -> String:
 	return action_key("skill_%d" % (index + 1))
 
 ## rank 级的攻击数据: 第一段(带着动画 / 时长 / 前冲)和后面几段(AttackDef.segments), 由 Entity.start_attack 依次生效。
-## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic), 带属性的标上属性(AttackDef.element),
+## damage_scale 乘在每一段的伤害上(技能伤害加成); 魔法技能的每一段标成魔法伤害(AttackDef.magic), 带属性的标上属性(AttackDef.elements, 各是各的一份),
 ## 段上的异常状态按这一级算好(AttackDef.ailment)。
 ## speed 是这个技能跟的那个速度的倍率(攻速 / 施放速度, 见 Player._cast_skill): 整个动作的时间轴除以它(判定跟着提前),
 ## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速。
@@ -1766,7 +1769,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 				a.ailment = ailment(hit, rank)
 		a.skill = def.id
 		a.magic = def.magic
-		a.element = def.element
+		a.elements = def.elements.duplicate()
 		a.super_armor = def.super_armor
 		a.fx_color = def.fx_color
 		a.fx_size = def.fx_size
@@ -1802,12 +1805,13 @@ static func ailment(hit: Dictionary, rank: int) -> Dictionary:
 		result["level"] = (a["level"] as SkillDef.Scaled).at(rank)
 	return result
 
-## rank 级的增益: {"time": 持续几秒, "stats": 属性加成(键 -> 数值), "heal": 回 HP MAX 的百分之几}
+## rank 级的增益: {"time": 持续几秒, "stats": 属性加成(键 -> 数值), "heal": 回 HP MAX 的百分之几, "elements": 增益带的属性攻击(任务 82, 没写是空的)}
 static func buff(def: SkillDef, rank: int) -> Dictionary:
 	return {
 		"time": def.buff_time.at(rank),
 		"stats": passive_stats(def, rank),
 		"heal": def.heal.at(rank) if def.heals else 0.0,
+		"elements": def.attack_elements,   # 属性攻击(任务 82): 带属性攻击的增益才不是空的
 	}
 
 ## 被动技能(或增益)在 rank 级的属性加成: 键 -> 数值(四舍五入到整数以外的也保留, 用的时候再取整)
@@ -1862,8 +1866,8 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 					lines.append({"label": I18n.t(pair[1]), "text": _pair(bonus, now, def.max_rank, "+%d%%")})
 	elif def.type == SkillDef.Type.BUFF or def.type == SkillDef.Type.PASSIVE:
 		if def.type == SkillDef.Type.BUFF:
-			# 持续时间: 有属性加成 / 护盾的才有时限(只回血的放完就完了)
-			if not def.stats.is_empty() or not def.shields.is_empty():
+			# 持续时间: 有属性加成 / 护盾 / 属性攻击(任务 82)的才有时限(只回血的放完就完了)
+			if not def.stats.is_empty() or not def.shields.is_empty() or not def.attack_elements.is_empty():
 				lines.append({"label": I18n.t("Duration"), "text": _pair(def.buff_time, now, def.max_rank, "%.0f s")})
 			if def.heals:
 				lines.append({"label": I18n.t("Restore"), "text": _pair(def.heal, now, def.max_rank, "%d%% of HP MAX")})
@@ -1871,6 +1875,9 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 		# 那一行怎么拼在 CharacterDB.shield_rank_text(常驻的接着写怎么来、待多久)
 		for s in def.shields:
 			lines.append({"label": I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), "text": CharacterDB.shield_rank_text(s, now, def.max_rank)})
+	# 属性攻击(任务 82): 增益在身上的时候 / 被动技能学了的时候, 人物的攻击带上这些属性
+	if not def.attack_elements.is_empty():
+		lines.append({"label": I18n.t("Attack Element"), "text": ItemDB.element_names(def.attack_elements)})
 	for key in ItemDB.STAT_INFO:
 		if def.stats.has(key):
 			lines.append({"label": ItemDB.stat_name(key), "text": pair_stat(def.stats[key], now, def.max_rank, key)})

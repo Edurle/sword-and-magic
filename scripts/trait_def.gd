@@ -1,8 +1,8 @@
 class_name TraitDef
 extends RefCounted
 ## 特性表里的一项(data/traits.json 的一份, 见 TraitDB): 和 DNF 的个性技能 / 特性技能一样, 是"花一种点数学的被动"。
-## 花 QP 的(个性技能)用任务给的点数, 花 TP 的(特性技能)用升级给的点数; 效果二选一——属性加成, 或者强化一个技能; 另外都能带上护盾(shields, 任务 81),
-## 只带护盾的也行
+## 花 QP 的(个性技能)用任务给的点数, 花 TP 的(特性技能)用升级给的点数; 效果二选一——属性加成, 或者强化一个技能; 另外都能带上护盾(shields, 任务 81)、
+## 属性攻击(attack_elements, 任务 82), 只带护盾 / 属性攻击的也行
 
 ## 花哪种点数
 enum Points { QP, TP }
@@ -27,6 +27,8 @@ var stats: Dictionary = {}
 ## 这一项带的护盾(任务 81, 配置里一项的 shield; 读法见 CharacterDB.parse_shields, 盾值 / 次数 / 层数都按等级线性, 对象里还能写 time / cooldown / on):
 ## 学了就生效(常驻的), 规则在 Player._kept_shields。和 stats / reinforce 都能一起写, 没有的是空的
 var shields: Array[CharacterDB.ShieldSpec] = []
+## 属性攻击(任务 82, 配置里一项的 attack_element; 能写几种): 学了就生效(常驻的), 人物的攻击都带上这些属性(见 Entity.attack_elements)。和 stats / reinforce / shield 都能一起写
+var attack_elements: Array[AttackDef.Element] = []
 ## 强化的是哪个技能 / 每一级让它的伤害多百分之几(reinforce_skill 是 "" = 这一项是属性加成)
 var reinforce_skill := ""
 var reinforce_per := 0.0

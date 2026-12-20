@@ -43,6 +43,27 @@ var ground: HitArea:
 func is_crit(target: Entity) -> bool:
 	return crits.has(target)
 
+## 这一下带的属性(任务 82): 这一段自己的(AttackDef.elements)+ 出招的人的属性攻击(Entity.attack_elements), 去重、按属性的次序(火 / 冰 / 光 / 暗)。
+## 无属性的攻击是空的; 伤害按哪一种算属强见 best_element_on, 属性自带的附加效果几种都掷(BattleSpace._resolve)
+func elements() -> Array[AttackDef.Element]:
+	var out: Array[AttackDef.Element] = []
+	AttackDef.add_elements(out, def.elements)
+	AttackDef.add_elements(out, attacker.attack_elements)
+	out.sort()
+	return out
+
+## 这一下按哪一种属性算属强(任务 82): 带几种属性的取"攻方的属强 - target 对这一种属性的属抗"差值最高的那一种——DNF 的多属性攻击吃最高的属强,
+## 属抗也算在里面(对攻方最有利的那一种); 一样高按属性的次序(火 / 冰 / 光 / 暗, 同 DNF 一样默认火)。无属性的 = NONE(Entity.damage_taken 乘的就是它)
+func best_element_on(target: Entity) -> AttackDef.Element:
+	var best := AttackDef.Element.NONE
+	var top := -INF
+	for e in elements():
+		var gap := attacker.element_stat(e) - target.element_stat(e, true)
+		if gap > top:
+			top = gap
+			best = e
+	return best
+
 ## 这一下打在 target 身上算不算背击(任务 78): 判定框挂着的那个(carrier: 放出去的近身判定 / 飞行物 / 持续区域; 直接拿来算伤害的时候就是攻击者自己)的朝向
 ## 和 target 的朝向相同——target 背对着攻击来的方向。只看朝向, 不看站在哪一边
 func is_back_attack(target: Entity) -> bool:

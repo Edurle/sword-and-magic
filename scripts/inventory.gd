@@ -588,6 +588,15 @@ func stat_totals() -> Dictionary:
 		_add_stats(totals, s.enhance_stats())
 	return totals
 
+## 身上穿着的、没磨损的装备带的属性攻击(任务 82)并在一起, 去重、按属性的次序: 人物的攻击都带上这些属性(见 Player._collect_attack_elements)
+func attack_elements() -> Array[AttackDef.Element]:
+	var out: Array[AttackDef.Element] = []
+	for s: ItemStack in equipped.values():
+		if not s.is_broken():
+			AttackDef.add_elements(out, s.def.attack_elements)
+	out.sort()
+	return out
+
 ## 身上穿着的、没磨损的各个套装各有几件: 套装 id -> 件数
 func set_counts() -> Dictionary:
 	var counts := {}

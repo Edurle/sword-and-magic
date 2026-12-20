@@ -134,9 +134,9 @@ var force_skill := ""
 var magic := false
 ## 判定生效期间的前冲速度
 var lunge := 0.0
-## 这个技能的伤害是什么属性(配置里的 element: AttackDef.Element.NONE / FIRE / ICE / LIGHT / DARK): 每一段都带着它,
-## 伤害减完防御之后、乘暴击之前按攻方属强、目标属抗放大(见 Entity.damage_taken)。召唤物那一段拿自己的攻击打, 不算
-var element := AttackDef.Element.NONE
+## 这个技能的伤害是什么属性(配置里的 element, 任务 82 起能写几种: fire / ice / light / dark; 读进来去重、按次序): 每一段都带着它们(AttackDef.elements),
+## 伤害减完防御之后、乘暴击之前按攻方属强、目标属抗放大——几种的取差值最高的那一种(见 Entity.damage_taken)。召唤物那一段拿自己的攻击打, 不算
+var elements: Array[AttackDef.Element] = []
 ## 判定段, 按时间排好。每段: {"from", "to"(秒), "box": Rect2, "damage", "knockback", "launch", "down", "hitstop", "stun"(后几个是 Scaled),
 ## 可选 "debuff" / "ailment": 见 SkillDB.debuff / SkillDB.ailment}
 var hits: Array[Dictionary] = []
@@ -162,6 +162,9 @@ var stats: Dictionary = {}
 ## 增益的放的时候挂到人物身上, 持续 = 增益的时间、每一层的上限和层数按技能等级算(见 Player._apply_buff / Entity.gain_shield_spec);
 ## 被动的(任务 81)是常驻的: 学了就生效, 对象里还能写 time / cooldown / on(读进 ShieldSpec 的 time / cooldown / on_hit), 规则在 Player._kept_shields
 var shields: Array[CharacterDB.ShieldSpec] = []
+## 属性攻击(任务 82, 配置里增益 / 被动技能的 attack_element; 能写几种): 增益在人物身上的时候 / 被动技能学了, 人物的攻击都带上这些属性(Entity.attack_elements)——
+## 普攻和没写属性的技能因此吃属强。攻击 / 强制技能不能写(报不认识的字段), 是空的
+var attack_elements: Array[AttackDef.Element] = []
 
 ## 等级的文字: 没学 "0/10", 学了 "3/10", 满级 "MAX"
 func rank_text(rank: int) -> String:

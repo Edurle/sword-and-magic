@@ -31,8 +31,9 @@ extends Node2D
 ##   - 空中技能(和 DNF 一样, 配置里的 air): hover 的动作期间停在空中, land 的动作一开始就快速下落(见 start_attack / _tick_vertical)
 ##   - 减益(和 DNF 的减速 / 减防类技能一样): 打中了挂一段时间, 时间在这里往下走; 属性减成怎么并进能力由人物 / 怪物自己决定
 ##     (Player / Monster 的 _on_debuffs_changed)
-##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.element)减完防御之后、乘暴击之前乘 (1 + (攻方属强 - 目标属抗) / 220),
-##     属强 / 属抗在 element_power / element_resist(见 damage_taken)
+##   - 属性强化 / 抗性(和 DNF 的属强 / 属抗一样): 带属性的攻击(AttackDef.elements, 可以有几种; 出招的人有属性攻击的也带上)减完防御之后、乘暴击之前
+##     乘 (1 + (攻方属强 - 目标属抗) / 220), 带几种的按差值最高的那一种算(任务 82, 见 Hitbox.best_element_on); 属强 / 属抗在 element_power / element_resist
+##     (见 damage_taken); 属性攻击在 attack_elements(任务 82, 见 Player._collect_attack_elements)
 ##   - 伤害减免(任务 79, 和 DNF 的"所受伤害减少"一样): 受到的伤害按百分比少掉——打中的一下(背击 / 浮空的后面、暴击的前面)、陷阱、持续伤害(上的时候算进每一跳)都乘
 ##     (1 - 减免 / 100), 各处加起来正的那一头最多减到 combat.damage_reduction.max(DNF 是 75), 负的 = 受到的伤害增加(见 damage_reduction / taken_scale / reduce_damage);
 ##     护盾吸收的是减免之后的数
@@ -145,6 +146,10 @@ var damage_reduction := 0.0
 ## 怪物是怪物表的 res(见 Monster.apply_def), 人物按装备和被动 / 增益 / 减益算(Player._refresh_stats)
 var element_power: Dictionary = {}
 var element_resist: Dictionary = {}
+## 属性攻击(任务 82, 和 DNF 的武器附魔 / 属性契约 / 属性药水一个意思): 自己打出去的攻击都带上这些属性(AttackDef.Element, 按次序)——普攻和没写属性的技能
+## 因此吃自己的属强、目标按属抗减免, 自带属性的技能和它们并在一起(Hitbox.elements), 几种的按差值最高的那一种算(Hitbox.best_element_on)。
+## 怪物 / 召唤物没有来源, 是空的; 人物的 = 穿着的装备 + 学了的被动技能 / 特性 + 身上的增益(Player._refresh_stats)
+var attack_elements: Array[AttackDef.Element] = []
 ## 异常状态抗性(点): 别人给自己上异常状态的几率、身上持续伤害每一跳的伤害按它减免(见 AilmentDB.chance)。
 ## 怪物是怪物表的 ailment_resist, 人物是属性 ailment_resist 的合计
 var ailment_resist := 0.0
@@ -1065,7 +1070,8 @@ func reduce_damage(damage: int) -> int:
 	return maxi(1, roundi(float(damage) * taken_scale(damage_reduction)))
 
 ## hitbox 这一下实际打在自己身上的伤害, 一步一个数(每一步各自四舍五入): 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
-## 再按自己的防御力减免(魔法伤害按魔法防御力); 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale;
+## 再按自己的防御力减免(魔法伤害按魔法防御力); 带属性的攻击(和 DNF 的属强 / 属抗一样)再乘 (1 + (攻方属强 - 自己的属抗) / 220), 见 CharacterDB.element_scale
+## (带几种属性的按差值最高的那一种算, 任务 82; 出招的人有属性攻击的也并上, 见 Hitbox.elements / best_element_on);
 ## 打中的是自己的背面 / 自己在空中的, 再各乘背击 / 浮空的加成(任务 78, 见 Hitbox.back_mult / aerial_mult);
 ## 再按自己的伤害减免乘 (1 - 减免 / 100)(任务 79, 见 reduce_damage);
 ## 是暴击(crit)的话最后乘攻击者的暴击伤害(见 crit_multiplier)——暴击的乘数是最后一个乘数, 之后不再乘任何东西(任务 55)。
@@ -1077,8 +1083,9 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 		return 0
 	var guard := magic_defense if hitbox.def.magic else defense
 	var damage := maxi(1, roundi(raw * 200.0 / (200.0 + float(guard))))
-	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动
-	var e := hitbox.def.element
+	# 属性强化 / 抗性(和 DNF 一样): 带属性的攻击乘 (1 + (攻方属强 - 自己的属抗) / 220); 无属性的不动。
+	# 带几种属性的(技能自己的几种 / 并上了出招的人的属性攻击, 任务 82)按差值最高的那一种算(见 Hitbox.best_element_on)
+	var e := hitbox.best_element_on(self)
 	if e != AttackDef.Element.NONE:
 		damage = maxi(1, roundi(float(damage) * CharacterDB.element_scale(hitbox.attacker.element_stat(e), element_stat(e, true))))
 	# 背击 / 浮空的加成(任务 78): 成立的才乘(乘数是 1 的那一步不动伤害), 各自四舍五入、至少 1; 在属强的后面、暴击的前面

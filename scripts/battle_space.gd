@@ -16,7 +16,8 @@ extends Node
 ##   异常状态(和 DNF 的灼烧 / 眩晕一样): 打中了之后判定段上带异常状态的掷发动几率(Entity.try_ailment, 几率看目标的抗性和等级), 上了发 ailment_applied;
 ##     持续伤害到节拍掉一跳, 发 ailment_ticked(不算打中); 被护盾挡着的那一下带的控制类异常状态不上(魔法护盾 / 物理护盾 = 霸体), 魔法的持续伤害不掉血
 ##   属性自带的附加效果(任务 66 / 77, character.json 的 combat.element.effects): 人物这一边带属性的攻击、怪物这一边写了 element_effects 的招(AttackDef), 打中了再掷
-##     这种属性的那一块——火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷; 火的"打灼烧中的目标加暴击率"照同一条分人物 / 怪
+##     这种属性的那一块——火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷; 火的"打灼烧中的目标加暴击率"照同一条分人物 / 怪。
+##     带几种属性的(技能自己的几种 / 并上了属性攻击, 任务 82)每一种的那一块都掷(Hitbox.elements)
 ##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
 ##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
 ##             判定框要碰到它的受击圆并且高度够得着(持续区域 = 它的受击圆碰到区域), 一个判定框对它只算一下 (_resolve_breakable);
@@ -291,7 +292,9 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 人物这一边打出去的带属性攻击都自带; 怪物这一边(怪 / 小弟)的招写了
 			# element_effects 的才自带(任务 77)——真表里的招没写, 异常状态照旧写在判定段上
 			var innate := attacker.team == Entity.Team.PLAYER or hitbox.def.element_effects
-			var effect := CharacterDB.element_effect(hitbox.def.element) if innate else {}
+			var elements: Array[AttackDef.Element] = []   # 带几种属性的(任务 82: 技能自己的几种 / 并上了属性攻击)每一种的附加效果都掷
+			if innate:
+				elements = hitbox.elements()
 			# 暴击: 物理伤害看攻方的物理暴击率, 魔法伤害看魔法暴击率。记在判定框上, 听 hit_landed / hit_taken 的人自己查。
 			# 火的附加效果: 目标是灼烧状态的时候, 人物的任何一下(任何伤害类型、带不带属性)暴击率再加几点; 怪物这一边只有自带附加效果的那一招也加。
 			# 目标的暴击抗性(任务 78, Entity.crit_resist)最后从里面扣掉, 夹在 0 以上(同 Entity.crit_roll_chance)
@@ -304,8 +307,12 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				hitbox.crits[target] = true
 			if freeze:
 				attacker.apply_hitstop(hitbox.def.hitstop)
-			# 暗的附加效果: 这一下有百分之几的几率无视目标的魔法护盾(掷中了: 伤害不扣盾值、护盾的免控 / 免减益 / 没有受击反应都不算); 没写的不掷
-			var pierce := float(effect.get("pierce", 0.0)) > 0.0 and randf() * 100.0 < float(effect["pierce"])
+			# 暗的附加效果: 这一下有百分之几的几率无视目标的魔法护盾(掷中了: 伤害不扣盾值、护盾的免控 / 免减益 / 没有受击反应都不算); 没写的不掷, 几种属性各掷各的
+			var pierce := false
+			for e in elements:
+				var chance := float(CharacterDB.element_effect(e).get("pierce", 0.0))
+				if chance > 0.0 and randf() * 100.0 < chance:
+					pierce = true
 			# 打之前记下这一下被哪种护盾挡着(物理护盾只挡物理那一下、魔法护盾只挡魔法那一下): 护盾还在的那一下——包括把它打碎的那一下——
 			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面这几条)
 			var shield := target.shield_against(hitbox.def.magic, pierce)
@@ -318,12 +325,13 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 被护盾挡着的那一下带的控制类也不上)
 			if not hitbox.def.ailment.is_empty() and target.try_ailment(hitbox.def.ailment, attacker, shield >= 0, hitbox.def.dot_crit):
 				ailment_applied.emit(target, str(hitbox.def.ailment["kind"]), attacker)
-			# 属性自带的异常状态(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕): 段上已经写了同一种的不再掷(按它自己写的几率)
-			for spec: Dictionary in effect.get("ails", []):
-				if str(hitbox.def.ailment.get("kind", "")) == str(spec["kind"]):
-					continue
-				if target.try_ailment(spec, attacker, shield >= 0):
-					ailment_applied.emit(target, str(spec["kind"]), attacker)
+			# 属性自带的异常状态(火的灼烧 / 冰的霜冻和冻结 / 光的眩晕): 段上已经写了同一种的不再掷(按它自己写的几率); 带几种属性的每一种都掷(任务 82)
+			for e in elements:
+				for spec: Dictionary in CharacterDB.element_effect(e).get("ails", []):
+					if str(hitbox.def.ailment.get("kind", "")) == str(spec["kind"]):
+						continue
+					if target.try_ailment(spec, attacker, shield >= 0):
+						ailment_applied.emit(target, str(spec["kind"]), attacker)
 			# 持续区域的 pull(任务 66: 空间裂缝): 打中了把目标往区域的中心吸一段(霸体、浮空的不挪, 见 Entity.drag)
 			if hitbox.def.pull > 0.0 and hitbox.carrier != null:
 				target.drag(hitbox.carrier.global_position, hitbox.def.pull)

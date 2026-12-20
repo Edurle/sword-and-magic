@@ -21,7 +21,9 @@ extends RefCounted
 ##     shield      可选(任务 81): 学了就一直生效的护盾(常驻的), 写法同技能的 shield(种类 / 盾值或次数 / 层数, 都按等级线性, 写法同 value);
 ##                 对象里还能多写三个——time 持续几秒(不写 = 没有时间限制, 直到被打碎)/ cooldown 没了之后几秒内不再挂(不写 = 0)/ "on": "hit" 挨了一下才挂上
 ##                 (不写 = 学会就挂、冷却一完再挂)。不写 cooldown 的没了之后不自己回来(升一级 / 重置了再学才是新的), 见 Player._kept_shields。
-##                 stats / reinforce / shield 至少要有一样(只带护盾的特性也行)
+##                 stats / reinforce / shield / attack_element 至少要有一样(只带护盾 / 属性攻击的特性也行)
+##     attack_element 可选(任务 82): 属性攻击——"fire" 或者几种的数组(ItemDB.ELEMENTS), 学了它人物的攻击都带上这些属性(见 Entity.attack_elements)。
+##                 和 stats / reinforce / shield 都能一起写
 ##     reinforce   强化一个技能 {"skill": 技能表里的 id(攻击技能), "per": 每一级让那个技能的伤害多百分之几(>= 0)}。
 ##                 人物放那个技能的时候伤害乘 (1 + 百分之几 x 等级 / 100), 见 Player.skill_damage_scale
 ##
@@ -120,7 +122,7 @@ static func _parse_reset(v) -> void:
 
 ## 一项特性(raw 是配置里的那一份)。id / points 不合格、效果没写 / 写错了的整份不要(返回 null); 别的字段写坏了报出来、换成能用的值
 static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
-	_check_keys(raw, ["id", "name", "desc", "points", "max", "req_level", "cost", "stats", "reinforce", "shield"], where)
+	_check_keys(raw, ["id", "name", "desc", "points", "max", "req_level", "cost", "stats", "reinforce", "shield", "attack_element"], where)
 	var d := TraitDef.new()
 	var id = raw.get("id", "")
 	if id is String and id != "":
@@ -159,7 +161,8 @@ static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
 	var has_stats := raw.has("stats")
 	var has_reinforce := raw.has("reinforce")
 	var has_shield := raw.has("shield")
-	if has_stats == has_reinforce and (has_stats or not has_shield):
+	var has_element := raw.has("attack_element")   # 属性攻击(任务 82): 第四种能单独写的效果
+	if has_stats == has_reinforce and (has_stats or not (has_shield or has_element)):
 		_fail("%s 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种%s, 这一项不要了" % [where, "(只能写一种)" if has_stats else ""])
 		return null
 	if has_stats:
@@ -196,6 +199,9 @@ static func _parse_trait(raw: Dictionary, where: String) -> TraitDef:
 	# 护盾(任务 81): 常驻的, 盾值 / 次数 / 层数按等级线性(同 stats 的 value); 对象里还能写 time / cooldown / on
 	if has_shield:
 		d.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount.bind(d.max_rank), CharacterDB.count_value.bind(_fail, d.max_rank), true)
+	# 属性攻击(任务 82): 学了就一直生效(见 Player._collect_attack_elements)。写了它(哪怕写坏了, 错上面已经报过)就不再说"什么都没写"
+	if has_element:
+		d.attack_elements = AttackDef.parse_elements(raw["attack_element"], where, _fail, "attack_element", "不写 = 没有")
 	return d
 
 ## 护盾的盾值(特性 shield 里的 amount, 读法见 CharacterDB.parse_shields): 一个 value(数, 或者 [1 级的值, 每级加多少]), 每一级都要 > 0。
@@ -274,13 +280,16 @@ static func traits_of(points: TraitDef.Points) -> Array[TraitDef]:
 
 ## 一项特性 rank 级的时候的效果写成一句话(已翻译, 特性窗口的一行用): 属性加成是 "属性名 +20 (+25)", 几项用点隔开;
 ## 强化技能的是 "<技能名> damage +8% (+16%)"。括号里是下一级的, 到顶了不写; 没学的(0 级)按 1 级写。
-## 带护盾的(任务 81)每种接一段 "<护盾名>  Absorbs …"(括号里是下一级, 同 CharacterDB.shield_rank_text), 强化的那一种接在它后面
+## 带护盾的(任务 81)每种接一段 "<护盾名>  Absorbs …"(括号里是下一级, 同 CharacterDB.shield_rank_text); 带属性攻击的(任务 82)接 "Fire Attack"; 强化的那一种接在它们后面
 static func effect_text(t: TraitDef, rank: int) -> String:
 	var now := maxi(rank, 1)
 	# 护盾(任务 81): 名字 + 那一行(括号里是下一级, 同属性的写法; 常驻的接着写怎么来、待多久)。强化的那一种也能带, 接在它的后面
 	var shields := PackedStringArray()
 	for s in t.shields:
 		shields.append("%s  %s" % [I18n.t(CharacterDB.SHIELD_NAMES[s.kind]), CharacterDB.shield_rank_text(s, now, t.max_rank)])
+	# 属性攻击(任务 82): "Fire Attack"(几种的都写出来)
+	if not t.attack_elements.is_empty():
+		shields.append(I18n.f("%s Attack", [ItemDB.element_names(t.attack_elements)]))
 	var extra := "" if shields.is_empty() else "  ·  " + "  ·  ".join(shields)
 	if t.has_reinforce():
 		var skill := SkillDB.skill(t.reinforce_skill)

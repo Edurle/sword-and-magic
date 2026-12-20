@@ -44,6 +44,16 @@ func stats() -> Dictionary:
 			totals[key] = float(totals.get(key, 0.0)) + def.stat_at(key, int(levels[id]))
 	return totals
 
+## 学了的特性带的属性攻击(任务 82)并在一起, 去重、按属性的次序(0 级 = 没学, 不算)
+func attack_elements() -> Array[AttackDef.Element]:
+	var out: Array[AttackDef.Element] = []
+	for id in levels:
+		var def := TraitDB.def(str(id))
+		if def != null and int(levels[id]) > 0:
+			AttackDef.add_elements(out, def.attack_elements)
+	out.sort()
+	return out
+
 ## 学了的强化让这个技能的伤害多百分之几(0 = 没强化)。几项强化同一个技能的加在一起
 func reinforce(skill_id: String) -> float:
 	var total := 0.0

@@ -34,6 +34,9 @@ var stats: Dictionary = {}
 ## 装备带的护盾(任务 81, 配置里装备的 shield; 读法见 CharacterDB.parse_shields, 对象里还能写 time / cooldown / on): 常驻的——穿着、没磨损就一直生效,
 ## 规则在 Player._kept_shields。别的类型的道具是空的
 var shields: Array[CharacterDB.ShieldSpec] = []
+## 属性攻击(任务 82, 配置里装备的 attack_element; 能写几种): 穿着(没磨损)的时候人物的攻击都带上这些属性(见 Entity.attack_elements)——DNF 的武器附魔 /
+## 自带属性的武器。别的类型 / 没写的是空的
+var attack_elements: Array[AttackDef.Element] = []
 ## 所属的套装(ItemDB.sets() 里的 id); 不属于任何套装时为空
 var set_id := ""
 ## 最多多少耐久; 0 = 不会磨损(称号这种)。来自部位表的默认值, 道具可以自己写(见 ItemDB)

@@ -2,9 +2,11 @@ extends Node
 ## 截图脚本(需要显示环境), 用于人工检查画面:
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
+## (截图的时候不出声: 脚本开头把主总线静音了——2026-12-20 用户提的"测试的时候把游戏的音效都静音"; 画面和声音无关, 截出来的图不变)
 ## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)/ area(纵轴判定: 攻击 / 技能在地上的范围碰到人物 / 怪物脚底的受击圆才打得着)/ ai(怪物的走位: 站位、包抄 / 绕后、远程怪斜着退、招窄的凑回去出手)/
 ## reach(纵轴判定的收尾: 陷阱碰到受击圆就算、职业表的受击圆)/ still(一张图的怪物的两条规则: 悬空的怪被打倒 / 死了掉到地上、不走的怪)/
-## effects(怪物的招自带属性的附加效果: 怪的招写了 element_effects 的, 打中人物掷火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷)
+## effects(怪物的招自带属性的附加效果: 怪的招写了 element_effects 的, 打中人物掷火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷)/
+## elattack(属性攻击 / 多属性的攻击: 装备 / 被动 / 特性 / 增益给的属性攻击、带几种属性的招按差值最高的那一种算属强)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -362,6 +364,16 @@ var _out := "/tmp/sam_shots"
 ## 94j 是它再放 Stone Skin——自己的 300 x 2 物理护盾(霸体, 身上泛黄光);
 ## 94k ~ 94m 是挨打才挂的戒指真的挂上来: 戴着 Ward Ring 的人物挨诅咒史莱姆的魔法攻击——94k 头一下照常挨(HP 掉、飘伤害数字), 挨完护盾挂上来(状态条上多一枚魔法护盾, 3 秒),
 ## 94m 是那一刻状态条的近看(放大 4 倍: 魔法护盾的图标, 角上 120、秒数 3)、94l 第二下被它挡下(HP 不掉, 头顶飘护盾颜色的 -N)。这一组的表在 _shield_source_tables 里。
+
+## 95 ~ 95l 是属性攻击 / 多属性的攻击(任务 82; 只拍这一段: 命令后面加 -- --part=elattack; 真的配置里没有多属性的招、没有带属性攻击的装备 / 被动技能 / 特性 / 药水——只做机制, 这一组用的都是探针, 拍完读回真的):
+## 95 是技能窗口里 Twin Edge(火 + 冰两种属性的攻击技能)的提示框——属性行写着 Fire  ·  Ice(带几种的是普通的字色, 不用哪一种属性的颜色), 火和冰各自的自带效果都列出来(灼烧三样 + 打灼烧中的目标加暴击率、霜冻 / 冰冻),
+## 纹章那一行两种各一枚(Fire  ·  Ice), 95b 是中文的它(火  ·  冰);
+## 95c 是增益技能 Dark Pact 的提示框(多出 Attack Element: Dark 一行, Duration 6 s)、95d 是被动技能 Twin Affinity 的(Attack Element: Fire  ·  Ice);
+## 95e 是物品栏里穿着的 Flame Edge 的提示框(属性那一块里多了 Attack Element: Fire)、95f 是背包里 Sun-Moon Blades 的(只有这一行: Light  ·  Dark)、95g 是消耗品那一页 Fire Draught 的(Use: Fire Attack for 10 s),
+## 95h 是特性窗口里 Fire Affinity 那一行(Fire Strengthening +10  ·  Fire Attack);
+## 95i ~ 95l 是真打的(真正玩的时候的样子, 三块面板收起来; 灼烧 / 霜冻的几率定成必中): 95i 穿着 Flame Edge 的女巫师普通攻击一下——本来无属性的一下带着火, 史莱姆被灼烧(头顶的状态图标、飘上来的 Burn)、
+## 95j 放 Twin Edge——史莱姆同时被灼烧和霜冻(两种的自带效果各掷各的: 头顶两个状态图标, 纹章也是两种各一枚)、95k / 95l 怪物的招带两种属性的(Twin Slime 的 Frost Splash 写了 element_effects)打中人物——灼烧和霜冻一起上
+## (头顶飘霜冻的名字, 状态条上灼烧和霜冻两枚图标), 95l 是那一刻状态条的近看(放大 4 倍)。这一组的表在 _element_attack_tables 里。
 
 ## 只拍哪一组(-- --part=...); "" = 从头拍到尾
 var _part := ""
@@ -6062,6 +6074,239 @@ func _capture_shield_sources() -> void:
 	Game.dev_mode = true
 	await _step(2)
 
+## 95 那一组的表(任务 82; 只在内存里, 拍完读回真的): 技能表加三个探针——Twin Edge(火 + 冰两种属性的攻击技能)、Dark Pact(只带属性攻击的增益: 暗, 6 秒)、
+## Twin Affinity(只带属性攻击的被动: 火 + 冰); 道具表加三件——Flame Edge(武器: 攻击 +10、属性攻击火)、Sun-Moon Blades(武器: 只带光 + 暗两种属性攻击)、
+## Fire Draught(只带属性攻击的增益药水: 火, 10 秒); 特性表最前面加 Fire Affinity(火属强 +10、属性攻击火);
+## 怪物表加 Twin Slime(普攻 Frost Splash: 火 + 冰两种属性, 写了 element_effects)。返回给中文那张用的翻译(拍完摘掉)
+func _element_attack_tables() -> Translation:
+	SkillDB.ensure_loaded()   # 只拍这一段的时候表还没读过: 下面换进去的探针是在真的那一份上改的
+	ItemDB.ensure_loaded()
+	TraitDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	sd["skills"].append_array([
+		{"id": "v_duo", "name": "Twin Edge", "type": "attack", "icon": "res://assets/icons/skills/flame_slash.png", "pos": [3, 6], "element": ["ice", "fire"],
+			"desc": "A probe: an attack that carries two elements.", "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 197, 241], "damage": 60}]},
+		{"id": "v_pact", "name": "Dark Pact", "type": "buff", "icon": "res://assets/icons/skills/war_cry.png", "pos": [4, 6], "mp": 5, "time": 6, "attack_element": "dark",
+			"desc": "A probe: a buff that lends every attack an element."},
+		{"id": "v_affinity", "name": "Twin Affinity", "type": "passive", "icon": "res://assets/icons/skills/basic_mastery.png", "pos": [3, 7], "attack_element": ["ice", "fire"],
+			"desc": "A probe: a passive that lends every attack two elements."},
+	])
+	SkillDB._reset()
+	SkillDB._parse(sd)
+	SkillDB._loaded = true
+	var items: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	items["items"].append_array([
+		{"id": "v_flame_edge", "name": "Flame Edge", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon", "icon": "res://assets/icons/ember_blade.png",
+			"stats": {"atk": 10}, "attack_element": "fire", "desc": "A probe: a blade that lends every attack its fire.", "price": 0},
+		{"id": "v_sun_moon", "name": "Sun-Moon Blades", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon", "icon": "res://assets/icons/iron_sword.png",
+			"attack_element": ["dark", "light"], "desc": "A probe: a blade that carries nothing but two elements.", "price": 0},
+		{"id": "v_fire_draught", "name": "Fire Draught", "type": "consumable", "rarity": "common", "icon": "res://assets/icons/tonic_strength.png",
+			"effect": {"buff": {"time": 10, "attack_element": "fire"}}, "desc": "A probe: a draught that lends every attack its fire for a while.", "price": 0},
+	])
+	ItemDB._reset()
+	ItemDB._parse(items)
+	ItemDB._loaded = true
+	var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TraitDB.PATH))
+	td["traits"].push_front({"id": "v_affinity", "name": "Fire Affinity", "desc": "A probe: a trait that lends every attack its fire.", "points": "qp", "max": 1, "cost": 1,
+		"stats": {"el_fire": 10}, "attack_element": "fire"})
+	TraitDB._reset()
+	TraitDB._loaded = true
+	TraitDB._parse(td)
+	var md: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(MonsterDB.PATH))
+	md["monsters"].append({"id": "v_twin_slime", "name": "Twin Slime", "scene": "res://scenes/slime.tscn", "hp": 200, "cost": 5, "move_speed": 0.0,
+		"attack": {"box": [5, 0, 126, 71], "damage": 10, "element": ["ice", "fire"], "element_effects": true}})
+	MonsterDB._reset()
+	MonsterDB._parse(md)
+	MonsterDB._loaded = true
+	var zh := Translation.new()
+	zh.locale = "zh_CN"
+	for pair in [["Twin Edge", "双刃"], ["Dark Pact", "暗之契约"], ["Twin Affinity", "双属性亲和"], ["Flame Edge", "火焰之刃"], ["Sun-Moon Blades", "日月双刃"], ["Fire Draught", "火蜥蜴药水"],
+		["Fire Affinity", "火之亲和"], ["Twin Slime", "双色史莱姆"],
+		["A probe: an attack that carries two elements.", "探针: 带两种属性的攻击。"], ["A probe: a buff that lends every attack an element.", "探针: 给所有攻击带上一种属性的增益。"],
+		["A probe: a passive that lends every attack two elements.", "探针: 给所有攻击带上两种属性的被动。"], ["A probe: a blade that lends every attack its fire.", "探针: 让所有攻击带着火的刃。"],
+		["A probe: a blade that carries nothing but two elements.", "探针: 只带两种属性的刃。"], ["A probe: a draught that lends every attack its fire for a while.", "探针: 一段时间里让所有攻击带着火的药水。"],
+		["A probe: a trait that lends every attack its fire.", "探针: 让所有攻击带着火的特性。"]]:
+		zh.add_message(pair[0], pair[1])
+	TranslationServer.add_translation(zh)
+	return zh
+
+## 95 ~ 95l. 属性攻击 / 多属性的攻击(任务 82): 提示框里的几处(带两种属性的技能、增益 / 被动技能的属性攻击、装备的、药水的 Use、特性窗口的一行)和真打的三处
+## (普攻带着属性攻击灼烧、两种属性的技能两个都上、怪物的招两种属性都上人物)。只重拍这一组的时候在命令后面加 -- --part=elattack。每张说的是什么见文件开头
+func _capture_element_attack() -> void:
+	CharacterDB.ensure_loaded()   # 只拍这一段的时候人物表还没读过: 记下的要是真的那一份
+	var kept: Dictionary = CharacterDB._element_effects.duplicate(true)
+	var zh := _element_attack_tables()
+	# 鼠标挪到屏幕最底下(同 86 ~ 94 那几组): 鼠标停在怪的包围盒里它的名字会冒出来, 看运气
+	Input.warp_mouse(_to_window(Vector2(640.0, 700.0)))
+	await _step(4)
+	var lane := 432.0
+	var main: Node2D
+	var player: Player
+	var skills_ui: CanvasLayer
+	var items: CanvasLayer
+	var slime: Monster
+
+	# 95 / 95b. 技能窗口里 Twin Edge 的提示框: Element  Fire  ·  Ice(普通的字色)、灼烧三样 + 打灼烧中的目标加暴击率、霜冻 / 冰冻, 纹章那一行 Fire  ·  Ice; 中文的它
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	player = _game(main).player
+	_learn(player, "v_duo", 1)
+	_learn(player, "v_pact", 1)
+	_learn(player, "v_affinity", 1)
+	player.traits.levels["v_affinity"] = 1
+	player.traits.changed.emit()
+	player._refresh_stats()
+	await _step(100)   # 学技能的飘字落掉
+	skills_ui = main.get_node("SkillUI")
+	await _press("toggle_skills")
+	await _step(4)
+	skills_ui.reveal("v_duo")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_duo").get_global_rect().get_center())
+	await _step(6)
+	await _shot("95_element_attack_twin_edge_tooltip")
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	# 换了语言技能窗口重画一遍, 停在格子上的提示框不一定自己回来(同 80b / 94b 的拍法): 把鼠标挪开再停回去
+	await _mouse_move(OUTSIDE)
+	await _mouse_move(skills_ui.tree_slot("v_duo").get_global_rect().get_center())
+	await _step(6)
+	await _shot("95b_element_attack_twin_edge_tooltip_zh")
+	I18n.set_locale("en")
+	await _step(4)
+	# 95c / 95d. 增益 Dark Pact 的提示框(Attack Element  Dark、Duration 6 s); 被动 Twin Affinity 的(Attack Element  Fire  ·  Ice)
+	await _mouse_move(OUTSIDE)
+	skills_ui.reveal("v_pact")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_pact").get_global_rect().get_center())
+	await _step(6)
+	await _shot("95c_element_attack_pact_tooltip")
+	skills_ui.reveal("v_affinity")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_affinity").get_global_rect().get_center())
+	await _step(6)
+	await _shot("95d_element_attack_affinity_tooltip")
+	await _mouse_move(OUTSIDE)
+	await _press("toggle_skills")
+	await _step(2)
+	await _drop(main)
+
+	# 95e / 95f / 95g. 物品栏: 穿着的 Flame Edge(属性那一块里多了 Attack Element  Fire)、背包里的 Sun-Moon Blades(只有这一行: Light  ·  Dark)、消耗品那一页的 Fire Draught
+	#      (Use: Fire Attack for 10 s)
+	main = await _sorceress_scene(Vector2(380.0, lane))
+	player = _game(main).player
+	_wear(player, "v_flame_edge")
+	player.inventory.add(ItemDB.item("v_sun_moon"))
+	player.inventory.add(ItemDB.item("v_fire_draught"))
+	await _press("toggle_inventory")
+	await _step(4)
+	items = main.get_node("ItemUI")
+	await _mouse_move(items.slot_view(Inventory.Ref.equip("weapon")).get_global_rect().get_center())
+	await _step(4)
+	await _shot("95e_element_attack_flame_edge_tooltip")
+	await _mouse_move(items.slot_view(_ref_of(player.inventory, "v_sun_moon")).get_global_rect().get_center())
+	await _step(4)
+	await _shot("95f_element_attack_sun_moon_tooltip")
+	# 先把提示框收掉再点页签: 背包里武器的提示框淡出的那几帧还盖着右上角那一排页签, 点上去被它吃掉、页签没切过去(单拍的三遍里碰上过一回, 95g 就没了)
+	await _mouse_move(Vector2(640.0, 700.0))
+	await _step(6)
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页
+	await _step(2)
+	await _mouse_move(items.slot_view(_ref_of(player.inventory, "v_fire_draught")).get_global_rect().get_center())
+	await _step(4)
+	await _shot("95g_element_attack_draught_tooltip")
+	await _mouse_move(Vector2(640.0, 700.0))
+	await _press("toggle_inventory")
+	await _step(2)
+
+	# 95h. 特性窗口: Fire Affinity 那一行——Fire Strengthening +10  ·  Fire Attack
+	player.traits.levels["v_affinity"] = 1
+	player.traits.changed.emit()
+	player._refresh_stats()
+	var traits_ui: CanvasLayer = main.get_node("TraitUI")
+	traits_ui.toggle_window()
+	await _step(6)
+	await _shot("95h_element_attack_trait_row")
+	traits_ui.toggle_window()
+	await _step(4)
+	await _drop(main)
+
+	# 真打的这几张要结果一定: 灼烧 / 霜冻必中、冰冻不中(拍完把开头记下的那份读回去)
+	_force_effect(AttackDef.Element.FIRE, "burn", 100.0)
+	_force_effect(AttackDef.Element.ICE, "frost", 100.0)
+	_force_effect(AttackDef.Element.ICE, "freeze", 0.0)
+
+	# 95i. 穿着 Flame Edge 的女巫师普通攻击一下: 本来无属性的一下带着火——史莱姆被灼烧(头顶的状态图标、飘上来的 Burn)
+	main = await _sorceress_scene(Vector2(560.0, lane))
+	player = _game(main).player
+	await _clear_view(main)
+	_wear(player, "v_flame_edge")
+	slime = _spawn_monster_at(main, "slime", Vector2(640.0, lane), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(10)
+	Input.action_press("attack")
+	await _step(1)
+	Input.action_release("attack")
+	if not await _until(func() -> bool: return slime.has_ailment("burn"), 60):
+		print("95i: 没等到灼烧 ", slime.ailments.keys())
+	await _step(6)
+	await _shot("95i_element_attack_plain_attack_burns")
+	await _drop(main)
+
+	# 95j. 女巫师放 Twin Edge(火 + 冰): 史莱姆同时被灼烧和霜冻——两种的自带效果各掷各的
+	main = await _sorceress_scene(Vector2(560.0, lane))
+	player = _game(main).player
+	await _clear_view(main)
+	_learn(player, "v_duo", 1)
+	player.skills.set_slot(0, "v_duo")
+	slime = _spawn_monster_at(main, "slime", Vector2(660.0, lane), 5000)
+	slime.facing = -1
+	slime.tag.poke()
+	await _step(10)
+	Input.action_press("skill_1")
+	await _step(1)
+	Input.action_release("skill_1")
+	if not await _until(func() -> bool: return slime.has_ailment("burn") and slime.has_ailment("frost"), 60):
+		print("95j: 没等到灼烧和霜冻 ", slime.ailments.keys())
+	await _step(6)
+	await _shot("95j_element_attack_twin_edge_hit")
+	await _drop(main)
+
+	# 95k / 95l. 怪物的招带两种属性(写了 element_effects): Twin Slime 的 Frost Splash 打中人物——灼烧和霜冻一起上(头顶飘霜冻的名字, 状态条上两枚图标); 95l 那一刻状态条的近看(放大 4 倍)
+	main = await _sorceress_scene(Vector2(662.0, 580.0))
+	player = _game(main).player
+	await _clear_view(main)
+	player.facing = -1
+	var twin: Monster = _spawn_monster_at(main, "v_twin_slime", Vector2(560.0, 580.0), 5000)
+	twin.facing = 1
+	await _step(4)
+	# 打在人物身上的"必中"要三样: 几率定成 100 之后 AilmentDB.chance 还要乘 (1 - 异常抗性 / 200) x (1 + (异常等级 - 目标等级) x 2%)——
+	# 人物的异常抗性拨成 0、怪的等级拨成和人物一样, 才真的是 100%; 再把随机数定住, 整套和单拍拍得一样
+	# (第一批的 95k 整套那一遍就没中灼烧: 这两项把 100% 压到不到 100, 剩下那一截靠随机数)
+	player.ailment_resist = 0.0
+	twin.level = player.level
+	_pin_random(8215)
+	_land_on_player(main.get_node("Battle"), player, twin, twin.attack)
+	await _step(14)   # 挨打那一下的闪光刚退, 数字还浓
+	await _shot("95k_element_attack_monster_twin_move")
+	var strip: Control = main.get_node("SkillUI")._buff_strip
+	await _shot_zoom("95l_element_attack_status_strip_zoom", (strip.get_global_rect() as Rect2).grow(6.0), 4)
+	await _drop(main)
+
+	CharacterDB._element_effects = kept.duplicate(true)
+	TranslationServer.remove_translation(zh)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	Game.dev_mode = true
+	await _step(2)
+
 func _capture_town() -> void:
 	if _look_source().is_empty():
 		return
@@ -6290,11 +6535,14 @@ func _ready() -> void:
 		DirAccess.remove_absolute(Settings.save_path)
 	# 左上角的说明面板是开发时才有的(Game.dev_mode, 真正玩的时候没有): 截图是开发, 默认开着; 拍"真正玩的时候的样子"那几张自己关(70 那一组)
 	Game.dev_mode = true
+	# 截图的时候不出声: 主总线静音(Sound 的三条总线都汇到 Master 上; 界面和测试读的是那三条各自的音量, 不受影响; 画面和声音无关, 截出来的图不变)。
+	# 整套测试是无头跑的, 本来就没有声音
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), true)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / fx
+			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / shieldhits / shieldsrc / fx / elattack
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "monsters" or _part == "ai":
 		_real_spawns()   # 这两组用真的刷怪表(monsters 拍的是生成的怪物; ai 的 86k 拍的是游戏自己刷出来的怪怎么站位)
@@ -6405,10 +6653,12 @@ func _run_part() -> void:
 			await _capture_shield_hits()
 		"shieldsrc":
 			await _capture_shield_sources()
+		"elattack":
+			await _capture_element_attack()
 		"fx":
 			await _capture_skill_fx()
 		_:
-			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / shieldhits / shieldsrc / fx)" % _part)
+			push_error("不认识的 --part=%s(现在只有 quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / shieldhits / shieldsrc / fx / elattack)" % _part)
 	await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 func _step(frames: int) -> void:
@@ -9623,3 +9873,4 @@ func _capture_zh() -> void:
 	await _capture_shield_hits()    # 92 ~ 92j
 	await _capture_skill_fx()     # 93 ~ 93k
 	await _capture_shield_sources()   # 94 ~ 94m
+	await _capture_element_attack()   # 95 ~ 95l

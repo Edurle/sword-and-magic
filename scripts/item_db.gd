@@ -21,6 +21,8 @@ extends RefCounted
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
 ##     set / durability 可选(只有装备): 所属的套装(sets 里的 id)/ 最多多少耐久(盖掉部位的默认值)
+##     attack_element 可选(只有装备, 任务 82; 和 DNF 的武器附魔 / 自带属性的武器一个意思): 属性攻击——"fire" 或者几种的数组(ItemDB.ELEMENTS 里的 id)。
+##            穿着(没磨损)的时候人物的攻击都带上这些属性: 普攻和没写属性的技能因此吃属强, 自带属性的技能和它并在一起(见 Entity.attack_elements)
 ##     shield 可选(只有装备, 任务 81): 穿着(没磨损)就一直生效的护盾, 写法同增益药水的 shield(只写种类 / 数组 / {"kind", "amount" 或 "hits", "layers"}, 见下面 effect.buff);
 ##            对象里还能多写三个——time 持续几秒(不写 = 没有时间限制, 直到被打碎)/ cooldown 没了之后几秒内不再挂(不写 = 0)/ "on": "hit" 挨了一下才挂上(不写 = 穿上就挂、
 ##            冷却一完再挂)。穿上 / 修好的时候挂上; 不写 cooldown 的没了之后不自己回来——同一个来源的盾是同一面盾, 同一件重新穿也是碎过的那一个(换一件 / 重新进游戏才是新的), 见 Player._kept_shields
@@ -41,6 +43,8 @@ extends RefCounted
 ##            "shield": "physical" / "magic" 可选(任务 48 / 54, 也可以写成数组两种都有; 这几种写法盾值用默认值, character.json 的 combat.shield)}
 ##            一段时间里的属性加成 / 霸体 / 护盾。带盾值的护盾写成 {"kind": "physical", "amount": 盾值}(盾值 > 0: 一共能吸收多少对得上的伤害, 扣完就碎, 规则见 Entity.gain_shield);
 ##            按次数的盾(任务 80)写成 {"kind": "magic", "hits": 次数}(>= 1 的整数: 挡几下, 每一下整个挡下; amount 和 hits 只能写一个); 多层的再加 "layers": 层数(>= 1 的整数, 不写 = 1)
+##            "attack_element": 属性攻击 可选(任务 82, 和 DNF 的属性药水一个意思): "fire" 或者几种的数组——这段时间里人物的攻击都带上这些属性(见 Entity.attack_elements);
+##            stats / armor / shield / attack_element 至少要有一样
 ##   {"cure": "all" 或者 ailments.json 里的一种}        解掉身上所有的 / 这一种异常状态
 ##   {"immunity": 这之后的几秒里异常状态上不了}
 ##   {"sp": 得多少 SP}                                    技能书: 加 SP
@@ -55,7 +59,7 @@ extends RefCounted
 ## 消耗品的 effect 里能写的几种效果(格式见文件头)
 const EFFECT_KEYS := ["hp", "hp_pct", "mp", "mp_pct", "expand", "buff", "cure", "immunity", "sp", "learn", "reset_cooldowns"]
 ## 增益药水的那一块能写的键
-const BUFF_KEYS := ["name", "time", "stats", "armor", "shield"]
+const BUFF_KEYS := ["name", "time", "stats", "armor", "shield", "attack_element"]
 ## 装备的 spine(穿在人物身上时骨架换的图 / 皮肤, 任务 53)里能写的键
 const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 
@@ -112,9 +116,9 @@ const STAT_INFO := {
 	"mp_regen": {"name": "MP Regen", "kind": "pct"},
 }
 ## 属性(DNF 的火 / 冰 / 光 / 暗)的 id, 顺序和 AttackDef.Element 一致(FIRE 是第 0 个):
-## 配置里技能 / 怪物的招的 element、属性键 el_<id>(属强)/ res_<id>(属抗)、怪物表的 res 都用它
+## 配置里技能 / 怪物的招的 element、属性攻击的来源(装备 / 被动技能 / 特性 / 增益的 attack_element, 任务 82)、属性键 el_<id>(属强)/ res_<id>(属抗)、怪物表的 res 都用它
 const ELEMENTS := ["fire", "ice", "light", "dark"]
-## 属性的名字(英文原文, 翻译键; 和 ELEMENTS 一一对应): 技能提示框、人物属性窗口
+## 属性的名字(英文原文, 翻译键; 和 ELEMENTS 一一对应): 技能提示框、人物属性窗口。几种属性拼成一句用 element_names
 const ELEMENT_NAMES := ["Fire", "Ice", "Light", "Dark"]
 ## 属性的颜色(和 ELEMENTS 一一对应): 技能提示框里属性那一行、人物属性窗口里属性的名字
 const ELEMENT_COLORS := [Color("ff7a4a"), Color("6ad0ff"), Color("ffe066"), Color("c08cff")]
@@ -456,6 +460,9 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 			if raw.has("shield"):
 				# 装备带的护盾(任务 81): 常驻的(穿着就生效), 盾值是固定的数(同增益药水); 对象里还能写 time / cooldown / on
 				def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount, CharacterDB.count_value.bind(_fail), true)
+			if raw.has("attack_element"):
+				# 装备带的属性攻击(任务 82): 穿着(没磨损)就一直生效——DNF 的武器附魔 / 自带属性的武器
+				def.attack_elements = AttackDef.parse_elements(raw["attack_element"], where, _fail, "attack_element", "不写 = 没有")
 		ItemDef.Type.CONSUMABLE:
 			var effect = raw.get("effect", {})
 			if not (effect is Dictionary) or effect.is_empty():
@@ -625,6 +632,14 @@ static func element_index(id: String) -> int:
 static func element_name(e: int) -> String:
 	return I18n.t(ELEMENT_NAMES[e])
 
+## 几种属性(AttackDef.Element 的数组)的名字拼成一句(已翻译, 中间用点隔开): 提示框里带几种属性的技能的属性那一行、属性攻击那一行用。
+## 一种的时候就是它的名字
+static func element_names(list: Array) -> String:
+	var parts := PackedStringArray()
+	for e in list:
+		parts.append(element_name(int(e) - 1))
+	return "  ·  ".join(parts)
+
 ## 第 e 种属性(0 ~ 3)的属强 / 属抗在 stats(属性的键 -> 数值)里一共多少点
 static func element_stat(stats: Dictionary, e: int, resist := false) -> float:
 	return float(stats.get(("res_" if resist else "el_") + str(ELEMENTS[e]), 0.0))
@@ -682,8 +697,8 @@ static func _parse_effect(effect: Dictionary, where: String, def: ItemDef) -> vo
 			_:
 				_fail("%s 的 effect 里有不认识的效果 '%s'(可以用的是 %s)" % [where, str(k), str(EFFECT_KEYS)])
 
-## 增益药水的那一块 {"name", "time", "stats", "armor", "shield"}: 读好了返回 {"name", "time": float, "stats": {属性: float}, "armor": bool,
-## "shield": CharacterDB.ShieldSpec 的列表(带护盾的才有这一项)}; name 不写用道具自己的名字。写坏了返回空字典
+## 增益药水的那一块 {"name", "time", "stats", "armor", "shield", "attack_element"}: 读好了返回 {"name", "time": float, "stats": {属性: float}, "armor": bool,
+## "shield": CharacterDB.ShieldSpec 的列表(带护盾的才有这一项), "elements": 属性攻击的列表(任务 82, 带属性攻击的才有这一项)}; name 不写用道具自己的名字。写坏了返回空字典
 static func _parse_buff(v, where: String, fallback_name: String) -> Dictionary:
 	if not (v is Dictionary):
 		_fail("%s 要是一个对象" % where)
@@ -721,15 +736,24 @@ static func _parse_buff(v, where: String, fallback_name: String) -> Dictionary:
 		shields = CharacterDB.parse_shields(v["shield"], "%s 的 shield" % where, _fail, _shield_amount, CharacterDB.count_value.bind(_fail))
 		if shields.is_empty():
 			ok = false
+	# 属性攻击(任务 82, DNF 的属性药水那种): 这段时间里人物的攻击带上这些属性。写了 attack_element 哪怕一种都不合格(那种错上面已经报过), 下面不再报"什么都没给"
+	var element_given: bool = v.has("attack_element")
+	var elements: Array[AttackDef.Element] = []
+	if element_given:
+		elements = AttackDef.parse_elements(v["attack_element"], where, _fail, "attack_element", "不写 = 没有")
+		if elements.is_empty():
+			ok = false
 	# 属性写了、一条都不合格的, 上面已经一条一条报过: 这里只报"什么都没给"
-	if (stats is Dictionary) and stats.is_empty() and not (armor is bool and armor) and not shield_given:
-		_fail("%s 要有 stats(属性加成)、armor(霸体)或者 shield(护盾), 不然喝了什么也不发生" % where)
+	if (stats is Dictionary) and stats.is_empty() and not (armor is bool and armor) and not shield_given and not element_given:
+		_fail("%s 要有 stats(属性加成)、armor(霸体)、shield(护盾)或者 attack_element(属性攻击), 不然喝了什么也不发生" % where)
 		ok = false
 	if not ok:
 		return {}
 	var out := {"name": name, "time": float(time), "stats": parsed, "armor": bool(armor)}
 	if not shields.is_empty():
 		out["shield"] = shields   # 带护盾的才有这一项
+	if not elements.is_empty():
+		out["elements"] = elements   # 带属性攻击的才有这一项
 	return out
 
 ## 护盾的盾值(增益药水 buff 里的 shield 的 amount, 读法见 CharacterDB.parse_shields): > 0 的数, 每一级都一样。
@@ -768,6 +792,8 @@ static func describe_effect(effect: Dictionary) -> String:
 			what.append("%s %s" % [I18n.t(stat_name(str(key))), format_stat(str(key), float(b["stats"][key]))])
 		if b["armor"]:
 			what.append(I18n.t("Super Armor"))
+		if b.has("elements"):
+			what.append(I18n.f("%s Attack", [element_names(b["elements"])]))   # 属性攻击(任务 82): Fire Attack
 		for s in b.get("shield", []):
 			# 护盾的名字 + 盾值 / 挡几下(任务 80) + 层数: "Magic Shield 300" / "Magic Shield 3 hits x2"
 			var size := I18n.num(s.size_at(1))

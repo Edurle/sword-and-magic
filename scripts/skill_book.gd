@@ -308,6 +308,16 @@ func passive_stats() -> Dictionary:
 			totals[key] = float(totals.get(key, 0.0)) + (def.stats[key] as SkillDef.Scaled).at(int(ranks[id]))
 	return totals
 
+## 已学的被动技能带的属性攻击(任务 82)并在一起, 去重、按属性的次序(0 级 = 没学, 不算; 同被动技能的护盾)
+func passive_attack_elements() -> Array[AttackDef.Element]:
+	var out: Array[AttackDef.Element] = []
+	for id in ranks:
+		var def := SkillDB.skill(id)
+		if def != null and def.type == SkillDef.Type.PASSIVE and int(ranks[id]) > 0:
+			AttackDef.add_elements(out, def.attack_elements)
+	out.sort()
+	return out
+
 ## 这个技能还要等多久才能再用(秒)
 func cooldown_left(id: String) -> float:
 	if not _cooldowns.has(id):

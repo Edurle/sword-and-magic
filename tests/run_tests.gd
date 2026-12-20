@@ -21,6 +21,8 @@ extends Node
 ## + 不走的怪(任务 76: 怪物表一种怪自己的 ai.walk = false——不追 / 不游走 / 不占站位 / 不退, 站在原地朝着目标出招, 召出来的也一样; 配置、规则)
 ##   和悬空的一张图的怪被打倒 / 死了掉到地上(画面现在悬多高跟着动作变、受击框跟着挪, 倒地期间从地面盖到悬空时的上沿; 不悬空的照旧)
 ## + 怪物的招自带属性的附加效果(任务 77: 怪物表一招的 element_effects——写了才掷 combat.element.effects 里这一属性的那一块, 每一段都带; 没写的照旧什么都不掷; 写坏了的 / 没有属性可带的报一条当没写; 配置、规则、界面)
+## + 属性攻击 / 多属性的攻击(任务 82: 技能和怪物的一招能写几种属性, 按"攻方属强 - 目标属抗"差值最高的那一种算(DNF 的多属性攻击吃最高的属强), 属性自带的附加效果几种都掷、每种得一枚纹章;
+##   装备 / 被动技能 / 特性 / 增益(含药水)能写 attack_element——人物的每一个攻击都带上这些属性(普攻因此吃属强); 配置、规则、界面)
 ## + 地城生成的改进(带着回溯的搜索: 小地城不兜底、Boss 房比别的每一间都深、够得着的距离、随机性; 大房间里先定怪物的堆再摆障碍、障碍按地面的面积、门内侧的留空放大)
 ## + 城镇小地图(右上角的面板: 街区的方块、走得通才连线、门 / 商店的记号、悬停看街区的名字和里面有什么)
 ## + 城镇的配置(towns.json: 城镇 / 街区 / 出口 / 门 / 大方块 / 摆设 / 配色的读取和校验、补的空城镇、写死的布局数据外置之后逐字段等价)
@@ -2113,6 +2115,7 @@ const SUITE: Array = [
 	["shields: absorb shields with a fixed amount (they break when it is used up) - the default amount, how a shield is written in the config (buff skills, buff potions, monster entries), absorbing / breaking / the hit that breaks it, status icons / glow / floating text / tooltips", "_test_shields_config", "_test_shields_rules", "_test_shields_ui"],
 	["shields by hits & layers (task 80): a shield that blocks N hits whatever their damage, shields in layers (the outer layer first, the next one starts full) - hits / layers in the config and their validation, rules, status icons / floating text / tooltips", "_test_shield_hits_config", "_test_shield_hits_rules", "_test_shield_hits_ui"],
 	["shield sources (task 81): shields from lasting sources - worn gear / learned passives / traits (time, cooldown, when hit, one record per source) and shields carried by a monster's buff - the config and its validation, rules, status strip / tooltips / names above monsters", "_test_shield_sources_config", "_test_shield_sources_rules", "_test_shield_sources_ui"],
+	["attack elements (task 82): a hit that carries several elements goes by the best difference of Strengthening against Resistance; attack elements lent by gear / passives / traits / buffs put every attack of the player's on an element - the config and its validation, rules, tooltips / trait window", "_test_element_attack_config", "_test_element_attack_rules", "_test_element_attack_ui"],
 	["heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI)", "_test_heat_config", "_test_heat_rules", "_test_heat_ui"],
 	["sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI)", "_test_sigils_config", "_test_sigils_rules", "_test_sigils_ui"],
 	["will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI)", "_test_will_config", "_test_will_rules", "_test_will_ui"],
@@ -4300,12 +4303,12 @@ func _test_ailments_config() -> void:
 	var slash := SkillDB.skill("flame_slash")
 	var sting := SkillDB.skill("frost_sting")
 	var ail: Dictionary = slash.hits[0]["ailment"]
-	_check(slash.element == AttackDef.Element.FIRE and sting.element == AttackDef.Element.ICE and SkillDB.skill("searing_ground").element == AttackDef.Element.FIRE
-		and SkillDB.skill("rising_slash").element == AttackDef.Element.NONE and str(ail["kind"]) == "burn" and ail["chance"].base == 50.0
+	_check(slash.elements == [AttackDef.Element.FIRE] and sting.elements == [AttackDef.Element.ICE] and SkillDB.skill("searing_ground").elements == [AttackDef.Element.FIRE]
+		and SkillDB.skill("rising_slash").elements.is_empty() and str(ail["kind"]) == "burn" and ail["chance"].base == 50.0
 		and ail["time"].base == 3.0 and ail["time"].step == 0.3 and ail["damage"].base == 6.0 and ail["damage"].step == 1.0 and not ail.has("level"),
 		"ELEMENT / AILMENT CONFIG: a skill reads its element (none without one); a hit segment reads its ailment with a value per rank (Burn: 50% chance, 3 s, 6% per second)")
 	var data := SkillDB.attack(slash, 3)
-	_check(not data.ailment.is_empty() and data.element == AttackDef.Element.FIRE and is_equal_approx(float(data.ailment["chance"]), 50.0) and is_equal_approx(float(data.ailment["time"]), 3.6)
+	_check(not data.ailment.is_empty() and data.elements == [AttackDef.Element.FIRE] and is_equal_approx(float(data.ailment["chance"]), 50.0) and is_equal_approx(float(data.ailment["time"]), 3.6)
 		and is_equal_approx(float(data.ailment["damage"]), 8.0) and not data.ailment.has("level") and str(data.ailment["kind"]) == "burn"
 		and SkillDB.attack(SkillDB.skill("rising_slash"), 1).ailment.is_empty(),
 		"ELEMENT / AILMENT CONFIG: the attack data of rank 3 carries the element and the ailment at that rank (3.6 s, 8% per second); an ordinary skill carries no ailment")
@@ -4323,8 +4326,8 @@ func _test_ailments_config() -> void:
 	var frost_def := MonsterDB.monster("frost_slime")
 	var warlord := MonsterDB.monster("ogre_warlord")
 	_check(ember_def.res == {"fire": 50.0, "ice": -25.0} and ember_def.ailment_resist == 0.0 and ember_def.immune.is_empty() and MonsterDB.monster("slime").res.is_empty()
-		and ember_def.attack.element == AttackDef.Element.FIRE and str(ember_def.attack.ailment["kind"]) == "burn" and ember_def.attack.ailment["chance"] == 100.0 and ember_def.attack.ailment["damage"] == 4.0
-		and ember_def.skills[0].attack.element == AttackDef.Element.FIRE and ember_def.skills[0].attack.ailment["time"] == 3.0 and str(ember_def.skills[1].attack.ailment["kind"]) == "stun"
+		and ember_def.attack.elements == [AttackDef.Element.FIRE] and str(ember_def.attack.ailment["kind"]) == "burn" and ember_def.attack.ailment["chance"] == 100.0 and ember_def.attack.ailment["damage"] == 4.0
+		and ember_def.skills[0].attack.elements == [AttackDef.Element.FIRE] and ember_def.skills[0].attack.ailment["time"] == 3.0 and str(ember_def.skills[1].attack.ailment["kind"]) == "stun"
 		and not ember_def.skills[1].attack.ailment.has("damage"),
 		"ELEMENT / AILMENT CONFIG: a monster reads its Resistances (negative = weak), ailment resistance and immunity; each of its moves carries its element and its ailment with plain numbers")
 	_check(frost_def.res == {"ice": 60.0} and frost_def.ailment_resist == 30.0 and frost_def.immune == PackedStringArray(["freeze"]) and str(frost_def.skills[0].attack.ailment["kind"]) == "freeze"
@@ -4334,7 +4337,7 @@ func _test_ailments_config() -> void:
 	var ember: Monster = MonsterDB.spawn("ember_slime")
 	var carried: bool = (ember != null and is_equal_approx(float(ember.element_resist["fire"]), 50.0) and is_equal_approx(float(ember.element_resist["ice"]), -25.0)
 		and is_equal_approx(float(ember.element_resist["light"]), 0.0) and is_equal_approx(float(ember.element_power["dark"]), 0.0) and ember.ailment_resist == 0.0
-		and not ember.is_immune_to("stun") and ember.attack.element == AttackDef.Element.FIRE and str(ember.attack.ailment["kind"]) == "burn")
+		and not ember.is_immune_to("stun") and ember.attack.elements == [AttackDef.Element.FIRE] and str(ember.attack.ailment["kind"]) == "burn")
 	if ember != null:
 		var doubled := ember.attack.copy_all()
 		doubled.scale_damage(2.0)
@@ -4378,9 +4381,9 @@ func _test_ailments_config() -> void:
 		and _reports(bad, "e_chance' 的 hits[0] 的 ailment 里有不认识的字段 'extra'") and _reports(bad, "e_junk' 的 hits[0] 的 ailment 不是一个对象")
 		and _reports(bad, "e_buff' 里有不认识的字段 'element'"),
 		"ELEMENT / AILMENT VALIDATION: every broken element / ailment on a skill is reported once - an unknown element or kind, no kind, no damage, damage that fades below 0, damage on a control, a chance over 100, no time, an unknown field, junk, an element on a buff (%d)  %s" % [bad.size(), str(bad)])
-	_check(SkillDB.skill("e_elem").element == AttackDef.Element.NONE and not SkillDB.skill("e_elem").hits[0].has("ailment") and not SkillDB.skill("e_kind").hits[0].has("ailment")
+	_check(SkillDB.skill("e_elem").elements.is_empty() and not SkillDB.skill("e_elem").hits[0].has("ailment") and not SkillDB.skill("e_kind").hits[0].has("ailment")
 		and not SkillDB.skill("e_nodmg").hits[0].has("ailment") and not SkillDB.skill("e_zero").hits[0].has("ailment") and not SkillDB.skill("e_junk").hits[0].has("ailment")
-		and SkillDB.skill("e_buff").element == AttackDef.Element.NONE,
+		and SkillDB.skill("e_buff").elements.is_empty(),
 		"ELEMENT / AILMENT VALIDATION: an ailment with nothing usable in it leaves nothing; a bad element reads as no element")
 	var fixed_stun: Dictionary = SkillDB.skill("e_ctrl").hits[0]["ailment"]
 	var fixed_chance: Dictionary = SkillDB.skill("e_chance").hits[0]["ailment"]
@@ -4420,14 +4423,14 @@ func _test_ailments_config() -> void:
 		"ELEMENT / AILMENT VALIDATION: every broken resistance / immunity / element / ailment in the monster table is reported once (%d)  %s" % [bad.size(), str(bad)])
 	var m_ok := MonsterDB.monster("m_ok")
 	var m_attack: AttackDef = m_ok.skills[0].attack
-	_check(m_ok.res == {"fire": 20.0, "ice": -10.0} and m_ok.ailment_resist == 30.0 and m_ok.immune == PackedStringArray(["freeze", "stun"]) and m_ok.attack.element == AttackDef.Element.ICE
-		and m_ok.attack.ailment == {"kind": "freeze", "chance": 100.0, "time": 1.5} and m_attack.element == AttackDef.Element.DARK
+	_check(m_ok.res == {"fire": 20.0, "ice": -10.0} and m_ok.ailment_resist == 30.0 and m_ok.immune == PackedStringArray(["freeze", "stun"]) and m_ok.attack.elements == [AttackDef.Element.ICE]
+		and m_ok.attack.ailment == {"kind": "freeze", "chance": 100.0, "time": 1.5} and m_attack.elements == [AttackDef.Element.DARK]
 		and m_attack.ailment == {"kind": "poison", "chance": 50.0, "time": 3.0, "damage": 4.0, "level": 2.0},
 		"ELEMENT / AILMENT VALIDATION: a well-formed monster keeps everything - Resistances, ailment resistance, immunity, the element and ailment of its attack and of its skill")
 	_check(MonsterDB.monster("m_bad").res.is_empty() and MonsterDB.monster("m_bad").ailment_resist == 0.0 and MonsterDB.monster("m_bad").immune.is_empty()
 		and MonsterDB.monster("m_res").res.is_empty() and MonsterDB.monster("m_res").immune == PackedStringArray(["stun"])
-		and MonsterDB.monster("m_move").attack.element == AttackDef.Element.NONE and MonsterDB.monster("m_move").attack.ailment == {"kind": "stun", "chance": 100.0, "time": 2.0}
-		and MonsterDB.monster("m_move").skills[0].attack.element == AttackDef.Element.NONE and MonsterDB.monster("m_move").skills[0].attack.ailment.is_empty()
+		and MonsterDB.monster("m_move").attack.elements.is_empty() and MonsterDB.monster("m_move").attack.ailment == {"kind": "stun", "chance": 100.0, "time": 2.0}
+		and MonsterDB.monster("m_move").skills[0].attack.elements.is_empty() and MonsterDB.monster("m_move").skills[0].attack.ailment.is_empty()
 		and MonsterDB.monster("m_move").skills[1].attack.ailment.is_empty(),
 		"ELEMENT / AILMENT VALIDATION: broken values fall back - no resistance / immunity, no element, no ailment; a damage on a control is dropped; a kind named twice is kept once")
 	# 重新读真正的配置(怪物表先读: 技能表读完要查召唤物在不在怪物表里)
@@ -4435,7 +4438,7 @@ func _test_ailments_config() -> void:
 	MonsterDB.ensure_loaded()
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
-	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and SkillDB.skill("flame_slash").element == AttackDef.Element.FIRE and MonsterDB.monster("frost_slime").immune == PackedStringArray(["freeze"]),
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and SkillDB.skill("flame_slash").elements == [AttackDef.Element.FIRE] and MonsterDB.monster("frost_slime").immune == PackedStringArray(["freeze"]),
 		"ELEMENT / AILMENT VALIDATION: the real configs load again after the broken ones  %s %s" % [str(SkillDB.errors), str(MonsterDB.errors)])
 
 # ---------------------------------------------------------------- 属性强化 / 抗性的规则
@@ -4453,8 +4456,8 @@ func _test_elements() -> void:
 	var target := _spawn_monster(main, "slime", Vector2(900.0, lane))
 	target.max_hp = 5000
 	target.hp = 5000
-	var fire := AttackDef.make({"damage": 100, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
-	var ice := AttackDef.make({"damage": 100, "element": AttackDef.Element.ICE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire := AttackDef.make({"damage": 100, "elements": [AttackDef.Element.FIRE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var ice := AttackDef.make({"damage": 100, "elements": [AttackDef.Element.ICE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
 	var plain := AttackDef.make({"damage": 100, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
 	_check(dummy.attack_power == 100 and _damage(dummy, target, plain) == 100 and _damage(dummy, target, fire) == 100, "ELEMENT: an elemental hit with no Strengthening against no Resistance deals what a plain hit does (100)")
 	dummy.element_power["fire"] = 22.0
@@ -4475,7 +4478,7 @@ func _test_elements() -> void:
 	_check(_damage(dummy, target, plain) == 50 and _damage(dummy, target, fire) == 60 and target.damage_taken(fire_hit, true) == 90 and target.damage_taken(Hitbox.new(dummy, plain), true) == 75,
 		"ELEMENT: defense comes first (200: 100 -> 50), Strengthening next (50 -> 60), the critical multiplier last (75 on a plain hit, 60 -> 90 on the elemental one)")
 	target.magic_defense = 200
-	var frost := AttackDef.make({"damage": 100, "magic": true, "element": AttackDef.Element.ICE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var frost := AttackDef.make({"damage": 100, "magic": true, "elements": [AttackDef.Element.ICE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
 	dummy.element_power["ice"] = 22.0
 	_check(_damage(dummy, target, frost) == 55 and _damage(dummy, target, fire) == 60, "ELEMENT: a magic hit is the same by Magic Defense and Magic Strengthening (50 -> 55)")
 
@@ -4517,13 +4520,13 @@ func _test_elements() -> void:
 	_check(_damage(dummy, ember, fire) == 100 and _damage(dummy, ember, ice) == 107, "ELEMENT: a resistance-lowering debuff adds to the table's Resistances (fire 50 - 50 = 0; ice -25 + 10 = -15: 107)")
 	ember._tick_debuffs(6.0)
 	_check(_damage(dummy, ember, fire) == 77, "ELEMENT: ...and when the debuff is gone so is its effect")
-	var big := AttackDef.make({"damage": 100, "element": AttackDef.Element.FIRE})
+	var big := AttackDef.make({"damage": 100, "elements": [AttackDef.Element.FIRE]})
 	var geared := player.damage_taken(Hitbox.new(ember, big))
 	player.element_resist["fire"] = 0.0
 	var bare := player.damage_taken(Hitbox.new(ember, big))
 	player.element_resist["fire"] = 210.0
 	var proof := player.damage_taken(Hitbox.new(ember, big))
-	_check(ember.attack.element == AttackDef.Element.FIRE and ember.skills[0].element == AttackDef.Element.FIRE and geared < bare and proof < geared and proof == maxi(1, roundi(float(bare) * CharacterDB.element_scale(0.0, 210.0))),
+	_check(ember.attack.elements == [AttackDef.Element.FIRE] and ember.skills[0].elements == [AttackDef.Element.FIRE] and geared < bare and proof < geared and proof == maxi(1, roundi(float(bare) * CharacterDB.element_scale(0.0, 210.0))),
 		"ELEMENT: a monster's elemental move is softened by the player's Fire Resistance (100 from an Ember Slime: %d geared, %d with none, %d at 210)" % [geared, bare, proof])
 	await _drop(main)
 
@@ -11552,8 +11555,8 @@ func _test_consumables_config() -> void:
 		"EFFECT VALIDATION: amounts have to be numbers above 0 and rows / SP whole numbers >= 1 (negative, text, a boolean, zero and a fraction are each reported; expected 26 problems)  %s" % str(bad))
 	_check(_reports(bad, "道具 'e_buff_num' 的 effect.buff 要是一个对象")
 		and _reports(bad, "道具 'e_buff_empty' 的 effect.buff 的 time 要是一个大于 0 的数(持续几秒): '<null>'")
-		and _reports(bad, "道具 'e_buff_empty' 的 effect.buff 要有 stats(属性加成)、armor(霸体)或者 shield(护盾), 不然喝了什么也不发生")
-		and _reports(bad, "道具 'e_buff_no_stats' 的 effect.buff 要有 stats(属性加成)、armor(霸体)或者 shield(护盾), 不然喝了什么也不发生")
+		and _reports(bad, "道具 'e_buff_empty' 的 effect.buff 要有 stats(属性加成)、armor(霸体)、shield(护盾)或者 attack_element(属性攻击), 不然喝了什么也不发生")
+		and _reports(bad, "道具 'e_buff_no_stats' 的 effect.buff 要有 stats(属性加成)、armor(霸体)、shield(护盾)或者 attack_element(属性攻击), 不然喝了什么也不发生")
 		and _reports(bad, "道具 'e_buff_no_time' 的 effect.buff 的 time 要是一个大于 0 的数(持续几秒): '<null>'")
 		and _reports(bad, "道具 'e_buff_bad_time' 的 effect.buff 的 time 要是一个大于 0 的数(持续几秒): '-1'")
 		and _reports(bad, "道具 'e_buff_bad_stat' 的 effect.buff 的 stats 里不认识的属性 / 不是大于 0 的数: 'luck'")
@@ -21006,10 +21009,10 @@ func _test_sigils_config() -> void:
 	var bolts := true
 	for id in wanted:
 		var def := SkillDB.skill(id)
-		bolts = bolts and def != null and def.owner_class == "sorceress" and def.magic and def.speed == SkillDef.SPEED_CAST and AttackDef.element_id(def.element) == str(wanted[id]) \
+		bolts = bolts and def != null and def.owner_class == "sorceress" and def.magic and def.speed == SkillDef.SPEED_CAST and AttackDef.element_id(def.elements[0]) == str(wanted[id]) \
 			and not def.bursts_sigils and not def.costs_special() and def.pos.y == 5 and def.req_level == 1 and def.requires.is_empty()
 	var burst := SkillDB.skill("sigil_burst")
-	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.element == AttackDef.Element.NONE and not burst.costs_special() and int(burst.mp.at(1)) == 60
+	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.elements.is_empty() and not burst.costs_special() and int(burst.mp.at(1)) == 60
 		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 33
 		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", true, "aura_burst", false, "saint_edge", false])
 		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
@@ -22222,11 +22225,11 @@ func _test_crit_damage() -> void:
 	var target := _spawn_monster(main, "slime", Vector2(900.0, lane))
 	target.max_hp = 5000
 	target.hp = 5000
-	var fire := AttackDef.make({"damage": 102, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
-	var frost := AttackDef.make({"damage": 102, "magic": true, "element": AttackDef.Element.ICE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire := AttackDef.make({"damage": 102, "elements": [AttackDef.Element.FIRE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var frost := AttackDef.make({"damage": 102, "magic": true, "elements": [AttackDef.Element.ICE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
 	var plain := AttackDef.make({"damage": 102, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
-	var fire50 := AttackDef.make({"damage": 50, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
-	var fire46 := AttackDef.make({"damage": 46, "element": AttackDef.Element.FIRE, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire50 := AttackDef.make({"damage": 50, "elements": [AttackDef.Element.FIRE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire46 := AttackDef.make({"damage": 46, "elements": [AttackDef.Element.FIRE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
 
 	# ---- 基数 150%: 怪物没有加成, 人物什么都不穿、什么都不带也是 150%
 	_check(CharacterDB.crit_damage() == 150.0 and is_equal_approx(dummy.crit_multiplier(), 1.5) and is_equal_approx(player.crit_multiplier(), 1.5)
@@ -23230,7 +23233,7 @@ func _test_reduction_rules() -> void:
 	ordered = back_first == 33 and _damage(striker, foe, thirty_nine) == 27
 	# 属强也在减免的前面: 62、火、攻方属强 22(= +10%) 68 -> 48(先减免是 43 -> 47)
 	striker.element_power["fire"] = 22.0
-	var fiery := _aim(100.0, {"damage": 62, "stun": 0.0, "hitstop": 0.0, "element": AttackDef.Element.FIRE})
+	var fiery := _aim(100.0, {"damage": 62, "stun": 0.0, "hitstop": 0.0, "elements": [AttackDef.Element.FIRE]})
 	var after_el := _damage(striker, foe, fiery)
 	striker.element_power["fire"] = 0.0
 	_check(ordered and after_el == 48, "REDUCTION: ...and after the bonuses that depend on the hit: a back attack (39 with back 20, the hitbox's carrier and the target facing the same way) is 47 -> 33, not 27 -> 32, head-on 27; an elemental blow (62, fire against 22 strengthening) is 68 -> 48, not 43 -> 47")
@@ -34751,6 +34754,719 @@ func _test_shield_sources_ui() -> void:
 	var capture: GDScript = load("res://tests/capture.gd")
 	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
 
+# ---------------------------------------------------------------- 属性攻击 / 多属性的攻击(任务 82)
+## 属性攻击 / 多属性的技能(任务 82)用的探针表: 技能表加三个探针——v_duo(火 + 冰两种属性的攻击技能)、v_pact(只带属性攻击的增益: 暗, 6 秒)、
+## v_affinity(只带属性攻击的被动: 火 + 冰)。用完 SkillDB._reset() 再 ensure_loaded() 读回真的
+func _element_attack_skills() -> Dictionary:
+	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var list: Array = []
+	for s: Dictionary in sd["skills"]:
+		list.append(s)
+	list.append({"id": "v_duo", "name": "Twin Edge", "type": "attack", "icon": "res://assets/icons/skills/flame_slash.png", "pos": [3, 6], "element": ["ice", "fire"],
+		"desc": "A probe: an attack that carries two elements.", "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 197, 241], "damage": 60}]})
+	list.append({"id": "v_pact", "name": "Dark Pact", "type": "buff", "icon": "res://assets/icons/skills/war_cry.png", "pos": [4, 6], "mp": 5, "time": 6, "attack_element": "dark",
+		"desc": "A probe: a buff that lends every attack an element."})
+	list.append({"id": "v_affinity", "name": "Twin Affinity", "type": "passive", "icon": "res://assets/icons/skills/basic_mastery.png", "pos": [3, 7], "attack_element": ["ice", "fire"],
+		"desc": "A probe: a passive that lends every attack two elements."})
+	sd["skills"] = list
+	return sd
+
+## 属性攻击(任务 82)的探针道具: 火焰之刃(武器, 属性攻击: 火)、日月双刃(武器, 只带两种属性攻击: 光 + 暗)、火蜥蜴药水(只带属性攻击的增益药水: 火, 10 秒)、
+## 火力 tonic(属性加成 + 属性攻击的药水)
+func _element_attack_items() -> Dictionary:
+	var id: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	var items: Array = []
+	for it: Dictionary in id["items"]:
+		items.append(it)
+	items.append({"id": "v_flame_edge", "name": "Flame Edge", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon", "icon": "res://assets/icons/ember_blade.png",
+		"stats": {"atk": 10}, "attack_element": "fire", "desc": "A probe: a blade that lends every attack its fire.", "price": 0})
+	items.append({"id": "v_sun_moon", "name": "Sun-Moon Blades", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon", "icon": "res://assets/icons/iron_sword.png",
+		"attack_element": ["dark", "light"], "desc": "A probe: a blade that carries nothing but two elements.", "price": 0})
+	items.append({"id": "v_fire_draught", "name": "Fire Draught", "type": "consumable", "rarity": "common", "icon": "res://assets/icons/tonic_strength.png",
+		"effect": {"buff": {"time": 10, "attack_element": "fire"}}, "desc": "A probe: a draught that lends every attack its fire for a while.", "price": 0})
+	items.append({"id": "v_fire_tonic", "name": "Fire Tonic", "type": "consumable", "rarity": "common", "icon": "res://assets/icons/tonic_strength.png",
+		"effect": {"buff": {"time": 60, "stats": {"str": 20}, "attack_element": "fire"}}, "desc": "A probe: strength and a fire attack for a minute.", "price": 0})
+	id["items"] = items
+	return id
+
+## 属性攻击(任务 82)的探针特性: 火之亲和(属性加成 + 属性攻击: 火)、暗之契约(只带属性攻击: 暗)
+func _element_attack_traits() -> Dictionary:
+	var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TraitDB.PATH))
+	var list: Array = []
+	for t: Dictionary in td["traits"]:
+		list.append(t)
+	list.append({"id": "v_affinity", "name": "Fire Affinity", "desc": "A probe: a trait that lends every attack its fire.", "points": "qp", "max": 1, "cost": 1, "stats": {"el_fire": 10}, "attack_element": "fire"})
+	list.append({"id": "v_pact", "name": "Dark Pact", "desc": "A probe: a trait that lends every attack darkness.", "points": "tp", "max": 1, "cost": 1, "attack_element": "dark"})
+	td["traits"] = list
+	return td
+
+## 把道具表里的一件探针道具读进来(同 _use_shield_gear)
+func _use_attack_gear() -> void:
+	ItemDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB._parse(_element_attack_items())
+	ItemDB._loaded = true
+
+## 属性攻击 / 多属性的配置(任务 82): 配置里 element / attack_element 的写法(一种 / 几种, 去重、按次序; 写坏了的各报一条、不收); 技能(攻击技能的几种属性、
+## 增益 / 被动技能的属性攻击, 只带属性攻击的也行)、怪物的一招(几种属性, element_effects 要有属性可带)、装备 / 增益药水 / 特性的读法; 真的表里一处都没写
+func _test_element_attack_config() -> void:
+	var FIRE: int = AttackDef.Element.FIRE
+	var ICE: int = AttackDef.Element.ICE
+	var LIGHT: int = AttackDef.Element.LIGHT
+	var DARK: int = AttackDef.Element.DARK
+
+	# ---- 配置的写法: AttackDef.parse_elements(技能 / 怪物 / 装备 / 药水 / 特性都走它)
+	var errs: Array = []
+	var parse := func(v, key := "element", none := "不写 = 无属性") -> String:
+		errs.clear()
+		return "%s|%d" % [str(AttackDef.parse_elements(v, "X", _collect(errs), key, none)), errs.size()]
+	_check(parse.call(null) == "[]|0" and parse.call("fire") == "[1]|0" and parse.call(["ice", "fire"]) == "[1, 2]|0" and parse.call(["fire", "fire"]) == "[1]|0"
+		and parse.call(["dark", "light", "ice", "fire"]) == "[1, 2, 3, 4]|0",
+		"ELEMENT ATTACK CONFIG: an element is written as one id or an array of ids; doubles are kept once and the order is always Fire, Ice, Light, Dark (Fire first, as DNF defaults to)")
+	_check(parse.call("water") == "[]|1" and parse.call(7) == "[]|1" and parse.call(["fire", 5]) == "[1]|1" and parse.call([]) == "[]|1" and parse.call(["fire", "wind", 5, []]) == "[1]|3",
+		"ELEMENT ATTACK CONFIG: a misspelled element, a number, an empty array and junk inside an array are each reported once and left out - the rest of the array is kept")
+	parse.call("water")
+	var unknown: String = str(errs[0]) if not errs.is_empty() else "(nothing)"
+	parse.call([])
+	var empty: String = str(errs[0]) if not errs.is_empty() else "(nothing)"
+	var keyed: String = parse.call("wind", "attack_element", "不写 = 没有")
+	var keyed_msg: String = str(errs[0]) if not errs.is_empty() else "(nothing)"
+	_check(unknown == "X 的 element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 无属性): 'water'" and empty == "X 的 element 至少要写一种属性(不写 = 无属性): '[]'"
+		and keyed == "[]|1" and keyed_msg == "X 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'",
+		"ELEMENT ATTACK CONFIG: the messages name the place, the field and what was written - the same words as before for a move's element, 'nothing' for a source's  [%s / %s / %s]" % [unknown, empty, keyed_msg])
+
+	# ---- 真的表: 技能和怪物的一招都是单种的属性(或者没有), 哪儿都没有写属性攻击(只做机制)
+	SkillDB.ensure_loaded()
+	MonsterDB.ensure_loaded()
+	ItemDB.ensure_loaded()
+	TraitDB.ensure_loaded()
+	var multi := 0
+	var sourced := 0
+	for def: SkillDef in SkillDB.skills():
+		multi += 1 if def.elements.size() > 1 else 0
+		sourced += 1 if not def.attack_elements.is_empty() else 0
+	for id in ItemDB.ids():
+		var it: ItemDef = ItemDB.item(id)
+		sourced += 1 if not it.attack_elements.is_empty() else 0
+		sourced += 1 if it.effect.get("buff", {}).has("elements") else 0
+	for d in TraitDB.traits():
+		sourced += 1 if not d.attack_elements.is_empty() else 0
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and multi == 0 and sourced == 0
+		and SkillDB.skill("flame_slash").elements == [FIRE] and SkillDB.skill("frost_sting").elements == [ICE] and SkillDB.skill("rising_slash").elements.is_empty()
+		and SkillDB.skill("war_cry").attack_elements.is_empty() and ItemDB.item("ember_blade").attack_elements.is_empty(),
+		"ELEMENT ATTACK CONFIG: in the real tables every skill still carries one element or none (Flame Slash Fire, Frost Sting Ice, Rising Slash none) and nothing anywhere lends an attack an element yet")
+
+	# ---- 技能表里的探针: 攻击技能写两种属性(读进来按次序, 每一段都带、各是各的一份); 增益 / 被动技能只带属性攻击也行(增益跟着 time 计时)
+	_use_skills(_element_attack_skills())
+	var duo: SkillDef = SkillDB.skill("v_duo")
+	var pact: SkillDef = SkillDB.skill("v_pact")
+	var affinity: SkillDef = SkillDB.skill("v_affinity")
+	var data: AttackDef = SkillDB.attack(duo, 1)
+	data.elements.append(LIGHT)
+	_check(SkillDB.errors.is_empty() and duo.elements == [FIRE, ICE] and SkillDB.attack(duo, 1).elements == [FIRE, ICE] and duo.attack_elements.is_empty()
+		and pact.type == SkillDef.Type.BUFF and pact.attack_elements == [DARK] and pact.stats.is_empty() and pact.buff_time.at(1) == 6.0
+		and affinity.type == SkillDef.Type.PASSIVE and affinity.attack_elements == [FIRE, ICE] and affinity.stats.is_empty(),
+		"ELEMENT ATTACK CONFIG: a skill reads two elements in order and every hit segment carries its own copy; a buff and a passive may carry nothing but an attack element - the buff keeps its time  %s" % str(SkillDB.errors))
+	_check(duo.elements == [FIRE, ICE] and SkillDB.buff(pact, 1).get("elements", []) == [DARK] and SkillDB.buff(SkillDB.skill("war_cry"), 1)["elements"] == [],
+		"ELEMENT ATTACK CONFIG: the segment's copy is not the skill's own; SkillDB.buff hands the buff's attack elements on")
+	var pact_rows := _rows_of(SkillDB.value_lines(pact, 1))
+	var affinity_rows := _rows_of(SkillDB.value_lines(affinity, 0))
+	_check(pact_rows.get("Attack Element", "") == "Dark" and pact_rows.get("Duration", "") == "6 s" and affinity_rows.get("Attack Element", "") == "Fire  ·  Ice",
+		"ELEMENT ATTACK CONFIG: tooltip lines - the buff lists its attack element and its duration, the passive lists both of its elements")
+
+	# ---- 写坏的技能: 每一处各报一条
+	var hit := [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10}]
+	var icon := "res://icon.svg"
+	_use_skills({"basic": {"ground": [{}], "air": {}}, "skills": [
+		{"id": "v_bad", "name": "Bad", "type": "attack", "icon": icon, "pos": [0, 0], "element": ["fire", "wind", 5, []], "hits": hit},
+		{"id": "v_empty", "name": "Empty", "type": "attack", "icon": icon, "pos": [1, 0], "element": [], "hits": hit},
+		{"id": "v_on_attack", "name": "On Attack", "type": "attack", "icon": icon, "pos": [2, 0], "attack_element": "fire", "hits": hit},
+		{"id": "v_pact_no_time", "name": "No Time", "type": "buff", "icon": icon, "pos": [3, 0], "attack_element": "fire"},
+		{"id": "v_pact_bad", "name": "Bad Pact", "type": "buff", "icon": icon, "pos": [0, 1], "time": 5, "attack_element": "wind"},
+		{"id": "v_affinity_bad", "name": "Bad Affinity", "type": "passive", "icon": icon, "pos": [1, 1], "attack_element": "nope"},
+		{"id": "v_affinity_plain", "name": "Plain", "type": "passive", "icon": icon, "pos": [2, 1]},
+		{"id": "v_buff_nothing", "name": "Nothing", "type": "buff", "icon": icon, "pos": [3, 1], "time": 3},
+	]})
+	var bad := SkillDB.errors
+	_check(bad.size() == 10 and _reports(bad, "技能 'v_bad' 的 element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 无属性): 'wind'") and _reports(bad, "技能 'v_bad' 的 element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 无属性): '5'")
+		and _reports(bad, "技能 'v_bad' 的 element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 无属性): '[]'") and _reports(bad, "技能 'v_empty' 的 element 至少要写一种属性(不写 = 无属性): '[]'")
+		and _reports(bad, "技能 'v_on_attack' 里有不认识的字段 'attack_element'") and _reports(bad, "技能 'v_pact_no_time' 的 time 在 1 级的值")
+		and _reports(bad, "技能 'v_pact_bad' 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'") and _reports(bad, "技能 'v_affinity_bad' 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'nope'")
+		and _reports(bad, "技能 'v_affinity_plain' 的 stats 是空的") and _reports(bad, "技能 'v_buff_nothing': 增益技能要有 stats(一段时间内的属性加成)、heal(回血)、shield(护盾)或者 attack_element(属性攻击), 至少要一样"),
+		"ELEMENT ATTACK VALIDATION: every broken element / attack element on a skill is reported once - an unknown id, a number, an empty array, an attack element on an attack skill, a buff without a time, a buff with nothing usable (%d)  %s" % [bad.size(), str(bad)])
+	_check(SkillDB.skill("v_bad").elements == [FIRE] and SkillDB.skill("v_empty").elements.is_empty() and SkillDB.skill("v_on_attack").attack_elements.is_empty()
+		and SkillDB.skill("v_pact_bad").attack_elements.is_empty() and SkillDB.skill("v_affinity_bad").attack_elements.is_empty() and SkillDB.skill("v_affinity_plain") != null,
+		"ELEMENT ATTACK VALIDATION: what could be read is kept - one good id out of four; nothing usable reads as none")
+
+	# ---- 怪物的一招: 几种属性; element_effects 要有属性可带
+	MonsterDB._reset()
+	MonsterDB._parse({"monsters": [
+		{"id": "m_duo", "scene": "res://scenes/slime.tscn", "name": "M Duo", "hp": 10, "cost": 10,
+			"attack": {"duration": 0.36, "active_to": 0.24, "box": [2, 0, 46, 26], "element": ["dark", "fire"], "element_effects": true},
+			"skills": [{"name": "M Skill", "duration": 0.4, "cooldown": 3, "element": ["ice", "wind", "ice"],
+				"hits": [{"kind": "shot", "from": 0.1, "speed": 300, "range": 300, "box": [0, 0, 50, 60], "damage": 5}]}]},
+		{"id": "m_none", "scene": "res://scenes/slime.tscn", "name": "M None", "hp": 10, "cost": 10,
+			"attack": {"duration": 0.36, "active_to": 0.24, "box": [2, 0, 46, 26], "element": [], "element_effects": true},
+			"skills": [{"name": "M Skill", "duration": 0.4, "cooldown": 3, "element": ["nope"],
+				"hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 5}]}]},
+	]})
+	MonsterDB._loaded = true
+	bad = MonsterDB.errors
+	_check(bad.size() == 4 and _reports(bad, "怪物 'm_duo' 的 skills[0] 的 element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 无属性): 'wind'")
+		and _reports(bad, "怪物 'm_none' 的 attack 的 element 至少要写一种属性(不写 = 无属性): '[]'")
+		and _reports(bad, "怪物 'm_none' 的 attack 写了 element_effects: true(自带属性的附加效果)却没写 element(属性): 没有属性可带, 当没写")
+		and _reports(bad, "怪物 'm_none' 的 skills[0] 的 element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 无属性): 'nope'"),
+		"ELEMENT ATTACK VALIDATION: a monster's move reports a bad element inside an array, an empty array, a flag with no element to carry and a wholly unknown element (%d)  %s" % [bad.size(), str(bad)])
+	_check(MonsterDB.monster("m_duo").attack.elements == [FIRE, DARK] and MonsterDB.monster("m_duo").attack.element_effects and MonsterDB.monster("m_duo").skills[0].attack.elements == [ICE]
+		and MonsterDB.monster("m_none").attack.elements.is_empty() and not MonsterDB.monster("m_none").attack.element_effects and MonsterDB.monster("m_none").skills[0].attack.elements.is_empty(),
+		"ELEMENT ATTACK VALIDATION: what could be read is kept - Fire and Dark in order, one Ice out of three; a move left with no element loses its flag too")
+
+	# ---- 装备 / 增益药水: 属性攻击读得出来; 只带属性攻击的也行; 药水的说明里写一句
+	_use_attack_gear()
+	var edge: ItemDef = ItemDB.item("v_flame_edge")
+	var blades: ItemDef = ItemDB.item("v_sun_moon")
+	var draught: ItemDef = ItemDB.item("v_fire_draught")
+	_check(ItemDB.errors.is_empty() and edge.attack_elements == [FIRE] and blades.attack_elements == [LIGHT, DARK] and blades.stats.is_empty()
+		and ItemDB.describe_effect(draught.effect) == "Fire Attack for 10 s" and ItemDB.describe_effect(ItemDB.item("v_fire_tonic").effect) == "Strength +20 · Fire Attack for 60 s",
+		"ELEMENT ATTACK CONFIG: gear reads its attack element (one, or two in order) and may carry nothing else; a potion's buff may carry nothing but one, and its text says so - after the stats  %s" % str(ItemDB.errors))
+	_check(ItemDB.describe_effect({"buff": {"time": 3.0, "stats": {"str": 5}, "armor": true, "elements": [FIRE, DARK]}}) == "Strength +5 · Super Armor · Fire  ·  Dark Attack for 3 s",
+		"ELEMENT ATTACK CONFIG: the potion's line names every element of its attack")
+	# 写坏了的: 各报一条、不收; 药水的增益什么都没带的照旧报(话里多了 attack_element)
+	var id: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ItemDB.PATH))
+	var items: Array = []
+	for it: Dictionary in id["items"]:
+		items.append(it)
+	items.append({"id": "v_bad_edge", "name": "Bad Edge", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon", "icon": "res://assets/icons/iron_sword.png",
+		"stats": {"atk": 1}, "attack_element": ["fire", "wind"]})
+	items.append({"id": "v_bad_draught", "name": "Bad Draught", "type": "consumable", "rarity": "common", "icon": "res://assets/icons/tonic_strength.png",
+		"effect": {"buff": {"time": 10, "attack_element": "wind"}}})
+	items.append({"id": "v_nothing", "name": "Nothing", "type": "consumable", "rarity": "common", "icon": "res://assets/icons/tonic_strength.png", "effect": {"buff": {"time": 10}}})
+	id["items"] = items
+	ItemDB._reset()
+	ItemDB._parse(id)
+	ItemDB._loaded = true
+	var ibad := ItemDB.errors
+	_check(ibad.size() == 3 and _reports(ibad, "道具 'v_bad_edge' 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'")
+		and _reports(ibad, "道具 'v_bad_draught' 的 effect.buff 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'")
+		and _reports(ibad, "道具 'v_nothing' 的 effect.buff 要有 stats(属性加成)、armor(霸体)、shield(护盾)或者 attack_element(属性攻击), 不然喝了什么也不发生"),
+		"ELEMENT ATTACK VALIDATION: an unknown element on gear and in a potion's buff is reported once and left out; a potion's buff with nothing at all is still reported (%d)  %s" % [ibad.size(), str(ibad)])
+	_check(ItemDB.item("v_bad_edge").attack_elements == [FIRE] and not ItemDB.item("v_bad_draught").effect.has("buff"),
+		"ELEMENT ATTACK VALIDATION: the good id next to the bad one is kept; a buff with nothing usable is dropped as before")
+
+	# ---- 特性: 和属性加成 / 强化 / 护盾都能一起写, 只带它的也行; 窗口那一行的后面接一句(技能表先读回真的: 特性的强化要查它; 怪物表也在它前头)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_use_traits(_element_attack_traits())
+	var t_affinity: TraitDef = TraitDB.def("v_affinity")
+	var t_pact: TraitDef = TraitDB.def("v_pact")
+	_check(TraitDB.errors.is_empty() and t_affinity.attack_elements == [FIRE] and t_pact.attack_elements == [DARK] and t_pact.stats.is_empty() and not t_pact.has_reinforce()
+		and TraitDB.effect_text(t_affinity, 1) == "Fire Strengthening +10  ·  Fire Attack" and TraitDB.effect_text(t_pact, 1) == "Dark Attack"
+		and TraitDB.def("might").attack_elements.is_empty(), "ELEMENT ATTACK CONFIG: a trait reads its attack element next to a stat bonus or on its own; its line in the window appends it  %s" % str(TraitDB.errors))
+	var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TraitDB.PATH))
+	var tlist: Array = []
+	for t: Dictionary in td["traits"]:
+		tlist.append(t)
+	tlist.append({"id": "v_bad_affinity", "name": "Bad Affinity", "points": "qp", "cost": 1, "attack_element": "wind"})
+	tlist.append({"id": "v_nothing", "name": "Nothing", "points": "qp", "cost": 1})
+	td["traits"] = tlist
+	_use_traits(td)
+	var tbad := TraitDB.errors
+	_check(tbad.size() == 2 and _reports(tbad, "traits[7] 'v_bad_affinity' 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'")
+		and _reports(tbad, "traits[8] 'v_nothing' 要写 stats(属性加成)和 reinforce(强化一个技能)里的一种, 这一项不要了") and TraitDB.def("v_bad_affinity") != null and TraitDB.def("v_nothing") == null,
+		"ELEMENT ATTACK VALIDATION: a bad element on a trait is reported and left out; a trait with nothing at all is dropped as before (%d)  %s" % [tbad.size(), str(tbad)])
+
+	# ---- 重新读真的(怪物表先读: 技能表读完要查召唤物在不在怪物表里)
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and SkillDB.skill("flame_slash").elements == [FIRE]
+		and SkillDB.skill("v_duo") == null and ItemDB.item("v_flame_edge") == null and TraitDB.def("v_affinity") == null,
+		"ELEMENT ATTACK VALIDATION: the real skill / item / trait / monster tables are back after the probe ones")
+
+## 属性攻击 / 多属性的规则(任务 82): 带几种属性的攻击按(攻方属强 - 目标属抗)差值最高的那一种算属强(一样高按次序, 火在前), 防御 / 暴击的次序不变, 怪物的招也一样;
+## 属性攻击(装备 / 被动 / 特性 / 增益, 含药水)让人物的每一个攻击带上属性——普攻和没写属性的技能吃属强, 自带属性的技能和它并在一起, 来源没了就没了, 重复的只算一个;
+## 召唤物 / 怪物没有; 属性自带的附加效果几种都掷(暗的穿透也是); 多属性的技能每种得一枚纹章, 属性攻击带来的不得
+func _test_element_attack_rules() -> void:
+	var FIRE: int = AttackDef.Element.FIRE
+	var ICE: int = AttackDef.Element.ICE
+	var LIGHT: int = AttackDef.Element.LIGHT
+	var DARK: int = AttackDef.Element.DARK
+	var main := await _spawn_main()
+	var player := _player(main)
+	var battle: BattleSpace = main.get_node("Battle")
+	_pacify(main)
+	var lane := 416.0
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.facing = 1
+	player.mp_regen = 0.0
+	await _step(3)
+	var quiet := {"damage": 100, "hitstop": 0.0, "stun": 0.0, "knockback": 0.0}
+	var plain := AttackDef.make(quiet)
+	var duo := AttackDef.make({"damage": 100, "elements": [ICE, FIRE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var fire_only := AttackDef.make({"damage": 100, "elements": [FIRE], "hitstop": 0.0, "stun": 0.0, "knockback": 0.0})
+	var dummy := _spawn_monster(main, "ogre", Vector2(500.0, 560.0))
+	var target := _spawn_monster(main, "slime", Vector2(900.0, lane))
+	target.max_hp = 5000
+	target.hp = 5000
+	target.element_resist.clear()
+	dummy.element_resist.clear()
+	dummy.element_power.clear()
+	var box := Hitbox.new(dummy, duo)
+	_check(dummy.attack_power == 100 and _damage(dummy, target, duo) == 100 and box.elements() == [FIRE, ICE] and box.best_element_on(target) == FIRE
+		and Hitbox.new(dummy, plain).elements() == [] and Hitbox.new(dummy, plain).best_element_on(target) == AttackDef.Element.NONE,
+		"ELEMENT ATTACK RULES: a two-element hit with no Strengthening and no Resistance deals what a plain hit does; the hitbox lists its elements in order (Fire before Ice however they were written); a plain hit has none")
+	dummy.element_power["fire"] = 22.0
+	_check(_damage(dummy, target, duo) == 110 and _damage(dummy, target, fire_only) == 110 and _damage(dummy, target, plain) == 100,
+		"ELEMENT ATTACK RULES: Fire +22 makes the two-element hit 10%% harder (110), the same as a fire-only hit; a plain hit is untouched")
+	dummy.element_power["ice"] = 44.0
+	_check(_damage(dummy, target, duo) == 120 and box.best_element_on(target) == ICE, "ELEMENT ATTACK RULES: Ice +44 beats Fire +22 - the hit goes by Ice (120)")
+	target.element_resist["ice"] = 40.0
+	_check(_damage(dummy, target, duo) == 110 and box.best_element_on(target) == FIRE,
+		"ELEMENT ATTACK RULES: the target's Resistance counts in the difference - Ice 44 - 40 leaves Fire's 22 the better one (110)")
+	dummy.element_power["fire"] = 0.0
+	_check(_damage(dummy, target, duo) == 102 and box.best_element_on(target) == ICE, "ELEMENT ATTACK RULES: with Fire gone the 4 points of Ice are all there is (102)")
+	dummy.element_power["ice"] = 0.0
+	target.element_resist["ice"] = 20.0
+	target.element_resist["fire"] = 30.0
+	_check(_damage(dummy, target, duo) == 91 and box.best_element_on(target) == ICE,
+		"ELEMENT ATTACK RULES: when every difference is negative the least bad one is used - Ice -20 over Fire -30 (91)")
+	dummy.element_power["ice"] = 0.0
+	target.element_resist["ice"] = 30.0
+	_check(_damage(dummy, target, duo) == 86 and box.best_element_on(target) == FIRE, "ELEMENT ATTACK RULES: a tie goes to the first element in order - Fire, as DNF defaults to (86)")
+	target.element_resist["fire"] = 10000.0
+	target.element_resist["ice"] = 10000.0
+	_check(_damage(dummy, target, duo) == 1, "ELEMENT ATTACK RULES: an elemental hit never drops under 1, whatever it goes by")
+	dummy.element_power["fire"] = 0.0
+	dummy.element_power["ice"] = 44.0
+	target.element_resist.clear()
+	target.element_resist["ice"] = 33.0
+	target.defense = 200
+	_check(_damage(dummy, target, plain) == 50 and _damage(dummy, target, duo) == 53 and target.damage_taken(Hitbox.new(dummy, duo), true) == 80,
+		"ELEMENT ATTACK RULES: the order is unchanged - defense first (200: 100 -> 50), the element next (11 points: 50 -> 52.5 -> 53), the critical multiplier last (80)")
+	# 怪物的招: 怪物没有属强, 几种属性的按人物属抗最低的那一种算
+	target.defense = 0
+	dummy.element_power["ice"] = 0.0
+	player.element_resist.clear()
+	player.element_resist["fire"] = 30.0
+	var onto_player := player.damage_taken(Hitbox.new(dummy, plain))
+	_check(player.damage_taken(Hitbox.new(dummy, duo)) == onto_player and Hitbox.new(dummy, duo).best_element_on(player) == ICE,
+		"ELEMENT ATTACK RULES: a monster's two-element move goes by the element the player resists least (Ice, 0) - no softer than a plain hit")
+	player.element_resist["ice"] = 30.0
+	player.element_resist["fire"] = 0.0
+	_check(player.damage_taken(Hitbox.new(dummy, duo)) == onto_player and Hitbox.new(dummy, duo).best_element_on(player) == FIRE, "ELEMENT ATTACK RULES: ...and by Fire when the player resists Ice instead")
+	player.element_resist["fire"] = 30.0
+	_check(player.damage_taken(Hitbox.new(dummy, duo)) == maxi(1, roundi(float(onto_player) * CharacterDB.element_scale(0.0, 30.0))), "ELEMENT ATTACK RULES: ...and softer by 30 when both are resisted")
+
+	# ---- 属性攻击(装备): 普攻和没写属性的技能带上它, 因此吃属强; 磨损了 / 脱了就没了
+	_use_attack_gear()
+	_use_skills(_element_attack_skills())
+	_use_traits(_element_attack_traits())
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty(), "ELEMENT ATTACK RULES: setup - the probe tables read clean")
+	dummy.element_power["fire"] = 0.0
+	dummy.element_resist.clear()
+	dummy.defense = 0
+	dummy.max_hp = 5000
+	dummy.hp = 5000
+	_check(player.attack_elements == [] and Hitbox.new(player, plain).elements() == [] and Hitbox.new(player, player.basic_combo[0]).elements() == []
+		and dummy.attack_elements == [] and Hitbox.new(dummy, plain).elements() == [],
+		"ELEMENT ATTACK RULES: nobody starts with an attack element - not the player, not a monster; a monster has no source at all")
+	_wear(player, "v_flame_edge")
+	await _step(2)
+	player.element_power["fire"] = 0.0
+	var bare := _damage(player, dummy, plain)
+	var rising := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
+	player.element_power["fire"] = 22.0
+	var armed := Hitbox.new(player, plain)
+	_check(player.attack_elements == [FIRE] and armed.elements() == [FIRE] and armed.best_element_on(dummy) == FIRE and Hitbox.new(player, player.basic_combo[0]).elements() == [FIRE]
+		and Hitbox.new(player, rising).elements() == [FIRE] and _damage(player, dummy, plain) == roundi(float(bare) * 1.1),
+		"ELEMENT ATTACK RULES: wearing the fire blade gives the player a Fire attack element - a plain hit, the basic combo and a skill without an element all go by Fire and hit 10%% harder with Fire +22 (%d -> %d)" % [bare, _damage(player, dummy, plain)])
+	dummy.element_resist["fire"] = 22.0
+	dummy.element_resist["ice"] = -22.0
+	_check(_damage(player, dummy, plain) == bare, "ELEMENT ATTACK RULES: the target's Fire Resistance cancels it; a weakness to Ice does nothing for a hit that carries only Fire")
+	dummy.element_resist.clear()
+	# 后面那几下要能逐点对上: 不出暴击
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	_check(player.inventory.unequip("weapon") and player.attack_elements == [] and Hitbox.new(player, plain).elements() == [],
+		"ELEMENT ATTACK RULES: taking the blade off takes the element with it")
+	_wear(player, "v_flame_edge")
+	await _step(2)
+	var stack: ItemStack = player.inventory.stack_at(Inventory.Ref.equip("weapon"))
+	stack.durability = 0.0
+	player._refresh_stats()
+	_check(player.attack_elements == [], "ELEMENT ATTACK RULES: a worn-out blade lends nothing - same as its stats")
+	stack.durability = 10.0
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE], "ELEMENT ATTACK RULES: ...and mended it is back")
+
+	# ---- 几种一起: 装备的两种、被动 / 特性给的并上去, 重复的只算一个; 0 级的不算
+	_wear(player, "v_sun_moon")
+	await _step(2)
+	_check(player.attack_elements == [LIGHT, DARK] and Hitbox.new(player, plain).elements() == [LIGHT, DARK], "ELEMENT ATTACK RULES: a blade may lend two elements - listed in order")
+	player.skills.add_sp(100)
+	var learned := player.skills.learn("v_affinity", player.level)
+	player._refresh_stats()
+	_check(learned and player.attack_elements == [FIRE, ICE, LIGHT, DARK] and player.skills.passive_attack_elements() == [FIRE, ICE],
+		"ELEMENT ATTACK RULES: a learned passive adds its two elements to the blade's - all four, in order")
+	_wear(player, "v_flame_edge")
+	await _step(2)
+	_check(player.attack_elements == [FIRE, ICE], "ELEMENT ATTACK RULES: the same element from gear and from a passive counts once")
+	player.skills.ranks["v_affinity"] = 0
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE], "ELEMENT ATTACK RULES: a passive at rank 0 lends nothing")
+	player.skills.ranks["v_affinity"] = 1
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE, ICE], "ELEMENT ATTACK RULES: ...and back at rank 1 it lends again")
+	player.traits.levels["v_pact"] = 0
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE, ICE] and player.traits.attack_elements() == [], "ELEMENT ATTACK RULES: a trait at rank 0 lends nothing either")
+	player.traits.levels["v_pact"] = 1
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE, ICE, DARK] and player.traits.attack_elements() == [DARK], "ELEMENT ATTACK RULES: a learned trait lends its element - Dark next to Fire and Ice")
+	player.skills.forget("v_affinity")
+	player.traits.levels.erase("v_pact")
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE], "ELEMENT ATTACK RULES: forgotten again - only the blade's Fire is left")
+
+	# ---- 增益(技能的 / 药水的): 在身上的时候带着, 到点就没了
+	var pact: SkillDef = SkillDB.skill("v_pact")
+	player._apply_buff(pact, 1)
+	_check(player.attack_elements == [FIRE, DARK] and player.buffs()["v_pact"].get("elements", []) == [DARK], "ELEMENT ATTACK RULES: a buff with an attack element lends it while it is on")
+	player._tick_buffs(7.0)
+	_check(player.attack_elements == [FIRE] and not player.buffs().has("v_pact"), "ELEMENT ATTACK RULES: ...and takes it away when it runs out")
+	var inv := player.inventory
+	inv.add(ItemDB.item("v_fire_draught"))
+	var used := player.use_consumable(_ref_of(inv, "v_fire_draught"))
+	_check(used and player.attack_elements == [FIRE] and player.buffs()["v_fire_draught"].get("elements", []) == [FIRE],
+		"ELEMENT ATTACK RULES: a fire draught puts the same Fire on - it is one element, not two")
+	player.inventory.unequip("weapon")
+	player._refresh_stats()
+	_check(player.attack_elements == [FIRE] and Hitbox.new(player, plain).elements() == [FIRE], "ELEMENT ATTACK RULES: with the blade off the potion alone keeps lending Fire")
+	player._tick_buffs(11.0)
+	_check(player.attack_elements == [] and not player.buffs().has("v_fire_draught"), "ELEMENT ATTACK RULES: ...until the draught runs out")
+
+	# ---- 自带属性的技能和属性攻击并在一起: 按差值最高的那一种算
+	_wear(player, "v_flame_edge")
+	player._apply_buff(pact, 1)
+	await _step(2)
+	var slash := SkillDB.attack(SkillDB.skill("flame_slash"), 1)
+	var slash_box := Hitbox.new(player, slash)
+	player.element_power.clear()
+	var slash_bare := _damage(player, dummy, slash)
+	player.element_power["dark"] = 44.0
+	_check(slash_box.elements() == [FIRE, DARK] and slash_box.best_element_on(dummy) == DARK and _damage(player, dummy, slash) == roundi(float(slash_bare) * 1.2),
+		"ELEMENT ATTACK RULES: Flame Slash (Fire) from a player with a Dark attack element carries both and goes by the better difference - Dark +44 (x1.2), Fire +0")
+	player.element_power["dark"] = 0.0
+	player.element_power["fire"] = 11.0
+	_check(slash_box.best_element_on(dummy) == FIRE and _damage(player, dummy, slash) == roundi(float(slash_bare) * 1.05), "ELEMENT ATTACK RULES: ...and by Fire when Fire is the better one (x1.05)")
+	player._tick_buffs(7.0)
+	player.element_power["fire"] = 0.0
+	_check(slash_box.elements() == [FIRE] and _damage(player, dummy, slash) == slash_bare, "ELEMENT ATTACK RULES: the buff gone, the skill is back to its own Fire alone")
+
+	# ---- 属性自带的附加效果: 带几种属性的每一种都掷(人物的 / 写了 element_effects 的怪的招), 暗的穿透按每一种属性掷
+	var kept := _element_effects().duplicate(true)
+	var forced := _set_effect_chance(FIRE, "burn", 100.0) and _set_effect_chance(ICE, "frost", 100.0)
+	forced = forced and _set_effect_chance(ICE, "freeze", 0.0) and _set_effect_chance(LIGHT, "stun", 100.0)
+	_element_effects()["dark"]["pierce"] = 0.0
+	_element_effects()["fire"]["burn_crit"] = 0.0
+	_check(forced, "ELEMENT ATTACK RULES: setup - every ailment the elements roll is in the config (their chances are set to 0 / 100 for this test)")
+	var applied: Array = []
+	var listen := func(t: Entity, kind: String, _s: Entity) -> void:
+		applied.append([t, kind])
+	battle.ailment_applied.connect(listen)
+	# 这一段人物身上什么来源都没有: 只考判定段自己的几种属性
+	player.inventory.unequip("weapon")
+	player.skills.forget("v_affinity")
+	player.traits.levels.erase("v_pact")
+	player._buffs.clear()
+	player._refresh_stats()
+	_check(player.attack_elements == [], "ELEMENT ATTACK RULES: setup - the player carries no attack element for this part")
+	player.global_position = _at(main, Vector2(300.0, lane))
+	player.facing = 1
+	var both := _aim(100.0, {"magic": true, "elements": [ICE, FIRE]})
+	var twin := _dummy(main, 100.0)
+	var landed := await _land_hit(main, player, twin, both)
+	_check(landed != null and twin.has_ailment("burn") and twin.has_ailment("frost") and not twin.has_ailment("freeze") and applied == [[twin, "burn"], [twin, "frost"]],
+		"ELEMENT ATTACK RULES: a hit with two elements rolls both elements' own effects - Burn and Frost, in order; the small Freeze chance is 0 here  [%s]" % str(applied))
+	twin.queue_free()
+	await _step(2)
+	var only_fire := _dummy(main, 100.0)
+	applied.clear()
+	landed = await _land_hit(main, player, only_fire, _aim(100.0, {"magic": true, "elements": [FIRE]}))
+	_check(landed != null and only_fire.has_ailment("burn") and not only_fire.has_ailment("frost") and applied == [[only_fire, "burn"]],
+		"ELEMENT ATTACK RULES: a hit with one element still rolls only that one's")
+	# 带着属性攻击的人物: 没写属性的普攻那一下也掷
+	_wear(player, "v_flame_edge")
+	await _step(2)
+	only_fire.queue_free()
+	await _step(2)
+	var lit := _dummy(main, 100.0)
+	applied.clear()
+	landed = await _land_hit(main, player, lit, _aim(100.0, {}))
+	_check(landed != null and lit.has_ailment("burn") and applied == [[lit, "burn"]],
+		"ELEMENT ATTACK RULES: with a Fire attack element even a plain physical hit of the player's rolls Fire's own effect")
+	player.inventory.unequip("weapon")
+	await _step(2)
+	# 暗的穿透: 几种属性里有一种带着, 照样掷
+	_element_effects()["dark"]["pierce"] = 100.0
+	lit.queue_free()
+	await _step(2)
+	player.crit_rate = 0.0
+	player.magic_crit_rate = 0.0
+	var warded := _dummy(main, 100.0)
+	warded.gain_shield(CharacterDB.Shield.MAGIC, 5.0, 100.0)
+	var dark_cut := _aim(100.0, {"magic": true, "elements": [FIRE, DARK]})
+	var shielded_before: int = warded.damage_taken(Hitbox.new(player, dark_cut))
+	applied.clear()
+	landed = await _land_hit(main, player, warded, dark_cut)
+	_check(landed != null and warded.hp == 5000 - shielded_before and warded.shield_against(true, false) == CharacterDB.Shield.MAGIC and applied == [[warded, "burn"]],
+		"ELEMENT ATTACK RULES: a two-element hit with Dark in it rolls Dark's shield-piercing - the whole hit goes past the magic shield to HP, and Fire's Burn still lands")
+	_element_effects()["dark"]["pierce"] = 0.0
+	warded.queue_free()
+	await _step(2)
+	var held := _dummy(main, 100.0)
+	held.gain_shield(CharacterDB.Shield.MAGIC, 5.0, 100.0)
+	landed = await _land_hit(main, player, held, dark_cut)
+	_check(landed != null and held.hp == 5000, "ELEMENT ATTACK RULES: ...and with no piercing rolled the magic shield takes it all")
+	# 穿透是按几率掷的(不是带了暗的就一定穿): 1% 的几率连打 20 下, 不会下下都穿过去(全穿的概率是一亿的四十次方分之一, 不靠种子)
+	_element_effects()["dark"]["pierce"] = 1.0
+	held.gain_shield(CharacterDB.Shield.MAGIC, 30.0, 100000.0)   # 盾值给足: 20 下都在盾里扣不完
+	var through := 0
+	for i in 20:
+		var before: int = held.hp
+		await _land_hit(main, player, held, dark_cut)
+		await _step(10)   # 等上一个判定没了再打下一下
+		if held.hp < before:
+			through += 1
+	_check(through < 20, ("ELEMENT ATTACK RULES: Dark's shield-piercing is a roll each hit - at a 1%% chance twenty hits are not all through (%d were)" % through))
+	_element_effects()["dark"]["pierce"] = 0.0
+	# 怪物的招: 写了 element_effects 的才掷, 几种都掷; 没写的什么都不掷
+	player.max_hp = 5000
+	player.hp = 5000
+	player.ailment_resist = 0.0
+	var bully := _spawn_monster(main, "slime", Vector2(200.0, lane))
+	bully.facing = 1
+	await _step(2)
+	applied.clear()
+	var hot := _aim(100.0, {"magic": true, "elements": [ICE, FIRE], "element_effects": true})
+	landed = await _land_hit(main, bully, player, hot)
+	_check(landed != null and player.has_ailment("burn") and player.has_ailment("frost") and applied == [[player, "burn"], [player, "frost"]],
+		"ELEMENT ATTACK RULES: a monster's move with two elements and element_effects rolls both on the player  [%s]" % str(applied))
+	player.cure_ailments("all")
+	applied.clear()
+	landed = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "elements": [ICE, FIRE]}))
+	_check(landed != null and applied.is_empty() and not player.has_ailment("burn") and not player.has_ailment("frost"),
+		"ELEMENT ATTACK RULES: the same move without the flag rolls nothing - as before")
+	battle.ailment_applied.disconnect(listen)
+	held.queue_free()
+	bully.queue_free()
+	await _step(2)
+	_restore_element_effects(kept)
+	await _drop(main)
+
+	# ---- 纹章: 多属性的技能每种得一枚; 属性攻击带来的不得(那是人物的不是技能的)
+	_use_skills(_element_attack_skills())
+	var wpair := await _spawn_witch()
+	var witch: Player = wpair[1]
+	witch._skill_goes_off(SkillDB.skill("v_duo"), 1, {})
+	var kinds: Array = []
+	for s: Dictionary in witch.sigils():
+		kinds.append(int(s["element"]))
+	_check(kinds == [0, 1], "ELEMENT ATTACK RULES: a spell with two elements gives a sigil of each - Fire, then Ice  [%s]" % str(kinds))
+	witch._skill_goes_off(SkillDB.skill("heavy_strike"), 1, {})
+	_check(witch.sigil_count() == 2, "ELEMENT ATTACK RULES: a spell without an element gives none, as before")
+	witch.inventory.add(ItemDB.item("v_flame_edge"))
+	witch.inventory.equip_from(_ref_of(witch.inventory, "v_flame_edge"))
+	await _step(2)
+	witch._skill_goes_off(SkillDB.skill("heavy_strike"), 1, {})
+	_check(witch.attack_elements == [FIRE] and witch.sigil_count() == 2,
+		"ELEMENT ATTACK RULES: an attack element lent to the player does not make an element-less spell give a sigil - the sigil is the spell's own")
+	await _drop(wpair[0])
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty(), "ELEMENT ATTACK RULES: the real skill / item / trait tables are back after the probe ones")
+
+## 属性攻击 / 多属性的界面(任务 82): 技能提示框里带几种属性的技能的属性行 / 自带效果那几行 / 纹章那一行, 增益 / 被动技能的属性攻击那一行; 装备提示框里的属性攻击一行
+## (只带它的也显示这一块); 药水的 Use 那一句; 特性窗口那一行; 中文
+func _test_element_attack_ui() -> void:
+	var FIRE: int = AttackDef.Element.FIRE
+	var ICE: int = AttackDef.Element.ICE
+	_use_skills(_element_attack_skills())
+	_use_attack_gear()
+	_use_traits(_element_attack_traits())
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty(), "ELEMENT ATTACK UI: setup - the probe tables read clean")
+	var pair := await _spawn_witch()
+	var main: Node2D = pair[0]
+	var player: Player = pair[1]
+	var inv := player.inventory
+	var book := player.skills
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var skills_ui: CanvasLayer = main.get_node("SkillUI")
+	var traits_ui: CanvasLayer = main.get_node("TraitUI")
+	_pacify(main)
+	await _mouse_move(OUTSIDE)
+	player.max_hp = 5000
+	player.hp = 5000
+	var pairs := func(box: Control) -> Dictionary:
+		var rows := {}
+		var labels: Array = box.get_children()
+		for i in range(0, labels.size() - 1, 2):
+			rows[labels[i].text] = labels[i + 1].text
+		return rows
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return items.slot_view(ref).get_global_rect().get_center()
+
+	# ---- 技能提示框: 两种属性的攻击技能——属性行写着两种(普通的字色), 每一种的自带效果都列出来, 纹章那一行每种一枚
+	book.add_sp(100)
+	book.learn("v_duo", player.level)
+	book.learn("v_pact", player.level)
+	book.learn("v_affinity", player.level)
+	player._refresh_stats()
+	await _step(2)
+	await _press("toggle_skills")
+	await _step(2)
+	skills_ui.reveal("v_duo")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_duo").get_global_rect().get_center())
+	await _step(2)
+	var rows := _tooltip_rows(skills_ui)
+	_check(rows.get("Element", "") == "Fire  ·  Ice" and _tooltip_color(skills_ui, "Element") == UiKit.TEXT,
+		"ELEMENT ATTACK UI: a two-element skill's tooltip names both elements in ordinary text - no one element's colour  [%s]" % str(rows.get("Element", "")))
+	_check(rows.get("Burn", "") == "20%  ·  3 s  ·  6% / s" and rows.get("Critical vs. burning", "") == "+10%" and rows.get("Frost", "") == "30%  ·  4 s" and rows.get("Freeze", "") == "5%  ·  1.5 s"
+		and rows.get("Sigil", "") == "Fire  ·  Ice" and _tooltip_color(skills_ui, "Sigil") == UiKit.TEXT,
+		"ELEMENT ATTACK UI: ...and lists every element's own effects - Fire's Burn and its bonus against burning, Ice's Frost and Freeze - and a sigil of each  %s" % str(rows))
+	skills_ui.reveal("flame_slash")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Element", "") == "Fire" and _tooltip_color(skills_ui, "Element") == ItemDB.ELEMENT_COLORS[0] and str(rows.get("Burn", "")).begins_with("50%")
+		and rows.has("Critical vs. burning") and not rows.has("Frost") and rows.get("Sigil", "") == "Fire",
+		"ELEMENT ATTACK UI: a one-element skill looks as before - its element in that element's colour, only its own Burn line (the element's second one is left out), one sigil")
+	skills_ui.reveal("v_pact")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_pact").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Attack Element", "") == "Dark" and rows.get("Duration", "") == "6 s" and _tooltip_color(skills_ui, "Attack Element") == UiKit.GOOD and not rows.has("Element"),
+		"ELEMENT ATTACK UI: the buff's tooltip lists its attack element and its duration  %s" % str(rows))
+	skills_ui.reveal("v_affinity")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_affinity").get_global_rect().get_center())
+	await _step(2)
+	rows = _tooltip_rows(skills_ui)
+	_check(rows.get("Attack Element", "") == "Fire  ·  Ice", "ELEMENT ATTACK UI: the passive's tooltip lists both of its elements  %s" % str(rows.get("Attack Element", "")))
+	await _press("toggle_skills")
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+
+	# ---- 装备的提示框: 属性那一块里多一行; 只带属性攻击的也显示这一块
+	_wear(player, "v_flame_edge")
+	inv.add(ItemDB.item("v_sun_moon"))
+	inv.add(ItemDB.item("v_fire_draught"))
+	await _step(2)
+	await _press("toggle_inventory")
+	await _step(2)
+	await _mouse_move(at.call(Inventory.Ref.equip("weapon")))
+	await _step(2)
+	var gear_rows: Dictionary = pairs.call(items._tt_stats)
+	_check(items._tt_stats.visible and gear_rows == {"Physical Attack": "+10", "Attack Element": "Fire"}, "ELEMENT ATTACK UI: the worn blade's tooltip has the attack element's row under its stats  %s" % str(gear_rows))
+	await _mouse_move(at.call(_ref_of(inv, "v_sun_moon")))
+	await _step(2)
+	gear_rows = pairs.call(items._tt_stats)
+	_check(items._tt_stats.visible and gear_rows == {"Attack Element": "Light  ·  Dark"}, "ELEMENT ATTACK UI: a blade that carries nothing but two elements shows that line alone  %s" % str(gear_rows))
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页: 格子只在自己这一页显示着的时候才有
+	await _step(2)
+	await _mouse_move(at.call(_ref_of(inv, "v_fire_draught")))
+	await _step(2)
+	_check(items._tt_effect.visible and items._tt_effect.text == "Use: Fire Attack for 10 s", "ELEMENT ATTACK UI: the potion's Use line says what it lends and for how long  [%s]" % items._tt_effect.text)
+	await _press("toggle_inventory")
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+
+	# ---- 特性窗口: 那一行后面接一句
+	player.traits.levels["v_affinity"] = 1
+	player.traits.changed.emit()
+	player._refresh_stats()
+	traits_ui.toggle_window()
+	await _step(2)
+	var row := -1
+	for i in traits_ui.row_count():
+		if traits_ui.row_id(i) == "v_affinity":
+			row = i
+	var row_text: String = traits_ui.row_effect_text(row) if row >= 0 else "(no row)"
+	_check(traits_ui.is_open() and row >= 0 and row_text == "Fire Strengthening +10  ·  Fire Attack" and player.attack_elements == [FIRE, ICE],
+		"ELEMENT ATTACK UI: the trait window's line for the trait appends its attack element after the stat bonus; the player now carries Fire and Ice  [%s]" % row_text)
+	traits_ui.toggle_window()
+	await _step(2)
+
+	# ---- 中文
+	await _press("toggle_skills")
+	await _step(2)
+	skills_ui.reveal("v_duo")
+	await _step(2)
+	await _press("switch_language")
+	await _step(3)
+	# 换了语言技能窗口重画一遍, 停在格子上的提示框不一定自己回来: 把鼠标挪开再停回去
+	await _mouse_move(OUTSIDE)
+	await _mouse_move(skills_ui.tree_slot("v_duo").get_global_rect().get_center())
+	await _step(4)
+	rows = _tooltip_rows(skills_ui)
+	var zh_duo := str(rows)
+	await _mouse_move(OUTSIDE)
+	skills_ui.reveal("v_pact")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("v_pact").get_global_rect().get_center())
+	await _step(2)
+	var zh_pact: String = "%s|%s" % [str(_tooltip_rows(skills_ui).get("属性攻击", "")), str(_tooltip_rows(skills_ui).get("持续时间", ""))]
+	await _press("toggle_skills")
+	await _mouse_move(OUTSIDE)
+	await _step(2)
+	await _press("toggle_inventory")
+	await _step(2)
+	await _mouse_click(items._tab_buttons[0].get_global_rect().get_center())   # 装备那一页
+	await _step(2)
+	await _mouse_move(at.call(Inventory.Ref.equip("weapon")))
+	await _step(2)
+	var zh_blade: String = str(pairs.call(items._tt_stats))
+	await _mouse_click(items._tab_buttons[1].get_global_rect().get_center())   # 消耗品那一页
+	await _step(2)
+	await _mouse_move(at.call(_ref_of(inv, "v_fire_draught")))
+	await _step(2)
+	var zh_potion: String = items._tt_effect.text
+	_check(I18n.current() == "zh_CN" and rows.get("属性", "") == "火  ·  冰" and rows.get("纹章", "") == "火  ·  冰" and rows.get("灼烧", "") == "20%  ·  3 秒  ·  6% / 秒" and zh_pact == "暗|6 秒"
+		and zh_blade == '{ "物理攻击力": "+10", "属性攻击": "火" }' and zh_potion == "使用: 火属性攻击, 持续 10 秒",
+		"ELEMENT ATTACK UI: after F2 the element rows, the attack element rows and the potion's line are in Chinese  [%s / %s / %s / %s]" % [zh_duo, zh_pact, zh_blade, zh_potion])
+	await _press("switch_language")
+	await _step(3)
+	rows = _tooltip_rows(skills_ui)
+	_check(I18n.current() == "en" and items._tt_effect.text == "Use: Fire Attack for 10 s", "ELEMENT ATTACK UI: ...and back in English  [%s]" % items._tt_effect.text)
+	await _press("toggle_inventory")
+	await _mouse_move(OUTSIDE)
+	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	TraitDB._reset()
+	TraitDB.ensure_loaded()
+	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty(), "ELEMENT ATTACK UI: the real skill / item / trait tables are back after the probe ones")
+
+	# ---- 截图脚本要能编译(同任务 80 / 81)
+	var capture: GDScript = load("res://tests/capture.gd")
+	_check(capture != null and capture.can_instantiate(), "CAPTURE SCRIPT: tests/capture.gd compiles - the screenshot suite needs it (a merge that breaks it is caught here, not at the next capture)")
+
 # ---------------------------------------------------------------- Spine 骨骼动画(任务 53)
 ## 校验的测试收报错用(Art.parse_body 的 fail)
 var _spine_errs: PackedStringArray = []
@@ -36848,7 +37564,7 @@ func _test_sorceress_elements() -> void:
 	_check(forced, "ELEMENT EFFECT: setup - every ailment the four elements roll is in the config (their chances are set to 0 / 100 for this test)")
 
 	# ---- 火: 人物的火属性攻击打中了, 掷火的附加效果: 灼烧(每秒掉施放者魔法攻击力的 6%: 100 的攻击力是 6, 半秒一跳 3), 报一声
-	var fire := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE})
+	var fire := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE]})
 	var burned := _dummy(main, 100.0)
 	var box := await _land_hit(main, player, burned, fire)
 	var burn: Dictionary = burned.ailments.get("burn", {})
@@ -36862,7 +37578,7 @@ func _test_sorceress_elements() -> void:
 	var proof := _dummy(main, 380.0)
 	proof._base["ailment_resist"] = 200.0
 	proof._refresh_stats()
-	await _land_hit(main, player, proof, _aim(380.0, {"magic": true, "element": AttackDef.Element.FIRE}))
+	await _land_hit(main, player, proof, _aim(380.0, {"magic": true, "elements": [AttackDef.Element.FIRE]}))
 	_check(plain_target.hp == 5000 - plain_hurt and not plain_target.has_ailment("burn") and proof.hp < 5000 and not proof.has_ailment("burn") and applied.size() == 1,
 		"ELEMENT EFFECT: a hit without an element rolls nothing; the usual ailment rules still hold - a monster with 200 ailment resistance never burns, be the chance 100")
 	var slash := SkillDB.skill("flame_slash")
@@ -36893,7 +37609,7 @@ func _test_sorceress_elements() -> void:
 	await sweep.call()
 
 	# ---- 冰: 霜冻(移速 / 攻速 -30%), 不是控制; 冻结另有小几率; 到点了速度回来
-	var ice := _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE})
+	var ice := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.ICE]})
 	var chilled := _dummy(main, 100.0)
 	var speed := chilled.move_speed
 	box = await _land_hit(main, player, chilled, ice)
@@ -36902,7 +37618,7 @@ func _test_sorceress_elements() -> void:
 		"ELEMENT EFFECT: an Ice hit chills - Frost for 4 s: the monster moves and attacks 30% slower; it is no control (nothing is stunned: only the hit's own flinch is on)")
 	_set_effect_chance(AttackDef.Element.ICE, "freeze", 100.0)
 	var frozen := _dummy(main, 240.0)
-	box = await _land_hit(main, player, frozen, _aim(240.0, {"magic": true, "element": AttackDef.Element.ICE}))
+	box = await _land_hit(main, player, frozen, _aim(240.0, {"magic": true, "elements": [AttackDef.Element.ICE]}))
 	_set_effect_chance(AttackDef.Element.ICE, "freeze", 0.0)
 	_check(box != null and frozen._control == "freeze" and frozen.is_frozen() and frozen.has_ailment("frost"), "ELEMENT EFFECT: ...and when Freeze's small chance is met the target is frozen solid as well")
 	var thawed := await _until(func() -> bool: return not chilled.has_ailment("frost"), 300)
@@ -36953,21 +37669,21 @@ func _test_sorceress_elements() -> void:
 	_check(is_equal_approx(player.move_speed, walk) and is_equal_approx(player.attack_speed, quick), "ELEMENT EFFECT: ...curing it puts the player's speeds back")
 
 	# ---- 光: 眩晕; 霸体的不上控制, 霜冻照样上
-	var light := _aim(100.0, {"magic": true, "element": AttackDef.Element.LIGHT})
+	var light := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.LIGHT]})
 	var zapped := _dummy(main, 100.0)
 	box = await _land_hit(main, player, zapped, light)
 	_check(box != null and zapped._control == "stun" and zapped.is_stunned() and applied == [[zapped, "stun"]], "ELEMENT EFFECT: a Light hit may stun - here it does")
 	var armored := _dummy(main, 240.0)
 	armored.super_armor = true
-	box = await _land_hit(main, player, armored, _aim(240.0, {"magic": true, "element": AttackDef.Element.LIGHT}))
+	box = await _land_hit(main, player, armored, _aim(240.0, {"magic": true, "elements": [AttackDef.Element.LIGHT]}))
 	var stunned: bool = armored._control == "stun"
-	box = await _land_hit(main, player, armored, _aim(240.0, {"magic": true, "element": AttackDef.Element.ICE}))
+	box = await _land_hit(main, player, armored, _aim(240.0, {"magic": true, "elements": [AttackDef.Element.ICE]}))
 	_check(box != null and not stunned and armored.hp < 5000 and armored.has_ailment("frost") and applied == [[zapped, "stun"], [armored, "frost"]],
 		"ELEMENT EFFECT: a super-armored monster cannot be stunned (a control) but takes the Frost - it is no control")
 	await sweep.call()
 
 	# ---- 暗: 掷中了穿透, 这一下整个无视魔法护盾——不掉盾值、照常有受击反应、它带的减益照上; 没掷中和普通魔法那一下一样被盾吸收
-	var stab := _aim(100.0, {"magic": true, "element": AttackDef.Element.DARK, "stun": 0.3, "debuff": {"name": "Probe Slow", "time": 3.0, "stats": {"move_speed": -50.0}}})
+	var stab := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.DARK], "stun": 0.3, "debuff": {"name": "Probe Slow", "time": 3.0, "stats": {"move_speed": -50.0}}})
 	var warded := _dummy(main, 100.0)
 	warded.gain_shield(CharacterDB.Shield.MAGIC, 30.0, 1000)
 	var through := warded.damage_taken(Hitbox.new(player, stab))
@@ -36979,7 +37695,7 @@ func _test_sorceress_elements() -> void:
 	_check(box != null and warded.hp == 5000 - through and int(_shield_stat(warded, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through
 		and warded.state == Entity.State.HURT and warded.debuffs.has("Probe Slow") and warded.has_shield(CharacterDB.Shield.MAGIC),
 		"PIERCE: with the roll made the hit goes straight through the magic shield - full HP damage, the shield's amount untouched, the target flinches and takes the debuff; the shield itself stays")
-	box = await _land_hit(main, player, warded, _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE}))
+	box = await _land_hit(main, player, warded, _aim(100.0, {"magic": true, "elements": [AttackDef.Element.ICE]}))
 	_check(box != null and not warded.has_ailment("frost"), "ELEMENT EFFECT: a hit a magic shield is holding off cannot chill either (Frost is warded off like a control)")
 	await sweep.call()
 
@@ -36991,7 +37707,7 @@ func _test_sorceress_elements() -> void:
 	bully.magic_crit_rate = 0.0
 	bully.facing = 1
 	player.apply_ailment({"kind": "burn", "chance": 100.0, "time": 30.0, "damage": 0.0}, player)
-	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE}))
+	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE]}))
 	_check(box != null and not box.crits.has(player) and applied.is_empty() and player.has_ailment("burn"),
 		"ELEMENT EFFECT: ...the player's side rolls element effects on its own - a monster's Fire hit carries none unless its move says so (task 77): nobody burns by the element here, and a monster hitting a burning player gets no critical bonus")
 	_restore_element_effects(kept)
@@ -37062,7 +37778,7 @@ func _test_move_effects_config() -> void:
 		for s in d.skills:
 			moves.append(s.attack)
 		for m: AttackDef in moves:
-			elemental += 1 if m.element != AttackDef.Element.NONE else 0
+			elemental += 1 if not m.elements.is_empty() else 0
 			var all: Array = [m]
 			all.append_array(m.segments)
 			for seg: AttackDef in all:
@@ -37092,7 +37808,7 @@ func _test_move_effects_config() -> void:
 	var pair := {"name": "T Pair", "duration": 0.4, "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 100, 80], "damage": 3}, {"from": 0.25, "to": 0.3, "box": [0, 0, 100, 80], "damage": 4}]}
 	var n: int = feed.call(merge.call(chop, {"element": "fire"}), [merge.call(pair, {"element": "ice"})])
 	var one: MonsterDef = MonsterDB.monster("t_one")
-	var plain: bool = n == 0 and one.attack.element == AttackDef.Element.FIRE and not one.attack.element_effects and not one.skills[0].attack.element_effects and not one.skills[0].attack.segments[0].element_effects
+	var plain: bool = n == 0 and one.attack.elements == [AttackDef.Element.FIRE] and not one.attack.element_effects and not one.skills[0].attack.element_effects and not one.skills[0].attack.segments[0].element_effects
 	n = feed.call(merge.call(chop, {"element": "fire", "element_effects": false}), [merge.call(pair, {"element": "ice", "element_effects": false})])
 	one = MonsterDB.monster("t_one")
 	plain = plain and n == 0 and not one.attack.element_effects and not one.skills[0].attack.element_effects and not one.skills[0].attack.segments[0].element_effects
@@ -37101,7 +37817,7 @@ func _test_move_effects_config() -> void:
 	one = MonsterDB.monster("t_one")
 	var first: AttackDef = one.skills[0].attack
 	var second: AttackDef = first.segments[0]
-	_check(n == 0 and one.attack.element == AttackDef.Element.FIRE and one.attack.element_effects and first.element == AttackDef.Element.ICE and first.element_effects and second.element == AttackDef.Element.ICE
+	_check(n == 0 and one.attack.elements == [AttackDef.Element.FIRE] and one.attack.element_effects and first.elements == [AttackDef.Element.ICE] and first.element_effects and second.elements == [AttackDef.Element.ICE]
 		and second.element_effects and not one.skills[1].attack.element_effects and not one.skills[1].attack.segments[0].element_effects,
 		"MOVE EFFECTS CONFIG: element_effects = true reads in - on a basic attack (the single-hit form) and on a skill, where every segment carries it like the element itself; another skill of the same monster left without it carries nothing  [%d errors]" % n)
 	# 写坏了的: 报一条、当没写
@@ -37119,7 +37835,7 @@ func _test_move_effects_config() -> void:
 	n = feed.call(merge.call(chop, {"element": "wind", "element_effects": true}), null)
 	one = MonsterDB.monster("t_one")
 	orphan = orphan and n == 2 and _reports(MonsterDB.errors, "attack 的 element 只能是") and _reports(MonsterDB.errors, "attack 写了 element_effects: true(自带属性的附加效果)却没写 element(属性)")
-	orphan = orphan and one.attack.element == AttackDef.Element.NONE and not one.attack.element_effects
+	orphan = orphan and one.attack.elements.is_empty() and not one.attack.element_effects
 	_check(orphan, "MOVE EFFECTS CONFIG: element_effects = true needs an element to work with - without one (not written, or broken and read as none) it is reported once and reads as not written; a broken element reports its own line as before  [%d errors]" % n)
 	# 召唤物(ally): 站在人物这边, 写了不报错
 	n = feed.call(null, [merge.call(pair, {"element": "fire", "element_effects": true})], {"ally": true, "scene": "res://scenes/summon.tscn"})
@@ -37190,13 +37906,13 @@ func _test_move_effects_rules() -> void:
 	bully.facing = 1
 
 	# ---- 没写的招: 和任务 66 以来一样, 怪的火属性攻击不掷附加效果
-	var fire := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE})
+	var fire := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE]})
 	var box := await _land_hit(main, bully, player, fire)
 	_check(box != null and player.hp == 5000 - _damage(bully, player, fire) and applied.is_empty() and not player.has_ailment("burn"),
 		"MOVE EFFECTS: a monster's elemental hit without the switch rolls nothing, as before - the player loses HP and nothing else")
 	await sweep.call()
 	# ---- 写了: 火 = 灼烧(怪的那一块: 每秒掉怪物魔法攻击力的百分之几, 半秒一跳), 报一声; 伤害照常掉血
-	var hot := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true})
+	var hot := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE], "element_effects": true})
 	box = await _land_hit(main, bully, player, hot)
 	var burn: Dictionary = player.ailments.get("burn", {})
 	var per_tick := AilmentDB.tick_damage(float(CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"][0]["damage"]), bully.magic_power, (float(player.defense) + float(player.magic_defense)) * 0.5, player.ailment_resist)
@@ -37220,7 +37936,7 @@ func _test_move_effects_rules() -> void:
 	_check(walled and safe, "MOVE EFFECTS: the usual ailment rules still hold on the player - 200 ailment resistance keeps the Burn out, so does an immunity")
 	await sweep.call()
 	# ---- 段上自己写了同一种的: 不再掷(照段上写的几率); 写了别的种类的: 各上各的
-	var own := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true, "ailment": {"kind": "burn", "chance": 0.0, "time": 3.0, "damage": 6.0}})
+	var own := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE], "element_effects": true, "ailment": {"kind": "burn", "chance": 0.0, "time": 3.0, "damage": 6.0}})
 	box = await _land_hit(main, bully, player, own)
 	var skipped: bool = box != null and player.hp < 5000 and not player.has_ailment("burn") and applied.is_empty()
 	own.ailment = own.ailment.duplicate()
@@ -37229,13 +37945,13 @@ func _test_move_effects_rules() -> void:
 	_check(skipped and box != null and player.has_ailment("burn") and applied == [[player, "burn", bully]],
 		"MOVE EFFECTS: an ailment of the same kind written on the segment is the only roll of that kind - the element does not roll a second Burn (at a written chance of 0 nobody burns, the element's being 100); at 100 the player burns once")
 	await sweep.call()
-	var both := _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true, "stun": 0.0, "ailment": {"kind": "stun", "chance": 100.0, "time": 1.2}})
+	var both := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE], "element_effects": true, "stun": 0.0, "ailment": {"kind": "stun", "chance": 100.0, "time": 1.2}})
 	box = await _land_hit(main, bully, player, both)
 	_check(box != null and applied == [[player, "stun", bully], [player, "burn", bully]] and player._control == "stun" and player.has_ailment("burn"),
 		"MOVE EFFECTS: ...an ailment of another kind written on the segment lands as before, and the element's Burn lands beside it")
 	await sweep.call()
 	# ---- 冰: 霜冻(移速 / 攻速 -30%, 不是控制), 冻结另有小几率(这里定成必中)
-	var cold := _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE, "element_effects": true, "stun": 0.0})
+	var cold := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.ICE], "element_effects": true, "stun": 0.0})
 	var walk := player.move_speed
 	var quick := player.attack_speed
 	box = await _land_hit(main, bully, player, cold)
@@ -37248,7 +37964,7 @@ func _test_move_effects_rules() -> void:
 		"MOVE EFFECTS: an Ice hit chills the player - Frost for 4 s, 30% slower with 30 points less attack speed, no control; when Freeze's small chance is met the player is frozen solid as well")
 	await sweep.call()
 	# ---- 光: 眩晕(控制): 人物手里的攻击作废
-	var zap := _aim(100.0, {"magic": true, "element": AttackDef.Element.LIGHT, "element_effects": true, "stun": 0.0})
+	var zap := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.LIGHT], "element_effects": true, "stun": 0.0})
 	player.start_attack(AttackDef.make({"duration": 2.0, "active_from": 1.0, "active_to": 1.1, "damage": 1}))
 	var swinging: bool = player.state == Entity.State.ATTACK
 	box = await _land_hit(main, bully, player, zap)
@@ -37256,7 +37972,7 @@ func _test_move_effects_rules() -> void:
 		"MOVE EFFECTS: a Light hit may stun the player - here it does, and the attack the player was in the middle of is dropped")
 	await sweep.call()
 	# ---- 暗: 掷中了穿透——这一下整个无视魔法护盾(不掉盾值、照常有受击反应、它带的减益照上); 没写开关的招不掷
-	var stab := _aim(100.0, {"magic": true, "element": AttackDef.Element.DARK, "stun": 0.3})
+	var stab := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.DARK], "stun": 0.3})
 	var through := _damage(bully, player, stab)
 	player.gain_shield(CharacterDB.Shield.MAGIC, 30.0, 1000)
 	box = await _land_hit(main, bully, player, stab)
@@ -37272,7 +37988,7 @@ func _test_move_effects_rules() -> void:
 	await _step(20)
 	player.hp = 5000
 	# 被魔法护盾挡着的那一下: 附加效果的控制类照样上不了
-	var warded := _aim(100.0, {"magic": true, "element": AttackDef.Element.LIGHT, "element_effects": true, "stun": 0.0})
+	var warded := _aim(100.0, {"magic": true, "elements": [AttackDef.Element.LIGHT], "element_effects": true, "stun": 0.0})
 	var full := _damage(bully, player, warded)
 	box = await _land_hit(main, bully, player, warded)
 	_check(box != null and player.hp == 5000 and int(_shield_stat(player, CharacterDB.Shield.MAGIC, "amount")) == 1000 - through - full and applied.is_empty() and player._control == "" and player.has_shield(CharacterDB.Shield.MAGIC),
@@ -37291,7 +38007,7 @@ func _test_move_effects_rules() -> void:
 	var keen: bool = box != null and crit_full > plain_full and box.crits.has(player) and player.hp == 5000 - crit_full
 	await sweep.call()
 	player.apply_ailment(mark, player)
-	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "element": AttackDef.Element.ICE, "stun": 0.0}))
+	box = await _land_hit(main, bully, player, _aim(100.0, {"magic": true, "elements": [AttackDef.Element.ICE], "stun": 0.0}))
 	var dull: bool = box != null and not box.crits.has(player) and player.hp == 5000 - plain_full
 	await sweep.call()
 	box = await _land_hit(main, bully, player, cold)
@@ -37312,7 +38028,7 @@ func _test_move_effects_rules() -> void:
 		foe.max_hp = 5000
 		foe.hp = 5000
 		foe.facing = 1
-		box = await _land_hit(main, foe, mate, _aim(100.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": true}))
+		box = await _land_hit(main, foe, mate, _aim(100.0, {"magic": true, "elements": [AttackDef.Element.FIRE], "element_effects": true}))
 		var seared: bool = box != null and mate.has_ailment("burn") and applied == [[mate, "burn", foe]]
 		# 召唤物自己的招(人物这一边): 写不写开关都自带
 		var dummy := _spawn_monster(main, "slime", Vector2(664.0, lane))
@@ -37323,7 +38039,7 @@ func _test_move_effects_rules() -> void:
 			mate.cure_ailments()
 			applied.clear()
 			# (飞行物那一段当近身判定放出去判定窗口是 0: 拿 _aim 摆位置, 开关照抄它那一招读进来的)
-			box = await _land_hit(main, mate, dummy, _aim(64.0, {"magic": true, "element": AttackDef.Element.FIRE, "element_effects": mate.skills[i].element_effects}))
+			box = await _land_hit(main, mate, dummy, _aim(64.0, {"magic": true, "elements": [AttackDef.Element.FIRE], "element_effects": mate.skills[i].element_effects}))
 			either = either and box != null and dummy.has_ailment("burn") and applied == [[dummy, "burn", mate]]
 		_check(seared, "MOVE EFFECTS: ...the player's summon is on the receiving end like the player - a monster's flagged Fire hit sets it burning")
 		_check(either, "MOVE EFFECTS: ...a summon's own moves are the player's side as before - both its Fire shots burn the monster, the flagged one and the unflagged one alike")
@@ -37475,7 +38191,7 @@ func _test_sorceress_skills() -> void:
 	var h := SkillDB.attack(heavy, 1)
 
 	# ---- 重击: 魔法伤害的一下, 当场击倒(不击飞); 霸体的只掉血
-	_check(h.magic and h.element == AttackDef.Element.NONE and h.kind == AttackDef.Kind.MELEE and h.area != null and h.area.shape == HitArea.Shape.CIRCLE
+	_check(h.magic and h.elements.is_empty() and h.kind == AttackDef.Kind.MELEE and h.area != null and h.area.shape == HitArea.Shape.CIRCLE
 		and h.area.offset == Vector2(131.0, 0.0) and h.area.size == Vector2(131.0, 131.0) and is_equal_approx(h.down, 1.2) and is_equal_approx(h.launch, 0.0) and h.damage == 140,
 		"HEAVY STRIKE: one magic strike without an element - a circle of radius 131 about a point 131 px ahead, 140% damage, it knocks down (down 1.2 s, no launch)")
 	var fallen := _dummy(main, 150.0)

@@ -60,8 +60,9 @@ extends RefCounted
 ##                        精英 / Boss 读条的时候 HUD 顶上报一条"某某 正在施放 某技能"(普通怪只有姿势)
 ##       cast_armor       可选(任务 70), 读条期间霸不霸体, 要和 cast_time 一起写: true = 读条期间霸体(挨打不断)/ false = 读条期间不霸体
 ##                        (常驻霸体(armor)的 Boss 读条时也打得断)。不写 = 照这一招的 armor 和怪自己的 armor
-##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性。这一招的每一段都是这个属性,
-##                        伤害减完防御之后、乘暴击之前乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)。写错了报错并按无属性算
+##       element          可选: 这一招的伤害是什么属性: fire / ice / light / dark(和 DNF 的属性攻击一样), 不写 = 无属性; 任务 82 起能写几种(数组)。
+##                        这一招的每一段都是这些属性, 伤害减完防御之后、乘暴击之前乘 (1 + (怪的属强 - 人物的属抗) / 220)(见 Entity.damage_taken)——
+##                        几种属性的按差值最高的那一种算(DNF 的多属性攻击吃最高的属强)。写错了报错并按无属性算
 ##       element_effects  可选(任务 77), true = 这一招自带它的属性的附加效果(character.json 的 combat.element.effects: 火有几率灼烧 / 冰有几率霜冻、小几率冻结 / 光有几率眩晕 /
 ##                        暗有几率穿透魔法护盾; 打灼烧中的目标暴击率也加火的那几点): 和人物这一边的带属性攻击一个规矩, 每一段都带, 判定段上自己写了同一种异常状态的不再掷
 ##                        (见 BattleSpace._resolve)。不写 = 不自带, 异常状态照旧写在下面判定段的 ailment 上(真表里的招都是这样)。
@@ -675,11 +676,11 @@ static func _parse_move(v, label: String, keys: Array, checked := false) -> Atta
 		else:
 			move.cast_armor = 1 if e["cast_armor"] else 0
 	move.magic = _flag(e.get("magic", false), "%s 的 magic" % label)
-	move.element = _parse_element(e, label)
+	move.elements = AttackDef.parse_elements(e.get("element"), label, _fail)
 	# 自带属性的附加效果(任务 77): 写了 element_effects: true 的招才掷 combat.element.effects(人物这一边的招不用写、都自带)。
 	# 写了 true 却没有属性可带的(没写 element / 写坏了): 报一条、当没写
 	move.element_effects = _flag(e.get("element_effects", false), "%s 的 element_effects(自带属性的附加效果)" % label)
-	if move.element_effects and move.element == AttackDef.Element.NONE:
+	if move.element_effects and move.elements.is_empty():
 		_fail("%s 写了 element_effects: true(自带属性的附加效果)却没写 element(属性): 没有属性可带, 当没写" % label)
 		move.element_effects = false
 	move.sound = AudioDB.parse_sound(e["sound"], "%s 的 sound" % label, _fail) if e.has("sound") else {}
@@ -982,16 +983,6 @@ static func _parse_immune(v, where: String) -> PackedStringArray:
 			result.append(kind)
 	return result
 
-## 一招的属性(配置里的 element, 可选): fire / ice / light / dark(ItemDB.ELEMENTS)。不写、写错了按无属性算(写错了报错)
-static func _parse_element(e: Dictionary, label: String) -> AttackDef.Element:
-	if not e.has("element"):
-		return AttackDef.Element.NONE
-	var id := str(e["element"])
-	if ItemDB.element_index(id) < 0:
-		_fail("%s 的 element 只能是 %s(不写 = 无属性): '%s'" % [label, str(ItemDB.ELEMENTS), id])
-		return AttackDef.Element.NONE
-	return AttackDef.element_of(id)
-
 ## 判定段上的异常状态(ailment): {kind, chance: 发动几率(%), time: 持续几秒, damage: 每秒掉攻击力的百分之几(持续伤害才有), level: 异常等级(不写就没有)}。
 ## 数值是普通的数(怪物的招没有等级), 字段的意思和规则见 AilmentDB 的文件头。没写、读不出来的(kind 不是表里的一种 / 持续伤害没写伤害)是空字典;
 ## 写坏了的值换成能用的(几率 100、持续 1 秒、超过 100 的几率夹到 100)。
@@ -1093,7 +1084,7 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	a.lunge = move.lunge
 	a.super_armor = move.super_armor
 	a.magic = move.magic
-	a.element = move.element
+	a.elements = move.elements.duplicate()
 	a.element_effects = move.element_effects   # 自带属性的附加效果(任务 77): 和属性一样是整招的, 每一段都带
 	a.back = float(hit.get("back", 0.0))   # 背击 / 浮空的加成、这一段带的持续伤害会暴击(任务 78): 召小弟 / 增益的段没有这三样
 	a.aerial = float(hit.get("aerial", 0.0))
