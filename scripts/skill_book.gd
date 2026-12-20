@@ -35,7 +35,7 @@ var sp_total := 0
 var ranks: Dictionary = {}
 ## 技能栏: 每一格放的技能 id, "" = 空着
 var hotbar: PackedStringArray = []
-## 技能 id -> 这一下的冷却 {"end": 什么时候可以再用(游戏时间, 秒; 见 _now), "total": 一共多长(秒, 冷却缩减算进来的; 技能栏的遮罩按它算)}。
+## 技能 id -> 这一下的冷却 {"start": 哪一帧开始走的(帧数, 见 _now), "total": 一共多长(秒, 冷却缩减算进来的; 技能栏的遮罩按它算)}。
 ## 走完了的条目留着(读到 0 就是好了), 清空 / 重置 / 读档的时候才整个没了
 var _cooldowns: Dictionary = {}
 ## 冷却时间的倍率: 1 = 技能表里的冷却。人物的属性变了的时候 Player._refresh_stats 设(见 cooldown_scale_of); 出手那一刻取一次
@@ -312,7 +312,7 @@ func passive_stats() -> Dictionary:
 func cooldown_left(id: String) -> float:
 	if not _cooldowns.has(id):
 		return 0.0
-	return maxf(0.0, float(_cooldowns[id]["end"]) - _now())
+	return maxf(0.0, float(_cooldowns[id]["total"]) - _since(float(_cooldowns[id]["start"])))
 
 ## 这个技能现在这一下冷却一共多长(秒): 没放过的 / 重置过的是 0。冷却中人物的冷却缩减变了它也不变(出手那一刻定下来的)
 func cooldown_total(id: String) -> float:
@@ -326,7 +326,7 @@ func cooldown_time(def: SkillDef) -> float:
 
 func start_cooldown(def: SkillDef) -> void:
 	var total := cooldown_time(def)
-	_cooldowns[def.id] = {"end": _now() + total, "total": total}
+	_cooldowns[def.id] = {"start": _now(), "total": total}
 
 ## 冷却缩减 / 冷却恢复速度(都是百分比: 装备 + 被动 + 增益 - 减益的合计)合出来的冷却倍率(任务 67, 和 DNF 一样)。
 ## 冷却缩减: 冷却乘 (1 - 缩减 / 100)。冷却恢复速度: 冷却走得更快, 再除以 (1 + 速度 / 100)(+25% 相当于缩减 20%)。
@@ -360,6 +360,16 @@ func reset_cooldowns_except(keep: String) -> int:
 			n += 1
 	return n
 
-## 游戏时间(秒): 按物理帧数算, 无头运行和固定帧率下结果也一样
+## 游戏时间: 第几个物理帧(整数, 存成 float)。按物理帧数算, 无头运行和固定帧率下结果也一样。
+## 时刻按帧数记、相减之后才除成秒(_since): 各自除成秒再相减的话两个商各自舍入, 冷却刚到点的那一帧会剩下 1e-14 那样的残差、或者早一帧归零,
+## 差到哪一边看起点是第几帧(见 Player._now)
 func _now() -> float:
-	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+	return float(Engine.get_physics_frames())
+
+## 从 t0(帧数)到现在过了几秒
+func _since(t0: float) -> float:
+	return (_now() - t0) / float(Engine.physics_ticks_per_second)
+
+## 直接写一条冷却(测试 / 截图摆局面用): 一共 total 秒, 现在还剩 left 秒
+func set_cooldown(id: String, total: float, left: float) -> void:
+	_cooldowns[id] = {"start": _now() - (total - left) * float(Engine.physics_ticks_per_second), "total": total}

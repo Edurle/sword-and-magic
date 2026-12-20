@@ -23,8 +23,9 @@ var exp := 0
 var gold := 0
 ## 捡起来的战利品: 物品 id -> 个数(字典按第一次捡到的先后排)
 var loot: Dictionary = {}
+## 起跑 / 通关的时刻记的是第几个物理帧(见 _now), 相减之后才除成秒
 var started_at := 0.0
-## 通关的时刻(游戏时间, 秒); 还没通关是 -1
+## 通关的那一帧; 还没通关是 -1
 var cleared_at := -1.0
 
 func _init(p_def: GameData.DungeonDef, p_difficulty: GameData.DifficultyDef, p_level: int) -> void:
@@ -44,9 +45,10 @@ func finish() -> bool:
 	changed.emit()
 	return true
 
-## 用了多久(秒): 通关之后停在通关那一刻
+## 用了多久(秒): 通关之后停在通关那一刻。两个时刻按帧数相减、最后才除成秒: 各自除成秒再相减的话, 两个商各自舍入,
+## 有的起点上 120 帧会得到 1.9999999999999964——time_text 的 int() 一下就成了 0:01(测试单独跑 / 并行跑的时候起点哪一帧不一定)
 func seconds() -> float:
-	return maxf((cleared_at if finished() else _now()) - started_at, 0.0)
+	return maxf((cleared_at if finished() else _now()) - started_at, 0.0) / float(Engine.physics_ticks_per_second)
 
 ## 用时写成 m:ss
 func time_text() -> String:
@@ -82,6 +84,6 @@ func add_gold(amount: int) -> void:
 	gold += amount
 	changed.emit()
 
-## 游戏时间(秒): 按物理帧数算, 无头运行和固定帧率下结果也一样
+## 游戏时间: 第几个物理帧(整数, 存成 float)。按物理帧数算, 无头运行和固定帧率下结果也一样
 static func _now() -> float:
-	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+	return float(Engine.get_physics_frames())

@@ -105,7 +105,7 @@ var bag: Dictionary = {}
 var equipped: Dictionary = {}
 ## 快捷栏, null = 空格
 var quick: Array[ItemStack] = []
-## 物品 id -> 什么时候可以再用(游戏时间, 秒; 见 _now)
+## 物品 id -> {"start": 哪一帧开始走的(帧数, 见 _now), "total": 一共多长(秒)}
 var _cooldowns: Dictionary = {}
 ## 身上有多少金币; 最多 ShopDB.gold_max()
 var gold := 0
@@ -554,14 +554,21 @@ func buyback_of(shop_id: String) -> Array:
 # ---------------------------------------------------------------- 冷却
 ## 这个道具还要等多久才能再用(秒)。冷却按道具记: 同一种药水, 物品栏里的和快捷栏里的共用一个冷却
 func cooldown_left(id: String) -> float:
-	return maxf(0.0, float(_cooldowns.get(id, 0.0)) - _now())
+	if not _cooldowns.has(id):
+		return 0.0
+	return maxf(0.0, float(_cooldowns[id]["total"]) - _since(float(_cooldowns[id]["start"])))
 
 func start_cooldown(def: ItemDef) -> void:
-	_cooldowns[def.id] = _now() + def.cooldown
+	_cooldowns[def.id] = {"start": _now(), "total": def.cooldown}
 
-## 游戏时间(秒): 按物理帧数算, 无头运行和固定帧率下结果也一样
+## 游戏时间: 第几个物理帧(整数, 存成 float)。按物理帧数算, 无头运行和固定帧率下结果也一样。
+## 时刻按帧数记、相减之后才除成秒(_since), 不各自舍入(见 Player._now)
 func _now() -> float:
-	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+	return float(Engine.get_physics_frames())
+
+## 从 t0(帧数)到现在过了几秒
+func _since(t0: float) -> float:
+	return (_now() - t0) / float(Engine.physics_ticks_per_second)
 
 # ---------------------------------------------------------------- 合计 / 整理
 ## 身上装备的属性合计: 键 -> 数值(没有加成的键不在里面)。装备自己的 + 强化的加成 + 生效的套装效果;

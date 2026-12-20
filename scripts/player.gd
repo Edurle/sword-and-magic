@@ -720,7 +720,7 @@ func cast_time(def: SkillDef) -> float:
 	return def.cast_time / _speed_of(def)
 
 ## 技能真的放出去了(没有读条的: 出手那一刻; 读条的: 读完那一刻): 增益给自己上增益、发 skill_cast(声音 / 脚下的光环 / 回血的飘字, 见 main.gd)、
-## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的得一枚纹章。读条被打断的技能走不到这里
+## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的每种得一枚纹章(任务 82 起能带几种; 属性攻击带来的不算——那是人物的不是技能的)。读条被打断的技能走不到这里
 func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 	var healed := 0
 	if def.type != SkillDef.Type.ATTACK:
@@ -1064,7 +1064,7 @@ func _tick_special(delta: float) -> void:
 		gain_special(float(_special_gain["per_second"]) * delta)
 		if _overheat_left > 0.0 or _phase != Phase.NONE:
 			return   # 这一下满了、过热了 / 进渴战了: 条停在满的, 下面的衰减不再跑
-	if _special_decay_per_second > 0.0 and _now() - _special_gained_at >= _special_decay_after:
+	if _special_decay_per_second > 0.0 and _since(_special_gained_at) >= _special_decay_after:
 		special = maxf(special - _special_decay_per_second * delta, 0.0)
 
 ## 命中结算完(BattleSpace 发的): 打中一下涨 hit, 这一下把怪打死再涨 kill; 被打中一下涨 hurt。
@@ -1231,8 +1231,7 @@ func _queue_inputs() -> void:
 		# 这一阵有新按下的: 之前等着的那个不等了——接着按的键在下面 / _use_button 里重新对指令, 点一下方向的到时间也不要了(见 _use_pending_command)
 		_pending = {}
 	# 指令只看最近 window 秒里按的, 太旧的扔掉(列表不会一直变长)
-	var limit := t - SkillDB.command_window()
-	while not _presses.is_empty() and float(_presses[0]["time"]) < limit:
+	while not _presses.is_empty() and _since(float(_presses[0]["time"])) > SkillDB.command_window():
 		_presses.pop_front()
 	if _in_basic_step():
 		# 普攻 / 跑攻的一段里: 技能栏的键 / 跳跃键 / 重击键对上了学了强制(或者不用学强制就能取消)的技能(那一格 / 指令)就缓冲它, 到了 cancel_from 强制取消这一下
@@ -1362,7 +1361,7 @@ func _basic_attack() -> void:
 		start_attack(dash_attack)
 		return
 	var step := 0
-	if _combo_step >= 0 and _combo_step + 1 < basic_combo.size() and _now() - _combo_ended_at <= SkillDB.combo_hold():
+	if _combo_step >= 0 and _combo_step + 1 < basic_combo.size() and _since(_combo_ended_at) <= SkillDB.combo_hold():
 		step = _combo_step + 1
 	_start_step(step)
 
@@ -1442,7 +1441,7 @@ func _command_prefix(other: SkillDef, at_least: int) -> bool:
 ## 站着能动手就直接放; 普攻 / 跑攻的一段里就当强制取消缓冲(到了 cancel_from 接出来, 见 _use_queued)。放不放得出来由 _cast_skill 照常查(MP 不够的一样报 Not enough MP);
 ## 这期间按过别的键 / 动不了手的早就丢了(见 _queue_inputs / _attack_over)
 func _use_pending_command() -> void:
-	if _pending.is_empty() or _now() - float(_pending["time"]) < SkillDB.command_window():
+	if _pending.is_empty() or _since(float(_pending["time"])) < SkillDB.command_window():
 		return
 	var def: SkillDef = _pending["def"]
 	_pending = {}
@@ -1483,9 +1482,19 @@ func _command_matches(def: SkillDef, upto := 0) -> bool:
 			return false
 	return true
 
-## 游戏时间(秒): 按物理帧数算, 和技能冷却一个钟
+## 游戏时间: 第几个物理帧(整数, 存成 float), 和技能冷却一个钟。时刻都按帧数记, "过了多久"用 _since / _span(相减之后才除成秒):
+## 各自除成秒再相减的话两个商各自舍入, 正好卡在边界上的那一帧(连击窗口刚过期、双击的第二下刚超时)会差一丁点, 差到哪一边看起点是第几帧——
+## 测试按次序跑的时候起点固定、一直没露馅, 单独跑 / 并行跑的时候起点不一定(RunLog 那一把钟就是这么红的: 120 帧读成 1.9999999999999964 秒)
 static func _now() -> float:
-	return Engine.get_physics_frames() / float(Engine.physics_ticks_per_second)
+	return float(Engine.get_physics_frames())
+
+## 从 t0 到现在过了几秒(t0 是帧数)
+static func _since(t0: float) -> float:
+	return _span(t0, _now())
+
+## 从 t0 到 t1 过了几秒(两个都是帧数)
+static func _span(t0: float, t1: float) -> float:
+	return (t1 - t0) / float(Engine.physics_ticks_per_second)
 
 # ---------------------------------------------------------------- 冲刺 / 跑攻
 ## 现在是不是在冲刺中(和 DNF 一样: 双击并按住左 / 右方向键, 见 _tick_dash)。状态还是跑动 / 跳跃, 只是速度、画面不一样
@@ -1525,7 +1534,7 @@ func _note_dash_taps() -> void:
 	for action: String in SkillDB.DASH_ACTIONS:
 		if not Input.is_action_just_pressed(action):
 			continue
-		var again: bool = str(_dash_tap.get("dir", "")) == action and t - float(_dash_tap.get("time", -INF)) <= SkillDB.dash_window()
+		var again: bool = str(_dash_tap.get("dir", "")) == action and _span(float(_dash_tap.get("time", -INF)), t) <= SkillDB.dash_window()
 		_dash_tap = {"dir": action, "time": t, "again": again}
 
 ## 后摇取消(和 DNF 一样, 任务 68): 攻击动作里每帧开头看一眼(_tick_behavior 在攻击状态里不跑, 动作本来只能播完)——
@@ -1571,7 +1580,7 @@ func _dir_held() -> bool:
 ## 刚才是不是双击了 action: _dash_tap 记的最新一下是同一个方向、是双击的第二下、距现在不超过 dash.window(后摇取消的那一刻起跑用, 见 _tick_recovery)
 func _fresh_double(action: String) -> bool:
 	return bool(_dash_tap.get("again", false)) and str(_dash_tap.get("dir", "")) == action \
-		and _now() - float(_dash_tap.get("time", -INF)) <= SkillDB.dash_window()
+		and _since(float(_dash_tap.get("time", -INF))) <= SkillDB.dash_window()
 
 ## 冲刺的时候(在地上)播冲刺的循环: 状态还是跑动, Entity._enter_state 播的是跑动的动画, 这里换掉;
 ## 冲刺一结束、人还在跑 / 站着的话换回原来的(状态没变, Entity 不会自己重播)

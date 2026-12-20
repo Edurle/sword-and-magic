@@ -43,6 +43,8 @@ extends Node
 ## + 多语言的自动化测试(无头运行, 不需要窗口):
 ##   godot --headless --path . --fixed-fps 60 res://tests/run_tests.tscn
 ##   调试的时候只跑其中一个(开头的准备和结尾的收拾照旧): 在后面加 -- --only=_test_xxx
+##   整套并行跑(几分钟的事缩成十几秒): python3 tools/run_tests.py——次序在下面的 SUITE 里, 每个测试要能单独跑
+##   -- --list 列出次序、-- --timing 打出每个测试用了多久, 是给并行的那一层用的
 ## 作为普通场景启动, 这样编辑器 / 游戏环境与正常运行时完全一致。
 
 ## 单房间布局: 没有门, 碰撞规则的测试只关心规则本身
@@ -54,6 +56,10 @@ const BOSS := Vector2i(0, -1)
 
 var _checks := 0
 var _failures := 0
+## 这一次跑过的测试各用了几秒([测试名, 秒], 按跑的次序)
+var _times: Array = []
+## 按改动选测试的追踪器(tests/test_trace.gd): 只在 tools/test_map.py 拷出来的那一份工程里注册成了自动加载, 真的工程里是 null
+var _trace: Node = null
 var _test_def: GameData.DungeonDef = null
 ## 物品栏窗口(右下角)外面的一个点: 左上角说明面板的下面
 const OUTSIDE := Vector2(400.0, 250.0)
@@ -66,6 +72,7 @@ const UNIT_EN_SIZE := Vector2(59.0, 47.0)
 const UNIT_ZH_SIZE := Vector2(55.0, 59.0)
 
 func _ready() -> void:
+	_trace = get_node_or_null("/root/TestTrace")
 	_run.call_deferred()
 
 func _check(cond: bool, what: String) -> void:
@@ -2059,7 +2066,131 @@ func _use_class_special(special: Variant, erase := false) -> void:
 	JobDB._loaded = true   # 先标上再解析(和 ensure_loaded 一个顺序): 解析中途的查询不会把真表读回来
 	JobDB._parse(data)
 
+## 整套的次序: 一组 = [整套跑的时候打在 === 里的那一句, 这一组里的测试名...], 按这个次序跑, 新加的测试登记在这里。
+## 每个测试要能离开前后的测试单独跑(-- --only=它自己): tools/run_tests.py 并行跑的时候它被分到哪个进程、前后是谁都不一定。
+## 真要靠着前面测试留下来的局面, 自己开头先摆出来(_test_windows 第一条那样); 开头的预热见 _warm_up
+const SUITE: Array = [
+	["dungeon layout generation", "_test_layout"],
+	["rooms connect by their anchor cells (task 62)", "_test_map_layout"],
+	["lanes config", "_test_lanes"],
+	["sprite bbox", "_test_bounds"],
+	["movement: characters pass through, terrain blocks", "_test_terrain"],
+	["hit rule", "_test_hit_rule"],
+	["ground range: shapes, config (task 64)", "_test_hit_area_math", "_test_hit_area_config"],
+	["ground range: rules, monster AI, HUD (task 64)", "_test_hit_area_rules", "_test_monster_depth", "_test_hit_area_ui"],
+	["jump vs low / tall attacks", "_test_jump"],
+	["death & respawn", "_test_death_respawn"],
+	["dungeon: doors, room change, locked doors, clear", "_test_dungeon"],
+	["dungeon minimap (task 62): one box per room side by side, flat links, boss red / elite orange", "_test_minimap"],
+	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
+	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],
+	["battle registry: a freed room leaves no stale entries", "_test_registry"],
+	["game flow: town -> area -> dungeon -> back to town", "_test_flow"],
+	["town with several districts", "_test_town"],
+	["town minimap: the top-right panel in town - district boxes, links that can be walked, gate / shop markers, hovering, following the player and the language", "_test_town_map", "_test_town_gates", "_test_scale_layout"],
+	["move speed: the character table's move_speed, every monster's halved speed, how fast the player and monsters really walk", "_test_move_speed"],
+	["dungeon level: monsters get stronger with the dungeon's level", "_test_monster_level"],
+	["leaving a dungeon while dead", "_test_dead_return"],
+	["world map: its config, what a difficulty does to monsters / exp / drops, choosing a dungeon on it", "_test_world_config", "_test_unlock_config", "_test_difficulty", "_test_world_map", "_test_continent_map", "_test_unlock"],
+	["town config: the town and its districts read from towns.json, its validation, the fallback town", "_test_town_config"],
+	["monsters: the monster table, which monsters a dungeon spawns, what the rooms really contain", "_test_monsters_config", "_test_monster_spawns", "_test_spawn_rules", "_test_spawn_config", "_test_monster_rooms", "_test_spawn_layout"],
+	["items: config, inventory rules, gear and consumables, the inventory UI; equipment upgrades: durability / repair, reinforcing, disassembling, sets, expansion", "_test_items_config", "_test_consumables_config", "_test_inventory", "_test_items_player", "_test_consumables", "_test_item_ui", "_test_gear_config", "_test_gear_rules", "_test_gear_battle", "_test_gear_ui"],
+	["drops: config, rolling, loot on the ground, picking up, throwing items away, loot left in a room", "_test_drops_config", "_test_drops_roll", "_test_drops_ground", "_test_drops_pickup", "_test_drops_ui", "_test_drops_rooms"],
+	["breakables: the config, what rooms place, who can break them, what they drop", "_test_breakables_config", "_test_breakables"],
+	["events: the event table and the dungeon configs, event rooms in the scene (the chest, the merchant and its shop in a dungeon, healing, the wager, the order of X), the banner / floating lines / Chinese", "_test_events_config", "_test_events_rules", "_test_events_ui"],
+	["skills: config, the skill book, casting / passives / buffs, the skill UI", "_test_skills_config", "_test_skill_book", "_test_skills_player", "_test_skills_ui", "_test_skill_reset"],
+	["combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions", "_test_combo", "_test_commands", "_test_command_options"],
+	["dash: double-tapping a direction to run, the dash attack (J while dashing), the running jump", "_test_dash"],
+	["force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt", "_test_cancel_armor"],
+	["knockdown: getting launched ends in lying on the ground, getting up is invincible, hitting a downed target", "_test_knockdown"],
+	["crit / accuracy / evasion / casting speed: Miss, critical hits, level suppression, motions following attack speed or casting speed", "_test_crit_accuracy"],
+	["critical damage: the base is 150% plus the crit_dmg stat for physical and magic alike, and the critical multiplier is the last step of the damage", "_test_crit_damage", "_test_crit_final_config", "_test_crit_final_rules", "_test_crit_final_ui"],
+	["damage reduction (task 79): the dmg_reduce stat cuts damage taken by a percentage - after the back-attack / aerial bonuses, before the critical multiplier; capped at combat.damage_reduction.max (75, like DNF); gear / buffs / debuffs / the monster table", "_test_reduction_config", "_test_reduction_rules", "_test_reduction_ui"],
+	["combo counter & damage numbers: hits the player's side lands add up under the top-right map and time out (config, rules, UI, Chinese / English); a critical hit's number is red and bigger", "_test_combo_counter"],
+	["digit images: damage numbers and the combo count are built from pictures of the digits (data/digits.json) - physical red / magic orange / swallowed by a shield white, critical hits bigger, the combo count pops on every hit, the unit hit / 击 as pictures, whatever is not configured falls back to the font", "_test_digits_config", "_test_digits_rules", "_test_digits_ui"],
+	["skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips)", "_test_objects_config", "_test_strike", "_test_projectile_field", "_test_debuffs", "_test_summons", "_test_air_skills", "_test_objects_ui"],
+	["elements & ailments: elemental strengthening / resistance, status ailments - burn / poison, stun, freeze, root (config, rules, UI)", "_test_elements_config", "_test_ailments_config", "_test_elements", "_test_ailments", "_test_ailments_ui"],
+	["shields: absorb shields with a fixed amount (they break when it is used up) - the default amount, how a shield is written in the config (buff skills, buff potions, monster entries), absorbing / breaking / the hit that breaks it, status icons / glow / floating text / tooltips", "_test_shields_config", "_test_shields_rules", "_test_shields_ui"],
+	["shields by hits & layers (task 80): a shield that blocks N hits whatever their damage, shields in layers (the outer layer first, the next one starts full) - hits / layers in the config and their validation, rules, status icons / floating text / tooltips", "_test_shield_hits_config", "_test_shield_hits_rules", "_test_shield_hits_ui"],
+	["shield sources (task 81): shields from lasting sources - worn gear / learned passives / traits (time, cooldown, when hit, one record per source) and shields carried by a monster's buff - the config and its validation, rules, status strip / tooltips / names above monsters", "_test_shield_sources_config", "_test_shield_sources_rules", "_test_shield_sources_ui"],
+	["heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI)", "_test_heat_config", "_test_heat_rules", "_test_heat_ui"],
+	["sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI)", "_test_sigils_config", "_test_sigils_rules", "_test_sigils_ui"],
+	["will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI)", "_test_will_config", "_test_will_rules", "_test_will_ui"],
+	["spine: Spine skeletons for the player and monsters (config, rules) - the runtime is not shipped, these are skipped without it", "_test_anim_base", "_test_spine_config", "_test_spine_rules"],
+	["picture: one picture as a monster's look (task 65) - the config, poses / facing / timing / hurt box of a picture, the Sylvana rosters", "_test_picture_config", "_test_picture_anim", "_test_picture_world"],
+	["sorceress: the sorceress's task-66 spells - commands as key sequences (heavy key, wait a step, cancel without Force), range tiers, element effects (burn / frost / pierce), the six skills, their looks and UI", "_test_sorceress_config", "_test_sorceress_commands", "_test_sorceress_elements", "_test_sorceress_skills", "_test_sorceress_ui"],
+	["skill fx (task 113): the sorceress's effect scenes - painted shapes moved by Godot: the seven scenes and their three shaders (shared include, which uniforms they take, lifetimes, no pure white), SkillFx's clock (a material per instance, t / k / since_beat pushed each physics frame, beat, letting go) and the painted layers following it (flipping pictures, overshoot, late tint, flicker, squash)", "_test_skill_fx_config", "_test_skill_fx_timing", "_test_skill_fx_layer", "_test_skill_fx_rules"],
+	["recovery cancel (task 68): once an attack / skill is past its cancel point a direction pressed since it began ends the rest of the motion - walking, dashing out of it, chaining / forced skills still first, buffs and cancel_from: false skills excepted; the config and its validation", "_test_recovery_cancel_config", "_test_recovery_cancel"],
+	["cast bars (task 70): moves and skills written with cast_time stand and cast first - the motion starts when the bar is full, hits with a hurt reaction and control ailments break it, armour holds it; monsters announce at the start of the cast; the HUD's cast bar, the tooltip's cast time, the stance line; the config and its validation", "_test_cast_config", "_test_cast_rules", "_test_cast_ui"],
+	["underlings (task 72): monsters that call underlings of their own - a summon segment in a monster's move and the underling row (underling: true); team = monsters, strengthened like a spawned monster at its master's level, counted for clearing the room, its own exp / drops, life span / the master's death / stay, a cap per master that is only topped up, spots around the master, tag / status count; the config and its validation", "_test_underling_config", "_test_underling_rules", "_test_underling_ui"],
+	["skill triggers, buffs and levels (task 73): monster skills with a trigger - own HP under a line, a mate short of HP, the target airborne / down, after being struck, after the player casts - support segments that buff / heal the caster's side, and per-move levels with [level-1 value, per level] numbers; config, rules, UI", "_test_trigger_config", "_test_trigger_rules", "_test_support_config", "_test_support_rules", "_test_support_ui", "_test_move_level_config", "_test_move_level_rules"],
+	["monster positioning (task 74): one post per monster hunting the same target - the first on the target's line, later ones one row off on either side with the sides kept even (flanking / circling behind), switching to the post's row first and closing along it; posts that fit, given up and swapped; striking from a post, narrow / short moves, walls, no post left, obstacles, a changed target; ranged monsters backing off diagonally; the debug overlay's marks; the config and its validation", "_test_ai_config", "_test_ai_posts", "_test_ai_retreat", "_test_ai_ui"],
+	["ground range wrap-up (task 75): attack_range derived from the longest move, a class's hurt radius, traps meeting the hurt circle; lunge left out of the strike condition (config, rules)", "_test_reach_config", "_test_reach_rules"],
+	["monsters that do not walk (task 76): ai.walk in the monster table (config, rules - no chasing / wandering / posts / backing off, striking in place, summoned ones too) and a hovering picture monster dropping to the ground when knocked down or dead, its box with it", "_test_still_config", "_test_still_rules", "_test_hover_rules"],
+	["monster moves carrying the element's effects (task 77): element_effects on a monster's move - a hit on the player / the player's summons rolls the element's own effects (Burn / Frost and Freeze / Stun / piercing a magic shield, a better crit on a burning player), no second roll of an ailment the segment names, moves without it roll nothing; shots, underlings, real moves flagged in memory, a summon's own moves as before; the config and its validation, the UI", "_test_move_effects_config", "_test_move_effects_rules", "_test_move_effects_ui"],
+	["monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table", "_test_monster_moves_config", "_test_monster_moves"],
+	["character: config, exp & levels, attributes, the character UI", "_test_character_config", "_test_character_levels", "_test_regen", "_test_character_stats", "_test_character_ui"],
+	["vitals HUD: the bottom row with HP / MP / special ability bars, the special ability gauge and its config", "_test_special_config", "_test_vitals_hud"],
+	["monster tags: name / level / layered HP bar above a monster, the elite / boss big bar, the entry banner", "_test_monster_tags"],
+	["clear results: the run log (exp / loot / time), the results window, its three ways out, the world map after a clear", "_test_clear_screen", "_test_cooldown_reset"],
+	["cooldown reduction (task 67): Cooldown Reduction / Cooldown Recovery Speed stats and the cap in the config, the cooldown scale (multiplicative / divisive, 70% cap, debuffs stretch), reset-cooldown items and skills, the skill slot cover / tooltip / character window / item tooltip", "_test_cooldown_reduction_config", "_test_cooldown_reduction_rules", "_test_cooldown_reduction_ui"],
+	["gold & shops: the config, the wallet, buying / selling / buying back, gold on the ground, the shop window", "_test_shop_data", "_test_gold_ground", "_test_shop_ui"],
+	["quests & achievements: the config (quests / achievements / the NPCs / unlock conditions), the rules (taking / progress / turning in / dailies / caps / past quests / achievements), dungeon events and unlocks, the quest window / tracker / NPC talk, the save", "_test_quests_config", "_test_quests_rules", "_test_quests_battle", "_test_quests_unlock", "_test_quests_ui", "_test_quests_save"],
+	["jobs & traits: the class table, advancement & awakening (by quests), skills by class, the command lock, traits (QP / TP) - config and rules", "_test_jobs_config", "_test_jobs_rules", "_test_traits_config", "_test_traits_rules", "_test_skill_lock"],
+	["windows: dragging, raising, panels yielding to them, tooltips; the skill tree scrolling; remembered placements", "_test_windows", "_test_skill_tree_scroll", "_test_window_settings"],
+	["save: the save file and its checks, autosaving, starting from a save, the character select screen", "_test_gear_save", "_test_reset_save", "_test_save_data", "_test_save_game", "_test_title_screen", "_test_save_slots"],
+	["jobs & traits: the UI - the character window's class row, the skill tree by class and the command lock, the trait window, advancement and TP announced, a language switch", "_test_jobs_ui"],
+	["settings: the switches and the key bindings (what can be rebound, swapping keys, every action keeps a key, the settings file); the system menu (Esc) and the options window; the dungeon status panel's switch and hotkey", "_test_settings", "_test_system_menu", "_test_status_panel"],
+	["i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice", "_test_i18n_tables", "_test_i18n_switch"],
+	["i18n: plural strings pick their form by the count; the way numbers are written follows the language", "_test_i18n_plural", "_test_i18n_numbers"],
+	# [resources begin]
+	["resources: pictures - the visual spec, ArtNode and ArtFx, icons cut from drop pictures, picking a backdrop or music by room", "_test_art", "_test_backdrop"],
+	["resources: the obstacle table, pictures for props and gates, obstacles and traps placed in rooms", "_test_obstacles", "_test_traps_config", "_test_traps"],
+	["resources: effects - the effect table and which effect plays when; audio - the tables, volumes, playing sounds and voice lines, the music of each place", "_test_fx", "_test_audio"],
+	["resources: the UI skin (font, cursor, nine-patch panels and buttons, bar fills, the options window volume sliders); drop pictures, icons, gold, portraits and the character screen backdrop", "_test_ui_skin", "_test_drops_art"],
+	# [resources end]
+]
+
+## 各张表先按真的配置读一遍。整套按次序跑的时候, 排在前面的测试早就把它们读进来了; --only 单独跑的那一个、并行跑的时候
+## 每个进程排头的那一个是进程里的第一个: 先把某张表换成探针再生成场景的测试(掉落 / 怪物的走位那些), 不预热的话
+## MonsterDB / WorldDB / SkillDB 要到那时才第一次读、对着探针表校验, 报一片没用处的警告(单独跑 _test_drops_ground 是 52 条、
+## _test_ai_posts 是 356 条)。次序同重读配置的那一条(被问到的先读); 新加一张表在这儿补一行
+func _warm_up() -> void:
+	for db in [CharacterDB, ItemDB, GearDB, AilmentDB, MonsterDB, DropDB, SkillDB, JobDB, TraitDB, QuestDB, AchievementDB, WorldDB, TownDB, ShopDB,
+			EventDB, BreakableDB, ObstacleDB, TrapDB, FxDB, AudioDB, VoiceDB, DigitDB, SkinDB]:
+		db.ensure_loaded()
+
+## 跑一个测试, 记下它用了几秒(-- --timing 的时候末尾打出来: tools/run_tests.py 下一次按这些数分给各个进程)。
+## 有追踪器的时候(拷出来的那一份工程里): 这个测试跑的时候进过哪些函数, 跑完打一行 TRACE——tools/test_map.py 按它记"哪个测试依赖哪些函数"
+func _run_test(name: String) -> void:
+	var t0 := Time.get_ticks_usec()
+	if _trace != null:
+		_trace.begin()
+	await call(name)
+	_times.append([name, (Time.get_ticks_usec() - t0) / 1000000.0])
+	if _trace != null:
+		_trace.dump(name)
+
+## -- --timing: 每个测试用了多久(测试名 + Tab + 秒), 打在汇总那一行的前面
+func _print_timings() -> void:
+	if not _flag_wanted("--timing"):
+		return
+	print("=== timings (s) ===")
+	for t in _times:
+		print("%s\t%.3f" % [t[0], t[1]])
+
+## 命令行 -- --xxx 有没有带(用户参数, -- 之后的那一些)
+func _flag_wanted(flag: String) -> bool:
+	return flag in OS.get_cmdline_user_args()
+
 func _run() -> void:
+	# -- --list: 只把整套的次序列出来(一行一个: 测试名 + Tab + 它那一组的标题), 什么都不读、不动任何文件、不跑
+	if _flag_wanted("--list"):
+		for group in SUITE:
+			for i in range(1, group.size()):
+				print("%s\t%s" % [group[i], group[0]])
+		get_tree().quit(0)
+		return
 	# 测试里的断言都是英文: 语言定成英文, 存档换成测试自己的文件(不动玩家真正的设置)。多语言的测试见 _test_i18n_*
 	I18n.save_path = "user://tests_settings.cfg"
 	I18n._reset()
@@ -2080,6 +2211,10 @@ func _run() -> void:
 	_check(not Game.dev_mode and Game.dev_mode_from(PackedStringArray(["--dev"])) and not Game.dev_mode_from(PackedStringArray(["dev", "--debug"])),
 		"DEV MODE: off unless -- --dev is on the command line")
 	Game.dev_mode = true
+	_warm_up()
+	# 进程里的第一个测试从这里起步, 和排在后面的测试一样是从 process_frame 醒来接着跑的(_ready 里 call_deferred 起步的那种,
+	# _spawn() 之后那一帧 _process 还没轮到新场景: 经验条那种每帧写的值读到的还是 0)
+	await get_tree().process_frame
 	var only := _only_test()
 	if not only.is_empty():
 		for name in only:   # -- --only=_test_a,_test_b: 依次只跑这几个
@@ -2087,298 +2222,15 @@ func _run() -> void:
 			if not has_method(name):   # 名字写错了: 报出来接着跑下一个(不报的话干等着)
 				push_error("--only: 没有这个测试 %s" % name)
 				continue
-			await call(name)
+			await _run_test(name)
+		_print_timings()
 		_finish()
 		return
-	print("=== dungeon layout generation ===")
-	await _test_layout()
-	print("=== rooms connect by their anchor cells (task 62) ===")
-	_test_map_layout()
-	print("=== lanes config ===")
-	await _test_lanes()
-	print("=== sprite bbox ===")
-	await _test_bounds()
-	print("=== movement: characters pass through, terrain blocks ===")
-	await _test_terrain()
-	print("=== hit rule ===")
-	await _test_hit_rule()
-	print("=== ground range: shapes, config (task 64) ===")
-	_test_hit_area_math()
-	_test_hit_area_config()
-	print("=== ground range: rules, monster AI, HUD (task 64) ===")
-	await _test_hit_area_rules()
-	await _test_monster_depth()
-	await _test_hit_area_ui()
-	print("=== jump vs low / tall attacks ===")
-	await _test_jump()
-	print("=== death & respawn ===")
-	await _test_death_respawn()
-	print("=== dungeon: doors, room change, locked doors, clear ===")
-	await _test_dungeon()
-	print("=== dungeon minimap (task 62): one box per room side by side, flat links, boss red / elite orange ===")
-	await _test_minimap()
-	print("=== rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms ===")
-	await _test_room_sizes()
-	print("=== camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows ===")
-	await _test_camera_dead_zone()
-	print("=== battle registry: a freed room leaves no stale entries ===")
-	await _test_registry()
-	print("=== game flow: town -> area -> dungeon -> back to town ===")
-	await _test_flow()
-	print("=== town with several districts ===")
-	await _test_town()
-	print("=== town minimap: the top-right panel in town - district boxes, links that can be walked, gate / shop markers, hovering, following the player and the language ===")
-	await _test_town_map()
-	await _test_town_gates()
-	await _test_scale_layout()
-	print("=== move speed: the character table's move_speed, every monster's halved speed, how fast the player and monsters really walk ===")
-	await _test_move_speed()
-	print("=== dungeon level: monsters get stronger with the dungeon's level ===")
-	await _test_monster_level()
-	print("=== leaving a dungeon while dead ===")
-	await _test_dead_return()
-	print("=== world map: its config, what a difficulty does to monsters / exp / drops, choosing a dungeon on it ===")
-	await _test_world_config()
-	await _test_unlock_config()
-	await _test_difficulty()
-	await _test_world_map()
-	await _test_continent_map()
-	await _test_unlock()
-	print("=== town config: the town and its districts read from towns.json, its validation, the fallback town ===")
-	await _test_town_config()
-	print("=== monsters: the monster table, which monsters a dungeon spawns, what the rooms really contain ===")
-	await _test_monsters_config()
-	await _test_monster_spawns()
-	await _test_spawn_rules()
-	await _test_spawn_config()
-	await _test_monster_rooms()
-	await _test_spawn_layout()
-	print("=== items: config, inventory rules, gear and consumables, the inventory UI; equipment upgrades: durability / repair, reinforcing, disassembling, sets, expansion ===")
-	await _test_items_config()
-	await _test_consumables_config()
-	await _test_inventory()
-	await _test_items_player()
-	await _test_consumables()
-	await _test_item_ui()
-	await _test_gear_config()
-	await _test_gear_rules()
-	await _test_gear_battle()
-	await _test_gear_ui()
-	print("=== drops: config, rolling, loot on the ground, picking up, throwing items away, loot left in a room ===")
-	await _test_drops_config()
-	await _test_drops_roll()
-	await _test_drops_ground()
-	await _test_drops_pickup()
-	await _test_drops_ui()
-	await _test_drops_rooms()
-	print("=== breakables: the config, what rooms place, who can break them, what they drop ===")
-	await _test_breakables_config()
-	await _test_breakables()
-	print("=== events: the event table and the dungeon configs, event rooms in the scene (the chest, the merchant and its shop in a dungeon, healing, the wager, the order of X), the banner / floating lines / Chinese ===")
-	await _test_events_config()
-	await _test_events_rules()
-	await _test_events_ui()
-	print("=== skills: config, the skill book, casting / passives / buffs, the skill UI ===")
-	await _test_skills_config()
-	await _test_skill_book()
-	await _test_skills_player()
-	await _test_skills_ui()
-	await _test_skill_reset()
-	print("=== combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions ===")
-	await _test_combo()
-	await _test_commands()
-	await _test_command_options()
-	print("=== dash: double-tapping a direction to run, the dash attack (J while dashing), the running jump ===")
-	await _test_dash()
-	print("=== force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt ===")
-	await _test_cancel_armor()
-	print("=== knockdown: getting launched ends in lying on the ground, getting up is invincible, hitting a downed target ===")
-	await _test_knockdown()
-	print("=== crit / accuracy / evasion / casting speed: Miss, critical hits, level suppression, motions following attack speed or casting speed ===")
-	await _test_crit_accuracy()
-	print("=== critical damage: the base is 150% plus the crit_dmg stat for physical and magic alike, and the critical multiplier is the last step of the damage ===")
-	await _test_crit_damage()
-	await _test_crit_final_config()
-	await _test_crit_final_rules()
-	await _test_crit_final_ui()
-	print("=== damage reduction (task 79): the dmg_reduce stat cuts damage taken by a percentage - after the back-attack / aerial bonuses, before the critical multiplier; capped at combat.damage_reduction.max (75, like DNF); gear / buffs / debuffs / the monster table ===")
-	await _test_reduction_config()
-	await _test_reduction_rules()
-	await _test_reduction_ui()
-	print("=== combo counter & damage numbers: hits the player's side lands add up under the top-right map and time out (config, rules, UI, Chinese / English); a critical hit's number is red and bigger ===")
-	await _test_combo_counter()
-	print("=== digit images: damage numbers and the combo count are built from pictures of the digits (data/digits.json) - physical red / magic orange / swallowed by a shield white, critical hits bigger, the combo count pops on every hit, the unit hit / 击 as pictures, whatever is not configured falls back to the font ===")
-	await _test_digits_config()
-	await _test_digits_rules()
-	await _test_digits_ui()
-	print("=== skill objects: projectiles, fields, summons, debuffs left on enemies, air skills (config, rules, tooltips) ===")
-	await _test_objects_config()
-	await _test_strike()
-	await _test_projectile_field()
-	await _test_debuffs()
-	await _test_summons()
-	await _test_air_skills()
-	await _test_objects_ui()
-	print("=== elements & ailments: elemental strengthening / resistance, status ailments - burn / poison, stun, freeze, root (config, rules, UI) ===")
-	await _test_elements_config()
-	await _test_ailments_config()
-	await _test_elements()
-	await _test_ailments()
-	await _test_ailments_ui()
-	print("=== shields: absorb shields with a fixed amount (they break when it is used up) - the default amount, how a shield is written in the config (buff skills, buff potions, monster entries), absorbing / breaking / the hit that breaks it, status icons / glow / floating text / tooltips")
-	await _test_shields_config()
-	await _test_shields_rules()
-	await _test_shields_ui()
-	print("=== shields by hits & layers (task 80): a shield that blocks N hits whatever their damage, shields in layers (the outer layer first, the next one starts full) - hits / layers in the config and their validation, rules, status icons / floating text / tooltips")
-	await _test_shield_hits_config()
-	await _test_shield_hits_rules()
-	await _test_shield_hits_ui()
-	print("=== shield sources (task 81): shields from lasting sources - worn gear / learned passives / traits (time, cooldown, when hit, one record per source) and shields carried by a monster's buff - the config and its validation, rules, status strip / tooltips / names above monsters ===")
-	await _test_shield_sources_config()
-	await _test_shield_sources_rules()
-	await _test_shield_sources_ui()
-	print("=== heat: the steamwright's temperature gauge - damage bands and overheating (config, rules, UI) ===")
-	await _test_heat_config()
-	await _test_heat_rules()
-	await _test_heat_ui()
-	print("=== sigils: the sorceress's sigils - each elemental spell leaves one, each makes the next spell cost more MP, the powerful spell spends them all (config, rules, UI) ===")
-	await _test_sigils_config()
-	await _test_sigils_rules()
-	await _test_sigils_ui()
-	print("=== will: the warrioress's Battle Will - basic attacks fill it, full means bloodthirst (damage, speed, lifesteal) then weakness (config, rules, UI) ===")
-	await _test_will_config()
-	await _test_will_rules()
-	await _test_will_ui()
-	print("=== spine: Spine skeletons for the player and monsters (config, rules) - the runtime is not shipped, these are skipped without it ===")
-	await _test_anim_base()
-	await _test_spine_config()
-	await _test_spine_rules()
-	print("=== picture: one picture as a monster's look (task 65) - the config, poses / facing / timing / hurt box of a picture, the Sylvana rosters ===")
-	await _test_picture_config()
-	await _test_picture_anim()
-	await _test_picture_world()
-	print("=== sorceress: the sorceress's task-66 spells - commands as key sequences (heavy key, wait a step, cancel without Force), range tiers, element effects (burn / frost / pierce), the six skills, their looks and UI ===")
-	await _test_sorceress_config()
-	await _test_sorceress_commands()
-	await _test_sorceress_elements()
-	await _test_sorceress_skills()
-	await _test_sorceress_ui()
-	print("=== skill fx (task 113): the sorceress's effect scenes - painted shapes moved by Godot: the seven scenes and their three shaders (shared include, which uniforms they take, lifetimes, no pure white), SkillFx's clock (a material per instance, t / k / since_beat pushed each physics frame, beat, letting go) and the painted layers following it (flipping pictures, overshoot, late tint, flicker, squash)")
-	await _test_skill_fx_config()
-	await _test_skill_fx_timing()
-	await _test_skill_fx_layer()
-	await _test_skill_fx_rules()
-	print("=== recovery cancel (task 68): once an attack / skill is past its cancel point a direction pressed since it began ends the rest of the motion - walking, dashing out of it, chaining / forced skills still first, buffs and cancel_from: false skills excepted; the config and its validation")
-	await _test_recovery_cancel_config()
-	await _test_recovery_cancel()
-	print("=== cast bars (task 70): moves and skills written with cast_time stand and cast first - the motion starts when the bar is full, hits with a hurt reaction and control ailments break it, armour holds it; monsters announce at the start of the cast; the HUD's cast bar, the tooltip's cast time, the stance line; the config and its validation")
-	await _test_cast_config()
-	await _test_cast_rules()
-	await _test_cast_ui()
-	print("=== underlings (task 72): monsters that call underlings of their own - a summon segment in a monster's move and the underling row (underling: true); team = monsters, strengthened like a spawned monster at its master's level, counted for clearing the room, its own exp / drops, life span / the master's death / stay, a cap per master that is only topped up, spots around the master, tag / status count; the config and its validation")
-	await _test_underling_config()
-	await _test_underling_rules()
-	await _test_underling_ui()
-	print("=== skill triggers, buffs and levels (task 73): monster skills with a trigger - own HP under a line, a mate short of HP, the target airborne / down, after being struck, after the player casts - support segments that buff / heal the caster's side, and per-move levels with [level-1 value, per level] numbers; config, rules, UI ===")
-	await _test_trigger_config()
-	await _test_trigger_rules()
-	await _test_support_config()
-	await _test_support_rules()
-	await _test_support_ui()
-	await _test_move_level_config()
-	await _test_move_level_rules()
-	print("=== monster positioning (task 74): one post per monster hunting the same target - the first on the target's line, later ones one row off on either side with the sides kept even (flanking / circling behind), switching to the post's row first and closing along it; posts that fit, given up and swapped; striking from a post, narrow / short moves, walls, no post left, obstacles, a changed target; ranged monsters backing off diagonally; the debug overlay's marks; the config and its validation ===")
-	await _test_ai_config()
-	await _test_ai_posts()
-	await _test_ai_retreat()
-	await _test_ai_ui()
-	print("=== ground range wrap-up (task 75): attack_range derived from the longest move, a class's hurt radius, traps meeting the hurt circle; lunge left out of the strike condition (config, rules) ===")
-	_test_reach_config()
-	await _test_reach_rules()
-	print("=== monsters that do not walk (task 76): ai.walk in the monster table (config, rules - no chasing / wandering / posts / backing off, striking in place, summoned ones too) and a hovering picture monster dropping to the ground when knocked down or dead, its box with it ===")
-	_test_still_config()
-	await _test_still_rules()
-	await _test_hover_rules()
-	print("=== monster moves carrying the element's effects (task 77): element_effects on a monster's move - a hit on the player / the player's summons rolls the element's own effects (Burn / Frost and Freeze / Stun / piercing a magic shield, a better crit on a burning player), no second roll of an ailment the segment names, moves without it roll nothing; shots, underlings, real moves flagged in memory, a summon's own moves as before; the config and its validation, the UI ===")
-	_test_move_effects_config()
-	await _test_move_effects_rules()
-	await _test_move_effects_ui()
-	print("=== monster moves: multi-hit attacks, skills chosen by cooldown / range / weight, ranged monsters, magic monsters, exp in the monster table ===")
-	await _test_monster_moves_config()
-	await _test_monster_moves()
-	print("=== character: config, exp & levels, attributes, the character UI ===")
-	await _test_character_config()
-	await _test_character_levels()
-	await _test_regen()
-	await _test_character_stats()
-	await _test_character_ui()
-	print("=== vitals HUD: the bottom row with HP / MP / special ability bars, the special ability gauge and its config ===")
-	await _test_special_config()
-	await _test_vitals_hud()
-	print("=== monster tags: name / level / layered HP bar above a monster, the elite / boss big bar, the entry banner ===")
-	await _test_monster_tags()
-	print("=== clear results: the run log (exp / loot / time), the results window, its three ways out, the world map after a clear ===")
-	await _test_clear_screen()
-	await _test_cooldown_reset()
-	print("=== cooldown reduction (task 67): Cooldown Reduction / Cooldown Recovery Speed stats and the cap in the config, the cooldown scale (multiplicative / divisive, 70% cap, debuffs stretch), reset-cooldown items and skills, the skill slot cover / tooltip / character window / item tooltip ===")
-	await _test_cooldown_reduction_config()
-	await _test_cooldown_reduction_rules()
-	await _test_cooldown_reduction_ui()
-	print("=== gold & shops: the config, the wallet, buying / selling / buying back, gold on the ground, the shop window ===")
-	await _test_shop_data()
-	await _test_gold_ground()
-	await _test_shop_ui()
-	print("=== quests & achievements: the config (quests / achievements / the NPCs / unlock conditions), the rules (taking / progress / turning in / dailies / caps / past quests / achievements), dungeon events and unlocks, the quest window / tracker / NPC talk, the save ===")
-	await _test_quests_config()
-	await _test_quests_rules()
-	await _test_quests_battle()
-	await _test_quests_unlock()
-	await _test_quests_ui()
-	await _test_quests_save()
-	print("=== jobs & traits: the class table, advancement & awakening (by quests), skills by class, the command lock, traits (QP / TP) - config and rules ===")
-	await _test_jobs_config()
-	await _test_jobs_rules()
-	await _test_traits_config()
-	await _test_traits_rules()
-	await _test_skill_lock()
-	print("=== windows: dragging, raising, panels yielding to them, tooltips; the skill tree scrolling; remembered placements")
-	await _test_windows()
-	await _test_skill_tree_scroll()
-	await _test_window_settings()
-	print("=== save: the save file and its checks, autosaving, starting from a save, the character select screen ===")
-	await _test_gear_save()
-	await _test_reset_save()
-	await _test_save_data()
-	await _test_save_game()
-	await _test_title_screen()
-	await _test_save_slots()
-	print("=== jobs & traits: the UI - the character window's class row, the skill tree by class and the command lock, the trait window, advancement and TP announced, a language switch ===")
-	await _test_jobs_ui()
-	print("=== settings: the switches and the key bindings (what can be rebound, swapping keys, every action keeps a key, the settings file); the system menu (Esc) and the options window; the dungeon status panel's switch and hotkey ===")
-	await _test_settings()
-	await _test_system_menu()
-	await _test_status_panel()
-	print("=== i18n: the language list and the translation tables, no untranslated UI string, switching language, remembering the choice ===")
-	await _test_i18n_tables()
-	await _test_i18n_switch()
-	print("=== i18n: plural strings pick their form by the count; the way numbers are written follows the language ===")
-	await _test_i18n_plural()
-	await _test_i18n_numbers()
-	# [resources begin]
-	print("=== resources: pictures - the visual spec, ArtNode and ArtFx, icons cut from drop pictures, picking a backdrop or music by room ===")
-	await _test_art()
-	await _test_backdrop()
-	print("=== resources: the obstacle table, pictures for props and gates, obstacles and traps placed in rooms ===")
-	await _test_obstacles()
-	await _test_traps_config()
-	await _test_traps()
-	print("=== resources: effects - the effect table and which effect plays when; audio - the tables, volumes, playing sounds and voice lines, the music of each place ===")
-	await _test_fx()
-	await _test_audio()
-	print("=== resources: the UI skin (font, cursor, nine-patch panels and buttons, bar fills, the options window volume sliders); drop pictures, icons, gold, portraits and the character screen backdrop ===")
-	await _test_ui_skin()
-	await _test_drops_art()
-	# [resources end]
+	for group in SUITE:
+		print("=== %s ===" % group[0])
+		for i in range(1, group.size()):
+			await _run_test(group[i])
+	_print_timings()
 	_finish()
 
 ## 命令行 -- --only=_test_xxx(几个用逗号隔开): 只跑这一个 / 这几个(开头 / 结尾的准备和收拾照旧, 调试的时候不用等整套跑完)。没写返回 []
@@ -13768,6 +13620,10 @@ func _test_drops_ground() -> void:
 	_check(corner_ok, "LOOT: dying in any of the four corners never stacks the loot (150 seeds x 4 corners)")
 	_check(crowd_ok, "LOOT: eight drops in the middle of a room never stack either (150 seeds)")
 	await _drop(main)
+	# 测试用的掉落表换回真的。原来没换、靠后面 _test_drops_rooms 开头顺手还原: 并行跑的时候它不一定跟在后面, 留着的测试表
+	# 会让这个进程里后面重读怪物表 / 技能表的测试报一片"没有掉落表"
+	DropDB._reset()
+	DropDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 拾取
 ## 走到物品旁边: 拾取范围内最近的一件高亮, 按 X 捡起来; 范围外 / 锁输入 / 死了不行; 物品栏满了能拿多少拿多少
@@ -24795,7 +24651,7 @@ func _test_cooldown_reset() -> void:
 	_check(probe_ok, "COOLDOWN: a slot takes the 0 that follows the float residue at the end of a cooldown - with only the about-equal guard the seconds would stay at 1 on it until the skill is used again")
 	# 技能栏跟着技能书每帧读冷却的那条路: 人造一个 6 帧之后到点、到点那一帧剩残差的冷却, 一帧一帧看格子上的数
 	var residue: float = maxf(1e-13, book._now() * 2.5e-15)   # 十来个最小精度单位: 比"到点那一帧的舍入误差"大, 又远在约等的范围里
-	book._cooldowns["rising_slash"] = {"end": book._now() + 0.1 + residue, "total": SkillDB.skill("rising_slash").cooldown}
+	book.set_cooldown("rising_slash", SkillDB.skill("rising_slash").cooldown, 0.1 + residue)
 	var saw_cover := false
 	var saw_residue := false
 	var residue_slot: SkillSlot = skills_ui.bar_slot(0)
@@ -25033,7 +24889,7 @@ func _test_cooldown_reduction_rules() -> void:
 		"CDR RULES: the scale is taken when the skill goes off - changing it mid-cooldown leaves the running cooldown and its total alone")
 	book.cooldown_scale = 0.5
 	book.start_cooldown(cry)
-	book._cooldowns["frost_sting"] = {"end": book._now() - 1.0, "total": 8.0}   # 走完了、还没被清掉的
+	book.set_cooldown("frost_sting", 8.0, -1.0)   # 走完了(到点一秒了)、还没被清掉的
 	_check(book.reset_cooldowns_except("rising_slash") == 1 and book.cooldown_left("rising_slash") > 0.0 and book.cooldown_left("war_cry") == 0.0
 		and book.cooldown_total("war_cry") == 0.0 and book.cooldown_left("frost_sting") == 0.0,
 		"CDR RULES: reset_cooldowns_except keeps its own skill's cooldown, clears every other running one and does not count one that already ran out")
@@ -25133,7 +24989,7 @@ func _test_cooldown_reduction_rules() -> void:
 	var used_n := used.size()
 	_check(not player.use_consumable(_ref_of(inv, "t_reset_potion")) and inv.count_of("t_reset_potion") == 1 and used.size() == used_n,
 		"CDR RESET ITEM: with no skill cooling down it does nothing - not used up, nothing reported")
-	book._cooldowns["frost_sting"] = {"end": book._now() - 1.0, "total": 8.0}   # 走完了、还没被清掉的一条: 不算在冷却
+	book.set_cooldown("frost_sting", 8.0, -1.0)   # 走完了(到点一秒了)、还没被清掉的一条: 不算在冷却
 	var stale_ok := not player.use_consumable(_ref_of(inv, "t_reset_potion")) and inv.count_of("t_reset_potion") == 1 and used.size() == used_n
 	book._cooldowns.erase("frost_sting")
 	_check(stale_ok, "CDR RESET ITEM: a cooldown that already ran out does not count as cooling - still nothing to reset, not used up")
@@ -25696,7 +25552,10 @@ func _test_gold_ground() -> void:
 ## 提示框不压窗口带的最下面。记进设置文件的摆法(重开还在、写坏的当没写、读进来 / 变长之后夹回屏幕里)见 _test_window_settings,
 ## 技能树的滚动见 _test_skill_tree_scroll
 func _test_windows() -> void:
-	# 前面的测试开过窗口, 那些场景早就释放了: 登记表里只剩这些已经没有了的条目, 查的时候一个都不算
+	# 前面的测试开过窗口, 那些场景早就释放了: 登记表里只剩这些已经没有了的条目, 查的时候一个都不算。
+	# 这个局面自己摆出来(单独跑 / 并行跑的时候不一定有前面的测试): 先生成一个主场景(挂上七个窗口)、再把它释放掉
+	var opened := await _spawn()
+	await _drop(opened)
 	_check(UiWindow._all.size() >= 5 and UiWindow.windows().is_empty() and UiWindow.find("skills") == null and UiWindow.open_rects().is_empty(),
 		"WINDOWS: windows freed with their scenes are not listed any more - the registry only counts live ones")
 	var main := await _spawn()
