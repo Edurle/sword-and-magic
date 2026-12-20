@@ -4,6 +4,7 @@
     python3 tools/ark_image.py OUT.png --size 2560x1440 --background opaque --prompt-file prompt.txt
     python3 tools/ark_image.py OUT.png --size 1024x1024 --background transparent --prompt-file prompt.txt \
         --ref style.png --ref neighbour.png
+    python3 tools/ark_image.py OUT.png --split-layers --ref scene.png --max-images 3 --prompt-file what_to_split.txt
 
 The key is read from the environment variable ARK_API_KEY and goes straight into the request: it is never
 printed and never written to a file (export it in the shell first).
@@ -23,6 +24,19 @@ Next to the picture (or in --sidecar-dir) three small files are kept: NAME.reque
 model, prompt, size, the reference pictures by path), NAME.response.json (what came back) and
 NAME.meta.json (HTTP status, seconds, the picture's real size). --url points the call somewhere else
 (the tests use a local server; the default is Ark).
+
+Layer splitting (--split-layers, Seedream 5.5's 图层拆分) turns the one --ref picture into a base image and
+layers. The picture goes whole (a PNG or a JPEG, nothing shrunk: the size is "auto", so the base image comes back
+at its size) and is held to the same caps as a size asked for. The prompt may be left out (the model then splits
+every main element by itself) or say what to split. --background is not taken here (Ark rejects it) and --size is
+"auto" only. --max-images (2 to 100, 30 when not given) is the most pictures that may come back, base image
+included; Ark sets aside that much of the per-minute quota for the call, so keep it small. It takes half a minute
+to a minute. The base image goes to OUT.png and every layer (a PNG with an alpha channel, cut to its box) to
+NAME_layer_<z_index>.png next to it (NAME = OUT without its extension). NAME.layers.json lists the layers in the
+order they stack (z_index, lowest first) with their name, description and bounding_box.absolute
+[left, top, right, bottom] in base-image pixels;
+NAME.stacked.png is the layers pasted back on the base image at their boxes, which should look like the input
+again (NAME.meta.json says how close it comes: "stacked vs input").
 """
 import argparse
 import base64
@@ -36,7 +50,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 ARK_URL = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
 MODEL = "doubao-seedream-5-5-261028"
@@ -45,6 +59,10 @@ ARK_MAX_PIXELS = 2880 * 2880
 MAX_REFS = 10
 REF_LONG_SIDE = 1280
 TIMEOUT = 600
+SPLIT_SIZE = "auto"             # 图层拆分只认分辨率档位; auto = 底图按输入图的尺寸出(输入图在 2K 以内的时候)
+SPLIT_MAX_IMAGES = 30           # 方舟自己的默认值
+SPLIT_IMAGES = (2, 100)         # max_images 的范围, 含底图
+STACK_OVER = 24                 # 叠回去和输入图比: 有一个通道的值差过这么多, 这个像素就算"不一样"
 
 
 def parse_size(text):
@@ -116,6 +134,15 @@ def ref_data_url(path):
     return "data:%s;base64,%s" % (mime, base64.b64encode(buffer.getvalue()).decode("ascii")), image.size, mime
 
 
+def file_data_url(path):
+    """The picture as it is on disk, as a data URL: a PNG or a JPEG only (what layer splitting takes), nothing shrunk."""
+    image = Image.open(path)
+    fmt = (image.format or "").upper()
+    if fmt not in ("PNG", "JPEG"):
+        raise ValueError("%s is a %s picture: layer splitting takes a PNG or a JPEG" % (path, fmt or "plain"))
+    return "data:image/%s;base64,%s" % (fmt.lower(), base64.b64encode(Path(path).read_bytes()).decode("ascii"))
+
+
 def build_body(args, prompt, refs):
     """The request body. refs = [(data URL, size, mime)] in the order given."""
     body = {
@@ -132,10 +159,29 @@ def build_body(args, prompt, refs):
     return body
 
 
+def build_split_body(args, prompt, image_url):
+    """The request body of layer splitting: the one picture to split, the base image at its size, no background."""
+    body = {
+        "model": args.model,
+        "image": image_url,
+        "layer_decomposition": True,
+        "layer_decomposition_options": {"max_images": args.max_images if args.max_images is not None else SPLIT_MAX_IMAGES},
+        "size": SPLIT_SIZE,
+        "output_format": "png",
+        "response_format": "url",
+        "watermark": False,
+    }
+    if prompt:
+        body["prompt"] = prompt
+    return body
+
+
 def describe_body(body, ref_paths):
     """The body as it is kept on disk: the reference pictures by path and size instead of their data."""
     kept = {k: v for k, v in body.items() if k != "image"}
-    if "image" in body:
+    if isinstance(body.get("image"), str):          # layer splitting: the one picture that is split
+        kept["image"] = {"file": str(ref_paths[0])}
+    elif "image" in body:
         kept["image"] = [{"file": str(p)} for p in ref_paths]
     return kept
 
@@ -179,20 +225,115 @@ def picture_facts(data):
     return image.width, image.height, image.mode, transparent
 
 
+def picture_bytes(item):
+    """The picture one item of the answer holds: from b64_json, else downloaded from its url; None when it has neither."""
+    if item.get("b64_json"):
+        return base64.b64decode(item["b64_json"])
+    if item.get("url"):
+        return fetch(item["url"])
+    return None
+
+
+def stack_layers(base, pieces):
+    """The layers pasted back on the base image: each one scaled to its box and put at the box's corner, in the order given.
+    pieces = [(layer record of NAME.layers.json, RGBA picture)]."""
+    stacked = base.convert("RGBA")
+    for layer, piece in pieces:
+        box = layer["absolute"]
+        if not (isinstance(box, list) and len(box) == 4 and box[2] > box[0] and box[3] > box[1]):
+            continue
+        if piece.size != (box[2] - box[0], box[3] - box[1]):
+            piece = piece.resize((box[2] - box[0], box[3] - box[1]), Image.LANCZOS)
+        sheet = Image.new("RGBA", stacked.size, (0, 0, 0, 0))
+        sheet.paste(piece, (box[0], box[1]))
+        stacked = Image.alpha_composite(stacked, sheet)
+    return stacked
+
+
+def difference(first, second):
+    """How much two pictures differ: (mean difference over the three channels, 0 to 255; share of the pixels that differ
+    by more than STACK_OVER in a channel, 0 to 1). The first one is brought to the second one's size first."""
+    if first.size != second.size:
+        first = first.resize(second.size, Image.BILINEAR)
+    gap = ImageChops.difference(first.convert("RGB"), second.convert("RGB"))
+    over = [band.point(lambda value: 255 if value > STACK_OVER else 0) for band in gap.split()]
+    marked = ImageChops.lighter(ImageChops.lighter(over[0], over[1]), over[2])
+    return sum(ImageStat.Stat(gap).mean) / 3.0, marked.histogram()[255] / float(second.width * second.height)
+
+
+def save_layers(out, items, source, meta):
+    """Layer splitting's answer once the base image is saved: every layer written next to it, the list of them, the
+    picture with them pasted back on the base image and how close that comes to the input picture. Returns the exit code."""
+    records, pieces, code = [], [], 0
+    for place, item in enumerate(items[1:], start=1):
+        z_index = item.get("z_index", place)
+        try:
+            picture = picture_bytes(item)
+        except RuntimeError as error:
+            meta.setdefault("errors", []).append(str(error))
+            picture = None
+        if picture is None:
+            meta.setdefault("errors", []).append("layer %s of the answer holds neither a usable url nor b64_json" % z_index)
+            print("failed: %s" % meta["errors"][-1], file=sys.stderr)
+            code = 1
+            continue
+        path = out.with_name("%s_layer_%s.png" % (out.stem, z_index))
+        path.write_bytes(picture)
+        width, height, mode, transparent = picture_facts(picture)
+        box = item.get("bounding_box") or {}
+        records.append({"z_index": z_index, "file": path.name, "name": item.get("name"), "description": item.get("description"),
+                        "absolute": box.get("absolute"), "normalized": box.get("normalized"), "pixels": [width, height],
+                        "mode": mode, "transparent pixels": transparent, "bytes": len(picture), "reported": item.get("size")})
+        pieces.append(Image.open(io.BytesIO(picture)).convert("RGBA"))
+        print("layer %s: saved %s  %dx%d %s  at %s  %s"
+              % (z_index, path, width, height, mode, box.get("absolute"), json.dumps(item.get("name"), ensure_ascii=False)))
+    order = sorted(range(len(records)), key=lambda i: records[i]["z_index"] if isinstance(records[i]["z_index"], int) else 1 << 30)
+    records, pieces = [records[i] for i in order], [pieces[i] for i in order]
+    stacked = stack_layers(Image.open(out), list(zip(records, pieces)))
+    stacked_path = out.with_name(out.stem + ".stacked.png")
+    stacked.save(stacked_path)
+    manifest = {"base": {"file": out.name, "pixels": list(Image.open(out).size)},
+                "input": {"file": str(source), "pixels": list(Image.open(source).size)},
+                "layers": records, "stacked": stacked_path.name}
+    out.with_name(out.stem + ".layers.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    meta["layers"] = len(records)
+    meta["stacked vs input"] = dict(zip(("mean difference", "pixels over %d" % STACK_OVER), difference(Image.open(source), stacked)))
+    print("stacked: %s  (against the input picture: mean difference %.1f, %.1f%% of the pixels differ by more than %d)"
+          % (stacked_path, meta["stacked vs input"]["mean difference"], 100 * meta["stacked vs input"]["pixels over %d" % STACK_OVER], STACK_OVER))
+    return code
+
+
 def run(args):
     """Does the whole call. Returns the exit code; everything it has to say goes through print."""
     key = os.environ.get("ARK_API_KEY", "")
     if not key:
         print("ARK_API_KEY is not set in the environment (export it in the shell); nothing was asked for.", file=sys.stderr)
         return 2
+    split = bool(args.split_layers)
+    if not split:
+        args.background = args.background or "opaque"
     try:
-        args.width, args.height = parse_size(args.size)
-        check_size(args.width, args.height, args.max_side, args.max_pixels)
+        if split and args.background is not None:
+            raise ValueError("--background is not taken with --split-layers (Ark rejects it there)")
+        if not split and args.max_images is not None:
+            raise ValueError("--max-images goes with --split-layers")
+        if args.max_images is not None and not SPLIT_IMAGES[0] <= args.max_images <= SPLIT_IMAGES[1]:
+            raise ValueError("--max-images is %d to %d, the base image included" % SPLIT_IMAGES)
+        if split and (args.size or SPLIT_SIZE) != SPLIT_SIZE:
+            raise ValueError("the size with --split-layers is %s only (the base image comes back at the input picture's size)" % SPLIT_SIZE)
+        if not split:
+            if args.size is None:
+                raise ValueError("--size is needed: 宽x高, for example 2560x1440")
+            args.width, args.height = parse_size(args.size)
+            check_size(args.width, args.height, args.max_side, args.max_pixels)
     except ValueError as error:
         print("refused: %s. Nothing was asked for." % error, file=sys.stderr)
         return 2
-    if args.background not in ("opaque", "transparent"):
+    if args.background is not None and args.background not in ("opaque", "transparent"):
         print("refused: --background is opaque or transparent. Nothing was asked for.", file=sys.stderr)
+        return 2
+    if split and len(args.ref) != 1:
+        print("refused: --split-layers takes exactly one picture to split (--ref, once). Nothing was asked for.", file=sys.stderr)
         return 2
     if len(args.ref) > MAX_REFS:
         print("refused: at most %d reference pictures. Nothing was asked for." % MAX_REFS, file=sys.stderr)
@@ -205,8 +346,18 @@ def run(args):
         if not Path(ref).is_file():
             print("refused: reference picture %s does not exist. Nothing was asked for." % ref, file=sys.stderr)
             return 2
-    prompt = (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else args.prompt).strip()
-    if not prompt:
+    image_url = None
+    if split:
+        try:
+            with Image.open(args.ref[0]) as picture:
+                args.width, args.height = picture.size
+            check_size(args.width, args.height, args.max_side, args.max_pixels)
+            image_url = file_data_url(args.ref[0])
+        except ValueError as error:
+            print("refused: %s. Nothing was asked for." % error, file=sys.stderr)
+            return 2
+    prompt = (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else (args.prompt or "")).strip()
+    if not prompt and not split:
         print("refused: the prompt is empty. Nothing was asked for.", file=sys.stderr)
         return 2
 
@@ -225,20 +376,29 @@ def run(args):
                   file=sys.stderr)
             return 4
         # written before the call: a call cut off half-way may still have made a picture, and that counts
-        ledger_add(ledger, {"asked": time.strftime("%Y-%m-%d %H:%M:%S"), "out": str(out), "size": [args.width, args.height],
-                            "background": args.background, "refs": [str(r) for r in args.ref], "model": args.model})
+        asked = {"asked": time.strftime("%Y-%m-%d %H:%M:%S"), "out": str(out), "size": [args.width, args.height],
+                 "background": "layers" if split else args.background, "refs": [str(r) for r in args.ref], "model": args.model}
+        if split:
+            asked["split"] = {"max_images": args.max_images if args.max_images is not None else SPLIT_MAX_IMAGES}
+        ledger_add(ledger, asked)
 
         refs = []
-        for ref in args.ref:
-            refs.append(ref_data_url(ref))
-        body = build_body(args, prompt, refs)
+        if not split:
+            for ref in args.ref:
+                refs.append(ref_data_url(ref))
+        body = build_split_body(args, prompt, image_url) if split else build_body(args, prompt, refs)
         sidecar = Path(args.sidecar_dir) if args.sidecar_dir else out.parent
         sidecar.mkdir(parents=True, exist_ok=True)
         stem = sidecar / out.name
         Path(str(stem) + ".request.json").write_text(
             json.dumps(describe_body(body, args.ref), ensure_ascii=False, indent=1), encoding="utf-8")
-        print("asking %s for %dx%d (%s)%s ..." % (args.model, args.width, args.height, args.background,
-                                                 ", %d reference picture(s)" % len(refs) if refs else ""), flush=True)
+        if split:
+            print("asking %s to split %s (%dx%d) into at most %d pictures%s ..."
+                  % (args.model, args.ref[0], args.width, args.height, asked["split"]["max_images"], ", with a prompt" if prompt else ""),
+                  flush=True)
+        else:
+            print("asking %s for %dx%d (%s)%s ..." % (args.model, args.width, args.height, args.background,
+                                                     ", %d reference picture(s)" % len(refs) if refs else ""), flush=True)
         try:
             status, raw, seconds = post(args.url, body, key, TIMEOUT)
         except OSError as error:
@@ -260,11 +420,8 @@ def run(args):
             code = 1
         else:
             first = items[0]
-            if first.get("b64_json"):
-                picture = base64.b64decode(first["b64_json"])
-            elif first.get("url"):
-                picture = fetch(first["url"])
-            else:
+            picture = picture_bytes(first)
+            if picture is None:
                 meta["error"] = "the answer holds neither url nor b64_json"
                 print("failed: %s" % meta["error"], file=sys.stderr)
                 return 1
@@ -281,7 +438,11 @@ def run(args):
                      "  (%d fully transparent px)" % transparent if transparent else ""))
             if (width, height) != (args.width, args.height):
                 print("note: the picture is %dx%d, %dx%d was asked for." % (width, height, args.width, args.height))
-            if len(items) > 1:
+            if max(width, height) > args.max_side or width * height > args.max_pixels:
+                print("note: the picture is over the cap (%d px a side, %d pixels)." % (args.max_side, args.max_pixels))
+            if split:
+                code = save_layers(out, items, args.ref[0], meta)
+            elif len(items) > 1:
                 print("note: the answer holds %d pictures; only the first one was kept." % len(items))
         ledger_add(ledger, dict(meta, out=str(out)))
         Path(str(stem) + ".meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -291,12 +452,18 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="One picture from Ark's image generation, one call, saved as a file.")
     parser.add_argument("out", help="where the picture goes (nothing already there is overwritten)")
-    parser.add_argument("--size", required=True, help="宽x高, for example 2560x1440")
-    parser.add_argument("--background", default="opaque", choices=["opaque", "transparent"])
-    source = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("--size", help="宽x高, for example 2560x1440 (not with --split-layers: it is auto there)")
+    parser.add_argument("--background", default=None, choices=["opaque", "transparent"],
+                        help="transparent or not (opaque when not given; not taken with --split-layers)")
+    source = parser.add_mutually_exclusive_group()
     source.add_argument("--prompt-file", help="a text file holding the prompt")
     source.add_argument("--prompt", help="the prompt itself")
-    parser.add_argument("--ref", action="append", default=[], help="a reference picture (repeat for several)")
+    parser.add_argument("--ref", action="append", default=[], help="a reference picture (repeat for several; with --split-layers: the one picture to split)")
+    parser.add_argument("--split-layers", action="store_true",
+                        help="layer splitting: the one --ref picture comes back as a base image and layers with alpha (see the top of this file)")
+    parser.add_argument("--max-images", type=int,
+                        help="with --split-layers: the most pictures in the answer, the base image included (%d to %d; %d when not given)"
+                             % (SPLIT_IMAGES + (SPLIT_MAX_IMAGES,)))
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--url", default=ARK_URL, help="where the call goes (the tests point it at a local server)")
     parser.add_argument("--ledger", default="/tmp/ark_image_ledger.jsonl", help="the count of calls so far (JSON lines)")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ark_image.py 的测试: 不调用真的生图模型——本机起一个假的方舟(收下请求、记下它长什么样、回一张这里画的小图),
-核对发出去的请求、存下来的文件、和"一次一张 / 总数不超上限 / 单张不超 2K"这几条硬规矩是在发请求之前拦住的。要 Pillow。
+核对发出去的请求、存下来的文件、图层拆分(底图 + 图层 + 清单 + 叠回去的那张)、和"一次一张 / 总数不超上限 / 单张不超 2K"这几条硬规矩是在发请求之前拦住的。要 Pillow。
 用法: python3 tools/ark_image_test.py [ark_image.py 的路径]   (不给就是同目录的那一份; 临时文件放系统临时目录, 跑完删掉)"""
 import base64
 import fcntl
@@ -23,6 +23,7 @@ PASSED = []
 WORK = ''
 SEEN = []          # 假方舟收到的每一个请求: {"path", "auth", "body"}
 PICTURE = None     # 假方舟回的那张图的字节
+PICTURES = {}      # 假方舟按路径给的图: '/picture.png' 普通的那张; '/base.png' '/layer_1.png' '/layer_2.png' 图层拆分用的
 
 
 def check(name, ok):
@@ -31,7 +32,9 @@ def check(name, ok):
 
 
 class FakeArk(http.server.BaseHTTPRequestHandler):
-    """只认两样: POST 生成(按 prompt 里有没有 FAIL400 决定回图还是报错), GET 取图。请求头里的 key 和请求体原样记进 SEEN"""
+    """只认两样: POST 生成, GET 取图。请求头里的 key 和请求体原样记进 SEEN。
+    POST: prompt 里有 FAIL400 的报 400; 图层拆分的请求(请求体里 layer_decomposition 为真)回一张底图 + 两个图层
+    (图层按 z_index 从大到小给, 看工具排不排序; prompt 里有 FAILPART 的, 第二个图层既没有 url 也没有 b64_json); 其余回一张图"""
 
     def log_message(self, *args):
         pass
@@ -40,11 +43,24 @@ class FakeArk(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
         SEEN.append({'path': self.path, 'auth': self.headers.get('Authorization'), 'body': json.loads(raw.decode('utf-8'))})
         prompt = SEEN[-1]['body'].get('prompt', '')
+        root = 'http://127.0.0.1:%d' % SERVER.server_port
         if 'FAIL400' in prompt:
             answer, status = {'error': {'code': 'InvalidParameter', 'message': 'The size you asked for is rejected'}}, 400
+        elif SEEN[-1]['body'].get('layer_decomposition'):
+            flame = {'url': root + '/layer_2.png', 'size': '640x480', 'output_format': 'png', 'z_index': 2,
+                     'bounding_box': {'absolute': [1600, 0, 2240, 480], 'normalized': [625, 0, 875, 333]},
+                     'name': '火苗', 'description': '绿色的一小块'}
+            if 'FAILPART' in prompt:
+                flame = {'size': '640x480', 'output_format': 'png', 'z_index': 2}
+            answer, status = {'model': 'fake', 'created': 1, 'data': [
+                {'url': root + '/base.png', 'size': '2560x1440', 'output_format': 'png', 'background': 'opaque', 'z_index': 0},
+                flame,
+                {'url': root + '/layer_1.png', 'size': '1280x960', 'output_format': 'png', 'background': 'transparent', 'z_index': 1,
+                 'bounding_box': {'absolute': [320, 480, 1600, 1440], 'normalized': [125, 333, 625, 1000]},
+                 'name': '人物', 'description': '红色的一块'}], 'usage': {'generated_images': 3}}, 200
         else:
-            answer, status = {'model': 'fake', 'created': 1, 'data': [{'url': 'http://127.0.0.1:%d/picture.png' % SERVER.server_port,
-                                                                      'size': '64x48'}], 'usage': {'generated_images': 1}}, 200
+            answer, status = {'model': 'fake', 'created': 1, 'data': [{'url': root + '/picture.png', 'size': '64x48'}],
+                              'usage': {'generated_images': 1}}, 200
         out = json.dumps(answer).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
@@ -53,11 +69,16 @@ class FakeArk(http.server.BaseHTTPRequestHandler):
         self.wfile.write(out)
 
     def do_GET(self):
+        data = PICTURES.get(self.path)
+        if data is None:
+            self.send_response(404)
+            self.end_headers()
+            return
         self.send_response(200)
         self.send_header('Content-Type', 'image/png')
-        self.send_header('Content-Length', str(len(PICTURE)))
+        self.send_header('Content-Length', str(len(data)))
         self.end_headers()
-        self.wfile.write(PICTURE)
+        self.wfile.write(data)
 
 
 def run(*args, with_key=True):
@@ -84,14 +105,21 @@ def data_url_image(url):
 
 
 def main():
-    global SCRIPT, WORK, SERVER, PICTURE
+    global SCRIPT, WORK, SERVER, PICTURE, PICTURES
     SCRIPT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, 'ark_image.py')
     started = time.time()
     WORK = tempfile.mkdtemp(prefix='ark_image_test_')
 
-    buffer = io.BytesIO()
-    Image.new('RGBA', (64, 48), (30, 90, 200, 128)).save(buffer, format='PNG')
-    PICTURE = buffer.getvalue()
+    def png(image):
+        buffer = io.BytesIO()
+        image.save(buffer, format='PNG')
+        return buffer.getvalue()
+
+    PICTURE = png(Image.new('RGBA', (64, 48), (30, 90, 200, 128)))
+    PICTURES.update({'/picture.png': PICTURE,                 # 普通的那张: 64x48, 半透明的蓝
+                     '/base.png': png(Image.new('RGB', (2560, 1440), (40, 40, 40))),          # 图层拆分的底图: 深灰, 和输入图一样大
+                     '/layer_1.png': png(Image.new('RGBA', (1280, 960), (200, 30, 30, 255))),   # 图层 1: 红, 和它的边框一样大
+                     '/layer_2.png': png(Image.new('RGBA', (320, 240), (30, 200, 30, 255)))})   # 图层 2: 绿, 只有边框的一半大(要放大了贴回去)
     SERVER = http.server.HTTPServer(('127.0.0.1', 0), FakeArk)
     threading.Thread(target=SERVER.serve_forever, daemon=True).start()
     url = 'http://127.0.0.1:%d/images/generations' % SERVER.server_port
@@ -206,6 +234,113 @@ def main():
           and 'HTTP 400' in r.stderr and 'The size you asked for is rejected' in r.stderr and 'Traceback' not in r.stderr)
     error = json.load(open(os.path.join(cards, 'error.png.meta.json'), encoding='utf-8'))
     check('meta.json 记着方舟的报错', error.get('http') == 400 and (error.get('error') or {}).get('code') == 'InvalidParameter')
+
+    # ---------------------------------------------------------------- 图层拆分(--split-layers: 一张输入图 -> 底图 + 带透明通道的图层)
+    # 输入图 2560x1440: 深灰的底, 红块在 (320, 480) ~ (1600, 1440), 绿块在 (1600, 0) ~ (2240, 480) —— 正好是假方舟回的底图和两个图层的边框(同尺寸, 不走缩放)
+    scene = Image.new('RGB', (2560, 1440), (40, 40, 40))
+    scene.paste((200, 30, 30), (320, 480, 1600, 1440))
+    scene.paste((30, 200, 30), (1600, 0, 2240, 480))
+    scene.save(path('scene.png'))
+    before = open(path('scene.png'), 'rb').read()
+    out = path('split.png')
+    r = run(out, '--split-layers', '--ref', path('scene.png'), '--max-images', '3', '--prompt-file', path('prompt.txt'), *common)
+    body = SEEN[-1]['body'] if SEEN else {}
+    check('图层拆分: 退出码 0、没有 traceback', r.returncode == 0 and 'Traceback' not in (r.stderr + r.stdout))
+    check('图层拆分: 底图存到 OUT.png(方舟回的第一张), 逐字节一样',
+          os.path.isfile(out) and open(out, 'rb').read() == PICTURES['/base.png'])
+    image = body.get('image')
+    ok = isinstance(image, str) and image.startswith('data:image/png;base64,')
+    if ok:
+        sent = Image.open(io.BytesIO(base64.b64decode(image.partition(',')[2])))
+    check('图层拆分: 要拆的图整个发过去(一个字符串, 不是数组; PNG; 不缩小: 还是 2560x1440)', ok and sent.size == (2560, 1440))
+    check('图层拆分: layer_decomposition / max_images / size auto / 没有 background',
+          body.get('layer_decomposition') is True and body.get('layer_decomposition_options') == {'max_images': 3}
+          and body.get('size') == 'auto' and 'background' not in body)
+    check('图层拆分: output_format / response_format / watermark 照常', body.get('output_format') == 'png'
+          and body.get('response_format') == 'url' and body.get('watermark') is False)
+    check('图层拆分: prompt 照发的', body.get('prompt') == '一张测试用的图：集市广场。')
+    check('图层拆分: 每个图层一个文件(按 z_index 起名), 字节和方舟回的一样',
+          os.path.isfile(path('split_layer_1.png')) and open(path('split_layer_1.png'), 'rb').read() == PICTURES['/layer_1.png']
+          and os.path.isfile(path('split_layer_2.png')) and open(path('split_layer_2.png'), 'rb').read() == PICTURES['/layer_2.png'])
+    manifest = json.load(open(path('split.layers.json'), encoding='utf-8')) if os.path.isfile(path('split.layers.json')) else {}
+    layers = manifest.get('layers') or []
+    check('layers.json: 图层按 z_index 从小到大(方舟是倒着给的), 记着文件 / 名字 / 描述 / 两个边框 / 底图 / 输入图 / 叠回去的那张',
+          [layer.get('z_index') for layer in layers] == [1, 2] and [layer.get('file') for layer in layers] == ['split_layer_1.png', 'split_layer_2.png']
+          and [layer.get('name') for layer in layers] == ['人物', '火苗'] and layers[0].get('description') == '红色的一块'
+          and layers[0].get('absolute') == [320, 480, 1600, 1440] and layers[0].get('normalized') == [125, 333, 625, 1000]
+          and layers[1].get('absolute') == [1600, 0, 2240, 480] and layers[1].get('pixels') == [320, 240]
+          and manifest.get('base', {}).get('file') == 'split.png' and manifest.get('base', {}).get('pixels') == [2560, 1440]
+          and manifest.get('input', {}).get('file') == path('scene.png') and manifest.get('stacked') == 'split.stacked.png')
+    stacked = Image.open(path('split.stacked.png')).convert('RGB') if os.path.isfile(path('split.stacked.png')) else None
+    check('stacked.png: 和底图一样大, 图层按边框贴回底图上(红的一块在它的边框里)',
+          stacked is not None and stacked.size == (2560, 1440) and stacked.getpixel((960, 960)) == (200, 30, 30)
+          and stacked.getpixel((329, 493)) == (200, 30, 30) and stacked.getpixel((1599, 1439)) == (200, 30, 30)
+          and stacked.getpixel((319, 479)) == (40, 40, 40))
+    check('stacked.png: 比边框小的图层放大到边框那么大再贴, 边框外面还是底图',
+          stacked is not None and stacked.getpixel((1920, 240)) == (30, 200, 30) and stacked.getpixel((2239, 479)) == (30, 200, 30)
+          and stacked.getpixel((1601, 1)) == (30, 200, 30) and stacked.getpixel((1599, 1)) == (40, 40, 40)
+          and stacked.getpixel((0, 1439)) == (40, 40, 40))
+    meta = json.load(open(os.path.join(cards, 'split.png.meta.json'), encoding='utf-8'))
+    gap = meta.get('stacked vs input') or {}
+    check('meta.json: 图层数 / 回了几张 / 叠回去和输入图比(这张假图叠回去应该和输入图一模一样)',
+          meta.get('layers') == 2 and meta.get('pictures in the answer') == 3 and meta.get('pixels') == [2560, 1440]
+          and gap.get('mean difference', 99) < 1 and gap.get('pixels over 24', 1) < 0.01)
+    kept = json.load(open(os.path.join(cards, 'split.png.request.json'), encoding='utf-8'))
+    check('request.json 里要拆的图只记路径, 不记 base64; 没有 background',
+          kept.get('image') == {'file': path('scene.png')} and 'base64' not in json.dumps(kept)
+          and 'background' not in kept and kept.get('layer_decomposition') is True)
+    asked = json.loads(open(ledger, encoding='utf-8').read().splitlines()[-2])
+    check('台账: 图层拆分算一次调用, asked 那一行记着 max_images', asked.get('asked') and asked.get('split') == {'max_images': 3}
+          and asked.get('refs') == [path('scene.png')] and asked.get('size') == [2560, 1440])
+    check('图层拆分: 磁盘上的输入图一个字节没动', open(path('scene.png'), 'rb').read() == before)
+    written = ''.join(open(os.path.join(folder, name), encoding='utf-8', errors='replace').read()
+                      for folder, _, names in os.walk(WORK) for name in names)
+    check('图层拆分: key 没有落盘、也没有打印', KEY not in written and KEY not in (r.stdout + r.stderr))
+    r = run(path('split_auto.png'), '--split-layers', '--ref', path('scene.png'), *common)
+    check('图层拆分: 不给 prompt 也行(模型自己拆), max_images 不写就是 30', r.returncode == 0 and 'prompt' not in SEEN[-1]['body']
+          and SEEN[-1]['body'].get('layer_decomposition_options') == {'max_images': 30} and 'Traceback' not in (r.stderr + r.stdout))
+
+    # 图层拆分在发请求之前就拦住的
+    calls = len(SEEN)
+    Image.new('RGB', (2816, 1440), (40, 40, 40)).save(path('too_wide.png'))
+    Image.new('RGB', (1024, 800), (40, 40, 40)).save(path('too_small.png'))
+    Image.new('RGB', (2560, 1440), (40, 40, 40)).save(path('scene.bmp'))
+    never_split = [path('never_split_%d.png' % i) for i in range(11)]
+    cases = [
+        (['--ref', path('scene.png'), '--ref', path('small.png')], 'exactly one'),
+        ([], 'exactly one'),
+        (['--ref', path('scene.png'), '--background', 'opaque'], '--background is not taken'),
+        (['--ref', path('scene.png'), '--size', '2K'], 'auto only'),
+        (['--ref', path('scene.png'), '--max-images', '1'], '2 to 100'),
+        (['--ref', path('scene.png'), '--max-images', '101'], '2 to 100'),
+        (['--ref', path('too_wide.png')], 'no side over 2560'),
+        (['--ref', path('too_small.png')], 'at least 1280x720'),
+        (['--ref', path('scene.bmp')], 'PNG or a JPEG'),
+    ]
+    for i, (extra, needle) in enumerate(cases):
+        r = run(never_split[i], '--split-layers', '--prompt-file', path('prompt.txt'), *extra, *common)
+        check('图层拆分 %s: 拒绝(%s), 方舟什么都没收到' % (' '.join(extra) or '没有 --ref', needle),
+              refused(r, needle) and not os.path.exists(never_split[i]))
+    r = run(never_split[9], '--size', '2560x1440', '--prompt-file', path('prompt.txt'), '--max-images', '3', *common)
+    check('--max-images 不配 --split-layers: 拒绝', refused(r, '--max-images goes with --split-layers'))
+    r = run(never_split[10], '--prompt-file', path('prompt.txt'), *common)
+    check('普通出图不给 --size: 拒绝', refused(r, '--size is needed'))
+    r = run(path('never_prompt.png'), '--size', '2560x1440', *common)
+    check('普通出图不给 prompt: 拒绝', refused(r, 'prompt is empty') and not os.path.exists(path('never_prompt.png')))
+    check('上面每一种都没往方舟发请求、也没落下图', len(SEEN) == calls
+          and not any(os.path.exists(p) for p in never_split + [path('never_prompt.png')]))
+
+    # 有一个图层拿不回来
+    with open(path('failpart.txt'), 'w', encoding='utf-8') as handle:
+        handle.write('FAILPART 图层拆分: 第二个图层拿不回来')
+    r = run(path('half.png'), '--split-layers', '--ref', path('scene.png'), '--prompt-file', path('failpart.txt'), *common)
+    meta_path = os.path.join(cards, 'half.png.meta.json')
+    meta = json.load(open(meta_path, encoding='utf-8')) if os.path.isfile(meta_path) else {}
+    check('图层拆分: 有一个图层拿不回来 -> 退出码 1、说得出是哪一个, 底图和拿回来的图层照存, 没有 traceback',
+          r.returncode == 1 and 'layer 2 of the answer holds neither' in r.stderr and os.path.isfile(path('half.png'))
+          and os.path.isfile(path('half_layer_1.png')) and not os.path.exists(path('half_layer_2.png'))
+          and meta.get('layers') == 1 and 'layer 2 of the answer holds neither' in ' '.join(meta.get('errors', []))
+          and 'Traceback' not in (r.stderr + r.stdout))
 
     # ---------------------------------------------------------------- 一次一张
     lock = open(os.path.splitext(ledger)[0] + '.lock', 'w')
