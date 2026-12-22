@@ -4,9 +4,9 @@ extends Node2D
 ## 房间占整数个单元(一个单元 = 一屏), 按单元格子排在世界里(左上角 = cell * ROOM_SIZE); 房间有大有小,
 ## 镜头在大房间里跟着人物走, 换房间时滑过去。布局见 DungeonLayout。
 ##
-## 镜头(任务 61): 镜头跟着一个点(focus), 画面不出房间(camera_target); 一屏大的房间固定在正中。
-## 人物的脚底落在以 focus 为原点的 dead_zone(死区)里时镜头不动, 走出了才跟——focus 挪到刚好把人物框回死区的边上(follow_target),
-## 所以换格 / 小范围的走动、击退都不带着背景一起晃; 进房间 / 换房间之后 focus 对到落点。
+## 镜头(任务 61 的死区, 任务 120 起推拉): 规则在 CameraRig(Game.camera), 这里每帧报三件事——范围(这个房间占的几屏, 画面不出它)、
+## 人物的脚底(镜头隔着死区 dead_zone 跟着他, 跳起来跟着往上)、现在是哪一档(_camera_mode: 进房间头 entry_hold 秒是探索, 稍近;
+## 怪到了人物跟前是战斗, 多了是围攻, 有 Boss 是 Boss 战; 大房间里后两档拉远)。进房间 / 换房间之后 focus 对到落点(focus_on)。
 ##
 ## 规则(和 DNF 一样):
 ##   - 房间里刷了怪时门上锁, 清空后开门
@@ -35,20 +35,24 @@ const ROOM_SIZE := DungeonLayout.UNIT
 @export var rng_seed := 0
 ## 镜头在两个房间之间滑动的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var slide_time := 0.3
-## 镜头的死区(写在 dungeon.tscn): 以镜头中心为原点(y 向下为正)的一块, 人物的脚底落在这块里的时候镜头不动, 走出了才跟(见 follow_target)。
-## 只在比一屏大的房间里有用(一屏大的房间镜头固定在正中, 城镇的街区也是)。F1 的调试绘制把它画出来。
+## 镜头的死区(写在 dungeon.tscn): 以镜头中心为原点(y 向下为正)的一块, 人物的脚底落在这块里的时候镜头不动, 走出了才跟(见 CameraRig.follow_target)。
+## 镜头放大(x1.2, 探索那一档)的时候整块按倍数缩小——人物在屏幕上的活动范围不变。F1 的调试绘制把它画出来。
 ##   横向 -240 ~ 240:  人物在屏幕 x = 400 ~ 880 之间走, 画面不横着挪, 离左右两边各留 400
 ##   竖向 -40 ~ 216:   不对称——人物 288 高、镜头对着脚底: 脚底最多到镜头中心上方 40, 再高头就出屏幕上沿了(没有死区的时候头在屏幕 y = 72,
 ##                     72 - 40 = 32); 最多到中心下方 216, 脚底落在屏幕 y = 576, 压不着底部那一排界面。
 ##                     高 256 = 一个单元的地面纵深: 在同一排格子里上下换格, 镜头一点不上下动
+## 一屏大的房间里画面被房间夹住、镜头只在正中附近挪得动(推近了才有一点余地), 城镇的街区也是(它们用同一块, 见 PlaceMap)。
 ## 写成空的(全是 0)= 死区没有了, 一步不差地跟着(任务 61 之前的样子)
 @export var dead_zone := Rect2(-240.0, -40.0, 480.0, 256.0)
+## 进房间头这么多秒镜头停在探索那一档(稍近), 人物走近怪 / 怪走近人物之后才按跟前的怪推拉(CameraRig.ENGAGE_RANGE)。换房间的那一下
+## 有一段"进来的时候稍近、开打了拉远"的节奏, 一屏的房间里怪一进来就都在跟前, 也看得到
+@export_range(0.0, 3.0, 0.01, "suffix:s") var entry_hold := 0.5
 @export var room_scene: PackedScene
 
 ## 以下几项在进入场景树之前由 Game 设置
 ## 玩家和镜头(Game 的)
 var player: Player = null
-var camera: Camera2D = null
+var camera: CameraRig = null
 ## 这个地牢的定义(名字, 等级, 刷什么怪 ...); 单独测试布局时可以没有(那样的地牢里没有怪)
 var def: GameData.DungeonDef = null
 ## 这个地牢的难度(怪物的等级 / 倍率, 经验和掉落的加成); null = 不按难度加强(测试 / 截图直接进地牢时)
@@ -69,8 +73,8 @@ var cleared: Dictionary = {}
 var player_entry := Vector2.ZERO
 ## 正在切换房间
 var transitioning := false
-## 镜头跟着的那个点(没夹在房间范围里的镜头中心): 人物在死区里走它不动, 走出了才追(见 follow_target); 进房间 / 换房间之后对到落点
-var _focus := Vector2.ZERO
+## 进这个房间之后过了几帧(entry_hold 还没走完的时候镜头停在探索那一档, 见 _camera_mode)
+var _entered_frames := 0
 ## 离开的房间里没捡的东西, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点, "dropped": 是不是怪物掉的}]
 ## 金币堆记成 {"gold": 多少, "at": 落点}
 var _leftovers: Dictionary = {}
@@ -89,11 +93,15 @@ func _ready() -> void:
 	build(initial_layout if initial_layout != null else DungeonLayout.generate(room_count, grid_size, seed_value, elite_rooms, event_rooms))
 
 func _physics_process(_delta: float) -> void:
-	if room == null or transitioning:
+	if room == null:
 		return
-	# 镜头跟着人物, 画面不出房间(一屏大的房间 = 固定在房间正中); 人物在死区里走动的时候镜头不动
-	_focus = follow_target(_focus, player.global_position, dead_zone)
-	camera.global_position = camera_target(room.frame(), _focus)
+	# 镜头: 画面不出房间(一屏大的房间 = 固定在房间正中); 人物在死区里走动的时候镜头不动; 按跟前的怪推拉
+	camera.set_frame(room.frame())
+	if transitioning:
+		return
+	_entered_frames += 1
+	camera.follow(dead_zone, player.global_position, player.height)
+	camera.set_mode(_camera_mode())
 	# 房间清空 -> 开门
 	if not cleared.has(cell) and room.live_monster_count() == 0:
 		_clear_room()
@@ -103,28 +111,24 @@ func _physics_process(_delta: float) -> void:
 		_travel(dir)
 
 ## 让镜头立刻对准 pos(不滑动), 跟着的那个点也挪过去(截图 / 测试用)。平时人物被直接挪到别处的时候镜头不会跟过去——
-## 只挪到把他框回死区的边上(见 _physics_process / follow_target); 换房间的滑动不走这里
+## 只挪到把他框回死区的边上(见 _physics_process / CameraRig.follow); 换房间的滑动不走这里
 func focus_on(pos: Vector2) -> void:
-	_focus = pos
-	camera.global_position = camera_target(room.frame(), _focus)
+	camera.set_frame(room.frame())
+	camera.focus_on(pos)
 
-## 死区的跟法: focus 是镜头现在跟着的点(没夹在房间范围里的镜头中心), 人物的脚底在 pos。脚底相对 focus 只待在 zone 这一块里——
-## 人物还在里面 focus 不动; 走出了哪一边, focus 就沿着那一边挪到刚好把他框回边上(另一边不动)。zone 是空的 = 一步不差地跟着(pos)
-static func follow_target(focus: Vector2, pos: Vector2, zone: Rect2) -> Vector2:
-	var box := zone.abs()   # 宽 / 高写成了负的 = 同一块, 从对面那个角读
-	var off := pos - focus   # 人物的脚底相对镜头中心
-	var caught := Vector2(clampf(off.x, box.position.x, box.end.x), clampf(off.y, box.position.y, box.end.y))
-	return focus + (off - caught)   # 还在死区里的时候差是 0, focus 原样不动
-
-## 镜头该对准的位置: 跟着 focus(镜头跟着的点), 但一屏的画面(ROOM_SIZE)不出 frame(房间占的那一块)。
-## frame 某一边不到一屏时, 那一边就取正中
-static func camera_target(frame: Rect2, focus: Vector2) -> Vector2:
-	var half := ROOM_SIZE * 0.5
-	var low := frame.position + half
-	var high := frame.end - half
-	return Vector2(
-		clampf(focus.x, low.x, high.x) if high.x > low.x else frame.get_center().x,
-		clampf(focus.y, low.y, high.y) if high.y > low.y else frame.get_center().y)
+## 现在是哪一档(见 CameraRig 的文件头): 数人物跟前(脚底离人物 CameraRig.ENGAGE_RANGE 以内)活着的怪——召出来的小弟也算——
+## 里有没有 Boss、有几只, 交给 CameraRig.mode_of(围攻的缓冲区在那里)。进房间头 entry_hold 秒不算: 停在探索那一档
+func _camera_mode() -> int:
+	if _entered_frames < int(ceil(entry_hold * 60.0)):
+		return CameraRig.Mode.EXPLORE
+	var near := 0
+	var boss := false
+	for m in room.monsters:
+		if is_instance_valid(m) and not m.is_dead() and not m.is_gone() \
+				and m.global_position.distance_to(player.global_position) <= CameraRig.ENGAGE_RANGE:
+			near += 1
+			boss = boss or m.rank == Monster.Rank.BOSS
+	return CameraRig.mode_of(boss, near, camera.mode)
 
 ## 按布局重新开始: 释放旧房间, 把玩家放进起点房。地上没捡的东西一并清掉(和 DNF 一样, 重来一次就没了)。
 ## 可以传 DungeonLayout.generate(...) 的结果, 也可以传 from_cells(...) 手工摆的布局。
@@ -146,6 +150,7 @@ func build(p_layout: DungeonLayout) -> void:
 	visited[cell] = true
 	room = _build_room(cell)
 	_place_player(room, room.center)
+	_entered_frames = 0
 	focus_on(room.center)   # 镜头对着人物(起点房的正中)
 	if Game.dev_mode:   # 开发模式(命令行带 -- --dev)才把布局打到控制台
 		print("dungeon layout (seed %d):\n%s" % [layout.rng_seed, layout.to_ascii()])
@@ -172,6 +177,7 @@ func jump_to(unit: Vector2i) -> void:
 	if not doors.is_empty():
 		arrival = room.arena.door_arrival(doors[0].dir, room.door_along(doors[0]))
 	_place_player(room, arrival)
+	_entered_frames = 0
 	focus_on(arrival)
 	_stash(old)
 	old.queue_free()
@@ -213,8 +219,11 @@ func _travel(dir: int) -> void:
 	else:
 		arrival.x += offset
 	_place_player(room, arrival)
-	_focus = arrival   # 滑动结束的时候镜头正好对着这个点
-	await _slide_to(camera_target(room.frame(), _focus))
+	_entered_frames = 0
+	# 镜头滑到落点被房间范围夹住的位置(滑着的时候每帧照旧报范围, 滑完镜头正好对着这个点)
+	camera.set_frame(room.frame())
+	camera.focus = arrival
+	await camera.slide_to(camera.target_center(), slide_time)
 	if run != _run_id:
 		return   # 滑动途中重新生成了布局
 	_stash(old)
@@ -222,15 +231,6 @@ func _travel(dir: int) -> void:
 	transitioning = false
 	player.input_locked = false
 	room_entered.emit(cell, room)
-
-## 镜头从当前位置滑到 target
-func _slide_to(target: Vector2) -> void:
-	if slide_time <= 0.0:
-		camera.global_position = target
-		return
-	var tw := create_tween()
-	tw.tween_property(camera, "global_position", target, slide_time).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	await tw.finished
 
 ## 把玩家挪进房间(参与 Y 排序), 更新它所在的场地
 func _place_player(target: Room, pos: Vector2) -> void:

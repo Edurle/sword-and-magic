@@ -1,0 +1,399 @@
+class_name CameraRig
+extends Camera2D
+## 镜头(任务 120: 大角色 + 动态镜头): 推拉 + 跟着人物(死区) + 画面不出所在的房间 / 街区 + 特写。挂在 Game 下面(Game.camera),
+## 城镇(PlaceMap)和地牢(Dungeon)共用同一个。规则都在这里; 那两个每帧只报三件事(调下面的函数):
+##   set_frame   画面不能出去的范围(房间占的几屏 / 街区那一屏)
+##   follow      人物的脚底(和离地高度): 镜头跟着他, 隔着一块死区
+##   set_mode    现在是哪一种局面(下面几档)
+## 换房间 / 换街区: focus_on(不滑动)或者先设 focus 再 slide_to(滑过去)。视差层问 layer_offset / layer_scale(Arena 画背景的时候用)。
+##
+## 推拉(按局面分档; 人物占画面高度多少 = 40% x 放大倍数, GameData.CHAR_TALL 是 40% 时的 288):
+##   EXPLORE  探索    x1.2  (48%)  城镇里; 地牢里人物跟前没有怪的房间; 进房间头 Dungeon.entry_hold 秒也是这一档(进来的时候稍近, 走近了 / 开打了再拉远)
+##   COMBAT   战斗    x1.0  (40%)  有怪在人物跟前(离人物 ENGAGE_RANGE 以内)
+##   SWARM    围攻    x0.9  (36%)  跟前 >= SWARM_AT 只; 少到 SWARM_UNTIL 只以下才退回去(缓冲区: 中间的只数不来回推拉)
+##   BOSS     Boss 战 x0.85 (34%)  跟前有 Boss
+##   一屏的房间里不拉远: 画面不出房间 / 街区, 放大倍数不低于 min_zoom(画面刚好装下它)——一屏的房间横向已经装满, 所以围攻 / Boss 两档
+##   只在比一屏大的房间里有(Boss 房固定 3 x 2)
+##   换档平滑(ZOOM_TIME 秒), 换局面 / 换房间才换档, 人物走动不换(读招和躲避的时候镜头是稳的); 位置不平滑(出了死区立刻跟, 同任务 61)
+## 特写(盖在档上面, 优先级从高到低):
+##   KILL      精英 / Boss 被人物这一边打死的这一下(kill_cam): 慢动作(Engine.time_scale = KILL_SLOW, KILL_HOLD 秒真实时间)+ 推到 x1.3,
+##             对着人物和它中间的那一点; 完了慢动作停, 镜头 RETURN_TIME 秒滑回人物身上。慢动作期间的推拉 / 停留都按真实的时间走
+##   ULTIMATE  必杀技(closeup, 技能表里 camera: "closeup" 的那一些): 放的时候推到 x1.6(64%), 对着人物, 放完回到档上的倍数
+## 钉住(pin / 外面直接改了 zoom——截图脚本、测试要看某个倍数): 推拉和特写都不再动它, 到 unpin 为止。外面直接改的那一种(adopted)
+##   还按老规矩来: 画面按 zoom 1 的半屏不出范围(镜头不放大的时候的规矩), 跳起来 / 浮空不往上跟——老的镜头都是这么构的图
+##
+## 跟法(任务 61 的死区, 这里接过来): focus 是镜头跟着的点; 人物的脚底(算上下面两个偏移)落在以 focus 为原点的死区里时镜头不动,
+## 走出了才跟——focus 挪到刚好把他框回死区的边上(follow_target); 镜头中心 = focus 夹在范围内(clamp_center), 画面不出范围。
+##   死区按 zoom 1 写(Dungeon.dead_zone), 放大的时候按倍数缩小(人物在屏幕上的活动范围不变); 拉远的时候不放大
+##   往上看(look_up): 放大的时候跟着的点比脚底高一些(推到 x1.2 时高 LOOK_UP), 人物在画面里偏下、脚下留得出地面; zoom 1 以下没有
+##   跳起来 / 浮空(follow 的 height): 镜头中心再往上挪 AIR_FOLLOW x 离地高度(AIR_SPEED 像素 / 秒追上去、落地了照样退回来, 跟跳同起同落);
+##   人物站在后排的时候这一点不够(头本来离画面上沿就只剩几十像素), 至少跟到头离上沿还有 HEAD_MARGIN;
+##   画面最多越过范围的上沿 TOP_BLEED(一个人物高)——跳到最高点(约 300)时贴着后墙头也不出屏幕; 露出来的那一块由场地接着画
+##   (Arena: 背景图 / 后墙 / 天空往外延)。在地上走的时候不越: 镜头中心还是 clamp_center(画面不出范围)
+##
+## 慢动作(击杀特写): Engine.time_scale 让每个物理帧的 delta 变小、帧数不变(4.7.2 量的: 每秒还是 60 帧), 所以 _step(n) 那种按帧数的测试
+## 只走了 n x time_scale / 60 秒的游戏时间——测试里默认关着(test_mode), 考它的自己打开。击杀的那一帧 time_scale 是这一帧中途改的:
+## 那一帧的 delta 还是按 1 算的, 镜头那一帧不计时(_fresh_kill)。
+
+signal slide_done
+
+## 推拉的几档(按局面)
+enum Mode { EXPLORE, COMBAT, SWARM, BOSS }
+## 盖在档上面的特写; NONE = 没有特写
+enum Override { NONE, KILL, ULTIMATE }
+
+## 每一档的名字(调试绘制写出来用, 下标是 Mode)
+const MODE_NAMES := ["explore", "combat", "swarm", "boss"]
+## 每一档的放大倍数
+const ZOOM := {Mode.EXPLORE: 1.2, Mode.COMBAT: 1.0, Mode.SWARM: 0.9, Mode.BOSS: 0.85}
+const ULTIMATE_ZOOM := 1.6
+const KILL_ZOOM := 1.3
+## 换档推拉用多久 / 击杀特写完了滑回人物身上用多久(秒)
+const ZOOM_TIME := 0.4
+const RETURN_TIME := 0.35
+## 画面可以越过范围上沿多少(一个人物高: 跳起来的时候头不出屏幕)
+const TOP_BLEED := GameData.CHAR_TALL
+## 推到最大(探索那一档)时跟着的点比脚底高多少
+const LOOK_UP := 96.0
+## 跳起来 / 浮空的时候镜头往上跟多少(离地高度 x 它), 每秒追多少像素(比跳起来还快一点: 贴着后墙跳 0.36 秒里要跟上约 270)
+const AIR_FOLLOW := 0.75
+const AIR_SPEED := 900.0
+## 跳起来的时候人物的头顶离画面上沿至少留多少(AIR_FOLLOW 不够的时候多跟一些)
+const HEAD_MARGIN := 24.0
+## 怪离人物多近(脚底之间的距离)算"在跟前": 进了战斗 / 围攻 / Boss 那几档
+const ENGAGE_RANGE := 520.0
+## 围攻: 跟前的怪到了这么多只进这一档, 少到这么多只以下才退出去
+const SWARM_AT := 6
+const SWARM_UNTIL := 4
+## 击杀特写: 慢动作放多慢、停多久(真实时间), 对着人物和它中间的那一点、离人物最远多远(人物一定还在画面里)
+const KILL_SLOW := 0.3
+const KILL_HOLD := 0.45
+const KILL_REACH := 380.0
+## 一屏
+const UNIT := DungeonLayout.UNIT
+## 排在地牢 / 城镇的后面: 它们每帧报完范围和人物的位置, 镜头这一帧才落位(不然慢一帧)
+const PRIORITY := 100
+
+## 画面不能出去的范围(世界坐标; 房间占的几屏 / 街区那一屏)。空 = 不夹
+var frame := Rect2()
+## 跟着的点(没夹在范围内的镜头中心)。人物在死区里走它不动, 走出了才追(见 follow); 进房间 / 换街区之后对到落点(focus_on)
+var focus := Vector2.ZERO
+## 现在是哪一档(见文件头)
+var mode := Mode.EXPLORE
+## 整套测试和整套截图把它设成 true(tests/run_tests.gd、tests/capture.gd 开头; 游戏里是 false): 每个镜头一建出来就钉在 zoom 1、击杀特写关着——
+## 老的断言 / 老的镜头都是按镜头不放大、每帧 1 / 60 秒写的。考镜头的测试、拍推拉的镜头自己解开(unpin / kill_cam = true)
+static var test_mode := false
+## 精英 / Boss 被打死的时候慢动作 + 推进。默认开着; 测试里关着(见 test_mode), 考它的自己打开
+var kill_cam := true
+## 钉在某个倍数上了(pin / 外面直接改了 zoom): 推拉和特写都不动它, 到 unpin 为止。_pinned_zoom 是钉在几倍
+var pinned := false
+## 是外面直接改的 zoom(截图脚本), 不是 pin: 画面按 zoom 1 的半屏夹(见文件头)
+var adopted := false
+var _pinned_zoom := 1.0
+## 最近一次 follow 报上来的那个点(脚底往上look_up): 特写对着人物的时候看它, 不隔着死区
+var _tracked := Vector2.ZERO
+## 正在两块场地之间滑(换房间 / 换街区): 这期间位置由滑动管, 镜头只管推拉
+var sliding := false
+
+## 现在的放大倍数 / 从几推到几、推到第几分了(1 = 推完)
+var _zoom := 1.0
+var _zoom_from := 1.0
+var _zoom_to := 1.0
+var _zoom_t := 1.0
+var _override := Override.NONE
+## 特写还要停多久: 击杀特写按物理帧数(慢动作的时候帧率不变, 帧数就是真实时间), 必杀技按游戏时间的秒
+var _hold := 0.0
+var _fresh_kill := false
+## 击杀特写对着的那一点
+var _aim := Vector2.ZERO
+## 跳起来往上跟的量: 现在是多少(_air)、该到多少(_air_target, 见 follow)
+var _air := 0.0
+var _air_target := 0.0
+var _slide: Tween = null
+## 击杀特写完了滑回人物身上: 从哪儿滑、滑到第几分了
+var _returning := false
+var _return_from := Vector2.ZERO
+var _return_t := 1.0
+
+func _init() -> void:
+	process_physics_priority = PRIORITY
+
+func _ready() -> void:
+	# 上一个主场景是在击杀特写里没的也把时间流速摆正(_exit_tree 会收, 这里再保一道)
+	Engine.time_scale = 1.0
+	if test_mode:
+		kill_cam = false
+		pin(1.0)
+
+## 这个主场景没了: 慢动作不能留给别人
+func _exit_tree() -> void:
+	if _override == Override.KILL:
+		Engine.time_scale = 1.0
+	_override = Override.NONE
+
+func _physics_process(scaled: float) -> void:
+	_adopt_external()
+	_tick(scaled)
+	if sliding:
+		return
+	if _returning:
+		_return_t = minf(_return_t + scaled / RETURN_TIME, 1.0)
+		var k := 1.0 - (1.0 - _return_t) * (1.0 - _return_t)
+		global_position = _return_from.lerp(target_center(), k)
+		_returning = _return_t < 1.0
+		return
+	global_position = target_center()
+
+# ---------------------------------------------------------------- 报上来的三件事
+## 画面不能出去的范围(换房间 / 换街区的时候调; 每帧调也行, 没变就什么都不做)。放大倍数按新范围重新算(一屏的房间不拉远)
+func set_frame(p_frame: Rect2) -> void:
+	if p_frame == frame:
+		return
+	frame = p_frame
+	_retarget()
+
+## 人物的脚底在 feet、离地 height(跳起来 / 浮空), 死区是 zone(以 focus 为原点, 按 zoom 1 写, 见 Dungeon.dead_zone; 空的 = 不隔死区)。
+## 跟着的点按死区的跟法挪(见 follow_target), 算上往上看和跳起来的偏移(见文件头)。击杀特写的时候不跟(对着挨打的那一点)
+func follow(zone: Rect2, feet: Vector2, height := 0.0) -> void:
+	if _override == Override.KILL:
+		return
+	var box := zone.abs()
+	var k := maxf(_zoom, 1.0)
+	_tracked = feet - Vector2(0.0, look_up())
+	focus = follow_target(focus, _tracked, Rect2(box.position / k, box.size / k))
+	# 往上跟 AIR_FOLLOW x 离地高度; 人物站在后排的时候头离画面上沿本来就没多少, 至少跟到头顶离上沿还有 HEAD_MARGIN
+	var rise := maxf(height, 0.0)
+	var rest_top := clamp_center(frame, _target_point(), _clamp_half()).y - view_half().y   # 没往上跟的时候画面真实的上沿
+	var headroom := feet.y - GameData.CHAR_TALL - rest_top
+	# 外面直接改了倍数的(截图脚本)不往上跟: 老的镜头里人物跳起来镜头不动, 推近了只看正中那一块也是故意的
+	_air_target = 0.0 if adopted else clampf(maxf(AIR_FOLLOW * rise, rise - headroom + HEAD_MARGIN), 0.0, TOP_BLEED)
+
+## 把镜头钉在 z 倍上(截图 / 测试要看某个倍数): 推拉和特写都不再动它, 到 unpin 为止
+func pin(z: float) -> void:
+	if _override != Override.NONE:
+		_end_override()
+	pinned = true
+	adopted = false
+	_pinned_zoom = z
+	_zoom = z
+	_zoom_to = z
+	_zoom_t = 1.0
+	zoom = Vector2(z, z)
+
+## 不钉了: 回到档上的倍数(推过去)
+func unpin() -> void:
+	pinned = false
+	adopted = false
+	_retarget()
+
+## 换一档(见文件头): 档没变就什么都不做——人物走动、怪一只一只地进出跟前都不推拉, 换档了才推
+func set_mode(p_mode: int) -> void:
+	if p_mode == mode:
+		return
+	mode = p_mode
+	_retarget()
+
+## 立刻对准 pos(不滑动), 跟着的点也挪过去: 进房间 / 换街区 / 重新生成的时候用。正滑着的滑动 / 滑回人物的那一段都收掉
+func focus_on(pos: Vector2) -> void:
+	_cancel_slide()
+	_returning = false
+	_air = 0.0
+	_air_target = 0.0
+	_aim = pos
+	_tracked = pos
+	focus = pos
+	global_position = target_center()
+
+## 镜头从当前位置滑到 target(换房间 / 换街区)。滑动中 follow 照收(记着跟着的点), 位置由滑动管; 滑完(或者被 focus_on / 下一段滑动收掉)
+## 发 slide_done。time <= 0 = 不滑, 直接落位
+func slide_to(target: Vector2, time: float) -> void:
+	_cancel_slide()
+	if time <= 0.0:
+		global_position = target
+		return
+	sliding = true
+	_slide = create_tween()
+	_slide.finished.connect(_on_slid)
+	_slide.tween_property(self, "global_position", target, time).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	await slide_done
+
+## 按现在的放大倍数和范围, 镜头中心该落在哪儿(跟着的点夹在范围内; 击杀特写对着它那一点)
+func target_center() -> Vector2:
+	var half := _clamp_half()
+	var center := clamp_center(frame, _target_point(), half)
+	# 跳起来 / 浮空: 再往上跟 _air, 最多越过范围的上沿 TOP_BLEED。跟的量取整到整像素: 受击击飞的头一帧离地只有 0.01 像素那种, 镜头不动
+	# (差一点点的小数位置会让抗锯齿的线变一个灰阶)
+	if _air > 0.0 and frame != Rect2():
+		center.y = clampf(center.y - roundf(_air), frame.position.y + half.y - TOP_BLEED, frame.end.y - half.y)
+	return center
+
+## 镜头对着的那一点: 平时是跟着的点(隔着死区); 击杀特写对着挨打的那一点(比脚底高 look_up); 必杀技特写直接对着人物——推得这么近, 不隔死区
+func _target_point() -> Vector2:
+	if _override == Override.KILL:
+		return _aim - Vector2(0.0, look_up())
+	if _override == Override.ULTIMATE:
+		return _tracked
+	return focus
+
+## 夹镜头中心用的半屏: 按现在的倍数; 外面直接改了倍数的(截图脚本)按 zoom 1 的——老的镜头都是这么构的图(见文件头"钉住")
+func _clamp_half() -> Vector2:
+	return UNIT * 0.5 if adopted else view_half()
+
+## 镜头这会儿往上跟了多少(整像素; 外面直接改了倍数的不跟, 见 follow): 画面越过范围上沿的就是这一块, 场地往外画这么多(Arena._visible_rect_local)
+func applied_lift() -> float:
+	return 0.0 if adopted else roundf(_air)
+
+## 现在画面的一半有多大(世界坐标)
+func view_half() -> Vector2:
+	return UNIT * 0.5 / zoom
+
+## 现在画面盖住的哪一块(世界坐标)
+func view_rect() -> Rect2:
+	return Rect2(global_position - view_half(), view_half() * 2.0)
+
+## 死区现在在世界上的哪一块(以镜头中心为原点; 调试绘制用)
+func zone_at(zone: Rect2) -> Rect2:
+	var box := zone.abs()
+	var k := maxf(_zoom, 1.0)
+	return Rect2(global_position + box.position / k, box.size / k)
+
+## 往上看: 跟着的点比脚底高多少(推到 EXPLORE 那一档的倍数时是 LOOK_UP, zoom 1 以下是 0)
+func look_up() -> float:
+	return LOOK_UP * clampf((_zoom - 1.0) / (float(ZOOM[Mode.EXPLORE]) - 1.0), 0.0, 1.0)
+
+# ---------------------------------------------------------------- 特写
+## 必杀技: 推到 ULTIMATE_ZOOM 对着人物, 停 hold 秒(技能放完的时间), 再回到档上的倍数。击杀特写正在进行的时候不抢它
+func closeup(hold: float) -> void:
+	if _override == Override.KILL:
+		return
+	_override = Override.ULTIMATE
+	_hold = maxf(hold, 0.0)
+	_retarget()
+
+## 精英 / Boss 被人物这一边打死了(它在 victim): 慢动作 + 推到 KILL_ZOOM, 对着人物(from 的脚底)和它中间的那一点(离人物最多 KILL_REACH;
+## 推近了跟着的点比脚底高 look_up, 人物的头不出画面),
+## 停 KILL_HOLD 秒真实时间, 再停慢动作、滑回人物身上。kill_cam 关着 / 已经在击杀特写里 = 什么都不做
+func kill_shot(from: Vector2, victim: Vector2) -> void:
+	if not kill_cam or _override == Override.KILL:
+		return
+	_override = Override.KILL
+	_aim = from + ((victim - from) * 0.5).limit_length(KILL_REACH)
+	_cancel_slide()
+	_returning = false
+	_air_target = 0.0
+	Engine.time_scale = KILL_SLOW
+	_hold = KILL_HOLD * float(Engine.physics_ticks_per_second)
+	_fresh_kill = true
+	_retarget()
+
+## 特写停了: 慢动作停, 镜头滑回人物身上, 放大倍数回到档上的
+func _end_override() -> void:
+	_override = Override.NONE
+	if Engine.time_scale != 1.0:
+		Engine.time_scale = 1.0
+		_returning = true
+		_return_from = global_position
+		_return_t = 0.0
+	_retarget()
+
+func _tick(scaled: float) -> void:
+	if _fresh_kill:
+		_fresh_kill = false
+		return
+	# 慢动作(击杀特写)的时候每帧的 delta 是缩小了的, 镜头自己的推拉按真实的时间走(换算回去); 停留按帧数数
+	var real := scaled / KILL_SLOW if _override == Override.KILL else scaled
+	_air = move_toward(_air, _air_target, AIR_SPEED * real)
+	if _zoom != _zoom_to:
+		_zoom_t = minf(_zoom_t + real / ZOOM_TIME, 1.0)
+		_zoom = lerpf(_zoom_from, _zoom_to, smoothstep(0.0, 1.0, _zoom_t))
+		zoom = Vector2(_zoom, _zoom)
+	if _hold > 0.0:
+		_hold -= 1.0 if _override == Override.KILL else scaled
+		if _hold <= 0.0:
+			_end_override()
+
+## 现在该推到几: 特写优先, 不然是档上的倍数, 一屏的房间不拉远(min_zoom)
+func _wanted() -> float:
+	match _override:
+		Override.ULTIMATE:
+			return ULTIMATE_ZOOM
+		Override.KILL:
+			return KILL_ZOOM
+	if pinned:
+		return _pinned_zoom
+	return maxf(float(ZOOM[mode]), min_zoom(frame))
+
+## 换了档 / 换了范围: 从现在的倍数推到该推的(钉着的时候该推的还是钉着的那个倍数)
+func _retarget() -> void:
+	_zoom_to = _wanted()
+	_zoom_from = _zoom
+	_zoom_t = 0.0 if _zoom != _zoom_to else 1.0
+
+## 外面直接改了 zoom(截图脚本): 跟着用它, 不抢回来(钉在这个倍数上; 画面按老规矩夹, 见 adopted)
+func _adopt_external() -> void:
+	if is_equal_approx(zoom.x, _zoom) and is_equal_approx(zoom.y, _zoom):
+		return
+	pin((zoom.x + zoom.y) * 0.5)
+	adopted = true
+
+func _on_slid() -> void:
+	sliding = false
+	slide_done.emit()
+
+## 收掉正滑着的那一段(等它的人照样往下走)
+func _cancel_slide() -> void:
+	if _slide != null and _slide.is_valid() and _slide.is_running():
+		_slide.kill()
+		_on_slid()
+	sliding = false
+
+# ---------------------------------------------------------------- 算式(不依赖场景)
+## 死区的跟法(任务 61): focus 是镜头现在跟着的点, 人物的脚底在 pos。脚底相对 focus 只待在 zone 这一块里——
+## 人物还在里面 focus 不动; 走出了哪一边, focus 就沿着那一边挪到刚好把他框回边上(另一边不动)。zone 是空的 = 一步不差地跟着(pos)
+static func follow_target(p_focus: Vector2, pos: Vector2, zone: Rect2) -> Vector2:
+	var box := zone.abs()   # 宽 / 高写成了负的 = 同一块, 从对面那个角读
+	var off := pos - p_focus   # 人物的脚底相对镜头中心
+	var caught := Vector2(clampf(off.x, box.position.x, box.end.x), clampf(off.y, box.position.y, box.end.y))
+	return p_focus + (off - caught)   # 还在死区里的时候差是 0, focus 原样不动
+
+## 镜头中心该对准的位置: aim(跟着的点 / 特写对着的那一点)夹在范围 frame 里——一屏的画面(half 是它的一半)不出 frame。
+## frame 某一边不到一屏时, 那一边就取正中。frame 是空的 = 不夹
+static func clamp_center(p_frame: Rect2, aim: Vector2, half: Vector2) -> Vector2:
+	if p_frame == Rect2():
+		return aim
+	var low := p_frame.position + half
+	var high := p_frame.end - half
+	return Vector2(
+		clampf(aim.x, low.x, high.x) if high.x > low.x else p_frame.get_center().x,
+		clampf(aim.y, low.y, high.y) if high.y > low.y else p_frame.get_center().y)
+
+## 画面刚好装下 frame 的放大倍数(再小就出范围了): 横向要装得下宽度, 竖向要装得下高度加上上沿能越出去的那一块(TOP_BLEED)。
+## 一屏的范围是 1(横向刚好装满); frame 是空的 = 不限
+static func min_zoom(p_frame: Rect2) -> float:
+	if p_frame == Rect2():
+		return 0.0
+	return maxf(UNIT.x / p_frame.size.x, UNIT.y / (p_frame.size.y + TOP_BLEED))
+
+## 现在该是哪一档: 跟前有 Boss 是 Boss 战; 怪到了 SWARM_AT 只是围攻, 已经在围攻里的少到 SWARM_UNTIL 只以下才退出去(缓冲区);
+## 有怪是战斗; 没有是探索。current 是现在的档(缓冲区只认它)
+static func mode_of(boss: bool, near: int, current: int) -> int:
+	if boss:
+		return Mode.BOSS
+	if near >= SWARM_AT or (current == Mode.SWARM and near >= SWARM_UNTIL):
+		return Mode.SWARM
+	return Mode.COMBAT if near > 0 else Mode.EXPLORE
+
+## 视差: depth 这一层(0 = 钉在屏幕上, 1 = 钉在世界里)在镜头中心从 anchor 挪开之后该挪多少(世界坐标, 和镜头挪的方向相反)
+static func layer_offset(depth: float, cam: Vector2, anchor: Vector2) -> Vector2:
+	return (anchor - cam) * (1.0 - depth)
+
+## 视差: 镜头放大 z 倍的时候这一层在世界里画成多大(1 = 原样)——远的东西跟着放大的少: 屏幕上放大成 1 + (z - 1) x depth 倍
+static func layer_scale(depth: float, z: float) -> float:
+	return (1.0 + (z - 1.0) * depth) / maxf(z, 0.01)
+
+## 视差层画之前先换算成"层自己的坐标"里该盖住的范围: 层按 off 挪、绕 anchor 放大 s 之后, 要正好盖住 view(世界坐标)——
+## 返回没挪没放大的时候的范围(Arena 拿它定画到哪儿; 天空 / 远山铺满它, 背景图一层一层地重复到它)
+static func layer_cover(view: Rect2, off: Vector2, s: float, anchor: Vector2) -> Rect2:
+	var a := anchor + (view.position - anchor - off) / s
+	var b := anchor + (view.end - anchor - off) / s
+	return Rect2(a, b - a)

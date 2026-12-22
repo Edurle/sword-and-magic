@@ -742,6 +742,10 @@ func _speed_of(def: SkillDef) -> float:
 func cast_time(def: SkillDef) -> float:
 	return def.cast_time / _speed_of(def)
 
+## 这个技能从开始读条到动作放完一共多长(秒): 读条时间 + 按它跟的速度算过的动作时长。镜头的必杀技特写停这么久(见 Game._on_skill_cast_camera)
+func skill_length(def: SkillDef) -> float:
+	return cast_time(def) + def.duration / _speed_of(def)
+
 ## 技能真的放出去了(没有读条的: 出手那一刻; 读条的: 读完那一刻): 增益给自己上增益、发 skill_cast(声音 / 脚下的光环 / 回血的飘字, 见 main.gd)、
 ## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的每种得一枚纹章(任务 82 起能带几种; 属性攻击带来的不算——那是人物的不是技能的)。读条被打断的技能走不到这里
 func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:

@@ -13,7 +13,8 @@ extends "res://tests/capture_base.gd"
 ## effects(怪物的招自带属性的附加效果: 怪的招写了 element_effects 的, 打中人物掷火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷)/
 ## elattack(属性攻击 / 多属性的攻击: 装备 / 被动 / 特性 / 增益给的属性攻击、带几种属性的招按差值最高的那一种算属强)
 ## kinds(异常状态的更多种类和叠加层数: 睡眠 / 石化 / 混乱 / 失明 / 诅咒 / 破甲、灼烧 x 冰冻的解冻、持续伤害叠层)
-## forge(强化的进阶: 无视防御的攻击、保护券、增幅)/ affix(装备的随机词条: 怪物掉的装备带几条随机的属性、提示框里的词条、铁匠铺的转换页)
+## forge(强化的进阶: 无视防御的攻击、保护券、增幅)/ affix(装备的随机词条: 怪物掉的装备带几条随机的属性、提示框里的词条、铁匠铺的转换页)/
+## framing(任务 120 的镜头: 按局面推拉、跳起来往上跟、击杀 / 必杀技的特写、多层视差)
 ## 会依次摆好几个场景并各截一张图, 然后自动退出。
 ##
 ## 1~5 是城镇的几个街区(广场 / 西巷 / 北区 / 南街, 纵深各不相同; 右上角是城镇小地图), 2b 是城镇小地图(鼠标停在西巷的方块上:
@@ -357,6 +358,9 @@ extends "res://tests/capture_base.gd"
 ## 98e 是鼠标停在一条上(提示框是这一件的, 词条那一块照旧), 98f 是点了 Reroll 之后(没锁的两条各换成一条新的, 状态行 Rerolled  ·  2 lines changed  ·  -120 G),
 ## 98g / 98h 是金币不够 / 元素碎片不够(Reroll 那一行是买不起的样子, 状态行说缺的是哪一样), 98i 是能锁的都锁着了(最后那条的右边是 —),
 ## 98j / 98k 是中文的(某一件的词条页 / 物品栏里的提示框), 98l 是地牢里打死一只史莱姆掉的一件带词条的史诗(掉落表换成只掉史诗的探针; 地上带着词条), 98m 是捡起来以后(物品栏里带着)。
+## 99 ~ 99o 是任务 120 的镜头和视差(只拍这一段: 命令后面加 -- --part=framing; 细的写在 tests/shots/framing.gd 的文件头): 城镇 / 进房间头 0.5 秒推到 x1.2(人物 48%)、
+## 开打了 x1.0、大房间里围攻 x0.9 / Boss 战 x0.85、跳起来镜头往上跟(画面越过房间上沿的时候背景接着画)、击杀特写(慢动作 + x1.3)、必杀技特写(x1.6)、
+## 程序画的远山 / 近山 / 后墙立柱按远近挪的视差(城镇、地牢各两张)。
 
 ## 各组镜头的文件都在这里(读原文的 func _capture_ 行找, 见 _run_group)
 const SHOTS_DIR := "res://tests/shots"
@@ -405,6 +409,7 @@ const PARTS: Dictionary = {
 	"kinds": "_capture_ailment_kinds",
 	"forge": "_capture_forge",
 	"affix": "_capture_affix",
+	"framing": "_capture_framing",
 }
 ## 组函数名 -> 它在哪个文件里(第一次用到的时候读各文件的原文, 不编译)
 var _where: Dictionary = {}
@@ -433,6 +438,8 @@ func _ready() -> void:
 		DirAccess.remove_absolute(Settings.save_path)
 	# 左上角的说明面板是开发时才有的(Game.dev_mode, 真正玩的时候没有): 截图是开发, 默认开着; 拍"真正玩的时候的样子"那几张自己关(70 那一组)
 	Game.dev_mode = true
+	# 镜头同整套测试一样钉在 zoom 1、击杀特写关着(CameraRig.test_mode): 老镜头都是按 x1 构图的, 拍真正推拉的镜头(framing 那一组)自己解开
+	CameraRig.test_mode = true
 	# 截图的时候不出声: 主总线静音(Sound 的三条总线都汇到 Master 上; 界面和测试读的是那三条各自的音量, 不受影响; 画面和声音无关, 截出来的图不变)。
 	# 整套测试是无头跑的, 本来就没有声音
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), true)
@@ -507,6 +514,7 @@ func _run() -> void:
 	await _run_group("_capture_ailment_kinds")   # 96 ~ 96l
 	await _run_group("_capture_forge")   # 97 ~ 97r
 	await _run_group("_capture_affix")   # 98 ~ 98m
+	await _run_group("_capture_framing")   # 99 ~ 99o
 	if not _broken:
 		await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 

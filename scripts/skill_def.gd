@@ -145,6 +145,11 @@ var fx_color := Color(1.0, 0.97, 0.85)
 var fx_size := 1.0
 ## 放这个技能的时候放的音效(任务 44, 配置里的 sound; AudioDB.parse_sound 整理过的); 空 = audio.json 里 cast 那一段
 var sound: Dictionary = {}
+## 技能表的 camera 能写的几个(任务 120): closeup = 必杀技特写, 放的时候镜头推近看人物(见 CameraRig.closeup)
+const CAMERAS := ["closeup"]
+const CAMERA_CLOSEUP := "closeup"
+## 放这个技能的时候镜头的特写(配置里的 camera; CAMERAS 里的一个): "" = 没有
+var camera := ""
 ## 特效(任务 44, 配置里 fx 的 cast / hit; ArtFx.parse 整理过的): cast = 放这个技能的那一刻在人物脚底放的; hit = 这个技能的每一段打中了在打中的地方放的
 ## (写进了每一段的 AttackDef.fx_hit)。都是空 = 特效表 data/fx.json 里同名的(cast / hit), 那也没有就程序画的
 var fx_cast: Dictionary = {}

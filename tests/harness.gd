@@ -109,6 +109,10 @@ func _spawn_saved() -> Node2D:
 	await get_tree().process_frame
 	return main
 
+## 让镜头按真正的规矩推拉(整套测试里它钉在 zoom 1, 见 CameraRig.test_mode): 考镜头的测试开头调, 之后走够 CameraRig.ZOOM_TIME 的帧数让它推完
+func _unpin_camera(main: Node2D) -> void:
+	(_game(main).camera).unpin()
+
 ## 清掉测试用的存档(SaveDB.dir 在 _run 里指到了测试自己的目录)
 func _wipe_save() -> void:
 	SaveDB.erase()

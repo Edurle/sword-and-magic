@@ -60,8 +60,11 @@ const SFX_PREFIX := "sfx:"
 ## 背景图的铺法(见 draw)
 const FITS := ["stretch", "cover", "tile"]
 const ANCHORS := ["bottom", "center"]
-## 背景图(配置里的 bg)比 visual 多的键: fit 铺法(FITS 里的一个)/ parts 换掉了场地的哪几块(BG_PARTS)/ lanes 地面的隔格加深还画不画
-const BG_KEYS := ["fit", "parts", "lanes"]
+## 背景图(配置里的 bg)比 visual 多的键: fit 铺法(FITS 里的一个)/ parts 换掉了场地的哪几块(BG_PARTS)/ lanes 地面的隔格加深还画不画/
+## layers 多层视差的几层(任务 120, 每层一个 visual 再加 depth)
+const BG_KEYS := ["fit", "parts", "lanes", "layers"]
+## 背景的一层(layers 里的每一项)比 visual 多的键: depth 远近(0 ~ 1)
+const BG_LAYER_KEYS := ["depth"]
 ## 场地的画面由三块组成(见 Arena._draw): sky 后墙(地牢)/ 天空和远山(城镇)、ground 地面砖、front 前立面
 const BG_PARTS := ["sky", "ground", "front"]
 ## 地牢里按房间挑(见 parse_room_choice)时能写的房间的类型
@@ -694,18 +697,100 @@ static func draw_texture(canvas: CanvasItem, tex: Texture2D, rect: Rect2, fit :=
 		_:
 			canvas.draw_texture_rect(tex, rect, false, tint)
 
+## 一张图按 fit 铺在 rect 里时实际画在哪儿: cover 要填满 rect, 图比 rect 大一圈(居中, 多的裁掉); 别的铺法就是 rect
+static func placed(ts: Vector2, rect: Rect2, fit := "stretch") -> Rect2:
+	if fit == "cover" and ts.x > 0.0 and ts.y > 0.0 and rect.size.x > 0.0 and rect.size.y > 0.0:
+		var k := maxf(rect.size.x / ts.x, rect.size.y / ts.y)
+		return Rect2(rect.get_center() - ts * k * 0.5, ts * k)
+	return rect
+
+## 背景的一层(任务 120): 一张图按 fit 铺在 rect 上(一块"一屏"), 横着一块一块地接着铺(每块 rect 那么宽, 从 rect 的左边起), 铺满 cover 的左右;
+## 上下盖不住 cover 的地方(镜头往上跟的时候越过场地上沿露出来的那一块 / 层挪开了)把它最上面 / 最下面一行像素拉出去接着画。
+## 画哪几块见 layer_tiles。图读不出来什么都不画
+static func draw_layer(canvas: CanvasItem, p_spec: Dictionary, rect: Rect2, cover: Rect2, fit := "stretch") -> void:
+	var spec := p_spec
+	if spec.is_empty() or str(spec.kind) != "image" or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var tex := texture(spec.path)
+	if tex == null:
+		return
+	var region := Rect2(Vector2.ZERO, tex.get_size())
+	if spec.has("region"):
+		region = spec.region
+		var atlas := AtlasTexture.new()
+		atlas.atlas = tex
+		atlas.region = region
+		tex = atlas
+	var tint := Color(spec.tint, spec.alpha)
+	for tile: Dictionary in layer_tiles(tex.get_size(), region, rect, cover, fit):
+		var r: Rect2 = tile.rect
+		draw_texture(canvas, tex, r, fit, tint)
+		if tile.above > 0.5:
+			canvas.draw_texture_rect_region(tex, Rect2(r.position.x, r.position.y - tile.above, r.size.x, tile.above), Rect2(region.position.x, tile.row_top, region.size.x, 1.0), tint)
+		if tile.below > 0.5:
+			canvas.draw_texture_rect_region(tex, Rect2(r.position.x, r.end.y, r.size.x, tile.below), Rect2(region.position.x, tile.row_bottom, region.size.x, 1.0), tint)
+
+## 背景的一层要画成哪几块(每块一个字典: rect 这一块铺在哪儿、above 它上面拉出去多高、below 它下面拉出去多高——不到半个像素的算 0——
+## row_top / row_bottom 拉出去的那两条取图里的哪一行: 纹理里的像素, 已经算上 cover 的裁切和 region)。ts 是纹理的大小、region 是用它的哪一块。
+## 不挪不放大的时候(cover 就是 rect)只有一块、上下都不拉
+static func layer_tiles(ts: Vector2, region: Rect2, rect: Rect2, cover: Rect2, fit := "stretch") -> Array:
+	var tiles: Array = []
+	if ts.x <= 0.0 or ts.y <= 0.0 or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return tiles
+	# cover 的时候图比 rect 大一圈: rect 里露出来的只是中间那一条, 最上 / 最下面一行取露出来的那一段的头尾
+	var scale := ts.y / maxf(placed(ts, rect, fit).size.y, 0.001)
+	var row_top := region.position.y + (rect.position.y - placed(ts, rect, fit).position.y) * scale
+	var row_bottom := region.end.y - (placed(ts, rect, fit).end.y - rect.end.y) * scale - 1.0
+	var w := rect.size.x
+	var first := floorf((cover.position.x - rect.position.x) / w)
+	var last := ceili((cover.end.x - rect.position.x) / w - 0.0001) - 1   # 右沿正好接上一块的边时那一块不算(差一点点也算上, 宁多勿缺)
+	for i in range(int(first), int(last) + 1):
+		tiles.append({
+			"rect": Rect2(Vector2(rect.position.x + w * float(i), rect.position.y), rect.size),
+			"above": clampf(rect.position.y - cover.position.y, 0.0, cover.size.y),
+			"below": clampf(cover.end.y - rect.end.y, 0.0, cover.size.y),
+			"row_top": row_top, "row_bottom": row_bottom,
+		})
+	return tiles
+
 # ---------------------------------------------------------------- 背景 / 地牢里按房间挑
 ## 配置里的 bg(城镇的街区 / 地牢, 见 TownDB / WorldDB): 一张图的 visual, 再加 fit(铺法, 不写 stretch)/ parts(换掉了场地的哪几块,
 ## BG_PARTS 里的几个; 不写 = sky / ground / front 全换)/ lanes(地面的隔格加深还画不画, 不写 true)。
 ## 只有"一张图"能当背景(它要画进场地的 _draw 里)。写错了由 fail 报, 返回 {} = 没有背景图
-static func parse_backdrop(raw: Variant, where: String, fail: Callable) -> Dictionary:
+## 多层视差(任务 120): 不写 image, 写 layers —— 一个数组, 每一项是一层(一个 visual: 一张图, 写法同上)再加 depth(远近, 0 ~ 1):
+## 0 = 钉在屏幕上(天空那种), 1 = 钉在世界里(和地面一起走的), 中间的按比例: 镜头挪开 / 推近的时候各层挪得 / 放大得不一样(见 CameraRig)。
+##   "layers": [{"image": "res://.../sky.png", "depth": 0.1}, {"image": "res://.../far.png", "depth": 0.4}, {"image": "res://.../wall.png", "depth": 1}]
+## 每一层都按"一屏"画(和单张的背景图一样对在场地上), 从后面的画到前面的; fit / parts / lanes 是整叠共用的。镜头挪出这一屏的部分
+## 由每一层自己接着画(Arena._draw_layer: 横着一块一块地重复, 竖着把最上 / 最下面一行拉出去)。image 和 layers 只能写一个
+## layered = false 的地方(大陆地图的底图 / 地牢的图片, 画在界面里)不认 layers: 写了报一条、当没写
+static func parse_backdrop(raw: Variant, where: String, fail: Callable, layered := true) -> Dictionary:
+	var d: Dictionary = raw if raw is Dictionary else {}
+	if layered and d.has("layers"):
+		var stack := _parse_layers(d, where, fail)
+		if stack.is_empty():
+			return {}
+		# 最前面的那一层当"这张图"(path / 图那些): 只认单张的地方照着画它
+		var layered_spec: Dictionary = stack.back().duplicate()
+		_parse_bg_options(d, where, fail, layered_spec)
+		layered_spec["layers"] = stack
+		return layered_spec
 	var spec := parse(raw, where, fail, BG_KEYS)
 	if spec.is_empty():
 		return {}
 	if str(spec.kind) != "image":
 		fail.call("%s: 背景只能是一张图(image), 现在是 %s, 当没写" % [where, spec.kind])
 		return {}
-	var d: Dictionary = raw if raw is Dictionary else {}
+	if d.has("depth"):
+		fail.call("%s: depth 只有 layers 里的每一层能写, 单张的背景图就是钉在世界里的那一层, 当没写" % where)
+	_parse_bg_options(d, where, fail, spec)
+	# 这一张自己就是一层(depth 1, 钉在世界里)。抄一份放进去, 不让它指着自己(比两个 bg 的时候会一圈套一圈地比)
+	var single: Dictionary = spec.duplicate()
+	single["depth"] = 1.0
+	spec["layers"] = [single]
+	return spec
+
+## 背景的 fit / parts / lanes(见 parse_backdrop), 记进 spec
+static func _parse_bg_options(d: Dictionary, where: String, fail: Callable, spec: Dictionary) -> void:
 	var fit := "stretch"
 	if d.has("fit"):
 		if d["fit"] is String and FITS.has(d["fit"]):
@@ -735,7 +820,34 @@ static func parse_backdrop(raw: Variant, where: String, fail: Callable) -> Dicti
 	spec["fit"] = fit
 	spec["parts"] = parts
 	spec["lanes"] = lanes
-	return spec
+
+## 背景写成了 layers 的时候的几层(见 parse_backdrop; 单张的不走这里): 每一项是一个 visual + depth(不写 1; 不是 0 ~ 1 的数报一条、按 1 算),
+## 同时又写了图(image / sheet / ... 这些键)报一条。一层都剩不下返回空的(当没写背景)
+static func _parse_layers(d: Dictionary, where: String, fail: Callable) -> Array:
+	if KINDS.any(func(k: String) -> bool: return d.has(k)):
+		fail.call("%s: 背景写了一张图(image ...)就不能再写 layers(多层视差), 只用 layers" % where)
+	var raw = d["layers"]
+	if not (raw is Array) or (raw as Array).is_empty():
+		fail.call("%s 的 layers 要是一个数组(多层视差的几层, 至少一层): '%s', 当没写背景" % [where, str(raw)])
+		return []
+	var layers: Array = []
+	var items: Array = raw
+	for i in items.size():
+		var item = items[i]
+		var lw := "%s 的 layers[%d]" % [where, i]
+		var layer := parse(item, lw, fail, BG_LAYER_KEYS)
+		if layer.is_empty():
+			continue
+		var depth := 1.0
+		if item is Dictionary and item.has("depth"):
+			var v = item["depth"]
+			if v is bool or not (v is int or v is float) or not is_finite(float(v)) or float(v) < 0.0 or float(v) > 1.0:
+				fail.call("%s 的 depth 要是 0 ~ 1 的数(0 = 钉在屏幕上, 1 = 钉在世界里): '%s', 按 1 算" % [lw, str(v)])
+			else:
+				depth = float(v)
+		layer["depth"] = depth
+		layers.append(layer)
+	return layers
 
 ## 键是不是房间的大小(几个单元: 宽x高, 比如 1x1 / 3x2)
 static func _is_room_size(key: String) -> bool:

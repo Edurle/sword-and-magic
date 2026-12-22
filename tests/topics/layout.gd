@@ -1708,8 +1708,8 @@ func _test_room_sizes() -> void:
 		"ROOM SIZE: the doors sit where the shared edge segments are (y = 1184, x = 2560), not at the unit's middle")
 	_check(not arena.doors_locked, "ROOM SIZE: the start room's doors are open")
 	# 镜头: 一屏大的房间固定在正中; 大房间里跟着人走(隔着死区: 镜头只挪到把人物框回死区的边上, 任务 61), 画面不出房间
-	var camera: Camera2D = d.camera
-	_check(camera.global_position.distance_to(a.center) < 0.01 and d._focus.distance_to(player.global_position) < 0.01, "CAMERA: the camera starts on the player in the middle of the big room")
+	var camera: CameraRig = d.camera
+	_check(camera.global_position.distance_to(a.center) < 0.01 and d.camera.focus.distance_to(player.global_position) < 0.01, "CAMERA: the camera starts on the player in the middle of the big room")
 	var inside := true
 	var follows := true
 	for p in [Vector2(100.0, 400.0), Vector2(900.0, 700.0), Vector2(3700.0, 1250.0), Vector2(2000.0, 1290.0)]:
@@ -1719,11 +1719,11 @@ func _test_room_sizes() -> void:
 		inside = inside and view.position.x >= a.frame().position.x - 0.01 and view.position.y >= a.frame().position.y - 0.01 \
 			and view.end.x <= a.frame().end.x + 0.01 and view.end.y <= a.frame().end.y + 0.01
 		# 镜头中心 = 它跟着的那个点(夹在房间的范围里), 人物被框在死区里
-		follows = follows and camera.global_position.distance_to(Dungeon.camera_target(a.frame(), d._focus)) < 0.01 and d.dead_zone.grow(0.01).has_point(player.global_position - d._focus)
+		follows = follows and camera.global_position.distance_to(CameraRig.clamp_center(a.frame(), d.camera.focus, Dungeon.ROOM_SIZE * 0.5)) < 0.01 and d.dead_zone.grow(0.01).has_point(player.global_position - d.camera.focus)
 	_check(follows and camera.global_position == Vector2(2240.0, 1074.0), "CAMERA: in a big room the camera follows the player through its dead zone - stopped here with the player 240 px to the left of and 216 px below its centre - but never leaves the room's frame (%.1f, %.1f)" % [camera.global_position.x, camera.global_position.y])
 	_check(inside, "CAMERA: the view never leaves the room (the camera is clamped to the room's frame)")
-	_check(Dungeon.camera_target(Rect2(Vector2.ZERO, unit), Vector2(900.0, 100.0)) == unit * 0.5, "CAMERA: a one-screen room keeps the camera fixed at its centre")
-	_check(is_equal_approx(Dungeon.camera_target(a.frame(), Vector2(10.0, 10.0)).x, unit.x * 0.5), "CAMERA: clamped to the room's edge, the camera sits half a screen inside it")
+	_check(CameraRig.clamp_center(Rect2(Vector2.ZERO, unit), Vector2(900.0, 100.0), Dungeon.ROOM_SIZE * 0.5) == unit * 0.5, "CAMERA: a one-screen room keeps the camera fixed at its centre")
+	_check(is_equal_approx(CameraRig.clamp_center(a.frame(), Vector2(10.0, 10.0), Dungeon.ROOM_SIZE * 0.5).x, unit.x * 0.5), "CAMERA: clamped to the room's edge, the camera sits half a screen inside it")
 	# 人物只是被挪到了房间外面(不在任何门洞里): 不算走出房门, 不换房间
 	player.global_position = Vector2(2000.0, 1400.0)
 	await _step(1)
@@ -1833,19 +1833,19 @@ func _test_camera_dead_zone() -> void:
 	var half := Dungeon.ROOM_SIZE * 0.5
 	# --- 算式(不依赖场景): focus 是镜头跟着的点, zone 是人物的脚底相对它的活动范围, 第三个参数是脚底的位置
 	var f0 := Vector2(100.0, 100.0)
-	_check(Dungeon.follow_target(f0, Vector2(300.0, 200.0), zone) == f0, "DEAD ZONE: inside the zone (the player's feet 200 px right of and 100 px below the focus) the focus stays put")
-	_check(Dungeon.follow_target(f0, Vector2(340.0, 140.0), zone) == f0, "DEAD ZONE: standing right on the edge still counts as inside")
-	_check(Dungeon.follow_target(f0, Vector2(500.0, 100.0), zone) == Vector2(260.0, 100.0), "DEAD ZONE: walking out on the right, the focus follows until it is 240 px left of the player")
-	_check(Dungeon.follow_target(f0, Vector2(-200.0, 100.0), zone) == Vector2(40.0, 100.0), "DEAD ZONE: ...on the left, until it is 240 px right of him")
-	_check(Dungeon.follow_target(f0, Vector2(100.0, 400.0), zone) == Vector2(100.0, 184.0), "DEAD ZONE: ...downwards, until it is 216 px above his feet")
-	_check(Dungeon.follow_target(f0, Vector2(100.0, 40.0), zone) == Vector2(100.0, 80.0), "DEAD ZONE: ...upwards only 40 px below his feet - a 288-tall character's head has to stay on screen")
-	_check(Dungeon.follow_target(f0, Vector2(600.0, 500.0), zone) == Vector2(360.0, 284.0), "DEAD ZONE: ...and out on both axes at once, each axis on its own")
-	_check(Dungeon.follow_target(f0, Vector2(900.0, 900.0), Rect2()) == Vector2(900.0, 900.0), "DEAD ZONE: an empty zone is no dead zone - the focus sits on the player, as before task 61")
-	_check(Dungeon.follow_target(f0, Vector2(100.0, 316.0), zone) == f0, "DEAD ZONE: ...216 px below the focus is the zone's bottom edge (still inside)")
-	_check(Dungeon.follow_target(f0, Vector2(900.0, 900.0), Rect2(-240.0, -40.0, -480.0, -256.0)) == Vector2(1140.0, 940.0), "DEAD ZONE: a zone whose size is written negative is the same box, read from its far corner (the focus 240 px right of and 40 px below the player)")
-	_check(Dungeon.follow_target(f0, Vector2(300.0, 200.0), Rect2(-100.0, -50.0, 200.0, 100.0)) == Vector2(200.0, 150.0), "DEAD ZONE: another zone size is honoured (200 x 100 here)")
-	_check(Dungeon.camera_target(Rect2(Vector2.ZERO, Dungeon.ROOM_SIZE * Vector2(3, 2)), f0) == half
-		and Dungeon.camera_target(Rect2(Vector2.ZERO, Dungeon.ROOM_SIZE), Vector2(900.0, 100.0)) == half,
+	_check(CameraRig.follow_target(f0, Vector2(300.0, 200.0), zone) == f0, "DEAD ZONE: inside the zone (the player's feet 200 px right of and 100 px below the focus) the focus stays put")
+	_check(CameraRig.follow_target(f0, Vector2(340.0, 140.0), zone) == f0, "DEAD ZONE: standing right on the edge still counts as inside")
+	_check(CameraRig.follow_target(f0, Vector2(500.0, 100.0), zone) == Vector2(260.0, 100.0), "DEAD ZONE: walking out on the right, the focus follows until it is 240 px left of the player")
+	_check(CameraRig.follow_target(f0, Vector2(-200.0, 100.0), zone) == Vector2(40.0, 100.0), "DEAD ZONE: ...on the left, until it is 240 px right of him")
+	_check(CameraRig.follow_target(f0, Vector2(100.0, 400.0), zone) == Vector2(100.0, 184.0), "DEAD ZONE: ...downwards, until it is 216 px above his feet")
+	_check(CameraRig.follow_target(f0, Vector2(100.0, 40.0), zone) == Vector2(100.0, 80.0), "DEAD ZONE: ...upwards only 40 px below his feet - a 288-tall character's head has to stay on screen")
+	_check(CameraRig.follow_target(f0, Vector2(600.0, 500.0), zone) == Vector2(360.0, 284.0), "DEAD ZONE: ...and out on both axes at once, each axis on its own")
+	_check(CameraRig.follow_target(f0, Vector2(900.0, 900.0), Rect2()) == Vector2(900.0, 900.0), "DEAD ZONE: an empty zone is no dead zone - the focus sits on the player, as before task 61")
+	_check(CameraRig.follow_target(f0, Vector2(100.0, 316.0), zone) == f0, "DEAD ZONE: ...216 px below the focus is the zone's bottom edge (still inside)")
+	_check(CameraRig.follow_target(f0, Vector2(900.0, 900.0), Rect2(-240.0, -40.0, -480.0, -256.0)) == Vector2(1140.0, 940.0), "DEAD ZONE: a zone whose size is written negative is the same box, read from its far corner (the focus 240 px right of and 40 px below the player)")
+	_check(CameraRig.follow_target(f0, Vector2(300.0, 200.0), Rect2(-100.0, -50.0, 200.0, 100.0)) == Vector2(200.0, 150.0), "DEAD ZONE: another zone size is honoured (200 x 100 here)")
+	_check(CameraRig.clamp_center(Rect2(Vector2.ZERO, Dungeon.ROOM_SIZE * Vector2(3, 2)), f0, Dungeon.ROOM_SIZE * 0.5) == half
+		and CameraRig.clamp_center(Rect2(Vector2.ZERO, Dungeon.ROOM_SIZE), Vector2(900.0, 100.0), Dungeon.ROOM_SIZE * 0.5) == half,
 		"DEAD ZONE: the view itself is still clamped to the room - the focus cannot pull it within half a screen of the frame's edge")
 
 	# --- 游戏里: 3 x 2 的起点房(横竖都比一屏大)
@@ -1856,15 +1856,15 @@ func _test_camera_dead_zone() -> void:
 	await _step(2)
 	var d := _dungeon(main)
 	var a := d.room
-	var camera: Camera2D = d.camera
-	_check(d.dead_zone == zone and camera.global_position == a.center and d._focus == player.global_position and player.global_position == a.center,
+	var camera: CameraRig = d.camera
+	_check(d.dead_zone == zone and camera.global_position == a.center and d.camera.focus == player.global_position and player.global_position == a.center,
 		"DEAD ZONE: setup - the scene carries the 480 x 256 zone, and in a 3 x 2 room the camera and its focus start on the player in the middle")
 	_check(int(floor(200.0 / (player.move_speed / 60.0))) > 10 and player.move_speed < 600.0, "DEAD ZONE: setup - walking 200 px takes more than ten frames, so the steps below are measured over real movement")
 	var c0 := camera.global_position
 	var px := player.move_speed / 60.0   # 每帧走多远
 	# 横向: 死区里走 200, 镜头一点不动
 	await _walk(main, "move_right", int(floor(200.0 / px)))
-	_check(camera.global_position.distance_to(c0) < 0.01 and d._focus.distance_to(c0) < 0.01 and player.global_position.x > c0.x + 190.0,
+	_check(camera.global_position.distance_to(c0) < 0.01 and d.camera.focus.distance_to(c0) < 0.01 and player.global_position.x > c0.x + 190.0,
 		"DEAD ZONE: walking 200 px to the right - inside the zone - the camera does not move at all (the player is now %.0f px right of its centre)" % (player.global_position.x - c0.x))
 	# 再走 300, 出了死区的右边: 镜头跟着, 镜头中心一直在人物左边 240
 	await _walk(main, "move_right", int(ceil(300.0 / px)))
@@ -1908,41 +1908,41 @@ func _test_camera_dead_zone() -> void:
 			highest = minf(highest, top)
 			lowest = maxf(lowest, feet)
 			views_ok = views_ok and a.frame().grow(0.01).encloses(Rect2(camera.global_position - half, Dungeon.ROOM_SIZE))
-			framed_ok = framed_ok and zone.grow(0.01).has_point(player.global_position - d._focus)
+			framed_ok = framed_ok and zone.grow(0.01).has_point(player.global_position - d.camera.focus)
 	_check(heads_ok and views_ok and framed_ok,
 		"DEAD ZONE: wherever the player is put in a 3 x 2 room, the camera keeps his whole 288 px on screen (his head at best %.0f px below the top, his feet at lowest %.0f px down), keeps him inside the zone and the view inside the room" % [highest, lowest])
 	# 人物被直接挪走: 没有 focus_on 的话镜头只挪到把他框回死区的边上(镜头原来在 (2500, 900): 人物到了它的右上, 落在死区的右上角)
 	d.focus_on(Vector2(2500.0, 900.0))
 	player.global_position = Vector2(3000.0, 700.0)
 	await _step(1)
-	_check(d._focus.distance_to(Vector2(2760.0, 740.0)) < 0.01 and camera.global_position.distance_to(Vector2(2760.0, 740.0)) < 0.01,
-		"DEAD ZONE: moving the player somewhere else by hand only drags the camera to the zone's edge nearest him (he lands on the zone's corner: 240 left / 40 above)  %s" % str(d._focus))
+	_check(d.camera.focus.distance_to(Vector2(2760.0, 740.0)) < 0.01 and camera.global_position.distance_to(Vector2(2760.0, 740.0)) < 0.01,
+		"DEAD ZONE: moving the player somewhere else by hand only drags the camera to the zone's edge nearest him (he lands on the zone's corner: 240 left / 40 above)  %s" % str(d.camera.focus))
 	# 镜头被房间的范围夹住的时候(人物贴着房间的右边): 跟着的点照样是人物左边 240, 往回走先不动、过了才接着跟, 不跳
 	player.global_position = Vector2(3700.0, 824.0)
 	await _step(1)
-	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d._focus.x - 3460.0) < 0.01,
+	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d.camera.focus.x - 3460.0) < 0.01,
 		"DEAD ZONE: the player at the room's far right - the view is pinned half a screen inside the room's edge while the focus is still 240 px behind him")
 	await _walk(main, "move_left", int(ceil(300.0 / px)))
-	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d._focus.x - 3460.0) < 0.01, "DEAD ZONE: walking back 300 px moves nothing yet (he is inside the zone again)")
+	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d.camera.focus.x - 3460.0) < 0.01, "DEAD ZONE: walking back 300 px moves nothing yet (he is inside the zone again)")
 	await _walk(main, "move_left", int(ceil(260.0 / px)))
-	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d._focus.x - (player.global_position.x + 240.0)) <= 0.01 and d._focus.x > 3200.0,
+	_check(absf(camera.global_position.x - 3200.0) < 0.01 and absf(d.camera.focus.x - (player.global_position.x + 240.0)) <= 0.01 and d.camera.focus.x > 3200.0,
 		"DEAD ZONE: past the zone's far edge the focus follows him while the view stays pinned to the room")
 	await _walk(main, "move_left", int(ceil(200.0 / px)))
 	_check(absf(camera.global_position.x - (player.global_position.x + 240.0)) <= 0.01 and camera.global_position.x < 3200.0,
 		"DEAD ZONE: ...and once the focus is back inside the clamp the view moves with it - it never jumps")
 	# focus_on: 截图 / 测试直接把镜头对到某一点
 	d.focus_on(Vector2(1000.0, 900.0))
-	_check(d._focus == Vector2(1000.0, 900.0) and camera.global_position == Vector2(1000.0, 900.0), "DEAD ZONE: focus_on snaps the camera and its focus to a point at once")
+	_check(d.camera.focus == Vector2(1000.0, 900.0) and camera.global_position == Vector2(1000.0, 900.0), "DEAD ZONE: focus_on snaps the camera and its focus to a point at once")
 	# 死区写成空的 = 没有死区, 一步不差地跟着; 换了大小下一帧就管用
 	d.dead_zone = Rect2()
 	player.global_position = Vector2(1200.0, 700.0)
 	await _step(1)
-	_check(camera.global_position.distance_to(player.global_position) < 0.01 and d._focus.distance_to(player.global_position) < 0.01, "DEAD ZONE: with an empty zone the camera sits on the player again, as before task 61")
+	_check(camera.global_position.distance_to(player.global_position) < 0.01 and d.camera.focus.distance_to(player.global_position) < 0.01, "DEAD ZONE: with an empty zone the camera sits on the player again, as before task 61")
 	d.dead_zone = Rect2(-100.0, -50.0, 200.0, 100.0)
 	player.global_position = Vector2(1200.0, 1200.0)
 	await _step(1)
-	_check(d._focus.distance_to(Vector2(1200.0, 1150.0)) < 0.01 and camera.global_position.distance_to(Vector2(1200.0, 1080.0)) < 0.01,
-		"DEAD ZONE: another zone size takes effect on the very next frame (100 x 50: the focus 50 px above the feet, the view stopped at the room's front)  %s" % str(d._focus))
+	_check(d.camera.focus.distance_to(Vector2(1200.0, 1150.0)) < 0.01 and camera.global_position.distance_to(Vector2(1200.0, 1080.0)) < 0.01,
+		"DEAD ZONE: another zone size takes effect on the very next frame (100 x 50: the focus 50 px above the feet, the view stopped at the room's front)  %s" % str(d.camera.focus))
 	d.dead_zone = zone
 
 	# --- 换房间: 跟着的点对到落点, 镜头落在它夹在房间范围里的位置(和原来一样)
@@ -1952,8 +1952,8 @@ func _test_camera_dead_zone() -> void:
 	var went: bool = await _walk_into_door(main, DungeonLayout.Dir.RIGHT, Vector2(unit.x * 3.0 - Room.MARGIN_X - 120.0, 1197.0))
 	_pacify(main)
 	await _step(30)
-	_check(went and d.cell == Vector2i(3, 1) and not d.transitioning and d._focus == player.global_position
-		and camera.global_position == Dungeon.camera_target(d.room.frame(), player.global_position) and camera.global_position == Vector2(unit.x * 3.5, 1197.0),
+	_check(went and d.cell == Vector2i(3, 1) and not d.transitioning and d.camera.focus == player.global_position
+		and camera.global_position == CameraRig.clamp_center(d.room.frame(), player.global_position, Dungeon.ROOM_SIZE * 0.5) and camera.global_position == Vector2(unit.x * 3.5, 1197.0),
 		"DEAD ZONE: after a room change the focus sits on the player's landing spot and the camera where it always landed  %s" % str(camera.global_position))
 	# 这个房间一屏宽: 横向照旧不动(死区的横向用不上), 竖向隔着死区
 	var boss_cam := camera.global_position
@@ -1961,7 +1961,7 @@ func _test_camera_dead_zone() -> void:
 	_check(camera.global_position == boss_cam, "DEAD ZONE: in a room one screen wide walking 200 px sideways still moves nothing - the view is pinned there")
 	d.jump_to(Vector2i(2, 1))
 	await _step(2)
-	_check(d.cell == Vector2i(0, 0) and d._focus == player.global_position and camera.global_position == Vector2(unit.x * 3.0 - unit.x * 0.5, unit.y * 2.0 - unit.y * 0.5),
+	_check(d.cell == Vector2i(0, 0) and d.camera.focus == player.global_position and camera.global_position == Vector2(unit.x * 3.0 - unit.x * 0.5, unit.y * 2.0 - unit.y * 0.5),
 		"DEAD ZONE: jump_to puts the focus on the landing spot as well, the camera on the clamp of it")
 	# jump_to 之后死区照旧管用
 	player.global_position = d.room.center
@@ -1973,7 +1973,7 @@ func _test_camera_dead_zone() -> void:
 	# 重新生成布局: 跟着的点回到起点房的正中
 	d.build(_wide_layout())
 	await _step(2)
-	_check(d.cell == Vector2i(0, 0) and d._focus == d.room.center and camera.global_position == d.room.center, "DEAD ZONE: rebuilding the dungeon starts the focus over on the start room's centre")
+	_check(d.cell == Vector2i(0, 0) and d.camera.focus == d.room.center and camera.global_position == d.room.center, "DEAD ZONE: rebuilding the dungeon starts the focus over on the start room's centre")
 	await _drop(main)
 
 	# --- 一屏大的房间: 镜头固定在正中, 死区用不上

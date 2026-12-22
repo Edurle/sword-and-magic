@@ -14,7 +14,8 @@ extends Node2D
 ##   玩家脚边的黄色细框 = 拾取范围(站在框里的地上的物品按 X 捡起来)
 ##   玩家所在房间里怪物的堆(两个单元以上的房间一个单元一堆): 淡蓝色的框 = 这堆怪出生时站的范围(见 Room._make_packs)
 ##   玩家所在房间里每扇门内侧的留空: 淡紫色的框 = 不准放障碍的地方, 大房间里按房间的大小放大(见 Room._door_keep_out)
-##   玩家所在房间比一屏大的时候: 洋红色的虚线框 = 镜头的死区, 以镜头中心为原点的一块——人物的脚底在里面走动时镜头不动(见 Dungeon.dead_zone)
+##   镜头的死区(一屏以上的房间里画): 洋红色的虚线框, 以镜头中心为原点的一块——人物的脚底在里面走动时镜头不动(见 Dungeon.dead_zone / CameraRig);
+##   框上写着现在推拉的档和倍数(explore x1.2 那种)。洋红色的横线 = 画面最多越过房间上沿的地方(CameraRig.TOP_BLEED, 跳起来镜头往上跟的时候)
 ##   追着目标的怪占着的偏掉的站位(任务 74): 蓝色的小圆 = 它要去的那一点, 一条蓝色的细线从它的脚底连过去(见 Monster._claim_post / post_marks)
 
 const PLAYER_COLOR := Color(0.3, 0.9, 1.0)
@@ -153,14 +154,21 @@ func _draw() -> void:
 				draw_rect(Rect2(origin + area.position, area.size), KEEP_OUT_COLOR, false, 1.0)
 			# 镜头的死区(只在一屏以上的房间里镜头才跟着人走): 以镜头中心为原点的一块, 人物的脚底在里面走动时镜头不动(见 Dungeon.dead_zone / follow_target)
 			if dungeon.room.frame().size != Dungeon.ROOM_SIZE:
-				# 四条边画成虚线(实线的细框是门内侧的留空那些, 颜色也挨得近)
-				var dead: Rect2 = Rect2(dungeon.camera.global_position + dungeon.dead_zone.position, dungeon.dead_zone.size)
+				# 四条边画成虚线(实线的细框是门内侧的留空那些, 颜色也挨得近); 框按镜头现在的倍数缩过(CameraRig.zone_at)
+				var rig := dungeon.camera
+				var dead: Rect2 = rig.zone_at(dungeon.dead_zone)
+				var f: Rect2 = dungeon.room.frame()
 				draw_rect(dead, Color(DEAD_ZONE_COLOR, 0.05), true)
 				draw_dashed_line(dead.position, dead.position + Vector2(dead.size.x, 0.0), DEAD_ZONE_COLOR, 2.0, 10.0)
 				draw_dashed_line(dead.position + Vector2(0.0, dead.size.y), dead.end, DEAD_ZONE_COLOR, 2.0, 10.0)
 				draw_dashed_line(dead.position, dead.position + Vector2(0.0, dead.size.y), DEAD_ZONE_COLOR, 2.0, 10.0)
 				draw_dashed_line(dead.position + Vector2(dead.size.x, 0.0), dead.end, DEAD_ZONE_COLOR, 2.0, 10.0)
-				draw_string(font, dead.position + Vector2(6.0, 16.0), "DEAD ZONE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DEAD_ZONE_COLOR)
+				var label := "%s x%.2f" % [CameraRig.MODE_NAMES[rig.mode], rig.zoom.x]
+				draw_string(font, dead.position + Vector2(6.0, 16.0), "DEAD ZONE  " + label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DEAD_ZONE_COLOR)
+				# 画面最多越过房间上沿的地方
+				var bleed_y := f.position.y + CameraRig.UNIT.y * 0.5 / rig.zoom.y - CameraRig.TOP_BLEED
+				draw_dashed_line(Vector2(f.position.x, bleed_y), Vector2(f.end.x, bleed_y), DEAD_ZONE_COLOR, 1.0, 6.0)
+				draw_string(font, Vector2(f.position.x + 6.0, bleed_y - 4.0), "TOP BLEED", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, DEAD_ZONE_COLOR)
 		var arena: Arena = p.arena
 		if arena != null:
 			for dir: int in DungeonLayout.DIRS:

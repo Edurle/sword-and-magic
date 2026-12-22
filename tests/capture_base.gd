@@ -351,6 +351,9 @@ func _spawn(fresh: bool = false) -> Node2D:
 	SaveDB.erase()
 	var main: Node2D = load("res://scenes/main.tscn").instantiate()
 	get_tree().root.add_child(main)
+	# 击杀特写的慢动作会把按帧数摆的镜头搅乱(Engine.time_scale 让每帧的 delta 变小): 默认关着, 拍它的那个镜头自己打开(见 CameraRig)。
+	# 镜头的推拉照真正的规矩来(不钉倍数); 要看某个倍数的镜头自己改 camera.zoom(钉在那个倍数上, 见 CameraRig.pin)
+	(main.get_node("Game/Camera") as CameraRig).kill_cam = false
 	await get_tree().process_frame
 	await _settle(main)
 	if not fresh:
@@ -650,7 +653,7 @@ func _pick_up_loot(main: Node2D) -> void:
 	await _step(2)
 
 ## 把人物直接挪到房间里的 at, 镜头跟着对过去(截图脚本自己挪人物的地方用)。任务 61 起人物被挪到近处的时候镜头只挪到把他框回死区的边上
-## (Dungeon.follow_target), 不一定对着他——这些镜头原来都是按"镜头对着人物"拍的。一屏大的房间 / 城镇的街区里镜头固定在正中, 调不调一样
+## (CameraRig.follow_target), 不一定对着他——这些镜头原来都是按"镜头对着人物"拍的。一屏大的房间 / 城镇的街区里镜头固定在正中, 调不调一样
 func _move_to(d: Dungeon, at: Vector2) -> void:
 	d.player.global_position = at
 	d.focus_on(at)

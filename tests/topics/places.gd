@@ -2282,7 +2282,7 @@ func _test_town_config() -> void:
 		and TownDB.towns()[0].layout.start_cell == Vector2i.ZERO,
 		"TOWN CONFIG: a config may hold several towns - the first is the one the game uses, the others are found by id, each with its own start district and spawn spot  [%s]" % str(e))
 	var pm: PlaceMap = load("res://scenes/place_map.tscn").instantiate()
-	pm.camera = Camera2D.new()
+	pm.camera = CameraRig.new()   # 镜头是 CameraRig(没钉倍数也行: 这个地图里没有人物, 镜头不会推拉)
 	get_tree().root.add_child(pm.camera)
 	get_tree().root.add_child(pm)
 	await _step(1)

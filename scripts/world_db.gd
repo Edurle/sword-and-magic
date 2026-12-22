@@ -384,7 +384,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 		a.portal = Art.parse(raw["portal"], "%s 的 portal" % where, _fail)
 	# 大陆地图的底图(任务 47): 只能是一张图(它要画进界面的 _draw 里), 写法同背景图(bg); fit / parts / lanes 这里用不上
 	if raw.has("map"):
-		a.map_bg = Art.parse_backdrop(raw["map"], "%s 的 map" % where, _fail)
+		a.map_bg = Art.parse_backdrop(raw["map"], "%s 的 map" % where, _fail, false)
 	a.unlock = _parse_unlock(raw.get("unlock", null), where)
 	var list = raw.get("dungeons", [])
 	if not (list is Array):
@@ -473,7 +473,7 @@ static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameD
 	d.traps = _parse_entries(raw.get("traps", []), "%s 的 traps" % where, TrapDB.has, "陷阱")
 	if raw.has("picture"):
 		# 大陆地图上的图片: 只能是一张图, 写法同背景图
-		d.picture = Art.parse_backdrop(raw["picture"], "%s 的 picture" % where, _fail)
+		d.picture = Art.parse_backdrop(raw["picture"], "%s 的 picture" % where, _fail, false)
 	# 不写 = 每个单元 0 ~ 2 个可破坏物 / 0 ~ 1 个陷阱(DungeonDef 里的默认值); 写坏了记一条错误、当 0 个(两个数合成不了一个范围, 不猜是哪个)
 	if raw.has("breakable_count"):
 		d.breakable_count = _count_range(raw["breakable_count"], "%s 的 breakable_count" % where, 0)

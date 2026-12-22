@@ -37,6 +37,7 @@ const SUITE: Array = [
 	["dungeon minimap (task 62): one box per room side by side, flat links, boss red / elite orange", "_test_minimap"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],
+	["camera (task 120): zoom by situation with a buffer, the view never leaving its room, following a jump, the ultimate / kill close-ups, layered parallax backdrops", "_test_camera_rules", "_test_camera_zoom", "_test_camera_jump", "_test_camera_closeup", "_test_camera_kill_cam", "_test_backdrop_layers"],
 	["battle registry: a freed room leaves no stale entries", "_test_registry"],
 	["game flow: town -> area -> dungeon -> back to town", "_test_flow"],
 	["town with several districts", "_test_town"],
@@ -124,6 +125,8 @@ func _run() -> void:
 	I18n.save_path = "user://tests_settings.cfg"
 	I18n._reset()
 	I18n.set_locale("en")
+	# 镜头钉在 zoom 1、击杀特写关着(推拉 / 慢动作会把按老规则写的断言搅乱); 考镜头的测试自己解开(见 CameraRig.test_mode)
+	CameraRig.test_mode = true
 	# 存档也在测试自己的目录里: 不动玩家真正的进度, 开头和结尾都清空。读坏存档是测试里故意干的, 不往日志里打警告
 	SaveDB.dir = "user://tests_save"
 	SaveDB.slot = "1"

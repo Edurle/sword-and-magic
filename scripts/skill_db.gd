@@ -82,6 +82,8 @@ extends RefCounted
 ##              hit    这个技能的每一段打中了, 在打中的地方放一次
 ##   armor      可选, true = 霸体: 攻击技能是施放的期间, 增益技能是增益生效的期间(所以要有 stats 和 time)。
 ##              霸体 = 挨打照样掉血, 但动作不停: 不硬直、不击退、不击飞(见 Entity.has_super_armor)。不写是 false
+##   camera     可选(任务 120), 放这个技能的时候镜头的特写: "closeup" = 必杀技特写——镜头推近看人物(放大到 1.6 倍, 人物占画面高度的 64%),
+##              停到技能放完再回到原来的倍数(见 CameraRig.closeup)。不写 / 写错了 = 镜头不动
 ##   command    可选, 指令(搓招, 任务 66 起是一串步骤): 用 + 隔开的每一步是 1 ~ 4 个箭头(← ↑ → ↓, 屏幕上的绝对方向), 或者一个键
 ##              (attack / jump / heavy_attack / skill_1 ~ skill_6), 最后一步必须是键。"↓→+attack" = 点按 ↓、→, 再按攻击键;
 ##              键也能出现在中间、开头就是键也行: "attack+attack+heavy_attack"(两下普攻接重击键 = 收招)/ "heavy_attack"(只有重击键)。
@@ -217,7 +219,7 @@ const DEFAULT_STUN := 0.25
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
 const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
-const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time", "cast_armor", "sound", "fx", "armor", "command", "air", "burst", "cancel", "reset", "cancel_from"]
+const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time", "cast_armor", "sound", "fx", "armor", "camera", "command", "air", "burst", "cancel", "reset", "cancel_from"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
@@ -668,6 +670,10 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 		_fail("%s 的 speed 只能是 attack(跟攻击速度) / cast(跟施放速度): '%s'" % [where, str(raw.get("speed"))])
 		speed = SkillDef.SPEED_ATTACK
 	def.speed = speed
+	# 镜头的特写(任务 120): 不写 / 写错了 = 没有特写
+	def.camera = str(raw["camera"]) if raw.has("camera") and SkillDef.CAMERAS.has(str(raw["camera"])) else ""
+	if raw.has("camera") and def.camera == "":
+		_fail("%s 的 camera 只能是 %s(必杀技特写: 推近看人物): '%s', 当没写" % [where, str(SkillDef.CAMERAS), str(raw["camera"])])
 	# 读条(任务 70): cast_time 读条几秒(不写 / 写坏了 = 没有读条); cast_armor 读条期间霸不霸体, 要和 cast_time 一起写才有意义(不然报错、当没写)
 	def.cast_time = 0.0
 	if raw.has("cast_time"):

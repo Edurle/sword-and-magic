@@ -92,7 +92,7 @@ static func dev_mode_from(args: PackedStringArray) -> bool:
 @export var map_scene: PackedScene
 @export var dungeon_scene: PackedScene
 
-@onready var camera: Camera2D = $Camera
+@onready var camera: CameraRig = $Camera
 @onready var player: Player = $Player
 
 ## 当前所在的地点: PlaceMap(城镇)或 Dungeon
@@ -145,6 +145,7 @@ func _ready() -> void:
 	player.gold_picked.connect(_on_gold_picked)
 	player.talk_requested.connect(_on_talk_requested)
 	player.interact_requested.connect(_on_interact_requested)
+	player.skill_cast.connect(_on_skill_cast_camera)
 	_build_fade()
 	_load_progress()
 	_bind_quests()
@@ -340,6 +341,22 @@ func _on_interact_requested(event: RoomEvent) -> void:
 		return
 	event_used.emit(event, event.use(player))
 
+# ---------------------------------------------------------------- 镜头的特写(任务 120, 规则在 CameraRig)
+## 人物放了一个必杀技(技能表里 camera: "closeup" 的, 见 SkillDef.camera): 镜头推近看他, 停到这个技能放完
+func _on_skill_cast_camera(def: SkillDef, _rank: int, _healed: int) -> void:
+	if def.camera == SkillDef.CAMERA_CLOSEUP:
+		camera.closeup(player.skill_length(def))
+
+## 人物这一边(人物 / 他的召唤物)的一下把精英 / Boss 打死了(take_hit 之后才发 hit_landed, 这时候它已经死了): 镜头慢动作 + 推过去。
+## 普通怪死了(小弟 / 召唤物也是普通rank, 只有房间刷出来的才有精英 / Boss)、怪打死的人物、持续伤害磨死的(没有这一下)都不算
+func _on_hit_landed_camera(attacker: Entity, target: Entity, _hitbox: Hitbox, _damage: int) -> void:
+	if attacker == null or target == null or attacker.team != Entity.Team.PLAYER or not (target is Monster):
+		return
+	var m := target as Monster
+	if not m.is_dead() or m.rank < Monster.Rank.ELITE:
+		return
+	camera.kill_shot(player.global_position, m.global_position)
+
 # ---------------------------------------------------------------- 任务 / 成就
 ## 把任务日志接上事件: 怪死了 / 可破坏物碎了(BattleSpace)、捡了东西、物品栏变了、任务日志里有改动(要存盘)、交了任务(解锁条件里有"完成某任务")。
 ## 读在 _load_progress 之后: 读档本身不算改动, 读档带进来的东西不让它现在就交任务 / 达成成就(那一步也不报)
@@ -348,6 +365,7 @@ func _bind_quests() -> void:
 	if battle != null:
 		battle.entity_died.connect(_on_entity_died)
 		battle.breakable_broken.connect(_on_quest_breakable_broken)
+		battle.hit_landed.connect(_on_hit_landed_camera)
 	player.item_picked.connect(_on_item_picked)
 	player.inventory.changed.connect(_on_inventory_changed)
 	player.quests.changed.connect(_touch_save)
@@ -608,7 +626,7 @@ func _on_room_entered(_cell: Vector2i, _room: Room) -> void:
 func _on_town_place_changed(_cell: Vector2i, _place: Place) -> void:
 	_update_music()
 
-## 把玩家挪进场地(参与 Y 排序), 更新它所在的场地, 镜头对准场地中央
+## 把玩家挪进场地(参与 Y 排序), 更新它所在的场地, 镜头对准他(画面不出这块场地; 之后 PlaceMap 每帧隔着死区跟着他)
 func _place_player(target: Place, pos: Vector2) -> void:
 	if player.get_parent() != target.world:
 		player.reparent(target.world)
@@ -619,7 +637,8 @@ func _place_player(target: Place, pos: Vector2) -> void:
 		player.global_position = pos
 		player.velocity = Vector2.ZERO
 		player.knockback = Vector2.ZERO
-	camera.global_position = target.center
+	camera.set_frame(Rect2(target.position, Place.SIZE))
+	camera.focus_on(pos)
 
 func _make_map(def: GameData.MapDef, start: Vector2i) -> PlaceMap:
 	var m: PlaceMap = map_scene.instantiate()

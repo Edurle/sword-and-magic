@@ -22,11 +22,21 @@ extends Node2D
 ## 背景图(任务 44, 配置里的 bg: 城镇写 在街区的 bg 上、地牢写在地牢的 bg 上, 由 Place / Room 设进来): 有一张图就把它铺在场地
 ## 在屏幕上的整个区域(frame)的最底下, 它换掉了哪几块(bg.parts: sky 后墙 / 天空、ground 地面砖、front 前立面)就不再程序画;
 ## 门、墙脚线、分隔线照旧画在上面。没配 = 全是程序画的
+## 多层视差(任务 120): 背景可以写好几层(bg.layers, 每层带 depth 远近, 见 Art.parse_backdrop), 镜头挪开 / 推近的时候各层挪得 / 放大得不一样
+## (见 CameraRig.layer_offset); 程序画的只有户外的远山分两层远近(HILL_*_DEPTH), 远山上蒙一层空气透视(HAZE)——占位的样子别的地方不动
+## (地牢的后墙还是一面墙: 渐变、斜格、墙裙都钉在世界里)。镜头跳起来往上跟的时候
+## 画面越过场地的上沿最多 CameraRig.TOP_BLEED: 露出来的那一块, 背景图把它最上面一行像素拉出去接着画(Art.draw_layer), 程序画的墙 / 天空铺过去
 ## 地面的纵深可以每块场地不同(Place 按定义设置 size.y); 没有出口的左右边缘在户外会画一道矮墙(背景图换掉了天空那一块的
 ## 不画: 画面自己画到了屏幕边, 那道程序画的灰条压在上面很难看, 见 draws_edge_wall)。
 ## 后墙 / 天空铺满 frame(这个房间在屏幕上占的整块区域): 占好几个单元的大房间也只在最里面那面画后墙。
 
 enum LaneMode { FIXED_COUNT, FIXED_HEIGHT }
+
+## 程序画的远山分两层远近(视差; 0 = 钉在屏幕上, 1 = 钉在世界里, 见 CameraRig.layer_offset)
+const HILL_FAR_DEPTH := 0.3
+const HILL_NEAR_DEPTH := 0.6
+## 远山的空气透视: 靠近地平线的那一段蒙上一层天空的颜色, 最浓这么浓(0 ~ 1)
+const HAZE := 0.55
 
 ## 户外的远山向两侧最多多画这么宽: 山影多边形的两头要落回地平线, 不多画一截的话相邻两块(同样深的)场地
 ## 交界处会各落下一次, 出现一个缺口。只往同样深的场地那边延伸(PlaceMap 设置), 更浅的那边延伸过去会盖住人家的地面。
@@ -162,7 +172,7 @@ var frame := Rect2():
 var hills_bleed_left := 0.0
 var hills_bleed_right := 0.0
 
-## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画); 空 = 程序画
+## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画 + layers 几层各带 depth); 空 = 程序画
 var bg: Dictionary = {}:
 	set(value):
 		bg = value
@@ -391,6 +401,39 @@ func _view_rect_local() -> Rect2:
 		origin = parent.global_position
 	return Rect2(origin - global_position, get_viewport_rect().size)
 
+## 现在画面上看得见的这一块(局部坐标): _view_rect_local, 再加上镜头往上跟的时候越过这块场地的上沿露出来的那一块(镜头这会儿跟了多少,
+## CameraRig.applied_lift, 最多一个人物高)。按镜头跟的量算、不按画面的上沿算: 镜头没跟的场地(相邻的街区, 场景树里排在后面、画在这一块的上面;
+## 外面把倍数改小了、画面伸到上沿以外的那些镜头)只画自己那一屏——多画的话它的背景图把自己最上面一行拉出去, 盖住这一块的下半屏。
+## 编辑器里 / 没有镜头 = 只有场地那一块
+func _visible_rect_local() -> Rect2:
+	var r := _view_rect_local()
+	var cam := get_viewport().get_camera_2d() as CameraRig
+	if cam == null or Engine.is_editor_hint():
+		return r
+	var top := r.position.y + global_position.y - clampf(cam.applied_lift(), 0.0, CameraRig.TOP_BLEED)
+	return Rect2(Vector2(r.position.x, top - global_position.y), Vector2(r.size.x, r.end.y - (top - global_position.y)))
+
+## 背景的一层(depth 这么远)的摆法: 镜头从场地正中挪开 / 推近之后, 这一层在本地坐标里挪多少(off)、放大几倍(s, 绕场地正中)、
+## 没挪没放大的时候要盖住 visible 的哪一块(cover, 局部坐标)。没有镜头 / 编辑器里 = 不挪不放大。见 CameraRig.layer_offset / layer_scale / layer_cover
+func _layer(depth: float, visible: Rect2) -> Dictionary:
+	var anchor := _view_rect_local().get_center()
+	var cam := get_viewport().get_camera_2d() as CameraRig
+	var off := Vector2.ZERO
+	var s := 1.0
+	if cam != null and not Engine.is_editor_hint() and depth != 1.0:
+		off = CameraRig.layer_offset(depth, cam.global_position, anchor + global_position)
+		s = CameraRig.layer_scale(depth, cam.zoom.x)
+	var cover := CameraRig.layer_cover(Rect2(visible.position + global_position, visible.size), off, s, anchor + global_position)
+	return {"off": off, "s": s, "anchor": anchor, "cover": Rect2(cover.position - global_position, cover.size)}
+
+## 接下来画的东西落在这一层上(挪 off、绕 anchor 放大 s); 画完用 _unset_layer 还原
+func _set_layer(layer: Dictionary) -> void:
+	var s: float = layer.s
+	draw_set_transform((layer.anchor as Vector2) * (1.0 - s) + (layer.off as Vector2), 0.0, Vector2(s, s))
+
+func _unset_layer() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 ## 背景图换掉了 part(sky / ground / front)这一块没有: 配了背景图、并且 part 在它的 parts 里
 func _bg_replaces(part: String) -> bool:
 	return not bg.is_empty() and (bg.parts as Array).has(part)
@@ -401,24 +444,17 @@ func _draw() -> void:
 	var in_editor := Engine.is_editor_hint()
 
 	if not in_editor:
-		var view := _view_rect_local()
-		# 背景图铺在最底下(没有就什么都不画)
+		var view := _visible_rect_local()
+		# 背景图铺在最底下(没有就什么都不画): 一层或者好几层, 各按自己的远近挪 / 放大, 铺满画面上看得以的这一块
 		if not bg.is_empty():
-			Art.draw(self, bg, view, str(bg.fit))
+			_draw_backdrop(view)
 		# 地面以上到屏幕顶上这一块: 地牢是后墙(渐变)+ 墙裙, 户外是天空 + 远山。都铺满这个房间在屏幕上的整个区域
 		if _bg_replaces("sky"):
 			pass   # 背景图换掉了
 		elif outdoor:
-			# 天空: 顶上深, 靠近地平线(y = 0, 后墙脚)亮; 远处两层山影, 越近颜色越深。
-			# 山影按世界坐标算起伏, 并且往左右同样深的场地里多画一截: 两头落回地平线的地方被接上, 交界处不留缺口
-			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), sky_top, sky_horizon)
-			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 241.0, 1180.0, 0.4, hills_far, global_position.x)
-			_hills(view.position.x - hills_bleed_left, view.end.x + hills_bleed_right, 126.0, 795.0, 2.1, hills_near, global_position.x)
+			_sky_and_hills(view)
 		else:
-			_gradient_rect(Rect2(view.position.x, view.position.y, view.size.x, -view.position.y), Color("2b3040"), Color("171922"))
-			_wall_diamonds(view.position.y, view.position.x, view.end.x)
-			draw_rect(Rect2(view.position.x, -56, view.size.x, 56), Color("1f222d"))
-			draw_line(Vector2(view.position.x, -56), Vector2(view.end.x, -56), Color(1, 1, 1, 0.08), 2.0)
+			_dungeon_wall(view)
 
 	# 地面: 菱形砖(2:1, 斜 45° 观感)。先铺底色, 只画完整落在区域内的砖,
 	# 所以 size 不是砖尺寸整数倍时, 边缘会留一圈底色而不会越界。
@@ -456,6 +492,51 @@ func _draw() -> void:
 
 	_draw_doors()
 
+## 背景图(任务 44 / 120): 从最底下那一层画到最前面(bg.layers; 只有一层的就是原来那一张), 每一层按自己的远近挪 / 放大(见 _layer),
+## 横着一块一块接着铺、上下露出来的用它自己最上 / 最下面一行接着画(Art.draw_layer), 铺满 visible
+func _draw_backdrop(visible: Rect2) -> void:
+	var ground := _view_rect_local()   # 一层都是按"这一块场地"画的
+	for spec: Dictionary in bg.layers:
+		var layer := _layer(float(spec.depth), visible)
+		_set_layer(layer)
+		Art.draw_layer(self, spec, ground, layer.cover, str(bg.fit))
+		_unset_layer()
+
+## 户外: 天空 + 远处两层山影(越近颜色越深), 远山上还蒙着一层空气透视。天空铺满看得见的那一块; 山影各自是一层视差层, 起伏按世界坐标算——
+## 相邻的两块场地画的是同一条曲线, 镜头滑过去的时候交界处接得上
+func _sky_and_hills(visible: Rect2) -> void:
+	# 天空: 顶上深, 靠近地平线(y = 0, 后墙脚)亮
+	_gradient_rect(Rect2(visible.position.x, visible.position.y, visible.size.x, -visible.position.y), sky_top, sky_horizon)
+	var far := _layer(HILL_FAR_DEPTH, visible)
+	_set_layer(far)
+	var left: float = far.cover.position.x - hills_bleed_left
+	var right: float = far.cover.end.x + hills_bleed_right
+	# 这一层挪过 / 放大过之后, 地平线(世界里的 y = 0)落在它自己坐标里的哪儿: 山脚要围到那儿(往上挪了的话在 y = 0 的下面)
+	_hills(left, right, 241.0, 1180.0, 0.4, hills_far, global_position.x, _layer_horizon(far))
+	# 空气透视: 远山靠近地平线的那一段蒙上天空的颜色(山脊那里透明, 地平线最浓)。只蒙远山: 近山是清楚的
+	_gradient_rect(Rect2(left, -241.0, right - left, 241.0 + maxf(_layer_horizon(far), -241.0)), Color(sky_horizon, 0.0), Color(sky_horizon, HAZE))
+	_unset_layer()
+	var near := _layer(HILL_NEAR_DEPTH, visible)
+	_set_layer(near)
+	_hills(near.cover.position.x - hills_bleed_left, near.cover.end.x + hills_bleed_right, 126.0, 795.0, 2.1, hills_near, global_position.x, _layer_horizon(near))
+	_unset_layer()
+
+## 地平线(世界里的 y = 0)落在这一层自己坐标里的 y(_layer 的那一套换算倒过来)
+func _layer_horizon(layer: Dictionary) -> float:
+	var anchor: Vector2 = layer.anchor
+	return anchor.y + (0.0 - anchor.y - (layer.off as Vector2).y) / float(layer.s)
+
+## 地牢的后墙(钉在世界里, 没有视差): 渐变 + 斜格 + 墙脚的墙裙。渐变 / 斜格按后墙自己的那一块画(上沿 = 场地的上沿), 镜头往上跟的时候
+## 露在场地上面的那一块(visible 更往上)用墙顶的颜色接着画、斜格也画上去——墙的样子不随镜头变
+func _dungeon_wall(visible: Rect2) -> void:
+	var wall := _view_rect_local()
+	_gradient_rect(Rect2(visible.position.x, wall.position.y, visible.size.x, -wall.position.y), Color("2b3040"), Color("171922"))
+	_wall_diamonds(wall.position.y, visible.position.x, visible.end.x, visible.position.y)
+	if visible.position.y < wall.position.y:
+		draw_rect(Rect2(visible.position.x, visible.position.y, visible.size.x, wall.position.y - visible.position.y), Color("2b3040"))
+	draw_rect(Rect2(visible.position.x, -56, visible.size.x, 56), Color("1f222d"))
+	draw_line(Vector2(visible.position.x, -56), Vector2(visible.end.x, -56), Color(1, 1, 1, 0.08), 2.0)
+
 ## 地面的菱形砖(2:1, 斜 45° 观感)。先铺底色, 只画完整落在区域内的砖, 所以 size 不是砖尺寸整数倍时, 边缘会留一圈底色而不会越界
 func _draw_tiles(r: Rect2) -> void:
 	draw_rect(r, tile_color_a)
@@ -486,13 +567,14 @@ func _diamond(center: Vector2, color: Color) -> void:
 func _tile_color(row: int, col: int) -> Color:
 	return tile_color_a if (row + col) % 2 == 0 else tile_color_b
 
-## 后墙上的大块 45° 斜格装饰。top = 后墙上沿(局部坐标), left / right = 这个房间在屏幕上的左右边
-func _wall_diamonds(top: float, left: float, right: float) -> void:
+## 后墙上的大块 45° 斜格装饰。top = 后墙上沿(局部坐标), left / right = 这个房间在屏幕上的左右边; from = 往上画到哪儿为止(镜头越过场地上沿的时候
+## 比后墙的上沿还高, 默认到后墙的上沿)。越靠上越亮一点按后墙的上沿算(from 更高不改样子)
+func _wall_diamonds(top: float, left: float, right: float, from := INF) -> void:
 	var w := 700.0
 	var h := 350.0
 	var row := 0
 	var cy := -56.0 - h * 0.5
-	while cy > top - h:
+	while cy > minf(from, top) - h:
 		var offset := 0.0 if row % 2 == 0 else w * 0.5
 		var cx := left + offset
 		while cx < right + w:
@@ -508,18 +590,18 @@ func _wall_diamonds(top: float, left: float, right: float) -> void:
 func _gradient_rect(r: Rect2, top: Color, bottom: Color) -> void:
 	draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), PackedColorArray([top, top, bottom, bottom]))
 
-## 户外的远山: 一条起伏的曲线围到后墙脚(y = 0)。
+## 户外的远山: 一条起伏的曲线围到后墙脚(y = 0, 这一层是视差层、往上挪了的时候围到更下面的 bottom, 不然山脚下露出天空)。
 ## amplitude = 最高的地方离后墙脚多高, wavelength = 起伏一轮多宽, phase = 从哪里开始起伏(两层错开)。
 ## origin_x = 这块场地在世界里的横向位置: 起伏按世界坐标算, 相邻的两块场地远山接得上
-func _hills(left: float, right: float, amplitude: float, wavelength: float, phase: float, color: Color, origin_x := 0.0) -> void:
-	var pts := PackedVector2Array([Vector2(left, 0.0)])
+func _hills(left: float, right: float, amplitude: float, wavelength: float, phase: float, color: Color, origin_x := 0.0, bottom := 0.0) -> void:
+	var pts := PackedVector2Array([Vector2(left, bottom)])
 	var x := left
 	while x < right:
 		var wx := x + origin_x
 		var ridge := 0.55 + 0.30 * sin(wx / wavelength * TAU + phase) + 0.15 * sin(wx / (wavelength * 0.37) * TAU + phase * 2.0)
 		pts.append(Vector2(x, -amplitude * ridge))
 		x += 32.0
-	pts.append(Vector2(right, 0.0))
+	pts.append(Vector2(right, bottom))
 	draw_polygon(pts, PackedColorArray([color]))
 
 # ---------------------------------------------------------------- 绘制: 门

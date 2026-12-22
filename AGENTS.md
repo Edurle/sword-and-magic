@@ -4,39 +4,38 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ## 现在的阶段
 
-- **只做机制和系统，不做具体内容**：具体某个物品、技能、怪物的数据不设计。真表 `data/*.json` 里都是测试数据——别调平衡、别扩充；验证功能用探针（内存里临时塞、用完读回真的），**不往真表里加**。现有条目被测试和截图按 id 引用，别改名或删。世界设定在 Obsidian 的 `sword_and_magic/大陆设定.md`。
-- **美术**：画风定为 **V3**（圣兽之王那一类，任务 111；人物要不要换成动漫画风还在比，任务 115 / 116）；仓库里的图和声音是旧的试验图 + 程序画的占位——**不打磨、不重画、不替用户定内容**。用户定了的：游戏里不做蜘蛛（`web_weaver` 重做怪物时第一个换，之前别手改）；女性角色要性感但不能违规（成年，写款式不写部位）；人物窗口不再加行；数字字库和正式的 Spine 骨架由用户做。
-- **出图**：方舟 `tools/ark_image.py`（花钱）和本机模型 `tools/anim_image.py` / `qwen_image.py`（占显卡）**都要用户另行下令**：一次一张（本机的排进 `tools/image_queue.py` 的队列）、必须落盘；方舟的不超过 2K、key 只从 `ARK_API_KEY` 来；本机的 sd-cli 和模型位置只从 `SD_CLI` / `ANIM_MODEL` / `QWEN_MODEL_DIR` 来。出的图先落 Obsidian 的 `附件/`，**用户审过才拷进仓库、改配置**（挑图、抠图用户自己做）。图不缩放（一屏的背景 2560 × 1440），立在地上的小物件是 2 倍的图、配 `"scale": 0.5`。
-- **人物占画面高度的 40%**：`GameData.CHAR_TALL = 288`，世界上所有的长度 / 速度 / 距离都按 k = 288 / 105 放大；门内侧的留空和出生点离门的阶梯没按 k 放大。`_test_scale_layout` 盯着。
-- 任务按编号一次做一个，状态看 Obsidian 记录的标题。2026-12-22：机制的任务做到 85（86 ~ 107 待开始），在做美术（115 进行中，112 / 116 / 117 待反馈，114 暂停），养成系统只做了调研。
+- **只做机制和系统，不做具体内容**：真表 `data/*.json` 都是测试数据——别调平衡、别扩充，**不往里加**；验证功能用探针（内存里临时塞、用完读回真的）。现有条目被测试和截图按 id 引用，别改名或删。
+- **美术**：画风定为 **V3**（圣兽之王那一类，任务 111；人物换不换动漫画风还在比，115 / 116）；仓库里的图和声音是旧的试验图 + 程序画的占位——**不打磨、不重画、不替用户定内容**。用户定了的：游戏里不做蜘蛛（`web_weaver` 重做怪物时第一个换，之前别手改）；女性角色要性感但不能违规（成年，写款式不写部位）；人物窗口不再加行；数字字库和正式的 Spine 骨架由用户做。
+- **出图**：方舟 `tools/ark_image.py`（花钱）和本机 `tools/anim_image.py` / `qwen_image.py`（占显卡）**都要用户另行下令**：一次一张、必须落盘（本机的排 `tools/image_queue.py` 的队列）；方舟的不超过 2K、key 只从 `ARK_API_KEY` 来，本机的 sd-cli 和模型只从 `SD_CLI` / `ANIM_MODEL` / `QWEN_MODEL_DIR` 来。出的图先落 Obsidian `附件/`，**用户审过才拷进仓库、改配置**（挑图、抠图用户自己做）。图不缩放（一屏的背景 2560 × 1440），立在地上的小物件是 2 倍的图、配 `"scale": 0.5`。
+- **人物占画面高度的 40%**：`GameData.CHAR_TALL = 288`，长度 / 速度 / 距离都按 k = 288 / 105 放大（门内侧的留空和出生点离门的阶梯没按 k 放大）；`_test_scale_layout` 盯着。
+- 任务按编号一次做一个，状态看 Obsidian 记录的标题。2026-12-23：机制的任务做到 85、120（86 ~ 107 待开始），在做美术（115 进行中，112 / 116 / 117 待反馈，114 暂停），养成系统只做了调研。
 
 ## 命令
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：222 个测试、4 个进程约 35 秒
-python3 tools/run_tests.py --affected  # 改完只跑受影响的（依赖 tools/test_map.py 记着）
-python3 tools/run_tests.py --affected --dry-run  # 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 630 张，藏起来拍（gamescope 无头后端，不弹窗、图不变）；--shown 带窗口（全屏占屏）
+python3 tools/run_tests.py  # 整套：228 个测试，约 35 秒
+python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 645 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
-python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游戏照跑
 ```
 
-基线：装了 Spine 运行库 5323 项、没装 5122 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）5418 项、没装 5217 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
 不能破坏的规则；字段 / 默认值 / 校验 / 模块细则以各脚本文件头的 `##` 注释为准，**改了规则同步改文件头**。
 
-- **节点**：`Main`（`main.gd`）只做连线，界面只显示、发请求（规则和状态在 `Player` / `Inventory` / `SkillBook` / `QuestLog` / `TraitBook`）；`Game` 是流程中心（地点切换、解锁、通关、存档、商店）；`Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 同构（`Arena` + `World`），一个房间 1 ~ 9 个单元（`DungeonLayout.UNIT` = 一屏）；玩家和镜头全局唯一，进地点时 reparent。
+- **节点**：`Main` 只做连线，界面只显示、发请求（规则和状态在 `Player` / `Inventory` / `SkillBook` / `QuestLog` / `TraitBook`）；`Game` 是流程中心（地点切换、解锁、通关、存档、商店）；`Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 同构（`Arena` + `World`），一个房间 1 ~ 9 个单元（`DungeonLayout.UNIT` = 一屏）；玩家全局唯一，进地点时 reparent。
+- **镜头** `CameraRig`：推拉、死区、画面不出房间 / 街区、特写的规则都在它这儿；`Dungeon` / `PlaceMap` 每帧只报范围、人物、局面；视差层（`bg.layers` 的 `depth`）在 `Arena` 画。
 - **战斗不用 Godot 物理引擎**：规则全在 `BattleSpace`，只有地形 `Obstacle` 卡脚底。`Entity` 是 Player / Monster 的基类，命中在 `BattleSpace` 里结算；够不够得着只有一处（`Hitbox.reaches`）；判定框只在放出去的东西上（`Hazard`）。**规则不看画面**：`Entity` 只跟 `Entity.anim` 打交道，包围盒走 `BoundsProvider`。
 - **数据层**：每张表一个 DB（`ItemDB` / `SkillDB` / `MonsterDB` …），static、公开函数先 `ensure_loaded()` 懒加载，校验时依赖单向无环。唯一的 autoload 是 `Sound`。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动
 
-所有内容和画面 / 声音都走 `data/*.json`，**不硬编码**——代码里没有一张图、一段声音的路径，没配的退回程序画的 / 不出声，游戏照跑。要加什么 → 去哪儿改、字段怎么写：看对应 `*DB` 的文件头。读的时候校验：出错 `push_warning` + 记进 `errors`、这一段当没写；**不认识的键会报错**，新增字段要同时改 DB 里的允许键列表。
+所有内容和画面 / 声音都走 `data/*.json`，**不硬编码**（没配的退回程序画的 / 不出声，游戏照跑）。要加什么 → 去哪儿改、字段怎么写：看对应 `*DB` 的文件头。读的时候校验：出错 `push_warning` + 记进 `errors`、这一段当没写；**不认识的键会报错**，新增字段要同时改 DB 里的允许键列表。
 
 ## 代码约定
 
@@ -48,15 +47,15 @@ python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游
 
 ## 工作流
 
-- 设计稿、计划、任务记录都放 Obsidian 的 `sword_and_magic/`（任务的过程和决定记在 `任务N-xxx（状态）.md`），代码目录只放代码；**这里只写现行的规矩，过程留在 Obsidian**。
-- 改代码：`--affected --dry-run` 看波及，改完 `--affected`，**收尾跑整套**。改了画面的拍截图和基线（上一个任务定稿的新树）比：稳定的差只有"该变的"，不稳的都该是基线自己两遍也对不上，新加的几遍逐字节一样；截图一次只拍一份，机器空着拍。
+- 设计稿、计划、任务记录都放 Obsidian 的 `sword_and_magic/`（过程和决定记在 `任务N-xxx（状态）.md`，世界设定在 `大陆设定.md`），代码目录只放代码；**这里只写现行的规矩**。
+- 改代码：`--affected --dry-run` 看波及，改完 `--affected`，**收尾跑整套**。改了画面的拍截图和基线（上一个任务定稿的新树）比：稳定的差只有"该变的"，不稳的都该是基线自己两遍也对不上，新加的几遍逐字节一样；一次只拍一份，机器空着拍。
 - **新规则写完做一遍变异检查**：在仓库的拷贝上（放 `~/.cache/` 下，别放 `/tmp`）把关键规则逐条改坏一处、只跑点名的测试、带超时，跑完按字节还原。解析错误、脚本报错、没跑出汇总行都不算干净的红；全绿的先分清是规则写多了（删 / 并代码）、测试没摆到（补断言）还是等价（认下、记下理由）。
-- 测试和变异检查前台跑、输出写进日志文件。接手做到一半的任务先核对现场（仓库为什么变了、后台的任务还活着没、`~/.cache/sam_t<任务号>/` 里留下了什么），跑一遍整套；被打断的那一轮重跑整轮，别接着跑剩下的。
-- **仓库是公开的**：别把本机的路径、密钥写进仓库——脚本里的路径只从参数或环境变量来，提交前 `git grep -n "/home/"` 一遍。
+- 测试和变异检查前台跑、输出写进日志。接手做到一半的任务先核对现场（仓库为什么变了、后台的任务还活着没、`~/.cache/sam_t<任务号>/` 里留下了什么）并跑一遍整套；被打断的那一轮重跑整轮。
+- **仓库是公开的**：别把本机的路径、密钥写进仓库（脚本里的路径只从参数或环境变量来），提交前 `git grep -n "/home/"` 一遍。
 
 ## 已知的坑
 
-- 测试的入口 / 底座编译不过进程不退出：跑测试套 `timeout`。测试成片红，往上找第一个 `SCRIPT ERROR`（测试中途报错就地中断、连累同一文件里后面的）。
+- 测试的入口 / 底座编译不过进程不退出：跑测试套 `timeout`。测试成片红，往上找第一个 `SCRIPT ERROR`（报错就地中断、连累后面的）。
 - 遍历实体 / 障碍用 `BattleSpace.entities` / `obstacles` 登记表；`queue_free()` 的节点到帧末才释放，拿着的节点先 `is_instance_valid`。
 - JSON 的数字读进来都是 float：校验用 `ItemDB.whole_number()` / 各 DB 的 `_number()`。DB 是 static：测试里喂过探针要 `_reset()` 再 `ensure_loaded()`，重读之前取出的 Def 对象就是旧的了。
 - **每个测试都要能单独跑**：靠前面的局面自己开头先摆出来；直接开 `main.tscn` 的入口都先清存档，存档 / 设置换成测试自己的文件（别动玩家真正的 `user://`）；重新 `_spawn()` 之前先把前一个场景 `_drop` 掉；几份并行跑的各用自己的 `XDG_DATA_HOME`。
@@ -65,4 +64,5 @@ python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游
 - `Label` 的自动翻译是关着的（别去掉）；翻译好的文字别存进长命的数据。
 - **无头模式跑不到 `_draw`，画不画的规则要从 `_draw` 里拿出来**；着色器错误只在有窗口的运行里报，每遍截图的日志都要 `grep "SHADER ERROR"`。
 - 按原文替换多行代码时别照 `Read` 的输出抄缩进（行号后面那个 Tab 是分隔符）；改完 `--check-only`，再看 `git diff`。
+- 测试 / 截图里镜头钉在 x1（`CameraRig.test_mode`）；外面直接改 `camera.zoom` 的按老规矩夹、不往上跟；往上跟取整到整像素。
 - 落地之前先 `git fetch`，`main` 往前走了就 `git rebase main`、在新基线上重跑整套；工作区里有别的会话没提交的改动时，提交只暂存自己的。

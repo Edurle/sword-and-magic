@@ -10,6 +10,10 @@ extends Node2D
 ##     对面的场地上没有对着的出口的走不过去(同 can_walk / 小地图上的连线; 读城镇配置的时候已经报过——TownDB)
 ##   - 后墙脚下的门(Portal)打开世界地图, 由 Game 处理
 ##
+## 镜头(任务 120): 规则在 CameraRig(Game.camera), 这里每帧报三件事——范围(当前这块场地那一屏, 画面不出它)、人物的脚底
+## (镜头隔着死区 DEAD_ZONE 跟着他, 和地牢同一个跟法; 街区只有一屏, 推近之后镜头只在正中附近挪得动)、哪一档(城镇里一直是探索, 镜头推到 x1.2:
+## 人物占画面高度的 48%)。换场地的时候镜头滑过去(和原来一样 0.3 秒)
+##
 ## 玩家节点和镜头由 Game 指定(这张地图进入场景树之前), 进场地时玩家会被挪进场地的 World 里(参与 Y 排序)。
 
 signal place_changed(cell: Vector2i, place: Place)
@@ -17,6 +21,8 @@ signal place_changed(cell: Vector2i, place: Place)
 @export var place_scene: PackedScene
 ## 镜头在两块场地之间滑动的时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var slide_time := 0.3
+## 镜头的死区: 和地牢的(dungeon.tscn 的 dead_zone)是同一块, 见那边的说明和 CameraRig
+const DEAD_ZONE := Rect2(-240.0, -40.0, 480.0, 256.0)
 
 ## 以下几项在进入场景树之前由 Game 设置
 var def: GameData.MapDef = null
@@ -24,7 +30,7 @@ var def: GameData.MapDef = null
 var start_cell := Vector2i.ZERO
 ## 玩家和镜头(Game 的)
 var player: Player = null
-var camera: Camera2D = null
+var camera: CameraRig = null
 
 var layout: DungeonLayout
 var places: Array[Place] = []
@@ -46,8 +52,14 @@ func _ready() -> void:
 	build(def if def != null else TownDB.start_town(), start_cell)
 
 func _physics_process(_delta: float) -> void:
+	if current == null or transitioning or player == null:
+		return
+	# 镜头: 隔着死区跟着人物, 画面不出这块场地, 探索那一档
+	camera.set_frame(Rect2(current.position, Place.SIZE))
+	camera.follow(DEAD_ZONE, player.global_position, player.height)
+	camera.set_mode(CameraRig.Mode.EXPLORE)
 	# input_locked: 切换地点的黑屏期间(Game 锁的)也不检查
-	if current == null or transitioning or player == null or player.input_locked:
+	if player.input_locked:
 		return
 	# 玩家走出了某个出口 -> 换到相邻的场地
 	var dir := current.exit_dir(player.global_position)
@@ -83,7 +95,8 @@ func build(p_def: GameData.MapDef, start: Vector2i) -> void:
 	_enter(start)
 	if player != null:
 		_place_player(current, current.spawn_point())
-	camera.global_position = current.center
+	camera.set_frame(Rect2(current.position, Place.SIZE))
+	camera.focus_on(player.global_position if player != null else current.center)
 	place_changed.emit(cell, current)
 
 func place_at(c: Vector2i) -> Place:
@@ -135,22 +148,15 @@ func _travel(dir: int) -> void:
 	_place_player(current, current.arrival_from(DungeonLayout.opposite(dir), across))
 	if DungeonLayout.is_horizontal(dir):
 		player.facing = -1 if dir == DungeonLayout.Dir.LEFT else 1
-	await _slide_to(current.position)
+	# 镜头滑到落点被这块场地夹住的位置(滑着的时候每帧照旧报范围, 滑完镜头正好对着这个点)
+	camera.set_frame(Rect2(current.position, Place.SIZE))
+	camera.focus = player.global_position
+	await camera.slide_to(camera.target_center(), slide_time)
 	if run != _run_id:
 		return   # 滑动途中重新生成了地图
 	transitioning = false
 	player.input_locked = false
 	place_changed.emit(cell, current)
-
-## 镜头从当前位置滑到 origin 处的场地
-func _slide_to(origin: Vector2) -> void:
-	var target := origin + Place.SIZE * 0.5
-	if slide_time <= 0.0:
-		camera.global_position = target
-		return
-	var tw := create_tween()
-	tw.tween_property(camera, "global_position", target, slide_time).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	await tw.finished
 
 ## 把玩家挪进场地(参与 Y 排序), 更新它所在的场地
 func _place_player(target: Place, pos: Vector2) -> void:
@@ -167,5 +173,6 @@ func jump_to(c: Vector2i) -> void:
 		return
 	_enter(c)
 	_place_player(current, current.spawn_point())
-	camera.global_position = current.center
+	camera.set_frame(Rect2(current.position, Place.SIZE))
+	camera.focus_on(player.global_position)
 	place_changed.emit(cell, current)
