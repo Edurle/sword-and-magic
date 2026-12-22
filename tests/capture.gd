@@ -2,7 +2,9 @@ extends "res://tests/capture_base.gd"
 ## 分文件(2026-12-22 起): 入口(这个文件)只有文件头、_ready、整套的次序(_run)、--part 的分发(_run_part)和按名字找组的 _run_group;
 ## 共用的辅助函数 / 常量 / 状态在 tests/capture_base.gd; 每一组镜头一个文件 tests/shots/<组>.gd(都继承 capture_base.gd)。
 ## 新加一组: 新开一个 tests/shots/ 里的文件、写 _capture_xxx(), 只重拍它的 --part 在 PARTS 里加一行; 整套也要拍的在 _run 里排进去。
-## 截图脚本(需要显示环境), 用于人工检查画面:
+## 截图脚本(要真的渲染才有图, 无头模式拍不了), 用于人工检查画面。用启动器拍——默认藏起来拍: 放进 gamescope 的无头后端, 桌面上没有窗口、不抢焦点,
+## 拍出来的图和带窗口拍的逐字节一样(tools/capture.py 的文件头写了为什么):
+##   python3 tools/capture.py --out=/tmp/sam_shots [--part=组]      (加 --shown 就是下面这条, 带窗口: 全屏, 占住整个屏幕)
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
 ## (截图的时候不出声: 脚本开头把主总线静音了——2026-12-20 用户提的"测试的时候把游戏的音效都静音"; 画面和声音无关, 截出来的图不变)

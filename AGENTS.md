@@ -17,7 +17,7 @@ godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明�
 python3 tools/run_tests.py  # 整套：222 个测试、4 个进程约 35 秒
 python3 tools/run_tests.py --affected  # 改完只跑受影响的（依赖 tools/test_map.py 记着）
 python3 tools/run_tests.py --affected --dry-run  # 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=目录 [--part=组]  # 截图 630 张，要显示环境
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 630 张，藏起来拍（gamescope 无头后端，不弹窗、图不变）；--shown 带窗口（全屏占屏）
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游戏照跑
@@ -49,7 +49,7 @@ python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游
 ## 工作流
 
 - 设计稿、计划、任务记录都放 Obsidian 的 `sword_and_magic/`（任务的过程和决定记在 `任务N-xxx（状态）.md`），代码目录只放代码；**这里只写现行的规矩，过程留在 Obsidian**。
-- 改代码：`--affected --dry-run` 看波及，改完 `--affected`，**收尾跑整套**。改了画面的拍截图和基线（上一个任务定稿的新树）比：稳定的差只有"该变的"，不稳的都该是基线自己两遍也对不上，新加的几遍逐字节一样；机器空着拍。
+- 改代码：`--affected --dry-run` 看波及，改完 `--affected`，**收尾跑整套**。改了画面的拍截图和基线（上一个任务定稿的新树）比：稳定的差只有"该变的"，不稳的都该是基线自己两遍也对不上，新加的几遍逐字节一样；截图一次只拍一份，机器空着拍。
 - **新规则写完做一遍变异检查**：在仓库的拷贝上（放 `~/.cache/` 下，别放 `/tmp`）把关键规则逐条改坏一处、只跑点名的测试、带超时，跑完按字节还原。解析错误、脚本报错、没跑出汇总行都不算干净的红；全绿的先分清是规则写多了（删 / 并代码）、测试没摆到（补断言）还是等价（认下、记下理由）。
 - 测试和变异检查前台跑、输出写进日志文件。接手做到一半的任务先核对现场（仓库为什么变了、后台的任务还活着没、`~/.cache/sam_t<任务号>/` 里留下了什么），跑一遍整套；被打断的那一轮重跑整轮，别接着跑剩下的。
 - **仓库是公开的**：别把本机的路径、密钥写进仓库——脚本里的路径只从参数或环境变量来，提交前 `git grep -n "/home/"` 一遍。
