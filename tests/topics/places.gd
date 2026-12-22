@@ -2190,7 +2190,7 @@ func _town_mismatch(raw: Dictionary, t: GameData.MapDef) -> String:
 	return ""
 
 ## 城镇的配置(data/towns.json): 城镇和它的街区(格子 / 纵深 / 落点 / 出口 / 门 / 大方块 / 摆设)、配色、开局街区读出来的值;
-## 写坏了每一处都报出来、换成能用的值; 出口通不到 / 走不回来 / 走不到的布局报错; 一个合格的城镇都没有时补一块空场地;
+## 写坏了每一处都报出来、换成能用的值; 出口通不到 / 只有一边有的 / 走不到的布局报错; 一个合格的城镇都没有时补一块空场地;
 ## 游戏开局 / 世界地图用的就是配置里的城镇
 func _test_town_config() -> void:
 	# --- 真正的配置: 读进来没有错误; 读出来的每个字段都和文件里写的一致(不写死内容: 文件改了这个测试照样成立)
@@ -2292,6 +2292,15 @@ func _test_town_config() -> void:
 	_check(by_default and pm.def == second and pm.places.size() == 2 and pm.current.def.id == "b" and pm.can_walk(pm.cell, DungeonLayout.Dir.UP)
 		and not pm.can_walk(pm.cell, DungeonLayout.Dir.DOWN) and is_equal_approx(pm.camera.global_position.x, pm.current.center.x),
 		"TOWN CONFIG: a place map built without a definition shows the config's town, and any town of the config can be built from its definition")
+	# --- 只有一边有的出口: 读的时候报错, 玩的时候也走不过去(同 can_walk 和小地图上的连线)——不然人物走得过去、走不回来
+	var one_way := _town_errors({"towns": [{"id": "one_way", "places": [{"id": "a", "name": "A", "exits": ["right"]}, {"id": "b", "name": "B", "cell": [1, 0]}]}]})
+	var ow := TownDB.town("one_way")
+	pm.build(ow, ow.layout.start_cell)
+	await _step(1)
+	await pm._travel(DungeonLayout.Dir.RIGHT)
+	_check(not one_way.is_empty() and ow != null and ow.layout.start_cell == Vector2i.ZERO and pm.current.def.id == "a" and pm.current.exit_in(DungeonLayout.Dir.RIGHT) != null
+		and not pm.can_walk(pm.cell, DungeonLayout.Dir.RIGHT) and pm.cell == Vector2i.ZERO and not pm.transitioning and pm.current.def.id == "a",
+		"TOWN TRAVEL: an exit whose far side has no way back is reported when read and is not walked through at run time - the player stays in the district  [%s]" % str(one_way))
 	pm.queue_free()
 	pm.camera.queue_free()
 	await get_tree().process_frame
@@ -2443,7 +2452,7 @@ func _test_town_config() -> void:
 	_check(e.size() == 13 and gap == "", "VALIDATION: every problem of a prop is reported (expected 13, %d reported)  %s" % [e.size(), gap])
 	_check(made_ok, "VALIDATION: a prop with an unknown kind or without a usable spot is dropped; a broken optional field counts as not written (Prop.make's own defaults), a keeper whose shop is missing opens nothing; no kind means a tree")
 
-	# --- 读完之后的检查: 出口那一边没有街区 / 对面没有对着回来的出口(走得过去、走不回来) / 从开局的街区走不到
+	# --- 读完之后的检查: 出口那一边没有街区 / 对面没有对着回来的出口(走不过去) / 从开局的街区走不到
 	e = _town_errors({"towns": [{"id": "t", "places": [
 		{"id": "a", "exits": ["right", "down"]},
 		{"id": "b", "cell": [1, 0], "exits": ["left", "up"]},
@@ -2451,7 +2460,7 @@ func _test_town_config() -> void:
 		{"id": "d", "cell": [2, 0]},
 	]}]})
 	gap = _missing(e, [
-		"街区 'a': down 这条边上有出口, 对面的街区 'c' 却没有 up 的出口(人物走得过去、走不回来)",
+		"街区 'a': down 这条边上有出口, 对面的街区 'c' 却没有 up 的出口(走不过去)",
 		"街区 'b': up 这条边上有出口, 但那里没有相邻的街区",
 		"城镇 't': 从开局的街区 'a' 走不到这些街区(看看它们的格子和两边的出口): c, d",
 	])

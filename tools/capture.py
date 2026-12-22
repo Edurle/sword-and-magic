@@ -123,6 +123,7 @@ def run_hidden(cmd, env, timeout, log_path):
                 proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out_w, stderr=log, env=env, cwd=ROOT, start_new_session=True)
             except OSError as e:
                 os.close(out_r)
+                os.close(out_w)
                 return None, "NOT STARTED", time.time() - t0, [str(e)]
             os.close(out_w)   # 这一头的写端关掉, Godot 那层退了管道才到 EOF(gamescope 和它的 Xwayland 也各拿一份, 它们退了才关)
             why = [None]
@@ -172,7 +173,7 @@ def main():
     parser.add_argument("--godot", default=None, help="Godot 的可执行文件(默认 PATH 里的 godot)")
     parser.add_argument("--gamescope", default=None, help="gamescope 的可执行文件(默认 PATH 里的 gamescope)")
     args = parser.parse_args()
-    if args.timeout <= 0:
+    if not args.timeout > 0:
         sys.exit("%s--timeout 要是正数" % PREFIX)
     size = parse_size(args.size)
     if size is None:

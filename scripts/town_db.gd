@@ -57,7 +57,7 @@ extends RefCounted
 ## name / label 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ##
 ## 读完一个城镇之后再检查它的出口(只报错): 每个出口的那一边得有街区; 两边的街区都得有对着的出口(只有一边有的话
-## 人物走得过去、走不回来, 见 PlaceMap._travel); 从开局的街区沿着走得通的路要能走到每一个街区。
+## 人物走不过去, 见 PlaceMap._travel); 从开局的街区沿着走得通的路要能走到每一个街区。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
 const PATH := "res://data/towns.json"
@@ -88,14 +88,14 @@ static func ensure_loaded() -> void:
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
 		_towns.append(_plain_town())
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if not (data is Dictionary):
-		_fail("%s 不是一个 JSON 对象" % PATH)
-		_towns.append(_plain_town())
-		return
-	_parse(data)
-	for e in errors:
+	else:
+		var data = JSON.parse_string(f.get_as_text())
+		if not (data is Dictionary):
+			_fail("%s 不是一个 JSON 对象" % PATH)
+			_towns.append(_plain_town())
+		else:
+			_parse(data)
+	for e in errors:   # 读不到文件 / 不是对象的也要打出来, 所以不提前 return
 		push_warning("TownDB: " + e)
 
 static func _fail(msg: String) -> void:
@@ -459,7 +459,7 @@ static func _check_links(t: GameData.MapDef, where: String) -> void:
 			if n == null:
 				_fail("%s 的街区 '%s': %s 这条边上有出口, 但那里没有相邻的街区" % [where, p.id, DIR_NAMES[e.dir]])
 			elif not n.has_exit(DungeonLayout.opposite(e.dir)):
-				_fail("%s 的街区 '%s': %s 这条边上有出口, 对面的街区 '%s' 却没有 %s 的出口(人物走得过去、走不回来)"
+				_fail("%s 的街区 '%s': %s 这条边上有出口, 对面的街区 '%s' 却没有 %s 的出口(走不过去)"
 					% [where, p.id, DIR_NAMES[e.dir], n.id, DIR_NAMES[DungeonLayout.opposite(e.dir)]])
 	var reached := {t.start_cell: true}
 	var queue: Array[Vector2i] = [t.start_cell]

@@ -143,8 +143,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _shade.visible:
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_world_map"):
 			close()
-		# 切换语言(F2)不拦: 留给 main.gd, 它换了语言之后这里会 retranslate
-		if event is InputEventKey or (event is InputEventAction and not event.is_action_pressed("switch_language")):
+		# 切换语言(F2)不拦: 留给 main.gd, 它换了语言之后这里会 retranslate。看的是"是不是换语言的键", 不看事件的类型
+		# (真的按键是 InputEventKey: 按类型拦的话 F2 到不了 main.gd; 测试里 _press 发的是 InputEventAction, 测不出来)
+		if not event.is_action_pressed("switch_language") and (event is InputEventKey or event is InputEventAction):
 			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("toggle_world_map"):
 		# 开不开得成由 Game 决定(地牢里开不了)

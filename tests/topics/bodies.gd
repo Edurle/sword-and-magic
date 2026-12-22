@@ -507,6 +507,38 @@ func _test_anim_base() -> void:
 	wrap.set_flash_material(mat)
 	_check(sprite.material == mat, "ANIM BASE: the sprite layer hands the flash material to its sprite")
 	sprite.free()
+	# 精灵图那一层的 pause / resume: 播到一半停下的接着播; 播完了停在末帧的(倒地躺着的 down)顿帧之后不重播——精灵图的 play() 对播完的动作
+	# 是从头再播, 不这样的话躺着的每挨一下(顿帧)就重新摔倒一遍。冰冻 / 读条那种每帧 pause 一遍的只算一次
+	var frames := SpriteFrames.new()
+	frames.add_animation(&"down")
+	frames.set_animation_loop(&"down", false)
+	frames.set_animation_speed(&"down", 10.0)
+	var tex := ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	frames.add_frame(&"down", tex)
+	frames.add_frame(&"down", tex)
+	var body := AnimatedSprite2D.new()
+	body.sprite_frames = frames
+	add_child(body)   # 要在场景树里它才会走
+	var sheet := SpriteAnim.new(body)
+	sheet.play(&"down")
+	await _step(20)   # 2 帧 @10fps = 0.2 秒: 早播完了
+	var lay_frame := body.frame
+	_check(not body.is_playing() and lay_frame == 1, "ANIM SPRITE: setup - a non-looping action that has played out stops on its last frame")
+	sheet.pause()
+	sheet.resume()
+	_check(not body.is_playing() and body.frame == lay_frame, "ANIM SPRITE: a played-out action (lying there) is not started over by resume() after a hitstop - the engine's play() would rewind it to frame 0")
+	sheet.play(&"down", true)
+	await _step(3)   # 0.05 秒: 还在第 1 帧上
+	sheet.pause()
+	sheet.pause()   # 冰冻那种: 每帧再 pause 一遍
+	sheet.resume()
+	_check(body.is_playing() and body.frame == 0, "ANIM SPRITE: an action paused half-way plays on after resume(), even when pause() came every frame (a freeze)")
+	sheet.play(&"down", true)
+	sheet.pause()
+	sheet.set_progress(1.0)   # 倒地直接躺在地上
+	sheet.resume()
+	_check(not body.is_playing() and body.frame == lay_frame, "ANIM SPRITE: paused and set to the last frame (lying down at once) - resume() leaves it there")
+	body.queue_free()
 
 ## 人物 / 怪物的画面换成 Spine 之后的规则(适配层 EntityAnim): 状态机对到动作上、攻速、顿帧、冰冻、朝向、倒地、包围盒、换武器、转职换骨架、事件放音效。
 ## 真的配置里没有写 Spine, 这里临时把职业表里的人物换成占位的骨架

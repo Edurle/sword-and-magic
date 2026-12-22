@@ -253,7 +253,7 @@ static func _save(id: String) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(save_path)
 	cfg.set_value(SECTION, "locale", id)
-	cfg.save(save_path)
+	Settings.write_config(cfg, save_path)   # 先写临时文件再改名
 
 ## 让界面把文字重写一遍: 换了按键之后也走这里(键帽写在文字里, 说明面板 / 技能栏 / 快捷栏 / 讲指令的那一行要跟着换, 见 Settings)。
 ## 换语言由 set_locale 调

@@ -32,7 +32,7 @@ extends Entity
 ## 旁边也没有 NPC 时是和奇遇房里的事件互动(interact_requested: 商人开商店、治疗 / 赌一把用一次, 见 RoomEvent)。宝箱是打的, 不用按
 ## 任务日志和成就在 quests(QuestLog): 打死了怪 / 通关了 / 捡了东西这些由 Game 记进去; 进存档。
 ## 存档(SaveDB): to_save 是人物的那一段(等级 / 经验 + 技能书 + 物品栏), apply_save 在开局套回来; 什么时候存由 Game 管。
-## HP / MP、增益、冷却、特殊能力条、魔法纹章不存: 读档时回满 / 清掉(和重生一样)
+## HP / MP、增益、特殊能力条、魔法纹章不存: 读档时回满 / 清掉(重生也一样, 见 reset); 冷却读档时清掉、重生时带着走(见 SkillBook)
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
@@ -1617,7 +1617,7 @@ func _sync_dash_anim() -> void:
 		anim.play(move_animation if state == State.MOVE else idle_animation)
 
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
-## 身上的减益清掉、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
+## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
 	_combo_step = -1
 	_combo_live = false
@@ -1630,6 +1630,15 @@ func reset(pos: Vector2) -> void:
 	_dash_hit = false
 	_recover_press = false
 	_empty_special()
+	# 增益带着护盾的(任务 81): 增益清了它挂的那一份跟着收走(同 _tick_buffs 到点的做法; 常驻来源的照 _buffs_gone 的规矩)
+	var shielded: Array = []
+	for id in _buffs:
+		for s: CharacterDB.ShieldSpec in _buffs[id].get("shield", []):
+			if not shielded.has(s.kind):
+				shielded.append(s.kind)
+	_buffs.clear()
+	for kind in shielded:
+		_buffs_gone(kind)
 	debuffs.clear()
 	if _stats_ready:
 		_refresh_stats()

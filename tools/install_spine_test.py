@@ -247,6 +247,82 @@ def main():
     r = run_main()
     check("缓存里的包坏了: SHA-256 对不上, 拒绝、不装(要重下先删掉它)", refused(r, "SHA-256") and no_dest() and len(downloads) == 1)
 
+    # ---------------------------------------------------------------- 下载本身: 带超时; 下不了的不留半截的 .part, 一句干净的报错
+    dl = load(script)
+    target = at("dl", "pkg.zip")
+    seen = []
+    real_urlopen = dl.urllib.request.urlopen
+
+
+    def spy(url, *args, **kwargs):
+        seen.append(kwargs.get("timeout"))
+        return real_urlopen(url, *args, **kwargs)
+
+
+    dl.urllib.request.urlopen = spy
+    try:
+        dl.download("file://" + good_zip, target, timeout=5)
+    finally:
+        dl.urllib.request.urlopen = real_urlopen
+    check("下载: 带超时下完(先写 .part, 下完了改名), 内容和源文件一样", seen == [5] and os.path.isfile(target) and sha256_of(target) == sha256_of(good_zip) and not os.path.exists(target + ".part"))
+    target2 = at("dl", "nope.zip")
+    dl.urllib.request.urlopen = spy
+    code, err = 0, io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        try:
+            dl.download("file://" + at("no", "such.zip"), target2, timeout=5)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+    dl.urllib.request.urlopen = real_urlopen
+    check("下载: 打不开地址是退出码 2 + 一句说明(没有 traceback), 不留 .part", code == 2 and "下载不了" in err.getvalue() and "Traceback" not in err.getvalue()
+          and not os.path.exists(target2 + ".part") and not os.path.exists(target2))
+
+
+    def hang(url, *args, **kwargs):
+        raise TimeoutError("timed out")
+
+
+    dl.urllib.request.urlopen = hang
+    code, err = 0, io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        try:
+            dl.download("http://127.0.0.1:9/x.zip", target2, timeout=1)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+    dl.urllib.request.urlopen = real_urlopen
+    check("下载: 等不到数据(超时)也是退出码 2 + 一句说明, 不留 .part", code == 2 and "timed out" in err.getvalue() and not os.path.exists(target2 + ".part"))
+    class Reset:   # 连上了、收了一点就断了的连接
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, size=-1):
+            raise OSError("connection reset")
+
+    dl.urllib.request.urlopen = lambda url, *args, **kwargs: Reset()
+    target3 = at("dl", "reset.zip")
+    code, err = 0, io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        try:
+            dl.download("http://127.0.0.1:9/x.zip", target3, timeout=1)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+    dl.urllib.request.urlopen = real_urlopen
+    check("下载: 收到一半断了是退出码 2 + 一句说明, 半截的 .part 也删掉", code == 2 and "connection reset" in err.getvalue()
+          and not os.path.exists(target3 + ".part") and not os.path.exists(target3))
+    was = os.environ.get("XDG_CACHE_HOME")
+    os.environ["XDG_CACHE_HOME"] = at("xdg")
+    try:
+        alt = load(script)
+    finally:
+        if was is None:
+            os.environ.pop("XDG_CACHE_HOME", None)
+        else:
+            os.environ["XDG_CACHE_HOME"] = was
+    check("缓存的包放在 $XDG_CACHE_HOME/sam_spine(没设就是 ~/.cache/sam_spine), 同别的脚本的缓存目录", alt.CACHE == os.path.join(at("xdg"), "sam_spine") and real.CACHE.endswith(os.path.join(".cache", "sam_spine")))
+
     # ---------------------------------------------------------------- 仓库里没有协议文本时照常装
     os.remove(mod.LICENSE)
     os.remove(cached)

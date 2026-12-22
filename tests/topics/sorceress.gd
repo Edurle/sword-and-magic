@@ -135,8 +135,9 @@ func _test_sorceress_config() -> void:
 		and SkillDB.range_tier_of(700.0) == "medium_large" and SkillDB.range_tier_of(940.0) == "medium_large" and SkillDB.range_tier_of(1645.0) == "large" and SkillDB.range_tier_of(1646.0) == "",
 		"SORCERESS CONFIG: a reach falls in the first tier whose cap (1.5 / 2.5 / 4 / 7 times the basic reach) takes it; beyond the last cap it is in none (huge is not a distance)")
 	_check(is_equal_approx(SkillDB.skill_reach(heavy), 262.0) and is_equal_approx(SkillDB.skill_reach(fire), 329.0) and is_equal_approx(SkillDB.skill_reach(ice), 510.0)
-		and is_equal_approx(SkillDB.skill_reach(thunder), 506.0) and is_equal_approx(SkillDB.skill_reach(rift), 664.0) and SkillDB.skill_reach(shield) == 0.0,
-		"SORCERESS CONFIG: a skill's reach is its farthest hit - a strike's ground area (Heavy Strike 262, Thunder Strike 330 + 176), a shot's range plus its box (Fireball 274 + 55), a field's reach plus its radius (Void Rift 384 + 280), the farthest of three pillars (Ice Blades 400 + 110)")
+		and is_equal_approx(SkillDB.skill_reach(thunder), 506.0) and is_equal_approx(SkillDB.skill_reach(rift), 664.0) and SkillDB.skill_reach(shield) == 0.0
+		and SkillDB.skill_reach(SkillDB.skill("phantom_double")) == 0.0,
+		"SORCERESS CONFIG: a skill's reach is its farthest hit - a strike's ground area (Heavy Strike 262, Thunder Strike 330 + 176), a shot's range plus its box (Fireball 274 + 55), a field's reach plus its radius (Void Rift 384 + 280), the farthest of three pillars (Ice Blades 400 + 110); a summon is not measured (Phantom Double 0)")
 	_check(heavy.range_tier == "small" and fire.range_tier == "small" and ice.range_tier == "medium" and thunder.range_tier == "medium" and rift.range_tier == "medium_large"
 		and shield.range_tier == "" and SkillDB.skill("rising_slash").range_tier == "" and SkillDB.errors.is_empty(),
 		"SORCERESS CONFIG: the six spells declare Small / Small / Medium / Medium / Medium-Large / none for the buff, and the measured reaches agree")
@@ -148,6 +149,9 @@ func _test_sorceress_config() -> void:
 		probe.call("r_unknown", [1, 0], {"range": "vast"}),
 		probe.call("r_buff", [2, 0], {"range": "small", "shield": "magic", "time": 5}, "buff"),
 		probe.call("r_huge", [3, 0], {"range": "huge"}),
+		# 带召唤段的技能也能写 range: 召唤物不量(它没有 box), 量的是别的段
+		probe.call("r_summon", [4, 0], {"range": "small", "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 10},
+			{"kind": "summon", "from": 0.3, "monster": "shadow_clone", "time": 5, "max": 1, "hp": 1}]}),
 	]
 	_use_skills(data)
 	errs = SkillDB.errors
@@ -156,6 +160,8 @@ func _test_sorceress_config() -> void:
 		and _reports(errs, "技能 'r_buff' 里有不认识的字段 'range'") and SkillDB.skill("r_short").range_tier == "" and SkillDB.skill("r_unknown").range_tier == ""
 		and SkillDB.skill("r_huge").range_tier == "huge",
 		"SORCERESS CONFIG: a tier that is not the one measured, an unknown tier id and a tier on a buff are each reported and dropped; the huge tier is not measured  [%s]" % str(errs))
+	_check(SkillDB.skill("r_summon").range_tier == "small" and is_equal_approx(SkillDB.skill_reach(SkillDB.skill("r_summon")), 50.0),
+		"SORCERESS CONFIG: a skill with a summon segment may declare a range - the summon is left out of the measurement (it has no box to measure), the strike is not (50 px = small), and nothing is reported")
 	_use_skills({"basic": {"ground": [{}], "air": {}}, "skills": [probe.call("r_no_table", [0, 0], {"range": "small"})]})
 	var no_table := SkillDB.errors
 	_use_skills({"ranges": [{"id": "a", "name": "A", "up_to": 3}, {"id": "b", "name": "B", "up_to": 2}], "basic": {"ground": [{}], "air": {}}, "skills": [probe.call("r_any", [0, 0], {})]})

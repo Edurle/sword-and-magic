@@ -147,7 +147,8 @@ func build(p_layout: DungeonLayout) -> void:
 	room = _build_room(cell)
 	_place_player(room, room.center)
 	focus_on(room.center)   # 镜头对着人物(起点房的正中)
-	print("dungeon layout (seed %d):\n%s" % [layout.rng_seed, layout.to_ascii()])
+	if Game.dev_mode:   # 开发模式(命令行带 -- --dev)才把布局打到控制台
+		print("dungeon layout (seed %d):\n%s" % [layout.rng_seed, layout.to_ascii()])
 	room_entered.emit(cell, room)
 	rebuilt.emit()
 
@@ -270,13 +271,15 @@ func _build_room(c: Vector2i) -> Room:
 	_put_back(r)
 	return r
 
-## 离开房间之前: 把地上没捡的东西(物品 + 金币)记下来(连落点、是不是怪物掉的一起), 房间释放以后还找得回来
+## 离开房间之前: 把地上没捡的东西(物品 + 金币)记下来(连落点、是不是怪物掉的一起), 房间释放以后还找得回来。
+## 落点记 landing_point: 还在飞的(弹出要 0.6 秒; 门边的怪刚死就走进门洞的话它还在半空)记它将要落到的地方, 不记此刻的位置——
+## 放回去的是不飞的样子(ground_drop 的 place), 记半空中的位置的话回来它就悬在那儿了
 func _stash(room: Room) -> void:
 	var left: Array[Dictionary] = []
 	for item in room.ground_items():
-		left.append({"stack": item.stack, "at": item.global_position, "dropped": item.dropped})
+		left.append({"stack": item.stack, "at": item.landing_point(), "dropped": item.dropped})
 	for pile in room.ground_gold():
-		left.append({"gold": pile.amount, "at": pile.global_position})
+		left.append({"gold": pile.amount, "at": pile.landing_point()})
 	_leftovers[room.cell] = left
 
 ## 进了一个房间之后: 上次离开时留在地上的东西原样放回去(来路不变: 怪物掉的还是怪物掉的)

@@ -329,6 +329,18 @@ def main(argv=None):
             print("refused: --json takes the name of a report file, not a picture. Nothing was written.", file=sys.stderr)
             return 2
     said = []
+    if args.into and not args.check:
+        names = [Path(picture).name for picture in args.pictures]
+        twice = sorted({name for name in names if names.count(name) > 1})
+        if twice:
+            print("refused: --into keeps every picture's own name, and two of them are called the same (%s): the later one would "
+                  "write over the earlier one's cut picture. Nothing was written." % ", ".join(twice), file=sys.stderr)
+            return 2
+        for name in names:
+            if Path(name).suffix.lower() not in (".png", ".webp"):
+                print("refused: --into keeps every picture's own name, and a cut picture (it has an alpha channel) cannot be "
+                      "written as %s. Nothing was written." % name, file=sys.stderr)
+                return 2
     for name in args.pictures:
         path = Path(name)
         try:

@@ -59,7 +59,11 @@ var targetable := false:
 const RED_LETTER := Color("ff6a6a")
 
 var _over := false
+const OPEN_BG := Color(0.10, 0.11, 0.16, 0.95)       ## 开着的格子的底色
+const LOCKED_BG := Color(0.045, 0.05, 0.085, 0.92)   ## 锁着的格子的底色(暗一截)
 var _bg := StyleBoxFlat.new()
+## 锁着的格子另有一份底色, 不动 _bg 的: 格子常驻(开行之后同一格从锁着变成开着), 在 _draw 里改 _bg 的话解锁之后画的还是锁着的深色
+var _locked_bg := StyleBoxFlat.new()
 var _frame := StyleBoxFlat.new()
 var _shade := StyleBoxFlat.new()
 
@@ -67,7 +71,9 @@ func _init() -> void:
 	custom_minimum_size = Vector2(SIZE, SIZE)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_bg.set_corner_radius_all(5)
-	_bg.bg_color = Color(0.10, 0.11, 0.16, 0.95)
+	_bg.bg_color = OPEN_BG
+	_locked_bg.set_corner_radius_all(5)
+	_locked_bg.bg_color = LOCKED_BG
 	_frame.set_corner_radius_all(5)
 	_frame.set_border_width_all(1)
 	_shade.set_corner_radius_all(5)
@@ -92,11 +98,14 @@ func _gui_input(event: InputEvent) -> void:
 	else:
 		released.emit(self, mb.button_index)
 
+## 这一格的底色(锁着的暗一截)。无头模式跑不到 _draw, 所以从这里问
+func _background() -> StyleBoxFlat:
+	return _locked_bg if locked else _bg
+
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	if locked:
-		_bg.bg_color = Color(0.045, 0.05, 0.085, 0.92)
-		draw_style_box(_bg, rect)
+		draw_style_box(_locked_bg, rect)
 		UiKit.draw_lock(self, Vector2(size.x * 0.5, size.y * 0.5 + 12.0), Color(0.62, 0.66, 0.76, 0.6), 2.4)
 		if _over:
 			draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.25), false, 1.5)

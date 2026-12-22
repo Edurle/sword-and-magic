@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """run_tests.py 的测试: 不起 Godot。读次序(read_suite)、按耗时装箱(assign)、打乱分(shuffle_deal)、一个进程的日志怎么切(WorkerLog)、
 把各个进程接起来(merge)、量到的时间怎么记(save_timing)、命令行怎么拼(godot_cmd), 都拿现成的文本喂;
-最后真的跑一次 --list 和几次写错的命令行(也不起 Godot: 名字写错的在起进程之前就退了)。
+最后真的跑一次 --list 和几次写错的命令行(也不起 Godot: 名字写错的在起进程之前就退了); 内容上的错分不分得清(fatal)、没登记的测试认不认得出(orphan_tests)。
 用法: python3 tools/run_tests_test.py [run_tests.py 的路径]   (不给就是同目录的那一份; 临时文件放系统临时目录, 跑完删掉)"""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -34,6 +36,15 @@ def suite_error(rt, text, defs=None):
         rt.read_suite(text, defs)
     except rt.SuiteError as e:
         return str(e)
+    return None
+
+
+def suite_fatal(rt, text, defs=None):
+    """read_suite(text, defs) 抛的 SuiteError 是不是内容上的错(fatal: 不能退回去让 Godot 自己列); 没抛是 None"""
+    try:
+        rt.read_suite(text, defs)
+    except rt.SuiteError as e:
+        return e.fatal
     return None
 
 
@@ -101,6 +112,15 @@ def main():
     check("读次序: 定义可以不在 SUITE 所在的那份原文里(测试分在几个文件里): defs 里有就算, 那里也没有才报",
           suite_error(rt, SRC.replace("func _test_e(", "func _test_gone("), SRC) is None
           and "没有定义的测试: _test_e" in (suite_error(rt, SRC.replace("func _test_e(", "func _test_gone("), SRC.replace("func _test_e(", "func _test_gone(")) or "x"))
+    check("读次序: 登记了两遍 / 登记了却没有定义是内容上的错(fatal: 不退回去让 Godot 自己列, 它列出来的会悄悄少一个); 原文读不懂的不是(让 Godot 列)",
+          suite_fatal(rt, SRC.replace('"_test_e", "_test_d"', '"_test_e", "_test_d", "_test_a"')) is True
+          and suite_fatal(rt, SRC.replace('"_test_e", "_test_d"', '"_test_e", "_test_zzz"')) is True
+          and suite_fatal(rt, "extends Node\n") is False and suite_fatal(rt, SRC.replace("]\n", "")) is False)
+    five = ["_test_a", "_test_b", "_test_c", "_test_d", "_test_e"]
+    helpers = SRC + "func _test_sub() -> void:\n\tpass\nfunc _test_caller() -> void:\n\t_test_sub()\n"
+    check("没登记的测试: 定义了、没进 SUITE、也没人调的报出来; 进了 SUITE 的 / 别的函数调的(tests/topics/ 里叫 _test_xxx 的辅助函数)不算",
+          rt.orphan_tests(SRC, five) == [] and rt.orphan_tests(helpers, five) == ["_test_caller"]
+          and rt.orphan_tests(helpers, five + ["_test_caller"]) == [] and rt.orphan_tests(SRC, five[:3]) == ["_test_d", "_test_e"])
     real = os.path.join(rt.ROOT, "tests", "run_tests.gd")
     real_defs = rt.test_sources()
     with open(real, encoding="utf-8") as f:
@@ -108,6 +128,7 @@ def main():
     real_names = [n for _, ns in real_groups for n in ns]
     check("真的 run_tests.gd 读得出来: 一百多个测试、名字不重、每个都在测试文件里有定义", len(real_names) > 150 and len(set(real_names)) == len(real_names)
           and all(("\nfunc %s(" % n) in real_defs for n in real_names))
+    check("真的测试文件里没有定义了却没登记、也没人调的测试(登记漏了的从来不会跑)", rt.orphan_tests(real_defs, real_names) == [])
 
     # ---------------------------------------------------------------- 分给各个进程
     names = ["_test_a", "_test_b", "_test_c", "_test_d", "_test_e"]
@@ -202,7 +223,7 @@ def main():
     env = rt.user_env(os.path.join(work, "ud7"))
     check("命令行: user:// 换到这一个进程自己的目录下(XDG_DATA_HOME), 别的环境变量照旧",
           env["XDG_DATA_HOME"] == os.path.join(work, "ud7") and all(env[k] == v for k, v in os.environ.items() if k != "XDG_DATA_HOME"))
-    check("默认进程数: 核数的一半, 至多 12, 至少 1", 1 <= rt.default_workers() <= 12)
+    check("默认进程数: 核数的一半, 至多 4, 至少 1", 1 <= rt.default_workers() <= 4)
 
     # ---------------------------------------------------------------- 真的跑几条命令行(都不起 Godot)
     def run(*args):
@@ -216,6 +237,33 @@ def main():
     check("--only 里不是测试名: 退出码不是 0、一句说明、没有 traceback", r.returncode != 0 and "不是测试名" in r.stderr and "Traceback" not in r.stderr)
     r = run("--only=")
     check("--only 是空的: 同上", r.returncode != 0 and "不是测试名" in r.stderr)
+    r = run("--only=_test_a,_test_nobody")
+    check("--only 里有整套里没有的测试名: 退出码不是 0、说出是哪个、不起 Godot(以前起进程、那边只报一条、退出码 0)",
+          r.returncode != 0 and "_test_nobody" in r.stderr and "_test_a," not in r.stderr.split("整")[0] and "Traceback" not in r.stderr)
+    r = run("--only=_test_a", "--timeout", "nan")
+    check("--timeout 不是正数(NaN 也算): 退出码不是 0、一句说明", r.returncode != 0 and "正数" in r.stderr and "Traceback" not in r.stderr)
+    # 测试文件里有一个定义了却没登记、也没人调的 _test_ 函数: 不跑, 一句说明退出(在进程里调 main: 换一份 SUITE 和测试原文)
+    with tempfile.NamedTemporaryFile("w", suffix=".gd", delete=False, encoding="utf-8") as handle:
+        handle.write(SRC)
+        spare_suite = handle.name
+    saved = (rt.TESTS, rt.test_sources, sys.argv)
+    rt.TESTS = spare_suite
+    rt.test_sources = lambda: SRC + "func _test_orphan() -> void:\n\tpass\n"
+    sys.argv = ["run_tests.py", "--list"]
+    code, err = 0, io.StringIO()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            try:
+                code = rt.main()
+            except SystemExit as e:   # sys.exit(一句话): 那一句话就是退出码参数, 进程里调的时候要自己接出来
+                code = e.code if isinstance(e.code, int) else 1
+                if not isinstance(e.code, int):
+                    err.write(str(e.code))
+    finally:
+        rt.TESTS, rt.test_sources, sys.argv = saved
+        os.remove(spare_suite)
+    check("定义了却没登记、也没人调的测试: 不跑, 退出码不是 0、说出是哪个(以前悄悄从来不跑)",
+          code != 0 and "没登记进 SUITE" in err.getvalue() and "_test_orphan" in err.getvalue() and "Traceback" not in err.getvalue())
     r = run("--godot", "no_such_godot_binary")
     check("找不到 godot: 退出码不是 0、一句说明", r.returncode != 0 and "找不到" in r.stderr and "Traceback" not in r.stderr)
 

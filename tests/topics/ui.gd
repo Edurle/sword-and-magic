@@ -12,8 +12,12 @@ func _test_windows() -> void:
 	# 这个局面自己摆出来(单独跑 / 并行跑的时候不一定有前面的测试): 先生成一个主场景(挂上七个窗口)、再把它释放掉
 	var opened := await _spawn()
 	await _drop(opened)
-	_check(UiWindow._all.size() >= 5 and UiWindow.windows().is_empty() and UiWindow.find("skills") == null and UiWindow.open_rects().is_empty(),
-		"WINDOWS: windows freed with their scenes are not listed any more - the registry only counts live ones")
+	var dead := 0
+	for w in UiWindow._all:
+		if not is_instance_valid(w):
+			dead += 1
+	_check(dead >= 5 and UiWindow.windows().is_empty() and UiWindow.find("skills") == null and UiWindow.open_rects().is_empty() and UiWindow._all.is_empty(),
+		"WINDOWS: windows freed with their scenes are not listed any more - the registry only counts live ones, and drops the dead entries as it looks  [%d dead]" % dead)
 	var main := await _spawn()
 	var game := _game(main)
 	var player := game.player
@@ -1189,10 +1193,16 @@ func _test_settings() -> void:
 	_check(junk and swap == {"ok": false, "taken": ""} and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and not Settings.clear_slot("no_such", 0) and not Settings.clear_slot("attack", 5)
 		and _map_keys("attack") == PackedInt32Array([KEY_K]),
 		"SETTINGS: an unknown action, a slot out of range and an unknown key code are refused")
+	swap = Settings.bind("attack", 1, KEY_NONE)
+	_check(swap == {"ok": false, "taken": ""} and Settings.keys_of("attack") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B])
+		and Settings.keys_of("move_down") == PackedInt32Array([KEY_NONE, KEY_DOWN]) and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]),
+		"SETTINGS: binding no key is refused (clearing a slot is clear_slot's business - from here every empty slot of every action would count as a conflict and take the key being replaced)")
 
 	# ---- 记进设置文件: 重新读一遍还在(开关也是); 默认的那一套只记一次, 不会被改过的键换掉
 	Settings.set_option("commands", false)
 	Settings.set_option("status_panel", false)
+	_check(not FileAccess.file_exists(Settings.save_path + ".tmp") and FileAccess.file_exists(Settings.save_path),
+		"SETTINGS: the settings file is written through a temporary file that is renamed into place - none is left behind")
 	Settings._reset()
 	Settings.ensure_loaded()
 	cfg = ConfigFile.new()
@@ -1327,15 +1337,16 @@ func _test_system_menu() -> void:
 	await _mouse_move(Vector2(640.0, 200.0))
 	await _mouse_move(items.slot_view(Inventory.Ref.quick(0)).get_global_rect().get_center())
 	var no_tooltip: bool = not items._tooltip.visible
-	await _press("switch_language")
+	# 真的按键(InputEventKey, 不是 _press 的动作事件): 菜单放不放行看的是"是不是换语言的键", 按事件的类型拦的话真的 F2 到不了 main.gd
+	await _key_tap(KEY_F2)
 	var zh: bool = I18n.current() == "zh_CN" and sys.menu_title_text() == "系统菜单" and sys.menu_button(1).text == "返回角色选择" and sys.menu_hint_text() == "Esc  返回"
-	await _press("switch_language")
+	await _key_tap(KEY_F2)
 	_check(tip_shown and skill_tip and skill_tip_hidden and opened and sys.menu_title_text() == "SYSTEM" and sys.menu_button(0).text == "Options" and sys.menu_button(1).text == "Character Select"
 		and sys.menu_button(2).text == "Quit Game" and sys.menu_hint_text() == "Escape  back" and centered.call(sys.menu_rect())
 		and player.global_position.is_equal_approx(pos) and not player.is_airborne() and player.state != Entity.State.ATTACK,
 		"MENU: Esc with no other window open brings up the system menu in the middle of the screen (Options / Character Select / Quit Game), locks the player and hides the tooltips that were showing over the bottom row")
 	_check(swallowed and no_tooltip and zh and I18n.current() == "en" and sys.menu_title_text() == "SYSTEM" and sys.is_open(),
-		"MENU: while it is open the other hotkeys are swallowed (windows, the world map, the debug draw; action events and real keys alike) and the mouse cannot reach the bottom row; the language key still goes through and the menu follows")
+		"MENU: while it is open the other hotkeys are swallowed (windows, the world map, the debug draw; action events and real keys alike) and the mouse cannot reach the bottom row; the real F2 key still goes through and the menu follows")
 	await _press("ui_cancel")
 	await _step(2)
 	_check(not sys.is_open() and not game.menu_open and not player.input_locked and player.state != Entity.State.ATTACK, "MENU: the next Esc closes it and hands control back (nothing pressed meanwhile comes out late)")

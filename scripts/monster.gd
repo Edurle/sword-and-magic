@@ -41,7 +41,7 @@ extends Entity
 ## 增益段(kind = buff, 任务 73): 到了时刻给自己 / 周围的同队上增益(Monster._buffs, 属性并进 _refresh_stats)、回血(见 _release / _support)。
 ## 增益还能带护盾(buff 里的 shield, 任务 81): 跟着增益的时间挂到目标身上(见 _support), 盾值进了地牢跟着生命放大(见 scale_shields)
 ## 没有效果的(范围里没人回得了血、身上都带着这个增益了 / 增益带的护盾都还是满的)这一招不出(见 _worth_it)
-## 技能等级(任务 73): 一招写了 level 的按它算写成了对的数值, 没写按怪物的等级(Room.scale_monster 调 scale_level)
+## 技能等级(任务 73): 写成了对的数值按等级算出来——一招写了 level 的用它, 没写按怪物的等级(Room.scale_monster 调 scale_level)
 
 ## 身份: 普通怪 / 精英 / Boss。不写在怪物表里, 由刷出它的房间定(Room._populate):
 ## 精英房里刷出来的都是精英, Boss 房里排最前面的那只是 Boss, 别的都是普通怪。
@@ -240,8 +240,9 @@ func _refresh_stats() -> void:
 	var gains := buff_stats()
 	for key in gains:
 		s[key] = float(s.get(key, 0.0)) + float(gains[key])
-	for key in ailment_stats():
-		s[key] = float(s.get(key, 0.0)) + float(ailment_stats()[key])
+	var ailment := ailment_stats()
+	for key in ailment:
+		s[key] = float(s.get(key, 0.0)) + float(ailment[key])
 	attack_speed = maxf(0.2, 1.0 + float(s.get("attack_speed", 0.0)) / 100.0)
 	move_speed = maxf(0.0, float(_base["move_speed"]) * (1.0 + float(s.get("move_speed", 0.0)) / 100.0))
 	attack_power = maxi(1, roundi(float(_base["atk"]) + float(s.get("atk", 0.0))))
@@ -833,7 +834,9 @@ func _depth_reaches(foe: Entity) -> bool:
 ## 这一招里打人的那一段(近身判定 / 飞行物 / 持续区域里排最前面的那段): 够不够得着人物按它看。
 ## 只有召小弟的段(kind = summon, 任务 72)/ 增益段的(kind = buff, 任务 73)的招是 null——那种招不打人, 站在哪儿都出得了
 static func _blow_of(move: AttackDef) -> AttackDef:
-	for seg: AttackDef in [move] + move.segments:
+	if move.kind != AttackDef.Kind.SUMMON and move.kind != AttackDef.Kind.BUFF:
+		return move
+	for seg: AttackDef in move.segments:
 		if seg.kind != AttackDef.Kind.SUMMON and seg.kind != AttackDef.Kind.BUFF:
 			return seg
 	return null

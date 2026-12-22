@@ -8,7 +8,8 @@ extends CanvasLayer
 ##   买(Buy):        商店的货, 一行一件: 图标、名字、单价。左键买 1 个, Shift + 左键一次买 BATCH 个
 ##   卖(Sell):       物品栏和快捷栏里的东西(穿在身上的不列、商店不收的不列), 一行一格: 整堆能卖多少。左键整堆卖出
 ##   回购(Buy back): 在这家商店卖出去的东西(最后卖的在前), 一行一条: 卖的时候得了多少。左键按卖出去时的价钱整条买回
-##   修理(Repair):   身上和物品栏里磨损了的装备, 一行一件: 现在的耐久 / 上限、修好要多少钱。左键修这一件, Repair all 一键全修
+##   修理(Repair):   身上和物品栏里磨损了的装备, 一行一件: 现在的耐久 / 上限、修好要多少钱。左键修这一件, Repair all 一键全修(没有要修的灰着);
+##                    商店开着的时候装备磨损了(人物还在打)列表跟着重写(接 Inventory.worn)
 ##   强化(Reinforce): 能强化的装备(到了顶的不列), 一行一件: 强化到几、成功率和花费(金币 + 材料)。
 ##                   左键强化一次: 成了 +1, 失败了按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花(和 DNF 一样)。
 ##                   可能损坏的那一步先弹确认框。打了红字的装备是增幅(任务 84): 走增幅的那一套(成功率 / 花费 / 后果), 小字里写着 Amplify。
@@ -175,12 +176,13 @@ func _ready() -> void:
 	if game != null:
 		_bind()
 
-## 接上游戏: 物品栏 / 金币变了就重写一遍
+## 接上游戏: 物品栏 / 金币变了就重写一遍; 装备磨了几下(只发 worn, 磨到 0 才发 changed)也重写——商店开着不锁人物, 修理页的耐久 / 价钱要跟着走
 func _bind() -> void:
 	var inv := game.player.inventory
 	if not inv.changed.is_connected(_refresh):
 		inv.changed.connect(_refresh)
 		inv.gold_changed.connect(_on_gold_changed)
+		inv.worn.connect(_refresh)
 
 func _process(delta: float) -> void:
 	if _status_time > 0.0:
@@ -425,6 +427,8 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 func _repair(ref: Inventory.Ref) -> void:
 	var inv := game.player.inventory
 	var cost := inv.repair_cost(inv.stack_at(ref))
+	if cost <= 0:
+		return   # 这一件没磨损(列表是旧的): 没什么可修的, 也不报钱不够
 	if inv.repair(ref):
 		_flash(I18n.f("Repaired  -%s G", [I18n.num(cost)]), UiKit.GOOD)
 	else:
@@ -432,6 +436,10 @@ func _repair(ref: Inventory.Ref) -> void:
 
 func _on_repair_all() -> void:
 	if game == null or _tab != Tab.REPAIR:
+		return
+	# repair_all 把"没有要修的"和"钱不够"都返回 0: 先分开, 不然什么都没修的时候报的是钱不够
+	if game.player.inventory.repair_costs() <= 0:
+		_flash(I18n.t("Nothing to repair"), UiKit.TEXT)
 		return
 	var paid: int = game.player.inventory.repair_all()
 	if paid > 0:
@@ -668,6 +676,7 @@ func _refresh() -> void:
 	if _repair_all.visible:
 		var total: int = game.player.inventory.repair_costs()
 		_repair_all.text = I18n.f("Repair all  -%s G", [I18n.num(total)]) if total > 0 else I18n.t("Repair all")
+		_repair_all.disabled = total <= 0   # 没有要修的: 灰着(以前点下去报的是 Not enough gold)
 
 ## 这一页的操作提示(已翻译)。卖的那一页: 设置里开着"卖稀有及以上先确认"才写这一句(Settings 的 confirm_sell);
 ## 转换页(任务 85)看在哪一级: 列表里 / 某一件的词条里

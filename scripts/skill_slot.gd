@@ -29,24 +29,34 @@ var skill: SkillDef = null:
 ## 这个技能的等级
 var rank := 0:
 	set(value):
+		if rank == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		rank = value
 		queue_redraw()
 var look := Look.LEARNED:
 	set(value):
+		if look == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		look = value
 		queue_redraw()
 ## 右下角的 + / − 现在点了有没有用(没用时是灰的)
 var can_plus := false:
 	set(value):
+		if can_plus == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		can_plus = value
 		queue_redraw()
 var can_minus := false:
 	set(value):
+		if can_minus == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		can_minus = value
 		queue_redraw()
 ## 这个技能现在不能用(没学 / MP 不够): 图标变暗
 var dimmed := false:
 	set(value):
+		if dimmed == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		dimmed = value
 		queue_redraw()
 ## 能学的格子边框一闪一闪的相位(秒, 界面每帧设)
@@ -57,16 +67,22 @@ var pulse := 0.0:
 ## 画不画右下角的 + / −(技能树里的格子画, 技能栏里不画)
 var show_buttons := false:
 	set(value):
+		if show_buttons == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		show_buttons = value
 		queue_redraw()
 ## 技能的指令锁着(已学、配了指令的技能在技能树里右键锁 / 解锁, 见 SkillBook.toggle_lock): 格子左上角画一把小锁
 var command_locked := false:
 	set(value):
+		if command_locked == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		command_locked = value
 		queue_redraw()
 ## 整体的不透明度(跟着鼠标走的那个"影子格子"是半透明的)
 var alpha := 1.0:
 	set(value):
+		if alpha == value:
+			return   # 界面每帧都设一遍: 没变不重画
 		alpha = value
 		queue_redraw()
 

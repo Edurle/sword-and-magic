@@ -11,7 +11,7 @@ enum Mode { ALPHA_TIGHT, FRAME_RECT }
 
 ## 纹理 id -> Image(避免对同一张图集反复解压)
 static var _image_cache: Dictionary = {}
-## "纹理id|裁剪区" -> 紧密包围盒(相对裁剪区左上角)
+## 纹理 id -> {裁剪区 -> 紧密包围盒(相对裁剪区左上角)}
 static var _used_cache: Dictionary = {}
 
 func get_local_rect() -> Rect2:
@@ -76,9 +76,9 @@ func _frame_region(s: Sprite2D, tex: Texture2D) -> Rect2i:
 ## crop: 在"帧纹理"坐标系中的裁剪区(AtlasTexture 时为其 region 内部的坐标)。
 ## 返回 crop 之内的紧密包围盒, 原点为 crop 左上角。
 static func _used_rect(tex: Texture2D, crop: Rect2i) -> Rect2i:
-	var key := "%d|%d|%d|%d|%d" % [tex.get_instance_id(), crop.position.x, crop.position.y, crop.size.x, crop.size.y]
-	if _used_cache.has(key):
-		return _used_cache[key]
+	var per_tex: Dictionary = _used_cache.get_or_add(tex.get_instance_id(), {})
+	if per_tex.has(crop):
+		return per_tex[crop]
 	var full := Rect2i(Vector2i.ZERO, crop.size)
 	var result := full
 	if tex is AtlasTexture:
@@ -93,7 +93,7 @@ static func _used_rect(tex: Texture2D, crop: Rect2i) -> Rect2i:
 			result = _scan_used(img.get_region(crop))
 	if result.size.x <= 0 or result.size.y <= 0:
 		result = full
-	_used_cache[key] = result
+	per_tex[crop] = result
 	return result
 
 static func _texture_image(tex: Texture2D) -> Image:

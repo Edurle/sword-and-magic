@@ -129,6 +129,20 @@ func _test_still_config() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("slime").walk == -1 and not MonsterDB.has("t_one"), "STILL CONFIG: the real monster table is back")
+	# 公开的函数自己读表(文件头的规矩): _reset() 之后直接问, 给的是真表里的值, 不是上一份探针留下的(posts = false 那一份)
+	var asks: Array[Callable] = [MonsterDB.ai_posts, MonsterDB.ai_flank, MonsterDB.ai_row_gap, MonsterDB.ai_rows, MonsterDB.ai_dodge]
+	var lazy: Array = []   # 每一个都是 _reset() 之后单独问的(别让前一个替它读了表): 问过的那一下表是读进来了的, 给的也就是真表里的值
+	for ask: Callable in asks:
+		MonsterDB._reset()
+		var value: Variant = ask.call()
+		lazy.append([MonsterDB._loaded, value])
+	MonsterDB._reset()
+	MonsterDB.ensure_loaded()
+	var loaded: Array = []
+	for ask: Callable in asks:
+		loaded.append([true, ask.call()])
+	_check(lazy == loaded and MonsterDB.errors.is_empty(),
+		"AI CONFIG: the ai accessors load the table themselves - asked right after a reset each one has read it and gives the real config's value, not what an earlier probe left  [%s]" % str(lazy))
 
 # ---------------------------------------------------------------- 不走的怪: 规则
 ## 不走的怪的规则(任务 76, 怪物表自己的 ai.walk = false): 不追、不游走、不占站位(也不挡别的怪占)、远程的不退; 目标在追击范围里就朝着它, 有一招够得着才出——

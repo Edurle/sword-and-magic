@@ -198,6 +198,28 @@ def main():
     check('--cells 写坏了: 拒绝, 退出码 2, 什么都不写', r.returncode == 2 and 'refused' in r.stderr and not os.path.exists(path('cells2')))
     r = run(path('tiles.png'), '--cells', '2x3', '--gutters')
     check('--cells 不和 --gutters 一起用: 拒绝', r.returncode == 2 and 'refused' in r.stderr)
+    with open(path('notpic.png'), 'wb') as handle:
+        handle.write(b'this is not a picture')
+    r = run(path('notpic.png'), '--cells', '2x3', '--into', path('cells3'))
+    check('--cells 的拼图不是一张图: 拒绝, 退出码 2, 没有 traceback, 什么都不写', r.returncode == 2 and 'refused' in r.stderr
+          and 'Traceback' not in r.stderr and not os.path.exists(path('cells3')))
+
+    # ---------------------------------------------------------------- 裁出来的图带着自己的软边(半透明的边像素都在)
+    with Image.open(path('outclose', 'close_r1c1.png')) as piece:
+        soft = sum(1 for p in piece.getdata() if 0 < p[3] < 255)
+    check('裁出来的图带着自己的软边(半透明的边像素都在, 没有按实心与否切掉)', soft > 50)
+
+    # ---------------------------------------------------------------- 报告文件也不覆盖
+    r = run(close, '--grid', '2x2', '--into', path('outclose'), '--prefix', 'again')
+    check('报告文件已经有了(图的名字不冲): 拒绝, 退出码 2, 什么都不写', r.returncode == 2 and 'pieces.json already exists' in r.stderr
+          and not os.path.exists(path('outclose', 'again_r1c1.png')))
+    r = run(close, '--grid', '2x2', '--into', path('outclose'), '--prefix', 'again', '--json', path('outclose', 'close.pieces.json'))
+    check('--json 指的文件已经有了: 同上', r.returncode == 2 and 'pieces.json already exists' in r.stderr)
+    r = run(close, '--grid', '2x2', '--into', path('outclose'), '--prefix', 'again', '--json', path('outclose', 'again.pieces.json'))
+    check('--json 指另一个名字: 照切, 报告写在那儿', r.returncode == 1 and os.path.exists(path('outclose', 'again_r1c1.png'))
+          and report('outclose', 'again.pieces.json')['pictures'][0]['file'].endswith('again_r1c1.png'))
+    r = run(path('tiles.png'), '--cells', '2x3', '--into', path('cells'), '--prefix', 'other')
+    check('--cells: 报告文件已经有了也拒绝', r.returncode == 2 and 'pieces.json already exists' in r.stderr and not os.path.exists(path('cells', 'other_r1c1.png')))
 
     shutil.rmtree(WORK)
     bad = [n for n, ok in PASSED if not ok]

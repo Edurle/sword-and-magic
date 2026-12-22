@@ -16,7 +16,8 @@ var def: AttackDef
 var carrier: Node2D
 ## true = 持续区域的判定: 地上的范围(它自己的椭圆)碰到谁的受击圆谁挨打, 不看高度; world_rect 是椭圆的外接矩形
 var area := false
-## true = 结算一次就撤掉(持续区域每个节拍换一个新的: 新进来的目标到下一个节拍才挨打)
+## true = 结算一轮就撤掉(持续区域每个节拍换一个新的): 这一轮里够得着的目标挨个都结算, 然后撤; 没人 / 全 Miss 的时候留着, 打中了人才撤
+## (BattleSpace._resolve)。所以上一拍没人挨打的话, 走进来的当场就挨这一下, 不用等下一个节拍
 var once := false
 ## 已经命中过的实体 -> true(同一个判定框对同一目标只命中一次)
 var victims: Dictionary = {}

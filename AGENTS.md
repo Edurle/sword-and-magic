@@ -23,7 +23,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游戏照跑
 ```
 
-基线：装了 Spine 运行库 5294 项、没装 5093 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库 5323 项、没装 5122 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 

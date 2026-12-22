@@ -34,11 +34,12 @@ static func _make(world: Node2D, arena: Arena, from: Vector2, target: Vector2, p
 	pile.settle_at(from, target, fly, 0.0)
 	return pile
 
-## 拿走 n 个(捡了); 拿光了就把自己释放
+## 拿走 n 个(捡了); 拿光了就把自己释放。没拿光的还剩多少要重画(钱包快满的时候只捡得走一部分, 同 GroundItem.take)
 func take(n: int) -> void:
 	amount -= n
 	if amount <= 0:
 		queue_free()
+	queue_redraw()
 
 # ---------------------------------------------------------------- 绘制
 

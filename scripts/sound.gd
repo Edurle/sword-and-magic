@@ -119,9 +119,14 @@ func play_music(music: Dictionary) -> void:
 			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			wav.loop_begin = 0
 			wav.loop_end = wav.data.size() / _bytes_per_frame(wav)
-	# 空着的那个播放器放新的(前一首还在淡出、没有空着的就把那个停了拿来用)
+	# 空着的那个播放器放新的(前一首还在淡出、没有空着的就把那个停了拿来用)。上一首 = 还在响的 _now;
+	# _now 是空的(停了之后)而淡出还没完的时候, 淡出的那个还记在 _was 里: 新曲子不落在它身上, 它就接着淡完——
+	# 以前这里一句 _was = _now 把它抹掉了, 它没人管, 循环着一直在后台响
 	var next := _music[1] if _now == _music[0] else _music[0]
-	_was = _now if _now != null and _now.playing else null
+	if next == _was:
+		_was = null   # 没有空着的: 正在淡出的那个拿来用(它当场停, 淡出断了)
+	var leaving := _was
+	_was = _now if _now != null and _now.playing else (leaving if leaving != null and leaving.playing else null)
 	_leaving_db = _was.volume_db if _was != null else -FADE_RANGE
 	_files = files.duplicate()
 	_target_db = float(music.get("volume", 0.0))
@@ -144,6 +149,8 @@ func stop_music() -> void:
 	if _now == null:
 		return
 	if _now.playing:
+		if _was != null and _was != _now:
+			_was.stop()   # 上一首还在淡出: 淡出的位置让给现在这首, 它当场停(它本来就在走)
 		_was = _now
 		_leaving_db = _now.volume_db
 		if _fade_time <= 0.0:

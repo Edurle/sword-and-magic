@@ -39,12 +39,12 @@ static func ensure_loaded() -> void:
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if not (data is Dictionary):
-		_fail("%s 不是一个 JSON 对象" % PATH)
-		return
-	_parse(data)
+	else:
+		var data = JSON.parse_string(f.get_as_text())
+		if not (data is Dictionary):
+			_fail("%s 不是一个 JSON 对象" % PATH)
+		else:
+			_parse(data)
 	for e in errors:
 		push_warning("FxDB: " + e)
 

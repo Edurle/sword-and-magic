@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,7 @@ if 'FAILOOM' in prompt:
     print('[E] CUDA error: out of memory (allocate)')
     sys.exit(1)
 if 'FAKE_HANG' in prompt:
+    open(os.environ['FAKE_ARGV'] + '.pid', 'w').write(str(os.getpid()))
     time.sleep(30)
 w, h, b = int(value('-W')), int(value('-H')), int(value('-b'))
 if 'FAILEXIT' in prompt:
@@ -298,6 +300,53 @@ def main():
     r = run(path('out', 'hang.png'), '--timeout', '2', '--prompt', 'FAKE_HANG', *common)
     check('跑了 --timeout 秒还不收尾: 停掉它, 退出码 1, 没有 OUT', r.returncode == 1 and 'did not end in 2 s and was stopped' in r.stderr
           and not os.path.exists(path('out', 'hang.png')) and leftovers() == [])
+    # 被 SIGTERM / SIGINT 停掉: sd-cli 跟着结束(不留在显卡上), 退出码 4, 没有 OUT
+    os.remove(path('argv.jsonl.pid'))   # 上面 --timeout 那一回替身也留下了自己的 pid: 等的是这一回的
+    proc = subprocess.Popen([sys.executable, SCRIPT, path('out', 'stopped.png'), '--prompt', 'FAKE_HANG', '--timeout', '60', *common],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=ENV)
+    waited = 0.0
+    while not os.path.exists(path('argv.jsonl.pid')) and proc.poll() is None and waited < 20:
+        time.sleep(0.1)
+        waited += 0.1
+    fake_pid = int(read('argv.jsonl.pid')) if os.path.exists(path('argv.jsonl.pid')) else 0
+    proc.send_signal(signal.SIGTERM)
+    ended = True
+    try:
+        out, err = proc.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        # 工具 20 秒还没退 = sd-cli 没被它结束掉、它自己还在等(替身要睡 30 秒): 把两个都收掉, 下面那一条按不成立报
+        # (不带着异常退: 汇总行照出、临时目录照清)
+        ended = False
+        proc.kill()
+        proc.communicate()
+        out, err = '', ''
+        try:
+            os.kill(fake_pid, signal.SIGKILL)
+        except OSError:
+            pass
+    gone = False
+    for _ in range(50):
+        try:
+            os.kill(fake_pid, 0)
+        except OSError:
+            gone = True
+            break
+        time.sleep(0.1)
+    check('被 SIGTERM 停掉: 退出码 4、sd-cli 跟着结束(不留在显卡上)、没有 OUT、没有 traceback',
+          ended and proc.returncode == 4 and fake_pid > 0 and gone and not os.path.exists(path('out', 'stopped.png')) and 'Traceback' not in err
+          and 'stopped (SIGTERM)' in err)
+    # 已经有一个 sd-cli 在跑(谁起的都一样): 拒绝, 不起第二个
+    os.mkdir(path('fake2'))
+    sleeper = path('fake2', 'sd-cli')
+    shutil.copy('/bin/sleep', sleeper)   # 可执行文件叫 sd-cli, /proc/<pid>/comm 也就是 sd-cli
+    other = subprocess.Popen([sleeper, '30'])
+    time.sleep(0.3)
+    try:
+        r = run(path('out', 'second.png'), '--prompt', 'x', *common)
+        check('已经有一个 sd-cli 在跑(不管是谁起的): 拒绝(退出码 3), 不起第二个', r.returncode == 3 and 'is going already' in r.stderr and r.fake_calls == 0)
+    finally:
+        other.kill()
+        other.wait()
     r = run(path('out', 'nocli.png'), '--cli', path('no', 'sd-cli'), '--prompt', 'x', *common)
     check('说了 --cli 可那儿没有: 拒绝', r.returncode == 2 and 'sd-cli is not at' in r.stderr and r.fake_calls == 0)
 

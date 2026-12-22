@@ -334,4 +334,6 @@ SCENES = {"heavy_strike": ("impact", heavy_strike, 0.0), "fireball": ("fireball"
 
 if __name__ == "__main__":
 	for file in (sys.argv[1:] or list(SCENES)):
+		if file not in SCENES:
+			sys.exit("没有这个特效 %s(现在只有 %s)" % (file, ", ".join(sorted(SCENES))))
 		emit(file, SCENES[file][0], SCENES[file][1], SCENES[file][2])

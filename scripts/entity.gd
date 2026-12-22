@@ -1699,7 +1699,7 @@ func _clamp_y(x: float, y: float) -> float:
 		var half_x := footprint.x * 0.5
 		var half_y := footprint.y * 0.5
 		# 贴着左 / 右边缘上的门洞(脚底在门洞里, 或刚退出来、包围盒还压在墙上), 纵深不能滑出门洞范围,
-		# 否则下一帧横向卡位会把人拽一下。留 8 像素余量: 动画帧之间包围盒宽度有抖动, 只是贴墙站着不算。
+		# 否则下一帧横向卡位会把人拽一下。留 22 像素余量(原来的 8 像素按 k 放大): 动画帧之间包围盒宽度有抖动, 只是贴墙站着不算。
 		if x < r.position.x + _bbox_left_gap() - 22.0 and arena.door_passes(DungeonLayout.Dir.LEFT, global_position.y, half_y):
 			return arena.clamp_to_range(DungeonLayout.Dir.LEFT, y, half_y)
 		if x > r.end.x - _bbox_right_gap() + 22.0 and arena.door_passes(DungeonLayout.Dir.RIGHT, global_position.y, half_y):

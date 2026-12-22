@@ -127,7 +127,12 @@ def tone(rel, seconds, notes, volume=0.25, decay=True, to_ogg=False):
         w.setframerate(RATE)
         w.writeframes(struct.pack("<%dh" % n, *samples))
     if to_ogg:
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav_path, "-c:a", "libvorbis", "-q:a", "2", path], check=True)
+        try:
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav_path, "-c:a", "libvorbis", "-q:a", "2", path], check=True)
+        except FileNotFoundError:
+            sys.exit("找不到 ffmpeg: 转 ogg 要它(这一段的 wav 留在 %s)" % wav_path)
+        except subprocess.CalledProcessError as error:
+            sys.exit("ffmpeg 转 %s 没成(退出码 %s): 看上面它说的话; 这一段的 wav 留在 %s" % (rel, error.returncode, wav_path))
         os.remove(wav_path)
     print("  ", rel, f"{seconds:.2f}s")
 

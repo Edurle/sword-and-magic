@@ -68,10 +68,12 @@ def blobs(alpha, min_size=1):
     width, height = alpha.size
     solid = solid_bytes(alpha)
     labels = array("I", bytes(4 * len(solid)))
+    seen = bytearray(len(solid))     # 淹过的像素(成了块的、碎点都是): 不再从它起淹
     found = []
     for start, on in enumerate(solid):
-        if not on or labels[start]:
+        if not on or seen[start]:
             continue
+        seen[start] = 1
         stack, marks = [start], []
         left, top, right, bottom = width, height, -1, -1
         sum_x = sum_y = 0
@@ -86,8 +88,8 @@ def blobs(alpha, min_size=1):
                 for ny in (y - 1, y, y + 1):
                     if 0 <= nx < width and 0 <= ny < height:
                         at = ny * width + nx
-                        if solid[at] and not labels[at]:
-                            labels[at] = 1          # 先记上, 不然同一个像素进两次栈
+                        if solid[at] and not seen[at]:
+                            seen[at] = 1            # 先记上, 不然同一个像素进两次栈
                             stack.append(at)
         if len(marks) >= min_size:
             found.append({"size": len(marks), "box": (left, top, right + 1, bottom + 1),
@@ -175,19 +177,16 @@ def group_pieces(found, rows, cols, size, max_size=None):
 
 
 def cut_piece(sheet, labels, members, found, width):
-    """The sheet cut down to the box around the pieces `members` (their labels) plus SOFT px, with nothing of any
-    other piece in it (a neighbour's soft edge dropped). Returns (the picture, its box in the sheet)."""
+    """The sheet cut down to the box around the pieces `members` (their labels) plus SOFT px, then to where its alpha
+    shows. Returns (the picture, its box in the sheet).
+    Nothing of another piece can be in that box (it reaches SOFT px past the solid pixels, and cutout.py's flood only
+    parts things some 12 px apart), so nothing is masked out by label here — masking would also take the pieces' own
+    soft edge, whose pixels have label 0 (alpha under SOLID)."""
     left = max(0, min(found[label - 1]["box"][0] for label in members) - SOFT)
     top = max(0, min(found[label - 1]["box"][1] for label in members) - SOFT)
     right = min(sheet.width, max(found[label - 1]["box"][2] for label in members) + SOFT)
     bottom = min(sheet.height, max(found[label - 1]["box"][3] for label in members) + SOFT)
     piece = sheet.crop((left, top, right, bottom))
-    keep = piece.getchannel("A").load()
-    wanted = set(members)
-    for y in range(top, bottom):
-        for x, label in enumerate(labels[y * width + left:y * width + right]):
-            if label not in wanted:
-                keep[x, y - top] = 0
     box = piece.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox() or (0, 0, piece.width, piece.height)
     return piece.crop(box), (left + box[0], top + box[1], left + box[2], top + box[3])
 
@@ -268,6 +267,10 @@ def main(argv=None):
         print("refused: %s already exists (nothing is overwritten; say --into or --prefix). Nothing was written." % (folder / taken[0]),
               file=sys.stderr)
         return 2
+    report_path = Path(args.json) if args.json else folder / (sheet_path.stem + ".pieces.json")
+    if report_path.exists():
+        print("refused: %s already exists (nothing is overwritten; say --json). Nothing was written." % report_path, file=sys.stderr)
+        return 2
     if rows:
         for line in gutters(alpha, rows, cols)[2:]:
             if "NOT blank" in line:
@@ -282,7 +285,6 @@ def main(argv=None):
         piece.save(folder / name)
         report["pictures"].append({"file": str(folder / name), "cell": cell, "box in the sheet": list(box), "pixels": list(piece.size)})
         print("%-24s %-12s box (%d, %d, %d, %d)  %dx%d" % ((name, "cell %d,%d" % tuple(cell) if cell else "piece") + box + piece.size))
-    report_path = Path(args.json) if args.json else folder / (sheet_path.stem + ".pieces.json")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print("=== %d picture(s) cut from %s%s ===" % (len(pictures), sheet_path.name,
@@ -309,8 +311,16 @@ def cut_cells(sheet_path, args):
         print("refused: %s already exists (nothing is overwritten; say --into or --prefix). Nothing was written." % (folder / taken[0]),
               file=sys.stderr)
         return 2
-    with Image.open(sheet_path) as source:
-        sheet = cutout.flatten(source)
+    report_path = Path(args.json) if args.json else folder / (sheet_path.stem + ".pieces.json")
+    if report_path.exists():
+        print("refused: %s already exists (nothing is overwritten; say --json). Nothing was written." % report_path, file=sys.stderr)
+        return 2
+    try:
+        with Image.open(sheet_path) as source:
+            sheet = cutout.flatten(source)
+    except OSError as error:    # 不是一张图
+        print("refused: %s. Nothing was written." % error, file=sys.stderr)
+        return 2
     folder.mkdir(parents=True, exist_ok=True)
     report = {"sheet": str(sheet_path.resolve()), "grid": [rows, cols], "pictures": []}
     for (row, column), box in cells(sheet.size, rows, cols):
@@ -319,7 +329,6 @@ def cut_cells(sheet_path, args):
         report["pictures"].append({"file": str(folder / name), "cell": [row, column], "box in the sheet": list(box),
                                    "pixels": [box[2] - box[0], box[3] - box[1]]})
         print("%-24s cell %d,%d    box %s" % (name, row, column, list(box)))
-    report_path = Path(args.json) if args.json else folder / (sheet_path.stem + ".pieces.json")
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print("=== %d cell(s) cut from %s ===" % (rows * cols, sheet_path.name))

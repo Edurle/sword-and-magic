@@ -93,6 +93,36 @@ func _test_items_config() -> void:
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
 	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == ids.size(), "VALIDATION: the real config loads again after the broken one")
+	# 价格 / 属性的值 / 字段名写错了、快捷栏给多了: 都报出来, 坏的按能用的算(负的价格按 0、坏的属性不收、多的个数按堆叠上限、多的项不放)
+	ItemDB._reset()
+	ItemDB._parse({
+		"slots": [{"id": "weapon", "name": "Weapon"}],
+		"rarities": [{"id": "common", "name": "Common", "color": "#ffffff"}],
+		"tabs": [{"id": "equipment", "name": "Gear"}, {"id": "consumable", "name": "Potions"}, {"id": "material", "name": "Materials"}],
+		"items": [
+			{"id": "neg_price", "name": "Neg Price", "type": "material", "rarity": "common", "icon": "res://icon.svg", "price": -5},
+			{"id": "typo_price", "name": "Typo Price", "type": "material", "rarity": "common", "icon": "res://icon.svg", "prize": 5},
+			{"id": "word_stat", "name": "Word Stat", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "common", "icon": "res://icon.svg", "stats": {"atk": "many", "def": 2}},
+			{"id": "slot_on_potion", "name": "Slot On Potion", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "slot": "weapon", "effect": {"hp": 10}},
+			{"id": "tiny_stack", "name": "Tiny Stack", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "max_stack": 3, "effect": {"hp": 10}},
+			{"id": "pill", "name": "Pill", "type": "consumable", "rarity": "common", "icon": "res://icon.svg", "effect": {"mp": 10}},
+		],
+		"starter": {"equipped": {}, "bag": [], "quick": [{"id": "tiny_stack", "count": 9}, {"id": "pill"}, {"id": "pill"}, {"id": "pill"}, {"id": "pill"}, {"id": "pill"}, {"id": "pill"}, {"id": "pill"}]},
+	})
+	ItemDB._loaded = true
+	var faults := ItemDB.errors
+	var kit_inv := Inventory.new()
+	kit_inv.apply_starter(ItemDB.starter())
+	_check(faults.size() == 6 and _reports(faults, "道具 'neg_price': price 要是一个 >= 0 的整数") and ItemDB.item("neg_price").price == 0
+		and _reports(faults, "道具 'typo_price' 里有不认识的字段 'prize'") and _reports(faults, "道具 'word_stat': 属性 'atk' 的值要是一个数")
+		and ItemDB.item("word_stat").stats == {"def": 2.0} and _reports(faults, "道具 'slot_on_potion' 里有不认识的字段 'slot'"),
+		"VALIDATION: a negative price, a misspelt field, a stat whose value is not a number and a field of the wrong type are each reported; the price falls back to 0 and the broken stat is left out  [%d] %s" % [faults.size(), str(faults)])
+	_check(_reports(faults, "开局礼包: 快捷栏里 'tiny_stack' 给了 9 个, 一格最多放 3 个") and _reports(faults, "开局礼包: 快捷栏只有 6 格, starter.quick 写了 8 项")
+		and kit_inv.stack_at(Inventory.Ref.quick(0)).count == 3 and kit_inv.stack_at(Inventory.Ref.quick(5)) != null,
+		"VALIDATION: the starter kit's quick bar takes no more of an item than one stack holds and no more entries than it has slots - both are reported and the surplus is not handed out")
+	ItemDB._reset()
+	ItemDB.ensure_loaded()
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == ids.size(), "VALIDATION: the real config loads again after that one")
 
 # ---------------------------------------------------------------- 消耗品的效果: 配置
 ## 消耗品 effect 里新多的几种(items.json: mp / mp_pct / buff / cure / immunity / sp / learn)和技能重置的花费(skills.json 的 reset):
@@ -545,6 +575,16 @@ func _test_gear_config() -> void:
 	GearDB._reset()
 	GearDB.ensure_loaded()
 	_check(GearDB.errors.is_empty() and GearDB.max_plus("weapon") == 13 and GearDB.enhance_chance("weapon", 3, "uncommon") == 95.0, "GEAR VALIDATION: the real rules load again after the broken ones")
+	# 同一种材料写了两条的: 报一条、第二条不收(个数的范围写在一条里)
+	var twice: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GearDB.PATH))
+	twice["disassemble"]["common"] = [{"id": "iron_scrap", "count": [2, 4]}, {"id": "iron_scrap", "count": 3}]
+	GearDB._reset()
+	GearDB._parse(twice)
+	GearDB._loaded = true
+	_check(GearDB.errors.size() == 1 and _reports(GearDB.errors, "同一种材料写了两条") and GearDB.disassemble_outputs(ItemDB.item("scout_jacket")) == [{"id": "iron_scrap", "min": 2, "max": 4}],
+		"GEAR VALIDATION: the same material written twice among a rarity's outputs is reported and the second line is not taken  [%s]" % str(GearDB.errors))
+	GearDB._reset()
+	GearDB.ensure_loaded()
 
 	# items.json: 部位的耐久 / 磨损、套装、物品栏的行数、装备的堆叠上限、扩展券的效果
 	ItemDB._reset()
@@ -869,6 +909,25 @@ func _test_gear_rules() -> void:
 	inv.take(Inventory.Ref.bag("material", 4))
 	r = inv.disassemble(sr)
 	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and inv.stack_at(sr) != null, "DISASSEMBLE: there must be room for the most a line can give - room for 4 scrap is not enough for up to 10")
+	# 只剩一格空、两种产物都没有现成的堆: 逐种各查一遍放不放得下会把这同一格算两遍(两种都放行), 第二种放不下就悄悄丢了——合起来算, 不拆
+	var shard := ItemDB.item("element_shard")
+	for i in inv._capacity():
+		var ref := Inventory.Ref.bag("material", i)
+		var st: ItemStack = inv.stack_at(ref)
+		if st != null and (st.def == scrap or st.def == shard):
+			inv.take(ref)
+			inv.add(jelly, 2)   # 换成胶: 两种产物都没有自己的堆
+	jelly.max_stack = 2
+	inv.add(jelly, 2)   # 两格空里塞回去一格
+	jelly.max_stack = ItemDB.DEFAULT_STACK
+	var n_scrap := inv.count_of("iron_scrap")
+	var n_shard := inv.count_of("element_shard")
+	changes[0] = 0
+	r = inv.disassemble(sr)
+	_check(int(r["result"]) == Inventory.Forge.NO_ROOM and r["got"].is_empty() and inv.stack_at(sr) != null and changes[0] == 0
+		and n_scrap == 0 and n_shard == 0 and inv.count_of("iron_scrap") == n_scrap and inv.count_of("element_shard") == n_shard,
+		"DISASSEMBLE: one free slot and no stack of either material yet - both lines would have been counted against that same slot, so nothing is taken apart (NO_ROOM)")
+	inv.take(Inventory.Ref.bag("material", 1))   # 再腾出一格: 下面这一次两种产物各占一格
 	scrap.max_stack = ItemDB.DEFAULT_STACK
 	changes[0] = 0
 	var scrap0 := inv.count_of("iron_scrap")
@@ -1016,11 +1075,15 @@ func _test_gear_battle() -> void:
 	inv.add(ItemDB.item("bag_ticket"))
 	_check(inv.open_rows == 3 and items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and not items.slot_view(Inventory.Ref.bag("equipment", 17)).locked
 		and not items.slot_view(Inventory.Ref.equip("weapon")).locked, "EXPAND: the fourth row's slots are locked at first")
+	var opened_slot: ItemSlot = items.slot_view(Inventory.Ref.bag("equipment", 18))
+	var locked_bg := opened_slot._background()
 	_check(inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1)), "EXPAND: setup - a ticket goes onto the quick bar")
 	await _press("quick_2")
 	_check(inv.open_rows == 4 and inv.count_of("bag_ticket") == 0 and inv.stack_at(Inventory.Ref.quick(1)) == null and used == ["bag_ticket"] and _floating(main, "Inventory expanded")
 		and not items.slot_view(Inventory.Ref.bag("equipment", 18)).locked and inv.stack_at(Inventory.Ref.bag("equipment", 18)) == null,
 		"EXPAND: using a ticket from the quick bar opens the fourth row of every page, uses the ticket up and says so over the character")
+	_check(locked_bg == opened_slot._locked_bg and opened_slot._background() == opened_slot._bg and opened_slot._bg.bg_color == opened_slot.OPEN_BG,
+		"EXPAND: a slot that was locked goes back to the ordinary background once its row is open (it used to keep the locked one's darker colour)")
 	inv.add(ItemDB.item("bag_ticket"))
 	inv.transfer(_ref_of(inv, "bag_ticket"), Inventory.Ref.quick(1))
 	used.clear()
@@ -1408,12 +1471,11 @@ func _test_gear_ui() -> void:
 		and shop_ui.repair_all_button().text == "Repair all  -2 G" and shop_ui.hint_text() == "Click: repair it      Repair all: every worn piece",
 		"SHOP UI: the Repair page lists worn pieces only - a reinforced one under its level - with its durability, its bill and a Repair all button")
 	for i in 2:
-		inv.wear("hit")
-	inv.changed.emit()
+		inv.wear("hit")   # 磨损只发 worn(磨到 0 才发 changed): 商店自己听着它重写, 不用别人再补一个 changed
 	var j: int = row_of.call("scout_jacket")
 	_check(shop_ui.row_count() == 6 and shop_ui.row(j).name_text() == "Scout Jacket" and shop_ui.row(j).note_text() == "31/32" and shop_ui.row(j).price == 7
-		and shop_ui.row(j).right_text() == "7 G" and shop_ui.repair_all_button().text == "Repair all  -17 G",
-		"SHOP UI: after two hits taken the five armour pieces join the list (31/32); Repair all names the total (17 G)")
+		and shop_ui.row(j).right_text() == "7 G" and shop_ui.repair_all_button().text == "Repair all  -17 G" and not shop_ui.repair_all_button().disabled,
+		"SHOP UI: after two hits taken the five armour pieces join the list (31/32) on the worn signal alone; Repair all names the total (17 G)")
 	await hover_row.call(0)
 	_check(tooltip.visible and items._tt_name.text == "+1 Training Sword" and items._tt_durability.text == "Durability  23/24"
 		and items._tt_enhance.text == "Reinforce +1: Physical Attack (Ignore Defense) +3 · Magic Attack (Ignore Defense) +3" and items._tt_price.text == "Repair cost  2 G"
@@ -1426,6 +1488,10 @@ func _test_gear_ui() -> void:
 	await _step(1)
 	_check(inv.repair_costs() == 0 and inv.gold == gold0 - 17 and shop_ui.status_text() == "Repaired all  -15 G" and shop_ui.row_count() == 0
 		and shop_ui.empty_text() == "Nothing to repair" and shop_ui.repair_all_button().text == "Repair all", "SHOP UI: Repair all fixes everything left for 15 G, then the list is empty again")
+	_check(shop_ui.repair_all_button().disabled, "SHOP UI: with nothing to repair the Repair all button is greyed out - it used to answer Not enough gold")
+	shop_ui._on_repair_all()   # 按钮灰着点不到; 规则自己也分得清: 没什么可修的时候说的是这一句, 不是钱不够
+	await _step(1)
+	_check(inv.gold == gold0 - 17 and shop_ui.status_text() == "Nothing to repair", "SHOP UI: asked to repair with nothing worn, the status line says Nothing to repair, not that the gold is short")
 	inv.spend_gold(inv.gold)
 	inv.stack_at(weapon).durability = 0.0
 	inv.changed.emit()
@@ -1433,6 +1499,15 @@ func _test_gear_ui() -> void:
 		"SHOP UI: a worn-out piece is listed as 0/24 with the bill for all 24 points")
 	await click_row.call(0)
 	_check(inv.stack_at(weapon).is_broken() and inv.gold == 0 and shop_ui.status_text() == "Not enough gold", "SHOP UI: without the gold nothing is repaired and the status line says so")
+	# 列表是旧的(这一行还在, 其实已经不用修了——耐久是不经过信号改回来的): 点它什么都不做, 不报"钱不够"
+	inv.stack_at(weapon).durability = 24.0
+	shop_ui._on_repair_all()
+	await _step(1)
+	await click_row.call(0)
+	_check(shop_ui.status_text() == "Nothing to repair" and inv.gold == 0 and inv.stack_at(weapon).durability == 24.0,
+		"SHOP UI: a line that is out of date (its piece is whole again, changed without a signal) does nothing when clicked - it does not answer Not enough gold")
+	inv.stack_at(weapon).durability = 0.0
+	inv.changed.emit()   # 摆回磨损了的样子
 	inv.add_gold(100)
 	await _mouse_click(shop_ui.repair_all_button().get_global_rect().get_center())
 	await _step(1)
@@ -2413,6 +2488,21 @@ func _test_drops_rooms() -> void:
 	await _step(2)
 	back = _ground(d.room.world)
 	_check(d.cell == START and back.size() == 1 and back[0].global_position.distance_to(spot) <= 0.01, "LOOT: and jumping back brings it back")
+	# 还在飞的(刚撒下来)就离开房间: 回来的时候它躺在将要落到的地方, 不是此刻半空中的位置
+	var flying := GroundItem.scatter(d.room.world, d.room.arena, _at(main, Vector2(500, 464)), [ItemStack.new(jelly, 2)])
+	var where: Vector2 = flying[0].landing_point() if not flying.is_empty() else Vector2.INF
+	var midair: Vector2 = flying[0].global_position if not flying.is_empty() else Vector2.INF
+	d.jump_to(BOSS)   # 一帧都没走: 它还在飞
+	_pacify(main)
+	await _step(2)
+	d.jump_to(START)
+	await _step(2)
+	back = _ground(d.room.world)
+	var landed := false
+	for g in back:
+		landed = landed or (g.stack.count == 2 and g.settled and g.global_position.distance_to(where) <= 0.01)
+	_check(flying.size() == 1 and not where.is_equal_approx(midair) and landed,
+		"LOOT: an item still in the air when the room is left comes back where it was going to land, not hanging at the point it had reached by then")
 	# 重新开始: 地上的东西清掉
 	GroundItem.place(d.room.world, d.room.arena, spot, ItemStack.new(jelly))
 	d.build(DungeonLayout.from_cells(CROSS, START, BOSS))

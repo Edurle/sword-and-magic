@@ -195,11 +195,13 @@ func _topic_of(path: String) -> Harness:
 ## 跑一个测试, 记下它用了几秒(-- --timing 的时候末尾打出来: tools/run_tests.py 下一次按这些数分给各个进程)。
 ## 有追踪器的时候(拷出来的那一份工程里): 这个测试跑的时候进过哪些函数, 跑完打一行 TRACE——tools/test_map.py 按它记"哪个测试依赖哪些函数"
 ## 检查的项数记在那个主题实例身上(_check 是它继承来的), 跑完并到这里的总数里。
-## 名字写错了 / 它所在的文件编译不过: 报出来接着跑下一个(不报的话干等着)
+## 名字写错了 / 它所在的文件编译不过: 记一项失败、接着跑下一个(不记的话退出码是 0, 干等着也不知道)
 func _run_test(name: String) -> void:
 	var path: String = _where.get(name, "")
 	if path.is_empty():
-		push_error("--only: 没有这个测试 %s" % name)
+		_checks += 1
+		_failures += 1
+		print("  FAIL  %s: 没有这个测试(次序看 tools/run_tests.py --list)" % name)
 		return
 	var owner := _topic_of(path)
 	if owner == null:

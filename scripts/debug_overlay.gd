@@ -37,9 +37,14 @@ const CIRCLE_STEPS := 48
 
 var battle: BattleSpace = null
 var game: Game = null
+## 上一帧画没画(调试绘制开着): 关掉的那一帧还要再画一次空的, 把上一帧的擦掉
+var _was_on := false
 
 func _process(_delta: float) -> void:
-	queue_redraw()
+	var on := battle != null and battle.debug_draw
+	if on or _was_on:
+		queue_redraw()
+	_was_on = on
 
 ## 追着目标的怪占着的偏掉的站位(任务 74): 每一项是 [怪 Monster, 它的站位在地上的那一点 Vector2]。调试绘制画的就是这一份——
 ## 画哪些不在这里的 _draw 里另算(无头模式跑不到 _draw, 规则要从 _draw 里拿出来, 见 AGENTS.md「已知的坑」)。

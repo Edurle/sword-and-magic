@@ -244,7 +244,7 @@ func _test_save_data() -> void:
 	bi["bag"]["no_such_tab"] = [{"id": "iron_sword"}]
 	bi["equipped"] = {"weapon": {"id": "leather_coat"}, "ring": {"id": "iron_sword"}, "no_slot": {"id": "iron_sword"}, "top": "junk"}
 	bi["quick"] = [{"id": "iron_sword"}, {"id": "potion_hp_small", "count": 0}, {"id": "potion_hp_large", "count": 5000}]
-	bi["buyback"] = {"general_store": [{"id": "no_such_item"}, {"id": "copper_ring", "count": 0, "total": -3}], "no_such_shop": [], "forge": "junk"}
+	bi["buyback"] = {"general_store": [{"id": "no_such_item"}, {"id": "copper_ring", "count": 0, "total": -3}, {"id": "copper_ring", "count": 1}], "no_such_shop": [], "forge": "junk"}
 	bad["cleared"] = {"forest_trail": 9, "no_such_dungeon": 1, "thunder_ruins": 1.5}
 	var fixed := SaveDB.sanitize(bad)
 	var fp: Dictionary = fixed["player"]
@@ -265,8 +265,8 @@ func _test_save_data() -> void:
 		"SAVE FILE: the quick bar only takes consumables, with sane counts")
 	_check(fi["buyback"] == {"general_store": [{"id": "copper_ring", "count": 1, "total": 0}]}, "SAVE FILE: buy-back lists lose unknown shops / items and get sane counts")
 	_check(fixed["cleared"] == {"forest_trail": 4}, "SAVE FILE: a clear above the last difficulty is clamped, unknown dungeons and non-integers go")
-	_check(SaveDB.errors.size() == 35 and _reports(SaveDB.errors, "技能 'no_such_skill' 不认识了, 丢掉") and _reports(SaveDB.errors, "'potion_hp_small' 不属于这一页") \
-		and _reports(SaveDB.errors, "回购列表里的商店 'no_such_shop'") and _reports(SaveDB.errors, "地牢 'no_such_dungeon' 不认识了, 丢掉"),
+	_check(SaveDB.errors.size() == 36 and _reports(SaveDB.errors, "技能 'no_such_skill' 不认识了, 丢掉") and _reports(SaveDB.errors, "'potion_hp_small' 不属于这一页") \
+		and _reports(SaveDB.errors, "回购列表里的商店 'no_such_shop'") and _reports(SaveDB.errors, "回购列表里 copper_ring 没写卖得了多少(total), 丢掉") and _reports(SaveDB.errors, "地牢 'no_such_dungeon' 不认识了, 丢掉"),
 		"SAVE FILE: every repair is reported  [%d] %s" % [SaveDB.errors.size(), str(SaveDB.errors)])
 
 	# ---- 整份坏了: 版本不认识 / 没写版本 → 当作没有存档

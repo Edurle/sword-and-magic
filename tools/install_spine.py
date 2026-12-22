@@ -30,7 +30,8 @@ ROOT = os.path.normpath(os.path.join(HERE, ".."))
 ADDONS = os.path.join(ROOT, "addons")
 DEST = os.path.join(ADDONS, "spine_godot")
 LICENSE = os.path.join(ROOT, "licenses", "SpineRuntimesLicense.txt")
-CACHE = os.path.join(os.path.expanduser("~"), ".cache", "sam_spine")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "sam_spine")
+DOWNLOAD_TIMEOUT = 60   # 下载等数据的超时秒数(不是整个下载的上限: 一直在来数据就一直下)
 
 SPINE_VERSION = "4.3"
 BASE_URL = "https://spine-godot.s3.eu-central-1.amazonaws.com/%s/%%s/spine-godot-extension-%s-%%s.zip" % (SPINE_VERSION, SPINE_VERSION)
@@ -84,11 +85,20 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def download(url, to):
+def download(url, to, timeout=DOWNLOAD_TIMEOUT):
+    """下载到 to: 先写 .part, 下完了改名。timeout 是等数据的超时秒数; 下不了(打不开 / 断了 / 超时)不留半截的 .part, 一句干净的报错(退出码 2)"""
     os.makedirs(os.path.dirname(to), exist_ok=True)
     print("下载 %s" % url)
     tmp = to + ".part"
-    urllib.request.urlretrieve(url, tmp)  # noqa: S310 - 地址是自己拼的官方地址
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:  # noqa: S310 - 地址是自己拼的官方地址
+            shutil.copyfileobj(r, f, 1 << 20)
+    except (OSError, ValueError) as e:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        fail("下载不了 %s: %s" % (url, e))
     os.replace(tmp, to)
 
 

@@ -201,6 +201,16 @@ def main():
     check('--into 文件夹: 按原来的名字写进那里面(两张都写了), 有一张 CUT 退出码就是 1, 那张也照写',
           r.returncode == 1 and os.path.isfile(path('out', 'disc.png')) and os.path.isfile(path('out', 'touching.png'))
           and r.stdout.count('  ok') == 1 and 'CUT' in r.stdout)
+    os.makedirs(path('again_dir'))
+    shutil.copy(path('src', 'disc.png'), path('again_dir', 'disc.png'))
+    r = subprocess.run([sys.executable, SCRIPT, path('src', 'disc.png'), path('again_dir', 'disc.png'), '--into', path('out_twice')],
+                       capture_output=True, text=True)
+    check('--into: 两张图同一个名字(在不同的文件夹里): 拒绝, 退出码 2, 什么都不写(以前后一张把前一张的盖掉)',
+          r.returncode == 2 and 'called the same (disc.png)' in r.stderr and not os.path.exists(path('out_twice')))
+    Image.new('RGB', (60, 60), (200, 30, 30)).save(path('src', 'photo.jpg'))
+    r = subprocess.run([sys.executable, SCRIPT, path('src', 'photo.jpg'), '--into', path('out_jpg')], capture_output=True, text=True)
+    check('--into: 图是 jpg(抠出来的带透明通道, 写不回它自己的名字): 拒绝, 退出码 2, 没有 traceback',
+          r.returncode == 2 and 'cannot be written as photo.jpg' in r.stderr and 'Traceback' not in r.stderr and not os.path.exists(path('out_jpg')))
     r = subprocess.run([sys.executable, SCRIPT, path('src', 'again.png'), path('src', 'blank.png'), '--check', '--json', path('check.json')],
                        capture_output=True, text=True)
     report = json.load(open(path('check.json'), encoding='utf-8'))

@@ -25,7 +25,7 @@ extends RefCounted
 ##     ticket    可选(任务 84): 保护券是哪种道具(一种材料)。人物身上带着、强化的时候要用(Inventory.enhance 的 use_ticket), 这一步有用券的写法就按它算;
 ##               成了不消耗, 失败了才用掉一张(同 DNF: "只有强化失败时, 保护券才会消失")。某一步写了 ticket、这里没配保护券的报错
 ##   disassemble 分解: 按稀有度一份产物表 {"rare": [{"id": 材料, "count": [最少, 最多], "per_level": 每高一级两头各涨多少}]}, 每一条各掷一次;
-##               没写的稀有度不能分解
+##               没写的稀有度不能分解; 同一种材料写了两条的报出来、第二条不收(个数要写范围写成一条的 count)
 ##   affix      随机词条(任务 85; DNF 的"魔法封印"——装备掉落时部分属性用魔法封印, 解开有 1 ~ 3 条随机的属性; 105 级以后的"自定义史诗"也是一路):
 ##     count    稀有度 -> 这一档的装备带几条(>= 0 的整数; 不写的稀有度不带)
 ##     pool     词条池 [{"id", "stat": 属性(ItemDB.STAT_INFO 的键), "min", "max", "per_level", "weight", "slots", "rarities"}]:
@@ -106,12 +106,12 @@ static func ensure_loaded() -> void:
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if not (data is Dictionary):
-		_fail("%s 不是一个 JSON 对象" % PATH)
-		return
-	_parse(data)
+	else:
+		var data = JSON.parse_string(f.get_as_text())
+		if not (data is Dictionary):
+			_fail("%s 不是一个 JSON 对象" % PATH)
+		else:
+			_parse(data)
 	for e in errors:
 		push_warning("GearDB: " + e)
 
@@ -443,6 +443,9 @@ static func _parse_disassemble(raw) -> void:
 			if def == null or def.type != ItemDef.Type.MATERIAL:
 				_fail("%s: 要是一种材料(items.json 里 type 是 material 的道具)" % label)
 				continue
+			if entries.any(func(kept: Dictionary) -> bool: return str(kept["id"]) == item_id):
+				_fail("%s: 同一种材料写了两条(个数写成一条的 [最少, 最多])——这一条不收" % label)
+				continue
 			var c = e.get("count", 1)
 			var low := -1
 			var high := -1
@@ -750,7 +753,7 @@ static func disassemble_roll(def: ItemDef, rng: RandomNumberGenerator = null) ->
 	for o in disassemble_outputs(def):
 		var n: int = rng.randi_range(int(o["min"]), int(o["max"])) if rng != null else randi_range(int(o["min"]), int(o["max"]))
 		if n > 0:
-			got[o["id"]] = n
+			got[o["id"]] = int(got.get(o["id"], 0)) + n   # 同一种材料出现两条的话加在一起(读表的时候已经报过重复)
 	return got
 
 # ---------------------------------------------------------------- 随机词条(任务 85)

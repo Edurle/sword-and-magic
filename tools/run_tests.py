@@ -2,7 +2,8 @@
 """整套测试并行跑: 把 run_tests.gd 的 SUITE(整套的次序)按上一次量到的用时分给几个 Godot 进程——估得最久的先分、给现在最闲的那个——
 每个进程 --only=自己那一份、user:// 换成它自己的临时目录(各进程的测试存档 / 设置文件互不相干), 跑完按整套的次序把输出接起来。
 stdout 是接好的整套日志(同串行: 每组一行 === 标题 ===、下面是 PASS / FAIL, 末行 "=== N checks, M failures ==="), 进度打在 stderr;
-退出码同串行, 只看失败数(--strict 的时候日志不干净也算)。
+退出码同串行, 只看失败数(--strict 的时候这一次写的日志不干净也算)。SUITE 登记了两遍 / 登记了却没有定义、测试文件里有定义了却没登记
+也没人调的 _test_ 函数: 不跑, 一句说明退出(这几种都会让测试悄悄少跑)。
 
 为什么拆得开: 每个测试都能离开前后的测试单独跑(run_tests.gd 开头的 _warm_up 先把各张表读进来, 单独跑的 / 排头的和排在后面的一样)。
 --alone 把每个测试单独起一个进程跑一遍, 报出不是这样的。
@@ -11,7 +12,7 @@ stdout 是接好的整套日志(同串行: 每组一行 === 标题 ===、下面�
     python3 tools/run_tests.py --affected      改完只跑受影响的测试(见下); 不跑整套
     python3 tools/run_tests.py                 整套并行跑; 进程数默认是核数的一半、至多 4 个(这台机器 4 个, 约 33 秒; 串行是 105 秒上下)
     python3 tools/run_tests.py --workers 4     指定进程数(1 = 一个进程按次序跑, 输出同老的 godot 命令)
-    python3 tools/run_tests.py --only=a,b      只跑这几个(一个进程, 同 godot ... -- --only=a,b)
+    python3 tools/run_tests.py --only=a,b      只跑这几个(一个进程, 同 godot ... -- --only=a,b; 名字不在整套里的退出码不是 0)
     python3 tools/run_tests.py --list          列出整套的次序(测试名 + 它那一组的标题)
     python3 tools/run_tests.py --alone         每个测试单独起一个进程跑一遍, 报出单独跑会红 / 日志不干净 / 项数和上一次不一样的
     python3 tools/run_tests.py --shuffle 7     次序打乱了分(种子 7; 不给是 1): 每一副里测试前后的搭配都不一样, 查有没有测试靠着前面测试留下的状态
@@ -73,7 +74,12 @@ LIVE_LOCK = threading.Lock()
 
 
 class SuiteError(Exception):
-    """run_tests.gd 的 SUITE 读不出来"""
+    """run_tests.gd 的 SUITE 读不出来。fatal = True 的是内容上的错(一个名字登记了两遍 / 登记了却没有定义): 这种不退回去让 Godot 自己列——
+    Godot 列出来的会悄悄少一个; False 的只是原文读不懂(格式变了), Godot 自己列的能用"""
+
+    def __init__(self, msg, fatal=False):
+        super().__init__(msg)
+        self.fatal = fatal
 
 
 def note(msg):
@@ -121,12 +127,36 @@ def read_suite(text, defs=None):
     names = [n for _, ns in groups for n in ns]
     twice = sorted({n for n in names if names.count(n) > 1})
     if twice:
-        raise SuiteError("SUITE 里登记了两遍: %s" % ", ".join(twice))
+        raise SuiteError("SUITE 里登记了两遍: %s" % ", ".join(twice), fatal=True)
     defs = defs if defs is not None else text
     missing = [n for n in names if ("\nfunc %s(" % n) not in defs]
     if missing:
-        raise SuiteError("SUITE 里登记了、测试文件里没有定义的测试: %s" % ", ".join(missing))
+        raise SuiteError("SUITE 里登记了、测试文件里没有定义的测试: %s" % ", ".join(missing), fatal=True)
     return groups
+
+
+def orphan_tests(defs, names):
+    """定义了、没登记进 SUITE、也没有别的函数调它的 _test_ 函数(登记漏了: 这个测试从来不会跑)。返回排好序的名字列表。
+    tests/topics/ 里叫 _test_xxx 的辅助函数(别的测试调它)不算"""
+    code = "\n".join(line.split("#", 1)[0] for line in defs.split("\n"))   # 注释里的不算(说明文字里写着 --only=_test_xxx 这种)
+    return sorted(n for n in set(re.findall(r"^func (_test_[a-z0-9_]+)\(", code, re.M))
+                  if n not in set(names) and len(re.findall(r"\b%s\(" % re.escape(n), code)) <= 1)
+
+
+def registered_names(godot):
+    """整套的次序(read_suite)和测试文件的原文; SUITE 的原文读不懂(格式变了)的时候让 Godot 自己列、原文给 None。
+    内容上的错(登记了两遍 / 没有定义)在这里就退出"""
+    try:
+        with open(TESTS, encoding="utf-8") as f:
+            defs = test_sources()
+            return read_suite(f.read(), defs), defs
+    except SuiteError as e:
+        if e.fatal:
+            sys.exit("%sSUITE 有错: %s" % (PREFIX, e))
+        note("SUITE 读不出来(%s), 让 Godot 自己列" % e)
+    except OSError as e:
+        note("SUITE 读不出来(%s), 让 Godot 自己列" % e)
+    return godot_list(godot), None
 
 
 def godot_list(godot):
@@ -586,17 +616,21 @@ def main():
         sys.exit("%s找不到 %s" % (PREFIX, godot))
     if not os.path.exists(TESTS):
         sys.exit("%s找不到 %s" % (PREFIX, TESTS))
+    if args.timeout is not None and not args.timeout > 0:
+        sys.exit("%s--timeout 要是正数" % PREFIX)
     if args.only is not None:
         names = [n for n in args.only.split(",") if n]
         if not names or not all(NAME.match(n) for n in names):
             sys.exit("%s--only 里不是测试名: %s" % (PREFIX, args.only))
+        # 名字不在整套里的不起进程(Godot 那边只报一条、不记失败, 退出码会是 0)
+        unknown = [n for n in names if n not in {m for _, ns in registered_names(godot)[0] for m in ns}]
+        if unknown:
+            sys.exit("%s--only 里的测试不在整套里(次序看 --list): %s" % (PREFIX, ", ".join(unknown)))
         return subprocess.call(godot_cmd(godot, names), cwd=ROOT)
-    try:
-        with open(TESTS, encoding="utf-8") as f:
-            groups = read_suite(f.read(), test_sources())
-    except (SuiteError, OSError) as e:
-        note("SUITE 读不出来(%s), 让 Godot 自己列" % e)
-        groups = godot_list(godot)
+    groups, defs = registered_names(godot)
+    orphans = orphan_tests(defs, [n for _, ns in groups for n in ns]) if defs is not None else []
+    if orphans:
+        sys.exit("%s测试定义了却没登记进 SUITE(它们不会跑): %s" % (PREFIX, ", ".join(orphans)))
     if args.list:
         for _title, names in groups:
             for name in names:
@@ -604,6 +638,7 @@ def main():
         return 0
     workers = max(1, min(args.workers or default_workers(), sum(len(ns) for _, ns in groups)))
     timing = {} if args.no_cache else load_timing()
+    log_before = os.path.getmtime(LOG_FILE) if os.path.exists(LOG_FILE) else None   # --strict 只看这一次写的日志
     if args.affected or args.remap:
         code = run_affected(groups, godot, timing, workers, args.timeout, args.remap, args.dry_run)
     elif args.dry_run:
@@ -612,7 +647,7 @@ def main():
         code = run_alone(groups, workers, timing, godot, args.timeout)
     else:
         code = run_parallel(groups, workers, timing, godot, args.timeout, not args.no_cache, args.shuffle)
-    if args.strict and os.path.exists(LOG_FILE):
+    if args.strict and os.path.exists(LOG_FILE) and os.path.getmtime(LOG_FILE) != log_before:
         with open(LOG_FILE, encoding="utf-8") as f:
             if any(line.startswith(DIRTY) for line in f):
                 note("--strict: log not clean")

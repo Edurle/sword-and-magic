@@ -51,14 +51,23 @@ def blend(canvas: Image.Image, piece: Image.Image, mask: Image.Image, x: int, y:
 
 
 def cmd_stitch(a: argparse.Namespace) -> None:
-    cw, ch = (int(v) for v in a.cell.lower().split("x"))
+    parts = a.cell.lower().split("x")
+    if len(parts) != 2 or not all(p.strip().isdigit() and int(p) > 0 for p in parts):
+        sys.exit("--cell 要写成 宽x高(两个都是正整数): %r" % a.cell)
+    cw, ch = int(parts[0]), int(parts[1])
     tiles = []
     for where, path in a.tile:
-        row, col, edges = where.strip().split(",")
-        edges = "" if edges.strip() == "-" else edges.strip().upper()
+        bits = [bit.strip() for bit in where.split(",")]
+        if len(bits) != 3 or not all(bit.lstrip("-").isdigit() for bit in bits[:2]):
+            sys.exit("%s: 一块瓦片的位置写成 行,列,重叠的边(没有重叠的边写 -)" % where)
+        row, col, edges = bits
+        edges = "" if edges == "-" else edges.upper()
         if set(edges) - set("LRTB"):
             sys.exit("%s: 重叠的边只能是 L R T B 里的几个, 没有写 -" % where)
-        im = Image.open(path).convert("RGB")
+        try:
+            im = Image.open(path).convert("RGB")
+        except OSError as error:    # 没有这个文件 / 不是一张图
+            sys.exit("%s: %s" % (path, error))
         need = (cw + a.overlap * (("L" in edges) + ("R" in edges)), ch + a.overlap * (("T" in edges) + ("B" in edges)))
         if im.size != need:
             sys.exit("%s: %s一块应该是 %dx%d, 这张是 %dx%d" % (path, ("带 %s 的" % edges) if edges else "不重叠的", need[0], need[1], im.size[0], im.size[1]))

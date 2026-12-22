@@ -140,6 +140,10 @@ def main():
             (('stitch', 'x.png', '--cell', '%dx%d' % (W, H), '--overlap', str(O), '--tile', '0,0,-', a0, '--tile', '1,1,-', a0), '还没有瓦片'),
             (('stitch', 'x.png', '--cell', '%dx%d' % (W, H), '--overlap', str(O), '--tile', '0,0,X', a0), '只能是 L R T B'),
             (('paste', path('three_map.png'), path('band.png'), '7000', '0'), '超出了大图的范围'),
+            (('stitch', 'x.png', '--cell', '2048', '--overlap', str(O), '--tile', '0,0,-', a0), '宽x高'),
+            (('stitch', 'x.png', '--cell', 'axb', '--overlap', str(O), '--tile', '0,0,-', a0), '宽x高'),
+            (('stitch', 'x.png', '--cell', '%dx%d' % (W, H), '--overlap', str(O), '--tile', '0,0', a0), '行,列,重叠的边'),
+            (('stitch', 'x.png', '--cell', '%dx%d' % (W, H), '--overlap', str(O), '--tile', '0,0,-', path('no-such-tile.png')), 'no-such-tile.png'),
         ]
         for cmd, needle in errs:
             r = run(*cmd)

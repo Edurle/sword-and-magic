@@ -1646,6 +1646,11 @@ func _test_death_respawn() -> void:
 	player.died.connect(func(_entity: Entity) -> void: player_deaths[0] += 1)
 	var biter := _spawn_monster(main, "slime", Vector2(455, 416))
 	biter.facing = -1
+	# 带着增益死: 复活之后增益没了(同读档, 见 Player 的文件头)
+	var ward := SkillDef.Scaled.new()
+	ward.base = 10.0
+	player._apply_buff(_test_buff("respawn_ward", {"atk": ward}), 1)
+	var buffed := player.buffs().has("respawn_ward")
 	player.hp = 1
 	player.mp = 5.0
 	await _step(2)
@@ -1655,6 +1660,7 @@ func _test_death_respawn() -> void:
 	await _step(110)
 	_check(not player.is_dead() and player.hp == player.max_hp and player.mp == float(player.max_mp),
 		"RESPAWN: the player revives with full HP and MP 1.6s later, like a coin in DNF (hp=%d, mp=%.1f)" % [player.hp, player.mp])
+	_check(buffed and player.buffs().is_empty(), "RESPAWN: a buff that was on when the player died is gone after the revive, the same as when a save is loaded")
 	_check(player.global_position.distance_to(_at(main, Vector2(640, 464))) < 0.01,
 		"RESPAWN: the player revives where it entered the room, i.e. the room centre (%.1f, %.1f)" % [player.global_position.x, player.global_position.y])
 	await _drop(main)

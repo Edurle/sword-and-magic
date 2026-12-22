@@ -35,6 +35,8 @@ func _init() -> void:
 
 ## 换成跟着 value(null = 收起来)。还是同一只时只重画(生命每帧都可能变), 换了才重新摆
 func set_monster(value: Monster) -> void:
+	if not is_instance_valid(value) and not is_instance_valid(monster):
+		return   # 一直没有跟着的怪(整条收着): 界面每帧都设一遍, 不用重新摆
 	var same := is_instance_valid(value) and is_instance_valid(monster) and monster == value
 	monster = value
 	visible = is_instance_valid(monster)

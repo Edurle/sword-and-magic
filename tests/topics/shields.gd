@@ -1905,7 +1905,7 @@ func _test_shield_sources_config() -> void:
 	_check(CharacterDB.shield_rank_text(_kept(MAGIC, 100), 1, 1) == "Absorbs 100 magic damage  ·  no control / debuff from magic hits  ·  no magic damage over time" and CharacterDB.shield_rank_text(_kept(PHYSICAL, 200, 1, 0.0, 0.0, true, 2), 1, 1) == "Blocks 2 physical hits  ·  Super Armor  ·  when hit",
 		"LASTING TEXT: shield_rank_text is the shield's line (as the buff tooltips always wrote it) plus the lasting part - nothing added for a plain one")
 
-	# ---- 装备: 穿着就生效的护盾(常驻的); 盾值是固定的数(不能写成对); 对象里多写的三个同上; 别的类型写了不算
+	# ---- 装备: 穿着就生效的护盾(常驻的); 盾值是固定的数(不能写成对); 对象里多写的三个同上; 别的类型写了不算(报一条不认识的字段)
 	var icon := "res://icon.svg"
 	var gear := func(id: String, slot: String, extra := {}) -> Dictionary:
 		var raw := {"id": id, "name": id.capitalize(), "type": "equipment", "slot": slot, "level": 1, "rarity": "common", "icon": "res://icon.svg"}
@@ -1928,7 +1928,7 @@ func _test_shield_sources_config() -> void:
 	})
 	ItemDB._loaded = true
 	var ibad := ItemDB.errors
-	_check(ItemDB.ids().size() == 6 and ibad.size() == 4 and _reports(ibad, "道具 'v_pair' 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '[100, 20]'")
+	_check(ItemDB.ids().size() == 6 and ibad.size() == 5 and _reports(ibad, "道具 'v_potion' 里有不认识的字段 'shield'") and _reports(ibad, "道具 'v_pair' 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '[100, 20]'")
 		and _reports(ibad, "道具 'v_bad' 的 shield 的 time 要是一个大于 0 的数(护盾挂上之后持续几秒; 不写 = 没有时间限制): '-1'")
 		and _reports(ibad, "道具 'v_bad' 的 shield 的 on 只能是 hit(挨了一下才挂上; 不写 = 来源生效 / 冷却一完就挂): 'attack'")
 		and _reports(ibad, "道具 'v_broken' 的 shield 的 amount 要是一个大于 0 的数(盾值: 护盾一共能吸收多少伤害): '0'"),

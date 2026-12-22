@@ -29,8 +29,12 @@ extends RefCounted
 ##     spine 可选(只有装备, 任务 53): 穿在身上时人物的 Spine 骨架换什么—— {"slot": "weapon", "attachment": "axe"} 把槽位 slot 上的图换成 attachment,
 ##            {"skin": "axe"} 换整套皮肤。人物是精灵图的用不上; 骨架里没有这个槽位 / 图 / 皮肤时穿上什么都不换(不报错: 骨架是按职业换的)
 ##     max_stack 可选: 不填时装备 1、其它 999; 装备只能是 1(一件一格, 强化等级 / 耐久记在这一格上, 见 ItemStack)
+##     price 可选: 商店收它的价钱, >= 0 的整数, 不写 0; 写坏了(负的 / 不是数)报一条、按 0 算
+##     不认识的字段报出来、当没写它(拼错的字段名, 或者写在不对的类型上——比如给消耗品写了 slot / shield): 道具都能写的之外,
+##            装备多出 slot / level / stats / set / durability / spine / shield / attack_element / monster_drop, 消耗品多出 effect, 材料没有多的
+##     stats / sets 的 bonuses 里属性的值得是数: 不是的那一条不收(报一条)
 ##   starter   开局礼包: {"equipped": {部位 id: 物品 id}, "bag": [{"id": ..., "count": ...}], "quick": [{"id": ..., "count": ...}], "gold": 150}
-##             gold 可选, 开局带多少金币(规则见 Inventory)
+##             gold 可选, 开局带多少金币(规则见 Inventory)。quick 一格就是一堆: count 超过堆叠上限的按上限放, 项数超过快捷栏格数的多的不放(都报出来)
 ##   sets      套装, 每个一份: {"id": "scout", "name": "Scout's Kit", "bonuses": [{"pieces": 2, "stats": {"move_speed": 3}}]}
 ##             穿着同一个套装、没磨损的部件到了 pieces 件, 那一档的 stats 就生效(累加; 见 Inventory.stat_totals); 道具用 set 指过来
 ##   inventory 物品栏的格子: {"open_rows": 3} 每一页一开始开着几行(最多几行是 Inventory.TAB_GRID), 后面的行锁着,
@@ -137,6 +141,10 @@ const RANK_RARE := 2
 const RANK_EPIC := 4
 ## 物品类型(ItemDef.Type 的顺序): 配置里的写法 / 界面上的叫法 / 物品栏对应的页
 const TYPE_IDS := ["equipment", "consumable", "material"]
+## 道具条目上能写的字段(拼错的字段名报出来, 不悄悄忽略, 见 _check_keys): 三种道具都能写的, 加上装备 / 消耗品各自能写的(材料只有前一种)
+const ITEM_KEYS := ["id", "name", "type", "rarity", "icon", "desc", "price", "cooldown", "drop", "icon_crop", "sound", "max_stack"]
+const EQUIPMENT_KEYS := ["slot", "level", "stats", "set", "durability", "spine", "shield", "attack_element", "monster_drop"]
+const CONSUMABLE_KEYS := ["effect"]
 const TYPE_NAMES := ["Equipment", "Consumable", "Material"]
 const PATH := "res://data/items.json"
 ## 消耗品 / 材料不写 max_stack 时的堆叠上限
@@ -162,14 +170,14 @@ static func ensure_loaded() -> void:
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if not (data is Dictionary):
-		_fail("%s 不是一个 JSON 对象" % PATH)
-		return
-	_parse(data)
+	else:
+		var data = JSON.parse_string(f.get_as_text())
+		if not (data is Dictionary):
+			_fail("%s 不是一个 JSON 对象" % PATH)
+		else:
+			_parse(data)
 	for e in errors:
-		push_warning("ItemDB: " + e)
+		push_warning("ItemDB: " + e)   # 读不到文件 / 不是对象的也要打出来, 所以不提前 return
 
 static func _fail(msg: String) -> void:
 	errors.append(msg)
@@ -193,6 +201,10 @@ static func _list(data: Dictionary, key: String) -> Array:
 		_fail("缺少 %s(应该是一个数组)" % key)
 		return []
 	return v
+
+## v 是不是一个数(JSON 里的数字读进来都是 float; 布尔 / 字符串不算——float("abc") 是 0、float(true) 是 1, 悄悄变了个值)
+static func _is_number(v) -> bool:
+	return (v is int or v is float) and is_finite(float(v))
 
 ## 字典里有没有不认识的键(拼错字段名时不会被悄悄忽略)
 static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
@@ -339,6 +351,11 @@ static func _check_starter_list(v, key: String, quick_only: bool) -> void:
 		var def := _find_item(str(e["id"]))
 		if quick_only and def.type != ItemDef.Type.CONSUMABLE:
 			_fail("开局礼包: 快捷栏只能放消耗品: '%s'" % def.id)
+		# 快捷栏一格就是一堆: 个数不能超过堆叠上限(物品栏的 add 会拆堆, 快捷栏是直接塞进去的)
+		if quick_only and int(e.get("count", 1)) > def.max_stack:
+			_fail("开局礼包: 快捷栏里 '%s' 给了 %d 个, 一格最多放 %d 个: 先按上限放" % [def.id, int(e.get("count", 1)), def.max_stack])
+	if quick_only and v.size() > Inventory.QUICK_SIZE:
+		_fail("开局礼包: 快捷栏只有 %d 格, starter.%s 写了 %d 项, 多的不放" % [Inventory.QUICK_SIZE, key, v.size()])
 
 ## 一个套装: {id, name, bonuses}。id / name 缺了、一档效果都没有返回 null; 写坏的那一档丢掉
 static func _parse_set(raw: Dictionary) -> ItemSet:
@@ -369,10 +386,12 @@ static func _parse_set(raw: Dictionary) -> ItemSet:
 			continue
 		var parsed := {}
 		for k in stats:
-			if STAT_INFO.has(k):
+			if not STAT_INFO.has(k):
+				_fail("%s 的 pieces = %d 那一档: 不认识的属性 '%s'(可以用的是 %s)" % [where, int(b["pieces"]), str(k), str(STAT_INFO.keys())])
+			elif _is_number(stats[k]):
 				parsed[k] = float(stats[k])
 			else:
-				_fail("%s 的 pieces = %d 那一档: 不认识的属性 '%s'(可以用的是 %s)" % [where, int(b["pieces"]), str(k), str(STAT_INFO.keys())])
+				_fail("%s 的 pieces = %d 那一档: 属性 '%s' 的值要是一个数: '%s'" % [where, int(b["pieces"]), str(k), str(stats[k])])
 		if parsed.is_empty():
 			continue
 		last = int(b["pieces"])
@@ -387,12 +406,15 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 	def.rarity = str(raw.get("rarity", ""))
 	def.icon = str(raw.get("icon", ""))
 	def.desc = str(raw.get("desc", ""))
-	def.price = int(raw.get("price", 0))
+	var price_ok := whole_number(raw.get("price", 0), 0)
+	def.price = int(raw.get("price", 0)) if price_ok else 0
 	def.cooldown = float(raw.get("cooldown", 0.0))
 	var where := "道具 '%s'" % (def.id if def.id != "" else str(raw))
 	if def.id == "" or def.display_name == "":
 		_fail("%s: 要有 id 和 name" % where)
 		return
+	if not price_ok:
+		_fail("%s: price 要是一个 >= 0 的整数(商店收它的价钱; 不写 = 0; 负数的话商店等于白送): '%s', 先按 0 算" % [where, str(raw.get("price"))])
 	if _items.has(def.id):
 		_fail("%s: id 重复了" % where)
 		return
@@ -426,6 +448,8 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 		_fail("%s: type 只能是 %s" % [where, str(TYPE_IDS)])
 		return
 	def.type = type_index as ItemDef.Type
+	var own_keys: Array = EQUIPMENT_KEYS if def.type == ItemDef.Type.EQUIPMENT else (CONSUMABLE_KEYS if def.type == ItemDef.Type.CONSUMABLE else [])
+	_check_keys(raw, ITEM_KEYS + own_keys, where)   # 拼错的字段名 / 写在不对的类型上的字段(比如给消耗品写了 slot)报出来
 	match def.type:
 		ItemDef.Type.EQUIPMENT:
 			def.slot = str(raw.get("slot", ""))
@@ -462,10 +486,12 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 				_fail("%s: stats 不是一个对象" % where)
 			else:
 				for k in stats:
-					if STAT_INFO.has(k):
+					if not STAT_INFO.has(k):
+						_fail("%s: 不认识的属性 '%s'(可以用的是 %s)" % [where, str(k), str(STAT_INFO.keys())])
+					elif _is_number(stats[k]):
 						def.stats[k] = float(stats[k])
 					else:
-						_fail("%s: 不认识的属性 '%s'(可以用的是 %s)" % [where, str(k), str(STAT_INFO.keys())])
+						_fail("%s: 属性 '%s' 的值要是一个数: '%s', 这一条不收" % [where, str(k), str(stats[k])])
 			if raw.has("shield"):
 				# 装备带的护盾(任务 81): 常驻的(穿着就生效), 盾值是固定的数(同增益药水); 对象里还能写 time / cooldown / on
 				def.shields = CharacterDB.parse_shields(raw["shield"], "%s 的 shield" % where, _fail, _shield_amount, CharacterDB.count_value.bind(_fail), true)

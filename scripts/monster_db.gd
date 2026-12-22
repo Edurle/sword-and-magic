@@ -283,22 +283,27 @@ static var _ai_dodge := true
 
 ## 怪物占不占站位(ai.posts; 某种怪自己的 ai 块里写了的用它, 见 Monster.uses_posts)
 static func ai_posts() -> bool:
+	ensure_loaded()
 	return _ai_posts
 
 ## 后来的怪去不去另一侧(ai.flank, 包抄 / 绕后)
 static func ai_flank() -> bool:
+	ensure_loaded()
 	return _ai_flank
 
 ## 站位的一排离目标的行(和上一排)多远(像素, ai.row_gap)
 static func ai_row_gap() -> float:
+	ensure_loaded()
 	return _ai_row_gap
 
 ## 目标的行上 / 下各几排站位(ai.rows)
 static func ai_rows() -> int:
+	ensure_loaded()
 	return _ai_rows
 
 ## 远程怪被逼得太近的时候斜不斜着退(ai.dodge)
 static func ai_dodge() -> bool:
+	ensure_loaded()
 	return _ai_dodge
 
 ## 第一次用到的时候读配置; 读过了就什么都不做
@@ -312,12 +317,12 @@ static func ensure_loaded() -> void:
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if not (data is Dictionary):
-		_fail("%s 不是一个 JSON 对象" % PATH)
-		return
-	_parse(data)
+	else:
+		var data = JSON.parse_string(f.get_as_text())
+		if not (data is Dictionary):
+			_fail("%s 不是一个 JSON 对象" % PATH)
+		else:
+			_parse(data)
 	for e in errors:
 		push_warning("MonsterDB: " + e)
 
@@ -329,6 +334,11 @@ static func _reset() -> void:
 	_monsters.clear()
 	errors = PackedStringArray()
 	_loaded = false
+	_ai_posts = true
+	_ai_flank = true
+	_ai_row_gap = DEFAULT_AI_ROW_GAP
+	_ai_rows = DEFAULT_AI_ROWS
+	_ai_dodge = true
 
 # ---------------------------------------------------------------- 校验用的小工具
 static func _pretty(x: float) -> String:

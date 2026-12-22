@@ -529,8 +529,9 @@ func _test_i18n_switch() -> void:
 	await _mouse_click(world_map.chip(1).get_global_rect().get_center())
 	_check(world_map.status_text() == "没解锁  ·  先通关「普通」", "I18N: the reason a difficulty is locked is translated")
 
-	# F2: 大地图开着的时候也能换(它不拦这个键); 开着的窗口、HUD 都跟着换回英文, 横幅报一下新语言
-	await _press("switch_language")
+	# F2: 大地图开着的时候也能换(它不拦这个键)——按真的按键(不是 _press 的动作事件): 大地图放不放行看的是"是不是换语言的键", 按事件的类型拦的话
+	# 真的 F2 到不了 main.gd; 开着的窗口、HUD 都跟着换回英文, 横幅报一下新语言
+	await _key_tap(KEY_F2)
 	_check(I18n.current() == "en" and hud._banner.text == "Language: English" and world_map._title.text == "WORLD MAP" and hud._player_title.text == "PLAYER" and hud.current_subtitle() == "TOWN  ·  Market Square"
 		and items._tab_buttons[0].text == "Gear" and items._sort.text == "Sort" and skills_ui._title.text == "SKILLS" and character_ui._title.text == "PLAYER" and character_ui._rows["class"]["value"] == "Swordsman",
 		"I18N: F2 switches back while the windows and the world map are open; a banner names the new language")

@@ -440,7 +440,7 @@ func _ready() -> void:
 		if arg.begins_with("--out="):
 			_out = arg.substr(6)
 		elif arg.begins_with("--part="):
-			_part = arg.substr(7)   # 只拍某一组: quests / jobs / clear / events / resources / world / shields / heat / sigils / will / art / look / spine / combo / town / digits / panel / camera / minimap / area / monsters / sorceress / cooldown / recovery / cast / underlings / triggers / ai / reach / still / effects / critfinal / reduction / shieldhits / shieldsrc / fx / elattack / kinds
+			_part = arg.substr(7)   # 只拍某一组(名字看下面的 PARTS)
 	DirAccess.make_dir_recursive_absolute(_out)
 	if _part == "monsters" or _part == "ai":
 		_real_spawns()   # 这两组用真的刷怪表(monsters 拍的是生成的怪物; ai 的 86k 拍的是游戏自己刷出来的怪怎么站位)
@@ -510,7 +510,7 @@ func _run() -> void:
 	if not _broken:
 		await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
-## 只拍一组(-- --part=...): 拍完退出
+## 只拍一组(-- --part=...): 拍完退出; 不认识的组退出码 1
 func _run_part() -> void:
 	var name: String = PARTS.get(_part, "")
 	if name.is_empty():
@@ -518,7 +518,7 @@ func _run_part() -> void:
 	else:
 		await _run_group(name)
 	if not _broken:
-		await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
+		await Sound.quit(get_tree(), 0 if not name.is_empty() else 1)   # 先把声音停了再退(退出时不报音频对象泄漏)
 
 ## 拍 name 这一组(_capture_xxx): 它在 tests/shots/ 的哪个文件里(读原文的 func 行, 不编译——哪个文件写坏了要用到它的时候才报),
 ## 那个文件第一次用到才 load; 实例挂在场景树里, 同一个文件的组共用一个实例。

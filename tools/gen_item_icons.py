@@ -117,7 +117,7 @@ def rrect(x0, y0, x1, y1, r):
     return pts
 
 
-def star(c, r_out, r_in, center, n=5, phase=-90.0):
+def star(r_out, r_in, center, n=5, phase=-90.0):
     pts = []
     for i in range(n * 2):
         a = math.radians(phase + 180.0 * i / n)
@@ -240,7 +240,7 @@ def shield(face, rim, emblem):
         pts = [(20, 5), (33, 9), (32, 21), (27, 30), (20, 36), (13, 30), (8, 21), (7, 9)]
         c.poly(pts, face)
         c.path([(20 + (x - 20) * 0.78, 20 + (y - 20) * 0.78) for x, y in pts] + [(20, 5 + (20 - 5) * 0.78)], 1.0, rim, outline=False)
-        c.poly(star(c, 7.0, 3.0, (20, 20)), emblem)
+        c.poly(star(7.0, 3.0, (20, 20)), emblem)
     return draw
 
 
@@ -269,7 +269,7 @@ def medal(ribbon_a, ribbon_b, metal, face):
         c.poly([(28, 4), (22, 4), (20, 18), (24, 20)], ribbon_b)
         c.circle((20, 26), 9.0, metal)
         c.circle((20, 26), 6.2, face, outline=False)
-        c.poly(star(c, 5.0, 2.2, (20, 26)), metal, outline=False)
+        c.poly(star(5.0, 2.2, (20, 26)), metal, outline=False)
     return draw
 
 
@@ -433,7 +433,7 @@ def book(cover, spine, emblem):
         c.poly([(33, 5), (36.5, 8.0), (37.0, 35.5), (34, 34)], IVORY)             # 书页的侧边
         c.poly([(7, 7), (33, 5), (34, 34), (8, 36)], cover)                        # 封面
         c.poly([(7, 7), (11.5, 6.7), (12.5, 35.7), (8, 36)], spine, outline=False)  # 书脊
-        c.poly(star((20.5, 21.0), 6.0, 2.6, (20.5, 21.0)), emblem)                  # 徽记
+        c.poly(star(6.0, 2.6, (20.5, 21.0)), emblem)                  # 徽记
     return draw
 
 

@@ -229,6 +229,15 @@ def lock_free():
 TOOL_WORDS = ("anim_image.py", "qwen_image.py", "anim_queue.py", "出图.sh")
 
 
+def tool_name(words):
+    """这条命令行是不是出图工具 / 批队列的(anim_image.py 这些): 是的话返回它的名字, 不是 ""。只看每个词的文件名"""
+    for word in words:
+        base = os.path.basename(word)
+        if base in TOOL_WORDS:
+            return base
+    return ""
+
+
 def foreign_tools():
     """别的出图工具 / 批队列的进程(不是这个工作进程自己起的那个): 在出图的, 或在等显卡的。它们只等 60 秒就整批停下
     (anim_image.py 的 3 次 × 20 秒), 所以这里先让它们——谁的一批在跑, 另一边等它这批出完。"""
@@ -245,8 +254,9 @@ def foreign_tools():
                 parent = next((int(line.split()[1]) for line in handle if line.startswith("PPid:")), 0)
         except (OSError, ValueError, IndexError):
             continue
-        if parent != os.getpid() and any(word.endswith(TOOL_WORDS) for word in words):
-            found.append((int(name), next(word for word in words if word.endswith(TOOL_WORDS))))
+        tool = tool_name(words)
+        if parent != os.getpid() and tool:
+            found.append((int(name), tool))
     return found
 
 
@@ -609,6 +619,11 @@ def cmd_add(args):
             print("refused: --set %s: not an option of %s (%s). Nothing was added."
                   % (unknown[0].replace("_", "-"), Path(script).name, ", ".join(sorted(table))), file=sys.stderr)
             return 2
+        if gpu_line(model, opts) <= 0:   # 出出来的像素太多: 这张永远过不了线(以前排进队里一直等)
+            print("refused: %s %s%s leaves no room under the kill line (the line for it would be %d MB): a smaller --size "
+                  "or no --hires. Nothing was added." % (model, size_text(opts), " with --hires %g" % float(opts["hires"]) if opts.get("hires") else "",
+                                                        gpu_line(model, opts)), file=sys.stderr)
+            return 2
         pairs = [(seed, out) for seed, out in zip(seeds, output_names(args.out, seeds))]
         for seed, out in pairs:
             if os.path.exists(out):
@@ -878,7 +893,7 @@ def cmd_log(args):
     except OSError:
         print("nothing in %s yet" % path)
         return 0
-    for line in lines[-args.number:]:
+    for line in lines[len(lines) - max(0, args.number):]:   # -n 0 要的是零行(以前 [-0:] 是全部)
         print(line)
     return 0
 
@@ -955,6 +970,8 @@ def draw(queue, job, backends, log, stopping, current):
     job_id = job["id"]
     if os.path.exists(job["out"]):
         return "there", "found there already", 0.0
+    if stopping["why"]:   # 停下来的信号落在工作进程查完线、还没走到这儿的那一小段里: 不起工具, 这张回队里
+        return "interrupted", stopping["why"], 0.0
     with queue.locked() as state:
         me = find(state, job_id)
         me.update(state="running", started=time.time(), tries=me.get("tries", 0) + 1, reason=None)
@@ -975,6 +992,8 @@ def draw(queue, job, backends, log, stopping, current):
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=job_log, stderr=subprocess.STDOUT,
                                 cwd=str(queue.folder), start_new_session=True)
         current["proc"] = proc
+        if stopping["why"]:   # 信号落在上面那一眼和起进程之间: 现在补上(工具收到 SIGTERM 退, 不会自己把这张出完)
+            _kill_group(proc)
         if BACKENDS[job["model"]]["watch"]:
             while proc.poll() is None and stopping["why"] is None:
                 time.sleep(WATCH)

@@ -208,7 +208,6 @@ const TREE_ROWS := 8
 ## 施放动作 / 挥砍特效的默认值
 const DEFAULT_ANIM := "attack"
 const DEFAULT_DURATION := 0.4
-const DEFAULT_FX := Color(1.0, 0.97, 0.85)
 ## 判定段里数值的默认值(和 AttackDef 一致)
 const DEFAULT_KNOCKBACK := 658.0
 const DEFAULT_LAUNCH := 0.0
@@ -302,12 +301,12 @@ static func ensure_loaded() -> void:
 	var f := FileAccess.open(PATH, FileAccess.READ)
 	if f == null:
 		_fail("读不到配置文件 %s" % PATH)
-		return
-	var data = JSON.parse_string(f.get_as_text())
-	if not (data is Dictionary):
-		_fail("%s 不是一个 JSON 对象" % PATH)
-		return
-	_parse(data)
+	else:
+		var data = JSON.parse_string(f.get_as_text())
+		if not (data is Dictionary):
+			_fail("%s 不是一个 JSON 对象" % PATH)
+		else:
+			_parse(data)
 	for e in book_errors():
 		_fail(e)
 	if not quiet:
@@ -399,7 +398,9 @@ static func _flag(v, where: String) -> bool:
 	_fail("%s 只能是 true / false: '%s'" % [where, str(v)])
 	return false
 
-## 一个 value(按等级变化的数值): 数, 或者 [base, step]。strictly = true 时每一级的值都要 > 0, 否则只要 >= min_value
+## 一个 value(按等级变化的数值): 数, 或者 [base, step]。strictly = true 时每一级的值都要 > 0, 否则只要 >= min_value。
+## 不 strictly 的写坏了(低于下限)报过之后夹回下限: 1 级的值低于下限的抬到下限, 最高级的值低于下限的把每级增量压到刚好够(中间级就都在范围内)——
+## 不夹的话伤害 < 0 成了回血、击退 < 0 成了往前拽。strictly 的只报(要 > 0 的没有合适的下限)
 static func _scaled(v, where: String, max_rank: int, min_value: float, strictly := false) -> SkillDef.Scaled:
 	var s := SkillDef.Scaled.new()
 	var two: bool = v is Array and v.size() == 2 and not (v[0] is bool or v[1] is bool) and (v[0] is int or v[0] is float) and (v[1] is int or v[1] is float)
@@ -422,6 +423,10 @@ static func _scaled(v, where: String, max_rank: int, min_value: float, strictly 
 		_number(s.base, first, min_value)
 		if max_rank > 1:
 			_number(top, last, min_value)
+		if s.base < min_value:
+			s.base = min_value
+		if max_rank > 1 and top < min_value:
+			s.step = (min_value - s.base) / float(max_rank - 1)
 	return s
 
 ## 判定段的背击 / 浮空的加成(任务 78): 同 _scaled(数, 或者 [1 级的值, 每级加多少]), 但写坏了的(负的 / 不是数: _scaled 已经报了)当没写——加成不当负的用
@@ -884,6 +889,8 @@ static func _skill_reach(def: SkillDef) -> float:
 	var most := 0.0
 	for hit in def.hits:
 		var kind: AttackDef.Kind = hit["kind"]
+		if kind == AttackDef.Kind.SUMMON:
+			continue   # 召唤物拿自己的攻击打, 这一段不算这个技能够得着多远(同 value_lines / knockdown_text); 它也没有 box / area 可量
 		var travel := float(hit["range"]) if kind == AttackDef.Kind.SHOT else (float(hit["reach"]) if kind == AttackDef.Kind.FIELD else 0.0)
 		most = maxf(most, hit_reach(kind, _hit_ground(hit), travel))
 	return most
@@ -1102,7 +1109,7 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		_fail("%s 的 hits 不是一个数组" % where)
 		hits = []
 	if hits.is_empty():
-		_fail("%s: 攻击技能至少要有一段判定 hits" % where)
+		_fail("%s: 攻击技能至少要有一段判定 hits, 先按一段什么都没写的算" % where)
 	# 上一段"占着"的时间到哪儿: 近身判定占着 from ~ to, 别的只占 from 那一瞬间
 	var last_to := 0.0
 	for i in hits.size():
@@ -1505,6 +1512,7 @@ static func _check_resource(def: SkillDef, sigils: bool, most: float) -> void:
 
 ## 进到 class_id 这一档职业的时候天生具备的技能(技能表里 granted: true、class 是它的), 按配置里的顺序
 static func granted_skills(class_id: String) -> Array[String]:
+	ensure_loaded()
 	var out: Array[String] = []
 	for id in _skills:
 		var def: SkillDef = _skills[id]
@@ -1680,11 +1688,6 @@ static func _is_command_arrows(part: String) -> bool:
 			return false
 	return true
 
-static func _arrow_of(action: String) -> String:
-	for arrow in DIR_ARROWS:
-		if DIR_ARROWS[arrow] == action:
-			return arrow
-	return "?"
 
 ## 一个按键动作在键盘上是哪个键, 显示用的名字(改了按键、换了语言, 说明都跟着变); 没有这个动作 / 没绑键盘键时是空串。
 ## 能改键的动作问 Settings(玩家改过的按键在那儿, 见 Settings.key_text), 引擎内置的动作(ui_cancel 的 Esc)现问 InputMap
@@ -1710,7 +1713,8 @@ static func slot_key(index: int) -> String:
 ## speed 是这个技能跟的那个速度的倍率(攻速 / 施放速度, 见 Player._cast_skill): 整个动作的时间轴除以它(判定跟着提前),
 ## 前冲速度乘它(冲的距离不变), AttackDef.speed 记着它、动画按它播。不写是原速。
 ## 取消点(任务 68, 后摇取消)每一段都带着(SkillDef.cancel_from / speed, INF = 不能取消): 出招中 attack_def 是当前那一段, Player._tick_recovery 直接读它的。
-## 读条(任务 70)也一样带着(SkillDef.cast_time / speed、cast_armor): 出招的时候读的是第一段上的
+## 读条(任务 70)也一样带着(SkillDef.cast_time / speed、cast_armor): 出招的时候读的是第一段上的。
+## 一段判定都没读出来的技能(没写 hits / 都不是对象: 读的时候已经报过)给一段打不出东西的: 动作照常播, 伤害 / 击退都是 0
 static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) -> AttackDef:
 	# 时间轴要除以它, 不能是 0(人物的速度夹在 0.2 以上, 这里只是兜底)
 	speed = maxf(speed, 0.01)
@@ -1775,6 +1779,27 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 		a.fx_size = def.fx_size
 		a.fx = hit.get("fx", {})
 		a.fx_hit = def.fx_hit
+		segments.append(a)
+	if segments.is_empty():
+		# 一段判定都没读出来(没写 / 都不是对象: 读的时候已经报过): 动作照常播, 判定段不留 AttackDef 的默认数值(伤害 / 击退归零, 这一招打不出东西)
+		var a := AttackDef.new()
+		a.anim = def.anim
+		a.duration = def.duration / speed
+		a.cancel_from = def.cancel_from / speed
+		a.cast_time = def.cast_time / speed
+		a.cast_armor = def.cast_armor
+		a.lunge = def.lunge * speed
+		a.speed = speed
+		a.damage = 0
+		a.knockback = 0.0
+		a.launch = 0.0
+		a.down = 0.0
+		a.hitstop = 0.0
+		a.stun = 0.0
+		a.skill = def.id
+		a.magic = def.magic
+		a.elements = def.elements.duplicate()
+		a.super_armor = def.super_armor
 		segments.append(a)
 	var first: AttackDef = segments[0]
 	for i in range(1, segments.size()):
@@ -1922,13 +1947,6 @@ static func air_line(def: SkillDef) -> Array:
 	elif def.air == SkillDef.AIR_LAND:
 		how = I18n.t("drops to the ground while casting")
 	return [{"label": I18n.t("Usable in the air"), "text": how}]
-
-## 一个点数的 "现在 (下一级)"(盾值那种不带单位的数, 按语言写好小数点和千分位, 见 I18n.num)
-static func _pair_num(s: SkillDef.Scaled, now: int, max_rank: int) -> String:
-	var text := I18n.num(s.at(now))
-	if now < max_rank:
-		text += "  (%s)" % I18n.num(s.at(now + 1))
-	return text
 
 ## 一个数值的 "现在 (下一级)"。fmt 是带一个占位符的显示文字(翻译键; 纯数字的不用翻译)
 static func _pair(s: SkillDef.Scaled, now: int, max_rank: int, fmt: String) -> String:

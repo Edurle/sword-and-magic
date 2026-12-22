@@ -410,7 +410,7 @@ func apply_starter(kit: Dictionary) -> void:
 		for i in mini(quick_list.size(), QUICK_SIZE):
 			var def := ItemDB.item(str(quick_list[i].get("id", "")))
 			if def != null and def.type == ItemDef.Type.CONSUMABLE:
-				quick[i] = ItemStack.new(def, int(quick_list[i].get("count", 1)))
+				quick[i] = ItemStack.new(def, mini(int(quick_list[i].get("count", 1)), def.max_stack))   # 一格最多一堆的上限(写多了 ItemDB 已经报过)
 	# 开局带的钱(配置写错的地方 ItemDB 读的时候已经报过了)
 	if ItemDB.whole_number(kit.get("gold", 0), 0):
 		add_gold(int(kit.get("gold", 0)))
@@ -483,6 +483,36 @@ func room_for(def: ItemDef) -> int:
 		elif def.stacks_with(s.def):
 			n += def.max_stack - s.count
 	return n
+
+## 这几条产物(每条 {"id", "max"})按最多个数算, 一起放不放得下: 每一种先并进物品栏里已有的堆, 余下的各开新格, 一页里要开的新格不能比那一页的空格多。
+## 不能逐种各查一遍 room_for: 两种产物都没有现成的堆、材料页只剩一格空的时候, 那一格被算了两遍、两种都放行, 第二种放不下就被悄悄丢了
+func _fits_all(outputs: Array[Dictionary]) -> bool:
+	var free := {}    # 页 -> 空着几格
+	for tab in bag:
+		var empty := 0
+		for i in _capacity():
+			if bag[tab][i] == null:
+				empty += 1
+		free[tab] = empty
+	var fresh := {}   # 页 -> 这几条产物一共要开几个新格
+	for o in outputs:
+		var def := ItemDB.item(str(o["id"]))
+		if def == null:
+			return false
+		var tab := ItemDB.tab_of(def)
+		var left := int(o["max"])
+		for i in _capacity():
+			var s: ItemStack = bag[tab][i]
+			if s != null and def.stacks_with(s.def):
+				left -= mini(left, def.max_stack - s.count)
+				if left <= 0:
+					break
+		if left > 0:
+			fresh[tab] = int(fresh.get(tab, 0)) + ceili(float(left) / float(def.max_stack))
+	for tab in fresh:
+		if int(fresh[tab]) > int(free.get(tab, 0)):
+			return false
+	return true
 
 ## 从商店 shop_id 买第 index 件货 count 个(单价 x count 金币)。钱不够(NO_GOLD)/ 物品栏放不下这么多(NO_ROOM)时什么都不改;
 ## 没有这件货 NO_SUCH_THING。买到的都是新的(没强化、满耐久)
@@ -794,14 +824,14 @@ func ticket_count(kind: int) -> int:
 	return count_of(id) if id != "" else 0
 
 ## 把 ref 那一格物品栏里的装备拆成材料(按稀有度的产物表, 见 GearDB): 只收物品栏装备页里的(身上的先脱下来)、配了产物表的,
-## 别的什么都不改(CANNOT)。物品栏放不下每一种产物"最多个数"时不拆(NO_ROOM)。返回 {"result": Forge, "got": {材料 id: 个数}}
+## 别的什么都不改(CANNOT)。物品栏放不下每一种产物"最多个数"时不拆(NO_ROOM; 几种产物合起来算, 见 _fits_all)。
+## 返回 {"result": Forge, "got": {材料 id: 个数}}
 func disassemble(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 	var s := stack_at(ref)
 	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or ref.container != Ref.BAG or not GearDB.can_disassemble(s.def):
 		return {"result": Forge.CANNOT, "got": {}}
-	for o in GearDB.disassemble_outputs(s.def):
-		if room_for(ItemDB.item(str(o["id"]))) < int(o["max"]):
-			return {"result": Forge.NO_ROOM, "got": {}}
+	if not _fits_all(GearDB.disassemble_outputs(s.def)):
+		return {"result": Forge.NO_ROOM, "got": {}}
 	var got := GearDB.disassemble_roll(s.def, rng)
 	_put(ref, null)
 	for id in got:

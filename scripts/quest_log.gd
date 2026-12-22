@@ -415,20 +415,33 @@ func achievement_progress(a: AchievementDef, player: Player) -> int:
 func stage() -> int:
 	return AchievementDB.stage_for(points)
 
-## 还没达成、条件够了的成就达成: 加分、发奖、发 achievement_unlocked; 分到了更高的一档发 stage_changed。
-## 发的经验可能让人物升级、别的成就跟着够条件, 所以升了级再看一遍
+## 还没达成、条件够了的成就达成: 加分、发奖、发 achievement_unlocked; 分到了更高的一档发 stage_changed(一次检查只发一次)。
+## 发的经验可能让人物升级、别的成就跟着够条件(比如到 10 级的那一条), 所以升了级再看一遍, 再看时又升级了的接着看。
+## 发奖的时候人物升了级, Game 会再调一遍 check(Game._on_leveled_up), 那一遍是重入: 它什么都不做, 只记下"再看一遍", 由正在跑的这一遍看完这一轮再看——
+## 不然里外各发一遍 stage_changed, 升级型成就正好过档的那一次横幅出两条
+var _checking := false
+var _again := false
+
 func _check_achievements(player: Player) -> void:
+	if _checking:
+		_again = true
+		return
+	_checking = true
 	var before := stage()
 	var level := player.level
-	for a in AchievementDB.achievements():
-		if achieved.has(a.id) or achievement_progress(a, player) < a.goal.need():
-			continue
-		achieved[a.id] = true
-		points += a.points
-		_grant(a.rewards, player)
-		achievement_unlocked.emit(a)
-	if player.level != level:
-		_check_achievements(player)
+	while true:
+		_again = false
+		for a in AchievementDB.achievements():
+			if achieved.has(a.id) or achievement_progress(a, player) < a.goal.need():
+				continue
+			achieved[a.id] = true
+			points += a.points
+			_grant(a.rewards, player)
+			achievement_unlocked.emit(a)
+		if player.level == level and not _again:
+			break
+		level = player.level
+	_checking = false
 	if stage() != before:
 		stage_changed.emit(stage())
 

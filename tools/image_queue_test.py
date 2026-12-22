@@ -486,6 +486,19 @@ def main_tests():
     code2, out2, err2 = run("log", "-n", "500")
     check("log: 工作进程的流水(要几行给几行)", code == 0 and len([line for line in out.splitlines() if line.strip()]) == 5
           and code2 == 0 and "worker started" in out2 and "#3 done" in out2)
+    code3, out3, err3 = run("log", "-n", "0")
+    check("log -n 0: 零行(以前 [-0:] 把整个流水都打出来)", code3 == 0 and out3.strip() == "")
+    # 别的出图工具认不认得出: 只看命令行里每个词的文件名
+    tool = load(SCRIPT)
+    check("foreign_tools: 认得出路径里的 / bash 起的出图工具, 名字像的不算(not_anim_image.py、--out=anim_image.py)",
+          tool.tool_name(["python", "/somewhere/tools/anim_image.py", "a.png"]) == "anim_image.py" and tool.tool_name(["bash", "出图.sh"]) == "出图.sh"
+          and tool.tool_name(["/usr/bin/python3", "qwen_image.py", "--prompt", "x"]) == "qwen_image.py"
+          and tool.tool_name(["python", "not_anim_image.py"]) == "" and tool.tool_name(["python", "x.py", "--out=anim_image.py"]) == "")
+    # 显存线算出来 <= 0 的(出出来的像素太多): 这张永远过不了线, add 的时候就拒
+    huge = tool.gpu_line("animagine", {"size": "4096x4096"})
+    code, out, err = add("--model", "animagine", "--size", "4096x4096", "--prompt", "x", "--out", path("原图", "huge.png"), "--no-start")
+    check("add: 出出来的像素太多、显存线算出来 <= 0 的拒绝(以前排进队里一直等)", huge <= 0 and code == 2 and "leaves no room" in err
+          and "4096x4096" in err and states() == ["done", "done", "done"])
 
 
 if __name__ == "__main__":

@@ -485,8 +485,6 @@ func _hud_label(main: Node2D, key: String) -> String:
 	var labels: Dictionary = main.get_node("HUD")._labels
 	return labels[key].text if labels.has(key) else "<no label %s>" % key
 
-## 把 character.json 读出来, 把其中的 special 换成传进来的那一块(erase = true 时去掉这一块), 直接喂给 CharacterDB。
-## 用完要 CharacterDB._reset() 再 ensure_loaded(), 不然污染后面的测试
 ## 把职业表里基础职业(排最前面的那一档)的 special 换成这一块(erase = true 时哪一档都不写), 重读一遍:
 ## 测特殊能力条写坏了 / 没有的时候的样子。别的档都拿掉, 沿链继承基础职业的那一条
 func _use_class_special(special: Variant, erase := false) -> void:

@@ -2186,6 +2186,25 @@ func _test_quests_rules() -> void:
 	quests.points -= 1
 	_check(rechecked and quests.count("kill:") >= 100, "ACHIEVEMENTS: the exp an achievement gives may level the character up - the achievements are checked again afterwards; an achievement's progress never exceeds what it needs")
 
+	# --- 一次检查里发经验的成就正好把人物升到 10 级、升级型成就正好过档(升了级 Game 还会再调一遍 check): stage_changed 只发一次, 横幅不出两条
+	await _drop(main)
+	main = await _spawn()
+	game = _game(main)
+	player = _player(main)
+	quests = player.quests
+	var stages3: Array = []
+	quests.stage_changed.connect(func(stage: int) -> void: stages3.append(stage))
+	player.level = 9
+	player.exp = CharacterDB.exp_to_next(9) - 100   # 再得 100 经验(正好是 slayer_1 给的)就到 10 级
+	quests.note("clear:", 10, player)   # dungeon_clear_10: 20 点
+	quests.note_all(["kill_rank:boss"], 3, player)   # boss_slayer: 20 点 -> 过了第一档(30)
+	quests.note("break:", 20, player)   # breaker_1: 10 点
+	quests.note("loot:", 50, player)   # hoarder: 10 点: 一共 60 点, 还在第一档
+	var sixty: bool = quests.points == 60 and quests.stage() == 1 and stages3 == [1] and player.level == 9
+	quests.note("kill:", 10, player)   # slayer_1: 10 点 + 100 经验 -> 升到 10 级 -> level_10 再加 30 点 = 100, 过了第二档(80)
+	_check(sixty and player.level == 10 and quests.points == 100 and quests.stage() == 2 and stages3 == [1, 2],
+		"ACHIEVEMENTS: when the exp of one achievement levels the player up and the level achievement then crosses a stage, stage_changed fires once for that crossing (it fired twice: once from Game's check on level-up, once from the check already running)  %s  [sixty %s, Lv.%d, %d points, stage %d, achieved %s]" % [str(stages3), str(sixty), player.level, quests.points, quests.stage(), str(quests.achieved.keys())])
+
 	# --- QuestLog.apply_save 自己也认得出坏的(不靠着 SaveDB 先校验过)
 	var bare := QuestLog.new()
 	bare.apply_save({"active": {"slime_hunt": 5, "nope": {"since": [1], "tracked": true}, "gel_for_the_smith": {"since": "x", "tracked": 1}},

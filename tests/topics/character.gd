@@ -661,8 +661,8 @@ func _test_special_config() -> void:
 		and _reports(bad_skills, "技能 'negative' 的 special 在 1 级的值 要是一个 >= 0 的数"),
 		"SKILL VALIDATION: a cost above the gauge's cap (Ranks needs 130 at its top rank) and a negative cost are each reported  %s" % str(bad_skills))
 	_check(SkillDB.skill("pays").special.at(1) == 50.0 and SkillDB.skill("ranks").special.at(5) == 130.0 and SkillDB.skill("cheers").special.at(1) == 30.0
-		and SkillDB.skill("negative").special.at(1) == -5.0 and SkillDB.skill("on_passive").special.at(1) == 0.0,
-		"SKILL VALIDATION: well-formed costs are kept as written (a negative one is reported, not quietly changed); like mp / cooldown, special on a passive is ignored and leaves no cost")
+		and SkillDB.skill("negative").special.at(1) == 0.0 and SkillDB.skill("on_passive").special.at(1) == 0.0,
+		"SKILL VALIDATION: well-formed costs are kept as written (a negative one is reported and held at 0); like mp / cooldown, special on a passive is ignored and leaves no cost")
 	# 哪一档职业都没有特殊能力条, 却有技能要消耗它: 那些技能永远放不出来, 一个技能报一处
 	_use_class_special({}, true)
 	SkillDB._reset()

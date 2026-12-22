@@ -46,6 +46,10 @@ class FakeArk(http.server.BaseHTTPRequestHandler):
         root = 'http://127.0.0.1:%d' % SERVER.server_port
         if 'FAIL400' in prompt:
             answer, status = {'error': {'code': 'InvalidParameter', 'message': 'The size you asked for is rejected'}}, 400
+        elif 'FAILNOPIC' in prompt:
+            answer, status = {'model': 'fake', 'created': 1, 'data': [{'size': '64x48'}]}, 200          # 回执里没有图(既没 url 也没 b64)
+        elif 'FAILDL' in prompt:
+            answer, status = {'model': 'fake', 'created': 1, 'data': [{'url': root + '/missing.png', 'size': '64x48'}]}, 200   # 图的链接取不下来
         elif SEEN[-1]['body'].get('layer_decomposition'):
             flame = {'url': root + '/layer_2.png', 'size': '640x480', 'output_format': 'png', 'z_index': 2,
                      'bounding_box': {'absolute': [1600, 0, 2240, 480], 'normalized': [625, 0, 875, 333]},
@@ -234,6 +238,24 @@ def main():
           and 'HTTP 400' in r.stderr and 'The size you asked for is rejected' in r.stderr and 'Traceback' not in r.stderr)
     error = json.load(open(os.path.join(cards, 'error.png.meta.json'), encoding='utf-8'))
     check('meta.json 记着方舟的报错', error.get('http') == 400 and (error.get('error') or {}).get('code') == 'InvalidParameter')
+    r = run(path('nopic.png'), '--size', '1024x1024', '--prompt', 'FAILNOPIC', *common)
+    nopic = json.load(open(os.path.join(cards, 'nopic.png.meta.json'), encoding='utf-8')) if os.path.exists(os.path.join(cards, 'nopic.png.meta.json')) else {}
+    check('回执里没有图(既没 url 也没 b64): 退出码 1、没有图、没有 traceback; meta.json 和台账照记(这一回花了钱)',
+          r.returncode == 1 and not os.path.exists(path('nopic.png')) and 'Traceback' not in (r.stderr + r.stdout)
+          and nopic.get('http') == 200 and 'neither url nor b64_json' in str(nopic.get('error')) and 'neither url nor b64_json' in r.stderr)
+    r = run(path('nodl.png'), '--size', '1024x1024', '--prompt', 'FAILDL', *common)
+    nodl = json.load(open(os.path.join(cards, 'nodl.png.meta.json'), encoding='utf-8')) if os.path.exists(os.path.join(cards, 'nodl.png.meta.json')) else {}
+    check('图的链接取不下来(三遍都不行): 退出码 1、没有图、没有 traceback; 说回执留着(里面有图的链接), meta.json 和台账照记',
+          r.returncode == 1 and not os.path.exists(path('nodl.png')) and 'Traceback' not in (r.stderr + r.stdout)
+          and 'could not download' in r.stderr and "with the picture's link" in r.stderr and os.path.exists(os.path.join(cards, 'nodl.png.response.json'))
+          and nodl.get('http') == 200 and 'could not download' in str(nodl.get('error')))
+    calls_dl = len(SEEN)
+    r = run(path('noprompt.png'), '--size', '1024x1024', '--prompt-file', path('no-such-file.txt'), *common)
+    check('--prompt-file 指的文件没有: 拒绝(以前带着 traceback 退)', refused(r, 'No such file') and len(SEEN) == calls_dl)
+    with open(path('corrupt.png'), 'wb') as handle:
+        handle.write(b'this is not a picture')
+    r = run(path('nocorrupt.png'), '--split-layers', '--ref', path('corrupt.png'), '--ledger', ledger, '--sidecar-dir', cards, '--url', url)
+    check('要拆的图不是一张图: 拒绝(以前带着 traceback 退)', refused(r, 'identify image') and len(SEEN) == calls_dl)
 
     # ---------------------------------------------------------------- 图层拆分(--split-layers: 一张输入图 -> 底图 + 带透明通道的图层)
     # 输入图 2560x1440: 深灰的底, 红块在 (320, 480) ~ (1600, 1440), 绿块在 (1600, 0) ~ (2240, 480) —— 正好是假方舟回的底图和两个图层的边框(同尺寸, 不走缩放)

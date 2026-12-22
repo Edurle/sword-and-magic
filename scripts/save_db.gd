@@ -434,16 +434,17 @@ static func _inventory(src: Dictionary) -> Dictionary:
 			var count := 1
 			if e.has("count"):
 				count = _whole(e["count"], "回购列表里 %s 的个数" % def.id, 1, def.max_stack, 1)
-			var total := 0
-			if e.has("total"):
-				total = _whole(e["total"], "回购列表里 %s 卖得了多少" % def.id, 0, CAP, 0)
-				# 个数和价钱是上面算过的; _stack 只管把强化等级 / 耐久带上(个数不喂给它, 免得报两遍)
-				var bare: Dictionary = (e as Dictionary).duplicate()
-				bare.erase("count")
-				var entry: Dictionary = _stack(bare, "回购列表里 %s" % def.id)
-				entry["count"] = count
-				entry["total"] = total
-				kept.append(entry)
+			if not e.has("total"):
+				_fail("回购列表里 %s 没写卖得了多少(total), 丢掉" % def.id)
+				continue
+			var total := _whole(e["total"], "回购列表里 %s 卖得了多少" % def.id, 0, CAP, 0)
+			# 个数和价钱是上面算过的; _stack 只管把强化等级 / 耐久带上(个数不喂给它, 免得报两遍)
+			var bare: Dictionary = (e as Dictionary).duplicate()
+			bare.erase("count")
+			var entry: Dictionary = _stack(bare, "回购列表里 %s" % def.id)
+			entry["count"] = count
+			entry["total"] = total
+			kept.append(entry)
 		if list.size() > ShopDB.buyback_max():
 			_fail("商店 '%s' 的回购列表有 %d 条, 只留最新的 %d 条" % [str(shop_id), list.size(), ShopDB.buyback_max()])
 			kept = kept.slice(0, ShopDB.buyback_max())

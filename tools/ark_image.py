@@ -353,10 +353,14 @@ def run(args):
                 args.width, args.height = picture.size
             check_size(args.width, args.height, args.max_side, args.max_pixels)
             image_url = file_data_url(args.ref[0])
-        except ValueError as error:
+        except (ValueError, OSError) as error:   # OSError: 那个文件不是一张图(PIL 认不出来)
             print("refused: %s. Nothing was asked for." % error, file=sys.stderr)
             return 2
-    prompt = (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else (args.prompt or "")).strip()
+    try:
+        prompt = (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else (args.prompt or "")).strip()
+    except OSError as error:
+        print("refused: %s. Nothing was asked for." % error, file=sys.stderr)
+        return 2
     if not prompt and not split:
         print("refused: the prompt is empty. Nothing was asked for.", file=sys.stderr)
         return 2
@@ -420,30 +424,38 @@ def run(args):
             code = 1
         else:
             first = items[0]
-            picture = picture_bytes(first)
-            if picture is None:
+            picture = None
+            try:
+                picture = picture_bytes(first)   # 链接取不下来 / b64 是坏的: 这一回已经花了钱, 照下面记进 meta 和台账, 不带着 traceback 退
+            except (RuntimeError, OSError, ValueError) as error:
+                meta["error"] = "the picture could not be got from the answer: %s" % error
+                print("failed: %s The answer%s is kept in %s" % (meta["error"], " (with the picture's link)" if first.get("url") else "",
+                                                                 str(stem) + ".response.json"), file=sys.stderr)
+                code = 1
+            if picture is None and code == 0:
                 meta["error"] = "the answer holds neither url nor b64_json"
                 print("failed: %s" % meta["error"], file=sys.stderr)
-                return 1
-            out.parent.mkdir(parents=True, exist_ok=True)
-            temporary = out.with_name(out.name + ".part")
-            temporary.write_bytes(picture)
-            os.replace(temporary, out)
-            width, height, mode, transparent = picture_facts(picture)
-            meta.update({"file": str(out), "pixels": [width, height], "mode": mode, "transparent pixels": transparent,
-                         "bytes": len(picture), "reported": first.get("size"),
-                         "usage": answer.get("usage"), "pictures in the answer": len(items)})
-            print("saved %s  %dx%d %s  %d bytes  HTTP %d in %.1f s%s"
-                  % (out, width, height, mode, len(picture), status, seconds,
-                     "  (%d fully transparent px)" % transparent if transparent else ""))
-            if (width, height) != (args.width, args.height):
-                print("note: the picture is %dx%d, %dx%d was asked for." % (width, height, args.width, args.height))
-            if max(width, height) > args.max_side or width * height > args.max_pixels:
-                print("note: the picture is over the cap (%d px a side, %d pixels)." % (args.max_side, args.max_pixels))
-            if split:
-                code = save_layers(out, items, args.ref[0], meta)
-            elif len(items) > 1:
-                print("note: the answer holds %d pictures; only the first one was kept." % len(items))
+                code = 1
+            if picture is not None:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                temporary = out.with_name(out.name + ".part")
+                temporary.write_bytes(picture)
+                os.replace(temporary, out)
+                width, height, mode, transparent = picture_facts(picture)
+                meta.update({"file": str(out), "pixels": [width, height], "mode": mode, "transparent pixels": transparent,
+                             "bytes": len(picture), "reported": first.get("size"),
+                             "usage": answer.get("usage"), "pictures in the answer": len(items)})
+                print("saved %s  %dx%d %s  %d bytes  HTTP %d in %.1f s%s"
+                      % (out, width, height, mode, len(picture), status, seconds,
+                         "  (%d fully transparent px)" % transparent if transparent else ""))
+                if (width, height) != (args.width, args.height):
+                    print("note: the picture is %dx%d, %dx%d was asked for." % (width, height, args.width, args.height))
+                if max(width, height) > args.max_side or width * height > args.max_pixels:
+                    print("note: the picture is over the cap (%d px a side, %d pixels)." % (args.max_side, args.max_pixels))
+                if split:
+                    code = save_layers(out, items, args.ref[0], meta)
+                elif len(items) > 1:
+                    print("note: the answer holds %d pictures; only the first one was kept." % len(items))
         ledger_add(ledger, dict(meta, out=str(out)))
         Path(str(stem) + ".meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         return code

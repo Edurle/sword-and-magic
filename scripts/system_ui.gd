@@ -10,7 +10,8 @@ extends CanvasLayer
 ##                    Quit Game(确认之后 Game.quit_game: 先存盘再退出)
 ##   设置窗口         两页: Game(语言、三个开关: 技能指令输入 / 卖稀有及以上先确认 / 地牢里右上角的状态面板、三条音量)/
 ##                    Keys(每个动作两格键位: 点一格 = 等着按键, 右键 = 清掉, 改键的规则见 Settings)。改了立刻生效、记进设置文件。Back = 回到系统菜单(和 Esc 一样)
-##   音量(任务 44)   背景音乐 / 音效 / 配音各一条滑块(0 ~ 100): 记在 Settings 的 [volume] 里, 拖的时候当场套到总线上(Sound.set_volume)
+##   音量(任务 44)   背景音乐 / 音效 / 配音各一条滑块(0 ~ 100): 记在 Settings 的 [volume] 里, 拖的时候当场套到总线上(Sound.set_volume),
+##                    写盘等松手(Settings.set_volume 的 persist / store_volumes; 关菜单的时候也写一遍)
 ##   模态             铺满屏幕的一层压暗并挡住鼠标; 别的窗口不关, 开在它后面。打开的时候把物品栏 / 技能界面的提示框收起来(on_open)
 ## 图层 15(main.tscn): 窗口提到最前(4)、横幅(5)、各处的提示框(10 / 11)和技能的重置确认框(12)的上面, 大地图(20)、黑屏过渡(100)的下面。
 ## 文字都过 I18n.t / f(见 i18n.gd): retranslate() 把写死的文字重写一遍, 换语言、改设置(也走它, 见 I18n.refresh_texts)都跟着换
@@ -105,14 +106,18 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- 输入
 ## 开着的时候排在输入链的最前面: Esc 逐级退回, 别的按键截住(换语言的键照旧放过去, 和大地图一样)。
-## 改键等着按键的时候按键在 _input 里就收下了, 走不到这里
+## 改键等着按键的时候按键在 _input 里就收下了, 走不到这里。
+## 放不放行看的是"是不是换语言的那个键"(is_action_pressed), 不看事件的类型: 真的按键是 InputEventKey, 按类型拦的话 F2 到不了 main.gd
+## (测试里 _press 发的是 InputEventAction, 测不出来)
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_open():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		back()
 		get_viewport().set_input_as_handled()
-	elif event is InputEventKey or (event is InputEventAction and not event.is_action_pressed("switch_language")):
+	elif event.is_action_pressed("switch_language"):
+		pass   # 留给 main.gd
+	elif event is InputEventKey or event is InputEventAction:
 		get_viewport().set_input_as_handled()
 
 ## 改键等着按键: 这一下按键是给那一格的, 收下(别的界面的 _unhandled_input 和人物都收不到它——人物本来就锁着)。
@@ -128,7 +133,7 @@ func _input(event: InputEvent) -> void:
 		_cancel_capture()
 		return
 	var code := Settings.keycode_of(key)
-	if MODIFIERS.has(code):
+	if code == KEY_NONE or MODIFIERS.has(code):
 		return
 	var action := _capture_action
 	var slot := _capture_slot
@@ -160,6 +165,7 @@ func open() -> void:
 ## 关掉系统菜单 / 设置窗口 / 确认框, 人物恢复控制
 func close() -> void:
 	_end_capture()
+	Settings.store_volumes()   # 拖着音量滑块的时候关了菜单, drag_ended 不一定来
 	_leaving = ""
 	_shade.visible = false
 	_confirm.visible = false
@@ -222,10 +228,13 @@ func _reset_all() -> void:
 	Sound.apply_volumes()
 	_set_status(I18n.t("Everything is back to the defaults."))
 
-## 拖了一条音量(0 ~ 100): 记进设置、当场套到总线上
+## 拖了一条音量(0 ~ 100): 记进设置、当场套到总线上。写盘等松手(拖一步写一次文件太密, 见 _on_volume_drag_ended)
 func _on_volume(value: float, bus: String) -> void:
-	Settings.set_volume(bus, value)
+	Settings.set_volume(bus, value, false)
 	Sound.set_volume(bus, Settings.volume(bus))
+
+func _on_volume_drag_ended(_changed: bool) -> void:
+	Settings.store_volumes()
 	_paint_volumes()
 
 ## 点了一格键位: 等着按键
@@ -649,6 +658,7 @@ func _build_game_page() -> void:
 		slider.custom_minimum_size = Vector2(SLIDER_WIDTH, 0.0)
 		slider.focus_mode = Control.FOCUS_NONE   # 不吃方向键(开着菜单的时候别的按键都该截住)
 		slider.value_changed.connect(_on_volume.bind(bus))
+		slider.drag_ended.connect(_on_volume_drag_ended)
 		line.add_child(slider)
 		_sliders[bus] = slider
 		var value := UiKit.label("", UiKit.TEXT, 14, line)

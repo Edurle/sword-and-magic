@@ -1392,6 +1392,15 @@ func _test_audio() -> void:
 	Settings._reset()
 	Settings.ensure_loaded()
 	_check(capped and Settings.volume("sfx") == 37.5 and Settings.volume("bgm") == 0.0 and Settings.volume("voice") == 100.0, "AUDIO: a volume is remembered in the settings file; above 100 means 100 - at once and after reading the file - and an unknown bus changes nothing")
+	# 拖滑块: 只记着不写盘, 松手(store_volumes)才写
+	Settings.set_volume("sfx", 12.0, false)
+	Settings.store_volumes()
+	Settings.set_volume("sfx", 55.0, false)
+	Settings._reset()
+	Settings.ensure_loaded()
+	var dragged: bool = is_equal_approx(Settings.volume("sfx"), 12.0)
+	Settings.set_volume("sfx", 37.5)
+	_check(dragged, "AUDIO: a volume set without persisting is only written to the settings file when asked for (the slider does that when the drag ends)")
 	var sound: SoundPlayer = get_tree().root.get_node("Sound")
 	var wired := true
 	for bus in Settings.BUSES:
@@ -1502,8 +1511,25 @@ func _test_audio() -> void:
 	sound.stop_music()
 	_check(sound.current_music() == "" and sound.music_playing(), "AUDIO: stopping lets the piece fade out first")
 	await _step(70)
-	_check(not sound.music_playing() and sound._now == null and sound._was == null, "AUDIO: ... and then it is silent")
+	var silent: bool = not sound.music_playing() and sound._now == null and sound._was == null
+	for p: AudioStreamPlayer in sound._music:
+		silent = silent and not p.playing
+	_check(silent, "AUDIO: ... and then it is silent on both players - the piece that was still fading out when the next one started (hit.wav) is not left playing behind it")
+	# 停了(淡出中)马上又放别的、新曲子落在另一个播放器上: 淡出的那一首接着淡完、不留在后台一直响(以前它被 _was = _now 抹掉, 没人管了)
+	sound.play_music(AudioDB.bgm("town"))
+	sound.play_music(AudioDB.bgm("dungeon"))   # 交叉淡入: 这一首在另一个播放器上
+	var fading: AudioStreamPlayer = sound._now
+	await _step(70)
 	sound.stop_music()
+	var leaving: AudioStreamPlayer = sound._was
+	sound.play_music(AudioDB.bgm("title"))
+	var fresh: AudioStreamPlayer = sound._now
+	await _step(70)
+	_check(fading != null and leaving == fading and fresh != null and fresh != leaving and not leaving.playing and fresh.playing and sound._was == null
+		and sound.current_music().ends_with("title.ogg"),
+		"AUDIO: a piece that was still fading out when another one starts on the other player fades out and stops - it is not left sounding behind the new one")
+	sound.stop_music()
+	await _step(70)
 
 	# 谁放配乐: 城镇 = 这条街自己的, 没有用城镇的, 再没有用 audio.json 的; 地牢 = 这个房间挑的, 没有用 audio.json 的
 	var main := await _spawn()
@@ -1675,7 +1701,13 @@ func _test_ui_skin() -> void:
 	sys.volume_slider("bgm").value = 20.0
 	sys.volume_slider("sfx").value = 0.0
 	_check(Settings.volume("bgm") == 20.0 and Settings.volume("sfx") == 0.0 and is_equal_approx(sound.volume_of("bgm"), 20.0) and AudioServer.is_bus_mute(AudioServer.get_bus_index("sfx"))
-		and _labels_under(sys._game_page).has("20"), "SKIN / OPTIONS: moving a slider saves the volume and sets the bus on the spot (zero mutes); the number beside it follows")
+		and _labels_under(sys._game_page).has("20"), "SKIN / OPTIONS: moving a slider sets the bus on the spot (zero mutes); the number beside it follows")
+	for bus in Settings.BUSES:
+		sys.volume_slider(bus).drag_ended.emit(true)
+	Settings._reset()
+	Settings.ensure_loaded()
+	_check(Settings.volume("bgm") == 20.0 and Settings.volume("sfx") == 0.0 and Settings.volume("voice") == 100.0,
+		"SKIN / OPTIONS: the dragged volumes are saved to the settings file when the drag ends")
 	sys._reset_all()
 	_check(Settings.volume("bgm") == 100.0 and Settings.volume("sfx") == 100.0 and is_equal_approx(sound.volume_of("sfx"), 100.0) and sys.volume_value("bgm") == 100.0,
 		"SKIN / OPTIONS: Reset to defaults puts the three volumes back to 100")

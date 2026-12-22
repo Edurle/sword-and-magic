@@ -6,7 +6,8 @@ extends Node2D
 ## 规则:
 ##   - 所有场地在 build() 时一次建好, 一直留着(屏幕外的 Godot 会自动剔除绘制)
 ##   - 玩家脚底越过场地边缘的触发线(Arena.door_trigger)-> 换到相邻的场地, 镜头滑过去,
-##     玩家出现在对面那条边的里面; 横向换场地保留脚底的纵深, 纵向换场地保留脚底的横向位置
+##     玩家出现在对面那条边的里面; 横向换场地保留脚底的纵深, 纵向换场地保留脚底的横向位置。
+##     对面的场地上没有对着的出口的走不过去(同 can_walk / 小地图上的连线; 读城镇配置的时候已经报过——TownDB)
 ##   - 后墙脚下的门(Portal)打开世界地图, 由 Game 处理
 ##
 ## 玩家节点和镜头由 Game 指定(这张地图进入场景树之前), 进场地时玩家会被挪进场地的 World 里(参与 Y 排序)。
@@ -123,7 +124,7 @@ func _hills_bleed(p: Place, dir: int) -> float:
 # ---------------------------------------------------------------- 切换场地
 func _travel(dir: int) -> void:
 	var next := DungeonLayout.step(cell, dir)
-	if transitioning or not layout.has_cell(next):
+	if transitioning or not can_walk(cell, dir):   # 那边得有场地, 而且两边的场地上都有这个方向的出口(见 can_walk)
 		return
 	transitioning = true
 	player.input_locked = true

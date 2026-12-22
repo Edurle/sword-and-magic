@@ -164,8 +164,9 @@ func _test_skills_config() -> void:
 		and str(bad).contains("cancel_from(0.10) 不能早于 to(0.30)") and str(bad).contains("basic.air 不是一个对象") and str(bad).contains("commands 里有不认识的字段 \\'extra\\")
 		and str(bad).contains("被动技能放不出来, 不能配指令"),
 		"SKILL VALIDATION: all %d problems in the broken config are reported (expected 56)  %s" % [bad.size(), str(bad)])
-	_check(SkillDB.skill("bad_rank").max_rank == 1 and SkillDB.skill("bad_rank").req_level == 1 and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(5), -6.0),
-		"SKILL VALIDATION: a rank count below 1 falls back to 1; a cost that goes negative is reported, not quietly changed")
+	_check(SkillDB.skill("bad_rank").max_rank == 1 and SkillDB.skill("bad_rank").req_level == 1 and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(5), 0.0)
+		and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(1), 10.0) and is_equal_approx(SkillDB.skill("bad_sp").req_sp.at(3), 5.0) and str(bad).contains("req_sp 在 5 级的值 要是一个 >= 0 的数"),
+		"SKILL VALIDATION: a rank count below 1 falls back to 1; a cost that goes negative at a higher rank is reported and held at 0 for that rank (rank 1 keeps its value)")
 	# 普通攻击和指令写坏了: 段照样留着(坏值换成能用的), 没有指令的技能就是没有指令
 	var junk_steps := SkillDB.basic_steps()
 	_check(junk_steps.size() == 4 and is_equal_approx(junk_steps[0].active_to, 0.3) and junk_steps[0].damage == 10 and is_equal_approx(junk_steps[0].cancel_from, 0.3)
@@ -239,6 +240,14 @@ func _test_skills_config() -> void:
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and SkillDB.ids() == ids, "SKILL VALIDATION: the real config loads again after the broken commands")
+	# 公开的函数自己读表(文件头的规矩): _reset() 之后直接问, 给的是真表里的, 不是空的
+	SkillDB._reset()
+	var lazy_granted: Array[String] = []
+	for job in JobDB.classes():
+		lazy_granted += SkillDB.granted_skills(job.id)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	_check(not lazy_granted.is_empty() and SkillDB.errors.is_empty(), "SKILL VALIDATION: granted_skills loads the table itself - asked right after a reset it gives the real config's granted skills  [%s]" % str(lazy_granted))
 
 # ---------------------------------------------------------------- 技能书的规则(纯数据)
 ## SkillBook 是纯数据: SP、学 / 退的条件、重置、技能栏、冷却, 不依赖场景
@@ -2277,17 +2286,33 @@ func _test_knockdown() -> void:
 			atk.call("d_bad", [0, 0], [hit.call({"down": "x"})]),
 			atk.call("d_neg", [1, 0], [hit.call({"down": [0.5, -1]})], {"max_rank": 3}),
 			atk.call("d_ok", [2, 0], [hit.call({"down": [0.5, 0.25]})]),
+			atk.call("d_zero", [3, 0], [hit.call({"down": -2})], {"max_rank": 2}),
+			atk.call("d_none", [4, 0], ["junk", 5]),
+			atk.call("d_empty", [0, 1], []),
 		],
 	})
 	SkillDB._loaded = true   # 不然下面第一次查询会去重新读真正的配置文件
 	var bad := SkillDB.errors
 	var ground := SkillDB.basic_steps()
-	_check(bad.size() == 4 and _reports(bad, "basic.ground[0] 的 down 要是一个 >= 0 的数") and _reports(bad, "basic.air 的 down 要是一个 >= 0 的数")
-		and _reports(bad, "技能 'd_bad' 的 hits[0] 的 down 要是一个数") and _reports(bad, "技能 'd_neg' 的 hits[0] 的 down 在 3 级的值 要是一个 >= 0 的数"),
-		"DOWN VALIDATION: a down time that is not a non-negative number is reported wherever it is written (basic steps, the air attack, skill hits, a value going negative at a higher rank)  [%d] %s" % [bad.size(), str(bad)])
+	_check(bad.size() == 9 and _reports(bad, "basic.ground[0] 的 down 要是一个 >= 0 的数") and _reports(bad, "basic.air 的 down 要是一个 >= 0 的数")
+		and _reports(bad, "技能 'd_bad' 的 hits[0] 的 down 要是一个数") and _reports(bad, "技能 'd_neg' 的 hits[0] 的 down 在 3 级的值 要是一个 >= 0 的数")
+		and _reports(bad, "技能 'd_zero' 的 hits[0] 的 down 在 1 级的值 要是一个 >= 0 的数") and _reports(bad, "技能 'd_none' 的 hits[0] 不是一个对象")
+		and _reports(bad, "技能 'd_none' 的 hits[1] 不是一个对象") and _reports(bad, "技能 'd_empty': 攻击技能至少要有一段判定 hits, 先按一段什么都没写的算"),
+		"DOWN VALIDATION: a down time that is not a non-negative number is reported wherever it is written (basic steps, the air attack, skill hits, a value that is negative at rank 1 or goes negative at a higher rank), and so are hits that are not objects, a skill with no hit at all  [%d] %s" % [bad.size(), str(bad)])
 	_check(ground.size() == 2 and ground[0].down == 0.0 and is_equal_approx(ground[1].down, 0.5) and is_equal_approx(ground[1].down_time(), 0.5)
 		and SkillDB.basic_air().down == 0.0 and SkillDB.skill("d_bad").hits[0]["down"].at(1) == 0.0 and is_equal_approx(SkillDB.attack(SkillDB.skill("d_ok"), 3).down, 1.0),
 		"DOWN VALIDATION: a broken down time falls back to 0, well-formed ones are kept (rank by rank too)")
+	_check(is_equal_approx(SkillDB.skill("d_neg").hits[0]["down"].at(1), 0.5) and is_equal_approx(SkillDB.skill("d_neg").hits[0]["down"].at(2), 0.25)
+		and SkillDB.skill("d_neg").hits[0]["down"].at(3) == 0.0 and SkillDB.skill("d_zero").hits[0]["down"].at(1) == 0.0 and SkillDB.skill("d_zero").hits[0]["down"].at(2) == 0.0,
+		"DOWN VALIDATION: a value that goes negative at a higher rank is capped at 0 for the top rank (the ranks between follow the line), one that is negative at rank 1 is 0 at every rank")
+	var none_def := SkillDB.skill("d_none")
+	var empty_def := SkillDB.skill("d_empty")
+	var none_attack: AttackDef = SkillDB.attack(none_def, 1) if none_def != null else null
+	var empty_attack: AttackDef = SkillDB.attack(empty_def, 1) if empty_def != null else null
+	_check(none_attack != null and empty_attack != null and none_def.hits.is_empty() and empty_def.hits.is_empty()
+		and none_attack.kind == AttackDef.Kind.MELEE and none_attack.damage == 0 and none_attack.knockback == 0.0 and none_attack.anim == none_def.anim and none_attack.duration == none_def.duration
+		and empty_attack.kind == AttackDef.Kind.MELEE and empty_attack.damage == 0 and empty_attack.segments.is_empty(),
+		"DOWN VALIDATION: a skill whose hits are all broken, or that has none, still gets attack data - the action plays as configured, it just cannot hit anything (no damage, no knock-back)")
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty(), "DOWN VALIDATION: the real config loads again after the broken one")
@@ -2405,6 +2430,17 @@ func _test_knockdown() -> void:
 	await _step(8)   # 顿帧(4 帧)过去, 再走 4 帧
 	_check(slime.state == Entity.State.DOWN and slime.hurt_timer <= left and slime.hurt_timer > left - 0.15,
 		"DOWN: ...and the down timer keeps counting where it was (being hit does not restart it)  [%.2f -> %.2f]" % [left, slime.hurt_timer])
+	# 躺定了(down 2 帧 @10fps, 播完了)再挨一下: 顿帧把画面按住, 松开的时候还躺在末帧上——精灵图的 play() 对播完的动作是从头再播,
+	# resume() 不拦的话每挨一下就重新摔倒一遍
+	var sheet: SpriteAnim = slime.anim as SpriteAnim
+	await _step(8)
+	var lay_frame := sheet.sprite.frame
+	var lay_played_out := not sheet.sprite.is_playing()
+	slime.take_hit(player, Hitbox.new(player, player.basic_combo[0]))
+	var held := slime.hitstop > 0.0
+	await _step(8)
+	_check(lay_played_out and held and sheet.sprite.animation == "down" and not sheet.sprite.is_playing() and sheet.sprite.frame == lay_frame,
+		"DOWN: a hit on a target whose fall animation has played out holds the frame for the hitstop and then leaves it lying there - the fall is not played over")
 	var long_down := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0, "down": 2.5})
 	var short_down := AttackDef.make({"damage": 1, "hitstop": 0.0, "stun": 0.2, "knockback": 0.0, "down": 0.3})
 	slime.take_hit(player, Hitbox.new(player, long_down))

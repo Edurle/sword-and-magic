@@ -594,6 +594,25 @@ func _test_projectile_field() -> void:
 		and near.debuffs.has("Searing Slow") and edge.debuffs.has("Searing Slow") and slows[0] == 2,
 		"FIELD: a patch ignores lanes and height - anything whose hurt circle touches the ellipse is struck, one lane over or not, feet just outside it or not; a circle clear of the ellipse is never touched")
 
+	# 一拍里够得着的目标挨个都算, 不是只算头两个: 四只都站在椭圆里, 开出来那一下四只都挨打、都上减益, 之后这一拍的判定框才撤
+	await _clear_field(main)
+	var pack: Array[Monster] = []
+	for y in [392.0, 416.0, 440.0, 464.0]:
+		var one := _spawn_monster(main, "slime", Vector2(729.0, y))
+		one.max_hp = 5000
+		one.hp = 5000
+		pack.append(one)
+	slows[0] = 0
+	await _cast_now(main, SkillDB.attack(ground, 1))
+	var packed := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
+	var patch: Field = battle.hazards[0] if not battle.hazards.is_empty() else null
+	var struck := 0
+	for one in pack:
+		if one.hp == 5000 - tick and one.debuffs.has("Searing Slow"):
+			struck += 1
+	_check(packed and patch != null and struck == pack.size() and slows[0] == pack.size() and patch.hitboxes.is_empty(),
+		"FIELD: one beat strikes every target whose hurt circle touches the ellipse, however many there are (%d of %d were struck), and only then is the beat's hitbox spent" % [struck, pack.size()])
+
 	# 跟着人物走的
 	await _clear_field(main)
 	var aura := SkillDB.attack(ground, 1)

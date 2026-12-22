@@ -19,7 +19,7 @@ extends RefCounted
 ##   - 冲突 = 交换: 把一个键绑到 A, 它原本在 B 的某一格 -> B 的那一格换成 A 这一格原来的键(A 这一格原来是空的, B 的那一格就空着)。
 ##     同一个动作的两格对调
 ##   - 写坏的当没写(设置文件是玩家的, 尺度同存档: 修到能玩, 不往日志里打警告): 不是布尔的开关、不是两个合法键码的 / 两格都空的 / 表里没有的动作
-##   - 改了任何一项都写盘, 并让界面把文字重写一遍(键帽写在文字里, 走 I18n 换语言的那套 retranslate)
+##   - 改了任何一项都写盘(先写临时文件再改名, 见 write_config), 并让界面把文字重写一遍(键帽写在文字里, 走 I18n 换语言的那套 retranslate)
 ##   - 开关和按键怎么用见各自的说明: commands 在 Player._command_skill, confirm_sell 在 ShopUI._sell, status_panel 在 HUD._yield_to_windows
 ##     (翻它的热键在 main.gd 的 _unhandled_input, 只在地牢里有用), 按键全在 InputMap 里
 ##
@@ -148,11 +148,12 @@ static func key_text(code: int) -> String:
 	return I18n.t(OS.get_keycode_string(code))
 
 ## 把键绑到 action 的第 slot 格(见文件头的规则)。返回 {"ok": 绑上了没有(这一格本来就是它也算绑上), "taken": 被换走键的那个动作}。
-## 没绑上的只有一种: 这个键在别的动作那儿是仅剩的一个键, 换走它就没键可用。taken 是 "": 没有别的动作用这个键, 或者只是同一个动作的两格对调——
+## 没绑上的有两种: 这个键在别的动作那儿是仅剩的一个键, 换走它就没键可用; code 是 KEY_NONE(清键是 clear_slot 的事——从这里进来的话
+## 每个动作空着的格子都算"冲突", 会被填上换下来的键)。taken 是 "": 没有别的动作用这个键, 或者只是同一个动作的两格对调——
 ## 界面拿它写状态行
 static func bind(action: String, slot: int, code: int) -> Dictionary:
 	ensure_loaded()
-	if not _keys.has(action) or slot < 0 or slot >= SLOTS or not valid_code(code):
+	if not _keys.has(action) or slot < 0 or slot >= SLOTS or code == KEY_NONE or not valid_code(code):
 		return {"ok": false, "taken": ""}
 	var mine := keys_of(action)
 	if mine[slot] == code:
@@ -235,8 +236,9 @@ static func volume(bus: String) -> float:
 	ensure_loaded()
 	return float(_volumes.get(bus, DEFAULT_VOLUME)) if BUSES.has(bus) else DEFAULT_VOLUME
 
-## 把一条总线的音量设成 percent(0 ~ 100, 夹进来)并写盘。套到总线上由 Sound.apply_volumes 做(界面改了之后调它)
-static func set_volume(bus: String, percent: float) -> void:
+## 把一条总线的音量设成 percent(0 ~ 100, 夹进来)并写盘(persist = false 只记着不写盘: 界面拖滑块的时候每一步都来一次,
+## 松手再写, 见 store_volumes)。套到总线上由 Sound.apply_volumes 做(界面改了之后调它)
+static func set_volume(bus: String, percent: float, persist := true) -> void:
 	ensure_loaded()
 	if not BUSES.has(bus):
 		return
@@ -244,8 +246,14 @@ static func set_volume(bus: String, percent: float) -> void:
 	if _volumes.get(bus) == percent:
 		return
 	_volumes[bus] = percent
-	_store(SECTION_VOLUME, bus, percent)
+	if persist:
+		_store(SECTION_VOLUME, bus, percent)
 	_changed()
+
+## 把记着的音量写盘(拖滑块松手的时候 / 关系统菜单的时候)
+static func store_volumes() -> void:
+	for bus: String in _volumes:
+		_store(SECTION_VOLUME, bus, _volumes[bus])
 
 ## 几格里绑着键
 static func _count(k: PackedInt32Array) -> int:
@@ -323,7 +331,19 @@ static func _store(section: String, key: String, value: Variant) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(save_path)
 	cfg.set_value(section, key, value)
-	cfg.save(save_path)
+	write_config(cfg, save_path)
+
+## 把设置文件 cfg 写到 path(语言选择 I18n._save、窗口位置 UIWindow._edit 也走这里): 先写临时文件再改名(同 SaveDB.write),
+## 写到一半崩了 / 断电了不会留下半截文件、丢掉记着的按键和语言。返回写没写成; 不成就报一条
+static func write_config(cfg: ConfigFile, path: String) -> bool:
+	var tmp := path + ".tmp"
+	var err := cfg.save(tmp)
+	if err == OK:
+		err = DirAccess.rename_absolute(tmp, path)
+	if err != OK:
+		push_warning("Settings: 写不了设置文件 %s(%d)" % [path, err])
+		return false
+	return true
 
 ## 改了一项: 界面把文字重写一遍(说明面板 / 技能栏 / 快捷栏里的键帽, 说明面板里讲指令的那一行)
 static func _changed() -> void:

@@ -27,14 +27,16 @@ picture started from. --max-side / --max-pixels cap the size asked for (a size o
 shrunk): 1600 and 1600 x 1600 by default, and 2048 a side is the most that is taken at all. --seed -1 leaves the
 seed to sd-cli.
 
-One run at a time: a lock file stops a second run from starting while one is going (the card is one), and nothing
+One run at a time: a lock file stops a second run from starting while one is going (the card is one), a run is also
+refused while an sd-cli is going whoever started it, and nothing
 already at OUT is overwritten. Next to the picture(s) (or in --sidecar-dir) three small files are kept, named after
 OUT's whole name as tools/ark_image.py names its own (slime.png.request.json, ...): OUT.request.json (what was
 asked: the model's files, the prompt, size, seed, ... and the whole command line), OUT.meta.json (exit status,
 seconds, each picture's real size, mode and transparent pixels, what went wrong) and OUT.sdcli.log (everything
 sd-cli said). The pictures are written under a temporary name and renamed once sd-cli has ended well, so a run
-that fails leaves no half picture behind. Exit codes: 0 the picture(s) came, 1 sd-cli failed, was stopped or wrote
-too few, 2 refused before anything ran, 3 another run is going.
+that fails leaves no half picture behind. Exit codes: 0 the picture(s) came, 1 sd-cli failed or wrote too few, 2 refused
+before anything ran, 3 another run is going (the lock is taken, or an sd-cli is going whoever started it), 4 stopped by
+SIGTERM / SIGINT (sd-cli is ended with it; it is not left on the card).
 """
 import argparse
 import fcntl
@@ -44,6 +46,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -188,6 +191,38 @@ def write_json(path, record):
     path.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+STOPPED = {"why": None}    # 收到了 SIGTERM / SIGINT: 杀掉 sd-cli 再退(不留下一个还占着显卡的 sd-cli: 锁已经跟着这个进程松了)
+RUNNING = {"proc": None}   # 正在跑的 sd-cli
+
+
+def on_signal(number, _frame):
+    STOPPED["why"] = "stopped (%s)" % signal.Signals(number).name
+    end(RUNNING["proc"], signal.SIGTERM)
+
+
+def end(proc, number):
+    """Signals sd-cli and everything it started (they are a process group of their own); already gone = nothing."""
+    if proc is not None:
+        try:
+            os.killpg(proc.pid, number)
+        except OSError:
+            pass
+
+
+def sdcli_running():
+    """The pid of an sd-cli that is going now (whoever started it, lock or no lock), or None. The card is one: a second
+    sd-cli on it is out of memory for one of them."""
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                with open("/proc/%s/comm" % name) as handle:
+                    if handle.read().strip() == "sd-cli":
+                        return int(name)
+            except OSError:
+                continue
+    return None
+
+
 def run(args):
     """Does the whole run. Returns the exit code; everything it has to say goes through print."""
     try:
@@ -261,6 +296,11 @@ def run(args):
         "reserve": args.reserve, "vae tiling": args.vae_tiling, "offload to cpu": args.offload_to_cpu,
         "sd-cli": args.sd_cli, "model files": files, "command": command, "cwd": str(out.parent),
     }
+    other = sdcli_running()
+    if other is not None:
+        print("refused: sd-cli %d is going already (whoever started it; the card is one). Nothing was run." % other,
+              file=sys.stderr)
+        return 3
     lock_path = Path(args.lock)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("w") as lock:
@@ -277,14 +317,29 @@ def run(args):
             print(shlex.join(command), flush=True)
         started = time.time()
         error = None
+        STOPPED["why"] = None
+        old = {number: signal.signal(number, on_signal) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
             with log_path.open("wb") as log:
-                code = subprocess.run(command, cwd=str(out.parent), stdout=log, stderr=subprocess.STDOUT,
-                                      timeout=args.timeout).returncode
-        except subprocess.TimeoutExpired:
-            code, error = None, "sd-cli did not end in %d s and was stopped" % args.timeout
+                proc = subprocess.Popen(command, cwd=str(out.parent), stdout=log, stderr=subprocess.STDOUT,
+                                        start_new_session=True)   # 自己一个进程组: 停它的时候连它起的一起
+                RUNNING["proc"] = proc
+                end(proc, signal.SIGTERM) if STOPPED["why"] else None   # 信号落在装上处理器和起进程之间
+                try:
+                    code = proc.wait(timeout=args.timeout)
+                except subprocess.TimeoutExpired:
+                    end(proc, signal.SIGKILL)
+                    proc.wait()
+                    code, error = None, "sd-cli did not end in %d s and was stopped" % args.timeout
+                if STOPPED["why"]:
+                    end(proc, signal.SIGKILL)   # sd-cli 起的别的还在的话
+                    error = "%s: sd-cli was ended" % STOPPED["why"]
         except OSError as failure:
             code, error = None, "sd-cli could not be started (%s)" % failure
+        finally:
+            RUNNING["proc"] = None
+            for number, handler in old.items():
+                signal.signal(number, handler)
         seconds = round(time.time() - started, 1)
         came = sorted(glob.glob(str(out.parent / (temp + "-*.png"))))
         said = tail_of(log_path)
@@ -307,7 +362,7 @@ def run(args):
                 print("note: the VAE decoded whole; in tiles (--vae-tiling, the default) it needs a third of the memory.",
                       file=sys.stderr)
             write_json(Path(str(stem) + ".meta.json"), meta)
-            return 1
+            return 4 if STOPPED["why"] else 1   # 4: 被停掉的(同 anim_image.py 的看门狗那一档), 队列按"杀了"处理
         for path, name in zip(came, names):
             os.replace(path, name)
             width, height, mode, transparent = picture_facts(name)

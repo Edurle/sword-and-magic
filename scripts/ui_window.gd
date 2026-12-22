@@ -74,9 +74,14 @@ static func attach(p_ui: CanvasLayer, p_panel: Control, p_handle: Control, p_key
 ## 所有还活着的窗口, 挂上去的先后(= 场景树里的先后)
 static func windows() -> Array[UiWindow]:
 	var list: Array[UiWindow] = []
+	var dead := false
 	for w in _all:
 		if is_instance_valid(w) and is_instance_valid(w.panel):
 			list.append(w)
+		else:
+			dead = true
+	if dead:
+		_all.assign(list)   # 跟着场景一起释放了的从登记表里拿掉, 不然越玩越长
 	return list
 
 ## key 那个窗口; 没有返回 null
@@ -226,7 +231,7 @@ static func _edit(p_key: String, p: Variant) -> void:
 			cfg.erase_section_key(SECTION, p_key)
 	else:
 		cfg.set_value(SECTION, p_key, Array(p))
-	cfg.save(save_path)
+	Settings.write_config(cfg, save_path)   # 先写临时文件再改名
 
 func _ready() -> void:
 	handle.mouse_default_cursor_shape = Control.CURSOR_MOVE
