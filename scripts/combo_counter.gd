@@ -1,7 +1,7 @@
 class_name ComboCounter
 extends RefCounted
 ## 连击数(和 DNF 右上角的 hit 计数一样): 人物这一边每打中一下加一, 最后一下之后过了 combat.combo.timeout 秒没再打中就归零。
-## 只有规则和数, 不依赖场景节点; 挂在 BattleSpace 上(battle.combo), 界面在 HUD(画在右上角地图的下面, 见 HUD.ComboReadout)。
+## 只有规则和数, 不依赖场景节点; 挂在 BattleSpace 上(battle.combo), 界面在 HUD(画在右上角地图的下面, 见 ComboReadout)。
 ## 和普攻连击的"段"是两回事(那是 Player._combo): 这里数的是打中了几下——
 ##   算一下的: BattleSpace._resolve 里记进 hits_dealt 的那一下(人物 / 召唤物 / 他们的飞行物 / 持续区域的每个节拍 / 多段的每一段,
 ##             一下打到几只怪各算各的; 被护盾全吸收的也算打中了)
@@ -10,7 +10,7 @@ extends RefCounted
 
 ## 连击数(没有连击的时候是 0)
 var count := 0
-## 加过几回(每打中一下加一; 只增不减, 归零也不清): 界面拿它认"又打中了"(见 HUD.ComboReadout)——归零和打中撞在同一帧上的时候
+## 加过几回(每打中一下加一; 只增不减, 归零也不清): 界面拿它认"又打中了"(见 ComboReadout)——归零和打中撞在同一帧上的时候
 ## 连击数看着没变(1 -> 1), 靠比大小是认不出来的
 var adds := 0
 ## 还有多久归零(秒)

@@ -1,7 +1,7 @@
 class_name DigitDB
 extends RefCounted
 ## 数字字库(data/digits.json; 任务 59): 伤害数字 / 连击数用的 0 ~ 9 的图——一套数字 = 一个文件夹里的 0.png ~ 9.png。
-## 只放数据 + 三个量 / 画的函数(width 量宽、rects 每个字符画在哪、draw 画), 不依赖场景节点: 伤害数字在 FloatingText(见 main.gd), 连击数在 HUD.ComboReadout。
+## 只放数据 + 三个量 / 画的函数(width 量宽、rects 每个字符画在哪、draw 画), 不依赖场景节点: 伤害数字在 FloatingText(见 main.gd), 连击数在 ComboReadout。
 ## 和别的画面一样: 没配 / 配坏了退回程序画的(用字体画, 颜色是这一套的 color), 游戏照跑。
 ##
 ## 配置文件的结构(都可以不写; 不写的用默认值):

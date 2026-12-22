@@ -10,7 +10,7 @@
        改了函数 F → 跑进过 F 的测试; 改了类层面的一个声明(const / var / signal / enum)→ 跑进过"提到过这个名字的函数"的测试;
        extends / class_name 变了、解析不了 → 这个文件整个变过。数据 / 场景 / 着色器 / 图片按引用关系跟着走
        (脚本的字面量 → 数据表 → 图; 场景 → 它引用的场景 / 着色器 / 贴图)。project.godot、自动加载的脚本、没追踪成的脚本、
-       run_tests.gd 里没有哪个测试进过的函数(开头的预热那种)是所有测试都依赖的。
+       测试文件(tests/ 下的 .gd)里没有哪个测试进过的函数(开头的预热那种架子)是所有测试都依赖的。
     4. 选出来的测试照旧跑(跑的时候还是在那一份拷贝里、带着记录), 跑完把这些测试的记录刷新——基准挪到现在, 进过的函数并进去。
        所以不用另外维护: 没追踪过的测试(新加的)头一回总会被选上。
 每次 `run_tests.py --affected` 做 3、4 两步; `python3 tools/test_map.py --why _test_x` 看一个测试依赖什么。
@@ -35,6 +35,19 @@ ROOT = os.path.normpath(os.path.join(HERE, ".."))
 TESTS = "tests/run_tests.gd"
 TEST_SCENE = "tests/run_tests.tscn"
 TRACE_SCRIPT = "tests/test_trace.gd"
+
+
+HARNESS = "tests/harness.gd"
+TOPICS = "tests/topics/"
+
+
+def is_test_script(path, runner_only=False):
+    """跑测试的那几个脚本: 入口 run_tests.gd、底座 harness.gd、主题文件 tests/topics/*.gd(runner_only = 只这三个; 带上追踪器就是全部)。
+    测试脚本里的字面量只算给进过那个函数的测试; 入口 / 底座 / 主题里没有哪个测试进过的函数是所有测试都依赖的架子。
+    截图脚本(tests/capture*.gd、tests/shots/)不算: 它是被 load 起来查能不能编译的, 按一般的脚本算"""
+    return path in (TESTS, HARNESS) or (not runner_only and path == TRACE_SCRIPT) or path.startswith(TOPICS)
+
+
 TRACE = "TestTrace"
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "sword_and_magic")
 MAP_DIR = os.path.join(CACHE_DIR, "test_map")
@@ -544,7 +557,7 @@ def expand(hits, index):
         if sc is None or qual not in sc.funcs:
             continue
         deps.funcs.setdefault(path, set()).add(qual)
-        if path == TESTS:   # 测试只算它进过的那些函数里的字面量(整个文件的话, 哪个测试都依赖所有被测过的图)
+        if is_test_script(path):   # 测试只算它进过的那些函数里的字面量(整个文件的话, 哪个测试都依赖所有被测过的图)
             lits = sc.literals(qual)
         else:
             # 别的脚本: 开头的预热替它们把数据表读进来了, 所以进了"会读到加载器放进来的东西"的函数也算依赖加载器的字面量;
@@ -682,13 +695,15 @@ class Mapping:
 
 
 def global_deps(index, mapping):
-    """所有测试都依赖的文件, 和 run_tests.gd 里没有哪个测试进过的函数(开头的预热那种架子)"""
+    """所有测试都依赖的文件, 和测试文件里没有哪个测试进过的函数(开头的预热那种架子): {"文件:函数"}"""
     files = {PROJECT, TEST_SCENE} | set(index.autoloads) | set(mapping.untraced)
     harness = set()
-    sc = index.script(TESTS)
-    if mapping.complete() and sc is not None:
+    if mapping.complete():
         hit = {h for e in mapping.tests.values() for h in e["hits"]}
-        harness = {q for q in sc.funcs if not q.startswith("_test_") and TESTS + ":" + q not in hit}
+        for path in sorted(index.files):
+            sc = index.script(path) if is_test_script(path, True) else None
+            if sc is not None:
+                harness |= {path + ":" + q for q in sc.funcs if not q.startswith("_test_") and path + ":" + q not in hit}
     return files, harness
 
 
@@ -727,11 +742,13 @@ def _depends(hits, changed, base, index, gfiles, harness, changes):
     for path in changed:
         if deps.has(path):
             return path
-    if TESTS in changed and harness:   # 测试文件里没有哪个测试进过的函数(开头的预热那种): 改了它所有测试都重跑
-        whole, funcs, _decls = script_change(TESTS, base, index, changes)
-        both = sorted(harness & funcs)
-        if both or whole and TESTS in deps.funcs:
-            return "%s: %s" % (TESTS, both[0] if both else "(整个文件)")
+    for path in sorted({h.rsplit(":", 1)[0] for h in harness}):   # 某个测试文件里没有哪个测试进过的函数(架子): 改了它所有测试都重跑
+        if path not in changed:
+            continue
+        whole, funcs, _decls = script_change(path, base, index, changes)
+        both = sorted(q for q in funcs if path + ":" + q in harness)
+        if both or whole and path in deps.funcs:
+            return "%s: %s" % (path, both[0] if both else "(整个文件)")
     for path in changed:
         if kind(path) != "script":
             continue
@@ -870,7 +887,7 @@ def main():
     sys.path.insert(0, HERE)
     import run_tests
     with open(os.path.join(ROOT, TESTS), encoding="utf-8") as f:
-        names = [n for _, ns in run_tests.read_suite(f.read()) for n in ns]
+        names = [n for _, ns in run_tests.read_suite(f.read(), run_tests.test_sources()) for n in ns]
     mapping = Mapping(names)
     index = Index()
     if args.select:

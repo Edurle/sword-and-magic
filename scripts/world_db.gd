@@ -91,7 +91,7 @@ extends RefCounted
 ## name / blurb / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/world.csv(见 I18n), 显示的时候才翻译。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
-## terrain 可以填的值(世界地图上陆地的名字旁边、没配图片的地牢的占位图片里画的景物, 见 WorldMapUI.MapView._scenery)
+## terrain 可以填的值(世界地图上陆地的名字旁边、没配图片的地牢的占位图片里画的景物, 见 MapView._scenery)
 const TERRAINS := ["woods", "tower", "marsh", "volcano", "snow", "sky", "abyss", "waste"]
 ## 地牢不写 map_at 时, 大陆地图上一排放几个(两排, 之字形: 第一排从左到右, 第二排从右到左)
 const MAP_COLS := 4

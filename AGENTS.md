@@ -1,6 +1,6 @@
 # sword_and_magic
 
-Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 Godot 4.7（现在是 4.7.2）。
+Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现在是 4.7.2）。
 
 ## 现在的阶段
 
@@ -15,15 +15,15 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 Godot 4.7�
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
 python3 tools/run_tests.py  # 整套：222 个测试、4 个进程约 35 秒
-python3 tools/run_tests.py --affected  # 改完只跑受影响的（依赖由 tools/test_map.py 记着）
-python3 tools/run_tests.py --affected --dry-run  # 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能不能单独跑
+python3 tools/run_tests.py --affected  # 改完只跑受影响的（依赖 tools/test_map.py 记着）
+python3 tools/run_tests.py --affected --dry-run  # 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
 godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=目录 [--part=组]  # 截图 630 张，要显示环境
-godot --headless --path . --import  # 新增带 class_name 的脚本、改了 data/i18n/*.csv 之后
-python3 tools/<名字>_test.py  # tools/ 各脚本自己的测试（不调真的模型 / 接口）
+godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
+python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游戏照跑
 ```
 
-基线：装了 Spine 运行库 5294 项、没装 5093 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，改完以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库 5294 项、没装 5093 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -43,20 +43,20 @@ python3 tools/install_spine.py  # 装 Spine 运行库（不入库）；没装游
 - GDScript，Tab 缩进，函数签名和变量都带类型；注释和文件头用中文。
 - **玩家可见的文字用英文写，英文原文就是翻译键**：`I18n.t` / `I18n.f`（带占位符）/ `I18n.n`（复数），金币 / 经验 / 小数先过 `I18n.num`；翻译在 `data/i18n/*.csv`。HP / MP / `Lv.` / 键帽 / 伤害数字 / 人名不翻译；测试里的检查描述用英文。
 - 按键动作定义在 `project.godot` 的 `[input]`，别判断物理键；加按键 = 加动作 + `Settings.ACTIONS` 加一行 + 同步 `hud.gd` 的说明面板（键帽用 `SkillDB.action_key` 取，不写死）。
-- 目录：`scenes/`（入口 `title.tscn`）、`scripts/`（GDScript 平铺）、`data/`、`assets/`、`tests/`、`tools/`（Python）。新测试写进 `tests/run_tests.gd` 并登记 `SUITE`。`.import` / `.gd.uid` 跟着资源入库。
+- 目录：`scenes/`（入口 `title.tscn`）、`scripts/`（GDScript 平铺）、`data/`、`assets/`、`tests/`、`tools/`（Python）。新测试写进 `tests/topics/`、新的一组镜头写进 `tests/shots/`（各登记进入口的 `SUITE` / `PARTS`，摆法看文件头）。`.import` / `.gd.uid` 跟着资源入库。
 - 提交信息是中文一行：「功能名（DNF 式）：要点、要点」。直接提在 `main`；**提交、推送都等用户说**。
 
 ## 工作流
 
 - 设计稿、计划、任务记录都放 Obsidian 的 `sword_and_magic/`（任务的过程和决定记在 `任务N-xxx（状态）.md`），代码目录只放代码；**这里只写现行的规矩，过程留在 Obsidian**。
-- 改代码：`--affected --dry-run` 看波及，改完 `--affected`，**收尾跑整套**。改了画面的拍截图和基线（上一个任务定稿的新树）比：老镜头稳定的差只有"该变的"，不稳的都该是基线自己两遍之间也对不上的，新加的几遍逐字节一样；机器空着拍。
+- 改代码：`--affected --dry-run` 看波及，改完 `--affected`，**收尾跑整套**。改了画面的拍截图和基线（上一个任务定稿的新树）比：稳定的差只有"该变的"，不稳的都该是基线自己两遍也对不上，新加的几遍逐字节一样；机器空着拍。
 - **新规则写完做一遍变异检查**：在仓库的拷贝上（放 `~/.cache/` 下，别放 `/tmp`）把关键规则逐条改坏一处、只跑点名的测试、带超时，跑完按字节还原。解析错误、脚本报错、没跑出汇总行都不算干净的红；全绿的先分清是规则写多了（删 / 并代码）、测试没摆到（补断言）还是等价（认下、记下理由）。
 - 测试和变异检查前台跑、输出写进日志文件。接手做到一半的任务先核对现场（仓库为什么变了、后台的任务还活着没、`~/.cache/sam_t<任务号>/` 里留下了什么），跑一遍整套；被打断的那一轮重跑整轮，别接着跑剩下的。
 - **仓库是公开的**：别把本机的路径、密钥写进仓库——脚本里的路径只从参数或环境变量来，提交前 `git grep -n "/home/"` 一遍。
 
 ## 已知的坑
 
-- 测试脚本有解析错误时进程不退出：跑测试套 `timeout`。不相干的测试突然成片红，先在日志里往上找第一个 `SCRIPT ERROR`（测试函数中途报错会就地中断、连累后面的）。
+- 测试的入口 / 底座编译不过进程不退出：跑测试套 `timeout`。测试成片红，往上找第一个 `SCRIPT ERROR`（测试中途报错就地中断、连累同一文件里后面的）。
 - 遍历实体 / 障碍用 `BattleSpace.entities` / `obstacles` 登记表；`queue_free()` 的节点到帧末才释放，拿着的节点先 `is_instance_valid`。
 - JSON 的数字读进来都是 float：校验用 `ItemDB.whole_number()` / 各 DB 的 `_number()`。DB 是 static：测试里喂过探针要 `_reset()` 再 `ensure_loaded()`，重读之前取出的 Def 对象就是旧的了。
 - **每个测试都要能单独跑**：靠前面的局面自己开头先摆出来；直接开 `main.tscn` 的入口都先清存档，存档 / 设置换成测试自己的文件（别动玩家真正的 `user://`）；重新 `_spawn()` 之前先把前一个场景 `_drop` 掉；几份并行跑的各用自己的 `XDG_DATA_HOME`。

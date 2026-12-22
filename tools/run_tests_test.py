@@ -28,10 +28,10 @@ def load(path):
     return mod
 
 
-def suite_error(rt, text):
-    """read_suite(text) 抛的 SuiteError 说了什么; 没抛是 None"""
+def suite_error(rt, text, defs=None):
+    """read_suite(text, defs) 抛的 SuiteError 说了什么; 没抛是 None"""
     try:
-        rt.read_suite(text)
+        rt.read_suite(text, defs)
     except rt.SuiteError as e:
         return str(e)
     return None
@@ -98,12 +98,16 @@ def main():
           "第 15 行" in (suite_error(rt, SRC.replace('"_test_c", "_test_b",', '"_test_c", "test_b",')) or "x"))
     check("读次序: 一个名字登记了两遍报出来", "登记了两遍" in (suite_error(rt, SRC.replace('"_test_e", "_test_d"', '"_test_e", "_test_d", "_test_a"')) or "x"))
     check("读次序: 登记了没有定义的测试报出来", "没有定义的测试: _test_zzz" in (suite_error(rt, SRC.replace('"_test_e", "_test_d"', '"_test_e", "_test_zzz"')) or "x"))
+    check("读次序: 定义可以不在 SUITE 所在的那份原文里(测试分在几个文件里): defs 里有就算, 那里也没有才报",
+          suite_error(rt, SRC.replace("func _test_e(", "func _test_gone("), SRC) is None
+          and "没有定义的测试: _test_e" in (suite_error(rt, SRC.replace("func _test_e(", "func _test_gone("), SRC.replace("func _test_e(", "func _test_gone(")) or "x"))
     real = os.path.join(rt.ROOT, "tests", "run_tests.gd")
+    real_defs = rt.test_sources()
     with open(real, encoding="utf-8") as f:
-        real_groups = rt.read_suite(f.read())
+        real_groups = rt.read_suite(f.read(), real_defs)
     real_names = [n for _, ns in real_groups for n in ns]
-    check("真的 run_tests.gd 读得出来: 一百多个测试、名字不重、每个都有定义", len(real_names) > 150 and len(set(real_names)) == len(real_names)
-          and all(("\nfunc %s(" % n) in open(real, encoding="utf-8").read() for n in real_names))
+    check("真的 run_tests.gd 读得出来: 一百多个测试、名字不重、每个都在测试文件里有定义", len(real_names) > 150 and len(set(real_names)) == len(real_names)
+          and all(("\nfunc %s(" % n) in real_defs for n in real_names))
 
     # ---------------------------------------------------------------- 分给各个进程
     names = ["_test_a", "_test_b", "_test_c", "_test_d", "_test_e"]
@@ -138,6 +142,10 @@ def main():
     check("日志: 没有汇总行的, 最后那一个测试是没跑完的(前面的算跑完)", cut.unfinished == "_test_b" and cut.done("_test_a") and not cut.done("_test_b"))
     broken = feed(rt, PRE + ['ERROR: Failed to load script "res://tests/run_tests.gd" with error "Compilation failed".'])
     check("日志: 脚本解析错了认得出来(run_process 一见就杀)", broken.load_failed and broken.dirty[0][1].startswith("ERROR: Failed to load script"))
+    topic = feed(rt, PRE + ['ERROR: Failed to load script "res://tests/topics/items.gd" with error "Parse error".', "  FAIL  _test_x: res://tests/topics/items.gd 编译不过"])
+    base = feed(rt, PRE + ['ERROR: Failed to load script "res://tests/harness.gd" with error "Compilation failed".'])
+    check("日志: 主题文件编译不过的不算(入口自己报一项失败接着跑别的); 底座 harness.gd 编译不过才算",
+          not topic.load_failed and topic.dirty[0][1].startswith("ERROR: Failed to load script") and base.load_failed)
     seq = feed(rt, PRE + ["=== dungeon layout generation ===", "  PASS  X", "=== timings (s) ===", "_test_x\t0.100", "=== 4 checks, 0 failures ==="])
     check("日志: 不带 --only 的那一个进程整份都在开头那一段里, 时间照样读到",
           seq.order == [] and seq.pre == PRE + ["=== dungeon layout generation ===", "  PASS  X"] and seq.timings == {"_test_x": 0.1})

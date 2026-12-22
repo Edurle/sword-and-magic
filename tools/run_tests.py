@@ -27,6 +27,7 @@ stdout 是接好的整套日志(同串行: 每组一行 === 标题 ===、下面�
 杀进程按进程组(PID), 别用 pkill -f: 模式会连自己那条命令行一起匹配上。
 """
 import argparse
+import glob
 import json
 import os
 import random
@@ -46,7 +47,11 @@ ROOT = os.path.normpath(os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 import test_map  # noqa: E402  (按改动选测试; 它的常量 CACHE_DIR 和这里的同一个目录)
 TESTS = os.path.join(ROOT, "tests", "run_tests.gd")
+## 测试按主题分在这里(一个文件一个主题); 入口 run_tests.gd 里只有次序表。登记了的测试在哪个文件里定义都算
+TOPICS_DIR = os.path.join(ROOT, "tests", "topics")
 SCENE = "res://tests/run_tests.tscn"
+## 入口 / 底座编译不过了(那种进程不会自己退, 当场杀)。主题文件编译不过的, 入口自己报一项失败接着跑别的
+ENTRY_FAILED = re.compile(r'^ERROR: Failed to load script "res://tests/(run_tests|harness)\.gd"')
 CACHE_DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "sword_and_magic")
 TIMING_FILE = os.path.join(CACHE_DIR, "test_timing.json")
 LOG_FILE = os.path.join(CACHE_DIR, "last_run.log")
@@ -76,9 +81,19 @@ def note(msg):
 
 
 # ---------------------------------------------------------------- 整套的次序
-def read_suite(text):
+def test_sources():
+    """所有测试文件的原文接在一起(run_tests.gd + tests/topics/*.gd): 核对 SUITE 里登记的测试都有定义用"""
+    parts = []
+    for path in [TESTS] + sorted(glob.glob(os.path.join(TOPICS_DIR, "*.gd"))):
+        with open(path, encoding="utf-8") as f:
+            parts.append(f.read())
+    return "\n".join(parts)
+
+
+def read_suite(text, defs=None):
     """从 run_tests.gd 的原文里读出 const SUITE(整套的次序): 一组一行 ["标题", "测试名", ...](收尾多一个逗号也行, 里外都认), # 开头的是注释。
-    返回 [(标题, [测试名, ...]), ...]。读不动(格式变了 / 一个名字登记了两遍 / 登记了文件里没有定义的测试)抛 SuiteError"""
+    defs = 到哪儿找测试的定义(test_sources()); 不给 = 就在 text 里找。返回 [(标题, [测试名, ...]), ...]。
+    读不动(格式变了 / 一个名字登记了两遍 / 登记了却没有定义的测试)抛 SuiteError"""
     lines = text.split("\n")
     head = "const SUITE: Array = ["
     if head not in lines:
@@ -107,9 +122,10 @@ def read_suite(text):
     twice = sorted({n for n in names if names.count(n) > 1})
     if twice:
         raise SuiteError("SUITE 里登记了两遍: %s" % ", ".join(twice))
-    missing = [n for n in names if ("\nfunc %s(" % n) not in text]
+    defs = defs if defs is not None else text
+    missing = [n for n in names if ("\nfunc %s(" % n) not in defs]
     if missing:
-        raise SuiteError("SUITE 里登记了、文件里没有定义的测试: %s" % ", ".join(missing))
+        raise SuiteError("SUITE 里登记了、测试文件里没有定义的测试: %s" % ", ".join(missing))
     return groups
 
 
@@ -225,7 +241,7 @@ class WorkerLog:
             self.order.append(self._current)
             self._mode = "test"
             return
-        if "Failed to load script" in line:
+        if ENTRY_FAILED.match(line):
             self.load_failed = True
         if line.startswith(DIRTY):
             self.dirty.append((self._current, line))
@@ -278,7 +294,7 @@ def kill_all():
 
 
 def run_process(cmd, env, log_path, timeout, root=None):
-    """起一个进程: 输出一行一行喂给 WorkerLog、原样抄一份到 log_path。脚本解析错了("Failed to load script")当场杀——那种进程不会自己退出;
+    """起一个进程: 输出一行一行喂给 WorkerLog、原样抄一份到 log_path。入口的脚本解析错了("Failed to load script … run_tests.gd / harness.gd")当场杀——那种进程不会自己退出;
     超过 timeout 秒也杀。返回 (WorkerLog, 退出码或 "KILLED" / "TIMEOUT" / "NOT STARTED", 用了几秒)"""
     log = WorkerLog()
     t0 = time.time()
@@ -577,7 +593,7 @@ def main():
         return subprocess.call(godot_cmd(godot, names), cwd=ROOT)
     try:
         with open(TESTS, encoding="utf-8") as f:
-            groups = read_suite(f.read())
+            groups = read_suite(f.read(), test_sources())
     except (SuiteError, OSError) as e:
         note("SUITE 读不出来(%s), 让 Godot 自己列" % e)
         groups = godot_list(godot)
