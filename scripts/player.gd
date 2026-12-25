@@ -828,6 +828,7 @@ func _spine_spec() -> Dictionary:
 func set_spine(spec: Dictionary) -> bool:
 	var was := _spine
 	var now := super(spec)
+	_show_still(RealmArt.find("actors", class_id))
 	if now and was != _spine:
 		_spine_looks = []
 		_sync_spine_look()

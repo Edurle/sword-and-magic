@@ -68,8 +68,13 @@ static func panel_style(border := Color.TRANSPARENT, opaque := false, see_throug
 			sb.modulate_color = Color(1.0, 1.0, 1.0, (1.0 if opaque else 0.86) * see_through)
 			return sb
 	var flat := StyleBoxFlat.new()
-	flat.bg_color = Color(0.05, 0.06, 0.1, (1.0 if opaque else 0.86) * see_through)
-	flat.set_corner_radius_all(8)
+	flat.bg_color = Color("101f2e", (1.0 if opaque else 0.91) * see_through)
+	flat.set_corner_radius_all(5)
+	flat.border_color = Color("b49664", 0.8 * see_through)
+	flat.set_border_width_all(1)
+	flat.shadow_color = Color("070d17", 0.46 * see_through)
+	flat.shadow_size = 5
+	flat.shadow_offset = Vector2(0, 2)
 	flat.content_margin_left = PANEL_SIDE
 	flat.content_margin_right = PANEL_SIDE
 	flat.content_margin_top = PANEL_TOP
@@ -216,6 +221,20 @@ static func button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
+	if SkinDB.patch("button").is_empty():
+		var palette := {"normal":"1e3546", "hover":"375466", "pressed":"604127", "disabled":"192633"}
+		for state: String in palette:
+			var face := StyleBoxFlat.new()
+			face.bg_color = Color(palette[state])
+			face.border_color = Color("daba7b") if state in ["hover", "pressed"] else Color("766449" if state == "normal" else "39434b")
+			face.set_border_width_all(1)
+			face.set_corner_radius_all(4)
+			var original := ThemeDB.get_default_theme().get_stylebox(state, "Button")
+			for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
+				face.set_content_margin(side, original.get_margin(side))
+			b.add_theme_stylebox_override(state, face)
+		b.add_theme_color_override("font_color", Color("f4e9ce"))
+		b.add_theme_color_override("font_hover_color", Color("ffe09a"))
 	b.pressed.connect(_click)
 	return b
 

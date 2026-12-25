@@ -103,6 +103,7 @@ func _ready() -> void:
 	if SkinDB.title_bg() != "":
 		var picture := TextureRect.new()
 		picture.texture = Art.texture(SkinDB.title_bg())
+		picture.modulate = Color("acb1bb")
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -618,7 +619,7 @@ func _style(b: Button, on: bool) -> void:
 	b.add_theme_color_override("font_color", KEY if on else TEXT)
 	b.add_theme_color_override("font_hover_color", KEY)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.10, 0.11, 0.16, 0.95)
+	sb.bg_color = Color("112738", 0.95)
 	sb.set_corner_radius_all(6)
 	sb.set_border_width_all(1)
 	sb.border_color = KEY if on else Color(1.0, 1.0, 1.0, 0.14)
@@ -629,7 +630,7 @@ func _style(b: Button, on: bool) -> void:
 func _card_style(card: Button, on: bool) -> void:
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.12, 0.14, 0.21, 0.97) if state == "hover" else Color(0.09, 0.10, 0.16, 0.95)
+		sb.bg_color = Color("284256", 0.97) if state == "hover" else Color("112332", 0.94)
 		sb.set_corner_radius_all(8)
 		sb.set_border_width_all(2 if on else 1)
 		sb.border_color = KEY if on else Color(1.0, 1.0, 1.0, 0.16)
@@ -669,6 +670,7 @@ func _build_class_card(parent: Container, index: int, width: float) -> Button:
 		card.custom_minimum_size = Vector2(width, CLASS_CARD_SIZE.y + PORTRAIT_SIZE.y + 4.0)
 		var picture := TextureRect.new()
 		picture.texture = portrait
+		picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		picture.custom_minimum_size = PORTRAIT_SIZE
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

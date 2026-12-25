@@ -177,6 +177,45 @@ const SHIELD_FOREVER := -1.0
 
 ## 画面(Visual 子节点: 精灵图 Anim 或者 Spine 的节点, 外加量包围盒的节点)。进场景树的时候找, 场景里没带的自己建(见 _make_anim)
 var visual: Node2D = null
+var _still: Sprite2D
+var _faces_left := false
+var _pivot_offset := 0.0
+
+## 静态美术只替换可见图层。保留原动作计时、事件与判定，正式骨架始终优先。
+func _show_still(entry: Dictionary) -> bool:
+	if visual == null:
+		return false
+	var tex := RealmArt.crop(entry) if _spine == null else null
+	if tex == null:
+		if _still != null:
+			_flash_mat.set_shader_parameter("preserve_ink", false)
+			_still.hide()
+			visual.show()
+		return false
+	if _still == null:
+		_still = Sprite2D.new()
+		_still.name = "Illustration"
+		_still.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		add_child(_still)
+	_still.texture = tex
+	_still.offset = Vector2(0, -tex.get_height() * 0.5)
+	_pivot_offset = tex.get_width() * 0.5 - float(entry.get("pivot_x", tex.get_width() * 0.5))
+	_still.scale = Vector2.ONE * float(entry.height) / tex.get_height()
+	_still.material = _flash_mat
+	_flash_mat.set_shader_parameter("preserve_ink", true)
+	_faces_left = entry.get("left", false)
+	_still.show()
+	visual.hide()
+	_align_still()
+	return true
+
+func _align_still() -> void:
+	if _still != null and _still.visible:
+		_still.position = visual.position
+		_still.flip_h = (facing < 0) != _faces_left
+		_still.offset.x = _pivot_offset * (-1 if _still.flip_h else 1)
+		_still.modulate.a = visual.modulate.a
+
 ## 画面: 精灵图(SpriteAnim)/ Spine 骨骼动画(SpineAnim)/ 一张图(PictureAnim), 规矩见 EntityAnim。进场景树的时候建(_make_anim), 人物换职业时换(set_spine)
 var anim: EntityAnim = null
 ## 包围盒从哪儿量(精灵图的 SpriteBoundsProvider / Spine 的 SpineBoundsProvider): 进场景树的时候定, 换画面时跟着换
@@ -1748,6 +1787,7 @@ func _bbox_right_gap() -> float:
 
 func _sync_visual() -> void:
 	visual.position = Vector2(0.0, -height)
+	_align_still()
 	anim.set_facing(facing)
 	if state == State.JUMP:
 		var want := &"jump" if vz > 0.0 else &"fall"

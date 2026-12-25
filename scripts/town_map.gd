@@ -182,7 +182,15 @@ func _draw() -> void:
 	for p in map.places:
 		var r := cell_rect(p.cell)
 		var is_current := p == current
-		draw_rect(r.grow(-1.5), CURRENT if is_current else FILL)
+		var art := RealmArt.crop(RealmArt.find("town", p.def.id))
+		if art != null:
+			var box := art.region
+			box.position.x += (box.size.x - box.size.y) * 0.5
+			box.size.x = box.size.y
+			draw_texture_rect_region(art.atlas, r.grow(-1.5), box, Color.WHITE if is_current else Color("a6adb7"))
+			draw_rect(r.grow(-1), CURRENT if is_current else Color("967e55"), false, 1)
+		else:
+			draw_rect(r.grow(-1.5), CURRENT if is_current else FILL)
 		if is_current:
 			draw_rect(r.grow(1.5), CURRENT_EDGE, false, 2.0)
 		elif p == _hovered:

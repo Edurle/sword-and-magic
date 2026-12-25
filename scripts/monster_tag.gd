@@ -66,6 +66,15 @@ func _process(delta: float) -> void:
 	visible = shown
 	# 跟着包围盒的顶边走(被打飞时跟着精灵一起升高); 位置取整, 条的边不糊
 	global_position = (Vector2(m.bounds.get_center().x, m.bounds.position.y) - Vector2(0.0, MARGIN)).round()
+	if not Game.dev_mode:
+		# 名牌跟着立绘的头顶。只收小字牌，怪物原有的判定框和生命层数不变。
+		scale = Vector2.ONE * 0.5
+		if m._still != null and m._still.visible:
+			global_position = (m._still.global_position - Vector2(0, m._still.texture.get_height() * m._still.scale.y + MARGIN + 6)).round()
+		var screen := get_canvas_transform()
+		var point := screen * global_position
+		if point.y < 36 and (screen * m.global_position).y > 0:
+			global_position = screen.affine_inverse() * Vector2(point.x, 36)
 	queue_redraw()
 
 ## 鼠标(point, 世界坐标)是不是停在 m 身上: 包围盒放宽 HOVER_PAD

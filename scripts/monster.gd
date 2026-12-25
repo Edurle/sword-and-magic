@@ -378,8 +378,12 @@ func _spine_spec() -> Dictionary:
 func _picture_spec() -> Dictionary:
 	return def.picture if def != null else {}
 
+var illustration: Dictionary = {}
+
 func _ready() -> void:
 	super()
+	if _show_still(illustration):
+		display_name = illustration.get("name", display_name)
 	# 头顶的等级 / 名字 / 生命条是自己画的, 所以不在场景里(场景里只有画面); 被打中之后显示一会儿(召唤物没有)
 	tag = _make_tag()
 	if tag != null:

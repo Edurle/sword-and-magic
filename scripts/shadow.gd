@@ -27,5 +27,5 @@ func _draw() -> void:
 	var pts := PackedVector2Array()
 	for i in 24:
 		var a := TAU * i / 24.0
-		pts.append(Vector2(cos(a) * w * 0.5 * k, sin(a) * w * 0.22 * k))
+		pts.append(Vector2(cos(a) * w * 0.5 * k, sin(a) * w * 0.103 * k))
 	draw_colored_polygon(pts, Color(0, 0, 0, alpha))

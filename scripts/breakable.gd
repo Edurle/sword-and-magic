@@ -174,7 +174,13 @@ func _draw() -> void:
 	var w := size.x / k
 	var h := def.height / k
 	var base := size.y / k * 0.5
-	_ellipse(Vector2(w * 0.5, base), Vector2(w * 0.6, maxf(size.y * 0.7, 5.0)), Color(0, 0, 0, 0.25))
+	_ellipse(Vector2(w * 0.5, base), Vector2(w * 0.6, maxf(base * 0.43, 2.0)), Color(0, 0, 0, 0.25))
+	var still := RealmArt.crop(RealmArt.find("props", def.shape))
+	if still != null:
+		draw_texture_rect(still, Rect2(0, base - h, w, h), false)
+		if left < def.hits:
+			_draw_crack(w, base, h)
+		return
 	match def.shape:
 		"barrel":
 			_draw_barrel(w, base, h)

@@ -8,6 +8,7 @@ shader_type canvas_item;
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 flash_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float glow : hint_range(0.0, 1.0) = 0.0;
+uniform bool preserve_ink = false;
 uniform vec4 glow_color = vec4(1.0, 0.84, 0.36, 1.0);
 uniform float alpha : hint_range(0.0, 1.0) = 1.0;
 uniform vec4 ailment_color = vec4(1.0, 1.0, 1.0, 1.0);
@@ -17,6 +18,8 @@ void fragment() {
 	// COLOR 进来的时候已经是 贴图 x 画面的 modulate: 怪物表的 tint、死亡 / 召唤物到时间的淡出(改的是 modulate 的透明度)都在它里面。
 	// 从它开始算, 不然染色和淡出都不生效(以前直接取贴图, tint 一直看不出来)
 	vec4 c = COLOR;
-	vec3 base = mix(mix(c.rgb, glow_color.rgb, glow), ailment_color.rgb, ailment_mix);
+	// 立绘的常驻光主要落在亮部，保留暗色轮廓；受击闪白与异常染色照旧。
+	float weight = preserve_ink ? smoothstep(0.0, 0.75, dot(c.rgb, vec3(0.299, 0.587, 0.114))) : 1.0;
+	vec3 base = mix(mix(c.rgb, glow_color.rgb, glow * weight), ailment_color.rgb, ailment_mix);
 	COLOR = vec4(mix(base, flash_color.rgb, flash), c.a * alpha);
 }

@@ -117,6 +117,9 @@ func _draw() -> void:
 	if k > 0.0:
 		var fill := Rect2(1.0, 1.0, maxf((r.size.x - 2.0) * k, 2.0), r.size.y - 2.0)
 		UiKit.draw_fill(self, skin_key, fill, paint)
+		draw_rect(Rect2(fill.position, Vector2(fill.size.x, fill.size.y * 0.32)), Color(1, 1, 1, 0.17))
+		draw_line(Vector2(1, fill.end.y - 1), fill.end - Vector2(0,1), Color(0, 0, 0, 0.23), 2)
+	draw_rect(r.grow(-0.5), Color("bc9b64", 0.8), false, 1)
 	# 档位的分界: 每一档的上沿一道细线(画在填充的上面)
 	for mark in marks:
 		var x := 1.0 + (r.size.x - 2.0) * mark

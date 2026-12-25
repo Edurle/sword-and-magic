@@ -98,6 +98,7 @@ var traps: Array[Trap] = []
 var _bgm: Dictionary = {}
 ## 这个地牢的定义(刷什么怪), 由 Dungeon 在 build() 之前设置; null = 不刷怪(单独测试布局的时候)
 var def: GameData.DungeonDef = null
+var _art_area := ""
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
 var had_monsters := false
 ## 刷怪的时候用了多少怪物值(房间里每只怪的 MonsterDef.cost 之和, 精英和 Boss 也算)。HUD 上显示; 没刷过是 0
@@ -138,6 +139,9 @@ func build(p_layout: DungeonLayout, p_cell: Vector2i, content_seed: int, populat
 	# 背景图 / 背景音乐: 地牢的配置按房间的类型 / 大小挑(Art.room_pick; 没配 = 程序画的 / 默认的)。
 	# 各用另一条随机数流: 挑哪张 / 哪首不改怪和障碍的位置
 	var kind := plan.kind_id() if plan != null else "normal"
+	var region := WorldDB.area_of(def.id) if def != null else null
+	_art_area = region.id if region != null else ""
+	arena.painting = RealmArt.room(_art_area, kind)
 	if def != null and not def.bg.is_empty():
 		var own := RandomNumberGenerator.new()
 		own.seed = hash([content_seed, "bg"])
@@ -254,6 +258,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 			m.rank = Monster.Rank.ELITE
 		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
+		m.illustration = RealmArt.enemy(_art_area, m.def.id)
 		_scale_monster(m)
 		points_used += m.def.cost
 		spawned.append(m)
@@ -290,6 +295,9 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		else:
 			ob = ObstacleDB.spawn(odef.id)   # 配置校验过, 一定拿得到
 			placed_kinds += 1
+		var materials: Array = arena.painting.get("blocks", [])
+		if not materials.is_empty() and ob.visual.is_empty():
+			ob.masonry = RealmArt.crop(RealmArt.find("props", materials[blocks.size() % materials.size()]))
 		ob.position = fp.position
 		world.add_child(ob)
 		blocks.append(fp)

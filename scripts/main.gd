@@ -66,6 +66,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	randomize()
+	if not Game.dev_mode:
+		battle.debug_draw = false
 	battle.fx_layer = fx_layer
 	battle.hit_landed.connect(_on_hit_landed)
 	battle.hit_missed.connect(_on_hit_missed)

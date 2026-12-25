@@ -163,6 +163,15 @@ func footprint() -> Rect2:
 # ---------------------------------------------------------------- 绘制
 ## 程序画的占位; 配了画面(visual)的只画名字 / 键帽 / 任务记号(画面是 ArtNode 画的, 挂在下面)
 func _draw() -> void:
+	if visual.is_empty() and kind == Kind.NPC:
+		var person := RealmArt.crop(RealmArt.find("props", label))
+		if person != null:
+			var h := 214.0
+			var w := h * person.get_width() / person.get_height()
+			_ellipse(Vector2.ZERO, Vector2(47, 10), Color("25182a", 0.38))
+			draw_texture_rect(person, Rect2(-w * 0.5, -h, w, h), false)
+			_draw_over(h)
+			return
 	if visual.is_empty():
 		# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE, 人物现在 288 高),
 		# 配置里的宽 / 高是场地坐标, 先换回那一套坐标
@@ -288,10 +297,23 @@ func _draw_npc() -> void:
 
 ## 画在画面上面的东西: NPC 的名字、能说话时的 X 键帽、任务记号(有画面的摆设也要画)。
 ## 名字用自己的字号写(字放大了会糊); 键帽和记号跟着占位的 NPC 一起放大(那一套坐标: NPC 的头顶在 -64)
-func _draw_over() -> void:
+func _draw_over(standing_height := 0.0) -> void:
 	if kind != Kind.NPC:
 		return
 	var k := GameData.PLACEHOLDER_SCALE
+	if standing_height > 0:
+		var font := UiKit.font()
+		var text := I18n.t(label)
+		var span := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18
+		var badge := Rect2(-span / 2, -standing_height - 32, span, 23)
+		draw_rect(badge, Color("102232", 0.89))
+		draw_rect(badge, Color("dfbc7e"), false, 1)
+		draw_string(font, badge.position + Vector2(0, 17), text, HORIZONTAL_ALIGNMENT_CENTER, span, 15, Color("ffedcb"))
+		if highlighted and talkable:
+			UiKit.draw_key_badge(self, Rect2(-11, badge.position.y - 27, 22, 22), SkillDB.action_key("pick_up"))
+		if quest_mark != QuestLog.Mark.NONE:
+			UiKit.draw_quest_mark(self, Vector2(span * 0.5 + 12, badge.get_center().y), quest_mark)
+		return
 	if label != "":
 		var font := UiKit.font()
 		var text := I18n.t(label)

@@ -70,6 +70,7 @@ func build(p_def: GameData.PlaceDef) -> void:
 	arena.open_edges = open
 	arena.doors_locked = false
 	arena.bg = def.bg
+	arena.painting = RealmArt.find("town", def.id)
 	for b in def.blocks:
 		var ob := Obstacle.new()
 		ob.position = b["rect"].position

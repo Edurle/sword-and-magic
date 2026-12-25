@@ -1605,7 +1605,7 @@ func _themed_count(node: Node, theme: Theme) -> int:
 func _test_ui_skin() -> void:
 	SkinDB.ensure_loaded()
 	_check(SkinDB.errors.is_empty() and SkinDB.cursor() == "res://assets/ui/skin/cursor.png" and SkinDB.cursor_hotspot() == Vector2.ZERO
-		and SkinDB.title_bg() == "res://assets/ui/title_bg.png" and SkinDB.font() == null and SkinDB.font_size() == SkinDB.DEFAULT_FONT_SIZE
+		and SkinDB.title_bg() == "res://assets/atlas/evening.tres" and SkinDB.font() == null and SkinDB.font_size() == SkinDB.DEFAULT_FONT_SIZE
 		and SkinDB.patch("panel").is_empty() and SkinDB.patch("button").is_empty() and SkinDB.bar("hp") == null and SkinDB.bar("nope") == null,
 		"SKIN CONFIG: ui_skin.json loads without errors - only the mouse cursor and the title screen's backdrop are written in it; everything else stays as the engine draws it")
 	SkinDB._reset()
@@ -1830,7 +1830,7 @@ func _test_drops_art() -> void:
 	SkinDB._loaded = true
 	UiKit.install_skin(get_tree())
 	title = await _spawn_title()
-	_check(bad_portrait and title.class_portrait(0) == null and _picture_showing(title, "res://assets/ui/title_bg.png") == null,
+	_check(bad_portrait and title.class_portrait(0) == null and _picture_showing(title, "res://assets/atlas/evening.tres") == null,
 		"ITEM ART: a portrait that cannot be read is reported and the card is left with its name only; with no backdrop in the skin the screen keeps its dark ground")
 	title.queue_free()
 	await _step(1)
@@ -1854,3 +1854,43 @@ func _half(v: Dictionary) -> bool:
 func _file_size(v: Dictionary) -> Vector2:
 	var t: Texture2D = Art.texture(str(v.get("path", ""))) if v.get("kind", "") == "image" else null
 	return t.get_size() if t != null else Vector2.ZERO
+
+## 七域新美术。正式配置的索引都要能从图集里取到；不认识的地牢和怪物保持原样。
+func _test_realm_art() -> void:
+	var town := TownDB.start_town()
+	var places := 0
+	for place in town.places:
+		if RealmArt.crop(RealmArt.find("town", place.id)) != null:
+			places += 1
+	_check(RealmArt.world() != null and places == 9, "ATLAS: world and nine town backdrops")
+	var cards := {}
+	var stages := {}
+	var foes := true
+	for a: GameData.AreaDef in WorldDB.areas():
+		for kind in ["normal", "boss"]:
+			var art := RealmArt.room(a.id, kind)
+			var texture := RealmArt.crop(art)
+			if texture != null and art.wall > 0 and art.wall < texture.get_height():
+				stages[[texture.atlas.resource_path, texture.region]] = true
+		for d: GameData.DungeonDef in a.dungeons:
+			var tex := RealmArt.crop(RealmArt.find("cards", d.id))
+			if tex != null:
+				cards[tex.region] = true
+			for mob in d.monsters + d.elites + d.boss_minions:
+				var entry := RealmArt.enemy(a.id, mob.id)
+				foes = foes and (RealmArt.crop(entry) != null or (entry.is_empty() and not MonsterDB.monster(mob.id).picture.is_empty()))
+			var boss := RealmArt.enemy(a.id, d.boss)
+			foes = foes and (RealmArt.crop(boss) != null or (boss.is_empty() and not MonsterDB.monster(d.boss).picture.is_empty()))
+	_check(stages.size() == 14 and cards.size() == 56, "ATLAS: seven normal and seven boss backdrops plus 56 different thumbnails")
+	_check(foes and not RealmArt.enemy("sylvana", "web_weaver").is_empty(), "ATLAS: enemies and boss minions all have regional art or their individual illustrations")
+	_check(RealmArt.room("unknown", "normal").is_empty() and RealmArt.enemy("unknown", "slime").is_empty()
+		and RealmArt.crop({"sheet":"cards", "rect":[-2,0,40,40]}) == null, "ATLAS: missing regions and invalid crops fall back")
+	var main := await _spawn()
+	var player := _game(main).player
+	var ok := true
+	for id in ["archer", "steamwright", "sorceress", "warrioress", "swordsman"]:
+		player.set_base_class(id)
+		ok = ok and player._still != null and player._still.visible and not player.visual.visible and is_equal_approx(player._still.texture.get_height() * player._still.scale.y, GameData.CHAR_TALL)
+	player._show_still({})
+	_check(ok and player.visual.visible and not player._still.visible, "ATLAS: five class illustrations at a fixed height and a clean switch back to the original body")
+	await _drop(main)

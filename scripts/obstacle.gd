@@ -27,6 +27,7 @@ extends Node2D
 
 ## 画面(Art.parse 整理过的 visual); 空 = 程序画的方块
 var visual: Dictionary = {}
+var masonry: Texture2D = null
 
 var _battle: BattleSpace = null
 
@@ -78,6 +79,10 @@ func footprint() -> Rect2:
 	return Rect2(global_position, size)
 
 func _draw() -> void:
+	if masonry != null:
+		var h := clampf(size.x * masonry.get_height() / masonry.get_width(), size.y, size.y + block_height)
+		draw_texture_rect(masonry, Rect2(0, size.y - h, size.x, h), false)
+		return
 	if not visual.is_empty():
 		return   # 有画面: ArtNode 画的, 方块不画了
 	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE), 占地和高度先换回那一套坐标

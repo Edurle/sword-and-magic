@@ -173,6 +173,11 @@ var hills_bleed_left := 0.0
 var hills_bleed_right := 0.0
 
 ## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画 + layers 几层各带 depth); 空 = 程序画
+var painting: Dictionary = {}:
+	set(value):
+		painting = value
+		queue_redraw()
+
 var bg: Dictionary = {}:
 	set(value):
 		bg = value
@@ -445,6 +450,10 @@ func _draw() -> void:
 
 	if not in_editor:
 		var view := _visible_rect_local()
+		if not painting.is_empty() and bg.get("layers", []).size() <= 1 and (not outdoor or not bg.is_empty()):
+			if RealmArt.draw_stage(self, painting, _view_rect_local(), view):
+				_draw_waymarks()
+				return
 		# 背景图铺在最底下(没有就什么都不画): 一层或者好几层, 各按自己的远近挪 / 放大, 铺满画面上看得以的这一块
 		if not bg.is_empty():
 			_draw_backdrop(view)
@@ -605,6 +614,35 @@ func _hills(left: float, right: float, amplitude: float, wavelength: float, phas
 	draw_polygon(pts, PackedColorArray([color]))
 
 # ---------------------------------------------------------------- 绘制: 门
+## 新画面只在真正有出口的地方显示金色路标。封门时换成红锁，保留原有触发范围。
+func _draw_waymarks() -> void:
+	for dir: int in DungeonLayout.DIRS:
+		if not has_door(dir):
+			continue
+		for i in door_count(dir):
+			var c := _door_center_local(dir, i)
+			var p := Vector2(c, -20)
+			var along := Vector2.RIGHT
+			if DungeonLayout.is_horizontal(dir):
+				p = Vector2(30 if dir == DungeonLayout.Dir.LEFT else size.x - 30, c)
+				along = Vector2.DOWN
+			elif dir == DungeonLayout.Dir.DOWN:
+				p.y = size.y + 12
+			var ink := Color("271b22", 0.86)
+			var gold := Color("ff9e82") if doors_locked else Color("ffdf96")
+			var span := along * door_span * 0.46
+			draw_line(p - span, p + span, ink, 3, true)
+			draw_line(p - span, p + span, gold, 1, true)
+			var rim := PackedVector2Array([p+Vector2.UP*21, p+Vector2.RIGHT*21, p+Vector2.DOWN*21, p+Vector2.LEFT*21, p+Vector2.UP*21])
+			draw_colored_polygon(rim.slice(0, 4), ink)
+			draw_polyline(rim, gold, 1.5, true)
+			if doors_locked:
+				UiKit.draw_lock(self, p + Vector2(0, 2), gold)
+			else:
+				draw_set_transform(p, 0.0, Vector2.ONE * 0.37)
+				_draw_chevron(Vector2.ZERO, dir, gold)
+				draw_set_transform(Vector2.ZERO)
+
 func _draw_doors() -> void:
 	for dir: int in DungeonLayout.DIRS:
 		if has_door(dir):

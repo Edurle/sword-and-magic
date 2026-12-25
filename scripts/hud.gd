@@ -238,7 +238,12 @@ func set_panels_hidden(on: bool) -> void:
 func _hide_covered(box: Node, covers: Array[Rect2]) -> bool:
 	var any := false
 	for child in box.get_children():
+		if not Game.dev_mode and child in [_labels.get("room"), _labels.get("points"), _labels.get("kind")]:
+			child.hide()
+			continue
 		if child is BoxContainer:
+			if not child.visible:
+				continue
 			any = _hide_covered(child, covers) or any
 			continue
 		var c := child as Control
@@ -305,6 +310,8 @@ const DIR_ORDER := ["move_up", "move_left", "move_down", "move_right"]
 func _set_dungeon_help() -> void:
 	var title := I18n.t("DUNGEON") if dungeon.def == null else I18n.t(dungeon.def.display_name).to_upper()
 	var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
+	if not Game.dev_mode:
+		_dungeon_title.text = title
 	_set_help(title, sub, [
 		[I18n.f("Move        %s        left / right,  and depth (up / down)", [_dir_keys()]), TEXT],
 		[I18n.f("Jump         %s        Attack     %s        (air attack: %s while jumping)", [SkillDB.action_key("jump"), SkillDB.action_key("attack"), SkillDB.action_key("attack")]), TEXT],
@@ -579,7 +586,7 @@ func _build_status() -> void:
 	panel.add_theme_stylebox_override("panel", _panel_style())
 	panel.anchor_left = 1.0
 	panel.anchor_right = 1.0
-	panel.offset_left = -(STATUS_WIDTH + 16)
+	panel.offset_left = -((STATUS_WIDTH if Game.dev_mode else TOWN_WIDTH) + 16)
 	panel.offset_right = -16
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.offset_top = 16
@@ -594,6 +601,7 @@ func _build_status() -> void:
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 3)
 	row.add_child(left)
+	left.visible = Game.dev_mode
 	row.add_child(right)
 
 	# 左列: 所在的格 / 命中的统计(只有在地城里才有意义: 命中 / 没打中 / 纵深够不着), 最下面是它们的规则。
@@ -623,7 +631,7 @@ func _build_status() -> void:
 	_dungeon_title = _title(right, I18n.t("DUNGEON"))
 	var map_box := CenterContainer.new()
 	_minimap = Minimap.new()
-	_minimap.custom_minimum_size = Vector2(MINIMAP_WIDTH, 150)
+	_minimap.custom_minimum_size = Vector2(MINIMAP_WIDTH, 150) if Game.dev_mode else Vector2(182, 100)
 	map_box.add_child(_minimap)
 	right.add_child(map_box)
 	_label(right, "room", "", Color("ffd96a"))
