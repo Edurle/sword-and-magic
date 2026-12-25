@@ -34,6 +34,7 @@ extends Node2D
 ##   - 大房间(两个单元以上的)里怪按单元分堆站(和 DNF 的大房间一样, 怪成堆、堆和堆之间是空的): 一个单元一堆,
 ##     怪按取出来的顺序轮流分给各堆, 站在自己那一堆里; 一个单元的房间不分堆, 整个房间均匀散开。
 ##     远程怪(怪物表的 keep_distance)站在堆的后半边(靠后墙), 而且不刷在门边上
+##   - 地牢配了 room_rewards 时怪物经验改在清房结算，掉落仍在击杀时掷点。
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
 ##     之后生命 / 攻击再乘难度给的倍率
 ##   - 奇遇房里的事件(和 DNF 的歇脚点 / 宝箱一样, 见 EventDB): 地牢的配置说允许哪些(GameData.DungeonDef.roll_event_room 按权重抽一件),
@@ -101,6 +102,8 @@ var def: GameData.DungeonDef = null
 var _art_area := ""
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
 var had_monsters := false
+## 清空时实际收到的房间经验，给开门提示使用。
+var earned_exp := 0
 ## 刷怪的时候用了多少怪物值(房间里每只怪的 MonsterDef.cost 之和, 精英和 Boss 也算)。HUD 上显示; 没刷过是 0
 var points_used := 0
 ## 怪物的堆(房间局部坐标, 能站人的范围里的一块块): 两个单元以上的房间一个单元一堆, 一个单元的房间是空的。见 _make_packs
@@ -196,6 +199,8 @@ func live_monster_count() -> int:
 ## 一只小弟被召进了这个房间(怪物的招召的, 见 Underling.call_): 记进 monsters——它算这个房间里的怪, 清空房间要等它也没了,
 ## 状态面板上的怪物数也数它。它不属于哪一堆(pack_of 记 -1)
 func take_underling(u: Underling) -> void:
+	if def != null:
+		u.room_rewards = def.room_rewards
 	monsters.append(u)
 	pack_of.append(-1)
 
@@ -262,6 +267,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
 		m.illustration = RealmArt.enemy(_art_area, m.def.id)
+		m.room_rewards = def.room_rewards
 		_scale_monster(m)
 		points_used += m.def.cost
 		spawned.append(m)

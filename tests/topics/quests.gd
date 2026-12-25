@@ -905,7 +905,8 @@ func _test_jobs_config() -> void:
 		"SKILLS BY CLASS VALIDATION: broken values fall back (common, not granted); a class skill without granted grants nothing")
 	# 一开始什么都学不了: 没有 1 级、没有前置的通用技能
 	for s: Dictionary in kept_skills:
-		if ["basic_mastery", "swift_step", "rising_slash", "war_cry", "iron_body"].has(str(s["id"])):
+		if ["basic_mastery", "swift_step", "rising_slash", "war_cry", "iron_body", "flying_blade"].has(str(s["id"])):
+			s.erase("starter_for")
 			s["class"] = "berserker"
 	_use_skills(sd)
 	_check(SkillDB.errors.size() == 6 and _reports(SkillDB.errors, "至少要有一个通用的(不写 class)、req_level 1、没有前置的技能"),
@@ -1060,8 +1061,8 @@ func _test_jobs_rules() -> void:
 	_check(blade != null and fury != null and wake != null and blade.advance == "blade_saint" and fury.advance == "berserker" and wake.advance == "blade_god" and blade.kind == QuestDef.Kind.SIDE
 		and blade.level == 5 and wake.level == 10 and QuestDB.quest("slime_hunt").advance == "",
 		"ADVANCE QUESTS: the test advancement quests turn in for a class, are side quests at the class's level")
-	_check(QuestDB.reward_lines(blade.rewards, false, blade.advance) == PackedStringArray(["100 EXP", "1 QP", "Advance to Blade Saint"])
-		and QuestDB.reward_lines(blade.rewards, true, blade.advance) == PackedStringArray(["+100 EXP", "+1 QP"]),
+	_check(QuestDB.reward_lines(blade.rewards, false, blade.advance) == PackedStringArray(["15 EXP", "1 QP", "Advance to Blade Saint"])
+		and QuestDB.reward_lines(blade.rewards, true, blade.advance) == PackedStringArray(["+15 EXP", "+1 QP"]),
 		"ADVANCE QUESTS: the quest's reward lines name the class it turns in for; the lines floated over the head when it is completed do not  [%s | %s]" % [str(QuestDB.reward_lines(blade.rewards, false, blade.advance)), str(QuestDB.reward_lines(blade.rewards, true, blade.advance))])
 	_check(quests.can_accept(blade, 4) == "Requires Lv.5" and quests.can_accept(blade, 5) == "" and quests.can_accept(fury, 5) == "" and quests.can_accept(wake, 10) == "Complete Path of the Blade first"
 		and quests.can_accept(blade, 30, "archer") == "Not the next step of your class" and quests.can_accept(blade, 30, "blade_saint") == "Already Blade Saint"
@@ -1454,7 +1455,7 @@ func _test_quests_config() -> void:
 			and hunt.goals[0].count == 3 and hunt.goals[0].rank == -1 and int(hunt.rewards["exp"]) == 60 and int(hunt.rewards["gold"]) == 30 and int(hunt.rewards["qp"]) == 1 and (hunt.rewards["items"] as Array).is_empty()
 		main_ok = main_ok and report.kind == QuestDef.Kind.MAIN and report.giver == "merchant" and report.turn_in == "guard" and report.requires == ["slime_hunt"] and report.goals.size() == 2 \
 			and report.goals[0].type == QuestGoal.Type.CLEAR and report.goals[0].id == "forest_trail" and report.goals[0].count == 1 and report.goals[1].type == QuestGoal.Type.TALK and report.goals[1].id == "guard" \
-			and int(report.rewards["exp"]) == 150 and int(report.rewards["gold"]) == 80 and int(report.rewards["qp"]) == 1 and report.rewards["items"] == [{"id": "potion_hp_small", "count": 2}]
+			and int(report.rewards["exp"]) == 10 and int(report.rewards["gold"]) == 80 and int(report.rewards["qp"]) == 1 and report.rewards["items"] == [{"id": "potion_hp_small", "count": 2}]
 		others_ok = gel.kind == QuestDef.Kind.REPEAT and not gel.is_once() and gel.giver == "blacksmith" and gel.level == 2 and gel.goals[0].type == QuestGoal.Type.COLLECT and gel.goals[0].id == "slime_jelly" \
 			and gel.goals[0].count == 3 and not gel.goals[0].keep and crates.kind == QuestDef.Kind.DAILY and crates.giver == "gatekeeper" and crates.auto and crates.goals[0].type == QuestGoal.Type.BREAK \
 			and crates.goals[0].id == "" and crates.goals[0].count == 5 and tusk.kind == QuestDef.Kind.SIDE and tusk.auto and tusk.level == 3 and tusk.goals[0].rank == Monster.Rank.BOSS and tusk.goals[0].id == "" \
@@ -1474,8 +1475,8 @@ func _test_quests_config() -> void:
 			and AchievementDB.achievement("main_5").goal.text() == "Complete  Main quest"
 	var lines_ok := not found
 	if found:
-		lines_ok = QuestDB.reward_lines(report.rewards) == PackedStringArray(["150 EXP", "80 G", "1 QP", "Small HP Potion x2"]) \
-			and QuestDB.reward_lines(report.rewards, true) == PackedStringArray(["+150 EXP", "+80 G", "+1 QP", "Small HP Potion x2"]) and QuestDB.reward_lines({}).is_empty()
+		lines_ok = QuestDB.reward_lines(report.rewards) == PackedStringArray(["10 EXP", "80 G", "1 QP", "Small HP Potion x2"]) \
+			and QuestDB.reward_lines(report.rewards, true) == PackedStringArray(["+10 EXP", "+80 G", "+1 QP", "Small HP Potion x2"]) and QuestDB.reward_lines({}).is_empty()
 	_check(words_ok, "QUESTS CONFIG: a goal reads as 'verb  target' (a monster, an NPC, a dungeon, an item, a breakable, a level, or 'any ...'), with its progress written after it")
 	_check(lines_ok, "QUESTS CONFIG: rewards read as lines - exp, gold, trait points (QP) and items by name (with a + in front of exp, gold and QP when they were just gained)")
 
@@ -1485,7 +1486,7 @@ func _test_quests_config() -> void:
 	for a in AchievementDB.achievements():
 		keys_ok = keys_ok and a.goal != null and (a.goal.type == QuestGoal.Type.LEVEL or SaveDB._counter_known(a.goal.key())) and a.points >= 1 and a.display_name != "" and a.desc != ""
 	var stage_points: Array = AchievementDB.stages().map(func(s: AchievementDB.Stage) -> int: return s.points)
-	_check(slayer != null and slayer.category == "Battle" and slayer.points == 10 and slayer.goal.key() == "kill:" and slayer.goal.count == 10 and int(slayer.rewards["exp"]) == 100 and not AchievementDB.has("nope")
+	_check(slayer != null and slayer.category == "Battle" and slayer.points == 10 and slayer.goal.key() == "kill:" and slayer.goal.count == 10 and int(slayer.rewards["exp"]) == 5 and not AchievementDB.has("nope")
 		and keys_ok and PackedStringArray(AchievementDB.categories()) == PackedStringArray(["Battle", "Dungeons", "Adventure", "Growth"]),
 		"ACHIEVEMENTS CONFIG: an achievement's category, points, condition and rewards; every condition is a counter the quest log keeps (or the level); categories in order of first appearance")
 	_check(stage_points == [0, 30, 80, 150] and AchievementDB.stages()[1].name == "Adventurer" and AchievementDB.stage_for(0) == 0 and AchievementDB.stage_for(29) == 0 and AchievementDB.stage_for(30) == 1
@@ -1810,6 +1811,7 @@ func _test_quests_rules() -> void:
 	_check(quests.can_accept(report, player.level) == "" and ids.call(quests.available_at("merchant", player.level)) == PackedStringArray(["trail_report"]),
 		"QUESTS: the next quest of the line opens up once the one before it is done")
 	quests.accept(report, player.level)
+	player.gain_exp(60)   # 本例不进房，补上温室四次清房的经验
 	quests.note("clear:forest_trail", 1, player)
 	_check(quests.progress("trail_report", player) == PackedInt32Array([1, 0]) and not quests.is_ready(report, player) and quests.complete("trail_report", player) == "Objectives not met"
 		and quests.npc_mark("guard", player) == QuestLog.Mark.PROGRESS and ids.call(quests.pending_at("guard", player)) == PackedStringArray(["trail_report"]) and quests.ready_at("guard", player).is_empty()
@@ -1821,7 +1823,7 @@ func _test_quests_rules() -> void:
 		and quests.ready_at("merchant", player).is_empty() and quests.available_at("guard", player.level).is_empty() and quests.ready_at("nobody", player).is_empty()
 		and quests.pending_at("guard", player).is_empty() and quests.npc_mark("merchant", player) == QuestLog.Mark.PROGRESS and quests.complete("trail_report", player) == ""
 		and quests.npc_mark("merchant", player) == QuestLog.Mark.NONE and completed == ["slime_hunt", "trail_report"] and inv.count_of("potion_hp_small") == potions + 2
-		and inv.gold == gold0 + 110 and gained[0] == 210 and player.level == 3 and player.exp == 80
+		and inv.gold == gold0 + 110 and gained[0] == 130 and player.level == 3 and player.exp == 0
 		and quests.can_accept(report, player.level) == "Already completed" and achieved == ["trail_blazer"] and quests.points == 10,
 		"QUESTS: talking to the guard finishes its goal - the guard shows the gold question mark and it is turned in there for exp, gold and items; the first dungeon cleared is an achievement worth 10 points")
 
@@ -1870,9 +1872,9 @@ func _test_quests_rules() -> void:
 
 	# --- 自动完成的: 目标够了当场交、发奖(不用回 NPC 那儿)
 	slain.call("ogre", "boss", 1)
-	_check(completed == ["slime_hunt", "trail_report", "gel_for_the_smith", "tmp_keep", "boss_tusk"] and not quests.active.has("boss_tusk") and quests.count("kill_rank:boss") == 1 and gained[0] == 510
-		and quests.can_accept(tusk, player.level) == "Already completed" and inv.count_of("iron_scrap") == 2 and player.level == 6 and player.exp == 65,
-		"QUESTS: when the goal of such a quest is met it is completed on the spot - rewards granted (exp enough for three levels here), marked done, no NPC needed")
+	_check(completed == ["slime_hunt", "trail_report", "gel_for_the_smith", "tmp_keep", "boss_tusk"] and not quests.active.has("boss_tusk") and quests.count("kill_rank:boss") == 1 and gained[0] == 145
+		and quests.can_accept(tusk, player.level) == "Already completed" and inv.count_of("iron_scrap") == 2 and player.level == 3 and player.exp == 15,
+		"QUESTS: when the goal of such a quest is met it is completed on the spot - the full reward granted immediately, marked done, no NPC needed")
 
 	# --- 每日: 当天交过了就不能再接, 过了一个重置日(本地时间 6 点)又能接。钟拨到固定的时刻: 凌晨 3 点交的, 早上 5:59 还算同一天, 6 点才是新的一天
 	var at_time := func(day: int, hour: int, minute: int) -> float:   # 这台机器本地时间 2026-12-<day> hour:minute 的 Unix 秒
@@ -1999,7 +2001,7 @@ func _test_quests_rules() -> void:
 	var g0: int = gained[0]
 	var ninth := kills == 9   # 到这里一辈子打死了 9 只(接之前 2、任务里 4、Boss 1、废墟里 2)
 	quests.note("kill:", 10 - kills, player)
-	var first: bool = ninth and achieved == ["trail_blazer", "slayer_1"] and quests.achieved.has("slayer_1") and quests.points == 20 and stages.is_empty() and quests.stage() == 0 and gained[0] == g0 + 100
+	var first: bool = ninth and achieved == ["trail_blazer", "slayer_1"] and quests.achieved.has("slayer_1") and quests.points == 20 and stages.is_empty() and quests.stage() == 0 and gained[0] == g0 + 5
 	slain.call("ogre", "boss", 2)
 	_check(first and achieved == ["trail_blazer", "slayer_1", "boss_slayer"] and quests.points == 40 and stages == [1] and quests.stage() == 1
 		and quests.achievement_progress(AchievementDB.achievement("slayer_2"), player) == 12 and quests.achievement_progress(AchievementDB.achievement("boss_slayer"), player) == 3,
@@ -2050,7 +2052,7 @@ func _test_quests_rules() -> void:
 	QuestDB._quests.pop_back()
 	_check(late_ok and ids.call(quests.past_quests(player)) == PackedStringArray(["slime_hunt", "trail_report", "ruins_sweep", "tower_pass"]) and quests.active.is_empty() and not quests.is_past(gel, player),
 		"QUESTS: at Lv.10 the whole main line is past - listed by level, then in the table's order (a lower-level quest appended at the end of the table is not listed last); quests off the main line never are")
-	_check(quests.catch_up(player) == 4 and order == ["slime_hunt", "trail_report", "ruins_sweep", "tower_pass"] and gained[0] == 1110 and player.inventory.gold == gold0 + 560
+	_check(quests.catch_up(player) == 4 and order == ["slime_hunt", "trail_report", "ruins_sweep", "tower_pass"] and gained[0] == 185 and player.inventory.gold == gold0 + 560
 		and player.inventory.count_of("potion_hp_small") == potions + 2 and player.inventory.count_of("book_sp") == books + 1 and quests.active.is_empty() and quests.past_quests(player).is_empty()
 		and quests.count("quest:") == 4 and quests.count("quest:main") == 4 and quests.count("quest:side") == 0 and quests.catch_up(player) == 0 and quests.tracked().is_empty()
 		and ids.call(quests.completed_list()) == PackedStringArray(["slime_hunt", "trail_report", "ruins_sweep", "tower_pass"]),
@@ -2184,6 +2186,7 @@ func _test_quests_rules() -> void:
 	var unlocks: Array = []
 	var seen := func(a: AchievementDef) -> void: unlocks.append(a.id)
 	quests.achievement_unlocked.connect(seen)
+	player.exp = CharacterDB.exp_to_next(player.level) - 15   # 同时触发的两份成就合计 15 经验，足够触发等级成就
 	player.leveled_up.disconnect(game._on_leveled_up)   # 只考任务日志自己: 升级之后不再靠 Game 调一遍 check, 要靠它发完奖自己再看一遍
 	quests.note("kill:", 100, player)
 	player.leveled_up.connect(game._on_leveled_up)
@@ -2205,13 +2208,13 @@ func _test_quests_rules() -> void:
 	var stages3: Array = []
 	quests.stage_changed.connect(func(stage: int) -> void: stages3.append(stage))
 	player.level = 9
-	player.exp = CharacterDB.exp_to_next(9) - 100   # 再得 100 经验(正好是 slayer_1 给的)就到 10 级
+	player.exp = CharacterDB.exp_to_next(9) - 5   # 下一次击杀成就恰好升级
 	quests.note("clear:", 10, player)   # dungeon_clear_10: 20 点
 	quests.note_all(["kill_rank:boss"], 3, player)   # boss_slayer: 20 点 -> 过了第一档(30)
 	quests.note("break:", 20, player)   # breaker_1: 10 点
 	quests.note("loot:", 50, player)   # hoarder: 10 点: 一共 60 点, 还在第一档
 	var sixty: bool = quests.points == 60 and quests.stage() == 1 and stages3 == [1] and player.level == 9
-	quests.note("kill:", 10, player)   # slayer_1: 10 点 + 100 经验 -> 升到 10 级 -> level_10 再加 30 点 = 100, 过了第二档(80)
+	quests.note("kill:", 10, player)   # slayer_1: 10 点 + 5 经验 -> 升到 10 级 -> level_10 再加 30 点 = 100, 过了第二档(80)
 	_check(sixty and player.level == 10 and quests.points == 100 and quests.stage() == 2 and stages3 == [1, 2],
 		"ACHIEVEMENTS: when the exp of one achievement levels the player up and the level achievement then crosses a stage, stage_changed fires once for that crossing (it fired twice: once from Game's check on level-up, once from the check already running)  %s  [sixty %s, Lv.%d, %d points, stage %d, achieved %s]" % [str(stages3), str(sixty), player.level, quests.points, quests.stage(), str(quests.achieved.keys())])
 
@@ -2464,7 +2467,7 @@ func _test_quests_ui() -> void:
 	await _mouse_click(quest_ui.row(1).get_global_rect().get_center())
 	_check(quest_ui.selected() == "smash_crates" and quest_ui.row(1).selected and not quest_ui.row(0).selected and quest_ui.detail_texts()[0] == "Smash Crates"
 		and quest_ui.detail_texts()[1] == "Daily quest  ·  from  Guard  ·  East Gate" and quest_ui.detail_texts()[3] == "Break  any breakable   0 / 5" and quest_ui.detail_texts()[4] == "Rewards"
-		and quest_ui.detail_texts()[5] == "40 EXP" and quest_ui.detail_texts()[6] == "Small MP Potion x1",
+		and quest_ui.detail_texts()[5] == "10 EXP" and quest_ui.detail_texts()[6] == "Small MP Potion x1",
 		"QUEST UI: clicking a row selects it - the right side now describes that quest")
 	await _mouse_click(quest_ui.tab_button(2).get_global_rect().get_center())
 	_check(quest_ui.tab() == QuestUI.Tab.DONE and quest_ui.row_count() == 0 and quest_ui.empty_text() == "No quests completed yet", "QUEST UI: the Completed page is empty for a new character")
@@ -2680,6 +2683,7 @@ func _test_quests_ui() -> void:
 	_check(not quest_ui.talk_open() and game.dialog_npc == null and quest_ui.npc() == null, "QUEST UI: walking out of reach closes the talk panel")
 
 	# --- 回卫兵那儿交: X 记一笔"找过卫兵", 目标当场够了 -> 面板里直接是能交的; 交了这个 NPC 还有别的任务, 面板留着
+	player.gain_exp(60)   # 本例不进房，补上温室四次清房的经验
 	quests.note("clear:forest_trail", 1, player)
 	var square := town.place_at(Vector2i(0, 0))
 	town.jump_to(square.cell)
@@ -2694,7 +2698,7 @@ func _test_quests_ui() -> void:
 		and quest_ui.talk_row(0).selected and quests.is_ready(report, player) and quest_ui.talk_title_text() == "Guard" and not quest_ui.talk_shop_button().is_visible_in_tree()
 	await _mouse_click(quest_ui.talk_action(0).get_global_rect().get_center())
 	await _step(2)
-	_check(badge and ready_row and quests.is_done("trail_report") and _floating(main, "Quest completed  ·  The Old Greenhouse") and _floating(main, "+150 EXP   +80 G   +1 QP   Small HP Potion x2")
+	_check(badge and ready_row and quests.is_done("trail_report") and _floating(main, "Quest completed  ·  The Old Greenhouse") and _floating(main, "+10 EXP   +80 G   +1 QP   Small HP Potion x2")
 		and quest_ui.talk_open() and quest_ui.talk_row_count() == 1 and quest_ui.talk_row(0).title_text() == "Sweep the Ruins" and quest_ui.talk_action(0).text == "Accept"
 		and guard.quest_mark == QuestLog.Mark.AVAILABLE and not shop_ui.is_open(),
 		"QUEST UI: talking to the guard fulfils the 'talk to' goal on the spot - the panel offers Complete; turning the quest in announces it with the rewards, and the panel stays for the guard's next quest (no Shop button: the guard keeps no shop)")
@@ -2707,6 +2711,7 @@ func _test_quests_ui() -> void:
 
 	# --- 成就: 头顶飘字; 称号换档用横幅, 正显示着的横幅不顶掉、排在它后面; 成就那页跟着变
 	var stage_banner := I18n.f("ACHIEVEMENT   ·   %s", [AchievementDB.stages()[1].name])
+	player.exp = CharacterDB.exp_to_next(3) - 5   # 成就与升级同帧排版
 	hud.show_banner(I18n.t("DUNGEON CLEAR"), Color("ffd96a"), 2.2)
 	quests.note("kill:", 10, player)
 	quests.note("kill_rank:boss", 3, player)
@@ -2779,6 +2784,13 @@ func _test_quests_ui() -> void:
 	var two_lifts := only_lift != null and both_sp != null and not _floating(main, "LEVEL UP!  Lv.2") and not _floating(main, "SP +100") \
 		and is_equal_approx(only_lift.position.y, player.global_position.y - 142.0) and is_equal_approx(both_sp.position.y, player.global_position.y - 110.0)
 	await _step(2)
+	# 专门压测同帧两次升级、连续三次补完的飘字排布。临时大额奖励只在此例有效。
+	var prior_exp := {}
+	for id: String in ["trail_report", "ruins_sweep", "tower_pass"]:
+		prior_exp[id] = QuestDB.quest(id).rewards["exp"]
+	QuestDB.quest("trail_report").rewards["exp"] = 150
+	QuestDB.quest("ruins_sweep").rewards["exp"] = 400
+	QuestDB.quest("tower_pass").rewards["exp"] = 500
 	var offered := none and two_lifts and quest_ui.past_button().visible and quest_ui.past_button().text == "Finish past quests  x2"
 	var jelly0: int = player.inventory.count_of("slime_jelly")
 	await _mouse_click(quest_ui.past_button().get_global_rect().get_center())
@@ -2810,6 +2822,8 @@ func _test_quests_ui() -> void:
 		and not quest_ui.past_button().visible and player.inventory.count_of("slime_jelly") == jelly0 and quests.past_quests(player).is_empty(),
 		"QUEST UI: two levels past the first main quests the button appears ('Finish past quests x2'); each click completes the past main quests with their rewards - announced above the player's head, one line each - and the levels gained make the next ones past, until the whole line is done (collected items are not taken)")
 
+	for id: String in prior_exp:
+		QuestDB.quest(id).rewards["exp"] = prior_exp[id]
 	# --- 已完成的那一页: 可重复的任务写完成过几次, 别的写种类; 都按表里的顺序
 	quests.done["gel_for_the_smith"] = 2
 	quests.changed.emit()
@@ -3321,6 +3335,7 @@ func _test_dialogue() -> void:
 		and q.talk_detail_texts().has("0 / 1"), "DIALOGUE: cross-district hand-in includes the destination, not only the NPC role")
 	await _press("ui_cancel")
 	_check(hud.tracker_panel().visible and hud.tracker_texts().has("Report to Guard  ·  Market Square"), "DIALOGUE: the field tracker keeps the hand-in location after leaving the shopkeeper")
+	p.gain_exp(60)   # 同上，模拟实际通关经验
 	log.note("clear:forest_trail", 1, p)
 	await visit.call(Vector2i.ZERO, "Guard", 155)
 	_check(q.talk_open() and q._speaker.portrait != null and q._speaker.scenery != null and q._speaker.banner == null and not q.talk_shop_button().visible
@@ -3612,6 +3627,7 @@ func _test_chapter() -> void:
 	_check(not WorldDB._opening_error(trail.def, sample).is_empty(), "CHAPTER: a regular monster outside the boss pool cannot enter the lift")
 	sample["minions"] = []
 	_check(WorldDB._opening_error(trail.def, sample).is_empty() and (FirstChapter.greenhouse(trail.def).room(Vector2i(4, 0)).lineup.size() == 2), "CHAPTER: the designer can remove minions without changing the original table")
+	_check(p.level == 1 and p.exp == 0, "PACE: taking the commission does not pay out")
 	var roots := RealmArt.crop(RealmArt.enemy("sylvana", "coilroot"))
 	var vines := RealmArt.crop(RealmArt.enemy("sylvana", "strangler"))
 	_check(roots != null and vines != null and roots.atlas != vines.atlas, "CHAPTER: Coilroot has its own silhouette instead of Strangler's illustration")
@@ -3664,6 +3680,7 @@ func _test_chapter() -> void:
 		await _drop(main)
 		Game.dev_mode = dev
 		return
+	_check(p.level == 2 and p.exp == 0 and game.run.exp == 60, "PACE: the greenhouse alone pays exactly the first level")
 	_check(not FirstChapter.use_opening(game, trail.def, trail.difficulty) and not FirstChapter.finding("forest_trail", false).contains("ledger"), "CHAPTER: replay uses random rooms and the optional clue has its own result")
 	await _press("back_to_town")
 	await _settle(main)
@@ -3677,6 +3694,7 @@ func _test_chapter() -> void:
 	await click.call(q.talk_action(0))
 	await click.call(q.talk_action(0))
 	await leave.call()
+	_check(p.level == 3 and p.exp == 0 and q.receipt.extra.text.contains("Searing Ground"), "PACE: the report unlocks level three and points to a new attack")
 	for id: String in ["ruins_sweep", "tower_pass"]:
 		var hive := id == "ruins_sweep"
 		var dest := "thunder_ruins" if hive else "root_labyrinth"
@@ -3699,6 +3717,7 @@ func _test_chapter() -> void:
 			await _step(6)
 			if d.is_cleared():
 				break
+		_check(p.level == (4 if hive else 6), "PACE: ready to turn in immediately after " + dest)
 		_check(d.is_cleared() and clear._chapter.visible and game.guide != null and game.guide.hand_in and game.guide.npc == ("guard" if hive else "north_guard"),
 			"CHAPTER: real boss clear unlocks the next hand-in - " + dest)
 		if not d.is_cleared():
@@ -3710,6 +3729,7 @@ func _test_chapter() -> void:
 		if hive:
 			await click.call(q.talk_action(0))
 		await leave.call()
+	_check(p.level == 6 and p.skills.sp_total == 535 and game.area_unlocked(WorldDB.area("ignis")), "PACE: the final roll opens Ignis with five SP awards")
 	_check(log.is_done("tower_pass") and card.target == "home" and card.is_visible_in_tree() and game.guide == null, "CHAPTER: roll returned in the north and the eighth bell revealed")
 	if card.target == "home":
 		await click.call(card.action)
@@ -3734,4 +3754,99 @@ func _test_chapter() -> void:
 	await click.call(q.confirm_yes())
 	_check(log.is_done("tower_pass") and log.times_done("slime_hunt") == 1 and not q.confirm_open(), "CHAPTER: explicit catch-up is still available once")
 	await _drop(main)
+	Game.dev_mode = dev
+
+## 成长节奏。只用测试存档，从选人、战斗到读档；奖励范围另用最短的纯首领路径和单次全清上界核算。
+func _test_pacing() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var starters := {"swordsman": "rising_slash", "warrioress": "flame_slash", "archer": "flying_blade", "steamwright": "steam_bolt", "sorceress": "fire_ball"}
+	for job: String in starters:
+		Game.new_class = job
+		var hero := await _spawn()
+		var book := _player(hero).skills
+		var id: String = starters[job]
+		_check(book.class_id == job and book.slot_skill(0) == id and book.rank(id) == 1 and book.sp_total == 35 and book.sp_left() == 35 - SkillDB.skill(id).sp_cost(1),
+			"PACE: real character creation fills one refundable first slot - " + job)
+		await _drop(hero)
+	Game.new_class = "warrioress"
+	var main := await _spawn()
+	var game := _game(main)
+	var p := game.player
+	var book := p.skills
+	_check(book.forget("flame_slash") and book.sp_left() == 35 and book.set_slot(0, "") and game.save_game(), "PACE: free respec of the opening move returns the original budget")
+	await _drop(main)
+	Game.new_class = "warrioress"
+	main = await _spawn_saved()
+	game = _game(main)
+	p = game.player
+	_check(p.class_id == "warrioress" and p.skills.slot_skill(0).is_empty() and p.skills.rank("flame_slash") == 0 and p.skills.sp_left() == 35, "PACE: loading a save leaves an intentionally empty shortcut alone")
+	var garden := WorldDB.dungeon("forest_trail")
+	var hive := WorldDB.dungeon("thunder_ruins")
+	var root := WorldDB.dungeon("root_labyrinth")
+	_check(garden.room_exp("normal", 1, null) == 8 and garden.room_exp("elite", 1, null) == 12 and garden.room_exp("boss", 1, null) == 32 and garden.room_exp("start", 1, null) == 0,
+		"PACE: greenhouse combat rooms pay 8, 8, 12, 32 and empty rooms pay nothing")
+	_check(garden.room_exp("boss", 1, WorldDB.difficulty(1)) == 35 and garden.room_exp("boss", 11, null) == 16, "PACE: expert bonus and overlevel reduction apply once")
+	var before := WorldDB.errors.size()
+	var bad := root.room_rewards.duplicate()
+	bad.erase("elite")
+	var fallback := WorldDB._room_rewards(bad, "test")
+	_check(fallback.is_empty() and WorldDB.errors.size() == before + 1, "PACE: incomplete room tables fail as a unit so individual kill XP stays enabled")
+	WorldDB.errors.resize(before)
+	var early := int(QuestDB.quest("slime_hunt").rewards.exp) + int(QuestDB.quest("trail_report").rewards.exp)
+	var at_hive := 60 + early + hive.room_exp("boss", 3, null)
+	var at_tree := at_hive + int(QuestDB.quest("ruins_sweep").rewards.exp)
+	var end := at_tree + root.room_exp("boss", 5, null)
+	_check(early == 70 and at_hive == 215 and at_tree == 320 and end == 445, "PACE: even with no side rooms or achievements the bosses and hand-ins cover levels 4, 5 and 6")
+	var total := end + int(QuestDB.quest("tower_pass").rewards.exp)
+	for def in [hive, root]:
+		total += (def.room_count - def.event_rooms - def.elite_rooms - 2) * int(def.room_rewards.normal) + int(def.room_rewards.elite) * def.elite_rooms
+	for id: String in ["slayer_1", "slayer_2"]:
+		total += int(AchievementDB.achievement(id).rewards.exp)
+	_check(total == 549 and total < 595 and SkillDB.skill("searing_ground").req_level == 3 and SkillDB.skill("triple_slash").req_level == 5, "PACE: all combat rooms and both slayer rewards still finish at level six with attacks at three and five")
+	_check(MonsterDB.monster("strangler").hp == 240 and MonsterDB.monster("steelrender").hp == 330 and MonsterDB.monster("coilroot").hp == 420, "PACE: bosses follow the new damage and health curve")
+	_check(game.enter_dungeon(garden, null, WorldDB.difficulty(0)), "PACE: real greenhouse available")
+	await _step(3)
+	var d := game.place as Dungeon
+	d.jump_to(Vector2i(1, 1))
+	_pacify(main)
+	var mob := d.room.monsters[0]
+	mob.take_hit(p, Hitbox.new(p, _lethal_def()))
+	await _step(3)
+	_check(p.exp == 0 and p.quests.count("kill:slime") == 1 and d.room.arena.doors_locked, "PACE: first kill counts but does not pay the room early")
+	_kill_all(main)
+	await _step(4)
+	_check(p.exp == 8 and game.run.exp == 8 and d.room.earned_exp == 8 and (main.get_node("HUD") as CanvasLayer)._banner.text.contains("+8 EXP"),
+		"PACE: room reward enters both the banner and results once")
+	d.jump_to(d.layout.start_cell)
+	await _step(2)
+	d.jump_to(Vector2i(1, 1))
+	await _step(3)
+	_check(p.exp == 8 and d.room.live_monster_count() == 0, "PACE: backtracking and safe rooms cannot pay twice")
+	d.jump_to(d.layout.boss_cell)
+	_pacify(main)
+	_kill_all(main)
+	await _step(4)
+	var gear := 0
+	var tusks := 0
+	for item in d.room.ground_items():
+		if item.stack.def.type == ItemDef.Type.EQUIPMENT:
+			gear += 1
+		if item.stack.def.id == "ogre_tusk":
+			tusks += item.stack.count
+	_check(game.run.exp == 40 and d.is_cleared() and gear >= 1 and tusks >= 2, "PACE: boss XP reaches results before settlement, equipment and materials drop together")
+	await _drop(main)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 129
+	var amounts := [0, 0, 0]
+	for i in 250:
+		for stack: ItemStack in DropDB.roll("slime", 1, rng, 1.0, float(garden.room_rewards.gear)):
+			if stack.def.type == ItemDef.Type.EQUIPMENT:
+				amounts[0] += 1
+			if stack.def.id == "slime_jelly":
+				amounts[1] += 1
+		for stack: ItemStack in DropDB.roll("ogre_boss", 1, rng, 1.0, 1.0, int(garden.room_rewards.boss_rolls)):
+			if stack.def.type == ItemDef.Type.EQUIPMENT:
+				amounts[2] += 1
+	_check(amounts[0] > 0 and amounts[0] < 15 and amounts[1] > 100 and amounts[2] == 250, "PACE: fewer incidental gear rolls, normal materials and one guaranteed boss piece %s" % str(amounts))
 	Game.dev_mode = dev

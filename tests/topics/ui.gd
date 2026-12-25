@@ -884,7 +884,7 @@ func _test_jobs_ui() -> void:
 	quests.changed.emit()
 	await _step(2)
 	var offer: PackedStringArray = quest_ui.detail_texts()
-	_check(quest_ui.tab() == QuestUI.Tab.AVAILABLE and quest_ui.selected() == "path_of_the_blade" and offer.slice(-4) == PackedStringArray(["Rewards", "100 EXP", "1 QP", "Advance to Blade Saint"]),
+	_check(quest_ui.tab() == QuestUI.Tab.AVAILABLE and quest_ui.selected() == "path_of_the_blade" and offer.slice(-4) == PackedStringArray(["Rewards", "15 EXP", "1 QP", "Advance to Blade Saint"]),
 		"JOB UI: on the Available page an advancement quest's rewards name the class it turns in for  [%s]" % str(offer))
 	await _press("toggle_inventory")   # 物品栏窗口开着: 和特性窗口那一块叠着, 先关掉
 	await _step(2)
@@ -897,7 +897,7 @@ func _test_jobs_ui() -> void:
 	var why: String = quests.complete("path_of_the_blade", player)
 	await _step(2)
 	var q_line := _floating_node(main, "Quest completed  ·  Path of the Blade")
-	var r_line := _floating_node(main, "+100 EXP   +1 QP")
+	var r_line := _floating_node(main, "+15 EXP   +1 QP")
 	var adv_line := _floating_node(main, "Advanced  ·  Blade Saint")
 	_check(why == "" and player.class_id == "blade_saint" and q_line != null and r_line != null and adv_line != null and is_equal_approx(q_line.position.y - r_line.position.y, 26.0) \
 		and is_equal_approx(r_line.position.y - adv_line.position.y, 112.0) and adv_line.color == UiKit.KEY and hud._banner.text != "AWAKENED   ·   Blade Saint",
@@ -923,7 +923,7 @@ func _test_jobs_ui() -> void:
 	quests.changed.emit()
 	await _step(2)
 	var done_texts: PackedStringArray = quest_ui.detail_texts()
-	_check(quest_ui.tab() == QuestUI.Tab.DONE and done_texts.slice(-3) == PackedStringArray(["Rewards", "100 EXP", "1 QP"]) and not done_texts.has("Advance to Blade Saint"),
+	_check(quest_ui.tab() == QuestUI.Tab.DONE and done_texts.slice(-3) == PackedStringArray(["Rewards", "15 EXP", "1 QP"]) and not done_texts.has("Advance to Blade Saint"),
 		"JOB UI: on the Completed page the quest no longer offers the class it already gave  [%s]" % str(done_texts))
 
 	# ---- 说话的面板里转职的任务按人物现在的职业给: 剑圣只看得到觉醒那一个(狂战士那条路的任务不列); 接的时候带着职业

@@ -368,14 +368,16 @@ static func gear_pool(level: int) -> Array[ItemDef]:
 ## 掷一次: 掉落表 table_id 的怪物(等级 level)死的时候掉什么。每件东西一组 ItemStack; 什么都不掉就是空的。
 ## rng 不传就用全局的随机数(游戏里); 测试里传一个固定种子的。
 ## bonus = 掉落率的倍率(地牢的难度给的, 1.0 = 不加): 随机装备和固定掉落的概率都乘上它, 最大 1
-static func roll(table_id: String, level: int, rng: RandomNumberGenerator = null, bonus := 1.0) -> Array[ItemStack]:
+## gear_factor 和 roll_limit 只影响随机装备。负上限表示沿用原表。
+static func roll(table_id: String, level: int, rng: RandomNumberGenerator = null, bonus := 1.0, gear_factor := 1.0, roll_limit := -1) -> Array[ItemStack]:
 	ensure_loaded()
 	var result: Array[ItemStack] = []
 	var t: Table = _tables.get(table_id)
 	if t == null:
 		return result   # 没有这张表: 什么都不掉
-	for i in t.gear_rolls:
-		if _randf(rng) < minf(1.0, t.gear_chance * bonus):
+	var rolls := t.gear_rolls if roll_limit < 0 else mini(t.gear_rolls, roll_limit)
+	for i in rolls:
+		if _randf(rng) < minf(1.0, t.gear_chance * bonus * gear_factor):
 			var gear := roll_gear(level, rng)
 			if gear != null:
 				result.append(gear)

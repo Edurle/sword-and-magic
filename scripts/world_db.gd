@@ -71,6 +71,8 @@ extends RefCounted
 ##           traps 可选: 普通房间允许的陷阱(和 DNF 的地刺一样, 表在 data/traps.json, 见 TrapDB / Trap), 写法同 breakables; 不写 = 这个地牢没有陷阱。
 ##                      陷阱不挡路、不计入清房, 只伤人物这一边的实体
 ##           trap_count 可选: 每个单元摆几个陷阱, [最少, 最多](整数, 都 >= 0, 最少 <= 最多), 不写 [0, 1]。起点房 / 奇遇房不摆; 摆在哪儿见 Room._place_traps
+##           room_rewards 可选: 每个战斗房清完发经验，代替逐只击杀经验。normal、elite、boss 是普通、精英、首领房的正整数经验。
+##             gear 是非首领的随机装备概率倍率，boss_rolls 是首领的装备掷点次数上限。材料和金币不变。
 ##           opening 可选: 孢子温室首访六房。nursery、pump 是普通怪 id 数组，elite、event 分别是精英、事件 id，
 ##             minions 是首领随从 id 数组。只从本地牢的对应表里选，整段有误时仍按随机布局开局。
 ##           events 可选: 奇遇房里允许出哪些事件(和 DNF 的歇脚点 / 宝箱一样, 表在 data/events.json, 见 EventDB), 写法同 breakables:
@@ -415,7 +417,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 ## index = 这个地牢在它所属的区域里排第几个(从 0 起): 不写 map_at 时按它摆到那条之字形的路上
 static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameData.DungeonDef:
 	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "map_at", "picture", "desc", "unlock", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
-		"breakables", "breakable_count", "events", "opening", "bg", "bgm", "obstacles", "traps", "trap_count"], "地牢 %s" % str(raw))
+		"breakables", "breakable_count", "events", "opening", "room_rewards", "bg", "bgm", "obstacles", "traps", "trap_count"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -468,6 +470,8 @@ static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameD
 	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
 	d.breakables = _parse_entries(raw.get("breakables", []), "%s 的 breakables" % where, BreakableDB.has, "可破坏物")
 	d.events = _parse_entries(raw.get("events", []), "%s 的 events" % where, EventDB.has, "事件")
+	if raw.has("room_rewards"):
+		d.room_rewards = _room_rewards(raw["room_rewards"], where + " 的 room_rewards")
 	if raw.has("opening"):
 		var problem := _opening_error(d, raw["opening"])
 		if problem == "":
@@ -490,6 +494,19 @@ static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameD
 	_check_affordable(d, where)
 	_dungeons[id] = d
 	return d
+
+## 残缺的表整段不用，避免怪物停止给经验却没有清房奖励。
+static func _room_rewards(raw: Variant, where: String) -> Dictionary:
+	if not raw is Dictionary:
+		_fail(where + " 应是对象")
+		return {}
+	var before := errors.size()
+	_check_keys(raw, ["normal", "elite", "boss", "gear", "boss_rolls"], where)
+	var out := {}
+	for key: String in ["normal", "elite", "boss", "boss_rolls"]:
+		out[key] = _whole(raw.get(key), where + "." + key, 1, 1)
+	out["gear"] = _factor(raw.get("gear"), where + ".gear")
+	return out if before == errors.size() else {}
 
 ## 首访也用地牢自己已校验的候选表，普通怪、精英、事件、随从不能混用。
 static func _opening_error(d: GameData.DungeonDef, plan: Variant) -> String:

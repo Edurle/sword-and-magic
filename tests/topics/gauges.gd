@@ -202,7 +202,7 @@ func _test_heat_rules() -> void:
 	var slime := _spawn_monster(main, "slime", spot)
 	slime.hp = 5000
 	player.skills.add_sp(200)
-	for id in ["steam_bolt", "steam_vent", "war_cry"]:
+	for id in ["steam_vent", "war_cry"]:
 		player.skills.learn(id, player.level)
 	player.skills.set_slot(0, "steam_bolt")
 	player.skills.set_slot(1, "steam_vent")
@@ -479,7 +479,7 @@ func _test_heat_ui() -> void:
 		and bar.overheat_left == 0.0 and hud.hp_bar().marks.is_empty() and hud.mp_bar().marks.is_empty(),
 		"HEAT UI: the steamwright's third bar is the temperature in its colour, with the band edges marked at half and at 80% - the HP / MP bars have no marks")
 	player.skills.add_sp(200)
-	for id in ["steam_bolt", "steam_vent", "war_cry"]:
+	for id in ["steam_vent", "war_cry"]:
 		player.skills.learn(id, player.level)
 	player.skills.set_slot(0, "steam_bolt")
 	player.skills.set_slot(1, "steam_vent")

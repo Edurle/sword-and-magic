@@ -55,6 +55,7 @@ func _capture_dialogue() -> void:
 	await _press("ui_cancel")
 	await _step(30)
 	await _shot("107_tracker")
+	player.gain_exp(60)   # 省略的温室清房经验
 	log.note("clear:forest_trail", 1, player)
 	await _visit(town, player, Vector2i.ZERO, "Guard", 156)
 	await _shot("107_guard")

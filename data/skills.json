@@ -49,7 +49,7 @@
 			"stats": { "move_speed": [0.5, 0.5] }
 		},
 		{
-			"id": "rising_slash",
+			"id": "rising_slash", "starter_for": "swordsman",
 			"name": "Rising Slash",
 			"type": "attack",
 			"desc": "An upward cut that lifts the target off the ground.",
@@ -322,12 +322,12 @@
 			"pos": [1, 3]
 		},
 		{
-			"id": "flying_blade",
+			"id": "flying_blade", "starter_for": "archer",
 			"name": "Flying Blade",
 			"type": "attack",
 			"desc": "A blade of aura shoots straight ahead and cuts through everything in its way. It can be cast in the air: you hang in the air while it flies.",
 			"max_rank": 10,
-			"req_level": 10,
+			"req_level": 1,
 			"req_sp": 30,
 			"requires": [],
 			"pos": [4, 3],
@@ -346,7 +346,7 @@
 			"type": "attack",
 			"desc": "A slash that leaves a patch of searing light on the ground ahead. Everyone standing in it gets burned again and again, and is left slower and weaker for a while.",
 			"max_rank": 10,
-			"req_level": 15,
+			"req_level": 3,
 			"req_sp": 30,
 			"requires": [],
 			"pos": [0, 3],
@@ -382,7 +382,7 @@
 			"fx": { "color": "#9fd8ff", "size": 1.3 }
 		},
 		{
-			"id": "flame_slash",
+			"id": "flame_slash", "starter_for": "warrioress",
 			"name": "Flame Slash",
 			"type": "attack",
 			"desc": "A burning cut. Fire Strengthening makes it hit harder, and half the time the wound keeps burning for a while.",
@@ -495,7 +495,7 @@
 			"fx": { "color": "#ff3b2f", "size": 1.8 }
 		},
 		{
-			"id": "steam_bolt", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
+			"id": "steam_bolt", "starter_for": "steamwright", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
 			"desc": "Placeholder round for the steam weapon: a bolt of scalding steam shot straight ahead. Every shot stokes the boiler.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -639,7 +639,7 @@
 			"fx": { "color": "#b48cff", "size": 1.2 }
 		},
 		{
-			"id": "fire_ball", "name": "Fireball", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast", "command": "attack+attack+heavy_attack", "cancel": true, "range": "small",
+			"id": "fire_ball", "starter_for": "sorceress", "name": "Fireball", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast", "command": "attack+attack+heavy_attack", "cancel": true, "range": "small",
 			"desc": "Two basic hits into the heavy attack key: a fireball thrown straight ahead. Small range, Fire damage - Fire attacks may set the target burning.",
 			"max_rank": 5,
 			"req_level": 1,

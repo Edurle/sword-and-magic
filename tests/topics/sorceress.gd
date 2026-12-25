@@ -283,7 +283,10 @@ func _test_sorceress_commands() -> void:
 		player._sigils.clear()   # 带着纹章技能要多花 MP: 每一段都从没有纹章开始
 		player.mp = float(player.max_mp)
 	var MAGIC: int = CharacterDB.Shield.MAGIC
-	_check(player.class_id == "sorceress" and book.rank("heavy_strike") == 1 and not book.is_learned("fire_ball") and not book.is_learned("ice_blades")
+	# 退回初始快捷技能，再测没有学会指令时的重击。
+	var removed := book.slot_skill(0) == "fire_ball" and book.forget("fire_ball") and book.set_slot(0, "")
+	player.mp_regen = 0.0
+	_check(removed and player.class_id == "sorceress" and book.rank("heavy_strike") == 1 and not book.is_learned("fire_ball") and not book.is_learned("ice_blades")
 		and Settings.primary_key("heavy_attack") == KEY_U, "COMMAND KEY: a new sorceress starts with Heavy Strike at rank 1 (granted) and the heavy attack on U")
 	await _command(["move_right"], "skill_1")
 	await _tap("heavy_attack")

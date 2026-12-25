@@ -45,6 +45,7 @@ extends RefCounted
 ##   type       "attack"(主动攻击) / "buff"(主动增益) / "passive"(被动) / "force"(强制, 见下面)
 ##   icon       可选, 不写是 res://assets/icons/skills/<id>.png
 ##   max_rank   最高几级(>= 1)
+##   starter_for  可选，选人界面创建这个基础职业时，用初始 SP 学一级并放在首格。须为 1 级可学攻击，前置限天生技能。
 ##   req_level  学它要的人物等级(>= 1)
 ##   req_sp     每学一级要的 SP(value)
 ##   requires   前置技能 [{id, rank}], 全都要满足; 可以不写
@@ -218,7 +219,7 @@ const DEFAULT_STUN := 0.25
 ## 玩家的动画: cast.anim 和基本攻击的 anim 要是其中之一
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
-const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted"]
+const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted", "starter_for"]
 const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time", "cast_armor", "sound", "fx", "armor", "camera", "command", "air", "burst", "cancel", "reset", "cancel_from"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
@@ -265,6 +266,7 @@ const MAX_COMMAND_SEQUENCE := 6
 const RANGE_KEYS := ["id", "name", "up_to", "screen"]
 
 static var _skills: Dictionary = {}   ## id -> SkillDef(顺序 = 配置里的顺序)
+static var _starter: Dictionary = {}
 static var _start_sp := 0
 ## 人物的基本攻击: 地面连击的每一段(配置里的顺序)和空中攻击; 连击的一段播完之后多久之内还能接着连
 static var _basic_ground: Array[AttackDef] = []
@@ -321,6 +323,7 @@ static func _fail(msg: String) -> void:
 ## 清空。测试里往 _parse 喂了一份坏数据之后, 用它清掉再重新读真正的配置
 static func _reset() -> void:
 	_skills.clear()
+	_starter.clear()
 	_start_sp = 0
 	_reset_rule = {}
 	_basic_ground.clear()
@@ -446,6 +449,20 @@ static func _check_keys(raw: Dictionary, allowed: Array, where: String) -> void:
 			_fail("%s 里有不认识的字段 '%s'(可以用的是 %s)" % [where, str(k), str(allowed)])
 
 # ---------------------------------------------------------------- 读取
+static func _parse_starter(job: String, d: SkillDef) -> void:
+	if JobDB.stage(job) != 1 or not d.open_to(job) or d.type != SkillDef.Type.ATTACK or d.req_level > 1 or d.sp_cost(1) > _start_sp:
+		_fail("技能 '%s' 的 starter_for 需要可用此招的基础职业与足够的初始 SP" % d.id)
+		return
+	if _starter.has(job):
+		_fail("职业 '%s' 指定了多次 starter_for" % job)
+		return
+	for req in d.requires:
+		var parent: SkillDef = _skills.get(str(req["id"]))
+		if parent == null or not parent.granted or int(req["rank"]) > 1 or not parent.open_to(job):
+			_fail("技能 '%s' 不能用于开局，前置尚未学会" % d.id)
+			return
+	_starter[job] = d.id
+
 static func _parse(data: Dictionary) -> void:
 	_check_keys(data, ["sp", "skills", "basic", "commands", "reset", "ranges"], "配置文件")
 	var sp = data.get("sp", {})
@@ -464,6 +481,7 @@ static func _parse(data: Dictionary) -> void:
 	if not (list is Array):
 		_fail("缺少 skills(技能, 应该是一个数组)")
 		list = []
+	var starters := {}
 	var used_pos := {}
 	for v in list:
 		if not (v is Dictionary):
@@ -479,6 +497,8 @@ static func _parse(data: Dictionary) -> void:
 		if clash != "":
 			_fail("技能 '%s': pos %s 和技能 '%s' 挤在同一个格子里(同一个人物看得到它们两个)" % [def.id, str(def.pos), clash])
 		_skills[def.id] = def
+		if v.has("starter_for"):
+			starters[def.id] = str(v["starter_for"])
 	_check_links()
 	_check_commands()
 	_check_ranges()
@@ -486,6 +506,8 @@ static func _parse(data: Dictionary) -> void:
 	_check_sigil_bursts()
 	_check_force()
 	_check_summons()
+	for id: String in starters:
+		_parse_starter(starters[id], _skills[id])
 	_check_player_bodies()
 	# 整棵树要有一个通用的、1 级、没有前置的技能, 不然新人物(哪个职业都一样)什么都学不了
 	var root := false
@@ -1566,6 +1588,11 @@ static func skills() -> Array[SkillDef]:
 	for id in _skills:
 		result.append(_skills[id])
 	return result
+
+## 新建基础职业时预配的第一招。旧档和玩家已清空的快捷栏不套用。
+static func starter(job: String) -> String:
+	ensure_loaded()
+	return _starter.get(job, "")
 
 ## 开局有多少 SP
 static func start_sp() -> int:

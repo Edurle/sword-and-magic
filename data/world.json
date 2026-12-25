@@ -18,6 +18,7 @@
 			"dungeons": [
 				{
 					"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52],
+					"room_rewards": {"normal": 8, "elite": 12, "boss": 32, "gear": 0.18, "boss_rolls": 1},
 					"opening": {
 						"nursery": ["slime", "slime", "slime"], "pump": ["snare_vine", "spore_moth"],
 						"elite": "snare_vine", "event": "rest_stop", "minions": ["spore_moth"]
@@ -37,6 +38,7 @@
 				},
 				{
 					"id": "bloomway", "name": "Whispering Bloomway", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.27],
+					"room_rewards": {"normal": 6, "elite": 10, "boss": 37, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/bloomway.png",
 					"desc": "A walled walkway lined with flowers that open and shut at every sound.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -51,6 +53,7 @@
 				},
 				{
 					"id": "elder_canopy", "name": "Elder Canopy", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.77],
+					"room_rewards": {"normal": 6, "elite": 10, "boss": 37, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/elder_canopy.png",
 					"desc": "Rope bridges strung between the crowns of trees a hundred fathoms tall, swaying in the wind.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -65,6 +68,7 @@
 				},
 				{
 					"id": "thunder_ruins", "name": "Hive Ruins", "level": 3, "rooms": 9, "map_at": [0.625, 0.52],
+					"room_rewards": {"normal": 5, "elite": 8, "boss": 85, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/thunder_ruins.png",
 					"desc": "A logging town plastered in egg sacs and slime, its sawmill still dripping.",
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }],
@@ -77,6 +81,7 @@
 				},
 				{
 					"id": "crystal_roots", "name": "Crystal Root Caves", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.27],
+					"room_rewards": {"normal": 6, "elite": 10, "boss": 53, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/crystal_roots.png",
 					"desc": "Caves where the mother tree's roots and glowing crystals have grown into one.",
 					"unlock": { "level": 3 },
@@ -92,6 +97,7 @@
 				},
 				{
 					"id": "still_lake", "name": "Still Lake", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.77],
+					"room_rewards": {"normal": 6, "elite": 10, "boss": 53, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/still_lake.png",
 					"desc": "A lake clear as glass at the heart of the jungle, with stone faces staring up from the bottom.",
 					"unlock": { "level": 3 },
@@ -107,6 +113,7 @@
 				},
 				{
 					"id": "root_labyrinth", "name": "Root Labyrinth", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.88, 0.27],
+					"room_rewards": {"normal": 6, "elite": 10, "boss": 125, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/root_labyrinth.png",
 					"desc": "A maze of roots as thick as city walls, wound about the shard of Life itself.",
 					"unlock": { "level": 4, "cleared": ["forest_trail"] },
@@ -122,6 +129,7 @@
 				},
 				{
 					"id": "poison_marsh", "name": "Venom Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "map_at": [0.88, 0.77],
+					"room_rewards": {"normal": 8, "elite": 12, "boss": 65, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/poison_marsh.png",
 					"desc": "Stagnant pools and venomous fumes at the forest's southern edge.",
 					"unlock": { "level": 5 },
@@ -151,6 +159,7 @@
 			"dungeons": [
 				{
 					"id": "ashen_plain", "name": "Ashen Plain", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.13, 0.52],
+					"room_rewards": {"normal": 9, "elite": 13, "boss": 72, "gear": 0.18, "boss_rolls": 1},
 					"desc": "The old granary under a fall of endless cinders, where embers smoulder beneath the ash.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "barrel", "weight": 2 }, { "id": "crate" }],
@@ -164,6 +173,7 @@
 				},
 				{
 					"id": "charred_wood", "name": "Charred Wood", "level": 6, "rooms": 10, "grid": [9, 7], "map_at": [0.13, 0.27],
+					"room_rewards": {"normal": 9, "elite": 13, "boss": 72, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A forest burned dead but left standing, dropping sparks with every gust.",
 					"unlock": { "level": 5 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -178,6 +188,7 @@
 				},
 				{
 					"id": "sulfur_pits", "name": "Sulfur Pits", "level": 6, "rooms": 10, "grid": [9, 7], "map_at": [0.13, 0.77],
+					"room_rewards": {"normal": 9, "elite": 13, "boss": 72, "gear": 0.18, "boss_rolls": 1},
 					"desc": "Mine tunnels stained yellow with sulfur, the miners' lamps still burning.",
 					"unlock": { "level": 5 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -192,6 +203,7 @@
 				},
 				{
 					"id": "lava_rift", "name": "Lava Rift", "level": 7, "rooms": 11, "grid": [9, 7], "map_at": [0.625, 0.52],
+					"room_rewards": {"normal": 10, "elite": 15, "boss": 82, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A bottomless cleft lit from below, crossed by bridges of black glass.",
 					"unlock": { "cleared": ["ashen_plain"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -206,6 +218,7 @@
 				},
 				{
 					"id": "forge_remains", "name": "Forge Remains", "level": 7, "rooms": 11, "grid": [9, 7], "map_at": [0.625, 0.27],
+					"room_rewards": {"normal": 10, "elite": 15, "boss": 82, "gear": 0.18, "boss_rolls": 1},
 					"desc": "The royal mint, its great furnaces still fed by the shard below.",
 					"unlock": { "level": 6 },
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -220,6 +233,7 @@
 				},
 				{
 					"id": "obsidian_spires", "name": "Obsidian Spires", "level": 8, "rooms": 11, "grid": [9, 7], "map_at": [0.625, 0.77],
+					"room_rewards": {"normal": 12, "elite": 18, "boss": 100, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A forest of mirror-black towers that return the dark red sky as shattered light.",
 					"unlock": { "level": 7 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -234,6 +248,7 @@
 				},
 				{
 					"id": "boiling_lake", "name": "Boiling Lake", "level": 8, "rooms": 11, "grid": [9, 7], "map_at": [0.88, 0.77],
+					"room_rewards": {"normal": 12, "elite": 18, "boss": 100, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A lake of molten rock, its crusted islands drifting on the melt.",
 					"unlock": { "level": 7 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -248,6 +263,7 @@
 				},
 				{
 					"id": "caldera", "name": "The Caldera", "level": 9, "rooms": 11, "grid": [9, 7], "map_at": [0.88, 0.27],
+					"room_rewards": {"normal": 14, "elite": 21, "boss": 120, "gear": 0.18, "boss_rolls": 1},
 					"desc": "The throat of the volcano, where the shard of Flame hangs above the magma vault.",
 					"unlock": { "level": 8, "cleared": ["lava_rift"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],

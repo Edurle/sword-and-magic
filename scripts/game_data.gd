@@ -164,6 +164,9 @@ class DungeonDef:
 	var events: Array[SpawnDef] = []
 	## 普通温室的开场编排，只能从这个地牢已配置的怪物和事件中选。空时照常生成。
 	var opening: Dictionary = {}
+	## 按战斗房结算时使用的经验和装备参数，留空仍按单只怪物结算。
+	var room_rewards: Dictionary = {}
+
 	## 背景图(配置里的 bg, 按房间的类型 / 大小挑, Art.parse_room_choice 整理过的; 见 Room.build / Arena._draw); 空 = 程序画的
 	var bg: Dictionary = {}
 	## 背景音乐(配置里的 bgm, 同样能按房间挑, AudioDB.parse_music 整理过的; 见 Room.bgm); 空 = audio.json 里 dungeon 那一段
@@ -304,6 +307,14 @@ class DungeonDef:
 	static func monster_cost(id: String) -> int:
 		var def := MonsterDB.monster(id)
 		return def.cost if def != null else UNAFFORDABLE
+
+	## 每个有敌人的房间结算一次，不按房间面积或增援数量放大。
+	func room_exp(kind: String, player_level: int, difficulty: DifficultyDef) -> int:
+		var base := int(room_rewards.get(kind, 0))
+		if base <= 0:
+			return 0
+		var rate := CharacterDB.exp_factor(player_level - monster_level(difficulty))
+		return maxi(1, roundi(base * rate * (difficulty.exp if difficulty != null else 1.0)))
 
 	## difficulty 这一档里怪物的等级(不传 = 不加)
 	func monster_level(difficulty: DifficultyDef) -> int:

@@ -21,6 +21,7 @@ extends Node2D
 ## 开没开由人物的等级和通关记录现算(所以不用存): 问 area_unlocked / dungeon_unlocked, 还差什么问 unlock_state;
 ## 锁着的地牢 enter_dungeon 不进。人物升级 / 通关 / 交了任务之后原本锁着的开了, 发 unlocks_announced(见 _announce_unlocks)
 ##
+## 地牢配置 room_rewards 时只在有敌人的房间首次清空时给经验，首领房在结算界面打开前到账。
 ## 任务和成就(和 DNF 一样): 人物身上的任务日志 Player.quests(QuestLog)只管规则和状态, 这里把事件记进去(见 _bind_quests):
 ## 怪死了 / 可破坏物碎了(BattleSpace)、通关了、捡了东西、和 NPC 说了话; 物品栏变了让它再看一遍(collect 的目标 / auto 的任务 / 成就)。
 ## 和 NPC 说话: 它有任务上的事就发 npc_talk_requested(界面开任务窗口), 不然是店员就开商店。
@@ -630,6 +631,7 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 	add_child(place)
 	if place is Dungeon:
 		var d := place as Dungeon
+		d.room_cleared.connect(_on_room_cleared)
 		d.dungeon_cleared.connect(_on_dungeon_cleared)
 		# 地牢的背景音乐能按房间挑: 换房间再看一遍
 		d.room_entered.connect(_on_room_entered)
@@ -710,6 +712,13 @@ func _make_dungeon(def: GameData.DungeonDef, layout: DungeonLayout, difficulty: 
 	d.elite_rooms = def.elite_rooms
 	d.event_rooms = def.event_rooms
 	return d
+
+## Dungeon 每趟只发一次该房间的清空信号。入口、奇遇房和没有敌人的房间均不给经验。
+func _on_room_cleared(_cell: Vector2i, room: Room) -> void:
+	if room.had_monsters and room.def != null and room.plan != null and not room.def.room_rewards.is_empty():
+		if player.level < CharacterDB.max_level():
+			room.earned_exp = room.def.room_exp(room.plan.kind_id(), player.level, room.difficulty)
+			player.gain_exp(room.earned_exp)
 
 ## 通关: 按这一次进的难度记下来(没带难度的算第一档)。正好接在之前的记录后面、由此解锁了下一档的时候报一下。
 ## 结算画面只给真的打过的: Boss 房里刷过怪才收这一趟的记录(没刷过怪的是一进来就通关的地牢, 见 dungeon_results);
@@ -792,6 +801,10 @@ func _load_progress() -> void:
 		_created = int(Time.get_unix_time_from_system())
 		# 选人界面上刚创建的角色: 用它定下的名字和基础职业(测试 / 截图不经过选人界面: 默认名 + 第一个基础职业)
 		player.set_base_class(new_class)
+		# 只在选人界面创建时预配第一格，消耗正常 SP。洗点可退，读档不改玩家的选择。
+		var starter := SkillDB.starter(new_class)
+		if starter != "" and (player.skills.is_learned(starter) or player.skills.learn(starter, player.level)):
+			player.skills.set_slot(0, starter)
 		var name := JobDB.clean_name(new_name)
 		player.player_name = name if name != "" else JobDB.default_name()
 	else:

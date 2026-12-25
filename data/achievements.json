@@ -7,9 +7,9 @@
 	],
 	"achievements": [
 		{ "id": "slayer_1", "category": "Battle", "name": "Slayer I", "desc": "Defeat 10 monsters.", "points": 10,
-		  "goal": { "type": "kill", "count": 10 }, "rewards": { "exp": 100 } },
+		  "goal": { "type": "kill", "count": 10 }, "rewards": { "exp": 5 } },
 		{ "id": "slayer_2", "category": "Battle", "name": "Slayer II", "desc": "Defeat 100 monsters.", "points": 30,
-		  "goal": { "type": "kill", "count": 100 }, "rewards": { "exp": 600, "gold": 300 } },
+		  "goal": { "type": "kill", "count": 100 }, "rewards": { "exp": 10, "gold": 300 } },
 		{ "id": "ogre_hunter", "category": "Battle", "name": "Ogre Hunter", "desc": "Defeat 20 ogres.", "points": 10,
 		  "goal": { "type": "kill", "monster": "ogre", "count": 20 } },
 		{ "id": "boss_slayer", "category": "Battle", "name": "Boss Slayer", "desc": "Defeat 3 bosses.", "points": 20,

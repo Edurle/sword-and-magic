@@ -956,7 +956,8 @@ func _learn_sorceress(player: Player) -> void:
 	player._refresh_stats()
 	player.skills.add_sp(200)
 	for id in SORCERESS_SKILLS:
-		player.skills.learn(id, player.level)
+		if not player.skills.is_learned(id):
+			player.skills.learn(id, player.level)
 	player.mp = float(player.max_mp)
 	player.mp_regen = 0.0
 

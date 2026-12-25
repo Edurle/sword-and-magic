@@ -366,9 +366,16 @@ class Receipt extends PanelContainer:
 			var tp := CharacterDB.tp_total(p.level) - CharacterDB.tp_total(before_level)
 			if tp > 0:
 				news.append("TP +%d" % tp)
-		news.append_array(unlocks)
+			# 只提示刚达到等级的攻击技能。前置、加点和是否装栏交给技能页。
+			if FirstChapter.includes(quest):
+				for skill in SkillDB.skills_for(p.class_id):
+					if skill.type == SkillDef.Type.ATTACK and before_level < skill.req_level and skill.req_level <= p.level and not p.skills.is_learned(skill.id):
+						news.append("%s · %s · %s" % [SkillDB.action_key("toggle_skills"), I18n.t("Skills"), I18n.t(skill.display_name)])
+						break
 		extra.text = "    ".join(news)
-		extra.visible = not news.is_empty()
+		if not unlocks.is_empty():
+			extra.text += ("\n" if not news.is_empty() else "") + "    ".join(unlocks)
+		extra.visible = extra.text != ""
 		size = Vector2(410, 0)
 		reset_size.call_deferred()
 		position = Vector2(606 if talk_left else 263, 157)

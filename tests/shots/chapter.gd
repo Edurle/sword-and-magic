@@ -5,6 +5,7 @@ func _capture_chapter() -> void:
 	_real_spawns()
 	var dev := Game.dev_mode
 	Game.dev_mode = false
+	Game.new_class = "warrioress"
 	var main := await _spawn(true)
 	var game := _game(main)
 	var p := game.player
@@ -15,7 +16,6 @@ func _capture_chapter() -> void:
 	var map: WorldMapUI = main.get_node("WorldMapUI")
 	(main.get_node("Battle") as BattleSpace).debug_draw = false
 	I18n.set_locale("zh_CN")
-	p.set_base_class("warrioress")
 	var away := Vector2(1202, 650)
 	Input.warp_mouse(_to_window(away))
 	var shot := func(key: String, delay := 8) -> void:

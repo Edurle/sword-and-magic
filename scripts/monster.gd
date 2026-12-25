@@ -92,6 +92,8 @@ var keep_distance := 0.0
 @export var wander_speed_scale := 0.6
 ## 掉落表的 id(data/drops.json 里 monsters 的 id); 空 = 这种怪物不掉东西
 var drop_table := ""
+## 非空时由地牢统一给清房经验。本体和随从不再给单怪经验，装备按身份调整。
+var room_rewards: Dictionary = {}
 ## 1 级时的经验(怪物表的 exp); 0 = 不给经验。按怪物等级涨、按等级差打折见 CharacterDB.monster_exp
 var exp := 0
 
@@ -1098,11 +1100,13 @@ func _dismiss_underlings() -> void:
 ## 死了留下什么(见 die): 掉落、经验、金币
 func _drop_rewards() -> void:
 	var bonus := 1.0 if difficulty == null else difficulty.drops
-	var loot := DropDB.roll(drop_table, level, null, bonus)
+	var gear_factor := 1.0 if rank == Rank.BOSS else float(room_rewards.get("gear", 1.0))
+	var limit := int(room_rewards.get("boss_rolls", -1)) if rank == Rank.BOSS else -1
+	var loot := DropDB.roll(drop_table, level, null, bonus, gear_factor, limit)
 	var gold_scale := DropDB.gold_scale(rank) * (1.0 if difficulty == null else difficulty.gold)
 	var gold := DropDB.roll_gold(drop_table, level, gold_scale, null, bonus)
 	var player := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
-	var gained := CharacterDB.monster_exp(exp, level, player.level if player != null else level)
+	var gained := CharacterDB.monster_exp(exp, level, player.level if player != null else level) if room_rewards.is_empty() else 0
 	if difficulty != null:
 		gained = roundi(gained * difficulty.exp)
 	if not loot.is_empty():
