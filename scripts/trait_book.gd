@@ -4,6 +4,7 @@ extends RefCounted
 ## 界面(TraitUI)读它、调用这里的方法; Player 按它刷新能力(属性加成)、放技能的时候算强化的倍率。
 ##
 ## 规则(和 DNF 的个性技能一样):
+##   - 强化技能的条目跟随技能的职业归属，换职业和读旧档时退回不适用的点数。
 ##   - 学一项花点数: 它要的那种(QP / TP)够、人物等级够, 一级一级地学, 每级的点数按 TraitDef.cost
 ##   - 只能重置、不能单退(个性技能栏只有重置): reset_all 把全部退回 0 级、点数全部返还, 记一次重置(下一次更贵; 扣金币的入口是 Player.reset_traits)
 ##   - QP 是任务 / 成就给的: 记着一共拿到过多少(qp_total, 存盘), 学掉的不减; TP 按人物等级现算(Player.tp_total), 这里不记,
@@ -12,6 +13,22 @@ extends RefCounted
 ## 存档(SaveDB): to_save 把每个特性的等级、一共拿到过多少 QP、重置过几次拼成一段数据, apply_save 套回来
 
 signal changed
+
+var class_id := JobDB.default_class()
+
+func available(def: TraitDef) -> bool:
+	if not def.has_reinforce():
+		return true
+	var skill := SkillDB.skill(def.reinforce_skill)
+	return skill != null and skill.open_to(class_id)
+
+func set_class(target: String) -> void:
+	class_id = target
+	for id: String in levels.keys():
+		var def := TraitDB.def(id)
+		if def == null or not available(def):
+			levels.erase(id)
+	changed.emit()
 
 ## 特性 id -> 等级(没学的不在里面)
 var levels: Dictionary = {}
@@ -68,7 +85,7 @@ func reinforce(skill_id: String) -> float:
 ## tp_total = 现在一共有多少 TP(按等级现算, 见 Player.tp_total), level = 人物等级
 func why_not_learn(id: String, tp_total: int, level: int) -> String:
 	var def := TraitDB.def(id)
-	if def == null:
+	if def == null or not available(def):
 		return I18n.t("No such trait")
 	if rank(id) >= def.max_rank:
 		return I18n.t("Already at max rank")
@@ -122,5 +139,5 @@ func apply_save(data: Dictionary) -> void:
 	if saved is Dictionary:
 		for id in saved:
 			var def := TraitDB.def(str(id))
-			if def != null:
+			if def != null and available(def):
 				levels[def.id] = clampi(int(saved[id]), 0, def.max_rank)

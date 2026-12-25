@@ -902,29 +902,13 @@ func _test_sorceress_ui() -> void:
 	rows = _tooltip_rows(skills_ui)
 	_check(not rows.has("Range") and not rows.has("Element") and rows.get("Command") == "↓ + ↑ + E", "SORCERESS UI: Magic Shield's tooltip - the buff has no range tier or element, its command is ↓ + ↑ + E")
 
-	# ---- 烈焰斩(占位的老技能)自己带灼烧: 提示框里只有它那一行灼烧(50%), 属性自带的同一种(20%)不再列一行
-	skills_ui.reveal("flame_slash")
-	await _step(2)
-	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
-	await _step(2)
-	var burn_rows := 0
-	var burn_text := ""
-	var cells: Array = skills_ui._tt_rows.get_children()
-	for i in range(0, cells.size() - 1, 2):
-		if not cells[i].is_queued_for_deletion() and cells[i].text == "Burn":
-			burn_rows += 1
-			burn_text = cells[i + 1].text
-	_check(_tooltip_rows(skills_ui).get("Element") == "Fire" and burn_rows == 1 and burn_text.begins_with("50%") and _tooltip_rows(skills_ui).get("Critical vs. burning") == "+10%",
-		"SORCERESS UI: Flame Slash carries a Burn of its own - its tooltip lists that one line (50%%), not a second Burn from the element; the +10%% against burning is still there  [%d / %s]" % [burn_rows, burn_text])
-	await _mouse_move(Vector2(640.0, 640.0))
-
-	# ---- 技能树: 女巫师的那一棵是 5 x 8, 六个技能都在, 学了的亮着
+	# ---- 技能树: 女巫师的那一棵是 5 x 5, 六个技能都在, 学了的亮着
 	var drawn: PackedStringArray = skills_ui.tree_ids()
-	var learned: bool = SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8) and skills_ui._tree.custom_minimum_size == Vector2(304.0, 496.0) and drawn.size() == 33
+	var learned: bool = SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8) and skills_ui._tree.custom_minimum_size == Vector2(304.0, 352.0) and drawn.size() == 19
 	for id in SORCERESS_SKILLS:
 		var slot: SkillSlot = skills_ui.tree_slot(id)
 		learned = learned and drawn.has(id) and slot != null and slot.look == SkillSlot.Look.LEARNED
-	_check(learned, "SORCERESS UI: the sorceress's skill tree is 5 x 8 now - the five old placeholder spells on row 6, the six new ones on rows 7 / 8 (33 skills in all), the new ones lit as learned  [%s]" % str(drawn.size()))
+	_check(learned, "SORCERESS UI: the sorceress's skill tree is 5 x 5 with empty rows removed (19 skills in all), the new ones lit as learned  [%s]" % str(drawn.size()))
 
 	# ---- 改键页: 多了 Heavy attack 一行(挨着 Attack), 点一下换成别的键, 提示里的键帽跟着换; 这一页还装得下
 	var sys: CanvasLayer = main.get_node("SystemUI")
@@ -966,6 +950,24 @@ func _test_sorceress_ui() -> void:
 		if text.begins_with("指令"):
 			line = text
 	_check(zh and line.begins_with("指令") and line.contains("Q / E / U:"), "SORCERESS UI: ...and in Chinese - the element effect lines, the range tier, the commands, the cancel line and the help panel's key cap  [%s]" % line)
+	I18n.set_locale("en")
+	# ---- 烈焰斩(占位的老技能)自己带灼烧: 提示框里只有它那一行灼烧(50%), 属性自带的同一种(20%)不再列一行
+	player.set_base_class("warrioress")
+	skills_ui.reveal("flame_slash")
+	await _step(2)
+	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _step(2)
+	var burn_rows := 0
+	var burn_text := ""
+	var cells: Array = skills_ui._tt_rows.get_children()
+	for i in range(0, cells.size() - 1, 2):
+		if not cells[i].is_queued_for_deletion() and cells[i].text == "Burn":
+			burn_rows += 1
+			burn_text = cells[i + 1].text
+	_check(_tooltip_rows(skills_ui).get("Element") == "Fire" and burn_rows == 1 and burn_text.begins_with("50%") and _tooltip_rows(skills_ui).get("Critical vs. burning") == "+10%",
+		"SORCERESS UI: Flame Slash carries a Burn of its own - its tooltip lists that one line (50%%), not a second Burn from the element; the +10%% against burning is still there  [%d / %s]" % [burn_rows, burn_text])
+	await _mouse_move(Vector2(640.0, 640.0))
+
 	I18n.set_locale("en")
 	await _drop(main)
 

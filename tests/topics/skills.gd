@@ -548,7 +548,7 @@ func _test_skills_ui() -> void:
 	_check(ui._hints[0].text == ui._hint_texts[0], "SKILL UI: the reason goes away after a moment")
 	# 提示框: 停在升龙斩上
 	await _mouse_move(center.call(rs))
-	_check(ui._tooltip.visible and ui._tt_name.text == "Rising Slash" and ui._tt_kind.text == "Active Attack · Lv.1/10", "SKILL UI: hovering a skill shows its tooltip")
+	_check(ui._tooltip.visible and ui._tt_name.text == "Rising Slash" and ui._tt_kind.text == "Swordsman · Active Attack · Lv.1/10", "SKILL UI: hovering a skill shows its tooltip")
 	await _mouse_move(Vector2(900.0, 400.0))
 	_check(not ui._tooltip.visible, "SKILL UI: ...and it goes away when the mouse leaves")
 	# 拖到技能栏: 学了的主动技能能放上去; 没学的 / 被动不能
@@ -2214,7 +2214,7 @@ func _test_cancel_armor() -> void:
 	_check(fs.look == SkillSlot.Look.READY and fs.can_plus, "FORCE UI: with its skill at the required rank the force skill lights up, ready to learn")
 	await _mouse_move(center.call(skills_ui.tree_slot("shockwave")))
 	var rows := _tooltip_rows(skills_ui)
-	_check(rows.get("Force Cancel") == "Not learned" and rows.get("Super Armor") == "while casting" and skills_ui._tt_kind.text == "Active Attack · Lv.3/10",
+	_check(rows.get("Force Cancel") == "Not learned" and rows.get("Super Armor") == "while casting" and skills_ui._tt_kind.text == "Swordsman · Active Attack · Lv.3/10",
 		"FORCE UI: the forced skill's tooltip says whether its force skill is learned, and that it is armored while casting")
 	await _mouse_click(fs.get_global_rect().position + SkillSlot.PLUS.get_center())
 	await _mouse_move(center.call(skills_ui.tree_slot("shockwave")))
@@ -2224,7 +2224,7 @@ func _test_cancel_armor() -> void:
 		"FORCE UI: clicking + learns it (one rank, then MAX); the slot, the tooltip and the link to its skill follow")
 	await _mouse_move(center.call(fs))
 	rows = _tooltip_rows(skills_ui)
-	_check(skills_ui._tt_name.text == "Force - Shockwave" and skills_ui._tt_kind.text == "Force Cancel · Lv.MAX" and rows.get("Cancels into") == "Shockwave"
+	_check(skills_ui._tt_name.text == "Force - Shockwave" and skills_ui._tt_kind.text == "Swordsman · Force Cancel · Lv.MAX" and rows.get("Cancels into") == "Shockwave"
 		and skills_ui._tt_hint.text == "Force: works as soon as you learn it", "FORCE UI: the force skill's own tooltip names the skill it cancels into")
 	await _mouse_drag(center.call(fs), center.call(skills_ui.bar_slot(5)))
 	_check(book.slot_skill(5) == "", "FORCE UI: a force skill cannot be dragged onto the skill bar")
@@ -2238,7 +2238,7 @@ func _test_cancel_armor() -> void:
 	var kind_zh: String = skills_ui._tt_kind.text
 	await _mouse_move(center.call(skills_ui.tree_slot("shockwave")))
 	var rows_zh := _tooltip_rows(skills_ui)
-	_check(kind_zh == "强制 · Lv.MAX" and rows.get("强制接出") == "震地波" and rows_zh.get("强制") == "已学" and rows_zh.get("霸体") == "施放期间",
+	_check(kind_zh == "剑士 · 强制 · Lv.MAX" and rows.get("强制接出") == "震地波" and rows_zh.get("强制") == "已学" and rows_zh.get("霸体") == "施放期间",
 		"FORCE / ARMOR UI: the tooltips follow the language")
 	I18n.set_locale("en")
 	await _step(2)
@@ -3244,6 +3244,7 @@ func _park(main: Node2D, player: Player) -> void:
 ## 一直按着的不算、接下一段 / 强制接技能优先、连击不归零、束缚 / 锁输入 / 关着的时候不取消、增益技能和写了 false 的不能取消、受击 / 束缚 / 锁输入里点的不算双击的前一半。
 ## 帧数都从出手那一帧的后一帧数起(第 k 帧 = 出手之后走了 k 帧: 攻击时间 k / 60 秒; 取消点到了之后的下一帧开头取消)
 func _test_recovery_cancel() -> void:
+	_probe_moves(["flying_blade"])
 	var main := await _spawn_main()
 	_pacify(main)
 	var player := _player(main)
@@ -3912,6 +3913,8 @@ func _test_recovery_cancel() -> void:
 	Input.action_release("move_right")
 	await _rest()
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and SkillDB.recovery_cancel(), "RECOVERY: the real config is back")
@@ -4949,3 +4952,56 @@ func _test_professions() -> void:
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	Game.dev_mode = dev
+
+## 真表按职业逐一核对，不能用技能表自身的 class 字段生成期望名单。
+func _test_skill_roster() -> void:
+	var shared := ["basic_mastery", "swift_step", "war_cry", "iron_body", "focus", "clear_mind", "frenzy", "second_wind"]
+	var own := {
+		"archer": ["flying_blade", "frost_sting"],
+		"warrioress": ["flame_slash", "searing_ground"],
+		"steamwright": ["steam_bolt", "steam_vent"],
+		"sorceress": ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"],
+		"swordsman": ["rising_slash", "triple_slash", "blade_master", "blade_storm", "shockwave", "charge_strike", "wave_slash", "execution", "aura_burst", "force_shockwave", "phantom_double"],
+	}
+	var main := await _spawn()
+	var p := _player(main)
+	var ui: CanvasLayer = main.get_node("SkillUI")
+	var book := p.skills
+	await _press("toggle_skills")
+	for job: String in own:
+		p.set_base_class(job)
+		await _step(2)
+		var expected: Array = shared + own[job]
+		var shown: PackedStringArray = ui.tree_ids()
+		var correct: bool = shown.size() == expected.size() and ui._job_label.text == p.class_title()
+		for id: String in expected:
+			var def := SkillDB.skill(id)
+			correct = correct and shown.has(id) and ui.tree_slot(id) != null and def.owner_class == ("" if id in shared else job)
+			for requirement: Dictionary in def.requires:
+				correct = correct and shown.has(requirement.id)
+		_check(correct, "ROSTER: own and shared skills with visible prerequisites for " + job)
+		var foreign := "flying_blade" if job == "swordsman" else "rising_slash"
+		book.add_sp(200)
+		_check(not book.learn(foreign, 30) and not book.learn_free(foreign, 30) and not book.grant(foreign) and not book.set_slot(0, foreign),
+			"ROSTER: no foreign SP, book, grant or shortcut for " + job)
+	var old := p.to_save()
+	old.skills = {"sp": 300, "resets": 2, "ranks": {"war_cry": 1, "rising_slash": 2, "flame_slash": 1},
+		"hotbar": ["flame_slash", "war_cry", "rising_slash"], "locked": ["flame_slash", "rising_slash"]}
+	old.traits = {"qp": 6, "levels": {"might": 1, "reinforce_rising_slash": 1}}
+	p.apply_save(old)
+	_check(book.rank("rising_slash") == 2 and book.rank("flame_slash") == 0 and not book.is_locked("flame_slash") and book.is_locked("rising_slash")
+		and book.slot_skill(0) == "" and book.slot_skill(2) == "rising_slash" and book.resets == 2 and book.sp_left() == 300 - SkillDB.sp_spent(SkillDB.skill("rising_slash"), 2) - SkillDB.sp_spent(SkillDB.skill("war_cry"), 1),
+		"ROSTER: old save refunds only the foreign ranks and clears only their shortcuts and locks")
+	book.set_cooldown("rising_slash", 9.0, 7.0)
+	p.set_base_class("archer")
+	_check(book.slot_skill(1) == "war_cry" and book.slot_skill(2) == "" and book.rank("rising_slash") == 0 and book.cooldown_left("rising_slash") == 0 and not book.is_locked("rising_slash")
+		and p.traits.rank("might") == 1 and p.traits.rank("reinforce_rising_slash") == 0, "ROSTER: changing class clears foreign ranks, cooldowns and traits, retaining shared ones")
+	old["class"] = "archer"
+	p.apply_save(old)
+	_check(p.traits.rank("reinforce_rising_slash") == 0 and not p.traits.learn("reinforce_rising_slash", 12, 30)
+		and not p.traits.available(TraitDB.def("reinforce_aura_burst")) and p.traits.rank("might") == 1, "ROSTER: a foreign TP upgrade cannot load or be purchased")
+	var tree := SkillTree.new()
+	tree.build([])
+	_check(tree.all_slots().is_empty(), "ROSTER: an empty selection cannot fall back to all classes")
+	tree.free()
+	await _drop(main)

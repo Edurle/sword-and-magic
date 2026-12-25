@@ -254,6 +254,7 @@ func _test_trigger_rules() -> void:
 	await _until(func() -> bool: return player.state == Entity.State.IDLE, 150)
 	player.global_position = _at(main, Vector2(300.0, lane))
 	player.skills.add_sp(50)
+	player.set_base_class("warrioress")
 	var learned := player.skills.learn("flame_slash", player.level)
 	player.skills.set_slot(0, "flame_slash")
 	player.mp = float(player.max_mp)

@@ -884,6 +884,11 @@ func _class_ids(list: Array[JobDef]) -> PackedStringArray:
 		out.append(c.id)
 	return out
 
+## 只在刻意把不同职业的机制拼在同一人身上的测试中借招，测试结束后重读技能表。
+func _probe_moves(ids: Array) -> void:
+	for id: String in ids:
+		SkillDB.skill(id).owner_class = ""
+
 ## 技能表里 class_id 的人物看得到 / 看不到这几个技能(want 是 [id, 该不该看得到, ...] 成对)
 func _shown(class_id: String, want: Array) -> bool:
 	var ok := true

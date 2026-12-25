@@ -915,14 +915,14 @@ func _test_jobs_config() -> void:
 	SkillDB.ensure_loaded()
 
 	# --- 真表: 谁看得到哪些技能、天生具备的是哪几个
-	_check(SkillDB.errors.is_empty() and SkillDB.skills_for("swordsman").size() == 23 and SkillDB.skills_for("blade_saint").size() == 24 and SkillDB.skills_for("blade_god").size() == 25
-		and SkillDB.skills_for("berserker").size() == 24 and SkillDB.skills_for("blood_lord").size() == 25 and SkillDB.skills_for("archer").size() == 23
+	_check(SkillDB.errors.is_empty() and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("blade_saint").size() == 20 and SkillDB.skills_for("blade_god").size() == 21
+		and SkillDB.skills_for("berserker").size() == 20 and SkillDB.skills_for("blood_lord").size() == 21 and SkillDB.skills_for("archer").size() == 10
 		and _shown("swordsman", ["rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false]) and _shown("blade_saint", ["saint_edge", true, "rage_swing", false, "god_blade", false])
 		and _shown("blade_god", ["saint_edge", true, "god_blade", true, "rage_swing", false]) and _shown("blood_lord", ["rage_swing", true, "blood_storm", true, "saint_edge", false]) and _shown("archer", ["saint_edge", false]),
 		"SKILLS BY CLASS: a character sees the common skills plus those of the classes on his own line - never a skill of the other path")
 	_check(PackedStringArray(SkillDB.granted_skills("blade_god")) == PackedStringArray(["god_blade"]) and PackedStringArray(SkillDB.granted_skills("blood_lord")) == PackedStringArray(["blood_storm"])
 		and SkillDB.granted_skills("blade_saint").is_empty()
-		and SkillDB.granted_skills("swordsman").is_empty() and SkillDB.skill("saint_edge").open_to("blade_saint") and not SkillDB.skill("saint_edge").open_to("berserker") and SkillDB.skill("rising_slash").open_to("archer"),
+		and SkillDB.granted_skills("swordsman").is_empty() and SkillDB.skill("saint_edge").open_to("blade_saint") and not SkillDB.skill("saint_edge").open_to("berserker") and not SkillDB.skill("rising_slash").open_to("archer"),
 		"SKILLS BY CLASS: granted skills belong to the awakened classes; open_to follows the line")
 
 	# --- 任务表的 advance: 写错了当没有; 转职的任务不能是主线、等级不能比那一档职业低
@@ -3694,7 +3694,7 @@ func _test_chapter() -> void:
 	await click.call(q.talk_action(0))
 	await click.call(q.talk_action(0))
 	await leave.call()
-	_check(p.level == 3 and p.exp == 0 and q.receipt.extra.text.contains("Searing Ground"), "PACE: the report unlocks level three and points to a new attack")
+	_check(p.level == 3 and p.exp == 0 and not q.receipt.extra.text.contains("Searing Ground") and q.receipt.extra.text.contains("SP"), "PACE: level three shows the SP reward without recommending another class’s attack")
 	for id: String in ["ruins_sweep", "tower_pass"]:
 		var hive := id == "ruins_sweep"
 		var dest := "thunder_ruins" if hive else "root_labyrinth"

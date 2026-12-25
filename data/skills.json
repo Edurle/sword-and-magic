@@ -92,7 +92,7 @@
 			"stats": { "move_speed": [0.5, 0.5] }
 		},
 		{
-			"id": "rising_slash", "starter_for": "swordsman",
+			"id": "rising_slash", "class": "swordsman", "starter_for": "swordsman",
 			"name": "Rising Slash",
 			"type": "attack",
 			"desc": "An upward cut that lifts the target off the ground.",
@@ -166,7 +166,7 @@
 			"stats": { "mp": [10, 3] }
 		},
 		{
-			"id": "triple_slash",
+			"id": "triple_slash", "class": "swordsman",
 			"name": "Triple Slash",
 			"type": "attack",
 			"desc": "Three quick cuts while stepping forward. The last one knocks the target away.",
@@ -220,7 +220,7 @@
 			"fx": { "color": "#7cf29a", "size": 1.0 }
 		},
 		{
-			"id": "blade_master",
+			"id": "blade_master", "class": "swordsman",
 			"name": "Blade Master",
 			"type": "passive",
 			"desc": "Mastery over every technique. All skill damage goes up.",
@@ -232,7 +232,7 @@
 			"stats": { "skill": [2, 1] }
 		},
 		{
-			"id": "blade_storm",
+			"id": "blade_storm", "class": "swordsman",
 			"name": "Blade Storm",
 			"type": "attack",
 			"desc": "A whirl of steel that strikes everything near you, in front and behind, five times.",
@@ -255,7 +255,7 @@
 			"fx": { "color": "#c07cf0", "size": 1.8 }
 		},
 		{
-			"id": "shockwave",
+			"id": "shockwave", "class": "swordsman",
 			"name": "Shockwave",
 			"type": "attack",
 			"desc": "Slam the ground: a wave bursts out on both sides and throws everyone back.",
@@ -275,7 +275,7 @@
 			"fx": { "color": "#ffd96a", "size": 1.6 }
 		},
 		{
-			"id": "charge_strike",
+			"id": "charge_strike", "class": "swordsman",
 			"name": "Charge Strike",
 			"type": "attack",
 			"desc": "Lunge straight through the target with the sword held low.",
@@ -295,7 +295,7 @@
 			"fx": { "color": "#ff8a5c", "size": 1.2 }
 		},
 		{
-			"id": "wave_slash",
+			"id": "wave_slash", "class": "swordsman",
 			"name": "Wave Slash",
 			"type": "attack",
 			"magic": true,
@@ -315,7 +315,7 @@
 			"fx": { "color": "#6ad0ff", "size": 1.5 }
 		},
 		{
-			"id": "execution",
+			"id": "execution", "class": "swordsman",
 			"name": "Execution",
 			"type": "attack",
 			"desc": "One enormous overhead cut. Slow, expensive, and final.",
@@ -334,7 +334,7 @@
 				"fx": { "color": "#ff5a4a", "size": 2.2 }
 			},
 			{
-				"id": "aura_burst",
+				"id": "aura_burst", "class": "swordsman",
 				"name": "Aura Burst",
 				"type": "attack",
 				"desc": "Spend Battle Aura on one wide, heavy cut. It needs the aura charged.",
@@ -353,7 +353,7 @@
 				"fx": { "color": "#7cf2d8", "size": 1.6 }
 			},
 		{
-			"id": "force_shockwave",
+			"id": "force_shockwave", "class": "swordsman",
 			"name": "Force - Shockwave",
 			"type": "force",
 			"desc": "Lets Shockwave cut straight out of any basic attack hit.",
@@ -365,7 +365,7 @@
 			"pos": [1, 3]
 		},
 		{
-			"id": "flying_blade", "starter_for": "archer",
+			"id": "flying_blade", "class": "archer", "starter_for": "archer",
 			"name": "Flying Blade",
 			"type": "attack",
 			"desc": "A blade of aura shoots straight ahead and cuts through everything in its way. It can be cast in the air: you hang in the air while it flies.",
@@ -384,7 +384,7 @@
 			"fx": { "color": "#8ee6ff", "size": 1.2 }
 		},
 		{
-			"id": "searing_ground",
+			"id": "searing_ground", "class": "warrioress",
 			"name": "Searing Ground",
 			"type": "attack",
 			"desc": "A slash that leaves a patch of searing light on the ground ahead. Everyone standing in it gets burned again and again, and is left slower and weaker for a while.",
@@ -407,7 +407,7 @@
 			"fx": { "color": "#ffd27a", "size": 1.4 }
 		},
 		{
-			"id": "phantom_double",
+			"id": "phantom_double", "class": "swordsman",
 			"name": "Phantom Double",
 			"type": "attack",
 			"desc": "Call a phantom copy of yourself that fights on its own for a while. Two of them can be out at once.",
@@ -425,7 +425,7 @@
 			"fx": { "color": "#9fd8ff", "size": 1.3 }
 		},
 		{
-			"id": "flame_slash", "starter_for": "warrioress",
+			"id": "flame_slash", "class": "warrioress", "starter_for": "warrioress",
 			"name": "Flame Slash",
 			"type": "attack",
 			"desc": "A burning cut. Fire Strengthening makes it hit harder, and half the time the wound keeps burning for a while.",
@@ -446,7 +446,7 @@
 			"fx": { "color": "#ff9a3d", "size": 1.2 }
 		},
 		{
-			"id": "frost_sting",
+			"id": "frost_sting", "class": "archer",
 			"name": "Frost Sting",
 			"type": "attack",
 			"desc": "A thrust of ice. The higher the rank, the better the chance to freeze the target solid for a moment.",

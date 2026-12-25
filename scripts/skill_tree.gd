@@ -1,6 +1,6 @@
 class_name SkillTree
 extends Control
-## 技能树窗口里摆技能格子的区域: 按配置里的 pos 摆格子, 在格子后面画"前置技能 -> 后面的技能"的连线。
+## 技能树窗口里摆技能格子的区域: 按配置里的 pos 摆格子，职业技能在上、公共技能在下。跨组有前置的整树保留连线和原位, 在格子后面画"前置技能 -> 后面的技能"的连线。
 ## 摆哪些技能由 SkillUI 给(这个职业看得到的: 转职 / 觉醒之后多出来的也在它们自己的格子上, 和别的职业的技能不一起画)。
 ## 它有多大(用到几列 x 几行)是它自己的事; 窗口里露得出来的那一块多大在 SkillUI(比它大就在那儿滚)。
 ## 格子长什么样、能不能学由 SkillUI 设。
@@ -18,22 +18,65 @@ var defs: Array[SkillDef] = []
 var _slots: Dictionary = {}
 ## 连线: [{"from": 前置技能的 id, "to": 技能的 id, "met": 前置满足了}]
 var _links: Array = []
-## 用到几列 x 几行
-var _extent := Vector2i.ONE
+## 分组时两段的标题各占 24 像素。技能之间有跨组连线时不拆开。
+const HEADER := 24.0
+var _divider := 0.0
 
-## 按给的那批技能建格子(人物看得到的那些, SkillUI 按 SkillDB.skills_for 给; 不传 = 全部技能)。
+## 按给的那批技能建格子(人物看得到的那些, SkillUI 按 SkillDB.skills_for 给; 空表就不显示技能)。
 ## 调用之前要先把界面上已有的格子清掉(SkillUI._rebuild_tree)
-func build(p_defs: Array[SkillDef] = []) -> void:
-	defs = p_defs if not p_defs.is_empty() else SkillDB.skills()
+func build(p_defs: Array[SkillDef]) -> void:
+	defs = p_defs
 	_slots.clear()
-	_extent = SkillDB.tree_size(defs)
-	custom_minimum_size = Vector2(_extent) * ItemSlot.SIZE + Vector2(_extent - Vector2i.ONE) * GAP
+	var own: Array[SkillDef] = []
+	var shared: Array[SkillDef] = []
+	var linked := false
 	for def in defs:
-		var slot := SkillSlot.new()
-		slot.skill = def
-		slot.position = Vector2(def.pos) * (ItemSlot.SIZE + GAP)
-		add_child(slot)
-		_slots[def.id] = slot
+		if def.owner_class.is_empty():
+			shared.append(def)
+		else:
+			own.append(def)
+		for req: Dictionary in def.requires:
+			var prev := SkillDB.skill(req.id)
+			if prev != null and prev.owner_class.is_empty() != def.owner_class.is_empty():
+				linked = true
+	if linked or own.is_empty() or shared.is_empty():
+		_divider = 0.0
+		var extent := Vector2i.ONE if defs.is_empty() else SkillDB.tree_size(defs)
+		custom_minimum_size = Vector2(extent) * (ItemSlot.SIZE + GAP) - Vector2.ONE * GAP
+		for def in defs:
+			_add_slot(def, Vector2(def.pos) * (ItemSlot.SIZE + GAP))
+	else:
+		_divider = _section(own, HEADER) + GAP
+		custom_minimum_size = Vector2(304, _section(shared, _divider + HEADER))
+	queue_redraw()
+
+## 空行、空列不占位置。无前置的少量招式直接并排，成组的依旧按原来的行列对齐。
+func _section(group: Array[SkillDef], top: float) -> float:
+	var rows: Array[int] = []
+	var cols: Array[int] = []
+	var flat := group.size() <= SkillDB.TREE_COLS
+	for def in group:
+		flat = flat and def.requires.is_empty()
+		if not rows.has(def.pos.y):
+			rows.append(def.pos.y)
+		if not cols.has(def.pos.x):
+			cols.append(def.pos.x)
+	rows.sort()
+	cols.sort()
+	var stride := ItemSlot.SIZE + GAP
+	for i in group.size():
+		var def := group[i]
+		var col := i if flat else cols.find(def.pos.x)
+		var row := 0 if flat else rows.find(def.pos.y)
+		_add_slot(def, Vector2(col * stride, top + row * stride))
+	return top + (1 if flat else rows.size()) * stride - GAP
+
+func _add_slot(def: SkillDef, at: Vector2) -> void:
+	var view := SkillSlot.new()
+	view.skill = def
+	view.position = at
+	add_child(view)
+	_slots[def.id] = view
 
 func slot(id: String) -> SkillSlot:
 	return _slots.get(id)
@@ -48,7 +91,16 @@ func set_links(links: Array) -> void:
 	_links = links
 	queue_redraw()
 
+func _heading(y: float, title: String, tint: Color) -> void:
+	var font := UiKit.font()
+	draw_string(font, Vector2(0, y + 15), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)
+	var x := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10
+	draw_line(Vector2(x, y + 10), Vector2(size.x, y + 10), Color(tint, 0.35))
+
 func _draw() -> void:
+	if _divider > 0:
+		_heading(0, I18n.t("Class skills"), UiKit.KEY)
+		_heading(_divider, I18n.t("Shared skills"), UiKit.HINT)
 	for link in _links:
 		draw_line(_center(link["from"]), _center(link["to"]), LINK_MET if link["met"] else LINK_OPEN, 3.0)
 

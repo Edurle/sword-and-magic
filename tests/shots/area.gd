@@ -103,6 +103,8 @@ func _capture_area() -> void:
 	_spawn_monster_at(main, "ogre", Vector2(729.0, lane), 5000).facing = -1
 	_spawn_monster_at(main, "slime", Vector2(700.0, lane + 122.0), 5000).facing = -1
 	_spawn_monster_at(main, "slime", Vector2(620.0, lane + 156.0), 5000).facing = -1
+	player.set_base_class("warrioress")
+	await _step(2)
 	await _cast_probe(player, "searing_ground", 16)
 	await _shot("78h_field_circles")
 	await _drop(main)

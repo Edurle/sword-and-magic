@@ -447,8 +447,9 @@ func _test_skill_tree_scroll() -> void:
 	var scroll: ScrollContainer = skills_ui._tree_scroll
 	var tree: Control = skills_ui._tree
 	var win: Rect2 = skills_ui._window.get_global_rect()
+	player.level = 15
+	player.skills.add_sp(35)
 	var phantom: SkillSlot = skills_ui.tree_slot("phantom_double")
-	var flame: SkillSlot = skills_ui.tree_slot("flame_slash")
 	var focus: SkillSlot = skills_ui.tree_slot("focus")
 	_check(SkillDB.tree_size() == Vector2i(5, 8) and scroll.get_global_rect().size.is_equal_approx(skills_ui.TREE_VIEW) and tree.size.is_equal_approx(Vector2(304.0, 304.0))
 		and scroll.get_v_scroll_bar().visible and not scroll.get_h_scroll_bar().visible,
@@ -472,19 +473,19 @@ func _test_skill_tree_scroll() -> void:
 	_check(strip.size.y > 8.0 and strip.size.y < ItemSlot.SIZE and not skills_ui._shown(top_slot) and skills_ui._slot_at(strip.get_center()) == null,
 		"SKILL TREE: a slot that is only half scrolled into view does not count as shown either - the strip of it that peeks in takes no clicks  [strip %s]" % str(strip))
 	# reveal: 把第 5 行的技能滚进视口(第 5 行比视口放得下的多 64 px); 滚进来之后提示框、+ 都点得到
-	skills_ui.reveal("flame_slash")
+	skills_ui.reveal("phantom_double")
 	await _step(2)
-	_check(scroll.scroll_vertical == 64 and skills_ui._shown(flame) and skills_ui._shown(phantom) and not skills_ui._shown(skills_ui.tree_slot("basic_mastery"))
-		and skills_ui._slot_at(phantom.get_global_rect().get_center()) == phantom and scroll.get_global_rect().encloses(flame.get_global_rect()),
+	_check(scroll.scroll_vertical == 64 and skills_ui._shown(phantom) and not skills_ui._shown(skills_ui.tree_slot("basic_mastery"))
+		and skills_ui._slot_at(phantom.get_global_rect().get_center()) == phantom and scroll.get_global_rect().encloses(phantom.get_global_rect()),
 		"SKILL TREE: reveal() scrolls a skill into the viewport - the fifth row sits 64 px below what the viewport can show; its slots can be hit now")
 	await _mouse_move(phantom.get_global_rect().get_center())
 	_check(skills_ui._tooltip.visible and skills_ui._tt_name.text == "Phantom Double", "SKILL TREE: hovering a skill scrolled into view shows its tooltip")
 	var sp0: int = player.skills.sp_left()
-	await _mouse_click(flame.get_global_rect().position + SkillSlot.PLUS.get_center())
-	_check(player.skills.rank("flame_slash") == 1 and player.skills.sp_left() == sp0 - SkillDB.skill("flame_slash").sp_cost(1), "SKILL TREE: clicking + on a skill that was scrolled into view learns it")
+	await _mouse_click(phantom.get_global_rect().position + SkillSlot.PLUS.get_center())
+	_check(player.skills.rank("phantom_double") == 1 and player.skills.sp_left() == sp0 - SkillDB.skill("phantom_double").sp_cost(1), "SKILL TREE: clicking + on a skill that was scrolled into view learns it")
 	# 滚动之后从树里拖到技能栏: 按格子在屏幕上的位置算
-	await _mouse_drag(flame.get_global_rect().get_center(), skills_ui.bar_slot(3).get_global_rect().get_center())
-	_check(player.skills.slot_skill(3) == "flame_slash", "SKILL TREE: dragging a skill from the scrolled tree onto the bar still works")
+	await _mouse_drag(phantom.get_global_rect().get_center(), skills_ui.bar_slot(3).get_global_rect().get_center())
+	_check(player.skills.slot_skill(3) == "phantom_double", "SKILL TREE: dragging a skill from the scrolled tree onto the bar still works")
 	# 已经整个露在视口里的不滚; 关了再开还停在滚到的地方
 	skills_ui.reveal("phantom_double")
 	await _step(2)
@@ -677,7 +678,7 @@ func _test_jobs_ui() -> void:
 	var seen := PackedStringArray()
 	for def in SkillDB.skills_for("swordsman"):
 		seen.append(def.id)
-	_check(skills_ui.tree_ids() == seen and seen.size() == 23 and not seen.has("saint_edge") and not seen.has("rage_swing") and not seen.has("god_blade") \
+	_check(skills_ui.tree_ids() == seen and seen.size() == 19 and not seen.has("saint_edge") and not seen.has("rage_swing") and not seen.has("god_blade") \
 		and skills_ui.tree_slot("saint_edge") == null and skills_ui.tree_slot("rising_slash") != null and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5),
 		"JOB UI: the skill tree draws only what the class can see - the other classes' skills have no slot")
 

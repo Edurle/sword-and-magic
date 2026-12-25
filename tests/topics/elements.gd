@@ -708,6 +708,7 @@ func _test_ailments() -> void:
 # ---------------------------------------------------------------- 异常状态 / 属性在界面上
 ## 怪物头顶的状态图标和名字、人物状态条上的图标、中招 / 掉血的飘字、状态面板里的姿势、技能提示框里的属性和异常状态两行、人物窗口里的属强 / 属抗 / 异常抗性; 换语言
 func _test_ailments_ui() -> void:
+	_probe_moves(["flame_slash", "frost_sting"])
 	var main := await _spawn_main()
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
@@ -832,6 +833,8 @@ func _test_ailments_ui() -> void:
 	await _step(2)
 	_check(ui._rows["res_ice"]["value"] == "0" and ui._rows["res_ice"]["bonus"] == "" and ui._rows["ailment_resist"]["value"] == "20", "CHARACTER UI: the rows follow the player live (debuff over)")
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 属性攻击 / 多属性的攻击(任务 82)
 ## 属性攻击 / 多属性的技能(任务 82)用的探针表: 技能表加三个探针——v_duo(火 + 冰两种属性的攻击技能)、v_pact(只带属性攻击的增益: 暗, 6 秒)、
@@ -1384,6 +1387,7 @@ func _test_element_attack_ui() -> void:
 	_use_skills(_element_attack_skills())
 	_use_attack_gear()
 	_use_traits(_element_attack_traits())
+	_probe_moves(["flame_slash"])
 	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty(), "ELEMENT ATTACK UI: setup - the probe tables read clean")
 	var pair := await _spawn_witch()
 	var main: Node2D = pair[0]

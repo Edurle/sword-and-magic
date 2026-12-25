@@ -54,6 +54,8 @@ func _trigger_scene(play: bool) -> Node2D:
 	player.hp_regen = 0.0   # 挨了打看得出生命值少了一截
 	player.level = 10
 	player.skills.add_sp(50)
+	player.set_base_class("warrioress")
+	await _step(2)
 	player.skills.learn("flame_slash", player.level)
 	player.skills.set_slot(0, "flame_slash")
 	player.crit_rate = 0.0

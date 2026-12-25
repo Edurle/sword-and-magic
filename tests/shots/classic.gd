@@ -172,6 +172,8 @@ func _capture_objects() -> void:
 	battle.debug_draw = false
 	player.level = 30
 	player.skills.add_sp(100)
+	player.set_base_class("archer")
+	await _step(2)
 	player.skills.learn("flying_blade", player.level)
 	player.skills.set_slot(0, "flying_blade")
 	_spawn_monster_at(main, "slime", Vector2(780, 464), 500)
@@ -196,6 +198,8 @@ func _capture_objects() -> void:
 	battle.debug_draw = false
 	player.level = 30
 	player.skills.add_sp(100)
+	player.set_base_class("warrioress")
+	await _step(2)
 	player.skills.learn("searing_ground", player.level)
 	player.skills.set_slot(0, "searing_ground")
 	_spawn_monster_at(main, "slime", Vector2(545, 470), 500)
@@ -243,6 +247,8 @@ func _capture_objects() -> void:
 	battle.debug_draw = false
 	player.level = 30
 	player.skills.add_sp(100)
+	player.set_base_class("archer")
+	await _step(2)
 	player.skills.learn("flying_blade", player.level)
 	player.skills.set_slot(0, "flying_blade")
 	_spawn_monster_at(main, "ogre", Vector2(800, 464), 500)
@@ -1531,6 +1537,8 @@ func _capture_classic() -> void:
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
 	await _shot("35_skill_window_town")
 	# 35b. 技能树往下滚: 窗口里只露 4 行(320 x 240 的视口), 第 5 行要滚才看得到(滚动条在右边); 滚进来之后鼠标停在幻影分身上
+	player.set_base_class("swordsman")
+	await _step(2)
 	skills_ui.reveal("phantom_double")
 	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
@@ -1575,22 +1583,30 @@ func _capture_classic() -> void:
 	await _mouse_move(skills_ui.tree_slot("wave_slash").get_global_rect().get_center())
 	await _shot("36d_cast_speed_tooltip")
 	# 36e. 提示框里的持续区域(灼光斩): 每一下的伤害、持续时间、间隔, 减益一行(名字、属性、持续几秒; 括号里是下一级)
+	player.set_base_class("warrioress")
+	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("searing_ground").get_global_rect().get_center())
 	await _shot("36e_field_tooltip")
 	# 36f. 提示框里的召唤物(幻影分身): 召唤的是谁、存在多久、同时最多几只(没有伤害和击倒)
+	player.set_base_class("swordsman")
+	await _step(2)
 	skills_ui.reveal("phantom_double")   # 第 5 行在视口外面: 先滚进来
 	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("phantom_double").get_global_rect().get_center())
 	await _shot("36f_summon_tooltip")
 	# 36g. 空中技能(飞刃)的提示框: 多一行 Usable in the air(hangs in the air while casting)
+	player.set_base_class("archer")
+	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("flying_blade").get_global_rect().get_center())
 	await _shot("36g_air_tooltip")
 	# 36h / 36i. 带属性和异常状态的提示框(火焰斩: 多一行 Element, 打中了一半几率灼烧(几率 / 持续几秒 / 每秒百分之几, 括号里是下一级);
 	#      霜刺: 冰冻的几率和持续几秒都随等级涨)
-	skills_ui.reveal("flame_slash")
+	player.set_base_class("warrioress")
 	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
 	await _shot("36h_element_tooltip")
+	player.set_base_class("archer")
+	await _step(2)
 	await _mouse_move(skills_ui.tree_slot("frost_sting").get_global_rect().get_center())
 	await _shot("36i_freeze_tooltip")
 	await _drop(main)

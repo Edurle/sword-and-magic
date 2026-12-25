@@ -64,6 +64,7 @@ var _tree_scroll: ScrollContainer
 var _tree: SkillTree
 ## 树是按哪个职业建的(和技能书记的职业不一样了就重建, 见 _rebuild_tree)
 var _tree_class := ""
+var _job_label: Label
 var _sp_label: Label
 ## 窗口下面的两行操作提示(第一行临时换成"为什么学不了"的提示)
 var _hints: Array[Label] = []
@@ -428,6 +429,7 @@ func _rebuild_tree() -> void:
 	for view in _tree.all_slots():
 		_tree.remove_child(view)
 		view.queue_free()
+	_job_label.text = player.class_title()
 	_tree.build(SkillDB.skills_for(_tree_class))
 	for view in _tree.all_slots():
 		_wire_tree_slot(view)
@@ -447,6 +449,9 @@ func _wire_tree_slot(view: SkillSlot) -> void:
 func retranslate() -> void:
 	if _title == null:
 		return
+	if player != null:
+		_job_label.text = player.class_title()
+	_tree.queue_redraw()
 	_title.text = I18n.t("SKILLS")
 	_confirm_title.text = I18n.t("Reset all skills?")
 	_confirm_yes.text = I18n.t("Reset all")
@@ -483,7 +488,8 @@ func _show_tooltip(view: SkillSlot) -> void:
 	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
 	_tt_name.text = I18n.t(def.display_name)
 	_tt_name.add_theme_color_override("font_color", tint)
-	_tt_kind.text = "%s · Lv.%s" % [SkillDB.type_name(def), def.rank_text(rank)]
+	var owner := I18n.t("Shared skills") if def.owner_class == "" else I18n.t(JobDB.def(def.owner_class).display_name)
+	_tt_kind.text = "%s · %s · Lv.%s" % [owner, SkillDB.type_name(def), def.rank_text(rank)]
 	for child in _tt_rows.get_children():
 		_tt_rows.remove_child(child)
 		child.queue_free()
@@ -690,6 +696,7 @@ func _build_window() -> void:
 	head.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.add_child(head)
 	_title = UiKit.label(I18n.t("SKILLS"), UiKit.KEY, 18, head)
+	_job_label = UiKit.label("", UiKit.HINT, 13, head)
 	var spring := Control.new()
 	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spring.mouse_filter = Control.MOUSE_FILTER_IGNORE

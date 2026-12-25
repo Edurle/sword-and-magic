@@ -400,6 +400,7 @@ func _test_strike() -> void:
 ## 飞到头 / 出了地面就没, 朝着人物的朝向飞; 持续区域: 落在人物前面, 开出来先结算一次, 之后按节拍, 不看格, 能跟着人物走;
 ## 两种都不让人物顿帧, 换房间跟着旧房间一起没了
 func _test_projectile_field() -> void:
+	_probe_moves(["flying_blade"])
 	var main := await _spawn_main()
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
@@ -663,6 +664,8 @@ func _test_projectile_field() -> void:
 	await _step(3)
 	_check(battle.hazards.is_empty(), "ROOM CHANGE: changing rooms takes the old room away, and with it everything a skill left in it")
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 减益的规则
 ## 同名的减益不叠加(剩下的时间取长的, 属性换成新的), 不同名的叠在一起、各走各的钟; 无敌 / 死了的上不了, 死了清掉;
@@ -858,6 +861,7 @@ func _test_summons() -> void:
 ## 配了 air 的技能空中能放(没配的和原来一样不放): hover 的施放期间停在空中、动作播完接着落, 空中放出来的飞行物飞在空中;
 ## cast 照常下落, land 很快落地, only 只能在空中放; 悬停的时候挨了一下照常掉下去
 func _test_air_skills() -> void:
+	_probe_moves(["flying_blade"])
 	var main := await _spawn_main()
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
@@ -982,11 +986,14 @@ func _test_air_skills() -> void:
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and SkillDB.skill("flying_blade").air == SkillDef.AIR_HOVER, "AIR: the real skill table is back, Flying Blade hovering")
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 放出去的东西在提示框里
 ## 技能栏上放出去的东西: 飞行物只有伤害, 持续区域多出持续时间 / 节拍 / 减益, 召唤物是召唤的是谁 / 存在多久 / 同时几只;
 ## 空中技能多一行说空中能放
 func _test_objects_ui() -> void:
+	_probe_moves(["flying_blade", "searing_ground"])
 	var main := await _spawn()
 	var player := _player(main)
 	var book := player.skills
@@ -1020,6 +1027,8 @@ func _test_objects_ui() -> void:
 	_check(not rows.has("Usable in the air") and not rows.has("Only usable in the air") and not rows.has("Debuff"), "OBJECT UI: an ordinary ground skill says nothing about the air")
 	await _mouse_move(OUTSIDE)
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 暴击 / 命中 / 回避 / 施放速度
 ## character.json 的 combat、怪物表的 crit / hit / evasion、装备的暴击 / 命中 / 回避 / 施放速度、技能的 speed: 读出来的值; 写坏了会报出来;

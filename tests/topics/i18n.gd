@@ -521,7 +521,7 @@ func _test_i18n_switch() -> void:
 	_check(items._tt_name.text == "铁剑" and items._tt_kind.text == "高级 · Lv.1 · 武器" and stat_name == "物理攻击力" and items._tt_desc.text == "镇上铁匠铺打的剑, 重心很稳, 手里轻快。" and items._tt_hint.text == "右键穿上  ·  拖出窗口 = 扔掉",
 		"I18N: an item's tooltip is translated, names and stats included")
 	await _mouse_move(skills_ui.tree_slot("rising_slash").get_global_rect().get_center())
-	_check(skills_ui._tt_name.text == "升龙斩" and skills_ui._tt_kind.text == "主动攻击 · Lv.0/10" and skills_ui._tt_desc.text == "自下而上的一击, 把目标挑离地面。",
+	_check(skills_ui._tt_name.text == "升龙斩" and skills_ui._tt_kind.text == "剑士 · 主动攻击 · Lv.0/10" and skills_ui._tt_desc.text == "自下而上的一击, 把目标挑离地面。",
 		"I18N: a skill's tooltip is translated")
 	_check(ItemDB.slot_name("ring") == "Ring" and items.slot_view(Inventory.Ref.equip("ring")).caption == "Ring" and MonsterDB.monster("slime").display_name == "Slime" and I18n.t("Slime") == "史莱姆",
 		"I18N: names in the config stay as written (they are the keys); they are translated when shown")

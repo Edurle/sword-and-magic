@@ -298,6 +298,7 @@ func _ready() -> void:
 	if class_id == "":
 		class_id = JobDB.default_class()
 	skills.class_id = class_id
+	traits.class_id = class_id
 	_sync_hurt_radius()   # 受击圆的半径按职业来(任务 75): 下面 Entity._ready 之前就定好
 	_sync_gauge()
 	_stats_ready = true
@@ -628,6 +629,7 @@ func apply_save(data: Dictionary) -> void:
 	player_name = JobDB.clean_name(str(data.get("name", ""))) if str(data.get("name", "")) != "" else JobDB.default_name()
 	class_id = JobDB.default_class() if not JobDB.has(str(data.get("class", ""))) else str(data["class"])
 	skills.class_id = class_id
+	traits.class_id = class_id
 	set_spine(JobDB.body(class_id))
 	_sync_hurt_radius()   # 存档里的职业带着自己的受击圆(任务 75)
 	skills.apply_save(data.get("skills", {}))
@@ -893,6 +895,7 @@ func set_base_class(id: String) -> bool:
 	if d == null or not d.is_base() or now == null or not now.is_base():
 		return false
 	class_id = id
+	traits.set_class(class_id)
 	skills.set_base(id)   # 这一档天生具备的技能(技能表的 granted, 任务 66 起基础职业也有)一进来就有, 原来那一档给的收回去
 	set_spine(JobDB.body(class_id))   # 这一档有自己的人物的骨架时就换上
 	_sync_hurt_radius()   # 这一档的受击圆(任务 75)
@@ -915,6 +918,7 @@ func advance_to(target: String) -> String:
 		return why
 	var awakened := JobDB.def(target).awaken
 	class_id = target
+	traits.set_class(class_id)
 	skills.set_class(target)   # 它一定发 changed: 人物的能力跟着按新职业的成长重算一遍(见 _ready 里的连线)
 	set_spine(JobDB.body(class_id))   # 转职 / 觉醒换了一副身板的(那一档写了 spine)在这里换骨架
 	_sync_hurt_radius()   # 转职 / 觉醒换了受击圆的(那一档写了 hurt_radius, 任务 75)

@@ -387,6 +387,7 @@ const PARTS: Dictionary = {
 	"counters": "_capture_counters",
 	"dialogue": "_capture_dialogue",
 	"chapter": "_capture_chapter",
+	"skill_roster": "_capture_skill_roster",
 	"professions": "_capture_professions",
 	"guidance": "_capture_guidance",
 	"look": "_capture_look",
@@ -532,6 +533,7 @@ func _run() -> void:
 	await _run_group("_capture_dialogue")
 	await _run_group("_capture_guidance")
 	await _run_group("_capture_chapter")
+	await _run_group("_capture_skill_roster")
 	await _run_group("_capture_professions")
 	if not _broken:
 		await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)

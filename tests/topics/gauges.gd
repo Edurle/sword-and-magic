@@ -93,7 +93,7 @@ func _test_heat_config() -> void:
 		plain = plain and one != null and one.bands.is_empty() and one.overheat == null
 	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.def("steamwright").portrait != null,
 		"HEAT CONFIG: the other classes' gauges have neither bands nor overheating - nothing changes for them; the steamwright is a third base class offered at character creation, with a portrait")
-	_check(SkillDB.skills_for("steamwright").size() == 25 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
+	_check(SkillDB.skills_for("steamwright").size() == 10 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", false, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
 		and _shown("swordsman", ["steam_bolt", false, "steam_vent", false]) and _shown("archer", ["steam_bolt", false, "steam_vent", false]) and _shown("berserker", ["steam_vent", false])
 		and SkillDB.skill("steam_bolt").owner_class == "steamwright" and SkillDB.skill("steam_vent").owner_class == "steamwright"
 		and SkillDB.skill("steam_bolt").special.at(1) == 0.0 and SkillDB.skill("steam_vent").cooldown == 5.0,
@@ -520,7 +520,7 @@ func _test_heat_ui() -> void:
 	await _press("toggle_skills")
 	await _step(2)
 	_check(skills_ui.tree_ids().has("steam_bolt") and skills_ui.tree_ids().has("steam_vent") and not skills_ui.tree_ids().has("saint_edge") and not skills_ui.tree_ids().has("rage_swing")
-		and not skills_ui.tree_ids().has("god_blade") and skills_ui.tree_ids().has("rising_slash") and skills_ui.tree_slot("steam_bolt") != null,
+		and not skills_ui.tree_ids().has("god_blade") and not skills_ui.tree_ids().has("rising_slash") and skills_ui.tree_slot("steam_bolt") != null,
 		"HEAT UI: the steamwright's skill tree holds its two placeholder skills next to the common ones - and none of the other classes' skills")
 	await _drop(main)
 
@@ -604,27 +604,27 @@ func _test_sigils_config() -> void:
 			and not def.bursts_sigils and not def.costs_special() and def.pos.y == 5 and def.req_level == 1 and def.requires.is_empty()
 	var burst := SkillDB.skill("sigil_burst")
 	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.elements.is_empty() and not burst.costs_special() and int(burst.mp.at(1)) == 60
-		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 33
-		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", true, "aura_burst", false, "saint_edge", false])
+		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 19
+		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", false, "aura_burst", false, "saint_edge", false])
 		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
-		and SkillDB.skills_for("swordsman").size() == 23 and SkillDB.skills_for("archer").size() == 23 and SkillDB.skills_for("steamwright").size() == 25,
+		and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("archer").size() == 10 and SkillDB.skills_for("steamwright").size() == 10,
 		"SIGIL CONFIG: the sorceress's five placeholder spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five and her six task-66 spells on rows 7 / 8, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
 
 	# --- 要消耗职业专属资源的技能只对有那种资源的职业开: 女巫师没有特殊能力条, 看不到、学不了要消耗它的通用技能 Aura Burst; 别人也学不了强力法术
 	var aura := SkillDB.skill("aura_burst")
-	_check(aura.costs_special() and not aura.open_to("sorceress") and aura.open_to("swordsman") and aura.open_to("archer") and aura.open_to("steamwright")
-		and SkillDB.skill("rising_slash").open_to("sorceress") and not SkillDB.skill("basic_mastery").costs_special() and not SkillDB.skill("sigil_burst").open_to("swordsman") and SkillDB.skill("sigil_burst").open_to("sorceress"),
-		"SIGIL CONFIG: a skill that spends a class resource is open only to classes that have it - Aura Burst (50 Battle Aura) is not open to the gauge-less sorceress but to everyone with a gauge; the powerful spell is not open to anyone without sigils; a skill that spends nothing is open as before")
+	_check(aura.costs_special() and not aura.open_to("sorceress") and aura.open_to("swordsman") and not aura.open_to("archer") and not aura.open_to("steamwright")
+		and not SkillDB.skill("rising_slash").open_to("sorceress") and not SkillDB.skill("basic_mastery").costs_special() and not SkillDB.skill("sigil_burst").open_to("swordsman") and SkillDB.skill("sigil_burst").open_to("sorceress"),
+		"SIGIL CONFIG: a skill that spends a class resource is open only to classes that have it - Aura Burst (50 Battle Aura) requires the sword line even for other classes with gauges; the powerful spell is not open to anyone without sigils; a skill that spends nothing is open as before")
 	var witch_book := SkillBook.new()
 	witch_book.class_id = "sorceress"
 	witch_book.add_sp(200)
 	var sword_book := SkillBook.new()
 	sword_book.class_id = "swordsman"
 	sword_book.add_sp(200)
-	_check(witch_book.why_not_learn("aura_burst", 1) == "Needs a special gauge" and not witch_book.learn("aura_burst", 1) and not witch_book.learn_free("aura_burst", 1) and not witch_book.is_learned("aura_burst")
+	_check(witch_book.why_not_learn("aura_burst", 1) == "Requires Swordsman" and not witch_book.learn("aura_burst", 1) and not witch_book.learn_free("aura_burst", 1) and not witch_book.is_learned("aura_burst")
 		and witch_book.why_not_learn("ember_bolt", 1) == "" and witch_book.learn("ember_bolt", 1) and sword_book.why_not_learn("sigil_burst", 1) == "Requires Sorceress" and not sword_book.learn("sigil_burst", 1)
 		and sword_book.why_not_learn("aura_burst", 1) == "Requires Lv.15",
-		"SIGIL CONFIG: ...so such a skill cannot be learnt either way - the sorceress is told a special gauge is needed (not by SP, not by a skill book) while her own spells learn fine; a swordsman learns Aura Burst as before (only the usual level requirement stands - the gauge is not what stops him)  [%s / %s / %s]" % [witch_book.why_not_learn("aura_burst", 1), sword_book.why_not_learn("sigil_burst", 1), sword_book.why_not_learn("aura_burst", 1)])
+		"SIGIL CONFIG: ...so such a skill cannot be learnt either way - the sorceress is told the required class (not by SP, not by a skill book) while her own spells learn fine; a swordsman learns Aura Burst as before (only the usual level requirement stands - the gauge is not what stops him)  [%s / %s / %s]" % [witch_book.why_not_learn("aura_burst", 1), sword_book.why_not_learn("sigil_burst", 1), sword_book.why_not_learn("aura_burst", 1)])
 	_check(SkillDB.TREE_ROWS == 8 and SkillDB.tree_size() == Vector2i(5, 8) and SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8)
 		and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5) and SkillDB.tree_size(SkillDB.skills_for("steamwright")) == Vector2i(5, 5),
 		"SIGIL CONFIG: the sixth row holds only the sorceress's own five skills and rows 7 / 8 her task-66 spells - her tree is 5 x 8, everyone else's stays 5 x 5")
@@ -739,6 +739,7 @@ func _test_sigils_config() -> void:
 ## 得纹章(放带属性的技能)、纹章各走各的钟、攒满了不要、蓝耗加价(四舍五入、这一下自己得的不算)、强力法术(不够放不出、放成了全拿走 / 不加价 / 报出组合)、
 ## MP 不够按加过价的算、死了 / 重生 / 读档 / 换职业 / 转职、别的职业(没有魔法纹章的 / 又有条又有纹章的 / 指令放的回蓝 / 带属性的强力法术)
 func _test_sigils_rules() -> void:
+	_probe_moves(["rising_slash", "flame_slash"])
 	var main := await _spawn_sorceress()
 	var player := _player(main)
 	_learn_witch(player)
@@ -916,6 +917,7 @@ func _test_sigils_rules() -> void:
 	data["skills"].append({"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [1, 4], "class": "sorceress", "magic": true, "element": "ice", "burst": true, "mp": 70,
 		"hits": [{"from": 0.1, "to": 0.2, "box": [6, 0, 110, 110], "damage": 200}]})
 	_use_skills(data)
+	_probe_moves(["rising_slash"])
 	_check(SkillDB.errors.is_empty(), "SIGILS: setup - an elemental powerful spell costing 70 MP  [%s]" % str(SkillDB.errors))
 	main = await _spawn_sorceress()
 	player = _player(main)
@@ -1061,10 +1063,10 @@ func _test_sigils_ui() -> void:
 	await _press("toggle_skills")
 	await _step(2)
 	_check(skills_ui.tree_ids().has("sigil_burst") and skills_ui.tree_ids().has("spark_bolt") and skills_ui.tree_slot("aura_burst") == null and skills_ui.tree_slot("ember_bolt") != null
-		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 496.0), "SIGIL UI: her skill tree holds the five placeholder spells on a sixth row and her six task-66 spells on rows 7 / 8 (304 x 496) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
+		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 352.0), "SIGIL UI: her skill tree holds the five placeholder spells and her six task-66 spells on three compact rows (304 x 352) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
 	skills_ui.reveal("sigil_burst")
 	await _step(2)
-	_check(skills_ui._tree_scroll.scroll_vertical > 0, "SIGIL UI: the sixth row is below the window's viewport - revealing the powerful spell scrolls down to it")
+	_check(skills_ui._tree_scroll.scroll_vertical == 0, "SIGIL UI: after removing empty rows the powerful spell is in view without scrolling")
 	await _mouse_move(skills_ui.tree_slot("ember_bolt").get_global_rect().get_center())
 	await _step(2)
 	rows = _tooltip_rows(skills_ui)
@@ -1094,6 +1096,7 @@ func _test_sigils_ui() -> void:
 	main = await _spawn_main()
 	player = _player(main)
 	skills_ui = main.get_node("SkillUI")
+	player.set_base_class("warrioress")
 	player.skills.add_sp(50)
 	player.skills.learn("flame_slash", player.level)
 	player.skills.set_slot(0, "flame_slash")
@@ -1102,7 +1105,7 @@ func _test_sigils_ui() -> void:
 	await _step(2)
 	rows = _tooltip_rows(skills_ui)
 	_check(rows.get("Element", "") == "Fire" and rows.get("MP", "") == "12" and not rows.has("Sigil") and not rows.has("Sigils") and skills_ui._buff_strip.sigils.is_empty(),
-		"SIGIL UI: a swordsman's tooltip for the common Fire Slash has the Element row but no Sigil row - his class has no sigils - and MP at the table's 12  [%s]" % str(rows))
+		"SIGIL UI: a warrioress's tooltip for Fire Slash has the Element row but no Sigil row - his class has no sigils - and MP at the table's 12  [%s]" % str(rows))
 	await _drop(main)
 
 	# --- 选人界面: 第四张职业卡片是女巫师, 选它之后说明跟着换
@@ -1210,10 +1213,10 @@ func _test_will_config() -> void:
 	_check(job != null and job.is_base() and job.display_name == "Warrioress" and job.desc != "" and job.portrait != null and job.growth == {"str": 2.0, "vit": 1.0}
 		and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.next("warrioress").is_empty(),
 		"WILL CONFIG: the warrioress is the fifth base class offered at character creation, with a portrait and a growth toward Strength; no class comes after it yet")
-	_check(SkillDB.skills_for("warrioress").size() == 23 and SkillDB.skills_for("swordsman").size() == 23
-		and _shown("warrioress", ["aura_burst", true, "rising_slash", true, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
-		and _shown("sorceress", ["aura_burst", false]) and _shown("steamwright", ["aura_burst", true]),
-		"WILL CONFIG: the warrioress adds no skills of its own - it sees exactly the common ones, the gauge-consuming Aura Burst included (it has a gauge); nothing changes for the others")
+	_check(SkillDB.skills_for("warrioress").size() == 10 and SkillDB.skills_for("swordsman").size() == 19
+		and _shown("warrioress", ["aura_burst", false, "rising_slash", false, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
+		and _shown("sorceress", ["aura_burst", false]) and _shown("steamwright", ["aura_burst", false]),
+		"WILL CONFIG: the warrioress gets her own two attacks, shared abilities and no sword moves")
 
 	# --- 写坏了: time 是它的头一项, 写坏了整块不要; 别的百分之几写坏了换成默认值
 	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": 5})
@@ -1312,6 +1315,7 @@ func _test_will_config() -> void:
 ## 战意怎么涨(只有普攻打中才涨、打空不涨、不打了慢慢掉)、什么时候进渴战、渴战期间的伤害 / 攻速 / 移速 / 吸血、渴战完了进虚弱、虚弱完了回正常;
 ## 期间战意不涨、技能照常放得出来也照常能花战意; 和档位相乘; 重生 / 换职业 / 读档 / 死了的时候; 没写渴战的条照旧
 func _test_will_rules() -> void:
+	_probe_moves(["flying_blade", "rising_slash", "triple_slash", "charge_strike", "aura_burst"])
 	var spot := Vector2(455.0, 416.0)
 	var main := await _spawn_warrioress()
 	var player := _player(main)
@@ -1654,10 +1658,13 @@ func _test_will_rules() -> void:
 	await _drop(main)
 	JobDB._reset()
 	JobDB.ensure_loaded()
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 ## 女战士的那条状态条(渴战 / 虚弱时的样子)、头顶的飘字(进渴战 / 进虚弱 / 回正常 / 吸血)、人物窗口里攻速 / 移速的加成、状态面板的姿势、
 ## 技能栏的格子不变暗、换语言; 选人界面上的第五张职业卡片
 func _test_will_ui() -> void:
+	_probe_moves(["rising_slash"])
 	var spot := Vector2(455.0, 416.0)
 	var main := await _spawn_warrioress()
 	var player := _player(main)
@@ -1755,6 +1762,8 @@ func _test_will_ui() -> void:
 	_check(bar.caption_text() == "战意" and bar.count_text() == "0 / 100" and _floating_node(main, "缓过来了") != null, "WILL UI: ...and back to normal")
 	I18n.set_locale("en")
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 	# --- 选人界面: 第五张职业卡片是女战士, 选它之后说明跟着换
 	SaveDB.erase()

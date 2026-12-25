@@ -8,6 +8,7 @@ extends RefCounted
 ##     人物等级够、前置技能都学到了要求的等级、SP 够, 一级一级地学
 ##   - 天生具备的技能(技能表里 granted: true): 进到它那一档职业的时候学到 1 级、不花 SP、不看等级和前置(Player.advance_to);
 ##     自己花 SP 学不了第 1 级, 退也退不掉第 1 级, 技能重置也留着它; 第 2 级起照常花 SP 学(算 SP 的时候第 1 级不算)
+##   - 旧档和换职业时只保留职业链内和公共技能，移除越界的等级、锁、冷却和快捷键。SP 按剩下的等级重算，不扣重置费。
 ##   - 技能锁(和 DNF 一样): 学了的主动技能右键锁上(locked), 指令(搓招)就放不出它, 只能用技能栏的键(见 Player._command_skill)
 ##   - 只能退最后一级, 返还那一级的 SP; 别的已学技能把它当前置时, 不能退到那个前置要求的等级以下
 ##   - 技能栏只放主动技能, 一个技能只能放一格(挪到另一格 = 移过去)
@@ -43,7 +44,7 @@ var cooldown_scale := 1.0
 ## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
 var resets := 0
 ## 人物现在是哪一档职业(Player 设的): 技能表里写了 class 的技能, 职业链上有那一档才学得了(JobDB.owns)
-var class_id := ""
+var class_id := JobDB.default_class()
 ## 锁了指令的技能(技能 id -> true): 指令放不出它, 技能栏的键照常。存盘
 var locked: Dictionary = {}
 
@@ -142,26 +143,31 @@ func learn_free(id: String, level: int) -> bool:
 ## 技能窗口听着它按新的职业重建技能树(这一档没有天生具备的技能时也得重画)
 func set_class(target: String) -> void:
 	class_id = target
+	_prune_foreign()
 	for id in SkillDB.granted_skills(target):
 		grant(id)
 	changed.emit()
 
-## 人物的基础职业换了(建角色的时候选的, 见 Player.set_base_class): 记下来; 原来那一档天生具备、这一档的人却学不了的技能收回去,
-## 这一档天生具备的学到 1 级(同 set_class: 不花 SP)。一定发 changed
+## 建角换基础职业也走同一套过滤，保留公共技能及其栏位。
 func set_base(target: String) -> void:
-	var mine := SkillDB.granted_skills(target)
-	for id in ranks.keys():
-		if SkillDB.skill(id) != null and SkillDB.skill(id).granted and not mine.has(id):
-			ranks.erase(id)
-			locked.erase(id)
-	class_id = target
-	for id in mine:
-		grant(id)
-	changed.emit()
+	set_class(target)
+
+func _available(id: String) -> bool:
+	var def := SkillDB.skill(id)
+	return def != null and def.open_to(class_id)
+
+func _prune_foreign() -> void:
+	for entries: Dictionary in [ranks, locked, _cooldowns]:
+		for id: String in entries.keys():
+			if not _available(id):
+				entries.erase(id)
+	for i in hotbar.size():
+		if hotbar[i] != "" and not _available(hotbar[i]):
+			hotbar[i] = ""
 
 ## 天生具备: 进到这个技能那一档职业的时候学到 1 级(不花 SP、不看等级和前置)。已经学过的不动。返回有没有学
 func grant(id: String) -> bool:
-	if SkillDB.skill(id) == null or rank(id) > 0:
+	if not _available(id) or rank(id) > 0:
 		return false
 	ranks[id] = 1
 	changed.emit()
@@ -237,7 +243,7 @@ func set_slot(index: int, id: String) -> bool:
 	if id != "":
 		var def := SkillDB.skill(id)
 		# 被动和强制放不出来, 不能放上技能栏
-		if def == null or (def.type != SkillDef.Type.ATTACK and def.type != SkillDef.Type.BUFF):
+		if def == null or not def.open_to(class_id) or (def.type != SkillDef.Type.ATTACK and def.type != SkillDef.Type.BUFF):
 			return false
 	var from := slot_of(id)
 	if hotbar[index] == id and (id == "" or from == index):
@@ -268,6 +274,7 @@ func apply_save(data: Dictionary) -> void:
 	for id in data.get("locked", []):
 		locked[str(id)] = true   # SaveDB 已经把不认识的 / 没学 / 没指令的筛掉了
 	_cooldowns.clear()
+	_prune_foreign()
 
 # ---------------------------------------------------------------- 技能锁
 ## 这个技能的指令锁没锁(锁着的时候指令放不出它, 见 Player._command_skill)

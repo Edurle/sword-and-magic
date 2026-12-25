@@ -1663,6 +1663,8 @@ func _test_battle_hud() -> void:
 		follows = follows and badge.face == JobDB.def(id).portrait and badge.level == player.level and badge.frame.size.x > 72.0
 		follows = follows and ((gauge == null and hud.special_bar() == null) or (gauge != null and hud.special_bar() != null and hud.special_bar().caption == gauge.name))
 	_check(follows, "BATTLE HUD: all four base changes refresh portrait and gauge, including the class without one")
+	player.skills.learn("steam_bolt", player.level)
+	player.skills.set_slot(0, "steam_bolt")
 	player.gain_special(player.max_special)
 	await _step(3)
 	_check(slot.dimmed and hud.special_bar().overheat_left > 0, "BATTLE HUD: heat locks skills and starts the visible countdown")

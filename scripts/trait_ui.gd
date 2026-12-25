@@ -161,7 +161,7 @@ func _refresh() -> void:
 		child.queue_free()
 	_rows.clear()
 	for points in [TraitDef.Points.QP, TraitDef.Points.TP]:
-		var list := TraitDB.traits_of(points)
+		var list := TraitDB.traits_of(points).filter(player.traits.available)
 		if list.is_empty():
 			continue
 		UiKit.label(TraitDef.POINTS_TEXTS[points], UiKit.KEY, 13, _rows_box)
