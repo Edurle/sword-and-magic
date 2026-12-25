@@ -24,6 +24,14 @@ static func world() -> Texture2D:
 static func find(group: String, id: String) -> Dictionary:
 	return _book.get(group, {}).get(id, {})
 
+## 技能树、战斗栏和计时增益共用同一图标。缓存裁区，缺配置时沿用技能定义里的原图。
+static var _skills: Dictionary = {}
+
+static func skill_icon(id: String, fallback: String) -> Texture2D:
+	if not _skills.has(id):
+		_skills[id] = crop(find("ability_icons", id))
+	return _skills[id] if _skills[id] != null else UiKit.icon(fallback)
+
 static func enemy(area_id: String, monster_id: String) -> Dictionary:
 	return find("enemies", area_id).get(monster_id, {})
 

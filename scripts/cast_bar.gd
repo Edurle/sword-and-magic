@@ -79,7 +79,10 @@ func text() -> String:
 func _draw() -> void:
 	if _style == null:
 		_style = UiKit.panel_style()
-	draw_style_box(_style, Rect2(Vector2.ZERO, size))
+	if Game.dev_mode:
+		draw_style_box(_style, Rect2(Vector2.ZERO, size))
+	else:
+		BattleTrim.plate(self)
 	if caster == null:
 		return
 	var font := UiKit.font()

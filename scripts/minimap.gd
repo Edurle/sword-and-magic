@@ -102,14 +102,20 @@ func _draw() -> void:
 			continue   # 还没发现的房间不画
 		var r := cell_rect(c)
 		var style := style_of(c)
-		draw_rect(r, style["fill"])
 		if not Game.dev_mode and r.size.x >= 12.0:
 			var is_boss := dungeon.layout.room(c).kind == RoomDef.Kind.BOSS
-			var edge := Color("ffd686") if is_boss else Color("c8a36b", 0.65)
-			draw_rect(r.grow(-1), edge, false, 1.0)
+			var edge := BattleTrim.BRIGHT if is_boss else BattleTrim.GOLD
+			var shape := BattleTrim.bevel(r, r.size.x * 0.2)
+			var paint: Color = style["fill"]
+			draw_colored_polygon(shape, paint.darkened(0.16))
+			BattleTrim.line(self, shape, edge, 1.0)
 			if is_boss:
-				UiKit.draw_compass(self, r.get_center(), r.size.x * 0.37, Color("ffecb0"))
+				UiKit.draw_compass(self, r.get_center(), r.size.x * 0.40, BattleTrim.BRIGHT)
 			elif c == dungeon.cell:
-				draw_circle(r.get_center(), r.size.x * 0.12, Color("50333c"))
+				draw_circle(r.get_center(), r.size.x * 0.14, BattleTrim.INK)
+			if c == dungeon.cell:
+				BattleTrim.line(self, BattleTrim.bevel(r.grow(1.5), r.size.x * 0.2), CURRENT_EDGE, 1.6)
+			continue
+		draw_rect(r, style["fill"])
 		if (style["edge"] as Color).a > 0.0:
 			draw_rect(r.grow(1.5), style["edge"], false, 2.0)

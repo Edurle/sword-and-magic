@@ -1,5 +1,5 @@
 extends CanvasLayer
-## 人物的界面: 屏幕最底下的经验条(等级 + 这一级攒了多少)和人物属性窗口(P)。
+## 人物的界面: 右下角的经验进度(开发模式在底边同时显示等级)和人物属性窗口(P)。
 ## 等级 / 经验 / 职业 / 四维 / 能力都在 Player 里, 这里只显示; 窗口的标题是人物的名字(玩家起的名字不过翻译)。
 ##
 ##   P / Esc   开关人物属性窗口(Esc 一次只关一个窗口: 物品栏、技能窗口各按一次才轮到这里)
@@ -182,7 +182,7 @@ func _name_trimmed() -> bool:
 	return _title.get_theme_font("font").get_string_size(player_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, _title.get_theme_font_size("font_size")).x > NAME_WIDTH
 
 # ---------------------------------------------------------------- 构建
-## 屏幕最底下的经验条: 不接鼠标(那一条在场地外面, 点不到东西)
+## 右下角的经验条(开发时铺满底边): 不接鼠标(那一条在场地外面, 点不到东西)
 func _build_exp_bar() -> void:
 	_exp_bar = ExpBar.new()
 	_exp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,6 +194,12 @@ func _build_exp_bar() -> void:
 	_exp_bar.offset_right = -EXP_SIDE
 	_exp_bar.offset_top = -(EXP_BOTTOM + EXP_HEIGHT)
 	_exp_bar.offset_bottom = -EXP_BOTTOM
+	if not Game.dev_mode:
+		_exp_bar.anchor_left = 1.0
+		_exp_bar.offset_left = -240.0
+		_exp_bar.offset_right = -BattleTrim.MARGIN
+		_exp_bar.offset_top = -UiKit.BOTTOM - 31.0
+		_exp_bar.offset_bottom = -UiKit.BOTTOM
 	add_child(_exp_bar)
 
 func _build_window() -> void:
@@ -413,6 +419,16 @@ class ExpBar extends Control:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
+		if not compact and not Game.dev_mode:
+			var track := Rect2(0, 21, size.x, 6)
+			var edge := BattleTrim.bevel(track.grow(1.0), 3.0)
+			draw_colored_polygon(edge, BattleTrim.INK)
+			BattleTrim.line(self, edge, BattleTrim.GOLD)
+			if ratio() > 0.0:
+				UiKit.draw_fill(self, "exp", Rect2(1, 22, (size.x - 2) * ratio(), 4), FILL)
+			BattleTrim.text(self, Rect2(0, 0, 98, 20), "EXP  " + percent_text(), 12, BattleTrim.BRIGHT, HORIZONTAL_ALIGNMENT_LEFT)
+			BattleTrim.text(self, Rect2(98, 0, size.x - 98, 20), count_text(), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+			return
 		draw_rect(r, Color(0.05, 0.06, 0.1, 0.86))
 		var slot := Rect2(0.0 if compact else CAP, 1.0, r.size.x - (0.0 if compact else CAP) - 1.0, r.size.y - 2.0)
 		draw_rect(slot, Color(0.10, 0.11, 0.16, 0.95))

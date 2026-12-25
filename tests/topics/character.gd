@@ -1588,3 +1588,102 @@ func _test_cooldown_reset() -> void:
 	_check(casted and before_death > 19.0 and not player.is_dead() and after_respawn > 16.5 and after_respawn < before_death,
 		"COOLDOWN RESET: coming back from death is not a clear - the cooldown keeps running through the respawn  [%.1f -> %.1f]" % [before_death, after_respawn])
 	await _drop(main)
+
+## 正常游玩和 --dev 的布局分别验。真实输入从空技能栏进入，走完学习、拖放和卸下。
+func _test_battle_hud() -> void:
+	var cuts := {}
+	var complete := true
+	for id in SkillDB.ids():
+		var icon := RealmArt.skill_icon(id, "") as AtlasTexture
+		if icon == null or icon.atlas == null or not Rect2(Vector2.ZERO, icon.atlas.get_size()).encloses(icon.region):
+			complete = false
+			continue
+		cuts[[icon.atlas, icon.region]] = true
+	_check(complete and cuts.size() == SkillDB.ids().size(), "BATTLE HUD: every skill has a distinct, valid atlas region")
+	var fallback := SkillDB.skill("rising_slash").icon
+	_check(RealmArt.skill_icon("_no_art", fallback) == UiKit.icon(fallback), "BATTLE HUD: an unmapped skill keeps its configured icon")
+	_check(BattleTrim.cooldown_label(0.0) == "" and BattleTrim.cooldown_label(0.01) == "0.1"
+		and BattleTrim.cooldown_label(0.32) == "0.4" and BattleTrim.cooldown_label(2.2) == "3", "BATTLE HUD: round up to tenths in the last second, clear only at zero")
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _spawn()
+	var game := _game(main)
+	var player := game.player
+	var hud: CanvasLayer = main.get_node("HUD")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var ui: CanvasLayer = main.get_node("SkillUI")
+	var ch: CanvasLayer = main.get_node("CharacterUI")
+	await _step(4)
+	var quick: Rect2 = items.quick_bar().get_global_rect()
+	var vitals: Rect2 = hud.vitals_panel().get_global_rect()
+	var bar: Rect2 = ui._hotbar.get_global_rect()
+	var exp: Rect2 = ch.exp_bar().get_global_rect()
+	var badge: BattleTrim.Medallion = hud._medallion
+	_check(vitals.end.y <= 110 and vitals.end.x < 390 and badge.get_global_rect().intersects(vitals)
+		and badge.mouse_filter == Control.MOUSE_FILTER_IGNORE, "BATTLE HUD: the portrait overlaps only the root of the top-left ribbons")
+	_check(quick.end.x < bar.position.x and bar.end.x < exp.position.x and bar.position.y > 625
+		and absf(bar.get_center().x - 640.0) <= 1 and quick.end.y <= 701 and exp.end.y <= 701, "BATTLE HUD: centered skills clear both consumables and XP")
+	var empty := true
+	for i in SkillBook.SLOT_COUNT:
+		var view: SkillSlot = ui.bar_slot(i)
+		empty = empty and view.combat_slot and view.size == Vector2.ONE * 56 and view.key_label == SkillDB.slot_key(i) and view.skill == null
+	_check(empty, "BATTLE HUD: six empty, full-size slots keep the mapped keys without spending SP")
+	var slot: SkillSlot = ui.bar_slot(0)
+	var target := slot.get_global_rect().get_center()
+	var sp := player.skills.sp_left()
+	await _mouse_click(target)
+	await _step(4)
+	_check(ui.is_open() and sp == player.skills.sp_left(), "BATTLE HUD: clicking an empty slot opens the tree without learning anything")
+	if not ui.is_open():
+		await _press("toggle_skills")
+		await _step(4)
+	var rs: SkillSlot = ui.tree_slot("rising_slash")
+	await _mouse_click(rs.get_global_rect().position + SkillSlot.PLUS.get_center())
+	await _mouse_drag(rs.get_global_rect().get_center(), target)
+	_check(slot.skill == rs.skill and slot.rank == 1 and player.skills.slot_skill(0) == "rising_slash", "BATTLE HUD: learn and drag a skill from the tree")
+	await _press("toggle_skills")
+	player.skills.set_cooldown("rising_slash", 4.0, 1.8)
+	player.mp = 0.0
+	player.hp = 37
+	await _step(3)
+	_check(hud.hp_bar().value == 37 and hud.mp_bar().value == 0 and slot.dimmed and slot.cooldown > 1 and slot.cooldown_total == 4.0,
+		"BATTLE HUD: HP, MP, insufficient resource and the cooldown use live values")
+	await _mouse_click(target, MOUSE_BUTTON_RIGHT)
+	await _step(2)
+	_check(slot.skill == null and not slot.dimmed and slot.cooldown == 0 and not ui.is_open(), "BATTLE HUD: removing a cooling skill clears the overlay")
+	player.mp = player.max_mp
+	player.skills.set_slot(0, "rising_slash")
+	await _step(120)
+	_check(not slot.dimmed and slot.cooldown == 0 and slot.rank == 1, "BATTLE HUD: a replenished skill is ready once the timer expires")
+	var follows := true
+	for id in ["archer", "sorceress", "warrioress", "steamwright"]:
+		player.set_base_class(id)
+		await _step(2)
+		var gauge := player.special_gauge()
+		follows = follows and badge.face == JobDB.def(id).portrait and badge.level == player.level and badge.frame.size.x > 72.0
+		follows = follows and ((gauge == null and hud.special_bar() == null) or (gauge != null and hud.special_bar() != null and hud.special_bar().caption == gauge.name))
+	_check(follows, "BATTLE HUD: all four base changes refresh portrait and gauge, including the class without one")
+	player.gain_special(player.max_special)
+	await _step(3)
+	_check(slot.dimmed and hud.special_bar().overheat_left > 0, "BATTLE HUD: heat locks skills and starts the visible countdown")
+	await game.enter_dungeon(_test_dungeon_def(), DungeonLayout.from_cells(SINGLE, START, START))
+	_pacify(main)
+	var boss := _spawn_monster(main, "ogre", Vector2(960, 418))
+	boss.rank = Monster.Rank.BOSS
+	_room(main).monsters.append(boss)
+	var duration := boss.attack.cast_time
+	boss.attack.cast_time = 1.0
+	boss.start_attack(boss.attack)
+	boss.attack.cast_time = duration
+	(main.get_node("Battle") as BattleSpace).combo.add(7)
+	await _step(6)
+	var hp: Rect2 = hud.big_bar().get_global_rect()
+	var cast: Rect2 = hud.cast_bar().get_global_rect()
+	var panel: Rect2 = hud.status_panel().get_global_rect()
+	var combo: Rect2 = hud._combo.get_global_rect()
+	_check(hud.big_bar().visible and hud.cast_bar().visible and vitals.end.x < hp.position.x and hp.end.y < cast.position.y and cast.end.y < 140,
+		"BATTLE HUD: the boss and active cast fit between portrait and playfield")
+	_check(hud.status_panel().visible and panel.position.x > hp.end.x and panel.end.y <= 115 and hud._combo.visible and combo.position.y > panel.end.y,
+		"BATTLE HUD: map and combo stay clear of the boss bar")
+	await _drop(main)
+	Game.dev_mode = dev

@@ -131,7 +131,14 @@ func _draw() -> void:
 	var k := pop_scale()
 	var pivot := Vector2(size.x, size.y * 0.5)
 	draw_set_transform(pivot * (1.0 - k), 0.0, Vector2(k, k))
-	draw_style_box(_style, Rect2(Vector2.ZERO, size))
+	if Game.dev_mode:
+		draw_style_box(_style, Rect2(Vector2.ZERO, size))
+	else:
+		var a := Vector2(2, size.y - 2)
+		var b := Vector2(size.x, size.y - 10)
+		draw_line(a, b, BattleTrim.INK, 4, true)
+		draw_line(a, b, BattleTrim.GOLD, 2, true)
+		UiKit.draw_compass(self, a.lerp(b, 0.22), 7, BattleTrim.BRIGHT)
 	var font := UiKit.font()
 	var baseline := _baseline()
 	var edge := Color(0, 0, 0, 0.9)
@@ -147,4 +154,4 @@ func _draw() -> void:
 	var art_h := DigitDB.height(DigitDB.COMBO)
 	if not DigitDB.draw(self, count_text(), DigitDB.COMBO, art_h, Vector2(baseline.x, baseline.y - art_h * 0.5), 1, 1.0):
 		draw_string_outline(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, OUTLINE, edge)
-		draw_string(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, NUMBER_COLOR)
+		draw_string(font, baseline, count_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, NUMBER_SIZE, NUMBER_COLOR if Game.dev_mode else BattleTrim.BRIGHT)

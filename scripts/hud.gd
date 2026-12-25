@@ -1,14 +1,13 @@
 extends CanvasLayer
-## HUD: 左上角是当前地点的说明(城镇 / 地牢各不相同; 这块说明面板**只在开发时有**——命令行带 -- --dev, Game.dev_mode, 真正玩的时候没有),
+## HUD: 开发模式在左上角显示当前地点的说明。
 ## 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
 ## 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
 ## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
 ## 状态面板玩家可以关掉(设置里的 status_panel, 默认开着: 地牢里按 toggle_status_panel 翻它, 选项窗口的 Game 页也有一个开关), 关着的时候整块不画、连击数挪到右上角; 城镇小地图不归它管;
 ## 那块面板的正下方贴着右边缘是连击数(ComboReadout, 和 DNF 右上角的 hit 计数一样: 人物这一边打中了几下, 数在 BattleSpace.combo; 没有连击时不显示;
 ## 数字和单位 hit / 击 是数字字库的图, 每多打中一下弹一下);
-## 底部正中是生命值条和法力值条(上下排着), 有特殊能力的角色在法力值下面再多一条特殊能力条——两边是 ItemUI 的快捷栏和
-## SkillUI 的技能栏, 三块摆成和 DNF 一样的一排(位置见 UiKit.bottom_row);
-## 地牢里底部那一排的上面是精英 / Boss 的大血条(BigBar): 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
+## 游玩时左上角是头像、生命、法力与职业资源，追踪栏在下方。技能居中，药品与经验靠两侧。开发模式保留底部三栏。
+## 地牢里精英 / Boss 的大血条(BigBar)在上方居中，开发时仍放在三栏上面。 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
 ## 进了有 Boss / 精英的房间在屏幕中央报一下它们的名字(出场提示);
 ## 屏幕上方是施法条(CastBar, 任务 70, 和 DNF 顶上的"某某 正在施放 某技能"一样): 人物在读条、或者这个房间里有精英 / Boss 的怪在读条时挂着——
 ## 名字 + is casting + 技能名, 下面是读条的进度; 读条被打断的报一声(见 _update_cast_bar);
@@ -64,7 +63,9 @@ var _blindfold: Blindfold
 ## 左上角的一列: 说明面板, 和它下面的任务追踪栏(两块面板上下挨着, 中间隔 TRACK_GAP)
 var _left: VBoxContainer
 var _labels: Dictionary = {}
-## 底部正中那一块(面板)和里面的三条: 生命值 / 法力值 / 特殊能力(没有特殊能力的角色没有最后这一条)
+## 头像和资源面板，游玩在左上、开发在正下: 生命值 / 法力值 / 特殊能力(没有特殊能力的角色没有最后这一条)
+var _medallion: BattleTrim.Medallion
+var _gauge_class := ""
 var _vitals: PanelContainer
 var _hp_bar: VitalsBar
 var _mp_bar: VitalsBar
@@ -127,7 +128,7 @@ func _ready() -> void:
 	_root.add_child(_blindfold)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", TRACK_GAP)
-	_left.position = Vector2(16.0, 16.0)
+	_left.position = Vector2(16.0, 16.0 if Game.dev_mode else 115.0)
 	_root.add_child(_left)
 	_build_help()
 	_build_status()
@@ -145,6 +146,9 @@ func _process(delta: float) -> void:
 	if battle == null or player == null or not is_instance_valid(player):
 		return
 	_blindfold.follow(player)   # 失明的遮罩(任务 83): 没失明就藏着
+	# set_base_class 不是转职，不发 class_changed。换基础职业也要同步头像和资源。
+	if player.class_id != _gauge_class:
+		_sync_special_bar()
 	_hp_bar.set_stats(maxi(player.hp, 0), player.max_hp)
 	_mp_bar.set_stats(floori(player.mp), player.max_mp)
 	if _special_bar != null:
@@ -153,6 +157,8 @@ func _process(delta: float) -> void:
 		_special_bar.thirst_left = player.bloodthirst_left()
 		_special_bar.weak_left = player.weakened_left()
 		_special_bar.weak_total = player.weakened_total()
+	if _medallion != null:
+		_medallion.level = player.level
 	_update_big_bar()
 	_update_cast_bar(delta)
 	# 分格 / 命中的信息只有在地城里才有意义
@@ -585,7 +591,9 @@ func _build_status() -> void:
 	panel.add_theme_stylebox_override("panel", _panel_style())
 	panel.anchor_left = 1.0
 	panel.anchor_right = 1.0
-	panel.offset_left = -((STATUS_WIDTH if Game.dev_mode else TOWN_WIDTH) + 16)
+	panel.offset_left = -((STATUS_WIDTH if Game.dev_mode else 236.0) + 16)
+	if not Game.dev_mode:
+		BattleTrim.gild(panel)
 	panel.offset_right = -16
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	panel.offset_top = 16
@@ -630,14 +638,20 @@ func _build_status() -> void:
 	_dungeon_title = _title(right, I18n.t("DUNGEON"))
 	var map_box := CenterContainer.new()
 	_minimap = Minimap.new()
-	_minimap.custom_minimum_size = Vector2(MINIMAP_WIDTH, 150) if Game.dev_mode else Vector2(182, 100)
+	_minimap.custom_minimum_size = Vector2(MINIMAP_WIDTH, 150) if Game.dev_mode else Vector2(88, 68)
 	map_box.add_child(_minimap)
-	right.add_child(map_box)
+	if Game.dev_mode:
+		right.add_child(map_box)
+	else:
+		# 地图贴右，名称和门锁信息在左。小地图留在同一个容器，保留窗口避让。
+		right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_dungeon_title.add_theme_color_override("font_color", BattleTrim.BRIGHT)
+		row.add_child(map_box)
 	_label(right, "room", "", Color("ffd96a"))
 	# 当前房间的大小(几个单元)和类型
 	_label(right, "kind", "")
-	_label(right, "explored", "")
-	_label(right, "monsters", "")
+	_label(right, "explored", "", TEXT, 14 if Game.dev_mode else 13)
+	_label(right, "monsters", "", TEXT, 14 if Game.dev_mode else 13)
 	# 这个房间刷怪用的怪物值 / 房间的怪物值
 	_label(right, "points", "")
 
@@ -671,6 +685,8 @@ func _build_town_panel() -> void:
 	panel.visible = false
 	_root.add_child(panel)
 	_town_panel = panel
+	if not Game.dev_mode:
+		BattleTrim.gild(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)
@@ -746,17 +762,27 @@ func town_info_texts() -> PackedStringArray:
 			texts.append(child.text)
 	return texts
 
-## 底部正中那一块(和 DNF 一样): 生命值条在上、法力值条在下, 职业有特殊能力条的(职业表那一档的 special)在法力值下面再多一条。
+## 资源面板: 生命值条在上、法力值条在下, 职业有特殊能力条的(职业表那一档的 special)在法力值下面再多一条。
 ## 三条在面板里上下居中: 三条正好填满一格的高度, 只有两条时上下各留一点。第三条按人物现在的职业来, 见 _sync_special_bar
 func _build_vitals() -> void:
 	_vitals = PanelContainer.new()
-	_vitals.add_theme_stylebox_override("panel", _panel_style())
-	_vitals.custom_minimum_size = Vector2(0.0, UiKit.ROW_HEIGHT)
-	UiKit.place_in_row(_vitals, UiKit.bottom_row()["vitals"])
+	if Game.dev_mode:
+		_vitals.add_theme_stylebox_override("panel", _panel_style())
+		_vitals.custom_minimum_size = Vector2(0.0, UiKit.ROW_HEIGHT)
+		UiKit.place_in_row(_vitals, UiKit.bottom_row()["vitals"])
+	else:
+		_vitals.add_theme_stylebox_override("panel", BattleTrim.empty_panel())
+		_vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_vitals.position = Vector2(82, 15)
+		_vitals.size = Vector2(294, 75)
 	_root.add_child(_vitals)
+	if not Game.dev_mode:
+		_medallion = BattleTrim.Medallion.new()
+		_root.add_child(_medallion)
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", VitalsBar.GAP)
+	box.add_theme_constant_override("separation", VitalsBar.GAP if Game.dev_mode else 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vitals.add_child(box)
 	_vitals_box = box
 	_hp_bar = _vital_bar(box, "HP", UiKit.HP_COLOR, "hp")
@@ -765,6 +791,9 @@ func _build_vitals() -> void:
 ## 第三条(特殊能力条)按人物现在的职业来: 职业链上哪一档都没写 special 的没有这一条。接上人物的时候做一次,
 ## 转职 / 觉醒了(人物的 class_changed)重做一条——名字 / 颜色 / 上限跟着新职业走
 func _sync_special_bar() -> void:
+	_gauge_class = player.class_id if player != null else ""
+	if _medallion != null and player != null:
+		_medallion.choose(player.class_id)
 	if _special_bar != null:
 		_vitals_box.remove_child(_special_bar)
 		_special_bar.queue_free()
@@ -782,6 +811,9 @@ func _vital_bar(parent: Control, caption: String, color: Color, key := "") -> Vi
 	var bar := VitalsBar.new()
 	bar.caption = caption
 	bar.color = color
+	if not Game.dev_mode:
+		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		bar.custom_minimum_size = Vector2(294, 20) if key == "hp" else (Vector2(244, 17) if key == "mp" else Vector2(208, 16))
 	bar.skin_key = key
 	parent.add_child(bar)
 	return bar
@@ -822,7 +854,7 @@ func _place_combo(covers: Array[Rect2]) -> void:
 			covered = true
 	_combo.visible = not panels_hidden and _combo.has_combo() and not covered
 
-## 底部正中那一块(面板), 测试 / 截图用
+## 资源面板, 测试 / 截图用
 func vitals_panel() -> Control:
 	return _vitals
 
@@ -932,6 +964,10 @@ func _cast_bar_at() -> Vector2:
 		var r := Rect2(at, size)
 		return not (has_column and r.intersects(column)) and not (right_panel.visible and r.intersects(right_rect))
 	var center := Vector2((_root.size.x - size.x) * 0.5, COMBO_MARGIN)
+	if not Game.dev_mode:
+		if _big_bar.visible:
+			center.y = _big_bar.get_global_rect().end.y + 6.0
+		return center
 	if fits.call(center):
 		return center
 	if right_panel.visible:

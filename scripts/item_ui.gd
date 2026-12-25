@@ -760,19 +760,31 @@ func _place_tooltip() -> void:
 	UiKit.place_tooltip(_tooltip, _mouse)
 
 # ---------------------------------------------------------------- 构建
-## 快捷栏: 底部那一排的左边那一块(位置见 UiKit.bottom_row), 6 格
+## 快捷栏: 游玩时贴左下，开发布局保留底部三栏。
 func _build_quick_bar() -> void:
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", UiKit.panel_style())
-	UiKit.place_in_row(bar, UiKit.bottom_row()["items"])
+	if Game.dev_mode:
+		bar.add_theme_stylebox_override("panel", UiKit.panel_style())
+		UiKit.place_in_row(bar, UiKit.bottom_row()["items"])
+	else:
+		bar.add_theme_stylebox_override("panel", BattleTrim.empty_panel())
+		bar.anchor_top = 1.0
+		bar.anchor_bottom = 1.0
+		bar.offset_left = BattleTrim.MARGIN
+		bar.offset_right = BattleTrim.MARGIN
+		bar.offset_bottom = -UiKit.BOTTOM
+		bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(bar)
 	_quick_bar = bar
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP))
+	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP) if Game.dev_mode else BattleTrim.QUICK_GAP)
 	bar.add_child(row)
 	for i in Inventory.QUICK_SIZE:
 		# 左上角的键帽 = 这一格的按键(quick_N, 从输入映射读; 玩家改了按键跟着换, 见 retranslate)
 		var view := _make_slot(Inventory.Ref.quick(i), "", SkillDB.action_key("quick_%d" % (i + 1)))
+		if not Game.dev_mode:
+			view.combat_slot = true
+			view.custom_minimum_size = Vector2.ONE * BattleTrim.QUICK
 		row.add_child(view)
 		_quick_views.append(view)
 

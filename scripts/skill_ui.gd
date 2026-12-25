@@ -94,6 +94,7 @@ func _ready() -> void:
 	_build_tooltip()
 	_buff_strip = BuffStrip.new()
 	_buff_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_buff_strip.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_buff_strip)
 	_build_hotbar()
 	_build_window()
@@ -261,6 +262,10 @@ func _on_slot_released(view: SkillSlot, mouse_button: MouseButton) -> void:
 	_drag = null
 	var target := _slot_at(_mouse)
 	if target == view:
+		# 空格点击直接开技能树。仅限在这格按下并松开，放下拖动技能仍走原分支。
+		if view.combat_slot and view.skill == null and not _window.visible:
+			toggle_window()
+			return
 		_refresh()
 		return   # 原地松开: 只是点了一下
 	var from := _bar_views.find(view)
@@ -366,6 +371,8 @@ func _refresh() -> void:
 	if book == null:
 		return
 	# 转职 / 觉醒了(技能书记的职业和树建的时候不一样): 树重建, 画新职业看得到的技能
+	if not Game.dev_mode:
+		_hotbar.queue_redraw()
 	if _tree_class != book.class_id:
 		_rebuild_tree()
 	for i in SkillBook.SLOT_COUNT:
@@ -373,6 +380,9 @@ func _refresh() -> void:
 		var id := book.slot_skill(i)
 		view.skill = SkillDB.skill(id) if id != "" else null
 		view.rank = book.rank(id)
+		if view.skill == null:
+			view.cooldown = 0
+			view.dimmed = false
 	var links: Array = []
 	for def in _tree.defs:
 		var view := _tree.slot(def.id)
@@ -619,17 +629,39 @@ func _place_tooltip() -> void:
 	UiKit.place_tooltip(_tooltip, _mouse)
 
 # ---------------------------------------------------------------- 构建
-## 技能栏: 底部那一排的右边那一块(位置见 UiKit.bottom_row)
+## 整排空着时提示技能树的实际按键。装入第一招或打开技能树就让出画面。
+func _draw_skill_trim() -> void:
+	BattleTrim.flourish(_hotbar)
+	if book == null or _window.visible or book.hotbar.count("") != SkillBook.SLOT_COUNT:
+		return
+	var hint := SkillDB.action_key("toggle_skills") + "  ·  " + I18n.t("SKILLS")
+	var width := clampf(UiKit.font().get_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 34, 88, 200)
+	var r := Rect2(roundf((_hotbar.size.x - width) * 0.5), -26, width, 21)
+	var shape := BattleTrim.bevel(r, 8)
+	_hotbar.draw_colored_polygon(shape, Color(BattleTrim.INK, 0.92))
+	BattleTrim.line(_hotbar, shape, BattleTrim.GOLD, 1.3)
+	BattleTrim.text(_hotbar, r, hint, 13, BattleTrim.BRIGHT)
+
+## 技能栏: 游玩时在正下方，开发布局保留底部三栏。
 func _build_hotbar() -> void:
 	_hotbar = PanelContainer.new()
-	_hotbar.add_theme_stylebox_override("panel", UiKit.panel_style())
-	UiKit.place_in_row(_hotbar, UiKit.bottom_row()["skills"])
+	if Game.dev_mode:
+		_hotbar.add_theme_stylebox_override("panel", UiKit.panel_style())
+		UiKit.place_in_row(_hotbar, UiKit.bottom_row()["skills"])
+	else:
+		_hotbar.add_theme_stylebox_override("panel", BattleTrim.empty_panel())
+		var width := SkillBook.SLOT_COUNT * (BattleTrim.SKILL + BattleTrim.SKILL_GAP) - BattleTrim.SKILL_GAP
+		UiKit.place_in_row(_hotbar, Rect2(-width * 0.5, 0, width, 0))
+		_hotbar.draw.connect(_draw_skill_trim)
 	add_child(_hotbar)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP))
+	row.add_theme_constant_override("separation", int(UiKit.SLOT_GAP) if Game.dev_mode else BattleTrim.SKILL_GAP)
 	_hotbar.add_child(row)
 	for i in SkillBook.SLOT_COUNT:
 		var view := _make_slot()
+		if not Game.dev_mode:
+			view.combat_slot = true
+			view.custom_minimum_size = Vector2.ONE * BattleTrim.SKILL
 		view.key_label = SkillDB.slot_key(i)
 		row.add_child(view)
 		_bar_views.append(view)
@@ -770,10 +802,11 @@ class BuffStrip extends Control:
 		var font := UiKit.font()
 		var x := 0.0
 		var w := 26.0
-		for b in buffs.values():
+		for id: String in buffs:
+			var b: Dictionary = buffs[id]
 			draw_rect(Rect2(x, 0.0, w, w), Color(0.10, 0.11, 0.16, 0.95))
 			draw_rect(Rect2(x, 0.0, w, w), Color(0.3, 0.55, 1.0, 0.85), false, 1.0)
-			var tex := UiKit.icon(str(b["icon"]))
+			var tex := RealmArt.skill_icon(id, str(b["icon"]))
 			if tex != null:
 				draw_texture_rect(tex, Rect2(x + 1.0, 1.0, w - 2.0, w - 2.0), false)
 			var k := clampf(float(b["left"]) / maxf(float(b["total"]), 0.01), 0.0, 1.0)

@@ -89,6 +89,10 @@ var alpha := 1.0:
 ## 按下时点的是 + / −: 这一次按下不算拖动, 松开也不报
 var _on_button := false
 
+func _init() -> void:
+	super()
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
 func _gui_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb == null:
@@ -110,7 +114,29 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	super(event)
 
+## 技能格就绪时显示原画，资源不足变暗，未学会的保留锁，剩余冷却在最上层。
+func _combat_skill() -> void:
+	var inner := BattleTrim.slot(self, skill != null, _over, false)
+	if skill != null:
+		var icon := RealmArt.skill_icon(skill.id, skill.icon)
+		var ink := Color("716576") if dimmed else Color.WHITE
+		ink.a = 0.32 if held else 1.0
+		BattleTrim.picture(self, icon, Rect2(Vector2.ZERO, size).grow(-2.5), inner, ink)
+		if rank == 0:
+			UiKit.draw_lock(self, size * 0.5 + Vector2(0, 3), BattleTrim.BRIGHT, 1.45)
+		elif _over:
+			BattleTrim.text(self, Rect2(5, 2, 34, 16), skill.rank_text(rank), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		BattleTrim.shade(self, inner, cooldown, cooldown_total)
+	elif _over:
+		BattleTrim.text(self, Rect2(1, 0, size.x - 2, size.y - 5), I18n.t("SKILLS"), 13, BattleTrim.BRIGHT)
+	if _over:
+		BattleTrim.line(self, inner, Color.WHITE, 1.5)
+	BattleTrim.key(self, key_label, false, skill != null or _over)
+
 func _draw() -> void:
+	if combat_slot:
+		_combat_skill()
+		return
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_style_box(_bg, rect)
 	var font := UiKit.font()
@@ -126,7 +152,7 @@ func _draw() -> void:
 		_frame.bg_color = Color(tint, 0.10)
 		_frame.border_color = tint
 		draw_style_box(_frame, rect)
-		var tex := UiKit.icon(skill.icon)
+		var tex := RealmArt.skill_icon(skill.id, skill.icon)
 		if tex != null:
 			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
 			var icon_size := tex.get_size() * k

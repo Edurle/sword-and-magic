@@ -1,7 +1,7 @@
 class_name VitalsBar
 extends Control
 ## HUD 的零件: HUD._build_vitals / _sync_special_bar 建(HP / MP / 特殊能力三条), HUD._process 每帧改数; 测试 / 截图从 HUD 的 hp_bar / mp_bar / special_bar 拿到它
-## 底部中间那一块里的一条状态条: 深色的槽, 左边写它是什么(HP / MP / 特殊能力的名字), 彩色的填充, 右边写 "现在 / 上限"。
+## 游玩时在头像右边，开发布局在底部居中。每一条状态条: 深色的槽, 左边写它是什么(HP / MP / 特殊能力的名字), 彩色的填充, 右边写 "现在 / 上限"。
 ## 特殊能力条还能带着档位的分界(marks: 条填到哪儿换一档, 画成细线); 过热的时候整条填满、换成过热的颜色, 左边写 Overheated、右边写还剩几秒
 ## (见 Player.is_overheated); 渴战 / 虚弱的时候(见 Player.is_bloodthirsty / is_weakened)也是左边写状态、右边写还剩几秒: 渴战换成渴战的颜色、
 ## 条还是战意(花掉了就看得出少了一截), 虚弱换成灰蓝、条从满往空退(画的是虚弱还剩多久——战意本身是空的, 不然只是一根空槽)。
@@ -100,7 +100,8 @@ func count_text() -> String:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	draw_rect(r, Color(0.10, 0.11, 0.16, 0.95))
+	if Game.dev_mode:
+		draw_rect(r, Color(0.10, 0.11, 0.16, 0.95))
 	var paint := color
 	var k := ratio()
 	if overheat_left > 0.0:
@@ -114,6 +115,9 @@ func _draw() -> void:
 		# 虚弱: 战意是空的, 条画的是虚弱还剩多久(从满往空退)
 		paint = UiKit.WEAKENED_COLOR
 		k = clampf(weak_left / weak_total, 0.0, 1.0) if weak_total > 0.0 else 0.0
+	if not Game.dev_mode:
+		_draw_ribbon(r, k, paint)
+		return
 	if k > 0.0:
 		var fill := Rect2(1.0, 1.0, maxf((r.size.x - 2.0) * k, 2.0), r.size.y - 2.0)
 		UiKit.draw_fill(self, skin_key, fill, paint)
@@ -138,3 +142,29 @@ func _draw() -> void:
 func _text(font: Font, at: Vector2, text: String, align: int, width: float, color: Color) -> void:
 	draw_string_outline(font, at, text, align, width, TEXT_SIZE, 3, Color(0, 0, 0, 0.9))
 	draw_string(font, at, text, align, width, TEXT_SIZE, color)
+
+## 头像后方伸出的金属槽。填充只使用矩形段，尖端是固定装饰，零值时不留彩色残段。
+func _draw_ribbon(r: Rect2, k: float, paint: Color) -> void:
+	var mid := r.size.y * 0.5
+	var w := r.size.x - mid
+	var outline := PackedVector2Array([Vector2.ZERO, Vector2(w, 0), Vector2(r.size.x, mid), Vector2(w, r.size.y), Vector2(0, r.size.y)])
+	draw_colored_polygon(outline, Color("231825", 0.97))
+	BattleTrim.line(self, outline, BattleTrim.INK, 4.0)
+	BattleTrim.line(self, outline, paint.lightened(0.5) if glow_when_full and k >= 1.0 else BattleTrim.GOLD, 1.7)
+	var start := 15.0
+	var width := w - start
+	if k > 0.0:
+		var fill := Rect2(start, 2, width * k, r.size.y - 4)
+		UiKit.draw_fill(self, skin_key, fill, paint)
+		draw_rect(Rect2(fill.position, Vector2(fill.size.x, fill.size.y * 0.28)), Color(1,1,1,0.25))
+		draw_rect(Rect2(start, fill.end.y - 3, fill.size.x, 3), Color("3c1032", 0.32))
+		draw_line(Vector2(fill.end.x, 2), fill.end, paint.lightened(0.65), 1.3)
+	for mark in marks:
+		var x := start + mark * width
+		draw_line(Vector2(x, 1), Vector2(x, r.size.y - 1), BattleTrim.INK, 2)
+		draw_line(Vector2(x + 1, 1), Vector2(x + 1, 5), BattleTrim.BRIGHT, 1)
+	var jewel := Vector2(w + mid * 0.3, mid)
+	draw_circle(jewel, 1.8, BattleTrim.BRIGHT)
+	var px := 12 if skin_key == "hp" else 11
+	BattleTrim.text(self, Rect2(start + 6, 0, width * 0.52, r.size.y), caption_text(), px, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+	BattleTrim.text(self, Rect2(start + width * 0.52, 0, width * 0.48 - 5, r.size.y), count_text(), px, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)

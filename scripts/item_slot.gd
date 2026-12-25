@@ -28,6 +28,8 @@ var stack: ItemStack = null:
 var caption := ""
 ## 左上角的小字(快捷栏的数字键)
 var key_label := ""
+## 只在游玩时的常驻药品和技能栏绘制铜框，物品栏、技能树、拖动影子保持原来的交互矩形。
+var combat_slot := false
 ## 正被拿在手里(来源格): 图标画成半透明
 var held := false:
 	set(value):
@@ -102,7 +104,24 @@ func _gui_input(event: InputEvent) -> void:
 func _background() -> StyleBoxFlat:
 	return _locked_bg if locked else _bg
 
+func _quick_item() -> void:
+	var has := stack != null and stack.def != null
+	var inner := BattleTrim.slot(self, has, _over, true)
+	if has:
+		var icon := UiKit.icon(stack.def.icon)
+		if icon != null:
+			var k := (size.x - 7.0) / maxf(icon.get_width(), icon.get_height())
+			var extent := icon.get_size() * k
+			draw_texture_rect(icon, Rect2((size - extent) * 0.5, extent), false, Color(Color.WHITE, 0.3 if held else 1.0))
+		BattleTrim.shade(self, inner, cooldown, cooldown_total)
+		if stack.count > 1:
+			BattleTrim.text(self, Rect2(-1, size.y - 18, size.x, 15), str(stack.count), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	BattleTrim.key(self, key_label, true, has or _over)
+
 func _draw() -> void:
+	if combat_slot and not locked:
+		_quick_item()
+		return
 	var rect := Rect2(Vector2.ZERO, size)
 	if locked:
 		draw_style_box(_locked_bg, rect)
