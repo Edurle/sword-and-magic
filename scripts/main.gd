@@ -37,7 +37,7 @@ extends Node2D
 @onready var game: Game = $Game
 
 ## 伤害数字是数字字库的图拼的(data/digits.json, 见 DigitDB): 物理的红、魔法的橙、被护盾吸收的白, 暴击的放大(crit_scale); 数字多高在配置里。
-## 这里只有数字上下的两行: 暴击的数字上面那一行 CRITICAL 的字号、它的底边离数字上沿多远; 数字下面那一行 L几 的底边离数字下沿多远
+## 这里只有数字上下的两行: 暴击的数字上面那一行 CRITICAL 的字号、它的底边离数字上沿多远; 开发模式下数字下面那一行 L几 的底边离数字下沿多远
 const CRITICAL_SIZE := 22
 const CRITICAL_ABOVE := 8.0
 const LANE_BELOW := 16.0
@@ -187,7 +187,7 @@ func _on_attack_active(entity: Entity, hitbox: Hitbox) -> void:
 		Sound.play("swing", entity.global_position)
 	if not (entity is Player):
 		return
-	if not hitbox.def.fx.is_empty() or not _cast_fx_of(hitbox.def).is_empty():
+	if not hitbox.def.fx.is_empty() or not hitbox.def.visual.is_empty() or not _cast_fx_of(hitbox.def).is_empty():
 		return
 	var pos: Vector2 = entity.global_position + Vector2(0, -entity.height)
 	if FxDB.spawn(fx_layer, pos, "swing", entity.facing) != null:
@@ -207,14 +207,14 @@ func _cast_fx_of(def: AttackDef) -> Dictionary:
 	return skill.fx_cast if skill != null else {}
 
 ## 哪个实体放出了一段判定(人物 / 怪物 / 召唤物的都算, 见 BattleSpace.fx_released): 这一段自己配了特效(AttackDef.fx)的,
-## 在出招的人身上放一次、跟着它的朝向翻。只播一遍的(序列帧 / Spine)播完自己没; 图活 time 秒(不写 0.4)
+## 在出招者出手时的高度放一次、跟着它的朝向翻。只播一遍的(序列帧 / Spine)播完自己没; 图活 time 秒(不写 0.4)
 func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 	# 职业远程普攻没有近身判定；放箭 / 送出短铆时只播一次配置的出手声。
 	if def.kind == AttackDef.Kind.SHOT and def.skill == "" and entity is Player:
 		Sound.play_sound(def.sound, entity.global_position)
 	if def.fx.is_empty() or not is_instance_valid(entity):
 		return
-	ArtFx.spawn(fx_layer, entity.global_position, def.fx, entity.facing)
+	ArtFx.spawn(fx_layer, entity.global_position - Vector2(0, entity.height), def.fx, entity.facing)
 
 ## 一个实体的 Spine 动画里打的事件到了(见 Entity.anim_event): sfx:<音效名> = 在它站的地方放 audio.json 里叫这个名的一段音效
 ## (读配置时对过表, 这里的名字一定有)
@@ -273,12 +273,14 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 	var crit := hitbox.is_crit(target)
 	var set := DigitDB.MAGIC if hitbox.def.magic else DigitDB.PHYSICAL
 	var height := DigitDB.crit_height(set) if crit else DigitDB.height(set)
+	# 火花留在真正的接触点。数字上移，另占一层，避免连续的命中特效盖住读数。
+	var label := pos - Vector2(0, 116 if crit else 86)
 	if crit:
-		FloatingText.spawn(fx_layer, pos + Vector2(0, -height * 0.5 - CRITICAL_ABOVE), "CRITICAL", UiKit.KEY, CRITICAL_SIZE)
+		FloatingText.spawn(fx_layer, label + Vector2(0, -height * 0.5 - CRITICAL_ABOVE), "CRITICAL", UiKit.KEY, CRITICAL_SIZE).z_index = 1
 	if damage > 0:
-		FloatingText.spawn_number(fx_layer, pos, "-%d" % damage, set, height)
-	if target.arena != null:
-		FloatingText.spawn(fx_layer, pos + Vector2(0, height * 0.5 + LANE_BELOW), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
+		FloatingText.spawn_number(fx_layer, label, "-%d" % damage, set, height).z_index = 1
+	if Game.dev_mode and target.arena != null:
+		FloatingText.spawn(fx_layer, label + Vector2(0, height * 0.5 + LANE_BELOW), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
 	# 声音: 人物挨打是 hurt(挨打 / 倒下的配音一次只放一句), 别的是暴击 / 普通的一下
 	if target is Player:
 		Sound.play("hurt", target.global_position)
@@ -454,7 +456,7 @@ func _on_gold_picked(amount: int, at: Vector2) -> void:
 func _on_mp_refunded(amount: int) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), "+%d MP" % amount, UiKit.MP_COLOR, 20)
 
-## 放了一个技能: 脚下一圈光环(颜色和大小按技能的配置); 攻击技能的挥砍特效跟着判定走, 见 _on_attack_active。
+## 放了一个技能: 按配置放起手特效。判定段自带出手特效或画面时不再垫占位光环，等真正出手才亮。
 ## 增益技能回了血的话在头上报一下
 func _on_skill_cast(def: SkillDef, _rank: int, healed: int) -> void:
 	var player := game.player
@@ -465,7 +467,7 @@ func _on_skill_cast(def: SkillDef, _rank: int, healed: int) -> void:
 		cast = FxDB.effect("cast")
 	if not cast.is_empty():
 		ArtFx.spawn(fx_layer, player.global_position, cast, player.facing)
-	else:
+	elif not def.hits.any(func(hit: Dictionary) -> bool: return not hit.get("fx", {}).is_empty() or not hit.get("visual", {}).is_empty()):
 		RingFx.spawn(fx_layer, player.global_position, def.fx_color, 92.0 * def.fx_size)
 	if healed > 0:
 		Sound.play("healed")

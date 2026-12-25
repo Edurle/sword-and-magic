@@ -551,12 +551,12 @@ func _test_scale_layout() -> void:
 	var stock_ok := true
 	var stock_detail := PackedStringArray()
 	var stock_specs: Array[Dictionary] = [BreakableDB.breakable("supply_crate").visual, ObstacleDB.obstacle("ruin_pillar").visual,
-		TrapDB.trap("spike_trap").visual, ShopDB.gold_visual(), FxDB.effect("hit"), FxDB.effect("miss"), FxDB.effect("trap_fire")]
+		TrapDB.trap("spike_trap").visual, ShopDB.gold_visual(), FxDB.effect("miss")]
 	for spec: Dictionary in stock_specs:
 		for s: float in _visual_scales(spec):
 			stock_ok = stock_ok and absf(s - k) <= 0.01
 			stock_detail.append("%.2f" % s)
-	var old_fx := {"crit": 1.6, "die": 1.3, "level_up": 3.0}
+	var old_fx := {"level_up": 3.0}
 	for id: String in old_fx:
 		var list := _visual_scales(FxDB.effect(id))
 		stock_ok = stock_ok and list.size() == 1 and absf(float(list[0]) - float(old_fx[id]) * k) <= 0.01

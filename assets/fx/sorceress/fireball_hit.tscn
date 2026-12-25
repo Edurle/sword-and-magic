@@ -137,6 +137,10 @@ point_count = 3
 script = ExtResource("1_fx")
 look = "explosion"
 
+[node name="HazeSource" type="BackBufferCopy" parent="."]
+copy_mode = 1
+rect = Rect2(-292, -272, 584, 504)
+
 [node name="Haze" type="MeshInstance2D" parent="."]
 position = Vector2(0.0, -20.0)
 mesh = SubResource("QuadMesh_haze")

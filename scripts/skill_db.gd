@@ -82,6 +82,7 @@ extends RefCounted
 ##              "land"   空中也能放, 放的时候很快落地(DNF 的银光落刃那种), 落地之后动作接着播完
 ##              "only"   只能在空中放(DNF 的空中连斩那种)
 ##   sound      可选(任务 44): 放这个技能的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写 = audio.json 里 cast 那一段
+##   出手的 fx、技能 fx.cast / fx.hit 均可写 "@名字" 引用 data/fx.json 的 effects，亦可内联配置。
 ##   fx         {color: 特效的颜色(#rrggbb), size: 特效的大小}, 可选。还能写两段特效(任务 44; 一段特效 = 一个 visual——图 / 序列帧 /
 ##              Spine / 粒子场景, 写法见 Art 的文件头——再能写 time 活几秒 / facing 跟着朝向翻, 见 ArtFx):
 ##              cast   放这个技能的那一刻在人物脚底放一次(写了它, 近身判定放出去的时候不再放特效表的 swing)
@@ -691,9 +692,9 @@ static func _parse_active(raw: Dictionary, def: SkillDef, where: String, frames:
 	def.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail) if raw.has("sound") else {}
 	_check_keys(fx, ["color", "size", "cast", "hit"], "%s 的 fx" % where)
 	# 特效(任务 44): cast 放技能的时候 / hit 打中了的时候
-	var cast_fx: Dictionary = ArtFx.parse(fx["cast"], "%s 的 fx.cast" % where, _fail) if fx.has("cast") else {}
+	var cast_fx: Dictionary = FxDB.resolve(fx["cast"], "%s 的 fx.cast" % where, _fail) if fx.has("cast") else {}
 	def.fx_cast = cast_fx
-	var hit_fx: Dictionary = ArtFx.parse(fx["hit"], "%s 的 fx.hit" % where, _fail) if fx.has("hit") else {}
+	var hit_fx: Dictionary = FxDB.resolve(fx["hit"], "%s 的 fx.hit" % where, _fail) if fx.has("hit") else {}
 	def.fx_hit = hit_fx
 	var hex := str(fx.get("color", "#ffffff"))
 	if Color.html_is_valid(hex):
@@ -1168,7 +1169,7 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge", "back", "aerial"]:
 		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
 	if raw.has("fx"):
-		a.fx = ArtFx.parse(raw["fx"], "%s 的 fx" % where, _fail)
+		a.fx = FxDB.resolve(raw["fx"], "%s 的 fx" % where, _fail)
 	if raw.has("sound"):
 		a.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail)
 	a.magic = _flag(raw.get("magic", false), where + ".magic")
@@ -1274,7 +1275,7 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		last_to = to
 		var hit := {"kind": kind as AttackDef.Kind, "from": from, "to": to}
 		if e.has("fx"):
-			hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
+			hit["fx"] = FxDB.resolve(e["fx"], "%s 的 fx" % label, _fail)
 		if e.has("visual"):
 			# 这一段放出去的东西自己的画面: 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上
 			hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")

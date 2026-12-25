@@ -14,6 +14,7 @@ extends RefCounted
 ##   {"scene": "res://assets/fx/sparks.tscn"}                     一个场景, 生成时实例化它(粒子效果 = 根节点是 CPUParticles2D / GPUParticles2D 的场景)
 ## 都能再写: offset [x, y](画面相对锚点挪多少像素)/ scale(一个数或 [x, y], > 0)/ flip(左右翻)/ tint(#rrggbb)/ alpha(0 ~ 1)/
 ##            z(画在宿主的第几层, 整数)/ anchor("bottom" 画面的底边中点对在宿主的原点上——立在地上的东西, 默认; "center" 画面的正中对在原点上——特效那种)
+## 特效设置 facing 时左右翻也镜像横向 offset，出手点始终在角色面前。
 ## 宿主的原点 = 落脚点(摆设 / 可破坏物 / 陷阱这一类)或者特效爆开的那一点。场景(scene)的锚点由场景自己定(它的原点就是锚点)。
 ##
 ## 校验出错(文件不存在 / 键写错 / 序列帧的格子和图的大小对不上 / 没装 Spine 的运行库却写了 Spine)由调用的一方报进它自己的 errors,
@@ -651,6 +652,8 @@ static func spine_on_finished(node: Node, handler: Callable) -> void:
 ## 朝向套到一个已经生成的节点上(见 ArtNode.set_facing): 图 / 序列帧是左右翻, Spine / 场景是把 x 轴反过来
 static func apply_facing(node: Node2D, p_spec: Dictionary, facing: int) -> void:
 	var spec := p_spec
+	if spec.get("facing", false):
+		node.position.x = -spec.offset.x if facing < 0 else spec.offset.x
 	if str(spec.kind) == "spine" or str(spec.kind) == "scene":
 		node.scale = Vector2(-spec.scale.x if spec.flip != (facing < 0) else spec.scale.x, spec.scale.y)
 	else:

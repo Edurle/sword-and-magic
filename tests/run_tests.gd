@@ -104,7 +104,7 @@ const SUITE: Array = [
 	# [resources begin]
 	["resources: pictures - the visual spec, ArtNode and ArtFx, icons cut from drop pictures, picking a backdrop or music by room", "_test_art", "_test_backdrop", "_test_realm_art", "_test_cloister_art"],
 	["resources: the obstacle table, pictures for props and gates, obstacles and traps placed in rooms", "_test_obstacles", "_test_traps_config", "_test_traps"],
-	["resources: effects - the effect table and which effect plays when; audio - the tables, volumes, playing sounds and voice lines, the music of each place", "_test_fx", "_test_audio"],
+	["resources: effects - the effect table and which effect plays when; audio - the tables, volumes, playing sounds and voice lines, the music of each place", "_test_fx", "_test_arclight", "_test_audio"],
 	["resources: the UI skin (font, cursor, nine-patch panels and buttons, bar fills, the options window volume sliders); drop pictures, icons, gold, portraits and the character screen backdrop", "_test_ui_skin", "_test_drops_art"],
 	# [resources end]
 ]

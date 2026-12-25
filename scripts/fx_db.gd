@@ -20,6 +20,7 @@ extends RefCounted
 ##   trap_fire   陷阱弹出来: 放在陷阱范围的中心
 ##
 ## 别的表里自己配的比特效表优先: 技能的 fx.cast / fx.hit、判定段(技能的 hits / 普攻的段 / 怪物的招)的 fx、可破坏物 visual 的 break。
+## 技能表用 "@名字" 引用这里已经校验过的条目。只允许技能表向这里引用，effects 内不递归引用。
 ## 想加一种通用特效: 往 effects 里加一项, 代码里 FxDB.spawn(层, 位置, "名字") 放。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -81,6 +82,15 @@ static func _parse(data: Dictionary) -> void:
 			_effects[str(id)] = spec
 
 # ---------------------------------------------------------------- 查询 / 放
+## 技能表上的特效允许写引用，原有的资源路径和内联特效照常解析。
+static func resolve(raw: Variant, where: String, fail: Callable) -> Dictionary:
+	if raw is String and raw.begins_with("@"):
+		var spec := effect(raw.substr(1))
+		if spec.is_empty():
+			fail.call("%s 引用了不存在的特效 %s" % [where, raw])
+		return spec
+	return ArtFx.parse(raw, where, fail)
+
 ## 叫这个名字的特效(ArtFx.parse 整理过的); 没配返回 {}
 static func effect(id: String) -> Dictionary:
 	ensure_loaded()

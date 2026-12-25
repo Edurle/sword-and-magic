@@ -1325,8 +1325,8 @@ func _test_hit_area_rules() -> void:
 	slime.evasion = evasion
 	var marks := battle.depth_misses
 	var miss_mark := marks.size() > 0 and str(marks[marks.size() - 1]["text"]) == "MISS" and (marks[marks.size() - 1]["pos"] as Vector2).distance_to(spot + Vector2(0, 18)) < 0.01
-	_check(number != null and miss != null and number.position.distance_to(spot) < 0.01 and miss.position.distance_to(spot) < 0.01 and miss_mark,
-			"FLOATING TEXT: the damage number and the Miss land at the hit point, 18 px up, and so does the grey MISS marker  [%s %s %s]" % [str(number.position if number != null else Vector2.INF), str(miss.position if miss != null else Vector2.INF), miss_mark])
+	_check(number != null and miss != null and number.position.distance_to(spot - Vector2(0, 86)) < 0.01 and miss.position.distance_to(spot) < 0.01 and miss_mark,
+			"FLOATING TEXT: the number clears the impact by 86 px, Miss stays at the original marker  [%s %s %s]" % [str(number.position if number != null else Vector2.INF), str(miss.position if miss != null else Vector2.INF), miss_mark])
 	await _drop(main)
 
 # ---------------------------------------------------------------- 怪物 AI 的纵深(任务 64): 目标的受击圆在自己的招的纵深范围里才出手, 不在就先凑纵深(原来是"同格"); 每一招按自己的范围算

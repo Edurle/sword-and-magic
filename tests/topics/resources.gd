@@ -1010,12 +1010,12 @@ func _clear_fx(main: Node2D) -> void:
 
 func _test_fx() -> void:
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids() == ["hit", "crit", "miss", "die", "level_up", "trap_fire"] and FxDB.has("hit") and not FxDB.has("swing")
-		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 6 and FxDB.effect("hit").fps == 20.0
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 24 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
+		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 8 and FxDB.effect("hit").fps == 40.0
 		# 占位特效的图跟着人物放大: 配置里的 scale = 老的值 x k(写两位小数)
-		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 24.0 and _about_k(FxDB.effect("crit").scale, 1.6)
+		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 36.0 and FxDB.effect("crit").scale == Vector2.ONE * 1.16
 		and str(FxDB.effect("miss").kind) == "image" and FxDB.effect("miss").time == 0.25 and FxDB.effect("miss").tint == Color("9aa6bf") and not FxDB.effect("miss").facing
-		and FxDB.effect("level_up").time == 0.6 and _about_k(FxDB.effect("level_up").scale, 3.0) and str(FxDB.effect("trap_fire").path).ends_with("spark.png"),
+		and FxDB.effect("level_up").time == 0.6 and _about_k(FxDB.effect("level_up").scale, 3.0) and str(FxDB.effect("trap_fire").path).ends_with("shock.png") and str(FxDB.effect("die").path).ends_with("dust.png"),
 		"FX CONFIG: fx.json loads without errors - a named effect for each moment the code plays one; an effect is a visual plus how long it lives")
 	_check(EventDB.event("healing_spring") != null and EventDB.event("healing_spring").sound.get("files", []) == ["res://assets/audio/sfx/potion.wav"], "FX CONFIG: an event may name a sound of its own (the Healing Spring's)")
 	FxDB._reset()
@@ -1144,9 +1144,9 @@ func _test_fx() -> void:
 	await _clear_fx(main)
 	Sound.reset()
 	player.skill_cast.emit(flame, 1, 0)
-	_check(SkillDB.errors.is_empty() and flame.sound.get("files", []) == ["res://assets/audio/sfx/swing.wav"] and _fx_count(main, RingFx) == 1 and _art_fx(main).is_empty()
+	_check(SkillDB.errors.is_empty() and flame.sound.get("files", []) == ["res://assets/audio/sfx/swing.wav"] and _fx_count(main, RingFx) == 0 and _art_fx(main).is_empty()
 		and _voice_playing("res://assets/voice/en/cast.wav") != null and _voice_playing("res://assets/audio/sfx/swing.wav") != null,
-		"FX: in the real table Flame Slash has a sound of its own and a voice line but no cast effect: the drawn ring is still used and the voice line plays")
+		"FX: in the real table Flame Slash has a sound of its own and a voice line but no cast effect: the arc waits for release and the voice line plays")
 	player.facing = 1
 
 	# 怪物的一招: sound / fx.cast 只跟着第一段, 每一段自己还能写 fx; 怪出的招也放声
@@ -1253,7 +1253,7 @@ func _test_fx() -> void:
 		"FX: with swing, cast and break written in the table those replace the drawn slash (turned to the character's side), ring and debris")
 	FxDB._reset()
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids() == ["hit", "crit", "miss", "die", "level_up", "trap_fire"], "FX: the real table loads again after the probes")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 24 and FxDB.has("die"), "FX: the real table loads again after the probes")
 
 	# 其余几处: 人物挨打 / 死了、捡东西 / 捡金币、技能放不出来
 	Sound.reset()
@@ -1960,4 +1960,86 @@ func _test_cloister_art() -> void:
 			if item is Prop and item.kind == Prop.Kind.NPC:
 				separated = separated and absf(item.position.x - street.def.spawn.x) >= 145.0
 	_check(real_art == 4 and separated, "CLOISTER: fountain, two flower carts and anvil are in the scene and NPCs leave a clear spawn")
+	await _drop(main)
+
+## 从实际配置和攻击信号检查生成器烘焙的特效：出手、命中、飞行三个时机保持独立。
+func _test_arclight() -> void:
+	var errors := []
+	var missing := FxDB.resolve("@missing", "probe", _collect(errors))
+	_check(missing.is_empty() and errors.size() == 1 and str(errors[0]).contains("@missing"), "ARC: unknown names report an error")
+	var sheets := {}
+	var once := true
+	for key: String in FxDB.ids():
+		var spec := FxDB.effect(key)
+		if not str(spec.get("path", "")).contains("/arclight/"):
+			continue
+		sheets[spec.path] = true
+		once = once and Art.is_one_shot(spec) and Art.length(spec) > 0.12 and Art.length(spec) < 0.4 and spec.frames >= 8
+	_check(once and sheets.size() == 15 and FxDB.errors.is_empty(), "ARC: fifteen non-looping atlases across release, impact and defeat")
+	_check(FxDB.effect("hit").path.ends_with("impact.png") and FxDB.effect("crit").path.ends_with("critical.png")
+		and FxDB.effect("hit").frame.x < FxDB.effect("crit").frame.x, "ARC: distinct quick and critical impacts")
+	var wanted := {"archer": "string", "warrioress": "cut", "sorceress": "crescent", "steamwright": "muzzle"}
+	for id: String in wanted:
+		var style := SkillDB.style(id)
+		var armed := style.ground[0].fx == FxDB.effect(wanted[id]) and not style.air.fx.is_empty() and not style.dash.fx.is_empty()
+		for part in style.ground:
+			armed = armed and not part.fx.is_empty() and part.fx.facing
+		_check(armed, "ARC: basic sequence, air and dash for " + id)
+	_check(SkillDB.basic_steps()[0].fx == FxDB.effect("edge") and SkillDB.style("archer").charged.fx == FxDB.effect("draw")
+		and SkillDB.style("warrioress").finisher.fx == FxDB.effect("lift") and SkillDB.style("steamwright").heavy.fx == FxDB.effect("punch"),
+		"ARC: sword, charged arrow, launcher and piston have their own release")
+	var skills := {"flying_blade": "draw", "flame_slash": "fire_arc", "steam_bolt": "cannon", "fire_ball": "sigil", "rising_slash": "rise"}
+	var ready := SkillDB.errors.is_empty()
+	for id: String in skills:
+		ready = ready and SkillDB.attack(SkillDB.skill(id), 1).fx == FxDB.effect(skills[id])
+	_check(ready, "ARC: all five starting skills use release effects")
+	var blade := SkillDB.attack(SkillDB.skill("flying_blade"), 1)
+	_check(blade.fx_hit == FxDB.effect("pierce") and blade.visual.get("loop", false) and str(blade.visual.path).ends_with("gale.png"),
+		"ARC: the moving crescent loops with the actual projectile and has a separate hit")
+	var fire := SkillDB.attack(SkillDB.skill("fire_ball"), 1)
+	var captured := true
+	for spec: Dictionary in [fire.visual, fire.fx_hit]:
+		var scene: Node = load(spec.path).instantiate()
+		var src := scene.get_node_or_null("HazeSource") as BackBufferCopy
+		var haze := scene.get_node_or_null("Haze") as MeshInstance2D
+		captured = captured and src != null and haze != null and src.get_index() < haze.get_index() and src.copy_mode == BackBufferCopy.COPY_MODE_RECT
+		if captured:
+			var half := (haze.mesh as QuadMesh).size * 0.5
+			captured = src.rect.encloses(Rect2(haze.position - half, half * 2).grow(16))
+		scene.free()
+	_check(captured, "ARC: fireball and explosion sample their own layer including the displacement margin")
+	var main := await _spawn_main()
+	var p := _player(main)
+	_pacify(main)
+	var seg := SkillDB.attack(SkillDB.skill("flame_slash"), 1)
+	var side_ok := true
+	for side: int in [1, -1]:
+		await _clear_fx(main)
+		p.facing = side
+		p.height = 72.0
+		p.fx_released.emit(p, seg)
+		p.attack_active.emit(p, Hitbox.new(p, seg))
+		side_ok = side_ok and _fx_specs(main) == [seg.fx] and _fx_count(main, SlashFx) == 0
+		if side_ok:
+			var sprite := _art_fx(main)[0].get_child(0) as AnimatedSprite2D
+			side_ok = sprite != null and sprite.flip_h == (side < 0) and sprite.position.x * side > 0 and sprite.global_position.is_equal_approx(
+				p.global_position + Vector2(side * seg.fx.offset.x, seg.fx.offset.y - p.height))
+	_check(side_ok, "ARC: a miss only draws one oriented, height-adjusted swing on either side")
+	p.height = 0.0
+	await _step(55)
+	_check(_art_fx(main).is_empty(), "ARC: one-shot effects finish without a leftover sprite")
+	await _clear_fx(main)
+	p.attack_active.emit(p, Hitbox.new(p, SkillDB.attack(SkillDB.skill("ice_blades"), 1)))
+	_check(_fx_count(main, SlashFx) == 0, "ARC: a hand-authored strike does not also spawn a placeholder slash")
+	var slime := _spawn_monster(main, "slime", Vector2(720, 464))
+	var box := Hitbox.new(p, blade)
+	var battle: BattleSpace = main.get_node("Battle")
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	battle.hit_landed.emit(p, slime, box, 21)
+	Game.dev_mode = dev
+	var digit := _floating_node(main, "-21")
+	var spot := box.hit_point(slime) - Vector2(0, 18)
+	_check(_fx_specs(main) == [blade.fx_hit] and _fx_spots(main) == [spot] and digit != null and digit.z_index > 0 and digit.position.y < spot.y - 60
+		and not _floating(main, "L%d" % slime.arena.lane_of(slime.global_position.y)), "ARC: impact at contact, damage above it and debug lane hidden")
 	await _drop(main)

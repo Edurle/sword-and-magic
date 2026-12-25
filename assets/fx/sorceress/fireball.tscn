@@ -92,6 +92,10 @@ position = Vector2(0, 0)
 mesh = SubResource("QuadMesh_glow")
 material = SubResource("ShaderMaterial_glow")
 
+[node name="HazeSource" type="BackBufferCopy" parent="."]
+copy_mode = 1
+rect = Rect2(-222, -142, 364, 284)
+
 [node name="Haze" type="MeshInstance2D" parent="."]
 position = Vector2(-40.0, 0.0)
 mesh = SubResource("QuadMesh_haze")
