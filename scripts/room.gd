@@ -236,7 +236,10 @@ func _populate(rng: RandomNumberGenerator) -> void:
 	var lineup: Array[String] = []
 	var lead := 0   # lineup 里排在前面的几只是精英
 	if def != null:
-		if cell == layout.boss_cell:
+		if plan != null and not plan.lineup.is_empty():
+			lineup = plan.lineup.duplicate()
+			lead = 1 if plan.kind == RoomDef.Kind.ELITE else 0
+		elif cell == layout.boss_cell:
 			lineup = def.roll_boss_room(units(), rng)
 		elif plan != null and plan.kind == RoomDef.Kind.ELITE:
 			lineup = def.roll_elites(rng)
@@ -399,7 +402,7 @@ func _place_traps(rng: RandomNumberGenerator, ground: Rect2, keep_out: Array[Rec
 func _place_event(rng: RandomNumberGenerator) -> void:
 	if def == null or def.events.is_empty():
 		return
-	event_id = def.roll_event_room(rng)
+	event_id = plan.event_id if plan != null and plan.event_id != "" else def.roll_event_room(rng)
 	if event_id == "":
 		return
 	var event := EventDB.event(event_id)

@@ -204,12 +204,14 @@ static func rewards(box: Container, data: Dictionary, advance: String, claimed: 
 static func speech(q: QuestDef, npc: Prop, player: Player) -> String:
 	var log := player.quests
 	var key := "offer"
-	if log.is_past(q, player):
+	if log.waives_goals(q, player):
 		return I18n.t("Level exemption · No objectives or items required")
 	if log.is_ready(q, player):
 		key = "ready"
 	elif log.active.has(q.id):
 		key = "receiver" if npc.npc != q.giver else "active"
+	if key != "ready" and q.id == "trail_report" and npc.npc == q.giver and log.progress_of(q, 0, player) > 0:
+		key = "found"
 	var lines := RealmArt.find("quest_lines", q.id)
 	return I18n.t(str(lines.get(key, q.desc)))
 
@@ -230,7 +232,7 @@ static func detail(box: VBoxContainer, player: Player, quest: QuestDef, ach: Ach
 		_line(box, points_text(ach), GOLD, 15)
 		rewards(box, ach.rewards, "", got)
 		return
-	var past := log.is_past(quest, player)
+	var past := log.waives_goals(quest, player)
 	if npc != null:
 		var margin := MarginContainer.new()
 		margin.add_theme_constant_override("margin_left", 33)
@@ -324,6 +326,7 @@ class Receipt extends PanelContainer:
 		gains = UiKit.label("", QuestTrim.TEXT, 15, box)
 		extra = UiKit.label("", QuestTrim.GREEN, 14, box)
 		for line: Label in [title, gains, extra]:
+			line.custom_minimum_size.x = 382
 			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -367,6 +370,7 @@ class Receipt extends PanelContainer:
 		extra.text = "    ".join(news)
 		extra.visible = not news.is_empty()
 		size = Vector2(410, 0)
+		reset_size.call_deferred()
 		position = Vector2(606 if talk_left else 263, 157)
 		left = 3.4
 		show()

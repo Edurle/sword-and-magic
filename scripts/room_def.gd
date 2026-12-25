@@ -16,6 +16,10 @@ enum Kind { NORMAL, START, ELITE, EVENT, BOSS }
 ## 类型在配置里的写法, 和 Kind 一个顺序(地牢的 bg / bgm 按它挑, 见 Art.parse_room_choice)
 const KIND_NAMES := ["normal", "start", "elite", "event", "boss"]
 
+## 首访编排。没有指定时沿用地牢的随机表。
+var sequence := -1
+var lineup: Array[String] = []
+var event_id := ""
 var cell := Vector2i.ZERO
 var size := Vector2i.ONE
 var kind := Kind.NORMAL

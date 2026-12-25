@@ -95,6 +95,8 @@ var _town_marks := ""
 ## 右上角的连击数(挂在状态面板 / 城镇小地图面板的底下, 见 ComboReadout)
 var _combo: ComboReadout
 ## 精英 / Boss 的大血条, 和它现在跟着的: 房间里活着的 Boss(_focus), 或者最近打中的一只精英(_elite)
+var _chapter: ChapterPlaque
+var _chapter_slot: Control
 var _big_bar: BigBar
 var _focus: Monster = null
 var _elite: Monster = null
@@ -139,6 +141,13 @@ func _ready() -> void:
 	_build_cast_bar()
 	_build_banner()
 	_build_combo()
+	if not Game.dev_mode:
+		_chapter_slot = Control.new()
+		_chapter_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_chapter_slot.position = Vector2((1280 - ChapterPlaque.WIDTH) * 0.5, 14)
+		_root.add_child(_chapter_slot)
+		_chapter = ChapterPlaque.new()
+		_chapter_slot.add_child(_chapter)
 
 func _process(delta: float) -> void:
 	_yield_to_windows()
@@ -234,6 +243,27 @@ func _yield_to_windows() -> void:
 	_track.visible = not panels_hidden and (Game.dev_mode or not talking) and _hide_covered(_track_rows, covers)
 	_status.visible = status_panel_wanted() and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
+	if _chapter != null:
+		var spot := Vector2((_root.size.x - ChapterPlaque.WIDTH) * 0.5, 14)
+		if _chapter.compact:
+			spot = Vector2(16, _track.get_global_rect().end.y + 8 if _track.visible else 115.0)
+		elif _chapter.visible and game != null and game.place is PlaceMap:
+			var current := (game.place as PlaceMap).current
+			if current != null:
+				for portal in current.portals:
+					var sign := portal.get_global_transform_with_canvas() * portal.sign_rect()
+					if sign.intersects(Rect2(spot, _chapter.size)):
+						spot.y = sign.end.y + 6
+		_chapter_slot.position = spot
+		# 结算窗口上沿向上长，避免把新成就显示在战利品上。
+		var y := 147.0 if dungeon != null and dungeon.is_cleared() else BANNER_TOP
+		_banner.offset_top = y
+		_banner.offset_bottom = y + BANNER_HEIGHT
+		_chapter_slot.visible = not panels_hidden and not talking and game != null and not game.world_map_open and not game.menu_open
+		for cover in covers:
+			if _chapter.get_global_rect().intersects(cover):
+				_chapter_slot.hide()
+				break
 	_place_combo(covers)
 
 ## 把上面这几块面板和连击数整个收起来(on = true) / 放回来: 截图脚本缩小镜头拍整个房间的时候用。显不显示每帧都在 _yield_to_windows 里定,
@@ -444,6 +474,7 @@ func _on_district_changed(_cell: Vector2i, place: Place) -> void:
 		_town_title.text = I18n.t(_map.def.display_name).to_upper()
 	if place != null and place.def != null:
 		_sync_road()
+		_sync_chapter()
 		show_banner(I18n.t(place.def.display_name).to_upper(), Color("c8d0e0"), 1.6)
 
 ## 排在后面报的横幅(见 queue_banner): [字, 颜色, 显示多久]
@@ -500,6 +531,7 @@ func retranslate() -> void:
 	_rebuild_tracker()
 
 func _on_room_cleared(_cell: Vector2i, r: Room) -> void:
+	_sync_chapter()
 	if r.had_monsters:
 		show_banner(I18n.t("ROOM CLEARED   ·   doors open"), Color("9fe36a"), 1.8)
 
@@ -538,6 +570,10 @@ func _build_tracker() -> void:
 	_track.add_child(_track_rows)
 
 ## 每次换街区或任务进度更新时重算一次；小地图、路口和说话人共用一条路径。
+func _sync_chapter() -> void:
+	if _chapter != null and game != null and game.place != null:
+		_chapter.update_field(game)
+
 func _sync_road() -> void:
 	if Game.dev_mode or game == null or not game.place is PlaceMap:
 		return
@@ -561,6 +597,8 @@ func _sync_road() -> void:
 func _link_to(r: QuestRoute) -> void:
 	var d := game.place as Dungeon
 	if d != null and not d.is_cleared():
+		if r.hand_in:
+			return
 		var here := r.goal != null and QuestRoute.matches(r.goal, d.def)
 		var info := I18n.t("In this dungeon") if here else I18n.f("Next · %s", [r.target()])
 		_label(_track_rows, "", info, QuestChart.SEA, 13)
@@ -579,6 +617,7 @@ func _rebuild_tracker() -> void:
 		_track_rows.remove_child(child)
 		child.queue_free()
 	_sync_road()
+	_sync_chapter()
 	var tracked: Array[String] = player.quests.tracked()
 	var active := game.guide if game != null and not Game.dev_mode else null
 	var preview := active != null and not tracked.has(active.quest.id)
@@ -605,12 +644,14 @@ func _rebuild_tracker() -> void:
 			continue
 		var ready := not Game.dev_mode and player.quests.is_ready(q, player)
 		var report := not Game.dev_mode and not q.auto and q.turn_in != "" and (ready or q.turn_in != q.giver)
-		if not ready or not player.quests.is_past(q, player):
+		if not ready or not player.quests.waives_goals(q, player):
 			for i in q.goals.size():
 				if report and q.goals[i].type == QuestGoal.Type.TALK and q.goals[i].id == q.turn_in:
 					continue
 				_objective_row(_track_rows, q.goals[i], player.quests.progress_of(q, i, player))
-		if report:
+		if report and q.id == "slime_hunt" and dungeon != null and dungeon.def != null and dungeon.def.id == "forest_trail" and not dungeon.is_cleared():
+			_label(_track_rows, "", I18n.t("Follow the footprints"), QuestChart.SEA, TRACK_SIZE)
+		elif report:
 			_label(_track_rows, "", I18n.f("Report to %s", [TownDB.npc_where(q.turn_in)]), QuestTrim.GREEN, TRACK_SIZE)
 
 		if not Game.dev_mode:
@@ -1074,6 +1115,8 @@ func _set_room_title(room: Room) -> void:
 	var key := dungeon.def.display_name if dungeon.def != null else "DUNGEON"
 	if room != null:
 		key = room.arena.painting.get("name", key)
+		if room.plan != null and room.plan.sequence >= 0:
+			key = FirstChapter.room_title(room.plan.sequence)
 	_dungeon_title.text = I18n.t(key).to_upper()
 
 ## 大血条跟着谁: 房间里有活着的 Boss 就一直跟着 Boss; 没有就跟着最近打中的一只还活着的精英(_on_hit_landed)。
@@ -1085,6 +1128,7 @@ func _update_big_bar() -> void:
 		_focus = null
 		_elite = null
 		_set_room_title(room)
+		_sync_chapter()
 		_announce(room)
 	if is_instance_valid(_focus) and (_focus.is_dead() or not room.monsters.has(_focus)):
 		_focus = null

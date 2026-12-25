@@ -2,14 +2,14 @@
 	"quests": [
 		{
 			"id": "slime_hunt", "name": "Slime Hunt", "kind": "main", "giver": "merchant", "level": 1,
-			"desc": "Slimes are all over the woods west of town. Thin them out for the merchant.",
+			"desc": "Slimes are all over the nursery in the Spore Greenhouse. Clear the flower cart route for the merchant.",
 			"objectives": [{ "type": "kill", "monster": "slime", "count": 3 }],
 			"rewards": { "exp": 60, "gold": 30, "qp": 1 }
 		},
 		{
 			"id": "trail_report", "name": "The Old Greenhouse", "kind": "main", "giver": "merchant", "turn_in": "guard", "level": 1,
 			"requires": ["slime_hunt"],
-			"desc": "Slimes have overrun the old greenhouse west of town. Clear it out, then report to the guard at the market square.",
+			"desc": "Trace the missing shadow to the Spore Greenhouse. Report the brass tag to the guard at the fountain.",
 			"objectives": [{ "type": "clear", "dungeon": "forest_trail" }, { "type": "talk", "npc": "guard" }],
 			"rewards": { "exp": 150, "gold": 80, "qp": 1, "items": [{ "id": "potion_hp_small", "count": 2 }] }
 		},
@@ -27,22 +27,22 @@
 		},
 		{
 			"id": "boss_tusk", "name": "A Tusk from the Boss", "kind": "side", "giver": "blacksmith", "level": 3, "auto": true,
-			"desc": "Bring down the ogre that rules the Hive Ruins. The blacksmith wants its tusk.",
+			"desc": "Defeat any dungeon boss. The smith will set aside iron for the patrol.",
 			"objectives": [{ "type": "kill", "rank": "boss", "count": 1 }],
 			"rewards": { "exp": 300, "gold": 200, "items": [{ "id": "iron_scrap", "count": 2 }] }
 		},
 		{
 			"id": "ruins_sweep", "name": "Sweep the Ruins", "kind": "main", "giver": "guard", "level": 3,
 			"requires": ["trail_report"],
-			"desc": "Ogres have moved into the Hive Ruins. Drive some out and grow strong enough for the tower.",
-			"objectives": [{ "type": "kill", "monster": "ogre", "count": 2 }, { "type": "level", "level": 4 }],
+			"desc": "Steelrender has cut the bell wire at the old sawmill. Reopen the Hive Ruins road and report to the guard.",
+			"objectives": [{"type": "clear", "dungeon": "thunder_ruins"}, { "type": "level", "level": 4 }],
 			"rewards": { "exp": 400, "gold": 150, "items": [{ "id": "book_sp", "count": 1 }] }
 		},
 		{
 			"id": "tower_pass", "name": "A Pass for the Tower", "kind": "main", "giver": "guard", "turn_in": "north_guard", "level": 5,
 			"requires": ["ruins_sweep"],
-			"desc": "The guard vouches for you. Take five slime jelly and two broken barrels' worth of proof to the north quarter.",
-			"objectives": [{ "type": "collect", "item": "slime_jelly", "count": 5 }, { "type": "break", "breakable": "barrel", "count": 2 }],
+			"desc": "Follow the wire into the Root Labyrinth. Free the sleepers from Coilroot and take the roll to the North Quarter.",
+			"objectives": [{ "type": "clear", "dungeon": "root_labyrinth" }, { "type": "level", "level": 6 }],
 			"rewards": { "exp": 500, "gold": 300, "qp": 1 }
 		},
 		{

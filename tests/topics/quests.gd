@@ -1458,9 +1458,9 @@ func _test_quests_config() -> void:
 		others_ok = gel.kind == QuestDef.Kind.REPEAT and not gel.is_once() and gel.giver == "blacksmith" and gel.level == 2 and gel.goals[0].type == QuestGoal.Type.COLLECT and gel.goals[0].id == "slime_jelly" \
 			and gel.goals[0].count == 3 and not gel.goals[0].keep and crates.kind == QuestDef.Kind.DAILY and crates.giver == "gatekeeper" and crates.auto and crates.goals[0].type == QuestGoal.Type.BREAK \
 			and crates.goals[0].id == "" and crates.goals[0].count == 5 and tusk.kind == QuestDef.Kind.SIDE and tusk.auto and tusk.level == 3 and tusk.goals[0].rank == Monster.Rank.BOSS and tusk.goals[0].id == "" \
-			and sweep.kind == QuestDef.Kind.MAIN and sweep.level == 3 and sweep.requires == ["trail_report"] and sweep.goals.size() == 2 and sweep.goals[0].key() == "kill:ogre" and sweep.goals[1].type == QuestGoal.Type.LEVEL \
+			and sweep.kind == QuestDef.Kind.MAIN and sweep.level == 3 and sweep.requires == ["trail_report"] and sweep.goals.size() == 2 and sweep.goals[0].key() == "clear:thunder_ruins" and sweep.goals[1].type == QuestGoal.Type.LEVEL \
 			and sweep.goals[1].level == 4 and sweep.goals[1].count == 1 and permit.giver == "guard" and permit.turn_in == "north_guard" and permit.level == 5 and permit.requires == ["ruins_sweep"] \
-			and permit.goals[0].key() == "" and permit.goals[1].key() == "break:barrel" and permit.goals[1].count == 2
+			and permit.goals[0].key() == "clear:root_labyrinth" and permit.goals[1].type == QuestGoal.Type.LEVEL and permit.goals[1].level == 6
 	_check(main_ok, "QUESTS CONFIG: a quest's fields - name, description, kind, giver (turn_in defaults to it), level, the line it follows, its goals and rewards")
 	_check(others_ok, "QUESTS CONFIG: the four kinds (a daily and a side quest complete on their own), a level, a rank, a talk, a collect and a break goal; collect goals watch the inventory, not a counter")
 
@@ -1469,7 +1469,7 @@ func _test_quests_config() -> void:
 	if found:
 		words_ok = hunt.goals[0].label() == "Defeat" and hunt.goals[0].target() == "Slime" and hunt.goals[0].text() == "Defeat  Slime" and hunt.goals[0].progress_text(1) == "Defeat  Slime   1 / 3" \
 			and report.goals[0].text() == "Clear  Spore Greenhouse" and report.goals[1].text() == "Talk to  Guard" and sweep.goals[1].text() == "Reach  Lv.4" and gel.goals[0].text() == "Collect  Slime Jelly" \
-			and tusk.goals[0].text() == "Defeat  a boss" and crates.goals[0].text() == "Break  any breakable" and permit.goals[1].text() == "Break  Barrel" \
+			and tusk.goals[0].text() == "Defeat  a boss" and crates.goals[0].text() == "Break  any breakable" and permit.goals[0].text() == "Clear  Root Labyrinth" and permit.goals[1].text() == "Reach  Lv.6" \
 			and AchievementDB.achievement("hoarder").goal.text() == "Pick up  any item" and AchievementDB.achievement("quest_10").goal.text() == "Complete  any quest" \
 			and AchievementDB.achievement("main_5").goal.text() == "Complete  Main quest"
 	var lines_ok := not found
@@ -1592,8 +1592,8 @@ func _test_quests_config() -> void:
 		"QUESTS CONFIG: the rules can be set in the table (caps, how far past a main quest counts, the daily reset hour - midnight here - and the tracker's size); the real table loads again afterwards")
 	var counter_keys: bool = QuestDB.quest("slime_hunt").goals[0].key() == "kill:slime" and QuestDB.quest("trail_report").goals[0].key() == "clear:forest_trail" \
 		and QuestDB.quest("trail_report").goals[1].key() == "talk:guard" and QuestDB.quest("boss_tusk").goals[0].key() == "kill_rank:boss" \
-		and QuestDB.quest("smash_crates").goals[0].key() == "break:" and QuestDB.quest("ruins_sweep").goals[0].key() == "kill:ogre" and QuestDB.quest("ruins_sweep").goals[1].key() == "" \
-		and QuestDB.quest("gel_for_the_smith").goals[0].key() == "" and QuestDB.quest("tower_pass").goals[1].key() == "break:barrel" \
+		and QuestDB.quest("smash_crates").goals[0].key() == "break:" and QuestDB.quest("ruins_sweep").goals[0].key() == "clear:thunder_ruins" and QuestDB.quest("ruins_sweep").goals[1].key() == "" \
+		and QuestDB.quest("gel_for_the_smith").goals[0].key() == "" and QuestDB.quest("tower_pass").goals[0].key() == "clear:root_labyrinth" and QuestDB.quest("tower_pass").goals[1].key() == "" \
 		and AchievementDB.achievement("hoarder").goal.key() == "loot:" and AchievementDB.achievement("gel_collector").goal.key() == "item:slime_jelly" \
 		and AchievementDB.achievement("quest_10").goal.key() == "quest:" and AchievementDB.achievement("main_5").goal.key() == "quest:main" \
 		and AchievementDB.achievement("dungeon_clear_10").goal.key() == "clear:" and AchievementDB.achievement("level_10").goal.key() == ""
@@ -1949,17 +1949,27 @@ func _test_quests_rules() -> void:
 	var books := inv.count_of("book_sp")
 	quests.accept(sweep, player.level)
 	slain.call("ogre", "normal", 2)
-	_check(quests.is_ready(sweep, player) and quests.complete("ruins_sweep", player) == "" and inv.count_of("book_sp") == books + 1 and quests.can_accept(permit, player.level) == "",
-		"QUESTS: a quest with a kill goal and a level goal is ready when both are met; its item reward lands in the inventory; the next main quest opens up")
+	var no_ogres := not quests.is_ready(sweep, player)
+	quests.note("clear:thunder_ruins", 1, player)
+	_check(no_ogres and quests.is_ready(sweep, player) and quests.complete("ruins_sweep", player) == "" and inv.count_of("book_sp") == books + 1 and quests.can_accept(permit, player.level) == "",
+		"QUESTS: a quest with a clear goal and a level goal is ready when both are met; its item reward lands in the inventory; the next main quest opens up")
 
-	# --- 放弃: 进度不要了, 再接从头数
-	jelly = inv.count_of("slime_jelly")
-	quests.accept(permit, player.level)
+	# --- 放弃：一般任务进度从头数；章节里的真实通关记录保留。
+	var contract := QuestDef.new()
+	contract.id = "tmp_barrels"
+	contract.giver = "merchant"
+	contract.goals.append(QuestDB.parse_goal({"type": "break", "breakable": "barrel", "count": 2}, "test", QuestGoal.QUEST_TYPES))
+	QuestDB._quests.append(contract)
+	quests.accept(contract, player.level)
 	quests.note("break:barrel", 1, player)
-	var halfway := quests.progress("tower_pass", player) == PackedInt32Array([mini(jelly, 5), 1]) and quests.tracked() == ["tower_pass"]
-	_check(halfway and not quests.abandon("nope") and quests.abandon("tower_pass") and not quests.active.has("tower_pass") and not quests.is_done("tower_pass") and quests.tracked().is_empty()
-		and quests.accept(permit, player.level) and quests.progress("tower_pass", player) == PackedInt32Array([mini(jelly, 5), 0]) and quests.can_accept(permit, player.level) == "Already accepted",
-		"QUESTS: abandoning loses the progress (and the tracker entry); taking the quest again starts it over, the quest is not marked done")
+	var halfway := quests.progress(contract.id, player) == PackedInt32Array([1])
+	var fresh := quests.abandon(contract.id) and quests.accept(contract, player.level) and quests.progress(contract.id, player) == PackedInt32Array([0])
+	quests.abandon(contract.id)
+	QuestDB._quests.erase(contract)
+	quests.accept(permit, player.level)
+	_check(halfway and fresh and not quests.abandon("nope") and quests.abandon("tower_pass") and not quests.active.has("tower_pass") and not quests.is_done("tower_pass") and quests.tracked().is_empty()
+		and quests.accept(permit, player.level) and quests.progress("tower_pass", player)[0] == 0 and quests.can_accept(permit, player.level) == "Already accepted",
+		"QUESTS: abandoning resets counted break progress and untracks an unfinished main quest")
 
 	# --- 追踪: 主线接上就追踪, 最多 track_max 个
 	var mains: Array[QuestDef] = []
@@ -2008,9 +2018,9 @@ func _test_quests_rules() -> void:
 	# --- 过了等级的主线: 不看目标就能交; "完成过去的任务"把它完成掉(收集的东西不拿)
 	quests.accept(permit, player.level)
 	jelly = inv.count_of("slime_jelly")
-	_check(quests.is_ready(permit, player) and ids.call(quests.past_quests(player)) == PackedStringArray(["tower_pass"]) and quests.is_past(hunt, player) and not quests.is_past(gel, player)
-		and not quests.is_past(report, null) and not quests.is_past(null, player) and quests.complete("tower_pass", player) == "" and inv.count_of("slime_jelly") == jelly and quests.catch_up(player) == 0,
-		"QUESTS: a main quest several levels below the character counts as past - it is ready without its goals and takes nothing it was meant to collect; with no past quest left 'finish past quests' does nothing")
+	_check(not quests.is_ready(permit, player) and ids.call(quests.past_quests(player)) == PackedStringArray(["tower_pass"]) and quests.is_past(hunt, player) and not quests.is_past(gel, player)
+		and not quests.is_past(report, null) and not quests.is_past(null, player) and quests.complete("tower_pass", player) == "Objectives not met" and quests.catch_up(player) == 1 and inv.count_of("slime_jelly") == jelly and quests.catch_up(player) == 0,
+		"QUESTS: chapter level alone cannot hand in a quest; explicit catch-up still works once and does not take materials")
 	await _drop(main)
 
 	# --- 新人物直接是 10 级: 整条主线都过了等级, 一次完成掉(按等级、配置里的顺序), 不用先接着
@@ -2060,7 +2070,7 @@ func _test_quests_rules() -> void:
 		and quests.complete("gel_for_the_smith", null) == I18n.t("No such quest") and quests.accept(gel_now, player.level) and quests.progress_of(gel_now, 0, player) == 3 \
 		and quests.is_ready(gel_now, player) and quests.complete("gel_for_the_smith", null) == I18n.t("Objectives not met") and quests.times_done("gel_for_the_smith") == turns
 	_check(capped and quests.progress_of(QuestDB.quest("ruins_sweep"), 1, null) == 0 and sweep_goals[1].need() == 4 and sweep_goals[1].progress_text(3) == "Reach  Lv.4   3 / 4" \
-		and sweep_goals[0].progress_text(2) == "Defeat  Ogre   2 / 2",
+		and sweep_goals[0].progress_text(1) == "Clear  Hive Ruins   1 / 1",
 		"QUESTS: progress never exceeds what a goal needs; a quest not taken cannot be turned in however many items are at hand, nor without the character; with nobody to look at, collect / level goals read 0; a goal's line reads 'do what  target   now / needed'")
 	var later := QuestDef.new()
 	later.id = "tmp_later"
@@ -2389,9 +2399,7 @@ func _test_quests_unlock() -> void:
 	await _press("toggle_world_map")
 	_check(shown and zh and map.status_text() == reason and not map.is_open(), "QUEST UNLOCK: at Lv.10 the world map names only the missing quest, in English and in Chinese; Enter stays disabled")
 	# 整条主线在这个等级上都算过了等级的, 不看目标一个一个交掉(通行证要前面几个都完成过才接得上)
-	for id in ["slime_hunt", "trail_report", "ruins_sweep", "tower_pass"]:
-		quests.accept(QuestDB.quest(id), 10)
-		quests.complete(id, player)
+	quests.catch_up(player)
 	await _step(2)
 	var opened: bool = announced.size() == 1 and announced[0][0] == [sky] and (announced[0][1] as Array).is_empty() and game.area_unlocked(sky) and game.dungeon_unlocked(tower) and game.unlock_state(tower)["ok"]
 	var entered: bool = await game.enter_dungeon(tower, null, WorldDB.difficulty(0))
@@ -2443,7 +2451,7 @@ func _test_quests_ui() -> void:
 	_check(quest_ui.tab() == QuestUI.Tab.AVAILABLE and quest_ui.row_count() == 2 and quest_ui.row(0).title_text() == "Slime Hunt" and quest_ui.row(0).note_text() == "from  Merchant  ·  South Street"
 		and quest_ui.row(0).right_text() == "" and quest_ui.row(1).title_text() == "Smash Crates" and quest_ui.row(1).note_text() == "from  Guard  ·  East Gate" and quest_ui.row(2) == null
 		and quest_ui.selected() == "slime_hunt" and quest_ui.row(0).selected and not quest_ui.row(1).selected and quest_ui.hint_text() == "Click: select      L / Esc: close"
-		and quest_ui.detail_texts() == PackedStringArray(["Slime Hunt", "Main quest  ·  from  Merchant  ·  South Street", "Slimes are all over the woods west of town. Thin them out for the merchant.", "Defeat  Slime   0 / 3", "Rewards", "60 EXP", "30 G", "1 QP"])
+		and quest_ui.detail_texts() == PackedStringArray(["Slime Hunt", "Main quest  ·  from  Merchant  ·  South Street", "Slimes are all over the nursery in the Spore Greenhouse. Clear the flower cart route for the merchant.", "Defeat  Slime   0 / 3", "Rewards", "60 EXP", "30 G", "1 QP"])
 		and not quest_ui.track_button().is_visible_in_tree() and not quest_ui.abandon_button().is_visible_in_tree(),
 		"QUEST UI: the Available page lists what can be taken now and where, with the first one's description, goals and rewards on the right (no Track / Abandon here: quests are taken at the NPC)")
 	player.level = 2   # 临时的: 要求等级的那一截(2 级的收集任务这时可接)
@@ -3003,6 +3011,20 @@ func _test_quests_save() -> void:
 	var round: bool = back.to_save() == raw and not raw.has("points") and back.points == 10 and back.stage() == 0 and back.tracked().is_empty() \
 		and back.progress_of(hunt, 0, null) == 2 and back.progress_of(crates, 0, null) == 3 and back.active["slime_hunt"]["since"] is PackedInt64Array \
 		and typeof(back.count("kill:")) == TYPE_INT and player.to_save().has("quests") and game.progress()["player"]["quests"] == raw
+	# 旧档里对应的 since 分别是食人魔、凝胶和木桶，不能拿它们扣除真实通关次数。
+	var legacy := QuestLog.new()
+	legacy.apply_save({"active": {"ruins_sweep": {"since": [7, 0], "tracked": true}},
+		"done": {"slime_hunt": 1, "trail_report": 1}, "counters": {"kill:ogre": 9, "clear:thunder_ruins": 1}})
+	_check(legacy.is_done("trail_report") and legacy.tracked().has("ruins_sweep") and legacy.progress_of(QuestDB.quest("ruins_sweep"), 0, player) == 1,
+		"QUEST SAVE: old ogre baseline cannot subtract a prior Hive clear or reset completed story and tracking")
+	legacy.apply_save({"active": {"tower_pass": {"since": [0, 7], "tracked": true}},
+		"done": {"ruins_sweep": 1}, "counters": {"break:barrel": 9, "clear:thunder_ruins": 1}})
+	var pass_quest := QuestDB.quest("tower_pass")
+	var locked := legacy.progress_of(pass_quest, 0, player) == 0
+	legacy.note("clear:root_labyrinth")
+	_check(locked and legacy.progress_of(pass_quest, 0, player) == 1 and legacy.times_done("ruins_sweep") == 1,
+		"QUEST SAVE: old barrel counts cannot stand in for the Root Labyrinth and the first real clear is recognized")
+
 	var lied := raw.duplicate(true)
 	lied["points"] = 999
 	var again := QuestLog.new()
@@ -3356,8 +3378,8 @@ func _test_dialogue() -> void:
 	await _press("ui_cancel")
 	p.level = QuestDB.past_after + 3
 	await visit.call(Vector2i.ZERO, "Guard", 155)
-	_check(q.talk_detail_texts().has("Level exemption · No objectives or items required") and not q.talk_detail_texts().has("0 / 2"),
-		"DIALOGUE: over-level main quest does not claim that waived requirements must be met")
+	_check(not q.talk_detail_texts().has("Level exemption · No objectives or items required") and q.talk_detail_texts().has("0 / 1"),
+		"DIALOGUE: an over-level story quest still shows the investigation until explicitly skipped")
 	await _drop(main)
 	Game.dev_mode = dev
 
@@ -3384,10 +3406,10 @@ func _test_guidance() -> void:
 	var book := GameData.MapDef.new("test", "Test")
 	book.set_places([a, b], a.cell)
 	_check(QuestRoute.path(book, a.cell, b.cell).is_empty(), "GUIDE: adjacent districts with only one exit are disconnected")
-	var ogre := QuestDB.quest("ruins_sweep").goals[0]
+	var ogre := QuestDB.quest("path_of_fury").goals[0]
 	_check(not QuestRoute.matches(ogre, WorldDB.dungeon("thunder_ruins")) and QuestRoute.matches(ogre, trail),
 		"GUIDE: match the actual monster roster including bosses, not the district in the story")
-	_check(QuestRoute.matches(QuestDB.quest("tower_pass").goals[1], WorldDB.dungeon("bloomway")), "GUIDE: barrels come from breakable tables")
+	_check(QuestRoute.matches(QuestDB.parse_goal({"type": "break", "breakable": "barrel"}, "test", QuestGoal.QUEST_TYPES), WorldDB.dungeon("bloomway")), "GUIDE: barrels come from breakable tables")
 	await _press("toggle_quests")
 	await click.call(q.tab_button(1))
 	await click.call(q.route_button())
@@ -3516,5 +3538,200 @@ func _test_guidance() -> void:
 	await _step(3)
 	_check(game.guide != null and game.guide.quest.id == gel and game.guide.dungeon != null and not game.world_map_open,
 		"GUIDE: reload rebuilds the tracked route but discards temporary preview")
+	await _drop(main)
+	Game.dev_mode = dev
+
+
+## 从初始存档按实际出口过三关。只加快击杀和进门，不直接给经验、任务计数或通关记录。
+func _test_chapter() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _spawn()
+	var game := _game(main)
+	var p := game.player
+	var log := p.quests
+	var q: QuestUI = main.get_node("QuestUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var card: ChapterPlaque = hud._chapter
+	var map := _world_map(main)
+	var clear: ClearUI = main.get_node("ClearUI")
+	var click := func(control: Control) -> void:
+		await _mouse_click(control.get_global_rect().get_center())
+		await _step(5)
+	var visit := func(cell: Vector2i, label: String) -> void:
+		var town := game.place as PlaceMap
+		town.jump_to(cell)
+		p.global_position = _npc_of(town.current, label).global_position + Vector2(150, 23)
+		await _step(5)
+		await _press("pick_up")
+		await _step(5)
+	var leave := func() -> void:
+		if q.talk_open():
+			await _press("ui_cancel")
+		await _step(4)
+	var travel := func(d: Dungeon) -> bool:
+		var dist := d.layout.distances_from(d.layout.boss_cell)
+		for door in d.layout.doors_from(d.cell):
+			if int(dist[door.to]) >= int(dist[d.cell]):
+				continue
+			var start := d.to_local(d.room.arena.door_arrival(door.dir))
+			var entered := await _walk_into_door(main, door.dir, start, 90)
+			await _step(9)
+			return entered and not d.transitioning and d.cell == door.to
+		return false
+	var begin := func(id: String) -> Dungeon:
+		if not game.open_quest_map(id) or map.enter_button().disabled:
+			return null
+		await _step(5)
+		await click.call(map.enter_button())
+		await _settle(main)
+		var d := game.place as Dungeon
+		if d != null:
+			d.slide_time = 0.09
+		return d
+	await _step(5)
+	_check(card.is_visible_in_tree() and card.target == "slime_hunt" and card.number == 1 and log.active.is_empty(), "CHAPTER: new hero has a lead without auto-accepting it")
+	await click.call(card.action)
+	_check(map.is_open() and map._chart.visible and game.guide != null and game.guide.offer and game.guide.npc == "merchant", "CHAPTER: the opening lead locates the merchant")
+	map.close()
+	await visit.call(Vector2i.DOWN, "Merchant")
+	await click.call(q.talk_action(0))
+	await leave.call()
+	_check(log.active.has("slime_hunt") and not card.visible, "CHAPTER: accepting the commission retires the offer card")
+	var trail: Dungeon = await begin.call("slime_hunt")
+	if trail == null:
+		_check(false, "CHAPTER: enter greenhouse")
+		await _drop(main)
+		Game.dev_mode = dev
+		return
+	var sample: Dictionary = trail.def.opening.duplicate(true)
+	sample["etc"] = 1
+	_check(not WorldDB._opening_error(trail.def, sample).is_empty(), "CHAPTER: an unknown key invalidates the entire opening")
+	sample.erase("etc")
+	sample["minions"] = ["slime"]
+	_check(not WorldDB._opening_error(trail.def, sample).is_empty(), "CHAPTER: a regular monster outside the boss pool cannot enter the lift")
+	sample["minions"] = []
+	_check(WorldDB._opening_error(trail.def, sample).is_empty() and (FirstChapter.greenhouse(trail.def).room(Vector2i(4, 0)).lineup.size() == 2), "CHAPTER: the designer can remove minions without changing the original table")
+	var roots := RealmArt.crop(RealmArt.enemy("sylvana", "coilroot"))
+	var vines := RealmArt.crop(RealmArt.enemy("sylvana", "strangler"))
+	_check(roots != null and vines != null and roots.atlas != vines.atlas, "CHAPTER: Coilroot has its own silhouette instead of Strangler's illustration")
+	var cool := RealmArt.room("sylvana", "boss", "root_labyrinth")
+	var warm := RealmArt.room("sylvana", "boss", "thunder_ruins")
+	_check(cool.light.b > cool.light.r and warm.light.r > warm.light.b and cool.get("compact_tag", false), "CHAPTER: amber mill and cool roots leave the boss bar readable")
+	var layout := trail.layout
+	_check(layout.room_count() == 6 and layout.distances_from(layout.start_cell).get(layout.boss_cell, -1) == 5
+		and layout.room(layout.boss_cell).size == DungeonLayout.BOSS_SIZE and trail.room.live_monster_count() == 0, "CHAPTER: first visit has six consecutive rooms from safe ticket booth to full-size boss room")
+	var walked := true
+	for i in range(1, 6):
+		if not await travel.call(trail):
+			walked = false
+			break
+		_pacify(main)
+		var room := trail.room
+		walked = walked and room.plan.sequence == i and card.number == i + 1
+		match i:
+			1:
+				var pack := room.live_monster_count() == 3
+				for m in room.monsters:
+					pack = pack and m.def.id == "slime" and m.display_name == "Slime"
+				_check(pack and room.arena.doors_locked, "CHAPTER: nursery guarantees exactly three targets matching the quest and locks the doors")
+			2:
+				_check(room.monsters.size() == 2 and room.monsters[0].def.id == "snare_vine" and room.monsters[1].def.id == "spore_moth",
+					"CHAPTER: pump room combines a vine and a ranged moth")
+			3:
+				_check(room.monsters.size() == 1 and room.monsters[0].rank == Monster.Rank.ELITE and card.compact, "CHAPTER: garden has one elite with a compact tip")
+			4:
+				_check(room.event_id == "rest_stop" and room.event_available() and not room.arena.doors_locked and card.target == "ledger", "CHAPTER: safe office has a real supply counter and an optional ledger")
+				var before := log.to_save()
+				await click.call(card.action)
+				_check(game.run.read_ledger and not card.action.visible and card.body.contains("Shadow") and log.to_save() == before and game.shop == null, "CHAPTER: read the ledger without spending supplies or modifying the quest")
+				I18n.set_locale("zh_CN")
+				await _step(4)
+				_check(card.body.contains("第十七行"), "CHAPTER: switching language keeps the discovered line")
+				I18n.set_locale("en")
+			5:
+				_check(room.monsters.size() == 2 and room.monsters[0].rank == Monster.Rank.BOSS and room.monsters[0].def.id == "strangler", "CHAPTER: Strangler and one moth guard the lift")
+		if room.had_monsters:
+			_kill_all(main)
+			await _step(6)
+		if i == 1:
+			_check(log.progress("slime_hunt", p) == PackedInt32Array([3]) and room.arena.guide_dir == DungeonLayout.Dir.RIGHT and not room.arena.doors_locked,
+				"CHAPTER: the first pack completes the hunt; unlocked exit points onward")
+		if i == 3:
+			_check(card.body.contains("17"), "CHAPTER: clearing the garden reveals the tag")
+	_check(walked and trail.is_cleared() and clear.is_open() and clear._chapter.visible and clear._chapter.body.contains("ledger"), "CHAPTER: real door traversal reaches the annotated result")
+	if not trail.is_cleared():
+		await _drop(main)
+		Game.dev_mode = dev
+		return
+	_check(not FirstChapter.use_opening(game, trail.def, trail.difficulty) and not FirstChapter.finding("forest_trail", false).contains("ledger"), "CHAPTER: replay uses random rooms and the optional clue has its own result")
+	await _press("back_to_town")
+	await _settle(main)
+	await visit.call(Vector2i.DOWN, "Merchant")
+	await click.call(q.talk_action(0))
+	_check(q._talk_selected == "trail_report" and q.talk_detail_texts()[0].contains("Seventeen") and q.receipt.size.y < 210, "CHAPTER: merchant recognizes the tag; receipt fits beside the dialogue")
+	await click.call(q.talk_action(0))
+	await leave.call()
+	_check(log.progress("trail_report", p) == PackedInt32Array([1, 0]) and game.guide != null and game.guide.npc == "guard" and not game.guide.hand_in, "CHAPTER: clearing the greenhouse before accepting the report counts, the conversation remains")
+	await visit.call(Vector2i.ZERO, "Guard")
+	await click.call(q.talk_action(0))
+	await click.call(q.talk_action(0))
+	await leave.call()
+	for id: String in ["ruins_sweep", "tower_pass"]:
+		var hive := id == "ruins_sweep"
+		var dest := "thunder_ruins" if hive else "root_labyrinth"
+		var boss := "steelrender" if hive else "coilroot"
+		var ready := game.guide != null and game.guide.dungeon == WorldDB.dungeon(dest) and not game.guide.suggested
+		_check(ready and not log.is_ready(QuestDB.quest(id), p) and log.complete(id, p) == "Objectives not met", "CHAPTER: exact destination still required even above the quest level - " + dest)
+		if not ready:
+			break
+		var d: Dungeon = await begin.call(id)
+		if d == null:
+			_check(false, "CHAPTER: next dungeon unlocked by natural progress - " + dest)
+			break
+		for hop in d.layout.room_count():
+			if not await travel.call(d):
+				break
+			_pacify(main)
+			if d.cell == d.layout.boss_cell:
+				_check(not d.room.monsters.is_empty() and d.room.monsters[0].def.id == boss and d.room.monsters[0].rank == Monster.Rank.BOSS, "CHAPTER: correct boss on actual route - " + boss)
+			_kill_all(main)
+			await _step(6)
+			if d.is_cleared():
+				break
+		_check(d.is_cleared() and clear._chapter.visible and game.guide != null and game.guide.hand_in and game.guide.npc == ("guard" if hive else "north_guard"),
+			"CHAPTER: real boss clear unlocks the next hand-in - " + dest)
+		if not d.is_cleared():
+			break
+		await _press("back_to_town")
+		await _settle(main)
+		await visit.call(Vector2i.ZERO if hive else Vector2i.UP, "Guard")
+		await click.call(q.talk_action(0))
+		if hive:
+			await click.call(q.talk_action(0))
+		await leave.call()
+	_check(log.is_done("tower_pass") and card.target == "home" and card.is_visible_in_tree() and game.guide == null, "CHAPTER: roll returned in the north and the eighth bell revealed")
+	if card.target == "home":
+		await click.call(card.action)
+		_check(not card.visible and FirstChapter.next_offer(p) == null, "CHAPTER: closing the epilogue frees the screen")
+	await _drop(main)
+
+	# 高等级玩家可以明确选择补完；普通交付不越过任务条件。
+	main = await _spawn()
+	game = _game(main)
+	q = main.get_node("QuestUI")
+	p = game.player
+	log = p.quests
+	p.level = 10
+	log.accept(QuestDB.quest("slime_hunt"), p.level, p.class_id)
+	_check(not log.is_ready(QuestDB.quest("slime_hunt"), p) and game.guide != null and game.guide.dungeon == WorldDB.dungeon("forest_trail"), "CHAPTER: high-level first hunt still targets the guaranteed pack")
+	await _press("toggle_quests")
+	await click.call(q.past_button())
+	_check(q.confirm_open() and log.done.is_empty(), "CHAPTER: past-story action asks before granting anything")
+	await click.call(q.confirm_cancel())
+	_check(not q.confirm_open() and log.active.has("slime_hunt") and log.done.is_empty(), "CHAPTER: cancel leaves the current story untouched")
+	await click.call(q.past_button())
+	await click.call(q.confirm_yes())
+	_check(log.is_done("tower_pass") and log.times_done("slime_hunt") == 1 and not q.confirm_open(), "CHAPTER: explicit catch-up is still available once")
 	await _drop(main)
 	Game.dev_mode = dev

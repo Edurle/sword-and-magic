@@ -55,6 +55,12 @@ static func room(area_id: String, kind: String, dungeon_id := "") -> Dictionary:
 	var scene := art.duplicate()
 	scene.merge(art.get(kind, {}), true)
 	scene["light"] = Color.from_string(_book.get("light", {}).get(kind, "ffffff"), Color.WHITE)
+	# 沿用现有场景的切片与脚线。旧锯木厂用琥珀光，母树根底偏冷，敌人不染色。
+	var palette := find("chapter_light", dungeon_id)
+	if not palette.is_empty():
+		scene["light"] *= Color.from_string(palette.get(kind, palette.get("base", "ffffff")), Color.WHITE)
+		if kind == "boss":
+			scene["compact_tag"] = true
 	return scene
 
 static func crop(entry: Dictionary) -> AtlasTexture:

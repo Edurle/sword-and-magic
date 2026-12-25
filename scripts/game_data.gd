@@ -162,6 +162,8 @@ class DungeonDef:
 	var breakable_count := DEFAULT_BREAKABLE_COUNT
 	## 奇遇房里允许出的事件(见 SpawnDef 的 id / weight; 表在 data/events.json, 见 EventDB); 空 = 这个地牢的奇遇房里什么都没有
 	var events: Array[SpawnDef] = []
+	## 普通温室的开场编排，只能从这个地牢已配置的怪物和事件中选。空时照常生成。
+	var opening: Dictionary = {}
 	## 背景图(配置里的 bg, 按房间的类型 / 大小挑, Art.parse_room_choice 整理过的; 见 Room.build / Arena._draw); 空 = 程序画的
 	var bg: Dictionary = {}
 	## 背景音乐(配置里的 bgm, 同样能按房间挑, AudioDB.parse_music 整理过的; 见 Room.bgm); 空 = audio.json 里 dungeon 那一段

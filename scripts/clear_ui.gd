@@ -46,6 +46,7 @@ var _loot_box: VBoxContainer
 var _retry: Button
 var _choose: Button
 var _town: Button
+var _chapter: ChapterPlaque
 var _route: Button
 var _hint: Label
 ## 正显示着的那一份记录
@@ -101,6 +102,8 @@ func _ready() -> void:
 	scroll.add_child(_loot_box)
 
 	if not Game.dev_mode:
+		_chapter = ChapterPlaque.new()
+		box.add_child(_chapter)
 		_route = UiKit.button("")
 		WardrobeTrim.button(_route)
 		_route.add_theme_color_override("font_color", QuestChart.SEA)
@@ -233,6 +236,8 @@ func hint_text() -> String:
 func _refresh() -> void:
 	if _run == null or not _window.visible or game == null:
 		return
+	if _chapter != null:
+		_chapter.results(_run, game)
 	_sync_route()
 	_sub.text = I18n.t(_run.def.display_name) + "  ·  " + _run.def.describe(_run.difficulty)
 	_values["Time"].text = _run.time_text()

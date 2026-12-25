@@ -2,15 +2,16 @@
 	"enabled": true,
 	"quest_lines": {
 		"slime_hunt": {
-			"offer": "I ordered a cart of flowers from the west wood. I got three slimes in a flowerpot. Could you clear the road for me?",
-			"active": "Mind your boots out west. The last carter came back in his socks.",
-			"ready": "The flower cart got through! Look at the petals, though. See that yellow dust?"
+			"offer": "My daughter is right here. Her shadow ran west with the flower cart! Three slimes wear lilies in the flowerpot. Chase them off and look for footprints.",
+			"active": "Try the nursery in the Spore Greenhouse. Mind your boots. The last carter came home in his socks.",
+			"ready": "The cart made it! Look at these petals. Little footprints, all the way to the edge. She was wearing shoes."
 		},
 		"trail_report": {
-			"offer": "That dust smells like the old greenhouse out west. Clear it out and tell the guard in Market Square what you found.",
-			"active": "See the clock above the market? The guard at the fountain is taking reports.",
-			"receiver": "The pollen is as far as the fountain. I need word from inside the greenhouse before I can open the road.",
-			"ready": "All clear? Good. I'll lift the roadblock. Take these two bottles, the flower seller insisted."
+			"found": "Seventeen! That's my girl's number. You found her tag already. Please take it straight to the guard at the fountain.",
+			"offer": "The trail ends beneath the glass dome. Find out what Strangler is guarding. The guard at the fountain keeps our return records.",
+			"active": "A brass tag belongs at the gate. Tell the guard at the fountain if you find one in the greenhouse.",
+			"receiver": "The west road stays closed until we hear from the greenhouse. Look beneath Strangler's roots.",
+			"ready": "Tag seventeen? I hung its twin here myself. I'll lift the roadblock. The bell wire runs through the old sawmill."
 		},
 		"gel_for_the_smith": {
 			"offer": "Hear the rattle in this hilt? Three lumps of slime jelly will set it tight. I pay by the batch.",
@@ -26,15 +27,15 @@
 			"active": "If you see a tusk coming, step aside. I can mend steel. Bones are another matter."
 		},
 		"ruins_sweep": {
-			"offer": "Ogres took the road through the Hive Ruins at dawn. Push them back. I'll hold the gate.",
-			"active": "We can see the tower again. Give the patrol a little longer to regroup.",
-			"ready": "The patrol came home. Every last one. Their captain asked me to give you this book."
+			"offer": "The sawmill bell went quiet at dawn. Steelrender cut the wire in the Hive Ruins. Find the other end.",
+			"active": "Follow the cart ruts to the Hive Ruins. When the sickles cross, step out of their path.",
+			"ready": "Feel that tug? Someone is pulling from underground. Three short, one long. The nursery distress call."
 		},
 		"tower_pass": {
-			"offer": "Take the jelly to the north quarter. Break the barrels on the way. The guard there has my seal.",
-			"active": "North quarter, past the fountain. They keep the pass book up there.",
-			"receiver": "I have your name here. Finish the check and we'll see about that pass.",
-			"ready": "Seal matches. Leave the jelly here and go on through."
+			"offer": "The wire leads into the Root Labyrinth. Drive Coilroot off the beds. Take the roll to the guard up north.",
+			"active": "The roots are holding people up. Watch where you strike. Our clerk in the North Quarter will count them home.",
+			"receiver": "Seventeen is still missing. The page is warm. Find Coilroot beneath the mother tree.",
+			"ready": "Seventeen is home. The girl waved, then her shadow waved back. Here is your pass. Look at the stamp on the back."
 		},
 		"path_of_the_blade": {
 			"offer": "A blade should stop where you mean it to. Clear the greenhouse, then tell me which cuts you could have spared.",
@@ -217,6 +218,7 @@
 		"t2": "res://assets/atlas/t2.png",
 		"wm": "res://assets/atlas/wm.png",
 		"cards": "res://assets/atlas/cards.png",
+		"coilroot": "res://assets/monsters/sylvana/coilroot.png",
 		"m1": "res://assets/atlas/m1.png",
 		"m2": "res://assets/atlas/m2.png",
 		"m3": "res://assets/atlas/m3.png",
@@ -239,6 +241,11 @@
 		"sky_gate": {"sheet": "t2", "rect": [839, 3, 830, 464], "wall": 303},
 		"ember_gate": {"sheet": "t2", "rect": [3, 474, 830, 464], "wall": 295},
 		"barren_gate": {"sheet": "t2", "rect": [839, 474, 830, 464], "wall": 295}
+	},
+	"chapter_light": {
+		"forest_trail": {"boss": "fff1d8", "elite": "ecf3ff"},
+		"thunder_ruins": {"base": "efc895", "boss": "eba66b"},
+		"root_labyrinth": {"base": "a6d6ce", "boss": "7dbdc3"}
 	},
 	"dungeons": {
 		"echo_gorge": {
@@ -332,14 +339,14 @@
 	"enemies": {
 		"sylvana": {
 			"ogre": {"sheet": "m3", "rect": [11, 52, 374, 392], "height": 246, "left": true, "name": "Hollowbark"},
-			"slime": {"sheet": "m2", "rect": [44, 49, 317, 383], "height": 171, "left": true, "name": "Sporeling"},
+			"slime": {"sheet": "m2", "rect": [44, 49, 317, 383], "height": 171, "left": true},
 			"sporeling": {"sheet": "m2", "rect": [44, 49, 317, 383], "height": 158, "left": true},
 			"strangler": {"sheet": "m1", "rect": [8, 17, 362, 456], "height": 313, "left": true},
 			"steelrender": {"sheet": "m1", "rect": [1161, 506, 370, 494], "height": 316, "left": true},
 			"web_weaver": {"sheet": "m2", "rect": [1144, 579, 380, 378], "height": 157, "left": true, "name": "Silk Lantern Moth"},
 			"root_guard": {"sheet": "m3", "rect": [11, 52, 374, 392], "height": 243, "left": true},
 			"mud_king": {"sheet": "m3", "rect": [1156, 546, 369, 433], "height": 307, "left": true},
-			"coilroot": {"sheet": "m1", "rect": [8, 17, 362, 456], "height": 330, "left": true}
+			"coilroot": {"sheet": "coilroot", "rect": [0, 0, 1040, 980], "height": 330, "left": true}
 		},
 		"ignis": {
 			"ogre": {"sheet": "m3", "rect": [389, 36, 369, 409], "height": 246, "left": true, "name": "Walking Furnace"},

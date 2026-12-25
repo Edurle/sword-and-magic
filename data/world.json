@@ -18,6 +18,10 @@
 			"dungeons": [
 				{
 					"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52],
+					"opening": {
+						"nursery": ["slime", "slime", "slime"], "pump": ["snare_vine", "spore_moth"],
+						"elite": "snare_vine", "event": "rest_stop", "minions": ["spore_moth"]
+					},
 					"picture": "res://assets/world/sylvana/forest_trail.png",
 					"desc": "An old research institute under a broken glass dome, its flower beds long since turned carnivorous.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }],

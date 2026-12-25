@@ -10,6 +10,9 @@ extends RefCounted
 ## 通关以后人物还能在地牢里走动、捡东西: 记录接着记, 每次改动发 changed, 结算画面跟着变。
 ## 什么时候换一份新的(再打一次 / 换地点 / 地牢原地重新 build)是 Game 的事
 
+## 仅记录本次温室旅程中是否翻过值班簿，不往背包或存档塞任务道具。
+var read_ledger := false
+
 signal changed
 
 var def: GameData.DungeonDef

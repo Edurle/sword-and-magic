@@ -105,6 +105,7 @@ var _talk_leave: Button
 var _npc: Prop = null
 
 # ---- 放弃的确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板
+var _skip_ids: Array[String] = []
 var _confirm: Control
 var _confirm_title: Label
 var _confirm_name: Label
@@ -334,6 +335,22 @@ func _sync_past_button() -> void:
 
 ## Finish past quests: 过了等级的主线一个一个完成掉(发奖)。物品栏满了停在那一个, 写原因
 func _on_catch_up() -> void:
+	if _illustrated:
+		_skip_ids = _past_ids()
+		if not _skip_ids.is_empty():
+			_write_confirm()
+			_confirm.show()
+			_sync_pin()
+		return
+	_finish_past()
+
+func _past_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for quest in game.player.quests.past_quests(game.player):
+		ids.append(quest.id)
+	return ids
+
+func _finish_past() -> void:
 	var n: int = game.player.quests.catch_up(game.player)
 	if n > 0:
 		_flash(I18n.f("Finished past quests  x%d", [n]), UiKit.GOOD)
@@ -487,7 +504,7 @@ func _empty_text() -> String:
 ## 一个任务的目标够了几个 / 一共几个
 func _goals_text(q: QuestDef) -> String:
 	if _illustrated:
-		if game.player.quests.is_past(q, game.player):
+		if game.player.quests.waives_goals(q, game.player):
 			return I18n.t("Ready")
 		if q.goals.size() == 1:
 			return "%d / %d" % [game.player.quests.progress_of(q, 0, game.player), q.goals[0].need()]
@@ -623,6 +640,14 @@ func _ask_abandon() -> void:
 
 ## 确认框的字
 func _write_confirm() -> void:
+	if not _skip_ids.is_empty():
+		_confirm_title.text = I18n.t("Skip these story quests?")
+		_confirm_name.text = I18n.f("Finish past quests  x%d", [_skip_ids.size()])
+		_confirm_name.add_theme_color_override("font_color", QuestTrim.GREEN)
+		_confirm_hint.text = I18n.t("This grants their rewards and skips the remaining investigation and dialogue. Cancel to keep playing the story.")
+		_confirm_yes.text = I18n.t("Skip story")
+		_confirm_cancel.text = I18n.t("Cancel")
+		return
 	if _pending == null:
 		return
 	_confirm_title.text = I18n.t("Abandon this quest?")
@@ -634,12 +659,19 @@ func _write_confirm() -> void:
 
 ## 不放弃了
 func cancel_confirm() -> void:
+	_skip_ids.clear()
 	_confirm.visible = false
 	_pending = null
 	_sync_pin()
 
 ## 确认了: 那个任务还接着才放弃(开着的时候已经交了 / 放弃过就不办)
 func _confirm_go() -> void:
+	if not _skip_ids.is_empty():
+		var current := _past_ids() == _skip_ids
+		cancel_confirm()
+		if current:
+			_finish_past()
+		return
 	var q := _pending
 	cancel_confirm()
 	if q == null or game == null or not game.player.quests.abandon(q.id):
@@ -861,8 +893,7 @@ func open_talk(npc: Prop) -> void:
 		_talk_status.hide()
 	_npc = npc
 	_window.visible = false
-	_confirm.visible = false
-	_sync_pin()
+	cancel_confirm()
 	_talk_selected = ""
 	_talk_status.text = ""
 	_status_time = 0.0

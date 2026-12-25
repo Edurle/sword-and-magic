@@ -264,6 +264,11 @@ func _build_room(c: Vector2i) -> Room:
 		r.event_state = _event_states[c]
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
+	# 温室首访只给前进方向点灯，门锁仍由清房状态控制。
+	if plan != null and plan.sequence >= 0:
+		for door in layout.doors_from(c):
+			if layout.room(door.to).sequence == plan.sequence + 1:
+				r.arena.guide_dir = door.dir
 	# 清空过的房间重新建的时候不刷怪: 把它当初用的怪物值还给它(HUD 显示用)
 	if r.had_monsters:
 		_points[c] = r.points_used

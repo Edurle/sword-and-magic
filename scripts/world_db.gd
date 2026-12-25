@@ -71,6 +71,8 @@ extends RefCounted
 ##           traps 可选: 普通房间允许的陷阱(和 DNF 的地刺一样, 表在 data/traps.json, 见 TrapDB / Trap), 写法同 breakables; 不写 = 这个地牢没有陷阱。
 ##                      陷阱不挡路、不计入清房, 只伤人物这一边的实体
 ##           trap_count 可选: 每个单元摆几个陷阱, [最少, 最多](整数, 都 >= 0, 最少 <= 最多), 不写 [0, 1]。起点房 / 奇遇房不摆; 摆在哪儿见 Room._place_traps
+##           opening 可选: 孢子温室首访六房。nursery、pump 是普通怪 id 数组，elite、event 分别是精英、事件 id，
+##             minions 是首领随从 id 数组。只从本地牢的对应表里选，整段有误时仍按随机布局开局。
 ##           events 可选: 奇遇房里允许出哪些事件(和 DNF 的歇脚点 / 宝箱一样, 表在 data/events.json, 见 EventDB), 写法同 breakables:
 ##                       每一项 {"id": 事件的 id, "weight": 抽签的权重(> 0 的数, 不写 1)}; 不写 = 这个地牢的奇遇房里什么都没有。
 ##                       一个奇遇房第一次建的时候按权重抽一件摆在房间正中(GameData.DungeonDef.roll_event_room); 它不是怪, 不计入清房
@@ -413,7 +415,7 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 ## index = 这个地牢在它所属的区域里排第几个(从 0 起): 不写 map_at 时按它摆到那条之字形的路上
 static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameData.DungeonDef:
 	_check_keys(raw, ["id", "name", "level", "rooms", "grid", "map_at", "picture", "desc", "unlock", "monster_budget", "monsters", "elites", "elite_count", "elite_rooms", "event_rooms", "boss", "boss_minions",
-		"breakables", "breakable_count", "events", "bg", "bgm", "obstacles", "traps", "trap_count"], "地牢 %s" % str(raw))
+		"breakables", "breakable_count", "events", "opening", "bg", "bgm", "obstacles", "traps", "trap_count"], "地牢 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("%s 的 dungeons 里: 地牢要有 id: %s" % [region, str(raw)])
@@ -466,6 +468,12 @@ static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameD
 	d.boss_minions = _parse_spawns(raw.get("boss_minions", []), "%s 的 boss_minions" % where)
 	d.breakables = _parse_entries(raw.get("breakables", []), "%s 的 breakables" % where, BreakableDB.has, "可破坏物")
 	d.events = _parse_entries(raw.get("events", []), "%s 的 events" % where, EventDB.has, "事件")
+	if raw.has("opening"):
+		var problem := _opening_error(d, raw["opening"])
+		if problem == "":
+			d.opening = raw["opening"].duplicate(true)
+		else:
+			_fail("%s 的 opening: %s" % [where, problem])
 	# 画面 / 配乐 / 障碍物 / 陷阱(任务 44): 都是可选的, 不写 = 程序画的 / 默认的
 	d.bg = Art.parse_room_choice(raw.get("bg"), "%s 的 bg" % where, _fail, Art.parse_backdrop) if raw.has("bg") else {}
 	d.bgm = Art.parse_room_choice(raw.get("bgm"), "%s 的 bgm" % where, _fail, AudioDB.parse_music) if raw.has("bgm") else {}
@@ -482,6 +490,23 @@ static func _parse_dungeon(raw: Dictionary, region: String, index: int) -> GameD
 	_check_affordable(d, where)
 	_dungeons[id] = d
 	return d
+
+## 首访也用地牢自己已校验的候选表，普通怪、精英、事件、随从不能混用。
+static func _opening_error(d: GameData.DungeonDef, plan: Variant) -> String:
+	if d.id != "forest_trail" or d.room_count != 6 or d.boss == "":
+		return "只适用于设有首领的六房温室"
+	var pools := {"nursery": d.monsters, "pump": d.monsters, "elite": d.elites, "event": d.events, "minions": d.boss_minions}
+	if not plan is Dictionary or plan.size() != pools.size() or not plan.has_all(pools.keys()):
+		return "需要且只接受 nursery、pump、elite、event、minions"
+	for slot: String in pools:
+		var ids: Variant = [plan[slot]] if slot in ["event", "elite"] else plan[slot]
+		if not ids is Array or (ids.is_empty() and slot != "minions"):
+			return "%s 需要怪物列表" % slot
+		var candidates: Array = pools[slot].map(func(entry: GameData.SpawnDef) -> String: return entry.id)
+		for id in ids:
+			if not id is String or id not in candidates:
+				return "%s 的候选表里没有 %s" % [slot, str(id)]
+	return ""
 
 ## 地牢的刷怪表会不会让普通房间什么都刷不了: 离起点房最近的那一段(from 最小的那些怪)里最便宜的一种要放得进一个单元的怪物值,
 ## 不然那种深度上一格的普通房间是空的(门开着), 报错。更深的段里前面这些怪照样出、候选只多不少, 所以只要最靠前的一段放得下,

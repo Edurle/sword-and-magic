@@ -217,7 +217,7 @@ func enter_town() -> void:
 	var def := TownDB.start_town()
 	_go(_make_map.bind(def, _town_arrival_cell(def)), _town_spawn, I18n.t(def.display_name), I18n.t("TOWN"))
 
-## 开始一个地牢。layout = null 时按地牢的定义随机生成布局; difficulty = null 时不按难度加强怪物
+## 开始一个地牢。layout = null 时普通温室首访按 opening 编排，其余按地牢定义随机生成布局; difficulty = null 时不按难度加强怪物
 ## (从大地图进来的一定带着难度; 不传的只有测试 / 截图)。之后回城时站在城镇里通往它所属区域的那扇门前。
 ## 区域 / 地牢还锁着(等级不够 / 要通关的地牢还没通关)时不进, 返回 false; 测试 / 截图自己拼的、不在配置里的地牢没有条件。返回进没进成
 func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null, difficulty: GameData.DifficultyDef = null) -> bool:
@@ -702,6 +702,8 @@ func _make_dungeon(def: GameData.DungeonDef, layout: DungeonLayout, difficulty: 
 	d.camera = camera
 	d.def = def
 	d.difficulty = difficulty
+	if layout == null and FirstChapter.use_opening(self, def, difficulty):
+		layout = FirstChapter.greenhouse(def)
 	d.initial_layout = layout
 	d.room_count = def.room_count
 	d.grid_size = def.grid_size

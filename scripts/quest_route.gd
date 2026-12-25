@@ -45,7 +45,8 @@ static func resolve(game: Game, id: String) -> QuestRoute:
 			elif g.type == QuestGoal.Type.CLEAR and g.id != "":
 				result.dungeon = WorldDB.dungeon(g.id)
 			else:
-				result.dungeon = _recommend(game, g)
+				# 苗床有固定的三只目标。等级再高也不用去别的大陆碰运气。
+				result.dungeon = WorldDB.dungeon("forest_trail") if q.id == "slime_hunt" else _recommend(game, g)
 				result.suggested = result.dungeon != null
 			if result.npc != "" or result.dungeon != null:
 				result.goal = g

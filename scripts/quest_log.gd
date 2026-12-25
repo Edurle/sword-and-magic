@@ -7,11 +7,11 @@ extends RefCounted
 ## 规则:
 ##   - 终身的计数 counters: 一辈子打死过多少只某种怪、通关过多少次某个地牢……(键见 QuestGoal.key)。成就看的就是它, 进存档
 ##   - 任务的进度 = 接了之后的差: 接任务的时候每个目标把它看的那一笔计数抄一份, 进度 = 现在的 − 那时的。接之前打的不算(和 DNF 一样);
-##     collect 看现在的物品栏、level 看现在的等级, 这两种不看计数
+##     首章主线的 clear 例外，直接看终身通关计数。collect 看现在的物品栏，level 看现在的等级
 ##   - 接(accept): 等级够、requires 都完成过、一次性的没完成过、每日的今天没完成过、同时接着的没到上限(QuestDB.max_active / max_side_active)。
 ##     主线接上就追踪(追踪着的没到 track_max)
 ##   - 目标都够了 = 能交(is_ready)。auto 的当场交并发奖; 别的回 turn_in 那个 NPC 那儿交(complete)。
-##     主线过了等级(is_past: 人物等级 >= 任务等级 + QuestDB.past_after)不看目标就能交
+##     主线过了等级可主动补完。首章正常交付仍需达成目标
 ##   - 交: collect 的东西从物品栏里拿走(keep 的不拿)、发奖(经验可能连着升级 / 金币 / 特性点数 QP / 道具)。东西不够 / 奖励的道具放不下交不了, 返回原因、什么都不改。
 ##     交成了记一笔 quest 计数(成就用); 一次性的从此不能再接, 每日的记下是哪个重置日完成的
 ##   - 转职 / 觉醒(和 DNF 一样只走任务): 任务的 advance 是交了它转成哪一档职业。接不了另一条路的(现在的职业转不到它, can_accept 里查),
@@ -88,6 +88,9 @@ func check(player: Player) -> void:
 ## 第 i 个目标现在到了多少(不超过它要的数)。不看计数的两种(collect / level)要有人: 没人按 0 算
 func progress_of(q: QuestDef, i: int, player: Player) -> int:
 	var g := q.goals[i]
+	# 先探过首章关卡，再接到调查也算数。只认真实通关事件，不借用空房的难度解锁。
+	if g.type == QuestGoal.Type.CLEAR and FirstChapter.includes(q):
+		return clampi(count(g.key()), 0, g.need())
 	var n := 0
 	match g.type:
 		QuestGoal.Type.COLLECT:
@@ -109,18 +112,22 @@ func progress(id: String, player: Player) -> PackedInt32Array:
 		out.append(progress_of(q, i, player))
 	return out
 
-## 接着的任务, 每个目标都够了吗(没接着 = 没有)。主线过了等级的不看目标
+## 首章故事保留正常目标。高等级角色仍可主动在手册补完。
+func waives_goals(q: QuestDef, player: Player) -> bool:
+	return is_past(q, player) and not FirstChapter.includes(q)
+
+## 接着的任务，每个目标都够了吗
 func is_ready(q: QuestDef, player: Player) -> bool:
 	if q == null or not active.has(q.id):
 		return false
-	if is_past(q, player):
+	if waives_goals(q, player):
 		return true
 	for i in q.goals.size():
 		if progress_of(q, i, player) < q.goals[i].need():
 			return false
 	return true
 
-## 这个主线任务过了等级了吗(人物的等级比它的等级高出 past_after 以上): 过了就不用管目标, 能直接交,
+## 这个主线任务过了等级了吗(人物的等级比它的等级高出 past_after 以上): 过了可以用手册补完,
 ## "完成过去的任务"也会完成它。别的东西(不是主线 / 没有人)都是没过
 func is_past(q: QuestDef, player: Player) -> bool:
 	return q != null and q.kind == QuestDef.Kind.MAIN and player != null and player.level >= q.level + QuestDB.past_after
@@ -228,17 +235,20 @@ func times_done(id: String) -> int:
 	return int(done.get(id, 0))
 
 # ---------------------------------------------------------------- 交
-## 交一个接着的任务: 目标都够了(主线过了等级的不用管目标)才交得成, 返回 ""。
+## 交一个接着的任务: 目标都够了(主动补完时可跳过目标)才交得成, 返回 ""。
 ## collect 的东西不够(没过等级的时候)、奖励的道具物品栏放不下: 什么都不改, 返回原因(已翻译)。
 ## 交成了: 拿走 collect 的东西(keep 的不拿), 发奖, 记完成, 发 quest_completed; 转职 / 觉醒的任务在这之后才转职(报信的次序: 交了任务、
 ## 得了什么, 然后才是"转职为 ..."), 最后发 changed
 func complete(id: String, player: Player) -> String:
+	return _complete(id, player, false)
+
+func _complete(id: String, player: Player, catching_up: bool) -> String:
 	var q := QuestDB.quest(id)
 	if q == null or not active.has(id):
 		return I18n.t("No such quest")
 	if player == null:
 		return I18n.t("Objectives not met")
-	var past := is_past(q, player)
+	var past := is_past(q, player) if catching_up else waives_goals(q, player)
 	if not past:
 		for i in q.goals.size():
 			if progress_of(q, i, player) < q.goals[i].need():
@@ -319,7 +329,7 @@ func catch_up(player: Player) -> int:
 		var begun := not active.has(q.id)
 		if begun:
 			_begin(q)   # 没接着的: 先替它接着(交的时候按"接着的"走)
-		if complete(q.id, player) != "":
+		if _complete(q.id, player, true) != "":
 			if begun:
 				active.erase(q.id)   # 刚才只是替它接着的, 没交成: 不算接着
 			break
