@@ -595,7 +595,7 @@ func _test_sigils_config() -> void:
 	_check(rules.room_for(0) and rules.room_for(3) and not rules.room_for(4) and not rules.can_burst(0) and not rules.can_burst(1) and rules.can_burst(2) and rules.can_burst(5),
 		"SIGIL RULES: room for a fourth sigil but not a fifth; the powerful spell will not go with fewer than two sigils, two or more will do")
 
-	# --- 她的五个占位技能: 四发带属性的飞行物(魔法伤害、跟施放速度)在技能树的第 6 行, 强力法术在最右边; 别的人物看不到, 别人的清单不变
+	# --- 五个纹章技能: 四发带属性的飞行物(魔法伤害、跟施放速度)在技能树的第 6 行, 强力法术在最右边; 别的人物看不到, 别人的清单不变
 	var wanted := {"ember_bolt": "fire", "frost_bolt": "ice", "spark_bolt": "light", "shadow_bolt": "dark"}
 	var bolts := true
 	for id in wanted:
@@ -604,11 +604,11 @@ func _test_sigils_config() -> void:
 			and not def.bursts_sigils and not def.costs_special() and def.pos.y == 5 and def.req_level == 1 and def.requires.is_empty()
 	var burst := SkillDB.skill("sigil_burst")
 	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.elements.is_empty() and not burst.costs_special() and int(burst.mp.at(1)) == 60
-		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 19
+		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 23
 		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", false, "aura_burst", false, "saint_edge", false])
 		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
 		and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("archer").size() == 14 and SkillDB.skills_for("steamwright").size() == 14,
-		"SIGIL CONFIG: the sorceress's five placeholder spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five and her six task-66 spells on rows 7 / 8, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
+		"SIGIL CONFIG: the sorceress's five sigil spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five and ten other spells on rows 7 / 8, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
 
 	# --- 要消耗职业专属资源的技能只对有那种资源的职业开: 女巫师没有特殊能力条, 看不到、学不了要消耗它的通用技能 Aura Burst; 别人也学不了强力法术
 	var aura := SkillDB.skill("aura_burst")
@@ -1047,9 +1047,9 @@ func _test_sigils_ui() -> void:
 	# --- 强力法术放出来: 头顶报组合, 那一排清空
 	var went := player.try_cast(4)
 	await _step(2)
-	var burst_text: FloatingText = _floating_node(main, "Sigil burst  ·  Fire  ·  Dark")
+	var burst_text: FloatingText = _floating_node(main, "Afterglow  ·  Fire  ·  Dark")
 	_check(went and burst_text != null and burst_text.color == UiKit.KEY and burst_text.font_size == 18 and strip.sigils.is_empty(),
-		"SIGIL UI: the powerful spell floats the mix it spent - Sigil burst  ·  Fire  ·  Dark in gold - and the strip is empty again  [%s / %d]" % [str(went), int(player.mp)])
+		"SIGIL UI: the powerful spell floats the mix it spent - Afterglow  ·  Fire  ·  Dark in gold - and the strip is empty again  [%s / %d]" % [str(went), int(player.mp)])
 	await _until(func() -> bool: return player.state != Entity.State.ATTACK, 60)
 	# --- 纹章不够按了: 红字
 	player.skills.reset_cooldowns()
@@ -1063,7 +1063,7 @@ func _test_sigils_ui() -> void:
 	await _press("toggle_skills")
 	await _step(2)
 	_check(skills_ui.tree_ids().has("sigil_burst") and skills_ui.tree_ids().has("spark_bolt") and skills_ui.tree_slot("aura_burst") == null and skills_ui.tree_slot("ember_bolt") != null
-		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 352.0), "SIGIL UI: her skill tree holds the five placeholder spells and her six task-66 spells on three compact rows (304 x 352) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
+		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 352.0), "SIGIL UI: her skill tree holds the five sigil spells and ten other spells on three compact rows (304 x 352) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
 	skills_ui.reveal("sigil_burst")
 	await _step(2)
 	_check(skills_ui._tree_scroll.scroll_vertical == 0, "SIGIL UI: after removing empty rows the powerful spell is in view without scrolling")
@@ -1086,7 +1086,7 @@ func _test_sigils_ui() -> void:
 	player.gain_sigil(0)
 	var zh_cast := player.try_cast(4)
 	await _step(2)
-	_check(zh_tip and zh_cast and _floating_node(main, "纹章爆发  ·  火 x2") != null and player.class_title() == "女巫师",
+	_check(zh_tip and zh_cast and _floating_node(main, "复写  ·  火 x2") != null and player.class_title() == "女巫师",
 		"SIGIL UI: in Chinese the tooltip's Sigil row, the floating mix (two of a kind: the count stays x2) and the class name follow  [%s / %d]" % [str(rows), int(zh_cast)])
 	I18n.set_locale("en")
 	await _step(2)

@@ -17,6 +17,26 @@ const flash = [1, 2, 3, 4, 6, 8, 11, 14];
 const cycle = Array.from({length: 12}, (_, i) => 2 * i);
 const flight = [4, 5, 6, 7, 8, 7, 6, 5];
 const effects = {
+  // 星图师。四枚小弹和暗月随判定移动，雷环与余烬跟随区域的寿命。
+  cinder: ["missile", 160, flight, {shape: 0, color: "#fa5030", angle: 0, seed: 8}],
+  icicle: ["missile", 160, flight, {shape: 1, color: "#67dcff", angle: 0, seed: 3}],
+  arcbolt: ["missile", 160, flight, {shape: 1, color: "#ffda52", angle: 0, seed: 6}],
+  wisp: ["missile", 160, flight, {shape: 0, color: "#9e51e0", angle: 0, seed: 15}],
+  winter: ["ice", 320, burst, {shape: 0, color: "#53bce7", angle: 0}],
+  flare: ["explosion", 320, burst, {shape: 1, color: "#f35432", force: 81, angle: 0}],
+  orbit: ["sigil-loop", 320, cycle, {shape: 0, color: "#f4b747", angle: 0}],
+  eclipse: ["orb-loop", 256, cycle, {shape: 1, color: "#9340cb", force: 85, angle: 0}],
+  storm: ["lightning", 256, burst, {shape: 1, color: "#ffce56", angle: 0}],
+  gloam: ["hit", 192, spark, {shape: 2, color: "#b760ef", force: 73, angle: 0}],
+  coal: ["flame-loop", 256, cycle, {shape: 0, color: "#e45937", angle: 0}],
+  echo: ["ring", 320, burst, {shape: 1, color: "#bd71e9", angle: 0}],
+  steam: ["ring", 320, burst, {shape: 0, color: "#8fdedc", angle: 0, force: 88}],
+  noon: ["explosion", 320, burst, {shape: 2, color: "#ff933a", angle: 0, force: 89}],
+  glacier: ["ice", 320, burst, {shape: 2, color: "#7cbef2", angle: 0}],
+  midnight: ["ring", 320, burst, {shape: 2, color: "#7a65da", angle: 0}],
+  plasma: ["lightning", 320, burst, {shape: 2, color: "#b983ff", angle: 0}],
+  polaris: ["ring", 384, stroke, {shape: 1, color: "#ba7ddd", force: 92, angle: 0}],
+
   hook: ["slash", 320, stroke, {shape: 0, angle: 19, color: "#c4353d", reverse: true, seed: 14, force: 73}],
   parting: ["slash", 320, stroke, {shape: 1, angle: 17, color: "#f37735", seed: 5}],
   fault: ["rock", 320, burst, {color: "#cf5430", angle: 0, force: 92}],
@@ -66,7 +86,11 @@ const icons = {
   boiler_ram: ["piston", "M9 44 L38 30 L55 68 L27 81 Z M40 22 L60 13 L85 61 L63 73 Z M73 18 L89 28 L79 34 Z"],
   magnet_core: ["coil", "M11 37 L38 10 L50 24 L26 49 Q24 77 49 70 L72 45 L86 58 L60 85 Q8 96 11 37 M67 5 L48 43 L61 41 L51 63 L81 26 L68 28 Z"],
   rivet_salvo: ["salvo", "M6 44 L40 11 L55 9 L52 24 L17 55 Z M26 62 L60 28 L76 25 L72 40 L37 72 Z M47 78 L78 48 L91 44 L89 57 L58 89 Z"],
-  pressure_cannon: ["boiler", "M6 62 L51 34 L66 60 L22 89 Z M47 23 L59 16 L83 59 L70 67 Z M71 17 L79 3 L80 22 Z M81 27 L95 25 L85 36 Z"]
+  pressure_cannon: ["boiler", "M6 62 L51 34 L66 60 L22 89 Z M47 23 L59 16 L83 59 L70 67 Z M71 17 L79 3 L80 22 Z M81 27 L95 25 L85 36 Z"],
+  frost_step: ["winter", "M6 51 L36 24 L34 39 L57 34 L72 6 L76 34 L93 41 L67 49 L47 77 L46 53 L32 56 L30 72 Z M15 78 L33 72 L27 87 Z"],
+  falling_sun: ["flare", "M9 71 Q16 46 32 46 L85 6 L56 57 L89 37 Q74 77 51 83 Q27 92 9 71 M21 71 Q41 83 47 66 Q46 52 33 57 Z"],
+  thunder_orbit: ["orbit", "M50 4 L74 4 L52 36 L73 32 L28 91 L42 51 L24 55 Z M7 57 Q2 25 41 19 L33 29 Q14 33 7 57 M85 30 Q102 61 51 79 L64 65 Q81 58 85 30"],
+  moon_eater: ["eclipse", "M62 8 Q14 55 81 68 Q39 106 15 60 Q2 22 62 8 M71 13 L75 33 L93 37 L75 41 L70 58 L66 41 L48 36 L66 32 Z"]
 };
 
 function icon(atlas, size, color, path) {
@@ -126,6 +150,35 @@ function rain(frame, progress) {
   }
 }
 
+// 星图的八道光尖从同一落点张开，保持地面和施法者清晰可见。
+function star(frame, index, count) {
+  const c = frame.getContext("2d");
+  const t = index / count;
+  c.save();
+  c.translate(frame.width / 2, frame.height / 2);
+  const r = (0.26 + 0.71 * Math.sin(Math.min(1, t * 3) * Math.PI / 2)) * frame.width / 2;
+  c.globalAlpha = Math.min(1, (1 - t) * 1.45);
+  c.shadowColor = "#f2a8ff";
+  c.shadowBlur = 9;
+  c.lineJoin = "round";
+  for (let i = 0; i < 8; i++) {
+    const l = i % 2 ? 0.67 * r : r;
+    c.beginPath();
+    c.moveTo(0, -l * 0.31);
+    c.lineTo(-l * 0.074, -l * 0.54);
+    c.lineTo(0, -l);
+    c.lineTo(l * 0.074, -l * 0.54);
+    c.closePath();
+    c.fillStyle = i % 2 ? "#feffef" : "#ffe2a6";
+    c.fill();
+    c.strokeStyle = "#bc64c9";
+    c.lineWidth = 1.6;
+    c.stroke();
+    c.rotate(Math.PI / 4);
+  }
+  c.restore();
+}
+
 async function render() {
   const browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER});
   try {
@@ -134,15 +187,15 @@ async function render() {
       await page.addScriptTag({path: path.join(source, "src", mod + ".js")});
     }
     fs.mkdirSync(dest, {recursive: true});
-    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString()});
-    // 三职业各一行，格内留两像素间距。技能原图引用同一张图集的裁区。
+    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString()});
+    // 每个职业一行，格内留两像素间距。技能原图引用同一张图集的裁区。
     fs.mkdirSync(path.join(dest, "icons"), {recursive: true});
-    const grid = await page.evaluateHandle(() => {
+    const grid = await page.evaluateHandle(rows => {
       const canvas = document.createElement("canvas");
       canvas.width = 132 * 4;
-      canvas.height = 132 * 3;
+      canvas.height = 132 * rows;
       return canvas;
-    });
+    }, Math.ceil(Object.keys(icons).length / 4));
     for (const [name, [preset, size, frames, override]] of Object.entries(effects)) {
       const file = path.join(source, "examples", "fantasy-" + preset + ".json");
       const recipe = {...JSON.parse(fs.readFileSync(file, "utf8")).recipe, ...override};
@@ -159,6 +212,19 @@ async function render() {
         frames.forEach((n, i) => {
           FX.draw(frame, {...FX.initial, ...recipe}, n);
           if (name === "shower") rain(frame, i / frames.length);
+          if (["polaris", "steam", "echo", "midnight"].includes(name)) {
+            // 地面法阵留出中心，避免遮住脚点。
+            const layer = frame.getContext("2d");
+            const mask = layer.createRadialGradient(size/2, size/2, size*0.06, size/2, size/2, size*0.34);
+            mask.addColorStop(0, "#0000");
+            mask.addColorStop(1, "#000f");
+            layer.save();
+            layer.globalCompositeOperation = "destination-in";
+            layer.fillStyle = mask;
+            layer.fillRect(0, 0, size, size);
+            layer.restore();
+          }
+          if (name === "polaris") star(frame, i, frames.length);
           ctx.drawImage(frame, (i * size) % atlas.width, i >= frames.length / 2 ? size : 0);
         });
         if (path) grid.getContext("2d").drawImage(icon(atlas, size, recipe.color, path), x, y);

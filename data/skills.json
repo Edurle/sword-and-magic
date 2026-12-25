@@ -722,8 +722,48 @@
 			"fx": {"color": "#ffb24c", "size": 1.25, "hit": "@boiler"}
 		},
 		{
+			"id": "frost_step", "class": "sorceress", "name": "Frost Step", "type": "attack",
+			"desc": "Raise an ice crystal and step back. Slows movement and attacks for 3s.",
+			"magic": true, "element": "ice", "speed": "cast",
+			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [3, 6],
+			"icon": "res://assets/fx/arclight/icons/frost_step.tres",
+			"mp": 12, "cooldown": 6, "cast": {"anim": "attack_2", "duration": 0.49}, "lunge": -600, "cancel": true,
+			"hits": [{"fx": "@winter", "from": 0.11, "to": 0.31, "box": [0, 0, 268, 230], "area": {"rect": [0, -58, 268, 116]}, "damage": [84, 13], "knockback": 325, "stun": 0.31, "debuff": {"name": "Moonfrost", "time": 3, "stats": {"move_speed": -35, "attack_speed": -20}}}],
+			"fx": {"color": "#67ceff", "size": 1.1}
+		},
+		{
+			"id": "falling_sun", "class": "sorceress", "name": "Falling Sun", "type": "attack",
+			"desc": "Detonate fire ahead of you. Launches light enemies and burns for 3s.",
+			"magic": true, "element": "fire", "speed": "cast",
+			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [4, 6],
+			"icon": "res://assets/fx/arclight/icons/falling_sun.tres",
+			"mp": 17, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.59},
+			"hits": [{"kind": "field", "pulse_only": true, "fx": "@flare", "from": 0.3, "time": 0.12, "interval": 0.5, "radius": [167, 89], "damage": [132, 21], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "reach": 352, "launch": 708, "ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": [8, 2]}}],
+			"fx": {"color": "#ff8058", "size": 1.1}
+		},
+		{
+			"id": "thunder_orbit", "class": "sorceress", "name": "Thunder Orbit", "type": "attack",
+			"desc": "Walk with a ring of lightning that strikes four times. Grants one Light sigil in total.",
+			"magic": true, "element": "light", "speed": "cast",
+			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [3, 7],
+			"icon": "res://assets/fx/arclight/icons/thunder_orbit.tres",
+			"mp": 19, "cooldown": 10, "cast": {"anim": "attack_2", "duration": 0.46},
+			"hits": [{"kind": "field", "pulse_only": true, "fx": "@sigil", "from": 0.16, "time": 1.88, "interval": 0.5, "radius": [212, 90], "damage": [46, 8], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "follow": true, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 24, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.48, 0.66]}}],
+			"fx": {"color": "#ffcf54", "size": 1.1, "hit": "@storm"}
+		},
+		{
+			"id": "moon_eater", "class": "sorceress", "name": "Moon Eater", "type": "attack",
+			"desc": "Send a dark moon through the line. Reduces magic defense for 4s.",
+			"magic": true, "element": "dark", "speed": "cast",
+			"max_rank": 5, "req_level": 5, "req_sp": 35, "requires": [], "pos": [4, 7],
+			"icon": "res://assets/fx/arclight/icons/moon_eater.tres",
+			"mp": 20, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.57},
+			"hits": [{"kind": "shot", "fx": "@sigil", "visual": {"sheet": "res://assets/fx/arclight/eclipse.png", "frame": [256, 256], "fps": 26, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.05, 1.05]}, "from": 0.23, "speed": 891, "range": 1070, "box": [-76, 10, 152, 181], "area": {"rect": [-76, -50, 152, 100]}, "damage": [138, 22], "knockback": 155, "hitstop": 0.035, "stun": 0.34, "debuff": {"name": "Moon Shadow", "time": 4, "stats": {"mdef": [-14, -2]}}}],
+			"fx": {"color": "#b084f4", "size": 1.1, "hit": "@gloam"}
+		},
+		{
 			"id": "ember_bolt", "name": "Fire Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast",
-			"desc": "Placeholder spell of fire: a mote of flame shot straight ahead. Casting it leaves a Fire sigil on the caster.",
+			"desc": "Fire a piercing Fire bolt and gain one Fire sigil.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 5,
@@ -734,14 +774,14 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/cinder.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [0.93, 0.66]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#ff7a4a", "size": 1.0 }
 		}
 ,
 		{
 			"id": "frost_bolt", "name": "Frost Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "ice", "speed": "cast",
-			"desc": "Placeholder spell of ice: a shard of frost shot straight ahead. Casting it leaves an Ice sigil on the caster.",
+			"desc": "Fire a piercing Ice bolt and gain one Ice sigil.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 5,
@@ -752,14 +792,14 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/icicle.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.24, 0.75]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#6ad0ff", "size": 1.0 }
 		}
 ,
 		{
 			"id": "spark_bolt", "name": "Spark Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "light", "speed": "cast",
-			"desc": "Placeholder spell of lightning: a spark shot straight ahead. Casting it leaves a Light sigil on the caster.",
+			"desc": "Fire a piercing Light bolt and gain one Light sigil.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 5,
@@ -770,14 +810,14 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/arcbolt.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.36, 0.56]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
 			"fx": { "color": "#ffe066", "size": 1.0 }
 		}
 ,
 		{
 			"id": "shadow_bolt", "name": "Shadow Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "dark", "speed": "cast",
-			"desc": "Placeholder spell of dark: a dart of shadow shot straight ahead. Casting it leaves a Dark sigil on the caster.",
+			"desc": "Fire a piercing Dark bolt and gain one Dark sigil.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 5,
@@ -788,19 +828,30 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/wisp.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.0, 0.82]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
 			],
-			"fx": { "color": "#c08cff", "size": 1.0 }
+			"fx": { "hit": "@gloam", "color": "#c08cff", "size": 1.0 }
 		}
 ,
 		{
 			"id": "sigil_burst", "name": "Sigil Burst", "type": "attack", "class": "sorceress", "magic": true, "burst": true, "speed": "cast",
-			"desc": "Placeholder for the powerful spell: it spends a lot of MP and every sigil held on one blast around the caster, and takes at least 2 sigils to go off. What each mix of sigils does is designed later.",
+			"desc": "Spend all sigils. Two matching sigils repeat the blast. Two elements combine. Four different elements call the Eighth Star.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 10,
 			"requires": [],
 			"pos": [4, 5],
+			"weave_bonus": 15,
+			"weaves": {
+				"same": {"name": "Reprise", "desc": "Repeat the same element at the original spot after 0.65s.", "hit": {"kind": "field", "pulse_only": true, "fx": "@echo", "time": 0.93, "interval": 0.65, "radius": [270, 122], "damage": [158, 24], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 22, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.87, 0.78]}}},
+				"fire+ice": {"name": "Steam Halo", "desc": "Fire and Ice push nearby enemies away.", "hit": {"kind": "field", "pulse_only": true, "fx": "@steam", "time": 0.12, "interval": 0.5, "radius": [320, 136], "damage": [220, 32], "knockback": 970, "stun": 0.22, "hitstop": 0.02}},
+				"fire+light": {"name": "Solar Flare", "desc": "Fire and Light strike a small area for heavy damage.", "hit": {"kind": "field", "pulse_only": true, "fx": "@noon", "time": 0.12, "interval": 0.5, "radius": [208, 112], "damage": [328, 46], "knockback": 212, "stun": 0.22, "hitstop": 0.02}},
+				"fire+dark": {"name": "Afterglow", "desc": "Fire and Dark leave four pulses of flame where you stood.", "hit": {"kind": "field", "pulse_only": true, "fx": "@shock", "time": 2.0, "interval": 0.5, "radius": [242, 105], "damage": [78, 12], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/coal.png", "frame": [256, 256], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -39], "scale": [2.35, 0.84]}}},
+				"ice+light": {"name": "Frost Prism", "desc": "Ice and Light cover a broad lane and launch light enemies.", "hit": {"kind": "field", "pulse_only": true, "fx": "@glacier", "time": 0.12, "interval": 0.5, "radius": [246, 190], "damage": [236, 36], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "launch": 728}},
+				"ice+dark": {"name": "Night Frost", "desc": "Ice and Dark slow movement and attacks for 4s.", "hit": {"kind": "field", "pulse_only": true, "fx": "@midnight", "time": 0.12, "interval": 0.5, "radius": [315, 145], "damage": [221, 33], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "debuff": {"name": "Moonfrost", "time": 4, "stats": {"move_speed": -35, "attack_speed": -20}}}},
+				"light+dark": {"name": "Arc Storm", "desc": "Light and Dark strike three times at your casting position.", "hit": {"kind": "field", "pulse_only": true, "fx": "@plasma", "time": 0.84, "interval": 0.32, "radius": [283, 127], "damage": [94, 14], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 29, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.98, 0.92]}}},
+				"all": {"name": "Eighth Star", "desc": "All four elements flare together. One wide strike at 130% power.", "hit": {"kind": "field", "pulse_only": true, "fx": "@polaris", "time": 0.12, "interval": 0.5, "radius": [386, 185], "damage": [340, 52], "knockback": 632, "stun": 0.22, "hitstop": 0.02, "down": 0.95}}
+			},
 			"icon": "res://assets/icons/skills/aura_burst.png",
 			"mp": 60,
 			"cooldown": 8.0,

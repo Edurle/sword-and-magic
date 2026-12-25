@@ -125,6 +125,8 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var radius := Vector2(219.0, 88.0)
 @export var reach := 0.0
 @export var follow := false
+## 区域的判定只保留一个结算帧。空拍不随施法者带到下一条线。
+@export var pulse_only := false
 ## 持续区域(field)的吸引(任务 66, 空间裂缝那一种): 每一下打中了把目标往区域的中心吸——给他一个朝着中心的击退速度(像素 / 秒), 按击退的规矩衰减;
 ## 霸体 / 浮空的不吸(倒在地上的照吸, 见 Entity.drag)。0 = 不吸
 @export var pull := 0.0

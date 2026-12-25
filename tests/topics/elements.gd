@@ -840,7 +840,7 @@ func _test_ailments_ui() -> void:
 ## 属性攻击 / 多属性的技能(任务 82)用的探针表: 技能表加三个探针——v_duo(火 + 冰两种属性的攻击技能)、v_pact(只带属性攻击的增益: 暗, 6 秒)、
 ## v_affinity(只带属性攻击的被动: 火 + 冰)。用完 SkillDB._reset() 再 ensure_loaded() 读回真的
 func _element_attack_skills() -> Dictionary:
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	var list: Array = []
 	for s: Dictionary in sd["skills"]:
 		list.append(s)
@@ -1576,7 +1576,7 @@ func _use_ailment_kinds() -> void:
 
 ## 任务 83 的提示框用的探针技能(加在真的技能表后面): 催眠曲(睡眠 / 失明 / 石化三段)、诅咒箭(诅咒 + 破甲 + 霜冻三段)
 func _ailment_kinds_skills() -> Dictionary:
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	var list: Array = []
 	for s: Dictionary in sd["skills"]:
 		list.append(s)

@@ -77,6 +77,9 @@ var special := Scaled.new()
 ## 强力法术(配置里的 burst, 只有主动技能能写): 放它要把身上的魔法纹章全消耗掉, 至少攒够职业表 sigils.burst_min 枚才放得出(见 Player._cast_skill);
 ## 它的 MP 消耗照 mp, 不吃纹章的加价。魔法纹章是职业的东西(JobDB.Sigils)
 var bursts_sigils := false
+## 纹章爆发可替换的判定。形态和每多一枚的增幅见 SkillDB.weave。
+var weaves := {}
+var weave_bonus := 0.0
 ## 用过之后多久才能再用(秒)
 var cooldown := 0.0
 ## 施放动作: 用哪个动画, 整个动作多长(秒)

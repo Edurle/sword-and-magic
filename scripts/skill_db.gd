@@ -64,6 +64,9 @@ extends RefCounted
 ##   mp         耗多少 MP(value), 不写是 0
 ##   special    可选, 耗多少特殊能力条的值(value), 不写是 0(特殊能力条是职业的东西: 职业表 classes.json 每一档的 special, 见 JobDB)。
 ##              学得了它的哪一档职业没有特殊能力条、或者某一等级的消耗超过那条的上限时报错: 那个职业永远放不出来它那几级
+##   weaves     可选，仅限 burst 攻击。same 是同色，all 是四色，双色键按 fire+ice 等属性表顺序。
+##              每种 {name, desc, hit} 用一个 field 替换原判定，共用原出手时间。没配的组合沿用原技能。
+##   weave_bonus 可选，超过两枚后每多一枚给组合直击增加的百分比。不乘持续时间和控制。
 ##   burst      可选, true = 强力法术(魔法纹章是职业的东西: 职业表 classes.json 的 sigils, 见 JobDB.Sigils): 放它要把身上的魔法纹章全消耗掉,
 ##              至少攒够那一块的 burst_min 枚才放得出; MP 消耗照 mp, 不吃纹章的加价(见 Player._cast_skill)。
 ##              学得了它的每一档职业都得有 sigils(不然那些职业的人永远放不出来它), 读完了查
@@ -151,6 +154,7 @@ extends RefCounted
 ##            interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5
 ##            radius   [横向半径, 纵深半径](像素, 都 > 0): 地面上的一个椭圆, 受击圆碰到它的目标都算(不看高度)
 ##            reach    可选: 椭圆的中心在人物前面多远(像素, >= 0), 不写是 0(就在人物脚下)
+##            pulse_only 可选，true = 每拍只在当帧结算，空拍不留到敌人走入。默认仍允许空拍补中。
 ##            follow   可选, true = 跟着人物走; 不写 = 出现之后不动
 ##   summon:  召唤物(DNF 的召唤兽 / 分身那种): from 那一刻在人物身边召出怪物表里的一种怪, 替人物打(见 Summon)。
 ##            伤害 / 暴击率 / 等级照抄施放那一下的人物; 到时间消失, 人物死了跟着消失, 换房间跟着走
@@ -239,7 +243,7 @@ const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
 const MELEE_KEYS := ["to", "hook"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
-const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
+const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull", "pulse_only"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp"]
 const KIND_KEYS := [MELEE_KEYS, SHOT_KEYS, FIELD_KEYS, SUMMON_KEYS]
 ## 减益(debuff)里可以写的字段
@@ -589,7 +593,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["magic", "lunge", "discharge", "element", "hits", "range"]
+			keys += ["magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
@@ -630,6 +634,8 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			_parse_active(raw, def, where, frames)
 			def.elements = AttackDef.parse_elements(raw.get("element"), where, _fail)
 			_parse_attack(raw, def, where)
+			if raw.has("weaves") or raw.has("weave_bonus"):
+				_parse_weaves(raw, def, where)
 			# 后摇取消的取消点(任务 68): 默认是最后一段判定结束的时候
 			_parse_cancel_from(raw, def, where, _last_hit_end(def))
 			# 范围的档位(任务 66): 先记下, 全部读完再拿判定段量出来的距离核对(_check_ranges)
@@ -1330,6 +1336,87 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 				hit["pierce"] = true
 		def.hits.append(hit)
 
+## 组合只改变判定，不另起技能或再次扣蓝、攒印。复用攻击段的配置检查。
+static func _parse_weaves(raw: Dictionary, def: SkillDef, where: String) -> void:
+	var entries: Variant = raw.get("weaves")
+	if not def.bursts_sigils or not entries is Dictionary or entries.is_empty() or def.hits.size() != 1 or def.hits[0].kind != AttackDef.Kind.FIELD:
+		_fail("%s 的 weaves 需要非空对象和单段区域爆发" % where)
+		return
+	def.weave_bonus = _number(raw.get("weave_bonus", 0.0), where + ".weave_bonus", 0.0)
+	var keys := ["same", "all"]
+	for i in ItemDB.ELEMENTS.size():
+		for j in range(i + 1, ItemDB.ELEMENTS.size()):
+			keys.append(ItemDB.ELEMENTS[i] + "+" + ItemDB.ELEMENTS[j])
+	_check_keys(entries, keys, where + ".weaves")
+	for key: String in keys:
+		if not entries.has(key):
+			continue
+		var entry: Variant = entries[key]
+		var label := where + ".weaves." + key
+		if not entry is Dictionary or not entry.get("name") is String or entry.name.is_empty() or not entry.get("desc") is String or entry.desc.is_empty():
+			_fail("%s 要有 name 和 desc" % label)
+			continue
+		_check_keys(entry, ["name", "desc", "hit"], label)
+		if not entry.get("hit") is Dictionary or entry.hit.get("kind") != "field":
+			_fail("%s 的 hit 必须是 field" % label)
+			continue
+		var variant := SkillDef.new()
+		var before := errors.size()
+		var hit: Dictionary = entry.hit.duplicate()
+		if hit.has("from"):
+			_fail("%s 的 hit 沿用原判定的 from，不能另写" % label)
+			continue
+		hit["from"] = def.hits[0].from
+		variant.max_rank = def.max_rank
+		variant.duration = def.duration
+		_parse_attack({"hits": [hit]}, variant, label)
+		if errors.size() == before:
+			def.weaves[key] = {"name": entry.name, "desc": entry.desc, "hit": variant.hits[0]}
+
+## 先看四色，再取数量最多的两种。平手取属性表中靠前的，与施放次序无关。
+static func weave_key(mix: Dictionary) -> String:
+	var colors: Array[String] = []
+	for e: String in ItemDB.ELEMENTS:
+		if int(mix.get(e, 0)) > 0:
+			colors.append(e)
+	if colors.is_empty():
+		return ""
+	if colors.size() == ItemDB.ELEMENTS.size():
+		return "all"
+	if colors.size() == 1:
+		return "same" if mix[colors[0]] >= 2 else ""
+	if colors.size() == 3:
+		var least := 2
+		for i in [1, 0]:
+			if mix[colors[i]] < mix[colors[least]]:
+				least = i
+		colors.remove_at(least)
+	return "+".join(colors)
+
+## 施放和悬停面板共用这份快照。只复制会改变的伤害数值，绝不回写技能表。
+static func weave(def: SkillDef, mix: Dictionary) -> Dictionary:
+	if def.weaves.is_empty() or mix.is_empty():
+		return {}
+	var key := weave_key(mix)
+	if not def.weaves.has(key):
+		return {}
+	var entry: Dictionary = def.weaves[key]
+	var hit: Dictionary = entry.hit.duplicate()
+	var elements: Array[AttackDef.Element] = []
+	var count := 0
+	for e: String in ItemDB.ELEMENTS:
+		count += int(mix.get(e, 0))
+		if mix.has(e) and (key in ["same", "all"] or e in key.split("+")):
+			elements.append(AttackDef.element_of(e))
+	var factor := 1.0 + maxi(count - 2, 0) * def.weave_bonus / 100.0
+	var base: SkillDef.Scaled = hit.damage
+	var scaled := SkillDef.Scaled.new()
+	scaled.base = base.base * factor
+	scaled.step = base.step * factor
+	hit.damage = scaled
+	var hits: Array[Dictionary] = [hit]
+	return {"name": entry.name, "desc": entry.desc, "hits": hits, "elements": elements}
+
 ## 一个攻击技能最后一段判定什么时候结束(秒): 近身判定到 to 才关, 别的(飞行物 / 持续区域 / 召唤物)到 from 就放出去了、之后不归动作管——
 ## 读配置的时候它们的 to 就是 from(_parse_attack), 所以取最后一段的 to; 判定段不许在时间上重叠, 最后一段的结束最晚。
 ## 这是后摇取消默认的取消点(任务 68, 见 _parse_cancel_from)。一段判定都没读出来的(已经报过错)是 0
@@ -1394,6 +1481,7 @@ static func _parse_field(e: Dictionary, def: SkillDef, hit: Dictionary, label: S
 		hit["radius"] = DEFAULT_FIELD_RADIUS
 	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0)
 	hit["reach"] = reach if reach > 0.0 else 0.0
+	hit["pulse_only"] = _flag(e.get("pulse_only", false), "%s 的 pulse_only" % label)
 	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
 	# 吸引(任务 66): 每一下打中了把目标往区域的中心吸多快
 	hit["pull"] = _scaled(e.get("pull", 0.0), "%s 的 pull" % label, def.max_rank, 0.0)
@@ -1803,9 +1891,10 @@ static func command_refund_text() -> String:
 
 ## 提示框里"击倒"那一行的文字(已翻译): 这个技能的判定把目标挑飞(落地之后倒地)是 Launches, 只放倒是 Knocks down;
 ## 都不会让目标倒地的是 ""。按等级线性变化的值, 1 级和最高级里只要有一级会就行
-static func knockdown_text(def: SkillDef) -> String:
+static func knockdown_text(def: SkillDef, form: Dictionary = {}) -> String:
 	var fells := false
-	for hit in def.hits:
+	var hits: Array[Dictionary] = form.get("hits", def.hits)
+	for hit in hits:
 		if hit["kind"] == AttackDef.Kind.SUMMON:
 			continue   # 召唤物拿自己的攻击打, 击不击倒看怪物表
 		var launch := hit["launch"] as SkillDef.Scaled
@@ -1862,11 +1951,14 @@ static func slot_key(index: int) -> String:
 ## 取消点(任务 68, 后摇取消)每一段都带着(SkillDef.cancel_from / speed, INF = 不能取消): 出招中 attack_def 是当前那一段, Player._tick_recovery 直接读它的。
 ## 读条(任务 70)也一样带着(SkillDef.cast_time / speed、cast_armor): 出招的时候读的是第一段上的。
 ## 一段判定都没读出来的技能(没写 hits / 都不是对象: 读的时候已经报过)给一段打不出东西的: 动作照常播, 伤害 / 击退都是 0
-static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) -> AttackDef:
+static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, mix: Dictionary = {}) -> AttackDef:
 	# 时间轴要除以它, 不能是 0(人物的速度夹在 0.2 以上, 这里只是兜底)
 	speed = maxf(speed, 0.01)
 	var segments: Array[AttackDef] = []
-	for hit in def.hits:
+	var form := weave(def, mix)
+	var hits: Array[Dictionary] = form.get("hits", def.hits)
+	var elements: Array[AttackDef.Element] = form.get("elements", def.elements)
+	for hit in hits:
 		var a := AttackDef.new()
 		a.kind = hit["kind"] as AttackDef.Kind
 		a.anim = def.anim
@@ -1900,6 +1992,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 					a.interval = float(hit["interval"])
 					a.radius = hit["radius"]
 					a.reach = float(hit["reach"])
+					a.pulse_only = bool(hit["pulse_only"])
 					a.follow = bool(hit["follow"])
 					a.pull = (hit["pull"] as SkillDef.Scaled).at(rank)
 				if a.kind == AttackDef.Kind.SHOT:
@@ -1922,7 +2015,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 				a.ailment = ailment(hit, rank)
 		a.skill = def.id
 		a.magic = def.magic
-		a.elements = def.elements.duplicate()
+		a.elements = elements.duplicate()
 		a.super_armor = def.super_armor
 		a.fx_color = def.fx_color
 		a.fx_size = def.fx_size
@@ -1947,7 +2040,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 		a.stun = 0.0
 		a.skill = def.id
 		a.magic = def.magic
-		a.elements = def.elements.duplicate()
+		a.elements = elements.duplicate()
 		a.super_armor = def.super_armor
 		segments.append(a)
 	var first: AttackDef = segments[0]
@@ -2003,16 +2096,17 @@ static func _stats_at(stats: Dictionary, rank: int) -> Dictionary:
 ## 没学的(rank 0)显示 1 级和 2 级; 满级只有当前的值。
 ## 攻击技能按判定段来: 近身判定 / 飞行物列伤害, 持续区域再加持续时间和节拍, 召唤物列召唤的是谁、存在多久、同时几只;
 ## 带减益 / 异常状态的再各列一行
-static func value_lines(def: SkillDef, rank: int) -> Array:
+static func value_lines(def: SkillDef, rank: int, form: Dictionary = {}) -> Array:
+	var hits: Array[Dictionary] = form.get("hits", def.hits)
 	var lines: Array = []
 	var now := maxi(rank, 1)
 	if def.type == SkillDef.Type.ATTACK:
 		var striking := 0
-		for hit in def.hits:
+		for hit in hits:
 			if hit["kind"] != AttackDef.Kind.SUMMON:
 				striking += 1
-		for i in def.hits.size():
-			var hit: Dictionary = def.hits[i]
+		for i in hits.size():
+			var hit: Dictionary = hits[i]
 			if hit["kind"] == AttackDef.Kind.SUMMON:
 				var target: MonsterDef = MonsterDB.monster(str(hit["monster"]))
 				lines.append({"label": I18n.t("Summons"), "text": I18n.t(target.display_name) if target != null else str(hit["monster"])})
@@ -2023,7 +2117,7 @@ static func value_lines(def: SkillDef, rank: int) -> Array:
 			var dmg: SkillDef.Scaled = hit["damage"]
 			var label := I18n.t("Damage") if striking == 1 else I18n.f("Hit %d damage", [i + 1])
 			lines.append({"label": label, "text": _pair(dmg, now, def.max_rank, "%d%%")})
-			if hit["kind"] == AttackDef.Kind.FIELD:
+			if hit["kind"] == AttackDef.Kind.FIELD and (form.is_empty() or hit.time.at(now) > hit.interval):
 				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
 				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%s s", [I18n.num(float(hit["interval"]), 1)])})
 			if hit.has("debuff"):

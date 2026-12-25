@@ -14,7 +14,7 @@ func _ailment_kinds_tables() -> Translation:
 	AilmentDB._reset()
 	AilmentDB._parse(ad)
 	AilmentDB._loaded = true
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	sd["skills"].append_array([
 		{"id": "k_lullaby", "name": "Lullaby", "type": "attack", "icon": "res://assets/icons/skills/flame_slash.png", "pos": [3, 6], "cast": {"anim": "attack", "duration": 1.0},
 			"desc": "A probe: sleep, blind and petrify.", "hits": [

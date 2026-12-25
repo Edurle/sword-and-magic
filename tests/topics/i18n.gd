@@ -418,6 +418,11 @@ func _test_i18n_tables() -> void:
 	for def in SkillDB.skills():
 		texts.append(def.display_name)
 		texts.append(def.desc)
+		for entry: Dictionary in def.weaves.values():
+			texts.append(entry.name)
+			texts.append(entry.desc)
+			if entry.hit.has("debuff"):
+				texts.append(entry.hit.debuff.name)
 		for hit in def.hits:
 			if hit.has("debuff"):
 				texts.append(str(hit["debuff"]["name"]))

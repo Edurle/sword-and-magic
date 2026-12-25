@@ -50,6 +50,7 @@ var _tt_rows: GridContainer
 var _tt_desc: Label
 var _tt_reqs: VBoxContainer
 var _tt_hint: Label
+var _last_mix := {}
 var _hovered: SkillSlot = null
 var _mouse := Vector2.ZERO
 
@@ -185,10 +186,20 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
+	var mix := player.sigil_mix() if player.burst_ready() else {}
+	if _last_mix != mix:
+		_last_mix = mix
+		if _tooltip.visible and is_instance_valid(_hovered) and _hovered.skill != null and _hovered.skill.bursts_sigils:
+			_show_tooltip(_hovered)
 	# 技能栏: 冷却(遮罩按这一下冷却的总长算, 冷却缩减算进来的——见 SkillBook.cooldown_total); 没学 / 过热中 / MP 不够(按身上的魔法纹章加过价) / 特殊能力不够 / 强力法术的纹章不够的变暗
 	for view in _bar_views:
 		if view.skill == null:
 			continue
+		if view.skill.weaves.is_empty() or mix.is_empty():
+			view.weave_label = ""
+		else:
+			var form: Dictionary = view.skill.weaves.get(SkillDB.weave_key(mix), {})
+			view.weave_label = I18n.t(form.name) if not form.is_empty() else ""
 		view.cooldown = book.cooldown_left(view.skill.id)
 		view.cooldown_total = book.cooldown_total(view.skill.id)
 		var now := maxi(view.rank, 1)
@@ -383,6 +394,7 @@ func _refresh() -> void:
 		view.rank = book.rank(id)
 		if view.skill == null:
 			view.cooldown = 0
+			view.weave_label = ""
 			view.dimmed = false
 	var links: Array = []
 	for def in _tree.defs:
@@ -493,8 +505,14 @@ func _show_tooltip(view: SkillSlot) -> void:
 	for child in _tt_rows.get_children():
 		_tt_rows.remove_child(child)
 		child.queue_free()
-	for line in SkillDB.value_lines(def, rank):
-		_row(line["label"], line["text"], UiKit.GOOD)
+	var form := SkillDB.weave(def, player.sigil_mix()) if player.burst_ready() else {}
+	if not form.is_empty():
+		_tt_name.text += " · " + I18n.t(form.name)
+		_row(I18n.t("Element"), ItemDB.element_names(form.elements), UiKit.TEXT)
+	var preview := def.weaves.is_empty() or not form.is_empty()
+	if preview:
+		for line in SkillDB.value_lines(def, rank, form):
+			_row(line["label"], line["text"], UiKit.GOOD)
 	if def.type == SkillDef.Type.ATTACK:
 		# 百分比是按哪个攻击力算的(魔法技能跟着智力)
 		_row(I18n.t("Based on"), I18n.t("Magic attack") if def.magic else I18n.t("Attack power"), UiKit.TEXT)
@@ -557,7 +575,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 	for line in SkillDB.air_line(def):
 		_row(line["label"], line["text"], UiKit.TEXT)
 	# 击倒: 这个技能的判定把目标挑飞(落地之后倒地)还是直接放倒(见 AttackDef.down_time)
-	var knock := SkillDB.knockdown_text(def)
+	var knock := SkillDB.knockdown_text(def, form) if preview else ""
 	if knock != "":
 		_row(I18n.t("Knockdown"), knock, UiKit.TEXT)
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
@@ -587,7 +605,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 		_row("SP", "MAX", UiKit.KEY)
 	else:
 		_row("SP", I18n.f("%d for the next rank", [def.sp_cost(rank + 1)]), UiKit.TEXT)
-	_tt_desc.text = I18n.t(def.desc)
+	_tt_desc.text = I18n.t(form.get("desc", def.desc))
 	_tt_desc.visible = def.desc != ""
 	for child in _tt_reqs.get_children():
 		_tt_reqs.remove_child(child)

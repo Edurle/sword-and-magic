@@ -13,7 +13,7 @@ func _shield_source_tables() -> Translation:
 	TraitDB.ensure_loaded()
 	DropDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	var list: Array = []
 	for s: Dictionary in sd["skills"]:
 		if str(s["id"]) == "second_wind":

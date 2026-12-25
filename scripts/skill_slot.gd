@@ -59,6 +59,12 @@ var dimmed := false:
 			return   # 界面每帧都设一遍: 没变不重画
 		dimmed = value
 		queue_redraw()
+## 按键前告知纹章组合。资源不足时仍能看到组合，技能图标照常变暗。
+var weave_label := "":
+	set(value):
+		if value != weave_label:
+			weave_label = value
+			queue_redraw()
 ## 能学的格子边框一闪一闪的相位(秒, 界面每帧设)
 var pulse := 0.0:
 	set(value):
@@ -126,6 +132,10 @@ func _combat_skill() -> void:
 			UiKit.draw_lock(self, size * 0.5 + Vector2(0, 3), BattleTrim.BRIGHT, 1.45)
 		elif _over:
 			BattleTrim.text(self, Rect2(5, 2, 34, 16), skill.rank_text(rank), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		if weave_label != "":
+			var badge := Rect2(-18, -23, size.x + 36, 20)
+			draw_rect(badge, Color("201637eb"))
+			BattleTrim.text(self, badge, weave_label, 14, BattleTrim.BRIGHT)
 		BattleTrim.shade(self, inner, cooldown, cooldown_total)
 	elif _over:
 		BattleTrim.text(self, Rect2(1, 0, size.x - 2, size.y - 5), I18n.t("SKILLS"), 13, BattleTrim.BRIGHT)

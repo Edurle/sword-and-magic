@@ -248,7 +248,7 @@ func _resolve_hits() -> void:
 ## 结算的中途 boxes 可能被改(打中就炸的飞行物把自己的判定撤了、目标把手里带着判定的攻击作废了), 所以倒着按序号走。
 ## 一个判定框先碰可破坏物、再碰实体(_resolve_breakable): 不穿透的飞行物碰上可破坏物就到此为止, 不再拿它打人。
 ## 下面那个"once 就撤"在实体循环的后面: 持续区域的一个节拍, 这一轮里够得着的目标都结算过了才撤(挨个都算, 见 Hitbox.once);
-## 打中了人才撤——没人 / 全 Miss 的时候留着, 下一步走进来的当场挨这一下(那个目标自己只掷一次)
+## pulse_only 的空拍也撤，其余的打中了人才撤——没人 / 全 Miss 的时候留着, 下一步走进来的当场挨这一下(那个目标自己只掷一次)
 func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 	for i in range(boxes.size() - 1, -1, -1):
 		var hitbox := boxes[i]
@@ -343,7 +343,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				target.drag(hitbox.carrier.global_position, hitbox.def.pull)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人
-		if hitbox.once and landed and boxes.has(hitbox):
+		if hitbox.once and (landed or hitbox.def.pulse_only) and boxes.has(hitbox):
 			boxes.erase(hitbox)   # 持续区域的一个节拍: 这一轮够得着的都结算完了才撤(第一个打中的之后不撤, 不然第二个吃满、第三个起全跳过)
 
 ## 一个判定框对这块场地上还没碎的可破坏物(只有人物这一边的攻击打得碎, 怪物的招穿过去; 调用的一方看 attacker.team)。

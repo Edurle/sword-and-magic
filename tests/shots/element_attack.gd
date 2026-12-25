@@ -11,7 +11,7 @@ func _element_attack_tables() -> Translation:
 	ItemDB.ensure_loaded()
 	TraitDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	sd["skills"].append_array([
 		{"id": "v_duo", "name": "Twin Edge", "type": "attack", "icon": "res://assets/icons/skills/flame_slash.png", "pos": [3, 6], "element": ["ice", "fire"],
 			"desc": "A probe: an attack that carries two elements.", "hits": [{"from": 0.1, "to": 0.2, "box": [0, 0, 197, 241], "damage": 60}]},

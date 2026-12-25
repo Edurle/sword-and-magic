@@ -7,7 +7,7 @@ extends "res://tests/capture_base.gd"
 func _cast_tables() -> Translation:
 	SkillDB.ensure_loaded()   # 只拍这一段的时候表还没读过: 下面换进去的探针是在真的那一份上改的
 	MonsterDB.ensure_loaded()
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	sd["skills"].append_array([
 		{"id": "v_chant", "name": "Focused Strike", "type": "attack", "desc": "A cut that takes a moment to line up: the bar at the top of the screen has to fill before it lands.",
 			"icon": "res://assets/icons/skills/execution.png", "pos": [3, 7], "mp": 10, "cooldown": 6, "speed": "cast", "cast_time": 1.0,

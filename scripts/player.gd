@@ -728,7 +728,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var speed := _speed_of(def)
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
-		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed)
+		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -1184,11 +1184,16 @@ func gain_sigil(element: int) -> void:
 
 ## 把身上的魔法纹章全拿走(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
 func _take_sigils() -> Dictionary:
+	var mix := sigil_mix()
+	_sigils.clear()
+	return mix
+
+## 预览只统计还留在书中的纹章，不扣资源，不改剩余时间。
+func sigil_mix() -> Dictionary:
 	var mix := {}
 	for s in _sigils:
 		var id := str(ItemDB.ELEMENTS[int(s["element"])])
 		mix[id] = int(mix.get(id, 0)) + 1
-	_sigils.clear()
 	return mix
 
 ## 身上的魔法纹章给界面画(物品栏上方那一排, 同 Entity.statuses 的样子, 多一项 element), 按得的先后

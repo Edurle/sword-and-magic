@@ -3091,7 +3091,7 @@ func _test_cooldown_reduction_ui() -> void:
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 
-## 后摇取消规则用的探针技能, 加在真的技能表后面(占技能树空着的四个格子: 第 7 / 8 行的右两列):
+## 后摇取消规则用的探针技能, 加在真的技能表后面(借用星图师的四个格子: 第 7 / 8 行的右两列):
 ##   v_slow   攻击技能: 动作 0.8 秒、判定 0.1 ~ 0.2 秒、cancel_from 0.6——后摇很长、很晚才能取消(考"双击隔了太久就不算")
 ##   v_lock   攻击技能: cancel_from 写了 false(后摇不能用移动取消)
 ##   v_shout  增益技能: 没写 cancel_from(没有判定, 默认不能取消)
@@ -3108,7 +3108,7 @@ func _recovery_skills() -> Array:
 ## 一份带探针技能的技能表(真的表 + _recovery_skills()): switch = 后摇取消的开关(basic.recovery_cancel), dash = 人物会不会冲刺(写不写 basic.dash)。
 ## 喂给 _use_skills 之后要重新生成主场景(人物的基本攻击 / 跑攻是 _ready 的时候读的)
 func _recovery_table(switch := true, dash := true) -> Dictionary:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var data: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	var basic: Dictionary = data["basic"]
 	basic["recovery_cancel"] = switch
 	if not dash:
@@ -3149,7 +3149,7 @@ func _test_recovery_cancel_config() -> void:
 		else:
 			others += 1
 			rest_ok = rest_ok and def.cancel_from == INF
-	_check(points_ok and attacks == 41 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
+	_check(points_ok and attacks == 45 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
 	_check(rest_ok, "RECOVERY CONFIG: no attack skill's cancel point is negative or past its own motion, and buffs, passives and force skills cannot be cancelled at all (INF) unless a buff says so (%d of them)" % others)
 	# SkillDB.attack: 取消点带在第一段和后面每一段上, 按速度压
 	var triple := SkillDB.skill("triple_slash")
@@ -3951,7 +3951,7 @@ func _use_cast_probes() -> void:
 	MonsterDB._parse(data)
 	MonsterDB._loaded = true
 
-## 读条的规则 / 界面测试用的技能(探针, 加在真的技能表后面, 只占技能树空着的四格: 第 7 行和第 6 行的右两格):
+## 读条的规则 / 界面测试用的技能(探针, 加在真的技能表后面, 借用星图师的四格):
 ## 带读条的攻击技能(跟施放速度; 火属性)、带读条的增益(回血 + 属性)、自己霸体的带读条的攻击技能、自己霸体但写了读条期间不霸体的增益
 func _cast_skill_probes() -> Array:
 	var hit := {"from": 0.21, "to": 0.3, "box": [0, 0, 220, 240], "damage": 40}
@@ -3967,7 +3967,7 @@ func _cast_skill_probes() -> Array:
 
 ## 真的技能表 + 读条的探针(只在内存里, 不写盘)。用完 SkillDB._reset() 再 ensure_loaded()
 func _use_cast_skills() -> void:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var data: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	data["skills"].append_array(_cast_skill_probes())
 	_use_skills(data)
 
@@ -4961,7 +4961,7 @@ func _test_skill_roster() -> void:
 		"archer": ["flying_blade", "frost_sting", "wind_snare", "whistling_arrow", "canopy_rain", "sunshaft"],
 		"warrioress": ["flame_slash", "searing_ground", "moon_hook", "parting_cut", "bridge_breaker", "sundering_dusk"],
 		"steamwright": ["steam_bolt", "steam_vent", "boiler_ram", "magnet_core", "rivet_salvo", "pressure_cannon"],
-		"sorceress": ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"],
+		"sorceress": ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield", "frost_step", "falling_sun", "thunder_orbit", "moon_eater"],
 		"swordsman": ["rising_slash", "triple_slash", "blade_master", "blade_storm", "shockwave", "charge_strike", "wave_slash", "execution", "aura_burst", "force_shockwave", "phantom_double"],
 	}
 	var main := await _spawn()
@@ -5134,6 +5134,113 @@ func _test_skill_expansion() -> void:
 	_use_skills(bad)
 	_check(SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "discharge") and _reports(SkillDB.errors, "hook") and not SkillDB.skill("pressure_cannon").discharge and not SkillDB.attack(SkillDB.skill("moon_hook"), 1).hook,
 		"EXPAND: broken hooks and zero-cost discharges fall back safely")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	Game.dev_mode = dev
+
+## 星图师的组合取决于出手前的纹章。覆盖平手、溢出倍率、换线、界面预告和真的命中。
+func _test_star_map() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _kit_room("sorceress")
+	var p := _player(main)
+	var ui: CanvasLayer = main.get_node("SkillUI")
+	p.level = 6
+	p.skills.add_sp(150)
+	var moves := ["frost_step", "falling_sun", "thunder_orbit", "moon_eater"]
+	var icons := {}
+	var ready := true
+	for i in moves.size():
+		var id: String = moves[i]
+		var def := SkillDB.skill(id)
+		var icon := load(def.icon) as AtlasTexture
+		var hud := RealmArt.skill_icon(id, "") as AtlasTexture
+		icons[icon.region] = true
+		ready = ready and not p.skills.learn(id, i + 1) and p.skills.learn(id, i + 2) and p.skills.set_slot(i, id)
+		ready = ready and def.speed == SkillDef.SPEED_CAST and def.magic and hud.region == icon.region and hud.atlas == icon.atlas
+	_check(icons.size() == 4 and ready, "STAR: four magic spells unlock at levels 2 to 5 with matching atlas regions")
+	var sheets := {}
+	for id: String in ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt"]:
+		var shot := SkillDB.attack(SkillDB.skill(id), 1)
+		if shot.kind == AttackDef.Kind.SHOT and shot.visual.get("loop", false):
+			sheets[shot.visual.path] = true
+	_check(sheets.size() == 4, "STAR: four different moving bolt effects")
+	var burst := SkillDB.skill("sigil_burst")
+	p.skills.learn(burst.id, p.level)
+	p.skills.set_slot(4, burst.id)
+	var combos := [
+		[{"ice": 2}, "same", "echo", 158], [{"ice": 1, "fire": 1}, "fire+ice", "steam", 220],
+		[{"light": 1, "fire": 1}, "fire+light", "noon", 328], [{"dark": 1, "fire": 1}, "fire+dark", "shock", 78],
+		[{"light": 1, "ice": 1}, "ice+light", "glacier", 236], [{"dark": 1, "ice": 1}, "ice+dark", "midnight", 221],
+		[{"dark": 1, "light": 1}, "light+dark", "plasma", 94], [{"fire": 1, "dark": 1, "light": 1, "ice": 1}, "all", "polaris", 442],
+	]
+	for row: Array in combos:
+		var def := SkillDB.attack(burst, 1, 1, 1, row[0])
+		_check(SkillDB.weave_key(row[0]) == row[1] and def.fx == FxDB.effect(row[2]) and def.damage == row[3] and def.magic and is_equal_approx(def.active_from, 0.2)
+			and def.elements.size() == row[0].size(), "STAR: one timed elemental release for " + str(row[1]))
+	_check(SkillDB.weave_key({"dark": 1, "ice": 1, "fire": 1}) == "fire+ice" and SkillDB.weave_key({"light": 2, "ice": 1, "fire": 1}) == "fire+light"
+		and SkillDB.weave_key({"dark": 2, "fire": 1, "ice": 1}) == "fire+dark", "STAR: repeated color wins, ties use table order")
+	var pair := {"fire": 1, "ice": 1}
+	var triple := {"fire": 1, "ice": 2}
+	_check(SkillDB.attack(burst, 1, 1, 1, triple).damage == 253 and SkillDB.attack(burst, 1, 1, 1, pair).damage == 220
+		and SkillDB.attack(burst, 2, 1, 1, pair).damage == 252 and SkillDB.attack(burst, 1, 1, 1, {"dark": 4}).damage == 205,
+		"STAR: three and four sigil bonuses do not leak into another cast or rank")
+	_check(SkillDB.knockdown_text(burst, SkillDB.weave(burst, pair)) == "" and SkillDB.knockdown_text(burst, SkillDB.weave(burst, {"light": 1, "ice": 1})) == "Launches"
+		and SkillDB.attack(burst, 1, 1, 1, pair).knockback > 900, "STAR: steam pushes, only the prism tooltip shows launch")
+	var at := p.global_position + Vector2(205, 0)
+	p.global_position = at
+	p.accuracy = 100
+	p.magic_crit_rate = -100
+	p.mp = float(p.max_mp)
+	var m := _kit_target(main, 365)
+	var hits: Array[String] = []
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.hit_landed.connect(func(_a: Entity, _t: Entity, h: Hitbox, _damage: int) -> void: hits.append(h.def.skill))
+	p.try_cast(0)
+	await _step(36)
+	_check(absf(p.global_position.x - at.x + 120) < 13 and m.debuff_stats().get("move_speed", 0) == -35 and p.sigil_mix() == {"ice": 1},
+		"STAR: ice retreats, slows and prints one Ice sigil")
+	m.reset(p.global_position + Vector2(352, 0))
+	p.try_cast(1)
+	await _step(32)
+	_check(hits.count("falling_sun") == 1 and m.is_airborne() and p.sigil_mix() == pair, "STAR: fire detonates ahead and launches")
+	await _step(14)
+	_check(ui.bar_slot(4).weave_label == "Steam Halo" and p.sigil_count() == 2, "STAR: the live preview takes no sigils")
+	m.reset(p.global_position + Vector2(113, 0))
+	p.try_cast(2)
+	await _step(24)
+	p.global_position.y += 163
+	await _step(29)
+	p.global_position.y -= 163
+	await _step(79)
+	_check(hits.count("thunder_orbit") == 3 and p.sigil_count() == 3 and p.sigil_mix().get("light", 0) == 1, "STAR: a moving orbit misses one pulse off lane and prints Light only once  %s %s" % [hits, p.sigil_mix()])
+	m.reset(p.global_position + Vector2(290, 0))
+	var far := _kit_target(main, 586)
+	p.try_cast(3)
+	await _step(55)
+	_check(hits.count("moon_eater") == 2 and m.debuff_stats().get("mdef", 0) == -14 and far.debuff_stats().get("mdef", 0) == -14, "STAR: dark moon reduces magic defense along its path")
+	_check(ui.bar_slot(4).weave_label == "Eighth Star" and p.sigil_count() == 4, "STAR: four spells light up the final star")
+	p.mp = 59
+	_check(not p.try_cast(4) and p.sigil_count() == 4 and p.skills.cooldown_left(burst.id) == 0, "STAR: failed burst does not spend sigils or start cooldown")
+	p.mp = 60
+	m.reset(p.global_position + Vector2(180, 0))
+	far.reset(p.global_position + Vector2(309, 0))
+	_check(p.try_cast(4) and p.mp == 0 and p.sigil_count() == 0 and p.attack_def.fx == FxDB.effect("polaris") and p.attack_def.damage == 442,
+		"STAR: a cast snapshots the mix before consuming it for exactly 60 MP")
+	await _step(55)
+	_check(hits.count("sigil_burst") == 2 and ui.bar_slot(4).weave_label == "" and p.sigil_count() == 0, "STAR: one strike per enemy and no free new sigils")
+	await _drop(main)
+	var bad: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	for row: Dictionary in bad.skills:
+		if row.id == "sigil_burst":
+			row.weaves["same"].hit.kind = "shot"
+			row.weaves["all"].hit["from"] = 0.9
+			row.weaves["ice+fire"] = row.weaves["fire+ice"]
+			row.weaves["light+dark"].hit.radius = [-1, 0]
+	_use_skills(bad)
+	var rejected := SkillDB.skill("sigil_burst").weaves
+	_check(_reports(SkillDB.errors, "ice+fire") and _reports(SkillDB.errors, "same") and _reports(SkillDB.errors, "all") and _reports(SkillDB.errors, "radius")
+		and rejected.size() == 5 and not rejected.has("light+dark"), "STAR: reject unknown keys, non-fields, timing overrides and invalid hit data")
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	Game.dev_mode = dev

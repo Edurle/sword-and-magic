@@ -578,15 +578,18 @@ func _on_cooldowns_reset(_count: int) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Cooldowns reset"), UiKit.KEY, 20)
 
 ## 放了强力法术(见 Player._cast_skill): 头顶报一句消耗掉的魔法纹章是哪几种、各几枚("Sigil burst  ·  Fire x2  ·  Ice"), 金色。
-## 几种属性按属性表的顺序; 只有一枚的光写名字
-func _on_sigils_burst(_def: SkillDef, mix: Dictionary) -> void:
+## 有组合时显示生效的招式名，后面仍按属性表顺序显示消耗。
+func _on_sigils_burst(def: SkillDef, mix: Dictionary) -> void:
 	var parts: PackedStringArray = PackedStringArray()
 	for i in ItemDB.ELEMENTS.size():
 		var n := int(mix.get(ItemDB.ELEMENTS[i], 0))
 		if n <= 0:
 			continue
 		parts.append(ItemDB.element_name(i) if n == 1 else "%s x%d" % [ItemDB.element_name(i), n])
-	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.f("Sigil burst  ·  %s", ["  ·  ".join(parts)]), UiKit.KEY, 18)
+	var form: Dictionary = def.weaves.get(SkillDB.weave_key(mix), {})
+	var spent := "  ·  ".join(parts)
+	var label := I18n.f("Sigil burst  ·  %s", [spent]) if form.is_empty() else I18n.t(form.name) + "  ·  " + spent
+	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -269), label, UiKit.KEY, 18)
 
 ## 穿不上一件装备(等级不够): 头上报原因
 func _on_item_blocked(_def: ItemDef, reason: String) -> void:

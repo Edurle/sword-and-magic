@@ -1802,7 +1802,7 @@ func _use_shield_gear() -> void:
 ## 一份改过的技能表(常驻护盾的规则 / 界面测试用): Second Wind 的格子换成被动 v_skin(盾值 [100, 50], 8 秒、冷却 4 秒, 另带属性加成), 右下角空着的两个格子
 ## 放只带魔法护盾的增益 v_ward(盾值 100, 8 秒)和被动 v_skin_hits([2, 1] 下 x 2 层, 冷却 6 秒, 没有属性加成)。用完 SkillDB._reset() 再 ensure_loaded()
 func _shield_source_skills() -> Dictionary:
-	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	var list: Array = []
 	for s: Dictionary in sd["skills"]:
 		if str(s["id"]) == "second_wind":

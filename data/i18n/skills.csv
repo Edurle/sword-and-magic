@@ -68,15 +68,15 @@ Fire a scalding bolt straight ahead. Each cast adds 20 heat. Close in for the th
 Steam Vent,蒸汽喷发
 Release two jets of steam to push enemies back. Adds 20 heat.,向前喷出两股蒸汽，第二股将敌人推远。升温 20。
 Fire Bolt,火弹
-"Placeholder spell of fire: a mote of flame shot straight ahead. Casting it leaves a Fire sigil on the caster.","火属性的占位法术：朝正前方射出一团火苗。放完身上留一枚火纹章。"
+Fire a piercing Fire bolt and gain one Fire sigil.,射出贯穿敌人的火属性弹，获得一枚火纹章。
 Frost Bolt,冰锥弹
-"Placeholder spell of ice: a shard of frost shot straight ahead. Casting it leaves an Ice sigil on the caster.","冰属性的占位法术：朝正前方射出一枚冰锥。放完身上留一枚冰纹章。"
+Fire a piercing Ice bolt and gain one Ice sigil.,射出贯穿敌人的冰属性弹，获得一枚冰纹章。
 Spark Bolt,电光弹
-"Placeholder spell of lightning: a spark shot straight ahead. Casting it leaves a Light sigil on the caster.","光属性（雷）的占位法术：朝正前方射出一道电光。放完身上留一枚光纹章。"
+Fire a piercing Light bolt and gain one Light sigil.,射出贯穿敌人的光属性弹，获得一枚光纹章。
 Shadow Bolt,暗影弹
-"Placeholder spell of dark: a dart of shadow shot straight ahead. Casting it leaves a Dark sigil on the caster.","暗属性的占位法术：朝正前方射出一束暗影。放完身上留一枚暗纹章。"
+Fire a piercing Dark bolt and gain one Dark sigil.,射出贯穿敌人的暗属性弹，获得一枚暗纹章。
 Sigil Burst,纹章爆发
-"Placeholder for the powerful spell: it spends a lot of MP and every sigil held on one blast around the caster, and takes at least 2 sigils to go off. What each mix of sigils does is designed later.","强力法术的占位：花大量 MP 和身上所有的魔法纹章，在脚下炸开一片。至少要 2 枚纹章才放得出。不同组合各有什么效果另行设计。"
+Spend all sigils. Two matching sigils repeat the blast. Two elements combine. Four different elements call the Eighth Star.,消耗全部纹章。同色复写，两色组合，四色召来第八颗星。三印增伤 15%，四印增伤 30%。
 Heavy Strike,重击
 A heavy blow with the staff that knocks the target down; armored targets keep their feet. It comes out on the heavy attack key by itself and cancels the basic combo.,用法杖重重一击，把目标击倒；霸体的不倒。按重击键直接出，也能取消普攻。
 Fireball,火球术
@@ -115,3 +115,29 @@ Rivet Salvo,铆钉连射
 Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.,连射三枚铆钉，各自命中首个敌人。整轮只升温 20。
 Pressure Cannon,泄压重炮
 "At 60 or more heat, empty the boiler for one piercing shot. Heat bands do not affect it.",至少需要 60 温度。清空锅炉，轰出贯穿弹。伤害不受温度档位影响。
+Moonfrost,月霜
+Frost Step,霜月退
+Raise an ice crystal and step back. Slows movement and attacks for 3s.,可接普攻。在身前凝出冰晶，同时后撤。月霜降低敌人移速与攻速 3 秒。
+Falling Sun,坠火星
+Detonate fire ahead of you. Launches light enemies and burns for 3s.,在前方引爆火星，挑起轻敌，留下 3 秒灼烧。贴身时先用霜月退拉开距离。
+Thunder Orbit,巡星雷
+Walk with a ring of lightning that strikes four times. Grants one Light sigil in total.,四次雷击随你移动。法阵亮起后就能走位，整招只留一枚光纹章。
+Moon Shadow,月蚀
+Moon Eater,蚀月
+Send a dark moon through the line. Reduces magic defense for 4s.,放出贯穿整列的暗月，降低魔防 4 秒。可在纹章爆发前使用。
+Reprise,复写
+Repeat the same element at the original spot after 0.65s.,同色纹章。间隔 0.65 秒，在原处再触发一次同属性攻击。
+Steam Halo,白汽环
+Fire and Ice push nearby enemies away.,火与冰化为蒸汽环，将身边的轻敌推开。
+Solar Flare,坠日
+Fire and Light strike a small area for heavy damage.,火与光凝成小范围重击。靠近敌人后引爆。
+Afterglow,余烬
+Fire and Dark leave four pulses of flame where you stood.,火与暗留下两秒火场，在原地灼烧四次。
+Frost Prism,霜棱
+Ice and Light cover a broad lane and launch light enemies.,冰与光向上下两侧扩散，挑起相邻路线的轻敌。
+Night Frost,夜霜
+Ice and Dark slow movement and attacks for 4s.,冰与暗凝为夜霜，降低移速和攻速 4 秒。
+Arc Storm,游电
+Light and Dark strike three times at your casting position.,光与暗在原地连续放电三次，适合拦截一群敌人。
+Eighth Star,第八颗星
+All four elements flare together. One wide strike at 130% power.,四色齐聚，星芒向四周展开。单次大范围重击，享受四枚纹章的 30% 加成。
