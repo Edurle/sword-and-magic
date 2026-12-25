@@ -108,6 +108,7 @@ var _gold_tag: GoldTag
 ## 别的界面借提示框时(见 show_item_tooltip)显示着的东西、它的操作提示和价钱那一行; _external == null = 没借出去。
 ## 借的人可以连这一格一起给(装备的强化等级 / 耐久跟着显示), 和几行额外的说明(商店的强化页写成功率、失败的后果)
 var _external: ItemDef = null
+var _external_compare := false
 var _external_hint := ""
 var _external_price := ""
 var _external_stack: ItemStack = null
@@ -464,7 +465,7 @@ func _refresh() -> void:
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:
-		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra)
+		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra, _external_compare)
 
 ## 快速查看的五项能力跟随增益和状态变化。美术只在切换职业时重新选图。
 func _refresh_doll() -> void:
@@ -578,7 +579,8 @@ func _show_tooltip(view: ItemSlot) -> void:
 ## hint = 最下面一行操作提示, price = 价钱那一行(都是拼好、翻译过的字)。
 ## stack = 它是哪一格(装备带着自己的强化等级 / 耐久; 商店的货、刚做出来的不传 = 新的、满耐久),
 ## extra = 说明下面多出来的几行(强化页的成功率、失败的后果)。鼠标离开了调 hide_item_tooltip
-func show_item_tooltip(def: ItemDef, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray()) -> void:
+func show_item_tooltip(def: ItemDef, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray(), compare := false) -> void:
+	_external_compare = compare
 	_hovered = null
 	_external = def
 	_external_hint = hint
@@ -711,11 +713,17 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 ## 只比较当前背包里的候选装备。商店借用提示框、查看已穿戴或未开放的格子都不延用上一次的结果。
 func _compare_gear(stack: ItemStack) -> void:
 	_comparison.hide()
-	if stack == null or stack.def.type != ItemDef.Type.EQUIPMENT or not is_instance_valid(_hovered):
+	if stack == null or stack.def.type != ItemDef.Type.EQUIPMENT:
 		return
-	var ref: Inventory.Ref = _hovered.get_meta("ref")
-	if ref.container != Inventory.Ref.BAG:
-		return
+	if _external != null:
+		if not _external_compare:
+			return
+	else:
+		if not is_instance_valid(_hovered):
+			return
+		var ref: Inventory.Ref = _hovered.get_meta("ref")
+		if ref.container != Inventory.Ref.BAG:
+			return
 	for child in _compare_rows.get_children():
 		_compare_rows.remove_child(child)
 		child.queue_free()
@@ -857,7 +865,15 @@ func _place_tooltip() -> void:
 	var extent := _tooltip.size * factor
 	var rect := _window.get_global_rect()
 	var at := _mouse + Vector2(20, 12)
-	if _window.visible and rect.has_point(_mouse) and _external == null:
+	var shop := UiWindow.find("shop") if _external != null else null
+	if shop != null and shop.panel.visible:
+		var desk := shop.panel.get_global_rect()
+		at.y = desk.get_center().y - extent.y * 0.5
+		if desk.end.x + extent.x + 20 <= available.x:
+			at.x = desk.end.x + 12
+		elif desk.position.x >= extent.x + 20:
+			at.x = desk.position.x - extent.x - 12
+	elif _window.visible and rect.has_point(_mouse) and _external == null:
 		at.y = rect.get_center().y - extent.y * 0.5
 		if rect.position.x >= extent.x + 20:
 			at.x = rect.position.x - extent.x - 12

@@ -3087,3 +3087,142 @@ func _test_quests_save() -> void:
 		"QUEST SAVE: loading a save checks the quest log once - counters that already satisfy an achievement unlock it at once, and it is saved")
 	QuestLog.clock = -1.0
 	await _drop(main)
+
+## 普通模式下商店货单、鼠标报价和成本提示。独立存档，确认框全部取消。
+func _test_counters() -> void:
+	var regions := {}
+	for id in ShopDB.ids():
+		var icon := RealmArt.crop(RealmArt.find("counters", id))
+		if icon != null and icon.get_width() > 5 * icon.get_height():
+			regions[icon.region] = true
+	_check(regions.size() == 3, "COUNTER: three separate panoramic shop signs")
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _spawn()
+	var game := _game(main)
+	var shop: ShopUI = main.get_node("ShopUI")
+	var items: CanvasLayer = main.get_node("ItemUI")
+	var inv := game.player.inventory
+	var point := func(index: int) -> Vector2:
+		return shop.row(index).get_global_rect().get_center()
+	var page := func(tab: int) -> void:
+		await _mouse_click(shop.tab_button(tab).get_global_rect().get_center())
+		await _step(4)
+	var town := game.place as PlaceMap
+	town.jump_to(Vector2i.DOWN)
+	game.player.global_position = _npc_of(town.current, "Merchant").global_position + Vector2(120, 20)
+	await _step(4)
+	game.open_shop("general_store")
+	await _step(6)
+	var desk := shop.window().get_global_rect()
+	_check(shop.is_open() and shop._sign.picture != null and shop._sign.picture.region.position.y > 0 and shop.row_count() == 13
+		and Rect2(0, 100, 620, 516).encloses(desk) and shop._scroll.get_global_rect().encloses(shop.row(4).get_global_rect()), "COUNTER: general store keeps the first five entries below the HUD and above the action bar")
+	var initial := inv.to_save()
+	await _mouse_move(point.call(0))
+	await _step(3)
+	var quote := shop.row(0).offer
+	_check(quote.marker.contains("8") and quote.total == 20 and not quote.blocked and shop._summary.text.contains("130 G")
+		and items._tooltip.visible and not items._tooltip.get_global_rect().intersects(desk) and not items._comparison.visible, "COUNTER: owned count includes quick slots, and the potion tooltip leaves the goods visible")
+	var shift := InputEventMouseMotion.new()
+	shift.position = _to_window(point.call(0))
+	shift.global_position = shift.position
+	shift.shift_pressed = true
+	Input.parse_input_event(shift)
+	await _step(3)
+	quote = shop.row(0).offer
+	_check(quote.batch == 10 and quote.total == 200 and quote.blocked and shop._summary.text.contains("50 G") and items._tt_price.text.contains("200 G")
+		and inv.to_save() == initial, "COUNTER: Shift previews the batch total and shortfall without spending")
+	await _mouse_click(point.call(0), MOUSE_BUTTON_LEFT, true)
+	await _step(3)
+	_check(inv.to_save() == initial and shop.status_text() == "Not enough gold", "COUNTER: an unaffordable batch is rejected in full")
+	await _mouse_click(point.call(0))
+	await _step(4)
+	_check(inv.gold == 130 and inv.count_of("potion_hp_small") == 9 and shop.row(0).offer.total == 20 and shop.row(0).offer.marker.contains("9"), "COUNTER: a single purchase refreshes price, stock and wallet")
+	await page.call(ShopUI.Tab.SELL)
+	_check(shop.row(0).offer.credit and shop.row(0).offer.total == 30, "COUNTER: sale proceeds use the whole stack")
+	await _mouse_click(point.call(0))
+	await _step(4)
+	await page.call(ShopUI.Tab.BUYBACK)
+	await _mouse_move(point.call(0))
+	await _step(4)
+	_check(items._comparison.is_visible_in_tree() and items._compare_title.text.contains("Training Sword") and items._compare_rows.get_child_count() == 4
+		and inv.gold == 160 and shop.row(0).offer.total == 30, "COUNTER: buyback compares the sold sword to the worn one before payment")
+	await _mouse_click(point.call(0))
+	await _step(4)
+	_check(inv.gold == 130 and shop.empty_text() == "Nothing sold yet" and shop.window().get_global_rect() == desk, "COUNTER: an empty list retains its label and layout")
+	game.close_shop()
+	town.jump_to(Vector2i.LEFT)
+	game.player.global_position = _npc_of(town.current, "Blacksmith").global_position + Vector2(140, 20)
+	await _step(4)
+	game.open_shop("forge")
+	await _step(5)
+	await _mouse_move(point.call(0))
+	await _step(4)
+	_check(shop._sign.picture != null and shop._sign.picture.region.position.y == 0 and shop.tabs().size() == 7
+		and items._comparison.is_visible_in_tree() and items._compare_title.text.contains("Training Sword"), "COUNTER: blacksmith loads its own sign and compares stock against equipped gear")
+	var sword: ItemStack = inv.equipped.weapon
+	sword.plus = 12
+	sword.durability = 0
+	inv.add_gold(6000)
+	inv.add(ItemDB.item("iron_scrap"), 30)
+	inv.add(ItemDB.item("forge_ticket"))
+	inv.changed.emit()
+	await page.call(ShopUI.Tab.REPAIR)
+	var cost := inv.repair_costs()
+	_check(shop.row(0).offer.wear == 0 and shop.row(0).offer.description.contains("Broken") and shop.row(0).offer.total == cost, "COUNTER: a broken weapon shows its exact repair cost")
+	var gold := inv.gold
+	await _mouse_click(shop.repair_all_button().get_global_rect().get_center())
+	await _step(4)
+	_check(inv.gold == gold - cost and not sword.is_broken() and shop.row_count() == 0 and shop.repair_all_button().disabled, "COUNTER: repair all clears wear and charges once")
+	await page.call(ShopUI.Tab.ENHANCE)
+	await _mouse_move(point.call(0))
+	await _step(5)
+	var before := inv.to_save()
+	quote = shop.row(0).offer
+	_check(quote.marker.contains("25%") and quote.description.contains("ticket") and quote.materials.contains("Iron Scrap") and not quote.blocked
+		and not items._comparison.visible and shop._gain_lines(sword).size() == 2 and shop._gain_lines(sword)[0].ends_with("+6"), "COUNTER: reinforcement shows exact gains, chance, protection and material costs")
+	await _mouse_click(point.call(0))
+	await _step(4)
+	_check(shop.confirm_open() and not items._tooltip.visible and shop.confirm_hint_text().contains("ticket") and shop._confirm_quote.text.contains("Iron Scrap")
+		and shop._confirm_icon.texture == RealmArt.item_icon(sword.def), "COUNTER: the protected quote includes the exact item, materials and reset risk")
+	await _press("ui_cancel")
+	await _mouse_click(shop.ticket_button().get_global_rect().get_center())
+	await _step(3)
+	await _mouse_click(point.call(0))
+	await _step(4)
+	_check(shop.confirm_open() and shop.row(0).offer.description.contains("destroys") and shop.confirm_hint_text().contains("destroyed"), "COUNTER: turning off protection exposes the break risk before and during confirmation")
+	await _press("ui_cancel")
+	_check(inv.to_save() == before, "COUNTER: cancelled quotes consume no materials or tickets")
+	await page.call(ShopUI.Tab.DISASSEMBLE)
+	await _mouse_click(point.call(1))
+	await _step(4)
+	_check(shop.confirm_open() and shop._confirm_quote.text.contains("Elemental Shard") and shop._confirm_quote.text.contains("7-10"), "COUNTER: rare gear confirmation lists the disassembly range")
+	await _press("ui_cancel")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8501
+	var blade := ItemDB.item("moonlit_sabre")
+	inv.add(blade)
+	var sabre := inv.stack_at(_ref_of(inv, blade.id))
+	sabre.affixes = GearDB.roll_affixes(blade, rng)
+	inv.changed.emit()
+	await page.call(ShopUI.Tab.REROLL)
+	await _mouse_click(point.call(0))
+	await _step(4)
+	_check(shop.row_count() == 6 and shop._scroll.get_global_rect().encloses(shop.row(5).get_global_rect())
+		and shop.row(5).offer.total == GearDB.affix_reroll_cost(blade).gold, "COUNTER: all four affixes and the reroll action fit at once")
+	await _mouse_click(point.call(1))
+	await _step(4)
+	_check(sabre.locked_affixes() == 1 and shop.row(1).offer.amount == "Unlock", "COUNTER: a locked line exposes the correct next action")
+	await page.call(ShopUI.Tab.SELL)
+	inv.add_gold(ShopDB.gold_max())
+	await _step(5)
+	_check(shop.row(0).offer.balance.contains("receive 0 G") and shop.row(0).offer.blocked, "COUNTER: the wallet limit is reflected in the sale preview")
+	I18n.set_locale("zh_CN")
+	await _press("toggle_inventory")
+	await _step(5)
+	_check(shop.is_open() and items.is_open() and not shop.window().get_global_rect().intersects(items._window.get_global_rect())
+		and shop.title_text() == I18n.t("Forge") and not shop.row(0).offer.balance.contains("receive"), "COUNTER: changing language and opening the bag keep the counter usable")
+	I18n.set_locale("en")
+	game.close_shop()
+	await _drop(main)
+	Game.dev_mode = dev

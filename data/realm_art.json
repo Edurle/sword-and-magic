@@ -135,7 +135,13 @@
 		"amp_book": {"sheet": "loot_stores", "rect": [1027, 771, 250, 250]},
 		"_bag": {"sheet": "loot_stores", "rect": [1283, 771, 250, 250]}
 	},
+	"counters": {
+		"forge": {"sheet": "counters", "rect": [0, 0, 1672, 311], "keeper": "Blacksmith"},
+		"general_store": {"sheet": "counters", "rect": [0, 315, 1672, 310], "keeper": "Merchant"},
+		"dungeon_supply": {"sheet": "counters", "rect": [0, 629, 1672, 311], "keeper": "Merchant", "stall": "stall_gold.png"}
+	},
 	"sheets": {
+		"counters": "res://assets/atlas/counters.png",
 		"loot_guild": "res://assets/atlas/loot_guild.png",
 		"loot_gale": "res://assets/atlas/loot_gale.png",
 		"loot_relics": "res://assets/atlas/loot_relics.png",

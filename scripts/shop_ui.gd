@@ -1,7 +1,8 @@
 class_name ShopUI
 extends CanvasLayer
 ## 商店窗口(和 DNF 的 NPC 物品店 / 铁匠一样): 人物在店员旁边按 X 打开(Game 发 shop_requested)。
-## 买卖的三页 + 商店配置了才有的三种服务(Repair / Reinforce / Disassemble, 见 ShopDB.Shop.services)。
+## 买卖的三页 + 商店配置了才有的四种服务(Repair / Reinforce / Disassemble / Reroll, 见 ShopDB.Shop.services)。
+## 普通模式在店招下显示当前报价与库存，按住 Shift 看到整批价格。购买装备可比对穿戴收益；强化预览按当前保护券和步骤显示风险。
 ## 数据在 ShopDB(商店卖什么、价钱)、GearDB(强化 / 分解 / 修理的规则)和人物的 Inventory(金币、物品栏、回购列表)里;
 ## 这里只显示它们、调用 Inventory 的方法。规则本身不在界面里。
 ##
@@ -65,6 +66,12 @@ var game: Game = null:
 var items: CanvasLayer = null
 
 var _window: PanelContainer
+var _sign: CounterTrim.Sign
+var _coins: AtlasTexture
+var _summary: Label
+var _bulk := false
+var _confirm_icon: TextureRect
+var _confirm_quote: Label
 var _title: Label
 var _gold: Label
 var _tabs_box: HBoxContainer
@@ -111,7 +118,10 @@ var _tab := Tab.BUY
 func _ready() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
-	_window.custom_minimum_size.x = WIDTH
+	_window.custom_minimum_size.x = WIDTH if Game.dev_mode else CounterTrim.WIDTH
+	if not Game.dev_mode:
+		WardrobeTrim.panel(_window)
+		_coins = RealmArt.crop(RealmArt.find("loot_icons", "_coins"))
 	# 左下角: 左边贴着屏幕边, 底边和别的窗口一样, 往上长。和右下角的物品栏窗口不重叠。
 	# 位置能拖, 见 UiWindow
 	_window.anchor_top = 1.0
@@ -127,18 +137,24 @@ func _ready() -> void:
 	_window.add_child(box)
 
 	# 标题: 商店的名字, 右边是身上带着的金币。这一行是把窗口拖走的把手: 自己接鼠标, 里面的文字和弹簧不接
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	head.mouse_filter = Control.MOUSE_FILTER_STOP
-	box.add_child(head)
-	_title = UiKit.label("", UiKit.KEY, 18, head)
-	# 用保护券的开关(任务 84): 只有强化页显示。放在标题这一行——最下面那行的操作提示已经很长, 再塞一个按钮窗口要撑宽
+	var head: HBoxContainer
 	_ticket = UiKit.button("")
 	_ticket.visible = false
 	_ticket.pressed.connect(_on_ticket_pressed)
-	head.add_child(_ticket)
-	_spring(head)
-	_gold = UiKit.label("", ShopDB.gold_color(), 15, head)
+	if Game.dev_mode:
+		head = HBoxContainer.new()
+		head.add_theme_constant_override("separation", 10)
+		_title = UiKit.label("", UiKit.KEY, 18, head)
+		head.add_child(_ticket)
+		_spring(head)
+		_gold = UiKit.label("", ShopDB.gold_color(), 15, head)
+	else:
+		_sign = CounterTrim.Sign.new()
+		head = _sign
+		_title = _sign.title
+		_gold = _sign.wallet
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
+	box.add_child(head)
 
 	# 页的按钮: 开着哪家商店就建哪几个(见 _build_tabs)
 	_tabs_box = HBoxContainer.new()
@@ -150,18 +166,36 @@ func _ready() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(_scroll)
+	if _sign != null:
+		CounterTrim.scrollbar(_scroll)
 	_rows_box = VBoxContainer.new()
 	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_box.add_theme_constant_override("separation", 3)
 	_scroll.add_child(_rows_box)
 
-	_status = UiKit.label("", UiKit.GOOD, 13, box)
+	var notice: Container = box
+	if _sign != null:
+		notice = HBoxContainer.new()
+		notice.custom_minimum_size.y = 28
+		box.add_child(notice)
+		_summary = UiKit.label("", CounterTrim.MUTED, 13, notice)
+		_summary.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_status = UiKit.label("", UiKit.GOOD, 13, notice)
+	if _sign != null:
+		_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		notice.add_child(_ticket)
+		WardrobeTrim.button(_ticket)
+		_tabs_box.add_theme_constant_override("separation", 4)
 	_status.custom_minimum_size = Vector2(0.0, 18.0)   # 没有字的时候也占一行, 窗口不跟着跳
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
 	box.add_child(foot)
 	_hint = UiKit.label("", UiKit.HINT, 12, foot)
-	_spring(foot)
+	if _sign == null:
+		_spring(foot)
 	_repair_all = UiKit.button(I18n.t("Repair all"))
 	_repair_all.pressed.connect(_on_repair_all)
 	_repair_all.visible = false
@@ -169,6 +203,14 @@ func _ready() -> void:
 	_close = UiKit.button(I18n.t("Close"))
 	_close.pressed.connect(close)
 	foot.add_child(_close)
+	if _sign != null:
+		_hint.clip_text = true
+		_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		foot.custom_minimum_size.y = 28
+		for button in [_repair_all, _close]:
+			WardrobeTrim.button(button)
+		_close.custom_minimum_size.x = 70
 	UiWindow.attach(self, _window, head, "shop")
 
 	# 确认框盖在最上面(挡住窗口的鼠标)
@@ -189,6 +231,11 @@ func _process(delta: float) -> void:
 		_status_time -= delta
 		if _status_time <= 0.0:
 			_status.text = ""
+			_receipt()
+			for row_view in _rows:
+				if row_view.hovered:
+					_receipt(row_view)
+					break
 
 # ---------------------------------------------------------------- 输入
 ## Esc: 确认框开着先关确认框, 不然关商店(排在 ItemUI 后面, 比物品栏窗口先轮到)
@@ -206,6 +253,7 @@ func open(shop_id: String) -> void:
 	var def := ShopDB.shop(shop_id)
 	if def == null:
 		return
+	_bulk = false
 	shop = def
 	var tabs: Array[int] = []
 	tabs.assign(ALWAYS)
@@ -289,6 +337,8 @@ func row_count() -> int:
 ## 货单为空时写着的那一句; 有行时是空串
 func empty_text() -> String:
 	var only: Node = _rows_box.get_child(0) if _rows_box.get_child_count() == 1 else null
+	if only is CounterTrim.Endmark:
+		return only.message
 	return only.text if only is Label else ""
 
 ## 状态行现在写的字(成交 / 失败的原因; 过一会儿清掉)
@@ -345,6 +395,9 @@ func _build_tabs(tabs: Array) -> void:
 	_tab_ids.clear()
 	for t in tabs:
 		var b := UiKit.button(I18n.t(TAB_KEYS[int(t)]))
+		if _sign != null:
+			WardrobeTrim.button(b, true)
+			b.add_theme_font_size_override("font_size", 13)
 		b.toggle_mode = true
 		b.button_group = _tab_group
 		b.pressed.connect(_select_tab.bind(int(t)))
@@ -355,6 +408,9 @@ func _build_tabs(tabs: Array) -> void:
 func _select_tab(i: int) -> void:
 	if i == _tab:
 		return
+	if _sign != null:
+		_status_time = 0
+		_status.text = ""
 	_tab = i
 	_scroll.scroll_vertical = 0
 	_reroll_piece = null   # 离开转换页: 下次进来从列表开始
@@ -415,7 +471,7 @@ func _sell(ref: Inventory.Ref) -> void:
 
 ## 真的卖了: 东西离开那一格, 状态行写卖了多少
 func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
-	var got := ShopDB.sell_price(stack.def) * stack.count
+	var got := mini(ShopDB.sell_price(stack.def) * stack.count, ShopDB.gold_max() - game.player.inventory.gold)
 	match game.player.inventory.sell(shop.id, ref):
 		Inventory.Trade.OK:
 			_flash(I18n.f("Sold  +%s G", [I18n.num(got)]), UiKit.GOOD)
@@ -581,6 +637,8 @@ func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
 	var go := _add_row(piece.def, 1, 0, {"kind": "go"}, piece)
 	go.icon = false
 	go.label = I18n.t("Reroll the unlocked lines")
+	if _sign != null:
+		go.name_tint = BattleTrim.BRIGHT
 	go.note = I18n.n("%d of %d line", "%d of %d lines", free, [free, piece.affixes.size()])
 	go.right = _cost_text(cost)
 	go.too_dear = free <= 0 or not inv.can_afford(cost)
@@ -589,6 +647,7 @@ func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
 ## 弹确认框: kind 是要办的哪一种事(ASK_*), ref 是东西在哪一格, stack 是写着的那一件(还在格子里, 确认了才办)。
 ## 字按事的种类写(见 _write_confirm)
 func _ask(kind: String, ref: Inventory.Ref, stack: ItemStack, ticket := false) -> void:
+	_hide_tooltip()
 	_pending_kind = kind
 	_pending = ref
 	_pending_stack = stack
@@ -603,6 +662,21 @@ func _write_confirm() -> void:
 	if stack == null:
 		return
 	var def := stack.def
+	var clipped := _pending_kind == ASK_SELL and game.player.inventory.gold + ShopDB.sell_price(def) * stack.count > ShopDB.gold_max()
+	if _confirm_icon != null:
+		_confirm_icon.texture = RealmArt.item_icon(def)
+		var line := ""
+		match _pending_kind:
+			ASK_REINFORCE:
+				var cost := GearDB.enhance_cost(def, stack.plus, GearDB.kind_of(stack))
+				line = I18n.f("Cost  %s", [_cost_text(cost)])
+			ASK_DISASSEMBLE:
+				line = I18n.f("Gives  %s", [_range_text(GearDB.disassemble_outputs(def))])
+			_:
+				line = I18n.f("Sell price  %s G", [I18n.num(ShopDB.sell_price(def) * stack.count)])
+		if clipped:
+			line = I18n.f("Gold limit   ·   you receive %s G", [I18n.num(ShopDB.gold_max() - game.player.inventory.gold)])
+		_confirm_quote.text = line
 	_confirm_name.text = stack.prefix() + I18n.t(def.display_name)
 	_confirm_name.add_theme_color_override("font_color", ItemDB.rarity_color(def.rarity))
 	match _pending_kind:
@@ -622,6 +696,14 @@ func _write_confirm() -> void:
 			_confirm_title.text = I18n.t("Sell this item?")
 			_confirm_hint.text = I18n.f("You get %s G for it. You can buy it back at this shop.", [I18n.num(ShopDB.sell_price(def) * stack.count)])
 			_confirm_yes.text = I18n.t("Sell")
+
+	if _confirm_icon != null:
+		if clipped:
+			_confirm_hint.text = I18n.t("Excess gold will be lost. Buyback costs the full price.")
+		var risk := clipped or _pending_kind == ASK_DISASSEMBLE or (_pending_kind == ASK_REINFORCE and not _pending_ticket)
+		_confirm_hint.add_theme_color_override("font_color", Color("ff9982") if risk else WardrobeTrim.TEXT)
+		if _pending_kind == ASK_REINFORCE:
+			_confirm_name.text += "   →   +%d" % (stack.plus + 1)
 
 ## 确认框: 不办了, 东西留在原来的格子里
 func cancel_confirm() -> void:
@@ -661,6 +743,8 @@ func _refresh() -> void:
 	if shop == null or not _window.visible or game == null:
 		return
 	_gold.text = "%s G" % I18n.num(game.player.inventory.gold)
+	if _sign != null:
+		_sign.choose(shop.id)
 	_title.text = I18n.t(shop.display_name)
 	for i in _tab_buttons.size():
 		_tab_buttons[i].set_pressed_no_signal(_tab_ids[i] == _tab)
@@ -677,6 +761,8 @@ func _refresh() -> void:
 		var total: int = game.player.inventory.repair_costs()
 		_repair_all.text = I18n.f("Repair all  -%s G", [I18n.num(total)]) if total > 0 else I18n.t("Repair all")
 		_repair_all.disabled = total <= 0   # 没有要修的: 灰着(以前点下去报的是 Not enough gold)
+
+	_receipt()
 
 ## 这一页的操作提示(已翻译)。卖的那一页: 设置里开着"卖稀有及以上先确认"才写这一句(Settings 的 confirm_sell);
 ## 转换页(任务 85)看在哪一级: 列表里 / 某一件的词条里
@@ -722,6 +808,7 @@ func _clear_rows() -> void:
 
 ## 货单: 按现在这一页把行建出来; 一行都没有时写一句
 func _rebuild_rows() -> void:
+	_hide_tooltip()
 	_clear_rows()
 	var inv := game.player.inventory
 	match _tab:
@@ -788,10 +875,146 @@ func _rebuild_rows() -> void:
 					row_view.too_dear = not inv.can_afford(cost)
 			else:
 				_add_reroll_rows(inv, piece)
+	if _sign != null:
+		for row_view in _rows:
+			_prepare_row(row_view)
+		_scroll.custom_minimum_size.y = CounterTrim.HEIGHT * CounterTrim.ROWS + 3 * (CounterTrim.ROWS - 1)
+		if _rows.size() <= CounterTrim.ROWS - 2:
+			var gap := _scroll.custom_minimum_size.y - _rows.size() * (CounterTrim.HEIGHT + 3)
+			_rows_box.add_child(CounterTrim.Endmark.new(gap, _empty_text() if _rows.is_empty() else ""))
+		return
 	# 列表按行数长高, 最多 ROWS_SHOWN 行
 	_scroll.custom_minimum_size.y = GoodsRow.HEIGHT * float(mini(ROWS_SHOWN, maxi(_rows.size(), 1))) + 3.0 * float(maxi(mini(_rows.size(), ROWS_SHOWN) - 1, 0))
 	if _rows.is_empty():
 		UiKit.label(_empty_text(), UiKit.HINT, 13, _rows_box)
+
+## Shift 沿用鼠标事件带的修饰状态。只重绘报价，不重建滚动列表，也不向存档写入任何东西。
+func _input(event: InputEvent) -> void:
+	if _sign == null or not _window.visible or not event is InputEventWithModifiers:
+		return
+	if _bulk == event.shift_pressed:
+		return
+	_bulk = event.shift_pressed
+	if _tab == Tab.BUY:
+		for row_view in _rows:
+			_prepare_row(row_view)
+			if row_view.hovered:
+				_on_row_hover(row_view, true)
+
+func _prepare_row(row_view: GoodsRow) -> void:
+	var inv := game.player.inventory
+	var item := row_view.def
+	var stack := row_view.stack
+	var offer := CounterTrim.Line.new()
+	offer.amount = row_view.right_text()
+	offer.blocked = row_view.too_dear
+	offer.detail_tint = UiKit.BAD if row_view.note_bad else CounterTrim.MUTED
+	var cost := {}
+	var funds := true
+	var equipped: bool = stack != null and inv.equipped.get(item.slot) == stack
+	match _tab:
+		Tab.BUY, Tab.SELL, Tab.BUYBACK:
+			offer.credit = _tab == Tab.SELL
+			offer.batch = (BATCH if _bulk else 1) if _tab == Tab.BUY else row_view.count
+			offer.total = row_view.price * (offer.batch if _tab == Tab.BUY else 1)
+			offer.blocked = not offer.credit and offer.total > inv.gold
+			if item.type == ItemDef.Type.EQUIPMENT:
+				offer.description = "Lv.%d   ·   %s" % [item.level, I18n.t(ItemDB.slot_name(item.slot))]
+			elif not item.effect.is_empty():
+				offer.description = ItemDB.describe_effect(item.effect)
+			else:
+				offer.description = ItemDB.type_name(item)
+			offer.marker = I18n.f("Owned  %s", [I18n.num(inv.count_of(item.id))]) if _tab == Tab.BUY else "× %d" % row_view.count
+			if not offer.credit and inv.room_for(item) < offer.batch:
+				offer.marker = I18n.t("Inventory full")
+				offer.marker_tint = UiKit.BAD
+				offer.blocked = true
+		Tab.REPAIR:
+			offer.marker = row_view.note
+			offer.wear = float(stack.durability_shown()) / maxi(1, item.durability)
+			offer.marker_tint = UiKit.BAD if stack.is_broken() else (CounterTrim.AMBER if offer.wear < 0.5 else CounterTrim.SAGE)
+			offer.description = I18n.t("Equipped" if equipped else "Inventory")
+			if stack.is_broken():
+				offer.description += "   ·   " + I18n.t("Broken")
+			offer.total = row_view.price
+		Tab.ENHANCE:
+			var kind := GearDB.kind_of(stack)
+			var chance := GearDB.enhance_chance(item.slot, stack.plus, item.rarity, kind)
+			var ticket := _ticket_for(stack)
+			var step := GearDB.enhance_step(item.slot, stack.plus, ticket, kind)
+			offer.upgrade = row_view.note
+			offer.marker = I18n.f("Success rate  %d%%", [roundi(chance)])
+			offer.marker_tint = CounterTrim.SAGE if chance >= 100 else CounterTrim.AMBER
+			match int(step["fail"]):
+				GearDB.Fail.BREAK:
+					offer.description = I18n.t("Failure destroys this item")
+					offer.detail_tint = UiKit.BAD
+				GearDB.Fail.RESET:
+					offer.description = I18n.t("Failure resets to +0 and uses a ticket" if ticket else "On failure: back to +0")
+					offer.detail_tint = CounterTrim.AMBER
+				GearDB.Fail.DROP:
+					offer.description = I18n.f("On failure   +%d", [maxi(0, stack.plus - int(step["by"]))])
+					offer.detail_tint = CounterTrim.AMBER
+			var location := I18n.t("Equipped" if equipped else "Inventory")
+			offer.description = location if offer.description.is_empty() else location + "  ·  " + offer.description
+			cost = GearDB.enhance_cost(item, stack.plus, kind)
+		Tab.DISASSEMBLE:
+			funds = false
+			offer.description = I18n.t("Confirmation required") if ItemDB.rarity_rank(item.rarity) >= ItemDB.RANK_RARE else I18n.t("Click to dismantle now")
+			offer.detail_tint = CounterTrim.AMBER if ItemDB.rarity_rank(item.rarity) >= ItemDB.RANK_RARE else CounterTrim.MUTED
+		Tab.REROLL:
+			offer.description = row_view.note
+			funds = _reroll_piece == null or row_view.service == "go"
+			if funds:
+				cost = GearDB.affix_reroll_cost(item)
+			elif not row_view.icon:
+				offer.description = ""
+				offer.accent = CounterTrim.SAGE if row_view.note == "" else BattleTrim.GOLD
+	if not cost.is_empty():
+		offer.total = cost.gold
+		offer.materials = _materials_text(cost.materials)
+	if funds:
+		offer.coins = _coins
+		offer.amount = ("+" if offer.credit else "") + I18n.num(offer.total) + " G"
+		var balance := mini(ShopDB.gold_max(), inv.gold + offer.total) if offer.credit else inv.gold - offer.total
+		offer.balance = I18n.f("Balance after trade  %s G", [I18n.num(balance)]) if balance >= 0 else I18n.f("Short by  %s G", [I18n.num(-balance)])
+		if offer.credit and inv.gold + offer.total > ShopDB.gold_max():
+			offer.balance = I18n.f("Gold limit   ·   you receive %s G", [I18n.num(balance - inv.gold)])
+			offer.blocked = true
+		if offer.blocked and not offer.credit and balance >= 0:
+			var lack := _lacking_of(cost.materials) if not cost.is_empty() else null
+			offer.balance = I18n.f("Not enough %s", [I18n.t(lack.display_name)]) if lack != null else offer.marker
+	row_view.offer = offer
+	row_view.queue_redraw()
+
+func _receipt(row_view: GoodsRow = null) -> void:
+	if _summary == null:
+		return
+	_summary.visible = _status_time <= 0 and _rows.size() > 0
+	_status.visible = _status_time > 0
+	if not _summary.visible:
+		return
+	var message := I18n.f("Entries  %d", [_rows.size()])
+	var visible_rows := 6 if _tab == Tab.REROLL and _reroll_piece != null else CounterTrim.ROWS
+	if _rows.size() > visible_rows:
+		message += "     ·     " + I18n.t("Scroll for more")
+	var color := CounterTrim.MUTED
+	if row_view != null and row_view.offer != null and row_view.offer.balance != "":
+		message = row_view.offer.balance
+		color = UiKit.BAD if row_view.offer.blocked else CounterTrim.SAGE
+	_summary.text = message
+	_summary.add_theme_color_override("font_color", color)
+
+## 从 GearDB 的逐级表中取强化后的属性，不掷点、不改装备实例。
+func _gain_lines(stack: ItemStack) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	var next := GearDB.enhance_stats(stack.def.slot, stack.plus + 1)
+	var current := stack.enhance_stats()
+	for key in next:
+		var delta := int(next[key]) - int(current.get(key, 0))
+		if delta != 0:
+			lines.append(I18n.f("On success  %s %s", [ItemDB.stat_name(key), ItemDB.format_stat(key, delta)]))
+	return lines
 
 func _add_sell_row(inv: Inventory, ref: Inventory.Ref) -> void:
 	var stack := inv.stack_at(ref)
@@ -804,6 +1027,13 @@ func _add_sell_row(inv: Inventory, ref: Inventory.Ref) -> void:
 func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: ItemStack = null) -> GoodsRow:
 	var row_view := GoodsRow.new()
 	row_view.def = def
+	if _sign != null:
+		row_view.custom_minimum_size.y = CounterTrim.HEIGHT
+		row_view.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if target is Dictionary:
+			row_view.service = target.get("kind", "")
+			if row_view.service == "line":
+				row_view.custom_minimum_size.y = 32
 	row_view.stack = stack
 	row_view.count = count
 	row_view.price = price
@@ -815,8 +1045,9 @@ func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: Item
 	return row_view
 
 func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
-	if items == null:
+	if items == null or _confirm.visible:
 		return
+	_receipt(row_view if over else null)
 	if not over:
 		items.hide_item_tooltip()
 		return
@@ -824,11 +1055,17 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 	var extra: PackedStringArray = []
 	if _tab == Tab.ENHANCE and index >= 0:
 		extra = _reinforce_lines(row_view.stack)
-	items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view), row_view.stack, extra)
+	var preview := row_view.stack
+	var compare := _sign != null and _tab in [Tab.BUY, Tab.BUYBACK] and row_view.def.type == ItemDef.Type.EQUIPMENT
+	if compare and preview == null:
+		preview = ItemStack.new(row_view.def)
+	items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view), preview, extra, compare)
 
 ## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱,
 ## 修理 = 修好要多少, 强化 = 花费(金币 + 材料), 分解 = 能拆出什么, 转换 = 变换的花费
 func _price_text(row_view: GoodsRow) -> String:
+	if _tab == Tab.BUY and row_view.offer != null and row_view.offer.batch > 1:
+		return I18n.f("%d × %s G   =   %s G", [row_view.offer.batch, I18n.num(row_view.price), I18n.num(row_view.offer.total)])
 	if _tab == Tab.REPAIR:
 		return I18n.f("Repair cost  %s G", [I18n.num(row_view.price)])
 	if _tab == Tab.ENHANCE:
@@ -858,6 +1095,8 @@ func _reinforce_lines(stack: ItemStack) -> PackedStringArray:
 	if kind == GearDB.Kind.AMPLIFY:
 		lines.append(I18n.f("Amplify  ·  %s +%d  →  +%d", [ItemDB.stat_name(stack.amplify), int(stack.amplify_stats().get(stack.amplify, 0)),
 			int(GearDB.amplify_stats(stack.def.slot, stack.plus + 1, stack.amplify).get(stack.amplify, 0))]))
+	if _sign != null:
+		lines.append_array(_gain_lines(stack))
 	lines.append(I18n.f("Success rate  %d%%", [roundi(GearDB.enhance_chance(stack.def.slot, stack.plus, stack.def.rarity, kind))]))
 	match int(step["fail"]):
 		GearDB.Fail.DROP:
@@ -880,11 +1119,15 @@ func _reinforce_lines(stack: ItemStack) -> PackedStringArray:
 ## 花费写成一行: "120 G + 2 Iron Scrap"(金币按语言的写法, 材料的名字已翻译)
 func _cost_text(cost: Dictionary) -> String:
 	var text := "%s G" % I18n.num(int(cost["gold"]))
-	var materials: Dictionary = cost["materials"]
+	var parts := _materials_text(cost["materials"])
+	return text if parts.is_empty() else text + " + " + parts
+
+func _materials_text(materials: Dictionary) -> String:
+	var parts: PackedStringArray = []
 	for id in materials:
 		var def := ItemDB.item(str(id))
-		text += " + %d %s" % [int(materials[id]), I18n.t(def.display_name) if def != null else str(id)]
-	return text
+		parts.append("%d %s" % [int(materials[id]), I18n.t(def.display_name) if def != null else str(id)])
+	return " + ".join(parts)
 
 ## 几条产物写成一行: "2-6 Iron Scrap + 1-2 Elemental Shard"(最少最多一样的只写一个数)
 func _range_text(outputs: Array[Dictionary]) -> String:
@@ -926,6 +1169,7 @@ func _flash(text: String, color: Color) -> void:
 	_status.text = text
 	_status.add_theme_color_override("font_color", color)
 	_status_time = STATUS_TIME
+	_receipt()
 
 func _spring(parent: Container) -> void:
 	var c := Control.new()
@@ -955,7 +1199,24 @@ func _build_confirm() -> void:
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 	_confirm_title = UiKit.label(I18n.t("Sell this item?"), UiKit.TEXT, 18, box)
-	_confirm_name = UiKit.label("", UiKit.TEXT, 15, box)
+	if _sign != null:
+		WardrobeTrim.panel(panel)
+		_confirm_title.custom_minimum_size.y = 28
+		_confirm_title.add_theme_color_override("font_color", BattleTrim.BRIGHT)
+		var intro := HBoxContainer.new()
+		intro.add_theme_constant_override("separation", 12)
+		box.add_child(intro)
+		_confirm_icon = WardrobeTrim.badge_box("_bag")
+		_confirm_icon.show()
+		_confirm_icon.custom_minimum_size = Vector2(55, 55)
+		intro.add_child(_confirm_icon)
+		var terms := VBoxContainer.new()
+		terms.alignment = BoxContainer.ALIGNMENT_CENTER
+		intro.add_child(terms)
+		_confirm_name = UiKit.label("", UiKit.TEXT, 17, terms)
+		_confirm_quote = UiKit.label("", BattleTrim.BRIGHT, 14, terms)
+	else:
+		_confirm_name = UiKit.label("", UiKit.TEXT, 15, box)
 	_confirm_hint = UiKit.label("", UiKit.HINT, 12, box)
 	_confirm_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_hint.custom_minimum_size = Vector2(320, 0)
@@ -969,6 +1230,13 @@ func _build_confirm() -> void:
 	_confirm_cancel = UiKit.button(I18n.t("Cancel"))
 	_confirm_cancel.pressed.connect(cancel_confirm)
 	buttons.add_child(_confirm_cancel)
+	if _sign != null:
+		_confirm_hint.custom_minimum_size.x = 364
+		_confirm_hint.add_theme_font_size_override("font_size", 14)
+		for b in [_confirm_yes, _confirm_cancel]:
+			WardrobeTrim.button(b)
+			b.custom_minimum_size = Vector2(114, 32)
+		_confirm_yes.add_theme_color_override("font_color", BattleTrim.BRIGHT)
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写页名、关闭按钮、确认框里的字, 开着的话内容再写一遍。
 ## 商店的名字 / 物品的名字 / 操作提示是显示时才翻译的, 跟着 _refresh 换
@@ -998,6 +1266,8 @@ class GoodsRow extends Control:
 	## 至少这么宽(窗口的宽 - 面板左右留白 - 滚动条), 刚建出来、容器还没排版的时候也点得到; 排完版会撑满货单
 	const WIDTH := 400.0
 
+	var offer: CounterTrim.Line
+	var service := ""
 	var def: ItemDef = null
 	## 这一格东西(强化等级写在名字前; 商店的货这种新的不传)
 	var stack: ItemStack = null:
@@ -1096,6 +1366,15 @@ class GoodsRow extends Control:
 		return "%s G" % I18n.num(price) if def != null else ""
 
 	func _draw() -> void:
+		if offer != null and def != null:
+			var title := name_text()
+			if offer.batch > 1 and count == 1:
+				title += "  ×%d" % offer.batch
+			if offer.upgrade != "":
+				title += "  " + offer.upgrade
+			var tint := name_tint if name_tint.a > 0.0 else ItemDB.rarity_color(def.rarity)
+			offer.paint(self, RealmArt.item_icon(def) if icon else null, title, tint, hovered)
+			return
 		var r := Rect2(Vector2.ZERO, size)
 		_bg.bg_color = Color(0.10, 0.11, 0.16, 0.95).lerp(UiKit.KEY, 0.10 if hovered else 0.0)
 		draw_style_box(_bg, r)

@@ -9,7 +9,7 @@ extends Obstacle
 ##              做成了返回实际发生了的(Game 发 event_used, 飘字用, 见 main.gd); 做不成什么都不改, 返回原因(同消耗品的"没效果不消耗")
 ## 这一个在这一趟里的状态(还剩几次)记在 state 里: 和 Dungeon 记着的是同一个字典(Dungeon._event_states), 再进来照它重建。
 ## 房间的等级 / 地牢的难度 / 所在的场地由 Room 在 add_child 之前设置(掉落按它们算, 和可破坏物一样)。
-## 画面是占位的: 影子 + 按种类画的一个小东西 + 名字 + X 键帽, 以后换成图片 / Spine; 规则不依赖它。
+## 旅行补给沿用城里的摊位和商人，找不到图片时仍有程序画的事件、名字和 X 键帽。规则不依赖画面。
 
 ## 人物离它多近(横向 / 纵深, 像素)就能互动(按 X): 和 NPC 说话一个范围
 const TALK_RANGE := Prop.TALK_RANGE
@@ -158,6 +158,8 @@ func footprint() -> Rect2:
 func _draw() -> void:
 	if def == null:
 		return
+	if def.kind == EventDef.Kind.MERCHANT and not Game.dev_mode and _paint_merchant():
+		return
 	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE)。名字用自己的字号写(字放大了会糊), 键帽跟着放大
 	var k := GameData.PLACEHOLDER_SCALE
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
@@ -175,6 +177,26 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
 		UiKit.draw_key_badge(self, BADGE, SkillDB.action_key("pick_up"))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+## 摊位锚点仍在原事件脚下，不改变占地和互动距离。
+func _paint_merchant() -> bool:
+	var style := RealmArt.find("counters", def.shop)
+	var stall := RealmArt.crop(RealmArt.find("furnishings", style.get("stall", "")))
+	var person := RealmArt.crop(RealmArt.find("props", style.get("keeper", "")))
+	if stall == null or person == null:
+		return false
+	RealmArt.draw_contact(self, Vector2.ZERO, 165, 0.45)
+	draw_texture_rect(stall, Rect2(-78, -240, 230, 230 * stall.get_height() / stall.get_width()), false)
+	var w := 210.0 * person.get_width() / person.get_height()
+	draw_texture_rect(person, Rect2(12 - w * 0.5, -210, w, 210), false)
+	var title := I18n.t(def.display_name)
+	var width := UiKit.font().get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22
+	var badge := Rect2(26 - width / 2, -266, width, 24)
+	UiKit.draw_nameplate(self, badge, BattleTrim.GOLD)
+	BattleTrim.text(self, badge, title, 15, WardrobeTrim.TEXT)
+	if highlighted:
+		UiKit.draw_key_badge(self, Rect2(15, -294, 22, 22), SkillDB.action_key("pick_up"))
+	return true
 
 ## 商人: 柜台 + 两根柱子撑着的条纹雨棚, 柜台后面探出一个脑袋
 func _draw_stall() -> void:
