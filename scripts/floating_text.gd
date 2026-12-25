@@ -7,6 +7,11 @@ extends Node2D
 
 ## 字的框至少多宽(短的字, 比如 "-13", 用不着更宽)
 const MIN_WIDTH := 240.0
+const CRITICAL_SIZE := 22
+const CRITICAL_ABOVE := 8.0
+## 伤害挤在一起时，被替下来的数字只留最后这一小段淡出
+const FADE_TAIL := 0.08
+const GRAVITY := 439.0
 
 var text := ""
 var color := Color.WHITE
@@ -18,11 +23,15 @@ var digits := ""
 
 var _t := 0.0
 var _vel := Vector2(0.0, -247.0)
+## 只有怪物掉血的数字参与避让。框相对数字中心，包含上方的暴击行。
+var _damage_rect := Rect2()
+var _priority := 0
+var _critical: FloatingText
 
 func _process(delta: float) -> void:
 	_t += delta
 	position += _vel * delta
-	_vel.y += 439.0 * delta
+	_vel.y += GRAVITY * delta
 	if _t >= life:
 		queue_free()
 	else:
@@ -58,3 +67,78 @@ static func spawn_number(layer: Node2D, pos: Vector2, p_text: String, set: Strin
 	ft.position = pos
 	layer.add_child(ft)
 	return ft
+
+## 和 _draw 一样，优先按图的实际宽度计算，缺图才按字体量。字体原点在基线，图片在中心。
+static func _damage_box(value: String, set_id: String, height: float, crit: bool) -> Rect2:
+	var w := DigitDB.width(value, set_id, height)
+	var box := Rect2(-w * 0.5, -height * 0.5, w, height)
+	if w < 0.0:
+		var size := UiKit.font().get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, int(height))
+		box = Rect2(Vector2(-size.x * 0.5, -UiKit.font().get_ascent(int(height))), size)
+	if crit:
+		var font := UiKit.font()
+		var tag := font.get_string_size("CRITICAL", HORIZONTAL_ALIGNMENT_LEFT, -1, CRITICAL_SIZE)
+		var top := -height * 0.5 - CRITICAL_ABOVE - font.get_ascent(CRITICAL_SIZE)
+		box = box.merge(Rect2(Vector2(-tag.x * 0.5, top), tag))
+	return box.grow(4.0)
+
+## 数字生成后登记。其他飘字、玩家受伤和护盾吸收既不占位，也不随数字淡出。
+func as_damage(critical: FloatingText, finisher: bool) -> void:
+	_critical = critical
+	_priority = 2 if finisher else (1 if critical != null else 0)
+	_damage_rect = _damage_box(text, digits, float(font_size), critical != null)
+
+## 保持数字在命中点附近的两排，按镜头算可见范围。位置只在生成时决定，旧数字不会突然横跳。
+static func damage_position(layer: Node2D, desired: Vector2, value: String, set_id: String, height: float, crit: bool, finisher: bool, outward := 0.0) -> Vector2:
+	var box := _damage_box(value, set_id, height, crit)
+	var view := layer.get_global_transform_with_canvas().affine_inverse() * layer.get_viewport_rect()
+	# 给向上飘的前几帧留边，特别是上排的终结暴击。
+	# 正式画面最上方有任务栏，预留一次完整上飘的高度。
+	var top := view.size.y * 0.13 + 74.0 if outward != 0.0 else 40.0
+	var low := view.position - box.position + Vector2(0, top)
+	var high := view.end - box.end
+	var center := desired.clamp(low, high)
+	var live: Array[FloatingText] = []
+	var occupied: Array[Rect2] = []
+	for child in layer.get_children():
+		var old := child as FloatingText
+		if old == null or old._damage_rect.size.x == 0.0 or old.life - old._t <= FADE_TAIL or old.is_queued_for_deletion():
+			continue
+		var rect := old._damage_rect
+		rect.position += old.position
+		# 两字的加速度相同，旧字比新字上飘得慢。为接下来约 8 帧的相对位移留出余量。
+		rect.size.y += GRAVITY * old._t * minf(0.14, old.life - old._t - FADE_TAIL)
+		live.append(old)
+		occupied.append(rect)
+	if live.is_empty():
+		return center
+	var dx := clampf(ceilf(box.size.x), 88.0, 148.0)
+	# 正式立绘先向远离玩家的一侧排，再往上排，避开脸和名牌。调试模式下终结已上抬过一次。
+	var dy := minf(ceilf(box.size.y), 116.0) * (1.0 if finisher and outward == 0.0 else -1.0)
+	if (outward > 0 and high.x - center.x < dx) or (outward < 0 and center.x - low.x < dx):
+		outward *= -1
+	var columns := [0.0, dx, -dx] if outward == 0.0 else [0.0, dx * outward, dx * outward * 2.0]
+	var best := center
+	var least := INF
+	for y: float in [0.0, dy]:
+		for x: float in columns:
+			var pos := (center + Vector2(x, y)).clamp(low, high)
+			var trial := Rect2(pos + box.position, box.size)
+			var cost := 0.0
+			for i in live.size():
+				if trial.intersects(occupied[i]):
+					# 优先留终结、暴击，再留最近的数字。同帧按生成顺序分出新旧。
+					cost += live[i]._priority * 4.0 + live[i].life - live[i]._t + i * 0.001
+			if cost == 0.0:
+				return pos
+			if cost < least:
+				least = cost
+				best = pos
+	var chosen := Rect2(best + box.position, box.size)
+	for i in live.size():
+		if chosen.intersects(occupied[i]):
+			var old := live[i]
+			old._t = old.life - FADE_TAIL
+			if is_instance_valid(old._critical):
+				old._critical._t = old._critical.life - FADE_TAIL
+	return best

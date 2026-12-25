@@ -38,8 +38,8 @@ extends Node2D
 
 ## 伤害数字是数字字库的图拼的(data/digits.json, 见 DigitDB): 物理的红、魔法的橙、被护盾吸收的白, 暴击的放大(crit_scale); 数字多高在配置里。
 ## 这里只有数字上下的两行: 暴击的数字上面那一行 CRITICAL 的字号、它的底边离数字上沿多远; 开发模式下数字下面那一行 L几 的底边离数字下沿多远
-const CRITICAL_SIZE := 22
-const CRITICAL_ABOVE := 8.0
+const CRITICAL_SIZE := FloatingText.CRITICAL_SIZE
+const CRITICAL_ABOVE := FloatingText.CRITICAL_ABOVE
 const LANE_BELOW := 16.0
 ## 没打中(和 DNF 的 Miss 一样): 人物打空的是灰白色, 人物躲开的是绿色
 const MISS_COLOR := Color("c8d0e0")
@@ -79,6 +79,7 @@ func _ready() -> void:
 	battle.entity_healed.connect(_on_entity_healed)
 	battle.breakable_broken.connect(_on_breakable_broken)
 	battle.fx_released.connect(_on_fx_released)
+	battle.slam_landed.connect(_on_slam_landed)
 	battle.anim_event.connect(_on_anim_event)
 	battle.entity_died.connect(_on_entity_died)
 	battle.trap_triggered.connect(_on_trap_triggered)
@@ -214,7 +215,12 @@ func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 		Sound.play_sound(def.sound, entity.global_position)
 	if def.fx.is_empty() or not is_instance_valid(entity):
 		return
-	ArtFx.spawn(fx_layer, entity.global_position - Vector2(0, entity.height), def.fx, entity.facing)
+	var fx := ArtFx.spawn(fx_layer, entity.global_position - Vector2(0, entity.height), def.fx, entity.facing)
+	fx.follow_strike(entity, def)
+
+func _on_slam_landed(target: Entity) -> void:
+	FxDB.spawn(fx_layer, target.global_position, "land")
+	Sound.play("impact_land", target.global_position)
 
 ## 一个实体的 Spine 动画里打的事件到了(见 Entity.anim_event): sfx:<音效名> = 在它站的地方放 audio.json 里叫这个名的一段音效
 ## (读配置时对过表, 这里的名字一定有)
@@ -281,23 +287,53 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		var gap := label.x - attacker.global_position.x
 		if absf(gap) < 136.0:
 			label.x = attacker.global_position.x + (signf(gap) if gap != 0 else attacker.facing) * 136.0
-	if crit:
-		FloatingText.spawn(fx_layer, label + Vector2(0, -height * 0.5 - CRITICAL_ABOVE), "CRITICAL", UiKit.KEY, CRITICAL_SIZE).z_index = 1
+	var impact := hitbox.def.impact
+	var finisher: bool = hitbox.finishes.has(target) or impact.get("id") == "finisher"
+	var stack := damage > 0 and target is Monster
+	var outward := 0.0
+	if stack:
+		# 正式立绘的头顶可能高于判定框。避开名字 / 血条，给镜头顶端的 HUD 留出空间。
+		var monster := target as Monster
+		if not Game.dev_mode and monster.tag != null:
+			height = roundf(height * 0.79)
+			outward = signf(monster.global_position.x - attacker.global_position.x)
+			if outward == 0:
+				outward = attacker.facing
+			if absf(label.x - attacker.global_position.x) < 104.0:
+				label.x = attacker.global_position.x + outward * 104.0
+			var above := monster.tag.global_position.y - 36.0 - height * 0.5
+			label.y = minf(label.y, above)
+		label = FloatingText.damage_position(fx_layer, label, "-%d" % damage, set, height, crit, finisher, outward)
+	var critical: FloatingText
+	if crit and damage > 0:
+		critical = FloatingText.spawn(fx_layer, label + Vector2(0, -height * 0.5 - CRITICAL_ABOVE), "CRITICAL", UiKit.KEY, CRITICAL_SIZE)
+		critical.z_index = 1
 	if damage > 0:
-		FloatingText.spawn_number(fx_layer, label, "-%d" % damage, set, height).z_index = 1
+		var number := FloatingText.spawn_number(fx_layer, label, "-%d" % damage, set, height)
+		number.z_index = 1
+		if stack:
+			number.as_damage(critical, finisher)
 	if Game.dev_mode and target.arena != null:
 		FloatingText.spawn(fx_layer, label + Vector2(0, height * 0.5 + LANE_BELOW), "L%d" % target.arena.lane_of(target.global_position.y), Color(0.8, 0.9, 1.0, 0.8), 12)
-	# 声音: 人物挨打是 hurt(挨打 / 倒下的配音一次只放一句), 别的是暴击 / 普通的一下
+	# 人物受击仍走 hurt。配置过的判定段第一次扣血时响一次，穿过后排不会重复推镜。
 	if target is Player:
 		Sound.play("hurt", target.global_position)
 		Sound.voice("hurt", (target as Player).class_id)
-	else:
+	elif impact.is_empty():
 		Sound.play("crit" if crit else "hit", target.global_position)
-	# 打中的特效: 技能 / 这一招自己配了的(fx.hit)用它, 不然特效表的 crit / hit
+	elif damage > 0 and not hitbox.impact_sent:
+		hitbox.impact_sent = true
+		Sound.play(impact.sound, target.global_position)
+		if impact.kick > 0.0 and Settings.option("hit_shake"):
+			var direction := target.global_position.x - attacker.global_position.x
+			game.camera.kick(direction if direction != 0.0 else attacker.facing, impact.kick, impact.decay)
+	# 连招和技能专属火花优先。暴击至少保留原来金色火花的大小。
 	var spec: Dictionary = hitbox.def.fx_hit
 	if hitbox.finishes.has(target):
 		# 每名目标独立替换命中火花，沿用原命中和伤害数字，多段不会额外计数。
 		spec = hitbox.def.finish.fx
+	if spec.is_empty() and damage > 0 and (not crit or finisher):
+		spec = impact.get("fx", {})
 	if spec.is_empty():
 		spec = FxDB.effect("crit" if crit else "hit")
 	if not spec.is_empty():

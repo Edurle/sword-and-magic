@@ -9,61 +9,66 @@
 		{ "id": "large", "name": "Large", "up_to": 7 },
 		{ "id": "huge", "name": "Huge", "screen": true }
 	],
+	"impacts": {
+		"light": {"frames": 2, "flash": 0.36, "sound": "impact_light", "fx": "@glint"},
+		"heavy": {"frames": 4, "flash": 0.64, "sound": "impact_heavy", "fx": "@hit", "kick": 3, "return_frames": 5},
+		"finisher": {"frames": 7, "flash": 0.92, "sound": "impact_finish", "fx": "@final_hit", "kick": 7, "return_frames": 8}
+	},
 	"basic": {
 		"styles": {
 			"archer": {
 				"ground": [
-					{"fx": "@string", "anim": "attack", "duration": 0.34, "from": 0.08, "to": 0.21, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 11, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
-					{"fx": "@string", "anim": "attack_2", "duration": 0.34, "from": 0.08, "to": 0.21, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 12, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
-					{"fx": "@draw", "anim": "attack_3", "duration": 0.44, "from": 0.13, "to": 0.29, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 17, "knockback": 330, "hitstop": 0.025, "stun": 0.3, "color": "#ffdf83", "shot": {"speed": 1780, "range": 570, "targets": 2, "next": 70, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}}
+					{"fx": "@string", "anim": "attack", "duration": 0.34, "from": 0.08, "to": 0.21, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 11, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+					{"fx": "@string", "anim": "attack_2", "duration": 0.34, "from": 0.08, "to": 0.21, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 12, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+					{"fx": "@draw", "anim": "attack_3", "duration": 0.44, "from": 0.13, "to": 0.29, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 17, "knockback": 330, "impact": "heavy", "stun": 0.3, "color": "#ffdf83", "shot": {"speed": 1780, "range": 570, "targets": 2, "next": 70, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}}
 				],
-				"dash": {"fx": "@string", "anim": "attack_dash", "duration": 0.42, "from": 0.09, "to": 0.23, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 13, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "lunge": 570, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
-				"air": {"fx": "@string", "anim": "attack_air", "duration": 0.38, "from": 0.08, "to": 0.2, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -20, 56, 40]}, "damage": 14, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 530, "targets": 1, "next": 100, "shape": "arrow"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
-				"heavy": {"fx": "@draw", "anim": "attack_3", "duration": 0.68, "from": 0.45, "to": 0.55, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -20, 56, 40]}, "damage": 25, "knockback": 410, "hitstop": 0.025, "stun": 0.34, "color": "#ffdf83", "shot": {"speed": 1980, "range": 760, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.4, "steady": 10, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
-				"charged": {"fx": "@draw", "anim": "attack_3", "duration": 0.98, "from": 0.75, "to": 0.85, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -22, 56, 44]}, "damage": 42, "knockback": 570, "hitstop": 0.025, "stun": 0.43, "color": "#fff0a3", "shot": {"speed": 2160, "range": 760, "targets": 3, "next": 100, "shape": "arrow"}, "strafe": 0.4, "cost": 20, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.84, 0.88]}}
+				"dash": {"fx": "@string", "anim": "attack_dash", "duration": 0.42, "from": 0.09, "to": 0.23, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 13, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "lunge": 570, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+				"air": {"fx": "@string", "anim": "attack_air", "duration": 0.38, "from": 0.08, "to": 0.2, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -20, 56, 40]}, "damage": 14, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 530, "targets": 1, "next": 100, "shape": "arrow"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+				"heavy": {"fx": "@draw", "anim": "attack_3", "duration": 0.68, "from": 0.45, "to": 0.55, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -20, 56, 40]}, "damage": 25, "knockback": 410, "impact": "heavy", "stun": 0.34, "color": "#ffdf83", "shot": {"speed": 1980, "range": 760, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.4, "steady": 10, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+				"charged": {"fx": "@draw", "anim": "attack_3", "duration": 0.98, "from": 0.75, "to": 0.85, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -22, 56, 44]}, "damage": 42, "knockback": 570, "impact": "finisher", "stun": 0.43, "color": "#fff0a3", "shot": {"speed": 2160, "range": 760, "targets": 3, "next": 100, "shape": "arrow"}, "strafe": 0.4, "cost": 20, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.84, 0.88]}}
 			},
 			"warrioress": {
 				"ground": [
-					{"fx": "@cut", "anim": "attack", "duration": 0.42, "from": 0.09, "to": 0.21, "box": [8, 12, 186, 247], "area": {"rect": [8, -38, 186, 76]}, "damage": 10, "knockback": 144, "hitstop": 0.05, "stun": 0.32, "color": "#ff8454", "lunge": 190},
-					{"fx": "@lift", "anim": "attack_2", "duration": 0.4, "from": 0.09, "to": 0.2, "box": [6, 12, 218, 260], "area": {"rect": [6, -40, 218, 80]}, "damage": 12, "knockback": 468, "hitstop": 0.06, "stun": 0.39, "color": "#ffdf83", "pull": true},
-					{"fx": "@blaze", "anim": "attack_3", "duration": 0.5, "from": 0.15, "to": 0.29, "box": [6, 0, 256, 306], "area": {"rect": [6, -44, 256, 88]}, "damage": 27, "knockback": 800, "hitstop": 0.085, "stun": 0.45, "color": "#ff8454", "lunge": 200}
+					{"fx": "@cut", "anim": "attack", "duration": 0.42, "from": 0.09, "to": 0.21, "box": [8, 12, 186, 247], "area": {"rect": [8, -38, 186, 76]}, "damage": 10, "knockback": 144, "impact": "light", "stun": 0.32, "color": "#ff8454", "lunge": 190},
+					{"fx": "@lift", "anim": "attack_2", "duration": 0.4, "from": 0.09, "to": 0.2, "box": [6, 12, 218, 260], "area": {"rect": [6, -40, 218, 80]}, "damage": 12, "knockback": 468, "impact": "heavy", "stun": 0.39, "color": "#ffdf83", "pull": true},
+					{"fx": "@blaze", "anim": "attack_3", "duration": 0.5, "from": 0.15, "to": 0.29, "box": [6, 0, 256, 306], "area": {"rect": [6, -44, 256, 88]}, "damage": 27, "knockback": 800, "impact": "finisher", "stun": 0.45, "color": "#ff8454", "lunge": 200}
 				],
-				"dash": {"fx": "@cut", "anim": "attack_dash", "duration": 0.44, "from": 0.07, "to": 0.21, "box": [5, 8, 200, 262], "area": {"rect": [5, -39, 200, 78]}, "damage": 15, "knockback": 272, "hitstop": 0.055, "stun": 0.35, "color": "#ff8454", "lunge": 710},
-				"air": {"fx": "@cut", "anim": "attack_air", "duration": 0.38, "from": 0.06, "to": 0.22, "box": [6, -134, 198, 330], "area": {"rect": [6, -38, 198, 76]}, "damage": 18, "knockback": 475, "hitstop": 0.06, "stun": 0.34, "color": "#ff8454"},
-				"heavy": {"fx": "@blaze", "anim": "attack_3", "duration": 0.7, "from": 0.32, "to": 0.45, "box": [8, 0, 238, 280], "area": {"rect": [8, -43, 238, 86]}, "damage": 26, "knockback": 730, "hitstop": 0.09, "stun": 0.48, "color": "#ff8454"},
-				"finisher": {"fx": "@lift", "anim": "attack_3", "duration": 0.61, "from": 0.2, "to": 0.34, "box": [8, 0, 238, 316], "area": {"rect": [8, -43, 238, 86]}, "damage": 31, "knockback": 246, "hitstop": 0.085, "stun": 0.46, "color": "#ffdf83", "launch": 1152, "down": 0.48}
+				"dash": {"fx": "@cut", "anim": "attack_dash", "duration": 0.44, "from": 0.07, "to": 0.21, "box": [5, 8, 200, 262], "area": {"rect": [5, -39, 200, 78]}, "damage": 15, "knockback": 272, "impact": "heavy", "stun": 0.35, "color": "#ff8454", "lunge": 710},
+				"air": {"fx": "@cut", "anim": "attack_air", "duration": 0.38, "from": 0.06, "to": 0.22, "box": [6, -134, 198, 330], "area": {"rect": [6, -38, 198, 76]}, "damage": 18, "knockback": 475, "impact": "heavy", "stun": 0.34, "color": "#ff8454"},
+				"heavy": {"fx": "@blaze", "anim": "attack_3", "duration": 0.7, "from": 0.32, "to": 0.45, "box": [8, 0, 238, 280], "area": {"rect": [8, -43, 238, 86]}, "damage": 26, "knockback": 730, "impact": "heavy", "stun": 0.48, "color": "#ff8454"},
+				"finisher": {"fx": "@lift", "anim": "attack_3", "duration": 0.61, "from": 0.2, "to": 0.34, "box": [8, 0, 238, 316], "area": {"rect": [8, -43, 238, 86]}, "damage": 31, "knockback": 246, "impact": "finisher", "stun": 0.46, "color": "#ffdf83", "launch": 1152, "down": 0.48}
 			},
 			"steamwright": {
 				"ground": [
-					{"fx": "@muzzle", "anim": "attack", "duration": 0.3, "from": 0.065, "to": 0.18, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -19, 56, 38]}, "damage": 11, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1550, "range": 460, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
-					{"fx": "@muzzle", "anim": "attack_2", "duration": 0.32, "from": 0.07, "to": 0.18, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -19, 56, 38]}, "damage": 13, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1550, "range": 460, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
-					{"fx": "@punch", "anim": "attack_3", "duration": 0.52, "from": 0.16, "to": 0.32, "box": [4, 0, 168, 249], "area": {"rect": [4, -41, 168, 82]}, "damage": 28, "knockback": 812, "hitstop": 0.09, "stun": 0.48, "color": "#ffb25f", "lunge": 275}
+					{"fx": "@muzzle", "anim": "attack", "duration": 0.3, "from": 0.065, "to": 0.18, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -19, 56, 38]}, "damage": 11, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1550, "range": 460, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
+					{"fx": "@muzzle", "anim": "attack_2", "duration": 0.32, "from": 0.07, "to": 0.18, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -19, 56, 38]}, "damage": 13, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1550, "range": 460, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
+					{"fx": "@punch", "anim": "attack_3", "duration": 0.52, "from": 0.16, "to": 0.32, "box": [4, 0, 168, 249], "area": {"rect": [4, -41, 168, 82]}, "damage": 28, "knockback": 812, "impact": "finisher", "stun": 0.48, "color": "#ffb25f", "lunge": 275}
 				],
-				"dash": {"fx": "@punch", "anim": "attack_dash", "duration": 0.43, "from": 0.08, "to": 0.22, "box": [4, 8, 176, 250], "area": {"rect": [4, -39, 176, 78]}, "damage": 16, "knockback": 285, "hitstop": 0.06, "stun": 0.34, "color": "#ffb25f", "lunge": 770},
-				"air": {"fx": "@muzzle", "anim": "attack_air", "duration": 0.36, "from": 0.06, "to": 0.18, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -23, 56, 46]}, "damage": 14, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1520, "range": 285, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
-				"heavy": {"fx": "@punch", "anim": "attack_3", "duration": 0.6, "from": 0.25, "to": 0.37, "box": [5, 0, 185, 244], "area": {"rect": [5, -42, 185, 84]}, "damage": 24, "knockback": 670, "hitstop": 0.075, "stun": 0.45, "color": "#ffb25f"}
+				"dash": {"fx": "@punch", "anim": "attack_dash", "duration": 0.43, "from": 0.08, "to": 0.22, "box": [4, 8, 176, 250], "area": {"rect": [4, -39, 176, 78]}, "damage": 16, "knockback": 285, "impact": "heavy", "stun": 0.34, "color": "#ffb25f", "lunge": 770},
+				"air": {"fx": "@muzzle", "anim": "attack_air", "duration": 0.36, "from": 0.06, "to": 0.18, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -23, 56, 46]}, "damage": 14, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1520, "range": 285, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
+				"heavy": {"fx": "@punch", "anim": "attack_3", "duration": 0.6, "from": 0.25, "to": 0.37, "box": [5, 0, 185, 244], "area": {"rect": [5, -42, 185, 84]}, "damage": 24, "knockback": 670, "impact": "heavy", "stun": 0.45, "color": "#ffb25f"}
 			},
 			"sorceress": {
 				"ground": [
-					{"fx": "@crescent", "anim": "attack", "duration": 0.36, "from": 0.08, "to": 0.18, "box": [5, 0, 195, 250], "area": {"rect": [5, -32, 195, 64]}, "damage": 10, "knockback": 110, "hitstop": 0.03, "stun": 0.29, "color": "#cbafff", "magic": true},
-					{"fx": "@crescent", "anim": "attack_2", "duration": 0.38, "from": 0.09, "to": 0.19, "box": [5, 0, 195, 260], "area": {"rect": [5, -32, 195, 64]}, "damage": 12, "knockback": 110, "hitstop": 0.035, "stun": 0.33, "color": "#cbafff", "magic": true},
-					{"fx": "@crescent", "anim": "attack_3", "duration": 0.46, "from": 0.14, "to": 0.26, "box": [5, 0, 210, 274], "area": {"rect": [5, -35, 210, 70]}, "damage": 17, "knockback": 550, "hitstop": 0.055, "stun": 0.4, "color": "#cbafff", "magic": true}
+					{"fx": "@crescent", "anim": "attack", "duration": 0.36, "from": 0.08, "to": 0.18, "box": [5, 0, 195, 250], "area": {"rect": [5, -32, 195, 64]}, "damage": 10, "knockback": 110, "impact": "light", "stun": 0.29, "color": "#cbafff", "magic": true},
+					{"fx": "@crescent", "anim": "attack_2", "duration": 0.38, "from": 0.09, "to": 0.19, "box": [5, 0, 195, 260], "area": {"rect": [5, -32, 195, 64]}, "damage": 12, "knockback": 110, "impact": "light", "stun": 0.33, "color": "#cbafff", "magic": true},
+					{"fx": "@crescent", "anim": "attack_3", "duration": 0.46, "from": 0.14, "to": 0.26, "box": [5, 0, 210, 274], "area": {"rect": [5, -35, 210, 70]}, "damage": 17, "knockback": 550, "impact": "heavy", "stun": 0.4, "color": "#cbafff", "magic": true}
 				],
-				"dash": {"fx": "@crescent", "anim": "attack_dash", "duration": 0.42, "from": 0.08, "to": 0.21, "box": [6, 0, 186, 255], "area": {"rect": [6, -38, 186, 76]}, "damage": 14, "knockback": 615, "hitstop": 0.04, "stun": 0.32, "color": "#cbafff", "lunge": 340, "magic": true},
-				"air": {"fx": "@sigil", "anim": "attack_air", "duration": 0.36, "from": 0.07, "to": 0.19, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -26, 56, 52]}, "damage": 15, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#cbafff", "shot": {"speed": 1320, "range": 360, "targets": 1, "next": 100}, "magic": true, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.13, 1.21]}}
+				"dash": {"fx": "@crescent", "anim": "attack_dash", "duration": 0.42, "from": 0.08, "to": 0.21, "box": [6, 0, 186, 255], "area": {"rect": [6, -38, 186, 76]}, "damage": 14, "knockback": 615, "impact": "heavy", "stun": 0.32, "color": "#cbafff", "lunge": 340, "magic": true},
+				"air": {"fx": "@sigil", "anim": "attack_air", "duration": 0.36, "from": 0.07, "to": 0.19, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -26, 56, 52]}, "damage": 15, "knockback": 105, "impact": "light", "stun": 0.21, "color": "#cbafff", "shot": {"speed": 1320, "range": 360, "targets": 1, "next": 100}, "magic": true, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.13, 1.21]}}
 			}
 		},
 		"combo_hold": 0.4,
 		"recovery_cancel": true,
 		"ground": [
-			{ "fx": "@edge", "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [16, 38, 219, 252], "damage": 12, "knockback": 713, "hitstop": 0.06, "stun": 0.3, "lunge": 165 },
-			{ "fx": "@edge", "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [16, 38, 230, 252], "damage": 14, "knockback": 329, "hitstop": 0.06, "stun": 0.3, "lunge": 137 },
-			{ "fx": "@rise", "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [11, 0, 285, 340], "damage": 18, "knockback": 658, "launch": 1152, "down": 0.8, "hitstop": 0.08, "stun": 0.6, "lunge": 110, "cancel_from": 0.28 }
+			{ "fx": "@edge", "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [16, 38, 219, 252], "damage": 12, "knockback": 713, "impact": "light", "stun": 0.3, "lunge": 165 },
+			{ "fx": "@edge", "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [16, 38, 230, 252], "damage": 14, "knockback": 329, "impact": "heavy", "stun": 0.3, "lunge": 137 },
+			{ "fx": "@rise", "anim": "attack_3", "duration": 0.5, "from": 0.1, "to": 0.22, "box": [11, 0, 285, 340], "damage": 18, "knockback": 658, "launch": 1152, "down": 0.8, "impact": "finisher", "stun": 0.6, "lunge": 110, "cancel_from": 0.28 }
 		],
-			"air": { "fx": "@edge", "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [11, -121, 203, 318], "damage": 10, "knockback": 549, "launch": 1152, "hitstop": 0.06, "stun": 0.3 },
+			"air": { "fx": "@edge", "anim": "attack_air", "duration": 0.36, "from": 0.05, "to": 0.22, "box": [11, -121, 203, 318], "damage": 10, "knockback": 549, "launch": 1152, "impact": "heavy", "stun": 0.3 },
 			"dash": {
 				"speed": 1.6, "window": 0.3,
-				"attack": { "fx": "@edge", "anim": "attack_dash", "duration": 0.45, "from": 0.08, "to": 0.2, "box": [27, 16, 274, 274], "damage": 16, "knockback": 823, "hitstop": 0.06, "stun": 0.35, "lunge": 1152 }
+				"attack": { "fx": "@edge", "anim": "attack_dash", "duration": 0.45, "from": 0.08, "to": 0.2, "box": [27, 16, 274, 274], "damage": 16, "knockback": 823, "impact": "heavy", "stun": 0.35, "lunge": 1152 }
 			}
 		},
 	"skills": [
@@ -107,7 +112,7 @@
 			"cast": { "anim": "attack", "duration": 0.46 },
 			"command": "↑+attack",
 			"hits": [
-				{ "fx": "@rise", "from": 0.12, "to": 0.24, "box": [11, 0, 285, 340], "damage": [28, 5], "knockback": 329, "launch": 1262, "stun": 0.4 }
+				{ "impact": "heavy", "fx": "@rise", "from": 0.12, "to": 0.24, "box": [11, 0, 285, 340], "damage": [28, 5], "knockback": 329, "launch": 1262, "stun": 0.4 }
 			],
 			"fx": { "color": "#ffb347", "size": 1.3 }
 		},
@@ -182,9 +187,9 @@
 			"cast": { "anim": "attack", "duration": 0.5 },
 			"lunge": 384,
 			"hits": [
-				{ "fx": "@edge", "from": 0.08, "to": 0.16, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
-				{ "fx": "@edge", "from": 0.20, "to": 0.28, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
-				{ "fx": "@rise", "from": 0.34, "to": 0.48, "box": [11, 0, 302, 302], "damage": [16, 3], "aerial": 30, "knockback": 933, "stun": 0.4 }
+				{ "impact": "light", "fx": "@edge", "from": 0.08, "to": 0.16, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
+				{ "impact": "light", "fx": "@edge", "from": 0.20, "to": 0.28, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
+				{ "impact": "finisher", "fx": "@rise", "from": 0.34, "to": 0.48, "box": [11, 0, 302, 302], "damage": [16, 3], "aerial": 30, "knockback": 933, "stun": 0.4 }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
 		},
@@ -248,11 +253,11 @@
 			"cast": { "anim": "attack", "duration": 0.8 },
 			"command": "↓+skill_1",
 			"hits": [
-				{ "fx": "@edge", "from": 0.10, "to": 0.18, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
-				{ "fx": "@edge", "from": 0.22, "to": 0.30, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
-				{ "fx": "@edge", "from": 0.34, "to": 0.42, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
-				{ "fx": "@edge", "from": 0.46, "to": 0.54, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
-				{ "fx": "@shock", "from": 0.58, "to": 0.72, "box": [-176, 0, 483, 307], "damage": [14, 3], "knockback": 1042, "stun": 0.4 }
+				{ "impact": "light", "fx": "@edge", "from": 0.10, "to": 0.18, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "impact": "light", "fx": "@edge", "from": 0.22, "to": 0.30, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "impact": "light", "fx": "@edge", "from": 0.34, "to": 0.42, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "impact": "light", "fx": "@edge", "from": 0.46, "to": 0.54, "box": [-176, 0, 483, 307], "damage": [9, 2], "knockback": 165 },
+				{ "impact": "finisher", "fx": "@shock", "from": 0.58, "to": 0.72, "box": [-176, 0, 483, 307], "damage": [14, 3], "knockback": 1042, "stun": 0.4 }
 			],
 			"fx": { "color": "#c07cf0", "size": 1.8 }
 		},
@@ -272,7 +277,7 @@
 			"armor": true,
 			"command": "↓+jump",
 			"hits": [
-				{ "fx": "@shock", "from": 0.20, "to": 0.32, "box": [-214, 0, 538, 230], "damage": [34, 6], "knockback": 1152, "hitstop": 0.08, "stun": 0.4 }
+				{ "fx": "@shock", "from": 0.20, "to": 0.32, "box": [-214, 0, 538, 230], "damage": [34, 6], "knockback": 1152, "impact": "heavy", "stun": 0.4 }
 			],
 			"fx": { "color": "#ffd96a", "size": 1.6 }
 		},
@@ -292,7 +297,7 @@
 			"command": "→+jump",
 			"lunge": 1262,
 			"hits": [
-				{ "fx": "@edge", "from": 0.10, "to": 0.32, "box": [16, 0, 252, 302], "damage": [30, 5], "knockback": 1426, "stun": 0.5 }
+				{ "impact": "heavy", "fx": "@edge", "from": 0.10, "to": 0.32, "box": [16, 0, 252, 302], "damage": [30, 5], "knockback": 1426, "stun": 0.5 }
 			],
 			"fx": { "color": "#ff8a5c", "size": 1.2 }
 		},
@@ -312,7 +317,7 @@
 			"cast": { "anim": "attack", "duration": 0.5 },
 			"speed": "cast",
 			"hits": [
-				{ "fx": "@rise", "from": 0.14, "to": 0.26, "box": [27, 0, 411, 192], "damage": [70, 12], "knockback": 713, "stun": 0.35 }
+				{ "impact": "heavy", "fx": "@rise", "from": 0.14, "to": 0.26, "box": [27, 0, 411, 192], "damage": [70, 12], "knockback": 713, "stun": 0.35 }
 			],
 			"fx": { "color": "#6ad0ff", "size": 1.5 }
 		},
@@ -331,7 +336,7 @@
 			"cast": { "anim": "attack", "duration": 0.7 },
 			"command": "↓→+skill_2",
 				"hits": [
-					{ "fx": "@rise", "from": 0.28, "to": 0.42, "box": [11, 0, 357, 357], "damage": [90, 15], "knockback": 1646, "down": 1.2, "hitstop": 0.1, "stun": 0.6 }
+					{ "fx": "@rise", "from": 0.28, "to": 0.42, "box": [11, 0, 357, 357], "damage": [90, 15], "knockback": 1646, "down": 1.2, "impact": "finisher", "stun": 0.6 }
 				],
 				"fx": { "color": "#ff5a4a", "size": 2.2 }
 			},
@@ -350,7 +355,7 @@
 				"cooldown": 12.0,
 				"cast": { "anim": "attack", "duration": 0.6 },
 				"hits": [
-					{ "fx": "@rise", "from": 0.16, "to": 0.3, "box": [11, 0, 329, 340], "damage": [110, 14], "knockback": 987, "stun": 0.5 }
+					{ "impact": "heavy", "fx": "@rise", "from": 0.16, "to": 0.3, "box": [11, 0, 329, 340], "damage": [110, 14], "knockback": 987, "stun": 0.5 }
 				],
 				"fx": { "color": "#7cf2d8", "size": 1.6 }
 			},
@@ -381,7 +386,7 @@
 			"cast": { "anim": "attack_air", "duration": 0.45 },
 			"air": "hover",
 			"hits": [
-				{ "kind": "shot", "fx": "@draw", "visual": {"sheet": "res://assets/fx/arclight/gale.png", "frame": [256, 256], "fps": 26, "loop": true, "scale": [0.54, 0.78]}, "from": 0.14, "speed": 1536, "range": 1317, "box": [-60, 22, 121, 143], "damage": [45, 8], "finish": {"name": "Draw Again", "mark": "Whistle Mark", "gain": 15, "fx": "@pierce"}, "knockback": 549, "hitstop": 0.04, "stun": 0.3 }
+				{ "kind": "shot", "fx": "@draw", "visual": {"sheet": "res://assets/fx/arclight/gale.png", "frame": [256, 256], "fps": 26, "loop": true, "scale": [0.54, 0.78]}, "from": 0.14, "speed": 1536, "range": 1317, "box": [-60, 22, 121, 143], "damage": [45, 8], "finish": {"name": "Draw Again", "mark": "Whistle Mark", "gain": 15, "fx": "@pierce"}, "knockback": 549, "impact": "heavy", "stun": 0.3 }
 			],
 			"fx": { "hit": "@pierce", "color": "#8ee6ff", "size": 1.2 }
 		},
@@ -401,7 +406,7 @@
 			"element": "fire",
 			"hits": [
 				{
-					"kind": "field", "fx": "@sear", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [274, 110], "reach": 329,
+					"impact": "light", "kind": "field", "fx": "@sear", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [274, 110], "reach": 329,
 					"damage": [14, 3], "knockback": 0, "hitstop": 0.0, "stun": 0.2,
 					"debuff": { "name": "Searing Slow", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
 				}
@@ -443,7 +448,7 @@
 			"sound": { "files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.8, 0.9] },
 			"element": "fire",
 			"hits": [
-				{ "fx": "@fire_arc", "from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10], "knockback": 549, "hitstop": 0.05, "stun": 0.3,
+				{ "fx": "@fire_arc", "from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10], "knockback": 549, "impact": "heavy", "stun": 0.3,
 					"ailment": { "kind": "burn", "chance": 50, "time": [3, 0.3], "damage": [6, 1] } }
 			],
 			"fx": { "color": "#ff9a3d", "size": 1.2 }
@@ -463,7 +468,7 @@
 			"cast": { "anim": "attack", "duration": 0.4 },
 			"element": "ice",
 			"hits": [
-				{ "fx": "@frost", "from": 0.12, "to": 0.2, "box": [5, 0, 241, 137], "damage": [45, 8], "knockback": 165, "hitstop": 0.04, "stun": 0.2,
+				{ "fx": "@frost", "from": 0.12, "to": 0.2, "box": [5, 0, 241, 137], "damage": [45, 8], "knockback": 165, "impact": "light", "stun": 0.2,
 					"ailment": { "kind": "freeze", "chance": [40, 3], "time": [1.5, 0.2] } }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
@@ -481,7 +486,7 @@
 			"cooldown": 5.0,
 			"cast": { "anim": "attack", "duration": 0.46 },
 			"hits": [
-				{ "fx": "@rise", "from": 0.12, "to": 0.24, "box": [11, 0, 285, 340], "damage": [60, 12], "knockback": 384 }
+				{ "impact": "heavy", "fx": "@rise", "from": 0.12, "to": 0.24, "box": [11, 0, 285, 340], "damage": [60, 12], "knockback": 384 }
 			],
 			"fx": { "color": "#9fd8ff", "size": 1.2 }
 		},
@@ -499,7 +504,7 @@
 			"cooldown": 20.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "fx": "@rise", "from": 0.2, "to": 0.36, "box": [5, 0, 411, 384], "damage": [200, 40], "knockback": 713, "launch": 823 }
+				{ "impact": "finisher", "fx": "@rise", "from": 0.2, "to": 0.36, "box": [5, 0, 411, 384], "damage": [200, 40], "knockback": 713, "launch": 823 }
 			],
 			"fx": { "color": "#ffe066", "size": 1.8 }
 		},
@@ -517,7 +522,7 @@
 			"cast": { "anim": "attack_2", "duration": 0.5 },
 			"command": "↓+attack",
 			"hits": [
-				{ "fx": "@lift", "from": 0.14, "to": 0.28, "box": [5, 0, 329, 274], "damage": [55, 11], "knockback": 494, "hitstop": 0.04 }
+				{ "fx": "@lift", "from": 0.14, "to": 0.28, "box": [5, 0, 329, 274], "damage": [55, 11], "knockback": 494, "impact": "heavy" }
 			],
 			"fx": { "color": "#ff6b5e", "size": 1.3 }
 		},
@@ -535,7 +540,7 @@
 			"cooldown": 20.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "fx": "@blaze", "from": 0.2, "to": 0.36, "box": [5, 0, 411, 384], "damage": [190, 38], "knockback": 713, "launch": 823,
+				{ "impact": "finisher", "fx": "@blaze", "from": 0.2, "to": 0.36, "box": [5, 0, 411, 384], "damage": [190, 38], "knockback": 713, "launch": 823,
 					"fx": { "sheet": "res://assets/fx/spark.png", "frame": [48, 48], "fps": 18, "scale": 5.49, "offset": [0, 165], "facing": true } }
 			],
 			"fx": { "color": "#ff3b2f", "size": 1.8 }
@@ -554,7 +559,7 @@
 			"cooldown": 1.0,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "fx": "@cannon", "from": 0.12, "speed": 1701, "range": 1152, "box": [0, 22, 71, 121], "damage": [70, 12], "knockback": 329, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "fx": "@cannon", "from": 0.12, "speed": 1701, "range": 1152, "box": [0, 22, 71, 121], "damage": [70, 12], "knockback": 329, "impact": "light", "stun": 0.2 }
 			],
 			"fx": { "color": "#ff9a3c", "size": 1.0 }
 		},
@@ -571,8 +576,8 @@
 			"cooldown": 5.0,
 			"cast": { "anim": "attack_2", "duration": 0.5 },
 			"hits": [
-				{ "fx": "@punch", "from": 0.1, "to": 0.2, "box": [16, 0, 302, 302], "damage": [45, 8], "knockback": 165 },
-				{ "fx": "@cannon", "from": 0.28, "to": 0.38, "box": [16, 0, 357, 340], "damage": [60, 10], "knockback": 713, "hitstop": 0.06, "stun": 0.3 }
+				{ "impact": "light", "fx": "@punch", "from": 0.1, "to": 0.2, "box": [16, 0, 302, 302], "damage": [45, 8], "knockback": 165 },
+				{ "fx": "@cannon", "from": 0.28, "to": 0.38, "box": [16, 0, 357, 340], "damage": [60, 10], "knockback": 713, "impact": "heavy", "stun": 0.3 }
 			],
 			"fx": { "color": "#ff9a3c", "size": 1.4 }
 		}
@@ -587,7 +592,7 @@
 			"cancel": true,
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
-				{"fx": "@hook", "from": 0.14, "to": 0.25, "box": [0, 0, 285, 215], "damage": [50, 9], "knockback": 1150, "hook": true, "stun": 0.46, "hitstop": 0.035}
+				{"fx": "@hook", "from": 0.14, "to": 0.25, "box": [0, 0, 285, 215], "damage": [50, 9], "knockback": 1150, "hook": true, "stun": 0.46, "impact": "light"}
 			],
 			"fx": {"color": "#ff7545", "size": 1.0}
 		},
@@ -600,7 +605,7 @@
 			"lunge": -550, "cancel": true,
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
-				{"fx": "@parting", "from": 0.13, "to": 0.33, "box": [0, 0, 244, 215], "damage": [66, 12], "knockback": 535, "hitstop": 0.04, "stun": 0.34}
+				{"fx": "@parting", "from": 0.13, "to": 0.33, "box": [0, 0, 244, 215], "damage": [66, 12], "knockback": 535, "impact": "light", "stun": 0.34}
 			],
 			"fx": {"color": "#ff7545", "size": 1.0}
 		},
@@ -614,7 +619,7 @@
 			"cast_time": 0.28, "armor": true,
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
-				{"fx": "@fault", "from": 0.16, "to": 0.32, "box": [0, 0, 315, 215], "damage": [114, 21], "knockback": 215, "area": {"rect": [0, -62, 315, 124]}, "hitstop": 0.075, "stun": 0.5, "debuff": {"name": "Cracked Plate", "time": 4, "stats": {"def": [-12, -2]}}}
+				{"fx": "@fault", "from": 0.16, "to": 0.32, "box": [0, 0, 315, 215], "damage": [114, 21], "knockback": 215, "area": {"rect": [0, -62, 315, 124]}, "impact": "heavy", "stun": 0.5, "debuff": {"name": "Cracked Plate", "time": 4, "stats": {"def": [-12, -2]}}}
 			],
 			"fx": {"color": "#ff7545", "size": 1.0}
 		},
@@ -627,9 +632,9 @@
 			"element": "fire",
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
-				{"fx": "@fire_arc", "from": 0.13, "to": 0.23, "box": [0, 0, 243, 215], "damage": [45, 7], "knockback": 60, "stun": 0.37, "hitstop": 0.03},
-				{"fx": "@cut", "from": 0.4, "to": 0.51, "box": [0, 0, 254, 215], "damage": [55, 8], "knockback": 120, "stun": 0.48, "hitstop": 0.03},
-				{"fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "finish": {"name": "Shatter", "mark": "Cracked Plate", "bonus": 45, "fx": "@crit"}, "knockback": 835, "down": 1.1, "hitstop": 0.08, "stun": 0.4}
+				{"fx": "@fire_arc", "from": 0.13, "to": 0.23, "box": [0, 0, 243, 215], "damage": [45, 7], "knockback": 60, "stun": 0.37, "impact": "light"},
+				{"fx": "@cut", "from": 0.4, "to": 0.51, "box": [0, 0, 254, 215], "damage": [55, 8], "knockback": 120, "stun": 0.48, "impact": "light"},
+				{"fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "finish": {"name": "Shatter", "mark": "Cracked Plate", "bonus": 45, "fx": "@crit"}, "knockback": 835, "down": 1.1, "impact": "finisher", "stun": 0.4}
 			],
 			"fx": {"color": "#ff7545", "size": 1.25}
 		},
@@ -641,7 +646,7 @@
 			"icon": "res://assets/fx/arclight/icons/wind_snare.tres",
 			"mp": 11, "cooldown": 8, "cast": {"anim": "attack_air", "duration": 0.46},
 			"hits": [
-				{"kind": "field", "fx": "@briar", "from": 0.19, "time": 1.32, "interval": 0.5, "radius": [192, 88], "reach": 361, "damage": [15, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/snare.png", "frame": [288, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -20], "scale": [1.62, 0.83]}, "pull": 785}
+				{"impact": "light", "kind": "field", "fx": "@briar", "from": 0.19, "time": 1.32, "interval": 0.5, "radius": [192, 88], "reach": 361, "damage": [15, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/snare.png", "frame": [288, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -20], "scale": [1.62, 0.83]}, "pull": 785}
 			],
 			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
 		},
@@ -653,7 +658,7 @@
 			"icon": "res://assets/fx/arclight/icons/whistling_arrow.tres",
 			"mp": 10, "cooldown": 7, "cast": {"anim": "attack_air", "duration": 0.43},
 			"hits": [
-				{"kind": "shot", "fx": "@feather", "from": 0.15, "speed": 1640, "range": 978, "box": [-30, 59, 72, 125], "damage": [66, 10], "knockback": 80, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/whistle.png", "frame": [192, 192], "fps": 30, "loop": true, "scale": [0.97, 0.55]}, "pierce": false, "debuff": {"name": "Whistle Mark", "time": 4, "stats": {"def": [-10, -2]}}}
+				{"kind": "shot", "fx": "@feather", "from": 0.15, "speed": 1640, "range": 978, "box": [-30, 59, 72, 125], "damage": [66, 10], "knockback": 80, "impact": "light", "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/whistle.png", "frame": [192, 192], "fps": 30, "loop": true, "scale": [0.97, 0.55]}, "pierce": false, "debuff": {"name": "Whistle Mark", "time": 4, "stats": {"def": [-10, -2]}}}
 			],
 			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
 		},
@@ -665,7 +670,7 @@
 			"icon": "res://assets/fx/arclight/icons/canopy_rain.tres",
 			"mp": 18, "cooldown": 10, "cast": {"anim": "attack_2", "duration": 0.5},
 			"hits": [
-				{"kind": "field", "fx": "@draw", "from": 0.28, "time": 1.42, "interval": 0.5, "radius": [178, 78], "reach": 361, "damage": [39, 6], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/shower.png", "frame": [384, 384], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -121], "scale": [1.16, 1.02]}, "debuff": {"name": "Pinned", "time": 2, "stats": {"move_speed": -25}}}
+				{"impact": "light", "kind": "field", "fx": "@draw", "from": 0.28, "time": 1.42, "interval": 0.5, "radius": [178, 78], "reach": 361, "damage": [39, 6], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/shower.png", "frame": [384, 384], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -121], "scale": [1.16, 1.02]}, "debuff": {"name": "Pinned", "time": 2, "stats": {"move_speed": -25}}}
 			],
 			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
 		},
@@ -677,7 +682,7 @@
 			"mp": 24, "cooldown": 13, "cast": {"anim": "attack_air", "duration": 0.78},
 			"element": "light", "special": 40,
 			"hits": [
-				{"kind": "shot", "fx": "@sun", "from": 0.34, "speed": 2180, "range": 1470, "box": [-30, 59, 72, 125], "damage": [211, 33], "finish": {"name": "Bullseye", "mark": "Whistle Mark", "bonus": 35, "fx": "@storm"}, "knockback": 540, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/ray.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.63, 0.87]}}
+				{"kind": "shot", "fx": "@sun", "from": 0.34, "speed": 2180, "range": 1470, "box": [-30, 59, 72, 125], "damage": [211, 33], "finish": {"name": "Bullseye", "mark": "Whistle Mark", "bonus": 35, "fx": "@storm"}, "knockback": 540, "impact": "finisher", "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/ray.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.63, 0.87]}}
 			],
 			"fx": {"color": "#6ae7a3", "size": 1.25}
 		},
@@ -690,7 +695,7 @@
 			"mp": 10, "cooldown": 6, "cast": {"anim": "attack_dash", "duration": 0.53},
 			"lunge": 710, "armor": true, "cancel": true,
 			"hits": [
-				{"fx": "@piston", "from": 0.11, "to": 0.31, "box": [0, 0, 271, 215], "damage": [68, 10], "knockback": 440, "launch": 660, "hitstop": 0.05}
+				{"fx": "@piston", "from": 0.11, "to": 0.31, "box": [0, 0, 271, 215], "damage": [68, 10], "knockback": 440, "launch": 660, "impact": "heavy"}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.0}
 		},
@@ -703,7 +708,7 @@
 			"mp": 14, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.5},
 			"element": "light",
 			"hits": [
-				{"kind": "field", "fx": "@dynamo", "from": 0.21, "time": 1.43, "interval": 0.4, "radius": [178, 88], "reach": 297, "damage": [18, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/coil.png", "frame": [288, 288], "fps": 25, "loop": true, "anchor": "center", "offset": [0, -4], "scale": [1.52, 0.72]}, "pull": 710}
+				{"impact": "light", "kind": "field", "fx": "@dynamo", "from": 0.21, "time": 1.43, "interval": 0.4, "radius": [178, 88], "reach": 297, "damage": [18, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/coil.png", "frame": [288, 288], "fps": 25, "loop": true, "anchor": "center", "offset": [0, -4], "scale": [1.52, 0.72]}, "pull": 710}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.0}
 		},
@@ -715,9 +720,9 @@
 			"icon": "res://assets/fx/arclight/icons/rivet_salvo.tres",
 			"mp": 15, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.69},
 			"hits": [
-				{"kind": "shot", "fx": "@salvo", "from": 0.1, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
-				{"kind": "shot", "fx": "@salvo", "from": 0.28, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
-				{"kind": "shot", "fx": "@salvo", "from": 0.46, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [52, 7], "debuff": {"name": "Hot Rivet", "time": 3, "stats": {"move_speed": -15}}, "knockback": 455, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false}
+				{"kind": "shot", "fx": "@salvo", "from": 0.1, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "impact": "light", "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
+				{"kind": "shot", "fx": "@salvo", "from": 0.28, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "impact": "light", "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
+				{"kind": "shot", "fx": "@salvo", "from": 0.46, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [52, 7], "debuff": {"name": "Hot Rivet", "time": 3, "stats": {"move_speed": -15}}, "knockback": 455, "impact": "heavy", "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.0}
 		},
@@ -729,7 +734,7 @@
 			"mp": 26, "cooldown": 15, "cast": {"anim": "attack_3", "duration": 0.82},
 			"special": 60, "discharge": true, "element": "fire",
 			"hits": [
-				{"kind": "shot", "fx": "@cannon", "from": 0.29, "speed": 1680, "range": 1370, "box": [-30, 59, 72, 125], "damage": [242, 39], "finish": {"name": "Cookoff", "mark": "Hot Rivet", "bonus": 25, "fx": {"sheet": "res://assets/fx/arclight/flare.png", "frame": [320, 320], "fps": 41, "scale": [0.96, 0.82], "loop": false}}, "knockback": 760, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/shell.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.27, 1.16]}}
+				{"kind": "shot", "fx": "@cannon", "from": 0.29, "speed": 1680, "range": 1370, "box": [-30, 59, 72, 125], "damage": [242, 39], "finish": {"name": "Cookoff", "mark": "Hot Rivet", "bonus": 25, "fx": {"sheet": "res://assets/fx/arclight/flare.png", "frame": [320, 320], "fps": 41, "scale": [0.96, 0.82], "loop": false}}, "knockback": 760, "impact": "finisher", "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/shell.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.27, 1.16]}}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.25, "hit": "@boiler"}
 		},
@@ -741,7 +746,7 @@
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [3, 6],
 			"icon": "res://assets/fx/arclight/icons/frost_step.tres",
 			"mp": 12, "cooldown": 6, "cast": {"anim": "attack_2", "duration": 0.49}, "lunge": -600, "cancel": true,
-			"hits": [{"fx": "@winter", "from": 0.11, "to": 0.31, "box": [0, 0, 268, 230], "area": {"rect": [0, -58, 268, 116]}, "damage": [84, 13], "knockback": 325, "stun": 0.31, "debuff": {"name": "Moonfrost", "time": 3, "stats": {"move_speed": -35, "attack_speed": -20}}}],
+			"hits": [{"impact": "heavy", "fx": "@winter", "from": 0.11, "to": 0.31, "box": [0, 0, 268, 230], "area": {"rect": [0, -58, 268, 116]}, "damage": [84, 13], "knockback": 325, "stun": 0.31, "debuff": {"name": "Moonfrost", "time": 3, "stats": {"move_speed": -35, "attack_speed": -20}}}],
 			"fx": {"color": "#67ceff", "size": 1.1}
 		},
 		{
@@ -752,7 +757,7 @@
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [4, 6],
 			"icon": "res://assets/fx/arclight/icons/falling_sun.tres",
 			"mp": 17, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.59},
-			"hits": [{"kind": "field", "pulse_only": true, "fx": "@flare", "from": 0.3, "time": 0.12, "interval": 0.5, "radius": [167, 89], "damage": [132, 21], "finish": {"name": "Thaw", "mark": "Moonfrost", "bonus": 30, "fx": {"sheet": "res://assets/fx/arclight/steam.png", "frame": [320, 320], "fps": 40, "scale": [0.95, 0.58], "loop": false}}, "knockback": 0, "stun": 0.22, "hitstop": 0.02, "reach": 352, "launch": 708, "ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": [8, 2]}}],
+			"hits": [{"impact": "finisher", "kind": "field", "pulse_only": true, "fx": "@flare", "from": 0.3, "time": 0.12, "interval": 0.5, "radius": [167, 89], "damage": [132, 21], "finish": {"name": "Thaw", "mark": "Moonfrost", "bonus": 30, "fx": {"sheet": "res://assets/fx/arclight/steam.png", "frame": [320, 320], "fps": 40, "scale": [0.95, 0.58], "loop": false}}, "knockback": 0, "stun": 0.22, "reach": 352, "launch": 708, "ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": [8, 2]}}],
 			"fx": {"color": "#ff8058", "size": 1.1}
 		},
 		{
@@ -763,7 +768,7 @@
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [3, 7],
 			"icon": "res://assets/fx/arclight/icons/thunder_orbit.tres",
 			"mp": 19, "cooldown": 10, "cast": {"anim": "attack_2", "duration": 0.46},
-			"hits": [{"kind": "field", "pulse_only": true, "fx": "@sigil", "from": 0.16, "time": 1.88, "interval": 0.5, "radius": [212, 90], "damage": [46, 8], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "follow": true, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 24, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.48, 0.66]}}],
+			"hits": [{"impact": "light", "kind": "field", "pulse_only": true, "fx": "@sigil", "from": 0.16, "time": 1.88, "interval": 0.5, "radius": [212, 90], "damage": [46, 8], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "follow": true, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 24, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.48, 0.66]}}],
 			"fx": {"color": "#ffcf54", "size": 1.1, "hit": "@storm"}
 		},
 		{
@@ -774,7 +779,7 @@
 			"max_rank": 5, "req_level": 5, "req_sp": 35, "requires": [], "pos": [4, 7],
 			"icon": "res://assets/fx/arclight/icons/moon_eater.tres",
 			"mp": 20, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.57},
-			"hits": [{"kind": "shot", "fx": "@sigil", "visual": {"sheet": "res://assets/fx/arclight/eclipse.png", "frame": [256, 256], "fps": 26, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.05, 1.05]}, "from": 0.23, "speed": 891, "range": 1070, "box": [-76, 10, 152, 181], "area": {"rect": [-76, -50, 152, 100]}, "damage": [138, 22], "knockback": 155, "hitstop": 0.035, "stun": 0.34, "debuff": {"name": "Moon Shadow", "time": 4, "stats": {"mdef": [-14, -2]}}}],
+			"hits": [{"kind": "shot", "fx": "@sigil", "visual": {"sheet": "res://assets/fx/arclight/eclipse.png", "frame": [256, 256], "fps": 26, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.05, 1.05]}, "from": 0.23, "speed": 891, "range": 1070, "box": [-76, 10, 152, 181], "area": {"rect": [-76, -50, 152, 100]}, "damage": [138, 22], "knockback": 155, "impact": "heavy", "stun": 0.34, "debuff": {"name": "Moon Shadow", "time": 4, "stats": {"mdef": [-14, -2]}}}],
 			"fx": {"color": "#b084f4", "size": 1.1, "hit": "@gloam"}
 		},
 		{
@@ -790,7 +795,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/cinder.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [0.93, 0.66]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/cinder.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [0.93, 0.66]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "impact": "light", "stun": 0.2 }
 			],
 			"fx": { "color": "#ff7a4a", "size": 1.0 }
 		}
@@ -808,7 +813,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/icicle.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.24, 0.75]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/icicle.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.24, 0.75]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "impact": "light", "stun": 0.2 }
 			],
 			"fx": { "color": "#6ad0ff", "size": 1.0 }
 		}
@@ -826,7 +831,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/arcbolt.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.36, 0.56]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/arcbolt.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.36, 0.56]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "impact": "light", "stun": 0.2 }
 			],
 			"fx": { "color": "#ffe066", "size": 1.0 }
 		}
@@ -844,7 +849,7 @@
 			"cooldown": 0.6,
 			"cast": { "anim": "attack_air", "duration": 0.4 },
 			"hits": [
-				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/wisp.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.0, 0.82]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "hitstop": 0.04, "stun": 0.2 }
+				{ "kind": "shot", "visual": {"sheet": "res://assets/fx/arclight/wisp.png", "frame": [160, 160], "fps": 30, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.0, 0.82]}, "fx": "@sigil", "from": 0.12, "speed": 1536, "range": 1152, "box": [0, 22, 71, 121], "damage": [60, 10], "knockback": 274, "impact": "light", "stun": 0.2 }
 			],
 			"fx": { "hit": "@gloam", "color": "#c08cff", "size": 1.0 }
 		}
@@ -859,21 +864,21 @@
 			"pos": [4, 5],
 			"weave_bonus": 15,
 			"weaves": {
-				"same": {"name": "Reprise", "desc": "Repeat the same element at the original spot after 0.65s.", "hit": {"kind": "field", "pulse_only": true, "fx": "@echo", "time": 0.93, "interval": 0.65, "radius": [270, 122], "damage": [158, 24], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 22, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.87, 0.78]}}},
-				"fire+ice": {"name": "Steam Halo", "desc": "Fire and Ice push nearby enemies away.", "hit": {"kind": "field", "pulse_only": true, "fx": "@steam", "time": 0.12, "interval": 0.5, "radius": [320, 136], "damage": [220, 32], "knockback": 970, "stun": 0.22, "hitstop": 0.02}},
-				"fire+light": {"name": "Solar Flare", "desc": "Fire and Light strike a small area for heavy damage.", "hit": {"kind": "field", "pulse_only": true, "fx": "@noon", "time": 0.12, "interval": 0.5, "radius": [208, 112], "damage": [328, 46], "knockback": 212, "stun": 0.22, "hitstop": 0.02}},
-				"fire+dark": {"name": "Afterglow", "desc": "Fire and Dark leave four pulses of flame where you stood.", "hit": {"kind": "field", "pulse_only": true, "fx": "@shock", "time": 2.0, "interval": 0.5, "radius": [242, 105], "damage": [78, 12], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/coal.png", "frame": [256, 256], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -39], "scale": [2.35, 0.84]}}},
-				"ice+light": {"name": "Frost Prism", "desc": "Ice and Light cover a broad lane and launch light enemies.", "hit": {"kind": "field", "pulse_only": true, "fx": "@glacier", "time": 0.12, "interval": 0.5, "radius": [246, 190], "damage": [236, 36], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "launch": 728}},
-				"ice+dark": {"name": "Night Frost", "desc": "Ice and Dark slow movement and attacks for 4s.", "hit": {"kind": "field", "pulse_only": true, "fx": "@midnight", "time": 0.12, "interval": 0.5, "radius": [315, 145], "damage": [221, 33], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "debuff": {"name": "Moonfrost", "time": 4, "stats": {"move_speed": -35, "attack_speed": -20}}}},
-				"light+dark": {"name": "Arc Storm", "desc": "Light and Dark strike three times at your casting position.", "hit": {"kind": "field", "pulse_only": true, "fx": "@plasma", "time": 0.84, "interval": 0.32, "radius": [283, 127], "damage": [94, 14], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 29, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.98, 0.92]}}},
-				"all": {"name": "Eighth Star", "desc": "All four elements flare together. One wide strike at 130% power.", "hit": {"kind": "field", "pulse_only": true, "fx": "@polaris", "time": 0.12, "interval": 0.5, "radius": [386, 185], "damage": [340, 52], "knockback": 632, "stun": 0.22, "hitstop": 0.02, "down": 0.95}}
+				"same": {"name": "Reprise", "desc": "Repeat the same element at the original spot after 0.65s.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@echo", "time": 0.93, "interval": 0.65, "radius": [270, 122], "damage": [158, 24], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 22, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.87, 0.78]}}},
+				"fire+ice": {"name": "Steam Halo", "desc": "Fire and Ice push nearby enemies away.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@steam", "time": 0.12, "interval": 0.5, "radius": [320, 136], "damage": [220, 32], "knockback": 970, "stun": 0.22, "hitstop": 0.02}},
+				"fire+light": {"name": "Solar Flare", "desc": "Fire and Light strike a small area for heavy damage.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@noon", "time": 0.12, "interval": 0.5, "radius": [208, 112], "damage": [328, 46], "knockback": 212, "stun": 0.22, "hitstop": 0.02}},
+				"fire+dark": {"name": "Afterglow", "desc": "Fire and Dark leave four pulses of flame where you stood.", "hit": {"impact": "light", "kind": "field", "pulse_only": true, "fx": "@shock", "time": 2.0, "interval": 0.5, "radius": [242, 105], "damage": [78, 12], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/coal.png", "frame": [256, 256], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -39], "scale": [2.35, 0.84]}}},
+				"ice+light": {"name": "Frost Prism", "desc": "Ice and Light cover a broad lane and launch light enemies.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@glacier", "time": 0.12, "interval": 0.5, "radius": [246, 190], "damage": [236, 36], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "launch": 728}},
+				"ice+dark": {"name": "Night Frost", "desc": "Ice and Dark slow movement and attacks for 4s.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@midnight", "time": 0.12, "interval": 0.5, "radius": [315, 145], "damage": [221, 33], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "debuff": {"name": "Moonfrost", "time": 4, "stats": {"move_speed": -35, "attack_speed": -20}}}},
+				"light+dark": {"name": "Arc Storm", "desc": "Light and Dark strike three times at your casting position.", "hit": {"impact": "light", "kind": "field", "pulse_only": true, "fx": "@plasma", "time": 0.84, "interval": 0.32, "radius": [283, 127], "damage": [94, 14], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 29, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.98, 0.92]}}},
+				"all": {"name": "Eighth Star", "desc": "All four elements flare together. One wide strike at 130% power.", "hit": {"impact": "finisher", "kind": "field", "pulse_only": true, "fx": "@polaris", "time": 0.12, "interval": 0.5, "radius": [386, 185], "damage": [340, 52], "knockback": 632, "stun": 0.22, "hitstop": 0.02, "down": 0.95}}
 			},
 			"icon": "res://assets/icons/skills/aura_burst.png",
 			"mp": 60,
 			"cooldown": 8.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "kind": "field", "fx": "@burst", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [411, 165], "damage": [150, 25], "knockback": 823, "launch": 549 }
+				{ "impact": "finisher", "kind": "field", "fx": "@burst", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [411, 165], "damage": [150, 25], "knockback": 823, "launch": 549 }
 			],
 			"fx": { "color": "#ffffff", "size": 1.6 }
 		}
@@ -891,7 +896,7 @@
 			"cooldown": 2.0,
 			"cast": { "anim": "attack_3", "duration": 0.5 },
 			"hits": [
-				{ "from": 0.18, "to": 0.28, "area": { "circle": [131, 0, 131] }, "box": [0, 0, 262, 288], "damage": [140, 20], "knockback": 329, "down": 1.2, "hitstop": 0.08, "stun": 0.5,
+				{ "from": 0.18, "to": 0.28, "area": { "circle": [131, 0, 131] }, "box": [0, 0, 262, 288], "damage": [140, 20], "knockback": 329, "down": 1.2, "impact": "heavy", "stun": 0.5,
 					"visual": { "scene": "res://assets/fx/sorceress/heavy_strike.tscn", "offset": [0, -120] } }
 			],
 			"fx": { "color": "#b48cff", "size": 1.2 }
@@ -910,7 +915,7 @@
 			"cooldown": 2.5,
 			"cast": { "anim": "attack_air", "duration": 0.45 },
 			"hits": [
-				{ "kind": "shot", "fx": "@sigil", "from": 0.15, "speed": 1373, "range": 274, "pierce": false, "box": [0, 22, 55, 110], "damage": [180, 30], "knockback": 549, "hitstop": 0.05, "stun": 0.35,
+				{ "kind": "shot", "fx": "@sigil", "from": 0.15, "speed": 1373, "range": 274, "pierce": false, "box": [0, 22, 55, 110], "damage": [180, 30], "knockback": 549, "impact": "heavy", "stun": 0.35,
 					"visual": { "scene": "res://assets/fx/sorceress/fireball.tscn" } }
 			],
 			"fx": { "color": "#ff7a2a", "size": 1.2, "hit": { "scene": "res://assets/fx/sorceress/fireball_hit.tscn" } }
@@ -929,11 +934,11 @@
 			"cooldown": 4.0,
 			"cast": { "anim": "attack_air", "duration": 0.6 },
 			"hits": [
-				{ "from": 0.12, "to": 0.2, "area": { "circle": [110, 0, 66] }, "box": [0, 0, 220, 288], "damage": [70, 12], "knockback": 165, "hitstop": 0.03, "stun": 0.25,
+				{ "from": 0.12, "to": 0.2, "area": { "circle": [110, 0, 66] }, "box": [0, 0, 220, 288], "damage": [70, 12], "knockback": 165, "impact": "light", "stun": 0.25,
 					"visual": { "scene": "res://assets/fx/sorceress/ice_pillar.tscn", "scale": 0.7 } },
-				{ "from": 0.26, "to": 0.34, "area": { "circle": [240, 0, 88] }, "box": [0, 0, 360, 320], "damage": [90, 15], "knockback": 165, "hitstop": 0.03, "stun": 0.25,
+				{ "from": 0.26, "to": 0.34, "area": { "circle": [240, 0, 88] }, "box": [0, 0, 360, 320], "damage": [90, 15], "knockback": 165, "impact": "light", "stun": 0.25,
 					"visual": { "scene": "res://assets/fx/sorceress/ice_pillar.tscn", "scale": 0.95 } },
-				{ "from": 0.4, "to": 0.48, "area": { "circle": [400, 0, 110] }, "box": [0, 0, 540, 350], "damage": [120, 20], "knockback": 329, "hitstop": 0.04, "stun": 0.3,
+				{ "from": 0.4, "to": 0.48, "area": { "circle": [400, 0, 110] }, "box": [0, 0, 540, 350], "damage": [120, 20], "knockback": 329, "impact": "heavy", "stun": 0.3,
 					"visual": { "scene": "res://assets/fx/sorceress/ice_pillar.tscn", "scale": 1.2 } }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
@@ -952,7 +957,7 @@
 			"cooldown": 6.0,
 			"cast": { "anim": "attack_air", "duration": 0.55 },
 			"hits": [
-				{ "from": 0.2, "to": 0.28, "area": { "circle": [330, 0, 176] }, "box": [0, 0, 512, 720], "damage": [200, 35], "knockback": 329, "hitstop": 0.06, "stun": 0.4,
+				{ "from": 0.2, "to": 0.28, "area": { "circle": [330, 0, 176] }, "box": [0, 0, 512, 720], "damage": [200, 35], "knockback": 329, "impact": "heavy", "stun": 0.4,
 					"visual": { "scene": "res://assets/fx/sorceress/thunder.tscn", "scale": 1.45 } }
 			],
 			"fx": { "color": "#ffe066", "size": 1.2 }
@@ -970,7 +975,7 @@
 			"cooldown": 12.0,
 			"cast": { "anim": "attack_2", "duration": 0.5 },
 			"hits": [
-				{ "kind": "field", "from": 0.18, "time": 3.0, "interval": 0.5, "radius": [280, 112], "reach": 384, "pull": 1100, "damage": [45, 8], "knockback": 0, "hitstop": 0.0, "stun": 0.3,
+				{ "impact": "light", "kind": "field", "from": 0.18, "time": 3.0, "interval": 0.5, "radius": [280, 112], "reach": 384, "pull": 1100, "damage": [45, 8], "knockback": 0, "hitstop": 0.0, "stun": 0.3,
 					"visual": { "scene": "res://assets/fx/sorceress/void_rift.tscn", "scale": 1.27 } }
 			],
 			"fx": { "color": "#7a2ee6", "size": 1.3 }

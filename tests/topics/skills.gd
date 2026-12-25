@@ -3286,7 +3286,7 @@ func _test_recovery_cancel() -> void:
 	Input.action_release("move_right")
 	await _rest()
 
-	# ---- 面前有靶子: 这一下先打中(顿帧 4 帧, 取消点跟着往后挪), 然后才走
+	# ---- 面前有靶子: 这一下先打中(顿帧 2 帧, 取消点跟着往后挪), 然后才走
 	var ogre := _spawn_monster(main, "ogre", Vector2(450.0, 416.0))
 	ogre.max_hp = 5000
 	ogre.hp = 5000
@@ -3296,13 +3296,13 @@ func _test_recovery_cancel() -> void:
 	var dmg0 := _damage(player, ogre, player.basic_combo[0])
 	await _tap("attack")
 	Input.action_press("move_right")
-	await _step(9)                                              # 第 10 帧: 打中了, 顿帧里(第 8 ~ 11 帧计时不走), 攻击时间才 0.1 秒
+	await _step(7)                                              # 第 8 帧: 打中了, 顿帧里(第 8 ~ 9 帧计时不走), 攻击时间才 0.1 秒
 	var landed: bool = player.state == Entity.State.ATTACK and player.hitstop > 0.0 and ogre.hp == hp0 - dmg0 and player.attack_time < player.basic_combo[0].cancel_from
-	await _step(8)                                              # 第 18 帧: 0.2333 秒, 取消点到了
+	await _step(8)                                              # 第 16 帧: 0.2333 秒, 取消点到了
 	var thawed: bool = player.state == Entity.State.ATTACK
-	await _step(1)                                              # 第 19 帧: 取消
+	await _step(1)                                              # 第 17 帧: 取消
 	_check(landed and thawed and player.state == Entity.State.MOVE and is_equal_approx(player.velocity.x, walk),
-		"RECOVERY: with a target in reach the hit lands first (hp %d -> %d); the hitstop freezes the motion for 4 frames and the cancel point moves back with it - no walking until it is really over" % [hp0, ogre.hp])
+		"RECOVERY: with a target in reach the hit lands first (hp %d -> %d); the hitstop freezes the motion for 2 frames and the cancel point moves back with it - no walking until it is really over" % [hp0, ogre.hp])
 	Input.action_release("move_right")
 	await _rest()
 	ogre.global_position = _at(main, Vector2(1150.0, 560.0))    # 靶子挪远: 下面不要它挨打

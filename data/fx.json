@@ -1,5 +1,8 @@
 {
 	"effects": {
+		"glint": {"sheet": "res://assets/fx/arclight/impact.png", "frame": [160, 160], "fps": 52, "loop": false, "scale": 0.76},
+		"final_hit": {"sheet": "res://assets/fx/arclight/critical.png", "frame": [224, 224], "fps": 34, "loop": false, "scale": 1.36},
+		"land": {"sheet": "res://assets/fx/arclight/dust.png", "frame": [224, 224], "fps": 37, "loop": false, "scale": [1.34, 0.54], "offset": [0, -18], "alpha": 0.84},
 		"hit": {"sheet": "res://assets/fx/arclight/impact.png", "frame": [160, 160], "fps": 40, "loop": false, "scale": 1.06},
 		"crit": {"sheet": "res://assets/fx/arclight/critical.png", "frame": [224, 224], "fps": 36, "loop": false, "scale": 1.16},
 		"cut": {"sheet": "res://assets/fx/arclight/cut.png", "frame": [320, 320], "fps": 44, "loop": false, "facing": true, "offset": [56, -131], "scale": [1.12, 1.0]},

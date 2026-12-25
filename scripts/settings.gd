@@ -51,7 +51,7 @@ const ACTIONS := [
 	["reset", "Play again"], ["toggle_debug", "Debug draw"], ["switch_language", "Language"], ["toggle_status_panel", "Status panel"],
 ]
 ## 开关和它们的默认值。status_panel = 地牢里右上角的状态面板开不开(任务 60: 默认开着, 玩家嫌它挡画面可以用热键 / 选项窗口里的开关收起来)
-const OPTIONS := {"commands": true, "confirm_sell": true, "status_panel": true}
+const OPTIONS := {"commands": true, "confirm_sell": true, "status_panel": true, "hit_shake": true}
 static var _loaded := false
 ## 默认的按键(动作 -> 每一格的键码), 第一次加载时记下, 之后不变
 static var _defaults: Dictionary = {}

@@ -58,6 +58,8 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 ## 这一下把目标放倒多久(秒, 见 down_time): 0 = 没写。写了 launch(击飞)又没写 down 的, 落地之后按 DEFAULT_DOWN 倒地
 @export var down := 0.0
 @export var hitstop := 0.05
+## 技能表整理好的命中表现。同一段的所有目标共用，只读；空表沿用原来的白闪和命中声。
+@export var impact: Dictionary = {}
 ## 目标受击硬直时间
 @export var stun := 0.25
 ## 泄压技消耗整条资源，伤害不取当前温度档。

@@ -225,10 +225,18 @@ func _get(property: StringName) -> Variant:
 func _ready() -> void:
 	queue_redraw()
 
+## 视图抬高时的上沿补画高度。CanvasItem 会复用上次的绘制，落地或回弹完也要刷新。
+var _last_lift := 0.0
+
 ## 玩家所在的格会高亮。地城里有多个房间, 只高亮玩家所在那个房间的场地。
 func _process(_delta: float) -> void:
 	if Engine.is_editor_hint() or outdoor:
 		return
+	var camera := get_viewport().get_camera_2d() as CameraRig
+	var lift := camera.applied_lift() if camera != null else 0.0
+	if lift != _last_lift:
+		_last_lift = lift
+		queue_redraw()
 	if painting.get("panorama", false):
 		var screen := _camera_rect()
 		if screen.position.x != _panorama_screen.position.x or screen.size != _panorama_screen.size:

@@ -1314,6 +1314,10 @@ func _test_hit_area_rules() -> void:
 	# ---- 伤害数字 / Miss 落在 hit_point 往上 18 的地方(食人魔挪开: 这一刀只打史莱姆, 数字只有那一个)
 	place.call(ogre, 900.0, 0.0)
 	slime.hp = 5000
+	# 上一组探针留下的数字会参与避让。这里单独检查无遮挡时的锚点。
+	for node in main.get_node("FX").get_children():
+		if node is FloatingText:
+			node.queue_free()
 	var want := _damage(player, slime, jab)
 	var spot := Hitbox.new(player, jab).hit_point(slime) + Vector2(0, -18)
 	battle._resolve([Hitbox.new(player, jab)], arena, false)

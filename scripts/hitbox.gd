@@ -25,6 +25,8 @@ var once := false
 var victims: Dictionary = {}
 ## 真正命中的人数，不包含未命中和可破坏物。职业普攻按首个命中回复，贯穿箭据此衰减。
 var landed_count := 0
+## 同一段穿透 / 横扫只响一次，盾完全吸收不占用它。
+var impact_sent := false
 ## 这些目标挨的是暴击(实体 -> true): 命中之后掷的, 听 hit_landed / hit_taken 的人用 is_crit 查
 var crits: Dictionary = {}
 ## 调试用: 已经标记过"纵深上没碰到"的实体

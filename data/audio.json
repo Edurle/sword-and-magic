@@ -5,6 +5,10 @@
 		"dungeon": "res://assets/audio/bgm/dungeon.ogg"
 	},
 	"sounds": {
+		"impact_light": { "files": ["res://assets/audio/sfx/impact_light.wav"], "pitch": [0.96, 1.06], "gap": 0.045 },
+		"impact_heavy": { "files": ["res://assets/audio/sfx/impact_heavy.wav"], "pitch": [0.97, 1.03], "gap": 0.055 },
+		"impact_finish": { "files": ["res://assets/audio/sfx/impact_finish.wav"], "pitch": [0.97, 1.02], "gap": 0.08 },
+		"impact_land": { "files": ["res://assets/audio/sfx/impact_land.wav"], "pitch": [0.93, 1.06], "gap": 0.09 },
 		"hit": { "files": ["res://assets/audio/sfx/hit.wav"], "pitch": [0.9, 1.1], "gap": 0.04 },
 		"crit": { "files": ["res://assets/audio/sfx/crit.wav"], "gap": 0.04 },
 		"miss": "res://assets/audio/sfx/fail.wav",

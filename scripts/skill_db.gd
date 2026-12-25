@@ -240,7 +240,7 @@ const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time",
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
 ## visual = 这一段放出去的东西自己的画面(任务 66); back / aerial / dot_crit = 背击 / 浮空的加成(% 能按级写成成对的)和"这一段带的持续伤害会暴击"(任务 78)
-const HIT_COMMON_KEYS := ["finish", "kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
+const HIT_COMMON_KEYS := ["impact", "finish", "kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
@@ -255,7 +255,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 接下一段 / 强制接技能 / 后摇取消共用; 空中攻击只有后摇取消用得上)
-const BASIC_KEYS := ["shot", "strafe", "magic", "pull", "color", "steady", "cost", "anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
+const BASIC_KEYS := ["impact", "shot", "strafe", "magic", "pull", "color", "steady", "cost", "anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
 const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
@@ -292,6 +292,7 @@ class Style:
 	var finisher: AttackDef
 	var charged: AttackDef
 
+static var _impacts: Dictionary[String, Dictionary] = {}
 static var _styles: Dictionary[String, Style] = {}
 static var _basic_ground: Array[AttackDef] = []
 static var _basic_air: AttackDef = null
@@ -346,6 +347,7 @@ static func _fail(msg: String) -> void:
 
 ## 清空。测试里往 _parse 喂了一份坏数据之后, 用它清掉再重新读真正的配置
 static func _reset() -> void:
+	_impacts.clear()
 	_skills.clear()
 	_starter.clear()
 	_styles.clear()
@@ -488,8 +490,48 @@ static func _parse_starter(job: String, d: SkillDef) -> void:
 			return
 	_starter[job] = d.id
 
+## impacts: 普攻和技能的每个伤害段可选一档 impact。frames 按 60 Hz 换算秒，
+## 段上显式的 hitstop 仍优先（如持续区域写 0）。kick 为屏幕像素，return_frames 为回弹帧数。
+static func _parse_impacts(rows: Variant) -> void:
+	_impacts.clear()
+	if not rows is Dictionary:
+		_fail("impacts 需要对象")
+		return
+	for id in rows:
+		var label := "impacts.%s" % str(id)
+		var row = rows[id]
+		if id not in ["light", "heavy", "finisher"] or not row is Dictionary:
+			_fail(label + " 需要合法档名和对象")
+			continue
+		var before := errors.size()
+		_check_keys(row, ["frames", "flash", "kick", "return_frames", "sound", "fx"], label)
+		var frames := _whole(row.get("frames"), label + ".frames", 0)
+		var flash := _number(row.get("flash"), label + ".flash", 0)
+		var kick := _number(row.get("kick", 0), label + ".kick", 0)
+		var decay := _whole(row.get("return_frames", 0), label + ".return_frames", 0)
+		var sound = row.get("sound")
+		if frames > 15 or flash > 1 or kick > 12 or decay > 30 or (kick > 0 and decay == 0):
+			_fail(label + " 的顿帧、闪光或镜头幅度 / 回弹时间越界")
+			continue
+		if not sound is String or not AudioDB.has_sound(sound):
+			_fail(label + " 的 sound 不在音效表中")
+			continue
+		var fx := FxDB.resolve(row.get("fx"), label + ".fx", _fail)
+		if errors.size() == before and not fx.is_empty():
+			_impacts[id] = {"id": id, "stop": frames / 60.0, "flash": flash, "kick": kick,
+				"decay": decay / 60.0, "sound": sound, "fx": fx}
+
+static func _impact(raw: Dictionary, where: String) -> Dictionary:
+	if not raw.has("impact"):
+		return {}
+	var id = raw.impact
+	if not id is String or not _impacts.has(id):
+		_fail(where + ".impact 没有对应的命中档")
+		return {}
+	return _impacts[id]
+
 static func _parse(data: Dictionary) -> void:
-	_check_keys(data, ["sp", "skills", "basic", "commands", "reset", "ranges"], "配置文件")
+	_check_keys(data, ["sp", "skills", "basic", "commands", "reset", "ranges", "impacts"], "配置文件")
 	var sp = data.get("sp", {})
 	if not (sp is Dictionary):
 		_fail("缺少 sp(SP 的规则, 应该是一个对象)")
@@ -500,6 +542,7 @@ static func _parse(data: Dictionary) -> void:
 
 	var frames: SpriteFrames = load(PLAYER_FRAMES)
 	_parse_commands(data.get("commands", null))
+	_parse_impacts(data.get("impacts", {}))
 	_parse_basic(data.get("basic", null), frames)
 	_parse_ranges(data.get("ranges", null))
 	var list = data.get("skills", [])
@@ -1186,6 +1229,8 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
 	a.area = HitArea.parse(raw.get("area", null), "%s 的 area" % where, _fail)
 	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
+	a.impact = _impact(raw, where)
+	a.hitstop = a.impact.get("stop", a.hitstop)
 	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge", "back", "aerial"]:
 		a.set(key, _non_negative(raw.get(key, a.get(key)), "%s 的 %s" % [where, key], float(a.get(key))))
 	if raw.has("fx"):
@@ -1323,7 +1368,9 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			hit["knockback"] = _scaled(e.get("knockback", DEFAULT_KNOCKBACK), "%s 的 knockback" % label, def.max_rank, 0.0)
 			hit["launch"] = _scaled(e.get("launch", DEFAULT_LAUNCH), "%s 的 launch" % label, def.max_rank, 0.0)
 			hit["down"] = _scaled(e.get("down", 0.0), "%s 的 down" % label, def.max_rank, 0.0)
-			hit["hitstop"] = _scaled(e.get("hitstop", DEFAULT_HITSTOP), "%s 的 hitstop" % label, def.max_rank, 0.0)
+			var impact := _impact(e, label)
+			hit["impact"] = impact
+			hit["hitstop"] = _scaled(e.get("hitstop", impact.get("stop", DEFAULT_HITSTOP)), "%s 的 hitstop" % label, def.max_rank, 0.0)
 			hit["stun"] = _scaled(e.get("stun", DEFAULT_STUN), "%s 的 stun" % label, def.max_rank, 0.0)
 			# 背击 / 浮空的加成(任务 78, >= 0, 能按级写成成对的)和"这一段带的持续伤害会暴击"(不写 = 不暴击)
 			hit["back"] = _bonus(e.get("back", 0), "%s 的 back(背击的加成)" % label, def.max_rank)
@@ -2068,6 +2115,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, 
 				a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)
 				a.launch = (hit["launch"] as SkillDef.Scaled).at(rank)
 				a.down = (hit["down"] as SkillDef.Scaled).at(rank)
+				a.impact = hit.get("impact", {})
 				a.hitstop = (hit["hitstop"] as SkillDef.Scaled).at(rank)
 				a.stun = (hit["stun"] as SkillDef.Scaled).at(rank)
 				a.back = (hit["back"] as SkillDef.Scaled).at(rank)   # 背击 / 浮空的加成、这一段带的持续伤害会暴击(任务 78)

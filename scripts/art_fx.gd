@@ -19,6 +19,31 @@ var _limit := 0.0
 var _fade := 0.0
 var _t := 0.0
 
+## 只有本段的近战刀光随挥击一同停。火花、投射物、法阵和其它人的特效独立走时。
+var _source: Entity
+var _move: AttackDef
+var _blade: AnimatedSprite2D
+
+func follow_strike(entity: Entity, move: AttackDef) -> void:
+	if move.kind != AttackDef.Kind.MELEE or move.impact.is_empty() or not Art.is_one_shot(move.fx):
+		return
+	_blade = _nodes.get("") as AnimatedSprite2D
+	if _blade != null:
+		_source = entity
+		_move = move
+
+func _hold_strike() -> bool:
+	if _blade == null:
+		return false
+	if is_instance_valid(_source) and _source.attack_def == _move and _source.hitstop > 0.0:
+		# 贴身判定在出手的同一帧就会命中。先亮出刃面，再把这一帧留住。
+		if _blade.frame < 2:
+			_blade.frame = mini(2, _blade.sprite_frames.get_frame_count(_blade.animation) - 1)
+		_blade.speed_scale = 0.0
+		return true
+	_blade.speed_scale = 1.0
+	return false
+
 ## 把配置里写的一段特效整理好: 比 visual 多认 time / facing, 锚点默认 center。写错了由 fail 报, 返回 {} = 当没写
 static func parse(raw: Variant, where: String, fail: Callable) -> Dictionary:
 	var spec := Art.parse(raw, where, fail, Art.FX_KEYS, "center")
@@ -88,6 +113,8 @@ static func _particle_time(node: Node) -> float:
 	return SCENE_TIME
 
 func _process(delta: float) -> void:
+	if _hold_strike():
+		return
 	if _limit <= 0.0:
 		return
 	_t += delta

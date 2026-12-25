@@ -1010,7 +1010,7 @@ func _clear_fx(main: Node2D) -> void:
 
 func _test_fx() -> void:
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 46 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 49 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
 		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 8 and FxDB.effect("hit").fps == 40.0
 		# 占位特效的图跟着人物放大: 配置里的 scale = 老的值 x k(写两位小数)
 		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 36.0 and FxDB.effect("crit").scale == Vector2.ONE * 1.16
@@ -1253,7 +1253,7 @@ func _test_fx() -> void:
 		"FX: with swing, cast and break written in the table those replace the drawn slash (turned to the character's side), ring and debris")
 	FxDB._reset()
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 46 and FxDB.has("die"), "FX: the real table loads again after the probes")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 49 and FxDB.has("die"), "FX: the real table loads again after the probes")
 
 	# 其余几处: 人物挨打 / 死了、捡东西 / 捡金币、技能放不出来
 	Sound.reset()
@@ -1323,7 +1323,7 @@ func _test_fx() -> void:
 func _test_audio() -> void:
 	AudioDB.ensure_loaded()
 	_check(AudioDB.errors.is_empty() and AudioDB.bgm("title").get("files", []) == ["res://assets/audio/bgm/title.ogg"] and AudioDB.bgm("town").fade == AudioDB.DEFAULT_FADE
-		and AudioDB.bgm("nope").is_empty() and AudioDB.sound_ids().size() == 25 and AudioDB.has_sound("hit") and not AudioDB.has_sound("nope") and AudioDB.sound("nope").is_empty()
+		and AudioDB.bgm("nope").is_empty() and AudioDB.sound_ids().size() == 29 and AudioDB.has_sound("hit") and not AudioDB.has_sound("nope") and AudioDB.sound("nope").is_empty()
 		and AudioDB.sound("hit").get("files", []) == ["res://assets/audio/sfx/hit.wav"] and AudioDB.sound("hit").pitch == Vector2(0.9, 1.1) and AudioDB.sound("hit").gap == 0.04
 		and AudioDB.sound("hit").volume == 0.0 and AudioDB.sound("hit").bus == "sfx" and AudioDB.sound("miss").get("files", []) == ["res://assets/audio/sfx/fail.wav"]
 		and AudioDB.sound("miss").pitch == Vector2.ONE and AudioDB.sound("miss").gap == 0.0 and AudioDB.sound("breakable_break").volume == -3.0 and AudioDB.sound("breakable_break").pitch == Vector2(0.8, 0.9)

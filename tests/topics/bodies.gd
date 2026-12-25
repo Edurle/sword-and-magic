@@ -1425,7 +1425,7 @@ func _test_picture_anim() -> void:
 	player.start_attack(player.basic_combo[0])
 	await _until(func() -> bool: return hits.size() > 0, 40)
 	_check(hits == [moth] and moth.hp < hp_before and moth.state == Entity.State.HURT and m.animation == &"hurt"
-		and m.sprite.material.get_shader_parameter("flash") == 1.0, "PICTURE RULES: the player's slash lands on the hovering moth - it flashes, recoils (hurt) and loses HP")
+		and is_equal_approx(m.sprite.material.get_shader_parameter("flash"), 0.36), "PICTURE RULES: the player's slash lands on the hovering moth - it flashes, recoils (hurt) and loses HP")
 	# 打倒: 受击 -> 倒在末尾 -> 起身(起身多久 = get_up 的长度 0.45) ; 倒地的受击框不比站着矮
 	moth.hp = 500
 	hits.clear()

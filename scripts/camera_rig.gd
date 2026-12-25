@@ -15,6 +15,8 @@ extends Camera2D
 ##   一屏的房间里不拉远: 画面不出房间 / 街区, 放大倍数不低于 min_zoom(画面刚好装下它)——一屏的房间横向已经装满, 所以围攻 / Boss 两档
 ##   只在比一屏大的房间里有(Boss 房固定 3 x 2)
 ##   换档平滑(ZOOM_TIME 秒), 换局面 / 换房间才换档, 人物走动不换(读招和躲避的时候镜头是稳的); 位置不平滑(出了死区立刻跟, 同任务 61)
+## 命中(kick): 画面沿打击方向推再回弹。横向铺满一屏时借上方的背景余量轻抬，幅度按屏幕像素。
+##   不改跟踪点 / 死区 / 倍数。一次未完只让更重的一下接手; 切房清掉, 钉住 / 滑动 / 特写(包括回程)期间不接。
 ## 特写(盖在档上面, 优先级从高到低):
 ##   KILL      精英 / Boss 被人物这一边打死的这一下(kill_cam): 慢动作(Engine.time_scale = KILL_SLOW, KILL_HOLD 秒真实时间)+ 推到 x1.3,
 ##             对着人物和它中间的那一点; 完了慢动作停, 镜头 RETURN_TIME 秒滑回人物身上。慢动作期间的推拉 / 停留都按真实的时间走
@@ -114,6 +116,10 @@ var _slide: Tween = null
 var _returning := false
 var _return_from := Vector2.ZERO
 var _return_t := 1.0
+## 命中的有向振幅(逻辑屏幕像素)、时长(秒)、下一帧走到哪儿(0 到 1)
+var _kick_pixels := 0.0
+var _kick_duration := 0.0
+var _kick_t := 1.0
 
 func _init() -> void:
 	process_physics_priority = PRIORITY
@@ -127,6 +133,7 @@ func _ready() -> void:
 
 ## 这个主场景没了: 慢动作不能留给别人
 func _exit_tree() -> void:
+	_clear_kick()
 	if _override == Override.KILL:
 		Engine.time_scale = 1.0
 	_override = Override.NONE
@@ -143,12 +150,48 @@ func _physics_process(scaled: float) -> void:
 		_returning = _return_t < 1.0
 		return
 	global_position = target_center()
+	_tick_kick(scaled)
+
+## 沿命中方向推一下(正数向右), 取最重的一击, 群攻 / 连续命中不累加、不反复重置。
+func kick(direction: float, pixels: float, seconds: float) -> void:
+	if pinned or sliding or _returning or _override != Override.NONE:
+		return
+	if direction == 0.0 or pixels <= 0.0 or seconds <= 0.0:
+		return
+	if _kick_t < 1.0 and pixels <= absf(_kick_pixels):
+		return
+	_kick_pixels = signf(direction) * pixels
+	_kick_duration = seconds
+	_kick_t = 0.0
+
+func _tick_kick(scaled: float) -> void:
+	if _kick_pixels == 0.0:
+		return
+	if _kick_t >= 1.0:
+		_clear_kick()
+		return
+	var left := 1.0 - _kick_t
+	var dx := _kick_pixels * cos(TAU * _kick_t) * left * left / zoom.x
+	# Camera2D.offset 会越过相机限位。窄房间复用跳跃时向上延伸的墙面，绝不越过地面下沿。
+	if frame.size.x <= view_half().x * 2.0:
+		var lift := roundf(absf(_kick_pixels) * 0.7 * left * left / zoom.y)
+		offset = Vector2(0, -clampf(lift, 0.0, maxf(0.0, TOP_BLEED - roundf(_air))))
+	else:
+		var center := clamp_center(frame, global_position + Vector2(dx, 0.0), view_half())
+		offset = Vector2(center.x - global_position.x, 0.0)
+	_kick_t += scaled / _kick_duration
+
+func _clear_kick() -> void:
+	_kick_pixels = 0.0
+	_kick_t = 1.0
+	offset = Vector2.ZERO
 
 # ---------------------------------------------------------------- 报上来的三件事
 ## 画面不能出去的范围(换房间 / 换街区的时候调; 每帧调也行, 没变就什么都不做)。放大倍数按新范围重新算(一屏的房间不拉远)
 func set_frame(p_frame: Rect2) -> void:
 	if p_frame == frame:
 		return
+	_clear_kick()
 	frame = p_frame
 	_retarget()
 
@@ -170,6 +213,7 @@ func follow(zone: Rect2, feet: Vector2, height := 0.0) -> void:
 
 ## 把镜头钉在 z 倍上(截图 / 测试要看某个倍数): 推拉和特写都不再动它, 到 unpin 为止
 func pin(z: float) -> void:
+	_clear_kick()
 	if _override != Override.NONE:
 		_end_override()
 	pinned = true
@@ -195,6 +239,7 @@ func set_mode(p_mode: int) -> void:
 
 ## 立刻对准 pos(不滑动), 跟着的点也挪过去: 进房间 / 换街区 / 重新生成的时候用。正滑着的滑动 / 滑回人物的那一段都收掉
 func focus_on(pos: Vector2) -> void:
+	_clear_kick()
 	_cancel_slide()
 	_returning = false
 	_air = 0.0
@@ -207,6 +252,7 @@ func focus_on(pos: Vector2) -> void:
 ## 镜头从当前位置滑到 target(换房间 / 换街区)。滑动中 follow 照收(记着跟着的点), 位置由滑动管; 滑完(或者被 focus_on / 下一段滑动收掉)
 ## 发 slide_done。time <= 0 = 不滑, 直接落位
 func slide_to(target: Vector2, time: float) -> void:
+	_clear_kick()
 	_cancel_slide()
 	if time <= 0.0:
 		global_position = target
@@ -241,7 +287,7 @@ func _clamp_half() -> Vector2:
 
 ## 镜头这会儿往上跟了多少(整像素; 外面直接改了倍数的不跟, 见 follow): 画面越过范围上沿的就是这一块, 场地往外画这么多(Arena._visible_rect_local)
 func applied_lift() -> float:
-	return 0.0 if adopted else roundf(_air)
+	return 0.0 if adopted else roundf(_air) - offset.y
 
 ## 现在画面的一半有多大(世界坐标)
 func view_half() -> Vector2:
@@ -249,7 +295,7 @@ func view_half() -> Vector2:
 
 ## 现在画面盖住的哪一块(世界坐标)
 func view_rect() -> Rect2:
-	return Rect2(global_position - view_half(), view_half() * 2.0)
+	return Rect2(global_position + offset - view_half(), view_half() * 2.0)
 
 ## 死区现在在世界上的哪一块(以镜头中心为原点; 调试绘制用)
 func zone_at(zone: Rect2) -> Rect2:
@@ -266,6 +312,7 @@ func look_up() -> float:
 func closeup(hold: float) -> void:
 	if _override == Override.KILL:
 		return
+	_clear_kick()
 	_override = Override.ULTIMATE
 	_hold = maxf(hold, 0.0)
 	_retarget()
@@ -276,6 +323,7 @@ func closeup(hold: float) -> void:
 func kill_shot(from: Vector2, victim: Vector2) -> void:
 	if not kill_cam or _override == Override.KILL:
 		return
+	_clear_kick()
 	_override = Override.KILL
 	_aim = from + ((victim - from) * 0.5).limit_length(KILL_REACH)
 	_cancel_slide()

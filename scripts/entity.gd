@@ -251,6 +251,7 @@ var hitstop := 0.0                   ## 顿帧剩余时间
 var hurt_timer := 0.0
 ## 挨了一下击倒的、还没倒: 在空中的落地之后倒地这么久(秒); 0 = 没有待倒地的
 var _pending_down := 0.0
+var _slam_pending := false
 ## 空中放的技能动作(hover, 滞空)期间不下落: 开始攻击的时候按"在不在空中"记下(见 start_attack / _tick_vertical)
 var _hover := false
 ## 身上的减益: 名字 -> {"left": 还剩几秒, "total": 一共几秒, "stats": 属性减成(键 -> 数值), "source": 谁上的}
@@ -333,7 +334,8 @@ func _physics_process(delta: float) -> void:
 	_tick_shields(delta)
 	if hitstop > 0.0:
 		hitstop -= delta
-		if hitstop <= 0.0:
+		# 整帧时间相减后可能还余下 10^-17 秒，不能多停一帧。
+		if hitstop <= 0.000001:
 			hitstop = 0.0
 			anim.resume()
 		return
@@ -789,6 +791,8 @@ func _release(seg: AttackDef) -> void:
 
 ## 顿帧: 暂停移动与动画
 func apply_hitstop(duration: float) -> void:
+	if duration <= 0.0:
+		return
 	hitstop = maxf(hitstop, duration)
 	anim.pause()
 
@@ -1468,10 +1472,11 @@ func _being_struck(def: AttackDef, dir: float) -> void:
 		# 倒地的目标挨了一下不挑飞的(和 DNF 一样, 倒地了照样能打): 倒计时照走, 不因为挨打重新计;
 		# 只有这一下自己击倒(down)、躺的时间比剩下的还长时才续到它的时间
 		hurt_timer = maxf(hurt_timer, def.down)
-		_flash_hit(Color.WHITE)
+		_flash_hit(Color.WHITE, def.impact.get("flash", 1.0))
 		return
 	if def.launch > 0.0:
 		# 击飞: 空中再被击飞会重新弹起(浮空连)
+		_slam_pending = not def.impact.is_empty()
 		vz = def.launch
 		height = maxf(height, 0.01)
 		_drop_control()   # 被挑飞: 身上的控制解了
@@ -1486,20 +1491,24 @@ func _being_struck(def: AttackDef, dir: float) -> void:
 	_enter_state(State.HURT)
 	if _pending_down > 0.0 and not is_airborne():
 		_enter_down(false)   # 在地上挨的击倒: 当场倒下
-	_flash_hit(Color.WHITE)
+	_flash_hit(Color.WHITE, def.impact.get("flash", 1.0))
 
 ## 倒地(见 take_hit)。landed = true 是被挑飞之后落地的: 身体已经摔下来过了, 直接从躺着的那一帧开始; 不然播倒下的动作。
 ## 倒了控制就解了(倒地顶替了控制), 持续伤害留着
 ## 倒地期间包围盒从地面起、高度不低于倒下之前的(见 _update_bounds): 身高 + 画面悬空的高度(一张图的 fly 悬着的那些, 任务 76——
 ## 它们的画面掉到地上去了, 受击框从地面盖到悬空时的上沿, 站着够得着的躺着照样够得着)
 func _enter_down(landed: bool) -> void:
+	var slam := landed and _slam_pending
 	_drop_control()   # 倒地顶替了控制
 	hurt_timer = _pending_down
 	_pending_down = 0.0
+	_slam_pending = false
 	_down_height = bounds.size.y + anim.hover_height()
 	_enter_state(State.DOWN)
 	if landed:
 		anim.set_progress(1.0)   # 直接躺在地上(动作的末尾)
+		if slam and is_instance_valid(battle):
+			battle.slam_landed.emit(self)
 
 ## 起身: 播起身的动作, 这期间无敌(见 is_invincible); 播完回站立
 func _enter_get_up() -> void:
@@ -1508,9 +1517,9 @@ func _enter_get_up() -> void:
 	hurt_timer = anim.length(GET_UP_ANIM)   # 一个动作按原速播完要多久(秒); 画面里没有它时是 0
 
 ## 挨了一下: 闪成 color(平时白, 霸体黄), 之后慢慢退掉(见 _process)
-func _flash_hit(color: Color) -> void:
-	_flash = 1.0
-	_flash_mat.set_shader_parameter("flash", 1.0)
+func _flash_hit(color: Color, strength := 1.0) -> void:
+	_flash = strength
+	_flash_mat.set_shader_parameter("flash", strength)
 	_flash_mat.set_shader_parameter("flash_color", color)
 
 ## 死亡: 进入 DEAD 状态并发 died(怪物的掉落在 Monster.die 里掷)。已经死了就什么都不做, died 只发一次
@@ -1521,6 +1530,7 @@ func die() -> void:
 	velocity = Vector2.ZERO
 	knockback = Vector2.ZERO
 	_pending_down = 0.0
+	_slam_pending = false
 	debuffs.clear()   # 死了身上的减益就不要了
 	ailments.clear()   # 异常状态也一样: 控制、染色、星星一并没了
 	ailment_immunity = 0.0   # 免疫也一样
@@ -1544,6 +1554,7 @@ func reset(pos: Vector2) -> void:
 	hitstop = 0.0
 	hurt_timer = 0.0
 	_pending_down = 0.0
+	_slam_pending = false
 	_down_height = 0.0
 	_blink_time = 0.0
 	_flash = 0.0

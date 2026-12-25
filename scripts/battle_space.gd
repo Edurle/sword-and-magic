@@ -43,6 +43,8 @@ extends Node
 
 ## 打中了: damage = 目标实际掉的 HP(防御已经算进去); 这一下是不是暴击看 hitbox.is_crit(target)
 signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
+## 挑飞后真正着地的一次反馈，不再结算伤害 / 连击。
+signal slam_landed(target: Entity)
 ## 没打中(和 DNF 的 Miss 一样): 命中率没掷过, 目标什么都不掉, 只发这一个信号
 signal hit_missed(attacker: Entity, target: Entity, hitbox: Hitbox)
 ## 减益落在目标身上了(打中了之后): debuff = {"name", "time", "stats"}(见 SkillDB.debuff), source = 谁上的
