@@ -159,6 +159,21 @@ static func draw_contact(canvas: CanvasItem, at: Vector2, width: float, alpha: f
 			pts.append(center + Vector2.from_angle(TAU * j / 32.0) * half)
 		canvas.draw_colored_polygon(pts, Color("211b32", alpha * lerpf(0.13, 0.55, r)))
 
+## 跳跃抬镜时沿墙顶镜像延续树冠和拱顶，向高处压暗。固定取样比例，镜头升降只改变可见范围。
+static func overhead_source(wall: Rect2, lift: float) -> Rect2:
+	var ratio := clampf(lift / CameraRig.TOP_BLEED, 0.0, 1.0)
+	return Rect2(wall.position, Vector2(wall.size.x, wall.size.y * 0.42 * ratio))
+
+static func _draw_overhead(canvas: CanvasItem, atlas: Texture2D, wall: Rect2, dest: Rect2, tint: Color) -> void:
+	var src := overhead_source(wall, dest.size.y)
+	if not src.has_area():
+		return
+	canvas.draw_texture_rect_region(atlas, Rect2(dest.position, Vector2(dest.size.x, -dest.size.y)), src, tint)
+	var shade := Color("172239", minf(0.88, dest.size.y / CameraRig.TOP_BLEED * 1.2))
+	var edge := Color(shade, 0.0)
+	canvas.draw_polygon(PackedVector2Array([dest.position, Vector2(dest.end.x, dest.position.y), dest.end, Vector2(dest.position.x, dest.end.y)]),
+		PackedColorArray([shade, shade, edge, edge]))
+
 ## y = 0 是可走区的后沿。墙与地面独立取样。普通房间沿接缝镜像铺设。
 ## 镜头上抬时仅延展画面顶端，不移动脚下的地砖。
 static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view: Rect2, screen := Rect2()) -> bool:
@@ -176,8 +191,7 @@ static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view
 	if entry.get("panorama", false) and paving != null:
 		var span := panorama_span(frame, screen if screen.has_area() else frame)
 		var top := frame.position.y
-		if view.position.y < top:
-			canvas.draw_texture_rect_region(piece.atlas, Rect2(span.x, view.position.y, span.y, top - view.position.y), Rect2(wall.position, Vector2(wall.size.x, 2)), tint)
+		_draw_overhead(canvas, piece.atlas, wall, Rect2(span.x, view.position.y, span.y, top - view.position.y), tint)
 		canvas.draw_texture_rect_region(piece.atlas, Rect2(span.x, top, span.y, -top), wall, tint)
 		var ground := Rect2(frame.position.x, 0, frame.size.x, frame.end.y)
 		_draw_paving(canvas, paving, ground, tint, piece.atlas, floor_tile)
@@ -192,8 +206,7 @@ static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view
 		var sx := -1.0 if flip else 1.0
 		canvas.draw_set_transform(Vector2(x, frame.position.y), 0.0, Vector2(sx, 1))
 		var extra := frame.position.y - view.position.y
-		if extra > 0:
-			canvas.draw_texture_rect_region(piece.atlas, Rect2(0, -extra, w, extra), Rect2(wall.position, Vector2(wall.size.x, 2)), tint)
+		_draw_overhead(canvas, piece.atlas, wall, Rect2(0, -extra, w, extra), tint)
 		canvas.draw_texture_rect_region(piece.atlas, Rect2(0, 0, w, -frame.position.y), wall, tint)
 		for j in rows:
 			var back := j % 2 != 0

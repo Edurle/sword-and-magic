@@ -61,7 +61,7 @@ func _test_sorceress_config() -> void:
 	var mine := true
 	for id in SORCERESS_SKILLS:
 		mine = mine and SkillDB.has(id) and SkillDB.skill(id).owner_class == "sorceress" and SkillDB.skill(id).open_to("sorceress") and not SkillDB.skill(id).open_to("swordsman")
-	_check(SkillDB.errors.is_empty() and real_ids.size() == 56 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
+	_check(SkillDB.errors.is_empty() and real_ids.size() == 57 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
 
 	# ---- 搓招: 一串步骤(command_steps), 最后一步是键(command_key), 紧挨着它的那串方向另记在 command_dirs(老的提示框 / 测试用它)
 	var steps_ok := heavy.command_steps == PackedStringArray(["heavy_attack"]) and heavy.command_key == "heavy_attack" and heavy.command_dirs.is_empty()

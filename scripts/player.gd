@@ -36,6 +36,7 @@ extends Entity
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
 ## basic.styles 换职业或读档后按基础职业取，普攻首个有效命中回一次 basic；重击不回，定弦例外。
+## 空中重击按下时保留横向惯性，锁住纵深并快速下落，落地才启动攻击判定。受击、锁输入、跨场地都会中断。
 ## 普攻可缓冲本职业起手技或地面重击。走射只允许纵移，强化重击在释放时付费，中断不扣。
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
 ## 冲刺 / 跑攻(和 DNF 一样): 地面上双击并按住左 / 右方向键就冲刺(跑动状态 + 冲刺的速度, 纵深不能改), 松开 / 按反方向就停;
@@ -225,6 +226,8 @@ var _starter_move := ""
 var _third_button := ""
 var _heavy_queued := false
 var _tap_shot: AttackDef
+## 下劈时记住起跳所在的场地。换房后不能在新场地补上前一间的落地判定。
+var _plunge_arena: Arena
 var _steady_time := 0.0
 const STEADY_TIME := 0.30
 var _basic_base: Array[AttackDef] = []
@@ -1512,19 +1515,26 @@ func _start_step(step: int) -> void:
 		start_attack(basic_combo[step])
 
 func _can_heavy() -> bool:
-	return _style != null and _style.heavy != null and not is_airborne() and not is_overheated() and not input_locked
+	if _style == null or is_overheated() or input_locked:
+		return false
+	return _style.air_heavy != null if is_airborne() else _style.heavy != null
 
 ## 重击走原有出手、打断与判定。第二段后的专属收招也受连击保留时间限制。
 func _start_heavy() -> void:
 	if not _can_heavy() or (state == State.ATTACK and not _in_basic_step()):
 		return
 	var move := _style.heavy
-	if _style.finisher != null and _combo_step == 1 and (_combo_live or _since(_combo_ended_at) <= SkillDB.combo_hold()):
-		move = _style.finisher
 	_tap_shot = null
-	if _style.charged != null and special >= _style.charged.charge_cost and Input.is_action_pressed("heavy_attack"):
-		_tap_shot = _timed(move)
-		move = _style.charged
+	if is_airborne():
+		move = _style.air_heavy
+		_plunge_arena = arena
+		velocity.y = 0.0   # 锁住纵深，保留按下重击这一刻的横向速度
+	else:
+		if _style.finisher != null and _combo_step == 1 and (_combo_live or _since(_combo_ended_at) <= SkillDB.combo_hold()):
+			move = _style.finisher
+		if _style.charged != null and special >= _style.charged.charge_cost and Input.is_action_pressed("heavy_attack"):
+			_tap_shot = _timed(move)
+			move = _style.charged
 	_steady_time = 0.0
 	_combo_step = -1
 	_combo_live = false
@@ -1538,6 +1548,15 @@ func _start_heavy() -> void:
 
 ## 转身不改变已离手的射线。松开重击或凝神跌破门槛时改为普通箭，保留已经拉弓的时间。
 func _tick_attack(delta: float) -> void:
+	# 快落期间只走实体的垂直运动和地形碰撞。脚底真正着地后，再从零开始这次挥击。
+	if attack_def.plunge and _next_segment == 0:
+		if input_locked or arena != _plunge_arena:
+			cancel_attack()
+			velocity = Vector2.ZERO
+			_enter_state(State.JUMP if is_airborne() else State.IDLE)
+			return
+		if is_airborne():
+			return
 	if _next_segment == 0 and attack_def.charge_cost > 0 and _tap_shot != null:
 		if not Input.is_action_pressed("heavy_attack") or special < attack_def.charge_cost:
 			var elapsed := minf(attack_time, _tap_shot.active_from)

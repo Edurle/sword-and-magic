@@ -177,6 +177,8 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 ## 空中技能(配置里的 air): 在空中放的时候动作期间停在空中(hover, 滞空) / 很快落地(land)
 @export var hover := false
 @export var land := false
+## 空中重击：沿用 land 下落，判定时间轴从落地算起（见 Player._tick_attack）。
+@export var plunge := false
 ## 在空中放 land 的动作时往下落的速度(像素 / 秒)
 const LAND_SPEED := 4114.0
 

@@ -1010,7 +1010,7 @@ func _clear_fx(main: Node2D) -> void:
 
 func _test_fx() -> void:
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 49 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 51 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
 		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 8 and FxDB.effect("hit").fps == 40.0
 		# 占位特效的图跟着人物放大: 配置里的 scale = 老的值 x k(写两位小数)
 		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 36.0 and FxDB.effect("crit").scale == Vector2.ONE * 1.16
@@ -1253,7 +1253,7 @@ func _test_fx() -> void:
 		"FX: with swing, cast and break written in the table those replace the drawn slash (turned to the character's side), ring and debris")
 	FxDB._reset()
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 49 and FxDB.has("die"), "FX: the real table loads again after the probes")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 51 and FxDB.has("die"), "FX: the real table loads again after the probes")
 
 	# 其余几处: 人物挨打 / 死了、捡东西 / 捡金币、技能放不出来
 	Sound.reset()
@@ -1910,6 +1910,12 @@ func _test_cloister_art() -> void:
 	for key in materials:
 		all_exist = all_exist and RealmArt.crop(RealmArt.find("props", key)) != null
 	_check(all_exist, "CLOISTER: the railing, broken bell and cask use valid atlas regions")
+	var roof := Rect2(418, 22, 810, 340)
+	var high := RealmArt.overhead_source(roof, CameraRig.TOP_BLEED)
+	var low := RealmArt.overhead_source(roof, CameraRig.TOP_BLEED * 0.5)
+	_check(not RealmArt.overhead_source(roof, -1.0).has_area() and low.position == roof.position and high.position == roof.position
+		and high.size.x == roof.size.x and high.size.y > 100 and high.size.y < roof.size.y * 0.5 and is_equal_approx(high.size.y, low.size.y * 2),
+		"CLOISTER: extend the ceiling from a stable band inside the wall without reaching paving or adjacent art")
 	var frame := Rect2(-96, -336, 3840, 1440)
 	var first := RealmArt.panorama_span(frame, Rect2(-96, -336, 1280, 720))
 	var mid := RealmArt.panorama_span(frame, Rect2(1184, -336, 1280, 720))
@@ -1975,7 +1981,7 @@ func _test_arclight() -> void:
 			continue
 		sheets[spec.path] = true
 		once = once and Art.is_one_shot(spec) and Art.length(spec) > 0.12 and Art.length(spec) < 0.4 and spec.frames >= 8
-	_check(once and sheets.size() == 37 and FxDB.errors.is_empty(), "ARC: thirty-seven non-looping atlases across release, impact and defeat")
+	_check(once and sheets.size() == 39 and FxDB.errors.is_empty(), "ARC: thirty-nine non-looping atlases across release, impact and defeat")
 	_check(FxDB.effect("hit").path.ends_with("impact.png") and FxDB.effect("crit").path.ends_with("critical.png")
 		and FxDB.effect("hit").frame.x < FxDB.effect("crit").frame.x, "ARC: distinct quick and critical impacts")
 	var wanted := {"archer": "string", "warrioress": "cut", "sorceress": "crescent", "steamwright": "muzzle"}

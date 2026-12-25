@@ -287,6 +287,14 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		var gap := label.x - attacker.global_position.x
 		if absf(gap) < 136.0:
 			label.x = attacker.global_position.x + (signf(gap) if gap != 0 else attacker.facing) * 136.0
+	# 只有攻击霸体真正顶住一次伤害时才报。血量和受击数字照常扣，避免把霸体看成无敌。
+	var braced := damage > 0 and target is Player and target.state == Entity.State.ATTACK \
+		and target.attack_def != null and target.attack_def.super_armor and target.has_super_armor()
+	if braced:
+		var screen := game.camera.view_rect()
+		label.x = clampf(target.global_position.x - target.facing * 110.0, screen.position.x + 80, screen.end.x - 80)
+		var tag_y := -height * 0.5 - CRITICAL_ABOVE - (CRITICAL_SIZE + 6 if crit else 0)
+		FloatingText.spawn(fx_layer, label + Vector2(0, tag_y), I18n.t("Super Armor"), UiKit.KEY, 21).z_index = 1
 	var impact := hitbox.def.impact
 	var finisher: bool = hitbox.finishes.has(target) or impact.get("id") == "finisher"
 	var stack := damage > 0 and target is Monster

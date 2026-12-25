@@ -1213,10 +1213,10 @@ func _test_will_config() -> void:
 	_check(job != null and job.is_base() and job.display_name == "Warrioress" and job.desc != "" and job.portrait != null and job.growth == {"str": 2.0, "vit": 1.0}
 		and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.next("warrioress").is_empty(),
 		"WILL CONFIG: the warrioress is the fifth base class offered at character creation, with a portrait and a growth toward Strength; no class comes after it yet")
-	_check(SkillDB.skills_for("warrioress").size() == 14 and SkillDB.skills_for("swordsman").size() == 19
-		and _shown("warrioress", ["aura_burst", false, "rising_slash", false, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
+	_check(SkillDB.skills_for("warrioress").size() == 15 and SkillDB.skills_for("swordsman").size() == 19
+		and _shown("warrioress", ["iron_rush", true, "aura_burst", false, "rising_slash", false, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
 		and _shown("sorceress", ["aura_burst", false]) and _shown("steamwright", ["aura_burst", false]),
-		"WILL CONFIG: the warrioress gets her own two attacks, shared abilities and no sword moves")
+		"WILL CONFIG: the warrioress gets her own attacks including Iron Rush, shared abilities and no sword moves")
 
 	# --- 写坏了: time 是它的头一项, 写坏了整块不要; 别的百分之几写坏了换成默认值
 	_use_class_special({"name": "Will", "max": 100, "gain": {"basic": 1}, "bloodthirst": 5})

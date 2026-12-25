@@ -63,7 +63,7 @@ func _test_skills_config() -> void:
 				continue
 			pairs += 1
 			shared_ok = shared_ok and a.owner_class != "" and b.owner_class != "" and not SkillDB._shown_together(a, b)
-	_check(cells.size() == ids.size() - 16 and pairs == 60 and shared_ok, "SKILL CONFIG: only mutually exclusive classes share cells (four groups of four, two groups of three)")
+	_check(cells.size() == ids.size() - 17 and pairs == 62 and shared_ok, "SKILL CONFIG: only mutually exclusive classes share cells (four groups of four, two groups of three and one pair)")
 	var size := SkillDB.tree_size()
 	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
 	# 前置: 都在相邻的格子里(连线才看得清), 等级要求不比后面的技能高
@@ -3149,7 +3149,7 @@ func _test_recovery_cancel_config() -> void:
 		else:
 			others += 1
 			rest_ok = rest_ok and def.cancel_from == INF
-	_check(points_ok and attacks == 45 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
+	_check(points_ok and attacks == 46 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
 	_check(rest_ok, "RECOVERY CONFIG: no attack skill's cancel point is negative or past its own motion, and buffs, passives and force skills cannot be cancelled at all (INF) unless a buff says so (%d of them)" % others)
 	# SkillDB.attack: 取消点带在第一段和后面每一段上, 按速度压
 	var triple := SkillDB.skill("triple_slash")
@@ -4959,7 +4959,7 @@ func _test_skill_roster() -> void:
 	var shared := ["basic_mastery", "swift_step", "war_cry", "iron_body", "focus", "clear_mind", "frenzy", "second_wind"]
 	var own := {
 		"archer": ["flying_blade", "frost_sting", "wind_snare", "whistling_arrow", "canopy_rain", "sunshaft"],
-		"warrioress": ["flame_slash", "searing_ground", "moon_hook", "parting_cut", "bridge_breaker", "sundering_dusk"],
+		"warrioress": ["flame_slash", "searing_ground", "iron_rush", "moon_hook", "parting_cut", "bridge_breaker", "sundering_dusk"],
 		"steamwright": ["steam_bolt", "steam_vent", "boiler_ram", "magnet_core", "rivet_salvo", "pressure_cannon"],
 		"sorceress": ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield", "frost_step", "falling_sun", "thunder_orbit", "moon_eater"],
 		"swordsman": ["rising_slash", "triple_slash", "blade_master", "blade_storm", "shockwave", "charge_strike", "wave_slash", "execution", "aura_burst", "force_shockwave", "phantom_double"],
@@ -5392,7 +5392,7 @@ func _test_finishers() -> void:
 			"flying_blade": row.hits[0].finish.gain = -1
 			"falling_sun": row.hits[0].finish.fx = "@unknown"
 			"sundering_dusk": row.hits[2].finish.name = ""
-	_check(edges == 27 and SkillDB.skill("bridge_breaker").links.has("parting_cut") and SkillDB.skill("wind_snare").links.has("canopy_rain"), "FINISH: all 27 legal follow-ups, including retreat and area control")
+	_check(edges == 29 and SkillDB.skill("bridge_breaker").links.has("parting_cut") and SkillDB.skill("wind_snare").links.has("canopy_rain"), "FINISH: all 29 legal follow-ups, including retreat and area control")
 	_use_skills(table)
 	_check(SkillDB.skill("moon_hook").links == ["flame_slash"] and SkillDB.skill("wind_snare").links.is_empty() and SkillDB.skill("moon_eater").links.is_empty() and _reports(SkillDB.errors, "links"), "FINISH: bad routes, duplicate edges and locked recovery removed")
 	var rejected := 0

@@ -39,6 +39,8 @@ const effects = {
 
   hook: ["slash", 320, stroke, {shape: 0, angle: 19, color: "#c4353d", reverse: true, seed: 14, force: 73}],
   parting: ["slash", 320, stroke, {shape: 1, angle: 17, color: "#f37735", seed: 5}],
+  earthfall: ["ring", 384, [3,4,5,6,7,8,9,10,11,12,14,16], {shape: 0, color: "#ed5e25", force: 95, angle: 0}],
+  ram_axe: ["hit", 320, burst, {shape: 2, color: "#ee8d29", force: 62, angle: 0}],
   fault: ["rock", 320, burst, {color: "#cf5430", angle: 0, force: 92}],
   dusk: ["slash", 384, stroke, {shape: 1, angle: -31, color: "#ec3927", seed: 9, force: 98}],
   briar: ["nature", 320, burst, {color: "#3dab64", angle: 0}],
@@ -90,7 +92,8 @@ const icons = {
   frost_step: ["winter", "M6 51 L36 24 L34 39 L57 34 L72 6 L76 34 L93 41 L67 49 L47 77 L46 53 L32 56 L30 72 Z M15 78 L33 72 L27 87 Z"],
   falling_sun: ["flare", "M9 71 Q16 46 32 46 L85 6 L56 57 L89 37 Q74 77 51 83 Q27 92 9 71 M21 71 Q41 83 47 66 Q46 52 33 57 Z"],
   thunder_orbit: ["orbit", "M50 4 L74 4 L52 36 L73 32 L28 91 L42 51 L24 55 Z M7 57 Q2 25 41 19 L33 29 Q14 33 7 57 M85 30 Q102 61 51 79 L64 65 Q81 58 85 30"],
-  moon_eater: ["eclipse", "M62 8 Q14 55 81 68 Q39 106 15 60 Q2 22 62 8 M71 13 L75 33 L93 37 L75 41 L70 58 L66 41 L48 36 L66 32 Z"]
+  moon_eater: ["eclipse", "M62 8 Q14 55 81 68 Q39 106 15 60 Q2 22 62 8 M71 13 L75 33 L93 37 L75 41 L70 58 L66 41 L48 36 L66 32 Z"],
+  iron_rush: ["ram_axe", "M11 13 Q68 13 89 45 L56 83 L36 87 L61 52 L8 46 L49 36 Z M10 67 L43 57 L31 70 Z"]
 };
 
 function icon(atlas, size, color, path) {
@@ -179,6 +182,76 @@ function star(frame, index, count) {
   c.restore();
 }
 
+// 女战士的斧刃。震地的触点固定，冲肩的金边随向前的惯性展开；两条动作共用线条和高光。
+function axe(frame, name, i, count) {
+  const source = document.createElement("canvas");
+  const size = source.width = source.height = frame.width;
+  source.getContext("2d").drawImage(frame, 0, 0);
+  const c = frame.getContext("2d");
+  c.clearRect(0, 0, size, size);
+  c.save();
+  c.scale(size / 384, size / 384);
+  const t = i / (count - 1);
+  const envelope = Math.min(1, (1 - t) * 2.3);
+  const fill = (shape, ink, weight, line = "#581c29") => {
+    const path = new Path2D(shape);
+    if (weight) {
+      c.strokeStyle = line;
+      c.lineWidth = weight;
+      c.stroke(path);
+    }
+    c.fillStyle = ink;
+    c.fill(path);
+  };
+  c.lineJoin = "round";
+  if (name === "earthfall") {
+    // 先落斧，后铺开地裂环。外圈始终贴地，末帧只剩碎星。
+    c.drawImage(source, -22, 192, 428, 203);
+    c.save();
+    c.translate(182, 294);
+    c.globalAlpha = envelope;
+    for (let k = 0; k < 12; ++k) {
+      const dir = k % 2 ? 1 : -1;
+      const r = 26 + ((k * 77) % 120);
+      const h = 30 + ((k * 53) % 90);
+      const x = dir * r * (0.4 + t * 0.74);
+      const y = -h * (0.2 + 2.4 * t - 2.9 * t * t);
+      c.save();
+      c.translate(x, y);
+      c.rotate(dir * (1.7 * t + 0.33));
+      c.scale(1.1 - 0.7 * t, 1.1 - 0.7 * t);
+      fill("M-3 4 L0 -14 L4 -3 L1 9Z", k % 3 ? "#ffe794" : "#ff8550", 1.8);
+      c.restore();
+    }
+    if (i < 7) {
+      c.scale(1 - t * 1.18, (i ? 1.0 : 0.85) * (1 - t * 1.45));
+      c.shadowColor = "#ff6329";
+      c.shadowBlur = 10;
+      fill("M-110 -272 Q15 -192 12 -52 L63 -118 L30 -28 L116 -58 L58 -5 L-71 4 L-136 -63 L-49 -30 L-83 -114 L-40 -84 Q-37 -174 -110 -272", "#e94420df", 4);
+      c.shadowBlur = 0;
+      fill("M-90 -242 Q5 -147 1 -45 L40 -79 L17 -22 L90 -43 L33 -5 L-42 -2 L-113 -51 L-25 -19 L-61 -85 L-24 -62 Q-29 -166 -90 -242", "#ffbd44");
+      fill("M-65 -192 Q-10 -112 -6 -44 L14 -53 L4 -21 L56 -33 L2 0 L-60 -30 L-15 -20 Q-28 -140 -65 -192", "#fffce0");
+    }
+    c.restore();
+  } else {
+    c.globalAlpha = envelope;
+    c.save();
+    c.translate(213 + 48 * t, 189);
+    c.scale(0.71 + 0.29 * Math.min(1, i / 2), 0.74 + 0.28 * Math.sin(Math.PI * t));
+    c.shadowColor = "#ff912c";
+    c.shadowBlur = 9;
+    fill("M-136 -134 Q26 -126 87 -19 L119 0 L82 15 Q41 103 -100 133 Q-23 95 9 48 L-172 68 L-13 18 L-192 -6 L-18 -29 L-148 -86 L4 -62 Q-44 -107 -136 -134", "#e864248c", 3);
+    c.shadowBlur = 0;
+    fill("M-122 -129 Q43 -100 86 -12 L110 0 L77 11 Q35 110 -98 131 Q8 88 43 13 L-191 -6 L33 -18 Q13 -80 -122 -129", "#ffa133", 1.5);
+    fill("M-88 -114 Q49 -74 76 -6 L102 0 L70 7 Q28 94 -72 120 Q20 78 54 8 L-155 -5 L57 -10 Q23 -79 -88 -114", "#fff5bd");
+    fill("M-130 -85 L-12 -53 L27 -28 L-1 -33 Z M-178 70 L31 25 L-23 54 Z", "#ffec84");
+    fill("M20 -77 L83 0 L20 68 L47 3 Z", "#fffce5", 2, "#ffbf40");
+    c.restore();
+    c.drawImage(source, 162 + t * 36, 78, 218, 218);
+  }
+  c.restore();
+}
+
 async function render() {
   const browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER});
   try {
@@ -187,7 +260,7 @@ async function render() {
       await page.addScriptTag({path: path.join(source, "src", mod + ".js")});
     }
     fs.mkdirSync(dest, {recursive: true});
-    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString()});
+    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString() + "\n" + axe.toString()});
     // 每个职业一行，格内留两像素间距。技能原图引用同一张图集的裁区。
     fs.mkdirSync(path.join(dest, "icons"), {recursive: true});
     const grid = await page.evaluateHandle(rows => {
@@ -211,6 +284,7 @@ async function render() {
         const ctx = atlas.getContext("2d");
         frames.forEach((n, i) => {
           FX.draw(frame, {...FX.initial, ...recipe}, n);
+          if (name === "earthfall" || name === "ram_axe") axe(frame, name, i, frames.length);
           if (name === "shower") rain(frame, i / frames.length);
           if (["polaris", "steam", "echo", "midnight"].includes(name)) {
             // 地面法阵留出中心，避免遮住脚点。

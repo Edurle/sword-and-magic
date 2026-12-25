@@ -12,6 +12,7 @@ extends RefCounted
 ##   basic     人物的基本攻击(普攻), 必填: {"combo_hold", "ground", "air"}
 ##             styles      可选，按基础职业 id 替换整套 ground、air、dash（单段），转职继承。坏的一套整体回退。
 ##                         heavy 是没有指令时的地面重击，finisher 替代第二段后的重击，charged 为长按版本。
+##                         air_heavy 是跳跃中按重击的快速下劈，落地才开始计时。只能用近战，from 写 0。
 ##                         每段可写 magic / pull（改成拉近）、color、strafe（上下走射，0~1）；
 ##                         shot={speed, range, targets=1, next=100, shape=arrow/rivet}，射速、距离、最多命中数、后续伤害百分比。
 ##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
@@ -287,6 +288,7 @@ static var _start_sp := 0
 class Style:
 	var ground: Array[AttackDef] = []
 	var air: AttackDef
+	var air_heavy: AttackDef
 	var dash: AttackDef
 	var heavy: AttackDef
 	var finisher: AttackDef
@@ -1121,7 +1123,7 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 			continue
 		var before := errors.size()
 		var raw: Dictionary = rows[id]
-		_check_keys(raw, ["ground", "air", "dash", "heavy", "finisher", "charged"], where)
+		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged"], where)
 		var kit := Style.new()
 		var ground: Variant = raw.get("ground")
 		if not ground is Array or ground.is_empty():
@@ -1132,7 +1134,7 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 				kit.ground.append(_parse_step(ground[i], "%s.ground[%d]" % [where, i], DEFAULT_ANIM, frames))
 			else:
 				_fail(where + ".ground 需要招式对象")
-		for slot: String in ["air", "dash", "heavy", "finisher", "charged"]:
+		for slot: String in ["air", "dash", "heavy", "air_heavy", "finisher", "charged"]:
 			var heavy := slot not in ["air", "dash"]
 			if heavy and not raw.has(slot):
 				continue
@@ -1140,9 +1142,16 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 			if not raw.get(slot) is Dictionary:
 				_fail(path + " 需要招式对象")
 				continue
-			var anim := DEFAULT_AIR_ANIM if slot == "air" else DEFAULT_DASH_ATTACK_ANIM
-			var move := _parse_step(raw[slot], path, DEFAULT_ANIM if heavy else anim, frames)
+			var anim := DEFAULT_DASH_ATTACK_ANIM if slot == "dash" else DEFAULT_ANIM
+			if slot in ["air", "air_heavy"]:
+				anim = DEFAULT_AIR_ANIM
+			var move := _parse_step(raw[slot], path, anim, frames)
 			move.heavy = heavy
+			if slot == "air_heavy":
+				if move.kind != AttackDef.Kind.MELEE or move.active_from != 0.0:
+					_fail(path + " 需要落地立即出手的近战判定（from = 0）")
+				move.land = true
+				move.plunge = true
 			kit.set(slot, move)
 		if kit.finisher != null and (kit.heavy == null or kit.ground.size() < 2):
 			_fail(where + ".finisher 需要第二段与重击")

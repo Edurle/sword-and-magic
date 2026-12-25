@@ -633,7 +633,7 @@ This grants their rewards and skips the remaining investigation and dialogue. Ca
 Skip story,跳过剧情,
 Follow the footprints,顺着脚印继续调查,
 %s ×3 pierces two. Hold %s at 20 Aim.,连按三次 %s，末箭穿两人。攒满一格凝神后长按 %s。,
-%s ×2 hooks them in. Follow with %s to launch.,连按两次 %s 勾近敌人，接 %s 挑空。,
+%s ×2 then %s launches. %s in air slams down.,%s ×2 接 %s 挑空，跳起按 %s 震地。,
 %s ×2 fires rivets. Step in for the third punch.,按两次 %s 打出短铆，走近再按第三下出拳。,
 Tap %s · %s · %s quickly for Fireball and a sigil.,快速按 %s · %s · %s，杖击接火球，留下一枚火印。,
 Hold %s · Pierce,长按 %s · 贯穿,

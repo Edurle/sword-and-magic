@@ -8,6 +8,7 @@ extends "res://tests/capture_base.gd"
 ##   godot --path . --fixed-fps 60 --disable-vsync res://tests/capture.tscn -- --out=/tmp/sam_shots
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
 ## (截图的时候不出声: 脚本开头把主总线静音了——2026-12-20 用户提的"测试的时候把游戏的音效都静音"; 画面和声音无关, 截出来的图不变)
+## --part=axe 拍女战士的跳跃重击、普通重击挨打、破阵冲与接技（117，7 张）。
 ## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)/ area(纵轴判定: 攻击 / 技能在地上的范围碰到人物 / 怪物脚底的受击圆才打得着)/ ai(怪物的走位: 站位、包抄 / 绕后、远程怪斜着退、招窄的凑回去出手)/
 ## reach(纵轴判定的收尾: 陷阱碰到受击圆就算、职业表的受击圆)/ still(一张图的怪物的两条规则: 悬空的怪被打倒 / 死了掉到地上、不走的怪)/
 ## effects(怪物的招自带属性的附加效果: 怪的招写了 element_effects 的, 打中人物掷火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷)/
@@ -388,6 +389,7 @@ const PARTS: Dictionary = {
 	"dialogue": "_capture_dialogue",
 	"chapter": "_capture_chapter",
 	"skill_expansion": "_capture_skill_expansion",
+	"axe": "_capture_axe",
 	"impact": "_capture_impact",
 	"finishers": "_capture_finishers",
 	"star_map": "_capture_star_map",
@@ -539,6 +541,7 @@ func _run() -> void:
 	await _run_group("_capture_guidance")
 	await _run_group("_capture_chapter")
 	await _run_group("_capture_skill_expansion")
+	await _run_group("_capture_axe")
 	await _run_group("_capture_impact")
 	await _run_group("_capture_finishers")
 	await _run_group("_capture_star_map")

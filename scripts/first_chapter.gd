@@ -64,7 +64,7 @@ static func _lesson(p: Player) -> String:
 	if JobDB.owns(p.class_id, "archer"):
 		return I18n.f("%s ×3 pierces two. Hold %s at 20 Aim.", [j, u])
 	if JobDB.owns(p.class_id, "warrioress"):
-		return I18n.f("%s ×2 hooks them in. Follow with %s to launch.", [j, u])
+		return I18n.f("%s ×2 then %s launches. %s in air slams down.", [j, u, u])
 	if JobDB.owns(p.class_id, "steamwright"):
 		return I18n.f("%s ×2 fires rivets. Step in for the third punch.", [j])
 	if JobDB.owns(p.class_id, "sorceress") and Settings.option("commands") and p.skills.is_learned("fire_ball") and not p.skills.is_locked("fire_ball"):
