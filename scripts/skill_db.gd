@@ -101,6 +101,7 @@ extends RefCounted
 ##              最后两下是同一个左 / 右方向、按键又是 attack 的(→→+attack)也不行: 地面上那是跑攻(和 DNF 一样), 这条指令永远放不出来。
 ##              整条最多 6 步。按下的键对上了一条、同时还是另一条更长的指令的开头的时候: 只有 heavy_attack 会等一步(它自己没有别的功能,
 ##              见 Player._pending), 别的键照旧立刻出最长的那条
+##   links      可选，攻击技能在地面可接出的同职业攻击技能 id 列表。到 cancel_from 才出下一招，见 Player.can_link。
 ##   cancel     可选, true = 不用学强制就能取消普攻: 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill)。
 ##              给收招用的指令写的(两下普攻接火球术那种); 别的技能照旧要学强制。不写 false
 ##   cancel_from  可选(任务 68): 后摇取消的取消点——动作开始多少秒之后, 按方向就走、双击就跑(见 Player._tick_recovery; 普攻的段有同名字段, 见上面 basic)。
@@ -136,6 +137,8 @@ extends RefCounted
 ##   melee(不写 kind): 近身判定, 到了 from 放出去一个不动的判定区(Strike, 静止的弹幕)。to = 它没了的时刻(秒, > from, <= cast.duration);
 ##             box = [向前距离, 离地高度, 向前长度, 高度](后两个 > 0), 相对人物的脚底。高度那两个管打多高(要和目标身体的高度重合);
 ##             横向那两个在不写 area 时也是地上的范围的横向
+##   finish    可选，写在普通攻击技能的一段上。name 为触发时的浮字，mark 为本职业另一招施加的减益名，fx 为命中特效。
+##             bonus（这一下增伤百分比）或 gain（获得多少职业资源）二选一。命中自己挂过标记的目标且没被对应护盾挡住才收印。
 ##   area(写在近身判定 / 飞行物的判定段上; 可选, 任务 64): 这一段在地上的范围——目标(怪物 / 人物)有一个受击圆(圆心 = 脚底, 半径 hurt_radius),
 ##             它碰到这个范围才打得着(规则见 HitArea / Hitbox.reaches)。三种写法挑一种:
 ##             {"rect": [向前距离, 纵深偏移, 向前长度, 纵深]} 矩形     {"circle": [向前距离, 纵深偏移, 半径]} 圆
@@ -237,7 +240,7 @@ const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time",
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
 ## visual = 这一段放出去的东西自己的画面(任务 66); back / aerial / dot_crit = 背击 / 浮空的加成(% 能按级写成成对的)和"这一段带的持续伤害会暴击"(任务 78)
-const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
+const HIT_COMMON_KEYS := ["finish", "kind", "from", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
@@ -593,7 +596,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
+			keys += ["links", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
@@ -638,6 +641,15 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 				_parse_weaves(raw, def, where)
 			# 后摇取消的取消点(任务 68): 默认是最后一段判定结束的时候
 			_parse_cancel_from(raw, def, where, _last_hit_end(def))
+			if raw.has("links"):
+				if not raw.links is Array or not is_finite(def.cancel_from):
+					_fail("%s 的 links 需要可取消的攻击和技能 id 数组" % where)
+				else:
+					for next: Variant in raw.links:
+						if not next is String or next.is_empty() or next in def.links:
+							_fail("%s 的 links 里要填不重复的技能 id" % where)
+						else:
+							def.links.append(next)
 			# 范围的档位(任务 66): 先记下, 全部读完再拿判定段量出来的距离核对(_check_ranges)
 			def.range_tier = str(raw["range"]) if raw.has("range") else ""
 		SkillDef.Type.BUFF:
@@ -1317,6 +1329,8 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			hit["back"] = _bonus(e.get("back", 0), "%s 的 back(背击的加成)" % label, def.max_rank)
 			hit["aerial"] = _bonus(e.get("aerial", 0), "%s 的 aerial(浮空的加成)" % label, def.max_rank)
 			hit["dot_crit"] = _flag(e.get("dot_crit", false), "%s 的 dot_crit(持续伤害会暴击)" % label)
+			if e.has("finish"):
+				_parse_finish(e.finish, def, hit, label)
 			var debuff := _parse_debuff(e.get("debuff", null), def.max_rank, label)
 			if not debuff.is_empty():
 				hit["debuff"] = debuff
@@ -1517,6 +1531,44 @@ static func _parse_debuff(v, max_rank: int, label: String) -> Dictionary:
 		time.base = 1.0
 	return {"name": name, "time": time, "stats": stats}
 
+## 先校验结构，标记是否由同职业的技能施加在整张表读完后再查。
+static func _parse_finish(v: Variant, def: SkillDef, hit: Dictionary, label: String) -> void:
+	var where := label + ".finish"
+	if not v is Dictionary or not v.get("name") is String or v.name.strip_edges().is_empty() or not v.get("mark") is String or v.mark.strip_edges().is_empty():
+		_fail("%s 需要 name 和 mark" % where)
+		return
+	if def.id.is_empty() or v.has("bonus") == v.has("gain") or (v.has("gain") and JobDB.special(def.owner_class) == null):
+		_fail("%s 只用于普通技能，需指定 bonus 或该职业的 gain" % where)
+		return
+	var before := errors.size()
+	_check_keys(v, ["name", "mark", "bonus", "gain", "fx"], where)
+	var bonus := _whole(v.bonus, where + ".bonus", 1) if v.has("bonus") else 0
+	var gain := _whole(v.gain, where + ".gain", 1) if v.has("gain") else 0
+	var fx := FxDB.resolve(v.get("fx"), where + ".fx", _fail)
+	if fx.is_empty() and errors.size() == before:
+		_fail("%s 需要命中特效 fx" % where)
+	if errors.size() == before:
+		var gauge := JobDB.special(def.owner_class).name if gain > 0 else ""
+		hit.finish = {"name": v.name, "mark": v.mark, "bonus": bonus, "gain": gain, "gauge": gauge, "fx": fx}
+
+## 技能页和连击数下方共用，语言切换时重新翻译。
+static func finish_text(effect: Dictionary) -> String:
+	if effect.is_empty():
+		return ""
+	var reward := "+%d%%" % effect.bonus
+	if effect.gauge != "":
+		reward = "+%d %s" % [effect.gain, I18n.t(effect.gauge)]
+	return I18n.t(effect.name) + "  " + reward
+
+static func _has_mark_source(def: SkillDef, mark: String) -> bool:
+	for source: SkillDef in _skills.values():
+		if source == def or source.owner_class != def.owner_class:
+			continue
+		for hit in source.hits:
+			if hit.get("debuff", {}).get("name") == mark:
+				return true
+	return false
+
 ## 判定段上的异常状态(ailment): {kind, chance: Scaled, time: Scaled, damage: Scaled, level: Scaled(不写就没有这一项)}, 见 AilmentDB 的文件头。
 ## 没写、读不出来的(kind 不是表里的一种 / 持续伤害没写伤害)是空字典。写坏了的值换成能用的: 几率 100%、持续 1 秒
 static func _parse_ailment(v, max_rank: int, label: String) -> Dictionary:
@@ -1662,6 +1714,16 @@ static func _requires_at_least(def: SkillDef, skill_id: String, rank: int) -> bo
 static func _check_links() -> void:
 	for id in _skills:
 		var def: SkillDef = _skills[id]
+		for hit in def.hits:
+			if hit.has("finish") and not _has_mark_source(def, hit.finish.mark):
+				_fail("技能 '%s' 的 finish.mark 没有对应的同职业减益 '%s'" % [id, hit.finish.mark])
+				hit.erase("finish")
+		# 接技与学习前置分开。表读完再查目标，坏的边不进入战斗和提示。
+		for next: String in def.links.duplicate():
+			var follow: SkillDef = _skills.get(next)
+			if follow == null or follow == def or follow.type != SkillDef.Type.ATTACK or follow.owner_class != def.owner_class:
+				_fail("技能 '%s' 的 links 指向无效的后续招式 '%s'" % [id, next])
+				def.links.erase(next)
 		for r in def.requires:
 			var other: SkillDef = _skills.get(r["id"])
 			if other == null:
@@ -2011,6 +2073,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, 
 				a.back = (hit["back"] as SkillDef.Scaled).at(rank)   # 背击 / 浮空的加成、这一段带的持续伤害会暴击(任务 78)
 				a.aerial = (hit["aerial"] as SkillDef.Scaled).at(rank)
 				a.dot_crit = bool(hit["dot_crit"])
+				a.finish = hit.get("finish", {})
 				a.debuff = debuff(hit, rank)
 				a.ailment = ailment(hit, rank)
 		a.skill = def.id
@@ -2120,6 +2183,9 @@ static func value_lines(def: SkillDef, rank: int, form: Dictionary = {}) -> Arra
 			if hit["kind"] == AttackDef.Kind.FIELD and (form.is_empty() or hit.time.at(now) > hit.interval):
 				lines.append({"label": I18n.t("Duration"), "text": _pair_secs(hit["time"], now, def.max_rank)})
 				lines.append({"label": I18n.t("Interval"), "text": I18n.f("%s s", [I18n.num(float(hit["interval"]), 1)])})
+			if hit.has("finish"):
+				var ender: Dictionary = hit.finish
+				lines.append({"label": I18n.f("Spend %s", [I18n.t(ender.mark)]), "text": finish_text(ender)})
 			if hit.has("debuff"):
 				lines.append({"label": I18n.t("Debuff"), "text": _debuff_text(hit["debuff"], now, def.max_rank)})
 			if hit.has("ailment"):

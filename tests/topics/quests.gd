@@ -882,6 +882,10 @@ func _test_jobs_config() -> void:
 	var kept_skills: Array = []
 	for s: Dictionary in sd["skills"]:
 		if not ["saint_edge", "rage_swing", "god_blade", "blood_storm", "flame_slash", "frost_sting", "phantom_double", "steam_bolt", "steam_vent"].has(str(s["id"])):
+			# 腾位置时也移除指向被移走招式的边，避免给职业字段探针带入悬空引用。
+			if s.has("links"):
+				s.links.erase("flame_slash")
+				s.links.erase("steam_vent")
 			kept_skills.append(s)
 	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
 	var icon := "res://icon.svg"
@@ -905,7 +909,7 @@ func _test_jobs_config() -> void:
 		"SKILLS BY CLASS VALIDATION: broken values fall back (common, not granted); a class skill without granted grants nothing")
 	# 一开始什么都学不了: 没有 1 级、没有前置的通用技能
 	for s: Dictionary in kept_skills:
-		if ["basic_mastery", "swift_step", "rising_slash", "war_cry", "iron_body", "flying_blade"].has(str(s["id"])):
+		if ["basic_mastery", "swift_step", "war_cry", "iron_body"].has(str(s["id"])):
 			s.erase("starter_for")
 			s["class"] = "berserker"
 	_use_skills(sd)

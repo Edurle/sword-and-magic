@@ -1299,6 +1299,14 @@ func reduce_damage(damage: int) -> int:
 		return 0
 	return maxi(1, roundi(float(damage) * taken_scale(damage_reduction)))
 
+## 不同来源的同名减益不能代用。对应的护盾连破盾那一下也挡住，正常穿盾仍有效。
+func _can_finish(hitbox: Hitbox, pierce: bool) -> bool:
+	var effect := hitbox.def.finish
+	if effect.is_empty() or shield_against(hitbox.def.magic, pierce) >= 0:
+		return false
+	var d: Dictionary = debuffs.get(effect.mark, {})
+	return d.get("source") == hitbox.attacker and float(d.get("left", 0.0)) > 0.0
+
 ## hitbox 这一下实际打在自己身上的伤害, 一步一个数(每一步各自四舍五入): 先按攻击者的攻击力放大(Hitbox.damage; 魔法伤害按魔法攻击力),
 ## 再按自己的防御力减免(魔法伤害按魔法防御力)——攻方攻击力里无视防御的那一部分(任务 84, 见 Hitbox.ignore_damage)出自的那一段不乘防御的减伤,
 ## 两段加起来接着往下算(属强 / 背击 / 浮空 / 伤害减免 / 暴击都乘在整个数上);
@@ -1310,6 +1318,9 @@ func reduce_damage(damage: int) -> int:
 ## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb; 盾吸收的是减免之后的数)
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 伤害减免也一样(最多减到配置的上限, 不到 100%)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
+	return _hit_damage(hitbox, crit, _can_finish(hitbox, false))
+
+func _hit_damage(hitbox: Hitbox, crit: bool, finish: bool) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
 		return 0
@@ -1325,6 +1336,9 @@ func damage_taken(hitbox: Hitbox, crit := false) -> int:
 	# 背击 / 浮空的加成(任务 78): 成立的才乘(乘数是 1 的那一步不动伤害), 各自四舍五入、至少 1; 在属强的后面、暴击的前面
 	damage = maxi(1, roundi(float(damage) * hitbox.back_mult(self)))
 	damage = maxi(1, roundi(float(damage) * hitbox.aerial_mult(self)))
+	# 先吃到减防，结算完再移除标记。额外倍率在减伤和暴击之前只乘一次。
+	if finish and hitbox.def.finish.bonus > 0:
+		damage = maxi(1, roundi(float(damage) * (1.0 + hitbox.def.finish.bonus / 100.0)))
 	# 伤害减免(任务 79): 自己的减免乘上去, 在背击 / 浮空的后面、暴击的前面(减免 0 的时候乘数是 1, 数不变)
 	damage = reduce_damage(damage)
 	# 暴击: 最后一步乘暴击伤害, 按打的人的算(它的暴击伤害加成), 不是自己的
@@ -1347,11 +1361,25 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 		return 0
 	wake_up()   # 睡着的挨了一下就醒(任务 83, 见 wake_up)
 	var def := hitbox.def
-	var damage := damage_taken(hitbox, crit)
+	var finish := _can_finish(hitbox, pierce)
+	var damage := _hit_damage(hitbox, crit, finish)
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
 	var shielded := _unmoved_by(def, pierce)
 	var lost := _absorb(def.magic, damage, pierce)
 	hp -= lost
+	if finish and lost > 0:
+		debuffs.erase(def.finish.mark)
+		_on_debuffs_changed()
+		var result := def.finish
+		if result.gain > 0 and attacker is Player:
+			# 接近上限时只展示实际回复量，不回写飞行物或技能模板。
+			var player := attacker as Player
+			var before := player.special
+			if not player.is_dead():
+				player.gain_special(result.gain)
+			result = result.duplicate()
+			result.gain = roundi(player.special - before)
+		hitbox.finishes[self] = result
 	if shielded:
 		_flash_hit(ARMOR_COLOR)
 		hit_taken.emit(self, attacker, hitbox)

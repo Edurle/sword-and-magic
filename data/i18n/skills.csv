@@ -96,12 +96,12 @@ Cracked Plate,裂甲
 Bridgebreaker,断桥
 "Brace, then slam the ground. Reduces physical defense for 4s.",短暂蓄力后砸裂地面，降低敌人物防 4 秒。蓄力和下劈时霸体。
 Sundering Dusk,落日分潮
-Three fire arcs. The last knocks foes down. Bloodthirst speeds up all three cuts.,挥出三道火刃，末击放倒轻敌。渴战期间三段都随攻速加快。
+Three fire arcs. The last knocks foes down. Bloodthirst speeds up all three cuts.,三道火刃随攻速加快，末击消耗裂甲并放倒轻敌。
 Wind Snare,风绳
 Wind pulls enemies to the same point three times. Aim Canopy Rain there.,在前方布下风绳，连续三次牵引轻敌。树梢雨落在同一处。
 Whistle Mark,哨记
 Whistling Arrow,鸣镝
-"Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",只命中首个目标，留下哨记，降低物防 4 秒。可接日隙。
+"Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",首敌物防降低 4 秒。对带哨记的敌人，用日隙增伤或飞刃回凝神。
 Pinned,钉足
 Canopy Rain,树梢雨
 Three volleys slow enemies for 2s. Move as soon as the first volley falls.,向风绳落点射出三轮箭雨，每轮减速 2 秒。第一轮落下后即可移动。
@@ -112,14 +112,14 @@ Rush forward with super armor and launch enemies. Adds 20 heat.,霸体前冲，�
 Magnet Core,磁暴芯
 Drop a magnetic core that draws foes into the firing line four times. Adds 20 heat.,在前方投下磁芯，四次吸引轻敌，方便后续炮击。升温 20。
 Rivet Salvo,铆钉连射
-Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.,连射三枚铆钉，各自命中首个敌人。整轮只升温 20。
+Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.,第三钉减速 3 秒，可用重炮引爆。每钉只打首敌，整轮升温 20。
 Pressure Cannon,泄压重炮
 "At 60 or more heat, empty the boiler for one piercing shot. Heat bands do not affect it.",至少需要 60 温度。清空锅炉，轰出贯穿弹。伤害不受温度档位影响。
 Moonfrost,月霜
 Frost Step,霜月退
 Raise an ice crystal and step back. Slows movement and attacks for 3s.,可接普攻。在身前凝出冰晶，同时后撤。月霜降低敌人移速与攻速 3 秒。
 Falling Sun,坠火星
-Detonate fire ahead of you. Launches light enemies and burns for 3s.,在前方引爆火星，挑起轻敌，留下 3 秒灼烧。贴身时先用霜月退拉开距离。
+Detonate fire ahead of you. Launches light enemies and burns for 3s.,前方引爆火星，挑起轻敌，灼烧 3 秒。用霜月退拉开距离后可融霜。
 Thunder Orbit,巡星雷
 Walk with a ring of lightning that strikes four times. Grants one Light sigil in total.,四次雷击随你移动。法阵亮起后就能走位，整招只留一枚光纹章。
 Moon Shadow,月蚀
@@ -141,3 +141,12 @@ Arc Storm,游电
 Light and Dark strike three times at your casting position.,光与暗在原地连续放电三次，适合拦截一群敌人。
 Eighth Star,第八颗星
 All four elements flare together. One wide strike at 130% power.,四色齐聚，星芒向四周展开。单次大范围重击，享受四枚纹章的 30% 加成。
+Chain into,可接
+Hot Rivet,灼钉
+Shatter,碎甲
+Bullseye,穿心
+Draw Again,回弦
+Cookoff,殉爆
+Thaw,融霜
+Spend %s,消耗%s
+Chain when the slot glows.,技能格亮起时可提前按键。

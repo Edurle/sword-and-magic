@@ -72,7 +72,9 @@ func _test_objects_config() -> void:
 	_check(SkillDB.debuff(ground.hits[0], 4) == SkillDB.debuff(ground.hits[0], 4) and SkillDB.debuff(blade.hits[0], 4).is_empty(), "OBJECT CONFIG: debuff() gives a rank's debuff twice the same, and nothing for a segment without one")
 
 	# 提示框里的几行
-	_check(SkillDB.value_lines(blade, 1) == [{"label": "Damage", "text": "45%  (53%)"}], "OBJECT CONFIG: a shot lists its damage like any hit")
+	_check(SkillDB.value_lines(blade, 1) == [
+		{"label": "Damage", "text": "45%  (53%)"},
+		{"label": "Spend Whistle Mark", "text": "Draw Again  +15 Steady Aim"}], "OBJECT CONFIG: a shot lists its own damage separately from its conditional reward")
 	var lines: Array = SkillDB.value_lines(ground, 2)
 	_check(lines == [
 		{"label": "Damage", "text": "17%  (20%)"},
@@ -1837,24 +1839,26 @@ func _test_crit_final_config() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 
-	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial; 真表里都没写
+	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial。现表只有三连斩末剑额外对空
 	SkillDB.ensure_loaded()
 	var sflagged := 0
 	for sid in SkillDB.ids():
 		var def := SkillDB.skill(sid)
-		for hit2: Dictionary in def.hits:
+		for i in def.hits.size():
+			var hit2: Dictionary = def.hits[i]
 			if not hit2.has("back"):   # 召唤物那一段没有这三个(下面单独考)
 				sflagged += 0 if (hit2["kind"] as AttackDef.Kind) == AttackDef.Kind.SUMMON else 1
 				continue
 			if (hit2["back"] as SkillDef.Scaled).at(1) != 0.0 or (hit2["back"] as SkillDef.Scaled).at(def.max_rank) != 0.0:
 				sflagged += 1
-			if (hit2["aerial"] as SkillDef.Scaled).at(1) != 0.0 or (hit2["aerial"] as SkillDef.Scaled).at(def.max_rank) != 0.0:
+			var air := 30.0 if sid == "triple_slash" and i == 2 else 0.0
+			if (hit2["aerial"] as SkillDef.Scaled).at(1) != air or (hit2["aerial"] as SkillDef.Scaled).at(def.max_rank) != air:
 				sflagged += 1
 			if bool(hit2["dot_crit"]):
 				sflagged += 1
 	for step in SkillDB.basic_steps():
 		sflagged += 1 if (step.back != 0.0 or step.aerial != 0.0) else 0
-	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the real skill table writes none of it - no hit segment and no basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
+	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: only the last hit of Triple Slash adds 30 aerial points, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
 	var sd := _crit_final_skills()
 	_use_skills(sd)
 	var probe := SkillDB.skill("v_crit")

@@ -59,6 +59,13 @@ var dimmed := false:
 			return   # 界面每帧都设一遍: 没变不重画
 		dimmed = value
 		queue_redraw()
+## 技能栏顶端双箭头为可接招，已按下的切为金色菱形。纹章预告保留在上方。
+enum Link { NONE, OPEN, QUEUED }
+var link_state := Link.NONE:
+	set(value):
+		if link_state != value:
+			link_state = value
+			queue_redraw()
 ## 按键前告知纹章组合。资源不足时仍能看到组合，技能图标照常变暗。
 var weave_label := "":
 	set(value):
@@ -137,6 +144,19 @@ func _combat_skill() -> void:
 			draw_rect(badge, Color("201637eb"))
 			BattleTrim.text(self, badge, weave_label, 14, BattleTrim.BRIGHT)
 		BattleTrim.shade(self, inner, cooldown, cooldown_total)
+		if link_state != Link.NONE:
+			var queued := link_state == Link.QUEUED
+			var ink_edge := Color("ffe699") if queued else Color("7affdf")
+			var rim := BattleTrim.bevel(Rect2(Vector2.ZERO, size), 10)
+			BattleTrim.line(self, rim, Color(ink_edge, 0.25), 6.0)
+			BattleTrim.line(self, rim, ink_edge, 2.4)
+			var center := Vector2(size.x * 0.5, 4)
+			draw_colored_polygon(BattleTrim.bevel(Rect2(center - Vector2(13, 6), Vector2(26, 12)), 4), BattleTrim.INK)
+			if queued:
+				draw_colored_polygon(PackedVector2Array([center + Vector2(-6, 0), center + Vector2(0, -5), center + Vector2(6, 0), center + Vector2(0, 5)]), ink_edge)
+			else:
+				for x: float in [-6.0, 1.0]:
+					draw_polyline(PackedVector2Array([center + Vector2(x, -4), center + Vector2(x + 5, 0), center + Vector2(x, 4)]), ink_edge, 2.0, true)
 	elif _over:
 		BattleTrim.text(self, Rect2(1, 0, size.x - 2, size.y - 5), I18n.t("SKILLS"), 13, BattleTrim.BRIGHT)
 	if _over:

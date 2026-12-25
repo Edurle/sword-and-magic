@@ -195,6 +195,10 @@ func _process(delta: float) -> void:
 	for view in _bar_views:
 		if view.skill == null:
 			continue
+		var state := SkillSlot.Link.NONE
+		if player.can_link(view.skill):
+			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
+		view.link_state = state
 		if view.skill.weaves.is_empty() or mix.is_empty():
 			view.weave_label = ""
 		else:
@@ -392,6 +396,7 @@ func _refresh() -> void:
 		var id := book.slot_skill(i)
 		view.skill = SkillDB.skill(id) if id != "" else null
 		view.rank = book.rank(id)
+		view.link_state = SkillSlot.Link.NONE
 		if view.skill == null:
 			view.cooldown = 0
 			view.weave_label = ""
@@ -605,8 +610,14 @@ func _show_tooltip(view: SkillSlot) -> void:
 		_row("SP", "MAX", UiKit.KEY)
 	else:
 		_row("SP", I18n.f("%d for the next rank", [def.sp_cost(rank + 1)]), UiKit.TEXT)
+	for id in def.links:
+		var slot := book.slot_of(id)
+		var key := "[" + SkillDB.slot_key(slot) + "] " if slot >= 0 else ""
+		_row(I18n.t("Chain into"), key + I18n.t(SkillDB.skill(id).display_name), UiKit.KEY if slot >= 0 else UiKit.HINT)
 	_tt_desc.text = I18n.t(form.get("desc", def.desc))
-	_tt_desc.visible = def.desc != ""
+	if not def.links.is_empty():
+		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
+	_tt_desc.visible = _tt_desc.text != ""
 	for child in _tt_reqs.get_children():
 		_tt_reqs.remove_child(child)
 		child.queue_free()

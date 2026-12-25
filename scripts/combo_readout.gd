@@ -30,7 +30,9 @@ static var _style: StyleBox = null
 
 ## 数在谁身上(null = 还没上战斗空间; 没有连击的时候这块是 0 x 0)
 var counter: ComboCounter = null
-## 上一次摆的时候用的字(数字 + 单位): 变了才重摆
+## 附加一行独立奖励提示，留出它的宽高参与 HUD 避让。上方的连击数仍按原来的大小弹动。
+var _reward := ""
+var _base_size := Vector2.ZERO
 var _laid := ""
 ## 上一次摆的时候加过几回(ComboCounter.adds; 没有连击记 0): 变了就是又打中了, 弹一下
 var _added := 0
@@ -61,7 +63,8 @@ func sync() -> bool:
 		_pop_left = DigitDB.pop_time() if added != 0 else 0.0   # 打中了: 从头弹; 归零了: 弹到一半的钟也收掉(它反正不显示)
 		queue_redraw()
 	_added = added
-	var text := count_text() + unit_text()
+	_reward = SkillDB.finish_text(counter.finish) if has_combo() else ""
+	var text := count_text() + unit_text() + _reward
 	if text == _laid:
 		return false
 	_laid = text
@@ -72,6 +75,10 @@ func sync() -> bool:
 	else:
 		size = Vector2(_style.content_margin_left + _number_width() + GAP + _unit_width() + _style.content_margin_right,
 			_style.content_margin_top + _number_height() + _style.content_margin_bottom)
+		_base_size = size
+		if _reward != "":
+			var width := UiKit.font().get_string_size(_reward, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 32
+			size = Vector2(maxf(width, size.x), size.y + 36)
 	queue_redraw()
 	return true
 
@@ -127,15 +134,20 @@ func _baseline() -> Vector2:
 func _draw() -> void:
 	if not has_combo() or _style == null:
 		return
-	# 弹一下: 整块(底板 + 数字 + 单位)绕着右边的中点缩放
+	# 奖励不随每次命中缩放。让数字右端固定，额外宽度向左展开，浮字不会遮住目标。
+	if _reward != "":
+		var bar := Rect2(0, _base_size.y + 8, size.x, 28)
+		draw_colored_polygon(BattleTrim.bevel(bar, 7), Color("241725ed"))
+		draw_line(bar.position + Vector2(8, 0), Vector2(bar.end.x - 8, bar.position.y), BattleTrim.GOLD, 1.5)
+		BattleTrim.text(self, bar, _reward, 18, BattleTrim.BRIGHT)
 	var k := pop_scale()
-	var pivot := Vector2(size.x, size.y * 0.5)
-	draw_set_transform(pivot * (1.0 - k), 0.0, Vector2(k, k))
+	var pivot := Vector2(_base_size.x, _base_size.y * 0.5)
+	draw_set_transform(Vector2(size.x - _base_size.x, 0) + pivot * (1.0 - k), 0.0, Vector2(k, k))
 	if Game.dev_mode:
-		draw_style_box(_style, Rect2(Vector2.ZERO, size))
+		draw_style_box(_style, Rect2(Vector2.ZERO, _base_size))
 	else:
-		var a := Vector2(2, size.y - 2)
-		var b := Vector2(size.x, size.y - 10)
+		var a := Vector2(2, _base_size.y - 2)
+		var b := Vector2(_base_size.x, _base_size.y - 10)
 		draw_line(a, b, BattleTrim.INK, 4, true)
 		draw_line(a, b, BattleTrim.GOLD, 2, true)
 		UiKit.draw_compass(self, a.lerp(b, 0.22), 7, BattleTrim.BRIGHT)

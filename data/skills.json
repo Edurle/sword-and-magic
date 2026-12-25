@@ -93,6 +93,7 @@
 		},
 		{
 			"id": "rising_slash", "class": "swordsman", "starter_for": "swordsman",
+			"links": ["triple_slash"],
 			"name": "Rising Slash",
 			"type": "attack",
 			"desc": "An upward cut that lifts the target off the ground.",
@@ -167,6 +168,7 @@
 		},
 		{
 			"id": "triple_slash", "class": "swordsman",
+			"links": ["wave_slash"],
 			"name": "Triple Slash",
 			"type": "attack",
 			"desc": "Three quick cuts while stepping forward. The last one knocks the target away.",
@@ -182,7 +184,7 @@
 			"hits": [
 				{ "fx": "@edge", "from": 0.08, "to": 0.16, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
 				{ "fx": "@edge", "from": 0.20, "to": 0.28, "box": [11, 0, 263, 285], "damage": [10, 2], "knockback": 274 },
-				{ "fx": "@rise", "from": 0.34, "to": 0.48, "box": [11, 0, 302, 302], "damage": [16, 3], "knockback": 933, "stun": 0.4 }
+				{ "fx": "@rise", "from": 0.34, "to": 0.48, "box": [11, 0, 302, 302], "damage": [16, 3], "aerial": 30, "knockback": 933, "stun": 0.4 }
 			],
 			"fx": { "color": "#8ee6ff", "size": 1.1 }
 		},
@@ -379,7 +381,7 @@
 			"cast": { "anim": "attack_air", "duration": 0.45 },
 			"air": "hover",
 			"hits": [
-				{ "kind": "shot", "fx": "@draw", "visual": {"sheet": "res://assets/fx/arclight/gale.png", "frame": [256, 256], "fps": 26, "loop": true, "scale": [0.54, 0.78]}, "from": 0.14, "speed": 1536, "range": 1317, "box": [-60, 22, 121, 143], "damage": [45, 8], "knockback": 549, "hitstop": 0.04, "stun": 0.3 }
+				{ "kind": "shot", "fx": "@draw", "visual": {"sheet": "res://assets/fx/arclight/gale.png", "frame": [256, 256], "fps": 26, "loop": true, "scale": [0.54, 0.78]}, "from": 0.14, "speed": 1536, "range": 1317, "box": [-60, 22, 121, 143], "damage": [45, 8], "finish": {"name": "Draw Again", "mark": "Whistle Mark", "gain": 15, "fx": "@pierce"}, "knockback": 549, "hitstop": 0.04, "stun": 0.3 }
 			],
 			"fx": { "hit": "@pierce", "color": "#8ee6ff", "size": 1.2 }
 		},
@@ -426,6 +428,7 @@
 		},
 		{
 			"id": "flame_slash", "class": "warrioress", "starter_for": "warrioress",
+			"links": ["searing_ground", "parting_cut"],
 			"name": "Flame Slash",
 			"type": "attack",
 			"desc": "A burning cut. Fire Strengthening makes it hit harder, and half the time the wound keeps burning for a while.",
@@ -539,6 +542,7 @@
 		},
 		{
 			"id": "steam_bolt", "starter_for": "steamwright", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
+			"links": ["magnet_core", "boiler_ram"],
 			"desc": "Fire a scalding bolt straight ahead. Each cast adds 20 heat. Close in for the third punch while overheated.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -575,6 +579,7 @@
 ,
 		{
 			"id": "moon_hook", "class": "warrioress", "name": "Moon Hook", "type": "attack",
+			"links": ["flame_slash", "bridge_breaker"],
 			"desc": "Hook enemies into axe range. Chain from a basic attack.",
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
 			"icon": "res://assets/fx/arclight/icons/moon_hook.tres",
@@ -601,6 +606,7 @@
 		},
 		{
 			"id": "bridge_breaker", "class": "warrioress", "name": "Bridgebreaker", "type": "attack",
+			"links": ["sundering_dusk", "parting_cut"],
 			"desc": "Brace, then slam the ground. Reduces physical defense for 4s.",
 			"max_rank": 5, "req_level": 5, "req_sp": 25, "requires": [], "pos": [2, 2],
 			"icon": "res://assets/fx/arclight/icons/bridge_breaker.tres",
@@ -623,12 +629,13 @@
 			"hits": [
 				{"fx": "@fire_arc", "from": 0.13, "to": 0.23, "box": [0, 0, 243, 215], "damage": [45, 7], "knockback": 60, "stun": 0.37, "hitstop": 0.03},
 				{"fx": "@cut", "from": 0.4, "to": 0.51, "box": [0, 0, 254, 215], "damage": [55, 8], "knockback": 120, "stun": 0.48, "hitstop": 0.03},
-				{"fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "knockback": 835, "down": 1.1, "hitstop": 0.08, "stun": 0.4}
+				{"fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "finish": {"name": "Shatter", "mark": "Cracked Plate", "bonus": 45, "fx": "@crit"}, "knockback": 835, "down": 1.1, "hitstop": 0.08, "stun": 0.4}
 			],
 			"fx": {"color": "#ff7545", "size": 1.25}
 		},
 		{
 			"id": "wind_snare", "class": "archer", "name": "Wind Snare", "type": "attack",
+			"links": ["canopy_rain", "whistling_arrow"],
 			"desc": "Wind pulls enemies to the same point three times. Aim Canopy Rain there.",
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
 			"icon": "res://assets/fx/arclight/icons/wind_snare.tres",
@@ -640,6 +647,7 @@
 		},
 		{
 			"id": "whistling_arrow", "class": "archer", "name": "Whistling Arrow", "type": "attack",
+			"links": ["sunshaft", "flying_blade"],
 			"desc": "Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/whistling_arrow.tres",
@@ -651,6 +659,7 @@
 		},
 		{
 			"id": "canopy_rain", "class": "archer", "name": "Canopy Rain", "type": "attack",
+			"links": ["whistling_arrow"],
 			"desc": "Three volleys slow enemies for 2s. Move as soon as the first volley falls.",
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [2, 2],
 			"icon": "res://assets/fx/arclight/icons/canopy_rain.tres",
@@ -668,12 +677,13 @@
 			"mp": 24, "cooldown": 13, "cast": {"anim": "attack_air", "duration": 0.78},
 			"element": "light", "special": 40,
 			"hits": [
-				{"kind": "shot", "fx": "@sun", "from": 0.34, "speed": 2180, "range": 1470, "box": [-30, 59, 72, 125], "damage": [211, 33], "knockback": 540, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/ray.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.63, 0.87]}}
+				{"kind": "shot", "fx": "@sun", "from": 0.34, "speed": 2180, "range": 1470, "box": [-30, 59, 72, 125], "damage": [211, 33], "finish": {"name": "Bullseye", "mark": "Whistle Mark", "bonus": 35, "fx": "@storm"}, "knockback": 540, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/ray.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.63, 0.87]}}
 			],
 			"fx": {"color": "#6ae7a3", "size": 1.25}
 		},
 		{
 			"id": "boiler_ram", "class": "steamwright", "name": "Boiler Ram", "type": "attack",
+			"links": ["steam_vent"],
 			"desc": "Rush forward with super armor and launch enemies. Adds 20 heat.",
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
 			"icon": "res://assets/fx/arclight/icons/boiler_ram.tres",
@@ -686,6 +696,7 @@
 		},
 		{
 			"id": "magnet_core", "class": "steamwright", "name": "Magnet Core", "type": "attack",
+			"links": ["rivet_salvo", "pressure_cannon"],
 			"desc": "Drop a magnetic core that draws foes into the firing line four times. Adds 20 heat.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/magnet_core.tres",
@@ -698,6 +709,7 @@
 		},
 		{
 			"id": "rivet_salvo", "class": "steamwright", "name": "Rivet Salvo", "type": "attack",
+			"links": ["pressure_cannon"],
 			"desc": "Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.",
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [2, 2],
 			"icon": "res://assets/fx/arclight/icons/rivet_salvo.tres",
@@ -705,7 +717,7 @@
 			"hits": [
 				{"kind": "shot", "fx": "@salvo", "from": 0.1, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
 				{"kind": "shot", "fx": "@salvo", "from": 0.28, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
-				{"kind": "shot", "fx": "@salvo", "from": 0.46, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [52, 7], "knockback": 455, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false}
+				{"kind": "shot", "fx": "@salvo", "from": 0.46, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [52, 7], "debuff": {"name": "Hot Rivet", "time": 3, "stats": {"move_speed": -15}}, "knockback": 455, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.0}
 		},
@@ -717,12 +729,13 @@
 			"mp": 26, "cooldown": 15, "cast": {"anim": "attack_3", "duration": 0.82},
 			"special": 60, "discharge": true, "element": "fire",
 			"hits": [
-				{"kind": "shot", "fx": "@cannon", "from": 0.29, "speed": 1680, "range": 1370, "box": [-30, 59, 72, 125], "damage": [242, 39], "knockback": 760, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/shell.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.27, 1.16]}}
+				{"kind": "shot", "fx": "@cannon", "from": 0.29, "speed": 1680, "range": 1370, "box": [-30, 59, 72, 125], "damage": [242, 39], "finish": {"name": "Cookoff", "mark": "Hot Rivet", "bonus": 25, "fx": {"sheet": "res://assets/fx/arclight/flare.png", "frame": [320, 320], "fps": 41, "scale": [0.96, 0.82], "loop": false}}, "knockback": 760, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/shell.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.27, 1.16]}}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.25, "hit": "@boiler"}
 		},
 		{
 			"id": "frost_step", "class": "sorceress", "name": "Frost Step", "type": "attack",
+			"links": ["falling_sun", "thunder_strike"],
 			"desc": "Raise an ice crystal and step back. Slows movement and attacks for 3s.",
 			"magic": true, "element": "ice", "speed": "cast",
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [3, 6],
@@ -733,16 +746,18 @@
 		},
 		{
 			"id": "falling_sun", "class": "sorceress", "name": "Falling Sun", "type": "attack",
+			"links": ["sigil_burst"],
 			"desc": "Detonate fire ahead of you. Launches light enemies and burns for 3s.",
 			"magic": true, "element": "fire", "speed": "cast",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [4, 6],
 			"icon": "res://assets/fx/arclight/icons/falling_sun.tres",
 			"mp": 17, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.59},
-			"hits": [{"kind": "field", "pulse_only": true, "fx": "@flare", "from": 0.3, "time": 0.12, "interval": 0.5, "radius": [167, 89], "damage": [132, 21], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "reach": 352, "launch": 708, "ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": [8, 2]}}],
+			"hits": [{"kind": "field", "pulse_only": true, "fx": "@flare", "from": 0.3, "time": 0.12, "interval": 0.5, "radius": [167, 89], "damage": [132, 21], "finish": {"name": "Thaw", "mark": "Moonfrost", "bonus": 30, "fx": {"sheet": "res://assets/fx/arclight/steam.png", "frame": [320, 320], "fps": 40, "scale": [0.95, 0.58], "loop": false}}, "knockback": 0, "stun": 0.22, "hitstop": 0.02, "reach": 352, "launch": 708, "ailment": {"kind": "burn", "chance": 100, "time": 3, "damage": [8, 2]}}],
 			"fx": {"color": "#ff8058", "size": 1.1}
 		},
 		{
 			"id": "thunder_orbit", "class": "sorceress", "name": "Thunder Orbit", "type": "attack",
+			"links": ["sigil_burst"],
 			"desc": "Walk with a ring of lightning that strikes four times. Grants one Light sigil in total.",
 			"magic": true, "element": "light", "speed": "cast",
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [3, 7],
@@ -753,6 +768,7 @@
 		},
 		{
 			"id": "moon_eater", "class": "sorceress", "name": "Moon Eater", "type": "attack",
+			"links": ["thunder_orbit"],
 			"desc": "Send a dark moon through the line. Reduces magic defense for 4s.",
 			"magic": true, "element": "dark", "speed": "cast",
 			"max_rank": 5, "req_level": 5, "req_sp": 35, "requires": [], "pos": [4, 7],
@@ -882,6 +898,7 @@
 		},
 		{
 			"id": "fire_ball", "starter_for": "sorceress", "name": "Fireball", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast", "command": "attack+attack+heavy_attack", "cancel": true, "range": "small",
+			"links": ["sigil_burst"],
 			"desc": "Two basic hits into the heavy attack key: a fireball thrown straight ahead. Small range, Fire damage - Fire attacks may set the target burning.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -900,6 +917,7 @@
 		},
 		{
 			"id": "ice_blades", "name": "Ice Blades", "type": "attack", "class": "sorceress", "magic": true, "element": "ice", "speed": "cast", "command": "attack+heavy_attack+heavy_attack", "cancel": true, "range": "medium",
+			"links": ["thunder_strike"],
 			"desc": "A basic hit into two taps of the heavy attack key: three ice pillars burst from the ground, each farther out and larger than the last. Medium range, Ice damage - Ice attacks may chill the target (slower movement and attacks) and rarely freeze it.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -922,6 +940,7 @@
 		},
 		{
 			"id": "thunder_strike", "name": "Thunder Strike", "type": "attack", "class": "sorceress", "magic": true, "element": "light", "speed": "cast", "command": "→+skill_1", "range": "medium",
+			"links": ["sigil_burst"],
 			"desc": "Tap forward, then skill key 1: lightning falls from the sky onto the ground ahead. Medium range, Light damage - Light attacks may stun.",
 			"max_rank": 5,
 			"req_level": 5,

@@ -16,6 +16,14 @@ var adds := 0
 ## 还有多久归零(秒)
 var _left := 0.0
 
+## 连招结算提示只保留最近一次。计时与连击数独立，普通命中不能给它续期。
+var finish: Dictionary = {}
+var _finish_left := 0.0
+
+func note_finish(effect: Dictionary) -> void:
+	finish = effect
+	_finish_left = 1.4
+
 ## 打中了 n 下: 连击数加上去, 归零的窗口从这一下重新算(没归零之前再打中, 连击接着数)
 func add(n := 1) -> void:
 	count += n
@@ -26,12 +34,18 @@ func add(n := 1) -> void:
 func tick(delta: float) -> void:
 	if count <= 0:
 		return
+	if _finish_left > 0.0:
+		_finish_left -= delta
+		if _finish_left <= 0.0:
+			finish = {}
 	_left -= delta
 	if _left <= 0.0:
 		reset()
 
 ## 归零(到了时间 / 换了地点)
 func reset() -> void:
+	finish = {}
+	_finish_left = 0.0
 	count = 0
 	_left = 0.0
 

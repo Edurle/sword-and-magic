@@ -275,6 +275,12 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 	var height := DigitDB.crit_height(set) if crit else DigitDB.height(set)
 	# 火花留在真正的接触点。数字上移，另占一层，避免连续的命中特效盖住读数。
 	var label := pos - Vector2(0, 116 if crit else 86)
+	# 消耗标记的重击单独占上排，和聚拢的其他敌人的普通伤害错开。
+	if hitbox.finishes.has(target):
+		label.y -= 104.0
+		var gap := label.x - attacker.global_position.x
+		if absf(gap) < 136.0:
+			label.x = attacker.global_position.x + (signf(gap) if gap != 0 else attacker.facing) * 136.0
 	if crit:
 		FloatingText.spawn(fx_layer, label + Vector2(0, -height * 0.5 - CRITICAL_ABOVE), "CRITICAL", UiKit.KEY, CRITICAL_SIZE).z_index = 1
 	if damage > 0:
@@ -289,6 +295,9 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		Sound.play("crit" if crit else "hit", target.global_position)
 	# 打中的特效: 技能 / 这一招自己配了的(fx.hit)用它, 不然特效表的 crit / hit
 	var spec: Dictionary = hitbox.def.fx_hit
+	if hitbox.finishes.has(target):
+		# 每名目标独立替换命中火花，沿用原命中和伤害数字，多段不会额外计数。
+		spec = hitbox.def.finish.fx
 	if spec.is_empty():
 		spec = FxDB.effect("crit" if crit else "hit")
 	if not spec.is_empty():

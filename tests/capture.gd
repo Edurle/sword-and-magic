@@ -388,6 +388,7 @@ const PARTS: Dictionary = {
 	"dialogue": "_capture_dialogue",
 	"chapter": "_capture_chapter",
 	"skill_expansion": "_capture_skill_expansion",
+	"finishers": "_capture_finishers",
 	"star_map": "_capture_star_map",
 	"arclight": "_capture_arclight",
 	"skill_roster": "_capture_skill_roster",
@@ -537,6 +538,7 @@ func _run() -> void:
 	await _run_group("_capture_guidance")
 	await _run_group("_capture_chapter")
 	await _run_group("_capture_skill_expansion")
+	await _run_group("_capture_finishers")
 	await _run_group("_capture_star_map")
 	await _run_group("_capture_arclight")
 	await _run_group("_capture_skill_roster")

@@ -167,6 +167,8 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var buff_steps: Dictionary = {}
 ## 打中了再给目标上的减益(几级的技能就是几级的值): {"name", "time", "stats": {键: 数值}}; 空的 = 这一段没有减益
 @export var debuff: Dictionary = {}
+## 这段命中可消费的减益与对应效果，按目标独立判定，绝不向技能原表回写（见 Entity.take_hit）。
+@export var finish: Dictionary = {}
 ## 打中了再掷发动几率、上了就挂在目标身上的异常状态(几级的技能就是几级的值): {"kind", "chance"(百分数), "time"(秒), "damage"(每秒掉攻击力的百分之几, 持续伤害才有),
 ## "level"(异常等级, 不写 = 施放者当时的等级)}; 空的 = 这一段没有异常状态(见 SkillDB.ailment / MonsterDB / Entity.apply_ailment)
 @export var ailment: Dictionary = {}

@@ -323,6 +323,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面这几条)
 			var shield := target.shield_against(hitbox.def.magic, pierce)
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
+			if hitbox.finishes.has(target) and attacker.team == Entity.Team.PLAYER:
+				combo.note_finish(hitbox.finishes[target])
 			hit_landed.emit(attacker, target, hitbox, damage)
 			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 被魔法护盾挡着的魔法那一下带的也不上)
 			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, shield == CharacterDB.Shield.MAGIC):

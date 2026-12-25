@@ -5244,3 +5244,161 @@ func _test_star_map() -> void:
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
 	Game.dev_mode = dev
+
+## 手动按键走完整条路线。飞行物、区域、收招仍在战斗空间里判定，不能用伤害预览冒充实际命中。
+func _test_finishers() -> void:
+	SkillDB.ensure_loaded()
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var routes := [
+		["warrioress", 231, ["moon_hook", "bridge_breaker", "sundering_dusk"], "Shatter", 0],
+		["archer", 350, ["whistling_arrow", "sunshaft"], "Bullseye", 40],
+		["archer", 350, ["whistling_arrow", "flying_blade"], "Draw Again", 0],
+		["steamwright", 340, ["steam_bolt", "magnet_core", "rivet_salvo", "pressure_cannon"], "Cookoff", 0],
+		["sorceress", 166, ["frost_step", "falling_sun", "sigil_burst"], "Thaw", 0],
+		["swordsman", 136, ["rising_slash", "triple_slash"], "", 0],
+	]
+	for row: Array in routes:
+		var main := await _kit_room(row[0])
+		var p := _player(main)
+		var ui: CanvasLayer = main.get_node("SkillUI")
+		var battle: BattleSpace = main.get_node("Battle")
+		var foe := _kit_target(main, row[1])
+		p.global_position.x += 200
+		foe.global_position.x += 200
+		p.level = 6
+		p.skills.add_sp(500)
+		p.mp = float(p.max_mp)
+		p.gain_special(row[4])
+		var moves: Array = row[2]
+		var casts: Array[String] = []
+		var strikes: Array[String] = []
+		var finishers: Array[String] = []
+		var air: Array[float] = []
+		for i in moves.size():
+			var id: String = moves[i]
+			if not p.skills.is_learned(id):
+				p.skills.learn(id, p.level)
+			if id == "rising_slash":
+				while p.skills.rank(id) < 3 and p.skills.learn(id, p.level):
+					pass
+			p.skills.set_slot(i, id)
+		if row[0] == "archer":
+			var rear := _kit_target(main, 691)
+			rear.global_position.x += 200
+		p.skill_cast.connect(func(d: SkillDef, _r: int, _h: int) -> void: casts.append(d.id))
+		battle.hit_landed.connect(func(a: Entity, target: Entity, box: Hitbox, _d: int) -> void:
+			if a == p:
+				strikes.append(box.def.skill)
+				if box.finishes.has(target):
+					finishers.append(box.def.finish.name if target == foe else "wrong target")
+				if box.def.skill == "triple_slash" and target.is_airborne():
+					air.append(box.def.aerial))
+		await _tap("skill_1")
+		var lights := true
+		for i in range(1, moves.size()):
+			await _until(func() -> bool: return p.can_link(SkillDB.skill(moves[i])), 60)
+			await _step(2)
+			lights = lights and ui.bar_slot(i).link_state == SkillSlot.Link.OPEN
+			await _tap("skill_%d" % (i + 1))
+			if p.link_queued(SkillDB.skill(moves[i])):
+				lights = lights and ui.bar_slot(i).link_state == SkillSlot.Link.QUEUED
+		await _step(72)
+		if row[3] != "":
+			var display: ComboReadout = main.get_node("HUD").combo_readout()
+			_check(display._reward.begins_with(row[3]) and display.size.y > display._base_size.y, "FINISH: readable reward below hit count for " + str(row[3]))
+		await _step(26)
+		_check(lights and casts == moves and ui.bar_slot(1).link_state == SkillSlot.Link.NONE, "FINISH: slot cues and real casts for %s %s %s" % [row[0], casts, lights])
+		if row[3] != "":
+			_check(finishers == [row[3]], "FINISH: only the intended hit triggers %s %s %s" % [row[3], finishers, strikes])
+		if row[0] == "archer":
+			_check(strikes.count(moves[1]) == 2 and p.special == (15 if row[4] == 0 else 0) and not foe.debuffs.has("Whistle Mark"), "FINISH: only the marked front enemy pays out, one arrow through two enemies")
+		elif row[0] == "warrioress":
+			_check(strikes.count("sundering_dusk") == 3 and not foe.debuffs.has("Cracked Plate"), "FINISH: final cut spends armor break after two opening hits")
+		elif row[0] == "steamwright":
+			_check(p.special == 0 and strikes.count("rivet_salvo") == 3 and not foe.debuffs.has("Hot Rivet"), "FINISH: cold start to discharge, no stolen rivets and no extra heat")
+		elif row[0] == "sorceress":
+			_check(p.sigil_count() == 0 and not foe.debuffs.has("Moonfrost"), "FINISH: thaw uses the target mark without stealing the player's sigils")
+		else:
+			_check(air.has(30.0) and strikes.count("triple_slash") == 3, "FINISH: the last strike connects on a launched enemy %s %s" % [air, strikes])
+		await _drop(main)
+	Game.dev_mode = dev
+
+	# 独立检查预览无副作用、重复消费、同名异源、盾、时限和暴击顺序。
+	var main := await _kit_room("archer")
+	var p := _player(main)
+	var foe := _kit_target(main, 181)
+	var other := _kit_target(main, 473)
+	var mark := SkillDB.attack(SkillDB.skill("whistling_arrow"), 1).debuff
+	var shot := SkillDB.attack(SkillDB.skill("sunshaft"), 1)
+	var box := Hitbox.new(p, shot)
+	foe.apply_debuff(mark, other)
+	var plain := foe.damage_taken(box)
+	_check(plain > 0 and foe.take_hit(p, box) == plain and foe.debuffs.has("Whistle Mark") and box.finishes.is_empty(), "FINISH: same mark from a different source has no bonus")
+	foe.apply_debuff(mark, p)
+	var boosted := roundi(float(plain) * 1.35)
+	_check(foe.damage_taken(box) == boosted and foe.debuffs.has("Whistle Mark") and box.finishes.is_empty(), "FINISH: preview uses the reduced defense and bonus without spending")
+	foe.gain_shield(CharacterDB.Shield.PHYSICAL, 5, -1, 1)
+	_check(foe.take_hit(p, box) == 0 and foe.debuffs.has("Whistle Mark") and box.finishes.is_empty(), "FINISH: shield-breaking strike preserves the mark")
+	foe.gain_shield(CharacterDB.Shield.PHYSICAL, 5, 1)
+	_check(foe.take_hit(p, box) == plain - 1 and foe.debuffs.has("Whistle Mark") and box.finishes.is_empty(), "FINISH: a single point of shield stops the bonus even with overflow damage")
+	var landed := Hitbox.new(p, shot)
+	_check(foe.take_hit(p, landed, true) == roundi(boosted * p.crit_multiplier()) and landed.finishes.has(foe) and not foe.debuffs.has("Whistle Mark"), "FINISH: actual cost and damage are applied once, before the critical multiplier")
+	var again := Hitbox.new(p, shot)
+	_check(foe.take_hit(p, again) <= plain and again.finishes.is_empty(), "FINISH: spent marks leave no residual damage bonus")
+	foe.apply_debuff(mark, p)
+	foe._tick_debuffs(4.1)
+	_check(foe.take_hit(p, again) <= plain and again.finishes.is_empty(), "FINISH: expired marks cannot trigger a delayed shot")
+	var ui: CanvasLayer = main.get_node("SkillUI")
+	p.special = 56
+	var blade := SkillDB.attack(SkillDB.skill("flying_blade"), 1)
+	var rebate := Hitbox.new(p, blade)
+	foe.apply_debuff(mark, p)
+	foe.take_hit(p, rebate)
+	_check(p.special == 60 and rebate.finishes.get(foe, {}).get("gain") == 4 and blade.finish.get("gain") == 15, "FINISH: record the actual Aim recovered at the cap without modifying the template")
+	p.skills.set_slot(3, "sunshaft")
+	ui._show_tooltip(ui.tree_slot("whistling_arrow"))
+	var captions := PackedStringArray()
+	for label in ui._tt_rows.get_children():
+		captions.append(label.text)
+	_check(captions.has("[" + SkillDB.slot_key(3) + "] Sunshaft") and captions.has("Chain into"), "FINISH: the route uses the actual assigned key and destination")
+	ui._show_tooltip(ui.tree_slot("flying_blade"))
+	_check(_tooltip_rows(ui).get("Spend Whistle Mark", "") == "Draw Again  +15 Steady Aim", "FINISH: skill book shows the low-resource route and reward")
+	await _drop(main)
+
+	var record := ComboCounter.new()
+	record.add()
+	record.note_finish(shot.finish)
+	record.tick(1.2)
+	record.add()
+	var live := not record.finish.is_empty()
+	record.tick(0.21)
+	_check(live and record.finish.is_empty() and record.active(), "FINISH: ordinary hits extend the combo, not the reward")
+	record.note_finish(shot.finish)
+	record.reset()
+	_check(record.finish.is_empty(), "FINISH: room reset drops the payout immediately")
+
+	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	var edges := 0
+	for row: Dictionary in table.skills:
+		var parsed := SkillDB.skill(row.id)
+		edges += parsed.links.size()
+		match row.id:
+			"moon_hook": row.links = ["moon_hook", "sunshaft", "unknown", "flame_slash", "flame_slash", 1]
+			"wind_snare": row.links = "canopy_rain"
+			"moon_eater": row.cancel_from = false
+			"pressure_cannon": row.hits[0].finish.mark = "Whistle Mark"
+			"sunshaft": row.hits[0].finish.gain = 10
+			"flying_blade": row.hits[0].finish.gain = -1
+			"falling_sun": row.hits[0].finish.fx = "@unknown"
+			"sundering_dusk": row.hits[2].finish.name = ""
+	_check(edges == 27 and SkillDB.skill("bridge_breaker").links.has("parting_cut") and SkillDB.skill("wind_snare").links.has("canopy_rain"), "FINISH: all 27 legal follow-ups, including retreat and area control")
+	_use_skills(table)
+	_check(SkillDB.skill("moon_hook").links == ["flame_slash"] and SkillDB.skill("wind_snare").links.is_empty() and SkillDB.skill("moon_eater").links.is_empty() and _reports(SkillDB.errors, "links"), "FINISH: bad routes, duplicate edges and locked recovery removed")
+	var rejected := 0
+	for id: String in ["pressure_cannon", "sunshaft", "flying_blade", "falling_sun", "sundering_dusk"]:
+		if not SkillDB.skill(id).hits.back().has("finish"):
+			rejected += 1
+	_check(rejected == 5 and _reports(SkillDB.errors, "finish.mark") and _reports(SkillDB.errors, "finish.gain") and _reports(SkillDB.errors, "@unknown"), "FINISH: invalid finishers rejected without losing the attack")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()

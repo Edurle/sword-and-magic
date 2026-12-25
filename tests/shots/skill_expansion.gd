@@ -41,9 +41,11 @@ func _capture_skill_expansion() -> void:
 			p.mp = float(p.max_mp)
 			for i in d.room.monsters.size():
 				var m := d.room.monsters[i]
+				# 单招图不能残留上一镜的裂甲、哨记和灼钉，组合效果由 finishers 组单拍。
+				m.reset(at + Vector2((distance + i * 147) * side, [-3, -32, 49][i]))
+				m._on_debuffs_changed()
 				m.max_hp = 5000
 				m.hp = m.max_hp
-				m.global_position = at + Vector2((distance + i * 147) * side, [-3, -32, 49][i])
 				m.facing = -side
 			await _step(155 if n == 0 else 38)
 			seed(1701)

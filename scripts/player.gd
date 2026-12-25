@@ -48,6 +48,8 @@ extends Entity
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了能取消普攻的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced);
 ## 技能自己写了 cancel 的不用学强制就能取消(_can_cancel_into)。
+## 技能接技：地面技能在取消点前 0.22 秒起能预按技能栏里的后续招式（白名单见 SkillDef.links），读条期间不能接。
+## 以当前动作的实际时间为准，顿帧结束且最后一段判定放完才能出下一招。受击打断、换掉该栏或资源不足都会撤销预按。
 ## 后摇取消(和 DNF 一样, 任务 68): 普攻 / 技能的动作过了取消点(AttackDef.cancel_from: 地面连击的段 / 跑攻 = 可以接下一段的时刻, 空中攻击 / 技能 = 判定放完了的时刻,
 ## 见 SkillDB)之后按方向就走、双击就跑(见 _tick_recovery)。这次攻击开始之后按过方向键、到点了还按着才取消(一直按着的不算);
 ## 接下一段 / 强制接技能优先; 连击不归零(combo_hold 之内再按攻击键接着打下一段)。开关在 skills.json 的 basic.recovery_cancel
@@ -123,6 +125,7 @@ const PICKUP_RANGE := Vector2(192.0, 110.0)
 const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
 ## 优先匹配指令的键: 对上了一半的时候可以等一步, 见 _try_command。攻击 / 跳跃 / 技能栏的键有自己的功能, 不能延迟
 const WAIT_COMMAND_KEYS := ["heavy_attack"]
+const LINK_WINDOW := 0.22
 
 ## 战意涨满了之后的两段(职业表 special 的 bloodthirst): 渴战 -> 虚弱; NONE = 都不在。过热另有 _overheat_left 记, 和这一套互斥(配置里不能都写)
 enum Phase { NONE, BLOODTHIRST, WEAKENED }
@@ -238,8 +241,9 @@ var _combo_live := false
 var _combo_ended_at := -INF
 ## 攻击键按下了、还没用掉(连击的缓冲)
 var _attack_queued := false
-## 普攻 / 跑攻的一段里按下了学了强制的技能(技能栏的键 / 指令), 还没用掉: 这一段到了 cancel_from 强制取消、放它; null = 没有
+## 普攻强制取消或技能接技预按的下一招，到了 cancel_from 才放。技能接技另记来源栏位，-1 = 普攻强制取消或没有预按。
 var _queued_skill: SkillDef = null
+var _link_slot := -1
 ## 缓冲的那个技能是不是对上了指令(搓出来强制接的也算指令放的, 放出来的时候回 MP, 见 _cast_skill); 只在 _queued_skill 不为空时有意义
 var _queued_by_command := false
 ## 最近点按的输入(指令用, 任务 66 起方向和能当指令步骤的按键都在里面): [{"step": 动作名(方向 move_... / attack / jump / heavy_attack / skill_N), "time": 按下的时刻}]
@@ -672,7 +676,7 @@ func try_cast(index: int) -> bool:
 ## 和 DNF 一样搓出来的有奖励), 回了的话发 mp_refunded。MP 够不够照全额消耗算: 指令不是用来救急的
 ## 空中技能(和 DNF 一样逐个技能配, 配置里的 air): 没配的和原来一样只能在地面上放; 配了 cast / hover / land 的空中也能放
 ## (hover 的动作期间停在空中, land 的一放就很快落地, 见 Entity.start_attack); "only" 的反过来, 只能在空中放。
-## force = 强制取消: 普攻 / 跑攻的一段里接技能。这一段到了 cancel_from、技能又学了强制才放行, 这一下剩下的动作作废、同一帧换成技能(见 _use_queued)
+## force = 普攻 / 跑攻强制取消或技能接技。到了 cancel_from 后同一帧接出下一招(见 _use_queued)。
 ## 放出去了: 扣 MP 和特殊能力、开始冷却, 连击归零; 攻击技能进入攻击状态(飞行物 / 持续区域 / 召唤物那几段到了时刻在 _release 放出去), 增益技能给自己上增益。
 ## 冷却 = 技能表里的冷却 x 身上此刻的冷却缩减 / 冷却恢复速度的倍率(任务 67, 见 cooldown_time); 写了 reset 的技能放成了把别的技能的冷却全部重置(自己的照常开始)
 ## 动作按技能跟的那个速度压缩(写了 "speed": "cast" 的跟施放速度, 别的跟攻速), 动画跟着快。
@@ -680,7 +684,8 @@ func try_cast(index: int) -> bool:
 ## 被上了控制类异常状态就断: 技能没放出来, MP 和冷却照扣(和 DNF 的读条技能一样); 霸体的读条不断(见 has_super_armor)。读条期间 HUD 顶上报一条施法条。
 ## 读条的技能读完了才真的放出去(发 skill_cast、上增益, 见 _on_cast_finished)
 func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
-	var canceling := force and _in_basic_step() and _can_cancel_into(def)
+	var canceling := force and ((_in_basic_step() and _can_cancel_into(def))
+		or (_link_ready(def) and attack_time >= attack_def.cancel_from and hitstop <= 0.0))
 	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
 		return false
 	if is_airborne() and not def.usable_in_air():
@@ -1277,6 +1282,10 @@ func buffs() -> Dictionary:
 ## 每帧开头: 记下刚按下的输入(指令用: 方向键和能当指令步骤的按键——攻击 / 跳跃 / 重击 / 技能栏的键)、攻击键(连击的缓冲)和普攻的一段里按下的能接技能的键(强制取消的缓冲)。
 ## 锁输入 / 死了的时候什么都不记, 缓冲着的也扔掉
 func _queue_inputs() -> void:
+	# 上一帧的战斗结算可能中断了动作。先丢掉失效的接技，避免受击恢复后自行出招。
+	if _link_slot >= 0 and not link_queued(_queued_skill):
+		_queued_skill = null
+		_link_slot = -1
 	if input_locked or is_dead():
 		_attack_queued = false
 		_queued_skill = null
@@ -1303,11 +1312,12 @@ func _queue_inputs() -> void:
 	# 连续输入只保留最长指令所需的按键。
 	while _presses.size() > SkillDB.MAX_COMMAND_SEQUENCE:
 		_presses.pop_front()
-	if _in_basic_step():
-		# 普攻 / 跑攻的一段里: 技能栏的键 / 跳跃键 / 重击键对上了学了强制(或者不用学强制就能取消)的技能(那一格 / 指令)就缓冲它, 到了 cancel_from 强制取消这一下
+	if state == State.ATTACK:
+		# 技能接技只看技能栏按键。跳跃、重击和普攻沿用原来的普攻取消路径。
 		for i in SkillBook.SLOT_COUNT:
 			if Input.is_action_just_pressed("skill_%d" % (i + 1)):
 				_queue_skill("skill_%d" % (i + 1), i)
+	if _in_basic_step():
 		if Input.is_action_just_pressed("jump"):
 			_queue_skill("jump")
 		if Input.is_action_just_pressed("heavy_attack"):
@@ -1335,11 +1345,33 @@ func _in_basic_step() -> bool:
 func can_chain_starter(def: SkillDef) -> bool:
 	return _starter_move != "" and def.id == _starter_move
 
+## 接技与普攻取消互不借道。使用攻速 / 施放速度调整后的取消点和攻击时钟，不含读条与顿帧。
+func _link_ready(def: SkillDef) -> bool:
+	if def == null or state != State.ATTACK or attack_def == null or attack_def.skill == "":
+		return false
+	if input_locked or is_disabled() or is_airborne() or is_casting() or def.air == SkillDef.AIR_ONLY:
+		return false
+	if attack_time + LINK_WINDOW < attack_def.cancel_from:
+		return false
+	var source := SkillDB.skill(attack_def.skill)
+	return source != null and def.id in source.links and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
+
+## 快捷栏的接技提示。指令可放栏外技能，按键放的则始终核对原栏位。
+func can_link(def: SkillDef) -> bool:
+	return _link_ready(def) and skills.slot_of(def.id) >= 0
+
+func link_queued(def: SkillDef) -> bool:
+	if _link_slot < 0 or _queued_skill != def or not _link_ready(def):
+		return false
+	if _queued_by_command:
+		return Settings.option("commands") and not skills.is_locked(def.id)
+	return skills.slot_skill(_link_slot) == def.id
+
 ## 这个技能能不能从普攻 / 跑攻的一段里强制接出来: 学了它的强制, 或者它自己写了 cancel(不用学强制, 任务 66: 收招用的指令)
 func _can_cancel_into(def: SkillDef) -> bool:
 	return can_chain_starter(def) or skills.is_forced(def.id) or def.free_cancel
 
-## 普攻 / 跑攻的一段里按下了按键 button(技能栏第 slot 格 / jump / heavy_attack / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
+## 攻击中按下了按键 button(技能栏第 slot 格 / jump / heavy_attack / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
 ## 是能取消普攻的技能(学了强制 / 自己写了 cancel)、现在又放得出来(冷却好了、MP 和特殊能力够)就缓冲它, 替换掉之前缓冲的按键(最近的按下优先)。
 ## 对上了指令的记下来: 放出来的时候算指令放的(回 MP, 见 _cast_skill)。重复末键不会用短指令覆盖长指令。
 ## 重击键对上了一半(还是更长的指令的开头)的先等一步(见 _pending), 不缓冲。
@@ -1359,8 +1391,13 @@ func _queue_skill(button: String, slot := -1) -> bool:
 		_pending = {"def": def, "time": _now()}
 		_attack_queued = false
 		return true
-	if def == null or not _can_cancel_into(def) or not _is_ready(def):
+	if _in_basic_step():
+		if def == null or not _can_cancel_into(def) or not _is_ready(def):
+			return false
+	elif slot < 0 or not _link_ready(def):
 		return false
+	else:
+		_link_slot = slot
 	_attack_queued = false
 	_heavy_queued = false
 	_queued_skill = def
@@ -1389,15 +1426,12 @@ func _use_queued() -> void:
 	if _queued_skill != null:
 		var skill := _queued_skill
 		var by_command := _queued_by_command
-		if state == State.ATTACK:
-			# 缓冲的技能只在普攻 / 跑攻的一段里记, 到了 cancel_from(这一下已经打完了)才接
-			if hitstop <= 0.0 and attack_time >= attack_def.cancel_from:
-				_queued_skill = null
-				_cast_skill(skill, true, by_command)
-		else:
-			_queued_skill = null
-			if not is_disabled() and not is_dead() and not input_locked:
-				_cast_skill(skill, false, by_command)
+		if state == State.ATTACK and (hitstop > 0.0 or attack_time < attack_def.cancel_from):
+			return
+		_queued_skill = null
+		_link_slot = -1
+		if not is_disabled() and not is_dead() and not input_locked:
+			_cast_skill(skill, state == State.ATTACK, by_command)
 		return
 	if _attack_queued:
 		if state == State.ATTACK:
@@ -1699,6 +1733,8 @@ func _tick_recovery() -> void:
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
 			_recover_press = true
+	if _link_slot >= 0 and _queued_skill != null:
+		return   # 这帧新按了合法接技，留给 _use_queued，左右键决定接招朝向
 	if attack_def != null and attack_def.strafe > 0.0 and is_zero_approx(Input.get_axis("move_left", "move_right")):
 		return   # 上下慢移本身不打断走射
 	if not _recover_press or not SkillDB.recovery_cancel() or input_locked or is_rooted():
@@ -1748,6 +1784,7 @@ func reset(pos: Vector2) -> void:
 	_combo_live = false
 	_attack_queued = false
 	_queued_skill = null
+	_link_slot = -1
 	_third_button = ""
 	_heavy_queued = false
 	_tap_shot = null
