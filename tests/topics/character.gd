@@ -671,8 +671,8 @@ func _test_special_config() -> void:
 	var no_gauge := 0
 	for e in SkillDB.errors:
 		no_gauge += 1 if e.contains("没有特殊能力条") else 0
-	_check(SkillDB.errors.size() == 4 and no_gauge == 3 and SkillDB.skill("pays").special.at(1) == 50.0,
-		"SKILL VALIDATION: every skill that costs special ability (Pays, Ranks, Cheers) is reported once when no class has a gauge  %s" % str(SkillDB.errors))
+	_check(SkillDB.errors.size() == 5 and _reports(SkillDB.errors, "basic.styles.archer.charged") and no_gauge == 3 and SkillDB.skill("pays").special.at(1) == 50.0,
+		"SKILL VALIDATION: each cost (Pays, Ranks, Cheers and the charged arrow) is reported once when no class has a gauge  %s" % str(SkillDB.errors))
 	# 只有某一档职业学得了的技能, 只拿那一档(和它路线上的)职业来查: 别的路线的职业上限再小也和它无关
 	var small: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(JobDB.PATH))
 	for c in small["classes"]:

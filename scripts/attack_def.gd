@@ -107,6 +107,16 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var shot_speed := 0.0
 @export var range := 0.0
 @export var pierce := true
+## 职业普攻。飞行物的命中上限和后续伤害百分比，0 个 = 原版按 pierce 判断。
+@export var shot_shape := ""
+@export var shot_targets := 0
+@export var next_damage := 100
+## 上下走射的移速比例、拉回代替推开、独立重击及定弦的资源规则（SkillDB.basic.styles）
+@export var strafe := 0.0
+@export var hook := false
+@export var heavy := false
+@export var steady := 0
+@export var charge_cost := 0
 ## 持续区域(field): 持续几秒、每隔几秒结算一下、地面上的椭圆有多大(横向半径, 纵深半径)、中心在人物前面多远、跟不跟着人物走
 @export var field_time := 0.0
 @export var interval := 0.5

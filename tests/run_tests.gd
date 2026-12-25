@@ -53,7 +53,7 @@ const SUITE: Array = [
 	["breakables: the config, what rooms place, who can break them, what they drop", "_test_breakables_config", "_test_breakables"],
 	["events: the event table and the dungeon configs, event rooms in the scene (the chest, the merchant and its shop in a dungeon, healing, the wager, the order of X), the banner / floating lines / Chinese", "_test_events_config", "_test_events_rules", "_test_events_ui"],
 	["skills: config, the skill book, casting / passives / buffs, the skill UI", "_test_skills_config", "_test_skill_book", "_test_skills_player", "_test_skills_ui", "_test_skill_reset"],
-	["combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions", "_test_combo", "_test_commands", "_test_command_options"],
+	["combo & commands: chaining the basic attacks by mashing the attack key, casting skills by tapping directions", "_test_combo", "_test_professions", "_test_commands", "_test_command_options"],
 	["dash: double-tapping a direction to run, the dash attack (J while dashing), the running jump", "_test_dash"],
 	["force cancel & super armor: cutting a basic attack short with a skill, hits that do not interrupt", "_test_cancel_armor"],
 	["knockdown: getting launched ends in lying on the ground, getting up is invincible, hitting a downed target", "_test_knockdown"],

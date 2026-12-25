@@ -10,6 +10,11 @@ extends RefCounted
 ##   commands  可选, 指令(搓招)的规则: {"window": 相邻两步最多隔几秒(> 0), 不写是 0.3;
 ##                                   "refund": 用指令放技能回这个技能 MP 消耗的百分之几(>= 0, 向下取整), 不写是 0 = 不回}
 ##   basic     人物的基本攻击(普攻), 必填: {"combo_hold", "ground", "air"}
+##             styles      可选，按基础职业 id 替换整套 ground、air、dash（单段），转职继承。坏的一套整体回退。
+##                         heavy 是没有指令时的地面重击，finisher 替代第二段后的重击，charged 为长按版本。
+##                         每段可写 magic / pull（改成拉近）、color、strafe（上下走射，0~1）；
+##                         shot={speed, range, targets=1, next=100, shape=arrow/rivet}，射速、距离、最多命中数、后续伤害百分比。
+##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
 ##             recovery_cancel  可选(任务 68): 后摇取消的开关。true(不写时的默认)= 普攻 / 技能的动作过了取消点(cancel_from)之后按方向就走、双击就跑
 ##                                   (见 Player._tick_recovery); false = 和以前一样, 动作必须播完
@@ -240,7 +245,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 接下一段 / 强制接技能 / 后摇取消共用; 空中攻击只有后摇取消用得上)
-const BASIC_KEYS := ["anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
+const BASIC_KEYS := ["shot", "strafe", "magic", "pull", "color", "steady", "cost", "anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
 const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
@@ -258,7 +263,7 @@ const MAX_COMMAND_STEPS := 4
 ## 指令里相邻两步(最后一个方向到按键也算)最多隔几秒
 const DEFAULT_COMMAND_WINDOW := 0.3
 ## 指令里能当步骤的键(技能栏的 skill_N 也行, 另算): 攻击 / 跳跃 / 重击。重击是任务 66 加的第二个攻击键(手柄的习惯: x 轻攻击、y 重攻击),
-## 它自己没有别的功能——只用来对指令, 所以对上了一半的时候能等一步(见 Player._pending)
+## 重击先匹配指令，对上一半时能等一步(见 Player._pending)，无指令时可出职业重击
 const COMMAND_KEYS := ["attack", "jump", "heavy_attack"]
 ## 一条指令一共最多几步(方向一步算一个)
 const MAX_COMMAND_SEQUENCE := 6
@@ -269,6 +274,15 @@ static var _skills: Dictionary = {}   ## id -> SkillDef(顺序 = 配置里的顺
 static var _starter: Dictionary = {}
 static var _start_sp := 0
 ## 人物的基本攻击: 地面连击的每一段(配置里的顺序)和空中攻击; 连击的一段播完之后多久之内还能接着连
+class Style:
+	var ground: Array[AttackDef] = []
+	var air: AttackDef
+	var dash: AttackDef
+	var heavy: AttackDef
+	var finisher: AttackDef
+	var charged: AttackDef
+
+static var _styles: Dictionary[String, Style] = {}
 static var _basic_ground: Array[AttackDef] = []
 static var _basic_air: AttackDef = null
 static var _combo_hold := 0.0
@@ -324,6 +338,7 @@ static func _fail(msg: String) -> void:
 static func _reset() -> void:
 	_skills.clear()
 	_starter.clear()
+	_styles.clear()
 	_start_sp = 0
 	_reset_rule = {}
 	_basic_ground.clear()
@@ -994,7 +1009,7 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
@@ -1028,6 +1043,56 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 			_fail("basic.air 不是一个对象: '%s'" % str(air))
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 	_parse_dash(v.get("dash", null), frames)
+	_parse_styles(v.get("styles", {}), frames)
+
+static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
+	_styles.clear()
+	if not rows is Dictionary:
+		_fail("basic.styles 必须按基础职业配置")
+		return
+	for id: String in rows:
+		var where := "basic.styles." + id
+		if JobDB.stage(id) != 1 or not rows[id] is Dictionary:
+			_fail(where + " 需要基础职业和招式表")
+			continue
+		var before := errors.size()
+		var raw: Dictionary = rows[id]
+		_check_keys(raw, ["ground", "air", "dash", "heavy", "finisher", "charged"], where)
+		var kit := Style.new()
+		var ground: Variant = raw.get("ground")
+		if not ground is Array or ground.is_empty():
+			_fail(where + ".ground 需要至少一段")
+			continue
+		for i in ground.size():
+			if ground[i] is Dictionary:
+				kit.ground.append(_parse_step(ground[i], "%s.ground[%d]" % [where, i], DEFAULT_ANIM, frames))
+			else:
+				_fail(where + ".ground 需要招式对象")
+		for slot: String in ["air", "dash", "heavy", "finisher", "charged"]:
+			var heavy := slot not in ["air", "dash"]
+			if heavy and not raw.has(slot):
+				continue
+			var path := where + "." + slot
+			if not raw.get(slot) is Dictionary:
+				_fail(path + " 需要招式对象")
+				continue
+			var anim := DEFAULT_AIR_ANIM if slot == "air" else DEFAULT_DASH_ATTACK_ANIM
+			var move := _parse_step(raw[slot], path, DEFAULT_ANIM if heavy else anim, frames)
+			move.heavy = heavy
+			kit.set(slot, move)
+		if kit.finisher != null and (kit.heavy == null or kit.ground.size() < 2):
+			_fail(where + ".finisher 需要第二段与重击")
+		if kit.charged != null:
+			var bar := JobDB.special(id)
+			if kit.heavy == null or kit.charged.active_from <= kit.heavy.active_from or kit.charged.charge_cost <= 0 or bar == null or kit.charged.charge_cost > bar.max:
+				_fail(where + ".charged 需要更晚出手且消耗在能力条范围内")
+		if errors.size() == before:
+			_styles[id] = kit
+
+static func style(id: String) -> Style:
+	ensure_loaded()
+	var jobs := JobDB.line(id)
+	return _styles.get(jobs[0].id) if not jobs.is_empty() else null
 
 ## 冲刺 / 跑攻(basic.dash, 可以不写 = 人物不会冲刺): 不写、或者不是一个对象时没有冲刺;
 ## 写了就是个开关, 里面写坏的值换成能用的(跑攻的动作缺了 / 写坏了用 AttackDef 的默认值), 游戏还能跑
@@ -1106,12 +1171,52 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 		a.fx = ArtFx.parse(raw["fx"], "%s 的 fx" % where, _fail)
 	if raw.has("sound"):
 		a.sound = AudioDB.parse_sound(raw["sound"], "%s 的 sound" % where, _fail)
+	a.magic = _flag(raw.get("magic", false), where + ".magic")
+	a.hook = _flag(raw.get("pull", false), where + ".pull")
+	a.strafe = _number(raw.get("strafe", 0), where + ".strafe", 0)
+	if a.strafe > 1.0:
+		_fail(where + ".strafe 超过 1")
+		a.strafe = 0.0
+	if raw.has("color"):
+		if raw.color is String and raw.color.is_valid_html_color():
+			a.fx_color = Color(raw.color)
+		else:
+			_fail(where + ".color 需要颜色")
+	if raw.has("shot"):
+		_parse_basic_shot(a, raw.shot, where + ".shot")
+	if raw.has("steady") or raw.has("cost"):
+		if (raw.has("cost") and not where.ends_with(".charged")) or (raw.has("steady") and not where.ends_with(".heavy")):
+			_fail(where + " 只有 heavy 可写 steady、charged 可写 cost")
+		a.steady = _whole(raw.get("steady", 0), where + ".steady", 0)
+		a.charge_cost = _whole(raw.get("cost", 0), where + ".cost", 0)
 	# 取消点: 不能比判定窗口关得早(接下一段 / 取消后摇都会掐掉这一段的判定)
 	a.cancel_from = _non_negative(raw.get("cancel_from", a.active_to), "%s 的 cancel_from" % where, a.active_to)
 	if a.cancel_from < a.active_to:
 		_fail("%s 的 cancel_from(%.2f) 不能早于 to(%.2f): 接下一段 / 取消后摇会掐掉这一下的判定" % [where, a.cancel_from, a.active_to])
 		a.cancel_from = a.active_to
 	return a
+
+static func _parse_basic_shot(a: AttackDef, shot: Variant, where: String) -> void:
+	if not shot is Dictionary:
+		_fail(where + " 需要飞行物配置")
+		return
+	_check_keys(shot, ["speed", "range", "targets", "next", "shape"], where)
+	if shot.has("shape"):
+		if shot.shape in ["arrow", "rivet"]:
+			a.shot_shape = shot.shape
+		else:
+			_fail(where + ".shape 需要 arrow 或 rivet")
+	var speed := _number(shot.get("speed"), where + ".speed", 0)
+	var reach := _number(shot.get("range"), where + ".range", 0)
+	if speed <= 0.0 or reach <= 0.0:
+		_fail(where + " 的射速和射程必须大于零")
+		return
+	a.kind = AttackDef.Kind.SHOT
+	a.shot_speed = speed
+	a.range = reach
+	a.shot_targets = _whole(shot.get("targets", 1), where + ".targets", 1)
+	a.next_damage = _whole(shot.get("next", 100), where + ".next", 0)
+	a.pierce = a.shot_targets > 1
 
 ## v 是不是一个 >= 0 的数(bool 不算); 不是就记一条错误并返回 fallback
 static func _non_negative(v, where: String, fallback: float) -> float:

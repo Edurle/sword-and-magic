@@ -928,6 +928,12 @@ func _sync_special_bar() -> void:
 	_special_bar.translated = true
 	_special_bar.glow_when_full = true
 	_special_bar.marks = gauge.marks()
+	# 定弦按强化箭的花费分格，不额外加一行按钮。
+	var kit := SkillDB.style(player.class_id)
+	if kit != null and kit.charged != null:
+		for threshold in range(kit.charged.charge_cost, int(gauge.max), kit.charged.charge_cost):
+			_special_bar.marks.append(float(threshold) / gauge.max)
+		_special_bar.shot_cost = kit.charged.charge_cost
 	_special_bar.set_stats(floori(player.special), int(player.max_special))
 
 func _vital_bar(parent: Control, caption: String, color: Color, key := "") -> VitalsBar:

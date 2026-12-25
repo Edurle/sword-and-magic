@@ -103,7 +103,7 @@ func update_field(game: Game) -> void:
 		var read := game.run != null and game.run.read_ledger
 		if i == 4 and not read:
 			target = "ledger"
-		_put(FirstChapter.room_title(i), FirstChapter.opening_hint(i, d.cleared.has(d.cell), read), i + 1, 6, null, I18n.t("Read ledger") if target == "ledger" else "")
+		_put(FirstChapter.room_title(i), FirstChapter.opening_hint(i, d.cleared.has(d.cell), read, game.player), i + 1, 6, null, I18n.t("Read ledger") if target == "ledger" else "")
 	elif id in FirstChapter.STOPS and game.guide != null and game.guide.dungeon == d.def and d.cell in [d.layout.start_cell, d.layout.boss_cell]:
 		var boss := MonsterDB.monster(d.def.boss)
 		if boss == null:

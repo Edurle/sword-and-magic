@@ -4795,3 +4795,157 @@ func _test_cast_ui() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and I18n.t("is casting") == "is casting", "CAST UI: the real tables and the language are back")
+
+## 用真按键和飞行时间检查职业差异，木桩只关掉 AI，受到的伤害、击退与浮空用实战结算。
+func _kit_room(job: String) -> Node2D:
+	Game.new_class = job
+	var main := await _spawn_main()
+	_pacify(main)
+	var p := _player(main)
+	p.global_position = _at(main, Vector2(220, 460))
+	p.facing = 1
+	p.accuracy = 100
+	p.crit_rate = 0
+	p.magic_crit_rate = 0
+	return main
+
+func _kit_target(main: Node2D, distance: int, depth := 0) -> Monster:
+	var m := _spawn_monster(main, "slime", Vector2(220 + distance, 460 + depth))
+	m.facing = -1
+	m.max_hp = 5000
+	m.hp = m.max_hp
+	return m
+
+func _test_professions() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _kit_room("archer")
+	var p := _player(main)
+	var far := _kit_target(main, 515)
+	var mid := _kit_target(main, 392)
+	var near := _kit_target(main, 260)
+	var side := _kit_target(main, 168, 108)
+	var casts: Array[String] = []
+	p.skill_cast.connect(func(def: SkillDef, _rank: int, _heal: int) -> void: casts.append(def.id))
+	var hits: Array[int] = []
+	var battle: BattleSpace = main.get_node("Battle")
+	battle.hit_landed.connect(func(_a: Entity, _t: Entity, _h: Hitbox, damage: int) -> void: hits.append(damage))
+	_check(p.basic_combo.size() == 3 and p.basic_combo[0].shot_shape == "arrow" and p.dash_attack.kind == AttackDef.Kind.SHOT and p.air_slash.kind == AttackDef.Kind.SHOT and SkillDB.style("hawk_eye") == SkillDB.style("archer") and SkillDB.style("swordsman") == null, "KIT: ranged basics on ground, dash and jump, inherited by Hawk Eye only")
+	var bar: VitalsBar = main.get_node("HUD")._special_bar
+	_check(bar != null and bar.marks.size() == 2 and is_equal_approx(bar.marks[0], 1.0 / 3.0) and is_equal_approx(bar.marks[1], 2.0 / 3.0) and FirstChapter.opening_hint(1, false, false, p).contains(SkillDB.action_key("heavy_attack")), "KIT: two Aim thresholds and a bound heavy key in the nursery")
+	await _tap("attack")
+	await _step(4)
+	_check(hits.is_empty() and is_zero_approx(p.special), "KIT: an arrow must travel before it can hit, waiting gives no Aim")
+	await _tap("attack")
+	await _tap("attack")
+	await _step(51)
+	_check(hits.size() == 4 and near.hp < 5000 and mid.hp < 5000 and far.hp == 5000 and side.hp == 5000 and is_equal_approx(p.special, 15), "KIT: the third arrow hits two in a line, never a third or the next lane, +5 only once per arrow  %s %s" % [hits, p.special])
+	_check(hits.size() == 4 and hits[3] < hits[2] and absi(hits[3] - roundi(hits[2] * 0.7)) <= 1, "KIT: second victim takes 70 percent")
+	await _tap("heavy_attack")
+	await _step(43)
+	_check(is_equal_approx(p.special, 30) and hits.size() == 5 and bar.caption_text().contains(SkillDB.action_key("heavy_attack")), "KIT: a planted tap earns fifteen and shows the current heavy key  %s" % p.special)
+	Input.action_press("heavy_attack")
+	await _step(30)
+	_check(is_equal_approx(p.special, 30) and hits.size() == 5, "KIT: drawing past the tap time does not pay early")
+	await _step(18)
+	Input.action_release("heavy_attack")
+	await _step(20)
+	_check(is_equal_approx(p.special, 10) and hits.size() == 8 and far.hp < 5000 and side.hp == 5000 and hits[5] > hits[4], "KIT: fully drawn shot spends twenty once, reaches three and cannot refund itself  %s %s" % [hits, p.special])
+	p.gain_special(10)
+	Input.action_press("heavy_attack")
+	await _step(20)
+	p.take_hit(near, Hitbox.new(near, AttackDef.new()))
+	Input.action_release("heavy_attack")
+	await _step(52)
+	_check(is_equal_approx(p.special, 20) and hits.size() == 8, "KIT: interruption before release costs nothing")
+	p.global_position = _at(main, Vector2(220, 460))
+	p.facing = 1
+	await _tap("heavy_attack")
+	Input.action_press("move_down")
+	await _step(10)
+	Input.action_release("move_down")
+	await _step(36)
+	_check(is_equal_approx(p.special, 25) and hits.size() == 9, "KIT: releasing a charged draw early while moving fires the tap with no steady bonus  %s" % p.special)
+	var start := p.global_position
+	await _tap("attack")
+	await _step(5)
+	Input.action_press("move_up")
+	await _step(11)
+	Input.action_release("move_up")
+	_check(start.y - p.global_position.y > 40 and p.state == Entity.State.ATTACK and hits.size() == 10, "KIT: sidestepping does not cancel a bow shot or bend its flight")
+	await _tap("skill_1")
+	await _step(38)
+	_check(casts == ["flying_blade"] and p.special == 30.0, "KIT: chain the starting skill without extra Aim from casting or skill hits")
+	await _drop(main)
+	main = await _kit_room("warrioress")
+	p = _player(main)
+	near = _kit_target(main, 146)
+	mid = _kit_target(main, 170)
+	await _tap("attack")
+	await _tap("attack")
+	await _tap("heavy_attack")
+	await _step(27)
+	_check(near.global_position.x < _at(main, Vector2(366, 460)).x and p.special == 20 and mid.hp < 5000, "KIT: second axe hit hooks, both enemies together award only ten Will per swing")
+	await _step(17)
+	_check(near.is_airborne() and p.special == 20 and p.attack_def != null and p.attack_def.heavy, "KIT: axe heavy buffered after the hook launches and awards no Will")
+	await _step(80)
+	await _tap("heavy_attack")
+	_check(p.attack_def != null and p.attack_def.heavy and p.attack_def.launch == 0, "KIT: raw heavy does not get the launch")
+	await _drop(main)
+	main = await _kit_room("steamwright")
+	p = _player(main)
+	near = _kit_target(main, 375)
+	await _tap("attack")
+	await _tap("attack")
+	await _step(14)
+	await _tap("attack")
+	await _step(38)
+	var fired := 5000 - near.hp
+	_check(fired > 0 and p.special == 0 and p.basic_combo[0].shot_shape == "rivet" and p.basic_combo[1].kind == AttackDef.Kind.SHOT and p.basic_combo[2].kind == AttackDef.Kind.MELEE, "KIT: two ranged rivets, third hit stays close, no heat")
+	await _step(29)
+	p.global_position = near.global_position - Vector2(100, 0)
+	await _tap("attack")
+	await _tap("attack")
+	await _step(14)
+	await _tap("attack")
+	await _step(40)
+	_check(5000 - near.hp > 2 * fired and p.special == 0, "KIT: the mechanical punch rewards closing in")
+	await _step(16)
+	await _tap("attack")
+	await _tap("skill_1")
+	await _step(23)
+	_check(p.special == 20, "KIT: a buffered opening Steam Bolt raises temperature once")
+	await _drop(main)
+	main = await _kit_room("sorceress")
+	p = _player(main)
+	_check(p.basic_combo[0].magic and p.basic_combo[1].magic and p.basic_combo[2].magic and p.air_slash.magic and p.air_slash.kind == AttackDef.Kind.SHOT and p.dash_attack.magic, "KIT: staff combo and airborne star use magic")
+	await _tap("attack")
+	await _step(10)
+	_check(p.sigil_count() == 0, "KIT: a staff beat does not create a sigil")
+	await _tap("attack")
+	await _step(10)  # 相邻各 0.2 秒，总计 0.4 秒
+	await _tap("heavy_attack")
+	await _step(27)
+	_check(p.sigil_count() == 1 and p.skills.is_learned("fire_ball"), "KIT: two 0.2s intervals still chain a fireball and one sigil")
+	_check(p.skills.forget("fire_ball") and FirstChapter.opening_hint(1, false, false, p) == FirstChapter.opening_hint(1, false, false), "KIT: forgetting Fireball restores the ordinary room hint")
+	await _drop(main)
+	main = await _kit_room("sorceress")
+	p = _player(main)
+	await _tap("attack")
+	await _tap("attack")
+	await _tap("heavy_attack")
+	await _tap("heavy_attack")
+	await _step(24)
+	_check(p.sigil_count() == 1, "KIT: an extra tap on the last key cannot demote a buffered Fireball to Heavy Strike")
+	await _drop(main)
+	var rows: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	rows.basic.styles.archer.ground[0].shot.speed = -1
+	rows.basic.styles.archer.ground[1].strafe = 2
+	rows.basic.styles.archer.charged.cost = 61
+	rows.basic.styles.archer.mistyped = {}
+	SkillDB._reset()
+	SkillDB._parse(rows)
+	_check(SkillDB._styles.has("warrioress") and not SkillDB._styles.has("archer") and _reports(SkillDB.errors, ".shot.speed") and _reports(SkillDB.errors, ".strafe") and _reports(SkillDB.errors, ".charged") and _reports(SkillDB.errors, "mistyped"), "KIT: malformed projectile, draw, strafe and key reject only the affected style")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	Game.dev_mode = dev

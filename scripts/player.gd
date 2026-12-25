@@ -35,12 +35,14 @@ extends Entity
 ## HP / MP、增益、特殊能力条、魔法纹章不存: 读档时回满 / 清掉(重生也一样, 见 reset); 冷却读档时清掉、重生时带着走(见 SkillBook)
 ##
 ## 普通攻击(和 DNF 一样): 连按攻击键打地面连击, 攻击中按下的键缓冲着, 当前段到了 cancel_from 就接下一段, 最后一段击倒;
+## basic.styles 换职业或读档后按基础职业取，普攻首个有效命中回一次 basic；重击不回，定弦例外。
+## 普攻可缓冲本职业起手技或地面重击。走射只允许纵移，强化重击在释放时付费，中断不扣。
 ## 一段播完 combo_hold 秒之内再按还能接着连。空中攻击只有一下。数据在 skills.json 的 basic 里(SkillDB)。
 ## 冲刺 / 跑攻(和 DNF 一样): 地面上双击并按住左 / 右方向键就冲刺(跑动状态 + 冲刺的速度, 纵深不能改), 松开 / 按反方向就停;
 ## 冲刺中按攻击键是跑攻(不看指令), 按跳跃键是前冲跳跃(冲刺不断)。出手 / 受击 / 锁输入都结束冲刺(见 _tick_dash)。
 ## 跑攻是连击之外的一段基本攻击: 连击归零, 能强制接技能, 它里面按的攻击键接着打连击的第一段(配置 basic.dash)
-## 指令(搓招): 一串步骤——点按方向键、再按攻击 / 跳跃 / 重击 / 技能栏的键, 键也能出现在中间(attack+attack+heavy_attack), 放出配了这条指令的技能
-## (不用放上技能栏, 见 _try_command)。重击键(heavy_attack, 任务 66)自己没有别的功能: 按下的键对上了一半——既是重击、又是更长的指令的开头——的时候先等一步(_pending)。
+## 指令(搓招): 相邻两键不能超过 commands.window。一串步骤——点按方向键、再按攻击 / 跳跃 / 重击 / 技能栏的键, 键也能出现在中间(attack+attack+heavy_attack), 放出配了这条指令的技能
+## (不用放上技能栏, 见 _try_command)。重击键(heavy_attack)优先匹配指令，否则按职业出重击。 按下的键对上了一半——既是重击、又是更长的指令的开头——的时候先等一步(_pending)。
 ## 搓出来的技能有奖励(和 DNF 一样): 扣完 MP 回消耗的百分之几(skills.json 的 commands.refund, 见 _cast_skill), 技能栏放的不回。
 ## 设置里能关掉指令输入(Settings 的 commands, 免得误触): 关着的时候指令对不上号, 那几个键退回原本的功能(见 _command_skill)
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了能取消普攻的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
@@ -119,7 +121,7 @@ signal cooldowns_reset(count: int)
 const PICKUP_RANGE := Vector2(192.0, 110.0)
 ## 方向键的动作(指令里记的就是它们)
 const DIR_ACTIONS := ["move_left", "move_right", "move_up", "move_down"]
-## 按下了之后自己没有别的功能的键(只用来对指令): 对上了一半的时候可以等一步, 见 _try_command。攻击 / 跳跃 / 技能栏的键有自己的功能, 不能延迟
+## 优先匹配指令的键: 对上了一半的时候可以等一步, 见 _try_command。攻击 / 跳跃 / 技能栏的键有自己的功能, 不能延迟
 const WAIT_COMMAND_KEYS := ["heavy_attack"]
 
 ## 战意涨满了之后的两段(职业表 special 的 bloodthirst): 渴战 -> 虚弱; NONE = 都不在。过热另有 _overheat_left 记, 和这一套互斥(配置里不能都写)
@@ -214,6 +216,14 @@ var _sigils: Array[Dictionary] = []
 ## 召出来的召唤物, 按召出来的先后(Summon); 到时间 / 死了的留在里面, 用的时候跳过
 var _summons: Array[Summon] = []
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
+var _style: SkillDB.Style
+var _starter_move := ""
+## 连按太快时只多留一个末段，避免第一段内的第三键吞掉第二段。
+var _third_button := ""
+var _heavy_queued := false
+var _tap_shot: AttackDef
+var _steady_time := 0.0
+const STEADY_TIME := 0.30
 var _basic_base: Array[AttackDef] = []
 var _air_base: AttackDef = null
 var _dash_base: AttackDef = null
@@ -440,6 +450,11 @@ func _refresh_stats() -> void:
 		element_resist[ItemDB.ELEMENTS[i]] = ItemDB.element_stat(s, i, true)
 	# 属性攻击(任务 82): 装备 / 被动 / 特性 / 增益给的, 打出去的攻击都带上它们(Hitbox.elements)
 	attack_elements = _collect_attack_elements()
+	_style = SkillDB.style(class_id)
+	_basic_base = _style.ground if _style != null else SkillDB.basic_steps()
+	_air_base = _style.air if _style != null else SkillDB.basic_air()
+	_dash_base = _style.dash if _style != null and SkillDB.has_dash() else SkillDB.basic_dash()
+	_starter_move = SkillDB.starter(JobDB.line(class_id)[0].id) if _style != null else ""
 	basic_combo.clear()
 	for base in _basic_base:
 		basic_combo.append(_timed(base))
@@ -777,6 +792,13 @@ func _on_cast_finished(_entity: Entity, _def: AttackDef) -> void:
 ## 持续区域挂在那块场地的 Arena 下面画在地面上面、实体下面); 召唤物记在 _summons 里:
 ## 同一个技能同时最多 max 只, 超过时最早召的那只消失(见 Summon)
 func _release(seg: AttackDef) -> void:
+	if seg.heavy:
+		if input_locked or not spend_special(seg.charge_cost):
+			return
+		if seg.steady > 0:
+			# 每次出手单独记下回复量；飞行途中走动不影响这一箭。
+			seg = seg.duplicate()
+			seg.steady = int(_special_gain.get("basic", 0)) + (seg.steady if _steady_time >= STEADY_TIME else 0)
 	if seg.kind != AttackDef.Kind.SUMMON:
 		super(seg)   # 飞行物 / 持续区域
 		return
@@ -1110,8 +1132,11 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		return
 	if attacker == self:
 		gain_special(float(_special_gain.get("hit", 0.0)))
-		if hitbox.def.skill == "":
-			gain_special(float(_special_gain.get("basic", 0.0)))
+		if hitbox.def.skill == "" and hitbox.landed_count <= 1:
+			if not hitbox.def.heavy:
+				gain_special(float(_special_gain.get("basic", 0.0)))
+			elif hitbox.def.steady > 0:
+				gain_special(hitbox.def.steady)
 		if target != self and target.is_dead():
 			gain_special(float(_special_gain.get("kill", 0.0)))
 	elif target == self:
@@ -1243,9 +1268,13 @@ func _queue_inputs() -> void:
 	if input_locked or is_dead():
 		_attack_queued = false
 		_queued_skill = null
+		_heavy_queued = false
 		_pending = {}
 		return
 	var t := _now()
+	# 窗口按相邻两次按键算。第三下落在 0.3 秒以外，只要每一拍都跟上就能接。
+	if not _presses.is_empty() and _since(float(_presses.back()["time"])) > SkillDB.command_window():
+		_presses.clear()
 	var before := _presses.size()
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
@@ -1259,8 +1288,8 @@ func _queue_inputs() -> void:
 	if _presses.size() != before:
 		# 这一阵有新按下的: 之前等着的那个不等了——接着按的键在下面 / _use_button 里重新对指令, 点一下方向的到时间也不要了(见 _use_pending_command)
 		_pending = {}
-	# 指令只看最近 window 秒里按的, 太旧的扔掉(列表不会一直变长)
-	while not _presses.is_empty() and _since(float(_presses[0]["time"])) > SkillDB.command_window():
+	# 连续输入只保留最长指令所需的按键。
+	while _presses.size() > SkillDB.MAX_COMMAND_SEQUENCE:
 		_presses.pop_front()
 	if _in_basic_step():
 		# 普攻 / 跑攻的一段里: 技能栏的键 / 跳跃键 / 重击键对上了学了强制(或者不用学强制就能取消)的技能(那一格 / 指令)就缓冲它, 到了 cancel_from 强制取消这一下
@@ -1270,24 +1299,37 @@ func _queue_inputs() -> void:
 		if Input.is_action_just_pressed("jump"):
 			_queue_skill("jump")
 		if Input.is_action_just_pressed("heavy_attack"):
-			_queue_skill("heavy_attack")
+			if not _queue_skill("heavy_attack") and _can_heavy():
+				if _style.finisher != null and _combo_step == 0 and _attack_queued:
+					_third_button = "heavy_attack"
+					return
+				_attack_queued = false
+				_queued_skill = null
+				_heavy_queued = true
 	if Input.is_action_just_pressed("attack"):
 		# 普攻 / 跑攻的一段里, 攻击键对上了学了强制的技能的指令 -> 缓冲那个技能; 不然(一直是这样)缓冲成接着打
 		if not (_in_basic_step() and _queue_skill("attack")):
+			if _style != null and _in_basic_step() and _combo_step == 0 and _attack_queued:
+				_third_button = "attack"
 			_attack_queued = true
 			_queued_skill = null
+			_heavy_queued = false
 
 ## 现在是不是一段基本攻击还在播: 地面连击的一段, 或者跑攻(技能的动作、空中攻击不算): 这一段里缓冲的按键到了 cancel_from 才接
 func _in_basic_step() -> bool:
 	return state == State.ATTACK and (_combo_step >= 0 or _dash_hit)
 
+## 起手技随基础职业，换栏不丢失，其他职业学同一技能不获益。
+func can_chain_starter(def: SkillDef) -> bool:
+	return _starter_move != "" and def.id == _starter_move
+
 ## 这个技能能不能从普攻 / 跑攻的一段里强制接出来: 学了它的强制, 或者它自己写了 cancel(不用学强制, 任务 66: 收招用的指令)
 func _can_cancel_into(def: SkillDef) -> bool:
-	return skills.is_forced(def.id) or def.free_cancel
+	return can_chain_starter(def) or skills.is_forced(def.id) or def.free_cancel
 
 ## 普攻 / 跑攻的一段里按下了按键 button(技能栏第 slot 格 / jump / heavy_attack / attack): 先看它对不对得上一条指令, 再看技能栏那一格。
 ## 是能取消普攻的技能(学了强制 / 自己写了 cancel)、现在又放得出来(冷却好了、MP 和特殊能力够)就缓冲它, 替换掉之前缓冲的按键(最近的按下优先)。
-## 对上了指令的记下来: 放出来的时候算指令放的(回 MP, 见 _cast_skill)。
+## 对上了指令的记下来: 放出来的时候算指令放的(回 MP, 见 _cast_skill)。重复末键不会用短指令覆盖长指令。
 ## 重击键对上了一半(还是更长的指令的开头)的先等一步(见 _pending), 不缓冲。
 ## 返回有没有缓冲 / 在等; 没有的话这个键照它原本的功能来
 func _queue_skill(button: String, slot := -1) -> bool:
@@ -1297,6 +1339,10 @@ func _queue_skill(button: String, slot := -1) -> bool:
 	if def == null and slot >= 0:
 		var id := skills.slot_skill(slot)
 		def = SkillDB.skill(id) if id != "" and skills.is_learned(id) else null
+	# 顿帧中多点一下相同的收尾键，已完整输入的长指令优先于较短指令。
+	if by_command and _queued_skill != null and _queued_by_command and button == _queued_skill.command_key:
+		if def.command_steps.size() < _queued_skill.command_steps.size():
+			return true
 	if def != null and _command_waits(button, def):
 		_pending = {"def": def, "time": _now()}
 		_attack_queued = false
@@ -1304,6 +1350,7 @@ func _queue_skill(button: String, slot := -1) -> bool:
 	if def == null or not _can_cancel_into(def) or not _is_ready(def):
 		return false
 	_attack_queued = false
+	_heavy_queued = false
 	_queued_skill = def
 	_queued_by_command = by_command
 	return true
@@ -1320,6 +1367,13 @@ func _is_ready(def: SkillDef) -> bool:
 ## 受击 / 倒地 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直 / 倒地里按的攻击键也不留给恢复之后)。
 ## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
 func _use_queued() -> void:
+	if _heavy_queued:
+		if _in_basic_step() and (hitstop > 0.0 or attack_time < attack_def.cancel_from):
+			return
+		_heavy_queued = false
+		if _in_basic_step() or state in [State.IDLE, State.MOVE]:
+			_start_heavy()
+		return
 	if _queued_skill != null:
 		var skill := _queued_skill
 		var by_command := _queued_by_command
@@ -1344,6 +1398,8 @@ func _use_queued() -> void:
 ## 受击 / 倒地 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直 / 倒地里按的攻击键也不留给恢复之后)。
 ## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
 func _attack_over() -> void:
+	if not _in_basic_step() or not _attack_queued or _queued_skill != null:
+		_third_button = ""
 	if is_disabled() or is_dead():
 		_combo_step = -1
 		_combo_live = false
@@ -1372,6 +1428,9 @@ func _tick_combo() -> void:
 		return
 	_attack_queued = false
 	_start_step(_combo_step + 1)
+	_attack_queued = _third_button == "attack"
+	_heavy_queued = _third_button == "heavy_attack"
+	_third_button = ""
 
 ## 按了攻击键(不是指令): 冲刺中打跑攻, 地面上打连击, 空中砍一下(空中攻击 / 跑攻都不算连击)。
 ## 上一次是连击的一段、它播完不到 combo_hold 秒、后面还有段: 接着打下一段; 不然从第一段打起
@@ -1406,6 +1465,53 @@ func _start_step(step: int) -> void:
 	else:
 		start_attack(basic_combo[step])
 
+func _can_heavy() -> bool:
+	return _style != null and _style.heavy != null and not is_airborne() and not is_overheated() and not input_locked
+
+## 重击走原有出手、打断与判定。第二段后的专属收招也受连击保留时间限制。
+func _start_heavy() -> void:
+	if not _can_heavy() or (state == State.ATTACK and not _in_basic_step()):
+		return
+	var move := _style.heavy
+	if _style.finisher != null and _combo_step == 1 and (_combo_live or _since(_combo_ended_at) <= SkillDB.combo_hold()):
+		move = _style.finisher
+	_tap_shot = null
+	if _style.charged != null and special >= _style.charged.charge_cost and Input.is_action_pressed("heavy_attack"):
+		_tap_shot = _timed(move)
+		move = _style.charged
+	_steady_time = 0.0
+	_combo_step = -1
+	_combo_live = false
+	_dash_hit = false
+	_attack_queued = false
+	_face_input()
+	if state == State.ATTACK:
+		chain_attack(_timed(move))
+	else:
+		start_attack(_timed(move))
+
+## 转身不改变已离手的射线。松开重击或凝神跌破门槛时改为普通箭，保留已经拉弓的时间。
+func _tick_attack(delta: float) -> void:
+	if _next_segment == 0 and attack_def.charge_cost > 0 and _tap_shot != null:
+		if not Input.is_action_pressed("heavy_attack") or special < attack_def.charge_cost:
+			var elapsed := minf(attack_time, _tap_shot.active_from)
+			attack_def = _tap_shot
+			_segments[0] = attack_def
+			attack_time = elapsed
+			_tap_shot = null
+	var side := 0.0
+	if attack_def.strafe > 0 and not input_locked and not is_rooted() and not is_airborne():
+		side = Input.get_axis("move_up", "move_down") * move_speed * attack_def.strafe
+		if is_confused():
+			side = -side
+	if attack_def.heavy and _next_segment == 0:
+		_steady_time = _steady_time + delta if is_zero_approx(side) and knockback.is_zero_approx() else 0.0
+	super(delta)
+	if state == State.ATTACK and not is_airborne():
+		velocity.y = side
+		if attack_def.kind == AttackDef.Kind.SHOT and attack_def.lunge > 0 and attack_time >= attack_def.active_from and attack_time < attack_def.active_to:
+			velocity.x = attack_def.lunge * facing
+
 ## 按着的左右方向转身: 连击的下一段 / 强制接出的技能可以换个方向打(和 DNF 一样)
 func _face_input() -> void:
 	var x := Input.get_axis("move_left", "move_right")
@@ -1413,7 +1519,7 @@ func _face_input() -> void:
 		facing = 1 if x > 0.0 else -1
 
 ## 按下了按键 button(attack / jump / heavy_attack / skill_N): 冲刺中的攻击键直接是跑攻(不看指令); 别的先看是不是某个学了的技能的指令, 是就放那个技能;
-## 不是指令、或者指令没放出来(冷却中 / 现在动不了手), 这个键照它原本的功能来: 普攻 / 跳 / 技能栏第 slot 格。重击键自己没有别的功能(只用来对指令)
+## 不是指令、或者指令没放出来(冷却中 / 现在动不了手), 这个键照它原本的功能来: 普攻 / 跳 / 技能栏第 slot 格。重击键没有指令时看职业
 func _use_button(button: String, slot := -1) -> void:
 	if button == "attack" and is_dashing() and not is_airborne():
 		# 冲刺中按攻击键一定是跑攻(和 DNF 一样, →→+X 留给了跑攻): 不看指令
@@ -1427,7 +1533,7 @@ func _use_button(button: String, slot := -1) -> void:
 		"jump":
 			jump()
 		"heavy_attack":
-			pass
+			_start_heavy()
 		_:
 			try_cast(slot)
 
@@ -1581,6 +1687,8 @@ func _tick_recovery() -> void:
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
 			_recover_press = true
+	if attack_def != null and attack_def.strafe > 0.0 and is_zero_approx(Input.get_axis("move_left", "move_right")):
+		return   # 上下慢移本身不打断走射
 	if not _recover_press or not SkillDB.recovery_cancel() or input_locked or is_rooted():
 		return
 	if attack_def == null or is_casting() or attack_time < attack_def.cancel_from or not _dir_held():
@@ -1628,6 +1736,10 @@ func reset(pos: Vector2) -> void:
 	_combo_live = false
 	_attack_queued = false
 	_queued_skill = null
+	_third_button = ""
+	_heavy_queued = false
+	_tap_shot = null
+	_steady_time = 0.0
 	_presses.clear()
 	_pending = {}
 	_dash_key = ""

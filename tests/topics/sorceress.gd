@@ -559,7 +559,7 @@ func _test_sorceress_elements() -> void:
 	var took := player.apply_ailment({"kind": "frost", "chance": 100.0, "time": 5.0}, player)
 	var names: Array = player.statuses().map(func(s: Dictionary) -> String: return str(s["name"]))
 	_check(took and player.has_ailment("frost") and is_equal_approx(player.move_speed, walk - CharacterDB.move_speed() * 0.3) and is_equal_approx(player.attack_speed, quick - 0.3)
-		and is_equal_approx(player.basic_combo[0].duration, SkillDB.basic_steps()[0].duration / (quick - 0.3)) and not player.is_disabled() and names.has("Frost"),
+		and is_equal_approx(player.basic_combo[0].duration, SkillDB.style("sorceress").ground[0].duration / (quick - 0.3)) and not player.is_disabled() and names.has("Frost"),
 		"ELEMENT EFFECT: Frost on the player - 30% slower, 30 points less attack speed, the basic attacks stretch with it; super armor does not keep it out, and it is listed among the statuses")
 	player.super_armor = false
 	player.cure_ailments("frost")

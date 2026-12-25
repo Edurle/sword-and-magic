@@ -289,6 +289,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				target.wake_up()   # 没打中也是挨了一下攻击: 睡着的照样醒(任务 83, 见 Entity.wake_up)
 				continue
 			landed = true
+			hitbox.landed_count += 1
 			if attacker.team == Entity.Team.PLAYER:
 				hits_dealt += 1
 				combo.add()

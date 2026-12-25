@@ -16,6 +16,8 @@ const TEXT_SIZE := 11
 const PAD := 7.0
 
 ## 左边的字: HP / MP, 或者特殊能力名字的英文原文
+## 职业条达到一箭的花费时提示当前重击键。
+var shot_cost := 0
 var caption := ""
 ## caption 是不是翻译键
 var translated := false
@@ -90,6 +92,8 @@ func caption_text() -> String:
 		return I18n.t("Bloodthirst")
 	if weak_left > 0.0:
 		return I18n.t("Weakened")
+	if shot_cost > 0 and value >= shot_cost:
+		return I18n.f("Hold %s · Pierce", [SkillDB.action_key("heavy_attack")])
 	return I18n.t(caption) if translated else caption
 
 ## 右边的 "现在 / 上限"(过热 / 渴战 / 虚弱中写还剩几秒)

@@ -573,7 +573,7 @@ func _show_tooltip(view: SkillSlot) -> void:
 		if force != null:
 			var learned := book.is_learned(force.id)
 			_row(I18n.t("Force Cancel"), I18n.t("Learned") if learned else I18n.t("Not learned"), UiKit.GOOD if learned else UiKit.HINT)
-		elif def.free_cancel:
+		elif def.free_cancel or (player != null and player.can_chain_starter(def)):
 			# 不用学强制就能取消普攻(配置里的 cancel, 任务 66: 收招用的指令)
 			_row(I18n.t("Force Cancel"), I18n.t("cancels basic attacks without the Force skill"), UiKit.GOOD)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0

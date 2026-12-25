@@ -710,6 +710,8 @@ func _test_sigils_config() -> void:
 	data["skills"].append({"id": "too_low", "name": "Too Low", "type": "attack", "icon": "res://icon.svg", "pos": [0, 8], "hits": [hit]})
 	_use_skills(data)
 	_check(SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "技能 'too_low' 的 pos (0, 8) 超出了技能树窗口(5 列 x 8 行)"), "SIGIL VALIDATION: the eighth row is as far as the tree goes - a ninth is reported  [%s]" % str(SkillDB.errors))
+	# 以下探针只保留自建的骑士和法师，不带四位真实职业的普攻定义。
+	data.basic.erase("styles")
 	# 天生具备的强力法术挂在一个没有魔法纹章的职业上: 进到那一档就学会了, 却永远放不出来
 	data["skills"] = [
 		{"id": "finale", "name": "Finale", "type": "attack", "icon": "res://icon.svg", "pos": [0, 0], "burst": true, "hits": [hit]},
@@ -1201,9 +1203,9 @@ func _test_will_config() -> void:
 	var plain := true
 	for id in ["swordsman", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright"]:
 		var one := JobDB.special(id)
-		plain = plain and one != null and one.bloodthirst == null and float(one.gain["basic"]) == 0.0
+		plain = plain and one != null and one.bloodthirst == null and float(one.gain["basic"]) == (5.0 if id in ["archer", "hawk_eye"] else 0.0)
 	_check(plain and JobDB.special("sorceress") == null and JobDB.sigils("sorceress") != null,
-		"WILL CONFIG: the other classes' gauges have no bloodthirst and no basic-attack gain - nothing changes for them (the sorceress still has no gauge at all, only sigils)")
+		"WILL CONFIG: other gauges have no bloodthirst and only the archer line gains five Aim from basics (the sorceress still has no gauge at all, only sigils)")
 	var job := JobDB.def("warrioress")
 	_check(job != null and job.is_base() and job.display_name == "Warrioress" and job.desc != "" and job.portrait != null and job.growth == {"str": 2.0, "vit": 1.0}
 		and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.next("warrioress").is_empty(),

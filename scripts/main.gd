@@ -209,6 +209,9 @@ func _cast_fx_of(def: AttackDef) -> Dictionary:
 ## 哪个实体放出了一段判定(人物 / 怪物 / 召唤物的都算, 见 BattleSpace.fx_released): 这一段自己配了特效(AttackDef.fx)的,
 ## 在出招的人身上放一次、跟着它的朝向翻。只播一遍的(序列帧 / Spine)播完自己没; 图活 time 秒(不写 0.4)
 func _on_fx_released(entity: Entity, def: AttackDef) -> void:
+	# 职业远程普攻没有近身判定；放箭 / 送出短铆时只播一次配置的出手声。
+	if def.kind == AttackDef.Kind.SHOT and def.skill == "" and entity is Player:
+		Sound.play_sound(def.sound, entity.global_position)
 	if def.fx.is_empty() or not is_instance_valid(entity):
 		return
 	ArtFx.spawn(fx_layer, entity.global_position, def.fx, entity.facing)

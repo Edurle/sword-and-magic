@@ -8,7 +8,7 @@ extends Hazard
 ##   - 伤害 / 命中率 / 暴击 / 等级压制 / 减益 / 异常状态按施放者算(Hitbox.attacker); 打中了让施放者顿帧(Hazard.freezes_caster)——人就在跟前
 ##   - 施放者的攻击作废(被打中 / 死了 / 中了控制 / 连击接下一段)、施放者离开场景树, 它当场没(Entity.cancel_attack / _exit_tree)
 ##   - 放它的人在顿帧时它也停着: 判定窗口是施放者动作时间轴上的一段
-## 画面是占位的: 判定框那一块按技能特效的颜色画出来, 窗口里渐渐淡掉。挂在房间 / 街区的 World 里, 和实体一起按纵深排序。
+## 人物的挥击由 Main 显示，方框只留给调试和没有画面的敌招。占位的判定框按技能特效颜色画出来, 窗口里渐渐淡掉。挂在房间 / 街区的 World 里, 和实体一起按纵深排序。
 ## 判定段写了自己的画面(AttackDef.visual, 任务 66)就换上它: 摆在它地上的范围的中心、地面上(要抬高 / 挪动在 visual 里写 offset);
 ## 窗口到了它留在原地自己播完(SkillFx 的收尾)
 
@@ -48,7 +48,7 @@ func _corners() -> PackedVector2Array:
 	return PackedVector2Array([Vector2(near, top), Vector2(far, top), Vector2(far, bottom), Vector2(near, bottom)])
 
 func _draw() -> void:
-	if not draws_placeholder():
+	if not draws_placeholder() or (caster is Player and battle != null and not battle.debug_draw):
 		return
 	var k := clampf(_left / _total, 0.0, 1.0)         # 窗口还剩几成: 刚放出来是 1, 越剩越淡
 	var c := def.fx_color

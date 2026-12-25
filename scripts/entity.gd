@@ -1362,6 +1362,10 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var dir := signf(global_position.x - attacker.global_position.x)
 	if dir == 0.0:
 		dir = attacker.facing
+	# 内勾走与推开相同的地形、霸体、硬直规则。已贴身时不拉到身后。
+	if def.hook:
+		var gap := maxf(0.0, absf(global_position.x - attacker.global_position.x) - circle_radius())
+		dir *= -minf(1.0, sqrt(2.0 * KNOCKBACK_DECAY * gap) / maxf(def.knockback, 1.0))
 	_being_struck(def, dir)
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:

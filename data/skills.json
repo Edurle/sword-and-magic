@@ -10,6 +10,49 @@
 		{ "id": "huge", "name": "Huge", "screen": true }
 	],
 	"basic": {
+		"styles": {
+			"archer": {
+				"ground": [
+					{"anim": "attack", "duration": 0.34, "from": 0.08, "to": 0.21, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 11, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+					{"anim": "attack_2", "duration": 0.34, "from": 0.08, "to": 0.21, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 12, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+					{"anim": "attack_3", "duration": 0.44, "from": 0.13, "to": 0.29, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 17, "knockback": 330, "hitstop": 0.025, "stun": 0.3, "color": "#ffdf83", "shot": {"speed": 1780, "range": 570, "targets": 2, "next": 70, "shape": "arrow"}, "strafe": 0.6, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}}
+				],
+				"dash": {"anim": "attack_dash", "duration": 0.42, "from": 0.09, "to": 0.23, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -18, 56, 36]}, "damage": 13, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 570, "targets": 1, "next": 100, "shape": "arrow"}, "lunge": 570, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+				"air": {"anim": "attack_air", "duration": 0.38, "from": 0.08, "to": 0.2, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -20, 56, 40]}, "damage": 14, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#b5ef9a", "shot": {"speed": 1780, "range": 530, "targets": 1, "next": 100, "shape": "arrow"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+				"heavy": {"anim": "attack_3", "duration": 0.68, "from": 0.45, "to": 0.55, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -20, 56, 40]}, "damage": 25, "knockback": 410, "hitstop": 0.025, "stun": 0.34, "color": "#ffdf83", "shot": {"speed": 1980, "range": 760, "targets": 1, "next": 100, "shape": "arrow"}, "strafe": 0.4, "steady": 10, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.36, 1.45]}},
+				"charged": {"anim": "attack_3", "duration": 0.98, "from": 0.75, "to": 0.85, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -22, 56, 44]}, "damage": 42, "knockback": 570, "hitstop": 0.025, "stun": 0.43, "color": "#fff0a3", "shot": {"speed": 2160, "range": 760, "targets": 3, "next": 100, "shape": "arrow"}, "strafe": 0.4, "cost": 20, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.84, 0.88]}}
+			},
+			"warrioress": {
+				"ground": [
+					{"anim": "attack", "duration": 0.42, "from": 0.09, "to": 0.21, "box": [8, 12, 186, 247], "area": {"rect": [8, -38, 186, 76]}, "damage": 10, "knockback": 144, "hitstop": 0.05, "stun": 0.32, "color": "#ff8454", "lunge": 190},
+					{"anim": "attack_2", "duration": 0.4, "from": 0.09, "to": 0.2, "box": [6, 12, 218, 260], "area": {"rect": [6, -40, 218, 80]}, "damage": 12, "knockback": 468, "hitstop": 0.06, "stun": 0.39, "color": "#ffdf83", "pull": true},
+					{"anim": "attack_3", "duration": 0.5, "from": 0.15, "to": 0.29, "box": [6, 0, 256, 306], "area": {"rect": [6, -44, 256, 88]}, "damage": 27, "knockback": 800, "hitstop": 0.085, "stun": 0.45, "color": "#ff8454", "lunge": 200}
+				],
+				"dash": {"anim": "attack_dash", "duration": 0.44, "from": 0.07, "to": 0.21, "box": [5, 8, 200, 262], "area": {"rect": [5, -39, 200, 78]}, "damage": 15, "knockback": 272, "hitstop": 0.055, "stun": 0.35, "color": "#ff8454", "lunge": 710},
+				"air": {"anim": "attack_air", "duration": 0.38, "from": 0.06, "to": 0.22, "box": [6, -134, 198, 330], "area": {"rect": [6, -38, 198, 76]}, "damage": 18, "knockback": 475, "hitstop": 0.06, "stun": 0.34, "color": "#ff8454"},
+				"heavy": {"anim": "attack_3", "duration": 0.7, "from": 0.32, "to": 0.45, "box": [8, 0, 238, 280], "area": {"rect": [8, -43, 238, 86]}, "damage": 26, "knockback": 730, "hitstop": 0.09, "stun": 0.48, "color": "#ff8454"},
+				"finisher": {"anim": "attack_3", "duration": 0.61, "from": 0.2, "to": 0.34, "box": [8, 0, 238, 316], "area": {"rect": [8, -43, 238, 86]}, "damage": 31, "knockback": 246, "hitstop": 0.085, "stun": 0.46, "color": "#ffdf83", "launch": 1152, "down": 0.48}
+			},
+			"steamwright": {
+				"ground": [
+					{"anim": "attack", "duration": 0.3, "from": 0.065, "to": 0.18, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -19, 56, 38]}, "damage": 11, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1550, "range": 460, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
+					{"anim": "attack_2", "duration": 0.32, "from": 0.07, "to": 0.18, "box": [-22, 14, 56, 268], "area": {"rect": [-22, -19, 56, 38]}, "damage": 13, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1550, "range": 460, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
+					{"anim": "attack_3", "duration": 0.52, "from": 0.16, "to": 0.32, "box": [4, 0, 168, 249], "area": {"rect": [4, -41, 168, 82]}, "damage": 28, "knockback": 812, "hitstop": 0.09, "stun": 0.48, "color": "#ffb25f", "lunge": 275}
+				],
+				"dash": {"anim": "attack_dash", "duration": 0.43, "from": 0.08, "to": 0.22, "box": [4, 8, 176, 250], "area": {"rect": [4, -39, 176, 78]}, "damage": 16, "knockback": 285, "hitstop": 0.06, "stun": 0.34, "color": "#ffb25f", "lunge": 770},
+				"air": {"anim": "attack_air", "duration": 0.36, "from": 0.06, "to": 0.18, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -23, 56, 46]}, "damage": 14, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#ffb25f", "shot": {"speed": 1520, "range": 285, "targets": 1, "next": 100, "shape": "rivet"}, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.72, 1.84]}},
+				"heavy": {"anim": "attack_3", "duration": 0.6, "from": 0.25, "to": 0.37, "box": [5, 0, 185, 244], "area": {"rect": [5, -42, 185, 84]}, "damage": 24, "knockback": 670, "hitstop": 0.075, "stun": 0.45, "color": "#ffb25f"}
+			},
+			"sorceress": {
+				"ground": [
+					{"anim": "attack", "duration": 0.36, "from": 0.08, "to": 0.18, "box": [5, 0, 195, 250], "area": {"rect": [5, -32, 195, 64]}, "damage": 10, "knockback": 110, "hitstop": 0.03, "stun": 0.29, "color": "#cbafff", "magic": true},
+					{"anim": "attack_2", "duration": 0.38, "from": 0.09, "to": 0.19, "box": [5, 0, 195, 260], "area": {"rect": [5, -32, 195, 64]}, "damage": 12, "knockback": 110, "hitstop": 0.035, "stun": 0.33, "color": "#cbafff", "magic": true},
+					{"anim": "attack_3", "duration": 0.46, "from": 0.14, "to": 0.26, "box": [5, 0, 210, 274], "area": {"rect": [5, -35, 210, 70]}, "damage": 17, "knockback": 550, "hitstop": 0.055, "stun": 0.4, "color": "#cbafff", "magic": true}
+				],
+				"dash": {"anim": "attack_dash", "duration": 0.42, "from": 0.08, "to": 0.21, "box": [6, 0, 186, 255], "area": {"rect": [6, -38, 186, 76]}, "damage": 14, "knockback": 615, "hitstop": 0.04, "stun": 0.32, "color": "#cbafff", "lunge": 340, "magic": true},
+				"air": {"anim": "attack_air", "duration": 0.36, "from": 0.07, "to": 0.19, "box": [-22, -168, 56, 288], "area": {"rect": [-22, -26, 56, 52]}, "damage": 15, "knockback": 105, "hitstop": 0.025, "stun": 0.21, "color": "#cbafff", "shot": {"speed": 1320, "range": 360, "targets": 1, "next": 100}, "magic": true, "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [1.13, 1.21]}}
+			}
+		},
 		"combo_hold": 0.4,
 		"recovery_cancel": true,
 		"ground": [
@@ -496,7 +539,7 @@
 		},
 		{
 			"id": "steam_bolt", "starter_for": "steamwright", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
-			"desc": "Placeholder round for the steam weapon: a bolt of scalding steam shot straight ahead. Every shot stokes the boiler.",
+			"desc": "Fire a scalding bolt straight ahead. Each cast adds 20 heat. Close in for the third punch while overheated.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 15,

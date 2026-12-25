@@ -57,7 +57,25 @@ static func room_title(index: int) -> String:
 		5: return I18n.t("The lift shaft")
 	return ""
 
-static func opening_hint(index: int, cleared: bool, read: bool) -> String:
+## 提示跟随改键。老存档没学火球或锁了指令时，不引导按失效的连招。
+static func _lesson(p: Player) -> String:
+	var j := SkillDB.action_key("attack")
+	var u := SkillDB.action_key("heavy_attack")
+	if JobDB.owns(p.class_id, "archer"):
+		return I18n.f("%s ×3 pierces two. Hold %s at 20 Aim.", [j, u])
+	if JobDB.owns(p.class_id, "warrioress"):
+		return I18n.f("%s ×2 hooks them in. Follow with %s to launch.", [j, u])
+	if JobDB.owns(p.class_id, "steamwright"):
+		return I18n.f("%s ×2 fires rivets. Step in for the third punch.", [j])
+	if JobDB.owns(p.class_id, "sorceress") and Settings.option("commands") and p.skills.is_learned("fire_ball") and not p.skills.is_locked("fire_ball"):
+		return I18n.f("Tap %s · %s · %s quickly for Fireball and a sigil.", [j, j, u])
+	return ""
+
+static func opening_hint(index: int, cleared: bool, read: bool, p: Player = null) -> String:
+	if index == 1 and not cleared and p != null:
+		var tip := _lesson(p)
+		if not tip.is_empty():
+			return tip
 	match index:
 		0: return I18n.t("Bare footprints cross the ticket counter and vanish into the nursery.")
 		1: return I18n.t("The cart can pass. Follow the tracks to the pump room.") if cleared else I18n.t("Three slimes in lily caps. Line them up for a single combo.")

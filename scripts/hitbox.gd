@@ -21,6 +21,8 @@ var area := false
 var once := false
 ## 已经命中过的实体 -> true(同一个判定框对同一目标只命中一次)
 var victims: Dictionary = {}
+## 真正命中的人数，不包含未命中和可破坏物。职业普攻按首个命中回复，贯穿箭据此衰减。
+var landed_count := 0
 ## 这些目标挨的是暴击(实体 -> true): 命中之后掷的, 听 hit_landed / hit_taken 的人用 is_crit 查
 var crits: Dictionary = {}
 ## 调试用: 已经标记过"纵深上没碰到"的实体
@@ -85,15 +87,18 @@ func aerial_mult(target: Entity) -> float:
 ## 这一下攻击的伤害: AttackDef.damage 是 100 攻击力时的数值, 按攻击者的攻击力放大(魔法伤害按魔法攻击力), 再乘攻击者的伤害倍率
 ## (Entity.damage_scale: 人物的特殊能力条按档位给的, 按打中那一刻的温度算; 怪物是 1)。目标的防御不在这里算(见 Entity.damage_taken)。
 ## 飞行物 / 持续区域的攻击者也是施放的那个人
+func _follow_scale() -> float:
+	return def.next_damage / 100.0 if landed_count > 1 else 1.0
+
 func damage() -> int:
 	var power := attacker.magic_power if def.magic else attacker.attack_power
-	return roundi(def.damage * power / 100.0 * attacker.damage_scale(def))
+	return roundi(def.damage * power / 100.0 * attacker.damage_scale(def) * _follow_scale())
 
 ## damage() 里出自攻击者"无视防御的攻击"(Entity.ignore_attack / ignore_magic, 任务 84)的那一段: 同一个式子, 只把攻击力换成无视防御的那一部分; 不超过 damage()。
 ## 打在目标身上的时候这一段不乘防御的减伤(见 Entity.damage_taken)。攻方没有无视防御的攻击是 0
 func ignore_damage() -> int:
 	var ignore := attacker.ignore_magic if def.magic else attacker.ignore_attack
-	return mini(damage(), roundi(def.damage * ignore / 100.0 * attacker.damage_scale(def))) if ignore > 0 else 0
+	return mini(damage(), roundi(def.damage * ignore / 100.0 * attacker.damage_scale(def) * _follow_scale())) if ignore > 0 else 0
 
 ## 世界坐标判定框(def.box 的坐标: 原点 = 挂着它的那个的脚底, x 向前, y 向上(离地高度))——横向的范围和高度那一块, 画在挂它的人那一行纵深上。
 ## 只给调试绘制和定飘字的位置用(见 hit_point); 命不命中看 reaches。持续区域(area)是椭圆的外接矩形

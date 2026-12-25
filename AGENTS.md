@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：237 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：238 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 645 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 653 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）5602 项、没装 5401 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）5626 项、没装 5425 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -43,7 +43,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **玩家可见的文字用英文写，英文原文就是翻译键**：`I18n.t` / `I18n.f`（带占位符）/ `I18n.n`（复数），金币 / 经验 / 小数先过 `I18n.num`；翻译在 `data/i18n/*.csv`。HP / MP / `Lv.` / 键帽 / 伤害数字 / 人名不翻译；测试里的检查描述用英文。
 - 按键动作定义在 `project.godot` 的 `[input]`，别判断物理键；加按键 = 加动作 + `Settings.ACTIONS` 加一行 + 同步 `hud.gd` 的说明面板（键帽用 `SkillDB.action_key` 取，不写死）。
 - 目录：`scenes/`（入口 `title.tscn`）、`scripts/`（GDScript 平铺）、`data/`、`assets/`、`tests/`、`tools/`（Python）。新测试写进 `tests/topics/`、新的一组镜头写进 `tests/shots/`（各登记进入口的 `SUITE` / `PARTS`，摆法看文件头）。`.import` / `.gd.uid` 跟着资源入库。
-- 提交信息是中文一行：「功能名（DNF 式）：要点、要点」。直接提在 `main`；**提交、推送都等用户说**。
+- 提交信息是中文一行：「功能名（DNF 式）：要点、要点」。直接提在 `main`；**每轮改完并验证后，只提交本轮负责的改动到本地。推送等用户另行要求**。
 
 ## 工作流
 
