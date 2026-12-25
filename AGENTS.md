@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：240 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：241 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 670 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 682 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）5655 项、没装 5454 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）5681 项、没装 5480 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 

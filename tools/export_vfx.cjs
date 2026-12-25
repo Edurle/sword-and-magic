@@ -14,7 +14,28 @@ const burst = [2, 3, 4, 5, 6, 8, 10, 12, 14, 16];
 const spark = [2, 3, 5, 7, 9, 11, 13, 16];
 const flash = [1, 2, 3, 4, 6, 8, 11, 14];
 // 预设、帧宽、采样帧和覆盖的配方。
+const cycle = Array.from({length: 12}, (_, i) => 2 * i);
+const flight = [4, 5, 6, 7, 8, 7, 6, 5];
 const effects = {
+  hook: ["slash", 320, stroke, {shape: 0, angle: 19, color: "#c4353d", reverse: true, seed: 14, force: 73}],
+  parting: ["slash", 320, stroke, {shape: 1, angle: 17, color: "#f37735", seed: 5}],
+  fault: ["rock", 320, burst, {color: "#cf5430", angle: 0, force: 92}],
+  dusk: ["slash", 384, stroke, {shape: 1, angle: -31, color: "#ec3927", seed: 9, force: 98}],
+  briar: ["nature", 320, burst, {color: "#3dab64", angle: 0}],
+  feather: ["gunfire", 256, flash, {shape: 0, color: "#54be98", angle: 0, force: 55}],
+  sun: ["gunfire", 320, burst, {shape: 2, color: "#ffd452", angle: 0, seed: 5, force: 96}],
+  piston: ["hit", 256, burst, {shape: 2, angle: 0, color: "#ea752d", force: 90}],
+  dynamo: ["lightning", 320, burst, {angle: 0, color: "#77c6ee", shape: 0}],
+  salvo: ["gunfire", 256, flash, {shape: 1, color: "#ed6532", angle: 0, force: 62, seed: 1}],
+  boiler: ["explosion", 384, burst, {shape: 0, angle: 0, color: "#f27724", force: 90}],
+  // 循环画面随区域或飞行物销毁。箭雨每半秒重播一次。
+  snare: ["wind-loop", 288, cycle, {angle: 0, color: "#4ad382", force: 68}],
+  shower: ["wind-loop", 384, cycle, {angle: 0, color: "#8ae4b6", force: 40}],
+  coil: ["vortex-loop", 288, cycle, {color: "#47aadb", angle: 0}],
+  whistle: ["missile", 192, flight, {shape: 0, color: "#59ce9a", angle: 0}],
+  ray: ["missile", 256, flight, {shape: 1, color: "#ffd448", angle: 0}],
+  slug: ["missile", 160, flight, {shape: 0, color: "#e77730", angle: 0}],
+  shell: ["missile", 256, flight, {shape: 0, color: "#ff9134", angle: 0}],
   cut: ["slash", 320, stroke, {shape: 0, angle: 1, color: "#cb392d", force: 94}],
   lift: ["slash", 320, stroke, {shape: 0, angle: -3, reverse: true, color: "#e24e24", seed: 7}],
   blaze: ["slash", 384, stroke, {shape: 1, angle: -24, color: "#dd4021", reverse: true, force: 96}],
@@ -32,6 +53,79 @@ const effects = {
   dust: ["smoke-loop", 224, [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 17], {sustain: false, force: 42, glow: 18, color: "#b79976"}],
   shock: ["ring", 320, burst, {shape: 0, color: "#db8034"}]
 };
+// 小图标沿用技能的高光与残影，用清晰的剪影区分同一色系的招式。
+const icons = {
+  moon_hook: ["hook", "M21 16 Q88 7 86 53 Q83 84 38 74 L35 88 L10 53 L54 51 L44 62 Q99 52 21 16"],
+  parting_cut: ["parting", "M9 66 L43 39 L39 54 Q73 50 90 23 Q83 67 36 70 L35 84 Z"],
+  bridge_breaker: ["fault", "M51 7 L74 8 L48 39 L68 36 L26 87 L40 53 L22 56 Z M10 78 L12 62 L28 65 Z M60 76 L81 50 L85 73 Z"],
+  sundering_dusk: ["dusk", "M4 63 Q59 73 78 9 Q72 77 4 63 M18 77 Q70 77 89 32 Q76 84 18 77 M15 26 L80 56 L27 45 Z"],
+  wind_snare: ["briar", "M51 87 Q3 69 19 21 L30 38 L46 34 L40 51 L55 67 Q73 50 63 13 Q99 49 51 87 M19 18 Q42 7 48 27 Q30 31 19 18"],
+  whistling_arrow: ["whistle", "M16 76 L56 36 L43 29 L85 10 L67 55 L61 42 L22 83 L7 87 Z M12 53 L18 33 L27 42 Z M48 69 L67 63 L61 77 Z"],
+  canopy_rain: ["shower", "M19 20 L26 56 L15 53 L34 74 L40 48 L32 53 Z M39 6 L50 65 L38 61 L57 90 L64 56 L56 62 Z M62 14 L72 44 L63 42 L81 64 L85 35 L78 41 Z"],
+  sunshaft: ["ray", "M4 64 L61 33 L43 30 L92 15 L64 58 L65 41 L9 72 Z M26 12 L36 31 L25 27 Z M53 67 L65 89 L49 78 Z"],
+  boiler_ram: ["piston", "M9 44 L38 30 L55 68 L27 81 Z M40 22 L60 13 L85 61 L63 73 Z M73 18 L89 28 L79 34 Z"],
+  magnet_core: ["coil", "M11 37 L38 10 L50 24 L26 49 Q24 77 49 70 L72 45 L86 58 L60 85 Q8 96 11 37 M67 5 L48 43 L61 41 L51 63 L81 26 L68 28 Z"],
+  rivet_salvo: ["salvo", "M6 44 L40 11 L55 9 L52 24 L17 55 Z M26 62 L60 28 L76 25 L72 40 L37 72 Z M47 78 L78 48 L91 44 L89 57 L58 89 Z"],
+  pressure_cannon: ["boiler", "M6 62 L51 34 L66 60 L22 89 Z M47 23 L59 16 L83 59 L70 67 Z M71 17 L79 3 L80 22 Z M81 27 L95 25 L85 36 Z"]
+};
+
+function icon(atlas, size, color, path) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.scale(128 / 96, 128 / 96);
+  const bg = ctx.createRadialGradient(48, 50, 0, 50, 50, 63);
+  bg.addColorStop(0, color);
+  bg.addColorStop(1, "#0d0b1b");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 96, 96);
+  ctx.globalAlpha = 0.58;
+  ctx.drawImage(atlas, size * 3, 0, size, size, -12, -12, 120, 120);
+  ctx.globalAlpha = 1;
+  const symbol = new Path2D(path);
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#28142ac0";
+  ctx.stroke(symbol);
+  const glint = ctx.createLinearGradient(0, 18, 0, 86);
+  glint.addColorStop(0, "#fff0b9");
+  glint.addColorStop(0.53, "#fffdf5");
+  glint.addColorStop(1, color);
+  ctx.fillStyle = glint;
+  ctx.fill(symbol);
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = "#fffdde";
+  ctx.stroke(symbol);
+  return c;
+}
+
+// 将风圈压到地面，添一轮有先后落点的箭羽。
+function rain(frame, progress) {
+  const ctx = frame.getContext("2d");
+  const ground = document.createElement("canvas");
+  ground.width = ground.height = frame.width;
+  ground.getContext("2d").drawImage(frame, 0, 0);
+  ctx.clearRect(0, 0, frame.width, frame.height);
+  ctx.drawImage(ground, 0, 244, 384, 132);
+  for (let i = 0; i < 11; i++) {
+    const t = (progress + (i * 0.39) % 0.76) % 1;
+    const x = 72 + 25 * i;
+    const y = 282 + (i * 31) % 61;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.17);
+    ctx.translate(0, -348 * Math.max(0, 1 - t * 1.4));
+    ctx.globalAlpha = Math.min(1, (1 - t) * 4);
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = "#49fdb6";
+    ctx.fillStyle = "#29b58d";
+    ctx.fill(new Path2D("M0 0 L-10 -30 L-3 -26 L0 -175 L4 -26 L10 -31 Z"));
+    ctx.fillStyle = "#ffffce";
+    ctx.fill(new Path2D("M0 -5 L-6 -26 L-2 -22 L0 -138 L2 -22 L6 -26 Z"));
+    ctx.restore();
+  }
+}
+
 async function render() {
   const browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER});
   try {
@@ -40,10 +134,22 @@ async function render() {
       await page.addScriptTag({path: path.join(source, "src", mod + ".js")});
     }
     fs.mkdirSync(dest, {recursive: true});
+    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString()});
+    // 三职业各一行，格内留两像素间距。技能原图引用同一张图集的裁区。
+    fs.mkdirSync(path.join(dest, "icons"), {recursive: true});
+    const grid = await page.evaluateHandle(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 132 * 4;
+      canvas.height = 132 * 3;
+      return canvas;
+    });
     for (const [name, [preset, size, frames, override]] of Object.entries(effects)) {
       const file = path.join(source, "examples", "fantasy-" + preset + ".json");
       const recipe = {...JSON.parse(fs.readFileSync(file, "utf8")).recipe, ...override};
-      const png = await page.evaluate(({size, frames, recipe}) => {
+      const match = Object.entries(icons).find(([, [sheet]]) => sheet === name);
+      const i = match ? Object.keys(icons).indexOf(match[0]) : -1;
+      const x = 2 + (i % 4) * 132, y = 2 + Math.floor(i / 4) * 132;
+      const png = await page.evaluate(({size, frames, recipe, name, path, grid, x, y}) => {
         const frame = document.createElement("canvas");
         const atlas = document.createElement("canvas");
         frame.width = frame.height = size;
@@ -52,12 +158,25 @@ async function render() {
         const ctx = atlas.getContext("2d");
         frames.forEach((n, i) => {
           FX.draw(frame, {...FX.initial, ...recipe}, n);
+          if (name === "shower") rain(frame, i / frames.length);
           ctx.drawImage(frame, (i * size) % atlas.width, i >= frames.length / 2 ? size : 0);
         });
-        return atlas.toDataURL("image/png").split(",")[1];
-      }, {size, frames, recipe});
+        if (path) grid.getContext("2d").drawImage(icon(atlas, size, recipe.color, path), x, y);
+        return atlas.toDataURL().split(",")[1];
+      }, {size, frames, recipe, name, path: match?.[1][1], grid, x, y});
       fs.writeFileSync(path.join(dest, name + ".png"), Buffer.from(png, "base64"));
+      if (match) {
+        const region = [
+          '[gd_resource type="AtlasTexture" load_steps=2 format=3]', '',
+          '[ext_resource type="Texture2D" path="res://assets/fx/arclight/techniques.png" id="1_sheet"]', '',
+          '[resource]', 'atlas = ExtResource("1_sheet")',
+          'region = Rect2(' + x + ', ' + y + ', 128, 128)', 'filter_clip = true', ''
+        ];
+        fs.writeFileSync(path.join(dest, "icons", match[0] + ".tres"), region.join("\n"));
+      }
     }
+    const png = await grid.evaluate(c => c.toDataURL().split(",")[1]);
+    fs.writeFileSync(path.join(dest, "techniques.png"), Buffer.from(png, "base64"));
   } finally {
     await browser.close();
   }

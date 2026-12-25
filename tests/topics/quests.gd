@@ -916,7 +916,7 @@ func _test_jobs_config() -> void:
 
 	# --- 真表: 谁看得到哪些技能、天生具备的是哪几个
 	_check(SkillDB.errors.is_empty() and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("blade_saint").size() == 20 and SkillDB.skills_for("blade_god").size() == 21
-		and SkillDB.skills_for("berserker").size() == 20 and SkillDB.skills_for("blood_lord").size() == 21 and SkillDB.skills_for("archer").size() == 10
+		and SkillDB.skills_for("berserker").size() == 20 and SkillDB.skills_for("blood_lord").size() == 21 and SkillDB.skills_for("archer").size() == 14
 		and _shown("swordsman", ["rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false]) and _shown("blade_saint", ["saint_edge", true, "rage_swing", false, "god_blade", false])
 		and _shown("blade_god", ["saint_edge", true, "god_blade", true, "rage_swing", false]) and _shown("blood_lord", ["rage_swing", true, "blood_storm", true, "saint_edge", false]) and _shown("archer", ["saint_edge", false]),
 		"SKILLS BY CLASS: a character sees the common skills plus those of the classes on his own line - never a skill of the other path")

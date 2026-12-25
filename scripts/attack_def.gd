@@ -60,7 +60,9 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var hitstop := 0.05
 ## 目标受击硬直时间
 @export var stun := 0.25
-## 判定生效期间的前冲速度
+## 泄压技消耗整条资源，伤害不取当前温度档。
+@export var discharge := false
+## 判定生效期间的水平速度，负数后撤
 @export var lunge := 0.0
 ## 出这一下的时候是不是霸体(配置里的 armor): 打到一半挨打不丢动作、不硬直、不击退(见 Entity.has_super_armor / take_hit)。
 ## 技能的每一段都带着, 怪物的攻击也可以带

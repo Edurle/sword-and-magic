@@ -120,7 +120,9 @@ extends RefCounted
 ##              整个技能的每一段都是这些属性(召唤物拿自己的攻击打, 不算): 伤害减完防御之后、乘暴击之前乘 (1 + (攻方属强 - 目标属抗) / 220),
 ##              属强 / 属抗是属性键 el_fire ... / res_fire ...(ItemDB.STAT_INFO, 规则见 CharacterDB 的 combat.element)。写错了报错并按无属性算。
 ##              有魔法纹章的职业(职业表的 sigils)放出带属性的技能还得一枚这种属性的纹章(见 Player.gain_sigil)
-##   lunge      判定生效期间的前冲速度(像素 / 秒), 不写是 0
+##   lunge      判定生效期间的水平速度(像素 / 秒，负数后撤), 不写是 0
+##   discharge  可选。true 表示 special 是最低门槛，出手扣完整条，不回施放资源，弹头伤害不受资源档位影响。
+##   hook       只写在近身判定段上。true 把击退改为内勾，距离、霸体和地形规则与普攻内勾相同。
 ##   hits     判定段, 至少一段, 时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西",
 ##             kind 决定是哪一种(见下面), 不写是 melee。下面几段的 from 都是从动作开始算的秒数
 ##             melee / shot / field 共有: damage(value, 100 攻击力的百分比), knockback / launch / hitstop / stun(value, 不写取 AttackDef 的默认值),
@@ -235,7 +237,7 @@ const HIT_COMMON_KEYS := ["kind", "from", "box", "area", "damage", "knockback", 
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
-const MELEE_KEYS := ["to"]
+const MELEE_KEYS := ["to", "hook"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp"]
@@ -587,7 +589,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["magic", "lunge", "element", "hits", "range"]
+			keys += ["magic", "lunge", "discharge", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
@@ -1237,7 +1239,11 @@ static func _default_step(anim: String) -> AttackDef:
 ## 写坏了的值换成能用的, 游戏还能跑; 某一段都没读出来(不是一个对象)就跳过
 static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void:
 	def.magic = _flag(raw.get("magic", false), "%s 的 magic" % where)
-	def.lunge = _number(raw.get("lunge", 0.0), "%s 的 lunge" % where, 0.0)
+	def.lunge = _number(raw.get("lunge", 0.0), "%s 的 lunge" % where, -INF)
+	def.discharge = _flag(raw.get("discharge", false), "%s 的 discharge" % where)
+	if def.discharge and minf(def.special.at(1), def.special.at(def.max_rank)) < 1.0:
+		_fail("%s 的 discharge 每一级都需要正数 special" % where)
+		def.discharge = false
 	var hits = raw.get("hits", [])
 	if not (hits is Array):
 		_fail("%s 的 hits 不是一个数组" % where)
@@ -1281,6 +1287,8 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 			hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")
 		match kind:
 			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
+				if kind == AttackDef.Kind.MELEE:
+					hit["hook"] = _flag(e.get("hook", false), label + ".hook")
 				hit["box"] = _parse_box(e.get("box", []), label)
 				var area := HitArea.parse(e.get("area", null), "%s 的 area" % label, _fail)
 				if area != null:
@@ -1898,6 +1906,8 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0) 
 					a.shot_speed = float(hit["speed"])
 					a.range = float(hit["range"])
 					a.pierce = bool(hit["pierce"])
+				a.hook = bool(hit.get("hook", false))
+				a.discharge = def.discharge
 				a.visual = hit.get("visual", {})   # 放出去的东西自己的画面(任务 66): 没写是空的, 用程序画的占位
 				a.damage = roundi((hit["damage"] as SkillDef.Scaled).at(rank) * damage_scale)
 				a.knockback = (hit["knockback"] as SkillDef.Scaled).at(rank)

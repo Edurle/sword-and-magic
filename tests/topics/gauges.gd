@@ -93,11 +93,11 @@ func _test_heat_config() -> void:
 		plain = plain and one != null and one.bands.is_empty() and one.overheat == null
 	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.def("steamwright").portrait != null,
 		"HEAT CONFIG: the other classes' gauges have neither bands nor overheating - nothing changes for them; the steamwright is a third base class offered at character creation, with a portrait")
-	_check(SkillDB.skills_for("steamwright").size() == 10 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", false, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
+	_check(SkillDB.skills_for("steamwright").size() == 14 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", false, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
 		and _shown("swordsman", ["steam_bolt", false, "steam_vent", false]) and _shown("archer", ["steam_bolt", false, "steam_vent", false]) and _shown("berserker", ["steam_vent", false])
 		and SkillDB.skill("steam_bolt").owner_class == "steamwright" and SkillDB.skill("steam_vent").owner_class == "steamwright"
 		and SkillDB.skill("steam_bolt").special.at(1) == 0.0 and SkillDB.skill("steam_vent").cooldown == 5.0,
-		"HEAT CONFIG: the two placeholder skills of the steam weapon belong to the steamwright alone - it sees the common skills plus those two, nobody else sees them; they cost MP, not temperature")
+		"HEAT CONFIG: six steam skills plus common ones, Bolt and Vent spend only MP")
 	# 按档位查伤害: 边界(正好 50 是普通的一档, 正好 80 是加成的一档); 满着的是最高一档; 过热中普通攻击用强化的那一档、别的还是最高一档
 	_check(heat.damage_scale(0.0, false, true) == 80.0 and heat.damage_scale(0.4999, false, false) == 80.0 and heat.damage_scale(0.5, false, true) == 100.0 and heat.damage_scale(0.7999, false, false) == 100.0
 		and heat.damage_scale(0.8, false, true) == 150.0 and heat.damage_scale(0.9999, false, false) == 150.0 and heat.damage_scale(1.0, false, true) == 150.0 and heat.damage_scale(1.0, false, false) == 150.0,
@@ -607,7 +607,7 @@ func _test_sigils_config() -> void:
 		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 19
 		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", false, "aura_burst", false, "saint_edge", false])
 		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
-		and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("archer").size() == 10 and SkillDB.skills_for("steamwright").size() == 10,
+		and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("archer").size() == 14 and SkillDB.skills_for("steamwright").size() == 14,
 		"SIGIL CONFIG: the sorceress's five placeholder spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five and her six task-66 spells on rows 7 / 8, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
 
 	# --- 要消耗职业专属资源的技能只对有那种资源的职业开: 女巫师没有特殊能力条, 看不到、学不了要消耗它的通用技能 Aura Burst; 别人也学不了强力法术
@@ -1213,7 +1213,7 @@ func _test_will_config() -> void:
 	_check(job != null and job.is_base() and job.display_name == "Warrioress" and job.desc != "" and job.portrait != null and job.growth == {"str": 2.0, "vit": 1.0}
 		and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.next("warrioress").is_empty(),
 		"WILL CONFIG: the warrioress is the fifth base class offered at character creation, with a portrait and a growth toward Strength; no class comes after it yet")
-	_check(SkillDB.skills_for("warrioress").size() == 10 and SkillDB.skills_for("swordsman").size() == 19
+	_check(SkillDB.skills_for("warrioress").size() == 14 and SkillDB.skills_for("swordsman").size() == 19
 		and _shown("warrioress", ["aura_burst", false, "rising_slash", false, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
 		and _shown("sorceress", ["aura_burst", false]) and _shown("steamwright", ["aura_burst", false]),
 		"WILL CONFIG: the warrioress gets her own two attacks, shared abilities and no sword moves")

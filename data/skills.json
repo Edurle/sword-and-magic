@@ -556,7 +556,7 @@
 		},
 		{
 			"id": "steam_vent", "name": "Steam Vent", "type": "attack", "class": "steamwright",
-			"desc": "Placeholder burst for the steam weapon: a gout of steam let off in front, twice.",
+			"desc": "Release two jets of steam to push enemies back. Adds 20 heat.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 20,
@@ -573,6 +573,154 @@
 			"fx": { "color": "#ff9a3c", "size": 1.4 }
 		}
 ,
+		{
+			"id": "moon_hook", "class": "warrioress", "name": "Moon Hook", "type": "attack",
+			"desc": "Hook enemies into axe range. Chain from a basic attack.",
+			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
+			"icon": "res://assets/fx/arclight/icons/moon_hook.tres",
+			"mp": 8, "cooldown": 4, "cast": {"anim": "attack_2", "duration": 0.47},
+			"cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
+			"hits": [
+				{"fx": "@hook", "from": 0.14, "to": 0.25, "box": [0, 0, 285, 215], "damage": [50, 9], "knockback": 1150, "hook": true, "stun": 0.46, "hitstop": 0.035}
+			],
+			"fx": {"color": "#ff7545", "size": 1.0}
+		},
+		{
+			"id": "parting_cut", "class": "warrioress", "name": "Parting Cut", "type": "attack",
+			"desc": "Cut across the line and step back. You can still be hit.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [1, 2],
+			"icon": "res://assets/fx/arclight/icons/parting_cut.tres",
+			"mp": 9, "cooldown": 6, "cast": {"anim": "attack_3", "duration": 0.5},
+			"lunge": -550, "cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
+			"hits": [
+				{"fx": "@parting", "from": 0.13, "to": 0.33, "box": [0, 0, 244, 215], "damage": [66, 12], "knockback": 535, "hitstop": 0.04, "stun": 0.34}
+			],
+			"fx": {"color": "#ff7545", "size": 1.0}
+		},
+		{
+			"id": "bridge_breaker", "class": "warrioress", "name": "Bridgebreaker", "type": "attack",
+			"desc": "Brace, then slam the ground. Reduces physical defense for 4s.",
+			"max_rank": 5, "req_level": 5, "req_sp": 25, "requires": [], "pos": [2, 2],
+			"icon": "res://assets/fx/arclight/icons/bridge_breaker.tres",
+			"mp": 18, "cooldown": 9, "cast": {"anim": "attack_3", "duration": 0.57},
+			"cast_time": 0.28, "armor": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
+			"hits": [
+				{"fx": "@fault", "from": 0.16, "to": 0.32, "box": [0, 0, 315, 215], "damage": [114, 21], "knockback": 215, "area": {"rect": [0, -62, 315, 124]}, "hitstop": 0.075, "stun": 0.5, "debuff": {"name": "Cracked Plate", "time": 4, "stats": {"def": [-12, -2]}}}
+			],
+			"fx": {"color": "#ff7545", "size": 1.0}
+		},
+		{
+			"id": "sundering_dusk", "class": "warrioress", "name": "Sundering Dusk", "type": "attack",
+			"desc": "Three fire arcs. The last knocks foes down. Bloodthirst speeds up all three cuts.",
+			"max_rank": 5, "req_level": 6, "req_sp": 35, "requires": [], "pos": [3, 2],
+			"icon": "res://assets/fx/arclight/icons/sundering_dusk.tres",
+			"mp": 28, "cooldown": 18, "cast": {"anim": "attack_3", "duration": 1.12},
+			"element": "fire",
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
+			"hits": [
+				{"fx": "@fire_arc", "from": 0.13, "to": 0.23, "box": [0, 0, 243, 215], "damage": [45, 7], "knockback": 60, "stun": 0.37, "hitstop": 0.03},
+				{"fx": "@cut", "from": 0.4, "to": 0.51, "box": [0, 0, 254, 215], "damage": [55, 8], "knockback": 120, "stun": 0.48, "hitstop": 0.03},
+				{"fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "knockback": 835, "down": 1.1, "hitstop": 0.08, "stun": 0.4}
+			],
+			"fx": {"color": "#ff7545", "size": 1.25}
+		},
+		{
+			"id": "wind_snare", "class": "archer", "name": "Wind Snare", "type": "attack",
+			"desc": "Wind pulls enemies to the same point three times. Aim Canopy Rain there.",
+			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
+			"icon": "res://assets/fx/arclight/icons/wind_snare.tres",
+			"mp": 11, "cooldown": 8, "cast": {"anim": "attack_air", "duration": 0.46},
+			"hits": [
+				{"kind": "field", "fx": "@briar", "from": 0.19, "time": 1.32, "interval": 0.5, "radius": [192, 88], "reach": 361, "damage": [15, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/snare.png", "frame": [288, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -20], "scale": [1.62, 0.83]}, "pull": 785}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "whistling_arrow", "class": "archer", "name": "Whistling Arrow", "type": "attack",
+			"desc": "Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",
+			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
+			"icon": "res://assets/fx/arclight/icons/whistling_arrow.tres",
+			"mp": 10, "cooldown": 7, "cast": {"anim": "attack_air", "duration": 0.43},
+			"hits": [
+				{"kind": "shot", "fx": "@feather", "from": 0.15, "speed": 1640, "range": 978, "box": [-30, 59, 72, 125], "damage": [66, 10], "knockback": 80, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/whistle.png", "frame": [192, 192], "fps": 30, "loop": true, "scale": [0.97, 0.55]}, "pierce": false, "debuff": {"name": "Whistle Mark", "time": 4, "stats": {"def": [-10, -2]}}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "canopy_rain", "class": "archer", "name": "Canopy Rain", "type": "attack",
+			"desc": "Three volleys slow enemies for 2s. Move as soon as the first volley falls.",
+			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [2, 2],
+			"icon": "res://assets/fx/arclight/icons/canopy_rain.tres",
+			"mp": 18, "cooldown": 10, "cast": {"anim": "attack_2", "duration": 0.5},
+			"hits": [
+				{"kind": "field", "fx": "@draw", "from": 0.28, "time": 1.42, "interval": 0.5, "radius": [178, 78], "reach": 361, "damage": [39, 6], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/shower.png", "frame": [384, 384], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -121], "scale": [1.16, 1.02]}, "debuff": {"name": "Pinned", "time": 2, "stats": {"move_speed": -25}}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "sunshaft", "class": "archer", "name": "Sunshaft", "type": "attack",
+			"desc": "Spend 40 Aim on a piercing arrow of light. A miss still costs Aim.",
+			"max_rank": 5, "req_level": 5, "req_sp": 35, "requires": [], "pos": [3, 2],
+			"icon": "res://assets/fx/arclight/icons/sunshaft.tres",
+			"mp": 24, "cooldown": 13, "cast": {"anim": "attack_air", "duration": 0.78},
+			"element": "light", "special": 40,
+			"hits": [
+				{"kind": "shot", "fx": "@sun", "from": 0.34, "speed": 2180, "range": 1470, "box": [-30, 59, 72, 125], "damage": [211, 33], "knockback": 540, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/ray.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.63, 0.87]}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.25}
+		},
+		{
+			"id": "boiler_ram", "class": "steamwright", "name": "Boiler Ram", "type": "attack",
+			"desc": "Rush forward with super armor and launch enemies. Adds 20 heat.",
+			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
+			"icon": "res://assets/fx/arclight/icons/boiler_ram.tres",
+			"mp": 10, "cooldown": 6, "cast": {"anim": "attack_dash", "duration": 0.53},
+			"lunge": 710, "armor": true, "cancel": true,
+			"hits": [
+				{"fx": "@piston", "from": 0.11, "to": 0.31, "box": [0, 0, 271, 215], "damage": [68, 10], "knockback": 440, "launch": 660, "hitstop": 0.05}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "magnet_core", "class": "steamwright", "name": "Magnet Core", "type": "attack",
+			"desc": "Drop a magnetic core that draws foes into the firing line four times. Adds 20 heat.",
+			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
+			"icon": "res://assets/fx/arclight/icons/magnet_core.tres",
+			"mp": 14, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.5},
+			"element": "light",
+			"hits": [
+				{"kind": "field", "fx": "@dynamo", "from": 0.21, "time": 1.43, "interval": 0.4, "radius": [178, 88], "reach": 297, "damage": [18, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/coil.png", "frame": [288, 288], "fps": 25, "loop": true, "anchor": "center", "offset": [0, -4], "scale": [1.52, 0.72]}, "pull": 710}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "rivet_salvo", "class": "steamwright", "name": "Rivet Salvo", "type": "attack",
+			"desc": "Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.",
+			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [2, 2],
+			"icon": "res://assets/fx/arclight/icons/rivet_salvo.tres",
+			"mp": 15, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.69},
+			"hits": [
+				{"kind": "shot", "fx": "@salvo", "from": 0.1, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
+				{"kind": "shot", "fx": "@salvo", "from": 0.28, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [38, 7], "knockback": 85, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false},
+				{"kind": "shot", "fx": "@salvo", "from": 0.46, "speed": 1760, "range": 1120, "box": [-30, 59, 72, 125], "damage": [52, 7], "knockback": 455, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1, 0.58]}, "pierce": false}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "pressure_cannon", "class": "steamwright", "name": "Pressure Cannon", "type": "attack",
+			"desc": "At 60 or more heat, empty the boiler for one piercing shot. Heat bands do not affect it.",
+			"max_rank": 5, "req_level": 5, "req_sp": 35, "requires": [], "pos": [3, 2],
+			"icon": "res://assets/fx/arclight/icons/pressure_cannon.tres",
+			"mp": 26, "cooldown": 15, "cast": {"anim": "attack_3", "duration": 0.82},
+			"special": 60, "discharge": true, "element": "fire",
+			"hits": [
+				{"kind": "shot", "fx": "@cannon", "from": 0.29, "speed": 1680, "range": 1370, "box": [-30, 59, 72, 125], "damage": [242, 39], "knockback": 760, "hitstop": 0.03, "stun": 0.26, "visual": {"sheet": "res://assets/fx/arclight/shell.png", "frame": [256, 256], "fps": 30, "loop": true, "scale": [1.27, 1.16]}}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.25, "hit": "@boiler"}
+		},
 		{
 			"id": "ember_bolt", "name": "Fire Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast",
 			"desc": "Placeholder spell of fire: a mote of flame shot straight ahead. Casting it leaves a Fire sigil on the caster.",

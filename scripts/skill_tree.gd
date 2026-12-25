@@ -50,26 +50,32 @@ func build(p_defs: Array[SkillDef]) -> void:
 		custom_minimum_size = Vector2(304, _section(shared, _divider + HEADER))
 	queue_redraw()
 
-## 空行、空列不占位置。无前置的少量招式直接并排，成组的依旧按原来的行列对齐。
+## 空行、空列不占位置。无前置的六招按解锁顺序排两行，同级按 id 排序。
 func _section(group: Array[SkillDef], top: float) -> float:
 	var rows: Array[int] = []
 	var cols: Array[int] = []
-	var flat := group.size() <= SkillDB.TREE_COLS
+	var compact := group.size() <= SkillBook.SLOT_COUNT
 	for def in group:
-		flat = flat and def.requires.is_empty()
+		compact = compact and def.requires.is_empty()
 		if not rows.has(def.pos.y):
 			rows.append(def.pos.y)
 		if not cols.has(def.pos.x):
 			cols.append(def.pos.x)
 	rows.sort()
 	cols.sort()
+	var width := SkillDB.TREE_COLS
+	if compact and group.size() > width:
+		width = ceili(group.size() * 0.5)
+		group.sort_custom(func(a: SkillDef, b: SkillDef) -> bool:
+			return a.id < b.id if a.req_level == b.req_level else a.req_level < b.req_level)
 	var stride := ItemSlot.SIZE + GAP
 	for i in group.size():
 		var def := group[i]
-		var col := i if flat else cols.find(def.pos.x)
-		var row := 0 if flat else rows.find(def.pos.y)
+		var col := i % width if compact else cols.find(def.pos.x)
+		var row := floori(float(i) / width) if compact else rows.find(def.pos.y)
 		_add_slot(def, Vector2(col * stride, top + row * stride))
-	return top + (1 if flat else rows.size()) * stride - GAP
+	var height := ceili(float(group.size()) / width) if compact else rows.size()
+	return top + height * stride - GAP
 
 func _add_slot(def: SkillDef, at: Vector2) -> void:
 	var view := SkillSlot.new()

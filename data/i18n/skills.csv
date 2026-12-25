@@ -66,7 +66,7 @@ Known from the awakening. A storm of blood.,觉醒之后生来就会。一场血
 Steam Bolt,蒸汽弹
 Fire a scalding bolt straight ahead. Each cast adds 20 heat. Close in for the third punch while overheated.,朝正前方轰出滚烫的蒸汽弹，每发升温 20。过热时贴近敌人，用普攻第三拳收尾。
 Steam Vent,蒸汽喷发
-"Placeholder burst for the steam weapon: a gout of steam let off in front, twice.","蒸汽武器的占位爆发：朝面前放两股蒸汽。"
+Release two jets of steam to push enemies back. Adds 20 heat.,向前喷出两股蒸汽，第二股将敌人推远。升温 20。
 Fire Bolt,火弹
 "Placeholder spell of fire: a mote of flame shot straight ahead. Casting it leaves a Fire sigil on the caster.","火属性的占位法术：朝正前方射出一团火苗。放完身上留一枚火纹章。"
 Frost Bolt,冰锥弹
@@ -88,3 +88,30 @@ Thunder Strike,雷击
 Void Rift,空间裂缝
 "Back, forward, forward, then skill key 1: a rift torn open ahead. Enemies around it are dragged in and cut again and again. Medium-large range, Dark damage - Dark attacks may pierce through a magic shield.",后 + 前 + 前 + 技能键1：在前方撕开一道空间裂缝，附近的敌人被吸进去、不断受到斩击。中大范围暗属性伤害——暗属性攻击有几率穿透魔法护盾。
 "Down, up, then skill key 2: a barrier of magic power. For a while it absorbs magic damage, and the control and debuffs carried by magic hits do not land.",下 + 上 + 技能键2：张开魔法屏障。一段时间内吸收魔法伤害，魔法攻击附带的控制和减益无效。
+Moon Hook,钩月
+Hook enemies into axe range. Chain from a basic attack.,可接普攻。用斧背勾回前方的轻敌，拉到身边继续连击。
+Parting Cut,折返斩
+Cut across the line and step back. You can still be hit.,可接普攻。横斩推开敌人，同时后撤约 110。撤步时仍会受击。
+Cracked Plate,裂甲
+Bridgebreaker,断桥
+"Brace, then slam the ground. Reduces physical defense for 4s.",短暂蓄力后砸裂地面，降低敌人物防 4 秒。蓄力和下劈时霸体。
+Sundering Dusk,落日分潮
+Three fire arcs. The last knocks foes down. Bloodthirst speeds up all three cuts.,挥出三道火刃，末击放倒轻敌。渴战期间三段都随攻速加快。
+Wind Snare,风绳
+Wind pulls enemies to the same point three times. Aim Canopy Rain there.,在前方布下风绳，连续三次牵引轻敌。树梢雨落在同一处。
+Whistle Mark,哨记
+Whistling Arrow,鸣镝
+"Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",只命中首个目标，留下哨记，降低物防 4 秒。可接日隙。
+Pinned,钉足
+Canopy Rain,树梢雨
+Three volleys slow enemies for 2s. Move as soon as the first volley falls.,向风绳落点射出三轮箭雨，每轮减速 2 秒。第一轮落下后即可移动。
+Sunshaft,日隙
+Spend 40 Aim on a piercing arrow of light. A miss still costs Aim.,花费 40 凝神射出贯穿整列的光箭。射空也消耗凝神。
+Boiler Ram,锅炉肩撞
+Rush forward with super armor and launch enemies. Adds 20 heat.,霸体前冲，将前方的轻敌撞起。升温 20，临近过热时可接普攻。
+Magnet Core,磁暴芯
+Drop a magnetic core that draws foes into the firing line four times. Adds 20 heat.,在前方投下磁芯，四次吸引轻敌，方便后续炮击。升温 20。
+Rivet Salvo,铆钉连射
+Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.,连射三枚铆钉，各自命中首个敌人。整轮只升温 20。
+Pressure Cannon,泄压重炮
+"At 60 or more heat, empty the boiler for one piercing shot. Heat bands do not affect it.",至少需要 60 温度。清空锅炉，轰出贯穿弹。伤害不受温度档位影响。

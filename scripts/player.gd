@@ -14,7 +14,7 @@ extends Entity
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
 ## 特殊能力条还能按档位改伤害、涨满了过热(职业表那一块的 bands / overheat, 蒸汽师的温度): 条填了几成落在哪一档, 打出去的伤害就是那一档的百分之几——
 ## 按打中那一刻的温度算(见 damage_scale / Hitbox.damage); 涨满了就过热一段时间: 放不出技能、普通攻击强化、温度停在满的, 过完回到配置的位置
-## (见 _check_overheat / _tick_special)
+## (见 _check_overheat / _tick_special)。泄压攻击消耗全部温度，不回施放资源，不按命中瞬间的冷热档改伤害。
 ## 战意(女战士的特殊能力条)涨满了之后是两段: 渴战 -> 虚弱(职业表那一块的 bloodthirst)。条涨满了当场进渴战: 伤害 / 攻速 / 移速按配置放大、打中一下吸血,
 ## 技能照常放得出来; 时间走完战意归 0、进虚弱(伤害和速度按配置缩小), 再走完回正常(见 _check_bloodthirst / _tick_special)。
 ## 涨战意靠普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
@@ -535,6 +535,8 @@ func damage_scale(def: AttackDef) -> float:
 	var gauge := special_gauge()
 	if gauge == null:
 		return 1.0
+	if def.discharge:
+		return _phase_damage()
 	return gauge.damage_scale(special_ratio(), is_overheated(), def.skill == "") / 100.0 * _phase_damage()
 
 ## 渴战 / 虚弱给人物伤害乘的倍率; 不在那一段里是 1
@@ -707,7 +709,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		return false
 	var mix := _take_sigils() if def.bursts_sigils else {}   # 强力法术: 纹章全拿走
 	mp -= float(cost)
-	spend_special(float(special_cost))
+	spend_special(special if def.discharge else float(special_cost))
 	skills.start_cooldown(def)
 	if def.resets_cooldowns:
 		# 重置冷却的技能(配置里的 reset): 别的技能的冷却全没了, 自己的开始走。真有技能被重置了才发信号(飘字)
@@ -774,7 +776,8 @@ func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 		battle.note_skill_cast(self)   # 怪物听着反应: 触发条件里写了 foe_cast 的招在这之后的一段窗口里出得了(无色感应那种, 任务 73)
 	if def.bursts_sigils:
 		sigils_burst.emit(def, mix)
-	gain_special(float(_special_gain.get("cast", 0.0)))
+	if not def.discharge:
+		gain_special(float(_special_gain.get("cast", 0.0)))
 	for e in def.elements:
 		gain_sigil(e - 1)
 

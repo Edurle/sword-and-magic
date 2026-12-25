@@ -54,7 +54,7 @@ func _test_skills_config() -> void:
 	_check(fields_ok, "SKILL CONFIG: every skill has a name, a description, a loadable icon and the fields its type needs")
 	_check(growth_ok, "SKILL CONFIG: attack skills hit harder with every rank")
 	_check(types_used.size() == 4, "SKILL CONFIG: there are attack, buff, passive and force skills")
-	# 两条转职路线各一个技能、蒸汽师的占位技能画在同一个格子里: 一个人物永远只看得到其中一个(SkillDB._shown_together), 别的技能各占一格
+	# 不同职业互斥的技能共用格子: 一个人物永远只看得到其中一个(SkillDB._shown_together), 别的技能各占一格
 	var shared_ok := true
 	var pairs := 0
 	for a: SkillDef in SkillDB.skills():
@@ -63,7 +63,7 @@ func _test_skills_config() -> void:
 				continue
 			pairs += 1
 			shared_ok = shared_ok and a.owner_class != "" and b.owner_class != "" and not SkillDB._shown_together(a, b)
-	_check(cells.size() == ids.size() - 4 and pairs == 12 and shared_ok, "SKILL CONFIG: every skill has a cell of its own in the tree - except two cells that three class skills each share (the two advancing paths and the steamwright), because a character never sees two of them")
+	_check(cells.size() == ids.size() - 16 and pairs == 60 and shared_ok, "SKILL CONFIG: only mutually exclusive classes share cells (four groups of four, two groups of three)")
 	var size := SkillDB.tree_size()
 	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
 	# 前置: 都在相邻的格子里(连线才看得清), 等级要求不比后面的技能高
@@ -3133,7 +3133,8 @@ func _test_recovery_cancel_config() -> void:
 		"RECOVERY CONFIG: every basic attack has a cancel point - the ground steps and the dash attack where they may chain (the end of the hit window, the last ground step at 0.28 s), and the air attack at the end of its window too")
 	# 攻击技能: 不写 cancel_from = 最后一段判定结束的时候(近身判定到 to, 飞行物 / 持续区域 / 召唤物到 from)
 	var ends := {"rising_slash": 0.24, "triple_slash": 0.48, "blade_storm": 0.72, "execution": 0.42, "steam_vent": 0.38, "ice_blades": 0.48,
-		"flying_blade": 0.14, "searing_ground": 0.2, "phantom_double": 0.2, "void_rift": 0.18}
+		"flying_blade": 0.14, "searing_ground": 0.2, "phantom_double": 0.2, "void_rift": 0.18,
+		"sundering_dusk": 0.94, "canopy_rain": 0.28, "rivet_salvo": 0.46}
 	var points_ok := true
 	for id: String in ends:
 		var def := SkillDB.skill(id)
@@ -3148,7 +3149,7 @@ func _test_recovery_cancel_config() -> void:
 		else:
 			others += 1
 			rest_ok = rest_ok and def.cancel_from == INF
-	_check(points_ok and attacks == 29 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
+	_check(points_ok and attacks == 41 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
 	_check(rest_ok, "RECOVERY CONFIG: no attack skill's cancel point is negative or past its own motion, and buffs, passives and force skills cannot be cancelled at all (INF) unless a buff says so (%d of them)" % others)
 	# SkillDB.attack: 取消点带在第一段和后面每一段上, 按速度压
 	var triple := SkillDB.skill("triple_slash")
@@ -3977,7 +3978,7 @@ func _test_cast_config() -> void:
 	SkillDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty(), "CAST CONFIG: the real tables load clean")
-	# 真的两张表里还没有带读条的(只做机制: 测试和截图用探针)。字段读出来是 0 / -1 = 没有读条 / 读条期间霸不霸体照旧
+	# 断桥有读条，其他技能、怪物动作不读条。默认 0 / -1 = 没有读条 / 读条期间霸不霸体照旧
 	var cast_skills := 0
 	for id: String in SkillDB._skills:
 		var d: SkillDef = SkillDB._skills[id]
@@ -3991,9 +3992,9 @@ func _test_cast_config() -> void:
 	var cry: SkillDef = SkillDB.skill("war_cry")
 	var slash_motion := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
 	var bare := AttackDef.make({"damage": 10})
-	_check(cast_skills == 0 and cast_moves == 0 and cry != null and cry.cast_time == 0.0 and cry.cast_armor == -1
+	_check(cast_skills == 1 and is_equal_approx(SkillDB.skill("bridge_breaker").cast_time, 0.28) and cast_moves == 0 and cry != null and cry.cast_time == 0.0 and cry.cast_armor == -1
 		and slash_motion.cast_time == 0.0 and slash_motion.cast_armor == -1 and bare.cast_time == 0.0 and bare.cast_armor == -1,
-		"CAST CONFIG: nothing in the real tables casts yet - a skill reads cast_time 0 / cast_armor -1 (no cast, armour as usual), and so does its motion and a plain AttackDef")
+		"CAST CONFIG: only Bridgebreaker has a windup, other skills read cast_time 0 / cast_armor -1 (no cast, armour as usual), and so does its motion and a plain AttackDef")
 
 	# ---- 技能表: 读了; SkillDB.attack 把读条时间除上这个技能跟的速度, 每一段判定上都带着
 	_use_cast_skills()
@@ -4957,9 +4958,9 @@ func _test_professions() -> void:
 func _test_skill_roster() -> void:
 	var shared := ["basic_mastery", "swift_step", "war_cry", "iron_body", "focus", "clear_mind", "frenzy", "second_wind"]
 	var own := {
-		"archer": ["flying_blade", "frost_sting"],
-		"warrioress": ["flame_slash", "searing_ground"],
-		"steamwright": ["steam_bolt", "steam_vent"],
+		"archer": ["flying_blade", "frost_sting", "wind_snare", "whistling_arrow", "canopy_rain", "sunshaft"],
+		"warrioress": ["flame_slash", "searing_ground", "moon_hook", "parting_cut", "bridge_breaker", "sundering_dusk"],
+		"steamwright": ["steam_bolt", "steam_vent", "boiler_ram", "magnet_core", "rivet_salvo", "pressure_cannon"],
 		"sorceress": ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield"],
 		"swordsman": ["rising_slash", "triple_slash", "blade_master", "blade_storm", "shockwave", "charge_strike", "wave_slash", "execution", "aura_burst", "force_shockwave", "phantom_double"],
 	}
@@ -5005,3 +5006,134 @@ func _test_skill_roster() -> void:
 	_check(tree.all_slots().is_empty(), "ROSTER: an empty selection cannot fall back to all classes")
 	tree.free()
 	await _drop(main)
+
+## 三职业各四招。走技能书与实际命中流程，检查每段、资源门槛和出手后的战场。
+func _test_skill_expansion() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var kits := {
+		"warrioress": {"moon_hook": 2, "parting_cut": 4, "bridge_breaker": 5, "sundering_dusk": 6},
+		"archer": {"wind_snare": 2, "whistling_arrow": 3, "canopy_rain": 4, "sunshaft": 5},
+		"steamwright": {"boiler_ram": 2, "magnet_core": 3, "rivet_salvo": 4, "pressure_cannon": 5},
+	}
+	var icons := {}
+	var loops := {}
+	for job: String in kits:
+		var main := await _kit_room(job)
+		var p := _player(main)
+		p.level = 6
+		p.skills.add_sp(100)
+		var starter := p.skills.slot_skill(0)
+		var spells: Dictionary = kits[job]
+		var learned := true
+		var mapped := true
+		var slot := 1
+		for id: String in spells:
+			var level: int = spells[id]
+			var def := SkillDB.skill(id)
+			learned = learned and def.owner_class == job and not p.skills.learn(id, level - 1)
+			learned = learned and p.skills.learn(id, level) and p.skills.set_slot(slot, id)
+			slot += 1
+			icons[def.icon] = true
+			var hit := SkillDB.attack(def, 1)
+			var icon := load(def.icon) as AtlasTexture
+			var hud := RealmArt.skill_icon(id, "") as AtlasTexture
+			mapped = mapped and icon != null and hud != null and icon.atlas == hud.atlas and icon.region == hud.region
+			for part: AttackDef in [hit] + hit.segments:
+				mapped = mapped and not part.fx.is_empty() and Art.is_one_shot(part.fx) and str(part.fx.get("path", "")).contains("/arclight/")
+				if part.kind != AttackDef.Kind.MELEE:
+					mapped = mapped and part.visual.get("loop", false)
+					mapped = mapped and part.visual.get("anchor") == "center"
+					loops[part.visual.get("path", "")] = true
+		_check(learned and p.skills.slot_skill(0) == starter and starter != "", "EXPAND: level gates, SP and starter slot for " + job)
+		_check(mapped, "EXPAND: every segment has a release and moving effects follow their carrier for " + job)
+		p.mp = float(p.max_mp)
+		p.accuracy = 100
+		p.crit_rate = -100
+		var battle: BattleSpace = main.get_node("Battle")
+		var hits: Array[String] = []
+		battle.hit_landed.connect(func(_a: Entity, _t: Entity, h: Hitbox, _damage: int) -> void: hits.append(h.def.skill))
+		var at := p.global_position
+		var foe := _kit_target(main, 235)
+		if job == "warrioress":
+			# 给折返斩留出一步退路，避开入口处的地形。
+			at.x += 245
+			p.global_position = at
+			foe.global_position = at + Vector2(235, 0)
+		if job == "warrioress":
+			p.try_cast(1)
+			await _step(40)
+			_check(foe.global_position.x < at.x + 140 and foe.global_position.x > at.x and p.special == 0, "EXPAND: hook pulls a light target into melee without building Will")
+			p.try_cast(2)
+			await _step(42)
+			_check(absf(at.x - p.global_position.x - 110) < 12 and hits.count("parting_cut") == 1, "EXPAND: the parting cut lands and retreats  %s %s" % [at.x - p.global_position.x, hits])
+			p.global_position = at
+			foe.global_position = at + Vector2(172, 0)
+			p.try_cast(3)
+			_check(p.has_super_armor() and foe.debuffs.is_empty(), "EXPAND: windup has armor before the fracture")
+			await _step(64)
+			_check(foe.debuff_stats().get("def", 0) == -12, "EXPAND: slam reduces defense")
+			p.try_cast(4)
+			await _step(87)
+			_check(hits.count("sundering_dusk") == 3 and foe.state == Entity.State.DOWN, "EXPAND: all three cuts land and the last knocks down")
+		elif job == "archer":
+			foe.global_position.y += 59
+			p.try_cast(1)
+			await _step(89)
+			_check(foe.global_position.x > at.x + 300 and absf(foe.global_position.y - at.y) < 55 and hits.count("wind_snare") == 3, "EXPAND: three pulls group an off-lane enemy")
+			foe.global_position = at + Vector2(361, 0)
+			p.try_cast(3)
+			await _step(35)
+			p.global_position.y += 125
+			await _step(77)
+			_check(hits.count("canopy_rain") == 3 and foe.debuff_stats().get("move_speed", 0) == -25, "EXPAND: three volleys stay in the original lane after the archer moves")
+			p.global_position = at
+			var far := _kit_target(main, 540)
+			p.try_cast(2)
+			await _step(49)
+			_check(foe.debuffs.has("Whistle Mark") and far.hp == 5000 and p.special == 0, "EXPAND: only the front enemy receives a mark, no Aim from skills")
+			p.special = 39
+			var mp := p.mp
+			_check(not p.try_cast(4) and p.mp == mp and p.special == 39 and p.skills.cooldown_left("sunshaft") == 0, "EXPAND: insufficient Aim costs nothing")
+			p.gain_special(21)
+			_check(p._is_ready(SkillDB.skill("sunshaft")) and SkillDB.skill("sunshaft").special.at(1) == 40, "EXPAND: Sunshaft costs exactly 40 Aim")
+			p.try_cast(4)
+			await _step(60)
+			_check(hits.count("sunshaft") == 2 and far.hp < 5000 and p.special == 20, "EXPAND: one light arrow pierces two enemies for exactly 40 Aim  %s %s %s" % [p.special, hits, far.hp])
+		else:
+			p.try_cast(1)
+			await _step(41)
+			_check(p.global_position.x > at.x + 110 and hits.count("boiler_ram") == 1 and p.special == 20, "EXPAND: ram advances and heats once")
+			p.global_position = at
+			foe.global_position = at + Vector2(420, 0)
+			p.try_cast(2)
+			await _step(109)
+			_check(foe.global_position.x < at.x + 355 and hits.count("magnet_core") == 4 and p.special == 40, "EXPAND: a magnetic core pulls four times and heats once")
+			p.try_cast(3)
+			await _step(60)
+			_check(hits.count("rivet_salvo") == 3 and p.special == 60, "EXPAND: three rivets heat the boiler once")
+			p.special = 59
+			var mp := p.mp
+			_check(not p.try_cast(4) and p.mp == mp and p.special == 59 and p.skills.cooldown_left("pressure_cannon") == 0, "EXPAND: insufficient pressure costs nothing")
+			p.gain_special(1)
+			_check(p._is_ready(SkillDB.skill("pressure_cannon")), "EXPAND: cannon available at exactly 60 heat")
+			p.gain_special(27)
+			var far := _kit_target(main, 560)
+			var shell := SkillDB.attack(SkillDB.skill("pressure_cannon"), 1)
+			_check(p.damage_scale(shell) == 1 and p.try_cast(4) and p.special == 0 and p.damage_scale(shell) == 1 and p.damage_scale(p.basic_combo[0]) < 1, "EXPAND: cannon dumps all heat with no refund, only the shell ignores heat bands")
+			await _step(62)
+			_check(hits.count("pressure_cannon") == 2 and far.hp < 5000 and p.special == 0, "EXPAND: pressure shot pierces even after cooling")
+		await _drop(main)
+	_check(icons.size() == 12 and loops.size() == 7, "EXPAND: twelve unique icons and seven looping carrier effects")
+	var bad: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
+	for row: Dictionary in bad.skills:
+		if row.id == "pressure_cannon":
+			row.special = [60, -15]
+		if row.id == "moon_hook":
+			row.hits[0].hook = "yes"
+	_use_skills(bad)
+	_check(SkillDB.errors.size() == 2 and _reports(SkillDB.errors, "discharge") and _reports(SkillDB.errors, "hook") and not SkillDB.skill("pressure_cannon").discharge and not SkillDB.attack(SkillDB.skill("moon_hook"), 1).hook,
+		"EXPAND: broken hooks and zero-cost discharges fall back safely")
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
+	Game.dev_mode = dev
