@@ -136,9 +136,10 @@ func sign_rect() -> Rect2:
 ## 门牌: 拱门顶上的一块牌子(位置见 sign_rect), 上一行是名字, 下一行是简短说明; 边是 light 这个颜色
 func _sign(light: Color) -> void:
 	var r := sign_rect()
-	var font := ThemeDB.fallback_font
-	draw_rect(r, Color(0.07, 0.08, 0.12, 0.92))
-	draw_rect(r, Color(light, 0.9), false, 3.0)
+	var font := UiKit.font()
+	UiKit.draw_nameplate(self, r.grow_individual(-10, 0, -10, 0), Color("f5ce87"))
+	for side in [-1, 1]:
+		UiKit.draw_compass(self, r.get_center() + Vector2(side * (r.size.x * 0.5 - 23.0), 0), 8, light)
 	var text := sign_text()
 	draw_string(font, r.position + Vector2(0.0, 23.0), text[0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, SIGN_NAME_SIZE, Color("f2ead6"))
 	draw_string(font, r.position + Vector2(0.0, 43.0), text[1], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, SIGN_NOTE_SIZE, Color("b9c2d4"))

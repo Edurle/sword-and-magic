@@ -290,3 +290,20 @@ static func quest_color(kind: int) -> Color:
 static func draw_lock(canvas: CanvasItem, at: Vector2, color: Color, k := 1.0) -> void:
 	canvas.draw_rect(Rect2(at.x - 4.5 * k, at.y - 7.0 * k, 9.0 * k, 7.0 * k), color)
 	canvas.draw_arc(at + Vector2(0.0, -7.0 * k), 3.0 * k, PI, TAU, 12, color, 1.5 * k, true)
+
+## 城门和人物共用削角铭牌。输入的 r 是文字区，左右各让出尖端。
+static func draw_nameplate(canvas: CanvasItem, r: Rect2, edge: Color) -> void:
+	var mid := r.get_center()
+	var tip := Vector2(r.size.x * 0.5 + 10.0, 0)
+	var sign := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), mid + tip, r.end, Vector2(r.position.x, r.end.y), mid - tip])
+	canvas.draw_colored_polygon(sign, Color("241e28", 0.92))
+	sign.append(sign[0])
+	canvas.draw_polyline(sign, edge, 1.3, true)
+
+## 榆渡城八芒星，地图上只在足够大的格子里画。
+static func draw_compass(canvas: CanvasItem, at: Vector2, radius: float, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in 16:
+		var r := 1.0 if i % 4 == 0 else (0.64 if i % 2 == 0 else 0.29)
+		points.append(at + Vector2.from_angle(TAU * i / 16.0) * radius * r)
+	canvas.draw_colored_polygon(points, color)

@@ -1,6 +1,11 @@
 {
 	"enabled": true,
 	"sheets": {
+		"plaza": "res://assets/atlas/plaza.png",
+		"cloister": "res://assets/atlas/cloister.png",
+		"ravine": "res://assets/atlas/ravine.png",
+		"inlay": "res://assets/atlas/inlay.png",
+		"keepsakes": "res://assets/atlas/keepsakes.png",
 		"knight": "res://assets/atlas/knight.png",
 		"a1": "res://assets/atlas/a1.png",
 		"a2": "res://assets/atlas/a2.png",
@@ -21,7 +26,7 @@
 	},
 	"world": "wm",
 	"town": {
-		"market_square": {"sheet": "a1", "rect": [3, 3, 830, 464], "wall": 294},
+		"market_square": {"sheet": "plaza", "rect": [0, 0, 1672, 941], "wall": 455},
 		"west_lane": {"sheet": "t1", "rect": [3, 3, 830, 464], "wall": 309},
 		"east_gate": {"sheet": "t1", "rect": [839, 3, 830, 464], "wall": 309},
 		"north_quarter": {"sheet": "t1", "rect": [3, 474, 830, 464], "wall": 292},
@@ -30,6 +35,16 @@
 		"sky_gate": {"sheet": "t2", "rect": [839, 3, 830, 464], "wall": 303},
 		"ember_gate": {"sheet": "t2", "rect": [3, 474, 830, 464], "wall": 295},
 		"barren_gate": {"sheet": "t2", "rect": [839, 474, 830, 464], "wall": 295}
+	},
+	"dungeons": {
+		"echo_gorge": {
+			"sheet": "ravine", "rect": [0, 0, 1672, 941], "wall": 480, "blocks": ["parapet", "column"],
+			"breakables": {"barrel": "tithe"},
+			"boss": {
+				"name": "Bell Cloister", "compact_tag": true, "sheet": "cloister", "rect": [0, 0, 1672, 941], "wall": 434,
+				"panorama": true, "pavement": "inlay", "blocks": ["parapet", "broken_bell"]
+			}
+		}
 	},
 	"areas": {
 		"sylvana": {"sheet": "a1", "rect": [839, 3, 830, 464], "wall": 294, "blocks": ["rock", "column"], "boss": {"sheet": "b1", "rect": [3, 3, 830, 464], "wall": 284}},
@@ -172,7 +187,26 @@
 		"event": "e8f5ff",
 		"boss": "fff5ea"
 	},
+	"furnishings": {
+		"fountain.png": {"sheet": "keepsakes", "rect": [34, 49, 474, 406], "scale": 0.72},
+		"stall_gold.png": {"sheet": "keepsakes", "rect": [576, 59, 414, 407], "scale": 0.72},
+		"forge_tools.png": {"sheet": "keepsakes", "rect": [1078, 77, 400, 382], "scale": 0.42},
+		"elm.png": {"scale": 0.28},
+		"regulator.png": {"scale": 0.35},
+		"boiler.png": {"scale": 0.38},
+		"sky_balloon.png": {"scale": 0.40},
+		"house_sky.png": {"scale": 0.42},
+		"lamp_sky.png": {"scale": 0.36},
+		"lamp_warm.png": {"scale": 0.35},
+		"basket.png": {"scale": 0.27},
+		"barrel.png": {"scale": 0.36},
+		"sack.png": {"scale": 0.31},
+		"stall_blue.png": {"scale": 0.36}
+	},
 	"props": {
+		"parapet": {"sheet": "keepsakes", "rect": [535, 656, 464, 248]},
+		"broken_bell": {"sheet": "keepsakes", "rect": [1072, 541, 412, 441]},
+		"tithe": {"sheet": "keepsakes", "rect": [66, 591, 408, 376]},
 		"Guard": {"sheet": "props", "rect": [102, 1, 206, 431]},
 		"Instructor": {"sheet": "props", "rect": [450, 3, 230, 433]},
 		"Blacksmith": {"sheet": "props", "rect": [807, 0, 301, 436]},

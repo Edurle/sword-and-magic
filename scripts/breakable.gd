@@ -175,11 +175,14 @@ func _draw() -> void:
 	var h := def.height / k
 	var base := size.y / k * 0.5
 	_ellipse(Vector2(w * 0.5, base), Vector2(w * 0.6, maxf(base * 0.43, 2.0)), Color(0, 0, 0, 0.25))
-	var still := RealmArt.crop(RealmArt.find("props", def.shape))
+	var skins: Dictionary = arena.painting.get("breakables", {}) if arena != null else {}
+	var still := RealmArt.crop(RealmArt.find("props", skins.get(def.shape, def.shape)))
 	if still != null:
-		draw_texture_rect(still, Rect2(0, base - h, w, h), false)
+		# 房间专属物件保持原画比例，底沿落在判定圆中心，受击高度仍由 def 控制。
+		var body_h := minf(h, w * still.get_height() / still.get_width()) if skins.has(def.shape) else h
+		draw_texture_rect(still, Rect2(0, base - body_h, w, body_h), false)
 		if left < def.hits:
-			_draw_crack(w, base, h)
+			_draw_crack(w, base, body_h)
 		return
 	match def.shape:
 		"barrel":

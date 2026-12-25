@@ -310,8 +310,7 @@ const DIR_ORDER := ["move_up", "move_left", "move_down", "move_right"]
 func _set_dungeon_help() -> void:
 	var title := I18n.t("DUNGEON") if dungeon.def == null else I18n.t(dungeon.def.display_name).to_upper()
 	var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
-	if not Game.dev_mode:
-		_dungeon_title.text = title
+	_set_room_title(dungeon.room)
 	_set_help(title, sub, [
 		[I18n.f("Move        %s        left / right,  and depth (up / down)", [_dir_keys()]), TEXT],
 		[I18n.f("Jump         %s        Attack     %s        (air attack: %s while jumping)", [SkillDB.action_key("jump"), SkillDB.action_key("attack"), SkillDB.action_key("attack")]), TEXT],
@@ -683,7 +682,9 @@ func _build_town_panel() -> void:
 	_label(box, "town_place", "", KEY)
 	_town_info = VBoxContainer.new()
 	_town_info.add_theme_constant_override("separation", 3)
-	_town_info.custom_minimum_size = Vector2(0.0, TOWN_INFO_ROWS * (UiKit.font().get_height(TOWN_INFO_SIZE) + 3.0))
+	# 游玩时只占用实际行高，小地图的位置不随内容变化。调试面板仍为说明预留行数。
+	if Game.dev_mode:
+		_town_info.custom_minimum_size = Vector2(0.0, TOWN_INFO_ROWS * (UiKit.font().get_height(TOWN_INFO_SIZE) + 3.0))
 	box.add_child(_town_info)
 
 ## 焦点街区换了(人物换了个街区 / 鼠标停到别的方块上): 马上重写一遍
@@ -951,6 +952,15 @@ func combo_readout() -> Control:
 	return _combo
 
 # ---------------------------------------------------------------- 大血条 / 出场提示
+## 有独立房名时优先展示，离开时恢复地牢名。语言切换与换房共用。
+func _set_room_title(room: Room) -> void:
+	if Game.dev_mode or dungeon == null:
+		return
+	var key := dungeon.def.display_name if dungeon.def != null else "DUNGEON"
+	if room != null:
+		key = room.arena.painting.get("name", key)
+	_dungeon_title.text = I18n.t(key).to_upper()
+
 ## 大血条跟着谁: 房间里有活着的 Boss 就一直跟着 Boss; 没有就跟着最近打中的一只还活着的精英(_on_hit_landed)。
 ## 换了房间、跟着的怪死了、不在地牢里了, 就收起来重新挑。进了新房间顺便报一下里面的 Boss / 精英(_announce)
 func _update_big_bar() -> void:
@@ -959,6 +969,7 @@ func _update_big_bar() -> void:
 		_focus_room = room
 		_focus = null
 		_elite = null
+		_set_room_title(room)
 		_announce(room)
 	if is_instance_valid(_focus) and (_focus.is_dead() or not room.monsters.has(_focus)):
 		_focus = null

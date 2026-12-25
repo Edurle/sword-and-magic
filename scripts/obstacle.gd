@@ -78,12 +78,20 @@ func _exit_tree() -> void:
 func footprint() -> Rect2:
 	return Rect2(global_position, size)
 
+## 区域图集里的静态摆设贴地投影，独立原画沿用自身的光影。
+func _draw_footing() -> void:
+	if visual.get("contact", false) and visual.get("anchor") == "bottom":
+		var base: Vector2 = _visual_anchor() + visual.offset
+		RealmArt.draw_contact(self, base + Vector2.UP * 4, visual.region.size.x * visual.scale.x * 0.79, 0.3)
+
 func _draw() -> void:
 	if masonry != null:
+		RealmArt.draw_contact(self, _visual_anchor(), size.x * 0.88, 0.34)
 		var h := clampf(size.x * masonry.get_height() / masonry.get_width(), size.y, size.y + block_height)
 		draw_texture_rect(masonry, Rect2(0, size.y - h, size.x, h), false)
 		return
 	if not visual.is_empty():
+		_draw_footing()
 		return   # 有画面: ArtNode 画的, 方块不画了
 	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE), 占地和高度先换回那一套坐标
 	var k := GameData.PLACEHOLDER_SCALE

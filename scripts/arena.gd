@@ -172,18 +172,20 @@ var frame := Rect2():
 var hills_bleed_left := 0.0
 var hills_bleed_right := 0.0
 
-## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画 + layers 几层各带 depth); 空 = 程序画
+## 静态场景画面，带 panorama 的场景只在镜头变化时重算远景。
 var painting: Dictionary = {}:
 	set(value):
 		painting = value
 		queue_redraw()
 
+## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画 + layers 几层各带 depth); 空 = 程序画
 var bg: Dictionary = {}:
 	set(value):
 		bg = value
 		queue_redraw()
 
 var _last_lane := -1
+var _panorama_screen := Rect2()
 
 func _enter_tree() -> void:
 	add_to_group("arena")
@@ -227,6 +229,11 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if Engine.is_editor_hint() or outdoor:
 		return
+	if painting.get("panorama", false):
+		var screen := _camera_rect()
+		if screen.position.x != _panorama_screen.position.x or screen.size != _panorama_screen.size:
+			_panorama_screen = screen
+			queue_redraw()
 	var player: Node2D = get_tree().get_first_node_in_group("player")
 	if player == null or not is_instance_valid(player) or player.get("arena") != self:
 		return
@@ -394,6 +401,14 @@ func door_zone(dir: int, index := 0) -> Rect2:
 	return Rect2()
 
 # ---------------------------------------------------------------- 绘制
+## 镜头实际可见的一段。长卷的横向取景与整间房间的 frame 分开。
+func _camera_rect() -> Rect2:
+	var cam := get_viewport().get_camera_2d()
+	if cam == null:
+		return _view_rect_local()
+	var extent := get_viewport_rect().size / cam.zoom
+	return Rect2(cam.get_screen_center_position() - global_position - extent * 0.5, extent)
+
 ## 这个房间在屏幕上覆盖的区域, 换算成本节点的局部坐标。
 ## 约定: 父节点(Room)的原点就是房间的左上角, 一个房间正好一屏; 没有父节点时按世界原点算。
 ## frame 不空时按它来(占好几个单元的大房间)
@@ -451,7 +466,7 @@ func _draw() -> void:
 	if not in_editor:
 		var view := _visible_rect_local()
 		if not painting.is_empty() and bg.get("layers", []).size() <= 1 and (not outdoor or not bg.is_empty()):
-			if RealmArt.draw_stage(self, painting, _view_rect_local(), view):
+			if RealmArt.draw_stage(self, painting, _view_rect_local(), view, _panorama_screen):
 				_draw_waymarks()
 				return
 		# 背景图铺在最底下(没有就什么都不画): 一层或者好几层, 各按自己的远近挪 / 放大, 铺满画面上看得以的这一块
@@ -630,10 +645,11 @@ func _draw_waymarks() -> void:
 				p.y = size.y + 12
 			var ink := Color("271b22", 0.86)
 			var gold := Color("ff9e82") if doors_locked else Color("ffdf96")
-			var span := along * door_span * 0.46
+			var span := along * door_span * (0.26 if doors_locked else 0.46)
 			draw_line(p - span, p + span, ink, 3, true)
 			draw_line(p - span, p + span, gold, 1, true)
-			var rim := PackedVector2Array([p+Vector2.UP*21, p+Vector2.RIGHT*21, p+Vector2.DOWN*21, p+Vector2.LEFT*21, p+Vector2.UP*21])
+			var radius := 15.0 if doors_locked else 21.0
+			var rim := PackedVector2Array([p + Vector2.UP * radius, p + Vector2.RIGHT * radius, p + Vector2.DOWN * radius, p + Vector2.LEFT * radius, p + Vector2.UP * radius])
 			draw_colored_polygon(rim.slice(0, 4), ink)
 			draw_polyline(rim, gold, 1.5, true)
 			if doors_locked:

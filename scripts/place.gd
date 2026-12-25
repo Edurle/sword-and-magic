@@ -78,10 +78,12 @@ func build(p_def: GameData.PlaceDef) -> void:
 		ob.block_height = b["height"]
 		ob.top_color = b["top"]
 		ob.front_color = b["front"]
-		ob.visual = b.get("visual", {})
+		ob.visual = RealmArt.furnish(b.get("visual", {}))
 		world.add_child(ob)
 	for p in def.props:
-		world.add_child(Prop.make(p))
+		var prop := Prop.make(p)
+		prop.visual = RealmArt.furnish(prop.visual)
+		world.add_child(prop)
 	# 门在后墙脚下从左到右均匀排开。画面: 区域自己写的优先, 不然城镇的, 都没有 = 程序画的拱门
 	var count := def.portals.size()
 	for p in def.portals:

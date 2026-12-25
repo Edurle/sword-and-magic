@@ -381,6 +381,7 @@ const PARTS: Dictionary = {
 	"will": "_capture_will",
 	"art": "_capture_art",
 	"realms": "_capture_realms",
+	"cloister": "_capture_cloister",
 	"look": "_capture_look",
 	"spine": "_capture_spine",
 	"combo": "_capture_combo",
@@ -517,6 +518,7 @@ func _run() -> void:
 	await _run_group("_capture_affix")   # 98 ~ 98m
 	await _run_group("_capture_framing")   # 99 ~ 99o
 	await _run_group("_capture_realms")
+	await _run_group("_capture_cloister")
 	if not _broken:
 		await Sound.quit(get_tree(), 0)   # 先把声音停了再退(退出时不报音频对象泄漏)
 

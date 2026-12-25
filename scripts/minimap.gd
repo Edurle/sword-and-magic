@@ -5,7 +5,7 @@ extends Control
 ## 和房间真实的大小无关; 门只开在锚格相邻的房间之间, 所以相通的房间边对着边, 连线横平竖直(任务 62: 不出斜线),
 ## 和城镇小地图(TownMap)一个样子。
 ## 走过的房间亮起, 当前房间描金边(普通房当前时涂金); 和走过的房间相通、但还没去过的画成暗的; 更远的没发现的不画。
-## Boss 房红色(从一开始就标出来, 和 DNF 一样)、精英房橙色、奇遇房紫色(后两种找到了才标)——只用颜色, 方块里不写字。
+## Boss 房红色(从一开始就标出来, 和 DNF 一样)、精英房橙色、奇遇房紫色(后两种找到了才标)。游玩时首领房带星纹，当前房描金，方块里不写字。
 
 ## 一个房间的方块最多画多大(像素), 和城镇小地图一样大(TownMap.CELL_MAX)
 const CELL_MAX := 36.0
@@ -103,5 +103,13 @@ func _draw() -> void:
 		var r := cell_rect(c)
 		var style := style_of(c)
 		draw_rect(r, style["fill"])
+		if not Game.dev_mode and r.size.x >= 12.0:
+			var is_boss := dungeon.layout.room(c).kind == RoomDef.Kind.BOSS
+			var edge := Color("ffd686") if is_boss else Color("c8a36b", 0.65)
+			draw_rect(r.grow(-1), edge, false, 1.0)
+			if is_boss:
+				UiKit.draw_compass(self, r.get_center(), r.size.x * 0.37, Color("ffecb0"))
+			elif c == dungeon.cell:
+				draw_circle(r.get_center(), r.size.x * 0.12, Color("50333c"))
 		if (style["edge"] as Color).a > 0.0:
 			draw_rect(r.grow(1.5), style["edge"], false, 2.0)

@@ -163,12 +163,13 @@ func footprint() -> Rect2:
 # ---------------------------------------------------------------- 绘制
 ## 程序画的占位; 配了画面(visual)的只画名字 / 键帽 / 任务记号(画面是 ArtNode 画的, 挂在下面)
 func _draw() -> void:
+	_draw_footing()
 	if visual.is_empty() and kind == Kind.NPC:
 		var person := RealmArt.crop(RealmArt.find("props", label))
 		if person != null:
-			var h := 214.0
+			var h := 237.0
 			var w := h * person.get_width() / person.get_height()
-			_ellipse(Vector2.ZERO, Vector2(47, 10), Color("25182a", 0.38))
+			RealmArt.draw_contact(self, Vector2.ZERO, 98, 0.42)
 			draw_texture_rect(person, Rect2(-w * 0.5, -h, w, h), false)
 			_draw_over(h)
 			return
@@ -306,8 +307,7 @@ func _draw_over(standing_height := 0.0) -> void:
 		var text := I18n.t(label)
 		var span := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18
 		var badge := Rect2(-span / 2, -standing_height - 32, span, 23)
-		draw_rect(badge, Color("102232", 0.89))
-		draw_rect(badge, Color("dfbc7e"), false, 1)
+		UiKit.draw_nameplate(self, badge, Color("f5ce87"))
 		draw_string(font, badge.position + Vector2(0, 17), text, HORIZONTAL_ALIGNMENT_CENTER, span, 15, Color("ffedcb"))
 		if highlighted and talkable:
 			UiKit.draw_key_badge(self, Rect2(-11, badge.position.y - 27, 22, 22), SkillDB.action_key("pick_up"))

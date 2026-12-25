@@ -1894,3 +1894,70 @@ func _test_realm_art() -> void:
 	player._show_still({})
 	_check(ok and player.visual.visible and not player._still.visible, "ATLAS: five class illustrations at a fixed height and a clean switch back to the original body")
 	await _drop(main)
+
+## 地牢单独换场、静态摆件、镜头边界。检查真实配置和运行时，不改变原始镇表。
+func _test_cloister_art() -> void:
+	var start := RealmArt.room("zephyr", "start", "echo_gorge")
+	var boss := RealmArt.room("zephyr", "boss", "echo_gorge")
+	var other := RealmArt.room("zephyr", "boss", "chainway")
+	_check(start.get("sheet") == "ravine" and RealmArt.crop(start) != null and not start.has("name")
+		and other.get("sheet") == "b2" and not other.has("panorama"), "CLOISTER: the bridge is exclusive to Echo Gorge, leaving other dungeons alone")
+	_check(boss.get("sheet") == "cloister" and boss.get("name") == "Bell Cloister" and boss.get("panorama", false)
+		and RealmArt.crop(boss) != null and RealmArt.sheet(boss.get("pavement", "")) != null, "CLOISTER: one named hall and an independent stone floor")
+	var materials: Array = boss.get("blocks", []).duplicate()
+	materials.append(boss.get("breakables", {}).get("barrel", ""))
+	var all_exist := materials.size() == 3
+	for key in materials:
+		all_exist = all_exist and RealmArt.crop(RealmArt.find("props", key)) != null
+	_check(all_exist, "CLOISTER: the railing, broken bell and cask use valid atlas regions")
+	var frame := Rect2(-96, -336, 3840, 1440)
+	var first := RealmArt.panorama_span(frame, Rect2(-96, -336, 1280, 720))
+	var mid := RealmArt.panorama_span(frame, Rect2(1184, -336, 1280, 720))
+	var last := RealmArt.panorama_span(frame, Rect2(2464, -336, 1280, 720))
+	var whole := RealmArt.panorama_span(frame, Rect2(-200, 0, 4100, 1500))
+	_check(first.x == -96 and first.y > 1280 and first.y < 1600 and is_equal_approx(last.x + last.y, frame.end.x)
+		and is_equal_approx(mid.x + mid.y * 0.5, frame.get_center().x) and whole == Vector2(-96, 3840),
+		"CLOISTER: single panorama covers both edges and stays centered when zooming out")
+	var stable := true
+	for width in [900.0, 1280.0, 1900.0, 3200.0]:
+		for x in range(-96, 3744, 211):
+			var screen := Rect2(x, -336, width, 720)
+			var span := RealmArt.panorama_span(frame, screen)
+			var shown := frame.intersection(screen)
+			stable = stable and span.x <= shown.position.x + 0.01 and span.x + span.y >= shown.end.x - 0.01
+	_check(stable, "CLOISTER: the wall covers the visible slice across camera speeds and zoom levels")
+	var centered := true
+	for size in [Vector2(1280, 384), Vector2(3840, 1104), Vector2(1280, 1824)]:
+		var ground := Rect2(Vector2(-96, 0), size)
+		var tile := RealmArt.paving_rect(Vector2(2172, 724), ground)
+		centered = centered and tile.get_center().is_equal_approx(ground.get_center()) and is_equal_approx(tile.size.x / tile.size.y, 3.0)
+		centered = centered and tile.size.x >= size.x * 0.666 and tile.size.y >= size.y * 0.666
+	_check(centered, "CLOISTER: the compass stays centered, undistorted and unique in wide and tall rooms")
+	var town := TownDB.start_town()
+	var plaza := town.place_at(Vector2i.ZERO)
+	var cart: Dictionary = plaza.props[1].get("visual", {})
+	var dressed := RealmArt.furnish(cart)
+	var pond := RealmArt.furnish(plaza.blocks[0].get("visual", {}))
+	var forge := RealmArt.furnish(town.place_at(Vector2i(-1, 0)).props[2].get("visual", {}))
+	_check(RealmArt.find("town", plaza.id).get("sheet") == "plaza" and dressed.get("region") == Rect2(576, 59, 414, 407)
+		and pond.get("region") == Rect2(34, 49, 474, 406) and forge.get("region") == Rect2(1078, 77, 400, 382)
+		and dressed.get("path") == "res://assets/atlas/keepsakes.png" and dressed.get("scale") == Vector2(0.72, 0.72)
+		and not cart.has("region") and _half(cart), "CLOISTER: town highlights load from the new atlas without touching the base definitions")
+	var custom := cart.duplicate()
+	custom.region = Rect2(21, 20, 4, 5)
+	var foreign := cart.duplicate()
+	foreign.path = "res://assets/props/other/stall_gold.png"
+	_check(RealmArt.furnish(custom) == custom and RealmArt.furnish(foreign) == foreign and RealmArt.furnish({}).is_empty(),
+		"CLOISTER: custom crops and unrelated assets keep their art")
+	var main := await _spawn()
+	var map := _game(main).place as PlaceMap
+	var real_art := 0
+	var separated := true
+	for street: Place in map.places:
+		for item in street.world.get_children():
+			if item is Obstacle and item.visual.get("path") == "res://assets/atlas/keepsakes.png":
+				real_art += 1
+			if item is Prop and item.kind == Prop.Kind.NPC:
+				separated = separated and absf(item.position.x - street.def.spawn.x) >= 145.0
+	_check(real_art == 4 and separated, "CLOISTER: fountain, two flower carts and anvil are in the scene and NPCs leave a clear spawn")
+	await _drop(main)

@@ -141,7 +141,7 @@ func build(p_layout: DungeonLayout, p_cell: Vector2i, content_seed: int, populat
 	var kind := plan.kind_id() if plan != null else "normal"
 	var region := WorldDB.area_of(def.id) if def != null else null
 	_art_area = region.id if region != null else ""
-	arena.painting = RealmArt.room(_art_area, kind)
+	arena.painting = RealmArt.room(_art_area, kind, def.id if def != null else "")
 	if def != null and not def.bg.is_empty():
 		var own := RandomNumberGenerator.new()
 		own.seed = hash([content_seed, "bg"])
