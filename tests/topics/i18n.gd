@@ -331,7 +331,13 @@ func _test_i18n_tables() -> void:
 	var source := ""
 	for file in _script_files():
 		source += FileAccess.get_file_as_string("res://scripts/" + file)
+	# 对话表按任务和阶段索引。只取现有任务里的台词，孤立配置不能掩盖死行。
+	var dialogue := PackedStringArray()
+	for q in QuestDB.quests():
+		for line: String in RealmArt.find("quest_lines", q.id).values():
+			dialogue.append(line)
 	var data_texts := _json_text_values()
+	data_texts.append_array(dialogue)
 	var missing: PackedStringArray = []
 	var leaked: PackedStringArray = []
 	var unpaired: PackedStringArray = []
@@ -450,6 +456,7 @@ func _test_i18n_tables() -> void:
 	for q in QuestDB.quests():
 		texts.append(q.display_name)
 		texts.append(q.desc)
+	texts.append_array(dialogue)
 	texts.append_array(PackedStringArray(QuestDef.KIND_TEXTS))
 	for a in AchievementDB.achievements():
 		texts.append(a.display_name)

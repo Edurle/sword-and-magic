@@ -3226,3 +3226,137 @@ func _test_counters() -> void:
 	game.close_shop()
 	await _drop(main)
 	Game.dev_mode = dev
+
+## 普通模式：对白随目标推进，手册保留所选任务，手动交付才显示结算。走真实按钮和背包。
+func _test_dialogue() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _spawn()
+	var game := _game(main)
+	var p := game.player
+	var log := p.quests
+	var inv := p.inventory
+	var q: QuestUI = main.get_node("QuestUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var town := game.place as PlaceMap
+	var visit := func(cell: Vector2i, role: String, dx: int) -> void:
+		town.jump_to(cell)
+		p.global_position = _npc_of(town.current, role).global_position + Vector2(dx, 26)
+		await _step(6)
+		await _press("pick_up")
+		await _step(6)
+	var click := func(control: Control) -> void:
+		await _mouse_click(control.get_global_rect().get_center())
+		await _step(5)
+	await visit.call(Vector2i.DOWN, "Merchant", 151)
+	var bounds := q.talk_window().get_global_rect()
+	var offer := q.talk_detail_texts()
+	_check(q.talk_open() and Rect2(0, 100, 600, 517).encloses(bounds) and q._speaker.banner != null and q._speaker.person == "Merchant"
+		and q._speaker.place == "South Street" and q.talk_shop_button().text == "General Store" and q._primary.text == "Take quest"
+		and offer[0].contains("flowerpot") and offer.has("60 EXP") and offer.has("30 G") and offer.has("1 QP"), "DIALOGUE: illustrated merchant, translated district, actual rewards and separate action targets")
+	var all_lines := true
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	for quest in QuestDB.quests():
+		var keys := RealmArt.find("quest_lines", quest.id)
+		all_lines = all_lines and keys.has("offer") and keys.has("active") and (quest.auto or keys.has("ready"))
+		for key: String in keys.values():
+			all_lines = all_lines and I18n.t(key) != key
+	_check(all_lines and q.talk_detail_texts()[0].contains("花盆") and q._speaker.place == "南街" and q.talk_shop_button().text == "杂货铺"
+		and q._primary.text == "接取任务", "DIALOGUE: changing language updates open dialogue, all authored lines have a translation")
+	I18n.set_locale("en")
+	await _step(4)
+	await click.call(q.talk_shop_button())
+	_check(not q.talk_open() and game.shop != null and log.active.is_empty(), "DIALOGUE: visiting the counter never takes a quest")
+	await _press("ui_cancel")
+	await _press("pick_up")
+	await _step(6)
+	await click.call(q._primary)
+	log.note("kill:slime", 2, p)
+	await _step(4)
+	_check(log.active.has("slime_hunt") and q.talk_detail_texts()[0].contains("socks") and q.talk_row(0).right_text().ends_with("2 / 3")
+		and q.talk_detail_texts().has("2 / 3") and not hud.tracker_panel().visible and q._primary.text == "Quest journal"
+		and q.talk_window().get_global_rect() == bounds, "DIALOGUE: active conversation and single-goal count reflect real kills without a stray tracker heading")
+	await click.call(q._primary)
+	_check(q.is_open() and not q.talk_open() and q.selected() == "slime_hunt" and q.detail_texts().has("2 / 3") and q.row(0).right_text() == "2 / 3"
+		and hud.tracker_panel().visible and Rect2(0, 98, 1280, 518).encloses(q.window().get_global_rect()), "DIALOGUE: the journal opens on that active quest inside the HUD margins")
+	await click.call(q.abandon_button())
+	_check(q.confirm_open() and q.confirm_title_text() == "Abandon this quest?", "DIALOGUE: abandoning still requires confirmation")
+	await click.call(q.confirm_cancel())
+	await _press("toggle_quests")
+	log.note("kill:slime", 1, p)
+	await _press("pick_up")
+	await _step(6)
+	_check(q._primary.text == "Hand in" and q.talk_detail_texts()[0].contains("petals") and q.talk_detail_texts().has("3 / 3"), "DIALOGUE: the ready line follows completion and introduces the next request")
+	inv.gold = ShopDB.gold_max() - 7
+	await click.call(q._primary)
+	_check(log.is_done("slime_hunt") and q._talk_selected == "trail_report" and not log.active.has("trail_report") and q.receipt.visible
+		and q.receipt.gains.text.contains("+7 G") and not q.receipt.gains.text.contains("+30 G") and q.receipt.extra.text.contains("SP +100")
+		and not q.receipt.get_global_rect().intersects(bounds), "DIALOGUE: receipt reports the clamped gold and SP, next quest is offered but never accepted")
+	inv.gold = 0
+	await click.call(q._primary)
+	_check(q.talk_detail_texts().has("Report to Guard  ·  Market Square") and q.talk_detail_texts()[0].contains("fountain")
+		and q.talk_detail_texts().has("0 / 1"), "DIALOGUE: cross-district hand-in includes the destination, not only the NPC role")
+	await _press("ui_cancel")
+	_check(hud.tracker_panel().visible and hud.tracker_texts().has("Report to Guard  ·  Market Square"), "DIALOGUE: the field tracker keeps the hand-in location after leaving the shopkeeper")
+	log.note("clear:forest_trail", 1, p)
+	await visit.call(Vector2i.ZERO, "Guard", 155)
+	_check(q.talk_open() and q._speaker.portrait != null and q._speaker.scenery != null and q._speaker.banner == null and not q.talk_shop_button().visible
+		and q.talk_detail_texts()[0].contains("roadblock") and q.talk_detail_texts().count("1 / 1") == 2, "DIALOGUE: guard has a district portrait and two complete objectives without a counter")
+	var potion := ItemDB.item("potion_hp_small")
+	var count := inv.count_of(potion.id)
+	var space := inv.room_for(potion)
+	inv.add(potion, space)
+	await _step(4)
+	await click.call(q._primary)
+	_check(q.talk_open() and not q.receipt.visible and q.talk_status_text().contains("Make room") and log.active.has("trail_report")
+		and inv.gold == 0 and p.level == 2 and q.handing_in.is_empty(), "DIALOGUE: failed hand-in keeps selection and payment intact, with retry guidance")
+	inv.take_items(potion.id, space)
+	await _step(4)
+	await click.call(q._primary)
+	_check(log.is_done("trail_report") and inv.gold == 80 and inv.count_of(potion.id) == count + 2 and q.receipt.visible and q.receipt.gains.text.contains("x2")
+		and q.receipt.extra.text.contains("unlocked") and q.receipt.extra.text.contains("Lv.3") and q._talk_selected == "ruins_sweep", "DIALOGUE: retry grants once with the items, level and unlocked places together")
+	await _press("toggle_quests")
+	await click.call(q.tab_button(QuestUI.Tab.DONE))
+	_check(not q.receipt.visible and q.detail_texts().has("Collected") and not q.detail_texts().has("0 / 3"), "DIALOGUE: completed page shows history instead of resetting live counters")
+	await _press("toggle_quests")
+	await visit.call(Vector2i.LEFT, "Blacksmith", 174)
+	var gel := inv.count_of("slime_jelly")
+	_check(q.talk_row_count() == 2 and q._speaker.banner != null and q.talk_detail_texts().has("Items due   Slime Jelly × 3")
+		and q.talk_detail_texts().has("40 G") and q.talk_shop_button().text == "Forge", "DIALOGUE: material cost and repeatable payout shown before commitment")
+	await click.call(q.talk_row(1))
+	_check(q._talk_selected == "boss_tusk" and log.active.is_empty() and q.talk_detail_texts().has("Settled automatically")
+		and not "Items due" in " ".join(q.talk_detail_texts()), "DIALOGUE: selecting another row only previews the automatic bounty")
+	await click.call(q.talk_row(0))
+	await click.call(q._primary)
+	_check(q._primary.text == "Hand in" and inv.count_of("slime_jelly") == gel and q.talk_detail_texts().has("3 / 3"), "DIALOGUE: accepting with materials already held leaves them untouched")
+	var pos := q._primary.get_global_rect().get_center()
+	var second := InputEventMouseButton.new()
+	second.position = _to_window(pos)
+	second.global_position = second.position
+	second.pressed = true
+	second.double_click = true
+	second.button_mask = MOUSE_BUTTON_MASK_LEFT
+	second.button_index = MOUSE_BUTTON_LEFT
+	Input.parse_input_event(second)
+	await get_tree().process_frame
+	await _mouse_up(pos)
+	await _step(4)
+	_check(log.active.has("gel_for_the_smith") and inv.count_of("slime_jelly") == gel, "DIALOGUE: double-clicking accept cannot silently spend materials")
+	await click.call(q._primary)
+	_check(inv.count_of("slime_jelly") == gel - 3 and inv.gold == 120 and q.receipt.visible and not q.receipt.extra.visible and q._primary.text == "Take quest",
+		"DIALOGUE: explicit hand-in consumes exactly three, clears the old level summary and offers a repeat")
+	await _press("ui_cancel")
+	p.level = 5
+	await visit.call(Vector2i.ZERO, "Instructor", -140)
+	_check(q.talk_window().position.x > 640 and q.talk_row_count() == 2 and q.talk_detail_texts().has("Advance to Blade Saint")
+		and q.talk_detail_texts().has("Choose your path at hand-in."), "DIALOGUE: instructor opens to the right and shows the advancement stakes")
+	await click.call(q.talk_row(1))
+	_check(q.talk_detail_texts().has("Advance to Berserker") and not log.active.has("path_of_fury"), "DIALOGUE: second path can be inspected safely")
+	await _press("ui_cancel")
+	p.level = QuestDB.past_after + 3
+	await visit.call(Vector2i.ZERO, "Guard", 155)
+	_check(q.talk_detail_texts().has("Level exemption · No objectives or items required") and not q.talk_detail_texts().has("0 / 2"),
+		"DIALOGUE: over-level main quest does not claim that waived requirements must be met")
+	await _drop(main)
+	Game.dev_mode = dev

@@ -229,7 +229,9 @@ func _yield_to_windows() -> void:
 	var help: Control = _help.get_parent()
 	help.visible = Game.dev_mode and not panels_hidden and _hide_covered(_help, covers)   # 说明面板只在开发时有(Game.dev_mode)
 	UiKit.help_rect = help.get_global_rect() if help.visible else Rect2()   # 世界里的门牌躲开它(Portal.sign_rect)
-	_track.visible = not panels_hidden and _hide_covered(_track_rows, covers)
+	# 对话和柜台在左侧会只露出追踪栏的标题，临时收起整栏，结束时继续追踪。
+	var talking := game != null and (game.dialog_npc != null or game.shop != null)
+	_track.visible = not panels_hidden and (Game.dev_mode or not talking) and _hide_covered(_track_rows, covers)
 	_status.visible = status_panel_wanted() and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
 	_place_combo(covers)
@@ -519,6 +521,8 @@ const TRACK_SIZE := 13
 func _build_tracker() -> void:
 	_track = PanelContainer.new()
 	_track.add_theme_stylebox_override("panel", _panel_style())
+	if not Game.dev_mode:
+		WardrobeTrim.panel(_track)
 	_track.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_track.visible = false
 	_left.add_child(_track)
@@ -538,14 +542,18 @@ func _rebuild_tracker() -> void:
 	if tracked.is_empty():
 		return
 	_title(_track_rows, I18n.t("TRACKED"))
-	_spacer(_track_rows, 2)
+	_spacer(_track_rows, 2 if Game.dev_mode else 11)
 	for id in tracked:
 		var q := QuestDB.quest(id)
 		if q == null:
 			continue
 		_label(_track_rows, "", I18n.t(q.display_name), UiKit.quest_color(q.kind), 14)
-		for i in q.goals.size():
-			_objective_row(_track_rows, q.goals[i], player.quests.progress_of(q, i, player))
+		var ready := not Game.dev_mode and player.quests.is_ready(q, player)
+		if not ready or not player.quests.is_past(q, player):
+			for i in q.goals.size():
+				_objective_row(_track_rows, q.goals[i], player.quests.progress_of(q, i, player))
+		if not Game.dev_mode and not q.auto and q.turn_in != "" and (ready or q.turn_in != q.giver):
+			_label(_track_rows, "", I18n.f("Report to %s", [TownDB.npc_where(q.turn_in)]), QuestTrim.GREEN, TRACK_SIZE)
 
 ## 一个目标一行(缩进一点): "做什么 对象   现在的 / 要多少"(QuestGoal.progress_text), 够了的写成绿的
 func _objective_row(parent: Control, g: QuestGoal, now: int) -> void:

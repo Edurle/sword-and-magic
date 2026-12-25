@@ -475,6 +475,8 @@ func _on_skill_failed(_def: SkillDef, reason: String) -> void:
 
 ## 得到了 SP(升级, 或者读了加 SP 的书): 头上报一下, 排进头顶报信的那一排里(见 _relayout); 同一帧里得了好几次并成一句
 func _on_sp_gained(amount: int) -> void:
+	if quest_ui.handing_in != "":
+		return
 	_sp_total += amount
 	if _sp == null:
 		_sp = FloatingText.spawn(fx_layer, game.player.global_position, "SP +%d" % amount, UiKit.KEY, 20)
@@ -489,6 +491,10 @@ func _on_difficulty_unlocked(_dungeon: GameData.DungeonDef, difficulty: GameData
 ## 一个区域 / 地牢开了(人物升级 / 通关之后原本锁着的开了, 见 Game._announce_unlocks): 头顶一行一行往上叠着写,
 ## 区域用它在大地图上的颜色。比升级 / 新难度的飘字(-142)还高一截: 清空 Boss 房那一刻这几句常常一起来, 不叠在一起
 func _on_unlocks_announced(areas: Array[GameData.AreaDef], dungeons: Array[GameData.DungeonDef]) -> void:
+	if quest_ui.handing_in != "":
+		for entry: Variant in Array(areas) + Array(dungeons):
+			quest_ui.receipt.unlocks.append(I18n.f("%s unlocked", [I18n.t(entry.display_name)]))
+		return
 	for a in areas:
 		_band_spawn(I18n.f("%s unlocked", [I18n.t(a.display_name)]), a.color.lightened(0.5), 20, false)
 	for d in dungeons:
@@ -505,6 +511,8 @@ func _on_leveled_up(to: int, gained: int, _sp: int) -> void:
 		RingFx.spawn(fx_layer, player.global_position, UiKit.KEY, 120.0)
 	Sound.play("level_up")
 	Sound.voice("level_up", player.class_id)
+	if quest_ui.handing_in != "":
+		return
 	_level_gained += gained
 	if _level == null:
 		_level = _band_spawn(_level_text(to), UiKit.KEY, 24, true)
@@ -681,6 +689,8 @@ func _on_quest_accepted(id: String) -> void:
 	Sound.play("quest")
 	var q := QuestDB.quest(id)
 	if q != null:
+		if quest_ui.talk_open() and quest_ui.receipt != null:
+			return
 		_quest_notice(I18n.f("Quest accepted  ·  %s", [I18n.t(q.display_name)]), UiKit.quest_color(q.kind), 18)
 
 ## 交了一个任务: 头顶报一声, 得了什么(经验 / 金币 / 道具)再上一行。任务给的道具的名字已翻译, "+N EXP" / "+N G" 不用
@@ -689,6 +699,8 @@ func _on_quest_completed(id: String, rewards: Dictionary) -> void:
 	if q == null:
 		return
 	Sound.play("quest")
+	if quest_ui.handing_in == id:
+		return
 	_quest_notice(I18n.f("Quest completed  ·  %s", [I18n.t(q.display_name)]), UiKit.GOOD, 20)
 	var lines := QuestDB.reward_lines(rewards, true)
 	if not lines.is_empty():

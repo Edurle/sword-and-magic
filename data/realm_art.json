@@ -1,5 +1,62 @@
 {
 	"enabled": true,
+	"quest_lines": {
+		"slime_hunt": {
+			"offer": "I ordered a cart of flowers from the west wood. I got three slimes in a flowerpot. Could you clear the road for me?",
+			"active": "Mind your boots out west. The last carter came back in his socks.",
+			"ready": "The flower cart got through! Look at the petals, though. See that yellow dust?"
+		},
+		"trail_report": {
+			"offer": "That dust smells like the old greenhouse out west. Clear it out and tell the guard in Market Square what you found.",
+			"active": "See the clock above the market? The guard at the fountain is taking reports.",
+			"receiver": "The pollen is as far as the fountain. I need word from inside the greenhouse before I can open the road.",
+			"ready": "All clear? Good. I'll lift the roadblock. Take these two bottles, the flower seller insisted."
+		},
+		"gel_for_the_smith": {
+			"offer": "Hear the rattle in this hilt? Three lumps of slime jelly will set it tight. I pay by the batch.",
+			"active": "Keep the jelly out of the sun. I need it thick enough to hold a grip.",
+			"ready": "Hold the blade steady. I'll use all three. Your coins are on the anvil."
+		},
+		"smash_crates": {
+			"offer": "Those things breed in old crates. Smash the containers on your way through. One bounty a day.",
+			"active": "A barrel, a pot, a crate. Anything they can nest in counts."
+		},
+		"boss_tusk": {
+			"offer": "See this notch? A chief's tusk did that. Bring down a boss and I'll put some iron aside for you.",
+			"active": "If you see a tusk coming, step aside. I can mend steel. Bones are another matter."
+		},
+		"ruins_sweep": {
+			"offer": "Ogres took the road through the Hive Ruins at dawn. Push them back. I'll hold the gate.",
+			"active": "We can see the tower again. Give the patrol a little longer to regroup.",
+			"ready": "The patrol came home. Every last one. Their captain asked me to give you this book."
+		},
+		"tower_pass": {
+			"offer": "Take the jelly to the north quarter. Break the barrels on the way. The guard there has my seal.",
+			"active": "North quarter, past the fountain. They keep the pass book up there.",
+			"receiver": "I have your name here. Finish the check and we'll see about that pass.",
+			"ready": "Seal matches. Leave the jelly here and go on through."
+		},
+		"path_of_the_blade": {
+			"offer": "A blade should stop where you mean it to. Clear the greenhouse, then tell me which cuts you could have spared.",
+			"active": "Listen for the breath after a swing. That's where your next cut begins.",
+			"ready": "So you found the cut you didn't need. Sheathe your blade. The lesson begins."
+		},
+		"path_of_fury": {
+			"offer": "Three ogres. When the ground shakes, listen to your own heartbeat. Can you still keep the count?",
+			"active": "Let yourself get angry. Keep your eyes open.",
+			"ready": "You came back with steady hands. Good. Now you can let the fury in."
+		},
+		"awakening_blade": {
+			"offer": "Face two bosses. Watch the instant each decides to strike.",
+			"active": "Look at the shoulder, not the edge.",
+			"ready": "Your blade moved before I drew breath. There's nothing left for me to show you."
+		},
+		"awakening_blood": {
+			"offer": "Two bosses stand before you. When the last falls, see if you can hear the town bell again.",
+			"active": "The blood is loud. The bell is still there.",
+			"ready": "You heard the bell. Now you'll always find your way back."
+		}
+	},
 	"hud_portraits": {
 		"warrioress": {"focus": [0.63, 0.37, 0.56]},
 		"steamwright": {"focus": [0.42, 0.36, 0.53]},

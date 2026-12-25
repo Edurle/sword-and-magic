@@ -10,8 +10,8 @@ extends CanvasLayer
 ##     标题旁的 Traits: 开 / 关特性窗口(个性技能 / 特性技能, 见 TraitUI; 和 DNF 一样从任务手册进)。
 ##     标题旁的 Finish past quests: 过了等级的主线一次完成掉(QuestLog.catch_up, 和 DNF 一样)。
 ##     可接的和已完成的只看: 接 / 交任务要回 NPC 那儿
-##   和 NPC 说话(人物在它旁边按 X, Game 发 npc_talk_requested): 屏幕正中的一块面板, 列的是这个 NPC 的任务——能交的、能接的在前,
-##     接着还没够的在后面; 每行右边是它的按钮(Complete / Accept), 点一行下面写它的说明。它是店员的话最下面还有 Shop
+##   和 NPC 说话(人物在它旁边按 X, Game 发 npc_talk_requested): 普通模式下移到说话人对侧, 列的是这个 NPC 的任务——能交的、能接的在前,
+##     接着还没够的在后面。普通模式先选再用底栏操作，开发模式保留每行的按钮。店员另有商店入口。
 ## 不锁人物: 开着的时候照样走动、开别的窗口。走出 NPC 的范围、换地点、开大地图时 Game 关掉说话的面板(dialog_closed)。
 ## Esc 关(在场景树里排在 CharacterUI 前面: 人物窗口开着先关它)。面板登记在 ItemUI.extra_areas 里: 手里拿着物品点到它上面不算扔。
 ## 图层 1; 说话的面板开的时候提到最前(它和物品栏窗口叠着的时候要在上面), 它也压得 HUD 的面板让位(UiWindow.watch_panel)。
@@ -80,6 +80,12 @@ var _close: Button
 var _tab := Tab.ACTIVE
 
 # ---- 和 NPC 说话
+var _illustrated := false
+## 只在普通模式这次手动交付的同步信号里拦住重复飘字。
+var handing_in := ""
+var receipt: QuestTrim.Receipt
+var _speaker: QuestTrim.Speaker
+var _primary: Button
 var _talk: PanelContainer
 var _talk_title: Label
 var _talk_close: Button
@@ -108,8 +114,12 @@ var _confirm_cancel: Button
 var _pending: QuestDef = null
 
 func _ready() -> void:
+	_illustrated = not Game.dev_mode
 	_build_window()
 	_build_talk()
+	if _illustrated:
+		receipt = QuestTrim.Receipt.new()
+		add_child(receipt)
 	_build_confirm()
 	if game != null:
 		_bind()
@@ -123,11 +133,17 @@ func _bind() -> void:
 	_sync_past_button()
 
 func _process(delta: float) -> void:
+	if receipt != null and receipt.visible:
+		receipt.left -= delta
+		if receipt.left <= 0 or _window.visible or game == null or game.shop != null or game.world_map_open or not game.place is PlaceMap:
+			receipt.hide()
 	if _status_time > 0.0:
 		_status_time -= delta
 		if _status_time <= 0.0:
 			_status.text = ""
 			_talk_status.text = ""
+			if _illustrated:
+				_talk_status.hide()
 	# 面板开着、这个 NPC 已经没有任务上的事了(清单空着): 让 Game 收起它。放在每帧这里、不放在 _refresh_talk 里:
 	# 交任务发奖让人物升了级, 任务日志会在交到一半的时候再看一遍, 那一刻这个 NPC "暂时没事", 那时收就错了
 	if _talk.visible and game != null and _npc != null and is_instance_valid(_npc) and _talk_rows.is_empty() and game.dialog_npc != null:
@@ -158,10 +174,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 开 / 关任务手册(说话的面板开着就先关它: 两个不同时开)
 func toggle_window() -> void:
-	_window.visible = not _window.visible
-	if _window.visible:
-		game.close_dialog()
 	_selected = ""
+	_set_journal_open(not _window.visible)
+
+func _set_journal_open(open: bool) -> void:
+	_window.visible = open
+	if open:
+		game.close_dialog()
 	_status.text = ""
 	_status_time = 0.0
 	_refresh()
@@ -240,7 +259,20 @@ func _build_window() -> void:
 	_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail.add_theme_constant_override("separation", 4)
 	_detail.custom_minimum_size = Vector2(0.0, DETAIL_HEIGHT)
-	columns.add_child(_detail)
+	if _illustrated:
+		WardrobeTrim.panel(_window)
+		_window.custom_minimum_size = QuestTrim.BOOK_SIZE
+		_window.offset_left = -QuestTrim.BOOK_SIZE.x / 2
+		_window.offset_right = QuestTrim.BOOK_SIZE.x / 2
+		_window.offset_top = 116
+		columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		columns.add_theme_constant_override("separation", 20)
+		_scroll.custom_minimum_size.x = 292
+		_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		CounterTrim.scrollbar(_scroll)
+		QuestTrim.scroll_box(columns, _detail)
+	else:
+		columns.add_child(_detail)
 	# 先挂在说明那一列里(不然场景没打开过任务手册就释放的时候, 这两个按钮不在场景树里, 没人释放它); 重写说明的时候再挪进按钮那一行
 	_track_button = UiKit.button("")
 	_track_button.pressed.connect(_on_track)
@@ -259,6 +291,14 @@ func _build_window() -> void:
 	_close = UiKit.button(I18n.t("Close"))
 	_close.pressed.connect(toggle_window)
 	foot.add_child(_close)
+	if _illustrated:
+		for b: Button in _tab_buttons:
+			WardrobeTrim.button(b, true)
+		for b: Button in [_track_button, _abandon_button, _close, _traits_button, _past_button]:
+			WardrobeTrim.button(b)
+			b.custom_minimum_size.x = 94
+		_close.custom_minimum_size.x = 110
+		_title.add_theme_font_size_override("font_size", 20)
 	UiWindow.attach(self, _window, head, "quests")
 
 ## 换页: 选中清掉(回到第一行), 清单滚回顶上
@@ -336,7 +376,8 @@ func _refresh_journal() -> void:
 				for a in AchievementDB.achievements():
 					if a.category == category:
 						_add_achievement_row(a)
-	_fit_list(_scroll, ROWS_SHOWN, _rows.size())
+	if not _illustrated:
+		_fit_list(_scroll, ROWS_SHOWN, _rows.size())
 	if _rows.is_empty():
 		UiKit.label(_empty_text(), UiKit.HINT, 13, _rows_box)
 	# 选中的那一行没了(交了 / 放弃了 / 换了页)= 选第一行
@@ -364,6 +405,9 @@ func _row_of(id: String) -> int:
 ## 加一行: 名字(种类的颜色)、名字后面的小字 note、右边的字 right(进度)
 func _add_row(item, note: String, note_color: Color, right: String) -> void:
 	var row_view := QuestRow.new()
+	if _illustrated:
+		row_view.illustrated = true
+		row_view.custom_minimum_size.y = QuestTrim.ROW
 	row_view.title = I18n.t(item.display_name)
 	row_view.color = UiKit.quest_color(item.kind)
 	row_view.note = note
@@ -377,6 +421,9 @@ func _add_row(item, note: String, note_color: Color, right: String) -> void:
 ## 成就一行: 达成了的是金色的、右边写给了几个成就点; 没达成的灰的、右边写到了多少
 func _add_achievement_row(a: AchievementDef) -> void:
 	var row_view := QuestRow.new()
+	if _illustrated:
+		row_view.illustrated = true
+		row_view.custom_minimum_size.y = QuestTrim.ROW
 	var got: bool = game.player.quests.achieved.has(a.id)
 	row_view.title = I18n.t(a.display_name)
 	row_view.color = UiKit.KEY if got else UiKit.HINT
@@ -407,6 +454,11 @@ func _empty_text() -> String:
 
 ## 一个任务的目标够了几个 / 一共几个
 func _goals_text(q: QuestDef) -> String:
+	if _illustrated:
+		if game.player.quests.is_past(q, game.player):
+			return I18n.t("Ready")
+		if q.goals.size() == 1:
+			return "%d / %d" % [game.player.quests.progress_of(q, 0, game.player), q.goals[0].need()]
 	var done := 0
 	for i in q.goals.size():
 		if game.player.quests.progress_of(q, i, game.player) >= q.goals[i].need():
@@ -444,6 +496,35 @@ func _fill_detail(box: VBoxContainer, item, with_buttons: bool) -> void:
 	var quests := game.player.quests
 	var quest := item as QuestDef
 	var ach := item as AchievementDef
+	if _illustrated:
+		var talking := box == _talk_detail
+		QuestTrim.detail(box, game.player, quest, ach, _npc if talking else null, not talking and _tab == Tab.DONE)
+	else:
+		_plain_detail(box, quest, ach)
+	if not with_buttons or quest == null:
+		return
+	box.remove_child(_track_button)
+	box.remove_child(_abandon_button)
+	_track_button.visible = true
+	_abandon_button.visible = true
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(gap)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	box.add_child(buttons)
+	buttons.add_child(_track_button)
+	buttons.add_child(_abandon_button)
+	var tracked: bool = quests.tracked().has(quest.id)
+	_track_button.text = I18n.t("Untrack") if tracked else I18n.t("Track")
+	_track_button.disabled = not tracked and quests.tracked().size() >= QuestDB.track_max
+	_abandon_button.text = I18n.t("Abandon")
+
+## 开发模式的文字版，方便并排比对原始数据。
+func _plain_detail(box: VBoxContainer, quest: QuestDef, ach: AchievementDef) -> void:
+	var quests := game.player.quests
+	var item: Variant = quest if quest != null else ach
 	var rewards: Dictionary = quest.rewards if quest != null else ach.rewards
 	var color: Color = UiKit.quest_color(quest.kind) if quest != null else (UiKit.KEY if quests.achieved.has(ach.id) else UiKit.HINT)
 	var name_label := UiKit.label(I18n.t(item.display_name), color, 16, box)
@@ -468,7 +549,7 @@ func _fill_detail(box: VBoxContainer, item, with_buttons: bool) -> void:
 			_objective_line(box, quest.goals[i], quests.progress_of(quest, i, game.player))
 	else:
 		_objective_line(box, ach.goal, quests.achievement_progress(ach, game.player))
-		UiKit.label(I18n.n("+%d point", "+%d points", ach.points, [ach.points]), UiKit.KEY, 13, box)
+		UiKit.label(QuestTrim.points_text(ach), UiKit.KEY, 13, box)
 	# 奖励那一块: 有东西可列才写(没配奖励的成就 / 任务没有这一块)。转职的任务多一段 "Advance to <职业名>"(已经完成了的不再写)
 	var advance := quest.advance if quest != null and not quests.is_done(quest.id) else ""
 	var reward_lines := QuestDB.reward_lines(rewards, false, advance)
@@ -477,25 +558,6 @@ func _fill_detail(box: VBoxContainer, item, with_buttons: bool) -> void:
 		UiKit.label(I18n.t("Rewards"), UiKit.HINT, 12, box)
 		for line_text in reward_lines:
 			UiKit.label(line_text, ShopDB.gold_color(), 13, box)
-	if not with_buttons or quest == null:
-		return
-	box.remove_child(_track_button)
-	box.remove_child(_abandon_button)
-	_track_button.visible = true
-	_abandon_button.visible = true
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(gap)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
-	box.add_child(buttons)
-	buttons.add_child(_track_button)
-	buttons.add_child(_abandon_button)
-	var tracked: bool = quests.tracked().has(quest.id)
-	_track_button.text = I18n.t("Untrack") if tracked else I18n.t("Track")
-	_track_button.disabled = not tracked and quests.tracked().size() >= QuestDB.track_max
-	_abandon_button.text = I18n.t("Abandon")
 
 ## 一个目标一行(缩进一点): "做什么 对象   现在的 / 要多少", 够了的写成绿的
 func _objective_line(parent: Control, g: QuestGoal, now: int) -> void:
@@ -657,7 +719,7 @@ func _spacer(parent: VBoxContainer, height: float) -> void:
 	parent.add_child(c)
 
 # ---------------------------------------------------------------- 和 NPC 说话
-## 屏幕正中的一块面板(不拖、不记位置): 标题是这个 NPC, 清单列它的任务(每行右边是 Complete / Accept), 下面是选中的那一个的说明,
+## 对话面板(不拖、不记位置): 标题是这个 NPC, 清单列它的任务(每行右边是 Complete / Accept), 下面是选中的那一个的说明,
 ## 最下面是 Shop(它是店员才有)和 Leave
 func _build_talk() -> void:
 	_talk = PanelContainer.new()
@@ -684,6 +746,16 @@ func _build_talk() -> void:
 	_talk_close.pressed.connect(_leave)
 	head.add_child(_talk_close)
 
+	if _illustrated:
+		WardrobeTrim.panel(_talk)
+		_talk.custom_minimum_size = QuestTrim.TALK_SIZE
+		_talk.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_talk.size = QuestTrim.TALK_SIZE
+		head.visible = false
+		_speaker = QuestTrim.Speaker.new()
+		box.add_child(_speaker)
+		box.add_theme_constant_override("separation", 8)
+
 	_talk_scroll = ScrollContainer.new()
 	_talk_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(_talk_scroll)
@@ -694,7 +766,12 @@ func _build_talk() -> void:
 	_talk_detail = VBoxContainer.new()
 	_talk_detail.add_theme_constant_override("separation", 4)
 	_talk_detail.custom_minimum_size = Vector2(0.0, TALK_DETAIL_HEIGHT)
-	box.add_child(_talk_detail)
+	if _illustrated:
+		CounterTrim.scrollbar(_talk_scroll)
+		_talk_detail.custom_minimum_size.y = 0
+		QuestTrim.scroll_box(box, _talk_detail)
+	else:
+		box.add_child(_talk_detail)
 	_talk_status = UiKit.label("", UiKit.GOOD, 13, box)
 	_talk_status.custom_minimum_size = Vector2(0.0, 18.0)
 	var foot := HBoxContainer.new()
@@ -708,9 +785,48 @@ func _build_talk() -> void:
 	_talk_leave = UiKit.button(I18n.t("Leave"))
 	_talk_leave.pressed.connect(_leave)
 	foot.add_child(_talk_leave)
+	if _illustrated:
+		_talk_status.add_theme_font_size_override("font_size", 14)
+		_talk_status.hide()
+		_talk_status.clip_text = true
+		for b: Button in [_talk_shop, _talk_leave]:
+			WardrobeTrim.button(b)
+			b.custom_minimum_size = Vector2(114, 34)
+		foot.move_child(_talk_leave, 0)
+		_primary = UiKit.button("")
+		QuestTrim.primary(_primary)
+		# 双击接取时第二下不能误交材料或接下一个任务。
+		_primary.gui_input.connect(_guard_repeat)
+		_primary.pressed.connect(_act_on_selection)
+		foot.add_child(_primary)
 
-## 人物在有任务的 NPC 旁边按了 X(Game 发 npc_talk_requested): 收起任务手册, 屏幕正中开说话的面板
+func _guard_repeat(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.double_click:
+		_primary.accept_event()
+
+## 先选中看过目标、消耗与报酬，再对这一行操作。进行中可直接翻到手册中对应的一页。
+func _act_on_selection() -> void:
+	if not _talk.visible or _npc == null or game == null:
+		return
+	for i in _talk_quests.size():
+		if _talk_quests[i].id != _talk_selected:
+			continue
+		if _talk_actions[i] == QuestRow.Action.NONE:
+			_tab = Tab.ACTIVE
+			_selected = _talk_selected
+			_set_journal_open(true)
+			var index := _row_of(_selected)
+			if index >= 0:
+				_scroll.ensure_control_visible.call_deferred(_rows[index])
+		else:
+			_on_talk_action(_talk_rows[i])
+		return
+
+## 和有任务的 NPC 搭话时收起手册。对话期间固定面板位置，防止玩家移动时按钮换边。
 func open_talk(npc: Prop) -> void:
+	if _illustrated:
+		receipt.hide()
+		_talk_status.hide()
 	_npc = npc
 	_window.visible = false
 	_confirm.visible = false
@@ -719,6 +835,11 @@ func open_talk(npc: Prop) -> void:
 	_talk_status.text = ""
 	_status_time = 0.0
 	_write_talk_title()
+	if _illustrated:
+		var width := get_viewport().get_visible_rect().size.x
+		var left := npc.get_global_transform_with_canvas().origin.x >= width * 0.5
+		_talk.position = Vector2(16 if left else width - QuestTrim.TALK_SIZE.x - 16, 152)
+		_talk_scroll.scroll_vertical = 0
 	_talk_shop.visible = npc.is_keeper()
 	_talk.visible = true
 	UiWindow.raise(UiWindow.find("quests"))   # 和别的窗口叠着的时候它在上面
@@ -727,6 +848,10 @@ func open_talk(npc: Prop) -> void:
 func _write_talk_title() -> void:
 	if _npc != null:
 		_talk_title.text = TownDB.npc_name(_npc.npc) if _npc.npc != "" else I18n.t(_npc.label)
+		if _illustrated:
+			_speaker.show_person(_npc, _talk_title.text)
+			if _npc.is_keeper():
+				_talk_shop.text = I18n.t(ShopDB.shop(_npc.shop).display_name)
 
 ## Game 关了说话的面板: 人物走出了那个 NPC 的范围、换地点、开大地图, 或者这里让它关的
 func closed_by_game() -> void:
@@ -768,7 +893,10 @@ func _refresh_talk() -> void:
 		_add_talk_row(q, QuestRow.Action.ACCEPT)
 	for q in quests.pending_at(_npc.npc, game.player):
 		_add_talk_row(q, QuestRow.Action.NONE)
-	_fit_list(_talk_scroll, TALK_ROWS, _talk_rows.size())
+	if _illustrated:
+		_talk_scroll.custom_minimum_size.y = QuestTrim.ROW if _talk_rows.size() < 2 else QuestTrim.ROW * 2 + 3
+	else:
+		_fit_list(_talk_scroll, TALK_ROWS, _talk_rows.size())
 	if _talk_rows.is_empty():
 		UiKit.label(I18n.t("Nothing to talk about"), UiKit.HINT, 13, _talk_rows_box)   # 面板还开着(人物直接按的 X): 每帧的 _process 让 Game 收起它
 	# 选中的那一行没了(交了 / 接上了)= 选第一行
@@ -783,13 +911,32 @@ func _refresh_talk() -> void:
 	for q in _talk_quests:
 		if q.id == _talk_selected:
 			chosen = q
+	if _illustrated:
+		_primary.visible = chosen != null
+		if chosen != null:
+			var action := _talk_actions[_talk_quests.find(chosen)]
+			_primary.text = I18n.t(["Quest journal", "Take quest", "Hand in"][action])
 	_fill_detail(_talk_detail, chosen, false)
 
 ## 加一行: 能交的金色 + Complete, 能接的按种类的颜色 + Accept, 接着还没够的灰的(右边写目标够了几个)
 func _add_talk_row(q: QuestDef, action: int) -> void:
 	var row_view := QuestRow.new()
+	if _illustrated:
+		row_view.illustrated = true
+		row_view.custom_minimum_size.y = QuestTrim.ROW
 	row_view.title = I18n.t(q.display_name)
-	if action == QuestRow.Action.NONE:
+	if _illustrated:
+		row_view.color = UiKit.quest_color(q.kind)
+		row_view.note = I18n.t(QuestDef.KIND_TEXTS[q.kind])
+		if action == QuestRow.Action.NONE:
+			row_view.right = I18n.t("In progress") + "   " + _goals_text(q)
+			row_view.right_color = QuestTrim.MUTED
+		elif action == QuestRow.Action.ACCEPT:
+			row_view.right = I18n.t("On offer")
+		else:
+			row_view.right = I18n.t("Ready to hand in")
+			row_view.right_color = QuestTrim.GREEN
+	elif action == QuestRow.Action.NONE:
 		row_view.color = UiKit.HINT
 		row_view.right = _goals_text(q)
 		row_view.right_color = UiKit.HINT
@@ -807,6 +954,9 @@ func _add_talk_row(q: QuestDef, action: int) -> void:
 func _on_talk_row_clicked(row_view: QuestRow) -> void:
 	var index := _talk_rows.find(row_view)
 	if index >= 0:
+		if _illustrated and _talk_selected != _talk_quests[index].id:
+			_talk_status.text = ""
+			_talk_status.hide()
 		_talk_selected = _talk_quests[index].id
 		_refresh_talk()
 
@@ -823,15 +973,26 @@ func _on_talk_action(row_view: QuestRow) -> void:
 	match _talk_actions[index]:
 		QuestRow.Action.ACCEPT:
 			done = quests.accept(q, game.player.level, game.player.class_id)
-			text = I18n.f("Accepted  ·  %s", [name])
+			text = I18n.f("Accepted  ·  %s", [name]) if done else quests.can_accept(q, game.player.level, game.player.class_id)
 		QuestRow.Action.COMPLETE:
+			if _illustrated:
+				handing_in = q.id
+				receipt.begin(game.player)
 			var failed: String = quests.complete(q.id, game.player)
+			handing_in = ""
 			done = failed == ""
 			text = I18n.f("Completed  ·  %s", [name]) if done else failed
+			if _illustrated and done:
+				receipt.finish(game.player, q, _talk.position.x < 100)
+				text = ""
 		_:
 			return
 	# 接上了 / 交成了、这个 NPC 没有别的事了的: 清单空了, 每帧的 _process 让 Game 收起它(这里不用再单独关一次)
+	if _illustrated and not done and text == I18n.t("Inventory full"):
+		text = I18n.t("Make room in your bag, then try again.")
 	_talk_status.text = text
+	if _illustrated:
+		_talk_status.visible = text != ""
 	_talk_status.add_theme_color_override("font_color", UiKit.GOOD if done else UiKit.BAD)
 	_status_time = STATUS_TIME
 	_refresh_talk()
@@ -846,8 +1007,12 @@ func talk_row(index: int) -> QuestRow:
 func talk_row_count() -> int:
 	return _talk_rows.size()
 
-## 说话的清单里第 index 行右边的按钮(Accept / Complete; 接着还没够的那种没有, 是 null)
+## 第 index 行的接取或交付按钮，普通模式下只对选中的任务提供。
 func talk_action(index: int) -> Button:
+	if _illustrated:
+		if index < 0 or index >= _talk_rows.size() or not _talk_rows[index].selected or _talk_actions[index] == QuestRow.Action.NONE:
+			return null
+		return _primary
 	return _talk_rows[index].action if index >= 0 and index < _talk_rows.size() else null
 
 ## 说话的面板下面那块说明里的几行字
@@ -907,6 +1072,14 @@ func _build_confirm() -> void:
 	_confirm_cancel = UiKit.button("")
 	_confirm_cancel.pressed.connect(cancel_confirm)
 	buttons.add_child(_confirm_cancel)
+	if _illustrated:
+		WardrobeTrim.panel(panel)
+		WardrobeTrim.button(_confirm_cancel, true)
+		WardrobeTrim.button(_confirm_yes, true)
+		_confirm_hint.custom_minimum_size.x = 386
+		_confirm_hint.add_theme_font_size_override("font_size", 15)
+		_confirm_title.add_theme_color_override("font_color", QuestTrim.LIGHT)
+		box.add_theme_constant_override("separation", 16)
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 页名、按钮、提示框里的字重写, 开着的话内容再写一遍。
 ## 任务 / 成就的名字和说明是显示时才翻译的, 跟着 _refresh 换
@@ -922,6 +1095,10 @@ func retranslate() -> void:
 	_talk_leave.text = I18n.t("Leave")
 	if _confirm.visible:
 		_write_confirm()
+	if _illustrated:
+		receipt.hide()
+		_talk_status.hide()
+		_talk_status.text = ""
 	_write_talk_title()
 	_refresh()
 
@@ -983,6 +1160,7 @@ class QuestRow extends Control:
 	## 右边的按钮(和 NPC 说话的清单里); 没有是 null
 	var action: Button = null
 
+	var illustrated := false
 	var _bg := StyleBoxFlat.new()
 	var _frame := StyleBoxFlat.new()
 
@@ -1036,6 +1214,9 @@ class QuestRow extends Control:
 		return right
 
 	func _draw() -> void:
+		if illustrated:
+			QuestTrim.row(self, title, note, right, color, note_color, right_color, selected, hovered)
+			return
 		var r := Rect2(Vector2.ZERO, size)
 		_bg.bg_color = Color(0.10, 0.11, 0.16, 0.95).lerp(UiKit.KEY, 0.18 if selected else (0.10 if hovered else 0.0))
 		draw_style_box(_bg, r)
