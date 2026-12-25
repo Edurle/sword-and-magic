@@ -32,6 +32,16 @@ static func skill_icon(id: String, fallback: String) -> Texture2D:
 		_skills[id] = crop(find("ability_icons", id))
 	return _skills[id] if _skills[id] != null else UiKit.icon(fallback)
 
+## 背包、穿戴、快捷栏和商店共用。自带裁区的掉落图优先，缺图保留物品原有图标。
+static var _loot: Dictionary = {}
+
+static func item_icon(item: ItemDef) -> Texture2D:
+	if item.icon.contains("#"):
+		return UiKit.icon(item.icon)
+	if not _loot.has(item.id):
+		_loot[item.id] = crop(find("loot_icons", item.id))
+	return _loot[item.id] if _loot[item.id] != null else UiKit.icon(item.icon)
+
 static func enemy(area_id: String, monster_id: String) -> Dictionary:
 	return find("enemies", area_id).get(monster_id, {})
 

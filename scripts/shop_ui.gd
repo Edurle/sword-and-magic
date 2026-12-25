@@ -1053,6 +1053,7 @@ class GoodsRow extends Control:
 	var _frame := StyleBoxFlat.new()
 
 	func _init() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		custom_minimum_size = Vector2(WIDTH, HEIGHT)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1104,7 +1105,7 @@ class GoodsRow extends Control:
 		if def == null:
 			return
 		if icon:
-			var tex := UiKit.icon(def.icon)
+			var tex := UiKit.icon(def.icon) if Game.dev_mode else RealmArt.item_icon(def)
 			if tex != null:
 				var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
 				var icon_size := tex.get_size() * k

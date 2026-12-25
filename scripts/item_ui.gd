@@ -1,4 +1,6 @@
 extends CanvasLayer
+## 普通模式使用双列装备页。原画随职业切换，背包显示当前分类空位，悬停比较整套装备的数值加成。
+## 开发模式保留旧布局；购买、穿脱、强化、拖放与快捷栏均使用同一份 Inventory。
 ## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品、
 ## 丢弃确认框。
 ## 数据在玩家的 Inventory 里; 这里只显示它、调用它的方法移动物品。人物能力由 Player 自己按装备刷新。
@@ -27,6 +29,8 @@ extends CanvasLayer
 ## 窗口开着游戏不停: 键盘照常操作人物。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的文字记着是哪几个 Label / Button, 换语言的时候 retranslate() 重写一遍;
 ## 提示框 / 丢弃确认框里的字在重写的时候翻译, 格子里的部位名在重画的时候翻译(ItemSlot)。
+
+signal attributes_requested
 
 ## 格子的大小和间距
 const SLOT := ItemSlot.SIZE
@@ -65,6 +69,15 @@ var _tab_buttons: Array[Button] = []
 var _tab := -1
 var _doll_preview: TextureRect
 var _stat_labels: Dictionary = {}
+var _stat_names: Dictionary = {}
+var _space: Label
+var _attributes: Button
+var _preview_class := ""
+var _comparison: VBoxContainer
+var _compare_title: Label
+var _compare_rows: GridContainer
+var _compare_icon: TextureRect
+var _bag_heading: Label
 ## 格子: Inventory.Ref.key() -> ItemSlot
 var _slots: Dictionary = {}
 ## 快捷栏的格子(序号 = 第几格)
@@ -117,6 +130,8 @@ func _ready() -> void:
 	_build_window()
 	# 手里的物品放在提示框那一层里、排在提示框的后面(画在它上面): 拖到开着的商店窗口(图层 3)上面时也看得见手里拿着的是什么
 	_held_view = ItemSlot.new()
+	_held_view.wardrobe_slot = not Game.dev_mode
+	_held_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_held_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_held_view.visible = false
 	_tt_layer.add_child(_held_view)
@@ -152,6 +167,8 @@ func _process(_delta: float) -> void:
 	if inventory == null:
 		return
 	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
+	if _window.visible and not Game.dev_mode:
+		_refresh_doll()
 	# 快捷栏上的冷却
 	for i in Inventory.QUICK_SIZE:
 		var s := inventory.quick[i]
@@ -259,6 +276,9 @@ func _on_backdrop_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------- 格子上的操作
 func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
 	var view := ItemSlot.new()
+	view.wardrobe_slot = not Game.dev_mode and ref.container != Inventory.Ref.QUICK
+	if not Game.dev_mode:
+		view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	view.set_meta("ref", ref)
 	view.caption = caption
 	view.key_label = key_label
@@ -433,18 +453,32 @@ func _refresh() -> void:
 	_held_view.stack = held
 	_held_view.visible = held != null
 	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
-	_stat_labels["atk"].text = str(player.attack_power)
-	_stat_labels["def"].text = str(player.defense)
-	_stat_labels["hp"].text = str(player.max_hp)
-	_stat_labels["move_speed"].text = ItemDB.format_stat("move_speed", float(player.stat_bonuses.get("move_speed", 0.0)))
-	_stat_labels["attack_speed"].text = ItemDB.format_stat("attack_speed", float(player.stat_bonuses.get("attack_speed", 0.0)))
+	_refresh_doll()
 	_gold_tag.amount = inventory.gold
-	# 人物站着的样子(纸娃娃): 精灵图的第一帧; 人物是 Spine 骨骼动画时是 null(窗口里不画, 活的骨架以后再做)
-	_doll_preview.texture = player.anim.preview_texture()
+	if _space != null:
+		var free := inventory.open_rows * Inventory.TAB_GRID.x
+		for slot: ItemSlot in _bag_grid.get_children():
+			if slot.stack != null:
+				free -= 1
+		_space.text = "%s  %d / %d" % [I18n.t("Open slots"), free, inventory.open_rows * Inventory.TAB_GRID.x]
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:
 		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra)
+
+## 快速查看的五项能力跟随增益和状态变化。美术只在切换职业时重新选图。
+func _refresh_doll() -> void:
+	_stat_labels["atk"].text = str(player.attack_power)
+	_stat_labels["def"].text = str(player.defense)
+	_stat_labels["hp"].text = str(player.max_hp)
+	_stat_labels["move_speed"].text = ItemDB.format_stat("move_speed", float(player.stat_bonuses.get("move_speed", 0.0)) + player.speed_bonus("move_speed"))
+	_stat_labels["attack_speed"].text = ItemDB.format_stat("attack_speed", float(player.stat_bonuses.get("attack_speed", 0.0)) + player.speed_bonus("attack_speed"))
+	if Game.dev_mode:
+		_doll_preview.texture = player.anim.preview_texture()
+	elif _preview_class != player.class_id:
+		_preview_class = player.class_id
+		var art := RealmArt.crop(RealmArt.find("actors", _preview_class))
+		_doll_preview.texture = art if art != null else player.anim.preview_texture()
 
 ## 换了语言(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写窗口标题、分页和按钮、操作提示、确认框里的字,
 ## 再刷新一遍(格子里的部位名和提示框是重画 / 重写的时候翻译的)
@@ -452,6 +486,11 @@ func retranslate() -> void:
 	if _title == null:
 		return
 	_title.text = I18n.t("EQUIPMENT")
+	if _bag_heading != null:
+		_bag_heading.text = I18n.t("Inventory")
+		_attributes.text = _attribute_key()
+	for key in _stat_names:
+		_stat_names[key].text = ItemDB.stat_name(key)
 	var tabs := ItemDB.tabs()
 	for i in mini(_tab_buttons.size(), tabs.size()):
 		_tab_buttons[i].text = I18n.t(tabs[i]["name"])
@@ -476,6 +515,7 @@ func _select_tab(i: int) -> void:
 	if i == _tab:
 		return
 	_tab = i
+	_hovered = null
 	_tooltip.visible = false
 	# 上一页的格子不要了
 	for view in _bag_grid.get_children():
@@ -555,6 +595,11 @@ func hide_item_tooltip() -> void:
 
 ## 锁着的格子的提示框: 写着怎么开
 func _fill_locked() -> void:
+	if _comparison != null:
+		_comparison.hide()
+		_compare_icon.hide()
+		_tt_hint.hide()
+		_tt_price.hide()
 	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(0.3, 0.32, 0.4, 0.8)))
 	_tt_name.text = I18n.t("Locked")
 	_tt_name.add_theme_color_override("font_color", Color(0.62, 0.66, 0.76))
@@ -571,7 +616,8 @@ func _fill_locked() -> void:
 ## stack = 这一格(名字前面带强化等级、耐久是它的; 不传 = 新的), extra = 说明下面的几行额外的话(见 show_item_tooltip)
 func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray()) -> void:
 	var tint := ItemDB.rarity_color(def.rarity) if def != null else Color(0.62, 0.66, 0.76)
-	_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
+	if Game.dev_mode:
+		_tooltip.add_theme_stylebox_override("panel", UiKit.panel_style(Color(tint, 0.8)))
 	if def == null:
 		_tt_name.text = I18n.t(ItemDB.slot_name(slot))
 		_tt_kind.text = I18n.t("Nothing equipped")
@@ -638,11 +684,55 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	_tt_extra.visible = def != null and not extra.is_empty()
 	for line in extra:
 		UiKit.label(line, UiKit.TEXT, 13, _tt_extra)
+	if _comparison != null:
+		_compare_icon.texture = RealmArt.item_icon(def) if def != null else null
+		_compare_icon.visible = _compare_icon.texture != null
+		_compare_gear(stack)
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("191622", 0.985)
+		style.border_color = tint
+		style.set_border_width_all(1)
+		style.border_width_top = 3
+		style.set_corner_radius_all(7)
+		style.corner_detail = 1
+		style.set_content_margin_all(13)
+		style.shadow_size = 6
+		style.shadow_color = Color("100b13", 0.6)
+		_tooltip.add_theme_stylebox_override("panel", style)
 	_tt_hint.text = hint
 	_tt_price.text = price
+	if not Game.dev_mode:
+		_tt_hint.visible = hint != ""
+		_tt_price.visible = price != ""
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
+
+## 只比较当前背包里的候选装备。商店借用提示框、查看已穿戴或未开放的格子都不延用上一次的结果。
+func _compare_gear(stack: ItemStack) -> void:
+	_comparison.hide()
+	if stack == null or stack.def.type != ItemDef.Type.EQUIPMENT or not is_instance_valid(_hovered):
+		return
+	var ref: Inventory.Ref = _hovered.get_meta("ref")
+	if ref.container != Inventory.Ref.BAG:
+		return
+	for child in _compare_rows.get_children():
+		_compare_rows.remove_child(child)
+		child.queue_free()
+	var before: ItemStack = inventory.equipped.get(stack.def.slot)
+	_compare_title.text = I18n.t("Equipment bonuses")
+	if before != null:
+		_compare_title.text = I18n.f("Change from %s", [before.prefix() + I18n.t(before.def.display_name)])
+	var diff := inventory.equip_delta(stack)
+	if diff.is_empty():
+		UiKit.label(I18n.t("Unchanged"), WardrobeTrim.MUTED, 13, _compare_rows)
+	for key in diff:
+		var change: float = diff[key]
+		var name_label := UiKit.label(ItemDB.stat_name(key), WardrobeTrim.TEXT, 13, _compare_rows)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var value := UiKit.label(ItemDB.format_stat(key, change), UiKit.GOOD if change > 0 else UiKit.BAD, 14, _compare_rows)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_comparison.show()
 
 ## 两组属性并在一起(键相同的加起来)
 static func _merged(a: Dictionary, b: Dictionary) -> Dictionary:
@@ -757,7 +847,30 @@ func hide_tooltip() -> void:
 
 ## 提示框跟着鼠标, 贴边时翻到另一侧、不去压窗口带的最下面(见 UiKit.place_tooltip)
 func _place_tooltip() -> void:
-	UiKit.place_tooltip(_tooltip, _mouse)
+	if Game.dev_mode:
+		UiKit.place_tooltip(_tooltip, _mouse)
+		return
+	# 尽量让开整块装备窗口。换到另一侧时看实际位置，长套装说明缩到视口内。
+	var available := get_viewport().get_visible_rect().size - Vector2(0, UiKit.WINDOW_BOTTOM)
+	var factor := minf(1.0, minf((available.y - 14) / maxf(1.0, _tooltip.size.y), (available.x - 14) / maxf(1.0, _tooltip.size.x)))
+	_tooltip.scale = Vector2.ONE * factor
+	var extent := _tooltip.size * factor
+	var rect := _window.get_global_rect()
+	var at := _mouse + Vector2(20, 12)
+	if _window.visible and rect.has_point(_mouse) and _external == null:
+		at.y = rect.get_center().y - extent.y * 0.5
+		if rect.position.x >= extent.x + 20:
+			at.x = rect.position.x - extent.x - 12
+			var stats := UiWindow.find("character")
+			if stats != null and stats.panel.visible:
+				var page := stats.panel.get_global_rect()
+				if Rect2(at, extent).intersects(page) and page.position.x >= extent.x + 18:
+					at.x = page.position.x - extent.x - 10
+		elif rect.end.x + extent.x + 20 < available.x:
+			at.x = rect.end.x + 12
+	if at.x + extent.x + 7 > available.x:
+		at.x = _mouse.x - extent.x - 20
+	_tooltip.position = at.clamp(Vector2(7, 7), available - extent - Vector2(7, 7)).round()
 
 # ---------------------------------------------------------------- 构建
 ## 快捷栏: 游玩时贴左下，开发布局保留底部三栏。
@@ -792,14 +905,17 @@ func _build_quick_bar() -> void:
 ## 位置能拖(把抓手是左列的 EQUIPMENT 标题, 右边是分页按钮), 记在设置文件里, 见 UiWindow
 func _build_window() -> void:
 	_window = PanelContainer.new()
-	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	if Game.dev_mode:
+		_window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	else:
+		WardrobeTrim.panel(_window, 293.0)
 	_window.anchor_left = 1.0
 	_window.anchor_right = 1.0
 	_window.anchor_top = 1.0
 	_window.anchor_bottom = 1.0
 	_window.offset_right = -16.0
 	# 窗口底 = 底部那一排的顶再高 12(UiKit.WINDOW_BOTTOM); 顶边在状态面板的下面
-	_window.offset_bottom = -UiKit.WINDOW_BOTTOM
+	_window.offset_bottom = -UiKit.WINDOW_BOTTOM - (0 if Game.dev_mode else 9)
 	_window.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_window.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_window.visible = false
@@ -807,9 +923,58 @@ func _build_window() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	_window.add_child(row)
-	row.add_child(_build_doll())
+	row.add_child(_build_doll() if Game.dev_mode else _build_wardrobe())
 	row.add_child(_build_bag())
 	UiWindow.attach(self, _window, _title, "inventory")
+
+## 左列武器与防具，右列首饰与特殊装备，称号在足下。每个部位沿用原来的格子和引用。
+func _build_wardrobe() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 9)
+	_title = UiKit.label(I18n.t("EQUIPMENT"), WardrobeTrim.LIGHT, 18, box)
+	_title.mouse_filter = Control.MOUSE_FILTER_STOP
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.custom_minimum_size.y = 30
+	var rack := HBoxContainer.new()
+	rack.add_theme_constant_override("separation", 4)
+	box.add_child(rack)
+	rack.add_child(_slot_column(["weapon", "shoulder", "top", "bottom", "belt", "shoes"]))
+	var center := VBoxContainer.new()
+	center.add_theme_constant_override("separation", 8)
+	rack.add_child(center)
+	var alcove := WardrobeTrim.Alcove.new()
+	_doll_preview = alcove.preview
+	center.add_child(alcove)
+	var medal := CenterContainer.new()
+	center.add_child(medal)
+	medal.add_child(_make_slot(Inventory.Ref.equip("title"), ItemDB.slot_name("title")))
+	rack.add_child(_slot_column(["necklace", "bracelet", "ring", "earring", "support", "magic_stone"]))
+	var stats := GridContainer.new()
+	stats.columns = 4
+	stats.add_theme_constant_override("h_separation", 4)
+	stats.add_theme_constant_override("v_separation", 1)
+	box.add_child(stats)
+	for key in STAT_ROWS:
+		var label := UiKit.label(ItemDB.stat_name(key), WardrobeTrim.MUTED, 12, stats)
+		label.custom_minimum_size.x = 83
+		label.add_theme_font_size_override("font_size", 11)
+		label.clip_text = true
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_stat_names[key] = label
+		var value := UiKit.label("", WardrobeTrim.LIGHT, 13, stats)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value.custom_minimum_size.x = 38
+		_stat_labels[key] = value
+	_attributes = UiKit.button(_attribute_key())
+	WardrobeTrim.button(_attributes)
+	_attributes.add_theme_font_size_override("font_size", 12)
+	_attributes.custom_minimum_size = Vector2(78, 21)
+	_attributes.pressed.connect(attributes_requested.emit)
+	stats.add_child(_attributes)
+	return box
+
+func _attribute_key() -> String:
+	return I18n.t("Stats") + "  " + SkillDB.action_key("toggle_character")
 
 func _build_doll() -> VBoxContainer:
 	var box := VBoxContainer.new()
@@ -869,9 +1034,21 @@ func _build_bag() -> VBoxContainer:
 	box.add_theme_constant_override("separation", 6)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 4)
+	if not Game.dev_mode:
+		var header := HBoxContainer.new()
+		header.custom_minimum_size.y = 30
+		header.add_theme_constant_override("separation", 7)
+		box.add_child(header)
+		header.add_child(WardrobeTrim.badge_box("_bag"))
+		_bag_heading = UiKit.label(I18n.t("Inventory"), WardrobeTrim.LIGHT, 18, header)
+		_bag_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_space = UiKit.label("", WardrobeTrim.MUTED, 13, header)
+		box.add_theme_constant_override("separation", 10)
 	var group := ButtonGroup.new()
 	for i in ItemDB.tabs().size():
 		var b := UiKit.button(I18n.t(ItemDB.tabs()[i]["name"]))
+		if not Game.dev_mode:
+			WardrobeTrim.button(b, true)
 		b.toggle_mode = true
 		b.button_group = group
 		b.pressed.connect(_select_tab.bind(i))
@@ -885,14 +1062,20 @@ func _build_bag() -> VBoxContainer:
 	box.add_child(_bag_grid)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
+	if not Game.dev_mode:
+		var line := HSeparator.new()
+		box.add_child(line)
 	_sort = UiKit.button(I18n.t("Sort"))
+	if not Game.dev_mode:
+		WardrobeTrim.button(_sort)
 	_sort.pressed.connect(_on_sort)
 	foot.add_child(_sort)
 	var hints := VBoxContainer.new()
 	hints.add_theme_constant_override("separation", 0)
 	_hints.append(UiKit.label(I18n.t("Right-click: equip / use"), UiKit.HINT, 12, hints))
 	_hints.append(UiKit.label(I18n.t("Shift + click: quick move"), UiKit.HINT, 12, hints))
-	foot.add_child(hints)
+	if Game.dev_mode:
+		foot.add_child(hints)
 	# 身上带着的金币(和 DNF 一样写在物品栏窗口的最下面一行), 靠右; 定宽的一块, 数再长也不把窗口撑宽
 	var spring := Control.new()
 	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -900,6 +1083,12 @@ func _build_bag() -> VBoxContainer:
 	_gold_tag = GoldTag.new()
 	foot.add_child(_gold_tag)
 	box.add_child(foot)
+	if not Game.dev_mode:
+		_sort.custom_minimum_size.x = 88
+		for hint in _hints:
+			hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			hint.add_theme_color_override("font_color", WardrobeTrim.MUTED)
+		box.add_child(hints)
 	_select_tab(0)
 	return box
 
@@ -932,8 +1121,21 @@ func _build_tooltip() -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 3)
 	_tooltip.add_child(box)
-	_tt_name = UiKit.label("", UiKit.TEXT, 16, box)
-	_tt_kind = UiKit.label("", UiKit.HINT, 13, box)
+	var heading := box
+	if not Game.dev_mode:
+		var intro := HBoxContainer.new()
+		intro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		intro.add_theme_constant_override("separation", 10)
+		box.add_child(intro)
+		_compare_icon = WardrobeTrim.badge_box("_bag")
+		_compare_icon.custom_minimum_size = Vector2(46, 46)
+		intro.add_child(_compare_icon)
+		heading = VBoxContainer.new()
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		heading.add_theme_constant_override("separation", 0)
+		intro.add_child(heading)
+	_tt_name = UiKit.label("", UiKit.TEXT, 16, heading)
+	_tt_kind = UiKit.label("", UiKit.HINT, 13, heading)
 	_tt_stats = GridContainer.new()
 	_tt_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tt_stats.columns = 2
@@ -957,11 +1159,30 @@ func _build_tooltip() -> void:
 	_tt_desc = UiKit.label("", UiKit.HINT, 13, box)
 	_tt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tt_desc.custom_minimum_size = Vector2(250, 0)
+	if not Game.dev_mode:
+		for line: Label in [_tt_enhance, _tt_durability, _tt_req, _tt_effect]:
+			line.custom_minimum_size.x = 284
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# 说明下面的几行额外的话(商店的强化页借提示框时给的)
 	_tt_extra = VBoxContainer.new()
 	_tt_extra.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tt_extra.add_theme_constant_override("separation", 2)
 	box.add_child(_tt_extra)
+	if not Game.dev_mode:
+		_comparison = VBoxContainer.new()
+		_comparison.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_comparison.add_theme_constant_override("separation", 2)
+		box.add_child(_comparison)
+		var divider := HSeparator.new()
+		divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_comparison.add_child(divider)
+		_compare_title = UiKit.label("", WardrobeTrim.LIGHT, 13, _comparison)
+		_compare_rows = GridContainer.new()
+		_compare_rows.columns = 2
+		_compare_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_compare_rows.add_theme_constant_override("h_separation", 10)
+		_compare_rows.add_theme_constant_override("v_separation", 0)
+		_comparison.add_child(_compare_rows)
 	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
 	_tt_price = UiKit.label("", UiKit.HINT, 12, box)
 
@@ -978,7 +1199,10 @@ func _build_confirm() -> void:
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_confirm.add_child(dim)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style())
+	if Game.dev_mode:
+		panel.add_theme_stylebox_override("panel", UiKit.panel_style())
+	else:
+		WardrobeTrim.panel(panel)
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -1001,6 +1225,9 @@ func _build_confirm() -> void:
 	_confirm_cancel = UiKit.button(I18n.t("Cancel"))
 	_confirm_cancel.pressed.connect(cancel_confirm)
 	row.add_child(_confirm_cancel)
+	if not Game.dev_mode:
+		WardrobeTrim.button(_confirm_yes)
+		WardrobeTrim.button(_confirm_cancel)
 
 
 ## 物品栏窗口最下面靠右的那一块: 身上带着多少金币(一枚金币 + 数, 金币的颜色来自配置)。自己画, 换语言不用管("G" 和 HP 一样不翻译)。
@@ -1009,6 +1236,7 @@ class GoldTag extends Control:
 	const WIDTH := 104.0
 	const TEXT_SIZE := 13
 
+	var _money: Texture2D
 	var amount := 0:
 		set(value):
 			if value != amount:
@@ -1017,6 +1245,9 @@ class GoldTag extends Control:
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(WIDTH, 0.0)
+		if not Game.dev_mode:
+			texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			_money = RealmArt.crop(RealmArt.find("loot_icons", "_coins"))
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	## 画出来的数(测试 / 截图用)
@@ -1026,6 +1257,10 @@ class GoldTag extends Control:
 	func _draw() -> void:
 		var cy := size.y * 0.5
 		var color := ShopDB.gold_color()
+		if _money != null:
+			draw_texture_rect(_money, Rect2(0, cy - 12, 24, 24), false)
+			BattleTrim.text(self, Rect2(25, 0, size.x - 25, size.y), text(), 14, WardrobeTrim.LIGHT, HORIZONTAL_ALIGNMENT_RIGHT)
+			return
 		draw_circle(Vector2(8.0, cy), 6.0, color.darkened(0.45))
 		draw_circle(Vector2(8.0, cy), 4.6, color)
 		draw_circle(Vector2(6.6, cy - 1.6), 1.4, color.lightened(0.5))

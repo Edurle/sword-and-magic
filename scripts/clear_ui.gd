@@ -251,7 +251,8 @@ func _rebuild_loot() -> void:
 		row.set_meta("id", id)
 		_loot_box.add_child(row)
 		var icon := TextureRect.new()
-		icon.texture = UiKit.icon(def.icon)
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		icon.texture = UiKit.icon(def.icon) if Game.dev_mode else RealmArt.item_icon(def)
 		icon.custom_minimum_size = Vector2(20.0, 20.0)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

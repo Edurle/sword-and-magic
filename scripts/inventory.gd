@@ -3,6 +3,7 @@ extends RefCounted
 ## 玩家的物品(纯数据, 不依赖场景节点): 物品栏(按类型分页)、身上的装备、快捷栏。
 ## 由 Player 持有一份; 界面(ItemUI)读它、调用这里的方法移动物品, Player 按身上的装备刷新能力。
 ##
+## equip_delta 只读试穿前后的装备加成之差，与实际装备走同一套统计。不会转移物品或触发信号。
 ## 规则(和 DNF 一样):
 ##   - 物品栏按类型分页, 每一页只放对应类型的物品; 装备槽只放部位相符的装备; 快捷栏只放消耗品
 ##   - 装备等级(level)比人物等级高的装备穿不上(见 level)
@@ -607,14 +608,32 @@ func _since(t0: float) -> float:
 ## 身上装备的属性合计: 键 -> 数值(没有加成的键不在里面)。装备自己的 + 强化的加成 + 红字 + 随机词条 + 生效的套装效果;
 ## 磨损了(耐久 0)的装备几样都不算
 func stat_totals() -> Dictionary:
+	return _totals_for(equipped)
+
+## 只替换对应槽位的引用，装备本身不复制、不改写。算的是装备提供的加成，未套用人物成长公式。
+func equip_delta(candidate: ItemStack) -> Dictionary:
+	if candidate == null or candidate.def == null or candidate.def.type != ItemDef.Type.EQUIPMENT:
+		return {}
+	var proposed := equipped.duplicate()
+	proposed[candidate.def.slot] = candidate
+	var before := stat_totals()
+	var after := _totals_for(proposed)
+	var result := {}
+	for key in ItemDB.STAT_INFO:
+		var diff := float(after.get(key, 0.0)) - float(before.get(key, 0.0))
+		if not is_zero_approx(diff):
+			result[key] = diff
+	return result
+
+static func _totals_for(gear: Dictionary) -> Dictionary:
 	var totals := {}
-	var counts := set_counts()
+	var counts := _sets_for(gear)
 	for id in counts:
 		var set := ItemDB.item_set(id)
 		if set != null:
 			for bonus in set.active(int(counts[id])):
 				_add_stats(totals, bonus["stats"])
-	for s: ItemStack in equipped.values():
+	for s: ItemStack in gear.values():
 		if s.is_broken():
 			continue
 		_add_stats(totals, s.def.stats)
@@ -634,8 +653,11 @@ func attack_elements() -> Array[AttackDef.Element]:
 
 ## 身上穿着的、没磨损的各个套装各有几件: 套装 id -> 件数
 func set_counts() -> Dictionary:
+	return _sets_for(equipped)
+
+static func _sets_for(gear: Dictionary) -> Dictionary:
 	var counts := {}
-	for s: ItemStack in equipped.values():
+	for s: ItemStack in gear.values():
 		if s.def.set_id != "" and not s.is_broken():
 			counts[s.def.set_id] = int(counts.get(s.def.set_id, 0)) + 1
 	return counts

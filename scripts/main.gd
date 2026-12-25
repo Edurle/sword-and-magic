@@ -131,6 +131,7 @@ func _ready() -> void:
 	skills_ui.place_buffs_above(items.quick_bar())
 	items.extra_areas = skills_ui.panels() + character_ui.panels() + clear_ui.panels() + shop_ui.panels() + quest_ui.panels() + traits_ui.panels()
 	items.sell_target = shop_ui.sell_held
+	items.attributes_requested.connect(character_ui.toggle_window)
 	battle.attack_active.connect(_on_attack_active)
 	game.player.item_used.connect(_on_item_used)
 	# 奇遇房里的事件: 人物在旁边按了 X(治疗 / 赌一把), 用成了 / 没成都在头顶报一声
@@ -608,6 +609,8 @@ const LEVEL_TO_UNLOCK := 28.0
 const RESERVED := 80.0
 
 func _process(_delta: float) -> void:
+	if not Game.dev_mode and (items.is_open() or character_ui.is_open()):
+		WardrobeTrim.arrange()
 	_quest_notices = 0
 	_sp = null
 	_sp_total = 0

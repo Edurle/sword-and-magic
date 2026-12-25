@@ -545,3 +545,8 @@ Unlock,解锁,
 Reroll the unlocked lines,转换没锁的几条,
 %d of %d line,%d / %d 条,%d of %d lines
 Rerolled  ·  %d line changed  ·  -%s G,转换了  ·  %d 条换了  ·  -%s G,Rerolled  ·  %d lines changed  ·  -%s G
+Equipment bonuses,装备加成,
+Change from %s,替换「%s」,
+Unchanged,无数值变化,
+Open slots,剩余空位,
+Stats,属性,

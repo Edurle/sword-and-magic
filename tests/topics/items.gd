@@ -3241,3 +3241,106 @@ func _test_breakables() -> void:
 	_check(packed.breakables.size() + packed.traps.size() < 16 and is_equal_approx(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), orphans),
 		"BREAKABLE: a breakable or a trap the room has no room for is freed on the spot - building a room leaves no orphan node behind (8 crates and 8 spikes rolled for one screen, %d and %d placed)" % [packed.breakables.size(), packed.traps.size()])
 	await _drop(main)
+
+## 正常模式的装备柜。试穿不能动存档，套装跨门槛、磨损和单件词条都跟真正穿戴走同一笔账。
+func _test_wardrobe() -> void:
+	var cuts := {}
+	var complete := true
+	for id in ItemDB.ids():
+		var item := ItemDB.item(id)
+		var icon := RealmArt.item_icon(item)
+		if item.icon.contains("#"):
+			complete = complete and icon != null and icon == UiKit.icon(item.icon)
+			continue
+		var piece := icon as AtlasTexture
+		if piece == null or piece.atlas == null or not Rect2(Vector2.ZERO, piece.atlas.get_size()).encloses(piece.region):
+			complete = false
+			continue
+		cuts[[piece.atlas, piece.region]] = true
+	_check(complete and cuts.size() == ItemDB.ids().size() - 1, "WARDROBE: distinct atlas regions for ordinary items and the original custom drop art")
+	var trial := Inventory.new()
+	var jacket := ItemStack.new(ItemDB.item("scout_jacket"))
+	var badge := ItemStack.new(ItemDB.item("scout_badge"))
+	trial.equipped["top"] = jacket
+	var delta := trial.equip_delta(badge)
+	_check(delta == {"atk": 10.0, "def": 10.0, "move_speed": 3.0, "hit": 2.0}, "WARDROBE: preview includes newly activated two-piece bonuses")
+	trial.equipped["support"] = badge
+	var chain := ItemStack.new(ItemDB.item("tempered_chain"))
+	delta = trial.equip_delta(chain)
+	_check(delta.get("move_speed") == -3.0 and delta.get("hit") == -2.0, "WARDROBE: losing a set removes bonuses absent from the replacement")
+	trial.equipped.erase("support")
+	jacket.durability = 0
+	_check(trial.equip_delta(badge) == {"atk": 10.0, "def": 10.0}, "WARDROBE: broken armor no longer activates a set")
+	trial.equipped.clear()
+	var blade := ItemStack.new(ItemDB.item("moonlit_sabre"))
+	blade.plus = 3
+	blade.amplify = "str"
+	blade.affixes.append({"id": "vigor", "value": 14, "locked": true})
+	delta = trial.equip_delta(blade)
+	trial.equipped["weapon"] = blade
+	_check(not blade.enhance_stats().is_empty() and not blade.amplify_stats().is_empty() and delta.get("hp") == 44.0
+		and delta == trial.stat_totals() and trial.equip_delta(blade).is_empty(), "WARDROBE: reinforcement, amplification and locked affixes agree with actual gear, identical bonuses cancel")
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _spawn()
+	var player := _game(main).player
+	player.set_base_class("warrioress")
+	var inv := player.inventory
+	var ui: CanvasLayer = main.get_node("ItemUI")
+	var stats: CanvasLayer = main.get_node("CharacterUI")
+	await _press("toggle_inventory")
+	await _step(6)
+	var rect: Rect2 = ui._window.get_global_rect()
+	var places := {}
+	for slot in ItemDB.slots():
+		var view: ItemSlot = ui.slot_view(Inventory.Ref.equip(slot.id))
+		if view != null and view.is_visible_in_tree() and rect.encloses(view.get_global_rect()):
+			places[view.get_global_rect().get_center()] = true
+	_check(places.size() == 13 and ui._space.text.ends_with("14 / 18"), "WARDROBE: all thirteen gear positions fit and the free count excludes locked rows")
+	var art := ui._doll_preview.texture as AtlasTexture
+	_check(art != null and art.atlas == RealmArt.sheet("warrioress"), "WARDROBE: use the selected hero's illustrated portrait")
+	var at := func(ref: Inventory.Ref) -> Vector2:
+		return ui.slot_view(ref).get_global_rect().get_center()
+	var sword := Inventory.Ref.bag("equipment", 0)
+	var data := inv.to_save()
+	await _mouse_move(at.call(sword))
+	await _step(4)
+	_check(ui._comparison.is_visible_in_tree() and ui._compare_rows.get_child_count() == 4 and ui._compare_title.text.contains("Training Sword")
+		and inv.equip_delta(inv.stack_at(sword)) == {"atk": 10.0, "attack_speed": 5.0} and inv.to_save() == data, "WARDROBE: hovering the starter sword previews the differences without a swap")
+	var tip: Rect2 = ui._tooltip.get_global_rect()
+	_check(Rect2(0, 0, 1280, 616).encloses(tip) and not tip.intersects(rect), "WARDROBE: comparison stays on screen clear of the bag and quick slots")
+	await _mouse_click(at.call(sword), MOUSE_BUTTON_RIGHT)
+	await _step(4)
+	_check(inv.equipped.weapon.def.id == "iron_sword" and ui._compare_title.text.contains("Iron Sword")
+		and inv.equip_delta(inv.stack_at(sword)) == {"atk": -10.0, "attack_speed": -5.0}, "WARDROBE: a real swap reverses the comparison under the pointer")
+	await _mouse_move(at.call(Inventory.Ref.equip("weapon")))
+	await _step(3)
+	_check(ui._tooltip.visible and not ui._comparison.visible and ui._tt_name.text == "Iron Sword", "WARDROBE: worn equipment does not compare against itself")
+	await _mouse_move(at.call(Inventory.Ref.bag("equipment", 18)))
+	await _step(3)
+	_check(not ui._comparison.visible and not ui._compare_icon.visible and ui._tt_name.text == "Locked", "WARDROBE: locked cells clear comparison and illustration")
+	await _mouse_click(ui._tab_buttons[1].get_global_rect().get_center())
+	await _step(3)
+	await _mouse_move(at.call(Inventory.Ref.bag("consumable", 0)))
+	await _step(3)
+	_check(ui._tooltip.visible and ui._compare_icon.visible and not ui._comparison.visible and ui._tt_effect.visible, "WARDROBE: a potion restores the illustration and shows its use effect")
+	await _mouse_click(ui._attributes.get_global_rect().get_center())
+	await _step(5)
+	_check(stats.is_open() and ui.is_open() and not stats._window.get_global_rect().intersects(ui._window.get_global_rect()), "WARDROBE: the stats button opens a second window next to equipment")
+	var w := UiWindow.find("inventory")
+	var start := w.handle.get_global_rect().get_center()
+	await _mouse_drag(start, start + Vector2(-70, -30))
+	await _step(4)
+	_check(not w.is_home() and w.handle.get_global_rect().get_center().x < start.x - 40, "WARDROBE: automatic arrangement respects dragged windows")
+	await _mouse_click(w.handle.get_global_rect().get_center(), MOUSE_BUTTON_RIGHT)
+	await _step(4)
+	_check(w.is_home() and w.handle.get_global_rect().get_center().is_equal_approx(start), "WARDROBE: right-click restores the paired layout")
+	player.set_base_class("sorceress")
+	I18n.set_locale("zh_CN")
+	await _step(4)
+	art = ui._doll_preview.texture as AtlasTexture
+	_check(art != null and art.atlas == RealmArt.sheet("sorceress") and ui._stat_names["atk"].text == ItemDB.stat_name("atk")
+		and not ui._space.text.contains("Open slots"), "WARDROBE: portrait, summary and capacity follow class and language changes in place")
+	I18n.set_locale("en")
+	await _drop(main)
+	Game.dev_mode = dev

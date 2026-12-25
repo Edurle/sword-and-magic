@@ -1,5 +1,6 @@
 extends CanvasLayer
 ## 人物的界面: 右下角的经验进度(开发模式在底边同时显示等级)和人物属性窗口(P)。
+## 普通模式按属性类别分区，元素强化和抗性分别对齐。原有行数与开发模式一致。
 ## 等级 / 经验 / 职业 / 四维 / 能力都在 Player 里, 这里只显示; 窗口的标题是人物的名字(玩家起的名字不过翻译)。
 ##
 ##   P / Esc   开关人物属性窗口(Esc 一次只关一个窗口: 物品栏、技能窗口各按一次才轮到这里)
@@ -179,7 +180,7 @@ func _write_title() -> void:
 
 ## 名字在标题那一格里放不下(比 NAME_WIDTH 宽, 后面省略了)
 func _name_trimmed() -> bool:
-	return _title.get_theme_font("font").get_string_size(player_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, _title.get_theme_font_size("font_size")).x > NAME_WIDTH
+	return _title.get_theme_font("font").get_string_size(player_name(), HORIZONTAL_ALIGNMENT_LEFT, -1, _title.get_theme_font_size("font_size")).x > _title.size.x
 
 # ---------------------------------------------------------------- 构建
 ## 右下角的经验条(开发时铺满底边): 不接鼠标(那一条在场地外面, 点不到东西)
@@ -204,20 +205,23 @@ func _build_exp_bar() -> void:
 
 func _build_window() -> void:
 	_window = PanelContainer.new()
-	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	if Game.dev_mode:
+		_window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	else:
+		WardrobeTrim.panel(_window)
 	_window.anchor_left = 0.0
 	_window.anchor_right = 0.0
 	_window.anchor_top = 1.0
 	_window.anchor_bottom = 1.0
 	_window.offset_left = WINDOW_LEFT
-	_window.offset_bottom = -WINDOW_BOTTOM
+	_window.offset_bottom = -WINDOW_BOTTOM - (0 if Game.dev_mode else 9)
 	_window.custom_minimum_size.x = WINDOW_WIDTH
 	_window.grow_horizontal = Control.GROW_DIRECTION_END
 	_window.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_window.visible = false
 	add_child(_window)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 4 if Game.dev_mode else 2)
 	_window.add_child(box)
 
 	var head := HBoxContainer.new()
@@ -226,11 +230,19 @@ func _build_window() -> void:
 	box.add_child(head)
 	_title = UiKit.label("", UiKit.KEY, 18, head)
 	# 名字最多占 NAME_WIDTH 宽: 再长的后面省略号, 窗口不被它撑宽
-	_title.custom_minimum_size = Vector2(NAME_WIDTH, 0.0)
+	_title.custom_minimum_size = Vector2(NAME_WIDTH if Game.dev_mode else 145.0, 0.0)
+	if not Game.dev_mode:
+		_title.add_theme_color_override("font_color", WardrobeTrim.LIGHT)
+		head.custom_minimum_size.y = 31
+		_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.clip_text = true
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_spring(head)
+	if Game.dev_mode:
+		_spring(head)
 	_level_label = UiKit.label("Lv.1", UiKit.TEXT, 16, head)
+	if not Game.dev_mode:
+		_level_label.add_theme_color_override("font_color", WardrobeTrim.LIGHT)
+		_level_label.add_theme_font_size_override("font_size", 14)
 	var exp_row := HBoxContainer.new()
 	box.add_child(exp_row)
 	_exp_title = UiKit.label("EXP", UiKit.HINT, 13, exp_row)
@@ -238,7 +250,7 @@ func _build_window() -> void:
 	_exp_label = UiKit.label("", UiKit.TEXT, 13, exp_row)
 	_exp_mini = ExpBar.new()
 	_exp_mini.compact = true
-	_exp_mini.custom_minimum_size = Vector2(0, 8)
+	_exp_mini.custom_minimum_size = Vector2(0, 8 if Game.dev_mode else 5)
 	box.add_child(_exp_mini)
 
 	# 属性表: 第一行是职业; 先四维(带括号里的加成), 再换算出来的能力; 最后是百分比类的几项: 攻速 / 施放速度 / 移速 / 普攻伤害 / 技能伤害只有加成,
@@ -309,12 +321,19 @@ class StatTable extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for r in p_rows:
 			rows[r[0]] = {"label": r[1], "value": "", "bonus": "", "color": UiKit.GOOD, "value_slot": r[2], "bonus_slot": r[3]}
-		custom_minimum_size = Vector2(0.0, PITCH * p_rows.size())
+		custom_minimum_size = Vector2(0.0, PITCH * p_rows.size() if Game.dev_mode else 14 * p_rows.size() + 8)
 
 	func _draw() -> void:
 		var font := UiKit.font()
 		var y := 0.0
 		for key in rows:
+			if not Game.dev_mode:
+				if key in ["attack", "hp", "attack_speed", "crit"]:
+					draw_line(Vector2(0, y + 1), Vector2(size.x, y + 1), Color(WardrobeTrim.GOLD, 0.42))
+					y += 2
+				_draw_stat(key, y)
+				y += 14
+				continue
 			var r: Dictionary = rows[key]
 			draw_string(font, Vector2(0.0, y + ASCENT), I18n.t(r["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)
 			var right := size.x
@@ -325,6 +344,28 @@ class StatTable extends Control:
 			if r["value_slot"] and r["value"] != "":
 				draw_string(font, Vector2(right - 120.0, y + ASCENT), r["value"], HORIZONTAL_ALIGNMENT_RIGHT, 120.0, SIZE, UiKit.TEXT)
 			y += PITCH
+
+
+	## 优先保留数值与加成的宽度，长名字单独适配。零加成不强调。
+	func _draw_stat(key: String, y: float) -> void:
+		var r: Dictionary = rows[key]
+		var value: String = r.value
+		var bonus: String = r.bonus
+		var left := size.x
+		if key == "class":
+			draw_rect(Rect2(-4, y, size.x + 8, 14.0), Color(WardrobeTrim.GOLD, 0.14))
+		elif rows.keys().find(key) % 2 == 1:
+			draw_rect(Rect2(-4, y, size.x + 8, 14.0), Color(1, 1, 1, 0.033))
+		if bonus != "":
+			var w := maxf(43, UiKit.font().get_string_size(bonus, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
+			left -= w
+			WardrobeTrim.cell(self, Rect2(left, y, w, 14.0), bonus, WardrobeTrim.MUTED if bonus == "+0%" else r.color)
+			left -= 3
+		if value != "":
+			var w := maxf(24, UiKit.font().get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE).x)
+			left -= w
+			WardrobeTrim.cell(self, Rect2(left, y, w, 14.0), value, WardrobeTrim.LIGHT if key == "class" else WardrobeTrim.TEXT)
+		WardrobeTrim.cell(self, Rect2(0, y, left - 4, 14.0), I18n.t(r.label), WardrobeTrim.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
 
 ## 属强 / 属抗那一块(和 DNF 的属强 / 属抗一样): 第一行是两个列标题(Strengthening / Resistance), 下面四种属性各一行——
@@ -354,11 +395,17 @@ class ElementTable extends Control:
 	func _draw() -> void:
 		var font := UiKit.font()
 		var col := (size.x - NAME_WIDTH) * 0.5
+		if not Game.dev_mode:
+			draw_rect(Rect2(-4, 0, size.x + 8, PITCH), Color(WardrobeTrim.GOLD, 0.14))
+			for i in ItemDB.ELEMENTS.size():
+				var shade := [Color("ff9770"), Color("84d6ff"), Color("ffe18a"), Color("c29aff")]
+				UiKit.draw_compass(self, Vector2(5, (i + 1.5) * PITCH), 5, shade[i])
 		draw_string(font, Vector2(NAME_WIDTH, ASCENT), I18n.t("Strengthening"), HORIZONTAL_ALIGNMENT_RIGHT, col, SIZE, UiKit.HINT)
 		draw_string(font, Vector2(NAME_WIDTH + col, ASCENT), I18n.t("Resistance"), HORIZONTAL_ALIGNMENT_RIGHT, col, SIZE, UiKit.HINT)
 		var y := PITCH
 		for id in ItemDB.ELEMENTS:
-			draw_string(font, Vector2(0.0, y + ASCENT), I18n.t(rows["el_" + id]["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)
+			var start := 0 if Game.dev_mode else 14
+			draw_string(font, Vector2(start, y + ASCENT), I18n.t(rows["el_" + id]["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, SIZE, UiKit.HINT)
 			_cell(font, Vector2(NAME_WIDTH, y), col, rows["el_" + id])
 			_cell(font, Vector2(NAME_WIDTH + col, y), col, rows["res_" + id])
 			y += PITCH

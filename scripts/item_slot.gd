@@ -1,6 +1,7 @@
 class_name ItemSlot
 extends Control
 ## 物品栏 / 纸娃娃 / 快捷栏上的一格: 画图标、数量、稀有度边框, 鼠标悬停时高亮, 冷却中盖一层暗色。
+## 普通模式的装备格保留稀有度和各类角标，图集从 RealmArt 读取。
 ## 只负责显示和把鼠标事件报上去; 格子里有什么、能不能放由 ItemUI 问 Inventory, 这里不决定。
 ## 角上的强化等级: 普通的 +3 是金色, 增幅的(打了红字的装备, 任务 84)是红色——DNF 的"红字装备"; 增幅书选装备的时候能打的格子描一圈红框(targetable)。
 ## 带随机词条的装备(任务 85)左上角一个小圆点(shows_affixes); 磨损了的图标泛红
@@ -30,6 +31,7 @@ var caption := ""
 var key_label := ""
 ## 只在游玩时的常驻药品和技能栏绘制铜框，物品栏、技能树、拖动影子保持原来的交互矩形。
 var combat_slot := false
+var wardrobe_slot := false
 ## 正被拿在手里(来源格): 图标画成半透明
 var held := false:
 	set(value):
@@ -108,7 +110,7 @@ func _quick_item() -> void:
 	var has := stack != null and stack.def != null
 	var inner := BattleTrim.slot(self, has, _over, true)
 	if has:
-		var icon := UiKit.icon(stack.def.icon)
+		var icon := RealmArt.item_icon(stack.def)
 		if icon != null:
 			var k := (size.x - 7.0) / maxf(icon.get_width(), icon.get_height())
 			var extent := icon.get_size() * k
@@ -123,28 +125,40 @@ func _draw() -> void:
 		_quick_item()
 		return
 	var rect := Rect2(Vector2.ZERO, size)
-	if locked:
+	var has := stack != null and stack.def != null
+	if wardrobe_slot:
+		var rarity := ItemDB.rarity_color(stack.def.rarity) if has else Color.TRANSPARENT
+		WardrobeTrim.well(self, locked, not caption.is_empty(), rarity, _over)
+		if locked:
+			return
+	elif locked:
 		draw_style_box(_locked_bg, rect)
 		UiKit.draw_lock(self, Vector2(size.x * 0.5, size.y * 0.5 + 12.0), Color(0.62, 0.66, 0.76, 0.6), 2.4)
 		if _over:
 			draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.25), false, 1.5)
 		return
-	draw_style_box(_bg, rect)
-	var has := stack != null and stack.def != null
-	if has:
+	else:
+		draw_style_box(_bg, rect)
+	if has and not wardrobe_slot:
 		var tint := ItemDB.rarity_color(stack.def.rarity)
 		_frame.bg_color = Color(tint, 0.10)
 		_frame.border_color = Color(tint, 0.85)
 		draw_style_box(_frame, rect)
 	var font := UiKit.font()
 	if has:
-		var tex := UiKit.icon(stack.def.icon)
+		var tex := RealmArt.item_icon(stack.def) if wardrobe_slot else UiKit.icon(stack.def.icon)
 		if tex != null:
-			var k := minf(ICON / tex.get_width(), ICON / tex.get_height())
+			var extent := size.x - 6 if wardrobe_slot else ICON
+			var k := extent / maxf(tex.get_width(), tex.get_height())
 			var icon_size := tex.get_size() * k
 			# 磨损了(耐久 0)的装备图标泛红
 			var color := Color(1.0, 0.6, 0.6) if stack.is_broken() else Color.WHITE
-			draw_texture_rect(tex, Rect2((Vector2(size) - icon_size) * 0.5, icon_size), false, Color(color, 0.3 if held else 1.0))
+			var area := Rect2((size - icon_size) * 0.5, icon_size)
+			var opacity := Color(color, 0.3 if held else 1.0)
+			if wardrobe_slot and tex is AtlasTexture:
+				BattleTrim.picture(self, tex, area, BattleTrim.bevel(area, 4.5), opacity)
+			else:
+				draw_texture_rect(tex, area, false, opacity)
 		if stack.count > 1:
 			var text := str(stack.count)
 			draw_string_outline(font, Vector2(0.0, size.y - 5.0), text, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 5.0, 14, 4, Color(0, 0, 0, 0.9))
@@ -173,7 +187,7 @@ func _draw() -> void:
 		draw_string(font, Vector2(0.0, size.y * 0.5 + 7.0), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color.WHITE)
 	if targetable:
 		draw_rect(rect.grow(-1.25), RED_LETTER, false, 2.5)   # 增幅书选装备: 能打的格子(任务 84)
-	if _over:
+	if _over and not wardrobe_slot:
 		draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.55), false, 1.5)
 
 ## 右上角的强化等级("+3"); 没强化是空串(测试 / 截图用)
