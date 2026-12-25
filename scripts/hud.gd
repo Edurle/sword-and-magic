@@ -279,7 +279,11 @@ func bind_game(p_game: Game) -> void:
 	# 开始切换地点时收掉横幅, 免得和黑屏上的地名叠在一起
 	game.transition_started.connect(hide_banner)
 	# 追踪栏: 任务日志里有改动(接了 / 交了 / 放弃了 / 进度涨了 / 换了追踪的)就重写一遍
-	game.player.quests.changed.connect(_rebuild_tracker)
+	if Game.dev_mode:
+		game.player.quests.changed.connect(_rebuild_tracker)
+	else:
+		game.guide_changed.connect(_rebuild_tracker)
+		game.dungeon_results.connect(func(_run: RunLog) -> void: _rebuild_tracker())
 	_on_place_changed(game.place)
 	_rebuild_tracker()
 
@@ -294,6 +298,7 @@ func _on_place_changed(place: Node) -> void:
 	_status_wanted = dungeon != null
 	_town_wanted = dungeon == null and place is PlaceMap   # 显不显示由 _yield_to_windows 每帧套上去
 	if dungeon != null:
+		_town_map.steps.clear()
 		_town_map.map = null   # 刚才那个城镇已经跟着旧地点没了
 		_set_dungeon_help()
 		hide_banner()
@@ -308,6 +313,7 @@ func _on_place_changed(place: Node) -> void:
 	_town_map.map = m
 	_town_title.text = I18n.t(m.def.display_name).to_upper()
 	_set_town_help(m.current)
+	_sync_road()
 	show_banner(I18n.t(m.def.display_name).to_upper(), Color("ffd96a"), 2.2)
 
 ## 说明面板里的键帽都从输入映射里读(SkillDB.action_key): 玩家改了按键、换了语言, 这几行跟着重写(retranslate / I18n.refresh_texts)。
@@ -437,6 +443,7 @@ func _on_district_changed(_cell: Vector2i, place: Place) -> void:
 	if _map.def != null:
 		_town_title.text = I18n.t(_map.def.display_name).to_upper()
 	if place != null and place.def != null:
+		_sync_road()
 		show_banner(I18n.t(place.def.display_name).to_upper(), Color("c8d0e0"), 1.6)
 
 ## 排在后面报的横幅(见 queue_banner): [字, 颜色, 显示多久]
@@ -530,6 +537,40 @@ func _build_tracker() -> void:
 	_track_rows.add_theme_constant_override("separation", 3)
 	_track.add_child(_track_rows)
 
+## 每次换街区或任务进度更新时重算一次；小地图、路口和说话人共用一条路径。
+func _sync_road() -> void:
+	if Game.dev_mode or game == null or not game.place is PlaceMap:
+		return
+	var town := game.place as PlaceMap
+	if town.current == null or not _town_map.has_map():
+		return
+	var r := game.guide
+	_town_map.steps.clear()
+	if r != null:
+		_town_map.steps = r.road(game)
+	var dir := QuestRoute.direction(_town_map.steps)
+	for place in town.places:
+		place.arena.guide_dir = dir if place == town.current else -1
+		var arrived := r != null and place == town.current and _town_map.steps.size() == 1
+		for person in place.npcs():
+			person.route_target = arrived and r.npc != "" and r.npc == person.npc
+		for portal in place.portals:
+			portal.route_target = arrived and r.area != null and portal.target_id == r.area.id
+	_set_town_info(_town_map.focus())
+
+func _link_to(r: QuestRoute) -> void:
+	var d := game.place as Dungeon
+	if d != null and not d.is_cleared():
+		var here := r.goal != null and QuestRoute.matches(r.goal, d.def)
+		var info := I18n.t("In this dungeon") if here else I18n.f("Next · %s", [r.target()])
+		_label(_track_rows, "", info, QuestChart.SEA, 13)
+		return
+	var b := UiKit.button(I18n.t("Town route") if r.hand_in else r.link())
+	WardrobeTrim.button(b)
+	b.add_theme_color_override("font_color", QuestChart.SEA if game.guide == r else WardrobeTrim.TEXT)
+	b.pressed.connect(game.open_quest_map.bind(r.quest.id))
+	_track_rows.add_child(b)
+
 ## 重写追踪栏(任务日志里有改动 / 换了语言): 标题 + 追踪着的任务各一段。一个都没追踪时整块收起来
 func _rebuild_tracker() -> void:
 	if _track_rows == null or player == null or not is_instance_valid(player) or player.quests == null:
@@ -537,23 +578,45 @@ func _rebuild_tracker() -> void:
 	for child in _track_rows.get_children():
 		_track_rows.remove_child(child)
 		child.queue_free()
+	_sync_road()
 	var tracked: Array[String] = player.quests.tracked()
+	var active := game.guide if game != null and not Game.dev_mode else null
+	var preview := active != null and not tracked.has(active.quest.id)
+	if preview:
+		tracked.push_front(active.quest.id)
 	_track.visible = not tracked.is_empty()
 	if tracked.is_empty():
 		return
-	_title(_track_rows, I18n.t("TRACKED"))
+	_title(_track_rows, I18n.t("Route preview") if preview else I18n.t("TRACKED"))
 	_spacer(_track_rows, 2 if Game.dev_mode else 11)
 	for id in tracked:
 		var q := QuestDB.quest(id)
 		if q == null:
 			continue
 		_label(_track_rows, "", I18n.t(q.display_name), UiKit.quest_color(q.kind), 14)
+		if preview and id == active.quest.id:
+			_link_to(active)
+			var cancel := UiKit.button(I18n.t("End preview"))
+			WardrobeTrim.button(cancel)
+			cancel.pressed.connect(game.clear_preview)
+			_track_rows.add_child(cancel)
+			if tracked.size() > 1:
+				_title(_track_rows, I18n.t("TRACKED"))
+			continue
 		var ready := not Game.dev_mode and player.quests.is_ready(q, player)
+		var report := not Game.dev_mode and not q.auto and q.turn_in != "" and (ready or q.turn_in != q.giver)
 		if not ready or not player.quests.is_past(q, player):
 			for i in q.goals.size():
+				if report and q.goals[i].type == QuestGoal.Type.TALK and q.goals[i].id == q.turn_in:
+					continue
 				_objective_row(_track_rows, q.goals[i], player.quests.progress_of(q, i, player))
-		if not Game.dev_mode and not q.auto and q.turn_in != "" and (ready or q.turn_in != q.giver):
+		if report:
 			_label(_track_rows, "", I18n.f("Report to %s", [TownDB.npc_where(q.turn_in)]), QuestTrim.GREEN, TRACK_SIZE)
+
+		if not Game.dev_mode:
+			var route := active if active != null and id == active.quest.id else QuestRoute.resolve(game, id)
+			if route != null:
+				_link_to(route)
 
 ## 一个目标一行(缩进一点): "做什么 对象   现在的 / 要多少"(QuestGoal.progress_text), 够了的写成绿的
 func _objective_row(parent: Control, g: QuestGoal, now: int) -> void:
@@ -744,8 +807,16 @@ func _set_town_info(place: Place) -> void:
 		child.queue_free()
 	if not is_instance_valid(place):
 		return
+	var route := game.guide if game != null and place == _town_map.current_place() else null
+	if route != null:
+		_label(_town_info, "", route.instruction(game, _town_map.steps), QuestChart.SEA, 14)
 	for e in _town_map.entries(place):
 		var gate: bool = e["kind"] == TownMap.EntryKind.GATE
+		if route != null and _town_map.steps.size() == 1:
+			if gate and e["area"] == route.area:
+				continue
+			if e["kind"] == TownMap.EntryKind.QUEST and (e["npc"] as Prop).npc == route.npc:
+				continue
 		# 任务那一行: 能接 / 能交的金色, 接着还没够的灰色(和方块上的记号一个颜色)
 		var color: Color = Portal.COLOR if gate else KEY
 		if e["kind"] == TownMap.EntryKind.QUEST and int(e["mark"]) == QuestLog.Mark.PROGRESS:

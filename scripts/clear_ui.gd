@@ -41,10 +41,12 @@ var _sub: Label
 ## 几行统计: ROW_KEYS 里的键 -> 行名的 Label / 值的 Label
 var _captions: Dictionary = {}
 var _values: Dictionary = {}
+var _loot_heading: Label
 var _loot_box: VBoxContainer
 var _retry: Button
 var _choose: Button
 var _town: Button
+var _route: Button
 var _hint: Label
 ## 正显示着的那一份记录
 var _run: RunLog = null
@@ -88,7 +90,7 @@ func _ready() -> void:
 	loot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	loot.add_theme_constant_override("separation", 4)
 	body.add_child(loot)
-	UiKit.label(I18n.t("Loot"), UiKit.HINT, 11, loot)
+	_loot_heading = UiKit.label(I18n.t("Loot"), UiKit.HINT, 11, loot)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(0.0, LOOT_ROWS * LOOT_ROW)
@@ -97,6 +99,13 @@ func _ready() -> void:
 	_loot_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_loot_box.add_theme_constant_override("separation", 2)
 	scroll.add_child(_loot_box)
+
+	if not Game.dev_mode:
+		_route = UiKit.button("")
+		WardrobeTrim.button(_route)
+		_route.add_theme_color_override("font_color", QuestChart.SEA)
+		_route.pressed.connect(_open_route)
+		box.add_child(_route)
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
@@ -110,12 +119,18 @@ func _ready() -> void:
 	_town = UiKit.button(_town_text())
 	_town.pressed.connect(_on_town)
 	buttons.add_child(_town)
+	if not Game.dev_mode:
+		WardrobeTrim.panel(_window)
+		for button: Button in [_retry, _choose, _town]:
+			WardrobeTrim.button(button, true)
 	_hint = UiKit.label(_hint_text(), UiKit.HINT, 11, box)
 	UiWindow.attach(self, _window, _title, "results")
 
 ## 接上游戏流程(main.gd 调): 通关了弹出结算画面; 这一趟的记录换了一份、开始切换地点时收起来
 func bind_game(p_game: Game) -> void:
 	game = p_game
+	if _route != null:
+		game.guide_changed.connect(_sync_route)
 	game.dungeon_results.connect(show_results)
 	game.run_changed.connect(_on_run_changed)
 	game.transition_started.connect(hide_results)
@@ -218,12 +233,24 @@ func hint_text() -> String:
 func _refresh() -> void:
 	if _run == null or not _window.visible or game == null:
 		return
+	_sync_route()
 	_sub.text = I18n.t(_run.def.display_name) + "  ·  " + _run.def.describe(_run.difficulty)
 	_values["Time"].text = _run.time_text()
 	_values["EXP gained"].text = "+%s" % I18n.num(_run.exp)
 	_values["Gold"].text = "+%s G" % I18n.num(_run.gold)
 	_values["Level"].text = _level_text()
 	_rebuild_loot()
+
+func _sync_route() -> void:
+	if _route == null or game == null:
+		return
+	_route.visible = game.guide != null
+	if _route.visible:
+		_route.text = I18n.t(game.guide.quest.display_name) + "    ·    " + game.guide.link()
+
+func _open_route() -> void:
+	if game.guide != null:
+		game.open_quest_map(game.guide.quest.id)
 
 ## 等级那一行: 升级了写"从几级 -> 几级", 没升只写现在的等级
 func _level_text() -> String:
@@ -309,6 +336,7 @@ func retranslate() -> void:
 		_captions[key].text = I18n.t(key)
 	_retry.text = _retry_text()
 	_choose.text = I18n.t("Choose dungeon")
+	_loot_heading.text = I18n.t("Loot")
 	_town.text = _town_text()
 	_hint.text = _hint_text()
 	_refresh()

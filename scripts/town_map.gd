@@ -49,6 +49,7 @@ var map: PlaceMap = null:
 		_hovered = null
 		_current = null
 ## 鼠标停着的街区(null = 没停在街区上) / 上一次发信号时的当前街区
+var steps: Array[Vector2i] = []
 var _hovered: Place = null
 var _current: Place = null
 
@@ -177,6 +178,8 @@ func _draw() -> void:
 	# 连线先画, 被方块盖住, 只在方块之间的缝里露出来
 	for link in links():
 		draw_line(cell_rect(link["from"]).get_center(), cell_rect(link["to"]).get_center(), LINK, LINK_OPEN if link["open"] else LINK_DOOR)
+	for i in range(1, steps.size()):
+		draw_line(cell_rect(steps[i - 1]).get_center(), cell_rect(steps[i]).get_center(), QuestChart.SEA, 4)
 	var font := UiKit.font()
 	var current := current_place()
 	for p in map.places:
@@ -211,3 +214,7 @@ func _draw() -> void:
 				draw_string(font, at + Vector2(-MARK * 0.5, 4.0), "$", HORIZONTAL_ALIGNMENT_CENTER, MARK, 11, SHOP_COIN)
 			else:
 				UiKit.draw_quest_mark(self, at, int(e["mark"]), QUEST_MARK_K)
+		if not steps.is_empty() and p.cell in steps:
+			draw_rect(r.grow(1), QuestChart.SEA, false, 1.5)
+			if p.cell == steps.back():
+				QuestChart.pin(self, r.position + Vector2(5, 5), 7)

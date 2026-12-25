@@ -3360,3 +3360,161 @@ func _test_dialogue() -> void:
 		"DIALOGUE: over-level main quest does not claim that waived requirements must be met")
 	await _drop(main)
 	Game.dev_mode = dev
+
+
+## 用正式界面一路点过预览、接取、选关、结算和回城。另查数据来源与追踪生命周期。
+func _test_guidance() -> void:
+	var dev := Game.dev_mode
+	Game.dev_mode = false
+	var main := await _spawn()
+	var game := _game(main)
+	var p := game.player
+	var log := p.quests
+	var q: QuestUI = main.get_node("QuestUI")
+	var map: WorldMapUI = main.get_node("WorldMapUI")
+	var hud: CanvasLayer = main.get_node("HUD")
+	var town := game.place as PlaceMap
+	var trail := WorldDB.dungeon("forest_trail")
+	var click := func(control: Control) -> void:
+		await _mouse_click(control.get_global_rect().get_center())
+		await _step(5)
+	var a := GameData.PlaceDef.new("a", "A")
+	var b := GameData.PlaceDef.new("b", "B", Vector2i.RIGHT)
+	a.exits.append(GameData.ExitDef.new(DungeonLayout.Dir.RIGHT))
+	var book := GameData.MapDef.new("test", "Test")
+	book.set_places([a, b], a.cell)
+	_check(QuestRoute.path(book, a.cell, b.cell).is_empty(), "GUIDE: adjacent districts with only one exit are disconnected")
+	var ogre := QuestDB.quest("ruins_sweep").goals[0]
+	_check(not QuestRoute.matches(ogre, WorldDB.dungeon("thunder_ruins")) and QuestRoute.matches(ogre, trail),
+		"GUIDE: match the actual monster roster including bosses, not the district in the story")
+	_check(QuestRoute.matches(QuestDB.quest("tower_pass").goals[1], WorldDB.dungeon("bloomway")), "GUIDE: barrels come from breakable tables")
+	await _press("toggle_quests")
+	await click.call(q.tab_button(1))
+	await click.call(q.route_button())
+	_check(map.is_open() and map._chart.visible and not q.is_open() and game.guide != null and game.guide.offer
+		and game.guide.npc == "merchant" and log.active.is_empty() and log.tracked().is_empty(), "GUIDE: previewing the giver from the journal neither accepts nor tracks")
+	await click.call(map._walk)
+	_check(not map.is_open() and town.cell == Vector2i.ZERO and town.current.arena.guide_dir == DungeonLayout.Dir.DOWN, "GUIDE: on foot preserves position and marks the first exit")
+	town.jump_to(Vector2i.DOWN)
+	var merchant := _npc_of(town.current, "Merchant")
+	p.global_position = merchant.global_position + Vector2(151, 22)
+	await _step(6)
+	_check(merchant.route_target and town.current.arena.guide_dir == -1, "GUIDE: on arrival the giver takes over from the exit")
+	await _press("pick_up")
+	await _step(6)
+	await click.call(q.talk_action(0))
+	await click.call(q.talk_leave_button())
+	_check(game.guide != null and game.guide.suggested and game.guide.dungeon == trail and not merchant.route_target and log.tracked().has("slime_hunt"),
+		"GUIDE: accepting replaces the giver with a suggested on-level hunting ground")
+	_check(hud.town_map().steps == [Vector2i.DOWN, Vector2i.ZERO, Vector2i.LEFT] and town.current.arena.guide_dir == DungeonLayout.Dir.UP,
+		"GUIDE: minimap and exit use the same shortest route via the square")
+	await _press("toggle_world_map")
+	_check(map.is_open() and map.zoomed_area() == null and not map._chart.visible and map._map.quest_route == game.guide and map.route_button().text.begins_with("Suggested"), "GUIDE: ordinary map opens on the world with a labelled suggestion")
+	await _mouse_click(map._map.get_global_rect().get_center())
+	_check(map._chart.visible, "GUIDE: the town on the world map opens the local route")
+	await click.call(map._browse)
+	await _mouse_click(map.area_center(WorldDB.area("sylvana")))
+	_check(map.selected_dungeon() == trail and map.zoomed_area() == WorldDB.area("sylvana"), "GUIDE: choosing the highlighted continent zooms to the hunting ground")
+	map.close()
+	log.note("kill:slime", 3, p)
+	_check(game.guide != null and game.guide.hand_in and merchant.route_target, "GUIDE: enough kills redirects to the hand-in NPC")
+	log.complete("slime_hunt", p)
+	log.accept(QuestDB.quest("trail_report"), p.level, p.class_id)
+	await _step(5)
+	await _press("toggle_quests")
+	await click.call(q.tab_button(0))
+	await click.call(q.route_button())
+	_check(map.is_open() and not q.is_open() and map.selected_dungeon() == trail and game.guide != null and not game.guide.suggested
+		and game.guide.index == 0 and map.route_button().text.begins_with("Locate"), "GUIDE: exact clear objective selects its dungeon from the active journal")
+	var locked := WorldDB.dungeon("crystal_roots")
+	await _mouse_click(map.marker_center(locked))
+	_check(map.selected_dungeon() == locked and map.dungeon_locked() and map.enter_button().disabled, "GUIDE: browsing away keeps level locks enforced")
+	map.close()
+	await _press("toggle_world_map")
+	_check(map.selected_dungeon() == locked, "GUIDE: ordinary map remembers manual exploration even during a quest")
+	await click.call(map.route_button())
+	_check(map.selected_dungeon() == trail and not map.enter_button().disabled, "GUIDE: explicit refocus restores the quest target")
+	await click.call(map.district_button())
+	_check(map._chart.visible and map._walk.is_visible_in_tree(), "GUIDE: region page links back to the town gate")
+	await click.call(map._walk)
+	town.jump_to(Vector2i.ZERO)
+	await _step(4)
+	_check(town.current.arena.guide_dir == DungeonLayout.Dir.LEFT and hud.town_map().steps.size() == 2, "GUIDE: next exit changes when crossing the square")
+	town.jump_to(Vector2i.LEFT)
+	await _step(4)
+	_check(town.current.portals[0].route_target and town.current.arena.guide_dir == -1, "GUIDE: highlight the matching portal only at destination")
+	var link: Button
+	for child in hud._track_rows.get_children():
+		if child is Button:
+			link = child
+	if link != null:
+		await click.call(link)
+	_check(map.is_open() and map.selected_dungeon() == trail, "GUIDE: HUD route opens the exact dungeon")
+	if not map.is_open():
+		game.open_world_map("sylvana")
+	await click.call(map.enter_button())
+	await _settle(main)
+	if game.place is Dungeon:
+		_check((game.place as Dungeon).def == trail and not game.open_quest_map("trail_report") and not map.is_open(), "GUIDE: no map shortcut during combat")
+		await _clear_boss_room(main)
+		var clear: ClearUI = main.get_node("ClearUI")
+		_check(clear.is_open() and clear._route.is_visible_in_tree() and game.guide != null and game.guide.npc == "guard"
+			and game.guide.road(game) == [Vector2i.LEFT, Vector2i.ZERO], "GUIDE: clear points to the guard via the actual return gate")
+		await click.call(clear._route)
+		_check(map.is_open() and map._chart.visible and map._walk.text == "Return to town", "GUIDE: open the return route directly from results")
+		await click.call(map._walk)
+		await _settle(main)
+	else:
+		_check(false, "GUIDE: selected quest dungeon is enterable")
+	town = game.place as PlaceMap
+	_check(town != null and town.cell == Vector2i.LEFT and town.current.arena.guide_dir == DungeonLayout.Dir.RIGHT, "GUIDE: return to the gate, not straight to the quest giver")
+	if town != null:
+		town.jump_to(Vector2i.ZERO)
+		var guard := _npc_of(town.current, "Guard")
+		p.global_position = guard.global_position + Vector2(155, 26)
+		await _step(6)
+		_check(guard.route_target, "GUIDE: changed receiver is highlighted in the square")
+		await _press("pick_up")
+		await _step(6)
+		await click.call(q.talk_action(0))
+		_check(not log.active.has("trail_report") and game.guide == null and not guard.route_target and hud.town_map().steps.is_empty(), "GUIDE: hand-in clears all stale markers")
+		if q.talk_open():
+			await _press("ui_cancel")
+	p.level = 5
+	var gel := "gel_for_the_smith"
+	log.accept(QuestDB.quest(gel), p.level, p.class_id)
+	p.inventory.take_items("slime_jelly", p.inventory.count_of("slime_jelly"))
+	log.track(gel, false)
+	_check(game.open_quest_map(gel) and log.tracked().is_empty() and game.guide != null and game.guide.suggested and game.guide.dungeon == WorldDB.dungeon("root_labyrinth")
+		and QuestRoute.matches(QuestDB.quest(gel).goals[0], game.guide.dungeon), "GUIDE: untracked collection preview uses a real drop source without taking a slot")
+	map.close()
+	game.clear_preview()
+	_check(game.guide == null and log.active.has(gel), "GUIDE: clearing a preview preserves the accepted quest")
+	log.track(gel, true)
+	p.inventory.add(ItemDB.item("slime_jelly"), 3)
+	_check(game.guide != null and game.guide.hand_in and game.guide.npc == "blacksmith", "GUIDE: full stack redirects to smith immediately")
+	p.inventory.take_items("slime_jelly", 1)
+	_check(game.guide != null and game.guide.suggested and game.guide.dungeon != null, "GUIDE: spending the material restores the source")
+	log.accept(QuestDB.quest("smash_crates"), p.level, p.class_id)
+	log.track("smash_crates", true)
+	game.open_quest_map("smash_crates")
+	map.close()
+	log.note("break:", 1, p)
+	_check(game.guide != null and game.guide.quest.id == "smash_crates" and log.tracked() == [gel, "smash_crates"], "GUIDE: manual focus survives progress without reordering tracked quests")
+	log.track("smash_crates", false)
+	_check(game.guide != null and game.guide.quest.id == gel, "GUIDE: untracking manual focus restores the remaining route")
+	log.abandon(gel)
+	_check(game.guide == null, "GUIDE: abandonment removes the route")
+	log.accept(QuestDB.quest(gel), p.level, p.class_id)
+	log.track(gel, true)
+	game.open_quest_map("smash_crates")
+	map.close()
+	await _step(3)
+	await _drop(main)
+	main = await _spawn_saved()
+	game = _game(main)
+	await _step(3)
+	_check(game.guide != null and game.guide.quest.id == gel and game.guide.dungeon != null and not game.world_map_open,
+		"GUIDE: reload rebuilds the tracked route but discards temporary preview")
+	await _drop(main)
+	Game.dev_mode = dev

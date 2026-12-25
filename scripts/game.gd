@@ -111,6 +111,14 @@ var shop: ShopDB.Shop = null
 ## 任务窗口正开着和哪个 NPC 说话(有 npc 的 NPC 摆设); null = 没开。窗口本身在 QuestUI 里, 它接 npc_talk_requested / dialog_closed
 var dialog_npc: Prop = null
 var transitioning := false
+## 当前导航只保留在这次游戏里。选择未接或未追踪的委托仅作预览，不修改日志或挤占追踪栏。
+signal guide_changed
+var guide: QuestRoute
+var locating := false
+var _focus_quest := ""
+var _focus_tracked := false
+var _focus_offer := false
+
 ## 世界地图窗口开着: 人物不能动。城镇里随时能开, 地牢里要通关之后; 都要没在切换地点 / 换街区 / 换房间(见 can_open_world_map)
 var world_map_open := false:
 	set(value):
@@ -235,6 +243,41 @@ func _use_portal(portal: Portal) -> void:
 		push_warning("WorldDB 里没有区域 %s" % portal.target_id)
 		return
 	open_world_map(portal.target_id)
+
+## 追踪项默认按任务表排序。手动查看的委托优先，到接取、取消追踪、交付或放弃时重新取有效的下一站。
+func refresh_guide() -> void:
+	var log := player.quests
+	var ids := log.tracked()
+	guide = null
+	var tracked := ids.has(_focus_quest)
+	var same_status := _focus_offer == (not log.active.has(_focus_quest))
+	if _focus_quest != "" and same_status and (tracked or not _focus_tracked):
+		guide = QuestRoute.resolve(self, _focus_quest)
+		_focus_tracked = tracked
+	if guide == null:
+		_focus_quest = ""
+		for id in ids:
+			guide = QuestRoute.resolve(self, id)
+			if guide != null:
+				break
+	guide_changed.emit()
+
+func clear_preview() -> void:
+	_focus_quest = ""
+	refresh_guide()
+
+## 仍由世界地图检查能否打开，地图里仍要自己选难度、点进入。游戏进度与存档不受定位影响。
+func open_quest_map(id: String) -> bool:
+	if menu_open or not can_open_world_map() or QuestRoute.resolve(self, id) == null:
+		return false
+	_focus_quest = id
+	_focus_tracked = player.quests.tracked().has(id)
+	_focus_offer = not player.quests.active.has(id)
+	refresh_guide()
+	locating = true
+	var opened := open_world_map()
+	locating = false
+	return opened
 
 # ---------------------------------------------------------------- 世界地图
 ## 大地图能不能开: 城镇里随时能开; 地牢里要通关之后(和 DNF 通关后能直接选下一个地牢一样: 结算画面上的"选择地下城",
@@ -369,6 +412,11 @@ func _bind_quests() -> void:
 	player.item_picked.connect(_on_item_picked)
 	player.inventory.changed.connect(_on_inventory_changed)
 	player.quests.changed.connect(_touch_save)
+	if not dev_mode:
+		player.quests.changed.connect(refresh_guide)
+		player.inventory.changed.connect(refresh_guide)
+		place_changed.connect(func(_place: Node) -> void: refresh_guide())
+		player.leveled_up.connect(func(_to: int, _gain: int, _sp: int) -> void: refresh_guide())
 	player.quests.quest_completed.connect(_on_quest_completed)
 	player.quests.check(player)
 

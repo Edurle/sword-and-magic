@@ -38,6 +38,13 @@ const WARN := Color("ffa66a")
 var game: Game = null
 
 ## 铺满屏幕的一层: 压暗后面的画面, 挡住鼠标。它看不看得见 = 大地图开没开
+var _body: HBoxContainer
+var _chart: QuestChart
+var _task: Button
+var _district: Button
+var _walk: Button
+var _browse: Button
+var _chapter: Label
 var _shade: Control
 var _map: MapView
 ## 大陆地图左上角那个回世界地图的按钮(看世界地图的时候藏着)
@@ -103,6 +110,16 @@ func _ready() -> void:
 	box.add_child(head)
 	_title = UiKit.label(I18n.t("WORLD MAP"), UiKit.KEY, 18, head)
 	_spring(head)
+	if not Game.dev_mode:
+		WardrobeTrim.panel(window)
+		_chapter = UiKit.label("", QuestChart.SEA, 14, head)
+		_chapter.add_theme_constant_override("outline_size", 2)
+		_task = UiKit.button("")
+		_task.pressed.connect(_locate)
+		head.add_child(_task)
+		_district = UiKit.button("")
+		_district.pressed.connect(_show_districts)
+		head.add_child(_district)
 	_level_label = UiKit.label("", UiKit.TEXT, 14, head)
 
 	# 主体: 左边地图, 右边面板
@@ -114,6 +131,7 @@ func _ready() -> void:
 	box.add_child(body)
 	_map.custom_minimum_size = MAP_SIZE
 	_map.clip_contents = true
+	_map.town_picked.connect(_show_districts)
 	_map.area_picked.connect(_pick_area)
 	_map.dungeon_picked.connect(_select_dungeon)
 	body.add_child(_map)
@@ -121,9 +139,31 @@ func _ready() -> void:
 	_back = UiKit.button(I18n.t("World map"))
 	_back.position = Vector2(8.0, 8.0)
 	_back.visible = false
-	_back.pressed.connect(_zoom.bind(null))
+	_back.pressed.connect(_show_world)
 	_map.add_child(_back)
 	body.add_child(_build_side())
+	_body = body
+	if _task != null:
+		_chart = QuestChart.new()
+		_chart.hide()
+		box.add_child(_chart)
+		_browse = UiKit.button("")
+		_browse.pressed.connect(_show_world)
+		_chart.add_child(_browse)
+		_browse.position = Vector2(744, 407)
+		_browse.custom_minimum_size = Vector2(158, 34)
+		_walk = UiKit.button("")
+		_walk.pressed.connect(_follow)
+		_chart.add_child(_walk)
+		_walk.position = Vector2(915, 407)
+		for button: Button in [_back, _task, _district, _close, _browse]:
+			WardrobeTrim.button(button)
+		for button: Button in [_enter, _walk]:
+			QuestTrim.primary(button)
+			button.custom_minimum_size.x = 210
+		_close.custom_minimum_size.x = 112
+		_task.add_theme_color_override("font_color", QuestChart.SEA)
+		CounterTrim.scrollbar(_rows_scroll)
 	_build_chips()
 	_hint = UiKit.label(_hint_text(), UiKit.HINT, 12, box)
 	_fit_texts()
@@ -158,6 +198,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func open(area_id := "") -> void:
 	if game == null:
 		return
+	if _chart != null:
+		_body.show()
+		_chart.hide()
+		if not game.guide_changed.is_connected(_guide_updated):
+			game.guide_changed.connect(_guide_updated)
 	_shade.visible = true
 	_map.game = game   # 地图上的通关记录 / 等级提示都问它
 	_level_label.text = I18n.f("You  ·  Lv.%d", [game.player.level])
@@ -167,6 +212,88 @@ func open(area_id := "") -> void:
 		target = _area if _area != null else (all[0] if not all.is_empty() else null)
 	_zoom(target if area_id != "" else _zoomed)
 	_select_area(target, true)
+
+	if _chart != null:
+		var r := game.guide
+		if r != null and (game.locating or (area_id != "" and r.area == target)):
+			_locate()
+
+## 普通开图保留记忆中的选择。只有点定位或从对应城门进入才主动选关。
+func _locate() -> void:
+	var r := game.guide
+	if r == null:
+		return
+	if r.dungeon == null:
+		_show_districts()
+		return
+	_chart.hide()
+	_body.show()
+	_zoom(r.area)
+	if _dungeon != r.dungeon:
+		_select_dungeon(r.dungeon)
+	_sync_route()
+
+func _show_districts() -> void:
+	if game.guide == null or game.guide.district == null:
+		return
+	_body.hide()
+	_chart.show()
+	_sync_route()
+
+func _show_world() -> void:
+	if _chart != null:
+		_chart.hide()
+	_body.show()
+	_zoom(null)
+	_sync_route()
+
+func _follow() -> void:
+	var returning := game.place is Dungeon
+	close()
+	if returning:
+		game.enter_town()
+
+func _guide_updated() -> void:
+	if _shade.visible:
+		_sync_route()
+
+func _sync_route() -> void:
+	if _chart == null:
+		return
+	var r := game.guide
+	if r == null or r.district == null:
+		_body.show()
+		_chart.hide()
+	var city := _chart.visible
+	_title.text = I18n.t(TownDB.start_town().display_name).to_upper() if city else I18n.t("WORLD MAP")
+	_chapter.visible = r != null
+	_task.visible = r != null and (not city or r.dungeon != null)
+	_district.visible = r != null and r.dungeon != null and r.district != null and not city
+	_map.quest_route = r
+	_map.queue_redraw()
+	_hint.text = _hint_text()
+	if r == null:
+		return
+	_chapter.text = I18n.t(r.quest.display_name) + "   ·   " + r.objective(game.player)
+	_task.text = r.link()
+	_district.text = I18n.t("Town route")
+	if city:
+		_chart.show_route(game, r)
+		_browse.text = I18n.t("World map")
+		_walk.text = I18n.t("Return to town") if game.place is Dungeon else I18n.t("Continue on foot")
+		_hint.text = I18n.t("Follow the teal markers. Routes update as you move.")
+	elif r.dungeon != null and _zoomed != null and _dungeon != r.dungeon:
+		_hint.text = I18n.t("Browsing other dungeons. Click the quest destination above to return to its marker.")
+	elif r.suggested:
+		_hint.text = I18n.t("Suggested location. Enemy groups and drops can vary. You can choose another dungeon.")
+	else:
+		_hint.text = I18n.t("The teal marker shows your quest target. Select a difficulty before entering.") if r.dungeon != null else I18n.t("Open the quest destination to see the town route.")
+
+func route_button() -> Button:
+	return _task
+
+func district_button() -> Button:
+	return _district
 
 ## 关掉大地图, 人物恢复控制
 func close() -> void:
@@ -241,8 +368,11 @@ func _zoom(a: GameData.AreaDef) -> void:
 
 ## 点了世界地图上的一块大陆: 选中它(和它的第一个地牢), 放大到它的大陆地图
 func _pick_area(a: GameData.AreaDef) -> void:
-	_select_area(a, true)
+	if _chart != null and game.guide != null and game.guide.area == a:
+		_locate()
+		return
 	_zoom(a)
+	_select_area(a, true)
 
 ## 选中地牢 d(和它所在的区域), 难度回到默认的
 func _select_dungeon(d: GameData.DungeonDef) -> void:
@@ -316,6 +446,8 @@ func _refresh() -> void:
 		c.level = _dungeon.monster_level(c.difficulty) if has else 0
 		c.too_high = has and _dungeon.monster_level(c.difficulty) > game.player.level
 
+	if _chart != null:
+		_sync_route()
 	_map.selected_area = _area
 	_map.selected_dungeon = _dungeon
 	_show_selected_row.call_deferred()

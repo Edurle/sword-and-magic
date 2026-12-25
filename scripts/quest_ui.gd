@@ -72,6 +72,7 @@ var _selected := ""
 var _detail: VBoxContainer
 var _status: Label
 var _status_time := 0.0
+var _locate: Button
 var _hint: Label
 ## 说明最下面的两个按钮(只有进行中那一页有); 每次重写说明的时候挪进新的一行里
 var _track_button: Button
@@ -128,6 +129,8 @@ func _bind() -> void:
 	var quests := game.player.quests
 	if not quests.changed.is_connected(_refresh):
 		quests.changed.connect(_refresh)
+		if _illustrated:
+			game.player.inventory.changed.connect(_refresh)
 		# 可接的任务跟着等级走: 升级了重写一遍
 		game.player.leveled_up.connect(_on_leveled_up)
 	_sync_past_button()
@@ -137,6 +140,10 @@ func _process(delta: float) -> void:
 		receipt.left -= delta
 		if receipt.left <= 0 or _window.visible or game == null or game.shop != null or game.world_map_open or not game.place is PlaceMap:
 			receipt.hide()
+	if _illustrated and _window.visible and _locate.visible:
+		var blocked := game.place is Dungeon and not (game.place as Dungeon).is_cleared()
+		if blocked != _locate.disabled:
+			_sync_location()
 	if _status_time > 0.0:
 		_status_time -= delta
 		if _status_time <= 0.0:
@@ -288,6 +295,12 @@ func _build_window() -> void:
 	box.add_child(foot)
 	_hint = UiKit.label("", UiKit.HINT, 12, foot)
 	_spring(foot)
+	if _illustrated:
+		_locate = UiKit.button("")
+		WardrobeTrim.button(_locate)
+		_locate.add_theme_color_override("font_color", QuestChart.SEA)
+		_locate.pressed.connect(_locate_selected)
+		foot.add_child(_locate)
 	_close = UiKit.button(I18n.t("Close"))
 	_close.pressed.connect(toggle_window)
 	foot.add_child(_close)
@@ -394,6 +407,25 @@ func _refresh_journal() -> void:
 		_hint.text = I18n.f("Click: select      Track / Abandon: the selected quest      %s / Esc: close", [key])
 	else:
 		_hint.text = I18n.f("Click: select      %s / Esc: close", [key])
+
+	if _illustrated:
+		_sync_location()
+		if _locate.visible:
+			_hint.text = I18n.f("Click: select      %s / Esc: close", [key])
+
+func _sync_location() -> void:
+	var route := QuestRoute.resolve(game, _selected) if _tab in [Tab.ACTIVE, Tab.AVAILABLE] else null
+	_locate.visible = route != null
+	if route != null:
+		_locate.disabled = game.place is Dungeon and not (game.place as Dungeon).is_cleared()
+		_locate.text = I18n.t("Map after clear") if _locate.disabled else route.link()
+
+func route_button() -> Button:
+	return _locate
+
+func _locate_selected() -> void:
+	if not _confirm.visible and game.open_quest_map(_selected):
+		_set_journal_open(false)
 
 ## 清单里 id 那一行的下标; 没有返回 -1
 func _row_of(id: String) -> int:

@@ -162,6 +162,12 @@ func footprint() -> Rect2:
 
 # ---------------------------------------------------------------- 绘制
 ## 程序画的占位; 配了画面(visual)的只画名字 / 键帽 / 任务记号(画面是 ArtNode 画的, 挂在下面)
+var route_target := false:
+	set(value):
+		if route_target != value:
+			route_target = value
+			queue_redraw()
+
 func _draw() -> void:
 	_draw_footing()
 	if visual.is_empty() and kind == Kind.NPC:
@@ -307,7 +313,9 @@ func _draw_over(standing_height := 0.0) -> void:
 		var text := I18n.t(label)
 		var span := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18
 		var badge := Rect2(-span / 2, -standing_height - 32, span, 23)
-		UiKit.draw_nameplate(self, badge, Color("f5ce87"))
+		UiKit.draw_nameplate(self, badge, QuestChart.SEA if route_target else Color("f5ce87"))
+		if route_target:
+			QuestChart.pin(self, Vector2(-span * 0.5 - 15, badge.get_center().y), 12)
 		draw_string(font, badge.position + Vector2(0, 17), text, HORIZONTAL_ALIGNMENT_CENTER, span, 15, Color("ffedcb"))
 		if highlighted and talkable:
 			UiKit.draw_key_badge(self, Rect2(-11, badge.position.y - 27, 22, 22), SkillDB.action_key("pick_up"))

@@ -93,6 +93,12 @@ func player_entering(player: Entity) -> bool:
 func _process(_delta: float) -> void:
 	queue_redraw()
 
+var route_target := false:
+	set(value):
+		if route_target != value:
+			route_target = value
+			queue_redraw()
+
 func _draw() -> void:
 	# 门洞的脚线在节点原点下面 SORT_LIFT 处
 	var base := Vector2(0.0, SORT_LIFT)
@@ -137,7 +143,9 @@ func sign_rect() -> Rect2:
 func _sign(light: Color) -> void:
 	var r := sign_rect()
 	var font := UiKit.font()
-	UiKit.draw_nameplate(self, r.grow_individual(-10, 0, -10, 0), Color("f5ce87"))
+	UiKit.draw_nameplate(self, r.grow_individual(-10, 0, -10, 0), QuestChart.SEA if route_target else Color("f5ce87"))
+	if route_target:
+		QuestChart.pin(self, Vector2(r.get_center().x, r.end.y + 12))
 	for side in [-1, 1]:
 		UiKit.draw_compass(self, r.get_center() + Vector2(side * (r.size.x * 0.5 - 23.0), 0), 8, light)
 	var text := sign_text()

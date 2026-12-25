@@ -7,6 +7,7 @@ extends Control
 ## 画成什么样看 GameData.AreaDef(at / color / terrain / map_bg)和 DungeonDef(map_at / picture); 哪个通关过、哪个还没解锁问 Game:
 ## 没解锁的大陆陆地蒙一层暗色、名字变灰、等级范围前面一把锁; 没解锁的地牢图片边框是暗的、写等级的地方是一把锁。都照样能点
 
+signal town_picked
 signal area_picked(area)
 signal dungeon_picked(def)
 
@@ -42,6 +43,7 @@ var game: Game = null
 var areas: Array = []
 ## 城镇的名字: 英文原文(翻译键), 画的时候才翻译
 var town_name := "TOWN"
+var quest_route: QuestRoute
 var selected_area: GameData.AreaDef = null
 var selected_dungeon: GameData.DungeonDef = null
 ## 放大看着的那个大陆的大陆地图; null = 看的是世界地图。由 WorldMapUI._zoom 设
@@ -98,6 +100,12 @@ func dungeon_locked(d: GameData.DungeonDef) -> bool:
 func _gui_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
 	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		if focus == null and quest_route != null and quest_route.district != null:
+			var target := Rect2(_town() - Vector2(55, 36), Vector2(110, 74))
+			if target.has_point(mb.position):
+				accept_event()
+				town_picked.emit()
+				return
 		var d := _dungeon_at(mb.position)
 		var a := _area_at(mb.position)
 		if d != null:
@@ -138,6 +146,20 @@ func _set_hover(d: GameData.DungeonDef, a: GameData.AreaDef) -> void:
 
 # ---------------------------------------------------------------- 画
 func _draw() -> void:
+	_draw_base()
+	if quest_route == null or size.x < 100:
+		return
+	if focus == null:
+		var at := _town()
+		if quest_route.area != null:
+			at = center_of(quest_route.area)
+		QuestChart.pin(self, at + Vector2(0, -10), 17)
+	elif quest_route.area == focus and quest_route.dungeon != null:
+		var r := card_rect(quest_route.dungeon)
+		draw_rect(r.grow(1), QuestChart.SEA, false, 2.5)
+		QuestChart.pin(self, r.position + Vector2(r.size.x - 14, 14), 14)
+
+func _draw_base() -> void:
 	var font := UiKit.font()
 	if focus != null:
 		_draw_continent(font)

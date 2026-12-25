@@ -630,6 +630,12 @@ func _hills(left: float, right: float, amplitude: float, wavelength: float, phas
 
 # ---------------------------------------------------------------- 绘制: 门
 ## 新画面只在真正有出口的地方显示金色路标。封门时换成红锁，保留原有触发范围。
+var guide_dir := -1:
+	set(value):
+		if guide_dir != value:
+			guide_dir = value
+			queue_redraw()
+
 func _draw_waymarks() -> void:
 	for dir: int in DungeonLayout.DIRS:
 		if not has_door(dir):
@@ -645,11 +651,17 @@ func _draw_waymarks() -> void:
 				p.y = size.y + 12
 			var ink := Color("271b22", 0.86)
 			var gold := Color("ff9e82") if doors_locked else Color("ffdf96")
+			var guided := dir == guide_dir and not doors_locked
+			if guided:
+				ink = Color("0c4147")
+				gold = QuestChart.SEA
 			var span := along * door_span * (0.26 if doors_locked else 0.46)
 			draw_line(p - span, p + span, ink, 3, true)
 			draw_line(p - span, p + span, gold, 1, true)
 			var radius := 15.0 if doors_locked else 21.0
 			var rim := PackedVector2Array([p + Vector2.UP * radius, p + Vector2.RIGHT * radius, p + Vector2.DOWN * radius, p + Vector2.LEFT * radius, p + Vector2.UP * radius])
+			if guided:
+				draw_polyline(rim, Color(QuestChart.SEA, 0.4), 9, true)
 			draw_colored_polygon(rim.slice(0, 4), ink)
 			draw_polyline(rim, gold, 1.5, true)
 			if doors_locked:
