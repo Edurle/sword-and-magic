@@ -502,6 +502,128 @@
 			"exp": 9
 		},
 		{
+			"id": "spindle_cap",
+			"name": "Spindlecap",
+			"picture": {"image": "res://assets/monsters/sylvana/sporeling.png", "scale": 0.5},
+			"hp": 26,
+			"cost": 25,
+			"move_speed": 155,
+			"footprint": [80, 36],
+			"attack": {"visual": {"sheet": "res://assets/fx/arclight/edge.png", "frame": [320, 320], "anchor": "center", "offset": [0, -78], "scale": [0.62, 0.48], "fps": 47, "loop": false}, "duration": 0.59, "active_from": 0.27, "active_to": 0.39, "box": [0, 0, 154, 120], "damage": 4, "knockback": 185, "hitstop": 0.03, "stun": 0.18},
+			"skills": [{
+					"name": "Reaping Cap",
+					"duration": 0.55,
+					"cast_time": 0.68,
+					"cooldown": 4.6,
+					"range": [175, 660],
+					"hits": [{"kind": "shot", "from": 0.13, "box": [-29, 48, 58, 54], "area": {"rect": [-29, -13, 58, 26]}, "damage": 4, "knockback": 95, "hitstop": 0, "stun": 0.13, "pierce": true, "speed": 605, "range": 720, "returning": true}],
+					"fx": {"color": "#57e0ad"}
+			}],
+			"attack_range": 177,
+			"attack_cooldown": 1.6,
+			"drop_table": "slime",
+			"exp": 5
+		},
+		{
+			"id": "briar_maw", "scale": 0.42,
+			"name": "Briar Maw",
+			"picture": {"image": "res://assets/monsters/sylvana/strangler.png", "scale": 0.5, "motion": "plant"},
+			"hp": 69,
+			"cost": 35,
+			"move_speed": 0,
+			"footprint": [124, 54],
+			"attack": {"visual": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "anchor": "center", "offset": [0, -69], "scale": [0.81, 0.65], "fps": 47, "loop": false}, "duration": 0.59, "active_from": 0.27, "active_to": 0.39, "box": [0, 0, 196, 177], "damage": 9, "knockback": 185, "hitstop": 0.03, "stun": 0.18},
+			"skills": [{
+					"name": "Briar Trap",
+					"duration": 0.51,
+					"cast_time": 0.86,
+					"cast_armor": false,
+					"cooldown": 4.7,
+					"range": [0, 765],
+					"hits": [{"kind": "field", "targeted": true, "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -25.826], "scale": [0.94493, 0.95652]}, "from": 0.08, "time": 1.52, "interval": 0.64, "radius": [163, 66], "damage": 5, "knockback": 0, "hitstop": 0, "stun": 0.12, "debuff": {"name": "Bramble Drag", "time": 1.25, "stats": {"move_speed": -20}}}],
+					"magic": true,
+					"fx": {"color": "#a6ec63"}
+			}],
+			"attack_range": 210,
+			"attack_cooldown": 1.8,
+			"drop_table": "slime",
+			"exp": 9,
+			"ai": {"walk": false}
+		},
+		{
+			"id": "needle_wasp", "scale": 0.405,
+			"name": "Needle Wasp",
+			"picture": {"image": "res://assets/monsters/sylvana/steelrender.png", "scale": 0.5, "motion": "fly", "lift": 56},
+			"hp": 49,
+			"cost": 30,
+			"move_speed": 195,
+			"footprint": [82, 39],
+			"attack": {"visual": {"sheet": "res://assets/fx/arclight/sun.png", "frame": [320, 320], "anchor": "center", "offset": [0, -120], "scale": [0.71, 0.51], "fps": 47, "loop": false}, "duration": 0.59, "active_from": 0.27, "active_to": 0.39, "box": [0, 0, 164, 190], "damage": 7, "knockback": 185, "hitstop": 0.03, "stun": 0.18},
+			"skills": [{
+					"name": "Trident Sting",
+					"duration": 0.55,
+					"cast_time": 0.63,
+					"cooldown": 3.8,
+					"range": [180, 890],
+					"hits": [{"kind": "shot", "from": 0.13, "box": [-29, 90, 58, 54], "area": {"rect": [-29, -13, 58, 26]}, "damage": 8, "knockback": 95, "hitstop": 0, "stun": 0.13, "pierce": false, "speed": 650, "range": 960, "spread": 0.25}],
+					"fx": {"color": "#ffbf3a"}
+			}],
+			"attack_range": 187,
+			"attack_cooldown": 1.65,
+			"drop_table": "slime",
+			"exp": 8,
+			"keep_distance": 512
+		},
+		{
+			"id": "bark_cantor", "scale": 0.625,
+			"name": "Bark Cantor",
+			"picture": {"image": "res://assets/monsters/sylvana/root_guard.png", "scale": 0.5},
+			"hp": 94,
+			"cost": 40,
+			"move_speed": 120,
+			"footprint": [112, 48],
+			"attack": {"visual": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "anchor": "center", "offset": [0, -84], "scale": [0.96, 0.8], "fps": 47, "loop": false}, "duration": 0.59, "active_from": 0.27, "active_to": 0.39, "box": [0, 0, 228, 214], "damage": 11, "knockback": 185, "hitstop": 0.03, "stun": 0.18},
+			"skills": [{
+					"name": "Bark Chorus",
+					"duration": 0.58,
+					"cast_time": 0.95,
+					"cast_armor": false,
+					"cooldown": 9,
+					"range": [0, 905],
+					"hits": [{"kind": "buff", "from": 0.06, "target": "allies", "radius": [385, 156], "buff": {"name": "Bark Ward", "time": 3.4, "shield": {"kind": "physical", "hits": 1}}}],
+					"fx": {"color": "#9cfa88", "cast": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "anchor": "center", "offset": [0, -107], "scale": [1.48, 1.06], "fps": 28, "loop": false, "facing": false}}
+			}],
+			"attack_range": 240,
+			"attack_cooldown": 1.65,
+			"drop_table": "slime",
+			"exp": 11
+		},
+		{
+			"id": "bog_mauler", "scale": 0.66,
+			"name": "Bog Mauler",
+			"picture": {"image": "res://assets/monsters/sylvana/mud_king.png", "scale": 0.5},
+			"hp": 120,
+			"cost": 45,
+			"move_speed": 172,
+			"footprint": [145, 58],
+			"attack": {"visual": {"sheet": "res://assets/fx/arclight/cut.png", "frame": [320, 320], "anchor": "center", "offset": [0, -84], "scale": [0.72, 0.57], "fps": 47, "loop": false}, "duration": 0.59, "active_from": 0.27, "active_to": 0.39, "box": [0, 0, 177, 157], "damage": 12, "knockback": 185, "hitstop": 0.03, "stun": 0.18},
+			"skills": [{
+					"name": "Silt Rush",
+					"duration": 1.05,
+					"cast_time": 0.72,
+					"cast_armor": false,
+					"cooldown": 4.6,
+					"range": [145, 478],
+					"lunge": 1220,
+					"hits": [{"from": 0.06, "to": 0.39, "box": [0, 0, 480, 68], "area": {"rect": [0, -43, 480, 86]}, "damage": 16, "knockback": 620, "hitstop": 0.05, "stun": 0.29, "fx": "@land", "visual": {"sheet": "res://assets/fx/arclight/shock.png", "frame": [320, 320], "anchor": "center", "offset": [0, -27], "scale": [1.95, 0.66], "fps": 32, "loop": false}}],
+					"fx": {"color": "#ffc661"}
+			}],
+			"attack_range": 183,
+			"attack_cooldown": 1.8,
+			"drop_table": "slime",
+			"exp": 12
+		},
+		{
 			"id": "spore_moth",
 			"name": "Spore Moth",
 			"picture": {"image": "res://assets/monsters/sylvana/spore_moth.png", "scale": 0.5, "motion": "fly", "lift": 110},
@@ -511,6 +633,7 @@
 			"footprint": [110, 47],
 			"attack": {"duration": 0.5, "active_from": 0.18, "active_to": 0.3, "box": [22, 110, 198, 165], "damage": 5, "knockback": 220, "hitstop": 0.04, "stun": 0.2, "magic": true, "lunge": 160, "ailment": {"kind": "poison", "chance": 35, "time": 4, "damage": 3}, "fx": {"color": "#c9e05a"}},
 			"skills": [
+				{"name": "Drifting Pollen", "duration": 0.51, "cast_time": 0.95, "cast_armor": false, "cooldown": 6, "range": [269, 740], "hits": [{"kind": "field", "targeted": true, "visual": {"sheet": "res://assets/fx/arclight/sporebed.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -21.522], "scale": [0.7942, 0.7971]}, "from": 0.08, "time": 1.15, "interval": 0.75, "radius": [137, 55], "damage": 3, "knockback": 0, "hitstop": 0, "stun": 0.12}], "magic": true, "fx": {"color": "#a6ec63"}},
 				{
 					"name": "Poison Dust",
 					"duration": 0.6,
@@ -540,12 +663,12 @@
 			"attack": {"duration": 0.6, "active_from": 0.24, "active_to": 0.36, "box": [26, 0, 280, 240], "damage": 14, "knockback": 440, "hitstop": 0.06, "stun": 0.3, "fx": {"color": "#c9e05a"}},
 			"skills": [
 				{
-					"name": "Snare",
+					"name": "Snare", "cast_time": 0.42, "cast_armor": false,
 					"duration": 0.8,
 					"cooldown": 6,
 					"range": [0, 300],
 					"hits": [
-						{"from": 0.3, "to": 0.45, "box": [26, 0, 300, 260], "damage": 8, "knockback": 0, "hitstop": 0.05, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
+						{"from": 0.3, "to": 0.45, "visual": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "anchor": "center", "offset": [0, -87], "scale": [1.24, 0.89], "fps": 47, "loop": false}, "box": [26, 0, 300, 260], "damage": 8, "knockback": 0, "hitstop": 0.05, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
 					],
 					"fx": {"color": "#9fe36a"}
 				}
@@ -568,7 +691,7 @@
 			"attack": {"duration": 0.8, "active_from": 0.3, "active_to": 0.46, "box": [42, 0, 400, 520], "damage": 15, "knockback": 700, "hitstop": 0.08, "stun": 0.35, "fx": {"color": "#c9e05a"}},
 			"skills": [
 				{
-					"name": "Strangling Vines",
+					"name": "Strangling Vines", "cast_time": 0.57, "cast_armor": false,
 					"duration": 0.9,
 					"cooldown": 9,
 					"range": [0, 400],
@@ -904,13 +1027,13 @@
 				},
 				{
 					"name": "Saw Blade",
-					"duration": 0.7,
+					"duration": 0.7, "cast_time": 0.52, "cast_armor": false,
 					"cooldown": 5,
 					"range": [300, 1200],
 					"hits": [
-						{"kind": "shot", "from": 0.4, "box": [0, 110, 150, 150], "damage": 14, "knockback": 603, "hitstop": 0.0, "stun": 0.3, "pierce": true, "speed": 850, "range": 1300}
+						{"kind": "shot", "from": 0.16, "box": [-51, 68, 102, 102], "damage": 9, "knockback": 603, "hitstop": 0.0, "stun": 0.3, "pierce": true, "speed": 850, "range": 1300, "returning": true}
 					],
-					"fx": {"color": "#e8e0c0", "size": 1.2}
+					"fx": {"color": "#57e0ad", "size": 1.2}
 				}
 			],
 			"attack_range": 598,
@@ -1272,12 +1395,12 @@
 					"fx": {"color": "#9fe36a", "size": 1.3}
 				},
 				{
-					"name": "Seeking Roots",
+					"name": "Seeking Roots", "cast_time": 0.9, "cast_armor": false,
 					"duration": 0.9,
 					"cooldown": 7,
 					"range": [200, 800],
 					"hits": [
-						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -51.652], "scale": [1.91304, 1.91304]}, "from": 0.4, "reach": 350, "time": 2.5, "interval": 0.7, "radius": [330, 132], "damage": 12, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -51.652], "scale": [1.91304, 1.91304]}, "from": 0.1, "targeted": true, "time": 2.5, "interval": 0.7, "radius": [330, 132], "damage": 12, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
 					],
 					"armor": true,
 					"fx": {"color": "#9fe36a", "size": 1.1}

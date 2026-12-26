@@ -3978,23 +3978,25 @@ func _test_cast_config() -> void:
 	SkillDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty(), "CAST CONFIG: the real tables load clean")
-	# 断桥有读条，其他技能、怪物动作不读条。默认 0 / -1 = 没有读条 / 读条期间霸不霸体照旧
+	# 玩家断桥和希尔瓦娜部分怪物有读条。默认 0 / -1 = 没有读条 / 读条期间霸不霸体照旧
 	var cast_skills := 0
 	for id: String in SkillDB._skills:
 		var d: SkillDef = SkillDB._skills[id]
 		if d.cast_time > 0.0 or d.cast_armor >= 0:
 			cast_skills += 1
-	var cast_moves := 0
+	var cast_moves := {}
 	for id: String in MonsterDB.ids():
 		for move in _moves_of(MonsterDB.monster(id)):
 			if move.cast_time > 0.0 or move.cast_armor >= 0:
-				cast_moves += 1
+				cast_moves[id] = int(cast_moves.get(id, 0)) + 1
 	var cry: SkillDef = SkillDB.skill("war_cry")
 	var slash_motion := SkillDB.attack(SkillDB.skill("rising_slash"), 1)
 	var bare := AttackDef.make({"damage": 10})
-	_check(cast_skills == 1 and is_equal_approx(SkillDB.skill("bridge_breaker").cast_time, 0.28) and cast_moves == 0 and cry != null and cry.cast_time == 0.0 and cry.cast_armor == -1
+	_check(cast_skills == 1 and is_equal_approx(SkillDB.skill("bridge_breaker").cast_time, 0.28) \
+		and cast_moves == {"spindle_cap": 1, "briar_maw": 1, "needle_wasp": 1, "bark_cantor": 1, "bog_mauler": 1, "spore_moth": 1, "snare_vine": 1, "strangler": 1, "steelrender": 1, "coilroot": 1} \
+		and cry != null and cry.cast_time == 0.0 and cry.cast_armor == -1
 		and slash_motion.cast_time == 0.0 and slash_motion.cast_armor == -1 and bare.cast_time == 0.0 and bare.cast_armor == -1,
-		"CAST CONFIG: only Bridgebreaker has a windup, other skills read cast_time 0 / cast_armor -1 (no cast, armour as usual), and so does its motion and a plain AttackDef")
+		"CAST CONFIG: Bridgebreaker and ten Sylvana moves have a windup, other skills read cast_time 0 / cast_armor -1 (no cast, armour as usual), and so does its motion and a plain AttackDef")
 
 	# ---- 技能表: 读了; SkillDB.attack 把读条时间除上这个技能跟的速度, 每一段判定上都带着
 	_use_cast_skills()

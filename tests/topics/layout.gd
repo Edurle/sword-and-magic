@@ -2161,8 +2161,8 @@ func _test_reach_config() -> void:
 		if row.has("attack_range"):
 			written_rows += 1
 			kept = kept and d != null and d.attack_range == float(row["attack_range"])
-	_check(MonsterDB.errors.is_empty() and real["monsters"].size() == 44 and written_rows == 44 and kept,
-		"REACH CONFIG: the real monster table is back - all 44 rows write attack_range by hand and every one is kept exactly as written (none is derived yet)  %s" % str(MonsterDB.errors))
+	_check(MonsterDB.errors.is_empty() and real["monsters"].size() == 49 and written_rows == real["monsters"].size() and kept,
+		"REACH CONFIG: the real monster table is back - all 49 rows write attack_range by hand and every one is kept exactly as written (none is derived yet)  %s" % str(MonsterDB.errors))
 
 	# --- 职业表: 每一档的受击圆。沿链继承, 最近的管用, 一直没写 = 人物表的
 	_use_classes({"classes": [{"id": "base", "name": "Base"}, {"id": "mid", "name": "Mid", "from": "base", "hurt_radius": 64}, {"id": "top", "name": "Top", "from": "mid"},

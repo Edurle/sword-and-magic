@@ -720,7 +720,7 @@ func _test_move_speed() -> void:
 	_check(CharacterDB.errors.is_empty() and is_equal_approx(CharacterDB.move_speed(), 452.5), "MOVE SPEED CONFIG: the real table loads again, without errors")
 
 	# --- 怪物表: 老的那几种(写死的表)的移速 = 老的值(人物 105 高的时候)的一半 x k, 逐种对着写死的数;
-	# 任务 65 加的 32 种(一张图当画面的)不在这张表里, 只数它们的个数、查移速是正数
+	# 另查以单张图为画面的种类。棘口花扎根，只有它的移速是零。
 	var table_ok_speed := true
 	var table := [["slime", 110.0, 151.0], ["mirage_slime", 130.0, 178.5], ["ogre", 75.0, 103.0], ["ogre_boss", 85.0, 116.5], ["shadow_clone", 260.0, 356.5],
 		["blade_slime", 120.0, 164.5], ["hex_slime", 100.0, 137.0], ["spore_slime", 125.0, 171.5], ["ogre_warlord", 80.0, 109.5], ["ember_slime", 105.0, 144.0],
@@ -734,7 +734,8 @@ func _test_move_speed() -> void:
 		if not old:
 			pictured += 1
 			var one_def := MonsterDB.monster(id)
-			table_ok_speed = table_ok_speed and one_def != null and not one_def.picture.is_empty() and one_def.move_speed > 0.0
+			table_ok_speed = table_ok_speed and one_def != null and not one_def.picture.is_empty() \
+				and (one_def.move_speed == 0.0 if id == "briar_maw" else one_def.move_speed > 0.0)
 	var table_ok: bool = MonsterDB.ids().size() == table.size() + pictured and MonsterDB.errors.is_empty() and raw_monsters is Array and raw_monsters.size() == table.size() + pictured
 	var table_detail := PackedStringArray()
 	for row: Array in table:
@@ -748,7 +749,7 @@ func _test_move_speed() -> void:
 		table_ok = table_ok and one
 		table_detail.append("%s %.1f%s" % [row[0], v, "" if one else " (!)"])
 	table_ok = table_ok and table_ok_speed
-	_check(table_ok, "MOVE SPEED CONFIG: every old monster in monsters.json walks at half what it did - its old speed (before the character grew to 288) x k / 2, read from the file; the picture kinds added by task 65 (%d of them) walk at a positive speed  %s" % [pictured, " | ".join(table_detail)])
+	_check(table_ok, "MOVE SPEED CONFIG: every old monster in monsters.json walks at half what it did - its old speed (before the character grew to 288) x k / 2, read from the file; all mobile picture kinds walk at a positive speed, Briar Maw is stationary (%d pictured)  %s" % [pictured, " | ".join(table_detail)])
 
 	# --- 人物: 场景里不再写移速, 进场景树的时候读人物表
 	var hero: Player = load("res://scenes/player.tscn").instantiate()

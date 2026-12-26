@@ -914,6 +914,10 @@ func _use_move(foe: Entity) -> bool:
 	facing = 1 if foe.global_position.x >= global_position.x else -1
 	if not start_attack(move):
 		return false
+	if move.targeted:
+		_landing = foe.global_position
+	if move.cast_time > 0.0 and arena != null and move.kind in [AttackDef.Kind.FIELD, AttackDef.Kind.MELEE, AttackDef.Kind.BUFF]:
+		_warning = CastMark.show_move(self, move, _landing)
 	if move.cast_time > 0.0 and pick != BASIC:
 		_cast_move = move   # 读条的招: 施法条靠这一对写技能的名字(见 casting_skill)
 		_cast_skill = def.skills[pick]
@@ -927,6 +931,20 @@ func _use_move(foe: Entity) -> bool:
 		if battle != null:
 			battle.monster_skill.emit(self, def.skills[pick])   # 出的是技能: 界面在它头顶报技能名
 	return true
+
+## 仅在 AI 选定目标、成功出手后记世界坐标。预警与判定分开，换房、被打断或放出第一段就清理。
+var _landing := Vector2.INF
+var _warning: CastMark
+
+func _clear_mark() -> void:
+	_landing = Vector2.INF
+	if is_instance_valid(_warning):
+		_warning.queue_free()
+		_warning = null
+
+func cancel_attack() -> void:
+	_clear_mark()
+	super()
 
 ## _use_move 出的读条的招和它是哪个技能(按攻速压过的一份和表里那一招不是同一个对象, 所以记下来)
 var _cast_move: AttackDef = null
@@ -1034,9 +1052,13 @@ func _shield_run_down(seg: AttackDef, m: Monster) -> bool:
 	return false
 
 ## 增益段 seg 的目标: 只给自己的就是自己; allies 的是自己 + 脚底的受击圆落在它周围那个地上的椭圆里的同队实体
+## 配了难度战术的怪物在允许配合时才支援同伴。无难度规则的技能和召唤物按原始配置。
+func shares_buff(seg: AttackDef) -> bool:
+	return seg.buff_allies and (tactics == null or tactics.rules.get("team", true))
+
 func _support_targets(seg: AttackDef) -> Array[Monster]:
 	var result: Array[Monster] = [self]
-	if not seg.buff_allies:
+	if not shares_buff(seg):
 		return result
 	var area := HitArea.ellipse(0.0, 0.0, seg.buff_radius.x, seg.buff_radius.y)
 	for m in _teammates():
@@ -1078,6 +1100,12 @@ func is_gone() -> bool:
 ## 已经带满了这一段就什么都不召(死了一只才补, 不把活着的换掉; 人物的召唤物是超了最早的消失, 见 Player._release)。
 ## kind 是 buff 的那一段是增益(任务 73): 给目标上增益 / 回血(_support)
 func _release(seg: AttackDef) -> void:
+	var landing := _landing
+	_clear_mark()
+	if seg.targeted and landing.is_finite():
+		fx_released.emit(self, seg)
+		Field.open(arena, self, seg, landing)
+		return
 	if seg.kind == AttackDef.Kind.BUFF:
 		fx_released.emit(self, seg)   # 这一段自己配的特效 / 声音照放(别的段在 Entity._release 里发)
 		_support(seg)

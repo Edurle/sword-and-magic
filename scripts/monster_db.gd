@@ -69,7 +69,7 @@ extends RefCounted
 ##                        要和 element 一起写: 写了 true 却没有属性(没写 element / 写坏了)报一条、当没写。召唤物(ally)站在人物这边, 它的招本来就自带, 写不写都一样
 ##       sound            可选(任务 44): 出这一招的时候放的音效(一段 sound, 写法见 AudioDB 的文件头); 不写不放(人物的招才有 audio.json 的默认)
 ##       fx               可选: {color: 特效的颜色(#rrggbb), size: 特效的大小(> 0)}: 飞行物 / 持续区域照它画; 不写是白色、1。
-##                        还能写两段特效(任务 44; 一段特效 = 一个 visual, 写法见 Art 的文件头, 再能写 time / facing, 见 ArtFx):
+##                        还能写两段特效(也可用 @名字 引用 fx.json，判定段的 fx 同理。任务 44; 一段特效 = 一个 visual, 写法见 Art 的文件头, 再能写 time / facing, 见 ArtFx):
 ##                        cast: 这一招的第一段判定放出去的时候在怪物身上放一次; hit: 这一招的每一段打中了, 在打中的地方放一次
 ##     普攻的判定段有两种写法(二选一):
 ##       单段(和原来一样): active_from / active_to(判定的起止时间, 秒, 0 <= from < to <= duration; 不写是 0.1 / 0.2)和下面 hits 里的
@@ -100,7 +100,10 @@ extends RefCounted
 ##       ailment          可选(近身 / 飞行物 / 持续区域都行): 打中了再掷发动几率、上了就挂在目标身上的异常状态 {"kind": data/ailments.json 里的 id,
 ##                                    "chance": 发动几率(%), 不写 100, "time": 持续几秒(> 0), "damage": 持续伤害每秒掉攻击力的百分之几(持续伤害必填),
 ##                                    "level": 异常等级(不写 = 怪物自己的等级)}, 字段的意思和规则见 AilmentDB 的文件头
+##     field 可选 targeted。true 时读条开始就锁定目标脚下，须为带读条招式的首段，不与 reach / follow 共用。
 ##     shot(飞行物, 见 Projectile): speed 飞多快(像素 / 秒, > 0) / range 最多飞多远(像素, > 0) / pierce 可选(false = 打中第一个目标就没; 不写 = 穿过去)
+##                        spread 在 (0, 1] 内时额外发两枚侧弹，每前进一像素向前后排各偏这么多像素。同一轮只判一次。
+##                        returning 为 true 时到射程或场地边缘折回，必须贯穿，不能与分路同时使用。
 ##     field(持续区域, 见 Field): time 持续几秒(> 0) / interval 可选: 每隔几秒结算一下(秒, > 0), 不写是 0.5 /
 ##                  radius [横向半径, 纵深半径](像素, 都 > 0) / reach 可选: 椭圆的中心在怪物前面多远(>= 0), 不写是 0(就在它脚下) / follow 可选: true = 跟着怪物走
 ##                  pull 可选(任务 66): 每一下打中了把目标往区域的中心吸多快(像素 / 秒, >= 0; 霸体 / 浮空的不吸, 倒在地上的照吸, 见 Entity.drag)
@@ -114,7 +117,7 @@ extends RefCounted
 ##       stay            可选: true = 主人死了它留着(要打死它房间才算清); 不写 = 跟着主人一起消失(不算被打死, 什么都不留)
 ##       这一段没有伤害 / 判定框 / 减益 / 异常状态(小弟拿自己的攻击打), 也不用够得着人物(_move_reaches): 横向距离只看技能自己的 range
 ##     buff(增益, 任务 73, 见 Monster._support): from 那一刻给自己 / 周围的同队上增益、回血。这一段不打人, 不用够得着人物; 和别的段一样到了时刻放
-##       target         可选: "self"(不写)只给自己 / "allies" 自己 + 脚底在自己周围那个地上的椭圆里的同队实体(同一个房间的、活着的; 别的怪和它们的小弟都算)
+##       target         可选: "self"(不写)只给自己 / "allies" 自己 + 脚底在自己周围那个地上的椭圆里的同队实体(同一个房间的、活着的; 别的怪和它们的小弟都算)。有难度战术时仅开启配合的难度支援同伴。
 ##       radius         可选(只有 allies 用得上): [横向半径, 纵深半径](像素, 都 > 0), 椭圆的中心在自己的脚底; 不写是 [438, 176]
 ##       buff           可选: 给目标上的增益 {"name": 英文名(翻译键, 落到目标身上时头顶飘一下), "time": 持续几秒(> 0),
 ##                                    "stats": {属性: 数值}, "armor": true = 这段时间霸体}。属性键同减益(ItemDB.STAT_INFO), 一般是正数:
@@ -235,8 +238,8 @@ const HIT_KINDS := ["melee", "shot", "field", "summon", "buff"]
 ## 判定段里近身判定 / 飞行物 / 持续区域都有的字段(kind 算在里面)。area(地上的范围, 任务 64)只有近身判定 / 飞行物能写: 持续区域的范围就是它自己的椭圆;
 ## back / aerial / dot_crit = 背击 / 浮空的加成(%)和"这一段带的持续伤害会暴击"(任务 78)
 const HIT_COMMON_KEYS := ["kind", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "debuff", "ailment", "fx", "visual"]
-const SHOT_KEYS := ["speed", "range", "pierce"]
-const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull"]
+const SHOT_KEYS := ["speed", "range", "pierce", "spread", "returning"]
+const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull", "targeted"]
 ## 小弟那一段只有这几个 + SUMMON_KEYS(小弟拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错, 同人物的技能)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp", "stay"]
@@ -705,8 +708,8 @@ static func _parse_move(v, label: String, keys: Array, checked := false) -> Atta
 			_positive(move.fx_size, "%s 的 fx.size" % label)
 			if move.fx_size <= 0.0:
 				move.fx_size = 1.0
-			move.fx = ArtFx.parse(fx["cast"], "%s 的 fx.cast" % label, _fail) if fx.has("cast") else {}
-			move.fx_hit = ArtFx.parse(fx["hit"], "%s 的 fx.hit" % label, _fail) if fx.has("hit") else {}
+			move.fx = FxDB.resolve(fx["cast"], "%s 的 fx.cast" % label, _fail) if fx.has("cast") else {}
+			move.fx_hit = FxDB.resolve(fx["hit"], "%s 的 fx.hit" % label, _fail) if fx.has("hit") else {}
 	var hits: Array = []
 	var raw_hits = e.get("hits", null)
 	if raw_hits == null:
@@ -734,6 +737,9 @@ static func _parse_move(v, label: String, keys: Array, checked := false) -> Atta
 	var first: AttackDef = null
 	for hit in hits:
 		var seg := _segment(hit, move)
+		if seg.targeted and (first != null or move.cast_time <= 0.0 or seg.reach != 0.0 or seg.follow):
+			_fail("%s 的 targeted 只能用于带读条的第一段，不能跟随或前移" % label)
+			seg.targeted = false
 		if first == null:
 			first = seg
 			first.skill_level = level   # 等级是整招的, 只记在第一段上
@@ -852,6 +858,16 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 		if not (hit["pierce"] is bool):
 			_fail("%s 的 pierce 只能是 true / false: '%s'" % [label, str(hit["pierce"])])
 			hit["pierce"] = true
+		hit["spread"] = 0.0
+		if e.has("spread"):
+			if _is_number(e.spread) and e.spread > 0 and e.spread <= 1:
+				hit["spread"] = e.spread
+			else:
+				_fail("%s 的 spread 要大于 0 且不超过 1" % label)
+		hit["returning"] = _flag(e.get("returning", false), "%s 的 returning" % label)
+		if hit.returning and (hit.spread > 0.0 or not hit.pierce):
+			_fail("%s 的 returning 仅支持贯穿的单发飞行物" % label)
+			hit["returning"] = false
 	if kind != AttackDef.Kind.BUFF:
 		var mod := _parse_modifier(e.get("debuff", null), "%s 的 debuff" % label, "debuff", DEBUFF_KEYS)
 		if not (mod[0] as Dictionary).is_empty():
@@ -865,7 +881,7 @@ static func _parse_hit(v, label: String, duration: float, last_to: float) -> Dic
 			hit["ailment"] = ailment
 			hit["ailment_step"] = ailment_step
 	if e.has("fx"):
-		hit["fx"] = ArtFx.parse(e["fx"], "%s 的 fx" % label, _fail)
+		hit["fx"] = FxDB.resolve(e["fx"], "%s 的 fx" % label, _fail)
 	# 这一段放出去的东西自己的画面(任务 66): 持续区域的立在它的原点上(锚点 bottom), 别的正中对在摆放的位置上; 召小弟 / 增益那一段不能写
 	if e.has("visual") and kind != AttackDef.Kind.SUMMON and kind != AttackDef.Kind.BUFF:
 		hit["visual"] = Art.parse(e["visual"], "%s 的 visual" % label, _fail, [], "bottom" if kind == AttackDef.Kind.FIELD else "center")
@@ -939,6 +955,7 @@ static func _parse_field(e: Dictionary, hit: Dictionary, label: String) -> void:
 	hit["radius"] = _size(e.get("radius", [DEFAULT_FIELD_RADIUS.x, DEFAULT_FIELD_RADIUS.y]), "%s 的 radius" % label, DEFAULT_FIELD_RADIUS)
 	var reach := _number(e.get("reach", 0.0), "%s 的 reach" % label, 0.0, 0.0)
 	hit["reach"] = reach if reach > 0.0 else 0.0
+	hit["targeted"] = _flag(e.get("targeted", false), "%s 的 targeted" % label)
 	hit["follow"] = _flag(e.get("follow", false), "%s 的 follow" % label)
 	# 吸引(任务 66): 每一下打中了把目标往区域的中心吸多快
 	hit["pull"] = _number(e.get("pull", 0.0), "%s 的 pull" % label, 0.0, 0.0)
@@ -1118,6 +1135,7 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 			a.interval = float(hit["interval"])
 			a.radius = hit["radius"]
 			a.reach = float(hit["reach"])
+			a.targeted = bool(hit["targeted"])
 			a.follow = bool(hit["follow"])
 			a.pull = float(hit["pull"])
 		AttackDef.Kind.SUMMON:
@@ -1135,6 +1153,8 @@ static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 			a.buff_steps = hit.get("buff_steps", {})
 			a.heal = float(hit["heal"])
 	if a.kind == AttackDef.Kind.SHOT:
+		a.spread = float(hit["spread"])
+		a.returning = bool(hit["returning"])
 		a.shot_speed = float(hit["speed"])
 		a.range = float(hit["range"])
 		a.pierce = bool(hit["pierce"])

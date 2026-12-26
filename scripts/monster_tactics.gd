@@ -2,6 +2,7 @@ class_name MonsterTactics
 extends RefCounted
 ## 每只怪单独保存计时和动作，判断同场威胁时读 BattleSpace 的现有实体。
 ## 按动作状态占位，不把已经打断或切房的单位留在全局队列中。原有的攻击选择、施法、判定、伤害均由 Monster 和 Entity 负责。
+## 远程预警只在尚未放出的判定段显示，分路按弹道展开，回旋标明转向位置。
 ## 只对配置了 tactics 的敌人生效。移动招式使用世界坐标，明显的预警和已锁定的方向随同一计时器结束。
 
 const STEP_TIME := 0.4
@@ -19,7 +20,7 @@ var _awake := false
 var _target: Entity
 var _impact := -INF
 var _release := -INF
-var _aim := 0.0
+var _aim: AttackDef
 var _recover := 0.0
 var _guard: Monster
 var _taking_cover := 0.0
@@ -117,7 +118,7 @@ func committed(foe: Entity, move: AttackDef) -> void:
 	_impact = unit._clock + _eta(foe, move)
 	_release = unit._clock + move.cast_time + blow.active_from
 	if blow.kind == AttackDef.Kind.SHOT:
-		_aim = float(unit.facing) * blow.range
+		_aim = blow
 		unit.queue_redraw()
 
 func _cancel_motion() -> void:
@@ -134,11 +135,10 @@ func tick() -> void:
 	if unit.state != Entity.State.ATTACK:
 		if unit._clock < _release:
 			_impact = -INF
-		if _aim != 0.0:
-			_aim = 0.0
-			unit.queue_redraw()
-	elif _aim != 0.0 and unit._clock >= _release:
-		_aim = 0.0
+	if _aim != null:
+		# 怪物的钟在顿帧里照走，预警跟尚未放出的那一段，不能按预估的命中时刻收。
+		if not _aiming():
+			_aim = null
 		unit.queue_redraw()
 	var disrupted := not _active(unit) or unit.is_disabled() or unit.is_airborne() or unit.is_confused()
 	if disrupted or unit.is_rooted():
@@ -383,6 +383,21 @@ func _tick_order(broken: bool) -> void:
 	else:
 		_recover = unit._clock + 1.4
 
+func _aiming() -> bool:
+	return _aim != null and unit.state == Entity.State.ATTACK and unit.attack_def != null and unit._segments.find(_aim) >= unit._next_segment
+
+## 预警的末端都相对于脚点。中心及上下两路用同一组斜率和场地边界，朝左时只翻横坐标。
+func warning_paths() -> PackedVector2Array:
+	var ends := PackedVector2Array()
+	if not _aiming():
+		return ends
+	for slope in Projectile.slopes(_aim):
+		var length := _aim.range
+		if _aim.spread > 0.0 or _aim.returning:
+			length = Projectile.flight_range(unit.arena, unit.global_position, unit.facing, length, slope)
+		ends.append(Vector2(unit.facing, slope) * length)
+	return ends
+
 func draw_warning() -> void:
 	if _rush_dir != 0.0:
 		var end := Vector2(_rush_dir * RUSH_LENGTH, 0.0)
@@ -390,8 +405,24 @@ func draw_warning() -> void:
 		unit.draw_line(Vector2.ZERO, end, Color("ffc26b"), 3.0, true)
 		for i in [-1, 1]:
 			unit.draw_line(end, end + Vector2(-24.0 * _rush_dir, i * 12.0), Color("ff7653"), 6.0, true)
-	if _aim != 0.0:
-		unit.draw_dashed_line(Vector2.ZERO, Vector2(_aim, 0.0), Color("e6352a"), 5.0, 18.0)
+	for tip in warning_paths():
+		if tip.length_squared() <= 1.0:
+			continue
+		if _aim.spread == 0.0 and not _aim.returning:
+			unit.draw_dashed_line(Vector2.ZERO, tip, Color("e6352a"), 5.0, 18.0)
+			continue
+		unit.draw_dashed_line(Vector2.ZERO, tip, Color("692331", 0.9), 6.0, 16.0)
+		unit.draw_dashed_line(Vector2.ZERO, tip, Color("ff8552"), 3.0, 16.0)
+		if _aim.returning and absf(tip.x) >= 54.0:
+			# 转弯箭头向内收，贴住场地边沿也不会画进墙里。
+			unit.draw_set_transform(tip, 0.0, Vector2(unit.facing, 1))
+			var hook := PackedVector2Array([Vector2(-38, -9), Vector2(-14, -9), Vector2(-6, -4), Vector2(-6, 4), Vector2(-14, 9), Vector2(-42, 9)])
+			var arrow := PackedVector2Array([Vector2(-32, 1), Vector2(-44, 9), Vector2(-32, 17)])
+			for width: float in [7.0, 3.0]:
+				var color := Color("592330") if width > 4.0 else Color("ffebad")
+				unit.draw_polyline(hook, color, width, true)
+				unit.draw_polyline(arrow, color, width, true)
+			unit.draw_set_transform(Vector2.ZERO)
 
 ## 号令画在名牌层。中心是发令者，两颗金钉是可打断的队员。计时与实际出手共用时钟。
 func draw_order(tag: MonsterTag) -> void:
@@ -442,8 +473,9 @@ func draw_archer(tag: MonsterTag) -> void:
 	if is_instance_valid(_commander):
 		return
 	tag.draw_set_transform(Vector2(0, -8), 0.0, Vector2.ONE / tag.scale)
-	var edge := Color("fff1b6") if _aim == 0.0 else Color.WHITE
-	tag.draw_circle(Vector2.ZERO, 16, Color("311e30") if _aim == 0.0 else Color("aa2320"), true, -1.0, true)
+	var aiming := _aiming()
+	var edge := Color("fff1b6") if not aiming else Color.WHITE
+	tag.draw_circle(Vector2.ZERO, 16, Color("311e30") if not aiming else Color("aa2320"), true, -1.0, true)
 	tag.draw_circle(Vector2.ZERO, 15, Color("e8ac65"), false, 2.0, true)
 	tag.draw_line(Vector2(8, -8), Vector2(-8, 8), edge, 3.0, true)
 	tag.draw_polyline(PackedVector2Array([Vector2(-8, -1), Vector2(-8, 8), Vector2(1, 8)]), edge, 3.0, true)

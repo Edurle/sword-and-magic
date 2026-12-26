@@ -54,7 +54,7 @@ func _use_trigger_probes() -> void:
 func _test_trigger_config() -> void:
 	MonsterDB.ensure_loaded()
 	_check(MonsterDB.errors.is_empty(), "TRIGGER CONFIG: the real monster table loads clean  %s" % str(MonsterDB.errors))
-	# 真的表里还没有写了触发条件 / 等级的招、没有增益段(只做机制: 测试和截图用探针)
+	# 树皮颂者带了一段增益，其他触发条件、等级沿用探针。
 	var triggers := 0
 	var levels := 0
 	var supports := 0
@@ -66,10 +66,10 @@ func _test_trigger_config() -> void:
 			levels += 1 if move.skill_level > 0 else 0
 			for seg: AttackDef in [move] + move.segments:
 				supports += 1 if seg.kind == AttackDef.Kind.BUFF else 0
-	_check(triggers == 0 and levels == 0 and supports == 0 and AttackDef.Kind.BUFF == 4 and MonsterDB.HIT_KINDS == ["melee", "shot", "field", "summon", "buff"]
+	_check(triggers == 0 and levels == 0 and supports == 1 and MonsterDB.monster("bark_cantor").skills[0].attack.kind == AttackDef.Kind.BUFF and AttackDef.Kind.BUFF == 4 and MonsterDB.HIT_KINDS == ["melee", "shot", "field", "summon", "buff"]
 		and MonsterDB.TRIGGER_KEYS == ["hp_below", "ally_hp_below", "foe_airborne", "foe_down", "on_hit", "foe_cast", "chance", "priority"]
 		and MonsterDB.DEFAULT_REACTION == 1.0 and AttackDef.new().skill_level == 0 and MonsterDef.Skill.new().trigger == null,
-		"TRIGGER CONFIG: nothing in the real table has a trigger, a level or a support segment yet; buff is the fifth kind of hit segment and a plain skill has no trigger")
+		"TRIGGER CONFIG: only the Bark Cantor uses support and no move has a trigger or level; buff is the fifth kind of hit segment and a plain skill has no trigger")
 
 	# ---- 读了: 每一条条件、默认值、不打人的招不限距离
 	MonsterDB._reset()

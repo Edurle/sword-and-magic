@@ -1231,7 +1231,7 @@ func _test_shield_hits_config() -> void:
 	for id in MonsterDB.ids():
 		for s in MonsterDB.monster(id).shields:
 			layered += 1 if s.by_hits() or s.layers_at(1) != 1 else 0
-	_check(layered == 0, "SHIELD HITS / LAYERS: nothing in the real skill / item / monster tables uses a hit shield or layers yet (mechanism only)")
+	_check(layered == 0, "SHIELD HITS / LAYERS: no class, item or innate monster shield uses hits or layers")
 
 # ---------------------------------------------------------------- 按次数的盾 / 多层盾(任务 80): 规则
 ## 按次数的盾(挡 N 下, 每一下整个挡下)、多层(外层先用、下一层从满的开始、最后一层碎了才没; 按盾值的层多出来的伤害落到下一层)、物理那一下不耗魔法护盾的次数、
@@ -2111,7 +2111,7 @@ func _test_shield_sources_config() -> void:
 		for move in [md.attack] + md.skills.map(func(s) -> AttackDef: return s.attack):
 			if move != null and move.kind == AttackDef.Kind.BUFF:
 				written += (move.buff.get("shield", []) as Array).size()
-	_check(written == 0, "KEPT SHIELDS / MONSTER BUFF SHIELDS: nothing in the real item / skill / trait / monster tables uses them yet (mechanism only)")
+	_check(written == 1 and MonsterDB.monster("bark_cantor").skills[0].attack.buff.has("shield"), "KEPT SHIELDS / MONSTER BUFF SHIELDS: one ward in Bark Chorus and no permanent sources")
 
 # ---------------------------------------------------------------- 护盾的别的来源(任务 81): 规则
 ## 常驻来源的护盾(装备 / 被动技能 / 特性): 来源生效就挂上、来源没了就没、同一个来源是同一面盾(剩多少 / 碎过都记着, 不白补)、冷却 / 时间 / 挨打才挂、按等级、

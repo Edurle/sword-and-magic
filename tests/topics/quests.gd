@@ -3670,7 +3670,8 @@ func _test_chapter() -> void:
 				_check(card.body.contains("第十七行"), "CHAPTER: switching language keeps the discovered line")
 				I18n.set_locale("en")
 			5:
-				_check(room.monsters.size() == 2 and room.monsters[0].rank == Monster.Rank.BOSS and room.monsters[0].def.id == "strangler", "CHAPTER: Strangler and one moth guard the lift")
+				_check(room.monsters.size() == 2 and room.monsters[0].rank == Monster.Rank.BOSS and room.monsters[0].def.id == "strangler" \
+					and room.monsters[1].def.id == "spindle_cap", "CHAPTER: Strangler and one Spindlecap guard the lift")
 		if room.had_monsters:
 			_kill_all(main)
 			await _step(6)

@@ -108,6 +108,9 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var kind := Kind.MELEE
 ## 飞行物(shot): 飞多快(像素 / 秒)、最多飞多远(像素)、打中了穿不穿透(不穿 = 第一次命中之后就没)
+## 怪物飞行物。spread 为两翼的纵深偏移 / 水平路程。returning 让单发在最远处折返一次。
+@export var spread := 0.0
+@export var returning := false
 @export var shot_speed := 0.0
 @export var range := 0.0
 @export var pierce := true
@@ -125,6 +128,8 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var field_time := 0.0
 @export var interval := 0.5
 @export var radius := Vector2(219.0, 88.0)
+## 怪物瞄准地面时，落点在施法开始时确定，保存在施法者一侧。
+@export var targeted := false
 @export var reach := 0.0
 @export var follow := false
 ## 区域的判定只保留一个结算帧。空拍不随施法者带到下一条线。

@@ -79,10 +79,10 @@ static func opening_hint(index: int, cleared: bool, read: bool, p: Player = null
 	match index:
 		0: return I18n.t("Bare footprints cross the ticket counter and vanish into the nursery.")
 		1: return I18n.t("The cart can pass. Follow the tracks to the pump room.") if cleared else I18n.t("Three slimes in lily caps. Line them up for a single combo.")
-		2: return I18n.t("The wet prints lead up into the garden.") if cleared else I18n.t("Step off the vine's line of attack. Watch for dust from the moth.")
+		2: return I18n.t("The wet prints lead up into the garden.") if cleared else I18n.t("Step out of the red mark before the pollen falls.")
 		3: return I18n.t("A brass tag marked 17 lies in the clippings.") if cleared else I18n.t("One old vine guards the gate. Step aside, then strike.")
 		4: return I18n.t("Ledger 17. Child returned. Shadow still in transit.") if read else I18n.f("Press %s near the trader for supplies. Strangler waits ahead.", [SkillDB.action_key("pick_up")])
-		5: return I18n.t("Take out the moth first, then move clear of the vines.")
+		5: return I18n.t("Dodge the cap both ways. Strike the mushroom first.")
 	return ""
 
 static func lead(q: QuestDef, p: Player) -> String:

@@ -24,10 +24,11 @@ var _until_tick := 0.0
 var _time := 0.0
 
 ## 在 caster 身上(前面 reach 像素)开一个。arena = caster 所在的那块场地: 区域就挂在它下面, 跟着它画在地面的上面
-static func open(arena: Arena, caster: Entity, def: AttackDef) -> Field:
+## 定点施法给出世界坐标，第一拍就按该坐标结算，普通区域仍由施法者和朝向决定。
+static func open(arena: Arena, caster: Entity, def: AttackDef, center := Vector2.INF) -> Field:
 	var f := Field.new()
 	f._enter(arena, arena, caster, def)
-	f.global_position = caster.global_position + Vector2(float(caster.facing) * def.reach, 0.0)
+	f.global_position = center if center.is_finite() else caster.global_position + Vector2(float(caster.facing) * def.reach, 0.0)
 	f._left = def.field_time
 	f._until_tick = def.interval
 	f._tick()

@@ -48,14 +48,14 @@ func _use_still_probes() -> void:
 	MonsterDB._loaded = true
 
 # ---------------------------------------------------------------- 不走的怪: 配置
-## 不走的怪的配置(任务 76): 怪物表一种怪自己的 ai 块里的 walk——读法 / 默认 / 校验; 顶层的 ai 块没有这一项; 真的怪物表里没有一种写了它
+## 不走的怪的配置(任务 76): 怪物表一种怪自己的 ai 块里的 walk——读法 / 默认 / 校验; 顶层的 ai 块没有这一项; 棘口花扎根，其余怪物默认能走
 func _test_still_config() -> void:
 	MonsterDB.ensure_loaded()
 	WorldDB.ensure_loaded()
 	SkillDB.ensure_loaded()
 	QuestDB.ensure_loaded()
 	AchievementDB.ensure_loaded()
-	# 真表: 一种都没写——都会走, 画面是 plant 的那几种也是(走不走是 ai 的事, 不看画面; 这里只做机制, 真表不动)
+	# 真表中只有棘口花固定不动，其他 plant 仍能走。
 	var unset := 0
 	var plants: Array = []
 	for id in MonsterDB.ids():
@@ -66,8 +66,9 @@ func _test_still_config() -> void:
 	var walking_plants := 0
 	for id in plants:
 		walking_plants += 1 if MonsterDB.monster(id).move_speed > 0.0 else 0
-	_check(MonsterDB.errors.is_empty() and not plants.is_empty() and unset == MonsterDB.ids().size() and walking_plants == plants.size(),
-		"STILL CONFIG: the real table is clean and no kind writes ai.walk - every one of the %d kinds walks, the %d drawn as rooted plants included (they still carry a move speed; whether they stop walking is content, not done here)  %s" % [MonsterDB.ids().size(), plants.size(), str(MonsterDB.errors)])
+	_check(MonsterDB.errors.is_empty() and plants.has("briar_maw") and MonsterDB.monster("briar_maw").walk == 0 \
+		and unset == MonsterDB.ids().size() - 1 and walking_plants == plants.size() - 1,
+		"STILL CONFIG: only the Briar Maw is rooted, including among the plants")
 
 	# 一份只有一种怪(T One)的表: own = 那一种怪自己的 ai 块(不写传 null), top = 顶层的 ai 块。返回报了几条
 	var feed := func(own, top) -> int:
@@ -609,14 +610,16 @@ func _test_monsters_config() -> void:
 		var def := MonsterDB.monster(id)
 		# 画面: 做了场景的(场景在 res://scenes/ 里), 或者一张图当画面的(任务 65 的 picture, 不用做场景)
 		fields_ok = fields_ok and MonsterDB.has(id) and def.id == id and def.display_name != "" and (def.scene.begins_with("res://scenes/") or not def.picture.is_empty())
-		fields_ok = fields_ok and def.hp >= 1 and def.cost >= 1 and def.move_speed > 0.0 and def.footprint.x > 0.0 and def.footprint.y > 0.0
+		fields_ok = fields_ok and def.hp >= 1 and def.cost >= 1 and (def.move_speed > 0.0 or (def.walk == 0 and def.move_speed == 0.0)) and def.footprint.x > 0.0 and def.footprint.y > 0.0
 		fields_ok = fields_ok and def.attack_range >= 0.0 and def.aggro_range >= 0.0 and def.attack_cooldown >= 0.0 and def.scale > 0.0
 		# 普攻和每个技能的每一段判定都要能用: 动作有时长、判定不超出动作, 近身 / 飞行物的判定框有大小
 		for a in _moves_of(def):
 			for s in ([a] as Array) + a.segments:
 				var seg := s as AttackDef
 				fields_ok = fields_ok and seg.duration > 0.0 and seg.active_from <= seg.duration and seg.damage >= 0
-				if seg.kind != AttackDef.Kind.FIELD:
+				if seg.kind == AttackDef.Kind.BUFF:
+					fields_ok = fields_ok and (not seg.buff.is_empty() or seg.heal > 0)
+				elif seg.kind != AttackDef.Kind.FIELD:
 					fields_ok = fields_ok and seg.box.size.x > 0.0 and seg.box.size.y > 0.0
 				if seg.kind == AttackDef.Kind.MELEE:
 					fields_ok = fields_ok and seg.active_to > seg.active_from and seg.active_to <= seg.duration
@@ -625,7 +628,7 @@ func _test_monsters_config() -> void:
 		fields_ok = fields_ok and (def.attack != null or not def.skills.is_empty())
 		refs_ok = refs_ok and (def.drop_table == "" or DropDB.has_table(def.drop_table)) and def.exp >= 0
 		sample += "%s hp %d dmg %d; " % [id, def.hp, def.attack.damage if def.attack != null else -1]
-	_check(fields_ok, "MONSTER CONFIG: every monster has a name and a scene, a cost in monster points, positive HP / speed / footprint and a usable attack or skill  [%s]" % sample)
+	_check(fields_ok, "MONSTER CONFIG: every monster has a name and a scene, a cost in monster points, positive HP / walking speed / footprint and a usable attack or skill  [%s]" % sample)
 	_check(refs_ok, "MONSTER CONFIG: every monster names a drop table that exists and carries an exp of 0 or more")
 	var slime_def := MonsterDB.monster("slime")
 	var ogre_def := MonsterDB.monster("ogre")

@@ -19,6 +19,8 @@ const PICTURE_KINDS := ["spore_moth", "sporeling", "snare_vine", "strangler", "p
 	"crystal_mite", "crystal_scorpion", "root_lurker", "prism_sting", "marsh_toad", "lily_snake", "lake_wraith", "sunken_song",
 	"glow_beetle", "myconid", "root_guard", "coilroot", "mud_eel", "mud_sludge", "marsh_croc", "mud_king"]
 
+## 原本被区域图集覆盖的五张怪物图，用于新的战斗角色。
+const SYL_PICTURES := {"spindle_cap": "sporeling", "needle_wasp": "steelrender", "briar_maw": "strangler", "bark_cantor": "root_guard", "bog_mauler": "mud_king"}
 ## 希尔瓦娜的八个地牢(大陆设定里第一个大陆; 上面那 32 种各在一个里出)
 const SYLVANA := ["forest_trail", "bloomway", "elder_canopy", "thunder_ruins", "crystal_roots", "still_lake", "root_labyrinth", "poison_marsh"]
 
@@ -1094,15 +1096,16 @@ func _test_picture_config() -> void:
 			real_ok = real_ok and def.scene.begins_with("res://scenes/")
 			continue
 		pictured.append(id)
-		var picture_id := "sporeling" if id == "backliner" else str(id)
+		var picture_id: String = "sporeling" if id == "backliner" else SYL_PICTURES.get(id, id)
 		real_ok = real_ok and def.scene == "" and def.spine.is_empty() and str(def.picture.path) == "res://assets/monsters/sylvana/%s.png" % picture_id and def.picture.texture != null \
 			and def.picture.scale == Vector2(0.5, 0.5) and def.picture.offset == Vector2.ZERO and not def.picture.flip and not def.picture.has("bounds") \
 			and PictureAnim.MOTIONS.has(def.picture.motion) and ((def.picture.motion == "fly") == (def.picture.lift > 0.0))
 	pictured.sort()
 	var want: Array = PICTURE_KINDS.duplicate()
 	want.append("backliner")
+	want.append_array(SYL_PICTURES.keys())
 	want.sort()
-	_check(real_ok and pictured == want, "PICTURE CONFIG: in the real table the 32 originals and the shooter variant use pictures (2x, scale 0.5, no scene) and only the flyers have a lift; the old kinds keep their scenes  %d pictured" % pictured.size())
+	_check(real_ok and pictured == want, "PICTURE CONFIG: in the real table the 32 originals, five specialists and the shooter variant use pictures (2x, scale 0.5, no scene) and only the flyers have a lift; the old kinds keep their scenes  %d pictured" % pictured.size())
 
 	# --- 做了场景的怪写了 picture: 场景留着当退路
 	_use_monster_picture("slime", MOTH_PNG)
@@ -1512,6 +1515,8 @@ func _test_picture_world() -> void:
 		var mine: Array = []
 		var classics: Array = []
 		for s in d.monsters:
+			if SYL_PICTURES.has(s.id):
+				continue   # 新增种类的分布、上限和预算由 sylvana 测试验证
 			if PICTURE_KINDS.has(s.id):
 				mine.append(s.id)
 			else:
@@ -1522,6 +1527,8 @@ func _test_picture_world() -> void:
 			one = one and PICTURE_KINDS.has(s.id)
 			mine.append(s.id)
 		for s in d.boss_minions:
+			if s.id == "spindle_cap" and id == "forest_trail":
+				continue
 			one = one and PICTURE_KINDS.has(s.id)
 			mine.append(s.id)
 		mine.append(d.boss)
@@ -1537,7 +1544,7 @@ func _test_picture_world() -> void:
 		if not one:
 			detail = "  %s: kinds %s, elites %s, boss %s, other %s" % [id, str(mine), str(d.elites), str(d.boss), str(classics)]
 		ok = ok and one
-	_check(ok and where.size() == PICTURE_KINDS.size(), "PICTURE WORLD: each of the eight Sylvana dungeons fields three picture kinds in its rooms (the third from 30 ~ 35%% of the way in - it is the elite), a picture boss and picture minions - all 32 kinds, each in one dungeon (the Greenhouse also keeps the slime and the ogre for the quests)%s" % detail)
+	_check(ok and where.size() == PICTURE_KINDS.size(), "PICTURE WORLD: each of the eight Sylvana dungeons keeps its three original picture kinds in its rooms (the third from 30 ~ 35%% of the way in - it is the elite), a picture boss and picture minions - all 32 kinds, each in one dungeon (the Greenhouse also keeps the slime and the ogre for the quests)%s" % detail)
 	# 名字: 每一种都有中文
 	var before: String = I18n.current()
 	TranslationServer.set_locale("zh_CN")
@@ -1583,5 +1590,5 @@ func _test_picture_world() -> void:
 	_check(boss != null and boss.def.id == "strangler" and boss.anim is PictureAnim and (boss.anim.animation in [&"idle", &"move"] or boss.state == Entity.State.ATTACK)
 		and boss.get_node_or_null("Visual/Picture/Pose/Image") != null,
 		"PICTURE WORLD: … the boss room spawns the Greenhouse's boss on its picture (%s)" % (boss.def.id if boss != null else "none"))
-	_check(trail.monsters == real and trail.monsters.size() == 5 and trail.boss == "strangler", "PICTURE WORLD: … the dungeon's real table is back afterwards (5 kinds in the Greenhouse)")
+	_check(trail.monsters == real and trail.monsters.size() == 6 and trail.boss == "strangler", "PICTURE WORLD: … the dungeon's real table is back afterwards (6 kinds in the Greenhouse)")
 	await _drop(main)
