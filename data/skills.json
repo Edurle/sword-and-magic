@@ -407,7 +407,7 @@
 			"element": "fire",
 			"hits": [
 				{
-					"impact": "light", "kind": "field", "fx": "@sear", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [274, 110], "reach": 329,
+					"impact": "light", "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/inferno.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -43.043], "scale": [1.1913, 1.19565]}, "fx": "@sear", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [274, 110], "reach": 329,
 					"damage": [14, 3], "knockback": 0, "hitstop": 0.0, "stun": 0.2,
 					"debuff": { "name": "Searing Slow", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
 				}
@@ -662,7 +662,7 @@
 			"icon": "res://assets/fx/arclight/icons/wind_snare.tres",
 			"mp": 11, "cooldown": 8, "cast": {"anim": "attack_air", "duration": 0.46},
 			"hits": [
-				{"impact": "light", "kind": "field", "fx": "@briar", "from": 0.19, "time": 1.32, "interval": 0.5, "radius": [192, 88], "reach": 361, "damage": [15, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/snare.png", "frame": [288, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -20], "scale": [1.62, 0.83]}, "pull": 785}
+				{"impact": "light", "kind": "field", "fx": "@briar", "from": 0.19, "time": 1.32, "interval": 0.5, "radius": [192, 88], "reach": 361, "damage": [15, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/briarwind.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -34.435], "scale": [0.83478, 0.95652]}, "pull": 785}
 			],
 			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
 		},
@@ -724,7 +724,7 @@
 			"mp": 14, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.5},
 			"element": "light",
 			"hits": [
-				{"impact": "light", "kind": "field", "fx": "@dynamo", "from": 0.21, "time": 1.43, "interval": 0.4, "radius": [178, 88], "reach": 297, "damage": [18, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/coil.png", "frame": [288, 288], "fps": 25, "loop": true, "anchor": "center", "offset": [0, -4], "scale": [1.52, 0.72]}, "pull": 710}
+				{"impact": "light", "kind": "field", "fx": "@dynamo", "from": 0.21, "time": 1.43, "interval": 0.4, "radius": [178, 88], "reach": 297, "damage": [18, 3], "knockback": 0, "hitstop": 0, "stun": 0.12, "visual": {"sheet": "res://assets/fx/arclight/induction.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -34.435], "scale": [0.77391, 0.95652]}, "pull": 710}
 			],
 			"fx": {"color": "#ffb24c", "size": 1.0}
 		},
@@ -784,7 +784,7 @@
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [3, 7],
 			"icon": "res://assets/fx/arclight/icons/thunder_orbit.tres",
 			"mp": 19, "cooldown": 10, "cast": {"anim": "attack_2", "duration": 0.46},
-			"hits": [{"impact": "light", "kind": "field", "pulse_only": true, "fx": "@sigil", "from": 0.16, "time": 1.88, "interval": 0.5, "radius": [212, 90], "damage": [46, 8], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "follow": true, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 24, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.48, 0.66]}}],
+			"hits": [{"impact": "light", "kind": "field", "pulse_only": true, "fx": "@sigil", "from": 0.16, "time": 1.88, "interval": 0.5, "radius": [212, 90], "damage": [46, 8], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "follow": true, "visual": {"sheet": "res://assets/fx/arclight/voltage.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -35.217], "scale": [0.92174, 0.97826]}}],
 			"fx": {"color": "#ffcf54", "size": 1.1, "hit": "@storm"}
 		},
 		{
@@ -880,13 +880,13 @@
 			"pos": [4, 5],
 			"weave_bonus": 15,
 			"weaves": {
-				"same": {"name": "Reprise", "desc": "Repeat the same element at the original spot after 0.65s.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@echo", "time": 0.93, "interval": 0.65, "radius": [270, 122], "damage": [158, 24], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 22, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.87, 0.78]}}},
+				"same": {"name": "Reprise", "desc": "Repeat the same element at the original spot after 0.65s.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@echo", "time": 0.93, "interval": 0.65, "radius": [270, 122], "damage": [158, 24], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/astrolabe.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -47.739], "scale": [1.17391, 1.32609]}}},
 				"fire+ice": {"name": "Steam Halo", "desc": "Fire and Ice push nearby enemies away.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@steam", "time": 0.12, "interval": 0.5, "radius": [320, 136], "damage": [220, 32], "knockback": 970, "stun": 0.22, "hitstop": 0.02}},
 				"fire+light": {"name": "Solar Flare", "desc": "Fire and Light strike a small area for heavy damage.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@noon", "time": 0.12, "interval": 0.5, "radius": [208, 112], "damage": [328, 46], "knockback": 212, "stun": 0.22, "hitstop": 0.02}},
-				"fire+dark": {"name": "Afterglow", "desc": "Fire and Dark leave four pulses of flame where you stood.", "hit": {"impact": "light", "kind": "field", "pulse_only": true, "fx": "@shock", "time": 2.0, "interval": 0.5, "radius": [242, 105], "damage": [78, 12], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/coal.png", "frame": [256, 256], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -39], "scale": [2.35, 0.84]}}},
+				"fire+dark": {"name": "Afterglow", "desc": "Fire and Dark leave four pulses of flame where you stood.", "hit": {"impact": "light", "kind": "field", "pulse_only": true, "fx": "@shock", "time": 2.0, "interval": 0.5, "radius": [242, 105], "damage": [78, 12], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/inferno.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -41.087], "scale": [1.05217, 1.1413], "tint": "#ff94d3"}}},
 				"ice+light": {"name": "Frost Prism", "desc": "Ice and Light cover a broad lane and launch light enemies.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@glacier", "time": 0.12, "interval": 0.5, "radius": [246, 190], "damage": [236, 36], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "launch": 728}},
 				"ice+dark": {"name": "Night Frost", "desc": "Ice and Dark slow movement and attacks for 4s.", "hit": {"impact": "heavy", "kind": "field", "pulse_only": true, "fx": "@midnight", "time": 0.12, "interval": 0.5, "radius": [315, 145], "damage": [221, 33], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "debuff": {"name": "Moonfrost", "time": 4, "stats": {"move_speed": -35, "attack_speed": -20}}}},
-				"light+dark": {"name": "Arc Storm", "desc": "Light and Dark strike three times at your casting position.", "hit": {"impact": "light", "kind": "field", "pulse_only": true, "fx": "@plasma", "time": 0.84, "interval": 0.32, "radius": [283, 127], "damage": [94, 14], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/orbit.png", "frame": [320, 320], "fps": 29, "loop": true, "anchor": "center", "offset": [0, 0], "scale": [1.98, 0.92]}}},
+				"light+dark": {"name": "Arc Storm", "desc": "Light and Dark strike three times at your casting position.", "hit": {"impact": "light", "kind": "field", "pulse_only": true, "fx": "@plasma", "time": 0.84, "interval": 0.32, "radius": [283, 127], "damage": [94, 14], "knockback": 0, "stun": 0.22, "hitstop": 0.02, "visual": {"sheet": "res://assets/fx/arclight/stormwell.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -49.696], "scale": [1.23043, 1.38043]}}},
 				"all": {"name": "Eighth Star", "desc": "All four elements flare together. One wide strike at 130% power.", "hit": {"impact": "finisher", "kind": "field", "pulse_only": true, "fx": "@polaris", "time": 0.12, "interval": 0.5, "radius": [386, 185], "damage": [340, 52], "knockback": 632, "stun": 0.22, "hitstop": 0.02, "down": 0.95}}
 			},
 			"icon": "res://assets/icons/skills/aura_burst.png",
@@ -894,7 +894,7 @@
 			"cooldown": 8.0,
 			"cast": { "anim": "attack_2", "duration": 0.6 },
 			"hits": [
-				{ "impact": "finisher", "kind": "field", "fx": "@burst", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [411, 165], "damage": [150, 25], "knockback": 823, "launch": 549 }
+				{ "impact": "finisher", "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/astrolabe.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -64.565], "scale": [1.78696, 1.79348]}, "fx": "@burst", "from": 0.2, "time": 1.0, "interval": 0.5, "radius": [411, 165], "damage": [150, 25], "knockback": 823, "launch": 549 }
 			],
 			"fx": { "color": "#ffffff", "size": 1.6 }
 		}

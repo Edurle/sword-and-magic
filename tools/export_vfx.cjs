@@ -1,4 +1,5 @@
 // 可选离线烘焙。游戏运行只用入库的 PNG。用法：node tools/export_vfx.cjs ../vfx_generator
+// 输出目录后加 --fields-only 只重建地面循环图集。
 // 需要 playwright-core 和 Chromium（可通过 BROWSER 指定），生成器版本 9d77d6f。
 // 在空白页面只加载程序绘制模块，无网络、角色参考图、本机纹理或预览背景。
 const { chromium } = require("playwright-core");
@@ -260,6 +261,8 @@ async function render() {
       await page.addScriptTag({path: path.join(source, "src", mod + ".js")});
     }
     fs.mkdirSync(dest, {recursive: true});
+    await require("./field_loops.cjs")(page, source, dest);
+    if (process.argv.includes("--fields-only")) return;
     await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString() + "\n" + axe.toString()});
     // 每个职业一行，格内留两像素间距。技能原图引用同一张图集的裁区。
     fs.mkdirSync(path.join(dest, "icons"), {recursive: true});

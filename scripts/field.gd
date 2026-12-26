@@ -7,17 +7,18 @@ extends Hazard
 ##     pulse_only 为 true 时空拍直接结束。默认没人 / 全 Miss 的那一拍留着判定, 下一步走进来的当场挨一下
 ##   - 伤害 / 命中率 / 暴击 / 等级压制按施放者算(Hitbox.attacker); 段上的减益每一下打中了都重新上
 ##   - follow = true 的中心跟着施放者走(在他前面 reach 像素), 不写的出现之后不动
-##   - 持续 field_time 秒, 最后 FADE 秒淡出
-## 画面是占位的: 地上一块按技能特效颜色画的椭圆, 一明一暗地跳。挂在场地(Arena)下面: 画在地面的上面、实体和障碍的下面。
-## 判定段写了自己的画面(AttackDef.visual, 任务 66)就换上它: 摆在椭圆的中心、地面上(画面立在这个原点上); 到时间了它留在原地自己收尾
-## (SkillFx 的收尾——淡出也是它自己的事, 这里不再压一层透明度)。
+##   - 持续 field_time 秒, 到期前淡出
+## 挂在场地(Arena)下面: 画在地面的上面、实体和障碍的下面。未配置画面时按技能特效颜色画椭圆占位。
+## 循环图集跟着判定的物理时间走，每拍提亮，随区域一起淡出。独立场景(SkillFx)仍由它自己收尾。
 ## 每换一个节拍(出现之后, 每隔 interval 秒的那一下)叫画面的 SkillFx.beat() 一下(任务 113): 空间裂缝每一拍亮一下、当中斩出一道横闪;
 ## 出现的那一下不算(它正在裂开)
 ## pull(任务 66 的吸引)在 BattleSpace._resolve: 每一下打中了把目标往这个节点的原点吸
 
-## 最后这么久淡出(秒)
+## 占位和循环图集各自的淡出时间(秒)
 const FADE := 0.4
+const SHEET_FADE := 0.2
 
+var _sheet: AnimatedSprite2D
 var _left := 0.0
 var _until_tick := 0.0
 var _time := 0.0
@@ -31,6 +32,10 @@ static func open(arena: Arena, caster: Entity, def: AttackDef) -> Field:
 	f._until_tick = def.interval
 	f._tick()
 	f.mount_visual(Vector2.ZERO)
+	if f._visual != null and def.visual.kind == "sheet" and def.visual.loop:
+		f._sheet = f._visual.get_child(0) as AnimatedSprite2D
+		f._sheet.pause()
+		f._sync_sheet()
 	return f
 
 func _physics_process(delta: float) -> void:
@@ -44,11 +49,24 @@ func _physics_process(delta: float) -> void:
 		release_visual()
 		queue_free()
 		return
-	queue_redraw()
+	if draws_placeholder():
+		queue_redraw()
 	if _until_tick <= 0.0:
 		_until_tick += def.interval
 		_tick()
 		beat_visual()
+	if _sheet != null and _visual != null:
+		_sync_sheet()
+
+## 图集从落地那一帧起算，亮度用同一个倒计时，避免渲染帧率或技能等级改变时和伤害错拍。
+func _sync_sheet() -> void:
+	_sheet.frame = floori(_time * float(def.visual.fps)) % int(def.visual.frames)
+	var age := def.interval - _until_tick
+	var pulse := 1.0 - clampf(age / minf(0.19, def.interval), 0.0, 1.0)
+	pulse *= pulse
+	var fade := clampf(_left / minf(SHEET_FADE, def.field_time), 0.0, 1.0)
+	var light := 1.0 + 0.24 * pulse
+	_visual.modulate = Color(light, light, light, (0.83 + 0.17 * pulse) * fade)
 
 ## 换一个新的节拍: 一个只结算一次的判定
 func _tick() -> void:

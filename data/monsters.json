@@ -165,7 +165,7 @@
 					"armor": true,
 					"fx": { "color": "#9fe36a" },
 					"hits": [
-						{ "kind": "field", "from": 0.24, "time": 3, "interval": 0.6, "radius": [302, 121], "damage": 4, "knockback": 0, "hitstop": 0.0, "stun": 0.15,
+						{ "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/sporebed.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -47.348], "scale": [1.75072, 1.75362]}, "from": 0.24, "time": 3, "interval": 0.6, "radius": [302, 121], "damage": 4, "knockback": 0, "hitstop": 0.0, "stun": 0.15,
 							"debuff": { "name": "Spored", "time": 3, "stats": { "atk": -20, "matk": -20 } } }
 					]
 				}
@@ -220,7 +220,7 @@
 					"armor": true,
 					"fx": { "color": "#ff8a5a" },
 					"hits": [
-						{ "kind": "field", "from": 0.4, "reach": 247, "time": 2.5, "interval": 0.5, "radius": [357, 143], "damage": 8, "knockback": 0, "hitstop": 0.0, "stun": 0.2,
+						{ "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/faultline.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -55.957], "scale": [2.06957, 2.07246]}, "from": 0.4, "reach": 247, "time": 2.5, "interval": 0.5, "radius": [357, 143], "damage": 8, "knockback": 0, "hitstop": 0.0, "stun": 0.2,
 							"debuff": { "name": "Slowed", "time": 3, "stats": { "move_speed": -25 } } }
 					]
 				},
@@ -503,7 +503,7 @@
 					"cooldown": 7,
 					"range": [0, 260],
 					"hits": [
-						{"kind": "field", "from": 0.24, "time": 3, "interval": 0.8, "radius": [230, 92], "damage": 3, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 45, "time": 4, "damage": 3}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/sporebed.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -36.0], "scale": [1.33333, 1.33333]}, "from": 0.24, "time": 3, "interval": 0.8, "radius": [230, 92], "damage": 3, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 45, "time": 4, "damage": 3}}
 					],
 					"magic": true,
 					"armor": true,
@@ -559,7 +559,7 @@
 					"cooldown": 9,
 					"range": [0, 400],
 					"hits": [
-						{"kind": "field", "from": 0.35, "time": 3, "interval": 0.7, "radius": [400, 160], "damage": 8, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 30, "time": 1.5}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -62.609], "scale": [2.31884, 2.31884]}, "from": 0.35, "time": 3, "interval": 0.7, "radius": [400, 160], "damage": 8, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 30, "time": 1.5}}
 					],
 					"armor": true,
 					"fx": {"color": "#9fe36a"}
@@ -610,7 +610,7 @@
 					"cooldown": 8,
 					"range": [100, 420],
 					"hits": [
-						{"kind": "field", "from": 0.3, "reach": 200, "time": 3, "interval": 0.8, "radius": [240, 100], "damage": 5, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/sporebed.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -39.13], "scale": [1.3913, 1.44928]}, "from": 0.3, "reach": 200, "time": 3, "interval": 0.8, "radius": [240, 100], "damage": 5, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
 					],
 					"fx": {"color": "#f08bd0"}
 				}
@@ -660,7 +660,7 @@
 					"cooldown": 10,
 					"range": [0, 420],
 					"hits": [
-						{"kind": "field", "from": 0.4, "time": 3.5, "interval": 0.6, "radius": [460, 184], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/redpetals.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -72.0], "scale": [2.66667, 2.66667]}, "from": 0.4, "time": 3.5, "interval": 0.6, "radius": [460, 184], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2}
 					],
 					"magic": true,
 					"armor": true,
@@ -709,7 +709,7 @@
 					"cooldown": 8,
 					"range": [0, 250],
 					"hits": [
-						{"kind": "field", "from": 0.3, "time": 2.5, "interval": 0.7, "radius": [274, 110], "damage": 4, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/redpetals.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -43.043], "scale": [1.58841, 1.5942]}, "from": 0.3, "time": 2.5, "interval": 0.7, "radius": [274, 110], "damage": 4, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
 					],
 					"magic": true,
 					"armor": true,
@@ -804,7 +804,7 @@
 					"cooldown": 9,
 					"range": [150, 700],
 					"hits": [
-						{"kind": "field", "from": 0.4, "reach": 300, "time": 3, "interval": 0.6, "radius": [420, 168], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -40}}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/windcage.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -65.739], "scale": [2.43478, 2.43478]}, "from": 0.4, "reach": 300, "time": 3, "interval": 0.6, "radius": [420, 168], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -40}}}
 					],
 					"magic": true,
 					"armor": true,
@@ -973,7 +973,7 @@
 					"cooldown": 8,
 					"range": [0, 350],
 					"hits": [
-						{"kind": "field", "from": 0.35, "reach": 150, "time": 2, "interval": 0.7, "radius": [300, 120], "damage": 6, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 40, "time": 1.5}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -46.957], "scale": [1.73913, 1.73913]}, "from": 0.35, "reach": 150, "time": 2, "interval": 0.7, "radius": [300, 120], "damage": 6, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 40, "time": 1.5}}
 					],
 					"fx": {"color": "#9fe36a"}
 				}
@@ -1003,7 +1003,7 @@
 					"cooldown": 9,
 					"range": [0, 480],
 					"hits": [
-						{"kind": "field", "from": 0.4, "time": 3, "interval": 0.6, "radius": [520, 208], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/prismbed.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -81.391], "scale": [3.01449, 3.01449]}, "from": 0.4, "time": 3, "interval": 0.6, "radius": [520, 208], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2}
 					],
 					"magic": true,
 					"element": "ice",
@@ -1125,7 +1125,7 @@
 					"cooldown": 10,
 					"range": [0, 500],
 					"hits": [
-						{"kind": "field", "from": 0.45, "time": 3.5, "interval": 0.7, "radius": [560, 224], "damage": 11, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/toll.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -87.652], "scale": [3.24638, 3.24638]}, "from": 0.45, "time": 3.5, "interval": 0.7, "radius": [560, 224], "damage": 11, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
 					],
 					"magic": true,
 					"element": "ice",
@@ -1193,7 +1193,7 @@
 					"cooldown": 8,
 					"range": [0, 420],
 					"hits": [
-						{"kind": "field", "from": 0.4, "reach": 200, "time": 2, "interval": 0.6, "radius": [360, 144], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 35, "time": 1.5}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -56.348], "scale": [2.08696, 2.08696]}, "from": 0.4, "reach": 200, "time": 2, "interval": 0.6, "radius": [360, 144], "damage": 9, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 35, "time": 1.5}}
 					],
 					"armor": true,
 					"fx": {"color": "#9fe36a", "size": 1.1}
@@ -1251,7 +1251,7 @@
 					"cooldown": 11,
 					"range": [0, 550],
 					"hits": [
-						{"kind": "field", "from": 0.5, "time": 4, "interval": 0.8, "radius": [600, 240], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/redpetals.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -93.913], "scale": [3.47826, 3.47826]}, "from": 0.5, "time": 4, "interval": 0.8, "radius": [600, 240], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Spored", "time": 3, "stats": {"atk": -20, "matk": -20}}}
 					],
 					"magic": true,
 					"armor": true,
@@ -1263,7 +1263,7 @@
 					"cooldown": 7,
 					"range": [200, 800],
 					"hits": [
-						{"kind": "field", "from": 0.4, "reach": 350, "time": 2.5, "interval": 0.7, "radius": [330, 132], "damage": 12, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/thicket.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -51.652], "scale": [1.91304, 1.91304]}, "from": 0.4, "reach": 350, "time": 2.5, "interval": 0.7, "radius": [330, 132], "damage": 12, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "root", "chance": 60, "time": 2}}
 					],
 					"armor": true,
 					"fx": {"color": "#9fe36a", "size": 1.1}
@@ -1290,7 +1290,7 @@
 					"cooldown": 8,
 					"range": [0, 300],
 					"hits": [
-						{"kind": "field", "from": 0.35, "time": 3, "interval": 0.8, "radius": [330, 132], "damage": 6, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 60, "time": 4, "damage": 6}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/sporebed.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -51.652], "scale": [1.91304, 1.91304]}, "from": 0.35, "time": 3, "interval": 0.8, "radius": [330, 132], "damage": 6, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 60, "time": 4, "damage": 6}}
 					],
 					"magic": true,
 					"armor": true,
@@ -1360,7 +1360,7 @@
 					"cooldown": 9,
 					"range": [0, 300],
 					"hits": [
-						{"kind": "field", "from": 0.35, "time": 3, "interval": 0.8, "radius": [330, 132], "damage": 5, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/bog.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -51.652], "scale": [1.91304, 1.91304]}, "from": 0.35, "time": 3, "interval": 0.8, "radius": [330, 132], "damage": 5, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "debuff": {"name": "Slowed", "time": 3, "stats": {"move_speed": -30}}}
 					],
 					"magic": true,
 					"armor": true,
@@ -1391,7 +1391,7 @@
 					"cooldown": 9,
 					"range": [100, 650],
 					"hits": [
-						{"kind": "field", "from": 0.45, "reach": 300, "time": 3.5, "interval": 0.7, "radius": [500, 200], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 70, "time": 4, "damage": 8}}
+						{"kind": "field", "visual": {"sheet": "res://assets/fx/arclight/bog.png", "frame": [384, 216], "fps": 20, "loop": true, "anchor": "center", "offset": [0, -78.261], "scale": [2.89855, 2.89855]}, "from": 0.45, "reach": 300, "time": 3.5, "interval": 0.7, "radius": [500, 200], "damage": 10, "knockback": 0, "hitstop": 0.0, "stun": 0.2, "ailment": {"kind": "poison", "chance": 70, "time": 4, "damage": 8}}
 					],
 					"magic": true,
 					"armor": true,
