@@ -218,6 +218,13 @@ class Special:
 		var lifesteal := 0.0
 		## 渴战完了的虚弱; null = 渴战完了直接回正常
 		var weaken: Weaken = null
+		## 正面迎击的回报。未配置时，霸体仍然生效。
+		var counter: Counter = null
+
+	class Counter:
+		var will := 0.0
+		var extend := 0.0
+		var recover := 0.0
 
 	## 虚弱(渴战之后的一段): 持续 time 秒, 这期间人物的伤害是 damage%、攻击速度和移动速度都是 speed%
 	class Weaken:
@@ -276,7 +283,8 @@ const GAIN_SOURCES := ["hit", "kill", "hurt", "cast", "per_second", "basic"]
 ## 特殊能力条那一块里可以写的字段
 const SPECIAL_KEYS := ["name", "max", "color", "gain", "decay", "bands", "overheat", "bloodthirst"]
 ## 渴战那一块里可以写的字段
-const BLOODTHIRST_KEYS := ["time", "damage", "attack_speed", "move_speed", "lifesteal", "weaken"]
+const BLOODTHIRST_KEYS := ["time", "damage", "attack_speed", "move_speed", "lifesteal", "weaken", "counter"]
+const COUNTER_KEYS := ["will", "extend", "recover"]
 
 static var _max_level := 1
 ## 经验表: 第 i 项 = 从 i+1 级升到 i+2 级要的经验
@@ -907,7 +915,7 @@ static func _parse_overheat(v, where: String, fail: Callable) -> Special.Overhea
 		o.cool_to = float(cool)
 	return o
 
-## 渴战那一块(职业表里 special.bloodthirst): {time, damage, attack_speed, move_speed, lifesteal, weaken}(见 Special.Bloodthirst)。
+## 渴战那一块(职业表里 special.bloodthirst): {time, damage, attack_speed, move_speed, lifesteal, weaken, counter}(见 Special.Bloodthirst)。
 ## 不是一个对象 / time 写坏了的整块不要(返回 null = 涨满了什么都不进): 渴战多久是它的头一项; 别的百分之几写坏了换成默认值(100 = 不变, 不吸)
 static func _parse_bloodthirst(v, where: String, fail: Callable) -> Special.Bloodthirst:
 	if not (v is Dictionary):
@@ -928,7 +936,29 @@ static func _parse_bloodthirst(v, where: String, fail: Callable) -> Special.Bloo
 	b.lifesteal = _percent(v.get("lifesteal", 0.0), "%s.lifesteal" % where, "渴战中打中一下回实际伤害的百分之几(吸血)", 0.0, fail)
 	if v.has("weaken"):
 		b.weaken = _parse_weaken(v["weaken"], "%s.weaken" % where, fail)
+	if v.has("counter"):
+		b.counter = _parse_counter(v["counter"], "%s.counter" % where, fail)
 	return b
+
+## 迎击分别给战意点数、延长渴战秒数、缩短虚弱秒数。三档必须齐全。
+static func _parse_counter(v, where: String, fail: Callable) -> Special.Counter:
+	if not v is Dictionary:
+		fail.call("%s 要是一个对象" % where)
+		return null
+	for key in v:
+		if not COUNTER_KEYS.has(key):
+			fail.call("%s 里有不认识的字段 '%s'" % [where, str(key)])
+			return null
+	for key in COUNTER_KEYS:
+		var n = v.get(key)
+		if not _is_num(n) or float(n) <= 0.0:
+			fail.call("%s.%s 要是一个 > 0 的数" % [where, key])
+			return null
+	var counter := Special.Counter.new()
+	counter.will = float(v.will)
+	counter.extend = float(v.extend)
+	counter.recover = float(v.recover)
+	return counter
 
 ## 虚弱那一块(职业表里 special.bloodthirst.weaken): {time, damage, speed}(见 Special.Weaken)。
 ## 不是一个对象 / time 写坏了的整块不要(返回 null = 渴战完了直接回正常); damage / speed 写坏了换成 100

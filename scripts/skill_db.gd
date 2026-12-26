@@ -103,7 +103,7 @@ extends RefCounted
 ##              整条最多 6 步。按下的键对上了一条、同时还是另一条更长的指令的开头的时候: 只有 heavy_attack 会等一步(它自己没有别的功能,
 ##              见 Player._pending), 别的键照旧立刻出最长的那条
 ##   links      可选，攻击技能在地面可接出的同职业攻击技能 id 列表。到 cancel_from 才出下一招，见 Player.can_link。
-##   cancel     可选, true = 不用学强制就能取消普攻: 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill)。
+##   cancel     可选, true = 不用学强制就能取消普攻: 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill)。这类地面攻击也可接跳跃重击。
 ##              给收招用的指令写的(两下普攻接火球术那种); 别的技能照旧要学强制。不写 false
 ##   cancel_from  可选(任务 68): 后摇取消的取消点——动作开始多少秒之后, 按方向就走、双击就跑(见 Player._tick_recovery; 普攻的段有同名字段, 见上面 basic)。
 ##              主动技能能写。攻击技能: 不写 = 最后一段判定结束的时候(近身判定到 to、飞行物 / 持续区域 / 召唤物到 from 就放出去了); 写了不能早于它

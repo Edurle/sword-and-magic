@@ -586,6 +586,11 @@ func _show_tooltip(view: SkillSlot) -> void:
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
 	if def.super_armor:
 		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)
+		if player != null:
+			var reward := player.counter_for(def)
+			if reward != null:
+				_row(I18n.t("Counter"), I18n.f("Will +%s", [I18n.num(reward.will)]), UiKit.KEY)
+				_row(I18n.t("During"), I18n.f("Bloodthirst +%s s / Weakness -%s s", [I18n.num(reward.extend), I18n.num(reward.recover)]), UiKit.KEY)
 	# 指令(搓招): 照着按就放这个技能, 不用放上技能栏。攻击技能 / 增益都可能有(任务 66: 魔法护盾是增益, 搓 ↓ ↑ + 技能键2)
 	if def.has_command():
 		_row(I18n.t("Command"), SkillDB.command_text(def), UiKit.KEY)
@@ -604,7 +609,10 @@ func _show_tooltip(view: SkillSlot) -> void:
 			_row(I18n.t("Force Cancel"), I18n.t("Learned") if learned else I18n.t("Not learned"), UiKit.GOOD if learned else UiKit.HINT)
 		elif def.free_cancel or (player != null and player.can_chain_starter(def)):
 			# 不用学强制就能取消普攻(配置里的 cancel, 任务 66: 收招用的指令)
-			_row(I18n.t("Force Cancel"), I18n.t("cancels basic attacks without the Force skill"), UiKit.GOOD)
+			var cancel := I18n.t("cancels basic attacks without the Force skill")
+			if player != null and player.follows_plunge(def):
+				cancel = I18n.t("After basics or a jump slam")
+			_row(I18n.t("Force Cancel"), cancel, UiKit.GOOD)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0
 	if rank >= def.max_rank:
 		_row("SP", "MAX", UiKit.KEY)

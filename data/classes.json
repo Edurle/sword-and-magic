@@ -26,10 +26,11 @@
 		  "portrait": "res://assets/atlas/face_sorceress.tres",
 		  "stats": { "int": 3, "mp": 4 },
 		  "sigils": { "time": 10, "cost_per": 10, "max": 4, "burst_min": 2 } },
-		{ "id": "warrioress", "name": "Warrioress", "desc": "A fighter who lives for the fray. Basic attacks build Battle Will; at 100 she goes bloodthirst for a while - hitting far harder and faster and drinking back part of the damage she deals - and is weakened for a while after.",
+		{ "id": "warrioress", "name": "Warrioress", "desc": "Basic attacks and counters build Battle Will. At 100, Bloodthirst boosts damage and speed and lets her steal life. Counter to prolong it or shorten the weakness that follows.",
 		  "portrait": "res://assets/atlas/face_warrioress.tres",
 		  "stats": { "str": 2, "vit": 1 },
 		  "special": { "name": "Battle Will", "max": 100, "color": "#ff4f7e", "gain": { "basic": 10 }, "decay": { "after": 5, "per_second": 8 },
-			"bloodthirst": { "time": 8, "damage": 150, "attack_speed": 130, "move_speed": 130, "lifesteal": 10, "weaken": { "time": 5, "damage": 50, "speed": 50 } } } }
+			"bloodthirst": { "time": 8, "damage": 150, "attack_speed": 130, "move_speed": 130, "lifesteal": 10,
+				"counter": { "will": 20, "extend": 1, "recover": 2 }, "weaken": { "time": 5, "damage": 50, "speed": 50 } } } }
 	]
 }

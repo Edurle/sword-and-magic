@@ -17,7 +17,7 @@ extends Entity
 ## (见 _check_overheat / _tick_special)。泄压攻击消耗全部温度，不回施放资源，不按命中瞬间的冷热档改伤害。
 ## 战意(女战士的特殊能力条)涨满了之后是两段: 渴战 -> 虚弱(职业表那一块的 bloodthirst)。条涨满了当场进渴战: 伤害 / 攻速 / 移速按配置放大、打中一下吸血,
 ## 技能照常放得出来; 时间走完战意归 0、进虚弱(伤害和速度按配置缩小), 再走完回正常(见 _check_bloodthirst / _tick_special)。
-## 涨战意靠普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
+## 涨战意靠迎击和普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
 ## 魔法纹章(女巫师, 和 DNF 的职业专属状态一个意思): 职业表 classes.json 每一档的 sigils(JobDB.Sigils)——放出带属性的技能就得一枚这种属性的纹章,
 ## 每枚存在一段时间(见 gain_sigil / _tick_sigils); 身上每有一枚, 之后放的技能 MP 消耗就多百分之几(见 mp_cost);
 ## 强力法术(技能表里的 burst)把纹章全消耗掉、报出消耗掉的组合(见 _cast_skill / sigils_burst)
@@ -117,6 +117,8 @@ signal weakened(time: float)
 signal weakness_ended
 ## 渴战中打中一下、吸回了 amount 点 HP(飘字用)
 signal lifestealed(amount: int)
+## 正面承伤后，最后一斧命中才结算。报出结算前的阶段和实际增减值。
+signal countered(phase: Phase, amount: float)
 ## 技能的冷却被重置了(写了 reset 的技能放成了, 任务 67; 飘字用): count = 刚才还有几个别的技能在冷却。重置冷却的道具走 item_used 的 result
 signal cooldowns_reset(count: int)
 
@@ -207,6 +209,8 @@ var _overheat_left := 0.0
 var _phase: Phase = Phase.NONE
 var _phase_left := 0.0
 var _phase_total := 0.0
+## 本次施放独有的末段判定。攻击中断或换招，下一次同名技能也不能冒领。
+var _counter_strike: AttackDef
 ## 特殊能力条每种来源一次涨多少(键见 CharacterDB.GAIN_SOURCES) / 多少秒没涨之后每秒掉多少(0 = 不衰减)
 var _special_gain: Dictionary = {}
 var _special_decay_after := 0.0
@@ -994,6 +998,61 @@ func _bloodthirst() -> CharacterDB.Special.Bloodthirst:
 	var gauge := special_gauge()
 	return gauge.bloodthirst if gauge != null else null
 
+## 带霸体的近战技：单段用蓄力接招，多段用起手扛招。技能提示也走这个判断。
+func counter_for(def: SkillDef) -> CharacterDB.Special.Counter:
+	if def == null or not def.super_armor or def.type != SkillDef.Type.ATTACK or def.hits.is_empty():
+		return null
+	if def.hits[0].kind != AttackDef.Kind.MELEE or def.hits.back().kind != AttackDef.Kind.MELEE:
+		return null
+	if def.cast_time <= 0.0 and def.hits.size() < 2:
+		return null
+	var b := _bloodthirst()
+	return b.counter if b != null else null
+
+func _brace(attacker: Entity, hit: Hitbox) -> void:
+	if attack_def == null or not attack_def.super_armor or not has_super_armor() or input_locked or is_dead():
+		return
+	if hit.area or attacker.team == team or hit.def.kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.SHOT]:
+		return
+	# 沿用背击的判定。贴身穿过怪物后，留在身后的挥击也不算正面迎击。
+	if hit.is_back_attack(self):
+		return
+	if hit.def.kind == AttackDef.Kind.MELEE and (hit.carrier.global_position.x - global_position.x) * facing < 0.0:
+		return
+	if _segments.is_empty() or attack_def != _segments[0] or attack_def.skill == "":
+		return
+	if attack_def.cast_time > 0.0:
+		if not is_casting():
+			return
+	elif attack_time >= attack_def.active_to:
+		return
+	if counter_for(SkillDB.skill(attack_def.skill)) != null:
+		_counter_strike = _segments.back()
+
+## 同一斧扫到多个目标也只结算一次。按斧刃命中时的阶段给回报，触发渴战的这一击不吸血。
+func _finish_counter(hit: Hitbox) -> void:
+	if hit.def != _counter_strike or attack_def != _counter_strike or input_locked or is_dead():
+		return
+	_counter_strike = null
+	var reward := counter_for(SkillDB.skill(hit.def.skill))
+	if reward == null:
+		return
+	var phase := _phase
+	var amount := 0.0
+	match phase:
+		Phase.BLOODTHIRST:
+			amount = minf(reward.extend, _phase_total - _phase_left)
+			_phase_left += amount
+		Phase.WEAKENED:
+			amount = minf(reward.recover, _phase_left)
+			_phase_left -= amount
+			if _phase_left <= 0.0:
+				_end_weakness()
+		_:
+			amount = minf(reward.will, max_special - special)
+			gain_special(amount)
+	countered.emit(phase, amount)
+
 ## 现在这个职业的虚弱那一块(渴战那一块里的); null = 渴战完了直接回正常
 func _weaken() -> CharacterDB.Special.Weaken:
 	var b := _bloodthirst()
@@ -1141,8 +1200,12 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 	if attacker == self:
 		inventory.wear("attack")
 		_drink(damage)
+		if _counter_strike != null and damage > 0 and target.team != team:
+			_finish_counter(hitbox)
 	elif target == self:
 		inventory.wear("hit")
+		if damage > 0:
+			_brace(attacker, hitbox)
 	if not has_special():
 		return
 	if attacker == self:
@@ -1348,13 +1411,19 @@ func _in_basic_step() -> bool:
 func can_chain_starter(def: SkillDef) -> bool:
 	return _starter_move != "" and def.id == _starter_move
 
-## 接技与普攻取消互不借道。使用攻速 / 施放速度调整后的取消点和攻击时钟，不含读条与顿帧。
+## 空中重击着地后能接自带强制的地面攻击。快落时可提前选招，震地判定结束前不扣费、不截断。
+func follows_plunge(def: SkillDef) -> bool:
+	return _style != null and _style.air_heavy != null and def.free_cancel and def.type == SkillDef.Type.ATTACK and def.air != SkillDef.AIR_ONLY
+
+## 使用攻速 / 施放速度调整后的取消点和攻击时钟，不含读条与顿帧。
 func _link_ready(def: SkillDef) -> bool:
-	if def == null or state != State.ATTACK or attack_def == null or attack_def.skill == "":
+	if def == null or state != State.ATTACK or attack_def == null:
 		return false
-	if input_locked or is_disabled() or is_airborne() or is_casting() or def.air == SkillDef.AIR_ONLY:
+	if input_locked or is_disabled() or is_casting() or def.air == SkillDef.AIR_ONLY:
 		return false
-	if attack_time + LINK_WINDOW < attack_def.cancel_from:
+	if attack_def.plunge:
+		return arena == _plunge_arena and follows_plunge(def) and skills.is_learned(def.id) and _is_ready(def)
+	if is_airborne() or attack_def.skill == "" or attack_time + LINK_WINDOW < attack_def.cancel_from:
 		return false
 	var source := SkillDB.skill(attack_def.skill)
 	return source != null and def.id in source.links and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
@@ -1447,6 +1516,8 @@ func _use_queued() -> void:
 ## 受击 / 倒地 / 死亡的时候连击归零(哪怕是两段之间被打中, 硬直 / 倒地里按的攻击键也不留给恢复之后)。
 ## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
 func _attack_over() -> void:
+	if attack_def == null:
+		_counter_strike = null
 	if not _in_basic_step() or not _attack_queued or _queued_skill != null:
 		_third_button = ""
 	if is_disabled() or is_dead():
@@ -1799,6 +1870,7 @@ func _sync_dash_anim() -> void:
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
+	_counter_strike = null
 	_combo_step = -1
 	_combo_live = false
 	_attack_queued = false

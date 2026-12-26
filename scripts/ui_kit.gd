@@ -250,7 +250,8 @@ static func place_tooltip(tooltip: Control, mouse: Vector2) -> void:
 	if pos.x + tooltip.size.x > view.x:
 		pos.x = mouse.x - tooltip.size.x - 18.0
 	if pos.y + tooltip.size.y > view.y - WINDOW_BOTTOM:
-		pos.y = mouse.y - tooltip.size.y - 18.0
+		# 技能有多段判定和接技说明时，上下两侧都可能放不下。保留横向避让，让标题留在屏幕内。
+		pos.y = maxf(6.0, mouse.y - tooltip.size.y - 18.0)
 	tooltip.position = pos
 
 ## 一个键帽(深底 + 细边 + 键名), 画在 canvas 上: 地上的物品 / 开店的 NPC 头顶那个"按 X"的提示。

@@ -18,6 +18,8 @@ var color := Color.WHITE
 ## 用字体画的时候是字号; 用数字的图拼的时候是数字显示多高(逻辑像素)
 var font_size := 18
 var life := 0.75
+## 重要的战斗提示在明亮的地面和技能光效上垫一条窄色带。
+var ribbon := false
 ## 用哪一套数字的图(DigitDB 里的名字, 见文件头); "" = 用字体画
 var digits := ""
 
@@ -42,7 +44,19 @@ func _draw() -> void:
 	if digits != "" and DigitDB.draw(self, text, digits, float(font_size), Vector2.ZERO, 0, a):
 		return   # 数字的图: 和字一样以飘字的位置为中心(竖直方向是中线)
 	var font := UiKit.font()
-	var w := maxf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x, MIN_WIDTH)
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	if ribbon:
+		var half := width * 0.5 + 12.0
+		var shade := Color(0.14, 0.055, 0.05, a * 0.86)
+		var rim := Color(color, a * 0.86)
+		var top := Vector2(half + 5, -font_size - 5)
+		var low := Vector2(half - 5, 7)
+		var span := Vector2(half * 2.0, 0)
+		draw_colored_polygon(PackedVector2Array([top - span, top, low, low - span]), shade)
+		draw_line(top - span, top, rim, 1.5, true)
+		draw_line(low - span, low, rim, 1.5, true)
+		draw_line(top - span - Vector2(5, 0), low - span - Vector2(5, 0), rim, 4.0, true)
+	var w := maxf(width, MIN_WIDTH)
 	draw_string_outline(font, Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, 4, Color(0, 0, 0, a))
 	draw_string(font, Vector2(-w * 0.5, 0), text, HORIZONTAL_ALIGNMENT_CENTER, w, font_size, Color(color, a))
 

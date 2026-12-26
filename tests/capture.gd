@@ -17,6 +17,7 @@ extends "res://tests/capture_base.gd"
 ## --part=difficulty 拍四档战术、地图提示、毒雾、熔岩与连锁桶（120，11 张）。
 ## --part=fields 拍地面持续技能、跟随和退场、两种怪物危险区（119，9 张）。
 ## --part=title 拍开始界面、八个角色栏、创建与删除确认（118，8 张）。
+## --part=valor 拍女战士三种迎击回报、震地接钩月和断桥提示（128，6 张）。
 ## --part=axe 拍女战士的跳跃重击、普通重击挨打、破阵冲与接技（117，7 张）。
 ## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)/ area(纵轴判定: 攻击 / 技能在地上的范围碰到人物 / 怪物脚底的受击圆才打得着)/ ai(怪物的走位: 站位、包抄 / 绕后、远程怪斜着退、招窄的凑回去出手)/
 ## reach(纵轴判定的收尾: 陷阱碰到受击圆就算、职业表的受击圆)/ still(一张图的怪物的两条规则: 悬空的怪被打倒 / 死了掉到地上、不走的怪)/
@@ -405,6 +406,7 @@ const PARTS: Dictionary = {
 	"fields": "_capture_fields",
 	"title": "_capture_title",
 	"axe": "_capture_axe",
+	"valor": "_capture_valor",
 	"impact": "_capture_impact",
 	"finishers": "_capture_finishers",
 	"star_map": "_capture_star_map",
@@ -566,6 +568,7 @@ func _run() -> void:
 	await _run_group("_capture_fields")
 	await _run_group("_capture_title")
 	await _run_group("_capture_axe")
+	await _run_group("_capture_valor")
 	await _run_group("_capture_impact")
 	await _run_group("_capture_finishers")
 	await _run_group("_capture_star_map")

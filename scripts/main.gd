@@ -155,6 +155,7 @@ func _ready() -> void:
 	game.player.weakened.connect(_on_weakened)
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
+	game.player.countered.connect(_on_countered)
 	# 放了重置冷却的技能(技能表里的 reset, 任务 67): 头顶报一声
 	game.player.cooldowns_reset.connect(_on_cooldowns_reset)
 	# 放了强力法术(身上的魔法纹章全消耗掉了): 头顶报一句消耗掉的是哪几种
@@ -607,6 +608,23 @@ func _on_overheated(_time: float) -> void:
 ## 过热时间走完、退热了: 头顶报一声(法力条的蓝)
 func _on_overheat_ended() -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Cooled down"), UiKit.MP_COLOR, 18)
+
+## 在身后单独报迎击收益，给正面的伤害数字、头顶的状态和吸血留位置。
+func _on_countered(phase: Player.Phase, amount: float) -> void:
+	var p := game.player
+	var screen := game.camera.view_rect()
+	var pos := p.global_position + Vector2(-p.facing * 164, -106)
+	pos.x = clampf(pos.x, screen.position.x + 130, screen.end.x - 130)
+	var amount_text := I18n.num(amount, 0 if is_equal_approx(amount, roundf(amount)) else 1)
+	var text := I18n.f("Counter  ·  Will +%s", [amount_text])
+	if phase == Player.Phase.BLOODTHIRST:
+		text = I18n.f("Counter  ·  Bloodthirst +%s s", [amount_text])
+	elif phase == Player.Phase.WEAKENED:
+		text = I18n.f("Counter  ·  Weakness -%s s", [amount_text])
+	var note := FloatingText.spawn(fx_layer, pos, text, UiKit.KEY, 24)
+	note.z_index = 2
+	note.life = 1.05
+	note.ribbon = true
 
 ## 战意涨满了、进渴战了(见 Player._check_bloodthirst): 头顶用渴战的颜色报一声
 func _on_bloodthirst_started(_time: float) -> void:
