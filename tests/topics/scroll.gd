@@ -80,3 +80,56 @@ func _test_stage_scroll() -> void:
 	wrong.scroll.wings = [72, 72, 1098, 1415]
 	_check(not bad.build(wrong, street), "SCROLL: a zero-width repeat cannot reach the wall shader")
 	bad.free()
+	_check_sylvana_art(street, frame)
+
+## 翠郁大陆每座地牢有两幅主景。侧景随宽度选用，首领镶纹以可走区为准。
+func _check_sylvana_art(street: Rect2, frame: Rect2) -> void:
+	var paintings := {}
+	var annexes := {}
+	var piers := {}
+	var crests := {}
+	var plain := true
+	var stone := true
+	for def: GameData.DungeonDef in WorldDB.area("sylvana").dungeons:
+		for kind: String in ["normal", "boss"]:
+			var scene := RealmArt.room("sylvana", kind, def.id)
+			var wall := StageScroll.new()
+			var floor_map := StageFloor.new()
+			var piece := RealmArt.crop(scene)
+			if piece != null and wall.build(scene, street) and floor_map.build(scene, street):
+				var swatch: Vector4 = floor_map.material.get_shader_parameter("light_rect")
+				if swatch.w >= 20 and wall.material.get_shader_parameter("haze") > 0.0:
+					paintings[[piece.atlas, piece.region]] = true
+				stone = stone and floor_map.material.get_shader_parameter("stone_tone") == Color.from_string(scene.get("stone", ""), Color.BLACK) \
+					and floor_map.material.get_shader_parameter("foliage") == Color.from_string(scene.get("litter", ""), Color.BLACK)
+				if kind == "normal":
+					for key: String in ["annex", "pier"]:
+						var panel := RealmArt.crop(scene.scroll.get(key, {}))
+						if panel == null:
+							continue
+						var box := panel.region
+						if wall.material.get_shader_parameter(key) == panel.atlas and wall.material.get_shader_parameter(key + "_rect") == Vector4(box.position.x, box.position.y, box.size.x, box.size.y):
+							var parts := annexes if key == "annex" else piers
+							parts[[panel.atlas, box]] = true
+					plain = plain and floor_map.material.get_shader_parameter("mosaic") == null
+				else:
+					var crest := RealmArt.crop(scene.get("crest", {}))
+					if crest != null and floor_map.material.get_shader_parameter("mosaic") == crest.atlas \
+							and floor_map.material.get_shader_parameter("seal") == Vector3(1920, 488, 752):
+						var box := crest.region
+						if floor_map.material.get_shader_parameter("inset") == Vector4(box.position.x, box.position.y, box.size.x, box.size.y):
+							crests[box] = true
+			wall.free()
+			floor_map.free()
+	_check(paintings.size() == 16 and stone, "SYLVANA: distinct path and boss paintings leave room for matching stone light and litter")
+	_check(annexes.size() == 8 and piers.size() == 8, "SYLVANA: each long path binds its own side view and matching pillar")
+	_check(plain and crests.size() == 8, "SYLVANA: only bosses have inlays and each sits in the middle of the playable floor")
+	var lake := RealmArt.room("sylvana", "normal", "still_lake").duplicate(true)
+	var short_wall := StageScroll.new()
+	var skip := short_wall.build(lake, frame) and short_wall.material.get_shader_parameter("annex") == null
+	lake.scroll.erase("pier")
+	var incomplete := StageScroll.new()
+	_check(skip and incomplete.build(lake, street) and incomplete.material.get_shader_parameter("annex") == null,
+		"SYLVANA: single screens and missing pillars keep the original continuous wall")
+	short_wall.free()
+	incomplete.free()

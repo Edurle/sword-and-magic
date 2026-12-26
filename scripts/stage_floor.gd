@@ -2,6 +2,7 @@ class_name StageFloor
 extends TileMapLayer
 ## 静态场景的地面。按原图的半尺寸排砖。普通路面用 48 × 20 的格子；冰原、炉区和森林各有一套瓦片与铺法。
 ## data/realm_art.json 的 paving 给出取样四角、材质和装饰；场景的 floor 选择配方。
+## 森林地牢的 stone 和 litter 分别指定石色与散落物颜色。可选的 crest 取一格圆形镶纹，中心锁在可走区中央。
 ## 由房间建立时填入格子，不参与寻路和碰撞，不随视口移动。每套瓦片表只建一次，光照和格子属于各自房间。
 
 const PATTERNS := {
@@ -147,6 +148,16 @@ func build(entry: Dictionary, frame: Rect2) -> bool:
 	shader.set_shader_parameter("plate", piece.atlas)
 	shader.set_shader_parameter("light_rect", Vector4(swatch.position.x, swatch.position.y, swatch.size.x, swatch.size.y))
 	shader.set_shader_parameter("light_period", Vector2(DungeonLayout.UNIT.x, surface.size.y))
+	if pattern == "woodland" and entry.has("stone"):
+		shader.set_shader_parameter("stone_tone", Color.from_string(entry.stone, Color.TRANSPARENT))
+		shader.set_shader_parameter("foliage", Color.from_string(entry.get("litter", ""), Color.TRANSPARENT))
+		var crest := RealmArt.crop(entry.get("crest", {}))
+		if crest != null:
+			var box := crest.region
+			shader.set_shader_parameter("mosaic", crest.atlas)
+			shader.set_shader_parameter("inset", Vector4(box.position.x, box.position.y, box.size.x, box.size.y))
+			var width := minf(surface.size.x * 0.56, minf(752.0, (surface.size.y - DungeonLayout.FRONT_DEPTH) * 1.55))
+			shader.set_shader_parameter("seal", Vector3(surface.size.x * 0.5, (surface.size.y - DungeonLayout.FRONT_DEPTH) * 0.5, maxf(0.0, width)))
 	if pattern == "atlas":
 		var decoration := RealmArt.sheet(entry.get("pavement", book.get("ornament", "")))
 		if decoration == null:

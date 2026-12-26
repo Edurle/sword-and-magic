@@ -250,6 +250,20 @@
 		"t2": "res://assets/atlas/t2.png",
 		"wm": "res://assets/atlas/wm.png",
 		"cards": "res://assets/atlas/cards.png",
+		"sylvana_forest_trail": "res://assets/atlas/sylvana_forest_trail.png",
+		"sylvana_bloomway": "res://assets/atlas/sylvana_bloomway.png",
+		"sylvana_elder_canopy": "res://assets/atlas/sylvana_elder_canopy.png",
+		"sylvana_thunder_ruins": "res://assets/atlas/sylvana_thunder_ruins.png",
+		"sylvana_crystal_roots": "res://assets/atlas/sylvana_crystal_roots.png",
+		"sylvana_still_lake": "res://assets/atlas/sylvana_still_lake.png",
+		"sylvana_root_labyrinth": "res://assets/atlas/sylvana_root_labyrinth.png",
+		"sylvana_poison_marsh": "res://assets/atlas/sylvana_poison_marsh.png",
+		"sylvana_wing1": "res://assets/atlas/sylvana_wing1.png",
+		"sylvana_wing2": "res://assets/atlas/sylvana_wing2.png",
+		"sylvana_wing3": "res://assets/atlas/sylvana_wing3.png",
+		"sylvana_wing4": "res://assets/atlas/sylvana_wing4.png",
+		"sylvana_piers": "res://assets/atlas/sylvana_piers.png",
+		"sylvana_crests": "res://assets/atlas/sylvana_crests.png",
 		"syl1": "res://assets/atlas/sylvana1.png",
 		"syl2": "res://assets/atlas/sylvana2.png",
 		"syl3": "res://assets/atlas/sylvana3.png",
@@ -373,10 +387,50 @@
 	},
 	"chapter_light": {
 		"forest_trail": {"boss": "fff1d8", "elite": "ecf3ff"},
-		"thunder_ruins": {"base": "efc895", "boss": "eba66b"},
-		"root_labyrinth": {"base": "a6d6ce", "boss": "7dbdc3"}
+		"thunder_ruins": {"base": "fff7ed", "boss": "fff1dc"},
+		"root_labyrinth": {"base": "e7fafa", "boss": "d4f5ff"}
 	},
 	"dungeons": {
+		"forest_trail": {
+			"sheet": "sylvana_forest_trail", "rect": [0, 1, 1536, 507], "wall": 473, "scroll": {"speed": 0.89, "wings": [159, 490, 842, 1229], "arcade": true, "haze": 0.19, "annex": {"sheet": "sylvana_wing1", "rect": [0, 2, 1536, 474]}, "pier": {"sheet": "sylvana_piers", "rect": [7, 19, 224, 854]}}, "stone": "b9b68f",
+			"floor": "woodland", "litter": "ffb234", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 515, 1536, 508], "wall": 479, "scroll": {"speed": 0.89, "wings": [24, 503, 1028, 1511], "haze": 0.19, "annex": {"sheet": "sylvana_wing1", "rect": [0, 2, 1536, 474]}, "pier": {"sheet": "sylvana_piers", "rect": [7, 19, 224, 854]}}, "stone": "a29365", "crest": {"sheet": "sylvana_crests", "rect": [12, 11, 420, 420]}}
+		},
+		"bloomway": {
+			"sheet": "sylvana_bloomway", "rect": [0, 1, 1536, 507], "wall": 467, "scroll": {"speed": 0.89, "wings": [75, 329, 849, 1306], "haze": 0.21, "annex": {"sheet": "sylvana_wing1", "rect": [0, 514, 1536, 469]}, "pier": {"sheet": "sylvana_piers", "rect": [228, 19, 224, 854]}}, "stone": "c19686",
+			"floor": "woodland", "litter": "ff5684", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 515, 1536, 508], "wall": 467, "scroll": {"speed": 0.89, "wings": [88, 347, 1184, 1436], "arcade": true, "haze": 0.21}, "stone": "a57777", "crest": {"sheet": "sylvana_crests", "rect": [455, 11, 420, 420]}}
+		},
+		"elder_canopy": {
+			"sheet": "sylvana_elder_canopy", "rect": [0, 1, 1536, 504], "wall": 471, "scroll": {"speed": 0.89, "wings": [179, 593, 984, 1345], "haze": 0.19, "annex": {"sheet": "sylvana_wing2", "rect": [0, 2, 1536, 477]}, "pier": {"sheet": "sylvana_piers", "rect": [448, 19, 224, 854]}}, "stone": "b6ac80",
+			"floor": "woodland", "litter": "f9d8c3", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 512, 1536, 511], "wall": 467, "scroll": {"speed": 0.89, "wings": [98, 525, 1008, 1440], "haze": 0.19, "annex": {"sheet": "sylvana_wing2", "rect": [0, 2, 1536, 477]}, "pier": {"sheet": "sylvana_piers", "rect": [448, 19, 224, 854]}}, "stone": "92a1a5", "crest": {"sheet": "sylvana_crests", "rect": [899, 11, 420, 420]}}
+		},
+		"thunder_ruins": {
+			"sheet": "sylvana_thunder_ruins", "rect": [0, 1, 1536, 507], "wall": 476, "scroll": {"speed": 0.89, "wings": [29, 251, 1169, 1504], "haze": 0.22, "annex": {"sheet": "sylvana_wing2", "rect": [0, 513, 1536, 479]}, "pier": {"sheet": "sylvana_piers", "rect": [663, 19, 224, 854]}}, "stone": "ae8458",
+			"floor": "woodland", "litter": "f9b858", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 515, 1536, 508], "wall": 476, "scroll": {"speed": 0.89, "wings": [97, 482, 1274, 1516], "arcade": true, "haze": 0.22}, "stone": "936747", "crest": {"sheet": "sylvana_crests", "rect": [1342, 11, 420, 420]}}
+		},
+		"crystal_roots": {
+			"sheet": "sylvana_crystal_roots", "rect": [0, 1, 1536, 505], "wall": 448, "scroll": {"speed": 0.89, "wings": [28, 343, 951, 1510], "haze": 0.16, "annex": {"sheet": "sylvana_wing3", "rect": [0, 2, 1536, 439]}, "pier": {"sheet": "sylvana_piers", "rect": [889, 19, 224, 854]}}, "stone": "577d89",
+			"floor": "woodland", "litter": "6ce6f7", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 513, 1536, 510], "wall": 422, "scroll": {"speed": 0.89, "wings": [78, 555, 980, 1455], "arcade": true, "haze": 0.16}, "stone": "675e8e", "crest": {"sheet": "sylvana_crests", "rect": [12, 454, 420, 420]}}
+		},
+		"still_lake": {
+			"sheet": "sylvana_still_lake", "rect": [0, 1, 1536, 504], "wall": 466, "scroll": {"speed": 0.89, "wings": [46, 539, 903, 1512], "haze": 0.16, "annex": {"sheet": "sylvana_wing3", "rect": [0, 513, 1536, 479]}, "pier": {"sheet": "sylvana_piers", "rect": [1111, 19, 224, 854]}}, "stone": "88a69e",
+			"floor": "woodland", "litter": "f9ecf8", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 512, 1536, 511], "wall": 480, "scroll": {"speed": 0.89, "wings": [37, 361, 1253, 1499], "haze": 0.16}, "stone": "4e6c91", "crest": {"sheet": "sylvana_crests", "rect": [455, 454, 420, 420]}}
+		},
+		"root_labyrinth": {
+			"sheet": "sylvana_root_labyrinth", "rect": [0, 1, 1536, 500], "wall": 459, "scroll": {"speed": 0.89, "wings": [47, 448, 1137, 1496], "haze": 0.16, "annex": {"sheet": "sylvana_wing4", "rect": [0, 2, 1536, 472]}, "pier": {"sheet": "sylvana_piers", "rect": [1327, 19, 224, 854]}}, "stone": "69877a",
+			"floor": "woodland", "litter": "fa8b4e", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 508, 1536, 515], "wall": 473, "scroll": {"speed": 0.89, "wings": [38, 482, 1050, 1500], "haze": 0.16, "annex": {"sheet": "sylvana_wing4", "rect": [0, 2, 1536, 472]}, "pier": {"sheet": "sylvana_piers", "rect": [1327, 19, 224, 854]}}, "stone": "537471", "crest": {"sheet": "sylvana_crests", "rect": [899, 454, 420, 420]}}
+		},
+		"poison_marsh": {
+			"sheet": "sylvana_poison_marsh", "rect": [0, 1, 1536, 506], "wall": 476, "scroll": {"speed": 0.89, "wings": [70, 345, 1135, 1492], "haze": 0.17, "annex": {"sheet": "sylvana_wing4", "rect": [0, 512, 1536, 478]}, "pier": {"sheet": "sylvana_piers", "rect": [1541, 19, 224, 854]}}, "stone": "87865f",
+			"floor": "woodland", "litter": "c4ab43", "blocks": ["rock", "column"],
+			"boss": {"rect": [0, 514, 1536, 509], "wall": 475, "scroll": {"speed": 0.89, "wings": [32, 431, 1080, 1512], "haze": 0.17}, "stone": "757042", "crest": {"sheet": "sylvana_crests", "rect": [1342, 454, 420, 420]}}
+		},
 		"echo_gorge": {
 			"sheet": "ravine", "rect": [0, 0, 1672, 941], "wall": 480, "floor": "brass", "scroll": {"speed": 0.87, "vista": [0.48, 0.47, 0.198, 0.328], "wings": [90, 514, 1182, 1580]}, "blocks": ["parapet", "column"],
 			"breakables": {"barrel": "tithe"},
