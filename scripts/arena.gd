@@ -46,6 +46,7 @@ const HILLS_BLEED := 176.0
 @export var size := Vector2(1088, 256):
 	set(value):
 		size = value.max(Vector2(1.0, 1.0))
+		_floor_dirty = true
 		queue_redraw()
 
 ## 分格方式:
@@ -113,6 +114,7 @@ var door_centers: Dictionary = {}:
 var frame := Rect2():
 	set(value):
 		frame = value
+		_floor_dirty = true
 		queue_redraw()
 
 ## 门洞宽度(沿墙方向)
@@ -160,6 +162,7 @@ var frame := Rect2():
 @export var outdoor := false:
 	set(value):
 		outdoor = value
+		_floor_dirty = true
 		queue_redraw()
 @export var sky_top := Color("4f8fd0")
 @export var sky_horizon := Color("f1dcb8")
@@ -172,16 +175,21 @@ var frame := Rect2():
 var hills_bleed_left := 0.0
 var hills_bleed_right := 0.0
 
-## 静态场景画面，带 panorama 的场景只在镜头变化时重算远景。
+## 静态场景。视差背景按相机取景，瓦片在场景切换后铺一次，脚下的格子不跟着滑动。
+var _floor_dirty := true
+var _floor: StageFloor
+
 var painting: Dictionary = {}:
 	set(value):
 		painting = value
+		_floor_dirty = true
 		queue_redraw()
 
 ## 背景图(Art.parse_backdrop 整理过的: 一张图的 visual + fit 铺法 / parts 换掉了哪几块 / lanes 隔格加深还画不画 + layers 几层各带 depth); 空 = 程序画
 var bg: Dictionary = {}:
 	set(value):
 		bg = value
+		_floor_dirty = true
 		queue_redraw()
 
 var _last_lane := -1
@@ -228,20 +236,43 @@ func _ready() -> void:
 ## 视图抬高时的上沿补画高度。CanvasItem 会复用上次的绘制，落地或回弹完也要刷新。
 var _last_lift := 0.0
 
+## 切换到手写多层背景、测试底图或程序占位时，撤下上一套地砖。门标由父节点画在砖上方。
+func _use_stage() -> bool:
+	return not painting.is_empty() and bg.get("layers", []).size() <= 1 and (not outdoor or not bg.is_empty())
+
+func _refresh_floor() -> void:
+	_floor_dirty = false
+	if _floor != null:
+		_floor.queue_free()
+		_floor.hide()
+		_floor = null
+	if _use_stage() and painting.has("floor"):
+		var floor_map := StageFloor.new()
+		if floor_map.build(painting, _view_rect_local()):
+			_floor = floor_map
+			add_child(_floor)
+		else:
+			floor_map.free()
+	queue_redraw()
+
 ## 玩家所在的格会高亮。地城里有多个房间, 只高亮玩家所在那个房间的场地。
 func _process(_delta: float) -> void:
-	if Engine.is_editor_hint() or outdoor:
+	if Engine.is_editor_hint():
+		return
+	if _floor_dirty:
+		_refresh_floor()
+	if painting.has("scroll") or painting.get("panorama", false):
+		var screen := _camera_rect()
+		if screen != _panorama_screen:
+			_panorama_screen = screen
+			queue_redraw()
+	if outdoor:
 		return
 	var camera := get_viewport().get_camera_2d() as CameraRig
 	var lift := camera.applied_lift() if camera != null else 0.0
 	if lift != _last_lift:
 		_last_lift = lift
 		queue_redraw()
-	if painting.get("panorama", false):
-		var screen := _camera_rect()
-		if screen.position.x != _panorama_screen.position.x or screen.size != _panorama_screen.size:
-			_panorama_screen = screen
-			queue_redraw()
 	var player: Node2D = get_tree().get_first_node_in_group("player")
 	if player == null or not is_instance_valid(player) or player.get("arena") != self:
 		return
@@ -473,8 +504,8 @@ func _draw() -> void:
 
 	if not in_editor:
 		var view := _visible_rect_local()
-		if not painting.is_empty() and bg.get("layers", []).size() <= 1 and (not outdoor or not bg.is_empty()):
-			if RealmArt.draw_stage(self, painting, _view_rect_local(), view, _panorama_screen):
+		if _use_stage():
+			if RealmArt.draw_stage(self, painting, _view_rect_local(), view, _panorama_screen, _floor != null):
 				_draw_waymarks()
 				return
 		# 背景图铺在最底下(没有就什么都不画): 一层或者好几层, 各按自己的远近挪 / 放大, 铺满画面上看得以的这一块

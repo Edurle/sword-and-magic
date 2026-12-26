@@ -174,9 +174,9 @@ static func _draw_overhead(canvas: CanvasItem, atlas: Texture2D, wall: Rect2, de
 	canvas.draw_polygon(PackedVector2Array([dest.position, Vector2(dest.end.x, dest.position.y), dest.end, Vector2(dest.position.x, dest.end.y)]),
 		PackedColorArray([shade, shade, edge, edge]))
 
-## y = 0 是可走区的后沿。墙与地面独立取样。普通房间沿接缝镜像铺设。
+## y = 0 是可走区的后沿。scroll 给出墙的各层速度，tiled 表示已独立铺砖。旧场景仍可使用镜像铺设。
 ## 镜头上抬时仅延展画面顶端，不移动脚下的地砖。
-static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view: Rect2, screen := Rect2()) -> bool:
+static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view: Rect2, screen := Rect2(), tiled := false) -> bool:
 	var piece := crop(entry)
 	if piece == null or frame.position.y >= 0.0 or frame.end.y <= 0.0:
 		return false
@@ -186,6 +186,9 @@ static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view
 		return false
 	var tint: Color = entry.get("light", Color.WHITE)
 	var wall := Rect2(source.position, Vector2(source.size.x, cut))
+	if tiled and entry.has("scroll"):
+		StageScroll.draw_wall(canvas, piece, wall, frame, view, screen if screen.has_area() else frame, tint, entry.scroll)
+		return true
 	var floor_tile := Rect2(source.position + Vector2(0, cut), Vector2(source.size.x, source.size.y - cut))
 	var paving := sheet(entry.get("pavement", ""))
 	if entry.get("panorama", false) and paving != null:
@@ -194,7 +197,8 @@ static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view
 		_draw_overhead(canvas, piece.atlas, wall, Rect2(span.x, view.position.y, span.y, top - view.position.y), tint)
 		canvas.draw_texture_rect_region(piece.atlas, Rect2(span.x, top, span.y, -top), wall, tint)
 		var ground := Rect2(frame.position.x, 0, frame.size.x, frame.end.y)
-		_draw_paving(canvas, paving, ground, tint, piece.atlas, floor_tile)
+		if not tiled:
+			_draw_paving(canvas, paving, ground, tint, piece.atlas, floor_tile)
 		return true
 	var columns := maxi(1, roundi(frame.size.x / 1280.0))
 	var rows := maxi(1, roundi(frame.end.y / 384.0))
@@ -208,6 +212,8 @@ static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view
 		var extra := frame.position.y - view.position.y
 		_draw_overhead(canvas, piece.atlas, wall, Rect2(0, -extra, w, extra), tint)
 		canvas.draw_texture_rect_region(piece.atlas, Rect2(0, 0, w, -frame.position.y), wall, tint)
+		if tiled:
+			continue
 		for j in rows:
 			var back := j % 2 != 0
 			canvas.draw_set_transform(Vector2(x, h * (j + int(back))), 0.0, Vector2(sx, -1 if back else 1))
