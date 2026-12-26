@@ -1,7 +1,7 @@
 class_name TitleScreen
 extends CanvasLayer
 ## 选人界面(和 DNF 的角色选择一样): 游戏的入口场景(project.godot 的主场景)。
-## 一排角色栏(几个在职业表的 slots): 有角色的写着名字、职业、等级、经验、通关过几个地牢, 空的写着 EMPTY SLOT。
+## 角色栏按两列排，单击选择，双击已有角色直接开始。经验和通关数显示在名单下方。
 ## 选中了有角色的: GAME START(进游戏: 那边开局读档)、DELETE CHARACTER(先弹确认框——删了就找不回来, DNF 也是)、QUIT;
 ## 选中了空的: CREATE CHARACTER(起名 → 选基础职业 → 进游戏: 那边新建人物并存档)、QUIT。
 ## 按键: ← →(A D 也行)换角色栏, ↑ ↓(W S 也行)选按钮, Enter / J 确认, Esc 退出(确认框 / 创建角色开着的时候是取消), F2 换语言; 鼠标也能点。
@@ -13,25 +13,21 @@ extends CanvasLayer
 ## 选了"游戏开始" / 创建好了角色: 要进游戏了(launches 为 true 时接着换场景)
 signal play_requested
 
-const KEY := UiKit.KEY
-const TEXT := UiKit.TEXT
-const HINT := UiKit.HINT
 ## 进游戏换到哪个场景
 const MAIN_SCENE := "res://scenes/main.tscn"
 ## 这个场景自己(project.godot 的主场景): 游戏里返回角色选择时换回它(Game.return_to_title)
 const SCENE := "res://scenes/title.tscn"
 ## 游戏名在 project.godot 的哪一项
 const NAME_SETTING := "application/config/name"
-## 按钮多大 / 一个角色栏多大 / 创建角色时一个职业多大。角色栏 276 宽: 第三行("EXP 1,234 / 1,915 · 2 dungeons cleared")最长的写得下一行
-const BUTTON_SIZE := Vector2(260.0, 36.0)
-const CARD_SIZE := Vector2(276.0, 108.0)
+## 一屏两列四行。槽位数由职业表决定。
+const CARD_SIZE := Vector2(255.0, 82.0)
 const CLASS_CARD_SIZE := Vector2(236.0, 46.0)
 ## 创建角色时一排职业卡片一共这么宽(四张 236 的卡片 + 中间的缝), 卡片之间隔多少。基础职业超过四个卡片就变窄, 一排永远放得下
 ## (第五个基础职业是女战士, 再多下去按 236 宽会顶到屏幕两边); 头像照旧
 const CLASS_ROW_WIDTH := 968.0
 const CLASS_CARD_GAP := 8.0
 ## 职业卡片上头像多大(任务 44): 职业名下面
-const PORTRAIT_SIZE := Vector2(72.0, 90.0)
+const PORTRAIT_SIZE := Vector2(90.0, 154.0)
 
 ## 创建角色的面板走到哪一步了(没开着 / 起名 / 选职业)
 enum Step { NONE, NAME, CLASS }
@@ -40,15 +36,18 @@ enum Step { NONE, NAME, CLASS }
 var launches := true
 
 var _root: Control
-## 游戏名 / "SELECT CHARACTER" / 最下面那行操作提示
+var _stage: Control
 var _title: Label
+var _subtitle: Label
 var _heading: Label
 var _hint: Label
-## 角色栏: 每一栏是一张卡片(按钮: 鼠标停上去选中它, 点一下也一样), 里面三行字——名字 / 职业和等级 / 经验和通关
+var _hero_name: Label
+var _count: Label
+var _detail: Label
 var _cards: Array[Button] = []
+var _scroll: ScrollContainer
 var _card_name: Array[Label] = []
 var _card_level: Array[Label] = []
-var _card_detail: Array[Label] = []
 ## 选中的是第几个角色栏; 每一栏存档的摘要(SaveDB.summary_at), 空的 = 没有角色
 var _slot := 0
 var _summaries: Array = []
@@ -94,56 +93,92 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	# 贴图和人物分层。换档只重画人物，背景仍用皮肤里指定的场景。
 	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.06, 0.10)
+	bg.color = TitleArt.DARK
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
-	# 背景图(界面的皮肤 title_bg, 任务 44): 铺满屏幕、按比例裁到盖住; 没配就是上面那块深色
 	if SkinDB.title_bg() != "":
 		var picture := TextureRect.new()
 		picture.texture = Art.texture(SkinDB.title_bg())
-		picture.modulate = Color("acb1bb")
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		_root.add_child(picture)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	center.add_child(box)
-
-	_title = UiKit.label("", KEY, 40, box)
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	_stage = _surface(_root, Rect2(0, 0, 1280, 720))
+	_stage.draw.connect(_draw_stage)
+	_title = _caption(_root, Rect2(30, 8, 616, 83), TitleArt.LIGHT, 59)
+	_title.add_theme_font_override("font", TitleArt.serif())
 	_title.add_theme_constant_override("outline_size", 6)
-	_heading = UiKit.label("", HINT, 15, box)
-	_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.add_theme_color_override("font_shadow_color", TitleArt.DARK)
+	_title.add_theme_constant_override("shadow_offset_y", 4)
+	_subtitle = _caption(_root, Rect2(135, 88, 406, 32), TitleArt.LIGHT, 16)
+	_subtitle.add_theme_font_override("font", TitleArt.serif())
+	_hero_name = _caption(_root, Rect2(28, 576, 620, 55), TitleArt.PAPER, 29)
+	_hero_name.add_theme_font_override("font", TitleArt.serif())
+	_hero_name.add_theme_constant_override("outline_size", 5)
+	_hint = _caption(_root, Rect2(30, 675, 1220, 33), TitleArt.PAPER, 15)
 
-	# 角色栏: 一排, 几个在职业表里
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(row)
+	var panel := _surface(_root, TitleArt.PANEL)
+	panel.draw.connect(TitleArt.panel.bind(panel))
+	_heading = _caption(panel, Rect2(26, 10, 532, 46), TitleArt.LIGHT, 25)
+	_heading.add_theme_font_override("font", TitleArt.serif())
+	_count = _caption(panel, Rect2(472, 19, 79, 34), TitleArt.GOLD, 16)
+	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
+	# 表里超过八格时仍可向下滚动，键盘跟随所选格。
+	_scroll = ScrollContainer.new()
+	_scroll.position = Vector2(21, 80)
+	_scroll.size = Vector2(560, 370)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(_scroll)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 9)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	_scroll.add_child(margin)
+	margin.add_child(grid)
 	for i in JobDB.slots():
-		_cards.append(_build_slot_card(row, i))
+		_cards.append(_build_slot_card(grid, i))
 
-	var buttons := VBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
-	box.add_child(buttons)
-	_start = _button(buttons)
-	_delete = _button(buttons)
-	_quit = _button(buttons)
-
-	_hint = UiKit.label("", HINT, 12, box)
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_detail = _caption(panel, Rect2(20, 446, 544, 35), TitleArt.PAPER, 15)
+	_start = _button(panel, Rect2(47, 492, 490, 54), true)
+	_delete = _button(panel, Rect2(47, 554, 237, 33))
+	_quit = _button(panel, Rect2(300, 554, 237, 33))
 
 	_build_confirm()
 	_build_create()
 	refresh()
+
+func _draw_stage() -> void:
+	var cast: Array = RealmArt.find("title", "party").get("members", [])
+	TitleArt.stage(_stage, str(_summary.get("class", "")), cast)
+
+static func _surface(parent: Control, rect: Rect2) -> Control:
+	var area := Control.new()
+	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	area.position = rect.position
+	area.size = rect.size
+	parent.add_child(area)
+	return area
+
+static func _caption(parent: Control, rect: Rect2, color: Color, px: int) -> Label:
+	var label := UiKit.label("", color, px)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.position = rect.position
+	label.size = rect.size
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.add_theme_color_override("font_outline_color", Color("110f1a", 0.92))
+	label.add_theme_constant_override("outline_size", 3)
+	parent.add_child(label)
+	return label
 
 # ---------------------------------------------------------------- 输入
 func _unhandled_input(event: InputEvent) -> void:
@@ -223,16 +258,21 @@ func _hover(b: Button) -> void:
 		_selected = i
 		_paint()
 
-## 鼠标停在一个角色栏上: 选中它
-func _hover_slot(i: int) -> void:
-	if i != _slot:
-		_select_slot(i)
-
-## 点了一个角色栏: 空的开始创建角色
+## 移动鼠标经过别的格子时，不改变实际要进入或删除的角色。
 func _press_slot(i: int) -> void:
-	_hover_slot(i)
+	if i == _slot:
+		_selected = 0
+		_paint()
+	else:
+		_select_slot(i)
 	if _summary.is_empty():
 		_open_create()
+
+func _slot_input(event: InputEvent, i: int) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
+		if i == _slot and not _summary.is_empty() and not _create.visible and not _confirm.visible:
+			_cards[i].accept_event()
+			_play()
 
 # ---------------------------------------------------------------- 删除角色
 ## 弹确认框
@@ -243,7 +283,7 @@ func _open_confirm() -> void:
 func _close_confirm() -> void:
 	_confirm.visible = false
 
-## 真的删了: 选中的这群栏位的存档文件删掉, 角色栏变成空的(创建角色), 选中的回到第一个按钮
+## 真的删了: 只删除选中的栏位文件, 角色栏变成空的(创建角色), 选中的回到第一个按钮
 func _delete_now() -> void:
 	_confirm.visible = false
 	SaveDB.erase()
@@ -372,8 +412,15 @@ func _show_slot() -> void:
 	_delete.visible = has
 	_quit.text = I18n.t("QUIT")
 	_selected = clampi(_selected, 0, maxi(_shown().size() - 1, 0))
+	_quit.position.x = 300.0 if has else 174.0
+	_hero_name.text = _character_name() if has else ""
+	_detail.text = slot_detail_at(_slot)
+	_count.text = "%d / %d" % [_summaries.size() - _summaries.count({}), _summaries.size()]
 	for i in _summaries.size():
 		_write_slot(i)
+	_stage.queue_redraw()
+	if _cards.size() > 8:
+		_scroll.ensure_control_visible.call_deferred(_cards[_slot])
 	if _confirm.visible:
 		_write_confirm()
 	_paint()
@@ -389,7 +436,13 @@ func retranslate() -> void:
 
 ## 游戏名、标题、角色栏、按钮、操作提示(已翻译)
 func _write_texts() -> void:
-	_title.text = str(ProjectSettings.get_setting(NAME_SETTING, ""))
+	var game_name := str(ProjectSettings.get_setting(NAME_SETTING, ""))
+	if game_name == "Sword and Magic":
+		_title.text = I18n.t("Sword and Magic")
+	else:
+		_title.text = I18n.t(game_name)
+	_title.add_theme_font_size_override("font_size", 59 if I18n.current() == "zh_CN" else 47)
+	_subtitle.text = game_name.to_upper() if _title.text != game_name else I18n.t("Bell Cloister").to_upper()
 	_heading.text = I18n.t("SELECT CHARACTER")
 	_show_slot()
 	_write_hint()
@@ -403,18 +456,18 @@ func _write_hint() -> void:
 	else:
 		_hint.text = I18n.f("%s / %s  select      %s  confirm      %s  quit      %s  language", keys)
 
-## 第 i 个角色栏的三行字: 有角色 = 名字(不翻译)/ 职业和等级 / 经验和通关; 空的 = EMPTY SLOT, 选中的那一栏多一句怎么开始
+## 卡片保留名字、职业和等级。名字长时只缩略卡片上的文字，左侧与确认框仍显示全名。
 func _write_slot(i: int) -> void:
 	var s: Dictionary = _summaries[i]
+	_card_name[i].position.y = 25 if s.is_empty() else 11
+	_cards[i].tooltip_text = "" if s.is_empty() else I18n.t("Double-click to enter the game.")
 	if s.is_empty():
 		_card_name[i].text = I18n.t("EMPTY SLOT")
 		_card_level[i].text = ""
-		_card_detail[i].text = I18n.t("Create a character to start playing.") if i == _slot else ""
 	else:
 		_card_name[i].text = str(s["name"])
 		var job := JobDB.def(str(s["class"]))
 		_card_level[i].text = "%s  ·  Lv.%d" % [I18n.t(job.display_name) if job != null else str(s["class"]), int(s["level"])]
-		_card_detail[i].text = _progress_text(s)
 
 ## 现在选中的这个角色叫什么(没有角色 / 旧的存档没写名字: 默认名)
 func _character_name() -> String:
@@ -427,7 +480,7 @@ func _progress_text(s: Dictionary) -> String:
 		exp_text = I18n.f("EXP %s / %s", [I18n.num(int(s["exp"])), I18n.num(int(s["next"]))])
 	return "%s      ·      %s" % [exp_text, I18n.n("%d dungeon cleared", "%d dungeons cleared", int(s["cleared"]), [int(s["cleared"])])]
 
-## 现在显示着的按钮, 从上到下
+## 键盘选择顺序：主操作、删除（已有角色）、退出
 func _shown() -> Array[Button]:
 	var result: Array[Button] = []
 	for b: Button in [_start, _delete, _quit]:
@@ -435,14 +488,18 @@ func _shown() -> Array[Button]:
 			result.append(b)
 	return result
 
-## 选中的那个按钮画成金的(字和边), 别的恢复; 选中的角色栏也是
+## 下方操作与名单分别高亮，选中空格时没有删除按钮。
 func _paint() -> void:
 	var shown := _shown()
 	for i in shown.size():
-		_style(shown[i], i == _selected)
+		var b := shown[i]
+		b.add_theme_color_override("font_color", TitleArt.LIGHT if i == _selected else TitleArt.PAPER)
+		b.add_theme_color_override("font_hover_color", TitleArt.LIGHT)
+		b.get_child(0).queue_redraw()
 	for i in _cards.size():
-		_card_style(_cards[i], i == _slot)
-		_card_name[i].add_theme_color_override("font_color", KEY if i == _slot else TEXT)
+		var color := TitleArt.DIM if _summaries[i].is_empty() else TitleArt.PAPER
+		_card_name[i].add_theme_color_override("font_color", TitleArt.LIGHT if i == _slot else color)
+		_cards[i].queue_redraw()
 
 ## 创建角色的面板里的字(已翻译), 按走到的那一步写
 func _write_create() -> void:
@@ -487,7 +544,7 @@ func slot_level_text() -> String:
 	return _card_level[_slot].text
 
 func slot_detail_text() -> String:
-	return _card_detail[_slot].text
+	return _detail.text
 
 func slot_count() -> int:
 	return _cards.size()
@@ -503,7 +560,9 @@ func slot_level_at(i: int) -> String:
 	return _card_level[i].text
 
 func slot_detail_at(i: int) -> String:
-	return _card_detail[i].text
+	if _summaries[i].is_empty():
+		return I18n.t("Create a character to start playing.") if i == _slot else ""
+	return _progress_text(_summaries[i])
 
 func slot_card(i: int) -> Control:
 	return _cards[i]
@@ -604,51 +663,63 @@ func create_cancel_button() -> Button:
 	return _create_cancel
 
 # ---------------------------------------------------------------- 构建
-## 一排按钮: 一样的尺寸、居中; 鼠标停上去就选中它, 点一下等于按它
-func _button(parent: Container) -> Button:
+## 按钮文字使用原生 Button。装饰在按钮下层，悬停和按下时一起刷新。
+func _button(parent: Control, rect: Rect2, primary := false) -> Button:
 	var b := UiKit.button("")
-	b.custom_minimum_size = BUTTON_SIZE
-	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.position = rect.position
+	b.size = rect.size
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_size_override("font_size", 21 if primary else 14)
+	if primary:
+		b.add_theme_font_override("font", TitleArt.serif())
+	for state: String in ["normal", "hover", "focus", "pressed"]:
+		b.add_theme_stylebox_override(state, BattleTrim.empty_panel())
 	b.mouse_entered.connect(_hover.bind(b))
 	b.pressed.connect(_activate.bind(b))
 	parent.add_child(b)
+	var art := _surface(b, Rect2(Vector2.ZERO, b.size))
+	art.show_behind_parent = true
+	art.draw.connect(_draw_action.bind(art, b, primary))
+	b.mouse_entered.connect(art.queue_redraw)
+	b.mouse_exited.connect(art.queue_redraw)
+	b.button_down.connect(art.queue_redraw)
+	b.button_up.connect(art.queue_redraw)
 	return b
 
-## 选中的按钮: 金字 + 金边; 没选中的: 白字 + 淡边
-func _style(b: Button, on: bool) -> void:
-	b.add_theme_color_override("font_color", KEY if on else TEXT)
-	b.add_theme_color_override("font_hover_color", KEY)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("112738", 0.95)
-	sb.set_corner_radius_all(6)
-	sb.set_border_width_all(1)
-	sb.border_color = KEY if on else Color(1.0, 1.0, 1.0, 0.14)
-	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		b.add_theme_stylebox_override(state, sb)
+func _draw_action(art: Control, button: Button, primary: bool) -> void:
+	TitleArt.action(art, button, primary, _shown()[_selected] == button)
 
-## 一张卡片(角色栏 / 创建角色时的职业)的样子: 选中的金边粗一圈; 鼠标停上去底色亮一点
+func _build_slot_card(parent: Container, index: int) -> Button:
+	var card := UiKit.button("")
+	card.custom_minimum_size = CARD_SIZE
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for state: String in ["normal", "hover", "focus", "pressed"]:
+		card.add_theme_stylebox_override(state, BattleTrim.empty_panel())
+	card.pressed.connect(_press_slot.bind(index))
+	card.gui_input.connect(_slot_input.bind(index))
+	card.draw.connect(_draw_slot.bind(card, index))
+	parent.add_child(card)
+	var label := _caption(card, Rect2(81, 11, 135, 31), TitleArt.PAPER, 17)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_card_name.append(label)
+	var level := _caption(card, Rect2(81, 41, 165, 27), TitleArt.GOLD, 13)
+	level.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_card_level.append(level)
+	return card
+
+func _draw_slot(card: Button, index: int) -> void:
+	TitleArt.slot(card, index + 1, str(_summaries[index].get("class", "")), index == _slot)
+
+## 创建角色时的职业卡片的样子: 选中的金边粗一圈; 鼠标停上去底色亮一点
 func _card_style(card: Button, on: bool) -> void:
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color("284256", 0.97) if state == "hover" else Color("112332", 0.94)
-		sb.set_corner_radius_all(8)
+		sb.bg_color = Color("563323") if on else Color("374158") if state == "hover" else Color("20293d")
+		sb.set_corner_radius_all(5)
 		sb.set_border_width_all(2 if on else 1)
-		sb.border_color = KEY if on else Color(1.0, 1.0, 1.0, 0.16)
+		sb.border_color = TitleArt.GOLD if on else Color("726450")
 		card.add_theme_stylebox_override(state, sb)
-
-## 一个角色栏: 名字 / 职业和等级 / 经验和通关三行
-func _build_slot_card(parent: Container, index: int) -> Button:
-	var card := _new_card(parent, CARD_SIZE)
-	card.mouse_entered.connect(_hover_slot.bind(index))
-	card.pressed.connect(_press_slot.bind(index))
-	var box: Container = card.get_child(0).get_child(0)
-	_card_name.append(UiKit.label("", TEXT, 17, box))
-	_card_level.append(UiKit.label("", KEY, 15, box))
-	var detail := UiKit.label("", HINT, 12, box)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail.custom_minimum_size = Vector2(CARD_SIZE.x - 24.0, 0.0)
-	_card_detail.append(detail)
-	return card
 
 ## count 个基础职业时一张职业卡片多宽: 不超过四个是 CLASS_CARD_SIZE.x, 再多就变窄到一排放得下(CLASS_ROW_WIDTH)
 static func _class_card_width(count: int) -> float:
@@ -663,7 +734,9 @@ func _build_class_card(parent: Container, index: int, width: float) -> Button:
 	card.pressed.connect(_choose.bind(index))
 	card.mouse_entered.connect(_choose.bind(index))
 	var box: Container = card.get_child(0).get_child(0)
-	UiKit.label("", KEY, 17, box)
+	var label := UiKit.label("", TitleArt.LIGHT, 18, box)
+	label.add_theme_font_override("font", TitleArt.serif())
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var portrait: Texture2D = JobDB.base_classes()[index].portrait
 	if portrait != null:
 		# 头像印在职业名下面: 卡片跟着长高(职业名那一行的高度 + 头像的), 不然头像画到卡片外面、压住下面选中的职业的说明
@@ -718,7 +791,7 @@ func _dialog() -> Array:
 	layer.visible = false
 	add_child(layer)
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.7)
+	dim.color = Color("060b17", 0.68)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(dim)
@@ -726,34 +799,60 @@ func _dialog() -> Array:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiKit.panel_style(Color.TRANSPARENT, true))
+	panel.add_theme_stylebox_override("panel", BattleTrim.empty_panel(34, 13, 34, 21))
+	panel.draw.connect(TitleArt.panel.bind(panel))
 	center.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 13)
 	panel.add_child(box)
 	return [layer, box]
+
+func _dialog_heading(box: Container) -> Label:
+	var heading := UiKit.label("", TitleArt.LIGHT, 24, box)
+	heading.add_theme_font_override("font", TitleArt.serif())
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.custom_minimum_size.y = 58
+	return heading
+
+func _dialog_button(main := false) -> Button:
+	var button := UiKit.button("")
+	button.custom_minimum_size = Vector2(134, 40)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_color_override("font_color", TitleArt.PAPER)
+	for state: String in ["normal", "hover", "pressed"]:
+		var style := StyleBoxFlat.new()
+		style.set_corner_radius_all(4)
+		style.set_border_width_all(1)
+		style.border_color = TitleArt.LIGHT if state == "hover" else TitleArt.GOLD if main else Color("887559")
+		var base := Color("8d3426") if main else Color("252e40")
+		style.bg_color = base.lightened(0.16) if state == "hover" else base.darkened(0.2) if state == "pressed" else base
+		button.add_theme_stylebox_override(state, style)
+	return button
 
 ## 删除角色的确认框: 中间一块面板写着是谁、删了找不回来, Delete / Cancel
 func _build_confirm() -> void:
 	var parts := _dialog()
 	_confirm = parts[0]
 	var box: Container = parts[1]
-	_confirm_title = UiKit.label("", TEXT, 18, box)
-	_confirm_line = UiKit.label("", HINT, 14, box)
-	_confirm_note = UiKit.label("", UiKit.BAD, 13, box)
+	_confirm_title = _dialog_heading(box)
+	_confirm_line = UiKit.label("", TitleArt.PAPER, 21, box)
+	_confirm_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_confirm_note = UiKit.label("", UiKit.BAD, 15, box)
+	_confirm_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_confirm_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_confirm_note.custom_minimum_size = Vector2(320.0, 0.0)
+	_confirm_note.custom_minimum_size = Vector2(390.0, 0.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
-	_confirm_yes = UiKit.button("")
+	_confirm_yes = _dialog_button(true)
 	_confirm_yes.pressed.connect(_delete_now)
 	row.add_child(_confirm_yes)
-	_confirm_no = UiKit.button("")
+	_confirm_no = _dialog_button()
 	_confirm_no.pressed.connect(_close_confirm)
 	row.add_child(_confirm_no)
-	_confirm_hint = UiKit.label("", HINT, 12, box)
+	_confirm_hint = UiKit.label("", TitleArt.DIM, 13, box)
 	_confirm_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 ## 创建角色的面板: 起名(一行说明 + 输入框 + 一行小字), 选基础职业(一排卡片 + 选中的那个的说明), 最下面 Back / OK / Cancel 和按键提示
@@ -761,21 +860,30 @@ func _build_create() -> void:
 	var parts := _dialog()
 	_create = parts[0]
 	var box: Container = parts[1]
-	_create_title = UiKit.label("", TEXT, 18, box)
-	_create_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_create_title = _dialog_heading(box)
 	# 第一步: 起名
-	_name_label = UiKit.label("", HINT, 14, box)
+	_name_label = UiKit.label("", TitleArt.PAPER, 16, box)
 	_name = LineEdit.new()
 	_name.max_length = JobDB.name_max()
-	_name.custom_minimum_size = Vector2(340.0, 36.0)
+	_name.custom_minimum_size = Vector2(416, 46)
+	var field := StyleBoxFlat.new()
+	field.bg_color = Color("0a1020")
+	field.set_corner_radius_all(4)
+	field.set_border_width_all(1)
+	field.border_color = TitleArt.GOLD
+	field.content_margin_left = 14
+	field.content_margin_right = 14
+	_name.add_theme_stylebox_override("normal", field)
+	_name.add_theme_stylebox_override("focus", BattleTrim.empty_panel())
 	_name.add_theme_font_size_override("font_size", 18)
-	_name.add_theme_color_override("font_color", TEXT)
+	_name.add_theme_color_override("font_color", TitleArt.PAPER)
 	_name.text_submitted.connect(func(_text: String) -> void: _name_done())
 	_name.gui_input.connect(_name_key)
 	box.add_child(_name)
-	_name_note = UiKit.label("", HINT, 12, box)
+	_name_note = UiKit.label("", TitleArt.DIM, 14, box)
 	# 第二步: 选基础职业
-	_class_label = UiKit.label("", HINT, 14, box)
+	_class_label = UiKit.label("", TitleArt.DIM, 15, box)
+	_class_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_class_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_class_label.custom_minimum_size = Vector2(360.0, 0.0)
 	_class_row = HBoxContainer.new()
@@ -785,22 +893,23 @@ func _build_create() -> void:
 	# 基础职业不超过四个, 卡片就是 CLASS_CARD_SIZE 那么宽; 再多就一起变窄, 一排还是 CLASS_ROW_WIDTH 宽
 	for i in JobDB.base_classes().size():
 		_class_cards.append(_build_class_card(_class_row, i, _class_card_width(JobDB.base_classes().size())))
-	_class_desc = UiKit.label("", HINT, 13, box)
+	_class_desc = UiKit.label("", TitleArt.PAPER, 16, box)
+	_class_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_class_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_class_desc.custom_minimum_size = Vector2(480.0, 0.0)
+	_class_desc.custom_minimum_size = Vector2(480, 75)
 	# 最下面: Back, OK / Create, Cancel 和按键提示
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
-	_create_back = UiKit.button("")
+	_create_back = _dialog_button()
 	_create_back.pressed.connect(_create_back_step)
 	row.add_child(_create_back)
-	_create_ok = UiKit.button("")
+	_create_ok = _dialog_button(true)
 	_create_ok.pressed.connect(_create_next)
 	row.add_child(_create_ok)
-	_create_cancel = UiKit.button("")
+	_create_cancel = _dialog_button()
 	_create_cancel.pressed.connect(_close_create)
 	row.add_child(_create_cancel)
-	_create_hint = UiKit.label("", HINT, 12, box)
+	_create_hint = UiKit.label("", TitleArt.DIM, 13, box)
 	_create_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

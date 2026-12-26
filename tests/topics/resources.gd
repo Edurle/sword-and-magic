@@ -1605,7 +1605,7 @@ func _themed_count(node: Node, theme: Theme) -> int:
 func _test_ui_skin() -> void:
 	SkinDB.ensure_loaded()
 	_check(SkinDB.errors.is_empty() and SkinDB.cursor() == "res://assets/ui/skin/cursor.png" and SkinDB.cursor_hotspot() == Vector2.ZERO
-		and SkinDB.title_bg() == "res://assets/atlas/evening.tres" and SkinDB.font() == null and SkinDB.font_size() == SkinDB.DEFAULT_FONT_SIZE
+		and SkinDB.title_bg() == "res://assets/atlas/cloister.png" and SkinDB.font() == null and SkinDB.font_size() == SkinDB.DEFAULT_FONT_SIZE
 		and SkinDB.patch("panel").is_empty() and SkinDB.patch("button").is_empty() and SkinDB.bar("hp") == null and SkinDB.bar("nope") == null,
 		"SKIN CONFIG: ui_skin.json loads without errors - only the mouse cursor and the title screen's backdrop are written in it; everything else stays as the engine draws it")
 	SkinDB._reset()
@@ -1830,7 +1830,7 @@ func _test_drops_art() -> void:
 	SkinDB._loaded = true
 	UiKit.install_skin(get_tree())
 	title = await _spawn_title()
-	_check(bad_portrait and title.class_portrait(0) == null and _picture_showing(title, "res://assets/atlas/evening.tres") == null,
+	_check(bad_portrait and title.class_portrait(0) == null and _picture_showing(title, "res://assets/atlas/cloister.png") == null,
 		"ITEM ART: a portrait that cannot be read is reported and the card is left with its name only; with no backdrop in the skin the screen keeps its dark ground")
 	title.queue_free()
 	await _step(1)

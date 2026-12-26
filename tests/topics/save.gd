@@ -558,6 +558,47 @@ func _test_save_slots() -> void:
 	_check(back.exp == 10 and back.level == first_level and back.player_name == "PLAYER" and back.class_id == "swordsman" \
 		and back.special_gauge().name == "Battle Aura" and SaveDB.errors.is_empty(), "SLOTS: starting on the first slot loads the first character - level, exp, name and class")
 	await _drop(main)
+	# 补齐原来的四个角色，按旧文件名留一份原样。写满新栏位后再逐个删掉。
+	for n in [3, 4]:
+		SaveDB.slot = str(n)
+		var data := _sample_save()
+		data.player.name = "Old%d" % n
+		SaveDB.write(data)
+	var original: Array[PackedByteArray] = []
+	for n in range(1, 5):
+		original.append(FileAccess.get_file_as_bytes("%s/character_%d.json" % [SaveDB.dir, n]))
+	var fresh := true
+	for n in range(5, 9):
+		SaveDB.slot = str(n)
+		fresh = fresh and not SaveDB.exists() and SaveDB.path() == "%s/character_%d.json" % [SaveDB.dir, n]
+		var data := _sample_save()
+		data.player.name = "New%d" % n
+		data.player.exp = n
+		SaveDB.write(data)
+	_check(fresh, "SLOTS: slots five through eight have new paths alongside the original four")
+	var names := ["PLAYER", "Ada", "Old3", "Old4", "New5", "New6", "New7", "New8"]
+	var independent := true
+	for i in names.size():
+		var summary := SaveDB.summary_at(str(i + 1))
+		independent = independent and summary.get("name") == names[i] and SaveDB.slot == "8"
+	_check(independent, "SLOTS: all eight files can be read without moving the active slot")
+	main = await _spawn_saved()
+	_check(_player(main).player_name == "New8" and _player(main).exp == 8, "SLOTS: the main scene resumes slot eight with its own progress")
+	await _drop(main)
+	var erased := true
+	for n in range(5, 9):
+		SaveDB.slot = str(n)
+		SaveDB.erase()
+		erased = erased and not SaveDB.exists() and (n == 8 or SaveDB.summary_at(str(n + 1)).get("name") == names[n])
+	_check(erased, "SLOTS: deleting a new slot cannot remove the next one")
+	var intact := true
+	for n in range(1, 5):
+		var bytes := FileAccess.get_file_as_bytes("%s/character_%d.json" % [SaveDB.dir, n])
+		intact = intact and not bytes.is_empty() and bytes == original[n - 1]
+	_check(intact, "SLOTS: writes, loading and deletion in slots 5-8 keep all four existing saves byte for byte")
+	for n in [3, 4]:
+		SaveDB.slot = str(n)
+		SaveDB.erase()
 	# 删掉第 2 栏: 别的不动
 	SaveDB.slot = "2"
 	SaveDB.erase()
@@ -565,7 +606,7 @@ func _test_save_slots() -> void:
 	SaveDB.slot = "1"
 	_wipe_save()
 
-## 选人界面: 一排角色栏(几个在职业表里), 没有角色 / 有角色两种样子, 键盘和鼠标, 创建角色(起名 → 选职业 → 交给游戏建人物), 删除角色的确认框, 换语言
+## 选人界面: 角色栏(几个在职业表里), 没有角色 / 有角色两种样子, 键盘和鼠标, 创建角色(起名 → 选职业 → 交给游戏建人物), 删除角色的确认框, 换语言
 func _test_title_screen() -> void:
 	_check(str(ProjectSettings.get_setting("application/run/main_scene", "")) == "res://scenes/title.tscn" and TitleScreen.MAIN_SCENE == "res://scenes/main.tscn",
 		"TITLE: the game starts on the character select, which hands over to the main scene")
@@ -574,25 +615,30 @@ func _test_title_screen() -> void:
 	plain.free()
 	var keys := [SkillDB.action_key("move_up"), SkillDB.action_key("move_down"), SkillDB.action_key("ui_accept"), SkillDB.action_key("ui_cancel"), SkillDB.action_key("switch_language")]
 	var slot_keys := [SkillDB.action_key("move_left"), SkillDB.action_key("move_right")]
-	# 一排角色栏都清空(测试别处只用第 1 栏, 这里一排都要看)
+	# 清空全部角色栏，避免上一次测试留下存档
 	for i in JobDB.slots():
 		SaveDB.slot = str(i + 1)
 		SaveDB.erase()
 	SaveDB.slot = "1"
 
-	# ---- 没有角色: 一排空的角色栏, 创建角色 / 退出游戏
+	# ---- 没有角色: 空的角色栏, 创建角色 / 退出游戏
 	var title := await _spawn_title()
 	await _step(2)
-	_check(title.title_text() == "Sword and Magic" and title.heading_text() == "SELECT CHARACTER" and title.slot_count() == JobDB.slots() and JobDB.slots() == 4 and title.slot() == 0 \
+	_check(title.title_text() == "Sword and Magic" and title.heading_text() == "SELECT CHARACTER" and title.slot_count() == JobDB.slots() and JobDB.slots() == 8 and title.slot() == 0 \
 		and title.slot_name_text() == "EMPTY SLOT" and title.slot_level_text() == "" and title.slot_detail_text() == "Create a character to start playing." \
-		and title.slot_name_at(3) == "EMPTY SLOT" and title.slot_detail_at(3) == "", "TITLE: with no save there is a row of four empty slots; the selected one says how to start")
-	var row_ok := true
-	var prev := Rect2()
+		and title.slot_name_at(7) == "EMPTY SLOT" and title.slot_detail_at(7) == "", "TITLE: all eight slots start empty and the selected one says how to start")
+	var layout_ok := true
+	var screen := Rect2(0, 0, 1280, 720)
 	for i in title.slot_count():
-		var r: Rect2 = title.slot_card(i).get_global_rect()
-		row_ok = row_ok and r.size.x > 100.0 and r.position.x >= 0.0 and r.end.x <= 1280.0 and (i == 0 or r.position.x >= prev.end.x) and (i == 0 or r.position.y == prev.position.y)
-		prev = r
-	_check(row_ok, "TITLE: the slots sit side by side on one row, inside the screen")
+		var r := title.slot_card(i).get_global_rect()
+		layout_ok = layout_ok and title.slot_card(i).is_visible_in_tree() and r.size.x > 100.0 and r.size.y >= 40.0 and screen.encloses(r)
+		if i % 2 == 1:
+			var left := title.slot_card(i - 1).get_global_rect()
+			layout_ok = layout_ok and r.position.x >= left.end.x and r.position.y == left.position.y
+		if i >= 2:
+			var above := title.slot_card(i - 2).get_global_rect()
+			layout_ok = layout_ok and r.position.y >= above.end.y and r.position.x == above.position.x
+	_check(layout_ok, "TITLE: eight clickable slots in two columns and four rows, on screen and not overlapping")
 	_check(title.start_text() == "CREATE CHARACTER" and not title.delete_button().visible and title.quit_text() == "QUIT" and title._shown().size() == 2 and title.selected() == 0,
 		"TITLE: with no save the buttons are Create Character and Quit, the first one selected")
 	_check(title.hint_text() == "%s / %s  slot      %s / %s  select      %s  confirm      %s  quit      %s  language" % [slot_keys[0], slot_keys[1], keys[0], keys[1], keys[2], keys[3], keys[4]],
@@ -608,7 +654,12 @@ func _test_title_screen() -> void:
 		"TITLE: D / right moves to the next slot (SaveDB.slot follows); only the selected empty slot carries the hint")
 	await _press("move_left")
 	await _press("move_left")
-	_check(title.slot() == 3 and SaveDB.slot == "4", "TITLE: left wraps around to the last slot")
+	_check(title.slot() == 7 and SaveDB.slot == "8", "TITLE: left wraps around to the last slot")
+	var reachable := true
+	for i in 8:
+		await _press("move_right")
+		reachable = reachable and title.slot() == i and SaveDB.slot == str(i + 1)
+	_check(reachable, "TITLE: right wraps back to one and reaches every slot across all four rows")
 
 	# ---- 创建角色: 起名 → 选职业 → 交给游戏建人物
 	await _press("ui_accept")
@@ -732,11 +783,11 @@ func _test_title_screen() -> void:
 		and title.slot_detail_text() == "EXP 45 / %d      ·      2 dungeons cleared" % CharacterDB.exp_to_next(5), "TITLE: each slot shows its character's name, class, level, exp and clears")
 	var before_slot: int = asked[0]
 	await _mouse_move(title.slot_card(3).get_global_rect().get_center())
-	_check(title.slot() == 3 and SaveDB.slot == "4" and title.slot_name_text() == "Shop" and title.start_text() == "GAME START",
-		"TITLE: the mouse hovering a slot selects it - SaveDB.slot follows (the fourth slot is \"4\"), its character's buttons are shown")
+	_check(title.slot() == 0 and SaveDB.slot == "1" and title.slot_name_text() == "PLAYER",
+		"TITLE: moving the mouse across another slot leaves the selected character alone")
 	await _mouse_click(title.slot_card(3).get_global_rect().get_center())
-	_check(title.slot() == 3 and not title.create_open() and asked[0] == before_slot,
-		"TITLE: clicking a slot that has a character only selects it - it neither starts creating one nor enters the game")
+	_check(title.slot() == 3 and SaveDB.slot == "4" and title.slot_name_text() == "Shop" and title.start_text() == "GAME START"
+		and not title.create_open() and asked[0] == before_slot, "TITLE: one click selects a saved character without starting the game")
 	await _mouse_click(title.slot_card(0).get_global_rect().get_center())
 	_check(title.slot() == 0 and SaveDB.slot == "1" and title.slot_name_text() == "PLAYER", "TITLE: clicking another slot selects that one")
 	await _mouse_move(Vector2(30.0, 700.0))
@@ -848,6 +899,34 @@ func _test_title_screen() -> void:
 		"TITLE: a character at the level cap shows EXP MAX instead of a next level")
 	SaveDB.erase()
 
+	# ---- 最后一栏: 点击创建，实际进游戏后回到选人界面，取消删除再删除，原来第 4 栏不变。
+	await _mouse_click(title.slot_card(7).get_global_rect().get_center())
+	_check(title.create_open() and title.slot() == 7 and SaveDB.slot == "8", "TITLE: clicking the last empty slot begins creation in slot eight")
+	await _mouse_move(Vector2(30.0, 700.0))
+	title.name_edit().text = "Ivy"
+	await _tap_key(KEY_ENTER, "")
+	await _press("move_left")
+	await _press("ui_accept")
+	_check(Game.new_name == "Ivy" and Game.new_class == "warrioress" and SaveDB.slot == "8", "TITLE: creation hands off the name and class in the last slot")
+	title.queue_free()
+	await get_tree().process_frame
+	main = await _spawn_saved()
+	await _drop(main)
+	title = await _spawn_title()
+	_check(title.slot() == 7 and title.slot_name_text() == "Ivy" and title.slot_name_at(3) == "Shop" and title.start_text() == "GAME START",
+		"TITLE: returning to character selection reselects slot eight, with slot four intact")
+	await _press("move_down")
+	await _press("ui_accept")
+	await _press("move_left")
+	_check(title.confirm_open() and title.confirm_line_text() == "Ivy  ·  Lv.1" and title.slot() == 7 and SaveDB.slot == "8",
+		"TITLE: the delete prompt in slot eight blocks switching the target")
+	await _press("ui_cancel")
+	_check(not title.confirm_open() and SaveDB.summary_at("8").get("name") == "Ivy", "TITLE: cancelling deletion keeps slot eight")
+	await _press("ui_accept")
+	await _press("ui_accept")
+	_check(not title.confirm_open() and not SaveDB.exists() and title.slot() == 7 and title.slot_name_text() == "EMPTY SLOT"
+		and SaveDB.summary_at("4").get("name") == "Shop", "TITLE: deleting slot eight keeps the earlier character and leaves slot eight selected")
+
 	# ---- 基础职业有三个以上的时候左右才分得出来(两个的时候两边都是"另一个"): 右 = 下一个, 到头绕回; 左 = 上一个
 	_use_classes({"classes": [{"id": "a", "name": "Alpha", "desc": "First"}, {"id": "b", "name": "Beta", "desc": "Second"}, {"id": "c", "name": "Gamma", "desc": "Third"}]})
 	title.queue_free()
@@ -873,7 +952,7 @@ func _test_title_screen() -> void:
 	_check(is_equal_approx((title.class_card(0) as Control).get_global_rect().size.x, TitleScreen.CLASS_CARD_SIZE.x), "TITLE: with no more than four base classes the cards keep their full width")
 	JobDB._reset()
 	JobDB.ensure_loaded()
-	_check(JobDB.errors.is_empty() and JobDB.slots() == 4 and JobDB.classes().size() == 10, "TITLE: the real class table loads again afterwards")
+	_check(JobDB.errors.is_empty() and JobDB.slots() == 8 and JobDB.classes().size() == 10, "TITLE: the real class table loads again afterwards")
 	title.queue_free()
 	await get_tree().process_frame
 	for i in JobDB.slots():

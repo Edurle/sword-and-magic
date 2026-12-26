@@ -783,8 +783,8 @@ func _test_jobs_config() -> void:
 	SkillDB.ensure_loaded()
 	var ids := _class_ids(JobDB.classes())
 	_check(JobDB.errors.is_empty() and ids == PackedStringArray(["swordsman", "blade_saint", "blade_god", "berserker", "blood_lord", "archer", "hawk_eye", "steamwright", "sorceress", "warrioress"])
-		and JobDB.slots() == 4 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and JobDB.has("swordsman") and not JobDB.has("nope") and JobDB.def("nope") == null,
-		"JOBS CONFIG: the class table loads without errors - ten test classes in the order of the table, 4 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
+		and JobDB.slots() == 8 and JobDB.name_max() == 12 and JobDB.default_name() == "PLAYER" and JobDB.has("swordsman") and not JobDB.has("nope") and JobDB.def("nope") == null,
+		"JOBS CONFIG: the class table loads without errors - ten test classes in the order of the table, 8 character slots, names up to 12 characters  [%s]" % str(JobDB.errors))
 	var base := JobDB.def("swordsman")
 	var saint := JobDB.def("blade_saint")
 	var god := JobDB.def("blade_god")

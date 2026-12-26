@@ -4,7 +4,7 @@ extends RefCounted
 ## 人物现在是什么职业、转职 / 觉醒的规则在 Player(class_id / advance_to); 技能属于哪个职业写在技能表(skills.json 的 class), 这里不认识技能。
 ##
 ## 配置文件的结构:
-##   {"slots": 4, "name": {"max": 12, "default": "PLAYER"}, "classes": [ {一档职业}, ... ]}
+##   {"slots": 8, "name": {"max": 12, "default": "PLAYER"}, "classes": [ {一档职业}, ... ]}
 ##     slots        可选: 选人界面有几个角色栏, >= 1 的整数, 不写 1
 ##     name         可选: 角色的名字。max = 最长几个字(>= 1 的整数, 不写 12); default = 新人物不写名字时叫什么(不写 "PLAYER")
 ##     classes      职业, 每一档一份:

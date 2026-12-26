@@ -1,5 +1,15 @@
 {
 	"enabled": true,
+	"title": {
+		"party": {
+			"members": [
+				{"id": "steamwright", "x": 547, "y": 564, "height": 361},
+				{"id": "archer", "x": 415, "y": 550, "height": 377},
+				{"id": "sorceress", "x": 155, "y": 573, "height": 394},
+				{"id": "warrioress", "x": 284, "y": 610, "height": 457}
+			]
+		}
+	},
 	"quest_lines": {
 		"slime_hunt": {
 			"offer": "My daughter is right here. Her shadow ran west with the flower cart! Three slimes wear lilies in the flowerpot. Chase them off and look for footprints.",
