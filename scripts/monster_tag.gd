@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 	var persistent := m.rank != Monster.Rank.NORMAL
 	if not Game.dev_mode and m.rank == Monster.Rank.BOSS and m.arena != null and m.arena.painting.get("compact_tag", false):
 		persistent = false
-	var shown := not m.is_dead() and not m.is_gone() and (persistent or _linger > 0.0 or hovered(m, m.get_global_mouse_position()) or not m.statuses().is_empty())
+	var shown := not m.is_dead() and not m.is_gone() and (persistent or m.poise_lost() > 0 or _linger > 0.0 or hovered(m, m.get_global_mouse_position()) or not m.statuses().is_empty())
 	_arrow_only = not shown and not m.is_dead() and not m.is_gone() and m.tactics != null and m.keep_distance > 0.0 and m.tactics.rules.team
 	visible = shown or _arrow_only
 	# 跟着包围盒的顶边走(被打飞时跟着精灵一起升高); 位置取整, 条的边不糊
@@ -78,8 +78,20 @@ func _process(delta: float) -> void:
 			global_position = (m._still.global_position - Vector2(0, m._still.texture.get_height() * m._still.scale.y + MARGIN + 6)).round()
 		var screen := get_canvas_transform()
 		var point := screen * global_position
-		if point.y < 36 and (screen * m.global_position).y > 0:
-			global_position = screen.affine_inverse() * Vector2(point.x, 36)
+		var floor_y := 36.0
+		if m.break_left() > 0.0:
+			# 回勾后怪常叠在人物身上。把处决提示让到身侧，并避开顶部的首领条。
+			var source := m.debuffs[SkillDB.Axe.MARK].source as Player
+			if is_instance_valid(source):
+				var hero := screen * source.global_position
+				var gap := point.x - hero.x
+				if absf(gap) < 116:
+					var side := signf(gap) if absf(gap) > 15 else float(source.facing)
+					point.x = clampf(hero.x + side * 116, 80, get_viewport_rect().size.x - 80)
+			floor_y = 110.0 if m.rank == Monster.Rank.BOSS else 84.0
+		if (screen * m.global_position).y > 0:
+			point.y = maxf(point.y, floor_y)
+			global_position = screen.affine_inverse() * point
 	queue_redraw()
 
 ## 鼠标(point, 世界坐标)是不是停在 m 身上: 包围盒放宽 HOVER_PAD
@@ -128,21 +140,41 @@ func _draw() -> void:
 	if m.tactics != null:
 		m.tactics.draw_order(self)
 	var font := UiKit.font()
-	var size: int = TEXT_SIZE[m.rank]
-	var text := text()
+	var broken := m.break_left() > 0.0
+	var size: int = 38 if broken else TEXT_SIZE[m.rank]
+	var text := I18n.f("%s  Execute", [SkillDB.action_key("heavy_attack")]) if broken else text()
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var baseline := Vector2(-w * 0.5, -TEXT_GAP)
+	if broken:
+		var banner := BattleTrim.bevel(Rect2(-w * 0.5 - 18, -59, w + 36, 52), 12)
+		draw_colored_polygon(banner, Color("631e1df7"))
+		BattleTrim.line(self, banner, YELLOW, 3)
 	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, Color(0, 0, 0, 0.9))
-	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color_of(m))
+	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, YELLOW if broken else color_of(m))
 	var bw: float = BAR_WIDTH[m.rank]
 	draw_hp_bar(self, Rect2(-bw * 0.5, 0.0, bw, bar_height(m.rank, m.hp_bars())), m, 1.0)
 	# 状态图标: 一排摆在生命条下面(整体居中); 鼠标停在怪身上时下面再写名字和还剩几秒
+	var y := bar_height(m.rank, m.hp_bars()) + CHIP_TOP
+	var lost := m.poise_lost()
+	if broken or lost > 0:
+		# 韧性格只在削韧后出现。破韧后同一位置改画金色的处决倒计时。
+		draw_rect(Rect2(-bw * 0.5 - 2, y - 3, bw + 4, 15), Color("261827"))
+		if broken:
+			var fraction := m.break_left() / float(m.debuffs[SkillDB.Axe.MARK].total)
+			draw_rect(Rect2(-bw * 0.5, y, bw * fraction, 9), YELLOW)
+		else:
+			var step := bw / m.poise_limit
+			for i in m.poise_limit:
+				var ink := Color("ffc68a") if i < m.poise_limit - lost else Color("64404a")
+				draw_rect(Rect2(-bw * 0.5 + i * step, y, step - 3, 9), ink)
+		y += 18.0
 	var statuses := m.statuses()
+	if broken:
+		statuses = statuses.filter(func(s: Dictionary) -> bool: return s.name != SkillDB.Axe.MARK)
 	if statuses.is_empty():
 		return
 	var total_w := float(statuses.size()) * CHIP + float(statuses.size() - 1) * CHIP_GAP
 	var x := -total_w * 0.5
-	var y := bar_height(m.rank, m.hp_bars()) + CHIP_TOP
 	for s in statuses:
 		StatusIcons.draw(self, Rect2(x, y, CHIP, CHIP), s)
 		x += CHIP + CHIP_GAP

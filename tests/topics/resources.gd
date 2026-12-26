@@ -1010,7 +1010,8 @@ func _clear_fx(main: Node2D) -> void:
 
 func _test_fx() -> void:
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 51 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 54 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
+		and FxDB.has("axe_split") and FxDB.has("rage_hook") and FxDB.has("rage_fault")
 		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 8 and FxDB.effect("hit").fps == 40.0
 		# 占位特效的图跟着人物放大: 配置里的 scale = 老的值 x k(写两位小数)
 		and FxDB.effect("hit").time == -1.0 and FxDB.effect("crit").fps == 36.0 and FxDB.effect("crit").scale == Vector2.ONE * 1.16
@@ -1253,7 +1254,7 @@ func _test_fx() -> void:
 		"FX: with swing, cast and break written in the table those replace the drawn slash (turned to the character's side), ring and debris")
 	FxDB._reset()
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 51 and FxDB.has("die"), "FX: the real table loads again after the probes")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 54 and FxDB.has("die"), "FX: the real table loads again after the probes")
 
 	# 其余几处: 人物挨打 / 死了、捡东西 / 捡金币、技能放不出来
 	Sound.reset()

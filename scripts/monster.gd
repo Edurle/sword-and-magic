@@ -152,6 +152,44 @@ var _buffs: Dictionary = {}
 var _buff_armor := false
 ## 自己的一只钟(秒, 每个物理帧走, 顿帧 / 受击里也走): 挨打 / 对方放技能的时刻按它记
 var _clock := 0.0
+
+## 单只怪物自己的韧性。脱战清空已削的格数，破韧后交给减益计时，不允许补刀刷新处决时间。
+var _wear := 0
+var _wear_until := 0.0
+var _wear_source: Player
+var poise_limit := 0
+
+func poise_lost() -> int:
+	return _wear if _clock < _wear_until and is_instance_valid(_wear_source) else 0
+
+func break_left() -> float:
+	return debuffs.get(SkillDB.Axe.MARK, {}).get("left", 0.0)
+
+func erode_poise(source: Player, move: AttackDef) -> void:
+	var axe := source.axe_rules()
+	if axe == null or move.poise <= 0 or is_dead() or break_left() > 0.0 or team == source.team:
+		return
+	poise_limit = axe.limits[rank]
+	_wear = (poise_lost() if _wear_source == source else 0) + move.poise
+	_wear_source = source
+	_wear_until = _clock + axe.reset
+	if _wear < poise_limit:
+		source.note_poise_hit(move, false)
+		return
+	_wear = 0
+	if not apply_debuff({"name": SkillDB.Axe.MARK, "time": axe.window, "stats": {}}, source):
+		return
+	source.note_poise_hit(move, true)
+	# 只延长已经产生的地面硬直，首领、霸体、浮空和倒地仍服从各自的受击规则。
+	if rank != Rank.BOSS and state == State.HURT and not has_super_armor() and not is_airborne():
+		hurt_timer = maxf(hurt_timer, axe.stagger)
+		knockback = Vector2.ZERO
+
+func reset(pos: Vector2) -> void:
+	super(pos)
+	_wear_source = null
+	_wear = 0
+	poise_limit = 0
 ## 最近一次挨了对方一下 / 对方放了技能是在钟上的什么时候; -INF = 还没有过
 var _hit_at := -INF
 var _cast_at := -INF

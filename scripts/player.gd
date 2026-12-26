@@ -17,6 +17,7 @@ extends Entity
 ## (见 _check_overheat / _tick_special)。泄压攻击消耗全部温度，不回施放资源，不按命中瞬间的冷热档改伤害。
 ## 战意(女战士的特殊能力条)涨满了之后是两段: 渴战 -> 虚弱(职业表那一块的 bloodthirst)。条涨满了当场进渴战: 伤害 / 攻速 / 移速按配置放大、打中一下吸血,
 ## 技能照常放得出来; 时间走完战意归 0、进虚弱(伤害和速度按配置缩小), 再走完回正常(见 _check_bloodthirst / _tick_special)。
+## 地面重击按住蓄力，松开出手。挑空和跳跃重击不参与。破韧后可提前输入一次地面重击追斩。
 ## 涨战意靠迎击和普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
 ## 魔法纹章(女巫师, 和 DNF 的职业专属状态一个意思): 职业表 classes.json 每一档的 sigils(JobDB.Sigils)——放出带属性的技能就得一枚这种属性的纹章,
 ## 每枚存在一段时间(见 gain_sigil / _tick_sigils); 身上每有一枚, 之后放的技能 MP 消耗就多百分之几(见 mp_cost);
@@ -230,6 +231,13 @@ var _starter_move := ""
 var _third_button := ""
 var _heavy_queued := false
 var _tap_shot: AttackDef
+## 从起手到出斧，保留这一招的攻速和场地。提前松开沿用普通重击的时间轴。
+var _axe_tap: AttackDef
+var _axe_blow: AttackDef
+var _axe_arena: Arena
+var _axe_hold := 0.0
+var _axe_link: AttackDef
+var _break_from: AttackDef
 ## 下劈时记住起跳所在的场地。换房后不能在新场地补上前一间的落地判定。
 var _plunge_arena: Arena
 var _steady_time := 0.0
@@ -537,6 +545,8 @@ func _timed(base: AttackDef) -> AttackDef:
 	def.lunge = base.lunge * attack_speed
 	def.speed = attack_speed
 	def.damage = roundi(base.damage * _basic_scale)
+	if axe_rules() != null and (base == _style.heavy or base == _style.finisher):
+		def.finish = _style.axe.finish
 	return def
 
 ## 打出去的伤害是原来的几倍(见 Hitbox.damage): 特殊能力条按档位给的那一个(条填了几成落在哪一档, 见 CharacterDB.Special.damage_scale),
@@ -740,7 +750,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var speed := _speed_of(def)
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
-		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix)
+		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix, is_bloodthirsty())
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -1383,6 +1393,11 @@ func _queue_inputs() -> void:
 		for i in SkillBook.SLOT_COUNT:
 			if Input.is_action_just_pressed("skill_%d" % (i + 1)):
 				_queue_skill("skill_%d" % (i + 1), i)
+	if can_pursue() and Input.is_action_just_pressed("heavy_attack"):
+		_queued_skill = null
+		_link_slot = -1
+		_attack_queued = false
+		_heavy_queued = true
 	if _in_basic_step():
 		if Input.is_action_just_pressed("jump"):
 			_queue_skill("jump")
@@ -1489,10 +1504,10 @@ func _is_ready(def: SkillDef) -> bool:
 ## 按现在的状态查, 不在状态切换的当时处理: 怪物打中人物是在 BattleSpace 里结算的(同一帧、人物自己的帧之后), 那一刻人物收不到通知
 func _use_queued() -> void:
 	if _heavy_queued:
-		if _in_basic_step() and (hitstop > 0.0 or attack_time < attack_def.cancel_from):
+		if (_in_basic_step() or can_pursue()) and (hitstop > 0.0 or attack_time < attack_def.cancel_from):
 			return
 		_heavy_queued = false
-		if _in_basic_step() or state in [State.IDLE, State.MOVE]:
+		if _in_basic_step() or can_pursue() or state in [State.IDLE, State.MOVE]:
 			_start_heavy()
 		return
 	if _queued_skill != null:
@@ -1518,6 +1533,10 @@ func _use_queued() -> void:
 func _attack_over() -> void:
 	if attack_def == null:
 		_counter_strike = null
+		_axe_tap = null
+		_axe_blow = null
+		_axe_link = null
+		_break_from = null
 	if not _in_basic_step() or not _attack_queued or _queued_skill != null:
 		_third_button = ""
 	if is_disabled() or is_dead():
@@ -1585,6 +1604,27 @@ func _start_step(step: int) -> void:
 	else:
 		start_attack(basic_combo[step])
 
+func axe_rules() -> SkillDB.Axe:
+	return _style.axe if _style != null else null
+
+## 削韧技能的末段命中可以接蓄力。破韧时可预按普通重击，仍走每名目标自己的距离与标记。
+func note_poise_hit(move: AttackDef, broken: bool) -> void:
+	if attack_def != move or _next_segment < _segments.size():
+		return
+	if broken or move.skill != "":
+		_axe_link = move
+	if broken:
+		_break_from = move
+
+func can_pursue() -> bool:
+	return _axe_link != null and attack_def == _axe_link and state == State.ATTACK and not is_airborne() and not input_locked and not is_disabled()
+
+## -1 表示没有蓄力，满蓄等待松手时固定在 1。
+func axe_charge() -> float:
+	if _axe_tap == null or (attack_def != _axe_tap and attack_def != _axe_blow) or input_locked:
+		return -1.0
+	return clampf(attack_time / _axe_blow.active_from, 0.0, 1.0)
+
 func _can_heavy() -> bool:
 	if _style == null or is_overheated() or input_locked:
 		return false
@@ -1592,9 +1632,15 @@ func _can_heavy() -> bool:
 
 ## 重击走原有出手、打断与判定。第二段后的专属收招也受连击保留时间限制。
 func _start_heavy() -> void:
-	if not _can_heavy() or (state == State.ATTACK and not _in_basic_step()):
+	var pursuit := can_pursue()
+	if not _can_heavy() or (state == State.ATTACK and not _in_basic_step() and not pursuit):
 		return
+	var execute := pursuit and attack_def == _break_from
 	var move := _style.heavy
+	_axe_link = null
+	_axe_tap = null
+	_axe_blow = null
+	_break_from = null
 	_tap_shot = null
 	if is_airborne():
 		move = _style.air_heavy
@@ -1612,13 +1658,49 @@ func _start_heavy() -> void:
 	_dash_hit = false
 	_attack_queued = false
 	_face_input()
+	var swing := _timed(move)
+	if move == _style.heavy and axe_rules() != null and not execute and Input.is_action_pressed("heavy_attack"):
+		_axe_tap = swing
+		_axe_blow = _timed(_style.axe.blow)
+		_axe_arena = arena
+		_axe_hold = 0.0
 	if state == State.ATTACK:
-		chain_attack(_timed(move))
+		chain_attack(swing)
 	else:
-		start_attack(_timed(move))
+		start_attack(swing)
+
+## 满蓄前松手不丢已经过的时间；满蓄后短暂持斧可以转身，超时自动劈下。
+## 返回 true 只暂停攻击时钟。受击、死亡和垂直运动仍由 Entity 处理。
+func _hold_axe(delta: float) -> bool:
+	if input_locked or arena != _axe_arena or axe_rules() == null:
+		cancel_attack()
+		velocity = Vector2.ZERO
+		_enter_state(State.JUMP if is_airborne() else State.IDLE)
+		return true
+	var held := Input.is_action_pressed("heavy_attack")
+	if not held and attack_time < _axe_blow.active_from:
+		attack_def = _axe_tap
+		_segments[0] = attack_def
+		attack_time = minf(attack_time, attack_def.active_from)
+		_axe_tap = null
+		return false
+	attack_def = _axe_blow
+	_segments[0] = attack_def
+	_face_input()
+	if attack_time + delta < attack_def.active_from:
+		return false
+	if held and _axe_hold < _style.axe.hold:
+		attack_time = attack_def.active_from
+		_axe_hold += delta
+		velocity = Vector2.ZERO
+		return true
+	_axe_tap = null
+	return false
 
 ## 转身不改变已离手的射线。松开重击或凝神跌破门槛时改为普通箭，保留已经拉弓的时间。
 func _tick_attack(delta: float) -> void:
+	if _axe_tap != null and (attack_def == _axe_tap or attack_def == _axe_blow) and _hold_axe(delta):
+		return
 	# 快落期间只走实体的垂直运动和地形碰撞。脚底真正着地后，再从零开始这次挥击。
 	if attack_def.plunge and _next_segment == 0:
 		if input_locked or arena != _plunge_arena:
@@ -1823,7 +1905,7 @@ func _tick_recovery() -> void:
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
 			_recover_press = true
-	if _link_slot >= 0 and _queued_skill != null:
+	if (_link_slot >= 0 and _queued_skill != null) or (_heavy_queued and can_pursue()):
 		return   # 这帧新按了合法接技，留给 _use_queued，左右键决定接招朝向
 	if attack_def != null and attack_def.strafe > 0.0 and is_zero_approx(Input.get_axis("move_left", "move_right")):
 		return   # 上下慢移本身不打断走射
@@ -1870,6 +1952,10 @@ func _sync_dash_anim() -> void:
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
+	_axe_tap = null
+	_axe_blow = null
+	_axe_link = null
+	_break_from = null
 	_counter_strike = null
 	_combo_step = -1
 	_combo_live = false

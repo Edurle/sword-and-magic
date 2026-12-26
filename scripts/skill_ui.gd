@@ -181,6 +181,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		_mouse = event.position
 
+static func _has_rage(hit: Dictionary) -> bool:
+	return not hit.get("rage", {}).is_empty()
+
 func _process(delta: float) -> void:
 	if book == null:
 		return
@@ -199,6 +202,7 @@ func _process(delta: float) -> void:
 		if player.can_link(view.skill):
 			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
 		view.link_state = state
+		view.raging = player.is_bloodthirsty() and view.skill.hits.any(_has_rage)
 		if view.skill.weaves.is_empty() or mix.is_empty():
 			view.weave_label = ""
 		else:
@@ -397,6 +401,7 @@ func _refresh() -> void:
 		view.skill = SkillDB.skill(id) if id != "" else null
 		view.rank = book.rank(id)
 		view.link_state = SkillSlot.Link.NONE
+		view.raging = false
 		if view.skill == null:
 			view.cooldown = 0
 			view.weave_label = ""
@@ -583,6 +588,15 @@ func _show_tooltip(view: SkillSlot) -> void:
 	var knock := SkillDB.knockdown_text(def, form) if preview else ""
 	if knock != "":
 		_row(I18n.t("Knockdown"), knock, UiKit.TEXT)
+	# 每招可有多段。按实际有削韧或变招配置的段展示。
+	for hit in def.hits:
+		if hit.get("poise", 0) > 0:
+			_row(I18n.t("Poise damage"), I18n.num(hit.poise), UiKit.KEY)
+		if _has_rage(hit):
+			var hook: bool = hit.rage.get("hook", hit.get("hook", false))
+			var count := I18n.num(hit.rage.poise)
+			var detail := I18n.f("Wide pull · %s poise", [count]) if hook else I18n.f("Wide strike · %s poise", [count])
+			_row(I18n.t("Bloodthirst"), detail, UiKit.KEY)
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
 	if def.super_armor:
 		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)

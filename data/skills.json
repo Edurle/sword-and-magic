@@ -35,9 +35,14 @@
 				],
 				"dash": {"fx": "@cut", "anim": "attack_dash", "duration": 0.44, "from": 0.07, "to": 0.21, "box": [5, 8, 200, 262], "area": {"rect": [5, -39, 200, 78]}, "damage": 15, "knockback": 272, "impact": "heavy", "stun": 0.35, "color": "#ff8454", "lunge": 710},
 				"air": {"fx": "@cut", "anim": "attack_air", "duration": 0.38, "from": 0.06, "to": 0.22, "box": [6, -134, 198, 330], "area": {"rect": [6, -38, 198, 76]}, "damage": 18, "knockback": 475, "impact": "heavy", "stun": 0.34, "color": "#ff8454"},
-				"air_heavy": {"fx": "@earthfall", "anim": "attack_air", "duration": 0.43, "from": 0, "to": 0.12, "box": [-60, 0, 295, 218], "area": {"rect": [-60, -64, 295, 128]}, "damage": 32, "knockback": 465, "down": 0.7, "impact": "heavy", "stun": 0.34, "color": "#ff8a37", "sound": {"files": ["res://assets/audio/sfx/impact_land.wav"], "pitch": [0.78, 0.86]}},
-				"heavy": {"fx": "@blaze", "anim": "attack_3", "duration": 0.7, "from": 0.32, "to": 0.45, "box": [8, 0, 238, 280], "area": {"rect": [8, -43, 238, 86]}, "damage": 26, "knockback": 730, "impact": "heavy", "stun": 0.48, "color": "#ff8454"},
-				"finisher": {"fx": "@lift", "anim": "attack_3", "duration": 0.61, "from": 0.2, "to": 0.34, "box": [8, 0, 238, 316], "area": {"rect": [8, -43, 238, 86]}, "damage": 31, "knockback": 246, "impact": "finisher", "stun": 0.46, "color": "#ffdf83", "launch": 1152, "down": 0.48}
+				"axe": {
+					"limits": [3, 5, 8], "reset": 4, "window": 2.4, "stagger": 0.95,
+					"hold": 0.45, "bonus": 200, "impact": "finisher", "fx": "@final_hit",
+					"blow": {"fx": "@axe_split", "anim": "attack_3", "from": 0.62, "to": 0.78, "duration": 1.07, "box": [-10, 0, 285, 290], "area": {"rect": [-10, -57, 285, 114]}, "damage": 56, "poise": 3, "knockback": 155, "lunge": 320, "stun": 0.55, "impact": "finisher", "sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.62, 0.69]}}
+				},
+				"air_heavy": {"poise": 1, "fx": "@earthfall", "anim": "attack_air", "duration": 0.43, "from": 0, "to": 0.12, "box": [-60, 0, 295, 218], "area": {"rect": [-60, -64, 295, 128]}, "damage": 32, "knockback": 465, "down": 0.7, "impact": "heavy", "stun": 0.34, "color": "#ff8a37", "sound": {"files": ["res://assets/audio/sfx/impact_land.wav"], "pitch": [0.78, 0.86]}},
+				"heavy": {"poise": 2, "fx": "@blaze", "anim": "attack_3", "duration": 0.7, "from": 0.32, "to": 0.45, "box": [8, 0, 238, 280], "area": {"rect": [8, -43, 238, 86]}, "damage": 26, "knockback": 730, "impact": "heavy", "stun": 0.48, "color": "#ff8454"},
+				"finisher": {"poise": 1, "fx": "@lift", "anim": "attack_3", "duration": 0.61, "from": 0.2, "to": 0.34, "box": [8, 0, 238, 316], "area": {"rect": [8, -43, 238, 86]}, "damage": 31, "knockback": 246, "impact": "finisher", "stun": 0.46, "color": "#ffdf83", "launch": 1152, "down": 0.48}
 			},
 			"steamwright": {
 				"ground": [
@@ -449,7 +454,8 @@
 			"sound": { "files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.8, 0.9] },
 			"element": "fire",
 			"hits": [
-				{ "fx": "@fire_arc", "from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10], "knockback": 549, "impact": "heavy", "stun": 0.3,
+				{ "rage": {"area": {"rect": [0, -61, 310, 122]}, "poise": 2, "fx": "@dusk"},
+					"fx": "@fire_arc", "from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10], "knockback": 549, "impact": "heavy", "stun": 0.3,
 					"ailment": { "kind": "burn", "chance": 50, "time": [3, 0.3], "damage": [6, 1] } }
 			],
 			"fx": { "color": "#ff9a3d", "size": 1.2 }
@@ -593,7 +599,8 @@
 			"cancel": true,
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
-				{"fx": "@hook", "from": 0.14, "to": 0.25, "box": [0, 0, 285, 215], "damage": [50, 9], "knockback": 1150, "hook": true, "stun": 0.46, "impact": "light"}
+				{"rage": {"area": {"rect": [0, -65, 378, 130]}, "poise": 1, "knockback": 1430, "fx": "@rage_hook"},
+					"fx": "@hook", "from": 0.14, "to": 0.25, "box": [0, 0, 285, 215], "damage": [50, 9], "knockback": 1150, "hook": true, "stun": 0.46, "impact": "light"}
 			],
 			"fx": {"color": "#ff7545", "size": 1.0}
 		},
@@ -608,7 +615,8 @@
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.72, 0.81]},
 			"hits": [
 				{"fx": "@ram_axe", "from": 0.06, "to": 0.24, "box": [-8, 0, 208, 228], "area": {"rect": [-8, -44, 208, 88]}, "damage": [30, 5], "knockback": 810, "impact": "light", "stun": 0.39},
-				{"fx": "@fire_arc", "from": 0.29, "to": 0.4, "box": [-36, 0, 278, 252], "area": {"rect": [-36, -50, 278, 100]}, "damage": [53, 9], "knockback": 585, "impact": "heavy", "stun": 0.46}
+				{"poise": 1, "rage": {"area": {"rect": [-36, -67, 349, 134]}, "poise": 2, "hook": true, "knockback": 1070, "fx": "@rage_hook"},
+					"fx": "@fire_arc", "from": 0.29, "to": 0.4, "box": [-36, 0, 278, 252], "area": {"rect": [-36, -50, 278, 100]}, "damage": [53, 9], "knockback": 585, "impact": "heavy", "stun": 0.46}
 			],
 			"fx": {"color": "#ffa33d", "size": 1.1}
 		},
@@ -635,7 +643,8 @@
 			"cast_time": 0.28, "armor": true,
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
-				{"fx": "@fault", "from": 0.16, "to": 0.32, "box": [0, 0, 315, 215], "damage": [114, 21], "knockback": 215, "area": {"rect": [0, -62, 315, 124]}, "impact": "heavy", "stun": 0.5, "debuff": {"name": "Cracked Plate", "time": 4, "stats": {"def": [-12, -2]}}}
+				{"poise": 2, "rage": {"area": {"rect": [0, -89, 392, 178]}, "poise": 3, "fx": "@rage_fault"},
+					"fx": "@fault", "from": 0.16, "to": 0.32, "box": [0, 0, 315, 215], "damage": [114, 21], "knockback": 215, "area": {"rect": [0, -62, 315, 124]}, "impact": "heavy", "stun": 0.5, "debuff": {"name": "Cracked Plate", "time": 4, "stats": {"def": [-12, -2]}}}
 			],
 			"fx": {"color": "#ff7545", "size": 1.0}
 		},
@@ -650,7 +659,7 @@
 			"hits": [
 				{"fx": "@fire_arc", "from": 0.13, "to": 0.23, "box": [0, 0, 243, 215], "damage": [45, 7], "knockback": 60, "stun": 0.37, "impact": "light"},
 				{"fx": "@cut", "from": 0.4, "to": 0.51, "box": [0, 0, 254, 215], "damage": [55, 8], "knockback": 120, "stun": 0.48, "impact": "light"},
-				{"fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "finish": {"name": "Shatter", "mark": "Cracked Plate", "bonus": 45, "fx": "@crit"}, "knockback": 835, "down": 1.1, "impact": "finisher", "stun": 0.4}
+				{"poise": 2, "fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "finish": {"name": "Shatter", "mark": "Cracked Plate", "bonus": 45, "fx": "@crit"}, "knockback": 835, "down": 1.1, "impact": "finisher", "stun": 0.4}
 			],
 			"fx": {"color": "#ff7545", "size": 1.25}
 		},

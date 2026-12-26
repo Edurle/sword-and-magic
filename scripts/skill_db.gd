@@ -15,6 +15,9 @@ extends RefCounted
 ##                         air_heavy 是跳跃中按重击的快速下劈，落地才开始计时。只能用近战，from 写 0。
 ##                         每段可写 magic / pull（改成拉近）、color、strafe（上下走射，0~1）；
 ##                         shot={speed, range, targets=1, next=100, shape=arrow/rivet}，射速、距离、最多命中数、后续伤害百分比。
+##                         axe 为蓄力重斧。blow 同地面重击，from 为蓄满时刻，hold 为蓄满后还能持斧多久。
+##                         limits 按普通 / 精英 / 首领写韧性格数，reset 与 window 为重置、破韧窗口秒数。
+##                         poise 是每段削韧格数。近战技的 rage 可在渴战施放时替换范围、力道、内勾和特效。
 ##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
 ##             recovery_cancel  可选(任务 68): 后摇取消的开关。true(不写时的默认)= 普攻 / 技能的动作过了取消点(cancel_from)之后按方向就走、双击就跑
@@ -245,7 +248,7 @@ const HIT_COMMON_KEYS := ["impact", "finish", "kind", "from", "box", "area", "da
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
-const MELEE_KEYS := ["to", "hook"]
+const MELEE_KEYS := ["to", "hook", "poise", "rage"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull", "pulse_only"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp"]
@@ -256,7 +259,7 @@ const DEBUFF_KEYS := ["name", "time", "stats"]
 const DEFAULT_FIELD_INTERVAL := 0.5
 const DEFAULT_FIELD_RADIUS := Vector2(219.0, 88.0)
 ## 基本攻击的一段里可以写的字段(cancel_from 接下一段 / 强制接技能 / 后摇取消共用; 空中攻击只有后摇取消用得上)
-const BASIC_KEYS := ["impact", "shot", "strafe", "magic", "pull", "color", "steady", "cost", "anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
+const BASIC_KEYS := ["poise", "impact", "shot", "strafe", "magic", "pull", "color", "steady", "cost", "anim", "duration", "from", "to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "lunge", "cancel_from", "fx", "sound"]
 ## 基本攻击的段不写 anim 时的动画: 地面的 / 空中的 / 跑攻的
 const DEFAULT_AIR_ANIM := "attack_air"
 const DEFAULT_DASH_ATTACK_ANIM := "attack_dash"
@@ -293,6 +296,18 @@ class Style:
 	var heavy: AttackDef
 	var finisher: AttackDef
 	var charged: AttackDef
+	var axe: Axe
+
+## 破韧复用同一来源的连招标记，只有命中该目标才会消耗。
+class Axe:
+	const MARK := "Guard Break"
+	var blow: AttackDef
+	var limits: Array[int] = []
+	var hold := 0.0
+	var reset := 0.0
+	var window := 0.0
+	var stagger := 0.0
+	var finish: Dictionary = {}
 
 static var _impacts: Dictionary[String, Dictionary] = {}
 static var _styles: Dictionary[String, Style] = {}
@@ -1123,7 +1138,7 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 			continue
 		var before := errors.size()
 		var raw: Dictionary = rows[id]
-		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged"], where)
+		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged", "axe"], where)
 		var kit := Style.new()
 		var ground: Variant = raw.get("ground")
 		if not ground is Array or ground.is_empty():
@@ -1159,8 +1174,58 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 			var bar := JobDB.special(id)
 			if kit.heavy == null or kit.charged.active_from <= kit.heavy.active_from or kit.charged.charge_cost <= 0 or bar == null or kit.charged.charge_cost > bar.max:
 				_fail(where + ".charged 需要更晚出手且消耗在能力条范围内")
+		if raw.has("axe"):
+			kit.axe = _parse_axe(raw.axe, kit, where + ".axe", frames)
 		if errors.size() == before:
 			_styles[id] = kit
+
+static func _parse_axe(v: Variant, kit: Style, where: String, frames: SpriteFrames) -> Axe:
+	if not v is Dictionary or not v.get("blow") is Dictionary or kit.heavy == null or kit.charged != null:
+		_fail(where + " 需要 heavy 和 blow，不能与 charged 共用重击键")
+		return null
+	var before := errors.size()
+	_check_keys(v, ["blow", "limits", "hold", "reset", "window", "stagger", "bonus", "fx", "impact"], where)
+	var axe := Axe.new()
+	axe.blow = _parse_step(v.blow, where + ".blow", DEFAULT_ANIM, frames)
+	axe.blow.heavy = true
+	if axe.blow.kind != AttackDef.Kind.MELEE or kit.heavy.kind != AttackDef.Kind.MELEE or axe.blow.active_from <= kit.heavy.active_from or axe.blow.poise <= 0:
+		_fail(where + ".blow 必须是能削韧、晚于普通重击的近战")
+	if not v.get("limits") is Array or v.limits.size() != 3:
+		_fail(where + ".limits 需要普通、精英、首领三档")
+		return null
+	for value in v.limits:
+		var count := _whole(value, where + ".limits", 1)
+		if count > 24:
+			_fail(where + ".limits 每档最多 24 格")
+		axe.limits.append(count)
+	for k: String in ["hold", "reset", "window", "stagger"]:
+		var time := _number(v.get(k), where + "." + k, 0.0)
+		_positive(time, where + "." + k)
+		axe.set(k, time)
+	var fx := FxDB.resolve(v.get("fx"), where + ".fx", _fail)
+	var impact := _impact(v, where)
+	if fx.is_empty() or impact.is_empty():
+		_fail(where + " 需要处决的 fx 和 impact")
+	axe.finish = {"name": "Execution", "mark": Axe.MARK, "bonus": _whole(v.get("bonus"), where + ".bonus", 1),
+		"gain": 0, "gauge": "", "fx": fx, "impact": impact}
+	return axe if errors.size() == before else null
+
+static func _parse_rage(v: Variant, where: String) -> Dictionary:
+	if not v is Dictionary:
+		_fail(where + " 需要近战强化对象")
+		return {}
+	var before := errors.size()
+	_check_keys(v, ["area", "poise", "hook", "knockback", "fx"], where)
+	var area := HitArea.parse(v.get("area"), where + ".area", _fail)
+	var fx := FxDB.resolve(v.get("fx"), where + ".fx", _fail)
+	if area == null or fx.is_empty():
+		_fail(where + " 需要强化后的范围和特效")
+	var out := {"area": area, "fx": fx, "poise": _whole(v.get("poise"), where + ".poise", 1)}
+	if v.has("hook"):
+		out.hook = _flag(v.hook, where + ".hook")
+	if v.has("knockback"):
+		out.knockback = _non_negative(v.knockback, where + ".knockback", 0.0)
+	return out if errors.size() == before else {}
 
 static func style(id: String) -> Style:
 	ensure_loaded()
@@ -1238,6 +1303,7 @@ static func _parse_step(raw: Dictionary, where: String, default_anim: String, fr
 		a.box = Rect2(float(b[0]), float(b[1]), float(b[2]), float(b[3]))
 	a.area = HitArea.parse(raw.get("area", null), "%s 的 area" % where, _fail)
 	a.damage = roundi(_non_negative(raw.get("damage", a.damage), "%s 的 damage" % where, float(a.damage)))
+	a.poise = _whole(raw.get("poise", 0), where + ".poise", 0)
 	a.impact = _impact(raw, where)
 	a.hitstop = a.impact.get("stop", a.hitstop)
 	for key in ["knockback", "launch", "down", "hitstop", "stun", "lunge", "back", "aerial"]:
@@ -1360,6 +1426,9 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		match kind:
 			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 				if kind == AttackDef.Kind.MELEE:
+					hit["poise"] = _whole(e.get("poise", 0), label + ".poise", 0)
+					if e.has("rage"):
+						hit["rage"] = _parse_rage(e.rage, label + ".rage")
 					hit["hook"] = _flag(e.get("hook", false), label + ".hook")
 				hit["box"] = _parse_box(e.get("box", []), label)
 				var area := HitArea.parse(e.get("area", null), "%s 的 area" % label, _fail)
@@ -2069,7 +2138,7 @@ static func slot_key(index: int) -> String:
 ## 取消点(任务 68, 后摇取消)每一段都带着(SkillDef.cancel_from / speed, INF = 不能取消): 出招中 attack_def 是当前那一段, Player._tick_recovery 直接读它的。
 ## 读条(任务 70)也一样带着(SkillDef.cast_time / speed、cast_armor): 出招的时候读的是第一段上的。
 ## 一段判定都没读出来的技能(没写 hits / 都不是对象: 读的时候已经报过)给一段打不出东西的: 动作照常播, 伤害 / 击退都是 0
-static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, mix: Dictionary = {}) -> AttackDef:
+static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, mix: Dictionary = {}, raging := false) -> AttackDef:
 	# 时间轴要除以它, 不能是 0(人物的速度夹在 0.2 以上, 这里只是兜底)
 	speed = maxf(speed, 0.01)
 	var segments: Array[AttackDef] = []
@@ -2141,6 +2210,15 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, 
 		a.fx_size = def.fx_size
 		a.fx = hit.get("fx", {})
 		a.fx_hit = def.fx_hit
+		a.poise = hit.get("poise", 0)
+		# 按下技能时决定整套判定，不改技能表，也不让读条中途切阶段改掉已经选好的打法。
+		if raging and not hit.get("rage", {}).is_empty():
+			var rage: Dictionary = hit.rage
+			a.area = rage.area
+			a.fx = rage.fx
+			a.poise = rage.poise
+			a.hook = rage.get("hook", a.hook)
+			a.knockback = rage.get("knockback", a.knockback)
 		segments.append(a)
 	if segments.is_empty():
 		# 一段判定都没读出来(没写 / 都不是对象: 读的时候已经报过): 动作照常播, 判定段不留 AttackDef 的默认数值(伤害 / 击退归零, 这一招打不出东西)

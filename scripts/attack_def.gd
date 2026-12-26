@@ -122,6 +122,8 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var strafe := 0.0
 @export var hook := false
 @export var heavy := false
+## 本段近战命中实际扣血时削几格韧性，0 不参与。
+@export var poise := 0
 @export var steady := 0
 @export var charge_cost := 0
 ## 持续区域(field): 持续几秒、每隔几秒结算一下、地面上的椭圆有多大(横向半径, 纵深半径)、中心在人物前面多远、跟不跟着人物走

@@ -156,6 +156,9 @@ func _ready() -> void:
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.countered.connect(_on_countered)
+	var charge := AxeCharge.new()
+	charge.z_index = 2
+	game.player.add_child(charge)
 	# 放了重置冷却的技能(技能表里的 reset, 任务 67): 头顶报一声
 	game.player.cooldowns_reset.connect(_on_cooldowns_reset)
 	# 放了强力法术(身上的魔法纹章全消耗掉了): 头顶报一句消耗掉的是哪几种
@@ -296,7 +299,7 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		label.x = clampf(target.global_position.x - target.facing * 110.0, screen.position.x + 80, screen.end.x - 80)
 		var tag_y := -height * 0.5 - CRITICAL_ABOVE - (CRITICAL_SIZE + 6 if crit else 0)
 		FloatingText.spawn(fx_layer, label + Vector2(0, tag_y), I18n.t("Super Armor"), UiKit.KEY, 21).z_index = 1
-	var impact := hitbox.def.impact
+	var impact: Dictionary = hitbox.finishes.get(target, {}).get("impact", hitbox.def.impact)
 	var finisher: bool = hitbox.finishes.has(target) or impact.get("id") == "finisher"
 	var stack := damage > 0 and target is Monster
 	var outward := 0.0

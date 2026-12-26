@@ -375,7 +375,16 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var shield := target.shield_against(hitbox.def.magic, pierce)
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if hitbox.finishes.has(target) and attacker.team == Entity.Team.PLAYER:
-				combo.note_finish(hitbox.finishes[target])
+				var finish: Dictionary = hitbox.finishes[target]
+				combo.note_finish(finish)
+				# 处决提升命中档。一次判定仍只扣一次血，旁边没破韧的敌人保留原来的受击。
+				if finish.has("impact"):
+					attacker.apply_hitstop(finish.impact.stop)
+					if not target.has_super_armor():
+						target.apply_hitstop(finish.impact.stop)
+			elif damage > 0 and shield < 0 and hitbox.def.poise > 0 and attacker is Player and target is Monster:
+				# 破盾的那次也挡削韧；打破韧性的这一斧不能同时吃到自己的处决。
+				target.erode_poise(attacker, hitbox.def)
 			hit_landed.emit(attacker, target, hitbox, damage)
 			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 被魔法护盾挡着的魔法那一下带的也不上)
 			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, shield == CharacterDB.Shield.MAGIC):

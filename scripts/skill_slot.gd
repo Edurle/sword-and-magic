@@ -61,6 +61,13 @@ var dimmed := false:
 		queue_redraw()
 ## 技能栏顶端双箭头为可接招，已按下的切为金色菱形。纹章预告保留在上方。
 enum Link { NONE, OPEN, QUEUED }
+## 渴战变招用两角的红金刻痕，保留外框给连招。
+var raging := false:
+	set(value):
+		if raging != value:
+			raging = value
+			queue_redraw()
+
 var link_state := Link.NONE:
 	set(value):
 		if link_state != value:
@@ -144,6 +151,12 @@ func _combat_skill() -> void:
 			draw_rect(badge, Color("201637eb"))
 			BattleTrim.text(self, badge, weave_label, 14, BattleTrim.BRIGHT)
 		BattleTrim.shade(self, inner, cooldown, cooldown_total)
+		if raging:
+			for edge: float in [0.0, size.x]:
+				var sign_x := 1 if edge == 0 else -1
+				var corner := PackedVector2Array([Vector2(edge, 23), Vector2(edge, 10), Vector2(edge + 10 * sign_x, 0), Vector2(edge + 19 * sign_x, 0)])
+				draw_polyline(corner, Color("d52918"), 6, true)
+				draw_polyline(corner, Color("ffcd62"), 2, true)
 		if link_state != Link.NONE:
 			var queued := link_state == Link.QUEUED
 			var ink_edge := Color("ffe699") if queued else Color("7affdf")
