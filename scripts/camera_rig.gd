@@ -28,8 +28,8 @@ extends Camera2D
 ## 走出了才跟——focus 挪到刚好把他框回死区的边上(follow_target); 镜头中心 = focus 夹在范围内(clamp_center), 画面不出范围。
 ##   死区按 zoom 1 写(Dungeon.dead_zone), 放大的时候按倍数缩小(人物在屏幕上的活动范围不变); 拉远的时候不放大
 ##   往上看(look_up): 放大的时候跟着的点比脚底高一些(推到 x1.2 时高 LOOK_UP), 人物在画面里偏下、脚下留得出地面; zoom 1 以下没有
-##   跳起来 / 浮空(follow 的 height): 镜头中心再往上挪 AIR_FOLLOW x 离地高度(AIR_SPEED 像素 / 秒追上去、落地了照样退回来, 跟跳同起同落);
-##   人物站在后排的时候这一点不够(头本来离画面上沿就只剩几十像素), 至少跟到头离上沿还有 HEAD_MARGIN;
+##   跳起来 / 浮空: 先用头顶现有的留白。接近上沿时逐渐抬镜，头顶至少留出 HEAD_MARGIN。前排小跳和轻微浮空不推走地面。
+##   在人物移动和本帧推拉都完成后再量头顶；回落限速，靠近原位时减速。地面死区、缩放和命中冲击独立。
 ##   画面最多越过范围的上沿 TOP_BLEED(一个人物高)——跳到最高点(约 300)时贴着后墙头也不出屏幕; 露出来的那一块由场地接着画
 ##   (Arena: 背景图 / 后墙 / 天空往外延)。在地上走的时候不越: 镜头中心还是 clamp_center(画面不出范围)
 ##
@@ -57,11 +57,12 @@ const RETURN_TIME := 0.35
 const TOP_BLEED := GameData.CHAR_TALL
 ## 推到最大(探索那一档)时跟着的点比脚底高多少
 const LOOK_UP := 96.0
-## 跳起来 / 浮空的时候镜头往上跟多少(离地高度 x 它), 每秒追多少像素(比跳起来还快一点: 贴着后墙跳 0.36 秒里要跟上约 270)
-const AIR_FOLLOW := 0.75
-const AIR_SPEED := 900.0
-## 跳起来的时候人物的头顶离画面上沿至少留多少(AIR_FOLLOW 不够的时候多跟一些)
+## 头顶的安全距离、镜头开始柔和抬升的过渡带半宽（世界像素）
 const HEAD_MARGIN := 24.0
+const AIR_BLEND := 96.0
+## 回落速度上限（像素 / 秒）及收尾减速度（像素 / 秒²），落地时不硬切回原位
+const AIR_RETURN_SPEED := 840.0
+const AIR_BRAKE := 6800.0
 ## 怪离人物多近(脚底之间的距离)算"在跟前": 进了战斗 / 围攻 / Boss 那几档
 const ENGAGE_RANGE := 520.0
 ## 进出战斗分用两条边界。贴着怪物的索敌距离来回走时，不反复触发 1.2 ↔ 1.0 的推拉。
@@ -110,9 +111,9 @@ var _hold := 0.0
 var _fresh_kill := false
 ## 击杀特写对着的那一点
 var _aim := Vector2.ZERO
-## 跳起来往上跟的量: 现在是多少(_air)、该到多少(_air_target, 见 follow)
+## 地面跟随在场地报位置时更新；跳起时要用角色本帧的高度，等到镜头自己的物理帧再取。
 var _air := 0.0
-var _air_target := 0.0
+var _subject: Player
 var _slide: Tween = null
 ## 击杀特写完了滑回人物身上: 从哪儿滑、滑到第几分了
 var _returning := false
@@ -194,24 +195,47 @@ func set_frame(p_frame: Rect2) -> void:
 	if p_frame == frame:
 		return
 	_clear_kick()
+	_subject = null
+	_air = 0.0
 	frame = p_frame
 	_retarget()
 
-## 人物的脚底在 feet、离地 height(跳起来 / 浮空), 死区是 zone(以 focus 为原点, 按 zoom 1 写, 见 Dungeon.dead_zone; 空的 = 不隔死区)。
-## 跟着的点按死区的跟法挪(见 follow_target), 算上往上看和跳起来的偏移(见文件头)。击杀特写的时候不跟(对着挨打的那一点)
-func follow(zone: Rect2, feet: Vector2, height := 0.0) -> void:
+## 地面跟随保持原来的死区，离地不改变 focus。镜头在人物之后更新，届时再看实际脚点和离地高度。
+func follow(zone: Rect2, player: Player) -> void:
 	if _override == Override.KILL:
 		return
+	_subject = player
 	var box := zone.abs()
 	var k := maxf(_zoom, 1.0)
-	_tracked = feet - Vector2(0.0, look_up())
+	_tracked = player.global_position - Vector2(0.0, look_up())
 	focus = follow_target(focus, _tracked, Rect2(box.position / k, box.size / k))
-	# 往上跟 AIR_FOLLOW x 离地高度; 人物站在后排的时候头离画面上沿本来就没多少, 至少跟到头顶离上沿还有 HEAD_MARGIN
-	var rise := maxf(height, 0.0)
-	var rest_top := clamp_center(frame, _target_point(), _clamp_half()).y - view_half().y   # 没往上跟的时候画面真实的上沿
-	var headroom := feet.y - GameData.CHAR_TALL - rest_top
-	# 外面直接改了倍数的(截图脚本)不往上跟: 老的镜头里人物跳起来镜头不动, 推近了只看正中那一块也是故意的
-	_air_target = 0.0 if adopted else clampf(maxf(AIR_FOLLOW * rise, rise - headroom + HEAD_MARGIN), 0.0, TOP_BLEED)
+
+## 头顶够宽时镜头静止。用一段抛物线连接水平段和必须跟随的斜线，两端斜率连续。
+## 后排的过渡带不能比剩余留白宽，否则站着也会抬镜。最高只用已绘制的上沿余量。
+static func air_lift(height: float, headroom: float) -> float:
+	var free_space := headroom - HEAD_MARGIN
+	var band := clampf(free_space, 0.0, AIR_BLEND)
+	var excess := maxf(0.0, height) - free_space
+	if absf(excess) < band:
+		excess = (excess + band) * (excess + band) / (4.0 * band)
+	return clampf(excess, 0.0, TOP_BLEED)
+
+func _tick_air(real: float) -> void:
+	if adopted:
+		_air = 0.0
+		return
+	var target := 0.0
+	if is_instance_valid(_subject):
+		# 用不含上次抬升和打击震动的上沿，否则镜头会反复追自己的位移。
+		var top := clamp_center(frame, _target_point(), _clamp_half()).y - view_half().y
+		var headroom := _subject.global_position.y - GameData.CHAR_TALL - top
+		target = air_lift(_subject.height, headroom)
+	if target >= _air:
+		_air = target
+	else:
+		# 按剩余距离计算能刹住的速度。急坠时不追着脚点猛拉，连跳也从当前镜位接上。
+		var speed := minf(AIR_RETURN_SPEED, sqrt(2.0 * AIR_BRAKE * (_air - target)))
+		_air = move_toward(_air, target, speed * real)
 
 ## 把镜头钉在 z 倍上(截图 / 测试要看某个倍数): 推拉和特写都不再动它, 到 unpin 为止
 func pin(z: float) -> void:
@@ -245,7 +269,7 @@ func focus_on(pos: Vector2) -> void:
 	_cancel_slide()
 	_returning = false
 	_air = 0.0
-	_air_target = 0.0
+	_subject = null
 	_aim = pos
 	_tracked = pos
 	focus = pos
@@ -330,7 +354,7 @@ func kill_shot(from: Vector2, victim: Vector2) -> void:
 	_aim = from + ((victim - from) * 0.5).limit_length(KILL_REACH)
 	_cancel_slide()
 	_returning = false
-	_air_target = 0.0
+	_subject = null
 	Engine.time_scale = KILL_SLOW
 	_hold = KILL_HOLD * float(Engine.physics_ticks_per_second)
 	_fresh_kill = true
@@ -352,11 +376,11 @@ func _tick(scaled: float) -> void:
 		return
 	# 慢动作(击杀特写)的时候每帧的 delta 是缩小了的, 镜头自己的推拉按真实的时间走(换算回去); 停留按帧数数
 	var real := scaled / KILL_SLOW if _override == Override.KILL else scaled
-	_air = move_toward(_air, _air_target, AIR_SPEED * real)
 	if _zoom != _zoom_to:
 		_zoom_t = minf(_zoom_t + real / ZOOM_TIME, 1.0)
 		_zoom = lerpf(_zoom_from, _zoom_to, smoothstep(0.0, 1.0, _zoom_t))
 		zoom = Vector2(_zoom, _zoom)
+	_tick_air(real)
 	if _hold > 0.0:
 		_hold -= 1.0 if _override == Override.KILL else scaled
 		if _hold <= 0.0:

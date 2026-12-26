@@ -56,7 +56,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	# 镜头: 隔着死区跟着人物, 画面不出这块场地, 探索那一档
 	camera.set_frame(Rect2(current.position, Place.SIZE))
-	camera.follow(DEAD_ZONE, player.global_position, player.height)
+	camera.follow(DEAD_ZONE, player)
 	camera.set_mode(CameraRig.Mode.EXPLORE)
 	# input_locked: 切换地点的黑屏期间(Game 锁的)也不检查
 	if player.input_locked:

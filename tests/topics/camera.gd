@@ -5,6 +5,7 @@ extends "res://tests/harness.gd"
 ##   _test_camera_zoom      游戏里: 城镇 / 空房间推到 x1.2, 人物一直在画面里、画面不出街区 / 房间; 进房间头 0.5 秒稍近; 怪到了跟前拉回 x1.0;
 ##                          大房间里围攻 x0.9 / Boss 战 x0.85 和缓冲区, 一屏的房间里不拉远; 怪都没了回到 x1.2; 外面直接改 zoom 就钉在那儿
 ##   _test_camera_jump      跳起来镜头往上跟(最多越过房间上沿一个人物高), 落地退回来; 在地上走不越; 场地要画的那一块跟着变
+##   _test_camera_headroom  不同纵深起跳逐帧看头顶，落地回稳、急坠、连续起跳和切场清理
 ##   _test_camera_closeup   必杀技特写: 技能表里 camera: "closeup" 的读进来, 放的时候推到 x1.6 对着人物, 放完回去
 ##   _test_camera_kill_cam  击杀特写: 人物这一边打死精英 / Boss 的那一下慢动作 + 推到 x1.3 对着挨打的那一点, 完了停慢动作、滑回人物;
 ##                          普通怪 / 怪打死人物 / 关着的时候没有; 慢动作是每帧的 delta 变小
@@ -145,7 +146,7 @@ func _test_camera_zoom() -> void:
 		apex = maxf(apex, player.height)
 	var head := (player.global_position.y - GameData.CHAR_TALL - player.height - rig.view_rect().position.y) * rig.zoom.x
 	var view := rig.view_rect()
-	_check(apex > 250.0 and rig._air > 0.5 * CameraRig.AIR_FOLLOW * apex and head >= CameraRig.HEAD_MARGIN * rig.zoom.x - 1.0
+	_check(apex > 250.0 and rig._air > 0.0 and head >= CameraRig.HEAD_MARGIN * rig.zoom.x - 1.0
 		and view.position.y >= district.position.y - CameraRig.TOP_BLEED - 0.01 and view.end.y <= district.end.y + 0.01
 		and view.position.x >= district.position.x - 0.01 and view.end.x <= district.end.x + 0.01,
 		"CAMERA: jumping in town the camera follows up too - %.0f px up in the air it has risen %.0f px, his head is %.0f px below the top and the view only leaves the district upwards" % [apex, rig._air, head])
@@ -307,10 +308,10 @@ func _test_camera_jump() -> void:
 		await _step(1)
 		apex = maxf(apex, player.height)
 	var top := (player.global_position.y - GameData.CHAR_TALL - player.height - rig.view_rect().position.y) * rig.zoom.x
-	_check(apex > 250.0 and rig._air > 0.5 * CameraRig.AIR_FOLLOW * apex and rig._air <= CameraRig.AIR_FOLLOW * apex + 0.01,
-		"JUMP: %.0f px up in the air the camera has risen %.0f px (%.2f x the height, catching up at %.0f px / s)" % [apex, rig._air, CameraRig.AIR_FOLLOW, CameraRig.AIR_SPEED])
-	_check(is_equal_approx(rig.global_position.y, UNIT.y * 0.5 - roundf(rig._air)) and top >= 32.0 and rig.view_rect().position.y >= -CameraRig.TOP_BLEED - 0.01,
-		"JUMP: the camera has followed up by that much - his head is %.0f px below the top of the screen (it would be %.0f px above it with the camera standing still)" % [top, -(player.global_position.y - GameData.CHAR_TALL - apex)])
+	_check(apex > 290.0 and rig._air > 0.0 and rig._air < 0.5 * apex,
+		"JUMP: middle lane gives up less than half a jump of floor (%.1f out of %.1f)" % [rig._air, apex])
+	_check(is_equal_approx(rig.global_position.y, UNIT.y * 0.5 - roundf(rig._air)) and top >= CameraRig.HEAD_MARGIN - 1.0 and rig.view_rect().position.y >= -CameraRig.TOP_BLEED - 0.01,
+		"JUMP: the actual camera moves by whole pixels, leaving %.1f px above the head" % top)
 	var risen := Rect2(-Room.MARGIN_X, rig.view_rect().position.y - arena.global_position.y, UNIT.x, UNIT.y + roundf(rig._air))
 	_check(arena._visible_rect_local().grow(0.01).encloses(risen) and risen.grow(0.01).encloses(arena._visible_rect_local()),
 		"JUMP: the arena now paints %.0f px above the room too - the backdrop's edge is drawn on over what the risen camera shows" % roundf(rig._air))
@@ -323,17 +324,105 @@ func _test_camera_jump() -> void:
 		"JUMP: walking along the back wall on the ground does not raise the camera - the view stays inside the room")
 	await _press("jump")
 	apex = 0.0
+	var peak_lift := 0.0
 	for i in 22:
 		await _step(1)
 		apex = maxf(apex, player.height)
+		peak_lift = maxf(peak_lift, rig._air)
 	top = (player.global_position.y - GameData.CHAR_TALL - player.height - rig.view_rect().position.y) * rig.zoom.x
-	# 站在后排: 头离画面上沿只剩 64, 跟 75% 不够(头要出屏幕 70)——至少跟到头离上沿还有 HEAD_MARGIN, 最多越过房间上沿一个人物高
+	# 后排只有 64 像素的留白，需让出头顶安全距离，最高也不越过已画出的墙顶。
 	_check(rig.view_rect().position.y >= -CameraRig.TOP_BLEED - 0.01 and top >= CameraRig.HEAD_MARGIN - 1.0,
-		"JUMP: jumping at the back wall his head is still %.0f px below the top of the screen at the top of the jump (75%% of the jump would leave it %.0f px above the screen)" % [top, -(352.0 - GameData.CHAR_TALL - player.height) - CameraRig.AIR_FOLLOW * player.height])
-	_check(apex > 290.0 and rig._air > CameraRig.AIR_FOLLOW * apex + 1.0 and rig._air <= apex - (352.0 - GameData.CHAR_TALL) + CameraRig.HEAD_MARGIN + 0.01,
-		"JUMP: so the camera follows more than AIR_FOLLOW here - %.3f px up for a %.3f px jump (%.0f would be AIR_FOLLOW)" % [rig._air, apex, CameraRig.AIR_FOLLOW * apex])
+		"JUMP: at the rear wall the head stays %.1f px inside the screen" % top)
+	_check(apex > 290.0 and is_equal_approx(peak_lift, apex - 64.0 + CameraRig.HEAD_MARGIN),
+		"JUMP: at the rear the camera uses the available ceiling but no more than the jump needs")
 	await _step(70)
 	_check(rig._air == 0.0 and rig.global_position == UNIT * 0.5 and arena._visible_rect_local() == Rect2(-Room.MARGIN_X, -Room.WALL_DEPTH, UNIT.x, UNIT.y), "JUMP: landed, everything is back")
+	await _drop(main)
+
+
+## 从真实输入开始记录整个轨迹。后排最快的一段在上升途中，只看最高点会漏掉出屏。
+func _test_camera_headroom() -> void:
+	var main := await _spawn_main()
+	var rig := _game(main).camera
+	var player := _player(main)
+	_check(CameraRig.air_lift(0.01, 64.0) < 0.5 and CameraRig.air_lift(140.0, 286.0) == 0.0,
+		"HEADROOM: a tiny launch and a short hop in the front lane do not displace the floor")
+	_check(CameraRig.air_lift(600.0, 64.0) == CameraRig.TOP_BLEED and CameraRig.air_lift(0.0, CameraRig.HEAD_MARGIN) == 0.0,
+		"HEADROOM: even an extreme launch stays inside the painted ceiling and zero clearance is finite")
+	var edge := 176.0 - CameraRig.HEAD_MARGIN
+	var start := edge - CameraRig.AIR_BLEND
+	var end := edge + CameraRig.AIR_BLEND
+	_check(CameraRig.air_lift(start, 176.0) == 0.0 and CameraRig.air_lift(start + 1.0, 176.0) < 0.01 \
+		and is_equal_approx(CameraRig.air_lift(edge, 176.0), CameraRig.AIR_BLEND * 0.25) \
+		and is_equal_approx(CameraRig.air_lift(end, 176.0), CameraRig.AIR_BLEND),
+		"HEADROOM: lift starts smoothly and joins the required clearance without a step")
+	var peaks: Array[float] = []
+	var safe := true
+	var eased := true
+	var returned := true
+	var stable := true
+	for y: float in [574.0, 464.0, 352.0]:
+		player.reset(_at(main, Vector2(640.0, y)))
+		rig.focus_on(player.global_position)
+		await _step(2)
+		var origin := rig.global_position
+		var peak := 0.0
+		var last := 0.0
+		var descending := false
+		var steps := PackedFloat32Array()
+		Input.action_press("jump")
+		for tick in 60:
+			await _step(1)
+			if tick == 3:
+				Input.action_release("jump")
+			var lift := origin.y - rig.global_position.y
+			var head := player.global_position.y - player.height - GameData.CHAR_TALL - rig.view_rect().position.y
+			safe = safe and head >= CameraRig.HEAD_MARGIN - 0.51 and lift <= CameraRig.TOP_BLEED
+			stable = stable and rig.global_position.x == origin.x and rig.zoom == Vector2.ONE and lift == roundf(lift)
+			peak = maxf(peak, lift)
+			if last > lift:
+				descending = true
+				steps.append(last - lift)
+			if descending:
+				eased = eased and lift <= last and last - lift <= CameraRig.AIR_RETURN_SPEED / 60.0 + 1.0
+			last = lift
+		peaks.append(peak)
+		# 末帧可能只是匀速移动后剩下的一点余数，连着看最后三帧的减速。
+		eased = eased and steps.size() > 4 and steps[-3] <= 9.0 and steps[-2] <= 7.0 and steps[-1] <= 3.0
+		returned = returned and not player.is_airborne() and rig._air == 0.0 and rig.global_position == origin
+	_check(safe, "HEADROOM: the entire ascent, apex and descent keep the head in view, including the fast early frames at the wall")
+	_check(stable, "HEADROOM: a stationary jump neither zooms nor pans sideways, and lifts by whole pixels")
+	_check(peaks[0] > 0 and peaks[0] <= 52.0 and peaks[1] < 150.0 and peaks[2] >= 250.0 and peaks[2] <= 260.0,
+		"HEADROOM: the same jump uses only the missing headroom in each lane, front to back %s" % str(peaks))
+	_check(eased and returned, "HEADROOM: all three descents brake to rest without oscillation or residual drift")
+
+	# 手动推进镜头帧，在场地报完跟随目标后改变高度，模拟急坠、立即再跳和切房。
+	var dt := 1.0 / 60.0
+	rig.follow(Rect2(), player)
+	player.height = 296.0
+	rig._physics_process(dt)
+	var up := rig._air
+	player.height = 0.0
+	rig._physics_process(dt)
+	var dropping := rig._air
+	_check(up >= 255.0 and dropping < up and up - dropping <= 14.01,
+		"HEADROOM: a late launch is visible in the same tick and a forced landing cannot snap the camera down")
+	player.height = 295.0
+	rig._physics_process(dt)
+	_check(rig._air > dropping and rig._air <= up, "HEADROOM: a second launch takes over the return without adding the old offset")
+	var held := rig.global_position
+	for i in 10:
+		rig._physics_process(dt)
+	_check(rig.global_position == held, "HEADROOM: a hover does not feed the previous lift back into the target")
+	var settled := rig._air
+	player.height -= 12.0
+	rig._physics_process(dt)
+	var slowed := settled - rig._air
+	_check(slowed > 0.0 and slowed < 8.0, "HEADROOM: a small downward correction starts braking before it reaches the target")
+	rig.set_frame(Rect2(UNIT, UNIT))
+	rig._physics_process(dt)
+	_check(rig.applied_lift() == 0.0, "HEADROOM: a new room cannot inherit the previous room's airborne subject")
+	player.height = 0.0
 	await _drop(main)
 
 

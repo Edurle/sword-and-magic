@@ -102,7 +102,7 @@ func _physics_process(_delta: float) -> void:
 	if transitioning:
 		return
 	_entered_frames += 1
-	camera.follow(dead_zone, player.global_position, player.height)
+	camera.follow(dead_zone, player)
 	camera.set_mode(_camera_mode())
 	# 房间清空 -> 开门
 	if not cleared.has(cell) and room.live_monster_count() == 0:

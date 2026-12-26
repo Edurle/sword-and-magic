@@ -64,6 +64,8 @@ func build(entry: Dictionary, frame: Rect2) -> bool:
 	else:
 		_shader.set_shader_parameter("wings", Vector4(0, 0.4, 0.6, 1))
 	if panorama:
+		# 兼容渲染器要在绘制节点上启用多级过滤，才能在抬镜时逐渐虚化原画上沿。
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_shader.set_shader_parameter("haze", clampf(float(_spec.get("haze", 0.0)), 0.0, 0.4))
 	# 单屏只用主景，不加载两端素材。侧景和立柱必须成对到齐，否则仍按 wings 延展。
 	if frame.size.x > UNIT and _spec.has("annex"):

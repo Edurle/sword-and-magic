@@ -37,7 +37,7 @@ const SUITE: Array = [
 	["dungeon minimap (task 62): one box per room side by side, flat links, boss red / elite orange", "_test_minimap"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],
-	["camera (task 120): zoom by situation with a buffer, the view never leaving its room, following a jump, the ultimate / kill close-ups, layered parallax backdrops", "_test_camera_rules", "_test_camera_zoom", "_test_camera_jump", "_test_camera_closeup", "_test_camera_kill_cam", "_test_backdrop_layers"],
+	["camera (task 120): zoom by situation with a buffer, the view never leaving its room, following a jump, the ultimate / kill close-ups, layered parallax backdrops", "_test_camera_rules", "_test_camera_zoom", "_test_camera_jump", "_test_camera_headroom", "_test_camera_closeup", "_test_camera_kill_cam", "_test_backdrop_layers"],
 	["battle registry: a freed room leaves no stale entries", "_test_registry"],
 	["game flow: town -> area -> dungeon -> back to town", "_test_flow"],
 	["town with several districts", "_test_town"],

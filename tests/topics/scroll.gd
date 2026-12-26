@@ -90,6 +90,7 @@ func _check_sylvana_art(street: Rect2, frame: Rect2) -> void:
 	var crests := {}
 	var plain := true
 	var stone := true
+	var roofs := true
 	for def: GameData.DungeonDef in WorldDB.area("sylvana").dungeons:
 		for kind: String in ["normal", "boss"]:
 			var scene := RealmArt.room("sylvana", kind, def.id)
@@ -97,6 +98,7 @@ func _check_sylvana_art(street: Rect2, frame: Rect2) -> void:
 			var floor_map := StageFloor.new()
 			var piece := RealmArt.crop(scene)
 			if piece != null and wall.build(scene, street) and floor_map.build(scene, street):
+				roofs = roofs and wall.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 				var swatch: Vector4 = floor_map.material.get_shader_parameter("light_rect")
 				if swatch.w >= 20 and wall.material.get_shader_parameter("haze") > 0.0:
 					paintings[[piece.atlas, piece.region]] = true
@@ -121,6 +123,7 @@ func _check_sylvana_art(street: Rect2, frame: Rect2) -> void:
 							crests[box] = true
 			wall.free()
 			floor_map.free()
+	_check(roofs, "SYLVANA: panorama ceilings use mip filtering on both path and boss walls")
 	_check(paintings.size() == 16 and stone, "SYLVANA: distinct path and boss paintings leave room for matching stone light and litter")
 	_check(annexes.size() == 8 and piers.size() == 8, "SYLVANA: each long path binds its own side view and matching pillar")
 	_check(plain and crests.size() == 8, "SYLVANA: only bosses have inlays and each sits in the middle of the playable floor")

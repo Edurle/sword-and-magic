@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：260 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：261 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 829 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 837 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）6024 项、没装 5823 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）6037 项、没装 5836 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -64,5 +64,5 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - `Label` 的自动翻译是关着的（别去掉）；翻译好的文字别存进长命的数据。
 - **无头模式跑不到 `_draw`，画不画的规则要从 `_draw` 里拿出来**；着色器错误只在有窗口的运行里报，每遍截图的日志都要 `grep "SHADER ERROR"`。
 - 按原文替换多行代码时别照 `Read` 的输出抄缩进（行号后面那个 Tab 是分隔符）；改完 `--check-only`，再看 `git diff`。
-- 测试 / 截图里镜头钉在 x1（`CameraRig.test_mode`）；外面直接改 `camera.zoom` 的按老规矩夹、不往上跟；往上跟取整到整像素。
+- 测试 / 截图里镜头钉在 x1（`CameraRig.test_mode`）；外面直接改 `camera.zoom` 的按老规矩夹、不往上跟；往上跟取整到整像素。镜头在角色完成物理移动后按头顶留白决定抬升，回落限速并减速。
 - 落地之前先 `git fetch`，`main` 往前走了就 `git rebase main`、在新基线上重跑整套；工作区里有别的会话没提交的改动时，提交只暂存自己的。

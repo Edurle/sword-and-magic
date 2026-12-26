@@ -9,6 +9,7 @@ extends "res://tests/capture_base.gd"
 ## (--disable-vsync: 窗口被遮挡时垂直同步会阻塞主循环, 导致截图卡住)
 ## (截图的时候不出声: 脚本开头把主总线静音了——2026-12-20 用户提的"测试的时候把游戏的音效都静音"; 画面和声音无关, 截出来的图不变)
 ## --part=sylvana_stages 拍翠郁大陆各地牢普通房、长走廊、首领与中央镶纹，另拍摆件（124、125，共 40 张）。
+## --part=air_camera 拍前中后排起跳、木料后越过冲锋（127，8 张）。
 ## --part=sightlines 拍前景遮挡、走到前排和怪物施法（126，6 张）。
 ## --part=sylvana 拍第一大陆怪物的预警、出手与走位（123，13 张）。
 ## --part=materials 对比冰原、熔炉和森林地砖，含横移、近景（122，12 张）。
@@ -397,6 +398,7 @@ const PARTS: Dictionary = {
 	"sylvana_stages": "_capture_sylvana_stages",
 	"sylvana": "_capture_sylvana",
 	"sightlines": "_capture_sightlines",
+	"air_camera": "_capture_air_camera",
 	"materials": "_capture_materials",
 	"paving": "_capture_paving",
 	"difficulty": "_capture_difficulty",
@@ -557,6 +559,7 @@ func _run() -> void:
 	await _run_group("_capture_sylvana_stages")
 	await _run_group("_capture_sylvana")
 	await _run_group("_capture_sightlines")
+	await _run_group("_capture_air_camera")
 	await _run_group("_capture_materials")
 	await _run_group("_capture_paving")
 	await _run_group("_capture_difficulty")
