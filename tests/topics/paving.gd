@@ -14,6 +14,7 @@ func _test_stage_floor() -> void:
 	var styles := {}
 	var medallions := 0
 	var shared: TileSet
+	var regional := 0
 	for entry in scenes:
 		var board := StageFloor.new()
 		var built := board.build(entry, single)
@@ -24,15 +25,20 @@ func _test_stage_floor() -> void:
 			var lower := piece.region.grow_individual(0, -float(entry.wall), 0, 0)
 			valid = valid and shader.get_shader_parameter("plate") == piece.atlas and lit == Vector4(lower.position.x, lower.position.y, lower.size.x, lower.size.y)
 			styles[entry.floor] = true
-			if shader.get_shader_parameter("compass"):
-				medallions += 1
-			if shared == null:
-				shared = board.tile_set
-			valid = valid and board.tile_set == shared and board.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			valid = valid and board.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			if entry.floor in ["glacier", "foundry", "woodland"]:
+				regional += 1
+				valid = valid and board.tile_set != shared
+			else:
+				if shader.get_shader_parameter("compass"):
+					medallions += 1
+				if shared == null:
+					shared = board.tile_set
+				valid = valid and board.tile_set == shared
 		else:
 			valid = false
 		board.free()
-	_check(valid and scenes.size() == 25 and styles.size() >= 7 and medallions == 2, "PAVING: all nine streets and sixteen dungeon sets share stones, keep their own light and reserve the compass for two stages")
+	_check(valid and scenes.size() == 25 and styles.size() == 11 and regional == 6 and medallions == 2, "PAVING: six regional floors and nineteen standard floors keep their own light and reserve the compass for two stages")
 	var hall := scenes[-1]
 	var short := StageFloor.new()
 	var deep := StageFloor.new()
@@ -138,3 +144,100 @@ func _test_stage_floor() -> void:
 	await _step(3)
 	_check(off and arena._floor != null and arena._scroll != null and not is_instance_valid(board) and not is_instance_valid(scroll), "PAVING: authored backgrounds keep priority and changing scenes releases obsolete tiles")
 	await _drop(main)
+
+## 专属图集只在指定三个区域使用。检查换房、首领大房和边缘半格，不在无头模式推断像素观感。
+func _test_stage_materials() -> void:
+	var regions := [
+		["nordheim", "glacier", Vector2i(144,112), "town/frost_gate"],
+		["ignis", "foundry", Vector2i(138,100), "town/ember_gate"],
+		["sylvana", "woodland", Vector2i(86,66), "sylvana/forest_trail"],
+	]
+	var sets := {}
+	var shaders := {}
+	var correct := true
+	var coverage := true
+	var sampling := true
+	var stable := true
+	var bonds := true
+	var exposed := true
+	var stone_sizes := {}
+	var variants := {}
+	for row: Array in regions:
+		var key: String = row[1]
+		var size: Vector2i = row[2]
+		var room := RealmArt.room(row[0], "normal")
+		var boss := RealmArt.room(row[0], "boss")
+		var a := StageFloor.new()
+		var b := StageFloor.new()
+		var c := StageFloor.new()
+		var narrow := Rect2(-96, -336, 1280, 720)
+		var wide := Rect2(-96, -336, 3840, 1440)
+		seed(144)
+		var expected := randi()
+		var ready := a.build(room, narrow) and b.build(boss, wide)
+		seed(144)
+		ready = ready and c.build(room, narrow)
+		var unaffected := randi() == expected
+		if not ready:
+			correct = false
+			a.free()
+			b.free()
+			c.free()
+			continue
+		var shader := a.material as ShaderMaterial
+		var src := a.tile_set.get_source(0) as TileSetAtlasSource
+		correct = correct and room.get("floor") == key and boss.get("floor") == key and a.tile_set.tile_size == size \
+			and a.tile_set == b.tile_set and a.tile_set == c.tile_set and shader.shader == (b.material as ShaderMaterial).shader \
+			and shader.shader.resource_path == "res://assets/shaders/" + key + ".gdshader"
+		sets[a.tile_set] = true
+		shaders[shader.shader] = true
+		exposed = exposed and a.material != b.material and shader.get_shader_parameter("plate") == RealmArt.crop(room).atlas \
+			and b.material.get_shader_parameter("plate") == RealmArt.crop(boss).atlas and b.material.get_shader_parameter("extent") == Vector2(3840,1104)
+		var north: PackedVector4Array = shader.get_shader_parameter("north")
+		var south: PackedVector4Array = shader.get_shader_parameter("south")
+		sampling = sampling and src.texture.resource_path == "res://assets/backgrounds/" + str(row[3]) + ".png" \
+			and not src.use_texture_padding and src.texture_region_size == size and shader.get_shader_parameter("cell_pixels") == Vector2(size) \
+			and north.size() == 16 and south.size() == 16
+		for i in mini(north.size(), south.size()):
+			sampling = sampling and north[i].x < north[i].z and south[i].x < south[i].z and north[i].y < south[i].y and north[i].w < south[i].w
+		stable = stable and unaffected
+		for pos in a.get_used_cells():
+			stable = stable and a.get_cell_atlas_coords(pos) == c.get_cell_atlas_coords(pos)
+		var chosen := {}
+		for board: StageFloor in [a,b]:
+			var dim := Vector2i((board.surface.size * 2.0 / Vector2(size)).ceil())
+			coverage = coverage and board.get_used_rect() == Rect2i(Vector2i.ZERO, dim) and board.get_used_cells().size() == dim.x * dim.y \
+				and board.scale == Vector2.ONE * 0.5 and not board.collision_enabled and not board.navigation_enabled
+			for y in dim.y:
+				var x := 0
+				while x < dim.x:
+					var coord := board.get_cell_atlas_coords(Vector2i(x, y))
+					bonds = bonds and src.has_tile(coord)
+					if key == "woodland":
+						var length := 3 if coord.x == 3 else (2 if coord.x == 1 else 1)
+						stone_sizes[length] = true
+						chosen[coord.y] = true
+						bonds = bonds and coord.x in [0,1,3]
+						for k in length:
+							bonds = bonds and board.get_cell_atlas_coords(Vector2i(x+k,y)) == coord + Vector2i(k,0)
+						x += length
+					else:
+						var offset := (y >> 1) % 2 if key == "foundry" else 0
+						chosen[Vector2i(coord.x >> 1, coord.y)] = true
+						bonds = bonds and coord.x % 2 == (x + offset) % 2
+						if coord.x % 2 == 0 and x + 1 < dim.x:
+							bonds = bonds and board.get_cell_atlas_coords(Vector2i(x+1,y)) == coord + Vector2i.RIGHT
+						x += 1
+		variants[key] = chosen.size()
+		a.free()
+		b.free()
+		c.free()
+	_check(correct and sets.size() == 3 and shaders.size() == 3, "MATERIALS: three dedicated tile sets and programs, each shared by regular and boss rooms within its own region")
+	_check(sampling, "MATERIALS: sixteen perspective-corrected samples from each region's own texture, with matching atlas pitch")
+	_check(exposed, "MATERIALS: the normal and boss rooms retain their own illumination and independent room-space bounds")
+	_check(coverage, "MATERIALS: all three pitches cover single and multi-screen areas, including partial edges, without gameplay geometry")
+	_check(bonds and stone_sizes.size() == 3, "MATERIALS: continuous paired ice cells, two-course metal bond and three lengths of woodland stone")
+	_check(variants == {"glacier": 16, "foundry": 16, "woodland": 16}, "MATERIALS: each regional atlas uses its full range of variants")
+	_check(stable, "MATERIALS: revisiting a region reproduces its cells and leaves gameplay random numbers intact")
+	var unknown := StageFloor._bake("other", RealmArt.find("paving", "glacier"))
+	_check(unknown == null, "MATERIALS: an unrecognised material cannot substitute a cached tile set")
