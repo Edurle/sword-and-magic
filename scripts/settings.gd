@@ -6,7 +6,7 @@ extends RefCounted
 ## 设置文件的三段:
 ##   [options]  开关, 一项一个键: commands(技能指令输入, 关了指令对不上号、那几个键退回原本的功能) / confirm_sell(卖稀有及以上的东西先确认) /
 ##              status_panel(地牢里右上角的状态面板——分格 / 命中统计 / 命中规则 / 小地图那一块, 关了整块收起来; 热键 toggle_status_panel 翻它, 默认 F3);
-##              不写 = 默认(OPTIONS, 都是开)
+##              hit_shake(命中震动) / background_parallax(背景视差，关闭时背景跟地面同步移动)。不写 = 默认(OPTIONS, 都是开)
 ##   [volume]   音量(任务 44), 一条总线一个键: bgm(背景音乐)/ sfx(音效)/ voice(配音), 0 ~ 100; 不写 = 100。
 ##              套到总线上是 Sound 的事(Settings.set_volume 之后调 Sound.apply_volumes)
 ##   [keys]     按键, 能改键的动作一项一个: 动作 = [第 1 格的键, 第 2 格的键](物理键码, 0 = 那一格空着); 不写的动作 = 默认
@@ -51,7 +51,7 @@ const ACTIONS := [
 	["reset", "Play again"], ["toggle_debug", "Debug draw"], ["switch_language", "Language"], ["toggle_status_panel", "Status panel"],
 ]
 ## 开关和它们的默认值。status_panel = 地牢里右上角的状态面板开不开(任务 60: 默认开着, 玩家嫌它挡画面可以用热键 / 选项窗口里的开关收起来)
-const OPTIONS := {"commands": true, "confirm_sell": true, "status_panel": true, "hit_shake": true}
+const OPTIONS := {"commands": true, "confirm_sell": true, "status_panel": true, "hit_shake": true, "background_parallax": true}
 static var _loaded := false
 ## 默认的按键(动作 -> 每一格的键码), 第一次加载时记下, 之后不变
 static var _defaults: Dictionary = {}

@@ -14,7 +14,7 @@ uniform vec2 light_period;
 uniform float contrast;
 uniform float moss;
 uniform vec3 tint : source_color;
-uniform sampler2D ornament : source_color, filter_linear, repeat_disable;
+uniform sampler2D ornament : source_color, filter_linear_mipmap, repeat_disable;
 uniform float leaves;
 uniform bool compass;
 uniform vec4 border : source_color;
@@ -38,7 +38,9 @@ vec3 light_at(vec2 pos) {
 }
 
 void fragment() {
-	if (ground.x < 0.0 || ground.y < 0.0 || ground.x >= extent.x || ground.y >= extent.y) {
+	// 用连续的地面坐标估算屏幕像素覆盖的范围。跨格的 UV 是跳变的，不能拿它计算 mip 等级。
+	vec2 footprint = fwidth(ground);
+	if (ground.x >= extent.x || ground.y >= extent.y) {
 		discard;
 	}
 	vec2 code = UV / (TEXTURE_PIXEL_SIZE * cell_pixels);
@@ -49,7 +51,11 @@ void fragment() {
 	uv.x = mix(0.016, 0.985, uv.x);
 	uv.y = mix(0.016, 0.984, uv.y);
 	vec4 sides = mix(north[variant], south[variant], uv.y);
-	vec3 slab = texture(TEXTURE, mix(sides.xy, sides.zw, uv.x) * TEXTURE_PIXEL_SIZE).rgb;
+	vec2 stride = vec2(length(sides.zw - sides.xy), length(mix(south[variant].xy - north[variant].xy,
+			south[variant].zw - north[variant].zw, uv.x)));
+	vec2 texels = stride * footprint / (cell_pixels * 0.5 * vec2(span, 1.0));
+	float lod = clamp(log2(max(texels.x, texels.y)) - 0.14, 0.0, 2.0);
+	vec3 slab = textureLod(TEXTURE, mix(sides.xy, sides.zw, uv.x) * TEXTURE_PIXEL_SIZE, lod).rgb;
 	float value = dot(slab, vec3(0.27, 0.62, 0.11));
 	vec3 light = light_at(ground);
 	if (leaves > 0.0 && moss == 0.0) {
@@ -59,10 +65,11 @@ void fragment() {
 	// 原画的矿物颗粒补足砖面细节。每格抽不同石片，避免一整排复制同一道裂纹。
 	vec2 grain_uv = (vec2(440.0 + mod(float(variant) * 331.0, 706.0), 65.0 + mod(float(variant) * 53.0, 92.0))
 			+ vec2(uv.x * span * 85.0, uv.y * 27.0)) / vec2(textureSize(ornament, 0));
-	float grain = clamp(texture(ornament, grain_uv).g - 0.693, -0.09, 0.09);
+	float detail = clamp(log2(1.72 * max(footprint.x, footprint.y)), 0.0, 1.6);
+	float grain = clamp(textureLod(ornament, grain_uv, detail).g - 0.693, -0.09, 0.09);
 	float edge = min(uv.y, 1.0 - uv.y);
 	float joint = (1.0 - smoothstep(0.0, 0.06, edge)) * (0.058 + 0.19 * abs(grain));
-	float relief = (max(value - 0.8, -0.36) * 0.79 + grain * 0.74 - joint) * contrast;
+	float relief = (max(value - 0.8, -0.36) * 0.67 + grain * 0.55 - joint) * contrast;
 	vec3 color = light + (light + 0.14) * relief;
 	// 与石板共用坐标的一道细金属压边，局部磨损取自同一块石料。
 	if (border.a > 0.0 && ground.y < 34.0) {
@@ -81,16 +88,18 @@ void fragment() {
 	if (leaves > 0.0) {
 		vec2 st = (ground + vec2(127.0, 9.0)) * vec2(1.72, 1.68) / vec2(textureSize(ornament, 0));
 		st.x += 0.327 * floor(st.y);
-		vec3 leaf = texture(ornament, fract(st)).rgb;
+		vec2 leaf_uv = fract(st);
+		vec2 fade = min(leaf_uv, 1.0 - leaf_uv);
+		vec3 leaf = textureLod(ornament, leaf_uv, detail).rgb;
 		float mask = smoothstep(0.29, 0.51, leaf.r - leaf.b) * smoothstep(0.46, 0.74, leaf.g);
-		color = mix(color, leaf, mask * leaves);
+		color = mix(color, leaf, mask * leaves * smoothstep(0.0, 0.023, min(fade.x, fade.y)));
 	}
 	if (compass) {
 		vec2 offset = ground - extent * 0.5;
 		vec2 st = offset / seal.zw;
 		float radius = length(st);
 		if (radius < 1.07) {
-			vec3 gold = texture(ornament, (seal.xy + offset * 1.7) / vec2(textureSize(ornament, 0))).rgb;
+			vec3 gold = textureLod(ornament, (seal.xy + offset * 1.7) / vec2(textureSize(ornament, 0)), detail).rgb;
 			float metal = smoothstep(0.095, 0.186, gold.r - gold.b);
 			float rim = 1.0 - smoothstep(0.009, 0.024, abs(radius - 1.0));
 			color = mix(color, gold * vec3(1.12, 1.03, 0.93), max(metal, 0.75 * rim) * (1.0 - smoothstep(1.03, 1.07, radius)));

@@ -1202,6 +1202,7 @@ func _test_settings() -> void:
 	# ---- 记进设置文件: 重新读一遍还在(开关也是); 默认的那一套只记一次, 不会被改过的键换掉
 	Settings.set_option("commands", false)
 	Settings.set_option("status_panel", false)
+	Settings.set_option("background_parallax", false)
 	_check(not FileAccess.file_exists(Settings.save_path + ".tmp") and FileAccess.file_exists(Settings.save_path),
 		"SETTINGS: the settings file is written through a temporary file that is renamed into place - none is left behind")
 	Settings._reset()
@@ -1211,6 +1212,8 @@ func _test_settings() -> void:
 		and Settings.keys_of("move_up") == PackedInt32Array([KEY_W, KEY_NONE]) and Settings.keys_of("back_to_town") == PackedInt32Array([KEY_NONE, KEY_B]) and not Settings.option("commands") and Settings.option("confirm_sell") and not Settings.option("status_panel")
 		and cfg.get_value("keys", "attack") == [KEY_K, 0] and cfg.get_value("options", "commands") == false and cfg.get_value("options", "status_panel") == false and _map_keys("attack") == PackedInt32Array([KEY_K])
 		and Settings._defaults["attack"] == PackedInt32Array([KEY_J, KEY_NONE]) and Settings._defaults["move_up"] == PackedInt32Array([KEY_W, KEY_UP]))
+	_check(not Settings.option("background_parallax") and Settings.option("hit_shake") and cfg.get_value("options", "background_parallax", true) == false,
+		"SETTINGS: disabled background parallax survives a restart independently of hit shake")
 	_check(kept_file, "SETTINGS: the keys and switches are written to the settings file and read back after a restart; the remembered defaults stay project.godot's")
 	Settings.reset_keys()
 	var restored: bool = (Settings.keys_of("attack") == PackedInt32Array([KEY_J, KEY_NONE]) and Settings.keys_of("toggle_skills") == PackedInt32Array([KEY_K, KEY_NONE]) and Settings.keys_of("reset") == PackedInt32Array([KEY_R, KEY_NONE])
@@ -1222,7 +1225,8 @@ func _test_settings() -> void:
 	Settings.reset_options()
 	cfg = ConfigFile.new()
 	_check(Settings.option("commands") and Settings.option("status_panel") and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "commands") == true
-		and cfg.get_value("options", "status_panel") == true, "SETTINGS: reset_options puts the switches back to their defaults (the status panel's too), in the file as well")
+		and cfg.get_value("options", "status_panel") == true and Settings.option("background_parallax")
+		and cfg.get_value("options", "background_parallax", false) == true, "SETTINGS: reset_options puts the switches back to their defaults (the status panel's too), in the file as well")
 
 	# ---- 和语言 / 窗口位置是同一个文件: 各写各的段, 互不覆盖
 	var shared := "user://tests_shared.cfg"
@@ -1399,16 +1403,29 @@ func _test_system_menu() -> void:
 		and sys.description_text("commands") == "Tap a skill's command to cast it: 20% of its MP cost comes back."
 		and sys.description_text("confirm_sell") == "The shop asks before selling rare, epic or legendary gear."
 		and sys.description_text("status_panel") == "The top-right panel in dungeons. F3 hides it too.",
-		"OPTIONS: the Game page - a button per language and the three switches (skill commands, confirming rare sales, the dungeon status panel), all ON, each with a line of explanation")
+		"OPTIONS: the Game page - a button per language and the gameplay switches (skill commands, confirming rare sales, the dungeon status panel), all ON, each with a line of explanation")
+	var parallax: Button = sys.switch_button("background_parallax")
+	var motion_en := sys.option_label_text("Background parallax") == "Background parallax" and parallax.text == "ON" \
+		and sys.description_text("background_parallax") == "Turn off to reduce background motion as you move."
 	await _mouse_click(at.call(sys.language_button(1)))
+	_check(motion_en and parallax.text == "开" and sys.option_label_text("Background parallax") == "背景视差"
+		and sys.description_text("background_parallax") == "关闭后可减轻移动时的画面晃动。" and sys.options_rect().size.is_equal_approx(SystemUI.OPTIONS_SIZE)
+		and parallax.get_global_rect().end.y < sys.volume_slider("bgm").get_global_rect().position.y,
+		"OPTIONS: background parallax starts on with a motion hint in both languages and fits above the volume controls")
 	var zh_page: bool = ((I18n.current() == "zh_CN" and sys.options_title_text() == "选项" and sys.back_button().text == "返回" and sys.reset_button().text == "恢复默认")
 		and sys.tab_button(1).text == "按键" and sys.switch_button("commands").text == "开" and sys.switch_button("status_panel").text == "开" and sys.description_text("confirm_sell") == "商店卖掉稀有 / 史诗 / 传说装备之前会先问一声。"
 		and sys.description_text("status_panel") == "地牢里右上角的面板, 按 F3 也能开关。")
 	await _mouse_click(at.call(sys.language_button(0)))
 	_check(zh_page and I18n.current() == "en" and sys.options_title_text() == "Options", "OPTIONS: the language buttons switch the language and the whole window follows (back to English afterwards)")
 	# 开关: 点一下关、再点一下开, 立刻生效、写进设置文件; 说明面板里讲指令的那一行跟着变
-	await _mouse_click(at.call(sys.switch_button("commands")))
 	var cfg := ConfigFile.new()
+	await _mouse_click(at.call(parallax))
+	var stable: bool = not Settings.option("background_parallax") and parallax.text == "OFF" and Settings.option("hit_shake") \
+		and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "background_parallax", true) == false
+	await _mouse_click(at.call(parallax))
+	_check(stable and Settings.option("background_parallax") and parallax.text == "ON" and cfg.load(Settings.save_path) == OK
+		and cfg.get_value("options", "background_parallax", false) == true, "OPTIONS: toggling parallax saves each change without disabling hit shake")
+	await _mouse_click(at.call(sys.switch_button("commands")))
 	var off: bool = (not Settings.option("commands") and sys.switch_button("commands").text == "OFF" and cfg.load(Settings.save_path) == OK and cfg.get_value("options", "commands") == false
 		and help_has.call("Command    commands are off  ·  Escape > Options turns them on"))
 	await _mouse_click(at.call(sys.switch_button("commands")))

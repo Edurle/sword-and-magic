@@ -75,6 +75,8 @@ var player_entry := Vector2.ZERO
 var transitioning := false
 ## 进这个房间之后过了几帧(entry_hold 还没走完的时候镜头停在探索那一档, 见 _camera_mode)
 var _entered_frames := 0
+## 仅供镜头用，按怪物分别记住进入范围的状态。切房、离场、死亡后不延续。
+var _camera_near: Dictionary[int, bool] = {}
 ## 离开的房间里没捡的东西, 回到那个房间时原样放回地上: 格子 -> [{"stack": ItemStack, "at": 落点, "dropped": 是不是怪物掉的}]
 ## 金币堆记成 {"gold": 多少, "at": 落点}
 var _leftovers: Dictionary = {}
@@ -116,19 +118,24 @@ func focus_on(pos: Vector2) -> void:
 	camera.set_frame(room.frame())
 	camera.focus_on(pos)
 
-## 现在是哪一档(见 CameraRig 的文件头): 数人物跟前(脚底离人物 CameraRig.ENGAGE_RANGE 以内)活着的怪——召出来的小弟也算——
+## 现在是哪一档(见 CameraRig 的文件头): 数人物跟前(进入 ENGAGE_RANGE 后，直到离开 RELEASE_RANGE)活着的怪——召出来的小弟也算——
 ## 里有没有 Boss、有几只, 交给 CameraRig.mode_of(围攻的缓冲区在那里)。进房间头 entry_hold 秒不算: 停在探索那一档
 func _camera_mode() -> int:
 	if _entered_frames < int(ceil(entry_hold * 60.0)):
+		_camera_near.clear()
 		return CameraRig.Mode.EXPLORE
-	var near := 0
+	var seen: Dictionary[int, bool] = {}
 	var boss := false
 	for m in room.monsters:
-		if is_instance_valid(m) and not m.is_dead() and not m.is_gone() \
-				and m.global_position.distance_to(player.global_position) <= CameraRig.ENGAGE_RANGE:
-			near += 1
+		if not is_instance_valid(m) or m.is_dead() or m.is_gone():
+			continue
+		var id := m.get_instance_id()
+		var radius := CameraRig.RELEASE_RANGE if _camera_near.has(id) else CameraRig.ENGAGE_RANGE
+		if m.global_position.distance_squared_to(player.global_position) <= radius * radius:
+			seen[id] = true
 			boss = boss or m.rank == Monster.Rank.BOSS
-	return CameraRig.mode_of(boss, near, camera.mode)
+	_camera_near = seen
+	return CameraRig.mode_of(boss, seen.size(), camera.mode)
 
 ## 按布局重新开始: 释放旧房间, 把玩家放进起点房。地上没捡的东西一并清掉(和 DNF 一样, 重来一次就没了)。
 ## 可以传 DungeonLayout.generate(...) 的结果, 也可以传 from_cells(...) 手工摆的布局。

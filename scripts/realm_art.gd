@@ -174,7 +174,7 @@ static func _draw_overhead(canvas: CanvasItem, atlas: Texture2D, wall: Rect2, de
 	canvas.draw_polygon(PackedVector2Array([dest.position, Vector2(dest.end.x, dest.position.y), dest.end, Vector2(dest.position.x, dest.end.y)]),
 		PackedColorArray([shade, shade, edge, edge]))
 
-## y = 0 是可走区的后沿。scroll 给出墙的各层速度，tiled 表示已独立铺砖。旧场景仍可使用镜像铺设。
+## y = 0 是可走区的后沿。没有独立 StageScroll 时沿用旧画法；tiled 表示已独立铺砖。
 ## 镜头上抬时仅延展画面顶端，不移动脚下的地砖。
 static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view: Rect2, screen := Rect2(), tiled := false) -> bool:
 	var piece := crop(entry)
@@ -186,9 +186,6 @@ static func draw_stage(canvas: CanvasItem, entry: Dictionary, frame: Rect2, view
 		return false
 	var tint: Color = entry.get("light", Color.WHITE)
 	var wall := Rect2(source.position, Vector2(source.size.x, cut))
-	if tiled and entry.has("scroll"):
-		StageScroll.draw_wall(canvas, piece, wall, frame, view, screen if screen.has_area() else frame, tint, entry.scroll)
-		return true
 	var floor_tile := Rect2(source.position + Vector2(0, cut), Vector2(source.size.x, source.size.y - cut))
 	var paving := sheet(entry.get("pavement", ""))
 	if entry.get("panorama", false) and paving != null:

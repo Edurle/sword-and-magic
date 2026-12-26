@@ -101,7 +101,7 @@ func build(entry: Dictionary, frame: Rect2) -> bool:
 	show_behind_parent = true
 	collision_enabled = false
 	navigation_enabled = false
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	tile_set = _stone_set
 	var shader := _template.duplicate() as ShaderMaterial
 	var swatch := piece.region.grow_individual(0, -wall, 0, 0)

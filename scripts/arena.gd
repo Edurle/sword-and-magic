@@ -178,6 +178,8 @@ var hills_bleed_right := 0.0
 ## 静态场景。视差背景按相机取景，瓦片在场景切换后铺一次，脚下的格子不跟着滑动。
 var _floor_dirty := true
 var _floor: StageFloor
+var _scroll: StageScroll
+var _parallax := true
 
 var painting: Dictionary = {}:
 	set(value):
@@ -242,6 +244,10 @@ func _use_stage() -> bool:
 
 func _refresh_floor() -> void:
 	_floor_dirty = false
+	if _scroll != null:
+		_scroll.hide()
+		_scroll.queue_free()
+		_scroll = null
 	if _floor != null:
 		_floor.queue_free()
 		_floor.hide()
@@ -251,9 +257,23 @@ func _refresh_floor() -> void:
 		if floor_map.build(painting, _view_rect_local()):
 			_floor = floor_map
 			add_child(_floor)
+			if painting.has("scroll"):
+				var wall := StageScroll.new()
+				if wall.build(painting, _view_rect_local()):
+					_scroll = wall
+					add_child(wall)
+					_update_scroll(_camera_rect())
+				else:
+					wall.free()
 		else:
 			floor_map.free()
 	queue_redraw()
+
+## 视差选项在原地切换时也要立即生效，不必等玩家走出镜头死区。
+func _update_scroll(screen: Rect2) -> void:
+	_panorama_screen = screen
+	_parallax = Settings.option("background_parallax")
+	_scroll.follow(_panorama_screen, _visible_rect_local(), _parallax)
 
 ## 玩家所在的格会高亮。地城里有多个房间, 只高亮玩家所在那个房间的场地。
 func _process(_delta: float) -> void:
@@ -261,7 +281,11 @@ func _process(_delta: float) -> void:
 		return
 	if _floor_dirty:
 		_refresh_floor()
-	if painting.has("scroll") or painting.get("panorama", false):
+	if _scroll != null:
+		var screen := _camera_rect()
+		if screen.position.x != _panorama_screen.position.x or screen.size != _panorama_screen.size or _parallax != Settings.option("background_parallax"):
+			_update_scroll(screen)
+	elif painting.get("panorama", false):
 		var screen := _camera_rect()
 		if screen != _panorama_screen:
 			_panorama_screen = screen
@@ -272,6 +296,8 @@ func _process(_delta: float) -> void:
 	var lift := camera.applied_lift() if camera != null else 0.0
 	if lift != _last_lift:
 		_last_lift = lift
+		if _scroll != null:
+			_update_scroll(_camera_rect())
 		queue_redraw()
 	var player: Node2D = get_tree().get_first_node_in_group("player")
 	if player == null or not is_instance_valid(player) or player.get("arena") != self:
@@ -505,7 +531,7 @@ func _draw() -> void:
 	if not in_editor:
 		var view := _visible_rect_local()
 		if _use_stage():
-			if RealmArt.draw_stage(self, painting, _view_rect_local(), view, _panorama_screen, _floor != null):
+			if _scroll != null or RealmArt.draw_stage(self, painting, _view_rect_local(), view, _panorama_screen, _floor != null):
 				_draw_waymarks()
 				return
 		# 背景图铺在最底下(没有就什么都不画): 一层或者好几层, 各按自己的远近挪 / 放大, 铺满画面上看得以的这一块

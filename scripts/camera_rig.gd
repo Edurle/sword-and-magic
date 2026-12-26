@@ -9,7 +9,7 @@ extends Camera2D
 ##
 ## 推拉(按局面分档; 人物占画面高度多少 = 40% x 放大倍数, GameData.CHAR_TALL 是 40% 时的 288):
 ##   EXPLORE  探索    x1.2  (48%)  城镇里; 地牢里人物跟前没有怪的房间; 进房间头 Dungeon.entry_hold 秒也是这一档(进来的时候稍近, 走近了 / 开打了再拉远)
-##   COMBAT   战斗    x1.0  (40%)  有怪在人物跟前(离人物 ENGAGE_RANGE 以内)
+##   COMBAT   战斗    x1.0  (40%)  有怪在人物跟前(进入 ENGAGE_RANGE，退到 RELEASE_RANGE 才移出计数)
 ##   SWARM    围攻    x0.9  (36%)  跟前 >= SWARM_AT 只; 少到 SWARM_UNTIL 只以下才退回去(缓冲区: 中间的只数不来回推拉)
 ##   BOSS     Boss 战 x0.85 (34%)  跟前有 Boss
 ##   一屏的房间里不拉远: 画面不出房间 / 街区, 放大倍数不低于 min_zoom(画面刚好装下它)——一屏的房间横向已经装满, 所以围攻 / Boss 两档
@@ -64,6 +64,8 @@ const AIR_SPEED := 900.0
 const HEAD_MARGIN := 24.0
 ## 怪离人物多近(脚底之间的距离)算"在跟前": 进了战斗 / 围攻 / Boss 那几档
 const ENGAGE_RANGE := 520.0
+## 进出战斗分用两条边界。贴着怪物的索敌距离来回走时，不反复触发 1.2 ↔ 1.0 的推拉。
+const RELEASE_RANGE := 648.0
 ## 围攻: 跟前的怪到了这么多只进这一档, 少到这么多只以下才退出去
 const SWARM_AT := 6
 const SWARM_UNTIL := 4

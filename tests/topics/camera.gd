@@ -193,6 +193,22 @@ func _test_camera_zoom() -> void:
 	var close_now := rig.mode == CameraRig.Mode.COMBAT
 	await _step(ZOOM_FRAMES)
 	_check(close_now and is_equal_approx(rig.zoom.x, 1.0), "CAMERA: ...and at %.0f px it is" % (CameraRig.ENGAGE_RANGE - 1.0))
+	# 在原本的临界点左右来回走，已进入战斗的怪和还未接近的首领要分开计数。
+	var visitor := _spawn_monster(main, "slime", player.global_position + Vector2(570, 0))
+	visitor.rank = Monster.Rank.BOSS
+	room.monsters.append(visitor)
+	var steady := true
+	for distance: float in [528.0, 514.0, 548.0, 636.0, 520.0]:
+		far.global_position = player.global_position + Vector2(distance, 0)
+		steady = steady and d._camera_mode() == CameraRig.Mode.COMBAT
+	_check(steady, "CAMERA: passing back and forth across the engagement distance retains combat without admitting a new distant boss")
+	far.global_position = player.global_position + Vector2(660, 0)
+	var free := d._camera_mode() == CameraRig.Mode.EXPLORE
+	far.global_position = player.global_position + Vector2(532, 0)
+	_check(free and d._camera_mode() == CameraRig.Mode.EXPLORE, "CAMERA: a retreat past the release distance clears the combat latch until a fresh approach")
+	room.monsters.erase(visitor)
+	visitor.queue_free()
+	far.global_position = player.global_position + Vector2(CameraRig.ENGAGE_RANGE - 1.0, 0.0)
 	# 外面直接改 zoom(截图脚本): 钉在那儿, 档变了也不抢; unpin 才回到档上的倍数
 	rig.zoom = Vector2(0.75, 0.75)
 	await _step(2)

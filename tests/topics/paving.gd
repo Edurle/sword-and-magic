@@ -28,7 +28,7 @@ func _test_stage_floor() -> void:
 				medallions += 1
 			if shared == null:
 				shared = board.tile_set
-			valid = valid and board.tile_set == shared and board.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+			valid = valid and board.tile_set == shared and board.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		else:
 			valid = false
 		board.free()
@@ -117,11 +117,24 @@ func _test_stage_floor() -> void:
 	await _step(5)
 	_check(arena._floor == board and board.global_position == origin and board.get_cell_atlas_coords(Vector2i(31, 19)) == cell and arena._panorama_screen != land and arena.ground_rect() == foot,
 		"PAVING: camera moves and zooms update the scroll view but never rebuild or move tiles or change playable depth")
+	var scroll := arena._scroll
+	var was_on := Settings.option("background_parallax")
+	Settings.set_option("background_parallax", true)
+	await _step(2)
+	var drift: Vector2 = scroll.material.get_shader_parameter("shift")
+	Settings.set_option("background_parallax", false)
+	await _step(2)
+	var stopped: Vector2 = scroll.material.get_shader_parameter("shift")
+	Settings.set_option("background_parallax", true)
+	await _step(2)
+	_check(scroll == arena._scroll and drift.x != 0 and stopped == Vector2.ZERO and scroll.material.get_shader_parameter("shift") == drift \
+		and arena._floor == board and board.global_position == origin, "PAVING: the saved switch immediately locks and restores the stationary view without moving or rebuilding tiles")
+	Settings.set_option("background_parallax", was_on)
 	var bg := arena.bg
 	arena.bg = {"layers": [{}, {}]}
 	arena._refresh_floor()
-	var off := arena._floor == null and board.is_queued_for_deletion()
+	var off := arena._floor == null and arena._scroll == null and board.is_queued_for_deletion() and scroll.is_queued_for_deletion()
 	arena.bg = bg
 	await _step(3)
-	_check(off and arena._floor != null and not is_instance_valid(board), "PAVING: authored backgrounds keep priority and changing scenes releases obsolete tiles")
+	_check(off and arena._floor != null and arena._scroll != null and not is_instance_valid(board) and not is_instance_valid(scroll), "PAVING: authored backgrounds keep priority and changing scenes releases obsolete tiles")
 	await _drop(main)

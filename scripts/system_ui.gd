@@ -8,7 +8,7 @@ extends CanvasLayer
 ##                    改键等着按键的时候连它也截住(那时按键在 _input 里就收下了, 到不了 _unhandled_input)
 ##   系统菜单         三个按钮, 鼠标点: Options(换成设置窗口)/ Character Select(确认之后 Game.return_to_title: 先存盘再换回选人界面)/
 ##                    Quit Game(确认之后 Game.quit_game: 先存盘再退出)
-##   设置窗口         两页: Game(语言、三个开关: 技能指令输入 / 卖稀有及以上先确认 / 地牢里右上角的状态面板、三条音量)/
+##   设置窗口         两页: Game(语言、技能指令输入、出售确认、状态面板、命中震动、背景视差和三条音量)/
 ##                    Keys(每个动作两格键位: 点一格 = 等着按键, 右键 = 清掉, 改键的规则见 Settings)。改了立刻生效、记进设置文件。Back = 回到系统菜单(和 Esc 一样)
 ##   音量(任务 44)   背景音乐 / 音效 / 配音各一条滑块(0 ~ 100): 记在 Settings 的 [volume] 里, 拖的时候当场套到总线上(Sound.set_volume),
 ##                    写盘等松手(Settings.set_volume 的 persist / store_volumes; 关菜单的时候也写一遍)
@@ -18,11 +18,10 @@ extends CanvasLayer
 
 ## 系统菜单的按钮多大(和选人界面的按钮一样)
 const MENU_BUTTON := Vector2(240.0, 36.0)
-## 设置窗口多大(两页一样大, 换页只换显示)。高 512 = 语言一行 + 三个开关(各带一行说明)+ 三条音量排下来(探针量过: 450 的时候 Game 页底下只剩 26,
-## 一个开关连说明要 62); Keys 页 29 个动作 10 行, 比这矮
+## 设置窗口两页一样大，切换语言或页签时保持位置不变。
 const OPTIONS_SIZE := Vector2(680.0, 580.0)
 ## Game 页的开关, 从上到下: 设置里的名字(Settings.OPTIONS 的键)-> 这里的名字(英文原文, 翻译键)。下面的说明在 _paint_game_page 里写
-const SWITCHES := [["commands", "Skill command input"], ["confirm_sell", "Confirm selling rare or better"], ["status_panel", "Status panel"], ["hit_shake", "Hit shake"]]
+const SWITCHES := [["commands", "Skill command input"], ["confirm_sell", "Confirm selling rare or better"], ["status_panel", "Status panel"], ["hit_shake", "Hit shake"], ["background_parallax", "Background parallax"]]
 ## 设置窗口里选项的名字多宽(一列对齐) / 开关的按钮多宽 / 一个语言的按钮多宽
 const LABEL_WIDTH := 250.0
 const SWITCH_WIDTH := 72.0
@@ -62,7 +61,7 @@ var _game_page: Control
 var _keys_page: Control
 ## 每种语言一个按钮(顺序同 I18n.locales)
 var _lang_buttons: Array[Button] = []
-## 开关的键(SWITCHES: commands / confirm_sell / status_panel / hit_shake)-> 它的按钮 / 它下面那行说明
+## 开关的键(SWITCHES)-> 它的按钮 / 它下面那行说明
 var _switch_buttons: Dictionary = {}
 var _descriptions: Dictionary = {}
 ## 音量: 总线的名字 -> 滑块 / 写着数的标签
@@ -354,6 +353,7 @@ func _paint_game_page() -> void:
 		(_descriptions["commands"] as Label).text = I18n.t("Tap a skill's command to cast it without using the skill bar.")
 	(_descriptions["confirm_sell"] as Label).text = I18n.t("The shop asks before selling rare, epic or legendary gear.")
 	(_descriptions["hit_shake"] as Label).text = I18n.t("Brief camera movement on heavy hits and finishers.")
+	(_descriptions["background_parallax"] as Label).text = I18n.t("Turn off to reduce background motion as you move.")
 	(_descriptions["status_panel"] as Label).text = I18n.f("The top-right panel in dungeons. %s hides it too.", [SkillDB.action_key("toggle_status_panel")])
 	_paint_volumes()
 
@@ -612,8 +612,9 @@ func _page(parent: Container) -> VBoxContainer:
 	parent.add_child(page)
 	return page
 
-## Game 页: 语言(每种语言一个按钮)、四个开关(SWITCHES), 开关下面各一行说明, 再下面三条音量
+## Game 页: 语言(每种语言一个按钮)、五个开关(SWITCHES), 开关下面各一行说明, 再下面三条音量
 func _build_game_page() -> void:
+	_game_page.add_theme_constant_override("separation", 3)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	_game_page.add_child(row)
@@ -624,7 +625,7 @@ func _build_game_page() -> void:
 		b.pressed.connect(_on_language.bind(id))
 		row.add_child(b)
 		_lang_buttons.append(b)
-	_gap(_game_page, 8.0)
+	_gap(_game_page, 6.0)
 	for entry: Array in SWITCHES:
 		var option: String = entry[0]
 		var line := HBoxContainer.new()
@@ -645,7 +646,7 @@ func _build_game_page() -> void:
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_descriptions[option] = desc
-		_gap(_game_page, 10.0)
+		_gap(_game_page, 4.0)
 	# 音量(任务 44): 背景音乐 / 音效 / 配音各一条滑块, 右边写着多少(0 ~ 100)
 	for bus: String in Settings.BUSES:
 		var line := HBoxContainer.new()
