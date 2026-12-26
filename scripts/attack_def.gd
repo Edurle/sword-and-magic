@@ -64,6 +64,8 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var stun := 0.25
 ## 泄压技消耗整条资源，伤害不取当前温度档。
 @export var discharge := false
+## 单段近战 / 飞行物首次打穿无盾目标时获得的凝神。
+@export var aim_gain := 0
 ## 判定生效期间的水平速度，负数后撤
 @export var lunge := 0.0
 ## 出这一下的时候是不是霸体(配置里的 armor): 打到一半挨打不丢动作、不硬直、不击退(见 Entity.has_super_armor / take_hit)。

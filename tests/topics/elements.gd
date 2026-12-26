@@ -902,7 +902,7 @@ func _use_attack_gear() -> void:
 	ItemDB._loaded = true
 
 ## 属性攻击 / 多属性的配置(任务 82): 配置里 element / attack_element 的写法(一种 / 几种, 去重、按次序; 写坏了的各报一条、不收); 技能(攻击技能的几种属性、
-## 增益 / 被动技能的属性攻击, 只带属性攻击的也行)、怪物的一招(几种属性, element_effects 要有属性可带)、装备 / 增益药水 / 特性的读法; 真的表里一处都没写
+## 增益 / 被动技能的属性攻击, 只带属性攻击的也行)、怪物的一招(几种属性, element_effects 要有属性可带)、装备 / 增益药水 / 特性的读法; 真表只有女巫师的两招自带双属性
 func _test_element_attack_config() -> void:
 	var FIRE: int = AttackDef.Element.FIRE
 	var ICE: int = AttackDef.Element.ICE
@@ -929,15 +929,16 @@ func _test_element_attack_config() -> void:
 		and keyed == "[]|1" and keyed_msg == "X 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'",
 		"ELEMENT ATTACK CONFIG: the messages name the place, the field and what was written - the same words as before for a move's element, 'nothing' for a source's  [%s / %s / %s]" % [unknown, empty, keyed_msg])
 
-	# ---- 真的表: 技能和怪物的一招都是单种的属性(或者没有), 哪儿都没有写属性攻击(只做机制)
+	# ---- 真的表: 两招双属性，其他技能最多一种。技能、装备、药水和特性仍不赋予攻击属性。
 	SkillDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
 	ItemDB.ensure_loaded()
 	TraitDB.ensure_loaded()
-	var multi := 0
+	var multi := {}
 	var sourced := 0
 	for def: SkillDef in SkillDB.skills():
-		multi += 1 if def.elements.size() > 1 else 0
+		if def.elements.size() > 1:
+			multi[def.id] = def.elements
 		sourced += 1 if not def.attack_elements.is_empty() else 0
 	for id in ItemDB.ids():
 		var it: ItemDef = ItemDB.item(id)
@@ -945,10 +946,11 @@ func _test_element_attack_config() -> void:
 		sourced += 1 if it.effect.get("buff", {}).has("elements") else 0
 	for d in TraitDB.traits():
 		sourced += 1 if not d.attack_elements.is_empty() else 0
-	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and multi == 0 and sourced == 0
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and sourced == 0
+		and multi == {"rimefire": [FIRE, ICE], "eclipse_pair": [LIGHT, DARK]}
 		and SkillDB.skill("fire_ball").elements == [FIRE] and SkillDB.skill("flame_slash").elements.is_empty() and SkillDB.skill("frost_sting").elements == [ICE] and SkillDB.skill("rising_slash").elements.is_empty()
 		and SkillDB.skill("war_cry").attack_elements.is_empty() and ItemDB.item("ember_blade").attack_elements.is_empty(),
-		"ELEMENT ATTACK CONFIG: in the real tables every skill still carries one element or none (Fireball Fire, Frost Sting Ice, axe starter and Rising Slash none) and nothing anywhere lends an attack an element yet")
+		"ELEMENT ATTACK CONFIG: only Rimefire Twins and Eclipse Twins carry two elements, no skill, item or trait grants an attack element")
 
 	# ---- 技能表里的探针: 攻击技能写两种属性(读进来按次序, 每一段都带、各是各的一份); 增益 / 被动技能只带属性攻击也行(增益跟着 time 计时)
 	_use_skills(_element_attack_skills())

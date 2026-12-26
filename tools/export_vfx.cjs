@@ -1,5 +1,5 @@
 // 可选离线烘焙。游戏运行只用入库的 PNG。用法：node tools/export_vfx.cjs ../vfx_generator
-// 输出目录后加 --fields-only 只重建地面循环图集。
+// 输出目录后加 --fields-only 只重建地面循环图集，--kit-only 只重建职业扩展图标和四组循环。
 // 需要 playwright-core 和 Chromium（可通过 BROWSER 指定），生成器版本 9d77d6f。
 // 在空白页面只加载程序绘制模块，无网络、角色参考图、本机纹理或预览背景。
 const { chromium } = require("playwright-core");
@@ -107,7 +107,7 @@ const icons = {
   mountain_fall: ["blaze", "M10 19 L16 12 L51 40 L59 32 L76 45 L61 59 L44 47 Z M39 50 Q48 64 58 63 Q72 62 81 46 Q89 77 56 86 Q34 84 23 64 Z M36 10 L60 23 L47 23 Z M9 34 L32 44 L21 50 Z"]
 };
 
-function icon(atlas, size, color, path) {
+function icon(atlas, size, color, path, index = 3) {
   const c = document.createElement("canvas");
   c.width = c.height = 128;
   const ctx = c.getContext("2d");
@@ -118,7 +118,7 @@ function icon(atlas, size, color, path) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 96, 96);
   ctx.globalAlpha = 0.58;
-  ctx.drawImage(atlas, size * 3, 0, size, size, -12, -12, 120, 120);
+  ctx.drawImage(atlas, size * index, 0, size, size, -12, -12, 120, 120);
   ctx.globalAlpha = 1;
   const symbol = new Path2D(path);
   ctx.lineJoin = "round";
@@ -301,6 +301,17 @@ function sweep(frame, progress, rear) {
   g.restore();
 }
 
+// 两套图标都给技能表生成独立的 AtlasTexture，裁区与 realm_art.json 对齐。
+function writeIcon(name, sheet, x, y) {
+  const region = [
+    '[gd_resource type="AtlasTexture" load_steps=2 format=3]', '',
+    '[ext_resource type="Texture2D" path="res://assets/fx/arclight/' + sheet + '.png" id="1_sheet"]', '',
+    '[resource]', 'atlas = ExtResource("1_sheet")',
+    'region = Rect2(' + x + ', ' + y + ', 128, 128)', 'filter_clip = true', ''
+  ];
+  fs.writeFileSync(path.join(dest, "icons", name + ".tres"), region.join("\n"));
+}
+
 async function render() {
   const browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER});
   try {
@@ -309,11 +320,16 @@ async function render() {
       await page.addScriptTag({path: path.join(source, "src", mod + ".js")});
     }
     fs.mkdirSync(dest, {recursive: true});
-    await require("./field_loops.cjs")(page, source, dest);
-    if (process.argv.includes("--fields-only")) return;
+    const kitOnly = process.argv.includes("--kit-only");
+    if (!kitOnly) {
+      await require("./field_loops.cjs")(page, source, dest);
+      if (process.argv.includes("--fields-only")) return;
+    }
     await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString() + "\n" + axe.toString() + "\n" + sweep.toString()});
-    // 每个职业一行，格内留两像素间距。技能原图引用同一张图集的裁区。
+    // 图标四列，每边留两像素间距。技能原图引用同一张图集的裁区。
     fs.mkdirSync(path.join(dest, "icons"), {recursive: true});
+    await require("./kit_loops.cjs")(page, source, dest, writeIcon);
+    if (kitOnly) return;
     const grid = await page.evaluateHandle(rows => {
       const canvas = document.createElement("canvas");
       canvas.width = 132 * 4;
@@ -357,15 +373,7 @@ async function render() {
         return atlas.toDataURL().split(",")[1];
       }, {size, frames, recipe, name, path: match?.[1][1], grid, x, y});
       fs.writeFileSync(path.join(dest, name + ".png"), Buffer.from(png, "base64"));
-      if (match) {
-        const region = [
-          '[gd_resource type="AtlasTexture" load_steps=2 format=3]', '',
-          '[ext_resource type="Texture2D" path="res://assets/fx/arclight/techniques.png" id="1_sheet"]', '',
-          '[resource]', 'atlas = ExtResource("1_sheet")',
-          'region = Rect2(' + x + ', ' + y + ', 128, 128)', 'filter_clip = true', ''
-        ];
-        fs.writeFileSync(path.join(dest, "icons", match[0] + ".tres"), region.join("\n"));
-      }
+      if (match) writeIcon(match[0], "techniques", x, y);
     }
     const png = await grid.evaluate(c => c.toDataURL().split(",")[1]);
     fs.writeFileSync(path.join(dest, "techniques.png"), Buffer.from(png, "base64"));

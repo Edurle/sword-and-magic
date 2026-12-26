@@ -1839,7 +1839,7 @@ func _test_crit_final_config() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 
-	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial。三连斩末剑和断岳有额外对空加成
+	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial。三连斩末剑、断岳和追风坠有额外对空加成
 	SkillDB.ensure_loaded()
 	var sflagged := 0
 	for sid in SkillDB.ids():
@@ -1854,13 +1854,15 @@ func _test_crit_final_config() -> void:
 			var air := 30.0 if sid == "triple_slash" and i == 2 else 0.0
 			if sid == "mountain_fall" and i == 0:
 				air = 50.0
+			if sid == "wind_hunt" and i == 0:
+				air = 60.0
 			if (hit2["aerial"] as SkillDef.Scaled).at(1) != air or (hit2["aerial"] as SkillDef.Scaled).at(def.max_rank) != air:
 				sflagged += 1
 			if bool(hit2["dot_crit"]):
 				sflagged += 1
 	for step in SkillDB.basic_steps():
 		sflagged += 1 if (step.back != 0.0 or step.aerial != 0.0) else 0
-	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the last hit of Triple Slash adds 30 aerial points and Mountain Fall adds 50, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
+	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the last hit of Triple Slash adds 30 aerial points, Mountain Fall adds 50 and Downpour adds 60, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
 	var sd := _crit_final_skills()
 	_use_skills(sd)
 	var probe := SkillDB.skill("v_crit")

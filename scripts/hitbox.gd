@@ -27,6 +27,8 @@ var victims: Dictionary = {}
 var landed_count := 0
 ## 同一段穿透 / 横扫只响一次，盾完全吸收不占用它。
 var impact_sent := false
+## 凝神只给首次实际打中无盾敌人的判定。
+var aim_paid := false
 ## 这些目标挨的是暴击(实体 -> true): 命中之后掷的, 听 hit_landed / hit_taken 的人用 is_crit 查
 var crits: Dictionary = {}
 ## 调试用: 已经标记过"纵深上没碰到"的实体

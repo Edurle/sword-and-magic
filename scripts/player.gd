@@ -13,7 +13,7 @@ extends Entity
 ## 特殊能力条(和 DNF 的职业专属能量一样是一槽资源): 有没有、怎么涨怎么衰减在职业表 classes.json 每一档的 special(JobDB.special);
 ## 打中 / 打死 / 被打中 / 放技能 / 随时间涨(见 _tick_special / _on_hit_landed), 要消耗它的技能放的时候花(见 _cast_skill)。
 ## 特殊能力条还能按档位改伤害、涨满了过热(职业表那一块的 bands / overheat, 蒸汽师的温度): 条填了几成落在哪一档, 打出去的伤害就是那一档的百分之几——
-## 按打中那一刻的温度算(见 damage_scale / Hitbox.damage); 涨满了就过热一段时间: 放不出技能、普通攻击强化、温度停在满的, 过完回到配置的位置
+## 按打中那一刻的温度算(见 damage_scale / Hitbox.damage); 涨满了就过热一段时间: 只可用紧急泄压、普通攻击强化、温度停在满的, 过完回到配置的位置
 ## (见 _check_overheat / _tick_special)。泄压攻击消耗全部温度，不回施放资源，不按命中瞬间的冷热档改伤害。
 ## 战意(女战士的特殊能力条)涨满了之后是两段: 渴战 -> 虚弱(职业表那一块的 bloodthirst)。条涨满了当场进渴战: 伤害 / 攻速 / 移速按配置放大、打中一下吸血,
 ## 技能照常放得出来; 时间走完战意归 0、进虚弱(伤害和速度按配置缩小), 再走完回正常(见 _check_bloodthirst / _tick_special)。
@@ -207,7 +207,7 @@ var special := 0.0:
 		special = value
 		_check_overheat()
 		_check_bloodthirst()
-## 过热还剩几秒(0 = 没有过热): 特殊能力条涨满了开始的, 这期间放不出技能、普通攻击强化、温度停在满的(见 _tick_special)
+## 过热还剩几秒(0 = 没有过热): 特殊能力条涨满了开始的, 这期间只有紧急泄压可以出手、普通攻击强化、温度停在满的(见 _tick_special)
 var _overheat_left := 0.0
 ## 战意涨满了之后现在在哪一段(见 Phase) / 这一段还剩几秒、一共几秒(底部那条在虚弱里画的是"还剩多久")
 var _phase: Phase = Phase.NONE
@@ -694,6 +694,8 @@ func try_cast(index: int) -> bool:
 ## 现在动不了手(攻击动作里、受击硬直 / 倒地 / 起身中、在空中)、冷却中时不放, 什么都不报; MP 不够 / 特殊能力不够 / 过热中时不放, 发 skill_failed。
 ## MP 消耗按身上此刻的魔法纹章算(每枚多花一点, 见 mp_cost): 这一下自己得的纹章是放完才得的, 不算在里头。
 ## 强力法术(配置里的 burst): 身上的魔法纹章不够 burst_min 枚时不放, 发 skill_failed; 放成了把纹章全拿走(发 sigils_burst 报出组合), 它的 MP 消耗不加价。
+## 单枚施法取最早的纹章，继承它的属性和颜色。双属性写入依次占空位，满格不挤掉旧纹章。
+## 紧急泄压只在过热中可用，放成即退热；写了 heat 的技能以配置替换默认的施放升温。
 ## 放成了带属性的技能: 得一枚这种属性的魔法纹章(有魔法纹章规则的职业, 见 gain_sigil)
 ## by_command = 这一下是指令放的(直接搓出来的, 或者普攻 / 跑攻里按指令强制接的): 扣完 MP 回消耗的百分之几(向下取整, 不超过 MP 上限;
 ## 和 DNF 一样搓出来的有奖励), 回了的话发 mp_refunded。MP 够不够照全额消耗算: 指令不是用来救急的
@@ -717,9 +719,11 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		return false
 	if skills.cooldown_left(def.id) > 0.0:
 		return false
-	if is_overheated():
-		# 过热中(特殊能力条涨满了): 什么技能都放不出来, MP 和冷却都不动
-		skill_failed.emit(def, I18n.t("Overheated"))
+	if is_overheated() != def.quench:
+		skill_failed.emit(def, I18n.t("Overheat required") if def.quench else I18n.t("Overheated"))
+		return false
+	if def.spend_sigil and _sigils.is_empty():
+		skill_failed.emit(def, I18n.n("Needs %d sigil", "Needs %d sigils", 1, [1]))
 		return false
 	if def.bursts_sigils and not burst_ready():
 		# 强力法术: 身上的魔法纹章不够, 放不出来(MP 和冷却都不动)
@@ -737,7 +741,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		return false
 	var mix := _take_sigils() if def.bursts_sigils else {}   # 强力法术: 纹章全拿走
 	mp -= float(cost)
-	spend_special(special if def.discharge else float(special_cost))
+	if def.quench:
+		_end_overheat()
+	else:
+		spend_special(special if def.discharge else float(special_cost))
 	skills.start_cooldown(def)
 	if def.resets_cooldowns:
 		# 重置冷却的技能(配置里的 reset): 别的技能的冷却全没了, 自己的开始走。真有技能被重置了才发信号(飘字)
@@ -757,6 +764,17 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
 		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix, is_bloodthirsty())
+		if def.spend_sigil:
+			var element := oldest_sigil()
+			_sigils.pop_front()
+			for segment: AttackDef in [motion] + motion.segments:
+				segment.elements.append(element)
+				if not segment.visual.is_empty():
+					segment.visual = segment.visual.duplicate()
+					segment.visual.tint = ItemDB.ELEMENT_COLORS[element - 1]
+				if not segment.fx.is_empty():
+					segment.fx = segment.fx.duplicate()
+					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -800,6 +818,12 @@ func cast_time(def: SkillDef) -> float:
 func skill_length(def: SkillDef) -> float:
 	return cast_time(def) + def.duration / _speed_of(def)
 
+## 成功施放获得的资源。温度可由技能覆盖，预览与实战读同一个值。
+func cast_gain(def: SkillDef) -> float:
+	if def.discharge or def.quench:
+		return 0.0
+	return float(def.heat) if def.heat >= 0 else float(_special_gain.get("cast", 0.0))
+
 ## 技能真的放出去了(没有读条的: 出手那一刻; 读条的: 读完那一刻): 增益给自己上增益、发 skill_cast(声音 / 脚下的光环 / 回血的飘字, 见 main.gd)、
 ## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的每种得一枚纹章(任务 82 起能带几种; 属性攻击带来的不算——那是人物的不是技能的)。读条被打断的技能走不到这里
 func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
@@ -811,8 +835,7 @@ func _skill_goes_off(def: SkillDef, rank: int, mix: Dictionary) -> void:
 		battle.note_skill_cast(self)   # 怪物听着反应: 触发条件里写了 foe_cast 的招在这之后的一段窗口里出得了(无色感应那种, 任务 73)
 	if def.bursts_sigils:
 		sigils_burst.emit(def, mix)
-	if not def.discharge:
-		gain_special(float(_special_gain.get("cast", 0.0)))
+	gain_special(cast_gain(def))
 	for e in def.elements:
 		gain_sigil(e - 1)
 
@@ -1311,6 +1334,10 @@ func gain_sigil(element: int) -> void:
 		return
 	_sigils.append({"element": element, "left": rules.time, "total": rules.time})
 
+## 取下一枚将被单枚法术消耗的属性，空栏返回无属性。只读，不刷新计时。
+func oldest_sigil() -> AttackDef.Element:
+	return AttackDef.Element.NONE if _sigils.is_empty() else (int(_sigils[0].element) + 1) as AttackDef.Element
+
 ## 把身上的魔法纹章全拿走(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
 func _take_sigils() -> Dictionary:
 	var mix := sigil_mix()
@@ -1539,9 +1566,13 @@ func _queue_skill(button: String, slot := -1) -> bool:
 	_queued_by_command = by_command
 	return true
 
+## 接技预按和快捷栏共用职业门槛，消耗要等实际出手时再验一次。
+func class_ready(def: SkillDef) -> bool:
+	return is_overheated() == def.quench and (not def.spend_sigil or not _sigils.is_empty()) and (not def.bursts_sigils or burst_ready())
+
 ## 这个技能现在放得出来吗, 只看冷却 / 过热 / 强力法术的纹章够不够 / MP(按身上的魔法纹章加过价) / 特殊能力(人物此刻的状态不算)
 func _is_ready(def: SkillDef) -> bool:
-	if skills.cooldown_left(def.id) > 0.0 or is_overheated() or (def.bursts_sigils and not burst_ready()):
+	if skills.cooldown_left(def.id) > 0.0 or not class_ready(def):
 		return false
 	var rank := skills.rank(def.id)
 	return mp >= float(mp_cost(def)) and special >= float(int(def.special.at(rank)))

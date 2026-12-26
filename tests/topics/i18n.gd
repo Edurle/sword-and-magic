@@ -343,6 +343,7 @@ func _test_i18n_tables() -> void:
 	var unpaired: PackedStringArray = []
 	var key_count := 0
 	var pair_count := 0
+	var used_plural := {}
 	for file in _script_files():
 		var lines := FileAccess.get_file_as_string("res://scripts/" + file).split("\n")
 		for n in lines.size():
@@ -354,13 +355,15 @@ func _test_i18n_tables() -> void:
 				for m in _re_plural.search_all(lines[n]):
 					pair_count += 1
 					var one: String = m.get_string(1)
+					used_plural[one] = true
 					# 单数那一行要带着这个复数原文(?plural 那一格); 单数、复数各写一行普通的行引擎不当成一组
 					if not (catalog.has(one) and (catalog[one] as Dictionary).has("forms") and catalog[one]["plural"] == m.get_string(2)):
 						unpaired.append("%s:%d '%s' / '%s'" % [file, n + 1, one, m.get_string(2)])
 			for text in _scan_line(lines[n]):
 				leaked.append("%s:%d '%s'" % [file, n + 1, text])
 	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
-	_check(unpaired.is_empty() and pair_count == 15, "I18n: every plural string the code asks for is a pair in the tables - the singular is a row whose ?plural cell holds the plural text  [%d pairs, %s]" % [pair_count, str(unpaired)])
+	_check(unpaired.is_empty() and pair_count == 17 and used_plural.size() == plural_rows.size(),
+		"I18n: all 15 plural entries are used and every call matches its singular and plural forms  [%d calls, %d entries, %s]" % [pair_count, used_plural.size(), str(unpaired)])
 	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
 
 	# 扫描规则自己也要靠得住: 故意漏翻的几句都抓得到, 正常写法(包了 I18n、只有数字和缩写、键名)不会误报

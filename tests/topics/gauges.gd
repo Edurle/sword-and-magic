@@ -93,11 +93,11 @@ func _test_heat_config() -> void:
 		plain = plain and one != null and one.bands.is_empty() and one.overheat == null
 	_check(plain and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.def("steamwright").portrait != null,
 		"HEAT CONFIG: the other classes' gauges have neither bands nor overheating - nothing changes for them; the steamwright is a third base class offered at character creation, with a portrait")
-	_check(SkillDB.skills_for("steamwright").size() == 14 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", false, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
+	_check(SkillDB.skills_for("steamwright").size() == 20 and _shown("steamwright", ["steam_bolt", true, "steam_vent", true, "rising_slash", false, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false])
 		and _shown("swordsman", ["steam_bolt", false, "steam_vent", false]) and _shown("archer", ["steam_bolt", false, "steam_vent", false]) and _shown("berserker", ["steam_vent", false])
 		and SkillDB.skill("steam_bolt").owner_class == "steamwright" and SkillDB.skill("steam_vent").owner_class == "steamwright"
 		and SkillDB.skill("steam_bolt").special.at(1) == 0.0 and SkillDB.skill("steam_vent").cooldown == 5.0,
-		"HEAT CONFIG: six steam skills plus common ones, Bolt and Vent spend only MP")
+		"HEAT CONFIG: twelve steam skills plus eight common ones, Bolt and Vent spend only MP")
 	# 按档位查伤害: 边界(正好 50 是普通的一档, 正好 80 是加成的一档); 满着的是最高一档; 过热中普通攻击用强化的那一档、别的还是最高一档
 	_check(heat.damage_scale(0.0, false, true) == 80.0 and heat.damage_scale(0.4999, false, false) == 80.0 and heat.damage_scale(0.5, false, true) == 100.0 and heat.damage_scale(0.7999, false, false) == 100.0
 		and heat.damage_scale(0.8, false, true) == 150.0 and heat.damage_scale(0.9999, false, false) == 150.0 and heat.damage_scale(1.0, false, true) == 150.0 and heat.damage_scale(1.0, false, false) == 150.0,
@@ -604,11 +604,11 @@ func _test_sigils_config() -> void:
 			and not def.bursts_sigils and not def.costs_special() and def.pos.y == 5 and def.req_level == 1 and def.requires.is_empty()
 	var burst := SkillDB.skill("sigil_burst")
 	_check(bolts and burst.bursts_sigils and burst.owner_class == "sorceress" and burst.elements.is_empty() and not burst.costs_special() and int(burst.mp.at(1)) == 60
-		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 23
+		and burst.pos == Vector2i(4, 5) and SkillDB.skills_for("sorceress").size() == 27
 		and _shown("sorceress", ["ember_bolt", true, "frost_bolt", true, "spark_bolt", true, "shadow_bolt", true, "sigil_burst", true, "rising_slash", false, "aura_burst", false, "saint_edge", false])
 		and _shown("swordsman", ["ember_bolt", false, "sigil_burst", false]) and _shown("archer", ["sigil_burst", false]) and _shown("steamwright", ["frost_bolt", false]) and _shown("blade_god", ["sigil_burst", false])
-		and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("archer").size() == 14 and SkillDB.skills_for("steamwright").size() == 14,
-		"SIGIL CONFIG: the sorceress's five sigil spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; she sees the common skills plus those five and ten other spells on rows 7 / 8, nobody else sees them and nobody else's list changes  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
+		and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("archer").size() == 20 and SkillDB.skills_for("steamwright").size() == 20,
+		"SIGIL CONFIG: the sorceress's five sigil spells belong to her alone - four elemental bolts (fire / ice / light / dark, magic shots following casting speed) on the sixth row and the powerful spell at its right end; her tree has nineteen class spells and eight shared skills  [%d / %d / %d / %d]" % [SkillDB.skills_for("sorceress").size(), SkillDB.skills_for("swordsman").size(), SkillDB.skills_for("archer").size(), SkillDB.skills_for("steamwright").size()])
 
 	# --- 要消耗职业专属资源的技能只对有那种资源的职业开: 女巫师没有特殊能力条, 看不到、学不了要消耗它的通用技能 Aura Burst; 别人也学不了强力法术
 	var aura := SkillDB.skill("aura_burst")
@@ -627,7 +627,7 @@ func _test_sigils_config() -> void:
 		"SIGIL CONFIG: ...so such a skill cannot be learnt either way - the sorceress is told the required class (not by SP, not by a skill book) while her own spells learn fine; a swordsman learns Aura Burst as before (only the usual level requirement stands - the gauge is not what stops him)  [%s / %s / %s]" % [witch_book.why_not_learn("aura_burst", 1), sword_book.why_not_learn("sigil_burst", 1), sword_book.why_not_learn("aura_burst", 1)])
 	_check(SkillDB.TREE_ROWS == 8 and SkillDB.tree_size() == Vector2i(5, 8) and SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8)
 		and SkillDB.tree_size(SkillDB.skills_for("swordsman")) == Vector2i(5, 5) and SkillDB.tree_size(SkillDB.skills_for("steamwright")) == Vector2i(5, 5),
-		"SIGIL CONFIG: the sixth row holds only the sorceress's own five skills and rows 7 / 8 her task-66 spells - her tree is 5 x 8, everyone else's stays 5 x 5")
+		"SIGIL CONFIG: the sorceress has eight configured rows including five sigil spells in row six, the swordsman and steamwright keep five rows")
 
 	# --- 沿职业链继承: 自己没写的沿用上一档的, 自己写了的用自己的; 只写 time 也行(不加价、不限数、强力法术要 1 枚)
 	_use_classes({"classes": [
@@ -1060,12 +1060,12 @@ func _test_sigils_ui() -> void:
 	var refused_text: FloatingText = _floating_node(main, "Needs 2 sigils")
 	_check(refused_text != null and refused_text.color == UiKit.BAD and not player.is_queued_for_deletion(), "SIGIL UI: pressing the powerful spell's key with no sigil floats the reason in red")
 
-	# --- 技能窗口: 她自己的五个在第 6 行(304 x 368), 看不到 Aura Burst; 第 6 行要滚才看得到
+	# --- 技能窗口压掉空行后，女巫师有四行职业技能、两行公共技能，第二行的纹章技能无需滚动。
 	await _mouse_move(Vector2(1000.0, 150.0))
 	await _press("toggle_skills")
 	await _step(2)
 	_check(skills_ui.tree_ids().has("sigil_burst") and skills_ui.tree_ids().has("spark_bolt") and skills_ui.tree_slot("aura_burst") == null and skills_ui.tree_slot("ember_bolt") != null
-		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 352.0), "SIGIL UI: her skill tree holds the five sigil spells and ten other spells on three compact rows (304 x 352) and no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
+		and skills_ui._tree.custom_minimum_size == Vector2(304.0, 416.0), "SIGIL UI: nineteen spells on four compact rows plus two rows of shared skills (304 x 416), no Aura Burst  [%s]" % str(skills_ui._tree.custom_minimum_size))
 	skills_ui.reveal("sigil_burst")
 	await _step(2)
 	_check(skills_ui._tree_scroll.scroll_vertical == 0, "SIGIL UI: after removing empty rows the powerful spell is in view without scrolling")

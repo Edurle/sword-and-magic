@@ -132,6 +132,9 @@ extends RefCounted
 ##              属强 / 属抗是属性键 el_fire ... / res_fire ...(ItemDB.STAT_INFO, 规则见 CharacterDB 的 combat.element)。写错了报错并按无属性算。
 ##              有魔法纹章的职业(职业表的 sigils)放出带属性的技能还得一枚这种属性的纹章(见 Player.gain_sigil)
 ##   lunge      判定生效期间的水平速度(像素 / 秒，负数后撤), 不写是 0
+##   aim_gain   单段近战或投射物首次对无盾敌人造成伤害时获得的凝神。每次施放只给一次。
+##   heat       本招替代职业施放升温值，可为 0。quench 只可过热时施放，结束过热，两者不能同时设置。
+##   spend_sigil 单枚施法，使用最早取得的纹章，所有段继承该属性。与 burst 和固定属性互斥。
 ##   discharge  可选。true 表示 special 是最低门槛，出手扣完整条，不回施放资源，弹头伤害不受资源档位影响。
 ##   hook       只写在近身判定段上。true 把击退改为内勾，距离、霸体和地形规则与普攻内勾相同。
 ##   hits     判定段, 至少一段, 时间上不能重叠(近身判定占着 from ~ to, 别的只占 from 那一瞬间)。每段是一个"打出去的东西",
@@ -659,7 +662,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["links", "drive", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
+			keys += ["links", "drive", "aim_gain", "heat", "quench", "spend_sigil", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
@@ -700,6 +703,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			_parse_active(raw, def, where, frames)
 			def.elements = AttackDef.parse_elements(raw.get("element"), where, _fail)
 			_parse_attack(raw, def, where)
+			_parse_class_costs(raw, def, where)
 			if raw.has("drive"):
 				def.drive = _parse_drive(raw.drive, def, where + ".drive")
 			if raw.has("weaves") or raw.has("weave_bonus"):
@@ -1214,6 +1218,33 @@ static func _parse_axe(v: Variant, kit: Style, where: String, frames: SpriteFram
 	axe.finish = {"name": "Execution", "mark": Axe.MARK, "bonus": _whole(v.get("bonus"), where + ".bonus", 1),
 		"gain": 0, "gauge": "", "fx": fx, "impact": impact}
 	return axe if errors.size() == before else null
+
+static func _parse_class_costs(raw: Dictionary, def: SkillDef, where: String) -> void:
+	if raw.has("aim_gain"):
+		var before := errors.size()
+		var value := _whole(raw.aim_gain, where + ".aim_gain", 1)
+		var gauge := JobDB.special(def.owner_class)
+		var basic_gain: bool = gauge != null and gauge.gain.get("basic", 0) > 0
+		if not basic_gain or gauge.overheat != null or gauge.bloodthirst != null or value > gauge.max \
+				or def.hits.size() != 1 or def.hits[0].kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.SHOT]:
+			_fail(where + ".aim_gain 需要凝神条和单段近战或飞行物")
+		elif errors.size() == before:
+			def.aim_gain = value
+	if raw.has("heat") or raw.has("quench"):
+		var gauge := JobDB.special(def.owner_class)
+		var before := errors.size()
+		var vent := _flag(raw.get("quench", false), where + ".quench")
+		var amount := _whole(raw.heat, where + ".heat", 0) if raw.has("heat") else -1
+		if gauge == null or gauge.overheat == null or def.discharge or amount > gauge.max or (vent and (raw.has("heat") or def.costs_special() or def.cast_time > 0.0)):
+			_fail(where + ".heat / quench 需要温度条，不能与泄压重炮冲突，退热技能不能升温、耗温或读条")
+		elif errors.size() == before:
+			def.heat = amount
+			def.quench = vent
+	if _flag(raw.get("spend_sigil", false), where + ".spend_sigil"):
+		if JobDB.sigils(def.owner_class) == null or def.bursts_sigils or not def.elements.is_empty() or not def.magic:
+			_fail(where + ".spend_sigil 需要纹章职业的无固定属性魔法攻击，不能同时消耗所有纹章")
+		else:
+			def.spend_sigil = true
 
 static func _parse_drive(raw: Variant, def: SkillDef, where: String) -> Dictionary:
 	if not raw is Dictionary or raw.is_empty() or def.hits.is_empty() or def.hits.back().kind != AttackDef.Kind.MELEE:
@@ -2223,6 +2254,7 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, 
 				a.finish = hit.get("finish", {})
 				a.debuff = debuff(hit, rank)
 				a.ailment = ailment(hit, rank)
+		a.aim_gain = def.aim_gain
 		a.skill = def.id
 		a.magic = def.magic
 		a.elements = elements.duplicate()

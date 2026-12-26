@@ -18,6 +18,7 @@ extends "res://tests/capture_base.gd"
 ## --part=fields 拍地面持续技能、跟随和退场、两种怪物危险区（119，10 张）。
 ## --part=title 拍开始界面、八个角色栏、创建与删除确认（118，8 张）。
 ## --part=valor 拍女战士三种迎击回报、震地接钩月和断桥提示（128，6 张）。
+## --part=class_kit 拍弓手凝神、蒸汽师控温和女巫师单枚或组合施法（131，16 张）。
 ## --part=axe_drive 拍女战士近战攒战意、渴战续时、虚弱脱困、首领清场和技能说明（130，10 张）。
 ## --part=axe_break 拍女战士蓄力、韧性、处决、渴战变招与首章实战（129，10 张）。
 ## --part=axe 拍女战士的跳跃重击、普通重击挨打、破阵冲与接技（117，7 张）。
@@ -409,6 +410,7 @@ const PARTS: Dictionary = {
 	"title": "_capture_title",
 	"axe": "_capture_axe",
 	"axe_break": "_capture_axe_break",
+	"class_kit": "_capture_class_kit",
 	"axe_drive": "_capture_axe_drive",
 	"valor": "_capture_valor",
 	"impact": "_capture_impact",
@@ -574,6 +576,7 @@ func _run() -> void:
 	await _run_group("_capture_axe")
 	await _run_group("_capture_axe_break")
 	await _run_group("_capture_axe_drive")
+	await _run_group("_capture_class_kit")
 	await _run_group("_capture_valor")
 	await _run_group("_capture_impact")
 	await _run_group("_capture_finishers")

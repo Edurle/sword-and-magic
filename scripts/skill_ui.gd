@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
 ## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
+## 战斗栏用加减号标出本招的凝神或温度变化，单枚施法显示当前会用掉的属性。
 ## 技能树只画这个职业看得到的技能(SkillDB.skills_for, 和 DNF 一样还没转到的职业的技能看不到): 转职 / 觉醒之后看得到的多了, 树重建(_rebuild_tree)
 ##
 ## 操作(和 DNF 一样):
@@ -51,6 +52,7 @@ var _tt_desc: Label
 var _tt_reqs: VBoxContainer
 var _tt_hint: Label
 var _last_mix := {}
+var _last_sigil := AttackDef.Element.NONE
 var _hovered: SkillSlot = null
 var _mouse := Vector2.ZERO
 
@@ -181,6 +183,24 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		_mouse = event.position
 
+func _resource_hint(def: SkillDef, rank: int, oldest: AttackDef.Element) -> String:
+	if def.spend_sigil:
+		return I18n.t(ItemDB.ELEMENT_NAMES[oldest - 1]) if oldest != AttackDef.Element.NONE else "−1"
+	if def.quench:
+		return I18n.t("Vent") if player.is_overheated() else ""
+	if def.aim_gain > 0:
+		return "+%d" % def.aim_gain
+	if def.discharge:
+		return I18n.t("All")
+	var gauge := player.special_gauge()
+	if gauge == null:
+		return ""
+	if def.special.at(rank) > 0 and (gauge.overheat != null or player.cast_gain(def) == 0):
+		return "−%d" % int(def.special.at(rank))
+	if gauge.overheat != null:
+		return "+%d" % int(player.cast_gain(def))
+	return ""
+
 static func _has_rage(hit: Dictionary) -> bool:
 	return not hit.get("rage", {}).is_empty()
 
@@ -189,10 +209,12 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_ghost.position = _mouse - Vector2(ItemSlot.SIZE, ItemSlot.SIZE) * 0.5
-	var mix := player.sigil_mix() if player.burst_ready() else {}
-	if _last_mix != mix:
+	var mix := player.sigil_mix()
+	var oldest := player.oldest_sigil()
+	if _last_mix != mix or _last_sigil != oldest:
+		_last_sigil = oldest
 		_last_mix = mix
-		if _tooltip.visible and is_instance_valid(_hovered) and _hovered.skill != null and _hovered.skill.bursts_sigils:
+		if _tooltip.visible and is_instance_valid(_hovered) and _hovered.skill != null and player.sigil_rules() != null:
 			_show_tooltip(_hovered)
 	# 技能栏: 冷却(遮罩按这一下冷却的总长算, 冷却缩减算进来的——见 SkillBook.cooldown_total); 没学 / 过热中 / MP 不够(按身上的魔法纹章加过价) / 特殊能力不够 / 强力法术的纹章不够的变暗
 	for view in _bar_views:
@@ -204,16 +226,17 @@ func _process(delta: float) -> void:
 		view.link_state = state
 		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))
 		view.recovering = player.is_weakened() and view.skill.drive.has("recover")
-		if view.skill.weaves.is_empty() or mix.is_empty():
+		var now := maxi(view.rank, 1)
+		view.resource_hint = _resource_hint(view.skill, now, oldest)
+		if view.skill.weaves.is_empty() or not player.burst_ready():
 			view.weave_label = ""
 		else:
 			var form: Dictionary = view.skill.weaves.get(SkillDB.weave_key(mix), {})
 			view.weave_label = I18n.t(form.name) if not form.is_empty() else ""
 		view.cooldown = book.cooldown_left(view.skill.id)
 		view.cooldown_total = book.cooldown_total(view.skill.id)
-		var now := maxi(view.rank, 1)
-		view.dimmed = (view.rank <= 0 or player.is_overheated() or player.mp < float(player.mp_cost(view.skill))
-			or player.special < float(int(view.skill.special.at(now))) or (view.skill.bursts_sigils and not player.burst_ready()))
+		view.dimmed = (view.rank <= 0 or not player.class_ready(view.skill) or player.mp < float(player.mp_cost(view.skill))
+			or player.special < float(int(view.skill.special.at(now))))
 	# 技能树里现在能学的格子一闪一闪
 	for view in _tree.all_slots():
 		if view.look == SkillSlot.Look.READY and view.can_plus:
@@ -552,12 +575,25 @@ func _show_tooltip(view: SkillSlot) -> void:
 			if def.special.at(now) > 0.0:
 				var gauge := player.special_gauge()
 				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % int(def.special.at(now)), UiKit.TEXT)
+			if def.aim_gain > 0:
+				_row(I18n.t("First clean hit"), I18n.f("Aim +%s", [I18n.num(def.aim_gain)]), UiKit.GOOD)
+			if def.heat >= 0 and not def.costs_special():
+				_row(I18n.t("Temperature"), "+%s" % I18n.num(def.heat), UiKit.KEY)
+			if def.quench:
+				_row(I18n.t("Temperature"), I18n.t("Overheat required"), UiKit.KEY)
 			# 强力法术(配置里的 burst): 把身上的魔法纹章全消耗掉, 至少要攒够几枚; 带属性的技能放出去得一枚这种属性的纹章(有魔法纹章规则的职业才写)
 			if def.bursts_sigils:
 				if player.burst_ready():
 					_row(I18n.t("Sigils"), I18n.f("All sigils  ·  %d held", [player.sigil_count()]), UiKit.GOOD)
 				else:
 					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
+			elif def.spend_sigil:
+				var e := player.oldest_sigil()
+				var label := I18n.t("Oldest sigil")
+				if e == AttackDef.Element.NONE:
+					_row(label, I18n.n("Needs %d sigil", "Needs %d sigils", 1, [1]), UiKit.BAD)
+				else:
+					_row(label, I18n.f("Spend 1 · %s", [I18n.t(ItemDB.ELEMENT_NAMES[e - 1])]), ItemDB.ELEMENT_COLORS[e - 1])
 			elif not def.elements.is_empty() and player.sigil_rules() != null:
 				# 带几种属性的(任务 82)每种得一枚: 一行里都写出来
 				_row(I18n.t("Sigil"), ItemDB.element_names(def.elements), ItemDB.ELEMENT_COLORS[def.elements[0] - 1] if def.elements.size() == 1 else UiKit.TEXT)

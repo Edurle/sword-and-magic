@@ -63,7 +63,7 @@ func open_to(class_id: String) -> bool:
 		return false
 	if costs_special() and JobDB.special(class_id) == null:
 		return false
-	return not bursts_sigils or JobDB.sigils(class_id) != null
+	return not (bursts_sigils or spend_sigil) or JobDB.sigils(class_id) != null
 
 ## 这个主动技能要不要消耗特殊能力(1 级和最高级里大的那个 > 0)。被动 / 强制技能不读 special 这一项, 一直是 false
 func costs_special() -> bool:
@@ -77,6 +77,12 @@ var special := Scaled.new()
 ## 强力法术(配置里的 burst, 只有主动技能能写): 放它要把身上的魔法纹章全消耗掉, 至少攒够职业表 sigils.burst_min 枚才放得出(见 Player._cast_skill);
 ## 它的 MP 消耗照 mp, 不吃纹章的加价。魔法纹章是职业的东西(JobDB.Sigils)
 var bursts_sigils := false
+## 单枚施法消耗最早的纹章，动态继承属性，不重新写回。
+var spend_sigil := false
+## 命中返还凝神。heat 未配置时按职业默认升温，0 表示不加热。quench 只允许过热中退热。
+var aim_gain := 0
+var heat := -1
+var quench := false
 ## 纹章爆发可替换的判定。形态和每多一枚的增幅见 SkillDB.weave。
 var weaves := {}
 var weave_bonus := 0.0

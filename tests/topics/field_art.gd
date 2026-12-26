@@ -29,7 +29,7 @@ func _test_field_art() -> void:
 	for skill in SkillDB.skills():
 		if skill.type == SkillDef.Type.ATTACK and skill.id != "void_rift":
 			_inspect_fields(SkillDB.attack(skill, 1), skill.id, seen, missing)
-	_check(seen.has_all(["searing_ground", "thunder_orbit", "sigil_burst"]) and missing.is_empty(),
+	_check(seen.has_all(["searing_ground", "wind_snare", "canopy_rain", "magnet_core", "thunder_orbit", "flywheel", "sigil_burst"]) and missing.is_empty(),
 		"FIELD ART: all recurring player fields have aligned looping sheets, invalid: %s" % str(missing))
 	seen.clear()
 	missing.clear()

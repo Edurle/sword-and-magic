@@ -61,7 +61,7 @@ func _test_sorceress_config() -> void:
 	var mine := true
 	for id in SORCERESS_SKILLS:
 		mine = mine and SkillDB.has(id) and SkillDB.skill(id).owner_class == "sorceress" and SkillDB.skill(id).open_to("sorceress") and not SkillDB.skill(id).open_to("swordsman")
-	_check(SkillDB.errors.is_empty() and real_ids.size() == 62 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
+	_check(SkillDB.errors.is_empty() and real_ids.size() == 78 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
 
 	# ---- 搓招: 一串步骤(command_steps), 最后一步是键(command_key), 紧挨着它的那串方向另记在 command_dirs(老的提示框 / 测试用它)
 	var steps_ok := heavy.command_steps == PackedStringArray(["heavy_attack"]) and heavy.command_key == "heavy_attack" and heavy.command_dirs.is_empty()
@@ -900,13 +900,13 @@ func _test_sorceress_ui() -> void:
 	rows = _tooltip_rows(skills_ui)
 	_check(not rows.has("Range") and not rows.has("Element") and rows.get("Command") == "↓ + ↑ + E", "SORCERESS UI: Magic Shield's tooltip - the buff has no range tier or element, its command is ↓ + ↑ + E")
 
-	# ---- 技能树: 女巫师的那一棵是 5 x 5, 六个技能都在, 学了的亮着
+	# ---- 技能树: 女巫师的那一棵压掉空行后是 5 x 6，六个已学的技能亮着
 	var drawn: PackedStringArray = skills_ui.tree_ids()
-	var learned: bool = SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8) and skills_ui._tree.custom_minimum_size == Vector2(304.0, 352.0) and drawn.size() == 23
+	var learned: bool = SkillDB.tree_size(SkillDB.skills_for("sorceress")) == Vector2i(5, 8) and skills_ui._tree.custom_minimum_size == Vector2(304.0, 416.0) and drawn.size() == 27
 	for id in SORCERESS_SKILLS:
 		var slot: SkillSlot = skills_ui.tree_slot(id)
 		learned = learned and drawn.has(id) and slot != null and slot.look == SkillSlot.Look.LEARNED
-	_check(learned, "SORCERESS UI: the sorceress's skill tree is 5 x 5 with empty rows removed (23 skills in all), the new ones lit as learned  [%s]" % str(drawn.size()))
+	_check(learned, "SORCERESS UI: the sorceress's skill tree is 5 x 6 with empty rows removed (27 skills in all), the six learned spells lit  [%s]" % str(drawn.size()))
 
 	# ---- 改键页: 多了 Heavy attack 一行(挨着 Attack), 点一下换成别的键, 提示里的键帽跟着换; 这一页还装得下
 	var sys: CanvasLayer = main.get_node("SystemUI")

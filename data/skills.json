@@ -554,7 +554,7 @@
 		},
 		{
 			"id": "steam_bolt", "starter_for": "steamwright", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
-			"links": ["magnet_core", "boiler_ram"],
+			"links": ["magnet_core", "boiler_ram", "arc_welder", "emergency_brake"],
 			"desc": "Fire a scalding bolt straight ahead. Each cast adds 20 heat. Close in for the third punch while overheated.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -751,7 +751,7 @@
 		},
 		{
 			"id": "whistling_arrow", "class": "archer", "name": "Whistling Arrow", "type": "attack",
-			"links": ["sunshaft", "flying_blade"],
+			"links": ["sunshaft", "flying_blade", "twin_fang", "wild_hunt"],
 			"desc": "Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/whistling_arrow.tres",
@@ -787,7 +787,7 @@
 		},
 		{
 			"id": "boiler_ram", "class": "steamwright", "name": "Boiler Ram", "type": "attack",
-			"links": ["steam_vent"],
+			"links": ["steam_vent", "stoke", "flywheel", "emergency_brake"],
 			"desc": "Rush forward with super armor and launch enemies. Adds 20 heat.",
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
 			"icon": "res://assets/fx/arclight/icons/boiler_ram.tres",
@@ -800,7 +800,7 @@
 		},
 		{
 			"id": "magnet_core", "class": "steamwright", "name": "Magnet Core", "type": "attack",
-			"links": ["rivet_salvo", "pressure_cannon"],
+			"links": ["rivet_salvo", "pressure_cannon", "stoke", "arc_welder"],
 			"desc": "Drop a magnetic core that draws foes into the firing line four times. Adds 20 heat.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/magnet_core.tres",
@@ -813,7 +813,7 @@
 		},
 		{
 			"id": "rivet_salvo", "class": "steamwright", "name": "Rivet Salvo", "type": "attack",
-			"links": ["pressure_cannon"],
+			"links": ["pressure_cannon", "piston_lift", "emergency_brake"],
 			"desc": "Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.",
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [2, 2],
 			"icon": "res://assets/fx/arclight/icons/rivet_salvo.tres",
@@ -882,7 +882,220 @@
 			"fx": {"color": "#b084f4", "size": 1.1, "hit": "@gloam"}
 		},
 		{
-			"id": "ember_bolt", "name": "Fire Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast",
+			"id": "reed_step", "class": "archer", "name": "Reed Step", "type": "attack",
+			"desc": "Repel a close foe with the bow and spring back. Follow with a piercing shot.",
+			"max_rank": 5, "req_level": 1, "req_sp": [5, 5], "requires": [], "pos": [0, 3],
+			"icon": "res://assets/fx/arclight/icons/reed_step.tres",
+			"mp": 6, "cooldown": 4, "cast": {"anim": "attack_dash", "duration": 0.42},
+			"links": ["pin_feather", "whistling_arrow", "twin_fang"],
+			"aim_gain": 15, "lunge": -690, "cancel": true,
+			"hits": [
+				{"fx": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "fps": 28, "loop": false, "facing": true, "offset": [105, -102], "scale": [1, 0.65], "alpha": 0.86}, "from": 0.065, "to": 0.19, "box": [-18, 0, 240, 310], "area": {"rect": [-18, -55, 240, 110]}, "damage": [37, 6], "knockback": 705, "stun": 0.34, "impact": "light"}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "pin_feather", "class": "archer", "name": "Woodland Arrow", "type": "attack",
+			"desc": "Shoot through the line. The first clean hit builds Aim even if the arrow keeps flying.",
+			"max_rank": 5, "req_level": 2, "req_sp": 15, "requires": [], "pos": [1, 3],
+			"icon": "res://assets/fx/arclight/icons/pin_feather.tres",
+			"mp": 7, "cooldown": 4, "cast": {"anim": "attack_air", "duration": 0.39},
+			"links": ["whistling_arrow", "twin_fang", "wild_hunt"],
+			"aim_gain": 10, "cancel": true,
+			"hits": [
+				{"kind": "shot", "fx": "@string", "from": 0.115, "speed": 1920, "range": 1120, "box": [-30, 45, 78, 168], "damage": [54, 9], "knockback": 42, "stun": 0.25, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/whistle.png", "frame": [192, 192], "fps": 24, "loop": true, "scale": [1.1, 0.44]}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "twin_fang", "class": "archer", "name": "Twin Fangs", "type": "attack",
+			"desc": "Two arrows stop at the first foe. The second bites deeper on a Whistle Mark.",
+			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [2, 3],
+			"icon": "res://assets/fx/arclight/icons/twin_fang.tres",
+			"mp": 11, "cooldown": 5, "cast": {"anim": "attack_air", "duration": 0.6},
+			"links": ["reed_step", "wind_snare"],
+			"special": 20,
+			"hits": [
+				{"kind": "shot", "fx": "@feather", "from": 0.09, "speed": 1630, "range": 1120, "box": [-30, 45, 78, 168], "damage": [59, 10], "knockback": 25, "stun": 0.25, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/hunt_arrow.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [0.91, 0.48]}, "pierce": false},
+				{"kind": "shot", "fx": "@draw", "from": 0.29, "speed": 1630, "range": 1120, "box": [-30, 45, 78, 168], "damage": [81, 13], "knockback": 185, "stun": 0.25, "impact": "heavy", "visual": {"sheet": "res://assets/fx/arclight/hunt_arrow.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.11, 0.61]}, "pierce": false, "finish": {"name": "Fang Mark", "mark": "Whistle Mark", "bonus": 45, "fx": "@pierce"}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "hawk_rise", "class": "archer", "name": "Hawk Rise", "type": "attack",
+			"desc": "Launch nearby foes with the bow. Follow with Downpour before they land.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [3, 3],
+			"icon": "res://assets/fx/arclight/icons/hawk_rise.tres",
+			"mp": 9, "cooldown": 6, "cast": {"anim": "attack_2", "duration": 0.51},
+			"links": ["wind_hunt", "twin_fang", "reed_step"],
+			"aim_gain": 10, "cancel": true,
+			"hits": [
+				{"fx": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "fps": 28, "loop": false, "facing": true, "offset": [111, -116], "scale": [0.86, 1.1], "alpha": 0.86}, "from": 0.115, "to": 0.23, "box": [0, 0, 226, 310], "area": {"rect": [0, -49, 226, 98]}, "damage": [51, 8], "knockback": 510, "stun": 0.34, "impact": "heavy", "launch": 1050, "down": 0.32}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "wind_hunt", "class": "archer", "name": "Downpour", "type": "attack",
+			"desc": "Shoot down on a broad patch ahead. Airborne targets take extra damage.",
+			"max_rank": 5, "req_level": 5, "req_sp": 25, "requires": [], "pos": [0, 4],
+			"icon": "res://assets/fx/arclight/icons/wind_hunt.tres",
+			"mp": 15, "cooldown": 8, "cast": {"anim": "attack_air", "duration": 0.56},
+			"links": ["pin_feather"],
+			"special": 20,
+			"hits": [
+				{"kind": "field", "fx": "@draw", "from": 0.16, "time": 0.35, "interval": 0.5, "radius": [184, 88], "reach": 223, "damage": [104, 17], "knockback": 185, "hitstop": 0, "stun": 0.22, "impact": "heavy", "visual": {"sheet": "res://assets/fx/arclight/shower.png", "frame": [384, 384], "fps": 24, "loop": true, "scale": [1.24, 1.07], "anchor": "center", "offset": [0, -126]}, "pulse_only": true, "aerial": 60}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "wild_hunt", "class": "archer", "name": "Thousand Feathers", "type": "attack",
+			"desc": "Commit all 60 Aim to three piercing arrows. The last consumes a Whistle Mark.",
+			"max_rank": 5, "req_level": 6, "req_sp": 30, "requires": [], "pos": [2, 4],
+			"icon": "res://assets/fx/arclight/icons/wild_hunt.tres",
+			"mp": 26, "cooldown": 17, "cast": {"anim": "attack_3", "duration": 1.03},
+			"special": 60,
+			"hits": [
+				{"kind": "shot", "fx": "@feather", "from": 0.26, "speed": 2100, "range": 1120, "box": [-30, 45, 78, 168], "damage": [71, 11], "knockback": 35, "stun": 0.25, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/hunt_arrow.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.13, 0.7]}},
+				{"kind": "shot", "fx": "@draw", "from": 0.43, "speed": 2100, "range": 1120, "box": [-30, 45, 78, 168], "damage": [81, 12], "knockback": 55, "stun": 0.25, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/hunt_arrow.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.24, 0.75]}},
+				{"kind": "shot", "fx": "@sun", "from": 0.68, "speed": 2100, "range": 1430, "box": [-30, 45, 78, 168], "damage": [163, 27], "knockback": 670, "stun": 0.25, "impact": "finisher", "visual": {"sheet": "res://assets/fx/arclight/hunt_arrow.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.7, 1.07]}, "finish": {"name": "Windfall", "mark": "Whistle Mark", "bonus": 40, "fx": "@storm"}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "stoke", "class": "steamwright", "name": "Stoke the Boiler", "type": "attack",
+			"desc": "Double piston strike. Rapidly heat the boiler before a discharge or a melee rush.",
+			"max_rank": 5, "req_level": 1, "req_sp": 15, "requires": [], "pos": [0, 3],
+			"icon": "res://assets/fx/arclight/icons/stoke.tres",
+			"mp": 7, "cooldown": 6, "cast": {"anim": "attack_2", "duration": 0.54},
+			"links": ["flywheel", "pressure_cannon", "arc_welder", "emergency_brake"],
+			"heat": 40, "cancel": true,
+			"hits": [
+				{"fx": "@punch", "from": 0.105, "to": 0.18, "box": [0, 0, 201, 310], "area": {"rect": [0, -49, 201, 98]}, "damage": [32, 5], "knockback": 60, "stun": 0.34, "impact": "light"},
+				{"fx": "@piston", "from": 0.27, "to": 0.39, "box": [0, 0, 254, 310], "area": {"rect": [0, -49, 254, 98]}, "damage": [53, 9], "knockback": 242, "stun": 0.34, "impact": "heavy"}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "bleed_step", "class": "steamwright", "name": "Recoil Valve", "type": "attack",
+			"desc": "Vent a little heat to recoil from danger. The jet drives enemies back.",
+			"max_rank": 5, "req_level": 2, "req_sp": 15, "requires": [], "pos": [1, 3],
+			"icon": "res://assets/fx/arclight/icons/bleed_step.tres",
+			"mp": 6, "cooldown": 4, "cast": {"anim": "attack_dash", "duration": 0.44},
+			"links": ["arc_welder", "steam_bolt"],
+			"heat": 0, "special": 20, "lunge": -780, "cancel": true,
+			"hits": [
+				{"fx": {"sheet": "res://assets/fx/arclight/steam.png", "frame": [320, 320], "fps": 28, "loop": false, "offset": [120, -82], "scale": [1.02, 0.76], "facing": true}, "from": 0.06, "to": 0.21, "box": [-12, 0, 246, 310], "area": {"rect": [-12, -62, 246, 124]}, "damage": [65, 11], "knockback": 750, "stun": 0.34, "impact": "light"}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "arc_welder", "class": "steamwright", "name": "Arc Welder", "type": "attack",
+			"desc": "Weld a Hot Rivet to the first foe. Follow with a pressure shot or Piston Lift.",
+			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [2, 3],
+			"icon": "res://assets/fx/arclight/icons/arc_welder.tres",
+			"mp": 8, "cooldown": 5, "cast": {"anim": "attack_2", "duration": 0.45},
+			"links": ["pressure_cannon", "piston_lift", "flywheel"],
+			"heat": 10, "element": "light", "cancel": true,
+			"hits": [
+				{"kind": "shot", "fx": "@salvo", "from": 0.13, "speed": 1630, "range": 681, "box": [-30, 45, 78, 168], "damage": [67, 11], "knockback": 72, "stun": 0.25, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/rivet_arc.png", "frame": [192, 192], "fps": 24, "loop": true, "scale": [1.1, 0.78]}, "pierce": false, "debuff": {"name": "Hot Rivet", "time": 3, "stats": {"move_speed": -15}}}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "piston_lift", "class": "steamwright", "name": "Piston Lift", "type": "attack",
+			"desc": "Spend some heat to launch enemies. Hot Rivet adds a second kick to the blow.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [3, 3],
+			"icon": "res://assets/fx/arclight/icons/piston_lift.tres",
+			"mp": 12, "cooldown": 7, "cast": {"anim": "attack_3", "duration": 0.58},
+			"links": ["rivet_salvo", "flywheel"],
+			"special": 30, "heat": 0, "armor": true,
+			"hits": [
+				{"fx": "@piston", "from": 0.145, "to": 0.31, "box": [0, 0, 266, 310], "area": {"rect": [0, -65, 266, 130]}, "damage": [123, 20], "knockback": 237, "stun": 0.34, "impact": "heavy", "launch": 960, "finish": {"name": "Hammer Blow", "mark": "Hot Rivet", "bonus": 35, "fx": "@boiler"}}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "flywheel", "class": "steamwright", "name": "Flywheel Saw", "type": "attack",
+			"desc": "Carry a spinning saw for five hits. Heat stays unchanged on cast. Strike at 80 heat for high power.",
+			"max_rank": 5, "req_level": 5, "req_sp": 25, "requires": [], "pos": [0, 4],
+			"icon": "res://assets/fx/arclight/icons/flywheel.tres",
+			"mp": 17, "cooldown": 11, "cast": {"anim": "attack_3", "duration": 0.53},
+			"links": ["boiler_ram", "stoke", "bleed_step", "pressure_cannon"],
+			"heat": 0,
+			"hits": [
+				{"kind": "field", "fx": {"sheet": "res://assets/fx/arclight/dynamo.png", "frame": [320, 320], "fps": 29, "loop": false, "facing": true, "offset": [0, -78], "scale": [1.22, 0.77]}, "from": 0.15, "time": 1.86, "interval": 0.4, "radius": [190, 86], "reach": 0, "damage": [24, 4], "knockback": 48, "hitstop": 0, "stun": 0.12, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/saw_orbit.png", "frame": [512, 288], "fps": 24, "loop": true, "scale": [0.82609, 0.93478], "anchor": "center", "offset": [0, -33.652]}, "pulse_only": false, "follow": true}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "emergency_brake", "class": "steamwright", "name": "Emergency Vent", "type": "attack",
+			"desc": "End Overheat early. Give up the remaining basic attack boost to repel enemies and unlock skills.",
+			"max_rank": 5, "req_level": 6, "req_sp": 25, "requires": [], "pos": [2, 4],
+			"icon": "res://assets/fx/arclight/icons/emergency_brake.tres",
+			"mp": 10, "cooldown": 14, "cast": {"anim": "attack_3", "duration": 0.56},
+			"links": ["steam_bolt", "stoke"],
+			"quench": true, "armor": true, "cancel": true,
+			"hits": [
+				{"fx": "@brace", "from": 0.08, "to": 0.25, "box": [-233, 0, 466, 310], "area": {"rect": [-233, -92, 466, 184]}, "damage": [109, 17], "knockback": 990, "stun": 0.34, "impact": "heavy"}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "rune_lance", "class": "sorceress", "name": "Sigil Lance", "type": "attack",
+			"desc": "Spend the oldest sigil. Fire a piercing lance of that element and keep the rest.",
+			"max_rank": 5, "req_level": 1, "req_sp": 15, "requires": [], "pos": [0, 3],
+			"icon": "res://assets/fx/arclight/icons/rune_lance.tres",
+			"mp": 7, "cooldown": 3, "cast": {"anim": "attack_air", "duration": 0.45},
+			"links": ["sigil_burst", "rimefire", "eclipse_pair"],
+			"spend_sigil": true, "cancel": true, "magic": true, "speed": "cast",
+			"hits": [
+				{"kind": "shot", "fx": "@sigil", "from": 0.13, "speed": 1800, "range": 1120, "box": [-30, 45, 78, 168], "damage": [109, 17], "knockback": 137, "stun": 0.25, "impact": "heavy", "visual": {"sheet": "res://assets/fx/arclight/rune_spear.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.25, 0.82]}}
+			],
+			"fx": {"color": "#c197ff", "size": 1.0}
+		},
+		{
+			"id": "ink_skip", "class": "sorceress", "name": "Ink Retreat", "type": "attack",
+			"desc": "Spend the oldest sigil on an elemental shockwave and retreat. Remaining sigils keep their timers.",
+			"max_rank": 5, "req_level": 2, "req_sp": 15, "requires": [], "pos": [1, 3],
+			"icon": "res://assets/fx/arclight/icons/ink_skip.tres",
+			"mp": 6, "cooldown": 5, "cast": {"anim": "attack_dash", "duration": 0.43},
+			"links": ["rune_lance", "rimefire", "eclipse_pair"],
+			"spend_sigil": true, "lunge": -750, "cancel": true, "magic": true, "speed": "cast",
+			"hits": [
+				{"fx": {"sheet": "res://assets/fx/arclight/sigil.png", "frame": [256, 256], "fps": 28, "loop": false, "facing": true, "offset": [48, -80], "scale": [1.36, 0.87]}, "from": 0.06, "to": 0.18, "box": [-121, 0, 342, 310], "area": {"rect": [-121, -80, 342, 160]}, "damage": [64, 11], "knockback": 860, "stun": 0.34, "impact": "light"}
+			],
+			"fx": {"color": "#c197ff", "size": 1.0}
+		},
+		{
+			"id": "rimefire", "class": "sorceress", "name": "Rimefire Twins", "type": "attack",
+			"desc": "Strike twice with Fire and Ice. Inscribe Fire then Ice in free slots. Combine with Eclipse Twins.",
+			"max_rank": 5, "req_level": 3, "req_sp": 25, "requires": [], "pos": [2, 3],
+			"icon": "res://assets/fx/arclight/icons/rimefire.tres",
+			"mp": 17, "cooldown": 10, "cast": {"anim": "attack_2", "duration": 0.68},
+			"links": ["eclipse_pair", "rune_lance", "ink_skip", "sigil_burst"],
+			"element": ["fire", "ice"], "magic": true, "speed": "cast",
+			"hits": [
+				{"fx": "@winter", "from": 0.16, "to": 0.27, "box": [0, 0, 303, 310], "area": {"rect": [0, -65, 303, 130]}, "damage": [51, 9], "knockback": 58, "stun": 0.34, "impact": "light"},
+				{"fx": {"sheet": "res://assets/fx/arclight/flare.png", "frame": [320, 320], "fps": 30, "loop": false, "facing": true, "offset": [176, -101], "scale": [1.18, 0.96], "alpha": 0.8}, "from": 0.36, "to": 0.53, "box": [0, 0, 338, 310], "area": {"rect": [0, -72, 338, 144]}, "damage": [76, 12], "knockback": 148, "stun": 0.34, "impact": "heavy"}
+			],
+			"fx": {"color": "#c197ff", "size": 1.0}
+		},
+		{
+			"id": "eclipse_pair", "class": "sorceress", "name": "Eclipse Twins", "type": "attack",
+			"desc": "Light and Dark cross the lane. Inscribe Light then Dark in free slots. Cast Sigil Burst to finish.",
+			"max_rank": 5, "req_level": 5, "req_sp": 25, "requires": [], "pos": [3, 3],
+			"icon": "res://assets/fx/arclight/icons/eclipse_pair.tres",
+			"mp": 19, "cooldown": 12, "cast": {"anim": "attack_3", "duration": 0.7},
+			"links": ["rimefire", "rune_lance", "ink_skip", "sigil_burst"],
+			"element": ["light", "dark"], "magic": true, "speed": "cast",
+			"hits": [
+				{"kind": "shot", "fx": "@sigil", "from": 0.16, "speed": 1630, "range": 1120, "box": [-30, 45, 78, 168], "damage": [57, 9], "knockback": 46, "stun": 0.25, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/rune_spear.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.04, 0.63], "tint": "#ffda77"}},
+				{"kind": "shot", "fx": "@sigil", "from": 0.39, "speed": 1630, "range": 1120, "box": [-30, 45, 78, 168], "damage": [76, 12], "knockback": 165, "stun": 0.25, "impact": "heavy", "visual": {"sheet": "res://assets/fx/arclight/rune_spear.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.15, 0.77], "tint": "#c181ff"}}
+			],
+			"fx": {"color": "#c197ff", "size": 1.0}
+		},
+		{
+			"id": "ember_bolt", "links": ["rune_lance", "ink_skip"], "name": "Fire Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast",
 			"desc": "Fire a piercing Fire bolt and gain one Fire sigil.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -900,7 +1113,7 @@
 		}
 ,
 		{
-			"id": "frost_bolt", "name": "Frost Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "ice", "speed": "cast",
+			"id": "frost_bolt", "links": ["rune_lance", "ink_skip"], "name": "Frost Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "ice", "speed": "cast",
 			"desc": "Fire a piercing Ice bolt and gain one Ice sigil.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -918,7 +1131,7 @@
 		}
 ,
 		{
-			"id": "spark_bolt", "name": "Spark Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "light", "speed": "cast",
+			"id": "spark_bolt", "links": ["rune_lance", "ink_skip"], "name": "Spark Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "light", "speed": "cast",
 			"desc": "Fire a piercing Light bolt and gain one Light sigil.",
 			"max_rank": 5,
 			"req_level": 1,
@@ -936,7 +1149,7 @@
 		}
 ,
 		{
-			"id": "shadow_bolt", "name": "Shadow Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "dark", "speed": "cast",
+			"id": "shadow_bolt", "links": ["rune_lance", "ink_skip"], "name": "Shadow Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "dark", "speed": "cast",
 			"desc": "Fire a piercing Dark bolt and gain one Dark sigil.",
 			"max_rank": 5,
 			"req_level": 1,

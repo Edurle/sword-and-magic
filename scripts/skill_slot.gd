@@ -80,6 +80,13 @@ var link_state := Link.NONE:
 		if link_state != value:
 			link_state = value
 			queue_redraw()
+## 显示本招的资源得失或要取走的纹章。悬浮时让出位置给等级。
+var resource_hint := "":
+	set(value):
+		if resource_hint != value:
+			resource_hint = value
+			queue_redraw()
+
 ## 按键前告知纹章组合。资源不足时仍能看到组合，技能图标照常变暗。
 var weave_label := "":
 	set(value):
@@ -153,6 +160,11 @@ func _combat_skill() -> void:
 			UiKit.draw_lock(self, size * 0.5 + Vector2(0, 3), BattleTrim.BRIGHT, 1.45)
 		elif _over:
 			BattleTrim.text(self, Rect2(5, 2, 34, 16), skill.rank_text(rank), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		# 紧凑的资源标记，留出接招箭头和按键位置。纹章爆发使用较宽的组合名。
+		elif resource_hint != "" and cooldown <= 0 and weave_label == "":
+			var hint := Rect2(5, 4, size.x - 10, 15)
+			draw_rect(hint, Color("151322de"))
+			BattleTrim.text(self, hint, resource_hint, 12, Color("a9f4d1") if resource_hint.begins_with("+") else BattleTrim.BRIGHT)
 		if weave_label != "":
 			var badge := Rect2(-18, -23, size.x + 36, 20)
 			draw_rect(badge, Color("201637eb"))
