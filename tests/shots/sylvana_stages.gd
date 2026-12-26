@@ -45,6 +45,10 @@ func _capture_sylvana_stages() -> void:
 			d.focus_on(front - Vector2(0, 150))
 			await _step(2)
 			await _shot("124_%s_%s" % [def.id, "boss" if boss else ("side" if side else "path")])
+			if not boss and not side:
+				foe.hide()
+				p.reset(front + Vector2(0, 16))
+				await _stage_props(room, def)
 			if boss:
 				p.reset(room.center + Vector2(-210, 32))
 				foe.reset(room.center + (Vector2(337, 159) if def.id == "elder_canopy" else Vector2(276, 4)))
@@ -54,3 +58,20 @@ func _capture_sylvana_stages() -> void:
 		await _drop(main)
 	I18n.set_locale("en")
 	Game.dev_mode = dev
+
+## 道具排开只为比对美术和大小，不改变实际生成逻辑。
+func _stage_props(room: Room, def: GameData.DungeonDef) -> void:
+	var blocks: Array = room.arena.painting.get("blocks", [])
+	for i in mini(blocks.size(), 2):
+		var prop := Obstacle.new()
+		prop.size = Vector2(280, 106)
+		prop.position = Vector2(174 + 653 * i, 374)
+		prop.set_masonry(blocks[i])
+		room.world.add_child(prop)
+	for i in mini(def.breakables.size(), 2):
+		var item := BreakableDB.spawn(def.breakables[i].id)
+		item.arena = room.arena
+		item.position = Vector2(423 + 434 * i, 561) - item.size * 0.5
+		room.world.add_child(item)
+	await _step(2)
+	await _shot("125_%s_props" % def.id)

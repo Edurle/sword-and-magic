@@ -226,6 +226,14 @@
 		"dungeon_supply": {"sheet": "counters", "rect": [0, 629, 1672, 311], "keeper": "Merchant", "stall": "stall_gold.png"}
 	},
 	"sheets": {
+		"sylvana_petals": "res://assets/atlas/sylvana_petals.png",
+		"sylvana_gardens": "res://assets/atlas/sylvana_gardens.png",
+		"sylvana_depths": "res://assets/atlas/sylvana_depths.png",
+		"sylvana_marbles": "res://assets/atlas/sylvana_marbles.png",
+		"sylvana_decks": "res://assets/atlas/sylvana_decks.png",
+		"sylvana_shores": "res://assets/atlas/sylvana_shores.png",
+		"sylvana_bog": "res://assets/atlas/sylvana_bog.png",
+		"sylvana_vessels": "res://assets/atlas/sylvana_vessels.png",
 		"counters": "res://assets/atlas/counters.png",
 		"loot_guild": "res://assets/atlas/loot_guild.png",
 		"loot_gale": "res://assets/atlas/loot_gale.png",
@@ -393,42 +401,56 @@
 	"dungeons": {
 		"forest_trail": {
 			"sheet": "sylvana_forest_trail", "rect": [0, 1, 1536, 507], "wall": 473, "scroll": {"speed": 0.89, "wings": [159, 490, 842, 1229], "arcade": true, "haze": 0.19, "annex": {"sheet": "sylvana_wing1", "rect": [0, 2, 1536, 474]}, "pier": {"sheet": "sylvana_piers", "rect": [7, 19, 224, 854]}}, "stone": "b9b68f",
-			"floor": "woodland", "litter": "ffb234", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "ffb234", "blocks": ["lily_box", "brass_pump"],
+			"surface": {"sheet": "sylvana_marbles", "rect": [0, 76, 1536, 381], "span": [959, 202], "scatter": {"sheet": "sylvana_petals", "rect": [10, 89, 580, 176]}},
 			"boss": {"rect": [0, 515, 1536, 508], "wall": 479, "scroll": {"speed": 0.89, "wings": [24, 503, 1028, 1511], "haze": 0.19, "annex": {"sheet": "sylvana_wing1", "rect": [0, 2, 1536, 474]}, "pier": {"sheet": "sylvana_piers", "rect": [7, 19, 224, 854]}}, "stone": "a29365", "crest": {"sheet": "sylvana_crests", "rect": [12, 11, 420, 420]}}
 		},
 		"bloomway": {
 			"sheet": "sylvana_bloomway", "rect": [0, 1, 1536, 507], "wall": 467, "scroll": {"speed": 0.89, "wings": [75, 329, 849, 1306], "haze": 0.21, "annex": {"sheet": "sylvana_wing1", "rect": [0, 514, 1536, 469]}, "pier": {"sheet": "sylvana_piers", "rect": [228, 19, 224, 854]}}, "stone": "c19686",
-			"floor": "woodland", "litter": "ff5684", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "ff5684", "blocks": ["rose_rail", "swan_basin"],
+			"breakables": {"barrel": "rose_cask", "pot": "rose_vase"},
+			"surface": {"sheet": "sylvana_marbles", "rect": [0, 640, 1536, 256], "span": [964, 124], "scatter": {"sheet": "sylvana_petals", "rect": [654, 100, 569, 158]}},
 			"boss": {"rect": [0, 515, 1536, 508], "wall": 467, "scroll": {"speed": 0.89, "wings": [88, 347, 1184, 1436], "arcade": true, "haze": 0.21}, "stone": "a57777", "crest": {"sheet": "sylvana_crests", "rect": [455, 11, 420, 420]}}
 		},
 		"elder_canopy": {
 			"sheet": "sylvana_elder_canopy", "rect": [0, 1, 1536, 504], "wall": 471, "scroll": {"speed": 0.89, "wings": [179, 593, 984, 1345], "haze": 0.19, "annex": {"sheet": "sylvana_wing2", "rect": [0, 2, 1536, 477]}, "pier": {"sheet": "sylvana_piers", "rect": [448, 19, 224, 854]}}, "stone": "b6ac80",
-			"floor": "woodland", "litter": "f9d8c3", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "f9d8c3", "blocks": ["orchid_stump", "wing_ruin"],
+			"breakables": {"barrel": "canopy_cask", "pot": "canopy_urn"},
+			"surface": {"sheet": "sylvana_decks", "rect": [0, 64, 1536, 363], "span": [945, 209], "scatter": {"sheet": "sylvana_petals", "rect": [13, 390, 582, 179]}},
 			"boss": {"rect": [0, 512, 1536, 511], "wall": 467, "scroll": {"speed": 0.89, "wings": [98, 525, 1008, 1440], "haze": 0.19, "annex": {"sheet": "sylvana_wing2", "rect": [0, 2, 1536, 477]}, "pier": {"sheet": "sylvana_piers", "rect": [448, 19, 224, 854]}}, "stone": "92a1a5", "crest": {"sheet": "sylvana_crests", "rect": [899, 11, 420, 420]}}
 		},
 		"thunder_ruins": {
 			"sheet": "sylvana_thunder_ruins", "rect": [0, 1, 1536, 507], "wall": 476, "scroll": {"speed": 0.89, "wings": [29, 251, 1169, 1504], "haze": 0.22, "annex": {"sheet": "sylvana_wing2", "rect": [0, 513, 1536, 479]}, "pier": {"sheet": "sylvana_piers", "rect": [663, 19, 224, 854]}}, "stone": "ae8458",
-			"floor": "woodland", "litter": "f9b858", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "f9b858", "blocks": ["hive_logs", "mill_gear"],
+			"surface": {"sheet": "sylvana_decks", "rect": [0, 615, 1536, 307], "span": [892, 157], "scatter": {"sheet": "sylvana_petals", "rect": [645, 388, 590, 180]}},
 			"boss": {"rect": [0, 515, 1536, 508], "wall": 476, "scroll": {"speed": 0.89, "wings": [97, 482, 1274, 1516], "arcade": true, "haze": 0.22}, "stone": "936747", "crest": {"sheet": "sylvana_crests", "rect": [1342, 11, 420, 420]}}
 		},
 		"crystal_roots": {
 			"sheet": "sylvana_crystal_roots", "rect": [0, 1, 1536, 505], "wall": 448, "scroll": {"speed": 0.89, "wings": [28, 343, 951, 1510], "haze": 0.16, "annex": {"sheet": "sylvana_wing3", "rect": [0, 2, 1536, 439]}, "pier": {"sheet": "sylvana_piers", "rect": [889, 19, 224, 854]}}, "stone": "577d89",
-			"floor": "woodland", "litter": "6ce6f7", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "6ce6f7", "blocks": ["crystal_vein", "gem_cart"],
+			"breakables": {"barrel": "ore_cask", "pot": "ore_pot"},
+			"surface": {"sheet": "sylvana_shores", "rect": [0, 8, 1536, 495], "span": [918, 232], "organic": true, "scatter": {"sheet": "sylvana_petals", "rect": [29, 696, 565, 158]}},
 			"boss": {"rect": [0, 513, 1536, 510], "wall": 422, "scroll": {"speed": 0.89, "wings": [78, 555, 980, 1455], "arcade": true, "haze": 0.16}, "stone": "675e8e", "crest": {"sheet": "sylvana_crests", "rect": [12, 454, 420, 420]}}
 		},
 		"still_lake": {
 			"sheet": "sylvana_still_lake", "rect": [0, 1, 1536, 504], "wall": 466, "scroll": {"speed": 0.89, "wings": [46, 539, 903, 1512], "haze": 0.16, "annex": {"sheet": "sylvana_wing3", "rect": [0, 513, 1536, 479]}, "pier": {"sheet": "sylvana_piers", "rect": [1111, 19, 224, 854]}}, "stone": "88a69e",
-			"floor": "woodland", "litter": "f9ecf8", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "f9ecf8", "blocks": ["lily_rail", "shell_basin"],
+			"breakables": {"barrel": "lake_cask", "pot": "lotus_vase"},
+			"surface": {"sheet": "sylvana_shores", "rect": [0, 618, 1536, 322], "span": [808, 152], "wet": 0.46, "scatter": {"sheet": "sylvana_petals", "rect": [652, 690, 560, 174]}},
 			"boss": {"rect": [0, 512, 1536, 511], "wall": 480, "scroll": {"speed": 0.89, "wings": [37, 361, 1253, 1499], "haze": 0.16}, "stone": "4e6c91", "crest": {"sheet": "sylvana_crests", "rect": [455, 454, 420, 420]}}
 		},
 		"root_labyrinth": {
 			"sheet": "sylvana_root_labyrinth", "rect": [0, 1, 1536, 500], "wall": 459, "scroll": {"speed": 0.89, "wings": [47, 448, 1137, 1496], "haze": 0.16, "annex": {"sheet": "sylvana_wing4", "rect": [0, 2, 1536, 472]}, "pier": {"sheet": "sylvana_piers", "rect": [1327, 19, 224, 854]}}, "stone": "69877a",
-			"floor": "woodland", "litter": "fa8b4e", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "fa8b4e", "blocks": ["maple_root", "hollow_lamp"],
+			"breakables": {"barrel": "maple_cask", "pot": "leaf_urn"},
+			"surface": {"sheet": "sylvana_bog", "rect": [0, 7, 1536, 496], "span": [956, 239], "organic": true, "scatter": {"sheet": "sylvana_petals", "rect": [15, 976, 592, 195]}},
 			"boss": {"rect": [0, 508, 1536, 515], "wall": 473, "scroll": {"speed": 0.89, "wings": [38, 482, 1050, 1500], "haze": 0.16, "annex": {"sheet": "sylvana_wing4", "rect": [0, 2, 1536, 472]}, "pier": {"sheet": "sylvana_piers", "rect": [1327, 19, 224, 854]}}, "stone": "537471", "crest": {"sheet": "sylvana_crests", "rect": [899, 454, 420, 420]}}
 		},
 		"poison_marsh": {
 			"sheet": "sylvana_poison_marsh", "rect": [0, 1, 1536, 506], "wall": 476, "scroll": {"speed": 0.89, "wings": [70, 345, 1135, 1492], "haze": 0.17, "annex": {"sheet": "sylvana_wing4", "rect": [0, 512, 1536, 478]}, "pier": {"sheet": "sylvana_piers", "rect": [1541, 19, 224, 854]}}, "stone": "87865f",
-			"floor": "woodland", "litter": "c4ab43", "blocks": ["rock", "column"],
+			"floor": "woodland", "litter": "c4ab43", "blocks": ["pier_lamp", "toad_spout"],
+			"breakables": {"pot": "reed_pot", "rock": "bog_bones"},
+			"surface": {"sheet": "sylvana_bog", "rect": [0, 577, 1536, 385], "span": [989, 234], "wet": 0.28, "scatter": {"sheet": "sylvana_petals", "rect": [646, 980, 582, 193]}},
 			"boss": {"rect": [0, 514, 1536, 509], "wall": 475, "scroll": {"speed": 0.89, "wings": [32, 431, 1080, 1512], "haze": 0.17}, "stone": "757042", "crest": {"sheet": "sylvana_crests", "rect": [1342, 454, 420, 420]}}
 		},
 		"echo_gorge": {
@@ -635,6 +657,34 @@
 		"stall_blue.png": {"scale": 0.36}
 	},
 	"props": {
+		"lily_box": {"sheet": "sylvana_gardens", "rect": [12, 60, 528, 328], "base": 298, "shadow": 0.88},
+		"brass_pump": {"sheet": "sylvana_gardens", "rect": [561, 85, 513, 275], "base": 270, "shadow": 0.94},
+		"rose_rail": {"sheet": "sylvana_gardens", "rect": [14, 415, 504, 291], "base": 266, "shadow": 0.92},
+		"swan_basin": {"sheet": "sylvana_gardens", "rect": [567, 409, 489, 290], "base": 284, "shadow": 0.61},
+		"orchid_stump": {"sheet": "sylvana_gardens", "rect": [7, 771, 524, 279], "base": 268, "shadow": 0.8},
+		"wing_ruin": {"sheet": "sylvana_gardens", "rect": [553, 757, 522, 277], "base": 268, "shadow": 0.92},
+		"hive_logs": {"sheet": "sylvana_gardens", "rect": [7, 1123, 525, 288], "base": 277, "shadow": 0.96},
+		"mill_gear": {"sheet": "sylvana_gardens", "rect": [551, 1105, 528, 300], "base": 295, "shadow": 0.97},
+		"crystal_vein": {"sheet": "sylvana_depths", "rect": [27, 76, 501, 270], "base": 264, "shadow": 0.95},
+		"gem_cart": {"sheet": "sylvana_depths", "rect": [563, 69, 493, 281], "base": 276, "shadow": 0.72},
+		"lily_rail": {"sheet": "sylvana_depths", "rect": [20, 419, 502, 276], "base": 260, "shadow": 0.91},
+		"shell_basin": {"sheet": "sylvana_depths", "rect": [550, 421, 522, 267], "base": 261, "shadow": 0.6},
+		"maple_root": {"sheet": "sylvana_depths", "rect": [6, 756, 524, 250], "base": 245, "shadow": 0.92},
+		"hollow_lamp": {"sheet": "sylvana_depths", "rect": [547, 745, 531, 273], "base": 266, "shadow": 0.91},
+		"pier_lamp": {"sheet": "sylvana_depths", "rect": [12, 1072, 516, 297], "base": 290, "shadow": 0.89},
+		"toad_spout": {"sheet": "sylvana_depths", "rect": [541, 1069, 533, 310], "base": 304, "shadow": 0.96},
+		"rose_cask": {"sheet": "sylvana_vessels", "rect": [53, 31, 266, 323]},
+		"rose_vase": {"sheet": "sylvana_vessels", "rect": [407, 30, 261, 325]},
+		"canopy_cask": {"sheet": "sylvana_vessels", "rect": [756, 29, 292, 327]},
+		"canopy_urn": {"sheet": "sylvana_vessels", "rect": [1124, 29, 275, 324]},
+		"ore_cask": {"sheet": "sylvana_vessels", "rect": [52, 370, 269, 336]},
+		"ore_pot": {"sheet": "sylvana_vessels", "rect": [397, 389, 291, 316]},
+		"lake_cask": {"sheet": "sylvana_vessels", "rect": [754, 380, 309, 331]},
+		"lotus_vase": {"sheet": "sylvana_vessels", "rect": [1126, 376, 272, 336]},
+		"maple_cask": {"sheet": "sylvana_vessels", "rect": [34, 731, 291, 339]},
+		"leaf_urn": {"sheet": "sylvana_vessels", "rect": [395, 727, 288, 344]},
+		"reed_pot": {"sheet": "sylvana_vessels", "rect": [745, 729, 286, 341]},
+		"bog_bones": {"sheet": "sylvana_vessels", "rect": [1057, 797, 374, 231]},
 		"parapet": {"sheet": "keepsakes", "rect": [535, 656, 464, 248]},
 		"broken_bell": {"sheet": "keepsakes", "rect": [1072, 541, 412, 441]},
 		"tithe": {"sheet": "keepsakes", "rect": [66, 591, 408, 376]},

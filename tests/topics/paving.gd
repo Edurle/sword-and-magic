@@ -241,3 +241,61 @@ func _test_stage_materials() -> void:
 	_check(stable, "MATERIALS: revisiting a region reproduces its cells and leaves gameplay random numbers intact")
 	var unknown := StageFloor._bake("other", RealmArt.find("paving", "glacier"))
 	_check(unknown == null, "MATERIALS: an unrecognised material cannot substitute a cached tile set")
+	_check_dungeon_surfaces()
+
+## 同一座地牢的普通房和首领房共享铺地原画，分别采样墙脚。摆件的底座必须贴合占地。
+func _check_dungeon_surfaces() -> void:
+	var frame := Rect2(-96, -336, 1280, 720)
+	var paints := {}
+	var trims := {}
+	var props := {}
+	var vessels := {}
+	var grounded := true
+	var effects := true
+	for def: GameData.DungeonDef in WorldDB.area("sylvana").dungeons:
+		var entry := RealmArt.room("sylvana", "normal", def.id)
+		var spec: Dictionary = entry.get("surface", {})
+		var art := RealmArt.crop(spec)
+		var debris := RealmArt.crop(spec.get("scatter", {}))
+		for kind: String in ["normal", "boss"]:
+			var floor_map := StageFloor.new()
+			if art != null and debris != null and floor_map.build(RealmArt.room("sylvana", kind, def.id), frame):
+				var mat := floor_map.material as ShaderMaterial
+				var a := art.region
+				var b := debris.region
+				if mat.get_shader_parameter("ground_paint") == art.atlas and mat.get_shader_parameter("paint_rect") == Vector4(a.position.x, a.position.y, a.size.x, a.size.y) \
+						and mat.get_shader_parameter("paint_span") == Vector2(spec.span[0], spec.span[1]):
+					paints[[kind, art.atlas, a]] = true
+				if mat.get_shader_parameter("debris") == debris.atlas and mat.get_shader_parameter("debris_rect") == Vector4(b.position.x, b.position.y, b.size.x, b.size.y):
+					trims[[kind, b]] = true
+				effects = effects and mat.get_shader_parameter("organic") == (def.id in ["crystal_roots", "root_labyrinth"]) \
+					and (float(mat.get_shader_parameter("wet")) > 0) == (def.id in ["still_lake", "poison_marsh"])
+			floor_map.free()
+		for key: String in entry.get("blocks", []):
+			var block := Obstacle.new()
+			var previous := block.footprint()
+			block.set_masonry(key)
+			if block.masonry is AtlasTexture:
+				var rect := block.masonry_rect()
+				var spec_prop := RealmArt.find("props", key)
+				var row := float(spec_prop.get("base", 0)) / block.masonry.get_height()
+				grounded = grounded and block.footprint() == previous and rect.size.x == previous.size.x \
+					and is_equal_approx(rect.position.y + row * rect.size.y, previous.size.y)
+				props[[block.masonry.atlas, block.masonry.region]] = true
+			block.free()
+		for spawn: GameData.SpawnDef in def.breakables:
+			var item := BreakableDB.breakable(spawn.id)
+			if item != null and item.visual.is_empty():
+				var skin := RealmArt.crop(RealmArt.find("props", entry.get("breakables", {}).get(item.shape, "")))
+				if skin != null:
+					vessels[[skin.atlas, skin.region]] = true
+	_check(paints.size() == 16 and trims.size() == 16, "SURFACE: eight distinct ground and verge crops reach both room materials")
+	_check(effects, "SURFACE: irregular rock joins and wet reflections are limited to their intended dungeons")
+	_check(grounded and props.size() == 16, "SURFACE: both props in each dungeon sit on the solid base while keeping the original footprint")
+	_check(vessels.size() == 12, "SURFACE: all unillustrated breakables use distinct local skins")
+	var bad := RealmArt.room("sylvana", "normal", "still_lake").duplicate(true)
+	bad.surface.span = [1280, 0]
+	var fallback := StageFloor.new()
+	_check(fallback.build(bad, frame) and (fallback.material as ShaderMaterial).shader == StageFloor.PATTERNS.woodland,
+		"SURFACE: zero tile period keeps a valid woodland floor")
+	fallback.free()

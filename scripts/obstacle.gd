@@ -28,8 +28,25 @@ extends Node2D
 ## 画面(Art.parse 整理过的 visual); 空 = 程序画的方块
 var visual: Dictionary = {}
 var masonry: Texture2D = null
-
 var _battle: BattleSpace = null
+var _masonry_base := 1.0
+var _masonry_shadow := 0.88
+
+## props.base 表示底座在裁区内的像素行，悬垂的枝叶可画到这行以下。shadow 是投影宽度占比。
+func set_masonry(id: String) -> void:
+	var spec := RealmArt.find("props", id)
+	masonry = RealmArt.crop(spec)
+	_masonry_base = 1.0
+	if masonry != null and spec.has("base"):
+		_masonry_base = clampf(float(spec.base) / masonry.get_height(), 0.0, 1.0)
+	_masonry_shadow = clampf(float(spec.get("shadow", 0.88)), 0.0, 1.0)
+	queue_redraw()
+
+func masonry_rect() -> Rect2:
+	if masonry == null:
+		return Rect2()
+	var h := clampf(size.x * masonry.get_height() / masonry.get_width(), size.y, size.y + block_height)
+	return Rect2(0, size.y - h * _masonry_base, size.x, h)
 
 ## 登记到碰撞管理器, 离开场景树时注销(列表里不会留下已释放的节点, 见 BattleSpace)
 func _enter_tree() -> void:
@@ -86,9 +103,12 @@ func _draw_footing() -> void:
 
 func _draw() -> void:
 	if masonry != null:
-		RealmArt.draw_contact(self, _visual_anchor(), size.x * 0.88, 0.34)
-		var h := clampf(size.x * masonry.get_height() / masonry.get_width(), size.y, size.y + block_height)
-		draw_texture_rect(masonry, Rect2(0, size.y - h, size.x, h), false)
+		var inset := _masonry_base < 1.0
+		var foot := _visual_anchor()
+		if inset:
+			foot.y -= 2.0
+		RealmArt.draw_contact(self, foot, size.x * _masonry_shadow, 0.52 if inset else 0.34)
+		draw_texture_rect(masonry, masonry_rect(), false)
 		return
 	if not visual.is_empty():
 		_draw_footing()

@@ -2,24 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 #include "regional.gdshaderinc"
 
-// 石缝、落叶和镶纹均在地图坐标中取样。默认值保留区域通用地面。
-uniform vec4 stone_tone : source_color = vec4(0.0);
-uniform vec4 foliage : source_color = vec4(0.0);
-uniform sampler2D mosaic : source_color, filter_linear_mipmap, repeat_disable;
-uniform vec4 inset;
-uniform vec3 seal = vec3(0.0);
-
-// 双层背景图集只在墙脚留一条窄带。限制采光范围和 mip，避开下方另一幅场景。
-vec3 stone_light() {
-	vec2 phase = 1.0 - abs(mod(ground / light_period, 2.0) - 1.0);
-	vec2 center = light_rect.xy + vec2(mix(36.0, light_rect.z - 36.0, phase.x), light_rect.w * 0.5);
-	vec2 size = vec2(textureSize(plate, 0));
-	float level = clamp(floor(log2(light_rect.w * 0.28)), 1.0, 4.0);
-	vec3 mid = textureLod(plate, center / size, level).rgb;
-	vec2 off = vec2(20.0, 0.0);
-	vec3 side = textureLod(plate, (center - off) / size, level).rgb + textureLod(plate, (center + off) / size, level).rgb;
-	return stone_tone.rgb * clamp(0.62 + 0.66 * luma((mid + side) / 3.0), 0.80, 1.14);
-}
+#include "woodland_light.gdshaderinc"
 
 // 沿叶脉削尖、两侧分别上色。叶尖上卷，根部贴在砖缝里。
 vec3 frond(vec3 stone, vec2 p, vec2 tip, float width, vec3 green, float aa) {
@@ -84,20 +67,7 @@ void fragment() {
 	float canopy = noise_at((p + 32.0 * lichen) / 165.0);
 	color *= 0.84 + 0.217 * smoothstep(0.32,0.65,canopy);
 	color += vec3(0.108,0.095,0.05) * smoothstep(0.61, 0.74, canopy + (tuft - 0.5) * 0.11);
-	// 镶纹铺在砖面之下，露出石缝和磕碰，避免看起来像在倒计时的攻击圈。
-	float diameter = seal.z;
-	if (diameter > 0.0) {
-		vec2 local = (ground - seal.xy) * vec2(1.0, 2.0) / diameter;
-		float dist = length(local);
-		if (dist < 0.5) {
-			vec2 uv = (inset.xy + (local + 0.5) * inset.zw) / vec2(textureSize(mosaic, 0));
-			float lod = max(0.0, log2(max(0.001, 2.0 * fp.y * inset.w / diameter)));
-			vec4 tile_art = textureLod(mosaic, uv, lod);
-			float coverage = tile_art.a * (1.0 - smoothstep(0.482, 0.495, dist));
-			vec3 aged = tile_art.rgb * (0.51 + 0.79 * lum) + vec3(0.28 * value);
-			color = mix(color, aged, coverage * (0.48 + 0.34 * smoothstep(0.0, 3.8, stone)));
-		}
-	}
+	color = inlay(color, fp, lum, value, stone);
 	// 每处孢子草从同一条横缝生长，叶片可自然探到相邻砖上。
 	vec2 patch_size = cell_pixels * vec2(1.24, 1.92);
 	vec2 at = p + vec2(0.0, half_size.y * 2.0);

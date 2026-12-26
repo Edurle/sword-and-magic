@@ -319,7 +319,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 			placed_kinds += 1
 		var materials: Array = arena.painting.get("blocks", [])
 		if not materials.is_empty() and ob.visual.is_empty():
-			ob.masonry = RealmArt.crop(RealmArt.find("props", materials[(blocks.size() - reserved) % materials.size()]))
+			ob.set_masonry(materials[(blocks.size() - reserved) % materials.size()])
 		ob.position = fp.position
 		world.add_child(ob)
 		blocks.append(fp)

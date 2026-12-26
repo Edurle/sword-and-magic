@@ -5,6 +5,7 @@ extends TileMapLayer
 ## 森林地牢的 stone 和 litter 分别指定石色与散落物颜色。可选的 crest 取一格圆形镶纹，中心锁在可走区中央。
 ## 由房间建立时填入格子，不参与寻路和碰撞，不随视口移动。每套瓦片表只建一次，光照和格子属于各自房间。
 
+const SURFACE := preload("res://assets/shaders/sylvana.gdshader")
 const PATTERNS := {
 	"atlas": preload("res://assets/shaders/stage_floor.gdshader"),
 	"glacier": preload("res://assets/shaders/glacier.gdshader"),
@@ -122,6 +123,32 @@ func _lay_stones(pattern: String, seed_value: int) -> void:
 			x += length
 		above = joints
 
+## 地牢可配 surface 图集裁区和在地图中的平铺尺寸 span，organic 用于岩层，wet 控制积水反光。
+## scatter 图集画面只在墙根和台沿出现，不参与占地。
+## 小图缺失或尺寸不合法时继续用原来的苔石。房间的几何铺法、随机数和地面坐标都不变。
+static func _surface(spec: Dictionary) -> ShaderMaterial:
+	var span: Array = spec.get("span", [])
+	if span.size() != 2 or not ItemDB.whole_number(span[0], 1) or not ItemDB.whole_number(span[1], 1):
+		return null
+	var piece := RealmArt.crop(spec)
+	if piece == null:
+		return null
+	var shader := ShaderMaterial.new()
+	shader.shader = SURFACE
+	var rect := piece.region
+	shader.set_shader_parameter("ground_paint", piece.atlas)
+	shader.set_shader_parameter("paint_rect", Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
+	shader.set_shader_parameter("paint_span", Vector2(span[0], span[1]))
+	var litter := RealmArt.crop(spec.get("scatter", {}))
+	if litter != null:
+		var box := litter.region
+		shader.set_shader_parameter("debris", litter.atlas)
+		shader.set_shader_parameter("debris_rect", Vector4(box.position.x, box.position.y, box.size.x, box.size.y))
+	shader.set_shader_parameter("organic", bool(spec.get("organic", false)))
+	shader.set_shader_parameter("wet", clampf(float(spec.get("wet", 0.0)), 0.0, 1.0))
+	return shader
+
+
 ## 局部坐标 y=0 为墙脚。光照贴图是场景原画下半部分，永远不拿它做砖的纹理。
 func build(entry: Dictionary, frame: Rect2) -> bool:
 	var style := RealmArt.find("paving", entry.get("floor", ""))
@@ -143,7 +170,11 @@ func build(entry: Dictionary, frame: Rect2) -> bool:
 	navigation_enabled = false
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	tile_set = palette.tiles
-	var shader := palette.template.duplicate() as ShaderMaterial
+	var shader: ShaderMaterial
+	if pattern == "woodland" and entry.has("stone") and entry.has("surface"):
+		shader = _surface(entry.surface)
+	if shader == null:
+		shader = palette.template.duplicate() as ShaderMaterial
 	var swatch := piece.region.grow_individual(0, -wall, 0, 0)
 	shader.set_shader_parameter("plate", piece.atlas)
 	shader.set_shader_parameter("light_rect", Vector4(swatch.position.x, swatch.position.y, swatch.size.x, swatch.size.y))
