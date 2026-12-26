@@ -413,12 +413,12 @@
 			"links": ["iron_rush", "shoulder_check"],
 			"hits": [
 				{
-					"impact": "light", "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/faultline.png", "frame": [384, 216], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -43.043], "scale": [1.58841, 1.59420]}, "fx": "@sear", "from": 0.2, "time": [3, 0.1], "interval": 0.5, "radius": [274, 110], "reach": 329,
+					"impact": "light", "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/quake.png", "frame": [512, 288], "fps": 32, "loop": true, "anchor": "center", "offset": [0, -43.043], "scale": [1.19130, 1.19565]}, "fx": "@sear", "from": 0.2, "time": [3, 0.1], "interval": 0.5, "radius": [274, 110], "reach": 329,
 					"damage": [4, 1], "knockback": 0, "hitstop": 0.0, "stun": 0.08,
 					"debuff": { "name": "Unsteady", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
 				}
 			],
-			"fx": { "color": "#ffd27a", "size": 1.4 }
+			"fx": { "color": "#b5aa9a", "size": 1.4 }
 		},
 		{
 			"id": "phantom_double", "class": "swordsman",

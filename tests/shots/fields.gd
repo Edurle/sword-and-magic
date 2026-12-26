@@ -6,7 +6,7 @@ func _capture_fields() -> void:
 	var dev := Game.dev_mode
 	Game.dev_mode = false
 	var routes := [
-		["fire", "warrioress", "searing_ground", 329, 222],
+		["quake", "warrioress", "searing_ground", 329, 222],
 		["wind", "archer", "wind_snare", 361, 112],
 		["core", "steamwright", "magnet_core", 297, 119],
 		["stars", "sorceress", "sigil_burst", 136, 93],
@@ -74,7 +74,7 @@ func _capture_fields() -> void:
 				else:
 					Input.action_press("skill_1")
 			if tick == 44:
-				if demo == "fire":
+				if demo == "quake":
 					Input.action_press("move_left")
 				if demo == "orbit":
 					Input.action_press("move_right")
@@ -86,7 +86,9 @@ func _capture_fields() -> void:
 				Input.action_release("move_right")
 			if tick == (82 if demo == "orbit" else 54):
 				await _shot("119_" + demo)
-			if demo == "fire" and tick in [138, 210]:
+			if demo == "quake" and tick == 24:
+				await _shot("119_impact")
+			if demo == "quake" and tick in [138, 210]:
 				await _shot("119_late" if tick == 138 else "119_clear")
 		await _drop(main)
 	Game.dev_mode = dev

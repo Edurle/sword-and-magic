@@ -297,7 +297,147 @@ function renderField({name, colors, recipe}) {
   return atlas.toDataURL().split(",")[1];
 }
 
+// 裂地震用独立的地表和起手两层。中心留出脚点，碎石从裂口弹起，每半秒落回原处。
+// 两张图的尺寸、原点与玩家区域一致。起手只播一次，地面一轮 16 帧，32 fps 对齐伤害。
+function renderQuake(opening) {
+  const make = (width, height) => Object.assign(document.createElement("canvas"), {width, height});
+  const frames = opening ? 12 : 16;
+  const atlas = make(512 * frames / 2, 576);
+  const tile = make(512, 288);
+  const c = tile.getContext("2d");
+  c.translate(256, 180);
+  c.lineJoin = "round";
+  const tau = Math.PI * 2;
+  const random = n => (Math.imul(n ^ (n << 9), 0x9e3779b1) >>> 0) / 4294967296;
+  function paint(d, color, stroke, width = 1) {
+    const shape = new Path2D(d);
+    if (stroke) { c.lineWidth = width; c.strokeStyle = stroke; c.stroke(shape); }
+    c.fillStyle = color;
+    c.fill(shape);
+  }
+  function place(x, y, angle, sx, sy, draw) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    c.scale(sx, sy);
+    draw();
+    c.restore();
+  }
+  // 主断层贯穿落点。细叉在远端收尖，石面向光一侧留一条断续的浅色切面。
+  function split() {
+    const cracks = [
+      "M-132 24 L-142 41 -159 45 -148 42 -143 53 -150 40 -144 41 -136 25 M-63 31 L-35 28 -23 19 -8 17 -22 21 -31 30 -62 33 M-166 -27 L-137 -25 -126 -17 -147 -25 -166 -25 M14 -28 L-1 -35 -34 -36 -20 -37 -8 -46 -16 -37 2 -38 17 -31 M11 44 L-9 51 -2 73 -14 54 -29 55 -10 49 8 42 M31 27 L62 30 64 44 88 55 59 45 59 32 33 27 M144 -7 L184 -18 219 -20 187 -16 153 -6 M132 43 L108 49 109 72 105 50 93 47 110 46 126 39",
+      "M-1 3 L-38 -14 -88 -19 -104 -30 -134 -33 -102 -34 -84 -22 -50 -18 -98 -52 -21 -12 M30 2 L82 0 112 -13 105 -22 117 -12 87 3 107 9 80 3Z",
+      "M-230 2 L-172 -10 -164 -5 -116 -11 -95 -3 -33 -9 5 -3 56 -15 76 -12 130 -32 145 -29 190 -48 149 -22 136 -24 93 -6 61 -5 28 4 -16 12 -52 3 -97 6 -118 -5 -161 -1 -174 -6Z",
+      "M-30 0 L-67 -20 -62 -26 -119 -50 -133 -49 -163 -65 -129 -54 -111 -55 -50 -27 -54 -21 -8 -4Z",
+      "M-2 2 L19 -28 48 -35 43 -57 81 -78 94 -70 120 -76 94 -66 82 -73 51 -55 57 -31 28 -24 11 1Z",
+      "M19 0 L80 17 106 10 159 24 178 17 217 31 180 22 158 31 110 18 81 25 50 19 12 10Z",
+      "M10 1 L38 30 17 42 71 59 64 68 102 82 55 70 61 61 3 45 21 30 -8 8Z",
+      "M-11 6 L-71 35 -68 47 -112 60 -131 74 -118 57 -78 43 -82 32 -38 6Z",
+      "M-86 1 L-118 25 -161 26 -195 47 -164 22 -120 19 -107 0Z",
+      "M-63 -23 L-47 -48 -68 -61 -62 -77 -92 -83 -58 -79 -62 -63 -40 -49 -55 -22Z",
+      "M108 14 L135 42 160 45 149 52 166 63 144 51 152 46 130 45 100 17Z",
+      "M-147 -4 L-171 -29 -203 -35 -168 -32 -141 -5 M-76 40 L-37 58 -44 75 -26 90 -49 76 -42 60 -74 48 M51 -34 L112 -42 156 -65 115 -40 48 -29 M136 -26 L163 -8 230 1 161 -5 130 -23"
+    ];
+    place(0, 2, 0, 1, 1, () => {
+      for (const d of cracks) paint(d, "#f4e9cf", "#f4e9cfb8", 1.1);
+    });
+    for (const d of cracks) paint(d, "#312c38", "#594b4b9c", 1.8);
+    paint("M-211 0 L-170 -9 -163 -3 -116 -9 -96 -1 -32 -6 -4 1 -38 0 -96 4 -116 -6 -162 -1 -172 -6Z M21 1 L79 -9 126 -24 93 -7 64 -6Z M-12 7 L-72 35 -75 45 -78 33Z M34 5 L79 18 110 13 153 25 107 17 82 23Z M-4 5 L30 30 11 44 22 29Z", "#756464");
+    paint("M-44 2 L-6 -8 41 -4 11 10 -8 16 -28 7Z", "#211e2b");
+  }
+  function stone() {
+    paint("M-14 2 -9 -7 5 -10 13 -4 10 6 -4 9Z", "#514856", "#302b38", 2);
+    paint("M-14 2 -9 -7 5 -10 13 -4 2 -1 -6 2Z", "#c5b6a1");
+    paint("M-14 2 -6 2 2 -1 -4 9Z", "#897b74");
+    paint("M-12 0 -9 -7 5 -10 -7 -5Z", "#fff5dc");
+  }
+  function dust() {
+    paint("M-30 4 Q-18 2 -15 -5 Q-11 -13 -4 -9 Q7 -20 17 -9 Q20 -5 26 -5 Q38 -1 29 4 Q3 12 -30 4", "#9c887a");
+    paint("M-27 3 Q-15 1 -14 -6 Q-11 -12 -4 -9 Q6 -20 17 -9 Q20 -5 25 -5 Q34 -4 31 2 L13 0 17 3 Q-5 8 -27 3", "#deceb7");
+    paint("M-15 -4 Q-11 -12 -4 -9 Q6 -20 17 -9 Q9 -12 6 -10 L9 -7 Q0 -10 -7 -4 L-5 -7Z", "#fff5df");
+  }
+  function aftershock(t) {
+    const shade = c.createRadialGradient(0, 0, 0, 0, 0, 230);
+    shade.addColorStop(0, "#302735aa");
+    shade.addColorStop(0.76, "#403b4948");
+    shade.addColorStop(1, "#43334900");
+    place(0, 0, 0, 1, 0.4, () => { c.fillStyle = shade; c.fillRect(-230, -230, 460, 460); });
+    split();
+    // 大块石板只翘动，细石受冲击飞离裂隙。所有落点固定，避免循环时地面跟着漂移。
+    const lips = [[-191,-7,0.6],[-140,20,0.83],[-108,-11,0.71],[-82,34,1],[-45,-26,0.64],
+      [43,-51,0.88],[89,-13,1.1],[155,24,1.03],[38,49,0.73],[130,-25,0.56],[4,6,0.8]];
+    lips.forEach(([x,y,size],i) => {
+      const lift = Math.sin(Math.PI * Math.min(1,t*2)) * size * 3;
+      place(x,y-lift,-0.25 + random(i*32)*0.65,size*(0.8+random(i*49)*0.92),size*0.68,stone);
+    });
+    for(let i=0; i<24; i++) {
+      const a = i * 2.4;
+      const r = 0.65 + 0.3 * random(i*7);
+      const x = 230 * r * Math.cos(a), y = 92 * r * Math.sin(a);
+      const u = Math.max(0, Math.min(1, (t - 0.12 * random(i*13)) * 1.36));
+      const h = 4*u*(1-u);
+      const size = 0.14 + 0.45 * random(i*29);
+      place(x, y, 0, size, size, () => {
+        paint("M-14 0 Q-7 -6 14 1 Q6 5 -14 0", "#31243188");
+      });
+      if (i%3===0 && h>0) {
+        c.globalAlpha = h * 0.72;
+        place(x*(1+0.12*u),y-5*h,0,size+0.48,h*0.75,dust);
+        c.globalAlpha = 1;
+      }
+      place(x + 8*h*Math.cos(a),y-(10+random(i*53)*32)*h, a+u*tau, size, size, stone);
+    }
+  }
+  function impact(t) {
+    // 斧落一瞬压扁尘浪，碎块沿扇面抛出。外层随落地淡去。
+    const r = 1-(1-t)**3;
+    const h = 4*t*(1-t);
+    for(let side of [-1,1]) {
+      if (t<0.45) {
+        c.globalAlpha = (1-t/0.45)**2;
+        place(0,0,0,side*(0.65+r*0.5),1, () => {
+          paint("M-10 1 L-44 -120 0 -21 39 -83 19 -11 155 -55 41 -4 213 1 25 10 99 27 14 16 -7 28Z","#fff9e5", "#a08c79", 3);
+        });
+      }
+      for (let j=0;j<10;j++) {
+        const key = j*31 + side*13;
+        const a = j*0.274 - 1.22 + 0.32 * (random(key) - 0.5);
+        const size = 0.38 + 1.11 * random(key*37);
+        const distance = (0.75+0.25*random(key*59)) * (0.29+0.71*r);
+        c.globalAlpha = (1-t*t)*0.88;
+        const x = side*Math.cos(a)*202*distance, y = Math.sin(a)*78*distance - 13*h*random(key*19);
+        place(x, y, side*a*0.21, side*size*(0.56+r*0.55), size*(0.15+h*1.17),dust);
+        if (j%3!==0) {
+          place(x*0.83, y+6, side*a*0.28, side*size*0.94, size*h*0.65,dust);
+          place(x*1.04, y-17*h, side*a*0.14, side*size*0.36, size*h*0.34,dust);
+        }
+      }
+    }
+    for(let i=0;i<28;i++) {
+      const a = i*2.4;
+      const distance = (0.64+0.36*random(i*91))*r;
+      const size = 0.12+random(i*71)**2*0.97;
+      const height = h*(35+random(i*27)*74);
+      c.globalAlpha = Math.min(1, 4*(1-t));
+      place(213*distance*Math.cos(a), 57*distance*Math.sin(a)-height,a+4*t,size,size,stone);
+    }
+    c.globalAlpha = 1;
+  }
+  for (let k=0; k<frames; k++) {
+    c.clearRect(-256,-180,512,288);
+    if (opening) impact(k/frames);
+    else aftershock(k/frames);
+    atlas.getContext("2d").drawImage(tile,k%(frames/2)*512,Math.floor(k*2/frames)*288);
+  }
+  return atlas.toDataURL().split(",")[1];
+}
+
 module.exports = async function exportFields(page, source, dest) {
+  for (const name of ["quake", "quake_impact"]) {
+    const png = await page.evaluate(renderQuake, name === "quake_impact");
+    fs.writeFileSync(path.join(dest,name+".png"), Buffer.from(png,"base64"));
+  }
   for (const [name,colors] of Object.entries(looks)) {
     let recipe = null;
     if (colors[4]) {

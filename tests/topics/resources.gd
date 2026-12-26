@@ -1982,7 +1982,7 @@ func _test_arclight() -> void:
 			continue
 		sheets[spec.path] = true
 		once = once and Art.is_one_shot(spec) and Art.length(spec) > 0.12 and Art.length(spec) < 0.4 and spec.frames >= 8
-	_check(once and sheets.size() == 41 and FxDB.errors.is_empty(), "ARC: forty-one non-looping atlases across release, impact and defeat")
+	_check(once and sheets.size() == 42 and FxDB.errors.is_empty(), "ARC: forty-two non-looping atlases across release, impact and defeat")
 	_check(FxDB.effect("hit").path.ends_with("impact.png") and FxDB.effect("crit").path.ends_with("critical.png")
 		and FxDB.effect("hit").frame.x < FxDB.effect("crit").frame.x, "ARC: distinct quick and critical impacts")
 	var wanted := {"archer": "string", "warrioress": "cut", "sorceress": "crescent", "steamwright": "muzzle"}
