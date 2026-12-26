@@ -37,44 +37,74 @@ func progress() -> float:
 	var duration := _move.cast_time + _move.active_from
 	return clampf(1.0 - (_unit.cast_left() + _move.active_from - _unit.attack_time) / duration, 0.0, 1.0)
 
+## 预警仍然在地面层。将伤害区的外接矩形交给遮挡层，施法者在障碍前方时也能看见后方的落点。
+func danger_rect() -> Rect2:
+	if _move.kind == AttackDef.Kind.BUFF or is_queued_for_deletion() or not is_visible_in_tree():
+		return Rect2()
+	return _shape.world_rect(global_position, _unit.facing)
+
+## 直线预警读条从施法者向前铺，不随目标移动。宽度与判定共用，镜像时保持远端不变。
+func sweep(fill: float) -> Rect2:
+	var box := _shape.world_rect(Vector2.ZERO, _unit.facing)
+	var strip := box
+	strip.size.x *= fill
+	if _unit.facing < 0:
+		strip.position.x = box.end.x - strip.size.x
+	return strip
+
 func _draw() -> void:
 	if not is_instance_valid(_unit) or is_queued_for_deletion():
 		return
 	var fill := progress()
 	var ally := _move.kind == AttackDef.Kind.BUFF
-	var ink := Color("143e34") if ally else Color("7b1827")
-	var glow := Color("7affb4") if ally else Color("ff663c")
-	var rim := Color("ffefa5")
+	var ink := Color("09292b") if ally else Color("401324")
+	var glow := Color("46f4bd") if ally else Color("ff5033")
+	var rim := Color("e1ffd8") if ally else Color("ffedac")
 	var pts := _shape.outline(Vector2.ZERO, _unit.facing)
-	draw_colored_polygon(pts, Color(ink, 0.36))
+	draw_colored_polygon(pts, Color(ink, 0.44))
 	pts.append(pts[0])
-	draw_polyline(pts, Color(ink, 0.87), 5.5, true)
-	draw_polyline(pts, glow.lerp(rim, fill * fill), 2.4, true)
 	var box := _shape.world_rect(Vector2.ZERO, _unit.facing)
-	if _shape.shape == HitArea.Shape.RECT:
-		var strip := box
-		strip.size.x *= fill
-		if _unit.facing < 0:
-			strip.position.x = box.end.x - strip.size.x
-		draw_rect(strip, Color(glow, 0.32))
-		for i in 4:
-			var at := box.get_center() + Vector2((float(i) - 1.5) * box.size.x * 0.21 * _unit.facing, 0)
-			var dx := Vector2(_unit.facing * 14, 0)
-			var dy := Vector2(0, minf(16, box.size.y * 0.25))
-			var arrow := PackedVector2Array([at - dx - dy, at, at - dx + dy])
-			draw_polyline(arrow, ink, 7, true)
-			draw_polyline(arrow, rim if fill * 4 > i else glow, 3, true)
-		return
 	var center := box.get_center()
-	var wave := PackedVector2Array()
-	for p in pts:
-		wave.append(center.lerp(p, 0.18 + fill * 0.82))
-	draw_colored_polygon(wave.slice(0, -1), Color(glow, 0.21))
-	draw_polyline(wave, Color(rim, 0.92), 2.0, true)
+	var strip := Rect2()
+	if _shape.shape == HitArea.Shape.RECT:
+		strip = sweep(fill)
+		draw_rect(strip, Color(glow, 0.42))
+		var front := strip.end.x if _unit.facing > 0 else strip.position.x
+		draw_line(Vector2(front, box.position.y), Vector2(front, box.end.y), rim, 3.0, true)
+	else:
+		var wave := PackedVector2Array()
+		for p in pts:
+			wave.append(center.lerp(p, 0.18 + fill * 0.82))
+		draw_colored_polygon(wave.slice(0, -1), Color(glow, 0.26))
+		draw_polyline(wave, Color(ink, 0.76), 5.5, true)
+		draw_polyline(wave, rim, 2.6, true)
+	# 暗边压住亮地板，彩线在暗处显形。最内一线随出招提亮，外框不随进度缩放。
+	draw_polyline(pts, ink, 9.0, true)
+	draw_polyline(pts, glow, 5.5, true)
+	draw_polyline(pts, Color(rim, 0.34 + 0.66 * fill * fill), 2.0, true)
+	if _shape.shape == HitArea.Shape.RECT:
+		for i in 4:
+			var at := center + Vector2((float(i) - 1.5) * box.size.x * 0.21 * _unit.facing, 0)
+			var dx := Vector2(_unit.facing * minf(15, box.size.x * 0.085), 0)
+			var dy := Vector2(0, minf(17, box.size.y * 0.24))
+			var arrow := PackedVector2Array([at - dx - dy, at, at - dx + dy])
+			draw_polyline(arrow, ink, 9.0, true)
+			draw_polyline(arrow, rim if strip.has_point(at) else glow, 5.0, true)
+		return
+	# 不只靠红绿区分。伤害区四枚箭尖朝内，增益区为十字纹章。
 	for i in 4:
 		var axis := Vector2.RIGHT.rotated(i * PI * 0.5)
 		var cross := axis.orthogonal()
 		var at := center + axis * (box.size * 0.5)
-		var seal := PackedVector2Array([at - axis * 10, at + cross * 6, at + axis * 10, at - cross * 6])
-		draw_colored_polygon(seal, ink)
-		draw_line(at - axis * 6, at + axis * 6, rim, 3.0, true)
+		if ally:
+			var seal := PackedVector2Array([at - axis * 14, at + cross * 13, at + axis * 14, at - cross * 13])
+			draw_colored_polygon(seal, ink)
+			seal.append(seal[0])
+			draw_polyline(seal, glow, 2.0, true)
+			draw_line(at - axis * 7, at + axis * 7, rim, 3.5, true)
+			draw_line(at - cross * 7, at + cross * 7, rim, 3.5, true)
+		else:
+			var tip := PackedVector2Array([at - axis * 17, at + cross * 10 + axis * 4, at - cross * 10 + axis * 4])
+			draw_colored_polygon(tip, rim)
+			tip.append(tip[0])
+			draw_polyline(tip, ink, 2.5, true)

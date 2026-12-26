@@ -178,6 +178,8 @@ const SHIELD_FOREVER := -1.0
 ## 画面(Visual 子节点: 精灵图 Anim 或者 Spine 的节点, 外加量包围盒的节点)。进场景树的时候找, 场景里没带的自己建(见 _make_anim)
 var visual: Node2D = null
 var _still: Sprite2D
+enum Rim { NONE, HERO, FOE, CAST, WARD }
+var _rim := Rim.NONE
 var _faces_left := false
 var _pivot_offset := 0.0
 
@@ -189,6 +191,7 @@ func _show_still(entry: Dictionary) -> bool:
 	if tex == null:
 		if _still != null:
 			_flash_mat.set_shader_parameter("preserve_ink", false)
+			_set_rim(Rim.NONE)
 			_still.hide()
 			visual.show()
 		return false
@@ -203,6 +206,11 @@ func _show_still(entry: Dictionary) -> bool:
 	_still.scale = Vector2.ONE * float(entry.height) / tex.get_height()
 	_still.material = _flash_mat
 	_flash_mat.set_shader_parameter("preserve_ink", true)
+	# 采样步长换算到整张图集。不同分辨率的角色在同一镜头下用相同的线宽。
+	var atlas := tex.atlas.get_size()
+	var uv := Rect2(tex.region.position / atlas, tex.region.size / atlas)
+	_flash_mat.set_shader_parameter("ink_uv", Vector4(uv.position.x, uv.position.y, uv.end.x, uv.end.y))
+	_flash_mat.set_shader_parameter("ink_step", Vector2.ONE / (atlas * _still.scale))
 	_faces_left = entry.get("left", false)
 	_still.show()
 	visual.hide()
@@ -364,7 +372,31 @@ func _physics_process(delta: float) -> void:
 	anim.step(delta)
 	_update_bounds()
 
+## 只取当前画面的身体，左右留掉披风和武器的空隙。没有立绘的角色用现有世界包围盒。
+func cover_body() -> Rect2:
+	if _still == null or not _still.visible:
+		return bounds
+	var body := _still.global_transform * _still.get_rect()
+	var width := minf(body.size.x * 0.78, body.size.y * 0.78)
+	body.position.x += (body.size.x - width) * 0.5
+	body.size.x = width
+	return body
+
+func _set_rim(value: Rim) -> void:
+	if value != _rim:
+		_rim = value
+		_flash_mat.set_shader_parameter("rim", value)
+
 func _process(delta: float) -> void:
+	if _still != null and _still.visible:
+		if not is_instance_valid(arena) or not arena.get_parent() is Room or is_dead():
+			_set_rim(Rim.NONE)
+		elif team == Team.PLAYER:
+			_set_rim(Rim.HERO)
+		elif is_casting():
+			_set_rim(Rim.WARD if attack_def.kind == AttackDef.Kind.BUFF else Rim.CAST)
+		else:
+			_set_rim(Rim.FOE)
 	if _flash > 0.0 and hitstop <= 0.0:
 		_flash = move_toward(_flash, 0.0, delta * 5.0)
 		_flash_mat.set_shader_parameter("flash", _flash)

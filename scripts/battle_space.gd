@@ -138,6 +138,9 @@ func _physics_process(delta: float) -> void:
 	combo.tick(delta)   # 排在结算之后: 打中的那一帧窗口是满的
 
 func _process(delta: float) -> void:
+	for ob in obstacles:
+		if ob.masonry != null and ob.is_visible_in_tree():
+			ob.update_cover(entities)
 	for i in range(depth_misses.size() - 1, -1, -1):
 		depth_misses[i]["ttl"] -= delta
 		if depth_misses[i]["ttl"] <= 0.0:

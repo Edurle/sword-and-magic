@@ -31,16 +31,71 @@ var masonry: Texture2D = null
 var _battle: BattleSpace = null
 var _masonry_base := 1.0
 var _masonry_shadow := 0.88
+const COVER := preload("res://assets/shaders/cover.gdshader")
+const MAX_COVERS := 8
+const FEATHER := 46.0
+var _cover: ShaderMaterial
 
 ## props.base 表示底座在裁区内的像素行，悬垂的枝叶可画到这行以下。shadow 是投影宽度占比。
 func set_masonry(id: String) -> void:
 	var spec := RealmArt.find("props", id)
+	if _cover != null:
+		material = null
+		_cover = null
 	masonry = RealmArt.crop(spec)
 	_masonry_base = 1.0
 	if masonry != null and spec.has("base"):
 		_masonry_base = clampf(float(spec.base) / masonry.get_height(), 0.0, 1.0)
 	_masonry_shadow = clampf(float(spec.get("shadow", 0.88)), 0.0, 1.0)
 	queue_redraw()
+
+## World 的 Y 排序用脚点与障碍左上角比较。仅在重叠处开柔边窗口，保留底座和其余轮廓。
+## 不改占地、排序或碰撞。窗口随身体移动，交叠处取最大值，离开后还原普通材质。
+func update_cover(actors: Array[Entity]) -> void:
+	var windows := PackedVector4Array()
+	var dangers := PackedVector4Array()
+	var area := masonry_rect().grow(FEATHER)
+	var local := global_transform.affine_inverse()
+	for actor in actors:
+		if actor.get_parent() != get_parent() or actor.is_dead() or not actor.is_visible_in_tree() or actor.is_queued_for_deletion():
+			continue
+		if actor is Monster and is_instance_valid(actor._warning) and dangers.size() < MAX_COVERS:
+			var mark: CastMark = actor._warning
+			var warning := local * mark.danger_rect()
+			if warning.has_area() and area.intersects(warning):
+				var zone := _window(warning)
+				if mark._shape.shape != HitArea.Shape.RECT:
+					zone.z = -zone.z   # 半宽的符号区分椭圆和矩形
+				dangers.append(zone)
+		if actor.position.y < position.y and (windows.size() < MAX_COVERS or actor is Player):
+			var body := local * actor.cover_body()
+			if body.has_area() and area.intersects(body):
+				if windows.size() == MAX_COVERS:
+					windows[MAX_COVERS - 1] = _window(body)   # 怪群挤在一起时仍然保留主角
+				else:
+					windows.append(_window(body))
+	if windows.is_empty() and dangers.is_empty():
+		if _cover != null and material == _cover:
+			material = null
+		return
+	if _cover == null:
+		_cover = ShaderMaterial.new()
+		_cover.shader = COVER
+		_cover.set_shader_parameter("feather", FEATHER)
+	if material != _cover:
+		material = _cover
+	_cover.set_shader_parameter("count", windows.size())
+	_cover.set_shader_parameter("danger_count", dangers.size())
+	if not windows.is_empty():
+		windows.resize(MAX_COVERS)
+		_cover.set_shader_parameter("bodies", windows)
+	if not dangers.is_empty():
+		dangers.resize(MAX_COVERS)
+		_cover.set_shader_parameter("dangers", dangers)
+
+func _window(box: Rect2) -> Vector4:
+	var center := box.get_center()
+	return Vector4(center.x, center.y, box.size.x * 0.5, box.size.y * 0.5)
 
 func masonry_rect() -> Rect2:
 	if masonry == null:

@@ -401,18 +401,17 @@ func warning_paths() -> PackedVector2Array:
 func draw_warning() -> void:
 	if _rush_dir != 0.0:
 		var end := Vector2(_rush_dir * RUSH_LENGTH, 0.0)
-		unit.draw_line(Vector2.ZERO, end, Color("91211b"), 9.0, true)
-		unit.draw_line(Vector2.ZERO, end, Color("ffc26b"), 3.0, true)
-		for i in [-1, 1]:
-			unit.draw_line(end, end + Vector2(-24.0 * _rush_dir, i * 12.0), Color("ff7653"), 6.0, true)
+		for width: float in [9.0, 4.0]:
+			var color := Color("401324") if width > 4.0 else Color("ffbc68")
+			unit.draw_line(Vector2.ZERO, end, color, width, true)
+			for i in [-1, 1]:
+				unit.draw_line(end, end + Vector2(-24.0 * _rush_dir, i * 12.0), color, width, true)
 	for tip in warning_paths():
 		if tip.length_squared() <= 1.0:
 			continue
-		if _aim.spread == 0.0 and not _aim.returning:
-			unit.draw_dashed_line(Vector2.ZERO, tip, Color("e6352a"), 5.0, 18.0)
-			continue
-		unit.draw_dashed_line(Vector2.ZERO, tip, Color("692331", 0.9), 6.0, 16.0)
-		unit.draw_dashed_line(Vector2.ZERO, tip, Color("ff8552"), 3.0, 16.0)
+		var dash := 18.0 if _aim.spread == 0.0 and not _aim.returning else 16.0
+		unit.draw_dashed_line(Vector2.ZERO, tip, Color("401324"), 8.0, dash)
+		unit.draw_dashed_line(Vector2.ZERO, tip, Color("ff9150"), 4.0, dash)
 		if _aim.returning and absf(tip.x) >= 54.0:
 			# 转弯箭头向内收，贴住场地边沿也不会画进墙里。
 			unit.draw_set_transform(tip, 0.0, Vector2(unit.facing, 1))
