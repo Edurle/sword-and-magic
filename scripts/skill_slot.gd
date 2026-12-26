@@ -68,6 +68,13 @@ var raging := false:
 			raging = value
 			queue_redraw()
 
+## 虚弱时的脱困技用蓝白刻痕与渴战区分。
+var recovering := false:
+	set(value):
+		if recovering != value:
+			recovering = value
+			queue_redraw()
+
 var link_state := Link.NONE:
 	set(value):
 		if link_state != value:
@@ -151,12 +158,12 @@ func _combat_skill() -> void:
 			draw_rect(badge, Color("201637eb"))
 			BattleTrim.text(self, badge, weave_label, 14, BattleTrim.BRIGHT)
 		BattleTrim.shade(self, inner, cooldown, cooldown_total)
-		if raging:
+		if raging or recovering:
 			for edge: float in [0.0, size.x]:
 				var sign_x := 1 if edge == 0 else -1
 				var corner := PackedVector2Array([Vector2(edge, 23), Vector2(edge, 10), Vector2(edge + 10 * sign_x, 0), Vector2(edge + 19 * sign_x, 0)])
-				draw_polyline(corner, Color("d52918"), 6, true)
-				draw_polyline(corner, Color("ffcd62"), 2, true)
+				draw_polyline(corner, Color("216bda" if recovering else "d52918"), 6, true)
+				draw_polyline(corner, Color("bdeaff" if recovering else "ffcd62"), 2, true)
 		if link_state != Link.NONE:
 			var queued := link_state == Link.QUEUED
 			var ink_edge := Color("ffe699") if queued else Color("7affdf")

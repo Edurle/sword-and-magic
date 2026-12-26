@@ -202,7 +202,8 @@ func _process(delta: float) -> void:
 		if player.can_link(view.skill):
 			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
 		view.link_state = state
-		view.raging = player.is_bloodthirsty() and view.skill.hits.any(_has_rage)
+		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))
+		view.recovering = player.is_weakened() and view.skill.drive.has("recover")
 		if view.skill.weaves.is_empty() or mix.is_empty():
 			view.weave_label = ""
 		else:
@@ -597,6 +598,15 @@ func _show_tooltip(view: SkillSlot) -> void:
 			var count := I18n.num(hit.rage.poise)
 			var detail := I18n.f("Wide pull · %s poise", [count]) if hook else I18n.f("Wide strike · %s poise", [count])
 			_row(I18n.t("Bloodthirst"), detail, UiKit.KEY)
+	# 回报只在对应阶段起手并命中才发，图标以外给出准确的条件和时间。
+	if def.drive.has("will"):
+		_row(I18n.t("Normal hit"), I18n.f("Will +%s", [I18n.num(def.drive.will)]), UiKit.KEY)
+	if def.drive.has("extend"):
+		_row(I18n.t("Last hit"), I18n.f("Bloodthirst +%s s", [_drive_number(def.drive.extend)]), UiKit.KEY)
+	if def.drive.has("reserve"):
+		_row(I18n.t("Enraged hit"), I18n.f("Next weakness -%s s", [_drive_number(def.drive.reserve)]), UiKit.KEY)
+	if def.drive.has("recover"):
+		_row(I18n.t("Weakened"), I18n.f("Full speed · hit to recover %s s", [_drive_number(def.drive.recover)]), Color("87caff"))
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
 	if def.super_armor:
 		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)
@@ -671,6 +681,9 @@ func _hint_for(view: SkillSlot) -> String:
 			return I18n.t("Drag onto the skill bar to use it  ·  right-click to lock / unlock its command")
 		return I18n.t("Drag onto the skill bar to use it")
 	return ""
+
+static func _drive_number(amount: float) -> String:
+	return I18n.num(amount, 0 if is_equal_approx(amount, roundf(amount)) else 1)
 
 func _row(label: String, text: String, color: Color) -> void:
 	UiKit.label(label, UiKit.HINT, 13, _tt_rows)

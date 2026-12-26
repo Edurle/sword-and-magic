@@ -1,6 +1,6 @@
 extends "res://tests/capture_base.gd"
 
-## 地火移开、巡星雷跟随，怪物禁用 AI 后手动触发技能。范围、节拍、命中、回收全走战斗逻辑。
+## 裂地震留在原地、巡星雷跟随，怪物禁用 AI 后手动触发技能。范围、节拍、命中、回收全走战斗逻辑。
 func _capture_fields() -> void:
 	_real_spawns()
 	var dev := Game.dev_mode

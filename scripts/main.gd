@@ -156,6 +156,7 @@ func _ready() -> void:
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.countered.connect(_on_countered)
+	game.player.drive_landed.connect(_on_drive_landed)
 	var charge := AxeCharge.new()
 	charge.z_index = 2
 	game.player.add_child(charge)
@@ -612,18 +613,32 @@ func _on_overheated(_time: float) -> void:
 func _on_overheat_ended() -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -110), I18n.t("Cooled down"), UiKit.MP_COLOR, 18)
 
-## 在身后单独报迎击收益，给正面的伤害数字、头顶的状态和吸血留位置。
+## 战意技与迎击共用角色背后的飘字位置，不占用正面的伤害数字。
+func _on_drive_landed(phase: Player.Phase, amount: float, reserve: bool) -> void:
+	var n := I18n.num(amount, 0 if is_equal_approx(amount, roundf(amount)) else 1)
+	var text := I18n.f("Will +%s", [n])
+	if reserve:
+		text = I18n.f("Next weakness -%s s", [n])
+	elif phase == Player.Phase.BLOODTHIRST:
+		text = I18n.f("Bloodthirst +%s s", [n])
+	elif phase == Player.Phase.WEAKENED:
+		text = I18n.f("Weakness -%s s", [n])
+	_show_will_gain(text)
+
 func _on_countered(phase: Player.Phase, amount: float) -> void:
-	var p := game.player
-	var screen := game.camera.view_rect()
-	var pos := p.global_position + Vector2(-p.facing * 164, -106)
-	pos.x = clampf(pos.x, screen.position.x + 130, screen.end.x - 130)
 	var amount_text := I18n.num(amount, 0 if is_equal_approx(amount, roundf(amount)) else 1)
 	var text := I18n.f("Counter  ·  Will +%s", [amount_text])
 	if phase == Player.Phase.BLOODTHIRST:
 		text = I18n.f("Counter  ·  Bloodthirst +%s s", [amount_text])
 	elif phase == Player.Phase.WEAKENED:
 		text = I18n.f("Counter  ·  Weakness -%s s", [amount_text])
+	_show_will_gain(text)
+
+func _show_will_gain(text: String) -> void:
+	var p := game.player
+	var screen := game.camera.view_rect()
+	var pos := p.global_position + Vector2(-p.facing * 164, -106)
+	pos.x = clampf(pos.x, screen.position.x + 130, screen.end.x - 130)
 	var note := FloatingText.spawn(fx_layer, pos, text, UiKit.KEY, 24)
 	note.z_index = 2
 	note.life = 1.05

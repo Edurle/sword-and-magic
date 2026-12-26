@@ -113,6 +113,8 @@ static func _particle_time(node: Node) -> float:
 	return SCENE_TIME
 
 func _process(delta: float) -> void:
+	if _blade != null and _move.follow and is_instance_valid(_source) and _source.attack_def == _move:
+		global_position = _source.global_position - Vector2(0, _source.height)
 	if _hold_strike():
 		return
 	if _limit <= 0.0:

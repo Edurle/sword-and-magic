@@ -38,6 +38,8 @@ const effects = {
   plasma: ["lightning", 320, burst, {shape: 2, color: "#b983ff", angle: 0}],
   polaris: ["ring", 384, stroke, {shape: 1, color: "#ba7ddd", force: 92, angle: 0}],
 
+  backswing: ["slash", 384, stroke, {color: "#f27337"}],
+  reaping: ["slash", 384, stroke, {color: "#d72e26"}],
   hook: ["slash", 320, stroke, {shape: 0, angle: 19, color: "#c4353d", reverse: true, seed: 14, force: 73}],
   parting: ["slash", 320, stroke, {shape: 1, angle: 17, color: "#f37735", seed: 5}],
   earthfall: ["ring", 384, [3,4,5,6,7,8,9,10,11,12,14,16], {shape: 0, color: "#ed5e25", force: 95, angle: 0}],
@@ -94,7 +96,15 @@ const icons = {
   falling_sun: ["flare", "M9 71 Q16 46 32 46 L85 6 L56 57 L89 37 Q74 77 51 83 Q27 92 9 71 M21 71 Q41 83 47 66 Q46 52 33 57 Z"],
   thunder_orbit: ["orbit", "M50 4 L74 4 L52 36 L73 32 L28 91 L42 51 L24 55 Z M7 57 Q2 25 41 19 L33 29 Q14 33 7 57 M85 30 Q102 61 51 79 L64 65 Q81 58 85 30"],
   moon_eater: ["eclipse", "M62 8 Q14 55 81 68 Q39 106 15 60 Q2 22 62 8 M71 13 L75 33 L93 37 L75 41 L70 58 L66 41 L48 36 L66 32 Z"],
-  iron_rush: ["ram_axe", "M11 13 Q68 13 89 45 L56 83 L36 87 L61 52 L8 46 L49 36 Z M10 67 L43 57 L31 70 Z"]
+  iron_rush: ["ram_axe", "M11 13 Q68 13 89 45 L56 83 L36 87 L61 52 L8 46 L49 36 Z M10 67 L43 57 L31 70 Z"],
+  // 重斧的每枚图标沿用动作图集的一帧。追加到旧图标后面，保留其它职业的裁区。
+  flame_slash: ["cut", "M14 79 L52 40 L48 36 L61 23 L73 35 L60 48 L56 44 L20 85 Z M43 42 Q31 43 17 31 Q23 13 50 8 Q42 21 53 28 Z M67 47 L77 37 L85 45 L75 55 Z"],
+  searing_ground: ["earthfall", "M17 65 L37 56 L22 40 L44 49 L47 20 L55 47 L80 30 L66 54 L89 59 L64 65 L55 87 L48 68 L26 79 L33 66 Z M12 52 L6 38 L20 43 Z M62 23 L71 9 L75 21 Z"],
+  shoulder_check: ["impact", "M14 46 Q18 16 47 18 Q73 20 76 47 L65 63 L43 52 L36 39 Z M23 50 L34 46 L40 56 L63 69 L50 80 L31 68 Z M71 18 L87 44 L80 57 L79 38 Z M6 63 L21 58 L22 64 Z"],
+  axe_wheel: ["edge", "M9 57 Q7 27 54 24 L47 14 L80 26 L51 43 L55 32 Q24 34 9 57 Z M87 39 Q90 69 42 72 L49 82 L16 70 L45 53 L41 64 Q72 62 87 39 Z"],
+  plant_axe: ["shock", "M41 10 L55 10 L53 53 L59 61 L48 72 L37 61 L43 53 Z M32 46 Q0 60 39 70 L42 77 Q-12 63 32 46 Z M64 46 Q96 60 57 70 L54 77 Q108 63 64 46 Z M15 19 L35 35 L26 37 Z M81 19 L61 35 L70 37 Z"],
+  sky_splitter: ["lift", "M12 77 Q61 73 63 26 L50 34 L71 5 L87 35 L75 27 Q79 75 12 77 Z M8 59 L39 36 L32 51 Z M47 86 L83 61 L71 79 Z"],
+  mountain_fall: ["blaze", "M10 19 L16 12 L51 40 L59 32 L76 45 L61 59 L44 47 Z M39 50 Q48 64 58 63 Q72 62 81 46 Q89 77 56 86 Q34 84 23 64 Z M36 10 L60 23 L47 23 Z M9 34 L32 44 L21 50 Z"]
 };
 
 function icon(atlas, size, color, path) {
@@ -253,6 +263,44 @@ function axe(frame, name, i, count) {
   c.restore();
 }
 
+// 斧刃的两次水平扫击。第一段从身后起弧，第二段回到身前，拖尾逐渐收尖。
+function sweep(frame, progress, rear) {
+  const g = frame.getContext("2d");
+  const u = progress;
+  const extent = Math.min(1, 0.48 + u * 1.6) * (1 - Math.pow(u, 4));
+  g.clearRect(0, 0, frame.width, frame.height);
+  g.save();
+  g.translate(192, 192);
+  if (rear) g.scale(-1, 1);
+  g.rotate(rear ? 0.2 : -0.12);
+  const end = (rear ? -0.17 : 0.02) + Math.PI * (0.05 + 0.95 * (1 - (1-u)**2));
+  function sliver(radius, offset, width, color, length, lag) {
+    g.beginPath();
+    for (const side of [-1, 1]) {
+      for (let j = 0; j <= 72; ++j) {
+        const t = (side < 0 ? j : 72 - j) / 72;
+        const a = end - length * extent * t - lag;
+        const w = width * Math.sin(Math.PI * t ** 0.63) * (1 - u*u);
+        const r = radius + side * w;
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * (radius * 0.37 + side * w) + offset);
+      }
+    }
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+  }
+  g.globalAlpha = 1 - u**3;
+  const len = rear ? 2.75 : 4.75;
+  sliver(143, -5, 28, "#e1332544", len, 0.14);
+  sliver(155, 0, 16, "#a71932", len, 0.06);
+  sliver(157, 2, 13, "#f15032", len, 0.03);
+  sliver(168, 5, 7, "#ffad43", len, 0);
+  sliver(169, 6, 4, "#fff9ca", len * 0.93, 0.04);
+  sliver(122, -5, 4, "#ffe992", len * 0.64, 0.25);
+  sliver(183, 4, 1.6, "#fff195", len * 0.6, 0.6);
+  g.restore();
+}
+
 async function render() {
   const browser = await chromium.launch({headless: true, executablePath: process.env.BROWSER});
   try {
@@ -263,7 +311,7 @@ async function render() {
     fs.mkdirSync(dest, {recursive: true});
     await require("./field_loops.cjs")(page, source, dest);
     if (process.argv.includes("--fields-only")) return;
-    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString() + "\n" + axe.toString()});
+    await page.addScriptTag({content: icon.toString() + "\n" + rain.toString() + "\n" + star.toString() + "\n" + axe.toString() + "\n" + sweep.toString()});
     // 每个职业一行，格内留两像素间距。技能原图引用同一张图集的裁区。
     fs.mkdirSync(path.join(dest, "icons"), {recursive: true});
     const grid = await page.evaluateHandle(rows => {
@@ -286,7 +334,8 @@ async function render() {
         atlas.height = size * 2;
         const ctx = atlas.getContext("2d");
         frames.forEach((n, i) => {
-          FX.draw(frame, {...FX.initial, ...recipe}, n);
+          if (name === "backswing" || name === "reaping") sweep(frame, i/(frames.length-1), name === "backswing");
+          else FX.draw(frame, {...FX.initial, ...recipe}, n);
           if (name === "earthfall" || name === "ram_axe") axe(frame, name, i, frames.length);
           if (name === "shower") rain(frame, i / frames.length);
           if (["polaris", "steam", "echo", "midnight"].includes(name)) {

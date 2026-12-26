@@ -138,10 +138,15 @@ func _test_ailments_config() -> void:
 	SkillDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty(), "ELEMENT / AILMENT CONFIG: skills.json and monsters.json load without errors  %s %s" % [str(SkillDB.errors), str(MonsterDB.errors)])
-	var slash := SkillDB.skill("flame_slash")
+	var axe := SkillDB.attack(SkillDB.skill("flame_slash"), 1)
+	_check(not axe.magic and axe.elements.is_empty() and axe.ailment.is_empty()
+		and SkillDB.skill("searing_ground").elements.is_empty() and SkillDB.skill("sundering_dusk").elements.is_empty(),
+		"ELEMENT / AILMENT CONFIG: the axe starter has no innate element or ailment, and the ground strike and three-cut finisher also use no element")
+	_use_skills(_element_attack_skills())
+	var slash := SkillDB.skill("v_ember_cut")
 	var sting := SkillDB.skill("frost_sting")
 	var ail: Dictionary = slash.hits[0]["ailment"]
-	_check(slash.elements == [AttackDef.Element.FIRE] and sting.elements == [AttackDef.Element.ICE] and SkillDB.skill("searing_ground").elements == [AttackDef.Element.FIRE]
+	_check(SkillDB.errors.is_empty() and slash.elements == [AttackDef.Element.FIRE] and sting.elements == [AttackDef.Element.ICE]
 		and SkillDB.skill("rising_slash").elements.is_empty() and str(ail["kind"]) == "burn" and ail["chance"].base == 50.0
 		and ail["time"].base == 3.0 and ail["time"].step == 0.3 and ail["damage"].base == 6.0 and ail["damage"].step == 1.0 and not ail.has("level"),
 		"ELEMENT / AILMENT CONFIG: a skill reads its element (none without one); a hit segment reads its ailment with a value per rank (Burn: 50% chance, 3 s, 6% per second)")
@@ -276,13 +281,14 @@ func _test_ailments_config() -> void:
 	MonsterDB.ensure_loaded()
 	SkillDB._reset()
 	SkillDB.ensure_loaded()
-	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and SkillDB.skill("flame_slash").elements == [AttackDef.Element.FIRE] and MonsterDB.monster("frost_slime").immune == PackedStringArray(["freeze"]),
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and SkillDB.skill("flame_slash").elements.is_empty() and SkillDB.skill("v_ember_cut") == null and MonsterDB.monster("frost_slime").immune == PackedStringArray(["freeze"]),
 		"ELEMENT / AILMENT VALIDATION: the real configs load again after the broken ones  %s %s" % [str(SkillDB.errors), str(MonsterDB.errors)])
 
 # ---------------------------------------------------------------- 属性强化 / 抗性的规则
 ## 属强 / 属抗从装备并进人物的能力、从怪物表并进怪物的(减抗的减益加在上面); 带属性的攻击按(攻方属强 - 目标属抗)放大 / 减免, 无属性的不动;
 ## 先减防御、再乘属强、最后乘暴击(任务 55: 暴击的乘数最后算, 专门考它的在 _test_crit_damage); 人物的技能和怪物的招带着配置里的属性
 func _test_elements() -> void:
+	_use_skills(_element_attack_skills())
 	var main := await _spawn_main()
 	var player := _player(main)
 	_pacify(main)
@@ -335,17 +341,17 @@ func _test_elements() -> void:
 	_check(is_equal_approx(float(player.element_power["fire"]), 10.0) and is_equal_approx(float(player.element_power["ice"]), 12.0) and is_equal_approx(float(player.element_resist["fire"]), 10.0)
 		and is_equal_approx(float(player.element_resist["ice"]), 0.0) and is_equal_approx(float(player.ailment_resist), 20.0),
 		"ELEMENT: more gear adds up - Ice Strengthening 12, Fire Resistance 10, ailment resistance 20")
-	# 带属性的技能: 火焰斩(60%, 火)打在没有属抗的怪身上(异常抗性拉满, 灼烧必不上: 这里只考伤害)
+	# 带属性的近战探针(60%, 火)打在没有属抗的怪身上(异常抗性拉满, 灼烧必不上: 这里只考伤害)
 	target.defense = 0
 	target.magic_defense = 0
 	target.ailment_resist = 200.0
 	target.global_position = _at(main, Vector2(440.0, lane))
-	var slash := SkillDB.attack(SkillDB.skill("flame_slash"), 1)
+	var slash := SkillDB.attack(SkillDB.skill("v_ember_cut"), 1)
 	var before := target.hp
 	if await _cast_now(main, slash):
 		await _until(func() -> bool: return target.hp < before, 30)
 	_check(target.hp == before - 163 and player.attack_power == 260 and target.ailments.is_empty(),
-		"ELEMENT: Flame Slash (60%%, Fire) from a Lv.26 character with Fire +10 deals 60%% x 260 attack (Ember Blade 30 + Star Sapphire 40, x 1.532 by Strength) = 156, x 1.045 = 163  [hp %d, attack %d]" % [target.hp, player.attack_power])
+		"ELEMENT: Ember Cut probe (60%%, Fire) from a Lv.26 character with Fire +10 deals 60%% x 260 attack (Ember Blade 30 + Star Sapphire 40, x 1.532 by Strength) = 156, x 1.045 = 163  [hp %d, attack %d]" % [target.hp, player.attack_power])
 
 	# 怪物: 属抗在怪物表里, 减抗的减益加在这上面; 怪物的招带着属性, 人物的属抗减免它
 	var ember := _spawn_monster(main, "ember_slime", Vector2(700.0, 560.0))
@@ -367,6 +373,8 @@ func _test_elements() -> void:
 	_check(ember.attack.elements == [AttackDef.Element.FIRE] and ember.skills[0].elements == [AttackDef.Element.FIRE] and geared < bare and proof < geared and proof == maxi(1, roundi(float(bare) * CharacterDB.element_scale(0.0, 210.0))),
 		"ELEMENT: a monster's elemental move is softened by the player's Fire Resistance (100 from an Ember Slime: %d geared, %d with none, %d at 210)" % [geared, bare, proof])
 	await _drop(main)
+	SkillDB._reset()
+	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 异常状态的规则
 ## 持续伤害: 每隔 0.5 秒掉一跳, 伤害是上的时候算好的, 同一种不叠加、不同种的叠在一起; 发动几率看异常抗性和等级, 200 抗性 / 高 50 级 / 免疫的不上;
@@ -708,7 +716,8 @@ func _test_ailments() -> void:
 # ---------------------------------------------------------------- 异常状态 / 属性在界面上
 ## 怪物头顶的状态图标和名字、人物状态条上的图标、中招 / 掉血的飘字、状态面板里的姿势、技能提示框里的属性和异常状态两行、人物窗口里的属强 / 属抗 / 异常抗性; 换语言
 func _test_ailments_ui() -> void:
-	_probe_moves(["flame_slash", "frost_sting"])
+	_use_skills(_element_attack_skills())
+	_probe_moves(["frost_sting"])
 	var main := await _spawn_main()
 	var player := _player(main)
 	var battle: BattleSpace = main.get_node("Battle")
@@ -779,10 +788,10 @@ func _test_ailments_ui() -> void:
 	var book := player.skills
 	book.add_sp(1000)
 	for i in 10:
-		book.learn("flame_slash", 30)
+		book.learn("v_ember_cut", 30)
 		book.learn("frost_sting", 30)
 		book.learn("rising_slash", 30)
-	book.set_slot(0, "flame_slash")
+	book.set_slot(0, "v_ember_cut")
 	book.set_slot(1, "frost_sting")
 	book.set_slot(2, "rising_slash")
 	await _step(2)
@@ -837,8 +846,8 @@ func _test_ailments_ui() -> void:
 	SkillDB.ensure_loaded()
 
 # ---------------------------------------------------------------- 属性攻击 / 多属性的攻击(任务 82)
-## 属性攻击 / 多属性的技能(任务 82)用的探针表: 技能表加三个探针——v_duo(火 + 冰两种属性的攻击技能)、v_pact(只带属性攻击的增益: 暗, 6 秒)、
-## v_affinity(只带属性攻击的被动: 火 + 冰)。用完 SkillDB._reset() 再 ensure_loaded() 读回真的
+## 属性攻击 / 多属性的技能(任务 82)用的探针表: 技能表加四个探针——v_duo(火 + 冰两种属性的攻击技能)、v_pact(只带属性攻击的增益: 暗, 6 秒)、
+## v_affinity(只带属性攻击的被动: 火 + 冰)、v_ember_cut(自带灼烧的火属性近战，独立验证伤害和按级成长的异常)。用完 SkillDB._reset() 再 ensure_loaded() 读回真的
 func _element_attack_skills() -> Dictionary:
 	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()
 	var list: Array = []
@@ -850,6 +859,9 @@ func _element_attack_skills() -> Dictionary:
 		"desc": "A probe: a buff that lends every attack an element."})
 	list.append({"id": "v_affinity", "name": "Twin Affinity", "type": "passive", "icon": "res://assets/icons/skills/basic_mastery.png", "pos": [3, 7], "attack_element": ["ice", "fire"],
 		"desc": "A probe: a passive that lends every attack two elements."})
+	list.append({"id": "v_ember_cut", "name": "Ember Cut", "type": "attack", "icon": "res://assets/icons/skills/flame_slash.png", "pos": [4, 7],
+		"max_rank": 10, "req_sp": 20, "element": "fire", "hits": [{"from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10],
+			"ailment": {"kind": "burn", "chance": 50, "time": [3, 0.3], "damage": [6, 1]}}]})
 	sd["skills"] = list
 	return sd
 
@@ -934,9 +946,9 @@ func _test_element_attack_config() -> void:
 	for d in TraitDB.traits():
 		sourced += 1 if not d.attack_elements.is_empty() else 0
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and multi == 0 and sourced == 0
-		and SkillDB.skill("flame_slash").elements == [FIRE] and SkillDB.skill("frost_sting").elements == [ICE] and SkillDB.skill("rising_slash").elements.is_empty()
+		and SkillDB.skill("fire_ball").elements == [FIRE] and SkillDB.skill("flame_slash").elements.is_empty() and SkillDB.skill("frost_sting").elements == [ICE] and SkillDB.skill("rising_slash").elements.is_empty()
 		and SkillDB.skill("war_cry").attack_elements.is_empty() and ItemDB.item("ember_blade").attack_elements.is_empty(),
-		"ELEMENT ATTACK CONFIG: in the real tables every skill still carries one element or none (Flame Slash Fire, Frost Sting Ice, Rising Slash none) and nothing anywhere lends an attack an element yet")
+		"ELEMENT ATTACK CONFIG: in the real tables every skill still carries one element or none (Fireball Fire, Frost Sting Ice, axe starter and Rising Slash none) and nothing anywhere lends an attack an element yet")
 
 	# ---- 技能表里的探针: 攻击技能写两种属性(读进来按次序, 每一段都带、各是各的一份); 增益 / 被动技能只带属性攻击也行(增益跟着 time 计时)
 	_use_skills(_element_attack_skills())
@@ -1068,7 +1080,7 @@ func _test_element_attack_config() -> void:
 	ItemDB.ensure_loaded()
 	TraitDB._reset()
 	TraitDB.ensure_loaded()
-	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and SkillDB.skill("flame_slash").elements == [FIRE]
+	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and SkillDB.skill("fire_ball").elements == [FIRE] and SkillDB.skill("flame_slash").elements.is_empty()
 		and SkillDB.skill("v_duo") == null and ItemDB.item("v_flame_edge") == null and TraitDB.def("v_affinity") == null,
 		"ELEMENT ATTACK VALIDATION: the real skill / item / trait / monster tables are back after the probe ones")
 
@@ -1238,13 +1250,13 @@ func _test_element_attack_rules() -> void:
 	_wear(player, "v_flame_edge")
 	player._apply_buff(pact, 1)
 	await _step(2)
-	var slash := SkillDB.attack(SkillDB.skill("flame_slash"), 1)
+	var slash := SkillDB.attack(SkillDB.skill("v_ember_cut"), 1)
 	var slash_box := Hitbox.new(player, slash)
 	player.element_power.clear()
 	var slash_bare := _damage(player, dummy, slash)
 	player.element_power["dark"] = 44.0
 	_check(slash_box.elements() == [FIRE, DARK] and slash_box.best_element_on(dummy) == DARK and _damage(player, dummy, slash) == roundi(float(slash_bare) * 1.2),
-		"ELEMENT ATTACK RULES: Flame Slash (Fire) from a player with a Dark attack element carries both and goes by the better difference - Dark +44 (x1.2), Fire +0")
+		"ELEMENT ATTACK RULES: Ember Cut probe (Fire) from a player with a Dark attack element carries both and goes by the better difference - Dark +44 (x1.2), Fire +0")
 	player.element_power["dark"] = 0.0
 	player.element_power["fire"] = 11.0
 	_check(slash_box.best_element_on(dummy) == FIRE and _damage(player, dummy, slash) == roundi(float(slash_bare) * 1.05), "ELEMENT ATTACK RULES: ...and by Fire when Fire is the better one (x1.05)")
@@ -1387,7 +1399,6 @@ func _test_element_attack_ui() -> void:
 	_use_skills(_element_attack_skills())
 	_use_attack_gear()
 	_use_traits(_element_attack_traits())
-	_probe_moves(["flame_slash"])
 	_check(SkillDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty(), "ELEMENT ATTACK UI: setup - the probe tables read clean")
 	var pair := await _spawn_witch()
 	var main: Node2D = pair[0]
@@ -1429,9 +1440,9 @@ func _test_element_attack_ui() -> void:
 	_check(rows.get("Burn", "") == "20%  ·  3 s  ·  6% / s" and rows.get("Critical vs. burning", "") == "+10%" and rows.get("Frost", "") == "30%  ·  4 s" and rows.get("Freeze", "") == "5%  ·  1.5 s"
 		and rows.get("Sigil", "") == "Fire  ·  Ice" and _tooltip_color(skills_ui, "Sigil") == UiKit.TEXT,
 		"ELEMENT ATTACK UI: ...and lists every element's own effects - Fire's Burn and its bonus against burning, Ice's Frost and Freeze - and a sigil of each  %s" % str(rows))
-	skills_ui.reveal("flame_slash")
+	skills_ui.reveal("v_ember_cut")
 	await _step(2)
-	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _mouse_move(skills_ui.tree_slot("v_ember_cut").get_global_rect().get_center())
 	await _step(2)
 	rows = _tooltip_rows(skills_ui)
 	_check(rows.get("Element", "") == "Fire" and _tooltip_color(skills_ui, "Element") == ItemDB.ELEMENT_COLORS[0] and str(rows.get("Burn", "")).begins_with("50%")

@@ -18,7 +18,8 @@ extends Entity
 ## 战意(女战士的特殊能力条)涨满了之后是两段: 渴战 -> 虚弱(职业表那一块的 bloodthirst)。条涨满了当场进渴战: 伤害 / 攻速 / 移速按配置放大、打中一下吸血,
 ## 技能照常放得出来; 时间走完战意归 0、进虚弱(伤害和速度按配置缩小), 再走完回正常(见 _check_bloodthirst / _tick_special)。
 ## 地面重击按住蓄力，松开出手。挑空和跳跃重击不参与。破韧后可提前输入一次地面重击追斩。
-## 涨战意靠迎击和普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
+## 战意技的末击按起手阶段结算一次，必须命中时还在同一阶段。渴战时预留的时间只抵接下来一次虚弱。
+## 涨战意靠战意技、迎击和普通攻击打中(special.gain 的 basic, 见 _on_hit_landed), 一段时间不涨就衰减(和别的条一个规矩)
 ## 魔法纹章(女巫师, 和 DNF 的职业专属状态一个意思): 职业表 classes.json 每一档的 sigils(JobDB.Sigils)——放出带属性的技能就得一枚这种属性的纹章,
 ## 每枚存在一段时间(见 gain_sigil / _tick_sigils); 身上每有一枚, 之后放的技能 MP 消耗就多百分之几(见 mp_cost);
 ## 强力法术(技能表里的 burst)把纹章全消耗掉、报出消耗掉的组合(见 _cast_skill / sigils_burst)
@@ -120,6 +121,8 @@ signal weakness_ended
 signal lifestealed(amount: int)
 ## 正面承伤后，最后一斧命中才结算。报出结算前的阶段和实际增减值。
 signal countered(phase: Phase, amount: float)
+## phase 按起手，reserve 是渴战中预先抵掉虚弱时长。
+signal drive_landed(phase: Phase, amount: float, reserve: bool)
 ## 技能的冷却被重置了(写了 reset 的技能放成了, 任务 67; 飘字用): count = 刚才还有几个别的技能在冷却。重置冷却的道具走 item_used 的 result
 signal cooldowns_reset(count: int)
 
@@ -212,6 +215,9 @@ var _phase_left := 0.0
 var _phase_total := 0.0
 ## 本次施放独有的末段判定。攻击中断或换招，下一次同名技能也不能冒领。
 var _counter_strike: AttackDef
+var _drive_strike: AttackDef
+var _drive_phase := Phase.NONE
+var _reserved_recovery := 0.0
 ## 特殊能力条每种来源一次涨多少(键见 CharacterDB.GAIN_SOURCES) / 多少秒没涨之后每秒掉多少(0 = 不衰减)
 var _special_gain: Dictionary = {}
 var _special_decay_after := 0.0
@@ -765,6 +771,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		chain_attack(motion)
 	else:
 		start_attack(motion)
+	_drive_strike = null
+	if not def.drive.is_empty() and _bloodthirst() != null:
+		_drive_strike = _segments.back()
+		_drive_phase = _phase
 	if def.cast_time > 0.0:
 		# 读条的技能(任务 70): 现在只是在读条。读完了才真的放出去(_on_cast_finished -> _skill_goes_off), 被打断了就什么都不发——
 		# MP 和冷却出手的那一刻就已经扣了 / 开始走了(上面), 和 DNF 一样不退
@@ -777,6 +787,9 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 
 ## 这个技能的动作跟哪个速度(倍率): 写了 "speed": "cast" 的跟施放速度, 别的跟攻速(见 _cast_skill / cast_time)
 func _speed_of(def: SkillDef) -> float:
+	if is_weakened() and def.drive.has("recover") and def.speed != SkillDef.SPEED_CAST:
+		# 只抵消虚弱本身的减速，装备和其它减速仍生效。
+		return maxf(0.2, 1.0 + float(stat_bonuses.get("attack_speed", 0.0)) / 100.0)
 	return cast_speed if def.speed == SkillDef.SPEED_CAST else attack_speed
 
 ## 这个技能现在放出去要读多久的条(秒): 技能表的读条时间 ÷ 它跟的那个速度。技能提示框里写它; 没有读条的技能是 0
@@ -971,6 +984,8 @@ func _empty_special() -> void:
 	_overheat_left = 0.0
 	_phase = Phase.NONE
 	_phase_left = 0.0
+	_reserved_recovery = 0.0
+	_drive_strike = null
 	special = 0.0
 	_sigils.clear()
 	if in_phase and _stats_ready:
@@ -1048,22 +1063,49 @@ func _finish_counter(hit: Hitbox) -> void:
 	if reward == null:
 		return
 	var phase := _phase
+	var amount := _apply_drive(reward.will, reward.extend, reward.recover)
+	countered.emit(phase, amount)
+
+## 同一次挥斧先结算同帧所有敌人，再切阶段。连续碰到新目标只结算一次。
+func finish_drive(move: AttackDef) -> void:
+	if move != _drive_strike or move != attack_def or input_locked or is_dead():
+		return
+	_drive_strike = null
+	if _phase != _drive_phase:
+		return
+	var drive := SkillDB.skill(move.skill).drive
+	var reserve := is_bloodthirsty() and drive.has("reserve")
 	var amount := 0.0
-	match phase:
+	if reserve:
+		var w := _weaken()
+		if w != null:
+			# 同一轮渴战只留最好的那一次，不能靠刷新冷却叠到免虚弱。
+			var next := minf(w.time, drive.reserve)
+			amount = maxf(0.0, next - _reserved_recovery)
+			_reserved_recovery += amount
+	else:
+		amount = _apply_drive(drive.get("will", 0.0), drive.get("extend", 0.0), drive.get("recover", 0.0))
+	if amount > 0.0:
+		drive_landed.emit(_drive_phase, amount, reserve)
+
+## 迎击和主动招式走同一套上限，回报实际生效的数值。
+func _apply_drive(will: float, extend: float, recover: float) -> float:
+	var amount := 0.0
+	match _phase:
 		Phase.BLOODTHIRST:
-			amount = minf(reward.extend, _phase_total - _phase_left)
+			amount = minf(extend, _phase_total - _phase_left)
 			_phase_left += amount
 		Phase.WEAKENED:
-			amount = minf(reward.recover, _phase_left)
+			amount = minf(recover, _phase_left)
 			_phase_left -= amount
 			if _phase_left <= 0.0:
 				_end_weakness()
 		_:
-			amount = minf(reward.will, max_special - special)
+			amount = minf(will, max_special - special)
 			gain_special(amount)
-	countered.emit(phase, amount)
+	return amount
 
-## 现在这个职业的虚弱那一块(渴战那一块里的); null = 渴战完了直接回正常
+## 职业表里的虚弱配置。
 func _weaken() -> CharacterDB.Special.Weaken:
 	var b := _bloodthirst()
 	return b.weaken if b != null else null
@@ -1110,10 +1152,12 @@ func _check_bloodthirst() -> void:
 func _end_bloodthirst() -> void:
 	special = 0.0
 	var w := _weaken()
-	if w != null:
+	var duration := w.time - _reserved_recovery if w != null else 0.0
+	_reserved_recovery = 0.0
+	if duration > 0.0:
 		_phase = Phase.WEAKENED
-		_phase_left = w.time
-		_phase_total = w.time
+		_phase_left = duration
+		_phase_total = duration
 		weakened.emit(_phase_left)
 	else:
 		_phase = Phase.NONE
@@ -1209,6 +1253,10 @@ func _tick_special(delta: float) -> void:
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
 		inventory.wear("attack")
+		# 肩撞贴着人起手时刹住，不穿到身后。远处碰到的目标仍会被推着往前。
+		if attack_def == hitbox.def and attack_def.kind == AttackDef.Kind.MELEE and attack_def.follow:
+			if (target.global_position.x - global_position.x) * facing < attack_def.box.end.x:
+				_lunging = false
 		_drink(damage)
 		if _counter_strike != null and damage > 0 and target.team != team:
 			_finish_counter(hitbox)
@@ -1533,6 +1581,7 @@ func _use_queued() -> void:
 func _attack_over() -> void:
 	if attack_def == null:
 		_counter_strike = null
+		_drive_strike = null
 		_axe_tap = null
 		_axe_blow = null
 		_axe_link = null

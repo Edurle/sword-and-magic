@@ -880,13 +880,17 @@ func _test_jobs_config() -> void:
 	# --- 技能表的 class / granted: 写错了报出来; 两条路线上各一个技能可以画在同一个格子, 同一条路线上的不行
 	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SkillDB.PATH))
 	var kept_skills: Array = []
-	for s: Dictionary in sd["skills"]:
-		if not ["saint_edge", "rage_swing", "god_blade", "blood_storm", "flame_slash", "frost_sting", "phantom_double", "steam_bolt", "steam_vent"].has(str(s["id"])):
-			# 腾位置时也移除指向被移走招式的边，避免给职业字段探针带入悬空引用。
-			if s.has("links"):
-				s.links.erase("flame_slash")
-				s.links.erase("steam_vent")
+	# 职业校验在第五行摆探针，整行腾空，并移除所有指向这行的接招。
+	var vacant: Array = []
+	for s: Dictionary in sd.skills:
+		if int(s.pos[1]) == 4:
+			vacant.append(s.id)
+		else:
 			kept_skills.append(s)
+	for s: Dictionary in kept_skills:
+		if s.has("links"):
+			for id in vacant:
+				s.links.erase(id)
 	var hit := {"from": 0.1, "to": 0.2, "box": [0, 0, 50, 60], "damage": 30}
 	var icon := "res://icon.svg"
 	kept_skills.append({"id": "v_bad_class", "name": "V Bad Class", "type": "attack", "icon": icon, "req_level": 5, "pos": [1, 4], "class": "nope", "hits": [hit]})
@@ -3699,7 +3703,7 @@ func _test_chapter() -> void:
 	await click.call(q.talk_action(0))
 	await click.call(q.talk_action(0))
 	await leave.call()
-	_check(p.level == 3 and p.exp == 0 and not q.receipt.extra.text.contains("Searing Ground") and q.receipt.extra.text.contains("SP"), "PACE: level three shows the SP reward without recommending another class’s attack")
+	_check(p.level == 3 and p.exp == 0 and not q.receipt.extra.text.contains("Fault Zone") and q.receipt.extra.text.contains("SP"), "PACE: level three shows the SP reward without recommending another class’s attack")
 	for id: String in ["ruins_sweep", "tower_pass"]:
 		var hive := id == "ruins_sweep"
 		var dest := "thunder_ruins" if hive else "root_labyrinth"

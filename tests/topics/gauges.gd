@@ -740,6 +740,8 @@ func _test_sigils_config() -> void:
 ## MP 不够按加过价的算、死了 / 重生 / 读档 / 换职业 / 转职、别的职业(没有魔法纹章的 / 又有条又有纹章的 / 指令放的回蓝 / 带属性的强力法术)
 func _test_sigils_rules() -> void:
 	_probe_moves(["rising_slash", "flame_slash"])
+	# 跨职业火属性纹章探针。斧背击在实战不自带火属性，测试结束后重载技能表。
+	SkillDB.skill("flame_slash").elements.assign([AttackDef.Element.FIRE])
 	var main := await _spawn_sorceress()
 	var player := _player(main)
 	_learn_witch(player)
@@ -1104,8 +1106,8 @@ func _test_sigils_ui() -> void:
 	await _mouse_move(skills_ui.bar_slot(0).get_global_rect().get_center())
 	await _step(2)
 	rows = _tooltip_rows(skills_ui)
-	_check(rows.get("Element", "") == "Fire" and rows.get("MP", "") == "12" and not rows.has("Sigil") and not rows.has("Sigils") and skills_ui._buff_strip.sigils.is_empty(),
-		"SIGIL UI: a warrioress's tooltip for Fire Slash has the Element row but no Sigil row - his class has no sigils - and MP at the table's 12  [%s]" % str(rows))
+	_check(not rows.has("Element") and not rows.has("Burn") and rows.get("MP", "") == "12" and not rows.has("Sigil") and not rows.has("Sigils") and skills_ui._buff_strip.sigils.is_empty(),
+		"SIGIL UI: Axe Butt has no innate element, burn or sigil - and MP at the table's 12  [%s]" % str(rows))
 	await _drop(main)
 
 	# --- 选人界面: 第四张职业卡片是女巫师, 选它之后说明跟着换
@@ -1213,7 +1215,7 @@ func _test_will_config() -> void:
 	_check(job != null and job.is_base() and job.display_name == "Warrioress" and job.desc != "" and job.portrait != null and job.growth == {"str": 2.0, "vit": 1.0}
 		and _class_ids(JobDB.base_classes()) == PackedStringArray(["swordsman", "archer", "steamwright", "sorceress", "warrioress"]) and JobDB.next("warrioress").is_empty(),
 		"WILL CONFIG: the warrioress is the fifth base class offered at character creation, with a portrait and a growth toward Strength; no class comes after it yet")
-	_check(SkillDB.skills_for("warrioress").size() == 15 and SkillDB.skills_for("swordsman").size() == 19
+	_check(SkillDB.skills_for("warrioress").size() == 20 and SkillDB.skills_for("swordsman").size() == 19
 		and _shown("warrioress", ["iron_rush", true, "aura_burst", false, "rising_slash", false, "war_cry", true, "steam_bolt", false, "ember_bolt", false, "sigil_burst", false, "saint_edge", false, "rage_swing", false])
 		and _shown("sorceress", ["aura_burst", false]) and _shown("steamwright", ["aura_burst", false]),
 		"WILL CONFIG: the warrioress gets her own attacks including Iron Rush, shared abilities and no sword moves")

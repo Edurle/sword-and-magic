@@ -796,7 +796,7 @@ func _tick_attack(delta: float) -> void:
 	if _lunging and attack_time >= attack_def.active_to:
 		_lunging = false
 	# 下一段轮到了(单段攻击只有一段; 上一段的近身判定窗口关了才轮得到)。飞行物 / 持续区域 / 召唤物到了时刻交给 _release 放出去;
-	# 近身判定窗口是空的(to <= from)就只播动作, 不然放出去一个不动的 Strike——多段技能对同一个目标每一段各命中一次
+	# 近身判定窗口是空的(to <= from)就只播动作, 不然放出 Strike（默认静止，贴身碰撞技跟随脚点）——多段技能对同一个目标每一段各命中一次
 	if not _lunging and _next_segment < _segments.size() and attack_time >= _segments[_next_segment].active_from:
 		attack_def = _segments[_next_segment]
 		_next_segment += 1

@@ -79,7 +79,8 @@ func _capture_valor() -> void:
 					d.room.monsters[0].start_attack(d.room.monsters[0].attack)
 				if tick == 16:
 					key = "skill_1" if demo == "will" else "skill_3"
-			if not queued and p.can_link(follow):
+			# 斧背击也能直连跳劈。这组镜头要等钩月起手，再预按第三招。
+			if not queued and p.can_link(follow) and not p.attack_def.plunge:
 				key = "skill_%d" % next
 				queued = true
 			if key != "":

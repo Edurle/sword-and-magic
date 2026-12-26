@@ -38,7 +38,8 @@ extends Entity
 ## + 魔法的持续伤害不掉血; 盾值是 1 级时的, 进了地牢跟着生命放大, 见 scale_shields, 次数 / 层数不放大)
 ## 召唤物(Summon)继承这一套: 同一份 AI, 换的是"追谁"(见 _foe / _idle_about), 也不留掉落和经验(_drop_rewards)。
 ## 怪物这边召出来的小弟(Underling)也是: 一样的追人、一样的按自己那一行给经验和掉落, 多了"主人 / 期限 / 算房间里的怪"(见 Summoned / Underling)。
-## 会召小弟的怪(它的招里有 summon 段)把它们记在 _underlings 里: 同时最多带几只、死了带着一起走, 都从这份名单上数
+## 会召小弟的怪(它的招里有 summon 段)把它们记在 _underlings 里: 同时最多带几只、死了带着一起走, 都从这份名单上数。
+## 首领是例外，先让 Room 在 died 时逐只击杀同房敌人，再遣散未参与结算的小弟。
 ## 触发条件(任务 73, 怪物表技能的 trigger): 写了的招要条件满足才出得了——自己的生命低于百分之几(狂暴)、同队里有谁缺血、目标在空中 / 倒在地上(追打)、
 ## 挨了对方一下之后(反击)、对方放了技能之后(无色感应那种)。条件满足又写了 priority(不写就是)的先出: 不和普攻 / 别的招抽签, 也不等两次出手之间的间隔(见 _pick_move)。
 ## 挨打的时刻记在 _hit_at、对方放技能的时刻记在 _cast_at(听 BattleSpace.foe_skill_cast), 都按自己的一只钟(_clock)算; 写了 chance 的按机会掷一次(见 _note_event / _roll_triggers)
@@ -1116,16 +1117,19 @@ func _apply_velocity() -> void:
 ## 经验和掉落率再乘上地牢难度的倍率(见 GameData.DifficultyDef)。
 ## 金币(和 DNF 一样): 按掉落表的金币规则和自己的等级掷一堆(见 DropDB.roll_gold), 精英 / Boss 乘身份的倍率、难度再乘它的 gold;
 ## 撒在地上走过去自动捡(见 GroundGold)。召唤物什么都不留(Summon 把 _drop_rewards 换成空的)。
-## 它召的小弟里不留下的先跟着消失(_dismiss_underlings, 任务 72): 发 died 之前就办, 那一刻数这个房间还剩几只怪就是对的
+## 普通怪和精英在发 died 之前先遣散不留下的小弟，首领等同房敌人全部完成击杀结算后再遣散。
 func die() -> void:
 	if is_dead():
 		return
 	_drop_post()   # 站位让出来(别的怪接着占; 死了的本来也不算进人数里, 见 _post_rivals)
 	_buffs.clear()   # 死了身上的增益也不要了(同减益; 头顶的状态 / 霸体跟着没了)
 	_buff_armor = false
-	_dismiss_underlings()
+	if rank != Rank.BOSS:
+		_dismiss_underlings()
 	_drop_rewards()
 	super()
+	if rank == Rank.BOSS:
+		_dismiss_underlings()
 
 # ---------------------------------------------------------------- 小弟(任务 72)
 ## 正在消失(召出来的那两种——召唤物 / 小弟——到了时间 / 主人没了, 见 Summoned.expire): 已经不出手、不算活着的了, 但不是死。

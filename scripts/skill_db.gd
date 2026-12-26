@@ -105,6 +105,9 @@ extends RefCounted
 ##              最后两下是同一个左 / 右方向、按键又是 attack 的(→→+attack)也不行: 地面上那是跑攻(和 DNF 一样), 这条指令永远放不出来。
 ##              整条最多 6 步。按下的键对上了一条、同时还是另一条更长的指令的开头的时候: 只有 heavy_attack 会等一步(它自己没有别的功能,
 ##              见 Player._pending), 别的键照旧立刻出最长的那条
+##   近战段 follow=true 时打击范围跟随实际脚点移动，保持出招的朝向，每个目标仍只打一次。
+##   drive      战意技最后一次近战命中才结算。will 是点数，extend / reserve / recover 是秒数。
+##              recover 技在虚弱中按平常攻速出手，伤害照常衰减。一次施放最多回报一次。
 ##   links      可选，攻击技能在地面可接出的同职业攻击技能 id 列表。到 cancel_from 才出下一招，见 Player.can_link。
 ##   cancel     可选, true = 不用学强制就能取消普攻: 和学了强制一样, 普攻 / 跑攻的一段里按了它的指令, 到了 cancel_from 就接出来(见 Player._queue_skill)。这类地面攻击也可接跳跃重击。
 ##              给收招用的指令写的(两下普攻接火球术那种); 别的技能照旧要学强制。不写 false
@@ -248,7 +251,7 @@ const HIT_COMMON_KEYS := ["impact", "finish", "kind", "from", "box", "area", "da
 ## 召唤物那一段只有这几个(它拿自己的攻击打, 没有伤害和判定框上的其它数值: 写了报错)
 const HIT_SUMMON_KEYS := ["kind", "from", "fx"]
 ## 近身判定(占着 from ~ to)/ 飞行物 / 持续区域 / 召唤物各自多出来的字段(pull = 持续区域的吸引, 任务 66)
-const MELEE_KEYS := ["to", "hook", "poise", "rage"]
+const MELEE_KEYS := ["to", "hook", "poise", "rage", "follow"]
 const SHOT_KEYS := ["speed", "range", "pierce"]
 const FIELD_KEYS := ["time", "interval", "radius", "reach", "follow", "pull", "pulse_only"]
 const SUMMON_KEYS := ["monster", "time", "max", "hp"]
@@ -656,7 +659,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["links", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
+			keys += ["links", "drive", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
@@ -697,6 +700,8 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 			_parse_active(raw, def, where, frames)
 			def.elements = AttackDef.parse_elements(raw.get("element"), where, _fail)
 			_parse_attack(raw, def, where)
+			if raw.has("drive"):
+				def.drive = _parse_drive(raw.drive, def, where + ".drive")
 			if raw.has("weaves") or raw.has("weave_bonus"):
 				_parse_weaves(raw, def, where)
 			# 后摇取消的取消点(任务 68): 默认是最后一段判定结束的时候
@@ -1210,6 +1215,21 @@ static func _parse_axe(v: Variant, kit: Style, where: String, frames: SpriteFram
 		"gain": 0, "gauge": "", "fx": fx, "impact": impact}
 	return axe if errors.size() == before else null
 
+static func _parse_drive(raw: Variant, def: SkillDef, where: String) -> Dictionary:
+	if not raw is Dictionary or raw.is_empty() or def.hits.is_empty() or def.hits.back().kind != AttackDef.Kind.MELEE:
+		_fail(where + " 需要非空对象且末段必须是近战")
+		return {}
+	var before := errors.size()
+	_check_keys(raw, ["will", "extend", "recover", "reserve"], where)
+	if raw.has("extend") and raw.has("reserve"):
+		_fail(where + " 渴战中只能选延时或抵消虚弱")
+	var values := {}
+	for key: String in raw:
+		var amount := _number(raw[key], where + "." + key, 0.0)
+		_positive(amount, where + "." + key)
+		values[key] = amount
+	return values if errors.size() == before else {}
+
 static func _parse_rage(v: Variant, where: String) -> Dictionary:
 	if not v is Dictionary:
 		_fail(where + " 需要近战强化对象")
@@ -1426,6 +1446,7 @@ static func _parse_attack(raw: Dictionary, def: SkillDef, where: String) -> void
 		match kind:
 			AttackDef.Kind.MELEE, AttackDef.Kind.SHOT:
 				if kind == AttackDef.Kind.MELEE:
+					hit["follow"] = _flag(e.get("follow", false), label + ".follow")
 					hit["poise"] = _whole(e.get("poise", 0), label + ".poise", 0)
 					if e.has("rage"):
 						hit["rage"] = _parse_rage(e.rage, label + ".rage")
@@ -2180,12 +2201,12 @@ static func attack(def: SkillDef, rank: int, damage_scale := 1.0, speed := 1.0, 
 					a.radius = hit["radius"]
 					a.reach = float(hit["reach"])
 					a.pulse_only = bool(hit["pulse_only"])
-					a.follow = bool(hit["follow"])
 					a.pull = (hit["pull"] as SkillDef.Scaled).at(rank)
 				if a.kind == AttackDef.Kind.SHOT:
 					a.shot_speed = float(hit["speed"])
 					a.range = float(hit["range"])
 					a.pierce = bool(hit["pierce"])
+				a.follow = bool(hit.get("follow", false))
 				a.hook = bool(hit.get("hook", false))
 				a.discharge = def.discharge
 				a.visual = hit.get("visual", {})   # 放出去的东西自己的画面(任务 66): 没写是空的, 用程序画的占位

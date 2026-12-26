@@ -1010,7 +1010,7 @@ func _clear_fx(main: Node2D) -> void:
 
 func _test_fx() -> void:
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 54 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 58 and FxDB.has("die") and FxDB.has("hit") and not FxDB.has("swing")
 		and FxDB.has("axe_split") and FxDB.has("rage_hook") and FxDB.has("rage_fault")
 		and FxDB.effect("nope").is_empty() and str(FxDB.effect("hit").kind) == "sheet" and FxDB.effect("hit").frames == 8 and FxDB.effect("hit").fps == 40.0
 		# 占位特效的图跟着人物放大: 配置里的 scale = 老的值 x k(写两位小数)
@@ -1147,7 +1147,7 @@ func _test_fx() -> void:
 	player.skill_cast.emit(flame, 1, 0)
 	_check(SkillDB.errors.is_empty() and flame.sound.get("files", []) == ["res://assets/audio/sfx/swing.wav"] and _fx_count(main, RingFx) == 0 and _art_fx(main).is_empty()
 		and _voice_playing("res://assets/voice/en/cast.wav") != null and _voice_playing("res://assets/audio/sfx/swing.wav") != null,
-		"FX: in the real table Flame Slash has a sound of its own and a voice line but no cast effect: the arc waits for release and the voice line plays")
+		"FX: in the real table Axe Butt has a sound of its own and a voice line but no cast effect: the arc waits for release and the voice line plays")
 	player.facing = 1
 
 	# 怪物的一招: sound / fx.cast 只跟着第一段, 每一段自己还能写 fx; 怪出的招也放声
@@ -1254,7 +1254,7 @@ func _test_fx() -> void:
 		"FX: with swing, cast and break written in the table those replace the drawn slash (turned to the character's side), ring and debris")
 	FxDB._reset()
 	FxDB.ensure_loaded()
-	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 54 and FxDB.has("die"), "FX: the real table loads again after the probes")
+	_check(FxDB.errors.is_empty() and FxDB.ids().size() == 58 and FxDB.has("die"), "FX: the real table loads again after the probes")
 
 	# 其余几处: 人物挨打 / 死了、捡东西 / 捡金币、技能放不出来
 	Sound.reset()
@@ -1982,7 +1982,7 @@ func _test_arclight() -> void:
 			continue
 		sheets[spec.path] = true
 		once = once and Art.is_one_shot(spec) and Art.length(spec) > 0.12 and Art.length(spec) < 0.4 and spec.frames >= 8
-	_check(once and sheets.size() == 39 and FxDB.errors.is_empty(), "ARC: thirty-nine non-looping atlases across release, impact and defeat")
+	_check(once and sheets.size() == 41 and FxDB.errors.is_empty(), "ARC: forty-one non-looping atlases across release, impact and defeat")
 	_check(FxDB.effect("hit").path.ends_with("impact.png") and FxDB.effect("crit").path.ends_with("critical.png")
 		and FxDB.effect("hit").frame.x < FxDB.effect("crit").frame.x, "ARC: distinct quick and critical impacts")
 	var wanted := {"archer": "string", "warrioress": "cut", "sorceress": "crescent", "steamwright": "muzzle"}
@@ -1995,7 +1995,7 @@ func _test_arclight() -> void:
 	_check(SkillDB.basic_steps()[0].fx == FxDB.effect("edge") and SkillDB.style("archer").charged.fx == FxDB.effect("draw")
 		and SkillDB.style("warrioress").finisher.fx == FxDB.effect("lift") and SkillDB.style("steamwright").heavy.fx == FxDB.effect("punch"),
 		"ARC: sword, charged arrow, launcher and piston have their own release")
-	var skills := {"flying_blade": "draw", "flame_slash": "fire_arc", "steam_bolt": "cannon", "fire_ball": "sigil", "rising_slash": "rise"}
+	var skills := {"flying_blade": "draw", "flame_slash": "cut", "steam_bolt": "cannon", "fire_ball": "sigil", "rising_slash": "rise"}
 	var ready := SkillDB.errors.is_empty()
 	for id: String in skills:
 		ready = ready and SkillDB.attack(SkillDB.skill(id), 1).fx == FxDB.effect(skills[id])

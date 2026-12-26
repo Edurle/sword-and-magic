@@ -30,7 +30,7 @@ extends Node2D
 ##     怪物的身份(Monster.rank)在这里定: Boss 房排最前面的是 Boss, 精英房里排在前面的那几只是精英,
 ##     决定头顶的名字 / 血条和 HUD 的大血条。这个房间用了多少怪物值记在 points_used(HUD 上显示)
 ##     怪召出来的小弟(任务 72, 见 Underling)不在这里刷: 主人出招的时候召, 召出来记进 monsters(take_underling)——也算这个房间里的怪,
-##     门要等它也没了才开; 不占怪物值
+##     门要等它也没了才开; 不占怪物值。首领死亡时同房敌人(含小弟)一起阵亡，逐只正常结算，撤掉敌方在场攻击。开门仍由 Dungeon 负责。
 ##   - 大房间(两个单元以上的)里怪按单元分堆站(和 DNF 的大房间一样, 怪成堆、堆和堆之间是空的): 一个单元一堆,
 ##     怪按取出来的顺序轮流分给各堆, 站在自己那一堆里; 一个单元的房间不分堆, 整个房间均匀散开。
 ##     远程怪(怪物表的 keep_distance)站在堆的后半边(靠后墙), 而且不刷在门边上
@@ -196,6 +196,22 @@ func live_monster_count() -> int:
 			n += 1
 	return n
 
+## 只监听本房刷出的首领。小弟总是比主人晚入列，倒序击杀才能在主人遣散它之前按它自己的表结算。
+## 不伪造命中，直接走正常死亡流程。已经死了、到期消散或正在移除的单位不重复给奖励。
+func _on_boss_died(boss: Entity) -> void:
+	for i in range(monsters.size() - 1, -1, -1):
+		var m := monsters[i]
+		if not is_instance_valid(m) or m.is_queued_for_deletion() or m.is_dead() or m.is_gone():
+			continue
+		if m.team == Entity.Team.MONSTER and m.arena == arena:
+			m.hp = 0
+			m.die()
+	# 飞行物和地面区域原会留到尸体移除。立刻撤掉判定，以免通关时玩家还会被余波击中。
+	if boss.battle != null:
+		for h in boss.battle.hazards:
+			if h.arena == arena and is_instance_valid(h.caster) and h.caster.team == Entity.Team.MONSTER:
+				h.vanish()
+
 ## 一只小弟被召进了这个房间(怪物的招召的, 见 Underling.call_): 记进 monsters——它算这个房间里的怪, 清空房间要等它也没了,
 ## 状态面板上的怪物数也数它。它不属于哪一堆(pack_of 记 -1)
 func take_underling(u: Underling) -> void:
@@ -340,6 +356,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		m.position = _pick_point(rng, inner, m.footprint, blocks, entries, placed, home, m.keep_distance > 0.0)
 		m.arena = arena
 		world.add_child(m)
+		if m.rank == Monster.Rank.BOSS:
+			m.died.connect(_on_boss_died)
 		placed.append(m.position)
 	had_monsters = not monsters.is_empty()
 

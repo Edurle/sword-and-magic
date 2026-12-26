@@ -50,7 +50,7 @@ func _test_field_art() -> void:
 	_check(rift.visual.get("kind") == "scene" and rift.visual.get("path") == "res://assets/fx/sorceress/void_rift.tscn",
 		"FIELD ART: Void Rift keeps its own scene for beats and release")
 
-	# 朝左放地火，转身走开。只数判定命中，不把灼烧跳伤算进去。
+	# 朝左放裂地震，转身走开，检查留在原地的震波。
 	var main := await _spawn_main()
 	await _clear_field(main)
 	var arena := _room(main).arena
@@ -73,8 +73,8 @@ func _test_field_art() -> void:
 	var at := target.global_position
 	var art := field._visual
 	var sprite := art.get_child(0) as AnimatedSprite2D if art != null and art.get_child_count() > 0 else null
-	_check(ground.visual.get("path") == "res://assets/fx/arclight/inferno.png" and sprite != null and field.shows_visual() and not field.draws_placeholder(),
-		"FIELD ART: Searing Ground displays the inferno sheet in place of the oval")
+	_check(ground.visual.get("path") == "res://assets/fx/arclight/faultline.png" and sprite != null and field.shows_visual() and not field.draws_placeholder(),
+		"FIELD ART: Fault Zone displays the faultline sheet in place of the oval")
 	_check(field.get_parent() == arena and field.global_position == at and field.hitboxes.size() == 1 and sprite != null and sprite.frame == 0 and is_equal_approx(art.modulate.a, 1.0),
 		"FIELD ART: frame zero and the first hit open at full brightness on the ground 329 px to the left")
 	player.global_position += Vector2(90.0, 80.0)

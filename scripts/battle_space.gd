@@ -290,6 +290,8 @@ func roll_hit(attacker: Entity, target: Entity) -> bool:
 func _resolve_hits() -> void:
 	for h in hazards:
 		if not h.hitboxes.is_empty() and h.arena != null:
+			if h is Strike:
+				h.sync_contact()
 			_resolve(h.hitboxes, h.arena, h.freezes_caster)
 
 ## 结算一份判定框(boxes, 都在 arena 这块场地上)。每个判定框的攻击者是 Hitbox.attacker, 位置 / 朝向取 Hitbox.carrier。
@@ -308,6 +310,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			_ignite_oil(hitbox, arena)
 		if not boxes.has(hitbox):
 			continue   # 被可破坏物用掉了(不穿透的飞行物)
+		var axe_contact := false
 		var landed := false   # 这个判定框这一轮打中了人没有(once 的按它决定撤不撤)
 		for target in entities:
 			# 无敌(起身期间, 和 DNF 的起身无敌一样)和死了的一样: 攻击直接穿过, 这一下对它也不算"打过了"
@@ -374,6 +377,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面这几条)
 			var shield := target.shield_against(hitbox.def.magic, pierce)
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
+			if damage > 0 and shield < 0 and attacker is Player and target is Monster and hitbox.def.kind == AttackDef.Kind.MELEE:
+				axe_contact = true
 			if hitbox.finishes.has(target) and attacker.team == Entity.Team.PLAYER:
 				var finish: Dictionary = hitbox.finishes[target]
 				combo.note_finish(finish)
@@ -405,6 +410,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				target.drag(hitbox.carrier.global_position, hitbox.def.pull)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人
+		if axe_contact:
+			(attacker as Player).finish_drive(hitbox.def)
 		if hitbox.once and (landed or hitbox.def.pulse_only) and boxes.has(hitbox):
 			boxes.erase(hitbox)   # 持续区域的一个节拍: 这一轮够得着的都结算完了才撤(第一个打中的之后不撤, 不然第二个吃满、第三个起全跳过)
 

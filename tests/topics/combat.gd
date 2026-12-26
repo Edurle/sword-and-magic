@@ -41,9 +41,9 @@ func _test_objects_config() -> void:
 		"OBJECT CONFIG: a shot segment reads its speed / range / pierce (piercing by default); the skill's air says it can be cast in the air, hanging there, while an ordinary skill cannot")
 	hit = ground.hits[0]
 	var slow: Dictionary = hit["debuff"]
-	_check(hit["kind"] == AttackDef.Kind.FIELD and (hit["time"] as SkillDef.Scaled).base == 3.0 and is_equal_approx((hit["time"] as SkillDef.Scaled).step, 0.5)
+	_check(hit["kind"] == AttackDef.Kind.FIELD and (hit["time"] as SkillDef.Scaled).base == 3.0 and is_equal_approx((hit["time"] as SkillDef.Scaled).step, 0.1)
 		and is_equal_approx(hit["interval"], 0.5) and hit["radius"] == Vector2(274.0, 110.0) and is_equal_approx(hit["reach"], 329.0) and not hit["follow"]
-		and is_equal_approx(hit["knockback"].base, 0.0) and slow["name"] == "Searing Slow" and (slow["time"] as SkillDef.Scaled).step == 0.2
+		and is_equal_approx(hit["knockback"].base, 0.0) and slow["name"] == "Unsteady" and (slow["time"] as SkillDef.Scaled).step == 0.2
 		and slow["stats"].keys() == ["move_speed", "atk"] and (slow["stats"]["move_speed"] as SkillDef.Scaled).step == -2.0,
 		"OBJECT CONFIG: a field segment reads how long it lasts, its beat, the ellipse, how far ahead it opens, and the debuff it leaves (a value per rank)")
 	hit = double_.hits[0]
@@ -62,10 +62,10 @@ func _test_objects_config() -> void:
 		"OBJECT CONFIG: attack() builds the shot of a rank (45 + 2 x 8 = 61%%, released at 0.14 s, hovering)")
 	a = SkillDB.attack(ground, 3)
 	var d: Dictionary = a.debuff
-	_check(a.kind == AttackDef.Kind.FIELD and is_equal_approx(a.field_time, 4.0) and is_equal_approx(a.interval, 0.5) and a.radius == Vector2(274.0, 110.0) and is_equal_approx(a.reach, 329.0)
-		and not a.follow and a.damage == 20 and a.knockback == 0.0 and a.hitstop == 0.0 and is_equal_approx(a.stun, 0.2)
-		and str(d["name"]) == "Searing Slow" and is_equal_approx(float(d["time"]), 2.4) and is_equal_approx(float(d["stats"]["move_speed"]), -44.0) and is_equal_approx(float(d["stats"]["atk"]), -12.0),
-		"OBJECT CONFIG: attack() builds the field of a rank (14 + 2 x 3 = 20%%, 3 + 2 x 0.5 = 4 s) with its debuff resolved for that rank (2.4 s, -44%%, -12)")
+	_check(a.kind == AttackDef.Kind.FIELD and is_equal_approx(a.field_time, 3.2) and is_equal_approx(a.interval, 0.5) and a.radius == Vector2(274.0, 110.0) and is_equal_approx(a.reach, 329.0)
+		and not a.follow and a.damage == 6 and a.knockback == 0.0 and a.hitstop == 0.0 and is_equal_approx(a.stun, 0.08)
+		and str(d["name"]) == "Unsteady" and is_equal_approx(float(d["time"]), 2.4) and is_equal_approx(float(d["stats"]["move_speed"]), -44.0) and is_equal_approx(float(d["stats"]["atk"]), -12.0),
+		"OBJECT CONFIG: attack() builds the field of a rank (4 + 2 x 1 = 6%%, 3 + 2 x 0.1 = 3.2 s) with its debuff resolved for that rank (2.4 s, -44%%, -12)")
 	a = SkillDB.attack(double_, 2)
 	_check(a.kind == AttackDef.Kind.SUMMON and a.monster == "shadow_clone" and is_equal_approx(a.summon_time, 14.0) and a.summon_max == 2 and is_equal_approx(a.summon_hp, 1.1)
 		and not a.hover and a.damage == 0, "OBJECT CONFIG: attack() builds the summon of a rank (12 + 2 = 14 s, at most 2, 110% of the creature's HP)")
@@ -77,10 +77,10 @@ func _test_objects_config() -> void:
 		{"label": "Spend Whistle Mark", "text": "Draw Again  +15 Steady Aim"}], "OBJECT CONFIG: a shot lists its own damage separately from its conditional reward")
 	var lines: Array = SkillDB.value_lines(ground, 2)
 	_check(lines == [
-		{"label": "Damage", "text": "17%  (20%)"},
-		{"label": "Duration", "text": "3.5 s  (4 s)"},
+		{"label": "Damage", "text": "5%  (6%)"},
+		{"label": "Duration", "text": "3.1 s  (3.2 s)"},
 		{"label": "Interval", "text": "0.5 s"},
-		{"label": "Debuff", "text": "Searing Slow: Physical Attack -11  (-12), Move Speed -42%  (-44%)  ·  2.2 s  (2.4 s)"},
+		{"label": "Debuff", "text": "Unsteady: Physical Attack -11  (-12), Move Speed -42%  (-44%)  ·  2.2 s  (2.4 s)"},
 	], "OBJECT CONFIG: a field lists its damage per strike, how long it lasts, how often it strikes, and its debuff with the next rank in brackets (seconds to one decimal when they are not whole)  %s" % str(lines))
 	_check(SkillDB.value_lines(double_, 0) == [{"label": "Summons", "text": "Shadow Clone"}, {"label": "Duration", "text": "12 s  (14 s)"}, {"label": "At most", "text": "2 at once"}],
 		"OBJECT CONFIG: a summon lists the creature, its life span and how many may be out; a max of 1 would not be listed")
@@ -538,13 +538,13 @@ func _test_projectile_field() -> void:
 	await _step(20)
 	_check(player.state != Entity.State.ATTACK and battle.hazards.is_empty(), "SHOT: getting hit before the release moment cancels the cast - nothing is thrown")
 
-	# 持续区域(Searing Ground): 0.2 秒那一下在人物前面 120 像素开出来, 开出来先结算一次。
+	# 持续区域(Fault Zone): 0.2 秒那一下在人物前面 120 像素开出来, 开出来先结算一次。
 	# 它是火属性的: 任务 66 起每一击还可能按火的附加效果给目标上灼烧(见 _test_sorceress_elements); 这一段只看区域自己的节拍, 拍之前把火的附加效果拿掉
 	await _clear_field(main)
 	var fire_ails: Array = CharacterDB.element_effect(AttackDef.Element.FIRE)["ails"]
 	var kept_ails: Array = fire_ails.duplicate()
 	fire_ails.clear()
-	var tick := roundi(14.0 * float(player.attack_power) / 100.0)
+	var tick := roundi(4.0 * float(player.attack_power) / 100.0)
 	var slows := [0]
 	battle.debuff_applied.connect(func(_t: Entity, _d: Dictionary, _s: Entity) -> void: slows[0] += 1)
 	var dummy := _spawn_monster(main, "slime", Vector2(520.0, lane))
@@ -553,20 +553,20 @@ func _test_projectile_field() -> void:
 	var taken := [0]
 	dummy.hit_taken.connect(func(_t: Entity, _a: Entity, _h: Hitbox) -> void: taken[0] += 1)
 	var pos0 := dummy.global_position
-	_check(await _cast_now(main, SkillDB.attack(ground, 1)), "FIELD: setup - Searing Ground cast from its attack data")
+	_check(await _cast_now(main, SkillDB.attack(ground, 1)), "FIELD: setup - Fault Zone cast from its attack data")
 	var opened := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
 	var field: Field = battle.hazards[0] if not battle.hazards.is_empty() else null
 	_check(opened and field != null and field is Field and field.global_position == player.global_position + Vector2(329.0, 0.0) and field.get_parent() == _room(main).arena and field.hitboxes.is_empty()
 		and taken[0] == 1 and dummy.hp == 5000 - tick,
-		"FIELD: at 0.2 s a patch opens 329 px in front of the player (under the arena, above the ground drawing) and strikes at once (14%% of the attack power = %d); its per-beat hitbox is spent in that same frame" % tick)
-	var slow: Dictionary = dummy.debuffs.get("Searing Slow", {})
+		"FIELD: at 0.2 s a patch opens 329 px in front of the player (under the arena, above the ground drawing) and strikes at once (4%% of the attack power = %d); its per-beat hitbox is spent in that same frame" % tick)
+	var slow: Dictionary = dummy.debuffs.get("Unsteady", {})
 	_check(dummy.debuffs.size() == 1 and is_equal_approx(float(slow.get("left", 0.0)), 2.0) and is_equal_approx(dummy.move_speed, 90.6) and dummy.attack_power == 90
-		and slows[0] == 1 and _floating(main, "Searing Slow"),
+		and slows[0] == 1 and _floating(main, "Unsteady"),
 		"FIELD DEBUFF: the strike leaves the monster slowed by 40%% (151 -> 90.6) with 10 less attack for 2 s; the name floats over it")
 	await _step(26)
 	_check(taken[0] == 1, "FIELD: the patch strikes on a beat (0.5 s), not every frame")
 	await _step(6)
-	_check(taken[0] == 2 and dummy.hp == 5000 - tick * 2 and absf(float(dummy.debuffs["Searing Slow"]["left"]) - 2.0) < 0.1,
+	_check(taken[0] == 2 and dummy.hp == 5000 - tick * 2 and absf(float(dummy.debuffs["Unsteady"]["left"]) - 2.0) < 0.1,
 		"FIELD: half a second after it opened it strikes again, and the debuff's clock starts over")
 	_check(dummy.global_position.distance_to(pos0) < 0.5 and player.hitstop == 0.0 and player.state != Entity.State.ATTACK,
 		"FIELD: knockback 0 leaves the target where it stood, and the beats never freeze the player")
@@ -594,7 +594,7 @@ func _test_projectile_field() -> void:
 	await _cast_now(main, SkillDB.attack(ground, 1))
 	var wide := await _until(func() -> bool: return not battle.hazards.is_empty(), 20)
 	_check(wide and near.hp == 5000 - tick and edge.hp == 5000 - tick and far.hp == 5000 and side.hp == 5000
-		and near.debuffs.has("Searing Slow") and edge.debuffs.has("Searing Slow") and slows[0] == 2,
+		and near.debuffs.has("Unsteady") and edge.debuffs.has("Unsteady") and slows[0] == 2,
 		"FIELD: a patch ignores lanes and height - anything whose hurt circle touches the ellipse is struck, one lane over or not, feet just outside it or not; a circle clear of the ellipse is never touched")
 
 	# 一拍里够得着的目标挨个都算, 不是只算头两个: 四只都站在椭圆里, 开出来那一下四只都挨打、都上减益, 之后这一拍的判定框才撤
@@ -611,7 +611,7 @@ func _test_projectile_field() -> void:
 	var patch: Field = battle.hazards[0] if not battle.hazards.is_empty() else null
 	var struck := 0
 	for one in pack:
-		if one.hp == 5000 - tick and one.debuffs.has("Searing Slow"):
+		if one.hp == 5000 - tick and one.debuffs.has("Unsteady"):
 			struck += 1
 	_check(packed and patch != null and struck == pack.size() and slows[0] == pack.size() and patch.hitboxes.is_empty(),
 		"FIELD: one beat strikes every target whose hurt circle touches the ellipse, however many there are (%d of %d were struck), and only then is the beat's hitbox spent" % [struck, pack.size()])
@@ -645,7 +645,7 @@ func _test_projectile_field() -> void:
 	boss.hp = 5000
 	await _cast_now(main, SkillDB.attack(ground, 1))
 	await _step(20)
-	_check(boss.debuffs.has("Searing Slow") and is_equal_approx(boss.move_speed, 69.9) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
+	_check(boss.debuffs.has("Unsteady") and is_equal_approx(boss.move_speed, 69.9) and boss.state != Entity.State.HURT and boss.hp == 5000 - tick,
 		"FIELD DEBUFF: a super-armored monster takes the debuff too (116.5 -> 69.9) without ever flinching")
 	await _drop(main)
 
@@ -1016,8 +1016,8 @@ func _test_objects_ui() -> void:
 		"OBJECT UI: the tooltip of an air skill says it can be cast in the air and hangs there; a shot has no duration or debuff rows")
 	await _mouse_move(center.call(1))
 	rows = _tooltip_rows(ui)
-	_check(rows.get("Debuff") == "Searing Slow: Physical Attack -10  (-11), Move Speed -40%  (-42%)  ·  2 s  (2.2 s)" and rows.get("Interval") == "0.5 s"
-		and rows.get("Duration") == "3 s  (3.5 s)" and rows.get("Damage") == "14%  (17%)",
+	_check(rows.get("Debuff") == "Unsteady: Physical Attack -10  (-11), Move Speed -40%  (-42%)  ·  2 s  (2.2 s)" and rows.get("Interval") == "0.5 s"
+		and rows.get("Duration") == "3 s  (3.1 s)" and rows.get("Damage") == "4%  (5%)",
 		"OBJECT UI: the tooltip of a field shows its damage per strike, how long it lasts, its beat and the debuff it leaves")
 	await _mouse_move(center.call(2))
 	rows = _tooltip_rows(ui)
@@ -1839,7 +1839,7 @@ func _test_crit_final_config() -> void:
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
 
-	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial。现表只有三连斩末剑额外对空
+	# ---- 技能表: 判定段能按级写成成对的(back [1 级的值, 每级加多少]); 人物的连击也能写 back / aerial。三连斩末剑和断岳有额外对空加成
 	SkillDB.ensure_loaded()
 	var sflagged := 0
 	for sid in SkillDB.ids():
@@ -1852,13 +1852,15 @@ func _test_crit_final_config() -> void:
 			if (hit2["back"] as SkillDef.Scaled).at(1) != 0.0 or (hit2["back"] as SkillDef.Scaled).at(def.max_rank) != 0.0:
 				sflagged += 1
 			var air := 30.0 if sid == "triple_slash" and i == 2 else 0.0
+			if sid == "mountain_fall" and i == 0:
+				air = 50.0
 			if (hit2["aerial"] as SkillDef.Scaled).at(1) != air or (hit2["aerial"] as SkillDef.Scaled).at(def.max_rank) != air:
 				sflagged += 1
 			if bool(hit2["dot_crit"]):
 				sflagged += 1
 	for step in SkillDB.basic_steps():
 		sflagged += 1 if (step.back != 0.0 or step.aerial != 0.0) else 0
-	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: only the last hit of Triple Slash adds 30 aerial points, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
+	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the last hit of Triple Slash adds 30 aerial points and Mountain Fall adds 50, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
 	var sd := _crit_final_skills()
 	_use_skills(sd)
 	var probe := SkillDB.skill("v_crit")

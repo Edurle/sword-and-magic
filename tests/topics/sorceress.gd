@@ -61,7 +61,7 @@ func _test_sorceress_config() -> void:
 	var mine := true
 	for id in SORCERESS_SKILLS:
 		mine = mine and SkillDB.has(id) and SkillDB.skill(id).owner_class == "sorceress" and SkillDB.skill(id).open_to("sorceress") and not SkillDB.skill(id).open_to("swordsman")
-	_check(SkillDB.errors.is_empty() and real_ids.size() == 57 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
+	_check(SkillDB.errors.is_empty() and real_ids.size() == 62 and mine and heavy.granted and not fire.granted, "SORCERESS CONFIG: skills.json loads without errors; the six task-66 spells belong to the sorceress alone, Heavy Strike granted at rank 1")
 
 	# ---- 搓招: 一串步骤(command_steps), 最后一步是键(command_key), 紧挨着它的那串方向另记在 command_dirs(老的提示框 / 测试用它)
 	var steps_ok := heavy.command_steps == PackedStringArray(["heavy_attack"]) and heavy.command_key == "heavy_attack" and heavy.command_dirs.is_empty()
@@ -444,7 +444,7 @@ func _test_sorceress_elements() -> void:
 	await _step(3)
 	var applied: Array = []
 	battle.ailment_applied.connect(func(t: Entity, kind: String, _s: Entity) -> void: applied.append([t, kind]))
-	# 一段用过的木桩和还开着的判定都清掉(放出去的近身判定在施放者顿帧的时候不走, 烈焰斩那一块的窗口还在: 后面放进去的木桩会被它打中), 下一段的判定只罩着它自己的那几只
+	# 一段用过的木桩和还开着的判定都清掉(放出去的近身判定在施放者顿帧的时候不走, 灼烧探针的窗口还在: 后面放进去的木桩会被它打中), 下一段的判定只罩着它自己的那几只
 	var sweep := func() -> void:
 		applied.clear()
 		for h in battle.hazards:
@@ -478,15 +478,13 @@ func _test_sorceress_elements() -> void:
 	await _land_hit(main, player, proof, _aim(380.0, {"magic": true, "elements": [AttackDef.Element.FIRE]}))
 	_check(plain_target.hp == 5000 - plain_hurt and not plain_target.has_ailment("burn") and proof.hp < 5000 and not proof.has_ailment("burn") and applied.size() == 1,
 		"ELEMENT EFFECT: a hit without an element rolls nothing; the usual ailment rules still hold - a monster with 200 ailment resistance never burns, be the chance 100")
-	var slash := SkillDB.skill("flame_slash")
-	var own: Dictionary = slash.hits[0]["ailment"]
-	var own_chance: SkillDef.Scaled = own["chance"]
-	var zero := SkillDef.Scaled.new()
-	own["chance"] = zero
-	var cut := _dummy(main, 150.0)   # 烈焰斩够得着的地方
-	box = await _land_hit(main, player, cut, SkillDB.attack(slash, 1))
-	own["chance"] = own_chance
-	_check(box != null and cut.hp < 5000 and not cut.has_ailment("burn"), "ELEMENT EFFECT: Flame Slash carries a Burn of its own - the element does not roll a second Burn of that kind (with the skill's own chance at 0 it never burns, the element's being 100)")
+	# 从坠火星取一个独立的灼烧判定，技能和属性的灼烧几率分别设成 0 和 100。
+	var sun := SkillDB.attack(SkillDB.skill("falling_sun"), 1)
+	sun.ailment["chance"] = 0.0
+	var cut := _dummy(main, 150.0)
+	box = await _land_hit(main, player, cut, _aim(150.0, {"elements": sun.elements, "ailment": sun.ailment}))
+	_check(box != null and cut.hp < 5000 and sun.elements == [AttackDef.Element.FIRE] and sun.ailment.get("kind") == "burn" and not cut.has_ailment("burn"),
+		"ELEMENT EFFECT: the hit's own Burn at 0% suppresses the elemental Burn even at 100%")
 	await sweep.call()
 
 	# ---- 打灼烧中的目标: 人物的任何一下(物理的普攻也算)暴击率 + burn_crit
@@ -951,11 +949,10 @@ func _test_sorceress_ui() -> void:
 			line = text
 	_check(zh and line.begins_with("指令") and line.contains("Q / E / U:"), "SORCERESS UI: ...and in Chinese - the element effect lines, the range tier, the commands, the cancel line and the help panel's key cap  [%s]" % line)
 	I18n.set_locale("en")
-	# ---- 烈焰斩(占位的老技能)自己带灼烧: 提示框里只有它那一行灼烧(50%), 属性自带的同一种(20%)不再列一行
-	player.set_base_class("warrioress")
-	skills_ui.reveal("flame_slash")
+	# ---- 坠火星自己带灼烧: 提示框只列它的灼烧，属性自带的同一种(20%)不再列一行。
+	skills_ui.reveal("falling_sun")
 	await _step(2)
-	await _mouse_move(skills_ui.tree_slot("flame_slash").get_global_rect().get_center())
+	await _mouse_move(skills_ui.tree_slot("falling_sun").get_global_rect().get_center())
 	await _step(2)
 	var burn_rows := 0
 	var burn_text := ""
@@ -964,8 +961,8 @@ func _test_sorceress_ui() -> void:
 		if not cells[i].is_queued_for_deletion() and cells[i].text == "Burn":
 			burn_rows += 1
 			burn_text = cells[i + 1].text
-	_check(_tooltip_rows(skills_ui).get("Element") == "Fire" and burn_rows == 1 and burn_text.begins_with("50%") and _tooltip_rows(skills_ui).get("Critical vs. burning") == "+10%",
-		"SORCERESS UI: Flame Slash carries a Burn of its own - its tooltip lists that one line (50%%), not a second Burn from the element; the +10%% against burning is still there  [%d / %s]" % [burn_rows, burn_text])
+	_check(_tooltip_rows(skills_ui).get("Element") == "Fire" and burn_rows == 1 and burn_text == "3 s  (3 s)  ·  8% / s  (10% / s)" and _tooltip_rows(skills_ui).get("Critical vs. burning") == "+10%",
+		"SORCERESS UI: Falling Sun carries a Burn of its own - its tooltip lists that one line (8%% per second), not a second Burn from the element; the +10%% against burning is still there  [%d / %s]" % [burn_rows, burn_text])
 	await _mouse_move(Vector2(640.0, 640.0))
 
 	I18n.set_locale("en")

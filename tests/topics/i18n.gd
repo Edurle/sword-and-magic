@@ -892,7 +892,7 @@ func _test_i18n_numbers() -> void:
 		if line["label"] == I18n.t("Interval"):
 			seconds_ok = line["text"] == "0,5 秒"
 		if line["label"] == I18n.t("Duration"):
-			duration_ok = line["text"] == "3 秒  (3,5 秒)"
+			duration_ok = line["text"] == "3 秒  (3,1 秒)"
 	var clear_ui: ClearUI = main.get_node("ClearUI")
 	var run := RunLog.new(_test_dungeon_def(), WorldDB.difficulty(1), 20)
 	run.add_exp(45678)

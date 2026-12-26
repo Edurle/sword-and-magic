@@ -81,7 +81,14 @@ func _test_environment() -> void:
 	_check(is_equal_approx(battle.ground_speed(player), 0.8), "ENV: oil slows movement on contact")
 	player.global_position -= Vector2(329, 0)
 	_check(battle.ground_speed(player) == 1.0, "ENV: stepping off oil instantly restores speed")
-	Field.open(arena, player, SkillDB.attack(SkillDB.skill("searing_ground"), 1))
+	var ground := SkillDB.attack(SkillDB.skill("searing_ground"), 1)
+	Field.open(arena, player, ground)
+	await _step(3)
+	_check(battle.traps.size() == 1 and battle.traps[0].def.environment == "oil", "ENV: the physical axe shock does not ignite oil")
+	# 同一范围换成火属性，覆盖原本的点燃行为。
+	var flame := SkillDB.attack(SkillDB.skill("searing_ground"), 1)
+	flame.elements.assign([AttackDef.Element.FIRE])
+	Field.open(arena, player, flame)
 	await _step(3)
 	_check(battle.traps.size() == 1 and battle.traps[0].def.environment == "burn" and battle.traps[0].state == Trap.State.WARN,
 		"ENV: fire damage ignites the oil once with a fresh warning")

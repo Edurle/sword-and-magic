@@ -1,8 +1,8 @@
 class_name Strike
 extends Hazard
-## 近身判定(普攻 / 技能 / 怪物的招的普通判定段, AttackDef.Kind.MELEE): 出招到了时刻放出去的一个不动的飞行物——静止的弹幕。
+## 近身判定(普攻 / 技能 / 怪物的招的普通判定段, AttackDef.Kind.MELEE): 默认在出手位置判定，碰撞技可配置 follow 跟随脚点。
 ##
-##   - 出现的那一刻抄下施放者的脚底位置 / 朝向 / 离地高度, 之后不动: 人往前冲、转身、往下落, 它都留在原地。
+##   - 普通挥砍出现的那一刻抄下施放者的脚底位置 / 朝向 / 离地高度, 之后不动: 人往前冲、转身、往下落, 它都留在原地。
 ##     地上的范围(HitArea, 任务 64)= 放出它那一刻施放者脚底上的那一块, 按他当时的朝向
 ##   - 活 active_to - active_from 秒(判定窗口), 到点自己没; 每个目标只结算一次(多段技能的每一段是各放各的)
 ##   - 伤害 / 命中率 / 暴击 / 等级压制 / 减益 / 异常状态按施放者算(Hitbox.attacker); 打中了让施放者顿帧(Hazard.freezes_caster)——人就在跟前
@@ -29,6 +29,12 @@ static func open(world: Node, arena: Arena, caster: Entity, seg: AttackDef) -> S
 	s.mount_visual(ground.get_center() - s.global_position + Vector2(0.0, -s.height))
 	return s
 
+## 由 BattleSpace 在实体移动完成、统一结算命中之前同步，首帧也使用前冲后的脚点。
+func sync_contact() -> void:
+	if def.follow and is_instance_valid(caster) and caster.arena == arena:
+		global_position = caster.global_position
+		height = caster.height
+
 func _physics_process(delta: float) -> void:
 	if is_instance_valid(caster) and caster.hitstop > 0.0:
 		return   # 放它的人在顿帧: 动作时间不走, 判定窗口跟着停
@@ -37,7 +43,7 @@ func _physics_process(delta: float) -> void:
 	if _left <= 0.0:
 		vanish()
 
-## 画面上的四个角(节点的坐标: 原点 = 放它的人当时的脚底, x 向右, y 向上为负)。节点不动, 每帧画的是同一块
+## 画面上的四个角(节点的坐标: 原点 = 放它的人当时的脚底, x 向右, y 向上为负)。相对脚点每帧画的是同一块
 func _corners() -> PackedVector2Array:
 	var dir := float(facing)
 	var b := def.box

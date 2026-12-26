@@ -133,6 +133,7 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 ## 怪物瞄准地面时，落点在施法开始时确定，保存在施法者一侧。
 @export var targeted := false
 @export var reach := 0.0
+## 持续区域跟着施放者走。近战可选同样的规则，例如用肩膀撞人，原挥砍仍留在出手位置。
 @export var follow := false
 ## 区域的判定只保留一个结算帧。空拍不随施法者带到下一条线。
 @export var pulse_only := false

@@ -46,13 +46,8 @@ Force - Shockwave,强制 - 震地波
 Lets Shockwave cut straight out of any basic attack hit.,普攻的任何一段之后都能直接接出震地波。
 Flying Blade,飞刃
 "A blade of aura shoots straight ahead and cuts through everything in its way. It can be cast in the air: you hang in the air while it flies.","一道剑气笔直地飞出去, 一路穿过所有敌人。可以在空中施放: 施放期间悬停在空中。"
-Searing Ground,灼热之地
-"A slash that leaves a patch of searing light on the ground ahead. Everyone standing in it gets burned again and again, and is left slower and weaker for a while.","一剑在前方的地上留下一片灼热的光。站在里面的敌人会被反复灼烧, 一段时间里变慢、变弱。"
 Phantom Double,幻影分身
 "Call a phantom copy of yourself that fights on its own for a while. Two of them can be out at once.","召出一个自己的幻影, 让它替你战斗一段时间。同时最多两个。"
-Searing Slow,灼热减速
-Flame Slash,火焰斩
-"A burning cut. Fire Strengthening makes it hit harder, and half the time the wound keeps burning for a while.","一记燃烧的斩击。火属性强化越高打得越疼, 还有一半的机会让伤口灼烧一会儿。"
 Frost Sting,霜刺
 "A thrust of ice. The higher the rank, the better the chance to freeze the target solid for a moment.","一记冰冷的突刺。等级越高, 把敌人冻成冰块的机会越大。"
 Saint Edge,圣刃
@@ -98,7 +93,6 @@ Cracked Plate,裂甲
 Bridgebreaker,断桥
 "Charge, then slam to lower physical defense for 4s. Take a frontal hit while charging and land the slam to counter. Armor does not block damage.",蓄力下劈，降低敌人物防 4 秒。蓄力时正面受击，下劈命中触发迎击。全程霸体，仍会掉血。
 Sundering Dusk,落日分潮
-Three fire arcs. The last knocks foes down. Bloodthirst speeds up all three cuts.,三道火刃随攻速加快，末击消耗裂甲并放倒轻敌。
 Wind Snare,风绳
 Wind pulls enemies to the same point three times. Aim Canopy Rain there.,在前方布下风绳，连续三次牵引轻敌。树梢雨落在同一处。
 Whistle Mark,哨记
@@ -152,3 +146,19 @@ Cookoff,殉爆
 Thaw,融霜
 Spend %s,消耗%s
 Chain when the slot glows.,技能格亮起时可提前按键。
+Axe Butt,斧背击
+Check a foe with the flat of the axe. Stay close and follow with a heavy blow.,用斧背打停近敌，留在身前接重击。可接普攻。
+Fault Zone,裂地震
+Shatter the ground to slow and weaken enemies. Close in while their footing is poor.,砸裂前方地面，降低敌人移速和物攻。趁敌人立足未稳，接破阵冲贴身。
+Unsteady,失衡
+Three axe cuts. The last shatters cracked armor and knocks foes down.,连挥三斧，末击消耗裂甲并放倒轻敌。
+Shoulder Check,铁肩靠
+Brace and drive forward. Stop a foe close enough for Axe Butt.,挺肩逼近，短暂霸体。撞停近敌，接斧背击或回旋斧。
+Reaping Wheel,回旋斧
+Sweep behind you and turn the axe forward. Land the second cut to sustain Bloodthirst.,先扫身后，再横斩身前。渴战时第二斧把周围的敌人拽回身边。
+Stand Fast,拄斧震
+Plant the axe to drive foes off both sides. Save it for Weakness to recover under armor.,以斧柄顿地，霸体震开两侧敌人。留到虚弱时用，能更快恢复。
+Sky Splitter,逆挑
+Catch foes on the rising edge and follow in the air with Mountain Fall.,斧刃由下向上挑飞轻敌，紧接断岳追击浮空目标。
+Mountain Fall,断岳
+"A committed overhead blow. Catch airborne foes for bonus damage. During Bloodthirst, land it to shorten the next Weakness.",双手抡斧下劈，追击浮空目标。出手可被打断。渴战期命中可缩短下一次虚弱。

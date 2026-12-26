@@ -398,9 +398,10 @@
 		},
 		{
 			"id": "searing_ground", "class": "warrioress",
-			"name": "Searing Ground",
+			"icon": "res://assets/fx/arclight/icons/searing_ground.tres",
+			"name": "Fault Zone",
 			"type": "attack",
-			"desc": "A slash that leaves a patch of searing light on the ground ahead. Everyone standing in it gets burned again and again, and is left slower and weaker for a while.",
+			"desc": "Shatter the ground to slow and weaken enemies. Close in while their footing is poor.",
 			"max_rank": 10,
 			"req_level": 3,
 			"req_sp": 30,
@@ -409,12 +410,12 @@
 			"mp": 24,
 			"cooldown": 10.0,
 			"cast": { "anim": "attack_3", "duration": 0.5 },
-			"element": "fire",
+			"links": ["iron_rush", "shoulder_check"],
 			"hits": [
 				{
-					"impact": "light", "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/inferno.png", "frame": [512, 288], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -43.043], "scale": [1.1913, 1.19565]}, "fx": "@sear", "from": 0.2, "time": [3, 0.5], "interval": 0.5, "radius": [274, 110], "reach": 329,
-					"damage": [14, 3], "knockback": 0, "hitstop": 0.0, "stun": 0.2,
-					"debuff": { "name": "Searing Slow", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
+					"impact": "light", "kind": "field", "visual": {"sheet": "res://assets/fx/arclight/faultline.png", "frame": [384, 216], "fps": 24, "loop": true, "anchor": "center", "offset": [0, -43.043], "scale": [1.58841, 1.59420]}, "fx": "@sear", "from": 0.2, "time": [3, 0.1], "interval": 0.5, "radius": [274, 110], "reach": 329,
+					"damage": [4, 1], "knockback": 0, "hitstop": 0.0, "stun": 0.08,
+					"debuff": { "name": "Unsteady", "time": [2, 0.2], "stats": { "move_speed": [-40, -2], "atk": [-10, -1] } }
 				}
 			],
 			"fx": { "color": "#ffd27a", "size": 1.4 }
@@ -438,11 +439,12 @@
 			"fx": { "color": "#9fd8ff", "size": 1.3 }
 		},
 		{
-			"id": "flame_slash", "class": "warrioress", "starter_for": "warrioress",
-			"links": ["searing_ground", "parting_cut"],
-			"name": "Flame Slash",
+			"id": "flame_slash", "class": "warrioress",
+			"icon": "res://assets/fx/arclight/icons/flame_slash.tres", "starter_for": "warrioress",
+			"links": ["sky_splitter", "parting_cut", "searing_ground"], "drive": {"will": 10}, "cancel": true,
+			"name": "Axe Butt",
 			"type": "attack",
-			"desc": "A burning cut. Fire Strengthening makes it hit harder, and half the time the wound keeps burning for a while.",
+			"desc": "Check a foe with the flat of the axe. Stay close and follow with a heavy blow.",
 			"max_rank": 10,
 			"req_level": 1,
 			"req_sp": 20,
@@ -452,11 +454,9 @@
 			"cooldown": 5.0,
 			"cast": { "anim": "attack_2", "duration": 0.45 },
 			"sound": { "files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.8, 0.9] },
-			"element": "fire",
 			"hits": [
 				{ "rage": {"area": {"rect": [0, -61, 310, 122]}, "poise": 2, "fx": "@dusk"},
-					"fx": "@fire_arc", "from": 0.16, "to": 0.26, "box": [5, 0, 225, 197], "damage": [60, 10], "knockback": 549, "impact": "heavy", "stun": 0.3,
-					"ailment": { "kind": "burn", "chance": 50, "time": [3, 0.3], "damage": [6, 1] } }
+					"poise": 1, "fx": "@cut", "from": 0.16, "to": 0.26, "box": [0, 0, 187, 197], "area": {"rect": [0, -42, 187, 84]}, "damage": [42, 7], "knockback": 105, "impact": "heavy", "stun": 0.49 }
 			],
 			"fx": { "color": "#ff9a3d", "size": 1.2 }
 		},
@@ -591,7 +591,7 @@
 ,
 		{
 			"id": "moon_hook", "class": "warrioress", "name": "Moon Hook", "type": "attack",
-			"links": ["flame_slash", "bridge_breaker"],
+			"links": ["flame_slash", "bridge_breaker", "axe_wheel"],
 			"desc": "Hook enemies into axe range. Chain from a basic attack.",
 			"max_rank": 5, "req_level": 2, "req_sp": 20, "requires": [], "pos": [0, 2],
 			"icon": "res://assets/fx/arclight/icons/moon_hook.tres",
@@ -626,7 +626,7 @@
 			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/parting_cut.tres",
 			"mp": 9, "cooldown": 6, "cast": {"anim": "attack_3", "duration": 0.5},
-			"lunge": -550, "cancel": true,
+			"drive": {"recover": 1.5}, "links": ["shoulder_check"], "lunge": -550, "cancel": true,
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
 				{"fx": "@parting", "from": 0.13, "to": 0.33, "box": [0, 0, 244, 215], "damage": [66, 12], "knockback": 535, "impact": "light", "stun": 0.34}
@@ -635,7 +635,7 @@
 		},
 		{
 			"id": "bridge_breaker", "class": "warrioress", "name": "Bridgebreaker", "type": "attack",
-			"links": ["sundering_dusk", "parting_cut"],
+			"links": ["sundering_dusk", "parting_cut", "mountain_fall"],
 			"desc": "Charge, then slam to lower physical defense for 4s. Take a frontal hit while charging and land the slam to counter. Armor does not block damage.",
 			"max_rank": 5, "req_level": 5, "req_sp": 25, "requires": [], "pos": [2, 2],
 			"icon": "res://assets/fx/arclight/icons/bridge_breaker.tres",
@@ -650,11 +650,10 @@
 		},
 		{
 			"id": "sundering_dusk", "class": "warrioress", "name": "Sundering Dusk", "type": "attack",
-			"desc": "Three fire arcs. The last knocks foes down. Bloodthirst speeds up all three cuts.",
+			"desc": "Three axe cuts. The last shatters cracked armor and knocks foes down.",
 			"max_rank": 5, "req_level": 6, "req_sp": 35, "requires": [], "pos": [3, 2],
 			"icon": "res://assets/fx/arclight/icons/sundering_dusk.tres",
 			"mp": 28, "cooldown": 18, "cast": {"anim": "attack_3", "duration": 1.12},
-			"element": "fire",
 			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.77, 0.87]},
 			"hits": [
 				{"fx": "@fire_arc", "from": 0.13, "to": 0.23, "box": [0, 0, 243, 215], "damage": [45, 7], "knockback": 60, "stun": 0.37, "impact": "light"},
@@ -662,6 +661,81 @@
 				{"poise": 2, "fx": "@dusk", "from": 0.77, "to": 0.94, "box": [0, 0, 337, 215], "damage": [107, 18], "finish": {"name": "Shatter", "mark": "Cracked Plate", "bonus": 45, "fx": "@crit"}, "knockback": 835, "down": 1.1, "impact": "finisher", "stun": 0.4}
 			],
 			"fx": {"color": "#ff7545", "size": 1.25}
+		},
+		{
+			"id": "shoulder_check", "class": "warrioress", "name": "Shoulder Check", "type": "attack",
+			"desc": "Brace and drive forward. Stop a foe close enough for Axe Butt.",
+			"max_rank": 5, "req_level": 1, "req_sp": 15, "requires": [], "pos": [1, 4],
+			"icon": "res://assets/fx/arclight/icons/shoulder_check.tres",
+			"mp": 6, "cooldown": 4, "cast": {"anim": "attack_dash", "duration": 0.44},
+			"drive": {"will": 15},
+			"links": ["flame_slash", "axe_wheel", "parting_cut"],
+			"lunge": 740, "armor": true, "cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.69, 0.79]},
+			"hits": [
+				{"fx": "@ram_axe", "follow": true, "from": 0.055, "to": 0.24, "box": [-14, 0, 138, 310], "area": {"rect": [-14, -39, 138, 78]}, "damage": [31, 5], "knockback": 260, "stun": 0.39, "impact": "light", "poise": 1}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
+		},
+		{
+			"id": "axe_wheel", "class": "warrioress", "name": "Reaping Wheel", "type": "attack",
+			"desc": "Sweep behind you and turn the axe forward. Land the second cut to sustain Bloodthirst.",
+			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [2, 3],
+			"icon": "res://assets/fx/arclight/icons/axe_wheel.tres",
+			"mp": 15, "cooldown": 9, "cast": {"anim": "attack_3", "duration": 0.79},
+			"drive": {"extend": 1.5},
+			"links": ["bridge_breaker", "plant_axe"],
+			"cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.69, 0.79]},
+			"hits": [
+				{"fx": "@backswing", "from": 0.11, "to": 0.22, "box": [-223, 0, 296, 310], "area": {"rect": [-223, -62, 296, 124]}, "damage": [34, 6], "knockback": 510, "stun": 0.48, "impact": "light", "hook": true},
+				{"fx": "@reaping", "from": 0.37, "to": 0.57, "box": [-85, 0, 328, 310], "area": {"rect": [-85, -65, 328, 130]}, "damage": [55, 10], "knockback": 220, "stun": 0.4, "impact": "heavy", "poise": 1, "rage": {"area": {"rect": [-268, -86, 536, 172]}, "poise": 2, "fx": "@rage_wheel", "hook": true, "knockback": 690}}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
+		},
+		{
+			"id": "plant_axe", "class": "warrioress", "name": "Stand Fast", "type": "attack",
+			"desc": "Plant the axe to drive foes off both sides. Save it for Weakness to recover under armor.",
+			"max_rank": 5, "req_level": 3, "req_sp": 15, "requires": [], "pos": [3, 3],
+			"icon": "res://assets/fx/arclight/icons/plant_axe.tres",
+			"mp": 8, "cooldown": 10, "cast": {"anim": "attack_3", "duration": 0.5},
+			"drive": {"recover": 2},
+			"links": ["iron_rush", "parting_cut"],
+			"armor": true, "cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.69, 0.79]},
+			"hits": [
+				{"fx": "@brace", "from": 0.1, "to": 0.27, "box": [-164, 0, 328, 310], "area": {"rect": [-164, -70, 328, 140]}, "damage": [38, 6], "knockback": 960, "stun": 0.42, "impact": "heavy", "poise": 1}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
+		},
+		{
+			"id": "sky_splitter", "class": "warrioress", "name": "Sky Splitter", "type": "attack",
+			"desc": "Catch foes on the rising edge and follow in the air with Mountain Fall.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [2, 4],
+			"icon": "res://assets/fx/arclight/icons/sky_splitter.tres",
+			"mp": 10, "cooldown": 6, "cast": {"anim": "attack_2", "duration": 0.57},
+			"drive": {"will": 10},
+			"links": ["mountain_fall", "sundering_dusk"],
+			"cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.69, 0.79]},
+			"hits": [
+				{"fx": "@lift", "from": 0.14, "to": 0.27, "box": [-8, 0, 208, 310], "area": {"rect": [-8, -46, 208, 92]}, "damage": [51, 9], "knockback": 145, "stun": 0.34, "impact": "heavy", "launch": 1030, "down": 0.45, "poise": 1, "rage": {"area": {"rect": [-12, -61, 291, 122]}, "poise": 2, "fx": "@fire_arc"}}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
+		},
+		{
+			"id": "mountain_fall", "class": "warrioress", "name": "Mountain Fall", "type": "attack",
+			"desc": "A committed overhead blow. Catch airborne foes for bonus damage. During Bloodthirst, land it to shorten the next Weakness.",
+			"max_rank": 5, "req_level": 6, "req_sp": 30, "requires": [], "pos": [3, 4],
+			"icon": "res://assets/fx/arclight/icons/mountain_fall.tres",
+			"mp": 22, "cooldown": 14, "cast": {"anim": "attack_3", "duration": 0.91},
+			"drive": {"reserve": 2},
+			"lunge": 265,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.69, 0.79]},
+			"hits": [
+				{"fx": "@axe_split", "from": 0.29, "to": 0.47, "box": [-5, 0, 263, 310], "area": {"rect": [-5, -56, 263, 112]}, "damage": [119, 18], "knockback": 130, "stun": 0.54, "impact": "finisher", "aerial": 50, "poise": 2, "rage": {"area": {"rect": [-21, -82, 365, 164]}, "poise": 3, "fx": "@rage_fault"}}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
 		},
 		{
 			"id": "wind_snare", "class": "archer", "name": "Wind Snare", "type": "attack",
