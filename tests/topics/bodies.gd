@@ -19,7 +19,7 @@ const PICTURE_KINDS := ["spore_moth", "sporeling", "snare_vine", "strangler", "p
 	"crystal_mite", "crystal_scorpion", "root_lurker", "prism_sting", "marsh_toad", "lily_snake", "lake_wraith", "sunken_song",
 	"glow_beetle", "myconid", "root_guard", "coilroot", "mud_eel", "mud_sludge", "marsh_croc", "mud_king"]
 
-## 原本被区域图集覆盖的五张怪物图，用于新的战斗角色。
+## 五个新战斗角色沿用的判定底图。游戏画面由区域图集单独配置。
 const SYL_PICTURES := {"spindle_cap": "sporeling", "needle_wasp": "steelrender", "briar_maw": "strangler", "bark_cantor": "root_guard", "bog_mauler": "mud_king"}
 ## 希尔瓦娜的八个地牢(大陆设定里第一个大陆; 上面那 32 种各在一个里出)
 const SYLVANA := ["forest_trail", "bloomway", "elder_canopy", "thunder_ruins", "crystal_roots", "still_lake", "root_labyrinth", "poison_marsh"]

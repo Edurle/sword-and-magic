@@ -8,7 +8,7 @@ func _test_sylvana() -> void:
 	rng.seed = 145
 	var rooms := true
 	var actors := true
-	var seen := {}
+	var roster := {}
 	var locale := I18n.current()
 	I18n.set_locale("zh_CN")
 	for realm in WorldDB.areas():
@@ -21,6 +21,10 @@ func _test_sylvana() -> void:
 			if realm.id != "sylvana":
 				rooms = rooms and extra.is_empty()
 				continue
+			roster[d.boss] = true
+			for entry in d.monsters + d.elites + d.boss_minions:
+				if not MonsterDB.monster(entry.id).picture.is_empty():
+					roster[entry.id] = true
 			var id: String = picks.get(d.id, "")
 			rooms = rooms and extra == [id]
 			var found := false
@@ -37,13 +41,18 @@ func _test_sylvana() -> void:
 			if kind == null or kind.skills.is_empty():
 				actors = false
 				continue
-			var original: String = str(kind.picture.get("path", "")).get_file().get_basename()
-			seen[original] = true
-			actors = actors and not kind.attack.visual.is_empty() and kind.display_name != I18n.t(kind.display_name) and kind.skills[0].display_name != I18n.t(kind.skills[0].display_name) \
-				and not RealmArt.enemy(realm.id, original).is_empty() and RealmArt.enemy(realm.id, id).is_empty()
+			actors = actors and not kind.attack.visual.is_empty() and kind.display_name != I18n.t(kind.display_name) \
+				and kind.skills[0].display_name != I18n.t(kind.skills[0].display_name)
 	I18n.set_locale(locale)
 	_check(rooms and WorldDB.errors.is_empty(), "SYLVANA: eight pools, up to one specialist each, affordable in all room sizes, none in the other six regions")
-	_check(actors and seen.size() == 5, "SYLVANA: five distinct silhouettes behind atlas substitutions plus translated creature and move names")
+	_check(actors, "SYLVANA: all specialists have attack art and translated creature and move names")
+	var portraits := {}
+	for id: String in roster:
+		var entry := RealmArt.enemy("sylvana", id)
+		var tex := RealmArt.crop(entry)
+		if tex != null and tex.atlas.resource_path.begins_with("res://assets/atlas/") and entry.get("left", false) and entry.get("height", 0) > 0:
+			portraits[[tex.atlas.resource_path, tex.region]] = true
+	_check(roster.size() == 37 and portraits.size() == roster.size(), "SYLVANA: every native monster and boss has a distinct, valid left-facing atlas portrait")
 	var cap := MonsterDB.monster("spindle_cap").skills[0].attack
 	var wasp := MonsterDB.monster("needle_wasp").skills[0].attack
 	_check(cap.returning and cap.pierce and not wasp.returning and wasp.spread > 0 and MonsterDB.monster("steelrender").skills[1].attack.returning,
@@ -55,6 +64,16 @@ func _test_sylvana() -> void:
 	var battle: BattleSpace = main.get_node("Battle")
 	var aim := _at(main, Vector2(347, 448))
 	p.reset(aim)
+	var bee := _spawn_monster(main, "needle_wasp", Vector2(903, 484))
+	var original := bee.bounds
+	var shown := bee._show_still(RealmArt.enemy("sylvana", bee.def.id))
+	await _step(2)
+	var shadow: Node = bee.get_node_or_null("Shadow")
+	_check(shown and not bee.visual.visible and bee._still.visible and original.is_equal_approx(bee.bounds) \
+		and is_equal_approx(bee._still.position.y, -bee._picture.lift_now() * bee.visual_scale) and bee._still.position.y < 0.0 \
+		and shadow != null and is_equal_approx(shadow._drawn.x, bee._still.texture.get_width() * bee._still.scale.x) \
+		and is_equal_approx(shadow._drawn.y, -bee._still.position.y), "SYLVANA: the hovering atlas sprite and ground shadow follow the illustrated size and lift without moving the hitbox")
+	await _clear_field(main)
 	var moth := _spawn_monster(main, "spore_moth", Vector2(903, 484))
 	moth.arena = arena
 	var began := moth._use_move(p)

@@ -211,7 +211,10 @@ func _show_still(entry: Dictionary) -> bool:
 
 func _align_still() -> void:
 	if _still != null and _still.visible:
+		# 静态图在同一落脚点上跟随悬空高度。倒地或被挑飞时由原来的判定层负责降低高度。
 		_still.position = visual.position
+		if _picture != null:
+			_still.position.y -= _picture.lift_now() * visual.scale.y
 		_still.flip_h = (facing < 0) != _faces_left
 		_still.offset.x = _pivot_offset * (-1 if _still.flip_h else 1)
 		_still.modulate.a = visual.modulate.a

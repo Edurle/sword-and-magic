@@ -15,7 +15,18 @@ const BOSS_SHOTS := ["79j_greenhouse_boss", "79k_bloomway_boss", "79l_canopy_bos
 ## 图鉴那一行: 怪站在地面的最前排(最高的 380 也不出屏幕上沿, 头顶的名字还放得下)
 const LINEUP_Y := 584.0
 
-## 79 ~ 79s. 希尔瓦娜的怪物(任务 65: 生成的 32 张图, 怪物表的 picture——一张图当画面, 站 / 走 / 出招 / 受击 / 倒地 / 起身 / 死亡都是程序动的)。
+## 图鉴按房间的方式装配立绘，别把用于判定的旧底图当成游戏画面。调试姿势的 79r 仍单独检查 PictureAnim。
+func _line_up(d: Dungeon, row: Array) -> void:
+	for j in range(1, row.size()):
+		var m := MonsterDB.spawn(row[j])
+		m.illustration = RealmArt.enemy("sylvana", row[j])
+		m.ai_enabled = false
+		m.position = d.to_global(Vector2(200 + (j - 1) * 302, LINEUP_Y))
+		m.facing = 1
+		d.room.world.add_child(m)
+		m.tag.poke()
+
+## 79 ~ 79s. 翠郁大陆普通房、图鉴、首领与单图姿势调试。
 ## 只重拍这一组的时候在命令后面加 -- --part=monsters(这一组用的是真的刷怪表, 别的老镜头都换回了史莱姆 / 食人魔, 见 _classic_rosters)。每张说的是什么见入口 tests/capture.gd 的文件头
 func _capture_monsters() -> void:
 	_real_spawns()
@@ -35,7 +46,7 @@ func _capture_monsters() -> void:
 	await _shot("79_greenhouse_room")
 	await _drop(main)
 
-	# 79b ~ 79i. 八个地牢各一张图鉴: 三种普通怪从左往右站成一排(朝右 = 图本来的朝向), 人物站在最右边。
+	# 79b ~ 79i. 八个地牢各一张图鉴: 三种普通怪从左往右站成一排(朝向右边的人物), 人物站在最右边。
 	# 用地牢自己的配置、只留一间起点房(不刷怪), 有生成背景的那两个地牢就用自己的背景; 怪是手摆的
 	var hud: CanvasLayer
 	var player: Player
@@ -49,14 +60,7 @@ func _capture_monsters() -> void:
 		hud.set_panels_hidden(true)
 		Game.dev_mode = false
 		main.get_node("Battle").debug_draw = false
-		var x := 150.0
-		for j in range(1, row.size()):
-			var m := _spawn_monster_at(main, row[j], Vector2.ZERO)
-			var w := (m.anim as PictureAnim).rest_bounds().size.x
-			m.position = d.to_global(Vector2(x + w * 0.5, LINEUP_Y))
-			m.facing = 1
-			m.tag.poke()
-			x += w + 60.0
+		_line_up(d, row)
 		player = _game(main).player
 		player.global_position = d.to_global(Vector2(1110.0, LINEUP_Y))
 		player.facing = -1
@@ -140,14 +144,7 @@ func _capture_monsters() -> void:
 	hud.set_panels_hidden(true)
 	Game.dev_mode = false
 	main.get_node("Battle").debug_draw = false
-	var x := 150.0
-	for j in range(1, first.size()):
-		var m := _spawn_monster_at(main, first[j], Vector2.ZERO)
-		var w := (m.anim as PictureAnim).rest_bounds().size.x
-		m.position = d.to_global(Vector2(x + w * 0.5, LINEUP_Y))
-		m.facing = 1
-		m.tag.poke()
-		x += w + 60.0
+	_line_up(d, first)
 	player = _game(main).player
 	player.global_position = d.to_global(Vector2(1110.0, LINEUP_Y))
 	player.facing = -1
