@@ -4,6 +4,8 @@ extends RefCounted
 ## 画面是占位的形状(shape, 见 Breakable._draw), 数值都在这里: 同一个形状配上别的颜色 / 大小就是另一种可破坏物。
 
 var id := ""
+## 被击破时洒落一次的环境机关，普通容器为空。
+var spill: TrapDef = null
 ## 名字(英文原文, 翻译键): 任务的目标里会写"打碎几个什么"。不写 = id
 var display_name := ""
 ## 画成什么样: Breakable.SHAPES 里的一个; 没配画面(下面的 visual)的时候按它程序画

@@ -138,6 +138,20 @@
 			"exp": 8
 		},
 		{
+			"id": "backliner", "name": "Skirmisher",
+			"picture": {"image": "res://assets/monsters/sylvana/sporeling.png", "scale": 0.5},
+			"hp": 28, "cost": 15, "move_speed": 204, "keep_distance": 485,
+			"footprint": [76, 34], "attack_range": 168, "aggro_range": 1100, "attack_cooldown": 1.25,
+			"attack": {"duration": 0.55, "active_from": 0.3, "active_to": 0.4, "box": [4, 0, 129, 112], "damage": 4, "knockback": 120, "hitstop": 0.02, "stun": 0.1},
+			"skills": [{
+				"name": "Line Shot", "duration": 0.95, "cooldown": 1.8, "range": [155, 925],
+				"fx": {"color": "#ff9952", "size": 0.9},
+				"hits": [{"kind": "shot", "from": 0.58, "box": [-31, 36, 76, 96], "damage": 6, "knockback": 120, "hitstop": 0.02, "stun": 0.12,
+					"pierce": false, "speed": 870, "range": 980, "visual": {"sheet": "res://assets/fx/arclight/gale.png", "frame": [256, 256], "fps": 24, "loop": true, "anchor": "center", "scale": [0.69, 0.46]}}]
+			}],
+			"exp": 5, "drop_table": "slime"
+		},
+		{
 			"id": "spore_slime",
 			"name": "Spore Slime",
 			"scene": "res://scenes/slime.tscn",

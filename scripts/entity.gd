@@ -251,6 +251,7 @@ var hitstop := 0.0                   ## 顿帧剩余时间
 var hurt_timer := 0.0
 ## 挨了一下击倒的、还没倒: 在空中的落地之后倒地这么久(秒); 0 = 没有待倒地的
 var _pending_down := 0.0
+var _control_grace := 0.0
 var _slam_pending := false
 ## 空中放的技能动作(hover, 滞空)期间不下落: 开始攻击的时候按"在不在空中"记下(见 start_attack / _tick_vertical)
 var _hover := false
@@ -328,7 +329,16 @@ func _exit_tree() -> void:
 			if h.caster == self:
 				h.vanish()
 
+## 已经飞出来的控制招也要遵守同一个保护期。只管按难度作战的敌人打玩家，不影响角色连段或友军。
+func control_protected(source: Entity) -> bool:
+	return self is Player and source is Monster and source.tactics != null and (_control_grace > 0.0 or _controlled())
+
+func _controlled() -> bool:
+	return _control != "" or _pending_down > 0.0 or state in [State.DOWN, State.GET_UP]
+
 func _physics_process(delta: float) -> void:
+	if self is Player:
+		_control_grace = 0.8 if _controlled() else maxf(0.0, _control_grace - delta)
 	_tick_debuffs(delta)
 	_tick_ailments(delta)
 	_tick_shields(delta)
@@ -942,7 +952,7 @@ func try_ailment(spec: Dictionary, source: Entity, warded := false, can_crit := 
 	var def := AilmentDB.ailment(str(spec["kind"]))
 	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
 		return false
-	if warded and def.warded_blocks():
+	if (warded and def.warded_blocks()) or (def.controls() and control_protected(source)):
 		return false
 	var level := AilmentDB.level_of(spec, source.combat_level())
 	if not AilmentDB.roll(spec, level, ailment_resist, combat_level(), is_immune_to(def.id)):
@@ -964,6 +974,8 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 	if def == null or is_dead() or is_invincible() or not can_take_ailment(def):
 		return false
 	var level := AilmentDB.level_of(spec, source.combat_level())
+	if def.controls() and control_protected(source):
+		return false
 	var time := AilmentDB.duration(spec, level, combat_level())
 	# 和冰冻的联动(任务 83): 这一种(写了 thaw 的持续伤害)落在冰冻中的目标身上——这一次的和身上原有的一起结算, 冰冻解掉, 这一种不上
 	if def.type == AilmentDef.Type.DOT and def.thaw >= 0.0 and has_ailment_type(AilmentDef.Type.FREEZE):
@@ -1368,7 +1380,7 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var finish := _can_finish(hitbox, pierce)
 	var damage := _hit_damage(hitbox, crit, finish)
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
-	var shielded := _unmoved_by(def, pierce)
+	var shielded := _unmoved_by(def, pierce) or (control_protected(attacker) and (def.down_time() > 0.0 or AilmentDB.controls(def.ailment.get("kind", ""))))
 	var lost := _absorb(def.magic, damage, pierce)
 	hp -= lost
 	if finish and lost > 0:
@@ -1449,6 +1461,9 @@ func take_trap_hit(trap: Trap) -> int:
 	hp -= lost
 	if shielded:
 		_flash_hit(ARMOR_COLOR)
+	elif trap.def.environment != "" and (trap.def.pulse > 0.0 or (self is Monster and (self as Monster).rank != Monster.Rank.NORMAL)):
+		# 连续灼伤和中毒不让人反复硬直，也不断招。爆炸只把普通怪/人物炸飞。
+		_flash_hit(Color.WHITE, 0.45)
 	else:
 		_being_struck(trap.def.hit, 0.0)   # 陷阱的那一下不击退(dir 用不上)
 	if hp <= 0:
@@ -1545,6 +1560,7 @@ func die() -> void:
 
 ## 玩家重生
 func reset(pos: Vector2) -> void:
+	_control_grace = 0.0
 	global_position = pos
 	hp = max_hp
 	height = 0.0
@@ -1699,7 +1715,9 @@ func set_debug_bones(on: bool) -> void:
 ## 分轴移动, 被地形挡住时贴到障碍边缘(斜着撞上去会沿着边缘滑动)。
 ## 只阻止"新产生"的重叠: 如果一开始就站在障碍里(出生点 / 被击退进来), 允许移动出去。
 func _move(delta: float) -> void:
-	var step := (velocity + knockback) * delta
+	# 油只减自己走的那一段，离开立即恢复。击退与牵引不改。
+	var traction := battle.ground_speed(self) if battle != null and not battle.traps.is_empty() else 1.0
+	var step := (velocity * traction + knockback) * delta
 	knockback = knockback.move_toward(Vector2.ZERO, KNOCKBACK_DECAY * delta)
 	if arena == null:
 		return

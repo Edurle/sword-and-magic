@@ -47,6 +47,10 @@ class DifficultyDef:
 	## 怪物生命 / 攻击的倍率(叠在按等级加强的后面)
 	var hp := 1.0
 	var damage := 1.0
+	## 有独立首领倍率的档位用地牢基础等级算战斗成长，等级奖励仍算在经验和掉落里。
+	var boss_hp := 0.0
+	var tactics: Dictionary = {}
+	var hint := ""
 	## 怪物给的经验 / 掉落率的倍率
 	var exp := 1.0
 	var drops := 1.0
@@ -465,6 +469,9 @@ class AreaDef:
 	var map_bg: Dictionary = {}
 	## 地图上这块地的颜色
 	var color := Color("6f7b9c")
+	## 区域混编和场地配置。只在启用了对应玩法的难度下使用。
+	var shooter := ""
+	var encounters: Array[Dictionary] = []
 	## 地图上画的景物(见 WorldDB.TERRAINS)
 	var terrain := "woods"
 	## 解锁条件(配置里的 unlock): null = 没有条件, 一开始就开着; 锁着的区域里每个地牢都进不去(见 UnlockDef)

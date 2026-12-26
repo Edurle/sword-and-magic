@@ -27,7 +27,10 @@ extends RefCounted
 ##                没写的状态用待机那个, 待机也没写 = 程序画的一块铁板(弹着的时候从里面伸出尖刺)。Spine 也在这里接(见 Art)
 ##     sound      可选: 弹出来时的音效(一段 sound, 写法见 AudioDB); 不写 = audio.json 里 trap_fire 那一段
 ##
-## 伤人的规矩见 Trap: 只伤人物这一边的实体(人物 / 召唤物), 怪不踩陷阱; 不掷命中、不暴击、不算"打中"。
+##     environment 可选: poison / lava / oil / burn / blast。环境机关对双方起效，交给 EnvironmentTrap。
+##                pulse 每跳秒数，0 为一次性爆发。enemy_hp 每跳扣小怪最大生命百分比(0～100)，玩家仍用 damage。
+##                地面油迹可写 slow(0～1) 和 ignites(指向 burn)。罐子/桶产生的机关生效一次，用完收掉。
+## 常规陷阱伤人的规矩见 Trap: 只伤人物这一边的实体(人物 / 召唤物), 怪不踩陷阱; 不掷命中、不暴击、不算"打中"。
 ## 生成一种陷阱用 spawn(id): 不要直接实例化。
 ## 配置写错的地方在读取时 push_warning, 并记在 errors 里(测试会检查它为空)。
 
@@ -97,6 +100,10 @@ static func _parse(data: Dictionary) -> void:
 		var d := _parse_trap(v)
 		if d != null:
 			_defs[d.id] = d
+	for d: TrapDef in _defs.values():
+		if d.ignites != "" and (d.environment != "oil" or not _defs.has(d.ignites) or _defs[d.ignites].environment != "burn"):
+			_fail("陷阱 '%s' 的 ignites 只能从油迹指向燃油" % d.id)
+			d.ignites = ""
 
 ## 一种陷阱。没有 id / id 重复 / 没写范围返回 null(这一种不要了); 别的字段写坏了换成能用的值
 static func _parse_trap(raw: Dictionary) -> TrapDef:
@@ -108,9 +115,21 @@ static func _parse_trap(raw: Dictionary) -> TrapDef:
 		_fail("陷阱 '%s': id 重复了, 这一种不要了" % id)
 		return null
 	var where := "陷阱 '%s'" % id
-	_check_keys(raw, ["id", "name", "trigger", "interval", "warn", "active", "size", "damage", "per_level", "launch", "down", "stun", "visual", "sound"], where)
+	_check_keys(raw, ["id", "name", "trigger", "interval", "warn", "active", "size", "damage", "per_level", "launch", "down", "stun", "visual", "sound", "environment", "pulse", "enemy_hp", "slow", "ignites"], where)
 	var d := TrapDef.new()
 	d.id = id
+	if raw.has("environment"):
+		if not TrapDef.ELEMENTS.has(raw.environment):
+			_fail("%s 的 environment 不是有效的环境机关" % where)
+			return null
+		d.environment = raw.environment
+		d.pulse = _number(raw.get("pulse", 0), where + " pulse", 0, 0, "秒")
+		d.enemy_hp = _number(raw.get("enemy_hp", 0), where + " enemy_hp", 0, 0, "百分比")
+		d.slow = _number(raw.get("slow", 0), where + " slow", 0, 0, "比例")
+		d.ignites = str(raw.get("ignites", ""))
+		if d.enemy_hp > 100.0 or d.slow > 1.0:
+			_fail("%s 的 enemy_hp 上限 100、slow 上限 1" % where)
+			return null
 	var name = raw.get("name", id)
 	if name is String and str(name) != "":
 		d.display_name = str(name)
@@ -187,6 +206,6 @@ static func spawn(id: String) -> Trap:
 	var def := _find(id)
 	if def == null:
 		return null
-	var t := Trap.new()
+	var t: Trap = Trap.new() if def.environment == "" else EnvironmentTrap.new()
 	t.def = def
 	return t

@@ -17,6 +17,9 @@
 		{ "id": "syl_crate", "name": "Overgrown Crate", "shape": "crate", "hits": 2, "size": [110, 71], "height": 104, "drop_table": "crate",
 			"visual": { "idle": { "image": "res://assets/breakables/syl_crate.png", "scale": 1.37 },
 				"hit": { "image": "res://assets/breakables/syl_crate_hit.png", "scale": 1.37 },
-				"break": { "image": "res://assets/breakables/syl_crate_break.png", "scale": 1.37, "time": 0.5, "anchor": "center" } } }
+				"break": { "image": "res://assets/breakables/syl_crate_break.png", "scale": 1.37, "time": 0.5, "anchor": "center" } } },
+		{"id": "poison_jar", "name": "Spore Jar", "shape": "pot", "size": [88, 54], "height": 119, "blocking": false, "body": "#5b3971", "accent": "#b8f455", "spill": "poison_pool"},
+		{"id": "oil_barrel", "name": "Oil Barrel", "shape": "barrel", "size": [88, 54], "height": 118, "blocking": false, "body": "#33263b", "accent": "#ffd784", "spill": "oil_slick"},
+		{"id": "blast_barrel", "name": "Blast Barrel", "shape": "barrel", "size": [88, 54], "height": 118, "blocking": false, "body": "#c32b18", "accent": "#fff08a", "spill": "barrel_blast"}
 	]
 }

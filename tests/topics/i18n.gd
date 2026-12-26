@@ -82,7 +82,7 @@ func _script_files() -> PackedStringArray:
 	files.sort()
 	return files
 
-## data/*.json 里 name / desc / blurb / label / category 的值(配置里给人看的文字; label 是 NPC 的名字, category 是成就的种类)
+## data/*.json 里 name / desc / blurb / hint / label / category 的值(配置里给人看的文字; label 是 NPC 的名字, category 是成就的种类)
 func _json_text_values() -> PackedStringArray:
 	var values: PackedStringArray = []
 	var stack: Array = []
@@ -93,7 +93,7 @@ func _json_text_values() -> PackedStringArray:
 		var v = stack.pop_back()
 		if v is Dictionary:
 			for k in v:
-				if v[k] is String and (k == "name" or k == "desc" or k == "blurb" or k == "label" or k == "category"):
+				if v[k] is String and (k == "name" or k == "desc" or k == "blurb" or k == "hint" or k == "label" or k == "category"):
 					values.append(v[k])
 				else:
 					stack.append(v[k])
@@ -394,7 +394,7 @@ func _test_i18n_tables() -> void:
 		scan_ok = scan_ok and _scan_line(line).is_empty()
 	_check(scan_ok, "I18N: the leak scan itself catches untranslated strings and leaves the normal ways of writing alone")
 
-	# 表里没有死掉的行: 每一行的原文都有人用(代码里的 I18n.t / f, 脚本里别的字面量比如属性名表, 或者配置里的 name / desc / blurb)。
+	# 表里没有死掉的行: 每一行的原文都有人用(代码里的 I18n.t / f, 脚本里别的字面量比如属性名表, 或者配置里的 name / desc / blurb / hint)。
 	# 键名(空格 / 回车 / Esc)是运行时按按键翻译的(Settings.key_text), 脚本里没有它的字面量: 是个键名就算有人用
 	var unused: PackedStringArray = []
 	for key in catalog:
@@ -438,6 +438,8 @@ func _test_i18n_tables() -> void:
 	texts.append_array(PackedStringArray(ItemDB.ELEMENT_NAMES))
 	for d in WorldDB.difficulties():
 		texts.append(d.display_name)
+		if not d.hint.is_empty():
+			texts.append(d.hint)
 	for a in WorldDB.areas():
 		texts.append(a.display_name)
 		texts.append(a.blurb)

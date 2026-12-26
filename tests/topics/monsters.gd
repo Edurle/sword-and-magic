@@ -1932,12 +1932,12 @@ func _test_monster_moves() -> void:
 	_pacify(main)
 	var room := _room(main)
 	var boss: Monster = room.monsters[0] if not room.monsters.is_empty() else null
-	var k := (1.0 + Room.DAMAGE_PER_LEVEL * 4.0) * expert.damage
-	_check(boss != null and boss.def.id == "ogre_warlord" and boss.rank == Monster.Rank.BOSS and boss.level == 5 and boss.max_hp == roundi(400.0 * 2.0 * expert.hp)
+	var k := (1.0 + Room.DAMAGE_PER_LEVEL * 2.0) * expert.damage
+	_check(boss != null and boss.def.id == "ogre_warlord" and boss.rank == Monster.Rank.BOSS and boss.level == 5 and boss.max_hp == roundi(400.0 * 1.5 * expert.boss_hp)
 		and boss.attack.damage == roundi(14.0 * k) and boss.attack.segments[0].damage == roundi(18.0 * k) and boss.skills[0].damage == roundi(10.0 * k)
 		and boss.skills[0].segments[1].damage == roundi(16.0 * k) and boss.skills[1].damage == roundi(8.0 * k) and boss.skills[2].damage == roundi(20.0 * k)
 		and boss.skills[2].shot_speed == 1426.0 and boss.skills[1].field_time == 2.5,
-		"DUNGEON SCALING: a Lv.3 dungeon on Expert (monster level 5, damage x1.3) scales every segment of the boss's basic attack and skills alike (x2.08: 14 -> 29, 20 -> 42); timing is untouched")
+		"DUNGEON SCALING: a Lv.3 dungeon on Expert (reward level 5) scales every boss attack segment from the dungeon level; timing is untouched")
 	_check(MonsterDB.monster("ogre_warlord").attack.damage == 14 and MonsterDB.monster("ogre_warlord").skills[2].attack.damage == 20,
 		"DUNGEON SCALING: the monster table keeps its own numbers")
 	var gains: Array = []

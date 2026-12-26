@@ -436,6 +436,13 @@ func _refresh() -> void:
 	_dungeon_desc.text = I18n.t(_dungeon.desc) if has else ""
 	var ok := has and _difficulty != null
 	_monsters_line.text = I18n.f("Monsters   Lv.%d      HP x%s      Attack x%s", [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)]) if ok else ""
+	_difficulty_label.text = I18n.t("DIFFICULTY")
+	if ok and not _difficulty.hint.is_empty():
+		_difficulty_label.text += "    ·    " + I18n.t(_difficulty.hint)
+	_difficulty_label.add_theme_color_override("font_color", _difficulty.color if ok else UiKit.HINT)
+	if ok and _difficulty.boss_hp > 0.0:
+		_monsters_line.text = I18n.f("Lv.%d    HP ×%s    Boss ×%s    ATK ×%s", [
+			_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.boss_hp), _mult(_difficulty.damage)])
 	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s      gold x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops), _mult(_difficulty.gold)]) if ok else ""
 	_enter.disabled = locked or not ok or not game.is_unlocked(_dungeon, _difficulty)
 	if _status_time <= 0.0:
@@ -539,7 +546,7 @@ func _set_status(s: Array) -> void:
 
 ## 倍率怎么写: 整数写 x2, 其余写 x1.3
 static func _mult(v: float) -> String:
-	return I18n.num(v, 0 if v == floorf(v) else 1)
+	return I18n.num(v, 0 if v == floorf(v) else (1 if is_equal_approx(v * 10.0, roundf(v * 10.0)) else 2))
 
 ## 最下面那行操作提示(已翻译): 开 / 关大地图的键从输入映射读(玩家改了按键跟着换, 见 Settings)
 func _hint_text() -> String:

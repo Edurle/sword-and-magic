@@ -244,6 +244,8 @@ func _place_player(target: Room, pos: Vector2) -> void:
 
 func _clear_room() -> void:
 	cleared[cell] = true
+	if player != null and player.battle != null:
+		player.battle.clear_environment(room.arena)
 	room.arena.doors_locked = false
 	room_cleared.emit(cell, room)
 	if cell == layout.boss_cell:

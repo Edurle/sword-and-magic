@@ -24,7 +24,7 @@ extends Node
 ##             判定框要碰到它的受击圆并且高度够得着(持续区域 = 它的受击圆碰到区域), 一个判定框对它只算一下 (_resolve_breakable);
 ##             一个判定框先碰可破坏物、再碰实体: 不穿透的飞行物碰上它就到此为止
 ##   陷阱(和 DNF 的地刺一样, 见 Trap): 房间里的东西, 到时候 / 被人物踩上去弹出来伤人。计时在这里走(_tick_traps, 排在实体和判定框之后):
-##             只伤人物这一边的实体、受击圆碰到范围里就算(任务 75); 不掷命中、不暴击、不算"打中"(没有 hit_landed / hit_taken), 发 trap_triggered / trap_hit
+##             常规陷阱只伤人物这一边。环境机关结算双方，同帧重叠只取较重的一次，踩油减速。受击圆碰到范围里就算(任务 75); 不掷命中、不暴击、不算"打中"(没有 hit_landed / hit_taken), 发 trap_triggered / trap_hit
 ##   连击数(和 DNF 右上角的 hit 计数一样): 人物这一边每打中一下(就是下面记进 hits_dealt 的那一下)加一, 最后一下之后 combat.combo.timeout 秒
 ##             不再打中就归零(规则在 ComboCounter, 数在 combo; 走表在 _physics_process, 排在结算之后; 换地点由 main.gd 归零)
 ##   读条(和 DNF 的读条技能一样, 任务 70): 一招写了读条时间的先站着读条, 读完动作才开始(规则在 Entity)。读条期间被控制——挨了有受击反应的一下、
@@ -224,8 +224,52 @@ func unregister_trap(t: Trap) -> void:
 
 ## 陷阱走一步(见 Trap.tick): 排在实体和判定框之后, 所以伤的是人物这一帧走完之后站的地方
 func _tick_traps(delta: float) -> void:
-	for t in traps:
+	if traps.is_empty():
+		return
+	# 爆桶可能产生新机关。只推进这帧开始时已有的，第二只桶也得走完整引信。
+	var strongest: Dictionary = {}
+	for t: Trap in traps.duplicate():
+		if t.is_queued_for_deletion():
+			continue
 		t.tick(delta)
+		if not (t is EnvironmentTrap and t.pulsing):
+			continue
+		for target in entities:
+			if target.arena != t.arena or target.is_dead() or (target is Monster and target.is_gone()) or not t._touches(target):
+				continue
+			var earlier: Trap = strongest.get(target)
+			if earlier == null or t.damage_on(target) > earlier.damage_on(target):
+				strongest[target] = t
+	for target: Entity in strongest:
+		var t: Trap = strongest[target]
+		if not t.is_queued_for_deletion():
+			var damage := target.take_trap_hit(t)
+			if damage > 0:
+				trap_hit.emit(target, t, damage)
+
+## 脚下有好几滩油也只取最滑的一滩。
+func ground_speed(target: Entity) -> float:
+	var speed := 1.0
+	for t in traps:
+		if t is EnvironmentTrap and t.def.slow > 0.0 and t.arena == target.arena and t.state == Trap.State.FIRE and not t.is_queued_for_deletion() and t._touches(target):
+			speed = minf(speed, 1.0 - t.def.slow)
+	return speed
+
+## 清场即撤掉剩余环境伤害，未打破的桶在拾取战利品时也不会再炸。
+func clear_environment(arena: Arena) -> void:
+	for t in traps:
+		if t is EnvironmentTrap and t.arena == arena:
+			t.queue_free()
+	for b in breakables:
+		if b.arena == arena and b.def.spill != null:
+			b.disarmed = true
+
+## 火属性判定能点燃覆盖到的地面油迹。它不消耗弹道，也不记入连击。
+func _ignite_oil(hitbox: Hitbox, arena: Arena) -> void:
+	for t in traps:
+		if t is EnvironmentTrap and t.arena == arena and t.def.environment == "oil" and not t.is_queued_for_deletion():
+			if hitbox.elements().has(AttackDef.Element.FIRE) and t.catches(hitbox):
+				t.ignite()
 
 ## 地形查询: 返回第一个占地区域与 rect 相交的障碍(没有则返回 null)
 func first_obstacle(rect: Rect2) -> Obstacle:
@@ -257,8 +301,10 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 		var attacker := hitbox.attacker
 		if attacker.team == Entity.Team.PLAYER:
 			_resolve_breakable(hitbox, arena)
-			if not boxes.has(hitbox):
-				continue   # 被可破坏物用掉了(不穿透的飞行物)
+		if not traps.is_empty():
+			_ignite_oil(hitbox, arena)
+		if not boxes.has(hitbox):
+			continue   # 被可破坏物用掉了(不穿透的飞行物)
 		var landed := false   # 这个判定框这一轮打中了人没有(once 的按它决定撤不撤)
 		for target in entities:
 			# 无敌(起身期间, 和 DNF 的起身无敌一样)和死了的一样: 攻击直接穿过, 这一下对它也不算"打过了"

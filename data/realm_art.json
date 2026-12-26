@@ -367,6 +367,7 @@
 	"enemies": {
 		"sylvana": {
 			"ogre": {"sheet": "m3", "rect": [11, 52, 374, 392], "height": 246, "left": true, "name": "Hollowbark"},
+			"backliner": {"sheet": "m2", "rect": [44, 49, 317, 383], "height": 171, "left": true, "name": "Spore Slinger"},
 			"slime": {"sheet": "m2", "rect": [44, 49, 317, 383], "height": 171, "left": true},
 			"sporeling": {"sheet": "m2", "rect": [44, 49, 317, 383], "height": 158, "left": true},
 			"strangler": {"sheet": "m1", "rect": [8, 17, 362, 456], "height": 313, "left": true},
@@ -381,6 +382,7 @@
 			"ogre_boss": {"sheet": "m1", "rect": [398, 23, 360, 451], "height": 338, "left": true, "name": "Cinderwing"},
 			"ogre_warlord": {"sheet": "m1", "rect": [398, 23, 360, 451], "height": 368, "left": true, "name": "Cinderwing"},
 			"ember_slime": {"sheet": "m2", "rect": [390, 92, 380, 336], "height": 148, "left": true, "name": "Kiln Imp"},
+			"backliner": {"sheet": "m2", "rect": [390, 92, 380, 336], "height": 148, "left": true, "name": "Cinder Spitter"},
 			"slime": {"sheet": "m2", "rect": [390, 92, 380, 336], "height": 148, "left": true, "name": "Kiln Imp"}
 		},
 		"strum": {
@@ -388,6 +390,7 @@
 			"ogre_boss": {"sheet": "m1", "rect": [787, 8, 355, 461], "height": 338, "left": true, "name": "Storm Regent"},
 			"ogre_warlord": {"sheet": "m1", "rect": [787, 8, 355, 461], "height": 368, "left": true, "name": "Storm Regent"},
 			"blade_slime": {"sheet": "m2", "rect": [788, 42, 338, 389], "height": 166, "left": true, "name": "Coil Scout"},
+			"backliner": {"sheet": "m2", "rect": [788, 42, 338, 389], "height": 166, "left": true, "name": "Coil Sniper"},
 			"slime": {"sheet": "m2", "rect": [788, 42, 338, 389], "height": 166, "left": true, "name": "Coil Scout"}
 		},
 		"nordheim": {
@@ -395,6 +398,7 @@
 			"ogre_boss": {"sheet": "m1", "rect": [1195, 27, 335, 447], "height": 338, "left": true, "name": "Rimefang"},
 			"ogre_warlord": {"sheet": "m1", "rect": [1195, 27, 335, 447], "height": 368, "left": true, "name": "Rimefang"},
 			"frost_slime": {"sheet": "m2", "rect": [1166, 110, 356, 326], "height": 150, "left": true, "name": "Rime Wolf"},
+			"backliner": {"sheet": "m2", "rect": [1166, 110, 356, 326], "height": 150, "left": true, "name": "Frost Howler"},
 			"slime": {"sheet": "m2", "rect": [1166, 110, 356, 326], "height": 150, "left": true, "name": "Rime Wolf"}
 		},
 		"zephyr": {
@@ -402,6 +406,7 @@
 			"ogre_boss": {"sheet": "m1", "rect": [8, 501, 376, 493], "height": 338, "left": true, "name": "The Bell Keeper"},
 			"ogre_warlord": {"sheet": "m1", "rect": [8, 501, 376, 493], "height": 368, "left": true, "name": "The Bell Keeper"},
 			"mirage_slime": {"sheet": "m2", "rect": [62, 535, 314, 430], "height": 196, "left": true, "name": "Bell Lancer"},
+			"backliner": {"sheet": "m2", "rect": [62, 535, 314, 430], "height": 196, "left": true, "name": "Bell Javelineer"},
 			"slime": {"sheet": "m2", "rect": [62, 535, 314, 430], "height": 196, "left": true, "name": "Bell Lancer"}
 		},
 		"absus": {
@@ -409,6 +414,7 @@
 			"ogre_boss": {"sheet": "m1", "rect": [387, 506, 384, 479], "height": 338, "left": true, "name": "The Drowned Gaoler"},
 			"ogre_warlord": {"sheet": "m1", "rect": [387, 506, 384, 479], "height": 368, "left": true, "name": "The Drowned Gaoler"},
 			"hex_slime": {"sheet": "m2", "rect": [404, 567, 351, 393], "height": 164, "left": true, "name": "Lost Lantern"},
+			"backliner": {"sheet": "m2", "rect": [404, 567, 351, 393], "height": 164, "left": true, "name": "Lantern Watcher"},
 			"slime": {"sheet": "m2", "rect": [404, 567, 351, 393], "height": 164, "left": true, "name": "Lost Lantern"}
 		},
 		"terra": {
@@ -416,6 +422,7 @@
 			"ogre_boss": {"sheet": "m1", "rect": [808, 486, 327, 513], "height": 338, "left": true, "name": "King of the Eclipse"},
 			"ogre_warlord": {"sheet": "m1", "rect": [808, 486, 327, 513], "height": 368, "left": true, "name": "King of the Eclipse"},
 			"mirage_slime": {"sheet": "m2", "rect": [776, 531, 334, 428], "height": 184, "left": true, "name": "Dune Sentry"},
+			"backliner": {"sheet": "m2", "rect": [776, 531, 334, 428], "height": 184, "left": true, "name": "Dune Marksman"},
 			"slime": {"sheet": "m2", "rect": [776, 531, 334, 428], "height": 184, "left": true, "name": "Dune Sentry"}
 		}
 	},

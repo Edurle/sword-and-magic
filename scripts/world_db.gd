@@ -8,7 +8,9 @@ extends RefCounted
 ##       {"id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2, "gold": 1.2}
 ##     id / name / color   世界地图上这一档的名字和颜色(#rrggbb)
 ##     level      怪物等级比地牢的推荐等级高几级
-##     hp / damage   怪物生命 / 攻击的倍率(叠在按等级加强的后面, 见 Room._scale_monster)
+##     hp / damage   怪物生命 / 攻击的倍率。带 boss_hp 时用推荐等级算基础值，再分别套用小怪或首领倍率。
+##     tactics  可选，first 进攻延迟区间，recovery 出手间隔倍率，limit 同时进攻上限，gap 错峰秒数
+##              environment 地形、team 战术、orders 精英号令。hint 给选关用。缺省走原先的独立 AI 配置。
 ##     exp / drops   经验 / 掉落率的倍率(见 Monster.die)
 ##     gold          怪物掉的金币的倍率(见 DropDB.roll_gold)
 ##     第一档总能进; 第 i 档(i > 0)要这个地牢在第 i-1 档通关过才解锁(和 DNF 一样; 记录在 Game.cleared)
@@ -20,6 +22,7 @@ extends RefCounted
 ##          {"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52], "desc": "...",
 ##           "unlock": {"cleared": ["thunder_ruins"]}}]}
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
+##     shooter  勇士起的后排怪物。encounters 依次轮换的地形组合，每组一个 trap 或一到两个 props。
 ##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽) / volcano(火山) / snow(雪松) / sky(云) / abyss(枯树) / waste(沙丘)
 ##     map        可选: 这个大陆的大陆地图的底图(一段 visual, 只能是一张图, 写法见 Art 的文件头; 任务 47), 按比例裁到铺满地图那一块,
 ##                上面摆着每个地牢的图片。不写 = 程序画的(按大陆的颜色铺一块 + 一条串起地牢的路)
@@ -342,7 +345,7 @@ static func _check_unlock_cycles() -> void:
 
 ## 一档难度。id 重复 / 缺了记一条错误, 但这一档还算数(档数和顺序不变)
 static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> GameData.DifficultyDef:
-	_check_keys(raw, ["id", "name", "color", "level", "hp", "damage", "exp", "drops", "gold"], "difficulties[%d]" % index)
+	_check_keys(raw, ["id", "name", "color", "level", "hp", "damage", "exp", "drops", "gold", "boss_hp", "tactics", "hint"], "difficulties[%d]" % index)
 	var d := GameData.DifficultyDef.new()
 	d.index = index
 	d.id = str(raw.get("id", ""))
@@ -358,14 +361,61 @@ static func _parse_difficulty(raw: Dictionary, index: int, ids: Dictionary) -> G
 	d.level_bonus = _whole(raw.get("level", 0), "%s 的 level" % where, 0, 0)
 	d.hp = _factor(raw.get("hp", 1.0), "%s 的 hp" % where)
 	d.damage = _factor(raw.get("damage", 1.0), "%s 的 damage" % where)
+	if raw.has("boss_hp"):
+		d.boss_hp = _factor(raw.boss_hp, "%s 的 boss_hp" % where)
+	if raw.has("tactics"):
+		d.tactics = _parse_tactics(raw.tactics, where)
+	d.hint = _text(raw, "hint", where, "")
 	d.exp = _factor(raw.get("exp", 1.0), "%s 的 exp" % where)
 	d.drops = _factor(raw.get("drops", 1.0), "%s 的 drops" % where)
 	d.gold = _factor(raw.get("gold", 1.0), "%s 的 gold" % where)
 	return d
 
+static func _parse_tactics(raw: Variant, where: String) -> Dictionary:
+	var label := where + " 的 tactics"
+	if not (raw is Dictionary):
+		_fail(label + " 要是一个对象")
+		return {}
+	var before := errors.size()
+	_check_keys(raw, ["first", "recovery", "limit", "gap", "team", "orders", "environment"], label)
+	var t: Dictionary = raw
+	var first := _pair(t.get("first"), label + ".first", Vector2(-1.0, -1.0), 0.0)
+	if first.x < 0.0:
+		return {}
+	if first.x > first.y or not _is_number(t.get("gap")) or float(t.gap) < 0.0:
+		_fail(label + " 首次出招时间区间或间隔有误")
+		return {}
+	for key: String in ["team", "orders", "environment"]:
+		if not (t.get(key) is bool):
+			_fail(label + "." + key + " 要是布尔值")
+			return {}
+	var recovery := _factor(t.get("recovery"), label + ".recovery")
+	var limit := _whole(t.get("limit"), label + ".limit", 1, 1)
+	if errors.size() != before:
+		return {}
+	return {"first": [first.x, first.y], "gap": float(t.gap), "recovery": recovery, "limit": limit,
+		"team": t.team, "orders": t.orders, "environment": t.environment}
+
+static func _parse_encounters(raw: Variant, where: String) -> Array[Dictionary]:
+	var groups: Array[Dictionary] = []
+	if not (raw is Array):
+		_fail(where + " 的 encounters 要是数组")
+		return groups
+	for group: Variant in raw:
+		if group is Dictionary and group.size() == 1:
+			if group.has("trap") and group.trap is String and TrapDB.has(group.trap):
+				groups.append(group)
+				continue
+			var props: Variant = group.get("props")
+			if props is Array and props.size() in [1, 2] and props.all(func(id: Variant) -> bool: return id is String and BreakableDB.has(id)):
+				groups.append(group)
+				continue
+		_fail("%s 的 encounters 要有一个已知陷阱或一到两个可破坏物: %s" % [where, str(group)])
+	return groups
+
 ## 一个区域和它的地牢。id 缺了 / 重复了返回 null(这个区域不要了); 地牢各自校验, 坏掉的那一个不要
 static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
-	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "portal", "map", "unlock", "dungeons"], "区域 %s" % str(raw))
+	_check_keys(raw, ["id", "name", "blurb", "at", "color", "terrain", "portal", "map", "unlock", "dungeons", "shooter", "encounters"], "区域 %s" % str(raw))
 	var id := str(raw.get("id", ""))
 	if id == "":
 		_fail("区域 %s: 要有 id" % str(raw))
@@ -383,6 +433,13 @@ static func _parse_region(raw: Dictionary) -> GameData.AreaDef:
 	if not TERRAINS.has(terrain):
 		_fail("%s 的 terrain 只能是 %s 里的一个: '%s'" % [where, str(TERRAINS), terrain])
 		terrain = TERRAINS[0]
+	if raw.has("shooter"):
+		var shooter := _text(raw, "shooter", where, "")
+		if MonsterDB.has(shooter) and MonsterDB.monster(shooter).keep_distance > 0.0:
+			a.shooter = shooter
+		else:
+			_fail("%s 的 shooter 要填远程怪物 id: %s" % [where, shooter])
+	a.encounters = _parse_encounters(raw.get("encounters", []), where)
 	a.terrain = terrain
 	if raw.has("portal"):
 		a.portal = Art.parse(raw["portal"], "%s 的 portal" % where, _fail)

@@ -1085,7 +1085,7 @@ func _test_picture_config() -> void:
 	spec = PictureAnim.parse({"image": MOTH_PNG, "lift": 0, "flip": false, "scale": 1}, "x 的 picture", fail)
 	_check(not spec.is_empty() and _pic_errs.is_empty(), "PICTURE CONFIG: lift 0 / flip false / scale 1 written out are fine")
 
-	# --- 真的怪物表: 写了 picture 的是任务 65 的 32 种, 图是 assets/monsters/sylvana/<id>.png 的 2 倍图(scale 0.5), 都不做场景; 悬空的才写了 lift
+	# --- 真的怪物表: 任务 65 的 32 种和射手变体（缺省复用 sporeling）, 图是 assets/monsters/sylvana/<id>.png 的 2 倍图(scale 0.5), 都不做场景; 悬空的才写了 lift
 	var pictured: Array = []
 	var real_ok := MonsterDB.errors.is_empty() and MonsterDB.KEYS.has("picture")
 	for id in MonsterDB.ids():
@@ -1094,13 +1094,15 @@ func _test_picture_config() -> void:
 			real_ok = real_ok and def.scene.begins_with("res://scenes/")
 			continue
 		pictured.append(id)
-		real_ok = real_ok and def.scene == "" and def.spine.is_empty() and str(def.picture.path) == "res://assets/monsters/sylvana/%s.png" % id and def.picture.texture != null \
+		var picture_id := "sporeling" if id == "backliner" else str(id)
+		real_ok = real_ok and def.scene == "" and def.spine.is_empty() and str(def.picture.path) == "res://assets/monsters/sylvana/%s.png" % picture_id and def.picture.texture != null \
 			and def.picture.scale == Vector2(0.5, 0.5) and def.picture.offset == Vector2.ZERO and not def.picture.flip and not def.picture.has("bounds") \
 			and PictureAnim.MOTIONS.has(def.picture.motion) and ((def.picture.motion == "fly") == (def.picture.lift > 0.0))
 	pictured.sort()
 	var want: Array = PICTURE_KINDS.duplicate()
+	want.append("backliner")
 	want.sort()
-	_check(real_ok and pictured == want, "PICTURE CONFIG: in the real table exactly the 32 kinds of task 65 carry a picture (their own 2x image at scale 0.5, no scene) and only the flyers have a lift; the old kinds keep their scenes  %d pictured" % pictured.size())
+	_check(real_ok and pictured == want, "PICTURE CONFIG: in the real table the 32 originals and the shooter variant use pictures (2x, scale 0.5, no scene) and only the flyers have a lift; the old kinds keep their scenes  %d pictured" % pictured.size())
 
 	# --- 做了场景的怪写了 picture: 场景留着当退路
 	_use_monster_picture("slime", MOTH_PNG)

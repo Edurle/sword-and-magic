@@ -2534,7 +2534,7 @@ func _test_difficulty() -> void:
 	await _step(2)
 	_check(gained == [plain_exp], "DIFFICULTY: without a difficulty a slime gives what the monster table says (%d)" % plain_exp)
 
-	# 第二档: 等级 +配置的级数, 生命 / 攻击 = 原值 x 按等级的加强 x 难度的倍率
+	# 第二档: 经验 / 掉落等级照加, 战斗按地牢基础等级套难度的最终倍率
 	await game.enter_dungeon(def, DungeonLayout.from_cells(CROSS, START, BOSS), expert)
 	d = _dungeon(main)
 	_check(d.difficulty == expert and d.room.level == def.monster_level(expert) and d.room.difficulty == expert,
@@ -2545,17 +2545,17 @@ func _test_difficulty() -> void:
 	for m in strong:
 		var s := _base_stats(m)
 		strong_ok = strong_ok and m.level == def.monster_level(expert) and m.difficulty == expert
-		strong_ok = strong_ok and m.max_hp == roundi(float(s.x) * (1.0 + Room.HP_PER_LEVEL * float(m.level - 1)) * expert.hp)
-		strong_ok = strong_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(m.level - 1)) * expert.damage)
+		strong_ok = strong_ok and m.max_hp == roundi(float(s.x) * (1.0 + Room.HP_PER_LEVEL * float(def.level - 1)) * expert.hp)
+		strong_ok = strong_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(def.level - 1)) * expert.damage)
 		sample += "%s Lv.%d hp %d dmg %d; " % [m.display_name, m.level, m.max_hp, m.attack.damage]
-	_check(strong_ok, "DIFFICULTY: on the 2nd difficulty monsters are higher level, then multiplied by its HP / damage factors  [%s]" % sample)
+	_check(strong_ok, "DIFFICULTY: on the 2nd difficulty monsters keep their reward level and apply HP / damage factors once  [%s]" % sample)
 	var slime: Monster = null
 	for m in strong:
 		if m.def.id == "slime":
 			slime = m
 	var slime_level := 1 + expert.level_bonus
-	var slime_hp := roundi(30.0 * (1.0 + Room.HP_PER_LEVEL * float(expert.level_bonus)) * expert.hp)
-	var slime_damage := roundi(6.0 * (1.0 + Room.DAMAGE_PER_LEVEL * float(expert.level_bonus)) * expert.damage)
+	var slime_hp := roundi(30.0 * expert.hp)
+	var slime_damage := roundi(6.0 * expert.damage)
 	_check(slime != null and slime.level == slime_level and slime.max_hp == slime_hp and slime.attack.damage == slime_damage,
 		"DIFFICULTY: a slime in a Lv.1 dungeon on the 2nd difficulty: Lv.%d, %d HP, %d damage" % [slime_level, slime_hp, slime_damage])
 	# 经验: 怪物表里的经验按怪物等级算, 再乘难度的倍率
@@ -2611,8 +2611,8 @@ func _test_difficulty() -> void:
 	sample = ""
 	for m in top:
 		var s := _base_stats(m)
-		top_ok = top_ok and m.level == kdef.monster_level(king) and m.max_hp == roundi(float(s.x) * (1.0 + Room.HP_PER_LEVEL * float(m.level - 1)) * king.hp)
-		top_ok = top_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(m.level - 1)) * king.damage)
+		top_ok = top_ok and m.level == kdef.monster_level(king) and m.max_hp == roundi(float(s.x) * (1.0 + Room.HP_PER_LEVEL * float(kdef.level - 1)) * king.hp)
+		top_ok = top_ok and m.attack.damage == roundi(float(s.y) * (1.0 + Room.DAMAGE_PER_LEVEL * float(kdef.level - 1)) * king.damage)
 		sample += "%s Lv.%d hp %d dmg %d; " % [m.display_name, m.level, m.max_hp, m.attack.damage]
 	_check(top_ok, "DIFFICULTY: the same on the highest difficulty  [%s]" % sample)
 	# 怪物表里的原数据没有被改: 现在重新生成一只, 还是表里的数值

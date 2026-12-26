@@ -9,7 +9,8 @@ extends Obstacle
 ##     人物这一边的判定框在地上的范围碰到圆、高度够得着, 才算打中(见 Hitbox.reaches / BattleSpace._resolve_breakable)
 ##   - 打几下碎(def.hits): 挨一下 left 减 1、闪一下白, 没碎的身上留一道裂纹;
 ##     碎了当场不挡路、掷掉落、发信号(界面放碎片, 排在最后)、到帧末释放(见 _break)
-##   - 只有人才打得碎(人物这一边的攻击: 人物 / 召唤物 / 他们的飞行物 / 持续区域), 怪物的招穿过去;
+##   - spill 容器碎时在脚下洒一滩环境机关。爆炸还能引燃范围内的油桶及相邻的一只爆炸桶。
+##   - 常规容器只有人才打得碎(人物这一边的攻击: 人物 / 召唤物 / 他们的飞行物 / 持续区域), 怪物的招穿过去;
 ##     不掷命中、不算"打中"(规则在 BattleSpace)
 ## 一种可破坏物是什么样在表里(data/breakables.json, 见 BreakableDB): 生成用 BreakableDB.spawn(id)。
 ## 哪个地牢摆哪些在 world.json(见 WorldDB), 摆在房间的哪儿由 Room 决定。
@@ -36,6 +37,8 @@ var difficulty: GameData.DifficultyDef = null
 var arena: Arena = null
 
 var _flash := 0.0
+var disarmed := false   ## 已清场的桶打碎也不再洒出危险物
+var secondary := false   ## 爆炸引燃的桶，不能继续引出第三爆
 ## 画面节点(待机 / 挨过打两个状态); 没配画面 / 没进场景树时是 null
 var _art: ArtNode = null
 
@@ -135,6 +138,8 @@ func _break(attacker: Entity) -> void:
 	if _battle != null and is_instance_valid(_battle):
 		_battle.unregister_obstacle(self)
 		_battle.unregister_breakable(self)
+	if def.spill != null and not disarmed and arena != null:
+		EnvironmentTrap.spill(self)
 	_drop_rewards()
 	queue_free()
 	if _battle != null and is_instance_valid(_battle):
@@ -177,6 +182,9 @@ func _draw() -> void:
 	_ellipse(Vector2(w * 0.5, base), Vector2(w * 0.6, maxf(base * 0.43, 2.0)), Color(0, 0, 0, 0.25))
 	var skins: Dictionary = arena.painting.get("breakables", {}) if arena != null else {}
 	var still := RealmArt.crop(RealmArt.find("props", skins.get(def.shape, def.shape)))
+	if def.spill != null:
+		_draw_container(w, base, h, still)
+		return
 	if still != null:
 		# 房间专属物件保持原画比例，底沿落在判定圆中心，受击高度仍由 def 控制。
 		var body_h := minf(h, w * still.get_height() / still.get_width()) if skins.has(def.shape) else h
@@ -251,3 +259,39 @@ func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
 		var a := TAU * float(i) / 16.0
 		pts.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
 	draw_colored_polygon(pts, color)
+
+## 沿用当前场景的罐/桶，下沿标出两道铜箍。菌泡、油滴和引信各有轮廓，颜色以配置为准。
+func _draw_container(w: float, bottom: float, h: float, still: Texture2D) -> void:
+	var x := w * 0.5
+	var y := bottom - h * 0.49
+	var ink := Color("331920")
+	var accent := def.accent
+	if still != null:
+		draw_texture_rect(still, Rect2(0, bottom - h, w, h), false, def.body.lightened(0.33))
+	elif def.shape == "pot":
+		_draw_pot(w, bottom, h)
+	else:
+		_draw_barrel(w, bottom, h)
+	for offset: float in [-0.21, 0.22]:
+		var span := w * (0.35 if def.shape == "pot" else 0.47)
+		var line := PackedVector2Array([Vector2(x - span, y + offset*h), Vector2(x, y + offset*h + 2), Vector2(x + span, y + offset*h)])
+		draw_polyline(line, ink, 3.1, true)
+		draw_polyline(line, accent.darkened(0.22), 1.8, true)
+	draw_circle(Vector2(x, y), 10.0, ink)
+	draw_circle(Vector2(x, y), 9.1, accent, false, 1.0, true)
+	match def.spill.environment:
+		"blast":
+			draw_circle(Vector2(x, y + 1.4), 4.7, accent)
+			draw_line(Vector2(x + 2, y), Vector2(x + 5, y - 5), accent, 1.7)
+			draw_circle(Vector2(x + 5, y - 5), 1.4, Color.WHITE)
+			draw_polyline(PackedVector2Array([Vector2(x, bottom - h), Vector2(x + 4, bottom - h - 6), Vector2(x + 9, bottom - h - 5)]), ink, 2.0)
+			draw_circle(Vector2(x + 9, bottom - h - 5), 3.0, def.body)
+			draw_circle(Vector2(x + 9, bottom - h - 5), 1.8, accent)
+		"oil":
+			draw_colored_polygon(PackedVector2Array([Vector2(x, y - 7), Vector2(x - 4.5, y + 1), Vector2(x + 4.5, y + 1)]), accent)
+			draw_circle(Vector2(x, y + 1.6), 4.5, accent)
+			draw_circle(Vector2(x + 1.7, y + 2), 1.1, ink)
+		_:
+			for offset: Vector2 in [Vector2(-4, 1), Vector2(1, -4), Vector2(3, 3)]:
+				draw_circle(Vector2(x, y) + offset, 2.8, accent)
+				draw_circle(Vector2(x, y) + offset - Vector2.ONE, 1.0, Color.WHITE)

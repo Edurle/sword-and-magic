@@ -1,12 +1,97 @@
 {
 	"difficulties": [
-		{ "id": "normal", "name": "Normal", "color": "#c8d0e0", "level": 0, "hp": 1.0, "damage": 1.0, "exp": 1.0, "drops": 1.0, "gold": 1.0 },
-		{ "id": "expert", "name": "Expert", "color": "#6fb8ff", "level": 2, "hp": 2.0, "damage": 1.3, "exp": 1.1, "drops": 1.2, "gold": 1.2 },
-		{ "id": "master", "name": "Master", "color": "#b98cff", "level": 4, "hp": 3.0, "damage": 1.6, "exp": 1.2, "drops": 1.5, "gold": 1.5 },
-		{ "id": "king", "name": "King", "color": "#ffb24a", "level": 6, "hp": 4.0, "damage": 2.0, "exp": 1.3, "drops": 2.0, "gold": 2.0 }
+		{
+			"id": "normal",
+			"name": "Normal",
+			"color": "#c8d0e0",
+			"level": 0,
+			"hp": 1,
+			"damage": 1,
+			"exp": 1.0,
+			"drops": 1.0,
+			"gold": 1.0,
+			"boss_hp": 1,
+			"hint": "Enemies fight alone",
+			"tactics": {
+				"first": [1.2, 1.65],
+				"recovery": 1.4,
+				"limit": 1,
+				"gap": 0.65,
+				"environment": false,
+				"team": false,
+				"orders": false
+			}
+		},
+		{
+			"id": "expert",
+			"name": "Expert",
+			"color": "#6fb8ff",
+			"level": 2,
+			"hp": 1.08,
+			"damage": 1.08,
+			"exp": 1.1,
+			"drops": 1.2,
+			"gold": 1.2,
+			"boss_hp": 1.15,
+			"hint": "Use terrain against enemies",
+			"tactics": {
+				"first": [0.8, 1.1],
+				"recovery": 1.05,
+				"limit": 2,
+				"gap": 0.45,
+				"environment": true,
+				"team": false,
+				"orders": false
+			}
+		},
+		{
+			"id": "master",
+			"name": "Master",
+			"color": "#b98cff",
+			"level": 4,
+			"hp": 1.15,
+			"damage": 1.16,
+			"exp": 1.2,
+			"drops": 1.5,
+			"gold": 1.5,
+			"boss_hp": 1.35,
+			"hint": "Break the front line to reach shooters",
+			"tactics": {
+				"first": [0.55, 0.85],
+				"recovery": 0.9,
+				"limit": 2,
+				"gap": 0.35,
+				"environment": true,
+				"team": true,
+				"orders": false
+			}
+		},
+		{
+			"id": "king",
+			"name": "King",
+			"color": "#ffb24a",
+			"level": 6,
+			"hp": 1.2,
+			"damage": 1.25,
+			"exp": 1.3,
+			"drops": 2.0,
+			"gold": 2.0,
+			"boss_hp": 1.6,
+			"hint": "Interrupt elite orders to stop a joint attack",
+			"tactics": {
+				"first": [0.55, 0.85],
+				"recovery": 0.9,
+				"limit": 2,
+				"gap": 0.35,
+				"environment": true,
+				"team": true,
+				"orders": true
+			}
+		}
 	],
 	"regions": [
 		{
+			"shooter": "backliner", "encounters": [{"props": ["poison_jar"]}, {"trap": "poison_pool"}],
 			"id": "sylvana",
 			"name": "Sylvana",
 			"blurb": "Sylvana, the verdant continent. The woods west of town, where the Life shard feeds roots that hunt.",
@@ -148,6 +233,7 @@
 			]
 		},
 		{
+			"shooter": "backliner", "encounters": [{"trap": "lava_pool"}, {"props": ["oil_barrel", "blast_barrel"]}],
 			"id": "ignis",
 			"name": "Ignis",
 			"blurb": "Ignis, the scorched continent. The old granary, burned to ash and obsidian by the shard of Flame.",
@@ -279,6 +365,7 @@
 			]
 		},
 		{
+			"shooter": "backliner", "encounters": [{"props": ["oil_barrel", "blast_barrel"]}, {"props": ["blast_barrel"]}],
 			"id": "strum",
 			"name": "Strum",
 			"blurb": "Strum, the storm continent. A highland of dead machines under a sky that never stops thundering.",
@@ -400,6 +487,7 @@
 			]
 		},
 		{
+			"shooter": "backliner", "encounters": [{"props": ["blast_barrel"]}, {"props": ["oil_barrel", "blast_barrel"]}],
 			"id": "nordheim",
 			"name": "Nordheim",
 			"blurb": "Nordheim, the frost continent. An entombed kingdom under a sun that never rises.",
@@ -523,6 +611,7 @@
 			]
 		},
 		{
+			"shooter": "backliner", "encounters": [{"props": ["blast_barrel"]}, {"props": ["oil_barrel", "blast_barrel"]}],
 			"id": "zephyr",
 			"name": "Zephyr",
 			"blurb": "Zephyr, the sky continent. Islands adrift in the void, chained together above the clouds.",
@@ -646,6 +735,7 @@
 			]
 		},
 		{
+			"shooter": "backliner", "encounters": [{"trap": "poison_pool"}, {"props": ["poison_jar"]}],
 			"id": "absus",
 			"name": "Absus",
 			"blurb": "Absus, the abyssal continent. A sunken land of acid rivers and dark, lit only by glowing moss.",
@@ -769,6 +859,7 @@
 			]
 		},
 		{
+			"shooter": "backliner", "encounters": [{"props": ["oil_barrel", "blast_barrel"]}, {"trap": "lava_pool"}],
 			"id": "terra",
 			"name": "Terra",
 			"blurb": "Terra, the barren continent. The cradle of the catastrophe, where time runs fast and magic dies.",

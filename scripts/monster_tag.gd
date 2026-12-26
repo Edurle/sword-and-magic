@@ -46,6 +46,7 @@ const BOSS := Color("ff9a3d")
 ## 生命条每一层的颜色, 从最下面(最后才掉的)那一层往上数; 层数比颜色多时转着圈用
 const LAYER_COLORS := [Color("e5484d"), Color("ff9a3d"), Color("ffd24a"), Color("7cf26a"), Color("4aa8ff"), Color("b98cff")]
 
+var _arrow_only := false
 var _linger := 0.0
 
 ## 还要显示多久(被打中之后算的; 精英 / Boss 不看它), 测试用
@@ -66,7 +67,8 @@ func _process(delta: float) -> void:
 	if not Game.dev_mode and m.rank == Monster.Rank.BOSS and m.arena != null and m.arena.painting.get("compact_tag", false):
 		persistent = false
 	var shown := not m.is_dead() and not m.is_gone() and (persistent or _linger > 0.0 or hovered(m, m.get_global_mouse_position()) or not m.statuses().is_empty())
-	visible = shown
+	_arrow_only = not shown and not m.is_dead() and not m.is_gone() and m.tactics != null and m.keep_distance > 0.0 and m.tactics.rules.team
+	visible = shown or _arrow_only
 	# 跟着包围盒的顶边走(被打飞时跟着精灵一起升高); 位置取整, 条的边不糊
 	global_position = (Vector2(m.bounds.get_center().x, m.bounds.position.y) - Vector2(0.0, MARGIN)).round()
 	if not Game.dev_mode:
@@ -119,6 +121,12 @@ func _draw() -> void:
 	var m := get_parent() as Monster
 	if m == null or m.def == null:
 		return
+	if _arrow_only:
+		if m.tactics != null:
+			m.tactics.draw_archer(self)
+		return
+	if m.tactics != null:
+		m.tactics.draw_order(self)
 	var font := UiKit.font()
 	var size: int = TEXT_SIZE[m.rank]
 	var text := text()

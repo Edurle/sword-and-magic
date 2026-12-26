@@ -2161,8 +2161,8 @@ func _test_reach_config() -> void:
 		if row.has("attack_range"):
 			written_rows += 1
 			kept = kept and d != null and d.attack_range == float(row["attack_range"])
-	_check(MonsterDB.errors.is_empty() and real["monsters"].size() == 43 and written_rows == 43 and kept,
-		"REACH CONFIG: the real monster table is back - all 43 rows write attack_range by hand and every one is kept exactly as written (none is derived yet)  %s" % str(MonsterDB.errors))
+	_check(MonsterDB.errors.is_empty() and real["monsters"].size() == 44 and written_rows == 44 and kept,
+		"REACH CONFIG: the real monster table is back - all 44 rows write attack_range by hand and every one is kept exactly as written (none is derived yet)  %s" % str(MonsterDB.errors))
 
 	# --- 职业表: 每一档的受击圆。沿链继承, 最近的管用, 一直没写 = 人物表的
 	_use_classes({"classes": [{"id": "base", "name": "Base"}, {"id": "mid", "name": "Mid", "from": "base", "hurt_radius": 64}, {"id": "top", "name": "Top", "from": "mid"},
@@ -2490,7 +2490,7 @@ func _test_reach_rules() -> void:
 	TrapDB.ensure_loaded()
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
-	_check(TrapDB.errors.is_empty() and MonsterDB.errors.is_empty() and JobDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap"] and MonsterDB.monster("slime") != null,
+	_check(TrapDB.errors.is_empty() and MonsterDB.errors.is_empty() and JobDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast"] and MonsterDB.monster("slime") != null,
 		"REACH RULES: the real trap / monster / class tables load again after the probes  %s" % str(TrapDB.errors))
 
 ## 等怪物 m 出手(最多 max_frames 帧), 返回它出手那一刻离人物多远(没出手 = -1)

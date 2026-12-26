@@ -6,6 +6,10 @@ extends Entity
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
 ## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
 ##
+## 地牢配置了难度战术时，MonsterTactics 在追击过程中控制进场等待、同时出招的数量和第一击的错峰。
+## 普通与冒险不抢位。勇士起近战可以预告短冲，射手借近战作掩护，贴近后只能有限斜退。王者精英可以号令同伴。
+## 玩家方召唤物和未配置战术的怪仍走下列原始规则。
+##
 ## 走位 / 站位(任务 74, 数值在怪物表顶层的 ai 块, 写法见 MonsterDB 的文件头): 追同一个目标(人物 / 最近的敌人)的怪一只一个站位, 不叠在一起——
 ## 第一个到的照老样子贴着目标的行打; 从第二个起站到目标左右两侧、离目标的行上下几排的位置上(_claim_post), 去的时候先换到那一排再沿着排凑过去
 ## (和目标拉开纵深再接近, _toward_post), 到了站位够得着就出手(招窄 / 招短够不着的, 出得了手才凑过去, 出完手回站位, _closing)。
@@ -100,7 +104,17 @@ var exp := 0
 ## 等级: 决定掉什么等级的装备(见 DropDB)、给多少经验(见 CharacterDB.monster_exp)。由 Room 按地牢这一档难度下的等级设置
 var level := 1
 ## 所在地牢的难度: 死的时候经验和掉落率乘它给的倍率。由 Room 设置; null = 不加
-var difficulty: GameData.DifficultyDef = null
+var difficulty: GameData.DifficultyDef = null:
+	set(value):
+		difficulty = value
+		tactics = MonsterTactics.new(self, value.tactics) if team == Team.MONSTER and value != null and not value.tactics.is_empty() else null
+
+var tactics: MonsterTactics
+
+func _draw() -> void:
+	if tactics != null:
+		tactics.draw_warning()
+
 
 ## 普攻的冷却还剩几秒(两次出手之间的间隔, 见 _use_move)
 var _cooldown := 0.0
@@ -399,6 +413,8 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_clock += delta
 	_tick_buffs(delta)
+	if tactics != null:
+		tactics.tick()
 	super(delta)
 	_roll_triggers()
 
@@ -517,6 +533,10 @@ func _tick_behavior(delta: float) -> void:
 
 	var foe := _foe()
 	var chasing := foe != null and not foe.is_dead()
+	if tactics != null:
+		tactics.observe(foe if chasing else null, delta)
+		if chasing and tactics.conduct(foe):
+			return
 	if not walks():
 		# 不走的(任务 76, 怪物表自己的 ai.walk = false: 扎在地上的植物那种): 不追、不游走、不占站位、不退。目标在追击范围里就朝着它,
 		# 有一招够得着才出(出招的条件同别的怪: 冷却 / 距离 / 招碰得到它的受击圆, 见 _pick_move), 出不了手就站着
@@ -563,6 +583,8 @@ func _tick_behavior(delta: float) -> void:
 
 	# 站位: 走到离目标 hold 这么远就停下(下面第一条: 没有招够得着的除外)。普通怪是攻击距离的 7 成半(实体之间不卡位, 站太近了堆在一起), 远程怪是 keep_distance
 	var hold := keep_distance if keep_distance > 0.0 else attack_range * 0.75
+	if tactics != null and tactics.maneuver(foe, delta):
+		return
 	_update_post(foe, hold)
 	var aligned := _depth_reaches(foe)
 	# 出招不先问"纵深对没对上": 打人的招够不够得着按每一招自己看(_pick_move 里的 _move_reaches, 横向和纵深都在里头);
@@ -572,7 +594,7 @@ func _tick_behavior(delta: float) -> void:
 	# 远程怪被逼得太近(离目标的横向不到 keep_distance 的 6 成): 斜着往后拉开。开头要站着有招够得着(reaching, 那也就是和目标对着纵深);
 	# 退开了之后(纵深上让得自己的招够不着了)这一段还没完, 接着只横向退到 6 成以外(_backing)——不然让出了够得着的范围就停, 凑回来够得着了又退, 在纵深上一下一下地抖
 	var reaching := _any_move_reaches(foe)
-	var crowded := keep_distance > 0.0 and dist_x < keep_distance * KEEP_AWAY and (reaching or _backing)
+	var crowded := tactics == null and keep_distance > 0.0 and dist_x < keep_distance * KEEP_AWAY and (reaching or _backing)
 	var want := Vector2.ZERO
 	var to_post := _post > ON_ROW and arena != null
 	if _closing and not _ready_to_strike():
@@ -595,6 +617,8 @@ func _tick_behavior(delta: float) -> void:
 			want.y = signf(to_foe.y)          # 先在纵深上凑近: 走到自己的招够得着目标的受击圆为止
 			if dist_x > hold:
 				want.x = signf(to_foe.x)
+	if tactics != null:
+		want = tactics.steer(foe, want)
 	if crowded:
 		var away := -signf(to_foe.x)   # 横向往哪边退
 		# 横向 + 纵深一起让(任务 74, 见 _dodge_dir); 还和目标对着纵深才让纵深——再让自己的招就够不着它了, 那之后只横向退
@@ -621,10 +645,14 @@ func _ready_to_strike() -> bool:
 
 ## 这一种怪占不占站位(自己的 ai.posts, 不写看怪物表顶层的 ai.posts, 见 MonsterDB 的文件头)
 func uses_posts() -> bool:
+	if tactics != null and (not tactics.rules.team or keep_distance > 0.0):
+		return false
 	return MonsterDB.ai_posts() if def == null or def.posts < 0 else def.posts == 1
 
 ## 这一种怪去不去另一侧(自己的 ai.flank, 不写看顶层的): 包抄 / 绕后
 func uses_flank() -> bool:
+	if tactics != null and (not tactics.rules.team or keep_distance > 0.0):
+		return false
 	return MonsterDB.ai_flank() if def == null or def.flank < 0 else def.flank == 1
 
 ## 这一种怪走不走(任务 76, 自己的 ai.walk; 不写 / true = 走): 不走的(扎在地上的植物那种)不追人、不游走、不占站位、不退, 站在原地朝着目标出招
@@ -690,7 +718,7 @@ func _claim_post(foe: Entity, hold: float) -> void:
 			right += 1
 		else:
 			left += 1
-	if not taken[ON_ROW]:
+	if not taken[ON_ROW] and (tactics == null or not tactics.yield_lane(foe)):
 		_post = ON_ROW
 		return
 	var near := 1.0 if global_position.x >= foe.global_position.x else -1.0   # 自己在目标的哪一侧
@@ -875,17 +903,25 @@ func _any_move_reaches(foe: Entity) -> bool:
 ## (出招的过程中 _tick_behavior 不跑, 冷却不走); 这一招有读条(AttackDef.cast_time, 任务 70)的读条那一段时间也算在里头。
 ## 出的是技能就报 monster_skill: 头顶飘技能名; 读条的招在读条开始的那一刻就报(精英 / Boss 的施法条也从这时挂出来)
 func _use_move(foe: Entity) -> bool:
+	if tactics != null and not tactics.ready():
+		return false
 	var pick := _pick_move(absf(foe.global_position.x - global_position.x), foe)
 	if pick == NO_MOVE:
 		return false
 	var move := _timed(attack if pick == BASIC else skills[pick])
+	if tactics != null and not tactics.permit(foe, move):
+		return false
 	facing = 1 if foe.global_position.x >= global_position.x else -1
 	if not start_attack(move):
 		return false
 	if move.cast_time > 0.0 and pick != BASIC:
 		_cast_move = move   # 读条的招: 施法条靠这一对写技能的名字(见 casting_skill)
 		_cast_skill = def.skills[pick]
-	_cooldown = attack_cooldown + move.duration + move.cast_time
+	var rest := attack_cooldown
+	if tactics != null:
+		tactics.committed(foe, move)
+		rest *= float(tactics.rules.recovery)
+	_cooldown = rest + move.duration + move.cast_time
 	if pick != BASIC:
 		_skill_cooldowns[pick] = def.skills[pick].cooldown + move.duration + move.cast_time
 		if battle != null:

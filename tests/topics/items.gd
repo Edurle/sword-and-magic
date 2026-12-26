@@ -2577,7 +2577,7 @@ func _test_breakables_config() -> void:
 	var crate := BreakableDB.breakable("crate")
 	var boulder := BreakableDB.breakable("boulder")
 	var pile := BreakableDB.breakable("bone_pile")
-	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
+	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate", "poison_jar", "oil_barrel", "blast_barrel"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
 		"BREAKABLE CONFIG: the kinds come in the file's order and are found by id")
 	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(77, 55) and barrel.height == 126.0
 		and barrel.body == Color("7a5a36") and barrel.accent == Color("3a3f4c") and barrel.blocking and barrel.drop_table == "barrel",
@@ -3099,7 +3099,7 @@ func _test_breakables() -> void:
 	await _step(2)
 	_check(not is_instance_valid(pile) and _ground(world).size() + _piles(world).size() == left_behind,
 		"BREAKABLE: ...it breaks like the rest, and a kind with no drop table leaves nothing behind")
-	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate"],
+	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate", "poison_jar", "oil_barrel", "blast_barrel"],
 		"BREAKABLE: the real drop tables and the real breakable table load again after the test ones")
 	await _drop(main)
 

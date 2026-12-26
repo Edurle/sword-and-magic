@@ -12,7 +12,7 @@ extends Node2D
 ## 画面 / 配乐(任务 44): 地牢的配置里能按房间的类型 / 大小挑一张背景图(def.bg, Art.room_pick; 铺在 Arena 里, 见 Arena._draw)和一段背景音乐
 ##   (def.bgm, Room.bgm, 由 Game 放); 挑哪张 / 哪首由这个房间自己的内容种子定, 再进来还是它。没配 = 程序画的 / audio.json 的默认
 ##
-## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 障碍 -> 怪物的落点 -> 可破坏物 -> 陷阱):
+## 摆放规则(顺序: 门内侧留空 -> 怪物的堆 -> 地形机关预留区 -> 障碍 -> 怪物的落点 -> 可破坏物 -> 陷阱):
 ##   - 门内侧留空: 障碍 / 可破坏物不堵门, 怪物不刷在进出落点旁边。大房间里这块留空按房间的大小放大(_door_keep_out)
 ##   - 障碍每块纵深 <= 128(一定留得出绕行的路, 不会把门封死), 数量按地面的面积算, 密度和一屏的房间一样(_obstacle_budget)。
 ##     地牢配了 obstacles 的话每一块是障碍物表(data/obstacles.json, 见 ObstacleDB)里按权重抽的一种——占地和画面都是表里的
@@ -36,7 +36,7 @@ extends Node2D
 ##     远程怪(怪物表的 keep_distance)站在堆的后半边(靠后墙), 而且不刷在门边上
 ##   - 地牢配了 room_rewards 时怪物经验改在清房结算，掉落仍在击杀时掷点。
 ##   - 整个房间按地牢的难度加强: 怪物的等级 = 推荐等级 + 难度加的几级, 每高一级, 生命 +25%, 攻击 +15%;
-##     之后生命 / 攻击再乘难度给的倍率
+##     新难度按推荐等级算基础生命 / 攻击，再乘各自倍率。怪物的显示等级、经验和掉落保留难度加成。
 ##   - 奇遇房里的事件(和 DNF 的歇脚点 / 宝箱一样, 见 EventDB): 地牢的配置说允许哪些(GameData.DungeonDef.roll_event_room 按权重抽一件),
 ##     摆在房间正中: 宝箱是一种可破坏物(EventChest, 打碎了 = 开了), 别的是按 X 用的东西(RoomEvent: 商人 / 治疗 / 赌一把)。
 ##     它不是怪, 不计入清房, 门不上锁; 不摆障碍、不刷怪。用没用过记在 event_state 里(和 Dungeon._event_states 是同一个字典),
@@ -75,7 +75,7 @@ const SPAWN_MARGIN := Vector2(165.0, 40.0)
 const PACK_SPREAD := Vector2(400.0, 100.0)
 ## 堆心在它那个单元里试几个位置, 挑离门落点最远、不压障碍的
 const PACK_TRIES := 16
-## 怪物每高一级, 生命 / 攻击各加多少(等级 = DungeonDef.level + 难度加的几级)
+## 每级怪物生命与攻击成长。分开配置首领倍率的难度按地牢基础等级计算，见 scale_monster。
 const HP_PER_LEVEL := 0.25
 const DAMAGE_PER_LEVEL := 0.15
 
@@ -253,6 +253,12 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		else:
 			lineup = def.roll_room(layout.depth_of(cell), units(), rng)
 
+	# 保留指定阵容和首领。战术组最多用一只射手替换杂兵，第一章普通首访不变。
+	var region := WorldDB.area_of(def.id) if def != null else null
+	if difficulty != null and difficulty.tactics.get("team", false) and region != null and not region.shooter.is_empty() \
+			and plan != null and plan.lineup.is_empty() and cell != layout.boss_cell and lineup.size() >= 2:
+		_mix_squad(lineup, lead, region.shooter)
+
 	# 身份(Monster.rank): Boss 房里排最前面的那只是 Boss; 精英房里排在前面的 lead 只是精英(地牢没配 elites 时一只都抽不出来,
 	# 精英房按普通房间刷, 那些都是普通怪); 其它是普通怪
 	var spawned: Array[Monster] = []
@@ -283,6 +289,13 @@ func _populate(rng: RandomNumberGenerator) -> void:
 	# (占地和画面都是表里的, ObstacleDB.spawn); 没配 = 随机尺寸的方块。几块从 rng 里出(配不配 obstacles 都一样):
 	# 配了之后块数不变, 但每块的占地跟着种类走, 让着障碍挑的怪的落点会跟着变
 	var blocks: Array[Rect2] = []
+	# 先给机关留地。怪物避开危险区，障碍、容器还要让出纵向退路。地刺房沿用原配置。
+	var enabled: bool = difficulty == null or difficulty.tactics.get("environment", true)
+	if enabled and not spawned.is_empty() and difficulty != null and not difficulty.tactics.is_empty() \
+			and region != null and not region.encounters.is_empty() and def.traps.is_empty() \
+			and plan != null and plan.kind == RoomDef.Kind.NORMAL and plan.lineup.is_empty():
+		_place_encounter(rng, region, r, blocks, keep_out)
+	var reserved := blocks.size()   # 只给实际放下的障碍编号，机关占地不改变石柱和断墙的顺序。
 	var count := rng.randi_range(0, _obstacle_budget(arena.size))
 	var kinds: Array[String] = []   # 这几块各是障碍物表里的哪一种(没配 / 没有地牢定义 = 空: 随机尺寸的方块)
 	if def != null:
@@ -306,7 +319,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 			placed_kinds += 1
 		var materials: Array = arena.painting.get("blocks", [])
 		if not materials.is_empty() and ob.visual.is_empty():
-			ob.masonry = RealmArt.crop(RealmArt.find("props", materials[blocks.size() % materials.size()]))
+			ob.masonry = RealmArt.crop(RealmArt.find("props", materials[(blocks.size() - reserved) % materials.size()]))
 		ob.position = fp.position
 		world.add_child(ob)
 		blocks.append(fp)
@@ -337,7 +350,96 @@ func _populate(rng: RandomNumberGenerator) -> void:
 	for m in monsters:
 		stand.append(Rect2(m.position - m.footprint * 0.5, m.footprint).grow(24.0))
 	_place_breakables(rng, r, stand, blocks)
-	_place_traps(rng, r, stand, blocks)
+	if enabled:
+		_place_traps(rng, r, stand, blocks)
+
+## 只用同价或低价的射手替补。精英队伍里预算不够两名随从时，用两只便宜的小怪拆分原有名额。
+func _mix_squad(lineup: Array[String], lead: int, shooter: String) -> void:
+	var cost := MonsterDB.monster(shooter).cost
+	if lead > 0 and difficulty.tactics.orders and lineup.size() == lead + 1:
+		for spawn in def.monsters:
+			if spawn.from <= layout.depth_of(cell) and MonsterDB.monster(spawn.id).keep_distance == 0.0 \
+					and MonsterDB.monster(spawn.id).cost + cost <= points_budget():
+				lineup[lead] = spawn.id
+				lineup.append(shooter)
+				return
+	for i in range(lead, lineup.size()):
+		if MonsterDB.monster(lineup[i]).keep_distance > 0.0:
+			return
+	for i in range(lineup.size() - 1, lead - 1, -1):
+		if MonsterDB.monster(lineup[i]).cost >= cost:
+			lineup[i] = shooter
+			return
+
+## 按从入口起的广度优先顺序，两间战斗房教两种用法，随后留一间纯战斗房。
+## 固定入口、事件、精英和首领不参与轮换。清房重进不再调用 _populate。
+func _place_encounter(rng: RandomNumberGenerator, region: GameData.AreaDef, ground: Rect2, blocks: Array[Rect2], keep_out: Array[Rect2]) -> void:
+	var index := 0
+	for other: Vector2i in layout.distances_from(layout.start_cell):
+		if other == cell:
+			break
+		if other != layout.start_cell and other != layout.boss_cell and layout.room(other).kind == RoomDef.Kind.NORMAL:
+			index += 1
+	var slot := index % (region.encounters.size() + 1)
+	if slot == region.encounters.size():
+		return
+	var group := region.encounters[slot]
+	var own := _own_rng(rng, "environment")
+	var objects: Array[BreakableDef] = []
+	var footprint := Rect2()
+	var spacing := 138.0
+	if group.has("trap"):
+		footprint.size = TrapDB.trap(group.trap).size
+	else:
+		for id: String in group.props:
+			var b := BreakableDB.breakable(id)
+			var size := b.spill.size if b.spill != null else b.size
+			var area := Rect2(Vector2(objects.size() * spacing, 0.0) - size * 0.5, size)
+			footprint = area if objects.is_empty() else footprint.merge(area)
+			objects.append(b)
+	var spot := _encounter_spot(own, ground, footprint.size, keep_out)
+	if spot == Rect2():
+		return
+	blocks.append(spot)
+	if group.has("trap"):
+		var t := TrapDB.spawn(group.trap)
+		t.position = spot.position + Vector2(spot.size.x * 0.5, 0.0)
+		t.arena = arena
+		t.level = def.level
+		t.difficulty = difficulty
+		world.add_child(t)
+		traps.append(t)
+	else:
+		for i in objects.size():
+			var b := BreakableDB.spawn(objects[i].id)
+			b.position = spot.position - footprint.position + Vector2(i * spacing, 0.0) - b.size * 0.5
+			b.arena = arena
+			b.level = def.level
+			b.difficulty = difficulty
+			world.add_child(b)
+			breakables.append(b)
+
+## 以破碎后的完整范围试摆。单屏地面仅 256 深，沿上/下沿摆，并留一整条纵向可达的退路。
+func _encounter_spot(rng: RandomNumberGenerator, ground: Rect2, size: Vector2, keep_out: Array[Rect2]) -> Rect2:
+	const PASSAGE := 106.0
+	if size.y + PASSAGE > ground.size.y or size.x > ground.size.x:
+		return Rect2()
+	var doors := door_keep_outs()
+	var steps := ceili((ground.size.x - size.x) / 24.0)
+	var start := rng.randi_range(0, steps)
+	var edge := rng.randi_range(0, 1)
+	for i in steps + 1:
+		var x := ground.position.x + (ground.size.x - size.x) * float((start + i) % (steps + 1)) / maxi(1, steps)
+		for j in 2:
+			var back := j == edge
+			var y := ground.position.y if back else ground.end.y - size.y
+			var zone := Rect2(Vector2(x, y), size)
+			var passage := zone.grow_individual(0.0, 0.0 if back else PASSAGE, 0.0, PASSAGE if back else 0.0)
+			if doors.any(func(r: Rect2) -> bool: return r.intersects(zone)):
+				continue
+			keep_out.append(passage)
+			return zone
+	return Rect2()
 
 ## 一块 ground 这么大的地面上最多摆几块障碍: 按面积算, 密度和一屏的房间一样(每一屏的地面 MAX_OBSTACLES 块)
 static func _obstacle_budget(ground: Vector2) -> int:
@@ -450,14 +552,17 @@ func _scale_monster(m: Monster) -> void:
 ## 怪物表里的护盾盾值乘生命的那个倍率(Monster.scale_shields)。难度也交给怪物自己带着: 它死的时候按难度给经验和掉落的加成(见 Monster.die)。
 ## 房间刷出来的怪走 _scale_monster(这个房间的等级 / 难度); 怪召出来的小弟拿主人的等级 / 难度走这一条(Underling.call_)
 static func scale_monster(m: Monster, p_level: int, d: GameData.DifficultyDef) -> void:
-	var hp_scale := 1.0 + HP_PER_LEVEL * float(p_level - 1)
-	var damage_scale := 1.0 + DAMAGE_PER_LEVEL * float(p_level - 1)
+	# 旧档位的倍率叠在怪物等级上。新档位已给出相对同关普通的最终倍率，避免再算一遍难度加级。
+	var separate := d != null and d.boss_hp > 0.0
+	var base_level := maxi(1, p_level - d.level_bonus) if separate else p_level
+	var hp_scale := 1.0 + HP_PER_LEVEL * float(base_level - 1)
+	var damage_scale := 1.0 + DAMAGE_PER_LEVEL * float(base_level - 1)
 	if d != null:
-		hp_scale *= d.hp
+		hp_scale *= d.boss_hp if separate and m.rank == Monster.Rank.BOSS else d.hp
 		damage_scale *= d.damage
 	m.max_hp = roundi(m.max_hp * hp_scale)
 	m.scale_damage(damage_scale)
-	m.scale_level(p_level, 1.0 if d == null else d.damage)   # 写成了对的数值按这一招的等级算(任务 73): 难度的倍率照乘, 按等级加强的那一份它们不吃
+	m.scale_level(base_level, 1.0 if d == null else d.damage)   # 写成了对的数值按这一招的等级算(任务 73): 难度的倍率照乘, 按等级加强的那一份它们不吃
 	m.scale_shields(hp_scale)
 	m.difficulty = d
 

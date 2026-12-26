@@ -9,7 +9,7 @@ extends Node2D
 ##     (Room 给每个陷阱一个随机的起始相位 phase, 同一个房间里的不会一起弹)
 ##   - 状态: ARMED 待机 -> WARN 要弹了(先亮 def.warn 秒, 给人物一个信号)-> FIRE 弹着(def.active 秒, 伤人)-> 待机。
 ##     periodic 的一个周期是 def.interval 秒(待机 = interval - warn - active); pressure 的待机到有人踩上来为止, 弹完之后隔 interval 秒才重新待机
-##   - 只伤人物这一边的实体(人物 / 召唤物), 脚底的受击圆碰到范围里就算(任务 75: 圆心 = 脚底、半径 Entity.circle_radius, 踩到一点点边也算;
+##   - 写有 environment 的由 EnvironmentTrap 处理，伤害双方。其余只伤人物这一边的实体(人物 / 召唤物), 脚底的受击圆碰到范围里就算(任务 75: 圆心 = 脚底、半径 Entity.circle_radius, 踩到一点点边也算;
 ##     规则和攻击的判定是同一处——范围拼成一块 HitArea, 见 ground / _touches)、不看格、不看高度(陷阱是地上的东西); 怪不踩陷阱(和 DNF 一样)。
 ##     伤人的那一下是 Entity.take_trap_hit: 不掷命中、不暴击, 伤害按地牢的等级 / 难度算、按目标的物理防御减免, 物理护盾先从盾值里吸收(任务 54);
 ##     死了 / 起身无敌的不算, 霸体的只掉血。一次弹出里每个目标只伤一下

@@ -9,6 +9,7 @@ extends RefCounted
 ##   breakables  每种可破坏物一份, 每个:
 ##       {"id": "barrel", "shape": "barrel", "hits": 1, "size": [77, 55], "height": 126,
 ##        "body": "#7a5a36", "accent": "#3a3f4c", "blocking": true, "drop_table": "barrel"}
+##     spill       可选: 打碎时在脚下产生的环境机关 id (traps.json，必须有 environment)。
 ##     id          必填, 不能重复
 ##     name        可选: 名字(英文原文, 翻译键), 任务的目标里写"打碎几个什么"用; 不写 / 写成空的 = id。
 ##                 怪物头顶不显示它(它没有名字和血条)
@@ -127,9 +128,14 @@ static func _parse_breakable(raw: Dictionary) -> BreakableDef:
 		_fail("可破坏物 '%s': id 重复了, 这一种不要了" % id)
 		return null
 	var where := "可破坏物 '%s'" % id
-	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name", "visual", "hurt_radius"], where)
+	_check_keys(raw, ["id", "shape", "hits", "size", "height", "blocking", "body", "accent", "drop_table", "name", "visual", "hurt_radius", "spill"], where)
 	var d := BreakableDef.new()
 	d.id = id
+	if raw.has("spill"):
+		d.spill = TrapDB.trap(str(raw.spill))
+		if d.spill == null or d.spill.environment == "":
+			_fail("%s 的 spill 需要一个有效的环境机关" % where)
+			d.spill = null
 	d.display_name = id
 	if raw.has("name"):
 		if raw["name"] is String and raw["name"] != "":

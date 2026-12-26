@@ -2215,7 +2215,7 @@ func _test_ailment_kinds_rules() -> void:
 	await _drop(main)
 	AilmentDB._reset()
 	AilmentDB.ensure_loaded()
-	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 14 and TrapDB.ids() == ["spike_trap", "needle_trap"], "AILMENT KINDS RULES: the real ailment / trap tables are back after the probes")
+	_check(AilmentDB.errors.is_empty() and AilmentDB.ids().size() == 14 and TrapDB.ids() == ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast"], "AILMENT KINDS RULES: the real ailment / trap tables are back after the probes")
 
 ## 异常状态的更多种类和叠加层数(任务 83)的界面: 层数(怪物头顶的名字后面、人物状态条图标的角上、StatusIcons.layers_text)、人物的姿势一行多三种、中招飘名字、
 ## 失明的遮罩(垫在 HUD 最底下、跟着人物走)、提示框里异常状态那一行带着它改什么、中文

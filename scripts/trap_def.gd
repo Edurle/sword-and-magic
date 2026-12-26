@@ -9,6 +9,14 @@ const TRIGGER_NAMES := ["periodic", "pressure"]
 ## 画面的三个状态(配置里 visual 的键): armed 待机 / warn 要弹了 / fire 弹着
 const STATES := ["armed", "warn", "fire"]
 
+## 环境机关使用同一套摆位与注册，范围是落在 size 中的椭圆，命中双方。
+const ELEMENTS := ["poison", "lava", "oil", "burn", "blast"]
+var environment := ""
+var pulse := 0.0   ## 间隔秒数；0 只在发作时判定一次
+var enemy_hp := 0.0   ## 对小怪每跳扣最大生命的百分之几
+var slow := 0.0   ## 踩在油上时的减速比例
+var ignites := ""   ## 油迹点着之后换成的机关
+
 var id := ""
 ## 名字(英文原文, 翻译键; 调试绘制里写着它), 不写 = id
 var display_name := ""
