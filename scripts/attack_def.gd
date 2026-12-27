@@ -68,6 +68,13 @@ enum Element { NONE, FIRE, ICE, LIGHT, DARK }
 @export var aim_gain := 0
 ## 追空专用凝神。命中已浮空的无盾目标才结算，使用单次脉冲的 aim_paid 去重。
 var air_aim := 0
+## 同一施放的原始各段共用的项链触发记录，换装失效，不存入资源模板。
+var necklace_cast: Dictionary = {}
+## 衍生震波不参与项链与流派起手。原招同一施放的所有判定共用一次连携机会。
+var branch := false
+var pull_to_owner := false
+var path_cast: Dictionary = {}
+var afterwave: Dictionary = {}
 ## 判定生效期间的水平速度，负数后撤
 @export var lunge := 0.0
 ## 出这一下的时候是不是霸体(配置里的 armor): 打到一半挨打不丢动作、不硬直、不击退(见 Entity.has_super_armor / take_hit)。

@@ -300,3 +300,69 @@ Set technique,套装战技
 Newest sigil,最新的纹章
 Activates,激活套装战技
 Disables,失去套装战技
+The rift widens and draws from both lanes.,裂缝横跨更宽的纵深，卷入两侧敌人。
+Split the ground three times in a line.,斧刃向前劈出三段递进的地裂。
+"Rush 216 px through the pack, swinging on both sides.",双向抡斧向前冲过敌群，全程随身判定。
+Carry two lifting tremors as you chase.,挑起敌人后，带着两轮浮空地震追击。
+Iron Tide,铁潮
+Reel distant foes in with three collapsing fissures.,裂隙由远及近，三次把敌人拖回斧下。
+Slam all around you and launch instead of pushing away.,震地范围扩大，改为向上击飞身边的敌人。
+Peakbreaker,崩山
+Advance 184 px behind a lifting axe.,逆挑向前突进，沿途挑飞轻敌。
+Carry the fault with you. Each pulse drags foes inward.,地震跟随脚步移动，每一震都向自身聚敌。
+Mark enemies in a three-way fan.,三路散射，贯穿并标记整片敌阵。
+Fire two piercing fans. Each volley hits each foe once.,连续两轮扇射，末轮引爆哨记。每轮对同一敌人只判一次。
+Advance 174 px and scoop foes into the air.,贴地突进挑飞，带着敌人向前压。
+An enlarged updraft launches the pack again.,追击范围扩大，再次挑飞目标，接续空中连击。
+Waylayer,伏羽
+Leave a pair of snares on the retreat path.,后退时留下两道风绳，把追兵拢在一起。
+The arrow turns back after half a lane. Aim pays once.,箭矢中途折返，去回各命中一次，凝神只回一次。
+Stormcaller,穿云
+"Pierce out and back, renewing marks on the return.",鸣镝回旋贯穿，回程再次施加哨记。
+Send a line of three arrow showers far beyond the target.,箭雨向远处推进三次，压制纵列后排。
+A wider magnetic well drags the flanks into the firing line.,扩大磁场，吸住更远的敌人，收拢到射线上。
+Shoot three fans. The last plants rivets across the formation.,三轮扇形铆钉覆盖纵深，末轮向多名敌人施加灼钉。
+Drive both pistons 196 px forward through the pack.,活塞连拳向前推进，沿途连打。
+Vent into a pursuing saw that cuts three times.,泄压后锯轮随身旋转，连续切割追兵三次。
+Scrap Mill,绞盘
+A returning steam shell pierces on both passes.,汽弹化作回旋炮弹，来回贯穿。
+Launch the saw ahead. It stays put and pulls enemies in.,将飞轮投到前方驻留，持续绞住敌群。
+Arc Driver,雷轨
+Send three electric shocks down the lane.,压炉拳沿直线轰出三道电磁冲击。
+"Piercing rivets reverse course, hitting once on each pass.",三枚铆钉改为贯穿回旋，去回各可命中一次。
+Send two magic circles forward after the second strike.,末击向前延伸两重魔法阵。
+The lance returns with the same element. No second cost.,长枪带着原属性折返再击，不再消耗纹章。
+Spread each element across three lanes. Still grants two sigils.,光暗双星各自散射三路，仍只写入光暗各一枚。
+Three starfalls propagate beyond the original spell.,爆发后星阵向前依次落下三次，延伸至后排。
+Sun Prism,棱日
+Triple the spread and double the range. Gain just one Fire sigil.,火球扩散三路，射程翻倍，只写入一枚火纹章。
+Spend one sigil to fan three matching lances.,一枚纹章化作三路同属性贯穿长枪。
+Moon Veil,月幕
+The light and dark bolts sweep back through the line.,光暗双弹各自折返，来回贯穿。
+Retreat inside a storm that pulls three times.,后撤时展开随身法阵，三次牵引敌人。
+%s · %s ready,%s · 接 %s
+%s · %s −%s s,%s · %s 冷却 −%s 秒
+"Opener · hit, then land %s within 5s.",起手 · 命中后 5 秒内接%s。
+Follow %s within 5s to refund half its cooldown.,在%s命中后 5 秒内击中，返还其一半冷却。
+Constellation Pendant,连星坠
+Hit with 3 different class skills in 5s to cut the first cooldown by 6s.,5 秒内用 3 种不同的职业技能命中，首招冷却缩短 6 秒。
+Riposte Pendant,回锋坠
+Land a basic attack within 4s of a skill hit to restore 10% MP and cut its cooldown by 3s. Once per cast.,技能命中后 4 秒内普攻命中，回复 10% 最大 MP，该技能冷却缩短 3 秒。每次施放限一次。
+Tremor Pendant,震心坠
+The first hit of a skill triggers a neutral shockwave under the target. 4s cooldown.,技能首次命中，在目标脚下引发无属性爆震。冷却 4 秒。
+Stars  %s/3,连星  %s/3
+Riposte · Strike now,回锋 · 接普攻
+%s  −%s s,%s  −%s 秒
+Active build · %s,当前流派 · %s
+Build · %s,流派 · %s
+Missing · %s,缺少 · %s
+Click to equip both pieces,点击切换辅助装备与戒指
+Cannot switch builds right now,暂时无法切换流派
+Hit in order within 5s to refund half the first cooldown.,5 秒内依次击中无盾敌人，返还起手技能一半冷却。
+Project five saw pulses. No heat on cast. Best at 80 heat.,前方锯阵持续五击，施放不升温。保持 80 温度打出高伤害。
+The final rivet slows enemies for 3s on both passes.,末枚铆钉来回均可使敌人减速 3 秒。
+Mark every enemy on both passes. Physical defense falls for 4s.,穿透并折返，沿途施加哨记，降低物理防御 4 秒。
+Each volley grants one Fire sigil. Fire may ignite foes.,每次施放获得一枚火纹章。火球有几率引燃敌人。
+Launch nearby foes. Use it under armor to recover from Weakness.,环形冲击挑飞身边敌人。虚弱时借霸体加快恢复。
+Each pass deals 72% of base damage.,往返各造成原伤害的 72%。
+Off hotbar,未上栏

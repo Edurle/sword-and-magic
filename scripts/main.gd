@@ -158,6 +158,8 @@ func _ready() -> void:
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.countered.connect(_on_countered)
 	game.player.drive_landed.connect(_on_drive_landed)
+	game.player.arts.feedback.connect(_on_build_feedback)
+	game.player.necklace_triggered.connect(func(msg: String) -> void: _show_will_gain(msg, -48))
 	var charge := AxeCharge.new()
 	charge.z_index = 2
 	game.player.add_child(charge)
@@ -635,10 +637,21 @@ func _on_countered(phase: Player.Phase, amount: float) -> void:
 		text = I18n.f("Counter  ·  Weakness -%s s", [amount_text])
 	_show_will_gain(text)
 
-func _show_will_gain(text: String) -> void:
+func _on_build_feedback(text: String) -> void:
 	var p := game.player
 	var screen := game.camera.view_rect()
-	var pos := p.global_position + Vector2(-p.facing * 164, -106)
+	var pos := p.global_position + Vector2(p.facing * 110, -286)
+	pos.x = clampf(pos.x, screen.position.x + 165, screen.end.x - 165)
+	pos.y = maxf(screen.position.y + 106, pos.y)
+	var tag := FloatingText.spawn(fx_layer, pos, text, Color("8affd6"), 20)
+	tag.ribbon = true
+	tag.z_index = 2
+	tag.life = 0.86
+
+func _show_will_gain(text: String, offset := 0) -> void:
+	var p := game.player
+	var screen := game.camera.view_rect()
+	var pos := p.global_position + Vector2(-p.facing * 164, -106 + offset)
 	pos.x = clampf(pos.x, screen.position.x + 130, screen.end.x - 130)
 	var note := FloatingText.spawn(fx_layer, pos, text, UiKit.KEY, 24)
 	note.z_index = 2

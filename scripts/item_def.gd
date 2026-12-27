@@ -19,6 +19,8 @@ var monster_drop := true
 ## 职业契合只限制战技。基础属性仍按普通装备计算，技能与职业的交叉校验见 GearArts。
 var attune := ""
 var technique: Dictionary = {}
+## 通用项链的连招奖励，只在装备生效时由 Necklace 使用。
+var necklace: Dictionary = {}
 ## 图标的资源路径。没写图标、写了掉落图(drop)的 = 从掉落图上裁一块(Art.icon_key: 路径 + # + 裁哪儿), 见 ItemDB
 var icon := ""
 ## 掉落图(任务 44): 掉在地上 / 扔在地上的时候摆的那张图, 按原尺寸、底边对着脚底; 空 = 地上摆的还是图标

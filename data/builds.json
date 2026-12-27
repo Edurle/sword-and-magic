@@ -1,0 +1,68 @@
+{
+	"paths": [
+		{"id": "fault", "name": "Faultbreaker", "support": "fault_focus", "ring": "fault_ring", "moves": [
+			{"skill": "searing_ground", "pattern": "basin", "desc": "The rift widens and draws from both lanes.", "scale": 1.39},
+			{"skill": "flame_slash", "pattern": "wave", "desc": "Split the ground three times in a line.", "art": "searing_ground", "reach": 115, "step": 184, "beats": 3, "damage": 34}
+		]},
+		{"id": "fervor", "name": "Red Banner", "support": "fervor_focus", "ring": "fervor_ring", "moves": [
+			{"skill": "axe_wheel", "pattern": "rush", "desc": "Rush 216 px through the pack, swinging on both sides.", "distance": 216},
+			{"skill": "sky_splitter", "pattern": "orbit", "desc": "Carry two lifting tremors as you chase.", "art": "searing_ground", "beats": 2, "damage": 32, "lift": 655}
+		]},
+		{"id": "fault_fervor", "name": "Iron Tide", "support": "fault_focus", "ring": "fervor_ring", "moves": [
+			{"skill": "moon_hook", "pattern": "wave", "desc": "Reel distant foes in with three collapsing fissures.", "art": "searing_ground", "reach": 505, "step": -189, "beats": 3, "damage": 23, "pull": 1080},
+			{"skill": "plant_axe", "pattern": "sweep", "desc": "Slam all around you and launch instead of pushing away.", "attuned_desc": "Launch nearby foes. Use it under armor to recover from Weakness.", "reach": 306, "depth": 109, "lift": 920}
+		]},
+		{"id": "fervor_fault", "name": "Peakbreaker", "support": "fervor_focus", "ring": "fault_ring", "moves": [
+			{"skill": "sky_splitter", "pattern": "rush", "desc": "Advance 184 px behind a lifting axe.", "distance": 184},
+			{"skill": "searing_ground", "pattern": "orbit", "desc": "Carry the fault with you. Each pulse drags foes inward.", "pull": 685}
+		]},
+		{"id": "kestrel", "name": "Kestrel", "support": "kestrel_focus", "ring": "kestrel_ring", "moves": [
+			{"skill": "whistling_arrow", "pattern": "fan", "desc": "Mark enemies in a three-way fan.", "slope": 0.24},
+			{"skill": "twin_fang", "pattern": "fan", "desc": "Fire two piercing fans. Each volley hits each foe once.", "slope": 0.24}
+		]},
+		{"id": "quiver", "name": "Sky Hunter", "support": "quiver_focus", "ring": "quiver_ring", "moves": [
+			{"skill": "hawk_rise", "pattern": "rush", "desc": "Advance 174 px and scoop foes into the air.", "distance": 174},
+			{"skill": "wind_hunt", "pattern": "geyser", "desc": "An enlarged updraft launches the pack again.", "scale": 1.42, "lift": 825}
+		]},
+		{"id": "kestrel_quiver", "name": "Waylayer", "support": "kestrel_focus", "ring": "quiver_ring", "moves": [
+			{"skill": "reed_step", "pattern": "wave", "desc": "Leave a pair of snares on the retreat path.", "art": "wind_snare", "reach": 190, "step": -175, "beats": 2, "damage": 38, "pull": 680},
+			{"skill": "pin_feather", "pattern": "return", "desc": "The arrow turns back after half a lane. Aim pays once.", "range": 585}
+		]},
+		{"id": "quiver_kestrel", "name": "Stormcaller", "support": "quiver_focus", "ring": "kestrel_ring", "moves": [
+			{"skill": "whistling_arrow", "pattern": "return", "desc": "Pierce out and back, renewing marks on the return.", "attuned_desc": "Mark every enemy on both passes. Physical defense falls for 4s.", "range": 605},
+			{"skill": "wind_hunt", "pattern": "wave", "desc": "Send a line of three arrow showers far beyond the target.", "art": "canopy_rain", "reach": 350, "step": 175, "beats": 3, "damage": 24}
+		]},
+		{"id": "governor", "name": "Steady Pressure", "support": "governor_focus", "ring": "governor_ring", "moves": [
+			{"skill": "magnet_core", "pattern": "basin", "desc": "A wider magnetic well drags the flanks into the firing line.", "scale": 1.6},
+			{"skill": "rivet_salvo", "pattern": "fan", "desc": "Shoot three fans. The last plants rivets across the formation.", "slope": 0.27}
+		]},
+		{"id": "furnace", "name": "Rekindled", "support": "furnace_focus", "ring": "furnace_ring", "moves": [
+			{"skill": "stoke", "pattern": "rush", "desc": "Drive both pistons 196 px forward through the pack.", "distance": 196},
+			{"skill": "emergency_brake", "pattern": "orbit", "desc": "Vent into a pursuing saw that cuts three times.", "art": "flywheel", "beats": 3, "damage": 24, "pull": 550}
+		]},
+		{"id": "governor_furnace", "name": "Scrap Mill", "support": "governor_focus", "ring": "furnace_ring", "moves": [
+			{"skill": "flywheel", "pattern": "anchor", "desc": "Launch the saw ahead. It stays put and pulls enemies in.", "attuned_desc": "Project five saw pulses. No heat on cast. Best at 80 heat.", "reach": 350, "pull": 820},
+			{"skill": "steam_bolt", "pattern": "return", "desc": "A returning steam shell pierces on both passes.", "range": 548, "art": "pressure_cannon"}
+		]},
+		{"id": "furnace_governor", "name": "Arc Driver", "support": "furnace_focus", "ring": "governor_ring", "moves": [
+			{"skill": "stoke", "pattern": "wave", "desc": "Send three electric shocks down the lane.", "art": "magnet_core", "reach": 198, "step": 185, "beats": 3, "damage": 36},
+			{"skill": "rivet_salvo", "pattern": "return", "desc": "Piercing rivets reverse course, hitting once on each pass.", "attuned_desc": "The final rivet slows enemies for 3s on both passes.", "range": 594}
+		]},
+		{"id": "inkwell", "name": "Mirror Ink", "support": "inkwell_focus", "ring": "inkwell_ring", "moves": [
+			{"skill": "rimefire", "pattern": "wave", "desc": "Send two magic circles forward after the second strike.", "art": "sigil_burst", "reach": 249, "step": 225, "beats": 2, "damage": 33},
+			{"skill": "rune_lance", "pattern": "return", "desc": "The lance returns with the same element. No second cost.", "range": 560}
+		]},
+		{"id": "orrery", "name": "Returning Star", "support": "orrery_focus", "ring": "orrery_ring", "moves": [
+			{"skill": "eclipse_pair", "pattern": "fan", "desc": "Spread each element across three lanes. Still grants two sigils.", "slope": 0.22},
+			{"skill": "sigil_burst", "pattern": "wave", "desc": "Three starfalls propagate beyond the original spell.", "art": "sigil_burst", "reach": 200, "step": 204, "beats": 3, "damage": 19}
+		]},
+		{"id": "inkwell_orrery", "name": "Sun Prism", "support": "inkwell_focus", "ring": "orrery_ring", "moves": [
+			{"skill": "fire_ball", "pattern": "fan", "desc": "Triple the spread and double the range. Gain just one Fire sigil.", "attuned_desc": "Each volley grants one Fire sigil. Fire may ignite foes.", "slope": 0.3, "art": "ember_bolt", "range": 548},
+			{"skill": "rune_lance", "pattern": "fan", "desc": "Spend one sigil to fan three matching lances.", "slope": 0.24}
+		]},
+		{"id": "orrery_inkwell", "name": "Moon Veil", "support": "orrery_focus", "ring": "inkwell_ring", "moves": [
+			{"skill": "eclipse_pair", "pattern": "return", "desc": "The light and dark bolts sweep back through the line.", "range": 570},
+			{"skill": "ink_skip", "pattern": "orbit", "desc": "Retreat inside a storm that pulls three times.", "art": "thunder_orbit", "beats": 3, "damage": 33, "pull": 740}
+		]}
+	]
+}

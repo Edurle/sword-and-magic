@@ -230,6 +230,7 @@ func _process(delta: float) -> void:
 		if player.can_link(view.skill):
 			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
 		view.link_state = state
+		view.build_window = player.arts.window(player) if view.build_step == 2 else 0.0
 		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))
 		view.recovering = player.is_weakened() and view.skill.drive.has("recover")
 		var now := maxi(view.rank, 1)
@@ -461,6 +462,7 @@ func _refresh() -> void:
 	# 拖动: 来源格子变淡, 影子格子跟着鼠标(只能拖技能树里学了的活动技能和技能栏里的格子)
 	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
 	for view in _tree.all_slots() + _bar_views:
+		view.build_step = player.arts.step(view.skill.id) if view.skill != null else 0
 		view.attuned = view.skill != null and player.arts.linked(view.skill.id)
 		view.held = dragging and view == _drag
 	_ghost.visible = dragging
@@ -697,10 +699,22 @@ func _show_tooltip(view: SkillSlot) -> void:
 	# 保留连招线索，但不再提示首敌停弹、旧纹章优先或原始升温值。
 	var alternate := player.arts.value(def.id, "pierce") > 0 or player.arts.value(def.id, "newest") > 0 or player.arts.value(def.id, "heat") != 0
 	var summary := def.attuned_desc if alternate and not def.attuned_desc.is_empty() else def.desc
-	_tt_desc.text = I18n.t(form.get("desc", summary))
+	var order := player.arts.step(def.id)
+	var variant: Dictionary = player.arts.path.moves[order - 1] if order else {}
+	_tt_desc.text = I18n.t(form.get("desc", variant.get("attuned_desc", summary)))
+	if variant.get("pattern") == "return":
+		_tt_desc.text += " " + I18n.t("Each pass deals 72% of base damage.")
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
 	var effects := player.arts.notes(def.id)
+	if order > 0:
+		var peer: String = player.arts.path.moves[2 - order].skill
+		var key := book.slot_of(peer)
+		var label := ("[" + SkillDB.slot_key(key) + "] " if key >= 0 else "") + I18n.t(SkillDB.skill(peer).display_name)
+		if order == 1:
+			effects.append(I18n.f("Opener · hit, then land %s within 5s.", [label]))
+		else:
+			effects.append(I18n.f("Follow %s within 5s to refund half its cooldown.", [label]))
 	_tt_arts.text = "\n".join(effects)
 	_tt_arts.visible = not effects.is_empty()
 	_tt_desc.visible = _tt_desc.text != ""
@@ -750,6 +764,13 @@ func hide_tooltip() -> void:
 
 ## 提示框跟着鼠标, 贴边时翻到另一侧、不去压窗口带的最下面(见 UiKit.place_tooltip)
 func _place_tooltip() -> void:
+	if _tt_arts.visible:
+		if _tooltip.size.y > _tooltip.get_combined_minimum_size().y + 1.0:
+			_tooltip.reset_size()
+		var room := get_viewport().get_visible_rect().size - Vector2(10, UiKit.WINDOW_BOTTOM + 12)
+		_tooltip.scale = Vector2.ONE * minf(1.0, room.y / maxf(1.0, _tooltip.size.y))
+	else:
+		_tooltip.scale = Vector2.ONE
 	UiKit.place_tooltip(_tooltip, _mouse)
 
 # ---------------------------------------------------------------- 构建

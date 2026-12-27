@@ -156,6 +156,9 @@
 		"magic_shield": {"sheet": "spell_icons", "rect": [1126, 846, 272, 272]}
 	},
 	"loot_icons": {
+		"constellation_chain": {"sheet": "loot_chains", "rect": [3, 3, 192, 192]},
+		"riposte_chain": {"sheet": "loot_chains", "rect": [201, 3, 192, 192]},
+		"tremor_chain": {"sheet": "loot_chains", "rect": [399, 3, 192, 192]},
 		"bell_axe": {"sheet": "loot_forge", "rect": [3, 3, 192, 192]},
 		"grove_bow": {"sheet": "loot_forge", "rect": [201, 3, 192, 192]},
 		"brass_gauntlet": {"sheet": "loot_forge", "rect": [399, 3, 192, 192]},
@@ -282,6 +285,7 @@
 		"counters": "res://assets/atlas/counters.png",
 		"loot_guild": "res://assets/atlas/loot_guild.png",
 		"loot_forge": "res://assets/atlas/loot_forge.png",
+		"loot_chains": "res://assets/atlas/loot_chains.png",
 		"loot_gale": "res://assets/atlas/loot_gale.png",
 		"loot_relics": "res://assets/atlas/loot_relics.png",
 		"loot_stores": "res://assets/atlas/loot_stores.png",

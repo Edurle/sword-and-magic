@@ -22,6 +22,9 @@ extends RefCounted
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
 ##     attune / technique 装备契合的职业和技能效果。technique = {skills: 技能 id 数组, kind: 效果, value: 数值}。
 ##            套装也能写 technique 与 desc，集齐全部不同部位才生效。具体效果与技能限制见 GearArts。
+##     necklace 通用项链。stars 要求 3 种不同职业技能在 window 秒内命中，首招冷却缩短 cut 秒。
+##            riposte 技能命中后 window 秒内普攻命中，回最大法力的 mana%，技能冷却缩短 cut 秒。
+##            tremor 首次技能命中时在目标处触发一拍爆震，cooldown 秒冷却、damage 为基础伤害、radius 为椭圆半径、fx 为非循环图集。
 ##     set / durability 可选(只有装备): 所属的套装(sets 里的 id)/ 最多多少耐久(盖掉部位的默认值)
 ##     attack_element 可选(只有装备, 任务 82; 和 DNF 的武器附魔 / 自带属性的武器一个意思): 属性攻击——"fire" 或者几种的数组(ItemDB.ELEMENTS 里的 id)。
 ##            穿着(没磨损)的时候人物的攻击都带上这些属性: 普攻和没写属性的技能因此吃属强, 自带属性的技能和它并在一起(见 Entity.attack_elements)
@@ -145,7 +148,7 @@ const RANK_EPIC := 4
 const TYPE_IDS := ["equipment", "consumable", "material"]
 ## 道具条目上能写的字段(拼错的字段名报出来, 不悄悄忽略, 见 _check_keys): 三种道具都能写的, 加上装备 / 消耗品各自能写的(材料只有前一种)
 const ITEM_KEYS := ["id", "name", "type", "rarity", "icon", "desc", "price", "cooldown", "drop", "icon_crop", "sound", "max_stack"]
-const EQUIPMENT_KEYS := ["slot", "level", "stats", "set", "durability", "spine", "shield", "attack_element", "monster_drop", "attune", "technique"]
+const EQUIPMENT_KEYS := ["slot", "level", "stats", "set", "durability", "spine", "shield", "attack_element", "monster_drop", "attune", "technique", "necklace"]
 const CONSUMABLE_KEYS := ["effect"]
 const TYPE_NAMES := ["Equipment", "Consumable", "Material"]
 const PATH := "res://data/items.json"
@@ -435,6 +438,35 @@ static func _parse_set(raw: Dictionary) -> ItemSet:
 		set.bonuses.append({"pieces": last, "stats": parsed})
 	return set if not set.bonuses.is_empty() else null
 
+## 失效规则整条忽略，装备自己的静态属性保留。
+static func _necklace(raw: Variant, where: String) -> Dictionary:
+	where += ".necklace"
+	var keys := {"stars": ["window", "cut"], "riposte": ["window", "cut", "mana"], "tremor": ["cooldown", "damage"]}
+	if not raw is Dictionary or not keys.has(raw.get("kind")):
+		_fail(where + " 需要有效的 kind")
+		return {}
+	var before := errors.size()
+	var tremor: bool = raw.kind == "tremor"
+	_check_keys(raw, keys[raw.kind] + (["kind", "radius", "fx"] if tremor else ["kind"]), where)
+	var rule := {"kind": raw.kind}
+	for k: String in keys[raw.kind]:
+		if not whole_number(raw.get(k), 1) or (k == "mana" and raw[k] > 100):
+			_fail(where + "." + k + " 必须是正整数，回复比例不能超过 100")
+		else:
+			rule[k] = int(raw[k])
+	if tremor:
+		var r: Variant = raw.get("radius")
+		if not r is Array or r.size() != 2 or not whole_number(r[0], 1) or not whole_number(r[1], 1):
+			_fail(where + " 需要两个正整数半径")
+		else:
+			rule.radius = Vector2(r[0], r[1])
+		var fx := FxDB.resolve(raw.get("fx"), where, _fail)
+		if fx.get("kind") != "sheet" or fx.loop or fx.fps <= 0:
+			_fail(where + " 需要非循环图集")
+		else:
+			rule.fx = fx
+	return rule if before == errors.size() else {}
+
 ## 读一个道具。set_ids = 已经读进来的套装(id -> ItemSet): 道具的 set 指过去的那个要把这件道具记进去; 不传 = 没有套装可用
 static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 	var def := ItemDef.new()
@@ -497,6 +529,11 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 					def.attune = owner
 					def.technique = _technique(raw.get("technique"), def.desc, where)
 			def.slot = str(raw.get("slot", ""))
+			if raw.has("necklace"):
+				if def.slot != "necklace" or raw.has("attune") or raw.has("technique"):
+					_fail(where + ".necklace 只能给通用项链")
+				else:
+					def.necklace = _necklace(raw.necklace, where)
 			if _find_slot(def.slot).is_empty():
 				_fail("%s: 装备的 slot 要是 slots 里的一个: '%s'" % [where, def.slot])
 			if whole_number(raw.get("level"), 1):

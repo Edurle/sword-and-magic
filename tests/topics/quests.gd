@@ -651,9 +651,10 @@ func _test_shop_ui() -> void:
 	var smith := _npc_of(west, "Blacksmith")
 	player.global_position = smith.global_position + Vector2(70.0, 50.0)
 	await _step(2)
-	_check(smith.is_keeper() and game.open_shop("forge") and shop_ui.title_text() == "Forge" and shop_ui.row_count() == 10 and shop_ui.row(0).def.id == "training_sword"
-		and shop_ui.row(9).def.id == "amp_book",
-		"SHOP: the blacksmith of West Lane keeps the forge, which sells the blacksmith's gear and, since task 84, the two protection tickets and the amplify book")
+	_check(smith.is_keeper() and game.open_shop("forge") and shop_ui.title_text() == "Forge" and shop_ui.row_count() == 13 and shop_ui.row(0).def.id == "training_sword"
+		and shop_ui.row(9).def.id == "amp_book" and shop_ui.row(10).def.id == "constellation_chain"
+		and shop_ui.row(11).def.id == "riposte_chain" and shop_ui.row(12).def.id == "tremor_chain",
+		"SHOP: the blacksmith of West Lane keeps the forge, which sells gear, two protection tickets, the amplify book and all three pendants")
 	await _step(2)
 	_check(shop_ui.is_open() and game.shop != null and game.shop.id == "forge", "SHOP: it stays open next to its own shopkeeper")
 	await _mouse_click(shop_ui.tab_button(2).get_global_rect().get_center())

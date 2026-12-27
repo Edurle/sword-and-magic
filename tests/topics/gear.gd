@@ -68,7 +68,7 @@ func _test_forge_config() -> void:
 	var goods: Array = forge.goods.map(func(g: Dictionary) -> String: return str(g["id"]))
 	_check(ItemDB.item("forge_ticket").type == ItemDef.Type.MATERIAL and ItemDB.item("amp_ticket").type == ItemDef.Type.MATERIAL and book.type == ItemDef.Type.CONSUMABLE
 		and book.effect == {"amplify": "str"} and ItemDB.describe_effect(book.effect) == "Red letter: Strength" and ItemDB.describe_effect({"amplify": "vit"}) == "Red letter: Vitality"
-		and book.display_name == "Amplify Book" and goods.size() == 10 and goods.slice(7) == ["forge_ticket", "amp_ticket", "amp_book"] and forge.offers("enhance"),
+		and book.display_name == "Amplify Book" and goods.size() == 13 and goods.slice(7) == ["forge_ticket", "amp_ticket", "amp_book", "constellation_chain", "riposte_chain", "tremor_chain"] and forge.offers("enhance"),
 		"FORGE CONFIG: three test items - a Reinforce Protection Ticket and an Amplify Protection Ticket (materials) and an Amplify Book (a consumable whose effect names the attribute) - are sold at the forge")
 
 	# ---- 写法与校验(喂一份小的): ticket 里没写的键照这一步自己的; ticket 只能写 fail / by、至少一样; 写了 ticket 的那一步要配了保护券才用得上;
@@ -149,7 +149,7 @@ func _test_forge_config() -> void:
 		"ITEM VALIDATION: an amplify book names one of the four attributes; another name or a number is reported and leaves the book without its effect  %s" % str(ibad))
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 107 and ItemDB.item("amp_book").effect == {"amplify": "str"}, "ITEM VALIDATION: the real items load again after the broken ones")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 110 and ItemDB.item("amp_book").effect == {"amplify": "str"}, "ITEM VALIDATION: the real items load again after the broken ones")
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 83)
 	var capture_broken: String = _capture_compiles()

@@ -37,7 +37,10 @@
 				{ "id": "iron_bracer" },
 				{ "id": "forge_ticket" },
 				{ "id": "amp_ticket" },
-				{ "id": "amp_book" }
+				{ "id": "amp_book" },
+				{ "id": "constellation_chain" },
+				{ "id": "riposte_chain" },
+				{ "id": "tremor_chain" }
 			]
 		},
 		{

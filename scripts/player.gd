@@ -92,6 +92,8 @@ signal skill_cast(def: SkillDef, rank: int, healed: int)
 signal skill_failed(def: SkillDef, reason: String)
 ## 用指令放的技能回了一点 MP(飘字用): amount = 实际回了多少
 signal mp_refunded(amount: int)
+## 通用项链触发时的进度、接招提示或结果，已翻译。
+signal necklace_triggered(text: String)
 ## 得到了 SP(升级的时候; 开局那一份不算)
 signal sp_gained(amount: int)
 ## 得到了经验: amount = 实际加了多少(等级差已经算过)
@@ -230,6 +232,8 @@ var _buffs: Dictionary = {}
 var _sigils: Array[Dictionary] = []
 ## 战技随换装、损坏、修复、转职和读档刷新。已生成的判定和战意回报取出手时的状态。
 var arts := GearArts.new()
+## 通用项链与职业战技分别判定，只认本次施放首次有效命中。
+var necklace := Necklace.new()
 var _drive_values: Dictionary = {}
 ## 召出来的召唤物, 按召出来的先后(Summon); 到时间 / 死了的留在里面, 用的时候跳过
 var _summons: Array[Summon] = []
@@ -419,6 +423,7 @@ func _tick_behavior(_delta: float) -> void:
 ## HP MAX 变多少, 当前 HP 就跟着变多少(穿上有 HP 加成的装备等于回一点血; 脱下来不会低于 1); MP 同理。
 func _refresh_stats() -> void:
 	arts.rebuild(inventory, class_id)
+	necklace.refresh(inventory, class_id)
 	var s := inventory.stat_totals()
 	_add_stats(s, skills.passive_stats())
 	_add_stats(s, traits.stats())
@@ -785,6 +790,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 				if not segment.fx.is_empty():
 					segment.fx = segment.fx.duplicate()
 					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
+		arts.prepare(motion)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -793,6 +799,8 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 			"hover": def.air == SkillDef.AIR_HOVER, "land": def.air == SkillDef.AIR_LAND, "cancel_from": def.cancel_from / speed,
 			"cast_time": def.cast_time / speed, "cast_armor": def.cast_armor,
 		})
+	if def.type == SkillDef.Type.ATTACK:
+		necklace.begin(self, def, motion)
 	if canceling:
 		# 强制: 普攻剩下的动作不要了(按着的左右方向决定技能朝哪边), 这一帧就换成技能的动作
 		_face_input()
@@ -876,6 +884,8 @@ func _release(seg: AttackDef) -> void:
 			seg.steady = int(_special_gain.get("basic", 0)) + (seg.steady if _steady_time >= STEADY_TIME else 0)
 	if seg.kind != AttackDef.Kind.SUMMON:
 		super(seg)   # 飞行物 / 持续区域
+		if not seg.afterwave.is_empty():
+			BuildMotion.release(self, seg)
 		return
 	var world := get_parent()
 	if world == null:
@@ -1015,6 +1025,7 @@ func _sync_gauge() -> void:
 
 ## 特殊能力条清零(重生 / 换职业 / 读档): 过热 / 渴战 / 虚弱也一并退了, 不报; 魔法纹章也一并清掉。渴战 / 虚弱改过的攻速 / 移速跟着回去
 func _empty_special() -> void:
+	arts.clear_chain()
 	var in_phase := _phase != Phase.NONE
 	_overheat_left = 0.0
 	_phase = Phase.NONE
@@ -1288,8 +1299,9 @@ func _tick_special(delta: float) -> void:
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
 		inventory.wear("attack")
+		necklace.landed(self, target, hitbox.def, damage)
 		# 肩撞贴着人起手时刹住，不穿到身后。远处碰到的目标仍会被推着往前。
-		if attack_def == hitbox.def and attack_def.kind == AttackDef.Kind.MELEE and attack_def.follow:
+		if attack_def == hitbox.def and attack_def.kind == AttackDef.Kind.MELEE and attack_def.follow and not attack_def.path_cast.get("rush", false):
 			if (target.global_position.x - global_position.x) * facing < attack_def.box.end.x:
 				_lunging = false
 		_drink(damage)
@@ -1536,7 +1548,9 @@ func _link_ready(def: SkillDef) -> bool:
 	if is_airborne() or attack_def.skill == "" or attack_time + LINK_WINDOW < attack_def.cancel_from:
 		return false
 	var source := SkillDB.skill(attack_def.skill)
-	return source != null and def.id in source.links and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
+	# 流派起手也能在原技能的安全取消点接入指定追击。
+	var path_link: bool = arts.step(attack_def.skill) == 1 and arts.step(def.id) == 2 and attack_def.path_cast.get("generation", -1) == arts.generation()
+	return source != null and (def.id in source.links or path_link) and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
 
 ## 快捷栏的接技提示。指令可放栏外技能，按键放的则始终核对原栏位。
 func can_link(def: SkillDef) -> bool:
@@ -2052,6 +2066,7 @@ func _sync_dash_anim() -> void:
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
+	necklace.clear_links()
 	_axe_tap = null
 	_axe_blow = null
 	_axe_link = null

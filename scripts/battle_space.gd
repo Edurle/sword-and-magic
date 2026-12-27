@@ -384,6 +384,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
+				if not hitbox.def.path_cast.is_empty():
+					attacker.arts.contact(attacker, hitbox.def)
 				# 凝神按这一次判定结算，贯穿、跨帧和满条后继续命中都不再返还。
 				if aim > 0 and not hitbox.aim_paid:
 					hitbox.aim_paid = true
@@ -416,7 +418,14 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 						ailment_applied.emit(target, str(spec["kind"]), attacker)
 			# 持续区域的 pull(任务 66: 空间裂缝): 打中了把目标往区域的中心吸一段(霸体、浮空的不挪, 见 Entity.drag)
 			if hitbox.def.pull > 0.0 and hitbox.carrier != null:
-				target.drag(hitbox.carrier.global_position, hitbox.def.pull)
+				# 向内合拢的地裂始终往施放者牵引，避免第一拍把比震中更近的怪推远。
+				if hitbox.def.pull_to_owner:
+					var gap := maxf(0.0, target.global_position.distance_to(attacker.global_position) - 80.0)
+					var pull := minf(hitbox.def.pull, sqrt(2.0 * Entity.KNOCKBACK_DECAY * gap))
+					if pull > 0.0:
+						target.drag(attacker.global_position, pull)
+				else:
+					target.drag(hitbox.carrier.global_position, hitbox.def.pull)
 			if not boxes.has(hitbox):
 				break   # 这一下把它自己用掉了(打中就炸的飞行物): 不再拿它打别人
 		if axe_contact:

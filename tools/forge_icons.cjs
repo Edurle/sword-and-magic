@@ -1,6 +1,6 @@
 // 离线锻造图标。node tools/forge_icons.cjs [输出目录]，默认写入 assets/。
 // 只依赖 playwright-core 和 Chromium（可用 BROWSER 指定）。不读本地图像或外部素材。
-// 道具栏旧格用 40 像素单图，正常模式用 6 × 4 图集。每格 192 像素，四周各留 3 像素。
+// 道具栏旧格用 40 像素单图，正常模式用 6 × 4 装备图集与 3 × 1 项链图集。每格 192 像素，四周各留 3 像素。
 const fs = require("node:fs");
 const path = require("node:path");
 const {chromium} = require("playwright-core");
@@ -535,6 +535,96 @@ function paint() {
       jewel(0,-19,5,8,violet);
     });
   }
+
+  // 三种通用项链。链节交错悬到吊环，坠身各用独立轮廓，缩小时也保留连星、回锋和震波。
+  function chain(metal) {
+    for(const s of [-1,1]) group(0,0,0,() => {
+      for(let i=0;i<9;i++) {
+        const t=i/8;
+        group(44*(1-t),-55+42*t-11*t*t,44+20*t,() => {
+          const link=ellipse(0,0,i%2 ? 1 : 3.5,6.8);
+          line(link,dark,5.4);
+          line(link,alloy(metal,-4,-5,3,6),3.6);
+          line("M-1 -6Q0 -7 2 -5",metal[0],1.35);
+        });
+      }
+    },s,1);
+    const hook=ellipse(0,-20,7,11);
+    line(hook,dark,8);
+    line(hook,alloy(metal,-7,-26,6,-14),5.4);
+    gleam(-6,-25,5);
+  }
+
+  function constellation() {
+    chain(steel);
+    group(0,16,0,() => {
+      plate("M0 -34L18 -22L30 -3L21 19L0 39L-21 19L-30 -3L-18 -22Z",
+        alloy(steel,-22,-24,16,26));
+      plate("M0 -30L16 -18L25 -1L17 17L0 32L-17 17L-25 -1L-16 -18Z",
+        grad(-17,-24,9,34,navy[1],navy[3],violet[4],navy[4],violet[2]),violet[1],1.2);
+      fill("M0 -28L-3 -14L-22 -4L-15 -17Z M0 30L1 17L21 4L15 16Z",violet[2]);
+      line("M-18 14Q0 23 16 10M-16 -12Q0 -26 19 -8",navy[1],1.2);
+      line("M-37 14Q1 23 37 -14M-37 14Q-9 -20 37 -14",gold[1],2);
+      function ray(x,y,r,a) {
+        group(x,y,6,() => {
+          plate("M0 -21L6 -6L20 0L6 6L0 21L-6 6L-20 0L-6 -6Z",
+            alloy(gold,-15,-15,12,15),ivory,1.65);
+          fill("M0 -21V0L-6 -6Z M-20 0H0L-6 6Z M20 0H0L6 -6Z M0 21V0L6 6Z",ivory);
+          jewel(0,0,6,9,a,steel);
+        },r/20);
+      }
+      ray(-33,12,13.5,navy);
+      ray(33,-12,13.5,violet);
+      ray(0,0,22,violet);
+      jewel(0,34,5,8,violet,steel);
+      gleam(-4,-7,6);
+      gleam(29,-17,4);
+    });
+  }
+
+  function riposte() {
+    chain(gold);
+    group(0,15,0,() => {
+      for(const spin of [0,180]) group(0,0,spin,() => {
+        plate("M-16 5C-33 -15 0 -41 43 -19C16 -55 -30 -47 -38 -12Q-42 4 -29 24L-28 10L-17 14Z",
+          alloy(steel,-35,-38,-4,8),jade[0],1.8);
+        plate("M-17 6C-32 -14 -5 -40 36 -23Q3 -45 -25 -24Q-38 -12 -30 8L-18 13Z",
+          grad(-30,-31,1,-6,jade[0],jade[2],jade[3],jade[4]),gold[1],1.2);
+        fill("M-24 1Q-32 -22 8 -31Q-21 -29 -29 -12Z",jade[1]);
+        line("M-33 -21Q-12 -54 32 -28",ivory,1.3);
+        plate("M-33 -2L-16 2L-6 -10L0 4L-16 19L-19 11Z",alloy(gold,-32,-1,-8,15));
+        stud(-17,8,3,jade);
+      });
+      group(0,0,27,()=>jewel(0,0,13,20,jade));
+      gleam(-7,-12,9);
+      gleam(-27,-28,7);
+    });
+  }
+
+  function tremor() {
+    chain(copper);
+    group(0,15,0,() => {
+      for(const s of [-1,1]) group(0,0,0,() => {
+        plate("M-31 -29Q-52 -7 -29 26Q-60 1 -31 -29Z",alloy(gold,-50,-21,-39,18),gold[1],1.2);
+        plate("M-45 -23Q-59 -2 -43 19Q-68 0 -45 -23Z",silk(copper,-53,-16,-45,18),gold[1],1.2);
+      },s,1);
+      plate("M0 -36L26 -23L34 4L18 28L0 44L-20 27L-34 3L-27 -25Z",
+        alloy(gold,-28,-24,24,28),gold[1],2.3);
+      plate("M-1 -30L22 -19L28 3L15 21L0 34L-19 18L-28 0L-21 -19Z",
+        grad(-9,-27,9,34,ruby[1],ruby[2],ruby[3],ruby[4],amber[3]),copper[1]);
+      fill("M-20 -18L-12 -3L-25 0Z M6 -24L19 -17L13 -6Z M0 31L13 20L4 13Z",amber[2]);
+      fill("M-15 -19L-6 -25L1 -17L-9 -8Z M-19 11L-24 2L-11 10Z",ruby[1]);
+      fill("M8 -21L4 -8L14 -7L21 -17L26 0L16 10L12 1Z M-17 17L-11 9L-2 8L-6 24Z",ruby[4]);
+      const crack="M-14 -23L-5 -14L0 -4L16 -20L8 -9L11 -9L5 -2L23 2L8 3L16 11L3 4L3 13L-2 24L0 13L-3 4L-19 14L-6 3L-22 -3L-5 -2L-10 -12L-7 -12Z";
+      line(crack,ruby[4],3);
+      line(crack,amber[2],1.7);
+      fill(crack,ivory);
+      fill("M1 10L4 13L8 12L4 22L5 14L1 15Z M-10 7L-15 8L-23 4L-15 6Z M9 -8L16 -7L20 -13L17 -5Z",amber[1]);
+      gleam(-3,0,10);
+      gleam(-21,-27,6);
+    });
+  }
+
   const pieces = [
     ["bell_axe",axe], ["grove_bow",bow], ["brass_gauntlet",gauntlet], ["moon_staff",staff],
     ["fault_focus",anvil], ["fault_ring",()=>ring(copper,fault)],
@@ -547,13 +637,16 @@ function paint() {
     ["orrery_focus",orrery], ["orrery_ring",()=>ring(gold,sidereal)],
     ["ironroot",root], ["windfruit",fruit], ["spark_salt",salt], ["moon_dew",dew]
   ];
+  const chains = [
+    ["constellation_chain",constellation], ["riposte_chain",riposte], ["tremor_chain",tremor]
+  ];
   const atlas = canvas(6*198);
   atlas.height = 4*198;
-  const sheet = atlas.getContext("2d");
-  sheet.imageSmoothingQuality = "high";
+  const necklaces = canvas(chains.length*198);
+  necklaces.height = 198;
   const png = img => img.toDataURL().split(",")[1];
   const icons = {};
-  pieces.forEach(([key,fn],i) => {
+  [...pieces,...chains].forEach(([key,fn],i) => {
     c.clearRect(0,0,768,768);
     c.save();
     c.scale(4,4);
@@ -582,7 +675,12 @@ function paint() {
     if(!l || !t || r>=768 || b>=768 || r<=l) throw new Error(key+" 的轮廓出界");
     const d=Math.ceil(Math.max(r-l,b-t)/.92);
     const box=[(r+l-d)/2,(t+b-d)/2,d,d];
-    sheet.drawImage(master,...box,i%6*198+3,Math.floor(i/6)*198+3,192,192);
+    const page = i<pieces.length ? atlas : necklaces;
+    const index = i<pieces.length ? i : i-pieces.length;
+    const cols = page.width/198;
+    const sheet = page.getContext("2d");
+    sheet.imageSmoothingQuality = "high";
+    sheet.drawImage(master,...box,index%cols*198+3,Math.floor(index/cols)*198+3,192,192);
     const small = canvas(40);
     const s = small.getContext("2d");
     s.imageSmoothingQuality = "high";
@@ -592,7 +690,7 @@ function paint() {
     s.drawImage(master,...box,0,0,40,40);
     icons[key]=png(small);
   });
-  return {icons,atlas:png(atlas)};
+  return {icons,atlas:png(atlas),necklaces:png(necklaces)};
 }
 
 async function bake() {
@@ -600,7 +698,7 @@ async function bake() {
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER});
   try {
     const page=await browser.newPage();
-    const {icons,atlas}=await page.evaluate(paint);
+    const {icons,atlas,necklaces}=await page.evaluate(paint);
     const folder=path.join(root,"icons","forge");
     fs.mkdirSync(folder,{recursive:true});
     fs.mkdirSync(path.join(root,"atlas"),{recursive:true});
@@ -608,6 +706,7 @@ async function bake() {
       fs.writeFileSync(path.join(folder,id+".png"),Buffer.from(data,"base64"));
     }
     fs.writeFileSync(path.join(root,"atlas","loot_forge.png"),Buffer.from(atlas,"base64"));
+    fs.writeFileSync(path.join(root,"atlas","loot_chains.png"),Buffer.from(necklaces,"base64"));
   } finally {
     await browser.close();
   }

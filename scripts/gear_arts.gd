@@ -3,6 +3,14 @@ extends RefCounted
 ## 装备战技只由当前职业与完好装备推导，不写入存档。单件可混搭，全部部件同时在身才加套装战技。
 ## items.json 的 technique 指向同职业主动攻击。kind 决定附加规则，value 是增量，开关写 1。
 ## 数值按技能叠加。施放只改本次攻击实例，不污染技能表、怪物或已经离手的攻击。
+signal feedback(text: String)
+const WINDOW := 5
+var path: Dictionary = {}
+var _room: Arena
+var _until := 0
+var _generation := 0
+var _serial := 0
+var _armed := 0
 var _values := {}
 var _sources := {}
 
@@ -21,6 +29,7 @@ func rebuild(inventory: Inventory, job: String) -> void:
 		var group := ItemDB.item_set(id)
 		if group != null and counts[id] == group.items.size():
 			_add(group.technique, group.display_name, group.desc, group.items[0].attune)
+	_set_path(BuildDB.current(inventory, job))
 
 func _add(rule: Dictionary, title: String, text: String, owner: String) -> void:
 	if rule.is_empty():
@@ -46,12 +55,17 @@ func drive(skill: SkillDef) -> Dictionary:
 	return amounts
 
 func linked(id: String) -> bool:
-	return _values.has(id)
+	return _sources.has(id)
 
 func notes(id: String) -> PackedStringArray:
 	var lines: PackedStringArray = []
+	var previous := ""
 	for entry: Array in _sources.get(id, []):
-		lines.append(I18n.t(entry[0]) + " · " + I18n.t(entry[1]))
+		if entry[0] == previous and not lines.is_empty():
+			lines[lines.size() - 1] += " " + I18n.t(entry[1])
+		else:
+			lines.append(I18n.t(entry[0]) + " · " + I18n.t(entry[1]))
+		previous = entry[0]
 	return lines
 
 ## ItemDB 先于技能表加载。这里在两表就绪后核对职业、目标技能与效果，错误配置整条忽略。
@@ -118,3 +132,67 @@ func apply(move: AttackDef, raging: bool) -> void:
 			segment.super_armor = true
 		if value(id, "pierce") > 0:
 			segment.pierce = true
+
+## 两个技能按表中顺序命中。一次起手所有判定共用一次机会；换套、读档和换房均不跨过去。
+func _set_path(next: Dictionary) -> void:
+	if next.get("id", "") != path.get("id", ""):
+		clear_chain()
+	path = next
+	for move in path.get("moves", []):
+		if not _sources.has(move.skill):
+			_sources[move.skill] = []
+		_sources[move.skill].append([path.name, move.desc])
+
+func clear_chain() -> void:
+	_generation += 1
+	_until = 0
+	_room = null
+	_armed = 0
+
+func generation() -> int:
+	return _generation
+
+func step(id: String) -> int:
+	if path.is_empty():
+		return 0
+	if id == path.moves[0].skill:
+		return 1
+	return 2 if id == path.moves[1].skill else 0
+
+func window(player: Player) -> float:
+	if _armed == 0 or not is_instance_valid(_room) or _room != player.arena or player.is_dead():
+		return 0.0
+	return clampf(float(_until - Engine.get_physics_frames()) / float(WINDOW * Engine.physics_ticks_per_second), 0.0, 1.0)
+
+func prepare(move: AttackDef) -> void:
+	var order := step(move.skill)
+	if order == 0:
+		return
+	var rule: Dictionary = path.moves[order - 1]
+	if order == 1:
+		_serial += 1
+		_armed = 0
+	BuildMotion.apply(move, rule, {"generation": _generation, "serial": _serial, "used": false, "rush": rule.pattern == "rush"})
+
+## 由 BattleSpace 在有效命中无盾怪物时调用。后放的起手覆盖旧的；先放的远程追击不能等新起手命中。
+func contact(player: Player, move: AttackDef) -> void:
+	var mark := move.path_cast
+	if mark.is_empty() or mark.used or mark.generation != _generation or mark.serial != _serial or player.is_dead():
+		return
+	mark.used = true
+	var order := step(move.skill)
+	if order == 1:
+		_room = player.arena
+		_armed = _serial
+		_until = Engine.get_physics_frames() + WINDOW * Engine.physics_ticks_per_second
+		feedback.emit(I18n.f("%s · %s ready", [I18n.t(path.name), I18n.t(SkillDB.skill(path.moves[1].skill).display_name)]))
+	elif order == 2 and _armed == _serial and window(player) > 0.0:
+		_armed = 0
+		var opener: String = path.moves[0].skill
+		var book := player.skills
+		var total := book.cooldown_total(opener)
+		var left := book.cooldown_left(opener)
+		var cut := minf(left, total * 0.5)
+		if cut > 0.0:
+			book.set_cooldown(opener, total, left - cut)
+			feedback.emit(I18n.f("%s · %s −%s s", [I18n.t(path.name), I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))

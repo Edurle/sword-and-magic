@@ -96,7 +96,9 @@ func _fly_back() -> void:
 		if _visual != null:
 			_visual.set_facing(facing)
 		# 回程是新的判定段，重置命中、暴击、贯穿人数和音效记录。
+		var paid := _box.aim_paid
 		_box = Hitbox.new(caster, def, self)
+		_box.aim_paid = paid  # 回程能再伤害，但整次施放只回一次凝神。
 		hitboxes[0] = _box
 	var offset := travelled - 2.0 * _turn if _back else travelled
 	global_position = _origin + Vector2(facing * offset, 0.0)
