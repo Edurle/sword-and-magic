@@ -60,7 +60,7 @@ func update_cover(actors: Array[Entity]) -> void:
 		if actor.get_parent() != get_parent() or actor.is_dead() or not actor.is_visible_in_tree() or actor.is_queued_for_deletion():
 			continue
 		if actor is Monster and actor.tactics != null and is_instance_valid(actor.tactics.rite):
-			var rite: EliteRite = actor.tactics.rite
+			var rite: MonsterRite = actor.tactics.rite
 			for shape in rite.warnings():
 				if dangers.size() >= MAX_COVERS:
 					break

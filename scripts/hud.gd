@@ -11,7 +11,7 @@ extends CanvasLayer
 ## 地牢里精英 / Boss 的大血条(BigBar)在上方居中，开发时仍放在三栏上面。 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
 ## 进了有 Boss / 精英的房间在屏幕中央报一下它们的名字(出场提示);
 ## 屏幕上方是施法条(CastBar, 任务 70, 和 DNF 顶上的"某某 正在施放 某技能"一样): 人物在读条、或者这个房间里有精英 / Boss 的怪在读条时挂着——
-## 名字 + is casting + 技能名, 下面是读条的进度; 读条被打断的报一声(见 _update_cast_bar);
+## 守钟者读条后的回响与反击窗口沿用同一条提示。一般读条为名字 + is casting + 技能名, 下面是读条的进度; 读条被打断的报一声(见 _update_cast_bar);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 ## 开着的窗口压到面板里的哪一行, 那一行先收起来(让位, 见 _yield_to_windows); 窗口的位置在 UiWindow。
@@ -1082,6 +1082,23 @@ func _cast_label(e: Entity) -> Array:
 		skill = I18n.t(s.display_name) if s != null and s.display_name != "" else I18n.t("its attack")
 	return [who[0], who[1], skill]
 
+## 优先显示玩家的施法条。守钟者第一锤出手后，空闲的施法条继续提示回响、终钟或反击窗口。
+func _bell_notice() -> bool:
+	if not is_instance_valid(_focus) or _focus.is_dead() or _focus.tactics == null or _focus.tactics.bell_phase < 1:
+		return false
+	if not is_instance_valid(player) or player.input_locked or _focus.arena != player.arena or not _focus.ai_enabled:
+		return false
+	var who := I18n.t(_focus.display_name)
+	var cue := _focus.tactics.rite as BellKeeper
+	if is_instance_valid(cue) and cue.following():
+		var tint := MonsterRite.MINT if cue.primed else MonsterTag.BOSS
+		_cast_bar.show_cast(_focus, who, tint, I18n.t(cue.prompt()), cue.progress(), false, true)
+		return true
+	if _focus.state == Entity.State.HURT and _focus._clock < _focus.tactics._broken_until:
+		_cast_bar.show_cast(_focus, who, MonsterRite.MINT, I18n.t("Lock broken · Counter now"), _focus.hurt_timer / BellKeeper.STAGGER, false, true)
+		return true
+	return false
+
 ## 施法条每帧: 有人在读条就跟它(名字 / 技能 / 进度 / 读条期间霸不霸体); 没有人、刚才有一条被打断的, 报那一条(字换成 Cast interrupted,
 ## 留 BROKEN_HOLD 秒); 都没有就收起来。位置在 _cast_bar_at 里挑; 被开着的窗口压到的时候收(面板整个收起来了也照常显示: 它就是给玩家看的)
 func _update_cast_bar(delta: float) -> void:
@@ -1093,7 +1110,7 @@ func _update_cast_bar(delta: float) -> void:
 	elif is_instance_valid(_broken) and _broken_left > 0.0:
 		_broken_left = maxf(_broken_left - delta, 0.0)
 		_cast_bar.show_broken(_broken, _broken_name, _broken_color)
-	else:
+	elif not _bell_notice():
 		_cast_bar.hide_cast()
 		return
 	_cast_bar.position = _cast_bar_at()

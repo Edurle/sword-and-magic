@@ -5,6 +5,7 @@ extends Control
 ## 上面一行: 名字(人物蓝 / 精英绿 / Boss 橙)、is casting、技能名, 整行居中; 下面是读条的进度(填充是名字的颜色)。
 ## 一次只跟一条(谁优先见 HUD._casting_now)。读条被打断的那一条留一会儿(见 HUD._update_cast_bar): 字换成 Cast interrupted(红字)、条换成灰的、停在断的那一刻。
 ## 读条期间霸体的(打不断)进度条外描一圈霸体的黄。文字和条都是画的, 画的时候才翻译: 换了语言 I18n 让它重画。不接鼠标。
+## 首领的回响与失衡用提示模式，只显示名字、应对提示和进度。
 ## 显示不显示、摆在哪儿都由 HUD 每帧定(HUD._update_cast_bar)
 
 const WIDTH := 400.0
@@ -32,6 +33,7 @@ var progress := 0.0
 var armored := false
 ## 这一条是不是"被打断了"的报信
 var broken := false
+var notice := false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -39,7 +41,8 @@ func _init() -> void:
 	visible = false
 
 ## 跟着 p_caster 的读条: p_name 是它叫什么(已翻译)、p_color 它的颜色、p_skill 这一招叫什么(已翻译)、p_progress 读了几成、p_armored 读条期间霸体
-func show_cast(p_caster: Entity, p_name: String, p_color: Color, p_skill: String, p_progress: float, p_armored: bool) -> void:
+func show_cast(p_caster: Entity, p_name: String, p_color: Color, p_skill: String, p_progress: float, p_armored: bool, p_notice := false) -> void:
+	notice = p_notice
 	caster = p_caster
 	name_text = p_name
 	color = p_color
@@ -55,23 +58,29 @@ func show_broken(p_caster: Entity, p_name: String, p_color: Color) -> void:
 	caster = p_caster
 	name_text = p_name
 	color = p_color
+	notice = false
 	broken = true
 	visible = true
 	queue_redraw()
 
 ## 收起来
 func hide_cast() -> void:
+	notice = false
 	caster = null
 	visible = false
 
 ## 中间那一句(已翻译): 读条的时候是 is casting, 被打断的那一条是 Cast interrupted
 func phrase() -> String:
+	if notice:
+		return ""
 	return I18n.t("Cast interrupted") if broken else I18n.t("is casting")
 
 ## 这一行画出来的字(已翻译): "名字  is casting  技能名" / "名字  Cast interrupted"(技能没起名字的只有前两段)。收起来的时候是空串
 func text() -> String:
 	if caster == null:
 		return ""
+	if notice:
+		return "%s  %s" % [name_text, skill]
 	if broken or skill == "":
 		return "%s  %s" % [name_text, phrase()]
 	return "%s  %s  %s" % [name_text, phrase(), skill]
@@ -86,7 +95,9 @@ func _draw() -> void:
 	if caster == null:
 		return
 	var font := UiKit.font()
-	var parts: Array = [[name_text, color], [phrase(), UiKit.BAD if broken else UiKit.HINT]]
+	var parts: Array = [[name_text, color]]
+	if not notice:
+		parts.append([phrase(), UiKit.BAD if broken else UiKit.HINT])
 	if not broken and skill != "":
 		parts.append([skill, MonsterTag.WHITE])
 	var widths: Array[float] = []

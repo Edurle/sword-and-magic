@@ -1,5 +1,5 @@
 class_name EliteRite
-extends Hazard
+extends MonsterRite
 ## 区域精英的蓄力、预警与实击共用怪物的攻击时钟。每个落点只结算一拍，整招共用命中记录。
 ## 只在真实精英房的冒险及更高难度启用。位置用世界坐标锁定，图形与判定都从同一份 HitArea 读取。
 
@@ -24,13 +24,6 @@ const STAGGER := 1.45
 const RECYCLE := 9.0
 
 var pattern: Pattern
-var unit: Monster
-var target: Entity
-var _effect: String
-var _next := 0
-var _shapes: Array[HitArea] = []
-var _victims := {}
-var _time := 0.0
 var _last := -INF
 var _last_shapes: Array[HitArea] = []
 
@@ -56,9 +49,6 @@ static func begin(m: Monster, foe: Entity, key: String) -> bool:
 	for h in m.battle.hazards:
 		if h is EliteRite and h.arena == m.arena and not h.is_queued_for_deletion():
 			return false
-	for i in BEATS[mode]:
-		if not m.tactics._space(foe, WINDUP[mode] + i * INTERVAL[mode]):
-			return false
 	if m.attack == null and m.skills.is_empty():
 		return false
 	var base := m.attack if m.attack != null else m.skills[0]
@@ -68,31 +58,14 @@ static func begin(m: Monster, foe: Entity, key: String) -> bool:
 		"active_from":0.0, "active_to":0.0, "duration":(BEATS[mode] - 1) * INTERVAL[mode] + 0.64,
 		"damage":maxi(1,base.damage), "knockback":0.0, "stun":0.16, "hitstop":0.0, "pulse_only":true,
 		"magic":mode == Pattern.TETHER or mode == Pattern.HUNT})
-	if not m.start_attack(move):
-		return false
 	var rite := EliteRite.new()
-	rite.unit = m
-	rite.target = foe
 	rite.pattern = mode
 	rite._effect = info[2]
-	m.facing = 1 if gap.x > 0 else -1
-	rite._enter(m.arena, m.arena, m, move)
-	rite.facing = 1
-	rite._prepare()
-	m.tactics.rite = rite
-	m.tactics.rite_ready = m._clock + RECYCLE
-	m.tactics._impact = m._clock + move.cast_time
-	m.tactics._release = m.tactics._impact
-	m._cooldown = m.attack_cooldown * float(m.tactics.rules.recovery)
-	m._cast_move = move
-	m._cast_skill = MonsterDef.Skill.new()
-	m._cast_skill.attack = move
-	m._cast_skill.display_name = info[1]
-	m.battle.monster_skill.emit(m, m._cast_skill)
-	return true
+	for i in BEATS[mode]:
+		rite._beats.append(i * INTERVAL[mode])
+	return rite._begin(m, foe, move, info[1], RECYCLE)
 
 func _prepare() -> void:
-	_time = -def.cast_time
 	var p := target.global_position - global_position
 	match pattern:
 		Pattern.HUNT:
@@ -116,13 +89,6 @@ func _sample() -> void:
 	var p := target.global_position - global_position
 	_shapes.append(HitArea.ellipse(p.x, p.y, 112, 52))
 
-## 给同时出手的队友留出每拍的间隔。顿帧不使后半招比地面预警先一步落下。
-func conflicts(delay: float, separation: float) -> bool:
-	for i in range(_next, BEATS[pattern]):
-		if absf(delay - (i * INTERVAL[pattern] - _time)) < separation:
-			return true
-	return false
-
 func warnings() -> Array[HitArea]:
 	var result: Array[HitArea] = []
 	if _next >= BEATS[pattern]:
@@ -131,29 +97,17 @@ func warnings() -> Array[HitArea]:
 		return _shapes.slice(1) if _next == 1 else _shapes.slice(0,1)
 	return _shapes.slice(_next)
 
-## 与 Entity._tick_attack 同帧推进，施法者失去行动能力、换房或死亡时由 cancel_attack 立即撤掉。
-func advance() -> void:
-	if unit.attack_def != def or not unit.tactics._active(unit) or not is_instance_valid(target) or target.is_dead() or target.arena != arena or unit.arena != arena or target.input_locked:
-		if unit.attack_def == def and unit.state == Entity.State.ATTACK:
-			unit.cancel_attack()
-			unit._enter_state(Entity.State.IDLE)
-		else:
-			stop()
-		return
-	_time = unit.attack_time - unit.cast_left()
-	queue_redraw()
-	if _next >= BEATS[pattern]:
-		return
+func _step_rite() -> void:
 	var gap := target.global_position - global_position
 	if pattern == Pattern.TETHER and (gap / CHAIN).length_squared() > 1.0:
-		_break_rite()
+		_break_rite(STAGGER)
 		return
 	if pattern == Pattern.HUNT and _shapes.size() < BEATS[pattern] and _time + def.cast_time >= INTERVAL[pattern] * _shapes.size():
 		_sample()
-	if _time < _next * INTERVAL[pattern]:
+	if _time < _beats[_next]:
 		return
 	if pattern == Pattern.HALO and (gap / INNER).length_squared() <= 1.0:
-		_break_rite()
+		_break_rite(STAGGER)
 		return
 	_last_shapes = warnings() if pattern == Pattern.SPLIT else _shapes.slice(_next,_next + 1)
 	_last = _time
@@ -162,21 +116,9 @@ func advance() -> void:
 	_next += 1
 
 func _strike(shape: HitArea) -> void:
-	var strike := def.copy_all()
+	var safe := HitArea.ellipse(0, 0, INNER.x, INNER.y) if pattern == Pattern.HALO else null
+	_pulse(shape, 42 if pattern == Pattern.SPLIT else 900, safe, pattern == Pattern.TETHER)
 	var rect := shape.world_rect(Vector2.ZERO, 1)
-	strike.area = shape
-	strike.box = Rect2(rect.position.x, 0, rect.size.x, 42 if pattern == Pattern.SPLIT else 900)
-	var hit := Hitbox.new(unit, strike, self)
-	hit.once = true
-	hit.victims = _victims
-	for e in battle.entities:
-		if e.arena != arena or e.team == unit.team:
-			continue
-		if pattern == Pattern.TETHER and e != target:
-			hit.victims[e] = true
-		if pattern == Pattern.HALO and ((e.global_position - global_position) / INNER).length_squared() <= 1.0:
-			hit.victims[e] = true
-	hitboxes.append(hit)
 	var center := rect.get_center()
 	match pattern:
 		Pattern.SPLIT:
@@ -192,42 +134,11 @@ func _strike(shape: HitArea) -> void:
 		_:
 			_flash(center - Vector2(0,55),Vector2(1.0,0.86))
 
-func _flash(at: Vector2, size: Vector2, effect := "", dir := 1) -> void:
-	var fx := FxDB.effect(_effect if effect.is_empty() else effect).duplicate()
-	if not fx.is_empty():
-		fx.offset = Vector2.ZERO
-		fx.scale = size
-		ArtFx.spawn(self, at, fx, dir)
-
 func _on_hit(source: Entity, victim: Entity, hit: Hitbox, damage: int) -> void:
 	if source == unit and hit.carrier == self and victim == target and damage > 0 and not unit.is_dead():
 		var gained := unit.restore_hp(mini(damage, maxi(1, roundi(unit.max_hp * 0.06))))
 		if gained > 0:
 			battle.entity_healed.emit(unit, gained, unit)
-
-func _break_rite() -> void:
-	unit._break_cast()
-	unit.cancel_attack()
-	unit.velocity = Vector2.ZERO
-	unit.hurt_timer = STAGGER
-	unit._enter_state(Entity.State.HURT)
-	unit.tactics._broken_until = unit._clock + STAGGER
-	unit.tactics._recover = unit.tactics._broken_until
-	var label := MonsterDef.Skill.new()
-	label.display_name = "Reeling"
-	battle.monster_skill.emit(unit, label)
-	FxDB.spawn(unit.get_parent(), unit.position - Vector2(0,105), "final_hit")
-
-func stop() -> void:
-	if unit.tactics != null and unit.tactics.rite == self:
-		unit.tactics.rite = null
-		unit.tactics._impact = -INF
-	vanish()
-
-## 轮廓分别表示伤害、可破招的位置和倒计时。钟环中间的留白按脚点判定。
-const INK := Color("391728")
-const EDGE := Color("ffe8a4")
-const MINT := Color("75ffe2")
 
 func _draw() -> void:
 	if is_queued_for_deletion() or not is_instance_valid(unit) or not is_instance_valid(target):
@@ -287,16 +198,6 @@ func _overlaps_earlier(idx: int) -> bool:
 			return true
 	return false
 
-func _outline(area: HitArea, color: Color, width: float) -> void:
-	var pts := area.outline(Vector2.ZERO,1)
-	pts.append(pts[0])
-	draw_polyline(pts,color,width,true)
-
-func _rim(area: HitArea, color: Color, progress: float) -> void:
-	_outline(area,INK,9.0)
-	_outline(area,color,5.0)
-	_outline(area,Color(EDGE,0.25 + 0.75 * progress),1.8)
-
 func _halo(area: HitArea, hot: Color, progress: float) -> void:
 	var core := HitArea.ellipse(0,0,INNER.x,INNER.y)
 	var out := area.outline(Vector2.ZERO,1)
@@ -333,16 +234,3 @@ func _chain(area: HitArea, hot: Color, progress: float) -> void:
 	if end.length() > 2:
 		draw_dashed_line(end,line,INK,7,12)
 		draw_dashed_line(end,line,MINT,3,12)
-
-func _arrow(at: Vector2, dir: Vector2, col: Color) -> void:
-	var d := dir * 13.0
-	var side := d.orthogonal()
-	var points := PackedVector2Array([at - d + side,at,at - d - side])
-	draw_polyline(points,INK,9,true)
-	draw_polyline(points,col,4,true)
-
-func _gem(at: Vector2, col: Color) -> void:
-	var points := PackedVector2Array([at + Vector2(0,-10),at + Vector2(7,0),at + Vector2(0,10),at - Vector2(7,0)])
-	draw_colored_polygon(points,col)
-	points.append(points[0])
-	draw_polyline(points,INK,3,true)

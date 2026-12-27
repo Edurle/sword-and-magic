@@ -33,7 +33,7 @@ const SUITE: Array = [
 	["ground range: rules, monster AI, HUD (task 64)", "_test_hit_area_rules", "_test_monster_depth", "_test_hit_area_ui"],
 	["jump vs low / tall attacks", "_test_jump"],
 	["death & respawn", "_test_death_respawn"],
-	["dungeon: doors, room change, locked doors, clear", "_test_dungeon", "_test_exit_rules", "_test_exit_walk", "_test_boss_sweep"],
+	["dungeon: doors, room change, locked doors, clear", "_test_dungeon", "_test_exit_rules", "_test_exit_walk", "_test_boss_sweep", "_test_bell_phases", "_test_bell_lock", "_test_bell_wave", "_test_bell_cleanup", "_test_bell_room", "_test_bell_scenery"],
 	["dungeon minimap: landmarks, cardinal links, room badges and gate guidance", "_test_minimap", "_test_chart_rules"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],
