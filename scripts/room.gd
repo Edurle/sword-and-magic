@@ -300,7 +300,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 					or (_art_area == "ignis" and def.id in IgnisRite.TRIALS) \
 					or (_art_area == "strum" and def.id in StrumRite.TRIALS) \
 					or (_art_area == "nordheim" and def.id in FrostRite.TRIALS) \
-					or (_art_area == "zephyr" and def.id in SkyRite.TRIALS):
+					or (_art_area == "zephyr" and def.id in SkyRite.TRIALS) \
+					or (_art_area == "absus" and def.id in AbyssRite.TRIALS):
 				m.tactics.boss_phase = 0
 		points_used += m.def.cost
 		spawned.append(m)

@@ -13,7 +13,7 @@ static func _read() -> Dictionary:
 	if not parsed is Dictionary or not parsed.get("enabled", false):
 		return {}
 	# 同一套战斗模板在不同副本可以对应不同首领。图集索引跟随静态素材，保留区域回退。
-	for area: String in ["ignis","strum","nordheim","zephyr"]:
+	for area: String in ["ignis","strum","nordheim","zephyr","absus"]:
 		var path := "res://assets/monsters/%s/atlas.json" % area
 		if not FileAccess.file_exists(path):
 			continue

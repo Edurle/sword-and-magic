@@ -1,0 +1,28 @@
+{
+	"sheets": {
+		"absus_base": "res://assets/monsters/absus/base.png",
+		"absus_crown": "res://assets/monsters/absus/crown.png",
+		"absus_low": "res://assets/world/absus/base.png",
+		"absus_high": "res://assets/world/absus/crown.png"
+	},
+	"bosses": {
+		"sunken_crypt": {"monster":"ogre_boss","sheet":"absus_base","rect":[0,12,622,596],"height":335,"pivot_x":278,"left":true,"name":"Casket Sentinel"},
+		"acid_river": {"monster":"ogre_boss","sheet":"absus_base","rect":[625,11,629,598],"height":300,"pivot_x":351,"left":true,"name":"Caustic Scale"},
+		"fungal_wood": {"monster":"ogre_boss","sheet":"absus_base","rect":[2,640,617,590],"height":278,"pivot_x":312,"left":true,"name":"Whitethroat"},
+		"stalactite_caves": {"monster":"ogre_boss","sheet":"absus_base","rect":[622,641,632,562],"height":267,"pivot_x":310,"left":true,"name":"Prismback"},
+		"witch_lab": {"monster":"ogre_boss","sheet":"absus_crown","rect":[32,0,562,623],"height":343,"pivot_x":280,"left":true,"name":"The Celebrant"},
+		"magma_fissure": {"monster":"ogre_boss","sheet":"absus_crown","rect":[622,34,622,514],"height":282,"pivot_x":287,"left":true,"name":"Cindertail"},
+		"blind_mine": {"monster":"ogre_boss","sheet":"absus_crown","rect":[0,642,612,585],"height":286,"pivot_x":316,"left":true,"name":"Deep Listener"},
+		"ancient_ruins": {"monster":"ogre_boss","sheet":"absus_crown","rect":[612,627,642,623],"height":372,"pivot_x":302,"left":true,"name":"The Stitcher"}
+	},
+	"panoramas": {
+		"sunken_crypt": {"sheet":"absus_low","rect":[1,3,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[53,251,1090,1163],"haze":0.1}},
+		"acid_river": {"sheet":"absus_low","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[91,248,1030,1164],"haze":0.1}},
+		"fungal_wood": {"sheet":"absus_low","rect":[1,630,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[28,188,1017,1198],"haze":0.1}},
+		"stalactite_caves": {"sheet":"absus_low","rect":[1,945,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[82,326,1035,1199],"haze":0.1}},
+		"witch_lab": {"sheet":"absus_high","rect":[1,3,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[38,242,966,1141],"haze":0.1}},
+		"magma_fissure": {"sheet":"absus_high","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[42,272,982,1138],"haze":0.17}},
+		"blind_mine": {"sheet":"absus_high","rect":[1,630,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[93,296,1028,1165],"haze":0.1}},
+		"ancient_ruins": {"sheet":"absus_high","rect":[1,945,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[47,253,1050,1172],"haze":0.1}}
+	}
+}
