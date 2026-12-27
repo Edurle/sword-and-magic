@@ -86,6 +86,7 @@ var _enter: Button
 ## 写死了文字的控件(换语言的时候重写, 见 retranslate)
 var _title: Label
 var _hint: Label
+var _terrain: Label
 var _difficulty_label: Label
 var _close: Button
 
@@ -191,7 +192,12 @@ func _ready() -> void:
 		_walk.custom_minimum_size.x = 210
 		_task.add_theme_color_override("font_color", QuestChart.SEA)
 	_build_chips()
-	_hint = UiKit.label(_hint_text(), UiKit.HINT, 12, box)
+	var foot := HBoxContainer.new()
+	box.add_child(foot)
+	_hint = UiKit.label(_hint_text(), UiKit.HINT, 12, foot)
+	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_terrain = UiKit.label("", WardrobeTrim.LIGHT, 12, foot)
 	_fit_texts()
 
 func _process(delta: float) -> void:
@@ -306,6 +312,7 @@ func _sync_route() -> void:
 	_map.quest_route = r
 	_map.queue_redraw()
 	_hint.text = _hint_text()
+	_hint.tooltip_text = ""
 	if r == null:
 		return
 	_chapter.text = I18n.t(r.quest.display_name) + "   ·   " + r.objective(game.player)
@@ -326,6 +333,8 @@ func _sync_route() -> void:
 		_hint.text = I18n.t("Suggested location. Enemy groups and drops can vary. You can choose another dungeon.")
 	else:
 		_hint.text = I18n.t("The teal marker shows your quest target. Select a difficulty before entering.") if r.dungeon != null else I18n.t("Open the quest destination to see the town route.")
+	_hint.tooltip_text = _hint.text
+	_hint.mouse_filter = Control.MOUSE_FILTER_PASS
 
 func route_button() -> Button:
 	return _task
@@ -449,6 +458,7 @@ func _on_enter() -> void:
 ## 城区、世界、大陆三层共用标题栏，返回入口只在大陆上出现。
 func _sync_title(city: bool) -> void:
 	_back.visible = not city and _zoomed != null
+	_terrain.visible = _back.visible
 	if city:
 		_title.text = I18n.t(TownDB.start_town().display_name).to_upper()
 	else:
@@ -508,6 +518,11 @@ func _refresh() -> void:
 	_record.text = I18n.f("Best  ·  %s", [I18n.t(best.display_name)]) if best != null else ""
 	_record.add_theme_color_override("font_color", best.color.lightened(0.32) if best != null else UiKit.TEXT)
 	_boss.position = Vector2(16, 130 if best == null else 105)
+	_terrain.text = ""
+	if has and _area != null and _difficulty != null and _difficulty.tactics.get("environment", false) and _dungeon.traps.is_empty() and not _area.encounters.is_empty():
+		var local := TrapDB.trap(_area.encounters[0].get("trap", ""))
+		if local != null and not local.hint.is_empty():
+			_terrain.text = I18n.t(local.display_name) + "   ·   " + I18n.t(local.hint)
 	var ok := has and _difficulty != null
 	_monsters_line.text = I18n.f("Monsters   Lv.%d      HP x%s      Attack x%s", [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)]) if ok else ""
 	_difficulty_label.text = I18n.t("DIFFICULTY")

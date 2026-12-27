@@ -115,7 +115,7 @@ static func _parse_trap(raw: Dictionary) -> TrapDef:
 		_fail("陷阱 '%s': id 重复了, 这一种不要了" % id)
 		return null
 	var where := "陷阱 '%s'" % id
-	_check_keys(raw, ["id", "name", "trigger", "interval", "warn", "active", "size", "damage", "per_level", "launch", "down", "stun", "visual", "sound", "environment", "pulse", "enemy_hp", "slow", "ignites"], where)
+	_check_keys(raw, ["id", "name", "trigger", "interval", "warn", "active", "size", "damage", "per_level", "launch", "down", "stun", "visual", "sound", "environment", "hint", "pulse", "enemy_hp", "slow", "ignites"], where)
 	var d := TrapDef.new()
 	d.id = id
 	if raw.has("environment"):
@@ -123,6 +123,7 @@ static func _parse_trap(raw: Dictionary) -> TrapDef:
 			_fail("%s 的 environment 不是有效的环境机关" % where)
 			return null
 		d.environment = raw.environment
+		d.hint = str(raw.get("hint", ""))
 		d.pulse = _number(raw.get("pulse", 0), where + " pulse", 0, 0, "秒")
 		d.enemy_hp = _number(raw.get("enemy_hp", 0), where + " enemy_hp", 0, 0, "百分比")
 		d.slow = _number(raw.get("slow", 0), where + " slow", 0, 0, "比例")
@@ -153,6 +154,9 @@ static func _parse_trap(raw: Dictionary) -> TrapDef:
 	if d.warn + d.active > d.interval:
 		_fail("%s: warn + active(%.2f + %.2f)超过了 interval(%.2f): 一个周期里弹完还得待机一会儿, 先把 warn 缩到 %.2f" % [where, d.warn, d.active, d.interval, d.interval - d.active])
 		d.warn = maxf(0.0, d.interval - d.active)
+	if d.environment == "relay" and (d.pulse <= 0 or not is_equal_approx(d.active, d.pulse * 3.0)):
+		_fail("%s 的逐格雷轨需要三段等长的放电时间" % where)
+		return null
 	d.damage = _number(raw.get("damage", d.damage), "%s 的 damage" % where, 0.0, d.damage, "点血")
 	d.per_level = _number(raw.get("per_level", d.per_level), "%s 的 per_level" % where, 0.0, d.per_level, "点血")
 	d.launch = _number(raw.get("launch", 0.0), "%s 的 launch" % where, 0.0, 0.0, "像素 / 秒")
@@ -206,6 +210,12 @@ static func spawn(id: String) -> Trap:
 	var def := _find(id)
 	if def == null:
 		return null
-	var t: Trap = Trap.new() if def.environment == "" else EnvironmentTrap.new()
+	var t: Trap
+	if def.environment in TrapDef.TERRAIN:
+		t = RegionalTerrain.new()
+	elif def.environment != "":
+		t = EnvironmentTrap.new()
+	else:
+		t = Trap.new()
 	t.def = def
 	return t

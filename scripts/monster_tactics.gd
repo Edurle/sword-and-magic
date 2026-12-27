@@ -208,7 +208,7 @@ func _free(point: Vector2) -> bool:
 
 func _hot(point: Vector2) -> bool:
 	for trap in unit.battle.traps:
-		if trap.arena != unit.arena or trap.def == null or trap.def.environment in ["", "oil"]:
+		if trap.arena != unit.arena or trap.def == null or trap.def.environment in ["", "oil", "ice", "sand", "wind"]:
 			continue
 		if trap.state in [Trap.State.WARN, Trap.State.FIRE] and trap.ground().meets_circle(trap.global_position, 1, point, unit.circle_radius()):
 			return true

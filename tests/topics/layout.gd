@@ -2490,7 +2490,7 @@ func _test_reach_rules() -> void:
 	TrapDB.ensure_loaded()
 	MonsterDB._reset()
 	MonsterDB.ensure_loaded()
-	_check(TrapDB.errors.is_empty() and MonsterDB.errors.is_empty() and JobDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast"] and MonsterDB.monster("slime") != null,
+	_check(TrapDB.errors.is_empty() and MonsterDB.errors.is_empty() and JobDB.errors.is_empty() and TrapDB.ids() == TRAP_IDS and MonsterDB.monster("slime") != null,
 		"REACH RULES: the real trap / monster / class tables load again after the probes  %s" % str(TrapDB.errors))
 
 ## 等怪物 m 出手(最多 max_frames 帧), 返回它出手那一刻离人物多远(没出手 = -1)

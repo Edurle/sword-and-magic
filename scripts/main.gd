@@ -239,7 +239,9 @@ func _on_anim_event(entity: Entity, name: String) -> void:
 ## 陷阱弹出来了: 特效表的 trap_fire 放在它范围的中心; 声音用它自己配的, 不然 audio.json 的 trap_fire
 func _on_trap_triggered(trap: Trap) -> void:
 	var at: Vector2 = trap.area().get_center()
-	FxDB.spawn(fx_layer, at, "trap_fire")
+	# 区域机关自己画实际命中的格子或涡眼，避免在整块地面中心误报一次爆炸。
+	if not trap is RegionalTerrain:
+		FxDB.spawn(fx_layer, at, "trap_fire")
 	_sound(trap.def.sound, "trap_fire", at)
 
 ## 陷阱伤到了人物这一边的实体: 声音(audio.json 的 trap_hit)

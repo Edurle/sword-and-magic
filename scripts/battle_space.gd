@@ -240,23 +240,41 @@ func _tick_traps(delta: float) -> void:
 		for target in entities:
 			if target.arena != t.arena or target.is_dead() or (target is Monster and target.is_gone()) or not t._touches(target):
 				continue
+			if t.def.environment == "relay" and t._struck.has(target):
+				continue
 			var earlier: Trap = strongest.get(target)
 			if earlier == null or t.damage_on(target) > earlier.damage_on(target):
 				strongest[target] = t
 	for target: Entity in strongest:
 		var t: Trap = strongest[target]
 		if not t.is_queued_for_deletion():
+			if t.def.environment == "relay":
+				t._struck[target] = true
 			var damage := target.take_trap_hit(t)
 			if damage > 0:
 				trap_hit.emit(target, t, damage)
 
-## 脚下有好几滩油也只取最滑的一滩。
+## 多块减速地面重叠取最强的一块，永远不叠乘。
 func ground_speed(target: Entity) -> float:
 	var speed := 1.0
 	for t in traps:
 		if t is EnvironmentTrap and t.def.slow > 0.0 and t.arena == target.arena and t.state == Trap.State.FIRE and not t.is_queued_for_deletion() and t._touches(target):
-			speed = minf(speed, 1.0 - t.def.slow)
+			var slow := t.def.slow
+			if t is RegionalTerrain and t.def.environment == "sand":
+				slow *= t.sunk(target)
+			speed = minf(speed, 1.0 - slow)
 	return speed
+
+## 地面影响只改变这帧的步速，不改攻击的击退量。所有位移仍经过实体原有的墙体和边界检测。
+func floor_velocity(target: Entity, delta: float) -> Vector2:
+	var walk := target.velocity
+	if traps.is_empty():
+		return walk
+	walk *= ground_speed(target)
+	for t in traps:
+		if t is RegionalTerrain and t.arena == target.arena and not t.is_queued_for_deletion():
+			walk = t.adjust_walk(target, walk, delta)
+	return walk
 
 ## 清场即撤掉剩余环境伤害，未打破的桶在拾取战利品时也不会再炸。
 func clear_environment(arena: Arena) -> void:

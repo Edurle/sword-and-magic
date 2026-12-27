@@ -40,7 +40,8 @@ func _capture_difficulty() -> void:
 			await _press("toggle_world_map")
 		var path: Array[Vector2i] = [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)]
 		var layout := DungeonLayout.from_cells(path, path[0], path[3])
-		var cell := path[2 if demo == "oil" else 1]
+		layout.rng_seed = 1 if demo == "oil" else 0
+		var cell := path[2 if terrain else 1]
 		if not terrain:
 			layout.room(cell).kind = RoomDef.Kind.ELITE
 			layout.room(cell).lineup = ["ogre", "slime", "backliner"]

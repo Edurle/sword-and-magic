@@ -22,7 +22,7 @@ extends RefCounted
 ##          {"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52], "desc": "...",
 ##           "unlock": {"cleared": ["thunder_ruins"]}}]}
 ##     at         区域在世界地图上的位置 [x, y], 0 ~ 1(地图的宽 / 高各算一份; 城镇在 [0.5, 0.5])
-##     shooter  勇士起的后排怪物。encounters 依次轮换的地形组合，每组一个 trap 或一到两个 props。
+##     shooter  勇士起的后排怪物。encounters 依次轮换的地形组合，首组为区域特色，每组一个 trap 或一到两个 props。
 ##     terrain    地图上画的景物: woods(树林) / tower(高塔) / marsh(沼泽) / volcano(火山) / snow(雪松) / sky(云) / abyss(枯树) / waste(沙丘)
 ##     map        可选: 这个大陆的大陆地图的底图(一段 visual, 只能是一张图, 写法见 Art 的文件头; 任务 47), 按比例裁到铺满地图那一块,
 ##                上面摆着每个地牢的图片。不写 = 程序画的(按大陆的颜色铺一块 + 一条串起地牢的路)

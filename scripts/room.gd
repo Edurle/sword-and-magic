@@ -390,19 +390,28 @@ func _mix_squad(lineup: Array[String], lead: int, shooter: String) -> void:
 			lineup[i] = shooter
 			return
 
-## 按从入口起的广度优先顺序，两间战斗房教两种用法，随后留一间纯战斗房。
+## 按从入口起的广度优先顺序，专属地形、轮换机关、纯战斗各一间。
 ## 固定入口、事件、精英和首领不参与轮换。清房重进不再调用 _populate。
 func _place_encounter(rng: RandomNumberGenerator, region: GameData.AreaDef, ground: Rect2, blocks: Array[Rect2], keep_out: Array[Rect2]) -> void:
 	var index := 0
 	for other: Vector2i in layout.distances_from(layout.start_cell):
 		if other == cell:
 			break
-		if other != layout.start_cell and other != layout.boss_cell and layout.room(other).kind == RoomDef.Kind.NORMAL:
+		var earlier := layout.room(other)
+		if other != layout.start_cell and other != layout.boss_cell and earlier.kind == RoomDef.Kind.NORMAL and earlier.lineup.is_empty():
 			index += 1
-	var slot := index % (region.encounters.size() + 1)
-	if slot == region.encounters.size():
+	var groups := region.encounters
+	var occupied := mini(2, groups.size())
+	var slot := index % (occupied + 1)
+	if slot == occupied:
 		return
-	var group := region.encounters[slot]
+	# 首间教区域地形。后续同一轮里更换机关和顺序，但仍有一间留白。只读取布局种子。
+	var cycle := floori(index / 3.0)
+	if occupied == 2 and cycle > 0 and posmod(layout.rng_seed + cycle, 2) == 1:
+		slot = 1 - slot
+	if slot == 1:
+		slot += posmod(layout.rng_seed + cycle, groups.size() - 1)
+	var group := groups[slot]
 	var own := _own_rng(rng, "environment")
 	var objects: Array[BreakableDef] = []
 	var footprint := Rect2()

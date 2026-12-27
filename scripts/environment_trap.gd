@@ -105,7 +105,10 @@ func tick(delta: float) -> void:
 	_t += delta
 	match state:
 		State.ARMED:
-			if _t >= def.interval - def.warn - def.active:
+			if def.trigger == TrapDef.Trigger.PRESSURE:
+				if _pressed():
+					_enter(State.WARN)
+			elif _t >= def.interval - def.warn - def.active:
 				_enter(State.WARN)
 		State.WARN:
 			if _t >= def.warn - 0.000001:
@@ -118,6 +121,9 @@ func tick(delta: float) -> void:
 				if _once:
 					queue_free()
 					return
+				_enter(State.COOLDOWN if def.trigger == TrapDef.Trigger.PRESSURE else State.ARMED)
+		State.COOLDOWN:
+			if _t >= def.interval:
 				_enter(State.ARMED)
 	if state == State.FIRE and def.environment != "oil" and _t >= _next - 0.000001:
 		pulsing = true

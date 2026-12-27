@@ -703,7 +703,7 @@ func _test_traps_config() -> void:
 	TrapDB.ensure_loaded()
 	var spike := TrapDB.trap("spike_trap")
 	var needle := TrapDB.trap("needle_trap")
-	_check(TrapDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast"] and TrapDB.has("needle_trap") and not TrapDB.has("nope") and TrapDB.trap("nope") == null,
+	_check(TrapDB.errors.is_empty() and TrapDB.ids() == TRAP_IDS and TrapDB.has("needle_trap") and not TrapDB.has("nope") and TrapDB.trap("nope") == null,
 		"TRAP CONFIG: traps.json loads without errors; kinds are found by id in the file's order")
 	_check(spike != null and spike.display_name == "Spike Trap" and spike.trigger == TrapDef.Trigger.PERIODIC and spike.interval == 3.0 and spike.warn == 0.6 and spike.active == 0.5
 		and spike.size == Vector2(197, 71) and spike.damage == 10.0 and spike.per_level == 2.0 and spike.launch == 0.0 and spike.down == 0.0 and spike.stun == 0.4
@@ -759,7 +759,7 @@ func _test_traps_config() -> void:
 		t_spawn.free()
 	TrapDB._reset()
 	TrapDB.ensure_loaded()
-	_check(TrapDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast"], "TRAP CONFIG: the real table loads again after the broken one")
+	_check(TrapDB.errors.is_empty() and TrapDB.ids() == TRAP_IDS, "TRAP CONFIG: the real table loads again after the broken one")
 
 	# 地牢的配置
 	WorldDB._reset()
@@ -978,7 +978,7 @@ func _test_traps() -> void:
 	await _drop(main)
 	TrapDB._reset()
 	TrapDB.ensure_loaded()
-	_check(TrapDB.errors.is_empty() and TrapDB.ids() == ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast"], "TRAP: the real trap table loads again after the probes")
+	_check(TrapDB.errors.is_empty() and TrapDB.ids() == TRAP_IDS, "TRAP: the real trap table loads again after the probes")
 
 # ---------------------------------------------------------------- 特效: 配置 + 谁在什么时候放
 ## FX 层里的特效(ArtFx)各自是哪一段 visual

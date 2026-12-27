@@ -1759,9 +1759,8 @@ func set_debug_bones(on: bool) -> void:
 ## 分轴移动, 被地形挡住时贴到障碍边缘(斜着撞上去会沿着边缘滑动)。
 ## 只阻止"新产生"的重叠: 如果一开始就站在障碍里(出生点 / 被击退进来), 允许移动出去。
 func _move(delta: float) -> void:
-	# 油只减自己走的那一段，离开立即恢复。击退与牵引不改。
-	var traction := battle.ground_speed(self) if battle != null and not battle.traps.is_empty() else 1.0
-	var step := (velocity * traction + knockback) * delta
+	var walk := battle.floor_velocity(self, delta) if battle != null else velocity
+	var step := (walk + knockback) * delta
 	knockback = knockback.move_toward(Vector2.ZERO, KNOCKBACK_DECAY * delta)
 	if arena == null:
 		return
