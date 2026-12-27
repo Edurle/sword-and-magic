@@ -1,6 +1,7 @@
 class_name QuestChart
 extends Control
 ## 城内分图。街区以原场景取景，连线取双向出口；金色标出起点，青色标出路线及目的地。
+## 小地图复用取景、切角外框与引导箭头。
 ## 不改变地图和人物状态，底部操作由 WorldMapUI 处理。
 
 const SEA := Color("78f3dc")
@@ -40,6 +41,9 @@ static func pin(c: CanvasItem, at: Vector2, r := 14.0, tint := SEA) -> void:
 static func line(c: CanvasItem, a: Vector2, b: Vector2, width := 4.0) -> void:
 	c.draw_line(a, b, INK, width + 4, true)
 	c.draw_line(a, b, SEA, width, true)
+	arrow(c, a, b, width)
+
+static func arrow(c: CanvasItem, a: Vector2, b: Vector2, width: float) -> void:
 	var v := (b - a).normalized()
 	var mid := (a + b) * 0.5
 	var wing := v.orthogonal() * (width + 2)
@@ -47,11 +51,30 @@ static func line(c: CanvasItem, a: Vector2, b: Vector2, width := 4.0) -> void:
 	c.draw_polyline(tip, INK, width + 3, true)
 	c.draw_polyline(tip, SEA, width, true)
 
+## 小地图取场景上部的地标，略过同质的地板。只改本次新建的裁区，原场景和任务大图不变。
+static func landmark(scene: Dictionary, across := 0.5) -> AtlasTexture:
+	var art := RealmArt.crop(scene)
+	if art != null:
+		var region := art.region
+		var side := minf(region.size.x, clampf(scene.get("wall", region.size.y), region.size.y * 0.62, region.size.y))
+		art.region = Rect2(region.position.x + (region.size.x - side) * across, region.position.y, side, side)
+	return art
+
+static func medallion(c: CanvasItem, art: Texture2D, box: Rect2, tint: Color, rim: Color, here: bool) -> void:
+	var cut := minf(6.0, box.size.x * 0.2)
+	var edge := BattleTrim.bevel(box, cut)
+	photo(c, art, box, tint)
+	BattleTrim.line(c, edge, INK, 2.2)
+	BattleTrim.line(c, edge, GOLD if here else rim, 1.0)
+	if here:
+		BattleTrim.line(c, BattleTrim.bevel(box.grow(1.25), cut + 0.6), Minimap.CURRENT_EDGE, 1.6)
+
 ## 等比例取景，窄条只取横幅中央的一段。
 static func photo(c: CanvasItem, image: Texture2D, box: Rect2, tint: Color) -> void:
-	var rim := BattleTrim.bevel(box, 6)
+	var rim := BattleTrim.bevel(box, minf(6.0, box.size.x * 0.2))
 	if image == null:
-		c.draw_colored_polygon(rim, Color("3a3846"))
+		c.draw_colored_polygon(rim, Color("262134"))
+		UiKit.draw_compass(c, box.get_center(), minf(box.size.x, box.size.y) * 0.38, GOLD)
 		return
 	var cover := image.get_size() * maxf(box.size.x / image.get_width(), box.size.y / image.get_height())
 	BattleTrim.picture(c, image, Rect2(box.get_center() - cover / 2, cover), rim, tint)

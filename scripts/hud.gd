@@ -3,6 +3,7 @@ extends CanvasLayer
 ## 说明面板的正下方是任务追踪栏(追踪着的任务和它们的进度, 没有追踪的时不显示);
 ## 右上角在地牢里是实时状态(分格 / 命中统计 / 命中规则, 小地图),
 ## 在城镇里是城镇小地图(TownMap: 街区的方块 / 连线 / 门和商店的记号, 面板下面写焦点街区的名字和里面有什么), 两块面板互斥;
+## 游玩时悬停地城图可放大查看，两种小地图挡住角色时都会淡出。
 ## 状态面板玩家可以关掉(设置里的 status_panel, 默认开着: 地牢里按 toggle_status_panel 翻它, 选项窗口的 Game 页也有一个开关), 关着的时候整块不画、连击数挪到右上角; 城镇小地图不归它管;
 ## 那块面板的正下方贴着右边缘是连击数(ComboReadout, 和 DNF 右上角的 hit 计数一样: 人物这一边打中了几下, 数在 BattleSpace.combo; 没有连击时不显示;
 ## 数字和单位 hit / 击 是数字字库的图, 每多打中一下弹一下);
@@ -156,6 +157,12 @@ func _process(delta: float) -> void:
 	_sync_town_info()
 	if battle == null or player == null or not is_instance_valid(player):
 		return
+	if not Game.dev_mode:
+		var panel := _status if dungeon != null else _town_panel
+		if panel.visible and (game == null or not game.camera.sliding):
+			var body := player.get_canvas_transform() * player.cover_body()
+			var opacity := map_opacity(panel.get_global_rect(), body, panel.get_global_mouse_position())
+			panel.modulate.a = move_toward(panel.modulate.a, opacity, delta * 9.0)
 	_blindfold.follow(player)   # 失明的遮罩(任务 83): 没失明就藏着
 	# set_base_class 不是转职，不发 class_changed。换基础职业也要同步头像和资源。
 	if player.class_id != _gauge_class:
@@ -226,6 +233,30 @@ func _set_label(key: String, text: String) -> void:
 	if _labels.has(key):
 		_labels[key].text = text
 
+## 常驻图保留连击区，移入地图再向左下展开。窗口打开时不扩张，避开面板显隐循环。
+func _map_size(covers: Array[Rect2]) -> void:
+	var inspect := covers.is_empty() and _status.visible and _minimap.is_visible_in_tree() and _minimap.get_global_rect().has_point(_minimap.get_global_mouse_position())
+	var extent := MAP_INSPECT if inspect else MAP_REST
+	if inspect and _big_bar.visible:
+		var available := _root.size.x - _big_bar.get_global_rect().end.x - 24.0
+		extent.x = clampf(available - (_status.size.x - _minimap.size.x), MAP_REST.x, MAP_INSPECT.x)
+	if _minimap.custom_minimum_size != extent:
+		_minimap.custom_minimum_size = extent
+		_fit_map.call_deferred()
+
+func _fit_map() -> void:
+	_status.reset_size()
+	_status.position.x = _root.size.x - _status.size.x - 16.0
+
+## 镜头靠边时给人物让出视线。鼠标移到地图上仍能完整查看，保持右上角锚点。
+static func map_opacity(panel: Rect2, body: Rect2, mouse: Vector2) -> float:
+	if panel.has_point(mouse):
+		return 1.0
+	var gap := (panel.position - body.end).max(body.position - panel.end)
+	# 横向只看头肩。披风飘进面板下方时，正常跑动仍然看得清路线。
+	gap.x += maxf(0, body.size.x * 0.5 - body.size.y * 0.10)
+	return lerpf(0.16, 1.0, maxf(smoothstep(-12, 22, gap.x), smoothstep(0, 62, gap.y)))
+
 ## 地牢里右上角的状态面板这一帧该不该显示: 在地牢里、设置里没把它关掉(status_panel)、没被截图脚本整个收起来。开着窗口压到哪一行另算(_yield_to_windows)。测试用
 func status_panel_wanted() -> bool:
 	return _status_wanted and Settings.option("status_panel") and not panels_hidden
@@ -245,6 +276,8 @@ func _yield_to_windows() -> void:
 	_track.visible = not panels_hidden and (Game.dev_mode or not talking) and _hide_covered(_track_rows, covers)
 	_status.visible = status_panel_wanted() and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
+	if not Game.dev_mode:
+		_map_size(covers)
 	if _chapter != null:
 		var spot := Vector2((_root.size.x - ChapterPlaque.WIDTH) * 0.5, 14)
 		if _chapter.compact:
@@ -697,9 +730,11 @@ func _set_help(title: String, sub: String, lines: Array) -> void:
 		_label(_help, "", line[0], line[1])
 
 ## 右上角一整块面板(只在地牢里显示; 城镇里同一个角上是 _town_panel): 左列是分格 / 命中的统计和它们的规则, 右列是小地图。
-## 面板 600 宽, 小地图 220 宽, 剩下的左列 336 宽: 命中规则那三行字 13 号字最宽 328。整体高度控制在地面(y = 336)以上, 不挡场地。
+## 开发模式的面板 600 宽, 小地图 220 宽, 剩下的左列 336 宽: 命中规则那三行字 13 号字最宽 328。整体高度控制在地面(y = 336)以上, 不挡场地。
 const STATUS_WIDTH := 600.0
 const MINIMAP_WIDTH := 220.0
+const MAP_REST := Vector2(128, 78)
+const MAP_INSPECT := Vector2(MINIMAP_WIDTH, 150)
 const COLUMN_GAP := 16.0
 const STATUS_LEFT_WIDTH := STATUS_WIDTH - UiKit.PANEL_SIDE * 2.0 - COLUMN_GAP - MINIMAP_WIDTH
 
@@ -755,7 +790,7 @@ func _build_status() -> void:
 	_dungeon_title = _title(right, I18n.t("DUNGEON"))
 	var map_box := CenterContainer.new()
 	_minimap = Minimap.new()
-	_minimap.custom_minimum_size = Vector2(MINIMAP_WIDTH, 150) if Game.dev_mode else Vector2(88, 68)
+	_minimap.custom_minimum_size = MAP_INSPECT if Game.dev_mode else MAP_REST
 	map_box.add_child(_minimap)
 	if Game.dev_mode:
 		right.add_child(map_box)

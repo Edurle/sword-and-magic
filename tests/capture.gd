@@ -18,6 +18,7 @@ extends "res://tests/capture_base.gd"
 ## --part=fields 拍地面持续技能、跟随和退场、两种怪物危险区（119，10 张）。
 ## --part=title 拍开始界面、八个角色栏、创建与删除确认（118，8 张）。
 ## --part=valor 拍女战士三种迎击回报、震地接钩月和断桥提示（128，6 张）。
+## --part=wayfinder 拍城镇与地城小地图、跑动、折返和长房间门内转场（135，9 张）。
 ## --part=exits 拍街区路标、门槛、支路、封锁与远处出口（134，8 张）。
 ## --part=build_forms 拍四职业背包流派、实战起手与追击、同招对照、铁匠铺项链（133，21 张）。
 ## --part=builds 拍首领定向掉落、装备比较与职业战技（132，14 张）。
@@ -25,7 +26,7 @@ extends "res://tests/capture_base.gd"
 ## --part=axe_drive 拍女战士近战攒战意、渴战续时、虚弱脱困、首领清场和技能说明（130，10 张）。
 ## --part=axe_break 拍女战士蓄力、韧性、处决、渴战变招与首章实战（129，10 张）。
 ## --part=axe 拍女战士的跳跃重击、普通重击挨打、破阵冲与接技（117，7 张）。
-## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 一个房间一个方块紧挨着排, 相通的直角相连, Boss 房红 / 精英房橙)/ area(纵轴判定: 攻击 / 技能在地上的范围碰到人物 / 怪物脚底的受击圆才打得着)/ ai(怪物的走位: 站位、包抄 / 绕后、远程怪斜着退、招窄的凑回去出手)/
+## 只拍某一组的时候加 -- --part=quests(任务和成就)/ jobs(职业和特性)/ clear(通关重置技能冷却)/ events(奇遇房的事件)/ resources(资源接入)/ world(大陆地图和城镇的九个街区)/ shields(护盾)/ heat(温度 / 过热)/ sigils(魔法纹章)/ will(战意)/ art(生成的美术)/ look(人物占画面高度的 40%)/ spine(Spine 骨骼动画)/ combo(连击数和暴击的伤害数字)/ town(任务 57 生成的城镇: 九个街区都换上生成的图)/ digits(数字字库: 伤害数字和连击数用 0 ~ 9 的图拼)/ panel(右上角状态面板的开关: 地牢里按 F3 收起来 / 放回来、选项窗口里的开关)/ camera(镜头的死区: 大房间里人物在镜头中心周围的死区里走动时镜头不动)/ minimap(地城小地图: 场景地标、青色指引、红冠首领、橙色精英、紫色奇遇)/ area(纵轴判定: 攻击 / 技能在地上的范围碰到人物 / 怪物脚底的受击圆才打得着)/ ai(怪物的走位: 站位、包抄 / 绕后、远程怪斜着退、招窄的凑回去出手)/
 ## reach(纵轴判定的收尾: 陷阱碰到受击圆就算、职业表的受击圆)/ still(一张图的怪物的两条规则: 悬空的怪被打倒 / 死了掉到地上、不走的怪)/
 ## effects(怪物的招自带属性的附加效果: 怪的招写了 element_effects 的, 打中人物掷火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷)/
 ## elattack(属性攻击 / 多属性的攻击: 装备 / 被动 / 特性 / 增益给的属性攻击、带几种属性的招按差值最高的那一种算属强)
@@ -417,6 +418,7 @@ const PARTS: Dictionary = {
 	"builds": "_capture_builds",
 	"build_forms": "_capture_build_forms",
 	"exits": "_capture_exits",
+	"wayfinder": "_capture_wayfinder",
 	"axe_drive": "_capture_axe_drive",
 	"valor": "_capture_valor",
 	"impact": "_capture_impact",
@@ -586,6 +588,7 @@ func _run() -> void:
 	await _run_group("_capture_builds")
 	await _run_group("_capture_build_forms")
 	await _run_group("_capture_exits")
+	await _run_group("_capture_wayfinder")
 	await _run_group("_capture_valor")
 	await _run_group("_capture_impact")
 	await _run_group("_capture_finishers")

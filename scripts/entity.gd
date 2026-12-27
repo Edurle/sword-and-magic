@@ -372,6 +372,15 @@ func _physics_process(delta: float) -> void:
 	anim.step(delta)
 	_update_bounds()
 
+## 过门后逻辑位置已在对面。原街区只留一张静态立绘，随旧场景一起隐去，不复制实体和判定。
+func departure_image() -> Sprite2D:
+	if _still == null or not _still.visible:
+		return null
+	var image := _still.duplicate(0) as Sprite2D
+	get_parent().add_child(image)
+	image.global_transform = _still.global_transform
+	return image
+
 ## 只取当前画面的身体，左右留掉披风和武器的空隙。没有立绘的角色用现有世界包围盒。
 func cover_body() -> Rect2:
 	if _still == null or not _still.visible:

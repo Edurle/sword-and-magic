@@ -1,11 +1,7 @@
 class_name Minimap
 extends Control
-## 地城小地图(画在地牢里右上角状态面板的右列, 见 HUD._build_status_panel): 一个房间一个方块, 方块一样大,
-## 按格子紧挨着排(方块之间只留一条缝)。排的是每个房间的锚格(RoomDef.anchor_cell: 房间在小地图上的那一格),
-## 和房间真实的大小无关; 门只开在锚格相邻的房间之间, 所以相通的房间边对着边, 连线横平竖直(任务 62: 不出斜线),
-## 和城镇小地图(TownMap)一个样子。
-## 走过的房间亮起, 当前房间描金边(普通房当前时涂金); 和走过的房间相通、但还没去过的画成暗的; 更远的没发现的不画。
-## Boss 房红色(从一开始就标出来, 和 DNF 一样)、精英房橙色、奇遇房紫色(后两种找到了才标)。游玩时首领房带星纹，当前房描金，方块里不写字。
+## 锚格和相通规则同 DungeonLayout。走过的房间亮起，相邻的房间压暗，首领常显。
+## 地标取当前地牢的场景，金框标出当前位置，青色箭头指向实际开放的引导门。
 
 ## 一个房间的方块最多画多大(像素), 和城镇小地图一样大(TownMap.CELL_MAX)
 const CELL_MAX := 36.0
@@ -20,14 +16,29 @@ const ELITE_COLOR := Color("f0922e")
 const EVENT_COLOR := Color("a07cc8")
 const CURRENT := Color("ffd96a")
 const CURRENT_EDGE := Color("fff2c2")
-const LINK := Color("4c5570")
+const LINK := Color("c49c69")
 ## 连线多粗(同城镇小地图的门洞)
 const LINK_WIDTH := 2.5
 
 var dungeon: Dungeon = null
+var _source: GameData.DungeonDef
+var _pictures: Dictionary = {}
+var _state: Array = []
+
+func _init() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _process(_delta: float) -> void:
-	queue_redraw()
+	if dungeon == null or dungeon.layout == null:
+		if not _state.is_empty():
+			_state.clear()
+			queue_redraw()
+		return
+	var state := [dungeon.layout, dungeon.def, dungeon.cell, dungeon.visited.size(), onward(), size]
+	if state != _state:
+		_state = state
+		queue_redraw()
 
 ## 这个房间在地图上是否已经"被发现"(走过 / 是 Boss 房 / 和走过的房间相通)
 func known(c: Vector2i) -> bool:
@@ -52,7 +63,9 @@ func layout() -> Dictionary:
 
 ## 房间 c 的方块(这个控件的坐标): 摆在它的锚格上
 func cell_rect(c: Vector2i) -> Rect2:
-	var l := layout()
+	return _box(c, layout())
+
+func _box(c: Vector2i, l: Dictionary) -> Rect2:
 	var b: Rect2i = l["bounds"]
 	var at: Vector2 = l["origin"] + (Vector2(dungeon.layout.room(c).anchor_cell()) - Vector2(b.position)) * float(l["pitch"])
 	return Rect2(at, Vector2(l["cell"], l["cell"]))
@@ -91,31 +104,79 @@ func links() -> Array[Dictionary]:
 				result.append({"from": c, "to": door.to})
 	return result
 
+## 指引复用场上的门号，同一边有两扇门时也不会选错。锁门时留着地形，暂不亮路。
+func onward() -> Vector2i:
+	var room := dungeon.room
+	if room != null and not dungeon.transitioning and not room.arena.doors_locked and room.arena.guide_dir >= 0:
+		for door in dungeon.layout.doors_from(dungeon.cell):
+			var i := room.arena.door_index(door.dir, room.door_along(door))
+			if room.arena.guided(door.dir, i):
+				return door.to
+	return dungeon.cell
+
+## 同一个地牢里同类房间交替取左中右三个地标，换地牢时丢掉缓存。没有独立房间图的用区域场景。
+func picture(kind: String, column := 1) -> AtlasTexture:
+	var def := dungeon.def
+	if def != _source:
+		_source = def
+		_pictures.clear()
+	var key := [kind, column]
+	if not _pictures.has(key):
+		var area := WorldDB.area_of(def.id) if def != null else null
+		var scene := RealmArt.room(area.id if area != null else "", kind, def.id if def != null else "")
+		var art := QuestChart.landmark(scene, 0.2 + column * 0.3)
+		if art == null and def != null:
+			art = QuestChart.landmark(RealmArt.find("cards", def.id))
+		_pictures[key] = art
+	return _pictures[key]
+
 func _draw() -> void:
 	if dungeon == null or dungeon.layout == null:
 		return
-	# 连线先画, 被方块盖住, 只在方块之间的缝里露出来(相通的房间边对着边, 露出来的是横平竖直的一小段)
+	var l := layout()
+	var route := onward()
 	for link in links():
-		draw_line(cell_rect(link["from"]).get_center(), cell_rect(link["to"]).get_center(), LINK, LINK_WIDTH)
+		var a := _box(link.from, l).get_center()
+		var b := _box(link.to, l).get_center()
+		var lead: bool = (link.from == dungeon.cell and link.to == route) or (link.to == dungeon.cell and link.from == route)
+		draw_line(a, b, ExitSigns.ROUTE if lead else LINK, LINK_WIDTH, true)
 	for c in dungeon.layout.cells:
 		if not known(c):
-			continue   # 还没发现的房间不画
-		var r := cell_rect(c)
-		var style := style_of(c)
-		if not Game.dev_mode and r.size.x >= 12.0:
-			var is_boss := dungeon.layout.room(c).kind == RoomDef.Kind.BOSS
-			var edge := BattleTrim.BRIGHT if is_boss else BattleTrim.GOLD
-			var shape := BattleTrim.bevel(r, r.size.x * 0.2)
-			var paint: Color = style["fill"]
-			draw_colored_polygon(shape, paint.darkened(0.16))
-			BattleTrim.line(self, shape, edge, 1.0)
-			if is_boss:
-				UiKit.draw_compass(self, r.get_center(), r.size.x * 0.40, BattleTrim.BRIGHT)
-			elif c == dungeon.cell:
-				draw_circle(r.get_center(), r.size.x * 0.14, BattleTrim.INK)
-			if c == dungeon.cell:
-				BattleTrim.line(self, BattleTrim.bevel(r.grow(1.5), r.size.x * 0.2), CURRENT_EDGE, 1.6)
 			continue
-		draw_rect(r, style["fill"])
-		if (style["edge"] as Color).a > 0.0:
-			draw_rect(r.grow(1.5), style["edge"], false, 2.0)
+		var r := _box(c, l)
+		var kind := dungeon.layout.room(c).kind
+		var here := c == dungeon.cell
+		var next := not here and c == route
+		var style := style_of(c)
+		var hue: Color = style.fill
+		var tint := Color.WHITE if here else (Color("c9c9d1") if dungeon.visited.has(c) else Color("626076"))
+		var rim := hue if dungeon.visited.has(c) else hue.lightened(0.24)
+		if next:
+			rim = ExitSigns.ROUTE
+			tint = Color("9dc6c5")
+		var column := posmod(c.x + c.y, 3) if kind == RoomDef.Kind.NORMAL else 1
+		QuestChart.medallion(self, picture(dungeon.layout.room(c).kind_id(), column), r, tint, rim, here)
+		if kind in [RoomDef.Kind.BOSS, RoomDef.Kind.ELITE, RoomDef.Kind.EVENT]:
+			_badge(r, kind, hue)
+		elif here:
+			QuestChart.pin(self, r.get_center(), r.size.x * 0.36, CURRENT_EDGE)
+	if route != dungeon.cell and dungeon.layout.anchors_touch(dungeon.cell, route):
+		QuestChart.arrow(self, _box(dungeon.cell, l).get_center(), _box(route, l).get_center(), clampf(l.cell * 0.13, 1.0, 3.0))
+
+## 红冠、橙双锋、紫晶。形状在小尺寸下也区分房间，当前房间的金框独立保留。
+func _badge(r: Rect2, kind: int, hue: Color) -> void:
+	var at := r.get_center()
+	var k := r.size.x * 0.38
+	draw_circle(at, k, hue.darkened(0.32), true, -1, true)
+	draw_arc(at, k, 0, TAU, 24, hue.lightened(0.32), 1, true)
+	var ink := Color("fff3c9")
+	if kind == RoomDef.Kind.BOSS:
+		var crown := PackedVector2Array([Vector2(-0.85, -0.51), Vector2(-0.37, -0.12), Vector2(0, -0.75),
+			Vector2(0.37, -0.12), Vector2(0.85, -0.51), Vector2(0.56, 0.49), Vector2(-0.56, 0.49)])
+		draw_colored_polygon(Transform2D(0.0, Vector2.ONE * k, 0.0, at) * crown, ink)
+	elif kind == RoomDef.Kind.ELITE:
+		for sign_x in [-1.0, 1.0]:
+			var tip := Vector2(sign_x, -1) * k * 0.56
+			draw_line(at - tip, at + tip, ink, maxf(1.0, k * 0.27), true)
+	else:
+		UiKit.draw_compass(self, at, k * 0.85, ink)

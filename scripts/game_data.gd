@@ -140,7 +140,7 @@ class DungeonDef:
 	## 在所属大陆的大陆地图上的位置(0 ~ 1, 地图的宽 / 高各算一份; 是地牢那张图片的中心)。配置里的 map_at, 不写 = 按它在大陆里
 	## 排第几个摆在一条之字形的路上(WorldDB.map_slot)
 	var map_at := Vector2(0.5, 0.5)
-	## 大陆地图上这个地牢的图片(配置里的 picture, Art.parse 整理过的 visual; 一张图); 空 = 程序画的占位(见 MapView)
+	## 大陆地图上这个地牢的图片(配置里的 picture, Art.parse 整理过的 visual; 一张图); 空 = 沿用地牢场景(见 MapView)
 	var picture: Dictionary = {}
 	## 解锁条件(配置里的 unlock): null = 没有条件, 所属的区域开着就能进; 有条件的话和区域的合起来看(见 UnlockDef)
 	var unlock: UnlockDef = null

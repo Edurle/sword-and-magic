@@ -4,8 +4,8 @@ extends Camera2D
 ## 城镇(PlaceMap)和地牢(Dungeon)共用同一个。规则都在这里; 那两个每帧只报三件事(调下面的函数):
 ##   set_frame   画面不能出去的范围(房间占的几屏 / 街区那一屏)
 ##   follow      人物的脚底(和离地高度): 镜头跟着他, 隔着一块死区
-##   set_mode    现在是哪一种局面(下面几档)
-## 换房间 / 换街区: focus_on(不滑动)或者先设 focus 再 slide_to(滑过去)。视差层问 layer_offset / layer_scale(Arena 画背景的时候用)。
+##   set_mode    现在是哪一种局面(下面几档)，是否因敌人暂时退远而降档
+## 换房间 / 换街区: focus_on(不滑动)或者 cross_door(门内短转场)。视差层问 layer_offset / layer_scale(Arena 画背景的时候用)。
 ##
 ## 推拉(按局面分档; 人物占画面高度多少 = 40% x 放大倍数, GameData.CHAR_TALL 是 40% 时的 288):
 ##   EXPLORE  探索    x1.2  (48%)  城镇里; 地牢里人物跟前没有怪的房间; 进房间头 Dungeon.entry_hold 秒也是这一档(进来的时候稍近, 走近了 / 开打了再拉远)
@@ -13,8 +13,9 @@ extends Camera2D
 ##   SWARM    围攻    x0.9  (36%)  跟前 >= SWARM_AT 只; 少到 SWARM_UNTIL 只以下才退回去(缓冲区: 中间的只数不来回推拉)
 ##   BOSS     Boss 战 x0.85 (34%)  跟前有 Boss
 ##   一屏的房间里不拉远: 画面不出房间 / 街区, 放大倍数不低于 min_zoom(画面刚好装下它)——一屏的房间横向已经装满, 所以围攻 / Boss 两档
-##   只在比一屏大的房间里有(Boss 房固定 3 x 2)
-##   换档平滑(ZOOM_TIME 秒), 换局面 / 换房间才换档, 人物走动不换(读招和躲避的时候镜头是稳的); 位置不平滑(出了死区立刻跟, 同任务 61)
+##   只在比一屏大的房间里有(Boss 房固定 3 x 2)。横向长房拉远时下沿紧贴地面，超过房高的部分全部使用上方延伸背景。
+##   换档平滑(ZOOM_TIME 秒)，威胁增加立刻拉远。敌人暂时退远时延迟 RELEASE_HOLD 秒再推近，期间折返不重复推拉。
+##   怪物被消灭、切换场地、钉住和特写不等。逻辑档位 mode 始终即时更新，延迟只影响画面。
 ## 命中(kick): 画面沿打击方向推再回弹。横向铺满一屏时借上方的背景余量轻抬，幅度按屏幕像素。
 ##   不改跟踪点 / 死区 / 倍数。一次未完只让更重的一下接手; 切房清掉, 钉住 / 滑动 / 特写(包括回程)期间不接。
 ## 特写(盖在档上面, 优先级从高到低):
@@ -25,13 +26,14 @@ extends Camera2D
 ##   还按老规矩来: 画面按 zoom 1 的半屏不出范围(镜头不放大的时候的规矩), 跳起来 / 浮空不往上跟——老的镜头都是这么构的图
 ##
 ## 跟法(任务 61 的死区, 这里接过来): focus 是镜头跟着的点; 人物的脚底(算上下面两个偏移)落在以 focus 为原点的死区里时镜头不动,
-## 走出了才跟——focus 挪到刚好把他框回死区的边上(follow_target); 镜头中心 = focus 夹在范围内(clamp_center), 画面不出范围。
+## 走出了才跟，focus 挪到刚好把他框回死区的边上(follow_target)。地面镜位隔着一小段缓动追向限位内的目标，折返不追旧点。
+##   跟随分别计算两轴，不吃震屏、抬镜和视差的位移。换房、瞬移、空死区、钉住、特写时直接对准原目标。
 ##   死区按 zoom 1 写(Dungeon.dead_zone), 放大的时候按倍数缩小(人物在屏幕上的活动范围不变); 拉远的时候不放大
 ##   往上看(look_up): 放大的时候跟着的点比脚底高一些(推到 x1.2 时高 LOOK_UP), 人物在画面里偏下、脚下留得出地面; zoom 1 以下没有
 ##   跳起来 / 浮空: 先用头顶现有的留白。接近上沿时逐渐抬镜，头顶至少留出 HEAD_MARGIN。前排小跳和轻微浮空不推走地面。
 ##   在人物移动和本帧推拉都完成后再量头顶；回落限速，靠近原位时减速。地面死区、缩放和命中冲击独立。
 ##   画面最多越过范围的上沿 TOP_BLEED(一个人物高)——跳到最高点(约 300)时贴着后墙头也不出屏幕; 露出来的那一块由场地接着画
-##   (Arena: 背景图 / 后墙 / 天空往外延)。在地上走的时候不越: 镜头中心还是 clamp_center(画面不出范围)
+##   (Arena: 背景图 / 后墙 / 天空往外延)。只有上方可借用这块余量，地面和两侧始终限位。
 ##
 ## 慢动作(击杀特写): Engine.time_scale 让每个物理帧的 delta 变小、帧数不变(4.7.2 量的: 每秒还是 60 帧), 所以 _step(n) 那种按帧数的测试
 ## 只走了 n x time_scale / 60 秒的游戏时间——测试里默认关着(test_mode), 考它的自己打开。击杀的那一帧 time_scale 是这一帧中途改的:
@@ -67,6 +69,13 @@ const AIR_BRAKE := 6800.0
 const ENGAGE_RANGE := 520.0
 ## 进出战斗分用两条边界。贴着怪物的索敌距离来回走时，不反复触发 1.2 ↔ 1.0 的推拉。
 const RELEASE_RANGE := 648.0
+const RELEASE_HOLD := 0.65
+## 地面跟随的临界阻尼频率(1/秒)。横向约 0.2 秒跟完一个台阶的 98%，纵向更紧。最大滞后按屏幕像素。
+const PAN_RATE := Vector2(30.0, 38.0)
+const PAN_LIMIT := Vector2(84.0, 32.0)
+const FOOT_MARGIN := 16.0
+## 一步跨过这么远视作传送，直接重新构图。
+const WARP_STEP := 240.0
 ## 围攻: 跟前的怪到了这么多只进这一档, 少到这么多只以下才退出去
 const SWARM_AT := 6
 const SWARM_UNTIL := 4
@@ -114,7 +123,14 @@ var _aim := Vector2.ZERO
 ## 地面跟随在场地报位置时更新；跳起时要用角色本帧的高度，等到镜头自己的物理帧再取。
 var _air := 0.0
 var _subject: Player
+var _zone := Rect2()
+## 理想中心单独由 focus 给出，地面镜位不含空中抬升与命中偏移。
+var _ground := Vector2.INF
+var _pan_speed := Vector2.ZERO
+var _feet := Vector2.INF
+var _release_left := 0.0
 var _slide: Tween = null
+var _veil: ColorRect
 ## 击杀特写完了滑回人物身上: 从哪儿滑、滑到第几分了
 var _returning := false
 var _return_from := Vector2.ZERO
@@ -143,6 +159,8 @@ func _exit_tree() -> void:
 
 func _physics_process(scaled: float) -> void:
 	_adopt_external()
+	if sliding and _veil != null and _veil.visible:
+		return
 	_tick(scaled)
 	if sliding:
 		return
@@ -152,7 +170,7 @@ func _physics_process(scaled: float) -> void:
 		global_position = _return_from.lerp(target_center(), k)
 		_returning = _return_t < 1.0
 		return
-	global_position = target_center()
+	global_position = _lifted(_ground) if _ground.is_finite() and _override == Override.NONE else target_center()
 	_tick_kick(scaled)
 
 ## 沿命中方向推一下(正数向右), 取最重的一击, 群攻 / 连续命中不累加、不反复重置。
@@ -196,6 +214,7 @@ func set_frame(p_frame: Rect2) -> void:
 		return
 	_clear_kick()
 	_subject = null
+	_reset_pan()
 	_air = 0.0
 	frame = p_frame
 	_retarget()
@@ -205,10 +224,68 @@ func follow(zone: Rect2, player: Player) -> void:
 	if _override == Override.KILL:
 		return
 	_subject = player
-	var box := zone.abs()
+	_zone = zone.abs()
+	_track(player.global_position)
+
+func _track(feet: Vector2) -> void:
 	var k := maxf(_zoom, 1.0)
-	_tracked = player.global_position - Vector2(0.0, look_up())
-	focus = follow_target(focus, _tracked, Rect2(box.position / k, box.size / k))
+	_tracked = feet - Vector2(0.0, look_up())
+	focus = follow_target(focus, _tracked, Rect2(_zone.position / k, _zone.size / k))
+
+func _reset_pan() -> void:
+	_ground = Vector2.INF
+	_feet = Vector2.INF
+	_pan_speed = Vector2.ZERO
+
+## 地牢先报坐标，人物可能在后面才走完这帧。按最新脚点收紧死区，不能把转身、击退或镜头震动当作前进意图。
+func _tick_ground(real: float, zooming: bool) -> void:
+	if pinned or sliding or _returning or _override != Override.NONE or not is_instance_valid(_subject) or _zone.size == Vector2.ZERO:
+		_reset_pan()
+		return
+	var feet := _subject.global_position
+	var step := feet - _feet
+	_feet = feet
+	var snap := not _ground.is_finite() or step.length_squared() > WARP_STEP * WARP_STEP
+	if not snap:
+		# 折返时从当前镜位重算这一轴最近的死区边，避免追向转身前的旧点。
+		for axis in 2:
+			if step[axis] * _pan_speed[axis] < 0.0:
+				focus[axis] = _ground[axis]
+	_track(feet)
+	var half := _clamp_half()
+	var goal := _ground_center(focus)
+	if snap:
+		_ground = goal
+		_pan_speed = Vector2.ZERO
+		return
+	for axis in 2:
+		if zooming and is_zero_approx(step[axis]) and is_zero_approx(_pan_speed[axis]):
+			# 静止时的构图变化已由缩放曲线平滑，避免推拉结束后再滑一段。
+			_ground[axis] = goal[axis]
+		else:
+			_pan_axis(axis, goal[axis], real)
+	# 冲刺或击飞也不能把人甩出屏幕。只压缩追镜滞后，不改死区、可走区域或人物大小。
+	var limit := PAN_LIMIT / zoom
+	_ground = _ground.clamp(goal - limit, goal + limit)
+	var bottom := minf(goal.y, feet.y + FOOT_MARGIN - half.y)
+	var top := maxf(goal.y, feet.y - GameData.CHAR_TALL - HEAD_MARGIN + half.y)
+	_ground.y = clampf(_ground.y, bottom, top)
+	_ground = _ground_center(_ground)
+
+## 临界阻尼的解析步进，速度独立于物理帧率。目标回到镜位或反超时就停，不从另一边弹回来。
+func _pan_axis(axis: int, goal: float, dt: float) -> void:
+	var gap := goal - _ground[axis]
+	var rate := PAN_RATE[axis]
+	var speed := _pan_speed[axis] if _pan_speed[axis] * gap > 0.0 else 0.0
+	var factor := exp(-rate * dt)
+	var c := speed - gap * rate
+	var left := (gap - c * dt) * factor
+	if absf(left) < 0.08 or left * gap <= 0.0:
+		_ground[axis] = goal
+		_pan_speed[axis] = 0.0
+	else:
+		_ground[axis] = goal - left
+		_pan_speed[axis] = (speed - rate * c * dt) * factor
 
 ## 头顶够宽时镜头静止。用一段抛物线连接水平段和必须跟随的斜线，两端斜率连续。
 ## 后排的过渡带不能比剩余留白宽，否则站着也会抬镜。最高只用已绘制的上沿余量。
@@ -227,7 +304,8 @@ func _tick_air(real: float) -> void:
 	var target := 0.0
 	if is_instance_valid(_subject):
 		# 用不含上次抬升和打击震动的上沿，否则镜头会反复追自己的位移。
-		var top := clamp_center(frame, _target_point(), _clamp_half()).y - view_half().y
+		var base := _ground if _ground.is_finite() else _ground_center(_target_point())
+		var top := base.y - view_half().y
 		var headroom := _subject.global_position.y - GameData.CHAR_TALL - top
 		target = air_lift(_subject.height, headroom)
 	if target >= _air:
@@ -240,6 +318,8 @@ func _tick_air(real: float) -> void:
 ## 把镜头钉在 z 倍上(截图 / 测试要看某个倍数): 推拉和特写都不再动它, 到 unpin 为止
 func pin(z: float) -> void:
 	_clear_kick()
+	_reset_pan()
+	_release_left = 0.0
 	if _override != Override.NONE:
 		_end_override()
 	pinned = true
@@ -257,15 +337,21 @@ func unpin() -> void:
 	_retarget()
 
 ## 换一档(见文件头): 档没变就什么都不做——人物走动、怪一只一只地进出跟前都不推拉, 换档了才推
-func set_mode(p_mode: int) -> void:
+func set_mode(p_mode: int, retreated := false) -> void:
 	if p_mode == mode:
 		return
 	mode = p_mode
+	if retreated and not pinned and _override == Override.NONE and _wanted() > _zoom_to:
+		_release_left = RELEASE_HOLD
+		return
 	_retarget()
 
 ## 立刻对准 pos(不滑动), 跟着的点也挪过去: 进房间 / 换街区 / 重新生成的时候用。正滑着的滑动 / 滑回人物的那一段都收掉
 func focus_on(pos: Vector2) -> void:
 	_clear_kick()
+	_reset_pan()
+	if _release_left > 0.0:
+		_retarget()
 	_cancel_slide()
 	_returning = false
 	_air = 0.0
@@ -275,7 +361,55 @@ func focus_on(pos: Vector2) -> void:
 	focus = pos
 	global_position = target_center()
 
-## 镜头从当前位置滑到 target(换房间 / 换街区)。滑动中 follow 照收(记着跟着的点), 位置由滑动管; 滑完(或者被 focus_on / 下一段滑动收掉)
+## 场景和街区切换只在全遮住时换镜位。幕布在世界最上层，HUD 仍然可见。
+## 完全沿用门的输入锁时间，短于一帧或被重开打断也不留遮罩。
+func cross_door(foot: Vector2, zone: Rect2, time: float) -> void:
+	_clear_kick()
+	_cancel_slide()
+	if _override != Override.NONE:
+		_end_override()
+		_hold = 0.0
+		_fresh_kill = false
+	_returning = false
+	if time <= 0.0:
+		_land(foot, zone)
+		return
+	if _veil == null:
+		_veil = ColorRect.new()
+		_veil.color = Color("161622")
+		_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_veil.z_as_relative = false
+		_veil.z_index = RenderingServer.CANVAS_ITEM_Z_MAX
+		_veil.position = -UNIT
+		_veil.size = UNIT * 2.0
+		add_child(_veil)
+	_veil.modulate.a = 0.0
+	_veil.show()
+	sliding = true
+	_slide = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	_slide.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_slide.tween_property(_veil, "modulate:a", 1.0, time * 0.36)
+	_slide.tween_callback(_land.bind(foot, zone))
+	_slide.tween_interval(time * 0.09)
+	_slide.tween_property(_veil, "modulate:a", 0.0, time * 0.55)
+	_slide.finished.connect(_on_slid)
+	await slide_done
+
+## 新房按探索镜位和门内实际脚点构图，避免上一间的围攻广角露出单屏外缘，或解锁后又追一次。
+func _land(foot: Vector2, zone: Rect2) -> void:
+	_reset_pan()
+	set_mode(Mode.EXPLORE)
+	_zoom = _wanted()
+	_zoom_to = _zoom
+	_zoom_t = 1.0
+	zoom = Vector2.ONE * _zoom
+	_zone = zone.abs()
+	focus = foot
+	_track(foot)
+	global_position = target_center()
+	force_update_scroll()
+
+## 同一场景内滑到 target。滑动中 follow 照收(记着跟着的点), 位置由滑动管; 滑完(或者被 focus_on / 下一段滑动收掉)
 ## 发 slide_done。time <= 0 = 不滑, 直接落位
 func slide_to(target: Vector2, time: float) -> void:
 	_clear_kick()
@@ -291,8 +425,18 @@ func slide_to(target: Vector2, time: float) -> void:
 
 ## 按现在的放大倍数和范围, 镜头中心该落在哪儿(跟着的点夹在范围内; 击杀特写对着它那一点)
 func target_center() -> Vector2:
+	return _lifted(_ground_center(_target_point()))
+
+## 长房拉远后，视口高度可能超过场地。地面下方没有绘制内容，多出来的部分只能向上借。
+func _ground_center(pos: Vector2) -> Vector2:
 	var half := _clamp_half()
-	var center := clamp_center(frame, _target_point(), half)
+	var center := clamp_center(frame, pos, half)
+	if not pinned and frame != Rect2():
+		center.y = minf(center.y, frame.end.y - half.y)
+	return center
+
+func _lifted(center: Vector2) -> Vector2:
+	var half := _clamp_half()
 	# 跳起来 / 浮空: 再往上跟 _air, 最多越过范围的上沿 TOP_BLEED。跟的量取整到整像素: 受击击飞的头一帧离地只有 0.01 像素那种, 镜头不动
 	# (差一点点的小数位置会让抗锯齿的线变一个灰阶)
 	if _air > 0.0 and frame != Rect2():
@@ -313,7 +457,10 @@ func _clamp_half() -> Vector2:
 
 ## 镜头这会儿往上跟了多少(整像素; 外面直接改了倍数的不跟, 见 follow): 画面越过范围上沿的就是这一块, 场地往外画这么多(Arena._visible_rect_local)
 func applied_lift() -> float:
-	return 0.0 if adopted else roundf(_air) - offset.y
+	if adopted:
+		return 0.0
+	var extra := maxf(0.0, view_half().y * 2.0 - frame.size.y) if not pinned and frame != Rect2() else 0.0
+	return minf(TOP_BLEED, extra + roundf(_air) - offset.y)
 
 ## 现在画面的一半有多大(世界坐标)
 func view_half() -> Vector2:
@@ -376,10 +523,16 @@ func _tick(scaled: float) -> void:
 		return
 	# 慢动作(击杀特写)的时候每帧的 delta 是缩小了的, 镜头自己的推拉按真实的时间走(换算回去); 停留按帧数数
 	var real := scaled / KILL_SLOW if _override == Override.KILL else scaled
-	if _zoom != _zoom_to:
+	if _release_left > 0.0:
+		_release_left = maxf(0.0, _release_left - real)
+		if _release_left <= 0.0:
+			_retarget()
+	var zooming := _zoom != _zoom_to
+	if zooming:
 		_zoom_t = minf(_zoom_t + real / ZOOM_TIME, 1.0)
 		_zoom = lerpf(_zoom_from, _zoom_to, smoothstep(0.0, 1.0, _zoom_t))
 		zoom = Vector2(_zoom, _zoom)
+	_tick_ground(real, zooming)
 	_tick_air(real)
 	if _hold > 0.0:
 		_hold -= 1.0 if _override == Override.KILL else scaled
@@ -399,7 +552,11 @@ func _wanted() -> float:
 
 ## 换了档 / 换了范围: 从现在的倍数推到该推的(钉着的时候该推的还是钉着的那个倍数)
 func _retarget() -> void:
-	_zoom_to = _wanted()
+	_release_left = 0.0
+	var wanted := _wanted()
+	if _zoom_to == wanted:
+		return
+	_zoom_to = wanted
 	_zoom_from = _zoom
 	_zoom_t = 0.0 if _zoom != _zoom_to else 1.0
 
@@ -411,12 +568,14 @@ func _adopt_external() -> void:
 	adopted = true
 
 func _on_slid() -> void:
+	if _veil != null:
+		_veil.hide()
 	sliding = false
 	slide_done.emit()
 
 ## 收掉正滑着的那一段(等它的人照样往下走)
 func _cancel_slide() -> void:
-	if _slide != null and _slide.is_valid() and _slide.is_running():
+	if sliding and _slide != null and _slide.is_valid():
 		_slide.kill()
 		_on_slid()
 	sliding = false

@@ -3,10 +3,10 @@ extends Control
 ## 城镇小地图(画在右上角的面板里, 见 HUD._build_town_panel): 城镇的每个街区画成一个方块, 按它在地图上的格子摆
 ## (位置和真实布局对得上: 上面一排的街区在上面, 左边的在左边); 走得通的两个街区之间连一条线——两边都有出口才连得上
 ## (见 PlaceMap.can_walk): 开放的街道是粗线, 门洞 / 台阶是细线。
-## 城镇是安全区, 一开始就全画出来(没有地城小地图那种"走过的才亮"); 当前的街区涂金色。
+## 城镇是安全区, 一开始就全画出来(没有地城小地图那种"走过的才亮"); 当前街区描金边。
 ## 街区里有什么用记号标在方块上, 横向位置和它在街区里的真实位置成比例:
 ##   - 通向区域的门(立在街区的后墙脚下): 方块的上沿, 一个朝上的箭头, 颜色 = 那个区域在世界地图上的颜色
-##   - 开店的 NPC: 方块的下沿, 深色的圆 + 金色的 $
+##   - 开店的 NPC: 方块的下沿, 深色的圆 + 金色的提袋
 ##   - 有任务上的事的 NPC(头顶带着任务记号的, 见 Prop.quest_mark): 方块的正中那一行, 一个任务记号(能接的金色 ! / 能交的金色 ? / 接着还没够的灰 ?)
 ## 都读 entries(place): 它是"街区里有什么"的唯一出处, 面板下面写的那几行也读它。
 ## 鼠标停在哪个街区上, 那个方块描一圈白边。焦点(停着的那个街区, 没停 = 当前的街区)变了就发 focus_changed,
@@ -18,15 +18,12 @@ extends Control
 const CELL_MAX := 36.0
 ## 方块之间隔多少: 连线只在这一段里露出来
 const GAP := 8.0
-const FILL := Color("3a4154")
-const CURRENT := Color("ffd96a")
-const CURRENT_EDGE := Color("fff2c2")
 const HOVER_EDGE := Color("e8ecf6")
-const LINK := Color("4c5570")
+const LINK := Color("bc9a69")
 ## 开放的街道 / 门洞(台阶)的连线多粗
 const LINK_OPEN := 5.0
 const LINK_DOOR := 2.5
-## 记号的中心离方块的边多远; 门的箭头是宽 MARK、高 MARK 的三角形, 商店的圆半径是 MARK 的一半, 任务记号是 UiKit.draw_quest_mark 的 QUEST_MARK_K 倍
+## 记号的中心离方块的边多远; 商店和区域门用徽记, 任务记号是 UiKit.draw_quest_mark 的 QUEST_MARK_K 倍
 const MARK_INSET := 7.0
 const MARK := 11.0
 const QUEST_MARK_K := 0.8
@@ -43,6 +40,7 @@ enum EntryKind {
 signal focus_changed(place: Place)
 
 ## 画的是哪个城镇; null = 不在城镇里
+var _pictures: Dictionary = {}
 var map: PlaceMap = null:
 	set(value):
 		map = value
@@ -54,6 +52,7 @@ var _hovered: Place = null
 var _current: Place = null
 
 func _init() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _process(_delta: float) -> void:
@@ -180,41 +179,32 @@ func _draw() -> void:
 		draw_line(cell_rect(link["from"]).get_center(), cell_rect(link["to"]).get_center(), LINK, LINK_OPEN if link["open"] else LINK_DOOR)
 	for i in range(1, steps.size()):
 		draw_line(cell_rect(steps[i - 1]).get_center(), cell_rect(steps[i]).get_center(), QuestChart.SEA, 4)
-	var font := UiKit.font()
 	var current := current_place()
 	for p in map.places:
 		var r := cell_rect(p.cell)
 		var is_current := p == current
-		var art := RealmArt.crop(RealmArt.find("town", p.def.id))
-		if art != null:
-			var box := art.region
-			box.position.x += (box.size.x - box.size.y) * 0.5
-			box.size.x = box.size.y
-			draw_texture_rect_region(art.atlas, r.grow(-1.5), box, Color.WHITE if is_current else Color("a6adb7"))
-			draw_rect(r.grow(-1), CURRENT if is_current else Color("967e55"), false, 1)
-		else:
-			draw_rect(r.grow(-1.5), CURRENT if is_current else FILL)
-		if is_current:
-			draw_rect(r.grow(1.5), CURRENT_EDGE, false, 2.0)
-		elif p == _hovered:
-			draw_rect(r.grow(1.5), HOVER_EDGE, false, 2.0)
+		var id := p.def.id
+		if not _pictures.has(id):
+			_pictures[id] = QuestChart.landmark(RealmArt.find("town", id))
+		var rim := HOVER_EDGE if p == _hovered else Color("b99967")
+		if p.cell in steps and p != _hovered:
+			rim = QuestChart.SEA
+		var tint := Color.WHITE if is_current or p == _hovered else Color("b5b3b9")
+		QuestChart.medallion(self, _pictures[id], r, tint, rim, is_current)
 		for e in entries(p):
 			var at := marker_at(p, e)
 			if e["kind"] == EntryKind.GATE:
-				# 朝上的箭头: 门通向外面
 				var color: Color = (e["area"] as GameData.AreaDef).color
-				var half := MARK * 0.5
-				var pts := PackedVector2Array([at + Vector2(0.0, -half), at + Vector2(half, half), at + Vector2(-half, half)])
-				draw_colored_polygon(pts, color)
-				pts.append(pts[0])
-				draw_polyline(pts, Color(0, 0, 0, 0.7), 1.0)
+				draw_circle(at, 6.0, QuestChart.INK, true, -1, true)
+				draw_arc(at, 5.5, 0, TAU, 20, color.lightened(0.35), 1.2, true)
+				draw_polyline(PackedVector2Array([at + Vector2(-3, 1), at + Vector2(0, -2), at + Vector2(3, 1)]), BattleTrim.BRIGHT, 1.6, true)
 			elif e["kind"] == EntryKind.SHOP:
-				draw_circle(at, MARK * 0.5, SHOP_DISC)
-				draw_arc(at, MARK * 0.5, 0.0, TAU, 20, SHOP_COIN, 1.5)
-				draw_string(font, at + Vector2(-MARK * 0.5, 4.0), "$", HORIZONTAL_ALIGNMENT_CENTER, MARK, 11, SHOP_COIN)
+				draw_circle(at, MARK * 0.56, SHOP_DISC, true, -1, true)
+				draw_arc(at + Vector2.UP * 1.5, 2, PI, TAU, 10, SHOP_COIN, 1.1, true)
+				draw_colored_polygon(BattleTrim.bevel(Rect2(at + Vector2(-3.5, -1.5), Vector2(7, 5)), 1), SHOP_COIN)
 			else:
 				UiKit.draw_quest_mark(self, at, int(e["mark"]), QUEST_MARK_K)
-		if not steps.is_empty() and p.cell in steps:
-			draw_rect(r.grow(1), QuestChart.SEA, false, 1.5)
-			if p.cell == steps.back():
-				QuestChart.pin(self, r.position + Vector2(5, 5), 7)
+		if not steps.is_empty() and p.cell == steps.back():
+			QuestChart.pin(self, r.position + Vector2(5, 5), 7)
+	for i in range(1, steps.size()):
+		QuestChart.arrow(self, cell_rect(steps[i - 1]).get_center(), cell_rect(steps[i]).get_center(), 2.2)

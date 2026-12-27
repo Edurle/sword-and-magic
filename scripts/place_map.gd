@@ -5,21 +5,21 @@ extends Node2D
 ##
 ## 规则:
 ##   - 所有场地在 build() 时一次建好, 一直留着(屏幕外的 Godot 会自动剔除绘制)
-##   - 玩家向外走到场地的门槛-> 换到相邻的场地, 镜头滑过去,
+##   - 玩家向外走到场地的门槛-> 换到相邻的场地，短暂淡出再显现，
 ##     玩家出现在对面那条边的里面; 横向换场地保留脚底的纵深, 纵向换场地保留脚底的横向位置。
 ##     对面的场地上没有对着的出口的走不过去(同 can_walk / 小地图上的连线; 读城镇配置的时候已经报过——TownDB)
 ##   - 后墙脚下的门(Portal)打开世界地图, 由 Game 处理
 ##
 ## 镜头(任务 120): 规则在 CameraRig(Game.camera), 这里每帧报三件事——范围(当前这块场地那一屏, 画面不出它)、人物的脚底
 ## (镜头隔着死区 DEAD_ZONE 跟着他, 和地牢同一个跟法; 街区只有一屏, 推近之后镜头只在正中附近挪得动)、哪一档(城镇里一直是探索, 镜头推到 x1.2:
-## 人物占画面高度的 48%)。换场地的时候镜头滑过去(和原来一样 0.3 秒)
+## 人物占画面高度的 48%)。换街区时淡出，重新构图后显现，默认共用 0.3 秒。
 ##
 ## 玩家节点和镜头由 Game 指定(这张地图进入场景树之前), 进场地时玩家会被挪进场地的 World 里(参与 Y 排序)。
 
 signal place_changed(cell: Vector2i, place: Place)
 
 @export var place_scene: PackedScene
-## 镜头在两块场地之间滑动的时间(秒)
+## 相邻场地之间的转场时间(秒)
 @export_range(0.0, 2.0, 0.01, "suffix:s") var slide_time := 0.3
 ## 镜头的死区: 和地牢的(dungeon.tscn 的 dead_zone)是同一块, 见那边的说明和 CameraRig
 const DEAD_ZONE := Rect2(-240.0, -40.0, 480.0, 256.0)
@@ -44,7 +44,7 @@ var visited: Dictionary = {}
 var transitioning := false
 
 var _by_cell: Dictionary = {}
-## build() 会 +1, 用来让中途被打断的滑动协程作废
+## build() 会 +1, 用来让中途被打断的转场协程作废
 var _run_id := 0
 
 func _ready() -> void:
@@ -145,15 +145,17 @@ func _travel(dir: int) -> void:
 	# 横向换场地保留脚底的纵深, 纵向换场地保留脚底的横向位置; 落点由新场地那条边的范围和它的地面决定
 	var across := player.global_position.y if DungeonLayout.is_horizontal(dir) else player.global_position.x
 	_enter(next)
+	var leaving := player.departure_image() if slide_time > 0.0 else null
 	_place_player(current, current.arrival_from(DungeonLayout.opposite(dir), across))
 	if DungeonLayout.is_horizontal(dir):
 		player.facing = -1 if dir == DungeonLayout.Dir.LEFT else 1
-	# 镜头滑到落点被这块场地夹住的位置(滑着的时候每帧照旧报范围, 滑完镜头正好对着这个点)
+	# 门内切换镜位，输入锁和到达通知仍由场地管理。
 	camera.set_frame(Rect2(current.position, Place.SIZE))
-	camera.focus = player.global_position
-	await camera.slide_to(camera.target_center(), slide_time)
+	await camera.cross_door(player.global_position, DEAD_ZONE, slide_time)
+	if is_instance_valid(leaving):
+		leaving.queue_free()
 	if run != _run_id:
-		return   # 滑动途中重新生成了地图
+		return   # 过门途中重新生成了地图
 	transitioning = false
 	player.input_locked = false
 	place_changed.emit(cell, current)

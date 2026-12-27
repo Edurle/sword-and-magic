@@ -3,7 +3,7 @@ extends Control
 ## WorldMapUI 的零件: WorldMapUI._ready 建, 点了大陆 / 地牢报 area_picked / dungeon_picked, _refresh 每次同步选中的大陆 / 地牢; 测试 / 截图从 WorldMapUI 的 _map 拿到它
 ## 大地图左边那一块, 两层(任务 47)。**世界地图**(focus 为空): 海、每个大陆一块陆地、城镇和通往各大陆的路, 没有地牢的标记;
 ## **大陆地图**(放大到 focus 那个大陆): 它的底图(AreaDef.map_bg, 没配 = 按大陆的颜色程序铺一块)、一条按顺序串起地牢的虚线的路、
-## 每个地牢一张图片(DungeonDef.picture 摆在 map_at, 没配图 = 程序画的占位)。自己画, 自己管鼠标(世界地图上点大陆 / 大陆地图上点地牢的图片, 悬停高亮)。
+## 每个地牢一张图片(DungeonDef.picture 摆在 map_at, 缺图沿用地牢场景)。自己画, 自己管鼠标(世界地图上点大陆 / 大陆地图上点地牢的图片, 悬停高亮)。
 ## 画成什么样看 GameData.AreaDef(at / color / terrain / map_bg)和 DungeonDef(map_at / picture); 哪个通关过、哪个还没解锁问 Game:
 ## 没解锁的大陆陆地蒙一层暗色、名字变灰、等级范围前面一把锁; 没解锁的地牢图片边框是暗的、写等级的地方是一把锁。都照样能点
 
@@ -318,11 +318,13 @@ func _draw_card(d: GameData.DungeonDef, font: Font) -> void:
 	var artwork := RealmArt.crop(RealmArt.find("cards", d.id))
 	if artwork != null:
 		draw_texture_rect(artwork, pic, false)
-		if locked:
-			draw_rect(pic, Color("0b1020", 0.42))
-			draw_circle(pic.position + Vector2(15, 19), 12, Color("111b2a", 0.87))
 	elif not Art.draw(self, d.picture, pic, "cover"):
-		_draw_picture_placeholder(d, pic)
+		var region := area_of(d)
+		var scene := RealmArt.room(region.id if region != null else "", "normal", d.id)
+		QuestChart.photo(self, RealmArt.crop(scene), pic, Color.WHITE)
+	if locked:
+		draw_rect(pic, Color("0b1020", 0.42))
+		draw_circle(pic.position + Vector2(15, 19), 12, Color("111b2a", 0.87))
 	draw_rect(strip, Color("112333"))
 	if locked:
 		UiKit.draw_lock(self, pic.position + Vector2(15.0, 21.0), LOCKED_TEXT)
@@ -339,14 +341,6 @@ func _draw_card(d: GameData.DungeonDef, font: Font) -> void:
 	elif d == _hover_dungeon:
 		draw_rect(r.grow(4.0), Color(1, 1, 1, 0.4), false, 1.5)
 	draw_rect(r, ring, false, 2.5 if d == selected_dungeon else 2.0)
-
-## 没配图片的地牢: 按大陆的颜色铺一块(上深下浅), 正中一个景物(同世界地图上陆地名字旁边的那个, 放大一点)
-func _draw_picture_placeholder(d: GameData.DungeonDef, pic: Rect2) -> void:
-	var owner := area_of(d)
-	var base: Color = owner.color if owner != null else TOWN_COLOR
-	draw_rect(pic, base.darkened(0.66))
-	draw_rect(Rect2(pic.position + Vector2(0.0, pic.size.y * 0.45), Vector2(pic.size.x, pic.size.y * 0.55)), base.darkened(0.5))
-	_scenery(pic.get_center() + Vector2(0.0, 10.0), owner.terrain if owner != null else "woods", 1.6)
 
 ## 在 r 里居中写一句(11 号字): 放得下写一行; 放不下从最靠近中间的空格处折成两行
 func _name_in(font: Font, text: String, r: Rect2, color: Color) -> void:
