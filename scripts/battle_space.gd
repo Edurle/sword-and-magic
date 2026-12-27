@@ -361,6 +361,10 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			_react_oil(hitbox, arena)
 		if not boxes.has(hitbox):
 			continue   # 被可破坏物用掉了(不穿透的飞行物)
+		# 先判是否真的碰到前排的盾，再遍历角色。贯穿弹也只消耗一次，不受前后排登记顺序影响。
+		if attacker.team == Entity.Team.PLAYER and hitbox.carrier is Projectile and MonsterSquad.blocked(hitbox, arena, entities):
+			hitbox.carrier.vanish()
+			continue
 		var axe_contact := false
 		var landed := false   # 这个判定框这一轮打中了人没有(once 的按它决定撤不撤)
 		for target in entities:

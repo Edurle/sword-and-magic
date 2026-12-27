@@ -404,3 +404,24 @@ func _test_scenery_pairs() -> void:
 				break
 		_check(matched >= 0, "SCENERY PAIR: %s naturally places %s near %s [seed %d]" % [row[0],row[2],row[3],matched])
 	await _drop(main)
+
+func _test_squad_rooms() -> void:
+	var main := await _spawn()
+	var path: Array[Vector2i] = [Vector2i.ZERO,Vector2i.RIGHT,Vector2i(2,0),Vector2i(3,0)]
+	var layout := DungeonLayout.from_cells(path,path[0],path[3])
+	for row: Array in [["chainway","mirage_slime"],["crystal_roots","bark_cantor"],["quicksand_ruins","ogre"]]:
+		var matched := -1
+		for seed_id in range(1, 80):
+			layout.rng_seed = seed_id
+			var room := _preview_room(main,layout,row[0],2,2,hash([seed_id,2,0]))
+			var ids: Array[String] = []
+			for m in room.monsters:
+				if m.tactics != null and m.tactics.squad != null:
+					ids.append(m.def.id)
+			if row[1] in ids and "backliner" in ids:
+				matched = seed_id
+			room.free()
+			if matched >= 0:
+				break
+		_check(matched >= 0, "SQUAD ROOMS: %s can spawn %s with a shooter [seed %d]" % [row[0],row[1],matched])
+	await _drop(main)

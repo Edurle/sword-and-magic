@@ -579,6 +579,8 @@ func _tick_behavior(delta: float) -> void:
 		tactics.observe(foe if chasing else null, delta)
 		if chasing and tactics.conduct(foe):
 			return
+		if chasing and tactics.squad != null and tactics.squad.try_rescue():
+			return
 	if not walks():
 		# 不走的(任务 76, 怪物表自己的 ai.walk = false: 扎在地上的植物那种): 不追、不游走、不占站位、不退。目标在追击范围里就朝着它,
 		# 有一招够得着才出(出招的条件同别的怪: 冷却 / 距离 / 招碰得到它的受击圆, 见 _pick_move), 出不了手就站着
@@ -1106,6 +1108,8 @@ func shares_buff(seg: AttackDef) -> bool:
 	return seg.buff_allies and (tactics == null or tactics.rules.get("team", true))
 
 func _support_targets(seg: AttackDef) -> Array[Monster]:
+	if tactics != null and tactics.squad != null and tactics.squad.chant == seg:
+		return tactics.squad.rescue_targets()
 	var result: Array[Monster] = [self]
 	if not shares_buff(seg):
 		return result
@@ -1189,6 +1193,8 @@ func _support(seg: AttackDef) -> void:
 		if seg.heal > 0.0:
 			var restored := m.restore_hp(roundi(seg.heal * float(m.max_hp) / 100.0))
 			if restored > 0 and battle != null:
+				if tactics != null and tactics.squad != null and tactics.squad.chant == seg:
+					m.tactics.squad.rescued = true
 				battle.entity_healed.emit(m, restored, self)
 		if not seg.buff.is_empty() and m.apply_buff(seg.buff, self):
 			for s: CharacterDB.ShieldSpec in seg.buff.get("shield", []):

@@ -139,6 +139,8 @@ func _draw() -> void:
 		return
 	if m.tactics != null:
 		m.tactics.draw_order(self)
+		if m.tactics.squad != null:
+			m.tactics.squad.draw_heal(self)
 	var font := UiKit.font()
 	var broken := m.break_left() > 0.0
 	var size: int = 38 if broken else TEXT_SIZE[m.rank]

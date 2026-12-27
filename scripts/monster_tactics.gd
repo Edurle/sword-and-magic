@@ -39,6 +39,7 @@ var _rush_dir := 0.0
 var _ram: Breakable
 var _ram_end := Vector2.INF   # 世界坐标。出发后即使障碍被提前击碎，也不再延长冲程。
 var shot: SceneryShot
+var squad: MonsterSquad
 var _order_ready := 0.0
 var _broken_until := 0.0
 var _order_end := 0.0
@@ -49,6 +50,8 @@ var _ordered := 0.0
 func _init(m: Monster, config: Dictionary) -> void:
 	unit = m
 	rules = config
+	if rules.get("team", false):
+		squad = MonsterSquad.new(m)
 
 func _active(m: Monster) -> bool:
 	return is_instance_valid(m) and m.ai_enabled and m.tactics != null and m.arena == unit.arena and m.team == unit.team and not m.is_dead() and not m.is_gone() and not m.is_queued_for_deletion()
@@ -131,6 +134,8 @@ func committed(foe: Entity, move: AttackDef, plan: SceneryShot = null) -> void:
 	_impact = unit._clock + _eta(foe, move, plan)
 	_release = unit._clock + move.cast_time + blow.active_from
 	if blow.kind == AttackDef.Kind.SHOT:
+		if squad != null:
+			squad.claimed = false
 		shot = plan
 		_aim = blow
 		unit.queue_redraw()
@@ -161,6 +166,8 @@ func tick() -> void:
 	if disrupted or unit.is_rooted():
 		_cancel_motion()
 		_notice = 0.0
+	if squad != null:
+		squad.tick(disrupted or unit.is_rooted())
 	if not _links.is_empty():
 		_tick_order(disrupted or unit.is_rooted() or not is_instance_valid(_target) or _target.is_dead() or _target.arena != unit.arena)
 
@@ -239,6 +246,8 @@ func _walk(v: Vector2, face: float) -> bool:
 
 ## 固定不走的精英也能号令部下，但不能借号令移动。
 func conduct(foe: Entity) -> bool:
+	if squad != null and squad.engaged():
+		return false
 	if not _awake or unit.is_rooted() or not rules.orders or unit.rank != Monster.Rank.ELITE or unit.battle == null:
 		return false
 	if not _links.is_empty() or (ready() and _rush_dir == 0.0 and _try_order(foe)):
@@ -248,6 +257,8 @@ func conduct(foe: Entity) -> bool:
 func maneuver(foe: Entity, delta: float) -> bool:
 	if not _awake or unit.battle == null or unit.is_airborne():
 		return false
+	if squad != null and squad.engaged():
+		return squad.advance(foe, delta)
 	if _ram_end.is_finite():
 		return _ram_step(delta)
 	if _rush_dir == 0.0 and unit.def != null and unit.def.ram and rules.get("environment", false) and _start_ram(foe):
@@ -260,6 +271,10 @@ func maneuver(foe: Entity, delta: float) -> bool:
 		return _walk(Vector2.ZERO, foe.global_position.x - unit.global_position.x)
 	if not ready() or unit.is_rooted() or unit.rank == Monster.Rank.BOSS:
 		return false
+	if _rush_dir == 0.0 and squad != null and squad.join_shot(foe):
+		if squad.engaged():
+			return squad.advance(foe, delta)
+		return _walk(Vector2.ZERO, foe.global_position.x - unit.global_position.x)
 	if unit.keep_distance > 0.0:
 		return _ranged(foe, delta)
 	return _rush(foe, delta)
@@ -426,6 +441,8 @@ func _try_order(foe: Entity) -> bool:
 			continue
 		if not m.tactics._awake or m.tactics._target != foe or is_instance_valid(m.tactics._commander):
 			continue
+		if m.tactics.squad != null and m.tactics.squad.engaged():
+			continue
 		if m.tactics._rush_dir != 0.0 or m._clock < m.tactics._recover or not m._ready_to_strike():
 			continue
 		if m.global_position.distance_to(unit.global_position) > ORDER_RANGE:
@@ -487,6 +504,8 @@ func warning_paths() -> PackedVector2Array:
 	return ends
 
 func draw_warning() -> void:
+	if squad != null:
+		squad.draw()
 	if _rush_dir != 0.0:
 		var end := Vector2(_rush_dir * RUSH_LENGTH, 0.0)
 		if _ram_end.is_finite():

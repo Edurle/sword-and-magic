@@ -16,7 +16,7 @@
 			"exp": 5
 		},
 		{
-			"id": "mirage_slime",
+			"id": "mirage_slime", "squad": "guard",
 			"name": "Mirage Slime",
 			"scene": "res://scenes/slime.tscn",
 			"hp": 24,
@@ -83,7 +83,7 @@
 		},
 
 		{
-			"id": "blade_slime",
+			"id": "blade_slime", "squad": "guard",
 			"name": "Blade Slime",
 			"scene": "res://scenes/slime.tscn",
 			"hp": 45,
@@ -106,7 +106,7 @@
 			"exp": 7
 		},
 		{
-			"id": "hex_slime",
+			"id": "hex_slime", "squad": "medic",
 			"name": "Hex Slime",
 			"scene": "res://scenes/slime.tscn",
 			"hp": 40,
@@ -502,7 +502,7 @@
 			"exp": 9
 		},
 		{
-			"id": "spindle_cap",
+			"id": "spindle_cap", "squad": "guard",
 			"name": "Spindlecap",
 			"picture": {"image": "res://assets/monsters/sylvana/sporeling.png", "scale": 0.5},
 			"hp": 26,
@@ -575,7 +575,7 @@
 			"keep_distance": 512
 		},
 		{
-			"id": "bark_cantor", "scale": 0.625,
+			"id": "bark_cantor", "squad": "medic", "scale": 0.625,
 			"name": "Bark Cantor",
 			"picture": {"image": "res://assets/monsters/sylvana/root_guard.png", "scale": 0.5},
 			"hp": 94,
@@ -821,7 +821,7 @@
 			"exp": 80
 		},
 		{
-			"id": "pollen_wisp",
+			"id": "pollen_wisp", "squad": "medic",
 			"name": "Pollen Wisp",
 			"picture": {"image": "res://assets/monsters/sylvana/pollen_wisp.png", "scale": 0.5, "motion": "fly", "lift": 110},
 			"hp": 26,
@@ -1166,7 +1166,7 @@
 			"exp": 95
 		},
 		{
-			"id": "crystal_mite",
+			"id": "crystal_mite", "squad": "guard",
 			"name": "Crystal Mite",
 			"picture": {"image": "res://assets/monsters/sylvana/crystal_mite.png", "scale": 0.5},
 			"hp": 38,
