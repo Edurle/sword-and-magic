@@ -181,7 +181,7 @@ func _test_bell_room() -> void:
 		_pacify(main)
 		var room := _room(main)
 		var m := room.monsters[0]
-		_check(m.rank == Monster.Rank.BOSS and m.tactics.boss_phase == (0 if id == "echo_gorge" else -1) and room.monsters[1].tactics.boss_phase < 0, "BELL: only the real Echo Gorge boss owns the encounter, not a guard or another ogre")
+		_check(m.rank == Monster.Rank.BOSS and m.tactics.boss_phase == 0 and (id in SkyRite.TRIALS) == (id == "chainway") and room.monsters[1].tactics.boss_phase < 0, "BELL: Echo Gorge and Chainway have separate boss encounters and no guard owns either")
 		if id != "echo_gorge":
 			game.enter_town()
 			await _step(3)

@@ -2,6 +2,7 @@ class_name BellKeeper
 extends MonsterRite
 ## 沉钟回廊。三管血依次解锁追锤、引锤破锁和终钟。转阶段只在下一次出手生效，
 ## 只有实锤打碎冲击范围内的箱桶与悬钟，回响与终钟不会重复触发。
+## 终钟回流只助跑，腾空回到钟心可以短暂震退守钟者。
 ## 不锁血、不取消玩家的连击。落锤锁定后，回响和钟波都沿用同一处世界坐标。
 
 const HAMMER := Vector2(146, 71)
@@ -20,6 +21,8 @@ var locked := false
 var primed := false
 var hammer_hit: Hitbox
 var _lead: float
+var draft: SkyCurrent
+var _outside := false
 
 static func try_begin(m: Monster, foe: Entity) -> bool:
 	if m.attack == null or absf(foe.global_position.y - m.global_position.y) > 360.0:
@@ -107,21 +110,34 @@ func _step_rite() -> void:
 			_pulse(_shapes[0], 900)
 			_flash(spot, Vector2(1.37,0.7), "echo")
 			if phase == 3:
+				_outside = not _shapes[0].meets_circle(global_position,1,target.global_position,0)
+				draft = SkyCurrent.place(self,target.global_position-global_position,spot)
 				_shapes.append(HitArea.ellipse(spot.x, spot.y, WAVE.x, WAVE.y))
 				var skill := MonsterDef.Skill.new()
 				skill.display_name = "Last toll · Return or jump"
 				unit.battle.monster_skill.emit(unit, skill)
 		2:
+			if is_instance_valid(draft):
+				draft.queue_free()
+			if _outside and target.height > 44.0 and _shapes[0].meets_circle(global_position,1,target.global_position,0):
+				unit.tactics.counter_hint = "Wind broken · Counter now"
+				_break_rite(1.65,unit.tactics.counter_hint)
+				return
 			_pulse(_shapes[1], 44, _shapes[0])
 			_flash(spot, Vector2(4.0,1.93), "echo")
 	_next += 1
+
+func stop() -> void:
+	if is_instance_valid(draft):
+		draft.queue_free()
+	super()
 
 func _covers_lock() -> bool:
 	return _shapes[0].meets_circle(Vector2.ZERO, 1, lock_point, 0.0)
 
 func prompt() -> String:
 	if _next == 2:
-		return "Last toll · Return or jump"
+		return "Tailwind · Leap into the eye" if _outside else "Last toll · Return or jump"
 	return "Echo · Lock cracking" if primed else "Echo · Stay clear"
 
 func notice_color() -> Color:

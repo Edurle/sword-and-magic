@@ -1,0 +1,29 @@
+{
+	"sheets": {
+		"zephyr_base": "res://assets/monsters/zephyr/base.png",
+		"zephyr_crown": "res://assets/monsters/zephyr/crown.png",
+		"zephyr_low": "res://assets/world/zephyr/base.png",
+		"zephyr_high": "res://assets/world/zephyr/crown.png"
+	},
+	"bosses": {
+		"chainway": {"monster":"ogre_boss","sheet":"zephyr_base","rect":[0,0,627,620],"height":316,"pivot_x":287,"left":true,"name":"Captain Hookhand"},
+		"birdfolk_ruins": {"monster":"ogre_boss","sheet":"zephyr_base","rect":[0,633,627,616],"height":322,"pivot_x":281,"left":true,"name":"Sky Talon"},
+		"floating_mine": {"monster":"ogre_boss","sheet":"zephyr_base","rect":[642,627,609,627],"height":318,"pivot_x":311,"left":true,"name":"The Hanged Miner"},
+		"skyfall": {"monster":"ogre_boss","sheet":"zephyr_crown","rect":[0,0,625,622],"height":325,"pivot_x":332,"left":true,"name":"The Pourer"},
+		"cloud_garden": {"monster":"ogre_boss","sheet":"zephyr_crown","rect":[628,0,626,627],"height":316,"pivot_x":289,"left":true,"name":"Cloudbrocade"},
+		"storm_eye": {"monster":"ogre_warlord","sheet":"zephyr_crown","rect":[0,627,627,627],"height":370,"pivot_x":295,"left":true,"name":"Storm Axis"},
+		"sunset_terrace": {"monster":"ogre_boss","sheet":"zephyr_crown","rect":[628,629,626,625],"height":330,"pivot_x":266,"left":true,"name":"Sunset Plume"}
+	},
+	"panoramas": {
+		"chainway": {"sheet":"zephyr_low","rect":[1,3,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[53,251,1090,1163],"haze":0.16}},
+		"birdfolk_ruins": {"sheet":"zephyr_low","rect":[1,629,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[28,188,1017,1198],"haze":0.16}},
+		"floating_mine": {"sheet":"zephyr_low","rect":[1,943,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[82,326,1035,1199],"haze":0.16}},
+		"skyfall": {"sheet":"zephyr_high","rect":[1,3,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[38,242,966,1141],"haze":0.16}},
+		"cloud_garden": {"sheet":"zephyr_high","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[42,272,982,1138],"haze":0.16}},
+		"storm_eye": {"sheet":"zephyr_high","rect":[1,629,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[93,296,1028,1165],"haze":0.1}},
+		"sunset_terrace": {"sheet":"zephyr_high","rect":[1,943,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[47,253,1050,1172],"haze":0.16}}
+	},
+	"artifacts": {
+		"wind_mirror": {"sheet":"zephyr_base","rect":[634,0,620,618]}
+	}
+}

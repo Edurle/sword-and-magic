@@ -1,7 +1,7 @@
 class_name MonsterTactics
 extends RefCounted
 ## 冒险起重型怪能被引去撞墙。勇士起可锁定附近爆桶与油迹，仍用本人的招式、判定和冷却。
-## 森林、焦热大陆、雷霆大陆、凛冬大陆和沉钟回廊的首领阶段和精英的区域招式共用 MonsterRite 的出手时钟和队友错峰。
+## 森林、焦热大陆、雷霆大陆、凛冬大陆和苍穹大陆的首领阶段和精英的区域招式共用 MonsterRite 的出手时钟和队友错峰。
 ## 每只怪单独保存计时和动作，判断同场威胁时读 BattleSpace 的现有实体。
 ## 按动作状态占位，不把已经打断或切房的单位留在全局队列中。原有的攻击选择、施法、判定、伤害均由 Monster 和 Entity 负责。
 ## 远程预警只在尚未放出的判定段显示，分路按弹道展开，回旋标明转向位置。
@@ -262,6 +262,8 @@ func try_special(foe: Entity) -> bool:
 	if unit.battle == null or unit.arena == null or unit.is_confused() or unit.is_airborne() or unit.is_rooted() or _rush_dir != 0.0 or (squad != null and squad.engaged()):
 		return false
 	if boss_phase >= 0 and unit.rank == Monster.Rank.BOSS:
+		if unit.hunt_dungeon in SkyRite.TRIALS:
+			return SkyRite.try_begin(unit, foe)
 		if unit.hunt_dungeon in FrostRite.TRIALS:
 			return FrostRite.try_begin(unit, foe)
 		if unit.hunt_dungeon in StrumRite.TRIALS:
