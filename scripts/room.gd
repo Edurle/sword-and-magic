@@ -295,8 +295,9 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		_scale_monster(m)
 		if m.rank == Monster.Rank.ELITE and m.tactics != null and m.tactics.rules.get("environment", false):
 			m.tactics.specialty = EliteRite.profile(_art_area, m.def.id)
-		if m.rank == Monster.Rank.BOSS and m.tactics != null and def.id == "echo_gorge":
-			m.tactics.bell_phase = 0
+		if m.rank == Monster.Rank.BOSS and m.tactics != null:
+			if def.id == "echo_gorge" or (_art_area == "sylvana" and m.def.id in ForestRite.PROFILES):
+				m.tactics.boss_phase = 0
 		points_used += m.def.cost
 		spawned.append(m)
 

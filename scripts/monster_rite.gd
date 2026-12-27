@@ -12,13 +12,23 @@ var _victims := {}
 var _time := 0.0
 var _beats: Array[float] = []
 
+## 只有首领使用。保持已进入过的最低血量阶段，连续爆发可以跳过一整管血。
+static func stage_of(m: Monster) -> int:
+	var bar := 1
+	if 3 * m.hp <= m.max_hp:
+		bar = 3
+	elif 3 * m.hp <= 2 * m.max_hp:
+		bar = 2
+	return maxi(m.tactics.boss_phase, bar)
+
 func _begin(m: Monster, foe: Entity, move: AttackDef, title: String, cooldown: float) -> bool:
+	# 同伴占用出手时段时，招式还没入树。等本帧调用退栈后再销毁自己。
 	for beat in _beats:
 		if not m.tactics._space(foe, move.cast_time + beat):
-			free()
+			queue_free()
 			return false
 	if not m.start_attack(move):
-		free()
+		queue_free()
 		return false
 	unit = m
 	target = foe
@@ -102,6 +112,7 @@ func _break_rite(seconds: float, title := "Reeling") -> void:
 	unit.velocity = Vector2.ZERO
 	unit.hurt_timer = seconds
 	unit._enter_state(Entity.State.HURT)
+	unit.tactics.break_span = seconds
 	unit.tactics._broken_until = unit._clock + seconds
 	unit.tactics._recover = unit.tactics._broken_until
 	var label := MonsterDef.Skill.new()

@@ -11,7 +11,7 @@ extends CanvasLayer
 ## 地牢里精英 / Boss 的大血条(BigBar)在上方居中，开发时仍放在三栏上面。 房间里有活着的 Boss 就一直显示 Boss, 没有就显示最近打中的一只精英;
 ## 进了有 Boss / 精英的房间在屏幕中央报一下它们的名字(出场提示);
 ## 屏幕上方是施法条(CastBar, 任务 70, 和 DNF 顶上的"某某 正在施放 某技能"一样): 人物在读条、或者这个房间里有精英 / Boss 的怪在读条时挂着——
-## 守钟者读条后的回响与反击窗口沿用同一条提示。一般读条为名字 + is casting + 技能名, 下面是读条的进度; 读条被打断的报一声(见 _update_cast_bar);
+## 首领读条后的回响与反击窗口沿用同一条提示。一般读条为名字 + is casting + 技能名, 下面是读条的进度; 读条被打断的报一声(见 _update_cast_bar);
 ## 地点名称 / 街区名称 / 房间清空 / 通关时屏幕中央的横幅。
 ## 切换地点时的黑屏过渡在 Game 里; 在城镇里换街区不黑屏, 由 PlaceMap 的 place_changed 通知这里。
 ## 开着的窗口压到面板里的哪一行, 那一行先收起来(让位, 见 _yield_to_windows); 窗口的位置在 UiWindow。
@@ -1082,20 +1082,25 @@ func _cast_label(e: Entity) -> Array:
 		skill = I18n.t(s.display_name) if s != null and s.display_name != "" else I18n.t("its attack")
 	return [who[0], who[1], skill]
 
-## 优先显示玩家的施法条。守钟者第一锤出手后，空闲的施法条继续提示回响、终钟或反击窗口。
-func _bell_notice() -> bool:
-	if not is_instance_valid(_focus) or _focus.is_dead() or _focus.tactics == null or _focus.tactics.bell_phase < 1:
+## 优先显示玩家的施法条。首领第一击出手后，空闲的施法条继续提示回响、终钟或反击窗口。
+func _boss_notice() -> bool:
+	if not is_instance_valid(_focus) or _focus.is_dead() or _focus.tactics == null or _focus.tactics.boss_phase < 1:
 		return false
 	if not is_instance_valid(player) or player.input_locked or _focus.arena != player.arena or not _focus.ai_enabled:
 		return false
 	var who := I18n.t(_focus.display_name)
+	var forest := _focus.tactics.rite as ForestRite
+	if is_instance_valid(forest) and forest.following():
+		_cast_bar.show_cast(_focus, who, MonsterTag.BOSS, I18n.t(forest.prompt()), forest.progress(), false, true)
+		return true
 	var cue := _focus.tactics.rite as BellKeeper
 	if is_instance_valid(cue) and cue.following():
 		var tint := MonsterRite.MINT if cue.primed else MonsterTag.BOSS
 		_cast_bar.show_cast(_focus, who, tint, I18n.t(cue.prompt()), cue.progress(), false, true)
 		return true
 	if _focus.state == Entity.State.HURT and _focus._clock < _focus.tactics._broken_until:
-		_cast_bar.show_cast(_focus, who, MonsterRite.MINT, I18n.t("Lock broken · Counter now"), _focus.hurt_timer / BellKeeper.STAGGER, false, true)
+		var hint := "Off balance · Counter now" if _focus.def.id in ForestRite.PROFILES else "Lock broken · Counter now"
+		_cast_bar.show_cast(_focus, who, MonsterRite.MINT, I18n.t(hint), _focus.hurt_timer / _focus.tactics.break_span, false, true)
 		return true
 	return false
 
@@ -1107,10 +1112,12 @@ func _update_cast_bar(delta: float) -> void:
 		var what: Array = _cast_label(now)
 		_broken_left = 0.0   # 有人在读条: 刚才被打断的那一条不报了
 		_cast_bar.show_cast(now, what[0], what[1], what[2], now.cast_progress(), now.has_super_armor())
+	elif _boss_notice():
+		_broken_left = 0.0
 	elif is_instance_valid(_broken) and _broken_left > 0.0:
 		_broken_left = maxf(_broken_left - delta, 0.0)
 		_cast_bar.show_broken(_broken, _broken_name, _broken_color)
-	elif not _bell_notice():
+	else:
 		_cast_bar.hide_cast()
 		return
 	_cast_bar.position = _cast_bar_at()

@@ -1,7 +1,7 @@
 class_name MonsterTactics
 extends RefCounted
 ## 冒险起重型怪能被引去撞墙。勇士起可锁定附近爆桶与油迹，仍用本人的招式、判定和冷却。
-## 沉钟回廊首领的三阶段和精英的区域招式共用 MonsterRite 的出手时钟和队友错峰。
+## 森林和沉钟回廊的首领阶段和精英的区域招式共用 MonsterRite 的出手时钟和队友错峰。
 ## 每只怪单独保存计时和动作，判断同场威胁时读 BattleSpace 的现有实体。
 ## 按动作状态占位，不把已经打断或切房的单位留在全局队列中。原有的攻击选择、施法、判定、伤害均由 Monster 和 Entity 负责。
 ## 远程预警只在尚未放出的判定段显示，分路按弹道展开，回旋标明转向位置。
@@ -43,12 +43,13 @@ var shot: SceneryShot
 var squad: MonsterSquad
 ## 房间在身份、等级和区域都确定后赋值。普通怪、小弟和首领留空。
 var specialty := ""
-## -1 没有守钟者机制，0 尚未出手，1 至 3 记录已经进入过的最高阶段。
-var bell_phase := -1
+## -1 没有阶段机制，0 尚未出手，1 至 3 记录已经进入过的最高阶段。
+var boss_phase := -1
 var rite: MonsterRite
 var rite_ready := 0.0
 var _order_ready := 0.0
 var _broken_until := 0.0
+var break_span := 1.5
 var _order_end := 0.0
 var _links: Array[Monster] = []
 var _commander: Monster
@@ -255,11 +256,13 @@ func _walk(v: Vector2, face: float) -> bool:
 
 ## 号令先找同伴，落单时也能使用区域专招。守卫、冲锋和精英专招不抢同一次出手。
 func try_special(foe: Entity) -> bool:
-	if (specialty.is_empty() and bell_phase < 0) or not ready() or unit._cooldown > 0.0:
+	if (specialty.is_empty() and boss_phase < 0) or not ready() or unit._cooldown > 0.0:
 		return false
 	if unit.battle == null or unit.arena == null or unit.is_confused() or unit.is_airborne() or unit.is_rooted() or _rush_dir != 0.0 or (squad != null and squad.engaged()):
 		return false
-	if bell_phase >= 0 and unit.rank == Monster.Rank.BOSS:
+	if boss_phase >= 0 and unit.rank == Monster.Rank.BOSS:
+		if unit.def.id in ForestRite.PROFILES:
+			return ForestRite.try_begin(unit, foe)
 		return BellKeeper.try_begin(unit, foe)
 	return unit.rank == Monster.Rank.ELITE and unit._clock >= rite_ready and EliteRite.begin(unit, foe, specialty)
 
@@ -570,7 +573,7 @@ func draw_order(tag: MonsterTag) -> void:
 	var edge := Color("fff5af")
 	if broken:
 		# 断开的两段铜环在反击窗口内保留。缺口扩大，最后和硬直一起消失。
-		var duration := BellKeeper.STAGGER if bell_phase > 0 else 1.5
+		var duration := break_span if boss_phase > 0 else 1.5
 		var left := clampf((_broken_until - unit._clock) / duration, 0.0, 1.0)
 		for side: int in [-1, 1]:
 			var center := at + Vector2(side * 6.0, side * 3.0)

@@ -24,13 +24,8 @@ var _lead: float
 static func try_begin(m: Monster, foe: Entity) -> bool:
 	if m.attack == null or absf(foe.global_position.y - m.global_position.y) > 360.0:
 		return false
-	var old := m.tactics.bell_phase
-	var bar := 1
-	if 3 * m.hp <= m.max_hp:
-		bar = 3
-	elif 3 * m.hp <= 2 * m.max_hp:
-		bar = 2
-	var stage := maxi(old, bar)
+	var old := m.tactics.boss_phase
+	var stage := stage_of(m)
 	if stage == old and m._clock < m.tactics.rite_ready:
 		return false
 	var rite := BellKeeper.new()
@@ -49,7 +44,7 @@ static func try_begin(m: Monster, foe: Entity) -> bool:
 		"damage":maxi(1, m.attack.damage), "knockback":0.0, "stun":0.28, "hitstop":0.0, "pulse_only":true})
 	if not rite._begin(m, foe, move, TITLES[stage], 9.5):
 		return false
-	m.tactics.bell_phase = stage
+	m.tactics.boss_phase = stage
 	return true
 
 func _prepare() -> void:
