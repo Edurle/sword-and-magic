@@ -2314,7 +2314,7 @@ func _reduction_skills() -> Dictionary:
 	sd["skills"] = list
 	return sd
 
-## 伤害减免(任务 79)的配置和校验: 属性键 dmg_reduce; character.json 的 combat.damage_reduction(上限)和倍率的算法; 怪物表的 dmg_reduce; 真的表里哪个都没写
+## 伤害减免(任务 79)的配置和校验: 属性键 dmg_reduce; character.json 的 combat.damage_reduction(上限)和倍率的算法; 怪物表的 dmg_reduce; 真表的铁根烈酒也带短时减伤
 ## (异常状态表里任务 83 起有石化那一行——它那一处归 _test_ailment_kinds_config 查)
 func _test_reduction_config() -> void:
 	# ---- 属性键
@@ -2322,12 +2322,14 @@ func _test_reduction_config() -> void:
 	_check(stat_info.has("dmg_reduce") and str(stat_info["dmg_reduce"]["kind"]) == "pct" and ItemDB.stat_name("dmg_reduce") == "Damage Reduction"
 		and ItemDB.format_stat("dmg_reduce", 12.0) == "+12%" and ItemDB.format_stat("dmg_reduce", -3.0) == "-3%",
 		"REDUCTION CONFIG: dmg_reduce is a stat key (a percentage, printed like the other percentage stats)  [%s]" % str(stat_info.keys()))
-	# 真的表里没有一处写它: 装备 / 技能 / 特性 / 怪物表(哪些装备 / 技能 / 怪带它是内容的事, 真表不动)。异常状态表里只有石化那一行写着(任务 83 的测试数据)
+	# 当前只有石化和铁根烈酒在真表中提供减伤。
 	var untouched := true
-	for path in [ItemDB.PATH, SkillDB.PATH, TraitDB.PATH, MonsterDB.PATH]:
+	for path in [SkillDB.PATH, TraitDB.PATH, MonsterDB.PATH]:
 		untouched = untouched and not FileAccess.get_file_as_string(path).contains("dmg_reduce")
 	untouched = untouched and FileAccess.get_file_as_string(AilmentDB.PATH).count("dmg_reduce") == 1
-	_check(untouched, "REDUCTION CONFIG: nothing in the real tables writes dmg_reduce yet (the ailment table only on its Petrify row, task 83)")
+	_check(untouched and FileAccess.get_file_as_string(ItemDB.PATH).count("dmg_reduce") == 1
+		and ItemDB.item("ironroot").effect.get("buff", {}).get("stats", {}).get("dmg_reduce") == 10,
+		"REDUCTION CONFIG: only Petrify and Ironroot Cordial set damage reduction")
 
 	# ---- character.json 的 combat.damage_reduction: 真表里是 75(和 DNF 一样); 写坏了的报一条、换成 75
 	CharacterDB.ensure_loaded()

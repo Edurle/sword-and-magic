@@ -263,8 +263,8 @@ func _test_shields_config() -> void:
 	_check(zh_potion == "魔法护盾 100, 持续 30 秒" and ItemDB.describe_effect(ItemDB.item("p_only_shield").effect) == "Magic Shield 100 for 30 s", "SHIELD POTION TEXT: translated (Chinese here)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83 and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}},
-		"SHIELD POTION VALIDATION: the real item table loads again after the test one (83 items); a potion without a shield reads exactly as before")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 107 and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}},
+		"SHIELD POTION VALIDATION: the real item table loads again after the test one (107 items); a potion without a shield reads exactly as before")
 
 	# ---- 怪物表: 条目里的 shield(一直带着的), 一个 / 数组 / 带盾值 / 写坏了
 	var mon := func(id: String, extra := {}) -> Dictionary:
@@ -1191,7 +1191,7 @@ func _test_shield_hits_config() -> void:
 	_check(zh_potion == "魔法护盾 3 次 ×2, 持续 30 秒", "SHIELD HITS POTION TEXT: translated (Chinese here)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (83 items)")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 107, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (107 items)")
 
 	# ---- 怪物表: 条目里的 hits / layers
 	var mon := func(id: String, extra := {}) -> Dictionary:
@@ -1942,7 +1942,7 @@ func _test_shield_sources_config() -> void:
 		"GEAR SHIELD CONFIG: broken ones carry none; a bad time / trigger reads as not written; a shield written on a consumable is not a gear shield (nothing reported, nothing carried)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (83 items)")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 107, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (107 items)")
 
 	# ---- 被动技能: 盾值 / 次数 / 层数按级线性, 对象里多写的三个同上; 只带护盾的也行(没有 stats); 写坏了只报那一条
 	var n := [0]

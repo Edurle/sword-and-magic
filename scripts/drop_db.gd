@@ -18,6 +18,11 @@ extends RefCounted
 ##       item         物品的 id(items.json)
 ##       chance       概率, 0 ~ 1
 ##       count        可选, 数量: 一个数, 或者 [最少, 最多]; 不写是 1
+##   trophies  可选，按首领怪物 id 额外掉一件带随机词条的职业装备。boss = 怪物 id，slot = 部位，
+##     jobs = 职业 id 到候选物品 id 数组（等概率选一件，要求 attune 与职业匹配、monster_drop 为 false）。
+##     可另写 material = 同时掉一件的材料 id。首领以外的同种怪不会出专属装备。
+##   provisions  可选，按怪物 id 分组的补给，monsters = 怪物 id 数组，每种怪只入一组，item = 消耗品 id，
+##     chance = 普通怪的掉率，elite = 精英的掉率（默认同普通怪）。职业装备与补给均独立于基础掉落及可破坏物。
 ##   gold      掉金币的规则(所有怪物共用的默认值):
 ##       chance         掉一堆金币的概率
 ##       amount         1 级的怪掉多少: [最少, 最多]
@@ -64,6 +69,8 @@ const GOLD_KEYS := ["chance", "amount", "per_level"]
 const PATH := "res://data/drops.json"
 
 static var _tables: Dictionary = {}   ## 掉落表的 id -> Table
+static var _trophies: Dictionary = {}   ## 首领 id -> {jobs, material}
+static var _provisions: Dictionary = {}   ## 怪物 id -> {item, chance, elite}
 static var _gear_chance := 0.0
 static var _level_window := 0
 ## 有权重的稀有度, 档位从低到高: [{"rank": 档位, "upto": 到这一档为止的权重累计}]
@@ -101,6 +108,8 @@ static func _fail(msg: String) -> void:
 ## 清空。测试里往 _parse 喂了一份坏数据之后, 用它清掉再重新读真正的配置
 static func _reset() -> void:
 	_tables.clear()
+	_trophies.clear()
+	_provisions.clear()
 	_gear_chance = 0.0
 	_level_window = 0
 	_weighted.clear()
@@ -119,6 +128,7 @@ static func _chance(v, where: String) -> float:
 	return float(v)
 
 static func _parse(data: Dictionary) -> void:
+	_check_keys(data, ["gear", "gold", "monsters", "trophies", "provisions"], "掉落表")
 	var gear = data.get("gear", {})
 	if not (gear is Dictionary):
 		_fail("缺少 gear(随机装备的规则, 应该是一个对象)")
@@ -175,6 +185,13 @@ static func _parse(data: Dictionary) -> void:
 			_parse_table(v, gold)
 		else:
 			_fail("monsters 里的一项不是一个对象: %s" % str(v))
+
+	if data.has("trophies"):
+		for row in _list(data, "trophies"):
+			_parse_trophy(row)
+	if data.has("provisions"):
+		for row in _list(data, "provisions"):
+			_parse_provision(row)
 
 ## data[key] 必须是一个数组, 否则记一条错误并返回空数组
 static func _list(data: Dictionary, key: String) -> Array:
@@ -299,6 +316,107 @@ static func _parse_drop(t: Table, e, where: String) -> void:
 		_fail("%s 的 %s: '%s'" % [label, problem, str(c)])
 	t.drops.append({"id": id, "chance": chance, "min": min_n, "max": max_n})
 
+## 怪物名由 MonsterDB 读完怪物表后反查，避免 DropDB 校验时反过来加载 MonsterDB。
+static func _parse_trophy(raw: Variant) -> void:
+	if not raw is Dictionary or not raw.get("jobs") is Dictionary or raw.jobs.is_empty():
+		_fail("trophies 里每个首领要有非空的 jobs 表")
+		return
+	var before := errors.size()
+	var boss := str(raw.get("boss", ""))
+	var slot := str(raw.get("slot", ""))
+	var where := "trophies[%s]" % boss
+	_check_keys(raw, ["boss", "slot", "jobs", "material"], where)
+	if boss.is_empty() or _trophies.has(boss):
+		_fail(where + " 的首领缺失或重复")
+	var pools := {}
+	for job in raw.jobs:
+		var ids: Variant = raw.jobs[job]
+		if not job is String or not JobDB.has(job) or not ids is Array or ids.is_empty():
+			_fail("%s 的职业或候选列表有误：%s" % [where, str(job)])
+			continue
+		var pool: Array[String] = []
+		for id in ids:
+			var item := ItemDB.item(id) if id is String and ItemDB.has(id) else null
+			if item == null or item.type != ItemDef.Type.EQUIPMENT or item.slot != slot or item.attune != job or item.monster_drop or pool.has(id):
+				_fail("%s 的 %s 要填不重复、符合部位且不进通用掉落池的本职业装备：%s" % [where, job, str(id)])
+				continue
+			pool.append(id)
+		pools[job] = pool
+	var material := str(raw.get("material", ""))
+	if raw.has("material") and (not ItemDB.has(material) or ItemDB.item(material).type != ItemDef.Type.MATERIAL):
+		_fail(where + " 的 material 必须是材料")
+	if errors.size() == before:
+		_trophies[boss] = {"jobs": pools, "material": material}
+
+static func _parse_provision(raw: Variant) -> void:
+	if not raw is Dictionary or not raw.get("monsters") is Array or raw.monsters.is_empty():
+		_fail("provisions 每组要有非空的 monsters 列表")
+		return
+	var before := errors.size()
+	var item := str(raw.get("item", ""))
+	var where := "provisions[%s]" % item
+	_check_keys(raw, ["item", "chance", "elite", "monsters"], where)
+	if not ItemDB.has(item) or ItemDB.item(item).type != ItemDef.Type.CONSUMABLE:
+		_fail(where + " 的 item 必须是消耗品")
+	var chance := _chance(raw.get("chance"), where + ".chance")
+	var elite := _chance(raw.get("elite", chance), where + ".elite")
+	if errors.size() != before:
+		return
+	for id in raw.monsters:
+		if not id is String or id.is_empty() or _provisions.has(id):
+			_fail("%s 里怪物缺失或重复：%s" % [where, str(id)])
+			continue
+		_provisions[id] = {"item": item, "chance": chance, "elite": elite}
+
+## 定向掉落所引用的怪物，供 MonsterDB 校验。
+static func hunt_ids() -> Array:
+	ensure_loaded()
+	return _trophies.keys() + _provisions.keys()
+
+## 地图和结算共用的候选。派生职业优先取自己那一档，没写时取最近的上级，不修改表里的顺序。
+static func trophies(monster_id: String, class_id: String) -> Array[String]:
+	ensure_loaded()
+	if not _trophies.has(monster_id):
+		return []
+	var jobs: Dictionary = _trophies[monster_id].jobs
+	var line := JobDB.line(class_id)
+	line.reverse()
+	for job in line:
+		if jobs.has(job.id):
+			return jobs[job.id].duplicate()
+	return []
+
+## 仅在确实掉职业装备时连同该材料一起掉落。地图悬停与击杀共用。
+static func trophy_material(monster_id: String) -> String:
+	ensure_loaded()
+	return _trophies[monster_id].material if _trophies.has(monster_id) else ""
+
+static func provisions(monster_id: String) -> Array[String]:
+	ensure_loaded()
+	if not _provisions.has(monster_id):
+		return []
+	return [_provisions[monster_id].item]
+
+## 专属装备必掉一件，按稀有度生成词条。只有普通怪和精英的补给吃掉率倍率。
+static func roll_hunt(monster_id: String, class_id: String, rank: int, rng: RandomNumberGenerator = null, bonus := 1.0) -> Array[ItemStack]:
+	ensure_loaded()
+	var out: Array[ItemStack] = []
+	if rank == Monster.Rank.BOSS:
+		var pool := trophies(monster_id, class_id)
+		if not pool.is_empty():
+			var gear := ItemStack.new(ItemDB.item(pool[_randi_range(rng, 0, pool.size() - 1)]))
+			gear.affixes = GearDB.roll_affixes(gear.def, rng)
+			out.append(gear)
+			var material := trophy_material(monster_id)
+			if not material.is_empty():
+				out.append(ItemStack.new(ItemDB.item(material)))
+	elif _provisions.has(monster_id):
+		var rule: Dictionary = _provisions[monster_id]
+		var chance: float = rule.elite if rank == Monster.Rank.ELITE else rule.chance
+		if _randf(rng) < minf(1.0, chance * bonus):
+			out.append(ItemStack.new(ItemDB.item(rule.item)))
+	return out
+
 # ---------------------------------------------------------------- 查询
 static func table(id: String) -> Table:
 	ensure_loaded()
@@ -390,7 +508,7 @@ static func roll(table_id: String, level: int, rng: RandomNumberGenerator = null
 
 ## 掷一件随机装备: 先按权重掷稀有度(DNF 的手感: 普通 / 高级常见, 史诗罕见), 再在这个等级能掉的装备里挑一件。
 ## 池里没有这一档的装备时往下找最近的有货的一档; 一件能掉的装备都没有返回 null。
-## 挑中的这一件按稀有度带几条随机词条(任务 85, 见 GearDB 的 affix): 只有这里出的装备带——掉落表里写死的那种(drops)不带
+## 挑中的这一件按稀有度带几条随机词条(任务 85, 见 GearDB 的 affix): 随机装备与定向装备都带，固定掉落(drops)不带
 static func roll_gear(level: int, rng: RandomNumberGenerator = null) -> ItemStack:
 	ensure_loaded()
 	var pool := gear_pool(level)

@@ -50,6 +50,7 @@ extends RefCounted
 ## 按技能等级变化的数值(下面写作 value)一律是: 一个数(每级都一样), 或者 [1 级的值, 每升一级加多少]
 ##
 ## 公共字段:
+##   attuned_desc     装备改变贯穿、纹章顺序或升温规则时替代原说明（可选）。
 ##   id, name, desc   (name / desc 写英文: 英文原文就是翻译键, 别的语言写在 data/i18n/skills.csv, 见 I18n)
 ##   type       "attack"(主动攻击) / "buff"(主动增益) / "passive"(被动) / "force"(强制, 见下面)
 ##   icon       可选, 不写是 res://assets/icons/skills/<id>.png
@@ -244,7 +245,7 @@ const DEFAULT_STUN := 0.25
 ## 玩家的动画: cast.anim 和基本攻击的 anim 要是其中之一
 const PLAYER_FRAMES := "res://assets/sprites/player/player_frames.tres"
 
-const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted", "starter_for"]
+const COMMON_KEYS := ["id", "name", "type", "icon", "desc", "attuned_desc", "max_rank", "req_level", "req_sp", "requires", "pos", "class", "granted", "starter_for"]
 const ACTIVE_KEYS := ["mp", "special", "cooldown", "cast", "speed", "cast_time", "cast_armor", "sound", "fx", "armor", "camera", "command", "air", "burst", "cancel", "reset", "cancel_from"]
 ## 判定段的 kind(配置里的写法 -> AttackDef.Kind, 不写是 melee) / 每一种可以写的字段
 const HIT_KINDS := ["melee", "shot", "field", "summon"]
@@ -675,6 +676,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	_check_keys(raw, keys, where)
 
 	def.desc = str(raw.get("desc", ""))
+	def.attuned_desc = str(raw.get("attuned_desc", ""))
 	def.icon = str(raw.get("icon", "%s/%s.png" % [ICON_DIR, def.id]))
 	if not ResourceLoader.exists(def.icon):
 		_fail("%s: 图标不存在: '%s'" % [where, def.icon])

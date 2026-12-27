@@ -149,7 +149,7 @@ func _test_forge_config() -> void:
 		"ITEM VALIDATION: an amplify book names one of the four attributes; another name or a number is reported and leaves the book without its effect  %s" % str(ibad))
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 83 and ItemDB.item("amp_book").effect == {"amplify": "str"}, "ITEM VALIDATION: the real items load again after the broken ones")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 107 and ItemDB.item("amp_book").effect == {"amplify": "str"}, "ITEM VALIDATION: the real items load again after the broken ones")
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 83)
 	var capture_broken: String = _capture_compiles()

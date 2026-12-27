@@ -16,6 +16,9 @@ var rarity := ""
 var level := 0
 ## 怪物会不会掉: false 的(比如称号)不进随机装备的池(见 DropDB.gear_pool)
 var monster_drop := true
+## 职业契合只限制战技。基础属性仍按普通装备计算，技能与职业的交叉校验见 GearArts。
+var attune := ""
+var technique: Dictionary = {}
 ## 图标的资源路径。没写图标、写了掉落图(drop)的 = 从掉落图上裁一块(Art.icon_key: 路径 + # + 裁哪儿), 见 ItemDB
 var icon := ""
 ## 掉落图(任务 44): 掉在地上 / 扔在地上的时候摆的那张图, 按原尺寸、底边对着脚底; 空 = 地上摆的还是图标

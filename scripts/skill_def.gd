@@ -40,6 +40,7 @@ var display_name := ""
 var type := Type.PASSIVE
 var icon := ""
 var desc := ""
+var attuned_desc := ""
 ## 最高几级
 var max_rank := 1
 ## 学这个技能要的人物等级

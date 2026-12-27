@@ -6,6 +6,7 @@ extends CanvasLayer
 ## 游戏流程不在这里: 这里只看 Game 的通关记录、问它哪一档难度能进、区域 / 地牢开没开(没解锁的: 地图上变灰带锁,
 ## 能点开看它还差什么, 进不去, 见 Game.area_unlocked / unlock_state); 进地牢 / 回城都是 Game 的事。
 ##
+## 普通模式在地图下方列出所选关卡的本职业首领装备和小怪可能掉落的补给。这里只查表，悬停借用物品栏提示框。
 ## 操作:
 ##   N / Esc              开 / 关(N 是默认键, 玩家能在设置里改)。城镇里随时能开, 地牢里要通关之后(结算画面上的"选择地下城"也是它; 能不能开由 Game 说了算);
 ##                        开着的时候人物不能动, 别的窗口和 R / B / 技能键都收不到按键(这里排在输入链的最前面, 截住了)
@@ -36,6 +37,8 @@ const WARN := Color("ffa66a")
 
 ## 游戏流程(通关记录, 哪一档难度能进, 进地牢)在 Game 里
 var game: Game = null
+## 地图里的掉落只借用物品栏的提示框，不在背包里创建格子。
+var items: CanvasLayer
 
 ## 铺满屏幕的一层: 压暗后面的画面, 挡住鼠标。它看不看得见 = 大地图开没开
 var _body: HBoxContainer
@@ -47,6 +50,9 @@ var _browse: Button
 var _chapter: Label
 var _shade: Control
 var _map: MapView
+var _loot: PanelContainer
+var _loot_row: HBoxContainer
+var _showing_loot_tip := false
 ## 大陆地图左上角那个回世界地图的按钮(看世界地图的时候藏着)
 var _back: Button
 ## 上次放大看着的那个大陆; null = 看的是世界地图。关了再开还看着它
@@ -134,7 +140,15 @@ func _ready() -> void:
 	_map.town_picked.connect(_show_districts)
 	_map.area_picked.connect(_pick_area)
 	_map.dungeon_picked.connect(_select_dungeon)
-	body.add_child(_map)
+	if _task == null:
+		body.add_child(_map)
+	else:
+		var left := VBoxContainer.new()
+		left.add_theme_constant_override("separation", 6)
+		body.add_child(left)
+		_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		left.add_child(_map)
+		left.add_child(_build_loot())
 	# 大陆地图左上角的「世界地图」: 回到世界地图。它是地图那一块的子节点, 位置写死在那一块的左上角
 	_back = UiKit.button(I18n.t("World map"))
 	_back.position = Vector2(8.0, 8.0)
@@ -455,9 +469,107 @@ func _refresh() -> void:
 
 	if _chart != null:
 		_sync_route()
+		_refresh_loot()
 	_map.selected_area = _area
 	_map.selected_dungeon = _dungeon
 	_show_selected_row.call_deferred()
+
+## 和右列分开排，选到未解锁的地牢也能查看。城镇路线、关闭地图都会隐藏这一整列。
+func _build_loot() -> PanelContainer:
+	_loot = PanelContainer.new()
+	var face := StyleBoxFlat.new()
+	face.bg_color = WardrobeTrim.SHADE
+	face.border_color = WardrobeTrim.EDGE
+	face.border_width_top = 1
+	face.set_content_margin_all(5)
+	face.content_margin_left = 12
+	face.content_margin_right = 10
+	_loot.add_theme_stylebox_override("panel", face)
+	_loot_row = HBoxContainer.new()
+	_loot_row.add_theme_constant_override("separation", 10)
+	_loot.add_child(_loot_row)
+	_loot.visibility_changed.connect(_hide_loot_tip)
+	return _loot
+
+func _refresh_loot() -> void:
+	_hide_loot_tip()
+	for child in _loot_row.get_children():
+		_loot_row.remove_child(child)
+		child.queue_free()
+	_loot.hide()
+	if _dungeon == null:
+		return
+	var gear := DropDB.trophies(_dungeon.boss, game.player.class_id)
+	if not gear.is_empty():
+		var rule := I18n.t("Guaranteed") if gear.size() == 1 else I18n.t("One at random")
+		_loot_caption(I18n.t("Boss loot"), rule, WardrobeTrim.LIGHT)
+		for id in gear:
+			_add_loot(id, [_dungeon.boss], true)
+	# 不同小怪能掉同一份补给。每种只摆一次，提示里列出全部来源。
+	var sources: Dictionary[String, Array] = {}
+	var enemies := _dungeon.monsters + _dungeon.boss_minions
+	if _dungeon.elite_rooms > 0:
+		enemies += _dungeon.elites
+	for spawn in enemies:
+		for id in DropDB.provisions(spawn.id):
+			if not sources.has(id):
+				sources[id] = []
+			if spawn.id not in sources[id]:
+				sources[id].append(spawn.id)
+	if not sources.is_empty():
+		_loot_caption(I18n.t("Enemy loot"), I18n.t("May drop"), QuestChart.SEA)
+		for id in sources:
+			_add_loot(id, sources[id], gear.is_empty())
+	_loot.visible = _loot_row.get_child_count() > 0
+
+func _loot_caption(title: String, rule: String, tint: Color) -> void:
+	var caption := VBoxContainer.new()
+	caption.add_theme_constant_override("separation", 0)
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_loot_row.add_child(caption)
+	UiKit.label(title, tint, 14, caption)
+	UiKit.label(rule, WardrobeTrim.MUTED, 12, caption)
+
+func _add_loot(id: String, sources: Array, show_name: bool) -> void:
+	var def := ItemDB.item(id)
+	var slot := ItemSlot.new()
+	slot.wardrobe_slot = true
+	slot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	slot.custom_minimum_size = Vector2(36, 36)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slot.stack = ItemStack.new(def)
+	_loot_row.add_child(slot)
+	slot.mouse_entered.connect(_show_loot_tip.bind(slot, sources))
+	slot.mouse_exited.connect(_hide_loot_tip)
+	if show_name:
+		var name_label := UiKit.label(I18n.t(def.display_name), ItemDB.rarity_color(def.rarity).lightened(0.3), 14, _loot_row)
+		name_label.clip_text = true
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.mouse_filter = Control.MOUSE_FILTER_STOP
+		name_label.mouse_entered.connect(_show_loot_tip.bind(slot, sources))
+		name_label.mouse_exited.connect(_hide_loot_tip)
+
+func _show_loot_tip(slot: ItemSlot, sources: Array) -> void:
+	if items == null or not slot.is_visible_in_tree():
+		return
+	_showing_loot_tip = true
+	var names: PackedStringArray = []
+	for id: String in sources:
+		names.append(I18n.t(MonsterDB.monster(id).display_name))
+	var hint := I18n.f("Dropped by %s", [" · ".join(names)])
+	var gear := slot.stack.def.type == ItemDef.Type.EQUIPMENT
+	var note := I18n.t("Base stats shown. Extra affixes vary.") if gear else ""
+	var extra := PackedStringArray()
+	var material := DropDB.trophy_material(_dungeon.boss) if gear else ""
+	if not material.is_empty():
+		extra.append(I18n.f("Also drops %s ×1", [I18n.t(ItemDB.item(material).display_name)]))
+	items.show_item_tooltip(slot.stack.def, hint, note, slot.stack, extra, gear, layer)
+
+func _hide_loot_tip() -> void:
+	if _showing_loot_tip:
+		_showing_loot_tip = false
+		items.hide_item_tooltip()
 
 func _rebuild_rows() -> void:
 	_rows_area = _area

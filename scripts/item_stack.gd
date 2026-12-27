@@ -14,7 +14,7 @@ var durability := 0.0
 ## 红字(任务 84, 增幅书打的): 四维的哪一种(ItemDB.AMPLIFY_KINDS 里的一个: str / int / vit / spi); "" = 没有红字。
 ## 打了红字的装备, 它的强化等级就是增幅等级: 再强化走增幅的表, 加成多一样红字(见 amplified / amplify_stats)
 var amplify := ""
-## 随机词条(任务 85, DNF 的魔法封印): 每条 {"id": 词条池里的 id(GearDB), "value": 数值, "locked": 变换的时候换不换}。只有怪物掉的随机装备带(DropDB.roll_gear);
+## 随机词条(任务 85, DNF 的魔法封印): 每条 {"id": 词条池里的 id(GearDB), "value": 数值, "locked": 变换的时候换不换}。怪物随机装备和定向战利品带词条(DropDB.roll_gear / roll_hunt);
 ## 穿着(没磨损)的时候属性算进去(见 affix_stats / Inventory.stat_totals), 变换在 Inventory.reroll_affixes
 var affixes: Array[Dictionary] = []
 

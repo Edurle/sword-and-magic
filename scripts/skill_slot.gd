@@ -80,6 +80,12 @@ var link_state := Link.NONE:
 		if link_state != value:
 			link_state = value
 			queue_redraw()
+## 有生效装备战技的技能用一枚小菱形标在边沿。
+var attuned := false:
+	set(value):
+		if attuned != value:
+			attuned = value
+			queue_redraw()
 ## 显示本招的资源得失或要取走的纹章。悬浮时让出位置给等级。
 var resource_hint := "":
 	set(value):
@@ -196,6 +202,15 @@ func _combat_skill() -> void:
 	BattleTrim.key(self, key_label, false, skill != null or _over)
 
 func _draw() -> void:
+	_draw_skill()
+	if attuned and skill != null:
+		var at := Vector2(size.x - 5, size.y - 14) if combat_slot else Vector2(5, 6)
+		var gem := PackedVector2Array([at + Vector2.UP * 6, at + Vector2.RIGHT * 5, at + Vector2.DOWN * 6, at + Vector2.LEFT * 5])
+		draw_colored_polygon(gem, Color("ffcd73"))
+		BattleTrim.line(self, gem, Color("473024"), 1.5)
+		draw_circle(at, 2.2, Color("18635b"))
+
+func _draw_skill() -> void:
 	if combat_slot:
 		_combat_skill()
 		return

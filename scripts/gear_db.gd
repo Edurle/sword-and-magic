@@ -40,7 +40,7 @@ extends RefCounted
 ## (成功率 / 失败的后果 / 花费 / 保护券), 加成 = 强化的加成(同普通装备的 +n: "增幅时, 保留装备强化时增加的属性")+ 红字(amplify.stats 按等级算, 加在它那一种四维上)。
 ## 增幅书是消耗品(ItemDB 的 effect 里的 amplify), 用法见 Player.use_amplify_book
 ##
-## 随机词条(任务 85): 只有怪物掉的随机装备掷词条(DropDB.roll_gear), 商店卖的 / 开局礼包 / 掉落表里写死的那种是"新的", 不带(DNF 手游: 自制装备不行);
+## 随机词条(任务 85): 怪物随机装备和定向战利品掷词条(DropDB.roll_gear / roll_hunt), 商店卖的 / 开局礼包 / 掉落表里写死的那种是"新的", 不带(DNF 手游: 自制装备不行);
 ## 词条记在 ItemStack.affixes 上(每条 {"id", "value", "locked"}), 穿着(没磨损)的时候属性算进 Inventory.stat_totals;
 ## 变换在 Inventory.reroll_affixes(锁着的不动), 界面是商店窗口的转换页(ShopUI.Tab.REROLL); 存档里坏了的由 fix_affixes 整理
 ##

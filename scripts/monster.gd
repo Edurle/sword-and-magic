@@ -27,6 +27,7 @@ extends Entity
 ## 生成怪物用 MonsterDB.spawn(id): 实例化画面用的场景, 再用 apply_def 把表里的数据套上来;
 ## 场景里只有画面, 不要直接实例化它。死的时候按自己的掉落表掉东西、给出自己的经验(见 die 和 DropDB)。
 ##
+## 额外掉落按怪物定义 id 与房间身份在 DropDB 查询，首领装备按人物职业选，补给按普通怪 / 精英分别掷点。
 ## 头顶的信息(等级 / 名字 / 生命条)在 MonsterTag 里, 进场景树时挂上去; 身份(rank)决定它怎么画。
 ##
 ## 身上的减益(技能打的, 见 Entity.apply_debuff)在这里并进能力: 没有减益的时候各项是 _base 里的值(怪物表里的移速 / 命中 / 回避 / 防御,
@@ -1212,6 +1213,9 @@ func _drop_rewards() -> void:
 	var gold_scale := DropDB.gold_scale(rank) * (1.0 if difficulty == null else difficulty.gold)
 	var gold := DropDB.roll_gold(drop_table, level, gold_scale, null, bonus)
 	var player := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
+	# 只给使用原掉落表的怪物追加。禁用掉落或替换掉落表时，不从原身份旁路出物品。
+	if def != null and not drop_table.is_empty() and drop_table == def.drop_table and DropDB.has_table(drop_table):
+		loot.append_array(DropDB.roll_hunt(def.id, player.class_id if player != null else "", rank, null, bonus))
 	var gained := CharacterDB.monster_exp(exp, level, player.level if player != null else level) if room_rewards.is_empty() else 0
 	if difficulty != null:
 		gained = roundi(gained * difficulty.exp)

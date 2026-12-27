@@ -18,6 +18,62 @@
 		"elite": 4.0,
 		"boss": 12.0
 	},
+	"provisions": [
+		{"item": "ironroot", "chance": 0.09, "elite": 0.25, "monsters": ["ogre", "spindle_cap", "briar_maw", "bog_mauler", "snare_vine", "sporeling", "bloom_maw", "canopy_ape", "root_lurker", "root_guard", "myconid", "mud_sludge"]},
+		{"item": "windfruit", "chance": 0.09, "elite": 0.25, "monsters": ["mirage_slime", "backliner", "needle_wasp", "spore_moth", "petal_assassin", "wind_hawk", "orchid_drake", "web_weaver", "lily_snake"]},
+		{"item": "spark_salt", "chance": 0.09, "elite": 0.25, "monsters": ["blade_slime", "ember_slime", "scythe_mantis", "blast_beetle", "crystal_scorpion", "crystal_mite", "glow_beetle", "marsh_croc", "mud_eel"]},
+		{"item": "moon_dew", "chance": 0.09, "elite": 0.25, "monsters": ["slime", "hex_slime", "spore_slime", "frost_slime", "bark_cantor", "pollen_wisp", "lake_wraith", "marsh_toad"]}
+	],
+	"trophies": [
+		{"boss": "strangler", "slot": "weapon", "jobs": {
+			"warrioress": ["bell_axe"],
+			"archer": ["grove_bow"],
+			"steamwright": ["brass_gauntlet"],
+			"sorceress": ["moon_staff"]
+		}},
+		{"boss": "crimson_jaw", "slot": "support", "jobs": {
+			"warrioress": ["fault_focus"],
+			"archer": ["kestrel_focus"],
+			"steamwright": ["governor_focus"],
+			"sorceress": ["inkwell_focus"]
+		}},
+		{"boss": "longcry", "slot": "ring", "jobs": {
+			"warrioress": ["fault_ring"],
+			"archer": ["kestrel_ring"],
+			"steamwright": ["governor_ring"],
+			"sorceress": ["inkwell_ring"]
+		}},
+		{"boss": "steelrender", "slot": "support", "jobs": {
+			"warrioress": ["fervor_focus"],
+			"archer": ["quiver_focus"],
+			"steamwright": ["furnace_focus"],
+			"sorceress": ["orrery_focus"]
+		}},
+		{"boss": "prism_sting", "slot": "ring", "jobs": {
+			"warrioress": ["fervor_ring"],
+			"archer": ["quiver_ring"],
+			"steamwright": ["furnace_ring"],
+			"sorceress": ["orrery_ring"]
+		}},
+		{"boss": "sunken_song", "slot": "support", "material": "element_shard", "jobs": {
+			"warrioress": ["fault_focus", "fervor_focus"],
+			"archer": ["kestrel_focus", "quiver_focus"],
+			"steamwright": ["governor_focus", "furnace_focus"],
+			"sorceress": ["inkwell_focus", "orrery_focus"]
+		}},
+		{"boss": "coilroot", "slot": "ring", "material": "element_shard", "jobs": {
+			"warrioress": ["fault_ring", "fervor_ring"],
+			"archer": ["kestrel_ring", "quiver_ring"],
+			"steamwright": ["governor_ring", "furnace_ring"],
+			"sorceress": ["inkwell_ring", "orrery_ring"]
+		}},
+		{"boss": "mud_king", "slot": "weapon", "material": "element_shard", "jobs": {
+			"warrioress": ["bell_axe"],
+			"archer": ["grove_bow"],
+			"steamwright": ["brass_gauntlet"],
+			"sorceress": ["moon_staff"]
+		}}
+	],
 	"monsters": [
 		{
 			"id": "slime",

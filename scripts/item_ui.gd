@@ -109,6 +109,7 @@ var _gold_tag: GoldTag
 ## 借的人可以连这一格一起给(装备的强化等级 / 耐久跟着显示), 和几行额外的说明(商店的强化页写成功率、失败的后果)
 var _external: ItemDef = null
 var _external_compare := false
+var _external_layer := 0
 var _external_hint := ""
 var _external_price := ""
 var _external_stack: ItemStack = null
@@ -175,6 +176,9 @@ func _process(_delta: float) -> void:
 		var s := inventory.quick[i]
 		_quick_views[i].cooldown = inventory.cooldown_left(s.def.id) if s != null else 0.0
 	if _tooltip.visible:
+		# 新建的套装说明要等容器分配行宽才知道高度。换行收敛后收回多余空间，再按视口缩放。
+		if _tt_set.visible and _tooltip.size.y > _tooltip.get_combined_minimum_size().y + 1.0:
+			_tooltip.reset_size()
 		_place_tooltip()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -465,7 +469,7 @@ func _refresh() -> void:
 	if _tooltip.visible and _hovered != null:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:
-		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra, _external_compare)
+		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra, _external_compare, _external_layer)
 
 ## 快速查看的五项能力跟随增益和状态变化。美术只在切换职业时重新选图。
 func _refresh_doll() -> void:
@@ -563,6 +567,7 @@ func _on_slot_hover(view: ItemSlot, over: bool) -> void:
 ## 鼠标停在 view 上: 显示这一格的说明。锁着的格子写怎么开; 空的装备格显示部位名, 其它空格不显示
 func _show_tooltip(view: ItemSlot) -> void:
 	_hovered = view
+	_tt_layer.layer = 10
 	_external = null
 	var ref: Inventory.Ref = view.get_meta("ref")
 	var stack := view.stack
@@ -579,7 +584,9 @@ func _show_tooltip(view: ItemSlot) -> void:
 ## hint = 最下面一行操作提示, price = 价钱那一行(都是拼好、翻译过的字)。
 ## stack = 它是哪一格(装备带着自己的强化等级 / 耐久; 商店的货、刚做出来的不传 = 新的、满耐久),
 ## extra = 说明下面多出来的几行(强化页的成功率、失败的后果)。鼠标离开了调 hide_item_tooltip
-func show_item_tooltip(def: ItemDef, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray(), compare := false) -> void:
+func show_item_tooltip(def: ItemDef, hint: String, price: String, stack: ItemStack = null, extra: PackedStringArray = PackedStringArray(), compare := false, above_layer := 0) -> void:
+	_external_layer = above_layer
+	_tt_layer.layer = maxi(10, above_layer + 1)
 	_external_compare = compare
 	_hovered = null
 	_external = def
@@ -592,6 +599,7 @@ func show_item_tooltip(def: ItemDef, hint: String, price: String, stack: ItemSta
 ## 鼠标离开了借提示框的那一行: 提示框收起来(格子上的提示框归格子自己管, 这里不碰)
 func hide_item_tooltip() -> void:
 	if _external != null:
+		_tt_layer.layer = 10
 		_external = null
 		_tooltip.visible = false
 
@@ -680,6 +688,17 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		_tt_req.text = I18n.f("Requires character Lv.%d  (you are Lv.%d)", [def.level, player.level])
 	_tt_desc.text = I18n.t(def.desc) if def != null else ""
 	_tt_desc.visible = def != null and def.desc != ""
+	var tone := UiKit.HINT
+	if def != null and not def.technique.is_empty():
+		var fits := player != null and JobDB.owns(player.class_id, def.attune)
+		_tt_kind.text += " · " + I18n.t(JobDB.def(def.attune).display_name)
+		var live: bool = fits and stack != null and not stack.is_broken() and inventory.equipped.get(def.slot) == stack
+		var label := I18n.t("Active technique") if live else I18n.t("On equip")
+		if not fits:
+			label = I18n.t("Other class · stats only")
+		_tt_desc.text = label + " · " + _tt_desc.text
+		tone = UiKit.GOOD if live else (UiKit.KEY if fits else UiKit.HINT)
+	_tt_desc.add_theme_color_override("font_color", tone)
 	for child in _tt_extra.get_children():
 		_tt_extra.remove_child(child)
 		child.queue_free()
@@ -740,7 +759,28 @@ func _compare_gear(stack: ItemStack) -> void:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var value := UiKit.label(ItemDB.format_stat(key, change), UiKit.GOOD if change > 0 else UiKit.BAD, 14, _compare_rows)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# 比较套装战技时替换同一部位，只显示真正会变更的两条规则。
+	if player != null and (not stack.def.technique.is_empty() or (before != null and not before.def.technique.is_empty())):
+		var counts := inventory.set_counts()
+		var lost := before.def.set_id if before != null and not before.is_broken() else ""
+		var next := stack.def.set_id if not stack.is_broken() else ""
+		if lost != next:
+			_set_change(lost, counts, false)
+			_set_change(next, counts, true)
 	_comparison.show()
+
+func _set_change(id: String, counts: Dictionary, adding: bool) -> void:
+	if id.is_empty():
+		return
+	var group := ItemDB.item_set(id)
+	if group == null or group.technique.is_empty() or group.items.is_empty() or not JobDB.owns(player.class_id, group.items[0].attune):
+		return
+	if int(counts.get(id, 0)) + int(adding) != group.items.size():
+		return
+	var color := UiKit.GOOD if adding else UiKit.BAD
+	UiKit.label(I18n.t("Activates") if adding else I18n.t("Disables"), color, 13, _compare_rows)
+	var title := UiKit.label(I18n.t(group.display_name), color, 13, _compare_rows)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 ## 两组属性并在一起(键相同的加起来)
 static func _merged(a: Dictionary, b: Dictionary) -> Dictionary:
@@ -780,8 +820,26 @@ func _fill_set(def: ItemDef) -> void:
 		var pieces := int(b["pieces"])
 		var line := I18n.n("%d piece: %s", "%d pieces: %s", pieces, [pieces, _stats_text(b["stats"])])
 		UiKit.label(line, UiKit.GOOD if worn.size() >= pieces else UiKit.HINT, 13, _tt_set)
+	if not set.technique.is_empty():
+		var active := player != null and JobDB.owns(player.class_id, def.attune) and worn.size() == set.items.size()
+		var line := I18n.t("Set technique") + " · " + I18n.t(set.desc)
+		var effect := UiKit.label(line, UiKit.GOOD if active else UiKit.HINT, 13, _tt_set)
+		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		effect.custom_minimum_size.x = 250
 	for item in set.items:
-		UiKit.label(I18n.t(item.display_name), UiKit.KEY if worn.has(item.id) else UiKit.HINT, 12, _tt_set)
+		var text := I18n.t(item.display_name)
+		if not set.technique.is_empty() and not worn.has(item.id):
+			text += _source_text(item)
+		UiKit.label(text, UiKit.KEY if worn.has(item.id) else UiKit.HINT, 12, _tt_set)
+
+## 套装缺件优先列出必掉关卡，沿用世界地图的职业掉落表。无需玩家另查攻略。
+static func _source_text(item: ItemDef) -> String:
+	for area: GameData.AreaDef in WorldDB.areas():
+		for room: GameData.DungeonDef in area.dungeons:
+			var ids := DropDB.trophies(room.boss, item.attune)
+			if ids.size() == 1 and ids[0] == item.id:
+				return " · " + I18n.t(room.display_name)
+	return ""
 
 ## 提示框里价钱那一行(物品栏里的东西): 卖给商店能得多少(见 ShopDB.sell_price); 商店不收的写明
 func _sell_text(def: ItemDef) -> String:
@@ -850,6 +908,7 @@ func _confirm_hint_text() -> String:
 ## 把提示框收起来: 系统菜单打开的时候调(鼠标停在快捷栏的格子上时它开着, 会留在压暗层的上面)。
 ## 鼠标再动的时候该出来的照旧出来
 func hide_tooltip() -> void:
+	_tt_layer.layer = 10
 	_tooltip.visible = false
 	_external = null
 

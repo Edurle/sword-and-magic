@@ -228,6 +228,9 @@ var _special_gained_at := -INF
 var _buffs: Dictionary = {}
 ## 身上的魔法纹章, 按得的先后: {"element": 哪一种属性(ItemDB.ELEMENTS 的下标), "left": 还剩几秒, "total": 一共几秒}(见 gain_sigil / _tick_sigils)
 var _sigils: Array[Dictionary] = []
+## 战技随换装、损坏、修复、转职和读档刷新。已生成的判定和战意回报取出手时的状态。
+var arts := GearArts.new()
+var _drive_values: Dictionary = {}
 ## 召出来的召唤物, 按召出来的先后(Summon); 到时间 / 死了的留在里面, 用的时候跳过
 var _summons: Array[Summon] = []
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
@@ -415,6 +418,7 @@ func _tick_behavior(_delta: float) -> void:
 ## 体力 -> HP MAX 和物理防御, 精神 -> MP MAX 和魔法防御(基础值和除数都在配置里, 见 CharacterDB)。
 ## HP MAX 变多少, 当前 HP 就跟着变多少(穿上有 HP 加成的装备等于回一点血; 脱下来不会低于 1); MP 同理。
 func _refresh_stats() -> void:
+	arts.rebuild(inventory, class_id)
 	var s := inventory.stat_totals()
 	_add_stats(s, skills.passive_stats())
 	_add_stats(s, traits.stats())
@@ -609,6 +613,7 @@ func skill_damage_scale(skill_id := "") -> float:
 	var scale := 1.0 + float(stat_bonuses.get("skill", 0.0)) / 100.0
 	if skill_id != "":
 		scale *= 1.0 + traits.reinforce(skill_id) / 100.0
+		scale *= 1.0 + arts.value(skill_id, "power") / 100.0
 	return scale
 
 # ---------------------------------------------------------------- 经验 / 等级
@@ -739,10 +744,14 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		var gauge := special_gauge()
 		skill_failed.emit(def, I18n.f("Not enough %s", [I18n.t(gauge.name if gauge != null else "")]))
 		return false
+	var first := oldest_sigil() if arts.value(def.id, "echo") > 0 else AttackDef.Element.NONE
 	var mix := _take_sigils() if def.bursts_sigils else {}   # 强力法术: 纹章全拿走
 	mp -= float(cost)
+	if first != AttackDef.Element.NONE and SkillDB.weave_key(mix) == "all":
+		gain_sigil(first - 1)
 	if def.quench:
 		_end_overheat()
+		gain_special(arts.value(def.id, "restart"))
 	else:
 		spend_special(special if def.discharge else float(special_cost))
 	skills.start_cooldown(def)
@@ -764,9 +773,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var motion: AttackDef
 	if def.type == SkillDef.Type.ATTACK:
 		motion = SkillDB.attack(def, rank, skill_damage_scale(def.id), speed, mix, is_bloodthirsty())
+		arts.apply(motion, is_bloodthirsty())
 		if def.spend_sigil:
-			var element := oldest_sigil()
-			_sigils.pop_front()
+			var element := draw_sigil(def)
+			_sigils.remove_at(_draw_index(def))
 			for segment: AttackDef in [motion] + motion.segments:
 				segment.elements.append(element)
 				if not segment.visual.is_empty():
@@ -793,6 +803,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	if not def.drive.is_empty() and _bloodthirst() != null:
 		_drive_strike = _segments.back()
 		_drive_phase = _phase
+		_drive_values = arts.drive(def)
 	if def.cast_time > 0.0:
 		# 读条的技能(任务 70): 现在只是在读条。读完了才真的放出去(_on_cast_finished -> _skill_goes_off), 被打断了就什么都不发——
 		# MP 和冷却出手的那一刻就已经扣了 / 开始走了(上面), 和 DNF 一样不退
@@ -822,7 +833,8 @@ func skill_length(def: SkillDef) -> float:
 func cast_gain(def: SkillDef) -> float:
 	if def.discharge or def.quench:
 		return 0.0
-	return float(def.heat) if def.heat >= 0 else float(_special_gain.get("cast", 0.0))
+	var base := float(def.heat) if def.heat >= 0 else float(_special_gain.get("cast", 0.0))
+	return maxf(0.0, base + arts.value(def.id, "heat"))
 
 ## 技能真的放出去了(没有读条的: 出手那一刻; 读条的: 读完那一刻): 增益给自己上增益、发 skill_cast(声音 / 脚下的光环 / 回血的飘字, 见 main.gd)、
 ## 强力法术报出纹章的组合、放技能涨特殊能力、带属性的每种得一枚纹章(任务 82 起能带几种; 属性攻击带来的不算——那是人物的不是技能的)。读条被打断的技能走不到这里
@@ -1096,7 +1108,7 @@ func finish_drive(move: AttackDef) -> void:
 	_drive_strike = null
 	if _phase != _drive_phase:
 		return
-	var drive := SkillDB.skill(move.skill).drive
+	var drive := _drive_values
 	var reserve := is_bloodthirsty() and drive.has("reserve")
 	var amount := 0.0
 	if reserve:
@@ -1338,6 +1350,15 @@ func gain_sigil(element: int) -> void:
 func oldest_sigil() -> AttackDef.Element:
 	return AttackDef.Element.NONE if _sigils.is_empty() else (int(_sigils[0].element) + 1) as AttackDef.Element
 
+## 镜墨套装只改变单枚消费方向，不重排队列，也不改其余纹章的计时。
+func _draw_index(def: SkillDef) -> int:
+	return _sigils.size() - 1 if arts.value(def.id, "newest") > 0 else 0
+
+func draw_sigil(def: SkillDef) -> AttackDef.Element:
+	if _sigils.is_empty():
+		return AttackDef.Element.NONE
+	return (int(_sigils[_draw_index(def)].element) + 1) as AttackDef.Element
+
 ## 把身上的魔法纹章全拿走(放强力法术, 见 _cast_skill)。返回拿走的组合: {属性 id(ItemDB.ELEMENTS): 几枚}, 只有用了的那几种
 func _take_sigils() -> Dictionary:
 	var mix := sigil_mix()
@@ -1376,9 +1397,8 @@ func _tick_sigils(delta: float) -> void:
 func mp_cost(def: SkillDef) -> int:
 	var base := float(int(def.mp.at(skills.rank(def.id))))
 	var rules := sigil_rules()
-	if def.bursts_sigils or rules == null:
-		return int(base)
-	return rules.mp_cost(base, _sigils.size())
+	var cost := int(base) if def.bursts_sigils or rules == null else rules.mp_cost(base, _sigils.size())
+	return maxi(0, cost - arts.value(def.id, "mana"))
 
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。

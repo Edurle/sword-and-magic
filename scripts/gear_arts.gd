@@ -1,0 +1,120 @@
+class_name GearArts
+extends RefCounted
+## 装备战技只由当前职业与完好装备推导，不写入存档。单件可混搭，全部部件同时在身才加套装战技。
+## items.json 的 technique 指向同职业主动攻击。kind 决定附加规则，value 是增量，开关写 1。
+## 数值按技能叠加。施放只改本次攻击实例，不污染技能表、怪物或已经离手的攻击。
+var _values := {}
+var _sources := {}
+
+func rebuild(inventory: Inventory, job: String) -> void:
+	_values.clear()
+	_sources.clear()
+	var counts := {}
+	for worn: ItemStack in inventory.equipped.values():
+		var item := worn.def
+		if item.attune == "" or worn.is_broken() or not JobDB.owns(job, item.attune):
+			continue
+		_add(item.technique, item.display_name, item.desc, item.attune)
+		if item.set_id != "":
+			counts[item.set_id] = counts.get(item.set_id, 0) + 1
+	for id: String in counts:
+		var group := ItemDB.item_set(id)
+		if group != null and counts[id] == group.items.size():
+			_add(group.technique, group.display_name, group.desc, group.items[0].attune)
+
+func _add(rule: Dictionary, title: String, text: String, owner: String) -> void:
+	if rule.is_empty():
+		return
+	if not accepts(rule, owner):
+		push_warning("GearArts: %s 的战技与职业或目标技能不符" % title)
+		return
+	for id: String in rule.skills:
+		if not _values.has(id):
+			_values[id] = {}
+			_sources[id] = []
+		_values[id][rule.kind] = value(id, rule.kind) + rule.value
+		_sources[id].append([title, text])
+
+func value(id: String, kind: String) -> int:
+	return _values[id].get(kind, 0) if _values.has(id) else 0
+
+## 回报数值也供技能说明使用。出手时存一份，途中更换装备不影响末段。
+func drive(skill: SkillDef) -> Dictionary:
+	var amounts := skill.drive.duplicate()
+	for kind: String in amounts:
+		amounts[kind] += value(skill.id, kind)
+	return amounts
+
+func linked(id: String) -> bool:
+	return _values.has(id)
+
+func notes(id: String) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	for entry: Array in _sources.get(id, []):
+		lines.append(I18n.t(entry[0]) + " · " + I18n.t(entry[1]))
+	return lines
+
+## ItemDB 先于技能表加载。这里在两表就绪后核对职业、目标技能与效果，错误配置整条忽略。
+static func accepts(rule: Dictionary, owner: String) -> bool:
+	for id: String in rule.skills:
+		var skill := SkillDB.skill(id)
+		if skill == null or skill.owner_class != owner or skill.type != SkillDef.Type.ATTACK or skill.hits.is_empty():
+			return false
+		var first: Dictionary = skill.hits[0]
+		match rule.kind:
+			"will", "extend", "recover":
+				if not skill.drive.has(rule.kind):
+					return false
+			"poise", "rage_guard":
+				var gauge := JobDB.special(owner)
+				if gauge == null or gauge.bloodthirst == null or skill.hits.back().kind != AttackDef.Kind.MELEE:
+					return false
+			"air_aim", "aim":
+				var gauge := JobDB.special(owner)
+				if gauge == null or gauge.gain.get("basic", 0) <= 0 or gauge.bloodthirst != null or skill.hits.size() != 1:
+					return false
+				if rule.kind == "air_aim":
+					if first.kind != AttackDef.Kind.FIELD or not first.pulse_only:
+						return false
+				elif first.kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.SHOT]:
+					return false
+			"pierce":
+				if not skill.hits.all(func(h: Dictionary) -> bool: return h.kind == AttackDef.Kind.SHOT and not h.pierce):
+					return false
+			"pull":
+				if first.kind != AttackDef.Kind.FIELD:
+					return false
+			"restart":
+				if not skill.quench:
+					return false
+			"heat":
+				var gauge := JobDB.special(owner)
+				if gauge == null or gauge.overheat == null or skill.discharge or skill.quench:
+					return false
+			"newest":
+				if not skill.spend_sigil:
+					return false
+			"echo":
+				if not skill.bursts_sigils or not skill.weaves.has("all"):
+					return false
+			"power", "mana":
+				pass
+			_:
+				return false
+	return true
+
+## 只改 SkillDB.attack 创建的新实例。出手时固定本次的多段、特殊状态与命中奖励。
+func apply(move: AttackDef, raging: bool) -> void:
+	var id := move.skill
+	if not linked(id):
+		return
+	move.aim_gain += value(id, "aim")
+	move.air_aim = value(id, "air_aim")
+	move.pull += value(id, "pull")
+	var last: AttackDef = move if move.segments.is_empty() else move.segments.back()
+	last.poise += value(id, "poise")
+	for segment: AttackDef in [move] + move.segments:
+		if raging and value(id, "rage_guard") > 0:
+			segment.super_armor = true
+		if value(id, "pierce") > 0:
+			segment.pierce = true

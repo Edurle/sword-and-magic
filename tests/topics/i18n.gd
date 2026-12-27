@@ -93,7 +93,7 @@ func _json_text_values() -> PackedStringArray:
 		var v = stack.pop_back()
 		if v is Dictionary:
 			for k in v:
-				if v[k] is String and (k == "name" or k == "desc" or k == "blurb" or k == "hint" or k == "label" or k == "category"):
+				if v[k] is String and (k == "name" or k == "desc" or k == "attuned_desc" or k == "blurb" or k == "hint" or k == "label" or k == "category"):
 					values.append(v[k])
 				else:
 					stack.append(v[k])
@@ -417,10 +417,16 @@ func _test_i18n_tables() -> void:
 		texts.append(def.display_name)
 		if def.desc != "":
 			texts.append(def.desc)
+	for group in ItemDB.sets():
+		texts.append(group.display_name)
+		if not group.desc.is_empty():
+			texts.append(group.desc)
 	texts.append_array(PackedStringArray(SkillDB.TYPE_NAMES))
 	for def in SkillDB.skills():
 		texts.append(def.display_name)
 		texts.append(def.desc)
+		if not def.attuned_desc.is_empty():
+			texts.append(def.attuned_desc)
 		for entry: Dictionary in def.weaves.values():
 			texts.append(entry.name)
 			texts.append(entry.desc)

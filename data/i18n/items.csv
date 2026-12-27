@@ -229,3 +229,74 @@ Amplify Protection Ticket,增幅保护券
 "Kept while amplifying: a failed step that would destroy the gear leaves it at +0 instead. Used up only when it fails.","增幅时带在身上: 会碎的那一步失败了, 装备退回 +0、不会碎。只有失败了才用掉。"
 Amplify Book,增幅书
 "Gives a piece of gear a red letter: Strength. Right-click, then click the gear.","给一件装备打上红字: 力量。右键一下, 再左键点那件装备。"
+Axe Butt and Shoulder Check grant 10 extra Will on a normal phase hit.,常态下，斧背击和铁肩靠命中额外获得 10 战意。
+Bellkeeper's Axe,沉钟重斧
+Flying Blade earns 10 Aim on its first unshielded hit.,飞刃首次命中无盾敌人时获得 10 凝神。
+Greenwing Longbow,青翎长弓
+Steam Bolt and Stoke the Boiler deal 15% more damage.,蒸汽弹和压炉拳伤害提高 15%。
+Brass Knuckle Engine,铜芯汽拳
+Fireball pierces every enemy in its path.,火球术穿透沿途所有敌人。
+Moonglass Staff,月棱法杖
+Fault Zone pulls enemies to the center on each tremor.,裂地震每次震动都将敌人拉向裂缝中心。
+Axe Butt and Moon Hook deal 1 more poise damage.,斧背击和钩月额外削韧 1 点。
+Fault Zone deals 20% more damage.,裂地震伤害提高 20%。
+Faultbreaker,断层
+Rift Anvil,裂岩砧
+Bedrock Band,岩心戒
+"During Bloodthirst, Axe Butt, Reaping Wheel and Sky Splitter gain Super Armor.",渴战时，斧背击、回旋斧和逆挑获得霸体。
+Reaping Wheel extends Bloodthirst by 1 more second on hit.,回旋斧命中时，额外延长渴战 1 秒。
+Stand Fast and Parting Cut shorten Weakness by 1 more second on hit.,拄斧震和折返斩命中时，额外缩短虚弱 1 秒。
+Red Banner,赤旗
+Crimson Pennant,赤潮战旗
+Last Stand Seal,余勇戒
+Both Twin Fangs arrows pierce the entire line.,双牙两箭均贯穿敌阵，末箭引爆沿途哨记。
+Reed Step and Woodland Arrow earn 5 extra Aim on the first clean hit.,退弦步和穿林矢首次命中无盾敌人时额外获得 5 凝神。
+Whistling Arrow pierces and marks each enemy hit.,鸣镝贯穿沿途敌人，逐个施加哨记。
+Kestrel,隼翼
+Kestrel Plume,隼风翎
+Whistling Band,风哨戒
+"Downpour returns 20 Aim once if it hits an airborne, unshielded foe.",追风坠命中无盾浮空敌人时返还 20 凝神，每次施放限一次。
+Hawk Rise earns 10 extra Aim on the first clean hit.,鹰扬首次命中无盾敌人时额外获得 10 凝神。
+Downpour and Thousand Feathers deal 15% more damage.,追风坠和百翎贯日伤害提高 15%。
+Sky Hunter,逐空
+Sunlit Quiver,金羽箭匣
+Daybreak Ring,破晓戒
+Magnet Core and Rivet Salvo generate no Heat. Hold the high damage band.,磁暴芯和铆钉连射不再升温，可在高温档连续输出。
+Steam Bolt generates 10 less Heat.,蒸汽弹升温减少 10 点。
+Rivet Salvo and Flywheel Saw deal 15% more damage.,铆钉连射和飞轮锯伤害提高 15%。
+Steady Pressure,恒压
+Governor Dial,蓝钢调压表
+Bearing Seal,齿轴戒
+Emergency Vent restarts the boiler with 40 Heat. Natural cooling is unchanged.,紧急泄压退热后立即重燃，获得 40 温度。自然退热不触发。
+Stoke the Boiler generates 20 extra Heat.,压炉拳额外升温 20 点。
+Arc Welder pierces and plants a Hot Rivet on every enemy hit.,电焊枪贯穿敌阵，逐个施加灼钉。
+Rekindled,复燃
+Furnace Heart,炉心匣
+Welded Ring,焊火戒
+Sigil Lance and Ink Retreat spend the newest sigil first.,纹章枪和褪墨步改为优先消耗最新的纹章。
+Sigil Lance deals 20% more damage.,纹章枪伤害提高 20%。
+Sigil Lance and Ink Retreat cost 3 less MP after sigil costs.,纹章枪和褪墨步结算纹章加价后少耗 3 MP。
+Mirror Ink,镜墨
+Mirror Inkwell,镜墨瓶
+Calligrapher's Band,流墨戒
+A four-element Sigil Burst reinscribes your first element after the blast.,四色纹章爆发施放后，重新写入本轮最早的那枚纹章。
+Rimefire Twins and Eclipse Twins cost 4 less MP.,霜焰双星和日蚀双星少耗 4 MP。
+All Sigil Burst forms deal 15% more damage.,纹章爆发所有形态伤害提高 15%。
+Returning Star,星回
+Pocket Orrery,袖珍星仪
+Evenstar Loop,暮星戒
+Stand your ground through a heavy swing.,适合顶住攻势，蓄力反击。
+Split the winged husk just before a chase.,追击前掰开带翅的果壳。
+Save a pinch for a broken guard.,留一撮，等对手露出破绽。
+Sip between spells to sustain a long fight.,连施法术的间隙饮用，适合持久战。
+Ironroot Cordial,铁根烈酒
+Galeberry,羽叶果
+Spark Salt,火花盐
+Moonwell Dew,月井露
+On equip,装备后
+Active technique,战技已激活
+Other class · stats only,异职业仅生效基础属性
+Set technique,套装战技
+Newest sigil,最新的纹章
+Activates,激活套装战技
+Disables,失去套装战技

@@ -556,6 +556,7 @@
 			"id": "steam_bolt", "starter_for": "steamwright", "name": "Steam Bolt", "type": "attack", "class": "steamwright",
 			"links": ["magnet_core", "boiler_ram", "arc_welder", "emergency_brake"],
 			"desc": "Fire a scalding bolt straight ahead. Each cast adds 20 heat. Close in for the third punch while overheated.",
+			"attuned_desc": "Fire straight ahead. When overheated, close in and land your third punch.",
 			"max_rank": 5,
 			"req_level": 1,
 			"req_sp": 15,
@@ -753,6 +754,7 @@
 			"id": "whistling_arrow", "class": "archer", "name": "Whistling Arrow", "type": "attack",
 			"links": ["sunshaft", "flying_blade", "twin_fang", "wild_hunt"],
 			"desc": "Mark the first target, lowering physical defense for 4s. Follow with Sunshaft.",
+			"attuned_desc": "Lower physical defense for 4s. Follow with Sunshaft for damage or Flying Blade for Aim.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/whistling_arrow.tres",
 			"mp": 10, "cooldown": 7, "cast": {"anim": "attack_air", "duration": 0.43},
@@ -802,6 +804,7 @@
 			"id": "magnet_core", "class": "steamwright", "name": "Magnet Core", "type": "attack",
 			"links": ["rivet_salvo", "pressure_cannon", "stoke", "arc_welder"],
 			"desc": "Drop a magnetic core that draws foes into the firing line four times. Adds 20 heat.",
+			"attuned_desc": "Pull foes into the firing line four times. Follow with Rivet Salvo.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [1, 2],
 			"icon": "res://assets/fx/arclight/icons/magnet_core.tres",
 			"mp": 14, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.5},
@@ -815,6 +818,7 @@
 			"id": "rivet_salvo", "class": "steamwright", "name": "Rivet Salvo", "type": "attack",
 			"links": ["pressure_cannon", "piston_lift", "emergency_brake"],
 			"desc": "Fire three rivets in quick succession. Each stops on contact. Adds 20 heat once.",
+			"attuned_desc": "Fire three rivets at the front foe. The last slows for 3s and sets up a pressure shot.",
 			"max_rank": 5, "req_level": 4, "req_sp": 25, "requires": [], "pos": [2, 2],
 			"icon": "res://assets/fx/arclight/icons/rivet_salvo.tres",
 			"mp": 15, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.69},
@@ -910,6 +914,7 @@
 		{
 			"id": "twin_fang", "class": "archer", "name": "Twin Fangs", "type": "attack",
 			"desc": "Two arrows stop at the first foe. The second bites deeper on a Whistle Mark.",
+			"attuned_desc": "Loose two arrows. The second consumes Whistle Marks for extra damage.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [2, 3],
 			"icon": "res://assets/fx/arclight/icons/twin_fang.tres",
 			"mp": 11, "cooldown": 5, "cast": {"anim": "attack_air", "duration": 0.6},
@@ -991,6 +996,7 @@
 		{
 			"id": "arc_welder", "class": "steamwright", "name": "Arc Welder", "type": "attack",
 			"desc": "Weld a Hot Rivet to the first foe. Follow with a pressure shot or Piston Lift.",
+			"attuned_desc": "Follow the short-range weld with a pressure shot or Piston Lift to detonate Hot Rivets.",
 			"max_rank": 5, "req_level": 3, "req_sp": 20, "requires": [], "pos": [2, 3],
 			"icon": "res://assets/fx/arclight/icons/arc_welder.tres",
 			"mp": 8, "cooldown": 5, "cast": {"anim": "attack_2", "duration": 0.45},
@@ -1043,6 +1049,7 @@
 		{
 			"id": "rune_lance", "class": "sorceress", "name": "Sigil Lance", "type": "attack",
 			"desc": "Spend the oldest sigil. Fire a piercing lance of that element and keep the rest.",
+			"attuned_desc": "Fire a piercing lance of the chosen element. Keep all other sigils.",
 			"max_rank": 5, "req_level": 1, "req_sp": 15, "requires": [], "pos": [0, 3],
 			"icon": "res://assets/fx/arclight/icons/rune_lance.tres",
 			"mp": 7, "cooldown": 3, "cast": {"anim": "attack_air", "duration": 0.45},
@@ -1056,6 +1063,7 @@
 		{
 			"id": "ink_skip", "class": "sorceress", "name": "Ink Retreat", "type": "attack",
 			"desc": "Spend the oldest sigil on an elemental shockwave and retreat. Remaining sigils keep their timers.",
+			"attuned_desc": "Repel nearby foes with an elemental shockwave and retreat. Other sigils keep their timers.",
 			"max_rank": 5, "req_level": 2, "req_sp": 15, "requires": [], "pos": [1, 3],
 			"icon": "res://assets/fx/arclight/icons/ink_skip.tres",
 			"mp": 6, "cooldown": 5, "cast": {"anim": "attack_dash", "duration": 0.43},

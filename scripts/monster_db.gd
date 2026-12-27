@@ -2,6 +2,7 @@ class_name MonsterDB
 extends RefCounted
 ## 怪物表(data/monsters.json)的读取、校验、查询和生成。只放数据, 不依赖场景节点。
 ##
+## 加载完整配置后校验掉落表里反向引用的首领和补给来源，避免依赖成环。
 ## 配置文件的结构:
 ##   monsters  每种怪物一份字典(字段见下)。想加一种怪物: 往 monsters 里加一份;
 ##             画面另做一个场景(根节点带 Monster 脚本, 里面是影子 / 动画 / 包围盒), scene 不写时用 res://scenes/<id>.tscn
@@ -326,6 +327,10 @@ static func ensure_loaded() -> void:
 			_fail("%s 不是一个 JSON 对象" % PATH)
 		else:
 			_parse(data)
+			for id: String in DropDB.hunt_ids():
+				var target: MonsterDef = _monsters.get(id)
+				if target == null or target.ally or target.drop_table.is_empty():
+					_fail("定向掉落引用的怪物 '%s' 不存在或没有敌方掉落表" % id)
 	for e in errors:
 		push_warning("MonsterDB: " + e)
 

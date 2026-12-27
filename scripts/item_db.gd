@@ -20,6 +20,8 @@ extends RefCounted
 ##     type: "equipment"(装备, 要有 slot / level 和 stats) / "consumable"(消耗品, 要有 effect, 可以有 cooldown) / "material"(材料)
 ##     level: 装备等级(装备必填, >= 1), 怪物掉的随机装备按它配怪物的等级(见 DropDB)
 ##     monster_drop: 可选, 默认 true; false 的怪物不会掉(比如称号)
+##     attune / technique 装备契合的职业和技能效果。technique = {skills: 技能 id 数组, kind: 效果, value: 数值}。
+##            套装也能写 technique 与 desc，集齐全部不同部位才生效。具体效果与技能限制见 GearArts。
 ##     set / durability 可选(只有装备): 所属的套装(sets 里的 id)/ 最多多少耐久(盖掉部位的默认值)
 ##     attack_element 可选(只有装备, 任务 82; 和 DNF 的武器附魔 / 自带属性的武器一个意思): 属性攻击——"fire" 或者几种的数组(ItemDB.ELEMENTS 里的 id)。
 ##            穿着(没磨损)的时候人物的攻击都带上这些属性: 普攻和没写属性的技能因此吃属强, 自带属性的技能和它并在一起(见 Entity.attack_elements)
@@ -143,7 +145,7 @@ const RANK_EPIC := 4
 const TYPE_IDS := ["equipment", "consumable", "material"]
 ## 道具条目上能写的字段(拼错的字段名报出来, 不悄悄忽略, 见 _check_keys): 三种道具都能写的, 加上装备 / 消耗品各自能写的(材料只有前一种)
 const ITEM_KEYS := ["id", "name", "type", "rarity", "icon", "desc", "price", "cooldown", "drop", "icon_crop", "sound", "max_stack"]
-const EQUIPMENT_KEYS := ["slot", "level", "stats", "set", "durability", "spine", "shield", "attack_element", "monster_drop"]
+const EQUIPMENT_KEYS := ["slot", "level", "stats", "set", "durability", "spine", "shield", "attack_element", "monster_drop", "attune", "technique"]
 const CONSUMABLE_KEYS := ["effect"]
 const TYPE_NAMES := ["Equipment", "Consumable", "Material"]
 const PATH := "res://data/items.json"
@@ -305,6 +307,15 @@ static func _parse(data: Dictionary) -> void:
 		elif int(set.bonuses.back()["pieces"]) > set.items.size():
 			_fail("套装 '%s' 最高的一档要 %d 件, 属于它的道具只有 %d 件, 凑不齐" % [set.id, int(set.bonuses.back()["pieces"]), set.items.size()])
 
+		if not set.technique.is_empty():
+			var slots := {}
+			for item in set.items:
+				if item.attune.is_empty() or item.attune != set.items[0].attune or slots.has(item.slot):
+					_fail(set.id + ".technique 要求所有部件属于同一职业且部位不同")
+					set.technique = {}
+					break
+				slots[item.slot] = true
+
 	# 物品栏一开始开着几行(每页一样); 写坏了 / 不写 = 行全开着
 	var bag = data.get("inventory", {})
 	if not (bag is Dictionary):
@@ -357,9 +368,32 @@ static func _check_starter_list(v, key: String, quick_only: bool) -> void:
 	if quick_only and v.size() > Inventory.QUICK_SIZE:
 		_fail("开局礼包: 快捷栏只有 %d 格, starter.%s 写了 %d 项, 多的不放" % [Inventory.QUICK_SIZE, key, v.size()])
 
+## 每条装备战技只针对明确列出的技能，不能借一条效果重复叠同一招。这里只校验形状，不能反向加载 SkillDB。
+const ART_LIMITS := {"power": 100, "pierce": 1, "aim": 60, "air_aim": 60, "poise": 4, "pull": 1200,
+	"will": 50, "extend": 4, "recover": 4, "rage_guard": 1, "heat": 60, "restart": 99, "mana": 50, "newest": 1, "echo": 1}
+
+static func _technique(raw: Variant, desc: String, where: String) -> Dictionary:
+	where += ".technique"
+	if not raw is Dictionary or desc.is_empty() or not raw.get("skills") is Array or raw.skills.is_empty():
+		_fail(where + " 需要说明和非空技能列表")
+		return {}
+	_check_keys(raw, ["kind", "value", "skills"], where)
+	var kind := str(raw.get("kind", ""))
+	var n: Variant = raw.get("value")
+	if not ART_LIMITS.has(kind) or not _is_number(n) or not whole_number(absf(n), 1) or absf(n) > ART_LIMITS[kind] or (n < 0 and kind != "heat"):
+		_fail(where + " 效果类型或数值无效")
+		return {}
+	var ids: Array[String] = []
+	for id: Variant in raw.skills:
+		if not id is String or id.is_empty() or id in ids:
+			_fail(where + " 技能 id 必须是非空且不重复的字符串")
+			return {}
+		ids.append(id)
+	return {"skills": ids, "kind": kind, "value": int(n)}
+
 ## 一个套装: {id, name, bonuses}。id / name 缺了、一档效果都没有返回 null; 写坏的那一档丢掉
 static func _parse_set(raw: Dictionary) -> ItemSet:
-	_check_keys(raw, ["id", "name", "bonuses"], "sets 里的一项")
+	_check_keys(raw, ["id", "name", "bonuses", "desc", "technique"], "sets 里的一项")
 	var set := ItemSet.new()
 	set.id = str(raw.get("id", ""))
 	set.display_name = str(raw.get("name", ""))
@@ -367,6 +401,9 @@ static func _parse_set(raw: Dictionary) -> ItemSet:
 	if set.id == "" or set.display_name == "":
 		_fail("%s: 要有 id 和 name" % where)
 		return null
+	set.desc = str(raw.get("desc", ""))
+	if raw.has("technique"):
+		set.technique = _technique(raw.technique, set.desc, where)
 	var bonuses = raw.get("bonuses", [])
 	if not (bonuses is Array) or bonuses.is_empty():
 		_fail("%s 的 bonuses 要是一个不为空的数组(穿够几件给什么属性)" % where)
@@ -452,6 +489,13 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 	_check_keys(raw, ITEM_KEYS + own_keys, where)   # 拼错的字段名 / 写在不对的类型上的字段(比如给消耗品写了 slot)报出来
 	match def.type:
 		ItemDef.Type.EQUIPMENT:
+			if raw.has("attune") or raw.has("technique"):
+				var owner := str(raw.get("attune", ""))
+				if owner.is_empty() or not JobDB.has(owner):
+					_fail(where + ".attune 需要已知职业")
+				else:
+					def.attune = owner
+					def.technique = _technique(raw.get("technique"), def.desc, where)
 			def.slot = str(raw.get("slot", ""))
 			if _find_slot(def.slot).is_empty():
 				_fail("%s: 装备的 slot 要是 slots 里的一个: '%s'" % [where, def.slot])
@@ -862,6 +906,8 @@ static func describe_effect(effect: Dictionary) -> String:
 class ItemSet:
 	var id := ""
 	var display_name := ""
+	var desc := ""
+	var technique: Dictionary = {}
 	## 各档的效果, 按件数从少到多: [{"pieces": 穿够几件, "stats": 属性加成(键见 ItemDB.STAT_INFO)}]
 	var bonuses: Array[Dictionary] = []
 	## 属于这个套装的道具, 按配置里的顺序(读完道具以后才有)

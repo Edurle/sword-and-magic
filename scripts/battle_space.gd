@@ -376,14 +376,18 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 打之前记下这一下被哪种护盾挡着(物理护盾只挡物理那一下、魔法护盾只挡魔法那一下): 护盾还在的那一下——包括把它打碎的那一下——
 			# 没有受击反应(Entity.take_hit), 它带的减益 / 控制类异常状态也上不了(下面这几条)
 			var shield := target.shield_against(hitbox.def.magic, pierce)
+			# 必须在受击之前读浮空。地面敌人不能靠这一击自己触发返还。
+			var aim := hitbox.def.aim_gain
+			if hitbox.def.air_aim > 0 and target.is_airborne():
+				aim += hitbox.def.air_aim
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
 				# 凝神按这一次判定结算，贯穿、跨帧和满条后继续命中都不再返还。
-				if hitbox.def.aim_gain > 0 and not hitbox.aim_paid:
+				if aim > 0 and not hitbox.aim_paid:
 					hitbox.aim_paid = true
-					attacker.gain_special(hitbox.def.aim_gain)
+					attacker.gain_special(aim)
 			if hitbox.finishes.has(target) and attacker.team == Entity.Team.PLAYER:
 				var finish: Dictionary = hitbox.finishes[target]
 				combo.note_finish(finish)

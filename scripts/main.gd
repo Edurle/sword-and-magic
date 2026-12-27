@@ -99,6 +99,7 @@ func _ready() -> void:
 	# 世界地图: Game 说开(走进了某扇门 / 通关之后), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下;
 	# 人物升级 / 通关之后原先锁着的区域 / 地牢开了, 也报一下
 	world_map.game = game
+	world_map.items = items
 	game.world_map_requested.connect(world_map.open)
 	game.difficulty_unlocked.connect(_on_difficulty_unlocked)
 	game.unlocks_announced.connect(_on_unlocks_announced)

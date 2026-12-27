@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
 ## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
+## 金边绿心菱形标记生效中的装备战技，提示列出来源。单枚纹章预览和实际扣除共用方向。
 ## 战斗栏用加减号标出本招的凝神或温度变化，单枚施法显示当前会用掉的属性。
 ## 技能树只画这个职业看得到的技能(SkillDB.skills_for, 和 DNF 一样还没转到的职业的技能看不到): 转职 / 觉醒之后看得到的多了, 树重建(_rebuild_tree)
 ##
@@ -49,6 +50,7 @@ var _tt_name: Label
 var _tt_kind: Label
 var _tt_rows: GridContainer
 var _tt_desc: Label
+var _tt_arts: Label
 var _tt_reqs: VBoxContainer
 var _tt_hint: Label
 var _last_mix := {}
@@ -116,6 +118,8 @@ func _bind() -> void:
 	if not book.changed.is_connected(_refresh):
 		book.changed.connect(_refresh)
 	# 金币变了: 重置按钮灰不灰跟着变(重置要花钱, 见 _sync_reset_button)
+	if not player.inventory.changed.is_connected(_refresh):
+		player.inventory.changed.connect(_refresh)
 	if not player.inventory.gold_changed.is_connected(_on_gold_changed):
 		player.inventory.gold_changed.connect(_on_gold_changed)
 	_refresh()
@@ -185,11 +189,13 @@ func _input(event: InputEvent) -> void:
 
 func _resource_hint(def: SkillDef, rank: int, oldest: AttackDef.Element) -> String:
 	if def.spend_sigil:
-		return I18n.t(ItemDB.ELEMENT_NAMES[oldest - 1]) if oldest != AttackDef.Element.NONE else "−1"
+		var element := player.draw_sigil(def) if oldest != AttackDef.Element.NONE else AttackDef.Element.NONE
+		return I18n.t(ItemDB.ELEMENT_NAMES[element - 1]) if element != AttackDef.Element.NONE else "−1"
 	if def.quench:
 		return I18n.t("Vent") if player.is_overheated() else ""
-	if def.aim_gain > 0:
-		return "+%d" % def.aim_gain
+	var gain := def.aim_gain + player.arts.value(def.id, "aim")
+	if gain > 0:
+		return "+%d" % gain
 	if def.discharge:
 		return I18n.t("All")
 	var gauge := player.special_gauge()
@@ -455,6 +461,7 @@ func _refresh() -> void:
 	# 拖动: 来源格子变淡, 影子格子跟着鼠标(只能拖技能树里学了的活动技能和技能栏里的格子)
 	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
 	for view in _tree.all_slots() + _bar_views:
+		view.attuned = view.skill != null and player.arts.linked(view.skill.id)
 		view.held = dragging and view == _drag
 	_ghost.visible = dragging
 	if dragging:
@@ -575,10 +582,11 @@ func _show_tooltip(view: SkillSlot) -> void:
 			if def.special.at(now) > 0.0:
 				var gauge := player.special_gauge()
 				_row(I18n.t(gauge.name if gauge != null else ""), "%d" % int(def.special.at(now)), UiKit.TEXT)
-			if def.aim_gain > 0:
-				_row(I18n.t("First clean hit"), I18n.f("Aim +%s", [I18n.num(def.aim_gain)]), UiKit.GOOD)
-			if def.heat >= 0 and not def.costs_special():
-				_row(I18n.t("Temperature"), "+%s" % I18n.num(def.heat), UiKit.KEY)
+			var gain := def.aim_gain + player.arts.value(def.id, "aim")
+			if gain > 0:
+				_row(I18n.t("First clean hit"), I18n.f("Aim +%s", [I18n.num(gain)]), UiKit.GOOD)
+			if (def.heat >= 0 or player.arts.value(def.id, "heat") != 0) and not def.costs_special():
+				_row(I18n.t("Temperature"), "+%s" % I18n.num(player.cast_gain(def)), UiKit.KEY)
 			if def.quench:
 				_row(I18n.t("Temperature"), I18n.t("Overheat required"), UiKit.KEY)
 			# 强力法术(配置里的 burst): 把身上的魔法纹章全消耗掉, 至少要攒够几枚; 带属性的技能放出去得一枚这种属性的纹章(有魔法纹章规则的职业才写)
@@ -588,8 +596,8 @@ func _show_tooltip(view: SkillSlot) -> void:
 				else:
 					_row(I18n.t("Sigils"), I18n.n("Needs %d sigil  ·  %d held", "Needs %d sigils  ·  %d held", player.burst_need(), [player.burst_need(), player.sigil_count()]), UiKit.BAD)
 			elif def.spend_sigil:
-				var e := player.oldest_sigil()
-				var label := I18n.t("Oldest sigil")
+				var e := player.draw_sigil(def)
+				var label := I18n.t("Newest sigil") if player.arts.value(def.id, "newest") > 0 else I18n.t("Oldest sigil")
 				if e == AttackDef.Element.NONE:
 					_row(label, I18n.n("Needs %d sigil", "Needs %d sigils", 1, [1]), UiKit.BAD)
 				else:
@@ -626,23 +634,27 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if knock != "":
 		_row(I18n.t("Knockdown"), knock, UiKit.TEXT)
 	# 每招可有多段。按实际有削韧或变招配置的段展示。
-	for hit in def.hits:
-		if hit.get("poise", 0) > 0:
-			_row(I18n.t("Poise damage"), I18n.num(hit.poise), UiKit.KEY)
+	for i in def.hits.size():
+		var hit: Dictionary = def.hits[i]
+		var bonus := player.arts.value(def.id, "poise") if i == def.hits.size() - 1 else 0
+		var poise := int(hit.get("poise", 0)) + bonus
+		if poise > 0:
+			_row(I18n.t("Poise damage"), I18n.num(poise), UiKit.KEY)
 		if _has_rage(hit):
 			var hook: bool = hit.rage.get("hook", hit.get("hook", false))
-			var count := I18n.num(hit.rage.poise)
+			var count := I18n.num(hit.rage.poise + bonus)
 			var detail := I18n.f("Wide pull · %s poise", [count]) if hook else I18n.f("Wide strike · %s poise", [count])
 			_row(I18n.t("Bloodthirst"), detail, UiKit.KEY)
 	# 回报只在对应阶段起手并命中才发，图标以外给出准确的条件和时间。
-	if def.drive.has("will"):
-		_row(I18n.t("Normal hit"), I18n.f("Will +%s", [I18n.num(def.drive.will)]), UiKit.KEY)
-	if def.drive.has("extend"):
-		_row(I18n.t("Last hit"), I18n.f("Bloodthirst +%s s", [_drive_number(def.drive.extend)]), UiKit.KEY)
-	if def.drive.has("reserve"):
-		_row(I18n.t("Enraged hit"), I18n.f("Next weakness -%s s", [_drive_number(def.drive.reserve)]), UiKit.KEY)
-	if def.drive.has("recover"):
-		_row(I18n.t("Weakened"), I18n.f("Full speed · hit to recover %s s", [_drive_number(def.drive.recover)]), Color("87caff"))
+	var drive := player.arts.drive(def)
+	if drive.has("will"):
+		_row(I18n.t("Normal hit"), I18n.f("Will +%s", [I18n.num(drive.will)]), UiKit.KEY)
+	if drive.has("extend"):
+		_row(I18n.t("Last hit"), I18n.f("Bloodthirst +%s s", [_drive_number(drive.extend)]), UiKit.KEY)
+	if drive.has("reserve"):
+		_row(I18n.t("Enraged hit"), I18n.f("Next weakness -%s s", [_drive_number(drive.reserve)]), UiKit.KEY)
+	if drive.has("recover"):
+		_row(I18n.t("Weakened"), I18n.f("Full speed · hit to recover %s s", [_drive_number(drive.recover)]), Color("87caff"))
 	# 霸体(配置里的 armor): 攻击技能是施放的期间, 增益是生效的期间
 	if def.super_armor:
 		_row(I18n.t("Super Armor"), I18n.t("while casting") if def.type == SkillDef.Type.ATTACK else I18n.t("while it lasts"), UiKit.TEXT)
@@ -682,9 +694,15 @@ func _show_tooltip(view: SkillSlot) -> void:
 		var slot := book.slot_of(id)
 		var key := "[" + SkillDB.slot_key(slot) + "] " if slot >= 0 else ""
 		_row(I18n.t("Chain into"), key + I18n.t(SkillDB.skill(id).display_name), UiKit.KEY if slot >= 0 else UiKit.HINT)
-	_tt_desc.text = I18n.t(form.get("desc", def.desc))
+	# 保留连招线索，但不再提示首敌停弹、旧纹章优先或原始升温值。
+	var alternate := player.arts.value(def.id, "pierce") > 0 or player.arts.value(def.id, "newest") > 0 or player.arts.value(def.id, "heat") != 0
+	var summary := def.attuned_desc if alternate and not def.attuned_desc.is_empty() else def.desc
+	_tt_desc.text = I18n.t(form.get("desc", summary))
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
+	var effects := player.arts.notes(def.id)
+	_tt_arts.text = "\n".join(effects)
+	_tt_arts.visible = not effects.is_empty()
 	_tt_desc.visible = _tt_desc.text != ""
 	for child in _tt_reqs.get_children():
 		_tt_reqs.remove_child(child)
@@ -849,6 +867,10 @@ func _build_tooltip() -> void:
 	_tt_desc = UiKit.label("", UiKit.HINT, 13, box)
 	_tt_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tt_desc.custom_minimum_size = Vector2(250, 0)
+	_tt_arts = UiKit.label("", UiKit.GOOD, 13, box)
+	_tt_arts.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tt_arts.custom_minimum_size.x = 250
+	_tt_arts.hide()
 	_tt_reqs = VBoxContainer.new()
 	_tt_reqs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tt_reqs.add_theme_constant_override("separation", 1)
