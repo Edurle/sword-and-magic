@@ -1,7 +1,7 @@
 class_name GroundDrop
 extends Node2D
 ## 地上掉下来的一堆东西的公共部分: 物品(GroundItem)和金币(GroundGold)都从它长出来。
-## 管的是"从起点沿抛物线弹到落点, 落地小弹一下后停稳"和"落点怎么挑"; 画什么、怎么捡在子类里。
+## 管弹出、落点、实物和名牌的挂接。图像与数量由子类提供，拾取规则仍由 Player 管。
 ##
 ## 节点原点 = 落点(和人物 / 怪物一样, 放在房间 / 场地的 World 里参与 Y 排序), 画面从落点往上画。
 ## 不用物理速度也不用 Tween: 节点随时可以释放, Dungeon 换房间时能把地上的东西收走、回来再原样摆下。
@@ -32,6 +32,7 @@ var height := 0.0
 var settled := true:
 	set(value):
 		settled = value
+		refresh_label()
 		queue_redraw()
 
 ## 弹出动画: 起点 / 落点(都是世界坐标)/ 起点的高度 / 已经飞了多久; _flight < 0 = 没在飞
@@ -138,8 +139,87 @@ func _process(delta: float) -> void:
 		height = 0.0
 		_flight = -1.0
 		settled = true
+	if image != null:
+		image.position.y = -height - _size.y * 0.5 - 3.0
 	queue_redraw()
 
 ## 落稳之后每一帧: 子类有在呼吸 / 闪动的东西(物品的光柱、高亮)就在这里重画自己
 func _rest() -> void:
 	pass
+
+## 每件物品的实图独立于阴影、光柱和拾取圈。一个场地只有一个名牌层，放在人物脚边之上、怪物名牌之下。
+var labels: GroundLabels
+var image: Sprite2D
+var _size := Vector2.ZERO
+static var _matte: ShaderMaterial
+
+## 旧背包图集是统一的深紫底，仅在地面绘制时把这个窄色域柔和抠掉。新图集与自定义实图自带透明通道，不做处理。
+static func _matte_for(pic: Texture2D) -> ShaderMaterial:
+	if not pic is AtlasTexture or pic.atlas == null:
+		return null
+	var atlas: Texture2D = pic.atlas
+	if atlas.resource_path.get_file() not in ["loot_guild.png", "loot_gale.png", "loot_stores.png", "loot_relics.png"]:
+		return null
+	if _matte == null:
+		var shader := Shader.new()
+		shader.code = """
+shader_type canvas_item;
+void fragment() {
+	float delta = distance(COLOR.rgb, vec3(28.0, 20.0, 37.0) / 255.0);
+	COLOR.a *= smoothstep(0.036, 0.083, delta);
+}
+"""
+		_matte = ShaderMaterial.new()
+		_matte.shader = shader
+	return _matte
+
+func mount(pic: Texture2D, size: Vector2) -> void:
+	_size = size
+	if pic != null:
+		image = Sprite2D.new()
+		image.texture = pic
+		image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		image.scale = size / pic.get_size()
+		image.position = Vector2(0.0, -height - size.y * 0.5 - 3.0)
+		image.material = _matte_for(pic)
+		add_child(image)
+	var world := get_parent()
+	labels = world.get_node_or_null("GroundLabels") as GroundLabels
+	if labels == null:
+		labels = GroundLabels.new()
+		labels.name = "GroundLabels"
+		labels.z_index = 3
+		world.add_child(labels)
+	labels.watch(self)
+
+## 实图在世界里的边界，名牌按这里避让。底边稍离地，让落点阴影露出来。
+func picture_rect() -> Rect2:
+	return Rect2(global_position - Vector2(_size.x * 0.5, _size.y + 3.0 + height), _size)
+
+func caption() -> Dictionary:
+	return {}
+
+func refresh_label() -> void:
+	if is_instance_valid(labels):
+		labels.refresh()
+
+## 保留画面宽高比。自定义图先用原倍率，再给过大的画面设上限，避免遮住其它掉落。
+static func fit_size(original: Vector2, limit: float, enlarge := false) -> Vector2:
+	var span := maxf(original.x, original.y)
+	if span <= 0.0:
+		return Vector2.ZERO
+	return original * (limit / span) if enlarge or span > limit else original
+
+## 脚底影子随抛物线变轻、缩小。高亮与金币使用相同落点，不改玩家判定。
+func draw_shadow() -> void:
+	var k := clampf(1.0 - height / FLY_HEIGHT, 0.4, 1.0)
+	var span := maxf(12.0, _size.x * 0.46) * k
+	draw_colored_polygon(_ellipse_points(Vector2.ZERO, Vector2(span, span * 0.29)), Color(0.10, 0.07, 0.14, 0.34 * k))
+	draw_colored_polygon(_ellipse_points(Vector2.ZERO, Vector2(span * 0.68, span * 0.17)), Color(0.07, 0.04, 0.09, 0.35 * k))
+
+static func _ellipse_points(center: Vector2, radius: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 28:
+		var a := TAU * float(i) / 28.0
+		pts.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
+	return pts

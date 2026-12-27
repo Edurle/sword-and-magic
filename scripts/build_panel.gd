@@ -1,5 +1,6 @@
 class_name BuildPanel
 extends GridContainer
+## 流派提示同时列出魔法石的第三招或两颗可选魔法石的首个定向来源。
 ## 普通模式装备页下方的流派选择。按钮只显示本职业的组合，物品由背包按两个部位一起换。
 ## 与底部操作提示共用一块位置，没拿到本职业配件时保留操作提示。状态来自实物，不另存“当前流派”。
 
@@ -163,8 +164,11 @@ func _preview(index: int) -> void:
 		else:
 			text = stack.prefix() + text
 		_line(text, UiKit.GOOD if _usable(id) else UiKit.BAD)
-	for i in path.moves.size():
-		var move: Dictionary = path.moves[i]
+	var moves: Array = path.moves.duplicate()
+	if not _hero.arts.finisher.is_empty():
+		moves.append(_hero.arts.finisher)
+	for i in moves.size():
+		var move: Dictionary = moves[i]
 		var skill_name := I18n.t(SkillDB.skill(move.skill).display_name)
 		var slot := _hero.skills.slot_of(move.skill)
 		if slot >= 0:
@@ -174,6 +178,13 @@ func _preview(index: int) -> void:
 		UiKit.label("%d  ·  %s" % [i + 1, skill_name], WardrobeTrim.LIGHT, 15, _details)
 		_line(I18n.t(move.desc), WardrobeTrim.TEXT)
 	_line(I18n.t("Hit in order within 5s to refund half the first cooldown."), QuestChart.SEA)
+	if moves.size() == 3:
+		_line(I18n.t("After both build hits, cast within 5s for a single finisher."), WardrobeTrim.LIGHT)
+	else:
+		_line(I18n.t("Equip a hunt stone to unlock a third move."), WardrobeTrim.MUTED)
+		for stone in HuntDB.stones_for(_job):
+			var skill := SkillDB.skill(HuntDB.finisher(stone.id).skill)
+			_line(I18n.t(stone.display_name) + " · " + I18n.t(skill.display_name) + str(_source.call(stone)), WardrobeTrim.LIGHT)
 	if not active:
 		if _busy:
 			_line(I18n.t("Cannot switch builds right now"), UiKit.BAD)

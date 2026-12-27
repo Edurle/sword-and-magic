@@ -1,5 +1,6 @@
 class_name GearDB
 extends RefCounted
+## 定向装备分解额外返回一枚狩猎纹章，预览、空间检查和实际产出共用同一份列表。
 ## 装备的进阶规则(data/gear.json)的读取、校验和查询: 耐久怎么磨、修理多少钱、强化(成功率 / 失败的后果 / 花费 / 加什么属性)、增幅(任务 84)、分解的产物。
 ## 只放数据, 不依赖场景节点。钱和物品的改动在 Inventory 里(enhance / disassemble / repair / wear), 界面在 ShopUI 里。
 ## 哪个部位会不会磨、最多多少耐久在 items.json 的部位表里(ItemDB.slots), 这里只管一下磨多少。
@@ -740,6 +741,8 @@ static func disassemble_outputs(def: ItemDef) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if not can_disassemble(def):
 		return out
+	if HuntDB.price(def.id) > 0:
+		out.append({"id": HuntDB.SEAL, "min": 1, "max": 1})
 	# 装备每高一级, 两头各涨 per_level
 	var extra := 0
 	for e in _disassemble[def.rarity]:

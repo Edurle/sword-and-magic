@@ -1,5 +1,6 @@
 class_name Game
 extends Node2D
+## 通关后可以从结算面板收取当前首领房的实际掉落实例，排除玩家丢弃物及已收取的物品。
 ## 游戏流程: 城镇 <-> 地牢, 以及在大地图上选地牢 / 难度。
 ## 玩家、镜头和当前所在的地点都挂在本节点下面; 切换地点时黑屏, 把旧的地点整个换掉。
 ##
@@ -777,6 +778,40 @@ func _on_loot_picked(def: ItemDef, count: int) -> void:
 func _on_gold_picked(amount: int, _at: Vector2) -> void:
 	if run != null:
 		run.add_gold(amount)
+
+## 结算只扫当前首领房的真实掉落，包括正在落地的，不碰自己扔掉的东西和其他房间。
+func boss_spoils() -> Array[GroundDrop]:
+	var pending: Array[GroundDrop] = []
+	var d := place as Dungeon
+	if d == null or run == null or not run.finished() or not d.is_cleared() or d.room == null or d.cell != d.layout.boss_cell:
+		return pending
+	for item in d.room.ground_items():
+		if item.dropped and not item.is_queued_for_deletion() and item.stack != null:
+			pending.append(item)
+	pending.sort_custom(func(a: GroundItem, b: GroundItem) -> bool:
+		return _priority(a.stack.def) > _priority(b.stack.def))
+	for pile in d.room.ground_gold():
+		if not pile.is_queued_for_deletion() and pile.amount > 0:
+			pending.append(pile)
+	return pending
+
+## 背包只剩一格时，先收定向装备和纹章，再收职业战利品，其余按稀有度。
+static func _priority(item: ItemDef) -> int:
+	if HuntDB.price(item.id) > 0 or item.id == HuntDB.SEAL:
+		return 100
+	if item.attune != "":
+		return 50
+	return ItemDB.rarity_rank(item.rarity)
+
+func collect_boss_spoils() -> void:
+	var d := place as Dungeon
+	if d == null or transitioning or d.transitioning or world_map_open or player.is_dead() or player.input_locked:
+		return
+	for drop in boss_spoils():
+		if drop is GroundGold:
+			player._store_gold(drop)
+		elif player.inventory.room_for(drop.stack.def) > 0:
+			player._store_drop(drop)
 
 ## 玩家死亡: 1.6 秒后在进入这个房间时的位置复活。期间换了地点(比如回城)就不再在这里复活。
 func _on_player_died(_entity: Entity) -> void:

@@ -1103,6 +1103,107 @@
 			"fx": {"color": "#c197ff", "size": 1.0}
 		},
 		{
+			"id": "bell_cleave", "class": "warrioress", "name": "Bell Cleave", "type": "attack",
+			"desc": "Hook foes into a second cut. Land it to build Will or extend Bloodthirst.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [4, 3],
+			"icon": "res://assets/icons/forge/bell_cleave.png",
+			"mp": 13, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.68},
+			"links": ["rampart_crash", "sky_splitter", "bridge_breaker"], "drive": {"will": 20, "extend": 1}, "cancel": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.68, 0.83]},
+			"hits": [
+				{"fx": "@hook", "from": 0.095, "to": 0.195, "box": [0, 0, 277, 290], "area": {"rect": [0, -55, 277, 110]}, "damage": [29, 5], "knockback": 715, "hook": true, "stun": 0.46, "impact": "light"},
+				{"fx": "@reaping", "from": 0.315, "to": 0.465, "box": [-24, 0, 282, 310], "area": {"rect": [-24, -65, 282, 130]}, "damage": [63, 10], "knockback": 65, "stun": 0.45, "impact": "heavy", "poise": 2}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
+		},
+		{
+			"id": "rampart_crash", "class": "warrioress", "name": "Rampart Crash", "type": "attack",
+			"desc": "An armored slam. Bloodthirst widens the shock and breaks more poise. A hit during Weakness cuts it short.",
+			"max_rank": 5, "req_level": 6, "req_sp": 25, "requires": [], "pos": [4, 4],
+			"icon": "res://assets/icons/forge/rampart_crash.png",
+			"mp": 21, "cooldown": 13, "cast": {"anim": "attack_3", "duration": 0.82},
+			"links": ["parting_cut"], "drive": {"recover": 2}, "lunge": 340, "armor": true,
+			"sound": {"files": ["res://assets/audio/sfx/swing.wav"], "pitch": [0.68, 0.83]},
+			"hits": [
+				{"fx": "@fault", "from": 0.295, "to": 0.465, "box": [0, 0, 299, 310], "area": {"rect": [0, -65, 299, 130]}, "damage": [109, 18], "knockback": 680, "stun": 0.54, "impact": "finisher", "poise": 2, "rage": {"area": {"rect": [-26, -89, 418, 178]}, "poise": 3, "fx": "@rage_fault"}}
+			],
+			"fx": {"color": "#ffaf64", "size": 1.1}
+		},
+		{
+			"id": "gale_nock", "class": "archer", "name": "Gale Pin", "type": "attack",
+			"desc": "Stop at the first foe. A clean hit builds Aim and slows the target for a close pursuit.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [4, 2],
+			"icon": "res://assets/icons/forge/gale_nock.png",
+			"mp": 10, "cooldown": 6, "cast": {"anim": "attack_air", "duration": 0.45},
+			"links": ["talon_dive", "twin_fang", "sunshaft"], "aim_gain": 20, "cancel": true,
+			"hits": [
+				{"kind": "shot", "fx": "@feather", "from": 0.115, "speed": 1940, "range": 1110, "box": [-30, 45, 78, 168], "damage": [64, 10], "knockback": 35, "stun": 0.29, "impact": "light", "visual": {"sheet": "res://assets/fx/arclight/hunt_arrow.png", "frame": [256, 256], "fps": 24, "loop": true, "scale": [1.13, 0.62]}, "pierce": false, "debuff": {"name": "Headwind", "time": 3, "stats": {"move_speed": -30}}}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "talon_dive", "class": "archer", "name": "Talon Dive", "type": "attack",
+			"desc": "Spend Aim to rush in and launch a foe. The second strike hits airborne targets harder.",
+			"max_rank": 5, "req_level": 6, "req_sp": 25, "requires": [], "pos": [3, 4],
+			"icon": "res://assets/icons/forge/talon_dive.png",
+			"mp": 15, "cooldown": 9, "cast": {"anim": "attack_dash", "duration": 0.63},
+			"links": ["reed_step", "wind_hunt"], "special": 20, "lunge": 585,
+			"hits": [
+				{"fx": {"sheet": "res://assets/fx/arclight/briar.png", "frame": [320, 320], "fps": 32, "loop": false, "scale": [0.81, 1.12], "facing": true, "offset": [114, -119], "alpha": 0.87}, "from": 0.125, "to": 0.235, "box": [0, 0, 239, 310], "area": {"rect": [0, -54, 239, 108]}, "damage": [43, 7], "knockback": 275, "stun": 0.34, "impact": "light", "launch": 940, "down": 0.29},
+				{"fx": {"sheet": "res://assets/fx/arclight/feather.png", "frame": [256, 256], "fps": 37, "loop": false, "scale": [1.09, 0.92], "facing": true, "offset": [108, -159]}, "from": 0.335, "to": 0.465, "box": [-69, 0, 322, 391], "area": {"rect": [-69, -64, 322, 128]}, "damage": [75, 12], "knockback": 430, "stun": 0.38, "impact": "heavy", "aerial": 45}
+			],
+			"fx": {"color": "#6ae7a3", "size": 1.0, "hit": "@pierce"}
+		},
+		{
+			"id": "turbine_shot", "class": "steamwright", "name": "Turbine Shot", "type": "attack",
+			"desc": "A heavy rivet pierces the line. Build Heat at range and close in for a vent.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [4, 3],
+			"icon": "res://assets/icons/forge/turbine_shot.png",
+			"mp": 13, "cooldown": 7, "cast": {"anim": "attack_2", "duration": 0.56},
+			"links": ["piston_dump", "pressure_cannon", "bleed_step"], "heat": 30, "cancel": true,
+			"hits": [
+				{"kind": "shot", "fx": "@cannon", "from": 0.17, "speed": 1890, "range": 1070, "box": [-30, 48, 82, 152], "damage": [83, 13], "knockback": 60, "stun": 0.45, "impact": "heavy", "visual": {"sheet": "res://assets/fx/arclight/slug.png", "frame": [160, 160], "fps": 30, "loop": true, "scale": [1.35, 0.82]}, "pierce": true}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "piston_dump", "class": "steamwright", "name": "Piston Dump", "type": "attack",
+			"desc": "While overheated, vent through an armored hammer blow. Launch foes ahead and reset Heat.",
+			"max_rank": 5, "req_level": 6, "req_sp": 25, "requires": [], "pos": [4, 4],
+			"icon": "res://assets/icons/forge/piston_dump.png",
+			"mp": 16, "cooldown": 12, "cast": {"anim": "attack_3", "duration": 0.69},
+			"links": ["rivet_salvo", "turbine_shot"], "quench": true, "armor": true,
+			"hits": [
+				{"fx": "@piston", "from": 0.225, "to": 0.385, "box": [0, 0, 346, 310], "area": {"rect": [0, -73, 346, 146]}, "damage": [145, 23], "knockback": 325, "stun": 0.48, "impact": "finisher", "launch": 1010, "down": 0.5, "poise": 2}
+			],
+			"fx": {"color": "#ffb24c", "size": 1.0}
+		},
+		{
+			"id": "astral_seed", "class": "sorceress", "name": "Astral Seed", "type": "attack",
+			"desc": "Sow a star ahead. Two pulses slow foes. Inscribe Ice then Light in free slots.",
+			"max_rank": 5, "req_level": 4, "req_sp": 20, "requires": [], "pos": [0, 4],
+			"icon": "res://assets/icons/forge/astral_seed.png",
+			"mp": 15, "cooldown": 9, "cast": {"anim": "attack_2", "duration": 0.58},
+			"links": ["astral_collapse", "sigil_burst", "rune_lance"], "element": ["ice", "light"], "magic": true, "speed": "cast",
+			"hits": [
+				{"kind": "field", "fx": "@sigil", "from": 0.175, "time": 0.73, "interval": 0.41, "radius": [184, 82.8], "reach": 326, "damage": [41, 7], "knockback": 0, "hitstop": 0, "stun": 0.2, "impact": "light", "pulse_only": true, "visual": {"sheet": "res://assets/fx/arclight/astrolabe.png", "frame": [512, 288], "fps": 24, "loop": true, "scale": [0.8, 0.9], "anchor": "center", "offset": [0, -32.4], "tint": "#97edff"}, "debuff": {"name": "Starfrost", "time": 3, "stats": {"move_speed": -25}}}
+			],
+			"fx": {"color": "#c197ff", "size": 1.0, "hit": "@gloam"}
+		},
+		{
+			"id": "astral_collapse", "class": "sorceress", "name": "Astral Collapse", "type": "attack",
+			"desc": "Spend all sigils to pull foes into a star ahead. Its core implodes a moment later.",
+			"max_rank": 5, "req_level": 6, "req_sp": 25, "requires": [], "pos": [1, 4],
+			"icon": "res://assets/icons/forge/astral_collapse.png",
+			"mp": 23, "cooldown": 13, "cast": {"anim": "attack_3", "duration": 0.86},
+			"burst": true, "magic": true, "speed": "cast",
+			"hits": [
+				{"kind": "field", "fx": "@sigil", "from": 0.125, "time": 0.56, "interval": 0.29, "radius": [276, 110.4], "reach": 326, "damage": [15, 3], "knockback": 0, "hitstop": 0, "stun": 0.28, "impact": "light", "pull": 1020, "visual": {"sheet": "res://assets/fx/arclight/astrolabe.png", "frame": [512, 288], "fps": 30, "loop": true, "scale": [1.2, 1.2], "anchor": "center", "offset": [0, -43.2], "tint": "#d4a4ff"}},
+				{"kind": "field", "fx": {"sheet": "res://assets/fx/arclight/gloam.png", "frame": [192, 192], "fps": 29, "loop": false, "scale": [2.21, 1.57], "facing": true, "offset": [326, -77]}, "from": 0.64, "time": 0.16, "interval": 0.5, "radius": [183, 84], "reach": 326, "damage": [140, 22], "knockback": 140, "hitstop": 0.06, "stun": 0.47, "impact": "finisher", "pulse_only": true}
+			],
+			"fx": {"color": "#c197ff", "size": 1.0, "hit": "@gloam"}
+		},
+		{
 			"id": "ember_bolt", "links": ["rune_lance", "ink_skip"], "name": "Fire Bolt", "type": "attack", "class": "sorceress", "magic": true, "element": "fire", "speed": "cast",
 			"desc": "Fire a piercing Fire bolt and gain one Fire sigil.",
 			"max_rank": 5,

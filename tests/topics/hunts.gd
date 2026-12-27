@@ -38,7 +38,7 @@ func _test_hunts() -> void:
 	var supplied := true
 	for id: String in MonsterDB.ids():
 		var m := MonsterDB.monster(id)
-		if m.ally or m.drop_table == "ogre_boss":
+		if m.ally or m.drop_table == "ogre_boss" or id in bosses:
 			continue
 		var names := DropDB.provisions(id)
 		var got := DropDB.roll_hunt(id, "archer", Monster.Rank.NORMAL, rng, 50.0)

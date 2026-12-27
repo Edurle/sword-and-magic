@@ -20,6 +20,7 @@ extends "res://tests/capture_base.gd"
 ## --part=valor 拍女战士三种迎击回报、震地接钩月和断桥提示（128，6 张）。
 ## --part=wayfinder 拍城镇与地城小地图、跑动、折返和长房间门内转场（135，9 张）。
 ## --part=exits 拍街区路标、门槛、支路、封锁与远处出口（134，8 张）。
+## --part=hunts 拍狩猎目标、流派第三招和地面实物（161，8 张）。
 ## --part=build_forms 拍四职业背包流派、实战起手与追击、同招对照、铁匠铺项链（133，21 张）。
 ## --part=builds 拍首领定向掉落、装备比较与职业战技（132，14 张）。
 ## --part=class_kit 拍弓手凝神、蒸汽师控温和女巫师单枚或组合施法（131，16 张）。
@@ -416,6 +417,7 @@ const PARTS: Dictionary = {
 	"axe_break": "_capture_axe_break",
 	"class_kit": "_capture_class_kit",
 	"builds": "_capture_builds",
+	"hunts": "_capture_hunts",
 	"build_forms": "_capture_build_forms",
 	"exits": "_capture_exits",
 	"wayfinder": "_capture_wayfinder",
@@ -586,6 +588,7 @@ func _run() -> void:
 	await _run_group("_capture_axe_drive")
 	await _run_group("_capture_class_kit")
 	await _run_group("_capture_builds")
+	await _run_group("_capture_hunts")
 	await _run_group("_capture_build_forms")
 	await _run_group("_capture_exits")
 	await _run_group("_capture_wayfinder")

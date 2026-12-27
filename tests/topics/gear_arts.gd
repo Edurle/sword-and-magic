@@ -17,9 +17,9 @@ func _test_gear_arts() -> void:
 			count += 1
 			valid = valid and not item.technique.is_empty() and GearArts.accepts(item.technique, item.attune)
 	for group in ItemDB.sets():
-		if group.id != "scout":
+		if group.id not in ["scout", "dawn", "dusk"]:
 			valid = valid and group.items.size() == 2 and not group.technique.is_empty() and GearArts.accepts(group.technique, group.items[0].attune)
-	_check(valid and count == 20, "BUILD: 20 compatible techniques and eight complete two-piece sets")
+	_check(valid and count == 28, "BUILD: 28 compatible techniques and eight complete two-piece sets")
 	_check(not GearArts.accepts({"kind":"power","skills":["moon_hook"]}, "archer") and not GearArts.accepts({"kind":"pierce","skills":["moon_hook"]}, "warrioress")
 		and not GearArts.accepts({"kind":"mana","skills":["missing"]}, "steamwright"), "BUILD: reject foreign, incompatible and unknown skills")
 	for job: String in roster:

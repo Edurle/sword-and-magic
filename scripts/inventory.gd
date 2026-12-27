@@ -1,5 +1,6 @@
 class_name Inventory
 extends RefCounted
+## 兑换定向目标先核对角色、关卡、纹章和空格，扣款及写入物品后只发一次 changed。
 ## 玩家的物品(纯数据, 不依赖场景节点): 物品栏(按类型分页)、身上的装备、快捷栏。
 ## 由 Player 持有一份; 界面(ItemUI)读它、调用这里的方法移动物品, Player 按身上的装备刷新能力。
 ##
@@ -900,6 +901,22 @@ func disassemble(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 		_add_quiet(ItemDB.item(str(id)), int(got[id]))
 	changed.emit()
 	return {"result": Forge.OK, "got": got}
+
+## 兑换时重查当前关卡与职业，先预留装备格。扣款、写入实际带词条的装备后只通知一次。
+func redeem_hunt(game: Game, dungeon: GameData.DungeonDef, id: String) -> bool:
+	if game.player.inventory != self or dungeon == null or WorldDB.dungeon(dungeon.id) != dungeon or not game.dungeon_unlocked(dungeon):
+		return false
+	var cost := HuntDB.price(id)
+	if cost <= 0 or HuntDB.target(dungeon.id, game.player.class_id) != id or count_of(HuntDB.SEAL) < cost:
+		return false
+	var dest := _free_slot(ItemDB.tab_of(ItemDB.item(id)))
+	if dest == null:
+		return false
+	var reward := HuntDB.gear(id)
+	_pay({"gold": 0, "materials": {HuntDB.SEAL: cost}})
+	_put(dest, reward)
+	changed.emit()
+	return true
 
 ## 一份强化的花费(金币 + 材料, 见 GearDB.enhance_cost)现在付不付得起
 func can_afford(cost: Dictionary) -> bool:

@@ -1856,13 +1856,15 @@ func _test_crit_final_config() -> void:
 				air = 50.0
 			if sid == "wind_hunt" and i == 0:
 				air = 60.0
+			if sid == "talon_dive" and i == 1:
+				air = 45.0
 			if (hit2["aerial"] as SkillDef.Scaled).at(1) != air or (hit2["aerial"] as SkillDef.Scaled).at(def.max_rank) != air:
 				sflagged += 1
 			if bool(hit2["dot_crit"]):
 				sflagged += 1
 	for step in SkillDB.basic_steps():
 		sflagged += 1 if (step.back != 0.0 or step.aerial != 0.0) else 0
-	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the last hit of Triple Slash adds 30 aerial points, Mountain Fall adds 50 and Downpour adds 60, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
+	_check(SkillDB.errors.is_empty() and sflagged == 0, "CRIT FINAL CONFIG: the last hit of Triple Slash adds 30 aerial points, Mountain Fall adds 50 Downpour adds 60 and Talon Dive finishes with 45, no other skill or basic step carries back / aerial / dot_crit  %s" % str(SkillDB.errors))
 	var sd := _crit_final_skills()
 	_use_skills(sd)
 	var probe := SkillDB.skill("v_crit")
@@ -2322,14 +2324,15 @@ func _test_reduction_config() -> void:
 	_check(stat_info.has("dmg_reduce") and str(stat_info["dmg_reduce"]["kind"]) == "pct" and ItemDB.stat_name("dmg_reduce") == "Damage Reduction"
 		and ItemDB.format_stat("dmg_reduce", 12.0) == "+12%" and ItemDB.format_stat("dmg_reduce", -3.0) == "-3%",
 		"REDUCTION CONFIG: dmg_reduce is a stat key (a percentage, printed like the other percentage stats)  [%s]" % str(stat_info.keys()))
-	# 当前只有石化和铁根烈酒在真表中提供减伤。
+	# 减伤来自石化、两种补给与暮色守望两件。
 	var untouched := true
 	for path in [SkillDB.PATH, TraitDB.PATH, MonsterDB.PATH]:
 		untouched = untouched and not FileAccess.get_file_as_string(path).contains("dmg_reduce")
 	untouched = untouched and FileAccess.get_file_as_string(AilmentDB.PATH).count("dmg_reduce") == 1
-	_check(untouched and FileAccess.get_file_as_string(ItemDB.PATH).count("dmg_reduce") == 1
+	_check(untouched and FileAccess.get_file_as_string(ItemDB.PATH).count("dmg_reduce") == 3
+		and ItemDB.item("forge_brew").effect.buff.stats.dmg_reduce == 14 and ItemDB.item_set("dusk").active(2)[0].stats.dmg_reduce == 7
 		and ItemDB.item("ironroot").effect.get("buff", {}).get("stats", {}).get("dmg_reduce") == 10,
-		"REDUCTION CONFIG: only Petrify and Ironroot Cordial set damage reduction")
+		"REDUCTION CONFIG: only Petrify, Ironroot Cordial, Kiln Brew and Night Watch set damage reduction")
 
 	# ---- character.json 的 combat.damage_reduction: 真表里是 75(和 DNF 一样); 写坏了的报一条、换成 75
 	CharacterDB.ensure_loaded()

@@ -43,7 +43,7 @@ func _test_axe_drive() -> void:
 			physical = physical and def.elements.is_empty() and not def.magic and def.req_level <= 6
 			for hit in def.hits:
 				physical = physical and not hit.has("ailment")
-	_check(count == 12 and physical, "DRIVE: all twelve axe moves use physical damage with no innate element or ailments")
+	_check(count == 14 and physical, "DRIVE: all fourteen axe moves use physical damage with no innate element or ailments")
 	var stage := func(dx := 110, other := 138) -> void:
 		p.reset(start)
 		p.facing = 1

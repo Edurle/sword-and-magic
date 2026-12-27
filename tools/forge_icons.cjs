@@ -1,6 +1,6 @@
 // 离线锻造图标。node tools/forge_icons.cjs [输出目录]，默认写入 assets/。
 // 只依赖 playwright-core 和 Chromium（可用 BROWSER 指定）。不读本地图像或外部素材。
-// 道具栏旧格用 40 像素单图，正常模式用 6 × 4 装备图集与 3 × 1 项链图集。每格 192 像素，四周各留 3 像素。
+// 旧格单图为 40 像素道具、128 像素技能。每格 192 像素，四周各留 3 像素。
 const fs = require("node:fs");
 const path = require("node:path");
 const {chromium} = require("playwright-core");
@@ -640,13 +640,13 @@ function paint() {
   const chains = [
     ["constellation_chain",constellation], ["riposte_chain",riposte], ["tremor_chain",tremor]
   ];
-  const atlas = canvas(6*198);
-  atlas.height = 4*198;
-  const necklaces = canvas(chains.length*198);
-  necklaces.height = 198;
+  const {artifacts,arts} = forgeArtifacts({
+    c,dark,light,ivory,gold,brass,copper,steel,iron,leather,ruby,aqua,jade,leaf,amber,violet,navy,
+    grad,silk,alloy,group,line,fill,plate,ellipse,clip,gleam,stud,jewel,belt,wing,bottle,flame,star
+  });
   const png = img => img.toDataURL().split(",")[1];
   const icons = {};
-  [...pieces,...chains].forEach(([key,fn],i) => {
+  function tile(key,fn,i,skill,sheet,x0,y0) {
     c.clearRect(0,0,768,768);
     c.save();
     c.scale(4,4);
@@ -674,23 +674,35 @@ function paint() {
     c.putImageData(image,0,0);
     if(!l || !t || r>=768 || b>=768 || r<=l) throw new Error(key+" 的轮廓出界");
     const d=Math.ceil(Math.max(r-l,b-t)/.92);
-    const box=[(r+l-d)/2,(t+b-d)/2,d,d];
-    const page = i<pieces.length ? atlas : necklaces;
-    const index = i<pieces.length ? i : i-pieces.length;
-    const cols = page.width/198;
-    const sheet = page.getContext("2d");
-    sheet.imageSmoothingQuality = "high";
-    sheet.drawImage(master,...box,index%cols*198+3,Math.floor(index/cols)*198+3,192,192);
-    const small = canvas(40);
+    // 技能沿用战技栏的满幅彩底，不按透明轮廓缩放。
+    const box=skill ? [144,144,480,480] : [(r+l-d)/2,(t+b-d)/2,d,d];
+    sheet.drawImage(master,...box,x0,y0,192,192);
+    const size=skill ? 128 : 40;
+    const small = canvas(size);
     const s = small.getContext("2d");
     s.imageSmoothingQuality = "high";
     // 小图缩放时采样核比留白宽，锁定最外一圈为全透明。
-    s.rect(1,1,38,38);
-    s.clip();
-    s.drawImage(master,...box,0,0,40,40);
+    if (!skill) {
+      s.rect(1,1,38,38);
+      s.clip();
+    }
+    s.drawImage(master,...box,0,0,size,size);
     icons[key]=png(small);
-  });
-  return {icons,atlas:png(atlas),necklaces:png(necklaces)};
+  }
+  function page(rows,cols,offset,skill=false) {
+    const atlas=canvas(cols*198);
+    atlas.height=Math.ceil(rows.length/cols)*198;
+    const sheet=atlas.getContext("2d");
+    sheet.imageSmoothingQuality="high";
+    rows.forEach(([id,fn],k) => tile(id,fn,offset+k,skill,sheet,k%cols*198+3,Math.floor(k/cols)*198+3));
+    return png(atlas);
+  }
+  // 每张图集独立编号，插入新图不影响其他图集的纹理种子。
+  const sheets={
+    loot_forge:page(pieces,6,0), loot_chains:page(chains,3,24),
+    loot_artifacts:page(artifacts,6,100), battle_arts:page(arts,4,200,true)
+  };
+  return {icons,sheets};
 }
 
 async function bake() {
@@ -698,15 +710,17 @@ async function bake() {
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER});
   try {
     const page=await browser.newPage();
-    const {icons,atlas,necklaces}=await page.evaluate(paint);
+    await page.addScriptTag({content:require("./forge_artifacts.cjs").toString()});
+    const {icons,sheets}=await page.evaluate(paint);
     const folder=path.join(root,"icons","forge");
     fs.mkdirSync(folder,{recursive:true});
     fs.mkdirSync(path.join(root,"atlas"),{recursive:true});
     for (const [id,data] of Object.entries(icons)) {
       fs.writeFileSync(path.join(folder,id+".png"),Buffer.from(data,"base64"));
     }
-    fs.writeFileSync(path.join(root,"atlas","loot_forge.png"),Buffer.from(atlas,"base64"));
-    fs.writeFileSync(path.join(root,"atlas","loot_chains.png"),Buffer.from(necklaces,"base64"));
+    for (const [id,data] of Object.entries(sheets)) {
+      fs.writeFileSync(path.join(root,"atlas",id+".png"),Buffer.from(data,"base64"));
+    }
   } finally {
     await browser.close();
   }

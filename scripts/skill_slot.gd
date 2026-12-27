@@ -216,12 +216,12 @@ func _draw() -> void:
 	if build_step > 0 and skill != null:
 		# 起手、追击标号放在技能角上，追击时间和可取消后摇的短窗口用不同标记。
 		var at := Vector2(size.x - 5, size.y - 16) if combat_slot else Vector2(6, 7)
-		var ink := Color("91efdf") if build_step == 1 else Color("ffda84")
+		var ink := Color("91efdf") if build_step == 1 else (Color("eab2ff") if build_step == 3 else Color("ffda84"))
 		var gem := BattleTrim.bevel(Rect2(at - Vector2(8, 9), Vector2(16, 18)), 4)
 		draw_colored_polygon(gem, Color("211825"))
 		BattleTrim.line(self, gem, ink, 1.5)
 		BattleTrim.text(self, Rect2(at - Vector2(8, 9), Vector2(16, 18)), str(build_step), 13, ink)
-		if combat_slot and build_window > 0.0 and build_step == 2:
+		if combat_slot and build_window > 0.0 and build_step >= 2:
 			var start := Vector2(5, size.y + 4)
 			draw_line(start, start + Vector2(size.x - 10, 0), Color("221625"), 6, true)
 			draw_line(start, start + Vector2((size.x - 10) * build_window, 0), ink, 4, true)

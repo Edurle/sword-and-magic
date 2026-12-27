@@ -512,7 +512,7 @@ func _test_gear_config() -> void:
 	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble", "reroll"] and ItemDB.open_rows() == 3,
 		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces, disassembles and rerolls; three of the four inventory rows start open")
 	var set := ItemDB.item_set("scout")
-	_check(ItemDB.sets().size() == 9 and set != null and set.display_name == "Scout's Kit" and set.items.size() == 2 and set.items.has(jacket) and set.items.has(badge)
+	_check(ItemDB.sets().size() == 11 and set != null and set.display_name == "Scout's Kit" and set.items.size() == 2 and set.items.has(jacket) and set.items.has(badge)
 		and jacket.set_id == "scout" and badge.set_id == "scout" and sword.set_id == "" and set.active(0).is_empty() and set.active(1).is_empty() and set.active(2).size() == 1 and set.active(9).size() == 1
 		and set.active(2)[0]["stats"] == {"move_speed": 3.0, "hit": 2.0},
 		"GEAR CONFIG: the Scout's Kit has two pieces (the jacket and the badge) and its bonus needs both worn: +3%% move speed, +2%% hit rate")

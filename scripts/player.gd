@@ -1,5 +1,6 @@
 class_name Player
 extends Entity
+## 首领房一键拾取与脚边逐件拾取共用入包和记账。流派第三招的安全取消需要前两招已按序命中。
 ## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏、技能、等级和经验都归它管(ItemUI / SkillUI / CharacterUI 是界面)。
 ##
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
@@ -802,7 +803,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 				if not segment.fx.is_empty():
 					segment.fx = segment.fx.duplicate()
 					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
-		arts.prepare(motion)
+		arts.prepare(motion, self)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -1561,7 +1562,9 @@ func _link_ready(def: SkillDef) -> bool:
 		return false
 	var source := SkillDB.skill(attack_def.skill)
 	# 流派起手也能在原技能的安全取消点接入指定追击。
-	var path_link: bool = arts.step(attack_def.skill) == 1 and arts.step(def.id) == 2 and attack_def.path_cast.get("generation", -1) == arts.generation()
+	var from_step := arts.step(attack_def.skill)
+	var path_link: bool = (from_step == 1 or (from_step == 2 and arts.third_window(self) > 0.0)) \
+		and arts.step(def.id) == from_step + 1 and attack_def.path_cast.get("generation", -1) == arts.generation()
 	return source != null and (def.id in source.links or path_link) and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
 
 ## 快捷栏的接技提示。指令可放栏外技能，按键放的则始终核对原栏位。
@@ -2514,6 +2517,10 @@ func try_pick_up() -> bool:
 		if event != null:
 			interact_requested.emit(event)
 		return false
+	return _store_drop(item)
+
+## 手动拾取和结算领取都搬原实例，保留强化、词条、数量与任务记账。
+func _store_drop(item: GroundItem) -> bool:
 	var def := item.stack.def
 	var count: int = item.stack.count
 	# 原样进物品栏: 装备带着自己的强化等级 / 耐久(见 Inventory.add_stack)。全部放下了 = 这一格的对象可能就是物品栏里那一格(不能再在它上面减个数),
@@ -2578,6 +2585,9 @@ func _collect_gold() -> void:
 	var pile := nearest_gold()
 	if pile == null:
 		return
+	_store_gold(pile)
+
+func _store_gold(pile: GroundGold) -> void:
 	var got := inventory.add_gold(pile.amount)
 	if got <= 0:
 		return

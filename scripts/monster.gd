@@ -1,5 +1,6 @@
 class_name Monster
 extends Entity
+## Room 传入 hunt_dungeon，HuntDB 据此选择实际怪物掉落和定向猎物。禁用或覆盖掉落表时保留覆盖语义。
 ## 怪物 AI: 追踪玩家 -> 先在纵深上凑近(走到自己的招够得着玩家的受击圆为止, 见 _depth_reaches) -> 横向靠近 -> 出招(见 _pick_move)。
 ## 玩家不在附近时随机游走。
 ##
@@ -98,6 +99,7 @@ var keep_distance := 0.0
 @export var wander_speed_scale := 0.6
 ## 掉落表的 id(data/drops.json 里 monsters 的 id); 空 = 这种怪物不掉东西
 var drop_table := ""
+var hunt_dungeon := ""
 ## 非空时由地牢统一给清房经验。本体和随从不再给单怪经验，装备按身份调整。
 var room_rewards: Dictionary = {}
 ## 1 级时的经验(怪物表的 exp); 0 = 不给经验。按怪物等级涨、按等级差打折见 CharacterDB.monster_exp
@@ -1209,13 +1211,19 @@ func _drop_rewards() -> void:
 	var bonus := 1.0 if difficulty == null else difficulty.drops
 	var gear_factor := 1.0 if rank == Rank.BOSS else float(room_rewards.get("gear", 1.0))
 	var limit := int(room_rewards.get("boss_rolls", -1)) if rank == Rank.BOSS else -1
-	var loot := DropDB.roll(drop_table, level, null, bonus, gear_factor, limit)
+	var table := drop_table
+	if def != null and table == def.drop_table:
+		table = HuntDB.base_table(hunt_dungeon, def.id, table)
+	var loot := DropDB.roll(table, level, null, bonus, gear_factor, limit)
 	var gold_scale := DropDB.gold_scale(rank) * (1.0 if difficulty == null else difficulty.gold)
-	var gold := DropDB.roll_gold(drop_table, level, gold_scale, null, bonus)
+	var gold := DropDB.roll_gold(table, level, gold_scale, null, bonus)
 	var player := get_tree().get_first_node_in_group("player") as Player if is_inside_tree() else null
 	# 只给使用原掉落表的怪物追加。禁用掉落或替换掉落表时，不从原身份旁路出物品。
 	if def != null and not drop_table.is_empty() and drop_table == def.drop_table and DropDB.has_table(drop_table):
-		loot.append_array(DropDB.roll_hunt(def.id, player.class_id if player != null else "", rank, null, bonus))
+		var job := player.class_id if player != null else ""
+		loot.append_array(DropDB.roll_hunt(def.id, job, rank, null, bonus))
+		if hunt_dungeon != "":
+			loot.append_array(HuntDB.roll(hunt_dungeon, job, rank, difficulty))
 	var gained := CharacterDB.monster_exp(exp, level, player.level if player != null else level) if room_rewards.is_empty() else 0
 	if difficulty != null:
 		gained = roundi(gained * difficulty.exp)

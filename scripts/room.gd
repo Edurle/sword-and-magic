@@ -290,6 +290,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		m.level = level
 		m.illustration = RealmArt.enemy(_art_area, m.def.id)
 		m.room_rewards = def.room_rewards
+		m.hunt_dungeon = def.id
 		_scale_monster(m)
 		points_used += m.def.cost
 		spawned.append(m)

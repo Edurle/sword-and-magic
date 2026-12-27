@@ -101,7 +101,7 @@ func _test_hunt_map() -> void:
 	var dew := _loot_slot(map, "moon_dew")
 	if dew != null:
 		await _mouse_move(dew.get_global_rect().get_center())
-	_check(dew != null and items._tt_hint.text.contains(I18n.t(MonsterDB.monster("slime").display_name)), "HUNT MAP: a boss minion adds a source absent in ordinary rooms")
+	_check(dew != null and items._tt_hint.text.contains(I18n.t("Kiln Imp")), "HUNT MAP: a boss minion adds a source absent in ordinary rooms")
 	var empty := _make_dungeon("no_hunt", "Test", 1)
 	empty.monsters.clear()
 	empty.boss_minions.clear()

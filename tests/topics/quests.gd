@@ -925,7 +925,7 @@ func _test_jobs_config() -> void:
 
 	# --- 真表: 谁看得到哪些技能、天生具备的是哪几个
 	_check(SkillDB.errors.is_empty() and SkillDB.skills_for("swordsman").size() == 19 and SkillDB.skills_for("blade_saint").size() == 20 and SkillDB.skills_for("blade_god").size() == 21
-		and SkillDB.skills_for("berserker").size() == 20 and SkillDB.skills_for("blood_lord").size() == 21 and SkillDB.skills_for("archer").size() == 20
+		and SkillDB.skills_for("berserker").size() == 20 and SkillDB.skills_for("blood_lord").size() == 21 and SkillDB.skills_for("archer").size() == 22
 		and _shown("swordsman", ["rising_slash", true, "saint_edge", false, "rage_swing", false, "god_blade", false, "blood_storm", false]) and _shown("blade_saint", ["saint_edge", true, "rage_swing", false, "god_blade", false])
 		and _shown("blade_god", ["saint_edge", true, "god_blade", true, "rage_swing", false]) and _shown("blood_lord", ["rage_swing", true, "blood_storm", true, "saint_edge", false]) and _shown("archer", ["saint_edge", false]),
 		"SKILLS BY CLASS: a character sees the common skills plus those of the classes on his own line - never a skill of the other path")
@@ -3531,7 +3531,7 @@ func _test_guidance() -> void:
 	log.accept(QuestDB.quest(gel), p.level, p.class_id)
 	p.inventory.take_items("slime_jelly", p.inventory.count_of("slime_jelly"))
 	log.track(gel, false)
-	_check(game.open_quest_map(gel) and log.tracked().is_empty() and game.guide != null and game.guide.suggested and game.guide.dungeon == WorldDB.dungeon("root_labyrinth")
+	_check(game.open_quest_map(gel) and log.tracked().is_empty() and game.guide != null and game.guide.suggested and game.guide.dungeon == WorldDB.dungeon("forest_trail")
 		and QuestRoute.matches(QuestDB.quest(gel).goals[0], game.guide.dungeon), "GUIDE: untracked collection preview uses a real drop source without taking a slot")
 	map.close()
 	game.clear_preview()
@@ -3838,13 +3838,13 @@ func _test_pacing() -> void:
 	_kill_all(main)
 	await _step(4)
 	var gear := 0
-	var tusks := 0
+	var scraps := 0
 	for item in d.room.ground_items():
 		if item.stack.def.type == ItemDef.Type.EQUIPMENT:
 			gear += 1
-		if item.stack.def.id == "ogre_tusk":
-			tusks += item.stack.count
-	_check(game.run.exp == 40 and d.is_cleared() and gear >= 1 and tusks >= 2, "PACE: boss XP reaches results before settlement, equipment and materials drop together")
+		if item.stack.def.id == "iron_scrap":
+			scraps += item.stack.count
+	_check(game.run.exp == 40 and d.is_cleared() and gear >= 1 and scraps >= 2, "PACE: boss XP reaches results before settlement, equipment and materials drop together")
 	await _drop(main)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 129

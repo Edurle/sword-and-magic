@@ -3689,7 +3689,7 @@ func _test_events_rules() -> void:
 		else:
 			fixed.append(g.stack.def.id)
 	fixed.sort()
-	_check(gone and not r.event_available() and loot.size() == 4 and gear == 1 and fixed == ["iron_scrap", "potion_hp_small", "slime_jelly"]
+	_check(gone and not r.event_available() and loot.size() == 4 and gear == 1 and fixed == ["element_shard", "iron_scrap", "potion_hp_small"]
 		and piles.size() == 1 and piles[0].amount >= 18 and piles[0].amount <= 32 and battle.breakables.is_empty() and battle.obstacles.is_empty(),
 		"EVENT CHEST: the hit that uses up its last point opens it - the chest is gone and its drop table is rolled at the room's level with the difficulty's bonuses (everything drops at x10: three items and a piece of gear; gold 18 ~ 32)")
 	_check(loot.all(func(g: GroundItem) -> bool: return g.dropped) and saved == {"left": 0, "opened": true} and is_same(d._event_states[EVENT_RIGHT], saved),

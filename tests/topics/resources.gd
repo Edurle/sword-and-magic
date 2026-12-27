@@ -1794,8 +1794,9 @@ func _test_drops_art() -> void:
 	var on_ground := GroundItem.place(room.world, room.arena, at, ItemStack.new(blade))
 	var plain := GroundItem.place(room.world, room.arena, at + Vector2(90.0, 0.0), ItemStack.new(sword))
 	var gold := GroundGold.place(room.world, room.arena, at + Vector2(180.0, 0.0), 25)
-	_check(on_ground.picture() == Art.texture(blade.drop) and plain.picture() == UiKit.icon(sword.icon) and gold.picture() == Art.texture("res://assets/drops/gold.png")
-		and ShopDB.gold_image() == "res://assets/drops/gold.png", "ITEM ART: on the ground an item with a drop picture shows that picture and one without shows its icon; a pile of gold shows the picture the shop table names")
+	_check(on_ground.picture() == Art.texture(blade.drop) and plain.picture() == RealmArt.item_icon(sword) and gold.picture() is AtlasTexture
+		and (gold.picture() as AtlasTexture).atlas == RealmArt.sheet(RealmArt.find("loot_icons", "_coins").sheet),
+		"ITEM ART: custom ground art takes precedence, regular items and star coins match the inventory atlas")
 	await _drop(main)
 	ShopDB._reset()
 	ShopDB._parse({"gold": {"name": "Gold", "color": "#ffd96a", "max": 200000000, "image": "res://assets/no_such.png", "extra": 1}, "sell_ratio": 0.25, "buyback_max": 24, "shops": []})

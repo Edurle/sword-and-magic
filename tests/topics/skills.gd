@@ -20,7 +20,7 @@ func _test_skills_config() -> void:
 	SkillDB.ensure_loaded()
 	_check(SkillDB.errors.is_empty(), "SKILL CONFIG: skills.json loads without errors  %s" % str(SkillDB.errors))
 	var ids := SkillDB.ids()
-	_check(ids.size() == 78, "SKILL CONFIG: the database holds the configured skills (%d)" % ids.size())
+	_check(ids.size() == 86, "SKILL CONFIG: the database holds the configured skills (%d)" % ids.size())
 	var same := true
 	var fields_ok := true
 	var growth_ok := true
@@ -63,7 +63,7 @@ func _test_skills_config() -> void:
 				continue
 			pairs += 1
 			shared_ok = shared_ok and a.owner_class != "" and b.owner_class != "" and not SkillDB._shown_together(a, b)
-	_check(cells.size() == 40 and pairs == 162 and shared_ok, "SKILL CONFIG: only mutually exclusive classes share cells (one group of three, eight of four and three of five)")
+	_check(cells.size() == 40 and pairs == 198 and shared_ok, "SKILL CONFIG: only mutually exclusive classes share cells (one pair, two groups of three, seven of four and five of five)")
 	var size := SkillDB.tree_size()
 	_check(size.x <= SkillDB.TREE_COLS and size.y <= SkillDB.TREE_ROWS, "SKILL CONFIG: the tree fits the skill window (%d x %d)" % [size.x, size.y])
 	# 前置: 都在相邻的格子里(连线才看得清), 等级要求不比后面的技能高
@@ -3152,7 +3152,7 @@ func _test_recovery_cancel_config() -> void:
 		else:
 			others += 1
 			rest_ok = rest_ok and def.cancel_from == INF
-	_check(points_ok and attacks == 67 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
+	_check(points_ok and attacks == 75 and others == 11, "RECOVERY CONFIG: an attack skill that does not write cancel_from gets the moment its last hit is over - the close of a melee hit, the release of a projectile / field / summon (%d attack skills)" % attacks)
 	_check(rest_ok, "RECOVERY CONFIG: no attack skill's cancel point is negative or past its own motion, and buffs, passives and force skills cannot be cancelled at all (INF) unless a buff says so (%d of them)" % others)
 	# SkillDB.attack: 取消点带在第一段和后面每一段上, 按速度压
 	var triple := SkillDB.skill("triple_slash")
@@ -4964,12 +4964,12 @@ func _test_skill_roster() -> void:
 	var shared := ["basic_mastery", "swift_step", "war_cry", "iron_body", "focus", "clear_mind", "frenzy", "second_wind"]
 	var own := {
 		"archer": ["flying_blade", "frost_sting", "wind_snare", "whistling_arrow", "canopy_rain", "sunshaft",
-			"reed_step", "pin_feather", "twin_fang", "hawk_rise", "wind_hunt", "wild_hunt"],
-		"warrioress": ["flame_slash", "searing_ground", "iron_rush", "moon_hook", "parting_cut", "bridge_breaker", "sundering_dusk", "shoulder_check", "axe_wheel", "sky_splitter", "plant_axe", "mountain_fall"],
+			"reed_step", "pin_feather", "twin_fang", "hawk_rise", "wind_hunt", "wild_hunt", "gale_nock", "talon_dive"],
+		"warrioress": ["flame_slash", "searing_ground", "iron_rush", "moon_hook", "parting_cut", "bridge_breaker", "sundering_dusk", "shoulder_check", "axe_wheel", "sky_splitter", "plant_axe", "mountain_fall", "bell_cleave", "rampart_crash"],
 		"steamwright": ["steam_bolt", "steam_vent", "boiler_ram", "magnet_core", "rivet_salvo", "pressure_cannon",
-			"stoke", "bleed_step", "arc_welder", "piston_lift", "flywheel", "emergency_brake"],
+			"stoke", "bleed_step", "arc_welder", "piston_lift", "flywheel", "emergency_brake", "turbine_shot", "piston_dump"],
 		"sorceress": ["ember_bolt", "frost_bolt", "spark_bolt", "shadow_bolt", "sigil_burst", "heavy_strike", "fire_ball", "ice_blades", "thunder_strike", "void_rift", "magic_shield", "frost_step", "falling_sun", "thunder_orbit", "moon_eater",
-			"rune_lance", "ink_skip", "rimefire", "eclipse_pair"],
+			"rune_lance", "ink_skip", "rimefire", "eclipse_pair", "astral_seed", "astral_collapse"],
 		"swordsman": ["rising_slash", "triple_slash", "blade_master", "blade_storm", "shockwave", "charge_strike", "wave_slash", "execution", "aura_burst", "force_shockwave", "phantom_double"],
 	}
 	var main := await _spawn()
@@ -5401,9 +5401,9 @@ func _test_finishers() -> void:
 			"flying_blade": row.hits[0].finish.gain = -1
 			"falling_sun": row.hits[0].finish.fx = "@unknown"
 			"sundering_dusk": row.hits[2].finish.name = ""
-	_check(edge_counts == {"swordsman": 2, "warrioress": 23, "archer": 19, "steamwright": 32, "sorceress": 30}
+	_check(edge_counts == {"swordsman": 2, "warrioress": 27, "archer": 24, "steamwright": 37, "sorceress": 33}
 		and SkillDB.skill("bridge_breaker").links.has("parting_cut") and SkillDB.skill("wind_snare").links.has("canopy_rain"),
-		"FINISH: all 106 legal follow-ups by class, including retreat and area control  %s" % str(edge_counts))
+		"FINISH: all 123 legal follow-ups by class, including retreat and area control  %s" % str(edge_counts))
 	_use_skills(table)
 	_check(SkillDB.skill("moon_hook").links == ["flame_slash"] and SkillDB.skill("wind_snare").links.is_empty() and SkillDB.skill("moon_eater").links.is_empty() and _reports(SkillDB.errors, "links"), "FINISH: bad routes, duplicate edges and locked recovery removed")
 	var rejected := 0

@@ -1,0 +1,25 @@
+{
+	"prices": {"stone": 8, "armor": 6},
+	"rates": [{"boss": 15, "elite": 3, "relic": 4, "seals": 1}, {"boss": 21, "elite": 5, "relic": 6, "seals": 2}, {"boss": 30, "elite": 7, "relic": 9, "seals": 3}, {"boss": 40, "elite": 9, "relic": 12, "seals": 4}],
+	"supplies": {"normal": 4, "elite": 18, "boss": 45},
+	"outfits": {"dawn": {"cooldown": 30, "hp": 0, "mp": 0}, "dusk": {"cooldown": 0, "hp": 6, "mp": 10}},
+	"stones": {
+		"war_echo": {"group": "echo", "skill": "bell_cleave", "pattern": "wave", "art": "searing_ground", "reach": 120, "step": 174, "beats": 3, "damage": 33},
+		"war_guard": {"group": "guard", "skill": "rampart_crash", "pattern": "orbit", "art": "searing_ground", "beats": 2, "damage": 32, "pull": 980},
+		"hunt_echo": {"group": "echo", "skill": "gale_nock", "pattern": "fan", "slope": 0.28, "range": 935},
+		"hunt_guard": {"group": "guard", "skill": "talon_dive", "pattern": "orbit", "art": "wind_snare", "beats": 2, "damage": 28, "lift": 610, "pull": 520},
+		"steam_echo": {"group": "echo", "skill": "turbine_shot", "pattern": "return", "range": 548},
+		"steam_guard": {"group": "guard", "skill": "piston_dump", "pattern": "wave", "art": "magnet_core", "reach": 490, "step": -176, "beats": 3, "damage": 24, "pull": 980},
+		"moon_echo": {"group": "echo", "skill": "astral_seed", "pattern": "wave", "art": "sigil_burst", "reach": 383, "step": 216, "beats": 2, "damage": 34, "lift": 450},
+		"moon_guard": {"group": "guard", "skill": "astral_collapse", "pattern": "orbit", "art": "thunder_orbit", "beats": 3, "damage": 21, "pull": 830}
+	},
+	"regions": {
+		"sylvana": {"tables": {"ogre": "stalker", "backliner": "wing"}, "supply": "grove_tea", "relic": "thorn_ring", "targets": {"forest_trail": "dawn_boots", "bloomway": "dusk_mantle", "elder_canopy": "dawn_cuff", "thunder_ruins": "echo", "crystal_roots": "dusk_boots", "still_lake": "dawn_mantle", "root_labyrinth": "dusk_cuff", "poison_marsh": "guard"}},
+		"ignis": {"tables": {"ogre": "carapace", "backliner": "shell", "slime": "shell", "ember_slime": "shell", "ogre_boss": "realm_lord", "ogre_warlord": "realm_lord"}, "supply": "forge_brew", "relic": "flame_stone", "targets": {"ashen_plain": "dusk_mantle", "charred_wood": "dawn_cuff", "sulfur_pits": "echo", "lava_rift": "dusk_boots", "forge_remains": "dawn_mantle", "obsidian_spires": "dusk_cuff", "boiling_lake": "guard", "caldera": "dawn_boots"}},
+		"strum": {"tables": {"ogre": "carapace", "backliner": "wing", "slime": "shell", "blade_slime": "shell", "ogre_boss": "realm_lord", "ogre_warlord": "realm_lord"}, "supply": "storm_drop", "relic": "stormcaller_ring", "targets": {"tower_base": "dawn_cuff", "arc_plain": "echo", "thunder_gorge": "dusk_boots", "stormsand_sea": "dawn_mantle", "sealed_hall": "dusk_cuff", "rail_graveyard": "guard", "static_ruins": "dawn_boots", "tower_summit": "dusk_mantle"}},
+		"nordheim": {"tables": {"ogre": "stalker", "backliner": "wing", "slime": "bog", "frost_slime": "bog", "ogre_boss": "realm_lord", "ogre_warlord": "realm_lord"}, "supply": "frost_fig", "relic": "raptor_pauldron", "targets": {"frostwhisper_wood": "echo", "everfrost_mine": "dusk_boots", "wailing_sea": "dawn_mantle", "mirror_lake": "dusk_cuff", "coldiron_keep": "guard", "ice_rift_gorge": "dawn_boots", "bonefield": "dusk_mantle", "aurora_summit": "dawn_cuff"}},
+		"zephyr": {"tables": {"ogre": "carapace", "backliner": "shell", "slime": "shell", "mirage_slime": "shell", "ogre_boss": "realm_lord", "ogre_warlord": "realm_lord"}, "supply": "sky_wine", "relic": "horizon_boots", "targets": {"chainway": "dusk_boots", "echo_gorge": "dawn_mantle", "birdfolk_ruins": "dusk_cuff", "floating_mine": "guard", "skyfall": "dawn_boots", "cloud_garden": "dusk_mantle", "storm_eye": "dawn_cuff", "sunset_terrace": "echo"}},
+		"absus": {"tables": {"ogre": "stalker", "backliner": "wing", "slime": "wing", "hex_slime": "wing", "ogre_boss": "realm_lord", "ogre_warlord": "realm_lord"}, "supply": "abyss_ink", "relic": "soul_lantern", "targets": {"sunken_crypt": "dawn_mantle", "acid_river": "dusk_cuff", "fungal_wood": "guard", "stalactite_caves": "dawn_boots", "witch_lab": "dusk_mantle", "magma_fissure": "dawn_cuff", "blind_mine": "echo", "ancient_ruins": "dusk_boots"}},
+		"terra": {"tables": {"ogre": "carapace", "backliner": "shell", "slime": "shell", "mirage_slime": "shell", "ogre_boss": "realm_lord", "ogre_warlord": "realm_lord"}, "supply": "dune_honey", "relic": "eternal_earring", "targets": {"quicksand_ruins": "dusk_cuff", "bone_sands": "guard", "dry_riverbed": "dawn_boots", "windcarve_spires": "dusk_mantle", "abandoned_outpost": "dawn_cuff", "eclipse_altar": "echo", "mirage_oasis": "dusk_boots", "spacetime_rift": "dawn_mantle"}}
+	}
+}

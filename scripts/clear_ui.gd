@@ -1,5 +1,6 @@
 class_name ClearUI
 extends CanvasLayer
+## 普通模式单列当前首领房的待拾取物品，通过 Game 一键收取。已获得的战利品仍只读 RunLog。
 ## 通关结算画面: 清空 Boss 房的时候弹出来(和 DNF 的通关结算一样), 写这一趟地牢拿到了什么,
 ## 下面是三个去向。数据在 RunLog 里(Game 进地牢时开的那一份), 这里只读它、显示它。
 ##
@@ -42,6 +43,10 @@ var _sub: Label
 var _captions: Dictionary = {}
 var _values: Dictionary = {}
 var _loot_heading: Label
+var _pending: HBoxContainer
+var _pick_all: Button
+var _collecting := false
+var _left_behind := false
 var _loot_box: VBoxContainer
 var _retry: Button
 var _choose: Button
@@ -102,6 +107,19 @@ func _ready() -> void:
 	scroll.add_child(_loot_box)
 
 	if not Game.dev_mode:
+		var bar := HBoxContainer.new()
+		box.add_child(bar)
+		_pending = HBoxContainer.new()
+		_pending.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_pending.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_pending.add_theme_constant_override("separation", 6)
+		bar.add_child(_pending)
+		_pick_all = UiKit.button("")
+		_pick_all.pressed.connect(_on_pick_all)
+		WardrobeTrim.button(_pick_all, true)
+		_pick_all.custom_minimum_size.x = 116
+		_pick_all.add_theme_color_override("font_color", WardrobeTrim.LIGHT)
+		bar.add_child(_pick_all)
 		_chapter = ChapterPlaque.new()
 		box.add_child(_chapter)
 		_route = UiKit.button("")
@@ -154,6 +172,10 @@ func _on_run_changed(run: RunLog) -> void:
 func show_results(run: RunLog) -> void:
 	_listen(false)
 	_run = run
+	_left_behind = false
+	var dungeon := game.place as Dungeon
+	if _pending != null and dungeon != null and not dungeon.room_entered.is_connected(_room_changed):
+		dungeon.room_entered.connect(_room_changed)
 	_listen(true)
 	_window.visible = true
 	_refresh()
@@ -234,7 +256,7 @@ func hint_text() -> String:
 # ---------------------------------------------------------------- 刷新
 ## 记录变了: 按它重写一遍(只在开着的时候)
 func _refresh() -> void:
-	if _run == null or not _window.visible or game == null:
+	if _run == null or not _window.visible or game == null or _collecting:
 		return
 	if _chapter != null:
 		_chapter.results(_run, game)
@@ -245,6 +267,46 @@ func _refresh() -> void:
 	_values["Gold"].text = "+%s G" % I18n.num(_run.gold)
 	_values["Level"].text = _level_text()
 	_rebuild_loot()
+	_pending_row()
+
+func _room_changed(_cell: Vector2i, _room: Room) -> void:
+	if is_open():
+		_pending_row()
+
+func _on_pick_all() -> void:
+	if not is_open() or _collecting or game.run != _run:
+		return
+	_collecting = true
+	game.collect_boss_spoils()
+	_collecting = false
+	_left_behind = not game.boss_spoils().is_empty()
+	_refresh()
+
+## 待拾取和已入包分开列，按真实优先顺序预览。成功后保留占位高度，防止连点误按重试。
+func _pending_row() -> void:
+	if _pending == null:
+		return
+	for child in _pending.get_children():
+		_pending.remove_child(child)
+		child.queue_free()
+	var drops := game.boss_spoils()
+	_pick_all.disabled = drops.is_empty()
+	_pick_all.text = I18n.t("Loot collected" if drops.is_empty() else "Pick up all")
+	if drops.is_empty():
+		UiKit.label(I18n.t("No drops left here"), UiKit.HINT, 13, _pending)
+		return
+	var title := I18n.t("Make space") if _left_behind else I18n.t("On the ground")
+	UiKit.label(title, UiKit.BAD if _left_behind else WardrobeTrim.LIGHT, 14, _pending)
+	for i in mini(8, drops.size()):
+		var icon := TextureRect.new()
+		icon.texture = drops[i].picture()
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		icon.custom_minimum_size = Vector2(32, 32)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_pending.add_child(icon)
+	if drops.size() > 8:
+		UiKit.label("+%d" % (drops.size() - 8), UiKit.HINT, 13, _pending)
 
 func _sync_route() -> void:
 	if _route == null or game == null:
@@ -271,7 +333,7 @@ func _rebuild_loot() -> void:
 		child.queue_free()
 	var ids: Array = _run.loot_ids()
 	if ids.is_empty():
-		UiKit.label(I18n.t("Nothing picked up"), UiKit.HINT, 13, _loot_box)
+		UiKit.label(I18n.t("Nothing picked up" if _pending == null else "No loot collected yet"), UiKit.HINT, 13, _loot_box)
 		return
 	for id: String in ids:
 		var def := ItemDB.item(id)

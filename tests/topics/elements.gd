@@ -929,7 +929,7 @@ func _test_element_attack_config() -> void:
 		and keyed == "[]|1" and keyed_msg == "X 的 attack_element 只能是 [\"fire\", \"ice\", \"light\", \"dark\"](不写 = 没有): 'wind'",
 		"ELEMENT ATTACK CONFIG: the messages name the place, the field and what was written - the same words as before for a move's element, 'nothing' for a source's  [%s / %s / %s]" % [unknown, empty, keyed_msg])
 
-	# ---- 真的表: 两招双属性，其他技能最多一种。技能、装备、药水和特性仍不赋予攻击属性。
+	# ---- 真的表: 三招双属性，其他技能最多一种。技能、装备、药水和特性仍不赋予攻击属性。
 	SkillDB.ensure_loaded()
 	MonsterDB.ensure_loaded()
 	ItemDB.ensure_loaded()
@@ -947,10 +947,10 @@ func _test_element_attack_config() -> void:
 	for d in TraitDB.traits():
 		sourced += 1 if not d.attack_elements.is_empty() else 0
 	_check(SkillDB.errors.is_empty() and MonsterDB.errors.is_empty() and ItemDB.errors.is_empty() and TraitDB.errors.is_empty() and sourced == 0
-		and multi == {"rimefire": [FIRE, ICE], "eclipse_pair": [LIGHT, DARK]}
+		and multi == {"rimefire": [FIRE, ICE], "eclipse_pair": [LIGHT, DARK], "astral_seed": [ICE, LIGHT]}
 		and SkillDB.skill("fire_ball").elements == [FIRE] and SkillDB.skill("flame_slash").elements.is_empty() and SkillDB.skill("frost_sting").elements == [ICE] and SkillDB.skill("rising_slash").elements.is_empty()
 		and SkillDB.skill("war_cry").attack_elements.is_empty() and ItemDB.item("ember_blade").attack_elements.is_empty(),
-		"ELEMENT ATTACK CONFIG: only Rimefire Twins and Eclipse Twins carry two elements, no skill, item or trait grants an attack element")
+		"ELEMENT ATTACK CONFIG: only Rimefire Twins, Eclipse Twins and Astral Seed carry two elements, no skill, item or trait grants an attack element")
 
 	# ---- 技能表里的探针: 攻击技能写两种属性(读进来按次序, 每一段都带、各是各的一份); 增益 / 被动技能只带属性攻击也行(增益跟着 time 计时)
 	_use_skills(_element_attack_skills())

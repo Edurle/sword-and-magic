@@ -637,7 +637,7 @@ func _link_to(r: QuestRoute) -> void:
 	if d != null and not d.is_cleared():
 		if r.hand_in:
 			return
-		var here := r.goal != null and QuestRoute.matches(r.goal, d.def)
+		var here := r.goal != null and QuestRoute.matches(r.goal, d.def, game.player.class_id)
 		var info := I18n.t("In this dungeon") if here else I18n.f("Next · %s", [r.target()])
 		_label(_track_rows, "", info, QuestChart.SEA, 13)
 		return

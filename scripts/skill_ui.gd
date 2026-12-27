@@ -1,4 +1,5 @@
 extends CanvasLayer
+## 流派在快捷栏标记 1、2、3，第二招和第三招分别显示有效期。
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
 ## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
 ## 金边绿心菱形标记生效中的装备战技，提示列出来源。单枚纹章预览和实际扣除共用方向。
@@ -230,7 +231,7 @@ func _process(delta: float) -> void:
 		if player.can_link(view.skill):
 			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
 		view.link_state = state
-		view.build_window = player.arts.window(player) if view.build_step == 2 else 0.0
+		view.build_window = player.arts.third_window(player) if view.build_step == 3 else (player.arts.window(player) if view.build_step == 2 else 0.0)
 		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))
 		view.recovering = player.is_weakened() and view.skill.drive.has("recover")
 		var now := maxi(view.rank, 1)
@@ -700,14 +701,16 @@ func _show_tooltip(view: SkillSlot) -> void:
 	var alternate := player.arts.value(def.id, "pierce") > 0 or player.arts.value(def.id, "newest") > 0 or player.arts.value(def.id, "heat") != 0
 	var summary := def.attuned_desc if alternate and not def.attuned_desc.is_empty() else def.desc
 	var order := player.arts.step(def.id)
-	var variant: Dictionary = player.arts.path.moves[order - 1] if order else {}
+	var variant: Dictionary = player.arts.path.moves[order - 1] if order in [1, 2] else {}
 	_tt_desc.text = I18n.t(form.get("desc", variant.get("attuned_desc", summary)))
 	if variant.get("pattern") == "return":
 		_tt_desc.text += " " + I18n.t("Each pass deals 72% of base damage.")
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
 	var effects := player.arts.notes(def.id)
-	if order > 0:
+	if order == 3:
+		effects.append(I18n.t("After both build hits, cast within 5s for a single finisher."))
+	elif order > 0:
 		var peer: String = player.arts.path.moves[2 - order].skill
 		var key := book.slot_of(peer)
 		var label := ("[" + SkillDB.slot_key(key) + "] " if key >= 0 else "") + I18n.t(SkillDB.skill(peer).display_name)

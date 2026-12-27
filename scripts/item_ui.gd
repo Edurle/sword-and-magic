@@ -836,7 +836,7 @@ func _fill_set(def: ItemDef, stack: ItemStack) -> void:
 		var pieces := int(b["pieces"])
 		var line := I18n.n("%d piece: %s", "%d pieces: %s", pieces, [pieces, _stats_text(b["stats"])])
 		UiKit.label(line, UiKit.GOOD if worn.size() >= pieces else UiKit.HINT, 13, _tt_set)
-	if not set.technique.is_empty():
+	if not set.desc.is_empty():
 		var active := player != null and JobDB.owns(player.class_id, def.attune) and worn.size() == set.items.size()
 		var line := I18n.t("Set technique") + " · " + I18n.t(set.desc)
 		var effect := UiKit.label(line, UiKit.GOOD if active else UiKit.HINT, 13, _tt_set)
@@ -849,7 +849,7 @@ func _fill_set(def: ItemDef, stack: ItemStack) -> void:
 				UiKit.label(I18n.f("Active build · %s", [I18n.t(path.name)]), QuestChart.SEA, 13, _tt_set)
 	for item in set.items:
 		var text := I18n.t(item.display_name)
-		if not set.technique.is_empty() and not worn.has(item.id):
+		if (not set.technique.is_empty() or HuntDB.price(item.id) > 0) and not worn.has(item.id):
 			text += _source_text(item)
 		UiKit.label(text, UiKit.KEY if worn.has(item.id) else UiKit.HINT, 12, _tt_set)
 
@@ -858,7 +858,7 @@ static func _source_text(item: ItemDef) -> String:
 	for area: GameData.AreaDef in WorldDB.areas():
 		for room: GameData.DungeonDef in area.dungeons:
 			var ids := DropDB.trophies(room.boss, item.attune)
-			if ids.size() == 1 and ids[0] == item.id:
+			if (ids.size() == 1 and ids[0] == item.id) or HuntDB.target(room.id, item.attune) == item.id:
 				return " · " + I18n.t(room.display_name)
 	return ""
 

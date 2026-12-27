@@ -263,8 +263,8 @@ func _test_shields_config() -> void:
 	_check(zh_potion == "魔法护盾 100, 持续 30 秒" and ItemDB.describe_effect(ItemDB.item("p_only_shield").effect) == "Magic Shield 100 for 30 s", "SHIELD POTION TEXT: translated (Chinese here)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 110 and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}},
-		"SHIELD POTION VALIDATION: the real item table loads again after the test one (110 items); a potion without a shield reads exactly as before")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 132 and ItemDB.item("tonic_ironhide").effect == {"buff": {"name": "Ironhide Tonic", "time": 10.0, "stats": {"def": 15.0}, "armor": true}},
+		"SHIELD POTION VALIDATION: the real item table loads again after the test one (132 items); a potion without a shield reads exactly as before")
 
 	# ---- 怪物表: 条目里的 shield(一直带着的), 一个 / 数组 / 带盾值 / 写坏了
 	var mon := func(id: String, extra := {}) -> Dictionary:
@@ -1191,7 +1191,7 @@ func _test_shield_hits_config() -> void:
 	_check(zh_potion == "魔法护盾 3 次 ×2, 持续 30 秒", "SHIELD HITS POTION TEXT: translated (Chinese here)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 110, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (110 items)")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 132, "SHIELD HITS POTION VALIDATION: the real item table loads again after the test one (132 items)")
 
 	# ---- 怪物表: 条目里的 hits / layers
 	var mon := func(id: String, extra := {}) -> Dictionary:
@@ -1219,7 +1219,7 @@ func _test_shield_hits_config() -> void:
 	MonsterDB.ensure_loaded()
 	_check(MonsterDB.errors.is_empty() and MonsterDB.monster("ogre_boss") != null and MonsterDB.monster("ogre_boss").shields.is_empty(), "SHIELD HITS MONSTER VALIDATION: the real monster table loads again after the test one")
 
-	# ---- 真的表里没有按次数 / 多层的护盾(只做机制): 三处来源的护盾都是按盾值的、一层
+	# ---- 霜晶果是唯一按次挡伤的物品，其余来源仍然按盾值。
 	var layered := 0
 	for id in SkillDB.ids():
 		for s in SkillDB.skill(id).shields:
@@ -1231,7 +1231,7 @@ func _test_shield_hits_config() -> void:
 	for id in MonsterDB.ids():
 		for s in MonsterDB.monster(id).shields:
 			layered += 1 if s.by_hits() or s.layers_at(1) != 1 else 0
-	_check(layered == 0, "SHIELD HITS / LAYERS: no class, item or innate monster shield uses hits or layers")
+	_check(layered == 1 and ItemDB.item("frost_fig").effect.buff.shield[0].by_hits(), "SHIELD HITS / LAYERS: only the Hoarfrost Fig uses a hit-count shield")
 
 # ---------------------------------------------------------------- 按次数的盾 / 多层盾(任务 80): 规则
 ## 按次数的盾(挡 N 下, 每一下整个挡下)、多层(外层先用、下一层从满的开始、最后一层碎了才没; 按盾值的层多出来的伤害落到下一层)、物理那一下不耗魔法护盾的次数、
@@ -1942,7 +1942,7 @@ func _test_shield_sources_config() -> void:
 		"GEAR SHIELD CONFIG: broken ones carry none; a bad time / trigger reads as not written; a shield written on a consumable is not a gear shield (nothing reported, nothing carried)")
 	ItemDB._reset()
 	ItemDB.ensure_loaded()
-	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 110, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (110 items)")
+	_check(ItemDB.errors.is_empty() and ItemDB.ids().size() == 132, "GEAR SHIELD VALIDATION: the real item table loads again after the test one (132 items)")
 
 	# ---- 被动技能: 盾值 / 次数 / 层数按级线性, 对象里多写的三个同上; 只带护盾的也行(没有 stats); 写坏了只报那一条
 	var n := [0]

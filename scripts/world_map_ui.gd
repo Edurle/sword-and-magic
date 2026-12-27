@@ -1,5 +1,6 @@
 class_name WorldMapUI
 extends CanvasLayer
+## 普通模式同时预览关卡猎物、精英和首领概率、区域补给与珍品。兑换只在已解锁关卡生效。
 ## 大地图(N): 世界地图 -> 大陆地图 -> 选地牢 -> 选难度 -> 进地牢(和 DNF 一样)。
 ## 左边那一块有两层(任务 47): **世界地图**上七个大陆围着城镇, 点一个大陆就放大成它的**大陆地图**——底是这个大陆的一张图, 上面摆着
 ## 每个地牢(大陆的一个区域)的一张图片; 左上角的「世界地图」回到世界地图。从城镇里通向某个大陆的门进来的, 直接开在那个大陆的大陆地图上。
@@ -52,6 +53,9 @@ var _shade: Control
 var _map: MapView
 var _loot: PanelContainer
 var _loot_row: HBoxContainer
+var _hunt_row: HBoxContainer
+var _redeem: Button
+var _hunt_confirm := 0.0
 var _showing_loot_tip := false
 ## 大陆地图左上角那个回世界地图的按钮(看世界地图的时候藏着)
 var _back: Button
@@ -185,6 +189,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not _shade.visible:
 		return
+	if _hunt_confirm > 0.0:
+		_hunt_confirm -= delta
+		if _hunt_confirm <= 0.0 and _redeem != null:
+			_redeem.text = I18n.t("Redeem")
 	# "点了没解锁的难度"的提示过一会儿换回原来的那一句
 	if _status_time > 0.0:
 		_status_time -= delta
@@ -487,12 +495,19 @@ func _build_loot() -> PanelContainer:
 	_loot.add_theme_stylebox_override("panel", face)
 	_loot_row = HBoxContainer.new()
 	_loot_row.add_theme_constant_override("separation", 10)
-	_loot.add_child(_loot_row)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 5)
+	_loot.add_child(rows)
+	rows.add_child(_loot_row)
+	_hunt_row = HBoxContainer.new()
+	_hunt_row.add_theme_constant_override("separation", 8)
+	rows.add_child(_hunt_row)
 	_loot.visibility_changed.connect(_hide_loot_tip)
 	return _loot
 
 func _refresh_loot() -> void:
 	_hide_loot_tip()
+	_refresh_hunt()
 	for child in _loot_row.get_children():
 		_loot_row.remove_child(child)
 		child.queue_free()
@@ -520,7 +535,7 @@ func _refresh_loot() -> void:
 		_loot_caption(I18n.t("Enemy loot"), I18n.t("May drop"), QuestChart.SEA)
 		for id in sources:
 			_add_loot(id, sources[id], gear.is_empty())
-	_loot.visible = _loot_row.get_child_count() > 0
+	_loot.visible = _loot_row.get_child_count() > 0 or _hunt_row.visible
 
 func _loot_caption(title: String, rule: String, tint: Color) -> void:
 	var caption := VBoxContainer.new()
@@ -530,7 +545,81 @@ func _loot_caption(title: String, rule: String, tint: Color) -> void:
 	UiKit.label(title, tint, 14, caption)
 	UiKit.label(rule, WardrobeTrim.MUTED, 12, caption)
 
-func _add_loot(id: String, sources: Array, show_name: bool) -> void:
+## 第二行单列关卡目标。重选关卡、难度、语言或关窗时确认都作废。
+func _refresh_hunt() -> void:
+	_hunt_confirm = 0.0
+	_redeem = null
+	for child in _hunt_row.get_children():
+		_hunt_row.remove_child(child)
+		child.queue_free()
+	_hunt_row.hide()
+	if _dungeon == null or _difficulty == null:
+		return
+	var id := HuntDB.target(_dungeon.id, game.player.class_id)
+	if id.is_empty():
+		return
+	_hunt_row.show()
+	var tier := _difficulty.index
+	var info := HuntDB.room_info(_dungeon.id)
+	var rate := HuntDB.rates(tier)
+	var supplies := HuntDB.supplies()
+	var item := ItemDB.item(id)
+	var names := I18n.f("Boss %d%% · Elite %d%%", [rate.boss, rate.elite]) if _dungeon.elite_rooms > 0 else I18n.f("Boss %d%%", [rate.boss])
+	var note := I18n.t("Salvage for one seal. Exchange rolls fresh affixes.")
+	if tier >= 2:
+		note = I18n.t("Dropped gear · first affix at maximum." if tier >= 3 else "Dropped gear · first affix in upper half.") + " " + note
+	_hunt_item(id, names, note)
+	_hunt_labels(I18n.t(item.display_name), names, ItemDB.rarity_color(item.rarity).lightened(0.32))
+	_spring(_hunt_row)
+	_hunt_item(info.supply, I18n.t("Regional provisions"), I18n.f("Normal %d%% · Elite %d%% · Boss %d%%", [supplies.normal, supplies.elite, supplies.boss]))
+	UiKit.label(I18n.t(ItemDB.item(info.supply).display_name), QuestChart.SEA, 13, _hunt_row)
+	_spring(_hunt_row)
+	var chance := I18n.f("Boss %d%%", [rate.relic])
+	_hunt_item(info.relic, I18n.t("Regional relic"), chance)
+	_hunt_labels(I18n.t("Regional relic"), chance, QuestChart.SEA)
+	_spring(_hunt_row)
+	_hunt_item(HuntDB.SEAL, I18n.t("Guaranteed"), I18n.t("Redeem on an unlocked dungeon."))
+	_hunt_labels(I18n.f("Seals %d/%d", [game.player.inventory.count_of(HuntDB.SEAL), HuntDB.price(id)]), I18n.f("Boss +%d", [rate.seals]), WardrobeTrim.LIGHT)
+	_redeem = UiKit.button(I18n.t("Redeem"))
+	_redeem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_redeem.custom_minimum_size.x = 94
+	_redeem.disabled = dungeon_locked() or game.player.inventory.count_of(HuntDB.SEAL) < HuntDB.price(id)
+	_redeem.pressed.connect(_redeem_hunt.bind(_redeem, id))
+	_hunt_row.add_child(_redeem)
+
+func _hunt_labels(title: String, detail: String, tint: Color) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 1)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hunt_row.add_child(box)
+	UiKit.label(title, tint, 14, box)
+	UiKit.label(detail, WardrobeTrim.MUTED, 12, box)
+
+func _hunt_item(id: String, hint: String, note: String) -> void:
+	var slot := _loot_slot(id, _hunt_row)
+	slot.mouse_entered.connect(func() -> void:
+		if items != null and slot.is_visible_in_tree():
+			_showing_loot_tip = true
+			items.show_item_tooltip(slot.stack.def, hint, note, slot.stack, PackedStringArray(), slot.stack.def.type == ItemDef.Type.EQUIPMENT, layer))
+	slot.mouse_exited.connect(_hide_loot_tip)
+
+func _redeem_hunt(button: Button, id: String) -> void:
+	if button != _redeem or not button.is_visible_in_tree() or button.disabled:
+		return
+	if game.player.inventory.room_for(ItemDB.item(id)) <= 0:
+		_flash_status(I18n.t("Free a gear slot first."))
+		return
+	if _hunt_confirm <= 0.0:
+		_hunt_confirm = 4.0
+		button.text = I18n.t("Confirm")
+		return
+	button.disabled = true
+	if game.player.inventory.redeem_hunt(game, _dungeon, id):
+		_set_status([I18n.f("Received · %s", [I18n.t(ItemDB.item(id).display_name)]), UiKit.GOOD])
+		_status_time = STATUS_TIME
+	_refresh_loot()
+
+func _loot_slot(id: String, row: HBoxContainer) -> ItemSlot:
 	var def := ItemDB.item(id)
 	var slot := ItemSlot.new()
 	slot.wardrobe_slot = true
@@ -538,7 +627,12 @@ func _add_loot(id: String, sources: Array, show_name: bool) -> void:
 	slot.custom_minimum_size = Vector2(36, 36)
 	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slot.stack = ItemStack.new(def)
-	_loot_row.add_child(slot)
+	row.add_child(slot)
+	return slot
+
+func _add_loot(id: String, sources: Array, show_name: bool) -> void:
+	var slot := _loot_slot(id, _loot_row)
+	var def := slot.stack.def
 	slot.mouse_entered.connect(_show_loot_tip.bind(slot, sources))
 	slot.mouse_exited.connect(_hide_loot_tip)
 	if show_name:
@@ -556,7 +650,10 @@ func _show_loot_tip(slot: ItemSlot, sources: Array) -> void:
 	_showing_loot_tip = true
 	var names: PackedStringArray = []
 	for id: String in sources:
-		names.append(I18n.t(MonsterDB.monster(id).display_name))
+		var art := RealmArt.enemy(WorldDB.area_of(_dungeon.id).id, id)
+		var title := I18n.t(art.get("name", MonsterDB.monster(id).display_name))
+		if title not in names:
+			names.append(title)
 	var hint := I18n.f("Dropped by %s", [" · ".join(names)])
 	var gear := slot.stack.def.type == ItemDef.Type.EQUIPMENT
 	var note := I18n.t("Base stats shown. Extra affixes vary.") if gear else ""

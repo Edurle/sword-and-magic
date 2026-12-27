@@ -3,33 +3,29 @@ extends GroundDrop
 ## 地上的一个物品: 怪物掉下来的, 或者从物品栏里扔出来的。
 ## 弹出落地、落点怎么挑在基类 GroundDrop 里; 这里管画面和从物品栏扔出来。
 ## 节点原点 = 物品在地上的落点(和人物 / 怪物一样, 放在房间 / 场地的 World 里参与 Y 排序),
-## 画面上从落点往上画图标, 名字(稀有度的颜色)写在下面, 史诗 / 传说再画一道光柱。
+## 实图上限按类别控制，史诗 / 传说保留光柱。名牌、拾取键和数量在 GroundLabels 里统一避让。
 ## 拾取由 Player 负责(nearest_item / try_pick_up), 这里只管显示。
 
-## 图标画多大(没配掉落图的摆它), 名字的字号。图标跟着人物放大(占位的图标是按人物 105 高的时候定的), 名字是界面的字
+## 武器和自定义图的最长边。
 const ICON := 77.0
-const NAME_SIZE := 14
-## 掉落图 / 图标下面的影子和高亮圈(占位画法那一套坐标): 画的时候乘 PLACEHOLDER_SCALE
-const SHADOW := Vector2(11.0, 4.5)
-const HALO := Vector2(17.0, 7.0)
-## 名字上面的 X 键帽多大(跟着图标一起大)
-const BADGE := Rect2(-22.0, 0.0, 44.0, 44.0)
 ## 从手里扔出来的落在脚前多远
 const TOSS_DISTANCE := 126.0
 
 ## 这一堆是什么、有几个
 var stack: ItemStack = null
-## 在玩家的拾取范围内而且是最近的一件: 脚下高亮 + 头顶的 X 键帽
+## 在玩家的拾取范围内而且是最近的一件: 脚下高亮，名牌显示实际绑定的拾取键
 var highlighted := false:
 	set(value):
 		if highlighted != value:
 			highlighted = value
+			refresh_label()
 			queue_redraw()
 ## 名字写在图标的上面而不是下面(同一批掉落物里隔一件换一边, 免得名字叠在一起)
 var label_above := false:
 	set(value):
 		if label_above != value:
 			label_above = value
+			refresh_label()
 			queue_redraw()
 ## 是不是怪物掉的: 是的话捡起来记进这一趟的战利品(见 Player.loot_picked / RunLog)。
 ## 人物从物品栏扔出来的不是; 换房间时收走再放回, 来路不变(Dungeon._stash / _put_back 带着它)
@@ -75,11 +71,13 @@ static func _make(world: Node2D, arena: Arena, from: Vector2, target: Vector2, s
 	item.arena = arena
 	world.add_child(item)
 	item.settle_at(from, target, fly, start_height)
+	item.mount(item.picture(), item.picture_size())
 	return item
 
 ## 从这一堆里拿走 n 个; 拿光了就把自己释放
 func take(n: int) -> void:
 	stack.count -= n
+	refresh_label()
 	if stack.count <= 0:
 		queue_free()
 	queue_redraw()
@@ -96,72 +94,65 @@ func _rest() -> void:
 
 # ---------------------------------------------------------------- 绘制
 
-## 地上摆的是哪张图(任务 44): 道具配了掉落图的就是它(按原尺寸), 没配的是图标; 都没有 = null
+## 地面实物保留专门配置的大图；其它道具直接取背包、商店同一块精绘图集。
 func picture() -> Texture2D:
-	var drop_tex: Texture2D = Art.texture(stack.def.drop) if stack.def.drop != "" else null
-	return drop_tex if drop_tex != null else UiKit.icon(stack.def.icon)
+	if stack == null or stack.def == null:
+		return null
+	var custom := Art.texture(stack.def.drop) if stack.def.drop != "" else null
+	return custom if custom != null else RealmArt.item_icon(stack.def)
+
+func picture_size() -> Vector2:
+	var pic := picture()
+	if pic == null:
+		return Vector2(40, 40)
+	var def := stack.def
+	if def.drop != "" and pic == Art.texture(def.drop):
+		return fit_size(pic.get_size() * def.drop_scale, ICON)
+	var limit := 50.0
+	if def.type == ItemDef.Type.EQUIPMENT:
+		limit = ICON if def.slot == "weapon" else 62.0
+	return fit_size(pic.get_size(), limit, true)
+
+func caption() -> Dictionary:
+	var def := stack.def
+	return {"name": stack.prefix() + I18n.t(def.display_name), "suffix": " ×" + I18n.num(stack.count) if stack.count > 1 else "",
+		"tint": ItemDB.rarity_color(def.rarity), "rank": 100 if highlighted else ItemDB.rarity_rank(def.rarity),
+		"above": label_above, "focus": highlighted, "key": SkillDB.action_key("pick_up") if highlighted else ""}
 
 func _draw() -> void:
 	if stack == null or stack.def == null:
 		return
-	var def := stack.def
-	var tint := ItemDB.rarity_color(def.rarity)
-	var font := UiKit.font()
+	draw_shadow()
+	if not settled:
+		return
+	var tint := ItemDB.rarity_color(stack.def.rarity)
 	if _beam():
 		_draw_beam(tint)
-	# 影子: 飞得越高越小越淡
-	var k := clampf(1.0 - height / GroundDrop.FLY_HEIGHT, 0.4, 1.0) * GameData.PLACEHOLDER_SCALE
-	_ellipse(Vector2.ZERO, SHADOW * k, Color(0.0, 0.0, 0.0, 0.32 * k))
-	if highlighted and settled:
-		var pulse := 1.0 + 0.08 * sin(_time * 6.0)
-		_ellipse_line(Vector2.ZERO, HALO * pulse * GameData.PLACEHOLDER_SCALE, UiKit.KEY)
-	# 掉落图(任务 44, 配置里的 drop): 按 drop 的 scale、底边对着脚底; 没配的还是图标(缩成一格大小)
-	var tex := picture()
-	var drop_pic: Texture2D = tex if def.drop != "" else null
-	var pic_h := float(drop_pic.get_height()) * def.drop_scale.y if drop_pic != null else ICON
-	var pic_w := float(drop_pic.get_width()) * def.drop_scale.x if drop_pic != null else ICON
-	var top := -height - pic_h
-	if drop_pic != null:
-		draw_texture_rect(drop_pic, Rect2(Vector2(-pic_w * 0.5, top), Vector2(pic_w, pic_h)), false)
-	elif tex != null:
-		draw_texture_rect(tex, Rect2(Vector2(-ICON * 0.5, top), Vector2(ICON, ICON)), false)
-	if stack.count > 1:
-		var text := str(stack.count)
-		draw_string_outline(font, Vector2(pic_w * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, pic_w + 2.0, 18, 4, Color(0, 0, 0, 0.9))
-		draw_string(font, Vector2(pic_w * 0.5 - 1.0, -height - 3.0), text, HORIZONTAL_ALIGNMENT_RIGHT, pic_w + 2.0, 18, UiKit.TEXT)
-	# 名字(稀有度的颜色; 强化过的前面带等级): 落地之后才写 —— 刚弹出来的时候几件东西还挨在一起, 写了会叠
-	if settled:
-		var label_y := top - 5.0 if label_above else 16.0
-		var name := stack.prefix() + I18n.t(def.display_name)
-		var half := maxf(150.0, font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x * 0.5 + 10.0)
-		draw_string_outline(font, Vector2(-half, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0, NAME_SIZE, 4, Color(0, 0, 0, 0.85))
-		draw_string(font, Vector2(-half, label_y), name, HORIZONTAL_ALIGNMENT_CENTER, half * 2.0, NAME_SIZE, tint)
-		if highlighted:
-			UiKit.draw_key_badge(self, Rect2(BADGE.position + Vector2(0.0, label_y - 96.0 if label_above else top - 60.0), BADGE.size), SkillDB.action_key("pick_up"))
+	var rank := ItemDB.rarity_rank(stack.def.rarity)
+	if rank >= ItemDB.RANK_RARE or highlighted:
+		var radius := Vector2(_size.x * 0.54 + 3.0, 10.0)
+		draw_colored_polygon(_ellipse_points(Vector2.ZERO, radius), Color(tint, 0.27))
+		var points := _ellipse_points(Vector2.ZERO, radius)
+		points.append(points[0])
+		draw_polyline(points, Color(tint, 0.88), 1.5, true)
+	if highlighted:
+		var pulse := 1.0 + 0.05 * sin(_time * 5.0)
+		var ring := _ellipse_points(Vector2.ZERO, Vector2(_size.x * 0.6 + 8.0, 14.0) * pulse)
+		ring.append(ring[0])
+		draw_polyline(ring, UiKit.KEY, 2.0, true)
 
-## 史诗 / 传说: 一道往上淡出的光柱, 轻轻呼吸(DNF 的"闪光")
+## 史诗和传说保留两层收尖的光柱，亮度随呼吸变化。高度低于人物胸口，避免挡住出招提示。
 func _beam() -> bool:
 	return stack != null and ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_EPIC
 
 func _draw_beam(tint: Color) -> void:
 	var breath := 0.5 + 0.5 * sin(_time * 2.4)
-	var half := (7.0 + 2.0 * breath) * GameData.PLACEHOLDER_SCALE
-	var top := -210.0 * GameData.PLACEHOLDER_SCALE
-	draw_polygon(PackedVector2Array([Vector2(-half, -3.0), Vector2(half, -3.0), Vector2(half * 0.3, top), Vector2(-half * 0.3, top)]),
-		PackedColorArray([Color(tint, 0.55 + 0.15 * breath), Color(tint, 0.55 + 0.15 * breath), Color(tint, 0.0), Color(tint, 0.0)]))
-	draw_circle(Vector2.ZERO, 26.0 * GameData.PLACEHOLDER_SCALE, Color(tint, 0.14 + 0.06 * breath))
-
-func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
-	draw_colored_polygon(_ellipse_points(center, radius), color)
-
-func _ellipse_line(center: Vector2, radius: Vector2, color: Color) -> void:
-	var pts := _ellipse_points(center, radius)
-	pts.append(pts[0])
-	draw_polyline(pts, color, 1.5, true)
-
-static func _ellipse_points(center: Vector2, radius: Vector2) -> PackedVector2Array:
-	var pts := PackedVector2Array()
-	for i in 24:
-		var a := TAU * float(i) / 24.0
-		pts.append(center + Vector2(cos(a) * radius.x, sin(a) * radius.y))
-	return pts
+	var top := -156.0 - breath * 8.0
+	for half: float in [22.0, 8.0]:
+		var base := Color(tint, (0.32 if half > 10 else 0.74) + 0.08 * breath)
+		var tip := Color(tint, 0.0)
+		draw_polygon(PackedVector2Array([Vector2(-half, 0), Vector2(half, 0), Vector2(half * 0.2, top), Vector2(-half * 0.2, top)]),
+			PackedColorArray([base, base, tip, tip]))
+	var at := Vector2(0.0, top * 0.74)
+	draw_colored_polygon(PackedVector2Array([at + Vector2.UP * 13, at + Vector2.RIGHT * 4, at + Vector2.DOWN * 13, at + Vector2.LEFT * 4]),
+		tint.lightened(0.5))

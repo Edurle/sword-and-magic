@@ -92,7 +92,9 @@ func _test_build_panel() -> void:
 	inv.add(ItemDB.item(paths[0].ring))
 	var before := inv.to_save()
 	await _mouse_click(point)
-	_check(first.disabled and before == inv.to_save() and not _texts(panel.tip).contains("Missing"), "BUILD PANEL: low level cannot equip the completed set")
+	_check(first.disabled and before == inv.to_save() and not _texts(panel.tip).contains("Missing")
+		and _texts(panel.tip).contains(I18n.t(WorldDB.dungeon("thunder_ruins").display_name))
+		and _texts(panel.tip).contains(I18n.t(WorldDB.dungeon("poison_marsh").display_name)), "BUILD PANEL: low level cannot equip the completed set")
 	player.level = 6
 	await _step(3)
 	var weapon: ItemStack = inv.equipped.weapon
