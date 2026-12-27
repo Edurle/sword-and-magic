@@ -81,15 +81,10 @@ var link_state := Link.NONE:
 			link_state = value
 			queue_redraw()
 ## 有生效装备战技的技能用一枚小菱形标在边沿。
-var build_step := 0:
+var charge_left := 0.0:
 	set(value):
-		if value != build_step:
-			build_step = value
-			queue_redraw()
-var build_window := 0.0:
-	set(value):
-		if value != build_window:
-			build_window = value
+		if value != charge_left:
+			charge_left = value
 			queue_redraw()
 var attuned := false:
 	set(value):
@@ -213,19 +208,12 @@ func _combat_skill() -> void:
 
 func _draw() -> void:
 	_draw_skill()
-	if build_step > 0 and skill != null:
-		# 起手、追击标号放在技能角上，追击时间和可取消后摇的短窗口用不同标记。
-		var at := Vector2(size.x - 5, size.y - 16) if combat_slot else Vector2(6, 7)
-		var ink := Color("91efdf") if build_step == 1 else (Color("eab2ff") if build_step == 3 else Color("ffda84"))
-		var gem := BattleTrim.bevel(Rect2(at - Vector2(8, 9), Vector2(16, 18)), 4)
-		draw_colored_polygon(gem, Color("211825"))
-		BattleTrim.line(self, gem, ink, 1.5)
-		BattleTrim.text(self, Rect2(at - Vector2(8, 9), Vector2(16, 18)), str(build_step), 13, ink)
-		if combat_slot and build_window > 0.0 and build_step >= 2:
-			var start := Vector2(5, size.y + 4)
-			draw_line(start, start + Vector2(size.x - 10, 0), Color("221625"), 6, true)
-			draw_line(start, start + Vector2((size.x - 10) * build_window, 0), ink, 4, true)
-			BattleTrim.line(self, BattleTrim.bevel(Rect2(Vector2.ZERO, size), 10), ink, 2.1)
+	if combat_slot and charge_left > 0.0 and skill != null:
+		var ink := Color("eab2ff")
+		var start := Vector2(5, size.y + 4)
+		draw_line(start, start + Vector2(size.x - 10, 0), Color("221625"), 6, true)
+		draw_line(start, start + Vector2((size.x - 10) * charge_left, 0), ink, 4, true)
+		BattleTrim.line(self, BattleTrim.bevel(Rect2(Vector2.ZERO, size), 10), ink, 2.1)
 	elif attuned and skill != null:
 		var at := Vector2(size.x - 5, size.y - 14) if combat_slot else Vector2(5, 6)
 		var gem := PackedVector2Array([at + Vector2.UP * 6, at + Vector2.RIGHT * 5, at + Vector2.DOWN * 6, at + Vector2.LEFT * 5])

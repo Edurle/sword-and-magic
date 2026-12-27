@@ -1,5 +1,5 @@
 extends "res://tests/capture_base.gd"
-## 从世界地图追踪关卡，展示背包中的第三招、实战窗口和同屏战利品。
+## 从世界地图追踪关卡，展示单件魔法石的充能条件、实战窗口和同屏战利品。
 func _capture_hunts() -> void:
 	_real_spawns()
 	var dev := Game.dev_mode
@@ -19,7 +19,8 @@ func _capture_hunts() -> void:
 	var bag := p.inventory
 	p.skills.learn_free("bell_cleave", p.level)
 	p.skills.set_slot(5, "bell_cleave")
-	bag.equip_build(BuildDB.paths(p.class_id)[0])
+	bag.unequip("support")
+	bag.unequip("ring")
 	bag.add(ItemDB.item(HuntDB.SEAL), 9)
 	bag.add(ItemDB.item("war_echo"))
 	bag.equip_from(_ref_of(bag, "war_echo"))
@@ -37,7 +38,7 @@ func _capture_hunts() -> void:
 	map.close()
 	await _press("toggle_inventory")
 	await _step(6)
-	await _mouse_move(items._builds.button(0).get_global_rect().get_center())
+	await _mouse_move(_slot_center(items, Inventory.Ref.equip("magic_stone")))
 	await _step(6)
 	await _shot("161_build")
 	await _mouse_move(Vector2(1200, 125))

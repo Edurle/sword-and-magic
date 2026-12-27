@@ -1,36 +1,44 @@
 extends "res://tests/harness.gd"
-## 流派从登记、施放到命中。测试档只从 res:// 读，不触碰玩家的槽位。
+## 单件装备、自由衔接及四个旧职业档的实战兼容性。
 func _test_build_rules() -> void:
-	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BuildDB.PATH))
-	BuildDB.ensure_loaded()
-	_check(BuildDB.errors.is_empty() and BuildDB._paths.size() == 16, "PATH: all sixteen pairs registered")
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GearMoveDB.PATH))
+	GearMoveDB.ensure_loaded()
+	_check(GearMoveDB.errors.is_empty() and GearMoveDB._moves.size() == 16, "GEAR: all sixteen independent pieces registered")
 	var bad := raw.duplicate(true)
-	var rows: Array = bad.paths
-	rows[0].moves[0].scale = 99
-	rows[1].moves[0].skill = "reed_step"
-	rows[2].ring = rows[4].ring
-	rows[3].moves[1].extra = 1
-	rows[4].moves[0].pattern = "rush"
-	rows[5].moves[0] = rows[5].moves[1]
-	rows[6].moves[0].art = "pin_feather"
-	rows[7].moves[1].beats = 2.1
-	rows.append(rows[8])
-	BuildDB._parse(bad)
-	_check(BuildDB.errors.size() == 9 and BuildDB._paths.size() == 8, "PATH: reject bad limits, class, slot, field, kind, repeats, donor, fractional beats and duplicate")
-	BuildDB._parse(raw)
-	for path in BuildDB._paths:
+	var rows: Dictionary = bad.items
+	rows.fault_focus[0].scale = 99
+	rows.fault_ring[0].skill = "reed_step"
+	rows.fervor_focus[0].extra = 1
+	rows.kestrel_focus[0].pattern = "rush"
+	rows.kestrel_ring[0] = rows.kestrel_ring[1]
+	rows.quiver_ring[0].art = "searing_ground"
+	rows.inkwell_ring = [rows.inkwell_focus[0]]
+	rows.governor_focus = []
+	rows.fervor_ring[0].beats = 2.1
+	GearMoveDB._parse(bad)
+	_check(GearMoveDB.errors.size() == 9 and GearMoveDB._moves.size() == 7, "GEAR: limits, job, keys, kind, repeats, donor, ambiguous slot, empty list and fractional beats")
+	GearMoveDB._parse(raw)
+	Game.new_class = "warrioress"
+	var main := await _spawn_main()
+	var p := _player(main)
+	for id: String in raw.items:
 		var arts := GearArts.new()
-		arts._set_path(path)
-		for i in 2:
-			var m: Dictionary = path.moves[i]
+		var bag := Inventory.new()
+		var item := ItemDB.item(id)
+		bag.level = 60
+		bag.add(item)
+		var worn := bag.equip_from(_ref_of(bag, id))
+		arts.rebuild(bag, item.attune)
+		_check(worn and arts._moves.size() == 2, "GEAR: both variants without any other equipment " + id)
+		for m in raw.items[id]:
 			var def := SkillDB.skill(m.skill)
 			var move := SkillDB.attack(def, 1)
 			var base := SkillDB.attack(def, 1)
-			arts.prepare(move)
-			var good := arts.step(m.skill) == i + 1 and not move.path_cast.is_empty()
+			arts.prepare(move, p)
+			var good: bool = arts.variant(m.skill) == m and not move.gear_cast.is_empty()
 			var all_hits: Array = [move] + move.segments
 			for hit: AttackDef in all_hits:
-				good = good and is_same(hit.path_cast, move.path_cast)
+				good = good and is_same(hit.gear_cast, move.gear_cast)
 			match m.pattern:
 				"fan":
 					good = good and all_hits.all(func(h: AttackDef) -> bool: return is_equal_approx(h.spread, m.slope)) and base.spread == 0
@@ -55,35 +63,42 @@ func _test_build_rules() -> void:
 					else:
 						good = good and move.follow and move.reach == 0 and move.pull == m.pull
 			var fresh := SkillDB.attack(def, 1)
-			_check(good and fresh.path_cast.is_empty() and fresh.afterwave.is_empty() and fresh.visual == base.visual and fresh.damage == base.damage, "PATH: %s %s %s changes only this cast" % [path.id, m.skill, m.pattern])
-	var main := await _spawn_main()
-	var p := _player(main)
+			_check(good and fresh.gear_cast.is_empty() and fresh.afterwave.is_empty() and fresh.visual == base.visual and fresh.damage == base.damage, "PATH: %s %s %s changes only this cast" % [id, m.skill, m.pattern])
 	var a := p.arts
-	a._set_path(BuildDB.paths("warrioress")[0])
+	p.level = 8
+	p.inventory.add(ItemDB.item("fault_focus"))
+	p.inventory.equip_from(_ref_of(p.inventory, "fault_focus"))
 	var prep := func(id: String) -> AttackDef:
 		var hit := SkillDB.attack(SkillDB.skill(id), 1)
-		a.prepare(hit)
+		a.prepare(hit, p)
 		return hit
 	var key := "searing_ground"
-	var premature: AttackDef = prep.call("flame_slash")
-	var opener: AttackDef = prep.call(key)
-	p.skills.set_cooldown(key, 10, 9)
-	a.contact(p, opener)
-	a.contact(p, premature)
-	_check(a.window(p) == 1 and p.skills.cooldown_left(key) == 9, "PATH: an earlier projectile cannot spend a newer opening")
-	var finisher: AttackDef = prep.call("flame_slash")
-	a.contact(p, finisher)
-	a.contact(p, opener)
-	a.contact(p, finisher)
-	_check(p.skills.cooldown_left(key) == 4 and a.window(p) == 0, "PATH: half total CD exactly once per pair, including multi-hit casts")
+	for order: Array in [[key, "moon_hook"], ["moon_hook", key]]:
+		a.clear_chain()
+		var premature: AttackDef = prep.call(order[1])
+		var opener: AttackDef = prep.call(order[0])
+		p.skills.set_cooldown(order[0], 10, 9)
+		a.contact(p, opener)
+		a.contact(p, premature)
+		var possible := a.can_link(opener, order[1], p) and not a.can_link(opener, order[0], p)
+		_check(possible and a._first == order[0] and p.skills.cooldown_left(order[0]) == 9, "GEAR: old projectile cannot spend a newer opening")
+		var finisher: AttackDef = prep.call(order[1])
+		a.contact(p, finisher)
+		a.contact(p, opener)
+		a.contact(p, finisher)
+		_check(p.skills.cooldown_left(order[0]) == 4 and a._first.is_empty(), "GEAR: both orders refund half total CD once per pair")
+	a.contact(p, prep.call(key))
+	a.contact(p, prep.call(key))
+	_check(a._first == key and p.skills.cooldown_left(key) == 4, "GEAR: same move cannot refund itself")
 	var old: AttackDef = prep.call(key)
 	a.clear_chain()
 	a.contact(p, old)
-	_check(a.window(p) == 0, "PATH: stale cast cannot arm after changing build")
+	_check(a._first.is_empty(), "GEAR: stale cast cannot arm after changing gear")
+	p.skills.set_cooldown(key, 10, 9)
 	a.contact(p, prep.call(key))
-	a._until = Engine.get_physics_frames()
-	a.contact(p, prep.call("flame_slash"))
-	_check(a.window(p) == 0 and p.skills.cooldown_left(key) == 4, "PATH: the window closes even on the exact timeout frame")
+	a._first_until = Engine.get_physics_frames()
+	a.contact(p, prep.call("moon_hook"))
+	_check(a._first == "moon_hook" and p.skills.cooldown_left(key) == 9, "GEAR: exact deadline starts a fresh window")
 	await _drop(main)
 
 func _test_build_paths() -> void:
@@ -105,19 +120,27 @@ func _test_build_paths() -> void:
 			if a == p:
 				hits.append(h.def.skill + ("+" if h.def.branch else "")))
 		var start := _at(main, Vector2(438, 442))
-		var paths := BuildDB.paths(job)
-		_check(paths.size() == 4, "PATH: four options on " + job)
-		for path in paths:
+		# 回放旧档里原有的按键和两件实物，检验迁移后所有曾经能打出的招式仍然生效。
+		var trials: Array = {
+			"warrioress": [["fault","fault","searing_ground","flame_slash"], ["fervor","fervor","axe_wheel","sky_splitter"], ["fault","fervor","moon_hook","plant_axe"], ["fervor","fault","sky_splitter","searing_ground"]],
+			"archer": [["kestrel","kestrel","whistling_arrow","twin_fang"], ["quiver","quiver","hawk_rise","wind_hunt"], ["kestrel","quiver","reed_step","pin_feather"], ["quiver","kestrel","whistling_arrow","wind_hunt"]],
+			"steamwright": [["governor","governor","magnet_core","rivet_salvo"], ["furnace","furnace","stoke","emergency_brake"], ["governor","furnace","flywheel","steam_bolt"], ["furnace","governor","stoke","rivet_salvo"]],
+			"sorceress": [["inkwell","inkwell","rimefire","rune_lance"], ["orrery","orrery","eclipse_pair","sigil_burst"], ["inkwell","orrery","fire_ball","rune_lance"], ["orrery","inkwell","eclipse_pair","ink_skip"]],
+		}[job]
+		for trial: Array in trials:
 			await _clear_field(main)
 			p.reset(start)
-			p.inventory.equip_build(path)
+			for id: String in [trial[0] + "_focus", trial[1] + "_ring"]:
+				var ref := _ref_of(p.inventory, id)
+				if ref != null:
+					p.inventory.equip_from(ref)
 			p.facing = 1
 			p.accuracy = 100
 			p.crit_rate = -100
 			p.magic_crit_rate = -100
 			p.skills.reset_cooldowns()
-			var first: String = path.moves[0].skill
-			var last: String = path.moves[1].skill
+			var first: String = trial[2]
+			var last: String = trial[3]
 			var i := p.skills.slot_of(first)
 			var j := p.skills.slot_of(last)
 			var mobs: Array[Monster] = []
@@ -128,19 +151,19 @@ func _test_build_paths() -> void:
 				m.reset(start + Vector2(dx, 0))
 				m.facing = -1
 			await _step(2)
-			p.gain_special(60 if path.id == "furnace" else 20)
+			p.gain_special(60 if first == "stoke" and last == "emergency_brake" else 20)
 			hits.clear()
-			var ready: bool = i >= 0 and j >= 0 and p.arts.path == path and bar.bar_slot(i).build_step == 1 and bar.bar_slot(j).build_step == 2
+			var ready: bool = i >= 0 and j >= 0 and p.arts._moves.size() == 4 and p.arts._moves.has(first) and p.arts._moves.has(last) and bar.bar_slot(i).attuned and bar.bar_slot(j).attuned
 			var started := p.try_cast(i)
 			await _step(70)
-			var armed: bool = p.arts.window(p) > 0 and bar.bar_slot(j).build_window > 0
-			_check(ready and started and armed and first in hits, "PATH: %s arms on real opening hit %s %s" % [path.id, started, hits])
-			if path.id == "fault_fervor":
+			var armed: bool = p.arts._first == first and bar.bar_slot(j).charge_left == 0.0
+			_check(ready and started and armed and first in hits, "PATH: %s arms on real opening hit %s %s" % [first, started, hits])
+			if first == "moon_hook":
 				var gap := mobs[2].global_position.x - start.x
 				_check(gap < 230 and first + "+" in hits, "PATH: converging waves drag a distant foe back into the launcher %.0f" % gap)
 			var spent := p.try_cast(j)
 			await _step(66)
 			var reduced := p.skills.cooldown_left(first) <= maxf(0.0, p.skills.cooldown_total(first) * 0.5 - 1.0)
-			_check(spent and last in hits and p.arts.window(p) == 0 and reduced, "PATH: %s follow-up connected %s %s" % [path.id, spent, hits])
+			_check(spent and last in hits and p.arts._first.is_empty() and reduced, "PATH: %s follow-up connected %s %s" % [first, spent, hits])
 		await _drop(main)
 	Game.dev_mode = dev

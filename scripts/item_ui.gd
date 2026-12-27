@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## 普通模式使用双列装备页。原画随职业切换，背包显示当前分类空位，悬停比较整套装备的数值加成。
-## 普通模式下，本职业的辅助装备或戒指到手后，装备页底部可预览和切换四种流派。出招、受控、拖动中不可切换。
+## 装备说明列出单件的变招与触发条件，套装效果单列。
 ## 开发模式保留旧布局；购买、穿脱、强化、拖放与快捷栏均使用同一份 Inventory。
 ## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品、
 ## 丢弃确认框。
@@ -79,7 +79,6 @@ var _compare_title: Label
 var _compare_rows: GridContainer
 var _compare_icon: TextureRect
 var _bag_heading: Label
-var _builds: BuildPanel
 ## 格子: Inventory.Ref.key() -> ItemSlot
 var _slots: Dictionary = {}
 ## 快捷栏的格子(序号 = 第几格)
@@ -173,9 +172,6 @@ func _process(_delta: float) -> void:
 	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
 	if _window.visible and not Game.dev_mode:
 		_refresh_doll()
-		_refresh_builds(false)
-		if _builds != null and _builds.tip.visible:
-			_place_tooltip(_builds.tip)
 	# 快捷栏上的冷却
 	for i in Inventory.QUICK_SIZE:
 		var s := inventory.quick[i]
@@ -464,7 +460,6 @@ func _refresh() -> void:
 	_held_view.visible = held != null
 	_held_view.position = _mouse - Vector2(SLOT, SLOT) * 0.5
 	_refresh_doll()
-	_refresh_builds(true)
 	_gold_tag.amount = inventory.gold
 	if _space != null:
 		var free := inventory.open_rows * Inventory.TAB_GRID.x
@@ -476,16 +471,6 @@ func _refresh() -> void:
 		_show_tooltip(_hovered)
 	elif _tooltip.visible and _external != null:
 		show_item_tooltip(_external, _external_hint, _external_price, _external_stack, _external_extra, _external_compare, _external_layer)
-
-## 点下按钮时重新检查，避免从悬停到按下之间人物开始出招、倒地或手里拿起物品。
-func _build_blocked() -> bool:
-	return _hand != null or _targeting != null or confirm_open() or player.input_locked or player.is_dead() \
-		or player.is_disabled() or player.state == Entity.State.ATTACK or player.is_casting()
-
-func _refresh_builds(force: bool) -> void:
-	if _builds != null and is_open():
-		var gear_page: bool = ItemDB.tabs()[_tab]["id"] == ItemDB.TYPE_IDS[ItemDef.Type.EQUIPMENT]
-		_builds.refresh(player, gear_page and _targeting == null, force)
 
 ## 快速查看的五项能力跟随增益和状态变化。美术只在切换职业时重新选图。
 func _refresh_doll() -> void:
@@ -690,7 +675,7 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		else:
 			_tt_durability.text = I18n.f("Durability  %d/%d", [stack.durability_shown() if stack != null else def.durability, def.durability])
 			_tt_durability.add_theme_color_override("font_color", UiKit.HINT)
-	_fill_set(def, stack)
+	_fill_set(def)
 	_tt_effect.visible = def != null and not def.effect.is_empty()
 	if _tt_effect.visible:
 		_tt_effect.text = I18n.f("Use: %s", [ItemDB.describe_effect(def.effect)])
@@ -713,6 +698,13 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		if not fits:
 			label = I18n.t("Other class · stats only")
 		_tt_desc.text = label + " · " + _tt_desc.text
+		var moves := GearMoveDB.moves(def.id)
+		for rule: Dictionary in moves:
+			_tt_desc.text += "\n" + I18n.t(SkillDB.skill(rule.skill).display_name) + " · " + I18n.t(rule.desc)
+		if not moves.is_empty():
+			_tt_desc.text += "\n" + I18n.t(GearArts.ALTER_HINT)
+		if not HuntDB.finisher(def.id).is_empty():
+			_tt_desc.text += "\n" + I18n.t(GearArts.STONE_HINT)
 		tone = UiKit.GOOD if live else (UiKit.KEY if fits else UiKit.HINT)
 	_tt_desc.add_theme_color_override("font_color", tone)
 	for child in _tt_extra.get_children():
@@ -815,7 +807,7 @@ func _stats_text(stats: Dictionary) -> String:
 
 ## 提示框里套装的那一块: 这一件属于哪个套装、每一档的效果(身上穿够了件数的是绿字)、套装都有哪几件(穿在身上的金字)。
 ## 磨损了的部件不算件数(和 DNF 的破武器一样), 所以穿着但磨损了的那件也是灰字
-func _fill_set(def: ItemDef, stack: ItemStack) -> void:
+func _fill_set(def: ItemDef) -> void:
 	for child in _tt_set.get_children():
 		_tt_set.remove_child(child)
 		child.queue_free()
@@ -842,11 +834,6 @@ func _fill_set(def: ItemDef, stack: ItemStack) -> void:
 		var effect := UiKit.label(line, UiKit.GOOD if active else UiKit.HINT, 13, _tt_set)
 		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		effect.custom_minimum_size.x = 250
-		# 混搭不会触发原套装的两件效果，另标出身上这件实际参与的流派。
-		if _builds != null and inventory != null and stack != null and stack == inventory.equipped.get(def.slot):
-			var path := BuildDB.current(inventory, player.class_id)
-			if not path.is_empty() and def.id in [path.support, path.ring]:
-				UiKit.label(I18n.f("Active build · %s", [I18n.t(path.name)]), QuestChart.SEA, 13, _tt_set)
 	for item in set.items:
 		var text := I18n.t(item.display_name)
 		if (not set.technique.is_empty() or HuntDB.price(item.id) > 0) and not worn.has(item.id):
@@ -929,8 +916,6 @@ func _confirm_hint_text() -> String:
 ## 把提示框收起来: 系统菜单打开的时候调(鼠标停在快捷栏的格子上时它开着, 会留在压暗层的上面)。
 ## 鼠标再动的时候该出来的照旧出来
 func hide_tooltip() -> void:
-	if _builds != null:
-		_builds.hide_preview()
 	_tt_layer.layer = 10
 	_tooltip.visible = false
 	_external = null
@@ -1189,8 +1174,6 @@ func _build_bag() -> VBoxContainer:
 			hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			hint.add_theme_color_override("font_color", WardrobeTrim.MUTED)
 		box.add_child(hints)
-		_builds = BuildPanel.new(_tt_layer, hints, _build_blocked, _source_text)
-		box.add_child(_builds)
 	_select_tab(0)
 	return box
 

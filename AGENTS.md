@@ -21,7 +21,7 @@ godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）6659 项、没装 6458 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）6729 项、没装 6528 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 

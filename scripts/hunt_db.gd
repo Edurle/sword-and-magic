@@ -2,7 +2,7 @@ class_name HuntDB
 extends RefCounted
 ## data/hunts.json：每档难度的 rates 给出首领、精英、珍品独立掉率（百分数）和纹章数量。
 ## regions 用 tables 映射本区套用战斗模板的怪物，targets 逐关填装备或按本职业解析的魔法石组名。
-## stones 沿用 BuildDB 的变招语法，outfits 是穿齐套装时强化第三招的命中奖励（上限百分数）。
+## stones 沿用 GearMoveDB 的变招语法，outfits 是穿齐套装时魔法石强化技能的命中奖励（上限百分数）。
 const PATH := "res://data/hunts.json"
 const SEAL := "hunt_seal"
 static var errors: PackedStringArray = []
@@ -61,7 +61,7 @@ static func _parse(raw: Variant) -> void:
 	for id: String in raw.outfits:
 		var bonus: Variant = raw.outfits[id]
 		if ItemDB.item_set(id) == null or not _numbers(bonus, ["cooldown","hp","mp"]):
-			errors.append("无效的第三招套装 " + id)
+			errors.append("无效的魔法石效果套装 " + id)
 			continue
 		_outfits[id] = bonus
 	for id: String in raw.stones:
@@ -74,7 +74,7 @@ static func _parse(raw: Variant) -> void:
 		var group: String = move.group
 		move.erase("group")
 		move.desc = stone.desc
-		if stone.slot != "magic_stone" or stone.monster_drop or not BuildDB._valid_move(move, stone.attune) \
+		if stone.slot != "magic_stone" or stone.monster_drop or not GearMoveDB.valid_move(move, stone.attune) \
 				or move.skill not in stone.technique.get("skills", []) or _groups.get(group, {}).has(stone.attune):
 			errors.append("无效或重复的收招 " + id)
 			continue
@@ -127,15 +127,6 @@ static func outfit(counts: Dictionary) -> Dictionary:
 static func finisher(id: String) -> Dictionary:
 	ensure_loaded()
 	return _moves.get(id, {})
-
-static func stones_for(job: String) -> Array[ItemDef]:
-	ensure_loaded()
-	var stones: Array[ItemDef] = []
-	for id: String in _moves:
-		var item := ItemDB.item(id)
-		if JobDB.owns(job, item.attune):
-			stones.append(item)
-	return stones
 
 static func price(id: String) -> int:
 	ensure_loaded()

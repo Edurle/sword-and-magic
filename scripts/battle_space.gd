@@ -384,7 +384,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
-				if not hitbox.def.path_cast.is_empty():
+				if not hitbox.def.gear_cast.is_empty():
 					attacker.arts.contact(attacker, hitbox.def)
 				# 凝神按这一次判定结算，贯穿、跨帧和满条后继续命中都不再返还。
 				if aim > 0 and not hitbox.aim_paid:

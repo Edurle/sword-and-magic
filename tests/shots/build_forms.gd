@@ -1,14 +1,26 @@
 extends "res://tests/capture_base.gd"
-## 原始职业测试档里的装备和快捷键。点击切换流派，再在苗床用同一套技能命中。
+## 用原始职业测试档里的装备和快捷键，逐件查看，再分别对照同招换装前后。
+func _wear_from_bag(bag: Inventory, id: String) -> void:
+	var ref := _ref_of(bag, id)
+	if ref != null:
+		bag.equip_from(ref)
+	var worn: ItemStack = bag.equipped.get(ItemDB.item(id).slot)
+	if worn == null or worn.def.id != id:
+		push_error("Missing piece " + id)
+
 func _capture_build_forms() -> void:
 	_real_spawns()
 	var dev := Game.dev_mode
 	Game.dev_mode = false
-	for row: Array in [[5, 0, 32, 37], [6, 2, 20, 21], [7, 3, 24, 42], [8, 2, 38, 27]]:
+	for row: Array in [
+		[5, "fault_focus", 32, 37, "searing_ground", "flame_slash"],
+		[6, "orrery_ring", 20, 21, "fire_ball", "rune_lance"],
+		[7, "quiver_focus", 24, 42, "whistling_arrow", "wind_hunt"],
+		[8, "furnace_ring", 38, 27, "flywheel", "steam_bolt"],
+	]:
 		var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/builds/character_%d.json" % row[0]))
 		var save := SaveDB.sanitize(raw)
 		var job: String = save.player["class"]
-		var path := BuildDB.paths(job)[row[1]]
 		Game.new_class = job
 		seed(1730)
 		var main := await _spawn(true)
@@ -19,6 +31,7 @@ func _capture_build_forms() -> void:
 		var bar: CanvasLayer = main.get_node("SkillUI")
 		I18n.set_locale("zh_CN")
 		p.apply_save(save.player)
+		_wear_from_bag(p.inventory, row[1])
 		bar._refresh()
 		var prefix := "133_" + job
 		var away := Vector2(1202, 650)
@@ -26,15 +39,10 @@ func _capture_build_forms() -> void:
 		await _step(165)
 		await _press("toggle_inventory")
 		await _step(6)
-		var panel: BuildPanel = items._builds
-		var at := panel.button(row[1]).get_global_rect().get_center()
-		await _mouse_move(at)
+		await _mouse_move(_slot_center(items, Inventory.Ref.equip(ItemDB.item(row[1]).slot)))
 		await _step(6)
-		if p.arts.path != path:
-			await _mouse_click(at)
-			await _step(6)
-		if p.arts.path != path or not panel.tip.visible:
-			push_error("Missing active build " + path.id)
+		if not items._tooltip.visible:
+			push_error("Missing equipment tooltip " + row[1])
 		await _shot(prefix + "_panel")
 		await _mouse_move(away)
 		await _press("toggle_inventory")
@@ -78,26 +86,25 @@ func _capture_build_forms() -> void:
 		p.magic_crit_rate = -100
 		p.gain_special(20)
 		for i in 2:
-			var id: String = path.moves[i].skill
+			var id: String = row[4 + i]
 			if not p.try_cast(p.skills.slot_of(id)):
 				push_error("Failed to cast " + id)
 			await _step(row[2 + i])
 			await _shot(prefix + ("_first" if i == 0 else "_last"))
 			await _step(70 - row[2 + i])
-		# 同一招、同一站位和视野，只换流派。让附着、扇射、回返和推进的区别能直接对照。
+		# 同一招、同一站位和视野，只更换影响这个招式的那一件。
 		var pair: Array = {
-			"warrioress": ["searing_ground", 0, 3, 36],
-			"sorceress": ["eclipse_pair", 1, 3, 34],
-			"archer": ["whistling_arrow", 0, 3, 21],
-			"steamwright": ["stoke", 1, 3, 32],
+			"warrioress": ["searing_ground", "fault_focus", "fervor_focus", 36],
+			"sorceress": ["eclipse_pair", "orrery_ring", "inkwell_ring", 34],
+			"archer": ["whistling_arrow", "kestrel_focus", "quiver_focus", 21],
+			"steamwright": ["stoke", "furnace_ring", "governor_ring", 32],
 		}[job]
-		for index: int in pair.slice(1, 3):
+		for piece: String in pair.slice(1, 3):
 			await _step(207)
 			p.reset(origin)
 			p.facing = 1
 			p.skills.reset_cooldowns()
-			var choice := BuildDB.paths(job)[index]
-			p.inventory.equip_build(choice)
+			_wear_from_bag(p.inventory, piece)
 			for i in d.room.monsters.size():
 				var m := d.room.monsters[i]
 				m.reset(origin + Vector2([242, 453, 615][i], [0, -62, 35][i]))
@@ -108,9 +115,9 @@ func _capture_build_forms() -> void:
 			p.crit_rate = -100
 			p.magic_crit_rate = -100
 			p.gain_special(20)
-			if p.arts.path != choice or not p.try_cast(p.skills.slot_of(pair[0])):
-				push_error("No comparison for " + choice.id)
+			if p.arts.variant(pair[0]).is_empty() or not p.try_cast(p.skills.slot_of(pair[0])):
+				push_error("No comparison for " + piece)
 			await _step(pair[3])
-			await _shot("133_compare_" + choice.id)
+			await _shot("133_compare_" + piece)
 		await _drop(main)
 	Game.dev_mode = dev

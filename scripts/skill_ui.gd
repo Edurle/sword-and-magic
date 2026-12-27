@@ -1,5 +1,5 @@
 extends CanvasLayer
-## 流派在快捷栏标记 1、2、3，第二招和第三招分别显示有效期。
+## 标出已生效的装备效果及魔法石剩余充能时间。
 ## 技能的界面: 底部的技能栏、增益图标、技能树窗口(K)、提示框、重置确认框。
 ## 数据在玩家的 SkillBook 里; 这里只显示它、调用它的方法。人物能力由 Player 自己按被动技能 / 增益刷新。
 ## 金边绿心菱形标记生效中的装备战技，提示列出来源。单枚纹章预览和实际扣除共用方向。
@@ -231,7 +231,7 @@ func _process(delta: float) -> void:
 		if player.can_link(view.skill):
 			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
 		view.link_state = state
-		view.build_window = player.arts.third_window(player) if view.build_step == 3 else (player.arts.window(player) if view.build_step == 2 else 0.0)
+		view.charge_left = player.arts.charge_window(player) if player.arts.finisher.get("skill") == view.skill.id else 0.0
 		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))
 		view.recovering = player.is_weakened() and view.skill.drive.has("recover")
 		var now := maxi(view.rank, 1)
@@ -463,7 +463,6 @@ func _refresh() -> void:
 	# 拖动: 来源格子变淡, 影子格子跟着鼠标(只能拖技能树里学了的活动技能和技能栏里的格子)
 	var dragging := _drag != null and (_drag.skill != null and (_bar_views.has(_drag) or _draggable(_drag)))
 	for view in _tree.all_slots() + _bar_views:
-		view.build_step = player.arts.step(view.skill.id) if view.skill != null else 0
 		view.attuned = view.skill != null and player.arts.linked(view.skill.id)
 		view.held = dragging and view == _drag
 	_ghost.visible = dragging
@@ -700,24 +699,17 @@ func _show_tooltip(view: SkillSlot) -> void:
 	# 保留连招线索，但不再提示首敌停弹、旧纹章优先或原始升温值。
 	var alternate := player.arts.value(def.id, "pierce") > 0 or player.arts.value(def.id, "newest") > 0 or player.arts.value(def.id, "heat") != 0
 	var summary := def.attuned_desc if alternate and not def.attuned_desc.is_empty() else def.desc
-	var order := player.arts.step(def.id)
-	var variant: Dictionary = player.arts.path.moves[order - 1] if order in [1, 2] else {}
+	var variant := player.arts.variant(def.id)
 	_tt_desc.text = I18n.t(form.get("desc", variant.get("attuned_desc", summary)))
 	if variant.get("pattern") == "return":
 		_tt_desc.text += " " + I18n.t("Each pass deals 72% of base damage.")
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
 	var effects := player.arts.notes(def.id)
-	if order == 3:
-		effects.append(I18n.t("After both build hits, cast within 5s for a single finisher."))
-	elif order > 0:
-		var peer: String = player.arts.path.moves[2 - order].skill
-		var key := book.slot_of(peer)
-		var label := ("[" + SkillDB.slot_key(key) + "] " if key >= 0 else "") + I18n.t(SkillDB.skill(peer).display_name)
-		if order == 1:
-			effects.append(I18n.f("Opener · hit, then land %s within 5s.", [label]))
-		else:
-			effects.append(I18n.f("Follow %s within 5s to refund half its cooldown.", [label]))
+	if player.arts.finisher.get("skill") == def.id:
+		effects.append(I18n.t(GearArts.STONE_HINT))
+	if not variant.is_empty():
+		effects.append(I18n.t(GearArts.ALTER_HINT))
 	_tt_arts.text = "\n".join(effects)
 	_tt_arts.visible = not effects.is_empty()
 	_tt_desc.visible = _tt_desc.text != ""

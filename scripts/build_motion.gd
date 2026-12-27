@@ -15,7 +15,9 @@ var _pulse: AttackDef
 static func apply(first: AttackDef, rule: Dictionary, stamp: Dictionary) -> void:
 	var hits: Array = [first] + first.segments
 	for hit: AttackDef in hits:
-		hit.path_cast = stamp
+		hit.gear_cast = stamp
+	if rule.is_empty():
+		return
 	match rule.pattern:
 		"fan", "return":
 			for shot: AttackDef in hits:

@@ -1,6 +1,6 @@
 class_name Player
 extends Entity
-## 首领房一键拾取与脚边逐件拾取共用入包和记账。流派第三招的安全取消需要前两招已按序命中。
+## 首领房一键拾取与脚边逐件拾取共用入包和记账。装备变招与已充能的魔法石技能共用原招的安全取消点。
 ## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏、技能、等级和经验都归它管(ItemUI / SkillUI / CharacterUI 是界面)。
 ##
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
@@ -1314,7 +1314,7 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		inventory.wear("attack")
 		necklace.landed(self, target, hitbox.def, damage)
 		# 肩撞贴着人起手时刹住，不穿到身后。远处碰到的目标仍会被推着往前。
-		if attack_def == hitbox.def and attack_def.kind == AttackDef.Kind.MELEE and attack_def.follow and not attack_def.path_cast.get("rush", false):
+		if attack_def == hitbox.def and attack_def.kind == AttackDef.Kind.MELEE and attack_def.follow and not attack_def.gear_cast.get("rush", false):
 			if (target.global_position.x - global_position.x) * facing < attack_def.box.end.x:
 				_lunging = false
 		_drink(damage)
@@ -1561,11 +1561,7 @@ func _link_ready(def: SkillDef) -> bool:
 	if is_airborne() or attack_def.skill == "" or attack_time + LINK_WINDOW < attack_def.cancel_from:
 		return false
 	var source := SkillDB.skill(attack_def.skill)
-	# 流派起手也能在原技能的安全取消点接入指定追击。
-	var from_step := arts.step(attack_def.skill)
-	var path_link: bool = (from_step == 1 or (from_step == 2 and arts.third_window(self) > 0.0)) \
-		and arts.step(def.id) == from_step + 1 and attack_def.path_cast.get("generation", -1) == arts.generation()
-	return source != null and (def.id in source.links or path_link) and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
+	return source != null and (def.id in source.links or arts.can_link(attack_def, def.id, self)) and skills.is_learned(source.id) and skills.is_learned(def.id) and _is_ready(def)
 
 ## 快捷栏的接技提示。指令可放栏外技能，按键放的则始终核对原栏位。
 func can_link(def: SkillDef) -> bool:

@@ -158,7 +158,7 @@ func _ready() -> void:
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.countered.connect(_on_countered)
 	game.player.drive_landed.connect(_on_drive_landed)
-	game.player.arts.feedback.connect(_on_build_feedback)
+	game.player.arts.feedback.connect(_on_gear_feedback)
 	game.player.necklace_triggered.connect(func(msg: String) -> void: _show_will_gain(msg, -48))
 	var charge := AxeCharge.new()
 	charge.z_index = 2
@@ -637,7 +637,7 @@ func _on_countered(phase: Player.Phase, amount: float) -> void:
 		text = I18n.f("Counter  ·  Weakness -%s s", [amount_text])
 	_show_will_gain(text)
 
-func _on_build_feedback(text: String) -> void:
+func _on_gear_feedback(text: String) -> void:
 	var p := game.player
 	var screen := game.camera.view_rect()
 	var pos := p.global_position + Vector2(p.facing * 110, -286)

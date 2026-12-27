@@ -150,9 +150,9 @@ func _press_move(p: Player, id: String) -> AttackDef:
 	p.arts.prepare(move, p)
 	return move
 
-func _load_third(p: Player, path: Dictionary) -> void:
-	for rule in path.moves:
-		p.arts.contact(p, _press_move(p, rule.skill))
+func _charge(p: Player) -> void:
+	for id: String in ["rising_slash", "triple_slash"]:
+		p.arts.contact(p, _press_move(p, id))
 
 func _test_hunt_chains() -> void:
 	var dev := Game.dev_mode
@@ -166,20 +166,28 @@ func _test_hunt_chains() -> void:
 		var p := _player(main)
 		p.apply_save(save.player)
 		var inv := p.inventory
-		var paths := BuildDB.paths(job)
+		inv.unequip("support")
+		inv.unequip("ring")
 		for room in ["thunder_ruins", "poison_marsh"]:
 			var id := HuntDB.target(room, job)
 			var rule := HuntDB.finisher(id)
 			inv.add(ItemDB.item(id))
 			_check(inv.equip_from(_ref_of(inv, id)) and p.arts.finisher == rule, "HUNT CHAIN: attuned to " + id)
-			for path in paths:
-				inv.equip_build(path)
+			for pair: Array in [["rising_slash", "triple_slash"], ["triple_slash", "rising_slash"]]:
 				var skill: String = rule.skill
 				var neutral := _press_move(p, skill)
-				p.arts.contact(p, _press_move(p, path.moves[1].skill))
-				var ordered := p.arts.third_window(p) == 0.0 and p.arts.step(skill) == 3 and neutral.path_cast.is_empty()
-				_load_third(p, path)
-				var armed := p.arts.third_window(p) > 0.0 and p.arts.window(p) == 0.0
+				var first := _press_move(p, pair[0])
+				p.arts.contact(p, first)
+				p.arts.contact(p, first)
+				p.arts.contact(p, _press_move(p, pair[0]))
+				var single: bool = p.arts._moves.is_empty() and p.arts.charge_window(p) == 0 and not neutral.gear_cast.get("charged", false)
+				var follow := _press_move(p, pair[1])
+				p.arts.contact(p, follow)
+				var armed := p.arts.charge_window(p) > 0.0 and p.arts.can_link(follow, skill, p)
+				var expiry := p.arts._charged_until
+				p.arts.rebuild(inv, job)
+				p.arts.contact(p, _press_move(p, pair[0]))
+				_check(p.arts._charged_until == expiry and expiry > Engine.get_physics_frames(), "STONE: unrelated casts and bag updates do not consume or extend charge " + id)
 				var third := _press_move(p, skill)
 				var last: AttackDef = third if third.segments.is_empty() else third.segments.back()
 				var changed := last.afterwave == rule
@@ -187,23 +195,38 @@ func _test_hunt_chains() -> void:
 					changed = third.spread > 0 and third.pierce and neutral.spread == 0
 				elif rule.pattern == "return":
 					changed = third.returning and not neutral.returning
-				_check(ordered and armed and changed and not third.path_cast.is_empty() and p.arts.third_window(p) == 0.0
-					and _press_move(p, skill).path_cast.is_empty(), "HUNT CHAIN: one enhanced cast per ordered pair " + path.id + "/" + id)
-			_load_third(p, paths.back())
-			p.arts._third_until = Engine.get_physics_frames()
-			_check(_press_move(p, rule.skill).path_cast.is_empty(), "HUNT CHAIN: deadline expires on " + id)
-			_load_third(p, paths.back())
+				p.arts.contact(p, third)
+				_check(single and armed and changed and third.gear_cast.get("charged", false) and p.arts.charge_window(p) == 0.0
+					and not _press_move(p, skill).gear_cast.get("charged", false) and p.arts._seed.is_empty(), "STONE: one enhanced cast, free order and no other gear " + id)
+			var stale := _press_move(p, "rising_slash")
 			inv.unequip("magic_stone")
-			_check(p.arts.third_window(p) == 0 and p.arts.step(rule.skill) == 0 and p.arts.finisher.is_empty(), "HUNT CHAIN: removing stone resets " + id)
+			inv.equip_from(_ref_of(inv, id))
+			_press_move(p, "triple_slash") # 同房间的新攻击已起手，仍不能让旧弹触发充能。
+			p.arts.contact(p, stale)
+			_check(p.arts._seed.is_empty(), "STONE: no carryover from a projectile cast before a swap " + id)
+			var branch := _press_move(p, "triple_slash")
+			branch.branch = true
+			p.arts.contact(p, branch)
+			_check(p.arts._seed.is_empty(), "STONE: no charge from derived hits " + id)
+			p.arts.contact(p, _press_move(p, "rising_slash"))
+			p.arts._seed_until = Engine.get_physics_frames()
+			p.arts.contact(p, _press_move(p, "triple_slash"))
+			_check(p.arts.charge_window(p) == 0, "STONE: no charge on exact timeout " + id)
+			p.arts.clear_chain()
+			_charge(p)
+			p.arts._charged_until = Engine.get_physics_frames()
+			_check(not _press_move(p, rule.skill).gear_cast.get("charged", false), "STONE: deadline expires on " + id)
+			_charge(p)
+			inv.unequip("magic_stone")
+			_check(p.arts.charge_window(p) == 0 and p.arts.finisher.is_empty(), "STONE: removing stone resets " + id)
 		if job == "warrioress":
-			inv.equip_build(paths[0])
 			inv.equip_from(_ref_of(inv, "war_echo"))
 			for group: String in ["dawn","dusk"]:
 				for piece in ItemDB.item_set(group).items:
 					inv.add(piece)
 					inv.equip_from(_ref_of(inv, piece.id))
 				var active: bool = inv.set_counts().get(group) == 3
-				_load_third(p, paths[0])
+				_charge(p)
 				p.skills.set_cooldown("bell_cleave", 10, 10)
 				p.hp = 1
 				p.mp = 0
@@ -214,9 +237,9 @@ func _test_hunt_chains() -> void:
 				_check(active and is_equal_approx(p.skills.cooldown_left("bell_cleave"), 7.0 if dawn else 10.0)
 					and p.hp == (1 if dawn else 1 + ceili(p.max_hp * 0.06)) and p.mp == (0.0 if dawn else float(ceili(p.max_mp * 0.1))),
 					"HUNT CHAIN: three piece perk exactly once across two segments " + group)
-				_load_third(p, paths[0])
+				_charge(p)
 				inv.unequip("bracelet")
-				_check(p.arts.third_window(p) == 0 and p.arts._armor.is_empty(), "HUNT CHAIN: losing third piece clears bonus " + group)
+				_check(p.arts.charge_window(p) == 0 and p.arts._armor.is_empty(), "HUNT CHAIN: losing third piece clears bonus " + group)
 		await _drop(main)
 	Game.dev_mode = dev
 

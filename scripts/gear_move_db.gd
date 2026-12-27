@@ -1,9 +1,9 @@
-class_name BuildDB
+class_name GearMoveDB
 extends RefCounted
-## data/builds.json 里一组完好的辅助装备 + 戒指对应一种打法。两条 moves 依次为起手、追击。
+## data/gear_moves.json 按单件装备定义技能变化，技能说明与实际判定读取相同规则。
 ## spread / 回旋沿用飞行物，冲刺距离按整招算，art 借用另一技能第一段的画面，不继承其属性。
 ## wave / orbit 的 damage 是相对原招末段的每拍伤害百分比；lift 是挑飞初速，pull 是牵引力度。
-const PATH := "res://data/builds.json"
+const PATH := "res://data/gear_moves.json"
 const RANGES := {
 	"rush": {"distance":[1,320]},
 	"sweep": {"reach":[40,460],"depth":[20,190],"lift":[1,1500]},
@@ -16,7 +16,7 @@ const RANGES := {
 	"return": {"range":[100,1200]},
 }
 const OPTIONAL := {"pull":[0,1300],"lift":[0,1500],"range":[100,1200]}
-static var _paths: Array[Dictionary] = []
+static var _moves := {}
 static var _loaded := false
 static var errors: PackedStringArray = []
 
@@ -24,65 +24,42 @@ static func ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	_parse(JSON.parse_string(FileAccess.get_file_as_string(PATH)))
+	var file := FileAccess.open(PATH, FileAccess.READ)
+	_parse(JSON.parse_string(file.get_as_text()) if file != null else null)
 	for problem in errors:
-		push_warning("BuildDB: " + problem)
+		push_warning("GearMoveDB: " + problem)
 
-static func paths(job: String) -> Array[Dictionary]:
+static func moves(item_id: String) -> Array:
 	ensure_loaded()
-	var result: Array[Dictionary] = []
-	for path in _paths:
-		if JobDB.owns(job, path.job):
-			result.append(path)
-	return result
+	return _moves.get(item_id, [])
 
-static func current(inventory: Inventory, job: String) -> Dictionary:
-	var focus: ItemStack = inventory.equipped.get("support")
-	var ring: ItemStack = inventory.equipped.get("ring")
-	if focus == null or ring == null or focus.is_broken() or ring.is_broken():
-		return {}
-	for path in paths(job):
-		if focus.def.id == path.support and ring.def.id == path.ring:
-			return path
-	return {}
-
+## 同一技能的替代形态必须来自互斥部位，不能让装备遍历顺序决定最终效果。
 static func _parse(raw: Variant) -> void:
-	_paths.clear()
+	_moves.clear()
 	errors.clear()
-	if not raw is Dictionary or raw.size() != 1 or not raw.get("paths") is Array:
-		errors.append("需要 paths 数组")
+	if not raw is Dictionary or raw.size() != 1 or not raw.get("items") is Dictionary:
+		errors.append("需要按装备 id 配置的变招表")
 		return
-	var seen := {}
-	for row: Variant in raw.paths:
-		if not _pair(row):
-			errors.append("无效的装备组合或变招 #%d" % (_paths.size() + errors.size() + 1))
+	var slots := {}
+	for id: String in raw.items:
+		var item := ItemDB.item(id)
+		var rules: Variant = raw.items[id]
+		if item == null or item.attune == "" or item.slot not in ["support","ring"] or not rules is Array or rules.is_empty():
+			errors.append("未知装备或无效变招 " + id)
 			continue
-		var pair: String = row.support + "/" + row.ring
-		if seen.has(row.id) or seen.has(pair):
-			errors.append("重复的流派 " + row.id)
-			continue
-		seen[row.id] = true
-		seen[pair] = true
-		var path: Dictionary = row.duplicate(true)
-		path.job = ItemDB.item(row.support).attune
-		_paths.append(path)
+		var seen := {}
+		var valid := true
+		for rule in rules:
+			if not valid_move(rule, item.attune) or seen.has(rule.skill) or slots.get(rule.skill, item.slot) != item.slot:
+				errors.append("变招不符或部位冲突 " + id)
+				valid = false
+				break
+			seen[rule.skill] = item.slot
+		if valid:
+			slots.merge(seen)
+			_moves[id] = rules.duplicate(true)
 
-static func _pair(row: Variant) -> bool:
-	if not row is Dictionary or row.size() != 5 or not row.get("moves") is Array or row.moves.size() != 2:
-		return false
-	for key in ["id", "name", "support", "ring"]:
-		if not row.get(key) is String or row[key].is_empty():
-			return false
-	var a := ItemDB.item(row.support)
-	var b := ItemDB.item(row.ring)
-	if a == null or b == null or a.slot != "support" or b.slot != "ring" or a.attune == "" or a.attune != b.attune:
-		return false
-	for move in row.moves:
-		if not _valid_move(move, a.attune):
-			return false
-	return row.moves[0].skill != row.moves[1].skill
-
-static func _valid_move(m: Variant, job: String) -> bool:
+static func valid_move(m: Variant, job: String) -> bool:
 	if not m is Dictionary or not m.get("skill") is String or not m.get("desc") is String or m.desc.is_empty() or not m.get("pattern") is String:
 		return false
 	var skill := SkillDB.skill(m.skill)

@@ -119,7 +119,7 @@ func _test_gear_arts() -> void:
 			await _step(18)
 			bag.unequip("ring")
 			await _step(38)
-			_check(front.global_position.x > start.x + 165 and back.global_position.x < start.x + 520 and not p.arts.linked("searing_ground"), "BUILD: deployed fault keeps pulling from both sides after a swap")
+			_check(front.global_position.x > start.x + 165 and back.global_position.x < start.x + 520 and p.arts.value("searing_ground", "pull") == 0 and p.arts.variant("searing_ground").get("pattern") == "basin", "BUILD: deployed fault keeps pulling from both sides after a swap")
 			await _step(160)
 		elif job == "archer":
 			_check(ui.bar_slot(5).resource_hint == "+20", "BUILD: the bow skill bar includes the first-hit bonus")
@@ -140,7 +140,13 @@ func _test_gear_arts() -> void:
 			p.gain_special(20)
 			await _tap("skill_3")
 			await _step(48)
-			_check(hits.size() == 2 and back.hp == back.max_hp and not SkillDB.attack(SkillDB.skill("twin_fang"), 1).pierce, "BUILD: next pair stops at the front enemy, shared definition unchanged")
+			_check(hits.count("twin_fang") == 4 and front.hp < front.max_hp and back.hp < back.max_hp and p.arts.value("twin_fang", "pierce") == 0 and p.arts.variant("twin_fang").get("pattern") == "fan", "GEAR: side arrows still cover nearby lanes after losing set pierce")
+			bag.unequip("ring")
+			stage.call()
+			p.gain_special(20)
+			await _tap("skill_3")
+			await _step(48)
+			_check(hits.size() == 2 and back.hp == back.max_hp and not SkillDB.attack(SkillDB.skill("twin_fang"), 1).pierce, "GEAR: removing the ring restores two non-piercing straight shots")
 		elif job == "steamwright":
 			p.gain_special(70)
 			await _tap("skill_1")
@@ -281,9 +287,12 @@ func _check_tooltips(p: Player, ui: CanvasLayer, kit: Array, group: String) -> v
 			var box: Rect2 = ui._tooltip.get_global_rect()
 			fits = fits and ui._tt_arts.visible and not ui._tt_arts.text.is_empty() and box.position.y >= 0 and box.end.y <= 720 and box.end.x <= 1280
 			var skill := SkillDB.skill(id)
-			if not skill.attuned_desc.is_empty():
-				var original := id == "steam_bolt" and group == "furnace"
-				fits = fits and ui._tt_desc.text.contains(I18n.t(skill.desc if original else skill.attuned_desc))
+			var alternative: String = p.arts.variant(id).get("attuned_desc", "")
+			if not alternative.is_empty():
+				fits = fits and ui._tt_desc.text.contains(I18n.t(alternative))
+			elif not skill.attuned_desc.is_empty():
+				var modified := p.arts.value(id, "pierce") > 0 or p.arts.value(id, "newest") > 0 or p.arts.value(id, "heat") != 0
+				fits = fits and ui._tt_desc.text.contains(I18n.t(skill.attuned_desc if modified else skill.desc))
 			if box.end.y > 720:
 				print("too tall ", id, box)
 	I18n.set_locale(lang)

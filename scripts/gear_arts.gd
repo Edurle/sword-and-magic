@@ -1,20 +1,26 @@
 class_name GearArts
 extends RefCounted
-## 两招依次命中后，职业魔法石开启一次限时收招。第三招和三件套的命中奖励见 data/hunts.json。
+## 单件变招自由衔接。两种变招命中，返还先手冷却。魔法石独立记录任意两种攻击技能的命中。
+## 充能只强化魔法石对应技能的一次出手。换装改变规则或离开房间时作废，不写入存档。
 ## 装备战技只由当前职业与完好装备推导，不写入存档。单件可混搭，全部部件同时在身才加套装战技。
 ## items.json 的 technique 指向同职业主动攻击。kind 决定附加规则，value 是增量，开关写 1。
 ## 数值按技能叠加。施放只改本次攻击实例，不污染技能表、怪物或已经离手的攻击。
 signal feedback(text: String)
 const WINDOW := 5
-var path: Dictionary = {}
+const ALTER_HINT := "Hit unshielded foes with two different altered skills within 5s to refund half the first cooldown."
+const STONE_HINT := "Hit unshielded foes with any two different attack skills within 5s. The stone empowers one cast for 5s."
+var _moves := {}
 var _room: Arena
-var _until := 0
 var _generation := 0
 var _serial := 0
-var _armed := 0
+var _last_hit := 0
+var _first := ""
+var _first_until := 0
+var _seed := ""
+var _seed_until := 0
+var _charged_until := 0
 var _stone := ""
 var _armor: Dictionary = {}
-var _third_until := 0
 var finisher: Dictionary = {}
 var _values := {}
 var _sources := {}
@@ -23,11 +29,17 @@ func rebuild(inventory: Inventory, job: String) -> void:
 	_values.clear()
 	_sources.clear()
 	var counts := {}
+	var moves := {}
 	for worn: ItemStack in inventory.equipped.values():
 		var item := worn.def
 		if item.attune == "" or worn.is_broken() or not JobDB.owns(job, item.attune):
 			continue
 		_add(item.technique, item.display_name, item.desc, item.attune)
+		for rule: Dictionary in GearMoveDB.moves(item.id):
+			moves[rule.skill] = rule
+			if not _sources.has(rule.skill):
+				_sources[rule.skill] = []
+			_sources[rule.skill].append([item.display_name, rule.desc])
 		if item.set_id != "":
 			counts[item.set_id] = counts.get(item.set_id, 0) + 1
 	for id: String in counts:
@@ -39,12 +51,12 @@ func rebuild(inventory: Inventory, job: String) -> void:
 	if stone != null and not stone.is_broken() and not stone.def.attune.is_empty() and JobDB.owns(job, stone.def.attune):
 		id = stone.def.id
 	var armor := HuntDB.outfit(inventory.set_counts())
-	if id != _stone or armor != _armor:
+	if id != _stone or armor != _armor or moves != _moves:
 		clear_chain()
+		_moves = moves
 		_armor = armor
 		_stone = id
 	finisher = HuntDB.finisher(id) if id != "" else {}
-	_set_path(BuildDB.current(inventory, job))
 
 func _add(rule: Dictionary, title: String, text: String, owner: String) -> void:
 	if rule.is_empty():
@@ -55,6 +67,7 @@ func _add(rule: Dictionary, title: String, text: String, owner: String) -> void:
 	for id: String in rule.skills:
 		if not _values.has(id):
 			_values[id] = {}
+		if not _sources.has(id):
 			_sources[id] = []
 		_values[id][rule.kind] = value(id, rule.kind) + rule.value
 		_sources[id].append([title, text])
@@ -148,70 +161,48 @@ func apply(move: AttackDef, raging: bool) -> void:
 		if value(id, "pierce") > 0:
 			segment.pierce = true
 
-## 两个技能按表中顺序命中。一次起手所有判定共用一次机会；换套、读档和换房均不跨过去。
-func _set_path(next: Dictionary) -> void:
-	if next.get("id", "") != path.get("id", ""):
-		clear_chain()
-	path = next
-	for move in path.get("moves", []):
-		if not _sources.has(move.skill):
-			_sources[move.skill] = []
-		_sources[move.skill].append([path.name, move.desc])
+func variant(id: String) -> Dictionary:
+	return _moves.get(id, {})
 
 func clear_chain() -> void:
 	_generation += 1
-	_until = 0
-	_third_until = 0
+	_first = ""
+	_seed = ""
+	_charged_until = 0
 	_room = null
-	_armed = 0
 
-func generation() -> int:
-	return _generation
-
-func step(id: String) -> int:
-	if path.is_empty():
-		return 0
-	if id == path.moves[0].skill:
-		return 1
-	if id == path.moves[1].skill:
-		return 2
-	return 3 if not finisher.is_empty() and id == finisher.skill else 0
-
-func window(player: Player) -> float:
-	if _armed == 0 or not is_instance_valid(_room) or _room != player.arena or player.is_dead():
+func charge_window(player: Player) -> float:
+	if _charged_until == 0 or not is_instance_valid(_room) or _room != player.arena or player.is_dead():
 		return 0.0
-	return clampf(float(_until - Engine.get_physics_frames()) / float(WINDOW * Engine.physics_ticks_per_second), 0.0, 1.0)
+	return clampf(float(_charged_until - Engine.get_physics_frames()) / float(WINDOW * Engine.physics_ticks_per_second), 0.0, 1.0)
 
-## 一次成功的一二连击只蓄一次第三招。消耗发生在起手，不按段数、命中敌人数重复计算。
-func third_window(player: Player) -> float:
-	if _third_until == 0 or player == null or not is_instance_valid(_room) or _room != player.arena or player.is_dead():
-		return 0.0
-	return clampf(float(_third_until - Engine.get_physics_frames()) / float(WINDOW * Engine.physics_ticks_per_second), 0.0, 1.0)
+## 仍由 Player 核对取消点、空中限制、资源与冷却。
+func can_link(move: AttackDef, target: String, player: Player) -> bool:
+	if move.skill == target or move.gear_cast.get("generation", -1) != _generation or _room != player.arena:
+		return false
+	return (_moves.has(move.skill) and _moves.has(target)) or (finisher.get("skill") == target and charge_window(player) > 0.0)
 
-func prepare(move: AttackDef, player: Player = null) -> void:
-	var order := step(move.skill)
-	if order == 3:
-		if third_window(player) > 0.0:
-			_third_until = 0
-			BuildMotion.apply(move, finisher, {"generation": _generation, "serial": _serial, "used": false, "rush": false})
+func prepare(move: AttackDef, player: Player) -> void:
+	if move.skill.is_empty() or move.branch or (finisher.is_empty() and not _moves.has(move.skill)):
 		return
-	if order == 0:
-		return
-	var rule: Dictionary = path.moves[order - 1]
-	if order == 1:
-		_serial += 1
-		_third_until = 0
-		_armed = 0
-	BuildMotion.apply(move, rule, {"generation": _generation, "serial": _serial, "used": false, "rush": rule.pattern == "rush"})
+	if _room != player.arena:
+		clear_chain()
+		_room = player.arena
+	var charged: bool = finisher.get("skill") == move.skill and charge_window(player) > 0.0
+	var rule := finisher if charged else variant(move.skill)
+	if charged:
+		_charged_until = 0
+	_serial += 1
+	var mark := {"generation": _generation, "serial": _serial, "used": false, "rush": rule.get("pattern") == "rush", "charged": charged}
+	BuildMotion.apply(move, rule, mark)
 
-## 由 BattleSpace 在有效命中无盾怪物时调用。后放的起手覆盖旧的；先放的远程追击不能等新起手命中。
+## 同次施放的多段、穿透、折返只计首次有效直击。迟到的旧弹不能再开新一轮。
 func contact(player: Player, move: AttackDef) -> void:
-	var mark := move.path_cast
-	if mark.is_empty() or mark.used or mark.generation != _generation or mark.serial != _serial or player.is_dead():
+	var mark := move.gear_cast
+	if mark.is_empty() or mark.used or mark.generation != _generation or _room != player.arena or player.is_dead() or move.branch:
 		return
 	mark.used = true
-	var order := step(move.skill)
-	if order == 3:
+	if mark.charged:
 		# 只结算这次强化出手的首次有效直击。多段、穿透、折返共用标记，派生地裂不额外结算。
 		if _armor.is_empty():
 			return
@@ -224,22 +215,35 @@ func contact(player: Player, move: AttackDef) -> void:
 			player.restore_hp(ceili(player.max_hp * _armor.hp / 100.0))
 		if _armor.mp > 0:
 			player.mp = minf(player.max_mp, player.mp + ceili(player.max_mp * _armor.mp / 100.0))
-	elif order == 1:
-		_room = player.arena
-		_armed = _serial
-		_until = Engine.get_physics_frames() + WINDOW * Engine.physics_ticks_per_second
-		feedback.emit(I18n.f("%s · %s ready", [I18n.t(path.name), I18n.t(SkillDB.skill(path.moves[1].skill).display_name)]))
-	elif order == 2 and _armed == _serial and window(player) > 0.0:
-		_armed = 0
-		if not finisher.is_empty():
-			_third_until = Engine.get_physics_frames() + WINDOW * Engine.physics_ticks_per_second
-			feedback.emit(I18n.f("3 · %s ready", [I18n.t(SkillDB.skill(finisher.skill).display_name)]))
-		var opener: String = path.moves[0].skill
-		var book := player.skills
-		var total := book.cooldown_total(opener)
-		var left := book.cooldown_left(opener)
-		var cut := minf(left, total * 0.5)
-		if cut > 0.0:
-			book.set_cooldown(opener, total, left - cut)
-			if finisher.is_empty():
-				feedback.emit(I18n.f("%s · %s −%s s", [I18n.t(path.name), I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))
+		return
+	if mark.serial <= _last_hit:
+		return
+	_last_hit = mark.serial
+	var now := Engine.get_physics_frames()
+	var deadline := now + WINDOW * Engine.physics_ticks_per_second
+	var charged := false
+	if not finisher.is_empty() and _charged_until <= now:
+		if _seed_until > now and not _seed.is_empty() and _seed != move.skill:
+			_charged_until = deadline
+			_seed = ""
+			charged = true
+			feedback.emit(I18n.f("%s charged", [I18n.t(ItemDB.item(_stone).display_name)]))
+		else:
+			_seed = move.skill
+			_seed_until = deadline
+	if not _moves.has(move.skill):
+		return
+	if _first.is_empty() or _first == move.skill or _first_until <= now:
+		_first = move.skill
+		_first_until = deadline
+		return
+	var opener := _first
+	_first = ""
+	var book := player.skills
+	var total := book.cooldown_total(opener)
+	var left := book.cooldown_left(opener)
+	var cut := minf(left, total * 0.5)
+	if cut > 0.0:
+		book.set_cooldown(opener, total, left - cut)
+		if not charged:
+			feedback.emit(I18n.f("%s  −%s s", [I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))

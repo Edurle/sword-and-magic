@@ -4,7 +4,6 @@ extends RefCounted
 ## 玩家的物品(纯数据, 不依赖场景节点): 物品栏(按类型分页)、身上的装备、快捷栏。
 ## 由 Player 持有一份; 界面(ItemUI)读它、调用这里的方法移动物品, Player 按身上的装备刷新能力。
 ##
-## equip_build 先确认辅助装备和戒指都能交换，再一次换好两件。同一格物品连同词条、强化一起移动。
 ## equip_delta 只读试穿前后的装备加成之差，与实际装备走同一套统计。不会转移物品或触发信号。
 ## 规则(和 DNF 一样):
 ##   - 物品栏按类型分页, 每一页只放对应类型的物品; 装备槽只放部位相符的装备; 快捷栏只放消耗品
@@ -391,44 +390,6 @@ func equipment_refs(bag_only := false) -> Array[Ref]:
 			out.append(Ref.bag(tab, i))
 	return out
 
-## 同款优先保留已穿的，其次取装备页里第一件完好的。都坏了时保留第一件损坏的供提示框说明。
-func build_piece(id: String) -> Ref:
-	var broken: Ref
-	for ref in equipment_refs():
-		var stack := stack_at(ref)
-		if stack.def.id != id:
-			continue
-		if not stack.is_broken():
-			return ref
-		if broken == null:
-			broken = ref
-	return broken
-
-## 两件来自不同部位。旧件直接回到对应来源格，背包已满也能换。不是逐件 transfer，避免发出半套状态。
-func equip_build(path: Dictionary) -> bool:
-	var swaps: Dictionary[String, Ref] = {}
-	for slot: String in ["support", "ring"]:
-		var src := build_piece(path.get(slot, ""))
-		var next := stack_at(src)
-		var dst := Ref.equip(slot)
-		if next == null or not accepts(dst, next.def) or next.def.level > level or next.is_broken():
-			return false
-		if src.is_same(dst):
-			continue
-		var before := stack_at(dst)
-		if src.container != Ref.BAG or (before != null and not accepts(src, before.def)):
-			return false
-		swaps[slot] = src
-	if swaps.is_empty():
-		return false
-	for slot in swaps:
-		var src := swaps[slot]
-		var dst := Ref.equip(slot)
-		var next := stack_at(src)
-		_put(src, stack_at(dst))
-		_put(dst, next)
-	changed.emit()
-	return true
 
 # ---------------------------------------------------------------- 开局礼包
 ## 按开局礼包(配置 items.json 的 starter)发东西: 穿在身上的、放进物品栏的、放进快捷栏的。
