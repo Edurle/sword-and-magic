@@ -640,7 +640,7 @@ function paint() {
   const chains = [
     ["constellation_chain",constellation], ["riposte_chain",riposte], ["tremor_chain",tremor]
   ];
-  const {artifacts,arts} = forgeArtifacts({
+  const {artifacts,arts,singles} = forgeArtifacts({
     c,dark,light,ivory,gold,brass,copper,steel,iron,leather,ruby,aqua,jade,leaf,amber,violet,navy,
     grad,silk,alloy,group,line,fill,plate,ellipse,clip,gleam,stud,jewel,belt,wing,bottle,flame,star
   });
@@ -700,7 +700,8 @@ function paint() {
   // 每张图集独立编号，插入新图不影响其他图集的纹理种子。
   const sheets={
     loot_forge:page(pieces,6,0), loot_chains:page(chains,3,24),
-    loot_artifacts:page(artifacts,6,100), battle_arts:page(arts,4,200,true)
+    loot_artifacts:page(artifacts,6,100), battle_arts:page(arts,4,200,true),
+    loot_singles:page(singles,4,300)
   };
   return {icons,sheets};
 }

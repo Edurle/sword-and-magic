@@ -4,7 +4,9 @@ extends RefCounted
 ## spread / 回旋沿用飞行物，冲刺距离按整招算，art 借用另一技能第一段的画面，不继承其属性。
 ## wave / orbit 的 damage 是相对原招末段的每拍伤害百分比；lift 是挑飞初速，pull 是牵引力度。
 const PATH := "res://data/gear_moves.json"
+## impact 在首次无盾直击位置引爆一次区域。air_art 指定追空爆震借用的区域视觉。
 const RANGES := {
+	"impact": {"damage":[1,75]},
 	"rush": {"distance":[1,320]},
 	"sweep": {"reach":[40,460],"depth":[20,190],"lift":[1,1500]},
 	"basin": {"scale":[1.0,2.0]},
@@ -16,6 +18,7 @@ const RANGES := {
 	"return": {"range":[100,1200]},
 }
 const OPTIONAL := {"pull":[0,1300],"lift":[0,1500],"range":[100,1200]}
+static var air_art := ""
 static var _moves := {}
 static var _loaded := false
 static var errors: PackedStringArray = []
@@ -35,16 +38,22 @@ static func moves(item_id: String) -> Array:
 
 ## 同一技能的替代形态必须来自互斥部位，不能让装备遍历顺序决定最终效果。
 static func _parse(raw: Variant) -> void:
+	air_art = ""
 	_moves.clear()
 	errors.clear()
-	if not raw is Dictionary or raw.size() != 1 or not raw.get("items") is Dictionary:
+	if not raw is Dictionary or raw.size() != 2 or not raw.get("items") is Dictionary or not raw.get("air_art") is String:
 		errors.append("需要按装备 id 配置的变招表")
 		return
+	var sample := SkillDB.skill(raw.air_art)
+	if sample == null or sample.hits.is_empty() or sample.hits[0].kind != AttackDef.Kind.FIELD or sample.hits[0].get("visual", {}).is_empty():
+		errors.append("无效的追空爆震外观")
+	else:
+		air_art = raw.air_art
 	var slots := {}
 	for id: String in raw.items:
 		var item := ItemDB.item(id)
 		var rules: Variant = raw.items[id]
-		if item == null or item.attune == "" or item.slot not in ["support","ring"] or not rules is Array or rules.is_empty():
+		if item == null or item.attune == "" or item.slot not in ["support","ring","top","belt","earring"] or not rules is Array or rules.is_empty():
 			errors.append("未知装备或无效变招 " + id)
 			continue
 		var seen := {}
@@ -74,7 +83,7 @@ static func valid_move(m: Variant, job: String) -> bool:
 			optional = ["art", "range"]
 		"rush", "sweep":
 			kind = AttackDef.Kind.MELEE
-		"wave":
+		"wave", "impact":
 			optional = ["art", "pull", "lift"]
 			if not m.has("art"):
 				return false
@@ -84,7 +93,7 @@ static func valid_move(m: Variant, job: String) -> bool:
 				optional = ["art", "pull", "lift"]
 			else:
 				required = {"pull":[0,1300]}
-	if m.pattern != "wave" and not (m.pattern == "orbit" and m.has("art")):
+	if m.pattern not in ["wave", "impact"] and not (m.pattern == "orbit" and m.has("art")):
 		for hit in skill.hits:
 			if hit.kind != kind:
 				return false

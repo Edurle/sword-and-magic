@@ -392,5 +392,79 @@ Pick up from bosses. Exchange on the world map. Salvaging a hunt target returns 
 Land the stone-empowered skill to refund 30% of its cooldown once.,魔法石强化技能命中时，返还该招 30% 冷却，每次施放限一次。
 Land the stone-empowered skill to restore 6% HP and 10% MP once.,魔法石强化技能命中时，回复 6% 生命和 10% 法力，每次施放限一次。
 Hit unshielded foes with two different altered skills within 5s to refund half the first cooldown.,5 秒内用两种不同变招击中无盾敌人，返还先手技能一半冷却。
-Hit unshielded foes with any two different attack skills within 5s. The stone empowers one cast for 5s.,5 秒内用任意两种不同攻击技能击中无盾敌人，充能 5 秒，强化一次。
+Hit unshielded foes with any two different attack skills within 5s. One empowered cast. Base charge lasts 5s.,5 秒内用任意两种不同攻击技能击中无盾敌人，基础充能 5 秒，强化一次。
 %s charged,%s 已充能
+Drive forward 212 px behind your shoulder.,贴身推进 212 像素，沿途撞击。
+Carve a trail of three lifting faults.,末击向前震出三道挑空地裂。
+Gatebreaker Jack,叩关战甲
+Shoulder Check grants 8 extra Will.,铁肩靠命中额外获得 8 战意。
+Drag pursuers along with two tremors as you retreat.,后撤时携带两轮牵引地震。
+Launch in a circle on both sides.,重击覆盖前后，震飞身边轻敌。
+Counterweight Belt,沉锚束带
+Parting Cut reduces Fatigue by 1 more second.,折返斩命中额外缩短 1 秒虚弱。
+The first direct hit draws nearby enemies to the landing point.,首次直击在落点引爆聚怪震波。
+Advance 236 px through all three blows.,三连重斩改为随身推进 236 像素。
+Sundial Stud,落日铜钉
+Mountain Fall and Sundering Dusk break 1 extra poise.,断岳和落日分潮末击额外削韧 1 点。
+The blade turns back through the line.,飞刃贯穿后折返，往返各可命中一次。
+Sweep both sides and lift nearby foes.,霜刺横扫前后，挑飞近敌。
+Kite Mantle,鸢羽猎衣
+Flying Blade restores 5 extra Aim on its first clean hit.,飞刃首次命中无盾目标额外回复 5 凝神。
+Carry the snare with you.,风绳改为跟随自身的牵引阵。
+Widen the rain and lift enemies on each volley.,扩大落箭区域，每轮将敌人挑起。
+Reed Lariat,芦索腰封
+Canopy Rain gains 240 pull.,树梢雨获得 240 牵引力。
+"Fire across three lanes, once per target.",三线齐射，同一目标只中一箭。
+The first hit detonates a lifting wind snare.,首次直击在箭着处掀起挑空风阵。
+Split Sun Drop,碎日耳坠
+Sunshaft and Wild Hunt deal 9% more damage.,日隙和百翎贯日伤害提高 9%。
+Push 235 px forward with the piston.,活塞带动肩撞向前扫过 235 像素。
+Vent twice around you and pull foes in.,喷发后环身泄压两次，吸附近敌。
+Relief Valve Coat,排气工装
+Boiler Ram generates 10 extra Heat.,锅炉肩撞额外升温 10 点。
+Scatter welding sparks across three lanes.,分三路发射灼钉，每个目标只中一次。
+Three magnetic blasts close in as you recoil.,后退时三重磁暴由远及近拉回敌群。
+Induction Belt,感应线圈带
+Arc Welder generates 5 less Heat.,电焊枪升温减少 5 点。
+The first hit detonates a magnetic implosion.,第一发命中处引爆内吸磁场。
+Launch enemies on both sides.,活塞从前后同时升起，挑飞周围敌人。
+Hammer Pin,重锤轴钉
+Pressure Cannon and Piston Lift deal 10% more damage.,泄压重炮和冲天活塞伤害提高 10%。
+Leave two lifting stars in front of you.,后退时在身前留下两道挑空星阵。
+The ember returns after piercing the line.,火弹贯穿后折返，往返均可命中。
+Wintertide Robe,冬潮法衣
+Frost Step and Ember Bolt cost 3 less MP.,霜月退和火弹消耗减少 3 MP。
+Leave a stationary storm ahead that draws foes in.,巡星雷改在前方驻留，持续聚怪。
+Expand the impact radius and cast farther ahead.,陨星落点前移，爆炸半径扩大。
+Meridian Sash,星轨绶带
+Falling Sun gains 320 pull.,坠火星获得 320 牵引力。
+Detonate a snaring star at the first enemy hit.,首次命中在目标处绽开引力星阵。
+Carry the singularity with you.,黑洞跟随自身移动并吸附近敌。
+Moon Shard,缺月坠饰
+Moon Eater and Void Rift cost 4 less MP.,蚀月和空间裂缝消耗减少 4 MP。
+Springheel Boots,踏空战靴
+Forward-moving melee skills launch on their last strike.,带前冲的近战技能末击挑空。保留更高的挑空力度。
+Tidal Mantle,潮汐肩铠
+Skill fields and secondary blasts pull toward their centers.,技能区域与衍生震波额外牵引敌人。
+Sky Chime,碎空腕铃
+The first direct skill hit on an airborne foe releases a blast once per cast.,每次施放首次直击浮空敌人时，按该段伤害在目标处追加一次范围爆震。
+Crowd Strider,破围护腿
+Hit two different foes with one skill to refund part of its cooldown once.,同一技能直接击中两个不同敌人，返还该技能部分冷却，每次施放限一次。
+Rush launch,前冲挑空
+Area pull,区域牵引
+Air hit blast,追空爆震伤害
+Two-hit refund,双目标返还冷却
+Field radius,技能区域半径
+Shot range,飞行技能射程
+Air hit MP,追空回复 MP
+Link MP,变招衔接回 MP
+Stone charge (s),魔法石充能时长（秒）
+Rush distance,技能前冲距离
+Extra gear,散件掉落
+Normal %d%% · Boss %d%%,普通 %d%% · 首领 %d%%
+Launch light foes while armored. Generates 30 Heat.,前冲时有霸体，将轻敌撞起。升温 30 点。
+Three pulls travel with the caster.,风绳跟随自己移动，分三次牵引轻敌。
+Three volleys slow enemies for 2s. Move after the first.,每轮箭雨减速 2 秒，第一轮落下后即可移动。
+Apply Hot Rivet to each foe hit. Generates 5 Heat.,命中的敌人受到灼钉。升温 5 点。
+Leave four lightning strikes ahead. Gain one Light sigil.,前方定点雷击四次，获得一枚光纹章。
+Draw nearby enemies into a moving rift.,裂缝随身移动，不断牵引附近的敌人。

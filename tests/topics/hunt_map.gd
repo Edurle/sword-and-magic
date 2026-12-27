@@ -15,6 +15,10 @@ func _loot_matches(map: WorldMapUI, job: String) -> bool:
 		for id in DropDB.provisions(spawn.id):
 			if not expected.has(id):
 				expected.append(id)
+	var named := gear_count if gear_count > 0 else expected.size()
+	var extra := HuntDB.single(dungeon.id, job)
+	if extra != "":
+		expected.append(extra)
 	var ids: Array[String] = []
 	var labels: Array[String] = []
 	for child in map._loot_row.get_children():
@@ -27,7 +31,7 @@ func _loot_matches(map: WorldMapUI, job: String) -> bool:
 		var width := label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
 		if width > label.size.x + 1.0:
 			return false
-	for i in (gear_count if gear_count > 0 else expected.size()):
+	for i in named:
 		if I18n.t(ItemDB.item(expected[i]).display_name) not in labels:
 			return false
 	var rule := I18n.t("Guaranteed") if gear_count == 1 else I18n.t("One at random")
@@ -50,6 +54,13 @@ func _test_hunt_map() -> void:
 	var dungeons := WorldDB.area("sylvana").dungeons
 	game.open_world_map("sylvana")
 	await _step(4)
+	var piece := _loot_slot(map, "gatebreaker")
+	if piece != null:
+		await _mouse_move(piece.get_global_rect().get_center())
+		await _step(6)
+	_check(piece != null and items._tooltip.visible and items._tooltip.scale.x >= 0.84
+		and items._tt_desc.text.contains(I18n.t(GearArts.ALTER_HINT)) and items._tt_price.text.contains("18%"),
+		"HUNT MAP: first hover shows a readable coat, its two variants and the actual boss chance")
 	var axe := _loot_slot(map, "bell_axe")
 	if axe != null:
 		await _mouse_move(axe.get_global_rect().get_center())

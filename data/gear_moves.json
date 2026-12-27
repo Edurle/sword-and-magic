@@ -1,4 +1,5 @@
 {
+	"air_art": "wind_snare",
 	"items": {
 		"fault_focus": [
 			{"skill": "searing_ground", "pattern": "basin", "desc": "The rift covers a wider area.", "scale": 1.39},
@@ -63,6 +64,54 @@
 		"orrery_ring": [
 			{"skill": "eclipse_pair", "pattern": "fan", "desc": "Spread each element across three lanes. Still grants two sigils.", "slope": 0.22},
 			{"skill": "rune_lance", "pattern": "fan", "desc": "Spend one sigil to fan three matching lances.", "slope": 0.24}
+		],
+		"gatebreaker": [
+			{"skill": "shoulder_check", "pattern": "rush", "desc": "Drive forward 212 px behind your shoulder.", "distance": 212},
+			{"skill": "iron_rush", "pattern": "wave", "desc": "Carve a trail of three lifting faults.", "art": "searing_ground", "reach": 110, "step": 144, "beats": 3, "damage": 24, "lift": 590}
+		],
+		"counterweight": [
+			{"skill": "parting_cut", "pattern": "orbit", "desc": "Drag pursuers along with two tremors as you retreat.", "art": "searing_ground", "beats": 2, "damage": 28, "pull": 740},
+			{"skill": "bridge_breaker", "pattern": "sweep", "desc": "Launch in a circle on both sides.", "reach": 322, "depth": 131, "lift": 740}
+		],
+		"sundial_stud": [
+			{"skill": "mountain_fall", "pattern": "impact", "desc": "The first direct hit draws nearby enemies to the landing point.", "art": "searing_ground", "damage": 42, "pull": 800, "lift": 0},
+			{"skill": "sundering_dusk", "pattern": "rush", "desc": "Advance 236 px through all three blows.", "distance": 236}
+		],
+		"kite_coat": [
+			{"skill": "flying_blade", "pattern": "return", "desc": "The blade turns back through the line.", "range": 565},
+			{"skill": "frost_sting", "pattern": "sweep", "desc": "Sweep both sides and lift nearby foes.", "reach": 267, "depth": 125, "lift": 645}
+		],
+		"reed_lariat": [
+			{"skill": "wind_snare", "pattern": "orbit", "desc": "Carry the snare with you.", "pull": 765, "attuned_desc": "Three pulls travel with the caster."},
+			{"skill": "canopy_rain", "pattern": "geyser", "desc": "Widen the rain and lift enemies on each volley.", "scale": 1.36, "lift": 590, "attuned_desc": "Three volleys slow enemies for 2s. Move after the first."}
+		],
+		"sun_disk": [
+			{"skill": "sunshaft", "pattern": "fan", "desc": "Fire across three lanes, once per target.", "slope": 0.27},
+			{"skill": "wild_hunt", "pattern": "impact", "desc": "The first hit detonates a lifting wind snare.", "art": "wind_snare", "damage": 63, "pull": 0, "lift": 730}
+		],
+		"valve_coat": [
+			{"skill": "boiler_ram", "pattern": "rush", "desc": "Push 235 px forward with the piston.", "distance": 235, "attuned_desc": "Launch light foes while armored. Generates 30 Heat."},
+			{"skill": "steam_vent", "pattern": "orbit", "desc": "Vent twice around you and pull foes in.", "art": "magnet_core", "damage": 26, "beats": 2, "pull": 700}
+		],
+		"relay_belt": [
+			{"skill": "arc_welder", "pattern": "fan", "desc": "Scatter welding sparks across three lanes.", "slope": 0.26, "attuned_desc": "Apply Hot Rivet to each foe hit. Generates 5 Heat."},
+			{"skill": "bleed_step", "pattern": "wave", "desc": "Three magnetic blasts close in as you recoil.", "art": "magnet_core", "reach": 545, "step": -188, "beats": 3, "damage": 25, "pull": 1080}
+		],
+		"hammer_pin": [
+			{"skill": "pressure_cannon", "pattern": "impact", "desc": "The first hit detonates a magnetic implosion.", "art": "magnet_core", "damage": 39, "pull": 990, "lift": 0},
+			{"skill": "piston_lift", "pattern": "sweep", "desc": "Launch enemies on both sides.", "reach": 279, "depth": 115, "lift": 1010}
+		],
+		"winter_tide": [
+			{"skill": "frost_step", "pattern": "wave", "desc": "Leave two lifting stars in front of you.", "art": "sigil_burst", "reach": 121, "step": 168, "beats": 2, "damage": 28, "lift": 630},
+			{"skill": "ember_bolt", "pattern": "return", "desc": "The ember returns after piercing the line.", "range": 510}
+		],
+		"meridian_sash": [
+			{"skill": "thunder_orbit", "pattern": "anchor", "desc": "Leave a stationary storm ahead that draws foes in.", "reach": 312, "pull": 810, "attuned_desc": "Leave four lightning strikes ahead. Gain one Light sigil."},
+			{"skill": "falling_sun", "pattern": "basin", "desc": "Expand the impact radius and cast farther ahead.", "scale": 1.34}
+		],
+		"moon_shard": [
+			{"skill": "moon_eater", "pattern": "impact", "desc": "Detonate a snaring star at the first enemy hit.", "art": "sigil_burst", "damage": 36, "pull": 850, "lift": 0},
+			{"skill": "void_rift", "pattern": "orbit", "desc": "Carry the singularity with you.", "pull": 1050, "attuned_desc": "Draw nearby enemies into a moving rift."}
 		]
 	}
 }

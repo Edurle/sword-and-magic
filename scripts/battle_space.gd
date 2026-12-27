@@ -378,14 +378,15 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var shield := target.shield_against(hitbox.def.magic, pierce)
 			# 必须在受击之前读浮空。地面敌人不能靠这一击自己触发返还。
 			var aim := hitbox.def.aim_gain
-			if hitbox.def.air_aim > 0 and target.is_airborne():
+			var was_airborne := target.is_airborne()
+			if hitbox.def.air_aim > 0 and was_airborne:
 				aim += hitbox.def.air_aim
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
 				if not hitbox.def.gear_cast.is_empty():
-					attacker.arts.contact(attacker, hitbox.def)
+					attacker.arts.contact(attacker, hitbox.def, target, was_airborne)
 				# 凝神按这一次判定结算，贯穿、跨帧和满条后继续命中都不再返还。
 				if aim > 0 and not hitbox.aim_paid:
 					hitbox.aim_paid = true

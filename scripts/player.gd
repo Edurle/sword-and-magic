@@ -435,9 +435,9 @@ func _tick_behavior(_delta: float) -> void:
 ## 体力 -> HP MAX 和物理防御, 精神 -> MP MAX 和魔法防御(基础值和除数都在配置里, 见 CharacterDB)。
 ## HP MAX 变多少, 当前 HP 就跟着变多少(穿上有 HP 加成的装备等于回一点血; 脱下来不会低于 1); MP 同理。
 func _refresh_stats() -> void:
-	arts.rebuild(inventory, class_id)
-	necklace.refresh(inventory, class_id)
 	var s := inventory.stat_totals()
+	arts.rebuild(inventory, class_id, s)
+	necklace.refresh(inventory, class_id)
 	_add_stats(s, skills.passive_stats())
 	_add_stats(s, traits.stats())
 	for b in _buffs.values():

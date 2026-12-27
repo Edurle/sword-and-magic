@@ -494,7 +494,7 @@ func _build_loot() -> PanelContainer:
 	face.content_margin_right = 10
 	_loot.add_theme_stylebox_override("panel", face)
 	_loot_row = HBoxContainer.new()
-	_loot_row.add_theme_constant_override("separation", 10)
+	_loot_row.add_theme_constant_override("separation", 6)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 5)
 	_loot.add_child(rows)
@@ -535,6 +535,14 @@ func _refresh_loot() -> void:
 		_loot_caption(I18n.t("Enemy loot"), I18n.t("May drop"), QuestChart.SEA)
 		for id in sources:
 			_add_loot(id, sources[id], gear.is_empty())
+	var piece := HuntDB.single(_dungeon.id, game.player.class_id)
+	if piece != "" and _difficulty != null:
+		var rate := HuntDB.single_rates(_difficulty.index)
+		var title := I18n.t("Extra gear")
+		if sources.is_empty():
+			_loot_caption(title, I18n.f("Boss %d%%", [rate.boss]), WardrobeTrim.LIGHT)
+		var note := I18n.f("Normal %d%% · Elite %d%% · Boss %d%%", [rate.normal, rate.elite, rate.boss]) if _dungeon.elite_rooms > 0 else I18n.f("Normal %d%% · Boss %d%%", [rate.normal, rate.boss])
+		_hunt_item(piece, title, note, _loot_row)
 	_loot.visible = _loot_row.get_child_count() > 0 or _hunt_row.visible
 
 func _loot_caption(title: String, rule: String, tint: Color) -> void:
@@ -545,7 +553,7 @@ func _loot_caption(title: String, rule: String, tint: Color) -> void:
 	UiKit.label(title, tint, 14, caption)
 	UiKit.label(rule, WardrobeTrim.MUTED, 12, caption)
 
-## 第二行单列关卡目标。重选关卡、难度、语言或关窗时确认都作废。
+## 第一行末尾按角色和当前难度展示本关散件与概率，第二行单列关卡目标。重选关卡、难度、语言或关窗时确认都作废。
 func _refresh_hunt() -> void:
 	_hunt_confirm = 0.0
 	_redeem = null
@@ -595,8 +603,8 @@ func _hunt_labels(title: String, detail: String, tint: Color) -> void:
 	UiKit.label(title, tint, 14, box)
 	UiKit.label(detail, WardrobeTrim.MUTED, 12, box)
 
-func _hunt_item(id: String, hint: String, note: String) -> void:
-	var slot := _loot_slot(id, _hunt_row)
+func _hunt_item(id: String, hint: String, note: String, row: HBoxContainer = _hunt_row) -> void:
+	var slot := _loot_slot(id, row)
 	slot.mouse_entered.connect(func() -> void:
 		if items != null and slot.is_visible_in_tree():
 			_showing_loot_tip = true
@@ -636,7 +644,7 @@ func _add_loot(id: String, sources: Array, show_name: bool) -> void:
 	slot.mouse_entered.connect(_show_loot_tip.bind(slot, sources))
 	slot.mouse_exited.connect(_hide_loot_tip)
 	if show_name:
-		var name_label := UiKit.label(I18n.t(def.display_name), ItemDB.rarity_color(def.rarity).lightened(0.3), 14, _loot_row)
+		var name_label := UiKit.label(I18n.t(def.display_name), ItemDB.rarity_color(def.rarity).lightened(0.3), 13, _loot_row)
 		name_label.clip_text = true
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

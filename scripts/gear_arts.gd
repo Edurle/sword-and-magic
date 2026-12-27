@@ -5,10 +5,14 @@ extends RefCounted
 ## 装备战技只由当前职业与完好装备推导，不写入存档。单件可混搭，全部部件同时在身才加套装战技。
 ## items.json 的 technique 指向同职业主动攻击。kind 决定附加规则，value 是增量，开关写 1。
 ## 数值按技能叠加。施放只改本次攻击实例，不污染技能表、怪物或已经离手的攻击。
+## 同次施放的各段共用首次直击、首次追空和第二个不同目标的记录。所有衍生震波都不计入。
 signal feedback(text: String)
+const COMBAT_STATS := ["rush_lift", "field_pull", "air_echo", "pack_cd", "field_size",
+	"shot_range", "air_mp", "link_mp", "stone_time", "rush_distance"]
+var _mods := {}
 const WINDOW := 5
 const ALTER_HINT := "Hit unshielded foes with two different altered skills within 5s to refund half the first cooldown."
-const STONE_HINT := "Hit unshielded foes with any two different attack skills within 5s. The stone empowers one cast for 5s."
+const STONE_HINT := "Hit unshielded foes with any two different attack skills within 5s. One empowered cast. Base charge lasts 5s."
 var _moves := {}
 var _room: Arena
 var _generation := 0
@@ -25,7 +29,13 @@ var finisher: Dictionary = {}
 var _values := {}
 var _sources := {}
 
-func rebuild(inventory: Inventory, job: String) -> void:
+func rebuild(inventory: Inventory, job: String, totals: Dictionary = {}) -> void:
+	if totals.is_empty():
+		totals = inventory.stat_totals()
+	var mods := {}
+	for key: String in COMBAT_STATS:
+		if totals.get(key, 0) > 0:
+			mods[key] = int(totals[key])
 	_values.clear()
 	_sources.clear()
 	var counts := {}
@@ -51,8 +61,9 @@ func rebuild(inventory: Inventory, job: String) -> void:
 	if stone != null and not stone.is_broken() and not stone.def.attune.is_empty() and JobDB.owns(job, stone.def.attune):
 		id = stone.def.id
 	var armor := HuntDB.outfit(inventory.set_counts())
-	if id != _stone or armor != _armor or moves != _moves:
+	if id != _stone or armor != _armor or moves != _moves or mods != _mods:
 		clear_chain()
+		_mods = mods
 		_moves = moves
 		_armor = armor
 		_stone = id
@@ -171,10 +182,13 @@ func clear_chain() -> void:
 	_charged_until = 0
 	_room = null
 
+func charge_duration() -> int:
+	return WINDOW + int(_mods.get("stone_time", 0))
+
 func charge_window(player: Player) -> float:
 	if _charged_until == 0 or not is_instance_valid(_room) or _room != player.arena or player.is_dead():
 		return 0.0
-	return clampf(float(_charged_until - Engine.get_physics_frames()) / float(WINDOW * Engine.physics_ticks_per_second), 0.0, 1.0)
+	return clampf(float(_charged_until - Engine.get_physics_frames()) / float(charge_duration() * Engine.physics_ticks_per_second), 0.0, 1.0)
 
 ## 仍由 Player 核对取消点、空中限制、资源与冷却。
 func can_link(move: AttackDef, target: String, player: Player) -> bool:
@@ -183,7 +197,7 @@ func can_link(move: AttackDef, target: String, player: Player) -> bool:
 	return (_moves.has(move.skill) and _moves.has(target)) or (finisher.get("skill") == target and charge_window(player) > 0.0)
 
 func prepare(move: AttackDef, player: Player) -> void:
-	if move.skill.is_empty() or move.branch or (finisher.is_empty() and not _moves.has(move.skill)):
+	if move.skill.is_empty() or move.branch or (_mods.is_empty() and finisher.is_empty() and not _moves.has(move.skill)):
 		return
 	if _room != player.arena:
 		clear_chain()
@@ -194,12 +208,33 @@ func prepare(move: AttackDef, player: Player) -> void:
 		_charged_until = 0
 	_serial += 1
 	var mark := {"generation": _generation, "serial": _serial, "used": false, "rush": rule.get("pattern") == "rush", "charged": charged}
+	mark.mods = _mods
+	mark.impact = rule if rule.get("pattern") == "impact" else {}
 	BuildMotion.apply(move, rule, mark)
+	BuildMotion.modify(move, _mods)
 
-## 同次施放的多段、穿透、折返只计首次有效直击。迟到的旧弹不能再开新一轮。
-func contact(player: Player, move: AttackDef) -> void:
+## BattleSpace 在结算击飞前取浮空状态，只报告造成伤害的无盾命中。
+func contact(player: Player, move: AttackDef, target: Monster = null, airborne := false) -> void:
 	var mark := move.gear_cast
-	if mark.is_empty() or mark.used or mark.generation != _generation or _room != player.arena or player.is_dead() or move.branch:
+	if mark.is_empty() or mark.generation != _generation or _room != player.arena or player.is_dead() or move.branch:
+		return
+	if target != null:
+		if not mark.used and not mark.impact.is_empty():
+			BuildMotion.impact(player, move, target.global_position, mark.impact)
+		if airborne and not mark.has("air_paid"):
+			mark.air_paid = true
+			if _mods.has("air_mp"):
+				player.mp = minf(player.max_mp, player.mp + _mods.air_mp)
+			if _mods.has("air_echo"):
+				GearMoveDB.ensure_loaded()
+				BuildMotion.impact(player, move, target.global_position, {"art": GearMoveDB.air_art, "damage": _mods.air_echo})
+		if _mods.has("pack_cd") and not mark.has("crowd_paid"):
+			if not mark.has("first_victim"):
+				mark.first_victim = target.get_instance_id()
+			elif mark.first_victim != target.get_instance_id():
+				mark.crowd_paid = true
+				_refund(player.skills, move.skill, _mods.pack_cd)
+	if mark.used:
 		return
 	mark.used = true
 	if mark.charged:
@@ -207,10 +242,7 @@ func contact(player: Player, move: AttackDef) -> void:
 		if _armor.is_empty():
 			return
 		if _armor.cooldown > 0:
-			var total := player.skills.cooldown_total(move.skill)
-			var left := player.skills.cooldown_left(move.skill)
-			if left > 0.0:
-				player.skills.set_cooldown(move.skill, total, maxf(0.0, left - total * _armor.cooldown / 100.0))
+			_refund(player.skills, move.skill, _armor.cooldown)
 		if _armor.hp > 0:
 			player.restore_hp(ceili(player.max_hp * _armor.hp / 100.0))
 		if _armor.mp > 0:
@@ -224,7 +256,7 @@ func contact(player: Player, move: AttackDef) -> void:
 	var charged := false
 	if not finisher.is_empty() and _charged_until <= now:
 		if _seed_until > now and not _seed.is_empty() and _seed != move.skill:
-			_charged_until = deadline
+			_charged_until = now + charge_duration() * Engine.physics_ticks_per_second
 			_seed = ""
 			charged = true
 			feedback.emit(I18n.f("%s charged", [I18n.t(ItemDB.item(_stone).display_name)]))
@@ -239,11 +271,16 @@ func contact(player: Player, move: AttackDef) -> void:
 		return
 	var opener := _first
 	_first = ""
-	var book := player.skills
-	var total := book.cooldown_total(opener)
-	var left := book.cooldown_left(opener)
-	var cut := minf(left, total * 0.5)
+	if _mods.has("link_mp"):
+		player.mp = minf(player.max_mp, player.mp + _mods.link_mp)
+	var cut := _refund(player.skills, opener, 50)
+	if cut > 0.0 and not charged:
+		feedback.emit(I18n.f("%s  −%s s", [I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))
+
+func _refund(book: SkillBook, skill: String, percent: float) -> float:
+	var total := book.cooldown_total(skill)
+	var left := book.cooldown_left(skill)
+	var cut := minf(left, total * percent / 100.0)
 	if cut > 0.0:
-		book.set_cooldown(opener, total, left - cut)
-		if not charged:
-			feedback.emit(I18n.f("%s  −%s s", [I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))
+		book.set_cooldown(skill, total, left - cut)
+	return cut

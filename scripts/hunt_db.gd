@@ -3,6 +3,8 @@ extends RefCounted
 ## data/hunts.json：每档难度的 rates 给出首领、精英、珍品独立掉率（百分数）和纹章数量。
 ## regions 用 tables 映射本区套用战斗模板的怪物，targets 逐关填装备或按本职业解析的魔法石组名。
 ## stones 沿用 GearMoveDB 的变招语法，outfits 是穿齐套装时魔法石强化技能的命中奖励（上限百分数）。
+## singles.groups 按部位分池，同池每职业一件或通用一件。区域 singles 指明各关卡独立掉落的池。
+## singles.rates 逐难度列出普通、精英、首领概率，独立于保底、定向装备与区域补给。
 const PATH := "res://data/hunts.json"
 const SEAL := "hunt_seal"
 static var errors: PackedStringArray = []
@@ -10,6 +12,8 @@ static var _loaded := false
 static var _rooms := {}
 static var _moves := {}
 static var _groups := {}
+static var _singles := {}
+static var _single_rates: Array = []
 static var _prices := {}
 static var _outfits := {}
 static var _rates: Array = []
@@ -42,11 +46,13 @@ static func _parse(raw: Variant) -> void:
 	_rooms.clear()
 	_moves.clear()
 	_groups.clear()
+	_singles.clear()
+	_single_rates = []
 	_prices.clear()
 	_outfits.clear()
 	_rates.clear()
 	errors.clear()
-	if not _exact(raw, ["prices","rates","supplies","outfits","stones","regions"]) or not raw.rates is Array \
+	if not _exact(raw, ["prices","rates","supplies","outfits","stones","regions","singles"]) or not raw.rates is Array \
 			or raw.rates.size() != WorldDB.difficulty_count() or not _item(SEAL, ItemDef.Type.MATERIAL) \
 			or not _numbers(raw.prices, ["stone","armor"], 2) or not _numbers(raw.supplies, ["normal","elite","boss"]) \
 			or not raw.stones is Dictionary or not raw.regions is Dictionary or not raw.outfits is Dictionary:
@@ -83,11 +89,13 @@ static func _parse(raw: Variant) -> void:
 		_groups[group][stone.attune] = id
 		_moves[id] = move
 		_prices[id] = int(raw.prices.stone)
+	_parse_singles(raw.singles)
 	for id: String in raw.regions:
 		var region: Variant = raw.regions[id]
-		if not _exact(region, ["supply","relic","tables","targets"]) or WorldDB.area(id) == null \
+		if not _exact(region, ["supply","relic","tables","targets","singles"]) or WorldDB.area(id) == null \
 				or not _item(region.supply, ItemDef.Type.CONSUMABLE) or not _item(region.relic, ItemDef.Type.EQUIPMENT) \
-				or not region.targets is Dictionary or not region.tables is Dictionary:
+				or not region.targets is Dictionary or not region.tables is Dictionary \
+				or not _exact(region.singles, region.targets.keys()):
 			errors.append("未知区域或掉落模板 " + id)
 			continue
 		var tables := {}
@@ -107,7 +115,47 @@ static func _parse(raw: Variant) -> void:
 					errors.append("无效的定向奖励 " + room)
 					continue
 				_prices[key] = int(raw.prices.armor)
-			_rooms[room] = {"target": key, "tables": tables, "supply": region.supply, "relic": region.relic}
+			var pool: Variant = region.singles[room]
+			if not pool is String or not _singles.has(pool):
+				errors.append("无效散件池 " + room)
+				pool = ""
+			_rooms[room] = {"single": pool, "target": key, "tables": tables, "supply": region.supply, "relic": region.relic}
+
+static func _parse_singles(raw: Variant) -> void:
+	if not _exact(raw, ["groups", "rates"]) or not raw.groups is Dictionary or not raw.rates is Array or raw.rates.size() != _rates.size():
+		errors.append("散件部位或难度档位错误")
+		return
+	for row in raw.rates:
+		if not _numbers(row, ["normal", "elite", "boss"]):
+			errors.append("散件概率错误")
+			return
+	_single_rates = raw.rates.duplicate()
+	for slot: String in raw.groups:
+		var ids: Variant = raw.groups[slot]
+		var pool := {}
+		if ids is Array:
+			for id in ids:
+				if not _item(id, ItemDef.Type.EQUIPMENT):
+					break
+				var item := ItemDB.item(id)
+				if item.slot != slot or item.monster_drop or not item.set_id.is_empty() or pool.has(item.attune):
+					break
+				pool[item.attune] = id
+		if not ids is Array or pool.is_empty() or pool.size() != ids.size() or (pool.has("") and pool.size() != 1):
+			errors.append("无效或重复的散件 " + slot)
+			continue
+		_singles[slot] = pool
+
+static func single(room: String, job: String) -> String:
+	var pool: Dictionary = _singles.get(room_info(room).get("single", ""), {})
+	for owner: String in pool:
+		if JobDB.owns(job, owner):
+			return pool[owner]
+	return ""
+
+static func single_rates(tier: int) -> Dictionary:
+	ensure_loaded()
+	return _single_rates[clampi(tier, 0, _single_rates.size() - 1)] if not _single_rates.is_empty() else {}
 
 static func rates(tier: int) -> Dictionary:
 	ensure_loaded()
@@ -185,4 +233,9 @@ static func roll(room: String, job: String, rank: int, difficulty: GameData.Diff
 			result.append(gear(id, rng, tier))
 	if _hit(_supplies.boss if boss else (_supplies.elite if elite else _supplies.normal), rng):
 		result.append(ItemStack.new(ItemDB.item(info.supply)))
+	var piece := single(room, job)
+	if piece != "":
+		var odds := single_rates(tier)
+		if _hit(odds.boss if boss else (odds.elite if elite else odds.normal), rng):
+			result.append(gear(piece, rng, tier))
 	return result

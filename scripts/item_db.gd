@@ -94,7 +94,19 @@ const SPINE_LOOK_KEYS := ["slot", "attachment", "skin"]
 ## hp_regen / mp_regen 是 HP / MP 恢复量的加成(%, 和 DNF 的 HP恢复量 +15% 一样): 每秒的自然回复按它放大(见 Player._refresh_stats)
 ## cdr / cd_recovery 是冷却缩减 / 冷却恢复速度(任务 67, 和 DNF 一样的两种词条, %): 技能的冷却 x (1 - cdr / 100) / (1 + cd_recovery / 100),
 ## 两种合起来最多缩掉 combat.cooldown.max_reduction%(配置里 70); 减益写负的让冷却变长(见 SkillBook.cooldown_scale_of)。只管技能, 消耗品自己的冷却不吃
+## rush_lift 至 rush_distance 是装备战斗词条，由 GearArts 从完好装备总值读取。
 const STAT_INFO := {
+	"rush_lift": {"name": "Rush launch", "kind": "int"},
+	"field_pull": {"name": "Area pull", "kind": "int"},
+	"air_echo": {"name": "Air hit blast", "kind": "pct"},
+	"pack_cd": {"name": "Two-hit refund", "kind": "pct"},
+	"field_size": {"name": "Field radius", "kind": "pct"},
+	"shot_range": {"name": "Shot range", "kind": "pct"},
+	"air_mp": {"name": "Air hit MP", "kind": "int"},
+	"link_mp": {"name": "Link MP", "kind": "int"},
+	"stone_time": {"name": "Stone charge (s)", "kind": "int"},
+	"rush_distance": {"name": "Rush distance", "kind": "pct"},
+
 	"atk": {"name": "Physical Attack", "kind": "int"},
 	"matk": {"name": "Magic Attack", "kind": "int"},
 	"ignore_atk": {"name": "Physical Attack (Ignore Defense)", "kind": "int"},

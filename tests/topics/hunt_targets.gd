@@ -76,7 +76,7 @@ func _test_hunt_tables() -> void:
 							good = good and rank == Monster.Rank.BOSS and not stack.affixes.is_empty()
 							counts[2] += 1
 						_:
-							good = good and stack.def.id == "grove_tea"
+							good = good and stack.def.id in ["grove_tea", "tidal_mantle"]
 				good = good and seals == (tier + 1 if rank == Monster.Rank.BOSS else 0)
 		_check(good and absi(counts[0] - [15,21,30,40][tier]*12) < 50 and absi(counts[1] - [3,5,7,9][tier]*12) < 34
 			and absi(counts[2] - [4,6,9,12][tier]*12) < 38, "HUNT TABLES: boss, elite and relic rolls at tier %d %s" % [tier, counts])
@@ -293,3 +293,170 @@ func _test_hunt_claim() -> void:
 		and inv.gold == gold + amount and game.run.loot_count("hunt_seal") == 1 and is_instance_valid(own) and room.ground_items() == [own], "HUNT CLAIM: repeat completes only the uncollected part with no duplicates")
 	await _drop(main)
 	Game.dev_mode = dev
+
+## 独立掉落只在有本关掉落表的怪物身上生效，干净穿戴后即可改变技能。
+func _test_single_drops() -> void:
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(HuntDB.PATH))
+	HuntDB.ensure_loaded()
+	var bad := raw.duplicate(true)
+	bad.singles.groups.top.append("gatebreaker")
+	bad.singles.groups.belt = ["kite_coat"]
+	HuntDB._parse(bad)
+	_check(not HuntDB.errors.is_empty() and HuntDB.single("forest_trail", "archer").is_empty() and HuntDB.single("elder_canopy", "archer").is_empty(), "SINGLE: reject duplicate jobs and wrong slots")
+	bad = raw.duplicate(true)
+	bad.singles.rates[1].elite = 101
+	HuntDB._parse(bad)
+	_check(not HuntDB.errors.is_empty() and HuntDB.single_rates(1).is_empty(), "SINGLE: invalid rates disable the independent pool")
+	HuntDB._parse(raw)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 163
+	var found := {}
+	var affixes := {}
+	for area in WorldDB.areas():
+		for job: String in ["warrioress", "archer", "sorceress", "steamwright"]:
+			var slots := {}
+			var ok := true
+			for d in area.dungeons:
+				var id := HuntDB.single(d.id, job)
+				var def := ItemDB.item(id)
+				if def == null:
+					ok = false
+					continue
+				slots[def.slot] = true
+				found[id] = true
+				var piece := HuntDB.gear(id, rng, 3)
+				var saved := ItemStack.from_save(piece.to_save())
+				ok = ok and not def.monster_drop and def.set_id.is_empty() and JobDB.owns(job, def.attune) and RealmArt.item_icon(def) != null
+				ok = ok and piece.affixes.size() >= 2 and saved.to_save() == piece.to_save()
+				for line in piece.affixes:
+					affixes[line.id] = true
+			_check(ok and slots.size() == 7, "SINGLE: real drops, all slots and class ownership in " + area.id + "/" + job)
+	_check(found.size() == 16 and HuntDB.single("forest_trail", "hawk_eye") == "kite_coat" and HuntDB.single("forest_trail", "missing").is_empty(), "SINGLE: all sixteen pieces reachable, subclasses inherit their own gear")
+	for i in 20:
+		for line in HuntDB.gear("war_echo", rng).affixes:
+			affixes[line.id] = true
+	_check(affixes.has_all(["afterglow", "long_stride", "wide_current", "far_sight", "high_tide", "cadence"]), "SINGLE: all six affixes can actually roll")
+	for tier in 4:
+		var rates := HuntDB.single_rates(tier)
+		for rank: int in [Monster.Rank.NORMAL, Monster.Rank.ELITE, Monster.Rank.BOSS]:
+			var n := 0
+			for trial in 1200:
+				for stack in HuntDB.roll("forest_trail", "archer", rank, WorldDB.difficulty(tier), rng):
+					if stack.def.id == "kite_coat":
+						n += 1
+			var odds: int = [rates.normal, rates.elite, rates.boss][[Monster.Rank.NORMAL, Monster.Rank.ELITE, Monster.Rank.BOSS].find(rank)]
+			_check(n > 0 and absf(n - odds * 12.0) < 4.5 * sqrt(odds * 12.0 * (1.0 - odds / 100.0)), "SINGLE: independent odds match the map %d/%d = %d" % [tier, rank, n])
+	Game.new_class = "warrioress"
+	var main := await _spawn_main()
+	await _clear_field(main)
+	var p := _player(main)
+	p.level = 6
+	var certain := raw.duplicate(true)
+	certain.singles.rates[0].normal = 100
+	HuntDB._parse(certain)
+	var original := _spawn_monster(main, "slime", Vector2(728, 434))
+	original.hunt_dungeon = "forest_trail"
+	original.die()
+	var silent := _spawn_monster(main, "slime", Vector2(864, 434))
+	silent.hunt_dungeon = "forest_trail"
+	silent.drop_table = ""
+	silent.die()
+	HuntDB._parse(raw)
+	var loot: Array[ItemStack] = []
+	for drop in _ground(_room(main).world):
+		if drop.stack.def.id == "gatebreaker":
+			loot.append(drop.stack)
+	_check(loot.size() == 1 and loot[0].affixes.size() == 2, "SINGLE: normal monster drops one real class item, disabled table drops nothing")
+	await _drop(main)
+
+func _wear_single(p: Player, id: String, lines: Array = []) -> void:
+	var stack := ItemStack.new(ItemDB.item(id))
+	for line in lines:
+		stack.affixes.append({"id": line[0], "value": line[1], "locked": false})
+	p.inventory.add_stack(stack)
+	_check(p.inventory.equip_from(_ref_of(p.inventory, id)), "SINGLE: equipped " + id)
+
+func _test_single_links() -> void:
+	Game.new_class = "warrioress"
+	var main := await _spawn_main()
+	await _clear_field(main)
+	var p := _player(main)
+	p.level = 6
+	var bag := p.inventory
+	var start := _at(main, Vector2(484, 441))
+	p.reset(start)
+	p.facing = 1
+	p.accuracy = 100
+	_wear_single(p, "gatebreaker")
+	_wear_single(p, "launch_boots", [["long_stride",10]])
+	_wear_single(p, "tidal_mantle", [["wide_current",10]])
+	_wear_single(p, "sky_chime", [["high_tide",4]])
+	_wear_single(p, "crowd_stride", [["cadence",5]])
+	_wear_single(p, "war_echo", [["afterglow",2]])
+	var rush := _press_move(p, "shoulder_check")
+	_check(is_equal_approx(rush.lunge * (rush.active_to - rush.active_from), 233.2) and rush.launch == 665, "SINGLE: rush shape, distance and boot launcher stack on the actual attack")
+	var field := _press_move(p, "searing_ground")
+	var original := SkillDB.attack(SkillDB.skill("searing_ground"), 1)
+	_check(field.radius.is_equal_approx(original.radius * 1.1) and field.pull == original.pull + 360 and field.visual != original.visual, "SINGLE: field appearance, pull and collision radius scale together")
+	var first := _spawn_monster(main, "slime", Vector2(600, 441))
+	var next := _spawn_monster(main, "slime", Vector2(670, 441))
+	first.max_hp = 5000
+	next.max_hp = 5000
+	first.reset(start + Vector2(116, 0))
+	next.reset(start + Vector2(186, 0))
+	p.mp = 4
+	p.skills.set_cooldown(rush.skill, 10, 10)
+	p.arts.contact(p, rush, first)
+	p.arts.contact(p, rush, first)
+	_check(p.skills.cooldown_left(rush.skill) == 10.0 and p.mp == 4, "SINGLE: repeated hits against the same foe pay nothing")
+	p.arts.contact(p, rush, next, true)
+	p.arts.contact(p, rush, next, true)
+	_check(is_equal_approx(p.skills.cooldown_left(rush.skill), 8.2) and p.mp == 8, "SINGLE: second victim and airborne rewards paid once")
+	p.arts.contact(p, _press_move(p, "iron_rush"), first)
+	_check(is_equal_approx(p.skills.cooldown_left(rush.skill), 3.2) and p.mp == 13 and p.arts.charge_duration() == 7 and p.arts.charge_window(p) == 1.0, "SINGLE: crowd refund, variant refund, mana and longer stone charge coexist")
+	var battle: BattleSpace = main.get_node("Battle")
+	var pulses: Array[Hitbox] = []
+	battle.hit_landed.connect(func(a: Entity, _m: Entity, h: Hitbox, _d: int) -> void:
+		if a == p and h.def.branch:
+			pulses.append(h))
+	await _step(4)
+	var pulse := pulses[0] if not pulses.is_empty() else null
+	_check(pulse != null and pulse.def.gear_cast.is_empty() and pulse.def.pull == 360 and pulse.def.radius.is_equal_approx(Vector2(176, 86) * 1.1)
+		and pulse.def.damage == maxi(1, roundi(rush.damage * 0.42)) and pulses.size() == 2 and pulses[0] == pulses[1], "SINGLE: air burst inherits field boosts, hits both once and cannot trigger itself")
+	var old := _press_move(p, "iron_rush")
+	bag.unequip("shoes")
+	var clean := _press_move(p, "shoulder_check")
+	p.arts.contact(p, old, first, true)
+	_check(clean.launch == SkillDB.attack(SkillDB.skill(clean.skill), 1).launch and not old.gear_cast.used and rush.launch == 665, "SINGLE: old hit keeps shape but cannot borrow new effects after a swap")
+	var worn: ItemStack = bag.equipped.top
+	worn.durability = 0
+	bag.changed.emit()
+	_check(p.arts.variant("shoulder_check").is_empty(), "SINGLE: broken coat loses both its variants")
+	await _drop(main)
+	Game.new_class = "archer"
+	main = await _spawn_main()
+	await _clear_field(main)
+	p = _player(main)
+	p.level = 6
+	_wear_single(p, "kite_coat", [["far_sight", 10]])
+	_wear_single(p, "sun_disk")
+	var shot := _press_move(p, "flying_blade")
+	_check(shot.returning and is_equal_approx(shot.range, 621.5), "SINGLE: range affix extends the new return point")
+	p.reset(_at(main, Vector2(484,441)))
+	p.facing = 1
+	p.accuracy = 100
+	var enemy := _spawn_monster(main, "slime", Vector2(780,441))
+	enemy.max_hp = 6000
+	enemy.reset(enemy.global_position)
+	p.skills.learn_free("wild_hunt", 6)
+	p.skills.set_slot(0, "wild_hunt")
+	p.gain_special(100)
+	var blasts: Array[Hitbox] = []
+	battle = main.get_node("Battle")
+	battle.hit_landed.connect(func(a: Entity, _m: Entity, h: Hitbox, _d: int) -> void:
+		if a == p and h.def.branch:
+			blasts.append(h))
+	var cast := p.try_cast(0)
+	await _step(65)
+	_check(cast and blasts.size() == 1 and blasts[0].def.launch == 730 and blasts[0].def.gear_cast.is_empty(), "SINGLE: real three-shot skill creates just one lifting blast on first direct hit")
+	await _drop(main)

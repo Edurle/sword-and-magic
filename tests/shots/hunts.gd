@@ -105,4 +105,40 @@ func _capture_hunts() -> void:
 		push_error("Pending loot was not claimed")
 	await _shot("161_claim")
 	await _drop(main)
+	# 单独开一个空档，现有槽位不受影响。展示实际从关卡池中生成的单件物品和词条。
+	Game.new_class = "warrioress"
+	main = await _spawn(true)
+	game = _game(main)
+	p = game.player
+	p.level = 6
+	bag = p.inventory
+	items = main.get_node("ItemUI")
+	map = main.get_node("WorldMapUI")
+	(main.get_node("Battle") as BattleSpace).debug_draw = false
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 163
+	for room in WorldDB.area("sylvana").dungeons:
+		var piece := HuntDB.single(room.id, p.class_id)
+		if piece.is_empty():
+			push_error("No single in " + room.id)
+			return
+		bag.add_stack(HuntDB.gear(piece, rng, 2))
+	await _mouse_away()
+	await _step(165)
+	game.open_world_map("sylvana")
+	map._select_dungeon(WorldDB.dungeon("forest_trail"))
+	await _step(9)
+	await _mouse_move(map._loot_row.get_child(-1).get_global_rect().get_center())
+	await _step(6)
+	await _shot("163_source")
+	map.close()
+	await _press("toggle_inventory")
+	await _step(6)
+	await _mouse_move(_slot_center(items, _ref_of(bag, "gatebreaker")))
+	await _step(6)
+	await _shot("163_coat")
+	await _mouse_move(_slot_center(items, _ref_of(bag, "sky_chime")))
+	await _step(6)
+	await _shot("163_chime")
+	await _drop(main)
 	Game.dev_mode = dev

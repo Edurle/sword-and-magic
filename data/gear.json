@@ -98,7 +98,13 @@
 			{ "id": "gale", "stat": "move_speed", "min": 1, "max": 3, "weight": 6, "slots": [ "shoes", "belt", "title" ] },
 			{ "id": "ember", "stat": "el_fire", "min": 3, "max": 9, "per_level": 1, "weight": 4, "slots": [ "weapon", "necklace", "ring", "magic_stone" ] },
 			{ "id": "frost", "stat": "res_ice", "min": 3, "max": 9, "weight": 4, "slots": [ "top", "bottom", "shoulder", "bracelet" ] },
-			{ "id": "haste", "stat": "attack_speed", "min": 1, "max": 2, "weight": 5, "rarities": [ "epic", "legendary" ] }
+			{ "id": "haste", "stat": "attack_speed", "min": 1, "max": 2, "weight": 5, "rarities": [ "epic", "legendary" ] },
+			{"id": "wide_current", "stat": "field_size", "min": 6, "max": 12, "weight": 16, "slots": ["shoulder", "belt", "top", "magic_stone"], "rarities": ["unique", "epic", "legendary"]},
+			{"id": "far_sight", "stat": "shot_range", "min": 8, "max": 16, "weight": 16, "slots": ["earring", "top", "support"], "rarities": ["unique", "epic", "legendary"]},
+			{"id": "high_tide", "stat": "air_mp", "min": 2, "max": 5, "weight": 14, "slots": ["earring", "shoes", "bracelet"], "rarities": ["unique", "epic", "legendary"]},
+			{"id": "cadence", "stat": "link_mp", "min": 3, "max": 7, "weight": 16, "slots": ["support", "belt", "bottom"], "rarities": ["unique", "epic", "legendary"]},
+			{"id": "afterglow", "stat": "stone_time", "min": 1, "max": 3, "weight": 40, "slots": ["magic_stone"], "rarities": ["unique", "epic", "legendary"]},
+			{"id": "long_stride", "stat": "rush_distance", "min": 6, "max": 12, "weight": 16, "slots": ["shoes", "bottom", "shoulder"], "rarities": ["unique", "epic", "legendary"]}
 		],
 		"reroll": {
 			"gold": { "base": 40, "per_level": 15 },

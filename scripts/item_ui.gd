@@ -177,8 +177,8 @@ func _process(_delta: float) -> void:
 		var s := inventory.quick[i]
 		_quick_views[i].cooldown = inventory.cooldown_left(s.def.id) if s != null else 0.0
 	if _tooltip.visible:
-		# 新建的套装说明要等容器分配行宽才知道高度。换行收敛后收回多余空间，再按视口缩放。
-		if _tt_set.visible and _tooltip.size.y > _tooltip.get_combined_minimum_size().y + 1.0:
+		# 地图、商店和背包的说明行都要等容器分配行宽。换行收敛后收回多余空间，再按视口缩放。
+		if _tooltip.size.y > _tooltip.get_combined_minimum_size().y + 1.0:
 			_tooltip.reset_size()
 		_place_tooltip()
 

@@ -3,7 +3,7 @@ extends "res://tests/harness.gd"
 func _test_build_rules() -> void:
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GearMoveDB.PATH))
 	GearMoveDB.ensure_loaded()
-	_check(GearMoveDB.errors.is_empty() and GearMoveDB._moves.size() == 16, "GEAR: all sixteen independent pieces registered")
+	_check(GearMoveDB.errors.is_empty() and GearMoveDB._moves.size() == 28, "GEAR: all twenty-eight independent pieces registered")
 	var bad := raw.duplicate(true)
 	var rows: Dictionary = bad.items
 	rows.fault_focus[0].scale = 99
@@ -16,7 +16,7 @@ func _test_build_rules() -> void:
 	rows.governor_focus = []
 	rows.fervor_ring[0].beats = 2.1
 	GearMoveDB._parse(bad)
-	_check(GearMoveDB.errors.size() == 9 and GearMoveDB._moves.size() == 7, "GEAR: limits, job, keys, kind, repeats, donor, ambiguous slot, empty list and fractional beats")
+	_check(GearMoveDB.errors.size() == 9 and GearMoveDB._moves.size() == 19, "GEAR: limits, job, keys, kind, repeats, donor, ambiguous slot, empty list and fractional beats")
 	GearMoveDB._parse(raw)
 	Game.new_class = "warrioress"
 	var main := await _spawn_main()
@@ -40,6 +40,8 @@ func _test_build_rules() -> void:
 			for hit: AttackDef in all_hits:
 				good = good and is_same(hit.gear_cast, move.gear_cast)
 			match m.pattern:
+				"impact":
+					good = good and move.gear_cast.impact == m and move.afterwave.is_empty()
 				"fan":
 					good = good and all_hits.all(func(h: AttackDef) -> bool: return is_equal_approx(h.spread, m.slope)) and base.spread == 0
 				"return":
@@ -55,7 +57,7 @@ func _test_build_rules() -> void:
 				"anchor":
 					good = good and not move.follow and move.pull == m.pull and move.reach == m.reach
 				"basin", "geyser":
-					good = good and move.radius.x > base.radius.x and move.radius.y > base.radius.y and move.visual != base.visual
+					good = good and move.radius.x > base.radius.x and move.radius.y > base.radius.y and (move.visual != base.visual or move.fx != base.fx)
 					good = good and (move.launch == m.lift if m.pattern == "geyser" else move.reach > base.reach)
 				"orbit", "wave":
 					if m.has("art"):

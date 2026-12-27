@@ -2,6 +2,7 @@ class_name BuildMotion
 extends Node
 ## 只改本次施放创建的攻击实例。位移、飞行轨迹、近身判定与触发的震波都沿用战斗系统。
 ## 额外地裂按出手点和朝向逐跳延伸。离场、死亡或离开原房间即停，途中换装不改已发出的效果。
+## 先确定技能形态，再按出手时的词条快照修改射程、区域、前冲。衍生区域不再触发装备。
 const WAVE_GAP := 0.15
 const ORBIT_GAP := 0.36
 var _caster: Player
@@ -48,10 +49,11 @@ static func apply(first: AttackDef, rule: Dictionary, stamp: Dictionary) -> void
 			var factor := Vector2(rule.scale, rule.scale)
 			first.radius *= factor
 			first.visual = _resized(first.visual, factor)
+			first.fx = _resized(first.fx, factor)
 			if rule.pattern == "geyser":
 				first.launch = rule.lift
 			else:
-				first.reach = minf(first.reach + 32.0, first.radius.x + 88.0)
+				first.reach += 32.0
 		"anchor":
 			first.follow = false
 			first.reach = rule.reach
@@ -65,6 +67,51 @@ static func apply(first: AttackDef, rule: Dictionary, stamp: Dictionary) -> void
 				first.reach = 0.0
 				first.pull = rule.pull
 				first.fx = {}
+
+## 普通攻击技能、单件变招、魔法石强化走同一条路线。区域的视觉跟着判定一起放大。
+static func modify(move: AttackDef, mods: Dictionary) -> void:
+	if mods.is_empty():
+		return
+	var last: AttackDef = move if move.segments.is_empty() else move.segments.back()
+	for hit: AttackDef in [move] + move.segments:
+		if hit.kind == AttackDef.Kind.FIELD:
+			hit.pull += mods.get("field_pull", 0)
+			if mods.has("field_size"):
+				var factor := Vector2.ONE * (1.0 + float(mods.field_size) / 100.0)
+				hit.radius *= factor
+				hit.visual = _resized(hit.visual, factor)
+				hit.fx = _resized(hit.fx, factor)
+		elif hit.kind == AttackDef.Kind.SHOT:
+			hit.range *= 1.0 + float(mods.get("shot_range", 0)) / 100.0
+		if hit.lunge > 0 and hit.kind == AttackDef.Kind.MELEE:
+			hit.lunge *= 1.0 + float(mods.get("rush_distance", 0)) / 100.0
+			if hit == last:
+				hit.launch = maxf(hit.launch, mods.get("rush_lift", 0))
+
+## 冲击以真正命中的位置为中心，继承原段伤害类型。一次脉冲，不能反过来给原招续费。
+static func impact(player: Player, source: AttackDef, center: Vector2, rule: Dictionary) -> void:
+	if player.arena == null or rule.get("art", "") == "":
+		return
+	var sample: Dictionary = SkillDB.skill(rule.art).hits[0]
+	var blast := AttackDef.new()
+	blast.kind = AttackDef.Kind.FIELD
+	blast.skill = source.skill
+	blast.branch = true
+	blast.magic = source.magic
+	blast.elements.assign(source.elements)
+	blast.damage = maxi(1, roundi(source.damage * float(rule.damage) / 100.0))
+	blast.knockback = 0
+	blast.hitstop = 0
+	blast.stun = 0.1
+	blast.pull = rule.get("pull", 0)
+	blast.launch = rule.get("lift", 0)
+	blast.pulse_only = true
+	blast.interval = 1.0
+	blast.field_time = 0.44
+	blast.radius = Vector2(176, 86)
+	blast.visual = _resized(sample.visual, blast.radius / sample.radius)
+	modify(blast, source.gear_cast.mods)
+	Field.open(player.arena, player, blast, center)
 
 static func _resized(source: Dictionary, factor: Vector2) -> Dictionary:
 	if source.is_empty():
@@ -100,6 +147,7 @@ static func release(player: Player, source: AttackDef) -> void:
 	pulse.pulse_only = true
 	pulse.radius = Vector2(217, 102) if orbit else Vector2(153, 78)
 	pulse.visual = _resized(sample.visual, pulse.radius / sample.radius)
+	modify(pulse, source.gear_cast.get("mods", {}))
 	if orbit:
 		Field.open(player.arena, player, pulse)
 		return

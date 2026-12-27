@@ -387,5 +387,112 @@ module.exports = function forgeArtifacts({
     ["bell_cleave",cleave], ["rampart_crash",crash], ["gale_nock",nock], ["talon_dive",dive],
     ["turbine_shot",shot], ["piston_dump",dump], ["astral_seed",seed], ["astral_collapse",collapse]
   ];
-  return {artifacts,arts};
+  // 散件只共享职业材质，轮廓按部位绘制。每个扣饰在小尺寸下仍有可辨认的负形。
+  const metalKit = [steel, gold, copper, steel];
+  const clothKit = [ruby, jade, leather, navy];
+  const stones = [ruby, leaf, amber, violet];
+  function clasp(i, x, y, scale) {
+    const m = metalKit[i], g = stones[i];
+    group(x, y, 0, () => {
+      if (i === 0) {
+        pair(() => plate("M2 -12L14 -6L22 -11L19 7L5 15Z", alloy(m,4,-11,18,13)));
+        plate("M0 -24L10 -9L6 11L0 23L-7 11L-10 -9Z",alloy(gold,-9,-11,9,16));
+      } else if (i === 1) {
+        pair(() => wing(0,6,6,.6,jade));
+        plate("M-10 0L0 -20L10 0L0 23Z", alloy(gold,-8,-10,8,16));
+      } else if (i === 2) {
+        radial(8,()=>belt(0,-16,10,10,m));
+        plate(ellipse(0,0,17),alloy(brass,-12,-8,12,8));
+        plate(ellipse(0,0,13),silk(iron,-6,-4,6,12),gold[1]);
+      } else {
+        plate("M-4 -21C-32 -10 -19 29 8 17L21 5Q7 11 -2 3Q-12 -8 -4 -21Z",alloy(gold,-18,-17,2,18));
+        group(6,-5,8,()=>star(15));
+      }
+      jewel(i===3?5:0,i===3?-4:0,8,i===2?8:12,g);
+    },scale);
+  }
+  function tunic(i) {
+    const f=clothKit[i],m=metalKit[i];
+    group(0,0,-9,()=>{
+      plate("M-18 -45Q0 -40 18 -45L22 -34L46 -24L51 1L32 7L27 44L0 32L-27 44L-32 7L-51 1L-46 -24L-22 -34Z",silk(f,-32,-29,21,30));
+      pair(()=>{
+        plate("M0 9L23 -3L39 38L17 48L4 21Z",silk(f,7,12,37,29),m[1]);
+        line("M10 16L23 38L34 33",gold[1],2);
+        plate("M4 -21L27 -34L45 -26L51 -9L25 -6L24 12L4 1Z",alloy(i===1||i===3?f:m,35,-35,18,0));
+        plate("M0 -20L21 -35L30 -31L17 -4L0 10Z",silk(iron,-12,-27,14,2),m[1]);
+        if(i===0)plate("M21 -3L28 -16L45 -22L50 -17L46 1L29 3Z",alloy(steel,31,-21,43,2));
+        if(i===1)wing(12,-15,-8,.82,leaf);
+        if(i===2){belt(32,-19,12,30,brass);stud(32,-12,5,iron);}
+        if(i===3)plate("M8 -24L35 -44L24 -8L13 1Z",silk(violet,6,-25,34,-20),gold[1]);
+      });
+      plate("M-17 -42Q0 -34 17 -42L0 -16Z",dark,m[1]);
+      belt(0,13,53,12,leather);
+      clasp(i,0,-6,.88);
+      stud(0,15,5,m);
+      gleam(-26,-27,8);
+    });
+  }
+  function girdle(i) {
+    const f=clothKit[i],m=metalKit[i];
+    group(0,0,-18,()=>{
+      plate(ellipse(0,-6,50,27),silk(leather,-26,-28,19,22),m[1]);
+      fill(ellipse(0,-11,37,12),dark);
+      plate("M-49 -12Q0 19 49 -12V14Q4 48 -49 14Z",silk(f,-4,-11,5,32),m[1]);
+      line("M-46 8Q0 37 46 8",gold[1],2);
+      pair(()=>{
+        group(35,6,-19,()=>belt(0,0,10,33,m));
+        stud(43,3,3.4,m);
+        if(i===2)group(27,8,-16,()=>belt(0,0,8,25,iron));
+      });
+      plate(ellipse(0,16,21,20),alloy(m,-20,2,13,29),m[1]);
+      clasp(i,0,15,1.1);
+      if(i===1||i===3) {
+        plate("M27 14Q24 34 33 46L44 39L33 12Z",silk(f,25,19,39,30),gold[1]);
+        stud(30,16,4);
+      }
+      gleam(-14,2,7);
+    });
+  }
+  function pendant(i) {
+    group(-1,1,12,()=>{
+      const m=metalKit[i],g=stones[i];
+      plate(ellipse(0,-28,18,21),alloy(m,-14,-47,14,-12),gold[1]);
+      fill(ellipse(0,-28,11,14),dark);
+      stud(0,-44,6,g);
+      if(i===1)pair(()=>wing(5,23,-6,.88,gold));
+      if(i===0)pair(()=>plate("M12 0L35 -10L29 31L13 27Z",alloy(copper,20,-8,26,27)));
+      if(i===2)belt(0,10,65,17,iron);
+      if(i===3)pair(()=>jewel(21,16,7,15,aqua));
+      clasp(i,0,7,1.25);
+      jewel(0,38,8,13,g,m);
+      gleam(-14,-35,7);
+    });
+  }
+  function greaves() {
+    group(0,0,8,()=>{
+      pair(()=>{
+        plate("M0 -39H31L37 4L31 45L11 48L0 -1Z",silk(iron,1,-33,35,20),steel[1]);
+        plate("M4 -18L35 -26L38 -4L14 7Z",alloy(brass,14,-20,32,4));
+        plate("M11 4L24 -2L39 1L29 33L16 35Z",alloy(steel,12,9,34,20));
+        jewel(24,11,6,9,aqua);
+        belt(21,38,21,7,gold);
+      });
+      belt(0,-36,68,13,leather);
+      clasp(0,0,-32,.64);
+    });
+  }
+  const singles = [];
+  for (const [i,keys] of [
+    ["gatebreaker","counterweight","sundial_stud"], ["kite_coat","reed_lariat","sun_disk"],
+    ["valve_coat","relay_belt","hammer_pin"], ["winter_tide","meridian_sash","moon_shard"]
+  ].entries()) {
+    [tunic,girdle,pendant].forEach((fn,j)=>singles.push([keys[j],()=>fn(i)]));
+  }
+  singles.push(
+    ["launch_boots",()=>{boots({cloth:jade,metal:gold,gem:leaf});wing(25,-9,-7,.76,steel);}],
+    ["tidal_mantle",()=>{mantle({cloth:aqua,metal:brass,gem:jade});clasp(1,2,-15,.78);}],
+    ["sky_chime",()=>{cuff({cloth:iron,metal:gold,gem:aqua});jewel(3,40,10,15,aqua);}],
+    ["crowd_stride",greaves]
+  );
+  return {artifacts,arts,singles};
 };

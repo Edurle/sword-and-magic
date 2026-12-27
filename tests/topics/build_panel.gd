@@ -16,7 +16,7 @@ func _test_build_panel() -> void:
 	inv.expand_rows(2)
 	GearMoveDB.ensure_loaded()
 	var ids := GearMoveDB._moves.keys() + ["war_echo", "hunt_guard", "steam_echo", "moon_guard"]
-	for id: String in ids:
+	for id: String in ["fault_focus", "fervor_ring", "fault_ring"]:
 		inv.add(ItemDB.item(id))
 	await _step(4)
 	_check(ui._hints[0].is_visible_in_tree() and rect == ui._window.get_global_rect() and before == ui._window.find_children("*", "Button", true, false), "GEAR UI: acquiring items adds no preset controls and keeps hints visible")
@@ -24,6 +24,9 @@ func _test_build_panel() -> void:
 		I18n.set_locale(lang)
 		for id: String in ids:
 			var item := ItemDB.item(id)
+			var temporary := _ref_of(inv, id) == null
+			if temporary:
+				inv.add(item)
 			p.set_base_class(item.attune)
 			await _step(2)
 			var ref := _ref_of(inv, id)
@@ -39,6 +42,9 @@ func _test_build_panel() -> void:
 				valid = valid and (lang == "en" or I18n.t(m.desc) != m.desc) and info.contains(I18n.t(m.desc)) and info.contains(I18n.t(SkillDB.skill(m.skill).display_name))
 			var tip: Rect2 = ui._tooltip.get_global_rect()
 			_check(valid and ui._tooltip.visible and Rect2(0, 0, 1280, 720).encloses(tip), "GEAR UI: single item tooltip " + id + " " + lang + " " + str(tip))
+			if temporary:
+				await _mouse_move(Vector2(5, 5))
+				inv.take(ref)
 	p.set_base_class("warrioress")
 	var weapon: ItemStack = inv.equipped.weapon
 	for id: String in ["fault_focus", "fervor_ring", "fault_ring"]:
