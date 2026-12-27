@@ -91,7 +91,7 @@
 	],
 	"regions": [
 		{
-			"shooter": "backliner", "encounters": [{"trap": "briar_snare"}, {"props": ["poison_jar"]}, {"trap": "poison_pool"}],
+			"shooter": "backliner", "encounters": [{"trap": "briar_snare"}, {"props": ["poison_jar"]}, {"trap": "poison_pool"}, {"props": ["weak_wall", "poison_jar"]}, {"props": ["chain_bell", "oil_barrel"]}],
 			"id": "sylvana",
 			"name": "Sylvana",
 			"blurb": "Sylvana, the verdant continent. The woods west of town, where the Life shard feeds roots that hunt.",
@@ -233,7 +233,7 @@
 			]
 		},
 		{
-			"shooter": "backliner", "encounters": [{"trap": "steam_vent"}, {"trap": "lava_pool"}, {"props": ["oil_barrel", "blast_barrel"]}],
+			"shooter": "backliner", "encounters": [{"trap": "steam_vent"}, {"trap": "lava_pool"}, {"props": ["oil_barrel", "blast_barrel"]}, {"props": ["chain_bell", "oil_barrel"]}, {"props": ["weak_wall", "blast_barrel"]}],
 			"id": "ignis",
 			"name": "Ignis",
 			"blurb": "Ignis, the scorched continent. The old granary, burned to ash and obsidian by the shard of Flame.",
@@ -365,7 +365,7 @@
 			]
 		},
 		{
-			"shooter": "backliner", "encounters": [{"trap": "tesla_rail"}, {"props": ["oil_barrel", "blast_barrel"]}, {"props": ["blast_barrel"]}],
+			"shooter": "backliner", "encounters": [{"trap": "tesla_rail"}, {"props": ["oil_barrel", "blast_barrel"]}, {"props": ["blast_barrel"]}, {"props": ["chain_bell", "blast_barrel"]}, {"props": ["blast_barrel", "weak_wall"]}],
 			"id": "strum",
 			"name": "Strum",
 			"blurb": "Strum, the storm continent. A highland of dead machines under a sky that never stops thundering.",
@@ -487,7 +487,7 @@
 			]
 		},
 		{
-			"shooter": "backliner", "encounters": [{"trap": "glaze_ice"}, {"props": ["blast_barrel"]}, {"props": ["oil_barrel", "blast_barrel"]}],
+			"shooter": "backliner", "encounters": [{"trap": "glaze_ice"}, {"props": ["blast_barrel"]}, {"props": ["oil_barrel", "blast_barrel"]}, {"props": ["ice_pillar", "ice_pillar"]}, {"props": ["blast_barrel", "ice_pillar"]}, {"props": ["chain_bell", "ice_pillar"]}],
 			"id": "nordheim",
 			"name": "Nordheim",
 			"blurb": "Nordheim, the frost continent. An entombed kingdom under a sun that never rises.",
@@ -611,7 +611,7 @@
 			]
 		},
 		{
-			"shooter": "backliner", "encounters": [{"trap": "crosswind"}, {"props": ["blast_barrel"]}, {"props": ["oil_barrel", "blast_barrel"]}],
+			"shooter": "backliner", "encounters": [{"trap": "crosswind"}, {"props": ["blast_barrel"]}, {"props": ["oil_barrel", "blast_barrel"]}, {"props": ["chain_bell", "oil_barrel"]}, {"props": ["blast_barrel", "chain_bell"]}],
 			"id": "zephyr",
 			"name": "Zephyr",
 			"blurb": "Zephyr, the sky continent. Islands adrift in the void, chained together above the clouds.",
@@ -735,7 +735,7 @@
 			]
 		},
 		{
-			"shooter": "backliner", "encounters": [{"trap": "tide_eye"}, {"trap": "poison_pool"}, {"props": ["poison_jar"]}],
+			"shooter": "backliner", "encounters": [{"trap": "tide_eye"}, {"trap": "poison_pool"}, {"props": ["poison_jar"]}, {"props": ["weak_wall", "poison_jar"]}, {"props": ["chain_bell", "poison_jar"]}],
 			"id": "absus",
 			"name": "Absus",
 			"blurb": "Absus, the abyssal continent. A sunken land of acid rivers and dark, lit only by glowing moss.",
@@ -859,7 +859,7 @@
 			]
 		},
 		{
-			"shooter": "backliner", "encounters": [{"trap": "sinking_sand"}, {"props": ["oil_barrel", "blast_barrel"]}, {"trap": "lava_pool"}],
+			"shooter": "backliner", "encounters": [{"trap": "sinking_sand"}, {"props": ["oil_barrel", "blast_barrel"]}, {"trap": "lava_pool"}, {"props": ["weak_wall", "blast_barrel"]}, {"props": ["weak_wall", "oil_barrel"]}],
 			"id": "terra",
 			"name": "Terra",
 			"blurb": "Terra, the barren continent. The cradle of the catastrophe, where time runs fast and magic dies.",

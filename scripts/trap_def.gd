@@ -11,7 +11,8 @@ const STATES := ["armed", "warn", "fire"]
 
 ## 环境机关使用同一套摆位与注册，占地由 size 决定，命中双方。
 const TERRAIN := ["briar", "steam", "relay", "ice", "wind", "vortex", "sand"]
-const ELEMENTS := ["poison", "lava", "oil", "burn", "blast"] + TERRAIN
+const COLLAPSES := ["bell", "shards", "rubble"]   ## 场景破坏的一次性落点
+const ELEMENTS := ["poison", "lava", "oil", "burn", "blast"] + TERRAIN + COLLAPSES
 var hint := ""   ## 选关时说明地形与应对方式
 var environment := ""
 var pulse := 0.0   ## 间隔秒数；0 只在发作时判定一次

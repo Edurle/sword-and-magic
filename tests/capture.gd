@@ -14,6 +14,7 @@ extends "res://tests/capture_base.gd"
 ## --part=sylvana 拍第一大陆怪物的预警、出手与走位（123，13 张）。
 ## --part=materials 对比冰原、熔炉和森林地砖，含横移、近景（122，12 张）。
 ## --part=paving 拍地面瓦片和背景卷轴，含横移、走到前排、近景（121，10 张）。
+## --part=collapses 拍断链、碎冰、撞墙及二次冲击（166，12 张）。
 ## --part=terrain 拍七区地形、涡眼与雷轨预警、选关提示（165，10 张）。
 ## --part=difficulty 拍四档战术、地图提示、毒雾、熔岩与连锁桶（120，11 张）。
 ## --part=fields 拍地面持续技能、跟随和退场、两种怪物危险区（119，10 张）。
@@ -413,6 +414,7 @@ const PARTS: Dictionary = {
 	"paving": "_capture_paving",
 	"difficulty": "_capture_difficulty",
 	"terrain": "_capture_terrain",
+	"collapses": "_capture_collapses",
 	"fields": "_capture_fields",
 	"title": "_capture_title",
 	"axe": "_capture_axe",
@@ -584,6 +586,7 @@ func _run() -> void:
 	await _run_group("_capture_paving")
 	await _run_group("_capture_difficulty")
 	await _run_group("_capture_terrain")
+	await _run_group("_capture_collapses")
 	await _run_group("_capture_fields")
 	await _run_group("_capture_title")
 	await _run_group("_capture_axe")

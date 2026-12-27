@@ -1,6 +1,7 @@
 class_name EnvironmentTrap
 extends Trap
 ## 持续地面和容器共用的环境机关。固定毒池/熔岩池按周期发作，容器只产生一次。
+## 悬钟、墙、冰柱破坏后先预警，再冲击附近容器与场景。次生冲击不会再触发重型机关。
 ## 全部在 BattleSpace 的陷阱阶段结算。脚下碰到椭圆就算，离开不挂额外的持续减益。
 ## 池面和伤害用同一时钟，预警环合拢才生效。油遇火先走新一段预警才开始烧。
 
@@ -41,12 +42,12 @@ func _ready() -> void:
 func ground() -> HitArea:
 	return HitArea.ellipse(0.0, def.size.y * 0.5, def.size.x * 0.5, def.size.y * 0.5)
 
-## 两个地面机关的纵横比相同，按两个半径之和检测边缘重叠。
+## 油面与影响区域的长宽比近似 5:2，按两个半径之和检测边缘重叠。
 func _overlaps(other: Trap) -> bool:
 	var gap := area().get_center() - other.area().get_center()
 	return (gap / ((def.size + other.def.size) * 0.5)).length_squared() <= 1.0
 
-## 火焰打在油面上。沿用 HitArea 给出的朝向和形状，求与油迹轮廓的交集。
+## 火焰或寒气打在油面上。沿用 HitArea 给出的朝向和形状，求与油迹轮廓的交集。
 func catches(h: Hitbox) -> bool:
 	var at := h.carrier.global_position
 	var facing: int = h.carrier.facing
@@ -72,22 +73,51 @@ func ignite() -> void:
 	arena.add_child(burning)
 	queue_free()
 
-## 爆炸依次引燃相邻油桶和一只爆桶，之后再点燃地面上的油。没有瞬间连爆。
+## 只移除燃油（包括引信），不会熄灭永久熔岩。冰属性判定和碎冰冲击共用。
+func quench() -> void:
+	if def.environment != "burn" or is_queued_for_deletion():
+		return
+	queue_free()
+	_battle.oil_quenched.emit(area().get_center())
+
+## 第一波最多再带动一座机关或一个爆桶。两波都能打碎罐子，碎冰只会震裂邻近的冰柱。
+## 先打碎容器再查油面，保证同一声落钟砸出的油也能着火。新落点下帧才开始走自己的预警。
+func _shock() -> void:
+	var chained := _secondary
+	var footprint := ground()
+	for b: Breakable in _battle.breakables.duplicate():
+		if b.arena != arena or b.def.spill == null or b.disarmed or not footprint.meets_circle(global_position, 1, b.foot(), b.circle_radius()):
+			continue
+		var kind := b.def.spill.environment
+		if def.environment == "shards" and kind != "shards":
+			continue
+		if kind in ["poison", "oil"]:
+			b.take_hit(null)
+		elif not chained and (kind == "blast" or kind in TrapDef.COLLAPSES):
+			b.secondary = true
+			chained = true
+			b.take_hit(null, b.left)
+
 func _spread() -> void:
-	if def.environment == "blast":
-		var chained := _secondary
-		for b: Breakable in _battle.breakables.duplicate():
-			if b.arena != arena or b.def.spill == null or b.disarmed or not ground().meets_circle(global_position, 1, b.foot(), b.circle_radius()):
-				continue
-			if b.def.spill.environment == "blast" and not chained:
-				b.secondary = true
-				chained = true
-				b.take_hit(null)
-			elif b.def.spill.environment == "oil":
-				b.take_hit(null)
+	var kind := def.environment
+	if kind == "blast" or kind in TrapDef.COLLAPSES:
+		_shock()
+	if kind not in ["blast", "bell", "burn", "lava", "shards"]:
+		return
 	for t: Trap in _battle.traps.duplicate():
-		if t is EnvironmentTrap and t.arena == arena and t.def.environment == "oil" and _overlaps(t):
+		if not t is EnvironmentTrap or t.arena != arena or t.is_queued_for_deletion():
+			continue
+		if kind == "shards":
+			if t.def.environment == "burn" and _overlaps(t):
+				t.quench()
+		elif t.def.environment == "oil" and _overlaps(t):
 			t.ignite()
+
+## 地面碎片可以跳过，落钟从头顶砸下，必须离开范围。
+func _touches(e: Entity) -> bool:
+	if def.environment in ["shards", "rubble"] and e.is_airborne():
+		return false
+	return super(e)
 
 ## 对怪物按其生命百分比，精英减半、首领减至十分之一。对人物和召唤物按关卡等级与防御。
 func damage_on(target: Entity) -> int:
@@ -114,8 +144,7 @@ func tick(delta: float) -> void:
 			if _t >= def.warn - 0.000001:
 				_enter(State.FIRE)
 				_next = 0.0
-				if def.environment in ["blast", "burn", "lava"]:
-					_spread()
+				_spread()
 		State.FIRE:
 			if _t >= def.active - 0.000001:
 				if _once:
@@ -150,6 +179,9 @@ func _show() -> void:
 
 ## 双铜箍和四颗铆钉标明这是能借来伤敌的地面机关。红色外环不变，内圈逐渐贴到边缘。
 func _draw() -> void:
+	if def.environment in TrapDef.COLLAPSES:
+		CollapseArt.landing(self)
+		return
 	var center := Vector2(0.0, def.size.y * 0.5)
 	var r := def.size.x * 0.5
 	var ink := Color("392334")

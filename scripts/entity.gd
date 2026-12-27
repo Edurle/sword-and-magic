@@ -13,6 +13,7 @@ extends Node2D
 ##  - 包围盒由 BoundsProvider 提供(精灵图 / Spine / 一张图都可以), 用于受击判定, 碰撞逻辑不关心具体来源。
 ##    出招中(攻击状态)包围盒不变: 冻在出招那一刻的身体, 攻击动作里挥出去的武器不算身体(见 _freeze_body / _update_bounds)——
 ##    攻击的判定区是另外放出去的一个东西, 不是包围盒的一部分
+##  - 敌人被横向击退撞到易碎障碍时，先贴墙停下，再交给战场结算破坏。
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
 ##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以从门槛进入下一间, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
@@ -1760,6 +1761,7 @@ func set_debug_bones(on: bool) -> void:
 ## 只阻止"新产生"的重叠: 如果一开始就站在障碍里(出生点 / 被击退进来), 允许移动出去。
 func _move(delta: float) -> void:
 	var walk := battle.floor_velocity(self, delta) if battle != null else velocity
+	var impact_x := knockback.x
 	var step := (walk + knockback) * delta
 	knockback = knockback.move_toward(Vector2.ZERO, KNOCKBACK_DECAY * delta)
 	if arena == null:
@@ -1768,7 +1770,7 @@ func _move(delta: float) -> void:
 	var pos := start
 	pos.x = _clamp_x(start.x + step.x, start.y)
 	if step.x != 0.0 and _blocked(pos) and not _blocked(start):
-		pos.x = _contact_x(start, pos.x)
+		pos.x = _contact_x(start, pos.x, impact_x)
 	pos.y = _clamp_y(pos.x, start.y + step.y)
 	if step.y != 0.0 and _blocked(pos) and not _blocked(Vector2(pos.x, start.y)):
 		pos.y = _contact_y(Vector2(pos.x, start.y), pos.y)
@@ -1782,12 +1784,14 @@ func _blocked(at: Vector2) -> bool:
 	return battle != null and battle.first_obstacle(footprint_at(at)) != null
 
 ## 沿 x 轴移动被挡住时, 贴到障碍的左 / 右边缘
-func _contact_x(from: Vector2, to_x: float) -> float:
+func _contact_x(from: Vector2, to_x: float, impact_x: float) -> float:
 	var obstacle := battle.first_obstacle(footprint_at(Vector2(to_x, from.y)))
 	if obstacle == null:
 		return to_x
 	var r := obstacle.footprint()
 	var x := r.position.x - footprint.x * 0.5 - CONTACT_GAP if to_x > from.x else r.end.x + footprint.x * 0.5 + CONTACT_GAP
+	if impact_x * (to_x - from.x) > 0.0 and battle.crash_into(self, obstacle):
+		knockback.x = 0.0
 	if _blocked(Vector2(x, from.y)):
 		x = from.x
 	return x

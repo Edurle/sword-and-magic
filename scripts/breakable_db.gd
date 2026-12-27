@@ -13,7 +13,7 @@ extends RefCounted
 ##     id          必填, 不能重复
 ##     name        可选: 名字(英文原文, 翻译键), 任务的目标里写"打碎几个什么"用; 不写 / 写成空的 = id。
 ##                 怪物头顶不显示它(它没有名字和血条)
-##     shape       可选: 画成什么样, barrel(木桶)/ pot(罐子)/ crate(木箱)/ rock(石头)/ chest(宝箱, 奇遇房的事件用的, 见 EventDB)里的一个(Breakable.SHAPES);
+##     shape       可选: 画成什么样, barrel(木桶)/ pot(罐子)/ crate(木箱)/ rock(石头)/ chest(宝箱, 奇遇房的事件用的, 见 EventDB)，或场景机关 bell(悬钟) / spire(冰柱) / wall(裂墙)，见 Breakable.SHAPES;
 ##                 不写 pot。没配 visual 时按它程序画(占位的画法)
 ##     visual      可选(任务 44): 画面, 替掉程序画的形状。一个 visual = 只有待机的画面; 或者一个对象分三段:
 ##                     {"visual": {"idle": "res://assets/breakables/crate.png",
@@ -23,7 +23,7 @@ extends RefCounted
 ##                 hit    可选: 挨过打、还没碎的时候换成它(一段 visual); 不写 = 挨了打还是待机那个
 ##                 break  可选: 碎的那一下在它站的地方放一次的特效(一段特效, 比 visual 多能写 time / facing, 见 ArtFx); 不写 = data/fx.json 里 break 那一段 /
 ##                        程序画的碎片(DebrisFx)。受击框还是按 size / height 算, 规则不依赖画面
-##     hits        可选: 打几下碎(>= 1 的整数), 不写 1。和伤害的大小无关
+##     hits        可选: 打几下碎(>= 1 的整数), 不写 1。和伤害的大小无关，裂墙与冰柱还受破韧和击退撞击影响
 ##     size        可选: 脚底占地 [宽, 纵深](都要 > 0, 像素), 挡路和受击框都用它; 不写 [71, 49]
 ##     height      可选: 身体离地多高(像素, > 0), 不写 110。受击框 = 占地区域往上长这么高
 ##     hurt_radius 可选(任务 64): 受击圆的半径(像素, > 0), 圆心 = 占地区域的中心(落脚点)。人物的攻击 / 技能在地上的范围(HitArea)碰到它、

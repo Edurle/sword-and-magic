@@ -109,6 +109,7 @@ var _broken: Entity = null
 var _broken_left := 0.0
 var _broken_name := ""
 var _broken_color := Color.WHITE
+var _seen_collapses: Dictionary = {}   ## 每种可破坏场景只在首次遇见时提示
 var _banner: Label
 var _banner_tween: Tween
 var _banner_layer: CanvasLayer
@@ -1198,7 +1199,7 @@ func _on_hit_landed(_attacker: Entity, target: Entity, _hitbox: Hitbox, _damage:
 		_elite = m
 
 ## 进了一个刷了怪的房间: 里面有 Boss / 精英就在屏幕中央报一下名字(和 DNF 一样, 强敌登场有提示)。
-## Boss 优先; 没有 Boss 有精英就报精英(几种怪就把名字都写上)。
+## Boss 优先; 没有 Boss 有精英就报精英(几种怪就把名字都写上)。普通房第一次遇到可破坏场景时提示操作。
 ## 进了一个事件还在的奇遇房(和 DNF 的歇脚点一样): 先报事件的名字(Room.event_available; 宝箱开走了 / 治疗用完了的不再报)
 func _announce(room: Room) -> void:
 	if room == null:
@@ -1225,6 +1226,15 @@ func _announce(room: Room) -> void:
 		show_banner(I18n.f("BOSS   ·   %s", [I18n.t(boss.display_name)]), MonsterTag.rank_color(Monster.Rank.BOSS), 2.2)
 	elif not names.is_empty():
 		show_banner(I18n.f("ELITE   ·   %s", [" / ".join(names)]), MonsterTag.rank_color(Monster.Rank.ELITE), 2.2)
+	else:
+		for b in room.breakables:
+			if not is_instance_valid(b) or b.is_broken() or b.disarmed or b.def.spill == null:
+				continue
+			var spill := b.def.spill
+			if spill.environment in TrapDef.COLLAPSES and not _seen_collapses.has(spill.id) and not spill.hint.is_empty():
+				_seen_collapses[spill.id] = true
+				show_banner(I18n.t(spill.hint), UiKit.KEY, 2.2)
+				break
 
 ## 右上角的状态面板(只在地牢里显示), 测试 / 截图用
 func status_panel() -> Control:

@@ -1,7 +1,7 @@
 extends Node
 
 ## 真实机关表顺序。各主题做完临时配置探针后按同一份名单确认恢复。
-const TRAP_IDS := ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast", "briar_snare", "steam_vent", "tesla_rail", "glaze_ice", "crosswind", "tide_eye", "sinking_sand"]
+const TRAP_IDS := ["spike_trap", "needle_trap", "poison_pool", "lava_pool", "oil_slick", "burning_oil", "barrel_blast", "briar_snare", "steam_vent", "tesla_rail", "glaze_ice", "crosswind", "tide_eye", "sinking_sand", "bell_strike", "frost_shards", "wall_collapse"]
 ## 测试的底座: tests/topics/ 里的每个主题文件都继承它(extends "res://tests/harness.gd"), 入口 tests/run_tests.gd 也是。
 ## 这里放所有主题共用的东西: 常量、成员变量、被两个以上主题的测试用到的辅助函数。只伺候一个主题的辅助函数跟着测试走, 在那个主题文件里。
 ## 每个函数头上的 ## 是它的用法; 分节的 # ---- 注释按原来的次序留着。怎么跑整套见 run_tests.gd 的文件头。

@@ -2577,7 +2577,7 @@ func _test_breakables_config() -> void:
 	var crate := BreakableDB.breakable("crate")
 	var boulder := BreakableDB.breakable("boulder")
 	var pile := BreakableDB.breakable("bone_pile")
-	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate", "poison_jar", "oil_barrel", "blast_barrel"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
+	_check(ids == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate", "poison_jar", "oil_barrel", "blast_barrel", "chain_bell", "ice_pillar", "weak_wall"] and BreakableDB.has("boulder") and not BreakableDB.has("nope") and BreakableDB.breakable("nope") == null,
 		"BREAKABLE CONFIG: the kinds come in the file's order and are found by id")
 	_check(barrel != null and barrel.shape == "barrel" and barrel.hits == 1 and barrel.size == Vector2(77, 55) and barrel.height == 126.0
 		and barrel.body == Color("7a5a36") and barrel.accent == Color("3a3f4c") and barrel.blocking and barrel.drop_table == "barrel",
@@ -2588,7 +2588,7 @@ func _test_breakables_config() -> void:
 	_check(crate != null and crate.hits == 2 and crate.shape == "crate" and boulder != null and boulder.hits == 3
 		and pile != null and not pile.blocking and pile.drop_table == "" and pile.height == 38.0,
 		"BREAKABLE CONFIG: a Crate takes 2 and a Boulder 3; a Bone Pile does not block and drops nothing")
-	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock", "chest"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
+	_check(Breakable.SHAPES == ["barrel", "pot", "crate", "rock", "chest", "bell", "spire", "wall"], "BREAKABLE CONFIG: the placeholder shapes a kind may name")
 	# 翠郁大陆的三种(任务 52 生成的画面): 数值还是表里的, 画面读得出来、是落盘时裁好的尺寸。
 	# 画面和它的三段先取出来(没有的是空字典): 少了一段是一条干净的红, 不是脚本错误
 	var flower := BreakableDB.breakable("syl_flowerpot")
@@ -3099,7 +3099,7 @@ func _test_breakables() -> void:
 	await _step(2)
 	_check(not is_instance_valid(pile) and _ground(world).size() + _piles(world).size() == left_behind,
 		"BREAKABLE: ...it breaks like the rest, and a kind with no drop table leaves nothing behind")
-	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate", "poison_jar", "oil_barrel", "blast_barrel"],
+	_check(DropDB.errors.is_empty() and BreakableDB.errors.is_empty() and BreakableDB.ids() == ["barrel", "pot", "crate", "boulder", "bone_pile", "old_chest", "supply_crate", "syl_flowerpot", "syl_jar", "syl_crate", "poison_jar", "oil_barrel", "blast_barrel", "chain_bell", "ice_pillar", "weak_wall"],
 		"BREAKABLE: the real drop tables and the real breakable table load again after the test ones")
 	await _drop(main)
 

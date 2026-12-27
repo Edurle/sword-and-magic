@@ -20,6 +20,9 @@
 				"break": { "image": "res://assets/breakables/syl_crate_break.png", "scale": 1.37, "time": 0.5, "anchor": "center" } } },
 		{"id": "poison_jar", "name": "Spore Jar", "shape": "pot", "size": [88, 54], "height": 119, "blocking": false, "body": "#5b3971", "accent": "#b8f455", "spill": "poison_pool"},
 		{"id": "oil_barrel", "name": "Oil Barrel", "shape": "barrel", "size": [88, 54], "height": 118, "blocking": false, "body": "#33263b", "accent": "#ffd784", "spill": "oil_slick"},
-		{"id": "blast_barrel", "name": "Blast Barrel", "shape": "barrel", "size": [88, 54], "height": 118, "blocking": false, "body": "#c32b18", "accent": "#fff08a", "spill": "barrel_blast"}
+		{"id": "blast_barrel", "name": "Blast Barrel", "shape": "barrel", "size": [88, 54], "height": 118, "blocking": false, "body": "#c32b18", "accent": "#fff08a", "spill": "barrel_blast"},
+		{"id": "chain_bell", "name": "Suspended Bell", "shape": "bell", "size": [112, 54], "height": 238, "hurt_radius": 63, "blocking": false, "body": "#a05729", "accent": "#ffd387", "spill": "bell_strike"},
+		{"id": "ice_pillar", "name": "Frost Pillar", "shape": "spire", "size": [104, 60], "height": 195, "hits": 2, "body": "#3187c5", "accent": "#c6ffff", "spill": "frost_shards"},
+		{"id": "weak_wall", "name": "Cracked Wall", "shape": "wall", "size": [160, 68], "height": 116, "hits": 3, "hurt_radius": 70, "body": "#94644b", "accent": "#ffdc9e", "spill": "wall_collapse"}
 	]
 }

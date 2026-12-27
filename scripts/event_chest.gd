@@ -10,8 +10,8 @@ extends Breakable
 ## 这个事件的状态(和 Dungeon 记着的是同一个字典): {"opened": true} = 开过了; "left" = 还能挨几下(挨过打才有)
 var state: Dictionary = {}
 
-func take_hit(attacker: Entity) -> void:
-	super(attacker)
+func take_hit(attacker: Entity, strength := 1) -> void:
+	super(attacker, strength)
 	state["left"] = left
 
 func _break(attacker: Entity) -> void:

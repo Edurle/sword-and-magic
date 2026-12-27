@@ -7,9 +7,10 @@ extends Obstacle
 ##   - 节点原点 = 占地区域的左上角(和 Obstacle 一样)
 ##   - 受击圆(任务 64): 圆心 = 占地区域的中心(foot)、半径 hurt_radius 的一个圆; 身体的高度 = 占地区域往上长 def.height 那么高(body_band)。
 ##     人物这一边的判定框在地上的范围碰到圆、高度够得着, 才算打中(见 Hitbox.reaches / BattleSpace._resolve_breakable)
-##   - 打几下碎(def.hits): 挨一下 left 减 1、闪一下白, 没碎的身上留一道裂纹;
+##   - 打几下碎(def.hits): 常规命中 left 减 1、闪一下白, 没碎的身上留一道裂纹;
 ##     碎了当场不挡路、掷掉落、发信号(界面放碎片, 排在最后)、到帧末释放(见 _break)
 ##   - spill 容器碎时在脚下洒一滩环境机关。爆炸还能引燃范围内的油桶及相邻的一只爆炸桶。
+##   - 裂墙、冰柱吃破韧值和横向击退碰撞，火能击碎冰柱。悬钟断链后有独立的落点预警。
 ##   - 常规容器只有人才打得碎(人物这一边的攻击: 人物 / 召唤物 / 他们的飞行物 / 持续区域), 怪物的招穿过去;
 ##     不掷命中、不算"打中"(规则在 BattleSpace)
 ## 一种可破坏物是什么样在表里(data/breakables.json, 见 BreakableDB): 生成用 BreakableDB.spawn(id)。
@@ -18,7 +19,7 @@ extends Obstacle
 ## 没配 = 程序画的影子 + 几种形状(shape)。规则不依赖画面
 
 ## 占位的形状(配置里的 shape 可以填的值, 见 _draw)。宝箱(chest)是奇遇房里的事件用的(见 EventDB), 别的房间里也能配
-const SHAPES := ["barrel", "pot", "crate", "rock", "chest"]
+const SHAPES := ["barrel", "pot", "crate", "rock", "chest", "bell", "spire", "wall"]
 ## 挨了一下闪多久的白(秒)
 const FLASH_TIME := 0.08
 ## 挨打的那一下画面提亮几倍(往白里提)
@@ -38,7 +39,7 @@ var arena: Arena = null
 
 var _flash := 0.0
 var disarmed := false   ## 已清场的桶打碎也不再洒出危险物
-var secondary := false   ## 爆炸引燃的桶，不能继续引出第三爆
+var secondary := false   ## 被冲击波带动的机关，不能再引出第三次重击
 ## 画面节点(待机 / 挨过打两个状态); 没配画面 / 没进场景树时是 null
 var _art: ArtNode = null
 
@@ -118,12 +119,24 @@ func body_band() -> Vector2:
 func is_broken() -> bool:
 	return left <= 0
 
+## 只有实体障碍能被击退的敌人撞穿。破韧招式按段削耐久，普通箱罐仍按次数算。
+func brittle() -> bool:
+	return def.blocking and def.spill != null and def.spill.environment in ["rubble", "shards"]
+
+func strike(h: Hitbox) -> void:
+	var strength := 1
+	if brittle():
+		strength = maxi(1, h.def.poise)
+		if def.spill.environment == "shards" and AttackDef.Element.FIRE in h.elements():
+			strength = left
+	take_hit(h.attacker, strength)
+
 ## 挨了一下(attacker = 打它的人这一边的实体; 谁打得动它在 BattleSpace._resolve_breakable)。
 ## 还能挨: 闪一下白, 身上留一道裂纹; 挨够了: 碎(见 _break)
-func take_hit(attacker: Entity) -> void:
+func take_hit(attacker: Entity, strength := 1) -> void:
 	if is_broken():
 		return
-	left -= 1
+	left = maxi(0, left - strength)
 	_flash = FLASH_TIME
 	queue_redraw()
 	# 挨过打还没碎: 配了"挨过打"的画面的换成它(裂纹只画在程序画的上)
@@ -172,6 +185,9 @@ func _process(delta: float) -> void:
 ## 配了画面的什么都不画(ArtNode 画的)
 func _draw() -> void:
 	if def == null or not visual.is_empty():
+		return
+	if def.shape in ["wall", "spire", "bell"]:
+		CollapseArt.intact(self)
 		return
 	# 程序画的占位画面是按人物 105 高的时候写的: 整体放大(GameData.PLACEHOLDER_SCALE), 占地和高度先换回那一套坐标
 	var k := GameData.PLACEHOLDER_SCALE

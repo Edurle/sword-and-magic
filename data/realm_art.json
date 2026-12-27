@@ -384,6 +384,7 @@
 		"archer": "res://assets/atlas/archer.png",
 		"steamwright": "res://assets/atlas/steamwright.png",
 		"props": "res://assets/atlas/props.png",
+		"frost_pillar": "res://assets/fx/arclight/frost.png",
 		"b1": "res://assets/atlas/b1.png",
 		"b2": "res://assets/atlas/b2.png"
 	},
@@ -785,6 +786,7 @@
 		"leaf_urn": {"sheet": "sylvana_vessels", "rect": [395, 727, 288, 344]},
 		"reed_pot": {"sheet": "sylvana_vessels", "rect": [745, 729, 286, 341]},
 		"bog_bones": {"sheet": "sylvana_vessels", "rect": [1057, 797, 374, 231]},
+		"ice_cluster": {"sheet": "frost_pillar", "rect": [800, 13, 194, 196]},
 		"parapet": {"sheet": "keepsakes", "rect": [535, 656, 464, 248]},
 		"broken_bell": {"sheet": "keepsakes", "rect": [1072, 541, 412, 441]},
 		"tithe": {"sheet": "keepsakes", "rect": [66, 591, 408, 376]},

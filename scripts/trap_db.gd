@@ -27,7 +27,7 @@ extends RefCounted
 ##                没写的状态用待机那个, 待机也没写 = 程序画的一块铁板(弹着的时候从里面伸出尖刺)。Spine 也在这里接(见 Art)
 ##     sound      可选: 弹出来时的音效(一段 sound, 写法见 AudioDB); 不写 = audio.json 里 trap_fire 那一段
 ##
-##     environment 可选: poison / lava / oil / burn / blast。环境机关对双方起效，交给 EnvironmentTrap。
+##     environment 可选: poison / lava / oil / burn / blast，场景破坏 bell / shards / rubble。环境机关对双方起效，交给 EnvironmentTrap。
 ##                pulse 每跳秒数，0 为一次性爆发。enemy_hp 每跳扣小怪最大生命百分比(0～100)，玩家仍用 damage。
 ##                地面油迹可写 slow(0～1) 和 ignites(指向 burn)。罐子/桶产生的机关生效一次，用完收掉。
 ## 常规陷阱伤人的规矩见 Trap: 只伤人物这一边的实体(人物 / 召唤物), 怪不踩陷阱; 不掷命中、不暴击、不算"打中"。

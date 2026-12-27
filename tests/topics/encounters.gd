@@ -301,7 +301,7 @@ func _test_terrain_rooms() -> void:
 			room = _preview_room(main, layout, name, 0, 1, key)
 			quiet = quiet and _interactive(room).is_empty()
 			room.free()
-		rotation = rotation and spare.size() == 2 and not spare.has("[]")
+		rotation = rotation and spare.size() == a.encounters.size() - 1 and not spare.has("[]")
 	_check(unique and signatures.size() == 7 and zones == 42, "TERRAIN ROOMS: seven signature surfaces are reachable on all three higher difficulties [%d]" % zones)
 	_check(lanes, "TERRAIN ROOMS: full footprint fits, clear of doors with an escape lane")
 	_check(rotation and quiet, "TERRAIN ROOMS: secondary groups vary by seed and every third encounter stays plain, as does Normal")
@@ -322,4 +322,64 @@ func _test_terrain_rooms() -> void:
 	_check(not map._terrain.is_visible_in_tree(), "TERRAIN ROOMS: no stale advice on the world overview")
 	I18n.set_locale("en")
 	map.close()
+	await _drop(main)
+
+## 用真实布局种子挑第二间普通战斗房。允许狭小房间整组略过，但不能留下半组或让怪物卡在实体里。
+func _test_collapse_routes() -> void:
+	var main := await _spawn()
+	var found := {}
+	var kinds := {}
+	var samples := 0
+	var safe := true
+	var paired := true
+	var clear := true
+	for area in WorldDB.areas():
+		var dungeon: GameData.DungeonDef = area.dungeons[1]
+		for key in range(2, 12):
+			var layout := DungeonLayout.generate(dungeon.room_count, dungeon.grid_size, key, dungeon.elite_rooms, dungeon.event_rooms)
+			var slot := 0
+			for cell: Vector2i in layout.distances_from(layout.start_cell):
+				if cell == layout.start_cell or cell == layout.boss_cell or layout.room(cell).kind != RoomDef.Kind.NORMAL:
+					continue
+				slot += 1
+				if slot != 2:
+					continue
+				var r: Room = load("res://scenes/room.tscn").instantiate()
+				r.def = dungeon
+				r.difficulty = WorldDB.difficulty(1 + key % 3)
+				r.level = dungeon.monster_level(r.difficulty)
+				main.add_child(r)
+				r.build(layout, cell, hash([key,cell.x,cell.y]), true)
+				var props: Array[Breakable] = []
+				var special := false
+				for b in r.breakables:
+					if b.def.spill != null:
+						props.append(b)
+						if b.def.spill.environment in TrapDef.COLLAPSES:
+							kinds[b.def.spill.environment] = true
+							special = true
+				if special:
+					samples += 1
+					found[area.id] = true
+					paired = paired and props.size() == 2
+					for b in props:
+						var size := b.def.spill.size
+						var zone := Rect2(b.foot() - size * 0.5, size)
+						safe = safe and r.arena.ground_rect().encloses(zone) and size.y + 106.0 <= r.arena.size.y
+						for door in r.door_keep_outs():
+							safe = safe and not zone.intersects(door)
+						if b.def.blocking:
+							for m in r.monsters:
+								clear = clear and not b.footprint().intersects(m.footprint_at(m.global_position))
+						if b.def.spill.environment not in ["bell", "blast", "rubble", "shards"]:
+							continue
+						var wave := HitArea.ellipse(0, 0, size.x / 2, size.y / 2)
+						for other in props:
+							if b != other:
+								paired = paired and not b.footprint().intersects(other.footprint()) and wave.meets_circle(b.foot(), 1, other.foot(), other.circle_radius())
+				r.free()
+				break
+	_check(found.size() == 7 and kinds.size() == 3, "COLLAPSE ROOMS: all regions and three structures appear in generated layouts [%d rooms, %s]" % [samples, str(found)])
+	_check(safe and clear, "COLLAPSE ROOMS: no monster stuck in a solid prop, door zones and bypass lane clear")
+	_check(paired, "COLLAPSE ROOMS: each shock reaches its partner without the two props overlapping")
 	await _drop(main)

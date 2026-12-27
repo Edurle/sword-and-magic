@@ -83,6 +83,7 @@ func _ready() -> void:
 	battle.anim_event.connect(_on_anim_event)
 	battle.entity_died.connect(_on_entity_died)
 	battle.trap_triggered.connect(_on_trap_triggered)
+	battle.oil_quenched.connect(func(at: Vector2) -> void: FxDB.spawn(fx_layer, at, "steam"))
 	battle.breakable_hit.connect(_on_breakable_hit)
 	battle.trap_hit.connect(_on_trap_hit)
 	battle.shield_absorbed.connect(_on_shield_absorbed)
@@ -240,7 +241,7 @@ func _on_anim_event(entity: Entity, name: String) -> void:
 func _on_trap_triggered(trap: Trap) -> void:
 	var at: Vector2 = trap.area().get_center()
 	# 区域机关自己画实际命中的格子或涡眼，避免在整块地面中心误报一次爆炸。
-	if not trap is RegionalTerrain:
+	if not trap is RegionalTerrain and trap.def.environment not in TrapDef.COLLAPSES:
 		FxDB.spawn(fx_layer, at, "trap_fire")
 	_sound(trap.def.sound, "trap_fire", at)
 

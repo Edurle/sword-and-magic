@@ -29,6 +29,7 @@ extends Node
 ##             不再打中就归零(规则在 ComboCounter, 数在 combo; 走表在 _physics_process, 排在结算之后; 换地点由 main.gd 归零)
 ##   读条(和 DNF 的读条技能一样, 任务 70): 一招写了读条时间的先站着读条, 读完动作才开始(规则在 Entity)。读条期间被控制——挨了有受击反应的一下、
 ##             被上了控制类异常状态——就断: 发 cast_broken, 界面在施法条上报一声(霸体的不断); MP / 冷却照扣
+##   击退撞碎裂墙 / 冰柱，地面火点油、冰灭火。场景冲击按环境机关结算，不产生额外的攻击命中。
 ##   地形卡位: 脚底占地区域不能进入障碍的占地区域     (Entity._move 通过 first_obstacle 查询)
 ##   人物 / 怪物之间不卡位; 攻击只在纵向 / 横向 / 高度都够得着的时候命中(见上面"攻击命中"), 隔得远的即使在屏幕上重叠也不打。
 ##   持续区域不看高度: 受击圆碰到它的椭圆的目标都算(Hitbox.area)。
@@ -45,6 +46,8 @@ extends Node
 signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
 ## 挑飞后真正着地的一次反馈，不再结算伤害 / 连击。
 signal slam_landed(target: Entity)
+## 油火被寒气扑灭，界面只播一次蒸汽。
+signal oil_quenched(at: Vector2)
 ## 没打中(和 DNF 的 Miss 一样): 命中率没掷过, 目标什么都不掉, 只发这一个信号
 signal hit_missed(attacker: Entity, target: Entity, hitbox: Hitbox)
 ## 减益落在目标身上了(打中了之后): debuff = {"name", "time", "stats"}(见 SkillDB.debuff), source = 谁上的
@@ -285,12 +288,29 @@ func clear_environment(arena: Arena) -> void:
 		if b.arena == arena and b.def.spill != null:
 			b.disarmed = true
 
-## 火属性判定能点燃覆盖到的地面油迹。它不消耗弹道，也不记入连击。
-func _ignite_oil(hitbox: Hitbox, arena: Arena) -> void:
+## 横向撞击由 Entity 在分轴贴边时报告。走路、冲刺、风道和玩家自身都不会拆墙。
+func crash_into(target: Entity, obstacle: Obstacle) -> bool:
+	if target.team != Entity.Team.MONSTER or target.is_dead() or not obstacle is Breakable:
+		return false
+	var block := obstacle as Breakable
+	if block.arena != target.arena or block.disarmed or not block.brittle():
+		return false
+	block.take_hit(null, block.left)
+	return true
+
+## 只响应覆盖地面的判定。混合属性优先灭火，避免一次判定一边浇灭又一边点燃。
+func _react_oil(hitbox: Hitbox, arena: Arena) -> void:
+	var elements := hitbox.elements()
+	if elements.is_empty():
+		return
 	for t in traps:
-		if t is EnvironmentTrap and t.arena == arena and t.def.environment == "oil" and not t.is_queued_for_deletion():
-			if hitbox.elements().has(AttackDef.Element.FIRE) and t.catches(hitbox):
-				t.ignite()
+		if not t is EnvironmentTrap or t.arena != arena or t.is_queued_for_deletion() or t.def.environment not in ["oil", "burn"]:
+			continue
+		if AttackDef.Element.ICE in elements:
+			if t.def.environment == "burn" and t.catches(hitbox):
+				t.quench()
+		elif AttackDef.Element.FIRE in elements and t.def.environment == "oil" and t.catches(hitbox):
+			t.ignite()
 
 ## 地形查询: 返回第一个占地区域与 rect 相交的障碍(没有则返回 null)
 func first_obstacle(rect: Rect2) -> Obstacle:
@@ -325,7 +345,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 		if attacker.team == Entity.Team.PLAYER:
 			_resolve_breakable(hitbox, arena)
 		if not traps.is_empty():
-			_ignite_oil(hitbox, arena)
+			_react_oil(hitbox, arena)
 		if not boxes.has(hitbox):
 			continue   # 被可破坏物用掉了(不穿透的飞行物)
 		var axe_contact := false
@@ -466,4 +486,4 @@ func _resolve_breakable(hitbox: Hitbox, arena: Arena) -> void:
 			continue
 		hitbox.victims[b] = true
 		breakable_hit.emit(hitbox.attacker, hitbox, b)
-		b.take_hit(hitbox.attacker)
+		b.strike(hitbox)
