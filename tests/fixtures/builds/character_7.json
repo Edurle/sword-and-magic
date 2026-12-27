@@ -1,0 +1,267 @@
+{
+  "cleared": {
+    "bloomway": 3,
+    "crystal_roots": 3,
+    "elder_canopy": 3,
+    "forest_trail": 3,
+    "poison_marsh": 3,
+    "root_labyrinth": 3,
+    "still_lake": 3,
+    "thunder_ruins": 3
+  },
+  "created": 1798340368,
+  "player": {
+    "class": "archer",
+    "exp": 0,
+    "inventory": {
+      "bag": {
+        "consumable": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "equipment": [
+          {
+            "affixes": [
+              {
+                "id": "might",
+                "value": 7
+              }
+            ],
+            "count": 1,
+            "id": "quiver_focus"
+          },
+          {
+            "affixes": [
+              {
+                "id": "hawk_eye",
+                "value": 3
+              }
+            ],
+            "count": 1,
+            "id": "quiver_ring"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "material": [
+          {
+            "count": 20,
+            "id": "element_shard"
+          },
+          {
+            "count": 40,
+            "id": "iron_scrap"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "buyback": {},
+      "equipped": {
+        "belt": {
+          "count": 1,
+          "id": "barkskin_belt"
+        },
+        "bottom": {
+          "count": 1,
+          "id": "cloth_trousers"
+        },
+        "bracelet": {
+          "count": 1,
+          "id": "iron_bracer"
+        },
+        "earring": {
+          "count": 1,
+          "id": "silver_earring"
+        },
+        "necklace": {
+          "count": 1,
+          "id": "amber_pendant"
+        },
+        "ring": {
+          "affixes": [
+            {
+              "id": "ember",
+              "value": 6
+            }
+          ],
+          "count": 1,
+          "id": "kestrel_ring"
+        },
+        "shoes": {
+          "count": 1,
+          "id": "swift_boots"
+        },
+        "shoulder": {
+          "count": 1,
+          "id": "leather_pauldron"
+        },
+        "support": {
+          "affixes": [
+            {
+              "id": "wisdom",
+              "value": 4
+            }
+          ],
+          "count": 1,
+          "id": "kestrel_focus"
+        },
+        "title": {
+          "count": 1,
+          "id": "novice_medal"
+        },
+        "top": {
+          "count": 1,
+          "id": "chain_mail"
+        },
+        "weapon": {
+          "affixes": [
+            {
+              "id": "vigor",
+              "value": 26
+            },
+            {
+              "id": "mana",
+              "value": 18
+            }
+          ],
+          "count": 1,
+          "id": "grove_bow"
+        }
+      },
+      "expanded": 4,
+      "gold": 5000,
+      "quick": [
+        {
+          "count": 30,
+          "id": "potion_hp_large"
+        },
+        {
+          "count": 30,
+          "id": "potion_mp_large"
+        },
+        {
+          "count": 30,
+          "id": "ironroot"
+        },
+        {
+          "count": 30,
+          "id": "windfruit"
+        },
+        {
+          "count": 30,
+          "id": "spark_salt"
+        },
+        {
+          "count": 30,
+          "id": "moon_dew"
+        }
+      ]
+    },
+    "level": 6,
+    "name": "测试射手",
+    "quests": {
+      "achieved": [],
+      "active": {},
+      "counters": {},
+      "day": {},
+      "done": {}
+    },
+    "skills": {
+      "hotbar": [
+        "reed_step",
+        "pin_feather",
+        "whistling_arrow",
+        "twin_fang",
+        "hawk_rise",
+        "wind_hunt"
+      ],
+      "locked": [],
+      "ranks": {
+        "canopy_rain": 1,
+        "flying_blade": 1,
+        "frost_sting": 1,
+        "hawk_rise": 1,
+        "pin_feather": 1,
+        "reed_step": 1,
+        "sunshaft": 1,
+        "twin_fang": 1,
+        "whistling_arrow": 1,
+        "wild_hunt": 1,
+        "wind_hunt": 1,
+        "wind_snare": 1
+      },
+      "resets": 0,
+      "sp": 765
+    },
+    "traits": {
+      "levels": {},
+      "qp": 0,
+      "resets": 0
+    }
+  },
+  "saved": 1798340369,
+  "version": 6
+}

@@ -1,0 +1,273 @@
+{
+  "cleared": {
+    "bloomway": 3,
+    "crystal_roots": 3,
+    "elder_canopy": 3,
+    "forest_trail": 3,
+    "poison_marsh": 3,
+    "root_labyrinth": 3,
+    "still_lake": 3,
+    "thunder_ruins": 3
+  },
+  "created": 1798340367,
+  "player": {
+    "class": "sorceress",
+    "exp": 0,
+    "inventory": {
+      "bag": {
+        "consumable": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "equipment": [
+          {
+            "affixes": [
+              {
+                "id": "might",
+                "value": 7
+              }
+            ],
+            "count": 1,
+            "id": "orrery_focus"
+          },
+          {
+            "affixes": [
+              {
+                "id": "hawk_eye",
+                "value": 3
+              }
+            ],
+            "count": 1,
+            "id": "orrery_ring"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "material": [
+          {
+            "count": 20,
+            "id": "element_shard"
+          },
+          {
+            "count": 40,
+            "id": "iron_scrap"
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "buyback": {},
+      "equipped": {
+        "belt": {
+          "count": 1,
+          "id": "barkskin_belt"
+        },
+        "bottom": {
+          "count": 1,
+          "id": "cloth_trousers"
+        },
+        "bracelet": {
+          "count": 1,
+          "id": "iron_bracer"
+        },
+        "earring": {
+          "count": 1,
+          "id": "silver_earring"
+        },
+        "necklace": {
+          "count": 1,
+          "id": "amber_pendant"
+        },
+        "ring": {
+          "affixes": [
+            {
+              "id": "ember",
+              "value": 6
+            }
+          ],
+          "count": 1,
+          "id": "inkwell_ring"
+        },
+        "shoes": {
+          "count": 1,
+          "id": "swift_boots"
+        },
+        "shoulder": {
+          "count": 1,
+          "id": "leather_pauldron"
+        },
+        "support": {
+          "affixes": [
+            {
+              "id": "wisdom",
+              "value": 4
+            }
+          ],
+          "count": 1,
+          "id": "inkwell_focus"
+        },
+        "title": {
+          "count": 1,
+          "id": "novice_medal"
+        },
+        "top": {
+          "count": 1,
+          "id": "chain_mail"
+        },
+        "weapon": {
+          "affixes": [
+            {
+              "id": "vigor",
+              "value": 26
+            },
+            {
+              "id": "mana",
+              "value": 18
+            }
+          ],
+          "count": 1,
+          "id": "moon_staff"
+        }
+      },
+      "expanded": 4,
+      "gold": 5000,
+      "quick": [
+        {
+          "count": 30,
+          "id": "potion_hp_large"
+        },
+        {
+          "count": 30,
+          "id": "potion_mp_large"
+        },
+        {
+          "count": 30,
+          "id": "ironroot"
+        },
+        {
+          "count": 30,
+          "id": "windfruit"
+        },
+        {
+          "count": 30,
+          "id": "spark_salt"
+        },
+        {
+          "count": 30,
+          "id": "moon_dew"
+        }
+      ]
+    },
+    "level": 6,
+    "name": "测试法师",
+    "quests": {
+      "achieved": [],
+      "active": {},
+      "counters": {},
+      "day": {},
+      "done": {}
+    },
+    "skills": {
+      "hotbar": [
+        "fire_ball",
+        "rimefire",
+        "eclipse_pair",
+        "rune_lance",
+        "ink_skip",
+        "sigil_burst"
+      ],
+      "locked": [],
+      "ranks": {
+        "eclipse_pair": 1,
+        "ember_bolt": 1,
+        "falling_sun": 1,
+        "fire_ball": 1,
+        "frost_bolt": 1,
+        "frost_step": 1,
+        "heavy_strike": 1,
+        "ice_blades": 1,
+        "ink_skip": 1,
+        "magic_shield": 1,
+        "moon_eater": 1,
+        "rimefire": 1,
+        "rune_lance": 1,
+        "shadow_bolt": 1,
+        "sigil_burst": 1,
+        "spark_bolt": 1,
+        "thunder_orbit": 1,
+        "thunder_strike": 1
+      },
+      "resets": 0,
+      "sp": 735
+    },
+    "traits": {
+      "levels": {},
+      "qp": 0,
+      "resets": 0
+    }
+  },
+  "saved": 1798340368,
+  "version": 6
+}
