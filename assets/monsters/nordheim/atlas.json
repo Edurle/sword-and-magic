@@ -1,0 +1,28 @@
+{
+	"sheets": {
+		"nordheim_base": "res://assets/monsters/nordheim/base.png",
+		"nordheim_crown": "res://assets/monsters/nordheim/crown.png",
+		"nordheim_low": "res://assets/world/nordheim/base.png",
+		"nordheim_high": "res://assets/world/nordheim/crown.png"
+	},
+	"bosses": {
+		"frostwhisper_wood": {"monster":"ogre_boss","sheet":"nordheim_base","rect":[0,36,627,526],"height":286,"pivot_x":298,"left":true,"name":"Winterfang"},
+		"everfrost_mine": {"monster":"ogre_boss","sheet":"nordheim_base","rect":[628,42,626,518],"height":318,"pivot_x":323,"left":true,"name":"Old Foreman"},
+		"wailing_sea": {"monster":"ogre_boss","sheet":"nordheim_base","rect":[1,632,606,622],"height":318,"pivot_x":282,"left":true,"name":"Icebreaker"},
+		"mirror_lake": {"monster":"ogre_boss","sheet":"nordheim_base","rect":[628,631,626,622],"height":306,"pivot_x":315,"left":true,"name":"Myriad Mirrors"},
+		"coldiron_keep": {"monster":"ogre_boss","sheet":"nordheim_crown","rect":[1,1,624,596],"height":352,"pivot_x":328,"left":true,"name":"Headless Count"},
+		"ice_rift_gorge": {"monster":"ogre_boss","sheet":"nordheim_crown","rect":[632,0,622,593],"height":335,"pivot_x":294,"left":true,"name":"Frostwing"},
+		"bonefield": {"monster":"ogre_boss","sheet":"nordheim_crown","rect":[1,633,624,583],"height":334,"pivot_x":265,"left":true,"name":"Bone Mother"},
+		"aurora_summit": {"monster":"ogre_warlord","sheet":"nordheim_crown","rect":[629,596,625,657],"height":365,"pivot_x":313,"left":true,"name":"Aurora Sovereign"}
+	},
+	"panoramas": {
+		"frostwhisper_wood": {"sheet":"nordheim_low","rect":[1,2,1252,307],"wall":290,"scroll":{"speed":0.86,"wings":[53,251,1090,1163],"haze":0.14}},
+		"everfrost_mine": {"sheet":"nordheim_low","rect":[1,316,1252,306],"wall":290,"scroll":{"speed":0.86,"wings":[91,248,1030,1164],"haze":0.14}},
+		"wailing_sea": {"sheet":"nordheim_low","rect":[1,629,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[28,188,1017,1198],"haze":0.14}},
+		"mirror_lake": {"sheet":"nordheim_low","rect":[1,942,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[82,326,1035,1199],"haze":0.14}},
+		"coldiron_keep": {"sheet":"nordheim_high","rect":[1,2,1252,307],"wall":290,"scroll":{"speed":0.86,"wings":[38,242,966,1141],"haze":0.14}},
+		"ice_rift_gorge": {"sheet":"nordheim_high","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[42,272,982,1138],"haze":0.14}},
+		"bonefield": {"sheet":"nordheim_high","rect":[1,629,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[93,296,1028,1165],"haze":0.14}},
+		"aurora_summit": {"sheet":"nordheim_high","rect":[1,943,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[47,253,1050,1172],"haze":0.14}}
+	}
+}

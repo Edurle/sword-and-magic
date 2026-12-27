@@ -17,6 +17,7 @@ extends "res://tests/capture_base.gd"
 ## --part=forest_rites 拍翠郁大陆八场首领战的落点、反制和失衡（171，24 张）。
 ## --part=ignis_rites 拍焦热大陆八场首领的预警、应对和反击（172，26 张）。
 ## --part=strum_rites 拍雷霆大陆八场首领的预警、应对和反击（173，26 张）。
+## --part=frost_rites 拍凛冬大陆八场首领的预警、应对和反击（174，27 张）。
 ## --part=bell_keeper 拍守钟者追锤、引锤破锁与终钟回避（170，12 张）。
 ## --part=elite_rites 拍七区精英招式、预警和走位反制（169，21 张）。
 ## --part=squad 拍正面举盾、救援读条、夹击封路和反制（168，12 张）。
@@ -425,6 +426,7 @@ const PARTS: Dictionary = {
 	"forest_rites": "_capture_forest_rites",
 	"ignis_rites": "_capture_ignis_rites",
 	"strum_rites": "_capture_strum_rites",
+	"frost_rites": "_capture_frost_rites",
 	"bell_keeper": "_capture_bell_keeper",
 	"elite_rites": "_capture_elite_rites",
 	"squad": "_capture_squad",
@@ -606,6 +608,7 @@ func _run() -> void:
 	await _run_group("_capture_forest_rites")
 	await _run_group("_capture_ignis_rites")
 	await _run_group("_capture_strum_rites")
+	await _run_group("_capture_frost_rites")
 	await _run_group("_capture_squad")
 	await _run_group("_capture_scenery_tactics")
 	await _run_group("_capture_fields")
