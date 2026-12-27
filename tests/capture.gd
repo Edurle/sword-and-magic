@@ -18,6 +18,7 @@ extends "res://tests/capture_base.gd"
 ## --part=fields 拍地面持续技能、跟随和退场、两种怪物危险区（119，10 张）。
 ## --part=title 拍开始界面、八个角色栏、创建与删除确认（118，8 张）。
 ## --part=valor 拍女战士三种迎击回报、震地接钩月和断桥提示（128，6 张）。
+## --part=exits 拍街区路标、门槛、支路、封锁与远处出口（134，8 张）。
 ## --part=build_forms 拍四职业背包流派、实战起手与追击、同招对照、铁匠铺项链（133，21 张）。
 ## --part=builds 拍首领定向掉落、装备比较与职业战技（132，14 张）。
 ## --part=class_kit 拍弓手凝神、蒸汽师控温和女巫师单枚或组合施法（131，16 张）。
@@ -415,6 +416,7 @@ const PARTS: Dictionary = {
 	"class_kit": "_capture_class_kit",
 	"builds": "_capture_builds",
 	"build_forms": "_capture_build_forms",
+	"exits": "_capture_exits",
 	"axe_drive": "_capture_axe_drive",
 	"valor": "_capture_valor",
 	"impact": "_capture_impact",
@@ -583,6 +585,7 @@ func _run() -> void:
 	await _run_group("_capture_class_kit")
 	await _run_group("_capture_builds")
 	await _run_group("_capture_build_forms")
+	await _run_group("_capture_exits")
 	await _run_group("_capture_valor")
 	await _run_group("_capture_impact")
 	await _run_group("_capture_finishers")

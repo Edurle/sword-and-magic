@@ -5,7 +5,7 @@ extends Node2D
 ##
 ## 规则:
 ##   - 所有场地在 build() 时一次建好, 一直留着(屏幕外的 Godot 会自动剔除绘制)
-##   - 玩家脚底越过场地边缘的触发线(Arena.door_trigger)-> 换到相邻的场地, 镜头滑过去,
+##   - 玩家向外走到场地的门槛-> 换到相邻的场地, 镜头滑过去,
 ##     玩家出现在对面那条边的里面; 横向换场地保留脚底的纵深, 纵向换场地保留脚底的横向位置。
 ##     对面的场地上没有对着的出口的走不过去(同 can_walk / 小地图上的连线; 读城镇配置的时候已经报过——TownDB)
 ##   - 后墙脚下的门(Portal)打开世界地图, 由 Game 处理
@@ -62,7 +62,7 @@ func _physics_process(_delta: float) -> void:
 	if player.input_locked:
 		return
 	# 玩家走出了某个出口 -> 换到相邻的场地
-	var dir := current.exit_dir(player.global_position)
+	var dir := current.exit_dir(player.global_position, player.exit_motion())
 	if dir < 0 or current.exit_in(dir) == null:
 		return
 	_travel(dir)

@@ -126,7 +126,9 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
-	_blindfold = Blindfold.new()   # 最先加: 垫在所有面板的底下
+	if not Game.dev_mode:
+		_root.add_child(ExitSigns.new(self))
+	_blindfold = Blindfold.new()   # 遮住路标，保留其他面板
 	_root.add_child(_blindfold)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", TRACK_GAP)

@@ -373,6 +373,12 @@ func _physics_process(delta: float) -> void:
 	_tick_special(delta)
 	_tick_sigils(delta)
 
+## 行走与跑动才是出门意图，使用混乱、束缚和冲刺处理后的方向。击退与技能位移不算走路。
+func exit_motion() -> Vector2:
+	if not can_use_doors or input_locked or state != State.MOVE or hitstop > 0.0 or is_disabled():
+		return Vector2.ZERO
+	return velocity
+
 func _tick_behavior(_delta: float) -> void:
 	if input_locked:
 		# 切换房间的过程中: 忽略输入, 原地站着
@@ -387,6 +393,12 @@ func _tick_behavior(_delta: float) -> void:
 		# 束缚(和 DNF 一样): 走不了、跳不了, 照样能出手
 		dir = Vector2.ZERO
 	_tick_dash()
+	# 冲刺锁定纵深。撞墙时若仍在推斜向，松开冲刺让人物沿墙走，避免顶在门框旁跑空。
+	if is_dashing() and arena != null and dir.y != 0.0:
+		var side := float(_dash_dir())
+		var next := _clamp_x(global_position.x + side, global_position.y)
+		if (next - global_position.x) * side <= 0.0:
+			_dash_key = ""
 	velocity = dir * move_speed
 	if is_dashing():
 		# 冲刺(和 DNF 一样): 沿着起跑的方向直线冲, 纵深不能改(按着反方向的话冲刺已经在 _tick_dash 里结束了)

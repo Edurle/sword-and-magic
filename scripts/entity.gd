@@ -14,7 +14,7 @@ extends Node2D
 ##    出招中(攻击状态)包围盒不变: 冻在出招那一刻的身体, 攻击动作里挥出去的武器不算身体(见 _freeze_body / _update_bounds)——
 ##    攻击的判定区是另外放出去的一个东西, 不是包围盒的一部分
 ##  - 人物 / 怪物之间不卡位; 只有地形(Obstacle)会卡位, 用脚底的一小块占地区域(footprint)判定
-##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以走进开着的门洞, 切换房间由 Dungeon 负责
+##  - 场地边缘按包围盒挡住; 只有 can_use_doors 的实体(玩家)可以从门槛进入下一间, 切换房间由 Dungeon 负责
 ##  - 霸体(和 DNF 一样): 处于霸体的实体挨打照样掉血, 但动作不停(不顿帧、不硬直、不击退、不击飞, 见 has_super_armor / take_hit)
 ##  - 护盾(任务 48 / 54 / 80): 物理护盾 / 魔法护盾各一份(shields), 每个有一段持续时间(怪物表里的没有时间限制), 可以分成几层(任务 80, 外层先用),
 ##    每一层有一份上限: 盾值(一共能吸收多少对得上的伤害)或者次数(挡几下, 每一下整个挡下)。对得上的那一下先让这一层挡, 这一层用完就碎、下一层从满的开始,
@@ -1795,25 +1795,13 @@ func _contact_y(from: Vector2, to_y: float) -> float:
 		y = from.y
 	return y
 
-## 横向: 精灵包围盒留在地面内。脚底落在开着的左 / 右门洞范围里时, 允许走进门洞。
-## y = 移动前的脚底纵深
-func _clamp_x(x: float, y: float) -> float:
+## 连通的墙是平的。门开着时按固定脚点贴边，不再让角色先进入狭窄的门槽。
+## 封门、实墙和怪物仍按身体包围盒挡住。
+func _clamp_x(x: float, _y: float) -> float:
 	var r := arena.ground_rect()
-	if can_use_doors:
-		# 站在上 / 下门洞里: 横向不能滑出门洞
-		if y < r.position.y and arena.door_open(DungeonLayout.Dir.UP):
-			return arena.clamp_to_range(DungeonLayout.Dir.UP, x, footprint.x * 0.5)
-		if y > r.end.y and arena.door_open(DungeonLayout.Dir.DOWN):
-			return arena.clamp_to_range(DungeonLayout.Dir.DOWN, x, footprint.x * 0.5)
-	var min_x := r.position.x + _bbox_left_gap()
-	var max_x := r.end.x - _bbox_right_gap()
-	if can_use_doors:
-		var half := footprint.y * 0.5
-		if arena.door_passes(DungeonLayout.Dir.LEFT, y, half):
-			min_x = r.position.x - arena.door_recess
-		if arena.door_passes(DungeonLayout.Dir.RIGHT, y, half):
-			max_x = r.end.x + arena.door_recess
-	return clampf(x, min_x, max_x)
+	var left := Arena.SIDE_INSET if can_use_doors and arena.door_open(DungeonLayout.Dir.LEFT) else _bbox_left_gap()
+	var right := Arena.SIDE_INSET if can_use_doors and arena.door_open(DungeonLayout.Dir.RIGHT) else _bbox_right_gap()
+	return clampf(x, r.position.x + left, r.end.x - right)
 
 # ---------------------------------------------------------------- 受击圆 / 身体的高度(任务 64)
 ## 受击圆的半径(像素): 圆心 = 脚底。自己写了(怪物表的 hurt_radius / 职业表的 hurt_radius, 没写才是人物表的 combat.area.hurt_radius)用它;
@@ -1826,26 +1814,9 @@ func circle_radius() -> float:
 func body_band() -> Vector2:
 	return Vector2(global_position.y - bounds.end.y, global_position.y - bounds.position.y)
 
-## 纵深: 脚底留在地面内。脚底落在开着的上 / 下门洞范围里时, 允许走进门洞。
-## x = 这一帧已经移动过的横向位置; global_position 还是移动前的位置
-func _clamp_y(x: float, y: float) -> float:
+## 无论横向是否正对门口，都可沿着边线自由滑动。
+func _clamp_y(_x: float, y: float) -> float:
 	var r := arena.ground_rect()
-	if can_use_doors:
-		var half_x := footprint.x * 0.5
-		var half_y := footprint.y * 0.5
-		# 贴着左 / 右边缘上的门洞(脚底在门洞里, 或刚退出来、包围盒还压在墙上), 纵深不能滑出门洞范围,
-		# 否则下一帧横向卡位会把人拽一下。留 22 像素余量(原来的 8 像素按 k 放大): 动画帧之间包围盒宽度有抖动, 只是贴墙站着不算。
-		if x < r.position.x + _bbox_left_gap() - 22.0 and arena.door_passes(DungeonLayout.Dir.LEFT, global_position.y, half_y):
-			return arena.clamp_to_range(DungeonLayout.Dir.LEFT, y, half_y)
-		if x > r.end.x - _bbox_right_gap() + 22.0 and arena.door_passes(DungeonLayout.Dir.RIGHT, global_position.y, half_y):
-			return arena.clamp_to_range(DungeonLayout.Dir.RIGHT, y, half_y)
-		var min_y := r.position.y
-		var max_y := r.end.y - 0.01
-		if arena.door_passes(DungeonLayout.Dir.UP, x, half_x):
-			min_y = r.position.y - arena.door_recess
-		if arena.door_passes(DungeonLayout.Dir.DOWN, x, half_x):
-			max_y = r.end.y + arena.door_recess
-		return clampf(y, min_y, max_y)
 	return clampf(y, r.position.y, r.end.y - 0.01)
 
 # ---------------------------------------------------------------- 包围盒 / 显示同步

@@ -112,9 +112,9 @@ func _apply_palette(p: Dictionary) -> void:
 	arena.front_bottom = p.get("front_bottom", arena.tile_color_b.darkened(0.8))
 	arena.queue_redraw()
 
-## 玩家的脚底是否走出了场地边缘上的出口(越过了地面边缘的触发线)。返回方向(DungeonLayout.Dir), 没有返回 -1。
-func exit_dir(feet: Vector2) -> int:
-	return arena.exit_dir(feet)
+## 玩家的脚底是否走出了场地边缘上的出口(向外走到门槛)。返回方向(DungeonLayout.Dir), 没有返回 -1。
+func exit_dir(feet: Vector2, motion: Vector2) -> int:
+	return arena.exit_dir(feet, motion)
 
 ## dir 方向上的出口, 没有返回 null
 func exit_in(dir: int) -> GameData.ExitDef:

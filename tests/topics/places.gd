@@ -68,7 +68,7 @@ func _test_dungeon() -> void:
 	_check(d.room.monsters.all(func(m: Monster) -> bool: return not m.can_use_doors), "START: monsters may not use doors")
 
 	# 擦着边缘走, 但不在门洞范围里: 不会切换房间(边缘卡位按包围盒算, 脚底可以探出边缘一点)
-	player.global_position = _at(main, Vector2(120, 380))
+	player.global_position = _at(main, Vector2(120, 360))
 	Input.action_press("move_left")
 	await _step(30)
 	Input.action_release("move_left")
@@ -612,7 +612,7 @@ func _test_scale_layout() -> void:
 	for dir: int in DungeonLayout.DIRS:
 		arrive.append(arena.door_arrival(dir))
 	_check(arena.size == Vector2(1088, 256) and arena.position == Vector2(96, 336) and arena.get_lane_count() == 4 and arena.get_lane_height() == 64.0
-		and arena.door_span == 176.0 and arena.door_recess == 176.0 and arena.door_trigger == 112.0 and arena.door_arrive_inset == 112.0,
+		and arena.door_span == 176.0 and Arena.SIDE_INSET == 80.0 and arena.door_arrive_inset == 112.0,
 		"ROOM: a one-screen room has a 1088 x 256 ground of 4 lanes 64 deep and doors 176 wide, and the player lands 112 inside its edge")
 	_check(arena.lane_of(336.0) == 0 and arena.lane_of(399.9) == 0 and arena.lane_of(400.0) == 1 and arena.lane_of(464.0) == 2 and arena.lane_of(591.9) == 3,
 		"ROOM: lanes are 64 deep - y 336 ~ 399 is the first, 400 the second, 464 the third and 591.9 the fourth")
@@ -1180,7 +1180,7 @@ func _test_town() -> void:
 
 	# --- 深度不同: 左边那个街区比广场浅。贴着广场上沿走出去, 落点夹在它的地面里(离上沿 EDGE_MARGIN)
 	var west_top := west.arena.ground_rect().position.y
-	# 贴着上沿走: 脚底得离地面上沿至少半个占地的纵深(33 / 2)才走得出门洞的范围(door_passes 留了半个脚底的余量), 所以从 +20 走步
+	# 开放街道整条边可用，仍按对面街区的安全距离落脚。
 	went = await _walk_into_door(main, DungeonLayout.Dir.LEFT, Vector2(60, start.arena.ground_rect().position.y + 20.0))
 	_check(went and town.cell == west.cell and player.global_position.distance_to(west.to_global(Vector2(Place.SIZE.x - 112.0, west_top + Place.EDGE_MARGIN))) <= 0.01,
 		"DEPTH: arriving in a shallower district, the landing spot is clamped into its ground")

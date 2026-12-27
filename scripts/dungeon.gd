@@ -10,7 +10,7 @@ extends Node2D
 ##
 ## 规则(和 DNF 一样):
 ##   - 房间里刷了怪时门上锁, 清空后开门
-##   - 走进门洞(脚底越过地面边缘 Arena.door_trigger)后切换到门那边的房间, 玩家出现在对面那扇门的门里
+##   - 向外走到门槛后切换到门那边的房间, 玩家出现在对面那扇门的门里
 ##   - 清空过的房间再进去保持清空; 清空 Boss 房 = 通关
 ##
 ## 玩家节点由 Game 指定(这个地牢进入场景树之前), 进房间时会被挪进房间的 World 里(参与 Y 排序)。
@@ -191,9 +191,9 @@ func jump_to(unit: Vector2i) -> void:
 	room_entered.emit(cell, room)
 
 # ---------------------------------------------------------------- 切换房间
-## 玩家是否走进了某个开着的门(脚底越过了地面边缘的触发线)。返回方向, 没有返回 -1。
+## 玩家是否走进了某个开着的门(脚底触线且向外走)。返回方向, 没有返回 -1。
 func _exit_dir() -> int:
-	return room.arena.exit_dir(player.global_position)
+	return room.arena.exit_dir(player.global_position, player.exit_motion())
 
 func _travel(dir: int) -> void:
 	if transitioning or not room.arena.door_open(dir):
@@ -273,17 +273,33 @@ func _build_room(c: Vector2i) -> Room:
 		r.event_state = _event_states[c]
 	add_child(r)
 	r.build(layout, c, _content_seed(c), not cleared.has(c))
-	# 温室首访只给前进方向点灯，门锁仍由清房状态控制。
-	if plan != null and plan.sequence >= 0:
-		for door in layout.doors_from(c):
-			if layout.room(door.to).sequence == plan.sequence + 1:
-				r.arena.guide_dir = door.dir
+	_mark_route(r)
 	# 清空过的房间重新建的时候不刷怪: 把它当初用的怪物值还给它(HUD 显示用)
 	if r.had_monsters:
 		_points[c] = r.points_used
 	r.points_used = int(_points.get(c, 0))
 	_put_back(r)
 	return r
+
+## 优先照顾首章手摆房间的顺序。普通地城沿最短路径指向首领，等长时优先未探索的门。
+## 在房间创建时算一次，包含支路折返和同一面墙上的不同出口。
+func _mark_route(r: Room) -> void:
+	if r.cell == layout.boss_cell or cleared.has(layout.boss_cell):
+		return
+	var distance := layout.distances_from(layout.boss_cell)
+	var best := INF
+	var chosen: DungeonLayout.Door
+	for door in layout.doors_from(r.cell):
+		if r.plan != null and r.plan.sequence >= 0 and layout.room(door.to).sequence == r.plan.sequence + 1:
+			chosen = door
+			break
+		var cost := float(distance.get(door.to, INF)) + (0.5 if visited.has(door.to) else 0.0)
+		if cost < best:
+			chosen = door
+			best = cost
+	if chosen != null:
+		r.arena.guide_index = r.arena.door_index(chosen.dir, r.door_along(chosen))
+		r.arena.guide_dir = chosen.dir
 
 ## 离开房间之前: 把地上没捡的东西(物品 + 金币)记下来(连落点、是不是怪物掉的一起), 房间释放以后还找得回来。
 ## 落点记 landing_point: 还在飞的(弹出要 0.6 秒; 门边的怪刚死就走进门洞的话它还在半空)记它将要落到的地方, 不记此刻的位置——

@@ -180,9 +180,6 @@ func _draw() -> void:
 					var zone := arena.door_zone(dir, i)
 					draw_rect(zone, Color(c, 0.12), true)
 					draw_rect(zone, c, false, 1.5)
-					# 触发线: 脚底越过它就切换房间
-					var trigger := zone.grow(-arena.door_trigger)
-					draw_rect(trigger, c, false, 1.0)
 	# 城镇里当前这块场地上的门
 	if game != null and game.place is PlaceMap:
 		for portal in (game.place as PlaceMap).current.portals:

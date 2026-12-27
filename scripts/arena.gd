@@ -14,7 +14,7 @@ extends Node2D
 ##
 ## 门: 每个方向可以有一到几扇门洞, 宽 door_span。默认一个方向一扇, 开在墙的正中; 地牢的大房间一条边上
 ## 可以有好几扇, 各开在一段公共边的正中(door_centers, 由 Room 按布局设置)。
-## 有门且没上锁时, 玩家可以走进门洞(脚底最多越过地面边缘 door_recess), 越过 door_trigger 之后由 exit_dir() 报告出来:
+## 脚底到达门槛、沿出门方向走时由 exit_dir() 报告。门外没有可走的凹槽。
 ## 地城里由 Dungeon 切换到相邻的房间, 城镇里由 PlaceMap 换到相邻的街区。
 ## 城镇的街区之间(街道通到屏幕边)用的是开放的边缘(open_edges): 整条边都能走过去, 不画门洞, 只画一串指向外面的箭头。
 ##
@@ -123,19 +123,9 @@ var frame := Rect2():
 		door_span = maxf(value, 16.0)
 		queue_redraw()
 
-## 门洞向房间外凹进去的深度: 玩家的脚底最多可以越过地面边缘这么远。
-## 要比触发线深, 玩家得真的走进门洞一段才会切换房间, 而不是贴着边缘擦过去就算。
-@export_range(4.0, 320.0, 1.0, "suffix:px") var door_recess := 176.0:
-	set(value):
-		door_recess = maxf(value, 4.0)
-		door_trigger = minf(door_trigger, door_recess - 2.0)
-		queue_redraw()
-
-## 脚底越过地面边缘超过这个距离, 就切换到相邻的房间
-@export_range(2.0, 318.0, 1.0, "suffix:px") var door_trigger := 112.0:
-	set(value):
-		door_trigger = clampf(value, 2.0, door_recess - 2.0)
-		queue_redraw()
+## 开放出口的横向停步线。脚底留在地面上，位置不随转身、武器和动作帧改变。
+## 纵向使用地面前后沿，不缩窄纵深。标线、调试层和换房共用同一个坐标。
+const SIDE_INSET := 80.0
 
 ## 从门进入房间后, 玩家站在离地面边缘多远的地方
 @export_range(16.0, 320.0, 1.0, "suffix:px") var door_arrive_inset := 112.0
@@ -440,30 +430,41 @@ func door_arrival(dir: int, across := INF) -> Vector2:
 		DungeonLayout.Dir.DOWN: return Vector2(c, r.end.y - door_arrive_inset)
 	return r.get_center()
 
-## 脚底位置是否走出了某个开着的门(越过了地面边缘 door_trigger)。返回方向(DungeonLayout.Dir), 没有返回 -1。
-func exit_dir(feet: Vector2) -> int:
+## 门槛中点，世界坐标。宽度沿墙。整条街都能走的开放边也使用同一条线。
+func door_anchor(dir: int, index := 0) -> Vector2:
 	var r := ground_rect()
-	var t := door_trigger
-	if feet.x < r.position.x - t and door_open(DungeonLayout.Dir.LEFT):
-		return DungeonLayout.Dir.LEFT
-	if feet.x > r.end.x + t and door_open(DungeonLayout.Dir.RIGHT):
-		return DungeonLayout.Dir.RIGHT
-	if feet.y < r.position.y - t and door_open(DungeonLayout.Dir.UP):
-		return DungeonLayout.Dir.UP
-	if feet.y > r.end.y + t and door_open(DungeonLayout.Dir.DOWN):
-		return DungeonLayout.Dir.DOWN
-	return -1
-
-## 第 index 扇门洞的区域(世界坐标): 从地面边缘向房间外凹进 door_recess, 宽 door_span。调试绘制用。
-func door_zone(dir: int, index := 0) -> Rect2:
-	var r := ground_rect()
-	var rg := door_range(dir, index)
+	var c := door_center(dir, index)
 	match dir:
-		DungeonLayout.Dir.LEFT: return Rect2(r.position.x - door_recess, rg.x, door_recess, rg.y - rg.x)
-		DungeonLayout.Dir.RIGHT: return Rect2(r.end.x, rg.x, door_recess, rg.y - rg.x)
-		DungeonLayout.Dir.UP: return Rect2(rg.x, r.position.y - door_recess, rg.y - rg.x, door_recess)
-		DungeonLayout.Dir.DOWN: return Rect2(rg.x, r.end.y, rg.y - rg.x, door_recess)
-	return Rect2()
+		DungeonLayout.Dir.LEFT: return Vector2(r.position.x + SIDE_INSET, c)
+		DungeonLayout.Dir.RIGHT: return Vector2(r.end.x - SIDE_INSET, c)
+		DungeonLayout.Dir.UP: return Vector2(c, r.position.y)
+		DungeonLayout.Dir.DOWN: return Vector2(c, r.end.y)
+	return r.get_center()
+
+## F1 显示脚底触线的窄带，实际判定两端也包含在内。
+func door_zone(dir: int, index := 0) -> Rect2:
+	var p := door_anchor(dir, index)
+	var rg := door_range(dir, index)
+	if DungeonLayout.is_horizontal(dir):
+		return Rect2(p.x - 1.0, rg.x, 2.0, rg.y - rg.x)
+	return Rect2(rg.x, p.y - 1.0, rg.y - rg.x, 2.0)
+
+## 只在朝门外走时通行。门幅按脚底中心判定，两端不再各扣半个碰撞盒。
+## 先判断方向再看位置，贴墙纵走、松手、被击退都不会误入门。
+func exit_dir(feet: Vector2, motion: Vector2) -> int:
+	if doors_locked or motion == Vector2.ZERO:
+		return -1
+	for dir: int in DungeonLayout.DIRS:
+		if not has_door(dir):
+			continue
+		var outward := Vector2(DungeonLayout.step(Vector2i.ZERO, dir))
+		if outward.dot(motion) <= 0.0:
+			continue
+		var gap := (door_anchor(dir) - feet).dot(outward)
+		# 纵深前沿用 end.y - 0.01，保留 Rect2 右下开区间。
+		if gap <= 0.02 and door_passes(dir, feet.y if DungeonLayout.is_horizontal(dir) else feet.x, 0.0):
+			return dir
+	return -1
 
 # ---------------------------------------------------------------- 绘制
 ## 镜头实际可见的一段。长卷的横向取景与整间房间的 frame 分开。
@@ -694,47 +695,29 @@ func _hills(left: float, right: float, amplitude: float, wavelength: float, phas
 	draw_polygon(pts, PackedColorArray([color]))
 
 # ---------------------------------------------------------------- 绘制: 门
-## 新画面只在真正有出口的地方显示金色路标。封门时换成红锁，保留原有触发范围。
+## 任务路径或通向首领的下一扇门。一侧有多扇门时只标出对应的一扇。
 var guide_dir := -1:
 	set(value):
 		if guide_dir != value:
 			guide_dir = value
 			queue_redraw()
 
+var guide_index := 0
+
+func guided(dir: int, index: int) -> bool:
+	return guide_dir == dir and guide_index == index and not doors_locked
+
 func _draw_waymarks() -> void:
-	for dir: int in DungeonLayout.DIRS:
-		if not has_door(dir):
-			continue
+	for dir: int in doors:
 		for i in door_count(dir):
-			var c := _door_center_local(dir, i)
-			var p := Vector2(c, -20)
-			var along := Vector2.RIGHT
-			if DungeonLayout.is_horizontal(dir):
-				p = Vector2(30 if dir == DungeonLayout.Dir.LEFT else size.x - 30, c)
-				along = Vector2.DOWN
-			elif dir == DungeonLayout.Dir.DOWN:
-				p.y = size.y + 12
-			var ink := Color("271b22", 0.86)
-			var gold := Color("ff9e82") if doors_locked else Color("ffdf96")
-			var guided := dir == guide_dir and not doors_locked
-			if guided:
-				ink = Color("0c4147")
-				gold = QuestChart.SEA
-			var span := along * door_span * (0.26 if doors_locked else 0.46)
-			draw_line(p - span, p + span, ink, 3, true)
-			draw_line(p - span, p + span, gold, 1, true)
-			var radius := 15.0 if doors_locked else 21.0
-			var rim := PackedVector2Array([p + Vector2.UP * radius, p + Vector2.RIGHT * radius, p + Vector2.DOWN * radius, p + Vector2.LEFT * radius, p + Vector2.UP * radius])
-			if guided:
-				draw_polyline(rim, Color(QuestChart.SEA, 0.4), 9, true)
-			draw_colored_polygon(rim.slice(0, 4), ink)
-			draw_polyline(rim, gold, 1.5, true)
+			var at := to_local(door_anchor(dir, i))
+			var normal := Vector2(DungeonLayout.step(Vector2i.ZERO, dir))
+			var rg := door_range(dir, i)
+			draw_set_transform(at, normal.angle())
+			ExitSigns.threshold(self, (rg.y - rg.x) * 0.5, doors_locked, guided(dir, i))
+			draw_set_transform(Vector2.ZERO)
 			if doors_locked:
-				UiKit.draw_lock(self, p + Vector2(0, 2), gold)
-			else:
-				draw_set_transform(p, 0.0, Vector2.ONE * 0.37)
-				_draw_chevron(Vector2.ZERO, dir, gold)
-				draw_set_transform(Vector2.ZERO)
+				UiKit.draw_lock(self, at + Vector2(0, 2), ExitSigns.CLOSED, 1.25)
 
 func _draw_doors() -> void:
 	for dir: int in DungeonLayout.DIRS:
