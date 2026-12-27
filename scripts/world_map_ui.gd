@@ -511,7 +511,7 @@ func _refresh() -> void:
 	_dungeon_desc.text = I18n.t(_dungeon.desc) if has else ""
 	_boss.text = ""
 	if has and _area != null and MonsterDB.has(_dungeon.boss):
-		var enemy := RealmArt.enemy(_area.id, _dungeon.boss)
+		var enemy := RealmArt.enemy(_area.id, _dungeon.boss, _dungeon.id)
 		var title := I18n.t(enemy.get("name", MonsterDB.monster(_dungeon.boss).display_name))
 		_boss.text = I18n.f("Boss  ·  %s", [title])
 	var best := game.highest_cleared(_dungeon) if has else null
@@ -729,7 +729,7 @@ func _show_loot_tip(slot: ItemSlot, sources: Array) -> void:
 	_showing_loot_tip = true
 	var names: PackedStringArray = []
 	for id: String in sources:
-		var art := RealmArt.enemy(WorldDB.area_of(_dungeon.id).id, id)
+		var art := RealmArt.enemy(WorldDB.area_of(_dungeon.id).id, id, _dungeon.id)
 		var title := I18n.t(art.get("name", MonsterDB.monster(id).display_name))
 		if title not in names:
 			names.append(title)
@@ -906,7 +906,7 @@ func _draw_vista() -> void:
 		image = RealmArt.crop(RealmArt.room(_area.id, "normal", _dungeon.id))
 		if image == null:
 			image = MapView.dungeon_art(_dungeon, _area)
-		boss = RealmArt.crop(RealmArt.enemy(_area.id, _dungeon.boss))
+		boss = RealmArt.crop(RealmArt.enemy(_area.id, _dungeon.boss, _dungeon.id))
 	elif _preview != null:
 		image = RealmArt.crop(RealmArt.find("areas", _preview.id))
 	QuestChart.photo(_vista, image, bounds, Color.WHITE)

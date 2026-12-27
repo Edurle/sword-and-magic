@@ -1089,17 +1089,12 @@ func _boss_notice() -> bool:
 	if not is_instance_valid(player) or player.input_locked or _focus.arena != player.arena or not _focus.ai_enabled:
 		return false
 	var who := I18n.t(_focus.display_name)
-	var forest := _focus.tactics.rite as ForestRite
-	if is_instance_valid(forest) and forest.following():
-		_cast_bar.show_cast(_focus, who, MonsterTag.BOSS, I18n.t(forest.prompt()), forest.progress(), false, true)
-		return true
-	var cue := _focus.tactics.rite as BellKeeper
+	var cue := _focus.tactics.rite
 	if is_instance_valid(cue) and cue.following():
-		var tint := MonsterRite.MINT if cue.primed else MonsterTag.BOSS
-		_cast_bar.show_cast(_focus, who, tint, I18n.t(cue.prompt()), cue.progress(), false, true)
+		_cast_bar.show_cast(_focus, who, cue.notice_color(), I18n.t(cue.prompt()), cue.progress(), false, true)
 		return true
 	if _focus.state == Entity.State.HURT and _focus._clock < _focus.tactics._broken_until:
-		var hint := "Off balance · Counter now" if _focus.def.id in ForestRite.PROFILES else "Lock broken · Counter now"
+		var hint := "Off balance · Counter now" if _focus.hunt_dungeon in IgnisRite.TRIALS or _focus.def.id in ForestRite.PROFILES else "Lock broken · Counter now"
 		_cast_bar.show_cast(_focus, who, MonsterRite.MINT, I18n.t(hint), _focus.hurt_timer / _focus.tactics.break_span, false, true)
 		return true
 	return false

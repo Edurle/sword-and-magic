@@ -12,6 +12,14 @@ static func _read() -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	if not parsed is Dictionary or not parsed.get("enabled", false):
 		return {}
+	# 同一套战斗模板在不同副本可以对应不同首领。图集索引跟随静态素材，保留区域回退。
+	var path := "res://assets/monsters/ignis/atlas.json"
+	if FileAccess.file_exists(path):
+		var atlas: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if atlas is Dictionary:
+			parsed.sheets.merge(atlas.get("sheets", {}))
+			parsed["bosses"] = atlas.get("bosses", {})
+			parsed["panoramas"] = atlas.get("panoramas", {})
 	return parsed
 
 static func sheet(key: String) -> Texture2D:
@@ -42,7 +50,11 @@ static func item_icon(item: ItemDef) -> Texture2D:
 		_loot[item.id] = crop(find("loot_icons", item.id))
 	return _loot[item.id] if _loot[item.id] != null else UiKit.icon(item.icon)
 
-static func enemy(area_id: String, monster_id: String) -> Dictionary:
+static func enemy(area_id: String, monster_id: String, dungeon_id := "") -> Dictionary:
+	if area_id == "ignis" and dungeon_id != "":
+		var spec := find("bosses", dungeon_id)
+		if spec.get("monster", "") == monster_id:
+			return spec
 	return find("enemies", area_id).get(monster_id, {})
 
 ## 有独立场景的地牢整套覆盖区域默认图，未配置的地牢沿用原区域。
@@ -54,6 +66,11 @@ static func room(area_id: String, kind: String, dungeon_id := "") -> Dictionary:
 		return {}
 	var scene := art.duplicate()
 	scene.merge(art.get(kind, {}), true)
+	if kind == "boss" and area_id == "ignis":
+		var vista := find("panoramas",dungeon_id)
+		if not vista.is_empty():
+			scene["wall_art"] = vista
+			scene["compact_tag"] = true
 	scene["light"] = Color.from_string(_book.get("light", {}).get(kind, "ffffff"), Color.WHITE)
 	# 地牢可用独立的墙面、石色和首领镶纹。章节光色只影响环境，敌人不染色。
 	var palette := find("chapter_light", dungeon_id)

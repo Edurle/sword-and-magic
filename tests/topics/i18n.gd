@@ -337,6 +337,14 @@ func _test_i18n_tables() -> void:
 		for line: String in RealmArt.find("quest_lines", q.id).values():
 			dialogue.append(line)
 	var data_texts := _json_text_values()
+	# 副本图集的称号随素材存放，同样必须有翻译且能在实际地牢出现。
+	var titles: PackedStringArray = []
+	for area in WorldDB.areas():
+		for dungeon in area.dungeons:
+			var boss := RealmArt.enemy(area.id,dungeon.boss,dungeon.id)
+			if boss.has("name"):
+				titles.append(boss.name)
+	data_texts.append_array(titles)
 	data_texts.append_array(dialogue)
 	var missing: PackedStringArray = []
 	var leaked: PackedStringArray = []
@@ -406,7 +414,7 @@ func _test_i18n_tables() -> void:
 	_check(unused.is_empty(), "I18N: every row of the tables is used somewhere, no dead rows  [%s]" % str(unused))
 
 	# 配置里和城镇里的每一段文字都在表里(它们本身就是键)
-	var texts: PackedStringArray = []
+	var texts: PackedStringArray = titles.duplicate()
 	for r in ItemDB.rarities() + ItemDB.slots() + ItemDB.tabs():
 		texts.append(r["name"])
 	texts.append_array(PackedStringArray(ItemDB.TYPE_NAMES))

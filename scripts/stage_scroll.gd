@@ -30,9 +30,11 @@ static func layout(frame: Rect2, screen: Rect2, spec: Dictionary, enabled: bool)
 	return Vector2(dx * drift, vista)
 
 func build(entry: Dictionary, frame: Rect2) -> bool:
-	var piece := RealmArt.crop(entry)
-	var cut := float(entry.get("wall", 0))
-	_spec = entry.get("scroll", {})
+	# 独立远景只接管墙面采样。地砖、前沿和走位仍由原房间定义。
+	var image: Dictionary = entry.get("wall_art",entry)
+	var piece := RealmArt.crop(image)
+	var cut := float(image.get("wall", 0))
+	_spec = image.get("scroll", {})
 	if piece == null or cut <= 0 or cut >= piece.region.size.y or _spec.is_empty():
 		return false
 	var wings: Array = _spec.get("wings", [])

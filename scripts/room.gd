@@ -289,14 +289,15 @@ func _populate(rng: RandomNumberGenerator) -> void:
 			m.rank = Monster.Rank.ELITE
 		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
 		m.level = level
-		m.illustration = RealmArt.enemy(_art_area, m.def.id)
+		m.illustration = RealmArt.enemy(_art_area, m.def.id, def.id if m.rank == Monster.Rank.BOSS else "")
 		m.room_rewards = def.room_rewards
 		m.hunt_dungeon = def.id
 		_scale_monster(m)
 		if m.rank == Monster.Rank.ELITE and m.tactics != null and m.tactics.rules.get("environment", false):
 			m.tactics.specialty = EliteRite.profile(_art_area, m.def.id)
 		if m.rank == Monster.Rank.BOSS and m.tactics != null:
-			if def.id == "echo_gorge" or (_art_area == "sylvana" and m.def.id in ForestRite.PROFILES):
+			if def.id == "echo_gorge" or (_art_area == "sylvana" and m.def.id in ForestRite.PROFILES) \
+					or (_art_area == "ignis" and def.id in IgnisRite.TRIALS):
 				m.tactics.boss_phase = 0
 		points_used += m.def.cost
 		spawned.append(m)

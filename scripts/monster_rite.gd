@@ -79,6 +79,22 @@ func advance() -> void:
 	if _next < _beats.size():
 		_step_rite()
 
+func following() -> bool:
+	return _next > 0 and _next < _beats.size()
+
+func progress() -> float:
+	if _next == 0:
+		return unit.cast_progress()
+	if _next >= _beats.size():
+		return 1.0
+	return clampf(inverse_lerp(_beats[_next - 1], _beats[_next], _time), 0.0, 1.0)
+
+func prompt() -> String:
+	return ""
+
+func notice_color() -> Color:
+	return MonsterTag.BOSS
+
 func _step_rite() -> void:
 	pass
 

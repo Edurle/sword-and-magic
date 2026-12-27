@@ -118,16 +118,13 @@ func _step_rite() -> void:
 func _covers_lock() -> bool:
 	return _shapes[0].meets_circle(Vector2.ZERO, 1, lock_point, 0.0)
 
-func following() -> bool:
-	return _next > 0 and _next < _beats.size()
-
 func prompt() -> String:
 	if _next == 2:
 		return "Last toll · Return or jump"
 	return "Echo · Lock cracking" if primed else "Echo · Stay clear"
 
-func progress() -> float:
-	return inverse_lerp(_beats[_next - 1], _beats[_next], _time)
+func notice_color() -> Color:
+	return MINT if primed else MonsterTag.BOSS
 
 func _draw() -> void:
 	if is_queued_for_deletion() or _next >= _beats.size() or not is_instance_valid(target):

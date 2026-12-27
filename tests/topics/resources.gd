@@ -1881,7 +1881,7 @@ func _test_realm_art() -> void:
 			for mob in d.monsters + d.elites + d.boss_minions:
 				var entry := RealmArt.enemy(a.id, mob.id)
 				foes = foes and (RealmArt.crop(entry) != null or (entry.is_empty() and not MonsterDB.monster(mob.id).picture.is_empty()))
-			var boss := RealmArt.enemy(a.id, d.boss)
+			var boss := RealmArt.enemy(a.id, d.boss, d.id)
 			foes = foes and (RealmArt.crop(boss) != null or (boss.is_empty() and not MonsterDB.monster(d.boss).picture.is_empty()))
 	_check(stages.size() == 14 and cards.size() == 56, "ATLAS: seven normal and seven boss backdrops plus 56 different thumbnails")
 	_check(foes and not RealmArt.enemy("sylvana", "web_weaver").is_empty(), "ATLAS: enemies and boss minions all have regional art or their individual illustrations")

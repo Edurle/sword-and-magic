@@ -134,22 +134,12 @@ func warnings() -> Array[HitArea]:
 func flood() -> bool:
 	return kind == Kind.MIRE and _next == phase
 
-func following() -> bool:
-	return _next > 0 and _next < _beats.size()
-
 func prompt() -> String:
 	if flood():
 		return "Flood · Return to an island"
 	if kind == Kind.SCYTHE:
 		return CUTS[phase - cleared]
 	return PROFILES[unit.def.id][1]
-
-func progress() -> float:
-	if _next == 0:
-		return unit.cast_progress()
-	if _next >= _beats.size():
-		return 1.0
-	return clampf(inverse_lerp(_beats[_next - 1], _beats[_next], _time), 0.0, 1.0)
 
 func _inside(area: HitArea) -> bool:
 	return area.meets_circle(Vector2.ZERO, 1, _feet(), 0.0)

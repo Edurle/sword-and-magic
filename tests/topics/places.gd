@@ -3348,7 +3348,7 @@ func _test_continent_map() -> void:
 		for d in a.dungeons:
 			await _click_dungeon(map, d)
 			await _step(2)
-			var art := RealmArt.enemy(a.id, d.boss)
+			var art := RealmArt.enemy(a.id, d.boss, d.id)
 			var boss_name: String = art.get("name", MonsterDB.monster(d.boss).display_name)
 			accurate = accurate and map.selected_dungeon() == d and map._map.selected_dungeon == d and map._dungeon_name.text == d.display_name
 			accurate = accurate and map._boss.text == "Boss  ·  " + boss_name and map.enter_button().disabled == (not game.dungeon_unlocked(d))

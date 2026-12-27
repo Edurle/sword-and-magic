@@ -1,0 +1,28 @@
+{
+	"sheets": {
+		"ignis_low": "res://assets/monsters/ignis/lowlands.png",
+		"ignis_high": "res://assets/monsters/ignis/caldera.png",
+		"ignis_fields": "res://assets/world/ignis/lowlands.png",
+		"ignis_rift": "res://assets/world/ignis/caldera.png"
+	},
+	"bosses": {
+		"ashen_plain": {"monster": "ogre_boss", "sheet": "ignis_low", "rect": [0, 0, 627, 617], "height": 324, "pivot_x": 287, "left": true, "name": "Ashplume"},
+		"charred_wood": {"monster": "ogre_boss", "sheet": "ignis_low", "rect": [627, 0, 627, 607], "height": 349, "pivot_x": 314, "left": true, "name": "Blackring"},
+		"sulfur_pits": {"monster": "ogre_boss", "sheet": "ignis_low", "rect": [0, 631, 612, 614], "height": 303, "pivot_x": 322, "left": true, "name": "Ironmask"},
+		"forge_remains": {"monster": "ogre_boss", "sheet": "ignis_low", "rect": [616, 623, 638, 631], "height": 358, "pivot_x": 330, "left": true, "name": "The Anvil"},
+		"lava_rift": {"monster": "ogre_boss", "sheet": "ignis_high", "rect": [0, 55, 625, 482], "height": 271, "pivot_x": 328, "left": true, "name": "Rivenhide"},
+		"obsidian_spires": {"monster": "ogre_boss", "sheet": "ignis_high", "rect": [630, 38, 624, 511], "height": 291, "pivot_x": 303, "left": true, "name": "Shadeglass"},
+		"boiling_lake": {"monster": "ogre_boss", "sheet": "ignis_high", "rect": [0, 591, 615, 663], "height": 354, "pivot_x": 323, "left": true, "name": "Pyretide"},
+		"caldera": {"monster": "ogre_warlord", "sheet": "ignis_high", "rect": [622, 606, 632, 616], "height": 396, "pivot_x": 310, "left": true, "name": "Flame of Ignis"}
+	},
+	"panoramas": {
+		"ashen_plain": {"sheet": "ignis_fields", "rect": [1, 2, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [87, 233, 930, 1147], "haze": 0.12}},
+		"charred_wood": {"sheet": "ignis_fields", "rect": [1, 316, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [71, 233, 960, 1155], "haze": 0.12}},
+		"sulfur_pits": {"sheet": "ignis_fields", "rect": [1, 630, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [169, 316, 941, 1089], "haze": 0.12}},
+		"forge_remains": {"sheet": "ignis_fields", "rect": [1, 944, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [173, 307, 952, 1084], "haze": 0.12}},
+		"lava_rift": {"sheet": "ignis_rift", "rect": [1, 2, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [86, 308, 1005, 1134], "haze": 0.12}},
+		"obsidian_spires": {"sheet": "ignis_rift", "rect": [1, 316, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [76, 205, 1032, 1195], "haze": 0.12}},
+		"boiling_lake": {"sheet": "ignis_rift", "rect": [1, 630, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [62, 340, 967, 1180], "haze": 0.12}},
+		"caldera": {"sheet": "ignis_rift", "rect": [1, 944, 1252, 306], "wall": 290, "scroll": {"speed": 0.86, "wings": [167, 339, 924, 1099], "haze": 0.12}}
+	}
+}
