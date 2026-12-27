@@ -1094,7 +1094,7 @@ func _boss_notice() -> bool:
 		_cast_bar.show_cast(_focus, who, cue.notice_color(), I18n.t(cue.prompt()), cue.progress(), false, true)
 		return true
 	if _focus.state == Entity.State.HURT and _focus._clock < _focus.tactics._broken_until:
-		var hint := "Off balance · Counter now" if _focus.hunt_dungeon in IgnisRite.TRIALS or _focus.def.id in ForestRite.PROFILES else "Lock broken · Counter now"
+		var hint := _focus.tactics.counter_hint
 		_cast_bar.show_cast(_focus, who, MonsterRite.MINT, I18n.t(hint), _focus.hurt_timer / _focus.tactics.break_span, false, true)
 		return true
 	return false

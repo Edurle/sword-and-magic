@@ -1,0 +1,28 @@
+{
+	"sheets": {
+		"strum_base": "res://assets/monsters/strum/base.png",
+		"strum_crown": "res://assets/monsters/strum/crown.png",
+		"strum_low": "res://assets/world/strum/base.png",
+		"strum_high": "res://assets/world/strum/crown.png"
+	},
+	"bosses": {
+		"tower_base": {"monster":"ogre_boss","sheet":"strum_base","rect":[0,0,602,617],"height":338,"pivot_x":300,"left":true,"name":"Copperwhisker"},
+		"arc_plain": {"monster":"ogre_boss","sheet":"strum_base","rect":[629,45,625,548],"height":271,"pivot_x":313,"left":true,"name":"Fluxfang"},
+		"thunder_gorge": {"monster":"ogre_boss","sheet":"strum_base","rect":[0,623,606,591],"height":309,"pivot_x":280,"left":true,"name":"Riftsail"},
+		"stormsand_sea": {"monster":"ogre_boss","sheet":"strum_base","rect":[616,629,638,625],"height":299,"pivot_x":329,"left":true,"name":"Bladethief"},
+		"sealed_hall": {"monster":"ogre_boss","sheet":"strum_crown","rect":[14,0,600,525],"height":349,"pivot_x":301,"left":true,"name":"Prime Coil"},
+		"rail_graveyard": {"monster":"ogre_boss","sheet":"strum_crown","rect":[644,0,610,607],"height":343,"pivot_x":303,"left":true,"name":"Cable Matriarch"},
+		"static_ruins": {"monster":"ogre_boss","sheet":"strum_crown","rect":[0,609,615,645],"height":327,"pivot_x":304,"left":true,"name":"Sparklight"},
+		"tower_summit": {"monster":"ogre_boss","sheet":"strum_crown","rect":[618,616,636,612],"height":351,"pivot_x":322,"left":true,"name":"Stormling"}
+	},
+	"panoramas": {
+		"tower_base": {"sheet":"strum_low","rect":[1,2,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[56,333,946,1189],"haze":0.14}},
+		"arc_plain": {"sheet":"strum_low","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[55,330,1064,1160],"haze":0.14}},
+		"thunder_gorge": {"sheet":"strum_low","rect":[1,629,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[92,307,937,1173],"haze":0.14}},
+		"stormsand_sea": {"sheet":"strum_low","rect":[1,942,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[72,292,929,1175],"haze":0.14}},
+		"sealed_hall": {"sheet":"strum_high","rect":[1,2,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[43,180,895,1185],"haze":0.14}},
+		"rail_graveyard": {"sheet":"strum_high","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[121,342,922,1110],"haze":0.14}},
+		"static_ruins": {"sheet":"strum_high","rect":[1,629,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[140,300,972,1211],"haze":0.14}},
+		"tower_summit": {"sheet":"strum_high","rect":[1,942,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[113,284,962,1126],"haze":0.14}}
+	}
+}

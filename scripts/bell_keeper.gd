@@ -45,6 +45,7 @@ static func try_begin(m: Monster, foe: Entity) -> bool:
 	if not rite._begin(m, foe, move, TITLES[stage], 9.5):
 		return false
 	m.tactics.boss_phase = stage
+	m.tactics.counter_hint = "Lock broken · Counter now"
 	return true
 
 func _prepare() -> void:

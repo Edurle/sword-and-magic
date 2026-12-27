@@ -36,6 +36,7 @@ const SUITE: Array = [
 	["dungeon: doors, room change, locked doors, clear", "_test_dungeon", "_test_exit_rules", "_test_exit_walk", "_test_boss_sweep", "_test_bell_phases", "_test_bell_lock", "_test_bell_wave", "_test_bell_cleanup", "_test_bell_room", "_test_bell_scenery"],
 	["Sylvana: eight boss encounters", "_test_forest_vines", "_test_forest_jaws", "_test_forest_gust", "_test_forest_blades", "_test_forest_prism", "_test_forest_song", "_test_forest_buds", "_test_forest_mire", "_test_forest_phases", "_test_forest_rooms"],
 	["Ignis: eight boss encounters", "_test_ignis_wing", "_test_ignis_tree", "_test_ignis_lamp", "_test_ignis_anvil", "_test_ignis_shell", "_test_ignis_glass", "_test_ignis_raft", "_test_ignis_dragon", "_test_ignis_phases", "_test_ignis_rooms", "_test_ignis_classes", "_test_ignis_heat"],
+	["Strum: eight boss encounters", "_test_strum_rod", "_test_strum_wire", "_test_strum_echo", "_test_strum_pole", "_test_strum_core", "_test_strum_rail", "_test_strum_land", "_test_strum_storm", "_test_strum_classes", "_test_strum_current", "_test_strum_phases", "_test_strum_light", "_test_strum_rooms"],
 	["dungeon minimap: landmarks, cardinal links, room badges and gate guidance", "_test_minimap", "_test_chart_rules"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],

@@ -297,7 +297,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 			m.tactics.specialty = EliteRite.profile(_art_area, m.def.id)
 		if m.rank == Monster.Rank.BOSS and m.tactics != null:
 			if def.id == "echo_gorge" or (_art_area == "sylvana" and m.def.id in ForestRite.PROFILES) \
-					or (_art_area == "ignis" and def.id in IgnisRite.TRIALS):
+					or (_art_area == "ignis" and def.id in IgnisRite.TRIALS) \
+					or (_art_area == "strum" and def.id in StrumRite.TRIALS):
 				m.tactics.boss_phase = 0
 		points_used += m.def.cost
 		spawned.append(m)
