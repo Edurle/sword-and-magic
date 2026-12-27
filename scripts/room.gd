@@ -293,6 +293,8 @@ func _populate(rng: RandomNumberGenerator) -> void:
 		m.room_rewards = def.room_rewards
 		m.hunt_dungeon = def.id
 		_scale_monster(m)
+		if m.rank == Monster.Rank.ELITE and m.tactics != null and m.tactics.rules.get("environment", false):
+			m.tactics.specialty = EliteRite.profile(_art_area, m.def.id)
 		points_used += m.def.cost
 		spawned.append(m)
 

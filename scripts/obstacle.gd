@@ -59,6 +59,17 @@ func update_cover(actors: Array[Entity]) -> void:
 	for actor in actors:
 		if actor.get_parent() != get_parent() or actor.is_dead() or not actor.is_visible_in_tree() or actor.is_queued_for_deletion():
 			continue
+		if actor is Monster and actor.tactics != null and is_instance_valid(actor.tactics.rite):
+			var rite: EliteRite = actor.tactics.rite
+			for shape in rite.warnings():
+				if dangers.size() >= MAX_COVERS:
+					break
+				var box := local * shape.world_rect(rite.global_position, 1)
+				if area.intersects(box):
+					var window := _window(box)
+					if shape.shape != HitArea.Shape.RECT:
+						window.z = -window.z
+					dangers.append(window)
 		if actor is Monster and is_instance_valid(actor._warning) and dangers.size() < MAX_COVERS:
 			var mark: CastMark = actor._warning
 			var warning := local * mark.danger_rect()

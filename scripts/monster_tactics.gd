@@ -40,6 +40,10 @@ var _ram: Breakable
 var _ram_end := Vector2.INF   # 世界坐标。出发后即使障碍被提前击碎，也不再延长冲程。
 var shot: SceneryShot
 var squad: MonsterSquad
+## 房间在身份、等级和区域都确定后赋值。普通怪、小弟和首领留空。
+var specialty := ""
+var rite: EliteRite
+var rite_ready := 0.0
 var _order_ready := 0.0
 var _broken_until := 0.0
 var _order_end := 0.0
@@ -109,6 +113,8 @@ func _space(foe: Entity, delay: float, rush := false) -> bool:
 		var peer := m.tactics
 		if peer._target != foe:
 			continue
+		if is_instance_valid(peer.rite) and peer.rite.conflicts(delay, float(rules.gap)):
+			return false
 		if peer._rush_dir != 0.0:
 			if rush:
 				return false
@@ -243,6 +249,14 @@ func _walk(v: Vector2, face: float) -> bool:
 	unit._apply_velocity()
 	unit.facing = 1 if face >= 0.0 else -1
 	return true
+
+## 号令先找同伴，落单时也能使用区域专招。守卫、冲锋和精英专招不抢同一次出手。
+func try_special(foe: Entity) -> bool:
+	if specialty.is_empty() or not ready() or unit.rank != Monster.Rank.ELITE or unit._clock < rite_ready or unit._cooldown > 0.0:
+		return false
+	if unit.battle == null or unit.arena == null or unit.is_confused() or unit.is_airborne() or unit.is_rooted() or _rush_dir != 0.0 or (squad != null and squad.engaged()):
+		return false
+	return EliteRite.begin(unit, foe, specialty)
 
 ## 固定不走的精英也能号令部下，但不能借号令移动。
 func conduct(foe: Entity) -> bool:

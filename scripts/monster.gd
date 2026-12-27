@@ -458,6 +458,8 @@ func _physics_process(delta: float) -> void:
 	if tactics != null:
 		tactics.tick()
 	super(delta)
+	if tactics != null and is_instance_valid(tactics.rite):
+		tactics.rite.advance()
 	_roll_triggers()
 
 ## 头顶的信息: 普通怪有一个, 召唤物没有(返回 null)
@@ -578,6 +580,8 @@ func _tick_behavior(delta: float) -> void:
 	if tactics != null:
 		tactics.observe(foe if chasing else null, delta)
 		if chasing and tactics.conduct(foe):
+			return
+		if chasing and tactics.try_special(foe):
 			return
 		if chasing and tactics.squad != null and tactics.squad.try_rescue():
 			return
@@ -994,6 +998,8 @@ func _clear_mark() -> void:
 		_warning = null
 
 func cancel_attack() -> void:
+	if tactics != null and is_instance_valid(tactics.rite):
+		tactics.rite.stop()
 	_clear_mark()
 	super()
 

@@ -425,3 +425,25 @@ func _test_squad_rooms() -> void:
 				break
 		_check(matched >= 0, "SQUAD ROOMS: %s can spawn %s with a shooter [seed %d]" % [row[0],row[1],matched])
 	await _drop(main)
+
+## 由真实的地牢和身份挑专招，不修改名单。森林有八种精英，其他六区的食人魔也应有当地招式。
+func _test_elite_regions() -> void:
+	var main := await _spawn()
+	var path: Array[Vector2i] = [Vector2i.ZERO,Vector2i.RIGHT,Vector2i(2,0),Vector2i(3,0)]
+	var layout := DungeonLayout.from_cells(path,path[0],path[3])
+	layout.room(path[2]).kind = RoomDef.Kind.ELITE
+	var cases := {"forest_trail":"thorn","bloomway":"thorn","elder_canopy":"sand","thunder_ruins":"chime","crystal_roots":"thorn","still_lake":"soul","root_labyrinth":"chime","poison_marsh":"sand",
+		"ashen_plain":"kiln","tower_base":"storm","frostwhisper_wood":"rime","chainway":"chime","sunken_crypt":"soul","quicksand_ruins":"sand"}
+	for id: String in cases:
+		var valid := true
+		for grade in 4:
+			var room := _preview_room(main,layout,id,grade,2,412)
+			var found := false
+			for m in room.monsters:
+				var elite := m.rank == Monster.Rank.ELITE
+				found = found or elite
+				valid = valid and m.tactics != null and m.tactics.specialty == (cases[id] if elite and grade > 0 else "")
+			valid = valid and found
+			room.free()
+		_check(valid,"ELITE REGION: %s assigns the regional technique only to elites above Normal" % id)
+	await _drop(main)
