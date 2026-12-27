@@ -1523,7 +1523,7 @@ func _test_system_menu() -> void:
 	var hint_ok: bool = items.confirm_open() and items._confirm_hint.text == "It lands on the ground here. Walk up to it and press Y to pick it up again."
 	await _press("ui_cancel")
 	await _key_tap(KEY_J)
-	_check(hint_ok and not items.is_open() and _world_map(main)._hint.text == "M / Esc  close      click a continent for its map, then a dungeon, then a difficulty"
+	_check(hint_ok and not items.is_open() and _world_map(main)._hint.text == "M / Esc  close"
 		and help_has.call("Move      WASD / ↑←↓→ (x2 = dash)        Jump  V        Attack  I  (x3 = combo)")
 		and help_has.call("J  inventory      K  skills      P  character      L  quests      Y  talk      Escape  menu")
 		and help_has.call("World map     M  ->  pick a continent, a dungeon and a difficulty"),
@@ -1714,7 +1714,7 @@ func _test_system_menu() -> void:
 		and lines.has("Jump         Space        Attack     J        (air attack: J while jumping)")
 		and lines.has("I  inventory      K  skills      P  character      L  quests      X  pick up      Escape  menu") and lines.has("8 2 3 4 5 6  quick items      Z E F G H C  cast skills      F3  status panel")
 		and items_now.slot_view(Inventory.Ref.quick(0)).key_label == "8" and skills_now.bar_slot(0).key_label == "Z"
-		and SkillDB.slot_key(0) == "Z" and _world_map(main)._hint.text == "M / Esc  close      click a continent for its map, then a dungeon, then a difficulty")
+		and SkillDB.slot_key(0) == "Z" and _world_map(main)._hint.text == "M / Esc  close")
 	Settings.reset_keys()
 	_check(built_caps, "KEYS: with keys changed beforehand the game comes up showing them - the dungeon's help panel (R / B / F1, jump / attack, the windows, the bars), the quick bar, the skill bar, the world map's hint")
 	await _press("ui_cancel")

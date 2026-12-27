@@ -657,7 +657,7 @@ func _capture_classic() -> void:
 	await _press("toggle_world_map")
 	await _step(2)
 	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
-	await _mouse_click(world_map.row(3).get_global_rect().get_center())
+	await _mouse_click(world_map.marker_center(WorldDB.dungeon("thunder_ruins")))
 	await _mouse_move(world_map.marker_center(WorldDB.dungeon("poison_marsh")))
 	await _step(2)
 	await _shot("9_world_map_cleared")
@@ -1890,7 +1890,7 @@ func _capture_classic() -> void:
 	await _shot("45_world_map_from_gate")
 	await _drop(main)
 
-	# 46. 大陆地图(Lv.15 的人物, 放大到 Strum): Skyvault Gallery 通关到勇士(图片的边框是紫的), 默认选中的是新解锁的王者(金色的难度块), 选中的是它(金框); 鼠标停在 Generator Core 的图片上(白框)。
+	# 46. 大陆地图(Lv.15 的人物, 放大到 Strum): Skyvault Gallery 通关到勇士(图片的下沿星标是紫的), 默认选中的是新解锁的王者(金色的难度块), 选中的是它(金框); 鼠标停在 Generator Core 的图片上(白框)。
 	#     它自己要 Lv.15 并通关 Generator Core、大陆要 Lv.10 并完成过通塔的那个任务才开: 等级正好够、前面的通关记录和任务给上(世界地图上再往外的 Nordheim 还锁着)
 	main = await _spawn()
 	game = _game(main)

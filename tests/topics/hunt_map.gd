@@ -76,7 +76,7 @@ func _test_hunt_map() -> void:
 	if name_label != null:
 		await _mouse_move(name_label.get_global_rect().get_center())
 	_check(name_label != null and items._tooltip.visible and items._tt_name.text == name_label.text, "HUNT MAP: hovering the name shows the same preview")
-	await _mouse_move(map.row(0).get_global_rect().get_center())
+	await _mouse_move(map.marker_center(dungeons[0]))
 	_check(not items._tooltip.visible and items._tt_layer.layer == 10, "HUNT MAP: leaving releases the borrowed tooltip layer")
 	var herb := _loot_slot(map, "ironroot")
 	if herb != null:
@@ -88,6 +88,14 @@ func _test_hunt_map() -> void:
 	await _step(4)
 	_check(map.selected_dungeon() == dungeons[6] and map.enter_button().disabled and _loot_matches(map, "warrioress") and not items._tooltip.visible,
 		"HUNT MAP: a locked dungeon still previews both candidate rings and leaves the entry lock intact")
+	await _mouse_click(map.back_button().get_global_rect().get_center())
+	await _step(3)
+	_check(map._overview.is_visible_in_tree() and not map._loot.is_visible_in_tree() and not map.enter_button().is_visible_in_tree(),
+		"HUNT MAP: returning to the atlas hides the previous dungeon's loot, redemption and entry")
+	await _mouse_click(map.area_center(WorldDB.area("sylvana")))
+	await _step(3)
+	_check(map.selected_dungeon() == dungeons[6] and map._detail.is_visible_in_tree() and _loot_matches(map, "warrioress"),
+		"HUNT MAP: the previous marker and its drops return together")
 	for lang: String in ["en", "zh_CN"]:
 		I18n.set_locale(lang)
 		var ok := true

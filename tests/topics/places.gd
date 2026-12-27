@@ -1002,13 +1002,13 @@ func _test_flow() -> void:
 	await _press("ui_cancel")
 	_check(not map.is_open() and not game.world_map_open and not player.input_locked, "MAP: Esc closes it too")
 
-	# --- 在大地图上选一个地牢进去: 点地牢行, 点 Enter -> 黑屏过渡 -> 那个地牢的第一档难度
+	# --- 在大地图上选一个地牢进去: 点地牢图片, 点 Enter -> 黑屏过渡 -> 那个地牢的第一档难度
 	await _press("toggle_world_map")
 	await _step(2)
 	var target: GameData.DungeonDef = first.dungeons[1]
-	await _mouse_click(map.row(1).get_global_rect().get_center())
+	await _click_dungeon(map, target)
 	_check(map.selected_dungeon() == target and map.selected_area() == first and map.selected_difficulty() == normal,
-		"MAP: clicking a dungeon row selects it; a dungeon never cleared starts on the lowest difficulty")
+		"MAP: clicking a dungeon marker selects it; a dungeon never cleared starts on the lowest difficulty")
 	var old_town := town
 	await _mouse_click(map.enter_button().get_global_rect().get_center())
 	_check(not map.is_open() and game.transitioning and player.input_locked and game.place == old_town,
@@ -1797,7 +1797,7 @@ func _test_world_config() -> void:
 
 	# --- 大陆地图(任务 47): 七座大陆, 每座八个地牢, 各用自己的景物(terrain 不重); 大陆地图的底图(区域的 map)和地牢的图片(地牢的 picture)
 	#     不写或者是一张图; 图片的位置(地牢的 map_at)在地图里, 同一个大陆上的图片互不压着、都在地图里、不压左上角「世界地图」的按钮
-	#     (大陆地图 728 x 420, 一张图片 120 x 98, 都是 WorldMapUI / MapView 里的)
+	#     (大陆地图 728 x 420, 一张图片 128 x 96, 都是 WorldMapUI / MapView 里的)
 	_check(WorldDB.TERRAINS == ["woods", "tower", "marsh", "volcano", "snow", "sky", "abyss", "waste"], "WORLD CONFIG: the eight terrains a continent may be drawn with")
 	var map_ok := areas.size() == 7
 	var terrains := {}
@@ -2624,7 +2624,7 @@ func _test_difficulty() -> void:
 	await _drop(main)
 
 # ---------------------------------------------------------------- 大地图
-## 哪一档难度能进(通关前一档才解锁, 按地牢分别记), 在大地图上怎么选(点地牢标记 / 区域 / 难度块 / 地牢行), 面板上显示什么
+## 哪一档难度能进(通关前一档才解锁, 按地牢分别记), 在大地图上怎么选(点地牢标记 / 区域 / 难度块), 面板上显示什么
 func _test_world_map() -> void:
 	var main := await _spawn()
 	var game := _game(main)
@@ -2664,6 +2664,8 @@ func _test_world_map() -> void:
 	for child in hud._help.get_children():
 		listed = listed or (child is Label and child.text.contains("N  ->"))
 	_check(listed, "MAP: the town's help panel lists the N key")
+	await _mouse_click(map.area_center(first))
+	await _step(2)
 	var chips_ok := map.chip(0) != null and map.chip(count - 1) != null and map.chip(count) == null
 	for i in count:
 		chips_ok = chips_ok and map.chip(i).locked == (i > 0) and map.chip(i).level == first.dungeons[0].monster_level(WorldDB.difficulty(i))
@@ -2712,18 +2714,19 @@ func _test_world_map() -> void:
 	await _step(1)
 	_check(map.selected_area() == first and map.selected_dungeon() == first.dungeons[0] and not map.chip(0).too_high and map.status_text() == "",
 		"MAP: ...and going back to the first continent selects it and its first dungeon")
-	# 地牢行: 每个地牢一行, 通关过的写着最高的一档; N 关了再开, 选中的还在
-	var rows_ok := map.row(first.dungeons.size() - 1) != null and map.row(first.dungeons.size()) == null and map.row(1).cleared == null
+	# 重开时不把其它地牢的通关记录混到当前详情里。
 	game.cleared[target.id] = 1
 	await _press("toggle_world_map")
 	await _press("toggle_world_map")
 	await _step(2)
-	rows_ok = rows_ok and map.is_open() and map.selected_dungeon() == first.dungeons[0] and map.row(1).cleared == WorldDB.difficulty(0) and map.row(0).cleared == null
-	_check(rows_ok, "MAP: one row per dungeon showing the highest difficulty cleared; N closed and reopened it with the selection kept")
+	var kept := map.is_open() and map.selected_dungeon() == first.dungeons[0] and map._record.text.is_empty()
+	await _click_dungeon(map, target)
+	_check(kept and map._record.is_visible_in_tree() and map._record.text == "Best  ·  Normal",
+		"MAP: reopening preserves selection and only the selected dungeon shows its best clear")
 
 	# --- 选好难度进去: 通关到第二档的地牢默认选第三档; 点能进的难度块换成第二档, Enter 进去
 	game.cleared[target.id] = 2
-	await _mouse_click(map.row(1).get_global_rect().get_center())
+	await _click_dungeon(map, target)
 	_check(map.selected_dungeon() == target and map.selected_difficulty() == WorldDB.difficulty(2) and not map.chip(2).locked
 		and (count <= 3 or map.chip(3).locked),
 		"MAP: selecting a dungeon defaults to its highest unlocked difficulty; the one after stays locked")
@@ -3066,17 +3069,19 @@ func _test_unlock() -> void:
 	await game.enter_town()
 	await _settle(main)
 
-	# --- 大地图(新人物): 开在第一个区域的第一个地牢上(测试数据里它不锁着); 地牢列表里锁着的行是灰的
+	# --- 大地图(新人物): 开在第一个区域的第一个地牢上(测试数据里它不锁着); 锁着的地牢标记是灰的
 	player.level = 1
 	game.cleared = {}
 	await _press("toggle_world_map")
 	await _step(2)
-	var rows_ok := map.is_open() and not map.dungeon_locked() and not map.enter_button().disabled and map.selected_dungeon() == first.dungeons[0]
+	await _mouse_click(map.area_center(first))
+	await _step(2)
+	var pins_ok := map.is_open() and not map.dungeon_locked() and not map.enter_button().disabled and map.selected_dungeon() == first.dungeons[0]
 	var greyed := 0
 	for i in first.dungeons.size():
-		rows_ok = rows_ok and map.row(i).locked == (not game.dungeon_unlocked(first.dungeons[i]))
-		greyed += 1 if map.row(i).locked else 0
-	_check(rows_ok and greyed > 0 and greyed < first.dungeons.size(), "MAP: the map opens on an unlocked dungeon; each row of the list shows whether its dungeon is still locked (%d of %d are)" % [greyed, first.dungeons.size()])
+		pins_ok = pins_ok and map._map.dungeon_locked(first.dungeons[i]) == (not game.dungeon_unlocked(first.dungeons[i]))
+		greyed += 1 if map._map.dungeon_locked(first.dungeons[i]) else 0
+	_check(pins_ok and greyed > 0 and greyed < first.dungeons.size(), "MAP: the map opens on an unlocked dungeon; each marker shows whether its dungeon is still locked (%d of %d are)" % [greyed, first.dungeons.size()])
 	# 只差等级的地牢: 点标记选得中, Enter 是灰的, 难度块全锁着, 面板下面一直红字写着要到几级(不是闪一下的); 直接调 _on_enter 也不进
 	var by_level: GameData.DungeonDef = null
 	for a in areas:
@@ -3114,31 +3119,29 @@ func _test_unlock() -> void:
 	await _mouse_click(map.area_center(shut_region))
 	await _step(1)
 	_check(shut_region != null and map.zoomed_area() == shut_region and map.selected_area() == shut_region and map.selected_dungeon() == shut_region.dungeons[0]
-		and map.dungeon_locked() and map.row(0).locked,
+		and map.dungeon_locked() and map._map.dungeon_locked(shut_region.dungeons[0]),
 		"MAP: a locked region can be selected too, zooming into its map on its first dungeon (which is locked with it)")
-	# 两样都差的地牢: 在大陆地图上点它的图片选中它, 地牢列表跟着滚到它那一行(一个大陆 8 个地牢, 列表一次只露 4 行);
-	# 列表里露着的另一行点得中(换成那个地牢), 再点它那一行 -> 等级和要通关的地牢都写出来
+	# 比较相邻关卡后回到原处，右栏需要重新显示完整的两项解锁条件。
 	var k := owner.dungeons.find(both)
 	await _click_dungeon(map, both)
-	var list: Rect2 = map._rows_scroll.get_global_rect()
-	_check(k >= 0 and map.selected_dungeon() == both and list.encloses(map.row(k).get_global_rect())
-		and (k < WorldMapUI.ROWS_SHOWN or map._rows_scroll.scroll_vertical > 0),
-		"MAP: picking a dungeon whose row is below the rows on show scrolls the list to it  [row %d, scroll %d]" % [k, map._rows_scroll.scroll_vertical])
+	var marker := map.marker_center(both)
+	_check(k >= 0 and map.selected_dungeon() == both and map._dungeon_name.text == both.display_name,
+		"MAP: a locked marker opens the matching detail")
 	var neighbour: int = maxi(k - 1, 0)
 	if neighbour == k:
 		neighbour = mini(k + 1, owner.dungeons.size() - 1)
-	await _mouse_click(map.row(neighbour).get_global_rect().get_center())
+	await _mouse_click(map.marker_center(owner.dungeons[neighbour]))
 	await _step(1)
-	_check(neighbour != k and map.selected_dungeon() == owner.dungeons[neighbour] and list.encloses(map.row(k).get_global_rect()),
-		"MAP: a row that is on show can still be clicked, and the list stays where it is")
-	await _mouse_click(map.row(k).get_global_rect().get_center())
+	_check(neighbour != k and map.selected_dungeon() == owner.dungeons[neighbour] and map.marker_center(both) == marker,
+		"MAP: neighbouring markers stay in place when the lock reason changes")
+	await _mouse_click(marker)
 	await _step(1)
 	var names: PackedStringArray = []
 	for d in game.unlock_state(both)["missing"]:
 		names.append((d as GameData.DungeonDef).display_name)
-	_check(k >= 0 and map.selected_dungeon() == both and map.row(k).locked and map.enter_button().disabled
+	_check(k >= 0 and map.selected_dungeon() == both and map._map.dungeon_locked(both) and map.enter_button().disabled
 		and map.status_text() == "Locked  ·  reach Lv.%d  ·  clear %s first" % [game.unlock_state(both)["level"], ", ".join(names)],
-		"MAP: clicking the row of a dungeon that needs both a level and a cleared dungeon says so  [%s]" % map.status_text())
+		"MAP: clicking the marker of a dungeon that needs both a level and a cleared dungeon says so  [%s]" % map.status_text())
 	# 中文: 同一句原因跟着语言走
 	I18n.set_locale("zh_CN")
 	await _step(2)
@@ -3187,9 +3190,8 @@ func _test_unlock() -> void:
 	await _press("toggle_world_map")
 	await _press("toggle_world_map")
 	await _step(2)
-	var k2: int = WorldDB.area_of(by_clear.id).dungeons.find(by_clear)
-	_check(map.selected_dungeon() == by_clear and not map.dungeon_locked() and not map.row(k2).locked and not map.enter_button().disabled
-		and not map.status_text().begins_with("Locked"), "MAP: once the dungeon it waits for is cleared it is open too, and its row is no longer greyed")
+	_check(map.selected_dungeon() == by_clear and not map.dungeon_locked() and not map._map.dungeon_locked(by_clear) and not map.enter_button().disabled
+		and not map.status_text().begins_with("Locked"), "MAP: once the dungeon it waits for is cleared it is open too, and its marker is no longer greyed")
 	await _mouse_click(map.enter_button().get_global_rect().get_center())
 	await _settle(main)
 	_check(game.place is Dungeon and (game.place as Dungeon).def == by_clear, "MAP: Enter now goes into the dungeon that was locked")
@@ -3240,7 +3242,7 @@ func _test_unlock() -> void:
 # ---------------------------------------------------------------- 大陆地图
 ## 大地图的两层(任务 47): 世界地图上只有七块大陆(没有地牢的图片), 点一块放大成它的大陆地图——每个地牢一张图片摆在配置的 map_at 上,
 ## 左上角的「世界地图」回到世界地图; 关了再开还看着那个大陆, 回到世界地图再关就还是世界地图; 换语言按钮 / 提示 / 面板跟着换;
-## 地牢列表跟着选中的行滚动(一个大陆 8 个地牢, 一次只露 4 行); 结算画面上开的也是放大着的那个大陆
+## 悬停查看大陆进度，选中地牢只显示一张详情； 结算画面上开的也是放大着的那个大陆
 func _test_continent_map() -> void:
 	var main := await _spawn()
 	var game := _game(main)
@@ -3263,6 +3265,19 @@ func _test_continent_map() -> void:
 			world_ok = world_ok and view._dungeon_at(Vector2(d.map_at.x * size.x, d.map_at.y * size.y)) == null and map.marker_center(d) == origin + view.center_of(a)
 	_check(world_ok and is_equal_approx(size.x, WorldMapUI.MAP_SIZE.x) and size.y >= WorldMapUI.MAP_SIZE.y,
 		"MAP: the first opening shows the world map - every continent clickable where the config puts it, no dungeon picture anywhere, a dungeon's marker being only its continent's centre  [map %s]" % str(size))
+	_check(map._overview.is_visible_in_tree() and not map._detail.is_visible_in_tree() and not map.enter_button().is_visible_in_tree() and map.enter_button().disabled,
+		"MAP: the atlas shows region progress without a stale dungeon or enter action")
+	map._on_enter()
+	_check(map.is_open() and not game.transitioning, "MAP: the atlas cannot enter an invisible dungeon")
+	var region: GameData.AreaDef = areas[1]
+	await _mouse_move(map.area_center(region))
+	await _step(2)
+	_check(map._area_name.text == region.display_name.to_upper() and map._area_blurb.text == region.blurb and map.selected_area() == first,
+		"MAP: hovering a different region previews its name and story without committing it")
+	await _mouse_move(origin + Vector2(6, size.y - 6))
+	_check(map._area_name.text == first.display_name.to_upper() and map._completed.text == "Dungeons cleared    0 / 8"
+		and map._explored.text == "Dungeons unlocked    4 / 8",
+		"MAP: leaving a region restores the selected continent and completion count")
 	await _mouse_click(origin + Vector2(6.0, size.y - 6.0))
 	await _step(1)
 	_check(map.is_open() and map.zoomed_area() == null and map.selected_dungeon() == first.dungeons[0], "MAP: clicking the sea changes nothing")
@@ -3280,12 +3295,11 @@ func _test_continent_map() -> void:
 		var local := Vector2(d.map_at.x * size.x, d.map_at.y * size.y)
 		cards_ok = cards_ok and view.marker_of(d) == local and view._dungeon_at(local) == d and map.marker_center(d) == origin + local
 		cards_ok = cards_ok and view.card_rect(d) == Rect2(local - MapView.CARD * 0.5, MapView.CARD) and Rect2(Vector2.ZERO, size).encloses(view.card_rect(d))
-		cards_ok = cards_ok and not view.card_rect(d).intersects(map.back_button().get_rect())
+		cards_ok = cards_ok and not Rect2(origin + view.card_rect(d).position, MapView.CARD).intersects(map.back_button().get_global_rect())
 	_check(cards_ok, "MAP: zooming leaves the map its size; on a continent's map every dungeon's picture sits where the config puts it and can be clicked, none of them over the back button; no continent can be clicked any more")
 	var back: Rect2 = map.back_button().get_global_rect()
-	_check(map.back_button().get_parent() == view and back.position.x - origin.x < 20.0 and back.position.y - origin.y < 20.0 and back.end.x < origin.x + 120.0 and back.end.y < origin.y + 50.0,
-		"MAP: the World map button sits in the map's top-left corner")
-	# 鼠标停在图片上: 描白框(记在 _hover_dungeon 上), 不选中; 挪开就没有了
+	_check(back.position.x == origin.x and back.end.y <= origin.y and map._title.text == first.display_name.to_upper(),
+		"MAP: the back button and region title sit above the map, away from its hit targets")
 	await _mouse_move(map.marker_center(first.dungeons[2]))
 	await _step(1)
 	_check(view._hover_dungeon == first.dungeons[2] and map.selected_dungeon() == first.dungeons[0], "MAP: hovering a picture highlights it without selecting it")
@@ -3312,42 +3326,36 @@ func _test_continent_map() -> void:
 	_check(map.is_open() and map.zoomed_area() == null and not map.back_button().visible and map.selected_dungeon() == first.dungeons[0],
 		"MAP: ...it reopens on the world map, the selection still kept")
 
-	# --- 地牢列表跟着选中的行滚动: 选最后一个滚到底, 选第一个滚回顶上, 已经露着的行不动
+	# --- 点任意图标都只显示这一关的详情
 	await _mouse_click(map.area_center(first))
 	await _step(1)
-	var list := func() -> Rect2: return map._rows_scroll.get_global_rect()   # 每次现取: 窗口的位置跟着它自己的高度变
 	var window_height := view.size.y
 	await _mouse_click(map.marker_center(first.dungeons[last]))
 	await _step(2)
-	_check(map.selected_dungeon() == first.dungeons[last] and map._rows_scroll.scroll_vertical > 0 and list.call().encloses(map.row(last).get_global_rect())
-		and not list.call().encloses(map.row(0).get_global_rect()),
-		"MAP: selecting the last dungeon of a continent scrolls its list down to that row  [scroll %d]" % map._rows_scroll.scroll_vertical)
-	# 往回选一个只差一点露不出的(第 3 行): 列表往上退到正好露出它, 不是退到顶上
-	await _mouse_click(map.marker_center(first.dungeons[2]))
-	await _step(2)
-	_check(map.selected_dungeon() == first.dungeons[2] and map._rows_scroll.scroll_vertical == int((DungeonRow.HEIGHT + WorldMapUI.ROW_GAP) * 2.0)
-		and list.call().encloses(map.row(2).get_global_rect()) and list.call().encloses(map.row(5).get_global_rect())
-		and not list.call().encloses(map.row(1).get_global_rect()) and not list.call().encloses(map.row(6).get_global_rect()),
-		"MAP: selecting a dungeon just above the rows on show scrolls the list up just far enough to show its row, not to the top  [scroll %d]" % map._rows_scroll.scroll_vertical)
-	await _mouse_click(map.marker_center(first.dungeons[0]))
-	await _step(2)
-	_check(map.selected_dungeon() == first.dungeons[0] and map._rows_scroll.scroll_vertical == 0 and list.call().encloses(map.row(0).get_global_rect()),
-		"MAP: selecting the first scrolls back to the top")
-	await _mouse_click(map.marker_center(first.dungeons[5]))
-	await _step(2)
-	var scrolled: int = map._rows_scroll.scroll_vertical
-	var just_enough := int((DungeonRow.HEIGHT + WorldMapUI.ROW_GAP) * 5.0 + DungeonRow.HEIGHT - list.call().size.y)   # 第 6 行的底边刚好贴着列表的底
-	_check(scrolled == just_enough and list.call().encloses(map.row(5).get_global_rect()) and list.call().encloses(map.row(4).get_global_rect())
-		and not list.call().encloses(map.row(6).get_global_rect()),
-		"MAP: selecting a dungeon in the middle scrolls just far enough to bring its row's bottom edge level with the list's - not to the top of the list  [scroll %d, wanted %d]" % [scrolled, just_enough])
-	await _mouse_click(map.marker_center(first.dungeons[4]))
-	await _step(2)
-	_check(map.selected_dungeon() == first.dungeons[4] and map._rows_scroll.scroll_vertical == scrolled and list.call().encloses(map.row(4).get_global_rect()),
-		"MAP: a row that is on show already does not move the list")
-	# 列表的高度 = 露出 4 行(8 个地牢也只露 4 行)
-	_check(is_equal_approx(list.call().size.y, DungeonRow.HEIGHT * 4.0 + WorldMapUI.ROW_GAP * 3.0) and map.row(7) != null and map.row(8) == null,
-		"MAP: the list shows four rows of a continent's eight, the rest by scrolling  [%.0f]" % list.call().size.y)
-	# 选中的地牢换了, 说明有长有短(行数不一样): 两段说明的高度定死成所有地牢里行数最多的那一段, 窗口和左边的地图不跟着变高——图片不跳
+	_check(map._body.find_children("*", "ScrollContainer", true, false).is_empty() and map._detail.is_visible_in_tree()
+		and not map._overview.is_visible_in_tree() and map._map.selected_dungeon == first.dungeons[last]
+		and map._dungeon_name.text == first.dungeons[last].display_name and map._dungeon_desc.text == first.dungeons[last].desc
+		and map._boss.text == "Boss  ·  " + MonsterDB.monster(first.dungeons[last].boss).display_name
+		and map._dungeon_meta.text == "%d rooms" % first.dungeons[last].room_count,
+		"MAP: one marker selects a single detail without a duplicate scrolling list")
+	var right := map._detail.get_global_rect()
+	_check(map._vista.get_global_rect().end.y <= right.position.y and right.position.x > view.get_global_rect().end.x
+		and right.encloses(map.enter_button().get_global_rect()) and Rect2(0,0,1280,720).encloses(map._body.get_global_rect()),
+		"MAP: preview, detail and action share a column clear of the chart and inside the viewport")
+	# 逐个点击七个区域的真实坐标，核对首领别名、锁和操作区。最后仍回到第一大陆。
+	var accurate := true
+	for a in areas:
+		for d in a.dungeons:
+			await _click_dungeon(map, d)
+			await _step(2)
+			var art := RealmArt.enemy(a.id, d.boss)
+			var boss_name: String = art.get("name", MonsterDB.monster(d.boss).display_name)
+			accurate = accurate and map.selected_dungeon() == d and map._map.selected_dungeon == d and map._dungeon_name.text == d.display_name
+			accurate = accurate and map._boss.text == "Boss  ·  " + boss_name and map.enter_button().disabled == (not game.dungeon_unlocked(d))
+			accurate = accurate and map._detail.get_global_rect() == right and map._vista.get_global_rect().encloses(map._boss.get_global_rect())
+	_check(accurate, "MAP: every live marker opens its own scene, regional boss and matching entrance without moving the detail column")
+	await _click_dungeon(map, first.dungeons[0])
+	# 地牢说明的高度按最长的一段量，切换时地图和操作区不跳。
 	var counts := {}
 	for a in areas:
 		for d in a.dungeons:
@@ -3372,14 +3380,14 @@ func _test_continent_map() -> void:
 	for a in areas:
 		for d in a.dungeons:
 			zh_lines = maxi(zh_lines, WorldMapUI._line_count(map._dungeon_desc, I18n.t(d.desc)))
-	_check(zh_lines < counts.keys().max() and is_equal_approx(map._dungeon_desc.custom_minimum_size.y, WorldMapUI._line_height(map._dungeon_desc) * float(zh_lines)),
-		"MAP: in Chinese, where every description is shorter, the description field is measured again (%d lines, was %d)  [%.0f]" % [zh_lines, counts.keys().max(), map._dungeon_desc.custom_minimum_size.y])
-	_check(map.back_button().text == "世界地图" and map._title.text == "世界地图" and map._hint.text == "N / Esc  关闭      先点一个大陆看它的地图, 再点地牢, 最后选难度"
-		and map._area_name.text == "翠郁大陆" and map._dungeon_name.text == "孢子温室" and map.zoomed_area() == first and map._rows_scroll.scroll_vertical == 0,
-		"MAP: in Chinese the back button, the title, the hint and the panel follow - still zoomed into the same continent, the list not moved")
+	_check(zh_lines >= 1 and is_equal_approx(map._dungeon_desc.custom_minimum_size.y, WorldMapUI._line_height(map._dungeon_desc) * float(zh_lines)),
+		"MAP: in Chinese, the description field is measured again (%d lines, was %d)  [%.0f]" % [zh_lines, counts.keys().max(), map._dungeon_desc.custom_minimum_size.y])
+	_check(map.back_button().text == "世界地图" and map._title.text == "翠郁大陆" and map._hint.text == "N / Esc  关闭"
+		and map._dungeon_name.text == "孢子温室" and map.zoomed_area() == first and not map._overview.visible,
+		"MAP: Chinese navigation and detail follow the language without leaving the selected region")
 	I18n.set_locale("en")
 	await _step(2)
-	_check(map.back_button().text == "World map" and map._title.text == "WORLD MAP" and map._area_name.text == "SYLVANA" and map._dungeon_name.text == "Spore Greenhouse"
+	_check(map.back_button().text == "World map" and map._title.text == "SYLVANA" and map._dungeon_name.text == "Spore Greenhouse"
 		and is_equal_approx(map._dungeon_desc.custom_minimum_size.y, fixed_height),
 		"MAP: back in English they follow back, the description field to the longest English description")
 	await _press("ui_cancel")

@@ -2,11 +2,12 @@ class_name MapView
 extends Control
 ## WorldMapUI 的零件: WorldMapUI._ready 建, 点了大陆 / 地牢报 area_picked / dungeon_picked, _refresh 每次同步选中的大陆 / 地牢; 测试 / 截图从 WorldMapUI 的 _map 拿到它
 ## 大地图左边那一块, 两层(任务 47)。**世界地图**(focus 为空): 海、每个大陆一块陆地、城镇和通往各大陆的路, 没有地牢的标记;
-## **大陆地图**(放大到 focus 那个大陆): 它的底图(AreaDef.map_bg, 没配 = 按大陆的颜色程序铺一块)、一条按顺序串起地牢的虚线的路、
+## **大陆地图**(放大到 focus 那个大陆): 它的底图(AreaDef.map_bg, 没配 = 按大陆的颜色程序铺一块)、按距离连接地点的路标、
 ## 每个地牢一张图片(DungeonDef.picture 摆在 map_at, 缺图沿用地牢场景)。自己画, 自己管鼠标(世界地图上点大陆 / 大陆地图上点地牢的图片, 悬停高亮)。
 ## 画成什么样看 GameData.AreaDef(at / color / terrain / map_bg)和 DungeonDef(map_at / picture); 哪个通关过、哪个还没解锁问 Game:
-## 没解锁的大陆陆地蒙一层暗色、名字变灰、等级范围前面一把锁; 没解锁的地牢图片边框是暗的、写等级的地方是一把锁。都照样能点
+## 没解锁的大陆、地牢名字变灰，标出锁。都照样能点。
 
+signal area_hovered(area: GameData.AreaDef)
 signal town_picked
 signal area_picked(area)
 signal dungeon_picked(def)
@@ -17,8 +18,8 @@ const TOWN_AT := Vector2(0.5, 0.5)
 const LAND := Vector2(104.0, 68.0)
 const TOWN_LAND := Vector2(62.0, 44.0)
 ## 大陆地图上一张地牢的图片多大(宽, 高): 上面是画面(CARD_PICTURE 那么高), 下面一条写名字
-const CARD := Vector2(120.0, 98.0)
-const CARD_PICTURE := 68.0
+const CARD := Vector2(128.0, 96.0)
+const CARD_PICTURE := 65.0
 ## 陆地轮廓上的点数
 const COAST := 40
 ## 景物画在区域名字的两边(相对陆地半宽 / 半高的比例)
@@ -32,10 +33,10 @@ const SAND := Color("cdbf93")
 const ROAD := Color("e3d4a4", 0.45)
 const TOWN_COLOR := Color("a39574")
 ## 没通关过的地牢, 标记的圈是这个颜色
-const UNCLEAR := Color("7f889c")
+const UNCLEAR := Color("bb9b6d")
 const NAME := Color("f6f1e4")
 ## 还没解锁的区域 / 地牢: 名字 / 锁 / 标记的圈是这个颜色, 陆地上再蒙一层 LOCKED_VEIL
-const LOCKED_TEXT := Color("8d93a6")
+const LOCKED_TEXT := Color("b1b8cb")
 const LOCKED_VEIL := Color(0.14, 0.15, 0.2, 0.58)
 
 ## 通关记录 / 人物等级在这里
@@ -60,8 +61,15 @@ func _ready() -> void:
 	mouse_exited.connect(_set_hover.bind(null, null))
 
 func _process(_delta: float) -> void:
-	if is_visible_in_tree():
-		queue_redraw()   # 选中的标记一闪一闪, 海浪慢慢漂
+	# 只有缺图时的海浪需要逐帧刷新，实景图在选中或悬停改变时重绘。
+	if is_visible_in_tree() and focus == null and RealmArt.world() == null and WorldDB.map_bg().is_empty():
+		queue_redraw()
+
+func clear_hover() -> void:
+	_set_hover(null, null)
+
+func hovered_area() -> GameData.AreaDef:
+	return _hover_area
 
 ## 区域的中心(本控件的坐标): 配置里的 at 是 0 ~ 1, 乘上地图的大小
 func center_of(a: GameData.AreaDef) -> Vector2:
@@ -141,7 +149,9 @@ func _set_hover(d: GameData.DungeonDef, a: GameData.AreaDef) -> void:
 	if d == _hover_dungeon and a == _hover_area:
 		return
 	_hover_dungeon = d
-	_hover_area = a
+	if _hover_area != a:
+		_hover_area = a
+		area_hovered.emit(a)
 	queue_redraw()
 
 # ---------------------------------------------------------------- 画
@@ -156,7 +166,7 @@ func _draw() -> void:
 		QuestChart.pin(self, at + Vector2(0, -10), 17)
 	elif quest_route.area == focus and quest_route.dungeon != null:
 		var r := card_rect(quest_route.dungeon)
-		draw_rect(r.grow(1), QuestChart.SEA, false, 2.5)
+		BattleTrim.line(self, BattleTrim.bevel(r.grow(1), 10), QuestChart.SEA, 2.5)
 		QuestChart.pin(self, r.position + Vector2(r.size.x - 14, 14), 14)
 
 func _draw_base() -> void:
@@ -189,7 +199,7 @@ func _draw_base() -> void:
 ## 铭牌和原本的点击热区共用锚点。只把文字压暗，保留未解锁大陆的地标。
 func _plate(font: Font, c: Vector2, a: GameData.AreaDef) -> void:
 	var label := I18n.t(a.display_name if a != null else town_name)
-	var active := a != null and (a == selected_area or a == _hover_area)
+	var active := a != null and a == (_hover_area if _hover_area != null else selected_area)
 	var locked := a != null and is_locked(a)
 	var w := maxf(95, font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 26)
 	var r := Rect2(c.x - w/2, c.y + 10, w, 42 if a != null else 26)
@@ -280,73 +290,98 @@ func _draw_names(a: GameData.AreaDef, font: Font) -> void:
 		_scenery(c + Vector2(off.x * side, off.y), a.terrain)
 
 # ---------------------------------------------------------------- 大陆地图
-## 大陆地图: 这个大陆的底图(没配 = 按大陆的颜色程序铺一块, 上深下浅), 一条按配置里的顺序串起地牢的虚线的路, 每个地牢一张图片
+## 大陆地图: 这个大陆的底图(没配 = 按大陆的颜色程序铺一块, 上深下浅), 路标, 每个地牢一张图片
 func _draw_continent(font: Font) -> void:
 	var whole := Rect2(Vector2.ZERO, size)
 	var artwork := RealmArt.crop(RealmArt.find("areas", focus.id))
 	if artwork != null:
-		draw_texture_rect(artwork, whole, false, Color("9da3ad"))
-		draw_rect(whole, Color("0e1d31", 0.30))
+		Art.draw_texture(self, artwork, whole, "cover", Color("9294a2"))
+		draw_rect(whole, Color("121926", 0.28))
 	elif not Art.draw(self, focus.map_bg, whole, "cover"):
 		draw_rect(whole, focus.color.darkened(0.74))
 		draw_rect(Rect2(0.0, size.y * 0.5, size.x, size.y * 0.5), focus.color.darkened(0.6))
-	if focus.dungeons.size() > 1:
-		var previous := marker_of(focus.dungeons[0])
-		for i in range(1, focus.dungeons.size()):
-			var next := marker_of(focus.dungeons[i])
-			draw_dashed_line(previous, next, ROAD, 2.0, 9.0)
-			previous = next
+	# 路标只表现地理位置，通行条件仍由锁和右侧说明表达。
+	for i in range(1, focus.dungeons.size()):
+		var here := marker_of(focus.dungeons[i])
+		var near := marker_of(focus.dungeons[0])
+		for j in range(1, i):
+			var point := marker_of(focus.dungeons[j])
+			if here.distance_squared_to(point) < here.distance_squared_to(near):
+				near = point
+		var steps := ceili(here.distance_to(near) / 10.0)
+		for k in range(1, steps):
+			var spot := here.lerp(near, float(k) / steps)
+			draw_circle(spot, 3.0, Color("15101c", 0.65), true, -1, true)
+			draw_circle(spot, 1.7, Color("ffe3a2"), true, -1, true)
 	for d in focus.dungeons:
 		_draw_card(d, font)
-	draw_rect(whole, Color(0.0, 0.0, 0.0, 0.45), false, 1.0)
+	draw_rect(whole.grow(-1), WardrobeTrim.EDGE, false, 2)
 
-## 地牢的图片: 上面是画面(配了的图, 不然程序画的占位), 下面一条写名字。边框 = 已经通关的最高难度的颜色(没通关过是灰的);
-## 选中的外面一圈金框, 鼠标停在上面的描白框。还没解锁的: 边框是暗的, 画面左上角一把锁
-## (开了的这里写推荐等级, 比人物等级高是红的)
+static func dungeon_art(d: GameData.DungeonDef, region: GameData.AreaDef) -> Texture2D:
+	var image := RealmArt.crop(RealmArt.find("cards", d.id))
+	if image != null:
+		return image
+	if not d.picture.is_empty():
+		var own := Art.texture(d.picture.path)
+		if own != null and d.picture.has("region"):
+			var art := AtlasTexture.new()
+			art.atlas = own
+			art.region = d.picture.region
+			return art
+		if own != null:
+			return own
+	return RealmArt.crop(RealmArt.room(region.id if region != null else "", "normal", d.id))
+
+## 金框和星标跟随选中项，通关难度用下沿的宝石色和详情里的文字表达。
 func _draw_card(d: GameData.DungeonDef, font: Font) -> void:
 	var r := card_rect(d)
 	var pic := Rect2(r.position, Vector2(CARD.x, CARD_PICTURE))
-	var strip := Rect2(r.position + Vector2(0.0, CARD_PICTURE), Vector2(CARD.x, r.size.y - CARD_PICTURE))
-	var cleared: GameData.DifficultyDef = game.highest_cleared(d) if game != null else null
+	var strip := Rect2(r.position + Vector2(0, CARD_PICTURE), Vector2(CARD.x, CARD.y - CARD_PICTURE))
+	var cleared := game.highest_cleared(d) if game != null else null
 	var locked := dungeon_locked(d)
-	var ring := UNCLEAR
+	var chosen := d == selected_dungeon
+	var over := d == _hover_dungeon
+	var edge := Color("717482") if locked else UNCLEAR
+	var ink := Color("161725") if not chosen else Color("583429")
+	var gold := Color("ffe295")
+	if chosen or over:
+		edge = gold if chosen else Color("ffefd9")
+	var path := BattleTrim.bevel(r, 9)
+	draw_colored_polygon(BattleTrim.bevel(r.grow(4), 11), Color("0a0b14", 0.8))
+	draw_colored_polygon(path, ink)
+	var tint := Color("636979") if locked else Color.WHITE
+	if not d.picture.is_empty() and RealmArt.find("cards", d.id).is_empty():
+		tint *= Color(d.picture.tint, d.picture.alpha)
+	QuestChart.photo(self, dungeon_art(d, focus), pic, tint)
+	draw_line(strip.position, Vector2(strip.end.x, strip.position.y), edge)
+	_name_in(font, I18n.t(d.display_name), strip, (LOCKED_TEXT if locked else NAME) if not chosen else gold)
+	BattleTrim.line(self, path, edge, 2.0 if chosen or over else 1.1)
+	if chosen:
+		BattleTrim.line(self, BattleTrim.bevel(r.grow(5), 12), gold, 1.6)
+		var top := Vector2(r.get_center().x, r.position.y - 5)
+		UiKit.draw_compass(self, top, 14, Color("311721"))
+		UiKit.draw_compass(self, top, 11, gold)
 	if locked:
-		ring = LOCKED_TEXT
-	elif cleared != null:
-		ring = cleared.color
-	draw_rect(Rect2(r.position + Vector2(0.0, 3.0), r.size), Color(0, 0, 0, 0.35))
-	var artwork := RealmArt.crop(RealmArt.find("cards", d.id))
-	if artwork != null:
-		draw_texture_rect(artwork, pic, false)
-	elif not Art.draw(self, d.picture, pic, "cover"):
-		var region := area_of(d)
-		var scene := RealmArt.room(region.id if region != null else "", "normal", d.id)
-		QuestChart.photo(self, RealmArt.crop(scene), pic, Color.WHITE)
-	if locked:
-		draw_rect(pic, Color("0b1020", 0.42))
-		draw_circle(pic.position + Vector2(15, 19), 12, Color("111b2a", 0.87))
-	draw_rect(strip, Color("112333"))
-	if locked:
-		UiKit.draw_lock(self, pic.position + Vector2(15.0, 21.0), LOCKED_TEXT)
+		draw_circle(pic.position + Vector2(16, 16), 11, Color("10101b", 0.89))
+		UiKit.draw_lock(self, pic.position + Vector2(16, 21), NAME)
 	else:
 		var lv := "Lv.%d" % d.level
-		var too_high := game != null and d.level > game.player.level
-		var w := font.get_string_size(lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		draw_rect(Rect2(pic.position + Vector2(5.0, 5.0), Vector2(w + 10.0, 17.0)), Color(0.07, 0.08, 0.12, 0.9))
-		draw_string(font, pic.position + Vector2(10.0, 18.0), lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UiKit.BAD if too_high else Color("f2ead6"))
-	_name_in(font, I18n.t(d.display_name), strip, LOCKED_TEXT if locked else Color("f2ead6"))
-	if d == selected_dungeon:
-		var strength := 1.0 if artwork != null else 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.005)
-		draw_rect(r.grow(4.0), Color(UiKit.KEY, strength), false, 2.0)
-	elif d == _hover_dungeon:
-		draw_rect(r.grow(4.0), Color(1, 1, 1, 0.4), false, 1.5)
-	draw_rect(r, ring, false, 2.5 if d == selected_dungeon else 2.0)
+		var level_ink := UiKit.BAD if game != null and d.level > game.player.level else NAME
+		var w := font.get_string_size(lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_colored_polygon(BattleTrim.bevel(Rect2(pic.position + Vector2(5, 5), Vector2(w + 12, 19)), 4), Color("11111b", 0.91))
+		draw_string(font, pic.position + Vector2(11, 19), lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, level_ink)
+	if cleared != null:
+		var at := Vector2(r.get_center().x, r.end.y)
+		draw_line(at - Vector2(28, 0), at + Vector2(28, 0), cleared.color, 2)
+		UiKit.draw_compass(self, at, 10, Color("121421"))
+		UiKit.draw_compass(self, at, 8, cleared.color)
 
-## 在 r 里居中写一句(11 号字): 放得下写一行; 放不下从最靠近中间的空格处折成两行
+## 在 r 里居中写一句: 放得下写一行; 放不下从最靠近中间的空格处折成两行
 func _name_in(font: Font, text: String, r: Rect2, color: Color) -> void:
-	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x <= r.size.x - 6.0:
-		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.5 + 4.0), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 11, color)
-		return
+	for px: int in [14, 13, 12]:
+		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= r.size.x - 9.0:
+			draw_string(font, r.position + Vector2(0, 20), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, px, color)
+			return
 	var words := text.split(" ")
 	var cut := 1
 	var closest := INF

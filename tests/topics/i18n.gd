@@ -325,7 +325,7 @@ func _test_i18n_tables() -> void:
 				plural_bad += "'%s' n=%d -> '%s'; " % [key, n, I18n.n(key, row["plural"], n, _fill(source, n))]
 	TranslationServer.set_locale(before)
 	_check(stored_ok, "I18N: the imported resources store a plural string's forms as the table lists them  [%s]" % plural_bad)
-	_check(picked_ok and plural_rows.size() == 15, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
+	_check(picked_ok and plural_rows.size() == 16, "I18N: a plural string picks its form by the count - 1 is singular, 0 / 2 are plural in English; Chinese has the one form for all  [%d plural strings, %s]" % [plural_rows.size(), plural_bad])
 
 	# 代码里每个 I18n.t("...") / I18n.f("...") / I18n.n("...") 的原文都在表里; I18n.n 的两份原文是表里的一对; 也没有哪句界面文字忘了过 I18n
 	var source := ""
@@ -362,8 +362,8 @@ func _test_i18n_tables() -> void:
 			for text in _scan_line(lines[n]):
 				leaked.append("%s:%d '%s'" % [file, n + 1, text])
 	_check(missing.is_empty(), "I18N: every string the code asks I18n to translate is in the tables  [%d keys, %s]" % [key_count, str(missing)])
-	_check(unpaired.is_empty() and pair_count == 17 and used_plural.size() == plural_rows.size(),
-		"I18n: all 15 plural entries are used and every call matches its singular and plural forms  [%d calls, %d entries, %s]" % [pair_count, used_plural.size(), str(unpaired)])
+	_check(unpaired.is_empty() and pair_count == 18 and used_plural.size() == plural_rows.size(),
+		"I18n: all 16 plural entries are used and every call matches its singular and plural forms  [%d calls, %d entries, %s]" % [pair_count, used_plural.size(), str(unpaired)])
 	_check(leaked.is_empty(), "I18N: no UI string in the scripts skips I18n (every label / button / drawn text / banner / floating text / reason is translated)  [%s]" % str(leaked))
 
 	# 扫描规则自己也要靠得住: 故意漏翻的几句都抓得到, 正常写法(包了 I18n、只有数字和缩写、键名)不会误报
@@ -552,13 +552,15 @@ func _test_i18n_switch() -> void:
 	await _step(2)
 	_check(world_map._title.text == "世界地图" and world_map._area_name.text == "翠郁大陆" and world_map._dungeon_name.text == "孢子温室" and world_map._enter.text == "进入地下城" and world_map._level_label.text == "你  ·  Lv.1",
 		"I18N: the world map follows the language")
+	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
+	await _step(2)
 	await _mouse_click(world_map.chip(1).get_global_rect().get_center())
 	_check(world_map.status_text() == "没解锁  ·  先通关「普通」", "I18N: the reason a difficulty is locked is translated")
 
 	# F2: 大地图开着的时候也能换(它不拦这个键)——按真的按键(不是 _press 的动作事件): 大地图放不放行看的是"是不是换语言的键", 按事件的类型拦的话
 	# 真的 F2 到不了 main.gd; 开着的窗口、HUD 都跟着换回英文, 横幅报一下新语言
 	await _key_tap(KEY_F2)
-	_check(I18n.current() == "en" and hud._banner.text == "Language: English" and world_map._title.text == "WORLD MAP" and hud._player_title.text == "PLAYER" and hud.current_subtitle() == "TOWN  ·  Market Square"
+	_check(I18n.current() == "en" and hud._banner.text == "Language: English" and world_map._title.text == "SYLVANA" and hud._player_title.text == "PLAYER" and hud.current_subtitle() == "TOWN  ·  Market Square"
 		and items._tab_buttons[0].text == "Gear" and items._sort.text == "Sort" and skills_ui._title.text == "SKILLS" and character_ui._title.text == "PLAYER" and character_ui._rows["class"]["value"] == "Swordsman",
 		"I18N: F2 switches back while the windows and the world map are open; a banner names the new language")
 	await _step(60 * 3)

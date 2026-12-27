@@ -4,9 +4,7 @@ extends "res://tests/capture_base.gd"
 
 ## 64 ~ 64n. 大陆地图和城镇的九个街区。只重拍这一组的时候在命令后面加 -- --part=world。每张说的是什么见入口 tests/capture.gd 的文件头
 func _capture_world() -> void:
-	# 64. 新人物的大地图: 点了世界地图上的 Sylvana, 放大成它的大陆地图。底是按大陆的颜色程序铺的一块, 一条虚线的路按顺序串起 8 个地牢,
-	#     每个地牢一张程序画的占位图片(没配图的样子: 左上角推荐等级, 下面一条名字), 左上角多了 World map; 第一个地牢选着(金框),
-	#     其余的没到等级: 图片上是锁、边框是暗的。右边: 大陆的名字 / 等级范围 / 一句介绍, 地牢的列表(一次露 4 行, 多的滚动), 选中的地牢和难度
+	# 64. 新人物选择翠郁大陆。地牢图标展示等级或锁，右侧显示当前地牢、首领和难度。
 	var main: Node2D = await _spawn()
 	var game := _game(main)
 	var battle: BattleSpace = main.get_node("Battle")
@@ -19,15 +17,15 @@ func _capture_world() -> void:
 	await _mouse_click(world_map.area_center(WorldDB.area("sylvana")))
 	await _step(6)
 	await _shot("64_continent_map")
-	# 64b. 点了还没到等级的大陆(Ignis 要 Lv.6): 照样放大, 每张图片上都是锁, 列表每一行都是灰的, 难度块全锁着、Enter 是灰的, 下面红字写还差几级
+	# 64b. 点了还没到等级的大陆(Ignis 要 Lv.6): 照样放大, 每张图片上都是锁, 难度块全锁着、Enter 是灰的, 下面红字写还差几级
 	await _mouse_click(world_map.back_button().get_global_rect().get_center())
 	await _mouse_click(world_map.area_center(WorldDB.area("ignis")))
 	await _step(6)
 	await _shot("64b_continent_map_locked")
 	await _drop(main)
 
-	# 64c / 64d. 满级的人物看 Strum 的大陆地图: 通关过的地牢, 图片的边框是已经通关的最高一档难度的颜色(Normal 灰白 / Expert 蓝 / Master 紫 / King 金), 列表里也一样;
-	#     在地图上点了最后一个地牢(Skyvault Gallery)的图片: 列表一次只露 4 行, 它那一行滚到看得见(滚动条跟着下去); 鼠标停在 Static Ruins 上(白框)。
+	# 64c / 64d. 满级的人物看 Strum 的大陆地图: 通关过的地牢, 下沿星标显示最高难度的颜色，右侧显示最高通关记录。
+	#     在地图上点了最后一个地牢(Skyvault Gallery)的图片: 右栏切到该关; 鼠标停在 Static Ruins 上(白框)。
 	#     点了左上角的 World map: 回到世界地图, 选中的大陆还选着(陆地描金边); 等级 / 任务 / 通关记录都给上, 七个大陆都开着(没有暗色和锁)
 	main = await _spawn()
 	game = _game(main)

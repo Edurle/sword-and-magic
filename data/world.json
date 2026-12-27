@@ -102,7 +102,7 @@
 			"map": "res://assets/world/sylvana/map.png",
 			"dungeons": [
 				{
-					"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.52],
+					"id": "forest_trail", "name": "Spore Greenhouse", "level": 1, "rooms": 6, "grid": [7, 6], "map_at": [0.117, 0.502],
 					"room_rewards": {"normal": 8, "elite": 12, "boss": 32, "gear": 0.18, "boss_rolls": 1},
 					"opening": {
 						"nursery": ["slime", "slime", "slime"], "pump": ["snare_vine", "spore_moth"],
@@ -122,7 +122,7 @@
 					"elites": [{ "id": "snare_vine" }]
 				},
 				{
-					"id": "bloomway", "name": "Whispering Bloomway", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.27],
+					"id": "bloomway", "name": "Whispering Bloomway", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.29, 0.214],
 					"room_rewards": {"normal": 6, "elite": 10, "boss": 37, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/bloomway.png",
 					"desc": "A walled walkway lined with flowers that open and shut at every sound.",
@@ -137,7 +137,7 @@
 					"elites": [{ "id": "bloom_maw" }]
 				},
 				{
-					"id": "elder_canopy", "name": "Elder Canopy", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.13, 0.77],
+					"id": "elder_canopy", "name": "Elder Canopy", "level": 2, "rooms": 6, "grid": [7, 6], "map_at": [0.316, 0.779],
 					"room_rewards": {"normal": 6, "elite": 10, "boss": 37, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/elder_canopy.png",
 					"desc": "Rope bridges strung between the crowns of trees a hundred fathoms tall, swaying in the wind.",
@@ -152,7 +152,7 @@
 					"elites": [{ "id": "canopy_ape" }]
 				},
 				{
-					"id": "thunder_ruins", "name": "Hive Ruins", "level": 3, "rooms": 9, "map_at": [0.625, 0.52],
+					"id": "thunder_ruins", "name": "Hive Ruins", "level": 3, "rooms": 9, "map_at": [0.475, 0.489],
 					"room_rewards": {"normal": 5, "elite": 8, "boss": 85, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/thunder_ruins.png",
 					"desc": "A logging town plastered in egg sacs and slime, its sawmill still dripping.",
@@ -165,7 +165,7 @@
 					"elites": [{ "id": "scythe_mantis" }]
 				},
 				{
-					"id": "crystal_roots", "name": "Crystal Root Caves", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.27],
+					"id": "crystal_roots", "name": "Crystal Root Caves", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.578, 0.187],
 					"room_rewards": {"normal": 6, "elite": 10, "boss": 53, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/crystal_roots.png",
 					"desc": "Caves where the mother tree's roots and glowing crystals have grown into one.",
@@ -181,7 +181,7 @@
 					"elites": [{ "id": "root_lurker" }]
 				},
 				{
-					"id": "still_lake", "name": "Still Lake", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.625, 0.77],
+					"id": "still_lake", "name": "Still Lake", "level": 4, "rooms": 8, "grid": [8, 6], "map_at": [0.601, 0.805],
 					"room_rewards": {"normal": 6, "elite": 10, "boss": 53, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/still_lake.png",
 					"desc": "A lake clear as glass at the heart of the jungle, with stone faces staring up from the bottom.",
@@ -197,7 +197,7 @@
 					"elites": [{ "id": "lake_wraith" }]
 				},
 				{
-					"id": "root_labyrinth", "name": "Root Labyrinth", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.88, 0.27],
+					"id": "root_labyrinth", "name": "Root Labyrinth", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.837, 0.312],
 					"room_rewards": {"normal": 6, "elite": 10, "boss": 125, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/root_labyrinth.png",
 					"desc": "A maze of roots as thick as city walls, wound about the shard of Life itself.",
@@ -213,7 +213,7 @@
 					"elites": [{ "id": "root_guard" }]
 				},
 				{
-					"id": "poison_marsh", "name": "Venom Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "map_at": [0.88, 0.77],
+					"id": "poison_marsh", "name": "Venom Marsh", "level": 6, "rooms": 12, "grid": [9, 7], "map_at": [0.862, 0.683],
 					"room_rewards": {"normal": 8, "elite": 12, "boss": 65, "gear": 0.18, "boss_rolls": 1},
 					"picture": "res://assets/world/sylvana/poison_marsh.png",
 					"desc": "Stagnant pools and venomous fumes at the forest's southern edge.",
@@ -244,7 +244,7 @@
 			"unlock": { "level": 6 },
 			"dungeons": [
 				{
-					"id": "ashen_plain", "name": "Ashen Plain", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.13, 0.52],
+					"id": "ashen_plain", "name": "Ashen Plain", "level": 5, "rooms": 10, "grid": [9, 7], "map_at": [0.117, 0.502],
 					"room_rewards": {"normal": 9, "elite": 13, "boss": 72, "gear": 0.18, "boss_rolls": 1},
 					"desc": "The old granary under a fall of endless cinders, where embers smoulder beneath the ash.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -258,7 +258,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "charred_wood", "name": "Charred Wood", "level": 6, "rooms": 10, "grid": [9, 7], "map_at": [0.13, 0.27],
+					"id": "charred_wood", "name": "Charred Wood", "level": 6, "rooms": 10, "grid": [9, 7], "map_at": [0.29, 0.214],
 					"room_rewards": {"normal": 9, "elite": 13, "boss": 72, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A forest burned dead but left standing, dropping sparks with every gust.",
 					"unlock": { "level": 5 },
@@ -273,7 +273,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "sulfur_pits", "name": "Sulfur Pits", "level": 6, "rooms": 10, "grid": [9, 7], "map_at": [0.13, 0.77],
+					"id": "sulfur_pits", "name": "Sulfur Pits", "level": 6, "rooms": 10, "grid": [9, 7], "map_at": [0.316, 0.779],
 					"room_rewards": {"normal": 9, "elite": 13, "boss": 72, "gear": 0.18, "boss_rolls": 1},
 					"desc": "Mine tunnels stained yellow with sulfur, the miners' lamps still burning.",
 					"unlock": { "level": 5 },
@@ -288,7 +288,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "lava_rift", "name": "Lava Rift", "level": 7, "rooms": 11, "grid": [9, 7], "map_at": [0.625, 0.52],
+					"id": "lava_rift", "name": "Lava Rift", "level": 7, "rooms": 11, "grid": [9, 7], "map_at": [0.475, 0.489],
 					"room_rewards": {"normal": 10, "elite": 15, "boss": 82, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A bottomless cleft lit from below, crossed by bridges of black glass.",
 					"unlock": { "cleared": ["ashen_plain"] },
@@ -303,7 +303,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "forge_remains", "name": "Forge Remains", "level": 7, "rooms": 11, "grid": [9, 7], "map_at": [0.625, 0.27],
+					"id": "forge_remains", "name": "Forge Remains", "level": 7, "rooms": 11, "grid": [9, 7], "map_at": [0.578, 0.187],
 					"room_rewards": {"normal": 10, "elite": 15, "boss": 82, "gear": 0.18, "boss_rolls": 1},
 					"desc": "The royal mint, its great furnaces still fed by the shard below.",
 					"unlock": { "level": 6 },
@@ -318,7 +318,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "obsidian_spires", "name": "Obsidian Spires", "level": 8, "rooms": 11, "grid": [9, 7], "map_at": [0.625, 0.77],
+					"id": "obsidian_spires", "name": "Obsidian Spires", "level": 8, "rooms": 11, "grid": [9, 7], "map_at": [0.601, 0.805],
 					"room_rewards": {"normal": 12, "elite": 18, "boss": 100, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A forest of mirror-black towers that return the dark red sky as shattered light.",
 					"unlock": { "level": 7 },
@@ -333,7 +333,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "boiling_lake", "name": "Boiling Lake", "level": 8, "rooms": 11, "grid": [9, 7], "map_at": [0.88, 0.77],
+					"id": "boiling_lake", "name": "Boiling Lake", "level": 8, "rooms": 11, "grid": [9, 7], "map_at": [0.862, 0.683],
 					"room_rewards": {"normal": 12, "elite": 18, "boss": 100, "gear": 0.18, "boss_rolls": 1},
 					"desc": "A lake of molten rock, its crusted islands drifting on the melt.",
 					"unlock": { "level": 7 },
@@ -348,7 +348,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "caldera", "name": "The Caldera", "level": 9, "rooms": 11, "grid": [9, 7], "map_at": [0.88, 0.27],
+					"id": "caldera", "name": "The Caldera", "level": 9, "rooms": 11, "grid": [9, 7], "map_at": [0.837, 0.312],
 					"room_rewards": {"normal": 14, "elite": 21, "boss": 120, "gear": 0.18, "boss_rolls": 1},
 					"desc": "The throat of the volcano, where the shard of Flame hangs above the magma vault.",
 					"unlock": { "level": 8, "cleared": ["lava_rift"] },
@@ -376,7 +376,7 @@
 			"unlock": { "level": 10, "quests": ["tower_pass"] },
 			"dungeons": [
 				{
-					"id": "tower_base", "name": "Cloudpiercer", "level": 10, "rooms": 9, "map_at": [0.13, 0.52],
+					"id": "tower_base", "name": "Cloudpiercer", "level": 10, "rooms": 9, "map_at": [0.117, 0.502],
 					"desc": "The lower halls of the old lightning tower: a copper-bound station at the foot of the storm.",
 					"events": [{ "id": "rest_stop", "weight": 2 }, { "id": "buried_chest" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "boulder" }, { "id": "crate" }],
@@ -390,7 +390,7 @@
 					"elite_count": [1, 2]
 				},
 				{
-					"id": "arc_plain", "name": "Arc Plain", "level": 11, "rooms": 12, "grid": [9, 7], "map_at": [0.13, 0.27],
+					"id": "arc_plain", "name": "Arc Plain", "level": 11, "rooms": 12, "grid": [9, 7], "map_at": [0.29, 0.214],
 					"desc": "A plain studded with lightning rods, electricity leaping between them.",
 					"unlock": { "level": 10 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -404,7 +404,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "thunder_gorge", "name": "Thunder Gorge", "level": 12, "rooms": 12, "grid": [9, 7], "map_at": [0.13, 0.77],
+					"id": "thunder_gorge", "name": "Thunder Gorge", "level": 12, "rooms": 12, "grid": [9, 7], "map_at": [0.316, 0.779],
 					"desc": "A gorge where the wind roars through holes in the rock like endless thunder.",
 					"unlock": { "level": 11 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -418,7 +418,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "stormsand_sea", "name": "Stormsand Sea", "level": 12, "rooms": 12, "grid": [9, 7], "map_at": [0.625, 0.77],
+					"id": "stormsand_sea", "name": "Stormsand Sea", "level": 12, "rooms": 12, "grid": [9, 7], "map_at": [0.601, 0.805],
 					"desc": "A sea of iron sand that rises into waves and spikes at the storm's whim.",
 					"unlock": { "level": 11 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -432,7 +432,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "sealed_hall", "name": "Generator Core", "level": 13, "rooms": 12, "grid": [9, 7], "map_at": [0.625, 0.52],
+					"id": "sealed_hall", "name": "Generator Core", "level": 13, "rooms": 12, "grid": [9, 7], "map_at": [0.475, 0.489],
 					"desc": "The turbine hall of the old power station, walled up for centuries, its turbines still turning.",
 					"unlock": { "cleared": ["tower_base"] },
 					"events": [{ "id": "buried_chest" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -445,7 +445,7 @@
 					"elite_count": 2
 				},
 				{
-					"id": "rail_graveyard", "name": "Rail Graveyard", "level": 14, "rooms": 14, "grid": [10, 8], "map_at": [0.625, 0.27],
+					"id": "rail_graveyard", "name": "Rail Graveyard", "level": 14, "rooms": 14, "grid": [10, 8], "map_at": [0.578, 0.187],
 					"desc": "The rail terminus, its carriages hurled into heaps by a magnetism gone mad.",
 					"unlock": { "level": 13 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -459,7 +459,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "static_ruins", "name": "Static Ruins", "level": 15, "rooms": 14, "grid": [10, 8], "map_at": [0.88, 0.77],
+					"id": "static_ruins", "name": "Static Ruins", "level": 15, "rooms": 14, "grid": [10, 8], "map_at": [0.862, 0.683],
 					"desc": "A city ruin where the dust never settles and the stones have forgotten their weight.",
 					"unlock": { "level": 14 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -473,7 +473,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "tower_summit", "name": "Skyvault Gallery", "level": 16, "rooms": 16, "grid": [10, 8], "map_at": [0.88, 0.27],
+					"id": "tower_summit", "name": "Skyvault Gallery", "level": 16, "rooms": 16, "grid": [10, 8], "map_at": [0.837, 0.312],
 					"desc": "The open gallery at the tower's crown and the broken bridge that leads into the storm.",
 					"unlock": { "level": 15, "cleared": ["sealed_hall"] },
 					"events": [{ "id": "rest_stop" }, { "id": "buried_chest", "weight": 2 }, { "id": "lucky_pot" }],
@@ -498,7 +498,7 @@
 			"unlock": { "level": 15, "cleared": ["sealed_hall"] },
 			"dungeons": [
 				{
-					"id": "frostwhisper_wood", "name": "Frostwhisper Wood", "level": 15, "rooms": 14, "grid": [10, 8], "map_at": [0.13, 0.52],
+					"id": "frostwhisper_wood", "name": "Frostwhisper Wood", "level": 15, "rooms": 14, "grid": [10, 8], "map_at": [0.117, 0.502],
 					"desc": "An ice-bound pine wood where the wind speaks between the trees.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "crate", "weight": 2 }, { "id": "barrel" }],
@@ -511,7 +511,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "everfrost_mine", "name": "Everfrost Mine", "level": 16, "rooms": 14, "grid": [10, 8], "map_at": [0.625, 0.52],
+					"id": "everfrost_mine", "name": "Everfrost Mine", "level": 16, "rooms": 14, "grid": [10, 8], "map_at": [0.475, 0.489],
 					"desc": "A mine cut into clear ice, its miners frozen mid-flight, a green-lit shaft climbing into the peak.",
 					"unlock": { "cleared": ["frostwhisper_wood"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -525,7 +525,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "wailing_sea", "name": "Wailing Ice Sea", "level": 16, "rooms": 14, "grid": [10, 8], "map_at": [0.13, 0.27],
+					"id": "wailing_sea", "name": "Wailing Ice Sea", "level": 16, "rooms": 14, "grid": [10, 8], "map_at": [0.29, 0.214],
 					"desc": "A frozen sea dotted with iceberg gravestones and whaling ships locked in the ice.",
 					"unlock": { "level": 15 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -539,7 +539,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "mirror_lake", "name": "Mirror Lake", "level": 17, "rooms": 13, "grid": [10, 8], "map_at": [0.13, 0.77],
+					"id": "mirror_lake", "name": "Mirror Lake", "level": 17, "rooms": 13, "grid": [10, 8], "map_at": [0.316, 0.779],
 					"desc": "A lake of ice so still that the aurora above and the water below are one.",
 					"unlock": { "level": 16 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -553,7 +553,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "coldiron_keep", "name": "Coldiron Keep", "level": 17, "rooms": 13, "grid": [10, 8], "map_at": [0.625, 0.27],
+					"id": "coldiron_keep", "name": "Coldiron Keep", "level": 17, "rooms": 13, "grid": [10, 8], "map_at": [0.578, 0.187],
 					"desc": "A black-walled border keep, its engines frozen mid-turn and still grinding.",
 					"unlock": { "level": 16 },
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -567,7 +567,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "ice_rift_gorge", "name": "Ice-Rift Gorge", "level": 18, "rooms": 13, "grid": [10, 8], "map_at": [0.625, 0.77],
+					"id": "ice_rift_gorge", "name": "Ice-Rift Gorge", "level": 18, "rooms": 13, "grid": [10, 8], "map_at": [0.601, 0.805],
 					"desc": "A gorge without a bottom, crossed by a few wind-polished bridges of ice.",
 					"unlock": { "level": 17 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -581,7 +581,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "bonefield", "name": "Bonefield", "level": 19, "rooms": 13, "grid": [10, 8], "map_at": [0.88, 0.77],
+					"id": "bonefield", "name": "Bonefield", "level": 19, "rooms": 13, "grid": [10, 8], "map_at": [0.862, 0.683],
 					"desc": "A waste of snow under which the ribs of nameless giants stand like gateways.",
 					"unlock": { "level": 18 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -595,7 +595,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "aurora_summit", "name": "Aurora Summit", "level": 20, "rooms": 15, "grid": [10, 8], "map_at": [0.88, 0.27],
+					"id": "aurora_summit", "name": "Aurora Summit", "level": 20, "rooms": 15, "grid": [10, 8], "map_at": [0.837, 0.312],
 					"desc": "The highest peak in the world, its summit lodged in the aurora and the shard of Frost.",
 					"unlock": { "level": 19, "cleared": ["everfrost_mine"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -622,7 +622,7 @@
 			"unlock": { "level": 17, "cleared": ["tower_summit"] },
 			"dungeons": [
 				{
-					"id": "chainway", "name": "Chainway", "level": 18, "rooms": 13, "grid": [10, 8], "map_at": [0.13, 0.52],
+					"id": "chainway", "name": "Chainway", "level": 18, "rooms": 13, "grid": [10, 8], "map_at": [0.117, 0.502],
 					"desc": "Great chains, green with moss, binding the lowest islands to the tower far below.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "crate" }, { "id": "barrel", "weight": 2 }],
@@ -635,7 +635,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "echo_gorge", "name": "Echo Gorge", "level": 19, "rooms": 13, "grid": [10, 8], "map_at": [0.625, 0.52],
+					"id": "echo_gorge", "name": "Echo Gorge", "level": 19, "rooms": 13, "grid": [10, 8], "map_at": [0.475, 0.489],
 					"desc": "The break between two islands, where the wind carries voices, bells and roars.",
 					"unlock": { "cleared": ["chainway"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -649,7 +649,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "birdfolk_ruins", "name": "Birdfolk Ruins", "level": 19, "rooms": 13, "grid": [10, 8], "map_at": [0.13, 0.27],
+					"id": "birdfolk_ruins", "name": "Birdfolk Ruins", "level": 19, "rooms": 13, "grid": [10, 8], "map_at": [0.29, 0.214],
 					"desc": "Hollow, weightless halls raised long before the kingdom, built for wings.",
 					"unlock": { "level": 18 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -663,7 +663,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "floating_mine", "name": "Floating Mine", "level": 20, "rooms": 15, "grid": [10, 8], "map_at": [0.13, 0.77],
+					"id": "floating_mine", "name": "Floating Mine", "level": 20, "rooms": 15, "grid": [10, 8], "map_at": [0.316, 0.779],
 					"desc": "A hollowed island mined for floatstone, where gravity has lost its way.",
 					"unlock": { "level": 19 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -677,7 +677,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "skyfall", "name": "Skyfall", "level": 20, "rooms": 15, "grid": [10, 8], "map_at": [0.625, 0.27],
+					"id": "skyfall", "name": "Skyfall", "level": 20, "rooms": 15, "grid": [10, 8], "map_at": [0.578, 0.187],
 					"desc": "A waterfall that pours off the island's edge into the void and comes back as mist.",
 					"unlock": { "level": 19 },
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -691,7 +691,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "cloud_garden", "name": "Cloud Garden", "level": 21, "rooms": 15, "grid": [10, 8], "map_at": [0.625, 0.77],
+					"id": "cloud_garden", "name": "Cloud Garden", "level": 21, "rooms": 15, "grid": [10, 8], "map_at": [0.601, 0.805],
 					"desc": "Terraced flower beds on the highest island, with no rail between them and the sky.",
 					"unlock": { "level": 20 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -705,7 +705,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "storm_eye", "name": "Eye of the Storm", "level": 22, "rooms": 15, "grid": [10, 8], "map_at": [0.88, 0.27],
+					"id": "storm_eye", "name": "Eye of the Storm", "level": 22, "rooms": 15, "grid": [10, 8], "map_at": [0.837, 0.312],
 					"desc": "The still heart of a vast cyclone, ringed by floating rubble, where the shard of Wind hangs unseen.",
 					"unlock": { "level": 21, "cleared": ["echo_gorge"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -719,7 +719,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "sunset_terrace", "name": "Sunset Terrace", "level": 23, "rooms": 15, "grid": [10, 8], "map_at": [0.88, 0.77],
+					"id": "sunset_terrace", "name": "Sunset Terrace", "level": 23, "rooms": 15, "grid": [10, 8], "map_at": [0.862, 0.683],
 					"desc": "An island of red stone locked forever in the last hour of daylight.",
 					"unlock": { "level": 22 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -746,7 +746,7 @@
 			"unlock": { "level": 20, "cleared": ["tower_summit", "storm_eye"] },
 			"dungeons": [
 				{
-					"id": "sunken_crypt", "name": "Silent Crypt", "level": 20, "rooms": 12, "grid": [9, 7], "map_at": [0.13, 0.52],
+					"id": "sunken_crypt", "name": "Silent Crypt", "level": 20, "rooms": 12, "grid": [9, 7], "map_at": [0.117, 0.502],
 					"desc": "Tombs of old heroes at the sinkhole's rim, half drowned in still black water.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }],
 					"breakables": [{ "id": "crate" }, { "id": "bone_pile", "weight": 3 }],
@@ -760,7 +760,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "acid_river", "name": "Acid River", "level": 21, "rooms": 15, "grid": [10, 8], "map_at": [0.13, 0.77],
+					"id": "acid_river", "name": "Acid River", "level": 21, "rooms": 15, "grid": [10, 8], "map_at": [0.316, 0.779],
 					"desc": "An underground river of green acid, edged with mine bridges and walkways.",
 					"unlock": { "level": 20 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -774,7 +774,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "fungal_wood", "name": "Fungal Wood", "level": 21, "rooms": 15, "grid": [10, 8], "map_at": [0.13, 0.27],
+					"id": "fungal_wood", "name": "Fungal Wood", "level": 21, "rooms": 15, "grid": [10, 8], "map_at": [0.29, 0.214],
 					"desc": "A pale forest of mushrooms as broad as umbrellas, glowing faintly green.",
 					"unlock": { "level": 20 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -788,7 +788,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "stalactite_caves", "name": "Stalactite Caves", "level": 22, "rooms": 15, "grid": [10, 8], "map_at": [0.625, 0.27],
+					"id": "stalactite_caves", "name": "Stalactite Caves", "level": 22, "rooms": 15, "grid": [10, 8], "map_at": [0.578, 0.187],
 					"desc": "Caverns of stalactites thick as trees, around a lake of unmoving black water.",
 					"unlock": { "level": 21 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -802,7 +802,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "witch_lab", "name": "Abyssal Altar", "level": 23, "rooms": 16, "grid": [10, 8], "map_at": [0.625, 0.52],
+					"id": "witch_lab", "name": "Abyssal Altar", "level": 23, "rooms": 16, "grid": [10, 8], "map_at": [0.475, 0.489],
 					"desc": "A cult's altar above the pit floor, its fires burning violet.",
 					"unlock": { "cleared": ["sunken_crypt"] },
 					"events": [{ "id": "rest_stop" }, { "id": "lucky_pot", "weight": 2 }, { "id": "healing_spring" }],
@@ -817,7 +817,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "magma_fissure", "name": "Magma Fissure", "level": 24, "rooms": 18, "grid": [12, 9], "map_at": [0.625, 0.77],
+					"id": "magma_fissure", "name": "Magma Fissure", "level": 24, "rooms": 18, "grid": [12, 9], "map_at": [0.601, 0.805],
 					"desc": "A crack at the bottom of the pit, lit red by the melt below.",
 					"unlock": { "level": 23 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -831,7 +831,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "blind_mine", "name": "Blind Mine", "level": 25, "rooms": 18, "grid": [12, 9], "map_at": [0.88, 0.77],
+					"id": "blind_mine", "name": "Blind Mine", "level": 25, "rooms": 18, "grid": [12, 9], "map_at": [0.862, 0.683],
 					"desc": "The oldest mine of the pit, pitch dark but for the moss its miners planted.",
 					"unlock": { "level": 24 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -845,7 +845,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "ancient_ruins", "name": "Forgotten Prison", "level": 26, "rooms": 25, "grid": [14, 10], "map_at": [0.88, 0.27],
+					"id": "ancient_ruins", "name": "Forgotten Prison", "level": 26, "rooms": 25, "grid": [14, 10], "map_at": [0.837, 0.312],
 					"desc": "A prison hewn from one block of black rock at the very bottom, where the shard of Corrosion is lodged.",
 					"unlock": { "level": 24, "cleared": ["witch_lab"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -870,7 +870,7 @@
 			"unlock": { "level": 26, "cleared": ["ancient_ruins"] },
 			"dungeons": [
 				{
-					"id": "quicksand_ruins", "name": "Quicksand Ruins", "level": 26, "rooms": 18, "grid": [12, 9], "map_at": [0.13, 0.52],
+					"id": "quicksand_ruins", "name": "Quicksand Ruins", "level": 26, "rooms": 18, "grid": [12, 9], "map_at": [0.117, 0.502],
 					"desc": "A buried city with only its towers above the sand, its streets still full of drifting dunes.",
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
 					"breakables": [{ "id": "pot", "weight": 2 }, { "id": "bone_pile" }],
@@ -883,7 +883,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "bone_sands", "name": "Bone Sand Sea", "level": 27, "rooms": 21, "grid": [12, 9], "map_at": [0.13, 0.27],
+					"id": "bone_sands", "name": "Bone Sand Sea", "level": 27, "rooms": 21, "grid": [12, 9], "map_at": [0.29, 0.214],
 					"desc": "White dunes of ground bone over the skeletons of giants.",
 					"unlock": { "level": 26 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -897,7 +897,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "dry_riverbed", "name": "Dry Riverbed", "level": 27, "rooms": 21, "grid": [12, 9], "map_at": [0.13, 0.77],
+					"id": "dry_riverbed", "name": "Dry Riverbed", "level": 27, "rooms": 21, "grid": [12, 9], "map_at": [0.316, 0.779],
 					"desc": "The bed of the kingdom's greatest river, cracked and salted, stranded keels upturned.",
 					"unlock": { "level": 26 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -911,7 +911,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "windcarve_spires", "name": "Windcarve Spires", "level": 28, "rooms": 21, "grid": [12, 9], "map_at": [0.625, 0.27],
+					"id": "windcarve_spires", "name": "Windcarve Spires", "level": 28, "rooms": 21, "grid": [12, 9], "map_at": [0.578, 0.187],
 					"desc": "Rocks carved by a thousand years of wind into a maze of towers and figures.",
 					"unlock": { "level": 27 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],
@@ -925,7 +925,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "abandoned_outpost", "name": "Abandoned Outpost", "level": 28, "rooms": 21, "grid": [12, 9], "map_at": [0.625, 0.77],
+					"id": "abandoned_outpost", "name": "Abandoned Outpost", "level": 28, "rooms": 21, "grid": [12, 9], "map_at": [0.601, 0.805],
 					"desc": "A border post half buried in sand, now a den of bandits and their traps.",
 					"unlock": { "level": 27 },
 					"events": [{ "id": "buried_chest", "weight": 2 }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -939,7 +939,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "eclipse_altar", "name": "Eclipse Altar", "level": 29, "rooms": 21, "grid": [12, 9], "map_at": [0.625, 0.52],
+					"id": "eclipse_altar", "name": "Eclipse Altar", "level": 29, "rooms": 21, "grid": [12, 9], "map_at": [0.475, 0.489],
 					"desc": "A sun temple beneath an eclipse that has never ended.",
 					"unlock": { "cleared": ["quicksand_ruins"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop", "weight": 2 }, { "id": "healing_spring" }, { "id": "lucky_pot" }],
@@ -953,7 +953,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "mirage_oasis", "name": "Mirage Oasis", "level": 29, "rooms": 21, "grid": [12, 9], "map_at": [0.88, 0.77],
+					"id": "mirage_oasis", "name": "Mirage Oasis", "level": 29, "rooms": 21, "grid": [12, 9], "map_at": [0.862, 0.683],
 					"desc": "An oasis that is not there, repeated on every horizon.",
 					"unlock": { "level": 28 },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring", "weight": 2 }, { "id": "lucky_pot" }],
@@ -967,7 +967,7 @@
 					"elites": [{ "id": "ogre" }]
 				},
 				{
-					"id": "spacetime_rift", "name": "Spacetime Rift", "level": 30, "rooms": 25, "grid": [14, 10], "map_at": [0.88, 0.27],
+					"id": "spacetime_rift", "name": "Spacetime Rift", "level": 30, "rooms": 25, "grid": [14, 10], "map_at": [0.837, 0.312],
 					"desc": "The point where the crystal shattered, where the city's last day hangs in broken panes.",
 					"unlock": { "level": 29, "cleared": ["eclipse_altar"] },
 					"events": [{ "id": "buried_chest" }, { "id": "rest_stop" }, { "id": "healing_spring" }, { "id": "lucky_pot", "weight": 2 }],

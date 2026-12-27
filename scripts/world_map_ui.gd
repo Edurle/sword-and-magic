@@ -12,25 +12,21 @@ extends CanvasLayer
 ##   N / Esc              开 / 关(N 是默认键, 玩家能在设置里改)。城镇里随时能开, 地牢里要通关之后(结算画面上的"选择地下城"也是它; 能不能开由 Game 说了算);
 ##                        开着的时候人物不能动, 别的窗口和 R / B / 技能键都收不到按键(这里排在输入链的最前面, 截住了)
 ##   点世界地图上的大陆   放大到它的大陆地图, 选中它和它的第一个地牢(关了再开还看着那个大陆; 回到世界地图或者第一次打开才看着世界地图)
-##   点地牢的图片 / 右边的地牢行   选中这个地牢(和它所在的大陆)。还没解锁的大陆 / 地牢(没到等级 / 要通关的还没通关)也能选中:
+##   点地图上的地牢图片   选中这个地牢(和它所在的大陆)。还没解锁的大陆 / 地牢(没到等级 / 要通关的还没通关)也能选中:
 ##                                地图上变灰带锁, 面板下面红字写着还差什么, 进地牢的按钮是灰的
 ##   点难度块             选难度。没解锁的选不了, 下面用红字写要先通关哪一档
 ##   Enter dungeon        关掉窗口, 进这个地牢的这一档难度(在地牢里通关之后开的, 就直接从这个地牢换到那一个)
 ## 换一个地牢 / 重新打开的时候, 难度默认停在已经解锁的最高一档: 刚通关完(不用先回城), 按两下就能接着往上打。
 ## 图层: 在物品栏界面(2)、各处的提示框(10)和确认框(12)上面, 开着的时候盖住它们; 在 Game 的黑屏过渡(100)下面。
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的几个标题 / 按钮由 retranslate() 在换语言的时候重写;
-## 地图、地牢行、难度块自己画字, 画的时候翻译。
+## 地图、难度块自己画字, 画的时候翻译。
 
-## 地图多大。高度和右边的面板差不多(区域 + 3 行地牢 + 一个地牢的详情), 窗口两边齐平
+## 两层地图共用窗口。地牢图下方给掉落留两行，世界总览把整块空间留给地图。
 const MAP_SIZE := Vector2(728.0, 420.0)
 ## 右边的面板多宽
 const SIDE_WIDTH := 392.0
 ## 难度块之间留多少
 const CHIP_GAP := 6
-## 地牢列表一次最多露出几行(更多可以滚动)
-const ROWS_SHOWN := 4
-## 地牢列表的行之间留多少
-const ROW_GAP := 3
 ## 一条"为什么进不了"的提示显示多久
 const STATUS_TIME := 2.5
 ## 比人物等级高的地牢: 提示用的颜色(不拦着, 和 DNF 一样只标推荐等级)
@@ -57,7 +53,7 @@ var _hunt_row: HBoxContainer
 var _redeem: Button
 var _hunt_confirm := 0.0
 var _showing_loot_tip := false
-## 大陆地图左上角那个回世界地图的按钮(看世界地图的时候藏着)
+## 标题左边的返回世界地图按钮。
 var _back: Button
 ## 上次放大看着的那个大陆; null = 看的是世界地图。关了再开还看着它
 var _zoomed: GameData.AreaDef = null
@@ -65,11 +61,18 @@ var _level_label: Label
 var _area_name: Label
 var _area_levels: Label
 var _area_blurb: Label
-var _rows_scroll: ScrollContainer
-var _rows_box: VBoxContainer
-## 地牢列表现在是按哪个区域建的(区域换了一起重建)
-var _rows_area: GameData.AreaDef = null
-var _rows: Array[DungeonRow] = []
+var _overview: VBoxContainer
+var _preview: GameData.AreaDef
+var _explored: Label
+var _completed: Label
+var _progress: Control
+var _opened_count := 0
+var _clear_count := 0
+var _region_note: Label
+var _detail: VBoxContainer
+var _vista: Control
+var _record: Label
+var _boss: Label
 var _dungeon_name: Label
 var _dungeon_meta: Label
 var _dungeon_desc: Label
@@ -83,7 +86,6 @@ var _enter: Button
 ## 写死了文字的控件(换语言的时候重写, 见 retranslate)
 var _title: Label
 var _hint: Label
-var _dungeons_label: Label
 var _difficulty_label: Label
 var _close: Button
 
@@ -100,12 +102,12 @@ func _ready() -> void:
 	_shade.visible = false
 	add_child(_shade)
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.64)
+	dim.color = Color("090914", 0.79)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_shade.add_child(dim)
 	var window := PanelContainer.new()
-	window.add_theme_stylebox_override("panel", UiKit.panel_style())
+	WardrobeTrim.panel(window)
 	window.set_anchors_preset(Control.PRESET_CENTER)
 	window.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	window.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -118,12 +120,20 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
-	_title = UiKit.label(I18n.t("WORLD MAP"), UiKit.KEY, 18, head)
-	_spring(head)
-	if not Game.dev_mode:
-		WardrobeTrim.panel(window)
+	_back = UiKit.button(I18n.t("World map"))
+	WardrobeTrim.button(_back)
+	_back.hide()
+	_back.pressed.connect(_show_world)
+	head.add_child(_back)
+	_title = UiKit.label(I18n.t("WORLD MAP"), WardrobeTrim.LIGHT, 19, head)
+	if Game.dev_mode:
+		_spring(head)
+	else:
 		_chapter = UiKit.label("", QuestChart.SEA, 14, head)
 		_chapter.add_theme_constant_override("outline_size", 2)
+		_chapter.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_chapter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_chapter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_task = UiKit.button("")
 		_task.pressed.connect(_locate)
 		head.add_child(_task)
@@ -133,16 +143,22 @@ func _ready() -> void:
 	_level_label = UiKit.label("", UiKit.TEXT, 14, head)
 
 	# 主体: 左边地图, 右边面板
+	_close = UiKit.button(I18n.t("Close"))
+	WardrobeTrim.button(_close)
+	_close.pressed.connect(close)
+	head.add_child(_close)
 	_map = MapView.new()
 	_map.areas = WorldDB.areas()
 	_map.town_name = TownDB.start_town().display_name
 	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
+	body.custom_minimum_size.y = 528
+	body.add_theme_constant_override("separation", 20)
 	box.add_child(body)
 	_map.custom_minimum_size = MAP_SIZE
 	_map.clip_contents = true
 	_map.town_picked.connect(_show_districts)
 	_map.area_picked.connect(_pick_area)
+	_map.area_hovered.connect(_preview_area)
 	_map.dungeon_picked.connect(_select_dungeon)
 	if _task == null:
 		body.add_child(_map)
@@ -154,11 +170,6 @@ func _ready() -> void:
 		left.add_child(_map)
 		left.add_child(_build_loot())
 	# 大陆地图左上角的「世界地图」: 回到世界地图。它是地图那一块的子节点, 位置写死在那一块的左上角
-	_back = UiKit.button(I18n.t("World map"))
-	_back.position = Vector2(8.0, 8.0)
-	_back.visible = false
-	_back.pressed.connect(_show_world)
-	_map.add_child(_back)
 	body.add_child(_build_side())
 	_body = body
 	if _task != null:
@@ -174,14 +185,11 @@ func _ready() -> void:
 		_walk.pressed.connect(_follow)
 		_chart.add_child(_walk)
 		_walk.position = Vector2(915, 407)
-		for button: Button in [_back, _task, _district, _close, _browse]:
+		for button: Button in [_task, _district, _browse]:
 			WardrobeTrim.button(button)
-		for button: Button in [_enter, _walk]:
-			QuestTrim.primary(button)
-			button.custom_minimum_size.x = 210
-		_close.custom_minimum_size.x = 112
+		QuestTrim.primary(_walk)
+		_walk.custom_minimum_size.x = 210
 		_task.add_theme_color_override("font_color", QuestChart.SEA)
-		CounterTrim.scrollbar(_rows_scroll)
 	_build_chips()
 	_hint = UiKit.label(_hint_text(), UiKit.HINT, 12, box)
 	_fit_texts()
@@ -232,7 +240,9 @@ func open(area_id := "") -> void:
 	var target: GameData.AreaDef = WorldDB.area(area_id) if area_id != "" else null
 	if target == null:
 		target = _area if _area != null else (all[0] if not all.is_empty() else null)
-	_zoom(target if area_id != "" else _zoomed)
+	# 首次从结算界面打开时可直接出发。已经浏览过则尊重上次关闭时停留的层级。
+	var first_clear := _area == null and game.place is Dungeon
+	_zoom(target if area_id != "" or first_clear else _zoomed)
 	_select_area(target, true)
 
 	if _chart != null:
@@ -253,7 +263,8 @@ func _locate() -> void:
 	_zoom(r.area)
 	if _dungeon != r.dungeon:
 		_select_dungeon(r.dungeon)
-	_sync_route()
+	else:
+		_refresh()
 
 func _show_districts() -> void:
 	if game.guide == null or game.guide.district == null:
@@ -267,7 +278,7 @@ func _show_world() -> void:
 		_chart.hide()
 	_body.show()
 	_zoom(null)
-	_sync_route()
+	_refresh()
 
 func _follow() -> void:
 	var returning := game.place is Dungeon
@@ -287,8 +298,9 @@ func _sync_route() -> void:
 		_body.show()
 		_chart.hide()
 	var city := _chart.visible
-	_title.text = I18n.t(TownDB.start_town().display_name).to_upper() if city else I18n.t("WORLD MAP")
-	_chapter.visible = r != null
+	_sync_title(city)
+	_chapter.text = ""
+	_chapter.tooltip_text = ""
 	_task.visible = r != null and (not city or r.dungeon != null)
 	_district.visible = r != null and r.dungeon != null and r.district != null and not city
 	_map.quest_route = r
@@ -297,6 +309,8 @@ func _sync_route() -> void:
 	if r == null:
 		return
 	_chapter.text = I18n.t(r.quest.display_name) + "   ·   " + r.objective(game.player)
+	_chapter.tooltip_text = _chapter.text
+	_chapter.mouse_filter = Control.MOUSE_FILTER_PASS
 	_task.text = r.link()
 	_district.text = I18n.t("Town route")
 	if city:
@@ -304,7 +318,9 @@ func _sync_route() -> void:
 		_browse.text = I18n.t("World map")
 		_walk.text = I18n.t("Return to town") if game.place is Dungeon else I18n.t("Continue on foot")
 		_hint.text = I18n.t("Follow the teal markers. Routes update as you move.")
-	elif r.dungeon != null and _zoomed != null and _dungeon != r.dungeon:
+	elif _zoomed == null and r.dungeon != null:
+		_hint.text = I18n.t("The teal marker shows the region of your quest.")
+	elif r.dungeon != null and _dungeon != r.dungeon:
 		_hint.text = I18n.t("Browsing other dungeons. Click the quest destination above to return to its marker.")
 	elif r.suggested:
 		_hint.text = I18n.t("Suggested location. Enemy groups and drops can vary. You can choose another dungeon.")
@@ -343,12 +359,9 @@ func dungeon_locked() -> bool:
 func status_text() -> String:
 	return _status.text
 
-## 第 index 个难度块 / 地牢行, 进地牢的按钮(测试 / 截图用)
+## 第 index 个难度块, 进地牢的按钮(测试 / 截图用)
 func chip(index: int) -> DifficultyChip:
 	return _chips[index] if index >= 0 and index < _chips.size() else null
-
-func row(index: int) -> DungeonRow:
-	return _rows[index] if index >= 0 and index < _rows.size() else null
 
 func enter_button() -> Button:
 	return _enter
@@ -385,7 +398,7 @@ func _select_area(a: GameData.AreaDef, keep: bool) -> void:
 func _zoom(a: GameData.AreaDef) -> void:
 	_zoomed = a
 	_map.focus = a
-	_back.visible = a != null
+	_map.clear_hover()
 	_map.queue_redraw()
 
 ## 点了世界地图上的一块大陆: 选中它(和它的第一个地牢), 放大到它的大陆地图
@@ -427,35 +440,74 @@ func _on_chip_clicked(chip_view: DifficultyChip) -> void:
 
 ## 点了 Enter: 关窗, 以选中的难度进这个地牢。地牢还锁着时什么都不做(按钮本来也是灰的)
 func _on_enter() -> void:
-	if _dungeon == null or _difficulty == null or dungeon_locked() or not game.is_unlocked(_dungeon, _difficulty):
+	if _zoomed == null or _dungeon == null or _difficulty == null or dungeon_locked() or not game.is_unlocked(_dungeon, _difficulty):
 		return
 	close()
 	game.enter_dungeon(_dungeon, null, _difficulty)
 
 # ---------------------------------------------------------------- 刷新
-## 选中的区域 / 地牢 / 难度变了, 或者重新打开了: 右边的面板按它们重写一遍, 地图跟着换高亮
+## 城区、世界、大陆三层共用标题栏，返回入口只在大陆上出现。
+func _sync_title(city: bool) -> void:
+	_back.visible = not city and _zoomed != null
+	if city:
+		_title.text = I18n.t(TownDB.start_town().display_name).to_upper()
+	else:
+		_title.text = I18n.t(_zoomed.display_name).to_upper() if _zoomed != null else I18n.t("WORLD MAP")
+
+## 总览只预览大陆。鼠标移开还原上次的选择，不改变任务、关卡和难度。
+func _preview_area(hover: GameData.AreaDef) -> void:
+	if _zoomed != null or game == null:
+		return
+	_preview = hover if hover != null else _area
+	_vista.queue_redraw()
+	_overview.visible = _preview != null
+	if _preview == null:
+		return
+	_area_name.text = I18n.t(_preview.display_name).to_upper()
+	_area_levels.text = "Lv.%d – %d" % [_preview.levels.x, _preview.levels.y]
+	_area_blurb.text = I18n.t(_preview.blurb)
+	_opened_count = 0
+	_clear_count = 0
+	for d in _preview.dungeons:
+		if game.dungeon_unlocked(d):
+			_opened_count += 1
+		if game.cleared_rank(d.id) > 0:
+			_clear_count += 1
+	var total := _preview.dungeons.size()
+	_explored.text = I18n.f("Dungeons unlocked    %d / %d", [_opened_count, total])
+	_completed.text = I18n.f("Dungeons cleared    %d / %d", [_clear_count, total])
+	_progress.queue_redraw()
+	_region_note.text = I18n.t("Select a region on the map to see its dungeons.")
+	if _opened_count == 0 and total > 0:
+		_region_note.text = _lock_text(game.unlock_state(_preview.dungeons[0]))
+
 func _refresh() -> void:
-	var has_area := _area != null
-	_area_name.text = I18n.t(_area.display_name).to_upper() if has_area else ""
-	_area_name.add_theme_color_override("font_color", _area.color.lightened(0.4) if has_area else UiKit.TEXT)
-	var has_levels := has_area and not _area.dungeons.is_empty()
-	_area_levels.text = "Lv.%d ~ %d" % [_area.levels.x, _area.levels.y] if has_levels else ""
-	_area_blurb.text = I18n.t(_area.blurb) if has_area else ""
-
-	# 地牢列表: 区域换了一起重建; 每一行按通关记录重画, 没解锁的变灰
-	if _rows_area != _area:
-		_rebuild_rows()
-	for r: DungeonRow in _rows:
-		r.selected = r.def == _dungeon
-		r.cleared = game.highest_cleared(r.def)
-		r.too_high = r.def.level > game.player.level
-		r.locked = not game.dungeon_unlocked(r.def)
-
+	var overview := _zoomed == null
+	if _chart == null:
+		_sync_title(false)
+		_hint.text = _hint_text()
+	_overview.visible = overview
+	_detail.visible = not overview
+	_record.visible = not overview
+	_boss.visible = not overview
+	_vista.custom_minimum_size.y = 244 if overview else 168
+	if overview:
+		_preview_area(_map.hovered_area())
+	_vista.queue_redraw()
 	var has := _dungeon != null
 	var locked := dungeon_locked()   # 没选中地牢也算锁着: 下面的东西都不给点
 	_dungeon_name.text = I18n.t(_dungeon.display_name) if has else ""
-	_dungeon_meta.text = _dungeon.describe() if has else ""
+	_dungeon_meta.text = I18n.n("%d room", "%d rooms", _dungeon.room_count, [_dungeon.room_count]) if has else ""
 	_dungeon_desc.text = I18n.t(_dungeon.desc) if has else ""
+	_boss.text = ""
+	if has and _area != null and MonsterDB.has(_dungeon.boss):
+		var enemy := RealmArt.enemy(_area.id, _dungeon.boss)
+		var title := I18n.t(enemy.get("name", MonsterDB.monster(_dungeon.boss).display_name))
+		_boss.text = I18n.f("Boss  ·  %s", [title])
+	var best := game.highest_cleared(_dungeon) if has else null
+	_record.text = I18n.f("Best  ·  %s", [I18n.t(best.display_name)]) if best != null else ""
+	_record.add_theme_color_override("font_color", best.color.lightened(0.32) if best != null else UiKit.TEXT)
+	_boss.position = Vector2(16, 130 if best == null else 105)
 	var ok := has and _difficulty != null
 	_monsters_line.text = I18n.f("Monsters   Lv.%d      HP x%s      Attack x%s", [_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.damage)]) if ok else ""
 	_difficulty_label.text = I18n.t("DIFFICULTY")
@@ -466,7 +518,7 @@ func _refresh() -> void:
 		_monsters_line.text = I18n.f("Lv.%d    HP ×%s    Boss ×%s    ATK ×%s", [
 			_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.boss_hp), _mult(_difficulty.damage)])
 	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s      gold x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops), _mult(_difficulty.gold)]) if ok else ""
-	_enter.disabled = locked or not ok or not game.is_unlocked(_dungeon, _difficulty)
+	_enter.disabled = overview or locked or not ok or not game.is_unlocked(_dungeon, _difficulty)
 	if _status_time <= 0.0:
 		_set_status(_default_status())
 	for c: DifficultyChip in _chips:
@@ -477,10 +529,14 @@ func _refresh() -> void:
 
 	if _chart != null:
 		_sync_route()
-		_refresh_loot()
+		if overview:
+			_loot.hide()
+			_hunt_confirm = 0.0
+		else:
+			_refresh_loot()
 	_map.selected_area = _area
 	_map.selected_dungeon = _dungeon
-	_show_selected_row.call_deferred()
+	_map.queue_redraw()
 
 ## 和右列分开排，选到未解锁的地牢也能查看。城镇路线、关闭地图都会隐藏这一整列。
 func _build_loot() -> PanelContainer:
@@ -676,51 +732,6 @@ func _hide_loot_tip() -> void:
 		_showing_loot_tip = false
 		items.hide_item_tooltip()
 
-func _rebuild_rows() -> void:
-	_rows_area = _area
-	for r in _rows:
-		_rows_box.remove_child(r)
-		r.queue_free()
-	_rows.clear()
-	var n := 0
-	if _area != null:
-		for d in _area.dungeons:
-			var r := DungeonRow.new()
-			r.def = d
-			r.clicked.connect(_select_dungeon_by_row)
-			_rows_box.add_child(r)
-			_rows.append(r)
-			n += 1
-	# 列表按行数长高, 最多 ROWS_SHOWN 行
-	_rows_scroll.custom_minimum_size.y = _rows_view_height(n)
-
-## 地牢列表露出的一截多高: 按行数长高, 最多 ROWS_SHOWN 行
-static func _rows_view_height(n: int) -> float:
-	return DungeonRow.HEIGHT * float(mini(ROWS_SHOWN, maxi(n, 1))) + ROW_GAP * float(maxi(mini(n, ROWS_SHOWN) - 1, 0))
-
-## 选中的那一行滚到看得见: 一个大陆有 8 个地牢, 列表一次只露 4 行——在地图上点了第 7 个的图片, 列表还停在头 4 行的话,
-## 看不到选中的是哪个。已经在露出的一截里的不动。等这一帧的排版做完再算(行的位置、滚动条能滚多远都是排版定的)
-func _show_selected_row() -> void:
-	if _rows.is_empty():
-		return
-	var index := 0
-	for r: DungeonRow in _rows:
-		if r.def == _dungeon:
-			break
-		index += 1
-	if index >= _rows.size():
-		return
-	var top := (DungeonRow.HEIGHT + ROW_GAP) * float(index)
-	var shown := _rows_view_height(_rows.size())
-	var now := float(_rows_scroll.scroll_vertical)
-	if top < now:
-		_rows_scroll.scroll_vertical = int(top)
-	elif top + DungeonRow.HEIGHT > now + shown:
-		_rows_scroll.scroll_vertical = int(top + DungeonRow.HEIGHT - shown)
-
-func _select_dungeon_by_row(r: DungeonRow) -> void:
-	_select_dungeon(r.def)
-
 ## 没有别的提示时状态行写什么: [字(已翻译), 颜色]。地牢还锁着的时候写还差什么; 这一档通关过了 / 比人物等级高的时候提一句; 别的时候空着
 func _default_status() -> Array:
 	if _dungeon == null or _difficulty == null:
@@ -767,16 +778,13 @@ static func _mult(v: float) -> String:
 
 ## 最下面那行操作提示(已翻译): 开 / 关大地图的键从输入映射读(玩家改了按键跟着换, 见 Settings)
 func _hint_text() -> String:
-	return I18n.f("%s / Esc  close      click a continent for its map, then a dungeon, then a difficulty", [SkillDB.action_key("toggle_world_map")])
+	return I18n.f("%s / Esc  close", [SkillDB.action_key("toggle_world_map")])
 
-## 换了语言 / 按键(I18n 换了语言之后会在场景树里找有这个方法的节点): 重写标题、提示和按钮, 面板按现在选中的东西再写一遍。
-## 地图 / 地牢行 / 难度块自己画字, I18n 会让它们重画。正闪着的红字提示等它自己换回来
 func retranslate() -> void:
 	if _title == null:
 		return
 	_title.text = I18n.t("WORLD MAP")
 	_hint.text = _hint_text()
-	_dungeons_label.text = I18n.t("DUNGEONS")
 	_difficulty_label.text = I18n.t("DIFFICULTY")
 	_enter.text = I18n.t("Enter dungeon")
 	_close.text = I18n.t("Close")
@@ -787,61 +795,120 @@ func retranslate() -> void:
 		_refresh()
 
 # ---------------------------------------------------------------- 构建
-## 右边的面板: 区域(名字 / 等级范围 / 说明) -> 地牢列表 -> 选中的地牢 -> 难度 -> 进地牢
+## 右栏只显示当前地点，总览和选关共用一幅横图。
 func _build_side() -> VBoxContainer:
 	var side := VBoxContainer.new()
 	side.custom_minimum_size.x = SIDE_WIDTH
-	side.add_theme_constant_override("separation", 5)
+	side.add_theme_constant_override("separation", 10)
+	_vista = Control.new()
+	_vista.draw.connect(_draw_vista)
+	side.add_child(_vista)
 
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	side.add_child(head)
-	_area_name = UiKit.label("", UiKit.TEXT, 18, head)
-	_spring(head)
-	_area_levels = UiKit.label("", UiKit.HINT, 14, head)
-	_area_blurb = UiKit.label("", UiKit.HINT, 12, side)
+	_overview = VBoxContainer.new()
+	_overview.add_theme_constant_override("separation", 13)
+	side.add_child(_overview)
+	var region := HBoxContainer.new()
+	_overview.add_child(region)
+	_area_name = UiKit.label("", WardrobeTrim.LIGHT, 24, region)
+	_spring(region)
+	_area_levels = UiKit.label("", WardrobeTrim.TEXT, 16, region)
+	_area_blurb = UiKit.label("", WardrobeTrim.MUTED, 15, _overview)
 	_wrap(_area_blurb)
+	_rule(_overview)
+	var counts := HBoxContainer.new()
+	counts.add_theme_constant_override("separation", 20)
+	_overview.add_child(counts)
+	_explored = UiKit.label("", QuestChart.SEA, 15, counts)
+	_completed = UiKit.label("", WardrobeTrim.LIGHT, 15, counts)
+	for label: Label in [_explored, _completed]:
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_progress = Control.new()
+	_progress.custom_minimum_size.y = 6
+	_progress.draw.connect(_draw_progress)
+	_overview.add_child(_progress)
+	_region_note = UiKit.label("", WardrobeTrim.MUTED, 14, _overview)
+	_wrap(_region_note)
 
-	_dungeons_label = UiKit.label(I18n.t("DUNGEONS"), UiKit.HINT, 11, side)
-	_rows_scroll = ScrollContainer.new()
-	_rows_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	side.add_child(_rows_scroll)
-	_rows_box = VBoxContainer.new()
-	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rows_box.add_theme_constant_override("separation", 3)
-	_rows_scroll.add_child(_rows_box)
-
-	var detail := VBoxContainer.new()
-	detail.add_theme_constant_override("separation", 3)
-	side.add_child(detail)
-	var dhead := HBoxContainer.new()
-	dhead.add_theme_constant_override("separation", 8)
-	detail.add_child(dhead)
-	_dungeon_name = UiKit.label("", UiKit.TEXT, 16, dhead)
-	_spring(dhead)
-	_dungeon_meta = UiKit.label("", UiKit.HINT, 13, dhead)
-	_dungeon_desc = UiKit.label("", UiKit.HINT, 12, detail)
+	_detail = VBoxContainer.new()
+	_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_detail.add_theme_constant_override("separation", 8)
+	side.add_child(_detail)
+	var head := HBoxContainer.new()
+	_detail.add_child(head)
+	_dungeon_name = UiKit.label("", WardrobeTrim.LIGHT, 23, head)
+	_spring(head)
+	_dungeon_meta = UiKit.label("", WardrobeTrim.TEXT, 14, head)
+	_dungeon_desc = UiKit.label("", WardrobeTrim.MUTED, 14, _detail)
 	_wrap(_dungeon_desc)
-	_difficulty_label = UiKit.label(I18n.t("DIFFICULTY"), UiKit.HINT, 11, detail)
+	_rule(_detail)
+	_difficulty_label = UiKit.label("", UiKit.HINT, 14, _detail)
 	_chips_box = HBoxContainer.new()
 	_chips_box.add_theme_constant_override("separation", CHIP_GAP)
-	detail.add_child(_chips_box)
-	_monsters_line = UiKit.label("", UiKit.TEXT, 13, detail)
-	_rewards_line = UiKit.label("", UiKit.TEXT, 13, detail)
-	_status = UiKit.label("", UiKit.KEY, 12, detail)
-	_status.custom_minimum_size = Vector2(0.0, 18.0)   # 没有字的时候也占一行, 窗口不跟着跳
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
-	detail.add_child(buttons)
+	_detail.add_child(_chips_box)
+	_monsters_line = UiKit.label("", WardrobeTrim.MUTED, 14, _detail)
+	_rewards_line = UiKit.label("", WardrobeTrim.LIGHT, 14, _detail)
+	_status = UiKit.label("", UiKit.KEY, 14, _detail)
+	_wrap(_status)
+	_status.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_enter = UiKit.button(I18n.t("Enter dungeon"))
 	_enter.pressed.connect(_on_enter)
-	buttons.add_child(_enter)
-	_close = UiKit.button(I18n.t("Close"))
-	_close.pressed.connect(close)
-	buttons.add_child(_close)
+	QuestTrim.primary(_enter)
+	_enter.custom_minimum_size.y = 43
+	_detail.add_child(_enter)
+	_boss = UiKit.label("", WardrobeTrim.TEXT, 17)
+	_record = UiKit.label("", UiKit.TEXT, 14)
+	_record.position = Vector2(16, 132)
+	for label: Label in [_boss, _record]:
+		label.add_theme_constant_override("outline_size", 4)
+		_vista.add_child(label)
 	return side
 
-## 难度块: 按配置里的难度建一次(从低到高, 一排), 一排正好面板那么宽
+func _rule(parent: Container) -> void:
+	var rule := ColorRect.new()
+	rule.color = WardrobeTrim.EDGE
+	rule.custom_minimum_size.y = 1
+	parent.add_child(rule)
+
+func _draw_progress() -> void:
+	if _preview == null or _preview.dungeons.is_empty():
+		return
+	var total := _preview.dungeons.size()
+	var width := (_progress.size.x - 20) / 2
+	for i in 2:
+		var count := _opened_count if i == 0 else _clear_count
+		var tint := QuestChart.SEA if i == 0 else WardrobeTrim.LIGHT
+		for j in total:
+			var r := Rect2(i * (width + 20) + j * width / total, 0, width / total - 3, 6)
+			_progress.draw_colored_polygon(BattleTrim.bevel(r, 2), tint if j < count else Color("49424f"))
+
+## 大图使用实际场景和首领原画。没有单独场景的关卡沿用当地实景。
+func _draw_vista() -> void:
+	var bounds := Rect2(Vector2.ZERO, _vista.size)
+	var image: Texture2D
+	var boss: Texture2D
+	if _zoomed != null and _dungeon != null and _area != null:
+		image = RealmArt.crop(RealmArt.room(_area.id, "normal", _dungeon.id))
+		if image == null:
+			image = MapView.dungeon_art(_dungeon, _area)
+		boss = RealmArt.crop(RealmArt.enemy(_area.id, _dungeon.boss))
+	elif _preview != null:
+		image = RealmArt.crop(RealmArt.find("areas", _preview.id))
+	QuestChart.photo(_vista, image, bounds, Color.WHITE)
+	var rim := BattleTrim.bevel(bounds, 6)
+	if _detail.visible:
+		# 左侧叠一层由深至浅的色带，浅色背景上也能看清首领名和最高战绩。
+		var dark := Color("10101e", 0.84)
+		var light := Color("10101e", 0.07)
+		_vista.draw_polygon(rim, PackedColorArray([dark, light, light, light, light, dark, dark, dark]))
+		if boss != null:
+			var scale_factor := minf(182.0 / boss.get_width(), 156.0 / boss.get_height())
+			var extent := boss.get_size() * scale_factor
+			var frame := Rect2(Vector2(bounds.end.x - extent.x - 10, (bounds.size.y - extent.y) * 0.5), extent)
+			_vista.draw_texture_rect(boss, Rect2(frame.position + Vector2(-3, 3), extent), false, Color("0d0f20", 0.69))
+			_vista.draw_texture_rect(boss, frame, false)
+	BattleTrim.line(_vista, rim, WardrobeTrim.GOLD, 1.5)
+
 func _build_chips() -> void:
 	var list := WorldDB.difficulties()
 	if list.is_empty():
