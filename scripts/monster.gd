@@ -2,7 +2,7 @@ class_name Monster
 extends Entity
 ## Room 传入 hunt_dungeon，HuntDB 据此选择实际怪物掉落和定向猎物。禁用或覆盖掉落表时保留覆盖语义。
 ## 怪物 AI: 追踪玩家 -> 先在纵深上凑近(走到自己的招够得着玩家的受击圆为止, 见 _depth_reaches) -> 横向靠近 -> 出招(见 _pick_move)。
-## 玩家不在附近时随机游走。
+## 玩家不在附近时随机游走。勇士起，满足条件时改用现有弹道射击环境物件，目标与预警锁在同一点。
 ##
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
 ## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
@@ -947,13 +947,20 @@ func _any_move_reaches(foe: Entity) -> bool:
 func _use_move(foe: Entity) -> bool:
 	if tactics != null and not tactics.ready():
 		return false
-	var pick := _pick_move(absf(foe.global_position.x - global_position.x), foe)
+	var plan: SceneryShot
+	if tactics != null and tactics.rules.team and tactics.rules.get("environment", false):
+		plan = SceneryShot.choose(self, foe)
+	var pick := plan.pick if plan != null else _pick_move(absf(foe.global_position.x - global_position.x), foe)
 	if pick == NO_MOVE:
 		return false
 	var move := _timed(attack if pick == BASIC else skills[pick])
-	if tactics != null and not tactics.permit(foe, move):
+	if plan != null:
+		move = move.copy_all()
+		move.cast_time += maxf(0.0, SceneryShot.WINDUP - move.cast_time - move.active_from)
+	if tactics != null and not tactics.permit(foe, move, plan):
 		return false
-	facing = 1 if foe.global_position.x >= global_position.x else -1
+	var aim := plan.point if plan != null else foe.global_position
+	facing = 1 if aim.x >= global_position.x else -1
 	if not start_attack(move):
 		return false
 	if move.targeted:
@@ -965,7 +972,7 @@ func _use_move(foe: Entity) -> bool:
 		_cast_skill = def.skills[pick]
 	var rest := attack_cooldown
 	if tactics != null:
-		tactics.committed(foe, move)
+		tactics.committed(foe, move, plan)
 		rest *= float(tactics.rules.recovery)
 	_cooldown = rest + move.duration + move.cast_time
 	if pick != BASIC:
@@ -1147,6 +1154,12 @@ func is_gone() -> bool:
 func _release(seg: AttackDef) -> void:
 	var landing := _landing
 	_clear_mark()
+	if tactics != null and tactics.shot != null and seg == tactics._aim:
+		var plan := tactics.shot
+		if plan.live(arena):
+			fx_released.emit(self, seg)
+			Projectile.launch(get_parent(), arena, self, seg, plan)
+		return
 	if seg.targeted and landing.is_finite():
 		fx_released.emit(self, seg)
 		Field.open(arena, self, seg, landing)

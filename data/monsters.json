@@ -34,7 +34,7 @@
 			"exp": 6
 		},
 		{
-			"id": "ogre",
+			"id": "ogre", "ram": true,
 			"name": "Ogre",
 			"scene": "res://scenes/ogre.tscn",
 			"hp": 100,
@@ -599,7 +599,7 @@
 			"exp": 11
 		},
 		{
-			"id": "bog_mauler", "scale": 0.66,
+			"id": "bog_mauler", "ram": true, "scale": 0.66,
 			"name": "Bog Mauler",
 			"picture": {"image": "res://assets/monsters/sylvana/mud_king.png", "scale": 0.5},
 			"hp": 120,
@@ -887,7 +887,7 @@
 			"exp": 9
 		},
 		{
-			"id": "canopy_ape",
+			"id": "canopy_ape", "ram": true,
 			"name": "Canopy Ape",
 			"picture": {"image": "res://assets/monsters/sylvana/canopy_ape.png", "scale": 0.5},
 			"hp": 115,
@@ -1314,7 +1314,7 @@
 			"exp": 12
 		},
 		{
-			"id": "root_guard",
+			"id": "root_guard", "ram": true,
 			"name": "Root Guard",
 			"picture": {"image": "res://assets/monsters/sylvana/root_guard.png", "scale": 0.5},
 			"hp": 190,
@@ -1440,7 +1440,7 @@
 			"exp": 14
 		},
 		{
-			"id": "marsh_croc",
+			"id": "marsh_croc", "ram": true,
 			"name": "Marsh Croc",
 			"picture": {"image": "res://assets/monsters/sylvana/marsh_croc.png", "scale": 0.5},
 			"hp": 200,

@@ -6,6 +6,7 @@ extends Hazard
 ##   - 判定框跟着它走, 每程每个目标只结算一次(没掷中也是); 伤害 / 命中率 / 暴击 / 等级压制按施放者算(Hitbox.attacker)
 ##   - 职业普攻的 shot_targets 限制贯穿人数，未命中不计。
 ##   - pierce 不写 = 穿过去(每个目标吃一下, 飞到头才没), false = 第一次命中之后就没
+##   - 怪物瞄准机关的单发弹道按锁定点算斜率，不转向，目标消失时不能穿过原落点追人。
 ##   - 人物放的飞行物也打得碎可破坏物(BattleSpace._resolve_breakable): 不穿透的打中一个就没了, 和打中人一样
 ##   - spread > 0 的三路共用一份目标记录。侧路的纵深偏移按横向距离算，不随左右朝向颠倒。
 ##   - returning 的单发在射程或水平边界处沿原线折回，去回各判一次，回到发射点消失。
@@ -17,6 +18,7 @@ extends Hazard
 var travelled := 0.0
 var _box: Hitbox = null
 
+var scenery: SceneryShot
 var _slope := 0.0
 var _origin := Vector2.ZERO
 var _turn := 0.0
@@ -41,12 +43,16 @@ static func flight_range(arena: Arena, origin: Vector2, facing: int, length: flo
 	return clampf(side, 0.0, length)
 
 ## 返回中心一支，三路各自挂在同一 World 下，分别参与纵深排序。每次发射独立，彼此不借用上一轮的记录。
-static func launch(world: Node, arena: Arena, caster: Entity, def: AttackDef) -> Projectile:
+static func launch(world: Node, arena: Arena, caster: Entity, def: AttackDef, plan: SceneryShot = null) -> Projectile:
 	var center: Projectile
 	for slope in slopes(def):
 		var p := Projectile.new()
 		p._origin = caster.global_position
 		p._slope = slope
+		if plan != null:
+			p.scenery = plan
+			var offset := plan.point - p._origin
+			p._slope = offset.y / maxf(absf(offset.x), 1.0)
 		if center == null:
 			center = p
 		else:
@@ -71,6 +77,9 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_queued_for_deletion():
+		return
+	if scenery != null and (not scenery.live(arena) or travelled >= absf(scenery.point.x - _origin.x)):
+		vanish()
 		return
 	var step := def.shot_speed * delta
 	travelled += step

@@ -383,3 +383,24 @@ func _test_collapse_routes() -> void:
 	_check(safe and clear, "COLLAPSE ROOMS: no monster stuck in a solid prop, door zones and bypass lane clear")
 	_check(paired, "COLLAPSE ROOMS: each shock reaches its partner without the two props overlapping")
 	await _drop(main)
+
+## 在实际地牢配置中找完整组合。怪物造价、纵深、难度和物件组均由房间生成器决定。
+func _test_scenery_pairs() -> void:
+	var main := await _spawn()
+	var path: Array[Vector2i] = [Vector2i.ZERO, Vector2i.RIGHT, Vector2i(2,0), Vector2i(3,0)]
+	var layout := DungeonLayout.from_cells(path, path[0], path[3])
+	for row: Array in [["quicksand_ruins",1,"ogre","weak_wall"], ["tower_base",2,"backliner","blast_barrel"], ["ashen_plain",2,"ember_slime","oil_barrel"]]:
+		var matched := -1
+		for seed_id in range(1, 50):
+			layout.rng_seed = seed_id
+			var r := _preview_room(main,layout,row[0],row[1],2,hash([seed_id,2,0]))
+			var ids := _interactive(r)
+			if not ids.is_empty() and ids[0] == row[3]:
+				for m in r.monsters:
+					if m.def.id == row[2] and m.tactics != null:
+						matched = seed_id
+			r.free()
+			if matched >= 0:
+				break
+		_check(matched >= 0, "SCENERY PAIR: %s naturally places %s near %s [seed %d]" % [row[0],row[2],row[3],matched])
+	await _drop(main)

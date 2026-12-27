@@ -19,8 +19,8 @@ extends Node
 ##   属性自带的附加效果(任务 66 / 77, character.json 的 combat.element.effects): 人物这一边带属性的攻击、怪物这一边写了 element_effects 的招(AttackDef), 打中了再掷
 ##     这种属性的那一块——火灼烧 / 冰霜冻和冻结 / 光眩晕 / 暗穿透魔法护盾, 段上自己写了同一种异常状态的不再掷; 火的"打灼烧中的目标加暴击率"照同一条分人物 / 怪。
 ##     带几种属性的(技能自己的几种 / 并上了属性攻击, 任务 82)每一种的那一块都掷(Hitbox.elements)
-##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 只有**人物这一边**的判定框打得碎它(人物 / 召唤物 / 他们的飞行物 / 持续区域),
-##             怪物的招从它身上穿过去。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
+##   可破坏物(和 DNF 地牢里的木桶 / 罐子一样, 见 Breakable): 常规容器只接受人物一方攻击(人物 / 召唤物 / 他们的飞行物 / 持续区域),
+##             怪物只有专门瞄准的弹道会打破指定的油桶 / 爆桶，普通招式仍穿过容器。不掷命中(必中)、不暴击、不顿帧、不算"打中"(没有 hit_landed, 不进命中统计);
 ##             判定框要碰到它的受击圆并且高度够得着(持续区域 = 它的受击圆碰到区域), 一个判定框对它只算一下 (_resolve_breakable);
 ##             一个判定框先碰可破坏物、再碰实体: 不穿透的飞行物碰上它就到此为止
 ##   陷阱(和 DNF 的地刺一样, 见 Trap): 房间里的东西, 到时候 / 被人物踩上去弹出来伤人。计时在这里走(_tick_traps, 排在实体和判定框之后):
@@ -74,7 +74,7 @@ signal entity_healed(entity: Entity, amount: int, source: Entity)
 ## 一个实体的读条被打断了(任务 70: 读条期间挨了有受击反应的一下 / 被上了控制类异常状态, 见 Entity._break_cast): 界面在施法条上报一声。
 ## 人物和怪的都有, 由 BattleSpace 汇总
 signal cast_broken(entity: Entity, def: AttackDef)
-## 可破坏物被人物这一边的判定框打了一下(每一下都发, 在 Breakable.take_hit 之前; 不算"打中": 没有 hit_landed)。
+## 可破坏物被人物一方的判定框或专瞄它的怪物弹道打了一下(每一下都发, 在 Breakable.take_hit 之前; 不算"打中": 没有 hit_landed)。
 ## 不穿透的飞行物听它: 和打中人一样, 到此为止(见 Projectile)
 signal breakable_hit(attacker: Entity, hitbox: Hitbox, breakable: Breakable)
 ## 可破坏物碎了(挨够了打几下碎): 界面在它站的地方放碎片(见 main.gd)。掉落和不挡路在 Breakable._break 里
@@ -288,14 +288,17 @@ func clear_environment(arena: Arena) -> void:
 		if b.arena == arena and b.def.spill != null:
 			b.disarmed = true
 
-## 横向撞击由 Entity 在分轴贴边时报告。走路、冲刺、风道和玩家自身都不会拆墙。
-func crash_into(target: Entity, obstacle: Obstacle) -> bool:
+## 横向撞击由 Entity 在分轴贴边时报告，只认可击退或重型怪真正冲到目标处。走路、冲刺、风道和玩家自身都不会拆墙。
+func crash_into(target: Entity, obstacle: Obstacle, pushed: bool) -> bool:
 	if target.team != Entity.Team.MONSTER or target.is_dead() or not obstacle is Breakable:
 		return false
 	var block := obstacle as Breakable
 	if block.arena != target.arena or block.disarmed or not block.brittle():
 		return false
-	block.take_hit(null, block.left)
+	var ram: bool = not pushed and target is Monster and target.tactics != null and target.tactics.ram_contact(block)
+	if not pushed and not ram:
+		return false
+	block.take_hit(target if ram else null, block.left)
 	return true
 
 ## 只响应覆盖地面的判定。混合属性优先灭火，避免一次判定一边浇灭又一边点燃。
@@ -311,6 +314,9 @@ func _react_oil(hitbox: Hitbox, arena: Arena) -> void:
 				t.quench()
 		elif AttackDef.Element.FIRE in elements and t.def.environment == "oil" and t.catches(hitbox):
 			t.ignite()
+			# 主动瞄准油迹的单发弹点火即用掉，同帧不再对落点上的人结算一次直击。
+			if hitbox.carrier is Projectile and hitbox.carrier.scenery != null and hitbox.carrier.scenery.target == t:
+				hitbox.carrier.vanish()
 
 ## 地形查询: 返回第一个占地区域与 rect 相交的障碍(没有则返回 null)
 func first_obstacle(rect: Rect2) -> Obstacle:
@@ -344,6 +350,13 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 		var attacker := hitbox.attacker
 		if attacker.team == Entity.Team.PLAYER:
 			_resolve_breakable(hitbox, arena)
+		elif hitbox.carrier is Projectile and hitbox.carrier.scenery != null:
+			var plan: SceneryShot = hitbox.carrier.scenery
+			if not plan.live(arena):
+				hitbox.carrier.vanish()
+				continue
+			if plan.target is Breakable:
+				_strike_prop(hitbox, plan.target)
 		if not traps.is_empty():
 			_react_oil(hitbox, arena)
 		if not boxes.has(hitbox):
@@ -472,7 +485,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 		if hitbox.once and (landed or hitbox.def.pulse_only) and boxes.has(hitbox):
 			boxes.erase(hitbox)   # 持续区域的一个节拍: 这一轮够得着的都结算完了才撤(第一个打中的之后不撤, 不然第二个吃满、第三个起全跳过)
 
-## 一个判定框对这块场地上还没碎的可破坏物(只有人物这一边的攻击打得碎, 怪物的招穿过去; 调用的一方看 attacker.team)。
+## 人物攻击遍历同场可破坏物。怪物的瞄准弹只把锁定物交给同一套受击判定。
 ## 这个判定框没碰过它(victims: 一个判定框对它只算一下, 多段的每一段各算), 碰得到: 持续区域 = 它的受击圆碰到椭圆,
 ## 别的 = 地上的范围碰到它的受击圆(圆心 = 落脚点)并且高度够得着它的身体(和实体一个规矩, 见 Hitbox.reaches)。
 ## 不掷命中、不暴击、不顿帧、不计进命中统计。
@@ -480,10 +493,12 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 func _resolve_breakable(hitbox: Hitbox, arena: Arena) -> void:
 	for i in range(breakables.size() - 1, -1, -1):
 		var b := breakables[i]
-		if b.arena != arena or hitbox.victims.has(b):
-			continue
-		if not hitbox.reaches_at(b.foot(), b.circle_radius(), b.body_band()):
-			continue
-		hitbox.victims[b] = true
-		breakable_hit.emit(hitbox.attacker, hitbox, b)
-		b.strike(hitbox)
+		if b.arena == arena:
+			_strike_prop(hitbox, b)
+
+func _strike_prop(hitbox: Hitbox, b: Breakable) -> void:
+	if hitbox.victims.has(b) or not hitbox.reaches_at(b.foot(), b.circle_radius(), b.body_band()):
+		return
+	hitbox.victims[b] = true
+	breakable_hit.emit(hitbox.attacker, hitbox, b)
+	b.strike(hitbox)

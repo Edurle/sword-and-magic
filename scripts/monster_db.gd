@@ -166,6 +166,7 @@ extends RefCounted
 ##                    也就是招够得着的最远脚距; 一招近身的都没有是 165(老的默认值)。写了的用写的
 ##   aggro_range      可选: 玩家横向距离小于它时追击, 不写是 1152
 ##   attack_cooldown  可选: 两次出手之间的间隔(秒, >= 0), 普攻和技能都算; 不写是 1.2
+##   ram              可选，布尔值。冒险起可被引向裂墙和冰柱，默认关闭。
 ##   keep_distance    可选: 远程怪: 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 6 成以内就往后退(见 Monster._tick_behavior);
 ##                    不写是 0(贴身打)。往后退是斜着退(横向 + 纵深一起让, 任务 74): 先往场地里纵深空得多的一边让, 让到自己的招够不着目标了(再让就打不着了)
 ##                    就只横向退; 贴到地面的边了也只横向退, 横向也退不了(被逼到角上)就顺着边往另一头让; 退开了再凑回目标的纵深上出手。
@@ -218,7 +219,7 @@ extends RefCounted
 
 ## 怪物条目里可以写的字段(ai: 这种怪的走位, 任务 74)
 const KEYS := ["id", "name", "scene", "ally", "underling", "hp", "cost", "hp_bars", "move_speed", "def", "mdef", "armor", "footprint", "hurt_radius", "attack", "skills",
-	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "crit", "crit_dmg", "crit_resist", "dmg_reduce", "hit", "evasion", "scale", "tint", "drop_table", "exp",
+	"attack_range", "aggro_range", "attack_cooldown", "keep_distance", "ram", "crit", "crit_dmg", "crit_resist", "dmg_reduce", "hit", "evasion", "scale", "tint", "drop_table", "exp",
 	"res", "ailment_resist", "immune", "shield", "spine", "picture", "ai"]
 ## 怪物表顶层的 ai 块里可以写的字段(走位的全局规矩, 任务 74) / 一种怪自己的 ai 块里可以写的(两个跟顶层的开关 + 任务 76 的 walk: 不走的怪)
 const AI_KEYS := ["posts", "flank", "row_gap", "rows", "dodge"]
@@ -608,6 +609,7 @@ static func _parse_monster(raw: Dictionary) -> void:
 				break
 	def.aggro_range = _number(raw.get("aggro_range", def.aggro_range), "%s 的 aggro_range" % where, 0.0, def.aggro_range)
 	def.attack_cooldown = _number(raw.get("attack_cooldown", def.attack_cooldown), "%s 的 attack_cooldown" % where, 0.0, def.attack_cooldown)
+	def.ram = _flag(raw.get("ram", false), "%s 的 ram" % where)
 	def.keep_distance = _number(raw.get("keep_distance", 0.0), "%s 的 keep_distance" % where, 0.0, 0.0)
 	if raw.has("ai"):
 		_parse_monster_ai(raw["ai"], where, def)   # 这种怪自己的走位(任务 74): 不写的两个开关都是 -1(跟顶层的 ai)

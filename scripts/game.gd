@@ -429,8 +429,10 @@ func _on_entity_died(entity: Entity) -> void:
 		var m := entity as Monster
 		player.quests.note_all(["kill:", "kill:" + m.def.id, "kill_rank:" + QuestGoal.RANKS[m.rank]], 1, player)
 
-## 可破坏物碎了: 人物这一边打碎的(召唤物也算)记一笔。只有人物这一边的判定框打得碎它(BattleSpace._resolve 里拦的), 怪打碎的不算, 这里不用再查
-func _on_quest_breakable_broken(breakable: Breakable, _attacker: Entity) -> void:
+## 可破坏物碎了: 人物这一边打碎的(召唤物也算)记一笔。怪物主动冲撞或射击不算。保留原先击退和环境连锁的记账。
+func _on_quest_breakable_broken(breakable: Breakable, attacker: Entity) -> void:
+	if attacker != null and attacker.team != Entity.Team.PLAYER:
+		return
 	player.quests.note_all(["break:", "break:" + breakable.def.id], 1, player)
 
 ## 捡起来了一堆东西(地上捡的 / 买来放进来的不算, 见 Player.item_picked): 记一笔

@@ -1,5 +1,6 @@
 class_name MonsterTactics
 extends RefCounted
+## 冒险起重型怪能被引去撞墙。勇士起可锁定附近爆桶与油迹，仍用本人的招式、判定和冷却。
 ## 每只怪单独保存计时和动作，判断同场威胁时读 BattleSpace 的现有实体。
 ## 按动作状态占位，不把已经打断或切房的单位留在全局队列中。原有的攻击选择、施法、判定、伤害均由 Monster 和 Entity 负责。
 ## 远程预警只在尚未放出的判定段显示，分路按弹道展开，回旋标明转向位置。
@@ -10,6 +11,9 @@ const STEP_REST := 0.6
 const RUSH_WARN := 0.45
 const RUSH_TIME := 0.22
 const RUSH_LENGTH := 144.0
+const RAM_WARN := 0.74
+const RAM_SPEED := 870.0
+const RAM_REST := 1.15
 const ORDER_TIME := 1.2
 const ORDER_RANGE := 660.0
 
@@ -32,6 +36,9 @@ var _step_dir := Vector2.ZERO
 var _rush_ready := 0.0
 var _rush_start := -INF
 var _rush_dir := 0.0
+var _ram: Breakable
+var _ram_end := Vector2.INF   # 世界坐标。出发后即使障碍被提前击碎，也不再延长冲程。
+var shot: SceneryShot
 var _order_ready := 0.0
 var _broken_until := 0.0
 var _order_end := 0.0
@@ -72,13 +79,19 @@ func ready() -> bool:
 	return _awake and is_zero_approx(_first) and unit._clock >= _recover and unit._clock >= _ordered and not is_instance_valid(_commander)
 
 ## 预估第一段接触目标的时刻。包括读条、前摇、飞行直到前缘碰到脚底圆的时间。后续多段仍按原招演出。
-func _eta(foe: Entity, move: AttackDef) -> float:
+func _eta(foe: Entity, move: AttackDef, plan: SceneryShot = null) -> float:
 	var blow := Monster._blow_of(move)
 	if blow == null:
 		return 0.0
 	var seconds := move.cast_time + blow.active_from
 	if blow.kind == AttackDef.Kind.SHOT and blow.shot_speed > 0.0:
 		var gap := absf(foe.global_position.x - unit.global_position.x) - foe.circle_radius() - blow.ground_area().x_span(1).y
+		if plan != null:
+			gap = absf(plan.point.x - unit.global_position.x) - blow.ground_area().x_span(1).y
+			if plan.target is Breakable:
+				gap -= plan.target.circle_radius()
+			else:
+				gap -= plan.size.x * 0.5
 		seconds += maxf(0.0, gap) / blow.shot_speed
 	return seconds
 
@@ -103,26 +116,29 @@ func _space(foe: Entity, delay: float, rush := false) -> bool:
 			return false
 	return true
 
-func permit(foe: Entity, move: AttackDef) -> bool:
+func permit(foe: Entity, move: AttackDef, plan: SceneryShot = null) -> bool:
 	var blow := Monster._blow_of(move)
 	if blow == null:
 		return true
 	if foe.control_protected(unit) and (blow.down_time() > 0.0 or AilmentDB.controls(blow.ailment.get("kind", ""))):
 		return false
-	return _space(foe, _eta(foe, move))
+	return _space(foe, _eta(foe, move, plan))
 
-func committed(foe: Entity, move: AttackDef) -> void:
+func committed(foe: Entity, move: AttackDef, plan: SceneryShot = null) -> void:
 	var blow := Monster._blow_of(move)
 	if blow == null:
 		return
-	_impact = unit._clock + _eta(foe, move)
+	_impact = unit._clock + _eta(foe, move, plan)
 	_release = unit._clock + move.cast_time + blow.active_from
 	if blow.kind == AttackDef.Kind.SHOT:
+		shot = plan
 		_aim = blow
 		unit.queue_redraw()
 
 func _cancel_motion() -> void:
 	_step_until = 0.0
+	_ram = null
+	_ram_end = Vector2.INF
 	if _rush_dir != 0.0:
 		_rush_dir = 0.0
 		_impact = -INF
@@ -139,6 +155,7 @@ func tick() -> void:
 		# 怪物的钟在顿帧里照走，预警跟尚未放出的那一段，不能按预估的命中时刻收。
 		if not _aiming():
 			_aim = null
+			shot = null
 		unit.queue_redraw()
 	var disrupted := not _active(unit) or unit.is_disabled() or unit.is_airborne() or unit.is_confused()
 	if disrupted or unit.is_rooted():
@@ -229,7 +246,13 @@ func conduct(foe: Entity) -> bool:
 	return false
 
 func maneuver(foe: Entity, delta: float) -> bool:
-	if not _awake or not rules.team or unit.battle == null or unit.is_airborne():
+	if not _awake or unit.battle == null or unit.is_airborne():
+		return false
+	if _ram_end.is_finite():
+		return _ram_step(delta)
+	if _rush_dir == 0.0 and unit.def != null and unit.def.ram and rules.get("environment", false) and _start_ram(foe):
+		return _ram_step(delta)
+	if not rules.team:
 		return false
 	if unit._clock < _step_until and not unit.is_rooted():
 		return _walk(_step_dir * unit.move_speed * 2.0, foe.global_position.x - unit.global_position.x)
@@ -240,6 +263,67 @@ func maneuver(foe: Entity, delta: float) -> bool:
 	if unit.keep_distance > 0.0:
 		return _ranged(foe, delta)
 	return _rush(foe, delta)
+
+## 重型怪只在玩家靠近碰撞点时起冲，不预判未来走位。用脚底扫过的整条通道找第一块障碍。
+func _start_ram(foe: Entity) -> bool:
+	if not ready() or unit.is_rooted() or unit.is_confused() or unit.rank == Monster.Rank.BOSS or unit._cooldown > 0.0 or unit._clock < _rush_ready:
+		return false
+	var origin := unit.global_position
+	var off := foe.global_position - origin
+	if absf(off.y) > 62.0 or absf(off.x) < 90.0:
+		return false
+	var dir := signf(off.x)
+	var edge := origin.x + dir * unit.footprint.x * 0.5
+	var nearest := 390.0
+	var block: Breakable
+	for obstacle in unit.battle.obstacles:
+		if obstacle.get_parent() != unit.get_parent():
+			continue
+		var rect := obstacle.footprint()
+		if absf(rect.get_center().y - origin.y) >= (rect.size.y + unit.footprint.y) * 0.5:
+			continue
+		var gap := rect.position.x - edge if dir > 0.0 else edge - rect.end.x
+		if gap >= 0.0 and gap < nearest:
+			nearest = gap
+			block = obstacle as Breakable
+	if block == null or block.arena != unit.arena or block.disarmed or not block.brittle() or nearest < 65.0:
+		return false
+	var radii := block.def.spill.size * 0.5
+	if not HitArea.ellipse(0, 0, radii.x, radii.y).meets_circle(block.foot(), 1, foe.global_position, foe.circle_radius()):
+		return false
+	var eta := RAM_WARN + nearest / RAM_SPEED + block.def.spill.warn
+	if not _space(foe, eta, true):
+		return false
+	_ram = block
+	_ram_end = origin + Vector2(dir * (nearest + 2.0), 0)
+	_rush_dir = dir
+	_rush_start = unit._clock + RAM_WARN
+	_rush_ready = unit._clock + 5.0
+	_impact = unit._clock + eta
+	unit.queue_redraw()
+	return true
+
+func _ram_step(delta: float) -> bool:
+	if unit._clock < _rush_start:
+		return _walk(Vector2.ZERO, _rush_dir)
+	var remaining := (_ram_end.x - unit.global_position.x) * _rush_dir
+	if remaining <= 0.1 or unit._clock >= _rush_start + 0.65:
+		_cancel_motion()
+		_recover = unit._clock + 0.65
+		return _walk(Vector2.ZERO, unit.facing)
+	unit.queue_redraw()
+	return _walk(Vector2(_rush_dir * minf(RAM_SPEED, remaining / delta), 0.0), _rush_dir)
+
+## 只认本次选中的实物。受击、定身或撞上别的障碍都不能隔空拆墙。
+func ram_contact(block: Breakable) -> bool:
+	if not _ram_end.is_finite() or not is_instance_valid(_ram) or block != _ram or unit._clock < _rush_start or unit.is_disabled() or unit.is_rooted():
+		return false
+	_cancel_motion()
+	unit.velocity = Vector2.ZERO
+	_recover = unit._clock + RAM_REST
+	unit.hurt_timer = RAM_REST
+	unit._enter_state(Entity.State.HURT)
+	return true
 
 ## 射手只找目标同侧的近战。被切断后有一段不能换人或再借位的空档。
 func _cover(foe: Entity) -> void:
@@ -391,6 +475,10 @@ func warning_paths() -> PackedVector2Array:
 	var ends := PackedVector2Array()
 	if not _aiming():
 		return ends
+	if shot != null:
+		if shot.live(unit.arena):
+			ends.append(shot.point - unit.global_position)
+		return ends
 	for slope in Projectile.slopes(_aim):
 		var length := _aim.range
 		if _aim.spread > 0.0 or _aim.returning:
@@ -401,11 +489,20 @@ func warning_paths() -> PackedVector2Array:
 func draw_warning() -> void:
 	if _rush_dir != 0.0:
 		var end := Vector2(_rush_dir * RUSH_LENGTH, 0.0)
+		if _ram_end.is_finite():
+			end = _ram_end - unit.global_position
+			if is_instance_valid(_ram) and not _ram.is_broken():
+				SceneryShot.draw_target(unit, _ram.foot(), _ram.def.spill.size, _ram.def.height, false)
 		for width: float in [9.0, 4.0]:
 			var color := Color("401324") if width > 4.0 else Color("ffbc68")
 			unit.draw_line(Vector2.ZERO, end, color, width, true)
-			for i in [-1, 1]:
-				unit.draw_line(end, end + Vector2(-24.0 * _rush_dir, i * 12.0), color, width, true)
+			var heads := 3 if _ram_end.is_finite() and absf(end.x) > 128.0 else 1
+			for j in heads:
+				var tip := end * (1.0 - j * 0.24)
+				for i in [-1, 1]:
+					unit.draw_line(tip, tip + Vector2(-24.0 * _rush_dir, i * 12.0), color, width, true)
+	if shot != null and _aiming() and shot.live(unit.arena):
+		SceneryShot.draw_target(unit, shot.point, shot.size, shot.height, shot.fuel)
 	for tip in warning_paths():
 		if tip.length_squared() <= 1.0:
 			continue

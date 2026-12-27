@@ -116,6 +116,8 @@ var attack_cooldown := 1.2
 ## 远程怪(配置里的 keep_distance, 不写是 0 = 贴身): 追击的时候走到离目标这么远(横向像素)就停下, 被逼到它的 KEEP_AWAY 倍以内就往后退——
 ## 斜着退(横向 + 纵深; 纵深让到地面的边就只横向退, 横向也被墙挡住就顺着墙往回让, 见 Monster._dodge_dir; 开关在怪物表顶层的 ai.dodge)。见 Monster._tick_behavior
 var keep_distance := 0.0
+## 重型前排会沿已锁定的方向冲撞玩家身旁的易碎地形。
+var ram := false
 ## 走位(任务 74, 配置里这种怪的 ai 块): 占不占站位 / 去不去另一侧(绕到目标背后)。-1 = 不写, 跟怪物表顶层的 ai 块(见 MonsterDB); 0 = 关; 1 = 开。
 ## 查的时候用 Monster.uses_posts / uses_flank
 var posts := -1

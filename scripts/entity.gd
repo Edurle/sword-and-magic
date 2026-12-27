@@ -1790,7 +1790,7 @@ func _contact_x(from: Vector2, to_x: float, impact_x: float) -> float:
 		return to_x
 	var r := obstacle.footprint()
 	var x := r.position.x - footprint.x * 0.5 - CONTACT_GAP if to_x > from.x else r.end.x + footprint.x * 0.5 + CONTACT_GAP
-	if impact_x * (to_x - from.x) > 0.0 and battle.crash_into(self, obstacle):
+	if obstacle is Breakable and battle.crash_into(self, obstacle, impact_x * (to_x - from.x) > 0.0):
 		knockback.x = 0.0
 	if _blocked(Vector2(x, from.y)):
 		x = from.x
