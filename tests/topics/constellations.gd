@@ -4,7 +4,7 @@ extends "res://tests/harness.gd"
 func _test_stars_table() -> void:
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ConstellationDB.FILE))
 	ConstellationDB.ensure_loaded()
-	_check(ConstellationDB.errors.is_empty() and ConstellationDB.stars.size() == 30 and ConstellationDB.links.origin.size() == 6,"STARS: six complete paths")
+	_check(ConstellationDB.errors.is_empty() and ConstellationDB.stars.size() == 35 and ConstellationDB.links.origin.size() == 6,"STARS: six complete paths")
 	var ok := 0
 	for job: String in raw.skills:
 		var choices := ConstellationDB.skills(job)

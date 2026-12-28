@@ -27,6 +27,7 @@ extends Node2D
 ##  - 命中 / 暴击(和 DNF 一样): 地上的范围碰到了受击圆、高度也重合, 还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起、物理和魔法都乘它, 乘数是伤害的最后一步
 ##    (基数 150% + 属性 crit_dmg 的加成, 见 hit_chance / crit_chance / crit_multiplier / damage_taken; 掷骰在 BattleSpace)
+##    星蚀可将技能暴击的额外部分转成独立流血层，按已过防御的余额平摊。蔓星在定身被致死的直击或跳伤清除前传播一次。
 ##   - 一次攻击的好几段里, 每一段有判定窗口的到了时刻由 _release 放出去一个东西(人物和怪物都会放): 近身判定(AttackDef.Kind.MELEE,
 ##     普攻 / 技能的普通判定段)是一个不动的 Strike(静止的弹幕: 放出去那一刻抄下脚底位置 / 朝向 / 离地高度, 之后不跟着人走);
 ##     飞行物 / 持续区域 / 召唤物是另外几种。实体自己身上不挂判定框
@@ -342,7 +343,7 @@ func _exit_tree() -> void:
 		# 换房间时它们本来就在旧房间里, 一起没了; 怪死了 1.3 秒后释放, 它留下的区域 / 还在飞的飞行物到那时候为止
 		for h in battle.hazards:
 			if h.caster == self:
-				h.vanish()
+				h.vanish(false)   # 此刻旧房间可能正忙于卸载，尾效随判定一起回收。
 
 ## 已经飞出来的控制招也要遵守保护期。对玩家按难度战术检查，对敌人只管正在脱离连段的怪。
 func control_protected(source: Entity) -> bool:
@@ -1051,8 +1052,11 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 		layer = {"left": time, "total": time, "source": source}
 		if def.regen > 0.0:
 			layer["heal"] = 0.0   # 睡眠回血(任务 83): 这一帧该回的先攒在小数里(见 _regen)
-	if layers.is_empty():
+	# 逐段转化的暴击独立结算。普通流血仍占首层，重上只刷新普通层。
+	if layers.is_empty() or layer.has("wound"):
 		layers.append(layer)
+	elif layers[0].has("wound"):
+		layers.push_front(layer)
 	elif def.stacks():
 		# 叠层: 层数不到上限就再加一层; 到了上限顶掉剩的时间最短的那一层
 		if def.stack == 0 or layers.size() < def.stack:
@@ -1083,6 +1087,10 @@ func apply_ailment(spec: Dictionary, source: Entity, can_crit := false) -> bool:
 ## (任务 79)算好, 之后不变; 第一跳从上上去起过一个节拍。写了 dot_crit 的把 source 此刻的暴击率和暴击伤害也记下来(每一跳按它掷, 见 _dot_tick)。
 ## source 的攻击力里无视防御的那一部分(任务 84, 见 ignore_attack)在这一跳里也不乘防御的减伤(AilmentDB.tick_damage)
 func _dot_layer(def: AilmentDef, spec: Dictionary, source: Entity, time: float, can_crit: bool) -> Dictionary:
+	if def.id == "bleed" and spec.has("wound"):
+		# 转化值已经过防御与减伤，挂上后不再次乘防御或掷暴击。迸血直接取未跳完的余额。
+		return {"left":time, "total":time, "source":source, "tick":AilmentDB.interval(),
+			"wound":spec.wound, "per_tick":ceili(float(spec.wound) / AilmentDB.tick_count(time))}
 	var power := float(source.magic_power if def.magic else source.attack_power)
 	var layer := {
 		"left": time, "total": time, "source": source,
@@ -1138,7 +1146,8 @@ func consume_layer(kind: String, layer: Dictionary) -> bool:
 
 ## 迸血与普通跳伤共用归属和击杀。只结算未来的跳数，不回算已跳的部分。
 func settle_bleed(layer: Dictionary, bonus: float) -> bool:
-	var amount := roundi(ticks_left(layer) * float(layer.per_tick) * (1.0 + bonus / 100.0))
+	var left := float(layer.get("wound",ticks_left(layer) * float(layer.per_tick)))
+	var amount := roundi(left * (1.0 + bonus / 100.0))
 	if amount <= 0 or not consume_layer("bleed",layer):
 		return false
 	_take_ailment_damage("bleed",AilmentDB.ailment("bleed"),layer,amount)
@@ -1216,6 +1225,10 @@ func _regen(a: Dictionary, amount: float) -> void:
 ## 打死了就走 die(); 信号排在 die() 的后面发, 听的人看到的目标已经是死的(自己上的持续伤害把怪打死 = 一次 kill, 见 Player._on_ailment_ticked)
 func _dot_tick(kind: String, def: AilmentDef, a: Dictionary) -> void:
 	var damage := int(a["per_tick"])
+	if a.has("wound"):
+		# tick 已移到下一跳。余数平摊到剩余次数，最后一次结清，避免每跳取整损失。
+		damage = roundi(float(a.wound) / (ticks_left(a) + 1))
+		a.wound -= damage
 	if damage <= 0:
 		return
 	# 会暴击的持续伤害(任务 78: 判定段写了 dot_crit, 上的时候记下了攻方的暴击率和暴击伤害, 见 apply_ailment): 每一跳掷一次, 暴击率里扣掉自己此刻的暴击抗性;
@@ -1238,6 +1251,8 @@ func _take_ailment_damage(kind: String, def: AilmentDef, a: Dictionary, damage: 
 	hp -= damage
 	injured.emit()
 	if hp <= 0:
+		if is_rooted() and self is Monster and is_instance_valid(source) and source is Player:
+			StarImpact.relay(source,self)
 		die()
 	if space != null:
 		space.ailment_ticked.emit(self, kind, source if is_instance_valid(source) else null, damage)
@@ -1407,9 +1422,13 @@ func _can_finish(hitbox: Hitbox, pierce: bool) -> bool:
 ## 这是不管护盾的伤害: 护盾的吸收不在这一步里算, 扣 HP 之前先从盾值里扣(见 _absorb; 盾吸收的是减免之后的数)
 ## 防御的减伤是递减的: 200 防御减一半, 再多也不会完全免疫(至少掉 1 点, 暴击至少 2 点); 伤害减免也一样(最多减到配置的上限, 不到 100%)
 func damage_taken(hitbox: Hitbox, crit := false) -> int:
-	return _hit_damage(hitbox, crit, _can_finish(hitbox, false))
+	var damage := _hit_damage(hitbox, _can_finish(hitbox, false))
+	return _critical_damage(hitbox,damage) if crit else damage
 
-func _hit_damage(hitbox: Hitbox, crit: bool, finish: bool) -> int:
+func _critical_damage(hitbox: Hitbox, base: int) -> int:
+	return maxi(2, roundi(float(base) * hitbox.attacker.crit_multiplier())) if base > 0 else 0
+
+func _hit_damage(hitbox: Hitbox, finish: bool) -> int:
 	var raw := hitbox.damage()
 	if raw <= 0:
 		return 0
@@ -1432,11 +1451,7 @@ func _hit_damage(hitbox: Hitbox, crit: bool, finish: bool) -> int:
 	if hitbox.counters.has(self) and hitbox.counters[self].bonus > 0:
 		damage = maxi(1,roundi(damage*(1.0+hitbox.counters[self].bonus/100.0)))
 	# 伤害减免(任务 79): 自己的减免乘上去, 在背击 / 浮空的后面、暴击的前面(减免 0 的时候乘数是 1, 数不变)
-	damage = reduce_damage(damage)
-	# 暴击: 最后一步乘暴击伤害, 按打的人的算(它的暴击伤害加成), 不是自己的
-	if crit:
-		damage = maxi(2, roundi(float(damage) * hitbox.attacker.crit_multiplier()))
-	return damage
+	return reduce_damage(damage)
 
 ## 被打中一下。返回实际掉了多少 HP(护盾吸收掉的不算, 全被吸收是 0)。crit = 这一下是暴击(掷过了才调到这里, 见 BattleSpace._resolve_hits); 伤害按暴击伤害放大,
 ## 其余的和普通的一下一样。命中率的掷骰不在这里: 直接调它是必中的
@@ -1454,7 +1469,14 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	wake_up()   # 睡着的挨了一下就醒(任务 83, 见 wake_up)
 	var def := hitbox.def
 	var finish := _can_finish(hitbox, pierce)
-	var damage := _hit_damage(hitbox, crit, finish)
+	var damage := _hit_damage(hitbox, finish)
+	var wounded := false
+	if crit:
+		var critical := _critical_damage(hitbox,damage)
+		if attacker is Player and self is Monster:
+			wounded = StarImpact.wound(attacker,self,def,damage,critical-damage,pierce)
+		if not wounded:
+			damage = critical
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
 	var shielded := _unmoved_by(def, pierce) or (control_protected(attacker) and (def.down_time() > 0.0 or AilmentDB.controls(def.ailment.get("kind", ""))))
 	# 仅当前招式的霸体可被精准重击打断，不改变怪物配置或别的受击者。
@@ -1468,6 +1490,10 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	hp -= lost
 	if lost > 0:
 		injured.emit()
+		if wounded and battle != null:
+			battle.ailment_applied.emit(self,"bleed",attacker)
+		if hp <= 0 and is_rooted() and self is Monster and attacker is Player:
+			StarImpact.relay(attacker,self)
 	if finish and lost > 0:
 		debuffs.erase(def.finish.mark)
 		_on_debuffs_changed()

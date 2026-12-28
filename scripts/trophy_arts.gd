@@ -75,7 +75,7 @@ func _apply(p: Player, move: AttackDef, foe: Monster, rule: Dictionary) -> bool:
 			if p.arts.refund_cooldown(p.skills,move.skill,int(rule.power)) <= 0:
 				return false
 		"heal":
-			if p.restore_hp(ceili(p.max_hp*rule.power/100.0)) <= 0:
+			if p.recover(ceili(p.max_hp*rule.power/100.0)).is_empty():
 				return false
 		"mana":
 			if p.mp >= p.max_mp:

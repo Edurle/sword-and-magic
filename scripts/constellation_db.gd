@@ -2,11 +2,20 @@ class_name ConstellationDB
 extends RefCounted
 ## data/constellations.json。六条星路各五颗星，依次为入口、两条分支、顶星、通往下一路的桥。
 ## stats 接人物的常规属性。mods 和 convert 只强化已绑定的技能，转换读取施放时的正属性总和。
+## special 是同区两条分支之间的特殊星，按 id 定义规则，各自独立。sector 从 0 开始，cost 为自身花费。
 ## initial 为初始星点，之后每 step 级一点，最多 cap。每职业四个可绑定的主动技能。
 const FILE := "res://data/constellations.json"
 const FORMS := ["echo","focus","bind"]
 const MODS := ["flat","power","stun","poise","afflict"]
 const CENTER := "origin"
+## 各参数允许的上限，percent 为百分数，cap 为最大生命百分比，time_ms 为毫秒。
+const LIMITS := {
+	"blood":{"percent":200},
+	"ward":{"percent":100,"cap":50,"seconds":30},
+	"wound":{"percent":400,"seconds":10},
+	"drift":{"percent":100,"skills":0},
+	"relay":{"radius":900,"targets":6,"time_ms":3000},
+}
 static var errors := PackedStringArray()
 static var _loaded := false
 static var data := {}
@@ -51,6 +60,16 @@ static func _parse(raw: Variant) -> void:
 		_join(nodes[2].id,nodes[4].id)
 		_join(nodes[4].id,data.paths[(i+1)%6].nodes[1].id)
 
+	for star: Dictionary in data.special:
+		var path: Dictionary = data.paths[int(star.sector)]
+		star.tone = Color(path.color)
+		star.index = 5
+		star.cost = int(star.cost)
+		stars[star.id] = star
+		links[star.id] = []
+		for i in [1,2]:
+			_join(star.id,path.nodes[i].id)
+
 static func _join(a: String, b: String) -> void:
 	links[a].append(b)
 	links[b].append(a)
@@ -62,7 +81,7 @@ static func _positive(n: Variant, cap := 100) -> bool:
 	return ItemDB.whole_number(n,1) and n <= cap
 
 static func _validate(raw: Variant) -> String:
-	if not _keys(raw,["initial","step","cap","skills","paths"]) or not _positive(raw.step) or not _positive(raw.initial) or not _positive(raw.cap) or raw.initial > raw.cap:
+	if not _keys(raw,["initial","step","cap","skills","paths","special"]) or not _positive(raw.step) or not _positive(raw.initial) or not _positive(raw.cap) or raw.initial > raw.cap:
 		return "成长参数错误"
 	if not _keys(raw.skills,["warrioress","archer","steamwright","sorceress"]):
 		return "基础职业缺失"
@@ -115,7 +134,36 @@ static func _validate(raw: Variant) -> String:
 						return "未知星盘字段"
 			if effects != 1:
 				return "每颗星只能有一种效果"
-	return "" if forms.size() == FORMS.size() else "缺少技能形态"
+	if forms.size() != FORMS.size():
+		return "缺少技能形态"
+	return _validate_special(raw.special,seen)
+
+static func _validate_special(entries: Variant, seen: Dictionary) -> String:
+	if not entries is Array or entries.size() != LIMITS.size():
+		return "特殊星数量不符"
+	var used := []
+	for star: Variant in entries:
+		if not _keys(star,["id","name","sector","cost","rule"]) or not star.id is String or not LIMITS.has(star.id) or seen.has(star.id):
+			return "特殊星标识错误"
+		if not star.name is String or star.name.is_empty() or not _positive(star.cost,5) or not ItemDB.whole_number(star.sector,0) or star.sector >= 6 or int(star.sector) in used:
+			return "特殊星名称、位置或花费错误"
+		seen[star.id] = true
+		used.append(int(star.sector))
+		var limits: Dictionary = LIMITS[star.id]
+		if not _keys(star.rule,limits.keys()):
+			return "特殊星规则字段错误"
+		for key: String in limits:
+			if key == "skills":
+				var ids: Variant = star.rule.skills
+				if not ids is Array or ids.is_empty():
+					return "随行技能为空"
+				for id: Variant in ids:
+					var def := SkillDB.skill(id) if id is String else null
+					if def == null or ids.count(id) != 1 or not def.hits.any(func(hit: Dictionary) -> bool: return hit.kind == AttackDef.Kind.FIELD and not hit.follow and hit.time.at(1) > hit.interval):
+						return "随行只适用于持续的定点技能"
+			elif not _positive(star.rule[key],limits[key]):
+				return "特殊星规则数值错误"
+	return ""
 
 static func skills(job: String) -> Array:
 	ensure_loaded()

@@ -119,6 +119,12 @@ static func _sum(total: Dictionary, add: Dictionary) -> void:
 	for key: String in add:
 		total[key] = int(total.get(key,0))+int(add[key])
 
+## 无需绑定的特殊机制。所有角色共享规则表，角色只保存点亮的节点。
+func rule(id: String) -> Dictionary:
+	if not lit.has(id):
+		return {}
+	return ConstellationDB.stars[id].get("rule",{})
+
 func stats() -> Dictionary:
 	var total := {}
 	for id: String in lit:

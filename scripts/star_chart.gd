@@ -23,7 +23,7 @@ func _init() -> void:
 		var star: Dictionary = ConstellationDB.stars[key]
 		var angle: float = star.sector*60.0-90.0
 		var j := int(star.index)
-		_points[key] = _point(angle+float([0,-15,15,0,30][j]),float([85,151,151,220,214][j]))
+		_points[key] = _point(angle+float([0,-15,15,0,30,0][j]),float([85,151,151,220,214,146][j]))
 	var ramp := Gradient.new()
 	ramp.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0.20),Color.TRANSPARENT])
 	ramp.offsets = PackedFloat32Array([0,0.47,1])
@@ -189,6 +189,44 @@ func _glyph(kind: String, c: Vector2, r: float, tint: Color) -> void:
 		_:
 			_spark(c,r,3,4,tint)
 
+## 特殊星用菱形金边和独立符号，与普通的四芒、六芒星区分。
+func _seal(key: String,c: Vector2,chosen: bool,active: bool,tone: Color) -> void:
+	var points := PackedVector2Array([Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT])
+	var outline := PackedVector2Array()
+	for v in points:
+		outline.append(c+v*21)
+	var edge := GOLD if active else tone
+	_glow(c,88,Color(edge,0.73 if active or chosen else 0.26))
+	draw_colored_polygon(outline,SKY.lerp(edge,0.32 if active else 0.09))
+	BattleTrim.line(self,outline,edge,2)
+	if chosen or key in _route or key in _cut:
+		var rim := PackedVector2Array()
+		for v in points:
+			rim.append(c+v*25)
+		BattleTrim.line(self,rim,MILK if chosen else Color("90efd7") if key in _route else Color("ff9071"),1.6)
+	var ink := MILK if active else tone
+	match key:
+		"blood":
+			draw_circle(c+Vector2(0,3),6,ink)
+			draw_colored_polygon(PackedVector2Array([c+Vector2(-6,2),c+Vector2(0,-10),c+Vector2(6,2)]),ink)
+			draw_circle(c+Vector2(-2,4),2,SKY)
+		"ward":
+			BattleTrim.line(self,PackedVector2Array([c+Vector2(-7,-6),c+Vector2(0,-8),c+Vector2(7,-6),c+Vector2(6,3),c+Vector2(0,9),c+Vector2(-6,3)]),ink,1.7)
+			_spark(c,5,1.8,4,ink)
+		"wound":
+			for dx in [-4,0,4]:
+				var h := 9 if dx == 0 else 5
+				draw_line(c+Vector2(dx-3,h),c+Vector2(dx+3,-h),ink,2,true)
+		"drift":
+			for dy in [-4,3]:
+				draw_polyline(PackedVector2Array([c+Vector2(-7,dy+4),c+Vector2(0,dy-2),c+Vector2(7,dy+4)]),ink,2,true)
+		"relay":
+			for d in [Vector2(-7,4),Vector2(7,4),Vector2(0,-8)]:
+				draw_line(c,c+d,ink,1.8,true)
+				draw_circle(c+d,2.7,ink)
+	if active:
+		_spark(c+Vector2(12,-12),6,2,4,GOLD)
+
 func _node(key: String) -> void:
 	var star: Dictionary = ConstellationDB.stars[key]
 	var c := point(key)
@@ -196,6 +234,9 @@ func _node(key: String) -> void:
 	var major := _crown(key)
 	var tone: Color = star.tone
 	var chosen := selected == key or hover == key
+	if star.has("rule"):
+		_seal(key,c,chosen,active,tone)
+		return
 	var r := 25.0 if major else 14.0
 	var tint := MILK if active else tone
 	var edge := GOLD if active else tone if major else Color("747995")

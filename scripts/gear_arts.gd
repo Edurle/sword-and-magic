@@ -279,7 +279,7 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 		if _armor.cooldown > 0:
 			refund_cooldown(player.skills, move.skill, _armor.cooldown)
 		if _armor.hp > 0:
-			player.restore_hp(ceili(player.max_hp * _armor.hp / 100.0))
+			player.recover(ceili(player.max_hp * _armor.hp / 100.0))
 		if _armor.mp > 0:
 			player.mp = minf(player.max_mp, player.mp + ceili(player.max_mp * _armor.mp / 100.0))
 		return

@@ -3,6 +3,7 @@ extends Entity
 ## 首领房一键拾取与脚边逐件拾取共用入包和记账。装备变招与已充能的魔法石技能共用原招的安全取消点。
 ## 玩家: 键盘输入驱动。身上的装备、物品栏、快捷栏、技能、等级和经验都归它管(ItemUI / SkillUI / CharacterUI 是界面)。
 ##
+## 星盘特殊星改变结算。血契只替换改型技能的 MP，露华承接直接治疗的溢出，随行只调整配置内持续区域。
 ## 能力 = 按等级的基础值 + 装备 / 被动技能 / 增益的加成, 再按四维换算(见 _refresh_stats)。
 ## 攻速 / 施放速度(和 DNF 一样): 普攻和大部分技能的动作跟攻速, 写了 "speed": "cast" 的技能跟施放速度——动作的时间轴按它压缩、动画跟着快;
 ## 移动速度(和 DNF 一样) = 人物表的基础值(character.json 的 move_speed, 场景里不写) x (1 + 装备 / 被动 / 增益 / 减益的 move_speed %) x 渴战 / 虚弱的倍率(见 _refresh_stats)
@@ -90,6 +91,8 @@ signal talk_requested(npc: Prop)
 ## 和旁边的奇遇房里的事件互动了(按了 X, 脚边没有可捡的东西、旁边也没有能说话的 NPC): 商人开商店、别的用一次, 由 Game 决定
 signal interact_requested(event: RoomEvent)
 ## 放出了一个技能: rank = 几级的, healed = 这个技能回了多少 HP(增益技能可能回血)
+signal star_paid(amount: int)
+signal star_guarded(amount: int)
 signal skill_cast(def: SkillDef, rank: int, healed: int)
 ## 想放技能没放出来(飘字用): reason 是原因
 signal skill_failed(def: SkillDef, reason: String)
@@ -547,6 +550,7 @@ func _refresh_stats() -> void:
 	dash_attack = _timed(_dash_base) if _dash_base != null else null
 	# 常驻来源(装备 / 被动技能 / 特性)给的护盾(任务 81)对一遍: 穿上 / 脱下 / 磨损 / 学了都走这儿
 	_sync_kept_shields()
+	_trim_ward()
 
 ## 属性攻击的来源(任务 82): 穿着的装备(磨损了的不算)、学了的被动技能、学了的特性、身上的增益(技能的 / 药水的), 各处给的属性并在一起, 去重、按属性的次序。
 ## 召唤物不照抄(它拿自己的攻击打); 怪物没有来源
@@ -856,6 +860,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		return false
 	var rank := skills.rank(def.id)
 	var cost := mp_cost(def)
+	var life := hp_cost(def)
+	if life > 0 and hp <= life:
+		skill_failed.emit(def,I18n.f("Blood pact needs more than %d HP",[life]))
+		return false
 	if mp < float(cost):
 		skill_failed.emit(def, I18n.t("Not enough MP"))
 		return false
@@ -867,6 +875,9 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var first := oldest_sigil() if arts.value(def.id, "echo") > 0 else AttackDef.Element.NONE
 	var mix := _take_sigils() if def.bursts_sigils else {}   # 强力法术: 纹章全拿走
 	mp -= float(cost)
+	if life > 0:
+		hp -= life
+		star_paid.emit(life)
 	if first != AttackDef.Element.NONE and SkillDB.weave_key(mix) == "all":
 		gain_sigil(first - 1)
 	if def.quench:
@@ -907,6 +918,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
 		arts.prepare(motion, self)
 		aerial.prepare(self, def, motion)
+		StarMotion.drift(motion,stars.rule("drift"))
 		# 按本次施放的装备和属性快照改型，共用一次消耗、冷却和职业机制结算。
 		var form := stars.form_for(def.id)
 		if form != "":
@@ -1361,9 +1373,8 @@ func _drink(damage: int) -> void:
 	var pct := lifesteal()
 	if pct <= 0.0 or damage <= 0 or is_dead():
 		return
-	var healed := mini(roundi(float(damage) * pct / 100.0), max_hp - hp)
+	var healed := int(recover(roundi(float(damage) * pct / 100.0)).get("hp",0))
 	if healed > 0:
-		hp += healed
 		lifestealed.emit(healed)
 
 ## 这个角色现在是不是霸体: 出着带霸体的技能(Entity 那边算), 或者身上挂着带霸体的增益(配置里的 armor)。
@@ -1598,12 +1609,68 @@ func _tick_sigils(delta: float) -> void:
 
 ## 这个技能现在要多少 MP: 技能自己写的消耗(按人物的技能等级), 身上每有一枚魔法纹章再多 cost_per%(见 JobDB.Sigils.mp_cost)。
 ## 强力法术(它把纹章全消耗掉)和没有魔法纹章规则的职业就是技能自己写的
-func mp_cost(def: SkillDef) -> int:
-	var base := float(int(def.mp.at(skills.rank(def.id))))
+func mana_price(def: SkillDef) -> int:
+	var base := float(int(def.mp.at(maxi(1,skills.rank(def.id)))))
 	var rules := sigil_rules()
 	var cost := int(base) if def.bursts_sigils or rules == null else rules.mp_cost(base, _sigils.size())
 	return maxi(0, cost - arts.value(def.id, "mana"))
 
+
+## 血契用的是装备减耗、纹章加费后的价格。职业资源仍另付，指令只返还实际支出的 MP。
+func _paid_in_blood(id: String) -> bool:
+	return not stars.rule("blood").is_empty() and not stars.form_for(id).is_empty()
+
+func mp_cost(def: SkillDef) -> int:
+	return 0 if _paid_in_blood(def.id) else mana_price(def)
+
+func hp_cost(def: SkillDef) -> int:
+	return ceili(mana_price(def)*stars.rule("blood").percent/100.0) if _paid_in_blood(def.id) else 0
+
+func can_pay(def: SkillDef) -> bool:
+	return hp > hp_cost(def) and mp >= float(mp_cost(def))
+
+## 直接治疗先补血，剩余量转为限时物理盾。返回实际收益，满盾时不白白消耗药品或装备冷却。
+## 不从被动再生、复活或训练重置生成护盾。已有常驻、增益、次数盾时保留原盾。
+func recover(amount: int) -> Dictionary:
+	var result := {}
+	if amount <= 0 or is_dead():
+		return result
+	var restored := restore_hp(amount)
+	if restored > 0:
+		result.hp = restored
+	var rule := stars.rule("ward")
+	if amount <= restored or rule.is_empty():
+		return result
+	var kind := CharacterDB.Shield.PHYSICAL
+	var shield: Dictionary = shields.get(kind,{})
+	if not shield.is_empty() and not shield.has("overflow"):
+		return result
+	var before := int(shield.get("amount",0))
+	var extra := mini(floori(max_hp*rule.cap/100.0)-before, floori((amount-restored)*rule.percent/100.0))
+	if extra > 0:
+		gain_shield(kind,rule.seconds,before+extra)
+		shields[kind].overflow = true
+		result.ward = extra
+		star_guarded.emit(extra)
+	return result
+
+## 常规盾接管时整份清除露华，防止把限时余量并入常驻装备或多层护盾。
+func gain_shield(kind: int, seconds: float, amount := -1.0, hits := -1, layers := 1) -> void:
+	if shields.get(kind,{}).has("overflow") and (hits > 0 or amount < 0 or roundi(amount) > 0):
+		shields.erase(kind)
+	super(kind,seconds,amount,hits,layers)
+
+func _trim_ward() -> void:
+	var kind := CharacterDB.Shield.PHYSICAL
+	var ward: Dictionary = shields.get(kind,{})
+	if not ward.has("overflow"):
+		return
+	var cap := floori(max_hp*float(stars.rule("ward").get("cap",0))/100.0)
+	if cap <= 0:
+		shields.erase(kind)
+	else:
+		ward.amount = mini(ward.amount,cap)
+		ward.amount_total = mini(ward.amount_total,cap)
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。
 ## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间、每一层的上限和层数按这一级算(被吃掉过的再放一次补回满的, 见 Entity.gain_shield_spec)
@@ -1611,8 +1678,7 @@ func _apply_buff(def: SkillDef, rank: int) -> int:
 	var b := SkillDB.buff(def, rank)
 	var restored := 0
 	if float(b["heal"]) > 0.0:
-		restored = mini(roundi(float(b["heal"]) * max_hp / 100.0), max_hp - hp)
-		hp += restored
+		restored = int(recover(roundi(float(b["heal"]) * max_hp / 100.0)).get("hp",0))
 	# 有属性加成的才挂着计时(到时间消失); 只回血的放完就完了
 	if float(b["time"]) > 0.0:
 		_buffs[def.id] = {
@@ -1809,7 +1875,7 @@ func _is_ready(def: SkillDef) -> bool:
 	if skills.cooldown_left(def.id) > 0.0 or not class_ready(def):
 		return false
 	var rank := skills.rank(def.id)
-	return mp >= float(mp_cost(def)) and special >= float(int(def.special.at(rank)))
+	return can_pay(def) and special >= float(int(def.special.at(rank)))
 
 ## 每帧走完之后用掉缓冲着的按键。普攻的一段里接下一段 / 强制接技能都要等这一段到了 cancel_from(顿帧里攻击计时不走, 缓冲留着)。
 ## 离开攻击状态之后: 缓冲的技能马上放出来(这一段先播完了); 缓冲的攻击键看连击还在不在——
@@ -2363,12 +2429,8 @@ func use_consumable(ref: Inventory.Ref) -> bool:
 ## 把这个消耗品的效果用出去, 每一样只在做得成的时候才做(见 use_consumable)。返回实际发生了的(item_used 的那一份); 一样都没做成是空字典
 func _use_effect(def: ItemDef) -> Dictionary:
 	var e := def.effect
-	var result := {}
 	var amount := int(e.get("hp", 0)) + roundi(float(e.get("hp_pct", 0.0)) * max_hp / 100.0)
-	var restored := mini(amount, max_hp - hp)
-	if restored > 0:
-		hp += restored
-		result["hp"] = restored
+	var result := recover(amount)
 	var back := minf(float(int(e.get("mp", 0)) + roundi(float(e.get("mp_pct", 0.0)) * max_mp / 100.0)), float(max_mp) - mp)
 	if back > 0.0:
 		mp += back

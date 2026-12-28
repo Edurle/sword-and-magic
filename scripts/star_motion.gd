@@ -1,6 +1,6 @@
 class_name StarMotion
 extends RefCounted
-## 星盘只改本次施放的直击。装备、职业和空中形态先结算，星盘再重排时间轴。
+## 三种形态只改本次施放的直击。特殊星随行另行处理技能原生的持续区域。装备、职业和空中形态先结算，星盘再重排时间轴。
 ## 界面用 SkillDB.attack 新建一份再调 apply 即可预览，无须玩家、房间或随机数。
 ## echo / split 为单段拆三、原多段各拆二的每段百分比，focus / bind 为合击和束缚的百分比。
 ## *_ms 单位毫秒，focus_poise 为战士额外破韧，shock_damage 为感电每秒魔攻百分比。
@@ -35,6 +35,18 @@ static func _parse(raw: Variant) -> void:
 			errors.append("星盘改型 %s 应为 %d 至 %d 之间的整数" % [key, bounds[0], bounds[1]])
 			return
 	_rules = raw.duplicate()
+
+## 沿用 Field 自带的跟随与视觉挂载，改在脚下起手。装备派生和原本就跟随的部分不重复衰减。
+static func drift(move: AttackDef, cfg: Dictionary) -> void:
+	if cfg.is_empty() or move.skill not in cfg.skills:
+		return
+	for part: AttackDef in [move]+move.segments:
+		if part.kind != AttackDef.Kind.FIELD or part.follow or part.field_time <= part.interval or part.skill != move.skill:
+			continue
+		part.follow = true
+		part.reach = 0.0
+		if part.damage > 0:
+			part.damage = maxi(1,roundi(part.damage*cfg.percent/100.0))
 
 static func apply(move: AttackDef, form: String, mods: Dictionary) -> void:
 	if move == null or move.skill.is_empty() or form not in ["echo", "focus", "bind"]:

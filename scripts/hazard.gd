@@ -49,9 +49,11 @@ func _enter(parent: Node, p_arena: Arena, p_caster: Entity, p_def: AttackDef) ->
 
 ## 没了: 判定立刻撤掉, 节点到帧末释放。飞满了射程 / 出了地面 / 打中就炸的飞行物、到时间的持续区域、判定窗口到头 / 施放者的攻击作废的近身判定、
 ## 放出它的实体没了, 都走这里
-func vanish() -> void:
+## 施放者离树时不能向正卸载的房间添加子节点。保留画面在宿主下，一起释放。
+func vanish(leave_tail := true) -> void:
 	hitboxes.clear()
-	release_visual()
+	if leave_tail:
+		release_visual()
 	queue_free()
 
 ## 把这一段自己的画面(AttackDef.visual)挂在 at 上(节点的坐标), 跟着朝向翻。没写 visual 的什么都不做。

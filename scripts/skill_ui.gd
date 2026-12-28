@@ -256,7 +256,7 @@ func _process(delta: float) -> void:
 			view.weave_label = I18n.t(form.name) if not form.is_empty() else ""
 		view.cooldown = book.cooldown_left(view.skill.id)
 		view.cooldown_total = book.cooldown_total(view.skill.id)
-		view.dimmed = (view.rank <= 0 or not player.class_ready(view.skill) or player.mp < float(player.mp_cost(view.skill))
+		view.dimmed = (view.rank <= 0 or not player.class_ready(view.skill) or not player.can_pay(view.skill)
 			or player.special < float(int(view.skill.special.at(now))))
 	# 技能树里现在能学的格子一闪一闪
 	for view in _tree.all_slots():
@@ -594,8 +594,12 @@ func _show_tooltip(view: SkillSlot) -> void:
 			if def.mp.at(now) > 0.0:
 				# MP 的消耗: 身上有魔法纹章的(见 Player.mp_cost), 每一枚让它贵一点——写现在要多少, 加价了多少写在括号里(红字)
 				var cost := player.mp_cost(def)
-				var extra := cost - int(def.mp.at(now))
-				_row("MP", "%d" % cost if extra <= 0 else "%d  (+%d)" % [cost, extra], UiKit.TEXT if extra <= 0 else UiKit.BAD)
+				var life := player.hp_cost(def)
+				if life > 0:
+					_row(I18n.t("Blood pact"),"%d HP" % life, UiKit.BAD if player.hp <= life else UiKit.KEY)
+				else:
+					var extra := cost - int(def.mp.at(now))
+					_row("MP", "%d" % cost if extra <= 0 else "%d  (+%d)" % [cost, extra], UiKit.TEXT if extra <= 0 else UiKit.BAD)
 			# 特殊能力的消耗: 标签写这种特殊能力的名字(跟着语言换)
 			if def.special.at(now) > 0.0:
 				var gauge := player.special_gauge()
@@ -723,6 +727,9 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
 	var effects := player.arts.notes(def.id)
+	var drift := player.stars.rule("drift")
+	if not drift.is_empty() and def.id in drift.skills:
+		effects.append(I18n.f("Moving circle  ·  Follows you at %d%% power",[int(drift.percent)]))
 	var star_form := player.stars.form_for(def.id)
 	if star_form != "":
 		var line := I18n.t(ConstellationDB.stars[star_form].name)+"  ·  "+StarText.preview(player,def,star_form,player.stars.mods(player.stat_bonuses))

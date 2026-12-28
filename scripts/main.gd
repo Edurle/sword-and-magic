@@ -160,6 +160,8 @@ func _ready() -> void:
 	game.player.weakened.connect(_on_weakened)
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
+	game.player.star_paid.connect(_on_star_paid)
+	game.player.star_guarded.connect(_on_star_guarded)
 	game.player.countered.connect(_on_countered)
 	game.player.reversal.perfect.connect(_on_perfect)
 	game.player.counter.noted.connect(_on_counterplay)
@@ -742,6 +744,12 @@ func _on_weakness_ended() -> void:
 ## 渴战中打中一下、吸回了血(见 Player._drink): 人物头顶飘回了多少 HP, 回血的绿、字小一号(每一下都有, 别太抢眼)。
 ## 比别的报信低一行: 把条打满之后紧接着的那几下, "Bloodthirst" 还在头顶飘着, 一样高会叠成一团。
 ## "+N HP" 和消耗品的一样不用翻译
+func _on_star_paid(amount: int) -> void:
+	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-102),I18n.f("Pact  −%d HP",[amount]),UiKit.BAD,16)
+
+func _on_star_guarded(amount: int) -> void:
+	FloatingText.spawn(fx_layer,game.player.global_position+Vector2(0,-142),I18n.f("Guard  +%d",[amount]),UiKit.MP_COLOR,16)
+
 func _on_lifestealed(amount: int) -> void:
 	FloatingText.spawn(fx_layer, game.player.global_position + Vector2(0, -84), "+%d HP" % amount, RESTORED_HP, 16)
 

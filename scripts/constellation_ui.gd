@@ -21,6 +21,8 @@ var _refund: Button
 var _reset: Button
 var _close: Button
 var _summary: Button
+var _special: Button
+var _seals: Array[Button] = []
 var _explain: Label
 var _context: Label
 var _confirm := false
@@ -47,6 +49,13 @@ func _init() -> void:
 	_reset = _button(Rect2(934,56,151,35),_ask_reset)
 	_close = _button(Rect2(1094,56,119,35),close)
 	_summary = _button(Rect2(74,612,124,34),_select.bind(ConstellationDB.CENTER))
+	_special = _button(Rect2(563,612,160,34),_open_special)
+	for i in ConstellationDB.data.get("special",[]).size():
+		var id: String = ConstellationDB.data.special[i].id
+		var seal := _button(Rect2(788+i*83,202,79,42),_select.bind(id))
+		seal.add_theme_font_size_override("font_size",13)
+		seal.clip_text = true
+		_seals.append(seal)
 	_action = _button(Rect2(788,588,412,46),_activate)
 	QuestTrim.primary(_action)
 	_refund = _button(Rect2(788,588,133,46),_return_stars)
@@ -127,6 +136,9 @@ func retranslate() -> void:
 	if visible:
 		_sync()
 
+func _open_special() -> void:
+	_select(ConstellationDB.data.special[0].id)
+
 func _select(id: String) -> void:
 	_confirm = false
 	selected = id
@@ -202,6 +214,24 @@ func _sync() -> void:
 		for key: String in ConstellationDB.stars[id].get("stats",{}):
 			total[key] = total.get(key,0)+ConstellationDB.stars[id].stats[key]
 	_plan = projected.mods(total)
+	var special := star.has("rule")
+	var count := 0
+	for i in _seals.size():
+		var entry: Dictionary = ConstellationDB.data.special[i]
+		var lit := book.lit.has(entry.id)
+		count += int(lit)
+		var tab := _seals[i]
+		tab.visible = special
+		tab.text = I18n.t(entry.name)
+		if tab.get_theme_font("font").get_string_size(tab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x > 65:
+			tab.add_theme_font_size_override("font_size",10)
+		else:
+			tab.add_theme_font_size_override("font_size",13)
+		tab.add_theme_color_override("font_color",SEA if selected == entry.id else GOLD if lit else DIM)
+	_special.text = I18n.t("Special stars")+"   %d / %d"%[count,_seals.size()]
+	_special.add_theme_color_override("font_color",GOLD if count else SEA)
+	_explain.position.y = 263 if special else 200
+	_explain.size.y = 96 if special else 56
 	for i in _tiles.size():
 		var button := _tiles[i]
 		button.visible = form != ""
@@ -221,12 +251,14 @@ func _sync() -> void:
 	_action.disabled = remain < price
 	_refund.text = I18n.f("Refund %d",[book.cost(_remove)])
 	if selected == ConstellationDB.CENTER:
-		_explain.text = I18n.t("All lit stars apply to this character. Support effects apply to each bound skill.")
+		_explain.text = I18n.t("Each special star works automatically. Support and conversion effects apply to bound skills.")
 		_action.text = I18n.t("View strike forms")
 	else:
 		_action.text = _refund.text if active else I18n.f("Light path  ·  %d",[price])
 		if form != "":
 			_form_info(form,active,price)
+		elif special:
+			_special_info(star)
 		else:
 			_passive_info(star,total)
 		if _action.disabled:
@@ -263,6 +295,50 @@ func _form_info(form: String, active: bool, price: int) -> void:
 		notes.append(I18n.t("Link support stars to add damage or shock to each hit."))
 	_context.text = "\n".join(notes)
 	_tip = I18n.t("Original ailments and roots take priority.") if _plan.has("afflict") else I18n.t("Attack ratios before defense. Resource costs stay the same.")
+
+	if not book.rule("blood").is_empty():
+		_tip = I18n.f("Cost with Blood pact  ·  %d HP",[ceili(p.mana_price(def)*book.rule("blood").percent/100.0)])
+
+## 展示实际职业能用的技能与当前属性的换算，不为预览触发任何装备效果。
+func _special_info(star: Dictionary) -> void:
+	var rule: Dictionary = star.rule
+	match star.id:
+		"blood":
+			_explain.text = I18n.f("Bound skills cost HP instead of MP. Pay %d%% of the final MP cost, rounded up.",[int(rule.percent)])
+			_context.text = I18n.t("Keep at least 1 HP. No MP refund from commands. Other resources and cooldowns still apply.")
+			var def := SkillDB.skill(skill if book.form_for(skill) != "" or book.bindings.is_empty() else book.bindings.values()[0])
+			var cost := p.mana_price(def)
+			_sample = I18n.f("Cost preview  ·  %s",[I18n.t(def.display_name)])
+			_preview = "%d MP    →    %d HP" % [cost,ceili(cost*rule.percent/100.0)]
+		"ward":
+			_explain.text = I18n.f("%d%% of excess healing becomes a physical shield for %d s, capped at %d%% of max HP.",[int(rule.percent),int(rule.seconds),int(rule.cap)])
+			_context.text = I18n.t("Works with potions, skills, gear and life steal. Excludes passive regeneration and never overwrites another physical shield.")
+			_sample = I18n.t("Shield cap at current max HP")
+			_preview = "%d HP    →    %d" % [p.max_hp,floori(p.max_hp*rule.cap/100.0)]
+		"wound":
+			_explain.text = I18n.f("On a direct skill critical, turn the bonus into bleed dealing %d%% of that bonus over %d s.",[int(rule.percent),int(rule.seconds)])
+			_context.text = I18n.t("Each hit adds a separate bleed. The base hit stays immediate. Keep the original crit if the bleed fails.")
+			_sample = I18n.t("Example  ·  100 bonus crit damage")
+			_preview = I18n.f("%d bleed damage",[int(rule.percent)])
+		"drift":
+			_explain.text = I18n.f("Move stationary fields to your feet. They follow you at %d%% power and keep their tick rate and duration.",[int(rule.percent)])
+			_context.text = I18n.t("Close in to keep enemies inside the field. Existing mobile fields, summons and extra equipment waves are unchanged.")
+			_sample = I18n.t("Fields for this class")
+			var names := PackedStringArray()
+			for id: String in rule.skills:
+				var field := SkillDB.skill(id)
+				if field.open_to(p.class_id):
+					names.append(I18n.t(field.display_name))
+			_preview = "   ·   ".join(names)
+		"relay":
+			_explain.text = I18n.f("When you kill a foe you rooted, root up to %d nearby enemies for %s s.",[int(rule.targets),I18n.num(rule.time_ms/1000.0,1)])
+			_context.text = I18n.t("Nearest first. Skips shields and existing control. Resistances apply and a spread root cannot spread again.")
+			_sample = I18n.t("Spread radius")
+			_preview = I18n.f("%d px   ·   %s",[int(rule.radius),I18n.t(ConstellationDB.stars.bind.name)])
+	var path := PackedStringArray()
+	for id: String in _route:
+		path.append(I18n.t(ConstellationDB.stars[id].name))
+	_tip = I18n.t("Applies without binding to a skill.") if path.is_empty() else I18n.f("Path  ·  %s",[" → ".join(path)])
 
 func _passive_info(star: Dictionary, total: Dictionary) -> void:
 	if star.has("stats"):
@@ -306,16 +382,19 @@ func _draw() -> void:
 	var star: Dictionary = ConstellationDB.stars.get(selected,{})
 	var tone: Color = star.get("tone",GOLD)
 	var active := book.lit.has(selected)
-	var kind := "Skill form" if star.has("form") else "Conversion" if star.has("convert") else "Support star" if star.has("mods") else "Attribute star"
+	var kind := "Special star" if star.has("rule") else "Skill form" if star.has("form") else "Conversion" if star.has("convert") else "Support star" if star.has("mods") else "Attribute star"
 	var title := I18n.t("Total effects") if center else I18n.t(star.name)
 	_text(789,120,268,30,I18n.t("Constellations" if center else kind),15,tone)
 	_text(789,149,340,39,title,27,PALE)
 	if not center:
 		var state := I18n.t("Lit") if active else I18n.f("Path cost  %d",[book.cost(_route)])
 		_text(1050,121,149,27,state,15,GOLD if active else DIM,HORIZONTAL_ALIGNMENT_RIGHT)
-	if star.has("form"):
+	if star.has("form") or star.has("rule"):
+		for i in _seals.size():
+			if star.has("rule") and selected == ConstellationDB.data.special[i].id:
+				BattleTrim.line(self,BattleTrim.bevel(_seals[i].get_rect().grow(2),6),SEA,2)
 		for i in _tiles.size():
-			if skill == _choices[i]:
+			if _tiles[i].visible and skill == _choices[i]:
 				BattleTrim.line(self,BattleTrim.bevel(_tiles[i].get_rect().grow(3),6),SEA,2)
 		_plate(Rect2(787,385,413,78),StarChart.SKY,Color(tone,0.55))
 		_text(799,391,390,25,_sample,14,DIM,HORIZONTAL_ALIGNMENT_CENTER)
@@ -338,7 +417,7 @@ func _draw_path() -> void:
 	var y := 296
 	for i in mini(keys.size(),4):
 		var node: Dictionary = ConstellationDB.stars[keys[i]]
-		var details := "   ".join(StarText.stats(node.stats)) if node.has("stats") else "   ".join(StarText.mods(node.mods,p)) if node.has("mods") else I18n.t("Skill form" if node.has("form") else "Conversion")
+		var details := "   ".join(StarText.stats(node.stats)) if node.has("stats") else "   ".join(StarText.mods(node.mods,p)) if node.has("mods") else I18n.t("Special star" if node.has("rule") else "Skill form" if node.has("form") else "Conversion")
 		_text(791,y,150,31,I18n.t(node.name),15,node.tone)
 		_text(950,y,247,31,details,14,PALE,HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_line(Vector2(789,y+32),Vector2(1197,y+32),Color("514356"))
@@ -347,6 +426,12 @@ func _draw_path() -> void:
 		_text(789,442,410,25,I18n.f("And %d more",[keys.size()-4]),13,DIM)
 
 func _draw_total() -> void:
+	var active := PackedStringArray()
+	for entry: Dictionary in ConstellationDB.data.special:
+		if book.lit.has(entry.id):
+			active.append(I18n.t(entry.name))
+	if not active.is_empty() and not _confirm:
+		_text(789,551,412,27,I18n.f("Active  ·  %s",["  ·  ".join(active)]),13,SEA)
 	var y := 265
 	var all := StarText.stats(book.stats())
 	all.append_array(StarText.mods(_plan,p))

@@ -6,6 +6,13 @@
 		"steamwright": ["steam_bolt","arc_welder","rivet_salvo","pressure_cannon"],
 		"sorceress": ["thunder_strike","spark_bolt","rune_lance","moon_eater"]
 	},
+	"special": [
+		{"id":"blood","name":"Blood pact","sector":0,"cost":2,"rule":{"percent":50}},
+		{"id":"ward","name":"Dew shield","sector":1,"cost":2,"rule":{"percent":60,"cap":12,"seconds":5}},
+		{"id":"wound","name":"Star blight","sector":2,"cost":2,"rule":{"percent":160,"seconds":3}},
+		{"id":"drift","name":"Moving circle","sector":3,"cost":2,"rule":{"percent":80,"skills":["searing_ground","wind_snare","canopy_rain","magnet_core","astral_seed","void_rift"]}},
+		{"id":"relay","name":"Vine chain","sector":4,"cost":2,"rule":{"radius":360,"targets":2,"time_ms":900}}
+	],
 	"paths": [
 		{"color":"67dfec","nodes":[
 			{"id":"pulse","name":"Pulse","stats":{"attack_speed":3,"cast_speed":3}},
