@@ -1,5 +1,6 @@
 class_name TrainingGround
 extends Node2D
+## 取消信号只在训练期间订阅，独立于施放与伤害，失手也能定位到预按的动作。
 ## 物理事件只记录本次练习敌人的名称和当时高度，重开后不保留实体引用。
 ## 榆渡城的独立练习房。只复用 Room 的场地和正式 BattleSpace，不进入地牢通关、任务或战利品流程。
 ## 整场只留一个入场快照。换装、学招和消耗品都在当前人物上实算，退出时一起还原。
@@ -44,12 +45,15 @@ func restore_character() -> void:
 func _listen(enable: bool) -> void:
 	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
 			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move],
-			[p.battle.hit_motion, _motion]]:
+			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition]]:
 		var event: Signal = pair[0]
 		if enable:
 			event.connect(pair[1])
 		else:
 			event.disconnect(pair[1])
+
+func _transition(source: String, target: String, saved: float, mode: String) -> void:
+	report.journal.record("cancel", {"source": source, "target": target, "saved": roundi(saved * 1000.0), "mode": mode})
 
 func _attack(_actor: Entity, move: AttackDef) -> void:
 	if move.skill.is_empty() and not move.branch:

@@ -20,6 +20,8 @@ extends RefCounted
 ##                         poise 是每段削韧格数。近战技的 rage 可在渴战施放时替换范围、力道、内勾和特效。
 ##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
+##             confirm        可选，开启地面技能末段命中取消。buffer 为可提前输入的动作秒数，dash 为松手仍可短冲的秒数。
+##                            两项均须大于零且不超过 0.3 秒。关闭 recovery_cancel 或省略 confirm 则不开放。
 ##             recovery_cancel  可选(任务 68): 后摇取消的开关。true(不写时的默认)= 普攻 / 技能的动作过了取消点(cancel_from)之后按方向就走、双击就跑
 ##                                   (见 Player._tick_recovery); false = 和以前一样, 动作必须播完
 ##             ground      地面连击的段, 按顺序, 至少一段。每一段的字段都可以不写(用 AttackDef 的默认值):
@@ -323,6 +325,7 @@ static var _basic_air: AttackDef = null
 static var _combo_hold := 0.0
 ## 后摇取消(任务 68)开不开: 开着 = 普攻 / 技能的动作过了取消点之后按方向就走、双击就跑(见 Player._tick_recovery)
 static var _recovery_cancel := true
+static var _confirm := {}
 ## 冲刺 / 跑攻(basic.dash): 有没有、速度是移速的几倍、双击的两下最多隔几秒、冲刺时循环的动画、跑攻的一段(没有按攻速 / 普攻加成算过)
 static var _has_dash := false
 static var _dash_speed := DEFAULT_DASH_SPEED
@@ -381,6 +384,7 @@ static func _reset() -> void:
 	_basic_air = null
 	_combo_hold = 0.0
 	_recovery_cancel = true
+	_confirm = {}
 	_has_dash = false
 	_basic_dash = null
 	_command_window = DEFAULT_COMMAND_WINDOW
@@ -1101,7 +1105,7 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
@@ -1111,6 +1115,8 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_recovery_cancel = flag
 	else:
 		_fail("basic.recovery_cancel 只能是 true / false: '%s'" % str(flag))
+	if v.has("confirm"):
+		_parse_confirm(v.confirm)
 	var ground = v.get("ground", [])
 	if not (ground is Array):
 		_fail("basic.ground 不是一个数组: '%s'" % str(ground))
@@ -2114,6 +2120,22 @@ static func combo_hold() -> float:
 static func recovery_cancel() -> bool:
 	ensure_loaded()
 	return _recovery_cancel
+
+static func confirm_rules() -> Dictionary:
+	ensure_loaded()
+	return _confirm if _recovery_cancel else {}
+
+static func _parse_confirm(raw: Variant) -> void:
+	_confirm = {}
+	if not raw is Dictionary or raw.size() != 2 or not raw.has_all(["buffer", "dash"]):
+		_fail("basic.confirm 须且只须指定 buffer 和 dash")
+		return
+	for k: String in ["buffer", "dash"]:
+		var value: Variant = raw[k]
+		if not (value is int or value is float) or not is_finite(value) or value <= 0 or value > 0.3:
+			_fail("basic.confirm.%s 须大于零且不超过 0.3 秒" % k)
+			return
+	_confirm = raw.duplicate()
 
 ## 一条指令里相邻两步最多隔几秒
 static func command_window() -> float:

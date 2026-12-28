@@ -1,5 +1,6 @@
 class_name TrainingJournal
 extends RefCounted
+## 取消衔接以出招标识和实际省下的动作毫秒数保存，回看时才翻译。
 ## 受击事件单列，保留当时的离地高度，不混入伤害和连击数。
 ## 每轮独立的战斗记录。时间从第一条事件开始，用战斗物理时间，不把暂停查看的时间记进连招。
 ## 只留标识、原文键和数值，不留场地、怪物或已翻译文本。同一拍同一来源的群体伤害合并显示。
@@ -137,10 +138,27 @@ static func _gear(info: Dictionary) -> Array:
 	return [name, I18n.f("%s  −%s s", [skill, I18n.num(info.seconds, 1)])]
 
 ## 依次是类别、来源和结果，直到显示才翻译。
+func transitions() -> Array[Dictionary]:
+	return events.filter(func(row: Dictionary) -> bool: return row.kind == "cancel")
+
+static func destination(action: String) -> String:
+	match action:
+		"dash": return I18n.t("Dash cancel")
+		"jump": return I18n.t("Jump")
+		"basic": return I18n.t("Basic strike")
+	return TrainingReport.title(action)
+
 static func describe(row: Dictionary) -> Array:
 	var info: Dictionary = row.info
 	match row.kind:
 		"cast": return [I18n.t("Action"), TrainingReport.title(info.key), ""]
+		"cancel":
+			var source := _skill(info.source)
+			var to := destination(info.target)
+			if info.mode == "miss":
+				return [I18n.t("No contact"), source, I18n.f("%s  ·  not executed", [to])]
+			var kind := I18n.t("Hit cancel") if info.mode == "hit" else I18n.t("Skill link")
+			return [kind, source, I18n.f("%s  ·  saved %s ms", [to, I18n.num(info.saved)])]
 		"motion": return [I18n.t("Hit reaction"), HitPhysics.title(info.event), I18n.f("%s  ·  %s px", [I18n.t(info.target), I18n.num(info.height)])]
 		"boss": return [I18n.t("Boss move"), I18n.t(info.name), ""]
 		"break": return [I18n.t("Combo ended"), I18n.f("%s hits", [I18n.num(info.combo)]), ""]

@@ -228,8 +228,10 @@ func _process(delta: float) -> void:
 		if view.skill == null:
 			continue
 		var state := SkillSlot.Link.NONE
-		if player.can_link(view.skill):
-			state = SkillSlot.Link.QUEUED if player.link_queued(view.skill) else SkillSlot.Link.OPEN
+		if player.link_queued(view.skill):
+			state = SkillSlot.Link.QUEUED
+		elif player.can_link(view.skill):
+			state = SkillSlot.Link.OPEN if player._link_ready(view.skill) else SkillSlot.Link.HIT
 		view.link_state = state
 		view.charge_left = player.arts.charge_window(player) if player.arts.finisher.get("skill") == view.skill.id else 0.0
 		view.raging = player.is_bloodthirsty() and (view.skill.hits.any(_has_rage) or view.skill.drive.has("extend") or view.skill.drive.has("reserve"))

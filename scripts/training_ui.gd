@@ -1,5 +1,6 @@
 class_name TrainingUI
 extends CanvasLayer
+## 普通对练的顶栏短暂显示可用取消、已预按和执行结果，不遮首领阶段血条。
 ## 墙边与双靶站位共用正式物理。追击时在异常监看下提示追击次数和再挑机会。
 ## 首领训练保留原有阶段和读条。悬浮条追踪最近受击目标，回看可查看本轮和上轮时间轴。
 ## 城里只露入口。练习中的小表不遮脚下，展开设置和回看时暂停对练，物品说明复用背包提示框。
@@ -91,7 +92,7 @@ func _build() -> void:
 		button.add_theme_font_size_override("font_size", 13)
 	_hp = _rect(_bar, Rect2(402, 86, 526, 4), RED)
 	_watch_panel()
-	_summary = _label(_bar, Rect2(400, 62, 530, 24), "", DIM)
+	_summary = _label(_bar, Rect2(400, 62, 530, 24), "", Color.WHITE)
 	_panel(_bar, Rect2(965, 14, 298, 86))
 	_value = _label(_bar, Rect2(975, 23, 278, 33), "", GOLD, 20)
 	_counts = _label(_bar, Rect2(975, 58, 278, 27), "", SEA)
@@ -125,8 +126,34 @@ func _refresh() -> void:
 			var phase := MonsterRite.stage_of(m) if m.tactics != null else 1
 			_summary.text = "   ·   ".join([I18n.t(m.display_name), I18n.t(hall.room.difficulty.display_name), I18n.f("Phase %d", [phase]), I18n.num(m.hp) + " / " + I18n.num(m.max_hp)])
 	_refresh_watch()
+	_refresh_cancel()
 	_value.text = I18n.f("Damage  %s", [I18n.num(r.total)])
 	_counts.text = I18n.f("%s DPS   ·   Best combo  %s", [I18n.num(r.dps()), I18n.num(r.best)])
+
+func _refresh_cancel() -> void:
+	_summary.modulate = DIM
+	if not hall.boss_id.is_empty():
+		return
+	var p := hall.p
+	var flow := p.flow
+	if not flow.pending.is_empty():
+		_summary.text = I18n.f("Queued  ·  %s", [TrainingJournal.destination(flow.pending)])
+		_summary.modulate = GOLD
+	elif flow.confirmed and flow.window(p):
+		var key := SkillDB.action_key("attack")
+		_summary.text = I18n.f("Hit  ·  %s Strike", [key]) if p.is_rooted() else I18n.f("Hit  ·  %s Strike    %s Jump    Double-tap to dash", [key, SkillDB.action_key("jump")])
+		_summary.modulate = Color("ffba83")
+	else:
+		var j := hall.report.journal
+		for i in range(j.events.size()-1, -1, -1):
+			var row := j.events[i]
+			if j.clock - row.time > 0.85:
+				break
+			if row.kind == "cancel":
+				var parts := TrainingJournal.describe(row)
+				_summary.text = parts[0] + "   ·   " + parts[2]
+				_summary.modulate = RED if row.info.mode == "miss" else SEA
+				break
 
 func _input(event: InputEvent) -> void:
 	if hall == null:
@@ -520,7 +547,7 @@ func _set_log(filter: int, older: bool) -> void:
 	_show_detail(0)
 
 func _history() -> void:
-	var tabs := [I18n.t("Combo timeline"), I18n.t("Gear triggers"), I18n.t("Live ailments")]
+	var tabs := [I18n.t("Combo timeline"), I18n.t("Gear triggers"), I18n.t("Live ailments"), I18n.t("Skill cancels")]
 	for i in tabs.size():
 		_button(_page, Rect2(34 + 141*i, 91, 134, 35), tabs[i], _set_log.bind(i, _older and i != 2), i == _filter)
 	if _filter == 2:
@@ -530,15 +557,21 @@ func _history() -> void:
 	_button(_page, Rect2(741, 91, 123, 35), I18n.t("Last round"), _set_log.bind(_filter, true), _older)
 	var j := hall.previous.journal if _older else hall.report.journal
 	var rows := j.gear if _filter == 1 else j.events
+	if _filter == 3:
+		rows = j.transitions()
 	var title := I18n.t(j.opponent)
 	if not j.stage.is_empty():
 		title += "  ·  " + I18n.t(WorldDB.difficulty(j.tier).display_name) + "  ·  " + I18n.f("Phase %d", [j.phase])
-	if not j.events.is_empty():
+	if _filter == 3:
+		title += "    /    " + I18n.f("Transitions  %s", [I18n.num(rows.size())])
+	elif not j.events.is_empty():
 		title += "    /    " + I18n.f("Gear triggers  %s", [I18n.num(j.gear_count)])
 	_label(_page, Rect2(36, 135, 580, 33), title, GOLD, 15, HORIZONTAL_ALIGNMENT_LEFT)
 	_log_pager(rows.size())
 	if rows.is_empty():
 		var hint := I18n.t("Trigger a gear effect to see its source here.") if _filter == 1 else I18n.t("Start a combo or open the log after a reset.")
+		if _filter == 3:
+			hint = I18n.t("Cancel into a basic strike or jump after landing the last hit of a ground skill.")
 		_label(_page, Rect2(34, 261, 830, 46), hint, DIM, 16)
 	var shown := mini(LINES, rows.size()-_detail*LINES)
 	if shown > 0:
@@ -564,7 +597,10 @@ func _history() -> void:
 	else:
 		_line(463)
 	var limit := TrainingJournal.GEAR_LIMIT if _filter == 1 else TrainingJournal.LIMIT
-	_label(_page, Rect2(34, 474, 830, 36), I18n.f("Newest first · last %d rows. Time starts at the first action. Simultaneous hits are grouped.", [limit]), DIM)
+	var note := I18n.f("Newest first · last %d rows. Time starts at the first action. Simultaneous hits are grouped.", [limit])
+	if _filter == 3:
+		note = I18n.t("Teal · skill link     Orange · on hit     Gold · queued     Time saved excludes hitstop.")
+	_label(_page, Rect2(34, 474, 830, 36), note, DIM)
 
 func _timeline(rows: Array[Dictionary]) -> void:
 	var axis := Control.new()
@@ -596,6 +632,7 @@ func _seek(event: InputEvent, axis: Control, rows: Array[Dictionary]) -> void:
 
 func _ink(kind: String) -> Color:
 	match kind:
+		"cancel": return Color("ffcc79")
 		"motion": return Color("ffb682")
 		"gear": return GOLD
 		"cast", "hit": return SEA

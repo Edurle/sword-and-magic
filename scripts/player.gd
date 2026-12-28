@@ -52,6 +52,8 @@ extends Entity
 ## 强制取消(和 DNF 的"强制"一样): 普攻的一段里按了能取消普攻的技能(技能栏的键 / 指令), 先缓冲着, 这一段到了 cancel_from
 ## 就作废普攻、同一帧换成那个技能(见 _queue_inputs / _use_queued)。强制是技能树里单独的一种技能(见 SkillBook.is_forced);
 ## 技能自己写了 cancel 的不用学强制就能取消(_can_cancel_into)。
+## 末段直接打中敌人且实际扣血后，可在原取消点切普攻、跳跃、双击短冲或可强制的攻击技能。
+## 预按按动作时钟计，技能栏的指定接技和装备接技优先，取消结果供训练场回看。见 CancelFlow。
 ## 技能接技：地面技能在取消点前 0.22 秒起能预按技能栏里的后续招式（白名单见 SkillDef.links），读条期间不能接。
 ## 以当前动作的实际时间为准，顿帧结束且最后一段判定放完才能出下一招。受击打断、换掉该栏或资源不足都会撤销预按。
 ## 后摇取消(和 DNF 一样, 任务 68): 普攻 / 技能的动作过了取消点(AttackDef.cancel_from: 地面连击的段 / 跑攻 = 可以接下一段的时刻, 空中攻击 / 技能 = 判定放完了的时刻,
@@ -240,6 +242,7 @@ var _drive_values: Dictionary = {}
 var _summons: Array[Summon] = []
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
 var _style: SkillDB.Style
+var flow := CancelFlow.new()
 var _starter_move := ""
 ## 连按太快时只多留一个末段，避免第一段内的第三键吞掉第二段。
 var _third_button := ""
@@ -344,12 +347,14 @@ func _ready() -> void:
 		battle.ailment_ticked.connect(_on_ailment_ticked)
 	# 读条的技能(任务 70): 读完了才真的放出去, 被打断了就不放(见 _cast_skill)
 	cast_finished.connect(_on_cast_finished)
+	attack_started.connect(flow.begin)
 	# 常驻来源的护盾(任务 81, 见 _kept_shields): 挨了一下才挂的那种等 hit_taken, 碎了的那一下当场开始冷却
 	hit_taken.connect(_on_hurt_shields)
 	shield_broken.connect(_on_shield_gone)
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
+	flow.validate(self)
 	_queue_inputs()
 	# 起跑的点按(双击)也是每帧开头记: 攻击动作里 _tick_behavior 不跑, 那里按的要在这儿记下来, 后摇里双击才跑得起来(任务 68)
 	_note_dash_taps()
@@ -363,6 +368,8 @@ func _physics_process(delta: float) -> void:
 	if _dash_key != "" and (input_locked or state == State.ATTACK or is_disabled() or is_dead()):
 		_dash_key = ""
 	_attack_over()
+	flow.validate(self)
+	flow.execute(self)
 	_use_queued()
 	_use_pending_command()
 	_update_pick_target()
@@ -380,7 +387,7 @@ func exit_motion() -> Vector2:
 		return Vector2.ZERO
 	return velocity
 
-func _tick_behavior(_delta: float) -> void:
+func _tick_behavior(delta: float) -> void:
 	if input_locked:
 		# 切换房间的过程中: 忽略输入, 原地站着
 		velocity = Vector2.ZERO
@@ -394,6 +401,7 @@ func _tick_behavior(_delta: float) -> void:
 		# 束缚(和 DNF 一样): 走不了、跳不了, 照样能出手
 		dir = Vector2.ZERO
 	_tick_dash()
+	flow.dash_left = maxf(0.0, flow.dash_left - delta) if is_dashing() else 0.0
 	# 冲刺锁定纵深。撞墙时若仍在推斜向，松开冲刺让人物沿墙走，避免顶在门框旁跑空。
 	if is_dashing() and arena != null and dir.y != 0.0:
 		var side := float(_dash_dir())
@@ -791,7 +799,7 @@ func try_cast(index: int) -> bool:
 ## 读条的技能读完了才真的放出去(发 skill_cast、上增益, 见 _on_cast_finished)
 func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var canceling := force and ((_in_basic_step() and _can_cancel_into(def))
-		or (_link_ready(def) and attack_time >= attack_def.cancel_from and hitstop <= 0.0))
+		or ((_link_ready(def) or flow.offers(self, def)) and attack_time >= attack_def.cancel_from and hitstop <= 0.0))
 	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
 		return false
 	if is_airborne() and not def.usable_in_air():
@@ -1369,6 +1377,7 @@ func _tick_special(delta: float) -> void:
 ## 没有特殊能力条的人物照样磨
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
+		flow.contact(self, target, hitbox.def, damage)
 		if arena == null or not arena.training:
 			inventory.wear("attack")
 		necklace.landed(self, target, hitbox.def, damage)
@@ -1620,6 +1629,8 @@ func _queue_inputs() -> void:
 		for i in SkillBook.SLOT_COUNT:
 			if Input.is_action_just_pressed("skill_%d" % (i + 1)):
 				_queue_skill("skill_%d" % (i + 1), i)
+		if Input.is_action_just_pressed("jump"):
+			flow.request(self, "jump")
 	if can_pursue() and Input.is_action_just_pressed("heavy_attack"):
 		_queued_skill = null
 		_link_slot = -1
@@ -1637,6 +1648,8 @@ func _queue_inputs() -> void:
 				_queued_skill = null
 				_heavy_queued = true
 	if Input.is_action_just_pressed("attack"):
+		if flow.request(self, "attack"):
+			return
 		# 普攻 / 跑攻的一段里, 攻击键对上了学了强制的技能的指令 -> 缓冲那个技能; 不然(一直是这样)缓冲成接着打
 		if not (_in_basic_step() and _queue_skill("attack")):
 			if _style != null and _in_basic_step() and _combo_step == 0 and _attack_queued:
@@ -1672,9 +1685,11 @@ func _link_ready(def: SkillDef) -> bool:
 
 ## 快捷栏的接技提示。指令可放栏外技能，按键放的则始终核对原栏位。
 func can_link(def: SkillDef) -> bool:
-	return _link_ready(def) and skills.slot_of(def.id) >= 0
+	return (_link_ready(def) or flow.offers(self, def)) and skills.slot_of(def.id) >= 0
 
 func link_queued(def: SkillDef) -> bool:
+	if flow.queued(self, def):
+		return true
 	if _link_slot < 0 or _queued_skill != def or not _link_ready(def):
 		return false
 	if _queued_by_command:
@@ -1709,9 +1724,10 @@ func _queue_skill(button: String, slot := -1) -> bool:
 		if def == null or not _can_cancel_into(def) or not _is_ready(def):
 			return false
 	elif slot < 0 or not _link_ready(def):
-		return false
+		return slot >= 0 and not by_command and flow.request(self, button, slot, def)
 	else:
 		_link_slot = slot
+	flow.discard()
 	_attack_queued = false
 	_heavy_queued = false
 	_queued_skill = def
@@ -1749,7 +1765,10 @@ func _use_queued() -> void:
 		_queued_skill = null
 		_link_slot = -1
 		if not is_disabled() and not is_dead() and not input_locked:
-			_cast_skill(skill, state == State.ATTACK, by_command)
+			var source := attack_def.skill if state == State.ATTACK else ""
+			var saved := maxf(0.0, attack_def.duration - attack_time) if not source.is_empty() else 0.0
+			if _cast_skill(skill, state == State.ATTACK, by_command) and not source.is_empty():
+				flow.resolved.emit(source, "skill/" + skill.id, saved, "link")
 		return
 	if _attack_queued:
 		if state == State.ATTACK:
@@ -1936,6 +1955,9 @@ func _hold_axe(delta: float) -> bool:
 
 ## 转身不改变已离手的射线。松开重击或凝神跌破门槛时改为普通箭，保留已经拉弓的时间。
 func _tick_attack(delta: float) -> void:
+	# 最后一帧才按的收招，也要在父类清空动作前结算。
+	if attack_time + delta >= attack_def.duration and flow.execute(self, true):
+		return
 	if _axe_tap != null and (attack_def == _axe_tap or attack_def == _axe_blow) and _hold_axe(delta):
 		return
 	# 快落期间只走实体的垂直运动和地形碰撞。脚底真正着地后，再从零开始这次挥击。
@@ -2111,7 +2133,7 @@ func _tick_dash() -> void:
 		return
 	var held := Input.is_action_pressed(_dash_key)
 	var other := Input.is_action_pressed("move_left" if _dash_key == "move_right" else "move_right")
-	if not held or other:
+	if other or (not held and flow.dash_left <= 0.0):
 		_dash_key = ""
 
 ## 每帧开头记下左右方向键的点按(起跑要双击, 见 _tick_dash; 后摇取消里"双击就跑"也看它, 见 _tick_recovery):
@@ -2126,6 +2148,8 @@ func _note_dash_taps() -> void:
 			continue
 		var again: bool = str(_dash_tap.get("dir", "")) == action and _span(float(_dash_tap.get("time", -INF)), t) <= SkillDB.dash_window()
 		_dash_tap = {"dir": action, "time": t, "again": again}
+		if again and _queued_skill == null and flow.pending in ["", "dash"]:
+			flow.request(self, action)
 
 ## 后摇取消(和 DNF 一样, 任务 68): 攻击动作里每帧开头看一眼(_tick_behavior 在攻击状态里不跑, 动作本来只能播完)——
 ##   1. 这次攻击开始之后按过方向键吗(顿帧里按的也算; 从攻击开始之前就一直按着的不算, 见 _recover_press)
@@ -2142,7 +2166,7 @@ func _tick_recovery() -> void:
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
 			_recover_press = true
-	if (_link_slot >= 0 and _queued_skill != null) or (_heavy_queued and can_pursue()):
+	if not flow.pending.is_empty() or (_link_slot >= 0 and _queued_skill != null) or (_heavy_queued and can_pursue()):
 		return   # 这帧新按了合法接技，留给 _use_queued，左右键决定接招朝向
 	if attack_def != null and attack_def.strafe > 0.0 and is_zero_approx(Input.get_axis("move_left", "move_right")):
 		return   # 上下慢移本身不打断走射
@@ -2160,6 +2184,8 @@ func _tick_recovery() -> void:
 		# 算这一段播完了。_attack_over 是 super 之后才看的, 这里先记下: 同一帧就按了攻击键的话 _basic_attack 靠它认出"接着打下一段"
 		_combo_live = false
 		_combo_ended_at = _now()
+	if not run.is_empty() and not attack_def.skill.is_empty():
+		flow.resolved.emit(attack_def.skill, "dash", maxf(0.0, attack_def.duration - attack_time), "link")
 	cancel_attack()
 	_enter_state(State.JUMP if is_airborne() else State.IDLE)
 	_dash_key = run
@@ -2189,6 +2215,7 @@ func _sync_dash_anim() -> void:
 ## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
+	flow.clear()
 	necklace.clear_links()
 	_axe_tap = null
 	_axe_blow = null

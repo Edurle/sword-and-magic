@@ -66,6 +66,7 @@
 		},
 		"combo_hold": 0.4,
 		"recovery_cancel": true,
+		"confirm": { "buffer": 0.15, "dash": 0.10 },
 		"ground": [
 			{ "fx": "@edge", "anim": "attack", "duration": 0.42, "from": 0.1, "to": 0.22, "box": [16, 38, 219, 252], "damage": 12, "knockback": 713, "impact": "light", "stun": 0.3, "lunge": 165 },
 			{ "fx": "@edge", "anim": "attack_2", "duration": 0.4, "from": 0.08, "to": 0.18, "box": [16, 38, 230, 252], "damage": 14, "knockback": 329, "impact": "heavy", "stun": 0.3, "lunge": 137 },
