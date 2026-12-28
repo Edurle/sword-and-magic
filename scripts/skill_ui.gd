@@ -230,6 +230,8 @@ func _process(delta: float) -> void:
 		var state := SkillSlot.Link.NONE
 		if player.link_queued(view.skill):
 			state = SkillSlot.Link.QUEUED
+		elif player.aerial.offer(player, view.skill):
+			state = SkillSlot.Link.QUEUED if player.aerial.slot >= 0 and player.aerial.pending == view.skill.id else SkillSlot.Link.AIR
 		elif player.can_link(view.skill):
 			state = SkillSlot.Link.OPEN if player._link_ready(view.skill) else SkillSlot.Link.HIT
 		view.link_state = state
@@ -686,7 +688,8 @@ func _show_tooltip(view: SkillSlot) -> void:
 		elif def.free_cancel or (player != null and player.can_chain_starter(def)):
 			# 不用学强制就能取消普攻(配置里的 cancel, 任务 66: 收招用的指令)
 			var cancel := I18n.t("cancels basic attacks without the Force skill")
-			if player != null and player.follows_plunge(def):
+			# 只有战士能直接跳劈。其他职业在空中普攻或出招后才显示下砸衔接。
+			if player != null and player.follows_plunge(def) and player.aerial.can_dive(player):
 				cancel = I18n.t("After basics or a jump slam")
 			_row(I18n.t("Force Cancel"), cancel, UiKit.GOOD)
 	_tt_rows.visible = _tt_rows.get_child_count() > 0

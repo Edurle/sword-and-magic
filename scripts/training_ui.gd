@@ -135,6 +135,28 @@ func _refresh_cancel() -> void:
 	if not hall.boss_id.is_empty():
 		return
 	var p := hall.p
+	if p.is_airborne() and p.aerial.enabled(p) and not p.is_disabled() and not p.input_locked and not p.is_dead():
+		if p.attack_def != null and p.state == Entity.State.ATTACK and p.attack_def.plunge:
+			_summary.text = I18n.t("Dive")
+			_summary.modulate = GOLD
+		elif not p.aerial.pending.is_empty():
+			var action := p.aerial.pending
+			var title := I18n.t("Pursuit") if action == "jump" else I18n.t("Dive")
+			if p.aerial.slot >= 0:
+				title = TrainingReport.title("skill/" + action)
+			elif action == "attack":
+				title = I18n.f("Air combo %d", [p.aerial.count + 1])
+			_summary.text = I18n.f("Queued  ·  %s", [title])
+			_summary.modulate = GOLD
+		else:
+			var hints := [I18n.f("Air %d/%d", [p.aerial.count, p.aerial.limit(p)])]
+			if p.aerial.can_chase(p):
+				hints.append(SkillDB.action_key("jump") + " " + I18n.t("Pursuit"))
+			if p._can_heavy():
+				hints.append(SkillDB.action_key("heavy_attack") + " " + I18n.t("Dive"))
+			_summary.text = "    ·    ".join(hints)
+			_summary.modulate = _ink("air")
+		return
 	var flow := p.flow
 	if not flow.pending.is_empty():
 		_summary.text = I18n.f("Queued  ·  %s", [TrainingJournal.destination(flow.pending)])
@@ -632,6 +654,7 @@ func _seek(event: InputEvent, axis: Control, rows: Array[Dictionary]) -> void:
 
 func _ink(kind: String) -> Color:
 	match kind:
+		"air": return Color("82caff")
 		"cancel": return Color("ffcc79")
 		"motion": return Color("ffb682")
 		"gear": return GOLD

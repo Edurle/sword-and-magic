@@ -61,7 +61,7 @@ var dimmed := false:
 		queue_redraw()
 ## 技能栏顶端双箭头为可接招，已按下的切为金色菱形。纹章预告保留在上方。
 ## 青色是指定 / 装备接技，橙色只在末段命中后出现，金色为已预按。
-enum Link { NONE, OPEN, QUEUED, HIT }
+enum Link { NONE, OPEN, QUEUED, HIT, AIR }
 ## 渴战变招用两角的红金刻痕，保留外框给连招。
 var raging := false:
 	set(value):
@@ -192,6 +192,8 @@ func _combat_skill() -> void:
 			var queued := link_state == Link.QUEUED
 			var ink_edge := Color("ffe699") if queued else (Color("ff995b") if link_state == Link.HIT else Color("7affdf"))
 			var rim := BattleTrim.bevel(Rect2(Vector2.ZERO, size), 10)
+			if link_state == Link.AIR:
+				ink_edge = Color("82caff")
 			BattleTrim.line(self, rim, Color(ink_edge, 0.25), 6.0)
 			BattleTrim.line(self, rim, ink_edge, 2.4)
 			var center := Vector2(size.x * 0.5, 4)

@@ -103,6 +103,8 @@ var cast_time := 0.0
 var cast_armor := -1
 ## 空中技能的写法(AIR_ 里的一个); 主动技能之外的都是 AIR_NONE
 var air := AIR_NONE
+## 仅改本次空中出手的判定，冷却、资源和装备与地面版共享。
+var air_form := {}
 ## 带不带霸体(配置里的 armor): 攻击技能是施放期间霸体, 增益是增益生效期间霸体
 var super_armor := false
 ## 指令(搓招): 配置里写的原文, 比如 "↓→+attack"; "" = 这个技能没有指令

@@ -45,7 +45,7 @@ func restore_character() -> void:
 func _listen(enable: bool) -> void:
 	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
 			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move],
-			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition]]:
+			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition], [p.aerial.pursued, _pursued]]:
 		var event: Signal = pair[0]
 		if enable:
 			event.connect(pair[1])
@@ -55,11 +55,23 @@ func _listen(enable: bool) -> void:
 func _transition(source: String, target: String, saved: float, mode: String) -> void:
 	report.journal.record("cancel", {"source": source, "target": target, "saved": roundi(saved * 1000.0), "mode": mode})
 
+func _pursued(target: Monster) -> void:
+	report.journal.record("air", {"action":"Pursuit", "target":target.display_name})
+
 func _attack(_actor: Entity, move: AttackDef) -> void:
 	if move.skill.is_empty() and not move.branch:
+		if move.plunge:
+			report.journal.record("air", {"action":"Dive", "target":""})
+			return
+		if p.is_airborne() and p.aerial.count > 0:
+			report.journal.record("air", {"action":"Basic strike", "target":"", "step":p.aerial.count})
+			return
 		report.journal.record("cast", {"key":"heavy" if move.heavy else "basic"})
 
 func _cast(def: SkillDef, _rank: int, _healed: int) -> void:
+	if p.is_airborne() and not def.air_form.is_empty():
+		report.journal.record("air", {"action":"Aerial form", "target":def.display_name})
+		return
 	report.journal.record("cast", {"key":"skill/" + def.id})
 
 func _gear(effect: String, detail: Dictionary) -> void:
@@ -203,6 +215,7 @@ func _spawn_target(i: int) -> void:
 func _physics_process(delta: float) -> void:
 	if game.transitioning:
 		return
+	game.camera.watch_air(p)
 	report.advance(delta)
 	report.journal.check_combo(p.battle.combo)
 	if p.is_dead():

@@ -243,6 +243,7 @@ var _summons: Array[Summon] = []
 ## 配置里基本攻击的原版: 地面连击的每一段 / 空中攻击 / 跑攻
 var _style: SkillDB.Style
 var flow := CancelFlow.new()
+var aerial := AirCombat.new()
 var _starter_move := ""
 ## 连按太快时只多留一个末段，避免第一段内的第三键吞掉第二段。
 var _third_button := ""
@@ -355,6 +356,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
 	flow.validate(self)
+	aerial.validate(self)
 	_queue_inputs()
 	# 起跑的点按(双击)也是每帧开头记: 攻击动作里 _tick_behavior 不跑, 那里按的要在这儿记下来, 后摇里双击才跑得起来(任务 68)
 	_note_dash_taps()
@@ -365,10 +367,15 @@ func _physics_process(delta: float) -> void:
 	super(delta)
 	# 冲刺只存在于能动手的状态里(站立 / 跑动 / 跳跃, 见 _tick_dash): 出手、受击、倒地、死了、锁输入都会让它结束——
 	# 跑攻打完不会自己接着跑, 要跑得重新双击。落地的那一帧状态先变成站立, 所以站立不算(下一帧还按着就接着跑)
+	if aerial.tracking:
+		velocity = Vector2.ZERO   # 追身只借本帧的 _move，不把突进速度带进下一招
+		aerial.tracking = false
 	if _dash_key != "" and (input_locked or state == State.ATTACK or is_disabled() or is_dead()):
 		_dash_key = ""
 	_attack_over()
 	flow.validate(self)
+	aerial.validate(self)
+	aerial.execute(self)
 	flow.execute(self)
 	_use_queued()
 	_use_pending_command()
@@ -799,6 +806,7 @@ func try_cast(index: int) -> bool:
 ## 读条的技能读完了才真的放出去(发 skill_cast、上增益, 见 _on_cast_finished)
 func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 	var canceling := force and ((_in_basic_step() and _can_cancel_into(def))
+		or (aerial.ready(self) and def.usable_in_air())
 		or ((_link_ready(def) or flow.offers(self, def)) and attack_time >= attack_def.cancel_from and hitstop <= 0.0))
 	if is_disabled() or is_dead() or (state == State.ATTACK and not canceling):
 		return false
@@ -870,6 +878,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 					segment.fx = segment.fx.duplicate()
 					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
 		arts.prepare(motion, self)
+		aerial.prepare(self, def, motion)
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -1378,6 +1387,7 @@ func _tick_special(delta: float) -> void:
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
 		flow.contact(self, target, hitbox.def, damage)
+		aerial.contact(self, target, hitbox.def, damage)
 		if arena == null or not arena.training:
 			inventory.wear("attack")
 		necklace.landed(self, target, hitbox.def, damage)
@@ -1624,6 +1634,9 @@ func _queue_inputs() -> void:
 	# 连续输入只保留最长指令所需的按键。
 	while _presses.size() > SkillDB.MAX_COMMAND_SEQUENCE:
 		_presses.pop_front()
+	if aerial.active(self):
+		aerial.collect(self)
+		return
 	if state == State.ATTACK:
 		# 技能接技只看技能栏按键。跳跃、重击和普攻沿用原来的普攻取消路径。
 		for i in SkillBook.SLOT_COUNT:
@@ -1828,7 +1841,7 @@ func _basic_attack() -> void:
 	_dash_hit = false
 	if is_airborne():
 		_combo_step = -1
-		start_attack(air_slash)
+		aerial.start_basic(self)
 		return
 	if is_dashing() and dash_attack != null:
 		# 跑攻(和 DNF 一样): 冲刺中按攻击键。连击归零; 冲刺到这一下为止(攻击状态里没有冲刺, 见 _physics_process)
@@ -1884,12 +1897,12 @@ func axe_charge() -> float:
 func _can_heavy() -> bool:
 	if _style == null or is_overheated() or input_locked:
 		return false
-	return _style.air_heavy != null if is_airborne() else _style.heavy != null
+	return aerial.can_dive(self) if is_airborne() else _style.heavy != null
 
 ## 重击走原有出手、打断与判定。第二段后的专属收招也受连击保留时间限制。
 func _start_heavy() -> void:
 	var pursuit := can_pursue()
-	if not _can_heavy() or (state == State.ATTACK and not _in_basic_step() and not pursuit):
+	if not _can_heavy() or (state == State.ATTACK and not _in_basic_step() and not pursuit and not aerial.ready(self)):
 		return
 	var execute := pursuit and attack_def == _break_from
 	var move := _style.heavy
@@ -1954,8 +1967,14 @@ func _hold_axe(delta: float) -> bool:
 	return false
 
 ## 转身不改变已离手的射线。松开重击或凝神跌破门槛时改为普通箭，保留已经拉弓的时间。
+func _tick_vertical(delta: float) -> void:
+	if not aerial.track(self, delta):
+		super(delta)
+
 func _tick_attack(delta: float) -> void:
 	# 最后一帧才按的收招，也要在父类清空动作前结算。
+	if attack_time + delta >= attack_def.duration and aerial.execute(self):
+		return
 	if attack_time + delta >= attack_def.duration and flow.execute(self, true):
 		return
 	if _axe_tap != null and (attack_def == _axe_tap or attack_def == _axe_blow) and _hold_axe(delta):
@@ -1984,6 +2003,8 @@ func _tick_attack(delta: float) -> void:
 	if attack_def.heavy and _next_segment == 0:
 		_steady_time = _steady_time + delta if is_zero_approx(side) and knockback.is_zero_approx() else 0.0
 	super(delta)
+	if state == State.ATTACK and is_airborne() and _next_segment > 0 and attack_def.air_recoil > 0:
+		velocity.x = -facing * attack_def.air_recoil if not is_rooted() else 0.0
 	if state == State.ATTACK and not is_airborne():
 		velocity.y = side
 		if attack_def.kind == AttackDef.Kind.SHOT and attack_def.lunge > 0 and attack_time >= attack_def.active_from and attack_time < attack_def.active_to:
@@ -2008,7 +2029,10 @@ func _use_button(button: String, slot := -1) -> void:
 		"attack":
 			_basic_attack()
 		"jump":
-			jump()
+			if is_airborne():
+				aerial.pursue(self)
+			else:
+				jump()
 		"heavy_attack":
 			_start_heavy()
 		_:
@@ -2166,7 +2190,7 @@ func _tick_recovery() -> void:
 	for action in DIR_ACTIONS:
 		if Input.is_action_just_pressed(action):
 			_recover_press = true
-	if not flow.pending.is_empty() or (_link_slot >= 0 and _queued_skill != null) or (_heavy_queued and can_pursue()):
+	if not aerial.pending.is_empty() or not flow.pending.is_empty() or (_link_slot >= 0 and _queued_skill != null) or (_heavy_queued and can_pursue()):
 		return   # 这帧新按了合法接技，留给 _use_queued，左右键决定接招朝向
 	if attack_def != null and attack_def.strafe > 0.0 and is_zero_approx(Input.get_axis("move_left", "move_right")):
 		return   # 上下慢移本身不打断走射
@@ -2216,6 +2240,7 @@ func _sync_dash_anim() -> void:
 ## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
 func reset(pos: Vector2) -> void:
 	flow.clear()
+	aerial.reset()
 	necklace.clear_links()
 	_axe_tap = null
 	_axe_blow = null

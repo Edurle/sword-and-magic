@@ -227,6 +227,12 @@ func follow(zone: Rect2, player: Player) -> void:
 	_zone = zone.abs()
 	_track(player.global_position)
 
+## 训练场保持原先的水平构图。只给跳跃和滞空预留头顶空间。
+func watch_air(player: Player) -> void:
+	if _override != Override.KILL:
+		_subject = player
+		_zone = Rect2()
+
 func _track(feet: Vector2) -> void:
 	var k := maxf(_zoom, 1.0)
 	_tracked = feet - Vector2(0.0, look_up())
@@ -307,6 +313,10 @@ func _tick_air(real: float) -> void:
 		var base := _ground if _ground.is_finite() else _ground_center(_target_point())
 		var top := base.y - view_half().y
 		var headroom := _subject.global_position.y - GameData.CHAR_TALL - top
+		if _subject.arena != null and _subject.arena.training:
+			# 顶栏下沿在 100。离地渐进让出空间，落地时仍回到原来的固定镜位。
+			var extra := maxf(0.0, 122.0 / _zoom - HEAD_MARGIN)
+			headroom = maxf(HEAD_MARGIN, headroom - minf(extra, _subject.height * 0.5))
 		target = air_lift(_subject.height, headroom)
 	if target >= _air:
 		_air = target

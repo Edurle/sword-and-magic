@@ -62,6 +62,13 @@ static func launch(world: Node, arena: Arena, caster: Entity, def: AttackDef, pl
 		p._enter(world, arena, caster, def)
 	return center
 
+## 俯射以实际弹道高度参与 Hitbox 的高度相交。到地面后平飞，纵深和高度互不借位。
+func _descend(step: float) -> void:
+	height = maxf(0, height - def.descent * step)
+	if _visual != null:
+		_visual.position.y = _draw_y()
+		_visual.rotation = atan(_slope + (def.descent if height > 0 else 0.0)) * facing
+
 func _ready() -> void:
 	_box = Hitbox.new(caster, def, self)
 	if def.spread > 0.0:
@@ -71,6 +78,8 @@ func _ready() -> void:
 	mount_visual(Vector2(0.0, _draw_y()))
 	if _visual != null and _slope != 0.0:
 		_visual.rotation = atan(_slope) * facing
+	if def.descent > 0:
+		_descend(0.0)
 	if battle != null:
 		battle.hit_landed.connect(_on_hit_landed)
 		battle.breakable_hit.connect(_on_breakable_hit)
@@ -83,6 +92,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var step := def.shot_speed * delta
 	travelled += step
+	if def.descent > 0:
+		_descend(step)
 	queue_redraw()
 	if def.returning:
 		_fly_back()

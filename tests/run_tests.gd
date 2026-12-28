@@ -49,6 +49,7 @@ const SUITE: Array = [
 	["Training lab", "_test_lab_duels", "_test_lab_reset", "_test_lab_clock", "_test_lab_ailments", "_test_lab_equipment", "_test_lab_controls", "_test_lab_review"],
 	["Impact physics", "_test_kinetic_rules", "_test_kinetic_juggle", "_test_kinetic_pickup", "_test_kinetic_guard", "_test_kinetic_wall", "_test_kinetic_collision", "_test_kinetic_exclusions", "_test_kinetic_drills"],
 	["Cancel flow", "_test_flow_config", "_test_flow_jobs", "_test_flow_buffer", "_test_flow_miss", "_test_flow_dash", "_test_flow_interrupt", "_test_flow_shot", "_test_flow_final", "_test_flow_log"],
+	["Air combat", "_test_aerial_config", "_test_aerial_combo", "_test_aerial_pursuit", "_test_aerial_forms", "_test_aerial_buffer", "_test_aerial_guards", "_test_aerial_interrupt", "_test_aerial_framing"],
 	["dungeon minimap: landmarks, cardinal links, room badges and gate guidance", "_test_minimap", "_test_chart_rules"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],

@@ -20,6 +20,11 @@ extends RefCounted
 ##                         poise 是每段削韧格数。近战技的 rage 可在渴战施放时替换范围、力道、内勾和特效。
 ##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
+##             aerial         可选，共用空战参数。boost 为追身首击与空中连击后两段的补升速度，buffer 是预按秒数，
+##                            reach / depth 限制追身的横向距离和纵深偏差，stop 保留贴身距离，speed / duration 限制位移。
+##             styles 下 air_chain 可接两段空中普攻，写法同 air。非战士的 air_heavy 需先在空中发动攻击。
+## 攻击技能 air_form 属于单段 hover 招式，仅作用于空中施放。上钩写 reach_down / lift；飞行物写下倾斜率 slope，
+## 再配 fan（扇射斜率）、recoil / slam（反冲速度 / 击倒秒数）或 pierce（最多贯穿目标数）中的一组。
 ##             confirm        可选，开启地面技能末段命中取消。buffer 为可提前输入的动作秒数，dash 为松手仍可短冲的秒数。
 ##                            两项均须大于零且不超过 0.3 秒。关闭 recovery_cancel 或省略 confirm 则不开放。
 ##             recovery_cancel  可选(任务 68): 后摇取消的开关。true(不写时的默认)= 普攻 / 技能的动作过了取消点(cancel_from)之后按方向就走、双击就跑
@@ -38,7 +43,7 @@ extends RefCounted
 ##                                       也是后摇能用移动取消的最早时刻(任务 68)
 ##                         fx            可选(任务 44): 这一段的近身判定放出去的那一刻在人物身上放一次的特效(一段特效, 写法见下面"判定段的 fx")
 ##                         sound         可选(任务 44): 这一段放出去的时候放的音效(一段 sound); 不写 = audio.json 里 swing 那一段
-##             air         空中攻击的一段, 字段同上(接不了下一段; cancel_from 只管后摇取消, 不写是 to; anim 不写是 attack_air)
+##             air         空中攻击的一段, 字段同上(cancel_from 也管空中衔接, 不写是 to; anim 不写是 attack_air)
 ##             dash        可选, 冲刺 / 跑攻(和 DNF 一样: 地面上双击并按住左 / 右方向键 = 冲刺, 冲刺中按攻击键 = 跑攻, 见 Player);
 ##                         不写 = 人物不会冲刺。字段:
 ##                         speed         冲刺的速度是移速的几倍(> 0), 不写是 1.5
@@ -300,6 +305,7 @@ static var _start_sp := 0
 class Style:
 	var ground: Array[AttackDef] = []
 	var air: AttackDef
+	var air_chain: Array[AttackDef] = []
 	var air_heavy: AttackDef
 	var dash: AttackDef
 	var heavy: AttackDef
@@ -326,6 +332,7 @@ static var _combo_hold := 0.0
 ## 后摇取消(任务 68)开不开: 开着 = 普攻 / 技能的动作过了取消点之后按方向就走、双击就跑(见 Player._tick_recovery)
 static var _recovery_cancel := true
 static var _confirm := {}
+static var _aerial := {}
 ## 冲刺 / 跑攻(basic.dash): 有没有、速度是移速的几倍、双击的两下最多隔几秒、冲刺时循环的动画、跑攻的一段(没有按攻速 / 普攻加成算过)
 static var _has_dash := false
 static var _dash_speed := DEFAULT_DASH_SPEED
@@ -384,6 +391,7 @@ static func _reset() -> void:
 	_basic_air = null
 	_combo_hold = 0.0
 	_recovery_cancel = true
+	_aerial = {}
 	_confirm = {}
 	_has_dash = false
 	_basic_dash = null
@@ -667,7 +675,7 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 	var keys := COMMON_KEYS + ACTIVE_KEYS
 	match def.type:
 		SkillDef.Type.ATTACK:
-			keys += ["links", "drive", "aim_gain", "heat", "quench", "spend_sigil", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
+			keys += ["air_form", "links", "drive", "aim_gain", "heat", "quench", "spend_sigil", "magic", "lunge", "discharge", "weaves", "weave_bonus", "element", "hits", "range"]
 		SkillDef.Type.BUFF:
 			keys += ["time", "stats", "heal", "shield", "attack_element"]
 		SkillDef.Type.PASSIVE:
@@ -708,7 +716,11 @@ static func _parse_skill(raw: Dictionary, frames: SpriteFrames) -> SkillDef:
 		SkillDef.Type.ATTACK:
 			_parse_active(raw, def, where, frames)
 			def.elements = AttackDef.parse_elements(raw.get("element"), where, _fail)
+			var before_hits := errors.size()
 			_parse_attack(raw, def, where)
+			# 空中变招依赖已经解析好的基础判定。基础判定出错时沿用原报错和回退。
+			if raw.has("air_form") and errors.size() == before_hits:
+				def.air_form = _air_form(raw.air_form, def, where)
 			_parse_class_costs(raw, def, where)
 			if raw.has("drive"):
 				def.drive = _parse_drive(raw.drive, def, where + ".drive")
@@ -1105,7 +1117,7 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm", "aerial"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
@@ -1115,6 +1127,8 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_recovery_cancel = flag
 	else:
 		_fail("basic.recovery_cancel 只能是 true / false: '%s'" % str(flag))
+	if v.has("aerial"):
+		_parse_aerial(v.aerial)
 	if v.has("confirm"):
 		_parse_confirm(v.confirm)
 	var ground = v.get("ground", [])
@@ -1143,6 +1157,46 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 	_parse_dash(v.get("dash", null), frames)
 	_parse_styles(v.get("styles", {}), frames)
 
+## 追身按世界坐标移动，持续时间、预输入单位秒，速度与补挑速度为像素每秒，其余为像素。
+static func _air_numbers(raw: Variant, limits: Dictionary, where: String) -> Dictionary:
+	if not raw is Dictionary or raw.size() != limits.size() or not raw.has_all(limits.keys()):
+		_fail(where + " 参数缺项或出现未知字段")
+		return {}
+	for key: String in limits:
+		var value: Variant = raw[key]
+		if not (value is float or value is int) or not is_finite(value) or value <= 0 or value > limits[key]:
+			_fail(where + "." + key + " 须为范围内的正数")
+			return {}
+	return raw.duplicate()
+
+static func _parse_aerial(raw: Variant) -> void:
+	_aerial = _air_numbers(raw, {"buffer":0.3, "boost":800, "reach":900, "depth":135, "speed":3400, "stop":260, "duration":0.45}, "basic.aerial")
+	if not _aerial.is_empty() and _aerial.stop >= _aerial.reach:
+		_fail("basic.aerial.stop 需要小于追身距离")
+		_aerial = {}
+
+static func aerial() -> Dictionary:
+	ensure_loaded()
+	return _aerial
+
+static func _air_form(raw: Variant, def: SkillDef, where: String) -> Dictionary:
+	if not raw is Dictionary or def.air != SkillDef.AIR_HOVER or def.hits.size() != 1:
+		_fail(where + ".air_form 只支持单段滞空攻击")
+		return {}
+	var path := where + ".air_form"
+	var hit := def.hits[0]
+	if hit.kind == AttackDef.Kind.MELEE and hit.hook:
+		return _air_numbers(raw, {"reach_down":300, "lift":1400}, path)
+	if hit.kind == AttackDef.Kind.SHOT:
+		if raw.has("fan"):
+			return _air_numbers(raw, {"slope":1.5, "fan":0.5}, path)
+		if raw.has("recoil"):
+			return _air_numbers(raw, {"slope":1.5, "recoil":720, "slam":1.5}, path)
+		if raw.has("pierce") and ItemDB.whole_number(raw.pierce, 2):
+			return _air_numbers(raw, {"slope":1.5, "pierce":10}, path)
+	_fail(path + " 需要上钩、扇射、反冲或贯穿参数")
+	return {}
+
 static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 	_styles.clear()
 	if not rows is Dictionary:
@@ -1155,7 +1209,7 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 			continue
 		var before := errors.size()
 		var raw: Dictionary = rows[id]
-		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged", "axe"], where)
+		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged", "axe", "air_chain"], where)
 		var kit := Style.new()
 		var ground: Variant = raw.get("ground")
 		if not ground is Array or ground.is_empty():
@@ -1185,6 +1239,15 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 				move.land = true
 				move.plunge = true
 			kit.set(slot, move)
+		if raw.has("air_chain"):
+			if not raw.air_chain is Array or raw.air_chain.size() != 2:
+				_fail(where + ".air_chain 需要第二、三击")
+			else:
+				for step: Variant in raw.air_chain:
+					if step is Dictionary:
+						kit.air_chain.append(_parse_step(step, where + ".air_chain", DEFAULT_AIR_ANIM, frames))
+					else:
+						_fail(where + ".air_chain 的每一段须为招式对象")
 		if kit.finisher != null and (kit.heavy == null or kit.ground.size() < 2):
 			_fail(where + ".finisher 需要第二段与重击")
 		if kit.charged != null:
@@ -2462,6 +2525,15 @@ static func air_line(def: SkillDef) -> Array:
 		return []
 	if def.air == SkillDef.AIR_ONLY:
 		return [{"label": I18n.t("Only usable in the air"), "text": I18n.t("cannot be cast on the ground")}]
+	if not def.air_form.is_empty():
+		var text := I18n.t("Hover and hook foes upward")
+		if def.air_form.has("fan"):
+			text = I18n.t("Hover and fire a descending fan")
+		elif def.air_form.has("recoil"):
+			text = I18n.t("Recoil and spike foes down")
+		elif def.air_form.has("pierce"):
+			text = I18n.f("Dive through up to %d foes", [int(def.air_form.pierce)])
+		return [{"label": I18n.t("Aerial form"), "text": text}]
 	var how := I18n.t("falls as usual while casting")
 	if def.air == SkillDef.AIR_HOVER:
 		how = I18n.t("hangs in the air while casting")

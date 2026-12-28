@@ -151,6 +151,9 @@ static func destination(action: String) -> String:
 static func describe(row: Dictionary) -> Array:
 	var info: Dictionary = row.info
 	match row.kind:
+		"air":
+			var name := I18n.f("Air combo %d", [info.step]) if info.has("step") else I18n.t(info.action)
+			return [I18n.t("Air combat"), name, I18n.t(info.target) if info.target != "" else ""]
 		"cast": return [I18n.t("Action"), TrainingReport.title(info.key), ""]
 		"cancel":
 			var source := _skill(info.source)

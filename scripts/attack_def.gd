@@ -127,6 +127,9 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var spread := 0.0
 @export var returning := false
 @export var shot_speed := 0.0
+## 空中弹道每前进一像素降低多少高度。纵深斜率仍只由 spread 决定。
+@export var descent := 0.0
+@export var air_recoil := 0.0
 @export var range := 0.0
 @export var pierce := true
 ## 职业普攻。飞行物的命中上限和后续伤害百分比，0 个 = 原版按 pierce 判断。
