@@ -1,6 +1,6 @@
 class_name Monster
 extends Entity
-## Room 传入 hunt_dungeon，HuntDB 据此选择实际怪物掉落和定向猎物。禁用或覆盖掉落表时保留覆盖语义。
+## Room 传入 hunt_dungeon，HuntDB 据此选择实际怪物掉落和定向猎物。首领位额外按 BossTrophyDB 单独抽专属件，覆盖或禁用掉落表时全部跳过。
 ## 怪物 AI: 追踪玩家 -> 先在纵深上凑近(走到自己的招够得着玩家的受击圆为止, 见 _depth_reaches) -> 横向靠近 -> 出招(见 _pick_move)。
 ## 玩家不在附近时随机游走。勇士起，满足条件时改用现有弹道射击环境物件，目标与预警锁在同一点。
 ##
@@ -1249,6 +1249,9 @@ func _drop_rewards() -> void:
 		loot.append_array(DropDB.roll_hunt(def.id, job, rank, null, bonus))
 		if hunt_dungeon != "":
 			loot.append_array(HuntDB.roll(hunt_dungeon, job, rank, difficulty))
+			var trophy := BossTrophyDB.roll(hunt_dungeon, def.id, rank, difficulty.index if difficulty != null else 0)
+			if trophy != null:
+				loot.append(trophy)
 	var gained := CharacterDB.monster_exp(exp, level, player.level if player != null else level) if room_rewards.is_empty() else 0
 	if difficulty != null:
 		gained = roundi(gained * difficulty.exp)

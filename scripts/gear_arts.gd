@@ -1,5 +1,6 @@
 class_name GearArts
 extends RefCounted
+## 通用首领散件使用相同的施放记录，独立判断命中条件与冷却。
 ## 单件变招自由衔接。两种变招命中，返还先手冷却。魔法石独立记录任意两种攻击技能的命中。
 ## 充能只强化魔法石对应技能的一次出手。换装改变规则或离开房间时作废，不写入存档。
 ## 装备战技只由当前职业与完好装备推导，不写入存档。单件可混搭，全部部件同时在身才加套装战技。
@@ -9,6 +10,7 @@ extends RefCounted
 signal feedback(text: String)
 const COMBAT_STATS := ["rush_lift", "field_pull", "air_echo", "pack_cd", "field_size",
 	"shot_range", "air_mp", "link_mp", "stone_time", "rush_distance"]
+var trophies := TrophyArts.new()
 var _mods := {}
 const WINDOW := 5
 const ALTER_HINT := "Hit unshielded foes with two different altered skills within 5s to refund half the first cooldown."
@@ -61,7 +63,7 @@ func rebuild(inventory: Inventory, job: String, totals: Dictionary = {}) -> void
 	if stone != null and not stone.is_broken() and not stone.def.attune.is_empty() and JobDB.owns(job, stone.def.attune):
 		id = stone.def.id
 	var armor := HuntDB.outfit(inventory.set_counts())
-	if id != _stone or armor != _armor or moves != _moves or mods != _mods:
+	if trophies.rebuild(inventory) or id != _stone or armor != _armor or moves != _moves or mods != _mods:
 		clear_chain()
 		_mods = mods
 		_moves = moves
@@ -176,6 +178,7 @@ func variant(id: String) -> Dictionary:
 	return _moves.get(id, {})
 
 func clear_chain() -> void:
+	trophies.reset()
 	_generation += 1
 	_first = ""
 	_seed = ""
@@ -197,7 +200,7 @@ func can_link(move: AttackDef, target: String, player: Player) -> bool:
 	return (_moves.has(move.skill) and _moves.has(target)) or (finisher.get("skill") == target and charge_window(player) > 0.0)
 
 func prepare(move: AttackDef, player: Player) -> void:
-	if move.skill.is_empty() or move.branch or (_mods.is_empty() and finisher.is_empty() and not _moves.has(move.skill)):
+	if move.skill.is_empty() or move.branch or (trophies.equipped.is_empty() and _mods.is_empty() and finisher.is_empty() and not _moves.has(move.skill)):
 		return
 	if _room != player.arena:
 		clear_chain()
@@ -219,6 +222,7 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 	if mark.is_empty() or mark.generation != _generation or _room != player.arena or player.is_dead() or move.branch:
 		return
 	if target != null:
+		trophies.contact(player,move,target,airborne)
 		if not mark.used and not mark.impact.is_empty():
 			BuildMotion.impact(player, move, target.global_position, mark.impact)
 		if airborne and not mark.has("air_paid"):

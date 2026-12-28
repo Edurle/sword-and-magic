@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## 普通模式使用双列装备页。原画随职业切换，背包显示当前分类空位，悬停比较整套装备的数值加成。
-## 装备说明列出单件的变招与触发条件，套装效果单列。
+## 装备说明列出单件的变招与触发条件，套装效果单列。首领专属装备另标出产地。
 ## 开发模式保留旧布局；购买、穿脱、强化、拖放与快捷栏均使用同一份 Inventory。
 ## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品、
 ## 丢弃确认框。
@@ -710,7 +710,11 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	for child in _tt_extra.get_children():
 		_tt_extra.remove_child(child)
 		child.queue_free()
-	_tt_extra.visible = def != null and not extra.is_empty()
+	var source := BossTrophyDB.source(def.id) if def != null and def.type == ItemDef.Type.EQUIPMENT else ""
+	var dungeon := WorldDB.dungeon(source) if not source.is_empty() else null
+	_tt_extra.visible = def != null and (dungeon != null or not extra.is_empty())
+	if dungeon != null:
+		UiKit.label(I18n.f("Boss exclusive · %s", [I18n.t(dungeon.display_name)]), WardrobeTrim.LIGHT, 13, _tt_extra)
 	for line in extra:
 		UiKit.label(line, UiKit.TEXT, 13, _tt_extra)
 	if _comparison != null:

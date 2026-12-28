@@ -1,6 +1,6 @@
 class_name WorldMapUI
 extends CanvasLayer
-## 普通模式同时预览关卡猎物、精英和首领概率、区域补给与珍品。兑换只在已解锁关卡生效。
+## 普通模式将首领专属装备和当前难度的独立掉率列在猎物与补给上方。只有已解锁关卡的定向猎物可以兑换。
 ## 大地图(N): 世界地图 -> 大陆地图 -> 选地牢 -> 选难度 -> 进地牢(和 DNF 一样)。
 ## 左边那一块有两层(任务 47): **世界地图**上七个大陆围着城镇, 点一个大陆就放大成它的**大陆地图**——底是这个大陆的一张图, 上面摆着
 ## 每个地牢(大陆的一个区域)的一张图片; 左上角的「世界地图」回到世界地图。从城镇里通向某个大陆的门进来的, 直接开在那个大陆的大陆地图上。
@@ -21,7 +21,7 @@ extends CanvasLayer
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的几个标题 / 按钮由 retranslate() 在换语言的时候重写;
 ## 地图、难度块自己画字, 画的时候翻译。
 
-## 两层地图共用窗口。地牢图下方给掉落留两行，世界总览把整块空间留给地图。
+## 两层地图共用窗口。地牢图下方分行显示专属装备、普通掉落与定向猎物，世界总览把整块空间留给地图。
 const MAP_SIZE := Vector2(728.0, 420.0)
 ## 右边的面板多宽
 const SIDE_WIDTH := 392.0
@@ -48,6 +48,8 @@ var _chapter: Label
 var _shade: Control
 var _map: MapView
 var _loot: PanelContainer
+var _trophy_row: HBoxContainer
+var _trophy_slot: ItemSlot
 var _loot_row: HBoxContainer
 var _hunt_row: HBoxContainer
 var _redeem: Button
@@ -569,6 +571,13 @@ func _build_loot() -> PanelContainer:
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 5)
 	_loot.add_child(rows)
+	_trophy_row = HBoxContainer.new()
+	_trophy_row.add_theme_constant_override("separation", 12)
+	_trophy_row.mouse_filter = Control.MOUSE_FILTER_STOP
+	_trophy_row.mouse_entered.connect(_show_trophy_tip)
+	_trophy_row.mouse_exited.connect(_hide_loot_tip)
+	_trophy_row.draw.connect(_draw_trophy_row)
+	rows.add_child(_trophy_row)
 	rows.add_child(_loot_row)
 	_hunt_row = HBoxContainer.new()
 	_hunt_row.add_theme_constant_override("separation", 8)
@@ -578,6 +587,7 @@ func _build_loot() -> PanelContainer:
 
 func _refresh_loot() -> void:
 	_hide_loot_tip()
+	_refresh_trophy()
 	_refresh_hunt()
 	for child in _loot_row.get_children():
 		_loot_row.remove_child(child)
@@ -614,7 +624,51 @@ func _refresh_loot() -> void:
 			_loot_caption(title, I18n.f("Boss %d%%", [rate.boss]), WardrobeTrim.LIGHT)
 		var note := I18n.f("Normal %d%% · Elite %d%% · Boss %d%%", [rate.normal, rate.elite, rate.boss]) if _dungeon.elite_rooms > 0 else I18n.f("Normal %d%% · Boss %d%%", [rate.normal, rate.boss])
 		_hunt_item(piece, title, note, _loot_row)
-	_loot.visible = _loot_row.get_child_count() > 0 or _hunt_row.visible
+	_loot.visible = _trophy_row.visible or _loot_row.get_child_count() > 0 or _hunt_row.visible
+
+## 首领专属按实际关卡查，不能按多个首领共用的怪物模板查。整行共用一个悬停区。
+func _refresh_trophy() -> void:
+	_trophy_slot = null
+	for child in _trophy_row.get_children():
+		_trophy_row.remove_child(child)
+		child.queue_free()
+	_trophy_row.hide()
+	if _dungeon == null or _difficulty == null:
+		return
+	var id := BossTrophyDB.item_for(_dungeon.id)
+	if id.is_empty():
+		return
+	_trophy_slot = _loot_slot(id, _trophy_row)
+	_trophy_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var item := _trophy_slot.stack.def
+	var title := VBoxContainer.new()
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_theme_constant_override("separation", 0)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_trophy_row.add_child(title)
+	UiKit.label(I18n.t("Boss exclusive"), WardrobeTrim.LIGHT, 12, title)
+	UiKit.label(I18n.t(item.display_name), ItemDB.rarity_color(item.rarity).lightened(0.3), 14, title)
+	var effect := UiKit.label(I18n.t(item.desc), WardrobeTrim.TEXT, 13, _trophy_row)
+	effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	effect.max_lines_visible = 2
+	effect.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	UiKit.label(I18n.t(_difficulty.display_name), _difficulty.color.lightened(0.3), 13, _trophy_row)
+	UiKit.label("%d%%" % BossTrophyDB.chance(_difficulty.index), WardrobeTrim.LIGHT, 17, _trophy_row)
+	_trophy_row.show()
+
+func _draw_trophy_row() -> void:
+	var bounds := Rect2(-9, -3, _trophy_row.size.x + 17, _trophy_row.size.y + 5)
+	_trophy_row.draw_rect(bounds, Color(WardrobeTrim.GOLD, 0.09))
+	_trophy_row.draw_line(bounds.position, Vector2(bounds.position.x, bounds.end.y), WardrobeTrim.GOLD, 2)
+
+func _show_trophy_tip() -> void:
+	if items == null or _trophy_slot == null or not _trophy_slot.is_visible_in_tree():
+		return
+	_showing_loot_tip = true
+	var hint := I18n.f("%s · %d%%", [I18n.t(_difficulty.display_name), BossTrophyDB.chance(_difficulty.index)])
+	var stack := _trophy_slot.stack
+	items.show_item_tooltip(stack.def, hint, I18n.t("Base stats shown. Extra affixes vary."), stack, PackedStringArray(), true, layer)
 
 func _loot_caption(title: String, rule: String, tint: Color) -> void:
 	var caption := VBoxContainer.new()

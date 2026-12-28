@@ -468,3 +468,115 @@ Three volleys slow enemies for 2s. Move after the first.,每轮箭雨减速 2 �
 Apply Hot Rivet to each foe hit. Generates 5 Heat.,命中的敌人受到灼钉。升温 5 点。
 Leave four lightning strikes ahead. Gain one Light sigil.,前方定点雷击四次，获得一枚光纹章。
 Draw nearby enemies into a moving rift.,裂缝随身移动，不断牵引附近的敌人。
+Briarhook Bangle,绞藤腕扣
+Skill hit · delayed blast 18% ×2 + pull · 4s CD,技能命中 · 原地震爆 18% ×2，聚敌 · 冷却 4 秒
+Crimson Nectar,绯颚花蜜
+Skill kill · restore 4% HP · 5s CD,技能击杀 · 恢复 4% HP · 冷却 5 秒
+High Call,长唳翎肩
+Skill hits airborne foe · seek the target 26% ×2 + launch · 3s CD,技能命中浮空敌人 · 追踪轰击 26% ×2，挑飞 · 冷却 3 秒
+Mantis Shears,断钢双刃
+One skill hits two foes · twin cuts after 0.16s 32% ×2 · 3s CD,同次技能命中两个敌人 · 延迟 0.16 秒斩击并回斩 32% ×2 · 冷却 3 秒
+Prismtail Ring,棱尾折刺
+Skill hit at 300+ px · strike adjacent lanes 18% ×3 · 4s CD,技能命中 至少 300 像素外的目标 · 纵向夹击 18% ×3 · 冷却 4 秒
+Lament Tear,沉歌泪滴
+Two different skills hit in 5s · restore 6% MP · 5s CD,5 秒内两种技能先后命中 · 恢复 6% MP · 冷却 5 秒
+Rootwalkers,盘根缠足
+Skill hit within 200 px · pulse around you 16% ×3 + pull · 4s CD,技能命中 200 像素内目标 · 环身震荡 16% ×3，聚敌 · 冷却 4 秒
+Mire Idol,泥王宝像
+Every third skill to hit · delayed blast 22% ×3 + pull + launch · 5s CD,每三次施放命中 · 原地震爆 22% ×3，聚敌，挑飞 · 冷却 5 秒
+Ashen Pinion,烬羽臂环
+Skill hits airborne foe · forward wave 26% ×3 · 4s CD,技能命中浮空敌人 · 向前连爆 26% ×3 · 冷却 4 秒
+Cinder Rings,黑年轮
+Skill hit within 200 px · pulse around you 13% ×4 · 4s CD,技能命中 200 像素内目标 · 环身震荡 13% ×4 · 冷却 4 秒
+Foreman's Visor,铁面余威
+One skill hits two foes · block one physical hit within 2s · 9s CD,同次技能命中两个敌人 · 获得 2 秒抵挡一次物理攻击的盾 · 冷却 9 秒
+Caldera Shell,皲甲炉带
+Skill hit within 200 px · block one physical hit within 1s · 8s CD,技能命中 200 像素内目标 · 获得 1 秒抵挡一次物理攻击的盾 · 冷却 8 秒
+Anvil Signet,铁砧余震
+Skill hit · delayed blast 38% + launch · 4s CD,技能命中 · 原地震爆 38%，挑飞 · 冷却 4 秒
+Unseen Edge,无影暗刃
+Skill leaves foe at 1–50% HP · twin cuts after 0.24s 26% ×2 · 4s CD,技能命中后敌人存活且生命 ≤50% · 延迟 0.24 秒斩击并回斩 26% ×2 · 冷却 4 秒
+Boiling Wake,沸澜踏浪
+Skill hit at 300+ px · wave back to you 19% ×3 + pull · 3s CD,技能命中 至少 300 像素外的目标 · 向出手位置回荡 19% ×3，聚敌 · 冷却 3 秒
+Heart of Ignis,焰心圣盏
+Skill kill · arc to nearby foes 22% ×4 · 5s CD,技能击杀 · 向附近敌人跳跃 22% ×4 · 冷却 5 秒
+Brass Dynamo,铜髯蓄能
+Every third skill to hit · refund 24% of this cooldown · 4s CD,每三次施放命中 · 返还本技能 24% 冷却 · 冷却 4 秒
+Lodestone Fang,磁牙坠
+Skill hit at 300+ px · wave back to you 15% ×4 + pull · 4s CD,技能命中 至少 300 像素外的目标 · 向出手位置回荡 15% ×4，聚敌 · 冷却 4 秒
+Riven Wing,裂膜震翼
+Skill hit within 200 px · strike adjacent lanes 24% ×3 + launch · 5s CD,技能命中 200 像素内目标 · 纵向夹击 24% ×3，挑飞 · 冷却 5 秒
+Polarity Belt,夺锋磁极
+Two different skills hit in 5s · pulse around you 20% ×2 + pull · 4s CD,5 秒内两种技能先后命中 · 环身震荡 20% ×2，聚敌 · 冷却 4 秒
+Live Coil,主线圈
+Skill hit · arc to nearby foes 18% ×4 · 5s CD,技能命中 · 向附近敌人跳跃 18% ×4 · 冷却 5 秒
+Cable Spindle,缆母牵索
+One skill hits two foes · delayed blast 17% ×3 + pull · 4s CD,同次技能命中两个敌人 · 原地震爆 17% ×3，聚敌 · 冷却 4 秒
+Spark Steps,火花踏板
+Every third skill to hit · forward wave 23% ×3 + launch · 4s CD,每三次施放命中 · 向前连爆 23% ×3，挑飞 · 冷却 4 秒
+First Thunder,雏雷鸣珠
+Skill hits airborne foe · arc to nearby foes 28% ×3 · 4s CD,技能命中浮空敌人 · 向附近敌人跳跃 28% ×3 · 冷却 4 秒
+Rimefang Cuff,凛牙追踪
+Skill leaves foe at 1–50% HP · seek the target 23% ×3 · 4s CD,技能命中后敌人存活且生命 ≤50% · 追踪轰击 23% ×3 · 冷却 4 秒
+Overseer's Pick,老监工冰镐
+One skill hits two foes · refund 18% of this cooldown · 5s CD,同次技能命中两个敌人 · 返还本技能 18% 冷却 · 冷却 5 秒
+Icebreaker Bow,破冰者舰首
+Skill hit · forward wave 16% ×3 + launch · 4s CD,技能命中 · 向前连爆 16% ×3，挑飞 · 冷却 4 秒
+Hall of Mirrors,万镜银带
+One skill hits two foes · replay at 42% power after 0.62s · 6s CD,同次技能命中两个敌人 · 延迟 0.62 秒以 42% 伤害重演命中段 · 冷却 6 秒
+Crownless Vow,无首誓戒
+Skill kill · block one physical hit within 3s · 9s CD,技能击杀 · 获得 3 秒抵挡一次物理攻击的盾 · 冷却 9 秒
+Frostwing Star,霜翼星坠
+Skill hit at 300+ px · delayed blast 38% + launch · 4s CD,技能命中 至少 300 像素外的目标 · 原地震爆 38%，挑飞 · 冷却 4 秒
+Ivory March,骨母行军
+Skill kill · forward wave 28% ×3 + launch · 3s CD,技能击杀 · 向前连爆 28% ×3，挑飞 · 冷却 3 秒
+Aurora Shard,虹极雪晶
+Two different skills hit in 5s · strike adjacent lanes 21% ×3 + pull · 4s CD,5 秒内两种技能先后命中 · 纵向夹击 21% ×3，聚敌 · 冷却 4 秒
+Skyhook,钩手索环
+Skill hit · wave back to you 14% ×3 + pull · 4s CD,技能命中 · 向出手位置回荡 14% ×3，聚敌 · 冷却 4 秒
+Last Toll,守钟余响
+Every third skill to hit · pulse around you 28% ×2 + launch · 5s CD,每三次施放命中 · 环身震荡 28% ×2，挑飞 · 冷却 5 秒
+Hollow Talon,空爪飞肩
+Skill hit within 200 px · delayed blast 26% + launch · 3s CD,技能命中 200 像素内目标 · 原地震爆 26%，挑飞 · 冷却 3 秒
+Inverted Axis,倒悬天轴
+Skill hits airborne foe · refund 16% of this cooldown · 5s CD,技能命中浮空敌人 · 返还本技能 16% 冷却 · 冷却 5 秒
+Skyfall Vessel,倾壶天瀑
+One skill hits two foes · strike adjacent lanes 23% ×3 + pull · 4s CD,同次技能命中两个敌人 · 纵向夹击 23% ×3，聚敌 · 冷却 4 秒
+Cloud Stitch,云绣花结
+Two different skills hit in 5s · restore 3% HP · 7s CD,5 秒内两种技能先后命中 · 恢复 3% HP · 冷却 7 秒
+Eye of the Gale,璇玑风眼
+Every third skill to hit · pulse around you 16% ×4 + pull · 4s CD,每三次施放命中 · 环身震荡 16% ×4，聚敌 · 冷却 4 秒
+Sunset Pinion,焚翎流火
+Skill hits airborne foe · replay at 48% power after 0.46s · 5s CD,技能命中浮空敌人 · 延迟 0.46 秒以 48% 伤害重演命中段 · 冷却 5 秒
+Sentinel Eye,柩卫邪瞳
+Skill hit at 300+ px · seek the target 23% ×2 + pull · 4s CD,技能命中 至少 300 像素外的目标 · 追踪轰击 23% ×2，聚敌 · 冷却 4 秒
+Caustic Tear,蚀鳞泪
+Skill leaves foe at 1–50% HP · delayed blast 16% ×4 + pull · 5s CD,技能命中后敌人存活且生命 ≤50% · 原地震爆 16% ×4，聚敌 · 冷却 5 秒
+Pale Hunt,白喉追猎
+Two different skills hit in 5s · seek the target 19% ×3 · 4s CD,5 秒内两种技能先后命中 · 追踪轰击 19% ×3 · 冷却 4 秒
+Prismback Belt,折光棱带
+Every third skill to hit · strike adjacent lanes 22% ×3 + launch · 4s CD,每三次施放命中 · 纵向夹击 22% ×3，挑飞 · 冷却 4 秒
+Soul Tithe,献祭者魂戒
+Skill leaves foe at 1–50% HP · restore 4% HP · 8s CD,技能命中后敌人存活且生命 ≤50% · 恢复 4% HP · 冷却 8 秒
+Cindertail Fang,烬尾灼牙
+Skill hit within 200 px · wave back to you 24% ×2 + launch · 4s CD,技能命中 200 像素内目标 · 向出手位置回荡 24% ×2，挑飞 · 冷却 4 秒
+Buried Footsteps,听渊潜步
+Skill kill · pulse around you 28% ×2 + launch · 3s CD,技能击杀 · 环身震荡 28% ×2，挑飞 · 冷却 3 秒
+Soul Lock,缝合者魂锁
+Skill leaves foe at 1–50% HP · arc to nearby foes 27% ×3 + pull · 5s CD,技能命中后敌人存活且生命 ≤50% · 向附近敌人跳跃 27% ×3，聚敌 · 冷却 5 秒
+City Eater Cuff,吞城沙漏
+Every third skill to hit · delayed blast 67% + pull · 4s CD,每三次施放命中 · 原地震爆 67%，聚敌 · 冷却 4 秒
+Deadlight Fang,死光龙牙
+Skill hit at 300+ px · forward wave 19% ×4 · 4s CD,技能命中 至少 300 像素外的目标 · 向前连爆 19% ×4 · 冷却 4 秒
+Saltclaw,渴甲合钳
+One skill hits two foes · strike adjacent lanes 32% ×2 + pull · 3s CD,同次技能命中两个敌人 · 纵向夹击 32% ×2，聚敌 · 冷却 3 秒
+Carved Horizon,风琢之门
+Two different skills hit in 5s · wave back to you 23% ×3 + launch · 4s CD,5 秒内两种技能先后命中 · 向出手位置回荡 23% ×3，挑飞 · 冷却 4 秒
+Fox Afterimage,沙狐双月
+Skill hit · twin cuts after 0.42s 21% ×2 · 3s CD,技能命中 · 延迟 0.42 秒斩击并回斩 21% ×2 · 冷却 3 秒
+Eclipse Dial,蚀冠日晷
+Two different skills hit in 5s · stand in the sundial for double cooldown recovery for 2s · 10s CD,5 秒内两种技能先后命中 · 生成 2 秒日晷，盘内技能冷却恢复翻倍 · 冷却 10 秒
+Mirage Steps,蜃影流靴
+Every third skill to hit · replay at 52% power after 0.75s · 6s CD,每三次施放命中 · 延迟 0.75 秒以 52% 伤害重演命中段 · 冷却 6 秒
+First Reflection,初触者残镜
+Two different skills hit in 5s · replay at 55% power after 0.58s · 6s CD,5 秒内两种技能先后命中 · 延迟 0.58 秒以 55% 伤害重演命中段 · 冷却 6 秒

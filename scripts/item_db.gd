@@ -12,7 +12,7 @@ extends RefCounted
 ##       {"id": "iron_sword", "name": "Iron Sword", "type": "equipment", "slot": "weapon", "level": 1, "rarity": "uncommon",
 ##        "icon": "res://assets/icons/iron_sword.png", "stats": {"atk": 22, "attack_speed": 5},
 ##        "desc": "...", "price": 120}
-##     icon 可选(任务 44 起不写也行): 图标。不写的时候要从掉落图上裁: 见下面的 drop / icon_crop
+##     icon 可选(任务 44 起不写也行): 图标路径，可加 #atlas=x,y,宽,高 指定图集区域。不写的时候要从掉落图上裁: 见下面的 drop / icon_crop
 ##     drop 可选: 掉落图——掉在地上 / 扔在地上摆的那张图(底边对着脚底; 按文件的尺寸画, 要缩放写成 {"image": 路径, "scale": 倍数},
 ##            写法见 Art 的文件头); 不写 = 地上摆的还是图标。
 ##            写了它、没写 icon 的, 图标从它上面来: icon_crop [x, y, 宽, 高] 裁一块, 不写整张, 缩到一格(ItemSlot.SIZE)见方(Art.icon)
@@ -521,7 +521,7 @@ static func _parse_item(raw: Dictionary, set_ids: Dictionary = {}) -> void:
 		def.icon = Art.icon_key(def.drop, def.icon_crop)   # 没写图标: 从掉落图上裁
 	if def.icon.contains("#"):
 		if Art.icon(def.icon) == null:
-			_fail("%s: 从掉落图上裁不出图标: '%s'" % [where, def.icon])
+			_fail("%s: 裁不出图标: '%s'" % [where, def.icon])
 	elif def.icon == "" or not ResourceLoader.exists(def.icon):
 		_fail("%s: 图标不存在: '%s'" % [where, def.icon])
 	var type_index := TYPE_IDS.find(str(raw.get("type", "")))

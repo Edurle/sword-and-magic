@@ -1,6 +1,6 @@
 class_name Game
 extends Node2D
-## 通关后可以从结算面板收取当前首领房的实际掉落实例，排除玩家丢弃物及已收取的物品。
+## 通关后可以从结算面板收取当前首领房的实际掉落实例，排除玩家丢弃物及已收取的物品。定向奖励之后优先收取首领专属散件。
 ## 游戏流程: 城镇 <-> 地牢, 以及在大地图上选地牢 / 难度。
 ## 玩家、镜头和当前所在的地点都挂在本节点下面; 切换地点时黑屏, 把旧的地点整个换掉。
 ##
@@ -797,10 +797,12 @@ func boss_spoils() -> Array[GroundDrop]:
 			pending.append(pile)
 	return pending
 
-## 背包只剩一格时，先收定向装备和纹章，再收职业战利品，其余按稀有度。
+## 背包只剩一格时，先收定向装备和纹章，再收首领专属散件与职业战利品，其余按稀有度。
 static func _priority(item: ItemDef) -> int:
 	if HuntDB.price(item.id) > 0 or item.id == HuntDB.SEAL:
 		return 100
+	if not BossTrophyDB.source(item.id).is_empty():
+		return 90
 	if item.attune != "":
 		return 50
 	return ItemDB.rarity_rank(item.rarity)

@@ -1991,7 +1991,8 @@ func _test_drops_config() -> void:
 		var def := ItemDB.item(id)
 		if def.type == ItemDef.Type.EQUIPMENT:
 			gear_ok = gear_ok and def.level >= 1
-			max_level = maxi(max_level, def.level)
+			if def.monster_drop:
+				max_level = maxi(max_level, def.level)
 	_check(gear_ok and not ItemDB.item("novice_medal").monster_drop, "DROP CONFIG: every piece of gear has a level; the title is not dropped by monsters")
 	# 等级窗口: 每个地牢等级都有一池等级相近的装备, 而且每一档稀有度都有货
 	var window := DropDB.level_window()
@@ -3249,7 +3250,7 @@ func _test_wardrobe() -> void:
 	for id in ItemDB.ids():
 		var item := ItemDB.item(id)
 		var icon := RealmArt.item_icon(item)
-		if item.icon.contains("#"):
+		if not item.drop.is_empty() and item.icon.contains("#"):
 			complete = complete and icon != null and icon == UiKit.icon(item.icon)
 			continue
 		var piece := icon as AtlasTexture

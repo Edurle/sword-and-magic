@@ -1,6 +1,6 @@
 class_name QuestRoute
 extends RefCounted
-## 收集委托按本区真实掉落和当前职业的定向奖励推荐房间。
+## 收集委托按本区真实掉落、首领专属件和当前职业的定向奖励推荐房间。
 ## 当前委托的下一站。只读任务日志、实际出怪与掉落表和城镇出口。
 ## 指定通关地牢始终精确定位。其余地点只是建议，不给玩家改追踪、解锁或传送。
 
@@ -98,7 +98,7 @@ static func matches(g: QuestGoal, d: GameData.DungeonDef, job := "") -> bool:
 				var info := HuntDB.room_info(d.id)
 				if not info.is_empty() and g.id in [HuntDB.SEAL, info.supply, info.relic, HuntDB.target(d.id, job)]:
 					return true
-				if g.id in DropDB.trophies(d.boss, job) or g.id == DropDB.trophy_material(d.boss):
+				if g.id == BossTrophyDB.item_for(d.id) or g.id in DropDB.trophies(d.boss, job) or g.id == DropDB.trophy_material(d.boss):
 					return true
 			if _source(g, d.boss, Monster.Rank.BOSS, d.id):
 				return true

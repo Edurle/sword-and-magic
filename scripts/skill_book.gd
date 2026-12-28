@@ -20,7 +20,7 @@ extends RefCounted
 ##   - 冷却缩减 / 冷却恢复速度(任务 67, 和 DNF 一样): 技能表里的冷却乘一个倍率(cooldown_scale, 人物的属性合出来的, 见 cooldown_scale_of)——
 ##     冷却缩减乘 (1 - 缩减%), 冷却恢复速度再除以 (1 + 速度%), 两种算在同一个上限里(配置里 70%)。出手那一刻取一次: 冷却中换了装备 / 增益到期,
 ##     正在走的冷却不变。重置冷却的道具 / 技能也走这里(reset_cooldowns / reset_cooldowns_except)
-##   - 荒芜日晷的局部加速只推进当下的冷却计时，不改技能总时长、装备倍率和其他战斗时钟。
+##   - 荒芜与装备日晷共用每帧一次的加速上限，局部加速只推进当下的冷却计时，不改技能总时长、装备倍率和其他战斗时钟。
 ##   - 任何改动都发 changed
 ## 存档(SaveDB): to_save 把 SP / 每个技能的等级 / 技能栏 / 重置过几次 / 锁了指令的技能拼成一段数据, apply_save 套回来。冷却不存
 
@@ -40,6 +40,7 @@ var hotbar: PackedStringArray = []
 ## 技能 id -> 这一下的冷却 {"start": 哪一帧开始走的(帧数, 见 _now), "total": 一共多长(秒, 冷却缩减算进来的; 技能栏的遮罩按它算)}。
 ## 走完了的条目留着(读到 0 就是好了), 清空 / 重置 / 读档的时候才整个没了
 var _cooldowns: Dictionary = {}
+var _extra_frame := -1
 ## 冷却时间的倍率: 1 = 技能表里的冷却。人物的属性变了的时候 Player._refresh_stats 设(见 cooldown_scale_of); 出手那一刻取一次
 var cooldown_scale := 1.0
 ## 这个角色重置过几次技能: 下一次重置的花费按它算(见 reset_all / SkillDB.reset_cost)
@@ -381,6 +382,10 @@ func reset_cooldowns_except(keep: String) -> int:
 ## 游戏时间: 第几个物理帧(整数, 存成 float)。按物理帧数算, 无头运行和固定帧率下结果也一样。
 ## 荒芜日晷：在盘内每推进一帧，已有冷却额外走一帧。总时长和新技能的倍率不变。
 func advance_cooldowns_frame() -> void:
+	var now := Engine.get_physics_frames()
+	if _extra_frame == now:
+		return
+	_extra_frame = now
 	for id: String in _cooldowns:
 		if cooldown_left(id) > 0.0:
 			_cooldowns[id]["start"] = float(_cooldowns[id]["start"]) - 1.0

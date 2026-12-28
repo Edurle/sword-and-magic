@@ -106,7 +106,7 @@ static func icon_key(path: String, crop := Rect2()) -> String:
 	return path + "#"
 
 ## 道具 / 技能图标的纹理(物品栏的格子、地上的物品、技能栏共用): 普通的路径 = 那张图;
-## 带 # 的键(icon_key)= 掉落图上裁一块、最长的一边缩到 ICON_SIZE(裁不出来是 null)
+## #atlas=x,y,宽,高 直接共用图集纹理。其余带 # 的键(icon_key)= 掉落图上裁一块、最长的一边缩到 ICON_SIZE(裁不出来是 null)
 static func icon(path: String) -> Texture2D:
 	if not path.contains("#"):
 		return texture(path)
@@ -120,6 +120,19 @@ static func _crop_icon(key: String) -> Texture2D:
 	var tex := texture(parts[0])
 	if tex == null:
 		return null
+	if parts.size() == 2 and parts[1].begins_with("atlas="):
+		var coords := parts[1].trim_prefix("atlas=").split(",")
+		for value in coords:
+			if not value.is_valid_int():
+				return null
+		var region = _rect(Array(parts[1].trim_prefix("atlas=").split_floats(",")))
+		if region == null or not (region as Rect2).has_area() or not Rect2(Vector2.ZERO, tex.get_size()).encloses(region):
+			return null
+		var piece := AtlasTexture.new()
+		piece.atlas = tex
+		piece.region = region
+		piece.filter_clip = true
+		return piece
 	var img: Image = tex.get_image()
 	if img == null:
 		return null
