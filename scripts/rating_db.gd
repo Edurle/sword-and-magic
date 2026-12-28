@@ -1,6 +1,6 @@
 class_name RatingDB
 extends RefCounted
-## data/combat_rating.json 只定义战斗评价。等级门槛、各项上限、重复折算百分比和连攻里程碑按整数读取。
+## data/combat_rating.json 定义评价和挑战目标。challenges 里指定反击和追击的命中次数（1 至 99）。等级门槛、各项上限、重复折算百分比和连攻里程碑按整数读取。
 ## 每次独立起手首次命中才延续连攻。interval 为两次命中之间允许的秒数，chain 为 [出手数, 累计分]。
 const PATH := "res://data/combat_rating.json"
 const RANKS := ["D","C","B","A","S","SS","SSS"]
@@ -31,13 +31,18 @@ static func _parse(raw: Variant) -> void:
 	_rules = raw.duplicate(true)
 
 static func _validate(raw: Variant) -> String:
-	var keys := ["levels","limit","repeat","interval","chain","weights"]
+	var keys := ["challenges","levels","limit","repeat","interval","chain","weights"]
 	if not raw is Dictionary or raw.size() != keys.size() or not raw.has_all(keys):
 		return "评分字段缺失或存在未知项"
 	if not ItemDB.whole_number(raw.limit,20) or raw.limit > 30 or not (raw.interval is float or raw.interval is int) or not is_finite(raw.interval) or raw.interval <= 0 or raw.interval > 5:
 		return "单项上限或连攻间隔无效"
 	if not raw.levels is Array or raw.levels.size() != RANKS.size() or raw.levels[0] != 0 or raw.levels.back() != 100:
 		return "评级门槛须从 0 到 100"
+	if not raw.challenges is Dictionary or raw.challenges.size() != 2:
+		return "挑战目标缺失或多余"
+	for key: String in ["riposte","opening"]:
+		if not ItemDB.whole_number(raw.challenges.get(key),1) or raw.challenges[key] > 99:
+			return "挑战次数必须在 1 至 99 之间"
 	var last := -1
 	for n: Variant in raw.levels:
 		if not ItemDB.whole_number(n,0) or n <= last:

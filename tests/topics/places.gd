@@ -3222,16 +3222,20 @@ func _test_unlock() -> void:
 	# --- 存档: 开没开不用多存(等级和通关记录本来就在存档里); 读档回来开着的还开着, 也不算"刚开的"(不飘字)
 	player.level = lift
 	game.cleared = {feeder.id: 1}
+	# 同步上面模拟的通关范围，只保留实际重打过的前置关卡成绩。解锁仍只看 cleared 和等级。
+	var achieved := game.records.best(feeder.id,normal)
+	game.records.apply_save({feeder.id:{normal.id:achieved}})
 	game.save_game()
 	var keys: Array = game.progress().keys()
 	keys.sort()
-	_check(keys == ["cleared", "created", "player", "saved", "version"], "UNLOCK SAVE: the save holds nothing extra for unlocks (the level and the clear record already say it)  %s" % str(keys))
+	_check(not achieved.is_empty() and keys == ["cleared", "created", "player", "records", "saved", "version"],
+		"UNLOCK SAVE: performance records are independent, no extra unlock flags  %s" % str(keys))
 	await _drop(main)
 	main = await _spawn_saved()
 	game = _game(main)
 	player = _player(main)
 	await _step(3)
-	var restored := player.level == lift and game.cleared_rank(feeder.id) == 1
+	var restored := player.level == lift and game.cleared_rank(feeder.id) == 1 and game.records.best(feeder.id,normal) == achieved
 	for a in areas:
 		restored = restored and game.area_unlocked(a) == _conditions_met([a.unlock], lift, {feeder.id: 1})
 		for d in a.dungeons:

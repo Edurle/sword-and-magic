@@ -53,6 +53,10 @@ var _choose: Button
 var _town: Button
 var _chapter: ChapterPlaque
 var _rating: RatingPlaque
+## 标题右侧在战利品和本趟纪录之间切换。原有拾取、路线和再战仍使用同一份 RunLog。
+var _overview: VBoxContainer
+var _review: Button
+var _records: RecordBoard
 var _route: Button
 var _hint: Label
 ## 正显示着的那一份记录
@@ -76,9 +80,27 @@ func _ready() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	_window.add_child(box)
-	_title = UiKit.label(I18n.t("DUNGEON CLEAR"), UiKit.KEY, 18, box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	_title = UiKit.label(I18n.t("DUNGEON CLEAR"), UiKit.KEY, 18, head)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not Game.dev_mode:
+		_review = UiKit.button("")
+		_review.add_theme_font_size_override("font_size",14)
+		WardrobeTrim.button(_review)
+		_review.add_theme_color_override("font_color",QuestChart.SEA)
+		_review.pressed.connect(_toggle_review)
+		head.add_child(_review)
 	_title.mouse_filter = Control.MOUSE_FILTER_STOP   # 标题是把结算画面拖走的把手: 接鼠标
 	_sub = UiKit.label("", UiKit.HINT, 12, box)
+	var frame := box
+	if not Game.dev_mode:
+		_records = RecordBoard.new()
+		frame.add_child(_records)
+		_overview = VBoxContainer.new()
+		_overview.add_theme_constant_override("separation",6)
+		frame.add_child(_overview)
+		box = _overview
 
 	if not Game.dev_mode:
 		_rating = RatingPlaque.new()
@@ -136,7 +158,7 @@ func _ready() -> void:
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
-	box.add_child(buttons)
+	frame.add_child(buttons)
 	_retry = UiKit.button(_retry_text())
 	_retry.pressed.connect(_on_retry)
 	buttons.add_child(_retry)
@@ -150,7 +172,7 @@ func _ready() -> void:
 		WardrobeTrim.panel(_window)
 		for button: Button in [_retry, _choose, _town]:
 			WardrobeTrim.button(button, true)
-	_hint = UiKit.label(_hint_text(), UiKit.HINT, 11, box)
+	_hint = UiKit.label(_hint_text(), UiKit.HINT, 11, frame)
 	UiWindow.attach(self, _window, _title, "results")
 
 ## 接上游戏流程(main.gd 调): 通关了弹出结算画面; 这一趟的记录换了一份、开始切换地点时收起来
@@ -178,6 +200,9 @@ func _on_run_changed(run: RunLog) -> void:
 func show_results(run: RunLog) -> void:
 	_listen(false)
 	_run = run
+	if _records != null:
+		_records.hide()
+		_overview.show()
 	_left_behind = false
 	var dungeon := game.place as Dungeon
 	if _pending != null and dungeon != null and not dungeon.room_entered.is_connected(_room_changed):
@@ -260,11 +285,31 @@ func hint_text() -> String:
 	return _hint.text
 
 # ---------------------------------------------------------------- 刷新
+func _toggle_review() -> void:
+	_records.visible = not _records.visible
+	_overview.visible = not _records.visible
+	_refresh()
+
+func _summary() -> String:
+	if _records.visible:
+		return I18n.t("Back to loot")
+	var count := 0
+	for key: String in PersonalRecords.STATS:
+		if PersonalRecords.delta(_run,key) > 0:
+			count += 1
+	var title := I18n.t("First record") if _run.previous.is_empty() else I18n.t("Personal records")
+	if count > 0:
+		title = I18n.f("New best ×%d",[count])
+	return title+"    ·    "+I18n.f("Challenges  %d/%d",[_run.medals.size(),PersonalRecords.FEATS.size()])+"   ›"
+
 ## 记录变了: 按它重写一遍(只在开着的时候)
 func _refresh() -> void:
 	if _run == null or not _window.visible or game == null or _collecting:
 		return
 	if _chapter != null:
+		_review.visible = not _run.result.is_empty()
+		_review.text = _summary()
+		_records.review(_run)
 		_rating.visible = _run.rating.started()
 		_rating.show_card(_run.rating)
 		_chapter.results(_run, game)

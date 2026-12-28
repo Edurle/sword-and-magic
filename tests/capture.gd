@@ -21,6 +21,7 @@ extends "res://tests/capture_base.gd"
 ## --part=sky_rites 拍苍穹大陆八场首领的预警、应对和反击（175，27 张）。
 ## --part=abyss_rites 拍深渊大陆八场首领的预警、应对和反击（176，27 张）。
 ## --part=terra_rites 拍荒芜大陆八场首领的预警、应对和反击（177，27 张）。
+## --part=records 个人纪录、挑战追踪与通关对比（191，13 张）。
 ## --part=rating 战斗评级、训练对比与通关复盘（190，12 张）。
 ## --part=counterplay 打断、精准破招和截弹（189，11 张）。
 ## --part=attack_tells 普攻、变速、连续、破防、抓取、场地和箭矢预警（188，12 张）。
@@ -456,6 +457,7 @@ const PARTS: Dictionary = {
 	"cancel_flow": "_capture_cancel_flow",
 	"air_combat": "_capture_air_combat",
 	"rating": "_capture_rating",
+	"records": "_capture_records",
 	"counterplay": "_capture_counterplay",
 	"attack_tells": "_capture_attack_tells",
 	"active_defense": "_capture_active_defense",
@@ -655,6 +657,7 @@ func _run() -> void:
 	await _run_group("_capture_air_combat")
 	await _run_group("_capture_active_defense")
 	await _run_group("_capture_rating")
+	await _run_group("_capture_records")
 	await _run_group("_capture_counterplay")
 	await _run_group("_capture_attack_tells")
 	await _run_group("_capture_squad")

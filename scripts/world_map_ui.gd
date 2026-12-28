@@ -72,6 +72,9 @@ var _opened_count := 0
 var _clear_count := 0
 var _region_note: Label
 var _detail: VBoxContainer
+## 地图左侧临时切换为当前关卡的挑战，仍可在右侧切换难度和出发。
+var _records: RecordBoard
+var _challenge: Button
 var _vista: Control
 var _record: Label
 var _boss: Label
@@ -176,6 +179,19 @@ func _ready() -> void:
 	body.add_child(_build_side())
 	_body = body
 	if _task != null:
+		_records = RecordBoard.new()
+		_map.add_child(_records)
+		_records.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_records.chosen.connect(_track_goal)
+		_records.closed.connect(_toggle_records)
+		_challenge = UiKit.button("")
+		_vista.add_child(_challenge)
+		_challenge.position = Vector2(14,12)
+		_challenge.custom_minimum_size = Vector2(160,33)
+		WardrobeTrim.button(_challenge)
+		_challenge.add_theme_color_override("font_color",QuestChart.SEA)
+		_challenge.pressed.connect(_toggle_records)
+		_challenge.hide()
 		_chart = QuestChart.new()
 		_chart.hide()
 		box.add_child(_chart)
@@ -219,7 +235,9 @@ func _process(delta: float) -> void:
 ## 这个节点在场景树里排在最后, 所以 _unhandled_input 它最先收到: 开着的时候别的键都到不了别的窗口和 Game
 func _unhandled_input(event: InputEvent) -> void:
 	if _shade.visible:
-		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_world_map"):
+		if event.is_action_pressed("ui_cancel") and _records != null and _records.is_visible_in_tree():
+			_toggle_records()
+		elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_world_map"):
 			close()
 		# 切换语言(F2)不拦: 留给 main.gd, 它换了语言之后这里会 retranslate。看的是"是不是换语言的键", 不看事件的类型
 		# (真的按键是 InputEventKey: 按类型拦的话 F2 到不了 main.gd; 测试里 _press 发的是 InputEventAction, 测不出来)
@@ -275,6 +293,8 @@ func _locate() -> void:
 		_refresh()
 
 func _show_districts() -> void:
+	if _records != null:
+		_records.hide()
 	if game.guide == null or game.guide.district == null:
 		return
 	_body.hide()
@@ -346,6 +366,8 @@ func district_button() -> Button:
 
 ## 关掉大地图, 人物恢复控制
 func close() -> void:
+	if _records != null:
+		_records.hide()
 	_shade.visible = false
 	if game != null:
 		game.close_world_map()
@@ -407,6 +429,8 @@ func _select_area(a: GameData.AreaDef, keep: bool) -> void:
 
 ## 放大到大陆 a 的大陆地图; null = 回到世界地图。放大着哪个大陆记着(关了再开还看着它), 选中的地牢不动
 func _zoom(a: GameData.AreaDef) -> void:
+	if _records != null:
+		_records.hide()
 	_zoomed = a
 	_map.focus = a
 	_map.clear_hover()
@@ -493,6 +517,32 @@ func _preview_area(hover: GameData.AreaDef) -> void:
 	if _opened_count == 0 and total > 0:
 		_region_note.text = _lock_text(game.unlock_state(_preview.dungeons[0]))
 
+func _toggle_records() -> void:
+	_records.visible = not _records.visible
+	_map.clear_hover()
+	_refresh_records()
+
+func _track_goal(key: String) -> void:
+	if _enter.disabled or not _records.visible:
+		return
+	game.records.toggle(_dungeon.id,_difficulty,key)
+	_refresh_records()
+
+func _refresh_records() -> void:
+	if _records == null:
+		return
+	_challenge.visible = not _enter.disabled and not _records.visible
+	if _enter.disabled:
+		_records.hide()
+		return
+	var tracked := game.records.tracked(_dungeon.id,_difficulty)
+	var best := game.records.best(_dungeon.id,_difficulty)
+	_records.preview(best,tracked,_difficulty)
+	var marks: Dictionary = best.get("medals",{})
+	_challenge.text = I18n.f("Records  ·  %d/%d",[marks.size(),PersonalRecords.FEATS.size()])
+	if tracked != "":
+		_challenge.text = I18n.f("Goal  ·  %s",[I18n.t(PersonalRecords.TITLES[tracked])])
+
 func _refresh() -> void:
 	var overview := _zoomed == null
 	if _chart == null:
@@ -536,6 +586,7 @@ func _refresh() -> void:
 			_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.boss_hp), _mult(_difficulty.damage)])
 	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s      gold x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops), _mult(_difficulty.gold)]) if ok else ""
 	_enter.disabled = overview or locked or not ok or not game.is_unlocked(_dungeon, _difficulty)
+	_refresh_records()
 	if _status_time <= 0.0:
 		_set_status(_default_status())
 	for c: DifficultyChip in _chips:

@@ -25,7 +25,8 @@ extends RefCounted
 ##               "quests": {"active": {任务 id: {"since": [每个目标接的时候它看的计数是多少], "tracked": 追踪没}},
 ##                          "done": {任务 id: 完成过几次}, "day": {任务 id: 每日任务最近一次完成是在哪个重置日},
 ##                          "counters": {计数的键(QuestGoal.key): 一共多少次}, "achieved": [达成了的成就的 id]}},   # 版本 4 加的(见 QuestLog)
-##    "cleared": {地牢 id: 连续通关到第几档}}
+##    "cleared": {地牢 id: 连续通关到第几档},
+##    "records"?: {地牢 id: {难度 id: {clears, time, score, combo, medals}}}}
 ##
 ## 规则:
 ##   - 写: 先写临时文件再改名, 写到一半断了(断电 / 被杀)上一份存档还在
@@ -46,7 +47,8 @@ extends RefCounted
 ##   4 -> 5  人物多了名字 / 职业 / 特性, 技能多了锁了指令的: 4 版没写, 缺的都是默认值
 ##   5 -> 6  装备多了随机词条(任务 85): 5 版没写, 缺的就是不带词条(红字是任务 84 加的, 那时没升版本, 缺的同样是默认值)
 ##   6 -> 7  物品栏可选 imprints 收录列表，装备可选 imprint_effect / imprint_trigger 来源 id。
-const VERSION := 7
+##   7 -> 8  增加可选个人纪录。旧档没有实测时间、评价和连击，不从通关档位推造。
+const VERSION := 8
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -136,7 +138,7 @@ static func erase() -> void:
 			DirAccess.remove_absolute(p)
 
 # ---------------------------------------------------------------- 校验
-## 把一份读进来的存档整理成信得过的那一份数据: 只有 version / created / saved / player / cleared 这几个键,
+## 把一份读进来的存档整理成信得过的那一份数据: 只有 version / created / saved / player / cleared 和可选 records 这几个键,
 ## 其余的结构同文件(见文件头), 里面的数都是 int。版本不认识返回 {}; 别的坏处丢掉 / 夹回来, 记进 errors(先清空上一次的)
 static func sanitize(data: Dictionary) -> Dictionary:
 	errors = PackedStringArray()
@@ -192,12 +194,17 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		if rank > 0:
 			cleared[dungeon.id] = rank   # 0(没通关过 / 写坏了)的不留: 和 Game.cleared 一样只记通关过的
 	out["cleared"] = cleared
+	var entries := PersonalRecords.sanitize(data.get("records",{}),cleared,errors)
+	if not entries.is_empty():
+		out["records"] = entries
 	return out
 
 ## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)、
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
-static func _upgrade(data: Dictionary, _from: int) -> void:
+static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 8:
+		data.erase("records")
 	data["version"] = VERSION
 
 ## 人物的名字: 没写(4 版的存档)= 默认名; 写了空白的 / 不是文字的也按默认名算并报出来; 首尾空白去掉、超长的截掉(同创建角色时)

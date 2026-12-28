@@ -63,6 +63,7 @@ var _guard_cue := DefenseCue.new()
 var _threat_cue := ThreatCue.new()
 ## 得分小徽章跟着连击框让位，收起面板或战斗结束时隐藏。
 var _rating := RatingPlaque.new()
+var _goal := RecordTracker.new()
 ## 失明的遮罩(任务 83): _root 里最底下的一层, 人物失明才显示
 var _blindfold: Blindfold
 ## 左上角的一列: 说明面板, 和它下面的任务追踪栏(两块面板上下挨着, 中间隔 TRACK_GAP)
@@ -1024,6 +1025,7 @@ func _build_combo() -> void:
 	_root.add_child(_combo)
 	_rating.hide()
 	_root.add_child(_rating)
+	_root.add_child(_goal)
 
 ## 连击数的右边离屏幕右边多远(和那两块面板一样); 它那块面板离上面那块面板(地牢里的状态面板 / 城镇里的小地图)多远
 const COMBO_MARGIN := 16.0
@@ -1040,6 +1042,10 @@ func _place_combo(covers: Array[Rect2]) -> void:
 	for panel: Control in [_status, _town_panel]:
 		if panel.visible:
 			top = panel.get_global_rect().end.y + COMBO_GAP
+	_goal.sync(game.run if game != null else null,Vector2(_root.size.x-COMBO_MARGIN,top),covers,
+		panels_hidden or game == null or game.world_map_open or game.menu_open or player == null or player.input_locked)
+	if _goal.visible:
+		top = _goal.get_global_rect().end.y+COMBO_GAP
 	_combo.position = Vector2(_root.size.x - COMBO_MARGIN - _combo.size.x, top)
 	var covered := false
 	for r in covers:

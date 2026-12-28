@@ -10,6 +10,7 @@ var _length := 0
 var _left := 0.0
 var _skill := ""
 var _chasing := 0
+var _air_target := 0
 
 func bind(p: Player, battle: BattleSpace) -> void:
 	_p = p
@@ -18,6 +19,7 @@ func bind(p: Player, battle: BattleSpace) -> void:
 func _listen(enable: bool) -> void:
 	for pair: Array in [[_p.reversal.perfect,_perfect], [_p.counter.noted,_counter],
 			[_p.flow.resolved,_link], [_p.aerial.pursued,_pursuit],
+			[_battle.combo.advanced,_hits], [_p.injured,_injured], [_p.died,_died],
 			[_battle.direct_landed,_landed], [_battle.forced_contact,_collision],
 			[_battle.hit_landed,_damage], [_battle.trap_hit,_trap]]:
 		var event: Signal = pair[0]
@@ -40,7 +42,26 @@ func reset_chain() -> void:
 	_length = 0
 	_skill = ""
 	_chasing = 0
+	_end_chase()
 	flash = 0.0
+
+func _end_chase() -> void:
+	_air_target = 0
+	if card != null and not card.sealed:
+		card.chasing = false
+
+func _hits(total: int) -> void:
+	if not card.sealed:
+		card.peak = maxi(card.peak,total)
+
+func _injured() -> void:
+	if not card.sealed:
+		card.injured = true
+		_chasing = 0
+		_end_chase()
+
+func _died(_entity: Entity) -> void:
+	_injured()
 
 func _live() -> bool:
 	return card != null and not card.sealed and not _p.is_dead() and not _p.input_locked \
@@ -54,6 +75,8 @@ func advance(delta: float) -> void:
 		return
 	if not _p.is_airborne():
 		_chasing = 0
+		if _air_target != 0 and (_p.attack_def == null or not _p.attack_def.plunge):
+			_end_chase()
 	if _p.hitstop > 0.0:
 		return
 	flash = maxf(0.0,flash-delta)
@@ -120,11 +143,16 @@ func _landed(p: Player, m: Monster, box: Hitbox, airborne: bool) -> void:
 		if move.riposte:
 			_award("riposte",a)
 	if move.plunge:
+		if _air_target == m.get_instance_id():
+			card.sky_finish = true
+			_end_chase()
 		_award("dive",a)
 	elif airborne:
 		var chase := _chasing == m.get_instance_id() and p.is_airborne()
 		_award("pursuit" if chase else "follow",a)
 		if chase:
+			_air_target = _chasing
+			card.chasing = true
 			_chasing = 0
 	elif a.get("air_skill",false):
 		_award("form",a)

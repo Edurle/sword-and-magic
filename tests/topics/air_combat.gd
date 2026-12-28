@@ -110,6 +110,7 @@ func _test_aerial_pursuit() -> void:
 	_check(m.motion.air_hits >= 3 and p.aerial.count == 3, "AIR: three live juggles %s" % [m.motion.air_hits])
 	await _tap("heavy_attack")
 	await _step(42)
+	_check(hall.report.rating.sky_finish, "AIR: live chase and dive fulfill the sky challenge")
 	_check(hall.report.sources.has("heavy") and hall.report.hits == 5, "AIR: dive completes five hits on same foe %s" % [hall.report.sources])
 	var rows := hall.report.journal.events.filter(func(r: Dictionary) -> bool: return r.kind == "air")
 	_check(rows.size() == 5 and TrainingJournal.describe(rows[0])[1] == I18n.t("Pursuit") and TrainingJournal.describe(rows[3])[1] == I18n.f("Air combo %d",[3]) and TrainingJournal.describe(rows[4])[1] == I18n.t("Dive"), "AIR: journal chase, all steps and finisher %s" % rows.size())

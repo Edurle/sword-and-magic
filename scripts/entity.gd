@@ -54,6 +54,8 @@ extends Node2D
 ## 子类实现 _tick_behavior() 来决定移动、跳跃、攻击(只在站立 / 跑动 / 跳跃的时候跑)。
 
 signal died(entity: Entity)
+## 实扣 HP 时立即报告，覆盖直接伤害、陷阱和异常。完全吸收和属性上限变化不算。
+signal injured
 signal hit_taken(target: Entity, attacker: Entity, hitbox: Hitbox)
 signal attack_started(entity: Entity, def: AttackDef)
 signal attack_active(entity: Entity, hitbox: Hitbox)
@@ -1234,6 +1236,7 @@ func _take_ailment_damage(kind: String, def: AilmentDef, a: Dictionary, damage: 
 	var source: Entity = a["source"] if is_instance_valid(a["source"]) else null
 	var space := battle
 	hp -= damage
+	injured.emit()
 	if hp <= 0:
 		die()
 	if space != null:
@@ -1463,6 +1466,8 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 		shielded = true
 	var lost := _absorb(def.magic, damage, pierce)
 	hp -= lost
+	if lost > 0:
+		injured.emit()
 	if finish and lost > 0:
 		debuffs.erase(def.finish.mark)
 		_on_debuffs_changed()
@@ -1555,6 +1560,8 @@ func take_trap_hit(trap: Trap) -> int:
 	var shielded := has_super_armor()
 	var lost := _absorb(false, damage)
 	hp -= lost
+	if lost > 0:
+		injured.emit()
 	if shielded:
 		_flash_hit(ARMOR_COLOR)
 	elif trap.def.environment != "" and (trap.def.pulse > 0.0 or (self is Monster and (self as Monster).rank != Monster.Rank.NORMAL)):

@@ -10,6 +10,8 @@ extends RefCounted
 
 ## 连击数(没有连击的时候是 0)
 var count := 0
+## 纪录跟 HUD 使用同一 HIT 口径，停表之前最后一击也计入。
+signal advanced(total: int)
 ## 加过几回(每打中一下加一; 只增不减, 归零也不清): 界面拿它认"又打中了"(见 ComboReadout)——归零和打中撞在同一帧上的时候
 ## 连击数看着没变(1 -> 1), 靠比大小是认不出来的
 var adds := 0
@@ -29,6 +31,7 @@ func add(n := 1) -> void:
 	count += n
 	adds += 1
 	_left = CharacterDB.combo_timeout()
+	advanced.emit(count)
 
 ## 走一步(delta 秒; BattleSpace 每个物理帧调一次, 排在结算之后——所以打中的那一帧窗口是满的)。窗口走完就归零
 func tick(delta: float) -> void:

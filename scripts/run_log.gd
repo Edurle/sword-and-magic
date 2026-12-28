@@ -14,6 +14,11 @@ extends RefCounted
 var read_ledger := false
 ## 评分与通关用时同时锁定，之后拾取的战利品仍可更新。
 var rating := CombatRating.new()
+## 地牢开局的最佳值快照、追踪目标、通关时的三项实绩和本趟成功的挑战。
+var previous := {}
+var tracked := ""
+var result := {}
+var medals: Array[String] = []
 
 signal changed
 

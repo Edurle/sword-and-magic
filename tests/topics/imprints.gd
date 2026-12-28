@@ -129,7 +129,7 @@ func _test_imprint_save() -> void:
 	var raw := _sample_save()
 	raw.version = 6
 	var old := _clean_save(raw)
-	_check(old.version == 7 and not old.player.inventory.has("imprints") and SaveDB.errors.is_empty(), "IMPRINT SAVE: v6 keeps its gear, no automatic unlocks")
+	_check(old.version == SaveDB.VERSION and not old.player.inventory.has("imprints") and SaveDB.errors.is_empty(), "IMPRINT SAVE: v6 keeps its gear, no automatic unlocks")
 	var inv := Inventory.new()
 	inv.add_gold(800)
 	_record_piece(inv, BRIAR)

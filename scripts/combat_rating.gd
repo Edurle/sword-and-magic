@@ -15,12 +15,23 @@ var best := 0
 var latest := ""
 var gain := 0
 var sealed := false
+## 挑战取原始命中和受伤事实，不受分项或总分上限影响。
+var peak := 0
+var injured := false
+var chasing := false
+var sky_finish := false
 
 func rank_index() -> int:
+	return _index(score)
+
+static func grade_for(points: int) -> String:
+	return RatingDB.RANKS[_index(points)]
+
+static func _index(points: int) -> int:
 	var cfg := RatingDB.rules()
 	if not cfg.is_empty():
 		for i in range(RatingDB.RANKS.size()-1,-1,-1):
-			if score >= cfg.levels[i]:
+			if points >= cfg.levels[i]:
 				return i
 	return 0
 

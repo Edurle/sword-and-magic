@@ -111,6 +111,8 @@ var cleared: Dictionary = {}
 var run: RunLog = null
 ## 评价只保留当前地牢或训练轮次，不入档。
 var judge := CombatJudge.new()
+## 只有有战斗的首领房通关写入，本轮的战利品变化和训练成绩都不回写。
+var records := PersonalRecords.new()
 ## 开着的商店(ShopDB 里的那一家); null = 没开商店。窗口本身在 ShopUI 里, 它接 shop_requested / shop_closed
 var shop: ShopDB.Shop = null
 ## 任务窗口正开着和哪个 NPC 说话(有 npc 的 NPC 摆设); null = 没开。窗口本身在 QuestUI 里, 它接 npc_talk_requested / dialog_closed
@@ -791,6 +793,7 @@ func _on_dungeon_cleared() -> void:
 	player.restore()
 	player.skills.reset_cooldowns()
 	if run != null and d.room != null and d.room.had_monsters and run.finish():
+		records.settle(run)
 		dungeon_results.emit(run)
 
 # ---------------------------------------------------------------- 这一趟的记录
@@ -800,6 +803,9 @@ func _start_run(d: Dungeon) -> void:
 	if d != place:
 		return
 	run = RunLog.new(d.def, d.difficulty, player.level)
+	records.begin(run)
+	if player.battle != null:
+		player.battle.combo.reset()
 	judge.begin(run.rating)
 	run_changed.emit(run)
 
@@ -897,6 +903,7 @@ func _load_progress() -> void:
 		_created = int(data["created"])
 		player.apply_save(data["player"])
 		cleared = data["cleared"]
+		records.apply_save(data.get("records",{}))
 	# 建人物的那两个值用完就清: 有存档可读的开局用不到它们, 也不留着带到下一次新建里
 	new_name = ""
 	new_class = ""
@@ -933,10 +940,14 @@ func save_game() -> bool:
 func progress() -> Dictionary:
 	if place is TrainingGround:
 		return (place as TrainingGround).origin.duplicate(true)
-	return {
+	var data := {
 		"version": SaveDB.VERSION, "created": _created, "saved": int(Time.get_unix_time_from_system()),
 		"player": player.to_save(), "cleared": cleared,
 	}
+	var entries := records.to_save()
+	if not entries.is_empty():
+		data["records"] = entries
+	return data
 
 # ---------------------------------------------------------------- 黑屏过渡
 ## 黑屏过渡。target = 1: 淡到黑, 全黑时中间显示要去的地方并停留 fade_hold 秒; target = 0: 从黑屏淡回来。
