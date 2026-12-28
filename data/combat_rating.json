@@ -1,0 +1,12 @@
+{
+	"levels": [0, 12, 30, 50, 70, 85, 100],
+	"limit": 24,
+	"repeat": [100, 65, 40, 25, 15],
+	"interval": 2.4,
+	"chain": [[2, 4], [4, 8], [6, 14], [9, 19], [12, 24]],
+	"weights": {
+		"link": 12, "switch": 7, "follow": 9, "pursuit": 14, "dive": 12, "form": 7,
+		"guard": 12, "dodge": 12, "riposte": 10, "stop": 7, "precision": 14,
+		"cut": 9, "return": 13, "opening": 9, "trap": 15, "wall": 11, "collision": 12
+	}
+}

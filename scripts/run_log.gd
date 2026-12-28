@@ -12,6 +12,8 @@ extends RefCounted
 
 ## 仅记录本次温室旅程中是否翻过值班簿，不往背包或存档塞任务道具。
 var read_ledger := false
+## 评分与通关用时同时锁定，之后拾取的战利品仍可更新。
+var rating := CombatRating.new()
 
 signal changed
 
@@ -44,6 +46,7 @@ func finished() -> bool:
 func finish() -> bool:
 	if finished():
 		return false
+	rating.sealed = true
 	cleared_at = _now()
 	changed.emit()
 	return true

@@ -1,5 +1,6 @@
 class_name TrainingUI
 extends CanvasLayer
+## 评分页对照本轮和上一轮非空成绩，使用地牢同一套判定与分值。
 ## 普通对练的顶栏短暂显示可用取消、已预按和执行结果，不遮首领阶段血条。
 ## 墙边与双靶站位共用正式物理。追击时在异常监看下提示追击次数和再挑机会。
 ## 首领训练保留原有阶段和读条。悬浮条追踪最近受击目标，回看可查看本轮和上轮时间轴。
@@ -34,6 +35,7 @@ var _entry: Button
 var _bar: Control
 var _summary: Label
 var _value: Label
+var _rating: Button
 var _counts: Label
 var _sheet: ColorRect
 var _page: Control
@@ -94,7 +96,9 @@ func _build() -> void:
 	_watch_panel()
 	_summary = _label(_bar, Rect2(400, 62, 530, 24), "", Color.WHITE)
 	_panel(_bar, Rect2(965, 14, 298, 86))
-	_value = _label(_bar, Rect2(975, 23, 278, 33), "", GOLD, 20)
+	_value = _label(_bar, Rect2(971, 23, 192, 33), "", GOLD, 18)
+	_rating = _button(_bar,Rect2(1166,23,84,33),"",open.bind(5))
+	_rating.add_theme_font_size_override("font_size",13)
 	_counts = _label(_bar, Rect2(975, 58, 278, 27), "", SEA)
 	_refresh()
 
@@ -127,6 +131,7 @@ func _refresh() -> void:
 			_summary.text = "   ·   ".join([I18n.t(m.display_name), I18n.t(hall.room.difficulty.display_name), I18n.f("Phase %d", [phase]), I18n.num(m.hp) + " / " + I18n.num(m.max_hp)])
 	_refresh_watch()
 	_refresh_cancel()
+	_rating.text = I18n.t("Rating") + "  " + r.rating.grade()
 	_value.text = I18n.f("Damage  %s", [I18n.num(r.total)])
 	_counts.text = I18n.f("%s DPS   ·   Best combo  %s", [I18n.num(r.dps()), I18n.num(r.best)])
 
@@ -254,7 +259,7 @@ func _redraw() -> void:
 	_page.size = Vector2(898, 536)
 	_sheet.add_child(_page)
 	_panel(_page, Rect2(Vector2.ZERO, _page.size))
-	_label(_page, Rect2(30, 18, 209, 42), I18n.t("Training Hall"), GOLD, 23, HORIZONTAL_ALIGNMENT_LEFT)
+	_label(_page, Rect2(30, 18, 209, 42), I18n.t("Combat rating" if _tab == 5 else "Training Hall"), GOLD, 23, HORIZONTAL_ALIGNMENT_LEFT)
 	var tabs := _tabs()
 	for i in tabs.size():
 		_button(_page, Rect2(244 + 119*i, 22, 112, 36), tabs[i], open.bind(i), i == _tab)
@@ -266,6 +271,7 @@ func _redraw() -> void:
 		2: _details()
 		3: _duels()
 		4: _history()
+		5: _ratings()
 
 func _tabs() -> Array:
 	return [I18n.t("Practice setup"), I18n.t("Try gear"), I18n.t("Breakdown"), I18n.t("Boss practice"), I18n.t("Combat log")]
@@ -384,6 +390,46 @@ func _restore() -> void:
 	hall.restore_gear()
 	_redraw()
 
+func _inspect_rating(axis: int) -> void:
+	if _tab != 5 or not is_instance_valid(_page):
+		return
+	for c in _page.get_children():
+		if c is RatingPlaque and c.selected != axis:
+			c.selected = axis
+			c.queue_redraw()
+
+func _ratings() -> void:
+	var current := hall.report.rating
+	var previous := hall.previous.rating
+	for i in 2:
+		var card := current if i == 0 else previous
+		var plaque := RatingPlaque.new()
+		_page.add_child(plaque)
+		plaque.position = Vector2(32,90+149*i)
+		plaque.size = Vector2(834,RatingPlaque.HEIGHT)
+		plaque.show_card(card,"This round" if i == 0 else "Last round")
+		plaque.enable_inspection()
+		plaque.inspected.connect(_inspect_rating)
+		var caption := I18n.f("Longest streak  %d actions",[card.best])
+		if not card.started():
+			caption = I18n.t("No attempts recorded")
+		_label(_page,Rect2(49,205+149*i,640,27),caption,DIM,14,HORIZONTAL_ALIGNMENT_LEFT)
+		if i == 0 and previous.started() and current.started():
+			var gap := current.score-previous.score
+			_label(_page,Rect2(639,205,209,27),I18n.f("Change  %+d",[gap]),SEA if gap >= 0 else RED,14,HORIZONTAL_ALIGNMENT_RIGHT)
+	_line(393)
+	var rules := RatingDB.rules()
+	if rules.is_empty():
+		return
+	var lines := [
+		I18n.f("Pressure counts separate actions within %s s. Taking damage breaks the streak.",[I18n.num(rules.interval,1)]),
+		I18n.f("Up to %d per category. Repeating moves earns less. Hover over a category to compare points.",[int(rules.limit)]),
+	]
+	for i in lines.size():
+		_label(_page,Rect2(42,403+28*i,816,27),lines[i],PAPER,14,HORIZONTAL_ALIGNMENT_LEFT)
+	for i in RatingDB.RANKS.size():
+		_label(_page,Rect2(38+118*i,471,114,36),"%s   %d" % [RatingDB.RANKS[i],rules.levels[i]],GOLD if i == current.rank_index() else DIM,17)
+
 func _details() -> void:
 	var r := hall.report
 	var prev := hall.previous
@@ -394,6 +440,7 @@ func _details() -> void:
 	_metrics(154, I18n.t("Last round"), prev, SEA)
 	_line(200)
 	_label(_page, Rect2(36, 210, 826, 26), I18n.t("Damage sources"), GOLD, 16, HORIZONTAL_ALIGNMENT_LEFT)
+	_button(_page,Rect2(221,205,158,35),I18n.t("Combat rating"),open.bind(5))
 	var keys := r.ordered()
 	for key: String in prev.ordered():
 		if not r.sources.has(key):

@@ -33,7 +33,7 @@ func strike(h: Hitbox) -> void:
 	queue_redraw()
 
 ## 容器爆炸和场景碰撞不计作玩家敲击。
-func take_hit(_attacker: Entity, _strength := 1) -> void:
+func take_hit(_attacker: Entity, _strength := 1, _cause: Dictionary = {}) -> void:
 	pass
 
 func scatter(boss: Monster, reach: Vector2) -> void:

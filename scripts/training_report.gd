@@ -2,6 +2,8 @@ class_name TrainingReport
 extends RefCounted
 ## 战斗层已经结算了防御、护盾与各类增伤。这里只按实发事件记一次，沿用战斗飘字的伤害口径。
 ## 从首击计到末击，含连段间的等候，停手查看时秒伤不再下滑。未满一秒按一秒算。
+## 对练另存一份评价，允许只练精准防御的零伤害回合参与对比。
+var rating := CombatRating.new()
 var journal := TrainingJournal.new()
 var total := 0
 var hits := 0

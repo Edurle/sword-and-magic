@@ -44,6 +44,7 @@ func restore_character() -> void:
 	p.battle.hit_landed.disconnect(_hit)
 	p.battle.ailment_ticked.disconnect(_tick)
 	_listen(false)
+	game.judge.begin(null)
 	p.leave_practice(origin.player, _entry)
 
 func _listen(enable: bool) -> void:
@@ -116,9 +117,10 @@ func _tick(victim: Entity, kind: String, source: Entity, damage: int) -> void:
 
 ## 重建 World 使上一轮的飞行物、地面技、召唤、迟到的追击与旧受击框全部离场。
 func restart() -> void:
-	if report.total > 0:
+	if report.total > 0 or report.rating.started():
 		previous = report
 	report = TrainingReport.new()
+	game.judge.begin(report.rating)
 	_watched = null
 	if room != null:
 		p.reparent(self)

@@ -109,6 +109,8 @@ var cleared: Dictionary = {}
 ## 这一趟地牢的记录(经验 / 战利品 / 用时), 通关结算画面用; 不在地牢里是 null。
 ## 进地牢 / 地牢原地重新 build 的时候换新的一份(见 _start_run)
 var run: RunLog = null
+## 评价只保留当前地牢或训练轮次，不入档。
+var judge := CombatJudge.new()
 ## 开着的商店(ShopDB 里的那一家); null = 没开商店。窗口本身在 ShopUI 里, 它接 shop_requested / shop_closed
 var shop: ShopDB.Shop = null
 ## 任务窗口正开着和哪个 NPC 说话(有 npc 的 NPC 摆设); null = 没开。窗口本身在 QuestUI 里, 它接 npc_talk_requested / dialog_closed
@@ -176,6 +178,7 @@ func _notification(what: int) -> void:
 		save_game()
 
 func _physics_process(_delta: float) -> void:
+	judge.advance(_delta)
 	# 系统菜单开着人物就一直锁着: 换地点 / 换房间的流程收尾时会把输入解开(比如开着菜单挨了一下、被击退进门洞), 这里每帧再锁上
 	if menu_open and not player.input_locked:
 		player.input_locked = true
@@ -433,6 +436,7 @@ func _on_hit_landed_camera(attacker: Entity, target: Entity, _hitbox: Hitbox, _d
 func _bind_quests() -> void:
 	var battle := get_tree().get_first_node_in_group("battle_space") as BattleSpace
 	if battle != null:
+		judge.bind(player,battle)
 		battle.entity_died.connect(_on_entity_died)
 		battle.breakable_broken.connect(_on_quest_breakable_broken)
 		battle.hit_landed.connect(_on_hit_landed_camera)
@@ -712,6 +716,7 @@ static func dungeon_music(d: Dungeon) -> Dictionary:
 	return music if not music.is_empty() else AudioDB.bgm("dungeon")
 
 func _on_room_entered(_cell: Vector2i, _room: Room) -> void:
+	judge.reset_chain()
 	_update_music()
 
 func _on_town_place_changed(_cell: Vector2i, _place: Place) -> void:
@@ -795,10 +800,12 @@ func _start_run(d: Dungeon) -> void:
 	if d != place:
 		return
 	run = RunLog.new(d.def, d.difficulty, player.level)
+	judge.begin(run.rating)
 	run_changed.emit(run)
 
 ## 离开了地牢: 这一带的记录不要了
 func _end_run() -> void:
+	judge.begin(null)
 	if run == null:
 		return
 	run = null

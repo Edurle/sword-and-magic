@@ -4,7 +4,7 @@ extends CanvasLayer
 ## 通关结算画面: 清空 Boss 房的时候弹出来(和 DNF 的通关结算一样), 写这一趟地牢拿到了什么,
 ## 下面是三个去向。数据在 RunLog 里(Game 进地牢时开的那一份), 这里只读它、显示它。
 ##
-##   标题下面:  地牢的名字 + 这一带的难度
+##   标题下面:  地牢的名字 + 这一带的难度。普通模式有战斗记录时展示本趟评分和下次建议。
 ##   左边:      用时 / 这一带得了多少经验 / 捡了多少金币 / 升了几级
 ##   右边:      战利品 = 捡起来的怪物掉落(图标 + 名字 + 个数, 一次露 LOOT_ROWS 行, 多了滚动; 一个都没捡到时写一句)
 ##   按钮:      再打一次(= R, 新的布局、同一个难度) / 选择地下城(在地牢里打开大地图) / 回城(= B)
@@ -52,6 +52,7 @@ var _retry: Button
 var _choose: Button
 var _town: Button
 var _chapter: ChapterPlaque
+var _rating: RatingPlaque
 var _route: Button
 var _hint: Label
 ## 正显示着的那一份记录
@@ -78,6 +79,11 @@ func _ready() -> void:
 	_title = UiKit.label(I18n.t("DUNGEON CLEAR"), UiKit.KEY, 18, box)
 	_title.mouse_filter = Control.MOUSE_FILTER_STOP   # 标题是把结算画面拖走的把手: 接鼠标
 	_sub = UiKit.label("", UiKit.HINT, 12, box)
+
+	if not Game.dev_mode:
+		_rating = RatingPlaque.new()
+		box.add_child(_rating)
+		_rating.hide()
 
 	# 主体: 左边三行统计, 右边战利品
 	var body := HBoxContainer.new()
@@ -259,6 +265,8 @@ func _refresh() -> void:
 	if _run == null or not _window.visible or game == null or _collecting:
 		return
 	if _chapter != null:
+		_rating.visible = _run.rating.started()
+		_rating.show_card(_run.rating)
 		_chapter.results(_run, game)
 	_sync_route()
 	_sub.text = I18n.t(_run.def.display_name) + "  ·  " + _run.def.describe(_run.difficulty)

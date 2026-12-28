@@ -46,6 +46,9 @@ extends Node
 
 ## 打中了: damage = 目标实际掉的 HP(防御已经算进去); 这一下是不是暴击看 hitbox.is_crit(target)
 signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
+## 战斗评价读取命中前的浮空快照、破招结算和撞击来源。破盾、免疫、无实际扣血不计。
+signal direct_landed(p: Player, target: Monster, box: Hitbox, was_airborne: bool)
+signal forced_contact(target: Monster, action: Dictionary, wall: bool)
 ## 挑飞后真正着地的一次反馈，不再结算伤害 / 连击。
 signal slam_landed(target: Entity)
 ## 每个物理事件只报一次，独立于伤害、连击与装备触发。
@@ -331,7 +334,8 @@ func crash_into(target: Entity, obstacle: Obstacle, pushed: bool) -> bool:
 	var ram: bool = not pushed and target is Monster and target.tactics != null and target.tactics.ram_contact(block)
 	if not pushed and not ram:
 		return false
-	block.take_hit(target if ram else null, block.left)
+	var cause: Dictionary = target.motion.cause if pushed and target is Monster else {}
+	block.take_hit(target if ram else null, block.left, cause)
 	return true
 
 ## 只响应覆盖地面的判定。混合属性优先灭火，避免一次判定一边浇灭又一边点燃。
@@ -346,7 +350,7 @@ func _react_oil(hitbox: Hitbox, arena: Arena) -> void:
 			if t.def.environment == "burn" and t.catches(hitbox):
 				t.quench()
 		elif AttackDef.Element.FIRE in elements and t.def.environment == "oil" and t.catches(hitbox):
-			t.ignite()
+			t.ignite(hitbox.action)
 			# 主动瞄准油迹的单发弹点火即用掉，同帧不再对落点上的人结算一次直击。
 			if hitbox.carrier is Projectile and hitbox.carrier.scenery != null and hitbox.carrier.scenery.target == t:
 				hitbox.carrier.vanish()
@@ -511,6 +515,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 					attacker.counter.returned(attacker,target)
 				else:
 					attacker.counter.resolve(attacker,target,hitbox,damage)
+				if damage > 0 and shield < 0:
+					direct_landed.emit(attacker,target,hitbox,was_airborne)
 			hit_landed.emit(attacker, target, hitbox, damage)
 			if damage > 0 and shield < 0 and not hitbox.def.reaction.is_empty() and attacker is Player and target is Monster:
 				attacker.arts.ailments.landed(attacker,hitbox.def,target,reaction)

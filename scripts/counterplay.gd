@@ -18,7 +18,8 @@ func begin(actor: Entity, move: AttackDef) -> void:
 		clear()
 		_room = actor.arena
 	_serial += 1
-	action = {} if move.branch else {"id":_serial,"paid":false,"cut":false}
+	action = {} if move.branch else {"id":_serial,"paid":false,"cut":false,
+		"air_skill":actor.is_airborne() and not move.skill.is_empty()}
 
 func tick(p: Player, delta: float) -> void:
 	if p.arena != _room or p.is_dead() or p.input_locked:
@@ -96,6 +97,7 @@ func resolve(p: Player, m: Monster, box: Hitbox, damage: int) -> void:
 		noted.emit("Opening hit",m.global_position,m.display_name,note.bonus,0)
 	if note.key == "" or m.is_dead() or m.state == Entity.State.ATTACK:
 		return
+	note.interrupted = true
 	var precise: bool = note.key != "Interrupted"
 	if m.rank != Monster.Rank.BOSS and m.state == Entity.State.HURT and not m.is_airborne() and not m.motion.guarded:
 		m.hurt_timer = maxf(m.hurt_timer, cfg.stagger if precise else cfg.flinch)

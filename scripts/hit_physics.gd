@@ -12,6 +12,8 @@ var picked := false
 var bounced := false
 var collided := false
 var pushing := false
+## 触发推撞的出手记录。一次攻击扫到多人时，撞墙、撞人、撞碎场景只发一份环境分。
+var cause := {}
 
 static func title(event: Event) -> String:
 	match event:
@@ -27,6 +29,7 @@ func tracking(m: Monster) -> bool:
 	return hits > 0 and (m.is_airborne() or m.state == Entity.State.DOWN or guarded)
 
 func clear() -> void:
+	cause = {}
 	hits = 0
 	air_hits = 0
 	elapsed = 0.0
@@ -116,6 +119,7 @@ func travel(m: Monster, start: Vector2, speed: float, wall: bool) -> void:
 			other.apply_hitstop(cfg.pause)
 			m.knockback.x *= 1.0 - cfg.transfer
 			m.apply_hitstop(cfg.pause)
+			m.battle.forced_contact.emit(m,cause,false)
 			_note(other, Event.CRASH)
 			return
 	if not wall or bounced:
@@ -130,4 +134,5 @@ func travel(m: Monster, start: Vector2, speed: float, wall: bool) -> void:
 	m._slam_pending = true
 	m._enter_state(Entity.State.HURT)
 	m.apply_hitstop(cfg.pause)
+	m.battle.forced_contact.emit(m,cause,true)
 	_note(m, Event.WALL)

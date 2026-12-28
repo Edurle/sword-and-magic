@@ -1500,6 +1500,7 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 		if motion.guarded:
 			_flash_hit(Color.WHITE)
 		else:
+			motion.cause = hitbox.action
 			motion.strike(self, def, dir, ImpactDB.config())
 	else:
 		apply_hitstop(def.hitstop)

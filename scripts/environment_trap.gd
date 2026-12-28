@@ -5,16 +5,19 @@ extends Trap
 ## 全部在 BattleSpace 的陷阱阶段结算。脚下碰到椭圆就算，离开不挂额外的持续减益。
 ## 池面和伤害用同一时钟，预警环合拢才生效。油遇火先走新一段预警才开始烧。
 
+## 只把造成连锁的出手记录传给后继机关。自然地形和敌方主动射击没有玩家来源。
+var cause := {}
 var pulsing := false
 var _once := false
 var _secondary := false
 var _next := 0.0
 var _sheet: AnimatedSprite2D
 
-static func spill(b: Breakable) -> void:
+static func spill(b: Breakable, origin: Dictionary = {}) -> void:
 	var t := TrapDB.spawn(b.def.spill.id) as EnvironmentTrap
 	if t == null:
 		return
+	t.cause = origin
 	t._once = true
 	t._secondary = b.secondary
 	t.arena = b.arena
@@ -36,7 +39,7 @@ func _ready() -> void:
 		for fire in _battle.traps:
 			if fire is EnvironmentTrap and fire.arena == arena and fire.state == State.FIRE and not fire.is_queued_for_deletion() and fire.def.environment in ["lava", "burn"]:
 				if fire._overlaps(self):
-					ignite()
+					ignite(fire.cause)
 					break
 
 func ground() -> HitArea:
@@ -59,12 +62,13 @@ func catches(h: Hitbox) -> bool:
 	var strike := h.ground.outline(at, facing)
 	return not Geometry2D.intersect_polygons(oil, strike).is_empty()
 
-func ignite() -> void:
+func ignite(origin: Dictionary = {}) -> void:
 	if def.ignites.is_empty() or is_queued_for_deletion():
 		return
 	var burning := TrapDB.spawn(def.ignites) as EnvironmentTrap
 	if burning == null:
 		return
+	burning.cause = origin if not origin.is_empty() else cause
 	burning._once = true
 	burning.arena = arena
 	burning.level = level
@@ -92,11 +96,11 @@ func _shock() -> void:
 		if def.environment == "shards" and kind != "shards":
 			continue
 		if kind in ["poison", "oil"]:
-			b.take_hit(null)
+			b.take_hit(null,1,cause)
 		elif not chained and (kind == "blast" or kind in TrapDef.COLLAPSES):
 			b.secondary = true
 			chained = true
-			b.take_hit(null, b.left)
+			b.take_hit(null,b.left,cause)
 
 func _spread() -> void:
 	var kind := def.environment
@@ -111,7 +115,7 @@ func _spread() -> void:
 			if t.def.environment == "burn" and _overlaps(t):
 				t.quench()
 		elif t.def.environment == "oil" and _overlaps(t):
-			t.ignite()
+			t.ignite(cause)
 
 ## 地面碎片可以跳过，落钟从头顶砸下，必须离开范围。
 func _touches(e: Entity) -> bool:

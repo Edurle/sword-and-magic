@@ -129,11 +129,11 @@ func strike(h: Hitbox) -> void:
 		strength = maxi(1, h.def.poise)
 		if def.spill.environment == "shards" and AttackDef.Element.FIRE in h.elements():
 			strength = left
-	take_hit(h.attacker, strength)
+	take_hit(h.attacker, strength, h.action)
 
 ## 挨了一下(attacker = 打它的人这一边的实体; 谁打得动它在 BattleSpace._resolve_breakable)。
 ## 还能挨: 闪一下白, 身上留一道裂纹; 挨够了: 碎(见 _break)
-func take_hit(attacker: Entity, strength := 1) -> void:
+func take_hit(attacker: Entity, strength := 1, cause: Dictionary = {}) -> void:
 	if is_broken():
 		return
 	left = maxi(0, left - strength)
@@ -143,16 +143,16 @@ func take_hit(attacker: Entity, strength := 1) -> void:
 	if _art != null and not is_broken() and _art.has_state("hit"):
 		_art.show_state("hit")
 	if is_broken():
-		_break(attacker)
+		_break(attacker,cause)
 
 ## 碎了: 先从两份登记表里注销(它立刻不挡路了, 掉下来的东西挑落点时也不用绕开它)→ 掉东西 → 到帧末释放 → 最后发信号。
 ## 信号放在最后: 听到的人(界面放碎片)看到的是收拾完的样子。节点到帧末才真的释放, 那之前还能读它的位置和种类
-func _break(attacker: Entity) -> void:
+func _break(attacker: Entity, cause: Dictionary) -> void:
 	if _battle != null and is_instance_valid(_battle):
 		_battle.unregister_obstacle(self)
 		_battle.unregister_breakable(self)
 	if def.spill != null and not disarmed and arena != null:
-		EnvironmentTrap.spill(self)
+		EnvironmentTrap.spill(self,cause)
 	_drop_rewards()
 	queue_free()
 	if _battle != null and is_instance_valid(_battle):
