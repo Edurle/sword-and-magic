@@ -438,10 +438,14 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var was_airborne := target.is_airborne()
 			if hitbox.def.air_aim > 0 and was_airborne:
 				aim += hitbox.def.air_aim
+			# 处决会清掉破韧。联动只认受击前已经存在的浮空和破韧，不吃本击自己的控制。
+			var broken: bool = target is Monster and target.break_left() > 0.0
+			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
+				link_poise = attacker.arts.gear_hit(attacker, hitbox.def, target, was_airborne, broken)
 				if not hitbox.def.gear_cast.is_empty():
 					attacker.arts.contact(attacker, hitbox.def, target, was_airborne)
 				# 凝神按这一次判定结算，贯穿、跨帧和满条后继续命中都不再返还。
@@ -458,7 +462,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 						target.apply_hitstop(finish.impact.stop)
 			elif damage > 0 and shield < 0 and hitbox.def.poise > 0 and attacker is Player and target is Monster:
 				# 破盾的那次也挡削韧；打破韧性的这一斧不能同时吃到自己的处决。
-				target.erode_poise(attacker, hitbox.def)
+				target.erode_poise(attacker, hitbox.def, link_poise)
 			hit_landed.emit(attacker, target, hitbox, damage)
 			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 被魔法护盾挡着的魔法那一下带的也不上)
 			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, shield == CharacterDB.Shield.MAGIC):

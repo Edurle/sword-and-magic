@@ -1,0 +1,8 @@
+{
+	"window": 3, "cooldown": 4, "step": 120,
+	"rise": {"power": 32, "lift": 820, "delay": 0.10, "fx": "earthfall"},
+	"hunt": {"power": 24, "delay": 0.08, "fx": "feather"},
+	"echo": {"power": 42, "delay": 0.4, "fx": "sigil"},
+	"flow": {"refund": 20, "fx": "sigil"},
+	"resources": {"will": 10, "extend": 0.5, "recover": 0.8, "aim": 10, "heat": 10, "steady": 80, "mana": 5}
+}

@@ -43,6 +43,7 @@ const SUITE: Array = [
 	["Terra: eight boss encounters", "_test_terra_rewind", "_test_terra_beam", "_test_terra_claws", "_test_terra_gate", "_test_terra_cut", "_test_terra_dial", "_test_terra_record", "_test_terra_replay", "_test_terra_classes", "_test_terra_cleanup", "_test_terra_phases", "_test_terra_light", "_test_terra_rooms"],
 	["Boss trophies", "_test_trophy_config", "_test_trophy_odds", "_test_trophy_claim", "_test_trophy_blades", "_test_trophy_dial", "_test_trophy_replay", "_test_trophy_conditions", "_test_trophy_reset", "_test_trophy_bonuses", "_test_trophy_map", "_test_trophy_paths"],
 	["Boss imprints", "_test_imprint_config", "_test_imprint_pairs", "_test_imprint_extract", "_test_imprint_apply", "_test_imprint_save", "_test_imprint_combat", "_test_imprint_counter"],
+	["Gear links", "_test_link_config", "_test_link_pairs", "_test_link_rise", "_test_link_hunt", "_test_link_echo", "_test_link_flow", "_test_link_reset", "_test_link_resources", "_test_link_preview"],
 	["dungeon minimap: landmarks, cardinal links, room badges and gate guidance", "_test_minimap", "_test_chart_rules"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],

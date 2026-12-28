@@ -1345,6 +1345,53 @@ func _on_ailment_ticked(target: Entity, _kind: String, source: Entity, _damage: 
 		return
 	gain_special(float(_special_gain.get("kill", 0.0)))
 
+## 首领装备联动沿用各职业的资源上限。战意走现有阶段规则，蒸汽师向高温档靠拢，
+## 女巫优先补接招的第一种元素，满纹章或无属性时回蓝。
+func link_reward(move: AttackDef) -> String:
+	var spec := GearLinkDB.rule("resources")
+	if spec.is_empty() or is_dead():
+		return ""
+	if axe_rules() != null:
+		var before := _phase
+		var gained := _apply_drive(spec.will, spec.extend, spec.recover)
+		if gained <= 0:
+			return ""
+		if before == Phase.BLOODTHIRST:
+			return I18n.f("Bloodthirst +%s s", [I18n.num(gained, 1)])
+		if before == Phase.WEAKENED:
+			return I18n.f("Weakness -%s s", [I18n.num(gained, 1)])
+		return I18n.f("Will +%s", [I18n.num(gained)])
+	if sigil_rules() != null:
+		if not move.elements.is_empty() and move.elements[0] != AttackDef.Element.NONE and sigil_rules().room_for(sigil_count()):
+			gain_sigil(move.elements[0] - 1)
+			return I18n.t("Sigil +1")
+		var mana := minf(max_mp - mp, ceilf(max_mp * spec.mana / 100.0))
+		if mana > 0:
+			mp += mana
+			return I18n.f("MP +%s", [I18n.num(mana)])
+		return ""
+	var start := special
+	var gauge := special_gauge()
+	if gauge != null and gauge.overheat != null:
+		if move.discharge:
+			return ""
+		if is_overheated():
+			var extra := minf(spec.extend, gauge.overheat.time - _overheat_left)
+			if extra > 0:
+				_overheat_left += extra
+				return I18n.f("Overheat +%s s", [I18n.num(extra, 1)])
+		elif start < spec.steady:
+			gain_special(minf(spec.heat, spec.steady - start))
+			return I18n.f("Heat +%s", [I18n.num(special - start)])
+		elif start > spec.steady:
+			spend_special(minf(spec.heat, start - spec.steady))
+			return I18n.f("Heat -%s", [I18n.num(start - special)])
+	elif JobDB.owns(class_id, "archer"):
+		gain_special(spec.aim)
+		if special > start:
+			return I18n.f("Aim +%s", [I18n.num(special - start)])
+	return ""
+
 # ---------------------------------------------------------------- 魔法纹章
 ## 现在这个职业的魔法纹章规则(职业链上最近的一档写的那一块, 见 JobDB.Sigils); null = 这个职业没有魔法纹章
 func sigil_rules() -> JobDB.Sigils:

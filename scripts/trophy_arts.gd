@@ -71,7 +71,7 @@ func _matches(trigger: String, stamp: Dictionary, foe: Monster, airborne: bool, 
 func _apply(p: Player, move: AttackDef, foe: Monster, rule: Dictionary) -> bool:
 	match rule.effect:
 		"refund":
-			if p.arts._refund(p.skills,move.skill,int(rule.power)) <= 0:
+			if p.arts.refund_cooldown(p.skills,move.skill,int(rule.power)) <= 0:
 				return false
 		"heal":
 			if p.restore_hp(ceili(p.max_hp*rule.power/100.0)) <= 0:
@@ -87,7 +87,7 @@ func _apply(p: Player, move: AttackDef, foe: Monster, rule: Dictionary) -> bool:
 		"dial":
 			TrophyPulse.begin(p,move,foe,rule)
 		_:
-			TrophyPulse.begin(p,move,foe,rule)
+			TrophyPulse.begin(p,move,foe,rule,true)
 			return true
 	FxDB.spawn(p.arena,p.arena.to_local(p.global_position)-Vector2(0,99),rule.fx,p.facing)
 	p.arts.feedback.emit(I18n.t(ItemDB.item(rule.item).display_name))

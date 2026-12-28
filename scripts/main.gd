@@ -160,6 +160,7 @@ func _ready() -> void:
 	game.player.countered.connect(_on_countered)
 	game.player.drive_landed.connect(_on_drive_landed)
 	game.player.arts.feedback.connect(_on_gear_feedback)
+	game.player.arts.links.completed.connect(_on_gear_link)
 	game.player.necklace_triggered.connect(func(msg: String) -> void: _show_will_gain(msg, -48))
 	var charge := AxeCharge.new()
 	charge.z_index = 2
@@ -639,6 +640,21 @@ func _on_countered(phase: Player.Phase, amount: float) -> void:
 	elif phase == Player.Phase.WEAKENED:
 		text = I18n.f("Counter  ·  Weakness -%s s", [amount_text])
 	_show_will_gain(text)
+
+## 与普通装备触发分开显示，避免两条反馈写在同一位置。
+func _on_gear_link(kind: String, reward: String) -> void:
+	var p := game.player
+	var screen := game.camera.view_rect()
+	var pos := p.global_position + Vector2(0, 53)
+	pos.x = clampf(pos.x, screen.position.x + 166, screen.end.x - 166)
+	pos.y = minf(pos.y, screen.end.y - 136)
+	var words := GearLinkDB.title(kind)
+	if not reward.is_empty():
+		words += "  ·  " + reward
+	var tag := FloatingText.spawn(fx_layer, pos, words, Color("ffe19a"), 23)
+	tag.ribbon = true
+	tag.z_index = 3
+	tag.life = 1.0
 
 func _on_gear_feedback(text: String) -> void:
 	var p := game.player

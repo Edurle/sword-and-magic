@@ -74,6 +74,8 @@ var necklace_cast: Dictionary = {}
 var branch := false
 var pull_to_owner := false
 var gear_cast: Dictionary = {}
+## 原生首领附伤的开窗信息。只记来源和命中过的目标，联动追加段永远为空。
+var link_seed: Dictionary = {}
 var afterwave: Dictionary = {}
 ## 判定生效期间的水平速度，负数后撤
 @export var lunge := 0.0

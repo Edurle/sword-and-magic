@@ -615,3 +615,24 @@ Make room for Hunt Seals.,材料栏没有足够空间放狩猎纹章。
 Use collected powers for this slot.,请选择本部位已收录的刻印。
 This combination is already active.,当前装备已使用这组刻印。
 Insufficient gold to imprint.,改刻所需金币不足。
+"Lift strike","聚敌上挑"
+"Sky pursuit","追空补击"
+"Step echo","移步残影"
+"Reflow","回流"
+"Launch nearby foes for %d%%. Poise hits wear 1 more.","震起周围敌人，追加 %d%% 伤害。有削韧的接招额外削韧 1 点。"
+"Chase an airborne or broken foe twice for %d%% each.","追击浮空或破韧的敌人，两次追击各造成 %d%% 伤害。"
+"Move %d px to echo the new skill at %d%% power.","移步 %d 像素后，残影以 %d%% 威力重演接招。"
+"Switch skills to refund %d%% of the opener cooldown.","换招追击，返还起手技能 %d%% 冷却。"
+"Pair with launch gear for a lift strike.","配合挑飞装备可在聚敌后上挑。"
+"Pair with homing or twin cuts for pursuit.","搭配追踪或双斩装备可追击浮空目标。"
+"Pair with replay gear to echo a moving attack.","搭配重演装备，移动后换招可唤出残影。"
+"Pair with an offensive boss item to refund cooldown.","搭配攻击型首领装备可返还冷却。"
+"Pair with twin cuts or homing to echo after moving.","搭配双斩或追踪装备，移步换招可唤出残影。"
+"Pair with ward or recovery gear to refund cooldown.","搭配护盾或回复装备可返还起手冷却。"
+Sigil +1,纹章 +1
+MP +%s,MP +%s
+Overheat +%s s,过热 +%s 秒
+Heat +%s,温度 +%s
+Heat -%s,温度 −%s
+Move,移步
+Lift or break,浮空或破韧

@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## 普通模式使用双列装备页。原画随职业切换，背包显示当前分类空位，悬停比较整套装备的数值加成。
 ## 装备说明列出单件的变招与触发条件，套装效果单列。首领专属装备另标出产地。
+## 联动预览只与身上其他部位配对，背包、地图与铁匠铺候选统一按换上后计算。
 ## 开发模式保留旧布局；购买、穿脱、强化、拖放与快捷栏均使用同一份 Inventory。
 ## 物品栏的界面: 物品栏窗口(左边纸娃娃, 右边物品栏)、底部的快捷栏、提示框、拿在手里跟着鼠标走的物品、
 ## 丢弃确认框。
@@ -720,6 +721,8 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	_tt_extra.visible = def != null and (dungeon != null or not extra.is_empty())
 	if dungeon != null:
 		UiKit.label(I18n.f("Boss exclusive · %s", [I18n.t(dungeon.display_name)]), WardrobeTrim.LIGHT, 13, _tt_extra)
+	if inventory != null and def != null and def.type == ItemDef.Type.EQUIPMENT:
+		_show_gear_link(stack if stack != null else ItemStack.new(def))
 	for line in extra:
 		UiKit.label(line, UiKit.TEXT, 13, _tt_extra)
 	if _comparison != null:
@@ -745,6 +748,28 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	_tooltip.visible = true
 	_tooltip.reset_size()
 	_place_tooltip()
+
+## 只列一条可实际搭配的接招，其他组合在刻印台逐条查看。普通装备没有搭配时不增加说明行。
+func _show_gear_link(stack: ItemStack) -> void:
+	var pairs := GearLinkDB.pairs(inventory,stack)
+	var hint := ""
+	if pairs.is_empty():
+		if not ImprintDB.is_trophy(stack):
+			return
+		hint = GearLinkDB.suggest(stack)
+	else:
+		var pair := pairs[0]
+		var state := I18n.t("Linked") if inventory.equipped.get(stack.def.slot) == stack else I18n.t("On equip")
+		var order := ImprintPanel.link_order(pair,stack.def.id)
+		if pairs.size() > 1:
+			order += "  +%d" % (pairs.size()-1)
+		var heading := UiKit.label(state + " · " + order, CounterTrim.SAGE, 13, _tt_extra)
+		heading.name = "LinkTitle"
+		hint = GearLinkDB.hint(pair.kind) + "\n" + I18n.f("Bonus hit → switch skills on that foe within %ds · %ds shared CD", [GearLinkDB.window(),GearLinkDB.cooldown()])
+	if not hint.is_empty():
+		var detail := UiKit.label(hint, WardrobeTrim.MUTED, 12, _tt_extra)
+		detail.name = "LinkHint"
+		_tt_extra.show()
 
 ## 只比较当前背包里的候选装备。商店借用提示框、查看已穿戴或未开放的格子都不延用上一次的结果。
 func _compare_gear(stack: ItemStack) -> void:

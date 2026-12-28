@@ -1,6 +1,6 @@
 class_name TrophyPulse
 extends Hazard
-## 首领散件的延时判定。与场地同寿，源技能已出手才会生成。再次命中只造成衍生伤害。
+## 首领散件的延时判定。与场地同寿，源技能已出手才会生成。原生附伤可为另一招留接招机会，联动的追加段不留机会。
 ## 追击锁实体，定点和折返锁位置。镜像重演首个有效命中段，不复制资源、异常或下一轮触发器。
 const GAP := 0.24
 const DIAL := Vector2(166,87)
@@ -19,7 +19,7 @@ var _life := 0.0
 var _reflection: Texture2D
 var _pose: Dictionary
 
-static func begin(p: Player, source: AttackDef, m: Monster, rule: Dictionary) -> TrophyPulse:
+static func begin(p: Player, source: AttackDef, m: Monster, rule: Dictionary, opener := false) -> TrophyPulse:
 	var node := TrophyPulse.new()
 	node._piece = rule.item
 	node._pattern = rule.effect
@@ -33,6 +33,8 @@ static func begin(p: Player, source: AttackDef, m: Monster, rule: Dictionary) ->
 		"elements":source.elements,"knockback":0,"stun":0.10,"launch":rule.lift,"pull":rule.pull,
 		"hitstop":0.0,"pulse_only":true,"damage":maxi(1,roundi(source.damage*rule.power/100.0))})
 	pulse.branch = true
+	if opener:
+		pulse.link_seed = p.arts.links.seed_for(source, rule.item)
 	pulse.radius = Vector2(168,81)
 	if rule.effect == "slash":
 		pulse.radius = Vector2(232,60)

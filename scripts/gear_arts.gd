@@ -11,6 +11,8 @@ signal feedback(text: String)
 const COMBAT_STATS := ["rush_lift", "field_pull", "air_echo", "pack_cd", "field_size",
 	"shot_range", "air_mp", "link_mp", "stone_time", "rush_distance"]
 var trophies := TrophyArts.new()
+## 有效配对由完好装备和当前刻印得出。重选配对不会刷新共享冷却。
+var links := GearLinks.new()
 var _mods := {}
 const WINDOW := 5
 const ALTER_HINT := "Hit unshielded foes with two different altered skills within 5s to refund half the first cooldown."
@@ -63,7 +65,8 @@ func rebuild(inventory: Inventory, job: String, totals: Dictionary = {}) -> void
 	if stone != null and not stone.is_broken() and not stone.def.attune.is_empty() and JobDB.owns(job, stone.def.attune):
 		id = stone.def.id
 	var armor := HuntDB.outfit(inventory.set_counts())
-	if trophies.rebuild(inventory) or id != _stone or armor != _armor or moves != _moves or mods != _mods:
+	var pairs_changed := links.rebuild(inventory)
+	if trophies.rebuild(inventory) or pairs_changed or id != _stone or armor != _armor or moves != _moves or mods != _mods:
 		clear_chain()
 		_mods = mods
 		_moves = moves
@@ -179,6 +182,7 @@ func variant(id: String) -> Dictionary:
 
 func clear_chain() -> void:
 	trophies.reset()
+	links.reset()
 	_generation += 1
 	_first = ""
 	_seed = ""
@@ -216,6 +220,18 @@ func prepare(move: AttackDef, player: Player) -> void:
 	BuildMotion.apply(move, rule, mark)
 	BuildMotion.modify(move, _mods)
 
+## 只在有效命中时调用，区分原生附伤开窗和玩家的新技能接招。
+func gear_hit(p: Player, move: AttackDef, m: Monster, airborne: bool, broken: bool) -> int:
+	if _room != p.arena or links.routes.is_empty():
+		return 0
+	if move.branch:
+		if not move.link_seed.is_empty():
+			links.landed(p, move, m, _serial)
+		return 0
+	if move.gear_cast.get("generation", -1) != _generation:
+		return 0
+	return links.close(p, move, m, airborne, broken)
+
 ## BattleSpace 在结算击飞前取浮空状态，只报告造成伤害的无盾命中。
 func contact(player: Player, move: AttackDef, target: Monster = null, airborne := false) -> void:
 	var mark := move.gear_cast
@@ -237,7 +253,7 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 				mark.first_victim = target.get_instance_id()
 			elif mark.first_victim != target.get_instance_id():
 				mark.crowd_paid = true
-				_refund(player.skills, move.skill, _mods.pack_cd)
+				refund_cooldown(player.skills, move.skill, _mods.pack_cd)
 	if mark.used:
 		return
 	mark.used = true
@@ -246,7 +262,7 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 		if _armor.is_empty():
 			return
 		if _armor.cooldown > 0:
-			_refund(player.skills, move.skill, _armor.cooldown)
+			refund_cooldown(player.skills, move.skill, _armor.cooldown)
 		if _armor.hp > 0:
 			player.restore_hp(ceili(player.max_hp * _armor.hp / 100.0))
 		if _armor.mp > 0:
@@ -277,11 +293,11 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 	_first = ""
 	if _mods.has("link_mp"):
 		player.mp = minf(player.max_mp, player.mp + _mods.link_mp)
-	var cut := _refund(player.skills, opener, 50)
+	var cut := refund_cooldown(player.skills, opener, 50)
 	if cut > 0.0 and not charged:
 		feedback.emit(I18n.f("%s  −%s s", [I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))
 
-func _refund(book: SkillBook, skill: String, percent: float) -> float:
+func refund_cooldown(book: SkillBook, skill: String, percent: float) -> float:
 	var total := book.cooldown_total(skill)
 	var left := book.cooldown_left(skill)
 	var cut := minf(left, total * percent / 100.0)

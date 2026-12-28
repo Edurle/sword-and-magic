@@ -1,6 +1,7 @@
 class_name ImprintPanel
 extends HBoxContainer
 ## 铁匠铺的刻印台。左列按实物选择，右侧从同部位的收录中分别选能力和触发条件。
+## 联动只预演替换当前部位后的配合，不把同槽位旧件或未穿戴的藏品当作搭档。
 ## 暂存搭配只影响预览。提取、改刻、还原都由 ShopUI 再次确认后交给 Inventory。
 
 signal requested(action: String)
@@ -19,6 +20,10 @@ var effect := ""
 var trigger := ""
 var current: Label
 var preview: Label
+var link: Label
+var next_link: Button
+var _links: Array[Dictionary] = []
+var _link_index := 0
 var apply_button: Button
 var restore_button: Button
 var extract_button: Button
@@ -75,7 +80,7 @@ func _init() -> void:
 	_detail.add_theme_constant_override("separation",5)
 	add_child(_detail)
 	_title = UiKit.label("",WardrobeTrim.LIGHT,14,_detail)
-	current = _wrapped(_detail,CounterTrim.MUTED,51)
+	current = _wrapped(_detail,CounterTrim.MUTED,34)
 	_effect_title = UiKit.label("",WardrobeTrim.TEXT,14,_detail)
 	_effects = HBoxContainer.new()
 	_detail.add_child(_effects)
@@ -106,7 +111,22 @@ func _init() -> void:
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	panel.add_child(body)
 	_result = UiKit.label("",CounterTrim.SAGE,13,body)
-	preview = _wrapped(body,WardrobeTrim.TEXT,51)
+	body.add_theme_constant_override("separation",2)
+	preview = _wrapped(body,WardrobeTrim.TEXT,34)
+	var links := HBoxContainer.new()
+	links.custom_minimum_size.y = 23
+	body.add_child(links)
+	link = UiKit.label("",WardrobeTrim.LIGHT,13,links)
+	link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	link.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	link.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	link.mouse_filter = Control.MOUSE_FILTER_PASS
+	next_link = UiKit.button("")
+	WardrobeTrim.button(next_link)
+	next_link.custom_minimum_size.y = 23
+	next_link.add_theme_font_size_override("font_size",12)
+	next_link.pressed.connect(_advance_link)
+	links.add_child(next_link)
 	var actions := HBoxContainer.new()
 	_detail.add_child(actions)
 	restore_button = _action(actions,RESTORE)
@@ -132,6 +152,8 @@ func reset() -> void:
 	selected = null
 	ref = null
 	_inv = null
+	_links.clear()
+	_link_index = 0
 	effect = ""
 	trigger = ""
 	scroll.scroll_vertical = 0
@@ -220,6 +242,7 @@ func _select(pos: Inventory.Ref) -> void:
 	if selected != stack or actual != _base_effect or condition != _base_trigger:
 		effect = actual
 		trigger = condition
+		_link_index = 0
 	selected = stack
 	_base_effect = actual
 	_base_trigger = condition
@@ -270,6 +293,7 @@ func _choose(id: String, ability: bool) -> void:
 	leave.emit()
 	if ability:
 		effect = id
+		_link_index = 0
 	else:
 		trigger = id
 	_review()
@@ -291,6 +315,8 @@ func _review() -> void:
 	_trigger_title.text = I18n.f("Trigger · %s",[ImprintDB.trigger_text(trigger)])
 	_result.text = I18n.t("Preview · Native timing") if native else I18n.f("Preview · Cooldown +%d s",[ImprintDB.penalty()])
 	preview.text = ImprintDB.describe(effect,trigger)
+	_links = GearLinkDB.pairs(_inv,selected,effect)
+	_show_link()
 	var problem := _inv.imprint_problem(ref,selected,effect,trigger)
 	apply_button.disabled = not problem.is_empty()
 	apply_button.tooltip_text = problem
@@ -304,3 +330,32 @@ func _review() -> void:
 	extract_button.disabled = not problem.is_empty()
 	extract_button.tooltip_text = problem
 	extract_button.text = I18n.f("Trade · +%d seals" if _inv.imprints.has(own) else "Extract · +%d seals",[ImprintDB.seals()])
+
+## 箭头指向接招的装备。显示实际承载这项效果的装备名，避免把刻印来源误当作穿戴中的实物。
+static func link_order(pair: Dictionary, owner_id: String) -> String:
+	var first := I18n.t("This item") if pair.first == owner_id else I18n.t(ItemDB.item(pair.first).display_name)
+	var second := I18n.t("This item") if pair.second == owner_id else I18n.t(ItemDB.item(pair.second).display_name)
+	return I18n.f("%s · %s → %s", [GearLinkDB.title(pair.kind),first,second])
+
+func _advance_link() -> void:
+	if _links.size() > 1:
+		_link_index = (_link_index + 1) % _links.size()
+		_show_link()
+
+func _show_link() -> void:
+	next_link.visible = _links.size() > 1
+	link.add_theme_color_override("font_color",CounterTrim.MUTED if _links.is_empty() else WardrobeTrim.LIGHT)
+	if _links.is_empty():
+		link.text = GearLinkDB.suggest(selected,effect)
+		link.tooltip_text = link.text
+		return
+	_link_index = mini(_link_index,_links.size()-1)
+	var pair := _links[_link_index]
+	link.text = link_order(pair,selected.def.id)
+	link.tooltip_text = "\n".join([
+		link.text,
+		GearLinkDB.hint(pair.kind),
+		I18n.f("Land a different attack skill on the same foe within %ds of the bonus hit.",[GearLinkDB.window()]),
+		I18n.f("Links restore class resources and share a %ds cooldown.",[GearLinkDB.cooldown()])])
+	next_link.text = "%d/%d →" % [_link_index+1,_links.size()]
+	next_link.tooltip_text = I18n.t("Show next link")

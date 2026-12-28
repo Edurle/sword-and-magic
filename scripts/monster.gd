@@ -162,6 +162,8 @@ var _wear := 0
 var _wear_until := 0.0
 var _wear_source: Player
 var poise_limit := 0
+## 每只敌人单独保留首领装备接招机会，给 MonsterTag 和战斗共用。
+var gear_window := {}
 
 func poise_lost() -> int:
 	return _wear if _clock < _wear_until and is_instance_valid(_wear_source) else 0
@@ -169,12 +171,12 @@ func poise_lost() -> int:
 func break_left() -> float:
 	return debuffs.get(SkillDB.Axe.MARK, {}).get("left", 0.0)
 
-func erode_poise(source: Player, move: AttackDef) -> void:
+func erode_poise(source: Player, move: AttackDef, extra := 0) -> void:
 	var axe := source.axe_rules()
 	if axe == null or move.poise <= 0 or is_dead() or break_left() > 0.0 or team == source.team:
 		return
 	poise_limit = axe.limits[rank]
-	_wear = (poise_lost() if _wear_source == source else 0) + move.poise
+	_wear = (poise_lost() if _wear_source == source else 0) + move.poise + extra
 	_wear_source = source
 	_wear_until = _clock + axe.reset
 	if _wear < poise_limit:
@@ -194,6 +196,7 @@ func reset(pos: Vector2) -> void:
 	_wear_source = null
 	_wear = 0
 	poise_limit = 0
+	gear_window = {}
 ## 最近一次挨了对方一下 / 对方放了技能是在钟上的什么时候; -INF = 还没有过
 var _hit_at := -INF
 var _cast_at := -INF

@@ -154,6 +154,7 @@ func _draw() -> void:
 	draw_string_outline(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, Color(0, 0, 0, 0.9))
 	draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, YELLOW if broken else color_of(m))
 	var bw: float = BAR_WIDTH[m.rank]
+	_draw_link(m, bw)
 	draw_hp_bar(self, Rect2(-bw * 0.5, 0.0, bw, bar_height(m.rank, m.hp_bars())), m, 1.0)
 	# 状态图标: 一排摆在生命条下面(整体居中); 鼠标停在怪身上时下面再写名字和还剩几秒
 	var y := bar_height(m.rank, m.hp_bars()) + CHIP_TOP
@@ -230,3 +231,30 @@ static func draw_hp_bar(canvas: CanvasItem, r: Rect2, monster: Monster, gap := 1
 		canvas.draw_rect(row, color)
 		if row_h >= 6.0:
 			canvas.draw_rect(Rect2(row.position, Vector2(row.size.x, maxf(1.0, row_h * 0.25))), color.lightened(0.35))
+
+## 小环里的图标来自接招的装备。亮金表示可接招，蓝色还需要移步或打出浮空、破韧。
+func _draw_link(m: Monster, width: float) -> void:
+	if m.gear_window.is_empty():
+		return
+	var next := GearLinks.prompt(m)
+	if next.is_empty():
+		return
+	var left := float(next.mark.until - Engine.get_physics_frames()) / (GearLinkDB.window() * Engine.physics_ticks_per_second)
+	var tint := Color("ffdf86") if next.ready else Color("88d9ff")
+	var pos := Vector2(width * 0.5 + 41, 2)
+	if (get_global_transform_with_canvas() * (pos + Vector2(75,0))).x > get_viewport_rect().size.x:
+		pos.x *= -1
+	var icon := RealmArt.item_icon(ItemDB.item(next.second))
+	draw_circle(pos, 31, Color("16131eee"))
+	if icon != null:
+		draw_texture_rect(icon, Rect2(pos - Vector2(21,21), Vector2(42,42)), false)
+	draw_arc(pos, 29, -PI / 2, TAU * left - PI / 2, 48, tint, 5, true)
+	var label := GearLinkDB.title(next.kind)
+	if not next.ready:
+		label = I18n.t("Move") if next.kind == "echo" else I18n.t("Lift or break")
+	var font := UiKit.font()
+	var size := 23
+	var x := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var point := pos + Vector2(-x * 0.5, 55)
+	draw_string_outline(font, point, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 7, Color("16131e"))
+	draw_string(font, point, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
