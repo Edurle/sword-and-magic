@@ -1236,6 +1236,8 @@ func _dismiss_underlings() -> void:
 
 ## 死了留下什么(见 die): 掉落、经验、金币
 func _drop_rewards() -> void:
+	if arena != null and arena.training:
+		return
 	var bonus := 1.0 if difficulty == null else difficulty.drops
 	var gear_factor := 1.0 if rank == Rank.BOSS else float(room_rewards.get("gear", 1.0))
 	var limit := int(room_rewards.get("boss_rolls", -1)) if rank == Rank.BOSS else -1

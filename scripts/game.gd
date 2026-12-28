@@ -1,5 +1,6 @@
 class_name Game
 extends Node2D
+## 城镇可进入 TrainingGround。练习不记冒险进度，保存只认进场前的正式角色，回城按快照复原。
 ## 通关后可以从结算面板收取当前首领房的实际掉落实例，排除玩家丢弃物及已收取的物品。定向奖励之后优先收取首领专属散件。
 ## 游戏流程: 城镇 <-> 地牢, 以及在大地图上选地牢 / 难度。
 ## 玩家、镜头和当前所在的地点都挂在本节点下面; 切换地点时黑屏, 把旧的地点整个换掉。
@@ -203,8 +204,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 系统菜单自己开着的时候按键到不了这里(SystemUI 截住了)
 	if event.is_action_pressed("ui_cancel"):
 		open_system_menu()
+	if place is TrainingGround and not transitioning and not menu_open:
+		if event.is_action_pressed("reset"):
+			(place as TrainingGround).restart()
+		elif event.is_action_pressed("back_to_town"):
+			enter_town()
+		return
 	if transitioning or world_map_open or not (place is Dungeon):
-		return   # R / B 只在地牢里有用; 大地图开着的时候按键都被 WorldMapUI 截住了
+		return   # 练习已处理，这里是地牢重试和回城; 大地图开着的时候按键都被 WorldMapUI 截住了
 	if (place as Dungeon).transitioning:
 		return   # 正在切换房间
 	if event.is_action_pressed("reset") and current_dungeon != null:
@@ -219,11 +226,26 @@ func enter_town() -> void:
 	var def := TownDB.start_town()
 	_go(_make_map.bind(def, _town_arrival_cell(def)), _town_spawn, I18n.t(def.display_name), I18n.t("TOWN"))
 
+## 训练场从城内进入，战斗中不能借此重置人物。入场前落盘，场内的临时变动不触碰存档。
+func enter_training() -> bool:
+	if not place is PlaceMap or not can_open_shop() or menu_open or shop != null or dialog_npc != null or TrainingDB.config().is_empty():
+		return false
+	if _save_dirty and not save_game():
+		_save_dirty = true
+		return false
+	_go(_make_training, Callable(), I18n.t("Training Hall"), I18n.t("Practice changes are reverted on exit."))
+	return true
+
+func _make_training() -> TrainingGround:
+	var hall := TrainingGround.new()
+	hall.origin = progress().duplicate(true)
+	return hall
+
 ## 开始一个地牢。layout = null 时普通温室首访按 opening 编排，其余按地牢定义随机生成布局; difficulty = null 时不按难度加强怪物
 ## (从大地图进来的一定带着难度; 不传的只有测试 / 截图)。之后回城时站在城镇里通往它所属区域的那扇门前。
 ## 区域 / 地牢还锁着(等级不够 / 要通关的地牢还没通关)时不进, 返回 false; 测试 / 截图自己拼的、不在配置里的地牢没有条件。返回进没进成
 func enter_dungeon(def: GameData.DungeonDef, layout: DungeonLayout = null, difficulty: GameData.DifficultyDef = null) -> bool:
-	if transitioning:
+	if transitioning or place is TrainingGround:
 		return false   # 上一次切换还没结束
 	if not dungeon_unlocked(def):
 		return false   # 锁着的地牢: 大地图上进不去, 直接调它也不进
@@ -248,6 +270,9 @@ func _use_portal(portal: Portal) -> void:
 
 ## 追踪项默认按任务表排序。手动查看的委托优先，到接取、取消追踪、交付或放弃时重新取有效的下一站。
 func refresh_guide() -> void:
+	if place is TrainingGround:
+		guide = null
+		return
 	var log := player.quests
 	var ids := log.tracked()
 	guide = null
@@ -425,22 +450,30 @@ func _bind_quests() -> void:
 ## 一个实体死了: 怪物(不是召唤物)记三笔——任意怪、这一种、这一种身份。和经验的算法一样, 不管是谁打的都算人物的
 ## (怪死的时候经验也是给人物的, 见 Monster._drop_rewards)
 func _on_entity_died(entity: Entity) -> void:
+	if place is TrainingGround:
+		return
 	if entity is Monster and not (entity is Summon):
 		var m := entity as Monster
 		player.quests.note_all(["kill:", "kill:" + m.def.id, "kill_rank:" + QuestGoal.RANKS[m.rank]], 1, player)
 
 ## 可破坏物碎了: 人物这一边打碎的(召唤物也算)记一笔。怪物主动冲撞或射击不算。保留原先击退和环境连锁的记账。
 func _on_quest_breakable_broken(breakable: Breakable, attacker: Entity) -> void:
+	if place is TrainingGround:
+		return
 	if attacker != null and attacker.team != Entity.Team.PLAYER:
 		return
 	player.quests.note_all(["break:", "break:" + breakable.def.id], 1, player)
 
 ## 捡起来了一堆东西(地上捡的 / 买来放进来的不算, 见 Player.item_picked): 记一笔
 func _on_item_picked(def: ItemDef, taken: int, _left: int) -> void:
+	if place is TrainingGround:
+		return
 	player.quests.note_all(["loot:", "item:" + def.id], taken, player)
 
 ## 物品栏变了: collect 的目标够没够、auto 的任务交不交得成、成就, 让任务日志再看一遍
 func _on_inventory_changed() -> void:
+	if place is TrainingGround:
+		return
 	player.quests.check(player)
 
 ## 交了一个任务: 解锁条件里有"完成某任务"的区域 / 地牢可能开了
@@ -625,6 +658,8 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 	# 玩家可能还在旧地点的某个场地的 World 里
 	if player.get_parent() != self:
 		player.reparent(self)
+	if place is TrainingGround:
+		(place as TrainingGround).restore_character()
 	if place != null:
 		# 旧地点立刻移出场景树(不是只 queue_free): 它里面的节点马上从 BattleSpace 注销,
 		# 不会和新地点的节点(屏幕坐标是重叠的)同时留在登记表里
@@ -644,6 +679,9 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 		current_dungeon = d.def
 		if player.is_dead():
 			player.reset(d.player_entry)   # 死着换地点(再来一次): 过来时满血复活
+	elif place is TrainingGround:
+		_end_run()
+		(place as TrainingGround).start(self)
 	else:
 		_end_run()
 		var m := place as PlaceMap
@@ -819,6 +857,8 @@ func collect_boss_spoils() -> void:
 
 ## 玩家死亡: 1.6 秒后在进入这个房间时的位置复活。期间换了地点(比如回城)就不再在这里复活。
 func _on_player_died(_entity: Entity) -> void:
+	if place is TrainingGround:
+		return
 	await get_tree().create_timer(1.6).timeout
 	if not player.is_dead():
 		return
@@ -871,15 +911,21 @@ func _load_progress() -> void:
 ## 一步里发好几个信号的(买东西: 进货 + 扣钱)只写一次; 写盘在 _process 里, 看到的总是改完之后的样子。
 ## 接的信号有的带参数(得了多少经验 / 金币)、有的不带, 所以这里收一个可有可无的
 func _touch_save(_amount := 0) -> void:
+	if place is TrainingGround:
+		return
 	_save_dirty = true
 
 ## 现在就存一次(开局新建的人物、这一帧改过的、关窗口之前)。返回写没写成
 func save_game() -> bool:
+	if place is TrainingGround:
+		return true
 	_save_dirty = false
 	return SaveDB.write(progress())
 
 ## 存档的内容(SaveDB 的格式): 人物的那一段(Player.to_save)+ 通关记录 + 时间。还没写盘
 func progress() -> Dictionary:
+	if place is TrainingGround:
+		return (place as TrainingGround).origin.duplicate(true)
 	return {
 		"version": SaveDB.VERSION, "created": _created, "saved": int(Time.get_unix_time_from_system()),
 		"player": player.to_save(), "cleared": cleared,

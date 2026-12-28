@@ -102,6 +102,9 @@ const HILLS_BLEED := 176.0
 		open_edges = value
 		queue_redraw()
 
+## 练习房里不结算怪物奖励和装备磨损。
+var training := false
+
 ## 一条边上各扇门洞的中心(沿墙方向的世界坐标): 方向 -> Array[float](按位置排好)。
 ## 某个方向不在这里 = 那个方向只有一扇门, 开在墙的正中(手工摆的场地 / 城镇的街区)。用 add_door() 设置
 var door_centers: Dictionary = {}:

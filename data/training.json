@@ -1,0 +1,11 @@
+{
+	"stage": "echo_gorge",
+	"targets": ["slime", "sporeling", "backliner", "root_guard", "canopy_ape", "bloom_maw"],
+	"formations": [
+		[[190,0]],
+		[[190,0],[392,0],[594,0]],
+		[[190,0],[425,-80],[565,80]],
+		[[190,0],[320,-72],[405,72],[555,-72],[640,72]]
+	],
+	"offset": 244, "endurance": 1000000, "respawn": 1.5
+}

@@ -1,0 +1,56 @@
+class_name TrainingDB
+extends RefCounted
+## data/training.json 选择现有关卡的场景与可对练的怪。formations 各点为相对玩家的脚点偏移，
+## offset 为玩家距房间中心的水平偏移。endurance 是练习用高血量，respawn 为补位秒数。
+const PATH := "res://data/training.json"
+static var errors: PackedStringArray = []
+static var _loaded := false
+static var _config := {}
+
+static func config() -> Dictionary:
+	if not _loaded:
+		_loaded = true
+		var file := FileAccess.open(PATH,FileAccess.READ)
+		_parse(JSON.parse_string(file.get_as_text()) if file != null else null)
+		for issue in errors:
+			push_warning("TrainingDB: " + issue)
+	return _config
+
+static func _parse(raw: Variant) -> void:
+	errors.clear()
+	_config = {}
+	var fields := ["stage","targets","formations","offset","endurance","respawn"]
+	if not raw is Dictionary or raw.size() != fields.size() or not raw.has_all(fields):
+		errors.append("训练参数缺少字段或存在未知项")
+		return
+	if not raw.stage is String or WorldDB.dungeon(raw.stage) == null:
+		errors.append("训练场地无效")
+	for k: String in ["offset","endurance","respawn"]:
+		if not ItemDB.whole_number(raw[k],1) and not (k == "respawn" and raw[k] is float and is_finite(raw[k]) and raw[k] > 0):
+			errors.append("训练数值无效 " + k)
+			return
+	if raw.offset > 430 or raw.endurance > 100000000 or raw.respawn > 15:
+		errors.append("训练参数越界")
+	if not raw.targets is Array or raw.targets.size() < 1 or raw.targets.size() > 8:
+		errors.append("训练对手数量无效")
+	else:
+		var known := {}
+		for id: Variant in raw.targets:
+			if not id is String or not MonsterDB.has(id) or known.has(id) or MonsterDB.monster(id).ally or MonsterDB.monster(id).underling:
+				errors.append("训练对手无效或重复")
+				break
+			known[id] = true
+	if not raw.formations is Array or raw.formations.size() != 4:
+		errors.append("需要单体、横排、错位、围攻四种站位")
+	else:
+		for i in raw.formations.size():
+			var pack: Variant = raw.formations[i]
+			if not pack is Array or pack.size() != [1,3,3,5][i]:
+				errors.append("训练站位数量无效")
+				continue
+			for pos: Variant in pack:
+				if not pos is Array or pos.size() != 2 or not ItemDB.whole_number(pos[0],1) or not (pos[1] is float or pos[1] is int) or not is_finite(pos[1]) or absf(pos[0]-raw.offset) > 450 or absf(pos[1]) > 98:
+					errors.append("训练脚点越界")
+					break
+	if errors.is_empty():
+		_config = raw.duplicate(true)

@@ -171,6 +171,10 @@ func _ready() -> void:
 	game.player.sigils_burst.connect(_on_sigils_burst)
 	# 身上的装备磨到 0 了: 头顶报一句(数据在人物的 Inventory 里)
 	game.player.inventory.gear_worn_out.connect(_on_gear_worn_out)
+	var training := TrainingUI.new()
+	training.name = "TrainingUI"
+	shop_ui.add_sibling(training)   # 保留世界地图和系统菜单在普通窗口之后的按键顺序
+	training.bind_game(game, items)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):

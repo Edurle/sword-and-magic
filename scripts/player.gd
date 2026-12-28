@@ -702,6 +702,62 @@ func apply_save(data: Dictionary) -> void:
 	restore()
 	_empty_special()
 
+## 只有训练场暂存这些战斗状态。用剩余时间的增益、护盾和职业阶段在回城后续上。
+## 冷却保留原始时间戳，照常随游戏时钟走。攻击动作、命中目标与跨招记录不跨场地。
+func practice_state() -> Dictionary:
+	return {"hp": hp, "mp": mp, "carry": _regen_carry, "special": special, "facing": facing,
+		"phase": _phase, "left": _phase_left, "total": _phase_total, "heat": _overheat_left,
+		"reserve": _reserved_recovery, "sigils": _sigils, "buffs": _buffs, "shields": shields,
+		"kept": _kept_shields, "giver": _kept_giver, "debuffs": debuffs, "ailments": ailments,
+		"immune": ailment_immunity, "immune_total": ailment_immunity_total,
+		"skills": skills._cooldowns, "items": inventory._cooldowns, "trophies": arts.trophies._ready_at,
+		"links": arts.links._ready, "reactions": arts.ailments._ready, "necklace": necklace._tremor_at}.duplicate(true)
+
+func reset_practice(pos: Vector2) -> void:
+	shields.clear()
+	_kept_giver.clear()
+	_kept_shields.clear()
+	reset(pos)
+	skills.reset_cooldowns()
+	inventory._cooldowns.clear()
+	arts.trophies._ready_at.clear()
+	arts.links._ready = 0
+	arts.ailments._ready.clear()
+	necklace._tremor_at = -INF
+
+func leave_practice(saved: Dictionary, entry: Dictionary) -> void:
+	reset(global_position)
+	apply_save(saved)
+	_buffs = entry.buffs
+	shields = entry.shields
+	_kept_shields = entry.kept
+	_kept_giver = entry.giver
+	debuffs = entry.debuffs
+	ailments = entry.ailments
+	ailment_immunity = entry.immune
+	ailment_immunity_total = entry.immune_total
+	_on_ailments_changed()
+	_phase = entry.phase
+	_phase_left = entry.left
+	_phase_total = entry.total
+	_overheat_left = entry.heat
+	_reserved_recovery = entry.reserve
+	_sigils = entry.sigils
+	special = entry.special
+	skills._cooldowns = entry.skills
+	inventory._cooldowns = entry.items
+	arts.trophies._ready_at = entry.trophies
+	arts.links._ready = entry.links
+	arts.ailments._ready = entry.reactions
+	necklace._tremor_at = entry.necklace
+	inventory.changed.emit()
+	skills.changed.emit()
+	traits.changed.emit()
+	hp = mini(max_hp, entry.hp)
+	mp = minf(max_mp, entry.mp)
+	_regen_carry = entry.carry
+	facing = entry.facing
+
 # ---------------------------------------------------------------- 技能
 ## 按了技能栏的第 index 格: 放这一格里的技能。返回放没放出来。
 ## 空格子 / 被动 / 没学时什么都不发生; 能不能放、放出去之后的事和指令共用 _cast_skill。
@@ -1313,7 +1369,8 @@ func _tick_special(delta: float) -> void:
 ## 没有特殊能力条的人物照样磨
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
-		inventory.wear("attack")
+		if arena == null or not arena.training:
+			inventory.wear("attack")
 		necklace.landed(self, target, hitbox.def, damage)
 		# 肩撞贴着人起手时刹住，不穿到身后。远处碰到的目标仍会被推着往前。
 		if attack_def == hitbox.def and attack_def.kind == AttackDef.Kind.MELEE and attack_def.follow and not attack_def.gear_cast.get("rush", false):
@@ -1323,7 +1380,8 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		if _counter_strike != null and damage > 0 and target.team != team:
 			_finish_counter(hitbox)
 	elif target == self:
-		inventory.wear("hit")
+		if arena == null or not arena.training:
+			inventory.wear("hit")
 		if damage > 0:
 			_brace(attacker, hitbox)
 	if not has_special():

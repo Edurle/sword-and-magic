@@ -268,9 +268,10 @@ func status_panel_wanted() -> bool:
 ## 地牢里的物品栏窗口压着状态面板的底下三行、玩家把窗口拖到面板上, 都靠它。开着的窗口的矩形问 UiWindow。每帧都算一遍。
 ## 状态面板在设置里关掉了(status_panel)也是整块收起来, 连击数跟着挪到角上(见 _place_combo)
 func _yield_to_windows() -> void:
+	var practicing := game != null and game.place is TrainingGround
 	var covers := UiWindow.open_rects()
 	var help: Control = _help.get_parent()
-	help.visible = Game.dev_mode and not panels_hidden and _hide_covered(_help, covers)   # 说明面板只在开发时有(Game.dev_mode)
+	help.visible = not practicing and Game.dev_mode and not panels_hidden and _hide_covered(_help, covers)   # 说明面板只在开发时有(Game.dev_mode)
 	UiKit.help_rect = help.get_global_rect() if help.visible else Rect2()   # 世界里的门牌躲开它(Portal.sign_rect)
 	# 对话和柜台在左侧会只露出追踪栏的标题，临时收起整栏，结束时继续追踪。
 	var talking := game != null and (game.dialog_npc != null or game.shop != null)
@@ -283,7 +284,7 @@ func _yield_to_windows() -> void:
 				_banner_tween.pause()
 			else:
 				_banner_tween.play()
-	_track.visible = not panels_hidden and (Game.dev_mode or not talking) and _hide_covered(_track_rows, covers)
+	_track.visible = not practicing and not panels_hidden and (Game.dev_mode or not talking) and _hide_covered(_track_rows, covers)
 	_status.visible = status_panel_wanted() and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
 	if not Game.dev_mode:
@@ -304,7 +305,7 @@ func _yield_to_windows() -> void:
 		var y := 147.0 if dungeon != null and dungeon.is_cleared() else BANNER_TOP
 		_banner.offset_top = y
 		_banner.offset_bottom = y + BANNER_HEIGHT
-		_chapter_slot.visible = not panels_hidden and not talking and game != null and not game.world_map_open and not game.menu_open
+		_chapter_slot.visible = not practicing and not panels_hidden and not talking and game != null and not game.world_map_open and not game.menu_open
 		for cover in covers:
 			if _chapter.get_global_rect().intersects(cover):
 				_chapter_slot.hide()
@@ -372,10 +373,11 @@ func _on_place_changed(place: Node) -> void:
 	dungeon = place as Dungeon
 	_status_wanted = dungeon != null
 	_town_wanted = dungeon == null and place is PlaceMap   # 显不显示由 _yield_to_windows 每帧套上去
-	if dungeon != null:
+	if dungeon != null or place is TrainingGround:
 		_town_map.steps.clear()
 		_town_map.map = null   # 刚才那个城镇已经跟着旧地点没了
-		_set_dungeon_help()
+		if dungeon != null:
+			_set_dungeon_help()
 		hide_banner()
 		return
 	var m := place as PlaceMap
@@ -1022,6 +1024,8 @@ func _place_combo(covers: Array[Rect2]) -> void:
 	_combo.counter = battle.combo if battle != null else null
 	_combo.sync()   # 宽度先定下来, 再按它摆
 	var top := COMBO_MARGIN
+	if game != null and game.place is TrainingGround:
+		top = 100.0 + COMBO_GAP   # 训练场右上方的伤害统计
 	for panel: Control in [_status, _town_panel]:
 		if panel.visible:
 			top = panel.get_global_rect().end.y + COMBO_GAP

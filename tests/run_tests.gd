@@ -45,6 +45,7 @@ const SUITE: Array = [
 	["Boss imprints", "_test_imprint_config", "_test_imprint_pairs", "_test_imprint_extract", "_test_imprint_apply", "_test_imprint_save", "_test_imprint_combat", "_test_imprint_counter"],
 	["Gear links", "_test_link_config", "_test_link_pairs", "_test_link_rise", "_test_link_hunt", "_test_link_echo", "_test_link_flow", "_test_link_reset", "_test_link_resources", "_test_link_preview"],
 	["Gear ailments", "_test_reaction_config", "_test_reaction_bleed", "_test_reaction_poison", "_test_reaction_curse", "_test_reaction_frost", "_test_reaction_charge", "_test_reaction_classes", "_test_reaction_safety", "_test_reaction_swap", "_test_reaction_imprint", "_test_reaction_transfer", "_test_reaction_order"],
+	["Training hall", "_test_training_config", "_test_training_room", "_test_training_sandbox", "_test_training_damage", "_test_training_ui", "_test_training_jobs"],
 	["dungeon minimap: landmarks, cardinal links, room badges and gate guidance", "_test_minimap", "_test_chart_rules"],
 	["rooms of different sizes: merged ground, camera follow, several doors per side, elite / event rooms", "_test_room_sizes"],
 	["camera dead zone: in rooms bigger than a screen the camera only moves once the player leaves the zone around the point it follows", "_test_camera_dead_zone"],
