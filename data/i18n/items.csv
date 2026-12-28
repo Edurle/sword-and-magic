@@ -636,3 +636,23 @@ Heat +%s,温度 +%s
 Heat -%s,温度 −%s
 Move,移步
 Lift or break,浮空或破韧
+Rupture,迸血
+Poison bloom,散毒
+Icebreak,碎冰
+Pass the curse,转咒
+Arc burst,蓄电迸发
+Collect remaining bleed damage +%d%%.,立即结算剩余出血伤害并提高 %d%%。
+Pass remaining poison to up to %d foes.,将余毒传给附近最多 %d 名敌人。
+Shatter freeze or frost for %d%% or %d%% area damage.,冰冻 / 霜冻碎裂，范围伤害 %d%% / %d%%。
+Break armor for %ss. Pass remaining curse to a foe.,破甲 %s 秒，余咒转给邻近敌人。
+Basic hits charge up to %d extra bolts. Each deals %d%%.,普攻可再蓄 %d 道雷击，每道 %d%%。
+Rupture also breaks armor for %ss.,迸血额外破甲 %s 秒。
+Keep poison on the original foe after spreading.,散毒后原目标继续中毒。
+The ice blast also launches nearby foes.,冰爆还能挑飞附近敌人。
+The new curse target also loses armor.,接咒的敌人也会破甲。
+Arc burst starts with one extra charge.,蓄电迸发自带一层充能。
+%s · %s,%s · %s
+Source example · %s,可搭配 · %s
+%s · Skill hit inflicts %s for %ss · %ds CD,%s · 技能命中施加%s %s 秒 · 冷却 %d 秒
+Basic finisher or heavy hit,普攻末击 / 重击
+With %s · %s,搭配%s · %s

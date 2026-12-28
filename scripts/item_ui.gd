@@ -722,7 +722,15 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	if dungeon != null:
 		UiKit.label(I18n.f("Boss exclusive · %s", [I18n.t(dungeon.display_name)]), WardrobeTrim.LIGHT, 13, _tt_extra)
 	if inventory != null and def != null and def.type == ItemDef.Type.EQUIPMENT:
-		_show_gear_link(stack if stack != null else ItemStack.new(def))
+		var candidate := stack if stack != null else ItemStack.new(def)
+		_show_gear_link(candidate)
+		var reaction := GearAilmentDB.describe(GearAilmentDB.power_id(inventory,candidate))
+		if not reaction.is_empty():
+			var note := UiKit.label(reaction,CounterTrim.SAGE,12,_tt_extra)
+			note.name = "ReactionHint"
+			note.custom_minimum_size.x = 314
+			note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_tt_extra.show()
 	for line in extra:
 		UiKit.label(line, UiKit.TEXT, 13, _tt_extra)
 	if _comparison != null:

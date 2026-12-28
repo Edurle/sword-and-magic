@@ -181,6 +181,8 @@ func _draw() -> void:
 	for s in statuses:
 		StatusIcons.draw(self, Rect2(x, y, CHIP, CHIP), s)
 		x += CHIP + CHIP_GAP
+	if not m.ailments.is_empty():
+		_draw_reaction(m, total_w, y)
 	if not hovered(m, m.get_global_mouse_position()):
 		return
 	var names := status_text()
@@ -258,3 +260,26 @@ func _draw_link(m: Monster, width: float) -> void:
 	var point := pos + Vector2(-x * 0.5, 55)
 	draw_string_outline(font, point, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 7, Color("16131e"))
 	draw_string(font, point, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+
+## 反应提示与状态图标并排显示，不占用血条右侧的换招倒计时。
+func _draw_reaction(m: Monster, width: float, y: float) -> void:
+	var p := m.get_tree().get_first_node_in_group("player") as Player
+	if p == null:
+		return
+	var pick := p.arts.ailments.choice(p,m)
+	if pick.is_empty():
+		return
+	var font := UiKit.font()
+	var tint := AilmentDB.ailment(pick.key).color.lightened(0.32)
+	var caption := GearAilmentDB.title(pick.kind)
+	if pick.kind == "shock":
+		caption += " ×%d" % (1 + GearAilments.charge(pick))
+	var style := SkillDB.style(p.class_id)
+	var key := SkillDB.action_key("heavy_attack") if style != null and style.heavy != null else SkillDB.action_key("attack") + "×3"
+	var words := key + " · " + caption
+	var length := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT,-1,24).x
+	var anchor := Vector2(-width * 0.5 - length - 12, y + CHIP - 6)
+	if (get_global_transform_with_canvas() * anchor).x < 4:
+		anchor.x = width * 0.5 + 12
+	draw_string_outline(font, anchor, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, Color("170f1e"))
+	draw_string(font, anchor, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, tint)

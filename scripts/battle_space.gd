@@ -440,6 +440,10 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				aim += hitbox.def.air_aim
 			# 处决会清掉破韧。联动只认受击前已经存在的浮空和破韧，不吃本击自己的控制。
 			var broken: bool = target is Monster and target.break_left() > 0.0
+			# 取重击前的异常层；击飞和死亡都会清掉受击者的部分记录。
+			var reaction := {}
+			if not hitbox.def.reaction.is_empty() and attacker is Player and target is Monster:
+				reaction = attacker.arts.ailments.before_hit(attacker,hitbox.def,target)
 			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
 			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
@@ -464,6 +468,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				# 破盾的那次也挡削韧；打破韧性的这一斧不能同时吃到自己的处决。
 				target.erode_poise(attacker, hitbox.def, link_poise)
 			hit_landed.emit(attacker, target, hitbox, damage)
+			if damage > 0 and shield < 0 and not hitbox.def.reaction.is_empty() and attacker is Player and target is Monster:
+				attacker.arts.ailments.landed(attacker,hitbox.def,target,reaction)
 			# 打中了, 判定段上带着减益的: 给目标上(目标被这一下打死了 / 是霸体挨打时照常, 起身无敌的在上面就跳过了; 被魔法护盾挡着的魔法那一下带的也不上)
 			if not hitbox.def.debuff.is_empty() and target.apply_debuff(hitbox.def.debuff, attacker, shield == CharacterDB.Shield.MAGIC):
 				debuff_applied.emit(target, hitbox.def.debuff, attacker)
@@ -478,6 +484,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 						continue
 					if target.try_ailment(spec, attacker, shield >= 0):
 						ailment_applied.emit(target, str(spec["kind"]), attacker)
+			if damage > 0 and shield < 0 and not hitbox.def.gear_cast.is_empty() and attacker is Player and target is Monster:
+				attacker.arts.inflict(attacker,hitbox.def,target)
 			# 持续区域的 pull(任务 66: 空间裂缝): 打中了把目标往区域的中心吸一段(霸体、浮空的不挪, 见 Entity.drag)
 			if hitbox.def.pull > 0.0 and hitbox.carrier != null:
 				# 向内合拢的地裂始终往施放者牵引，避免第一拍把比震中更近的怪推远。

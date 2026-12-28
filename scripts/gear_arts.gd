@@ -13,6 +13,8 @@ const COMBAT_STATS := ["rush_lift", "field_pull", "air_echo", "pack_cd", "field_
 var trophies := TrophyArts.new()
 ## 有效配对由完好装备和当前刻印得出。重选配对不会刷新共享冷却。
 var links := GearLinks.new()
+## 施加异常与普攻收招独立于首领附伤的接招冷却。
+var ailments := GearAilments.new()
 var _mods := {}
 const WINDOW := 5
 const ALTER_HINT := "Hit unshielded foes with two different altered skills within 5s to refund half the first cooldown."
@@ -66,7 +68,8 @@ func rebuild(inventory: Inventory, job: String, totals: Dictionary = {}) -> void
 		id = stone.def.id
 	var armor := HuntDB.outfit(inventory.set_counts())
 	var pairs_changed := links.rebuild(inventory)
-	if trophies.rebuild(inventory) or pairs_changed or id != _stone or armor != _armor or moves != _moves or mods != _mods:
+	var ailments_changed := ailments.rebuild(inventory)
+	if trophies.rebuild(inventory) or pairs_changed or ailments_changed or id != _stone or armor != _armor or moves != _moves or mods != _mods:
 		clear_chain()
 		_mods = mods
 		_moves = moves
@@ -183,6 +186,7 @@ func variant(id: String) -> Dictionary:
 func clear_chain() -> void:
 	trophies.reset()
 	links.reset()
+	ailments.reset()
 	_generation += 1
 	_first = ""
 	_seed = ""
@@ -219,6 +223,11 @@ func prepare(move: AttackDef, player: Player) -> void:
 	mark.impact = rule if rule.get("pattern") == "impact" else {}
 	BuildMotion.apply(move, rule, mark)
 	BuildMotion.modify(move, _mods)
+
+## 仅接受本房间、当前装备的主动技能。先结算招式自带的异常，再补装备效果。
+func inflict(p: Player, move: AttackDef, m: Monster) -> void:
+	if not move.branch and _room == p.arena and move.gear_cast.get("generation", -1) == _generation:
+		ailments.on_skill(p, move, m)
 
 ## 只在有效命中时调用，区分原生附伤开窗和玩家的新技能接招。
 func gear_hit(p: Player, move: AttackDef, m: Monster, airborne: bool, broken: bool) -> int:

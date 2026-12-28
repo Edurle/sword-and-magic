@@ -573,6 +573,8 @@ func _timed(base: AttackDef) -> AttackDef:
 	def.lunge = base.lunge * attack_speed
 	def.speed = attack_speed
 	def.damage = roundi(base.damage * _basic_scale)
+	if def.heavy:
+		arts.ailments.prepare_basic(def, true)
 	if axe_rules() != null and (base == _style.heavy or base == _style.finisher):
 		def.finish = _style.axe.finish
 	return def
@@ -1771,10 +1773,15 @@ func _start_step(step: int) -> void:
 	_combo_step = step
 	_combo_live = true
 	_dash_hit = false
+	# 飞行物可能在下一次出手之后才打中；每一发独用一次反应记录，不能写回普攻模板。
+	var move := basic_combo[step]
+	if not arts.ailments.active.is_empty():
+		move = move.duplicate()
+		arts.ailments.prepare_basic(move, step == basic_combo.size() - 1)
 	if state == State.ATTACK:
-		chain_attack(basic_combo[step])
+		chain_attack(move)
 	else:
-		start_attack(basic_combo[step])
+		start_attack(move)
 
 func axe_rules() -> SkillDB.Axe:
 	return _style.axe if _style != null else null

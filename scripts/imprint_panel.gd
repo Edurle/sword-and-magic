@@ -113,6 +113,7 @@ func _init() -> void:
 	_result = UiKit.label("",CounterTrim.SAGE,13,body)
 	body.add_theme_constant_override("separation",2)
 	preview = _wrapped(body,WardrobeTrim.TEXT,34)
+	preview.mouse_filter = Control.MOUSE_FILTER_PASS
 	var links := HBoxContainer.new()
 	links.custom_minimum_size.y = 23
 	body.add_child(links)
@@ -315,6 +316,10 @@ func _review() -> void:
 	_trigger_title.text = I18n.f("Trigger · %s",[ImprintDB.trigger_text(trigger)])
 	_result.text = I18n.t("Preview · Native timing") if native else I18n.f("Preview · Cooldown +%d s",[ImprintDB.penalty()])
 	preview.text = ImprintDB.describe(effect,trigger)
+	preview.tooltip_text = GearAilmentDB.describe(effect)
+	var kind := GearAilmentDB.kind_for(effect)
+	if kind != "":
+		_result.text += "  ·  " + GearAilmentDB.title(kind)
 	_links = GearLinkDB.pairs(_inv,selected,effect)
 	_show_link()
 	var problem := _inv.imprint_problem(ref,selected,effect,trigger)

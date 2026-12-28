@@ -1108,14 +1108,36 @@ func _settle_thawed(kind: String, fresh: Dictionary, thaw: float) -> void:
 	if not fresh.is_empty():
 		layers.append(fresh)
 	for a in layers:
-		_take_ailment_damage(kind, def, a, roundi(float(_ticks_left(a as Dictionary)) * float((a as Dictionary)["per_tick"]) * (1.0 + thaw / 100.0)))
+		_take_ailment_damage(kind, def, a, roundi(float(ticks_left(a as Dictionary)) * float((a as Dictionary)["per_tick"]) * (1.0 + thaw / 100.0)))
 		if is_dead():
 			break   # 这一层就把目标打死了: die() 已经把身上的都清掉了
 	ailments.erase(kind)
 
 ## 一层持续伤害还剩几跳没跳(解冻的一次性结算按它算): 距下一跳 tick 秒、还能持续 left 秒——从下一跳起每 interval 一跳
-func _ticks_left(a: Dictionary) -> int:
+func ticks_left(a: Dictionary) -> int:
 	return maxi(0, floori((float(a["left"]) - float(a["tick"])) / AilmentDB.interval() + 1.0 + AilmentDB.EPS))
+
+## 仅取走本次命中记录的那一层。重击自带的击飞可能已经解除了冰冻。
+func consume_layer(kind: String, layer: Dictionary) -> bool:
+	if not ailments.has(kind):
+		return false
+	var layers: Array = ailments[kind].layers
+	for i in layers.size():
+		if is_same(layers[i],layer):
+			layers.remove_at(i)
+			if layers.is_empty():
+				ailments.erase(kind)
+			_on_ailments_changed()
+			return true
+	return false
+
+## 迸血与普通跳伤共用归属和击杀。只结算未来的跳数，不回算已跳的部分。
+func settle_bleed(layer: Dictionary, bonus: float) -> bool:
+	var amount := roundi(ticks_left(layer) * float(layer.per_tick) * (1.0 + bonus / 100.0))
+	if amount <= 0 or not consume_layer("bleed",layer):
+		return false
+	_take_ailment_damage("bleed",AilmentDB.ailment("bleed"),layer,amount)
+	return true
 
 ## 把身上某一种类型的异常全拿掉(解冻的时候拿掉冰冻; 调用的一方接着 _on_ailments_changed)
 func _drop_ailment_type(t: AilmentDef.Type) -> void:
@@ -1455,7 +1477,12 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	if def.hook:
 		var gap := maxf(0.0, absf(global_position.x - attacker.global_position.x) - circle_radius())
 		dir *= -minf(1.0, sqrt(2.0 * KNOCKBACK_DECAY * gap) / maxf(def.knockback, 1.0))
-	_being_struck(def, dir)
+	# 装备的自动挑飞不打碎由自己保留的冰冻。只对这一名冻住的怪省去位移，
+	# 不改共享的判定段，旁边未冻的目标仍会被挑飞。主动重击照常结算。
+	if def.branch and is_frozen() and attacker is Player and attacker.arts.ailments.holds_ice(attacker,self):
+		_flash_hit(Color.WHITE, def.impact.get("flash",1.0))
+	else:
+		_being_struck(def, dir)
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:
 		die()

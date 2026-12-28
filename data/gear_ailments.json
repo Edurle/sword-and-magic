@@ -1,0 +1,27 @@
+{
+	"bleed": {
+		"sources": ["trophy_thunder_ruins", "trophy_obsidian_spires", "trophy_dry_riverbed"],
+		"catalyst": "launch_boots", "time": 3, "damage": 8, "cooldown": 4,
+		"fx": "cut", "bonus": 25, "break_time": 2
+	},
+	"poison": {
+		"sources": ["trophy_poison_marsh", "trophy_acid_river", "trophy_fungal_wood"],
+		"catalyst": "crowd_stride", "time": 4, "damage": 6, "cooldown": 5,
+		"fx": "briar", "reach": 520, "depth": 145, "targets": 2
+	},
+	"freeze": {
+		"sources": ["trophy_crystal_roots", "trophy_frostwhisper_wood", "trophy_aurora_summit"],
+		"catalyst": "trophy_wailing_sea", "time": 2.1, "cooldown": 6,
+		"fx": "glacier", "power": 55, "chill_power": 28, "delay": 0.10, "lift": 720
+	},
+	"curse": {
+		"sources": ["trophy_still_lake", "trophy_sunken_crypt", "trophy_witch_lab"],
+		"catalyst": "tidal_mantle", "time": 6, "cooldown": 7,
+		"fx": "gloam", "reach": 610, "depth": 168, "break_time": 2.5
+	},
+	"shock": {
+		"sources": ["trophy_tower_summit", "trophy_sealed_hall", "trophy_static_ruins"],
+		"catalyst": "sky_chime", "time": 4, "damage": 4, "cooldown": 5,
+		"fx": "plasma", "power": 24, "delay": 0.08, "charges": 2
+	}
+}
