@@ -2,6 +2,7 @@ class_name ActiveDefense
 extends RefCounted
 ## 单键防御。原地按住为正面格挡，带方向为短步，被击倒落地时为受身。
 ## 计时和输入归玩家所有。只有 BattleSpace 确认敌方直接攻击与身体相交后才能打开反击窗口。
+## 破防与抓取只能闪避。首领和精英的场地冲击与持续区域一样需要走位。
 ## 不修改共用的攻击配置，不对陷阱、地面区域或持续伤害生效。防御与受身各自计冷却。
 enum Mode { FREE, BLOCK, STEP, ROLL }
 signal noted(action: String)
@@ -194,10 +195,10 @@ func input(p: Player, delta: float) -> bool:
 func _direct(p: Player, box: Hitbox) -> bool:
 	return mode in [Mode.BLOCK, Mode.STEP] and not p.is_disabled() and not p.is_dead() and not p.input_locked \
 		and p.arena == _room and box.attacker.team != p.team and box.attacker.arena == p.arena \
-		and not box.area and not box.def.branch and box.def.kind in [AttackDef.Kind.MELEE, AttackDef.Kind.SHOT]
+		and not box.area and not box.def.pulse_only and not box.def.branch and box.def.kind in [AttackDef.Kind.MELEE, AttackDef.Kind.SHOT]
 
 func blocks(p: Player, box: Hitbox) -> bool:
-	if mode != Mode.BLOCK or not _direct(p, box) or box.is_back_attack(p):
+	if mode != Mode.BLOCK or not _direct(p, box) or box.def.bypass_guard() or box.is_back_attack(p):
 		return false
 	return box.def.kind == AttackDef.Kind.SHOT or (box.carrier.global_position.x - p.global_position.x) * p.facing >= 0
 

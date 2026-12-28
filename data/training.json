@@ -1,6 +1,7 @@
 {
 	"stage": "echo_gorge",
 	"targets": ["slime", "sporeling", "backliner", "root_guard", "canopy_ape", "bloom_maw"],
+	"drill": ["spindle_cap", "canopy_ape", "scythe_mantis", "root_guard", "sunken_song/Drowning Grasp", "root_guard/Root Spikes"],
 	"formations": [
 		[[190,0]],
 		[[190,0],[392,0],[594,0]],

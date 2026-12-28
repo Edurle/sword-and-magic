@@ -5,6 +5,7 @@ extends Entity
 ## 怪物 AI: 追踪玩家 -> 先在纵深上凑近(走到自己的招够得着玩家的受击圆为止, 见 _depth_reaches) -> 横向靠近 -> 出招(见 _pick_move)。
 ## 玩家不在附近时随机游走。勇士起，满足条件时改用现有弹道射击环境物件，目标与预警锁在同一点。
 ##
+## 实战前摇由 AttackTell 补足。近身、弹道和场地逐段预告，放出后预告下一拍，使用攻击时钟。
 ## 出招(和 DNF 的怪物一样, 按冷却和距离决定出哪一招): 普攻(attack)和技能(skills)是同一种东西, 都有各自的冷却和使用的距离;
 ## 玩家的受击圆在自己的纵深范围里时, 在"冷却好了、横向距离合适"的招里按权重抽一个(_pick_move)。attack_cooldown 是两次出手之间的间隔, 普攻和技能都算。
 ##
@@ -970,6 +971,8 @@ func _use_move(foe: Entity) -> bool:
 	if plan != null:
 		move = move.copy_all()
 		move.cast_time += maxf(0.0, SceneryShot.WINDUP - move.cast_time - move.active_from)
+	if tactics != null or (arena != null and arena.training):
+		move = AttackTell.prepare(move)
 	if tactics != null and not tactics.permit(foe, move, plan):
 		return false
 	var aim := plan.point if plan != null else foe.global_position
@@ -978,8 +981,7 @@ func _use_move(foe: Entity) -> bool:
 		return false
 	if move.targeted:
 		_landing = foe.global_position
-	if move.cast_time > 0.0 and arena != null and move.kind in [AttackDef.Kind.FIELD, AttackDef.Kind.MELEE, AttackDef.Kind.BUFF]:
-		_warning = CastMark.show_move(self, move, _landing)
+	_warn_next()
 	if move.cast_time > 0.0 and pick != BASIC:
 		_cast_move = move   # 读条的招: 施法条靠这一对写技能的名字(见 casting_skill)
 		_cast_skill = def.skills[pick]
@@ -994,9 +996,17 @@ func _use_move(foe: Entity) -> bool:
 			battle.monster_skill.emit(self, def.skills[pick])   # 出的是技能: 界面在它头顶报技能名
 	return true
 
-## 仅在 AI 选定目标、成功出手后记世界坐标。预警与判定分开，换房、被打断或放出第一段就清理。
+## 仅成功出手后记世界坐标。每次放出一段就撤旧标记，后续段不能继承第一段的锁定点。
 var _landing := Vector2.INF
 var _warning: CastMark
+
+func _warn_next() -> void:
+	if arena == null or _next_segment >= _segments.size() or team != Team.MONSTER:
+		return
+	var move := _segments[_next_segment] as AttackDef
+	if not AttackTell.preview(move, _next_segment):
+		return
+	_warning = CastMark.show_move(self, move, _landing)
 
 func _clear_mark() -> void:
 	_landing = Vector2.INF
@@ -1172,6 +1182,7 @@ func is_gone() -> bool:
 func _release(seg: AttackDef) -> void:
 	var landing := _landing
 	_clear_mark()
+	_warn_next()
 	if tactics != null and tactics.shot != null and seg == tactics._aim:
 		var plan := tactics.shot
 		if plan.live(arena):

@@ -115,7 +115,7 @@ func _refresh() -> void:
 	var r := hall.report
 	_hp.visible = false
 	if hall.boss_id.is_empty():
-		_summary.text = "   ·   ".join([_monster_name(hall.target), _formations()[hall.formation], _modes()[int(hall.active)], I18n.t("Practice changes are reverted on exit.")])
+		_summary.text = "   ·   ".join([_monster_name(hall.target), _formations()[hall.formation], _modes()[_behavior()], I18n.t("Practice changes are reverted on exit.")])
 	else:
 		var m := hall.boss()
 		if m == null:
@@ -271,7 +271,10 @@ func _formations() -> Array:
 	return [I18n.t("Single foe"), I18n.t("Row of 3"), I18n.t("Staggered 3"), I18n.t("Group of 5"), I18n.t("Wall drill"), I18n.t("Collision drill")]
 
 func _modes() -> Array:
-	return [I18n.t("Stand still"), I18n.t("Fight back")]
+	return [I18n.t("Stand still"), I18n.t("Fight back"), I18n.t("Read attacks")]
+
+func _behavior() -> int:
+	return 2 if hall.drill else int(hall.active)
 
 func _settings() -> void:
 	if not hall.boss_id.is_empty():
@@ -283,12 +286,14 @@ func _settings() -> void:
 		names.append(_monster_name(i))
 	_choices(97, I18n.t("Opponent"), names, hall.target, "target")
 	_choices(195, I18n.t("Formation"), _formations(), hall.formation, "formation")
-	_choices(247, I18n.t("Behavior"), _modes(), int(hall.active), "active")
+	_choices(247, I18n.t("Behavior"), _modes(), _behavior(), "active")
 	_choices(299, I18n.t("Hit reaction"), [I18n.t("Can flinch"), I18n.t("Super armor")], int(hall.armor), "armor")
 	_choices(351, I18n.t("Target HP"), [I18n.t("Normal HP"), I18n.f("%s HP", [I18n.num(hall.cfg.endurance)])], int(hall.durable), "durable")
 	_line(413)
 	var hint := I18n.f("Lv.%s foes respawn in %ss. Changes restart practice. No loot or XP.", [I18n.num(hall.p.level), I18n.num(hall.cfg.respawn, 1)])
-	if not hall.armor and hall.formation == TrainingDB.WALL:
+	if hall.drill:
+		hint = I18n.t("First foe cycles through guard / delay / chain / break / grab / zone. Others stand still.")
+	elif not hall.armor and hall.formation == TrainingDB.WALL:
 		hint = I18n.t("Launch the downed foe once. Heavy blows bounce off the wall.")
 	elif not hall.armor and hall.formation == TrainingDB.PAIR:
 		hint = I18n.t("Drive the front target into the next with a strong knockback.")
@@ -313,9 +318,14 @@ func _choices(y: int, title: String, options: Array, selected: int, key: String)
 		_button(_page, area, options[i], _set_choice.bind(key, i), i == selected)
 
 func _set_choice(key: String, i: int) -> void:
-	if int(hall.get(key)) == i:
+	if key == "active":
+		if i == _behavior():
+			return
+		hall.active = i != 0
+		hall.drill = i == 2
+	elif int(hall.get(key)) == i:
 		return
-	if key in ["formation", "target"]:
+	elif key in ["formation", "target"]:
 		hall.set(key, i)
 	else:
 		hall.set(key, bool(i))

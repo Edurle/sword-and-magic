@@ -562,7 +562,7 @@ func draw_warning() -> void:
 			continue
 		var dash := 18.0 if _aim.spread == 0.0 and not _aim.returning else 16.0
 		unit.draw_dashed_line(Vector2.ZERO, tip, Color("401324"), 8.0, dash)
-		unit.draw_dashed_line(Vector2.ZERO, tip, Color("ff9150"), 4.0, dash)
+		unit.draw_dashed_line(Vector2.ZERO, tip, AttackTell.tint(AttackTell.Kind.SHOT) if shot == null else Color("ff9150"), 4.0, dash)
 		if _aim.returning and absf(tip.x) >= 54.0:
 			# 转弯箭头向内收，贴住场地边沿也不会画进墙里。
 			unit.draw_set_transform(tip, 0.0, Vector2(unit.facing, 1))

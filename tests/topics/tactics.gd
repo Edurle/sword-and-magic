@@ -23,8 +23,8 @@ func _test_tactics() -> void:
 	_check(a.state != Entity.State.ATTACK and b.state != Entity.State.ATTACK and not a.uses_posts() and not b.uses_flank(),
 		"TACTICS: normal waits before attacking without taking posts or flanking")
 	await _step(4)
-	_check(a.state == Entity.State.ATTACK and b.state != Entity.State.ATTACK and is_equal_approx(a._cooldown, a.attack_cooldown * 1.4 + a.attack.duration),
-		"TACTICS: normal shares a single opening and extends the recovery only")
+	_check(a.state == Entity.State.ATTACK and b.state != Entity.State.ATTACK and is_equal_approx(a._cooldown, a.attack_cooldown * 1.4 + a.attack_def.duration) and is_equal_approx(a.attack_def.duration, a.attack.duration + 0.28),
+		"TACTICS: one opening on normal, added lead outside the recovery multiplier")
 	a.queue_free()
 	await _step(3)
 	_check(b.state == Entity.State.ATTACK, "TACTICS: removing an attacker immediately frees the opening")

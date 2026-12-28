@@ -60,6 +60,7 @@ var dungeon: Dungeon = null:
 
 var _root: Control
 var _guard_cue := DefenseCue.new()
+var _threat_cue := ThreatCue.new()
 ## 失明的遮罩(任务 83): _root 里最底下的一层, 人物失明才显示
 var _blindfold: Blindfold
 ## 左上角的一列: 说明面板, 和它下面的任务追踪栏(两块面板上下挨着, 中间隔 TRACK_GAP)
@@ -133,6 +134,7 @@ func _ready() -> void:
 		_root.add_child(ExitSigns.new(self))
 	_blindfold = Blindfold.new()   # 遮住路标，保留其他面板
 	_root.add_child(_blindfold)
+	_root.add_child(_threat_cue)
 	_root.add_child(_guard_cue)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", TRACK_GAP)
@@ -166,6 +168,7 @@ func _process(delta: float) -> void:
 			var body := player.get_canvas_transform() * player.cover_body()
 			var opacity := map_opacity(panel.get_global_rect(), body, panel.get_global_mouse_position())
 			panel.modulate.a = move_toward(panel.modulate.a, opacity, delta * 9.0)
+	_threat_cue.sync(player, battle)
 	_guard_cue.sync(player)
 	_blindfold.follow(player)   # 失明的遮罩(任务 83): 没失明就藏着
 	# set_base_class 不是转职，不发 class_changed。换基础职业也要同步头像和资源。

@@ -523,6 +523,11 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 						ailment_applied.emit(target, str(spec["kind"]), attacker)
 			if damage > 0 and shield < 0 and not hitbox.def.gear_cast.is_empty() and attacker is Player and target is Monster:
 				attacker.arts.inflict(attacker,hitbox.def,target)
+			# 抓取命中后短拉到身前。沿用霸体、浮空与护盾保护，抛投型抓取由原招挑飞。
+			if hitbox.def.threat == "grab" and damage > 0 and shield < 0 and target is Player and not target.control_protected(attacker):
+				var space := target.global_position.distance_to(attacker.global_position) - 96.0
+				if space > 0.0:
+					target.drag(attacker.global_position, minf(980.0, sqrt(2.0 * Entity.KNOCKBACK_DECAY * space)))
 			# 持续区域的 pull(任务 66: 空间裂缝): 打中了把目标往区域的中心吸一段(霸体、浮空的不挪, 见 Entity.drag)
 			if hitbox.def.pull > 0.0 and hitbox.carrier != null and not (target is Player and target.reversal.blocks(target, hitbox)):
 				# 向内合拢的地裂始终往施放者牵引，避免第一拍把比震中更近的怪推远。

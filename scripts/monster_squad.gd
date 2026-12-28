@@ -23,6 +23,24 @@ var _mark := Vector2.ZERO
 var _blow: AttackDef
 var _shatter := 0.0
 var _swing: AttackDef
+var _lead := 0.0
+
+## 封路先预告落脚点，走到预定位置后切换到真实出招时钟。中断或第一拍放出立即撤下。
+func flank() -> AttackDef:
+	if engaged() and _blow != null:
+		return _blow
+	if _swing != null and unit.attack_def == _swing and unit._next_segment == 0:
+		return _swing
+	return null
+
+func flank_origin() -> Vector2:
+	return _mark if engaged() else unit.global_position
+
+func flank_left() -> float:
+	if engaged() and _blow != null:
+		return maxf(0.0,_until-unit._clock) + _blow.active_from
+	return maxf(0.0,_swing.active_from-unit.attack_time) if _swing != null else 0.0
+
 
 func _init(m: Monster) -> void:
 	unit = m
@@ -145,6 +163,7 @@ func _plan_side(m: Monster, foe: Entity) -> bool:
 		_mark = spot
 		_blow = attack.copy_all()
 		_blow.lunge = 0.0
+		_lead = eta
 		_until = unit._clock + eta - attack.active_from
 		ai._impact = unit._clock + eta
 		return true
@@ -243,7 +262,7 @@ func draw() -> void:
 			_draw_lane(_blow)
 		else:
 			_draw_guard()
-	elif _swing != null:
+	elif flank() != null:
 		_draw_lane(_swing)
 	elif _shatter > 0.0:
 		_draw_guard()
@@ -272,16 +291,17 @@ func _draw_guard() -> void:
 	unit.draw_dashed_line(Vector2.ZERO, back, edge, 2.5, 13)
 
 func _draw_lane(move: AttackDef) -> void:
-	var foot := _mark - unit.global_position
+	var foot := flank_origin() - unit.global_position
 	var shape := move.ground_area().outline(foot, _face)
-	unit.draw_colored_polygon(shape,Color("de522b66"))
+	var gold := AttackTell.tint(AttackTell.kind(move))
+	unit.draw_colored_polygon(shape,Color(gold,0.28))
 	shape.append(shape[0])
 	var ink := Color("4a1822")
-	var gold := Color("ffcb70")
 	for width: float in [8.0, 3.0]:
 		var color := ink if width > 3 else gold
 		unit.draw_polyline(shape, color, width, true)
-		unit.draw_dashed_line(Vector2.ZERO, foot, color, width, 14)
+		if foot.length_squared() > 1.0:
+			unit.draw_dashed_line(Vector2.ZERO, foot, color, width, 14)
 		for x in [0.36,0.62]:
 			var at := foot + Vector2(_face * move.ground_area().x_span(1).y * x, 0)
 			unit.draw_polyline(PackedVector2Array([at + Vector2(-17 * _face,-13),at,at + Vector2(-17 * _face,13)]),color,width,true)

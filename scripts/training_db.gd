@@ -2,6 +2,7 @@ class_name TrainingDB
 extends RefCounted
 ## data/training.json 选择现有关卡的场景与可对练的怪。formations 各点为相对玩家的脚点偏移，
 ## offset 为玩家距房间中心的水平偏移。endurance 是练习用高血量，respawn 为补位秒数。
+## drill 为读招练习的出手顺序。怪物 ID 取普攻，怪物 ID/技能名取指定技能，不复制数值表。
 ## 最后两组分别为墙边单靶、双靶碰撞。墙边站位以右墙为基准向左留 offset，仍然面朝右。
 const WALL := 4
 const PAIR := 5
@@ -19,10 +20,31 @@ static func config() -> Dictionary:
 			push_warning("TrainingDB: " + issue)
 	return _config
 
+static func lesson(key: String) -> AttackDef:
+	var path := key.split("/")
+	if not MonsterDB.has(path[0]) or path.size() > 2:
+		return null
+	var source := MonsterDB.monster(path[0])
+	if source.ally or source.underling:
+		return null
+	var action := source.attack
+	if path.size() == 2:
+		action = null
+		for skill in source.skills:
+			if skill.display_name == path[1]:
+				action = skill.attack
+				break
+	if action == null or action.targeted or action.kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.FIELD]:
+		return null
+	for beat: AttackDef in action.segments:
+		if beat.kind != AttackDef.Kind.MELEE:
+			return null
+	return action
+
 static func _parse(raw: Variant) -> void:
 	errors.clear()
 	_config = {}
-	var fields := ["stage","targets","formations","offset","endurance","respawn"]
+	var fields := ["stage","targets","formations","offset","endurance","respawn","drill"]
 	if not raw is Dictionary or raw.size() != fields.size() or not raw.has_all(fields):
 		errors.append("训练参数缺少字段或存在未知项")
 		return
@@ -34,6 +56,13 @@ static func _parse(raw: Variant) -> void:
 			return
 	if raw.offset > 430 or raw.endurance > 100000000 or raw.respawn > 15:
 		errors.append("训练参数越界")
+	if not raw.drill is Array or raw.drill.is_empty() or raw.drill.size() > 12:
+		errors.append("读招练习需要一至十二招")
+	else:
+		for key: Variant in raw.drill:
+			if not key is String or lesson(key) == null:
+				errors.append("无效的练习招式")
+				break
 	if not raw.targets is Array or raw.targets.size() < 1 or raw.targets.size() > 8:
 		errors.append("训练对手数量无效")
 	else:

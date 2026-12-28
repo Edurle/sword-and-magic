@@ -14,21 +14,21 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：489 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：500 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1275 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1287 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）8865 项、没装 8664 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）8942 项、没装 8741 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
 不能破坏的规则；字段 / 默认值 / 校验 / 模块细则以各脚本文件头的 `##` 注释为准，**改了规则同步改文件头**。
 
 - **节点**：`Main` 只做连线，界面只显示、发请求（规则和状态在 `Player` / `Inventory` / `SkillBook` / `QuestLog` / `TraitBook`）；`Game` 是流程中心（地点切换、解锁、通关、存档、商店）；`Dungeon`↔`Room` 和 `PlaceMap`↔`Place` 同构（`Arena` + `World`），一个房间 1 ~ 9 个单元（`DungeonLayout.UNIT` = 一屏）；玩家全局唯一，进地点时 reparent。
-- **镜头** `CameraRig`：推拉、死区、画面不出房间 / 街区、特写的规则都在它这儿；`Dungeon` / `PlaceMap` 每帧只报范围、人物、局面；手写的多层背景（`bg.layers` 的 `depth`）仍由 `Arena` 优先绘制。`realm_art.json` 的场景用 `StageScroll` 连续画出建筑和栏杆（`background_parallax` 控制横向视差），`StageFloor` 按房间尺寸一次铺砖，不改可走区。冰原、炉区、森林各用独立的瓦片表和着色器，按 `paving` 里的配置选择。翠郁大陆用地牢的 `scroll.annex` 和 `pier` 延伸长房间，首领地面可配 `crest` 镶纹。`surface` 指定房间铺地和边沿散落物，摆件按 `props.base` 的底座像素行对齐。地牢内开立绘轮廓，`Obstacle` 只对挡住人物或伤害预警的图集摆件局部淡化，`CastMark` 共用出招的范围与计时。
+- **镜头** `CameraRig`：推拉、死区、画面不出房间 / 街区、特写的规则都在它这儿；`Dungeon` / `PlaceMap` 每帧只报范围、人物、局面；手写的多层背景（`bg.layers` 的 `depth`）仍由 `Arena` 优先绘制。`realm_art.json` 的场景用 `StageScroll` 连续画出建筑和栏杆（`background_parallax` 控制横向视差），`StageFloor` 按房间尺寸一次铺砖，不改可走区。冰原、炉区、森林各用独立的瓦片表和着色器，按 `paving` 里的配置选择。翠郁大陆用地牢的 `scroll.annex` 和 `pier` 延伸长房间，首领地面可配 `crest` 镶纹。`surface` 指定房间铺地和边沿散落物，摆件按 `props.base` 的底座像素行对齐。地牢内开立绘轮廓，`Obstacle` 只对挡住人物或伤害预警的图集摆件局部淡化，`AttackTell` 在实战和训练场补足起手时间，`CastMark` 逐段共用出招的范围与计时，`ThreatCue` 只读攻击、场地机制和飞行物，不参与命中。
 - **战斗不用 Godot 物理引擎**：规则全在 `BattleSpace`，只有地形 `Obstacle` 卡脚底。`Entity` 是 Player / Monster 的基类，命中在 `BattleSpace` 里结算；够不够得着只有一处（`Hitbox.reaches`）；判定框只在放出去的东西上（`Hazard`）。**规则不看画面**：`Entity` 只跟 `Entity.anim` 打交道，包围盒走 `BoundsProvider`。
 - **数据层**：每张表一个 DB（`ItemDB` / `SkillDB` / `MonsterDB` …），static、公开函数先 `ensure_loaded()` 懒加载，校验时依赖单向无环。唯一的 autoload 是 `Sound`。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。

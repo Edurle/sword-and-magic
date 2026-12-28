@@ -16,6 +16,9 @@ var _revive := 0.0
 var target := 0
 var formation := 0
 var active := false
+## 读招练习只让第一名对手出手，每次起手后预备下一招，重置或重生后从头开始。
+var drill := false
+var _lesson := 0
 var armor := false
 var durable := true
 ## 空串为普通训练。首领一对一，难度和等级走关卡，重开后仍从选中的血条起步。
@@ -212,13 +215,30 @@ func _spawn_target(i: int) -> void:
 	Room.scale_monster(m, p.level, null)
 	if durable:
 		m.max_hp = int(cfg.endurance)
-	m.ai_enabled = active
+	m.ai_enabled = active and (not drill or i == 0)
+	if drill and m.ai_enabled:
+		_lesson = 0
+		m.keep_distance = 0.0
+		m.skills.clear()
+		m._skill_cooldowns.clear()
+		m._cooldown = 0.9
+		m.attack_cooldown = 0.95
+		_prepare_lesson(m)
+		m.attack_started.connect(_next_lesson)
 	m.super_armor = armor
 	m.position = _start_point() + Vector2(point[0], point[1])
 	m.facing = -1
 	room.monsters[i] = m
 	room.world.add_child(m)
 	_respawn[i] = cfg.respawn
+
+func _prepare_lesson(m: Monster) -> void:
+	m.attack = TrainingDB.lesson(cfg.drill[_lesson]).copy_all()
+	m.attack_range = 250.0
+
+func _next_lesson(unit: Entity, _current: AttackDef) -> void:
+	_lesson = (_lesson+1) % cfg.drill.size()
+	_prepare_lesson(unit as Monster)
 
 func _physics_process(delta: float) -> void:
 	if game.transitioning:

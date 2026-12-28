@@ -2,6 +2,8 @@ class_name MonsterDB
 extends RefCounted
 ## 怪物表(data/monsters.json)的读取、校验、查询和生成。只放数据, 不依赖场景节点。
 ##
+## 一招可写 threat，限整招都是近身段。delay 延迟挥击，break 破防，grab 抓取。
+## 前摇下限在实战出招时由 AttackTell 处理，数据表和后续各段的相对间隔保持原样。
 ## 加载完整配置后校验掉落表里反向引用的首领和补给来源，避免依赖成环。
 ## 配置文件的结构:
 ##   monsters  每种怪物一份字典(字段见下)。想加一种怪物: 往 monsters 里加一份;
@@ -229,7 +231,7 @@ const MONSTER_AI_KEYS := ["posts", "flank", "walk"]
 const DEFAULT_AI_ROW_GAP := 56.0
 const DEFAULT_AI_ROWS := 2
 ## 一招(普攻 / 技能)共有的字段(level: 这一招的等级, 任务 73)
-const MOVE_KEYS := ["anim", "duration", "lunge", "armor", "magic", "element", "element_effects", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
+const MOVE_KEYS := ["threat", "anim", "duration", "lunge", "armor", "magic", "element", "element_effects", "sound", "fx", "hits", "cast_time", "cast_armor", "level"]
 ## 普攻里除了共有的字段, 还能写单段判定的简写(和 hits 二选一)
 const ATTACK_KEYS := MOVE_KEYS + ["active_from", "active_to", "box", "area", "damage", "knockback", "launch", "down", "hitstop", "stun", "back", "aerial", "dot_crit", "ailment", "visual"]
 ## 技能里可以写的字段(trigger: 触发条件, 任务 73)
@@ -747,6 +749,11 @@ static func _parse_move(v, label: String, keys: Array, checked := false) -> Atta
 					last_to = float(hit["to"])
 	if hits.is_empty():
 		return null
+	if e.has("threat"):
+		if e.threat is String and e.threat in ["delay", "break", "grab"] and hits.all(func(h: Dictionary) -> bool: return h.kind == AttackDef.Kind.MELEE):
+			move.threat = e.threat
+		else:
+			_fail("%s 的 threat 仅适用于近身招式，可选 delay / break / grab" % label)
 	var first: AttackDef = null
 	for hit in hits:
 		var seg := _segment(hit, move)
@@ -1119,6 +1126,7 @@ static func _parse_modifier(v, where: String, key: String, keys: Array) -> Array
 ## Entity 出招的时候当前是哪一段就用哪一段的
 static func _segment(hit: Dictionary, move: AttackDef) -> AttackDef:
 	var a := AttackDef.new()
+	a.threat = move.threat
 	a.anim = move.anim
 	a.duration = move.duration
 	a.lunge = move.lunge

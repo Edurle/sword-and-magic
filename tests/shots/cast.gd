@@ -5,6 +5,7 @@ extends "res://tests/capture_base.gd"
 ## 83 那一组用的表(探针, 只在内存里): 技能表加四个带读条的技能(空着的四格: 第 7 行和第 6 行的右两格), 怪物表给食人魔首领 / 食人魔 / 史莱姆 / 食人花各加一招带读条的。
 ## 真的配置里还没有带读条的技能 / 招(只做机制), 拍完读回真的。返回给中文那几张用的翻译(探针的名字翻译表里没有, 临时挂上; 拍完摘掉)
 func _cast_tables() -> Translation:
+	HuntDB.ensure_loaded()   # 收招表必须在下面替换真实技能之前校验。
 	SkillDB.ensure_loaded()   # 只拍这一段的时候表还没读过: 下面换进去的探针是在真的那一份上改的
 	MonsterDB.ensure_loaded()
 	var sd: Dictionary = preload("res://tests/skill_fixture.gd").with_probe_space()

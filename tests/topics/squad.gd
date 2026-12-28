@@ -206,3 +206,29 @@ func _test_side_strike() -> void:
 	await _step(94)
 	_check(not brute.tactics.squad.engaged() and brute.global_position.distance_to(landing) > 10 and p.hp == p.max_hp and brute.tactics._recover > brute._clock, "FLANK: a late obstruction prevents the telegraphed attack from firing remotely")
 	await _drop(main)
+
+func _test_tell_flank() -> void:
+	var main := await _spawn_main()
+	await _place(main)
+	var p := _player(main)
+	var shooter := _add(main,"backliner",Vector2(945,436))
+	var m := _add(main,"ogre",Vector2(685,438))
+	m.attack.threat = "break"
+	await _step(6)
+	var squad := m.tactics.squad
+	var cue: ThreatCue = main.get_node("HUD")._threat_cue
+	cue.sync(p,p.battle)
+	_check(squad.flank() != null and cue.rows.any(func(row: Dictionary) -> bool: return row.text == "Flank lane"), "TELLS: preview flank before approach")
+	p.global_position.y = squad._mark.y
+	cue.sync(p,p.battle)
+	_check(cue.rows.any(func(row: Dictionary) -> bool: return row.text == "Break · Evade" and row.aimed), "TELLS: blocked escape route warns of a real guard break")
+	var left := squad.flank_left()
+	var started := await _until(func() -> bool: return m.state == Entity.State.ATTACK,110)
+	_check(started and squad.flank() != null and squad.flank_left() < left and squad.flank_origin() == m.global_position, "TELLS: hand off approach to actual swing")
+	m.apply_hitstop(0.20)
+	left = squad.flank_left()
+	await _step(5)
+	_check(left > 0.0 and is_equal_approx(left,squad.flank_left()), "TELLS: flank keeps time during hitstop")
+	m.cancel_attack()
+	_check(squad.flank() == null and is_instance_valid(shooter), "TELLS: cancelled swing clears before next frame")
+	await _drop(main)

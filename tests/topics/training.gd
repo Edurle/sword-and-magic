@@ -2,7 +2,7 @@ extends "res://tests/harness.gd"
 ## 训练场测试通过城里的真实入口和正式存档链；命中和死亡仍走 BattleSpace / Monster。
 func _test_training_config() -> void:
 	var raw := TrainingDB.config().duplicate(true)
-	_check(TrainingDB.errors.is_empty() and raw.size() == 6 and raw.targets.size() == 6, "TRAINING: six live opponents and stage load")
+	_check(TrainingDB.errors.is_empty() and raw.size() == 7 and raw.targets.size() == 6 and raw.drill.size() == 6, "TRAINING: six live opponents and stage load")
 	var invalid := 0
 	for patch: Dictionary in [{"offset": 0}, {"offset": 444}, {"targets": ["slime","slime"]}, {"targets": ["missing"]},
 			{"stage":"missing"}, {"respawn": -1}, {"respawn": 17}, {"endurance":1.5}, {"unused":1}, {"formations":[]}, {"extra":null}]:
@@ -224,7 +224,7 @@ func _test_training_ui() -> void:
 	await _mouse_click(Vector2(452, 44))
 	_check(get_tree().paused and ui._sheet != null and ui._tab == 0, "TRAINING: settings pause sparring")
 	await _mouse_click(_find_button(ui._page, I18n.t("Group of 5")).get_global_rect().get_center())
-	await _mouse_click(Vector2(879, 356))
+	await _mouse_click(_find_button(ui._page, I18n.t("Fight back")).get_global_rect().get_center())
 	_check(ui.hall.active and ui.hall.formation == 3 and ui.hall.room.monsters.size() == 5, "TRAINING: formation and AI through visible controls")
 	await _mouse_click(Vector2(625, 131))
 	_check(ui._tab == 1, "TRAINING: wardrobe tab opens")
