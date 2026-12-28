@@ -1,0 +1,67 @@
+class_name StarText
+extends RefCounted
+## 星盘和技能提示共用文案。预览只构造一份新的攻击实例，不花资源、不写装备触发器。
+const TERMS := {"flat":"Per hit +%d","power":"Power +%d%%","stun":"Stagger +%d ms","poise":"Poise +%d","afflict":"Shock %d%%"}
+
+static func stats(values: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	for key: String in values:
+		lines.append(ItemDB.stat_name(key)+" "+ItemDB.format_stat(key,values[key]))
+	return lines
+
+static func mods(values: Dictionary, p: Player) -> PackedStringArray:
+	var lines := PackedStringArray()
+	for key: String in TERMS:
+		if values.has(key) and (key != "poise" or p.axe_rules() != null):
+			lines.append(I18n.f(TERMS[key],[values[key]]))
+	return lines
+
+static func form_text(id: String, skill: SkillDef, p: Player) -> String:
+	var cfg := StarMotion.rules()
+	if cfg.is_empty():
+		return ""
+	match id:
+		"echo":
+			if skill.hits.size() > 1:
+				return I18n.f("Split each hit in two, each at %d%%.",[int(cfg.split)])
+			return I18n.f("Three strikes, each at %d%%. On-hit bonuses apply to each.",[int(cfg.echo)])
+		"focus":
+			var s := I18n.f("One strike at %d%% of the combined power.",[int(cfg.focus)])
+			if skill.hits.size() <= 1:
+				s = I18n.f("Power %d%%. Base windup +%d ms.",[int(cfg.focus),int(cfg.focus_delay_ms)])
+			if p.axe_rules() != null:
+				s += "  "+I18n.f(TERMS.poise,[int(cfg.focus_poise)])
+			return s
+		"bind":
+			return I18n.f("Keep %d%% power. Root for %s s on the last hit instead of launching.",[int(cfg.bind),I18n.num(cfg.root_ms/1000.0,1)])
+	return ""
+
+static func hits(motion: AttackDef) -> String:
+	var all := [motion]+motion.segments
+	var parts := PackedStringArray()
+	var count := 0
+	var value := 0
+	for hit: AttackDef in all:
+		if count > 0 and value != hit.damage:
+			parts.append(_percent(value,count))
+			count = 0
+		value = hit.damage
+		count += 1
+	parts.append(_percent(value,count))
+	return " + ".join(parts)
+
+static func _percent(value: int, n: int) -> String:
+	return "%d%% × %d" % [value,n] if n > 1 else "%d%%" % value
+
+static func preview(p: Player, def: SkillDef, form: String, values: Dictionary) -> String:
+	var motion := SkillDB.attack(def,maxi(1,p.skills.rank(def.id)),p.skill_damage_scale(def.id),p._speed_of(def),p.sigil_mix(),p.is_bloodthirsty())
+	p.arts.apply(motion,p.is_bloodthirsty())
+	var before := hits(motion)
+	StarMotion.apply(motion,form,values)
+	return before+"    →    "+hits(motion)
+
+static func source(rule: Dictionary) -> String:
+	match rule["yield"]:
+		"flat": return I18n.t("Total elemental resistance")
+		"afflict": return I18n.t("Total elemental power")
+		_: return I18n.t("Attack and cast speed bonuses")

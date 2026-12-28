@@ -97,6 +97,7 @@ func _ready() -> void:
 	hud.battle = battle
 	hud.bind_game(game)
 	items.player = game.player
+	skills_ui.game = game
 	skills_ui.player = game.player
 	character_ui.player = game.player
 	# 世界地图: Game 说开(走进了某扇门 / 通关之后), 它就开; 通关之后解锁了新的难度, 在人物头顶报一下;

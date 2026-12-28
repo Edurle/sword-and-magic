@@ -13,6 +13,7 @@ extends RefCounted
 ##                          "hotbar": [技能栏每一格的技能 id, "" = 空着],
 ##                          "resets": 重置过几次技能,                            # 版本 3 加的: 下一次重置的花费按它算
 ##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
+##               "stars"?: {"lit": [节点 id], "bindings": {形态: 技能 id}},   # 版本 9 独立星盘，等级决定点数
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
 ##                             "imprints": [收录过的首领装备 id],  # 背包、穿戴和回购物品均可写 imprint_effect / imprint_trigger 来源 id
@@ -48,7 +49,8 @@ extends RefCounted
 ##   5 -> 6  装备多了随机词条(任务 85): 5 版没写, 缺的就是不带词条(红字是任务 84 加的, 那时没升版本, 缺的同样是默认值)
 ##   6 -> 7  物品栏可选 imprints 收录列表，装备可选 imprint_effect / imprint_trigger 来源 id。
 ##   7 -> 8  增加可选个人纪录。旧档没有实测时间、评价和连击，不从通关档位推造。
-const VERSION := 8
+##   8 -> 9  增加可选星盘，旧角色保留原有养成和战绩，全部星点待分配。
+const VERSION := 9
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -183,6 +185,9 @@ static func sanitize(data: Dictionary) -> Dictionary:
 		"quests": _quests(_block(player, "quests", "人物的任务日志")),
 		"traits": _traits(_block(player, "traits", "人物的特性")),
 	}
+	var stars := StarBook.sanitize(player.get("stars",{}),level,out.player["class"],errors)
+	if not stars.is_empty():
+		out.player["stars"] = stars
 	var cleared_src: Dictionary = _block(data, "cleared", "通关记录")
 	var cleared := {}
 	for id in cleared_src:
@@ -203,6 +208,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version < 9 and data.get("player") is Dictionary:
+		data.player.erase("stars")
 	if from_version < 8:
 		data.erase("records")
 	data["version"] = VERSION

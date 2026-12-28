@@ -105,12 +105,12 @@ func _test_records_save() -> void:
 	var id := "forest_trail"
 	var normal := WorldDB.difficulty(0).id
 	var higher := WorldDB.difficulty(1).id
-	_check(SaveDB.VERSION == 8 and SaveDB.errors.is_empty() and clean.get("records",{}) == raw.records, "RECORD: two difficulties round-trip in v8")
+	_check(SaveDB.VERSION == 9 and SaveDB.errors.is_empty() and clean.get("records",{}) == raw.records, "RECORD: two difficulties round-trip in v9")
 	_check(typeof(clean.records[id][normal].time) == TYPE_INT and typeof(clean.records[id][normal].medals.flawless) == TYPE_INT,"RECORD: JSON numbers restored to integers")
 	var legacy := raw.duplicate(true)
 	legacy.version = 7
 	var old := SaveDB.sanitize(legacy)
-	_check(not old.has("records") and old.cleared == raw.cleared and old.version == 8 and SaveDB.errors.is_empty(),"RECORD: v7 preserves progression without inventing records")
+	_check(not old.has("records") and old.cleared == raw.cleared and old.version == SaveDB.VERSION and SaveDB.errors.is_empty(),"RECORD: v7 preserves progression without inventing records")
 	var rejected := 0
 	for patch: Dictionary in [{"clears":0},{"score":-1},{"score":101},{"time":0},{"combo":0.5},{"combo":-1},{"score":null},{"medals":1},{"time":2000000001}]:
 		var copy := raw.duplicate(true)

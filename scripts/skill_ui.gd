@@ -86,6 +86,10 @@ var _time := 0.0
 ## 写死了文字的控件(换语言的时候重写, 见 retranslate): 窗口标题、重置按钮、确认框里的字
 var _title: Label
 var _reset: Button
+## 在原技能窗口进入星盘，和技能洗点的确认层共用屏幕，改点不消耗 SP / TP / QP。
+var game: Game
+var _sky: Button
+var _atlas: ConstellationUI
 var _confirm_title: Label
 var _confirm_hint: Label
 var _confirm_yes: Button
@@ -111,11 +115,16 @@ func _ready() -> void:
 	_ghost.visible = false
 	add_child(_ghost)
 	_build_confirm()
+	if _sky != null:
+		_atlas = ConstellationUI.new()
+		_confirm_layer.add_child(_atlas)
 	if player != null:
 		_bind()
 
 func _bind() -> void:
 	book = player.skills
+	if player.stars != null and not player.stars.changed.is_connected(_refresh):
+		player.stars.changed.connect(_refresh)
 	if not book.changed.is_connected(_refresh):
 		book.changed.connect(_refresh)
 	# 金币变了: 重置按钮灰不灰跟着变(重置要花钱, 见 _sync_reset_button)
@@ -427,6 +436,9 @@ func _refresh() -> void:
 	if book == null:
 		return
 	# 转职 / 觉醒了(技能书记的职业和树建的时候不一样): 树重建, 画新职业看得到的技能
+	if _sky != null:
+		_sky.visible = not ConstellationDB.skills(player.class_id).is_empty()
+		_sky.text = I18n.f("Stars  %d",[player.stars.left(player.level)])
 	if not Game.dev_mode:
 		_hotbar.queue_redraw()
 	if _tree_class != book.class_id:
@@ -711,6 +723,10 @@ func _show_tooltip(view: SkillSlot) -> void:
 	if not def.links.is_empty():
 		_tt_desc.text += " " + I18n.t("Chain when the slot glows.")
 	var effects := player.arts.notes(def.id)
+	var star_form := player.stars.form_for(def.id)
+	if star_form != "":
+		var line := I18n.t(ConstellationDB.stars[star_form].name)+"  ·  "+StarText.preview(player,def,star_form,player.stars.mods(player.stat_bonuses))
+		effects.append(line)
 	if player.arts.finisher.get("skill") == def.id:
 		effects.append(I18n.t(GearArts.STONE_HINT))
 	if not variant.is_empty():
@@ -813,6 +829,14 @@ func _build_hotbar() -> void:
 
 ## 技能树窗口: 屏幕左侧中部, 左上角说明面板的下面、底部那一排的上面(右对齐到底边, 往上长)。
 ## 位置能拖(标题那一行是把子), 记在设置文件里, 见 UiWindow
+func _open_atlas() -> void:
+	if game == null or game.place is Dungeon:
+		_flash_status(I18n.t("Change stars in town or in the training hall."))
+		return
+	hide_tooltip()
+	_drag = null
+	_atlas.open(game)
+
 func _build_window() -> void:
 	_window = PanelContainer.new()
 	_window.add_theme_stylebox_override("panel", UiKit.panel_style())
@@ -840,6 +864,13 @@ func _build_window() -> void:
 	spring.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(spring)
+	if not Game.dev_mode:
+		_sky = UiKit.button("")
+		_sky.add_theme_font_size_override("font_size",13)
+		WardrobeTrim.button(_sky)
+		_sky.add_theme_color_override("font_color",QuestChart.SEA)
+		_sky.pressed.connect(_open_atlas)
+		head.add_child(_sky)
 	_sp_label = UiKit.label("SP 0", UiKit.TEXT, 16, head)
 	_reset = UiKit.button(I18n.t("Reset"))
 	_reset.pressed.connect(_confirm_reset)

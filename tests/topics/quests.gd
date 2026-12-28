@@ -3027,7 +3027,7 @@ func _test_quests_save() -> void:
 	quests.note("kill:", 4, player)
 	quests.note("kill_rank:boss", 1, player)
 	var raw: Dictionary = quests.to_save()
-	_check(SaveDB.VERSION == 8 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
+	_check(SaveDB.VERSION == 9 and raw == {"active": {"slime_hunt": {"since": [4], "tracked": false}, "smash_crates": {"since": [0], "tracked": false}}, "done": {}, "day": {},
 		"counters": {"kill:slime": 6, "kill:": 10, "break:": 3, "kill_rank:boss": 1}, "achieved": ["slayer_1"]},
 		"QUEST SAVE: the quest log saves the quests taken (the count each goal started from, tracked or not), how often each quest was done, the reset day of dailies, the lifetime counters and the achievements unlocked")
 	# JSON 里数字都是 float, 和真读文件一样

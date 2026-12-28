@@ -166,6 +166,8 @@ var level := 1:
 			exp = 0   # 满级: 经验不再有用
 		if inventory != null:
 			inventory.level = level
+		if stars != null and stars.left(level) < 0:
+			stars.apply_save(StarBook.sanitize(stars.to_save(),level,class_id,PackedStringArray()))
 		if _stats_ready:
 			_refresh_stats()
 ## 这一级已经攒了多少经验(升到下一级要多少见 CharacterDB.exp_to_next)
@@ -177,6 +179,8 @@ var skills: SkillBook = null
 var quests: QuestLog = null
 ## 学了的特性(个性技能 QP / 特性技能 TP): 属性加成并进能力, 强化技能的倍率在 skill_damage_scale 里乘
 var traits: TraitBook = null
+## 星盘独立于装备和特性，形态只改本次施放的实例。
+var stars: StarBook
 ## 人物的名字(选人界面上起的; 新人物不写名字时是职业表 name.default)。存盘
 var player_name := ""
 ## 现在是哪一档职业(JobDB 的 id; "" = 还没定, _ready 里换成职业表的第一个基础职业)。存盘
@@ -334,6 +338,8 @@ func _ready() -> void:
 	skills.sp_gained.connect(sp_gained.emit)
 	traits = TraitBook.new()
 	traits.changed.connect(_refresh_stats)
+	stars = StarBook.new()
+	stars.changed.connect(_refresh_stats)
 	# 职业没定过的是职业表的第一个基础职业(没经过选人界面的新人物; 名字和职业都是 Game 在 _load_progress 里写的, 名字那时一定有了);
 	# 技能书按它判哪些技能学得了
 	if class_id == "":
@@ -469,6 +475,8 @@ func _refresh_stats() -> void:
 	necklace.refresh(inventory, class_id)
 	_add_stats(s, skills.passive_stats())
 	_add_stats(s, traits.stats())
+	if stars != null:
+		_add_stats(s,stars.stats())
 	for b in _buffs.values():
 		_add_stats(s, b["stats"])
 	# 身上的减益: 和增益同一套键, 一般是负数(人物属性窗口里看得到)
@@ -703,8 +711,11 @@ func _on_equip_refused(def: ItemDef) -> void:
 ## 存档里人物的那一段(SaveDB 的格式): 等级 / 经验 / 名字 / 职业, 技能书、物品栏、任务日志和特性的各自拼进来。
 ## HP / MP、增益、冷却、特殊能力条不存(见文件头); TP 按等级现算, 也不用存
 func to_save() -> Dictionary:
-	return {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
+	var data := {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
 		"traits": traits.to_save()}
+	if not stars.lit.is_empty() and not stars.loan:
+		data["stars"] = stars.to_save()
+	return data
 
 ## 把存档套上(SaveDB 已经校验过; data 是存档里的 player 那一段): 先技能和物品栏, 再等级(它的 setter 会刷新能力),
 ## 然后 HP / MP 回满、增益和特殊能力条清掉。开局(Player._ready 之后、进地点之前)由 Game 调
@@ -721,6 +732,7 @@ func apply_save(data: Dictionary) -> void:
 	traits.apply_save(data.get("traits", {}))
 	_sync_gauge()
 	level = int(data.get("level", 1))
+	stars.apply_save(data.get("stars",{}))
 	exp = int(data.get("exp", 0))
 	_buffs.clear()
 	debuffs.clear()
@@ -895,6 +907,10 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 					segment.fx.tint = ItemDB.ELEMENT_COLORS[element - 1]
 		arts.prepare(motion, self)
 		aerial.prepare(self, def, motion)
+		# 按本次施放的装备和属性快照改型，共用一次消耗、冷却和职业机制结算。
+		var form := stars.form_for(def.id)
+		if form != "":
+			StarMotion.apply(motion,form,stars.mods(stat_bonuses))
 	else:
 		# 增益: 只有一个施放动作, 没有判定(判定窗口是空的)。空中技能的 hover / land 对它一样管用; 取消点跟着技能的 cancel_from(不写 = INF, 后摇不能取消, 见 _tick_recovery);
 		# 读条时间 / 读条期间霸不霸体同攻击技能(SkillDB.attack)
@@ -1082,6 +1098,7 @@ func set_base_class(id: String) -> bool:
 	if d == null or not d.is_base() or now == null or not now.is_base():
 		return false
 	class_id = id
+	stars.set_class(class_id)
 	traits.set_class(class_id)
 	skills.set_base(id)   # 这一档天生具备的技能(技能表的 granted, 任务 66 起基础职业也有)一进来就有, 原来那一档给的收回去
 	set_spine(JobDB.body(class_id))   # 这一档有自己的人物的骨架时就换上
@@ -1105,6 +1122,7 @@ func advance_to(target: String) -> String:
 		return why
 	var awakened := JobDB.def(target).awaken
 	class_id = target
+	stars.set_class(class_id)
 	traits.set_class(class_id)
 	skills.set_class(target)   # 它一定发 changed: 人物的能力跟着按新职业的成长重算一遍(见 _ready 里的连线)
 	set_spine(JobDB.body(class_id))   # 转职 / 觉醒换了一副身板的(那一档写了 spine)在这里换骨架

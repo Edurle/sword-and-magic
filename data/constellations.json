@@ -1,0 +1,53 @@
+{
+	"initial": 4, "step": 2, "cap": 17,
+	"skills": {
+		"warrioress": ["flame_slash","sky_splitter","bridge_breaker","sundering_dusk"],
+		"archer": ["flying_blade","whistling_arrow","twin_fang","sunshaft"],
+		"steamwright": ["steam_bolt","arc_welder","rivet_salvo","pressure_cannon"],
+		"sorceress": ["thunder_strike","spark_bolt","rune_lance","moon_eater"]
+	},
+	"paths": [
+		{"color":"67dfec","nodes":[
+			{"id":"pulse","name":"Pulse","stats":{"attack_speed":3,"cast_speed":3}},
+			{"id":"spark","name":"Afterlight","stats":{"el_light":8,"mp":20}},
+			{"id":"needle","name":"Star needle","mods":{"flat":5}},
+			{"id":"echo","name":"Reverberation","form":"echo","cost":2},
+			{"id":"glass","name":"Sea glass","stats":{"res_ice":10,"res_light":10}}
+		]},
+		{"color":"92c2ff","nodes":[
+			{"id":"shell","name":"Blue shell","stats":{"vit":6,"spi":6}},
+			{"id":"rain","name":"Cold rain","stats":{"res_ice":8,"res_fire":8}},
+			{"id":"shade","name":"Night watch","stats":{"res_light":8,"res_dark":8}},
+			{"id":"prism","name":"Prism heart","cost":2,"convert":{"source":["res_ice","res_fire","res_light","res_dark"],"step":5,"yield":"flat","amount":1,"max":16}},
+			{"id":"oak","name":"Iron oak","stats":{"hp":70,"def":12,"mdef":12}}
+		]},
+		{"color":"ffb16b","nodes":[
+			{"id":"iron","name":"Red iron","stats":{"str":7,"int":7}},
+			{"id":"heart","name":"Wild heart","stats":{"vit":5,"hp":45}},
+			{"id":"flint","name":"Flint","stats":{"crit":3,"mcrit":3}},
+			{"id":"focus","name":"Starfall","form":"focus","cost":2},
+			{"id":"edge","name":"Bright edge","stats":{"crit_dmg":9}}
+		]},
+		{"color":"e6cb88","nodes":[
+			{"id":"wind","name":"Fair wind","stats":{"move_speed":5}},
+			{"id":"breath","name":"Tailwind","stats":{"attack_speed":5,"cast_speed":5}},
+			{"id":"stream","name":"Hidden current","stats":{"cd_recovery":6}},
+			{"id":"tempo","name":"Windmill","cost":2,"convert":{"source":["attack_speed","cast_speed"],"step":5,"yield":"power","amount":2,"max":16}},
+			{"id":"dawn","name":"First light","stats":{"hit":5,"spi":6}}
+		]},
+		{"color":"ce9bfa","nodes":[
+			{"id":"knot","name":"Moon knot","stats":{"ailment_resist":8}},
+			{"id":"weight","name":"Lead weight","mods":{"stun":65,"poise":1}},
+			{"id":"hush","name":"Hush","stats":{"res_dark":10,"res_fire":10}},
+			{"id":"bind","name":"Eclipse seal","form":"bind","cost":2},
+			{"id":"night","name":"Night frost","stats":{"el_ice":8,"el_dark":8}}
+		]},
+		{"color":"92deb0","nodes":[
+			{"id":"mist","name":"Silver mist","stats":{"int":6,"str":6}},
+			{"id":"soot","name":"Embers","stats":{"el_fire":8,"el_light":8}},
+			{"id":"arc","name":"Arc spark","mods":{"afflict":20}},
+			{"id":"storm","name":"Storm eye","cost":2,"convert":{"source":["el_fire","el_ice","el_light","el_dark"],"step":4,"yield":"afflict","amount":5,"max":55}},
+			{"id":"nova","name":"Daybreak","mods":{"power":5}}
+		]}
+	]
+}

@@ -1,0 +1,12 @@
+{
+	"echo": 34,
+	"split": 51,
+	"echo_gap_ms": 90,
+	"focus": 135,
+	"focus_delay_ms": 150,
+	"focus_poise": 2,
+	"bind": 65,
+	"root_ms": 1200,
+	"shock_ms": 2000,
+	"shock_damage": 8
+}

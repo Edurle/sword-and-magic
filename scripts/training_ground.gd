@@ -35,6 +35,8 @@ func start(host: Game) -> void:
 	p = game.player
 	cfg = TrainingDB.config()
 	_entry = p.practice_state()
+	# 训练中的星点借至上限。离场用入场快照还原，不占用角色的永久预算。
+	p.stars.loan = true
 	p.battle.hit_landed.connect(_hit)
 	p.battle.ailment_ticked.connect(_tick)
 	_listen(true)

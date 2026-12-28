@@ -913,6 +913,7 @@ func _load_progress() -> void:
 	player.inventory.gold_changed.connect(_touch_save)
 	# 特性(学了一级 / 得了 QP)也是要存的(转职 / 觉醒不用单独接: advance_to 一定调 skills.set_class, 它一定发 changed)
 	player.traits.changed.connect(_touch_save)
+	player.stars.changed.connect(_touch_save)
 	# 身上的装备磨了一下: 耐久存在存档里, 也记一笔
 	player.inventory.worn.connect(_touch_save)
 	player.leveled_up.connect(_on_leveled_up)
