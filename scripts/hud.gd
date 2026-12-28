@@ -1157,6 +1157,8 @@ func _on_cast_broken(entity: Entity, _def: AttackDef) -> void:
 ## 压没压着按面板这一帧的矩形算(被窗口压掉了的行不算)
 func _cast_bar_at() -> Vector2:
 	var size := _cast_bar.size
+	if game != null and game.place is TrainingGround:
+		return Vector2((_root.size.x - size.x) * 0.5, 105)
 	var right_panel: Control = _status if _status.visible else _town_panel
 	var right_rect := right_panel.get_global_rect() if right_panel.visible else Rect2()
 	var column := _left.get_global_rect()   # 左边那一列(两块面板上下挨着); 都收起来的时候是 0 x 0
@@ -1203,6 +1205,13 @@ func _set_room_title(room: Room) -> void:
 ## 大血条跟着谁: 房间里有活着的 Boss 就一直跟着 Boss; 没有就跟着最近打中的一只还活着的精英(_on_hit_landed)。
 ## 换了房间、跟着的怪死了、不在地牢里了, 就收起来重新挑。进了新房间顺便报一下里面的 Boss / 精英(_announce)
 func _update_big_bar() -> void:
+	# 训练场用工具条中的薄血条，仍向首领读条和反击提示提供真实目标。
+	if game != null and game.place is TrainingGround:
+		_focus = (game.place as TrainingGround).boss()
+		_focus_room = (game.place as TrainingGround).room
+		_elite = null
+		_big_bar.set_monster(null)
+		return
 	var room: Room = dungeon.room if dungeon != null else null
 	if room != _focus_room:
 		_focus_room = room

@@ -2,6 +2,7 @@ class_name TrainingReport
 extends RefCounted
 ## 战斗层已经结算了防御、护盾与各类增伤。这里只按实发事件记一次，沿用战斗飘字的伤害口径。
 ## 从首击计到末击，含连段间的等候，停手查看时秒伤不再下滑。未满一秒按一秒算。
+var journal := TrainingJournal.new()
 var total := 0
 var hits := 0
 var best := 0
@@ -13,13 +14,15 @@ func dps() -> int:
 	return roundi(total / maxf(1.0, elapsed))
 
 func advance(delta: float) -> void:
+	journal.advance(delta)
 	if total > 0:
 		clock += delta
 
-func _add(key: String, damage: int) -> void:
+func _add(key: String, damage: int, combo := 0) -> void:
 	sources[key] = int(sources.get(key, 0)) + damage
 	total += damage
 	elapsed = clock
+	journal.strike(key, damage, combo)
 
 func _valid(p: Player, attacker: Entity, target: Entity, damage: int) -> bool:
 	if damage <= 0 or not is_instance_valid(target) or not target is Monster or target.team != Entity.Team.MONSTER or target.arena != p.arena:
@@ -32,13 +35,13 @@ func hit(p: Player, attacker: Entity, target: Entity, box: Hitbox, damage: int) 
 	hits += 1
 	best = maxi(best, p.battle.combo.count)
 	if attacker is Summon:
-		_add("summon", damage)
+		_add("summon", damage, p.battle.combo.count)
 	elif box.def.branch:
-		_add("branch", damage)
+		_add("branch", damage, p.battle.combo.count)
 	elif SkillDB.has(box.def.skill):
-		_add("skill/" + box.def.skill, damage)
+		_add("skill/" + box.def.skill, damage, p.battle.combo.count)
 	else:
-		_add("heavy" if box.def.heavy else "basic", damage)
+		_add("heavy" if box.def.heavy else "basic", damage, p.battle.combo.count)
 
 func tick(p: Player, target: Entity, kind: String, source: Entity, damage: int) -> void:
 	if _valid(p, source, target, damage):

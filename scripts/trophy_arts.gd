@@ -54,6 +54,7 @@ func contact(p: Player, move: AttackDef, foe: Monster, airborne: bool) -> void:
 		stamp.trophy_paid[id] = true
 		_ready_at[id] = now+roundi(rule.cooldown*Engine.physics_ticks_per_second)
 		_ready_at[donor] = _ready_at[id]
+		p.arts.triggered.emit("trophy", {"item":id, "effect":donor, "skill":move.skill, "cooldown":rule.cooldown})
 
 func _matches(trigger: String, stamp: Dictionary, foe: Monster, airborne: bool, dist: float) -> bool:
 	match trigger:

@@ -8,6 +8,8 @@ extends RefCounted
 ## 数值按技能叠加。施放只改本次攻击实例，不污染技能表、怪物或已经离手的攻击。
 ## 同次施放的各段共用首次直击、首次追空和第二个不同目标的记录。所有衍生震波都不计入。
 signal feedback(text: String)
+## 记录只在效果实际发生时发送，内容只含物品、技能和效果的原始标识与数值。界面自行翻译。
+signal triggered(kind: String, detail: Dictionary)
 const COMBAT_STATS := ["rush_lift", "field_pull", "air_echo", "pack_cd", "field_size",
 	"shot_range", "air_mp", "link_mp", "stone_time", "rush_distance"]
 var trophies := TrophyArts.new()
@@ -217,6 +219,7 @@ func prepare(move: AttackDef, player: Player) -> void:
 	var rule := finisher if charged else variant(move.skill)
 	if charged:
 		_charged_until = 0
+		triggered.emit("empowered", {"item":_stone, "skill":move.skill})
 	_serial += 1
 	var mark := {"generation": _generation, "serial": _serial, "used": false, "rush": rule.get("pattern") == "rush", "charged": charged}
 	mark.mods = _mods
@@ -255,6 +258,7 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 			if _mods.has("air_mp"):
 				player.mp = minf(player.max_mp, player.mp + _mods.air_mp)
 			if _mods.has("air_echo"):
+				triggered.emit("air", {"skill":move.skill})
 				GearMoveDB.ensure_loaded()
 				BuildMotion.impact(player, move, target.global_position, {"art": GearMoveDB.air_art, "damage": _mods.air_echo})
 		if _mods.has("pack_cd") and not mark.has("crowd_paid"):
@@ -262,7 +266,9 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 				mark.first_victim = target.get_instance_id()
 			elif mark.first_victim != target.get_instance_id():
 				mark.crowd_paid = true
-				refund_cooldown(player.skills, move.skill, _mods.pack_cd)
+				var saved := refund_cooldown(player.skills, move.skill, _mods.pack_cd)
+				if saved > 0.0:
+					triggered.emit("pack", {"skill":move.skill, "seconds":saved})
 	if mark.used:
 		return
 	mark.used = true
@@ -288,6 +294,7 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 			_charged_until = now + charge_duration() * Engine.physics_ticks_per_second
 			_seed = ""
 			charged = true
+			triggered.emit("charged", {"item":_stone, "skill":move.skill})
 			feedback.emit(I18n.f("%s charged", [I18n.t(ItemDB.item(_stone).display_name)]))
 		else:
 			_seed = move.skill
@@ -303,6 +310,8 @@ func contact(player: Player, move: AttackDef, target: Monster = null, airborne :
 	if _mods.has("link_mp"):
 		player.mp = minf(player.max_mp, player.mp + _mods.link_mp)
 	var cut := refund_cooldown(player.skills, opener, 50)
+	if cut > 0.0:
+		triggered.emit("refund", {"skill":opener, "seconds":cut})
 	if cut > 0.0 and not charged:
 		feedback.emit(I18n.f("%s  −%s s", [I18n.t(SkillDB.skill(opener).display_name), I18n.num(cut, 1)]))
 

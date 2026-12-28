@@ -287,23 +287,7 @@ func _populate(rng: RandomNumberGenerator) -> void:
 			m.rank = Monster.Rank.BOSS
 		elif i < lead:
 			m.rank = Monster.Rank.ELITE
-		# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
-		m.level = level
-		m.illustration = RealmArt.enemy(_art_area, m.def.id, def.id if m.rank == Monster.Rank.BOSS else "")
-		m.room_rewards = def.room_rewards
-		m.hunt_dungeon = def.id
-		_scale_monster(m)
-		if m.rank == Monster.Rank.ELITE and m.tactics != null and m.tactics.rules.get("environment", false):
-			m.tactics.specialty = EliteRite.profile(_art_area, m.def.id)
-		if m.rank == Monster.Rank.BOSS and m.tactics != null:
-			if def.id == "echo_gorge" or (_art_area == "sylvana" and m.def.id in ForestRite.PROFILES) \
-					or (_art_area == "ignis" and def.id in IgnisRite.TRIALS) \
-					or (_art_area == "strum" and def.id in StrumRite.TRIALS) \
-					or (_art_area == "nordheim" and def.id in FrostRite.TRIALS) \
-					or (_art_area == "zephyr" and def.id in SkyRite.TRIALS) \
-					or (_art_area == "absus" and def.id in AbyssRite.TRIALS) \
-					or (_art_area == "terra" and def.id in TerraRite.TRIALS):
-				m.tactics.boss_phase = 0
+		prepare_enemy(m)
 		points_used += m.def.cost
 		spawned.append(m)
 
@@ -581,6 +565,26 @@ func _place_event(rng: RandomNumberGenerator) -> void:
 ## 这个房间的怪物值(每个单元的地牢 monster_budget x 单元数; 没有地牢定义是 0)
 func points_budget() -> int:
 	return def.budget(units()) if def != null else 0
+
+## 实战房间和训练场首领使用同一套等级、插画、难度战术和分阶段招式。身份由布阵方先确定。
+func prepare_enemy(m: Monster) -> void:
+	# 怪物的等级 = 这个地牢这一档难度下的等级: 掉落按它配装备的等级, 经验按它算
+	m.level = level
+	m.illustration = RealmArt.enemy(_art_area, m.def.id, def.id if m.rank == Monster.Rank.BOSS else "")
+	m.room_rewards = def.room_rewards
+	m.hunt_dungeon = def.id
+	_scale_monster(m)
+	if m.rank == Monster.Rank.ELITE and m.tactics != null and m.tactics.rules.get("environment", false):
+		m.tactics.specialty = EliteRite.profile(_art_area, m.def.id)
+	if m.rank == Monster.Rank.BOSS and m.tactics != null:
+		if def.id == "echo_gorge" or (_art_area == "sylvana" and m.def.id in ForestRite.PROFILES) \
+				or (_art_area == "ignis" and def.id in IgnisRite.TRIALS) \
+				or (_art_area == "strum" and def.id in StrumRite.TRIALS) \
+				or (_art_area == "nordheim" and def.id in FrostRite.TRIALS) \
+				or (_art_area == "zephyr" and def.id in SkyRite.TRIALS) \
+				or (_art_area == "absus" and def.id in AbyssRite.TRIALS) \
+				or (_art_area == "terra" and def.id in TerraRite.TRIALS):
+			m.tactics.boss_phase = 0
 
 ## 按这个地牢的难度加强怪物(Room.scale_monster, 传这个房间的等级和难度)
 func _scale_monster(m: Monster) -> void:

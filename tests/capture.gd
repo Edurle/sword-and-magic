@@ -21,6 +21,7 @@ extends "res://tests/capture_base.gd"
 ## --part=sky_rites 拍苍穹大陆八场首领的预警、应对和反击（175，27 张）。
 ## --part=abyss_rites 拍深渊大陆八场首领的预警、应对和反击（176，27 张）。
 ## --part=terra_rites 拍荒芜大陆八场首领的预警、应对和反击（177，27 张）。
+## --part=training_lab 首领模拟、异常监测、时间轴和装备触发（183，7 张）。
 ## --part=training 城内入口、对练设置、试装、实战与两轮对照（182，6 张）。
 ## --part=gear_ailments 装备说明、冰冻、散毒、感电、转咒与迸血（181，8 张）。
 ## --part=gear_links 装备联动预览、刻印、接招与上挑（180，6 张）。
@@ -443,6 +444,7 @@ const PARTS: Dictionary = {
 	"gear_links": "_capture_gear_links",
 	"gear_ailments": "_capture_gear_ailments",
 	"training": "_capture_training",
+	"training_lab": "_capture_training_lab",
 	"bell_keeper": "_capture_bell_keeper",
 	"elite_rites": "_capture_elite_rites",
 	"squad": "_capture_squad",
@@ -633,6 +635,7 @@ func _run() -> void:
 	await _run_group("_capture_gear_links")
 	await _run_group("_capture_gear_ailments")
 	await _run_group("_capture_training")
+	await _run_group("_capture_training_lab")
 	await _run_group("_capture_squad")
 	await _run_group("_capture_scenery_tactics")
 	await _run_group("_capture_fields")

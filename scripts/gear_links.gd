@@ -66,7 +66,7 @@ func _pick(p: Player, foe: Monster, move: AttackDef, airborne: bool, broken: boo
 		elif pair.kind == "echo":
 			ready = p.global_position.distance_to(mark.start) >= GearLinkDB.step()
 		if ready:
-			return {"kind":pair.kind, "second":pair.second, "mark":mark, "ready":true}
+			return {"kind":pair.kind, "first":pair.first, "second":pair.second, "mark":mark, "ready":true}
 		if move == null and pending.is_empty():
 			pending = {"kind":pair.kind, "second":pair.second, "mark":mark, "ready":false}
 	return pending
@@ -103,5 +103,6 @@ func close(p: Player, move: AttackDef, foe: Monster, airborne: bool, broken: boo
 		hit.pull = 0
 		hit.lift = spec.get("lift", 0)
 		TrophyPulse.begin(p, move, foe, hit)
+	p.arts.triggered.emit("link", {"key":kind, "item":choice.first, "other":choice.second, "skill":move.skill, "opener":choice.mark.skill})
 	completed.emit(kind, p.link_reward(move))
 	return 1 if kind == "rise" and move.poise > 0 else 0

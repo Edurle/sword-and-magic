@@ -75,7 +75,8 @@ func on_skill(p: Player, move: AttackDef, foe: Monster) -> void:
 			if foe.ailments.has(key):
 				continue
 		_ready[kind] = now + roundi(r.cooldown * Engine.physics_ticks_per_second)
-		_inflict(p,foe,key,r.time,r.get("damage",0))
+		if _inflict(p,foe,key,r.time,r.get("damage",0)):
+			p.arts.triggered.emit("inflict", {"key":key, "family":kind, "skill":move.skill, "cooldown":r.cooldown})
 		return
 
 static func _inflict(p: Player, foe: Monster, key: String, time: float, power := 0.0) -> bool:
@@ -143,6 +144,7 @@ func landed(p: Player, move: AttackDef, foe: Monster, pick: Dictionary) -> void:
 	tag.used = true
 	if kind not in ["freeze","shock"]:
 		_flash(foe,r.fx)
+	p.arts.triggered.emit("reaction", {"key":kind, "boost":boost})
 	p.arts.feedback.emit(GearAilmentDB.title(kind))
 
 static func _flash(foe: Monster, fx: String) -> void:

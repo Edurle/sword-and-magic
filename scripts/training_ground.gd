@@ -16,6 +16,11 @@ var formation := 0
 var active := false
 var armor := false
 var durable := true
+## 空串为普通训练。首领一对一，难度和等级走关卡，重开后仍从选中的血条起步。
+var boss_id := ""
+var tier := 0
+var phase := 1
+var _watched: Monster
 var report := TrainingReport.new()
 var previous := TrainingReport.new()
 
@@ -26,15 +31,47 @@ func start(host: Game) -> void:
 	_entry = p.practice_state()
 	p.battle.hit_landed.connect(_hit)
 	p.battle.ailment_ticked.connect(_tick)
+	_listen(true)
 	restart()
 
 func restore_character() -> void:
 	p.battle.hit_landed.disconnect(_hit)
 	p.battle.ailment_ticked.disconnect(_tick)
+	_listen(false)
 	p.leave_practice(origin.player, _entry)
+
+func _listen(enable: bool) -> void:
+	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
+			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move]]:
+		var event: Signal = pair[0]
+		if enable:
+			event.connect(pair[1])
+		else:
+			event.disconnect(pair[1])
+
+func _attack(_actor: Entity, move: AttackDef) -> void:
+	if move.skill.is_empty() and not move.branch:
+		report.journal.record("cast", {"key":"heavy" if move.heavy else "basic"})
+
+func _cast(def: SkillDef, _rank: int, _healed: int) -> void:
+	report.journal.record("cast", {"key":"skill/" + def.id})
+
+func _gear(effect: String, detail: Dictionary) -> void:
+	report.journal.proc(p, effect, detail)
+
+func _applied(victim: Entity, key: String, _source: Entity) -> void:
+	if victim is Monster and victim.team != p.team and victim.arena == p.arena:
+		_watched = victim as Monster
+		report.journal.record("status", {"key":key, "target":_watched.display_name})
+
+func _boss_move(m: Monster, skill: MonsterDef.Skill) -> void:
+	if m == boss():
+		report.journal.record("boss", {"name":skill.display_name})
 
 func _hit(attacker: Entity, victim: Entity, box: Hitbox, damage: int) -> void:
 	report.hit(p, attacker, victim, box, damage)
+	if damage > 0 and victim is Monster and victim.arena == p.arena and victim.team != p.team:
+		_watched = victim as Monster
 
 func _tick(victim: Entity, kind: String, source: Entity, damage: int) -> void:
 	report.tick(p, victim, kind, source, damage)
@@ -43,18 +80,23 @@ func _tick(victim: Entity, kind: String, source: Entity, damage: int) -> void:
 func restart() -> void:
 	if report.total > 0:
 		previous = report
-		report = TrainingReport.new()
+	report = TrainingReport.new()
+	_watched = null
 	if room != null:
 		p.reparent(self)
 		room.queue_free()
 		remove_child(room)
 	room = ROOM.instantiate() as Room
-	room.def = WorldDB.dungeon(cfg.stage)
-	room.level = p.level
+	room.def = WorldDB.dungeon(cfg.stage if boss_id.is_empty() else boss_id)
+	room.difficulty = null if boss_id.is_empty() else WorldDB.difficulty(tier)
+	room.level = p.level if boss_id.is_empty() else room.def.monster_level(room.difficulty)
 	add_child(room)
 	room.arena.training = true
 	var cell := Vector2i.ZERO
-	room.build(DungeonLayout.from_cells([cell], cell, cell), cell, 182, false)
+	var layout := DungeonLayout.from_cells([cell], cell, cell)
+	if not boss_id.is_empty():
+		layout.room(cell).kind = RoomDef.Kind.BOSS
+	room.build(layout, cell, 182, false)
 	p.reparent(room.world)
 	p.arena = room.arena
 	p.reset_practice(_start_point())
@@ -63,10 +105,62 @@ func restart() -> void:
 	game.camera.set_frame(room.frame())
 	game.camera.focus_on(room.center)
 	_revive = 0
+	_respawn.clear()
+	if not boss_id.is_empty():
+		_spawn_boss()
+		return
 	_respawn.resize(cfg.formations[formation].size())
 	room.monsters.resize(_respawn.size())
 	for i in _respawn.size():
 		_spawn_target(i)
+	report.journal.opponent = room.monsters[0].display_name
+
+func duel(stage: String, difficulty: int, start_phase: int) -> bool:
+	var d := WorldDB.dungeon(stage)
+	if d == null or not MonsterDB.has(d.boss) or difficulty < 0 or difficulty >= WorldDB.difficulty_count() or start_phase < 1 or start_phase > 3:
+		return false
+	boss_id = stage
+	tier = difficulty
+	phase = start_phase
+	restart()
+	return true
+
+func end_duel() -> void:
+	boss_id = ""
+	restart()
+
+func _spawn_boss() -> void:
+	var m := MonsterDB.spawn(room.def.boss)
+	m.rank = Monster.Rank.BOSS
+	room.prepare_enemy(m)
+	m.arena = room.arena
+	m.facing = -1
+	m.position = room.center + Vector2(cfg.offset, 0)
+	room.monsters.append(m)
+	room.world.add_child(m)
+	m.died.connect(room._on_boss_died)
+	# 进树会自动回满。只调起始生命，由 MonsterRite.stage_of 正常触发招式、切阶段。
+	m.hp = maxi(1, floori(m.max_hp * (4 - phase) / 3.0))
+	report.journal.opponent = m.display_name
+	report.journal.stage = boss_id
+	report.journal.phase = phase
+	report.journal.tier = tier
+
+func boss() -> Monster:
+	if boss_id.is_empty() or room == null or room.monsters.is_empty():
+		return null
+	var m := room.monsters[0]
+	return m if is_instance_valid(m) and not m.is_dead() else null
+
+func watched() -> Monster:
+	if not boss_id.is_empty():
+		return boss()
+	if is_instance_valid(_watched) and _watched.arena == p.arena and not _watched.is_dead() and not _watched.ailments.is_empty():
+		return _watched
+	for m in room.monsters:
+		if is_instance_valid(m) and not m.is_dead() and not m.ailments.is_empty():
+			return m
+	return null
 
 func _start_point() -> Vector2:
 	return room.center - Vector2(cfg.offset, 0)
@@ -92,6 +186,7 @@ func _physics_process(delta: float) -> void:
 	if game.transitioning:
 		return
 	report.advance(delta)
+	report.journal.check_combo(p.battle.combo)
 	if p.is_dead():
 		_revive += delta
 		if _revive >= cfg.respawn:
@@ -134,3 +229,33 @@ func lend_skills() -> void:
 			p.skills.sp_total += SkillBook.sp_spent(def, 1)
 			p.skills.grant(def.id)
 	restart()
+
+## 暂停节点时引擎的物理帧号仍会增长。只校正同一轮的绝对帧时间戳，按 delta 计时的状态不动。
+## 在窗口内切换了房间就丢弃原轮次，避免把旧冷却加到新装备上。
+func resume_round(room_id: int, frames: int) -> void:
+	if frames <= 0 or room.get_instance_id() != room_id:
+		return
+	for timers: Dictionary in [p.skills._cooldowns, p.inventory._cooldowns]:
+		for timer: Dictionary in timers.values():
+			timer.start += frames
+	p._special_gained_at += frames
+	p._combo_ended_at += frames
+	for input: Dictionary in p._presses + [p._pending, p._dash_tap]:
+		if input.has("time"):
+			input.time += frames
+	p.necklace._armed_at += frames
+	p.necklace._tremor_at += frames
+	for star in p.necklace._stars:
+		star.at += frames
+	for timers: Dictionary in [p.arts.ailments._ready, p.arts.trophies._ready_at]:
+		for id: String in timers:
+			timers[id] += frames
+	p.arts._first_until += frames
+	p.arts._seed_until += frames
+	p.arts._charged_until += frames
+	p.arts.links._ready += frames
+	p.arts.trophies._until += frames
+	for m in room.monsters:
+		if is_instance_valid(m):
+			for mark: Dictionary in m.gear_window.get("sources", {}).values():
+				mark.until += frames

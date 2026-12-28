@@ -70,11 +70,13 @@ func landed(p: Player, target: Entity, move: AttackDef, damage: int) -> void:
 		"riposte":
 			_armed = move.skill
 			_armed_at = Player._now()
+			p.arts.triggered.emit("riposte", {"item":_worn.def.id, "skill":move.skill})
 			p.necklace_triggered.emit(I18n.t("Riposte · Strike now"))
 		"tremor":
 			if Player._since(_tremor_at) >= rule.cooldown:
 				_tremor_at = Player._now()
 				_burst(p, target.global_position, move, rule)
+				p.arts.triggered.emit("tremor", {"item":_worn.def.id, "skill":move.skill})
 				p.necklace_triggered.emit(I18n.t(_worn.def.display_name))
 
 ## 只保留窗口内每招最近一次命中。重复施放不增加种数，触发后下一招重新起算。
@@ -83,6 +85,7 @@ func _note_star(p: Player, id: String, rule: Dictionary) -> void:
 		if _stars[i].id == id or Player._since(_stars[i].at) > rule.window:
 			_stars.remove_at(i)
 	_stars.append({"id": id, "at": Player._now()})
+	p.arts.triggered.emit("stars", {"item":_worn.def.id, "skill":id, "count":_stars.size()})
 	if _stars.size() == 3:
 		var first: String = _stars[0].id
 		_stars.clear()
@@ -93,6 +96,7 @@ func _note_star(p: Player, id: String, rule: Dictionary) -> void:
 func _reduce(p: Player, id: String, seconds: int) -> void:
 	var left := p.skills.cooldown_left(id)
 	var saved := minf(seconds, left)
+	p.arts.triggered.emit("necklace", {"item":_worn.def.id, "skill":id, "seconds":saved})
 	if saved <= 0.0:
 		p.necklace_triggered.emit(I18n.t(_worn.def.display_name))
 		return

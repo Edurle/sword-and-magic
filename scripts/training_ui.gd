@@ -1,5 +1,6 @@
 class_name TrainingUI
 extends CanvasLayer
+## 首领训练保留原有阶段和读条。悬浮条追踪最近受击目标，回看可查看本轮和上轮时间轴。
 ## 城里只露入口。练习中的小表不遮脚下，展开设置和回看时暂停对练，物品说明复用背包提示框。
 const GOLD := WardrobeTrim.LIGHT
 const SEA := Color("83e4d5")
@@ -7,6 +8,22 @@ const DIM := WardrobeTrim.MUTED
 const PAPER := WardrobeTrim.TEXT
 const PAGE := 12
 const ROWS := 6
+const LINES := 7
+const RED := Color("ff9075")
+var _region := 0
+var _duel := 0
+var _tier := 0
+var _phase := 1
+var _filter := 0
+var _older := false
+var _hp: ColorRect
+var _live: Control
+var _title: Label
+var _states: Array[Label] = []
+var _times: Array[ColorRect] = []
+var _keys := ""
+var _pause_at := 0
+var _pause_room := 0
 var game: Game
 var hall: TrainingGround
 var items: CanvasLayer
@@ -36,6 +53,12 @@ func _arrive(place: Node) -> void:
 	hall = place as TrainingGround
 	_tab = 0
 	_index = 0
+	_region = 0
+	_duel = 0
+	_tier = 0
+	_phase = 1
+	_filter = 0
+	_older = false
 	_slot = str(ItemDB.slots()[0].id)
 	_build()
 
@@ -56,11 +79,16 @@ func _build() -> void:
 	if hall == null:
 		return
 	_panel(_bar, Rect2(388, 14, 554, 86))
-	var names := _tabs()
+	var names := [I18n.t("Setup"), I18n.t("Gear"), I18n.t("Damage"), I18n.t("Boss"), I18n.t("Log")]
+	_keys = SkillDB.action_key("reset") + SkillDB.action_key("back_to_town")
+	names.append(SkillDB.action_key("reset") + " " + I18n.t("Reset"))
+	names.append(SkillDB.action_key("back_to_town") + " " + I18n.t("Town"))
 	for i in names.size():
-		_button(_bar, Rect2(402 + 106*i, 25, 100, 34), names[i], open.bind(i))
-	_button(_bar, Rect2(720, 25, 105, 34), SkillDB.action_key("reset") + "  " + I18n.t("Reset"), hall.restart)
-	_button(_bar, Rect2(831, 25, 97, 34), SkillDB.action_key("back_to_town") + "  " + I18n.t("Back to town"), game.enter_town)
+		var action := open.bind(i) if i < 5 else (hall.restart if i == 5 else game.enter_town)
+		var button := _button(_bar, Rect2(398 + 76*i, 25, 72, 34), names[i], action)
+		button.add_theme_font_size_override("font_size", 13)
+	_hp = _rect(_bar, Rect2(402, 86, 526, 4), RED)
+	_watch_panel()
 	_summary = _label(_bar, Rect2(400, 62, 530, 24), "", DIM)
 	_panel(_bar, Rect2(965, 14, 298, 86))
 	_value = _label(_bar, Rect2(975, 23, 278, 33), "", GOLD, 20)
@@ -70,7 +98,7 @@ func _build() -> void:
 func _process(_delta: float) -> void:
 	if hall == null and not game.place is PlaceMap:
 		return
-	if _locale != I18n.current():
+	if _locale != I18n.current() or (hall != null and _keys != SkillDB.action_key("reset") + SkillDB.action_key("back_to_town")):
 		_build()
 	var free := _sheet == null and not game.transitioning and not game.world_map_open and not game.menu_open and game.shop == null and game.dialog_npc == null and UiWindow.open_rects().is_empty()
 	_entry.visible = free and game.place is PlaceMap and game.can_open_shop()
@@ -82,7 +110,19 @@ func _process(_delta: float) -> void:
 
 func _refresh() -> void:
 	var r := hall.report
-	_summary.text = "   ·   ".join([_monster_name(hall.target), _formations()[hall.formation], _modes()[int(hall.active)], I18n.t("Practice changes are reverted on exit.")])
+	_hp.visible = false
+	if hall.boss_id.is_empty():
+		_summary.text = "   ·   ".join([_monster_name(hall.target), _formations()[hall.formation], _modes()[int(hall.active)], I18n.t("Practice changes are reverted on exit.")])
+	else:
+		var m := hall.boss()
+		if m == null:
+			_summary.text = I18n.t("Boss defeated. Reset to retry this phase.")
+		else:
+			_hp.visible = true
+			_hp.size.x = 526.0 * m.hp / m.max_hp
+			var phase := MonsterRite.stage_of(m) if m.tactics != null else 1
+			_summary.text = "   ·   ".join([I18n.t(m.display_name), I18n.t(hall.room.difficulty.display_name), I18n.f("Phase %d", [phase]), I18n.num(m.hp) + " / " + I18n.num(m.max_hp)])
+	_refresh_watch()
 	_value.text = I18n.f("Damage  %s", [I18n.num(r.total)])
 	_counts.text = I18n.f("%s DPS   ·   Best combo  %s", [I18n.num(r.dps()), I18n.num(r.best)])
 
@@ -108,6 +148,7 @@ func _exit_tree() -> void:
 func close() -> void:
 	if _sheet != null:
 		items.hide_item_tooltip()
+		hall.resume_round(_pause_room, Engine.get_physics_frames() - _pause_at)
 		_sheet.queue_free()
 		_sheet = null
 		_page = null
@@ -121,6 +162,8 @@ func open(tab: int) -> void:
 	if _sheet == null:
 		if get_tree().paused:
 			return
+		_pause_at = Engine.get_physics_frames()
+		_pause_room = hall.room.get_instance_id()
 		_sheet = ColorRect.new()
 		_sheet.color = Color(0.06, 0.04, 0.12, 0.65)
 		_sheet.size = Vector2(1280, 720)
@@ -138,19 +181,21 @@ func _redraw() -> void:
 	_page.size = Vector2(898, 536)
 	_sheet.add_child(_page)
 	_panel(_page, Rect2(Vector2.ZERO, _page.size))
-	_label(_page, Rect2(35, 18, 188, 42), I18n.t("Training Hall"), GOLD, 23, HORIZONTAL_ALIGNMENT_LEFT)
+	_label(_page, Rect2(30, 18, 209, 42), I18n.t("Training Hall"), GOLD, 23, HORIZONTAL_ALIGNMENT_LEFT)
 	var tabs := _tabs()
 	for i in tabs.size():
-		_button(_page, Rect2(242 + 141*i, 22, 132, 36), tabs[i], open.bind(i), i == _tab)
-	_button(_page, Rect2(763, 22, 103, 36), I18n.t("Close"), close)
+		_button(_page, Rect2(244 + 119*i, 22, 112, 36), tabs[i], open.bind(i), i == _tab)
+	_button(_page, Rect2(837, 22, 44, 36), "×", close)
 	_line(75)
 	match _tab:
 		0: _settings()
 		1: _rack()
 		2: _details()
+		3: _duels()
+		4: _history()
 
 func _tabs() -> Array:
-	return [I18n.t("Practice setup"), I18n.t("Try gear"), I18n.t("Breakdown")]
+	return [I18n.t("Practice setup"), I18n.t("Try gear"), I18n.t("Breakdown"), I18n.t("Boss practice"), I18n.t("Combat log")]
 
 func _monster_name(i: int) -> String:
 	var id: String = hall.cfg.targets[i]
@@ -163,6 +208,10 @@ func _modes() -> Array:
 	return [I18n.t("Stand still"), I18n.t("Fight back")]
 
 func _settings() -> void:
+	if not hall.boss_id.is_empty():
+		_duel_settings()
+		_lending_button()
+		return
 	var names := []
 	for i in hall.cfg.targets.size():
 		names.append(_monster_name(i))
@@ -173,6 +222,9 @@ func _settings() -> void:
 	_choices(351, I18n.t("Target HP"), [I18n.t("Normal HP"), I18n.f("%s HP", [I18n.num(hall.cfg.endurance)])], int(hall.durable), "durable")
 	_line(413)
 	_label(_page, Rect2(35, 423, 828, 32), I18n.f("Lv.%s foes respawn in %ss. Changes restart practice. No loot or XP.", [I18n.num(hall.p.level), I18n.num(hall.cfg.respawn, 1)]), DIM, 15)
+	_lending_button()
+
+func _lending_button() -> void:
 	_label(_page, Rect2(35, 465, 540, 39), I18n.t("Borrow all unlearned active skills at Lv.1 until you leave."), SEA, 15, HORIZONTAL_ALIGNMENT_LEFT)
 	_button(_page, Rect2(624, 465, 239, 39), I18n.t("Borrow skills and assign"), _lend)
 
@@ -302,12 +354,16 @@ func _line(y: int) -> void:
 	_strip(Rect2(33, y, 832, 1), WardrobeTrim.EDGE)
 
 func _strip(rect: Rect2, tint: Color) -> void:
+	_rect(_page, rect, tint)
+
+func _rect(parent: Control, rect: Rect2, tint: Color) -> ColorRect:
 	var c := ColorRect.new()
 	c.color = tint
 	c.position = rect.position
 	c.size = rect.size
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(c)
+	parent.add_child(c)
+	return c
 
 func _label(parent: Node, rect: Rect2, value: String, color: Color, px := 14, align := HORIZONTAL_ALIGNMENT_CENTER) -> Label:
 	var l := UiKit.label(value, color, px)
@@ -333,3 +389,243 @@ func _button(parent: Node, rect: Rect2, value: String, action: Callable, selecte
 	b.pressed.connect(action)
 	parent.add_child(b)
 	return b
+
+## 顶栏显示正式血条的阶段和剩余生命。异常只在目标有状态时出现，不压住上方读条。
+func _watch_panel() -> void:
+	_live = Control.new()
+	_live.position = Vector2(17, 112)
+	_live.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.add_child(_live)
+	_states.clear()
+	_times.clear()
+	_panel(_live, Rect2(0, 0, 310, 123))
+	_title = _label(_live, Rect2(14, 9, 282, 22), "", GOLD, 14, HORIZONTAL_ALIGNMENT_LEFT)
+	for i in 3:
+		_states.append(_label(_live, Rect2(14, 34 + 26*i, 282, 20), "", PAPER, 14, HORIZONTAL_ALIGNMENT_LEFT))
+		_times.append(_rect(_live, Rect2(14, 55 + 26*i, 282, 2), SEA))
+
+func _refresh_watch() -> void:
+	var target := hall.watched()
+	var rows := TrainingJournal.statuses(hall.p, target)
+	_live.visible = not rows.is_empty()
+	if not _live.visible:
+		return
+	var count := mini(rows.size(), _states.size())
+	_live.get_child(0).size.y = 42 + 26 * count
+	_title.text = I18n.t(target.display_name) + "   ·   " + I18n.t("Status watch")
+	if rows.size() > count:
+		_title.text += "   +" + I18n.num(rows.size() - count)
+	for i in _states.size():
+		_states[i].visible = i < count
+		_times[i].visible = i < count
+		if i < count:
+			var row := rows[i]
+			var effect := AilmentDB.ailment(row.key)
+			var text := I18n.t(effect.display_name) + " ×" + I18n.num(row.count) + "   " + I18n.num(row.left, 1) + "s"
+			if row.ready != "":
+				text += "    " + I18n.f("Ready · %s", [GearAilmentDB.title(row.ready)])
+				if row.charge >= 0:
+					text += " +" + I18n.num(row.charge)
+			_states[i].text = text
+			_times[i].size.x = 282 * clampf(float(row.left) / maxf(row.total, 0.01), 0, 1)
+			_times[i].color = effect.color
+
+func _pick_duel(field: String, index: int) -> void:
+	match field:
+		"region":
+			_region = index
+			_duel = 0
+		"boss": _duel = index
+		"tier": _tier = index
+		"phase": _phase = index
+	_redraw()
+
+func _begin_duel() -> void:
+	var d := WorldDB.areas()[_region].dungeons[_duel]
+	if hall.duel(d.id, _tier, _phase):
+		close()
+
+func _ordinary() -> void:
+	hall.end_duel()
+	open(0)
+
+func _duels() -> void:
+	var areas := WorldDB.areas()
+	for i in areas.size():
+		_button(_page, Rect2(34 + 119*i, 91, 112, 33), I18n.t(areas[i].display_name), _pick_duel.bind("region", i), i == _region)
+	var area := areas[_region]
+	for i in area.dungeons.size():
+		var d := area.dungeons[i]
+		var art := RealmArt.enemy(area.id, d.boss, d.id)
+		var title := I18n.t(art.get("name", MonsterDB.monster(d.boss).display_name))
+		var b := _button(_page, Rect2(34 + 209*(i%4), 138 + 90*floori(i/4.0), 201, 81), "", _pick_duel.bind("boss", i), i == _duel)
+		var portrait := TextureRect.new()
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		portrait.texture = RealmArt.crop(art)
+		portrait.position = Vector2(4, 4)
+		portrait.size = Vector2(80, 73)
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(portrait)
+		_label(b, Rect2(82, 11, 115, 27), title, GOLD if i == _duel else PAPER, 15)
+		_label(b, Rect2(82, 42, 115, 23), I18n.t(d.display_name), DIM, 13)
+		b.tooltip_text = title + "   ·   " + I18n.t(d.display_name)
+	_label(_page, Rect2(36, 322, 139, 36), I18n.t("Difficulty"), GOLD, 16, HORIZONTAL_ALIGNMENT_LEFT)
+	for i in WorldDB.difficulty_count():
+		_button(_page, Rect2(180 + 173*i, 322, 165, 36), I18n.t(WorldDB.difficulty(i).display_name), _pick_duel.bind("tier", i), i == _tier)
+	_label(_page, Rect2(36, 369, 139, 36), I18n.t("Start phase"), GOLD, 16, HORIZONTAL_ALIGNMENT_LEFT)
+	for i in 3:
+		var label: String = I18n.f("Phase %d", [i+1]) + "   ·   " + ["100%", "2/3 HP", "1/3 HP"][i]
+		_button(_page, Rect2(180 + 231*i, 369, 222, 36), label, _pick_duel.bind("phase", i+1), i+1 == _phase)
+	_line(420)
+	var chosen := area.dungeons[_duel]
+	var level := chosen.monster_level(WorldDB.difficulty(_tier))
+	_label(_page, Rect2(36, 428, 825, 29), I18n.f("Lv.%s solo duel. Dungeon scaling and boss moves apply. No room traps, escorts or rewards.", [I18n.num(level)]), DIM, 14)
+	if not hall.boss_id.is_empty():
+		_button(_page, Rect2(34, 467, 216, 40), I18n.t("Return to targets"), _ordinary)
+	_button(_page, Rect2(604, 467, 260, 40), I18n.t("Start boss practice"), _begin_duel, true)
+
+func _duel_settings() -> void:
+	var j := hall.report.journal
+	_label(_page, Rect2(34, 107, 830, 34), I18n.t(j.opponent) + "   ·   " + I18n.t(hall.room.difficulty.display_name) + "   ·   " + I18n.f("Phase %d", [j.phase]), GOLD, 20)
+	var portrait := TextureRect.new()
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.texture = RealmArt.crop(RealmArt.enemy(hall.room._art_area, hall.room.def.boss, hall.boss_id))
+	portrait.position = Vector2(295, 151)
+	portrait.size = Vector2(308, 176)
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(portrait)
+	_button(_page, Rect2(156, 353, 274, 40), I18n.t("Return to targets"), _ordinary)
+	_button(_page, Rect2(468, 353, 274, 40), I18n.t("Boss practice"), open.bind(3))
+
+## 两轮各自保存战斗事件。第三页始终读取已经暂停的现场，可查到浮条未展开的其余状态。
+func _set_log(filter: int, older: bool) -> void:
+	_filter = filter
+	_older = older
+	_show_detail(0)
+
+func _history() -> void:
+	var tabs := [I18n.t("Combo timeline"), I18n.t("Gear triggers"), I18n.t("Live ailments")]
+	for i in tabs.size():
+		_button(_page, Rect2(34 + 141*i, 91, 134, 35), tabs[i], _set_log.bind(i, _older and i != 2), i == _filter)
+	if _filter == 2:
+		_status_table()
+		return
+	_button(_page, Rect2(610, 91, 124, 35), I18n.t("This round"), _set_log.bind(_filter, false), not _older)
+	_button(_page, Rect2(741, 91, 123, 35), I18n.t("Last round"), _set_log.bind(_filter, true), _older)
+	var j := hall.previous.journal if _older else hall.report.journal
+	var rows := j.gear if _filter == 1 else j.events
+	var title := I18n.t(j.opponent)
+	if not j.stage.is_empty():
+		title += "  ·  " + I18n.t(WorldDB.difficulty(j.tier).display_name) + "  ·  " + I18n.f("Phase %d", [j.phase])
+	if not j.events.is_empty():
+		title += "    /    " + I18n.f("Gear triggers  %s", [I18n.num(j.gear_count)])
+	_label(_page, Rect2(36, 135, 580, 33), title, GOLD, 15, HORIZONTAL_ALIGNMENT_LEFT)
+	_log_pager(rows.size())
+	if rows.is_empty():
+		var hint := I18n.t("Trigger a gear effect to see its source here.") if _filter == 1 else I18n.t("Start a combo or open the log after a reset.")
+		_label(_page, Rect2(34, 261, 830, 46), hint, DIM, 16)
+	var shown := mini(LINES, rows.size()-_detail*LINES)
+	if shown > 0:
+		_strip(Rect2(122, 196, 2, 40*(shown-1)), WardrobeTrim.EDGE)
+	for i in shown:
+		var row: Dictionary = rows[rows.size()-1 - _detail*LINES-i]
+		var y := 177 + 40*i
+		var text := TrainingJournal.describe(row)
+		var accent := _ink(row.kind)
+		_strip(Rect2(119, y+15, 8, 8), accent)
+		_label(_page, Rect2(26, y, 80, 38), I18n.num(row.time, 2) + "s", DIM, 14, HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(_page, Rect2(131, y, 114, 38), text[0], accent, 14)
+		if row.kind == "gear" and row.info.has("cooldown"):
+			var skill := I18n.t(SkillDB.skill(row.info.skill).display_name) if SkillDB.has(row.info.skill) else ""
+			var extra := I18n.f("%s  ·  CD %ss", [skill, I18n.num(row.info.cooldown, 1)])
+			_label(_page, Rect2(252, y, 182, 20), text[1], PAPER, 15, HORIZONTAL_ALIGNMENT_LEFT)
+			_label(_page, Rect2(252, y+20, 182, 18), extra, SEA, 12, HORIZONTAL_ALIGNMENT_LEFT)
+		else:
+			_cell(252, y, 182, text[1], PAPER)
+		_cell(438, y, 424, text[2], accent if row.kind in ["hit","tick"] else DIM)
+	if rows.size() >= 2 and rows.front().time < rows.back().time:
+		_timeline(rows)
+	else:
+		_line(463)
+	var limit := TrainingJournal.GEAR_LIMIT if _filter == 1 else TrainingJournal.LIMIT
+	_label(_page, Rect2(34, 474, 830, 36), I18n.f("Newest first · last %d rows. Time starts at the first action. Simultaneous hits are grouped.", [limit]), DIM)
+
+func _timeline(rows: Array[Dictionary]) -> void:
+	var axis := Control.new()
+	axis.name = "Timeline"
+	axis.position = Vector2(37, 457)
+	axis.size = Vector2(824, 19)
+	axis.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	axis.tooltip_text = I18n.t("Click a time on the strip to jump there.")
+	_page.add_child(axis)
+	axis.draw.connect(_draw_times.bind(axis, rows))
+	axis.gui_input.connect(_seek.bind(axis, rows))
+
+func _draw_times(axis: Control, rows: Array[Dictionary]) -> void:
+	axis.draw_line(Vector2(0, 9), Vector2(axis.size.x, 9), WardrobeTrim.EDGE, 1)
+	var end := rows.size() - _detail*LINES
+	for i in rows.size():
+		var x := inverse_lerp(rows.front().time, rows.back().time, rows[i].time)*axis.size.x
+		var selected := i < end and i >= end-LINES
+		var tint := _ink(rows[i].kind)
+		var length := 14 if selected else 7
+		axis.draw_rect(Rect2(roundf(x)-1, 9-length*0.5, 3, length), tint if selected else tint.darkened(0.5))
+
+func _seek(event: InputEvent, axis: Control, rows: Array[Dictionary]) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		var index := TrainingJournal.nearest(rows, event.position.x/axis.size.x)
+		var page := floori(float(rows.size()-1-index) / LINES)
+		if page != _detail:
+			_show_detail(page)
+
+func _ink(kind: String) -> Color:
+	match kind:
+		"gear": return GOLD
+		"cast", "hit": return SEA
+		"status", "tick": return Color("ccb1fc")
+		"boss", "break": return RED
+	return PAPER
+
+func _cell(x: int, y: int, w: int, value: String, color: Color) -> void:
+	var label := _label(_page, Rect2(x, y, w, 38), value, color, 15, HORIZONTAL_ALIGNMENT_LEFT)
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.tooltip_text = value
+
+func _log_pager(count: int) -> void:
+	var pages := maxi(1, ceili(count / float(LINES)))
+	if pages > 1:
+		_pager(135, _detail, pages, _show_detail.bind(_detail-1), _show_detail.bind(_detail+1))
+
+func _status_table() -> void:
+	var rows: Array[Dictionary] = []
+	for i in hall.room.monsters.size():
+		var m := hall.room.monsters[i]
+		for status in TrainingJournal.statuses(hall.p, m):
+			status.target = I18n.t(m.display_name) + "  #" + I18n.num(i+1)
+			rows.append(status)
+	_cell(36, 132, 169, I18n.t("Target"), GOLD)
+	_cell(212, 132, 106, I18n.t("Ailment"), GOLD)
+	_cell(321, 132, 65, I18n.t("Stacks"), GOLD)
+	_cell(386, 132, 220, I18n.t("Remaining time"), GOLD)
+	_log_pager(rows.size())
+	if rows.is_empty():
+		_label(_page, Rect2(34, 261, 830, 46), I18n.t("No active ailments. Apply one before opening the log."), DIM, 16)
+	for i in mini(LINES, rows.size()-_detail*LINES):
+		var row := rows[_detail*LINES+i]
+		var def := AilmentDB.ailment(row.key)
+		var y := 177 + 40*i
+		_cell(36, y, 169, row.target, PAPER)
+		_cell(212, y, 106, I18n.t(def.display_name), PAPER)
+		_cell(321, y, 55, "×" + I18n.num(row.count), SEA)
+		_strip(Rect2(386, y+16, 155, 7), Color("433948"))
+		_strip(Rect2(386, y+16, 155*clampf(row.left/maxf(row.total, 0.01), 0.0, 1.0), 7), def.color)
+		_cell(554, y, 80, I18n.num(row.left, 1) + "s", PAPER)
+		if not row.ready.is_empty():
+			var hint := I18n.f("Ready · %s", [GearAilmentDB.title(row.ready)])
+			if row.charge >= 0:
+				hint += " +" + I18n.num(row.charge)
+			_cell(634, y, 230, hint, GOLD)
+	_line(463)
+	_label(_page, Rect2(34, 474, 830, 36), I18n.t("Paused. Longest layer shown. Use a heavy attack or the last basic strike for a ready reaction."), DIM)
