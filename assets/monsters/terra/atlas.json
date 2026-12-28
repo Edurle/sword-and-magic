@@ -1,0 +1,28 @@
+{
+	"sheets": {
+		"terra_base": "res://assets/monsters/terra/base.png",
+		"terra_crown": "res://assets/monsters/terra/crown.png",
+		"terra_low": "res://assets/world/terra/base.png",
+		"terra_high": "res://assets/world/terra/crown.png"
+	},
+	"bosses": {
+		"quicksand_ruins": {"monster":"ogre_boss","sheet":"terra_base","rect":[7,22,594,550],"height":316,"pivot_x":285,"left":true,"name":"City Eater"},
+		"bone_sands": {"monster":"ogre_boss","sheet":"terra_base","rect":[621,10,626,569],"height":306,"pivot_x":322,"left":true,"name":"Deadlight"},
+		"dry_riverbed": {"monster":"ogre_boss","sheet":"terra_base","rect":[12,637,605,591],"height":273,"pivot_x":300,"left":true,"name":"Parched Carapace"},
+		"windcarve_spires": {"monster":"ogre_boss","sheet":"terra_base","rect":[620,597,625,637],"height":324,"pivot_x":320,"left":true,"name":"Windcarved"},
+		"abandoned_outpost": {"monster":"ogre_boss","sheet":"terra_crown","rect":[0,59,610,527],"height":250,"pivot_x":305,"left":true,"name":"Sand Fox"},
+		"eclipse_altar": {"monster":"ogre_boss","sheet":"terra_crown","rect":[612,0,641,579],"height":288,"pivot_x":354,"left":true,"name":"Eclipse Crown"},
+		"mirage_oasis": {"monster":"ogre_boss","sheet":"terra_crown","rect":[15,620,571,623],"height":288,"pivot_x":272,"left":true,"name":"Oasis Phantasm"},
+		"spacetime_rift": {"monster":"ogre_warlord","sheet":"terra_crown","rect":[620,601,634,644],"height":321,"pivot_x":326,"left":true,"name":"The First Touch"}
+	},
+	"panoramas": {
+		"quicksand_ruins": {"sheet":"terra_low","rect":[1,3,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[53,251,1090,1163],"haze":0.1}},
+		"bone_sands": {"sheet":"terra_low","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[91,248,1030,1164],"haze":0.1}},
+		"dry_riverbed": {"sheet":"terra_low","rect":[1,630,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[28,188,1017,1198],"haze":0.1}},
+		"windcarve_spires": {"sheet":"terra_low","rect":[1,945,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[82,326,1035,1199],"haze":0.1}},
+		"abandoned_outpost": {"sheet":"terra_high","rect":[1,3,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[38,242,966,1141],"haze":0.1}},
+		"eclipse_altar": {"sheet":"terra_high","rect":[1,316,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[42,272,982,1138],"haze":0.17}},
+		"mirage_oasis": {"sheet":"terra_high","rect":[1,630,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[93,296,1028,1165],"haze":0.1}},
+		"spacetime_rift": {"sheet":"terra_high","rect":[1,945,1252,305],"wall":290,"scroll":{"speed":0.86,"wings":[47,253,1050,1172],"haze":0.1}}
+	}
+}
