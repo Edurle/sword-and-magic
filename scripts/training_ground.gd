@@ -1,5 +1,6 @@
 class_name TrainingGround
 extends Node2D
+## 物理事件只记录本次练习敌人的名称和当时高度，重开后不保留实体引用。
 ## 榆渡城的独立练习房。只复用 Room 的场地和正式 BattleSpace，不进入地牢通关、任务或战利品流程。
 ## 整场只留一个入场快照。换装、学招和消耗品都在当前人物上实算，退出时一起还原。
 const ROOM := preload("res://scenes/room.tscn")
@@ -42,7 +43,8 @@ func restore_character() -> void:
 
 func _listen(enable: bool) -> void:
 	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
-			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move]]:
+			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move],
+			[p.battle.hit_motion, _motion]]:
 		var event: Signal = pair[0]
 		if enable:
 			event.connect(pair[1])
@@ -63,6 +65,10 @@ func _applied(victim: Entity, key: String, _source: Entity) -> void:
 	if victim is Monster and victim.team != p.team and victim.arena == p.arena:
 		_watched = victim as Monster
 		report.journal.record("status", {"key":key, "target":_watched.display_name})
+
+func _motion(m: Monster, event: HitPhysics.Event) -> void:
+	if m.arena == p.arena and m.team != p.team:
+		report.journal.record("motion", {"event": event, "target": m.display_name, "height": roundi(m.height)})
 
 func _boss_move(m: Monster, skill: MonsterDef.Skill) -> void:
 	if m == boss():
@@ -152,17 +158,25 @@ func boss() -> Monster:
 	var m := room.monsters[0]
 	return m if is_instance_valid(m) and not m.is_dead() else null
 
-func watched() -> Monster:
+func _watchable(m: Monster, include_motion: bool) -> bool:
+	if m.arena != p.arena or m.is_dead():
+		return false
+	return not m.ailments.is_empty() or (include_motion and m.motion.tracking(m))
+
+func watched(include_motion := false) -> Monster:
 	if not boss_id.is_empty():
 		return boss()
-	if is_instance_valid(_watched) and _watched.arena == p.arena and not _watched.is_dead() and not _watched.ailments.is_empty():
+	# 补位前槽中可能还是已释放的对象，传入带类型的函数之前就要判活。
+	if is_instance_valid(_watched) and _watchable(_watched, include_motion):
 		return _watched
 	for m in room.monsters:
-		if is_instance_valid(m) and not m.is_dead() and not m.ailments.is_empty():
+		if is_instance_valid(m) and _watchable(m, include_motion):
 			return m
 	return null
 
 func _start_point() -> Vector2:
+	if boss_id.is_empty() and formation == TrainingDB.WALL:
+		return Vector2(room.arena.ground_rect().end.x - cfg.offset, room.center.y)
 	return room.center - Vector2(cfg.offset, 0)
 
 func _spawn_target(i: int) -> void:

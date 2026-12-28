@@ -1,5 +1,6 @@
 class_name TrainingJournal
 extends RefCounted
+## 受击事件单列，保留当时的离地高度，不混入伤害和连击数。
 ## 每轮独立的战斗记录。时间从第一条事件开始，用战斗物理时间，不把暂停查看的时间记进连招。
 ## 只留标识、原文键和数值，不留场地、怪物或已翻译文本。同一拍同一来源的群体伤害合并显示。
 const LIMIT := 180
@@ -140,6 +141,7 @@ static func describe(row: Dictionary) -> Array:
 	var info: Dictionary = row.info
 	match row.kind:
 		"cast": return [I18n.t("Action"), TrainingReport.title(info.key), ""]
+		"motion": return [I18n.t("Hit reaction"), HitPhysics.title(info.event), I18n.f("%s  ·  %s px", [I18n.t(info.target), I18n.num(info.height)])]
 		"boss": return [I18n.t("Boss move"), I18n.t(info.name), ""]
 		"break": return [I18n.t("Combo ended"), I18n.f("%s hits", [I18n.num(info.combo)]), ""]
 		"status": return [I18n.t("Applied"), _ailment(info.key), I18n.t(info.target)]

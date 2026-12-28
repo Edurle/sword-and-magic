@@ -223,7 +223,7 @@ func _test_training_ui() -> void:
 		return
 	await _mouse_click(Vector2(452, 44))
 	_check(get_tree().paused and ui._sheet != null and ui._tab == 0, "TRAINING: settings pause sparring")
-	await _mouse_click(Vector2(987, 304))
+	await _mouse_click(_find_button(ui._page, I18n.t("Group of 5")).get_global_rect().get_center())
 	await _mouse_click(Vector2(879, 356))
 	_check(ui.hall.active and ui.hall.formation == 3 and ui.hall.room.monsters.size() == 5, "TRAINING: formation and AI through visible controls")
 	await _mouse_click(Vector2(625, 131))

@@ -2,6 +2,9 @@ class_name TrainingDB
 extends RefCounted
 ## data/training.json 选择现有关卡的场景与可对练的怪。formations 各点为相对玩家的脚点偏移，
 ## offset 为玩家距房间中心的水平偏移。endurance 是练习用高血量，respawn 为补位秒数。
+## 最后两组分别为墙边单靶、双靶碰撞。墙边站位以右墙为基准向左留 offset，仍然面朝右。
+const WALL := 4
+const PAIR := 5
 const PATH := "res://data/training.json"
 static var errors: PackedStringArray = []
 static var _loaded := false
@@ -40,17 +43,21 @@ static func _parse(raw: Variant) -> void:
 				errors.append("训练对手无效或重复")
 				break
 			known[id] = true
-	if not raw.formations is Array or raw.formations.size() != 4:
-		errors.append("需要单体、横排、错位、围攻四种站位")
+	if not raw.formations is Array or raw.formations.size() != 6:
+		errors.append("需要单体、横排、错位、围攻、墙边和双靶六种站位")
 	else:
 		for i in raw.formations.size():
 			var pack: Variant = raw.formations[i]
-			if not pack is Array or pack.size() != [1,3,3,5][i]:
+			if not pack is Array or pack.size() != [1,3,3,5,1,2][i]:
 				errors.append("训练站位数量无效")
 				continue
 			for pos: Variant in pack:
-				if not pos is Array or pos.size() != 2 or not ItemDB.whole_number(pos[0],1) or not (pos[1] is float or pos[1] is int) or not is_finite(pos[1]) or absf(pos[0]-raw.offset) > 450 or absf(pos[1]) > 98:
+				if not pos is Array or pos.size() != 2 or not ItemDB.whole_number(pos[0],1) or not (pos[1] is float or pos[1] is int) or not is_finite(pos[1]) or absf(pos[0]-raw.offset) > 450 or (i == WALL and pos[0] > raw.offset - Arena.SIDE_INSET) or absf(pos[1]) > 98:
 					errors.append("训练脚点越界")
 					break
+	if errors.is_empty():
+		var row: Array = raw.formations[PAIR]
+		if row[0][1] != row[1][1] or row[0][0] >= row[1][0]:
+			errors.append("双靶应同线且由近及远")
 	if errors.is_empty():
 		_config = raw.duplicate(true)

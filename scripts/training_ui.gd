@@ -1,5 +1,6 @@
 class_name TrainingUI
 extends CanvasLayer
+## 墙边与双靶站位共用正式物理。追击时在异常监看下提示追击次数和再挑机会。
 ## 首领训练保留原有阶段和读条。悬浮条追踪最近受击目标，回看可查看本轮和上轮时间轴。
 ## 城里只露入口。练习中的小表不遮脚下，展开设置和回看时暂停对练，物品说明复用背包提示框。
 const GOLD := WardrobeTrim.LIGHT
@@ -19,6 +20,7 @@ var _older := false
 var _hp: ColorRect
 var _live: Control
 var _title: Label
+var _motion: Label
 var _states: Array[Label] = []
 var _times: Array[ColorRect] = []
 var _keys := ""
@@ -202,7 +204,7 @@ func _monster_name(i: int) -> String:
 	return I18n.t(RealmArt.enemy(hall.room._art_area, id, "").get("name", MonsterDB.monster(id).display_name))
 
 func _formations() -> Array:
-	return [I18n.t("Single foe"), I18n.t("Row of 3"), I18n.t("Staggered 3"), I18n.t("Group of 5")]
+	return [I18n.t("Single foe"), I18n.t("Row of 3"), I18n.t("Staggered 3"), I18n.t("Group of 5"), I18n.t("Wall drill"), I18n.t("Collision drill")]
 
 func _modes() -> Array:
 	return [I18n.t("Stand still"), I18n.t("Fight back")]
@@ -221,7 +223,12 @@ func _settings() -> void:
 	_choices(299, I18n.t("Hit reaction"), [I18n.t("Can flinch"), I18n.t("Super armor")], int(hall.armor), "armor")
 	_choices(351, I18n.t("Target HP"), [I18n.t("Normal HP"), I18n.f("%s HP", [I18n.num(hall.cfg.endurance)])], int(hall.durable), "durable")
 	_line(413)
-	_label(_page, Rect2(35, 423, 828, 32), I18n.f("Lv.%s foes respawn in %ss. Changes restart practice. No loot or XP.", [I18n.num(hall.p.level), I18n.num(hall.cfg.respawn, 1)]), DIM, 15)
+	var hint := I18n.f("Lv.%s foes respawn in %ss. Changes restart practice. No loot or XP.", [I18n.num(hall.p.level), I18n.num(hall.cfg.respawn, 1)])
+	if not hall.armor and hall.formation == TrainingDB.WALL:
+		hint = I18n.t("Launch the downed foe once. Heavy blows bounce off the wall.")
+	elif not hall.armor and hall.formation == TrainingDB.PAIR:
+		hint = I18n.t("Drive the front target into the next with a strong knockback.")
+	_label(_page, Rect2(35, 423, 828, 32), hint, DIM, 15)
 	_lending_button()
 
 func _lending_button() -> void:
@@ -235,7 +242,7 @@ func _lend() -> void:
 
 func _choices(y: int, title: String, options: Array, selected: int, key: String) -> void:
 	_label(_page, Rect2(37, y, 138, 38), title, GOLD, 17, HORIZONTAL_ALIGNMENT_LEFT)
-	var cols := mini(4, options.size())
+	var cols := options.size() if key == "formation" else mini(4, options.size())
 	var w := floori(688.0 / cols)
 	for i in options.size():
 		var area := Rect2(183 + i%cols*w, y + floori(float(i)/cols)*46, w-8, 38)
@@ -399,20 +406,27 @@ func _watch_panel() -> void:
 	_states.clear()
 	_times.clear()
 	_panel(_live, Rect2(0, 0, 310, 123))
+	_motion = _label(_live, Rect2(14, 34, 282, 21), "", SEA, 14, HORIZONTAL_ALIGNMENT_LEFT)
 	_title = _label(_live, Rect2(14, 9, 282, 22), "", GOLD, 14, HORIZONTAL_ALIGNMENT_LEFT)
 	for i in 3:
 		_states.append(_label(_live, Rect2(14, 34 + 26*i, 282, 20), "", PAPER, 14, HORIZONTAL_ALIGNMENT_LEFT))
 		_times.append(_rect(_live, Rect2(14, 55 + 26*i, 282, 2), SEA))
 
 func _refresh_watch() -> void:
-	var target := hall.watched()
+	var target := hall.watched(true)
 	var rows := TrainingJournal.statuses(hall.p, target)
-	_live.visible = not rows.is_empty()
+	_motion.visible = target != null and target.motion.tracking(target)
+	_live.visible = not rows.is_empty() or _motion.visible
 	if not _live.visible:
 		return
 	var count := mini(rows.size(), _states.size())
-	_live.get_child(0).size.y = 42 + 26 * count
-	_title.text = I18n.t(target.display_name) + "   ·   " + I18n.t("Status watch")
+	_live.get_child(0).size.y = 42 + 26 * (count + int(_motion.visible))
+	if _motion.visible:
+		var motion := target.motion
+		_motion.position.y = 34 + 26 * count
+		var state := I18n.t("Pickup spent") if motion.picked else I18n.t("Can relaunch")
+		_motion.text = HitPhysics.title(HitPhysics.Event.GUARD) if motion.guarded else I18n.f("Air %s/%s  ·  %s", [I18n.num(motion.air_hits), I18n.num(ImpactDB.config().max_air_hits), state])
+	_title.text = I18n.t(target.display_name) + "   ·   " + (I18n.t("Hit reaction") if rows.is_empty() else I18n.t("Status watch"))
 	if rows.size() > count:
 		_title.text += "   +" + I18n.num(rows.size() - count)
 	for i in _states.size():
@@ -582,6 +596,7 @@ func _seek(event: InputEvent, axis: Control, rows: Array[Dictionary]) -> void:
 
 func _ink(kind: String) -> Color:
 	match kind:
+		"motion": return Color("ffb682")
 		"gear": return GOLD
 		"cast", "hit": return SEA
 		"status", "tick": return Color("ccb1fc")

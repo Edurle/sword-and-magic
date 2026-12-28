@@ -1,4 +1,5 @@
 extends Node2D
+## 受击物理只在这里连到飘字、音效和火花。实际位移、判定和保护在战斗层。
 ## 演示场景入口: 连接各系统, 处理调试开关和特效。
 ## 游戏流程(城镇 -> 大地图 -> 地牢)在 Game 节点里: 玩家、镜头和当前所在的地点都归它管。
 ## 物品栏 / 纸娃娃 / 快捷栏的界面在 ItemUI 节点里, 技能栏 / 技能树的界面在 SkillUI 节点里,
@@ -80,6 +81,7 @@ func _ready() -> void:
 	battle.breakable_broken.connect(_on_breakable_broken)
 	battle.fx_released.connect(_on_fx_released)
 	battle.slam_landed.connect(_on_slam_landed)
+	battle.hit_motion.connect(_on_hit_motion)
 	battle.anim_event.connect(_on_anim_event)
 	battle.entity_died.connect(_on_entity_died)
 	battle.trap_triggered.connect(_on_trap_triggered)
@@ -231,6 +233,22 @@ func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 		return
 	var fx := ArtFx.spawn(fx_layer, entity.global_position - Vector2(0, entity.height), def.fx, entity.facing)
 	fx.follow_strike(entity, def)
+
+## 连续托空只记在训练场，碰撞和保护才在战场上提示。贴墙时把字往屏内让。
+func _on_hit_motion(m: Monster, event: HitPhysics.Event) -> void:
+	if event not in [HitPhysics.Event.WALL, HitPhysics.Event.CRASH, HitPhysics.Event.GUARD, HitPhysics.Event.PICKUP, HitPhysics.Event.SLAM]:
+		return
+	var pos := m.global_position - Vector2(0, m.height + m.bounds.size.y * 0.5)
+	if event in [HitPhysics.Event.WALL, HitPhysics.Event.CRASH]:
+		FxDB.spawn(fx_layer, pos, "glint")
+		Sound.play("impact_land", pos)
+	var view := game.camera.view_rect()
+	pos.x = clampf(pos.x, view.position.x + 99, view.end.x - 99)
+	var tint := Color("96ddff") if event == HitPhysics.Event.GUARD else Color("ffe29c")
+	var label := FloatingText.spawn(fx_layer, pos, HitPhysics.title(event), tint, 19)
+	label.ribbon = true
+	label.z_index = 1
+	label.life = 0.52
 
 func _on_slam_landed(target: Entity) -> void:
 	FxDB.spawn(fx_layer, target.global_position, "land")

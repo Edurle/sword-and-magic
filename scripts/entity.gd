@@ -22,6 +22,7 @@ extends Node2D
 ##    最后一层碎了护盾才没, 时间到了自己没(见 gain_shield / _absorb)。
 ##    物理护盾 = 霸体 + 挡物理伤害; 魔法护盾 = 挡魔法伤害 + 魔法那一下的受击反应 / 控制类异常状态 / 减益都无效
 ##    + 魔法的持续伤害不掉血(见 has_shield / take_hit / _unmoved_by / try_ailment / _dot_tick)
+##  - 人物方打中普通怪或精英后的追击、动量和保护由 HitPhysics 按目标分别处理，首领保留原受击规则。
 ##  - 倒地 / 起身(和 DNF 一样): 被挑飞的落地之后倒地, 被击倒的当场倒下, 躺够了起来; 起身期间无敌(见 take_hit / _enter_down / is_invincible)
 ##  - 命中 / 暴击(和 DNF 一样): 地上的范围碰到了受击圆、高度也重合, 还要掷命中率(100 + 自己的命中率 - 目标的回避率 - 等级压制), 没打中就穿过去;
 ##    打中了再掷暴击(物理 / 魔法的暴击率分开), 暴击伤害是普通伤害的 1.5 倍起、物理和魔法都乘它, 乘数是伤害的最后一步
@@ -341,8 +342,10 @@ func _exit_tree() -> void:
 			if h.caster == self:
 				h.vanish()
 
-## 已经飞出来的控制招也要遵守同一个保护期。只管按难度作战的敌人打玩家，不影响角色连段或友军。
+## 已经飞出来的控制招也要遵守保护期。对玩家按难度战术检查，对敌人只管正在脱离连段的怪。
 func control_protected(source: Entity) -> bool:
+	if self is Monster and (self as Monster).motion.guarded and source != null and source.team == Team.PLAYER:
+		return true
 	return self is Player and source is Monster and source.tactics != null and (_control_grace > 0.0 or _controlled())
 
 func _controlled() -> bool:
@@ -1469,7 +1472,6 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 		if hp <= 0:
 			die()
 		return lost
-	apply_hitstop(def.hitstop)
 	var dir := signf(global_position.x - attacker.global_position.x)
 	if dir == 0.0:
 		dir = attacker.facing
@@ -1480,8 +1482,17 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	# 装备的自动挑飞不打碎由自己保留的冰冻。只对这一名冻住的怪省去位移，
 	# 不改共享的判定段，旁边未冻的目标仍会被挑飞。主动重击照常结算。
 	if def.branch and is_frozen() and attacker is Player and attacker.arts.ailments.holds_ice(attacker,self):
+		apply_hitstop(def.hitstop)
 		_flash_hit(Color.WHITE, def.impact.get("flash",1.0))
+	elif self is Monster and team == Team.MONSTER and attacker.team == Team.PLAYER \
+			and (self as Monster).rank != Monster.Rank.BOSS and lost > 0 and hp > 0 and not ImpactDB.config().is_empty():
+		var motion := (self as Monster).motion
+		if motion.guarded:
+			_flash_hit(Color.WHITE)
+		else:
+			motion.strike(self, def, dir, ImpactDB.config())
 	else:
+		apply_hitstop(def.hitstop)
 		_being_struck(def, dir)
 	hit_taken.emit(self, attacker, hitbox)
 	if hp <= 0:
@@ -1515,6 +1526,8 @@ func drag(to: Vector2, speed: float) -> bool:
 	var away := to - global_position
 	if away.length() < 1.0:
 		return false
+	if self is Monster:
+		(self as Monster).motion.pushing = false
 	knockback = away.normalized() * speed
 	return true
 
@@ -1537,6 +1550,8 @@ func take_trap_hit(trap: Trap) -> int:
 		# 连续灼伤和中毒不让人反复硬直，也不断招。爆炸只把普通怪/人物炸飞。
 		_flash_hit(Color.WHITE, 0.45)
 	else:
+		if self is Monster:
+			(self as Monster).motion.pushing = false
 		_being_struck(trap.def.hit, 0.0)   # 陷阱的那一下不击退(dir 用不上)
 	if hp <= 0:
 		die()
@@ -1795,13 +1810,25 @@ func _move(delta: float) -> void:
 		return
 	var start := global_position
 	var pos := start
-	pos.x = _clamp_x(start.x + step.x, start.y)
+	# 用同精度的标量比较，写入 Vector2 后的微小舍入不是触墙。
+	var desired_x := start.x + step.x
+	var limit_x := _clamp_x(desired_x, start.y)
+	pos.x = limit_x
+	var wall := false
+	var pushed := self is Monster and (self as Monster).motion.pushing and step.x * impact_x > 0
+	if pushed and (desired_x - limit_x) * impact_x > 0:
+		wall = not arena.door_passes(DungeonLayout.Dir.RIGHT if impact_x > 0 else DungeonLayout.Dir.LEFT, start.y, 0.0)
 	if step.x != 0.0 and _blocked(pos) and not _blocked(start):
+		# 木桶和可破坏墙沿用原来的撞碎结算，不在碎片上再反弹一次。
+		if pushed:
+			wall = not battle.first_obstacle(footprint_at(pos)) is Breakable
 		pos.x = _contact_x(start, pos.x, impact_x)
 	pos.y = _clamp_y(pos.x, start.y + step.y)
 	if step.y != 0.0 and _blocked(pos) and not _blocked(Vector2(pos.x, start.y)):
 		pos.y = _contact_y(Vector2(pos.x, start.y), pos.y)
 	global_position = pos
+	if pushed:
+		(self as Monster).motion.travel(self, start, impact_x, wall)
 
 ## 脚底占地区域(世界坐标)
 func footprint_at(pos: Vector2) -> Rect2:

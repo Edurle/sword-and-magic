@@ -1,0 +1,6 @@
+{
+	"max_hits": 12, "max_air_hits": 5, "max_seconds": 3.6, "recovery": 0.23,
+	"lift": 590, "falloff": 0.79, "ceiling": 184, "pickup": 0.78, "slam": 1250,
+	"push": 750, "contact": 335, "rebound": 0.62, "bounce_lift": 760,
+	"transfer": 0.68, "stagger": 0.30, "pause": 0.055
+}

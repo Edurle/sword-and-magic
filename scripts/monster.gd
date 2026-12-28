@@ -1,5 +1,6 @@
 class_name Monster
 extends Entity
+## 受击物理跟随怪物实例。死亡、重置和脱离受击时清除，不进入存档。
 ## Room 传入 hunt_dungeon，HuntDB 据此选择实际怪物掉落和定向猎物。首领位额外按 BossTrophyDB 单独抽专属件，覆盖或禁用掉落表时全部跳过。
 ## 怪物 AI: 追踪玩家 -> 先在纵深上凑近(走到自己的招够得着玩家的受击圆为止, 见 _depth_reaches) -> 横向靠近 -> 出招(见 _pick_move)。
 ## 玩家不在附近时随机游走。勇士起，满足条件时改用现有弹道射击环境物件，目标与预警锁在同一点。
@@ -79,6 +80,7 @@ const TAG_Z_INDEX := 5
 ## 怪物表里的那一种怪(apply_def 套上来)
 var def: MonsterDef = null
 var rank := Rank.NORMAL
+var motion := HitPhysics.new()
 ## 头顶的等级 / 名字 / 生命条
 var tag: MonsterTag = null
 ## 普攻; null = 这种怪没有普攻(只靠技能打架, 两个都没有 = 不会攻击)
@@ -187,11 +189,12 @@ func erode_poise(source: Player, move: AttackDef, extra := 0) -> void:
 		return
 	source.note_poise_hit(move, true)
 	# 只延长已经产生的地面硬直，首领、霸体、浮空和倒地仍服从各自的受击规则。
-	if rank != Rank.BOSS and state == State.HURT and not has_super_armor() and not is_airborne():
+	if rank != Rank.BOSS and state == State.HURT and not motion.guarded and not has_super_armor() and not is_airborne():
 		hurt_timer = maxf(hurt_timer, axe.stagger)
 		knockback = Vector2.ZERO
 
 func reset(pos: Vector2) -> void:
+	motion.clear()
 	super(pos)
 	_wear_source = null
 	_wear = 0
@@ -461,6 +464,7 @@ func _physics_process(delta: float) -> void:
 	if tactics != null:
 		tactics.tick()
 	super(delta)
+	motion.advance(self, delta)
 	if tactics != null and is_instance_valid(tactics.rite):
 		tactics.rite.advance()
 	_roll_triggers()
@@ -1142,6 +1146,7 @@ func _apply_velocity() -> void:
 ## 撒在地上走过去自动捡(见 GroundGold)。召唤物什么都不留(Summon 把 _drop_rewards 换成空的)。
 ## 普通怪和精英在发 died 之前先遣散不留下的小弟，首领等同房敌人全部完成击杀结算后再遣散。
 func die() -> void:
+	motion.clear()
 	if is_dead():
 		return
 	_drop_post()   # 站位让出来(别的怪接着占; 死了的本来也不算进人数里, 见 _post_rivals)

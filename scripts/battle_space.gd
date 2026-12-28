@@ -3,6 +3,7 @@ extends Node
 ## 碰撞管理器: 汇总所有实体与地形, 执行碰撞规则。
 ## 没有使用 Godot 物理引擎, 规则全部在这里显式实现, 方便调试和以后扩展。
 ##
+##   高速击退的撞人检查只查询实际扫过的区间。hit_motion 是提示信号，不触发伤害或装备。
 ##   攻击命中: 这一段在地上的范围(矩形 / 圆 / 椭圆, HitArea)碰到目标的受击圆(圆心 = 脚底), 并且判定的高度和目标身体的高度重合(_resolve_hits, Hitbox.reaches;
 ##             任务 64: 老规则"同一个纵深格 + 判定框和包围盒相交"是它的简化); 死了 / 无敌的(起身期间)目标打不到
 ##   命中 / 暴击(和 DNF 一样): 碰到了还要掷命中率(100 + 攻方命中率 - 目标回避率 - 等级压制, 见 Entity.hit_chance), 没掷过就是 Miss:
@@ -46,6 +47,8 @@ extends Node
 signal hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int)
 ## 挑飞后真正着地的一次反馈，不再结算伤害 / 连击。
 signal slam_landed(target: Entity)
+## 每个物理事件只报一次，独立于伤害、连击与装备触发。
+signal hit_motion(target: Monster, event: HitPhysics.Event)
 ## 油火被寒气扑灭，界面只播一次蒸汽。
 signal oil_quenched(at: Vector2)
 ## 没打中(和 DNF 的 Miss 一样): 命中率没掷过, 目标什么都不掉, 只发这一个信号
@@ -287,6 +290,35 @@ func clear_environment(arena: Arena) -> void:
 	for b in breakables:
 		if b.arena == arena and b.def.spill != null:
 			b.disarmed = true
+
+## 只在高速击退时查询。用脚底圆扫过的线段找本房间最早的接触点，已经重叠、错层、隔空或
+## 同时挨了范围攻击的怪不接力。只传递动量，不再造一次命中或递归击退。
+func first_body(m: Monster, start: Vector2) -> Monster:
+	var best: Monster
+	var path := m.global_position - start
+	var length := path.length()
+	var axis := path.normalized()
+	var nearest := INF
+	var band := m.body_band()
+	for e in entities:
+		if not e is Monster or e == m or e.arena != m.arena or e.team != m.team or e.is_queued_for_deletion():
+			continue
+		var other := e as Monster
+		if other.rank == Monster.Rank.BOSS or other.is_dead() or other.is_invincible() or other.has_super_armor() or other.is_disabled() or other.is_airborne():
+			continue
+		var body := other.body_band()
+		if band.x >= body.y or body.x >= band.y:
+			continue
+		var gap := other.global_position - start
+		var radius := other.circle_radius() + m.circle_radius()
+		var span := radius * radius - pow(gap.cross(axis), 2)
+		if span <= 0:
+			continue
+		var distance := gap.dot(axis) - sqrt(span)
+		if distance >= 0 and distance <= length and distance < nearest:
+			nearest = distance
+			best = other
+	return best
 
 ## 横向撞击由 Entity 在分轴贴边时报告，只认可击退或重型怪真正冲到目标处。走路、冲刺、风道和玩家自身都不会拆墙。
 func crash_into(target: Entity, obstacle: Obstacle, pushed: bool) -> bool:
