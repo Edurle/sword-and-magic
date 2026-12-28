@@ -244,6 +244,8 @@ var _summons: Array[Summon] = []
 var _style: SkillDB.Style
 var flow := CancelFlow.new()
 var aerial := AirCombat.new()
+## 主动防御先收输入，再由 BattleSpace 按实际碰撞判定。
+var reversal := ActiveDefense.new()
 var _starter_move := ""
 ## 连按太快时只多留一个末段，避免第一段内的第三键吞掉第二段。
 var _third_button := ""
@@ -357,9 +359,9 @@ func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
 	flow.validate(self)
 	aerial.validate(self)
-	_queue_inputs()
-	# 起跑的点按(双击)也是每帧开头记: 攻击动作里 _tick_behavior 不跑, 那里按的要在这儿记下来, 后摇里双击才跑得起来(任务 68)
-	_note_dash_taps()
+	if not reversal.input(self, delta):
+		_queue_inputs()
+		_note_dash_taps()
 	if state == State.ATTACK:
 		_tick_recovery()   # 后摇取消(任务 68): 过了取消点、按着方向, 这一帧就把剩下的动作不要了
 	else:
@@ -393,6 +395,14 @@ func exit_motion() -> Vector2:
 	if not can_use_doors or input_locked or state != State.MOVE or hitstop > 0.0 or is_disabled():
 		return Vector2.ZERO
 	return velocity
+
+func _tick_state(delta: float) -> void:
+	if reversal.mode == ActiveDefense.Mode.FREE or is_dead() or is_stunned():
+		super(delta)
+
+func _enter_down(landed: bool) -> void:
+	super(landed)
+	reversal.down(self)
 
 func _tick_behavior(delta: float) -> void:
 	if input_locked:
@@ -805,6 +815,8 @@ func try_cast(index: int) -> bool:
 ## 被上了控制类异常状态就断: 技能没放出来, MP 和冷却照扣(和 DNF 的读条技能一样); 霸体的读条不断(见 has_super_armor)。读条期间 HUD 顶上报一条施法条。
 ## 读条的技能读完了才真的放出去(发 skill_cast、上增益, 见 _on_cast_finished)
 func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
+	if reversal.mode != ActiveDefense.Mode.FREE:
+		return false
 	var canceling := force and ((_in_basic_step() and _can_cancel_into(def))
 		or (aerial.ready(self) and def.usable_in_air())
 		or ((_link_ready(def) or flow.offers(self, def)) and attack_time >= attack_def.cancel_from and hitstop <= 0.0))
@@ -1388,6 +1400,7 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 	if attacker == self:
 		flow.contact(self, target, hitbox.def, damage)
 		aerial.contact(self, target, hitbox.def, damage)
+		reversal.landed(self, target, hitbox, damage)
 		if arena == null or not arena.training:
 			inventory.wear("attack")
 		necklace.landed(self, target, hitbox.def, damage)
@@ -1407,7 +1420,7 @@ func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: in
 		return
 	if attacker == self:
 		gain_special(float(_special_gain.get("hit", 0.0)))
-		if hitbox.def.skill == "" and hitbox.landed_count <= 1:
+		if hitbox.def.skill == "" and not hitbox.def.riposte and hitbox.landed_count <= 1:
 			if not hitbox.def.heavy:
 				gain_special(float(_special_gain.get("basic", 0.0)))
 			elif hitbox.def.steady > 0:
@@ -2236,17 +2249,8 @@ func _sync_dash_anim() -> void:
 	elif anim.animation == SkillDB.dash_anim():
 		anim.play(move_animation if state == State.MOVE else idle_animation)
 
-## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
-## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
-func reset(pos: Vector2) -> void:
+func _clear_combat_input() -> void:
 	flow.clear()
-	aerial.reset()
-	necklace.clear_links()
-	_axe_tap = null
-	_axe_blow = null
-	_axe_link = null
-	_break_from = null
-	_counter_strike = null
 	_combo_step = -1
 	_combo_live = false
 	_attack_queued = false
@@ -2262,6 +2266,19 @@ func reset(pos: Vector2) -> void:
 	_dash_tap = {}
 	_dash_hit = false
 	_recover_press = false
+
+## 重生: 连击、缓冲着的按键(连击的 / 强制接技能的)、指令的方向记录、冲刺和"这次攻击里按过方向"的记号一并清掉, 特殊能力条也空了;
+## 身上的增益 / 减益清掉(同读档, 冷却除外: 那个带着走, 见 SkillBook)、能力跟着回去(召唤物不动, 它们跟着人物走)。HP / MP 回满(和 DNF 的复活币一样)
+func reset(pos: Vector2) -> void:
+	aerial.reset()
+	necklace.clear_links()
+	_axe_tap = null
+	_axe_blow = null
+	_axe_link = null
+	_break_from = null
+	_counter_strike = null
+	_clear_combat_input()
+	reversal.reset()
 	_empty_special()
 	# 增益带着护盾的(任务 81): 增益清了它挂的那一份跟着收走(同 _tick_buffs 到点的做法; 常驻来源的照 _buffs_gone 的规矩)
 	var shielded: Array = []

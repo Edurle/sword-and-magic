@@ -49,6 +49,7 @@ const ACTIONS := [
 	["quick_6", "Quick item 6"], ["toggle_inventory", "Inventory"], ["toggle_skills", "Skills"],
 	["toggle_character", "Character"], ["toggle_quests", "Quests"], ["toggle_world_map", "World map"], ["back_to_town", "Back to town"],
 	["reset", "Play again"], ["toggle_debug", "Debug draw"], ["switch_language", "Language"], ["toggle_status_panel", "Status panel"],
+	["defend", "Guard / evade / recover"],
 ]
 ## 开关和它们的默认值。status_panel = 地牢里右上角的状态面板开不开(任务 60: 默认开着, 玩家嫌它挡画面可以用热键 / 选项窗口里的开关收起来)
 const OPTIONS := {"commands": true, "confirm_sell": true, "status_panel": true, "hit_shake": true, "background_parallax": true}
@@ -320,6 +321,22 @@ static func _read_keys(cfg: ConfigFile) -> void:
 		if codes.is_empty() or codes[0] == codes[1]:
 			continue
 		_keys[action] = codes
+
+	# 旧设置可能已把防御默认键绑给别的动作。保留原操作，优先借用空出来的默认键。
+	if not cfg.has_section_key(SECTION_KEYS, "defend"):
+		var used := {}
+		for action: String in _keys:
+			if action != "defend":
+				for code in _keys[action]:
+					used[code] = true
+		if used.has(_defaults.defend[0]):
+			var choices := []
+			for action: String in _defaults:
+				choices.append(_defaults[action][0])
+			for code in choices + range(KEY_A, KEY_Z + 1) + range(KEY_0, KEY_9 + 1):
+				if code != KEY_NONE and not used.has(code):
+					_keys.defend = PackedInt32Array([code, KEY_NONE])
+					break
 
 ## 把现在的按键全部写进设置文件
 static func _store_keys() -> void:

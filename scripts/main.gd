@@ -160,6 +160,7 @@ func _ready() -> void:
 	game.player.weakness_ended.connect(_on_weakness_ended)
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.countered.connect(_on_countered)
+	game.player.reversal.perfect.connect(_on_perfect)
 	game.player.drive_landed.connect(_on_drive_landed)
 	game.player.arts.feedback.connect(_on_gear_feedback)
 	game.player.arts.links.completed.connect(_on_gear_link)
@@ -233,6 +234,13 @@ func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 		return
 	var fx := ArtFx.spawn(fx_layer, entity.global_position - Vector2(0, entity.height), def.fx, entity.facing)
 	fx.follow_strike(entity, def)
+
+## 精准防御没有伤害事件，成功的声音和命中闪光在这里单独播放。
+func _on_perfect(block: bool) -> void:
+	var p := game.player
+	var at := p.global_position + Vector2(p.facing * 96, -140)
+	FxDB.spawn(fx_layer, at, "glint")
+	Sound.play("impact_land" if block else "swing", at)
 
 ## 连续托空只记在训练场，碰撞和保护才在战场上提示。贴墙时把字往屏内让。
 func _on_hit_motion(m: Monster, event: HitPhysics.Event) -> void:

@@ -36,6 +36,8 @@ func hit(p: Player, attacker: Entity, target: Entity, box: Hitbox, damage: int) 
 	best = maxi(best, p.battle.combo.count)
 	if attacker is Summon:
 		_add("summon", damage, p.battle.combo.count)
+	elif box.def.riposte:
+		_add("riposte", damage, p.battle.combo.count)
 	elif box.def.branch:
 		_add("branch", damage, p.battle.combo.count)
 	elif SkillDB.has(box.def.skill):
@@ -56,6 +58,7 @@ static func title(key: String) -> String:
 	match key:
 		"summon": return I18n.t("Summon hits")
 		"branch": return I18n.t("Secondary hits")
+		"riposte": return I18n.t("Riposte")
 		"heavy": return I18n.t("Heavy attacks")
 		"basic": return I18n.t("Basic attacks")
 	if key.begins_with("skill/"):

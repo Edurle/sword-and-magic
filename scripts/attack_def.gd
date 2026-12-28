@@ -140,6 +140,7 @@ enum Kind { MELEE, SHOT, FIELD, SUMMON, BUFF }
 @export var strafe := 0.0
 @export var hook := false
 @export var heavy := false
+@export var riposte := false
 ## 本段近战命中实际扣血时削几格韧性，0 不参与。
 @export var poise := 0
 @export var steady := 0

@@ -1451,6 +1451,10 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var damage := _hit_damage(hitbox, crit, finish)
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
 	var shielded := _unmoved_by(def, pierce) or (control_protected(attacker) and (def.down_time() > 0.0 or AilmentDB.controls(def.ailment.get("kind", ""))))
+	# 正面格挡先减伤再扣护盾，保留元素效果和异常，阻止挑飞与硬直。
+	if self is Player and (self as Player).reversal.blocks(self, hitbox):
+		damage = (self as Player).reversal.mitigated(damage)
+		shielded = true
 	var lost := _absorb(def.magic, damage, pierce)
 	hp -= lost
 	if finish and lost > 0:

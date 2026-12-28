@@ -151,6 +151,9 @@ static func destination(action: String) -> String:
 static func describe(row: Dictionary) -> Array:
 	var info: Dictionary = row.info
 	match row.kind:
+		"defense":
+			var delay := I18n.f("Contact after %s ms", [I18n.num(info.delay)]) if info.has("delay") else ""
+			return [I18n.t("Active defense"), I18n.t(info.action), delay]
 		"air":
 			var name := I18n.f("Air combo %d", [info.step]) if info.has("step") else I18n.t(info.action)
 			return [I18n.t("Air combat"), name, I18n.t(info.target) if info.target != "" else ""]

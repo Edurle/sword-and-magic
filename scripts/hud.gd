@@ -59,6 +59,7 @@ var dungeon: Dungeon = null:
 			_minimap.dungeon = dungeon
 
 var _root: Control
+var _guard_cue := DefenseCue.new()
 ## 失明的遮罩(任务 83): _root 里最底下的一层, 人物失明才显示
 var _blindfold: Blindfold
 ## 左上角的一列: 说明面板, 和它下面的任务追踪栏(两块面板上下挨着, 中间隔 TRACK_GAP)
@@ -132,6 +133,7 @@ func _ready() -> void:
 		_root.add_child(ExitSigns.new(self))
 	_blindfold = Blindfold.new()   # 遮住路标，保留其他面板
 	_root.add_child(_blindfold)
+	_root.add_child(_guard_cue)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", TRACK_GAP)
 	_left.position = Vector2(16.0, 16.0 if Game.dev_mode else 115.0)
@@ -164,6 +166,7 @@ func _process(delta: float) -> void:
 			var body := player.get_canvas_transform() * player.cover_body()
 			var opacity := map_opacity(panel.get_global_rect(), body, panel.get_global_mouse_position())
 			panel.modulate.a = move_toward(panel.modulate.a, opacity, delta * 9.0)
+	_guard_cue.sync(player)
 	_blindfold.follow(player)   # 失明的遮罩(任务 83): 没失明就藏着
 	# set_base_class 不是转职，不发 class_changed。换基础职业也要同步头像和资源。
 	if player.class_id != _gauge_class:
@@ -401,12 +404,13 @@ const DIR_ORDER := ["move_up", "move_left", "move_down", "move_right"]
 func _set_dungeon_help() -> void:
 	var title := I18n.t("DUNGEON") if dungeon.def == null else I18n.t(dungeon.def.display_name).to_upper()
 	var sub := "" if dungeon.def == null else dungeon.def.describe(dungeon.difficulty)
+	var defensive := is_instance_valid(player) and player.reversal.enabled(player)
 	_set_room_title(dungeon.room)
 	_set_help(title, sub, [
 		[I18n.f("Move        %s        left / right,  and depth (up / down)", [_dir_keys()]), TEXT],
 		[I18n.f("Jump         %s        Attack     %s        (air attack: %s while jumping)", [SkillDB.action_key("jump"), SkillDB.action_key("attack"), SkillDB.action_key("attack")]), TEXT],
-		[I18n.t("Doors       walk into an open door to change room"), HINT],
-		[I18n.t("                 locked until the room is cleared"), HINT],
+		[I18n.t("Clear the room to unlock doors") if defensive else I18n.t("Doors       walk into an open door to change room"), HINT],
+		[ActiveDefense.help() if defensive else I18n.t("                 locked until the room is cleared"), KEY if defensive else HINT],
 		[_combo_line(), TEXT],
 		[_command_line(), TEXT],
 		[_windows_line(false), KEY],

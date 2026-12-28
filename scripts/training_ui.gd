@@ -135,6 +135,21 @@ func _refresh_cancel() -> void:
 	if not hall.boss_id.is_empty():
 		return
 	var p := hall.p
+	var d := p.reversal
+	if d.reply > 0.0:
+		var key := SkillDB.action_key("attack")
+		_summary.text = "%s    ·    [%s]  %s" % [I18n.t(d.cue), key, I18n.t(ActiveDefense.name_for(p))]
+		_summary.modulate = GOLD
+		return
+	if d.can_recover(p) or d.flash > 0 or d.mode == ActiveDefense.Mode.BLOCK:
+		_summary.text = I18n.t(d.cue) if d.flash > 0.0 else I18n.t("Guarding")
+		if d.can_recover(p):
+			var key := SkillDB.action_key("defend")
+			_summary.text = "[%s]  %s" % [key, I18n.t("Quick recovery")]
+		_summary.modulate = SEA
+		return
+	if hall.active and d.enabled(p):
+		_summary.text = ActiveDefense.help()
 	if p.is_airborne() and p.aerial.enabled(p) and not p.is_disabled() and not p.input_locked and not p.is_dead():
 		if p.attack_def != null and p.state == Entity.State.ATTACK and p.attack_def.plunge:
 			_summary.text = I18n.t("Dive")
@@ -654,6 +669,7 @@ func _seek(event: InputEvent, axis: Control, rows: Array[Dictionary]) -> void:
 
 func _ink(kind: String) -> Color:
 	match kind:
+		"defense": return Color("ffdd85")
 		"air": return Color("82caff")
 		"cancel": return Color("ffcc79")
 		"motion": return Color("ffb682")

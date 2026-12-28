@@ -421,6 +421,11 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			# 先记下"这个判定框对这个目标结算过了"再掷: 判定框生效好几帧, 同一个目标只掷一次(多段技能每段是新判定框, 各掷各的)
 			hitbox.victims[target] = true
 			# 命中判定(和 DNF 一样): 判定框碰到了还要掷命中率。没掷过就穿过去——不掉血、不顿帧、不发 hit_landed / hit_taken
+			# 真实相交才允许主动防御。精准防御和避击在随机命中之前消耗本次接触，不冒充命中或随机 Miss。
+			if target is Player and target.reversal.avoid(target, hitbox):
+				if not boxes.has(hitbox):
+					break
+				continue
 			if not roll_hit(attacker, target):
 				if attacker.team == Entity.Team.PLAYER:
 					misses_dealt += 1
@@ -519,7 +524,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			if damage > 0 and shield < 0 and not hitbox.def.gear_cast.is_empty() and attacker is Player and target is Monster:
 				attacker.arts.inflict(attacker,hitbox.def,target)
 			# 持续区域的 pull(任务 66: 空间裂缝): 打中了把目标往区域的中心吸一段(霸体、浮空的不挪, 见 Entity.drag)
-			if hitbox.def.pull > 0.0 and hitbox.carrier != null:
+			if hitbox.def.pull > 0.0 and hitbox.carrier != null and not (target is Player and target.reversal.blocks(target, hitbox)):
 				# 向内合拢的地裂始终往施放者牵引，避免第一拍把比震中更近的怪推远。
 				if hitbox.def.pull_to_owner:
 					var gap := maxf(0.0, target.global_position.distance_to(attacker.global_position) - 80.0)

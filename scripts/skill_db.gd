@@ -20,6 +20,11 @@ extends RefCounted
 ##                         poise 是每段削韧格数。近战技的 rage 可在渴战施放时替换范围、力道、内勾和特效。
 ##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
+##             defense        可选。格挡时长 guard、正面弹反 parry、承伤比例 chip，滑步时长 step、避击 evade、精准 perfect。
+##                            speed 是移动速度，cooldown 是防御共用冷却，reply 是反击窗口，pause 是精准顿帧。
+##                            buffer / tech 为受身的落地前 / 后窗口，roll / stand 为翻身时长和独立冷却，时间统一按秒。
+##                            will / extend / recover、aim、cool / vent 是反击命中的职业资源和状态收益。
+##             styles 下 riposte 按单段普攻写，每次出手只在首次造成伤害时获得职业收益。未配防御或反击的旧职业保持原操作。
 ##             aerial         可选，共用空战参数。boost 为追身首击与空中连击后两段的补升速度，buffer 是预按秒数，
 ##                            reach / depth 限制追身的横向距离和纵深偏差，stop 保留贴身距离，speed / duration 限制位移。
 ##             styles 下 air_chain 可接两段空中普攻，写法同 air。非战士的 air_heavy 需先在空中发动攻击。
@@ -307,6 +312,7 @@ class Style:
 	var air: AttackDef
 	var air_chain: Array[AttackDef] = []
 	var air_heavy: AttackDef
+	var riposte: AttackDef
 	var dash: AttackDef
 	var heavy: AttackDef
 	var finisher: AttackDef
@@ -333,6 +339,7 @@ static var _combo_hold := 0.0
 static var _recovery_cancel := true
 static var _confirm := {}
 static var _aerial := {}
+static var _defense := {}
 ## 冲刺 / 跑攻(basic.dash): 有没有、速度是移速的几倍、双击的两下最多隔几秒、冲刺时循环的动画、跑攻的一段(没有按攻速 / 普攻加成算过)
 static var _has_dash := false
 static var _dash_speed := DEFAULT_DASH_SPEED
@@ -392,6 +399,7 @@ static func _reset() -> void:
 	_combo_hold = 0.0
 	_recovery_cancel = true
 	_aerial = {}
+	_defense = {}
 	_confirm = {}
 	_has_dash = false
 	_basic_dash = null
@@ -1117,7 +1125,7 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm", "aerial"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm", "aerial", "defense"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
@@ -1127,6 +1135,8 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_recovery_cancel = flag
 	else:
 		_fail("basic.recovery_cancel 只能是 true / false: '%s'" % str(flag))
+	if v.has("defense"):
+		_parse_defense(v.defense)
 	if v.has("aerial"):
 		_parse_aerial(v.aerial)
 	if v.has("confirm"):
@@ -1157,8 +1167,8 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 	_parse_dash(v.get("dash", null), frames)
 	_parse_styles(v.get("styles", {}), frames)
 
-## 追身按世界坐标移动，持续时间、预输入单位秒，速度与补挑速度为像素每秒，其余为像素。
-static func _air_numbers(raw: Variant, limits: Dictionary, where: String) -> Dictionary:
+## 数值项均为必填正数。只有键和上限都匹配才采用整段规则。
+static func _bounded_numbers(raw: Variant, limits: Dictionary, where: String) -> Dictionary:
 	if not raw is Dictionary or raw.size() != limits.size() or not raw.has_all(limits.keys()):
 		_fail(where + " 参数缺项或出现未知字段")
 		return {}
@@ -1169,8 +1179,25 @@ static func _air_numbers(raw: Variant, limits: Dictionary, where: String) -> Dic
 			return {}
 	return raw.duplicate()
 
+static func _parse_defense(raw: Variant) -> void:
+	_defense = _bounded_numbers(raw, {
+		"guard":1.5, "parry":0.3, "chip":1.0, "step":0.5, "evade":0.35, "perfect":0.25,
+		"speed":1800, "cooldown":4, "reply":1.5, "pause":0.18, "buffer":0.3, "tech":0.4,
+		"roll":0.6, "stand":10, "will":50, "extend":3, "recover":3, "aim":60, "cool":80, "vent":3,
+	}, "basic.defense")
+	var d := _defense
+	if not d.is_empty() and (d.parry > d.guard or d.perfect > d.evade or d.evade > d.step \
+			or d.cooldown < maxf(d.guard, d.step) or d.stand < d.roll):
+		_fail("basic.defense 精准窗口不得长于防御，冷却不得短于动作")
+		_defense = {}
+
+static func defense_rules() -> Dictionary:
+	ensure_loaded()
+	return _defense
+
+## 追身按世界坐标移动，持续时间、预输入单位秒，速度与补挑速度为像素每秒，其余为像素。
 static func _parse_aerial(raw: Variant) -> void:
-	_aerial = _air_numbers(raw, {"buffer":0.3, "boost":800, "reach":900, "depth":135, "speed":3400, "stop":260, "duration":0.45}, "basic.aerial")
+	_aerial = _bounded_numbers(raw, {"buffer":0.3, "boost":800, "reach":900, "depth":135, "speed":3400, "stop":260, "duration":0.45}, "basic.aerial")
 	if not _aerial.is_empty() and _aerial.stop >= _aerial.reach:
 		_fail("basic.aerial.stop 需要小于追身距离")
 		_aerial = {}
@@ -1186,14 +1213,14 @@ static func _air_form(raw: Variant, def: SkillDef, where: String) -> Dictionary:
 	var path := where + ".air_form"
 	var hit := def.hits[0]
 	if hit.kind == AttackDef.Kind.MELEE and hit.hook:
-		return _air_numbers(raw, {"reach_down":300, "lift":1400}, path)
+		return _bounded_numbers(raw, {"reach_down":300, "lift":1400}, path)
 	if hit.kind == AttackDef.Kind.SHOT:
 		if raw.has("fan"):
-			return _air_numbers(raw, {"slope":1.5, "fan":0.5}, path)
+			return _bounded_numbers(raw, {"slope":1.5, "fan":0.5}, path)
 		if raw.has("recoil"):
-			return _air_numbers(raw, {"slope":1.5, "recoil":720, "slam":1.5}, path)
+			return _bounded_numbers(raw, {"slope":1.5, "recoil":720, "slam":1.5}, path)
 		if raw.has("pierce") and ItemDB.whole_number(raw.pierce, 2):
-			return _air_numbers(raw, {"slope":1.5, "pierce":10}, path)
+			return _bounded_numbers(raw, {"slope":1.5, "pierce":10}, path)
 	_fail(path + " 需要上钩、扇射、反冲或贯穿参数")
 	return {}
 
@@ -1209,7 +1236,7 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 			continue
 		var before := errors.size()
 		var raw: Dictionary = rows[id]
-		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged", "axe", "air_chain"], where)
+		_check_keys(raw, ["ground", "air", "dash", "heavy", "air_heavy", "finisher", "charged", "axe", "air_chain", "riposte"], where)
 		var kit := Style.new()
 		var ground: Variant = raw.get("ground")
 		if not ground is Array or ground.is_empty():
@@ -1239,6 +1266,12 @@ static func _parse_styles(rows: Variant, frames: SpriteFrames) -> void:
 				move.land = true
 				move.plunge = true
 			kit.set(slot, move)
+		if raw.has("riposte"):
+			if raw.riposte is Dictionary:
+				kit.riposte = _parse_step(raw.riposte, where + ".riposte", DEFAULT_ANIM, frames)
+				kit.riposte.riposte = true
+			else:
+				_fail(where + ".riposte 需要一段反击")
 		if raw.has("air_chain"):
 			if not raw.air_chain is Array or raw.air_chain.size() != 2:
 				_fail(where + ".air_chain 需要第二、三击")
