@@ -793,8 +793,20 @@ func _on_dungeon_cleared() -> void:
 	player.restore()
 	player.skills.reset_cooldowns()
 	if run != null and d.room != null and d.room.had_monsters and run.finish():
+		# 首领珠宝直接入匣，每趟只在第一次结算时发放，不占背包也不重抽掉落。
+		if d.is_cleared() and d.cell == d.layout.boss_cell and d.room.defeated_boss \
+				and d.room.def == d.def and run.def == d.def and not d.room.arena.training:
+			var gem := jewel_for(d.def)
+			if not gem.is_empty():
+				run.jewel = player.stars.jewels.earn(gem, JewelDB.amount(index))
 		records.settle(run)
 		dungeon_results.emit(run)
+
+## 世界地图和结算共用同一套关卡、职业条件。
+func jewel_for(stage: GameData.DungeonDef) -> String:
+	if stage == null or stage != WorldDB.dungeon(stage.id) or player == null or ConstellationDB.skills(player.class_id).is_empty():
+		return ""
+	return JewelDB.source(stage.id)
 
 # ---------------------------------------------------------------- 这一趟的记录
 ## 进了一个地牢, 或者它原地重新 build 了(= 新的一趟): 换一份新的记录, 人物现在几级就是从几级开始。

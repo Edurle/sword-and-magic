@@ -16,12 +16,17 @@ static func mods(values: Dictionary, p: Player) -> PackedStringArray:
 			lines.append(I18n.f(TERMS[key],[values[key]]))
 	return lines
 
-static func form_text(id: String, skill: SkillDef, p: Player) -> String:
+static func form_text(id: String, skill: SkillDef, p: Player, plan := {}) -> String:
 	var cfg := StarMotion.rules()
 	if cfg.is_empty():
 		return ""
+	if plan.has(id):
+		cfg = cfg.merged(plan[id],true)
 	match id:
 		"echo":
+			if cfg.has("beats"):
+				var many := skill.hits.size() > 1
+				return I18n.f("Each hit becomes %d strikes at %d%% power.",[int(cfg.double if many else cfg.beats),int(cfg.split if many else cfg.echo)])
 			if skill.hits.size() > 1:
 				return I18n.f("Split each hit in two, each at %d%%.",[int(cfg.split)])
 			return I18n.f("Three strikes, each at %d%%. On-hit bonuses apply to each.",[int(cfg.echo)])

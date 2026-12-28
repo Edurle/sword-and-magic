@@ -2,6 +2,7 @@ class_name StarMotion
 extends RefCounted
 ## 三种形态只改本次施放的直击。特殊星随行另行处理技能原生的持续区域。装备、职业和空中形态先结算，星盘再重排时间轴。
 ## 界面用 SkillDB.attack 新建一份再调 apply 即可预览，无须玩家、房间或随机数。
+## 珠宝覆盖只合并到本次施放的规则副本，单段与多段拆分次数由 beats / double 指定。
 ## echo / split 为单段拆三、原多段各拆二的每段百分比，focus / bind 为合击和束缚的百分比。
 ## *_ms 单位毫秒，focus_poise 为战士额外破韧，shock_damage 为感电每秒魔攻百分比。
 const PATH := "res://data/star_motion.json"
@@ -45,6 +46,8 @@ static func drift(move: AttackDef, cfg: Dictionary) -> void:
 			continue
 		part.follow = true
 		part.reach = 0.0
+		if cfg.has("cadence"):
+			part.interval *= cfg.cadence/100.0
 		if part.damage > 0:
 			part.damage = maxi(1,roundi(part.damage*cfg.percent/100.0))
 
@@ -54,6 +57,8 @@ static func apply(move: AttackDef, form: String, mods: Dictionary) -> void:
 	var cfg := rules()
 	if cfg.is_empty():
 		return
+	if mods.has(form):
+		cfg = cfg.merged(mods[form],true)
 	var hits: Array = [move] + move.segments
 	for hit: AttackDef in hits:
 		if hit.branch or hit.returned or hit.pulse_only or hit.damage <= 0 or hit.skill != move.skill \
@@ -103,7 +108,7 @@ static func _hold(hit: AttackDef) -> void:
 ## 不改变原段起手时刻。前冲技切分原窗口，保持总位移。其余技能在下一段或收招前均匀排开。
 static func _echo(hits: Array, cfg: Dictionary) -> Array:
 	var result := []
-	var count := 3 if hits.size() == 1 else 2
+	var count := int(cfg.get("beats",3)) if hits.size() == 1 else int(cfg.get("double",2))
 	for i in hits.size():
 		var hit: AttackDef = hits[i]
 		var start := hit.active_from

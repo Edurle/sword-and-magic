@@ -19,6 +19,8 @@ var previous := {}
 var tracked := ""
 var result := {}
 var medals: Array[String] = []
+## 通关时直接入匣的珠宝收据，和后来捡到的战利品分开显示。
+var jewel := {}
 
 signal changed
 

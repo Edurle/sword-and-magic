@@ -103,6 +103,8 @@ var def: GameData.DungeonDef = null
 var _art_area := ""
 ## 这个房间是否刷了怪(用来区分"本来就没怪物的房间"和"打空的房间")
 var had_monsters := false
+## 只认本房实际刷出的首领死亡。通关时尸体可能已被回收，不能靠清场或捡起掉落物反推。
+var defeated_boss := false
 ## 清空时实际收到的房间经验，给开门提示使用。
 var earned_exp := 0
 ## 刷怪的时候用了多少怪物值(房间里每只怪的 MonsterDef.cost 之和, 精英和 Boss 也算)。HUD 上显示; 没刷过是 0
@@ -200,6 +202,11 @@ func live_monster_count() -> int:
 ## 只监听本房刷出的首领。小弟总是比主人晚入列，倒序击杀才能在主人遣散它之前按它自己的表结算。
 ## 不伪造命中，直接走正常死亡流程。已经死了、到期消散或正在移除的单位不重复给奖励。
 func _on_boss_died(boss: Entity) -> void:
+	var leader := boss as Monster
+	if leader != null and leader.is_dead() and leader.rank == Monster.Rank.BOSS and leader.arena == arena \
+			and not arena.training and def != null and leader.hunt_dungeon == def.id \
+			and leader.def != null and leader.def.id == def.boss:
+		defeated_boss = true
 	for i in range(monsters.size() - 1, -1, -1):
 		var m := monsters[i]
 		if not is_instance_valid(m) or m.is_queued_for_deletion() or m.is_dead() or m.is_gone():

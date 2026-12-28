@@ -85,6 +85,7 @@ var _chips_box: HBoxContainer
 var _chips: Array[DifficultyChip] = []
 var _monsters_line: Label
 var _rewards_line: Label
+var _jewel_line: Label
 var _status: Label
 var _status_time := 0.0
 var _enter: Button
@@ -585,6 +586,11 @@ func _refresh() -> void:
 		_monsters_line.text = I18n.f("Lv.%d    HP ×%s    Boss ×%s    ATK ×%s", [
 			_dungeon.monster_level(_difficulty), _mult(_difficulty.hp), _mult(_difficulty.boss_hp), _mult(_difficulty.damage)])
 	_rewards_line.text = I18n.f("Rewards      EXP x%s      drops x%s      gold x%s", [_mult(_difficulty.exp), _mult(_difficulty.drops), _mult(_difficulty.gold)]) if ok else ""
+	var gem := game.jewel_for(_dungeon) if ok else ""
+	_jewel_line.visible = not gem.is_empty()
+	if _jewel_line.visible:
+		_jewel_line.text = I18n.f("Guaranteed jewel  ·  %s ×%d", [JewelDB.title(gem), JewelDB.amount(_difficulty.index)])
+		_jewel_line.add_theme_color_override("font_color", JewelDB.tone(gem).lightened(0.32))
 	_enter.disabled = overview or locked or not ok or not game.is_unlocked(_dungeon, _difficulty)
 	_refresh_records()
 	if _status_time <= 0.0:
@@ -967,6 +973,8 @@ func _build_side() -> VBoxContainer:
 	_detail.add_child(_chips_box)
 	_monsters_line = UiKit.label("", WardrobeTrim.MUTED, 14, _detail)
 	_rewards_line = UiKit.label("", WardrobeTrim.LIGHT, 14, _detail)
+	_jewel_line = UiKit.label("", WardrobeTrim.TEXT, 14, _detail)
+	_jewel_line.hide()
 	_status = UiKit.label("", UiKit.KEY, 14, _detail)
 	_wrap(_status)
 	_status.size_flags_vertical = Control.SIZE_EXPAND_FILL

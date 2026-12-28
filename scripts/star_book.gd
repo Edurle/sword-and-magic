@@ -5,10 +5,16 @@ extends RefCounted
 signal changed
 var lit := {}
 var bindings := {}
-var loan := false
+## 珠宝匣随角色存档。重置只卸下在用的珠宝，不能删除收集进度。
+var jewels := JewelCase.new()
+var loan := false:
+	set(value):
+		loan = value
+		jewels.loan = value
 
 func _init() -> void:
 	ConstellationDB.ensure_loaded()
+	jewels.changed.connect(changed.emit)
 
 func cost(ids: Array) -> int:
 	var n := 0
@@ -80,12 +86,14 @@ func refund(id: String) -> bool:
 	for key: String in remove:
 		lit.erase(key)
 		bindings.erase(ConstellationDB.stars[key].get("form",""))
+	jewels.prune(lit)
 	changed.emit()
 	return true
 
 func reset() -> void:
 	lit.clear()
 	bindings.clear()
+	jewels.sockets.clear()
 	changed.emit()
 
 func unlocked(form: String) -> bool:
@@ -123,10 +131,12 @@ static func _sum(total: Dictionary, add: Dictionary) -> void:
 func rule(id: String) -> Dictionary:
 	if not lit.has(id):
 		return {}
-	return ConstellationDB.stars[id].get("rule",{})
+	var base: Dictionary = ConstellationDB.stars[id].get("rule",{})
+	var edits := jewels.edits(id,lit)
+	return base if edits.is_empty() else base.merged(edits,true)
 
 func stats() -> Dictionary:
-	var total := {}
+	var total := jewels.bonus(lit)
 	for id: String in lit:
 		_sum(total,ConstellationDB.stars[id].get("stats",{}))
 	return total
@@ -147,10 +157,20 @@ func mods(bonuses: Dictionary) -> Dictionary:
 			var rule: Dictionary = star.convert
 			var key: String = rule["yield"]
 			out[key] = int(out.get(key,0))+amount(rule,bonuses)
+	for form: String in ConstellationDB.FORMS:
+		var edit := jewels.edits(form,lit)
+		if not edit.is_empty():
+			out[form] = edit
 	return out
 
 func to_save() -> Dictionary:
-	return {} if lit.is_empty() else {"lit":lit.keys(),"bindings":bindings.duplicate()}
+	var collection := jewels.to_save()
+	if lit.is_empty() and collection.is_empty():
+		return {}
+	var save := {"lit":lit.keys(),"bindings":bindings.duplicate()}
+	if not collection.is_empty():
+		save.jewels = collection
+	return save
 
 ## 读档和面板试算不发 changed。人物会在整份档案就位后统一刷新属性。
 func apply_save(raw: Dictionary) -> void:
@@ -158,6 +178,7 @@ func apply_save(raw: Dictionary) -> void:
 	for id: String in raw.get("lit",[]):
 		lit[id] = true
 	bindings = raw.get("bindings",{}).duplicate()
+	jewels.apply_save(raw.get("jewels",{}))
 	loan = false
 
 ## 修复只用已有节点。重连退过点的路径不能依赖点亮先后，更不能为了接通而免费补星。
@@ -193,4 +214,5 @@ static func sanitize(raw: Variant, level: int, job: String, errors: PackedString
 		var skill: Variant = raw.bindings[form]
 		if not form is String or not skill is String or skill.is_empty() or book.form_for(skill) != "" or not book.assign(form,skill,job):
 			errors.append("星盘技能绑定无效")
+	book.jewels.sanitize(raw.get("jewels",{}),book.lit,errors)
 	return book.to_save()

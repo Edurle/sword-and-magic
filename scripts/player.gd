@@ -717,8 +717,10 @@ func _on_equip_refused(def: ItemDef) -> void:
 func to_save() -> Dictionary:
 	var data := {"level": level, "exp": exp, "name": player_name, "class": class_id, "skills": skills.to_save(), "inventory": inventory.to_save(), "quests": quests.to_save(),
 		"traits": traits.to_save()}
-	if not stars.lit.is_empty() and not stars.loan:
-		data["stars"] = stars.to_save()
+	if not stars.loan:
+		var allocation := stars.to_save()
+		if not allocation.is_empty():
+			data["stars"] = allocation
 	return data
 
 ## 把存档套上(SaveDB 已经校验过; data 是存档里的 player 那一段): 先技能和物品栏, 再等级(它的 setter 会刷新能力),
@@ -1641,7 +1643,7 @@ func recover(amount: int) -> Dictionary:
 	var rule := stars.rule("ward")
 	if amount <= restored or rule.is_empty():
 		return result
-	var kind := CharacterDB.Shield.PHYSICAL
+	var kind := CharacterDB.Shield.MAGIC if rule.has("magic") else CharacterDB.Shield.PHYSICAL
 	var shield: Dictionary = shields.get(kind,{})
 	if not shield.is_empty() and not shield.has("overflow"):
 		return result
@@ -1661,16 +1663,18 @@ func gain_shield(kind: int, seconds: float, amount := -1.0, hits := -1, layers :
 	super(kind,seconds,amount,hits,layers)
 
 func _trim_ward() -> void:
-	var kind := CharacterDB.Shield.PHYSICAL
-	var ward: Dictionary = shields.get(kind,{})
-	if not ward.has("overflow"):
-		return
-	var cap := floori(max_hp*float(stars.rule("ward").get("cap",0))/100.0)
-	if cap <= 0:
-		shields.erase(kind)
-	else:
-		ward.amount = mini(ward.amount,cap)
-		ward.amount_total = mini(ward.amount_total,cap)
+	var rule := stars.rule("ward")
+	var accepts := CharacterDB.Shield.MAGIC if rule.has("magic") else CharacterDB.Shield.PHYSICAL
+	var cap := floori(max_hp*float(rule.get("cap",0))/100.0)
+	for kind in [CharacterDB.Shield.PHYSICAL,CharacterDB.Shield.MAGIC]:
+		var ward: Dictionary = shields.get(kind,{})
+		if not ward.has("overflow"):
+			continue
+		if cap <= 0 or kind != accepts:
+			shields.erase(kind)
+		else:
+			ward.amount = mini(ward.amount,cap)
+			ward.amount_total = mini(ward.amount_total,cap)
 
 ## 给自己上 rank 级的这个增益(同一个增益再放一次 = 刷新时间)。返回回了多少 HP。
 ## 增益带护盾的(配置里的 shield)一并挂上, 持续 = 增益的时间、每一层的上限和层数按这一级算(被吃掉过的再放一次补回满的, 见 Entity.gain_shield_spec)

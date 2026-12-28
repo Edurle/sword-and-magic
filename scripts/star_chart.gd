@@ -8,6 +8,7 @@ const GOLD := Color("ffcf7b")
 const MILK := Color("fff1ca")
 var book: StarBook
 var player: Player
+var socket_root := ""
 var selected := ""
 var hover := ""
 var _route := []
@@ -112,6 +113,12 @@ func _draw() -> void:
 	if book == null:
 		return
 	_sky()
+	if socket_root != "":
+		var angle: float = ConstellationDB.stars[socket_root].sector*60.0-90.0
+		var area := PackedVector2Array([O])
+		for i in 31:
+			area.append(_point(angle-30+i*2,248))
+		draw_colored_polygon(area,Color(ConstellationDB.stars[socket_root].tone,0.14))
 	for id: String in ConstellationDB.links:
 		for target: String in ConstellationDB.links[id]:
 			if id < target:
@@ -234,6 +241,20 @@ func _node(key: String) -> void:
 	var major := _crown(key)
 	var tone: Color = star.tone
 	var chosen := selected == key or hover == key
+	if star.index == 0 and (socket_root != "" or book.jewels.sockets.has(key)):
+		var stone: String = book.jewels.sockets.get(key,"")
+		var rim := GOLD if active else tone
+		_glow(c,76,Color(rim,0.53))
+		draw_circle(c,21,SKY)
+		draw_arc(c,20,0,TAU,48,rim,2 if active else 1,true)
+		if stone != "":
+			JewelPanel.paint(self,stone,c,17)
+		else:
+			draw_arc(c,16,0,TAU,36,Color(rim,0.52),1,true)
+			_spark(c,9,3,4,rim)
+		if chosen or socket_root == key or key in _route or key in _cut:
+			draw_arc(c,25,0,TAU,48,MILK if chosen or socket_root == key else Color("90efd7") if key in _route else Color("ff9071"),2,true)
+		return
 	if star.has("rule"):
 		_seal(key,c,chosen,active,tone)
 		return

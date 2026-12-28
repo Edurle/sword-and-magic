@@ -1,0 +1,19 @@
+{
+	"tiers":[1,4,10], "amounts":[1,2,3,4], "sockets":2, "price":3,
+	"jewels":[
+		{"id":"dew","name":"Moonlit dew","color":"82efbe","stat":"hp","gain":[10,15,20],"target":"ward","edits":{"magic":[1,1,1],"cap":[12,15,18]},"stages":["forest_trail","elder_canopy","crystal_roots","root_labyrinth"]},
+		{"id":"briar","name":"Briar heart","color":"9cdb5c","stat":"ailment_resist","gain":[1,2,3],"target":"relay","edits":{"targets":[3,4,5],"time_ms":[600,600,600]},"stages":["bloomway","thunder_ruins","still_lake","poison_marsh"]},
+		{"id":"ruby","name":"Cinder ruby","color":"fa6657","stat":"str","gain":[2,3,4],"target":"blood","edits":{"percent":[35,25,15]},"stages":["ashen_plain","sulfur_pits","forge_remains","boiling_lake"]},
+		{"id":"flare","name":"Molten eye","color":"ff9e51","stat":"crit_dmg","gain":[1,2,3],"target":"wound","edits":{"seconds":[1,1,1],"percent":[145,155,165]},"stages":["charred_wood","lava_rift","obsidian_spires","caldera"]},
+		{"id":"chime","name":"Storm chime","color":"73d7ff","stat":"el_light","gain":[2,3,4],"target":"echo","edits":{"echo":[26,27,28],"split":[34,35,36],"beats":[4,4,4],"double":[3,3,3]},"stages":["tower_base","thunder_gorge","sealed_hall","static_ruins"]},
+		{"id":"amber","name":"Charged amber","color":"eac371","stat":"el_light","gain":[2,3,4],"from":["res_fire","res_ice","res_light","res_dark"],"step":5,"stages":["arc_plain","stormsand_sea","rail_graveyard","tower_summit"]},
+		{"id":"rime","name":"Frost tear","color":"acceff","stat":"res_ice","gain":[3,4,5],"target":"bind","edits":{"root_ms":[1500,1700,1900],"bind":[55,55,55]},"stages":["frostwhisper_wood","wailing_sea","coldiron_keep","bonefield"]},
+		{"id":"blizzard","name":"Winter pearl","color":"98aaff","stat":"mcrit","gain":[1,2,3],"from":["el_light","el_dark","el_fire","el_ice"],"step":8,"stages":["everfrost_mine","mirror_lake","ice_rift_gorge","aurora_summit"]},
+		{"id":"aero","name":"Wind feather","color":"73e8df","stat":"move_speed","gain":[1,2,3],"target":"drift","edits":{"cadence":[85,80,75],"percent":[70,70,70]},"stages":["chainway","birdfolk_ruins","skyfall","storm_eye"]},
+		{"id":"gale","name":"Sky mirror","color":"6cc2da","stat":"cd_recovery","gain":[1,2,3],"from":["attack_speed","cast_speed"],"step":5,"stages":["echo_gorge","floating_mine","cloud_garden","sunset_terrace"]},
+		{"id":"gloom","name":"Night ember","color":"a78afa","stat":"int","gain":[2,3,4],"target":"focus","edits":{"focus_delay_ms":[80,40,0],"focus":[140,145,150]},"stages":["sunken_crypt","fungal_wood","witch_lab","blind_mine"]},
+		{"id":"abyss","name":"Abyssal glass","color":"d084ea","stat":"el_dark","gain":[2,3,4],"from":["str","int"],"step":5,"stages":["acid_river","stalactite_caves","magma_fissure","ancient_ruins"]},
+		{"id":"sand","name":"Sunstone","color":"ffcd64","stat":"crit","gain":[1,2,3],"from":["vit","spi"],"step":5,"stages":["quicksand_ruins","dry_riverbed","abandoned_outpost","mirage_oasis"]},
+		{"id":"starfall","name":"Fallen crown","color":"eaa388","stat":"attack_speed","gain":[1,2,3],"from":["hp","mp"],"step":25,"stages":["bone_sands","windcarve_spires","eclipse_altar","spacetime_rift"]}
+	]
+}

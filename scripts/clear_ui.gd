@@ -53,6 +53,7 @@ var _choose: Button
 var _town: Button
 var _chapter: ChapterPlaque
 var _rating: RatingPlaque
+var _jewel_line: Label
 ## 标题右侧在战利品和本趟纪录之间切换。原有拾取、路线和再战仍使用同一份 RunLog。
 var _overview: VBoxContainer
 var _review: Button
@@ -106,6 +107,9 @@ func _ready() -> void:
 		_rating = RatingPlaque.new()
 		box.add_child(_rating)
 		_rating.hide()
+
+	_jewel_line = UiKit.label("", WardrobeTrim.TEXT, 14, box)
+	_jewel_line.hide()
 
 	# 主体: 左边三行统计, 右边战利品
 	var body := HBoxContainer.new()
@@ -319,8 +323,28 @@ func _refresh() -> void:
 	_values["EXP gained"].text = "+%s" % I18n.num(_run.exp)
 	_values["Gold"].text = "+%s G" % I18n.num(_run.gold)
 	_values["Level"].text = _level_text()
+	_refresh_jewel()
 	_rebuild_loot()
 	_pending_row()
+
+## 只读本趟结算快照。拾取、查看个人纪录和切换语言都不会再次入匣。
+func _refresh_jewel() -> void:
+	var earned := _run.jewel
+	_jewel_line.visible = not earned.is_empty()
+	if earned.is_empty():
+		return
+	var id: String = earned.id
+	var parts := PackedStringArray([I18n.f("To jewel case  ·  %s ×%d", [JewelDB.title(id), earned.amount])])
+	if earned.before == 0:
+		parts.append(I18n.f("New · Rank %d", [earned.rank]))
+	elif earned.rank > earned.before:
+		parts.append(I18n.f("Rank up · %d → %d", [earned.before, earned.rank]))
+	elif earned.rank < JewelDB.settings.tiers.size():
+		parts.append(I18n.f("Next rank · %d/%d", [earned.count, int(JewelDB.settings.tiers[earned.rank])]))
+	if earned.dust > 0:
+		parts.append(I18n.f("Overflow · Stardust +%d", [earned.dust]))
+	_jewel_line.text = "     ".join(parts)
+	_jewel_line.add_theme_color_override("font_color", JewelDB.tone(id).lightened(0.32))
 
 func _room_changed(_cell: Vector2i, _room: Room) -> void:
 	if is_open():

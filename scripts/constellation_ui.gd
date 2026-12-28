@@ -22,6 +22,8 @@ var _reset: Button
 var _close: Button
 var _summary: Button
 var _special: Button
+var _chest: Button
+var _gems := JewelPanel.new()
 var _seals: Array[Button] = []
 var _explain: Label
 var _context: Label
@@ -45,7 +47,14 @@ func _init() -> void:
 	add_child(chart)
 	chart.position = Vector2(58,106)
 	chart.size = Vector2(684,553)
-	chart.picked.connect(_select)
+	chart.picked.connect(_chart_pick)
+	_chest = _button(Rect2(75,120,134,36),_toggle_case)
+	_chest.add_theme_font_size_override("font_size",16)
+	_gems.position = Vector2(759,104)
+	_gems.size = Vector2(463,557)
+	_gems.picked.connect(_sync)
+	_gems.edited.connect(_on_jewel)
+	add_child(_gems)
 	_reset = _button(Rect2(934,56,151,35),_ask_reset)
 	_close = _button(Rect2(1094,56,119,35),close)
 	_summary = _button(Rect2(74,612,124,34),_select.bind(ConstellationDB.CENTER))
@@ -123,7 +132,9 @@ func _input(event: InputEvent) -> void:
 	if not visible or event is InputEventMouse:
 		return
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_skills"):
-		if _confirm:
+		if _gems.visible:
+			_toggle_case()
+		elif _confirm:
 			_confirm = false
 			_sync()
 		else:
@@ -139,7 +150,26 @@ func retranslate() -> void:
 func _open_special() -> void:
 	_select(ConstellationDB.data.special[0].id)
 
+func _chart_pick(id: String) -> void:
+	if _gems.visible and id != ConstellationDB.CENTER:
+		_gems.select_socket(JewelDB.socket_of(id))
+	else:
+		_select(id)
+
+func _toggle_case() -> void:
+	if _gems.visible:
+		_select(selected)
+	else:
+		_confirm = false
+		_gems.open(p,selected)
+		_sync()
+
+func _on_jewel() -> void:
+	_dirty = true
+	_sync()
+
 func _select(id: String) -> void:
+	_gems.hide()
 	_confirm = false
 	selected = id
 	if _choices.is_empty():
@@ -186,10 +216,18 @@ func _activate() -> void:
 	_sync()
 
 func _sync() -> void:
-	chart.sync(book,selected)
+	var chest := _gems.visible
+	_chest.text = I18n.t("Back to stars" if chest else "Jewel case")
+	_chest.disabled = JewelDB.catalog.is_empty()
+	_chest.add_theme_color_override("font_color",GOLD if chest else SEA)
+	chart.socket_root = _gems.root if chest else ""
+	chart.sync(book,"" if chest else selected)
+	_action.visible = not chest
+	_explain.visible = not chest
+	_context.visible = not chest
 	_close.text = I18n.t("Back to skills")
 	_summary.text = I18n.t("Total effects")
-	_reset.disabled = book.lit.is_empty()
+	_reset.disabled = chest or book.lit.is_empty()
 	_reset.text = I18n.t("Confirm refund" if _confirm else "Refund all")
 	_reset.add_theme_color_override("font_color",RED if _confirm else GOLD)
 	_route = book.path(selected)
@@ -208,11 +246,14 @@ func _sync() -> void:
 	var projected := StarBook.new()
 	projected.apply_save(book.to_save())
 	projected.loan = book.loan
+	projected.jewels.sockets = book.jewels.sockets.duplicate()
 	var total := p.stat_bonuses.duplicate()
+	var original := book.stats()
+	for key: String in original:
+		total[key] = total.get(key,0)-original[key]
 	for id: String in _route:
 		projected.lit[id] = true
-		for key: String in ConstellationDB.stars[id].get("stats",{}):
-			total[key] = total.get(key,0)+ConstellationDB.stars[id].stats[key]
+	StarBook._sum(total,projected.stats())
 	_plan = projected.mods(total)
 	var special := star.has("rule")
 	var count := 0
@@ -221,7 +262,7 @@ func _sync() -> void:
 		var lit := book.lit.has(entry.id)
 		count += int(lit)
 		var tab := _seals[i]
-		tab.visible = special
+		tab.visible = special and not chest
 		tab.text = I18n.t(entry.name)
 		if tab.get_theme_font("font").get_string_size(tab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x > 65:
 			tab.add_theme_font_size_override("font_size",10)
@@ -234,7 +275,7 @@ func _sync() -> void:
 	_explain.size.y = 96 if special else 56
 	for i in _tiles.size():
 		var button := _tiles[i]
-		button.visible = form != ""
+		button.visible = form != "" and not chest
 		if not button.visible:
 			continue
 		var def := SkillDB.skill(_choices[i])
@@ -245,7 +286,11 @@ func _sync() -> void:
 		button.icon = RealmArt.skill_icon(def.id,def.icon)
 		button.add_theme_color_override("font_color",SEA if skill == def.id else PALE if p.skills.is_learned(def.id) else DIM)
 		button.modulate = Color.WHITE if skill == def.id else Color("b8b4c4")
-	_refund.visible = form != "" and active
+	_refund.visible = form != "" and active and not chest
+	if chest:
+		_gems.sync()
+		queue_redraw()
+		return
 	_action.position.x = 931 if _refund.visible else 788
 	_action.size.x = 269 if _refund.visible else 412
 	_action.disabled = remain < price
@@ -258,7 +303,7 @@ func _sync() -> void:
 		if form != "":
 			_form_info(form,active,price)
 		elif special:
-			_special_info(star)
+			_special_info(star,projected.rule(selected))
 		else:
 			_passive_info(star,total)
 		if _action.disabled:
@@ -272,7 +317,7 @@ func _form_info(form: String, active: bool, price: int) -> void:
 	var learned := p.skills.is_learned(skill)
 	var other := book.form_for(skill)
 	var replacing: String = book.bindings.get(form,"")
-	_explain.text = StarText.form_text(form,def,p)
+	_explain.text = StarText.form_text(form,def,p,_plan)
 	_sample = I18n.t(def.display_name)+"   ·   "+("Lv.%d" % p.skills.rank(skill) if learned else I18n.t("Lv.1 preview"))
 	_preview = StarText.preview(p,def,form,_plan)
 	if not active:
@@ -300,8 +345,7 @@ func _form_info(form: String, active: bool, price: int) -> void:
 		_tip = I18n.f("Cost with Blood pact  ·  %d HP",[ceili(p.mana_price(def)*book.rule("blood").percent/100.0)])
 
 ## 展示实际职业能用的技能与当前属性的换算，不为预览触发任何装备效果。
-func _special_info(star: Dictionary) -> void:
-	var rule: Dictionary = star.rule
+func _special_info(star: Dictionary, rule: Dictionary) -> void:
 	match star.id:
 		"blood":
 			_explain.text = I18n.f("Bound skills cost HP instead of MP. Pay %d%% of the final MP cost, rounded up.",[int(rule.percent)])
@@ -313,6 +357,9 @@ func _special_info(star: Dictionary) -> void:
 		"ward":
 			_explain.text = I18n.f("%d%% of excess healing becomes a physical shield for %d s, capped at %d%% of max HP.",[int(rule.percent),int(rule.seconds),int(rule.cap)])
 			_context.text = I18n.t("Works with potions, skills, gear and life steal. Excludes passive regeneration and never overwrites another physical shield.")
+			if rule.has("magic"):
+				_explain.text = I18n.f("%d%% of excess healing becomes a magic shield for %d s, capped at %d%% of max HP.",[int(rule.percent),int(rule.seconds),int(rule.cap)])
+				_context.text = I18n.t("Excludes passive regeneration. Never overwrites other magic shields.")
 			_sample = I18n.t("Shield cap at current max HP")
 			_preview = "%d HP    →    %d" % [p.max_hp,floori(p.max_hp*rule.cap/100.0)]
 		"wound":
@@ -323,6 +370,8 @@ func _special_info(star: Dictionary) -> void:
 		"drift":
 			_explain.text = I18n.f("Move stationary fields to your feet. They follow you at %d%% power and keep their tick rate and duration.",[int(rule.percent)])
 			_context.text = I18n.t("Close in to keep enemies inside the field. Existing mobile fields, summons and extra equipment waves are unchanged.")
+			if rule.has("cadence"):
+				_explain.text = I18n.f("Fields follow you at %d%% power. Time between hits falls to %d%%.",[int(rule.percent),int(rule.cadence)])
 			_sample = I18n.t("Fields for this class")
 			var names := PackedStringArray()
 			for id: String in rule.skills:
@@ -378,6 +427,8 @@ func _draw() -> void:
 	if book.loan:
 		source = I18n.t("Practice loan  ·  Reverts on exit")
 	_text(640,53,277,35,source,15,DIM)
+	if _gems.visible:
+		return
 	var center := selected == ConstellationDB.CENTER
 	var star: Dictionary = ConstellationDB.stars.get(selected,{})
 	var tone: Color = star.get("tone",GOLD)

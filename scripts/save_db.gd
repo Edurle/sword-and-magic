@@ -50,7 +50,8 @@ extends RefCounted
 ##   6 -> 7  物品栏可选 imprints 收录列表，装备可选 imprint_effect / imprint_trigger 来源 id。
 ##   7 -> 8  增加可选个人纪录。旧档没有实测时间、评价和连击，不从通关档位推造。
 ##   8 -> 9  增加可选星盘，旧角色保留原有养成和战绩，全部星点待分配。
-const VERSION := 9
+##   9 -> 10  stars.jewels 保存收集进度、镶孔和星尘。旧档保留原星路和技能绑定，未获赠珠宝。
+const VERSION := 10
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -208,6 +209,8 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
+	if from_version == 9 and data.get("player") is Dictionary and data.player.get("stars") is Dictionary:
+		data.player.stars.erase("jewels")
 	if from_version < 9 and data.get("player") is Dictionary:
 		data.player.erase("stars")
 	if from_version < 8:

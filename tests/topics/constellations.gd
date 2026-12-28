@@ -81,7 +81,7 @@ func _test_stars_repair() -> void:
 	raw.player["class"] = "sorceress"
 	raw.player["stars"] = {"lit":["pulse"],"bindings":{}}
 	var clean := SaveDB.sanitize(raw)
-	_check(clean.version == 9 and not clean.player.has("stars") and clean.cleared == raw.cleared,"STARS: old saves start unspent without fabricated allocations")
+	_check(clean.version == 10 and not clean.player.has("stars") and clean.cleared == raw.cleared,"STARS: old saves start unspent without fabricated allocations")
 	var errors := PackedStringArray()
 	var nodes := {"lit":["echo","needle","glass","rain","shell"],"bindings":{"echo":"thunder_strike"}}
 	var safe := StarBook.sanitize(nodes,5,"sorceress",errors)
