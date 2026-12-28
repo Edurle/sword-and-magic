@@ -690,6 +690,11 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 	_tt_desc.text = I18n.t(def.desc) if def != null else ""
 	_tt_desc.visible = def != null and def.desc != ""
 	var tone := UiKit.HINT
+	if stack != null and stack.is_imprinted() and ImprintDB.is_trophy(stack):
+		var effect := ImprintDB.effect_id(stack)
+		var trigger := ImprintDB.trigger_id(stack)
+		_tt_desc.text = I18n.f("Imprinted · %s", [I18n.t(ItemDB.item(effect).display_name)]) + "\n" + ImprintDB.describe(effect, trigger)
+		tone = UiKit.KEY
 	if def != null and not def.technique.is_empty():
 		var fits := player != null and JobDB.owns(player.class_id, def.attune)
 		_tt_kind.text += " · " + I18n.t(JobDB.def(def.attune).display_name)

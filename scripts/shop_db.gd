@@ -13,7 +13,7 @@ extends RefCounted
 ##   buyback_max 一家商店最多记着几条卖出去的东西(回购用): 超了最旧的挤掉
 ##   shops       商店, 每家:
 ##       {"id": "general_store", "name": "General Store", "services": ["repair"], "goods": [{"id": "potion_hp_small"}, {"id": "iron_sword", "price": 100}]}
-##     services 可选: 这家商店除了买卖还办的事(界面 ShopUI 多出来的页), 可以写 repair(修理)/ enhance(强化)/ disassemble(分解)/ reroll(转换随机词条, 任务 85),
+##     services 可选: 这家商店除了买卖还办的事(界面 ShopUI 多出来的页), 可以写 repair(修理)/ enhance(强化)/ disassemble(分解)/ reroll(转换随机词条, 任务 85)/ imprint(首领刻印),
 ##               规则在 GearDB; 不写 = 只买卖
 ##     goods 里一件货: id 是道具的 id(items.json); price 可选, 这家商店卖它的价钱, 不写 = 道具自己的定价。
 ##     货里只存道具的 id(要用的时候再问 ItemDB, 见 Shop.item): 道具表重新读过以后这里不会指着旧的对象
@@ -30,7 +30,7 @@ class Shop:
 	var display_name := ""
 	## 卖的东西, 按配置里的顺序: [{"id": 道具的 id, "price": 这家商店卖它的价钱}]
 	var goods: Array[Dictionary] = []
-	## 除了买卖还办的事(GearDB.SERVICES 里的几个: repair / enhance / disassemble / reroll), 按配置里的顺序
+	## 除了买卖还办的事(GearDB.SERVICES 里的几个: repair / enhance / disassemble / reroll / imprint), 按配置里的顺序
 	var services: Array[String] = []
 
 	## 这家商店办不办某种服务(GearDB.SERVICES 里的一个)

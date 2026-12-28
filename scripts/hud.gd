@@ -274,6 +274,15 @@ func _yield_to_windows() -> void:
 	UiKit.help_rect = help.get_global_rect() if help.visible else Rect2()   # 世界里的门牌躲开它(Portal.sign_rect)
 	# 对话和柜台在左侧会只露出追踪栏的标题，临时收起整栏，结束时继续追踪。
 	var talking := game != null and (game.dialog_npc != null or game.shop != null)
+	# 铁匠铺的提取确认和成就横幅会重叠。交易期间暂停横幅，关店后从原进度读完。
+	var in_shop := game != null and game.shop != null
+	if _banner.visible == in_shop:
+		_banner.visible = not in_shop
+		if _banner_tween != null and _banner_tween.is_valid():
+			if in_shop:
+				_banner_tween.pause()
+			else:
+				_banner_tween.play()
 	_track.visible = not panels_hidden and (Game.dev_mode or not talking) and _hide_covered(_track_rows, covers)
 	_status.visible = status_panel_wanted() and _hide_covered(_status.get_child(0), covers)
 	_town_panel.visible = not panels_hidden and _town_wanted and _hide_covered(_town_panel.get_child(0), covers)
@@ -529,6 +538,8 @@ func show_banner(text: String, color := Color("ffd96a"), duration := 0.0) -> voi
 		_banner_tween.tween_interval(duration)
 		_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
 		_banner_tween.tween_callback(_next_banner)
+		if not _banner.visible:
+			_banner_tween.pause()
 
 ## 和 show_banner 一样, 但现在正有一条横幅显示着(还没淡完)的时候不顶掉它, 排在它后面。
 ## 给不是这一刻最要紧的事用: 成就的称号换了档——达成一个成就常常和通关 / 清空房间是同一刻, "DUNGEON CLEAR" 不能被它顶掉

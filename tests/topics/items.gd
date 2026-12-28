@@ -509,7 +509,7 @@ func _test_gear_config() -> void:
 	# 商店的服务、套装、扩展券、物品栏一开始开几行
 	var store := ShopDB.shop("general_store")
 	var forge := ShopDB.shop("forge")
-	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble", "reroll"] and ItemDB.open_rows() == 3,
+	_check(store.offers("repair") and not store.offers("enhance") and not store.offers("disassemble") and forge.services == ["repair", "enhance", "disassemble", "reroll", "imprint"] and ItemDB.open_rows() == 3,
 		"GEAR CONFIG: the general store repairs, the forge repairs, reinforces, disassembles and rerolls; three of the four inventory rows start open")
 	var set := ItemDB.item_set("scout")
 	_check(ItemDB.sets().size() == 11 and set != null and set.display_name == "Scout's Kit" and set.items.size() == 2 and set.items.has(jacket) and set.items.has(badge)
@@ -649,7 +649,7 @@ func _test_gear_config() -> void:
 		"SHOP VALIDATION: an unknown or duplicated service is reported and left out  %s" % str(bad))
 	ShopDB._reset()
 	ShopDB.ensure_loaded()
-	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble", "reroll"], "SHOP VALIDATION: the real shops load again after the broken one")
+	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble", "reroll", "imprint"], "SHOP VALIDATION: the real shops load again after the broken one")
 
 # ---------------------------------------------------------------- 装备的进阶: 规则
 ## ItemStack 带着自己的强化等级 / 耐久; 物品栏的行一开始没全开、扩展券开; 打中 / 被打中磨损、磨到 0 属性失效、修理;
@@ -1457,9 +1457,9 @@ func _test_gear_ui() -> void:
 		return -1
 	var tab_button := func(i: int) -> Vector2:
 		return shop_ui.tab_button(i).get_global_rect().get_center()
-	_check(shop_ui.is_open() and shop_ui.tabs() == [ShopUI.Tab.BUY, ShopUI.Tab.SELL, ShopUI.Tab.BUYBACK, ShopUI.Tab.REPAIR, ShopUI.Tab.ENHANCE, ShopUI.Tab.DISASSEMBLE, ShopUI.Tab.REROLL]
+	_check(shop_ui.is_open() and shop_ui.tabs() == [ShopUI.Tab.BUY, ShopUI.Tab.SELL, ShopUI.Tab.BUYBACK, ShopUI.Tab.REPAIR, ShopUI.Tab.ENHANCE, ShopUI.Tab.DISASSEMBLE, ShopUI.Tab.REROLL, ShopUI.Tab.IMPRINT]
 		and shop_ui.tab_button(3).text == "Repair" and shop_ui.tab_button(4).text == "Reinforce" and shop_ui.tab_button(5).text == "Disassemble" and shop_ui.tab_button(6).text == "Reroll"
-		and not shop_ui.repair_all_button().is_visible_in_tree(), "SHOP UI: the forge has four pages more - Repair, Reinforce, Disassemble, Reroll")
+		and not shop_ui.repair_all_button().is_visible_in_tree(), "SHOP UI: the forge adds Repair, Reinforce, Disassemble, Reroll and Imprint")
 
 	# 修理页
 	inv.add_gold(1000)

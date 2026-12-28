@@ -56,7 +56,7 @@ enum Kind { ENHANCE, AMPLIFY }
 ## 两套表在配置里的名字(错误信息里用), 顺序同 Kind
 const KIND_NAMES := ["enhance", "amplify"]
 ## 商店里和装备有关的服务(shops.json 里一家商店的 services): 修理 / 强化 / 分解 / 转换词条(任务 85)
-const SERVICES := ["repair", "enhance", "disassemble", "reroll"]
+const SERVICES := ["repair", "enhance", "disassemble", "reroll", "imprint"]
 ## 部位怎么磨损(items.json 的 slots 里的 wear): attack = 打中一下, hit = 被打中一下
 const WEAR_KINDS := ["attack", "hit"]
 ## 按稀有度的表里"别的稀有度"的键, 和它也没有时的数

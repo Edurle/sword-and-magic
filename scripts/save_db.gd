@@ -5,7 +5,7 @@ extends RefCounted
 ## 存什么、怎么从人物身上拼出来 / 套回人物身上, 在 Player / Inventory / SkillBook / Game 里(to_save / apply_save)。
 ##
 ## 文件的结构(version 是格式版本):
-##   {"version": 5, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 7, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -15,6 +15,7 @@ extends RefCounted
 ##                          "locked": [锁了指令的技能的 id]},                     # 版本 5 加的
 ##               "traits": {"levels": {特性 id: 等级}, "qp": 一共拿到过多少 QP, "resets": 重置过几次特性},   # 版本 5 加的(见 TraitBook); TP 按等级现算, 不存
 ##               "inventory": {"gold": 150,
+##                             "imprints": [收录过的首领装备 id],  # 背包、穿戴和回购物品均可写 imprint_effect / imprint_trigger 来源 id
 ##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 强化 / 磨损 / 红字 / 随机词条不是默认值的装备再多 "plus" / "durability" / "amplify" /
 ##                                    "affixes": [{"id": 词条, "value": 数值, "locked": true 锁着的那条才有}], ...]},
 ##                             "equipped": {部位 id: {"id", "count", "plus"?, "durability"?, "amplify"?, "affixes"?}},
@@ -44,7 +45,8 @@ extends RefCounted
 ##   3 -> 4  人物多了任务日志(接着的任务 / 完成过几次 / 终身的计数 / 成就): 3 版没写, 缺的都是空的
 ##   4 -> 5  人物多了名字 / 职业 / 特性, 技能多了锁了指令的: 4 版没写, 缺的都是默认值
 ##   5 -> 6  装备多了随机词条(任务 85): 5 版没写, 缺的就是不带词条(红字是任务 84 加的, 那时没升版本, 缺的同样是默认值)
-const VERSION := 6
+##   6 -> 7  物品栏可选 imprints 收录列表，装备可选 imprint_effect / imprint_trigger 来源 id。
+const VERSION := 7
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -193,7 +195,7 @@ static func sanitize(data: Dictionary) -> Dictionary:
 	return out
 
 ## 老版本的存档升到现在的格式(就地改 data)。1 版(没有装备的实例数据、物品栏没扩充过)、2 版(没记重置过几次技能)、
-## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
+## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, _from: int) -> void:
 	data["version"] = VERSION
@@ -363,7 +365,15 @@ static func _counter_known(key: String) -> bool:
 ## 物品栏的那一段: 金币、每一页、身上的装备、快捷栏、回购列表、物品栏开了几行。
 ## 锁着的行上放了东西的挪到开着的空格里, 放不下的丢掉(见 _unlock)
 static func _inventory(src: Dictionary) -> Dictionary:
+	var book := {}
+	for id in _list(src.get("imprints", []), "刻印收录"):
+		if not id is String or BossTrophyDB.source(id).is_empty() or book.has(id):
+			_fail("无效或重复的刻印来源 %s" % str(id))
+			continue
+		book[id] = true
 	var out := {"gold": _whole(src.get("gold"), "金币", 0, ShopDB.gold_max(), 0)}
+	if not book.is_empty():
+		out.imprints = book.keys()
 	var first := ItemDB.open_rows()
 	var expanded := _whole(src.get("expanded", first), "物品栏开了几行", first, Inventory.TAB_GRID.y, first)
 	var open := expanded * Inventory.TAB_GRID.x
@@ -375,7 +385,7 @@ static func _inventory(src: Dictionary) -> Dictionary:
 		var list := _list(bag_src.get(page, []), "物品栏的 %s 页" % page)
 		var row: Array = []
 		for i in Inventory.TAB_GRID.x * Inventory.TAB_GRID.y:
-			var stack = _stack(list[i] if i < list.size() else null, "物品栏 %s 页第 %d 格" % [page, i + 1])
+			var stack = _stack(list[i] if i < list.size() else null, "物品栏 %s 页第 %d 格" % [page, i + 1], book)
 			if stack != null and ItemDB.tab_of(ItemDB.item(str(stack["id"]))) != page:
 				_fail("物品栏 %s 页第 %d 格的 '%s' 不属于这一页, 当成空格" % [page, i + 1, str(stack["id"])])
 				stack = null
@@ -397,7 +407,7 @@ static func _inventory(src: Dictionary) -> Dictionary:
 			_fail("'%s' 这个部位上穿的('%s')不对, 丢掉" % [str(slot), str(worn_src[slot])])
 			continue
 		# 带上装备自己的数据(强化等级 / 耐久)
-		var stack = _stack(worn_src[slot], "部位 %s 上穿的" % str(slot))
+		var stack = _stack(worn_src[slot], "部位 %s 上穿的" % str(slot), book)
 		if stack != null:
 			worn[def.slot] = stack
 	out["equipped"] = worn
@@ -405,7 +415,7 @@ static func _inventory(src: Dictionary) -> Dictionary:
 	var bar := _list(src.get("quick", []), "快捷栏")
 	var quick: Array = []
 	for i in Inventory.QUICK_SIZE:
-		var stack = _stack(bar[i] if i < bar.size() else null, "快捷栏第 %d 格" % (i + 1))
+		var stack = _stack(bar[i] if i < bar.size() else null, "快捷栏第 %d 格" % (i + 1), book)
 		if stack != null and ItemDB.item(str(stack["id"])).type != ItemDef.Type.CONSUMABLE:
 			_fail("快捷栏第 %d 格的 '%s' 不是消耗品, 当成空格" % [i + 1, str(stack["id"])])
 			stack = null
@@ -441,7 +451,7 @@ static func _inventory(src: Dictionary) -> Dictionary:
 			# 个数和价钱是上面算过的; _stack 只管把强化等级 / 耐久带上(个数不喂给它, 免得报两遍)
 			var bare: Dictionary = (e as Dictionary).duplicate()
 			bare.erase("count")
-			var entry: Dictionary = _stack(bare, "回购列表里 %s" % def.id)
+			var entry: Dictionary = _stack(bare, "回购列表里 %s" % def.id, book)
 			entry["count"] = count
 			entry["total"] = total
 			kept.append(entry)
@@ -477,7 +487,7 @@ static func _unlock(row: Array, page: String, open: int) -> void:
 ## 强化等级超出 [0, 这个部位的上限] 的夹回来(不能强化的部位只能是没有), 耐久不是 0 ~ 上限之间的数(写坏了)按满的算;
 ## 红字(任务 84, "amplify")不是四维的一种 / 打在不能强化的装备上: 丢掉;
 ## 随机词条(任务 85, "affixes")不认识的 / 这一件用不上的丢掉, 数值越界的夹回来, 多出来的条数 / 锁丢掉(见 GearDB.fix_affixes), 整理完了还有的才写出来
-static func _stack(v, where: String) -> Variant:
+static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 	if v == null:
 		return null
 	var id := str(v.get("id", "")) if v is Dictionary else ""
@@ -489,6 +499,14 @@ static func _stack(v, where: String) -> Variant:
 	if v.has("count"):
 		count = _whole(v["count"], "%s: %s 的个数" % [where, def.id], 1, def.max_stack, 1)
 	var out := {"id": def.id, "count": count}
+	for key in ["imprint_effect", "imprint_trigger"]:
+		if not v.has(key):
+			continue
+		var source: Variant = v[key]
+		if not source is String or not ImprintDB.allowed(book, def.id, source):
+			_fail("%s: 刻印来源未收录或部位不符，恢复原有属性" % where)
+		elif source != def.id and (key != "imprint_trigger" or not ImprintDB.same_trigger(def.id, source)):
+			out[key] = source
 	if def.type != ItemDef.Type.EQUIPMENT:
 		return out
 	# 红字(任务 84): 只能是四维的哪一种、打在能强化的装备上; 写坏了 / 不能强化的部位带着它: 当没有红字

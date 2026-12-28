@@ -1,7 +1,7 @@
 class_name ShopUI
 extends CanvasLayer
 ## 商店窗口(和 DNF 的 NPC 物品店 / 铁匠一样): 人物在店员旁边按 X 打开(Game 发 shop_requested)。
-## 买卖的三页 + 商店配置了才有的四种服务(Repair / Reinforce / Disassemble / Reroll, 见 ShopDB.Shop.services)。
+## 买卖的三页 + 商店配置了才有的五种服务(Repair / Reinforce / Disassemble / Reroll / Imprint, 见 ShopDB.Shop.services)。
 ## 普通模式在店招下显示当前报价与库存，按住 Shift 看到整批价格。购买装备可比对穿戴收益；强化预览按当前保护券和步骤显示风险。
 ## 数据在 ShopDB(商店卖什么、价钱)、GearDB(强化 / 分解 / 修理的规则)和人物的 Inventory(金币、物品栏、回购列表)里;
 ## 这里只显示它们、调用 Inventory 的方法。规则本身不在界面里。
@@ -20,11 +20,12 @@ extends CanvasLayer
 ##   转换(Reroll):    身上和物品栏里带随机词条的装备(任务 85, 怪物掉的才有), 一行一件, 右边是变换的花费(金币 + 材料)。
 ##                   点一件进入它的词条: 头一行是这一件(点它回到列表), 往下一条一行——点一下锁上 / 解开(锁着的变换的时候不换, 能锁几条有上限),
 ##                   最后是 Reroll 一行: 点一下没锁的每条换一条新的属性(DNF 赛丽亚那儿的"变换封印属性"), 花费照扣
+##   刻印(Imprint): 选择身上或背包里的首领件，搭配同部位已收录的能力和条件。改刻、复原、消耗背包实物提取都须二次确认。
 ##   鼠标停在一行上: 物品栏界面的提示框显示这件东西的说明(强化过的带强化等级 / 耐久); 最下面一行是在这里怎么操作,
 ##   价钱那一行是它在这里的价钱(强化页是花费 + 成功率 + 失败的后果)。货单比窗口长的时候用鼠标滚轮滚; 换页回到顶上
 ##
 ## 规则(和 DNF 一样): 左键确认就成交; 卖 / 分解稀有及以上的东西、强化可能损坏的那一步, 先弹确认框;
-## 把物品从物品栏窗口拖到这个窗口上松开也是卖(ItemUI 的 sell_target)。
+## 把物品拖到商店上松开也是卖，刻印页只选中拖来的装备(ItemUI 的 sell_target)。
 ## 钱不够 / 物品栏放不下 / 材料不够: 什么都不改, 状态行写原因(过一会儿清掉)。
 ## 不锁人物: 开着的时候照样能走动、开别的窗口。Esc 关; 人物走出店员的范围、换地点、开大地图时 Game 关掉它(shop_closed)。
 ## 图层 3: 物品栏界面(2)的上面、它的提示框(10)的下面。面板登记在 ItemUI.extra_areas 里: 手里拿着物品点到它上面不算扔。
@@ -34,13 +35,13 @@ extends CanvasLayer
 ## 商店的名字、物品的名字显示时才翻译
 
 ## 几个页: 买卖的三页每家商店都有, 后面几页是商店的服务(shops.json 的 services, 见 SERVICE_TABS)
-enum Tab { BUY, SELL, BUYBACK, REPAIR, ENHANCE, DISASSEMBLE, REROLL }
+enum Tab { BUY, SELL, BUYBACK, REPAIR, ENHANCE, DISASSEMBLE, REROLL, IMPRINT }
 ## 页名(英文原文, 翻译键), 顺序同 Tab
-const TAB_KEYS := ["Buy", "Sell", "Buy back", "Repair", "Reinforce", "Disassemble", "Reroll"]
+const TAB_KEYS := ["Buy", "Sell", "Buy back", "Repair", "Reinforce", "Disassemble", "Reroll", "Imprint"]
 ## 每家商店都有的三页
 const ALWAYS := [Tab.BUY, Tab.SELL, Tab.BUYBACK]
 ## 商店的服务(ShopDB.Shop.services 里的写法)是哪一页
-const SERVICE_TABS := {"repair": Tab.REPAIR, "enhance": Tab.ENHANCE, "disassemble": Tab.DISASSEMBLE, "reroll": Tab.REROLL}
+const SERVICE_TABS := {"repair": Tab.REPAIR, "enhance": Tab.ENHANCE, "disassemble": Tab.DISASSEMBLE, "reroll": Tab.REROLL, "imprint": Tab.IMPRINT}
 ## 确认框要办的几种事
 const ASK_SELL := "sell"
 const ASK_REINFORCE := "reinforce"
@@ -66,6 +67,7 @@ var game: Game = null:
 var items: CanvasLayer = null
 
 var _window: PanelContainer
+var _dock: UiWindow
 var _sign: CounterTrim.Sign
 var _coins: AtlasTexture
 var _summary: Label
@@ -79,6 +81,8 @@ var _tabs_box: HBoxContainer
 var _tab_buttons: Array[Button] = []
 var _tab_ids: Array[int] = []
 var _tab_group := ButtonGroup.new()
+var _imprint: ImprintPanel
+var _pending_recipe := {}
 var _scroll: ScrollContainer
 var _rows_box: VBoxContainer
 var _rows: Array[GoodsRow] = []
@@ -172,6 +176,12 @@ func _ready() -> void:
 	_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows_box.add_theme_constant_override("separation", 3)
 	_scroll.add_child(_rows_box)
+	_imprint = ImprintPanel.new()
+	_imprint.hide()
+	_imprint.requested.connect(_ask_imprint)
+	_imprint.inspect.connect(_inspect_imprint)
+	_imprint.leave.connect(_hide_tooltip)
+	box.add_child(_imprint)
 
 	var notice: Container = box
 	if _sign != null:
@@ -211,7 +221,7 @@ func _ready() -> void:
 		for button in [_repair_all, _close]:
 			WardrobeTrim.button(button)
 		_close.custom_minimum_size.x = 70
-	UiWindow.attach(self, _window, head, "shop")
+	_dock = UiWindow.attach(self, _window, head, "shop")
 
 	# 确认框盖在最上面(挡住窗口的鼠标)
 	_build_confirm()
@@ -262,9 +272,8 @@ func open(shop_id: String) -> void:
 	_build_tabs(tabs)
 	_tab = Tab.BUY
 	_scroll.scroll_vertical = 0
-	_pending = null
-	_confirm.visible = false   # 正看着的那一件不用在这儿清: 回到"买"的那一页, 再进转换页的时候 _select_tab 会清
-	_sync_pin()
+	cancel_confirm()
+	_imprint.reset()
 	_status.text = ""
 	_status_time = 0.0
 	_window.visible = true
@@ -280,10 +289,9 @@ func close() -> void:
 ## Game 关了商店: 它自己关的(界面调了 close)、走出了店员的范围、换地点、开大地图
 func closed_by_game() -> void:
 	shop = null
-	_pending = null
+	cancel_confirm()
+	_imprint.reset()
 	_reroll_piece = null
-	_confirm.visible = false
-	_sync_pin()
 	_window.visible = false
 	_clear_rows()
 	_hide_tooltip()
@@ -299,12 +307,15 @@ func tab() -> int:
 func panels() -> Array[Control]:
 	return [_window]
 
-## 手里拿着物品在这个窗口上松开了(ItemUI 的拖动): 卖给这家商店。稀有及以上先弹确认框(东西还在原来的格子里)。
+## 手里拿着物品在这个窗口上松开了(ItemUI 的拖动): 刻印页只选中，其他页卖给这家商店。稀有及以上先弹确认框(东西还在原来的格子里)。
 ## 返回 true = 这一下归商店管(手里的东西放下); 窗口没开 / pos 不在窗口里 / 确认框正开着返回 false
 func sell_held(ref: Inventory.Ref, pos: Vector2) -> bool:
 	if shop == null or not _window.visible or ref == null or _confirm.visible or not _window.get_global_rect().has_point(pos):
 		return false
-	_sell(ref)
+	if _tab == Tab.IMPRINT:
+		_imprint.pick(ref)
+	else:
+		_sell(ref)
 	return true
 
 # ---------------------------------------------------------------- 读画面上的字(测试 / 截图用)
@@ -336,6 +347,8 @@ func row_count() -> int:
 
 ## 货单为空时写着的那一句; 有行时是空串
 func empty_text() -> String:
+	if _tab == Tab.IMPRINT:
+		return _empty_text() if _imprint.pieces.is_empty() else ""
 	var only: Node = _rows_box.get_child(0) if _rows_box.get_child_count() == 1 else null
 	if only is CounterTrim.Endmark:
 		return only.message
@@ -398,6 +411,15 @@ func _build_tabs(tabs: Array) -> void:
 		if _sign != null:
 			WardrobeTrim.button(b, true)
 			b.add_theme_font_size_override("font_size", 13)
+		# 铁匠铺八个分页仍须在同一行完整显示英文名。
+		if Tab.IMPRINT in tabs:
+			if _sign == null:
+				b.add_theme_font_size_override("font_size",12)
+			for state: String in ["normal","pressed","hover","hover_pressed","disabled"]:
+				var skin := b.get_theme_stylebox(state).duplicate() as StyleBox
+				skin.content_margin_left = 4
+				skin.content_margin_right = 4
+				b.add_theme_stylebox_override(state,skin)
 		b.toggle_mode = true
 		b.button_group = _tab_group
 		b.pressed.connect(_select_tab.bind(int(t)))
@@ -406,11 +428,13 @@ func _build_tabs(tabs: Array) -> void:
 		_tab_ids.append(int(t))
 
 func _select_tab(i: int) -> void:
-	if i == _tab:
+	if i == _tab or _confirm.visible:
 		return
-	if _sign != null:
+	if _sign != null or i == Tab.IMPRINT or _tab == Tab.IMPRINT:
 		_status_time = 0
 		_status.text = ""
+	if _tab == Tab.IMPRINT:
+		_imprint.reset()
 	_tab = i
 	_scroll.scroll_vertical = 0
 	_reroll_piece = null   # 离开转换页: 下次进来从列表开始
@@ -643,6 +667,82 @@ func _add_reroll_rows(inv: Inventory, piece: ItemStack) -> void:
 	go.right = _cost_text(cost)
 	go.too_dear = free <= 0 or not inv.can_afford(cost)
 
+# ---------------------------------------------------------------- 刻印
+## 刻印台沿用柜台的确认层。挂起时保存实物、所选搭配和提取提示，不能在确认期间偷换目标。
+func _inspect_imprint(stack: ItemStack, hint: String) -> void:
+	if _tab == Tab.IMPRINT and not _confirm.visible and items != null:
+		items.show_item_tooltip(stack.def,hint,"",stack)
+
+func _ask_imprint(action: String) -> void:
+	if shop == null or _tab != Tab.IMPRINT or _confirm.visible or _imprint.selected == null:
+		return
+	var inv := game.player.inventory
+	var stack := _imprint.selected
+	var ref := _imprint.ref
+	var id := stack.def.id
+	var effect := id if action == ImprintPanel.RESTORE else _imprint.effect
+	var trigger := id if action == ImprintPanel.RESTORE else _imprint.trigger
+	var problem := inv.extract_problem(ref,stack) if action == ImprintPanel.EXTRACT else inv.imprint_problem(ref,stack,effect,trigger)
+	if not problem.is_empty():
+		_flash(problem, UiKit.BAD)
+		return
+	_pending_recipe = {"effect":effect, "trigger":trigger, "piece":stack.to_save(), "count":inv.count_of(id), "learned":inv.imprints.has(id)}
+	_ask(action,ref,stack)
+
+func _recipe_valid() -> bool:
+	if shop == null or _tab != Tab.IMPRINT or _pending_stack == null or _pending == null:
+		return false
+	var inv := game.player.inventory
+	var id := _pending_stack.def.id
+	if inv.stack_at(_pending) != _pending_stack or _pending_stack.to_save() != _pending_recipe.piece:
+		return false
+	if _pending_kind == ImprintPanel.EXTRACT:
+		return inv.count_of(id) == _pending_recipe.count and inv.imprints.has(id) == _pending_recipe.learned and inv.extract_problem(_pending,_pending_stack).is_empty()
+	return inv.imprint_problem(_pending,_pending_stack,_pending_recipe.effect,_pending_recipe.trigger).is_empty()
+
+func _write_imprint_confirm() -> void:
+	var stack := _pending_stack
+	var extract := _pending_kind == ImprintPanel.EXTRACT
+	_confirm_name.text = stack.prefix()+I18n.t(stack.def.display_name)
+	_confirm_name.add_theme_color_override("font_color",ItemDB.rarity_color(stack.def.rarity))
+	var quote := ""
+	var body := ""
+	if extract:
+		var known: bool = _pending_recipe.learned
+		_confirm_title.text = I18n.t("Trade this duplicate?" if known else "Extract the original imprint?")
+		_confirm_yes.text = I18n.t("Trade in" if known else "Extract")
+		quote = I18n.f("Bag %d", [_pending.index+1])
+		if _pending_recipe.count == 1:
+			body = I18n.t("This is your last copy.")+"\n"
+		body += I18n.t("This item will be destroyed with all upgrades and affixes.")+"\n"
+		body += I18n.f("Already recorded. Receive only %d hunt seals." if known else "Record its original effect and trigger and receive %d hunt seals.",[ImprintDB.seals()])
+	else:
+		var effect: String = _pending_recipe.effect
+		var trigger: String = _pending_recipe.trigger
+		var price := ImprintDB.price(stack,effect,trigger)
+		_confirm_title.text = I18n.t("Restore the original imprint?" if price == 0 else "Apply this imprint?")
+		_confirm_yes.text = I18n.t("Restore · Free" if price == 0 else "Imprint")
+		quote = I18n.f("Cost  %s",["%s G" % I18n.num(price)])
+		body = ImprintDB.describe(effect,trigger)
+	_confirm_hint.add_theme_color_override("font_color",Color("ff9982") if extract else WardrobeTrim.TEXT)
+	if _confirm_icon == null:
+		_confirm_hint.text = quote+"\n"+body
+	else:
+		_confirm_icon.texture = RealmArt.item_icon(stack.def)
+		_confirm_quote.text = quote
+		_confirm_hint.text = body
+
+func _imprint_now(action: String, ref: Inventory.Ref, stack: ItemStack, recipe: Dictionary) -> void:
+	var inv := game.player.inventory
+	if action == ImprintPanel.EXTRACT:
+		if inv.extract_imprint(ref,stack):
+			_flash(I18n.f("Duplicate traded · +%d hunt seals" if recipe.learned else "Imprint recorded · +%d hunt seals",[ImprintDB.seals()]),UiKit.GOOD)
+			return
+	elif inv.apply_imprint(ref,stack,recipe.effect,recipe.trigger):
+		_flash(I18n.t("Original imprint restored" if action == ImprintPanel.RESTORE else "Imprint applied"),UiKit.GOOD)
+		return
+	_flash(I18n.t("The item changed. Select it again."),UiKit.BAD)
+
 # ---------------------------------------------------------------- 确认框
 ## 弹确认框: kind 是要办的哪一种事(ASK_*), ref 是东西在哪一格, stack 是写着的那一件(还在格子里, 确认了才办)。
 ## 字按事的种类写(见 _write_confirm)
@@ -660,6 +760,9 @@ func _ask(kind: String, ref: Inventory.Ref, stack: ItemStack, ticket := false) -
 func _write_confirm() -> void:
 	var stack := _pending_stack
 	if stack == null:
+		return
+	if not _pending_recipe.is_empty():
+		_write_imprint_confirm()
 		return
 	var def := stack.def
 	var clipped := _pending_kind == ASK_SELL and game.player.inventory.gold + ShopDB.sell_price(def) * stack.count > ShopDB.gold_max()
@@ -712,10 +815,16 @@ func cancel_confirm() -> void:
 	_pending_kind = ""
 	_pending_stack = null
 	_pending_ticket = false
+	_pending_recipe = {}
 	_sync_pin()
 
 ## 确认框的确认: 真的办。确认的时候那一格里换了别的东西(比如按数字键把药水喝了、刚被强化过了)就不办
 func _confirm_go() -> void:
+	var recipe := _pending_recipe
+	if not recipe.is_empty() and not _recipe_valid():
+		cancel_confirm()
+		_flash(I18n.t("The item changed. Select it again."),UiKit.BAD)
+		return
 	var ref := _pending
 	var kind := _pending_kind
 	var stack := _pending_stack
@@ -724,6 +833,9 @@ func _confirm_go() -> void:
 	if ref == null or game == null or shop == null or stack == null:
 		return
 	if game.player.inventory.stack_at(ref) != stack:
+		return
+	if not recipe.is_empty():
+		_imprint_now(kind,ref,stack,recipe)
 		return
 	match kind:
 		ASK_REINFORCE:
@@ -738,6 +850,16 @@ func _sync_pin() -> void:
 	UiWindow.pin(UiWindow.find("shop"), _confirm.visible)
 
 # ---------------------------------------------------------------- 刷新
+## 刻印台比货单高。切页后按新内容收紧窗口；若玩家拖过，沿用玩家选择的贴角和偏移。
+func _fit_counter() -> void:
+	var corner := Vector2(_window.anchor_left, _window.anchor_top)
+	var pinned := _window.position + _window.size * corner
+	_window.reset_size()
+	if _dock.is_home():
+		var bottom := 20.0 if _imprint.visible else UiKit.WINDOW_BOTTOM
+		pinned.y = _window.get_viewport_rect().size.y - bottom
+	_window.position = pinned - _window.size * corner
+
 ## 换了页 / 物品栏 / 金币变了: 标题、身上的金币、货单、操作提示都重写一遍(只在开着的时候)
 func _refresh() -> void:
 	if shop == null or not _window.visible or game == null:
@@ -748,7 +870,20 @@ func _refresh() -> void:
 	_title.text = I18n.t(shop.display_name)
 	for i in _tab_buttons.size():
 		_tab_buttons[i].set_pressed_no_signal(_tab_ids[i] == _tab)
-	_rebuild_rows()
+	if not _pending_recipe.is_empty() and not _recipe_valid():
+		cancel_confirm()
+		_flash(I18n.t("The item changed. Select it again."),UiKit.BAD)
+	var was_imprint := _imprint.visible
+	_imprint.visible = _tab == Tab.IMPRINT
+	_scroll.visible = not _imprint.visible
+	if _imprint.visible:
+		_hide_tooltip()
+		_clear_rows()
+		_imprint.refresh(game.player.inventory)
+	else:
+		_rebuild_rows()
+	if was_imprint != _imprint.visible:
+		_fit_counter.call_deferred()
 	_hint.text = _hint_for(_tab)
 	_repair_all.visible = _tab == Tab.REPAIR
 	# 用保护券的开关(强化页才有): 身上强化的 / 增幅的券一张都没有的时候是灰的
@@ -768,6 +903,8 @@ func _refresh() -> void:
 ## 转换页(任务 85)看在哪一级: 列表里 / 某一件的词条里
 func _hint_for(tab: int) -> String:
 	match tab:
+		Tab.IMPRINT:
+			return I18n.t("Extraction consumes bag gear. Worn gear can be imprinted.")
 		Tab.SELL:
 			if Settings.option("confirm_sell"):
 				return I18n.t("Click: sell the whole stack      rare or better asks first")
@@ -787,6 +924,8 @@ func _hint_for(tab: int) -> String:
 ## 货单为空时那一句
 func _empty_text() -> String:
 	match _tab:
+		Tab.IMPRINT:
+			return I18n.t("No boss gear yet")
 		Tab.SELL:
 			return I18n.t("Nothing to sell")
 		Tab.BUYBACK:
@@ -990,9 +1129,13 @@ func _prepare_row(row_view: GoodsRow) -> void:
 func _receipt(row_view: GoodsRow = null) -> void:
 	if _summary == null:
 		return
-	_summary.visible = _status_time <= 0 and _rows.size() > 0
+	_summary.visible = _status_time <= 0 and (_rows.size() > 0 or (_tab == Tab.IMPRINT and _imprint.selected != null))
 	_status.visible = _status_time > 0
 	if not _summary.visible:
+		return
+	if _tab == Tab.IMPRINT:
+		_summary.text = I18n.t("Checks mark recorded gear. Each row starts with the original imprint.")
+		_summary.add_theme_color_override("font_color",CounterTrim.MUTED)
 		return
 	var message := I18n.f("Entries  %d", [_rows.size()])
 	var visible_rows := 6 if _tab == Tab.REROLL and _reroll_piece != null else CounterTrim.ROWS
@@ -1249,6 +1392,8 @@ func retranslate() -> void:
 	_confirm_title.text = I18n.t("Sell this item?")
 	_confirm_yes.text = I18n.t("Sell")
 	_confirm_cancel.text = I18n.t("Cancel")
+	_status_time = 0.0
+	_status.text = ""
 	if _confirm.visible:
 		_write_confirm()
 	_refresh()

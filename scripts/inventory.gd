@@ -1,6 +1,7 @@
 class_name Inventory
 extends RefCounted
 ## 兑换定向目标先核对角色、关卡、纹章和空格，扣款及写入物品后只发一次 changed。
+## 铁匠铺刻印只从背包提取，改刻也允许已穿戴的首领装备。按实物身份校验并在同一角色内收录。
 ## 玩家的物品(纯数据, 不依赖场景节点): 物品栏(按类型分页)、身上的装备、快捷栏。
 ## 由 Player 持有一份; 界面(ItemUI)读它、调用这里的方法移动物品, Player 按身上的装备刷新能力。
 ##
@@ -117,6 +118,8 @@ var gold := 0
 ## 卖给商店的东西, 按商店记着能回购: 商店 id -> [{"id": 物品 id, "count": 个数, "total": 卖得了多少金币, "plus" / "durability" / "amplify" / "affixes": 装备自己的数据(不是默认值才有)}],
 ## 最后卖的在前。一家最多留 ShopDB.buyback_max() 条, 超了最早卖的挤掉
 var buyback: Dictionary = {}
+## 当前角色在铁匠铺提取过的首领装备 id。每种只收录一次。
+var imprints: Dictionary = {}
 
 func _init() -> void:
 	for t in ItemDB.tabs():
@@ -435,11 +438,17 @@ func to_save() -> Dictionary:
 	var bar: Array = []
 	for s in quick:
 		bar.append(null if s == null else s.to_save())
-	return {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true), "expanded": open_rows}
+	var out := {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true), "expanded": open_rows}
+	if not imprints.is_empty():
+		out.imprints = imprints.keys()
+	return out
 
 ## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对, 锁着的格子里没有东西)。什么都不发:
 ## 开局套完了由 Player 统一刷新能力
 func apply_save(data: Dictionary) -> void:
+	imprints.clear()
+	for id in data.get("imprints", []):
+		imprints[id] = true
 	gold = int(data.get("gold", 0))
 	open_rows = clampi(int(data.get("expanded", ItemDB.open_rows())), 1, TAB_GRID.y)
 	for tab in bag:
@@ -862,6 +871,60 @@ func disassemble(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 		_add_quiet(ItemDB.item(str(id)), int(got[id]))
 	changed.emit()
 	return {"result": Forge.OK, "got": got}
+
+## 铁匠铺刻印。提交时重查部位、当前实例、已收录来源及价格。所有数据写完后再通知界面。
+func _imprint_target(ref: Ref, expected: ItemStack) -> String:
+	if not ImprintDB.enabled():
+		return I18n.t("Imprinting is unavailable.")
+	if not is_open(ref) or stack_at(ref) != expected or not ImprintDB.is_trophy(expected):
+		return I18n.t("Select the same boss item again.")
+	return ""
+
+func extract_problem(ref: Ref, expected: ItemStack) -> String:
+	var problem := _imprint_target(ref, expected)
+	if not problem.is_empty():
+		return problem
+	if ref.container != Ref.BAG:
+		return I18n.t("Unequip before extraction.")
+	if expected.locked_affixes() > 0:
+		return I18n.t("Unlock all affixes before extraction.")
+	var seal := ItemDB.item(HuntDB.SEAL)
+	if seal == null or room_for(seal) < ImprintDB.seals():
+		return I18n.t("Make room for Hunt Seals.")
+	return ""
+
+func extract_imprint(ref: Ref, expected: ItemStack) -> bool:
+	if not extract_problem(ref, expected).is_empty():
+		return false
+	_put(ref, null)
+	imprints[expected.def.id] = true
+	_add_quiet(ItemDB.item(HuntDB.SEAL), ImprintDB.seals())
+	changed.emit()
+	return true
+
+func imprint_problem(ref: Ref, expected: ItemStack, effect: String, trigger: String) -> String:
+	var problem := _imprint_target(ref, expected)
+	if not problem.is_empty():
+		return problem
+	var id := expected.def.id
+	if not ImprintDB.allowed(imprints, id, effect) or not ImprintDB.allowed(imprints, id, trigger):
+		return I18n.t("Use collected powers for this slot.")
+	if effect == ImprintDB.effect_id(expected) and ImprintDB.same_trigger(trigger, ImprintDB.trigger_id(expected)):
+		return I18n.t("This combination is already active.")
+	if gold < ImprintDB.price(expected, effect, trigger):
+		return I18n.t("Insufficient gold to imprint.")
+	return ""
+
+func apply_imprint(ref: Ref, expected: ItemStack, effect: String, trigger: String) -> bool:
+	if not imprint_problem(ref, expected, effect, trigger).is_empty():
+		return false
+	var cost := ImprintDB.price(expected, effect, trigger)
+	var id := expected.def.id
+	expected.imprint_effect = "" if effect == id else effect
+	expected.imprint_trigger = "" if ImprintDB.same_trigger(id, trigger) else trigger
+	spend_gold(cost)
+	changed.emit()
+	return true
 
 ## 兑换时重查当前关卡与职业，先预留装备格。扣款、写入实际带词条的装备后只通知一次。
 func redeem_hunt(game: Game, dungeon: GameData.DungeonDef, id: String) -> bool:

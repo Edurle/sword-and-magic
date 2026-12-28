@@ -819,7 +819,7 @@ func _test_affix_config() -> void:
 	var earring := ItemDB.item("silver_earring")
 	var potion := ItemDB.item("potion_hp_small")
 	var forge := ShopDB.shop("forge")
-	_check(GearDB.errors.is_empty() and ItemDB.errors.is_empty() and ShopDB.errors.is_empty() and GearDB.SERVICES == ["repair", "enhance", "disassemble", "reroll"] and forge.offers("reroll"),
+	_check(GearDB.errors.is_empty() and ItemDB.errors.is_empty() and ShopDB.errors.is_empty() and GearDB.SERVICES == ["repair", "enhance", "disassemble", "reroll", "imprint"] and forge.offers("reroll"),
 		"AFFIX CONFIG: gear.json, items.json and shops.json load without errors; reroll is the fourth shop service and the forge offers it  %s %s %s" % [str(GearDB.errors), str(ItemDB.errors), str(ShopDB.errors)])
 	_check(GearDB.affix_count("rare") == 1 and GearDB.affix_count("unique") == 2 and GearDB.affix_count("epic") == 3 and GearDB.affix_count("legendary") == 4 and GearDB.affix_count("common") == 0 and GearDB.affix_count("nope") == 0
 		and GearDB.affix_lines(blade) == 3 and GearDB.affix_lines(earring) == 2 and GearDB.affix_lines(ring) == 1 and GearDB.affix_lines(ItemDB.item("moonlit_sabre")) == 4
@@ -1044,12 +1044,12 @@ func _test_affix_config() -> void:
 	ShopDB._parse({"sell_ratio": 0.25, "shops": [{"id": "probe", "services": ["reroll", "reroll", "bogus"], "goods": [{"id": "iron_sword"}]}]})
 	ShopDB._loaded = true
 	var probe := ShopDB.shop("probe")
-	_check(ShopDB.errors.size() == 2 and _reports(ShopDB.errors, "商店 probe 的 services 里 'reroll' 写了两遍") and _reports(ShopDB.errors, "商店 probe 的 services 只能是 [\"repair\", \"enhance\", \"disassemble\", \"reroll\"] 里的: 'bogus'")
+	_check(ShopDB.errors.size() == 2 and _reports(ShopDB.errors, "商店 probe 的 services 里 'reroll' 写了两遍") and _reports(ShopDB.errors, "商店 probe 的 services 只能是 [\"repair\", \"enhance\", \"disassemble\", \"reroll\", \"imprint\"] 里的: 'bogus'")
 		and probe != null and probe.services == ["reroll"] and probe.offers("reroll"),
 		"SHOP VALIDATION: reroll is a service a shop may offer; written twice or beside an unknown one it is the duplicates and the unknown that are reported  %s" % str(ShopDB.errors))
 	ShopDB._reset()
 	ShopDB.ensure_loaded()
-	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble", "reroll"] and not ShopDB.shop("general_store").offers("reroll"), "SHOP VALIDATION: the real shops load again after the probe")
+	_check(ShopDB.errors.is_empty() and ShopDB.shop("forge").services == ["repair", "enhance", "disassemble", "reroll", "imprint"] and not ShopDB.shop("general_store").offers("reroll"), "SHOP VALIDATION: the real shops load again after the probe")
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 84)
 	var capture_broken: String = _capture_compiles()
@@ -1367,9 +1367,9 @@ func _test_affix_rules() -> void:
 	old["version"] = 5
 	SaveDB.errors = PackedStringArray()
 	var upgraded: Dictionary = SaveDB.sanitize(old)
-	_check(SaveDB.VERSION == 6 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
-		and int(clean["version"]) == 6 and int(upgraded["version"]) == 6 and upgraded["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
-		"AFFIX SAVE: the save is version 6 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
+	_check(SaveDB.VERSION == 7 and SaveDB.errors.is_empty() and loaded.stack_at(_ref_of(loaded, "silver_earring")).affixes == kept_lines
+		and int(clean["version"]) == 7 and int(upgraded["version"]) == 7 and upgraded["player"]["inventory"]["bag"]["equipment"][0] == {"id": "iron_sword", "count": 1},
+		"AFFIX SAVE: the save is version 7 and carries the lines with their locks; a version 5 save (no lines anywhere) reads as it is  %s" % str(SaveDB.errors))
 
 	# ---- 截图脚本要能编译(同任务 80 ~ 84)
 	var capture_broken: String = _capture_compiles()

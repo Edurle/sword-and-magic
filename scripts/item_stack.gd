@@ -1,6 +1,6 @@
 class_name ItemStack
 extends RefCounted
-## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字 / 随机词条)。
+## 物品栏里的一格物品: 一个定义 + 数量, 装备还带着这一件自己的数据(强化等级 / 耐久 / 红字 / 随机词条 / 刻印)。
 ## 装备的数量永远是 1(一件一格, 实例数据才有地方放), 消耗品 / 材料可以堆到 max_stack。
 ## 新建的一格是新的: 没强化、满耐久、没有红字、没有随机词条(商店卖的、开局礼包、掉落表里写死的那种都从这里出)。强化 / 磨损 / 打红字 / 掷词条改的是这一格
 ## (规则在 Inventory / DropDB), 它离开物品栏(扔在地上、卖进回购列表)再回来数据还在; 存档里不是默认值的才写出来(见 to_save / from_save)
@@ -17,6 +17,13 @@ var amplify := ""
 ## 随机词条(任务 85, DNF 的魔法封印): 每条 {"id": 词条池里的 id(GearDB), "value": 数值, "locked": 变换的时候换不换}。怪物随机装备和定向战利品带词条(DropDB.roll_gear / roll_hunt);
 ## 穿着(没磨损)的时候属性算进去(见 affix_stats / Inventory.stat_totals), 变换在 Inventory.reroll_affixes
 var affixes: Array[Dictionary] = []
+## 改刻只存来源装备 id。空串表示本件自带的效果或条件，不能把外来的数据当成可执行规则。
+var imprint_effect := ""
+var imprint_trigger := ""
+
+func is_imprinted() -> bool:
+	return not imprint_effect.is_empty() or not imprint_trigger.is_empty()
+
 
 func _init(p_def: ItemDef, p_count := 1) -> void:
 	def = p_def
@@ -30,6 +37,8 @@ func split(n: int) -> ItemStack:
 	s.durability = durability
 	s.amplify = amplify
 	s.affixes = affixes.duplicate(true)
+	s.imprint_effect = imprint_effect
+	s.imprint_trigger = imprint_trigger
 	return s
 
 ## 这一件会不会磨损(配置了耐久)
@@ -86,6 +95,10 @@ func locked_affixes() -> int:
 ## 带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
 func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": count}
+	if not imprint_effect.is_empty():
+		out["imprint_effect"] = imprint_effect
+	if not imprint_trigger.is_empty():
+		out["imprint_trigger"] = imprint_trigger
 	if plus > 0:
 		out["plus"] = plus
 	if durability_lost() > 0:
@@ -109,6 +122,8 @@ static func from_save(data: Dictionary) -> ItemStack:
 	if s.wears() and data.has("durability"):
 		s.durability = clampf(float(data["durability"]), 0.0, float(s.def.durability))
 	s.amplify = str(data.get("amplify", ""))
+	s.imprint_effect = str(data.get("imprint_effect", ""))
+	s.imprint_trigger = str(data.get("imprint_trigger", ""))
 	if data.get("affixes") is Array:
 		# 只管形状: 不是对象的、没有 id 的不收(数值 / 能不能用 SaveDB 已经查过), 免得往带类型的数组里塞进别的东西报错
 		for line in data["affixes"]:

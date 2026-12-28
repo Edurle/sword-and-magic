@@ -73,7 +73,7 @@ func _physics_process(delta: float) -> void:
 		vanish()
 		return
 	if _pattern == "dial":
-		if not p.arts.trophies.equipped.has(_piece):
+		if p.arts.trophies.equipped.get(_piece, {}).get("effect", "") != "dial":
 			vanish()
 			return
 		_clock += delta

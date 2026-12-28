@@ -1,7 +1,7 @@
 class_name TrophyArts
 extends RefCounted
 ## 完好的首领散件对全部职业生效。每个效果每次施法至多触发一次，穿透、多段与持续区域共用记录。
-## 每件单独计时，换装不会刷新冷却。跨房、换装清掉连招计数。已发射的衍生攻击不再触发散件。
+## 改刻使用同部位已收录的效果与条件，原件和效果来源共享本次冷却。每件单独计时，换装不会刷新冷却。跨房、换装清掉连招计数。已发射的衍生攻击不再触发散件。
 var equipped := {}
 var _ready_at := {}
 var _previous := ""
@@ -13,7 +13,7 @@ func rebuild(inventory: Inventory) -> bool:
 	for stack: ItemStack in inventory.equipped.values():
 		if stack.is_broken():
 			continue
-		var rule := BossTrophyDB.rule_for(stack.def.id)
+		var rule := ImprintDB.resolve(inventory, stack)
 		if not rule.is_empty():
 			next[stack.def.id] = rule
 	if next == equipped:
@@ -44,12 +44,16 @@ func contact(p: Player, move: AttackDef, foe: Monster, airborne: bool) -> void:
 		if stamp.trophy_paid.has(id) or now < _ready_at.get(id,0):
 			continue
 		var rule: Dictionary = equipped[id]
+		var donor := str(rule.get("donor", id))
+		if now < _ready_at.get(donor, 0):
+			continue
 		if not _matches(rule.trigger,stamp,foe,airborne,dist):
 			continue
 		if not _apply(p,move,foe,rule):
 			continue
 		stamp.trophy_paid[id] = true
 		_ready_at[id] = now+roundi(rule.cooldown*Engine.physics_ticks_per_second)
+		_ready_at[donor] = _ready_at[id]
 
 func _matches(trigger: String, stamp: Dictionary, foe: Monster, airborne: bool, dist: float) -> bool:
 	match trigger:

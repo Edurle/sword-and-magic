@@ -580,3 +580,38 @@ Mirage Steps,蜃影流靴
 Every third skill to hit · replay at 52% power after 0.75s · 6s CD,每三次施放命中 · 延迟 0.75 秒以 52% 伤害重演命中段 · 冷却 6 秒
 First Reflection,初触者残镜
 Two different skills hit in 5s · replay at 55% power after 0.58s · 6s CD,5 秒内两种技能先后命中 · 延迟 0.58 秒以 55% 伤害重演命中段 · 冷却 6 秒
+Skill hit,技能命中
+Skill kill,技能击杀
+Hit an airborne foe,命中浮空敌人
+Hit two foes in one cast,同次施放命中两个敌人
+Hit at 300+ px,命中至少 300 像素外的目标
+Two skills hit in 5s,5 秒内两种技能命中
+Hit within 200 px,命中 200 像素内目标
+Every third cast that hits,每三次施放命中
+Leave a foe alive at ≤50% HP,命中后敌人存活且生命 ≤50%
+Block one physical hit for %ds,%d 秒内抵挡一次物理攻击
+Restore %d%% MP,恢复 %d%% MP
+Restore %d%% HP,恢复 %d%% HP
+Refund %d%% of skill cooldown,返还本技能 %d%% 冷却
+Double cooldown recovery inside dial for %ds,日晷持续 %d 秒，盘内冷却恢复翻倍
+Replay hit after %ss at %d%% power,延迟 %s 秒以 %d%% 伤害重演命中段
+Twin cuts after %ss,延迟 %s 秒斩击并回斩
+Advancing blasts,向前连爆
+Stationary blast,原地震爆
+Strike adjacent lanes,纵向夹击
+Homing strike,追踪轰击
+Arc to nearby foes,向附近敌人跳跃
+Wave back to origin,向出手位置回荡
+Pulse around you,环身震荡
+Pull inward,聚敌
+Launch foes,挑飞
+%ss cooldown,冷却 %s 秒
+Imprinted · %s,已刻印 · %s
+Select the same boss item again.,请重新选中原来的首领装备。
+Imprinting is unavailable.,刻印暂不可用。
+Unequip before extraction.,请先卸下装备再提取。
+Unlock all affixes before extraction.,请先解锁所有随机词条。
+Make room for Hunt Seals.,材料栏没有足够空间放狩猎纹章。
+Use collected powers for this slot.,请选择本部位已收录的刻印。
+This combination is already active.,当前装备已使用这组刻印。
+Insufficient gold to imprint.,改刻所需金币不足。
