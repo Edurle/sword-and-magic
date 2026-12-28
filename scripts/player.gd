@@ -246,6 +246,8 @@ var flow := CancelFlow.new()
 var aerial := AirCombat.new()
 ## 主动防御先收输入，再由 BattleSpace 按实际碰撞判定。
 var reversal := ActiveDefense.new()
+## 每次主动出手独用一份反制记录，不因武器或技能模板复用而串招。
+var counter := Counterplay.new()
 var _starter_move := ""
 ## 连按太快时只多留一个末段，避免第一段内的第三键吞掉第二段。
 var _third_button := ""
@@ -351,12 +353,14 @@ func _ready() -> void:
 	# 读条的技能(任务 70): 读完了才真的放出去, 被打断了就不放(见 _cast_skill)
 	cast_finished.connect(_on_cast_finished)
 	attack_started.connect(flow.begin)
+	attack_started.connect(counter.begin)
 	# 常驻来源的护盾(任务 81, 见 _kept_shields): 挨了一下才挂的那种等 hit_taken, 碎了的那一下当场开始冷却
 	hit_taken.connect(_on_hurt_shields)
 	shield_broken.connect(_on_shield_gone)
 
 func _physics_process(delta: float) -> void:
 	# 按键在每一帧的开头记下来: 顿帧里、攻击动作里下面的行为函数不跑, 连按的键不能丢
+	counter.tick(self,delta)
 	flow.validate(self)
 	aerial.validate(self)
 	if not reversal.input(self, delta):
@@ -1251,6 +1255,22 @@ func _apply_drive(will: float, extend: float, recover: float) -> float:
 			gain_special(amount)
 	return amount
 
+## 职业反击和打中破绽各自决定何时结算、发多少，共用相同的职业状态规则。
+func reward_counter(rule: Dictionary, element: AttackDef.Element) -> void:
+	if axe_rules() != null:
+		_apply_drive(rule.will, rule.extend, rule.recover)
+	elif sigil_rules() != null:
+		gain_sigil(int(AttackDef.Element.LIGHT if element == AttackDef.Element.NONE else element) - 1)
+	elif special_gauge() != null and special_gauge().overheat != null:
+		if is_overheated():
+			_overheat_left -= rule.vent
+			if _overheat_left <= 0.0:
+				_end_overheat()
+		else:
+			special = maxf(0.0, special - rule.cool)
+	else:
+		gain_special(rule.aim)
+
 ## 职业表里的虚弱配置。
 func _weaken() -> CharacterDB.Special.Weaken:
 	var b := _bloodthirst()
@@ -1398,6 +1418,8 @@ func _tick_special(delta: float) -> void:
 ## 没有特殊能力条的人物照样磨
 func _on_hit_landed(attacker: Entity, target: Entity, hitbox: Hitbox, damage: int) -> void:
 	if attacker == self:
+		if hitbox.def.returned:
+			return
 		flow.contact(self, target, hitbox.def, damage)
 		aerial.contact(self, target, hitbox.def, damage)
 		reversal.landed(self, target, hitbox, damage)
@@ -2279,6 +2301,7 @@ func reset(pos: Vector2) -> void:
 	_counter_strike = null
 	_clear_combat_input()
 	reversal.reset()
+	counter.clear()
 	_empty_special()
 	# 增益带着护盾的(任务 81): 增益清了它挂的那一份跟着收走(同 _tick_buffs 到点的做法; 常驻来源的照 _buffs_gone 的规矩)
 	var shielded: Array = []

@@ -38,6 +38,8 @@ func hit(p: Player, attacker: Entity, target: Entity, box: Hitbox, damage: int) 
 		_add("summon", damage, p.battle.combo.count)
 	elif box.def.riposte:
 		_add("riposte", damage, p.battle.combo.count)
+	elif box.def.returned:
+		_add("return", damage, p.battle.combo.count)
 	elif box.def.branch:
 		_add("branch", damage, p.battle.combo.count)
 	elif SkillDB.has(box.def.skill):
@@ -57,6 +59,7 @@ func ordered() -> Array:
 static func title(key: String) -> String:
 	match key:
 		"summon": return I18n.t("Summon hits")
+		"return": return I18n.t("Returned shot")
 		"branch": return I18n.t("Secondary hits")
 		"riposte": return I18n.t("Riposte")
 		"heavy": return I18n.t("Heavy attacks")

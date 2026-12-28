@@ -4,6 +4,7 @@ extends Control
 ## 手绘盾、断盾、钩爪与向外箭头。颜色之外也能区分，遮挡或失明期间不会揭示视野外的敌人。
 const INK := Color("201726")
 const MILK := Color("fff2cd")
+const OPENING := -1
 const APPROACH := 0.38
 var rows: Array[Dictionary] = []
 var _cam: Transform2D
@@ -48,6 +49,10 @@ func sync(p: Player, battle: BattleSpace) -> void:
 			if not rite.is_queued_for_deletion() and rite._next < rite._beats.size() and not rite.warnings().is_empty():
 				_add(_cam*m.global_position,AttackTell.Kind.LEAVE,"Move to safety",
 					rite._beats[rite._next]-rite._time,rite.progress(),rite._next,rite._beats.size(),true)
+		elif p.counter.windows.has(m) and screen.has_point(_cam*m.global_position):
+			var win: Dictionary = p.counter.windows[m]
+			_add(_cam*m.global_position,OPENING,win.key,win.left,win.left/win.total,0,1,false)
+			rows.back().bonus = win.bonus
 		elif m.tactics != null and m.tactics.squad != null:
 			_flank(m.tactics.squad,p)
 	for hazard in battle.hazards:
@@ -57,6 +62,8 @@ func sync(p: Player, battle: BattleSpace) -> void:
 		var eta := incoming(arrow,p)
 		if eta < INF:
 			var text := "Turn to guard" if p.facing == arrow.facing else "Guard shot"
+			if p.facing != arrow.facing and ShotClash.can_cut(arrow,p):
+				text = "Guard or cut"
 			_add(_cam*arrow.global_position,AttackTell.Kind.GUARD,text,eta,1.0-eta/APPROACH,0,1,true)
 	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.priority < b.priority)
 	if rows.size() > 2:
@@ -126,6 +133,8 @@ func _draw() -> void:
 	var first := Rect2()
 	for row in rows:
 		var label := I18n.t(row.text)
+		if row.type == OPENING:
+			label += "  +%d%%" % row.bonus
 		var extra := 39.0 if row.total > 1 else 0.0
 		var w := clampf(UiKit.font().get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+67+extra,135,240)
 		var center := Vector2(clampf(row.pos.x,w/2+10,size.x-w/2-10),clampf(row.pos.y+38,144,size.y-111))
@@ -133,6 +142,8 @@ func _draw() -> void:
 		rect = place(rect,first)
 		first = rect
 		var color := AttackTell.tint(row.type) if row.aimed or row.type == AttackTell.Kind.SHOT else Color("acc0bd")
+		if row.type == OPENING:
+			color = Color("ffcf71")
 		var soon: bool = row.aimed and row.left <= (SkillDB.defense_rules().get("parry",0.14) if row.type == AttackTell.Kind.GUARD else 0.1)
 		var edge := BattleTrim.bevel(rect,8)
 		draw_colored_polygon(edge, Color(INK,0.95))
@@ -152,6 +163,11 @@ func _draw() -> void:
 
 func _glyph(c: Vector2, type: int, color: Color) -> void:
 	match type:
+		OPENING:
+			for dir in [-1,1]:
+				var v := Vector2(dir,0)
+				draw_polyline(PackedVector2Array([c+v*3-Vector2(0,8),c+v*11,c+v*3+Vector2(0,8)]),color,2.5,true)
+			draw_line(c+Vector2(-5,11),c+Vector2(5,-11),color,3,true)
 		AttackTell.Kind.GUARD, AttackTell.Kind.BREAK:
 			var shield := PackedVector2Array([c+Vector2(0,-11),c+Vector2(10,-7),c+Vector2(8,5),c+Vector2(0,12),c+Vector2(-8,5),c+Vector2(-10,-7)])
 			draw_colored_polygon(shield,Color(color,0.24))

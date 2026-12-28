@@ -161,6 +161,7 @@ func _ready() -> void:
 	game.player.lifestealed.connect(_on_lifestealed)
 	game.player.countered.connect(_on_countered)
 	game.player.reversal.perfect.connect(_on_perfect)
+	game.player.counter.noted.connect(_on_counterplay)
 	game.player.drive_landed.connect(_on_drive_landed)
 	game.player.arts.feedback.connect(_on_gear_feedback)
 	game.player.arts.links.completed.connect(_on_gear_link)
@@ -236,6 +237,24 @@ func _on_fx_released(entity: Entity, def: AttackDef) -> void:
 	fx.follow_strike(entity, def)
 
 ## 精准防御没有伤害事件，成功的声音和命中闪光在这里单独播放。
+## 持续的破绽由 ThreatCue 标在脚边。截弹和追击结算只在接触点提示一次。
+func _on_counterplay(key: String, at: Vector2, _target: String, bonus: int, _ms: int) -> void:
+	var text := I18n.t(key)
+	if key == "Opening hit":
+		at.y -= 105
+		text += " +%d%%" % bonus
+	elif key in ["Shot cut","Shot returned"]:
+		FxDB.spawn(fx_layer,at,"glint")
+		Sound.play("impact_land",at)
+		at.y -= 48
+	else:
+		return
+	var view := game.camera.view_rect()
+	at.x = clampf(at.x,view.position.x+90,view.end.x-90)
+	var label := FloatingText.spawn(fx_layer,at,text,Color("ffda83"),20)
+	label.ribbon = true
+	label.z_index = 1
+
 func _on_perfect(block: bool) -> void:
 	var p := game.player
 	var at := p.global_position + Vector2(p.facing * 96, -140)

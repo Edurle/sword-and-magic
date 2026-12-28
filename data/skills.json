@@ -15,6 +15,7 @@
 		"finisher": {"frames": 7, "flash": 0.92, "sound": "impact_finish", "fx": "@final_hit", "kick": 7, "return_frames": 8}
 	},
 	"basic": {
+		"counter": {"precise": 0.18, "flinch": 0.30, "stagger": 0.50, "normal": 15, "bonus": 35, "brief": 1.1, "window": 1.6, "pause": 0.07, "will": 10, "extend": 0.4, "recover": 0.7, "aim": 12, "cool": 18, "vent": 0.8, "return_damage": 26, "return_speed": 1150, "return_range": 1000},
 		"defense": {"guard": 0.68, "parry": 0.14, "chip": 0.28, "step": 0.22, "evade": 0.16, "perfect": 0.1, "speed": 960, "cooldown": 0.88, "reply": 0.68, "pause": 0.075, "buffer": 0.14, "tech": 0.18, "roll": 0.25, "stand": 2.8, "will": 15, "extend": 0.65, "recover": 1.1, "aim": 18, "cool": 26, "vent": 1.1},
 		"aerial": {"buffer": 0.19, "boost": 475, "reach": 435, "depth": 55, "speed": 1770, "stop": 108, "duration": 0.18},
 		"styles": {

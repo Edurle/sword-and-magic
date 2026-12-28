@@ -12,6 +12,9 @@ extends RefCounted
 
 ## 这次判定实际触发连招的目标。穿透后排时不能沿用前一名目标的结果。
 var finishes: Dictionary = {}
+## 主动攻击共享的出手记录和本段逐目标的破绽结算。
+var action: Dictionary = {}
+var counters: Dictionary = {}
 var attacker: Entity
 var def: AttackDef
 ## 判定框挂在谁身上(它的位置 / 朝向 / 离地高度): 默认就是攻击者自己, 放出去的东西是它们自己(近身判定放出去之后不动)
@@ -36,6 +39,8 @@ var depth_miss_noted: Dictionary = {}
 
 func _init(owner_entity: Entity, attack: AttackDef, p_carrier: Node2D = null) -> void:
 	attacker = owner_entity
+	if attacker is Player and attacker.state == Entity.State.ATTACK and not attack.branch:
+		action = attacker.counter.action
 	def = attack
 	carrier = p_carrier if p_carrier != null else owner_entity
 
@@ -57,7 +62,8 @@ func is_crit(target: Entity) -> bool:
 func elements() -> Array[AttackDef.Element]:
 	var out: Array[AttackDef.Element] = []
 	AttackDef.add_elements(out, def.elements)
-	AttackDef.add_elements(out, attacker.attack_elements)
+	if not def.returned:
+		AttackDef.add_elements(out, attacker.attack_elements)
 	out.sort()
 	return out
 

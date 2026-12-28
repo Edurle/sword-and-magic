@@ -195,6 +195,10 @@ func erode_poise(source: Player, move: AttackDef, extra := 0) -> void:
 		knockback = Vector2.ZERO
 
 func reset(pos: Vector2) -> void:
+	if battle != null:
+		for e in battle.entities:
+			if e is Player:
+				e.counter.windows.erase(self)
 	motion.clear()
 	super(pos)
 	_wear_source = null

@@ -20,6 +20,8 @@ extends RefCounted
 ##                         poise 是每段削韧格数。近战技的 rage 可在渴战施放时替换范围、力道、内勾和特效。
 ##                         heavy 的 steady 为站稳 0.3 秒后的额外回复，charged 的 cost 在射出时扣除。
 ##             combo_hold  可选: 连击的一段动作播完之后, 多久之内再按攻击键还能接着打下一段(秒, >= 0); 不写是 0
+##             counter        主动打断。precise 精准命中提前量，flinch / stagger 硬直下限，normal / bonus 为追击加成百分比，
+##                            brief / window 为追击时间，职业回馈与击返弹的伤害、速度、射程独立配置。未配时不启用。
 ##             defense        可选。格挡时长 guard、正面弹反 parry、承伤比例 chip，滑步时长 step、避击 evade、精准 perfect。
 ##                            speed 是移动速度，cooldown 是防御共用冷却，reply 是反击窗口，pause 是精准顿帧。
 ##                            buffer / tech 为受身的落地前 / 后窗口，roll / stand 为翻身时长和独立冷却，时间统一按秒。
@@ -340,6 +342,7 @@ static var _recovery_cancel := true
 static var _confirm := {}
 static var _aerial := {}
 static var _defense := {}
+static var _counter := {}
 ## 冲刺 / 跑攻(basic.dash): 有没有、速度是移速的几倍、双击的两下最多隔几秒、冲刺时循环的动画、跑攻的一段(没有按攻速 / 普攻加成算过)
 static var _has_dash := false
 static var _dash_speed := DEFAULT_DASH_SPEED
@@ -400,6 +403,7 @@ static func _reset() -> void:
 	_recovery_cancel = true
 	_aerial = {}
 	_defense = {}
+	_counter = {}
 	_confirm = {}
 	_has_dash = false
 	_basic_dash = null
@@ -1125,7 +1129,7 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_basic_air = _default_step(DEFAULT_AIR_ANIM)
 		_parse_dash(null, frames)
 		return
-	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm", "aerial", "defense"], "basic")
+	_check_keys(v, ["combo_hold", "ground", "air", "dash", "recovery_cancel", "styles", "confirm", "aerial", "defense", "counter"], "basic")
 	_combo_hold = _number(v.get("combo_hold", 0.0), "basic.combo_hold", 0.0)
 	if _combo_hold < 0.0:
 		_combo_hold = 0.0
@@ -1135,6 +1139,8 @@ static func _parse_basic(v, frames: SpriteFrames) -> void:
 		_recovery_cancel = flag
 	else:
 		_fail("basic.recovery_cancel 只能是 true / false: '%s'" % str(flag))
+	if v.has("counter"):
+		_parse_counter(v.counter)
 	if v.has("defense"):
 		_parse_defense(v.defense)
 	if v.has("aerial"):
@@ -1178,6 +1184,22 @@ static func _bounded_numbers(raw: Variant, limits: Dictionary, where: String) ->
 			_fail(where + "." + key + " 须为范围内的正数")
 			return {}
 	return raw.duplicate()
+
+static func _parse_counter(raw: Variant) -> void:
+	_counter = _bounded_numbers(raw,{
+		"precise":0.35,"flinch":0.5,"stagger":0.8,"normal":60,"bonus":100,"brief":2.5,"window":3,
+		"pause":0.15,"will":40,"extend":2,"recover":3,"aim":50,"cool":70,"vent":3,
+		"return_damage":120,"return_speed":3000,"return_range":2000,
+	},"basic.counter")
+	var r := _counter
+	if not r.is_empty() and (r.bonus < r.normal or r.window < r.brief or r.stagger < r.flinch \
+			or r.normal != floorf(r.normal) or r.bonus != floorf(r.bonus) or r.return_damage != floorf(r.return_damage)):
+		_fail("basic.counter 精准收益不得低于普通收益，伤害和百分比需要整数")
+		_counter = {}
+
+static func counter_rules() -> Dictionary:
+	ensure_loaded()
+	return _counter
 
 static func _parse_defense(raw: Variant) -> void:
 	_defense = _bounded_numbers(raw, {

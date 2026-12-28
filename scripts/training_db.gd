@@ -20,7 +20,7 @@ static func config() -> Dictionary:
 			push_warning("TrainingDB: " + issue)
 	return _config
 
-static func lesson(key: String) -> AttackDef:
+static func lesson(key: String, shot := false) -> AttackDef:
 	var path := key.split("/")
 	if not MonsterDB.has(path[0]) or path.size() > 2:
 		return null
@@ -34,7 +34,11 @@ static func lesson(key: String) -> AttackDef:
 			if skill.display_name == path[1]:
 				action = skill.attack
 				break
-	if action == null or action.targeted or action.kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.FIELD]:
+	if action == null or action.targeted:
+		return null
+	if shot:
+		return action if action.kind == AttackDef.Kind.SHOT and not action.pierce and not action.returning and not action.branch else null
+	if action.kind not in [AttackDef.Kind.MELEE, AttackDef.Kind.FIELD]:
 		return null
 	for beat: AttackDef in action.segments:
 		if beat.kind != AttackDef.Kind.MELEE:
@@ -44,7 +48,7 @@ static func lesson(key: String) -> AttackDef:
 static func _parse(raw: Variant) -> void:
 	errors.clear()
 	_config = {}
-	var fields := ["stage","targets","formations","offset","endurance","respawn","drill"]
+	var fields := ["stage","targets","formations","offset","endurance","respawn","drill","intercept"]
 	if not raw is Dictionary or raw.size() != fields.size() or not raw.has_all(fields):
 		errors.append("训练参数缺少字段或存在未知项")
 		return
@@ -56,6 +60,8 @@ static func _parse(raw: Variant) -> void:
 			return
 	if raw.offset > 430 or raw.endurance > 100000000 or raw.respawn > 15:
 		errors.append("训练参数越界")
+	if not raw.intercept is String or lesson(raw.intercept,true) == null:
+		errors.append("截弹练习需要普通直射弹")
 	if not raw.drill is Array or raw.drill.is_empty() or raw.drill.size() > 12:
 		errors.append("读招练习需要一至十二招")
 	else:

@@ -1425,6 +1425,9 @@ func _hit_damage(hitbox: Hitbox, crit: bool, finish: bool) -> int:
 	# 先吃到减防，结算完再移除标记。额外倍率在减伤和暴击之前只乘一次。
 	if finish and hitbox.def.finish.bonus > 0:
 		damage = maxi(1, roundi(float(damage) * (1.0 + hitbox.def.finish.bonus / 100.0)))
+	# 目标身上的破绽只加给下一次直接命中。与同一段的其他受击者分开。
+	if hitbox.counters.has(self) and hitbox.counters[self].bonus > 0:
+		damage = maxi(1,roundi(damage*(1.0+hitbox.counters[self].bonus/100.0)))
 	# 伤害减免(任务 79): 自己的减免乘上去, 在背击 / 浮空的后面、暴击的前面(减免 0 的时候乘数是 1, 数不变)
 	damage = reduce_damage(damage)
 	# 暴击: 最后一步乘暴击伤害, 按打的人的算(它的暴击伤害加成), 不是自己的
@@ -1451,6 +1454,9 @@ func take_hit(attacker: Entity, hitbox: Hitbox, crit := false, pierce := false) 
 	var damage := _hit_damage(hitbox, crit, finish)
 	# 受击反应在扣盾之前判: 护盾还在的那一下(包括把它打碎的那一下)没有受击反应
 	var shielded := _unmoved_by(def, pierce) or (control_protected(attacker) and (def.down_time() > 0.0 or AilmentDB.controls(def.ailment.get("kind", ""))))
+	# 仅当前招式的霸体可被精准重击打断，不改变怪物配置或别的受击者。
+	if hitbox.counters.has(self) and hitbox.counters[self].key == "Armor interrupt":
+		shielded = false
 	# 正面格挡先减伤再扣护盾，保留元素效果和异常，阻止挑飞与硬直。
 	if self is Player and (self as Player).reversal.blocks(self, hitbox):
 		damage = (self as Player).reversal.mitigated(damage)

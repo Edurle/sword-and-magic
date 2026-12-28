@@ -117,7 +117,9 @@ func _fly_back() -> void:
 			_visual.set_facing(facing)
 		# 回程是新的判定段，重置命中、暴击、贯穿人数和音效记录。
 		var paid := _box.aim_paid
+		var action := _box.action
 		_box = Hitbox.new(caster, def, self)
+		_box.action = action
 		_box.aim_paid = paid  # 回程能再伤害，但整次施放只回一次凝神。
 		hitboxes[0] = _box
 	var offset := travelled - 2.0 * _turn if _back else travelled
@@ -147,7 +149,7 @@ func _draw() -> void:
 	if not draws_placeholder():
 		return
 	var c := def.fx_color
-	if def.spread > 0.0 or def.returning:
+	if def.spread > 0.0 or def.returning or def.returned:
 		# 脚点阴影与投影高度分开，飞行途中仍能看清所在纵深。
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.23) * def.fx_size)
 		draw_circle(Vector2.ZERO, 29.0, Color("2a1329", 0.42), true, -1.0, true)

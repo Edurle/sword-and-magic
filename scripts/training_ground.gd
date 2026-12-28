@@ -18,6 +18,7 @@ var formation := 0
 var active := false
 ## 读招练习只让第一名对手出手，每次起手后预备下一招，重置或重生后从头开始。
 var drill := false
+var volley := false
 var _lesson := 0
 var armor := false
 var durable := true
@@ -48,7 +49,8 @@ func restore_character() -> void:
 func _listen(enable: bool) -> void:
 	for pair: Array in [[p.attack_started, _attack], [p.skill_cast, _cast], [p.arts.triggered, _gear],
 			[p.battle.ailment_applied, _applied], [p.battle.monster_skill, _boss_move],
-			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition], [p.aerial.pursued, _pursued], [p.reversal.noted, _defended]]:
+			[p.battle.hit_motion, _motion], [p.flow.resolved, _transition], [p.aerial.pursued, _pursued], [p.reversal.noted, _defended],
+			[p.counter.noted, _counter_event]]:
 		var event: Signal = pair[0]
 		if enable:
 			event.connect(pair[1])
@@ -57,6 +59,9 @@ func _listen(enable: bool) -> void:
 
 func _transition(source: String, target: String, saved: float, mode: String) -> void:
 	report.journal.record("cancel", {"source": source, "target": target, "saved": roundi(saved * 1000.0), "mode": mode})
+
+func _counter_event(key: String, _at: Vector2, target: String, bonus: int, ms: int) -> void:
+	report.journal.record("counter", {"key":key,"target":target,"bonus":bonus,"ms":ms})
 
 func _defended(action: String) -> void:
 	var info := {"action":action}
@@ -215,8 +220,24 @@ func _spawn_target(i: int) -> void:
 	Room.scale_monster(m, p.level, null)
 	if durable:
 		m.max_hp = int(cfg.endurance)
-	m.ai_enabled = active and (not drill or i == 0)
-	if drill and m.ai_enabled:
+	m.position = _start_point() + Vector2(point[0], point[1])
+	m.facing = -1
+	# 练截弹时射手站在队尾，前排留下来承接击返。单靶拉开距离，墙边保留近身站位。
+	var lead: int = cfg.formations[formation].size()-1 if volley else 0
+	m.ai_enabled = active and (not (drill or volley) or i == lead)
+	if volley and m.ai_enabled:
+		m.skills.clear()
+		m._skill_cooldowns.clear()
+		m.attack = TrainingDB.lesson(cfg.intercept,true).copy_all()
+		m.attack_range = minf(715,m.attack.range)
+		m.keep_distance = m.attack_range*0.7
+		m.attack_cooldown = 1.3
+		m._cooldown = 0.8
+		m.position.y = _start_point().y
+		if formation != TrainingDB.WALL:
+			var back := maxf(m.position.x,_start_point().x+m.attack_range*0.82)
+			m.position.x = minf(back,room.arena.ground_rect().end.x-Arena.SIDE_INSET)
+	elif drill and m.ai_enabled:
 		_lesson = 0
 		m.keep_distance = 0.0
 		m.skills.clear()
@@ -226,8 +247,6 @@ func _spawn_target(i: int) -> void:
 		_prepare_lesson(m)
 		m.attack_started.connect(_next_lesson)
 	m.super_armor = armor
-	m.position = _start_point() + Vector2(point[0], point[1])
-	m.facing = -1
 	room.monsters[i] = m
 	room.world.add_child(m)
 	_respawn[i] = cfg.respawn

@@ -72,6 +72,8 @@ var air_aim := 0
 var necklace_cast: Dictionary = {}
 ## 衍生震波不参与项链与装备连携。原招同一施放的所有判定共用一次连携机会。
 var branch := false
+## 截下的飞行物由玩家击返，独立结算，不触发二次拦截。
+var returned := false
 var pull_to_owner := false
 var gear_cast: Dictionary = {}
 ## 原生首领附伤的开窗信息。只记来源和命中过的目标，联动追加段永远为空。

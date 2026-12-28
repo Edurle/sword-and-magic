@@ -2,7 +2,7 @@ extends "res://tests/harness.gd"
 ## 训练场测试通过城里的真实入口和正式存档链；命中和死亡仍走 BattleSpace / Monster。
 func _test_training_config() -> void:
 	var raw := TrainingDB.config().duplicate(true)
-	_check(TrainingDB.errors.is_empty() and raw.size() == 7 and raw.targets.size() == 6 and raw.drill.size() == 6, "TRAINING: six live opponents and stage load")
+	_check(TrainingDB.errors.is_empty() and raw.size() == 8 and raw.targets.size() == 6 and raw.drill.size() == 6, "TRAINING: six live opponents and stage load")
 	var invalid := 0
 	for patch: Dictionary in [{"offset": 0}, {"offset": 444}, {"targets": ["slime","slime"]}, {"targets": ["missing"]},
 			{"stage":"missing"}, {"respawn": -1}, {"respawn": 17}, {"endurance":1.5}, {"unused":1}, {"formations":[]}, {"extra":null}]:

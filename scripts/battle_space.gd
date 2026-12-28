@@ -35,6 +35,7 @@ extends Node
 ##   人物 / 怪物之间不卡位; 攻击只在纵向 / 横向 / 高度都够得着的时候命中(见上面"攻击命中"), 隔得远的即使在屏幕上重叠也不打。
 ##   持续区域不看高度: 受击圆碰到它的椭圆的目标都算(Hitbox.area)。
 ##   判定框都挂在放出去的东西身上(Hazard: 近身判定的 Strike / 飞行物 / 持续区域), 实体自己身上没有: 一段判定到了时刻由
+##     相向弹道先由 ShotClash 检查，截击只消耗真正相交的弹。
 ##     Entity._release 放一个出来, 按放出来的先后结算(_resolve_hits)。近身判定放出去之后不动(静止的弹幕), 地上的范围是放出它那一刻施放者脚底上的那一块
 ##
 ## entities / obstacles / hazards / breakables / traps 是登记表: 实体和障碍进入场景树时登记(Entity / Obstacle 自己调用), 离开场景树时注销;
@@ -364,10 +365,9 @@ func roll_hit(attacker: Entity, target: Entity) -> bool:
 ## 攻击命中规则。地城里有多个房间, 分格用的是判定框所在的那块场地(Hazard.arena)。
 ## 判定框都在放出去的东西身上, 按登记的先后结算: 谁的判定先放出来谁先
 func _resolve_hits() -> void:
+	ShotClash.resolve(self)
 	for h in hazards:
 		if not h.hitboxes.is_empty() and h.arena != null:
-			if h is Strike:
-				h.sync_contact()
 			_resolve(h.hitboxes, h.arena, h.freezes_caster)
 
 ## 结算一份判定框(boxes, 都在 arena 这块场地上)。每个判定框的攻击者是 Hitbox.attacker, 位置 / 朝向取 Hitbox.carrier。
@@ -445,7 +445,7 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				hits_taken += 1
 			# 属性自带的附加效果(任务 66, character.json 的 combat.element.effects): 人物这一边打出去的带属性攻击都自带; 怪物这一边(怪 / 小弟)的招写了
 			# element_effects 的才自带(任务 77)——真表里的招没写, 异常状态照旧写在判定段上
-			var innate := attacker.team == Entity.Team.PLAYER or hitbox.def.element_effects
+			var innate := (attacker.team == Entity.Team.PLAYER and not hitbox.def.returned) or hitbox.def.element_effects
 			var elements: Array[AttackDef.Element] = []   # 带几种属性的(任务 82: 技能自己的几种 / 并上了属性攻击)每一种的附加效果都掷
 			if innate:
 				elements = hitbox.elements()
@@ -481,9 +481,11 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			var reaction := {}
 			if not hitbox.def.reaction.is_empty() and attacker is Player and target is Monster:
 				reaction = attacker.arts.ailments.before_hit(attacker,hitbox.def,target)
+			if attacker is Player and target is Monster:
+				attacker.counter.prepare(attacker,target,hitbox,shield)
 			var link_poise := 0
 			var damage := target.take_hit(attacker, hitbox, crit, pierce)
-			if damage > 0 and shield < 0 and attacker is Player and target is Monster:
+			if damage > 0 and shield < 0 and attacker is Player and target is Monster and not hitbox.def.returned:
 				if hitbox.def.kind == AttackDef.Kind.MELEE:
 					axe_contact = true
 				link_poise = attacker.arts.gear_hit(attacker, hitbox.def, target, was_airborne, broken)
@@ -504,6 +506,11 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 			elif damage > 0 and shield < 0 and hitbox.def.poise > 0 and attacker is Player and target is Monster:
 				# 破盾的那次也挡削韧；打破韧性的这一斧不能同时吃到自己的处决。
 				target.erode_poise(attacker, hitbox.def, link_poise)
+			if attacker is Player and target is Monster:
+				if hitbox.def.returned and shield < 0 and damage > 0:
+					attacker.counter.returned(attacker,target)
+				else:
+					attacker.counter.resolve(attacker,target,hitbox,damage)
 			hit_landed.emit(attacker, target, hitbox, damage)
 			if damage > 0 and shield < 0 and not hitbox.def.reaction.is_empty() and attacker is Player and target is Monster:
 				attacker.arts.ailments.landed(attacker,hitbox.def,target,reaction)

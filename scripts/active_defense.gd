@@ -258,17 +258,4 @@ func landed(p: Player, target: Entity, box: Hitbox, damage: int) -> void:
 	if _landed or _move == null or box.def != _move or damage <= 0 or not target is Monster or target.team == p.team:
 		return
 	_landed = true
-	var rule := SkillDB.defense_rules()
-	if p.axe_rules() != null:
-		p._apply_drive(rule.will, rule.extend, rule.recover)
-	elif p.sigil_rules() != null:
-		p.gain_sigil(int(_element) - 1)
-	elif p.special_gauge() != null and p.special_gauge().overheat != null:
-		if p.is_overheated():
-			p._overheat_left -= rule.vent
-			if p._overheat_left <= 0.0:
-				p._end_overheat()
-		else:
-			p.special = maxf(0.0, p.special - rule.cool)
-	else:
-		p.gain_special(rule.aim)
+	p.reward_counter(SkillDB.defense_rules(),_element)

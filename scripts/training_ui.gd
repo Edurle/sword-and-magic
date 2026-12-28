@@ -150,6 +150,13 @@ func _refresh_cancel() -> void:
 		return
 	if hall.active and d.enabled(p):
 		_summary.text = ActiveDefense.help()
+		if hall.volley:
+			_summary.text = I18n.f("[%s] Cut  ·  Heavy to return", [SkillDB.action_key("attack")])
+		elif hall.drill and not SkillDB.counter_rules().is_empty():
+			_summary.text = I18n.f("Interrupt in the last %s ms", [roundi(SkillDB.counter_rules().precise*1000)])
+		if not p.counter.windows.is_empty():
+			_summary.text = I18n.t("Opening · Strike again!")
+			_summary.modulate = GOLD
 	if p.is_airborne() and p.aerial.enabled(p) and not p.is_disabled() and not p.input_locked and not p.is_dead():
 		if p.attack_def != null and p.state == Entity.State.ATTACK and p.attack_def.plunge:
 			_summary.text = I18n.t("Dive")
@@ -271,10 +278,10 @@ func _formations() -> Array:
 	return [I18n.t("Single foe"), I18n.t("Row of 3"), I18n.t("Staggered 3"), I18n.t("Group of 5"), I18n.t("Wall drill"), I18n.t("Collision drill")]
 
 func _modes() -> Array:
-	return [I18n.t("Stand still"), I18n.t("Fight back"), I18n.t("Read attacks")]
+	return [I18n.t("Stand still"), I18n.t("Fight back"), I18n.t("Read attacks"), I18n.t("Intercept shots")]
 
 func _behavior() -> int:
-	return 2 if hall.drill else int(hall.active)
+	return 3 if hall.volley else (2 if hall.drill else int(hall.active))
 
 func _settings() -> void:
 	if not hall.boss_id.is_empty():
@@ -291,7 +298,9 @@ func _settings() -> void:
 	_choices(351, I18n.t("Target HP"), [I18n.t("Normal HP"), I18n.f("%s HP", [I18n.num(hall.cfg.endurance)])], int(hall.durable), "durable")
 	_line(413)
 	var hint := I18n.f("Lv.%s foes respawn in %ss. Changes restart practice. No loot or XP.", [I18n.num(hall.p.level), I18n.num(hall.cfg.respawn, 1)])
-	if hall.drill:
+	if hall.volley:
+		hint = I18n.t("Strike to cut. Heavy blows return shots. Try a row of three to hit the front foe with a rear shot.")
+	elif hall.drill:
 		hint = I18n.t("First foe cycles through guard / delay / chain / break / grab / zone. Others stand still.")
 	elif not hall.armor and hall.formation == TrainingDB.WALL:
 		hint = I18n.t("Launch the downed foe once. Heavy blows bounce off the wall.")
@@ -323,6 +332,7 @@ func _set_choice(key: String, i: int) -> void:
 			return
 		hall.active = i != 0
 		hall.drill = i == 2
+		hall.volley = i == 3
 	elif int(hall.get(key)) == i:
 		return
 	elif key in ["formation", "target"]:
@@ -679,7 +689,7 @@ func _seek(event: InputEvent, axis: Control, rows: Array[Dictionary]) -> void:
 
 func _ink(kind: String) -> Color:
 	match kind:
-		"defense": return Color("ffdd85")
+		"defense", "counter": return Color("ffdd85")
 		"air": return Color("82caff")
 		"cancel": return Color("ffcc79")
 		"motion": return Color("ffb682")
