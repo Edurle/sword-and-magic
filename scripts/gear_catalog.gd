@@ -43,6 +43,10 @@ func prepare(host: Game) -> void:
 		_labels[id] = I18n.t(KINDS[kind]) if _index.has(id) else I18n.t("Other sources")
 		_terms[id] = " ".join([I18n.t(def.display_name), def.display_name, I18n.t(ItemDB.slot_name(def.slot)),
 			I18n.t(ItemDB.rarity_name(def.rarity)), _labels[id], " ".join(CatalogInfo.effects(def)), ArtText.search_terms(def, job), EpicMarks.title(def), EpicMarks.describe(def, EpicMarks.bounds(def).y)]).to_lower()
+		if WhiteSockets.accepts(def):
+			_terms[id] += " " + I18n.t("Runewords").to_lower()
+			for word: String in game.player.inventory.words:
+				_terms[id] += " " + RuneWords.title(word).to_lower()
 	_items.sort_custom(_order)
 
 func _order(a: ItemDef, b: ItemDef) -> bool:
@@ -157,6 +161,15 @@ func notes(tab: int) -> Array[String]:
 			lines.push_front(I18n.t("Fixed affixes  ·  Only the two supporting values can be reforged."))
 			lines.push_front(EpicMarks.describe(item, EpicMarks.bounds(item).y))
 			lines.push_front(I18n.f("Exclusive · %s  [%s]", [EpicMarks.title(item), EpicMarks.range_text(item)]) + "  ·  " + I18n.t("Max roll"))
+			return lines
+		if WhiteSockets.accepts(item):
+			var known := game.player.inventory.words
+			lines.clear()
+			lines.append(I18n.f("Runewords found  ·  %d / %d", [known.size(), RuneWords.ids().size()]))
+			lines.append(I18n.t("Read clues at the socket workshop. Use every socket from left to right."))
+			for id: String in known:
+				lines.append(I18n.f("%d sockets", [RuneWords.order(id).size()]) + " · " + RuneWords.title(id) + "  " + RuneWords.description(id))
+			lines.append_array(CatalogInfo.roll_notes(item, _job))
 			return lines
 		if GearDB.variable(item):
 			return CatalogInfo.roll_notes(item, _job) + lines

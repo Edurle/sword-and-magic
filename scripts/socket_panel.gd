@@ -2,6 +2,7 @@ class_name SocketPanel
 extends ColorRect
 ## 背包里的白装镶嵌浮层。选孔、点材料可查看新旧属性，确认前不改背包。
 ## 当前装备由格子与对象共同标识；整理、出售或换装导致目标变化时自动关闭。
+## 底栏展示已生效、即将发现或被替换的符文之语。手册的谜面可带回工坊，确认前不揭示未知效果。
 signal closed
 
 const GOLD := WardrobeTrim.GOLD
@@ -11,7 +12,7 @@ const MUTED := WardrobeTrim.MUTED
 const EDGE := WardrobeTrim.EDGE
 const GOOD := Color("96e4bb")
 const BAD := Color("ffab97")
-const CARD := Vector2(836, 534)
+const CARD := Vector2(836, 610)
 var _inv: Inventory
 var _ref: Inventory.Ref
 var _piece: ItemStack
@@ -24,6 +25,13 @@ var _apply: Button
 var _recover: Button
 var _close: Button
 var _hint := ""
+var _book := RuneWordBook.new()
+var _book_button: Button
+var _notice := ""
+var _note := UiKit.label("", TEXT, 14)
+var _accent := GOLD
+var _pinned := ""
+var _discovered := ""
 
 func _init() -> void:
 	hide()
@@ -49,6 +57,21 @@ func _ready() -> void:
 	_recover = _button(Rect2(27, 462, 202, 41), recover_material)
 	_apply = _button(Rect2(242, 462, 205, 41), apply_selection)
 	_apply.add_theme_color_override("font_color", LIGHT)
+	_book_button = _button(Rect2(616, 538, 191, 43), open_book)
+	_book_button.add_theme_color_override("font_color", LIGHT)
+	_note.position = Vector2(70, 551)
+	_note.size = Vector2(533, 42)
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.add_child(_note)
+	add_child(_book)
+	_book.size = CARD
+	_book.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	_book.changed.connect(sync)
+	_book.go_back.connect(back_to_workshop)
+	_book.try_clue.connect(_pin_clue)
+	_book.copy_word.connect(recreate)
 
 func _button(bounds: Rect2, action: Callable, custom := false) -> Button:
 	var b := UiKit.button("")
@@ -70,6 +93,9 @@ func open(inv: Inventory, ref: Inventory.Ref) -> void:
 	_inv = inv
 	_ref = ref
 	_piece = piece
+	_pinned = ""
+	_book.hide()
+	_card.show()
 	show()
 	select_hole(maxi(0, _piece.sockets.find("")))
 
@@ -77,14 +103,54 @@ func close() -> void:
 	if not visible:
 		return
 	hide()
+	_book.hide()
 	_inv = null
 	_ref = null
 	_piece = null
 	closed.emit()
 
+func cancel() -> void:
+	if _book.visible:
+		back_to_workshop()
+	else:
+		close()
+
+func open_book(id := "") -> void:
+	if not visible or RuneWords.ids().is_empty():
+		return
+	if id == "":
+		id = RuneWords.on_piece(_piece)
+		if id == "":
+			id = _pinned
+	_card.hide()
+	_book.open(id, _piece.sockets.size())
+	sync()
+
+func back_to_workshop() -> void:
+	_book.hide()
+	_card.show()
+	sync()
+
+func _pin_clue() -> void:
+	_pinned = _book.selected
+	_material = ""
+	_discovered = ""
+	back_to_workshop()
+
+func recreate() -> void:
+	if not visible or not _book.visible or not _book.known:
+		return
+	if RuneWords.recreate(_inv, _ref, _piece, _book.selected) and visible:
+		_pinned = ""
+		select_hole(0)
+		back_to_workshop()
+	else:
+		sync()
+
 func select_hole(index: int) -> void:
 	if not visible or index < 0 or index >= _piece.sockets.size():
 		return
+	_discovered = ""
 	_index = index
 	_material = ""
 	sync()
@@ -92,15 +158,25 @@ func select_hole(index: int) -> void:
 func select_material(id: String) -> void:
 	if not visible or not _choices.has(id):
 		return
+	_discovered = ""
 	_material = "" if id == _material else id
 	sync()
 
 func apply_selection() -> void:
-	if visible and _material != "" and WhiteSockets.change(_inv, _ref, _piece, _index, _material) and visible:
+	if not visible or _material == "":
+		return
+	var before := _inv.words.duplicate()
+	if WhiteSockets.change(_inv, _ref, _piece, _index, _material) and visible:
 		var next := _piece.sockets.find("", _index + 1)
 		if next < 0:
 			next = _piece.sockets.find("")
 		select_hole(next if next >= 0 else _index)
+		var word := RuneWords.on_piece(_piece)
+		if word != "" and word in _inv.words and word not in before:
+			_discovered = word
+			if word == _pinned:
+				_pinned = ""
+			sync()
 	else:
 		sync()
 
@@ -114,6 +190,9 @@ func sync() -> void:
 		return
 	if _inv.stack_at(_ref) != _piece or not WhiteSockets.can_open(_piece) or _index >= _piece.sockets.size():
 		close()
+		return
+	if _book.visible:
+		_book.sync(_inv, _ref, _piece)
 		return
 	var n := _piece.sockets.size()
 	for i in _holes.size():
@@ -130,7 +209,55 @@ func sync() -> void:
 	_recover.disabled = recover_issue != ""
 	_hint = WhiteSockets.problem(_inv, _ref, _piece, _index, _material) if _material != "" else ("" if empty else recover_issue)
 	_apply.disabled = _material == "" or _hint != ""
+	_update_notice()
 	_card.queue_redraw()
+
+## 本页不从配方中推断缺少的材料。只能知道整件是否即将形成一种新排列。
+func _update_notice() -> void:
+	var count := RuneWords.ids().size()
+	_book_button.text = I18n.f("Rune words  ·  %d/%d", [_inv.words.size(), count])
+	_book_button.disabled = count == 0
+	var current := RuneWords.on_piece(_piece)
+	var proposed := _piece.sockets.duplicate()
+	if _material != "":
+		proposed[_index] = _material
+	var word := RuneWords.match_id(proposed)
+	_accent = GOLD
+	if current != "" and current != word:
+		_accent = BAD
+		_notice = I18n.f("Will deactivate  ·  %s", [RuneWords.title(current)])
+		if word != "" and word in _inv.words:
+			_note.text = I18n.f("Will activate  ·  %s", [RuneWords.title(word)])
+		elif word != "":
+			_note.text = I18n.t("Confirm to discover a new rune word.")
+		else:
+			_note.text = I18n.t("The word stays in your book. Restore its order to reactivate it.")
+	elif word != "" and word not in _inv.words:
+		_notice = I18n.t("A hidden word awaits")
+		_note.text = I18n.t("Confirm to discover a new rune word.")
+	elif word != "":
+		_accent = GOOD
+		var title := RuneWords.title(word)
+		if _piece.is_broken():
+			_notice = I18n.f("Dormant until repaired  ·  %s", [title])
+			_accent = MUTED
+		elif word == _discovered:
+			_notice = I18n.f("New rune word discovered  ·  %s", [title])
+			_accent = LIGHT
+		elif word != current:
+			_notice = I18n.f("Will activate  ·  %s", [title])
+		else:
+			_notice = I18n.f("Active  ·  %s", [title])
+		_note.text = RuneWords.description(word)
+		if _pinned != "" and word == current and _material == "" and _discovered == "":
+			_notice += "    ·    " + I18n.f("Pinned clue  ·  %s", [RuneWords.title(_pinned)])
+			_note.text = RuneWords.clue(_pinned)
+	elif _pinned != "":
+		_notice = I18n.f("Pinned clue  ·  %s", [RuneWords.title(_pinned)])
+		_note.text = RuneWords.clue(_pinned)
+	else:
+		_notice = I18n.t("Hidden in the order")
+		_note.text = I18n.t("Open Rune words for clues. Fill every socket in the right order to reveal an effect.")
 
 func _icon(c: Control, def: ItemDef, bounds: Rect2) -> void:
 	var tex := RealmArt.item_icon(def)
@@ -178,7 +305,15 @@ func _draw_card() -> void:
 	var proposed := holes.duplicate()
 	if _material != "":
 		proposed[_index] = _material
-	WardrobeTrim._draw_frame(_card, 474)
+	WardrobeTrim._draw_frame(_card, 0)
+	_card.draw_line(Vector2(474, 12), Vector2(474, 505), EDGE)
+	UiKit.draw_compass(_card, Vector2(474, 48), 8, GOLD)
+	var strip := BattleTrim.bevel(Rect2(19, 520, 798, 77), 9)
+	_card.draw_colored_polygon(strip, Color(_accent, 0.085))
+	BattleTrim.line(_card, strip, Color(_accent, 0.48))
+	UiKit.draw_compass(_card, Vector2(43, 558), 16, _accent)
+	UiKit.draw_compass(_card, Vector2(43, 558), 6, WardrobeTrim.SHADE)
+	_text(70, 527, 533, _notice, 16, _accent)
 	_text(25, 13, 192, I18n.t("Socket workshop"), 19, LIGHT)
 	_icon(_card, _piece.def, Rect2(221, 8, 36, 36))
 	_text(266, 13, 197, _piece.prefix() + I18n.t(_piece.def.display_name), 16, TEXT)

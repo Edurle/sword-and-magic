@@ -905,7 +905,11 @@ static func sample(def: ItemDef) -> ItemStack:
 
 static func rolled_name(stack: ItemStack) -> String:
 	ensure_loaded()
-	return _variation.title(stack) if stack != null and stack.def != null else ""
+	if stack == null or stack.def == null:
+		return ""
+	var id := RuneWords.on_piece(stack)
+	var base := _variation.title(stack)
+	return base if id.is_empty() else base + " · " + RuneWords.title(id)
 
 static func affix_modifier(key: String) -> String:
 	ensure_loaded()

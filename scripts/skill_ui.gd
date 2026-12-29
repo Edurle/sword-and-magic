@@ -874,20 +874,42 @@ func _pact_rows(def: SkillDef) -> void:
 		if PactAffixes.life(stats,def,player.max_hp) > 0:
 			names.append(ItemDB.stat_name("pact_life"))
 		_row(" + ".join(names), "+%d%%" % bonus, PactText.TINT)
-	var scatter := PactSplit.preview(player,def)
-	if scatter != "":
-		var key := "pact_split"
-		_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
-		_row(I18n.t("Cast power"), scatter, UiKit.KEY)
-	elif bonus > 0:
+	if bonus > 0 or stats.has("pact_split") or WordMotion.equipped(stats):
 		var plan := StarText.project(player,def,player.stars.form_for(def.id),player.stars.mods(stats))
-		_row(I18n.t("Cast power"), StarText.hits(plan.motion), UiKit.KEY)
+		if plan.split:
+			var key := "pact_split"
+			_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
+		for id: String in plan.words:
+			_row(RuneWords.title(id), _word_effect(id,plan.words[id]), UiKit.KEY if plan.words[id] else UiKit.HINT)
+		if plan.split or bonus > 0 or plan.words.has("cleave") or plan.words.has("crush") or plan.words.get("fork",false):
+			_row(I18n.t("Cast power"), StarText.hits(plan.motion), UiKit.KEY)
 	if PactAffixes.steady(player) > 0:
 		for hit: Dictionary in def.hits:
 			if hit.kind in [AttackDef.Kind.MELEE,AttackDef.Kind.SHOT]:
 				var key := "pact_steady"
 				_row(ItemDB.stat_name(key), PactText.effect(key, I18n.num(stats[key])), PactText.TINT)
 				break
+
+## 展示实际生效的词条。已有扇射或无限贯穿时，明确提示这个技能不再叠加。
+func _word_effect(id: String, active: bool) -> String:
+	var power := RuneWords.power(player.stat_bonuses,id)
+	match id:
+		"cleave":
+			return I18n.f("Reach +%d%%  ·  Power −%d%%",[power,RuneWords.param(id,"loss")])
+		"pierce":
+			return I18n.f("Pierce +%d targets",[power]) if active else I18n.t("Already pierces all  ·  No effect")
+		"fork":
+			return I18n.f("Three lanes at %d%%",[power]) if active else I18n.t("Already fanned  ·  No effect")
+		"ripple":
+			return I18n.f("Extra pulses +%d",[power])
+		"vortex":
+			return I18n.f("Radius +%d%%  ·  Pull +%d",[power,RuneWords.param(id,"pull")])
+		"crush":
+			var line := I18n.f("Last hit +%d%%  ·  Push −%d%%",[power,RuneWords.param(id,"loss")])
+			if player.axe_rules() != null:
+				line += "\n"+I18n.f("Poise +%d",[RuneWords.param(id,"poise")])
+			return line
+	return ""
 
 func _row(label: String, text: String, color: Color) -> void:
 	UiKit.label(label, UiKit.HINT, 13, _tt_rows)

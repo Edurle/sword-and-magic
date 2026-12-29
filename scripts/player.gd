@@ -259,6 +259,7 @@ var affix_strike := AffixStrike.new()
 var surge_dodge := SurgeDodge.new()
 var surge_chain := SurgeChain.new()
 var epic_marks := EpicMarks.new()
+var word_strike := WordStrike.new()
 ## 通用项链与职业战技分别判定，只认本次施放首次有效命中。
 var necklace := Necklace.new()
 var _drive_values: Dictionary = {}
@@ -401,6 +402,7 @@ func _physics_process(delta: float) -> void:
 	affix_strike.advance(self, delta)
 	surge_dodge.advance(self,delta)
 	surge_chain.advance(self,delta)
+	word_strike.advance(self,delta)
 	flow.validate(self)
 	aerial.validate(self)
 	if not reversal.input(self, delta):
@@ -1015,6 +1017,7 @@ func _cast_skill(def: SkillDef, force := false, by_command := false) -> bool:
 		if form != "" and not StarMotion.rules().is_empty():
 			GemImpact.apply(motion,stars.bond())
 		PactSplit.apply(self, motion)
+		WordMotion.apply(self, motion)
 		if SurgeArea.apply(self, motion):
 			note_surge("surge_area",def.id)
 		WeaponRunes.mark(motion,rule,special_cost)
@@ -2544,6 +2547,7 @@ func reset(pos: Vector2) -> void:
 	surge_dodge.clear()
 	surge_chain.clear()
 	epic_marks.clear()
+	word_strike.clear()
 	aerial.reset()
 	necklace.clear_links()
 	_axe_tap = null

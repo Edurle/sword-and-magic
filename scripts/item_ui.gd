@@ -174,7 +174,7 @@ func _on_gold_changed(_delta: int) -> void:
 # ---------------------------------------------------------------- 输入
 func _input(event: InputEvent) -> void:
 	if _socket_panel.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory")):
-		_socket_panel.close()
+		_socket_panel.cancel()
 		get_viewport().set_input_as_handled()
 		return
 	# 提示框和手里的物品跟着鼠标走: 记下最近一次鼠标事件的位置
@@ -693,6 +693,13 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		var socket_lines := WhiteSockets.lines(stack)
 		for i in socket_lines.size():
 			UiKit.label(socket_lines[i], UiKit.KEY if i == 0 else UiKit.AFFIX, 13, _tt_affix)
+		var word := RuneWords.on_piece(stack)
+		if not word.is_empty():
+			var heading := I18n.t("Runeword  ·  Duplicates do not stack")
+			UiKit.label(heading, UiKit.KEY, 13, _tt_affix)
+			var effect := UiKit.label(RuneWords.description(word), UiKit.TEXT, 13, _tt_affix)
+			effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			effect.custom_minimum_size.x = 265
 		var font_size := 13 if GearDB.variable(def) else 14
 		for line in stack.affixes:
 			var text := GearDB.affix_caption(line, def, player.class_id if player != null else "", stack.legacy_roll)

@@ -26,6 +26,7 @@ extends RefCounted
 ##     修好要花钱(repair / repair_all)
 ##   - 强化: enhance(成了 +1, 失败按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花); 可以用保护券(任务 84: 会碎的那一步用着券就按"用券"的写法算,
 ##     成了不消耗、失败了才用掉一张); 打了红字的装备(增幅书给的, 见 give_amplify / Player.use_amplify_book)走增幅的那一套表, 加成多一样红字
+##   - 白装符文之语按单件的完整孔序生效，同名取一次；words 只记录该角色已解开的配方。
 ##   - 已镶材料的白装禁止分解和可能碎装的强化。取下材料后恢复。白装孔序与史诗印记一并计入穿戴和比较。
 ##   - 分解: disassemble(按稀有度拆成材料; 放不下最多次数就不拆)
 ##   - 随机词条(任务 85, DNF 的魔法封印): 怪物掉的随机装备按稀有度带几条(DropDB.roll_gear), 属性并进 stat_totals;
@@ -123,6 +124,8 @@ var gold := 0
 var buyback: Dictionary = {}
 ## 当前角色在铁匠铺提取过的首领装备 id。每种只收录一次。
 var imprints: Dictionary = {}
+## 本角色发现的白装符文之语，按首次发现次序保存，不直接提供属性。
+var words: Array[String] = []
 
 func _init() -> void:
 	for t in ItemDB.tabs():
@@ -287,6 +290,7 @@ func add_stack(stack: ItemStack) -> int:
 		left -= n
 	var taken := start - left
 	if taken > 0:
+		RuneWords.discover(self,stack)
 		changed.emit()
 	return taken
 
@@ -442,6 +446,8 @@ func to_save() -> Dictionary:
 	for s in quick:
 		bar.append(null if s == null else s.to_save())
 	var out := {"gold": gold, "bag": pages, "equipped": worn, "quick": bar, "buyback": buyback.duplicate(true), "expanded": open_rows}
+	if not words.is_empty():
+		out.words = words.duplicate()
 	if not imprints.is_empty():
 		out.imprints = imprints.keys()
 	return out
@@ -449,6 +455,10 @@ func to_save() -> Dictionary:
 ## 把存档里的那一段套上来(SaveDB 已经校验过: 道具都在, 放的页 / 部位 / 类型都对, 锁着的格子里没有东西)。什么都不发:
 ## 开局套完了由 Player 统一刷新能力
 func apply_save(data: Dictionary) -> void:
+	words.clear()
+	for id: Variant in data.get("words", []):
+		if id is String and id in RuneWords.ids() and id not in words:
+			words.append(id)
 	imprints.clear()
 	for id in data.get("imprints", []):
 		imprints[id] = true
@@ -466,6 +476,9 @@ func apply_save(data: Dictionary) -> void:
 	for i in quick.size():
 		quick[i] = ItemStack.from_save(bar[i]) if i < bar.size() and bar[i] != null else null
 	buyback = (data.get("buyback", {}) as Dictionary).duplicate(true)
+	# 旧存档可能在系统开放前已经拼好。仅认领角色实际持有的成品。
+	for ref in equipment_refs():
+		RuneWords.discover(self,stack_at(ref))
 	_cooldowns.clear()
 
 # ---------------------------------------------------------------- 金币 / 买卖
@@ -655,6 +668,7 @@ static func _totals_for(gear: Dictionary) -> Dictionary:
 		_add_stats(totals, s.amplify_stats())   # 红字(任务 84): 增幅的装备多出来的那一样四维
 		_add_stats(totals, s.affix_stats())   # 随机词条(任务 85)
 		_add_stats(totals, WhiteSockets.stats(s))
+		_add_stats(totals, RuneWords.stats(s))
 		_add_stats(totals, EpicMarks.stats(s))
 	# 换装比较和人物实战都使用封顶后的秘技，溢出部分不能虚报提升。
 	for key: String in totals:
@@ -684,7 +698,7 @@ static func _sets_for(gear: Dictionary) -> Dictionary:
 
 static func _add_stats(totals: Dictionary, add: Dictionary) -> void:
 	for key in add:
-		if key in PactAffixes.KEYS or key in SurgeRules.KEYS:
+		if key in PactAffixes.KEYS or key in SurgeRules.KEYS or key.begins_with(RuneWords.PREFIX):
 			totals[key] = maxf(float(totals.get(key, 0.0)), float(add[key]))
 		else:
 			totals[key] = float(totals.get(key, 0.0)) + float(add[key])

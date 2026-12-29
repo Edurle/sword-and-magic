@@ -174,6 +174,7 @@ static func change(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, index: 
 	if old != "":
 		inv._add_quiet(ItemDB.item(old), 1)
 	piece.sockets[index] = id
+	RuneWords.discover(inv,piece)
 	inv.changed.emit()
 	return true
 

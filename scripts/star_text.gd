@@ -2,7 +2,7 @@ class_name StarText
 extends RefCounted
 ## 已学技能按装备加级后的实战等级和手动施放倍率试算。未学技能仍预览原始 1 级。
 ## 星盘和技能提示共用文案。预览只构造一份新的攻击实例，不花资源、不写装备触发器。
-## 实战与试算都在原技能、星盘、符文和职业分段之后应用散射，split 只标识实际改型的技能。
+## 实战与试算都在原技能、星盘、符文和职业分段之后应用散射、符文之语、背水。words 里保留未生效的冲突提示。
 const TERMS := {"flat":"Per hit +%d","power":"Power +%d%%","stun":"Stagger +%d ms","poise":"Poise +%d","afflict":"Shock %d%%"}
 
 static func stats(values: Dictionary) -> PackedStringArray:
@@ -73,9 +73,13 @@ static func project(p: Player, def: SkillDef, form: String, values: Dictionary, 
 	var motion := SkillDB.attack(def,maxi(1,p.skills.effective_rank(def.id)),p.cast_damage_scale(def),p._speed_of(def,rune_override),p.sigil_mix(),p.is_bloodthirsty())
 	p.arts.apply(motion,p.is_bloodthirsty())
 	p.arts.preview(motion)
-	# 空中俯射自带扇面。只读空战条件，不调用会清空速度和滞空时间的 prepare。
-	if def.air_form.has("fan") and p.is_airborne() and p.aerial.enabled(p) and BowRelics.air_allowed(p,def):
-		motion.spread = def.air_form.fan
+	# 空中俯射自带扇面或穿透上限。只读空战条件，不调用会清空速度和滞空时间的 prepare。
+	if not def.air_form.is_empty() and p.is_airborne() and p.aerial.enabled(p) and BowRelics.air_allowed(p,def):
+		if def.air_form.has("fan"):
+			motion.spread = def.air_form.fan
+		elif def.air_form.has("pierce"):
+			motion.pierce = true
+			motion.shot_targets = int(def.air_form.pierce)
 	var chart := p.stars if projected == null else projected
 	var before := hits(motion)
 	StarMotion.drift(motion,chart.rule("drift"))
@@ -90,9 +94,10 @@ static func project(p: Player, def: SkillDef, form: String, values: Dictionary, 
 	if form != "" and not StarMotion.rules().is_empty():
 		GemImpact.apply(motion,chart.bond())
 	var split := PactSplit.apply(p,motion)
+	var words := WordMotion.apply(p,motion,false)
 	# 试算背水使用候选星盘、符文的生命费用，和实战同样在弹道改型后扩展各段纵深。
 	var area := SurgeArea.apply(p,motion,def,rune_override,chart)
-	return {"base":before,"motion":motion,"split":split,"area":area}
+	return {"base":before,"motion":motion,"split":split,"words":words,"area":area}
 
 ## 形态页、技能提示和传奇页均使用相同的实际倍率和速度修正。
 static func legend(p: Player, def: SkillDef, chart: StarBook) -> String:
