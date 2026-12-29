@@ -14,14 +14,14 @@ Godot 4 的 2D 斜 45° 动作游戏 demo（DNF 式）。引擎锁定 4.7（现�
 
 ```bash
 godot --path . [-- --dev]  # 跑游戏；带 -- --dev 才有左上角的说明面板
-python3 tools/run_tests.py  # 整套：1002 个测试，约 35 秒
+python3 tools/run_tests.py  # 整套：1017 个测试，约 35 秒
 python3 tools/run_tests.py --affected [--dry-run]  # 改完只跑受影响的（依赖 tools/test_map.py）；--dry-run 只列不跑；--list 看次序；--only=a,b 点名；--alone 查能否单独跑
-python3 tools/capture.py --out=目录 [--part=组]  # 截图 1731 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
+python3 tools/capture.py --out=目录 [--part=组]  # 截图 1755 张，藏起来拍（不弹窗、图不变）；--shown 带窗口
 godot --headless --path . --import  # 新增 class_name 脚本、改了 data/i18n/*.csv 之后
 python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 / 接口）
 ```
 
-基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）12071 项、没装 11870 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
+基线：装了 Spine 运行库（`tools/install_spine.py`，不入库，没装照跑）12206 项、没装 12005 项，0 失败，日志里不该有 `SCRIPT ERROR` / `ERROR` / `WARNING`。没有 lint / format，以测试为准；加 / 减了测试就更新这两个数。
 
 ## 架构
 
@@ -57,6 +57,7 @@ python3 tools/<名字>_test.py  # 各脚本自己的测试（不调真的模型 
 - **装备收藏与仓库标签** v21 的 `ItemStack.favorite` 只跟随装备实例。Ctrl + 右键切换收藏，锁定阻止消耗和碎装风险，允许穿脱、跨角色存取及安全加工。`BatchSalvage` 把选中实物、状态和材料区间放进报价，复核后重验，逐件按单拆规则掷骰、一次通知。`VaultTabs` 在 v2 共享仓库里按原格记录归属，v1 未分类。材料只在同一标签内合堆。标签整理独立原子保存，删除标签保留物品。
 - **装备整理与换装对比** 角色 v22 可选 `organizer`，每人最多 24 条，行内全满足、首条命中即停。默认关闭自动操作。只有战利品进包时可自动收藏，副本回城按本次拾取的实物入库。手动整理逐件预览，确认前重验，收藏品需显式匹配，战斗方案和穿戴中装备不入库，绝不自动出售或分解。`SharedChest` v3 存标签序号，整批入库走一次双档提交。Alt + 右键背包装备，`GearInsight` 用离线角色试算整套装备、常驻生存、普攻和技能正面非暴击首击及机制得失，不能当作实战 DPS。
 - **装备搜索与词条追踪** 角色 v23 的 `player.wishes` 保存最多 12 条独立目标。背包追踪窗口的临时查询覆盖背包、穿戴和城内共享仓库。`GearWish` 按同件实物核对至多 3 个不同词条及职业技能，反查时按词池、档位、互斥与上限判断可能性。`GearSearch` 按职业缓存路线，重查进度和实际掉落难度。图鉴路线的底装掉率不代表目标词条出率。保存后启用的目标优先于普通关注与隐藏，复用掉落筛选修订号、批量分解保护和整理规则中的关注条件，不自动改写图鉴路线。
+- **战利品鉴定与结算** `RunLog.gear` 只登记本趟拾取的掉落实例，通关后补捡继续更新。回城自动整理后可从背包重开最近一趟清单，再出发、进训练场或重新读档即失效。按追踪、关注、实物亮点排序，逐件换装试算。副本通关后只可收藏，回城可逐件混选收藏、入库与分解。复核时 `LootSettlement` 重验原件、修订号、批量保护、仓库与材料区间，失败回滚全部动作，不凭名字或旧槽认领实物。
 - **存档** `SaveDB`：每样东西自己的 `to_save()` / `apply_save()`；尺度是"修到能玩"；结构变了 `VERSION` 加一、在 `_upgrade` 里写升级。
 
 ## 配置驱动

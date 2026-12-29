@@ -60,6 +60,8 @@ signal run_changed(run: RunLog)
 ## 通关了一个真的打过的地牢(Boss 房里刷过怪): run 是这一趟的记录, 结算画面拿出来显示。
 ## 和 Dungeon.dungeon_cleared 的区别: 那个每次清空 Boss 房都发, 一进来就通关的地牢(只有一个房间的测试布局)也算
 signal dungeon_results(run: RunLog)
+## 只有回城自动整理完成才允许结算页重新索引本趟装备。
+signal loot_returned
 ## 人物在店员旁边按了 X(或者测试 / 截图直接调 open_shop): 要打开 id 这家商店了。界面(ShopUI)接上它打开窗口
 signal shop_requested(id: String)
 ## 商店关了: 界面自己关的(Esc / 点了关闭), 或者是这里关的(走出店员的范围 / 换地点 / 开大地图)
@@ -110,6 +112,8 @@ var cleared: Dictionary = {}
 ## 这一趟地牢的记录(经验 / 战利品 / 用时), 通关结算画面用; 不在地牢里是 null。
 ## 进地牢 / 地牢原地重新 build 的时候换新的一份(见 _start_run)
 var run: RunLog = null
+## 通关实物清单仅在本次游戏内保留到下一次出发，进训练场会重建角色，也须清空。
+var _last_clear: RunLog
 ## 评价只保留当前地牢或训练轮次，不入档。
 var judge := CombatJudge.new()
 ## 只有有战斗的首领房通关写入，本轮的战利品变化和训练成绩都不回写。
@@ -159,6 +163,7 @@ func _ready() -> void:
 	player.died.connect(_on_player_died)
 	player.exp_gained.connect(_on_exp_gained)
 	player.loot_picked.connect(_on_loot_picked)
+	player.gear_looted.connect(_on_gear_looted)
 	player.gold_picked.connect(_on_gold_picked)
 	player.talk_requested.connect(_on_talk_requested)
 	player.interact_requested.connect(_on_interact_requested)
@@ -663,6 +668,7 @@ func _go(build: Callable, spawn_at: Callable, title: String, sub: String) -> voi
 		var message := player.organizer.on_return(self)
 		if not message.is_empty():
 			gear_sorted.emit(message)
+		loot_returned.emit()
 
 ## 换地点: 玩家先回到 Game 下面, 旧的地点整个换掉, 再把新的加进来。
 func _swap(new_place: Node, spawn_at: Callable) -> void:
@@ -694,6 +700,7 @@ func _swap(new_place: Node, spawn_at: Callable) -> void:
 			player.reset(d.player_entry)   # 死着换地点(再来一次): 过来时满血复活
 	elif place is TrainingGround:
 		_end_run()
+		_last_clear = null
 		(place as TrainingGround).start(self)
 	else:
 		_end_run()
@@ -822,6 +829,7 @@ func jewel_for(stage: GameData.DungeonDef) -> String:
 func _start_run(d: Dungeon) -> void:
 	if d != place:
 		return
+	_last_clear = null
 	run = RunLog.new(d.def, d.difficulty, player.level)
 	records.begin(run)
 	if player.battle != null:
@@ -829,13 +837,25 @@ func _start_run(d: Dungeon) -> void:
 	judge.begin(run.rating)
 	run_changed.emit(run)
 
-## 离开了地牢: 这一带的记录不要了
+## 离开地牢后不再计分。只让回城的已通关记录保留实物清单，不再接收拾取。
 func _end_run() -> void:
 	judge.begin(null)
 	if run == null:
 		return
+	_last_clear = run if run.finished() and place is PlaceMap else null
 	run = null
 	run_changed.emit(null)
+
+func loot_report() -> RunLog:
+	if place is Dungeon and run != null and run.finished():
+		return run
+	if place is PlaceMap:
+		return _last_clear
+	return null
+
+func _on_gear_looted(piece: ItemStack) -> void:
+	if run != null and place is Dungeon:
+		run.remember_gear(piece)
 
 ## 人物得了经验: 记进这一趟(等级差打折 / 难度倍率都算完之后的数)
 func _on_exp_gained(amount: int) -> void:

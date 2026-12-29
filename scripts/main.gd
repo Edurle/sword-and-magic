@@ -111,6 +111,10 @@ func _ready() -> void:
 	game.unlocks_announced.connect(_on_unlocks_announced)
 	# 通关结算画面: Game 通关了拿这一趟的记录给它显示
 	clear_ui.bind_game(game)
+	clear_ui.appraisal_requested.connect(items.open_loot)
+	game.transition_started.connect(items.close_loot)
+	game.run_changed.connect(items.check_loot)
+	game.loot_returned.connect(items.resume_loot)
 	# 商店窗口: 人物在店员旁边按了 X, Game 说开它就开; Game 关了商店它收起来。提示框借物品栏界面的
 	shop_ui.game = game
 	shop_ui.items = items

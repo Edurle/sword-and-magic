@@ -20,6 +20,10 @@ extends CanvasLayer
 ## 文字都过 I18n.t / I18n.f(见 i18n.gd): 写死的标题 / 行名 / 按钮 / 提示记着是哪几个控件, 换语言的时候 retranslate() 重写;
 ## 地牢的名字、难度、物品的名字显示时才翻译
 
+## 实物清单从本趟第一次拾取装备起开放。合并计数仍留在战利品栏，逐件鉴定用另一层。
+signal appraisal_requested
+var _appraise: Button
+
 ## 面板多宽
 const WIDTH := 640.0
 ## 左边三行统计多宽 / 两栏之间隔多少
@@ -93,7 +97,19 @@ func _ready() -> void:
 		_review.pressed.connect(_toggle_review)
 		head.add_child(_review)
 	_title.mouse_filter = Control.MOUSE_FILTER_STOP   # 标题是把结算画面拖走的把手: 接鼠标
-	_sub = UiKit.label("", UiKit.HINT, 12, box)
+	var subtitle := HBoxContainer.new()
+	box.add_child(subtitle)
+	_sub = UiKit.label("", UiKit.HINT, 12, subtitle)
+	_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sub.clip_text = true
+	_sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_appraise = UiKit.button("")
+	WardrobeTrim.button(_appraise,true)
+	_appraise.add_theme_font_size_override("font_size",14)
+	_appraise.add_theme_color_override("font_color",LootFilter.TRACK_COLOR)
+	_appraise.pressed.connect(appraisal_requested.emit)
+	subtitle.add_child(_appraise)
+	_appraise.hide()
 	var frame := box
 	if not Game.dev_mode:
 		_records = RecordBoard.new()
@@ -319,6 +335,9 @@ func _refresh() -> void:
 		_chapter.results(_run, game)
 	_sync_route()
 	_sub.text = I18n.t(_run.def.display_name) + "  ·  " + _run.def.describe(_run.difficulty)
+	_sub.tooltip_text = _sub.text
+	_appraise.visible = _run == game.loot_report() and not _run.gear.is_empty()
+	_appraise.text = I18n.f("Appraise gear · %d",[_run.gear.size()])+"   ›"
 	_values["Time"].text = _run.time_text()
 	_values["EXP gained"].text = "+%s" % I18n.num(_run.exp)
 	_values["Gold"].text = "+%s G" % I18n.num(_run.gold)

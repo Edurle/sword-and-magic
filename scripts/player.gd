@@ -86,6 +86,8 @@ signal item_picked(def: ItemDef, taken: int, left: int)
 ## 捡起来了一堆怪物掉的东西(这一趟的结算要记进战利品, 见 RunLog): count = 实际拿走几个。
 ## 自己从物品栏扔出去再捡回来的不发
 signal loot_picked(def: ItemDef, count: int)
+## 仅地牢掉落的装备入包时发送原实例，早于同一笔 loot_picked。
+signal gear_looted(piece: ItemStack)
 signal wish_picked(label: String, def: ItemDef)
 ## 捡起来了一堆金币(走过去自动捡的): amount = 实际拿走多少, at = 金币堆在哪(世界坐标, 飘字用)。
 ## 钱包满了拿不动的那部分留在地上
@@ -190,6 +192,8 @@ var inventory: Inventory = null
 ## 角色单独保存关注条件，地面和仓库共用，不改变实际掉落。
 var loot_filter := LootFilter.new()
 var organizer := GearOrganizer.new()
+## 结算详情临时接管键盘，沿用输入框的逐帧拦截，不覆盖房间切换的锁。
+var reviewing_loot := false
 ## 技能: SP、每个技能的等级、技能栏、冷却
 var skills: SkillBook = null
 ## 任务日志和成就(接了哪些任务、进度、完成过哪些、达成了哪些成就)
@@ -413,7 +417,7 @@ func _physics_process(delta: float) -> void:
 	aerial.validate(self)
 	# 搜索框接收文字时，暂借本帧的输入锁，跳过所有轮询路径。场景或房间已有的锁不解开。
 	var focus := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
-	var editing := not input_locked and focus is LineEdit and focus.is_visible_in_tree()
+	var editing := not input_locked and (reviewing_loot or (focus is LineEdit and focus.is_visible_in_tree()))
 	if editing:
 		input_locked = true
 		_presses.clear()
@@ -3018,6 +3022,8 @@ func _store_drop(item: GroundItem) -> bool:
 		item.stack.favorite = true
 	var taken := inventory.add_stack(item.stack)
 	if taken > 0:
+		if item.dropped and def.type == ItemDef.Type.EQUIPMENT:
+			gear_looted.emit(item.stack)
 		organizer.remember(item.stack,item.dropped)
 	elif locked:
 		item.stack.favorite = false

@@ -84,6 +84,9 @@ var _filter := LootFilterPanel.new()
 var _rules: Button
 var _tracking: Button
 var _wishes := WishPanel.new()
+var _loot := LootPanel.new()
+var _loot_button: Button
+var _reopen: RunLog
 var _organize := OrganizePanel.new()
 var _insight := InsightPanel.new()
 var _tt_insight: Label
@@ -195,6 +198,11 @@ func _ready() -> void:
 	_wishes.changed.connect(_refresh)
 	_wishes.inspect.connect(_compare_wish)
 	_wishes.locate.connect(stage_requested.emit)
+	add_child(_loot)
+	UiWindow.watch_panel(_loot)
+	_loot.closed.connect(_sync_pin)
+	_loot.inspect.connect(_inspect_loot)
+	_loot.returning.connect(_settle_in_town)
 	add_child(_insight)
 	_insight.closed.connect(_sync_pin)
 	if player != null:
@@ -220,6 +228,8 @@ func _bind() -> void:
 	_contents_changed()
 
 func _contents_changed() -> void:
+	if _loot.visible:
+		_loot.sync()
 	# 刷新订阅可能早于首次搜索；先丢弃旧位置，不能等其他信号回调。
 	_index.invalidate()
 	_refresh()
@@ -230,7 +240,7 @@ func _filter_changed() -> void:
 	_refresh()
 
 func _panel_open() -> bool:
-	return _socket_panel.visible or _chest.visible or _filter.visible or _organize.visible or _insight.visible or _wishes.visible
+	return _socket_panel.visible or _chest.visible or _filter.visible or _organize.visible or _insight.visible or _wishes.visible or _loot.visible
 
 func _close_panels() -> void:
 	if _socket_panel.visible:
@@ -245,6 +255,45 @@ func _close_panels() -> void:
 		_insight.close()
 	if _wishes.visible:
 		_wishes.close()
+	if _loot.visible:
+		_loot.close()
+
+## 结算入口和背包共用顶层窗口。原来未开背包时不替玩家打开，关掉后仍是通关画面。
+func open_loot() -> void:
+	if game == null or _hand != null or _targeting != null or _confirm.visible or _panel_open() or UiWindow.pinned() != null:
+		return
+	if game.loot_report() == null or game.loot_report().gear.is_empty() or not game.can_open_shop() or game.menu_open:
+		return
+	_search.release_focus()
+	hide_tooltip()
+	_hovered = null
+	_loot.open(game)
+	_sync_pin()
+
+func close_loot() -> void:
+	if _loot.visible:
+		_insight.close()
+		_loot.close()
+
+func check_loot(report: RunLog) -> void:
+	if _loot.visible and _loot.report != report:
+		close_loot()
+	if report != null:
+		_reopen = null
+
+func _settle_in_town() -> void:
+	_reopen = _loot.report
+	game.enter_town()
+
+func resume_loot() -> void:
+	var previous := _reopen
+	_reopen = null
+	if previous != null and previous == game.loot_report():
+		open_loot()
+
+func _inspect_loot(piece: ItemStack) -> void:
+	if _loot.visible and not _insight.visible and piece in inventory.bag.equipment:
+		_insight.open(player,piece)
 
 func _in_town() -> bool:
 	return SharedChest.available(game)
@@ -254,6 +303,9 @@ func _update_actions() -> void:
 	_sort.disabled = busy
 	_rules.disabled = busy or game == null or game.place is TrainingGround
 	_tracking.disabled = _rules.disabled
+	var report := game.loot_report() if game != null else null
+	_loot_button.visible = report != null and not report.gear.is_empty()
+	_loot_button.disabled = busy
 	if _wishes.visible and _tracking.disabled:
 		_wishes.close()
 	if _organize.visible and _rules.disabled:
@@ -321,6 +373,15 @@ func _on_gold_changed(_delta: int) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		_mouse = event.position
+	if _loot.visible:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory"):
+			if _insight.visible:
+				_insight.cancel()
+			else:
+				_loot.cancel()
+		if event is InputEventKey or event is InputEventAction or event is InputEventJoypadButton:
+			get_viewport().set_input_as_handled()
+		return
 	if not _window.visible:
 		return
 	var cancel := event.is_action_pressed("ui_cancel")
@@ -1576,10 +1637,17 @@ func _tool(bar: Container, text: String, action: Callable, tab := false) -> Butt
 	bar.add_child(b)
 	return b
 
+func _add_loot_button(bar: HBoxContainer) -> void:
+	_loot_button = _tool(bar, "", open_loot)
+	_loot_button.hide()
+	_loot_button.add_theme_color_override("font_color",LootFilter.TRACK_COLOR)
+
 func _add_actions(bar: HBoxContainer) -> void:
 	_chest_button = _tool(bar, "", _open_panel.bind(true))
 	_filter_button = _tool(bar, "", _open_panel.bind(false))
 	_tracking = _tool(bar, "", _open_wishes)
+	if Game.dev_mode:
+		_add_loot_button(bar)
 	if not Game.dev_mode:
 		_chest_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_filter_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1596,6 +1664,8 @@ func _browser_text() -> void:
 	_filter_button.tooltip_text = I18n.t("Loot filter")
 	_tracking.text = I18n.t("Track")
 	_tracking.tooltip_text = I18n.t("Gear search & tracking")
+	_loot_button.text = I18n.t("Loot")
+	_loot_button.tooltip_text = I18n.t("Gear appraisal")
 	_rules.text = I18n.t("Rules")
 	_rules.tooltip_text = I18n.t("Automatic sorting rules")
 	_first.tooltip_text = I18n.t("First page")
@@ -1625,6 +1695,7 @@ func _build_bag() -> VBoxContainer:
 		header.add_child(WardrobeTrim.badge_box("_bag"))
 		_bag_heading = UiKit.label(I18n.t("Inventory"), WardrobeTrim.LIGHT, 18, header)
 		_bag_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_add_loot_button(header)
 		_space = UiKit.label("", WardrobeTrim.MUTED, 13, header)
 	var head := _tools(box)
 	var group := ButtonGroup.new()

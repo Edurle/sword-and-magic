@@ -256,6 +256,8 @@ func _transfer(src: Inventory, dst: Inventory, ref: Inventory.Ref, expected: Ite
 	else:
 		inventory.changed.emit()
 		if not internal:
+			if src == hero and _owner.loot_report() != null:
+				_owner.loot_report().processed(moved,"store")
 			hero.changed.emit()
 	_busy = false
 	return ok
@@ -306,6 +308,10 @@ func deposit_group(entries: Array[Dictionary]) -> bool:
 		inventory.bag.equipment.resize(size_before)
 		inventory.reindex("equipment")
 	else:
+		var report := _owner.loot_report()
+		if report != null:
+			for entry in entries:
+				report.processed(entry.piece,"store")
 		inventory.changed.emit()
 	_busy = false
 	return ok

@@ -35,6 +35,9 @@ var exp := 0
 var gold := 0
 ## 捡起来的战利品: 物品 id -> 个数(字典按第一次捡到的先后排)
 var loot: Dictionary = {}
+## 本趟装备逐件记实物，和上面按名称合计的收获并存。去向只是一张收据，不能凭它认领背包中的同名物品。
+var gear: Array[ItemStack] = []
+var _history := {}
 ## 起跑 / 通关的时刻记的是第几个物理帧(见 _now), 相减之后才除成秒
 var started_at := 0.0
 ## 通关的那一帧; 还没通关是 -1
@@ -74,6 +77,19 @@ func add_exp(amount: int) -> void:
 		return
 	exp += amount
 	changed.emit()
+
+## 每次真实装备入包紧接着会发 loot_picked。合用 add_loot 的一次刷新，批量领取不重复重绘。
+func remember_gear(piece: ItemStack) -> void:
+	if piece != null and piece.def.type == ItemDef.Type.EQUIPMENT and not _history.has(piece):
+		_history[piece] = ""
+		gear.append(piece)
+
+func processed(piece: ItemStack, action: String) -> void:
+	if _history.has(piece) and action in ["store","salvage"]:
+		_history[piece] = action
+
+func disposition(piece: ItemStack) -> String:
+	return _history.get(piece,"")
 
 ## 捡起来了 count 个这种怪物掉的东西
 func add_loot(id: String, count: int) -> void:

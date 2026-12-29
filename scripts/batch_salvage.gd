@@ -2,6 +2,7 @@ class_name BatchSalvage
 extends RefCounted
 ## 批量分解只拆背包内逐件确认的实例。报价按单件配置累加上下限，不掷骰。
 ## 每次提交都重建报价，检查同一批实物、状态与保护条件；完整通过后逐件正常掷骰，一次通知。
+## 战利品结算复用已复核的静默分解步骤，把通知推迟到整批保存成功后。
 const UNAVAILABLE := "Not salvageable"
 const FAVORITE := "Marked as favorite"
 const SOCKETED := "Socketed materials"
@@ -87,6 +88,12 @@ static func commit(p: Player, plan: Dictionary, rng: RandomNumberGenerator = nul
 	var current := quote(p,plan.items)
 	if current.is_empty() or current != plan:
 		return {}
+	var result := _apply_quoted(p, current, rng)
+	p.inventory.changed.emit()
+	return result
+
+## 只接收调用方刚按 quote 重新核验过的报价。调用方负责通知和事务边界。
+static func _apply_quoted(p: Player, current: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var got := {}
 	for row: Array in current.rows:
 		var piece: ItemStack = current.items[row[0]]
@@ -97,5 +104,4 @@ static func commit(p: Player, plan: Dictionary, rng: RandomNumberGenerator = nul
 		p.inventory._put(Inventory.Ref.bag("equipment",row[0]),null)
 	for key: String in got:
 		p.inventory._add_quiet(ItemDB.item(key),got[key])
-	p.inventory.changed.emit()
 	return {"count":current.count,"got":got}
