@@ -62,8 +62,8 @@ func _test_gear_quality_save() -> void:
 	var clean := _clean_save(raw)
 	var inv := Inventory.new()
 	inv.apply_save(clean.player.inventory)
-	_check(clean.version == 17 and SaveDB.errors.is_empty() and inv.bag.equipment[0].quality == 100 and inv.equipped.weapon.quality == 90,
-			"QUALITY: v17 JSON preserves ordinary and low rolls in the bag and equipment slots")
+	_check(clean.version == 18 and SaveDB.errors.is_empty() and inv.bag.equipment[0].quality == 100 and inv.equipped.weapon.quality == 90,
+			"QUALITY: v18 JSON preserves ordinary and low rolls in the bag and equipment slots")
 	_check(inv.buy_back("general_store", 0) == Inventory.Trade.OK and inv.bag.equipment[2].quality == 110, "QUALITY: reclaimed items keep their original grade")
 	var restored: ItemStack = inv.bag.equipment[2]
 	_check(restored.split(1).to_save().get("quality") == 110 and restored.base_stats().atk == 9, "QUALITY: a split and subsequent save keep the roll")

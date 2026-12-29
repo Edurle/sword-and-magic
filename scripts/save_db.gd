@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## 文件的结构(version 是格式版本):
 ##   装备另存 sockets（孔序）或 epic_roll（本体印记数值），legacy_roll 标记升级时保留的旧版词条。
-##   {"version": 17, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 18, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -63,7 +63,8 @@ extends RefCounted
 ## 版本 15 增加单件装备的可选基础品质，旧档一律用原值，不补掷。
 ## 版本 16 保存白装孔序、史诗印记数值，封存旧版已经掷出的白蓝与史诗词条。
 ## 版本 17 角色物品栏可选 words（符文之语发现顺序），不直接保存加成。
-const VERSION := 17
+## 版本 18 白装封孔时可选 socket_capacity，只记录未使用的末端空孔在内的总孔数。
+const VERSION := 18
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -230,9 +231,9 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
-	if from_version < 17 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
-		data.player.inventory.erase("words")
-	if from_version < 16 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+	if from_version < 18 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+		if from_version < 17:
+			data.player.inventory.erase("words")
 		_upgrade_gear(data.player.inventory, from_version)
 	if from_version < 14:
 		data.erase("goals")
@@ -251,7 +252,7 @@ static func _upgrade(data: Dictionary, from_version: int) -> void:
 		data.erase("records")
 	data["version"] = VERSION
 
-## 旧格式不接受提前写入的品质。其他装备数据（包括旧词条、强化和方案标识）照常校验。
+## 旧格式只保留该版本已有的数据。16、17 版已有孔序，不能从额外字段推算出被封的空孔。
 static func _upgrade_gear(inv: Dictionary, version: int) -> void:
 	var rows: Array = [inv.get("quick")]
 	if inv.get("equipped") is Dictionary:
@@ -263,6 +264,9 @@ static func _upgrade_gear(inv: Dictionary, version: int) -> void:
 		if row is Array:
 			for entry: Variant in row:
 				if entry is Dictionary:
+					entry.erase("socket_capacity")
+					if version >= 16:
+						continue
 					if version < 15:
 						entry.erase("quality")
 					for key: String in ["legacy_roll", "sockets", "epic_roll"]:
@@ -650,6 +654,11 @@ static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 			var holes := WhiteSockets.fix(def, v.sockets, _fail)
 			if not holes.is_empty():
 				out.sockets = holes
+	if v.has("socket_capacity"):
+		if out.has("sockets") and not out.has("affixes") and ItemStack.valid_capacity(out.sockets.size(), v.socket_capacity):
+			out.socket_capacity = int(v.socket_capacity)
+		else:
+			_fail("%s: 封孔容量无效，保留当前孔序" % where)
 	if GearDB.signature(def):
 		var span := EpicMarks.bounds(def)
 		if span.x > 0:

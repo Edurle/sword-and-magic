@@ -14,6 +14,7 @@ extends CanvasLayer
 ##   修理(Repair):   身上和物品栏里磨损了的装备, 一行一件: 现在的耐久 / 上限、修好要多少钱。左键修这一件, Repair all 一键全修(没有要修的灰着);
 ##                    商店开着的时候装备磨损了(人物还在打)列表跟着重写(接 Inventory.worn)
 ##   强化(Reinforce): 能强化的装备(到了顶的不列), 一行一件: 强化到几、成功率和花费(金币 + 材料)。
+##                   Shift + 左键在有孔白色散件上打开底材加工，不执行强化。加工、镶嵌和手册共用本店的遮罩，退出后仍在强化页。
 ##                   左键强化一次: 成了 +1, 失败了按那一步的规则降级 / 归 0 / 损坏; 花费成不成都要花(和 DNF 一样)。
 ##                   可能损坏的那一步先弹确认框。打了红字的装备是增幅(任务 84): 走增幅的那一套(成功率 / 花费 / 后果), 小字里写着 Amplify。
 ##                   标题旁的 Protection tickets: ON / OFF 开着(身上有券的时候)= 会碎的那一步用着保护券(任务 84): 失败了归 0 不碎、用掉一张券, 成了不消耗;
@@ -61,6 +62,8 @@ const STATUS_TIME := 2.5
 ## 游戏流程(商店开着没有由它管)在 Game 里
 var game: Game = null:
 	set(value):
+		if game != value:
+			_socket_panel.close()
 		game = value
 		if game != null and is_node_ready():
 			_bind()
@@ -103,6 +106,7 @@ var _ticket: Button
 ## 强化的时候用不用保护券(任务 84): 开着 = 这一步有用券的写法、身上又有券就用。只记着这一会儿, 不存盘
 var use_ticket := true
 var _close: Button
+var _socket_panel := SocketPanel.new()
 ## 确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板。开着的时候 _pending_kind 是要办的事, _pending 是东西在哪一格,
 ## _pending_stack 是写着的那一件(确认的时候格子里换了别的东西就不办)
 var _confirm: Control
@@ -227,6 +231,9 @@ func _ready() -> void:
 
 	# 确认框盖在最上面(挡住窗口的鼠标)
 	_build_confirm()
+	# 与背包共用工坊逻辑。挂在本层最后，避免被商店窗口挡住。
+	add_child(_socket_panel)
+	_socket_panel.closed.connect(_sync_pin)
 	if game != null:
 		_bind()
 
@@ -265,6 +272,7 @@ func open(shop_id: String) -> void:
 	var def := ShopDB.shop(shop_id)
 	if def == null:
 		return
+	_socket_panel.close()
 	_bulk = false
 	shop = def
 	var tabs: Array[int] = []
@@ -290,6 +298,7 @@ func close() -> void:
 
 ## Game 关了商店: 它自己关的(界面调了 close)、走出了店员的范围、换地点、开大地图
 func closed_by_game() -> void:
+	_socket_panel.close()
 	shop = null
 	cancel_confirm()
 	_imprint.reset()
@@ -312,7 +321,7 @@ func panels() -> Array[Control]:
 ## 手里拿着物品在这个窗口上松开了(ItemUI 的拖动): 刻印页只选中，其他页卖给这家商店。稀有及以上先弹确认框(东西还在原来的格子里)。
 ## 返回 true = 这一下归商店管(手里的东西放下); 窗口没开 / pos 不在窗口里 / 确认框正开着返回 false
 func sell_held(ref: Inventory.Ref, pos: Vector2) -> bool:
-	if shop == null or not _window.visible or ref == null or _confirm.visible or not _window.get_global_rect().has_point(pos):
+	if shop == null or not _window.visible or ref == null or _confirm.visible or _socket_panel.visible or not _window.get_global_rect().has_point(pos):
 		return false
 	if _tab == Tab.IMPRINT:
 		_imprint.pick(ref)
@@ -430,7 +439,7 @@ func _build_tabs(tabs: Array) -> void:
 		_tab_ids.append(int(t))
 
 func _select_tab(i: int) -> void:
-	if i == _tab or _confirm.visible:
+	if i == _tab or _confirm.visible or _socket_panel.visible:
 		return
 	if _sign != null or i == Tab.IMPRINT or _tab == Tab.IMPRINT:
 		_status_time = 0
@@ -449,7 +458,7 @@ func _on_gold_changed(_delta: int) -> void:
 ## 点了一行: 左键确认就成交(和 DNF 一样)
 func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 	var index := _rows.find(row_view)
-	if index < 0 or game == null:
+	if index < 0 or game == null or _confirm.visible or _socket_panel.visible:
 		return
 	var inv := game.player.inventory
 	match _tab:
@@ -477,7 +486,10 @@ func _on_row_clicked(row_view: GoodsRow, shift: bool) -> void:
 		Tab.REPAIR:
 			_repair(_targets[index])
 		Tab.ENHANCE:
-			_reinforce(_targets[index])
+			if shift:
+				_work_base(_targets[index], row_view.stack)
+			else:
+				_reinforce(_targets[index])
 		Tab.DISASSEMBLE:
 			_disassemble(_targets[index])
 		Tab.REROLL:
@@ -503,6 +515,19 @@ func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
 			_flash(I18n.f("Sold  +%s G", [I18n.num(got)]), UiKit.GOOD)
 		Inventory.Trade.CANNOT_SELL:
 			_flash(I18n.t("Not bought by shops"), UiKit.BAD)
+
+## Shift 只进加工。不可加工、手里还有物品或这行已经换件，都不能退回普通强化扣钱。
+func _work_base(ref: Inventory.Ref, piece: ItemStack) -> void:
+	var inv := game.player.inventory
+	if UiWindow.pinned() != null or (items != null and items.targeting() != null):
+		return
+	if inv.stack_at(ref) != piece or not WhiteSockets.can_open(piece):
+		_flash(I18n.t("Select common gear with sockets."), UiKit.BAD)
+		return
+	_hide_tooltip()
+	_socket_panel.open(inv, ref)
+	_socket_panel.open_forge()
+	_sync_pin()
 
 # ---------------------------------------------------------------- 修理 / 强化 / 分解
 ## 修理页: 修 ref 那一格的装备
@@ -874,9 +899,9 @@ func _confirm_go() -> void:
 		ASK_SELL:
 			_sell_now(ref, stack)
 
-## 确认框开着的时候这个界面钉在最前面(它的压暗要盖住所有窗口, 别的窗口提不上去), 关了就解开。见 UiWindow.pin
+## 确认框或工坊开着的时候这个界面钉在最前面(它的压暗要盖住所有窗口, 别的窗口提不上去), 关了就解开。见 UiWindow.pin
 func _sync_pin() -> void:
-	UiWindow.pin(UiWindow.find("shop"), _confirm.visible)
+	UiWindow.pin(UiWindow.find("shop"), _confirm.visible or _socket_panel.visible)
 
 # ---------------------------------------------------------------- 刷新
 ## 刻印台比货单高。切页后按新内容收紧窗口；若玩家拖过，沿用玩家选择的贴角和偏移。
@@ -893,6 +918,7 @@ func _fit_counter() -> void:
 func _refresh() -> void:
 	if shop == null or not _window.visible or game == null:
 		return
+	_socket_panel.sync()
 	_gold.text = "%s G" % I18n.num(game.player.inventory.gold)
 	if _sign != null:
 		_sign.choose(shop.id)
@@ -1070,8 +1096,13 @@ func _rebuild_rows() -> void:
 	if _rows.is_empty():
 		UiKit.label(_empty_text(), UiKit.HINT, 13, _rows_box)
 
-## Shift 沿用鼠标事件带的修饰状态。只重绘报价，不重建滚动列表，也不向存档写入任何东西。
+## 加工和镶嵌共用同一层返回键，先于商店和背包处理。Shift 沿用鼠标事件带的修饰状态。只重绘报价，不重建滚动列表，也不向存档写入任何东西。
 func _input(event: InputEvent) -> void:
+	if _socket_panel.visible:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_inventory"):
+			_socket_panel.cancel()
+			get_viewport().set_input_as_handled()
+		return
 	if _sign == null or not _window.visible or not event is InputEventWithModifiers:
 		return
 	if _bulk == event.shift_pressed:
@@ -1139,6 +1170,9 @@ func _prepare_row(row_view: GoodsRow) -> void:
 				GearDB.Fail.DROP:
 					offer.description = I18n.f("On failure   +%d", [maxi(0, stack.plus - int(step["by"]))])
 					offer.detail_tint = CounterTrim.AMBER
+			# 先保留失败风险，高强化等级的加工入口仍在悬浮说明里。
+			if offer.description.is_empty() and WhiteSockets.can_open(stack):
+				offer.description = I18n.t("Shift + click: Base workshop")
 			var location := I18n.t("Equipped" if equipped else "Inventory")
 			offer.description = location if offer.description.is_empty() else location + "  ·  " + offer.description
 			cost = GearDB.enhance_cost(item, stack.plus, kind)
@@ -1234,7 +1268,7 @@ func _add_row(def: ItemDef, count: int, price: int, target: Variant, stack: Item
 	return row_view
 
 func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
-	if items == null or _confirm.visible:
+	if items == null or _confirm.visible or _socket_panel.visible:
 		return
 	_receipt(row_view if over else null)
 	if not over:
@@ -1255,7 +1289,10 @@ func _on_row_hover(row_view: GoodsRow, over: bool) -> void:
 		preview = ItemStack.new(row_view.def)
 		# 展示未掷点商品，不能把白装的默认三孔当作本次购买的结果。
 		preview.sockets.clear()
-	items.show_item_tooltip(row_view.def, _hint_for(_tab), _price_text(row_view), preview, extra, compare)
+	var hint := _hint_for(_tab)
+	if _tab == Tab.ENHANCE and WhiteSockets.can_open(preview):
+		hint += "\n" + I18n.t("Shift + click: Base workshop")
+	items.show_item_tooltip(row_view.def, hint, _price_text(row_view), preview, extra, compare)
 
 ## 这一行在提示框的价钱那一行写什么: 买 = 单价, 卖 = 一个的卖价(和这一堆一共多少), 回购 = 整条的价钱,
 ## 修理 = 修好要多少, 强化 = 花费(金币 + 材料), 分解 = 能拆出什么, 转换 = 变换的花费

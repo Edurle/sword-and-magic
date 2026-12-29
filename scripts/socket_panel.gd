@@ -37,6 +37,8 @@ var _recover: Button
 var _close: Button
 var _hint := ""
 var _book := RuneWordBook.new()
+var _forge := BaseForgePanel.new()
+var _forge_button: Button
 var _base := RuneWordBook.BaseDisplay.new()
 var _book_button: Button
 var _notice := ""
@@ -82,6 +84,8 @@ func _ready() -> void:
 		choice.draw.connect(_draw_choice.bind(choice, id))
 		_choices[id] = choice
 	_close = _button(Rect2(1004, 12, 90, 29), close)
+	_forge_button = _button(Rect2(831, 12, 161, 29), open_forge)
+	_forge_button.add_theme_color_override("font_color", LIGHT)
 	_recover = _button(Rect2(25, 495, 279, 41), recover_material)
 	_apply = _button(Rect2(316, 495, 279, 41), apply_selection)
 	_apply.add_theme_color_override("font_color", LIGHT)
@@ -101,6 +105,11 @@ func _ready() -> void:
 	_book.try_clue.connect(_pin_clue)
 	_book.copy_word.connect(recreate)
 	_book.find_boss.connect(_show_source)
+	add_child(_forge)
+	_forge.size = CARD
+	_forge.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	_forge.go_back.connect(back_to_workshop)
+	_forge.finished.connect(_processed)
 
 func _button(bounds: Rect2, action: Callable, custom := false) -> Button:
 	var b := UiKit.button("")
@@ -127,6 +136,7 @@ func open(inv: Inventory, ref: Inventory.Ref) -> void:
 	_source = _hearts[0] if not _hearts.is_empty() else ""
 	_source_word = ""
 	_book.hide()
+	_forge.dismiss()
 	_card.show()
 	show()
 	select_hole(maxi(0, _piece.sockets.find("")))
@@ -136,16 +146,34 @@ func close() -> void:
 		return
 	hide()
 	_book.hide()
+	_forge.dismiss()
 	_inv = null
 	_ref = null
 	_piece = null
 	closed.emit()
 
 func cancel() -> void:
-	if _book.visible:
+	if _forge.visible:
+		_forge.cancel()
+	elif _book.visible:
 		back_to_workshop()
 	else:
 		close()
+
+func open_forge() -> void:
+	if not visible or _inv.stack_at(_ref) != _piece:
+		return
+	_material = ""
+	_discovered = ""
+	_book.hide()
+	_card.hide()
+	_forge.open(_inv,_ref,_piece)
+
+func _processed(found: String) -> void:
+	_discovered = found
+	_pinned = ""
+	_source_word = ""
+	_index = maxi(0,_piece.sockets.find(""))
 
 func open_book(id := "") -> void:
 	if not visible or RuneWords.ids().is_empty():
@@ -160,6 +188,7 @@ func open_book(id := "") -> void:
 
 func back_to_workshop() -> void:
 	_book.hide()
+	_forge.dismiss()
 	_card.show()
 	sync()
 
@@ -250,9 +279,14 @@ func recover_material() -> void:
 func sync() -> void:
 	if not visible:
 		return
-	if _inv.stack_at(_ref) != _piece or not WhiteSockets.can_open(_piece) or _index >= _piece.sockets.size():
+	if _inv.stack_at(_ref) != _piece or not WhiteSockets.can_open(_piece) or (not _forge.visible and _index >= _piece.sockets.size()):
 		close()
 		return
+	if _forge.visible:
+		_index = mini(_index,_piece.sockets.size()-1)
+		_forge.sync()
+		return
+	_forge_button.text = I18n.t("Base workshop")
 	if _book.visible:
 		_book.sync(_inv, _ref, _piece)
 		return
@@ -401,7 +435,10 @@ func _draw_card() -> void:
 	_text(25, 13, 192, I18n.t("Socket workshop"), 19, LIGHT)
 	_icon(_card, _piece.def, Rect2(264, 8, 36, 36))
 	_text(311, 13, 288, _piece.prefix() + I18n.t(_piece.def.display_name), 16, TEXT)
-	_text(RIGHT, 13, 209, I18n.f("Sockets %d/%d", [holes.size() - holes.count(""), holes.size()]), 16, LIGHT)
+	var count := I18n.f("Sockets %d/%d", [holes.size() - holes.count(""), holes.size()])
+	if _piece.max_sockets() > holes.size():
+		count += "  ·  " + I18n.f("%d sealed",[_piece.max_sockets()-holes.size()])
+	_text(RIGHT, 13, 180, count, 16, LIGHT)
 	_text(26, 57, 418, I18n.t("Select a socket"), 16, GOLD)
 	_card.draw_line(Vector2(38, 123), Vector2(582, 123), EDGE, 1.5)
 	for x in [38, 582]:

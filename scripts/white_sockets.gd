@@ -214,6 +214,8 @@ static func lines(piece: ItemStack) -> Array[String]:
 		return out
 	var holes := piece.sockets
 	out.append(I18n.f("Sockets %d/%d", [holes.size() - holes.count(""), holes.size()]))
+	if piece.max_sockets() > holes.size():
+		out[0] += "  ·  " + I18n.f("%d sealed",[piece.max_sockets()-holes.size()])
 	if not occupied(piece):
 		return out
 	if piece.is_broken():

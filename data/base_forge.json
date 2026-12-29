@@ -1,0 +1,12 @@
+{
+	"polish": {
+		"100": {"gold": 50, "materials": {"iron_scrap": 2}},
+		"105": {"gold": 150, "materials": {"iron_scrap": 4, "element_shard": 1}},
+		"109": {"gold": 400, "materials": {"iron_scrap": 6, "element_shard": 3}},
+		"110": {"gold": 800, "materials": {"iron_scrap": 10, "element_shard": 5, "soul_essence": 1}}
+	},
+	"expand": {
+		"4": {"gold": 300, "materials": {"iron_scrap": 10, "element_shard": 2}},
+		"5": {"gold": 900, "materials": {"iron_scrap": 20, "element_shard": 5, "soul_essence": 1}}
+	}
+}

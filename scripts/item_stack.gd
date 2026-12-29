@@ -17,6 +17,8 @@ var uid := ""
 var quality := 0
 ## 白装的空孔用空串占位。史诗印记由装备定义决定，只存这件的数值。
 var sockets: Array[String] = []
+## 封孔只收起末尾空孔。容量大于当前孔数才有意义，未封孔时为 0。
+var socket_capacity := 0
 var epic_roll := 0
 var legacy_roll := false
 ## 强化等级(只有装备有意义; 见 GearDB)
@@ -44,6 +46,15 @@ func _init(p_def: ItemDef, p_count := 1) -> void:
 	count = p_count
 	durability = float(def.durability) if def != null else 0.0
 
+## 收起的孔不参与材料和符文之语判定。无效的额外容量不能扩孔。
+static func valid_capacity(visible: int, value: Variant) -> bool:
+	return ItemDB.whole_number(value, visible + 1) and value <= 5
+
+func max_sockets() -> int:
+	if not WhiteSockets.can_open(self):
+		return 0
+	return socket_capacity if valid_capacity(sockets.size(), socket_capacity) else sockets.size()
+
 ## 独立的随机字节，不推进战斗和掉落使用的随机序列。
 func ensure_uid() -> String:
 	if uid.is_empty() and def != null and def.type == ItemDef.Type.EQUIPMENT:
@@ -64,6 +75,7 @@ func split(n: int) -> ItemStack:
 	s.uid = uid
 	s.quality = quality
 	s.sockets = sockets.duplicate()
+	s.socket_capacity = socket_capacity
 	s.epic_roll = epic_roll
 	s.legacy_roll = legacy_roll
 	s.plus = plus
@@ -172,6 +184,8 @@ func to_save() -> Dictionary:
 		out["quality"] = quality
 	if not sockets.is_empty():
 		out["sockets"] = sockets.duplicate()
+		if max_sockets() > sockets.size():
+			out["socket_capacity"] = socket_capacity
 	if epic_roll > 0:
 		out["epic_roll"] = epic_roll
 	if legacy_roll:
@@ -225,4 +239,6 @@ static func from_save(data: Dictionary) -> ItemStack:
 				if line.get("locked") is bool and bool(line["locked"]):
 					kept["locked"] = true
 				s.affixes.append(kept)
+	if data.get("sockets") is Array and valid_capacity(s.sockets.size(), data.get("socket_capacity")) and WhiteSockets.can_open(s):
+		s.socket_capacity = int(data.socket_capacity)
 	return s
