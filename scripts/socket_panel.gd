@@ -4,6 +4,7 @@ extends ColorRect
 ## 当前装备由格子与对象共同标识；整理、出售或换装导致目标变化时自动关闭。
 ## 底栏展示已生效、即将发现或被替换的符文之语。手册的谜面可带回工坊，确认前不揭示未知效果。
 ## 基础 / 稀有分页只切换选材视图。稀有材料无库存也能预览，并显示本章两处首领掉落的难度顺序与概率。
+## 右栏单列底材特性。预览的孔序独立于装备，底材和普通排列使用同一份候选数据。
 signal closed
 
 const GOLD := WardrobeTrim.GOLD
@@ -13,7 +14,7 @@ const MUTED := WardrobeTrim.MUTED
 const EDGE := WardrobeTrim.EDGE
 const GOOD := Color("96e4bb")
 const BAD := Color("ffab97")
-const CARD := Vector2(996, 644)
+const CARD := Vector2(1116, 644)
 const SPLIT := 620
 const RIGHT := SPLIT + 22
 var _inv: Inventory
@@ -36,6 +37,7 @@ var _recover: Button
 var _close: Button
 var _hint := ""
 var _book := RuneWordBook.new()
+var _base := RuneWordBook.BaseDisplay.new()
 var _book_button: Button
 var _notice := ""
 var _note := UiKit.label("", TEXT, 14)
@@ -53,6 +55,9 @@ func _ready() -> void:
 	_card.size = CARD
 	_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	_card.draw.connect(_draw_card)
+	_base.position = Vector2(RIGHT, 58)
+	_base.size = Vector2(452, 137)
+	_card.add_child(_base)
 	for i in 5:
 		var hole := _button(Rect2(0, 89, 68, 68), select_hole.bind(i), true)
 		hole.draw.connect(_draw_hole.bind(hole, i))
@@ -76,14 +81,14 @@ func _ready() -> void:
 		var choice := _button(bounds, select_material.bind(id), true)
 		choice.draw.connect(_draw_choice.bind(choice, id))
 		_choices[id] = choice
-	_close = _button(Rect2(884, 12, 90, 29), close)
+	_close = _button(Rect2(1004, 12, 90, 29), close)
 	_recover = _button(Rect2(25, 495, 279, 41), recover_material)
 	_apply = _button(Rect2(316, 495, 279, 41), apply_selection)
 	_apply.add_theme_color_override("font_color", LIGHT)
-	_book_button = _button(Rect2(760, 569, 207, 43), open_book)
+	_book_button = _button(Rect2(880, 569, 207, 43), open_book)
 	_book_button.add_theme_color_override("font_color", LIGHT)
 	_note.position = Vector2(70, 582)
-	_note.size = Vector2(673, 42)
+	_note.size = Vector2(793, 42)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -276,21 +281,26 @@ func sync() -> void:
 	_recover.disabled = recover_issue != ""
 	_hint = WhiteSockets.problem(_inv, _ref, _piece, _index, _material) if _material != "" else ("" if empty else recover_issue)
 	_apply.disabled = _material == "" or _hint != ""
-	_update_notice()
+	var proposed := _proposed()
+	_base.sync(_inv, _piece, proposed)
+	_update_notice(proposed)
 	_card.queue_redraw()
 
+func _proposed() -> Array[String]:
+	var holes := _piece.sockets.duplicate()
+	if _material != "":
+		holes[_index] = _material
+	return holes
+
 ## 本页不从配方中推断缺少的材料。只能知道整件是否即将形成一种新排列。
-func _update_notice() -> void:
+func _update_notice(proposed: Array[String]) -> void:
 	var count := RuneWords.ids().size()
 	_book_button.text = I18n.f("Rune words  ·  %d/%d", [_inv.words.size(), count])
 	_book_button.disabled = count == 0
 	var current := RuneWords.on_piece(_piece)
-	var proposed := _piece.sockets.duplicate()
-	if _material != "":
-		proposed[_index] = _material
 	var word := RuneWords.match_id(proposed)
 	_accent = GOLD
-	if current != "" and current != word:
+	if current != "" and current != word and current in _inv.words:
 		_accent = BAD
 		_notice = I18n.f("Will deactivate  ·  %s", [RuneWords.title(current)])
 		if word != "" and word in _inv.words:
@@ -378,18 +388,16 @@ func _draw_card() -> void:
 	if not visible:
 		return
 	var holes := _piece.sockets
-	var proposed := holes.duplicate()
-	if _material != "":
-		proposed[_index] = _material
+	var proposed := _proposed()
 	WardrobeTrim._draw_frame(_card, 0)
 	_card.draw_line(Vector2(SPLIT, 12), Vector2(SPLIT, 536), EDGE)
 	UiKit.draw_compass(_card, Vector2(SPLIT, 48), 8, GOLD)
-	var strip := BattleTrim.bevel(Rect2(19, 551, 958, 77), 9)
+	var strip := BattleTrim.bevel(Rect2(19, 551, 1078, 77), 9)
 	_card.draw_colored_polygon(strip, Color(_accent, 0.085))
 	BattleTrim.line(_card, strip, Color(_accent, 0.48))
 	UiKit.draw_compass(_card, Vector2(43, 589), 16, _accent)
 	UiKit.draw_compass(_card, Vector2(43, 589), 6, WardrobeTrim.SHADE)
-	_text(70, 558, 673, _notice, 16, _accent)
+	_text(70, 558, 793, _notice, 16, _accent)
 	_text(25, 13, 192, I18n.t("Socket workshop"), 19, LIGHT)
 	_icon(_card, _piece.def, Rect2(264, 8, 36, 36))
 	_text(311, 13, 288, _piece.prefix() + I18n.t(_piece.def.display_name), 16, TEXT)
@@ -427,27 +435,27 @@ func _draw_sources() -> void:
 			_text(34, y, 552, _routes[i], 14, TEXT)
 
 func _draw_patterns(proposed: Array[String]) -> void:
-	_text(RIGHT, 57, 166, I18n.t("Patterns"), 16, GOLD)
+	_text(RIGHT, 199, 161, I18n.t("Patterns"), 16, GOLD)
+	_text(RIGHT + 163, 199, 289, I18n.t("Each pattern applies once per item."), 13, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 	var active := WhiteSockets.patterns(proposed)
-	var y := 91
+	var y := 232
 	for key: String in WhiteSockets.RECIPES:
 		var on := key in active
-		var row := BattleTrim.bevel(Rect2(RIGHT, y, 332, 53), 6)
+		var row := BattleTrim.bevel(Rect2(RIGHT, y, 452, 31), 6)
 		_card.draw_colored_polygon(row, Color("273c3d") if on else WardrobeTrim.SHADE)
-		UiKit.draw_compass(_card, Vector2(RIGHT + 17, y + 26), 8, GOOD if on else EDGE)
-		_text(RIGHT + 35, y + 1, 79, WhiteSockets.recipe_name(key), 15, GOOD if on else GOLD)
-		_text(RIGHT + 116, y + 1, 204, WhiteSockets.recipe_rule(key), 13, TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(RIGHT + 35, y + 24, 282, WhiteSockets.recipe_bonus(key), 14, GOOD if on else MUTED)
-		y += 59
-	_text(RIGHT, 268, 332, I18n.t("Each pattern applies once per item."), 13, MUTED)
-	_card.draw_line(Vector2(RIGHT, 302), Vector2(RIGHT + 332, 302), EDGE)
+		UiKit.draw_compass(_card, Vector2(RIGHT + 15, y + 16), 7, GOOD if on else EDGE)
+		_text(RIGHT + 30, y + 2, 65, WhiteSockets.recipe_name(key), 14, GOOD if on else GOLD)
+		_text(RIGHT + 100, y + 2, 153, WhiteSockets.recipe_rule(key), 13, TEXT)
+		_text(RIGHT + 255, y + 2, 186, WhiteSockets.recipe_bonus(key), 13, GOOD if on else MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 36
+	_card.draw_line(Vector2(RIGHT, 344), Vector2(RIGHT + 452, 344), EDGE)
 
 func _draw_totals(holes: Array[String], proposed: Array[String]) -> void:
 	var preview := _material != ""
-	_text(RIGHT, 309, 332, I18n.t("Bonus preview") if preview else I18n.t("Socket bonuses"), 16, GOLD)
+	_text(RIGHT, 348, 452, I18n.t("Bonus preview") if preview else I18n.t("Socket bonuses"), 16, GOLD)
 	var current := WhiteSockets.preview(holes)
 	var after := WhiteSockets.preview(proposed)
-	var y := 341
+	var y := 376
 	for key: String in ItemDB.STAT_INFO:
 		if not current.has(key) and not after.has(key):
 			continue
@@ -456,8 +464,8 @@ func _draw_totals(holes: Array[String], proposed: Array[String]) -> void:
 		var amount := ItemDB.format_stat(key, new)
 		if old != new:
 			amount = "%s → %s" % [ItemDB.format_stat(key, old), amount]
-		_text(RIGHT, y, 185, ItemDB.stat_name(key), 14, TEXT)
-		_text(RIGHT + 194, y, 138, amount, 15, MUTED if old == new else (GOOD if new > old else BAD), HORIZONTAL_ALIGNMENT_RIGHT)
-		y += 24
-	if y == 341:
-		_text(RIGHT, 369, 332, I18n.t("Fit a material to gain its bonus."), 14, MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(RIGHT, y, 239, ItemDB.stat_name(key), 14, TEXT)
+		_text(RIGHT + 251, y, 201, amount, 15, MUTED if old == new else (GOOD if new > old else BAD), HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 22
+	if y == 376:
+		_text(RIGHT, 422, 452, I18n.t("Fit a material to gain its bonus."), 14, MUTED, HORIZONTAL_ALIGNMENT_CENTER)

@@ -13,7 +13,7 @@ func _test_catalog_panel_query() -> void:
 	book.prepare(game)
 	book.filter("", "", 0)
 	var all := book.results.duplicate()
-	_check(all.size() == 139 and ItemDB.item("falcon_ring") not in all and ItemDB.item("bell_axe") in all and ItemDB.item("kestrel_focus") not in all, "CATALOG: current line and shared prototypes only")
+	_check(all.size() == 142 and ItemDB.item("falcon_ring") not in all and ItemDB.item("bell_axe") in all and ItemDB.item("kestrel_focus") not in all, "CATALOG: current line and shared prototypes only")
 	var missed := []
 	for def in all:
 		book.choose(def)
@@ -57,7 +57,7 @@ func _test_catalog_panel_jobs() -> void:
 			by_id[item.id] = true
 			if not JobDB.owns(job, item.attune) or not book._index.has(item.id) and CatalogInfo.outside(item, job).is_empty():
 				wrong.append(item.id)
-		_check(by_id.size() == 139 and wrong.is_empty(), "CATALOG: shared and class sources for %s %s" % [job, str(wrong)])
+		_check(by_id.size() == 142 and wrong.is_empty(), "CATALOG: shared and class sources for %s %s" % [job, str(wrong)])
 		var stages := 0
 		for area in WorldDB.areas():
 			for d in area.dungeons:
@@ -67,7 +67,7 @@ func _test_catalog_panel_jobs() -> void:
 					if not by_id.has(id) or book.route().get("stage") != d.id or book.tier != 2:
 						wrong.append([d.id, id])
 		_check(stages == 56 and wrong.is_empty(), "CATALOG: boss exclusive, exchange and independent pools for %s %s" % [job, str(wrong)])
-	_check(union.size() == 169, "CATALOG: all obtainable gear across the four classes")
+	_check(union.size() == 172, "CATALOG: all obtainable gear across the four classes")
 	await _drop(main)
 
 func _test_catalog_panel_sources() -> void:

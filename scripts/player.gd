@@ -260,6 +260,7 @@ var surge_dodge := SurgeDodge.new()
 var surge_chain := SurgeChain.new()
 var epic_marks := EpicMarks.new()
 var word_strike := WordStrike.new()
+var base_proc := BaseProc.new()
 ## 通用项链与职业战技分别判定，只认本次施放首次有效命中。
 var necklace := Necklace.new()
 var _drive_values: Dictionary = {}
@@ -403,6 +404,7 @@ func _physics_process(delta: float) -> void:
 	surge_dodge.advance(self,delta)
 	surge_chain.advance(self,delta)
 	word_strike.advance(self,delta)
+	base_proc.advance(self,delta)
 	flow.validate(self)
 	aerial.validate(self)
 	if not reversal.input(self, delta):
@@ -506,6 +508,7 @@ func _tick_behavior(delta: float) -> void:
 ## 体力 -> HP MAX 和物理防御, 精神 -> MP MAX 和魔法防御(基础值和除数都在配置里, 见 CharacterDB)。
 ## HP MAX 变多少, 当前 HP 就跟着变多少(穿上有 HP 加成的装备等于回一点血; 脱下来不会低于 1); MP 同理。
 func _refresh_stats() -> void:
+	base_proc.rebuild(self)
 	var s := inventory.stat_totals()
 	arts.rebuild(inventory, class_id, s)
 	necklace.refresh(inventory, class_id)
@@ -2548,6 +2551,7 @@ func reset(pos: Vector2) -> void:
 	surge_chain.clear()
 	epic_marks.clear()
 	word_strike.clear()
+	base_proc.clear()
 	aerial.reset()
 	necklace.clear_links()
 	_axe_tap = null

@@ -29,7 +29,7 @@ func _test_grade_pools() -> void:
 				valid = valid and span == Vector2i(2,3) and pool.any(func(e: Dictionary) -> bool: return GearDB.mechanic(e.stat))
 				for e: Dictionary in pool:
 					violet[e.id] = true
-	_check(valid and covered == {"common":17, "uncommon":12, "rare":15}, "TIERS: all 44 white, blue and rare bases have the intended pools and budgets")
+	_check(valid and covered == {"common":20, "uncommon":12, "rare":15}, "TIERS: all 47 white, blue and rare bases have the intended pools and budgets")
 	_check(blue.size() == 16 and blue.has("windsteel") and blue.has("blue_chime") and violet.has("art_edge") and violet.has("surge_chain") and violet.has("pact_steady"), "TIERS: secondary stats are blue, class skills, triggers and pacts available on purple")
 	_check(not blue.keys().any(func(id: String) -> bool: return violet.has(id)), "TIERS: no overlap in the blue and purple pools")
 

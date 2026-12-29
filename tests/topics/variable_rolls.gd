@@ -21,7 +21,7 @@ func _test_variable_rules() -> void:
 			good = good and span.x == ({"common":0,"uncommon":3,"rare":2,"unique":3,"legendary":4})[d.rarity] and span.y == weights[d.rarity].size()
 		elif d.type == ItemDef.Type.EQUIPMENT:
 			fixed += 1
-	_check(good and tally == 85 and fixed == 86 and not GearDB.variable(null), "ROLL: exactly 85 non-epic non-set prototypes including legendaries")
+	_check(good and tally == 88 and fixed == 86 and not GearDB.variable(null), "ROLL: exactly 88 non-epic non-set prototypes including legendaries")
 	_check(GearDB._variation.lines == weights, "ROLL: weighted budgets are data-driven")
 	var rules := VariableAffixes.new()
 	var errors := []

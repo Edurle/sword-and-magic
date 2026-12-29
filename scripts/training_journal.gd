@@ -117,6 +117,9 @@ static func _gear(info: Dictionary) -> Array:
 	var name := _item(info.item) if info.has("item") else ""
 	var skill := _skill(info.get("skill", ""))
 	match info.effect_type:
+		"base":
+			return [BaseTraits.title(ItemDB.item(info.item)) + " · " + RuneWords.title(info.word),
+				BaseTraits.describe_value(ItemDB.item(info.item),info.power)]
 		"word":
 			var title := RuneWords.title(info.id)
 			return [title if skill.is_empty() else title + " · " + skill, RuneWords.description(info.id)]

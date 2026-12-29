@@ -17,7 +17,7 @@ const EDGE := WardrobeTrim.EDGE
 const GOOD := Color("96e4bb")
 const BAD := Color("ffab97")
 
-const MID := 651
+const MID := 711
 var selected := ""
 var advanced := false
 var same_size := true
@@ -37,6 +37,7 @@ var _all: Button
 var _back: Button
 var _action: Button
 var _detail: Label
+var _base := BaseDisplay.new()
 var _equipment := ""
 var _status := ""
 var _help := ""
@@ -52,7 +53,7 @@ func _ready() -> void:
 	for b: Button in [_basic, _advanced, _same, _all]:
 		b.toggle_mode = true
 		b.add_theme_font_size_override("font_size", 13)
-	_back = _button(Rect2(824, 12, 150, 29), go_back.emit)
+	_back = _button(Rect2(944, 12, 150, 29), go_back.emit)
 	for i in 2:
 		_sources.append(_button(Rect2(0, 514, 258, 32), _find_source.bind(i)))
 	_action = _button(Rect2(MID - 123, 566, 246, 43), _act)
@@ -66,9 +67,12 @@ func _ready() -> void:
 			row.add_theme_stylebox_override(state, BattleTrim.empty_panel())
 		row.draw.connect(_draw_row.bind(row, i))
 		_rows.append(row)
-	_detail = UiKit.label("", TEXT, 16)
-	_detail.position = Vector2(356, 308)
-	_detail.size = Vector2(590, 80)
+	_base.position = Vector2(718, 260)
+	_base.size = Vector2(372, 137)
+	add_child(_base)
+	_detail = UiKit.label("", TEXT, 15)
+	_detail.position = Vector2(346, 297)
+	_detail.size = Vector2(342, 94)
 	_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -193,6 +197,7 @@ func sync(inv: Inventory, ref: Inventory.Ref, piece: ItemStack) -> void:
 		_detail.text = RuneWords.clue(selected)
 		_action.text = I18n.t("Pin clue in workshop")
 		_help = I18n.t("Fill every socket from left to right. The right order records the word.")
+	_base.sync(inv, piece, sequence if known and fits else piece.sockets)
 	for i in _sources.size():
 		var link := _sources[i]
 		link.visible = i < _source_ids.size()
@@ -217,28 +222,28 @@ func _draw_row(row: Button, i: int) -> void:
 	BattleTrim.text(row, Rect2(185, 0, 66, 41), I18n.f("%d sockets", [_sizes[id]]), 13, MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _center(y: int, value: String, px: int, tint: Color) -> void:
-	BattleTrim.text(self, Rect2(331, y, 640, 28), value, px, tint)
+	BattleTrim.text(self, Rect2(331, y, 760, 28), value, px, tint)
 
 func _draw() -> void:
 	if not visible or selected not in _ids:
 		return
 	WardrobeTrim._draw_frame(self, 306)
 	BattleTrim.text(self, Rect2(18, 12, 270, 28), I18n.t("Rune words"), 19, LIGHT)
-	BattleTrim.text(self, Rect2(332, 12, 469, 28), _equipment, 15, TEXT, HORIZONTAL_ALIGNMENT_LEFT)
+	BattleTrim.text(self, Rect2(332, 12, 588, 28), _equipment, 15, TEXT, HORIZONTAL_ALIGNMENT_LEFT)
 	BattleTrim.text(self, Rect2(20, 570, 266, 26), I18n.f("Discovered %d/%d", [_known.size(), _page.size()]), 15, GOLD)
 	var step := 258.0 / _page.size()
 	for i in _page.size():
 		draw_rect(Rect2(26 + i * step, 605, step - 4, 4), GOOD if i < _known.size() else EDGE)
 	_center(75, RuneWords.title(selected), 25, LIGHT)
 	_center(112, I18n.f("%d sockets", [_sizes[selected]]), 14, MUTED)
-	for x in [438, 864]:
+	for x in [MID - 213, MID + 213]:
 		draw_line(Vector2(x - 38, 89), Vector2(x + 38, 89), EDGE)
 		UiKit.draw_compass(self, Vector2(x, 89), 9, GOLD)
 	_draw_order()
-	var frame := BattleTrim.bevel(Rect2(331, 268, 640, 129), 10)
+	var frame := BattleTrim.bevel(Rect2(331, 260, 372, 137), 10)
 	draw_colored_polygon(frame, Color("1c2a30") if known else Color("2c232f"))
 	BattleTrim.line(self, frame, Color(GOOD if known else GOLD, 0.36))
-	_center(280, I18n.t("Word effect") if known else I18n.t("Unsolved clue"), 16, GOOD if known else GOLD)
+	BattleTrim.text(self, Rect2(343, 267, 348, 28), I18n.t("Word effect") if known else I18n.t("Unsolved clue"), 16, GOOD if known else GOLD)
 	_center(413, _status, 16, BAD if _loses_word else (MUTED if _action.disabled else GOOD))
 	var help_lines := _help.split("\n")
 	for i in help_lines.size():
@@ -266,3 +271,56 @@ func _draw_order() -> void:
 			UiKit.draw_compass(self, rect.get_center(), 26, Color(GOLD, 0.1))
 			BattleTrim.text(self, rect, "?", 25, GOLD)
 			BattleTrim.text(self, Rect2(x - 59, 224, 118, 24), str(i + 1), 13, MUTED)
+
+## 工坊和手册使用同一张底材说明。未发现的配方不传入目标孔序。
+## 状态取自实际穿戴结算使用的规则，展示不会赋予词条、修改装备或提前记录配方。
+class BaseDisplay extends Control:
+	var heading := ""
+	var quality := ""
+	var current := ""
+	var forecast := ""
+	var state_text := ""
+	var priority := ""
+	var effect := UiKit.label("", WardrobeTrim.TEXT, 14)
+	var _accent := WardrobeTrim.GOLD
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		effect.position = Vector2(15, 32)
+		effect.size = Vector2(size.x - 30, 47)
+		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		effect.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		effect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(effect)
+
+	func sync(inv: Inventory, piece: ItemStack, proposed: Array[String]) -> void:
+		var title := BaseTraits.title(piece.def)
+		visible = not title.is_empty()
+		if not visible:
+			return
+		heading = I18n.f("Gear trait  ·  %s", [title])
+		quality = I18n.f("Base quality %d%%", [BaseTraits.quality(piece)])
+		effect.text = BaseTraits.describe(piece)
+		current = BaseTraits.status(inv, piece, piece.sockets)
+		priority = BaseTraits.priority(inv,piece,proposed)
+		forecast = current
+		state_text = I18n.f("Current · %s", [current])
+		_accent = WardrobeTrim.MUTED if piece.is_broken() else WardrobeTrim.GOLD
+		if proposed != piece.sockets:
+			forecast = BaseTraits.status(inv, piece, proposed)
+			state_text = I18n.f("Preview · %s", [forecast]) if current == forecast else "%s → %s" % [current, forecast]
+			if current != forecast:
+				_accent = Color("ffab97") if RuneWords.match_id(proposed).is_empty() else WardrobeTrim.LIGHT
+		queue_redraw()
+
+	func _draw() -> void:
+		var frame := BattleTrim.bevel(Rect2(Vector2.ZERO, size), 9)
+		draw_colored_polygon(frame, Color("2e2630"))
+		BattleTrim.line(self, frame, Color(_accent, 0.55))
+		UiKit.draw_compass(self, Vector2(19, 20), 8, _accent)
+		BattleTrim.text(self, Rect2(33, 6, size.x - 185, 28), heading, 16, WardrobeTrim.LIGHT, HORIZONTAL_ALIGNMENT_LEFT)
+		BattleTrim.text(self, Rect2(size.x - 148, 6, 134, 28), quality, 14, WardrobeTrim.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_line(Vector2(14, 81), Vector2(size.x - 14, 81), Color(WardrobeTrim.EDGE, 0.65))
+		BattleTrim.text(self, Rect2(15, 84, 145, 24), I18n.t("On runeword hit"), 13, WardrobeTrim.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+		BattleTrim.text(self, Rect2(164, 84, size.x - 178, 24), state_text, 14, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
+		BattleTrim.text(self, Rect2(15, 109, size.x - 30, 22), priority, 13, WardrobeTrim.MUTED, HORIZONTAL_ALIGNMENT_LEFT)

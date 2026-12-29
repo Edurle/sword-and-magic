@@ -186,6 +186,42 @@
 			"price": 20
 		},
 		{
+			"id": "plain_chain",
+			"name": "River Chain",
+			"type": "equipment",
+			"slot": "necklace",
+			"level": 6,
+			"rarity": "common",
+			"icon": "res://assets/atlas/loot_guild.png#atlas=7,567,267,267",
+			"stats": { "mp": 32, "mdef": 6 },
+			"desc": "River sand has polished the amber smooth.",
+			"price": 70
+		},
+		{
+			"id": "plain_ring",
+			"name": "Tide Ring",
+			"type": "equipment",
+			"slot": "ring",
+			"level": 16,
+			"rarity": "common",
+			"icon": "res://assets/atlas/loot_guild.png#atlas=287,567,267,267",
+			"stats": { "atk": 8, "matk": 8 },
+			"desc": "Fine lines mark the height of the tide.",
+			"price": 170
+		},
+		{
+			"id": "plain_earring",
+			"name": "Shore Drop",
+			"type": "equipment",
+			"slot": "earring",
+			"level": 26,
+			"rarity": "common",
+			"icon": "res://assets/atlas/loot_guild.png#atlas=847,847,267,267",
+			"stats": { "hp": 55, "str": 7, "int": 7 },
+			"desc": "Hold it close to hear the waves.",
+			"price": 270
+		},
+		{
 			"id": "amber_pendant",
 			"name": "Amber Pendant",
 			"type": "equipment",

@@ -1,6 +1,7 @@
 extends "res://tests/harness.gd"
 ## 三件真实白装走装备汇总，命中走战斗空间。保留先手快照，不靠修改已经打出的技能模拟冷却或落点。
-const PARTS := {"spring":"leather_coat","plague":"leather_boots","comet":"iron_bracer"}
+## 固定面板校验毒、出血和坠星的伤害。引疫放在护盾底材，避免疾步的属性刷新重算测试面板。
+const PARTS := {"spring":"leather_coat","plague":"cloth_trousers","comet":"iron_bracer"}
 
 func _scene() -> Node2D:
 	var old := Game.new_class

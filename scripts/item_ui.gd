@@ -703,6 +703,14 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		var socket_lines := WhiteSockets.lines(stack)
 		for i in socket_lines.size():
 			UiKit.label(socket_lines[i], UiKit.KEY if i == 0 else UiKit.AFFIX, 13, _tt_affix)
+		if WhiteSockets.can_open(stack) and not BaseTraits.rule(def).is_empty():
+			var state := BaseTraits.status(inventory,stack,stack.sockets)
+			var heading := I18n.f("Gear trait  ·  %s",[BaseTraits.title(def)]) + "  ·  " + state
+			var trait_label := UiKit.label(heading, UiKit.KEY, 13, _tt_affix)
+			var bonus := UiKit.label(BaseTraits.describe(stack), UiKit.TEXT, 13, _tt_affix)
+			for line: Label in [trait_label,bonus]:
+				line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				line.custom_minimum_size.x = 265
 		var word := RuneWords.on_piece(stack)
 		if not word.is_empty():
 			var heading := I18n.t("Runeword  ·  Duplicates do not stack")

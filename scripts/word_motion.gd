@@ -16,20 +16,26 @@ static func apply(p: Player, motion: AttackDef, live := true) -> Dictionary:
 	if motion == null or motion.skill.is_empty() or motion.branch or motion.returned or not equipped(p.stat_bonuses):
 		return result
 	var last: AttackDef
+	var shared := {}
 	for hit: AttackDef in [motion] + motion.segments:
 		if hit.skill != motion.skill or hit.branch or hit.returned or hit.damage <= 0:
 			continue
+		var part := {}
 		match hit.kind:
 			AttackDef.Kind.MELEE:
 				last = hit
 				var reach := RuneWords.power(p.stat_bonuses,"cleave")
 				if reach > 0:
 					_cleave(hit,reach)
-					result.cleave = true
+					part.cleave = true
 			AttackDef.Kind.SHOT:
-				_shot(hit,p.stat_bonuses,result)
+				_shot(hit,p.stat_bonuses,part)
 			AttackDef.Kind.FIELD:
-				_field(hit,p.stat_bonuses,result)
+				_field(hit,p.stat_bonuses,part)
+		for id: String in part:
+			result[id] = part[id] or result.get(id,false)
+		if live:
+			p.base_proc.mark(p,hit,part,shared)
 	var launch := RuneWords.power(p.stat_bonuses,"anvil")
 	if last != null and launch > 0:
 		# 击飞会清掉控制，且浮空时无法施加定身。已有强挑飞也不再扣伤。
@@ -45,6 +51,8 @@ static func apply(p: Player, motion: AttackDef, live := true) -> Dictionary:
 			last.poise += RuneWords.param("crush","poise")
 		result.crush = true
 	if live:
+		if last != null:
+			p.base_proc.mark(p,last,{"anvil":result.get("anvil",false),"crush":result.get("crush",false)},shared)
 		for id: String in result:
 			if result[id]:
 				p.arts.triggered.emit("word",{"id":id,"skill":motion.skill})

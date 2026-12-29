@@ -549,6 +549,8 @@ func _resolve(boxes: Array[Hitbox], arena: Arena, freeze: bool) -> void:
 				attacker.arts.inflict(attacker,hitbox.def,target)
 			if damage > 0 and not words.is_empty():
 				attacker.word_strike.landed(attacker,target,words)
+			if damage > 0 and shield < 0 and not hitbox.def.base_words.is_empty() and attacker is Player and target is Monster:
+				attacker.base_proc.contact(attacker,target,hitbox.def)
 			if damage > 0 and not marks.is_empty():
 				attacker.epic_marks.landed(attacker,target,hitbox.def,marks)
 			# 抓取命中后短拉到身前。沿用霸体、浮空与护盾保护，抛投型抓取由原招挑飞。

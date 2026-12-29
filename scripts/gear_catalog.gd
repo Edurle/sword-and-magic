@@ -44,7 +44,8 @@ func prepare(host: Game) -> void:
 		_terms[id] = " ".join([I18n.t(def.display_name), def.display_name, I18n.t(ItemDB.slot_name(def.slot)),
 			I18n.t(ItemDB.rarity_name(def.rarity)), _labels[id], " ".join(CatalogInfo.effects(def)), ArtText.search_terms(def, job), EpicMarks.title(def), EpicMarks.describe(def, EpicMarks.bounds(def).y)]).to_lower()
 		if WhiteSockets.accepts(def):
-			_terms[id] += " " + I18n.t("Runewords").to_lower()
+			_terms[id] += " " + I18n.t("Runewords").to_lower() + " " + I18n.t("Gear trait").to_lower()
+			_terms[id] += " " + BaseTraits.title(def).to_lower() + " " + BaseTraits.describe_value(def,BaseTraits.value(def,100)).to_lower()
 			for word: String in game.player.inventory.words:
 				_terms[id] += " " + RuneWords.title(word).to_lower()
 	_items.sort_custom(_order)
@@ -165,6 +166,12 @@ func notes(tab: int) -> Array[String]:
 		if WhiteSockets.accepts(item):
 			var known := game.player.inventory.words
 			lines.clear()
+			if not BaseTraits.rule(item).is_empty():
+				lines.append(I18n.f("Gear trait  ·  %s",[BaseTraits.title(item)]) + "  ·  " + I18n.t("Full rune word required"))
+				for grade: int in [ItemStack.QUALITY_MIN,ItemStack.QUALITY_MAX]:
+					lines.append(I18n.f("Quality %d  ·  %s",[grade,BaseTraits.describe_value(item,BaseTraits.value(item,grade))]))
+				lines.append(I18n.t("Triggers on a runeword hit. A transformed skill can trigger it once per cast."))
+				lines.append(I18n.t("The highest quality wins for each word, then equipment slot order."))
 			lines.append(I18n.f("Runewords found  ·  %d / %d", [known.size(), RuneWords.ids().size()]))
 			lines.append(I18n.t("Read clues at the socket workshop. Use every socket from left to right."))
 			for id: String in known:

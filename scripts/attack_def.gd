@@ -80,6 +80,8 @@ var affix_hit := false
 ## 截下的飞行物由玩家击返，独立结算，不触发二次拦截。
 var returned := false
 var pull_to_owner := false
+## 符文之语改型段的底材命中凭据，只随本次实战施放流转。
+var base_words: Dictionary = {}
 var gear_cast: Dictionary = {}
 ## 原生首领附伤的开窗信息。只记来源和命中过的目标，联动追加段永远为空。
 var link_seed: Dictionary = {}

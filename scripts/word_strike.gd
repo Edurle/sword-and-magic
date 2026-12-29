@@ -1,7 +1,7 @@
 class_name WordStrike
 extends RefCounted
 ## 白装符文之语的命中效果。只采集原生直击前的状态，扣血后才结算。
-## 触发冷却按词独立，换装不能刷新。坠星锁定命中时的地面坐标，不持有受害者节点。
+## 触发冷却按词独立，换装不能刷新。坠星锁定命中时的地面坐标，仅以弱引用供底材辨认目标。
 const CONTAGIOUS := ["poison", "burn", "bleed"]
 const AILMENTS := {"briar":"root", "rime":"freeze", "hail":"frost"}
 var _room: Arena
@@ -22,8 +22,9 @@ func _consume(id: String) -> void:
 	var seconds := RuneWords.param(id,"cooldown_ms") / 1000.0
 	_ready[id] = Engine.get_physics_frames() + ceili(seconds * Engine.physics_ticks_per_second)
 
-static func _note(p: Player, id: String, skill: String) -> void:
+static func _note(p: Player, id: String, skill: String, center: Vector2, target: Monster) -> void:
 	p.arts.triggered.emit("word",{"id":id,"skill":skill})
+	p.base_proc.fire(p,id,skill,center,target)
 
 func before_hit(p: Player, target: Monster, hit: Hitbox, airborne: bool) -> Dictionary:
 	var move := hit.def
@@ -74,7 +75,7 @@ func landed(p: Player, target: Monster, snapshot: Dictionary) -> void:
 	if powers.has("spring") and p.mp < p.max_mp:
 		p.mp = minf(p.max_mp,p.mp + ceili(p.max_mp*powers.spring/100.0))
 		_consume("spring")
-		_note(p,"spring",snapshot.skill)
+		_note(p,"spring",snapshot.skill,snapshot.center,target)
 	if powers.has("plague"):
 		_spread(p,target,snapshot,"plague",snapshot.kinds)
 	if powers.has("relay"):
@@ -86,13 +87,14 @@ func landed(p: Player, target: Monster, snapshot: Dictionary) -> void:
 		# 沿用技能异常的抗性、等级差、霸体与控场保护。抵抗同样消耗尝试，不在一次横扫中反复掷。
 		_consume(id)
 		if GearAilments._inflict(p,target,key,powers[id]/1000.0):
-			_note(p,id,snapshot.skill)
+			_note(p,id,snapshot.skill,snapshot.center,target)
 	if powers.has("rift"):
 		_consume("rift")
-		_burst(p,"rift",snapshot,powers.rift)
+		_burst(p,"rift",snapshot,powers.rift,target)
 	if powers.has("comet"):
 		_consume("comet")
-		_pending = {"center":snapshot.center,"skill":snapshot.skill,"magic":snapshot.magic,
+		_pending = {"victim":weakref(target),"base":p.base_proc.source(p,"comet"),
+			"center":snapshot.center,"skill":snapshot.skill,"magic":snapshot.magic,
 			"power":powers.comet,"left":RuneWords.param("comet","delay_ms")/1000.0}
 		FxDB.spawn(_room,_room.to_local(snapshot.center)-Vector2(0,44),"glint")
 
@@ -108,7 +110,7 @@ func _spread(p: Player, target: Monster, snapshot: Dictionary, id: String, kinds
 			prior[other] = other.ailments.duplicate()
 		var seconds := RuneWords.param(id,"duration_ms") / 1000.0
 		if GearAilments._inflict(p,other,key,seconds,snapshot.powers[id]):
-			_note(p,id,snapshot.skill)
+			_note(p,id,snapshot.skill,other.global_position,other)
 		return
 
 ## 同种异常不覆盖，按异常的物理 / 魔法类型判断护盾。完全免疫者不参与选取。
@@ -146,10 +148,10 @@ func advance(p: Player, delta: float) -> void:
 	if _pending.left <= 0.000001:
 		var strike := _pending
 		_pending = {}
-		_burst(p,"comet",strike,strike.power)
+		_burst(p,"comet",strike,strike.power,strike.victim.get_ref())
 
 ## 重击的停顿与震屏沿用技能档。中性爆震只判定一次，不附带触发技能的属性、异常或职业资源。
-static func _burst(p: Player, id: String, strike: Dictionary, power: int) -> void:
+static func _burst(p: Player, id: String, strike: Dictionary, power: int, target: Monster) -> void:
 	var fx := FxDB.effect("brace" if id == "rift" else "noon")
 	var duration := float(fx.frames)/float(fx.fps)
 	var impact: Dictionary = SkillDB._impacts.get("heavy",{})
@@ -162,4 +164,7 @@ static func _burst(p: Player, id: String, strike: Dictionary, power: int) -> voi
 	box.once = true
 	box.area = true
 	field.hitboxes[0] = box
-	_note(p,id,strike.skill)
+	if id == "comet" and strike.base != p.base_proc.source(p,id):
+		p.arts.triggered.emit("word",{"id":id,"skill":strike.skill})
+	else:
+		_note(p,id,strike.skill,strike.center,target)

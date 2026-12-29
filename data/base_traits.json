@@ -1,0 +1,22 @@
+[
+	{"id": "training_sword", "effect": "aftercut", "power": 24, "cooldown_ms": 2500, "name": "Back Swing", "desc": "Slash again for {pct} at impact", "radius": 160, "depth": 72, "delay_ms": 120, "fx": "cut"},
+	{"id": "hunting_sword", "effect": "line", "power": 32, "cooldown_ms": 3000, "name": "Hunter’s Trail", "desc": "Pierce forward for {pct} from impact", "radius": 320, "depth": 70, "delay_ms": 100, "fx": "pierce"},
+	{"id": "tower_guard_sword", "effect": "lift", "power": 22, "cooldown_ms": 4000, "name": "High Guard", "desc": "Launch nearby foes for {pct}", "radius": 140, "depth": 66, "delay_ms": 160, "fx": "fault", "force": 520},
+	{"id": "summit_blade", "effect": "gather", "power": 26, "cooldown_ms": 4500, "name": "Mountain Vise", "desc": "Pull enemies to impact for {pct}", "radius": 240, "depth": 100, "delay_ms": 140, "fx": "briar", "force": 390},
+	{"id": "crypt_blade", "effect": "bleed", "power": 18, "cooldown_ms": 3500, "name": "Open Wound", "desc": "Bleed for {pct}/s over {time}s", "duration_ms": 2500},
+	{"id": "ancient_blade", "effect": "twin", "power": 27, "cooldown_ms": 4500, "name": "Twin Echoes", "desc": "Strike twice for {pct} per hit", "radius": 150, "depth": 68, "delay_ms": 180, "fx": "noon"},
+	{"id": "leather_coat", "effect": "physical", "power": 6, "cooldown_ms": 5500, "name": "Layered Hide", "desc": "Physical shield of {pct} HP for {time}s", "duration_ms": 2500},
+	{"id": "cloth_trousers", "effect": "magic", "power": 6, "cooldown_ms": 5500, "name": "Spellweave", "desc": "Magic shield of {pct} HP for {time}s", "duration_ms": 2500},
+	{"id": "leather_boots", "effect": "stride", "power": 14, "cooldown_ms": 4500, "name": "Fleet Heels", "desc": "Move speed +{pct} for {time}s", "duration_ms": 2400},
+	{"id": "leather_pauldron", "effect": "haste", "power": 10, "cooldown_ms": 5500, "name": "Quick Hands", "desc": "Attack and cast speed +{pct} for {time}s", "duration_ms": 2200},
+	{"id": "cloth_belt", "effect": "mana", "power": 5, "cooldown_ms": 6500, "name": "Deep Well", "desc": "Recover {pct} of max MP"},
+	{"id": "stone_pauldron", "effect": "armor", "power": 700, "cooldown_ms": 6000, "name": "Rocksteady", "desc": "Gain super armor for {seconds}s"},
+	{"id": "summit_greaves", "effect": "step", "power": 25, "cooldown_ms": 5000, "name": "Sure Footing", "desc": "Refund {pct} of guard and step CD"},
+	{"id": "bone_belt", "effect": "life", "power": 4, "cooldown_ms": 8000, "name": "Bone Marrow", "desc": "Heal {pct} of max HP"},
+	{"id": "ruin_raiment", "effect": "shelter", "power": 10, "cooldown_ms": 8000, "name": "Lost Sanctuary", "desc": "Restore one missing shield at {pct} HP for {time}s", "duration_ms": 2500},
+	{"id": "iron_bracer", "effect": "refund", "power": 12, "cooldown_ms": 5000, "name": "Rewind Grip", "desc": "Refund {pct} of this skill’s CD"},
+	{"id": "novice_medal", "effect": "focus", "power": 6, "cooldown_ms": 5000, "name": "First Oath", "desc": "Physical and magic crit +{pct} for {time}s", "duration_ms": 2500},
+	{"id": "plain_chain", "effect": "reserve", "power": 14, "cooldown_ms": 6000, "name": "Distant Tide", "desc": "Refund {pct} of the longest other skill CD"},
+	{"id": "plain_ring", "effect": "tempo", "power": 15, "cooldown_ms": 6000, "name": "Borrowed Time", "desc": "New casts gain +{pct} CD recovery for {time}s", "duration_ms": 2500},
+	{"id": "plain_earring", "effect": "clarity", "power": 16, "cooldown_ms": 4500, "name": "Near Tide", "desc": "Refund {pct} of the shortest other skill CD"}
+]
