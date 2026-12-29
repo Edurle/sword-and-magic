@@ -30,7 +30,7 @@ extends Entity
 ## 强力法术(技能表里的 burst)把纹章全消耗掉、报出消耗掉的组合(见 _cast_skill / sigils_burst)
 ## 自然回复(和 DNF 一样): HP / MP 每秒回一点(按等级的基础值 x 体力 / 精神 x 回复量的加成, 见 _refresh_stats),
 ## 死了不回、回到上限为止(见 _tick_regen); 升级 / 通关 / 复活 / 读档的时候回满(见 restore)。
-## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory。
+## 地上的物品(怪物掉的 / 自己扔的)走过来按 X 捡起来(try_pick_up); 从物品栏扔到地上用 drop_from_inventory，禁止丢弃收藏装备。
 ## 身上装备的耐久(和 DNF 一样): 打中一下武器磨、被打中一下防具磨, 磨到 0 属性失效(见 Inventory.wear / GearDB);
 ## 修理 / 强化 / 分解在商店里(ShopUI), 规则在 Inventory 和 GearDB。
 ## 捡起来的要是怪物掉的, 发 loot_picked(这一趟的结算把它记进战利品, 见 RunLog); 自己扔的再捡回来不算。
@@ -3023,11 +3023,12 @@ func _update_pick_target() -> void:
 	if _pick_target != null:
 		_pick_target.highlighted = true
 
-## 把 ref 这一格里的东西整个扔到地上, 落在脚前。返回有没有扔(空格返回 false)
+## 把 ref 这一格里的东西整个扔到地上, 落在脚前。空格和已收藏装备返回 false。
 func drop_from_inventory(ref: Inventory.Ref) -> bool:
-	var stack := inventory.take(ref)
-	if stack == null:
+	var stack := inventory.stack_at(ref)
+	if stack == null or stack.favorite:
 		return false
+	inventory.take(ref)
 	GroundItem.toss(get_parent(), arena, global_position, facing, stack)
 	return true
 

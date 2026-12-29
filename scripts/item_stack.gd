@@ -15,6 +15,8 @@ const QUALITY_STATS := ["atk", "matk", "def", "mdef", "hp", "mp", "str", "int", 
 var def: ItemDef
 var count := 1
 var uid := ""
+## 单件收藏防止整件被消耗。换装、仓库移动和安全加工保留标记，与随机词条锁分开。
+var favorite := false
 ## 同一件的基础属性共用一个品质值。0 表示没掷过，旧装备保留原值，100 则是掷到了原值。
 var quality := 0
 ## 白装的空孔用空串占位。史诗印记由装备定义决定，只存这件的数值。
@@ -75,6 +77,7 @@ static func valid_uid(value: Variant) -> bool:
 func split(n: int) -> ItemStack:
 	var s := ItemStack.new(def, n)
 	s.uid = uid
+	s.favorite = favorite
 	s.quality = quality
 	s.sockets = sockets.duplicate()
 	s.socket_capacity = socket_capacity
@@ -201,6 +204,8 @@ static func decode_count(raw: Variant) -> int:
 ## 掷过品质的多一项 "quality"。带随机词条的多一项 "affixes": [{"id", "value"}], 锁着的那一条再多 "locked": true
 func to_save() -> Dictionary:
 	var out := {"id": def.id, "count": encode_count(count)}
+	if favorite and def.type == ItemDef.Type.EQUIPMENT:
+		out["favorite"] = true
 	if valid_quality(def, quality):
 		out["quality"] = quality
 	if not sockets.is_empty():
@@ -236,8 +241,10 @@ func to_save() -> Dictionary:
 ## 从存档的一格拼回来(SaveDB 已经校验过): 不是默认值的才写出来, 没写的就是默认
 static func from_save(data: Dictionary) -> ItemStack:
 	var s := ItemStack.new(ItemDB.item(str(data.get("id", ""))), maxi(1, decode_count(data.get("count", 1))))
-	if s.def != null and s.def.type == ItemDef.Type.EQUIPMENT and valid_uid(data.get("uid")):
-		s.uid = data["uid"]
+	if s.def != null and s.def.type == ItemDef.Type.EQUIPMENT:
+		s.favorite = data.get("favorite") is bool and data.favorite
+		if valid_uid(data.get("uid")):
+			s.uid = data["uid"]
 	if valid_quality(s.def, data.get("quality")):
 		s.quality = int(data["quality"])
 	s.epic_roll = int(data.get("epic_roll", 0))

@@ -111,6 +111,8 @@ static func blocker(inv: Inventory, ref: Inventory.Ref, piece: ItemStack, action
 	if action == "extract":
 		if ref.container != Inventory.Ref.BAG:
 			return "Extract from the bag only."
+		if piece.favorite:
+			return "Remove from favorites before extraction."
 		if piece.locked_affixes() > 0:
 			return "Unlock all affixes before extraction."
 		if piece.plus != 0 or piece.amplified():

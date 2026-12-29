@@ -3,11 +3,13 @@ extends RefCounted
 ## 同一存档目录下所有角色共享一个仓库，仅城镇可操作。角色的金币、快捷栏和成长记录不进仓库。
 ## 存取时先写完两份新数据，再原子发布提交标记。若途中退出，下一次读写先完成未完成的改名。
 ## 只在打开时读档；损坏或被别的窗口改动的仓库禁止覆盖。
+## 仓库 v2 新增自定义标签表。v1 整仓进入未分类，标签整理只原子替换仓库文件。
 const FILE := "shared_chest.json"
 const TX := "shared_chest.pending"
 const HERO_NEXT := "chest_character.next"
 const BOX_NEXT := "chest_items.next"
-const VERSION := 1
+const VERSION := 2
+var tabs := VaultTabs.new()
 var inventory := Inventory.new()
 var _owner: Game
 var _path := ""
@@ -60,14 +62,17 @@ func load_for(game: Game) -> bool:
 	_path = SaveDB.path()
 	_stamp = _stamp_now()
 	inventory = Inventory.new()
+	tabs = VaultTabs.new()
 	if FileAccess.file_exists(_file(FILE)):
 		var parser := JSON.new()
 		if _stamp.is_empty() or parser.parse(FileAccess.get_file_as_string(_file(FILE))) != OK:
 			return false
 		var raw: Variant = parser.data
-		if not raw is Dictionary or raw.get("version") != VERSION or not raw.get("bag") is Dictionary:
+		if not raw is Dictionary or (raw.get("version") != 1 and raw.get("version") != VERSION) or not raw.get("bag") is Dictionary:
 			return false
 		# 与角色背包共用完整的实例校验。坏仓库只报告，不能用一份空仓覆盖它。
+		if raw.version == 1:
+			SaveDB._upgrade_gear(raw,20)
 		var previous := SaveDB.errors
 		SaveDB.errors = PackedStringArray()
 		var saved := SaveDB._inventory({"gold":0,"equipped":{},"quick":[],"bag":raw.bag,"imprints":raw.get("imprints",[])})
@@ -76,14 +81,18 @@ func load_for(game: Game) -> bool:
 		if not clean:
 			return false
 		inventory.apply_save(saved)
+		if raw.version == VERSION and not tabs.restore(raw.get("tabs"),inventory):
+			return false
 	ready = true
 	return true
+
+func _encoded() -> String:
+	return JSON.stringify({"version":VERSION,"bag":inventory.to_save().bag,"imprints":inventory.imprints.keys(),"tabs":tabs.to_save()})
 
 func _commit() -> bool:
 	if not SaveDB.slot.is_valid_int() or str(int(SaveDB.slot)) != SaveDB.slot or int(SaveDB.slot) < 1:
 		return false
-	var data := {"version":VERSION,"bag":inventory.to_save().bag,"imprints":inventory.imprints.keys()}
-	if not _stage(BOX_NEXT,JSON.stringify(data)) or not _stage(HERO_NEXT,JSON.stringify(_owner.progress())):
+	if not _stage(BOX_NEXT,_encoded()) or not _stage(HERO_NEXT,JSON.stringify(_owner.progress())):
 		return false
 	if not _stage(TX+".tmp",SaveDB.slot) or not _replace(_file(TX+".tmp"),_file(TX)):
 		return false
@@ -92,65 +101,165 @@ func _commit() -> bool:
 	_stamp = _stamp_now()
 	return true
 
-## 一次存或取一个实物，支持分堆。预览后必须仍是同一格、同一个对象；先完成持久化再通知监听者。
-func move(deposit: bool, ref: Inventory.Ref, expected: ItemStack, amount: int) -> bool:
+## 单独整理仓库不改人物进度。所有文件变更共用旧版本检查。
+func _current() -> bool:
 	if not ready or _busy or not available(_owner) or _path != SaveDB.path():
 		return false
 	if not recover() or _stamp_now() != _stamp:
 		ready = false
 		return false
+	return true
+
+func _save_box() -> bool:
+	if not _stage(BOX_NEXT,_encoded()) or not _replace(_file(BOX_NEXT),_file(FILE)):
+		return false
+	_stamp = _stamp_now()
+	return true
+
+func add_tab(label: String, tone: int) -> String:
+	if not _current():
+		return ""
+	var key := tabs.add(label,tone)
+	if key == "" or _save_box():
+		return key
+	tabs.erase(key)
+	return ""
+
+func edit_tab(key: String, label: String, tone: int, at: int) -> bool:
+	if not _current():
+		return false
+	var old_name := tabs.title(key)
+	var old_tone := tabs.tone(key)
+	var old_pos := tabs.order.find(key)
+	if not tabs.edit(key,label,tone,at):
+		return false
+	if _save_box():
+		return true
+	tabs.edit(key,old_name,old_tone,old_pos)
+	return false
+
+func remove_tab(key: String) -> bool:
+	if not _current() or key == "" or not tabs.has(key):
+		return false
+	var previous := tabs._places.duplicate(true)
+	var old_name := tabs.title(key)
+	var old_tone := tabs.tone(key)
+	var old_pos := tabs.order.find(key)
+	tabs.erase(key)
+	if _save_box():
+		return true
+	tabs._insert(key,old_name,old_tone)
+	tabs.edit(key,old_name,old_tone,old_pos)
+	tabs._places = previous
+	return false
+
+func toggle_favorite(ref: Inventory.Ref, piece: ItemStack) -> bool:
+	if not _current() or piece == null or inventory.stack_at(ref) != piece or piece.def.type != ItemDef.Type.EQUIPMENT:
+		return false
+	piece.favorite = not piece.favorite
+	if not _save_box():
+		piece.favorite = not piece.favorite
+		return false
+	inventory.changed.emit()
+	return true
+
+## 一次存或取一个实物，支持分堆。预览后必须仍是同一格、同一个对象；先完成持久化再通知监听者。
+func move(deposit: bool, ref: Inventory.Ref, expected: ItemStack, amount: int, shelf := "") -> bool:
+	if not _current() or not tabs.has(shelf):
+		return false
 	var hero := _owner.player.inventory
 	var src := hero if deposit else inventory
 	var dst := inventory if deposit else hero
-	if ref == null or ref.container != Inventory.Ref.BAG or expected == null or src.stack_at(ref) != expected:
+	if not _valid_source(src,ref,expected,amount) or not can_receive(hero,expected):
 		return false
-	if amount <= 0 or amount > expected.count or amount > expected.def.stack_limit() or ref.tab != ItemDB.tab_of(expected.def):
-		return false
-	# 同一个装备标识不能同时出现在两处，包括回购区。
 	if not expected.uid.is_empty() and _contains_uid(dst,expected.uid):
 		return false
-	if not can_receive(hero,expected):
+	return _transfer(src,dst,ref,expected,amount,shelf)
+
+func refile(ref: Inventory.Ref, expected: ItemStack, amount: int, shelf: String) -> bool:
+	if not _current() or not tabs.has(shelf) or not _valid_source(inventory,ref,expected,amount) or tabs.of(ref) == shelf:
 		return false
-	var target := dst.room_in(ref.tab,expected.def)
+	return _transfer(inventory,inventory,ref,expected,amount,shelf)
+
+static func _valid_source(src: Inventory, ref: Inventory.Ref, expected: ItemStack, amount: int) -> bool:
+	return ref != null and ref.container == Inventory.Ref.BAG and expected != null and src.stack_at(ref) == expected \
+		and amount > 0 and amount <= expected.count and amount <= expected.def.stack_limit() and ref.tab == ItemDB.tab_of(expected.def)
+
+## 同种材料仅在同一个仓库标签下合堆，整件换标签尽量原地改归属。
+func _target(dst: Inventory, ref: Inventory.Ref, piece: ItemStack, amount: int, key: String, internal: bool) -> Inventory.Ref:
+	if dst != inventory:
+		var target := dst.room_in(ref.tab,piece.def)
+		if target != null:
+			var stack := dst.stack_at(target)
+			if stack == null or amount <= piece.def.stack_limit()-stack.count:
+				return target
+	elif piece.def.stack_limit() > 1:
+		var cells: Array = inventory.bag[ref.tab]
+		for i in cells.size():
+			var other: ItemStack = cells[i]
+			if other == null or not piece.def.stacks_with(other.def) or amount > piece.def.stack_limit()-other.count:
+				continue
+			var into := Inventory.Ref.bag(ref.tab,i)
+			if tabs.of(into) == key:
+				return into
+	if internal and amount == piece.count:
+		return ref
+	return dst._free_slot(ref.tab)
+
+func _transfer(src: Inventory, dst: Inventory, ref: Inventory.Ref, expected: ItemStack, amount: int, shelf: String) -> bool:
+	var internal := src == dst
+	var target := _target(dst,ref,expected,amount,shelf,internal)
 	if target == null:
 		return false
-	var dest := dst.stack_at(target)
-	if dest != null and amount > expected.def.stack_limit()-dest.count:
-		target = Inventory.Ref.bag(ref.tab,dst.free_index(ref.tab))
-		if target.index < 0:
+	var original := tabs.of(ref) if src == inventory else ""
+	if internal and target.is_same(ref):
+		tabs.mark(ref,shelf)
+		if not _save_box():
+			tabs.mark(ref,original)
 			return false
-		dest = null
+		return true
+	var hero := _owner.player.inventory
+	var dest := dst.stack_at(target)
 	var before := expected.count
 	var moved := expected if amount == before else expected.split(amount)
 	_busy = true
 	src._take(ref,expected,amount)
+	if src == inventory and before == amount:
+		tabs.mark(ref,"")
 	if dest == null:
 		dst._put(target,moved)
+		if dst == inventory:
+			tabs.mark(target,shelf)
 	else:
 		dest.count += amount
 	var words := hero.words.duplicate()
 	var book := inventory.imprints.duplicate()
-	if deposit and moved.is_imprinted():
+	if src == hero and moved.is_imprinted():
 		for id: String in [moved.imprint_effect,moved.imprint_trigger]:
 			if id != "":
 				inventory.imprints[id] = true
-	if not deposit:
+	if dst == hero:
 		RuneWords.discover(hero,moved)
-	if not _commit():
+	var ok := _save_box() if internal else _commit()
+	if not ok:
 		hero.words = words
 		inventory.imprints = book
 		if dest != null:
 			dest.count -= amount
 		else:
 			dst._put(target,null)
+			if dst == inventory:
+				tabs.mark(target,"")
 		expected.count = before
 		src._put(ref,expected)
-		_busy = false
-		return false
-	inventory.changed.emit()
-	hero.changed.emit()
+		if src == inventory:
+			tabs.mark(ref,original)
+	else:
+		inventory.changed.emit()
+		if not internal:
+			hero.changed.emit()
 	_busy = false
-	return true
+	return ok
 
 ## 刻印图鉴按角色解锁。保留原刻印，接收人尚未收录来源时不取出、不抹掉。
 static func can_receive(hero: Inventory, piece: ItemStack) -> bool:

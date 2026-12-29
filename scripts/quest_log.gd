@@ -94,7 +94,14 @@ func progress_of(q: QuestDef, i: int, player: Player) -> int:
 	var n := 0
 	match g.type:
 		QuestGoal.Type.COLLECT:
-			n = player.inventory.count_of(g.id) if player != null and player.inventory != null else 0
+			if player != null and player.inventory != null:
+				n = player.inventory.count_of(g.id) if g.keep else player.inventory.spendable_count(g.id)
+				# 同一件物品只交一次。按目标顺序预留，让界面和实际交付都看到余量。
+				if not g.keep:
+					for j in i:
+						var prior := q.goals[j]
+						if prior.type == QuestGoal.Type.COLLECT and prior.id == g.id and not prior.keep:
+							n = maxi(0, n - prior.count)
 		QuestGoal.Type.LEVEL:
 			n = player.level if player != null else 0
 		_:

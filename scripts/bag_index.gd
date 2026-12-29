@@ -1,6 +1,7 @@
 class_name BagIndex
 extends RefCounted
 ## 按实物检索，返回原背包下标。名称、部位与职业词条分开缓存，多个空格分隔的词须全部命中。
+## 关注与实物收藏开关可叠加，在命中文本的实物中取交集，不缩小下次检索的候选。
 ## 只索引用户正在搜索的类别。背包变化时丢弃位置缓存，换人或切语言时连文字缓存一起重建。
 var _inventory: Inventory
 var _contents := -1
@@ -98,7 +99,7 @@ func matches(piece: ItemStack, query: String) -> bool:
 			return false
 	return true
 
-func find(inv: Inventory, tab: String, query: String, job: String, only_valuable := false, filter: LootFilter = null) -> Array[int]:
+func find(inv: Inventory, tab: String, query: String, job: String, only_valuable := false, filter: LootFilter = null, only_favorite := false) -> Array[int]:
 	var found: Array[int] = []
 	if inv == null or not inv.bag.has(tab):
 		return found
@@ -130,18 +131,24 @@ func find(inv: Inventory, tab: String, query: String, job: String, only_valuable
 		_hits = hits
 		_last = phrase
 		_valid = true
-	if not only_valuable:
+	if not only_valuable and not only_favorite:
 		return _hits.duplicate()
-	if filter != null:
+	if only_valuable:
+		if filter == null:
+			return found
 		# 0 尚未判定，1 未命中，2 命中。翻页与输入更多关键字时复用旧判定。
 		if filter != _filter or filter.revision != _revision:
 			_filter = filter
 			_revision = filter.revision
 			_watched.clear()
 		_watched.resize(cells.size())
-		for i in _hits:
+	for i in _hits:
+		if only_favorite and not cells[i].favorite:
+			continue
+		if only_valuable:
 			if _watched[i] == 0:
 				_watched[i] = 1 if filter.reason(cells[i],job).is_empty() else 2
-			if _watched[i] == 2:
-				found.append(i)
+			if _watched[i] != 2:
+				continue
+		found.append(i)
 	return found

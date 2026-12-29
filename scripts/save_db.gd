@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## 文件的结构(version 是格式版本):
 ##   装备另存 sockets（孔序）或 epic_roll（本体印记数值），legacy_roll 标记升级时保留的旧版词条。
-##   {"version": 20, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
+##   {"version": 21, "created": 建号的时间, "saved": 最后一次存的时间,          # Unix 秒
 ##    "player": {"name": "Ada", "class": "swordsman",                           # 版本 5 加的: 人物的名字 / 现在是哪一档职业(职业表的 id)
 ##               "level": 5, "exp": 45,                                        # 等级 / 这一级攒的经验
 ##               "skills": {"sp": 400,                                         # 一共拿到过多少 SP
@@ -23,9 +23,9 @@ extends RefCounted
 ##               "inventory": {"gold": 150,
 ##                             "etchings"?: [{"item": 来源紫装 id, "id": 机制词条 id, "value": 词条数值}],
 ##                             "imprints": [收录过的首领装备 id],  # 背包、穿戴和回购物品均可写 imprint_effect / imprint_trigger 来源 id
-##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 额外数据有 "quality"（基础品质）/ "plus" / "durability" / "amplify" /
+##                             "bag": {页 id: [null | {"id": 道具 id, "count": 几个, 额外数据有 "favorite"（已收藏）/ "quality"（基础品质）/ "plus" / "durability" / "amplify" /
 ##                                    "affixes": [{"id": 词条, "value": 数值, "locked": true 锁着的那条才有}], ...]},
-##                             "equipped": {部位 id: {"id", "count", "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}},
+##                             "equipped": {部位 id: {"id", "count", "favorite"?, "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}},
 ##                             "quick": [null | {"id", "count"}],
 ##                             "buyback": {商店 id: [{"id", "count", "total", "quality"?, "plus"?, "durability"?, "amplify"?, "affixes"?}]},
 ##                             }},
@@ -68,7 +68,8 @@ extends RefCounted
 ## 版本 18 白装封孔时可选 socket_capacity，只记录未使用的末端空孔在内的总孔数。
 ## 版本 19 物品栏可选 etchings，按顺序保存角色尚未使用的紫装秘纹。
 ## 版本 20 各类背包按需分页。大于 JSON 安全整数的物品数量存为十进制字符串。
-const VERSION := 20
+## 版本 21 装备实例可选 favorite，普通物品和未收藏装备省略。
+const VERSION := 21
 ## 没有上限的数(经验 / SP / 回购的价钱)最多认到多少
 const CAP := 2000000000
 
@@ -247,12 +248,12 @@ static func sanitize(data: Dictionary) -> Dictionary:
 ## 3 版(没有任务日志)、4 版(没有名字 / 职业 / 特性 / 技能锁)、5 版(没有随机词条)、6 版(未收录刻印，装备使用原生效果)什么都不用补: 那几样不是默认值才写, 缺的就是默认值
 ## (没强化、满耐久、行数是配置里的初始值、没重置过、没接任务、默认名、第一个基础职业、没学特性、没锁、不带词条)
 static func _upgrade(data: Dictionary, from_version: int) -> void:
-	if from_version < 19 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
-		data.player.inventory.erase("etchings")
+	if from_version < 21 and data.get("player") is Dictionary and data.player.get("inventory") is Dictionary:
+		if from_version < 19:
+			data.player.inventory.erase("etchings")
 		if from_version < 17:
 			data.player.inventory.erase("words")
-		if from_version < 18:
-			_upgrade_gear(data.player.inventory, from_version)
+		_upgrade_gear(data.player.inventory, from_version)
 	if from_version < 14:
 		data.erase("goals")
 	if from_version < 13 and data.get("player") is Dictionary:
@@ -282,6 +283,9 @@ static func _upgrade_gear(inv: Dictionary, version: int) -> void:
 		if row is Array:
 			for entry: Variant in row:
 				if entry is Dictionary:
+					entry.erase("favorite")
+					if version >= 18:
+						continue
 					entry.erase("socket_capacity")
 					if version >= 16:
 						continue
@@ -588,6 +592,11 @@ static func _stack(v, where: String, book: Dictionary = {}) -> Variant:
 			_fail("%s: %s 的个数无效，按 1 算" % [where, def.id])
 			count = 1
 	var out := {"id": def.id, "count": ItemStack.encode_count(count)}
+	if v.has("favorite"):
+		if def.type != ItemDef.Type.EQUIPMENT or not v.favorite is bool:
+			_fail("%s 的装备收藏标记无效，已忽略" % where)
+		elif v.favorite:
+			out.favorite = true
 	if v.has("quality"):
 		if ItemStack.valid_quality(def, v["quality"]):
 			out["quality"] = int(v["quality"])

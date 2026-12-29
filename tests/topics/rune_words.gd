@@ -155,7 +155,7 @@ func _test_words_save() -> void:
 	var clean := _clean_save(raw)
 	var inv := Inventory.new()
 	inv.apply_save(clean.player.inventory)
-	_check(clean.version == 20 and not clean.player.inventory.has("words") and inv.words.size() == 2 and "fork" in inv.words
+	_check(clean.version == 21 and not clean.player.inventory.has("words") and inv.words.size() == 2 and "fork" in inv.words
 		and "spring" in inv.words, "v16 migration credits owned and equipped inscriptions, never invented history")
 	clean.player.inventory = Inventory.new().to_save()
 	clean.player.inventory.words = ["spring","nope","spring",null,4,"fork"]

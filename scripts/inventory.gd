@@ -357,10 +357,19 @@ func unequip(slot: String) -> bool:
 		return false
 	return transfer(Ref.equip(slot), room_in(ItemDB.tab_of(s.def), s.def))
 
+## 收藏属于这件装备。仅保护消耗，换装和仓库转移不受影响。
+func set_favorite(ref: Ref, value: bool) -> bool:
+	var s := stack_at(ref)
+	if s == null or ref.container not in [Ref.BAG, Ref.EQUIP] or s.def.type != ItemDef.Type.EQUIPMENT or s.favorite == value:
+		return false
+	s.favorite = value
+	changed.emit()
+	return true
+
 ## 用掉这一格里的一个
 func consume(ref: Ref) -> void:
 	var s := stack_at(ref)
-	if s == null:
+	if s == null or s.favorite:
 		return
 	_take(ref, s, 1)
 	changed.emit()
@@ -375,27 +384,33 @@ func take(ref: Ref) -> ItemStack:
 
 ## 物品栏 + 快捷栏 + 身上一共有几个这种物品
 func count_of(id: String) -> int:
+	return _count_items(id, false)
+
+## 实际可交付的数量必须与 take_items 一致。收藏和穿着的装备仍算持有。
+func spendable_count(id: String) -> int:
+	return _count_items(id, true)
+
+func _count_items(id: String, spendable_only: bool) -> int:
 	var n := 0
-	for row: Array[ItemStack] in bag.values():
-		for s in row:
-			if s != null and s.def.id == id:
+	var def := ItemDB.item(id)
+	var rows: Array = [bag[ItemDB.tab_of(def)]] if def != null and bag.has(ItemDB.tab_of(def)) else bag.values()
+	rows.append(quick)
+	if not spendable_only:
+		rows.append(equipped.values())
+	for row: Array in rows:
+		for s: ItemStack in row:
+			if s != null and s.def.id == id and not (spendable_only and s.favorite):
 				n += mini(s.count, ItemStack.MAX_COUNT - n)
-	for s in quick:
-		if s != null and s.def.id == id:
-			n += mini(s.count, ItemStack.MAX_COUNT - n)
-	for s: ItemStack in equipped.values():
-		if s.def.id == id:
-			n += mini(s.count, ItemStack.MAX_COUNT - n)
 	return n
 
 ## 从物品栏 / 快捷栏里拿走 count 个 id 这种东西(先拿快捷栏里的; 身上穿着的不动): 任务收材料用。
-## 返回实际拿走几个——不够的话有多少拿多少(要拿够先看 count_of)
+## 返回实际拿走几个——不够的话有多少拿多少(要拿够先看 spendable_count)
 func take_items(id: String, count: int) -> int:
 	var left := count
 	var taken := 0
 	for i in quick.size():
 		var s: ItemStack = quick[i]
-		if s == null or s.def.id != id or left <= 0:
+		if s == null or s.favorite or s.def.id != id or left <= 0:
 			continue
 		var n := mini(left, s.count)
 		_take(Ref.quick(i), s, n)
@@ -405,7 +420,7 @@ func take_items(id: String, count: int) -> int:
 		var row: Array[ItemStack] = bag[tab]
 		for i in row.size():
 			var s: ItemStack = row[i]
-			if s == null or s.def.id != id or left <= 0:
+			if s == null or s.favorite or s.def.id != id or left <= 0:
 				continue
 			var n := mini(left, s.count)
 			_take(Ref.bag(tab, i), s, n)
@@ -633,7 +648,7 @@ func sell(shop_id: String, ref: Ref) -> Trade:
 	if ShopDB.shop(shop_id) == null:
 		return Trade.NO_SUCH_THING
 	var stack := stack_at(ref)
-	if stack == null or ref.container == Ref.EQUIP:
+	if stack == null or stack.favorite or ref.container == Ref.EQUIP:
 		return Trade.CANNOT_SELL
 	var total := sale_total(stack)
 	if total <= 0:
@@ -878,7 +893,7 @@ func enhance(ref: Ref, rng: RandomNumberGenerator = null, use_ticket := false) -
 		return {"result": Forge.CANNOT, "plus": -1, "chance": 0.0, "ticket": false}
 	var kind := GearDB.kind_of(s)
 	var step := GearDB.enhance_step(s.def.slot, s.plus, use_ticket, kind)
-	if not GearDB.can_enhance(s.def) or step.is_empty() or (step.fail == GearDB.Fail.BREAK and WhiteSockets.occupied(s)):
+	if not GearDB.can_enhance(s.def) or step.is_empty() or (step.fail == GearDB.Fail.BREAK and (s.favorite or WhiteSockets.occupied(s))):
 		return {"result": Forge.CANNOT, "plus": s.plus, "chance": 0.0, "ticket": false}
 	var chance := GearDB.enhance_chance(s.def.slot, s.plus, s.def.rarity, kind)
 	var cost := GearDB.enhance_cost(s.def, s.plus, kind)
@@ -933,7 +948,7 @@ func ticket_count(kind: int) -> int:
 ## 返回 {"result": Forge, "got": {材料 id: 个数}}
 func disassemble(ref: Ref, rng: RandomNumberGenerator = null) -> Dictionary:
 	var s := stack_at(ref)
-	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or ref.container != Ref.BAG or not GearDB.can_disassemble(s.def) or WhiteSockets.occupied(s):
+	if s == null or s.def.type != ItemDef.Type.EQUIPMENT or ref.container != Ref.BAG or s.favorite or not GearDB.can_disassemble(s.def) or WhiteSockets.occupied(s):
 		return {"result": Forge.CANNOT, "got": {}}
 	if not _fits_all(GearDB.disassemble_outputs(s.def)):
 		return {"result": Forge.NO_ROOM, "got": {}}
@@ -958,6 +973,8 @@ func extract_problem(ref: Ref, expected: ItemStack) -> String:
 		return problem
 	if ref.container != Ref.BAG:
 		return I18n.t("Unequip before extraction.")
+	if expected.favorite:
+		return I18n.t("Remove from favorites before extraction.")
 	if expected.locked_affixes() > 0:
 		return I18n.t("Unlock all affixes before extraction.")
 	var seal := ItemDB.item(HuntDB.SEAL)

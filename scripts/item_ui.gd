@@ -10,6 +10,7 @@ extends CanvasLayer
 ## 数据在玩家的 Inventory 里; 这里只显示它、调用它的方法移动物品。人物能力由 Player 自己按装备刷新。
 ##
 ## 操作(和 DNF 一样):
+##   Ctrl + 右键      收藏锁定 / 解锁身上或背包装备，锁定后可穿脱和移动，不可丢弃。收藏筛选可叠加关注与搜索。
 ##   Shift + 右键     点背包或身上的带孔白色散件，打开镶嵌面板；Esc / 物品栏键先关镶嵌。
 ##   I / Esc          开关物品栏窗口          1 ~ 6   使用快捷栏里的消耗品
 ##   左键             拿起 / 放下: 手里的物品跟着鼠标走; 再点一格, 空格就放下, 同种物品合并, 不同的话互换;
@@ -67,6 +68,8 @@ var _pages := 1
 var _query := ""
 var _search := LineEdit.new()
 var _valuable: Button
+var _favorite: Button
+var _kept_time := 0.0
 var _first: Button
 var _prev: Button
 var _next: Button
@@ -80,6 +83,7 @@ var _hand_piece: ItemStack
 var _target_book: ItemStack
 var _confirm_piece: ItemStack
 var _tt_mark: Label
+var _tt_favorite: Label
 
 ## 别的界面上也算"窗口里面"的面板(技能窗口 / 技能栏 / 商店窗口): 手里拿着物品点到它们上面, 不算点到窗口外面, 不会扔
 var extra_areas: Array[Control] = []
@@ -195,6 +199,7 @@ func _bind() -> void:
 	_page = 0
 	_search.text = ""
 	_valuable.set_pressed_no_signal(false)
+	_favorite.set_pressed_no_signal(false)
 	_contents_changed()
 
 func _contents_changed() -> void:
@@ -283,6 +288,7 @@ func _input(event: InputEvent) -> void:
 	if cancel and (_search.has_focus() or (_filtering() and _targeting == null and UiWindow.top() == UiWindow.find("inventory"))):
 		_search.release_focus()
 		_valuable.set_pressed_no_signal(false)
+		_favorite.set_pressed_no_signal(false)
 		_set_query("")
 		get_viewport().set_input_as_handled()
 	elif _search.has_focus() and event is InputEventAction:
@@ -295,9 +301,13 @@ func _shortcut_input(event: InputEvent) -> void:
 	if _search.has_focus() and event is InputEventKey:
 		get_viewport().set_input_as_handled()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if inventory == null:
 		return
+	if _kept_time > 0.0:
+		_kept_time = maxf(0.0, _kept_time - delta)
+		if _kept_time == 0.0:
+			_write_hints()
 	if _window.visible:
 		_update_actions()
 		# 原生输入法提交及粘贴可直接写入 LineEdit，不一定触发 text_changed。
@@ -426,10 +436,20 @@ func _make_slot(ref: Inventory.Ref, caption := "", key_label := "") -> ItemSlot:
 	view.caption = caption
 	view.key_label = key_label
 	view.clicked.connect(_on_slot_clicked)
+	view.favorite_requested.connect(_toggle_favorite)
 	view.released.connect(_on_slot_released)
 	view.hover_changed.connect(_on_slot_hover)
 	_slots[ref.key()] = view
 	return view
+
+func _toggle_favorite(view: ItemSlot) -> void:
+	if not is_open() or _panel_open() or _confirm.visible or _hand != null or _targeting != null:
+		return
+	var ref: Inventory.Ref = view.get_meta("ref")
+	var piece := inventory.stack_at(ref)
+	if piece == null or piece != view.stack or piece.def.type != ItemDef.Type.EQUIPMENT:
+		return
+	inventory.set_favorite(ref, not piece.favorite)
 
 func _on_slot_clicked(view: ItemSlot, mouse_button: MouseButton, shift: bool) -> void:
 	var ref: Inventory.Ref = view.get_meta("ref")
@@ -500,6 +520,10 @@ func _drop_held() -> void:
 	_hand = null
 	var stack := inventory.stack_at(ref)
 	if stack == null or stack != _hand_piece:
+		return
+	if stack.favorite:
+		_kept_time = 1.6
+		_write_hints()
 		return
 	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
 		_confirm_ref = ref
@@ -598,7 +622,7 @@ func _refresh() -> void:
 		_hand_piece = null
 	if _targeting != null and inventory.stack_at(_targeting) != _target_book:
 		cancel_targeting()
-	if _confirm_ref != null and inventory.stack_at(_confirm_ref) != _confirm_piece:
+	if _confirm_ref != null and (inventory.stack_at(_confirm_ref) != _confirm_piece or _confirm_piece.favorite):
 		cancel_confirm()
 	_update_actions()
 	_map_page()
@@ -680,10 +704,15 @@ func _select_tab(i: int) -> void:
 		return
 	_tab = i
 	_tab_buttons[i].set_pressed_no_signal(true)
+	_favorite.disabled = ItemDB.tabs()[i].id != ItemDB.TYPE_IDS[ItemDef.Type.EQUIPMENT]
+	_valuable.disabled = _favorite.disabled
+	if _favorite.disabled:
+		_favorite.set_pressed_no_signal(false)
+		_valuable.set_pressed_no_signal(false)
 	_go_page(0)
 
 func _filtering() -> bool:
-	return _valuable.button_pressed or not _search.text.strip_edges().is_empty()
+	return _favorite.button_pressed or _valuable.button_pressed or not _search.text.strip_edges().is_empty()
 
 func _set_query(value: String) -> void:
 	_query = value
@@ -704,7 +733,7 @@ func _map_page() -> void:
 	var filtered := _filtering()
 	_matches.clear()
 	if filtered:
-		_matches = _index.find(inventory, tab, _search.text, player.class_id, _valuable.button_pressed, player.loot_filter)
+		_matches = _index.find(inventory, tab, _search.text, player.class_id, _valuable.button_pressed, player.loot_filter, _favorite.button_pressed)
 	var count := _matches.size() if filtered else inventory.cell_count(tab)
 	_pages = maxi(1, ceili(float(count) / Inventory.PAGE_SIZE))
 	_page = mini(_page, _pages - 1)
@@ -759,7 +788,7 @@ func _write_hints() -> void:
 		for i in 2:
 			_hints[i].custom_minimum_size.x = 0.0
 		_hints[0].text = I18n.t("Right-click: equip / use")
-		_hints[1].text = I18n.t("Shift + click: quick move")
+		_hints[1].text = I18n.t("Locked gear kept") if _kept_time > 0.0 else I18n.t("Shift + click: quick move")
 
 ## 平时那两行操作提示的第 i 行用现在的字体写出来多宽
 func _default_hint_width(i: int) -> float:
@@ -841,6 +870,9 @@ func _fill_tooltip(def: ItemDef, slot: String, hint: String, price: String, stac
 		elif not _hovered.reason.is_empty():
 			_tt_mark.text = I18n.f("Marked  ·  %s", [_hovered.reason])
 	_tt_mark.visible = not _tt_mark.text.is_empty()
+	_tt_favorite.visible = stack != null and _hovered != null and stack.def.type == ItemDef.Type.EQUIPMENT
+	if _tt_favorite.visible:
+		_tt_favorite.text = I18n.t("Favorite locked  ·  Ctrl + right-click to unlock") if stack.favorite else I18n.t("Ctrl + right-click to favorite and lock")
 	_tt_name.add_theme_color_override("font_color", tint)
 	_tt_stats.visible = def != null and (not def.stats.is_empty() or not def.shields.is_empty() or not def.attack_elements.is_empty())
 	if _tt_stats.visible and (_tt_def != def or _tt_quality != quality):
@@ -1196,8 +1228,11 @@ func _hint_for(ref: Inventory.Ref, def: ItemDef) -> String:
 						use = I18n.f("Press %s to use", [view.key_label])
 					else:
 						use = I18n.t("Right-click to use")
-	if WhiteSockets.can_open(inventory.stack_at(ref)):
+	var piece := inventory.stack_at(ref)
+	if WhiteSockets.can_open(piece):
 		return I18n.f("%s  ·  Shift + right-click to socket", [use])
+	if piece != null and piece.favorite:
+		return use
 	return I18n.f("%s  ·  drag out of the window to drop", [use])
 
 func _fill_stats(def: ItemDef, stack: ItemStack) -> void:
@@ -1469,6 +1504,8 @@ func _add_actions(bar: HBoxContainer) -> void:
 func _browser_text() -> void:
 	_search.placeholder_text = I18n.t("Search this category")
 	_valuable.text = I18n.t("Only marked")
+	_favorite.text = "" if Game.dev_mode else I18n.t("Favorites")
+	_favorite.tooltip_text = I18n.t("Ctrl + right-click to favorite and lock")
 	_chest_button.text = I18n.t("Shared chest")
 	_chest_button.tooltip_text = I18n.t("Available in town")
 	_filter_button.text = I18n.t("Loot filter")
@@ -1528,7 +1565,12 @@ func _build_bag() -> VBoxContainer:
 	query.add_child(_search)
 	_valuable = _tool(head if Game.dev_mode else query, "", _go_page.bind(0), true)
 	_valuable.toggle_mode = true
+	_favorite = _tool(head if Game.dev_mode else query, "", _go_page.bind(0), true)
+	_favorite.toggle_mode = true
 	if Game.dev_mode:
+		# 紧凑版的标签栏也要给装备、消耗品、材料三项留出完整宽度。
+		head.add_theme_constant_override("separation", 2)
+		_favorite.draw.connect(func() -> void: ItemSlot.draw_favorite(_favorite, _favorite.size * 0.5))
 		_add_pager(query)
 	_bag_grid = GridContainer.new()
 	_bag_grid.columns = Inventory.TAB_GRID.x
@@ -1664,6 +1706,7 @@ func _build_tooltip() -> void:
 		_compare_rows.add_theme_constant_override("h_separation", 10)
 		_compare_rows.add_theme_constant_override("v_separation", 0)
 		_comparison.add_child(_compare_rows)
+	_tt_favorite = UiKit.label("", Color("81f6df"), 12, box)
 	_tt_hint = UiKit.label("", UiKit.KEY, 12, box)
 	_tt_price = UiKit.label("", UiKit.HINT, 12, box)
 

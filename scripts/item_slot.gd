@@ -4,8 +4,10 @@ extends Control
 ## 普通模式的装备格保留稀有度和各类角标，图集从 RealmArt 读取。
 ## 只负责显示和把鼠标事件报上去; 格子里有什么、能不能放由 ItemUI 问 Inventory, 这里不决定。
 ## 角上的强化等级: 普通的 +3 是金色, 增幅的(打了红字的装备, 任务 84)是红色——DNF 的"红字装备"; 增幅书选装备的时候能打的格子描一圈红框(targetable)。
-## 带随机词条的装备左上角画小圆点，筛选关注标记在左下角。大堆叠简写，完整数量在提示框里。
+## 带随机词条的装备左上角画小圆点，筛选关注标记在左下角，收藏锁在右下角。大堆叠简写，完整数量在提示框里。
 
+## Ctrl + 右键单独上报，避免触发普通穿脱或使用。
+signal favorite_requested(slot: ItemSlot)
 ## 按下。mouse_button = 左键 / 右键, shift = 按着 Shift
 signal clicked(slot: ItemSlot, mouse_button: MouseButton, shift: bool)
 ## 松开。按下时鼠标被这个格子抓住, 所以即使鼠标已经移到别的格子上, 松开还是这里报
@@ -102,7 +104,9 @@ func _gui_input(event: InputEvent) -> void:
 	if mb == null or not (mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT):
 		return
 	accept_event()
-	if mb.pressed:
+	if mb.pressed and mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+		favorite_requested.emit(self)
+	elif mb.pressed:
 		clicked.emit(self, mb.button_index, mb.shift_pressed)
 	else:
 		released.emit(self, mb.button_index)
@@ -186,6 +190,8 @@ func _draw() -> void:
 			var pin := Vector2(10, size.y - 10)
 			draw_circle(pin, 8, Color("191423", 0.93))
 			UiKit.draw_compass(self, pin, 6.5, WardrobeTrim.LIGHT)
+		if shows_favorite():
+			draw_favorite(self, size - Vector2(10, 10))
 		if stack.plus > 0:
 			# 强化等级(和 DNF 一样写在图标的角上); 增幅的装备是红字(任务 84)
 			draw_string_outline(font, Vector2(0.0, 15.0), plus_text(), HORIZONTAL_ALIGNMENT_RIGHT, size.x - 4.0, 13, 4, Color(0, 0, 0, 0.9))
@@ -212,6 +218,15 @@ func _draw() -> void:
 		draw_rect(rect.grow(-1.25), RED_LETTER, false, 2.5)   # 增幅书选装备: 能打的格子(任务 84)
 	if _over and not wardrobe_slot:
 		draw_rect(rect.grow(-0.75), Color(1.0, 1.0, 1.0, 0.55), false, 1.5)
+
+func shows_favorite() -> bool:
+	return stack != null and stack.favorite
+
+## 仓库和背包使用同一枚青色锁。at 为中心，直径 16。
+static func draw_favorite(c: CanvasItem, at: Vector2) -> void:
+	c.draw_circle(at, 8, Color("10202c", 0.98))
+	UiKit.draw_lock(c, at + Vector2(0, 5), Color("81f6df"))
+	c.draw_circle(at + Vector2(0, 1.5), 1.15, Color("10202c"))
 
 ## 右上角的强化等级("+3"); 没强化是空串(测试 / 截图用)
 func plus_text() -> String:

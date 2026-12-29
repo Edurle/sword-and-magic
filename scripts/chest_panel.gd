@@ -2,8 +2,9 @@ class_name ChestPanel
 extends ColorRect
 ## 共享仓库的左右两页只创建固定格子。搜索、关注和分页都保留真实物品下标。
 ## 先选中再指定整堆或部分数量，成交后清掉选择，避免连续点击移动下一件。
+## 上方标签只改变右侧视图。全部标签下存入未分类；物品可以分堆移到其他标签，收藏锁跨角色保留。
 signal closed
-const CARD := Vector2(1116,644)
+const CARD := Vector2(1116,688)
 const PAGE := 24
 const GOLD := WardrobeTrim.GOLD
 const TEXT := WardrobeTrim.TEXT
@@ -15,6 +16,11 @@ const BAD := Color("ffab93")
 const SKY := Color("92d7ff")
 var _game: Game
 var _store := SharedChest.new()
+var _frame := Control.new()
+var _bar := VaultBar.new()
+var _favorite: Button
+var _move: Button
+var _lock: Button
 var _card := Control.new()
 var _tabs: Array[Button] = []
 var _pages := [0,0]
@@ -79,17 +85,24 @@ func _edit(field: LineEdit, rect: Rect2, callback: Callable) -> void:
 	_card.add_child(field)
 
 func _ready() -> void:
-	add_child(_card)
-	_card.size = CARD
-	_card.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	add_child(_frame)
+	_frame.size = CARD
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	_frame.draw.connect(func() -> void: WardrobeTrim._draw_frame(_frame,0))
+	_frame.add_child(_card)
+	_card.position = Vector2(0,44)
+	_card.size = CARD-Vector2(0,44)
 	_card.draw.connect(_draw_card)
 	_close = _button(Rect2(989,11,100,31),close)
+	_close.reparent(_frame,false)
 	for i in ItemDB.tabs().size():
-		var b := _button(Rect2(28+i*126,65,118,36),select_tab.bind(i))
+		var b := _button(Rect2(28+i*102,65,96,36),select_tab.bind(i))
 		b.toggle_mode = true
 		_tabs.append(b)
-	_watch = _button(Rect2(413,65,128,36),_changed.bind(""))
+	_watch = _button(Rect2(334,65,104,36),_changed.bind(""))
 	_watch.toggle_mode = true
+	_favorite = _button(Rect2(444,65,96,36),_changed.bind(""))
+	_favorite.toggle_mode = true
 	_search.clear_button_enabled = true
 	_edit(_search,Rect2(575,65,511,36),_changed)
 	for side in 2:
@@ -104,6 +117,7 @@ func _ready() -> void:
 			var view := _button(rect,choose.bind(side,i),true)
 			view.draw.connect(_draw_item.bind(view,side,i))
 			view.gui_input.connect(_wheel.bind(side))
+			view.gui_input.connect(_shortcut.bind(side,i))
 			_views.append(view)
 	_edit(_amount,Rect2(500,572,211,40),_validate)
 	_amount.max_length = 19
@@ -112,6 +126,12 @@ func _ready() -> void:
 	_all = _button(Rect2(719,572,123,40),_set_amount.bind(true))
 	_submit = _button(Rect2(860,570,226,44),transfer)
 	_submit.add_theme_color_override("font_color",LIGHT)
+	_move = _button(Rect2(264,572,166,40),_choose_dest)
+	_lock = _button(Rect2(447,572,157,40),_toggle_lock)
+	_frame.add_child(_bar)
+	_bar.switched.connect(_switch)
+	_bar.relocate.connect(_relocate)
+	_bar.failed.connect(_failed)
 
 func open(game: Game) -> void:
 	if not SharedChest.available(game):
@@ -119,6 +139,8 @@ func open(game: Game) -> void:
 	_game = game
 	_store = SharedChest.new()
 	_store.load_for(game)
+	_bar.bind_box(_store)
+	_favorite.set_pressed_no_signal(false)
 	_search.clear()
 	_watch.set_pressed_no_signal(false)
 	show()
@@ -131,11 +153,15 @@ func close() -> void:
 	_clear()
 	_game = null
 	_store = SharedChest.new()
+	_bar.bind_box(_store)
 	_indices = [BagIndex.new(),BagIndex.new()]
 	_results = [[],[]]
 	closed.emit()
 
 func cancel() -> void:
+	if _bar.editing():
+		_bar.cancel()
+		return
 	if _search.has_focus() or _amount.has_focus():
 		_search.release_focus()
 		_amount.release_focus()
@@ -144,6 +170,60 @@ func cancel() -> void:
 		sync()
 	else:
 		close()
+
+func _switch(_key: String) -> void:
+	_pages[1] = 0
+	if _side == 1:
+		_clear()
+	else:
+		_status = ""
+	sync()
+
+func _destination() -> String:
+	return VaultTabs.NONE if _bar.active == VaultTabs.ALL else _bar.active
+
+func _failed() -> void:
+	_clear()
+	_tone = BAD
+	_status = I18n.t("Storage unchanged. Check the item or reopen storage.")
+	sync()
+
+func _choose_dest() -> void:
+	if _side == 1 and _piece != null and not _move.disabled:
+		_amount.release_focus()
+		_bar.start_move(_store.tabs.of(_selected),GearDB.rolled_name(_piece)+"  × "+str(_number()))
+
+func _relocate(key: String) -> void:
+	if _side != 1 or _piece == null or _piece.count != _count or not _store.refile(_selected,_piece,_number(),key):
+		_failed()
+		return
+	_bar.select(key)
+	_clear()
+	_status = I18n.f("Moved to %s",[_store.tabs.title(key)])
+	_tone = GOOD
+	sync()
+
+func _shortcut(event: InputEvent, side: int, i: int) -> void:
+	if event is InputEventMouseButton and event.pressed and event.ctrl_pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		var ref := _ref(side,i)
+		var piece := _inventory(side).stack_at(ref)
+		if piece != null and piece.def.type == ItemDef.Type.EQUIPMENT:
+			choose(side,i)
+			_toggle_lock()
+			get_viewport().set_input_as_handled()
+
+func _toggle_lock() -> void:
+	if _piece == null or _inventory(_side).stack_at(_selected) != _piece or _piece.def.type != ItemDef.Type.EQUIPMENT:
+		return
+	_moving = true
+	var ok := _store.toggle_favorite(_selected,_piece) if _side == 1 else _game.player.inventory.set_favorite(_selected,not _piece.favorite)
+	_moving = false
+	if not ok:
+		_failed()
+		return
+	if _favorite.button_pressed and not _piece.favorite:
+		_clear()
+	sync()
 
 func _clear() -> void:
 	_piece = null
@@ -157,6 +237,7 @@ func _inventory(side: int) -> Inventory:
 func select_tab(index: int) -> void:
 	_tab = ItemDB.tabs()[index].id
 	if _tab != "equipment":
+		_favorite.set_pressed_no_signal(false)
 		_watch.set_pressed_no_signal(false)
 	_changed("")
 
@@ -214,6 +295,7 @@ func _number() -> int:
 
 func _validate(_text: String) -> void:
 	_typed = _amount.text
+	_move.disabled = not _store.ready or _number() < 1 or _number() > _count
 	_submit.disabled = _piece == null or _number() < 1 or _number() > _count or not _store.ready or not SharedChest.can_receive(_game.player.inventory,_piece)
 	_amount.add_theme_color_override("font_color",BAD if _submit.disabled else TEXT)
 	_card.queue_redraw()
@@ -224,7 +306,7 @@ func transfer() -> void:
 	var name := GearDB.rolled_name(_piece)
 	var n := _number()
 	_moving = true
-	var ok := _count == _piece.count and _store.move(_side == 0,_selected,_piece,n)
+	var ok := _count == _piece.count and _store.move(_side == 0,_selected,_piece,n,_destination())
 	_moving = false
 	if not visible:
 		return
@@ -249,7 +331,8 @@ func sync() -> void:
 	for side in 2:
 		var index: BagIndex = _indices[side]
 		var player := _game.player
-		_results[side] = index.find(_inventory(side),_tab,_search.text,player.class_id,_watch.button_pressed,player.loot_filter)
+		var hits := index.find(_inventory(side),_tab,_search.text,player.class_id,_watch.button_pressed,player.loot_filter,_favorite.button_pressed)
+		_results[side] = hits if side == 0 else _store.tabs.select(_tab,hits,_bar.active)
 		_pages[side] = mini(_pages[side],_last(side))
 	_paint()
 
@@ -260,6 +343,9 @@ func _paint() -> void:
 	_close.text = I18n.t("Close")
 	_watch.text = I18n.t("Watched gear")
 	_watch.disabled = _tab != "equipment"
+	_favorite.disabled = _watch.disabled
+	_favorite.text = I18n.t("Favorites")
+	_bar.refresh()
 	_search.placeholder_text = I18n.t("Search both sides  ·  name, slot, affix or skill")
 	for side in 2:
 		for i in 4:
@@ -272,7 +358,16 @@ func _paint() -> void:
 	_all.text = I18n.t("Full stack")
 	for control: Control in [_one,_amount,_all]:
 		control.visible = _piece != null and _count > 1
-	_submit.text = I18n.t("Store item  →") if _side == 0 else I18n.t("←  Take item")
+	_move.visible = _side == 1 and _piece != null and not _store.tabs.order.is_empty()
+	_move.text = I18n.t("Move to tab")
+	_lock.visible = _piece != null and _piece.def.type == ItemDef.Type.EQUIPMENT
+	_lock.disabled = not _store.ready
+	if _lock.visible:
+		_lock.text = I18n.t("Unlock favorite") if _piece.favorite else I18n.t("Favorite & lock")
+		_lock.tooltip_text = I18n.t("Favorite locked  ·  Ctrl + right-click to unlock") if _piece.favorite else I18n.t("Ctrl + right-click to favorite and lock")
+	_submit.clip_text = true
+	_submit.text = I18n.t("←  Take item") if _side == 1 else I18n.f("Store in %s",[_store.tabs.title(_destination())])
+	_submit.tooltip_text = _submit.text
 	_validate("")
 
 func _line(x: float, y: float, width: float, text: String, tint := TEXT, px := 16, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -281,13 +376,12 @@ func _line(x: float, y: float, width: float, text: String, tint := TEXT, px := 1
 func _draw_card() -> void:
 	if _game == null:
 		return
-	WardrobeTrim._draw_frame(_card,0)
-	_line(29,13,476,I18n.t("Shared storage"),LIGHT,20)
-	_line(559,13,407,I18n.t("Town  ·  Available to all characters"),MUTED,14,HORIZONTAL_ALIGNMENT_RIGHT)
+	_line(29,-31,476,I18n.t("Shared storage"),LIGHT,20)
+	_line(559,-31,407,I18n.t("Town  ·  Available to all characters"),MUTED,14,HORIZONTAL_ALIGNMENT_RIGHT)
 	_card.draw_line(Vector2(558,64),Vector2(558,423),EDGE)
 	for side in 2:
 		var x := 30+side*545
-		var title := _game.player.player_name if side == 0 else I18n.t("Shared storage")
+		var title := _game.player.player_name if side == 0 else _store.tabs.title(_bar.active)
 		_line(x,120,239,title+"    ·    "+I18n.num(_results[side].size()),SKY if side == 0 else GOLD,18)
 		_line(x+334,119,89,"%d / %d" % [_pages[side]+1,_last(side)+1],TEXT,15,HORIZONTAL_ALIGNMENT_CENTER)
 	_card.draw_line(Vector2(28,431),Vector2(1088,431),EDGE)
@@ -314,7 +408,13 @@ func _draw_card() -> void:
 				tint = BAD
 			else:
 				note = I18n.t("Equipment keeps its rolls, upgrades and sockets.")
-	_line(31,579,397 if _piece != null and _count > 1 else 800,note,tint,15)
+	if _move.visible and _piece != null and _count == 1 and tint != BAD:
+		note = I18n.f("Filed under %s",[_store.tabs.title(_store.tabs.of(_selected))])
+	var w := 222 if _move.visible else 405 if _piece != null else 806
+	if _move.visible and tint == BAD:
+		_line(616,579,230,note,tint,13)
+	else:
+		_line(31,579,w,note,tint,15)
 
 func _in_setup() -> bool:
 	if _piece.uid != "":
@@ -383,3 +483,9 @@ func _draw_item(b: Button, side: int, i: int) -> void:
 		BattleTrim.text(b,Rect2(5,38,69,20),n,14,TEXT,HORIZONTAL_ALIGNMENT_RIGHT)
 	if not _game.player.loot_filter.reason(stack,_game.player.class_id).is_empty():
 		UiKit.draw_compass(b,Vector2(67,13),7,GOLD)
+	if stack.favorite:
+		ItemSlot.draw_favorite(b,Vector2(67,47))
+	if side == 1 and _bar.active == VaultTabs.ALL:
+		var key := _store.tabs.of(ref)
+		if key != "":
+			b.draw_line(Vector2(6,12),Vector2(6,48),VaultTabs.COLORS[_store.tabs.tone(key)],3)

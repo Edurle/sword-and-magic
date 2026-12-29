@@ -121,6 +121,9 @@ var _page := 0
 var _end := 0
 var _socket_panel := SocketPanel.new()
 var _affix_panel := AffixForgePanel.new()
+## 分解页独立入口。批量保护由 BatchSalvage 统一校验，单卖和单拆同样不接受收藏件。
+var _batch_button: Button
+var _salvage_panel := SalvagePanel.new()
 ## 确认框: 铺满屏幕的一层(挡住后面的鼠标)+ 中间的面板。开着的时候 _pending_kind 是要办的事, _pending 是东西在哪一格,
 ## _pending_stack 是写着的那一件(确认的时候格子里换了别的东西就不办)
 var _confirm: Control
@@ -231,6 +234,10 @@ func _ready() -> void:
 	_repair_all.pressed.connect(_on_repair_all)
 	_repair_all.visible = false
 	foot.add_child(_repair_all)
+	_batch_button = UiKit.button(I18n.t("Batch salvage"))
+	_batch_button.pressed.connect(_open_salvage)
+	_batch_button.hide()
+	foot.add_child(_batch_button)
 	_close = UiKit.button(I18n.t("Close"))
 	_close.pressed.connect(close)
 	foot.add_child(_close)
@@ -239,7 +246,7 @@ func _ready() -> void:
 		_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		foot.custom_minimum_size.y = 28
-		for button in [_repair_all, _close]:
+		for button in [_repair_all, _batch_button, _close]:
 			WardrobeTrim.button(button)
 		_close.custom_minimum_size.x = 70
 	_dock = UiWindow.attach(self, _window, head, "shop")
@@ -251,6 +258,8 @@ func _ready() -> void:
 	_socket_panel.closed.connect(_sync_pin)
 	add_child(_affix_panel)
 	_affix_panel.closed.connect(_sync_pin)
+	add_child(_salvage_panel)
+	_salvage_panel.closed.connect(_sync_pin)
 	if game != null:
 		_bind()
 
@@ -530,6 +539,9 @@ func _sell(ref: Inventory.Ref) -> void:
 	var stack: ItemStack = game.player.inventory.stack_at(ref) if ref is Inventory.Ref else null
 	if stack == null:
 		return
+	if stack.favorite:
+		_flash(I18n.t(BatchSalvage.FAVORITE),UiKit.BAD)
+		return
 	if Settings.option("confirm_sell") and ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
 		_ask(ASK_SELL, ref, stack)
 		return
@@ -537,6 +549,9 @@ func _sell(ref: Inventory.Ref) -> void:
 
 ## 真的卖了: 东西离开那一格, 状态行写卖了多少
 func _sell_now(ref: Inventory.Ref, stack: ItemStack) -> void:
+	if stack.favorite or game.player.inventory.stack_at(ref) != stack:
+		_flash(I18n.t(BatchSalvage.FAVORITE),UiKit.BAD)
+		return
 	var got := mini(Inventory.sale_total(stack), ShopDB.gold_max() - game.player.inventory.gold)
 	match game.player.inventory.sell(shop.id, ref):
 		Inventory.Trade.OK:
@@ -603,6 +618,9 @@ func _reinforce(ref: Inventory.Ref) -> void:
 	var ticket := _ticket_for(stack)
 	var plain := GearDB.enhance_step(stack.def.slot, stack.plus, false, GearDB.kind_of(stack))
 	if not plain.is_empty() and int(plain["fail"]) == GearDB.Fail.BREAK:
+		if stack.favorite and not ticket:
+			_flash(I18n.t("Remove the favorite first or use a protection ticket."),UiKit.BAD)
+			return
 		_ask(ASK_REINFORCE, ref, stack, ticket)
 		return
 	_reinforce_now(ref, ticket)
@@ -611,6 +629,11 @@ func _reinforce_now(ref: Inventory.Ref, ticket := false) -> void:
 	var inv := game.player.inventory
 	var stack: ItemStack = inv.stack_at(ref)
 	var amplified := stack != null and stack.amplified()
+	if stack != null and stack.favorite and not ticket:
+		var step := GearDB.enhance_step(stack.def.slot,stack.plus,false,GearDB.kind_of(stack))
+		if not step.is_empty() and step.fail == GearDB.Fail.BREAK:
+			_flash(I18n.t("Remove the favorite first or use a protection ticket."),UiKit.BAD)
+			return
 	var r := inv.enhance(ref, null, ticket)
 	match int(r["result"]):
 		Inventory.Forge.OK:
@@ -634,12 +657,19 @@ func _disassemble(ref: Inventory.Ref) -> void:
 	var stack: ItemStack = game.player.inventory.stack_at(ref)
 	if stack == null:
 		return
+	if stack.favorite:
+		_flash(I18n.t(BatchSalvage.FAVORITE),UiKit.BAD)
+		return
 	if ItemDB.rarity_rank(stack.def.rarity) >= ItemDB.RANK_RARE:
 		_ask(ASK_DISASSEMBLE, ref, stack)
 		return
 	_disassemble_now(ref)
 
 func _disassemble_now(ref: Inventory.Ref) -> void:
+	var piece := game.player.inventory.stack_at(ref)
+	if piece == null or piece.favorite:
+		_flash(I18n.t(BatchSalvage.FAVORITE),UiKit.BAD)
+		return
 	var r := game.player.inventory.disassemble(ref)
 	match int(r["result"]):
 		Inventory.Forge.OK:
@@ -653,14 +683,7 @@ func _affix_actions(piece: ItemStack) -> String:
 
 ## 战斗方案只认同一件装备。浏览时不补 uid，也不要求其余装备齐全或方案当前能用。
 func _kit_gear(piece: ItemStack) -> bool:
-	if piece == null or piece.uid.is_empty():
-		return false
-	for i in BattleKits.COUNT:
-		var gear: Dictionary = game.player.kits.entry(i).get("gear", {})
-		var pick: Dictionary = gear.get(piece.def.slot, {})
-		if pick.get("uid") == piece.uid and pick.get("id") == piece.def.id:
-			return true
-	return false
+	return BatchSalvage.in_setup(game.player,piece)
 
 func _work_affixes(ref: Inventory.Ref, piece: ItemStack) -> void:
 	if _inventory_busy():
@@ -674,6 +697,7 @@ func _work_affixes(ref: Inventory.Ref, piece: ItemStack) -> void:
 	_sync_pin()
 
 func _sync_affix_panel() -> void:
+	_salvage_panel.sync()
 	if not _affix_panel.visible or game == null:
 		return
 	_affix_panel.protected_piece = _kit_gear(_affix_panel._piece)
@@ -961,12 +985,21 @@ func _confirm_go() -> void:
 		ASK_SELL:
 			_sell_now(ref, stack)
 
+func _open_salvage() -> void:
+	if shop == null or not _window.visible or _tab != Tab.DISASSEMBLE or _modal_open() or _inventory_busy():
+		return
+	_query.release_focus()
+	_hide_tooltip()
+	_salvage_panel.open(game)
+	_sync_pin()
+
 func _close_workshops() -> void:
+	_salvage_panel.close()
 	_socket_panel.close()
 	_affix_panel.close()
 
 func _modal_open() -> bool:
-	return _confirm.visible or _socket_panel.visible or _affix_panel.visible
+	return _confirm.visible or _socket_panel.visible or _affix_panel.visible or _salvage_panel.visible
 
 ## 确认框或工坊开着的时候这个界面钉在最前面(它的压暗要盖住所有窗口, 别的窗口提不上去), 关了就解开。见 UiWindow.pin
 func _sync_pin() -> void:
@@ -1012,6 +1045,8 @@ func _refresh() -> void:
 	if was_imprint != _imprint.visible or was_browsing != _browser.visible:
 		_fit_counter.call_deferred()
 	_hint.text = _hint_for(_tab)
+	_batch_button.visible = _tab == Tab.DISASSEMBLE
+	_batch_button.text = I18n.t("Batch salvage")
 	_repair_all.visible = _tab == Tab.REPAIR
 	# 用保护券的开关(强化页才有): 身上强化的 / 增幅的券一张都没有的时候是灰的
 	_ticket.visible = _tab == Tab.ENHANCE
@@ -1120,11 +1155,11 @@ func _eligible(inv: Inventory, stack: ItemStack) -> bool:
 	if stack == null:
 		return false
 	match _tab:
-		Tab.SELL: return ShopDB.sell_price(stack.def) > 0
+		Tab.SELL: return not stack.favorite and ShopDB.sell_price(stack.def) > 0
 		Tab.REPAIR: return inv.repair_cost(stack) > 0
 		Tab.ENHANCE:
 			return GearDB.can_enhance(stack.def) and stack.plus < GearDB.max_plus(stack.def.slot,GearDB.kind_of(stack))
-		Tab.DISASSEMBLE: return GearDB.can_disassemble(stack.def) and not WhiteSockets.occupied(stack)
+		Tab.DISASSEMBLE: return not stack.favorite and GearDB.can_disassemble(stack.def) and not WhiteSockets.occupied(stack)
 		Tab.IMPRINT: return ImprintDB.is_trophy(stack)
 		Tab.REROLL: return (not stack.affixes.is_empty() and not stack.legacy_roll) or GearDB.can_roll_blank(stack)
 	return false
@@ -1272,6 +1307,11 @@ func _rebuild_rows(page_refs: Array[Inventory.Ref]) -> void:
 
 ## 加工和镶嵌共用同一层返回键，先于商店和背包处理。Shift 沿用鼠标事件带的修饰状态。只重绘报价，不重建滚动列表，也不向存档写入任何东西。
 func _input(event: InputEvent) -> void:
+	if _salvage_panel.visible:
+		if event.is_action_pressed("ui_cancel") or (not _salvage_panel.searching() and event.is_action_pressed("toggle_inventory")):
+			_salvage_panel.cancel()
+			get_viewport().set_input_as_handled()
+		return
 	if _query.has_focus() and event.is_action_pressed("ui_cancel"):
 		_query.release_focus()
 		get_viewport().set_input_as_handled()
